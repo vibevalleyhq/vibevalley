@@ -71,3 +71,103 @@ func TestAsyncStatusFiniteTransitions(t *testing.T) {
 		t.Fatalf("expected Fail to clear stale Notice, got %+v", s)
 	}
 }
+
+func TestStoreSliceSignalMatrixAdvanceVsSyncSemantics(t *testing.T) {
+	// Caller-owned Bridge: Store must NOT hijack OnWakeSlice callback.
+	extBridge := bridge.NewBridge(nil)
+	defer extBridge.Close()
+	var externalWakes int
+	extBridge.SetOnWakeSlice(func(protocol.SliceMask) { externalWakes++ })
+
+	var seed protocol.SliceBundle
+	seed.Board.Seq = 10
+	seed.Sessions.Seq = 20
+	seed.Collab.Seq = 30
+	seed.Inbox.Seq = 40
+	seed.Ops.Seq = 50
+	seed.Farm.Seq = 60
+	extBridge.ApplyBundle(protocol.SliceMaskEmpty, seed)
+	if externalWakes != 1 {
+		t.Fatalf("expected external wake before NewStoreWithBridge, got %d", externalWakes)
+	}
+
+	st := state.NewStoreWithBridge(extBridge, false, nil)
+	snap := func() [6]int64 {
+		return [6]int64{
+			st.BoardSeq.Peek(),
+			st.SessionSeq.Peek(),
+			st.CollabSeq.Peek(),
+			st.InboxSeq.Peek(),
+			st.OpsSeq.Peek(),
+			st.FarmSeq.Peek(),
+		}
+	}
+	if got := snap(); got != [6]int64{10, 20, 30, 40, 50, 60} {
+		t.Fatalf("initial signal snapshot = %v, want [10 20 30 40 50 60]", got)
+	}
+
+	// Verify caller-owned wake hook remains intact after NewStoreWithBridge.
+	extBridge.ApplyBundle(protocol.SliceMaskBoard, seed)
+	if externalWakes != 2 {
+		t.Fatalf("NewStoreWithBridge overwrote caller-owned Bridge wake hook: externalWakes=%d", externalWakes)
+	}
+
+	// 1. Empty mask on AdvanceSlice is a strict no-op.
+	st.AdvanceSlice(protocol.SliceMaskEmpty)
+	if got := snap(); got != [6]int64{10, 20, 30, 40, 50, 60} {
+		t.Fatalf("AdvanceSlice(Empty) mutated signals: %v", got)
+	}
+
+	// 2. Each of the 6 single masks advances ONLY its signal by +1 when server Seq is unchanged (same Seq).
+	singleMasks := []struct {
+		mask protocol.SliceMask
+		idx  int
+	}{
+		{protocol.SliceMaskBoard, 0},
+		{protocol.SliceMaskSessions, 1},
+		{protocol.SliceMaskCollab, 2},
+		{protocol.SliceMaskInbox, 3},
+		{protocol.SliceMaskOps, 4},
+		{protocol.SliceMaskFarm, 5},
+	}
+	want := [6]int64{10, 20, 30, 40, 50, 60}
+	for _, sm := range singleMasks {
+		st.AdvanceSlice(sm.mask)
+		want[sm.idx]++
+		if got := snap(); got != want {
+			t.Fatalf("AdvanceSlice(%v) = %v, want %v", sm.mask, got, want)
+		}
+	}
+
+	// 3. Combined mask jumps to server Seq when server Seq > cur+1, and increments +1 when server Seq <= cur.
+	seed.Board.Seq = 25 // > cur+1 (12) -> jumps to 25
+	seed.Ops.Seq = 50   // <= cur (51) -> advances monotonically to 52
+	extBridge.ApplyBundle(protocol.SliceMaskBoard|protocol.SliceMaskOps, seed)
+	st.AdvanceSlice(protocol.SliceMaskBoard | protocol.SliceMaskOps)
+	want[0] = 25
+	want[4] = 52
+	if got := snap(); got != want {
+		t.Fatalf("AdvanceSlice(Board|Ops) = %v, want %v", got, want)
+	}
+
+	// 4. SyncSignalsFromBridge aligns targeted slice directly to server Seq (even on rollback/same Seq).
+	st.SyncSignalsFromBridge(protocol.SliceMaskOps)
+	want[4] = 50
+	if got := snap(); got != want {
+		t.Fatalf("SyncSignalsFromBridge(Ops rollback) = %v, want %v", got, want)
+	}
+
+	// 5. Reconnect / full reset with SliceMaskEmpty aligns ALL 6 slice signals and connection status.
+	var reconnected protocol.SliceBundle
+	reconnected.Board.Seq = 1
+	reconnected.Sessions.Seq = 2
+	reconnected.Collab.Seq = 3
+	reconnected.Inbox.Seq = 4
+	reconnected.Ops.Seq = 5
+	reconnected.Farm.Seq = 6
+	extBridge.ApplyBundle(protocol.SliceMaskEmpty, reconnected)
+	st.SyncSignalsFromBridge(protocol.SliceMaskEmpty)
+	if got := snap(); got != [6]int64{1, 2, 3, 4, 5, 6} {
+		t.Fatalf("SyncSignalsFromBridge(Empty reconnect) = %v, want [1 2 3 4 5 6]", got)
+	}
+}

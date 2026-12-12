@@ -49,62 +49,54 @@ func bindVoidErr(r *Router, id protocol.EndpointId, fn func(context.Context) *pr
 	}
 }
 
-func bindInOut[In, Out any](r *Router, id protocol.EndpointId, fn func(context.Context, In) Out) {
+func bindWithInput[In, Out any](
+	r *Router,
+	id protocol.EndpointId,
+	hasOut bool,
+	fn func(context.Context, gateway.CallerContext, In) (Out, *protocol.ApiError),
+) {
 	r.handlers[id] = endpointBinding{
-		callJSON: func(ctx context.Context, _ gateway.CallerContext, payload json.RawMessage) (json.RawMessage, *protocol.ApiError) {
+		callJSON: func(ctx context.Context, caller gateway.CallerContext, payload json.RawMessage) (json.RawMessage, *protocol.ApiError) {
 			req, err := gateway.DecodeInput[In](payload)
 			if err != nil {
 				return nil, err
 			}
-			return gateway.EncodeResult(fn(ctx, req))
+			out, apiErr := fn(ctx, caller, req)
+			if !hasOut {
+				return nil, apiErr
+			}
+			return encodePair(out, apiErr)
 		},
-		callDirect: func(ctx context.Context, _ gateway.CallerContext, raw any) (any, *protocol.ApiError, bool) {
+		callDirect: func(ctx context.Context, caller gateway.CallerContext, raw any) (any, *protocol.ApiError, bool) {
 			req, ok := directArg[In](raw)
 			if !ok {
 				return nil, nil, false
 			}
-			return fn(ctx, req), nil, true
+			out, apiErr := fn(ctx, caller, req)
+			if !hasOut {
+				return nil, apiErr, true
+			}
+			return out, apiErr, true
 		},
 	}
+}
+
+func bindInOut[In, Out any](r *Router, id protocol.EndpointId, fn func(context.Context, In) Out) {
+	bindWithInput(r, id, true, func(ctx context.Context, _ gateway.CallerContext, req In) (Out, *protocol.ApiError) {
+		return fn(ctx, req), nil
+	})
 }
 
 func bindInOutErr[In, Out any](r *Router, id protocol.EndpointId, fn func(context.Context, In) (Out, *protocol.ApiError)) {
-	r.handlers[id] = endpointBinding{
-		callJSON: func(ctx context.Context, _ gateway.CallerContext, payload json.RawMessage) (json.RawMessage, *protocol.ApiError) {
-			req, err := gateway.DecodeInput[In](payload)
-			if err != nil {
-				return nil, err
-			}
-			return encodePair(fn(ctx, req))
-		},
-		callDirect: func(ctx context.Context, _ gateway.CallerContext, raw any) (any, *protocol.ApiError, bool) {
-			req, ok := directArg[In](raw)
-			if !ok {
-				return nil, nil, false
-			}
-			res, err := fn(ctx, req)
-			return res, err, true
-		},
-	}
+	bindWithInput(r, id, true, func(ctx context.Context, _ gateway.CallerContext, req In) (Out, *protocol.ApiError) {
+		return fn(ctx, req)
+	})
 }
 
 func bindInVoidErr[In any](r *Router, id protocol.EndpointId, fn func(context.Context, In) *protocol.ApiError) {
-	r.handlers[id] = endpointBinding{
-		callJSON: func(ctx context.Context, _ gateway.CallerContext, payload json.RawMessage) (json.RawMessage, *protocol.ApiError) {
-			req, err := gateway.DecodeInput[In](payload)
-			if err != nil {
-				return nil, err
-			}
-			return nil, fn(ctx, req)
-		},
-		callDirect: func(ctx context.Context, _ gateway.CallerContext, raw any) (any, *protocol.ApiError, bool) {
-			req, ok := directArg[In](raw)
-			if !ok {
-				return nil, nil, false
-			}
-			return nil, fn(ctx, req), true
-		},
-	}
+	bindWithInput(r, id, false, func(ctx context.Context, _ gateway.CallerContext, req In) (struct{}, *protocol.ApiError) {
+		return struct{}{}, fn(ctx, req)
+	})
 }
 
 func bindCallerOutErr[Out any](r *Router, id protocol.EndpointId, fn func(context.Context, gateway.CallerContext) (Out, *protocol.ApiError)) {
@@ -120,42 +112,13 @@ func bindCallerOutErr[Out any](r *Router, id protocol.EndpointId, fn func(contex
 }
 
 func bindCallerInOutErr[In, Out any](r *Router, id protocol.EndpointId, fn func(context.Context, gateway.CallerContext, In) (Out, *protocol.ApiError)) {
-	r.handlers[id] = endpointBinding{
-		callJSON: func(ctx context.Context, caller gateway.CallerContext, payload json.RawMessage) (json.RawMessage, *protocol.ApiError) {
-			req, err := gateway.DecodeInput[In](payload)
-			if err != nil {
-				return nil, err
-			}
-			return encodePair(fn(ctx, caller, req))
-		},
-		callDirect: func(ctx context.Context, caller gateway.CallerContext, raw any) (any, *protocol.ApiError, bool) {
-			req, ok := directArg[In](raw)
-			if !ok {
-				return nil, nil, false
-			}
-			res, err := fn(ctx, caller, req)
-			return res, err, true
-		},
-	}
+	bindWithInput(r, id, true, fn)
 }
 
 func bindCallerInVoidErr[In any](r *Router, id protocol.EndpointId, fn func(context.Context, gateway.CallerContext, In) *protocol.ApiError) {
-	r.handlers[id] = endpointBinding{
-		callJSON: func(ctx context.Context, caller gateway.CallerContext, payload json.RawMessage) (json.RawMessage, *protocol.ApiError) {
-			req, err := gateway.DecodeInput[In](payload)
-			if err != nil {
-				return nil, err
-			}
-			return nil, fn(ctx, caller, req)
-		},
-		callDirect: func(ctx context.Context, caller gateway.CallerContext, raw any) (any, *protocol.ApiError, bool) {
-			req, ok := directArg[In](raw)
-			if !ok {
-				return nil, nil, false
-			}
-			return nil, fn(ctx, caller, req), true
-		},
-	}
+	bindWithInput(r, id, false, func(ctx context.Context, caller gateway.CallerContext, req In) (struct{}, *protocol.ApiError) {
+		return struct{}{}, fn(ctx, caller, req)
+	})
 }
 
 func (r *Router) registerEndpoints() {

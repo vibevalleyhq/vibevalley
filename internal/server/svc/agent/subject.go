@@ -50,13 +50,3 @@ func buildWorkspaceSessionSubject(req protocol.SessionOpenWorkspaceInput) (proto
 	return subj, bindings, primaryRepo
 }
 
-func populateSessionProjectView(v *protocol.SessionView, s protocol.Session) {
-	if pid, ok := s.ProjectId(); ok {
-		v.ProjectId = &pid
-	}
-	if repos := s.Repositories(); len(repos) > 0 {
-		v.Repositories = repos
-		r0 := repos[0]
-		v.Repo = &r0
-	}
-}

@@ -45,9 +45,21 @@ func motionFontsDir() string {
 	return ""
 }
 
+func init() {
+	// Register shipped fonts synchronously during single-threaded package initialization
+	// when a font directory is present, preventing background motion thumbnail goroutines
+	// from mutating MyGo's typeface registry and process CoreText tables concurrently with UI shaping.
+	if motionFontsDir() != "" {
+		registerMotionBuiltinFonts()
+	}
+}
+
 // registerMotionBuiltinFonts loads Motion's 8 shipped .ttf fonts into mygo once so
 // LXGW WenKai, Inter, Figtree, JetBrains Mono, Caveat, and Comic Neue match Motion's exact metrics.
 func registerMotionBuiltinFonts() {
+	if motionFontsDir() == "" {
+		return
+	}
 	motionBuiltinFontsOnce.Do(func() {
 		dir := motionFontsDir()
 		fonts := []struct {

@@ -84,31 +84,36 @@ func advanceSeqSignal(sig *myui.Signal[int64], next int64) {
 	sig.Set(cur + 1)
 }
 
+func (s *Store) visitMatchingSlices(mask protocol.SliceMask, matchEmpty bool, visit func(sig *myui.Signal[int64], snapshotSeq int64)) {
+	if s == nil || s.Bridge == nil {
+		return
+	}
+	all := matchEmpty && mask == protocol.SliceMaskEmpty
+	if all || mask.Contains(protocol.SliceKindBoard) {
+		visit(s.BoardSeq, s.Bridge.Board().Seq)
+	}
+	if all || mask.Contains(protocol.SliceKindSessions) {
+		visit(s.SessionSeq, s.Bridge.Sessions().Seq)
+	}
+	if all || mask.Contains(protocol.SliceKindCollab) {
+		visit(s.CollabSeq, s.Bridge.Collab().Seq)
+	}
+	if all || mask.Contains(protocol.SliceKindInbox) {
+		visit(s.InboxSeq, s.Bridge.Inbox().Seq)
+	}
+	if all || mask.Contains(protocol.SliceKindOps) {
+		visit(s.OpsSeq, s.Bridge.Ops().Seq)
+	}
+	if all || mask.Contains(protocol.SliceKindFarm) {
+		visit(s.FarmSeq, s.Bridge.Farm().Seq)
+	}
+}
+
 // AdvanceSlice monotonically advances only the per-slice sequence signals named in mask
 // on the UI thread, guaranteeing downstream readers wake even when a local mutation did
 // not bump server sequence numbers.
 func (s *Store) AdvanceSlice(mask protocol.SliceMask) {
-	if s == nil || s.Bridge == nil {
-		return
-	}
-	if mask.Contains(protocol.SliceKindBoard) {
-		advanceSeqSignal(s.BoardSeq, s.Bridge.Board().Seq)
-	}
-	if mask.Contains(protocol.SliceKindSessions) {
-		advanceSeqSignal(s.SessionSeq, s.Bridge.Sessions().Seq)
-	}
-	if mask.Contains(protocol.SliceKindCollab) {
-		advanceSeqSignal(s.CollabSeq, s.Bridge.Collab().Seq)
-	}
-	if mask.Contains(protocol.SliceKindInbox) {
-		advanceSeqSignal(s.InboxSeq, s.Bridge.Inbox().Seq)
-	}
-	if mask.Contains(protocol.SliceKindOps) {
-		advanceSeqSignal(s.OpsSeq, s.Bridge.Ops().Seq)
-	}
-	if mask.Contains(protocol.SliceKindFarm) {
-		advanceSeqSignal(s.FarmSeq, s.Bridge.Farm().Seq)
-	}
+	s.visitMatchingSlices(mask, false, advanceSeqSignal)
 }
 
 // SetPostUI installs or replaces the main-thread dispatcher (e.g. win.Update).
@@ -143,32 +148,16 @@ func (s *Store) onBridgeWake(mask protocol.SliceMask) {
 // SyncSignalsFromBridge refreshes fine-grained slice signals from Bridge atomic snapshots.
 // Must be invoked on the MyGo UI thread.
 func (s *Store) SyncSignalsFromBridge(mask protocol.SliceMask) {
-	if s.Bridge == nil {
+	if s == nil || s.Bridge == nil {
 		return
 	}
 	st, errMsg := s.Bridge.Status()
 	s.ConnStatus.Set(st)
 	s.ConnError.Set(errMsg)
 
-	all := mask == protocol.SliceMaskEmpty
-	if all || mask.Contains(protocol.SliceKindBoard) {
-		s.BoardSeq.Set(s.Bridge.Board().Seq)
-	}
-	if all || mask.Contains(protocol.SliceKindSessions) {
-		s.SessionSeq.Set(s.Bridge.Sessions().Seq)
-	}
-	if all || mask.Contains(protocol.SliceKindCollab) {
-		s.CollabSeq.Set(s.Bridge.Collab().Seq)
-	}
-	if all || mask.Contains(protocol.SliceKindInbox) {
-		s.InboxSeq.Set(s.Bridge.Inbox().Seq)
-	}
-	if all || mask.Contains(protocol.SliceKindOps) {
-		s.OpsSeq.Set(s.Bridge.Ops().Seq)
-	}
-	if all || mask.Contains(protocol.SliceKindFarm) {
-		s.FarmSeq.Set(s.Bridge.Farm().Seq)
-	}
+	s.visitMatchingSlices(mask, true, func(sig *myui.Signal[int64], snapshotSeq int64) {
+		sig.Set(snapshotSeq)
+	})
 }
 
 // Bump increments Rev on the UI thread to trigger dependent Dynamic scopes.
