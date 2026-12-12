@@ -39,7 +39,7 @@ func bootTestApp(t *testing.T, debugEnabled bool) (*App, string) {
 	return app, dir
 }
 
-func TestAll232Endpoints3NativeAnd7SubscriptionsHandled(t *testing.T) {
+func TestAllEndpointsNativeAndSubscriptionsHandled(t *testing.T) {
 	app, _ := bootTestApp(t, true)
 	ctx := context.Background()
 	owner := gateway.LocalOwnerContext()
