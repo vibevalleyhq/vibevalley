@@ -420,6 +420,12 @@
 | `project.update` | 更新 project | `/api/v1/project/update` | ✓ | ✓ | ✓ |   |
 | `project.delete` | 删除 project | `/api/v1/project/delete` | ✓ | ✓ |   |   |
 
+## computer
+
+| 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
+|---|---|---|---|---|---|---|
+| `computer.killSwitch` | Human-only desktop takeover emergency stop ('trip') and explicit recovery ('reset'). | `/api/v1/computer/killSwitch` | ✓ |   |   |   |
+
 ## subscriptions
 
 实时流订阅（SSE `GET /api/v1/subscribe/{name}`）

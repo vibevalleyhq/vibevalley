@@ -424,6 +424,21 @@ func (w *Workbench) openIslandTarget(s *shell.Shell, target island.IslandClickTa
 		return
 	}
 	switch target.Kind {
+	case island.IslandTargetComputerStop:
+		w.RunRPCAsync(s, "island-computer-stop", 3*time.Second, protocol.EndpointComputerKillSwitch.Op(), protocol.ComputerKillSwitchInput{
+			Action: "trip",
+			Reason: "dynamic island emergency stop",
+		}, func(_ bridge.CallReply, _ error) {
+			s.SyncIsland()
+			s.Bump()
+		})
+	case island.IslandTargetComputerResume:
+		w.RunRPCAsync(s, "island-computer-resume", 3*time.Second, protocol.EndpointComputerKillSwitch.Op(), protocol.ComputerKillSwitchInput{
+			Action: "reset",
+		}, func(_ bridge.CallReply, _ error) {
+			s.SyncIsland()
+			s.Bump()
+		})
 	case island.IslandTargetInbox:
 		s.Navigate(string(shell.RouteInbox))
 	case island.IslandTargetWorkspaceSession:

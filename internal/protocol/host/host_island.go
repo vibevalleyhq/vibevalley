@@ -137,6 +137,7 @@ type HostIslandGlanceRow struct {
 	NeedsHuman       bool                   `json:"needsHuman"`
 	RingTone         *string                `json:"ringTone"`
 	ShowRuntimeBadge bool                   `json:"showRuntimeBadge"`
+	CtaLabel         *string                `json:"ctaLabel,omitempty"`
 }
 
 type HostIslandGlanceStrip struct {

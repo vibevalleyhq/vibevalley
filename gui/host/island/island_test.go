@@ -536,3 +536,39 @@ func TestShouldShowMyGoFlyoutVisibilityLifecycle(t *testing.T) {
 		t.Fatalf("expected flyout hidden after Close")
 	}
 }
+
+func TestBuildGlanceProjectsComputerTakeoverAndKillSwitchTargets(t *testing.T) {
+	activeInbox := &protocol.InboxSlice{
+		ComputerTakeover: &protocol.ComputerTakeoverStatus{
+			Active:  true,
+			Summary: "click(500,500)",
+		},
+	}
+	zhActive, zhTargets := island.BuildGlanceAndTargetsFromSlices(nil, nil, activeInbox, false, island.DefaultIslandSettings(), false)
+	if len(zhActive.Rows) != 1 || zhActive.Rows[0].Issue != "computer:stop" || zhActive.Rows[0].Tone != "stuck" {
+		t.Fatalf("expected pinned computer:stop stuck row, got %+v", zhActive.Rows)
+	}
+	if zhActive.Rows[0].CtaLabel == nil || *zhActive.Rows[0].CtaLabel != "急停" {
+		t.Fatalf("expected Chinese CTA '急停', got %+v", zhActive.Rows[0].CtaLabel)
+	}
+	if tgt, ok := zhTargets["computer:stop"]; !ok || tgt.Kind != island.IslandTargetComputerStop {
+		t.Fatalf("expected IslandTargetComputerStop target, got ok=%v tgt=%+v", ok, tgt)
+	}
+
+	trippedInbox := &protocol.InboxSlice{
+		ComputerTakeover: &protocol.ComputerTakeoverStatus{
+			Tripped: true,
+			Reason:  "hotkey stop",
+		},
+	}
+	enTripped, enTargets := island.BuildGlanceAndTargetsFromSlices(nil, nil, trippedInbox, false, island.DefaultIslandSettings(), true)
+	if len(enTripped.Rows) != 1 || enTripped.Rows[0].Issue != "computer:resume" || enTripped.Rows[0].Tone != "waiting" {
+		t.Fatalf("expected pinned computer:resume waiting row, got %+v", enTripped.Rows)
+	}
+	if enTripped.Rows[0].CtaLabel == nil || *enTripped.Rows[0].CtaLabel != "Resume" {
+		t.Fatalf("expected English CTA 'Resume', got %+v", enTripped.Rows[0].CtaLabel)
+	}
+	if tgt, ok := enTargets["computer:resume"]; !ok || tgt.Kind != island.IslandTargetComputerResume {
+		t.Fatalf("expected IslandTargetComputerResume target, got ok=%v tgt=%+v", ok, tgt)
+	}
+}

@@ -44,8 +44,8 @@ func TestAll232Endpoints3NativeAnd7SubscriptionsHandled(t *testing.T) {
 	ctx := context.Background()
 	owner := gateway.LocalOwnerContext()
 
-	if len(protocol.AllEndpointIds) != 256 {
-		t.Fatalf("expected 256 EndpointIds, got %d", len(protocol.AllEndpointIds))
+	if len(protocol.AllEndpointIds) != 257 {
+		t.Fatalf("expected 257 EndpointIds, got %d", len(protocol.AllEndpointIds))
 	}
 	for _, id := range protocol.AllEndpointIds {
 		op := id.Op()

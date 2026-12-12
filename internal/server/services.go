@@ -40,6 +40,7 @@ type serverServices struct {
 	note      *svcnote.Service
 	media     *svcmedia.Service
 	agent     *svcagent.Service
+	computer  *computerTakeoverTracker
 }
 
 func remoteMachinesProvider(rtBridge *runtimebridge.Bridge) func() []protocol.Machine {

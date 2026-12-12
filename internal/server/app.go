@@ -405,6 +405,8 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		})
 	}
 
+	computerTracker := newComputerTakeoverTracker(computerEng, clock, store.SyncSlices)
+
 	pluginDirs := []string{filepath.Join(cfg.Home, "plugins")}
 	if wr := filepath.Clean(cfg.WorkRoot); wr != "" && wr != "." {
 		wsPlugins := filepath.Join(wr, ".vibevalley", "plugins")
@@ -507,6 +509,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		note:      noteSvc,
 		media:     mediaSvc,
 		agent:     agentSvc,
+		computer:  computerTracker,
 	}
 
 	mcpSvc := NewMcpService(McpDeps{

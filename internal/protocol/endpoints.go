@@ -265,6 +265,7 @@ const (
 	EndpointProjectCreate
 	EndpointProjectUpdate
 	EndpointProjectDelete
+	EndpointComputerKillSwitch
 )
 
 type endpointDef struct {
@@ -549,6 +550,7 @@ var endpointDefs = [...]endpointDef{
 	EndpointProjectCreate:               epOut[Project](Endpoint{Op: "project.create", Module: "project", Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator}, Input: "ProjectCreateInput", Result: "Project"}),
 	EndpointProjectUpdate:               epOut[Project](Endpoint{Op: "project.update", Module: "project", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator}, Input: "ProjectUpdateInput", Result: "Project"}),
 	EndpointProjectDelete:               epVoid(Endpoint{Op: "project.delete", Module: "project", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "ProjectDeleteInput"}),
+	EndpointComputerKillSwitch:          epOut[ComputerTakeoverStatus](Endpoint{Op: "computer.killSwitch", Doc: " Human-only desktop takeover emergency stop ('trip') and explicit recovery ('reset').", Module: "computer", Can: []Caller{CallerUser}, Input: "ComputerKillSwitchInput", Result: "ComputerTakeoverStatus"}),
 }
 
 var (

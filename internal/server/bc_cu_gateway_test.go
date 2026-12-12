@@ -16,6 +16,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/pkg/browser"
 	"vibevalley.dev/vibevalley/pkg/computer"
 	kitnet "vibevalley.dev/vibevalley/pkg/net"
@@ -321,6 +323,45 @@ func TestBrowserAndComputerGateway_EndToEndAndPluginHost(t *testing.T) {
 	axText, isErr := decodeToolCallReply(t, mcp.HandleHTTP(ctx, hdrs, "", `{"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"computer","tool":"computer_ax_snapshot","args":{}}}}`).Body)
 	if isErr || !strings.Contains(axText, `[c1] AXButton "Deploy Now" display=1 norm=(500.0, 250.0)`) {
 		t.Fatalf("unexpected computer_ax_snapshot: isErr=%v text=%s", isErr, axText)
+	}
+
+	// 9. InboxSlice projects tripped KillSwitch; CallerSession CANNOT reset via RPC; human CallerUser resets cleanly!
+	readInbox := func() protocol.InboxSlice {
+		t.Helper()
+		raw, ok := app.Feed().SnapshotRaw(protocol.SliceKindInbox)
+		if !ok {
+			t.Fatalf("missing InboxSlice snapshot")
+		}
+		var sl protocol.InboxSlice
+		if err := json.Unmarshal([]byte(raw.JSON), &sl); err != nil {
+			t.Fatalf("decode InboxSlice: %v", err)
+		}
+		return sl
+	}
+	if ib := readInbox(); ib.ComputerTakeover == nil || !ib.ComputerTakeover.Tripped {
+		t.Fatalf("expected InboxSlice.ComputerTakeover.Tripped=true, got %+v", ib.ComputerTakeover)
+	}
+
+	sessCaller := gateway.LocalOwnerContext()
+	sessCaller.Caller = protocol.CallerSession
+	deniedEnv := app.Router().Call(ctx, sessCaller, protocol.EndpointComputerKillSwitch.Op(), json.RawMessage(`{"action":"reset"}`))
+	if deniedEnv.BizCode == uint32(protocol.BizCodeOk) {
+		t.Fatalf("CallerSession must be forbidden from resetting computer.killSwitch")
+	}
+
+	resetEnv := app.InProc().Call(ctx, protocol.EndpointComputerKillSwitch.Op(), json.RawMessage(`{"action":"reset"}`))
+	if resetEnv.BizCode != uint32(protocol.BizCodeOk) {
+		t.Fatalf("human InProc computer.killSwitch reset failed: %+v", resetEnv)
+	}
+	if ib := readInbox(); ib.ComputerTakeover != nil {
+		t.Fatalf("expected InboxSlice.ComputerTakeover cleared after reset, got %+v", ib.ComputerTakeover)
+	}
+	resumedClick, isErr := decodeToolCallReply(t, mcp.HandleHTTP(ctx, hdrs, "", `{"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"computer","tool":"computer_click","args":{"x":250,"y":250}}}}`).Body)
+	if isErr || !strings.Contains(resumedClick, "logical (360.0, 225.0)") {
+		t.Fatalf("expected computer_click to succeed after human reset, got isErr=%v text=%s", isErr, resumedClick)
+	}
+	if ib := readInbox(); ib.ComputerTakeover == nil || !ib.ComputerTakeover.Active {
+		t.Fatalf("expected InboxSlice.ComputerTakeover.Active=true after resumed click, got %+v", ib.ComputerTakeover)
 	}
 }
 

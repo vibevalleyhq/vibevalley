@@ -149,7 +149,12 @@ func (s *Shell) openIslandTargetOnMain(id string) {
 }
 
 func (s *Shell) resolveIslandClickTarget(id string) island.IslandClickTarget {
-	if id == "inbox" || id == "voice:active" {
+	switch id {
+	case "computer:stop":
+		return island.IslandClickTarget{Kind: island.IslandTargetComputerStop}
+	case "computer:resume":
+		return island.IslandClickTarget{Kind: island.IslandTargetComputerResume}
+	case "inbox", "voice:active":
 		return island.IslandClickTarget{Kind: island.IslandTargetInbox}
 	}
 	if s.Island != nil {
