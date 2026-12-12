@@ -6,7 +6,6 @@ import (
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/actor"
-	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
 	svccron "vibevalley.dev/vibevalley/internal/server/svc/cron"
 )
 
@@ -60,10 +59,7 @@ func (p *Projector) Flush(ctx context.Context, mask protocol.SliceMask) {
 		}
 
 		if wantSessions {
-			views := make([]protocol.SessionView, 0, len(rawSessions))
-			for _, s := range rawSessions {
-				views = append(views, svcagent.SessionToView(s))
-			}
+			views := core.ProjectLiveSessionViews(rawSessions)
 			var projects []protocol.Project
 			if p.svcs.project != nil {
 				projects = p.svcs.project.List(ctx)
@@ -168,9 +164,9 @@ func (p *Projector) publishOps(ctx context.Context) {
 	var jobs *[]protocol.MediaJob
 	var summary protocol.MediaSummary
 	if p.svcs.media != nil {
-		j, s := p.svcs.media.OpsSnapshot(ctx)
+		j := p.svcs.media.JobList(ctx)
 		jobs = &j
-		summary = s
+		summary = core.ProjectOpsMediaSummary(j)
 	}
 	p.env.Feed.PublishOps(protocol.OpsSlice{
 		Seq:          p.env.NextSliceSeq(),

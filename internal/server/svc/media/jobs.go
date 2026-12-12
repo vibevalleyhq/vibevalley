@@ -26,19 +26,6 @@ func mediaJobMeta(j protocol.MediaJob) (id, kind, phase string, createdAt, updat
 	}
 }
 
-func isMediaPhaseActive(phase string) bool {
-	switch phase {
-	case string(protocol.MediaPhaseQueued),
-		string(protocol.MediaPhaseGenerating),
-		string(protocol.MediaPhaseDownloading),
-		string(protocol.MediaUnderstandingPhaseAuthorized),
-		string(protocol.MediaUnderstandingPhaseUploading):
-		return true
-	default:
-		return false
-	}
-}
-
 func (m *Service) saveJob(ctx context.Context, job protocol.MediaJob) *protocol.ApiError {
 	raw, err := json.Marshal(job)
 	if err != nil {
@@ -594,22 +581,6 @@ func (m *Service) JobList(ctx context.Context) []protocol.MediaJob {
 		}
 	}
 	return out
-}
-
-// OpsSnapshot computes the current MediaJob list and MediaSummary for OpsSlice projection.
-func (m *Service) OpsSnapshot(ctx context.Context) ([]protocol.MediaJob, protocol.MediaSummary) {
-	jobs := m.JobList(ctx)
-	activeIDs := make([]string, 0)
-	for _, j := range jobs {
-		id, _, phase, _, _ := mediaJobMeta(j)
-		if isMediaPhaseActive(phase) {
-			activeIDs = append(activeIDs, id)
-		}
-	}
-	return jobs, protocol.MediaSummary{
-		ActiveCount: int64(len(activeIDs)),
-		ActiveIds:   activeIDs,
-	}
 }
 
 // --- Media Library (SQL-backed via store.SQL.Media) ---

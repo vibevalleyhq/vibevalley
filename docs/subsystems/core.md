@@ -16,7 +16,7 @@
 | 位置 | 职责 |
 |---|---|
 | `internal/protocol/`、`internal/env/` | 契约、权限表、`release`/`beta`/`alpha`/`dev` 目录与端口（`8787`–`8790`） |
-| `internal/core/{projection,inbox}.go`、`internal/server/{projector.go,feed/}` | `board`/`sessions`/`collab`/`inbox`/`ops`/`farm` 投影、收件箱与 `StateFeed` |
+| `internal/core/{projection*,inbox}.go`、`internal/server/{projector.go,feed/}` | `board`/`sessions`/`collab`/`inbox`/`ops`/`farm` 纯函数投影（含线上 `ProjectLiveSessionViews` 与 `ProjectOpsMediaSummary`）、收件箱与 `StateFeed` |
 | `internal/server/{app,config,router}.go`、`internal/server/gateway/` | 组合根、`Config`、`Router` 与 `gateway` |
 | `internal/server/svc/user/`、`internal/server/svc/setting/` | 账号、`settings.json` 与供应商锁 |
 | `internal/cli/` | HTTP CLI |

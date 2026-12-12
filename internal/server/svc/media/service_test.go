@@ -7,6 +7,7 @@ import (
 	"io"
 	"testing"
 
+	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/storage"
 	"vibevalley.dev/vibevalley/internal/store"
@@ -95,7 +96,7 @@ func TestMediaServiceIsolatedCASInputsJobsAndLibrary(t *testing.T) {
 	if synced&protocol.SliceMaskOps == 0 {
 		t.Fatalf("expected SpeechCreate to sync SliceMaskOps")
 	}
-	if _, summary := svc.OpsSnapshot(ctx); summary.ActiveCount < 1 {
+	if summary := core.ProjectOpsMediaSummary(svc.JobList(ctx)); summary.ActiveCount < 1 {
 		t.Fatalf("expected ActiveCount >= 1, got %+v", summary)
 	}
 	if _, apiErr := svc.JobRelease(ctx, job.Id); apiErr != nil {
