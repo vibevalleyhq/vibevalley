@@ -473,15 +473,17 @@ func (a *Service) SessionSetConfig(ctx context.Context, req protocol.SessionSetC
 	if req.PermissionMode != nil {
 		next.PermissionMode = req.PermissionMode
 	}
-	if err := a.sessionRepo.PutConfig(ctx, req.Id, next); err != nil {
-		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
 	a.mu.Lock()
 	live := a.liveRuntime
 	fake := a.fakeRuntime
 	a.mu.Unlock()
 	if live != nil && fake == nil {
-		_ = live.SetConfig(ctx, req.Id, req.Model, req.Effort, req.PermissionMode)
+		if err := live.SetConfig(ctx, req.Id, req.Model, req.Effort, req.PermissionMode); err != nil {
+			return protocol.NewApiError(protocol.BizCodeInvalidInput, err.Error())
+		}
+	}
+	if err := a.sessionRepo.PutConfig(ctx, req.Id, next); err != nil {
+		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	return nil
 }
