@@ -1,12 +1,26 @@
 package media
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-// Phase is the 11-state internal media job phase machine matching crates/media/src/state.rs.
+// AllHandledKinds lists all 7 persisted media_job.kind values owned by the Media engine.
+var AllHandledKinds = []string{
+	"image",
+	"speech",
+	"speakers",
+	"voiceDesign",
+	"clone",
+	"transcription",
+	"understanding",
+}
+
+// Phase is the 11-state internal media job phase machine.
 type Phase string
 
 const (
@@ -63,53 +77,53 @@ func IsActive(p Phase) bool {
 	}
 }
 
-// Shown projects the 11-state Phase to the public 8-state MediaPhase.
-func (p Phase) Shown() MediaPhase {
+// Shown projects the 11-state Phase to the public 8-state protocol.MediaPhase.
+func (p Phase) Shown() protocol.MediaPhase {
 	switch p {
 	case PhaseAuthorized, PhaseQueued:
-		return MediaPhaseQueued
+		return protocol.MediaPhaseQueued
 	case PhaseUploading, PhaseGenerating:
-		return MediaPhaseGenerating
+		return protocol.MediaPhaseGenerating
 	case PhaseDownloading:
-		return MediaPhaseDownloading
+		return protocol.MediaPhaseDownloading
 	case PhaseReady, PhaseIncomplete:
-		return MediaPhaseReady
+		return protocol.MediaPhaseReady
 	case PhaseFailed:
-		return MediaPhaseFailed
+		return protocol.MediaPhaseFailed
 	case PhaseUnknown:
-		return MediaPhaseUnknown
+		return protocol.MediaPhaseUnknown
 	case PhaseCanceled:
-		return MediaPhaseCanceled
+		return protocol.MediaPhaseCanceled
 	case PhaseDownloadFailed:
-		return MediaPhaseDownloadFailed
+		return protocol.MediaPhaseDownloadFailed
 	default:
-		return MediaPhaseUnknown
+		return protocol.MediaPhaseUnknown
 	}
 }
 
-// Understanding projects the 11-state Phase to MediaUnderstandingPhase.
-func (p Phase) Understanding() MediaUnderstandingPhase {
+// Understanding projects the 11-state Phase to protocol.MediaUnderstandingPhase.
+func (p Phase) Understanding() protocol.MediaUnderstandingPhase {
 	switch p {
 	case PhaseAuthorized:
-		return MediaUnderstandingPhaseAuthorized
+		return protocol.MediaUnderstandingPhaseAuthorized
 	case PhaseQueued:
-		return MediaUnderstandingPhaseQueued
+		return protocol.MediaUnderstandingPhaseQueued
 	case PhaseUploading:
-		return MediaUnderstandingPhaseUploading
+		return protocol.MediaUnderstandingPhaseUploading
 	case PhaseGenerating, PhaseDownloading:
-		return MediaUnderstandingPhaseGenerating
+		return protocol.MediaUnderstandingPhaseGenerating
 	case PhaseReady:
-		return MediaUnderstandingPhaseReady
+		return protocol.MediaUnderstandingPhaseReady
 	case PhaseIncomplete:
-		return MediaUnderstandingPhaseIncomplete
+		return protocol.MediaUnderstandingPhaseIncomplete
 	case PhaseFailed, PhaseDownloadFailed:
-		return MediaUnderstandingPhaseFailed
+		return protocol.MediaUnderstandingPhaseFailed
 	case PhaseUnknown:
-		return MediaUnderstandingPhaseUnknown
+		return protocol.MediaUnderstandingPhaseUnknown
 	case PhaseCanceled:
-		return MediaUnderstandingPhaseCanceled
+		return protocol.MediaUnderstandingPhaseCanceled
 	default:
-		return MediaUnderstandingPhaseUnknown
+		return protocol.MediaUnderstandingPhaseUnknown
 	}
 }
 
@@ -154,22 +168,16 @@ func (f RemoteFile) unresolved() bool {
 	return f.RemoteID == nil && (f.State == RemoteStateUploading || f.State == RemoteStateUnknown)
 }
 
-// Authorization stores a 15-minute upload approval for an orchestrator understanding job.
-type Authorization struct {
-	Channel   string `json:"channel"`
-	ExpiresAt int64  `json:"expiresAt"`
-}
-
 // Ask is the tagged union of all 7 media request kinds persisted inside Record.
 type Ask struct {
-	Kind          string                     `json:"kind"`
-	Image         *MediaImageRequest         `json:"-"`
-	Speech        *MediaSpeechRequest        `json:"-"`
-	Speakers      *MediaSpeakersRequest      `json:"-"`
-	VoiceDesign   *MediaVoiceDesignRequest   `json:"-"`
-	Clone         *MediaCloneRequest         `json:"-"`
-	Transcription *MediaTranscriptionRequest `json:"-"`
-	Understanding *MediaUnderstandingRequest `json:"-"`
+	Kind          string                              `json:"kind"`
+	Image         *protocol.MediaImageRequest         `json:"-"`
+	Speech        *protocol.MediaSpeechRequest        `json:"-"`
+	Speakers      *protocol.MediaSpeakersRequest      `json:"-"`
+	VoiceDesign   *protocol.MediaVoiceDesignRequest   `json:"-"`
+	Clone         *protocol.MediaCloneRequest         `json:"-"`
+	Transcription *protocol.MediaTranscriptionRequest `json:"-"`
+	Understanding *protocol.MediaUnderstandingRequest `json:"-"`
 }
 
 type wireAsk struct {
@@ -212,43 +220,43 @@ func (a *Ask) UnmarshalJSON(data []byte) error {
 	a.Kind = w.Kind
 	switch w.Kind {
 	case "image":
-		var v MediaImageRequest
+		var v protocol.MediaImageRequest
 		if err := json.Unmarshal(w.Request, &v); err != nil {
 			return err
 		}
 		a.Image = &v
 	case "speech":
-		var v MediaSpeechRequest
+		var v protocol.MediaSpeechRequest
 		if err := json.Unmarshal(w.Request, &v); err != nil {
 			return err
 		}
 		a.Speech = &v
 	case "speakers":
-		var v MediaSpeakersRequest
+		var v protocol.MediaSpeakersRequest
 		if err := json.Unmarshal(w.Request, &v); err != nil {
 			return err
 		}
 		a.Speakers = &v
 	case "voiceDesign":
-		var v MediaVoiceDesignRequest
+		var v protocol.MediaVoiceDesignRequest
 		if err := json.Unmarshal(w.Request, &v); err != nil {
 			return err
 		}
 		a.VoiceDesign = &v
 	case "clone":
-		var v MediaCloneRequest
+		var v protocol.MediaCloneRequest
 		if err := json.Unmarshal(w.Request, &v); err != nil {
 			return err
 		}
 		a.Clone = &v
 	case "transcription":
-		var v MediaTranscriptionRequest
+		var v protocol.MediaTranscriptionRequest
 		if err := json.Unmarshal(w.Request, &v); err != nil {
 			return err
 		}
 		a.Transcription = &v
 	case "understanding":
-		var v MediaUnderstandingRequest
+		var v protocol.MediaUnderstandingRequest
 		if err := json.Unmarshal(w.Request, &v); err != nil {
 			return err
 		}
@@ -265,25 +273,25 @@ func (a Ask) equal(other Ask) bool {
 	}
 	b1, err1 := json.Marshal(a)
 	b2, err2 := json.Marshal(other)
-	return err1 == nil && err2 == nil && string(b1) == string(b2)
+	return err1 == nil && err2 == nil && bytes.Equal(b1, b2)
 }
 
 func (a Ask) id() string {
 	switch a.Kind {
 	case "image":
-		return a.Image.ID
+		return a.Image.Id
 	case "speech":
-		return a.Speech.ID
+		return a.Speech.Id
 	case "speakers":
-		return a.Speakers.ID
+		return a.Speakers.Id
 	case "voiceDesign":
-		return a.VoiceDesign.ID
+		return a.VoiceDesign.Id
 	case "clone":
-		return a.Clone.ID
+		return a.Clone.Id
 	case "transcription":
-		return a.Transcription.ID
+		return a.Transcription.Id
 	case "understanding":
-		return a.Understanding.ID
+		return a.Understanding.Id
 	default:
 		return ""
 	}
@@ -313,7 +321,7 @@ func (a Ask) taskKind() (TaskKind, bool) {
 	}
 }
 
-func (a Ask) audioFormat() (MediaAudioFormat, bool) {
+func (a Ask) audioFormat() (protocol.MediaAudioFormat, bool) {
 	switch a.Kind {
 	case "speech":
 		return a.Speech.Format, true
@@ -328,6 +336,25 @@ func (a Ask) audioFormat() (MediaAudioFormat, bool) {
 
 func (a Ask) isAudio() bool {
 	return a.Kind == "speakers" || a.Kind == "voiceDesign" || a.Kind == "clone" || a.Kind == "transcription"
+}
+
+func (a Ask) libraryJobKind() (protocol.JobKind, bool) {
+	switch a.Kind {
+	case "image":
+		return protocol.JobKindImage, true
+	case "speech":
+		return protocol.JobKindSpeech, true
+	case "speakers":
+		return protocol.JobKindSpeakers, true
+	case "voiceDesign":
+		return protocol.JobKindVoiceDesign, true
+	case "clone":
+		return protocol.JobKindClone, true
+	case "transcription":
+		return protocol.JobKindTranscription, true
+	default:
+		return "", false
+	}
 }
 
 type phaseWords struct {
@@ -377,42 +404,42 @@ func (a Ask) words() phaseWords {
 
 // RecordUsage holds either image or audio usage inside a persisted Record.
 type RecordUsage struct {
-	Image *MediaImageUsage `json:"image,omitempty"`
-	Audio *MediaAudioUsage `json:"audio,omitempty"`
+	Image *protocol.MediaImageUsage `json:"image,omitempty"`
+	Audio *protocol.MediaAudioUsage `json:"audio,omitempty"`
 }
 
 // Record is the persisted internal state of any media job.
 type Record struct {
-	Ask           Ask                       `json:"ask"`
-	Source        MediaSource               `json:"source"`
-	Model         string                    `json:"model"`
-	Connection    string                    `json:"connection"`
-	Revision      int64                     `json:"revision"`
-	Fingerprint   string                    `json:"fingerprint"`
-	Phase         Phase                     `json:"phase"`
-	Problem       string                    `json:"problem"`
-	RemoteTask    *string                   `json:"remoteTask,omitempty"`
-	URL           *string                   `json:"url,omitempty"`
-	Usage         *RecordUsage              `json:"usage,omitempty"`
-	Metadata      *MediaAudioMetadata       `json:"metadata,omitempty"`
-	ResultFormat  *MediaAudioFormat         `json:"resultFormat,omitempty"`
-	ContentType   *string                   `json:"contentType,omitempty"`
-	Attachment    *Attachment               `json:"attachment,omitempty"`
-	ResultInput   *MediaInputReference      `json:"resultInput,omitempty"`
-	Released      bool                      `json:"released"`
-	Input         *MediaInputReference      `json:"input,omitempty"`
-	Inputs        []MediaInputReference     `json:"inputs,omitempty"`
-	PreviewInput  *string                   `json:"previewInput,omitempty"`
-	Made          *MediaAudioResult         `json:"made,omitempty"`
-	Understood    *MediaUnderstandingResult `json:"understood,omitempty"`
-	Authorization *Authorization            `json:"authorization,omitempty"`
-	Remote        []RemoteFile              `json:"remote,omitempty"`
-	Cleanup       *MediaCleanup             `json:"cleanup,omitempty"`
-	CreatedAt     int64                     `json:"createdAt"`
-	UpdatedAt     int64                     `json:"updatedAt"`
+	Ask           Ask                                    `json:"ask"`
+	Source        protocol.MediaSource                   `json:"source"`
+	Model         string                                 `json:"model"`
+	Connection    string                                 `json:"connection"`
+	Revision      int64                                  `json:"revision"`
+	Fingerprint   string                                 `json:"fingerprint"`
+	Phase         Phase                                  `json:"phase"`
+	Problem       string                                 `json:"problem"`
+	RemoteTask    *string                                `json:"remoteTask,omitempty"`
+	URL           *string                                `json:"url,omitempty"`
+	Usage         *RecordUsage                           `json:"usage,omitempty"`
+	Metadata      *protocol.MediaAudioMetadata           `json:"metadata,omitempty"`
+	ResultFormat  *protocol.MediaAudioFormat             `json:"resultFormat,omitempty"`
+	ContentType   *string                                `json:"contentType,omitempty"`
+	Attachment    *protocol.Attachment                   `json:"attachment,omitempty"`
+	ResultInput   *protocol.MediaInputReference          `json:"resultInput,omitempty"`
+	Released      bool                                   `json:"released"`
+	Input         *protocol.MediaInputReference          `json:"input,omitempty"`
+	Inputs        []protocol.MediaInputReference         `json:"inputs,omitempty"`
+	PreviewInput  *string                                `json:"previewInput,omitempty"`
+	Made          *protocol.MediaAudioResult             `json:"made,omitempty"`
+	Understood    *protocol.MediaUnderstandingResult     `json:"understood,omitempty"`
+	Authorization *protocol.MediaUnderstandingAuthorization `json:"authorization,omitempty"`
+	Remote        []RemoteFile                           `json:"remote,omitempty"`
+	Cleanup       *protocol.MediaCleanup                 `json:"cleanup,omitempty"`
+	CreatedAt     int64                                  `json:"createdAt"`
+	UpdatedAt     int64                                  `json:"updatedAt"`
 }
 
-func newRecord(ask Ask, source MediaSource, connection string, revision int64, model, fingerprint string, at int64) Record {
+func newRecord(ask Ask, source protocol.MediaSource, connection string, revision int64, model, fingerprint string, at int64) Record {
 	return Record{
 		Ask:         ask,
 		Source:      source,
@@ -487,89 +514,99 @@ func (r *Record) phaseText() string {
 	return string(r.Phase.Shown())
 }
 
-func (r *Record) audioView() (*MediaAudioJob, bool) {
+func (r *Record) audioView() (*protocol.MediaAudioJob, bool) {
 	if !r.Ask.isAudio() {
 		return nil, false
 	}
-	var prompt string
-	var reqRaw json.RawMessage
+	var (
+		kind   protocol.MediaAudioJobKind
+		prompt string
+	)
 	switch r.Ask.Kind {
 	case "speakers":
+		kind = protocol.MediaAudioJobKindSpeakers
 		lines := make([]string, 0, len(r.Ask.Speakers.Segments))
 		for _, s := range r.Ask.Speakers.Segments {
 			lines = append(lines, fmt.Sprintf("%s: %s", s.Speaker, s.Text))
 		}
 		prompt = strings.Join(lines, "\n")
-		reqRaw, _ = json.Marshal(r.Ask.Speakers)
 	case "voiceDesign":
+		kind = protocol.MediaAudioJobKindVoiceDesign
 		prompt = r.Ask.VoiceDesign.Text
-		reqRaw, _ = json.Marshal(r.Ask.VoiceDesign)
 	case "clone":
-		if r.Ask.Clone.Name != nil {
+		kind = protocol.MediaAudioJobKindClone
+		if r.Ask.Clone.Name != nil && strings.TrimSpace(*r.Ask.Clone.Name) != "" {
 			prompt = *r.Ask.Clone.Name
+		} else if r.Input != nil {
+			prompt = r.Input.Name
 		}
-		reqRaw, _ = json.Marshal(r.Ask.Clone)
 	case "transcription":
+		kind = protocol.MediaAudioJobKindTranscription
 		if r.Input != nil {
 			prompt = r.Input.Name
 		}
-		reqRaw, _ = json.Marshal(r.Ask.Transcription)
 	}
-	var usage *MediaAudioUsage
+	var usage *protocol.MediaAudioUsage
 	if r.Usage != nil {
 		usage = r.Usage.Audio
 	}
-	return &MediaAudioJob{
-		Kind:             r.Ask.Kind,
-		ID:               r.id(),
-		Prompt:           prompt,
-		Model:            r.Model,
-		Connection:       r.Connection,
-		Revision:         r.Revision,
-		Source:           r.Source,
-		Phase:            r.Phase.Shown(),
-		PhaseText:        r.phaseText(),
-		Problem:          r.Problem,
-		Format:           r.ResultFormat,
-		ContentType:      r.ContentType,
-		Metadata:         r.Metadata,
-		Usage:            usage,
-		Input:            r.Input,
-		ResultInput:      r.ResultInput,
-		Attachment:       r.Attachment,
-		PreviewInput:     r.PreviewInput,
-		Result:           r.Made,
-		CanCancel:        IsActive(r.Phase),
-		CanRetryDownload: r.canRetryDownload(),
-		CanResume:        r.canResume(),
-		CanCleanup:       r.canCleanupAudio(),
-		CanRelease:       r.canRelease(),
-		CreatedAt:        r.CreatedAt,
-		UpdatedAt:        r.UpdatedAt,
-		Request:          reqRaw,
-	}, true
+	fmtPtr := r.ResultFormat
+	if fmtPtr == nil {
+		if af, ok := r.Ask.audioFormat(); ok {
+			afCopy := af
+			fmtPtr = &afCopy
+		}
+	}
+	job := &protocol.MediaAudioJob{
+		Kind:                 kind,
+		Id:                   r.id(),
+		Prompt:               prompt,
+		Model:                r.Model,
+		Connection:           r.Connection,
+		Revision:             r.Revision,
+		Source:               r.Source,
+		Phase:                r.Phase.Shown(),
+		PhaseText:            r.phaseText(),
+		Problem:              r.Problem,
+		Format:               fmtPtr,
+		ContentType:          r.ContentType,
+		Metadata:             r.Metadata,
+		Usage:                usage,
+		Input:                r.Input,
+		ResultInput:          r.ResultInput,
+		Attachment:           r.Attachment,
+		PreviewInput:         r.PreviewInput,
+		Result:               r.Made,
+		CanCancel:            IsActive(r.Phase),
+		CanRetryDownload:     r.canRetryDownload(),
+		CanResume:            r.canResume(),
+		CanCleanup:           r.canCleanupAudio(),
+		CanRelease:           r.canRelease(),
+		CreatedAt:            r.CreatedAt,
+		UpdatedAt:            r.UpdatedAt,
+		SpeakersRequest:      r.Ask.Speakers,
+		VoiceDesignRequest:   r.Ask.VoiceDesign,
+		CloneRequest:         r.Ask.Clone,
+		TranscriptionRequest: r.Ask.Transcription,
+	}
+	return job, true
 }
 
-func (r *Record) understandingView() MediaUnderstandingJob {
-	cleanup := MediaCleanupPending
+func (r *Record) understandingView() protocol.MediaUnderstandingJob {
+	cleanup := protocol.MediaCleanupPending
 	if r.Cleanup != nil {
 		cleanup = *r.Cleanup
 	}
-	var auth *MediaUnderstandingAuthorization
+	var auth *protocol.MediaUnderstandingAuthorization
 	if r.Authorization != nil {
-		auth = &MediaUnderstandingAuthorization{
-			Channel:   r.Authorization.Channel,
-			ExpiresAt: r.Authorization.ExpiresAt,
-		}
+		cp := *r.Authorization
+		auth = &cp
 	}
-	inputs := r.Inputs
-	if inputs == nil {
-		inputs = []MediaInputReference{}
-	}
+	inputs := protocol.NonNilSlice(r.Inputs)
 	up := r.Phase.Understanding()
-	return MediaUnderstandingJob{
-		Kind:             "understanding",
-		ID:               r.Ask.Understanding.ID,
+	return protocol.MediaUnderstandingJob{
+		Kind:             protocol.MediaUnderstandingJobKindUnderstanding,
+		Id:               r.Ask.Understanding.Id,
 		Prompt:           r.Ask.Understanding.Prompt,
 		Inputs:           inputs,
 		Model:            r.Model,
@@ -584,21 +621,21 @@ func (r *Record) understandingView() MediaUnderstandingJob {
 		Cleanup:          cleanup,
 		CleanupText:      string(cleanup),
 		CanCancel:        IsActive(r.Phase),
-		CanCleanup:       !IsActive(r.Phase) && (cleanup == MediaCleanupPending || cleanup == MediaCleanupBlocked),
-		CanRetryDownload: false,
+		CanCleanup:       !IsActive(r.Phase) && (cleanup == protocol.MediaCleanupPending || cleanup == protocol.MediaCleanupBlocked),
+		CanRetryDownload: protocol.LitFalse{},
 		CreatedAt:        r.CreatedAt,
 		UpdatedAt:        r.UpdatedAt,
 	}
 }
 
-func (r *Record) imageView() MediaImageJob {
-	var usage *MediaImageUsage
+func (r *Record) imageView() protocol.MediaImageJob {
+	var usage *protocol.MediaImageUsage
 	if r.Usage != nil {
 		usage = r.Usage.Image
 	}
-	return MediaImageJob{
-		Kind:             "image",
-		ID:               r.Ask.Image.ID,
+	return protocol.MediaImageJob{
+		Kind:             protocol.MediaImageJobKindImage,
+		Id:               r.Ask.Image.Id,
 		Prompt:           r.Ask.Image.Prompt,
 		Model:            r.Model,
 		Connection:       r.Connection,
@@ -616,19 +653,19 @@ func (r *Record) imageView() MediaImageJob {
 	}
 }
 
-func (r *Record) speechView() MediaSpeechJob {
+func (r *Record) speechView() protocol.MediaSpeechJob {
 	fmtVal := r.Ask.Speech.Format
 	if r.ResultFormat != nil {
 		fmtVal = *r.ResultFormat
 	}
-	var usage *MediaAudioUsage
+	var usage *protocol.MediaAudioUsage
 	if r.Usage != nil {
 		usage = r.Usage.Audio
 	}
 	canResume := r.canResume()
-	return MediaSpeechJob{
-		Kind:             "speech",
-		ID:               r.Ask.Speech.ID,
+	return protocol.MediaSpeechJob{
+		Kind:             protocol.MediaSpeechJobKindSpeech,
+		Id:               r.Ask.Speech.Id,
 		Prompt:           r.Ask.Speech.Text,
 		Model:            r.Model,
 		Connection:       r.Connection,
@@ -653,31 +690,31 @@ func (r *Record) speechView() MediaSpeechJob {
 	}
 }
 
-// View projects the internal Record to a public MediaJob.
-func (r *Record) View() MediaJob {
+// View projects the internal Record directly to a public protocol.MediaJob without JSON round-trips.
+func (r *Record) View() protocol.MediaJob {
 	switch r.Ask.Kind {
 	case "image":
-		v := r.imageView()
-		return MediaJob{Kind: "image", Image: &v}
+		return protocol.NewMediaJobImage(r.imageView())
 	case "speech":
-		v := r.speechView()
-		return MediaJob{Kind: "speech", Speech: &v}
+		return protocol.NewMediaJobSpeech(r.speechView())
 	case "understanding":
-		v := r.understandingView()
-		return MediaJob{Kind: "understanding", Understanding: &v}
+		return protocol.NewMediaJobUnderstanding(r.understandingView())
 	default:
 		v, _ := r.audioView()
-		return MediaJob{Kind: r.Ask.Kind, Audio: v}
+		if v == nil {
+			return protocol.MediaJob{}
+		}
+		return protocol.NewMediaJobAudio(*v)
 	}
 }
 
-func (r *Record) toRow() (MediaJobRow, error) {
+func (r *Record) toRow() (protocol.MediaJobRow, error) {
 	raw, err := json.Marshal(r)
 	if err != nil {
-		return MediaJobRow{}, NewApiError(BizCodeInternalError, fmt.Sprintf("media job storage: %v", err))
+		return protocol.MediaJobRow{}, protocol.NewApiError(protocol.BizCodeInternalError, fmt.Sprintf("media job storage: %v", err))
 	}
-	return MediaJobRow{
-		ID:        r.id(),
+	return protocol.MediaJobRow{
+		Id:        r.id(),
 		Kind:      r.Ask.Kind,
 		Phase:     string(r.Phase),
 		Data:      string(raw),
@@ -686,15 +723,15 @@ func (r *Record) toRow() (MediaJobRow, error) {
 	}, nil
 }
 
-func decodeRow(row MediaJobRow) (Record, error) {
+func decodeRow(row protocol.MediaJobRow) (Record, error) {
 	var r Record
 	if err := json.Unmarshal([]byte(row.Data), &r); err != nil {
-		return Record{}, NewApiError(BizCodeInternalError, fmt.Sprintf("media job storage: %v", err))
+		return Record{}, protocol.NewApiError(protocol.BizCodeInternalError, fmt.Sprintf("media job storage: %v", err))
 	}
 	return r, nil
 }
 
-func decodeRows(rows []MediaJobRow) ([]Record, error) {
+func decodeRows(rows []protocol.MediaJobRow) ([]Record, error) {
 	out := make([]Record, 0, len(rows))
 	for _, row := range rows {
 		r, err := decodeRow(row)
@@ -707,7 +744,7 @@ func decodeRows(rows []MediaJobRow) ([]Record, error) {
 }
 
 func imageAnnouncement(r *Record) (*MediaAnnouncement, bool) {
-	if r.Ask.Kind != "image" || r.Phase != PhaseReady || r.Source.Kind != "orchestrator" || r.Attachment == nil {
+	if r.Ask.Kind != "image" || r.Phase != PhaseReady || r.Source.Kind != protocol.MediaSourceKindOrchestrator || r.Attachment == nil {
 		return nil, false
 	}
 	runes := []rune(r.Ask.Image.Prompt)
@@ -718,9 +755,23 @@ func imageAnnouncement(r *Record) (*MediaAnnouncement, bool) {
 		From:        r.Source.Agent,
 		Channel:     r.Source.Channel,
 		Text:        fmt.Sprintf("Generated image: %s", string(runes)),
-		Attachments: []string{r.Attachment.ID},
+		Attachments: []string{r.Attachment.Id},
 		SendKey:     "media:" + r.id(),
 	}, true
+}
+
+func (r *Record) generatedLibraryEntry() *GeneratedLibraryEntry {
+	if r.Phase != PhaseReady || r.Attachment == nil {
+		return nil
+	}
+	jk, ok := r.Ask.libraryJobKind()
+	if !ok {
+		return nil
+	}
+	return &GeneratedLibraryEntry{
+		AttachmentID: r.Attachment.Id,
+		Origin:       protocol.LibraryOriginGenerated(r.id(), jk),
+	}
 }
 
 type heldWork struct {

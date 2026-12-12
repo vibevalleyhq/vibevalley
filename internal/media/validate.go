@@ -23,6 +23,8 @@ import (
 	_ "golang.org/x/image/bmp"
 	_ "golang.org/x/image/tiff"
 	"golang.org/x/image/webp"
+
+	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
 var (
@@ -32,17 +34,17 @@ var (
 )
 
 // ValidateDeclared validates a declared MediaInputRequest (MIME allowlist, size bounds, and filename safety).
-func ValidateDeclared(r MediaInputRequest) error {
+func ValidateDeclared(r protocol.MediaInputRequest) error {
 	var allowed []string
 	var maxSize int64
 	switch r.Kind {
-	case MediaInputKindImage:
+	case protocol.MediaInputKindImage:
 		allowed = imageMimes
 		maxSize = 30_000_000
-	case MediaInputKindVideo:
+	case protocol.MediaInputKindVideo:
 		allowed = videoMimes
 		maxSize = 200_000_000
-	case MediaInputKindAudio:
+	case protocol.MediaInputKindAudio:
 		allowed = audioMimes
 		maxSize = 512_000_000
 	default:

@@ -3,7 +3,6 @@ package media
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +17,8 @@ import (
 	"unicode/utf8"
 
 	"uuid"
+
+	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
 // Reason classifies why a vendor HTTP/SSE call failed.
@@ -117,13 +118,14 @@ func (a Account) String() string {
 	return fmt.Sprintf("Account{connection=%s revision=%d model=%s fingerprint=%s key=[REDACTED]}", a.Connection, a.Revision, a.Model, a.Fingerprint)
 }
 
-func keyedAccount(a SceneAccount) Account {
+func keyedAccount(a protocol.SceneAccount) Account {
+	rawKey := a.Key.Expose()
 	return Account{
 		Connection:  a.Connection,
 		Revision:    a.Revision,
 		Model:       a.Model,
-		Fingerprint: Fingerprint(a.Key),
-		Key:         a.Key,
+		Fingerprint: Fingerprint(rawKey),
+		Key:         rawKey,
 	}
 }
 
@@ -132,7 +134,7 @@ type Generated struct {
 	URL         string
 	Format      string
 	ContentType string
-	Usage       *MediaAudioUsage
+	Usage       *protocol.MediaAudioUsage
 }
 
 // TaskKind identifies the type of asynchronous MOSS audio task.
@@ -160,8 +162,8 @@ type Task struct {
 	Kind     TaskKind
 	Audio    *Generated
 	Text     string
-	Segments []MediaAudioSegment
-	Usage    *MediaAudioUsage
+	Segments []protocol.MediaAudioSegment
+	Usage    *protocol.MediaAudioUsage
 }
 
 // Uploaded indicates the vendor's processing status for an uploaded input file.
@@ -181,7 +183,7 @@ type SpeechVendorEvent struct {
 	Channels   int64
 	BitDepth   int64
 	Audio      []byte
-	Usage      *MediaAudioUsage
+	Usage      *protocol.MediaAudioUsage
 	Duration   *float64
 }
 
@@ -191,9 +193,9 @@ type TranscriptionVendorEvent struct {
 	TaskID  string
 	Delta   string
 	Index   int64
-	Segment *MediaAudioSegment
+	Segment *protocol.MediaAudioSegment
 	Text    string
-	Usage   *MediaAudioUsage
+	Usage   *protocol.MediaAudioUsage
 }
 
 // MossBody stores a validated JSON request payload ready to send to MOSS.
@@ -441,19 +443,24 @@ type layoutItem struct {
 	Bbox    [4]float64 `json:"bbox"`
 }
 
-func validateImagePrompt(r MediaImageRequest) (string, *VendorError) {
-	if !idOK(r.ID) ||
+func validateImagePrompt(r protocol.MediaImageRequest) (string, *VendorError) {
+	badGuidance := false
+	if r.Guidance != nil {
+		g := r.Guidance.Get()
+		badGuidance = math.IsNaN(g) || math.IsInf(g, 0) || g < 0 || g > 10
+	}
+	if !idOK(r.Id) ||
 		!textOK(r.Prompt, 4000) ||
 		r.Width < 256 || r.Width > 2048 ||
 		r.Height < 256 || r.Height > 2048 ||
 		r.Width%16 != 0 || r.Height%16 != 0 ||
 		r.Width*r.Height > 2_097_152 ||
 		(r.Steps != nil && (*r.Steps < 1 || *r.Steps > 100)) ||
-		(r.Guidance != nil && (math.IsNaN(*r.Guidance) || math.IsInf(*r.Guidance, 0) || *r.Guidance < 0 || *r.Guidance > 10)) ||
+		badGuidance ||
 		(r.NegativePrompt != nil && utf8.RuneCountInString(*r.NegativePrompt) > 4000) {
 		return "", invalidInputErr()
 	}
-	if r.Format != MediaImageFormatLayout {
+	if r.Format != protocol.MediaImageFormatLayout {
 		return r.Prompt, nil
 	}
 	dec := json.NewDecoder(strings.NewReader(r.Prompt))
@@ -495,7 +502,7 @@ func validateImagePrompt(r MediaImageRequest) (string, *VendorError) {
 }
 
 // ValidateImageRequest validates image request constraints including layout bbox geometry.
-func ValidateImageRequest(r MediaImageRequest) error {
+func ValidateImageRequest(r protocol.MediaImageRequest) error {
 	if _, err := validateImagePrompt(r); err != nil {
 		return err
 	}
@@ -519,13 +526,18 @@ type wireImagePayload struct {
 }
 
 // PrepareImage builds a validated MOSS /images/generations payload.
-func PrepareImage(model string, r MediaImageRequest) (MossBody, *VendorError) {
-	if !slices.Contains(ImageModels, model) {
+func PrepareImage(model string, r protocol.MediaImageRequest) (MossBody, *VendorError) {
+	if !slices.Contains(protocol.ImageModels, model) {
 		return MossBody{}, invalidInputErr()
 	}
 	prompt, verr := validateImagePrompt(r)
 	if verr != nil {
 		return MossBody{}, verr
+	}
+	var guidance *float64
+	if r.Guidance != nil {
+		g := r.Guidance.Get()
+		guidance = &g
 	}
 	payload := wireImagePayload{
 		Model:             model,
@@ -536,7 +548,7 @@ func PrepareImage(model string, r MediaImageRequest) (MossBody, *VendorError) {
 		PromptEnhance:     r.Enhance,
 		Seed:              r.Seed,
 		NumInferenceSteps: r.Steps,
-		GuidanceScale:     r.Guidance,
+		GuidanceScale:     guidance,
 		NegativePrompt:    r.NegativePrompt,
 	}
 	payload.OutputWatermark.Enabled = r.Watermark
@@ -572,7 +584,7 @@ func PrepareSpeech(model, text, voice, format string) (MossBody, *VendorError) {
 			}
 		}
 	}
-	if !slices.Contains(SpeechModels, model) || !textOK(text, 10000) || !AudioIDOK(voice) || !slices.Contains(supportedFormats, format) || !pausesOK {
+	if !slices.Contains(protocol.SpeechModels, model) || !textOK(text, 10000) || !AudioIDOK(voice) || !slices.Contains(supportedFormats, format) || !pausesOK {
 		return MossBody{}, invalidInputErr()
 	}
 	payload := wireSpeechPayload{
@@ -606,19 +618,19 @@ type wireSpeakersPayload struct {
 }
 
 // PrepareSpeakers builds a validated MOSS /audio/speech/speakers payload.
-func PrepareSpeakers(model string, sp []MediaSpeakerSpec, sg []MediaSpeakerSegment, format string) (MossBody, *VendorError) {
+func PrepareSpeakers(model string, sp []protocol.MediaSpeakersRequestSpeakers, sg []protocol.MediaSpeakersRequestSegments, format string) (MossBody, *VendorError) {
 	if len(sp) < 1 || len(sp) > 100 || len(sg) < 1 || len(sg) > 1000 {
 		return MossBody{}, invalidInputErr()
 	}
 	ids := make(map[string]struct{}, len(sp))
 	for _, s := range sp {
-		if !textOK(s.ID, 256) || !AudioIDOK(s.Voice) {
+		if !textOK(s.Id, 256) || !AudioIDOK(s.Voice) {
 			return MossBody{}, invalidInputErr()
 		}
-		if _, dup := ids[s.ID]; dup {
+		if _, dup := ids[s.Id]; dup {
 			return MossBody{}, invalidInputErr()
 		}
-		ids[s.ID] = struct{}{}
+		ids[s.Id] = struct{}{}
 	}
 	totalRunes := 0
 	for _, s := range sg {
@@ -627,7 +639,7 @@ func PrepareSpeakers(model string, sp []MediaSpeakerSpec, sg []MediaSpeakerSegme
 			return MossBody{}, invalidInputErr()
 		}
 	}
-	if !slices.Contains(SpeakersModels, model) || !slices.Contains(supportedFormats, format) {
+	if !slices.Contains(protocol.SpeakersModels, model) || !slices.Contains(supportedFormats, format) {
 		return MossBody{}, invalidInputErr()
 	}
 	var payload wireSpeakersPayload
@@ -639,7 +651,7 @@ func PrepareSpeakers(model string, sp []MediaSpeakerSpec, sg []MediaSpeakerSegme
 		payload.Speakers = append(payload.Speakers, struct {
 			ID      string `json:"id"`
 			VoiceID string `json:"voice_id"`
-		}{ID: s.ID, VoiceID: s.Voice})
+		}{ID: s.Id, VoiceID: s.Voice})
 	}
 	for _, s := range sg {
 		payload.Segments = append(payload.Segments, struct {
@@ -666,7 +678,7 @@ type wireDesignPayload struct {
 
 // PrepareDesign builds a validated MOSS /audio/voice/generations payload.
 func PrepareDesign(model, text, instruction, format string) (MossBody, *VendorError) {
-	if !slices.Contains(VoiceDesignModels, model) || !textOK(text, 10000) || !textOK(instruction, 10000) || !slices.Contains(supportedFormats, format) {
+	if !slices.Contains(protocol.VoiceDesignModels, model) || !textOK(text, 10000) || !textOK(instruction, 10000) || !slices.Contains(supportedFormats, format) {
 		return MossBody{}, invalidInputErr()
 	}
 	raw, err := json.Marshal(wireDesignPayload{
@@ -704,7 +716,7 @@ func PrepareTranscription(model, fileID string, diarize *bool, keyterms []string
 			return MossBody{}, invalidInputErr()
 		}
 	}
-	if !slices.Contains(TranscriptionModels, model) || !AudioIDOK(fileID) {
+	if !slices.Contains(protocol.TranscriptionModels, model) || !AudioIDOK(fileID) {
 		return MossBody{}, invalidInputErr()
 	}
 	raw, err := json.Marshal(wireTranscriptionPayload{
@@ -744,7 +756,7 @@ type wireUnderstandingPayload struct {
 
 // UnderstandingInput pairs an input kind with its remote file ID.
 type UnderstandingInput struct {
-	Kind   MediaInputKind
+	Kind   protocol.MediaInputKind
 	FileID string
 }
 
@@ -752,13 +764,13 @@ type UnderstandingInput struct {
 func PrepareUnderstanding(model, text string, inputs []UnderstandingInput, maxTokens int64) (MossBody, *VendorError) {
 	allImages := len(inputs) >= 1 && len(inputs) <= 5
 	for _, in := range inputs {
-		if in.Kind != MediaInputKindImage {
+		if in.Kind != protocol.MediaInputKindImage {
 			allImages = false
 			break
 		}
 	}
-	singleVideo := len(inputs) == 1 && inputs[0].Kind == MediaInputKindVideo
-	if !slices.Contains(UnderstandingModels, model) || !textOK(text, 64000) || !(allImages || singleVideo) || maxTokens < 1 || maxTokens > 8192 {
+	singleVideo := len(inputs) == 1 && inputs[0].Kind == protocol.MediaInputKindVideo
+	if !slices.Contains(protocol.UnderstandingModels, model) || !textOK(text, 64000) || !(allImages || singleVideo) || maxTokens < 1 || maxTokens > 8192 {
 		return MossBody{}, invalidInputErr()
 	}
 	parts := []wireUnderstandingContentPart{{Type: "input_text", Text: text}}
@@ -767,7 +779,7 @@ func PrepareUnderstanding(model, text string, inputs []UnderstandingInput, maxTo
 			return MossBody{}, invalidInputErr()
 		}
 		typ := "input_image"
-		if in.Kind == MediaInputKindVideo {
+		if in.Kind == protocol.MediaInputKindVideo {
 			typ = "input_video"
 		}
 		parts = append(parts, wireUnderstandingContentPart{Type: typ, FileID: in.FileID})
@@ -816,7 +828,7 @@ func (m Moss) send(ctx context.Context, req vendorCall, accept string) (*HTTPRes
 	}
 	resp, err := m.Fetch.Fetch(ctx, HTTPRequest{
 		Method:  req.method,
-		URL:     MossBaseURL + req.path,
+		URL:     protocol.MossBaseURL + req.path,
 		Headers: headers,
 		Body:    req.body,
 		Timeout: req.timeout,
@@ -865,7 +877,7 @@ type wireAudioUsage struct {
 	InputAudioSeconds *float64 `json:"input_audio_seconds"`
 }
 
-func convertAudioUsage(u *wireAudioUsage) (*MediaAudioUsage, bool) {
+func convertAudioUsage(u *wireAudioUsage) (*protocol.MediaAudioUsage, bool) {
 	if u == nil {
 		return nil, true
 	}
@@ -874,18 +886,21 @@ func convertAudioUsage(u *wireAudioUsage) (*MediaAudioUsage, bool) {
 			return nil, false
 		}
 	}
+	var audioSec *protocol.JsNumber
 	if u.InputAudioSeconds != nil {
 		v := *u.InputAudioSeconds
 		if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 {
 			return nil, false
 		}
+		js := protocol.JsNumber(v)
+		audioSec = &js
 	}
-	return &MediaAudioUsage{
+	return &protocol.MediaAudioUsage{
 		InputCharacters:   u.InputCharacters,
 		PromptTokens:      u.PromptTokens,
 		CompletionTokens:  u.CompletionTokens,
 		TotalTokens:       u.TotalTokens,
-		InputAudioSeconds: u.InputAudioSeconds,
+		InputAudioSeconds: audioSec,
 	}, true
 }
 
@@ -913,15 +928,20 @@ func convertAudioResult(rawURL, format, contentType string, u *wireAudioUsage) (
 	}, true
 }
 
-func convertSegment(speaker, text string, start, end float64) (MediaAudioSegment, bool) {
+func convertSegment(speaker, text string, start, end float64) (protocol.MediaAudioSegment, bool) {
 	if !codePoints(speaker, 1, 256) || math.IsNaN(start) || math.IsInf(start, 0) || math.IsNaN(end) || math.IsInf(end, 0) || start < 0 || end < start {
-		return MediaAudioSegment{}, false
+		return protocol.MediaAudioSegment{}, false
 	}
-	return MediaAudioSegment{Speaker: speaker, Text: text, Start: start, End: end}, true
+	return protocol.MediaAudioSegment{
+		Speaker: speaker,
+		Text:    text,
+		Start:   protocol.JsNumber(start),
+		End:     protocol.JsNumber(end),
+	}, true
 }
 
 // Image calls POST /images/generations.
-func (m Moss) Image(ctx context.Context, key string, body MossBody, width, height int64, stop *Stop) (string, MediaImageUsage, *VendorError) {
+func (m Moss) Image(ctx context.Context, key string, body MossBody, width, height int64, stop *Stop) (string, protocol.MediaImageUsage, *VendorError) {
 	var resp struct {
 		Created *int64 `json:"created"`
 		Data    []struct {
@@ -942,15 +962,15 @@ func (m Moss) Image(ctx context.Context, key string, body MossBody, width, heigh
 		timeout:     900 * time.Second,
 		stop:        stop,
 	}, &resp); verr != nil {
-		return "", MediaImageUsage{}, verr
+		return "", protocol.MediaImageUsage{}, verr
 	}
 	if resp.Created == nil || len(resp.Data) != 1 || resp.Usage.GeneratedImages != 1 || resp.Usage.OutputWidth != width || resp.Usage.OutputHeight != height {
-		return "", MediaImageUsage{}, invalidResponseErr()
+		return "", protocol.MediaImageUsage{}, invalidResponseErr()
 	}
 	if !httpsURLOK(resp.Data[0].URL, 8192) {
-		return "", MediaImageUsage{}, invalidResponseErr()
+		return "", protocol.MediaImageUsage{}, invalidResponseErr()
 	}
-	return resp.Data[0].URL, MediaImageUsage{Images: 1, Width: width, Height: height}, nil
+	return resp.Data[0].URL, protocol.MediaImageUsage{Images: 1, Width: width, Height: height}, nil
 }
 
 // SpeechGenerate calls synchronous POST /audio/speech.
@@ -1086,7 +1106,7 @@ func (m Moss) Task(ctx context.Context, key, id string, stop *Stop) (Task, *Vend
 			if resp.Text == nil || len(resp.Segments) > 10000 {
 				return Task{}, invalidResponseErr()
 			}
-			segs := make([]MediaAudioSegment, 0, len(resp.Segments))
+			segs := make([]protocol.MediaAudioSegment, 0, len(resp.Segments))
 			for _, s := range resp.Segments {
 				seg, ok := convertSegment(s.Speaker, s.Text, s.Start, s.End)
 				if !ok {
@@ -1110,379 +1130,8 @@ func (m Moss) Task(ctx context.Context, key, id string, stop *Stop) (Task, *Vend
 	}
 }
 
-// sseEvent represents a decoded Server-Sent Event.
-type sseEvent struct {
-	event string
-	data  string
-	retry bool
-}
-
-// sseDecoder preserves multibyte UTF-8 across arbitrary network chunk splits.
-type sseDecoder struct {
-	maxLine  int
-	lineBuf  []byte
-	event    string
-	data     []string
-	hasRetry bool
-}
-
-func (d *sseDecoder) push(chunk []byte) ([]sseEvent, bool) {
-	var out []sseEvent
-	for _, b := range chunk {
-		if b == '\n' {
-			line := d.lineBuf
-			if len(line) > 0 && line[len(line)-1] == '\r' {
-				line = line[:len(line)-1]
-			}
-			d.lineBuf = d.lineBuf[:0]
-			if ev, ok := d.feedLine(string(line)); ok {
-				out = append(out, ev)
-			}
-			continue
-		}
-		d.lineBuf = append(d.lineBuf, b)
-		if len(d.lineBuf) > d.maxLine {
-			return nil, false
-		}
-	}
-	return out, true
-}
-
-func (d *sseDecoder) feedLine(line string) (sseEvent, bool) {
-	if line == "" {
-		if d.event == "" && len(d.data) == 0 && !d.hasRetry {
-			return sseEvent{}, false
-		}
-		ev := sseEvent{
-			event: d.event,
-			data:  strings.Join(d.data, "\n"),
-			retry: d.hasRetry,
-		}
-		d.event = ""
-		d.data = d.data[:0]
-		d.hasRetry = false
-		return ev, true
-	}
-	if strings.HasPrefix(line, ":") {
-		return sseEvent{}, false
-	}
-	field, value, hasColon := strings.Cut(line, ":")
-	if hasColon && strings.HasPrefix(value, " ") {
-		value = value[1:]
-	}
-	switch field {
-	case "event":
-		d.event = value
-	case "data":
-		d.data = append(d.data, value)
-	case "retry":
-		d.hasRetry = true
-	}
-	return sseEvent{}, false
-}
-
-func (m Moss) streamSSE(
-	ctx context.Context,
-	key, path string,
-	rawBody []byte,
-	timeout time.Duration,
-	maxEventBytes, maxWireBytes int,
-	rejectedNotFound []string,
-	stop *Stop,
-	handle func(ev sseEvent) (done bool, err *StreamError),
-) *StreamError {
-	started := time.Now()
-	resp, verr := m.send(ctx, vendorCall{
-		key:         key,
-		method:      "POST",
-		path:        path,
-		contentType: "application/json",
-		body:        bytes.NewReader(rawBody),
-		timeout:     timeout,
-		audio:       true,
-		stop:        stop,
-	}, "text/event-stream")
-	if verr != nil {
-		return &StreamError{Vendor: verr}
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.Status < 200 || resp.Status >= 300 {
-		raw, rerr := ReadMax(resp.Body, 1<<20, stop)
-		if rerr != nil {
-			return &StreamError{Vendor: rerr}
-		}
-		return &StreamError{Vendor: classifyHTTPStatus(resp.Status, raw, rejectedNotFound, false)}
-	}
-	if resp.MediaType() != "text/event-stream" {
-		return &StreamError{Vendor: invalidResponseErr()}
-	}
-
-	dec := sseDecoder{maxLine: maxEventBytes}
-	buf := make([]byte, 16384)
-	total := 0
-	count := 0
-	done := false
-	tooLarge := func() *StreamError { return &StreamError{Vendor: newVendorError(ReasonTooLarge, OutcomeUnknown)} }
-
-	for {
-		if stop != nil && stop.Aborted() {
-			return &StreamError{Stopped: true}
-		}
-		if time.Since(started) > timeout {
-			return &StreamError{Vendor: newVendorError(ReasonTimeout, OutcomeUnknown)}
-		}
-		n, err := resp.Body.Read(buf)
-		if n > 0 {
-			total += n
-			if total > maxWireBytes {
-				return tooLarge()
-			}
-			events, ok := dec.push(buf[:n])
-			if !ok {
-				return tooLarge()
-			}
-			for _, ev := range events {
-				if ev.retry {
-					return &StreamError{Vendor: invalidResponseErr()}
-				}
-				if ev.data == "" && ev.event == "" {
-					continue
-				}
-				if len(ev.data) > maxEventBytes {
-					return tooLarge()
-				}
-				count++
-				if count > 100_000 {
-					return tooLarge()
-				}
-				isDone, serr := handle(ev)
-				if serr != nil {
-					return serr
-				}
-				if isDone {
-					done = true
-					break
-				}
-			}
-		}
-		if done {
-			break
-		}
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return &StreamError{Vendor: newVendorError(ReasonNetwork, OutcomeUnknown)}
-		}
-	}
-	if !done {
-		return &StreamError{Vendor: invalidResponseErr()}
-	}
-	return nil
-}
-
-// SpeechStream streams SSE speech events from POST /audio/speech into emit.
-func (m Moss) SpeechStream(ctx context.Context, key string, body MossBody, stop *Stop, emit func(SpeechVendorEvent) error) *StreamError {
-	if !isFlashSpeechModel(body.model) || body.fmt != "pcm" {
-		return &StreamError{Vendor: invalidInputErr()}
-	}
-	var payload wireSpeechPayload
-	if err := json.Unmarshal(body.raw, &payload); err != nil {
-		return &StreamError{Vendor: invalidInputErr()}
-	}
-	f := false
-	payload.DeliveryMethod = ""
-	payload.Stream = true
-	payload.StreamFormat = "sse"
-	payload.Async = &f
-	raw, _ := json.Marshal(payload)
-
-	var (
-		frame int64
-		audio int
-		task  bool
-	)
-	return m.streamSSE(ctx, key, "/audio/speech", raw, 300*time.Second, 1<<20, 192<<20, []string{"voice_not_found"}, stop, func(ev sseEvent) (bool, *StreamError) {
-		var wire struct {
-			Type       string          `json:"type"`
-			TaskID     string          `json:"task_id"`
-			Format     string          `json:"format"`
-			SampleRate int64           `json:"sample_rate"`
-			Channels   int64           `json:"channels"`
-			BitDepth   int64           `json:"bit_depth"`
-			Audio      string          `json:"audio"`
-			Usage      *wireAudioUsage `json:"usage"`
-			MetaInfo   *struct {
-				Performance *struct {
-					AudioDurationS *float64 `json:"audio_duration_s"`
-				} `json:"performance"`
-			} `json:"meta_info"`
-		}
-		if err := json.Unmarshal([]byte(ev.data), &wire); err != nil {
-			return false, &StreamError{Vendor: invalidResponseErr()}
-		}
-		if ev.event != "" && ev.event != "message" && ev.event != wire.Type {
-			return false, &StreamError{Vendor: invalidResponseErr()}
-		}
-		switch wire.Type {
-		case "task.created":
-			if task || frame != 0 || !AudioIDOK(wire.TaskID) {
-				return false, &StreamError{Vendor: invalidResponseErr()}
-			}
-			task = true
-			if err := emit(SpeechVendorEvent{Kind: "task_created", TaskID: wire.TaskID}); err != nil {
-				return false, &StreamError{Mine: err.Error()}
-			}
-			return false, nil
-		case "speech.created":
-			if frame != 0 || wire.Format != "pcm" ||
-				wire.SampleRate < 8000 || wire.SampleRate > 192000 ||
-				wire.Channels < 1 || wire.Channels > 8 ||
-				(wire.BitDepth != 8 && wire.BitDepth != 16 && wire.BitDepth != 24 && wire.BitDepth != 32) {
-				return false, &StreamError{Vendor: invalidResponseErr()}
-			}
-			frame = wire.Channels * wire.BitDepth / 8
-			if err := emit(SpeechVendorEvent{Kind: "created", SampleRate: wire.SampleRate, Channels: wire.Channels, BitDepth: wire.BitDepth}); err != nil {
-				return false, &StreamError{Mine: err.Error()}
-			}
-			return false, nil
-		case "speech.audio.delta":
-			cleaned := strings.NewReplacer("\n", "", "\r", "").Replace(wire.Audio)
-			if frame == 0 || cleaned == "" {
-				return false, &StreamError{Vendor: invalidResponseErr()}
-			}
-			decoded, err := base64.StdEncoding.DecodeString(cleaned)
-			if err != nil || len(decoded) == 0 {
-				return false, &StreamError{Vendor: invalidResponseErr()}
-			}
-			audio += len(decoded)
-			if len(decoded) > 512<<10 || audio > 128<<20 {
-				return false, &StreamError{Vendor: newVendorError(ReasonTooLarge, OutcomeUnknown)}
-			}
-			if err := emit(SpeechVendorEvent{Kind: "delta", Audio: decoded}); err != nil {
-				return false, &StreamError{Mine: err.Error()}
-			}
-			return false, nil
-		case "speech.audio.done":
-			if frame == 0 || audio == 0 || audio%int(frame) != 0 {
-				return false, &StreamError{Vendor: invalidResponseErr()}
-			}
-			usage, _ := convertAudioUsage(wire.Usage)
-			var dur *float64
-			if wire.MetaInfo != nil && wire.MetaInfo.Performance != nil {
-				dur = wire.MetaInfo.Performance.AudioDurationS
-			}
-			if err := emit(SpeechVendorEvent{Kind: "done", Usage: usage, Duration: dur}); err != nil {
-				return false, &StreamError{Mine: err.Error()}
-			}
-			return true, nil
-		default:
-			return false, &StreamError{Vendor: invalidResponseErr()}
-		}
-	})
-}
-
-// TranscriptionStream streams SSE transcription events from POST /audio/transcriptions into emit.
-func (m Moss) TranscriptionStream(ctx context.Context, key string, body MossBody, stop *Stop, emit func(TranscriptionVendorEvent) error) *StreamError {
-	if !StreamsTranscripts(body) {
-		return &StreamError{Vendor: invalidInputErr()}
-	}
-	var payload wireTranscriptionPayload
-	if err := json.Unmarshal(body.raw, &payload); err != nil {
-		return &StreamError{Vendor: invalidInputErr()}
-	}
-	payload.ResponseFormat = "verbose_json"
-	payload.Stream = true
-	payload.Async = false
-	raw, _ := json.Marshal(payload)
-
-	first := true
-	deltas, segLen, segs := 0, 0, 0
-	return m.streamSSE(ctx, key, "/audio/transcriptions", raw, 900*time.Second, 4<<20, 32<<20, nil, stop, func(ev sseEvent) (bool, *StreamError) {
-		isFirst := first
-		first = false
-		var wire struct {
-			Type         string          `json:"type"`
-			TaskID       string          `json:"task_id"`
-			Delta        string          `json:"delta"`
-			ContentIndex int64           `json:"content_index"`
-			Speaker      string          `json:"speaker"`
-			Text         string          `json:"text"`
-			Start        float64         `json:"start"`
-			End          float64         `json:"end"`
-			SessionUsage *wireAudioUsage `json:"session_usage"`
-			Usage        *wireAudioUsage `json:"usage"`
-		}
-		if err := json.Unmarshal([]byte(ev.data), &wire); err != nil {
-			return false, &StreamError{Vendor: invalidResponseErr()}
-		}
-		if ev.event != "" && ev.event != "message" && ev.event != wire.Type {
-			return false, &StreamError{Vendor: invalidResponseErr()}
-		}
-		tooLarge := func() *StreamError { return &StreamError{Vendor: newVendorError(ReasonTooLarge, OutcomeUnknown)} }
-		switch wire.Type {
-		case "task.created":
-			if !isFirst || !AudioIDOK(wire.TaskID) {
-				return false, &StreamError{Vendor: invalidResponseErr()}
-			}
-			if err := emit(TranscriptionVendorEvent{Kind: "task_created", TaskID: wire.TaskID}); err != nil {
-				return false, &StreamError{Mine: err.Error()}
-			}
-			return false, nil
-		case "transcript.text.delta":
-			deltas += utf16Len(wire.Delta)
-			if deltas > 1<<20 {
-				return false, tooLarge()
-			}
-			if err := emit(TranscriptionVendorEvent{Kind: "delta", Delta: wire.Delta}); err != nil {
-				return false, &StreamError{Mine: err.Error()}
-			}
-			return false, nil
-		case "transcript.segment.done":
-			seg, ok := convertSegment(wire.Speaker, wire.Text, wire.Start, wire.End)
-			if !ok {
-				return false, &StreamError{Vendor: invalidResponseErr()}
-			}
-			segLen += utf16Len(seg.Text)
-			segs++
-			if segs > 10000 || segLen > 1<<20 {
-				return false, tooLarge()
-			}
-			usage, _ := convertAudioUsage(wire.SessionUsage)
-			if err := emit(TranscriptionVendorEvent{Kind: "segment", Index: wire.ContentIndex, Segment: &seg, Usage: usage}); err != nil {
-				return false, &StreamError{Mine: err.Error()}
-			}
-			return false, nil
-		case "transcript.text.done":
-			if utf16Len(wire.Text) > 1<<20 {
-				return false, tooLarge()
-			}
-			usage, _ := convertAudioUsage(wire.Usage)
-			if err := emit(TranscriptionVendorEvent{Kind: "done", Text: wire.Text, Usage: usage}); err != nil {
-				return false, &StreamError{Mine: err.Error()}
-			}
-			return true, nil
-		default:
-			return false, &StreamError{Vendor: invalidResponseErr()}
-		}
-	})
-}
-
-func utf16Len(s string) int {
-	n := 0
-	for _, r := range s {
-		if r >= 0x10000 {
-			n += 2
-		} else {
-			n++
-		}
-	}
-	return n
-}
-
 // Understand calls POST /responses for multimodal understanding.
-func (m Moss) Understand(ctx context.Context, key string, body MossBody, stop *Stop) (MediaUnderstandingResult, *VendorError) {
+func (m Moss) Understand(ctx context.Context, key string, body MossBody, stop *Stop) (protocol.MediaUnderstandingResult, *VendorError) {
 	resp, verr := m.send(ctx, vendorCall{
 		key:         key,
 		method:      "POST",
@@ -1493,15 +1142,15 @@ func (m Moss) Understand(ctx context.Context, key string, body MossBody, stop *S
 		stop:        stop,
 	}, "application/json")
 	if verr != nil {
-		return MediaUnderstandingResult{}, verr
+		return protocol.MediaUnderstandingResult{}, verr
 	}
 	defer func() { _ = resp.Body.Close() }()
 	raw, verr := ReadMax(resp.Body, 1<<20, stop)
 	if verr != nil {
-		return MediaUnderstandingResult{}, verr
+		return protocol.MediaUnderstandingResult{}, verr
 	}
 	if resp.Status != 200 {
-		return MediaUnderstandingResult{}, classifyHTTPStatus(resp.Status, raw, nil, false)
+		return protocol.MediaUnderstandingResult{}, classifyHTTPStatus(resp.Status, raw, nil, false)
 	}
 	var wire struct {
 		Model             string `json:"model"`
@@ -1522,43 +1171,43 @@ func (m Moss) Understand(ctx context.Context, key string, body MossBody, stop *S
 		} `json:"usage"`
 	}
 	if err := json.Unmarshal(raw, &wire); err != nil {
-		return MediaUnderstandingResult{}, invalidResponseErr()
+		return protocol.MediaUnderstandingResult{}, invalidResponseErr()
 	}
-	var st MediaUnderstandingStatus
+	var st protocol.MediaUnderstandingStatus
 	switch wire.Status {
 	case "completed":
-		st = MediaUnderstandingStatusCompleted
+		st = protocol.MediaUnderstandingStatusCompleted
 	case "incomplete":
-		st = MediaUnderstandingStatusIncomplete
+		st = protocol.MediaUnderstandingStatusIncomplete
 	default:
-		return MediaUnderstandingResult{}, invalidResponseErr()
+		return protocol.MediaUnderstandingResult{}, invalidResponseErr()
 	}
 	if len(wire.Output) == 0 || wire.Model == "" || wire.Usage.InputTokens < 0 || wire.Usage.OutputTokens < 0 || wire.Usage.TotalTokens < 0 {
-		return MediaUnderstandingResult{}, invalidResponseErr()
+		return protocol.MediaUnderstandingResult{}, invalidResponseErr()
 	}
 	var texts []string
 	for _, item := range wire.Output {
 		if len(item.Content) == 0 {
-			return MediaUnderstandingResult{}, invalidResponseErr()
+			return protocol.MediaUnderstandingResult{}, invalidResponseErr()
 		}
 		for _, part := range item.Content {
 			if part.Type != "output_text" || part.Text == nil {
-				return MediaUnderstandingResult{}, invalidResponseErr()
+				return protocol.MediaUnderstandingResult{}, invalidResponseErr()
 			}
 			texts = append(texts, *part.Text)
 		}
 	}
-	var reason *string
-	if st == MediaUnderstandingStatusIncomplete && wire.IncompleteDetails != nil && wire.IncompleteDetails.Reason == "max_output_tokens" {
-		r := "max_output_tokens"
+	var reason *protocol.MediaUnderstandingResultIncompleteReason
+	if st == protocol.MediaUnderstandingStatusIncomplete && wire.IncompleteDetails != nil && wire.IncompleteDetails.Reason == "max_output_tokens" {
+		r := protocol.MediaUnderstandingResultIncompleteReasonMaxOutputTokens
 		reason = &r
 	}
-	return MediaUnderstandingResult{
+	return protocol.MediaUnderstandingResult{
 		Model:            wire.Model,
 		Text:             strings.Join(texts, "\n"),
 		Status:           st,
 		IncompleteReason: reason,
-		Usage: MediaUnderstandingUsage{
+		Usage: protocol.MediaUnderstandingResultUsage{
 			InputTokens:  wire.Usage.InputTokens,
 			OutputTokens: wire.Usage.OutputTokens,
 			TotalTokens:  wire.Usage.TotalTokens,
@@ -1608,21 +1257,25 @@ func (m Moss) Upload(ctx context.Context, key string, r io.Reader, size int64, f
 	return resp.ID, state, nil
 }
 
-// DeleteFile deletes a remote file at DELETE /files/{id} (404 counts as deleted).
+// DeleteFile deletes a remote file at DELETE /files/{id} (404 counts as deleted; retries once on transient failure).
 func (m Moss) DeleteFile(ctx context.Context, key, id string) *VendorError {
 	if !fileIDOK(id) {
 		return invalidInputErr()
+	}
+	call := vendorCall{
+		key:     key,
+		method:  "DELETE",
+		path:    "/files/" + url.PathEscape(id),
+		timeout: 300 * time.Second,
 	}
 	var resp struct {
 		ID      string `json:"id"`
 		Deleted bool   `json:"deleted"`
 	}
-	verr := m.callJSON(ctx, vendorCall{
-		key:     key,
-		method:  "DELETE",
-		path:    "/files/" + url.PathEscape(id),
-		timeout: 300 * time.Second,
-	}, &resp)
+	verr := m.callJSON(ctx, call, &resp)
+	if verr != nil && verr.Retryable() {
+		verr = m.callJSON(ctx, call, &resp)
+	}
 	if verr != nil {
 		if verr.Status == 404 {
 			return nil
@@ -1636,7 +1289,7 @@ func (m Moss) DeleteFile(ctx context.Context, key, id string) *VendorError {
 }
 
 // CloneVoice uploads an audio sample to POST /audio/voices.
-func (m Moss) CloneVoice(ctx context.Context, key string, audio []byte, filename string, name *string, stop *Stop) (MediaAudioVoice, *VendorError) {
+func (m Moss) CloneVoice(ctx context.Context, key string, audio []byte, filename string, name *string, stop *Stop) (protocol.MediaAudioVoice, *VendorError) {
 	parts := []MultipartPart{
 		{Name: "audio_sample", Filename: filename, Kind: "application/octet-stream", Body: bytes.NewReader(audio)},
 	}
@@ -1659,15 +1312,15 @@ func (m Moss) CloneVoice(ctx context.Context, key string, audio []byte, filename
 		audio:       true,
 		stop:        stop,
 	}, &resp); verr != nil {
-		return MediaAudioVoice{}, verr
+		return protocol.MediaAudioVoice{}, verr
 	}
 	if !AudioIDOK(resp.ID) {
-		return MediaAudioVoice{}, invalidResponseErr()
+		return protocol.MediaAudioVoice{}, invalidResponseErr()
 	}
-	return MediaAudioVoice{
-		ID:               resp.ID,
+	return protocol.MediaAudioVoice{
+		Id:               resp.ID,
 		Name:             resp.Name,
-		CreatedAtSeconds: float64(resp.CreatedAt),
+		CreatedAtSeconds: protocol.JsNumber(resp.CreatedAt),
 	}, nil
 }
 
@@ -1685,7 +1338,7 @@ func (m Moss) CheckKey(ctx context.Context, key string, stop *Stop) *VendorError
 
 // TranscribeWAV synchronously transcribes an in-memory WAV clip via POST /audio/transcriptions.
 func (m Moss) TranscribeWAV(ctx context.Context, key, model string, wav []byte, stop *Stop) (string, *VendorError) {
-	if !slices.Contains(TranscriptionModels, model) || len(wav) == 0 {
+	if !slices.Contains(protocol.TranscriptionModels, model) || len(wav) == 0 {
 		return "", invalidInputErr()
 	}
 	ct, body := BuildMultipart([]MultipartPart{

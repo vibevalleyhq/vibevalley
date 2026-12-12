@@ -7,39 +7,40 @@ import (
 	"strings"
 	"sync"
 
+	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/core"
 )
 
 // UnderstandingApprovalMillis is the 15-minute authorization window for orchestrator understanding jobs.
 const UnderstandingApprovalMillis int64 = 15 * 60_000
 
-func understandingStatusPhase(s MediaUnderstandingStatus) Phase {
-	if s == MediaUnderstandingStatusIncomplete {
+func understandingStatusPhase(s protocol.MediaUnderstandingStatus) Phase {
+	if s == protocol.MediaUnderstandingStatusIncomplete {
 		return PhaseIncomplete
 	}
 	return PhaseReady
 }
 
-func shownUnderstanding(r *Record) (MediaUnderstandingJob, error) {
+func shownUnderstanding(r *Record) (protocol.MediaUnderstandingJob, *protocol.ApiError) {
 	if r.Ask.Kind != "understanding" || r.Ask.Understanding == nil {
-		return MediaUnderstandingJob{}, refusedErr("missing")
+		return protocol.MediaUnderstandingJob{}, missingErr()
 	}
 	return r.understandingView(), nil
 }
 
 // Understanding starts a direct user-initiated image/video understanding job.
-func (m *Media) Understanding(ctx context.Context, req MediaUnderstandingRequest) (MediaUnderstandingJob, error) {
+func (m *Media) Understanding(ctx context.Context, req protocol.MediaUnderstandingRequest) (protocol.MediaUnderstandingJob, *protocol.ApiError) {
 	return m.understandingFor(ctx, req, nil)
 }
 
 // AuthorizeUnderstanding pre-authorizes an understanding job for an orchestrator channel (15-min TTL).
-func (m *Media) AuthorizeUnderstanding(ctx context.Context, req MediaUnderstandingAuthorizationRequest) (MediaUnderstandingJob, error) {
+func (m *Media) AuthorizeUnderstanding(ctx context.Context, req protocol.MediaUnderstandingAuthorizationRequest) (protocol.MediaUnderstandingJob, *protocol.ApiError) {
 	if strings.TrimSpace(req.Channel) == "" {
-		return MediaUnderstandingJob{}, refusedErr("inputInvalid")
+		return protocol.MediaUnderstandingJob{}, refusedErr("inputInvalid")
 	}
 	ch := req.Channel
-	base := MediaUnderstandingRequest{
-		ID:              req.ID,
+	base := protocol.MediaUnderstandingRequest{
+		Id:              req.Id,
 		Prompt:          req.Prompt,
 		Inputs:          req.Inputs,
 		Connection:      req.Connection,
@@ -50,12 +51,12 @@ func (m *Media) AuthorizeUnderstanding(ctx context.Context, req MediaUnderstandi
 	return m.understandingFor(ctx, base, &ch)
 }
 
-func (m *Media) understandingFor(ctx context.Context, req MediaUnderstandingRequest, channel *string) (MediaUnderstandingJob, error) {
-	if err := m.openForWork(); err != nil {
-		return MediaUnderstandingJob{}, err
+func (m *Media) understandingFor(ctx context.Context, req protocol.MediaUnderstandingRequest, channel *string) (protocol.MediaUnderstandingJob, *protocol.ApiError) {
+	if err := m.openForKind("understanding"); err != nil {
+		return protocol.MediaUnderstandingJob{}, err
 	}
-	if !idOK(req.ID) {
-		return MediaUnderstandingJob{}, refusedErr("inputInvalid")
+	if !idOK(req.Id) {
+		return protocol.MediaUnderstandingJob{}, refusedErr("inputInvalid")
 	}
 	cp := req
 	ask := Ask{Kind: "understanding", Understanding: &cp}
@@ -65,33 +66,33 @@ func (m *Media) understandingFor(ctx context.Context, req MediaUnderstandingRequ
 		}
 		return o.Authorization != nil && channel != nil && o.Authorization.Channel == *channel
 	}); err != nil {
-		return MediaUnderstandingJob{}, err
+		return protocol.MediaUnderstandingJob{}, err
 	} else if old != nil {
 		return shownUnderstanding(old)
 	}
 
-	account, err := m.bound(ProviderSceneUnderstanding)
+	account, err := m.bound(protocol.ProviderSceneUnderstanding)
 	if err != nil {
-		return MediaUnderstandingJob{}, err
+		return protocol.MediaUnderstandingJob{}, err
 	}
 	if req.Connection != account.Connection || req.Revision != account.Revision {
-		return MediaUnderstandingJob{}, refusedErr("consentChanged")
+		return protocol.MediaUnderstandingJob{}, refusedErr("consentChanged")
 	}
 
 	seen := make(map[string]struct{}, len(req.Inputs))
-	inputs := make([]MediaInputReference, 0, len(req.Inputs))
+	inputs := make([]protocol.MediaInputReference, 0, len(req.Inputs))
 	uInputs := make([]UnderstandingInput, 0, len(req.Inputs))
 	for _, id := range req.Inputs {
 		if _, dup := seen[id]; dup {
-			return MediaUnderstandingJob{}, refusedErr("inputInvalid")
+			return protocol.MediaUnderstandingJob{}, refusedErr("inputInvalid")
 		}
 		seen[id] = struct{}{}
-		in, err := m.host.GetInput(ctx, id)
-		if err != nil || in.Phase != MediaInputPhaseReady || in.Hash == nil {
-			return MediaUnderstandingJob{}, refusedErr("inputInvalid")
+		in, gerr := m.host.GetInput(ctx, id)
+		if gerr != nil || in.Phase != protocol.MediaInputPhaseReady || in.Hash == nil {
+			return protocol.MediaUnderstandingJob{}, refusedErr("inputInvalid")
 		}
-		ref := MediaInputReference{
-			ID:   in.ID,
+		ref := protocol.MediaInputReference{
+			Id:   in.Id,
 			Kind: in.Kind,
 			Name: in.Name,
 			Mime: in.Mime,
@@ -99,68 +100,68 @@ func (m *Media) understandingFor(ctx context.Context, req MediaUnderstandingRequ
 			Hash: *in.Hash,
 		}
 		inputs = append(inputs, ref)
-		uInputs = append(uInputs, UnderstandingInput{Kind: in.Kind, FileID: in.ID})
+		uInputs = append(uInputs, UnderstandingInput{Kind: in.Kind, FileID: in.Id})
 	}
 	if _, verr := PrepareUnderstanding(account.Model, req.Prompt, uInputs, req.MaxOutputTokens); verr != nil {
-		return MediaUnderstandingJob{}, refusedErr("inputInvalid")
+		return protocol.MediaUnderstandingJob{}, refusedErr("inputInvalid")
 	}
 
-	rec := newRecord(ask, UserSource(), account.Connection, account.Revision, account.Model, account.Fingerprint, m.host.Now())
+	rec := newRecord(ask, protocol.MediaSourceUser(), account.Connection, account.Revision, account.Model, account.Fingerprint, m.host.Now())
 	rec.Inputs = inputs
-	pending := MediaCleanupPending
+	pending := protocol.MediaCleanupPending
 	rec.Cleanup = &pending
 	var held *heldWork
 	if channel != nil {
 		rec.Phase = PhaseAuthorized
-		rec.Authorization = &Authorization{
+		rec.Authorization = &protocol.MediaUnderstandingAuthorization{
 			Channel:   *channel,
 			ExpiresAt: m.host.Now() + UnderstandingApprovalMillis,
 		}
 	} else {
 		held = &heldWork{account: account}
 	}
-	out, err := m.admit(ctx, rec, held)
-	if err != nil {
-		return MediaUnderstandingJob{}, err
+	out, aerr := m.admit(ctx, rec, held, false)
+	if aerr != nil {
+		return protocol.MediaUnderstandingJob{}, aerr
 	}
 	return shownUnderstanding(&out)
 }
 
 // StartUnderstanding transitions an Authorized understanding job to Queued if approval has not expired
 // and the provider account/fingerprint has not changed.
-func (m *Media) StartUnderstanding(ctx context.Context, id, agent, channel string) (MediaUnderstandingJob, error) {
-	if err := m.openForWork(); err != nil {
-		return MediaUnderstandingJob{}, err
+func (m *Media) StartUnderstanding(ctx context.Context, id, agent, channel string) (protocol.MediaUnderstandingJob, *protocol.ApiError) {
+	if err := m.openForKind("understanding"); err != nil {
+		return protocol.MediaUnderstandingJob{}, err
 	}
 	r, err := m.found(ctx, id)
 	if err != nil {
-		return MediaUnderstandingJob{}, err
+		return protocol.MediaUnderstandingJob{}, err
 	}
 	if r.Ask.Kind != "understanding" || r.Authorization == nil || r.Authorization.Channel != channel {
-		return MediaUnderstandingJob{}, refusedErr("authorizationRequired")
+		return protocol.MediaUnderstandingJob{}, refusedErr("authorizationRequired")
 	}
-	source := OrchestratorSource(agent, channel)
+	source := protocol.MediaSourceOrchestrator(agent, channel)
 	if r.Phase != PhaseAuthorized {
-		if r.Source.Kind == "orchestrator" && r.Source != source {
-			return MediaUnderstandingJob{}, refusedErr("authorizationRequired")
+		if r.Source.Kind == protocol.MediaSourceKindOrchestrator && r.Source != source {
+			return protocol.MediaUnderstandingJob{}, refusedErr("authorizationRequired")
 		}
 		return shownUnderstanding(&r)
 	}
-	account, err := m.bound(ProviderSceneUnderstanding)
+	account, err := m.bound(protocol.ProviderSceneUnderstanding)
 	if err != nil ||
 		r.Authorization.ExpiresAt <= m.host.Now() ||
 		account.Connection != r.Connection ||
 		account.Revision != r.Revision ||
 		account.Model != r.Model ||
 		account.Fingerprint != r.Fingerprint {
-		return MediaUnderstandingJob{}, refusedErr("consentChanged")
+		return protocol.MediaUnderstandingJob{}, refusedErr("consentChanged")
 	}
 	moved, err := m.change(ctx, id, []Phase{PhaseAuthorized}, func(rec *Record) {
 		rec.Source = source
 		rec.Phase = PhaseQueued
 	})
 	if err != nil {
-		return MediaUnderstandingJob{}, err
+		return protocol.MediaUnderstandingJob{}, err
 	}
 	if moved {
 		m.held.put(id, heldWork{account: account})
@@ -168,26 +169,31 @@ func (m *Media) StartUnderstanding(ctx context.Context, id, agent, channel strin
 	}
 	updated, err := m.found(ctx, id)
 	if err != nil {
-		return MediaUnderstandingJob{}, err
+		return protocol.MediaUnderstandingJob{}, err
 	}
 	return shownUnderstanding(&updated)
 }
 
 // StartUnderstandingWithAgent resolves the agent for the authorized channel and starts the job.
-func (m *Media) StartUnderstandingWithAgent(ctx context.Context, id string, resolveAgent func(channel string) string) (MediaUnderstandingJob, error) {
+func (m *Media) StartUnderstandingWithAgent(ctx context.Context, id string, resolveAgent func(channel string) string) (protocol.MediaUnderstandingJob, *protocol.ApiError) {
 	r, err := m.found(ctx, id)
 	if err != nil {
-		return MediaUnderstandingJob{}, err
+		return protocol.MediaUnderstandingJob{}, err
 	}
 	if r.Authorization == nil {
-		return MediaUnderstandingJob{}, refusedErr("authorizationRequired")
+		return protocol.MediaUnderstandingJob{}, refusedErr("authorizationRequired")
 	}
 	ch := r.Authorization.Channel
-	agent := resolveAgent(ch)
+	agent := protocol.DefaultOrchestrator
+	if resolveAgent != nil {
+		if resolved := strings.TrimSpace(resolveAgent(ch)); resolved != "" {
+			agent = resolved
+		}
+	}
 	return m.StartUnderstanding(ctx, id, agent, ch)
 }
 
-func (m *Media) understand(ctx context.Context, r *Record, req *MediaUnderstandingRequest, account Account, stop *Stop) {
+func (m *Media) understand(ctx context.Context, r *Record, req *protocol.MediaUnderstandingRequest, account Account, stop *Stop) {
 	const uploadConcurrency = 3
 	id := r.id()
 
@@ -262,7 +268,7 @@ func (m *Media) understand(ctx context.Context, r *Record, req *MediaUnderstandi
 		res := result
 		rec.Phase = understandingStatusPhase(res.Status)
 		rec.Understood = &res
-		running := MediaCleanupRunning
+		running := protocol.MediaCleanupRunning
 		rec.Cleanup = &running
 		rec.Problem = ""
 	})
@@ -280,7 +286,11 @@ func (m *Media) tidyUnderstanding(ctx context.Context, id string) {
 	}
 	var rec Record
 	if cleanErr == nil {
-		rec, cleanErr = m.found(ctx, id)
+		var ferr *protocol.ApiError
+		rec, ferr = m.found(ctx, id)
+		if ferr != nil {
+			cleanErr = ferr
+		}
 	}
 	if cleanErr == nil {
 		var unresolved []string
@@ -291,10 +301,10 @@ func (m *Media) tidyUnderstanding(ctx context.Context, id string) {
 		}
 		_, _ = m.change(ctx, id, EndedPhases, func(r *Record) {
 			if len(unresolved) == 0 {
-				done := MediaCleanupDone
+				done := protocol.MediaCleanupDone
 				r.Cleanup = &done
 			} else {
-				unk := MediaCleanupUnknown
+				unk := protocol.MediaCleanupUnknown
 				r.Cleanup = &unk
 				r.Problem = fmt.Sprintf("unresolved remote files: %s", strings.Join(unresolved, ", "))
 			}
@@ -302,29 +312,32 @@ func (m *Media) tidyUnderstanding(ctx context.Context, id string) {
 	} else {
 		slog.Warn("media cleanup is blocked", "media_id", id, "error", cleanErr)
 		_, _ = m.change(ctx, id, EndedPhases, func(r *Record) {
-			blocked := MediaCleanupBlocked
+			blocked := protocol.MediaCleanupBlocked
 			r.Cleanup = &blocked
 		})
 	}
 }
 
 // UnderstandingCleanup retries remote file cleanup on a settled understanding job.
-func (m *Media) UnderstandingCleanup(ctx context.Context, id string) (MediaUnderstandingJob, error) {
+func (m *Media) UnderstandingCleanup(ctx context.Context, id string) (protocol.MediaUnderstandingJob, *protocol.ApiError) {
 	r, err := m.found(ctx, id)
-	if err != nil || r.Ask.Kind != "understanding" {
-		return MediaUnderstandingJob{}, refusedErr("missing")
+	if err != nil {
+		return protocol.MediaUnderstandingJob{}, err
 	}
-	if IsActive(r.Phase) || (r.Cleanup != nil && *r.Cleanup == MediaCleanupRunning) {
-		return MediaUnderstandingJob{}, refusedErr("busy")
+	if r.Ask.Kind != "understanding" {
+		return protocol.MediaUnderstandingJob{}, refusedErr("inputInvalid")
 	}
-	left := r.Cleanup == nil || (*r.Cleanup != MediaCleanupDone && *r.Cleanup != MediaCleanupUnknown)
+	if IsActive(r.Phase) || (r.Cleanup != nil && *r.Cleanup == protocol.MediaCleanupRunning) {
+		return protocol.MediaUnderstandingJob{}, refusedErr("busy")
+	}
+	left := r.Cleanup == nil || (*r.Cleanup != protocol.MediaCleanupDone && *r.Cleanup != protocol.MediaCleanupUnknown)
 	if left {
 		moved, err := m.change(ctx, id, []Phase{r.Phase}, func(rec *Record) {
-			running := MediaCleanupRunning
+			running := protocol.MediaCleanupRunning
 			rec.Cleanup = &running
 		})
 		if err != nil {
-			return MediaUnderstandingJob{}, err
+			return protocol.MediaUnderstandingJob{}, err
 		}
 		if moved {
 			m.tidyUnderstanding(ctx, id)
@@ -332,14 +345,17 @@ func (m *Media) UnderstandingCleanup(ctx context.Context, id string) (MediaUnder
 	}
 	updated, err := m.found(ctx, id)
 	if err != nil {
-		return MediaUnderstandingJob{}, err
+		return protocol.MediaUnderstandingJob{}, err
 	}
 	return shownUnderstanding(&updated)
 }
 
 // ExpireApprovals cancels any Authorized understanding jobs whose 15-minute window has elapsed
-// and releases their pinned inputs.
+// and releases their pinned inputs atomically.
 func (m *Media) ExpireApprovals(ctx context.Context) {
+	if !m.handlesKind("understanding") {
+		return
+	}
 	waiting, err := m.authorizedJobs(ctx)
 	if err != nil {
 		slog.Warn("media expire approvals query failed", "error", err)
@@ -351,14 +367,11 @@ func (m *Media) ExpireApprovals(ctx context.Context) {
 		if r.Authorization == nil || r.Authorization.ExpiresAt > now {
 			continue
 		}
-		expired, err := m.change(ctx, r.id(), []Phase{PhaseAuthorized}, func(rec *Record) {
+		_, _ = m.changeWithEffects(ctx, r.id(), []Phase{PhaseAuthorized}, true, func(rec *Record) {
 			rec.Phase = PhaseCanceled
-			done := MediaCleanupDone
-			rec.Cleanup = &done
 			rec.Problem = mediaMessage("authorizationExpired")
+			done := protocol.MediaCleanupDone
+			rec.Cleanup = &done
 		})
-		if err == nil && expired {
-			_ = m.host.ReleaseInputPins(ctx, r.id())
-		}
 	}
 }

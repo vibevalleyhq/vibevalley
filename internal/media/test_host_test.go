@@ -1,10 +1,12 @@
 package media
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +15,8 @@ import (
 	"sync/atomic"
 
 	"uuid"
+
+	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
 // ManualClock is a deterministic millisecond clock for offline unit tests.
@@ -38,7 +42,7 @@ func (c *ManualClock) Advance(deltaMs int64) {
 }
 
 type fakeInputEntry struct {
-	input MediaInput
+	input protocol.MediaInput
 	path  string
 	pins  map[string]struct{}
 }
@@ -52,16 +56,17 @@ type FakeMediaHost struct {
 	WriteGate   sync.Mutex // Exposed for concurrency/non-blocking drop regression tests.
 
 	mu           sync.Mutex
-	scenes       map[ProviderScene]SceneAccount
-	connections  map[string]SceneAccount
+	scenes       map[protocol.ProviderScene]protocol.SceneAccount
+	connections  map[string]protocol.SceneAccount
 	inputs       map[string]*fakeInputEntry
-	attachments  map[string]Attachment
+	attachments  map[string]protocol.Attachment
 	attachPaths  map[string]string
-	jobs         map[string]MediaJobRow
-	library      map[string]LibraryItem
+	jobs         map[string]protocol.MediaJobRow
+	library      map[string]protocol.LibraryItem
 	removedLib   map[string]bool
 	recordedJobs map[string]bool
-	dirtyMasks   []SliceMask
+	outbox       []OutboxEntry
+	dirtyMasks   []protocol.SliceMask
 }
 
 // NewFakeMediaHost constructs a FakeMediaHost rooted in dir.
@@ -74,23 +79,23 @@ func NewFakeMediaHost(dir string, clock *ManualClock, httpFetcher, dlFetcher Fet
 		clock:        clock,
 		httpFetcher:  httpFetcher,
 		dlFetcher:    dlFetcher,
-		scenes:       make(map[ProviderScene]SceneAccount),
-		connections:  make(map[string]SceneAccount),
+		scenes:       make(map[protocol.ProviderScene]protocol.SceneAccount),
+		connections:  make(map[string]protocol.SceneAccount),
 		inputs:       make(map[string]*fakeInputEntry),
-		attachments:  make(map[string]Attachment),
+		attachments:  make(map[string]protocol.Attachment),
 		attachPaths:  make(map[string]string),
-		jobs:         make(map[string]MediaJobRow),
-		library:      make(map[string]LibraryItem),
+		jobs:         make(map[string]protocol.MediaJobRow),
+		library:      make(map[string]protocol.LibraryItem),
 		removedLib:   make(map[string]bool),
 		recordedJobs: make(map[string]bool),
 	}
 }
 
 // BindScene binds a provider scene and its underlying connection in FakeMediaHost.
-func (h *FakeMediaHost) BindScene(scene ProviderScene, connection string, revision int64, model, key string) {
+func (h *FakeMediaHost) BindScene(scene protocol.ProviderScene, connection string, revision int64, model, key string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	acc := SceneAccount{Connection: connection, Revision: revision, Model: model, Key: key}
+	acc := protocol.SceneAccount{Connection: connection, Revision: revision, Model: model, Key: protocol.NewSecret(key)}
 	h.scenes[scene] = acc
 	h.connections[connection] = acc
 }
@@ -102,17 +107,38 @@ func (h *FakeMediaHost) AttachmentPath(id string) string {
 	return h.attachPaths[id]
 }
 
+// OutboxEntries returns a snapshot of transactional outbox entries enqueued via FakeMediaHost.
+func (h *FakeMediaHost) OutboxEntries() []OutboxEntry {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Clone(h.outbox)
+}
+
+// FindLibraryItem returns a recorded library item if present and not removed.
+func (h *FakeMediaHost) FindLibraryItem(id string) (*protocol.LibraryItem, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.removedLib[id] {
+		return nil, false
+	}
+	it, ok := h.library[id]
+	if !ok {
+		return nil, false
+	}
+	return &it, true
+}
+
 func (h *FakeMediaHost) Now() int64        { return h.clock.Now() }
 func (h *FakeMediaHost) HTTP() Fetcher     { return h.httpFetcher }
 func (h *FakeMediaHost) Download() Fetcher { return h.dlFetcher }
 
-func (h *FakeMediaHost) MarkDirty(mask SliceMask) {
+func (h *FakeMediaHost) MarkDirty(mask protocol.SliceMask) {
 	h.mu.Lock()
 	h.dirtyMasks = append(h.dirtyMasks, mask)
 	h.mu.Unlock()
 }
 
-func (h *FakeMediaHost) SceneAccount(scene ProviderScene) (*SceneAccount, bool) {
+func (h *FakeMediaHost) SceneAccount(scene protocol.ProviderScene) (*protocol.SceneAccount, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	acc, ok := h.scenes[scene]
@@ -122,7 +148,7 @@ func (h *FakeMediaHost) SceneAccount(scene ProviderScene) (*SceneAccount, bool) 
 	return &acc, true
 }
 
-func (h *FakeMediaHost) ConnectionAccount(connection, model string) (*SceneAccount, bool) {
+func (h *FakeMediaHost) ConnectionAccount(connection, model string) (*protocol.SceneAccount, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	acc, ok := h.connections[connection]
@@ -135,40 +161,47 @@ func (h *FakeMediaHost) ConnectionAccount(connection, model string) (*SceneAccou
 	return &acc, true
 }
 
-func (h *FakeMediaHost) GetInput(_ context.Context, id string) (MediaInput, error) {
+func (h *FakeMediaHost) GetInput(_ context.Context, id string) (protocol.MediaInput, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	e, ok := h.inputs[id]
 	if !ok {
-		return MediaInput{}, refusedErr("inputInvalid")
+		return protocol.MediaInput{}, refusedErr("inputInvalid")
 	}
 	out := e.input
 	out.CanDelete = len(e.pins) == 0
 	return out, nil
 }
 
-func (h *FakeMediaHost) InputContent(_ context.Context, id string) (AttachmentFile, error) {
+func (h *FakeMediaHost) OpenInput(_ context.Context, id string) (io.ReadSeekCloser, error) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	e, ok := h.inputs[id]
-	if !ok || e.path == "" {
-		return AttachmentFile{}, refusedErr("inputStorage")
+	var p string
+	if ok {
+		p = e.path
 	}
-	return AttachmentFile{Path: e.path}, nil
+	h.mu.Unlock()
+	if !ok || p == "" {
+		return nil, refusedErr("inputStorage")
+	}
+	return os.Open(p)
 }
 
-func (h *FakeMediaHost) CreateInput(_ context.Context, req MediaInputRequest) (MediaInput, error) {
+func (h *FakeMediaHost) CreateInput(_ context.Context, req protocol.MediaInputRequest) (protocol.MediaInput, error) {
 	if err := ValidateDeclared(req); err != nil {
-		return MediaInput{}, err
+		return protocol.MediaInput{}, err
 	}
 	id := "in_" + uuid.New().String()[:8]
-	in := MediaInput{
-		ID:        id,
+	now := h.Now()
+	in := protocol.MediaInput{
+		Id:        id,
 		Kind:      req.Kind,
 		Name:      req.Name,
 		Mime:      req.Mime,
 		Size:      req.Size,
-		Phase:     MediaInputPhaseReserved,
+		Phase:     protocol.MediaInputPhaseReserved,
+		CreatedAt: now,
+		ExpiresAt: now + 86_400_000,
 		CanDelete: true,
 	}
 	h.mu.Lock()
@@ -177,30 +210,30 @@ func (h *FakeMediaHost) CreateInput(_ context.Context, req MediaInputRequest) (M
 	return in, nil
 }
 
-func (h *FakeMediaHost) UploadInput(_ context.Context, id string, data []byte) (MediaInput, error) {
+func (h *FakeMediaHost) UploadInput(_ context.Context, id string, data []byte) (protocol.MediaInput, error) {
 	h.mu.Lock()
 	e, ok := h.inputs[id]
 	if !ok {
 		h.mu.Unlock()
-		return MediaInput{}, refusedErr("inputInvalid")
+		return protocol.MediaInput{}, refusedErr("inputInvalid")
 	}
 	if !ValidContainerSignature(e.input.Mime, data) {
 		h.mu.Unlock()
-		return MediaInput{}, refusedErr("inputInvalid")
+		return protocol.MediaInput{}, refusedErr("inputInvalid")
 	}
 	p := filepath.Join(h.root, "inputs", id)
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		h.mu.Unlock()
-		return MediaInput{}, refusedErr("inputStorage")
+		return protocol.MediaInput{}, refusedErr("inputStorage")
 	}
 	if err := os.WriteFile(p, data, 0o600); err != nil {
 		h.mu.Unlock()
-		return MediaInput{}, refusedErr("inputStorage")
+		return protocol.MediaInput{}, refusedErr("inputStorage")
 	}
 	sum := sha256.Sum256(data)
 	hash := hex.EncodeToString(sum[:])
 	e.path = p
-	e.input.Phase = MediaInputPhaseReady
+	e.input.Phase = protocol.MediaInputPhaseReady
 	e.input.Size = int64(len(data))
 	e.input.Hash = &hash
 	out := e.input
@@ -209,39 +242,56 @@ func (h *FakeMediaHost) UploadInput(_ context.Context, id string, data []byte) (
 	return out, nil
 }
 
-func (h *FakeMediaHost) AdoptInput(ctx context.Context, attachmentID string) (MediaInput, error) {
+func (h *FakeMediaHost) StageInput(ctx context.Context, jobID string, kind protocol.MediaInputKind, name, mime string, data []byte) (protocol.MediaInputReference, error) {
+	in, err := h.CreateInput(ctx, protocol.MediaInputRequest{
+		Kind: kind,
+		Name: name,
+		Mime: mime,
+		Size: int64(len(data)),
+	})
+	if err != nil {
+		return protocol.MediaInputReference{}, err
+	}
+	in, err = h.UploadInput(ctx, in.Id, data)
+	if err != nil {
+		return protocol.MediaInputReference{}, err
+	}
+	h.mu.Lock()
+	if e, ok := h.inputs[in.Id]; ok {
+		e.pins[jobID] = struct{}{}
+	}
+	h.mu.Unlock()
+	hash := ""
+	if in.Hash != nil {
+		hash = *in.Hash
+	}
+	return protocol.MediaInputReference{
+		Id:   in.Id,
+		Kind: in.Kind,
+		Name: in.Name,
+		Mime: in.Mime,
+		Size: in.Size,
+		Hash: hash,
+	}, nil
+}
+
+func (h *FakeMediaHost) AdoptPreviewInput(ctx context.Context, jobID, attachmentID string) (string, error) {
 	h.mu.Lock()
 	att, ok := h.attachments[attachmentID]
 	p := h.attachPaths[attachmentID]
 	h.mu.Unlock()
 	if !ok {
-		return MediaInput{}, refusedErr("inputInvalid")
+		return "", refusedErr("inputInvalid")
 	}
 	data, err := os.ReadFile(p)
 	if err != nil {
-		return MediaInput{}, refusedErr("inputStorage")
+		return "", refusedErr("inputStorage")
 	}
-	in, err := h.CreateInput(ctx, MediaInputRequest{
-		Kind: MediaInputKindAudio,
-		Name: att.Name,
-		Mime: att.ContentType,
-		Size: int64(len(data)),
-	})
+	ref, err := h.StageInput(ctx, jobID, protocol.MediaInputKindAudio, att.Name, att.Type, data)
 	if err != nil {
-		return MediaInput{}, err
+		return "", err
 	}
-	return h.UploadInput(ctx, in.ID, data)
-}
-
-func (h *FakeMediaHost) PinInputs(_ context.Context, ids []string, jobID string) error {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for _, id := range ids {
-		if e, ok := h.inputs[id]; ok {
-			e.pins[jobID] = struct{}{}
-		}
-	}
-	return nil
+	return ref.Id, nil
 }
 
 func (h *FakeMediaHost) ReleaseInputPins(_ context.Context, jobID string) error {
@@ -265,21 +315,21 @@ func (h *FakeMediaHost) DeleteInput(_ context.Context, id string) error {
 	return nil
 }
 
-func (h *FakeMediaHost) KeepAttachment(_ context.Context, data []byte, name, contentType string) (Attachment, error) {
+func (h *FakeMediaHost) KeepAttachment(_ context.Context, data []byte, name, contentType string) (protocol.Attachment, error) {
 	sum := sha256.Sum256(data)
 	id := hex.EncodeToString(sum[:])
 	p := filepath.Join(h.root, "attachments", id)
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		return Attachment{}, NewApiError(BizCodeInternalError, err.Error())
+		return protocol.Attachment{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	if err := os.WriteFile(p, data, 0o600); err != nil {
-		return Attachment{}, NewApiError(BizCodeInternalError, err.Error())
+		return protocol.Attachment{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	att := Attachment{
-		ID:          id,
-		Name:        name,
-		ContentType: contentType,
-		Size:        int64(len(data)),
+	att := protocol.Attachment{
+		Id:   id,
+		Name: name,
+		Type: contentType,
+		Size: int64(len(data)),
 	}
 	h.mu.Lock()
 	h.attachments[id] = att
@@ -288,17 +338,7 @@ func (h *FakeMediaHost) KeepAttachment(_ context.Context, data []byte, name, con
 	return att, nil
 }
 
-func (h *FakeMediaHost) RequireAttachment(_ context.Context, id string) (Attachment, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	att, ok := h.attachments[id]
-	if !ok {
-		return Attachment{}, refusedErr("missing")
-	}
-	return att, nil
-}
-
-func (h *FakeMediaHost) FindMediaJob(_ context.Context, id string) (*MediaJobRow, error) {
+func (h *FakeMediaHost) FindMediaJob(_ context.Context, id string) (*protocol.MediaJobRow, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	row, ok := h.jobs[id]
@@ -308,16 +348,25 @@ func (h *FakeMediaHost) FindMediaJob(_ context.Context, id string) (*MediaJobRow
 	return &row, nil
 }
 
-func (h *FakeMediaHost) ListRecentMediaJobs(_ context.Context, limit int) ([]MediaJobRow, error) {
+func (h *FakeMediaHost) PutRawJobRow(row protocol.MediaJobRow) {
+	h.mu.Lock()
+	h.jobs[row.Id] = row
+	h.mu.Unlock()
+}
+
+func (h *FakeMediaHost) ListRecentMediaJobs(_ context.Context, kinds []string, limit int) ([]protocol.MediaJobRow, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	out := make([]MediaJobRow, 0, len(h.jobs))
+	out := make([]protocol.MediaJobRow, 0, len(h.jobs))
 	for _, r := range h.jobs {
+		if len(kinds) > 0 && !slices.Contains(kinds, r.Kind) {
+			continue
+		}
 		out = append(out, r)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].CreatedAt == out[j].CreatedAt {
-			return out[i].ID < out[j].ID
+			return out[i].Id < out[j].Id
 		}
 		return out[i].CreatedAt > out[j].CreatedAt
 	})
@@ -327,11 +376,14 @@ func (h *FakeMediaHost) ListRecentMediaJobs(_ context.Context, limit int) ([]Med
 	return out, nil
 }
 
-func (h *FakeMediaHost) ListMediaJobsByPhases(_ context.Context, phases []string, oldestFirst bool) ([]MediaJobRow, error) {
+func (h *FakeMediaHost) ListMediaJobsByPhases(_ context.Context, kinds []string, phases []string, oldestFirst bool) ([]protocol.MediaJobRow, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	var out []MediaJobRow
+	var out []protocol.MediaJobRow
 	for _, r := range h.jobs {
+		if len(kinds) > 0 && !slices.Contains(kinds, r.Kind) {
+			continue
+		}
 		if slices.Contains(phases, r.Phase) {
 			out = append(out, r)
 		}
@@ -339,7 +391,7 @@ func (h *FakeMediaHost) ListMediaJobsByPhases(_ context.Context, phases []string
 	sort.Slice(out, func(i, j int) bool {
 		if oldestFirst {
 			if out[i].CreatedAt == out[j].CreatedAt {
-				return out[i].ID < out[j].ID
+				return out[i].Id < out[j].Id
 			}
 			return out[i].CreatedAt < out[j].CreatedAt
 		}
@@ -367,42 +419,59 @@ func (h *FakeMediaHost) MutateMediaJob(_ context.Context, id string, activePhase
 	if !ok {
 		return false, nil
 	}
-	updated, needCap, err := patch(row)
-	if err != nil {
+	dec, err := patch(row)
+	if err != nil || dec.Updated == nil {
 		return false, err
 	}
-	if updated == nil {
-		return false, nil
-	}
-	if needCap && h.countActiveLocked(activePhases) >= maxAdmitted {
+	if dec.NeedsCapacityCheck && h.countActiveLocked(activePhases) >= maxAdmitted {
 		return false, refusedErr("busy")
 	}
-	h.jobs[id] = *updated
+	h.jobs[id] = *dec.Updated
+	if dec.ReleaseInputPins {
+		for _, e := range h.inputs {
+			delete(e.pins, id)
+		}
+	}
+	if dec.GeneratedLibrary != nil {
+		key := fmt.Sprintf("%s:%s", id, dec.GeneratedLibrary.AttachmentID)
+		if !h.recordedJobs[key] && !h.removedLib[dec.GeneratedLibrary.AttachmentID] {
+			if att, hasAtt := h.attachments[dec.GeneratedLibrary.AttachmentID]; hasAtt {
+				h.recordedJobs[key] = true
+				h.library[att.Id] = protocol.LibraryItem{
+					Attachment: att,
+					Origin:     dec.GeneratedLibrary.Origin,
+					AddedAt:    dec.Updated.UpdatedAt,
+					LastAt:     dec.Updated.UpdatedAt,
+				}
+			}
+		}
+	}
+	h.outbox = append(h.outbox, dec.Outbox...)
 	return true, nil
 }
 
-func (h *FakeMediaHost) AdmitMediaJob(_ context.Context, id string, activePhases []string, maxAdmitted int, decide MediaJobAdmit) (MediaJobRow, bool, error) {
+func (h *FakeMediaHost) AdmitMediaJob(_ context.Context, id string, activePhases []string, maxAdmitted int, decide MediaJobAdmit) (protocol.MediaJobRow, bool, error) {
 	h.WriteGate.Lock()
 	defer h.WriteGate.Unlock()
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	var existing *MediaJobRow
+	var existing *protocol.MediaJobRow
 	if row, ok := h.jobs[id]; ok {
 		cp := row
 		existing = &cp
 	}
 	outcome, err := decide(existing)
 	if err != nil {
-		return MediaJobRow{}, false, err
+		return protocol.MediaJobRow{}, false, err
 	}
 	if outcome.Existing != nil {
 		return *outcome.Existing, false, nil
 	}
 	if outcome.AdmitRow == nil {
-		return MediaJobRow{}, false, NewApiError(BizCodeInternalError, "empty admit outcome")
+		return protocol.MediaJobRow{}, false, protocol.NewApiError(protocol.BizCodeInternalError, "empty admit outcome")
 	}
 	if h.countActiveLocked(activePhases) >= maxAdmitted {
-		return MediaJobRow{}, false, refusedErr("busy")
+		return protocol.MediaJobRow{}, false, refusedErr("busy")
 	}
 	for _, pid := range outcome.PinInputIDs {
 		if e, ok := h.inputs[pid]; ok {
@@ -410,84 +479,9 @@ func (h *FakeMediaHost) AdmitMediaJob(_ context.Context, id string, activePhases
 		}
 	}
 	h.jobs[id] = *outcome.AdmitRow
+	h.outbox = append(h.outbox, outcome.Outbox...)
 	return *outcome.AdmitRow, true, nil
 }
 
-func (h *FakeMediaHost) FindLibraryItem(_ context.Context, id string) (*LibraryItem, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	item, ok := h.library[id]
-	if !ok {
-		return nil, nil
-	}
-	return &item, nil
-}
-
-func (h *FakeMediaHost) KeepLibraryItem(_ context.Context, id string, origin LibraryOrigin, at int64) error {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	att, ok := h.attachments[id]
-	if !ok {
-		return refusedErr("missing")
-	}
-	if _, exists := h.library[id]; !exists {
-		h.library[id] = LibraryItem{
-			ID:         id,
-			Attachment: att,
-			Origin:     origin,
-			CreatedAt:  at,
-		}
-	}
-	return nil
-}
-
-func (h *FakeMediaHost) RecordGeneratedLibraryItem(_ context.Context, attachmentID, jobID string, origin LibraryOrigin, at int64) error {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	key := fmt.Sprintf("%s:%s", jobID, attachmentID)
-	if h.recordedJobs[key] {
-		return nil
-	}
-	h.recordedJobs[key] = true
-	if h.removedLib[attachmentID] {
-		return nil
-	}
-	att, ok := h.attachments[attachmentID]
-	if !ok {
-		return refusedErr("missing")
-	}
-	if _, exists := h.library[attachmentID]; !exists {
-		h.library[attachmentID] = LibraryItem{
-			ID:         attachmentID,
-			Attachment: att,
-			Origin:     origin,
-			CreatedAt:  at,
-		}
-	}
-	return nil
-}
-
-func (h *FakeMediaHost) ListLibraryItems(_ context.Context, req LibraryListRequest, limit int) ([]LibraryItem, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	var out []LibraryItem
-	for _, item := range h.library {
-		if req.Origin != nil && item.Origin.Kind != *req.Origin {
-			continue
-		}
-		out = append(out, item)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt > out[j].CreatedAt })
-	if limit > 0 && len(out) > limit {
-		out = out[:limit]
-	}
-	return out, nil
-}
-
-func (h *FakeMediaHost) RemoveLibraryItem(_ context.Context, id string, _ int64) error {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	delete(h.library, id)
-	h.removedLib[id] = true
-	return nil
-}
+// Ensure bytes is referenced if needed in helper extensions.
+var _ = bytes.NewReader
