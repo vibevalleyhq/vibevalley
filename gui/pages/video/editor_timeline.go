@@ -56,32 +56,9 @@ type TimelineLiveState struct {
 
 // TimelineBarProps configures the 3-cluster Motion transport bar and proportional multi-lane timeline.
 type TimelineBarProps struct {
-	Track         func()
-	ReadState     func() TimelineLiveState
-	CurrentTime   float64
-	DurationSecs float64
-	FPS          int
-	Playing      bool
-	Looping      bool
-	Muted         bool
-	ShowRemaining bool
-	PlaybackRate  float64
-	TimelineZoom float64
-	ScrollOffset float32
-	ZoomMode     string
-	ShowBoxes    bool
-	ShowIDs      bool
-	ShowSafe     bool
-	SelectedKFID string
-	Scenes       []SceneTrack
-	AudioTracks  []AudioTrack
-	Keyframes    []KeyframeItem
-	AspectW      int
-	AspectH      int
-	Filmstrip    []*myui.Bitmap
-	HasWorkRange bool
-	WorkInSecs   float64
-	WorkOutSecs  float64
+	Track     func()
+	ReadState func() TimelineLiveState
+	Initial   TimelineLiveState
 
 	TimelineRef       *myui.Element
 	TimecodeRef       *myui.Element
@@ -136,32 +113,7 @@ func (props TimelineBarProps) liveSnapshot() TimelineLiveState {
 	if props.ReadState != nil {
 		return props.ReadState()
 	}
-	return TimelineLiveState{
-		CurrentTime:   props.CurrentTime,
-		DurationSecs:  props.DurationSecs,
-		FPS:           props.FPS,
-		Playing:       props.Playing,
-		Looping:       props.Looping,
-		Muted:         props.Muted,
-		ShowRemaining: props.ShowRemaining,
-		PlaybackRate:  props.PlaybackRate,
-		TimelineZoom:  props.TimelineZoom,
-		ScrollOffset:  props.ScrollOffset,
-		ZoomMode:      props.ZoomMode,
-		ShowBoxes:     props.ShowBoxes,
-		ShowIDs:       props.ShowIDs,
-		ShowSafe:      props.ShowSafe,
-		SelectedKFID:  props.SelectedKFID,
-		Scenes:        props.Scenes,
-		AudioTracks:   props.AudioTracks,
-		Keyframes:     props.Keyframes,
-		AspectW:       props.AspectW,
-		AspectH:       props.AspectH,
-		Filmstrip:     props.Filmstrip,
-		HasWorkRange:  props.HasWorkRange,
-		WorkInSecs:    props.WorkInSecs,
-		WorkOutSecs:   props.WorkOutSecs,
-	}
+	return props.Initial
 }
 
 // TimelineBar renders the 48px 3-cluster transport bar (with dead-center 36x36 circular Play/Pause disc)

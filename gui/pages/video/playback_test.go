@@ -20,11 +20,14 @@ func TestLivePlayheadAdvanceAndAutoFollow(t *testing.T) {
 	st.mu.Lock()
 	st.Catalog = []*motionCatalogEntry{proj}
 	st.ActiveProjectID = proj.ID
-	st.Playing = true
-	st.PlaybackRate = 1.0
-	st.CurrentTime = 1.0
-	st.lastPlayTick = time.Now().Add(-50 * time.Millisecond)
 	st.mu.Unlock()
+
+	st.transport.mu.Lock()
+	st.transport.setPlayingLocked(true)
+	st.transport.PlaybackRate = 1.0
+	st.transport.CurrentTime = 1.0
+	st.transport.lastPlayTick = time.Now().Add(-50 * time.Millisecond)
+	st.transport.mu.Unlock()
 
 	t1, still := st.AdvancePlaybackTick(nil, proj)
 	if !still {
@@ -52,9 +55,13 @@ func TestStudioKeyboardShortcutsTheaterModeAndAnchoredZoom(t *testing.T) {
 	st.mu.Lock()
 	st.Catalog = []*motionCatalogEntry{p1, p2}
 	st.ActiveProjectID = p1.ID
-	st.CurrentTime = 30.0
-	st.InspectorOpen = true
+	st.layout.InspectorOpen = true
+	st.layout.LeftPaneOpen = true
 	st.mu.Unlock()
+
+	st.transport.mu.Lock()
+	st.transport.CurrentTime = 30.0
+	st.transport.mu.Unlock()
 
 	if !st.HandleStudioKey(nil, nil, myui.KeyEvent{Key: myui.KeySpace}) || !st.Snapshot().Playing {
 		t.Fatalf("Space should start playback")
@@ -68,29 +75,34 @@ func TestStudioKeyboardShortcutsTheaterModeAndAnchoredZoom(t *testing.T) {
 	if !st.HandleStudioKey(nil, nil, myui.KeyEvent{Key: myui.KeyR}) || !st.Snapshot().Looping {
 		t.Fatalf("R should toggle loop")
 	}
-	if !st.HandleStudioKey(nil, nil, myui.KeyEvent{Key: myui.KeyF}) || !st.TheaterMode || st.Snapshot().InspectorOpen {
-		t.Fatalf("F should enter TheaterMode and hide inspector")
+	if !st.HandleStudioKey(nil, nil, myui.KeyEvent{Key: myui.KeyF}) || !st.layout.TheaterMode || st.Snapshot().InspectorOpen || st.Snapshot().LeftPaneOpen {
+		t.Fatalf("F should enter TheaterMode and hide both side panes")
 	}
-	if !st.HandleStudioKey(nil, nil, myui.KeyEvent{Key: myui.KeyEscape}) || st.TheaterMode || !st.Snapshot().InspectorOpen {
-		t.Fatalf("Esc should exit TheaterMode and restore inspector")
+	if !st.HandleStudioKey(nil, nil, myui.KeyEvent{Key: myui.KeyEscape}) || st.layout.TheaterMode || !st.Snapshot().InspectorOpen || !st.Snapshot().LeftPaneOpen {
+		t.Fatalf("Esc should exit TheaterMode and restore both side panes")
 	}
-	if !st.HandleStudioKey(nil, nil, myui.KeyEvent{Key: myui.KeyEqual}) || st.Snapshot().TimelineZoom <= 1.0 || st.TimelineScroll <= 0 {
-		t.Fatalf("= should zoom timeline anchored around playhead at 30s (zoom=%v scroll=%v)", st.Snapshot().TimelineZoom, st.TimelineScroll)
+	_, scroll, _ := st.LivePlayhead()
+	if !st.HandleStudioKey(nil, nil, myui.KeyEvent{Key: myui.KeyEqual}) || st.Snapshot().TimelineZoom <= 1.0 {
+		t.Fatalf("= should zoom timeline anchored around playhead at 30s (zoom=%v)", st.Snapshot().TimelineZoom)
+	}
+	_, scroll, _ = st.LivePlayhead()
+	if scroll <= 0 {
+		t.Fatalf("= should advance anchored timeline scroll past 0, got %v", scroll)
 	}
 	if !st.HandleStudioKey(nil, nil, myui.KeyEvent{Key: myui.KeyBracketRight}) || st.Snapshot().ActiveProject != "film-2" {
 		t.Fatalf("] should switch to adjacent film-2, got %q", st.Snapshot().ActiveProject)
 	}
 
 	// Test I / O / X Work-Area Range & loop clamping.
-	st.mu.Lock()
-	st.CurrentTime = 4.0
-	st.mu.Unlock()
+	st.transport.mu.Lock()
+	st.transport.CurrentTime = 4.0
+	st.transport.mu.Unlock()
 	if !st.HandleStudioKey(nil, nil, myui.KeyEvent{Key: myui.KeyI}) {
 		t.Fatalf("I should set In point")
 	}
-	st.mu.Lock()
-	st.CurrentTime = 8.0
-	st.mu.Unlock()
+	st.transport.mu.Lock()
+	st.transport.CurrentTime = 8.0
+	st.transport.mu.Unlock()
 	if !st.HandleStudioKey(nil, nil, myui.KeyEvent{Key: myui.KeyO}) {
 		t.Fatalf("O should set Out point")
 	}
@@ -98,12 +110,12 @@ func TestStudioKeyboardShortcutsTheaterModeAndAnchoredZoom(t *testing.T) {
 	if !active || inS != 4.0 || outS != 8.0 {
 		t.Fatalf("WorkRange = (%v, %v, %v), want (4, 8, true)", inS, outS, active)
 	}
-	st.mu.Lock()
-	st.Looping = true
-	st.Playing = true
-	st.CurrentTime = 8.05
-	st.lastPlayTick = time.Now().Add(-16 * time.Millisecond)
-	st.mu.Unlock()
+	st.transport.mu.Lock()
+	st.transport.Looping = true
+	st.transport.setPlayingLocked(true)
+	st.transport.CurrentTime = 8.05
+	st.transport.lastPlayTick = time.Now().Add(-16 * time.Millisecond)
+	st.transport.mu.Unlock()
 	wrapped, still := st.AdvancePlaybackTick(nil, p2)
 	if !still || wrapped != 4.0 {
 		t.Fatalf("expected work-area loop wrap to 4.0, got (%v, still=%v)", wrapped, still)
@@ -133,49 +145,56 @@ func TestAudioPlaybackGraceScrubPitchAndLoopAuthority(t *testing.T) {
 
 	// Normal openProject starts at 0.0s, while openProjectAt preserves explicit hover timestamp.
 	st.openProject(nil, proj)
-	if st.CurrentTime != 0 {
-		t.Fatalf("openProject CurrentTime = %v, want 0", st.CurrentTime)
+	if cur, _, _ := st.LivePlayhead(); cur != 0 {
+		t.Fatalf("openProject CurrentTime = %v, want 0", cur)
 	}
 	st.openProjectAt(nil, proj, 1.75)
-	if st.CurrentTime != 1.75 {
-		t.Fatalf("openProjectAt CurrentTime = %v, want 1.75", st.CurrentTime)
+	if cur, _, _ := st.LivePlayhead(); cur != 1.75 {
+		t.Fatalf("openProjectAt CurrentTime = %v, want 1.75", cur)
 	}
 
 	// Attach player, verify settings: single loop authority (player.Loop() == false) and pitch preservation.
-	st.mu.Lock()
-	st.audioPlayer = pl
-	st.Looping = true
-	st.PlaybackRate = 2.0
-	st.applyAudioPlayerSettingsLocked()
+	st.transport.mu.Lock()
+	st.transport.audioPlayer = pl
+	st.transport.Looping = true
+	st.transport.PlaybackRate = 2.0
+	st.transport.applyAudioPlayerSettingsLocked()
 	if pl.Loop() {
-		st.mu.Unlock()
+		st.transport.mu.Unlock()
 		t.Fatalf("expected low-level audioPlayer.Loop() == false so AdvancePlaybackTick owns looping")
 	}
 	if !pl.PreservesPitch() {
-		st.mu.Unlock()
+		st.transport.mu.Unlock()
 		t.Fatalf("expected PreservesPitch() == true at 2.0x speed")
 	}
-	st.PlaybackRate = 1.0
-	st.applyAudioPlayerSettingsLocked()
+	st.transport.PlaybackRate = 1.0
+	st.transport.applyAudioPlayerSettingsLocked()
 	if pl.PreservesPitch() {
-		st.mu.Unlock()
+		st.transport.mu.Unlock()
 		t.Fatalf("expected PreservesPitch() == false at 1.0x speed")
 	}
 
 	// Grace window: even if audio position lags at 0.0s right after Play, CurrentTime must advance monotonically.
-	st.Playing = true
-	st.CurrentTime = 0.50
-	st.lastPlayTick = time.Now().Add(-20 * time.Millisecond)
-	st.audioGraceUntil = time.Now().Add(300 * time.Millisecond)
-	st.mu.Unlock()
+	st.transport.setPlayingLocked(true)
+	st.transport.CurrentTime = 0.50
+	st.transport.lastPlayTick = time.Now().Add(-20 * time.Millisecond)
+	st.transport.audioGraceUntil = time.Now().Add(300 * time.Millisecond)
+	st.transport.mu.Unlock()
 
 	t1, still := st.AdvancePlaybackTick(nil, proj)
 	if !still || t1 <= 0.50 {
 		t.Fatalf("expected monotonic advance during audio grace window, got t1=%v still=%v", t1, still)
 	}
 
-	// Scrubbing while playing holds AdvancePlaybackTick and pauses audio, then resumes cleanly on release.
+	// Scrubbing while playing transitions Phase -> TransportScrubbing (never Playing && Scrubbing),
+	// pauses audio, and cleanly restores TransportPlaying on release.
 	st.seekLive(nil, proj, 1.25, true)
+	if !st.IsScrubbing() {
+		t.Fatalf("expected IsScrubbing()=true during active drag")
+	}
+	if _, _, livePlaying := st.LivePlayhead(); livePlaying {
+		t.Fatalf("TransportPhase must never report Playing=true while Scrubbing")
+	}
 	tHold, _ := st.AdvancePlaybackTick(nil, proj)
 	if tHold != 1.25 {
 		t.Fatalf("expected AdvancePlaybackTick to hold at 1.25 while scrubbing, got %v", tHold)
@@ -184,11 +203,12 @@ func TestAudioPlaybackGraceScrubPitchAndLoopAuthority(t *testing.T) {
 		t.Fatalf("expected audio paused during active scrub drag")
 	}
 	st.seekLive(nil, proj, 1.50, false)
-	if st.scrubbing {
-		t.Fatalf("expected scrubbing=false after seekLive release")
+	if st.IsScrubbing() {
+		t.Fatalf("expected IsScrubbing()=false after seekLive release")
 	}
-	if st.CurrentTime != 1.50 {
-		t.Fatalf("expected CurrentTime=1.50 after seekLive release, got %v", st.CurrentTime)
+	cur, _, resumed := st.LivePlayhead()
+	if cur != 1.50 || !resumed {
+		t.Fatalf("expected CurrentTime=1.50 and resumed=true after seekLive release, got (%v, %v)", cur, resumed)
 	}
 	st.Close()
 }
@@ -241,14 +261,17 @@ func TestHoverPreviewGatedDuringPlaybackAndLookaheadWrap(t *testing.T) {
 	st.mu.Lock()
 	st.Catalog = []*motionCatalogEntry{entry}
 	st.ActiveProjectID = entry.ID
-	st.Playing = true
-	st.Looping = true
-	st.HasInPoint = true
-	st.InPointSecs = 2.0
-	st.HasOutPoint = true
-	st.OutPointSecs = 4.0
-	st.lastPlayTick = time.Now()
 	st.mu.Unlock()
+
+	st.transport.mu.Lock()
+	st.transport.setPlayingLocked(true)
+	st.transport.Looping = true
+	st.transport.HasInPoint = true
+	st.transport.InPointSecs = 2.0
+	st.transport.HasOutPoint = true
+	st.transport.OutPointSecs = 4.0
+	st.transport.lastPlayTick = time.Now()
+	st.transport.mu.Unlock()
 
 	if !st.IsPlaybackBusy() {
 		t.Fatal("expected IsPlaybackBusy() == true while Playing")
@@ -278,13 +301,72 @@ func TestHoverPreviewGatedDuringPlaybackAndLookaheadWrap(t *testing.T) {
 	}
 }
 
+func TestThreeTrackVideoStateIsolationAndLockSeparation(t *testing.T) {
+	pg, sh := newTestVideoShell(t)
+	proj := pg.Catalog[0]
+	pg.openProject(sh, proj)
+
+	shellRev0 := sh.Rev.Peek()
+	catRev0 := pg.catalogRev.Peek()
+	docRev0 := pg.docRev.Peek()
+	tlRev0 := pg.timelineRev.Peek()
+
+	// Track 1: Leaf signal toggles never bump Shell.Rev or unrelated page domains.
+	pg.ExportMenuOpen.Set(true)
+	if !pg.Snapshot().ExportMenuOpen {
+		t.Fatal("expected ExportMenuOpen reflected directly from single-source Signal")
+	}
+	if sh.Rev.Peek() != shellRev0 || pg.docRev.Peek() != docRev0 || pg.timelineRev.Peek() != tlRev0 {
+		t.Fatal("toggling Track 1 ExportMenuOpen signal polluted domain or shell revision signals")
+	}
+
+	// Track 2: Export progress updates wake ExportJobSig without bumping docRev, catalogRev, timelineRev, or Shell.Rev.
+	pg.mu.Lock()
+	gen := pg.exportJob.Begin("mp4")
+	pg.exportJob.Advance(gen, 0.42)
+	jobSnap := pg.exportJob
+	pg.mu.Unlock()
+	pg.publishExportJobOnUI(jobSnap)
+
+	if got := pg.ExportJobSig.Peek(); !got.Running() || got.Progress != 0.42 {
+		t.Fatalf("unexpected ExportJobSig state: %+v", got)
+	}
+	if sh.Rev.Peek() != shellRev0 || pg.catalogRev.Peek() != catRev0 || pg.docRev.Peek() != docRev0 || pg.timelineRev.Peek() != tlRev0 {
+		t.Fatal("Track 2 ExportJobSig progress polluted unrelated domain or shell revision signals")
+	}
+
+	// Track 3: 60Hz TransportClock advances even while Page.mu is held by document/catalog work.
+	pg.transport.mu.Lock()
+	pg.transport.setPlayingLocked(true)
+	pg.transport.CurrentTime = 0.5
+	pg.transport.lastPlayTick = time.Now().Add(-16 * time.Millisecond)
+	pg.transport.mu.Unlock()
+
+	pg.mu.Lock()
+	done := make(chan float64, 1)
+	go func() {
+		tNext, _ := pg.AdvancePlaybackTick(nil, proj)
+		done <- tNext
+	}()
+	select {
+	case tNext := <-done:
+		pg.mu.Unlock()
+		if tNext <= 0.5 {
+			t.Fatalf("expected AdvancePlaybackTick to advance > 0.5 while Page.mu held, got %v", tNext)
+		}
+	case <-time.After(500 * time.Millisecond):
+		pg.mu.Unlock()
+		t.Fatal("Track 3 AdvancePlaybackTick deadlocked or blocked behind Page.mu")
+	}
+}
+
 func BenchmarkVideoScrub_LiveRepaint(b *testing.B) {
 	st := New()
 	b.ReportAllocs()
 	for i := range b.N {
-		st.mu.Lock()
-		st.CurrentTime = float64(i%7200) / 60.0
-		st.mu.Unlock()
+		st.transport.mu.Lock()
+		st.transport.CurrentTime = float64(i%7200) / 60.0
+		st.transport.mu.Unlock()
 		st.RepaintPlayhead()
 	}
 }

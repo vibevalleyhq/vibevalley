@@ -35,10 +35,8 @@ func renderMotionInspectorPanel(
 		if proj.motionProject() == nil {
 			return nil
 		}
-		st.mu.Lock()
-		curT := st.CurrentTime
+		curT, _, _ := st.LivePlayhead()
 		mRows := proj.outlineAtLocked(curT)
-		st.mu.Unlock()
 		out := make([]InspectorOutlineRow, 0, len(mRows))
 		for _, r := range mRows {
 			out = append(out, InspectorOutlineRow{
@@ -72,7 +70,8 @@ func renderMotionInspectorPanel(
 		fn(&ov)
 		proj.NodeOverrides[row.ID] = ov
 		st.mu.Unlock()
-		st.bump(s)
+		st.bumpDomains(s, VideoDomainInspector)
+		st.RepaintPlayhead()
 	}
 
 	audioLbl := ""
@@ -88,21 +87,18 @@ func renderMotionInspectorPanel(
 		ActiveTab: activeTab,
 		OnSelectTab: func(next string) {
 			st.mu.Lock()
-			st.InspectorTab = next
+			st.layout.InspectorTab = next
 			st.mu.Unlock()
-			st.bump(s)
+			st.bumpDomains(s, VideoDomainInspector)
 		},
 		OutlineSearch:  st.OutlineSearch,
 		PropFillInput:  st.PropFillInput,
 		PropTextInput:  st.PropTextInput,
-		Rev:            st.rev,
+		Rev:            st.inspectorRev,
 		ReadRows:       readRows,
 		SelectedNodeID: selectedNodeID,
 		ReadSelectedNodeID: func() string {
-			st.mu.Lock()
-			id := st.SelectedNodeID
-			st.mu.Unlock()
-			return id
+			return st.selectedNodeFast()
 		},
 		FoldedNodes: foldedCopy,
 		OnToggleFold: func(id string) {
@@ -112,22 +108,23 @@ func renderMotionInspectorPanel(
 			}
 			st.FoldedNodes[id] = !st.FoldedNodes[id]
 			st.mu.Unlock()
-			st.bump(s)
+			st.bumpDomains(s, VideoDomainInspector)
 		},
 		OnSelectNode: func(row InspectorOutlineRow) {
 			st.mu.Lock()
-			st.SelectedNodeID = row.ID
-			st.SyncedPropNodeID = row.ID
+			st.setSelectedNodeLocked(row.ID)
 			st.PropFillInput.Set(row.FillHex)
 			st.PropTextInput.Set(row.TextOrLabel)
 			st.mu.Unlock()
-			st.bump(s)
+			st.bumpDomains(s, VideoDomainInspector)
+			st.RepaintPlayhead()
 		},
 		OnClearSelection: func() {
 			st.mu.Lock()
-			st.SelectedNodeID = ""
+			st.setSelectedNodeLocked("")
 			st.mu.Unlock()
-			st.bump(s)
+			st.bumpDomains(s, VideoDomainInspector)
+			st.RepaintPlayhead()
 		},
 		Project: InspectorProjectSummary{
 			Width:        proj.Width,

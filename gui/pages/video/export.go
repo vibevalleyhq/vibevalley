@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -26,18 +25,14 @@ import (
 
 func (st *Page) beginExportLocked(kind string) (context.Context, uint64, *kitcore.TaskGroup) {
 	st.cancelExportLocked()
-	st.exportGen++
-	gen := st.exportGen
-	st.ExportMenuOpen = false
-	st.ExportRunning = true
-	st.ExportKind = kind
-	st.ExportProgress = 0
+	gen := st.exportJob.Begin(kind)
 	ctx, cancel := context.WithCancel(context.Background())
 	st.exportCancel = cancel
 	return ctx, gen, st.ensureExportTasksLocked()
 }
 
 func (st *Page) exportPosterFrame(s *shell.Shell, proj *motionCatalogEntry, dark bool) {
+	st.ensureSignals()
 	var savePath string
 	if s != nil && s.Host != nil && s.Host.MainWindow() != nil {
 		if outPath, serr := platform.SaveFileDialog(locales.VideoExportMotionPosterSvg(), proj.Name+".svg"); serr == nil {
@@ -45,15 +40,20 @@ func (st *Page) exportPosterFrame(s *shell.Shell, proj *motionCatalogEntry, dark
 		}
 	}
 
+	t, _, _ := st.LivePlayhead()
 	st.mu.Lock()
-	t := st.CurrentTime
 	activeScript := st.ActiveScript
 	if activeScript == "" {
 		activeScript = proj.Script
 	}
 	ctx, gen, tg := st.beginExportLocked("svg")
+	job := st.exportJob
 	st.mu.Unlock()
-	st.bump(s)
+	if st.ExportMenuOpen.Peek() {
+		st.ExportMenuOpen.Set(false)
+	}
+	st.publishExportJobOnUI(job)
+	st.bumpDomains(s, VideoDomainChrome)
 
 	fps := proj.FPS
 	w, h := proj.Width, proj.Height
@@ -83,24 +83,26 @@ func (st *Page) exportPosterFrame(s *shell.Shell, proj *motionCatalogEntry, dark
 			}
 		}
 		st.mu.Lock()
-		if st.exportGen != gen {
-			st.mu.Unlock()
-			return
-		}
-		st.ExportRunning = false
-		st.ExportProgress = 1
-		st.exportCancel = nil
 		if err != nil {
+			if !st.exportJob.Fail(gen, err.Error()) {
+				st.mu.Unlock()
+				return
+			}
 			st.StatusMessage = err.Error()
 		} else {
-			st.ExportDigest = digest
-			st.ExportBytes = len(svg)
 			msg := fmt.Sprintf("%s (%d bytes SVG @ %s)%s", locales.VideoExportedFrameSvg(), len(svg), formatTimecode(t, fps), savedNote)
+			if !st.exportJob.Succeed(gen, digest, len(svg), msg) {
+				st.mu.Unlock()
+				return
+			}
 			st.StatusMessage = msg
 			st.ActivityLogs = append([]motionActivityEntry{{Level: "info", Message: msg, AtSecs: t}}, st.ActivityLogs...)
 		}
+		st.exportCancel = nil
+		doneJob := st.exportJob
 		st.mu.Unlock()
-		st.wakeFromBackground(s)
+		st.publishExportJobFromBackground(s, doneJob)
+		st.wakeDomainsFromBackground(s, VideoDomainChrome|VideoDomainInspector)
 	})
 }
 
@@ -112,9 +114,10 @@ func (st *Page) exportFramePNG(s *shell.Shell, proj *motionCatalogEntry, dark bo
 		}
 	}
 
+	st.ensureSignals()
 	headless := s == nil || s.Host == nil || s.Host.MainWindow() == nil
+	t, _, _ := st.LivePlayhead()
 	st.mu.Lock()
-	t := st.CurrentTime
 	ctx, gen, tg := st.beginExportLocked("png")
 	var headlessGate chan struct{}
 	if st.headlessReady != nil {
@@ -125,8 +128,13 @@ func (st *Page) exportFramePNG(s *shell.Shell, proj *motionCatalogEntry, dark bo
 		headlessGate = make(chan struct{})
 		st.headlessReady = headlessGate
 	}
+	job := st.exportJob
 	st.mu.Unlock()
-	st.bump(s)
+	if st.ExportMenuOpen.Peek() {
+		st.ExportMenuOpen.Set(false)
+	}
+	st.publishExportJobOnUI(job)
+	st.bumpDomains(s, VideoDomainChrome)
 
 	fps := proj.FPS
 	mproj := proj.motionProject()
@@ -166,24 +174,27 @@ func (st *Page) exportFramePNG(s *shell.Shell, proj *motionCatalogEntry, dark bo
 			}
 		}
 		st.mu.Lock()
-		if st.exportGen != gen {
-			st.mu.Unlock()
-			return
-		}
-		st.ExportRunning = false
-		st.ExportProgress = 1
-		st.exportCancel = nil
 		if err != nil {
+			if !st.exportJob.Fail(gen, err.Error()) {
+				st.mu.Unlock()
+				return
+			}
 			st.StatusMessage = err.Error()
 		} else {
-			st.ExportDigest = fmt.Sprintf("png-%d", len(pngBytes))
-			st.ExportBytes = len(pngBytes)
+			digest := fmt.Sprintf("png-%d", len(pngBytes))
 			msg := fmt.Sprintf("%s (640×360, %d bytes PNG @ %s)%s", locales.VideoExportedFramePng(), len(pngBytes), formatTimecode(t, fps), savedNote)
+			if !st.exportJob.Succeed(gen, digest, len(pngBytes), msg) {
+				st.mu.Unlock()
+				return
+			}
 			st.StatusMessage = msg
 			st.ActivityLogs = append([]motionActivityEntry{{Level: "info", Message: msg, AtSecs: t}}, st.ActivityLogs...)
 		}
+		st.exportCancel = nil
+		doneJob := st.exportJob
 		st.mu.Unlock()
-		st.wakeFromBackground(s)
+		st.publishExportJobFromBackground(s, doneJob)
+		st.wakeDomainsFromBackground(s, VideoDomainChrome|VideoDomainInspector)
 	})
 }
 
@@ -206,21 +217,36 @@ func (st *Page) exportVideoMP4(s *shell.Shell, proj *motionCatalogEntry, dark bo
 		}
 	}
 
-	st.mu.Lock()
-	t := st.CurrentTime
-	ctx, gen, tg := st.beginExportLocked("mp4")
-	st.mu.Unlock()
-	st.bump(s)
-
 	videoMP4ExporterMu.RLock()
 	exporter := videoMP4Exporter
 	videoMP4ExporterMu.RUnlock()
+	headless := s == nil || s.Host == nil || s.Host.MainWindow() == nil
+
+	st.ensureSignals()
+	t, _, _ := st.LivePlayhead()
+	st.mu.Lock()
+	ctx, gen, tg := st.beginExportLocked("mp4")
+	var headlessGate chan struct{}
+	if st.headlessReady != nil {
+		close(st.headlessReady)
+		st.headlessReady = nil
+	}
+	if headless && exporter == nil {
+		headlessGate = make(chan struct{})
+		st.headlessReady = headlessGate
+	}
+	job := st.exportJob
+	st.mu.Unlock()
+	if st.ExportMenuOpen.Peek() {
+		st.ExportMenuOpen.Set(false)
+	}
+	st.publishExportJobOnUI(job)
+	st.bumpDomains(s, VideoDomainChrome)
 
 	projName := proj.Name
 	projRoot := proj.Root
 	projMotion := proj.motionProject()
 	projScript := proj.Script
-	headless := s == nil || s.Host == nil || s.Host.MainWindow() == nil
 	launched := make(chan struct{})
 	defer close(launched)
 
@@ -228,8 +254,12 @@ func (st *Page) exportVideoMP4(s *shell.Shell, proj *motionCatalogEntry, dark bo
 	tg.Go("video-export-mp4", func(_ context.Context) {
 		defer st.exportWG.Done()
 		<-launched
-		if headless {
-			time.Sleep(2 * time.Millisecond)
+		if headlessGate != nil {
+			select {
+			case <-headlessGate:
+			case <-ctx.Done():
+				return
+			}
 		}
 		var msg string
 		var digest string
@@ -256,11 +286,12 @@ func (st *Page) exportVideoMP4(s *shell.Shell, proj *motionCatalogEntry, dark bo
 						return
 					}
 					st.mu.Lock()
-					if st.exportGen == gen {
-						st.ExportProgress = math.Max(0, math.Min(1, float64(frame)/float64(total)))
-					}
+					ok := st.exportJob.Advance(gen, float64(frame)/float64(total))
+					curJob := st.exportJob
 					st.mu.Unlock()
-					st.wakeFromBackground(s)
+					if ok {
+						st.publishExportJobFromBackground(s, curJob)
+					}
 				},
 			})
 			if ctx.Err() != nil {
@@ -286,11 +317,12 @@ func (st *Page) exportVideoMP4(s *shell.Shell, proj *motionCatalogEntry, dark bo
 				Format:       platform.VideoFormatMP4,
 				OnProgress: func(pr platform.VideoExportProgress) {
 					st.mu.Lock()
-					if st.exportGen == gen {
-						st.ExportProgress = math.Max(0, math.Min(1, pr.Percent/100.0))
-					}
+					ok := st.exportJob.Advance(gen, pr.Percent/100.0)
+					curJob := st.exportJob
 					st.mu.Unlock()
-					st.wakeFromBackground(s)
+					if ok {
+						st.publishExportJobFromBackground(s, curJob)
+					}
 				},
 			})
 			if ctx.Err() != nil {
@@ -306,23 +338,24 @@ func (st *Page) exportVideoMP4(s *shell.Shell, proj *motionCatalogEntry, dark bo
 		}
 
 		st.mu.Lock()
-		if st.exportGen != gen {
+		prevDigest, prevBytes := st.exportJob.Digest, st.exportJob.Bytes
+		if digest == "" {
+			digest = prevDigest
+		}
+		if nbytes <= 0 {
+			nbytes = prevBytes
+		}
+		if !st.exportJob.Succeed(gen, digest, nbytes, msg) {
 			st.mu.Unlock()
 			return
 		}
-		st.ExportRunning = false
-		st.ExportProgress = 1
 		st.exportCancel = nil
-		if digest != "" {
-			st.ExportDigest = digest
-		}
-		if nbytes > 0 {
-			st.ExportBytes = nbytes
-		}
 		st.StatusMessage = msg
 		st.ActivityLogs = append([]motionActivityEntry{{Level: "info", Message: msg, AtSecs: t}}, st.ActivityLogs...)
+		doneJob := st.exportJob
 		st.mu.Unlock()
-		st.wakeFromBackground(s)
+		st.publishExportJobFromBackground(s, doneJob)
+		st.wakeDomainsFromBackground(s, VideoDomainChrome|VideoDomainInspector)
 	})
 }
 
@@ -376,12 +409,8 @@ func renderVideoResolutionButton(p design.Palette, s *shell.Shell, st *Page, pro
 	myui.ButtonBase().Label("video-params-trigger").
 		Style(style.Direction(style.Horizontal), style.Height(24), style.PaddingX(6), style.Gap(5), style.Align(style.Center), style.Radius(design.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
 		OnClick(func() {
-			sig := st.ensureExportMenuSig()
-			next := !sig.Peek()
-			st.mu.Lock()
-			st.ExportMenuOpen = next
-			st.mu.Unlock()
-			sig.Set(next)
+			st.ensureSignals()
+			st.ExportMenuOpen.Set(!st.ExportMenuOpen.Peek())
 		}).
 		Children(func() {
 			effFPS := EffectiveProjectFPS(proj)
@@ -517,8 +546,8 @@ func renderVideoExportMenu(p design.Palette, s *shell.Shell, st *Page, proj *mot
 }
 
 func (st *Page) evaluateProjectScript(s *shell.Shell, proj *motionCatalogEntry, _ bool) {
+	t, _, _ := st.LivePlayhead()
 	st.mu.Lock()
-	t := st.CurrentTime
 	script := st.ActiveScript
 	if script == "" {
 		script = proj.Script
@@ -545,15 +574,19 @@ func (st *Page) evaluateProjectScript(s *shell.Shell, proj *motionCatalogEntry, 
 		}
 		proj.Script = script
 		sum := sha256.Sum256([]byte(script))
-		st.ExportDigest = hex.EncodeToString(sum[:])
-		st.ExportBytes = len(script)
-		msg := fmt.Sprintf("Evaluated TSX (%d scenes, SHA256 %s…)", len(reloaded.Scenes), st.ExportDigest[:10])
+		digest := hex.EncodeToString(sum[:])
+		msg := fmt.Sprintf("Evaluated TSX (%d scenes, SHA256 %s…)", len(reloaded.Scenes), digest[:10])
+		gen := st.exportJob.Begin("tsx")
+		st.exportJob.Succeed(gen, digest, len(script), msg)
 		st.StatusMessage = msg
 		st.ActivityLogs = append([]motionActivityEntry{{Level: "info", Message: msg, AtSecs: t}}, st.ActivityLogs...)
 	}
+	job := st.exportJob
 	st.mu.Unlock()
 	if oldMotion != nil {
 		oldMotion.Close()
 	}
-	st.bump(s)
+	st.publishExportJobOnUI(job)
+	st.bumpDomains(s, VideoDomainDoc|VideoDomainInspector|VideoDomainChrome)
+	st.RepaintPlayhead()
 }

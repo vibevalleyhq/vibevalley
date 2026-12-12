@@ -9,16 +9,16 @@ import (
 )
 
 // LivePlayhead returns the live playback timestamp, timeline scroll offset, and playing flag
-// without triggering widget-tree rebuilds.
+// from the narrow TransportClock lock without touching Page.mu or rebuilding widgets.
 func (st *Page) LivePlayhead() (currentTime float64, scrollOffset float32, playing bool) {
 	if st == nil {
 		return 0, 0, false
 	}
-	st.mu.Lock()
-	currentTime = st.CurrentTime
-	scrollOffset = st.TimelineScroll
-	playing = st.Playing
-	st.mu.Unlock()
+	st.transport.mu.Lock()
+	currentTime = st.transport.CurrentTime
+	scrollOffset = st.transport.TimelineScroll
+	playing = st.transport.playingLocked()
+	st.transport.mu.Unlock()
 	return currentTime, scrollOffset, playing
 }
 
@@ -29,8 +29,10 @@ func (st *Page) StudioPlaybackState() (inStudio, playing bool) {
 	}
 	st.mu.Lock()
 	inStudio = st.ActiveProjectID != ""
-	playing = st.Playing
 	st.mu.Unlock()
+	st.transport.mu.Lock()
+	playing = st.transport.playingLocked()
+	st.transport.mu.Unlock()
 	return inStudio, playing
 }
 
@@ -40,9 +42,10 @@ func (st *Page) IsPlaybackBusy() bool {
 	if st == nil {
 		return false
 	}
-	st.mu.Lock()
-	busy := st.Playing || st.scrubbing || (!st.lastPlayTick.IsZero() && time.Since(st.lastPlayTick) < 400*time.Millisecond)
-	st.mu.Unlock()
+	st.transport.mu.Lock()
+	busy := st.transport.Phase != TransportPaused ||
+		(!st.transport.lastPlayTick.IsZero() && time.Since(st.transport.lastPlayTick) < 400*time.Millisecond)
+	st.transport.mu.Unlock()
 	return busy
 }
 
@@ -51,9 +54,9 @@ func (st *Page) IsScrubbing() bool {
 	if st == nil {
 		return false
 	}
-	st.mu.Lock()
-	sc := st.scrubbing
-	st.mu.Unlock()
+	st.transport.mu.Lock()
+	sc := st.transport.scrubbingLocked()
+	st.transport.mu.Unlock()
 	return sc
 }
 
@@ -63,15 +66,15 @@ func (st *Page) NextPlaybackLookahead(tNow float64, proj *motionCatalogEntry) fl
 		return tNow
 	}
 	fps := max(1, proj.FPS)
-	st.mu.Lock()
-	rate := st.PlaybackRate
+	st.transport.mu.Lock()
+	rate := st.transport.PlaybackRate
 	if rate <= 0 {
 		rate = 1.0
 	}
-	looping := st.Looping
+	looping := st.transport.Looping
 	dur := math.Max(0.1, proj.DurationSecs)
-	inSecs, outSecs, hasRange := st.workRangeLocked(dur)
-	st.mu.Unlock()
+	inSecs, outSecs, hasRange := st.transport.workRangeLocked(dur)
+	st.transport.mu.Unlock()
 
 	next := tNow + rate/float64(fps)
 	if hasRange && looping && next >= outSecs {
@@ -91,9 +94,9 @@ func (st *Page) RecordStageDrawDuration(d time.Duration) {
 	if st == nil {
 		return
 	}
-	st.mu.Lock()
-	st.lastStageDrawDur = d
-	st.mu.Unlock()
+	st.transport.mu.Lock()
+	st.transport.lastStageDrawDur = d
+	st.transport.mu.Unlock()
 }
 
 // SchedulePlaybackRepaint paces playback repaints at the project's authored FPS and inserts
@@ -113,9 +116,9 @@ func (st *Page) SchedulePlaybackRepaint(s *shell.Shell, painter *myui.Painter, p
 	}
 	var lastDur time.Duration
 	if st != nil {
-		st.mu.Lock()
-		lastDur = st.lastStageDrawDur
-		st.mu.Unlock()
+		st.transport.mu.Lock()
+		lastDur = st.transport.lastStageDrawDur
+		st.transport.mu.Unlock()
 	}
 	frameBudget := time.Second / time.Duration(targetFPS)
 	if lastDur <= 12*time.Millisecond {
@@ -138,9 +141,9 @@ func (st *Page) AutoFollowTimelineScroll(nextScroll float32) {
 	if nextScroll < 0 {
 		nextScroll = 0
 	}
-	st.mu.Lock()
-	st.TimelineScroll = nextScroll
-	st.mu.Unlock()
+	st.transport.mu.Lock()
+	st.transport.TimelineScroll = nextScroll
+	st.transport.mu.Unlock()
 }
 
 // RepaintPlayhead directly repaints only the Stage, Timeline Canvas, and Timecode readout
@@ -149,148 +152,143 @@ func (st *Page) RepaintPlayhead() {
 	if st == nil {
 		return
 	}
-	st.mu.Lock()
-	stage := st.stageEl
-	tl := st.timelineEl
-	tc := st.timecodeEl
-	st.mu.Unlock()
-	if stage.Valid() {
-		stage.Repaint()
-	}
-	if tl.Valid() {
-		tl.Repaint()
-	}
-	if tc.Valid() {
-		tc.Repaint()
-	}
+	st.transport.repaintElements()
 }
 
 // AdvancePlaybackTick advances the active film clock monotonically on each vsync frame using
 // wall-clock delta gently phase-locked (PLL) to CoreAudio position to eliminate 20Hz audio buffer judder.
 func (st *Page) AdvancePlaybackTick(s *shell.Shell, proj *motionCatalogEntry) (tEval float64, stillPlaying bool) {
-	st.mu.Lock()
-	if !st.Playing || st.scrubbing || proj == nil {
-		tEval = st.CurrentTime
-		stillPlaying = st.Playing
-		st.mu.Unlock()
+	tc := &st.transport
+	tc.mu.Lock()
+	if !tc.playingLocked() || proj == nil {
+		tEval = tc.CurrentTime
+		stillPlaying = tc.playingLocked()
+		tc.mu.Unlock()
 		return tEval, stillPlaying
 	}
 
 	now := time.Now()
 	dt := 1.0 / 60.0
-	if !st.lastPlayTick.IsZero() {
-		if d := now.Sub(st.lastPlayTick).Seconds(); d > 0 && d < 0.1 {
+	if !tc.lastPlayTick.IsZero() {
+		if d := now.Sub(tc.lastPlayTick).Seconds(); d > 0 && d < 0.1 {
 			dt = d
 		}
 	}
-	st.lastPlayTick = now
+	tc.lastPlayTick = now
 
-	rate := st.PlaybackRate
+	rate := tc.PlaybackRate
 	if rate <= 0 {
 		rate = 1.0
 	}
-	prev := st.CurrentTime
+	prev := tc.CurrentTime
 	wallNext := prev + dt*rate
 	next := wallNext
 
-	if st.audioPlayer != nil {
-		_, inAudioRange := st.audioTargetSecsLocked(wallNext)
-		if !st.audioPlayer.Playing() && inAudioRange {
-			st.CurrentTime = wallNext
-			st.syncAudioLocked(proj)
-		} else if st.audioPlayer.Playing() && !inAudioRange {
-			st.audioPlayer.Pause()
-		} else if st.audioPlayer.Playing() && inAudioRange && now.After(st.audioGraceUntil) &&
-			(st.lastAudioPLL.IsZero() || now.Sub(st.lastAudioPLL) >= 60*time.Millisecond) {
-			st.lastAudioPLL = now
-			audPos := st.audioClipStart + st.audioPlayer.Position().Seconds()
+	if tc.audioPlayer != nil {
+		_, inAudioRange := tc.audioTargetSecsLocked(wallNext)
+		if !tc.audioPlayer.Playing() && inAudioRange {
+			tc.CurrentTime = wallNext
+			tc.syncAudioLocked(proj)
+		} else if tc.audioPlayer.Playing() && !inAudioRange {
+			tc.audioPlayer.Pause()
+		} else if tc.audioPlayer.Playing() && inAudioRange && now.After(tc.audioGraceUntil) &&
+			(tc.lastAudioPLL.IsZero() || now.Sub(tc.lastAudioPLL) >= 60*time.Millisecond) {
+			tc.lastAudioPLL = now
+			audPos := tc.audioClipStart + tc.audioPlayer.Position().Seconds()
 			drift := audPos - wallNext
 			if drift > 0.15 {
 				next = math.Max(prev, audPos)
 			} else if drift < -0.40 {
-				// Audio fell significantly behind: hold video gently without stepping backward.
 				next = prev
 			} else {
-				// Gentle monotonic PLL toward hardware audio clock without backward steps.
 				next = math.Max(prev, wallNext+drift*0.18)
 			}
 		}
 	}
 
 	dur := math.Max(0.1, proj.DurationSecs)
-	inSecs, outSecs, hasRange := st.workRangeLocked(dur)
+	inSecs, outSecs, hasRange := tc.workRangeLocked(dur)
 	ended := false
-	if hasRange && st.Looping && next >= outSecs {
+	if hasRange && tc.Looping && next >= outSecs {
 		next = inSecs
-		if st.audioPlayer != nil {
-			st.seekAudioToTimelineLocked(inSecs)
-			st.audioGraceUntil = now.Add(audioGraceWindow)
+		if tc.audioPlayer != nil {
+			tc.seekAudioToTimelineLocked(inSecs)
+			tc.audioGraceUntil = now.Add(audioGraceWindow)
 		}
 	} else if next >= dur {
-		if st.Looping {
+		if tc.Looping {
 			next = 0
-			st.TimelineScroll = 0
-			if st.audioPlayer != nil {
-				st.seekAudioToTimelineLocked(0)
-				st.audioGraceUntil = now.Add(audioGraceWindow)
+			tc.TimelineScroll = 0
+			if tc.audioPlayer != nil {
+				tc.seekAudioToTimelineLocked(0)
+				tc.audioGraceUntil = now.Add(audioGraceWindow)
 			}
 		} else {
 			next = dur
-			st.Playing = false
+			tc.setPlayingLocked(false)
 			ended = true
-			if st.audioPlayer != nil {
-				st.audioPlayer.Pause()
+			if tc.audioPlayer != nil {
+				tc.audioPlayer.Pause()
 			}
 		}
 	}
-	st.CurrentTime = next
+	tc.CurrentTime = next
 	tEval = next
-	stillPlaying = st.Playing
-	st.mu.Unlock()
+	stillPlaying = tc.playingLocked()
+	tc.mu.Unlock()
 
 	if ended {
-		st.wakeFromBackground(s)
+		st.wakeDomainsFromBackground(s, VideoDomainTimeline|VideoDomainInspector)
 	}
 	return tEval, stillPlaying
 }
 
-// seekLive updates CurrentTime and directly repaints the Stage, Timeline, and Timecode
-// without rebuilding the Studio widget tree during interactive scrubbing.
+// seekLive transitions TransportClock into TransportScrubbing while dragging (pausing audio cleanly
+// and remembering whether playback was active) and restores TransportPlaying or TransportPaused on release.
 func (st *Page) seekLive(s *shell.Shell, proj *motionCatalogEntry, nextSecs float64, dragging bool) {
 	dur := math.Max(1.0, proj.DurationSecs)
 	clamped := math.Max(0, math.Min(dur, nextSecs))
 	now := time.Now()
 
-	st.mu.Lock()
-	st.CurrentTime = clamped
-	st.scrubbing = dragging
-	if st.audioPlayer != nil {
-		if dragging {
-			// Silence audio during active scrub drags so scrubbing never emits garbled bursts.
-			if st.audioPlayer.Playing() {
-				st.audioPlayer.Pause()
-			}
-		} else {
-			st.seekAudioToTimelineLocked(clamped)
-			st.lastAudioSeek = now
-			st.audioGraceUntil = now.Add(audioGraceWindow)
-			if st.Playing {
-				st.syncAudioLocked(proj)
+	tc := &st.transport
+	tc.mu.Lock()
+	tc.CurrentTime = clamped
+	if dragging {
+		if tc.Phase == TransportPlaying {
+			tc.resumeAfterScrub = true
+		}
+		tc.Phase = TransportScrubbing
+		if tc.audioPlayer != nil && tc.audioPlayer.Playing() {
+			tc.audioPlayer.Pause()
+		}
+	} else {
+		resume := tc.Phase == TransportPlaying || (tc.Phase == TransportScrubbing && tc.resumeAfterScrub)
+		tc.setPlayingLocked(resume)
+		if tc.audioPlayer != nil {
+			tc.seekAudioToTimelineLocked(clamped)
+			tc.lastAudioSeek = now
+			tc.audioGraceUntil = now.Add(audioGraceWindow)
+			if tc.playingLocked() {
+				tc.syncAudioLocked(proj)
 			}
 		}
 	}
-	st.lastPlayTick = now
-	inspectorNeedsSync := !dragging && st.InspectorOpen && st.InspectorTab == "inspector"
-	st.mu.Unlock()
+	tc.lastPlayTick = now
+	tc.mu.Unlock()
 
-	// Headless unit tests (no real window) rely on st.bump(s); live desktop repaints in-place.
 	if s == nil || s.Host == nil || s.Host.MainWindow() == nil {
-		st.bump(s)
+		st.bumpDomains(s, VideoDomainTimeline|VideoDomainInspector)
+		st.RepaintPlayhead()
 		return
 	}
 	st.RepaintPlayhead()
-	if inspectorNeedsSync {
-		st.bump(s)
+	if !dragging {
+		st.mu.Lock()
+		inspectorNeedsSync := st.layout.InspectorOpen && st.layout.InspectorTab == "inspector"
+		st.mu.Unlock()
+		if inspectorNeedsSync {
+			st.bumpDomains(s, VideoDomainInspector)
+		}
 	}
 }
 
@@ -300,9 +298,7 @@ func (st *Page) seekTo(s *shell.Shell, proj *motionCatalogEntry, nextSecs float6
 
 func (st *Page) seekRelativeFrames(s *shell.Shell, proj *motionCatalogEntry, delta int) {
 	fps := max(1, proj.FPS)
-	st.mu.Lock()
-	cur := st.CurrentTime
-	st.mu.Unlock()
+	cur, _, _ := st.LivePlayhead()
 	st.seekLive(s, proj, cur+float64(delta)/float64(fps), false)
 }
 
@@ -310,66 +306,61 @@ func (st *Page) seekRelativeFrames(s *shell.Shell, proj *motionCatalogEntry, del
 func (st *Page) TogglePlay(s *shell.Shell) {
 	st.mu.Lock()
 	proj := st.activeProjectLocked()
+	st.mu.Unlock()
 	if proj == nil {
-		st.mu.Unlock()
 		return
 	}
-	if !st.Playing {
-		inSecs, outSecs, hasRange := st.workRangeLocked(math.Max(0.1, proj.DurationSecs))
-		if hasRange && (st.CurrentTime < inSecs || st.CurrentTime >= outSecs-0.02) {
-			st.CurrentTime = inSecs
-		} else if proj.DurationSecs > 0 && st.CurrentTime >= proj.DurationSecs-0.02 {
-			st.CurrentTime = 0
-			st.TimelineScroll = 0
+	tc := &st.transport
+	tc.mu.Lock()
+	nextPlaying := !tc.playingLocked()
+	if nextPlaying {
+		inSecs, outSecs, hasRange := tc.workRangeLocked(math.Max(0.1, proj.DurationSecs))
+		if hasRange && (tc.CurrentTime < inSecs || tc.CurrentTime >= outSecs-0.02) {
+			tc.CurrentTime = inSecs
+		} else if proj.DurationSecs > 0 && tc.CurrentTime >= proj.DurationSecs-0.02 {
+			tc.CurrentTime = 0
+			tc.TimelineScroll = 0
 		}
+		tc.lastPlayTick = time.Now()
 	}
-	st.Playing = !st.Playing
-	if st.Playing {
-		st.lastPlayTick = time.Now()
-	}
-	st.syncAudioLocked(proj)
-	st.mu.Unlock()
-	st.bump(s)
+	tc.setPlayingLocked(nextPlaying)
+	tc.syncAudioLocked(proj)
+	tc.mu.Unlock()
+
+	st.bumpDomains(s, VideoDomainTimeline|VideoDomainInspector)
 	st.RepaintPlayhead()
 }
 
 // ToggleMute toggles audio mute on the active film.
 func (st *Page) ToggleMute(s *shell.Shell) {
-	st.mu.Lock()
-	st.Muted = !st.Muted
-	if st.audioPlayer != nil {
-		if st.Muted {
-			st.audioPlayer.SetVolume(0)
+	tc := &st.transport
+	tc.mu.Lock()
+	tc.Muted = !tc.Muted
+	if tc.audioPlayer != nil {
+		if tc.Muted {
+			tc.audioPlayer.SetVolume(0)
 		} else {
-			st.audioPlayer.SetVolume(1)
+			tc.audioPlayer.SetVolume(1)
 		}
 	}
-	st.mu.Unlock()
-	st.bump(s)
+	tc.mu.Unlock()
+	st.bumpDomains(s, VideoDomainTimeline)
 }
 
 // ToggleLoop toggles timeline loop mode on the active film.
 func (st *Page) ToggleLoop(s *shell.Shell) {
-	st.mu.Lock()
-	st.Looping = !st.Looping
-	st.mu.Unlock()
-	st.bump(s)
+	st.transport.mu.Lock()
+	st.transport.Looping = !st.transport.Looping
+	st.transport.mu.Unlock()
+	st.bumpDomains(s, VideoDomainTimeline)
 }
 
-// ToggleTheaterMode toggles distraction-free full-stage screening, restoring Inspector on exit.
+// ToggleTheaterMode toggles distraction-free full-stage screening, restoring saved panes on exit.
 func (st *Page) ToggleTheaterMode(s *shell.Shell) {
 	st.mu.Lock()
-	if !st.TheaterMode {
-		st.prevInspectorOpen = st.InspectorOpen
-		st.TheaterMode = true
-		st.LeftPaneOpen = false
-		st.InspectorOpen = false
-	} else {
-		st.TheaterMode = false
-		st.InspectorOpen = st.prevInspectorOpen
-	}
+	st.layout.ToggleTheater()
 	st.mu.Unlock()
-	st.bump(s)
+	st.bumpDomains(s, VideoDomainChrome)
 }
 
 // ActiveCatalogPosition returns the 1-based index of the active project in st.Catalog and total count.
@@ -411,30 +402,32 @@ func (st *Page) OpenAdjacentProject(s *shell.Shell, delta int) {
 
 // ZoomTimelineAnchored zooms the timeline by factor while pinning anchorSecs at its current screen X.
 func (st *Page) ZoomTimelineAnchored(s *shell.Shell, proj *motionCatalogEntry, factor, anchorSecs float64, trackWidthPx float32) {
-	st.mu.Lock()
-	prevZoom := st.TimelineZoom
+	tc := &st.transport
+	tc.mu.Lock()
+	prevZoom := tc.TimelineZoom
 	if prevZoom <= 0 {
 		prevZoom = 1.0
 	}
 	nextZoom := math.Max(0.5, math.Min(16.0, prevZoom*factor))
-	st.TimelineZoom = nextZoom
+	tc.TimelineZoom = nextZoom
 	if nextZoom <= 1.0 || proj == nil || trackWidthPx <= 1 {
-		st.TimelineScroll = 0
+		tc.TimelineScroll = 0
 	} else {
 		dur := math.Max(1.0, proj.DurationSecs)
 		ratio := float32(math.Max(0, math.Min(1, anchorSecs/dur)))
 		prevEff := float32(math.Max(1.0, prevZoom))
 		prevSpan := trackWidthPx * prevEff
 		nextSpan := trackWidthPx * float32(nextZoom)
-		relX := ratio*prevSpan - st.TimelineScroll
+		relX := ratio*prevSpan - tc.TimelineScroll
 		if relX < 0 || relX > trackWidthPx {
 			relX = trackWidthPx * 0.5
 		}
 		maxScroll := max(float32(0), nextSpan-trackWidthPx)
-		st.TimelineScroll = max(float32(0), min(maxScroll, ratio*nextSpan-relX))
+		tc.TimelineScroll = max(float32(0), min(maxScroll, ratio*nextSpan-relX))
 	}
-	st.mu.Unlock()
-	st.bump(s)
+	tc.mu.Unlock()
+	st.bumpDomains(s, VideoDomainTimeline)
+	st.RepaintPlayhead()
 }
 
 // HandleStudioKey handles NLE / QuickTime keyboard shortcuts when a film is open and focus is not in text input.
@@ -442,11 +435,10 @@ func (st *Page) HandleStudioKey(s *shell.Shell, winCtx *myui.Context, k myui.Key
 	if winCtx != nil && winCtx.FocusTakesText() {
 		return false
 	}
+	st.ensureSignals()
 	st.mu.Lock()
 	proj := st.activeProjectLocked()
-	cur := st.CurrentTime
-	playing := st.Playing
-	theater := st.TheaterMode
+	theater := st.layout.TheaterMode
 	selNode := st.SelectedNodeID
 	st.mu.Unlock()
 	if proj == nil {
@@ -455,6 +447,7 @@ func (st *Page) HandleStudioKey(s *shell.Shell, winCtx *myui.Context, k myui.Key
 	if k.Mods&(myui.Cmd|myui.Ctrl|myui.Alt) != 0 {
 		return false
 	}
+	cur, _, playing := st.LivePlayhead()
 	switch k.Key {
 	case myui.KeySpace, myui.KeyK:
 		if k.Mods == 0 {
@@ -523,12 +516,9 @@ func (st *Page) HandleStudioKey(s *shell.Shell, winCtx *myui.Context, k myui.Key
 	case myui.KeyI:
 		if k.Mods == myui.Shift {
 			st.mu.Lock()
-			st.InspectorOpen = !st.InspectorOpen
-			if st.InspectorOpen {
-				st.TheaterMode = false
-			}
+			st.layout.ToggleInspector()
 			st.mu.Unlock()
-			st.bump(s)
+			st.bumpDomains(s, VideoDomainChrome)
 			return true
 		}
 		if k.Mods == 0 {
@@ -548,12 +538,9 @@ func (st *Page) HandleStudioKey(s *shell.Shell, winCtx *myui.Context, k myui.Key
 	case myui.KeyBackslash:
 		if k.Mods == 0 {
 			st.mu.Lock()
-			st.InspectorOpen = !st.InspectorOpen
-			if st.InspectorOpen {
-				st.TheaterMode = false
-			}
+			st.layout.ToggleInspector()
 			st.mu.Unlock()
-			st.bump(s)
+			st.bumpDomains(s, VideoDomainChrome)
 			return true
 		}
 	case myui.KeyBracketLeft:
@@ -581,43 +568,26 @@ func (st *Page) HandleStudioKey(s *shell.Shell, winCtx *myui.Context, k myui.Key
 		}
 		if selNode != "" {
 			st.mu.Lock()
-			st.SelectedNodeID = ""
+			st.setSelectedNodeLocked("")
 			st.mu.Unlock()
-			st.bump(s)
+			st.bumpDomains(s, VideoDomainInspector)
+			st.RepaintPlayhead()
 			return true
 		}
+		st.transport.mu.Lock()
+		st.transport.closeAudioLocked()
+		st.transport.setPlayingLocked(false)
+		st.transport.mu.Unlock()
 		st.mu.Lock()
-		st.closeAudioLocked()
 		st.ActiveProjectID = ""
-		st.Playing = false
-		st.ExportMenuOpen = false
 		st.mu.Unlock()
+		if st.ExportMenuOpen.Peek() {
+			st.ExportMenuOpen.Set(false)
+		}
 		st.bump(s)
 		return true
 	}
 	return false
-}
-
-func (st *Page) workRangeLocked(dur float64) (inSecs, outSecs float64, active bool) {
-	if !st.HasInPoint && !st.HasOutPoint {
-		return 0, dur, false
-	}
-	in := 0.0
-	if st.HasInPoint {
-		in = math.Max(0, math.Min(dur, st.InPointSecs))
-	}
-	out := dur
-	if st.HasOutPoint {
-		out = math.Max(0, math.Min(dur, st.OutPointSecs))
-	}
-	if out < in+0.05 {
-		if in+0.05 <= dur {
-			out = in + 0.05
-		} else {
-			in = math.Max(0, out-0.05)
-		}
-	}
-	return in, out, true
 }
 
 // WorkRange returns the normalized [In, Out] work area if active.
@@ -625,58 +595,68 @@ func (st *Page) WorkRange(dur float64) (float64, float64, bool) {
 	if st == nil {
 		return 0, dur, false
 	}
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	return st.workRangeLocked(dur)
+	st.transport.mu.Lock()
+	defer st.transport.mu.Unlock()
+	return st.transport.workRangeLocked(dur)
 }
 
 // SetInPoint sets the Work-Area In marker at tSecs.
 func (st *Page) SetInPoint(s *shell.Shell, tSecs float64) {
 	st.mu.Lock()
 	proj := st.activeProjectLocked()
+	st.mu.Unlock()
 	dur := 1.0
 	if proj != nil {
 		dur = math.Max(0.1, proj.DurationSecs)
 	}
 	clamped := math.Max(0, math.Min(dur, tSecs))
-	st.HasInPoint = true
-	st.InPointSecs = clamped
-	if st.HasOutPoint && st.OutPointSecs < clamped+0.05 {
-		st.OutPointSecs = math.Min(dur, clamped+0.05)
+	tc := &st.transport
+	tc.mu.Lock()
+	tc.HasInPoint = true
+	tc.InPointSecs = clamped
+	if tc.HasOutPoint && tc.OutPointSecs < clamped+0.05 {
+		tc.OutPointSecs = math.Min(dur, clamped+0.05)
 	}
-	st.mu.Unlock()
-	st.bump(s)
+	tc.mu.Unlock()
+	st.bumpDomains(s, VideoDomainTimeline)
+	st.RepaintPlayhead()
 }
 
 // SetOutPoint sets the Work-Area Out marker at tSecs.
 func (st *Page) SetOutPoint(s *shell.Shell, tSecs float64) {
 	st.mu.Lock()
 	proj := st.activeProjectLocked()
+	st.mu.Unlock()
 	dur := 1.0
 	if proj != nil {
 		dur = math.Max(0.1, proj.DurationSecs)
 	}
 	clamped := math.Max(0, math.Min(dur, tSecs))
-	st.HasOutPoint = true
-	st.OutPointSecs = clamped
-	if st.HasInPoint && st.InPointSecs > clamped-0.05 {
-		st.InPointSecs = math.Max(0, clamped-0.05)
+	tc := &st.transport
+	tc.mu.Lock()
+	tc.HasOutPoint = true
+	tc.OutPointSecs = clamped
+	if tc.HasInPoint && tc.InPointSecs > clamped-0.05 {
+		tc.InPointSecs = math.Max(0, clamped-0.05)
 	}
-	st.mu.Unlock()
-	st.bump(s)
+	tc.mu.Unlock()
+	st.bumpDomains(s, VideoDomainTimeline)
+	st.RepaintPlayhead()
 }
 
 // ClearWorkRange removes active In/Out markers.
 func (st *Page) ClearWorkRange(s *shell.Shell) {
-	st.mu.Lock()
-	if !st.HasInPoint && !st.HasOutPoint {
-		st.mu.Unlock()
+	tc := &st.transport
+	tc.mu.Lock()
+	if !tc.HasInPoint && !tc.HasOutPoint {
+		tc.mu.Unlock()
 		return
 	}
-	st.HasInPoint = false
-	st.InPointSecs = 0
-	st.HasOutPoint = false
-	st.OutPointSecs = 0
-	st.mu.Unlock()
-	st.bump(s)
+	tc.HasInPoint = false
+	tc.InPointSecs = 0
+	tc.HasOutPoint = false
+	tc.OutPointSecs = 0
+	tc.mu.Unlock()
+	st.bumpDomains(s, VideoDomainTimeline)
+	st.RepaintPlayhead()
 }

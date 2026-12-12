@@ -17,14 +17,12 @@ import (
 
 // Render mounts the Video Gallery or Motion Studio route inside the desktop Shell.
 func (st *Page) Render(s *shell.Shell) {
+	st.ensureSignals()
 	st.EnsureDiscoveredAsync(s)
 	p := s.Env.Palette
 	winCtx := myui.Current()
 	track := func() {
-		_ = st.rev.Get()
-		if s != nil && s.Rev != nil {
-			_ = s.Rev.Get()
-		}
+		st.trackDomains(s, VideoDomainChrome|VideoDomainCatalog)
 	}
 	myui.DynamicOn(func() string {
 		track()
@@ -52,33 +50,21 @@ func (st *Page) Render(s *shell.Shell) {
 			Children(func() {
 				if activeID == "" {
 					renderVideoGalleryTopBar(p, s, st)
-					myui.Show(func() bool {
-						track()
-						st.mu.Lock()
-						v := st.NewDialogOpen
-						st.mu.Unlock()
-						return v
-					}, func() {
+					myui.Show(st.NewDialogOpen.Get, func() {
 						renderVideoNewProjectBar(p, s, st)
 					})
-					myui.Show(func() bool {
-						track()
-						st.mu.Lock()
-						v := st.OpenFolderOpen
-						st.mu.Unlock()
-						return v
-					}, func() {
+					myui.Show(st.OpenFolderOpen.Get, func() {
 						renderVideoOpenFolderBar(p, s, st)
 					})
 					myui.Show(func() bool {
-						track()
+						st.trackDomains(s, VideoDomainChrome)
 						st.mu.Lock()
 						v := st.StatusMessage != ""
 						st.mu.Unlock()
 						return v
 					}, func() {
 						myui.Dynamic(func() {
-							track()
+							st.trackDomains(s, VideoDomainChrome)
 							st.mu.Lock()
 							statusMsg := st.StatusMessage
 							st.mu.Unlock()
@@ -87,7 +73,7 @@ func (st *Page) Render(s *shell.Shell) {
 									st.mu.Lock()
 									st.StatusMessage = ""
 									st.mu.Unlock()
-									st.bump(s)
+									st.bumpDomains(s, VideoDomainChrome)
 								}, p)
 							}
 						})
@@ -127,7 +113,7 @@ func renderVideoGalleryTopBar(
 		})
 	}, func() {
 		myui.Dynamic(func() {
-			_ = st.rev.Get()
+			st.trackDomains(s, VideoDomainCatalog)
 			st.mu.Lock()
 			if len(st.Catalog) == 0 {
 				st.mu.Unlock()
@@ -153,7 +139,7 @@ func renderVideoGalleryTopBar(
 				st.mu.Lock()
 				st.LibraryAspect = aspect
 				st.mu.Unlock()
-				st.bump(s)
+				st.bumpDomains(s, VideoDomainCatalog)
 			}, p)
 
 			sortLabel := locales.ContentRecent()
@@ -171,11 +157,11 @@ func renderVideoGalleryTopBar(
 						st.LibrarySort = "name"
 					}
 					st.mu.Unlock()
-					st.bump(s)
+					st.bumpDomains(s, VideoDomainCatalog)
 				})
 		})
 
-		myui.Show(func() bool { _ = st.rev.Get(); st.mu.Lock(); defer st.mu.Unlock(); return len(st.Catalog) > 0 }, func() {
+		myui.Show(func() bool { st.trackDomains(s, VideoDomainCatalog); st.mu.Lock(); defer st.mu.Unlock(); return len(st.Catalog) > 0 }, func() {
 			design.Input(st.GallerySearch, design.InputOptions{
 				Label:       locales.VideoSearchProjects(),
 				LeadingIcon: "search",
@@ -198,13 +184,10 @@ func renderVideoGalleryTopBar(
 			})
 
 		myui.Dynamic(func() {
-			_ = st.rev.Get()
-			if s != nil && s.Rev != nil {
-				_ = s.Rev.Get()
-			}
+			st.trackDomains(s, VideoDomainCatalog)
+			openFolderOpen := st.OpenFolderOpen.Get()
+			newDialogOpen := st.NewDialogOpen.Get()
 			st.mu.Lock()
-			openFolderOpen := st.OpenFolderOpen
-			newDialogOpen := st.NewDialogOpen
 			hasProjects := len(st.Catalog) > 0
 			st.mu.Unlock()
 
@@ -217,11 +200,9 @@ func renderVideoGalleryTopBar(
 							return
 						}
 					}
-					st.mu.Lock()
-					st.OpenFolderOpen = !st.OpenFolderOpen
-					st.NewDialogOpen = false
-					st.mu.Unlock()
-					st.bump(s)
+					next := !st.OpenFolderOpen.Peek()
+					st.NewDialogOpen.Set(false)
+					st.OpenFolderOpen.Set(next)
 				})
 
 			if !hasProjects {
@@ -230,11 +211,9 @@ func renderVideoGalleryTopBar(
 			design.IconButton("add", locales.VideoNewMotionProject(), newDialogOpen, p).
 				Label(locales.VideoNewMotionProject()).Key("video-gallery-new-project").
 				OnClick(func() {
-					st.mu.Lock()
-					st.NewDialogOpen = !st.NewDialogOpen
-					st.OpenFolderOpen = false
-					st.mu.Unlock()
-					st.bump(s)
+					next := !st.NewDialogOpen.Peek()
+					st.OpenFolderOpen.Set(false)
+					st.NewDialogOpen.Set(next)
 				})
 		})
 	})
@@ -269,10 +248,7 @@ func renderVideoNewProjectBar(p design.Palette, s *shell.Shell, st *Page) {
 				})
 			design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).
 				OnClick(func() {
-					st.mu.Lock()
-					st.NewDialogOpen = false
-					st.mu.Unlock()
-					st.bump(s)
+					st.NewDialogOpen.Set(false)
 				})
 		})
 }
@@ -306,10 +282,7 @@ func renderVideoOpenFolderBar(p design.Palette, s *shell.Shell, st *Page) {
 				})
 			design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).
 				OnClick(func() {
-					st.mu.Lock()
-					st.OpenFolderOpen = false
-					st.mu.Unlock()
-					st.bump(s)
+					st.OpenFolderOpen.Set(false)
 				})
 		})
 }
@@ -320,10 +293,7 @@ func renderMotionGalleryGrid(
 	st *Page,
 ) {
 	filterCatalog := func() []*motionCatalogEntry {
-		_ = st.rev.Get()
-		if s != nil && s.Rev != nil {
-			_ = s.Rev.Get()
-		}
+		st.trackDomains(s, VideoDomainCatalog)
 		query := strings.TrimSpace(strings.ToLower(st.GallerySearch.Get()))
 		st.mu.Lock()
 		catalog := make([]*motionCatalogEntry, len(st.Catalog))
@@ -399,16 +369,16 @@ func renderMotionGalleryGrid(
 			Children(func() {
 				myui.Box().Style(style.Width(420)).Children(func() {
 					myui.Dynamic(func() {
-						_ = st.rev.Get()
+						st.trackDomains(s, VideoDomainCatalog)
+						editing := st.NewDialogOpen.Get() || st.OpenFolderOpen.Get()
 						st.mu.Lock()
 						empty := len(st.Catalog) == 0
-						editing := st.NewDialogOpen || st.OpenFolderOpen
 						st.mu.Unlock()
 						if empty && editing {
 							return
 						}
 						if empty {
-							design.EmptyCard(locales.ContentVideoEmpty(), "", locales.VideoNewProject(), "", func() { st.mu.Lock(); st.NewDialogOpen = true; st.mu.Unlock(); st.bump(s) }, p)
+							design.EmptyCard(locales.ContentVideoEmpty(), "", locales.VideoNewProject(), "", func() { st.NewDialogOpen.Set(true) }, p)
 							return
 						}
 						design.EmptyCard(locales.VideoNoMatchingMotionProjects(), "", locales.ContentClear(), "", func() {

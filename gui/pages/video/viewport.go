@@ -184,18 +184,19 @@ func renderStudioViewport(
 
 	stageBG := stageWellColor(p.Dark)
 	readViewState := func() (playing bool, zoomMode string, showBoxes, showIDs, showSafe bool, selectedNodeID string, panX, panY float32, frameW, frameH, outlineW, outlineH float32) {
-		st.mu.Lock()
-		playing = st.Playing
-		zoomMode = st.ZoomMode
-		showBoxes = st.ShowBoxes
-		showIDs = st.ShowIDs
-		showSafe = st.ShowSafe
-		selectedNodeID = st.SelectedNodeID
-		panX, panY = st.PanX, st.PanY
+		tc := &st.transport
+		tc.mu.Lock()
+		playing = tc.playingLocked()
+		zoomMode = tc.ZoomMode
+		showBoxes = tc.ShowBoxes
+		showIDs = tc.ShowIDs
+		showSafe = tc.ShowSafe
+		panX, panY = tc.PanX, tc.PanY
+		tc.mu.Unlock()
+		selectedNodeID = st.selectedNodeFast()
 		frameW = float32(max(1, proj.Width))
 		frameH = float32(max(1, proj.Height))
 		outlineW, outlineH = bundleStageDims(proj)
-		st.mu.Unlock()
 		return
 	}
 
@@ -229,13 +230,13 @@ func renderStudioViewport(
 					nextIdx = curIdx - 1
 				}
 				if nextIdx != curIdx {
-					st.mu.Lock()
-					st.ZoomMode = steps[nextIdx]
+					st.transport.mu.Lock()
+					st.transport.ZoomMode = steps[nextIdx]
 					if steps[nextIdx] == "fit" {
-						st.PanX, st.PanY = 0, 0
+						st.transport.PanX, st.transport.PanY = 0, 0
 					}
-					st.mu.Unlock()
-					st.bump(s)
+					st.transport.mu.Unlock()
+					st.bumpDomains(s, VideoDomainTimeline)
 					st.RepaintPlayhead()
 				}
 				return true
@@ -244,10 +245,10 @@ func renderStudioViewport(
 				return false
 			}
 			scale := parseViewportScale(zoomMode)
-			st.mu.Lock()
-			nx, ny := clampViewportPan(st.PanX+ev.DX, st.PanY+ev.DY, lastContainer.W, lastContainer.H, frameW*scale, frameH*scale)
-			st.PanX, st.PanY = nx, ny
-			st.mu.Unlock()
+			st.transport.mu.Lock()
+			nx, ny := clampViewportPan(st.transport.PanX+ev.DX, st.transport.PanY+ev.DY, lastContainer.W, lastContainer.H, frameW*scale, frameH*scale)
+			st.transport.PanX, st.transport.PanY = nx, ny
+			st.transport.mu.Unlock()
 			st.RepaintPlayhead()
 			return true
 		}).
@@ -262,10 +263,10 @@ func renderStudioViewport(
 				movedPan = false
 				dragStartX = ev.X
 				dragStartY = ev.Y
-				st.mu.Lock()
-				startPanX = st.PanX
-				startPanY = st.PanY
-				st.mu.Unlock()
+				st.transport.mu.Lock()
+				startPanX = st.transport.PanX
+				startPanY = st.transport.PanY
+				st.transport.mu.Unlock()
 			case myui.PointerMove:
 				if !dragging || ev.Button != 0 {
 					return
@@ -281,10 +282,10 @@ func renderStudioViewport(
 				movedPan = true
 				scale := parseViewportScale(zoomMode)
 				nx, ny := clampViewportPan(startPanX+dx, startPanY+dy, lastContainer.W, lastContainer.H, frameW*scale, frameH*scale)
-				st.mu.Lock()
-				st.PanX = nx
-				st.PanY = ny
-				st.mu.Unlock()
+				st.transport.mu.Lock()
+				st.transport.PanX = nx
+				st.transport.PanY = ny
+				st.transport.mu.Unlock()
 				st.RepaintPlayhead()
 			case myui.PointerRelease:
 				if !dragging {
@@ -305,15 +306,15 @@ func renderStudioViewport(
 				now := time.Now()
 				if !lastClickAt.IsZero() && now.Sub(lastClickAt) < 280*time.Millisecond {
 					lastClickAt = time.Time{}
-					st.mu.Lock()
-					if strings.EqualFold(st.ZoomMode, "fit") || st.ZoomMode == "" {
-						st.ZoomMode = "100%"
+					st.transport.mu.Lock()
+					if strings.EqualFold(st.transport.ZoomMode, "fit") || st.transport.ZoomMode == "" {
+						st.transport.ZoomMode = "100%"
 					} else {
-						st.ZoomMode = "fit"
-						st.PanX, st.PanY = 0, 0
+						st.transport.ZoomMode = "fit"
+						st.transport.PanX, st.transport.PanY = 0, 0
 					}
-					st.mu.Unlock()
-					st.bump(s)
+					st.transport.mu.Unlock()
+					st.bumpDomains(s, VideoDomainTimeline)
 					st.RepaintPlayhead()
 					return
 				}
@@ -326,17 +327,13 @@ func renderStudioViewport(
 
 				pageX := float64((ev.X-picLocalX)/lastPic.W) * float64(outlineW)
 				pageY := float64((ev.Y-picLocalY)/lastPic.H) * float64(outlineH)
-				st.mu.Lock()
-				tNow := st.CurrentTime
-				st.mu.Unlock()
+				tNow, _, _ := st.LivePlayhead()
 				items := activeOutlineItems(proj, tNow)
 				hit := HitTestOutlineNode(items, float64(outlineW), float64(outlineH), pageX, pageY)
 				st.mu.Lock()
 				if hit != nil {
-					st.SelectedNodeID = hit.ID
-					st.SyncedPropNodeID = hit.ID
-					st.InspectorOpen = true
-					st.InspectorTab = "inspector"
+					st.setSelectedNodeLocked(hit.ID)
+					st.layout.OpenTab("inspector")
 					if st.PropFillInput != nil {
 						st.PropFillInput.Set(hit.FillHex)
 					}
@@ -344,17 +341,17 @@ func renderStudioViewport(
 						st.PropTextInput.Set(hit.Summary)
 					}
 				} else {
-					st.SelectedNodeID = ""
+					st.setSelectedNodeLocked("")
 				}
 				st.mu.Unlock()
-				st.bump(s)
+				st.bumpDomains(s, VideoDomainInspector|VideoDomainChrome)
 				st.RepaintPlayhead()
 			}
 		}).
 		Children(func() {
 			myui.Box().
 				Label("motion-host").
-				Ref(&st.stageEl).
+				Ref(&st.transport.stageEl).
 				Style(
 					style.Grow(1),
 					style.Width(style.Percent(100)),
@@ -485,7 +482,7 @@ func renderStudioViewport(
 			})
 
 			myui.Dynamic(func() {
-				_ = st.rev.Get()
+				st.trackDomains(s, VideoDomainTimeline)
 				_, zoomMode, _, _, _, _, _, _, _, _, _, _ := readViewState()
 				if zoomMode != "" && zoomMode != "fit" {
 					myui.Box().
@@ -499,12 +496,12 @@ func renderStudioViewport(
 								Label("video-viewport-reset-fit").
 								Style(style.Height(24), style.PaddingX(8)).
 								OnClick(func() {
-									st.mu.Lock()
-									st.ZoomMode = "fit"
-									st.PanX = 0
-									st.PanY = 0
-									st.mu.Unlock()
-									st.bump(s)
+									st.transport.mu.Lock()
+									st.transport.ZoomMode = "fit"
+									st.transport.PanX = 0
+									st.transport.PanY = 0
+									st.transport.mu.Unlock()
+									st.bumpDomains(s, VideoDomainTimeline)
 									st.RepaintPlayhead()
 								})
 						})

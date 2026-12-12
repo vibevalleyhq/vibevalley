@@ -83,21 +83,23 @@ func TestTimelineBarTransportAndKeyframeControls(t *testing.T) {
 
 	tester := myui.NewTester(func() {
 		video.TimelineBar(design.LightPalette, video.TimelineBarProps{
-			CurrentTime:  1.0,
-			DurationSecs: 8.0,
-			FPS:          30,
-			PlaybackRate: 1.0,
-			TimelineZoom: 1.0,
-			SelectedKFID: "kf-1",
-			Scenes: []video.SceneTrack{
-				{ID: "sc-1", Label: "Intro", StartSecs: 0, DurationSecs: 4},
-				{ID: "sc-2", Label: "Demo", StartSecs: 4, DurationSecs: 4},
-			},
-			AudioTracks: []video.AudioTrack{
-				{ID: "aud-1", Label: "BGM", Gain: 0.8},
-			},
-			Keyframes: []video.KeyframeItem{
-				{ID: "kf-1", Track: "camera.zoom", TimeSecs: 1.0, Value: 1.0},
+			Initial: video.TimelineLiveState{
+				CurrentTime:  1.0,
+				DurationSecs: 8.0,
+				FPS:          30,
+				PlaybackRate: 1.0,
+				TimelineZoom: 1.0,
+				SelectedKFID: "kf-1",
+				Scenes: []video.SceneTrack{
+					{ID: "sc-1", Label: "Intro", StartSecs: 0, DurationSecs: 4},
+					{ID: "sc-2", Label: "Demo", StartSecs: 4, DurationSecs: 4},
+				},
+				AudioTracks: []video.AudioTrack{
+					{ID: "aud-1", Label: "BGM", Gain: 0.8},
+				},
+				Keyframes: []video.KeyframeItem{
+					{ID: "kf-1", Track: "camera.zoom", TimeSecs: 1.0, Value: 1.0},
+				},
 			},
 			OnTogglePlay:      func() { playHits++ },
 			OnStepFrame:       func(d int) { stepDelta += d },
@@ -277,15 +279,17 @@ func TestTimelineLeftClickMovesPlayhead(t *testing.T) {
 	var dragged, ended []float64
 	tester := myui.NewTester(func() {
 		video.TimelineBar(p, video.TimelineBarProps{
-			CurrentTime:  0,
-			DurationSecs: 20.0,
-			FPS:          60,
-			TimelineZoom: 1.0,
-			Scenes: []video.SceneTrack{
-				{ID: "sc-main", Label: "flashreel", StartSecs: 0, DurationSecs: 20.0},
-			},
-			AudioTracks: []video.AudioTrack{
-				{ID: "aud-1", Label: "Master", Peaks: []float32{0.2, 0.8, 0.5, 0.9}},
+			Initial: video.TimelineLiveState{
+				CurrentTime:  0,
+				DurationSecs: 20.0,
+				FPS:          60,
+				TimelineZoom: 1.0,
+				Scenes: []video.SceneTrack{
+					{ID: "sc-main", Label: "flashreel", StartSecs: 0, DurationSecs: 20.0},
+				},
+				AudioTracks: []video.AudioTrack{
+					{ID: "aud-1", Label: "Master", Peaks: []float32{0.2, 0.8, 0.5, 0.9}},
+				},
 			},
 			OnSeekDrag: func(secs float64) { dragged = append(dragged, secs) },
 			OnSeekEnd:  func(secs float64) { ended = append(ended, secs) },
