@@ -355,6 +355,24 @@ func projectEntryModUnix(absDir, entryFile string) int64 {
 	return modUnix
 }
 
+func motionProjectDirName(abs string) string {
+	base := filepath.Base(abs)
+	switch strings.ToLower(base) {
+	case "studio", "gear":
+		if parent := filepath.Base(filepath.Dir(abs)); parent != "" && parent != "." && parent != "/" {
+			return parent
+		}
+	}
+	if base == "" || base == "." || base == "/" {
+		return "Untitled Motion"
+	}
+	return base
+}
+
+func isIgnoredMotionSubdir(name string) bool {
+	return name == "" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "node_modules" || name == "dist"
+}
+
 func collectMotionCandidateDirs(extraDirs ...string) []string {
 	var roots []string
 	for _, envName := range []string{"VIBEVALLEY_MOTION_DIRS", "VIBEVALLEY_FILM_DIRS"} {
@@ -385,19 +403,19 @@ func collectMotionCandidateDirs(extraDirs ...string) []string {
 
 	seen := make(map[string]struct{})
 	var candidates []string
-	addCand := func(projDir string) {
+	addCand := func(projDir string) bool {
 		abs, err := filepath.Abs(projDir)
 		if err != nil {
 			abs = projDir
 		}
-		if _, dup := seen[abs]; dup {
-			return
-		}
 		if motion.FindEntryFile(abs) == "" {
-			return
+			return false
 		}
-		seen[abs] = struct{}{}
-		candidates = append(candidates, abs)
+		if _, dup := seen[abs]; !dup {
+			seen[abs] = struct{}{}
+			candidates = append(candidates, abs)
+		}
+		return true
 	}
 
 	for _, root := range roots {
@@ -407,8 +425,21 @@ func collectMotionCandidateDirs(extraDirs ...string) []string {
 			continue
 		}
 		for _, de := range entries {
-			if de.IsDir() {
-				addCand(filepath.Join(root, de.Name()))
+			if !de.IsDir() || isIgnoredMotionSubdir(de.Name()) {
+				continue
+			}
+			sub := filepath.Join(root, de.Name())
+			if addCand(sub) {
+				continue
+			}
+			subEntries, err := os.ReadDir(sub)
+			if err != nil {
+				continue
+			}
+			for _, sde := range subEntries {
+				if sde.IsDir() && !isIgnoredMotionSubdir(sde.Name()) {
+					addCand(filepath.Join(sub, sde.Name()))
+				}
 			}
 		}
 	}
@@ -426,10 +457,7 @@ func DiscoverMotionProjectsFast(extraDirs ...string) []*motionCatalogEntry {
 		if entryFile == "" {
 			continue
 		}
-		baseName := filepath.Base(abs)
-		if baseName == "" || baseName == "." || baseName == "/" {
-			baseName = "Untitled Motion"
-		}
+		baseName := motionProjectDirName(abs)
 		modUnix := projectEntryModUnix(abs, entryFile)
 		w, h, fps, metaPoster := readProjectMetaDimensions(abs)
 		name := baseName

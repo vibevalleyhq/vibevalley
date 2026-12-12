@@ -217,9 +217,9 @@ func (st *Page) ensureHoverMotionAsync(s *shell.Shell, entry *motionCatalogEntry
 func catalogEntryFromMotion(m *motion.Project) *motionCatalogEntry {
 	idBase := strings.TrimSpace(m.Title)
 	if m.Dir != "" {
-		idBase = filepath.Base(m.Dir)
+		idBase = motionProjectDirName(m.Dir)
 	}
-	if idBase == "" || idBase == "." || idBase == "/" {
+	if idBase == "" {
 		idBase = "Untitled Motion"
 	}
 	entry := &motionCatalogEntry{
