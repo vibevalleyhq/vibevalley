@@ -17,8 +17,10 @@ const (
 	LayerPlinth  RenderLayer = 0 // Floating island cliff underside
 	LayerGround  RenderLayer = 1 // Courtyard flagstones, grass borders, embankments
 	LayerWater   RenderLayer = 2 // Animated water-cooling canal tiles & koi
-	LayerScene   RenderLayer = 3 // Buildings, plots, bridge, crops, helpers, decorations
-	LayerOverlay RenderLayer = 4 // Ripples, selection highlights, rain & harvest particles
+	LayerGlint   RenderLayer = 3 // Reflected light and koi above the water surface
+	LayerScene   RenderLayer = 4 // Buildings, plots, bridge, crops, helpers, decorations
+	LayerWalker  RenderLayer = 5 // Figures standing on elevated bridge treads
+	LayerOverlay RenderLayer = 6 // Ripples, selection highlights, rain & harvest particles
 )
 
 type projectedFace struct {
@@ -191,6 +193,9 @@ func (r *Renderer) Submit(
 			pts[k] = math3d.Vec2{X: psx, Y: psy}
 			depthSum += d
 		}
+		if r.outsideViewport(pts[:cnt]) {
+			continue
+		}
 		inv := 1.0 / float32(cnt)
 		center := math3d.Vec3{X: cx * inv, Y: cy * inv, Z: cz * inv}
 		shaded := ShadeFlat(f.Color, wn, center, f.Emissive, mood, r.lights)
@@ -235,6 +240,9 @@ func (r *Renderer) SubmitQuadUp(
 		sx, sy, dp := cam.Project(wp, offsetX, offsetY)
 		pts[k] = math3d.Vec2{X: sx, Y: sy}
 		depthSum += dp
+	}
+	if r.outsideViewport(pts[:]) {
+		return
 	}
 	center := math3d.Vec3{X: cx * 0.25, Y: cy * 0.25, Z: cz * 0.25}
 	shaded := ShadeFlat(col, math3d.Vec3{X: 0, Y: 1, Z: 0}, center, emissive, mood, r.lights)
@@ -285,6 +293,9 @@ func (r *Renderer) SubmitQuad(
 		pts[k] = math3d.Vec2{X: sx, Y: sy}
 		depthSum += dp
 	}
+	if r.outsideViewport(pts[:]) {
+		return
+	}
 	center := math3d.V3(cx*0.25, cy*0.25, cz*0.25)
 	shaded := ShadeFlat(col, wn, center, emissive, mood, r.lights)
 	if alpha <= 0 {
@@ -313,6 +324,21 @@ func PaintBackdrop(p *myui.Painter, bounds myui.Rect, mood Mood) {
 		Oklab: true,
 	}
 	p.FillGradient(bounds, grad, 0)
+}
+
+// A mesh such as the quay can span the whole island. Cull individual
+// faces too, before requesting path masks for a close-up.
+func (r *Renderer) outsideViewport(pts []math3d.Vec2) bool {
+	if !r.hasClip {
+		return false
+	}
+	b := r.viewport
+	minX, maxX, minY, maxY := pts[0].X, pts[0].X, pts[0].Y, pts[0].Y
+	for _, p := range pts[1:] {
+		minX, maxX = min(minX, p.X), max(maxX, p.X)
+		minY, maxY = min(minY, p.Y), max(maxY, p.Y)
+	}
+	return maxX < b.X-1 || minX > b.X+b.W+1 || maxY < b.Y-1 || minY > b.Y+b.H+1
 }
 
 // Flush sorts all queued faces back-to-front and draws them onto p.

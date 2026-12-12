@@ -31,15 +31,16 @@ const (
 	CameraTown     CameraPreset = "town"
 )
 
-// PanAndZoom returns (panX, panY, zoom) for a camera preset.
-func (c CameraPreset) PanAndZoom() (float32, float32, float32) {
+// Frame the subject in world coordinates so picking and framing stay
+// aligned as the viewport changes size.
+func (c CameraPreset) framing() (math3d.Vec3, float32) {
 	switch c {
 	case CameraVillage:
-		return 48.0, -28.0, 1.32
+		return math3d.V3(4.35, .75, 6.9), 1.77
 	case CameraTown:
-		return -42.0, 24.0, 1.32
+		return math3d.V3(11.1, .92, 6.4), 1.93
 	default:
-		return 0.0, 0.0, 1.0
+		return math3d.V3(8, 0, 8), 1.08
 	}
 }
 
@@ -82,14 +83,14 @@ type Plot struct {
 
 // Building represents a permanent Jiangnan landmark in the courtyard.
 type Building struct {
-	ID      string
-	Kind    string // "study", "workshop", "bridge"
-	Label   string
-	Opens   string
-	X, Z    float32
-	HalfX   float32
-	HalfY   float32
-	HalfZ   float32
+	ID    string
+	Kind  string // "study", "workshop", "bridge"
+	Label string
+	Opens string
+	X, Z  float32
+	HalfX float32
+	HalfY float32
+	HalfZ float32
 }
 
 // Decoration represents a placed Low-Poly yard prop.
@@ -99,6 +100,10 @@ type Decoration struct {
 	X, Z  float32
 	Yaw   float32
 	Scale float32
+}
+
+func (d Decoration) isLantern() bool {
+	return d.Asset == "lantern" || d.Asset == "lantern-stone" || d.Asset == "p_lantern"
 }
 
 // HelperColors defines a teammate's Low-Poly outfit palette.
@@ -120,12 +125,12 @@ var DefaultHelperSwatches = []HelperColors{
 type HelperState string
 
 const (
-	HelperStateIdle     HelperState = "idle"
-	HelperStateWalking  HelperState = "walking"
-	HelperStateWorking  HelperState = "working"  // Watering / editing at plot
-	HelperStateTesting  HelperState = "testing"  // Typing at Timber Workshop
-	HelperStateReading  HelperState = "reading"  // Studying at Matou Study
-	HelperStateResting  HelperState = "resting"  // Coffee by bridge when blocked
+	HelperStateIdle    HelperState = "idle"
+	HelperStateWalking HelperState = "walking"
+	HelperStateWorking HelperState = "working" // Watering / editing at plot
+	HelperStateTesting HelperState = "testing" // Typing at Timber Workshop
+	HelperStateReading HelperState = "reading" // Studying at Matou Study
+	HelperStateResting HelperState = "resting" // Coffee by bridge when blocked
 )
 
 // Helper represents an animated Low-Poly AI agent patrolling the courtyard via Grid A*.
@@ -144,6 +149,10 @@ type Helper struct {
 	Speed     float32
 	HasHat    bool
 	Colors    HelperColors
+}
+
+func (h *Helper) carryingParcel() bool {
+	return h.State == HelperStateWorking && h.PathIdx < len(h.Path)
 }
 
 // FloatingTag is a short-lived world-space status callout (e.g., water cooling temp or plot badge).

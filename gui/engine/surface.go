@@ -2,6 +2,8 @@ package engine
 
 import (
 	"math"
+	"sync"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -22,24 +24,53 @@ type Surface struct {
 	Picker   *input.Picker
 	Lib      *mesh.Library
 
-	lastBounds  myui.Rect
-	islandBase  *mesh.Mesh
+	lastBounds myui.Rect
+	*courtyardMeshes
+	rotor       *mesh.Mesh
 	baseCanvas  *myui.Canvas
 	lastBaseKey surfaceBaseKey
 	baseValid   bool
+	baseDrawn   time.Time
 	fullCanvas  *myui.Canvas
 	lastFullKey surfaceFullKey
 	fullValid   bool
+	fullDrawn   time.Time
 }
+
+// Views share the immutable templates. Only the turning wheel needs
+// a separate writable vertex buffer in each surface.
+type courtyardMeshes struct {
+	islandBase *mesh.Mesh
+	paving     *mesh.Mesh
+	fixtures   *mesh.Mesh
+	meadow     *mesh.Mesh
+	gardenWall *mesh.Mesh
+	waterworks *mesh.Mesh
+	wheel      *mesh.Mesh
+}
+
+var sharedCourtyard = sync.OnceValue(func() *courtyardMeshes {
+	return &courtyardMeshes{
+		wheel:      buildMillWheel(),
+		gardenWall: mesh.BuildGardenWall(),
+		waterworks: buildWaterworks(),
+		paving:     buildPaving(),
+		fixtures:   buildFixtures(),
+		meadow:     buildMeadow(),
+		islandBase: buildIslandPlinth(),
+	}
+})
 
 // NewSurface allocates a reusable 3D Low-Poly GPU surface.
 func NewSurface() *Surface {
+	models := sharedCourtyard()
 	return &Surface{
-		Camera:     math3d.NewIsoCamera(float32(30 * math.Pi / 180)),
-		Renderer:   render.NewRenderer(),
-		Picker:     input.NewPicker(WorldSize, CanalMinX, CanalMaxX, 0, WorldSize),
-		Lib:        mesh.DefaultLibrary(),
-		islandBase: buildIslandPlinth(),
+		courtyardMeshes: models,
+		rotor:           models.wheel.Clone(),
+		Camera:          math3d.NewIsoCamera(float32(30 * math.Pi / 180)),
+		Renderer:        render.NewRenderer(),
+		Picker:          input.NewPicker(WorldSize, CanalMinX, CanalMaxX, 0, WorldSize),
+		Lib:             mesh.DefaultLibrary(),
 	}
 }
 
@@ -61,20 +92,22 @@ func (s *Surface) Click(x, y float32, world *World) InteractionOutcome {
 		return InteractionOutcome{Kind: InteractNone}
 	}
 	s.syncCamera(s.lastBounds, world)
-	ox, oy := s.viewportCenter(s.lastBounds)
+	// Pointer events are relative to the element, unlike the paint bounds.
+	ox, oy := s.viewportCenter(myui.Rect{W: s.lastBounds.W, H: s.lastBounds.H})
 	hit := s.Picker.Pick(x, y, s.Camera, ox, oy, world.PickTargets())
 	return world.HandlePick(hit)
 }
 
+// PlotAnchor returns the visible edge of a bed in the last drawn viewport.
+func (s *Surface) PlotAnchor(plot Plot) myui.Point {
+	ox, oy := s.viewportCenter(s.lastBounds)
+	x, y, _ := s.Camera.Project(math3d.V3(plot.X+.85, .45, plot.Z), ox, oy)
+	return myui.Point{X: x, Y: y}
+}
+
 func (s *Surface) syncCamera(bounds myui.Rect, world *World) {
 	s.Camera.FitViewport(bounds.W, bounds.H, float32(world.Size))
-	s.Camera.PanX = world.CamPanX
-	s.Camera.PanY = world.CamPanY
-	z := world.CamZoom
-	if z < 0.6 {
-		z = 1.0
-	}
-	s.Camera.Zoom = z
+	s.Camera.Target, s.Camera.Zoom = world.CamPreset.framing()
 }
 
 func (s *Surface) viewportCenter(bounds myui.Rect) (float32, float32) {
@@ -92,20 +125,27 @@ func (s *Surface) Draw(p *myui.Painter, bounds myui.Rect, world *World) {
 	s.lastBounds = bounds
 	s.syncCamera(bounds, world)
 
+	// MyGo may repeat a paint in the same frame while growing its path mask
+	// atlas. A canvas recorded in the incomplete pass must be recorded again.
+	now := p.Now()
 	fullKey := computeFullKey(bounds, world)
-	if s.fullValid && fullKey == s.lastFullKey && s.fullCanvas != nil {
+	if s.fullValid && s.fullDrawn != now && fullKey == s.lastFullKey && s.fullCanvas != nil {
 		p.Image(s.fullCanvas.Bitmap(), bounds, myui.FillBox)
 		return
 	}
 
 	mood := render.MoodFor(world.TimeOfDay.String())
-	if !s.baseValid || fullKey.base != s.lastBaseKey || s.baseCanvas == nil {
+	if s.baseDrawn == now || !s.baseValid || fullKey.base != s.lastBaseKey || s.baseCanvas == nil {
 		s.drawBaseLayerToCanvas(p, fullKey.base, world, mood)
+		s.baseDrawn = now
 	}
 
-	// Render full frame into fullCanvas when world is static (or first frame) so subsequent
-	// identical repaints (e.g. Notes cover on keystroke/scroll) hit the O(1) GPU blit path.
-	if s.lastFullKey.simTime == fullKey.simTime && s.lastFullKey.base == fullKey.base {
+	// While rebuilding the base on a HiDPI display, record moving geometry at
+	// the same resolution. This bounds mask atlas use on camera or mood changes.
+	// A paused scene also reuses this canvas for subsequent identical repaints.
+	rebuilding := s.baseDrawn == now && p.Scale() > 1
+	static := s.lastFullKey.simTime == fullKey.simTime && s.lastFullKey.base == fullKey.base
+	if rebuilding || static {
 		cv := s.ensureCanvas(&s.fullCanvas, fullKey.base.w, fullKey.base.h)
 		localBounds := myui.Rect{X: 0, Y: 0, W: float32(fullKey.base.w), H: float32(fullKey.base.h)}
 		ox, oy := s.viewportCenter(localBounds)
@@ -114,6 +154,7 @@ func (s *Surface) Draw(p *myui.Painter, bounds myui.Rect, world *World) {
 			s.drawDynamicLayers(cp, localBounds, world, ox, oy, mood)
 		})
 		s.lastFullKey = fullKey
+		s.fullDrawn = now
 		s.fullValid = true
 		p.Image(s.fullCanvas.Bitmap(), bounds, myui.FillBox)
 		return
@@ -132,85 +173,35 @@ func (s *Surface) drawDynamicLayers(p *myui.Painter, bounds myui.Rect, world *Wo
 	s.Renderer.SetViewport(bounds)
 	s.registerLights(world)
 
-	// 4. Submit animated water-cooling canal & koi fish
+	// The mill and water move independently of the fixed terraces.
 	world.Water.Submit(s.Renderer, s.Camera, ox, oy, mood)
 
-	// 5. Submit buildings (Matou-wall Study, Timber Workshop, Stone Arch Bridge)
-	for i := range world.Buildings {
-		b := world.Buildings[i]
-		tr := math3d.Transform{
-			Pos:   math3d.V3(b.X, 0, b.Z),
-			Scale: math3d.V3(1, 1, 1),
-		}
-		var m *mesh.Mesh
-		switch b.Kind {
-		case "study":
-			m = s.Lib.StudyBuilding
-		case "workshop":
-			m = s.Lib.WorkshopBuilding
-		case "bridge":
-			m = s.Lib.ArchBridge
-		}
-		s.Renderer.Submit(m, tr, render.LayerScene, s.Camera, ox, oy, mood)
-	}
+	s.submitSpray(world, ox, oy, mood)
+	s.turnWheel(world.SimTime)
+	s.Renderer.Submit(s.rotor, math3d.Transform{Pos: math3d.V3(8, 1.08, 2)}, render.LayerScene, s.Camera, ox, oy, mood)
+	s.Renderer.Submit(s.waterworks, math3d.IdentityTransform(), render.LayerScene, s.Camera, ox, oy, mood)
+	s.Renderer.Submit(s.Lib.ArchBridge, math3d.Transform{Pos: math3d.V3(8, 0, 8)}, render.LayerScene, s.Camera, ox, oy, mood)
 
-	// 6. Submit server-rack farm plots & multi-language Low-Poly crops
-	for i := range world.Plots {
-		pl := world.Plots[i]
-		tr := math3d.Transform{
-			Pos:   math3d.V3(pl.X, 0, pl.Z),
-			Scale: math3d.V3(1, 1, 1),
-		}
-		s.Renderer.Submit(s.Lib.PlotServerBase, tr, render.LayerScene, s.Camera, ox, oy, mood)
-
-		soil := s.Lib.PlotSoilHealthy
-		switch pl.Stage {
-		case StageWaiting:
-			soil = s.Lib.PlotSoilDry
-		case StageBroken:
-			soil = s.Lib.PlotSoilBroken
-		}
-		s.Renderer.Submit(soil, tr, render.LayerScene, s.Camera, ox, oy, mood)
-
-		if pl.Stage != StageEmpty && pl.Stage != StageLocked {
-			crop := s.Lib.Crop(string(pl.Stage), string(pl.Species))
-			// Subtle gentle breeze sway for growing/flowering crops
-			sway := float32(0)
-			if pl.Stage == StageGrowing || pl.Stage == StageFlowering {
-				sway = float32(math.Sin(float64(world.SimTime*1.8+float32(pl.Index)))) * 0.05
-			}
-			cropTr := math3d.Transform{
-				Pos:   math3d.V3(pl.X, 0, pl.Z),
-				Scale: math3d.V3(1, 1, 1),
-				Yaw:   sway,
-			}
-			s.Renderer.Submit(crop, cropTr, render.LayerScene, s.Camera, ox, oy, mood)
+	// Only crops that move in the wind need per-frame transforms.
+	for _, pl := range world.Plots {
+		if pl.sways() {
+			tr := math3d.Transform{Pos: math3d.V3(pl.X, 0, pl.Z), Yaw: float32(math.Sin(float64(world.SimTime*1.8+float32(pl.Index)))) * .05}
+			s.Renderer.Submit(s.Lib.Crop(string(pl.Stage), string(pl.Species)), tr, render.LayerScene, s.Camera, ox, oy, mood)
 		}
 	}
+	s.submitForeground(world, ox, oy, mood)
 
-	// 7. Submit courtyard decorations (lanterns, bamboo, willow, boat, rockery, tea pavilion)
-	for i := range world.Decorations {
-		d := world.Decorations[i]
-		sc := d.Scale
-		if sc <= 0 {
-			sc = 1.0
-		}
-		y := float32(0)
-		if d.Asset == "boat" || d.Asset == "p_boat" {
-			y = world.Water.HeightAt(d.X, d.Z)
-		}
-		tr := math3d.Transform{
-			Pos:   math3d.V3(d.X, y, d.Z),
-			Scale: math3d.V3(sc, sc, sc),
-			Yaw:   d.Yaw,
-		}
-		s.Renderer.Submit(s.Lib.Decoration(d.Asset), tr, render.LayerScene, s.Camera, ox, oy, mood)
-	}
-
-	// 8. Submit A*-patrolling Low-Poly chibi helpers (zero-alloc cached body + swung limbs)
+	// Submit A*-patrolling Low-Poly chibi helpers (zero-alloc cached body + swung limbs)
 	for i := range world.Helpers {
 		h := world.Helpers[i]
-		bob := float32(math.Abs(math.Sin(float64(h.Phase)))) * 0.05
+		deck := bridgeHeight(h.X, h.Z)
+		layer := render.LayerScene
+		if deck > 0 {
+			layer = render.LayerWalker
+		}
+		v := math3d.V3
+		s.Renderer.SubmitQuadUp(v(h.X-.34, deck, h.Z), v(h.X, deck, h.Z+.32), v(h.X+.34, deck, h.Z), v(h.X, deck, h.Z-.32), math3d.HexRGB(0x171B26), .35, 0, layer, s.Camera, ox, oy, mood)
+		bob := deck + float32(math.Abs(math.Sin(float64(h.Phase))))*0.05
 		swing := float32(math.Sin(float64(h.Phase))) * 0.08
 		parts := s.Lib.HelperParts(h.Colors.Coat, h.Colors.Accent, h.Colors.Hair, h.HasHat)
 		baseTr := math3d.Transform{
@@ -218,23 +209,28 @@ func (s *Surface) drawDynamicLayers(p *myui.Painter, bounds myui.Rect, world *Wo
 			Scale: math3d.V3(1, 1, 1),
 			Yaw:   h.Yaw,
 		}
-		s.Renderer.Submit(parts.Body, baseTr, render.LayerScene, s.Camera, ox, oy, mood)
+		s.Renderer.Submit(parts.Body, baseTr, layer, s.Camera, ox, oy, mood)
+		if h.carryingParcel() {
+			s.Renderer.Submit(parts.Parcel, baseTr, layer, s.Camera, ox, oy, mood)
+		}
 		s64, c64 := math.Sincos(float64(h.Yaw))
 		sinY, cosY := float32(s64), float32(c64)
 		posTr := baseTr
 		posTr.Pos.X += swing * sinY
 		posTr.Pos.Z += swing * cosY
-		s.Renderer.Submit(parts.LimbPos, posTr, render.LayerScene, s.Camera, ox, oy, mood)
+		s.Renderer.Submit(parts.LimbPos, posTr, layer, s.Camera, ox, oy, mood)
 		negTr := baseTr
 		negTr.Pos.X -= swing * sinY
 		negTr.Pos.Z -= swing * cosY
-		s.Renderer.Submit(parts.LimbNeg, negTr, render.LayerScene, s.Camera, ox, oy, mood)
+		s.Renderer.Submit(parts.LimbNeg, negTr, layer, s.Camera, ox, oy, mood)
 	}
 
-	// 9. Depth-sort back-to-front and paint all Low-Poly faces
+	// Depth-sort back-to-front and paint all Low-Poly faces
 	s.Renderer.Flush(p)
 
-	// 10. Overlay effects: water ripples, selected plot outline, rain streaks, floating tags
+	s.paintLanternGlow(p, world, ox, oy, mood)
+
+	// Overlay effects: water ripples, selected plot outline, rain streaks, floating tags
 	world.Water.PaintRipples(p, s.Camera, ox, oy)
 	s.paintSelectedPlotHighlight(p, world, ox, oy)
 	if world.RainEnabled {
@@ -243,76 +239,71 @@ func (s *Surface) drawDynamicLayers(p *myui.Painter, bounds myui.Rect, world *Wo
 	s.paintFloatingTags(p, world, ox, oy, mood)
 }
 
-func (s *Surface) registerLights(world *World) {
-	// Warm doorway & workshop lights
-	s.Renderer.AddPointLight(render.PointLight{
-		Pos: math3d.V3(3.1, 1.2, 3.8), Color: math3d.HexRGB(0xFFCA6E), Radius: 5.5, Strength: 0.95,
-	})
-	s.Renderer.AddPointLight(render.PointLight{
-		Pos: math3d.V3(12.6, 1.2, 3.4), Color: math3d.HexRGB(0x70D8F0), Radius: 5.0, Strength: 0.85,
-	})
-	for _, d := range world.Decorations {
-		if d.Asset == "lantern" || d.Asset == "lantern-stone" || d.Asset == "p_lantern" {
-			s.Renderer.AddPointLight(render.PointLight{
-				Pos: math3d.V3(d.X, 1.1, d.Z), Color: math3d.HexRGB(0xFFD07A), Radius: 4.5, Strength: 0.90,
-			})
+func (p Plot) sways() bool { return p.Stage == StageGrowing || p.Stage == StageFlowering }
+
+func (d Decoration) floating() bool { return d.Asset == "boat" || d.Asset == "p_boat" }
+
+func (d Decoration) transform(y float32) math3d.Transform {
+	return math3d.Transform{Pos: math3d.V3(d.X, y, d.Z), Yaw: d.Yaw, Scale: math3d.V3(d.Scale, d.Scale, d.Scale)}
+}
+
+// Sort quay lamps with the bridge, and low branches with any crops behind them.
+func (d Decoration) inForeground(w *World) bool {
+	if d.Asset == "willow" || d.Asset == "p_willow" {
+		for _, pl := range w.Plots {
+			if pl.X > d.X-2*d.Scale && pl.X < d.X+2*d.Scale && pl.Z > d.Z-3*d.Scale && pl.Z < d.Z {
+				return true
+			}
 		}
+	}
+	return d.floating() || d.isLantern() && d.X > CanalMinX-1.6 && d.X < CanalMaxX+1.6
+}
+
+func (s *Surface) submitForeground(world *World, ox, oy float32, mood render.Mood) {
+	for _, d := range world.Decorations {
+		if !d.inForeground(world) {
+			continue
+		}
+		y := float32(0)
+		if d.floating() {
+			y = world.Water.HeightAt(d.X, d.Z)
+			// A tapered contact shadow travels with the hull, below the gunwale.
+			at := d.transform(y)
+			v := math3d.V3
+			for _, dir := range []float32{-1, 1} {
+				s.Renderer.SubmitQuadUp(at.Apply(v(-.54, 0, 0)), at.Apply(v(-.28, 0, dir*1.04)), at.Apply(v(.22, 0, dir*1.04)), at.Apply(v(.46, 0, 0)), math3d.HexRGB(0x162E45), .55, 0, render.LayerGlint, s.Camera, ox, oy, mood)
+			}
+		}
+		s.Renderer.Submit(s.Lib.Decoration(d.Asset), d.transform(y), render.LayerScene, s.Camera, ox, oy, mood)
 	}
 }
 
-func (s *Surface) submitCourtyardGround(world *World, ox, oy float32, mood render.Mood) {
-	stoneLight := math3d.HexRGB(0xE2DDD0)
-	stoneAlt := math3d.HexRGB(0xD8D3C5)
-	grassLight := math3d.HexRGB(0x88AE74)
-	grassAlt := math3d.HexRGB(0x7DA36B)
-	curbStone := math3d.HexRGB(0xC2BEB2)
+func cartLamp() math3d.Vec3 { return math3d.V3(cartSite.x+1.146, 1.414, cartSite.z-.489) }
 
-	// Emit merged runs along Z where consecutive tiles share color (e.g. full canal quays).
-	emitBank := func(x0, x1 int) {
-		for tx := x0; tx < x1; tx++ {
-			fx := float32(tx)
-			tileColor := func(tz int) math3d.ColorRGB {
-				isEdge := tx == x0 || tx == x1-1 || tz == 0 || tz == world.Size-1
-				isCanalQuay := tx == CanalMinX-1 || tx == CanalMaxX
-				if isCanalQuay {
-					return curbStone
-				}
-				if isEdge {
-					if (tx+tz)%2 == 0 {
-						return grassLight
-					}
-					return grassAlt
-				}
-				if tz <= 4 {
-					if (tx+tz)%2 == 0 {
-						return stoneLight
-					}
-					return stoneAlt
-				}
-				if (tx+tz)%2 == 0 {
-					return grassLight.Mix(stoneLight, 0.35)
-				}
-				return grassAlt.Mix(stoneAlt, 0.35)
-			}
-			for tz := 0; tz < world.Size; {
-				col := tileColor(tz)
-				runEnd := tz + 1
-				for runEnd < world.Size && tileColor(runEnd) == col {
-					runEnd++
-				}
-				s.Renderer.SubmitQuadUp(
-					math3d.V3(fx, 0, float32(tz)),
-					math3d.V3(fx, 0, float32(runEnd)),
-					math3d.V3(fx+1, 0, float32(runEnd)),
-					math3d.V3(fx+1, 0, float32(tz)),
-					col, 1.0, 0.0, render.LayerGround, s.Camera, ox, oy, mood,
-				)
-				tz = runEnd
-			}
+func (s *Surface) registerLights(world *World) {
+	if cartSite.vacant(world) {
+		s.Renderer.AddPointLight(render.PointLight{Pos: cartLamp(), Color: math3d.HexRGB(0xFF9B3E), Radius: 2.55, Strength: .64})
+	}
+	// Warm doorway & workshop lights
+	s.Renderer.AddPointLight(render.PointLight{
+		Pos: math3d.V3(3.1, 1.2, 3.8), Color: math3d.HexRGB(0xFFCA6E), Radius: 4.5, Strength: 0.6,
+	})
+	s.Renderer.AddPointLight(render.PointLight{
+		Pos: math3d.V3(12.6, 1.2, 3.4), Color: math3d.HexRGB(0x70D8F0), Radius: 4.7, Strength: 0.64,
+	})
+	s.Renderer.AddPointLight(render.PointLight{
+		Pos: math3d.V3(8.75, 1.3, 2.05), Color: math3d.HexRGB(0xFFCA88), Radius: 3.25, Strength: .62,
+	})
+	for _, d := range world.Decorations {
+		if d.floating() {
+			s.Renderer.AddPointLight(render.PointLight{Pos: d.transform(0).Apply(math3d.V3(-.205, .69, .83)), Color: math3d.HexRGB(0xFFB248), Radius: 1.48, Strength: .5})
+		}
+		if d.isLantern() {
+			s.Renderer.AddPointLight(render.PointLight{
+				Pos: math3d.V3(d.X, 1.1, d.Z), Color: math3d.HexRGB(0xFFB944), Radius: 3.2, Strength: 0.34,
+			})
 		}
 	}
-	emitBank(0, CanalMinX)
-	emitBank(CanalMaxX, world.Size)
 }
 
 func (s *Surface) paintSelectedPlotHighlight(p *myui.Painter, world *World, ox, oy float32) {
@@ -321,7 +312,7 @@ func (s *Surface) paintSelectedPlotHighlight(p *myui.Painter, world *World, ox, 
 	}
 	pl := world.Plots[world.SelectedPlot]
 	r := float32(0.98)
-	y := float32(0.24)
+	y := float32(0.42)
 	corners := [4]math3d.Vec3{
 		math3d.V3(pl.X-r, y, pl.Z-r),
 		math3d.V3(pl.X-r, y, pl.Z+r),
@@ -376,29 +367,4 @@ func (s *Surface) paintFloatingTags(p *myui.Painter, world *World, ox, oy float3
 		p.Border(box, border, 1, 6)
 		p.Text(layout, box.X+8, box.Y+4, ink)
 	}
-}
-
-// buildIslandPlinth constructs the sculpted floating-island bluestone/earth cliff underside
-// with an open central trough for the water-cooling canal.
-func buildIslandPlinth() *mesh.Mesh {
-	m := mesh.New("island_plinth")
-	topTrim := math3d.HexRGB(0xAAA496)
-	cliff := math3d.HexRGB(0x7B7468)
-	deepEarth := math3d.HexRGB(0x575048)
-	canalBed := math3d.HexRGB(0x3B5E68)
-	canalWall := math3d.HexRGB(0x8D897F)
-
-	// Left bank cliff slab [0..7]
-	mesh.AddBox(m, 0, -0.55, 0, float32(CanalMinX), 0.0, float32(WorldSize), topTrim, cliff)
-	mesh.AddBox(m, 0.35, -1.20, 0.35, float32(CanalMinX)-0.1, -0.55, float32(WorldSize)-0.35, cliff, deepEarth)
-
-	// Right bank cliff slab [9..16]
-	mesh.AddBox(m, float32(CanalMaxX), -0.55, 0, float32(WorldSize), 0.0, float32(WorldSize), topTrim, cliff)
-	mesh.AddBox(m, float32(CanalMaxX)+0.1, -1.20, 0.35, float32(WorldSize)-0.35, -0.55, float32(WorldSize)-0.35, cliff, deepEarth)
-
-	// Recessed canal floor beneath the water [7..9]
-	mesh.AddBox(m, float32(CanalMinX), -0.60, 0, float32(CanalMaxX), -0.34, float32(WorldSize), canalBed, canalWall)
-	mesh.AddBox(m, float32(CanalMinX), -1.15, 0.35, float32(CanalMaxX), -0.60, float32(WorldSize)-0.35, cliff, deepEarth)
-
-	return m
 }

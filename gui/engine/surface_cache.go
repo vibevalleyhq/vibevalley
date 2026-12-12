@@ -5,17 +5,17 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/engine/math3d"
+	"vibevalley.dev/vibevalley/gui/engine/mesh"
 	"vibevalley.dev/vibevalley/gui/engine/render"
 )
 
 type surfaceBaseKey struct {
 	w, h    int
 	timeDay TimeOfDay
-	panX    float32
-	panY    float32
-	zoom    float32
+	preset  CameraPreset
 	size    int
-	lantern uint64
+	props   uint64
+	beds    uint64
 }
 
 type surfaceFullKey struct {
@@ -28,9 +28,9 @@ type surfaceFullKey struct {
 	decCount     int
 	tagCount     int
 	rippleCount  int
-	plotsDigest  uint64
+
 	helperDigest uint64
-	decsDigest   uint64
+	cropDigest   uint64
 }
 
 func fnvMix(h, v uint64) uint64 {
@@ -39,14 +39,10 @@ func fnvMix(h, v uint64) uint64 {
 	return h
 }
 
-func computeLanternDigest(world *World) uint64 {
-	var h uint64 = 14695981039346656037
-	for i := range world.Decorations {
-		d := world.Decorations[i]
-		if d.Asset == "lantern" || d.Asset == "lantern-stone" || d.Asset == "p_lantern" {
-			h = fnvMix(h, uint64(math.Float32bits(d.X)))
-			h = fnvMix(h, uint64(math.Float32bits(d.Z)))
-		}
+func mixString(h uint64, s string) uint64 {
+	h = fnvMix(h, uint64(len(s)))
+	for i := 0; i < len(s); i++ {
+		h = fnvMix(h, uint64(s[i]))
 	}
 	return h
 }
@@ -58,24 +54,20 @@ func computeFullKey(bounds myui.Rect, world *World) surfaceFullKey {
 		w:       w,
 		h:       h,
 		timeDay: world.TimeOfDay,
-		panX:    world.CamPanX,
-		panY:    world.CamPanY,
-		zoom:    world.CamZoom,
+		preset:  world.CamPreset,
 		size:    world.Size,
-		lantern: computeLanternDigest(world),
 	}
 	var pd uint64 = 14695981039346656037
+	crops := pd
 	for i := range world.Plots {
 		pl := &world.Plots[i]
-		pd = fnvMix(pd, uint64(pl.Index))
-		pd = fnvMix(pd, uint64(len(pl.Stage)))
-		if len(pl.Stage) > 0 {
-			pd = fnvMix(pd, uint64(pl.Stage[0])|(uint64(pl.Stage[len(pl.Stage)-1])<<8))
+		pd = fnvMix(pd, uint64(math.Float32bits(pl.X))<<32|uint64(math.Float32bits(pl.Z)))
+		if !pl.sways() {
+			pd = mixString(mixString(pd, string(pl.Stage)), string(pl.Species))
 		}
-		if len(pl.Species) > 0 {
-			pd = fnvMix(pd, uint64(pl.Species[0]))
-		}
+		crops = mixString(mixString(crops, string(pl.Stage)), string(pl.Species))
 	}
+	base.beds = pd
 	var hd uint64 = 14695981039346656037
 	for i := range world.Helpers {
 		hp := &world.Helpers[i]
@@ -83,14 +75,19 @@ func computeFullKey(bounds myui.Rect, world *World) surfaceFullKey {
 		hd = fnvMix(hd, uint64(math.Float32bits(hp.Z)))
 		hd = fnvMix(hd, uint64(math.Float32bits(hp.Phase)))
 		hd = fnvMix(hd, uint64(math.Float32bits(hp.Yaw)))
+		if hp.carryingParcel() {
+			hd = fnvMix(hd, 1)
+		}
 	}
 	var dd uint64 = 14695981039346656037
 	for i := range world.Decorations {
 		d := &world.Decorations[i]
 		dd = fnvMix(dd, uint64(math.Float32bits(d.X)))
 		dd = fnvMix(dd, uint64(math.Float32bits(d.Z)))
-		dd = fnvMix(dd, uint64(len(d.Asset)))
+		dd = fnvMix(dd, uint64(math.Float32bits(d.Scale))<<32|uint64(math.Float32bits(d.Yaw)))
+		dd = mixString(dd, d.Asset)
 	}
+	base.props = dd
 	ripples := 0
 	if world.Water != nil {
 		ripples = len(world.Water.Ripples)
@@ -105,9 +102,9 @@ func computeFullKey(bounds myui.Rect, world *World) surfaceFullKey {
 		decCount:     len(world.Decorations),
 		tagCount:     len(world.Tags),
 		rippleCount:  ripples,
-		plotsDigest:  pd,
+
 		helperDigest: hd,
-		decsDigest:   dd,
+		cropDigest:   crops,
 	}
 }
 
@@ -119,6 +116,8 @@ func (s *Surface) ensureCanvas(slot **myui.Canvas, w, h int) *myui.Canvas {
 		}
 	}
 	cv := myui.NewCanvas(w, h)
+	// Keep the small tile rims and muntins crisp when a display scales the canvas up.
+	cv.Bitmap().Pixelated()
 	*slot = cv
 	return cv
 }
@@ -131,9 +130,71 @@ func (s *Surface) drawBaseLayerToCanvas(p *myui.Painter, key surfaceBaseKey, wor
 		render.PaintBackdrop(cp, localBounds, mood)
 		s.Renderer.Reset()
 		s.Renderer.SetViewport(localBounds)
-		s.registerLights(world)
 		s.Renderer.Submit(s.islandBase, math3d.IdentityTransform(), render.LayerPlinth, s.Camera, ox, oy, mood)
 		s.submitCourtyardGround(world, ox, oy, mood)
+		s.registerLights(world)
+		s.Renderer.Submit(s.meadow, math3d.IdentityTransform(), render.LayerScene, s.Camera, ox, oy, mood)
+		s.Renderer.Submit(s.paving, math3d.IdentityTransform(), render.LayerScene, s.Camera, ox, oy, mood)
+		s.Renderer.Flush(cp)
+		s.paintLightPools(cp, world, ox, oy, mood)
+		s.paintShadows(cp, world, ox, oy)
+		s.Renderer.Reset()
+		s.Renderer.SetViewport(localBounds)
+		s.registerLights(world)
+		for _, pl := range world.Plots {
+			tr := math3d.Transform{
+				Pos:   math3d.V3(pl.X, 0, pl.Z),
+				Scale: math3d.V3(1, 1, 1),
+			}
+			s.Renderer.Submit(s.Lib.PlotServerBase, tr, render.LayerScene, s.Camera, ox, oy, mood)
+
+			soil := s.Lib.PlotSoilHealthy
+			switch pl.Stage {
+			case StageWaiting:
+				soil = s.Lib.PlotSoilDry
+			case StageBroken:
+				soil = s.Lib.PlotSoilBroken
+			}
+			s.Renderer.Submit(soil, tr, render.LayerScene, s.Camera, ox, oy, mood)
+			if !pl.sways() && pl.Stage != StageEmpty && pl.Stage != StageLocked {
+				s.Renderer.Submit(s.Lib.Crop(string(pl.Stage), string(pl.Species)), tr, render.LayerScene, s.Camera, ox, oy, mood)
+			}
+		}
+		var outline myui.Path
+		place := func(m *mesh.Mesh, tr math3d.Transform) {
+			s.castShadow(cp, &outline, m, tr, ox, oy, mood)
+			s.Renderer.Submit(m, tr, render.LayerScene, s.Camera, ox, oy, mood)
+		}
+		for _, d := range world.Decorations {
+			if d.floating() {
+				continue
+			}
+			m, tr := s.Lib.Decoration(d.Asset), d.transform(0)
+			if d.inForeground(world) {
+				s.castShadow(cp, &outline, m, tr, ox, oy, mood)
+			} else {
+				place(m, tr)
+			}
+		}
+		if wellSite.vacant(world) {
+			place(s.Lib.Well, math3d.Transform{Pos: math3d.V3(wellSite.x, 0, wellSite.z)})
+		}
+		if cartSite.vacant(world) {
+			place(s.Lib.ProduceCart, math3d.Transform{Pos: math3d.V3(cartSite.x, 0, cartSite.z)})
+		}
+		s.Renderer.Submit(s.fixtures, math3d.IdentityTransform(), render.LayerScene, s.Camera, ox, oy, mood)
+		place(s.gardenWall, math3d.Transform{Pos: math3d.V3(.85, 0, 8.5), Yaw: math.Pi / 2})
+		for _, b := range world.Buildings {
+			m := s.Lib.StudyBuilding
+			switch b.Kind {
+			case "study":
+			case "workshop":
+				m = s.Lib.WorkshopBuilding
+			default:
+				continue
+			}
+			place(m, math3d.Transform{Pos: math3d.V3(b.X, 0, b.Z)})
+		}
 		s.Renderer.Flush(cp)
 	})
 	s.lastBaseKey = key

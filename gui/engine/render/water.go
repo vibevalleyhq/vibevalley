@@ -118,7 +118,7 @@ func (w *WaterMesh) Update(dt float32) {
 	w.Ripples = alive
 
 	// Update koi fish inside canal bounds
-	pad := float32(0.28)
+	pad := float32(0.39)
 	minX := float32(w.MinX) + pad
 	maxX := float32(w.MaxX) - pad
 	minZ := float32(w.MinZ) + pad
@@ -184,87 +184,91 @@ func (w *WaterMesh) HeightAt(x, z float32) float32 {
 	return h
 }
 
-// Submit queues animated Low-Poly water quads and swimming koi diamonds into r.
+// Submit queues animated Low-Poly water quads and articulated koi into r.
 func (w *WaterMesh) Submit(r *Renderer, cam *math3d.IsoCamera, offsetX, offsetY float32, mood Mood) {
 	if r == nil || cam == nil {
 		return
 	}
-	// Subdivide canal into 0.5-unit tiles along X and 1.0-unit along Z for lively faceted waves.
-	// Precompute the shared grid vertices once (e.g. 5x17=85) instead of 4x per quad (256).
-	const stepX = float32(0.5)
-	const stepZ = float32(1.0)
-	nx := int(float32(w.MaxX-w.MinX)/stepX + 0.5)
-	nz := int(float32(w.MaxZ-w.MinZ)/stepZ + 0.5)
-	if nx > 0 && nz > 0 && nx < 16 && nz < 48 {
-		var hGrid [17][49]float32
-		for ix := 0; ix <= nx; ix++ {
-			x := float32(w.MinX) + float32(ix)*stepX
-			for iz := 0; iz <= nz; iz++ {
-				z := float32(w.MinZ) + float32(iz)*stepZ
-				hGrid[ix][iz] = w.HeightAt(x, z)
-			}
+	// Sweep half-unit facets in strips, sharing each pair of edge heights
+	// with the next face. Falloff at the walls and under the central vault
+	// leaves a brighter, moving channel between the banks.
+	v := math3d.V3
+	x0, x1 := float32(w.MinX), float32(w.MaxX)
+	z0, z1 := float32(w.MinZ), float32(w.MaxZ)
+	center := (z0 + z1) * .5
+	const step = .5
+	for x := x0; x < x1; x += step {
+		h00, h10 := w.HeightAt(x, z0), w.HeightAt(x+step, z0)
+		margin := min(x-x0, x1-x-step)
+		bank := .91 + .09*math3d.Clamp01(margin*2)
+		for z := z0; z < z1; z += step {
+			h01, h11 := w.HeightAt(x, z+step), w.HeightAt(x+step, z+step)
+			level := (h00+h10+h01+h11)*.25 - w.BaseY
+			crest := math3d.Clamp01(.5 + level*7 + (h11-h00)*2.1)
+			under := math3d.Clamp01(1.85 - float32(math.Abs(float64(z+step*.5-center))))
+			c := mood.WaterDeep.Mix(mood.WaterCrest, crest).Mul(bank * (1 - .54*under))
+			r.SubmitQuad(v(x, h00, z), v(x, h01, z+step), v(x+step, h11, z+step), v(x+step, h10, z), c, 1, .13, LayerWater, cam, offsetX, offsetY, mood)
+			h00, h10 = h01, h11
 		}
-		for ix := range nx {
-			x := float32(w.MinX) + float32(ix)*stepX
-			for iz := range nz {
-				z := float32(w.MinZ) + float32(iz)*stepZ
-				h00 := hGrid[ix][iz]
-				h01 := hGrid[ix][iz+1]
-				h11 := hGrid[ix+1][iz+1]
-				h10 := hGrid[ix+1][iz]
-
-				avgH := (h00 + h01 + h11 + h10) * 0.25
-				crestT := math3d.Clamp01((avgH-w.BaseY+0.05)/0.12)
-				col := mood.WaterDeep.Mix(mood.WaterCrest, crestT)
-
-				r.SubmitQuad(
-					math3d.V3(x, h00, z),
-					math3d.V3(x, h01, z+stepZ),
-					math3d.V3(x+stepX, h11, z+stepZ),
-					math3d.V3(x+stepX, h10, z),
-					col, 0.90, 0.08, LayerWater, cam, offsetX, offsetY, mood,
-				)
-			}
+	}
+	// Short horizontal glints break the long rows of the faceted channel.
+	for i := range (w.MaxZ - w.MinZ) * 2 {
+		phase := float64(w.Time*1.66) + float64(i)*2.41
+		z := z0 + .25 + float32(i)*.5 + .08*float32(math.Cos(phase))
+		if z > center-1.2 && z < center+1.2 {
+			continue
 		}
-	} else {
-		for x := float32(w.MinX); x < float32(w.MaxX)-0.01; x += stepX {
-			for z := float32(w.MinZ); z < float32(w.MaxZ)-0.01; z += stepZ {
-				h00 := w.HeightAt(x, z)
-				h01 := w.HeightAt(x, z+stepZ)
-				h11 := w.HeightAt(x+stepX, z+stepZ)
-				h10 := w.HeightAt(x+stepX, z)
+		x := x0 + .22 + (x1-x0-.44)*float32(i*7%19)/18
+		y := w.HeightAt(x, z)
+		t := .5 + .5*float32(math.Sin(phase))
+		l, b := .057+.119*t, .013+.012*t
+		r.SubmitQuadUp(v(x-l, y, z+l), v(x+b, y, z+b), v(x+l, y, z-l), v(x-b, y, z-b), math3d.HexRGB(0xD2FFF3), (.13+.42*t)*(1-.67*mood.NightGlow), .62, LayerGlint, cam, offsetX, offsetY, mood)
+	}
 
-				avgH := (h00 + h01 + h11 + h10) * 0.25
-				crestT := math3d.Clamp01((avgH-w.BaseY+0.05)/0.12)
-				col := mood.WaterDeep.Mix(mood.WaterCrest, crestT)
-
-				r.SubmitQuad(
-					math3d.V3(x, h00, z),
-					math3d.V3(x, h01, z+stepZ),
-					math3d.V3(x+stepX, h11, z+stepZ),
-					math3d.V3(x+stepX, h10, z),
-					col, 0.90, 0.08, LayerWater, cam, offsetX, offsetY, mood,
-				)
+	// A broken ribbon of light extends toward the viewer from each
+	// lamp or cooling outlet. Keep it on the water, behind boats and piers.
+	for _, light := range r.lights {
+		if light.Pos.X < float32(w.MinX)-1.7 || light.Pos.X > float32(w.MaxX)+1.7 {
+			continue
+		}
+		for j := range 6 {
+			wave := float64(w.Time*2.1) + float64(j)*2.7 + float64(light.Pos.Z)
+			x := math3d.Clamp(light.Pos.X, float32(w.MinX)+.32, float32(w.MaxX)-1.22) + float32(j)*.155
+			z := light.Pos.Z + .155*float32(j) + .075*float32(math.Sin(wave))
+			if z < float32(w.MinZ)+.3 || z > float32(w.MaxZ)-.3 {
+				continue
 			}
+			y := w.HeightAt(x, z)
+			width := .12 + .045*float32(math.Cos(wave))
+			opacity := (.85 - .1*float32(j)) * mood.NightGlow
+			r.SubmitQuadUp(math3d.V3(x-width, y, z+width), math3d.V3(x+.05, y, z+.05), math3d.V3(x+width, y, z-width), math3d.V3(x-.05, y, z-.05), light.Color, opacity, 1, LayerGlint, cam, offsetX, offsetY, mood)
 		}
 	}
 
 	// Render low-poly koi silhouettes gliding just beneath the surface.
 	for i := range w.Koi {
 		k := w.Koi[i]
-		ky := w.BaseY + 0.03
-		ang := float32(math.Atan2(float64(k.VX), float64(k.VZ)))
-		wiggle := float32(math.Sin(float64(k.Phase))) * 0.04
-		fwd := math3d.V3(float32(math.Sin(float64(ang))), 0, float32(math.Cos(float64(ang))))
+		pos := math3d.V3(k.X, w.HeightAt(k.X, k.Z)-.018, k.Z)
+		fwd := math3d.V3(k.VX, 0, k.VZ).Normalize()
 		side := math3d.V3(fwd.Z, 0, -fwd.X)
-		pos := math3d.V3(k.X, ky, k.Z)
-
-		head := pos.Add(fwd.Mul(0.20))
-		tail := pos.Sub(fwd.Mul(0.22)).Add(side.Mul(wiggle))
-		left := pos.Add(side.Mul(0.08))
-		right := pos.Sub(side.Mul(0.08))
-
-		r.SubmitQuad(head, left, tail, right, k.Color, 0.95, 0.15, LayerWater, cam, offsetX, offsetY, mood)
+		stroke := float32(math.Sin(float64(k.Phase)))
+		point := func(z, x float32) math3d.Vec3 { return pos.Add(fwd.Mul(z)).Add(side.Mul(x)) }
+		// Keep the white band separate from the head so it cannot sort
+		// underneath the fish as it changes direction.
+		pearl := math3d.HexRGB(0xFAE8CA)
+		if i == 1 {
+			pearl = math3d.HexRGB(0xF48449)
+		}
+		patch := func(z0, w0, z1, w1 float32, col math3d.ColorRGB) {
+			r.SubmitQuadUp(point(z0, -w0), point(z0, w0), point(z1, w1), point(z1, -w1), col, .95, .48, LayerGlint, cam, offsetX, offsetY, mood)
+		}
+		patch(.22, .036, .108, .094, k.Color)
+		patch(.108, .094, .032, .10, pearl)
+		patch(.032, .10, -.18, .033, k.Color)
+		for _, sign := range []float32{-1, 1} {
+			r.SubmitQuadUp(point(-.148, 0), point(-.17, .04*sign), point(-.334, .1*sign+.075*stroke), point(-.258, .046*stroke), pearl, .82, .35, LayerGlint, cam, offsetX, offsetY, mood)
+			r.SubmitQuadUp(point(.07, .085*sign), point(.01, .14*sign), point(-.055, .148*sign), point(-.025, .08*sign), k.Color, .82, .38, LayerGlint, cam, offsetX, offsetY, mood)
+		}
 	}
 }
 
