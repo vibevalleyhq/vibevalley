@@ -87,7 +87,7 @@ func Open(ctx context.Context, deps Deps) (*Service, error) {
 	}
 	kinds := slices.Clone(deps.EnabledKinds)
 	if len(kinds) == 0 {
-		kinds = []string{"image"}
+		kinds = slices.Clone(domainmedia.AllHandledKinds)
 	}
 	if deps.StorageRepo != nil {
 		_, _ = deps.StorageRepo.FailUploadingMediaInputs(ctx)
@@ -151,16 +151,8 @@ func (m *Service) SubscribeAnnouncements() (<-chan domainmedia.MediaAnnouncement
 	return m.engine.SubscribeAnnouncements()
 }
 
-func (m *Service) engineHandles(kind string) bool {
-	return m != nil && m.engine != nil && slices.Contains(m.enabledKinds, kind)
-}
-
 func (m *Service) nowMS() int64 {
 	return m.clock.Now().UnixMilli()
-}
-
-func (m *Service) publishOps(ctx context.Context) {
-	m.syncSlices.Sync(ctx, protocol.SliceMaskOps)
 }
 
 func sha256HexBytes(data []byte) string {

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"vibevalley.dev/vibevalley/internal/core"
+	domainmedia "vibevalley.dev/vibevalley/internal/media"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/storage"
 	"vibevalley.dev/vibevalley/internal/store"
@@ -25,6 +26,7 @@ func TestMediaServiceIsolatedCASInputsJobsAndLibrary(t *testing.T) {
 
 	clk := kitcore.NewManualClock(1_735_000_000_000)
 	var synced protocol.SliceMask
+	holdWorker := make(chan struct{})
 	svc := New(Deps{
 		MediaRepo:   sqlSvc.Media,
 		StorageRepo: sqlSvc.Storage,
@@ -34,6 +36,28 @@ func TestMediaServiceIsolatedCASInputsJobsAndLibrary(t *testing.T) {
 		SyncSlices: func(_ context.Context, mask protocol.SliceMask) {
 			synced |= mask
 		},
+		SceneAccount: func(scene protocol.ProviderScene) (*protocol.SceneAccount, bool) {
+			if scene == protocol.ProviderSceneSpeech {
+				return &protocol.SceneAccount{
+					Connection: "moss",
+					Revision:   1,
+					Model:      protocol.SpeechModels[0],
+					Key:        protocol.NewSecret("offline-unit-key"),
+				}, true
+			}
+			return nil, false
+		},
+		HTTPFetcher: domainmedia.FetchFunc(func(fctx context.Context, _ domainmedia.HTTPRequest) (*domainmedia.HTTPResponse, error) {
+			select {
+			case <-holdWorker:
+			case <-fctx.Done():
+			}
+			return nil, fctx.Err()
+		}),
+	})
+	t.Cleanup(func() {
+		close(holdWorker)
+		svc.Close()
 	})
 
 	// 1. CAS attachment deduplication + readback.
@@ -69,17 +93,19 @@ func TestMediaServiceIsolatedCASInputsJobsAndLibrary(t *testing.T) {
 		t.Fatalf("attachment payload mismatch: got %q", string(gotBytes))
 	}
 
-	// 2. Media input upload + jobs + SliceMaskOps sync + library.
+	// 2. Media input upload + jobs + SliceMaskOps sync + cancel + release + library.
+	wavPCM := make([]byte, 3200)
+	wavBytes := append(domainmedia.WAVHeaderPCM16(16000, 1, uint32(len(wavPCM))), wavPCM...)
 	inp, apiErr := svc.InputCreate(ctx, protocol.MediaInputRequest{
 		Kind: protocol.MediaInputKindAudio,
 		Name: "clip.wav",
 		Mime: "audio/wav",
-		Size: 12,
+		Size: int64(len(wavBytes)),
 	})
 	if apiErr != nil {
 		t.Fatalf("input create: %v", apiErr)
 	}
-	if _, apiErr := svc.UploadMediaInput(ctx, inp.Id, "audio/wav", bytes.NewReader([]byte("RIFF0000WAVE"))); apiErr != nil {
+	if _, apiErr := svc.UploadMediaInput(ctx, inp.Id, "audio/wav", bytes.NewReader(wavBytes)); apiErr != nil {
 		t.Fatalf("upload input: %v", apiErr)
 	}
 	synced = 0
@@ -98,6 +124,9 @@ func TestMediaServiceIsolatedCASInputsJobsAndLibrary(t *testing.T) {
 	}
 	if summary := core.ProjectOpsMediaSummary(svc.JobList(ctx)); summary.ActiveCount < 1 {
 		t.Fatalf("expected ActiveCount >= 1, got %+v", summary)
+	}
+	if _, apiErr := svc.JobCancel(ctx, job.Id); apiErr != nil {
+		t.Fatalf("job cancel: %v", apiErr)
 	}
 	if _, apiErr := svc.JobRelease(ctx, job.Id); apiErr != nil {
 		t.Fatalf("job release: %v", apiErr)

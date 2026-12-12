@@ -397,7 +397,9 @@ func (r *Router) registerEndpoints() {
 	bindInOutErr(r, protocol.EndpointMediaUnderstandingStart, func(ctx context.Context, req protocol.MediaJobRequest) (protocol.MediaUnderstandingJob, *protocol.ApiError) {
 		return r.d.media.UnderstandingStart(ctx, req.Id)
 	})
-	bindInOutErr(r, protocol.EndpointMediaSpeechCreate, r.d.media.SpeechCreate)
+	bindCallerInOutErr(r, protocol.EndpointMediaSpeechCreate, func(ctx context.Context, caller gateway.CallerContext, req protocol.MediaSpeechRequest) (protocol.MediaSpeechJob, *protocol.ApiError) {
+		return r.d.media.SpeechCreateWithSource(ctx, req, r.mediaSourceFromCaller(ctx, caller))
+	})
 	bindInOutErr(r, protocol.EndpointMediaSpeechResume, func(ctx context.Context, req protocol.MediaJobRequest) (protocol.MediaSpeechJob, *protocol.ApiError) {
 		return r.d.media.SpeechResume(ctx, req.Id)
 	})

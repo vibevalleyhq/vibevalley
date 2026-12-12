@@ -412,7 +412,6 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		},
 		HTTPFetcher:     mediaHTTP,
 		DownloadFetcher: mediaDownload,
-		EnabledKinds:    []string{"image"},
 	})
 	if err != nil {
 		_ = tasks.Shutdown(2 * time.Second)
