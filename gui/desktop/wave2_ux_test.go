@@ -16,11 +16,11 @@ func TestVV065AndVV066QuickSwitcherAndComposerLayerStack(t *testing.T) {
 	tester := myui.NewTester(sh.View, 1280, 800)
 	tester.Frame()
 
-	// 1. Cmd+J / TriggerQuickSwitcher navigates to /channels and opens QuickSwitcher in LayerStack.
+	// 1. Cmd+J / TriggerQuickSwitcher preserves the current page and opens QuickSwitcher in LayerStack.
 	sh.TriggerQuickSwitcher()
 	tester.Frame()
-	if sh.Route != shell.RouteChannels {
-		t.Fatalf("expected TriggerQuickSwitcher to navigate to /channels, got %q", sh.Route)
+	if sh.Route != shell.RouteBoard {
+		t.Fatalf("expected TriggerQuickSwitcher to stay on /board, got %q", sh.Route)
 	}
 	if _, ok := tester.Find("channel-quick-switcher"); !ok {
 		t.Fatalf("expected channel-quick-switcher to be visible")
@@ -132,8 +132,13 @@ func TestDynamicIslandClickRoutingAcrossAllTargets(t *testing.T) {
 				Channel: &chName,
 				Phase:   protocol.PhaseView{Tag: protocol.PhaseKindWorking},
 			},
+			{Id: "w17", Name: "Review", Runtime: "codex"},
+			{Id: "w18", Orchestrator: true, Profile: new("orchestrator")},
 		},
 	}
+	stub.bundle.Collab.Chat.Channels = append(stub.bundle.Collab.Chat.Channels, protocol.Channel{
+		Id: "dm_orchestrator", Title: "Assistant", Type: protocol.ChannelTypeDirect, Peer: new("agent:orchestrator"),
+	})
 	stub.mu.Unlock()
 	if err := sh.Bridge.AttachEmbedded(stub); err != nil {
 		t.Fatalf("re-attach stub: %v", err)
@@ -193,7 +198,20 @@ func TestDynamicIslandClickRoutingAcrossAllTargets(t *testing.T) {
 		t.Fatalf("expected channel session 'w16' click to route to /channels (general), got route=%s ch=%q", sh.Route, wb.Channels.SelectedChannel())
 	}
 
-	// 5. Even after "w15" finishes and drops out of SessionsSlice, cached target in IslandController still routes to /projects.
+	// Opening a run resets a previously selected terminal tab. Existing DMs require no write.
+	wb.Sessions.SessionTab = "terminal"
+	sh.OpenIslandTarget("w17")
+	tester.Frame()
+	if sh.Route != shell.RouteSessions || wb.Sessions.SelectedSession() != "w17" || wb.Sessions.SessionTab != "trajectory" {
+		t.Fatalf("island did not activate the exact run: %s %s %s", sh.Route, wb.Sessions.SelectedSession(), wb.Sessions.SessionTab)
+	}
+	sh.OpenIslandTarget("w18")
+	tester.Frame()
+	if sh.Route != shell.RouteChannels || wb.Channels.SelectedChannel() != "dm_orchestrator" || slices.Contains(stub.CallOps(), protocol.EndpointChannelDirectCreate.Op()) {
+		t.Fatalf("existing DM should have been selected without creating one: %s %s %v", sh.Route, wb.Channels.SelectedChannel(), stub.CallOps())
+	}
+
+	// Even after "w15" finishes and drops out of SessionsSlice, cached target in IslandController still routes to /projects.
 	stub.mu.Lock()
 	stub.bundle.Sessions = protocol.SessionsSlice{Seq: 3}
 	stub.mu.Unlock()

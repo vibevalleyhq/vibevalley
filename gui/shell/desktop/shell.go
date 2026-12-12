@@ -63,20 +63,26 @@ type NavItem struct {
 
 // DefaultNavItems lists VibeValley's primary workbench destinations matching apps/mac/ui/app/places.ts.
 var DefaultNavItems = []NavItem{
+	{Route: RouteInbox, Path: "/inbox", Icon: "inbox", Label: "Inbox", LabelFn: locales.InboxInbox, Group: "work"},
+	{Route: RouteSessions, Path: "/sessions", Icon: "clock", Label: "Sessions", LabelFn: locales.DashboardRuns, Group: "more"},
+	{Route: RouteMedia, Path: "/media", Icon: "media", Label: "Media", LabelFn: locales.MediaMediaLibrary, Group: "more"},
 	{Route: RouteChannels, Path: "/channels", Icon: "chat", Label: "Channels", LabelFn: locales.WebBasePlaceChatLabel, Group: "work"},
 	{Route: RouteBoard, Path: "/board", Icon: "issues", Label: "Board", LabelFn: locales.WebBasePlaceIssuesLabel, Group: "work"},
 	{Route: RouteProjects, Path: "/projects", Icon: "terminal", Label: "Projects", LabelFn: locales.WebBasePlaceWorkspaceName, Group: "work"},
 	{Route: RouteVideo, Path: "/video", Icon: "video", Label: "Video", LabelFn: locales.WebBasePlaceVideoLabel, Group: "work"},
 	{Route: RouteNotes, Path: "/notes", Icon: "media", Label: "Notes", LabelFn: locales.WebBasePlaceContentLabel, Group: "work"},
 	{Route: RouteFarm, Path: "/farm", Icon: "farm", Label: "Farm", LabelFn: locales.WebBasePlaceFarmLabel, Group: "work"},
-	{Route: RouteRuntimes, Path: "/runtimes", Icon: "runtimes", Label: "Runtimes", LabelFn: locales.WebBasePlaceRuntimesLabel, Group: "setup"},
+	{Route: RouteRuntimes, Path: "/runtimes", Icon: "runtimes", Label: "Runtimes", LabelFn: locales.RuntimesRuntimes, Group: "setup"},
 	{Route: RouteAgents, Path: "/agents", Icon: "agents", Label: "Teammates", LabelFn: locales.WebBasePlaceTeamLabel, Group: "setup"},
-	{Route: RouteStory, Path: "/story", Icon: "catalog", Label: "Story", LabelFn: func() string { return "Story" }, Group: "setup"},
+	{Route: RouteStory, Path: "/story", Icon: "catalog", Label: "Story", LabelFn: func() string { return "Story" }, Group: "debug"},
 	{Route: RouteSettings, Path: "/settings", Icon: "settings", Label: "Settings", LabelFn: locales.WebBasePlaceSettingsLabel, Group: "bottom"},
 }
 
 // Shell owns reactive window-level workbench state without importing gui/desktop.
 type Shell struct {
+	railPins    map[RouteID]bool
+	InboxUnread func() int
+
 	mu sync.RWMutex
 
 	Store        *state.Store
@@ -116,6 +122,13 @@ type Shell struct {
 
 	Route               RouteID
 	SubRoute            string
+	sources             []returnPoint
+	navigationEpoch     atomic.Uint64
+	OnSelectTarget      func(RouteID, string) bool
+	OnLinkedNote        func(protocol.Note)
+	CurrentObject       func(RouteID) string
+	OnNewNote           func()
+	OnNewLabel          func(string)
 	ThemeChoice         string // "light" | "dark" | "system"
 	Locale              protocol.Locale
 	nativeLocale        bool
@@ -135,9 +148,11 @@ type Shell struct {
 	OpeningVisible      bool
 	pendingWakeMask     atomic.Uint32
 	pendingWakeFull     atomic.Bool
+	computer            computerPanel
 	IslandMode          island.IslandMode
 	DebugEnabled        bool
 	PaletteState        *widgets.CommandPaletteState
+	outbox              outboxConfirmation
 	DioramaClockMS      *int64
 	scrollStates        map[string]*myui.ScrollState
 
@@ -210,6 +225,7 @@ func NewShellWithOptions(b *bridge.Bridge, host *platform.Host, dark bool, opts 
 		fn()
 	})
 	sh := &Shell{
+		railPins:        loadedPrefs.RailPins,
 		Store:           st,
 		Bridge:          b,
 		Host:            host,
@@ -246,6 +262,7 @@ func NewShellWithOptions(b *bridge.Bridge, host *platform.Host, dark bool, opts 
 		IslandMode:      island.IslandHidden,
 		DebugEnabled:    os.Getenv("VIBEVALLEY_DEBUG") == "1",
 		PaletteState:    widgets.NewCommandPaletteState(),
+		outbox:          outboxConfirmation{open: myui.NewSignal(false)},
 	}
 	sh.initUXState(loadedPrefs, loadedPrefsOK)
 	if connStatus == bridge.ConnFailed {
@@ -355,6 +372,9 @@ func (s *Shell) SetLocale(loc protocol.Locale) {
 	s.Locale = loc
 	s.mu.Unlock()
 	core.SetLocale(tag)
+	if s.OnNewLabel != nil {
+		s.OnNewLabel(s.NewLabel())
+	}
 	if !s.nativeLocale {
 		initLocaleBridge(tag)
 	} else if platform.IsAppRunning() {
@@ -378,6 +398,9 @@ func (s *Shell) SyncFromAppLocale(tag string) {
 	s.mu.Unlock()
 	core.SetLocale(localeToBCP47(loc))
 	if changed {
+		if s.OnNewLabel != nil {
+			s.OnNewLabel(s.NewLabel())
+		}
 		s.SyncIsland()
 		s.BumpChrome()
 	}

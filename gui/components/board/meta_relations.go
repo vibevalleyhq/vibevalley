@@ -41,27 +41,27 @@ type RelationPickerProps struct {
 
 var relationKinds = []struct {
 	id    string
-	label string
+	label func() string
 }{
-	{"blocks", "Blocks"},
-	{"blocked_by", "Blocked by"},
-	{"relates_to", "Relates to"},
-	{"duplicates", "Duplicates"},
+	{"blocks", locales.BoardBlocksIssue},
+	{"blocked_by", locales.BoardBlocked},
+	{"relates_to", locales.BoardRelated},
+	{"duplicates", locales.BoardDuplicateOf},
 }
 
 func formatRelationKindShort(kind string) string {
 	switch strings.ToLower(strings.TrimSpace(kind)) {
 	case "blocks":
-		return "Blocks"
+		return locales.BoardBlocksIssue()
 	case "blocked_by":
-		return "Blocked"
+		return locales.BoardBlocked()
 	case "duplicates":
-		return "Dup"
+		return locales.BoardDuplicateOf()
 	case "relates_to", "related":
-		return "Related"
+		return locales.BoardRelated()
 	default:
 		if kind == "" {
-			return "Related"
+			return locales.BoardRelated()
 		}
 		return kind
 	}
@@ -85,7 +85,7 @@ func RelationPicker(p design.Palette, props RelationPickerProps) {
 				Children(func() {
 					design.Text(locales.BoardSubIssuesDependencies(), design.RoleCaption, p, style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
 					if len(props.Candidates) > 0 {
-						addBtn := design.IconButton("add", "Link issue", false, p).
+						addBtn := design.IconButton("add", locales.BoardLinkIssue(), false, p).
 							Label("relation-add-trigger").
 							OnClick(func() { open.Set(!open.Peek()) })
 
@@ -115,12 +115,12 @@ func RelationPicker(p design.Palette, props RelationPickerProps) {
 											).
 											OnClick(func() { selectedKind.Set(kind.id) }).
 											Children(func() {
-												design.Text(kind.label, design.RoleCaption, p, style.TextColor(p.Ink), style.SingleLine(true))
+												design.Text(kind.label(), design.RoleCaption, p, style.TextColor(p.Ink), style.SingleLine(true))
 											})
 									}
 								})
 
-								design.TextField(query, "Search...", p).
+								design.TextField(query, locales.SharedActionSearch(), p).
 									Label("relation-search-input").
 									Style(style.Width(style.Percent(100)))
 
@@ -165,7 +165,7 @@ func RelationPicker(p design.Palette, props RelationPickerProps) {
 												})
 										}
 										if shown == 0 {
-											design.Text("No matching issues", design.RoleCaption, p, style.PaddingX(6), style.PaddingY(4))
+											design.Text(locales.BoardNoMatchingIssues(), design.RoleCaption, p, style.PaddingX(6), style.PaddingY(4))
 										}
 									})
 								})
@@ -175,7 +175,7 @@ func RelationPicker(p design.Palette, props RelationPickerProps) {
 				})
 
 			if !hasAny {
-				design.Text("None", design.RoleMuted, p, style.TextColor(p.Faint), style.PaddingX(2))
+				design.Text(locales.BoardNoLinks(), design.RoleMuted, p, style.TextColor(p.Faint), style.PaddingX(2))
 				return
 			}
 
@@ -185,7 +185,7 @@ func RelationPicker(p design.Palette, props RelationPickerProps) {
 					relationRow(
 						p,
 						"relation-parent-"+parentID,
-						"Parent",
+						locales.BoardParentIssue(),
 						fmt.Sprintf("#%d", props.Parent.Number),
 						props.Parent.Title,
 						p.Side, p.Line, p.Muted,
@@ -206,7 +206,7 @@ func RelationPicker(p design.Palette, props RelationPickerProps) {
 					relationRow(
 						p,
 						"relation-blockedby-"+blk.ID,
-						"Blocked",
+						locales.BoardBlocked(),
 						fmt.Sprintf("#%d", blk.Number),
 						blk.Title,
 						p.WarnSoft, p.Wheat.Alpha(0.45), p.WarnInk,
@@ -285,7 +285,7 @@ func relationRow(
 					design.Text(kindBadge, design.RoleCaption, p, style.FontSize(10), style.TextColor(badgeFg), style.SingleLine(true))
 				})
 			myui.ButtonBase().
-				Label(label + "-open").
+				Label(label+"-open").
 				Style(
 					style.Direction(style.Horizontal),
 					style.Grow(1),
@@ -303,7 +303,7 @@ func relationRow(
 					design.Ellipsis(title, design.RoleMuted, p, style.Grow(1), style.MinWidth(0), style.TextColor(p.Ink))
 				})
 			myui.ButtonBase().
-				Label(label + "-remove").
+				Label(label+"-remove").
 				Style(
 					style.Width(18),
 					style.Height(18),

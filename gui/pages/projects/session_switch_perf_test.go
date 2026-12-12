@@ -253,7 +253,7 @@ func TestProjectsPhase2DomainIsolationAndSidebarForReuse(t *testing.T) {
 	pg.ActiveRepoID = repo.ID
 	pg.ExpandedRepos[repo.ID] = true
 	pg.SidebarVisible = true
-	pg.RightPaneOpen = true
+	pg.RightPaneOpen = false
 	pg.ActiveRightTab = RightTabFiles
 	pg.SessionEvents["sess-1"] = buildBulkSessionEvents("One", 12)
 	pg.SessionEvents["sess-2"] = buildBulkSessionEvents("Two", 12)

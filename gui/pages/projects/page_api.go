@@ -90,7 +90,7 @@ func (pg *Page) OpenNewSession(s *shell.Shell) {
 	repo := pg.activeRepoLocked()
 	pg.mu.Unlock()
 	if repo != nil {
-		pg.openWorkspaceSessionRPC(s, repo, "")
+		pg.openNewSessionOptimistic(s, repo)
 	}
 }
 
@@ -152,97 +152,6 @@ func (pg *Page) ActiveShareContext(selectedSessionID string) (text, sourceLabel,
 	return text, sourceLabel, modelLabel
 }
 
-// StartIssueSession opens a Projects workspace session for iss, prefills prompt into the composer,
-// and navigates to /projects. Returns the newly opened session ID (if any).
-func (pg *Page) StartIssueSession(s *shell.Shell, iss protocol.Issue, prompt string) (sid string) {
-	if pg == nil || s == nil || iss.Id == "" {
-		return ""
-	}
-	repoName := ""
-	if iss.Repo != nil {
-		repoName = strings.TrimSpace(*iss.Repo)
-	}
-
-	var matchedRepo *RepoEntry
-	pg.mu.Lock()
-	for _, r := range pg.Repos {
-		if repoName != "" && (strings.EqualFold(r.Name, repoName) || strings.HasSuffix(r.Path, "/"+repoName)) {
-			matchedRepo = r
-			break
-		}
-	}
-	if matchedRepo == nil && len(pg.Repos) > 0 {
-		for _, r := range pg.Repos {
-			if r.ID == pg.ActiveRepoID {
-				matchedRepo = r
-				break
-			}
-		}
-		if matchedRepo == nil {
-			matchedRepo = pg.Repos[0]
-		}
-	}
-	pg.mu.Unlock()
-
-	if matchedRepo != nil {
-		pg.selectRepo(s, matchedRepo)
-		sid = pg.openWorkspaceSessionRPC(s, matchedRepo, "")
-	} else if s.Bridge != nil {
-		req := protocol.SessionOpenWorkspaceInput{
-			Runtime: "claude",
-			Title:   new(fmt.Sprintf("#%d %s", iss.Number, iss.Title)),
-		}
-		if repoName != "" {
-			req.Repo = &repoName
-		}
-		if sw, err := shell.CallRPC[protocol.SessionWorkspace](context.Background(), s, protocol.EndpointSessionOpenWorkspace, req); err == nil && string(sw.Id) != "" {
-			sid = string(sw.Id)
-		}
-	}
-	if sid != "" {
-		pg.notifySelectSession(sid)
-	}
-	pg.mu.Lock()
-	if pg.DraftBySessionID == nil {
-		pg.DraftBySessionID = make(map[string]string)
-	}
-	if sid != "" {
-		pg.DraftBySessionID[sid] = prompt
-		if matchedRepo != nil {
-			pg.DraftBySessionID[sessionDraftKey(matchedRepo, sid)] = prompt
-		}
-		if ui := pg.SessionUI["sess:"+sid]; ui != nil {
-			ui.Draft = prompt
-		}
-	}
-	pg.mu.Unlock()
-	if pg.ChatDraft != nil {
-		pg.ChatDraft.Set(prompt)
-	}
-	s.Navigate(string(shell.RouteProjects))
-	title := fmt.Sprintf("已在 Projects 开启 #%d 开工会话", iss.Number)
-	if s.LocaleCode() == "en" {
-		title = fmt.Sprintf("Started #%d in Projects", iss.Number)
-	}
-	s.NotifyInfo(title, iss.Title)
-	return sid
-}
-
-// SelectRepoByName switches the active repository by case-insensitive repo name.
-func (pg *Page) SelectRepoByName(repoName string) {
-	if pg == nil || repoName == "" {
-		return
-	}
-	pg.mu.Lock()
-	for _, repo := range pg.Repos {
-		if repo != nil && strings.EqualFold(repo.Name, repoName) {
-			pg.ActiveRepoID = repo.ID
-			break
-		}
-	}
-	pg.mu.Unlock()
-}
-
 // FocusExistingSession activates an already-mounted workspace chat session tab across open repositories
 // and navigates to /projects. Returns false when sessionID is not found in any mounted repo layout.
 func (pg *Page) FocusExistingSession(s *shell.Shell, sessionID string) bool {
@@ -286,7 +195,7 @@ func (pg *Page) FocusExistingSession(s *shell.Shell, sessionID string) bool {
 	pg.activateSession(s, matchedRepo, tabID, sid, sessCwd, sessRuntime, false)
 	pg.FocusComposer()
 	if s != nil {
-		s.Navigate(string(shell.RouteProjects))
+		s.NavigateFrom(string(shell.RouteProjects))
 	}
 	return true
 }
@@ -405,16 +314,9 @@ func (pg *Page) FocusWorkspaceSession(s *shell.Shell, sessionID, repoHint, cwd, 
 	pg.activateSession(s, matchedRepo, tabID, sid, effectiveCwd, rt, false)
 	pg.FocusComposer()
 	if s != nil {
-		s.Navigate(string(shell.RouteProjects))
+		s.NavigateFrom(string(shell.RouteProjects))
 	}
 	return true
-}
-
-// SetChatDraft sets the active Projects chat composer draft text.
-func (pg *Page) SetChatDraft(prompt string) {
-	if pg != nil && pg.ChatDraft != nil {
-		pg.ChatDraft.Set(prompt)
-	}
 }
 
 // ActiveTerminalGrid returns the live PTY grid dimensions and text for the active
@@ -623,4 +525,25 @@ func (pg *Page) WithLock(fn func()) {
 	pg.mu.Lock()
 	defer pg.mu.Unlock()
 	fn()
+}
+
+// LocateRepo only selects an exact, unambiguous mounted repository.
+func (pg *Page) LocateRepo(s *shell.Shell, name string) bool {
+	pg.mu.Lock()
+	var repo *RepoEntry
+	for _, r := range pg.Repos {
+		if r != nil && r.Name == name {
+			if repo != nil {
+				pg.mu.Unlock()
+				return false
+			}
+			repo = r
+		}
+	}
+	pg.mu.Unlock()
+	if repo == nil {
+		return false
+	}
+	pg.selectRepo(s, repo)
+	return true
 }

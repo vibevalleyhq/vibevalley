@@ -1,9 +1,10 @@
 // Package channel implements the isolated collaboration channel, thread, message, reaction, and pin service.
-// It explicitly depends only on store.ChannelService, store.UserService, TxBeginner, Clock, and callbacks.
 package channel
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -13,6 +14,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/actor"
 	"vibevalley.dev/vibevalley/internal/server/feed"
+	"vibevalley.dev/vibevalley/internal/server/storage"
 	"vibevalley.dev/vibevalley/internal/store"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/pkg/db"
@@ -25,6 +27,7 @@ type Deps struct {
 	ChannelRepo   *store.ChannelService
 	UserRepo      *store.UserService
 	StorageRepo   *store.StorageService
+	Storage       storage.Backend
 	BeginTx       func(ctx context.Context) (*db.Tx, error)
 	Clock         kitcore.Clock
 	ResolveHandle func(ctx context.Context, raw string) (*store.UserRow, error)
@@ -38,6 +41,7 @@ type Service struct {
 	chRepo        *store.ChannelService
 	userRepo      *store.UserService
 	storageRepo   *store.StorageService
+	storage       storage.Backend
 	beginTx       func(ctx context.Context) (*db.Tx, error)
 	clock         kitcore.Clock
 	resolveHandle func(ctx context.Context, raw string) (*store.UserRow, error)
@@ -55,6 +59,7 @@ func Open(ctx context.Context, deps Deps) *Service {
 		chRepo:        deps.ChannelRepo,
 		userRepo:      deps.UserRepo,
 		storageRepo:   deps.StorageRepo,
+		storage:       deps.Storage,
 		beginTx:       deps.BeginTx,
 		clock:         clk,
 		resolveHandle: deps.ResolveHandle,
@@ -140,8 +145,9 @@ func rowToChannelWithRead(r store.ChannelRow, read *int64) protocol.Channel {
 	}
 }
 
-type msgMetaPayload struct {
-	Attachments []protocol.Attachment `json:"attachments,omitempty"`
+type messageMeta struct {
+	Attachments []protocol.Attachment     `json:"attachments,omitempty"`
+	ViewContext *protocol.NoteViewContext `json:"viewContext,omitempty"`
 }
 
 func msgRowToChatMessage(r store.MsgRow) protocol.ChatMessage {
@@ -162,12 +168,9 @@ func msgRowToChatMessage(r store.MsgRow) protocol.ChatMessage {
 	if r.Reactions != nil && *r.Reactions != "" {
 		_ = json.Unmarshal([]byte(*r.Reactions), &reactions)
 	}
-	var attachments []protocol.Attachment
-	if r.Meta != nil && *r.Meta != "" {
-		var meta msgMetaPayload
-		if json.Unmarshal([]byte(*r.Meta), &meta) == nil {
-			attachments = meta.Attachments
-		}
+	var meta messageMeta
+	if r.Meta != nil && json.Unmarshal([]byte(*r.Meta), &meta) != nil {
+		meta = messageMeta{}
 	}
 	return protocol.ChatMessage{
 		Id:          r.ID,
@@ -187,7 +190,8 @@ func msgRowToChatMessage(r store.MsgRow) protocol.ChatMessage {
 		Deleted:     r.DeletedAt,
 		Pinned:      r.PinnedAt,
 		Reactions:   reactions,
-		Attachments: attachments,
+		Attachments: meta.Attachments,
+		ViewContext: meta.ViewContext,
 	}
 }
 
@@ -215,6 +219,7 @@ func normalizeOptionalTrimmed(p *string) *string {
 	}
 	return &t
 }
+
 // ChannelTitle resolves a channel id to its display title via a single PK lookup.
 func (c *Service) ChannelTitle(ctx context.Context, id string) string {
 	row, err := c.chRepo.GetChannel(ctx, id)
@@ -339,6 +344,52 @@ func (c *Service) Update(ctx context.Context, req protocol.ChannelUpdateInput) *
 	return nil
 }
 
+// Resolve only uploaded objects, in request order. Keep storage I/O outside
+// the SQLite write transaction, including when the backend is remote.
+func (c *Service) messageMeta(ctx context.Context, req protocol.SayRequest) (*string, *protocol.ApiError) {
+	meta := messageMeta{ViewContext: req.ViewContext}
+	if req.Attachments != nil && len(*req.Attachments) > 0 {
+		ids := *req.Attachments
+		for _, id := range ids {
+			if len(id) != sha256.Size*2 {
+				return nil, protocol.NewApiError(protocol.BizCodeInvalidInput, "invalid attachment ID")
+			}
+			if _, err := hex.DecodeString(id); err != nil {
+				return nil, protocol.NewApiError(protocol.BizCodeInvalidInput, "invalid attachment ID")
+			}
+		}
+		if c.storageRepo == nil || c.storage == nil {
+			return nil, protocol.NewApiError(protocol.BizCodeServiceUnavailable, "attachment storage unavailable")
+		}
+		uploaded, err := c.storageRepo.FindAttachmentsMap(ctx, ids)
+		if err != nil {
+			return nil, protocol.NewApiError(protocol.BizCodeInternalError, "could not resolve attachments")
+		}
+		for _, id := range ids {
+			a, ok := uploaded[id]
+			if !ok {
+				return nil, protocol.NewApiError(protocol.BizCodeNotFound, "attachment not found")
+			}
+			obj, found, err := c.storage.Head(ctx, storage.AttachmentKey(a.Id))
+			if err != nil {
+				return nil, protocol.NewApiError(protocol.BizCodeServiceUnavailable, "could not check attachment")
+			}
+			if !found || obj.Size != a.Size {
+				return nil, protocol.NewApiError(protocol.BizCodeNotFound, "attachment content unavailable")
+			}
+			meta.Attachments = append(meta.Attachments, a)
+		}
+	}
+	if len(meta.Attachments) == 0 && meta.ViewContext == nil {
+		return nil, nil
+	}
+	raw, err := json.Marshal(meta)
+	if err != nil {
+		return nil, protocol.NewApiError(protocol.BizCodeInvalidInput, "invalid message metadata")
+	}
+	return new(string(raw)), nil
+}
+
 // Send appends a new message into a channel via store.ChannelService.
 func (c *Service) Send(ctx context.Context, req protocol.SayRequest) (protocol.ChatMessage, *protocol.ApiError) {
 	if _, apiErr := c.requireChannelAccess(ctx, req.Id); apiErr != nil {
@@ -347,6 +398,10 @@ func (c *Service) Send(ctx context.Context, req protocol.SayRequest) (protocol.C
 	text := strings.TrimSpace(req.Text)
 	if text == "" {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "message text is required")
+	}
+	meta, apiErr := c.messageMeta(ctx, req)
+	if apiErr != nil {
+		return protocol.ChatMessage{}, apiErr
 	}
 	caller := actor.From(ctx)
 	now := c.nowMS()
@@ -361,34 +416,6 @@ func (c *Service) Send(ctx context.Context, req protocol.SayRequest) (protocol.C
 	}
 	if req.FromName != nil && strings.TrimSpace(*req.FromName) != "" {
 		senderName = strings.TrimSpace(*req.FromName)
-	}
-	var metaPtr *string
-	if req.Attachments != nil && len(*req.Attachments) > 0 {
-		atts := make([]protocol.Attachment, 0, len(*req.Attachments))
-		for _, rawID := range *req.Attachments {
-			attID := strings.TrimSpace(rawID)
-			if attID == "" {
-				continue
-			}
-			if c.storageRepo != nil {
-				att, ferr := c.storageRepo.FindAttachment(ctx, attID)
-				if ferr != nil {
-					return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, ferr.Error())
-				}
-				if att == nil {
-					return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeNotFound, "attachment not found: "+attID)
-				}
-				atts = append(atts, *att)
-			} else {
-				atts = append(atts, protocol.Attachment{Id: attID, Name: attID, Type: "application/octet-stream"})
-			}
-		}
-		if len(atts) > 0 {
-			if rawMeta, merr := json.Marshal(msgMetaPayload{Attachments: atts}); merr == nil {
-				s := string(rawMeta)
-				metaPtr = &s
-			}
-		}
 	}
 	msgID := kitcore.PrefixedID("msg")
 	tx, err := c.beginTx(ctx)
@@ -421,7 +448,7 @@ func (c *Service) Send(ctx context.Context, req protocol.SayRequest) (protocol.C
 		SenderAgent: req.Agent,
 		Kind:        protocol.MessageKindChat,
 		Body:        text,
-		Meta:        metaPtr,
+		Meta:        meta,
 		SendKey:     sendKeyPtr,
 		At:          now,
 		Revision:    rev,
@@ -612,4 +639,3 @@ func (c *Service) PreviewDelete(ctx context.Context, id string) (protocol.Previe
 	}
 	return protocol.Preview{Does: []string{fmt.Sprintf("Delete channel %q", id)}}, nil
 }
-

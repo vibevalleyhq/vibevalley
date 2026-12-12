@@ -297,7 +297,7 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 	sh.Route = shell.RouteMedia
 	sh.Bump()
 	tester.Frame()
-	for _, btn := range []string{"校验语音", "新建素材", "生成图像", "合成语音", "入库素材"} {
+	for _, btn := range []string{"新建素材", "校验语音", "生成图像", "合成语音", "入库素材"} {
 		if err := tester.Click(btn); err != nil {
 			t.Fatalf("media click %q: %v", btn, err)
 		}

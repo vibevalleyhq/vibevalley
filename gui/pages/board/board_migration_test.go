@@ -11,6 +11,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 func TestI1BodyEditorSuggestionsAcceptanceAndUnmaterialized(t *testing.T) {
@@ -199,6 +200,12 @@ func TestI2MetaControlsAndRichNewIssue(t *testing.T) {
 		t.Fatal("expected expanded rich create controls")
 	}
 
+	tr.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
+		if op == protocol.EndpointIssueCreate.Op() {
+			return bridge.CallReply{Payload: json.RawMessage(`{"id":"created","status":"in_progress"}`)}, nil
+		}
+		return bridge.CallReply{}, nil
+	}
 	if err := pg.CreateRichBoardIssue(s, RichIssueDraft{
 		Title:            "Rich Issue With All Fields",
 		Description:      "Full metadata test",
@@ -365,7 +372,7 @@ func TestI4PulseDisplayCalendarReopenAndPreviewGuards(t *testing.T) {
 	tt.Frame()
 
 	// 1. Filter Popover (Pulse) & Triage Suggest Popover
-	if err := tt.Click("Filter"); err != nil {
+	if err := tt.Click(locales.BoardFilter()); err != nil {
 		t.Fatalf("click Filter: %v", err)
 	}
 	tt.Frame()
@@ -380,7 +387,7 @@ func TestI4PulseDisplayCalendarReopenAndPreviewGuards(t *testing.T) {
 	}
 	pg.SetPulseFilter(s, bizboard.PulseAll)
 	tt.Frame()
-	if err := tt.Click("board-triage-trigger"); err != nil {
+	if err := tt.Click(locales.BoardTriageSuggestions()); err != nil {
 		t.Fatalf("click board-triage-trigger: %v", err)
 	}
 	tt.Frame()
@@ -390,7 +397,7 @@ func TestI4PulseDisplayCalendarReopenAndPreviewGuards(t *testing.T) {
 
 	// 2. Display Popover & GroupBy priority in Kanban & List, Hierarchy=root, ShowClosed=false
 	ex := pg.ensureExtra()
-	if err := tt.Click("Display"); err != nil {
+	if err := tt.Click(locales.BoardDisplay()); err != nil {
 		t.Fatalf("click Display: %v", err)
 	}
 	tt.Frame()

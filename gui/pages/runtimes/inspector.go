@@ -81,9 +81,9 @@ func renderRuntimeInspector(s *shell.Shell, p design.Palette, st *Page, rt proto
 							}
 							myui.Row().Style(style.Width(style.Percent(100)), style.Padding(10, 12, 10, 12), style.Gap(8), style.Align(style.Center)).Children(func() {
 								myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-									design.Text(curSrv.Name, design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
+									design.Ellipsis(curSrv.Name, design.RoleMuted, p, style.TextColor(p.Ink))
 									if curSrv.Description != "" {
-										design.Text(curSrv.Description, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
+										design.Ellipsis(curSrv.Description, design.RoleCaption, p, style.TextColor(p.Muted))
 									}
 								})
 								design.ToggleSwitch(curSrv.Enabled, "Toggle MCP "+curSrv.Name, func() {

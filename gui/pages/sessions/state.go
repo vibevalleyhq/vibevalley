@@ -364,3 +364,10 @@ func defaultWorkspaceTree() []widgets.TreeItemNode {
 func sampleFileSource(path string) string {
 	return fmt.Sprintf("// File: %s\npackage desktop\n\n// Pure-Go native MyGo desktop workbench.\nfunc Ready() bool {\n\treturn true\n}\n", path)
 }
+
+func (pg *Page) OpenTrajectory(sess protocol.SessionView) {
+	pg.setActiveSession(sess)
+	pg.mu.Lock()
+	pg.SessionTab = "trajectory"
+	pg.mu.Unlock()
+}

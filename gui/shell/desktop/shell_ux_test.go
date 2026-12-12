@@ -10,6 +10,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 func TestFormatShortcutForOS(t *testing.T) {
@@ -80,8 +81,8 @@ func TestShellCommandsLocalizedAndDynamicEntities(t *testing.T) {
 	if ok, title, _ := findCmd("issue-iss_1"); !ok || !strings.Contains(title, "#42") {
 		t.Fatalf("missing open issue command: ok=%v title=%q", ok, title)
 	}
-	if ok, _, _ := findCmd("issue-iss_done"); ok {
-		t.Fatalf("closed issue should not appear in dynamic palette commands")
+	if ok, _, _ := findCmd("issue-iss_done"); !ok {
+		t.Fatalf("closed issue should remain searchable in dynamic palette commands")
 	}
 	if ok, title, _ := findCmd("channel-ch_1"); !ok || !strings.Contains(title, "General") {
 		t.Fatalf("missing channel command: ok=%v title=%q", ok, title)
@@ -101,13 +102,13 @@ func TestShellNotifyErrorQuickSwitcherAndShortcutsModal(t *testing.T) {
 		t.Fatalf("unexpected toast items: %+v", items)
 	}
 
-	// TriggerQuickSwitcher navigates to /channels and invokes OnOpenQuickSwitcher.
+	// TriggerQuickSwitcher preserves the current page and invokes OnOpenQuickSwitcher.
 	called := false
 	sh.OnOpenQuickSwitcher = func() { called = true }
 	sh.Navigate(string(RouteNotes))
 	sh.TriggerQuickSwitcher()
-	if sh.Route != RouteChannels || !called {
-		t.Fatalf("TriggerQuickSwitcher: route=%q called=%v, want /channels & true", sh.Route, called)
+	if sh.Route != RouteNotes || !called {
+		t.Fatalf("TriggerQuickSwitcher: route=%q called=%v, want /notes & true", sh.Route, called)
 	}
 
 	// Shortcuts modal registers in LayerStack and closes on HandleEscape.
@@ -482,7 +483,7 @@ func TestShellReconnectBannerCountdownAndResponsiveBreakpoints(t *testing.T) {
 	if !ok || railNarrow.W > 56 {
 		t.Fatalf("expected compact 52px icon-only rail at 800px, got ok=%v w=%.1f", ok, railNarrow.W)
 	}
-	if err := ttNarrow.Click("Projects"); err != nil {
+	if err := ttNarrow.Click(locales.WebBasePlaceWorkspaceName()); err != nil {
 		t.Fatalf("expected icon-only rail buttons to remain clickable at 800px: %v", err)
 	}
 	if sh.Route != RouteProjects {
@@ -547,5 +548,31 @@ func TestShellDoesNotSwallowQuestionMarkWhileEditingText(t *testing.T) {
 	}
 	if qBubbled {
 		t.Fatalf("expected Shift+KeySlash consumed when opening shortcuts modal")
+	}
+}
+
+func TestRailPinsAndExactActivity(t *testing.T) {
+	opts := Options{PrefsDir: t.TempDir()}
+	s := NewShellWithOptions(nil, nil, false, opts)
+	s.setRailPin(RouteMedia, true)
+	s.setRailPin(RouteVideo, false)
+	s.Close()
+	next := NewShellWithOptions(nil, nil, false, opts)
+	defer next.Close()
+	next.Navigate(string(RouteMedia))
+	for _, it := range DefaultNavItems {
+		if next.navItemActive(it) != (it.Route == RouteMedia) {
+			t.Fatalf("media wrongly activates %s", it.Route)
+		}
+		switch it.Route {
+		case RouteInbox, RouteMedia:
+			if !next.railVisible(it) {
+				t.Fatalf("missing %s", it.Route)
+			}
+		case RouteVideo, RouteStory:
+			if next.railVisible(it) {
+				t.Fatalf("unexpected %s", it.Route)
+			}
+		}
 	}
 }

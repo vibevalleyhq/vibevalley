@@ -12,33 +12,11 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func (pg *Page) ConnectorClearOutbox(s *shell.Shell, connectorID string, keepLatest int64) (protocol.ConnectorOutboxClearResult, error) {
-	if s == nil || s.Bridge == nil {
-		return protocol.ConnectorOutboxClearResult{}, nil
-	}
-	req := protocol.ConnectorOutboxClearInput{Id: connectorID}
-	if keepLatest > 0 {
-		v := keepLatest
-		req.KeepLatest = &v
-	}
-	var out protocol.ConnectorOutboxClearResult
-	var retErr error
-	zh := s.Locale != protocol.LocaleEn
-	shell.CallRPCAsync(s, "connector-clear-outbox-"+connectorID, 5*time.Second, protocol.EndpointConnectorOutboxClear, req, func(res protocol.ConnectorOutboxClearResult, err error) {
-		if err != nil {
-			retErr = err
-			pg.setSettingsNotice(s, err, "")
-			return
-		}
-		out = res
-		pg.recordClearedOutboxPending(s, connectorID, out.Pending)
-		okMsg := fmt.Sprintf("Cleared %d undelivered message(s)", out.Dropped)
-		if zh {
-			okMsg = fmt.Sprintf("已清理 %d 条未投递消息", out.Dropped)
-		}
-		pg.setSettingsNotice(s, nil, okMsg)
+func (pg *Page) RequestClearOutbox(s *shell.Shell, connectorID string) {
+	s.RequestClearOutbox(connectorID, func(result protocol.ConnectorOutboxClearResult) {
+		pg.recordClearedOutboxPending(s, connectorID, result.Pending)
+		s.Bump()
 	})
-	return out, retErr
 }
 
 // LoadConnectorOutboxSettings hydrates ConnectorOutboxSettings from setting.get once.
@@ -237,7 +215,7 @@ func (pg *Page) renderConnectorPendingRow(s *shell.Shell, p design.Palette, conn
 				Disabled(busy || effPending == 0).
 				Style(style.Height(24), style.PaddingX(8)).
 				OnClick(func() {
-					_, _ = pg.ConnectorClearOutbox(s, connectorID, 0)
+					pg.RequestClearOutbox(s, connectorID)
 				})
 		}
 	})
@@ -258,7 +236,7 @@ func (pg *Page) renderConnectorPendingBadge(s *shell.Shell, p design.Palette, co
 		Disabled(busy).
 		Style(style.Height(24), style.PaddingX(8)).
 		OnClick(func() {
-			_, _ = pg.ConnectorClearOutbox(s, connectorID, 0)
+			pg.RequestClearOutbox(s, connectorID)
 		})
 }
 
@@ -400,7 +378,7 @@ func (pg *Page) renderConnectorOutboxPolicyCard(s *shell.Shell, p design.Palette
 					Label("connector-clear-outbox-all").
 					Disabled(saving || totalPending == 0).
 					OnClick(func() {
-						_, _ = pg.ConnectorClearOutbox(s, "all", 0)
+						pg.RequestClearOutbox(s, "all")
 					})
 			})
 		})

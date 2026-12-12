@@ -13,8 +13,8 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/locales"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 const (
@@ -375,6 +375,11 @@ func (s *Shell) navBadgeForRoute(route RouteID) navBadgeInfo {
 	inbox, collab, sessions := s.Bridge.Inbox(), s.Bridge.Collab(), s.Bridge.Sessions()
 
 	switch route {
+	case RouteInbox:
+		if s.InboxUnread != nil {
+			return navBadgeInfo{Count: s.InboxUnread(), BadgeLabel: "nav-badge-inbox"}
+		}
+		return navBadgeInfo{}
 	case RouteChannels:
 		unreadChat := 0
 		if collab != nil && collab.ChannelSummary.UnreadTotal > 0 {
@@ -665,6 +670,15 @@ func (s *Shell) runReconnectCountdownLoop(ctx context.Context) {
 			})
 		}
 	}
+}
+
+// Disconnected tracks the same states as the shell's reconnect action.
+func (s *Shell) Disconnected() bool {
+	if s.ConnSig == nil {
+		return false
+	}
+	status := s.ConnSig.Get()
+	return status == bridge.ConnFailed || status == bridge.ConnReconnecting
 }
 
 func (s *Shell) renderReconnectBanner(p design.Palette) {

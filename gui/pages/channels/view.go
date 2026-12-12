@@ -26,7 +26,6 @@ func (pg *Page) Render(s *shell.Shell) {
 					pg.renderChannelTimelinePane(s, p)
 				})
 
-			pg.RenderQuickSwitcher(s, p, nil, nil)
 			pg.renderChannelPromoteIssueDialog(s, p)
 		})
 }

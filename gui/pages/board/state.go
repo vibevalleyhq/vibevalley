@@ -16,8 +16,8 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/locales"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 // DragPhase models the explicit finite-state machine for Kanban card drag-and-drop.
@@ -48,7 +48,7 @@ type boardStatusColumn struct {
 
 var boardColumns = []boardStatusColumn{
 	{Status: protocol.IssueStatusBacklog, EnLabel: "Backlog", TitleFn: locales.SharedStatusBacklog, Tone: design.TagToneNeutral},
-	{Status: protocol.IssueStatusTodo, EnLabel: "Todo", TitleFn: locales.SharedStatusTodo, Tone: design.TagToneInfo},
+	{Status: protocol.IssueStatusTodo, EnLabel: "Todo", TitleFn: locales.SharedStatusTodo, Tone: design.TagToneNeutral},
 	{Status: protocol.IssueStatusInProgress, EnLabel: "In Progress", TitleFn: locales.SharedStatusInProgress, Tone: design.TagToneInfo},
 	{Status: protocol.IssueStatusInReview, EnLabel: "In Review", TitleFn: locales.SharedStatusInReview, Tone: design.TagToneWait},
 	{Status: protocol.IssueStatusDone, EnLabel: "Done", TitleFn: locales.SharedStatusDone, Tone: design.TagToneOk},
@@ -153,6 +153,7 @@ type boardExtraState struct {
 	commentDraft      *myui.Signal[string]
 	confirmDeleteID   protocol.IssueId
 	statusNotice      string
+	reviews           map[protocol.IssueId]*reviewSubmission
 	kb                BoardKeyboardState
 	tasks             *kitcore.TaskGroup
 	commentsLoaded    map[protocol.IssueId]bool
@@ -203,6 +204,7 @@ func New() *Page {
 func newBoardExtraState() *boardExtraState {
 	return &boardExtraState{
 		chromeRev:         myui.NewSignal[uint64](1),
+		reviews:           make(map[protocol.IssueId]*reviewSubmission),
 		modalRev:          myui.NewSignal[uint64](1),
 		modalMetaRev:      myui.NewSignal[uint64](1),
 		helpOpenSig:       myui.NewSignal(false),
@@ -210,22 +212,22 @@ func newBoardExtraState() *boardExtraState {
 		triageOpenSig:     myui.NewSignal(false),
 		lookOpenSig:       myui.NewSignal(false),
 		statusMenuOpenSig: myui.NewSignal(false),
-		createTitle:      myui.NewSignal(""),
-		createDesc:       myui.NewSignal(""),
-		editTitle:        myui.NewSignal(""),
-		editDesc:         myui.NewSignal(""),
-		editPriority:     protocol.PriorityMedium,
-		splitDraft:       myui.NewSignal(""),
-		commentDraft:     myui.NewSignal(""),
-		kb:               BoardKeyboardState{Overlay: InitialIssueOverlay()},
-		tasks:            kitcore.NewTaskGroup(context.Background()),
-		commentsLoaded:   make(map[protocol.IssueId]bool),
-		commentsLoading:  make(map[protocol.IssueId]bool),
-		localComments:    make(map[protocol.IssueId][]boardCommentItem),
-		localAttachments: make(map[protocol.IssueId][]boardAttachmentItem),
-		timelineByIssue:  make(map[protocol.IssueId]*protocol.IssueTimeline),
-		diffByIssue:      make(map[protocol.IssueId]*protocol.Changes),
-		loadingMeta:      make(map[protocol.IssueId]bool),
+		createTitle:       myui.NewSignal(""),
+		createDesc:        myui.NewSignal(""),
+		editTitle:         myui.NewSignal(""),
+		editDesc:          myui.NewSignal(""),
+		editPriority:      protocol.PriorityMedium,
+		splitDraft:        myui.NewSignal(""),
+		commentDraft:      myui.NewSignal(""),
+		kb:                BoardKeyboardState{Overlay: InitialIssueOverlay()},
+		tasks:             kitcore.NewTaskGroup(context.Background()),
+		commentsLoaded:    make(map[protocol.IssueId]bool),
+		commentsLoading:   make(map[protocol.IssueId]bool),
+		localComments:     make(map[protocol.IssueId][]boardCommentItem),
+		localAttachments:  make(map[protocol.IssueId][]boardAttachmentItem),
+		timelineByIssue:   make(map[protocol.IssueId]*protocol.IssueTimeline),
+		diffByIssue:       make(map[protocol.IssueId]*protocol.Changes),
+		loadingMeta:       make(map[protocol.IssueId]bool),
 	}
 }
 
@@ -505,6 +507,8 @@ func issueLiveStatusChip(_ *shell.Shell, iss protocol.Issue, p design.Palette) (
 		return locales.CommonWorking(), p.InfoSoft, p.Water.Alpha(0.24), p.InfoInk
 	case protocol.IssueStageKindAsking:
 		return locales.CommonAsking(), p.WarnSoft, p.Wheat.Alpha(0.35), p.WarnInk
+	case protocol.IssueStageKindReviewing:
+		return locales.SharedStatusInReview(), p.WarnSoft, p.Wheat.Alpha(0.35), p.WarnInk
 	case protocol.IssueStageKindStuck:
 		return locales.BoardStuck(), p.BadSoft, p.Berry.Alpha(0.3), p.Berry
 	default:

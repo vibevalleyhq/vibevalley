@@ -7,7 +7,9 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/widgets"
 
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -20,6 +22,23 @@ func (pg *Page) Render(s *shell.Shell) {
 	p := s.Env.Palette
 	pg.syncAtomicSignals()
 	winCtx := myui.Current()
+	drawer := myui.NewSignal(false)
+	narrow := func() bool { w := design.WindowWidthOf(winCtx); return w > 0 && w < 1100 }
+	myui.Watch(pg.domains.RightPaneOpen.Get, func(open, prev bool) {
+		if !open {
+			drawer.Set(false)
+		} else if !prev && narrow() {
+			drawer.Set(true)
+		}
+	})
+	myui.Watch(narrow, func(compact, prev bool) {
+		if !prev && compact && pg.domains.RightPaneOpen.Peek() {
+			drawer.Set(true)
+		} else if prev && !compact {
+			drawer.Set(false)
+		}
+	})
+	myui.OnCleanup(func() { s.Env.Layers.Remove("project-drawer") })
 
 	pg.scheduleBootstrap(s)
 	pg.scheduleRuntimesSync(s, false)
@@ -67,8 +86,12 @@ func (pg *Page) Render(s *shell.Shell) {
 					pg.mu.Lock()
 					sidebarVisible, rightPaneOpen := pg.SidebarVisible, pg.RightPaneOpen
 					pg.mu.Unlock()
-					renderProjectsTopBar(p, s, pg, activeRepo, sidebarVisible, rightPaneOpen)
+					if narrow() {
+						rightPaneOpen = drawer.Get()
+					}
+					renderProjectsTopBar(p, s, pg, activeRepo, sidebarVisible, rightPaneOpen, drawer)
 				})
+				pg.renderTransfer(p, s)
 				myui.DynamicOn(func() bool { return syncAndHydrate() != nil }, func(hasRepo bool) {
 					if !hasRepo {
 						myui.Dynamic(func() { _ = syncAndHydrate(); renderProjectsEmptyState(p, s, pg) })
@@ -83,6 +106,11 @@ func (pg *Page) Render(s *shell.Shell) {
 
 	RenderLayout(p, LayoutProps{
 		SidebarVisible: func() bool {
+			// Empty projects have no local navigation while disconnected. Keep
+			// the sidebar preference intact for the next successful connection.
+			if s.Disconnected() && syncAndHydrate() == nil {
+				return false
+			}
 			if pg.domains != nil && pg.domains.SidebarVisible != nil {
 				return pg.domains.SidebarVisible.Get()
 			}
@@ -93,9 +121,8 @@ func (pg *Page) Render(s *shell.Shell) {
 		},
 		RightPaneVisible: func() bool {
 			activeRepo := syncAndHydrate()
-			winW := design.WindowWidthOf(winCtx)
 			open := activeRepo != nil && pg.domains != nil && pg.domains.RightPaneOpen != nil && pg.domains.RightPaneOpen.Get()
-			return !(winW > 0 && winW < 1100) && open
+			return !narrow() && open
 		},
 		SidebarWidth:   pg.SidebarWidth,
 		RightPaneWidth: pg.RightPaneWidth,
@@ -107,6 +134,16 @@ func (pg *Page) Render(s *shell.Shell) {
 			renderRightHubPane(p, s, pg)
 		},
 	})
+	widgets.Drawer(p, s.Env.Layers, drawer, widgets.DrawerOptions{
+		ID: "project-drawer", Title: locales.ProjectTools(), CloseLabel: locales.CommonClose(),
+		Body: func() { renderRightHubPane(p, s, pg) },
+	}).Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Top(0), style.Bottom(0), style.ZIndex(1050), style.Dynamic(func() style.Attr {
+		if drawer.Get() {
+			return style.Width(style.Fill)
+		}
+		return style.Width(0)
+	}))
+
 }
 
 func normalizeWorktreeComparePath(p string) string {
@@ -145,12 +182,12 @@ func renderProjectsTopBar(
 	pg *Page,
 	activeRepo *RepoEntry,
 	sidebarVisible bool,
-	rightPaneOpen bool,
+	rightPaneOpen bool, drawer *myui.Signal[bool],
 ) {
 	sessionTitle := locales.ProjectsProjects()
 	if activeRepo != nil {
 		pg.mu.Lock()
-		sessionTitle = "Antigravity"
+		sessionTitle = activeRepo.Name
 		if sess := activeRepo.Layout.ActiveSessionPtr(); sess != nil && sess.Chat.Kind.Title != nil && *sess.Chat.Kind.Title != "" {
 			sessionTitle = *sess.Chat.Kind.Title
 		}
@@ -175,7 +212,7 @@ func renderProjectsTopBar(
 		).
 		Children(func() {
 			myui.Row().Style(style.Grow(1), style.Align(style.Center), style.Gap(8), style.MinWidth(0)).Children(func() {
-				if !sidebarVisible {
+				if !sidebarVisible && (activeRepo != nil || !s.Disconnected()) {
 					design.IconToggleButton("sidebar", 14, locales.ProjectsShowSidebar(), false, p).
 						Label("expand-left-sidebar").
 						OnClick(func() {
@@ -192,8 +229,16 @@ func renderProjectsTopBar(
 				design.IconToggleButton("sidebarRight", 13.5, locales.ProjectsToggleRightPanel(), rightPaneOpen, p).
 					Label("header-toggle-right-pane").
 					OnClick(func() {
+						compact := design.WindowWidthOf(myui.Current()) < 1100
+						if compact {
+							drawer.Set(true)
+						}
 						pg.mu.Lock()
-						pg.RightPaneOpen = !pg.RightPaneOpen
+						if compact {
+							pg.RightPaneOpen = true
+						} else {
+							pg.RightPaneOpen = !pg.RightPaneOpen
+						}
 						needRefresh := pg.rightHubNeedsDiskLocked() && (activeRepo.Path != "" || activeRepo.ActiveWorktree != "") && !activeRepo.GitLoaded
 						pg.mu.Unlock()
 						if needRefresh {
@@ -219,6 +264,9 @@ func renderProjectSessionPane(p design.Palette, s *shell.Shell, pg *Page) {
 					_ = pg.domains.FeedRev.Get()
 				}
 				snap := pg.snapshotSessionPane(s)
+				if snap.Notice == locales.ProjectSessionNotOpened() {
+					design.NoticeStrip("warn", snap.Notice, locales.CommonDismiss(), design.TagToneWait, func() { pg.mu.Lock(); pg.SessionStatusNotice = ""; pg.mu.Unlock(); pg.bump(s) }, p)
+				}
 				// Optional collapsible multi-agent SwarmPanel
 				if snap.SwarmOpen && snap.Swarm != nil {
 					SwarmPanel(p, s, pg, snap.ActiveSessionID, snap.Swarm)
@@ -261,12 +309,32 @@ func renderProjectSessionPane(p design.Palette, s *shell.Shell, pg *Page) {
 		})
 }
 
-func renderProjectsEmptyState(p design.Palette, _ *shell.Shell, _ *Page) {
-	// Quiet centered muted text matching real pane_layout.rs:21-38 (zero giant card!)
-	myui.Column().
-		Label("projects-empty-state").
-		Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(32)).
-		Children(func() {
-			design.Text(locales.ProjectsNoProjectOpenYet(), design.RoleBody, p, style.TextColor(p.Muted))
+func renderProjectsEmptyState(p design.Palette, s *shell.Shell, pg *Page) {
+	myui.Column().Label("projects-empty-state").Style(style.Grow(1), style.Width(style.Fill), style.Gap(12), style.Align(style.Center), style.Justify(style.Center), style.Padding(24)).Children(func() {
+		if s.Disconnected() {
+			design.Text(locales.ProjectOffline(), design.RoleMuted, p)
+			return
+		}
+		design.Icon("folder", 24, p.Muted)
+		design.Text(locales.ProjectsNoProjectOpenYet(), design.RoleBody, p, style.TextColor(p.Muted))
+		design.ActionButton(locales.ProjectOpenFolder(), design.ButtonPrimary, p).Key("open-local-project").OnClick(func() {
+			if s.Host != nil && s.Host.MainWindow() != nil {
+				path, err := platform.PickFolder(locales.ProjectsSelectLocalGitRepository())
+				if err != nil {
+					s.NotifyError(locales.ProjectOpenFolder(), err)
+					return
+				}
+				if path == "" {
+					return
+				}
+				pg.MountPathInput.Set(path)
+			}
+			pg.mu.Lock()
+			pg.MountFormOpen = true
+			pg.SidebarVisible = true
+			pg.MountError = ""
+			pg.mu.Unlock()
+			pg.bumpDomains(s, DomainNav)
 		})
+	})
 }

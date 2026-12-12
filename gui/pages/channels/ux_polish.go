@@ -367,13 +367,9 @@ func (pg *Page) continueChannelMessageInProjects(s *shell.Shell, msg MessageView
 		return
 	}
 	prompt := pg.buildChannelMessageContextMarkdown(msg)
-	if msg.Repo != "" && pg.OnSelectProjectRepo != nil {
-		pg.OnSelectProjectRepo(msg.Repo)
-	}
 	if pg.OnOpenProjectPrompt != nil {
-		pg.OnOpenProjectPrompt(s, prompt)
+		pg.OnOpenProjectPrompt(s, prompt, msg.Repo)
 	}
-	s.Navigate(string(shell.RouteProjects))
 }
 
 // #103: detect external connectors whose undelivered outbox exceeds threshold (>100).
@@ -511,23 +507,18 @@ func (pg *Page) renderChannelConnectorBacklogBanner(s *shell.Shell, p design.Pal
 			design.ActionButtonWithIcon("delete", clearLbl, design.ButtonSecondary, p).
 				Label("channel-backlog-clear-btn").Style(style.Height(24), style.PaddingX(8)).
 				OnClick(func() {
-					pg.extraMu.Lock()
-					ux := getChannelUXLocked(ex)
-					for _, cs := range backlogged {
-						ux.clearedBacklog[string(cs.Id)] = cs.Pending
-					}
-					pg.extraMu.Unlock()
-					if pg.OnClearConnectorOutbox != nil {
-						pg.OnClearConnectorOutbox(s, targetID, 0)
-					} else {
-						s.RunRPCAsync("connector-clear-outbox-"+targetID, 5*time.Second, protocol.EndpointConnectorOutboxClear.Op(), protocol.ConnectorOutboxClearInput{Id: targetID}, nil)
-					}
-					if zh {
-						s.NotifyInfo("已清理未投递队列", headline)
-					} else {
-						s.NotifyInfo("Cleared undelivered queue", headline)
-					}
-					s.Bump()
+					s.RequestClearOutbox(targetID, func(result protocol.ConnectorOutboxClearResult) {
+						if result.Pending != 0 {
+							return
+						}
+						pg.extraMu.Lock()
+						ux := getChannelUXLocked(ex)
+						for _, cs := range backlogged {
+							ux.clearedBacklog[string(cs.Id)] = cs.Pending
+						}
+						pg.extraMu.Unlock()
+						s.Bump()
+					})
 				})
 			design.ActionButtonWithIcon("check", autoLbl, design.ButtonPrimary, p).
 				Label("channel-backlog-autoclean-btn").Style(style.Height(24), style.PaddingX(8)).

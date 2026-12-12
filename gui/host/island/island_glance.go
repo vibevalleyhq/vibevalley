@@ -19,8 +19,7 @@ const (
 	IslandTargetChannel
 	IslandTargetOrchestrator
 	IslandTargetSessionRun
-	IslandTargetComputerStop
-	IslandTargetComputerResume
+	IslandTargetComputerDetails
 )
 
 // IslandClickTarget describes the resolved navigation destination for a Dynamic Island row ID.
@@ -98,7 +97,7 @@ func BuildGlanceFromSlices(
 	settings hostproto.HostIslandSettings,
 	isEnglish bool,
 ) hostproto.HostIslandGlance {
-	glance, _ := BuildGlanceAndTargetsFromSlices(board, sessions, inbox, voiceActive, settings, isEnglish)
+	glance, _ := BuildGlanceAndTargetsFromSlices(board, sessions, inbox, voiceActive, settings, isEnglish, ComputerIdle)
 	return glance
 }
 
@@ -112,6 +111,7 @@ func BuildGlanceAndTargetsFromSlices(
 	voiceActive bool,
 	settings hostproto.HostIslandSettings,
 	isEnglish bool,
+	feedback ComputerFeedback,
 ) (hostproto.HostIslandGlance, map[string]IslandClickTarget) {
 	type entry struct {
 		pinned bool
@@ -225,75 +225,6 @@ func BuildGlanceAndTargetsFromSlices(
 		}
 	}
 
-	if inbox != nil && inbox.ComputerTakeover != nil {
-		ct := inbox.ComputerTakeover
-		if ct.Tripped {
-			ring := "fire"
-			title := "Desktop Control Halted"
-			detail := "Emergency stop active · Click to resume"
-			if ct.Reason != "" {
-				detail = ct.Reason + " · Click to resume"
-			}
-			cta := "Resume"
-			if !isEnglish {
-				title = "桌面操控已急停"
-				detail = "急停生效中 · 点击解除"
-				if ct.Reason != "" {
-					detail = ct.Reason + " · 点击解除"
-				}
-				cta = "解除"
-			}
-			targets["computer:resume"] = IslandClickTarget{Kind: IslandTargetComputerResume}
-			entries = append(entries, entry{
-				pinned: true,
-				row: hostproto.HostIslandGlanceRow{
-					Issue:            "computer:resume",
-					Title:            title,
-					Doing:            detail,
-					Tone:             "waiting",
-					ActivityKind:     hostproto.HostIslandActivityKindAsking,
-					ActivityDetail:   detail,
-					NeedsHuman:       true,
-					RingTone:         &ring,
-					ShowRuntimeBadge: false,
-					CtaLabel:         &cta,
-				},
-			})
-		} else if ct.Active {
-			ring := "fire"
-			title := "Desktop Takeover"
-			detail := "Agent controlling desktop · Click to stop"
-			if ct.Summary != "" {
-				detail = ct.Summary + " · Click to stop"
-			}
-			cta := "Stop"
-			if !isEnglish {
-				title = "Agent 操控桌面中"
-				detail = "点击立即急停"
-				if ct.Summary != "" {
-					detail = ct.Summary + " · 点击急停"
-				}
-				cta = "急停"
-			}
-			targets["computer:stop"] = IslandClickTarget{Kind: IslandTargetComputerStop}
-			entries = append(entries, entry{
-				pinned: true,
-				row: hostproto.HostIslandGlanceRow{
-					Issue:            "computer:stop",
-					Title:            title,
-					Doing:            detail,
-					Tone:             "stuck",
-					ActivityKind:     hostproto.HostIslandActivityKindWorking,
-					ActivityDetail:   detail,
-					NeedsHuman:       true,
-					RingTone:         &ring,
-					ShowRuntimeBadge: false,
-					CtaLabel:         &cta,
-				},
-			})
-		}
-	}
-
 	if voiceActive || (inbox != nil && inbox.Call != "" && inbox.Call != protocol.CallStateIdle) {
 		ring := "water"
 		label := "Live Voice Call"
@@ -331,7 +262,12 @@ func BuildGlanceAndTargetsFromSlices(
 		return tonePriority(entries[i].row.Tone) < tonePriority(entries[j].row.Tone)
 	})
 
-	rows := make([]hostproto.HostIslandGlanceRow, 0, len(entries))
+	// Reserve the first visible row independently of pinned alerts and counters.
+	rows := make([]hostproto.HostIslandGlanceRow, 0, len(entries)+1)
+	if control := ComputerControl(inbox, feedback, isEnglish); control.Issue != "" {
+		rows = append(rows, control)
+		targets[ComputerDetails] = IslandClickTarget{Kind: IslandTargetComputerDetails}
+	}
 	working, waiting := 0, 0
 	for _, e := range entries {
 		rows = append(rows, e.row)

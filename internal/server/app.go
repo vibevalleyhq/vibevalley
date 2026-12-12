@@ -318,6 +318,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		ChannelRepo:   sqlSvc.Channel,
 		UserRepo:      sqlSvc.User,
 		StorageRepo:   sqlSvc.Storage,
+		Storage:       backend,
 		BeginTx:       sqlSvc.BeginTx,
 		Clock:         clock,
 		ResolveHandle: userSvc.ResolveHandle,
@@ -451,6 +452,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	}
 
 	computerTracker := newComputerTakeoverTracker(computerEng, clock, store.SyncSlices)
+	tasks.Go("computer-activity-expiry", computerTracker.runExpiry)
 
 	pluginDirs := []string{filepath.Join(cfg.Home, "plugins")}
 	if wr := filepath.Clean(cfg.WorkRoot); wr != "" && wr != "." {

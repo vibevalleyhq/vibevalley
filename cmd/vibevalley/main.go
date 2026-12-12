@@ -528,7 +528,8 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 	sh.OnQuit = quitApp
 
 	app.Menu = platform.BuildAppMenu(platform.MenuActions{
-		OnNewNote:        func() { sh.Navigate(string(shell.RouteNotes)) },
+		NewLabel:         sh.NewLabel(),
+		OnNewItem:        sh.NewItem,
 		OnNewTerminal:    func() { sh.Navigate(string(shell.RouteSessions)) },
 		OnCommandPalette: func() { sh.ToggleCommandPalette() },
 		OnToggleSidebar:  func() { sh.SidebarOpen = !sh.SidebarOpen; sh.BumpChrome() },
@@ -548,6 +549,7 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 		},
 		OnQuit: quitApp,
 	})
+	sh.OnNewLabel = app.Menu.ItemByID("new-item").SetLabel
 
 	if opts.VDPSet {
 		gate := vdp.NewGate(sh, opts.HomeDir)

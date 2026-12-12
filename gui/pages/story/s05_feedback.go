@@ -332,6 +332,7 @@ func stories05Feedback() []StorySpec {
 				design.EmptyCard(FixtureTitle(d), FixtureSubtitle(d), "New Issue", "C", func() {}, p)
 			},
 		},
+		issueListStates(),
 		{
 			ID: "status-mark", Title: "Issue Status Mark", Group: GroupFeedback, Ring: 2,
 			GoPath: "gui/components/blocks.IssueStatusMark",
@@ -356,6 +357,52 @@ func stories05Feedback() []StorySpec {
 					}
 				})
 			},
+		},
+	}
+}
+
+func issueListStates() StorySpec {
+	state := func(k *Knobs) *myui.Signal[string] {
+		return k.Enum("state", "List state", "empty", "empty", "error", "waiting", "long title")
+	}
+	return StorySpec{
+		ID: "issue-list-states", Title: "Issue List States", Group: GroupFeedback, Ring: 0,
+		GoPath: "gui/design.EmptyCard · NoticeStrip · Spinner · Ellipsis",
+		Status: StatusReady, Summary: "Switch list states, retry a failed load or expand a long title at narrow widths.",
+		Keywords: []string{"空状态", "错误", "重试", "等待", "极长文案", "empty", "error", "waiting", "overflow"},
+		Snippet:  "design.NoticeStrip(\"warn\", \"Could not load issues.\", \"Retry\", design.TagToneBad, retry, p)",
+		Knobs:    func(k *Knobs) { state(k) },
+		Render: func(p design.Palette, k *Knobs, _ Dataset) {
+			current := state(k)
+			myui.Dynamic(func() {
+				switch current.Get() {
+				case "empty":
+					design.EmptyCard("No issues yet", "Create an issue to track work here.", "New issue", "", func() { current.Set("long title") }, p)
+				case "error":
+					design.NoticeStrip("warn", "Could not load issues.", "Retry", design.TagToneBad, func() { current.Set("waiting") }, p)
+				case "waiting":
+					myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(8)).Children(func() {
+						design.Spinner(16, p.Water)
+						design.Text("Loading issues…", design.RoleMuted, p, style.Grow(1), style.MinWidth(0))
+						design.ActionButton("Cancel", design.ButtonSecondary, p).Style(style.NoShrink(true)).OnClick(func() { current.Set("empty") })
+					})
+				case "long title":
+					full := myui.NewSignal(false)
+					title := FixtureTitle(DataWorstCase)
+					myui.Dynamic(func() {
+						expanded := full.Get()
+						myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Start), style.Gap(8)).Children(func() {
+							if expanded {
+								design.Text(title, design.RoleHeading, p, style.Grow(1), style.MinWidth(0))
+								design.ActionButton("Collapse", design.ButtonSecondary, p).Style(style.NoShrink(true)).OnClick(func() { full.Set(false) })
+								return
+							}
+							design.Ellipsis(title, design.RoleHeading, p, style.Grow(1), style.MinWidth(0))
+							design.ActionButton("Expand", design.ButtonSecondary, p).Style(style.NoShrink(true)).OnClick(func() { full.Set(true) })
+						})
+					})
+				}
+			})
 		},
 	}
 }

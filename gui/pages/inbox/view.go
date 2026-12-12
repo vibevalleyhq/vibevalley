@@ -4,6 +4,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"strconv"
+	"vibevalley.dev/vibevalley/gui/components/blocks"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -173,6 +174,10 @@ func (pg *Page) Render(s *shell.Shell) {
 func (pg *Page) renderVoiceCallStatusBar(s *shell.Shell, p design.Palette, inbox *protocol.InboxSlice) {
 	voiceSnap := s.Voice.Snapshot()
 	live := voiceSnap.Active || inbox.Call == protocol.CallStateLive
+	if !live && (inbox.Call == protocol.CallStateIdle || inbox.Call == "") {
+		design.ActionButtonWithIcon("call", locales.InboxStartCall(), design.ButtonGhost, p).Label("Start Call").OnClick(func() { s.Voice.StartCall("voice-inbox"); s.Bump() })
+		return
+	}
 	dotColor := p.Idle
 	statusLabel := locales.InboxVoiceCallStandby()
 	bg := p.Well
@@ -297,15 +302,11 @@ func (pg *Page) renderItemRow(s *shell.Shell, p design.Palette, item protocol.In
 	if body == "" {
 		body = item.Text
 	}
-	label := inboxKindLabel(s, item.Kind, item.Words.Label)
+	label := blocks.InboxKindLabel(item.Kind, item.Words.Label)
 
-	dotCol := p.Wheat
+	dotCol := p.Accent
 	if read {
 		dotCol = p.LineStrong
-	} else if item.Kind == protocol.InboxKindFix || item.Kind == protocol.InboxKindConflict {
-		dotCol = p.Berry
-	} else if item.Kind == protocol.InboxKindMention {
-		dotCol = p.Accent
 	}
 
 	focused := pg.FocusedID() == item.Id
@@ -347,7 +348,7 @@ func (pg *Page) renderItemRow(s *shell.Shell, p design.Palette, item protocol.In
 					Children(func() {
 						myui.Column().Style(style.Gap(3), style.Width(style.Percent(100))).Children(func() {
 							myui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
-								design.Tag(label, inboxKindTone(item.Kind), p)
+								design.Tag(label, blocks.InboxKindTone(item.Kind), p)
 								if item.Who != "" {
 									design.Text(item.Who, design.RoleBody, p, style.SingleLine(true))
 								}
@@ -399,28 +400,44 @@ func (pg *Page) renderShortcutHints(s *shell.Shell, p design.Palette) {
 }
 
 func (pg *Page) renderInlineReplyBar(s *shell.Shell, p design.Palette, item protocol.InboxItem) {
-	ux := pg.ux
-	itemCopy := item
+	pg.mu.RLock()
+	reply := pg.ux.replies[item.Id]
+	if reply == nil {
+		pg.mu.RUnlock()
+		return
+	}
+	draft, busy, problem := reply.draft, reply.sending, reply.problem
+	pg.mu.RUnlock()
+	label := uxText(s, "发送", "Send")
+	if busy {
+		label = uxText(s, "发送中…", "Sending…")
+	} else if problem != "" {
+		label = uxText(s, "重试", "Retry")
+	}
 	placeholder := uxText(s, "输入回复内容，回车发送…", "Write a quick reply, Enter to send...")
 	if item.Target.Kind == protocol.InboxTargetKindChat && item.Target.Chat != nil {
-		placeholder = uxText(s, "回复 #"+item.Target.Chat.Channel+"，回车即发送并已读…", "Reply in #"+item.Target.Chat.Channel+" (Enter to send)...")
+		placeholder = uxText(s, "回复 #"+item.Target.Chat.Channel+"，回车发送…", "Reply in #"+item.Target.Chat.Channel+" (Enter to send)...")
 	}
-	submit := func() { pg.SendInlineReply(s, itemCopy, ux.replyDraft.Peek()) }
+	submit := func() { pg.SendInlineReply(s, item, draft.Peek()) }
 	myui.Row().
 		Label("inbox-inline-reply-"+item.Id).
 		Style(style.Width(style.Percent(100)), style.Padding(8, 16, 10, 56), style.Gap(8), style.Align(style.Center), style.Background(p.Side)).
 		Children(func() {
-			in := myui.TextInput(ux.replyDraft)
+			in := myui.TextInput(draft)
+			in.Disabled(busy)
 			in.Label("inbox-reply-input-" + item.Id)
 			in.Placeholder(placeholder)
 			in.Style(style.Grow(1), style.Height(28), style.FontSize(12))
 			in.AutoFocus(myui.FocusOptions{PreventScroll: true})
 			in.OnSubmit(submit)
-			design.ActionButtonWithIcon("send", uxText(s, "发送", "Send"), design.ButtonPrimary, p).
-				Label("inbox-reply-send-" + item.Id).OnClick(submit)
+			design.ActionButtonWithIcon("send", label, design.ButtonPrimary, p).
+				Label("inbox-reply-send-" + item.Id).Disabled(busy).OnClick(submit)
 			design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).
-				Label("inbox-reply-cancel-" + item.Id).OnClick(func() { pg.ToggleInlineReply(s, itemCopy.Id) })
+				Label("inbox-reply-cancel-" + item.Id).Disabled(busy).OnClick(func() { pg.ToggleInlineReply(s, item.Id) })
 		})
+	if problem != "" {
+		design.Text(problem, design.RoleMuted, p, style.TextColor(p.Berry), style.Padding(0, 16, 8, 56))
+	}
 }
 
 // ── Dashboard Overview UX (#022 Progressive Disclosure & #094 Work-State Awareness) ─

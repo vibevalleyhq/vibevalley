@@ -109,7 +109,7 @@ func sheetDrawer(p design.Palette, props IssueSheetProps) {
 		})
 	title := props.DrawerTitle
 	if title == "" {
-		title = "Properties"
+		title = locales.BoardProperties()
 	}
 	myui.Column().
 		Label("issue-inspector").
@@ -155,7 +155,7 @@ type IssueParentCrumb struct {
 // Label is the crumb text: "#12 Title", or a generic word when the parent is not resolved yet.
 func (c IssueParentCrumb) Label() string {
 	if c.Number <= 0 {
-		return "Parent"
+		return locales.BoardParentIssue()
 	}
 	return strings.TrimSpace(fmt.Sprintf("#%d %s", c.Number, c.Title))
 }
@@ -192,10 +192,10 @@ func IssueMoreMenu(p design.Palette, props IssueMoreMenuProps) {
 
 	menu.Popup(200, func() {
 		if props.OnExpand != nil {
-			menu.Item("enlarge", "Expand", "", false, props.OnExpand).Label("issue-peek-expand")
+			menu.Item("enlarge", locales.BoardExpandIssue(), "", false, props.OnExpand).Label("issue-peek-expand")
 		}
 		if props.OnOpenBodyNote != nil {
-			menu.Item("notes", "Open body note", "", false, props.OnOpenBodyNote).Label("issue-open-body-note")
+			menu.Item("notes", locales.BoardOpenBodyNote(), "", false, props.OnOpenBodyNote).Label("issue-open-body-note")
 		}
 		if props.OnOpenTrajectory != nil {
 			menu.Item("log", locales.ProjectsOpenTrajectory(), "", false, props.OnOpenTrajectory).Label("issue-open-trajectory")
@@ -268,6 +268,7 @@ func issueDangerDialog(p design.Palette, asking *myui.Signal[bool], d *IssueDang
 
 // IssueTopBarProps configures the Issue page top bar.
 type IssueTopBarProps struct {
+	BackLabel   string
 	Number      int64
 	StatusKey   string // status key for StatusMark
 	StatusLabel string
@@ -304,7 +305,13 @@ func IssueTopBar(p design.Palette, props IssueTopBarProps) {
 		).
 		Children(func() {
 			if props.OnBack != nil {
-				design.IconButton("back", locales.CommonClose(), false, p).Label("issue-back").OnClick(props.OnBack)
+				// Keyboard entry focuses this first control. Keep its label visible
+				// so a tooltip cannot consume the first Escape meant for the sheet.
+				label := props.BackLabel
+				if label == "" {
+					label = locales.BoardCloseIssueDetail()
+				}
+				design.ActionButtonWithIcon("back", label, design.ButtonGhost, p).OnClick(props.OnBack)
 			}
 			if c := props.Parent; c != nil {
 				crumb := *c
@@ -349,10 +356,10 @@ func IssueTopBar(p design.Palette, props IssueTopBarProps) {
 				if expLbl == "" {
 					expLbl = "issue-expand"
 				}
-				design.IconButton("enlarge", "Expand", false, p).Label(expLbl).OnClick(props.OnExpand)
+				design.IconButton("enlarge", locales.BoardExpandIssue(), false, p).Label(expLbl).OnClick(props.OnExpand)
 			}
 			if props.ShowInspectorToggle {
-				design.IconToggleButton("sidebarRight", 14, "Properties", props.InspectorVisible, p).Label("issue-inspector-toggle").OnClick(func() {
+				design.IconToggleButton("sidebarRight", 14, locales.BoardProperties(), props.InspectorVisible, p).Label("issue-inspector-toggle").OnClick(func() {
 					if props.OnToggleInspector != nil {
 						props.OnToggleInspector()
 					}
@@ -499,7 +506,7 @@ func IssueClosedBanner(p design.Palette, props IssueClosedBannerProps) {
 	}
 	note := props.Note
 	if note == "" {
-		note = "Closed — read only"
+		note = locales.BoardClosedReadOnly()
 	}
 	padRight := float32(12)
 	if props.Right != nil {
@@ -573,7 +580,7 @@ func SheetLabel(p design.Palette, text string, first, divider bool) {
 	default:
 		attrs = append(attrs, style.MarginTop(16))
 	}
-	myui.Row().Label("sheet-label-"+text).Style(attrs...).Children(func() {
+	myui.Row().Label("sheet-label-" + text).Style(attrs...).Children(func() {
 		design.Text(text, design.RoleCaption, p, style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
 	})
 }
@@ -583,7 +590,12 @@ func SheetMore(p design.Palette, body func()) {
 	open := myui.NewSignal(false)
 	myui.Column().Style(style.Width(style.Percent(100)), style.MarginTop(8)).Children(func() {
 		myui.ButtonBase().
-			Label("sheet-more").
+			Key("sheet-more").Label(func() string {
+			if open.Get() {
+				return locales.WebBaseRichLess()
+			}
+			return locales.RailMore()
+		}).
 			Style(style.AlignSelf(style.Start), style.PaddingX(6), style.PaddingY(4), style.Gap(6), style.Align(style.Center), style.Radius(design.DefaultRadii.MD), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
 			OnClick(func() { open.Set(!open.Peek()) }).
 			Children(func() {
@@ -594,9 +606,9 @@ func SheetMore(p design.Palette, body func()) {
 				})
 				myui.Text(func() string {
 					if open.Get() {
-						return "Less"
+						return locales.WebBaseRichLess()
 					}
-					return "More"
+					return locales.RailMore()
 				}).Style(design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
 			})
 		myui.Show(open, func() {

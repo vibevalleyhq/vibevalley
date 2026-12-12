@@ -200,7 +200,7 @@ func (pg *Page) renderRunHeaderCard(
 						design.ActionButton("Open Issue", design.ButtonGhost, p).
 							Label("sessions-action-open-issue").
 							OnClick(func() {
-								s.Navigate(string(shell.RouteBoard) + "/" + issueID)
+								s.OpenTarget(shell.RouteBoard, issueID)
 							})
 					}
 					design.ActionButtonWithIcon("terminal", "Open Terminal", design.ButtonGhost, p).

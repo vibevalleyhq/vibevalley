@@ -9,9 +9,9 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/widgets"
+	"vibevalley.dev/vibevalley/locales"
 	"vibevalley.dev/vibevalley/pkg/chart"
 	"vibevalley.dev/vibevalley/pkg/motion"
-	"vibevalley.dev/vibevalley/locales"
 )
 
 func renderNotesMarkdownPane(p design.Palette, s *shell.Shell, st *Page, source string) {
@@ -52,19 +52,7 @@ func renderNotesMarkdownPane(p design.Palette, s *shell.Shell, st *Page, source 
 							st.selectAndLoadNoteRPC(s, *target)
 						}
 					}
-					props.OnIssuePress = func(ev rich.VvIssuePressEvent) {
-						if ev.Number > 0 && s != nil && s.Bridge != nil && st.OnSelectIssue != nil {
-							if brd := s.Bridge.Board(); brd != nil {
-								for _, iss := range brd.Issues {
-									if iss.Number == int64(ev.Number) {
-										st.OnSelectIssue(iss.Id)
-										s.Navigate(string(shell.RouteBoard))
-										return
-									}
-								}
-							}
-						}
-					}
+					props.OnIssuePress = func(ev rich.VvIssuePressEvent) { s.OpenIssueNumber(ev.Number) }
 				}
 				rich.RenderMarkdown(p, props)
 			})

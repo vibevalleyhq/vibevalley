@@ -9,6 +9,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 func newTestWorkbench(t *testing.T) (*shell.Shell, *desktop.Workbench, *myui.Tester) {
@@ -92,8 +93,8 @@ func TestSessionsFarmSettingsDevToolsAndSplitPane(t *testing.T) {
 	if err := tester.Click("Dusk"); err != nil {
 		t.Fatalf("click Dusk sky toggle: %v", err)
 	}
-	if err := tester.Click("Tend First Plot"); err != nil {
-		t.Fatalf("click Tend First Plot: %v", err)
+	if err := tester.Click(locales.FarmShop()); err != nil {
+		t.Fatalf("click Farm shop: %v", err)
 	}
 	tester.Frame()
 

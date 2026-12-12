@@ -238,38 +238,10 @@ func IssueCard(p design.Palette, props IssueCardProps) {
 					})
 					if hasAgent || hasOwner || props.ShowStartInProjects {
 						myui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(4)).Children(func() {
-							if props.ShowStartInProjects {
-								myui.ButtonBase().
-									Label("card-start-projects-"+props.ID).
-									Tooltip(props.StartTooltip).
-									Style(
-										style.Direction(style.Horizontal),
-										style.Height(20),
-										style.PaddingX(6),
-										style.Gap(3),
-										style.Align(style.Center),
-										style.Radius(design.DefaultRadii.SM),
-										style.Background(p.Side),
-										style.BorderWidth(1),
-										style.BorderColor(p.Line),
-										style.Hover(style.Background(p.Selected), style.BorderColor(p.Accent)),
-										style.Cursor(style.CursorPointer),
-									).
-									OnClick(func() {
-										if props.OnStartInProjects != nil {
-											props.OnStartInProjects()
-										}
-									}).
-									Children(func() {
-										design.Icon("play", 9, p.Accent)
-										myui.Text(props.StartLabel).Style(
-											design.FontSans(),
-											style.FontSize(10),
-											style.FontWeight(design.FontWeightRegular),
-											style.TextColor(p.Ink),
-											style.SingleLine(true),
-										)
-									})
+							if props.ShowStartInProjects && props.OnStartInProjects != nil {
+								design.IconButton("chat", props.StartLabel, false, p).
+									Key("card-start-projects-" + props.ID).
+									OnClick(props.OnStartInProjects)
 							}
 							if hasOwner {
 								design.AgentAvatar(props.OwnerID, props.OwnerKind, 16, p)

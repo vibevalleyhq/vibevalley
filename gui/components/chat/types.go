@@ -199,6 +199,7 @@ type BoardToken struct {
 type ToolPreviewKind string
 
 const (
+	ToolPreviewControl  ToolPreviewKind = "control"
 	ToolPreviewBash     ToolPreviewKind = "bash"
 	ToolPreviewRead     ToolPreviewKind = "read"
 	ToolPreviewEdit     ToolPreviewKind = "edit"
@@ -320,6 +321,7 @@ type AttachmentView struct {
 
 // OptimisticMessage is an in-flight or failed optimistic user message bubble.
 type OptimisticMessage struct {
+	Unconfirmed bool
 	LocalID     string
 	SessionID   string
 	Text        string

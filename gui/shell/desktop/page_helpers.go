@@ -86,7 +86,7 @@ func (s *Shell) TrackSlices(mask protocol.SliceMask) {
 }
 
 func (s *Shell) handleEscapeKey(ev myui.KeyEvent) bool {
-	if ev.Mods == 0 && ev.Key == myui.KeyEscape && s.Env.Layers.HandleEscape() {
+	if ev.Mods == 0 && ev.Key == myui.KeyEscape && (s.Env.Layers.HandleEscape() || s.closeComputerDetails()) {
 		s.BumpChrome()
 		return true
 	}
@@ -168,8 +168,7 @@ func (s *Shell) RunRPCAsync(
 	})
 }
 
-// OpenIslandTarget focuses the main window (dispatching onto the UI main thread when called
-// from the background island stdout reader goroutine) and navigates to the clicked Dynamic Island target.
+// OpenIslandTarget dispatches island events to the UI thread. A stop bypasses navigation and focus.
 func (s *Shell) OpenIslandTarget(issueID string) {
 	if s == nil {
 		return
@@ -184,10 +183,18 @@ func (s *Shell) OpenIslandTarget(issueID string) {
 }
 
 func (s *Shell) openIslandTargetOnMain(id string) {
+	if id == island.ComputerStop {
+		s.requestComputerAction("trip")
+		return
+	}
 	if s.Host != nil {
 		s.Host.FocusMainWindow()
 	}
 	target := s.resolveIslandClickTarget(id)
+	if target.Kind == island.IslandTargetComputerDetails {
+		s.showComputerDetails(id == island.ComputerResume)
+		return
+	}
 	if s.OnOpenIslandTarget != nil {
 		s.OnOpenIslandTarget(target)
 		return
@@ -211,10 +218,8 @@ func (s *Shell) openIslandTargetOnMain(id string) {
 
 func (s *Shell) resolveIslandClickTarget(id string) island.IslandClickTarget {
 	switch id {
-	case "computer:stop":
-		return island.IslandClickTarget{Kind: island.IslandTargetComputerStop}
-	case "computer:resume":
-		return island.IslandClickTarget{Kind: island.IslandTargetComputerResume}
+	case island.ComputerDetails, island.ComputerResume:
+		return island.IslandClickTarget{Kind: island.IslandTargetComputerDetails}
 	case "inbox", "voice:active":
 		return island.IslandClickTarget{Kind: island.IslandTargetInbox}
 	}
@@ -253,13 +258,14 @@ func (s *Shell) SyncIsland() island.GlancePulse {
 	s.mu.RLock()
 	isEn := s.Locale == protocol.LocaleEn
 	s.mu.RUnlock()
+	inbox, panel, connected := s.computerSnapshot()
 	glance, targets := island.BuildGlanceAndTargetsFromSlices(
 		s.Bridge.Board(),
 		s.Bridge.Sessions(),
-		s.Bridge.Inbox(),
+		inbox,
 		s.Voice != nil && s.Voice.Snapshot().Active,
 		s.Island.Settings(),
-		isEn,
+		isEn, panel.presentation(inbox, connected),
 	)
 	s.Island.RecordTargets(targets)
 	return s.Island.ApplyGlance(glance)

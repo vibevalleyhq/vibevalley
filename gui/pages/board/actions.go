@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -111,65 +110,6 @@ func (pg *Page) DispatchIssueToAgent(s *shell.Shell, iss protocol.Issue) {
 		return
 	}
 	pg.MoveIssueStatus(s, iss.Id, protocol.IssueStatusInProgress)
-	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	ex.statusNotice = locales.BoardDispatchedToCodingAgent()
-	pg.extraMu.Unlock()
-	s.Bump()
-}
-
-// AcceptReviewIssue approves an in_review issue via issue.review (pass=true) -> done.
-func (pg *Page) AcceptReviewIssue(s *shell.Shell, iss protocol.Issue) {
-	if s == nil || iss.Id == "" {
-		return
-	}
-	if s.Bridge != nil {
-		_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueReview.Op(), protocol.IssueReviewInput{
-			Id:   string(iss.Id),
-			Pass: true,
-		})
-		if err != nil {
-			pg.MoveIssueStatus(s, iss.Id, protocol.IssueStatusDone)
-		}
-	}
-	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	ex.localComments[iss.Id] = append(ex.localComments[iss.Id], boardCommentItem{
-		Author: locales.BoardAccepted(),
-		Text:   locales.BoardAcceptedDeliveryAndMoved(),
-		At:     time.Now(),
-	})
-	delete(ex.timelineByIssue, iss.Id)
-	ex.statusNotice = locales.BoardIssueAccepted()
-	pg.extraMu.Unlock()
-	pg.ensureBoardIssueDetailsLoaded(s, iss.Id)
-	ex.bumpModalMeta(s)
-}
-
-// RequestChangesOnIssue returns an in_review issue to in_progress via issue.review (pass=false) and posts feedback.
-func (pg *Page) RequestChangesOnIssue(s *shell.Shell, iss protocol.Issue, reason string) {
-	if s == nil || iss.Id == "" {
-		return
-	}
-	trimmed := strings.TrimSpace(reason)
-	if trimmed == "" {
-		trimmed = locales.BoardPleaseAddressReviewFeedback()
-	}
-	if s.Bridge != nil {
-		findings := []string{trimmed}
-		_, _ = s.Bridge.Call(context.Background(), protocol.EndpointIssueReview.Op(), protocol.IssueReviewInput{
-			Id:       string(iss.Id),
-			Pass:     false,
-			Findings: &findings,
-		})
-	}
-	_ = pg.CommentOnBoardIssue(s, iss.Id, trimmed)
-	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	delete(ex.timelineByIssue, iss.Id)
-	pg.extraMu.Unlock()
-	pg.ensureBoardIssueDetailsLoaded(s, iss.Id)
-	ex.bumpModalMeta(s)
 }
 
 // SelectIssue selects an issue on the Board, populates edit buffers, resets modal scroll, and loads details/comments.
@@ -178,6 +118,7 @@ func (pg *Page) SelectIssue(s *shell.Shell, issID protocol.IssueId) {
 	prevID := pg.SelectedIssueID
 	pg.SelectedIssueID = issID
 	pg.mu.Unlock()
+	s.RecordSelection(shell.RouteBoard, string(issID))
 	ex := pg.ensureExtra()
 	pg.extraMu.Lock()
 	ex.splitOpen = false
@@ -232,53 +173,7 @@ func (pg *Page) CreateBoardIssue(s *shell.Shell, title, desc, repo string, prio 
 
 // CreateBoardIssueWithContext creates an issue inheriting active RepoFilter and lane status (#091).
 func (pg *Page) CreateBoardIssueWithContext(s *shell.Shell, title, desc, repo string, status protocol.IssueStatus, prio protocol.Priority) error {
-	if s == nil || s.Bridge == nil {
-		return nil
-	}
-	title = strings.TrimSpace(title)
-	if title == "" {
-		return nil
-	}
-	if strings.TrimSpace(repo) == "" {
-		pg.mu.RLock()
-		repo = pg.RepoFilter
-		pg.mu.RUnlock()
-	}
-	if status == "" {
-		status = pg.currentCreateStatus()
-	}
-	seq := pg.nextSeq()
-	reqKey := fmt.Sprintf("board:create:%d", seq)
-	req := protocol.IssueRequest{Title: title, Priority: &prio, RequestKey: &reqKey}
-	if d := strings.TrimSpace(desc); d != "" {
-		req.Description = &d
-	}
-	if r := strings.TrimSpace(repo); r != "" {
-		req.Repo = &r
-	}
-	type createdIssueResp struct {
-		Id     protocol.IssueId     `json:"id"`
-		Status protocol.IssueStatus `json:"status"`
-	}
-	created, err := shell.CallRPC[createdIssueResp](context.Background(), s, protocol.EndpointIssueCreate, req)
-	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	if err != nil {
-		ex.statusNotice = locales.BoardCreateFailed() + err.Error()
-	} else {
-		ex.createOpen = false
-		ex.statusNotice = locales.BoardIssueCreated()
-	}
-	pg.extraMu.Unlock()
-	if err == nil {
-		ex.createTitle.Set("")
-		ex.createDesc.Set("")
-	}
-	if err == nil && status != "" && status != protocol.IssueStatusBacklog && created.Id != "" && created.Status != status {
-		pg.moveIssueOptimistic(s, created.Id, created.Status, status, "", false)
-	}
-	s.Bump()
-	return err
+	return pg.CreateRichBoardIssue(s, RichIssueDraft{Title: title, Description: desc, Repo: repo, Status: status, Priority: prio})
 }
 
 // UpdateBoardIssue dispatches issue.update with edited title, description, and priority.
@@ -418,14 +313,7 @@ func (pg *Page) triggerNewIssue(s *shell.Shell) {
 	if s == nil {
 		return
 	}
-	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	ex.createOpen = !ex.createOpen
-	pg.extraMu.Unlock()
-	if s.Toasts != nil {
-		s.Toasts.Push(time.Now(), locales.BoardNewIssue(), locales.BoardNewIssueComposerReady(), design.TagToneInfo, 2500*time.Millisecond)
-	}
-	ex.bumpChrome(s)
+	pg.TriggerNewIssueInLane(s, "")
 }
 
 // TriggerNewIssueInLane opens the create bar inheriting current RepoFilter and target lane Status (#091).
@@ -447,6 +335,7 @@ func (pg *Page) TriggerNewIssueInLane(s *shell.Shell, status protocol.IssueStatu
 	pg.extraMu.Lock()
 	ux := ensureBoardUXLocked(ex)
 	ux.createStatus = status
+	ensureBoardExtLocked(ex).richCreate.Status = status
 	ex.createOpen = true
 	pg.extraMu.Unlock()
 	ex.bumpChrome(s)
@@ -550,11 +439,7 @@ func (pg *Page) OpenOrCreateIssueBodyNote(s *shell.Shell, iss protocol.Issue) er
 		}
 	}
 	if targetID != "" {
-		pg.mu.Lock()
-		pg.SelectedIssueID = ""
-		pg.mu.Unlock()
-		ex.bumpModal(s)
-		s.Navigate("/notes/" + targetID)
+		s.OpenTarget(shell.RouteNotes, targetID)
 	}
 	return nil
 }

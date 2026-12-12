@@ -13,8 +13,8 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/pkg/vfs"
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/vfs"
 )
 
 func (pg *Page) refreshRepoDiskState(repo *RepoEntry) {
@@ -385,7 +385,9 @@ func (pg *Page) mountRepoPath(s *shell.Shell, rawPath string) {
 	}
 	entry := BuildRepoEntry(name, clean, nil, sessions)
 	pg.mu.Lock()
-	pg.Repos = append(pg.Repos, entry)
+	if !pg.attachRepositoryLocked(entry) {
+		pg.Repos = append(pg.Repos, entry)
+	}
 	pg.ActiveRepoID = entry.ID
 	pg.ExpandedRepos[entry.ID] = true
 	pg.MountFormOpen = false
@@ -397,7 +399,7 @@ func (pg *Page) mountRepoPath(s *shell.Shell, rawPath string) {
 	pg.bump(s)
 }
 
-func (pg *Page) openWorkspaceSessionRPC(s *shell.Shell, repo *RepoEntry, existingID string) string {
+func (pg *Page) openWorkspaceSessionRPC(s *shell.Shell, repo *RepoEntry, expectedKey string) string {
 	if repo == nil {
 		return ""
 	}
@@ -406,13 +408,12 @@ func (pg *Page) openWorkspaceSessionRPC(s *shell.Shell, repo *RepoEntry, existin
 		curDraft = pg.ChatDraft.Peek()
 	}
 	pg.mu.Lock()
-	pg.saveActiveSessionUILocked(curDraft)
-	pendingKey := ""
-	if pg.ActiveRepoID == repo.ID {
-		if sw := repo.Layout.ActiveSessionPtr(); sw != nil && sw.SessionID() == "" {
-			pendingKey = pg.sessionKeyForRepoSessionLocked(repo, "")
-		}
+	if pg.activeSessionKeyLocked() != expectedKey || pg.activeRepoLocked() != repo {
+		pg.mu.Unlock()
+		return ""
 	}
+	pg.saveActiveSessionUILocked(curDraft)
+	pendingKey := expectedKey
 	rt := pg.ActiveRuntime
 	model := pg.ActiveModel
 	effort := pg.ActiveEffort
@@ -474,10 +475,6 @@ func (pg *Page) openWorkspaceSessionRPC(s *shell.Shell, repo *RepoEntry, existin
 	if effort != "" {
 		req.Effort = new(effort)
 	}
-	if existingID != "" {
-		req.SessionId = new(existingID)
-	}
-
 	var openedID string
 	var openedTitle string
 	var openedSW *protocol.SessionWorkspace
@@ -494,15 +491,18 @@ func (pg *Page) openWorkspaceSessionRPC(s *shell.Shell, repo *RepoEntry, existin
 	}
 
 	pg.mu.Lock()
-	if openedID == "" {
-		if existingID != "" {
-			openedID = existingID
-		} else {
-			seq := pg.NextSessionSeq
-			pg.NextSessionSeq++
-			openedID = fmt.Sprintf("ws-%s-%d", sanitizeProjectSlug(repo.Name), seq)
-		}
+	// A different workspace or tab may have become active while the RPC was in flight.
+	if pg.activeSessionKeyLocked() != expectedKey || pg.activeRepoLocked() != repo {
+		pg.mu.Unlock()
+		return ""
 	}
+	if strings.TrimSpace(openedID) == "" {
+		pg.SessionStatusNotice = locales.ProjectSessionNotOpened()
+		pg.mu.Unlock()
+		pg.bump(s)
+		return ""
+	}
+	pg.saveActiveSessionUILocked(pg.ChatDraft.Peek())
 	if openedTitle == "" {
 		if rt == "antigravity" || rt == "agy" {
 			openedTitle = "Antigravity"
@@ -510,15 +510,13 @@ func (pg *Page) openWorkspaceSessionRPC(s *shell.Shell, repo *RepoEntry, existin
 			openedTitle = fmt.Sprintf("%s · %s", rt, repo.Name)
 		}
 	}
-	if openedSW != nil && openedSW.Session.Runtime != "" {
+	if openedSW.Session.Runtime != "" {
 		rt = openedSW.Session.Runtime
 	}
 	if pendingKey != "" {
 		pg.migratePendingSessionUILocked(pendingKey, openedID)
-		for i := len(repo.Layout.Sessions) - 1; i >= 0; i-- {
-			if repo.Layout.Sessions[i].SessionID() == "" {
-				repo.Layout.CloseTab(repo.Layout.Sessions[i].Chat.ID)
-			}
+		if tab := repo.Layout.ActiveSessionPtr(); tab != nil && tab.SessionID() == "" {
+			repo.Layout.CloseTab(tab.Chat.ID)
 		}
 	}
 	tCopy := openedTitle
@@ -533,24 +531,14 @@ func (pg *Page) openWorkspaceSessionRPC(s *shell.Shell, repo *RepoEntry, existin
 	if rt != "" {
 		ui.ActiveRuntime = rt
 	}
-	if openedSW != nil {
-		if openedSW.Model != nil && *openedSW.Model != "" {
-			ui.ActiveModel = *openedSW.Model
-		}
-		if openedSW.Effort != nil && *openedSW.Effort != "" {
-			ui.ActiveEffort = *openedSW.Effort
-		}
-		if openedSW.PermissionMode != "" {
-			ui.ActivePermissionMode = openedSW.PermissionMode
-		}
-	} else {
-		if model != "" {
-			ui.ActiveModel = model
-		}
-		if effort != "" {
-			ui.ActiveEffort = effort
-		}
-		ui.ActivePermissionMode = permMode
+	if openedSW.Model != nil && *openedSW.Model != "" {
+		ui.ActiveModel = *openedSW.Model
+	}
+	if openedSW.Effort != nil && *openedSW.Effort != "" {
+		ui.ActiveEffort = *openedSW.Effort
+	}
+	if openedSW.PermissionMode != "" {
+		ui.ActivePermissionMode = openedSW.PermissionMode
 	}
 	pg.ActiveRepoID = repo.ID
 	pg.SessionStatusNotice = ""

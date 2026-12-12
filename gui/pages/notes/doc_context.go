@@ -79,23 +79,23 @@ func (st *Page) buildDocContext(
 	}
 
 	return &bizblock.DocContext{
-		NoteID:           noteID,
-		DocTitle:         activeEntry.Title,
-		Blocks:           blocks,
-		Embedded:         true,
-		KeepTitleBlock:   true,
-		EditingBlockID:   editingBlockID,
-		EditDraft:        st.EditDraft,
-		InitialCaret:     initialCaret,
+		NoteID:         noteID,
+		DocTitle:       activeEntry.Title,
+		Blocks:         blocks,
+		Embedded:       true,
+		KeepTitleBlock: true,
+		EditingBlockID: editingBlockID,
+		EditDraft:      st.EditDraft,
+		InitialCaret:   initialCaret,
 		IsActiveEditing: func(blockID string) bool {
 			st.mu.Lock()
 			defer st.mu.Unlock()
 			return st.EditingBlockID == blockID
 		},
-		SelectedBlockIDs: selCopy,
-		DraggingBlockID:  dragID,
-		DropTargetID:     dropTargetID,
-		DropTargetEdge:   dropEdge,
+		SelectedBlockIDs:   selCopy,
+		DraggingBlockID:    dragID,
+		DropTargetID:       dropTargetID,
+		DropTargetEdge:     dropEdge,
 		Notes:              noteCandidates,
 		Issues:             issues,
 		Presences:          presences,
@@ -311,20 +311,7 @@ func (st *Page) buildDocContext(
 				st.selectAndLoadNoteRPC(s, *target)
 			}
 		},
-		OnNavigateIssue: func(issueNumber uint32) {
-			if s == nil || s.Bridge == nil || st.OnSelectIssue == nil {
-				return
-			}
-			if brd := s.Bridge.Board(); brd != nil {
-				for _, iss := range brd.Issues {
-					if uint32(iss.Number) == issueNumber {
-						st.OnSelectIssue(iss.Id)
-						s.Navigate(string(shell.RouteBoard))
-						return
-					}
-				}
-			}
-		},
+		OnNavigateIssue: s.OpenIssueNumber,
 		OnNavigateBlock: func(blockID string) {
 			st.mu.Lock()
 			st.ActiveOutline = blockID

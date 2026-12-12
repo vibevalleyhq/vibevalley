@@ -104,16 +104,33 @@ func (pg *Page) RenderQuickSwitcher(s *shell.Shell, p design.Palette, channels [
 		if channels != nil || sessions != nil {
 			return channels, sessions
 		}
-		snap := pg.snapshotChannelView(s)
-		return snap.Channels, snap.Sessions
+		if s.Bridge == nil {
+			return nil, nil
+		}
+		var chs []protocol.Channel
+		var sess []protocol.SessionView
+		if c := s.Bridge.Collab(); c != nil && c.Chat != nil {
+			chs = c.Chat.Channels
+		}
+		if ss := s.Bridge.Sessions(); ss != nil {
+			sess = ss.Sessions
+		}
+		return chs, sess
 	}
 
 	pickTarget := func(cur QuickSwitchTarget) {
 		pg.OpenQuickSwitcher(s, false)
-		if cur.Kind == "profile" {
-			_ = pg.OpenDirectChannel(s, cur.AgentID)
-		} else {
-			pg.switchSelectedChannel(s, cur.ID)
+		switch cur.Kind {
+		case "profile":
+			pg.OpenDirectChannel(s, cur.AgentID)
+		case "workspace":
+			if pg.OnContinueSession == nil || !pg.OnContinueSession(s, cur.ID) {
+				s.NotifyInfo(locales.ChannelsQuickSwitcherJ(), uxSwitchLabel(s, "请先打开对应项目", "Open the associated project first"))
+			}
+		case "session":
+			s.OpenTarget(shell.RouteSessions, cur.ID)
+		default:
+			s.OpenTarget(shell.RouteChannels, cur.ID)
 		}
 	}
 	recentIDs := func() []string {
@@ -135,6 +152,8 @@ func (pg *Page) RenderQuickSwitcher(s *shell.Shell, p design.Palette, channels [
 				Label("channel-quick-switcher").
 				Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Gap(10)).
 				Children(func() {
+					selected := myui.NewSignal(0)
+					myui.Watch(ex.quickSwitchQuery.Get, func(_, _ string) { selected.Set(0) })
 					inp := myui.TextInput(ex.quickSwitchQuery)
 					inp.Placeholder(locales.ChannelsTypeAChannelThread())
 					inp.AutoFocus()
@@ -146,31 +165,20 @@ func (pg *Page) RenderQuickSwitcher(s *shell.Shell, p design.Palette, channels [
 						case myui.KeyEscape:
 							pg.OpenQuickSwitcher(s, false)
 							return true
-						case myui.KeyDown:
+						case myui.KeyDown, myui.KeyUp:
 							if limit > 0 {
-								pg.extraMu.Lock()
-								ex.quickSwitchIdx = (ex.quickSwitchIdx + 1) % limit
-								pg.extraMu.Unlock()
-								s.Bump()
-							}
-							return true
-						case myui.KeyUp:
-							if limit > 0 {
-								pg.extraMu.Lock()
-								ex.quickSwitchIdx = (ex.quickSwitchIdx - 1 + limit) % limit
-								pg.extraMu.Unlock()
-								s.Bump()
+								delta := 1
+								if ev.Key == myui.KeyUp {
+									delta = -1
+								}
+								selected.Set((selected.Peek() + delta + limit) % limit)
 							}
 							return true
 						case myui.KeyEnter:
 							if limit > 0 {
-								pg.extraMu.Lock()
-								idx := ex.quickSwitchIdx % limit
-								ex.quickSwitchIdx = 0
-								pg.extraMu.Unlock()
-								pickTarget(targets[idx])
-								return true
+								pickTarget(targets[selected.Peek()%limit])
 							}
+							return true
 						}
 						return false
 					})
@@ -179,7 +187,8 @@ func (pg *Page) RenderQuickSwitcher(s *shell.Shell, p design.Palette, channels [
 
 					myui.Column().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Gap(4), style.MaxHeight(260), style.Overflow(style.Scroll)).Children(func() {
 						myui.Dynamic(func() {
-							s.TrackRev()
+							shell.TrackSeqSig(s.CollabSeq)
+							shell.TrackSeqSig(s.SessionsSeq)
 							chs, sess := resolveTargets()
 							recents := recentIDs()
 							targets := FilterQuickSwitchTargetsRanked(chs, sess, ex.quickSwitchQuery.Get(), recents)
@@ -196,14 +205,19 @@ func (pg *Page) RenderQuickSwitcher(s *shell.Shell, p design.Palette, channels [
 								recentBadge = "Recent"
 							}
 							limit := min(len(targets), 10)
-							pg.extraMu.Lock()
-							activeIdx := ex.quickSwitchIdx % limit
-							pg.extraMu.Unlock()
+							activeIdx := selected.Get() % limit
 							for i := range limit {
 								cur := targets[i]
 								prefix := "#"
-								if cur.Kind == "direct" || cur.Kind == "profile" {
+								switch cur.Kind {
+								case "direct":
 									prefix = "@"
+								case "profile":
+									prefix = uxSwitchLabel(s, "发起私聊 · ", "New DM · ")
+								case "session":
+									prefix = uxSwitchLabel(s, "查看轨迹 · ", "View run · ")
+								case "workspace":
+									prefix = uxSwitchLabel(s, "继续对话 · ", "Continue · ")
 								}
 								rowBg := style.Transparent
 								if i == activeIdx {
@@ -229,7 +243,7 @@ func (pg *Page) RenderQuickSwitcher(s *shell.Shell, p design.Palette, channels [
 									}).
 									Children(func() {
 										myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.Align(style.Center)).Children(func() {
-											design.Text(prefix+cur.Label, design.RoleBody, p, style.NoShrink(true))
+											design.Ellipsis(prefix+cur.Label, design.RoleBody, p, style.MinWidth(0))
 											if cur.Detail != "" {
 												design.Ellipsis(cur.Detail, design.RoleCaption, p, style.TextColor(p.Muted), style.Grow(1), style.MinWidth(0))
 											}
@@ -265,6 +279,10 @@ func (pg *Page) RenderChannelPanels(
 		threadKey = string(threadRoot.Id)
 	}
 	threadReplies := append([]LocalChatMessage(nil), ex.threadReplies[threadKey]...)
+	var draft *threadDraft
+	if kind == ChannelPanelThread {
+		draft = ex.draftForThread(threadKey)
+	}
 	searchHits := append([]protocol.ChatMessage(nil), ex.searchResults...)
 	pinnedList := append([]protocol.ChatMessage(nil), ex.pinnedMessages...)
 	previewDelInfo := ex.previewDeleteInfo
@@ -329,27 +347,14 @@ func (pg *Page) RenderChannelPanels(
 						})
 					}
 					sendThreadReply := func() {
-						body := strings.TrimSpace(ex.threadReplyDraft.Get())
-						if body == "" {
-							return
-						}
-						pg.extraMu.Lock()
-						ex.threadReplies[threadKey] = append(ex.threadReplies[threadKey], LocalChatMessage{Author: locales.CommonYou(), Body: body})
-						ex.threadReplyDraft.Set("")
-						pg.extraMu.Unlock()
-						if threadRoot != nil {
-							_ = pg.CreateMessageThread(s, threadRoot.Id)
-							pg.SendChannelMessage(s, string(threadRoot.Id), body, "")
-						} else {
-							pg.SendChannelMessage(s, activeID, body, "")
-						}
+						pg.replyInThread(s, threadKey, threadRoot, draft)
 					}
 					myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-						tIn := design.TextField(ex.threadReplyDraft, locales.ChannelsReplyInThread2(), p)
+						tIn := design.TextField(draft.text, locales.ChannelsReplyInThread2(), p)
 						tIn.Style(style.Grow(1), style.Height(28), style.FontSize(12))
 						tIn.Label("channel-thread-reply-input")
 						tIn.OnSubmit(sendThreadReply)
-						design.ActionButton(locales.ChannelsReply(), design.ButtonPrimary, p).Label("channel-thread-reply-send").OnClick(sendThreadReply)
+						design.ActionButton(locales.ChannelsReply(), design.ButtonPrimary, p).Label("channel-thread-reply-send").Disabled(draft.sending.Get).OnClick(sendThreadReply)
 					})
 
 				case ChannelPanelPins:
@@ -476,4 +481,11 @@ func (pg *Page) RenderChannelPanels(
 				}
 			})
 		})
+}
+
+func uxSwitchLabel(s *shell.Shell, zh, en string) string {
+	if isChannelZh(s) {
+		return zh
+	}
+	return en
 }

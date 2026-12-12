@@ -137,9 +137,9 @@ func (pg *Page) markSessionEventsLoadedLocked(sessionID string) bool {
 	return firstLoad
 }
 
-func (pg *Page) loadSessionEventsRPC(s *shell.Shell, sessionID string) {
+func (pg *Page) loadSessionEventsRPC(s *shell.Shell, sessionID string) bool {
 	if s == nil || s.Bridge == nil || sessionID == "" {
-		return
+		return false
 	}
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
@@ -149,7 +149,7 @@ func (pg *Page) loadSessionEventsRPC(s *shell.Shell, sessionID string) {
 		Limit: &limit,
 	})
 	if err != nil {
-		return
+		return false
 	}
 	pg.mu.Lock()
 	pg.markSessionEventsLoadedLocked(sessionID)
@@ -164,6 +164,7 @@ func (pg *Page) loadSessionEventsRPC(s *shell.Shell, sessionID string) {
 	}
 	pg.mu.Unlock()
 	reconcileOptimisticMessages(pg, sessionID, page.Events)
+	return !page.HasMore
 }
 
 func (pg *Page) isSessionLoadingEarlier(sessionID string) bool {

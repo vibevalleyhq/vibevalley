@@ -73,7 +73,7 @@ func (pg *Page) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
 		pg.mu.Unlock()
 		if platform.IsAppRunning() && s != nil && s.Host != nil && s.Host.MainWindow() != nil {
 			d, f := restoredDraft, restoredFile
-			s.Host.Update(func() {
+			pg.restoreOnUI(s, paneKey, func() {
 				pg.applyRestoredSessionSignals(d, f)
 			})
 		} else {

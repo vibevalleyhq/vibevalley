@@ -7,6 +7,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 func assertOpsContain(t *testing.T, got []string, want ...protocol.EndpointId) {
@@ -52,12 +53,17 @@ func TestFarmAllRPCsWired(t *testing.T) {
 	tester := myui.NewTester(sh.View, 1440, 900)
 	tester.Frame()
 
-	// Click 小摊 ("Tend First Plot") -> triggers game.shop.list and opens stall overlay.
-	if err := tester.Click("Tend First Plot"); err != nil {
-		t.Fatalf("click Tend First Plot: %v", err)
+	// Click 小摊 ("Farm shop") -> triggers game.shop.list and opens stall overlay.
+	if err := tester.Click(locales.FarmShop()); err != nil {
+		t.Fatalf("click Farm shop: %v", err)
 	}
 	tester.Frame()
 
+	for _, op := range stub.CallOps() {
+		if op != protocol.EndpointGameShopList.Op() {
+			t.Fatalf("shop also triggered %s", op)
+		}
+	}
 	_ = wb.Farm.BuyShopItem(sh, "lantern-stone")
 	_ = wb.Farm.ShareUpdateToChannel(sh, "general", "Harvest complete!")
 	_ = wb.Farm.LoadRepoTemplates(sh, "core-gateway")
@@ -121,7 +127,7 @@ func TestChannelsAllRPCsWired(t *testing.T) {
 	_ = wb.Channels.PreviewDeleteChannel(sh, "general")
 	_ = wb.Channels.DeleteChannel(sh, "general")
 	_ = wb.Channels.SetChannelArchived(sh, "general", true)
-	_ = wb.Channels.OpenDirectChannel(sh, "orchestrator")
+	wb.Channels.OpenDirectChannel(sh, "orchestrator")
 	_ = wb.Channels.MarkChannelRead(sh, "general", 5)
 	_ = wb.Channels.MarkChannelUnread(sh, "general", 1)
 	_ = wb.Channels.SetChannelNotify(sh, "general", protocol.NotifyMentions)
@@ -168,4 +174,31 @@ func TestChannelsAllRPCsWired(t *testing.T) {
 		protocol.EndpointMediaSpeechCreate,
 		protocol.EndpointSessionStop,
 	)
+}
+
+func TestFarmLinksRealIssueAndReturns(t *testing.T) {
+	wb, sh, stub := newSeededWorkbench(t)
+	stub.mu.Lock()
+	issue := protocol.NewIssue("real-2", 2, "Check progress", 1)
+	issue.Stage = protocol.IssueStage{State: protocol.IssueStageKindWorking}
+	stub.bundle.Board.Issues = []protocol.Issue{issue}
+	stub.bundle.Board.Seq++
+	stub.mu.Unlock()
+	if err := sh.Bridge.AttachEmbedded(stub); err != nil {
+		t.Fatal(err)
+	}
+	sh.Navigate(string(shell.RouteFarm))
+	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
+	tester.Frame()
+	if err := tester.Click("#2 Check progress"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if sh.Route != shell.RouteBoard || wb.Board.SelectedIssue() != issue.Id {
+		t.Fatalf("wrong issue %s %s", sh.Route, wb.Board.SelectedIssue())
+	}
+	if !sh.ReturnToSource() || sh.Route != shell.RouteFarm {
+		t.Fatal("farm return missing")
+	}
 }

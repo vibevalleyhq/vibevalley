@@ -268,6 +268,14 @@ WHERE session IN (sqlc.slice('session_ids'));
 
 -- Session event queries
 
+-- name: SessionHasSendKey :one
+SELECT EXISTS (
+    SELECT 1 FROM session_event
+    WHERE session_id = sqlc.arg(session_id)
+      AND event_type = 'user/message'
+      AND json_extract(payload, '$.sendKey') = CAST(sqlc.arg(send_key) AS TEXT)
+);
+
 -- name: SessionUpsertEvent :exec
 INSERT INTO session_event (session_id, seq, run_id, event_type, payload)
 VALUES (?, ?, ?, ?, ?)

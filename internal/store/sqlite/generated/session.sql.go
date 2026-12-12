@@ -596,6 +596,29 @@ func (q *Queries) SessionHasPendingIssueComments(ctx context.Context, recipientI
 	return column_1, err
 }
 
+const sessionHasSendKey = `-- name: SessionHasSendKey :one
+
+SELECT EXISTS (
+    SELECT 1 FROM session_event
+    WHERE session_id = ?1
+      AND event_type = 'user/message'
+      AND json_extract(payload, '$.sendKey') = CAST(?2 AS TEXT)
+)
+`
+
+type SessionHasSendKeyParams struct {
+	SessionID string
+	SendKey   string
+}
+
+// Session event queries
+func (q *Queries) SessionHasSendKey(ctx context.Context, arg SessionHasSendKeyParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, sessionHasSendKey, arg.SessionID, arg.SendKey)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const sessionIDsForIssueOwners = `-- name: SessionIDsForIssueOwners :many
 SELECT id
 FROM session
@@ -2138,7 +2161,6 @@ func (q *Queries) SessionUpsert(ctx context.Context, arg SessionUpsertParams) er
 }
 
 const sessionUpsertEvent = `-- name: SessionUpsertEvent :exec
-
 INSERT INTO session_event (session_id, seq, run_id, event_type, payload)
 VALUES (?, ?, ?, ?, ?)
 ON CONFLICT (session_id, seq) DO UPDATE
@@ -2155,7 +2177,6 @@ type SessionUpsertEventParams struct {
 	Payload   string
 }
 
-// Session event queries
 func (q *Queries) SessionUpsertEvent(ctx context.Context, arg SessionUpsertEventParams) error {
 	_, err := q.db.ExecContext(ctx, sessionUpsertEvent,
 		arg.SessionID,

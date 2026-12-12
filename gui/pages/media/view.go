@@ -39,7 +39,9 @@ func (pg *Page) Render(s *shell.Shell) {
 					s.TrackSlices(protocol.SliceMaskOps)
 					_ = pg.rev.Get()
 					_, _, selectedRow := pg.snapshotRows(s)
-					pg.renderInspector(p, s, selectedRow)
+					if selectedRow != nil {
+						pg.renderInspector(p, s, selectedRow)
+					}
 				})
 			})
 		})
@@ -48,14 +50,29 @@ func (pg *Page) Render(s *shell.Shell) {
 func (pg *Page) renderScrollBody(p design.Palette, s *shell.Shell) {
 	mode, filtered, selectedRow := pg.snapshotRows(s)
 	if len(filtered) == 0 {
+		if s.Disconnected() {
+			design.Text(locales.ContentMediaOffline(), design.RoleMuted, p)
+			return
+		}
 		myui.Column().
 			Label("media-empty-state").
 			Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(8), style.PaddingY(40)).
 			Children(func() {
 				design.Icon("media", 26, p.Faint)
-				design.Text(locales.MediaNoMediaJobsMatch(), design.RoleBody, p, style.TextColor(p.Muted))
+				pg.mu.Lock()
+				filtered := pg.Filter != FilterAll || strings.TrimSpace(pg.Search.Peek()) != ""
+				pg.mu.Unlock()
+				if filtered {
+					design.Text(locales.MediaNoMediaJobsMatch(), design.RoleBody, p, style.TextColor(p.Muted))
+					design.ActionButton(locales.ContentClear(), design.ButtonSecondary, p).OnClick(func() { pg.mu.Lock(); pg.Filter = FilterAll; pg.mu.Unlock(); pg.Search.Set(""); pg.bump(s) })
+				} else {
+					design.Text(locales.ContentMediaEmpty(), design.RoleBody, p, style.TextColor(p.Muted))
+				}
 			})
 		return
+	}
+	if s.Disconnected() {
+		design.NoticeStrip("warn", locales.ContentMediaOffline(), "", design.TagToneWait, nil, p)
 	}
 	if mode == ViewGrid {
 		pg.renderGrid(p, s, filtered, selectedRow)
@@ -85,6 +102,11 @@ func renderSegmented(p design.Palette, activeID string, opts []segOption, onPick
 func (pg *Page) renderHeaderAndBanners(p design.Palette, s *shell.Shell) {
 	ops := s.Bridge.Ops()
 	summary := ops.MediaSummary
+	if s.Disconnected() {
+		design.Text(locales.MediaMediaLibrary(), design.RoleHeading, p, style.Padding(14))
+		return
+	}
+	hasJobs := ops.Media != nil && len(*ops.Media) > 0
 	pg.mu.Lock()
 	mode := pg.Mode
 	filter := pg.Filter
@@ -96,7 +118,7 @@ func (pg *Page) renderHeaderAndBanners(p design.Palette, s *shell.Shell) {
 		Label("media-filter-bar").
 		DragWindow().
 		Style(
-			style.Height(44),
+			style.MinHeight(44), style.Wrap(true), style.PaddingY(6),
 			style.PaddingX(16),
 			style.Gap(8),
 			style.Align(style.Center),
@@ -107,9 +129,12 @@ func (pg *Page) renderHeaderAndBanners(p design.Palette, s *shell.Shell) {
 			style.NoShrink(true),
 		).
 		Children(func() {
-			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			myui.Row().Style(style.Gap(8), style.Wrap(true), style.MinWidth(0), style.Align(style.Center)).Children(func() {
 				design.Icon("media", 14, p.Accent)
 				design.Text(locales.MediaMediaLibrary(), design.RoleHeading, p, style.SingleLine(true))
+				if !hasJobs {
+					return
+				}
 				renderSegmented(p, string(filter), []segOption{
 					{ID: string(FilterAll), Label: "media-filter-all", Text: locales.CommonAll()},
 					{ID: string(FilterImage), Label: "media-filter-image", Text: locales.MediaImage()},
@@ -134,9 +159,15 @@ func (pg *Page) renderHeaderAndBanners(p design.Palette, s *shell.Shell) {
 					pg.mu.Unlock()
 					pg.bump(s)
 				})
+				if !hasJobs && !studioOpen {
+					return
+				}
 				design.ActionButtonWithIcon("call", locales.MediaVerifyMoss(), design.ButtonSecondary, p).OnClick(func() {
 					pg.callOp(s, protocol.EndpointVoiceMossVerify.Op(), nil, locales.MediaMossVoiceVerificationRequested())
 				})
+				if !hasJobs {
+					return
+				}
 				if summary.ActiveCount > 0 {
 					design.Tag(fmt.Sprintf("%d %s", summary.ActiveCount, locales.MediaActive()), design.TagToneWait, p)
 				}
@@ -473,6 +504,9 @@ func (pg *Page) renderInspector(p design.Palette, s *shell.Shell, selected *jobV
 					}
 				})
 
+			if s.Disconnected() {
+				return
+			}
 			jobID := selected.ID
 			jobPrompt := selected.Prompt
 			if jobPrompt == "" {

@@ -13,6 +13,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 type chatFeedRowKind uint8
@@ -375,6 +376,9 @@ func markOptimisticUserMessageFailed(pg *Page, sessionID, localID, errMsg string
 	for i := range list {
 		if list[i].localID == localID {
 			list[i].status = "failed"
+			if errMsg == locales.ProjectUnconfirmed() {
+				list[i].status = "unconfirmed"
+			}
 			list[i].errMsg = errMsg
 			break
 		}
@@ -417,16 +421,13 @@ func reconcileOptimisticMessages(pg *Page, sessionID string, events []protocol.S
 	}
 	kept := make([]optimisticUserMsg, 0, len(list))
 	for _, m := range list {
-		if m.status == "failed" {
-			kept = append(kept, m)
-			continue
-		}
+
 		matched := false
 		for _, ev := range slices.Backward(events) {
 			if ev.Type != protocol.SessionEventTypeUserMessage {
 				continue
 			}
-			if strings.TrimSpace(ev.Text) == strings.TrimSpace(m.text) && (ev.Time == 0 || ev.Time >= m.sentAt-15_000) {
+			if ev.SendKey != nil && *ev.SendKey == m.sendKey {
 				matched = true
 				break
 			}
@@ -464,12 +465,15 @@ func renderOptimisticUserBubble(p design.Palette, s *shell.Shell, pg *Page, opts
 		SessionID:   m.sessionID,
 		Text:        m.text,
 		Attachments: m.attachments,
-		Failed:      m.status == "failed",
-		ErrMsg:      m.errMsg,
+		Failed:      m.status == "failed", Unconfirmed: m.status == "unconfirmed",
+		ErrMsg: m.errMsg,
 	}
 	chat.OptimisticUserBubbles(p, []chat.OptimisticMessage{item}, zh, func(cur chat.OptimisticMessage) {
-		removeOptimisticUserMessage(pg, cur.SessionID, cur.LocalID)
-		pg.sendSessionPromptToSessionRPC(s, opts.Repo, cur.SessionID, cur.Text, cur.Attachments, false)
+		if cur.Unconfirmed {
+			pg.checkDelivery(s, cur.SessionID, cur.LocalID)
+			return
+		}
+		pg.retryDelivery(s, opts.Repo, m)
 	}, func(cur chat.OptimisticMessage) {
 		removeOptimisticUserMessage(pg, cur.SessionID, cur.LocalID)
 		pg.bumpDomains(s, DomainFeed)

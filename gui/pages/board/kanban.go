@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -149,63 +150,70 @@ func (pg *Page) renderBoardKanbanPersistent(s *shell.Shell, p design.Palette, ex
 			availW = max(240, sz.Width-railW-boardPadX*2)
 		}
 	}
-	laneWidth := boardLaneWidth(availW, len(boardColumns))
-
-	myui.Box().
-		Label("board-kanban").
-		Style(
-			style.Grow(1),
-			style.MinHeight(0),
-			style.Height(style.Percent(100)),
-			style.MinWidth(0),
-			style.Overflow(style.ScrollX),
-			style.Padding(16, boardPadX, 16, boardPadX),
-		).
-		Children(func() {
-			myui.Row().
-				Style(
-					style.Height(style.Percent(100)),
-					style.MinHeight(0),
-					style.Gap(boardLaneGap),
-					style.Align(style.Stretch),
-				).
-				Children(func() {
-					for _, colSpec := range visibleCols {
-						col := colSpec
-						colStatus := col.Status
-						myui.Column().
-							Label("board-col-"+string(colStatus)).
-							Style(
-								style.Width(laneWidth),
-								style.MinWidth(laneWidth),
-								style.MaxWidth(laneWidth),
-								style.NoShrink(true),
-								style.MinHeight(0),
-								style.Height(style.Percent(100)),
-								style.Radius(design.DefaultRadii.XL),
-								style.Background(p.Side),
-								style.BorderWidth(1),
-								style.BorderColor(style.Transparent),
-								style.Padding(10),
-								style.Gap(6),
-							).
-							OnDragOver(func(_ boardCardDrag, over bool) {
-								pg.setBoardPointerHoverLane(s, colStatus, over)
-							}).
-							OnDrop(func(d boardCardDrag, _ myui.Point) {
-								pg.clearBoardPointerDrag(s)
-								pg.MoveOrPlaceIssue(s, d.ID, protocol.IssueStatus(d.From), colStatus, "")
-							}).
-							Children(func() {
-								myui.Dynamic(func() {
-									snap := pg.snapshotBoardRender(s, ex)
-									pg.renderBoardKanbanLaneHeader(s, p, col, snap)
-								})
-								pg.renderBoardKanbanLaneList(s, p, ex, col, visibleCols)
-							})
-					}
-				})
+	laneWidth := boardLaneWidth(availW, len(visibleCols))
+	container := myui.Column().Style(style.Grow(1), style.Height(style.Fill), style.MinHeight(0), style.MinWidth(0))
+	available := container.Size()
+	container.Children(func() {
+		myui.Show(func() bool {
+			w := available.Get().Width
+			return w > 0 && w < float32(len(visibleCols))*laneWidth+float32(len(visibleCols)-1)*boardLaneGap+boardPadX*2
+		}, func() {
+			design.Text(locales.BoardSwipeForMore(), design.RoleMuted, p, style.Padding(6, 16, 0, 16), style.NoShrink(true))
 		})
+		myui.Box().Label("board-kanban").
+			Style(
+				style.Grow(1),
+				style.MinHeight(0),
+				style.MinWidth(0),
+				style.Overflow(style.ScrollX),
+				style.Padding(16, boardPadX, 16, boardPadX),
+			).
+			Children(func() {
+				myui.Row().
+					Style(
+						style.Height(style.Percent(100)),
+						style.MinHeight(0),
+						style.Gap(boardLaneGap),
+						style.Align(style.Stretch),
+					).
+					Children(func() {
+						for _, colSpec := range visibleCols {
+							col := colSpec
+							colStatus := col.Status
+							myui.Column().
+								Label("board-col-"+string(colStatus)).
+								Style(
+									style.Width(laneWidth),
+									style.MinWidth(laneWidth),
+									style.MaxWidth(laneWidth),
+									style.NoShrink(true),
+									style.MinHeight(0),
+									style.Height(style.Percent(100)),
+									style.Radius(design.DefaultRadii.XL),
+									style.Background(p.Side),
+									style.BorderWidth(1),
+									style.BorderColor(style.Transparent),
+									style.Padding(10),
+									style.Gap(6),
+								).
+								OnDragOver(func(_ boardCardDrag, over bool) {
+									pg.setBoardPointerHoverLane(s, colStatus, over)
+								}).
+								OnDrop(func(d boardCardDrag, _ myui.Point) {
+									pg.clearBoardPointerDrag(s)
+									pg.MoveOrPlaceIssue(s, d.ID, protocol.IssueStatus(d.From), colStatus, "")
+								}).
+								Children(func() {
+									myui.Dynamic(func() {
+										snap := pg.snapshotBoardRender(s, ex)
+										pg.renderBoardKanbanLaneHeader(s, p, col, snap)
+									})
+									pg.renderBoardKanbanLaneList(s, p, ex, col, visibleCols)
+								})
+						}
+					})
+			})
+	})
 }
 
 func (pg *Page) renderBoardKanbanLaneHeader(s *shell.Shell, p design.Palette, col boardStatusColumn, snap boardRenderSnap) {
@@ -258,9 +266,9 @@ func (pg *Page) renderBoardKanbanLaneHeader(s *shell.Shell, p design.Palette, co
 				})
 				return
 			}
-			if colStatus != protocol.IssueStatusCanceled {
+			if colStatus != protocol.IssueStatusCanceled && len(snap.board.Issues) > 0 && !pg.CreateOpen() {
 				design.IconButton("add", uxText(s, "在此列新建工单", "New issue in "+col.EnLabel), false, p).
-					Label("board-lane-add-" + string(colStatus)).
+					Key("board-lane-add-" + string(colStatus)).
 					OnClick(func() { pg.TriggerNewIssueInLane(s, colStatus) })
 			}
 		})
@@ -440,9 +448,7 @@ func (pg *Page) renderBoardKanbanLaneList(
 				design.EmptyCard(
 					locales.BoardLaneEmpty(boardColumnTitle(s, col)),
 					locales.BoardPickARepoAnd(),
-					locales.BoardNewIssue(),
-					"C",
-					func() { pg.TriggerNewIssueInLane(s, colStatus) },
+					"", "", nil,
 					p,
 				)
 			case boardLaneRowEmptyMinimal:
@@ -484,6 +490,13 @@ func (pg *Page) renderBoardKanbanLaneList(
 			style.Width(style.Percent(100)),
 		)
 	laneList.Element.TrackScroll(s.ScrollState("board:lane:" + string(colStatus)))
+}
+
+func projectActionLabel(iss protocol.Issue) string {
+	if iss.Repo == nil || strings.TrimSpace(*iss.Repo) == "" {
+		return locales.BoardChooseProject()
+	}
+	return locales.BoardBringToProjectChat()
 }
 
 func (pg *Page) renderBoardIssueCard(
@@ -611,8 +624,7 @@ func (pg *Page) renderBoardIssueCard(
 		BlockerLabel:        blockerNum,
 		Tags:                cardTags,
 		ShowStartInProjects: showStart,
-		StartTooltip:        uxText(s, "在 Projects 开工", "Start in Projects"),
-		StartLabel:          uxText(s, "开工", "Work"),
+		StartLabel:          projectActionLabel(iss),
 		OwnerID:             ownerID,
 		OwnerKind:           ownerKind,
 		AssignedAgent:       assignedAgent,

@@ -140,9 +140,9 @@ type QueuedBannerProps struct {
 // QueuedBanner tells the todo is waiting in the start queue and offers to take it back out.
 func QueuedBanner(p design.Palette, props QueuedBannerProps) {
 	_, soft, border := saTone(p, "water")
-	msg := "In the queue"
+	msg := locales.BoardWaitingInQueue()
 	if props.AgoText != "" {
-		msg = "In the queue for " + props.AgoText
+		msg += " · " + props.AgoText
 	}
 	myui.Column().
 		Label("issue-queued-banner").
@@ -152,7 +152,7 @@ func QueuedBanner(p design.Palette, props QueuedBannerProps) {
 		).
 		Children(func() {
 			myui.Text(msg).Style(design.FontSans(), style.FontSize(13), style.TextColor(p.Ink))
-			btn := design.ActionButton("Unqueue", design.ButtonSecondary, p).Label("issue-unqueue")
+			btn := design.ActionButton(locales.BoardUnqueue(), design.ButtonSecondary, p).Label("issue-unqueue")
 			if props.Busy {
 				btn.Style(style.Opacity(0.5))
 				return

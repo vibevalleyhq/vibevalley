@@ -1264,6 +1264,7 @@ func TestWorkbenchActiveTerminalGridAndInputVDP(t *testing.T) {
 	sh.Navigate("/projects")
 	tester.Frame()
 
+	revealProjectTools(t, tester)
 	if err := tester.Click("right-tab-terminal"); err != nil {
 		t.Fatalf("open right terminal tab: %v", err)
 	}
@@ -1381,6 +1382,7 @@ func TestComposerMultilineFocusSurvivalAndTerminalStability(t *testing.T) {
 	tester.Frame()
 
 	// 5. Right terminal pane stays mounted and accepts typed keys across sh.Bump() ticks.
+	revealProjectTools(t, tester)
 	if err := tester.Click("right-tab-terminal"); err != nil {
 		t.Fatalf("open right-tab-terminal: %v", err)
 	}

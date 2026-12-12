@@ -19,6 +19,9 @@ func newTestVideoShell(t *testing.T) (*Page, *shell.Shell) {
 	t.Helper()
 	b := bridge.NewBridge(nil)
 	sh := shell.NewShell(b, platform.NewHost(), false)
+	// Match desktop startup order. On macOS, loading MyGo's AppKit font backend
+	// after the motion compiler uses CoreText can crash NSFont initialization.
+	_ = (myui.Font{}).Metrics()
 	pg := New()
 	pg.mu.Lock()
 	if len(pg.Catalog) == 0 {
@@ -189,5 +192,51 @@ func TestDiscoverMotionProjectsFastInstantAndAllCardsVisible(t *testing.T) {
 	tester.Frame()
 	if snap := pg.Snapshot(); snap.ActiveProject != "tsx-p018-sample" {
 		t.Fatalf("expected ActiveProject=tsx-p018-sample after click, got %q", snap.ActiveProject)
+	}
+}
+
+func TestDiscoverNestedSampleMotionProjects(t *testing.T) {
+	root := t.TempDir()
+	samples := []struct {
+		rel  string
+		name string
+		id   string
+	}{
+		{filepath.Join("pelican", "studio"), "pelican", "tsx-pelican"},
+		{filepath.Join("gear-ratio", "gear"), "gear-ratio", "tsx-gear-ratio"},
+		{filepath.Join("follow-the-dot", "gear"), "follow-the-dot", "tsx-follow-the-dot"},
+	}
+	for _, s := range samples {
+		dir := filepath.Join(root, s.rel)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", dir, err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "project.tsx"), []byte(defaultStarterProjectTSX(s.name)), 0o600); err != nil {
+			t.Fatalf("write project.tsx: %v", err)
+		}
+	}
+
+	fast := DiscoverMotionProjectsFast(root)
+	if len(fast) != len(samples) {
+		t.Fatalf("expected %d nested sample projects from fast discovery, got %d", len(samples), len(fast))
+	}
+	ids := make(map[string]bool, len(fast))
+	for _, e := range fast {
+		ids[e.ID] = true
+	}
+	for _, s := range samples {
+		if !ids[s.id] {
+			t.Fatalf("missing expected nested project ID %q in %v", s.id, ids)
+		}
+	}
+
+	compiled := DiscoverMotionProjects(root)
+	if len(compiled) != len(samples) {
+		t.Fatalf("expected %d compiled nested sample projects, got %d", len(samples), len(compiled))
+	}
+	for _, e := range compiled {
+		if !ids[e.ID] {
+			t.Fatalf("compiled nested project ID %q did not match fast discovery IDs %v", e.ID, ids)
+		}
 	}
 }

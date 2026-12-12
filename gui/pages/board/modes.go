@@ -220,9 +220,7 @@ func (pg *Page) renderBoardListPersistent(s *shell.Shell, p design.Palette, ex *
 			design.EmptyCard(
 				locales.BoardNoMatchingIssues(),
 				locales.BoardAdjustSearchOrFilters(),
-				locales.BoardNewIssue(),
-				"C",
-				func() { pg.triggerNewIssue(s) },
+				"", "", nil,
 				p,
 			)
 		case boardListRowGroupHeader:

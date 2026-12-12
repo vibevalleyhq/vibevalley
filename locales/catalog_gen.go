@@ -742,6 +742,378 @@ func (msgs Messages) AgentsWorkspaceClosed() string {
 	return Catalog.Format(msgs.locale, "agentsWorkspaceClosed", nil)
 }
 
+// BoardChooseProject says "Choose project"
+// in the language the app shows.
+func BoardChooseProject() string {
+	return i18n.Say(func(l string) string { return In(l).BoardChooseProject() })
+}
+
+// BoardChooseProject says "Choose project"
+// in the language of msgs.
+func (msgs Messages) BoardChooseProject() string {
+	return Catalog.Format(msgs.locale, "boardChooseProject", nil)
+}
+
+// BoardBringToProjectChat says "Bring to project chat"
+// in the language the app shows.
+func BoardBringToProjectChat() string {
+	return i18n.Say(func(l string) string { return In(l).BoardBringToProjectChat() })
+}
+
+// BoardBringToProjectChat says "Bring to project chat"
+// in the language of msgs.
+func (msgs Messages) BoardBringToProjectChat() string {
+	return Catalog.Format(msgs.locale, "boardBringToProjectChat", nil)
+}
+
+// BoardSetDate says "Set date"
+// in the language the app shows.
+func BoardSetDate() string {
+	return i18n.Say(func(l string) string { return In(l).BoardSetDate() })
+}
+
+// BoardSetDate says "Set date"
+// in the language of msgs.
+func (msgs Messages) BoardSetDate() string {
+	return Catalog.Format(msgs.locale, "boardSetDate", nil)
+}
+
+// BoardClearDate says "Clear"
+// in the language the app shows.
+func BoardClearDate() string {
+	return i18n.Say(func(l string) string { return In(l).BoardClearDate() })
+}
+
+// BoardClearDate says "Clear"
+// in the language of msgs.
+func (msgs Messages) BoardClearDate() string {
+	return Catalog.Format(msgs.locale, "boardClearDate", nil)
+}
+
+// BoardApplyDate says "Set"
+// in the language the app shows.
+func BoardApplyDate() string {
+	return i18n.Say(func(l string) string { return In(l).BoardApplyDate() })
+}
+
+// BoardApplyDate says "Set"
+// in the language of msgs.
+func (msgs Messages) BoardApplyDate() string {
+	return Catalog.Format(msgs.locale, "boardApplyDate", nil)
+}
+
+// BoardAddTags says "Add tags"
+// in the language the app shows.
+func BoardAddTags() string {
+	return i18n.Say(func(l string) string { return In(l).BoardAddTags() })
+}
+
+// BoardAddTags says "Add tags"
+// in the language of msgs.
+func (msgs Messages) BoardAddTags() string {
+	return Catalog.Format(msgs.locale, "boardAddTags", nil)
+}
+
+// BoardNoLinks says "None"
+// in the language the app shows.
+func BoardNoLinks() string {
+	return i18n.Say(func(l string) string { return In(l).BoardNoLinks() })
+}
+
+// BoardNoLinks says "None"
+// in the language of msgs.
+func (msgs Messages) BoardNoLinks() string {
+	return Catalog.Format(msgs.locale, "boardNoLinks", nil)
+}
+
+// BoardLinkIssue says "Link issue"
+// in the language the app shows.
+func BoardLinkIssue() string {
+	return i18n.Say(func(l string) string { return In(l).BoardLinkIssue() })
+}
+
+// BoardLinkIssue says "Link issue"
+// in the language of msgs.
+func (msgs Messages) BoardLinkIssue() string {
+	return Catalog.Format(msgs.locale, "boardLinkIssue", nil)
+}
+
+// BoardBlocksIssue says "Blocks"
+// in the language the app shows.
+func BoardBlocksIssue() string {
+	return i18n.Say(func(l string) string { return In(l).BoardBlocksIssue() })
+}
+
+// BoardBlocksIssue says "Blocks"
+// in the language of msgs.
+func (msgs Messages) BoardBlocksIssue() string {
+	return Catalog.Format(msgs.locale, "boardBlocksIssue", nil)
+}
+
+// BoardBlocked says "Blocked by"
+// in the language the app shows.
+func BoardBlocked() string {
+	return i18n.Say(func(l string) string { return In(l).BoardBlocked() })
+}
+
+// BoardBlocked says "Blocked by"
+// in the language of msgs.
+func (msgs Messages) BoardBlocked() string {
+	return Catalog.Format(msgs.locale, "boardBlocked", nil)
+}
+
+// BoardRelated says "Related"
+// in the language the app shows.
+func BoardRelated() string {
+	return i18n.Say(func(l string) string { return In(l).BoardRelated() })
+}
+
+// BoardRelated says "Related"
+// in the language of msgs.
+func (msgs Messages) BoardRelated() string {
+	return Catalog.Format(msgs.locale, "boardRelated", nil)
+}
+
+// BoardDuplicateOf says "Duplicates"
+// in the language the app shows.
+func BoardDuplicateOf() string {
+	return i18n.Say(func(l string) string { return In(l).BoardDuplicateOf() })
+}
+
+// BoardDuplicateOf says "Duplicates"
+// in the language of msgs.
+func (msgs Messages) BoardDuplicateOf() string {
+	return Catalog.Format(msgs.locale, "boardDuplicateOf", nil)
+}
+
+// BoardParentIssue says "Parent"
+// in the language the app shows.
+func BoardParentIssue() string {
+	return i18n.Say(func(l string) string { return In(l).BoardParentIssue() })
+}
+
+// BoardParentIssue says "Parent"
+// in the language of msgs.
+func (msgs Messages) BoardParentIssue() string {
+	return Catalog.Format(msgs.locale, "boardParentIssue", nil)
+}
+
+// BoardProperties says "Properties"
+// in the language the app shows.
+func BoardProperties() string {
+	return i18n.Say(func(l string) string { return In(l).BoardProperties() })
+}
+
+// BoardProperties says "Properties"
+// in the language of msgs.
+func (msgs Messages) BoardProperties() string {
+	return Catalog.Format(msgs.locale, "boardProperties", nil)
+}
+
+// BoardExpandIssue says "Expand"
+// in the language the app shows.
+func BoardExpandIssue() string {
+	return i18n.Say(func(l string) string { return In(l).BoardExpandIssue() })
+}
+
+// BoardExpandIssue says "Expand"
+// in the language of msgs.
+func (msgs Messages) BoardExpandIssue() string {
+	return Catalog.Format(msgs.locale, "boardExpandIssue", nil)
+}
+
+// BoardClosedReadOnly says "Closed · read only"
+// in the language the app shows.
+func BoardClosedReadOnly() string {
+	return i18n.Say(func(l string) string { return In(l).BoardClosedReadOnly() })
+}
+
+// BoardClosedReadOnly says "Closed · read only"
+// in the language of msgs.
+func (msgs Messages) BoardClosedReadOnly() string {
+	return Catalog.Format(msgs.locale, "boardClosedReadOnly", nil)
+}
+
+// BoardYesterday says "Yesterday"
+// in the language the app shows.
+func BoardYesterday() string {
+	return i18n.Say(func(l string) string { return In(l).BoardYesterday() })
+}
+
+// BoardYesterday says "Yesterday"
+// in the language of msgs.
+func (msgs Messages) BoardYesterday() string {
+	return Catalog.Format(msgs.locale, "boardYesterday", nil)
+}
+
+// BoardMonthDayFormat says "Jan 2"
+// in the language the app shows.
+func BoardMonthDayFormat() string {
+	return i18n.Say(func(l string) string { return In(l).BoardMonthDayFormat() })
+}
+
+// BoardMonthDayFormat says "Jan 2"
+// in the language of msgs.
+func (msgs Messages) BoardMonthDayFormat() string {
+	return Catalog.Format(msgs.locale, "boardMonthDayFormat", nil)
+}
+
+// BoardDateFormat says "Jan 2, 2006"
+// in the language the app shows.
+func BoardDateFormat() string {
+	return i18n.Say(func(l string) string { return In(l).BoardDateFormat() })
+}
+
+// BoardDateFormat says "Jan 2, 2006"
+// in the language of msgs.
+func (msgs Messages) BoardDateFormat() string {
+	return Catalog.Format(msgs.locale, "boardDateFormat", nil)
+}
+
+// BoardWaitingInQueue says "In the queue"
+// in the language the app shows.
+func BoardWaitingInQueue() string {
+	return i18n.Say(func(l string) string { return In(l).BoardWaitingInQueue() })
+}
+
+// BoardWaitingInQueue says "In the queue"
+// in the language of msgs.
+func (msgs Messages) BoardWaitingInQueue() string {
+	return Catalog.Format(msgs.locale, "boardWaitingInQueue", nil)
+}
+
+// BoardUnqueue says "Unqueue"
+// in the language the app shows.
+func BoardUnqueue() string {
+	return i18n.Say(func(l string) string { return In(l).BoardUnqueue() })
+}
+
+// BoardUnqueue says "Unqueue"
+// in the language of msgs.
+func (msgs Messages) BoardUnqueue() string {
+	return Catalog.Format(msgs.locale, "boardUnqueue", nil)
+}
+
+// BoardMoreProperties says "More properties"
+// in the language the app shows.
+func BoardMoreProperties() string {
+	return i18n.Say(func(l string) string { return In(l).BoardMoreProperties() })
+}
+
+// BoardMoreProperties says "More properties"
+// in the language of msgs.
+func (msgs Messages) BoardMoreProperties() string {
+	return Catalog.Format(msgs.locale, "boardMoreProperties", nil)
+}
+
+// BoardFewerProperties says "Fewer properties"
+// in the language the app shows.
+func BoardFewerProperties() string {
+	return i18n.Say(func(l string) string { return In(l).BoardFewerProperties() })
+}
+
+// BoardFewerProperties says "Fewer properties"
+// in the language of msgs.
+func (msgs Messages) BoardFewerProperties() string {
+	return Catalog.Format(msgs.locale, "boardFewerProperties", nil)
+}
+
+// BoardTemplateGeneral says "General review"
+// in the language the app shows.
+func BoardTemplateGeneral() string {
+	return i18n.Say(func(l string) string { return In(l).BoardTemplateGeneral() })
+}
+
+// BoardTemplateGeneral says "General review"
+// in the language of msgs.
+func (msgs Messages) BoardTemplateGeneral() string {
+	return Catalog.Format(msgs.locale, "boardTemplateGeneral", nil)
+}
+
+// BoardTemplateUI says "UI review"
+// in the language the app shows.
+func BoardTemplateUI() string {
+	return i18n.Say(func(l string) string { return In(l).BoardTemplateUI() })
+}
+
+// BoardTemplateUI says "UI review"
+// in the language of msgs.
+func (msgs Messages) BoardTemplateUI() string {
+	return Catalog.Format(msgs.locale, "boardTemplateUI", nil)
+}
+
+// BoardReviewFailed says "Could not submit review"
+// in the language the app shows.
+func BoardReviewFailed() string {
+	return i18n.Say(func(l string) string { return In(l).BoardReviewFailed() })
+}
+
+// BoardReviewFailed says "Could not submit review"
+// in the language of msgs.
+func (msgs Messages) BoardReviewFailed() string {
+	return Catalog.Format(msgs.locale, "boardReviewFailed", nil)
+}
+
+// BoardReviewComment says "Describe the changes needed"
+// in the language the app shows.
+func BoardReviewComment() string {
+	return i18n.Say(func(l string) string { return In(l).BoardReviewComment() })
+}
+
+// BoardReviewComment says "Describe the changes needed"
+// in the language of msgs.
+func (msgs Messages) BoardReviewComment() string {
+	return Catalog.Format(msgs.locale, "boardReviewComment", nil)
+}
+
+// BoardResultUnknown says "Result unconfirmed. Refresh to check."
+// in the language the app shows.
+func BoardResultUnknown() string {
+	return i18n.Say(func(l string) string { return In(l).BoardResultUnknown() })
+}
+
+// BoardResultUnknown says "Result unconfirmed. Refresh to check."
+// in the language of msgs.
+func (msgs Messages) BoardResultUnknown() string {
+	return Catalog.Format(msgs.locale, "boardResultUnknown", nil)
+}
+
+// BoardSubmitting says "Submitting…"
+// in the language the app shows.
+func BoardSubmitting() string {
+	return i18n.Say(func(l string) string { return In(l).BoardSubmitting() })
+}
+
+// BoardSubmitting says "Submitting…"
+// in the language of msgs.
+func (msgs Messages) BoardSubmitting() string {
+	return Catalog.Format(msgs.locale, "boardSubmitting", nil)
+}
+
+// BoardChangesRequested says "Changes requested"
+// in the language the app shows.
+func BoardChangesRequested() string {
+	return i18n.Say(func(l string) string { return In(l).BoardChangesRequested() })
+}
+
+// BoardChangesRequested says "Changes requested"
+// in the language of msgs.
+func (msgs Messages) BoardChangesRequested() string {
+	return Catalog.Format(msgs.locale, "boardChangesRequested", nil)
+}
+
+// BoardSwipeForMore says "Scroll horizontally for more columns"
+// in the language the app shows.
+func BoardSwipeForMore() string {
+	return i18n.Say(func(l string) string { return In(l).BoardSwipeForMore() })
+}
+
+// BoardSwipeForMore says "Scroll horizontally for more columns"
+// in the language of msgs.
+func (msgs Messages) BoardSwipeForMore() string {
+	return Catalog.Format(msgs.locale, "boardSwipeForMore", nil)
+}
+
 // BoardAccept says "Accept"
 // in the language the app shows.
 func BoardAccept() string {
@@ -1640,18 +2012,6 @@ func BoardNewIssue() string {
 // in the language of msgs.
 func (msgs Messages) BoardNewIssue() string {
 	return Catalog.Format(msgs.locale, "boardNewIssue", nil)
-}
-
-// BoardNewIssueComposerReady says "New issue composer ready (shortcut C)"
-// in the language the app shows.
-func BoardNewIssueComposerReady() string {
-	return i18n.Say(func(l string) string { return In(l).BoardNewIssueComposerReady() })
-}
-
-// BoardNewIssueComposerReady says "New issue composer ready (shortcut C)"
-// in the language of msgs.
-func (msgs Messages) BoardNewIssueComposerReady() string {
-	return Catalog.Format(msgs.locale, "boardNewIssueComposerReady", nil)
 }
 
 // BoardNewIssueTitle says "New issue title..."
@@ -10066,13 +10426,13 @@ func (msgs Messages) ProjectsNoGitCommitsFound() string {
 	return Catalog.Format(msgs.locale, "projectsNoGitCommitsFound", nil)
 }
 
-// ProjectsNoMountedRepositoriesClick says "No mounted repositories. Click the folder icon above to mount one."
+// ProjectsNoMountedRepositoriesClick says "No projects yet"
 // in the language the app shows.
 func ProjectsNoMountedRepositoriesClick() string {
 	return i18n.Say(func(l string) string { return In(l).ProjectsNoMountedRepositoriesClick() })
 }
 
-// ProjectsNoMountedRepositoriesClick says "No mounted repositories. Click the folder icon above to mount one."
+// ProjectsNoMountedRepositoriesClick says "No projects yet"
 // in the language of msgs.
 func (msgs Messages) ProjectsNoMountedRepositoriesClick() string {
 	return Catalog.Format(msgs.locale, "projectsNoMountedRepositoriesClick", nil)
@@ -10090,13 +10450,385 @@ func (msgs Messages) ProjectsNoPersistedTrajectoryEvents() string {
 	return Catalog.Format(msgs.locale, "projectsNoPersistedTrajectoryEvents", nil)
 }
 
-// ProjectsNoProjectOpenYet says "No project open yet. Click the folder icon on the left to mount a repository."
+// ProjectBring says "Bring to project chat"
+// in the language the app shows.
+func ProjectBring() string {
+	return i18n.Say(func(l string) string { return In(l).ProjectBring() })
+}
+
+// ProjectBring says "Bring to project chat"
+// in the language of msgs.
+func (msgs Messages) ProjectBring() string {
+	return Catalog.Format(msgs.locale, "projectBring", nil)
+}
+
+// ProjectAppend says "Append to draft"
+// in the language the app shows.
+func ProjectAppend() string {
+	return i18n.Say(func(l string) string { return In(l).ProjectAppend() })
+}
+
+// ProjectAppend says "Append to draft"
+// in the language of msgs.
+func (msgs Messages) ProjectAppend() string {
+	return Catalog.Format(msgs.locale, "projectAppend", nil)
+}
+
+// ProjectPending says "Preview · Not sent"
+// in the language the app shows.
+func ProjectPending() string {
+	return i18n.Say(func(l string) string { return In(l).ProjectPending() })
+}
+
+// ProjectPending says "Preview · Not sent"
+// in the language of msgs.
+func (msgs Messages) ProjectPending() string {
+	return Catalog.Format(msgs.locale, "projectPending", nil)
+}
+
+// ProjectChooseTarget says "Choose a project"
+// in the language the app shows.
+func ProjectChooseTarget() string {
+	return i18n.Say(func(l string) string { return In(l).ProjectChooseTarget() })
+}
+
+// ProjectChooseTarget says "Choose a project"
+// in the language of msgs.
+func (msgs Messages) ProjectChooseTarget() string {
+	return Catalog.Format(msgs.locale, "projectChooseTarget", nil)
+}
+
+// ProjectSuggested says "Source project"
+// in the language the app shows.
+func ProjectSuggested() string {
+	return i18n.Say(func(l string) string { return In(l).ProjectSuggested() })
+}
+
+// ProjectSuggested says "Source project"
+// in the language of msgs.
+func (msgs Messages) ProjectSuggested() string {
+	return Catalog.Format(msgs.locale, "projectSuggested", nil)
+}
+
+// ProjectNewChat says "New chat"
+// in the language the app shows.
+func ProjectNewChat() string {
+	return i18n.Say(func(l string) string { return In(l).ProjectNewChat() })
+}
+
+// ProjectNewChat says "New chat"
+// in the language of msgs.
+func (msgs Messages) ProjectNewChat() string {
+	return Catalog.Format(msgs.locale, "projectNewChat", nil)
+}
+
+// ProjectOpenFolder says "Open local project"
+// in the language the app shows.
+func ProjectOpenFolder() string {
+	return i18n.Say(func(l string) string { return In(l).ProjectOpenFolder() })
+}
+
+// ProjectOpenFolder says "Open local project"
+// in the language of msgs.
+func (msgs Messages) ProjectOpenFolder() string {
+	return Catalog.Format(msgs.locale, "projectOpenFolder", nil)
+}
+
+// ProjectTools says "Project tools"
+// in the language the app shows.
+func ProjectTools() string {
+	return i18n.Say(func(l string) string { return In(l).ProjectTools() })
+}
+
+// ProjectTools says "Project tools"
+// in the language of msgs.
+func (msgs Messages) ProjectTools() string {
+	return Catalog.Format(msgs.locale, "projectTools", nil)
+}
+
+// RailMore says "More"
+// in the language the app shows.
+func RailMore() string {
+	return i18n.Say(func(l string) string { return In(l).RailMore() })
+}
+
+// RailMore says "More"
+// in the language of msgs.
+func (msgs Messages) RailMore() string {
+	return Catalog.Format(msgs.locale, "railMore", nil)
+}
+
+// RailPin says "Pin to sidebar"
+// in the language the app shows.
+func RailPin() string {
+	return i18n.Say(func(l string) string { return In(l).RailPin() })
+}
+
+// RailPin says "Pin to sidebar"
+// in the language of msgs.
+func (msgs Messages) RailPin() string {
+	return Catalog.Format(msgs.locale, "railPin", nil)
+}
+
+// RailUnpin says "Unpin from sidebar"
+// in the language the app shows.
+func RailUnpin() string {
+	return i18n.Say(func(l string) string { return In(l).RailUnpin() })
+}
+
+// RailUnpin says "Unpin from sidebar"
+// in the language of msgs.
+func (msgs Messages) RailUnpin() string {
+	return Catalog.Format(msgs.locale, "railUnpin", nil)
+}
+
+// RosterAdd says "Add teammate"
+// in the language the app shows.
+func RosterAdd() string {
+	return i18n.Say(func(l string) string { return In(l).RosterAdd() })
+}
+
+// RosterAdd says "Add teammate"
+// in the language of msgs.
+func (msgs Messages) RosterAdd() string {
+	return Catalog.Format(msgs.locale, "rosterAdd", nil)
+}
+
+// ContentClear says "Clear filters"
+// in the language the app shows.
+func ContentClear() string {
+	return i18n.Say(func(l string) string { return In(l).ContentClear() })
+}
+
+// ContentClear says "Clear filters"
+// in the language of msgs.
+func (msgs Messages) ContentClear() string {
+	return Catalog.Format(msgs.locale, "contentClear", nil)
+}
+
+// ContentMediaEmpty says "No media yet"
+// in the language the app shows.
+func ContentMediaEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).ContentMediaEmpty() })
+}
+
+// ContentMediaEmpty says "No media yet"
+// in the language of msgs.
+func (msgs Messages) ContentMediaEmpty() string {
+	return Catalog.Format(msgs.locale, "contentMediaEmpty", nil)
+}
+
+// ContentVideoEmpty says "No motion projects yet"
+// in the language the app shows.
+func ContentVideoEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).ContentVideoEmpty() })
+}
+
+// ContentVideoEmpty says "No motion projects yet"
+// in the language of msgs.
+func (msgs Messages) ContentVideoEmpty() string {
+	return Catalog.Format(msgs.locale, "contentVideoEmpty", nil)
+}
+
+// ContentRecent says "Recent"
+// in the language the app shows.
+func ContentRecent() string {
+	return i18n.Say(func(l string) string { return In(l).ContentRecent() })
+}
+
+// ContentRecent says "Recent"
+// in the language of msgs.
+func (msgs Messages) ContentRecent() string {
+	return Catalog.Format(msgs.locale, "contentRecent", nil)
+}
+
+// ContentName says "Name"
+// in the language the app shows.
+func ContentName() string {
+	return i18n.Say(func(l string) string { return In(l).ContentName() })
+}
+
+// ContentName says "Name"
+// in the language of msgs.
+func (msgs Messages) ContentName() string {
+	return Catalog.Format(msgs.locale, "contentName", nil)
+}
+
+// ContentExample says "Example"
+// in the language the app shows.
+func ContentExample() string {
+	return i18n.Say(func(l string) string { return In(l).ContentExample() })
+}
+
+// ContentExample says "Example"
+// in the language of msgs.
+func (msgs Messages) ContentExample() string {
+	return Catalog.Format(msgs.locale, "contentExample", nil)
+}
+
+// ProjectSessionNotOpened says "Could not open the chat. Your draft is safe. Check the connection and try again."
+// in the language the app shows.
+func ProjectSessionNotOpened() string {
+	return i18n.Say(func(l string) string { return In(l).ProjectSessionNotOpened() })
+}
+
+// ProjectSessionNotOpened says "Could not open the chat. Your draft is safe. Check the connection and try again."
+// in the language of msgs.
+func (msgs Messages) ProjectSessionNotOpened() string {
+	return Catalog.Format(msgs.locale, "projectSessionNotOpened", nil)
+}
+
+// ProjectUnconfirmed says "Delivery unconfirmed. Refresh the conversation to check."
+// in the language the app shows.
+func ProjectUnconfirmed() string {
+	return i18n.Say(func(l string) string { return In(l).ProjectUnconfirmed() })
+}
+
+// ProjectUnconfirmed says "Delivery unconfirmed. Refresh the conversation to check."
+// in the language of msgs.
+func (msgs Messages) ProjectUnconfirmed() string {
+	return Catalog.Format(msgs.locale, "projectUnconfirmed", nil)
+}
+
+// ProjectBound says "Added to draft · Not sent"
+// in the language the app shows.
+func ProjectBound() string {
+	return i18n.Say(func(l string) string { return In(l).ProjectBound() })
+}
+
+// ProjectBound says "Added to draft · Not sent"
+// in the language of msgs.
+func (msgs Messages) ProjectBound() string {
+	return Catalog.Format(msgs.locale, "projectBound", nil)
+}
+
+// NotesDemo says "Example"
+// in the language the app shows.
+func NotesDemo() string {
+	return i18n.Say(func(l string) string { return In(l).NotesDemo() })
+}
+
+// NotesDemo says "Example"
+// in the language of msgs.
+func (msgs Messages) NotesDemo() string {
+	return Catalog.Format(msgs.locale, "notesDemo", nil)
+}
+
+// ContentMediaOffline says "Media unavailable. The library will refresh after reconnection."
+// in the language the app shows.
+func ContentMediaOffline() string {
+	return i18n.Say(func(l string) string { return In(l).ContentMediaOffline() })
+}
+
+// ContentMediaOffline says "Media unavailable. The library will refresh after reconnection."
+// in the language of msgs.
+func (msgs Messages) ContentMediaOffline() string {
+	return Catalog.Format(msgs.locale, "contentMediaOffline", nil)
+}
+
+// ProjectOffline says "Projects unavailable. The list will refresh after reconnection."
+// in the language the app shows.
+func ProjectOffline() string {
+	return i18n.Say(func(l string) string { return In(l).ProjectOffline() })
+}
+
+// ProjectOffline says "Projects unavailable. The list will refresh after reconnection."
+// in the language of msgs.
+func (msgs Messages) ProjectOffline() string {
+	return Catalog.Format(msgs.locale, "projectOffline", nil)
+}
+
+// ProjectNotDelivered says "No delivery record found"
+// in the language the app shows.
+func ProjectNotDelivered() string {
+	return i18n.Say(func(l string) string { return In(l).ProjectNotDelivered() })
+}
+
+// ProjectNotDelivered says "No delivery record found"
+// in the language of msgs.
+func (msgs Messages) ProjectNotDelivered() string {
+	return Catalog.Format(msgs.locale, "projectNotDelivered", nil)
+}
+
+// ProjectNewDraft says "New chat draft"
+// in the language the app shows.
+func ProjectNewDraft() string {
+	return i18n.Say(func(l string) string { return In(l).ProjectNewDraft() })
+}
+
+// ProjectNewDraft says "New chat draft"
+// in the language of msgs.
+func (msgs Messages) ProjectNewDraft() string {
+	return Catalog.Format(msgs.locale, "projectNewDraft", nil)
+}
+
+// ProjectTargetChat says "Append to"
+// in the language the app shows.
+func ProjectTargetChat() string {
+	return i18n.Say(func(l string) string { return In(l).ProjectTargetChat() })
+}
+
+// ProjectTargetChat says "Append to"
+// in the language of msgs.
+func (msgs Messages) ProjectTargetChat() string {
+	return Catalog.Format(msgs.locale, "projectTargetChat", nil)
+}
+
+// ChannelPickerUnavailable says "File picker unavailable"
+// in the language the app shows.
+func ChannelPickerUnavailable() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelPickerUnavailable() })
+}
+
+// ChannelPickerUnavailable says "File picker unavailable"
+// in the language of msgs.
+func (msgs Messages) ChannelPickerUnavailable() string {
+	return Catalog.Format(msgs.locale, "channelPickerUnavailable", nil)
+}
+
+// ChannelThreadNotReady says "Thread unavailable. Your reply is saved."
+// in the language the app shows.
+func ChannelThreadNotReady() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelThreadNotReady() })
+}
+
+// ChannelThreadNotReady says "Thread unavailable. Your reply is saved."
+// in the language of msgs.
+func (msgs Messages) ChannelThreadNotReady() string {
+	return Catalog.Format(msgs.locale, "channelThreadNotReady", nil)
+}
+
+// ChannelReplyNotSent says "Delivery unconfirmed. Your reply is saved."
+// in the language the app shows.
+func ChannelReplyNotSent() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelReplyNotSent() })
+}
+
+// ChannelReplyNotSent says "Delivery unconfirmed. Your reply is saved."
+// in the language of msgs.
+func (msgs Messages) ChannelReplyNotSent() string {
+	return Catalog.Format(msgs.locale, "channelReplyNotSent", nil)
+}
+
+// VideoProjectFolderPath says "Motion project folder path"
+// in the language the app shows.
+func VideoProjectFolderPath() string {
+	return i18n.Say(func(l string) string { return In(l).VideoProjectFolderPath() })
+}
+
+// VideoProjectFolderPath says "Motion project folder path"
+// in the language of msgs.
+func (msgs Messages) VideoProjectFolderPath() string {
+	return Catalog.Format(msgs.locale, "videoProjectFolderPath", nil)
+}
+
+// ProjectsNoProjectOpenYet says "Choose a local folder to work with your assistant."
 // in the language the app shows.
 func ProjectsNoProjectOpenYet() string {
 	return i18n.Say(func(l string) string { return In(l).ProjectsNoProjectOpenYet() })
 }
 
-// ProjectsNoProjectOpenYet says "No project open yet. Click the folder icon on the left to mount a repository."
+// ProjectsNoProjectOpenYet says "Choose a local folder to work with your assistant."
 // in the language of msgs.
 func (msgs Messages) ProjectsNoProjectOpenYet() string {
 	return Catalog.Format(msgs.locale, "projectsNoProjectOpenYet", nil)
@@ -19702,6 +20434,210 @@ func (msgs Messages) SettingsIslandPreviewEdit() string {
 	return Catalog.Format(msgs.locale, "settingsIslandPreviewEdit", nil)
 }
 
+// MobileBack says "Back"
+// in the language the app shows.
+func MobileBack() string {
+	return i18n.Say(func(l string) string { return In(l).MobileBack() })
+}
+
+// MobileBack says "Back"
+// in the language of msgs.
+func (msgs Messages) MobileBack() string {
+	return Catalog.Format(msgs.locale, "mobileBack", nil)
+}
+
+// MobileView says "View"
+// in the language the app shows.
+func MobileView() string {
+	return i18n.Say(func(l string) string { return In(l).MobileView() })
+}
+
+// MobileView says "View"
+// in the language of msgs.
+func (msgs Messages) MobileView() string {
+	return Catalog.Format(msgs.locale, "mobileView", nil)
+}
+
+// MobileReview says "Review"
+// in the language the app shows.
+func MobileReview() string {
+	return i18n.Say(func(l string) string { return In(l).MobileReview() })
+}
+
+// MobileReview says "Review"
+// in the language of msgs.
+func (msgs Messages) MobileReview() string {
+	return Catalog.Format(msgs.locale, "mobileReview", nil)
+}
+
+// MobileActionFailed says "Could not complete the action. Try again."
+// in the language the app shows.
+func MobileActionFailed() string {
+	return i18n.Say(func(l string) string { return In(l).MobileActionFailed() })
+}
+
+// MobileActionFailed says "Could not complete the action. Try again."
+// in the language of msgs.
+func (msgs Messages) MobileActionFailed() string {
+	return Catalog.Format(msgs.locale, "mobileActionFailed", nil)
+}
+
+// MobileTargetUnavailable says "This item is unavailable. Refresh and try again."
+// in the language the app shows.
+func MobileTargetUnavailable() string {
+	return i18n.Say(func(l string) string { return In(l).MobileTargetUnavailable() })
+}
+
+// MobileTargetUnavailable says "This item is unavailable. Refresh and try again."
+// in the language of msgs.
+func (msgs Messages) MobileTargetUnavailable() string {
+	return Catalog.Format(msgs.locale, "mobileTargetUnavailable", nil)
+}
+
+// MobileDesktopOnly says "Continue on your desktop workstation."
+// in the language the app shows.
+func MobileDesktopOnly() string {
+	return i18n.Say(func(l string) string { return In(l).MobileDesktopOnly() })
+}
+
+// MobileDesktopOnly says "Continue on your desktop workstation."
+// in the language of msgs.
+func (msgs Messages) MobileDesktopOnly() string {
+	return Catalog.Format(msgs.locale, "mobileDesktopOnly", nil)
+}
+
+// MobileMessageSent says "Sent"
+// in the language the app shows.
+func MobileMessageSent() string {
+	return i18n.Say(func(l string) string { return In(l).MobileMessageSent() })
+}
+
+// MobileMessageSent says "Sent"
+// in the language of msgs.
+func (msgs Messages) MobileMessageSent() string {
+	return Catalog.Format(msgs.locale, "mobileMessageSent", nil)
+}
+
+// MobileMessageFailed says "Message not sent. Draft preserved."
+// in the language the app shows.
+func MobileMessageFailed() string {
+	return i18n.Say(func(l string) string { return In(l).MobileMessageFailed() })
+}
+
+// MobileMessageFailed says "Message not sent. Draft preserved."
+// in the language of msgs.
+func (msgs Messages) MobileMessageFailed() string {
+	return Catalog.Format(msgs.locale, "mobileMessageFailed", nil)
+}
+
+// MobileEnterMessage says "Enter a reply"
+// in the language the app shows.
+func MobileEnterMessage() string {
+	return i18n.Say(func(l string) string { return In(l).MobileEnterMessage() })
+}
+
+// MobileEnterMessage says "Enter a reply"
+// in the language of msgs.
+func (msgs Messages) MobileEnterMessage() string {
+	return Catalog.Format(msgs.locale, "mobileEnterMessage", nil)
+}
+
+// MobileCheckStatus says "Check status"
+// in the language the app shows.
+func MobileCheckStatus() string {
+	return i18n.Say(func(l string) string { return In(l).MobileCheckStatus() })
+}
+
+// MobileCheckStatus says "Check status"
+// in the language of msgs.
+func (msgs Messages) MobileCheckStatus() string {
+	return Catalog.Format(msgs.locale, "mobileCheckStatus", nil)
+}
+
+// MobileNoMessages says "No messages yet"
+// in the language the app shows.
+func MobileNoMessages() string {
+	return i18n.Say(func(l string) string { return In(l).MobileNoMessages() })
+}
+
+// MobileNoMessages says "No messages yet"
+// in the language of msgs.
+func (msgs Messages) MobileNoMessages() string {
+	return Catalog.Format(msgs.locale, "mobileNoMessages", nil)
+}
+
+// MobileNoChannel says "No channels available"
+// in the language the app shows.
+func MobileNoChannel() string {
+	return i18n.Say(func(l string) string { return In(l).MobileNoChannel() })
+}
+
+// MobileNoChannel says "No channels available"
+// in the language of msgs.
+func (msgs Messages) MobileNoChannel() string {
+	return Catalog.Format(msgs.locale, "mobileNoChannel", nil)
+}
+
+// MobileLoading says "Loading…"
+// in the language the app shows.
+func MobileLoading() string {
+	return i18n.Say(func(l string) string { return In(l).MobileLoading() })
+}
+
+// MobileLoading says "Loading…"
+// in the language of msgs.
+func (msgs Messages) MobileLoading() string {
+	return Catalog.Format(msgs.locale, "mobileLoading", nil)
+}
+
+// MobileConfirmClose says "Confirm cancellation"
+// in the language the app shows.
+func MobileConfirmClose() string {
+	return i18n.Say(func(l string) string { return In(l).MobileConfirmClose() })
+}
+
+// MobileConfirmClose says "Confirm cancellation"
+// in the language of msgs.
+func (msgs Messages) MobileConfirmClose() string {
+	return Catalog.Format(msgs.locale, "mobileConfirmClose", nil)
+}
+
+// MobileAwaitingReply says "Reply needed"
+// in the language the app shows.
+func MobileAwaitingReply() string {
+	return i18n.Say(func(l string) string { return In(l).MobileAwaitingReply() })
+}
+
+// MobileAwaitingReply says "Reply needed"
+// in the language of msgs.
+func (msgs Messages) MobileAwaitingReply() string {
+	return Catalog.Format(msgs.locale, "mobileAwaitingReply", nil)
+}
+
+// MobileLightMode says "Light mode"
+// in the language the app shows.
+func MobileLightMode() string {
+	return i18n.Say(func(l string) string { return In(l).MobileLightMode() })
+}
+
+// MobileLightMode says "Light mode"
+// in the language of msgs.
+func (msgs Messages) MobileLightMode() string {
+	return Catalog.Format(msgs.locale, "mobileLightMode", nil)
+}
+
+// MobileDarkMode says "Dark mode"
+// in the language the app shows.
+func MobileDarkMode() string {
+	return i18n.Say(func(l string) string { return In(l).MobileDarkMode() })
+}
+
+// MobileDarkMode says "Dark mode"
+// in the language of msgs.
+func (msgs Messages) MobileDarkMode() string {
+	return Catalog.Format(msgs.locale, "mobileDarkMode", nil)
+}
+
 // MobileTabInbox says "Inbox"
 // in the language the app shows.
 func MobileTabInbox() string {
@@ -20002,30 +20938,6 @@ func (msgs Messages) MobileInboxEmpty() string {
 	return Catalog.Format(msgs.locale, "mobileInboxEmpty", nil)
 }
 
-// MobileApproveAction says "Approve"
-// in the language the app shows.
-func MobileApproveAction() string {
-	return i18n.Say(func(l string) string { return In(l).MobileApproveAction() })
-}
-
-// MobileApproveAction says "Approve"
-// in the language of msgs.
-func (msgs Messages) MobileApproveAction() string {
-	return Catalog.Format(msgs.locale, "mobileApproveAction", nil)
-}
-
-// MobileRejectAction says "Reject"
-// in the language the app shows.
-func MobileRejectAction() string {
-	return i18n.Say(func(l string) string { return In(l).MobileRejectAction() })
-}
-
-// MobileRejectAction says "Reject"
-// in the language of msgs.
-func (msgs Messages) MobileRejectAction() string {
-	return Catalog.Format(msgs.locale, "mobileRejectAction", nil)
-}
-
 // MobileOpenIssueAction says "View Issue"
 // in the language the app shows.
 func MobileOpenIssueAction() string {
@@ -20060,18 +20972,6 @@ func MobileCreateIssueAction() string {
 // in the language of msgs.
 func (msgs Messages) MobileCreateIssueAction() string {
 	return Catalog.Format(msgs.locale, "mobileCreateIssueAction", nil)
-}
-
-// MobileMoveNextStatus says "Advance Status"
-// in the language the app shows.
-func MobileMoveNextStatus() string {
-	return i18n.Say(func(l string) string { return In(l).MobileMoveNextStatus() })
-}
-
-// MobileMoveNextStatus says "Advance Status"
-// in the language of msgs.
-func (msgs Messages) MobileMoveNextStatus() string {
-	return Catalog.Format(msgs.locale, "mobileMoveNextStatus", nil)
 }
 
 // MobileChatPlaceholder says "Message channel or coordinator"
@@ -20180,4 +21080,316 @@ func MobileBuyAction() string {
 // in the language of msgs.
 func (msgs Messages) MobileBuyAction() string {
 	return Catalog.Format(msgs.locale, "mobileBuyAction", nil)
+}
+
+// ComputerControlScope says "Desktop"
+// in the language the app shows.
+func ComputerControlScope() string {
+	return i18n.Say(func(l string) string { return In(l).ComputerControlScope() })
+}
+
+// ComputerControlScope says "Desktop"
+// in the language of msgs.
+func (msgs Messages) ComputerControlScope() string {
+	return Catalog.Format(msgs.locale, "computerControlScope", nil)
+}
+
+// ComputerControlAllInputs says "Keyboard and mouse · all sessions"
+// in the language the app shows.
+func ComputerControlAllInputs() string {
+	return i18n.Say(func(l string) string { return In(l).ComputerControlAllInputs() })
+}
+
+// ComputerControlAllInputs says "Keyboard and mouse · all sessions"
+// in the language of msgs.
+func (msgs Messages) ComputerControlAllInputs() string {
+	return Catalog.Format(msgs.locale, "computerControlAllInputs", nil)
+}
+
+// ComputerControlStopping says "Stopping desktop input…"
+// in the language the app shows.
+func ComputerControlStopping() string {
+	return i18n.Say(func(l string) string { return In(l).ComputerControlStopping() })
+}
+
+// ComputerControlStopping says "Stopping desktop input…"
+// in the language of msgs.
+func (msgs Messages) ComputerControlStopping() string {
+	return Catalog.Format(msgs.locale, "computerControlStopping", nil)
+}
+
+// ComputerControlClearing says "Clearing emergency stop…"
+// in the language the app shows.
+func ComputerControlClearing() string {
+	return i18n.Say(func(l string) string { return In(l).ComputerControlClearing() })
+}
+
+// ComputerControlClearing says "Clearing emergency stop…"
+// in the language of msgs.
+func (msgs Messages) ComputerControlClearing() string {
+	return Catalog.Format(msgs.locale, "computerControlClearing", nil)
+}
+
+// ComputerControlChecking says "Checking status…"
+// in the language the app shows.
+func ComputerControlChecking() string {
+	return i18n.Say(func(l string) string { return In(l).ComputerControlChecking() })
+}
+
+// ComputerControlChecking says "Checking status…"
+// in the language of msgs.
+func (msgs Messages) ComputerControlChecking() string {
+	return Catalog.Format(msgs.locale, "computerControlChecking", nil)
+}
+
+// ComputerControlUnconfirmed says "Stop unconfirmed"
+// in the language the app shows.
+func ComputerControlUnconfirmed() string {
+	return i18n.Say(func(l string) string { return In(l).ComputerControlUnconfirmed() })
+}
+
+// ComputerControlUnconfirmed says "Stop unconfirmed"
+// in the language of msgs.
+func (msgs Messages) ComputerControlUnconfirmed() string {
+	return Catalog.Format(msgs.locale, "computerControlUnconfirmed", nil)
+}
+
+// ComputerControlUnknown says "Desktop input status unknown"
+// in the language the app shows.
+func ComputerControlUnknown() string {
+	return i18n.Say(func(l string) string { return In(l).ComputerControlUnknown() })
+}
+
+// ComputerControlUnknown says "Desktop input status unknown"
+// in the language of msgs.
+func (msgs Messages) ComputerControlUnknown() string {
+	return Catalog.Format(msgs.locale, "computerControlUnknown", nil)
+}
+
+// ComputerControlUnknownShort says "Unknown"
+// in the language the app shows.
+func ComputerControlUnknownShort() string {
+	return i18n.Say(func(l string) string { return In(l).ComputerControlUnknownShort() })
+}
+
+// ComputerControlUnknownShort says "Unknown"
+// in the language of msgs.
+func (msgs Messages) ComputerControlUnknownShort() string {
+	return Catalog.Format(msgs.locale, "computerControlUnknownShort", nil)
+}
+
+// ComputerControlRetryHint says "Retry or check status in the main window"
+// in the language the app shows.
+func ComputerControlRetryHint() string {
+	return i18n.Say(func(l string) string { return In(l).ComputerControlRetryHint() })
+}
+
+// ComputerControlRetryHint says "Retry or check status in the main window"
+// in the language of msgs.
+func (msgs Messages) ComputerControlRetryHint() string {
+	return Catalog.Format(msgs.locale, "computerControlRetryHint", nil)
+}
+
+// ComputerControlRetry says "Retry stop"
+// in the language the app shows.
+func ComputerControlRetry() string {
+	return i18n.Say(func(l string) string { return In(l).ComputerControlRetry() })
+}
+
+// ComputerControlRetry says "Retry stop"
+// in the language of msgs.
+func (msgs Messages) ComputerControlRetry() string {
+	return Catalog.Format(msgs.locale, "computerControlRetry", nil)
+}
+
+// ComputerControlStopped says "Desktop input stopped"
+// in the language the app shows.
+func ComputerControlStopped() string {
+	return i18n.Say(func(l string) string { return In(l).ComputerControlStopped() })
+}
+
+// ComputerControlStopped says "Desktop input stopped"
+// in the language of msgs.
+func (msgs Messages) ComputerControlStopped() string {
+	return Catalog.Format(msgs.locale, "computerControlStopped", nil)
+}
+
+// ComputerControlStoppedShort says "Stopped"
+// in the language the app shows.
+func ComputerControlStoppedShort() string {
+	return i18n.Say(func(l string) string { return In(l).ComputerControlStoppedShort() })
+}
+
+// ComputerControlStoppedShort says "Stopped"
+// in the language of msgs.
+func (msgs Messages) ComputerControlStoppedShort() string {
+	return Catalog.Format(msgs.locale, "computerControlStoppedShort", nil)
+}
+
+// ComputerControlBlocked says "Future input blocked for all sessions"
+// in the language the app shows.
+func ComputerControlBlocked() string {
+	return i18n.Say(func(l string) string { return In(l).ComputerControlBlocked() })
+}
+
+// ComputerControlBlocked says "Future input blocked for all sessions"
+// in the language of msgs.
+func (msgs Messages) ComputerControlBlocked() string {
+	return Catalog.Format(msgs.locale, "computerControlBlocked", nil)
+}
+
+// ComputerControlClear says "Clear stop…"
+// in the language the app shows.
+func ComputerControlClear() string {
+	return i18n.Say(func(l string) string { return In(l).ComputerControlClear() })
+}
+
+// ComputerControlClear says "Clear stop…"
+// in the language of msgs.
+func (msgs Messages) ComputerControlClear() string {
+	return Catalog.Format(msgs.locale, "computerControlClear", nil)
+}
+
+// ComputerControlRecent says "Recent desktop activity"
+// in the language the app shows.
+func ComputerControlRecent() string {
+	return i18n.Say(func(l string) string { return In(l).ComputerControlRecent() })
+}
+
+// ComputerControlRecent says "Recent desktop activity"
+// in the language of msgs.
+func (msgs Messages) ComputerControlRecent() string {
+	return Catalog.Format(msgs.locale, "computerControlRecent", nil)
+}
+
+// ComputerControlStop says "Stop desktop input"
+// in the language the app shows.
+func ComputerControlStop() string {
+	return i18n.Say(func(l string) string { return In(l).ComputerControlStop() })
+}
+
+// ComputerControlStop says "Stop desktop input"
+// in the language of msgs.
+func (msgs Messages) ComputerControlStop() string {
+	return Catalog.Format(msgs.locale, "computerControlStop", nil)
+}
+
+// ComputerControlDetails says "View desktop control details"
+// in the language the app shows.
+func ComputerControlDetails() string {
+	return i18n.Say(func(l string) string { return In(l).ComputerControlDetails() })
+}
+
+// ComputerControlDetails says "View desktop control details"
+// in the language of msgs.
+func (msgs Messages) ComputerControlDetails() string {
+	return Catalog.Format(msgs.locale, "computerControlDetails", nil)
+}
+
+// ComputerControlCheck says "Check status"
+// in the language the app shows.
+func ComputerControlCheck() string {
+	return i18n.Say(func(l string) string { return In(l).ComputerControlCheck() })
+}
+
+// ComputerControlCheck says "Check status"
+// in the language of msgs.
+func (msgs Messages) ComputerControlCheck() string {
+	return Catalog.Format(msgs.locale, "computerControlCheck", nil)
+}
+
+// ComputerControlDescription says "Stopping blocks future keyboard and mouse input across all sessions. Browser tasks and sessions may keep running."
+// in the language the app shows.
+func ComputerControlDescription() string {
+	return i18n.Say(func(l string) string { return In(l).ComputerControlDescription() })
+}
+
+// ComputerControlDescription says "Stopping blocks future keyboard and mouse input across all sessions. Browser tasks and sessions may keep running."
+// in the language of msgs.
+func (msgs Messages) ComputerControlDescription() string {
+	return Catalog.Format(msgs.locale, "computerControlDescription", nil)
+}
+
+// ComputerControlExplanation says "Browser tasks and sessions may keep running."
+// in the language the app shows.
+func ComputerControlExplanation() string {
+	return i18n.Say(func(l string) string { return In(l).ComputerControlExplanation() })
+}
+
+// ComputerControlExplanation says "Browser tasks and sessions may keep running."
+// in the language of msgs.
+func (msgs Messages) ComputerControlExplanation() string {
+	return Catalog.Format(msgs.locale, "computerControlExplanation", nil)
+}
+
+// ComputerControlConfirm says "Confirm clearing the stop"
+// in the language the app shows.
+func ComputerControlConfirm() string {
+	return i18n.Say(func(l string) string { return In(l).ComputerControlConfirm() })
+}
+
+// ComputerControlConfirm says "Confirm clearing the stop"
+// in the language of msgs.
+func (msgs Messages) ComputerControlConfirm() string {
+	return Catalog.Format(msgs.locale, "computerControlConfirm", nil)
+}
+
+// ComputerControlConfirmHint says "All sessions will be able to request keyboard and mouse input again. Previous actions will not replay."
+// in the language the app shows.
+func ComputerControlConfirmHint() string {
+	return i18n.Say(func(l string) string { return In(l).ComputerControlConfirmHint() })
+}
+
+// ComputerControlConfirmHint says "All sessions will be able to request keyboard and mouse input again. Previous actions will not replay."
+// in the language of msgs.
+func (msgs Messages) ComputerControlConfirmHint() string {
+	return Catalog.Format(msgs.locale, "computerControlConfirmHint", nil)
+}
+
+// ComputerControlCleared says "Desktop emergency stop cleared"
+// in the language the app shows.
+func ComputerControlCleared() string {
+	return i18n.Say(func(l string) string { return In(l).ComputerControlCleared() })
+}
+
+// ComputerControlCleared says "Desktop emergency stop cleared"
+// in the language of msgs.
+func (msgs Messages) ComputerControlCleared() string {
+	return Catalog.Format(msgs.locale, "computerControlCleared", nil)
+}
+
+// ComputerControlInactive says "No recent desktop input. Emergency stop is off."
+// in the language the app shows.
+func ComputerControlInactive() string {
+	return i18n.Say(func(l string) string { return In(l).ComputerControlInactive() })
+}
+
+// ComputerControlInactive says "No recent desktop input. Emergency stop is off."
+// in the language of msgs.
+func (msgs Messages) ComputerControlInactive() string {
+	return Catalog.Format(msgs.locale, "computerControlInactive", nil)
+}
+
+// ComputerControlStopShort says "Stop"
+// in the language the app shows.
+func ComputerControlStopShort() string {
+	return i18n.Say(func(l string) string { return In(l).ComputerControlStopShort() })
+}
+
+// ComputerControlStopShort says "Stop"
+// in the language of msgs.
+func (msgs Messages) ComputerControlStopShort() string {
+	return Catalog.Format(msgs.locale, "computerControlStopShort", nil)
+}
+
+// ComputerControlClearShort says "Clear…"
+// in the language the app shows.
+func ComputerControlClearShort() string {
+	return i18n.Say(func(l string) string { return In(l).ComputerControlClearShort() })
+}
+
+// ComputerControlClearShort says "Clear…"
+// in the language of msgs.
+func (msgs Messages) ComputerControlClearShort() string {
+	return Catalog.Format(msgs.locale, "computerControlClearShort", nil)
 }

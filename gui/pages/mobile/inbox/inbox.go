@@ -1,5 +1,5 @@
 // Package inbox implements VibeValley Mobile's touch-first Inbox & Approvals screen
-// with finger swipe-to-approve/dismiss actions and one-tap navigation to target issues/channels.
+// with swipe and tap navigation to target issues and channels.
 package inbox
 
 import (
@@ -8,23 +8,25 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	mymobile "github.com/egoist/mygo/ui/mobile"
+	"vibevalley.dev/vibevalley/gui/components/blocks"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/device"
 	"vibevalley.dev/vibevalley/gui/shell/mobile"
 	"vibevalley.dev/vibevalley/internal/protocol"
 
 	"vibevalley.dev/vibevalley/locales"
 )
 
-// Screen holds retained mobile Inbox UI signals (such as pull-to-refresh and dismissed local items).
+// Screen holds retained mobile Inbox UI signals.
 type Screen struct {
 	refreshing *myui.Signal[bool]
+	notice     *myui.Signal[string]
 }
 
 // New creates a mobile Inbox Screen controller.
 func New() *Screen {
 	return &Screen{
 		refreshing: myui.NewSignal(false),
+		notice:     myui.NewSignal(""),
 	}
 }
 
@@ -33,6 +35,7 @@ func New() *Screen {
 func (sc *Screen) Render(s *shell.Shell) {
 	p := s.Store.Env.Palette
 
+	shell.Notice(sc.notice, p)
 	itemsMemo := myui.NewMemoFunc(func() []protocol.InboxItem {
 		_ = s.Store.InboxSeq.Get()
 		_ = s.Store.Rev.Get()
@@ -52,10 +55,15 @@ func (sc *Screen) Render(s *shell.Shell) {
 			Style(style.Grow(1), style.Width(style.Fill)).
 			PullToRefresh(sc.refreshing, func() {
 				_ = s.Tasks.Go("mobile-inbox-refresh", func(ctx context.Context) {
-					_, _ = s.Store.Bridge.Call(ctx, protocol.EndpointRemoteWhoami.Op(), nil)
+					_, err := s.Store.Bridge.Call(ctx, protocol.EndpointRemoteWhoami.Op(), nil)
 					//ward:allow off-thread-signal dispatched onto UI loop via Store.DispatchUI
 					s.Store.DispatchUI(func() {
 						sc.refreshing.Set(false)
+						if err != nil {
+							sc.notice.Set(locales.MobileActionFailed())
+							return
+						}
+						sc.notice.Set("")
 						s.Store.Bump()
 					})
 				})
@@ -78,72 +86,76 @@ func (sc *Screen) Render(s *shell.Shell) {
 }
 
 func (sc *Screen) renderInboxRow(s *shell.Shell, item protocol.InboxItem, p design.Palette) {
-	onPrimary := func() {
-		sc.activateTarget(s, item)
-	}
-	onAdvance := func() {
-		if item.Target.Issue != nil && item.Target.Issue.Id != "" {
-			issueID := item.Target.Issue.Id
-			_ = s.Tasks.Go("mobile-inbox-accept", func(ctx context.Context) {
-				_, _ = s.Store.Bridge.Call(ctx, protocol.EndpointIssueStatusUpdate.Op(), protocol.IssueStatusUpdateInput{
-					Id:     issueID,
-					Status: protocol.IssueStatusDone,
+	label := itemAction(item)
+	open := func() { sc.activateTarget(s, item) }
+	// The visible action and the swipe affordance navigate. Only the detail page can write.
+	shell.SwipeCard(nil, nil, []mymobile.SwipeAction{{Label: label, Color: design.PaperLight.OkInk, OnTap: open}}, func() {
+		headline := item.Words.Title
+		if headline == "" {
+			headline = item.Text
+		}
+		kind := blocks.InboxKindLabel(item.Kind, "")
+		shell.TapCard("mobile-inbox-item-"+item.Id, p, func() {
+			myui.Row().Style(style.Width(style.Fill), style.Gap(10), style.Align(style.Center)).Children(func() {
+				myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(6)).Children(func() {
+					myui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+						design.Tag(kind, blocks.InboxKindTone(item.Kind), p)
+						if item.Who != "" {
+							design.Ellipsis(item.Who, design.RoleMuted, p, style.MinWidth(0))
+						}
+					})
+					if headline != "" {
+						design.Text(headline, design.RoleHeading, p)
+					}
+					if item.Words.Body != "" {
+						design.Text(item.Words.Body, design.RoleMuted, p)
+					}
 				})
-				//ward:allow off-thread-signal dispatched onto UI loop via Store.DispatchUI
-				s.Store.DispatchUI(func() {
-					device.HapticSuccess()
-					s.Store.Bump()
+				myui.Box().Style(style.PaddingX(14), style.NoShrink(true), style.MinHeight(48), style.MinWidth(48), style.Justify(style.Center), style.Radius(design.DefaultRadii.MD), style.Background(p.Selected)).Children(func() {
+					design.Text(label, design.RoleBody, p)
 				})
 			})
-			return
-		}
-		sc.activateTarget(s, item)
-	}
+		}).Label(label + " · " + headline).OnClick(open)
+	})
+}
 
-	shell.SwipeCard(
-		nil,
-		nil,
-		[]mymobile.SwipeAction{
-			{
-				Label: locales.MobileApproveAction(),
-				Color: p.Leaf,
-				OnTap: onAdvance,
-			},
-		},
-		func() {
-			shell.TapCard("mobile-inbox-item-"+item.Id, p, func() {
-				myui.Row().
-					Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).
-					Children(func() {
-						who := item.Who
-						if who == "" {
-							who = string(item.Kind)
-						}
-						design.Text(who, design.RoleHeading, p, style.SingleLine(true))
-						design.Tag(string(item.Kind), design.TagToneWait, p)
-					})
-				headline := item.Words.Title
-				if headline == "" {
-					headline = item.Text
-				}
-				if headline != "" {
-					design.Text(headline, design.RoleBody, p)
-				}
-				if item.Words.Body != "" {
-					design.Text(item.Words.Body, design.RoleMuted, p)
-				}
-			}).OnClick(onPrimary)
-		},
-	)
+func itemAction(item protocol.InboxItem) string {
+	if item.Kind == protocol.InboxKindReview && item.Target.Issue != nil {
+		return locales.MobileReview()
+	}
+	if item.Target.Chat != nil && (item.Kind == protocol.InboxKindMention || item.Kind == protocol.InboxKindAsk) {
+		return locales.ChannelsReply()
+	}
+	if item.Kind == protocol.InboxKindAsk && item.Target.Issue != nil {
+		return locales.SharedActAnswer()
+	}
+	return locales.MobileView()
 }
 
 func (sc *Screen) activateTarget(s *shell.Shell, item protocol.InboxItem) {
+	sc.notice.Set("")
 	switch {
-	case item.Target.Issue != nil && item.Target.Issue.Id != "":
-		s.OpenIssue(item.Target.Issue.Id)
-	case item.Target.Chat != nil && item.Target.Chat.Channel != "":
-		s.OpenChannel(item.Target.Chat.Channel)
+	case item.Target.Issue != nil:
+		if b := s.Store.Bridge.Board(); b != nil {
+			for _, iss := range b.Issues {
+				if iss.Id != "" && iss.Id == item.Target.Issue.Id {
+					s.OpenIssue(iss.Id)
+					return
+				}
+			}
+		}
+	case item.Target.Chat != nil:
+		if c := s.Store.Bridge.Collab(); c != nil && c.Chat != nil {
+			for _, ch := range c.Chat.Channels {
+				if ch.Id != "" && ch.Id == item.Target.Chat.Channel {
+					s.OpenChannel(ch.Id)
+					return
+				}
+			}
+		}
 	default:
-		s.ActiveTab.Set(shell.TabBoard)
+		sc.notice.Set(locales.MobileDesktopOnly())
+		return
 	}
+	sc.notice.Set(locales.MobileTargetUnavailable())
 }

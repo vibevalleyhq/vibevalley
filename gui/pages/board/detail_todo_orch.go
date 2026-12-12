@@ -177,9 +177,7 @@ func (pg *Page) renderOrchestratorDetailMain(
 				},
 				OnCopy: func(text string) { pg.copyBoardText(s, text) },
 				OnOpenNote: func(noteID string) {
-					pg.SetSelectedIssue("")
-					pg.ExitFullPageIssue(s)
-					s.Navigate("/notes/" + noteID)
+					s.OpenTarget(shell.RouteNotes, noteID)
 				},
 			})
 		}
@@ -222,9 +220,7 @@ func (pg *Page) renderOrchestratorDetailMain(
 							design.ActionButton(locales.ProjectsOpenTrajectory(), design.ButtonGhost, p).
 								Label("orchestrator-run-open-" + runCopy.Id).
 								OnClick(func() {
-									pg.SetSelectedIssue("")
-									pg.ExitFullPageIssue(s)
-									s.Navigate(string(shell.RouteProjects) + "/" + sessID)
+									s.OpenTarget(shell.RouteSessions, sessID)
 								})
 						}
 					})

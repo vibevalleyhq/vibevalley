@@ -123,7 +123,8 @@ func DetectCapabilities() HostCapabilities {
 
 // MenuActions wires standard application menu callbacks.
 type MenuActions struct {
-	OnNewNote        func()
+	NewLabel         string
+	OnNewItem        func()
 	OnNewTerminal    func()
 	OnCommandPalette func()
 	OnToggleSidebar  func()
@@ -145,9 +146,10 @@ func menuClick(fn func()) func(*mygo.MenuItem, *mygo.Window) {
 func BuildAppMenu(actions MenuActions) *mygo.Menu {
 	fileItems := []*mygo.MenuItem{
 		{
-			Label:       "New Note",
+			ID:          "new-item",
+			Label:       actions.NewLabel,
 			Accelerator: "CmdOrCtrl+N",
-			Click:       menuClick(actions.OnNewNote),
+			Click:       menuClick(actions.OnNewItem),
 		},
 		{
 			Label:       "New Terminal",

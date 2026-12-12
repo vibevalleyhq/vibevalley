@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"vibevalley.dev/vibevalley/gui/design"
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/host/platform"
@@ -35,6 +36,15 @@ func (st *stubTransport) Call(_ context.Context, op string, payload json.RawMess
 			reply.Seq = seq
 		}
 		return reply, err
+	}
+	if op == protocol.EndpointChannelThreadCreate.Op() {
+		return bridge.CallReply{Seq: seq, Payload: json.RawMessage(`"thread-answered"`)}, nil
+	}
+	if op == protocol.EndpointConnectorOutboxClear.Op() {
+		var input protocol.ConnectorOutboxClearInput
+		_ = json.Unmarshal(payload, &input)
+		resp, _ := json.Marshal(protocol.ConnectorOutboxClearResult{Id: input.Id})
+		return bridge.CallReply{Seq: seq, Payload: resp}, nil
 	}
 	return bridge.CallReply{Seq: seq}, nil
 }
@@ -139,6 +149,13 @@ func newSeededChannelsHarness(t *testing.T) (*Page, *shell.Shell, *stubTransport
 	pg := New()
 	sh.ReactiveMainView = true
 	sh.RenderMainView = func(s *shell.Shell) { pg.Render(s) }
+	sh.ExtraOverlay = func(p design.Palette) { pg.RenderQuickSwitcher(sh, p, nil, nil) }
+	sh.OnSelectTarget = func(route shell.RouteID, id string) bool {
+		if route == shell.RouteChannels {
+			pg.LocateChannel(sh, id)
+		}
+		return true
+	}
 	sh.OnOpenQuickSwitcher = func() { pg.OpenQuickSwitcher(sh, true) }
 	t.Cleanup(func() {
 		pg.Close()
@@ -312,11 +329,13 @@ func TestQuickSwitcherFuzzyJumpRankingAndLayerStack(t *testing.T) {
 
 	pg.OpenQuickSwitcher(sh, true)
 	tester.Frame()
-	if err := tester.Click("switcher-item-profile-sess-1"); err != nil {
-		t.Fatalf("click switcher-item-profile-sess-1: %v", err)
+	if err := tester.Click("switcher-item-session-sess-1"); err != nil {
+		t.Fatalf("click switcher-item-session-sess-1: %v", err)
 	}
 	tester.Frame()
-	assertOpsContain(t, stub.CallOps(), protocol.EndpointChannelDirectCreate)
+	if sh.Route != shell.RouteSessions || sh.SubRoute != "/sess-1" || slices.Contains(stub.CallOps(), protocol.EndpointChannelDirectCreate.Op()) {
+		t.Fatalf("expected existing run without DM creation, got %s %s %v", sh.Route, sh.SubRoute, stub.CallOps())
+	}
 }
 
 func TestRightPanelsComposerAutocompleteAndShikiCard(t *testing.T) {
@@ -429,7 +448,7 @@ func TestRightPanelsComposerAutocompleteAndShikiCard(t *testing.T) {
 func TestInlineIssueChipCallbackAndAll24RPCsWired(t *testing.T) {
 	pg, sh, stub := newSeededChannelsHarness(t)
 	var selectedIssue protocol.IssueId
-	pg.OnSelectIssue = func(id protocol.IssueId) { selectedIssue = id }
+	sh.OnSelectTarget = func(route shell.RouteID, id string) bool { selectedIssue = id; return route == shell.RouteBoard }
 
 	sh.Navigate(string(shell.RouteChannels))
 	chipTester := myui.NewTester(func() {
@@ -452,7 +471,7 @@ func TestInlineIssueChipCallbackAndAll24RPCsWired(t *testing.T) {
 	_ = pg.PreviewDeleteChannel(sh, "general")
 	_ = pg.DeleteChannel(sh, "general")
 	_ = pg.SetChannelArchived(sh, "general", true)
-	_ = pg.OpenDirectChannel(sh, "orchestrator")
+	pg.OpenDirectChannel(sh, "orchestrator")
 	_ = pg.MarkChannelRead(sh, "general", 5)
 	_ = pg.MarkChannelUnread(sh, "general", 1)
 	_ = pg.SetChannelNotify(sh, "general", protocol.NotifyMentions)

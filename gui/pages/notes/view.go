@@ -558,6 +558,9 @@ func renderNotesTopBar(p design.Palette, s *shell.Shell, st *Page, activeEntry n
 				topIcon = "idea"
 			}
 			design.Icon(topIcon, 15, p.Muted)
+			if activeEntry.Example {
+				design.Tag(locales.NotesDemo(), design.TagToneNeutral, p)
+			}
 			design.Text(nfTruncateRunes(activeEntry.Title, 32), design.RoleBody, p, style.SingleLine(true))
 			verLabel := locales.NotesVersionLabel(int(activeVersion))
 			statusTxt, statusColor := verLabel, p.Faint

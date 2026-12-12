@@ -23,6 +23,8 @@ type toolEditPair struct {
 }
 
 type toolInputPayload struct {
+	Namespace          string         `json:"namespace"`
+	Tool               string         `json:"tool"`
 	Kind               string         `json:"kind"`
 	Command            string         `json:"command"`
 	CommandLine        string         `json:"CommandLine"`
@@ -329,7 +331,12 @@ func BuildToolPreview(in ToolStepInput) ToolPreviewData {
 		rawTodos = payload.Todos
 	}
 
+	control := controlTool(low, &payload)
 	switch {
+	case control != "":
+		pv.Kind = ToolPreviewControl
+		pv.ToolName = control
+		pv.Title, pv.Description = "", ""
 	case len(rawTodos) > 0 && (strings.Contains(low, "update_steps") || strings.Contains(low, "todo") || strings.Contains(low, "plan")):
 		pv.Kind = ToolPreviewTodo
 		pv.TodoItems = append([]TodoItem(nil), rawTodos...)
@@ -502,6 +509,8 @@ func BuildToolPreview(in ToolStepInput) ToolPreviewData {
 // ToolOperationVerb returns the short verb for a tool call (`读`/`改`/`写`/`删`/`搜`/`联网`/`计划`).
 func ToolOperationVerb(actionText string, pv ToolPreviewData, zh bool) string {
 	switch pv.Kind {
+	case ToolPreviewControl:
+		return controlSummary(pv.ToolName, zh)
 	case ToolPreviewBash:
 		if pv.Description != "" {
 			return design.PickLocale(zh, "执行", "Run")

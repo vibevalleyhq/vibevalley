@@ -564,12 +564,12 @@ type CommandPaletteLabels struct {
 
 // CommandPalette renders a searchable modal command palette coordinated with design.LayerStack.
 func CommandPalette(p design.Palette, stack *design.LayerStack, state *CommandPaletteState, items []CommandItem) myui.Element {
-	return CommandPaletteWithLabels(p, stack, state, items, CommandPaletteLabels{})
+	return CommandPaletteWithLabels(p, stack, state, func() []CommandItem { return items }, CommandPaletteLabels{})
 }
 
 // CommandPaletteWithLabels renders CommandPalette backed by MyGo's native DialogBase + virtualized List
 // with AutoFocus + OnTextKey navigation, LayerStack coordination, and keyboard selection.
-func CommandPaletteWithLabels(p design.Palette, stack *design.LayerStack, state *CommandPaletteState, items []CommandItem, labels CommandPaletteLabels) myui.Element {
+func CommandPaletteWithLabels(p design.Palette, stack *design.LayerStack, state *CommandPaletteState, items func() []CommandItem, labels CommandPaletteLabels) myui.Element {
 	const layerID = "command-palette"
 	placeholder := labels.Placeholder
 	if placeholder == "" {
@@ -628,25 +628,24 @@ func CommandPaletteWithLabels(p design.Palette, stack *design.LayerStack, state 
 			}
 
 			filteredMemo := myui.NewMemoFunc(func() []CommandItem {
-				return FilterCommands(items, state.Query.Get())
+				return FilterCommands(items(), state.Query.Get())
 			}, nil)
-			selID := myui.NewSignal("")
-			syncSelFromIdx := func() {
-				filtered := filteredMemo.Get()
-				idx := state.Selected.Get()
+			selectionID := func(filtered []CommandItem, idx int) string {
 				if len(filtered) == 0 {
-					selID.Set("")
-					return
+					return ""
 				}
 				if idx < 0 {
 					idx = 0
 				} else if idx >= len(filtered) {
 					idx = len(filtered) - 1
 				}
-				selID.Set(filtered[idx].ID)
+				return filtered[idx].ID
 			}
-			syncSelFromIdx()
-			myui.Effect(syncSelFromIdx)
+			selID := myui.NewSignal(selectionID(filteredMemo.Peek(), state.Selected.Peek()))
+			myui.Watch(state.Query.Get, func(_, _ string) { state.Selected.Set(0) })
+			myui.Watch(func() string {
+				return selectionID(filteredMemo.Get(), state.Selected.Get())
+			}, func(id, _ string) { selID.Set(id) })
 			myui.Watch(selID.Get, func(id, _ string) {
 				if id == "" {
 					return

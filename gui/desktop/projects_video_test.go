@@ -23,6 +23,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 	"vibevalley.dev/vibevalley/pkg/motion"
 )
 
@@ -213,6 +214,12 @@ func newProjectsVideoWorkbench(t *testing.T, dark bool) (*shell.Shell, *desktop.
 	t.Cleanup(func() { b.Close() })
 	b.SetStatus(bridge.ConnReady, "")
 	b.ApplyBundle(protocol.SliceMaskAll, protocol.SliceBundle{
+		Collab: protocol.CollabSlice{
+			Seq: 1,
+			Chat: &protocol.Chat{Channels: []protocol.Channel{
+				{Id: "general", Title: "general", Type: protocol.ChannelTypeChannel, Default: true},
+			}},
+		},
 		Board: protocol.BoardSlice{
 			Seq: 10,
 			RepoHealth: []protocol.RepoHealth{
@@ -321,11 +328,23 @@ func TestProjectsRealOSPTYEcho(t *testing.T) {
 	}
 }
 
+func revealProjectTools(t *testing.T, tester *myui.Tester) {
+	t.Helper()
+	if _, open := tester.Find("collapse-right-pane"); open {
+		return
+	}
+	if err := tester.Click("header-toggle-right-pane"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+}
+
 func TestProjectsViewWorkspaceInteractions(t *testing.T) {
 	sh, wb, tester, tr := newProjectsVideoWorkbench(t, false)
 	sh.Navigate("/projects")
 	tester.Frame()
 
+	revealProjectTools(t, tester)
 	// Expand `internal` folder in the Right Hub File Tree to verify git-status amber coloring + dots.
 	if err := tester.Click("tree-node-internal"); err != nil {
 		t.Fatalf("expand internal folder in right file tree: %v", err)
@@ -419,6 +438,7 @@ func TestProjectsViewWorkspaceInteractions(t *testing.T) {
 		tester.Frame()
 	}
 
+	revealProjectTools(t, tester)
 	// Open real OS PTY in Right Hub `终端` tab, capture 3col terminal screenshot, and close cleanly so no PTY lingers.
 	if err := tester.Click("right-tab-terminal"); err != nil {
 		t.Fatalf("open right-tab-terminal: %v", err)
@@ -502,7 +522,7 @@ func TestVideoViewMotionGalleryAndStudio(t *testing.T) {
 	saveTestPNG(t, tester, "video-light.png")
 
 	// Verify gallery search filter works cleanly.
-	if err := tester.Click("video-gallery-search"); err != nil {
+	if err := tester.Click(locales.VideoSearchProjects()); err != nil {
 		t.Fatalf("focus video gallery search: %v", err)
 	}
 	tester.Type("TestSample")
@@ -552,11 +572,11 @@ func TestVideoViewMotionGalleryAndStudio(t *testing.T) {
 	tester.Frame()
 
 	// Create a new project from gallery toolbar.
-	if err := tester.Click("video-gallery-new-project"); err != nil {
+	if err := tester.Click(locales.VideoNewMotionProject()); err != nil {
 		t.Fatalf("open new project bar: %v", err)
 	}
 	tester.Frame()
-	if err := tester.Click("video-create-confirm"); err != nil {
+	if err := tester.Click(locales.VideoCreateOpen()); err != nil {
 		t.Fatalf("confirm create new project: %v", err)
 	}
 	tester.Frame()
@@ -591,7 +611,7 @@ func TestVideoGallerySearchFilterAndEmptyState(t *testing.T) {
 	sh.Navigate("/video")
 	tester.Frame()
 
-	if err := tester.Click("video-gallery-refresh"); err != nil {
+	if err := tester.Click(locales.VideoRefreshCatalog()); err != nil {
 		t.Fatalf("click refresh catalog: %v", err)
 	}
 	tester.Frame()
@@ -600,7 +620,7 @@ func TestVideoGallerySearchFilterAndEmptyState(t *testing.T) {
 	}
 
 	// Filter to non-existent project -> empty state must appear.
-	if err := tester.Click("video-gallery-search"); err != nil {
+	if err := tester.Click(locales.VideoSearchProjects()); err != nil {
 		t.Fatalf("focus search: %v", err)
 	}
 	tester.Type("ZZZ-NO-MATCH")
@@ -619,16 +639,23 @@ func TestVideoCreateNewProjectOpensStudio(t *testing.T) {
 	tester.Frame()
 
 	before := wb.Video.Snapshot().CatalogCount
-	if err := tester.Click("video-gallery-new-project"); err != nil {
+	target := locales.VideoNewMotionProject()
+	if before == 0 {
+		if tester.Click(target) == nil {
+			t.Fatal("empty gallery duplicates new project in its toolbar")
+		}
+		target = locales.VideoNewProject()
+	}
+	if err := tester.Click(target); err != nil {
 		t.Fatalf("open new project bar: %v", err)
 	}
 	tester.Frame()
-	if err := tester.Click("video-new-project-input"); err != nil {
+	if err := tester.Click(locales.VideoProjectNameEG()); err != nil {
 		t.Fatalf("focus new project input: %v", err)
 	}
 	tester.Type("P099-launch-demo")
 	tester.Frame()
-	if err := tester.Click("video-create-confirm"); err != nil {
+	if err := tester.Click(locales.VideoCreateOpen()); err != nil {
 		t.Fatalf("confirm create project: %v", err)
 	}
 	tester.Frame()
@@ -668,16 +695,16 @@ func TestVideoOpenLocalFolderAndLeftPaneVFS(t *testing.T) {
 	sh.Navigate("/video")
 	tester.Frame()
 
-	if err := tester.Click("video-gallery-open-folder"); err != nil {
+	if err := tester.Click(locales.VideoOpenFolder()); err != nil {
 		t.Fatalf("open folder bar: %v", err)
 	}
 	tester.Frame()
-	if err := tester.Click("video-open-folder-input"); err != nil {
+	if err := tester.Click(locales.VideoProjectFolderPath()); err != nil {
 		t.Fatalf("focus open folder input: %v", err)
 	}
 	tester.Type(dir)
 	tester.Frame()
-	if err := tester.Click("video-open-folder-confirm"); err != nil {
+	if err := tester.Click(locales.VideoScanOpen()); err != nil {
 		t.Fatalf("confirm open folder: %v", err)
 	}
 	tester.Frame()
@@ -1152,6 +1179,7 @@ func TestProjectsFileTreeExpandsLargeAndDeepRepo(t *testing.T) {
 	sh.Navigate("/projects")
 	tester.Frame()
 
+	revealProjectTools(t, tester)
 	for _, label := range []string{
 		"tree-node-aaa-first",
 		"tree-node-aaa-first-d2",

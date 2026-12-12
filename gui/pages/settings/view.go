@@ -13,6 +13,16 @@ import (
 	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
 )
 
+func settingsGutter() style.Attr {
+	window := myui.Current().Size()
+	return style.PaddingX(func() float32 {
+		if window.Get().Width < 800 {
+			return 16
+		}
+		return 32
+	})
+}
+
 // Render mounts the Settings page with the 5-domain × 2-level indented sidebar and breadcrumb pane.
 func (pg *Page) Render(s *shell.Shell) {
 	p := s.Env.Palette
@@ -40,8 +50,8 @@ func (pg *Page) Render(s *shell.Shell) {
 						myui.Row().
 							DragWindow().
 							Style(
-								style.Height(46),
-								style.PaddingX(32),
+								style.Height(44),
+								settingsGutter(),
 								style.Align(style.Center),
 								style.Justify(style.Start),
 								style.Background(p.Page),
@@ -289,7 +299,7 @@ func settingsTabTitle(tab string) string {
 func settingsTabDesc(tab string, zh bool) string {
 	switch tab {
 	case "appearance":
-		return tr(zh, "Paper warm theme, UI density scale, and code/terminal typography.", "Paper 暖纸主题、全局缩放密度，以及代码与终端等宽字体。")
+		return tr(zh, "Choose a theme, adjust this window’s scale and preview code fonts.", "选择主题、调整当前窗口的缩放比例并预览代码字体。")
 	case "island":
 		return tr(zh, "macOS notch Dynamic Island trigger policy, compact style, and screen-share privacy.", "macOS 顶部刘海常驻行为、收起态样式与录屏隐私脱敏。")
 	case "island-agents":
@@ -350,7 +360,7 @@ func (pg *Page) renderSettingsPageBody(s *shell.Shell, p design.Palette) {
 	pg.mu.RUnlock()
 
 	myui.Column().
-		Style(style.Width(style.Percent(100)), style.Align(style.Start), style.Padding(20, 32, 36, 32), style.Background(p.Page)).
+		Style(style.Width(style.Percent(100)), style.Align(style.Start), style.PaddingTop(20), style.PaddingBottom(36), settingsGutter(), style.Background(p.Page)).
 		Children(func() {
 			myui.Column().
 				Style(style.Width(style.Percent(100)), style.MaxWidth(float32(design.PageWidthProse)), style.Gap(20)).

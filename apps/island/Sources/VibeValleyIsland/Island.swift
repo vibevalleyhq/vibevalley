@@ -616,16 +616,20 @@ struct IslandView: View {
 
         // Foreground content safely inset inside the concave ears
         VStack(spacing: 0) {
-          Button(action: onStripTap) {
-            strip(for: p)
-              .frame(height: model.stripHeight)
-              .contentShape(Rectangle())
+          if let first = model.glance.rows.first, let control = DesktopControl(row: first, in: model.glance) {
+            DesktopControlView(control: control, compact: true, expanded: p.isExpanded, height: model.stripHeight, details: onStripTap, onOpen: onOpen)
+          } else {
+            Button(action: onStripTap) {
+              strip(for: p)
+                .frame(height: model.stripHeight)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(p.stripAccessibilityLabel)
+            .accessibilityValue(p.stripAccessibilityValue)
+            .accessibilityHint(p.stripAccessibilityHint)
           }
-          .buttonStyle(.plain)
-          .accessibilityElement(children: .combine)
-          .accessibilityLabel(p.stripAccessibilityLabel)
-          .accessibilityValue(p.stripAccessibilityValue)
-          .accessibilityHint(p.stripAccessibilityHint)
 
           if p.isExpanded {
             Rectangle()
@@ -658,21 +662,28 @@ struct IslandView: View {
             TimelineView(.periodic(from: .now, by: cadence)) { context in
               VStack(spacing: 0) {
                 ForEach(Array(visible.enumerated()), id: \.element.id) { idx, row in
-                  IslandRowView(
-                    row: row,
-                    index: idx,
-                    now: context.date,
-                    reduceMotion: model.reduceMotion,
-                    snapshotMode: snapshotMode,
-                    titleFont: text(11.5, weight: .medium),
-                    detailFont: text(10.5),
-                    badgeFont: text(9.5, weight: .semibold),
-                    ctaLabel: IslandPresentation.ctaLabel(for: row, in: model.glance),
-                    accessibilityLabelText: IslandPresentation.rowAccessibilityLabel(for: row, in: model.glance),
-                    accessibilityValueText: IslandPresentation.rowAccessibilityValue(for: row),
-                    accessibilityHintText: IslandPresentation.rowAccessibilityHint(for: model.glance),
-                    onOpen: onOpen
-                  )
+                  if let control = DesktopControl(row: row, in: model.glance) {
+                    DesktopControlView(
+                      control: control, compact: false, expanded: true, height: IslandLayout.rowHeight,
+                      details: { onOpen(DesktopControl.details) }, onOpen: onOpen
+                    )
+                  } else {
+                    IslandRowView(
+                      row: row,
+                      index: idx,
+                      now: context.date,
+                      reduceMotion: model.reduceMotion,
+                      snapshotMode: snapshotMode,
+                      titleFont: text(11.5, weight: .medium),
+                      detailFont: text(10.5),
+                      badgeFont: text(9.5, weight: .semibold),
+                      ctaLabel: IslandPresentation.ctaLabel(for: row, in: model.glance),
+                      accessibilityLabelText: IslandPresentation.rowAccessibilityLabel(for: row, in: model.glance),
+                      accessibilityValueText: IslandPresentation.rowAccessibilityValue(for: row),
+                      accessibilityHintText: IslandPresentation.rowAccessibilityHint(for: model.glance),
+                      onOpen: onOpen
+                    )
+                  }
                 }
                 if overflow > 0 {
                   let overflowText = p.overflowLabel ?? IslandPresentation.overflowLabel(count: overflow, in: model.glance)

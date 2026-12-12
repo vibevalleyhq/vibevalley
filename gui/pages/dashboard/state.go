@@ -11,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/blocks"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
@@ -42,9 +43,9 @@ type Page struct {
 	triageDismissed   map[string]bool
 	refreshCount      int
 	ux                *dashboardUXState
-	OnSelectIssue     func(id protocol.IssueId)
-	OnSelectChannel   func(id string)
-	OnSelectSession   func(id string)
+
+	OnOpenChat func(s *shell.Shell, agentID string)
+
 	OnFilterBoardRepo func(repo string)
 	OnSetBoardScope   func(scope string)
 	OnNewIssue        func(s *shell.Shell, status protocol.IssueStatus)
@@ -60,7 +61,7 @@ func New() *Page {
 		triageConfirmed: map[string]bool{},
 		triageDismissed: map[string]bool{},
 		ux: &dashboardUXState{
-			secondaryOpen: myui.NewSignal(true),
+			secondaryOpen: myui.NewSignal(false),
 			digestOpen:    myui.NewSignal(true),
 		},
 	}
@@ -96,48 +97,11 @@ func (st *Page) BuildDecisionQueue(s *shell.Shell, board *protocol.BoardSlice, s
 	return st.buildDecisionQueue(s, board, sessions, inbox)
 }
 
-func inboxKindLabel(_ *shell.Shell, k protocol.InboxKind, fallback string) string {
-	switch k {
-	case protocol.InboxKindReview:
-		return locales.InboxReview()
-	case protocol.InboxKindMention:
-		return locales.InboxMention()
-	case protocol.InboxKindAsk, protocol.InboxKindCronAsk:
-		return locales.CommonAsking()
-	case protocol.InboxKindFix, protocol.InboxKindConflict:
-		return locales.InboxFix()
-	case protocol.InboxKindBudgetReached:
-		return locales.InboxBudget()
-	case protocol.InboxKindInterrupted:
-		return locales.InboxInterrupted()
-	default:
-		if fallback != "" {
-			return fallback
-		}
-		return string(k)
-	}
-}
-
 func uxText(s *shell.Shell, zh, en string) string {
 	if s != nil && s.Locale == protocol.LocaleEn {
 		return en
 	}
 	return zh
-}
-
-// OpenOrchestratorChat opens or navigates to the direct channel for agentID.
-func (st *Page) OpenOrchestratorChat(s *shell.Shell, agentID string) {
-	if agentID == "" {
-		agentID = "orchestrator"
-	}
-	if chID, err := shell.CallRPC[string](context.Background(), s, protocol.EndpointChannelDirectCreate, protocol.ChannelDirectCreateInput{Agent: agentID}); err == nil && strings.TrimSpace(chID) != "" {
-		if st.OnSelectChannel != nil {
-			st.OnSelectChannel(strings.TrimSpace(chID))
-		}
-		s.Navigate("/channels/" + strings.TrimSpace(chID))
-		return
-	}
-	s.Navigate("/channels")
 }
 
 type dashboardAttentionItem struct {
@@ -153,7 +117,7 @@ type dashboardAttentionItem struct {
 
 type DecisionItem struct {
 	Item     dashboardAttentionItem
-	Category string // "approval" | "mention" | "review" | "high_priority"
+	Category string // "approval" | "failed" | "mention" | "review" | "high_priority"
 	Priority int    // higher = pinned earlier
 }
 
@@ -196,7 +160,7 @@ func (st *Page) buildDecisionQueue(
 					Key: "sess:" + sess.Id, Title: sess.Name, Subtitle: locales.DashboardSessionNeedsAttention(),
 					Tone: "bad", SessionID: sess.Id, TargetKind: "session",
 				},
-				Category: "approval", Priority: 100,
+				Category: "failed", Priority: 100,
 			})
 		}
 	}
@@ -212,15 +176,15 @@ func (st *Page) buildDecisionQueue(
 		if title == "" {
 			title = locales.DashboardWaitingOnYou2()
 		}
-		sub := inboxKindLabel(s, item.Kind, item.Text)
+		sub := blocks.InboxKindLabel(item.Kind, item.Words.Label)
 		tone, cat, prio := "warn", "approval", 90
 		switch item.Kind {
 		case protocol.InboxKindFix, protocol.InboxKindConflict, protocol.InboxKindInterrupted, protocol.InboxKindBudgetReached:
-			tone, cat, prio = "bad", "approval", 98
+			tone, cat, prio = "bad", "failed", 98
 		case protocol.InboxKindAsk, protocol.InboxKindCronAsk:
 			tone, cat, prio = "warn", "approval", 95
 		case protocol.InboxKindMention:
-			tone, cat, prio = "info", "mention", 80
+			tone, cat, prio = "neutral", "mention", 80
 		case protocol.InboxKindReview:
 			tone, cat, prio = "warn", "review", 65
 		}
@@ -241,13 +205,17 @@ func (st *Page) buildDecisionQueue(
 			continue
 		}
 		if iss.Stage.State == protocol.IssueStageKindAsking || iss.Stage.State == protocol.IssueStageKindStuck {
+			category, tone, sub := "approval", "warn", locales.MobileAwaitingReply()
+			if iss.Stage.State == protocol.IssueStageKindStuck {
+				category, tone, sub = "failed", "bad", locales.BoardStuck()
+			}
 			out = append(out, DecisionItem{
 				Item: dashboardAttentionItem{
 					Key: "stuck:" + iss.Id, Title: fmt.Sprintf("#%d %s", iss.Number, iss.Title),
-					Subtitle: uxText(s, "等待你的审批或决策", "Waiting on your approval"),
-					Tone:     "bad", IssueID: iss.Id, TargetKind: "issue",
+					Subtitle: sub,
+					Tone:     tone, IssueID: iss.Id, TargetKind: "issue",
 				},
-				Category: "approval", Priority: 96,
+				Category: category, Priority: 96,
 			})
 			seenIssue[iss.Id] = true
 			continue
@@ -309,11 +277,13 @@ func ComputeSectionOrder(decisions []DecisionItem, working []protocol.SessionVie
 func decisionCategoryLabel(s *shell.Shell, cat string) (string, design.TagTone) {
 	switch cat {
 	case "approval":
-		return uxText(s, "待审批", "Approval"), design.TagToneBad
+		return locales.MobileAwaitingReply(), design.TagToneWait
+	case "failed":
+		return locales.DashboardFailed(), design.TagToneBad
 	case "mention":
-		return uxText(s, "@提及", "Mention"), design.TagToneInfo
+		return locales.InboxMention(), design.TagToneNeutral
 	case "review":
-		return uxText(s, "待验收", "Review"), design.TagToneWait
+		return locales.SharedStatusInReview(), design.TagToneWait
 	default:
 		return uxText(s, "高优", "High"), design.TagToneWait
 	}
@@ -322,20 +292,11 @@ func decisionCategoryLabel(s *shell.Shell, cat string) (string, design.TagTone) 
 func (st *Page) openDecisionTarget(s *shell.Shell, item dashboardAttentionItem) {
 	switch item.TargetKind {
 	case "issue":
-		if st.OnSelectIssue != nil {
-			st.OnSelectIssue(item.IssueID)
-		}
-		s.Navigate("/board/" + item.IssueID)
+		s.OpenTarget(shell.RouteBoard, item.IssueID)
 	case "session":
-		if st.OnSelectSession != nil {
-			st.OnSelectSession(item.SessionID)
-		}
-		s.Navigate("/sessions/" + item.SessionID)
+		s.OpenTarget(shell.RouteSessions, item.SessionID)
 	case "channel":
-		if st.OnSelectChannel != nil {
-			st.OnSelectChannel(item.ChannelID)
-		}
-		s.Navigate("/channels/" + item.ChannelID)
+		s.OpenTarget(shell.RouteChannels, item.ChannelID)
 	default:
 		s.Navigate("/inbox")
 	}

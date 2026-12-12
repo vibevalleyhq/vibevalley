@@ -198,7 +198,8 @@ func renderRuntimesSidebarList(s *shell.Shell, p design.Palette, st *Page, list 
 			rowAttrs := []style.Attr{
 				style.Direction(style.Horizontal),
 				style.Width(style.Percent(100)),
-				style.Height(40),
+				style.MinHeight(40),
+				style.PaddingY(7),
 				style.PaddingX(10),
 				style.Gap(10),
 				style.Align(style.Center),
@@ -213,11 +214,26 @@ func renderRuntimesSidebarList(s *shell.Shell, p design.Palette, st *Page, list 
 				rowAttrs = append(rowAttrs, style.Hover(style.Background(p.Hover)))
 			}
 
-			ver := runtimeVersionString(cur)
+			subtitle := runtimeVersionString(cur)
+			subColor := p.Muted
+			switch cur.Installation.Status {
+			case protocol.InstallationStatusNotFound:
+				subtitle, subColor = locales.RuntimesNotFound(), p.WarnInk
+			case protocol.InstallationStatusUnsupported:
+				subtitle, subColor = locales.RuntimesSignInRequired(), p.WarnInk
+			case protocol.InstallationStatusChecking:
+				subtitle = locales.RuntimesChecking()
+			}
+			tooltip := cur.Preset.Label
+			if subtitle != "" {
+				tooltip += "\n" + subtitle
+			}
 			dotColor := runtimeStatusDotColor(cur, p)
 
 			myui.ButtonBase().
 				Label("Runtime " + cur.Preset.Label).
+				Tooltip(tooltip).
+				AccessSelected(active).
 				Style(rowAttrs...).
 				OnClick(func() {
 					selectRuntimeItem(st, cur)
@@ -228,24 +244,20 @@ func renderRuntimesSidebarList(s *shell.Shell, p design.Palette, st *Page, list 
 						myui.Box().Style(
 							style.Position(style.Absolute),
 							style.Left(1),
-							style.Top(11),
+							style.Top(style.Percent(25)),
 							style.Width(2),
-							style.Height(16),
+							style.Height(style.Percent(50)),
 							style.Radius(2),
 							style.Background(p.Accent),
 						)
 					}
 					runtimeEmblem(cur.Id, 18, p)
-					design.Text(cur.Preset.Label, design.RoleBody, p, style.TextColor(fg), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
-					if ver != "" {
-						design.Text(ver, design.RoleCaption, p, style.SingleLine(true))
-					} else if cur.Installation.Status == protocol.InstallationStatusNotFound || cur.Installation.Status == protocol.InstallationStatusUnsupported {
-						hint := locales.RuntimesNotFound()
-						if cur.Installation.Status == protocol.InstallationStatusUnsupported {
-							hint = locales.RuntimesSignInRequired()
+					myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+						design.Ellipsis(cur.Preset.Label, design.RoleBody, p, style.TextColor(fg), style.Width(style.Percent(100)))
+						if subtitle != "" {
+							design.Ellipsis(subtitle, design.RoleCaption, p, style.TextColor(subColor), style.Width(style.Percent(100)))
 						}
-						design.Text(hint, design.RoleCaption, p, style.TextColor(p.WarnInk), style.SingleLine(true))
-					}
+					})
 					design.StatusDot(7, dotColor)
 
 					if cur.Quota != nil && cur.Quota.Left != nil {
@@ -312,9 +324,10 @@ func renderRuntimesDetailTopBar(s *shell.Shell, p design.Palette, st *Page, sele
 				}
 				if selected != nil {
 					runtimeEmblem(selected.Id, 18, p)
-					design.Text(selected.Preset.Label, design.RoleHeading, p, style.SingleLine(true))
+					design.Ellipsis(selected.Preset.Label, design.RoleHeading, p, style.MinWidth(0))
 					myui.Row().Style(
 						style.Height(20),
+						style.NoShrink(true),
 						style.PaddingX(8),
 						style.Gap(5),
 						style.Align(style.Center),
@@ -372,9 +385,10 @@ func renderRuntimeHero(s *shell.Shell, p design.Palette, st *Page, rt protocol.R
 				})
 				myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(4)).Children(func() {
 					myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-						design.Text(rt.Preset.Label, design.RoleTitle, p, style.FontWeight(design.FontWeightSemibold), style.SingleLine(true))
+						design.Text(rt.Preset.Label, design.RoleTitle, p, style.FontWeight(design.FontWeightSemibold), style.MinWidth(0))
 						myui.Row().Style(
 							style.Height(20),
+							style.NoShrink(true),
 							style.PaddingX(8),
 							style.Gap(5),
 							style.Align(style.Center),
@@ -385,6 +399,9 @@ func renderRuntimeHero(s *shell.Shell, p design.Palette, st *Page, rt protocol.R
 							design.Text(badgeText, design.RoleCaption, p, style.TextColor(badgeFg), style.SingleLine(true))
 						})
 					})
+					if version := runtimeVersionString(rt); version != "" {
+						design.Ellipsis(version, design.RoleCode, p, style.Width(style.Percent(100)), style.TextColor(p.Muted))
+					}
 					if rt.Preset.Blurb != "" {
 						design.Text(rt.Preset.Blurb, design.RoleBody, p, style.TextColor(p.Muted))
 					}

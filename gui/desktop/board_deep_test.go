@@ -1,8 +1,10 @@
 package desktop
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
 
 	myui "github.com/egoist/mygo/ui"
 	pagesboard "vibevalley.dev/vibevalley/gui/pages/board"
@@ -218,6 +220,11 @@ func TestBoardMarkdownChecklistToggleAndReviewDispatchActions(t *testing.T) {
 	if !wb.Board.ToggleIssueChecklistItem(sh, iss, 0) {
 		t.Fatalf("expected ToggleIssueChecklistItem to succeed")
 	}
+	iss.Stage = protocol.IssueStage{State: protocol.IssueStageKindReviewing, Acts: []protocol.IssueAction{
+		protocol.IssueActionMove(protocol.IssueActComplete, protocol.IssueStatusDone, protocol.ActWordsNone),
+		protocol.IssueActionMove(protocol.IssueActReject, protocol.IssueStatusTodo, protocol.ActWordsRequired),
+	}}
+	respondToReview(t, stub, iss)
 	wb.Board.AcceptReviewIssue(sh, iss)
 	wb.Board.RequestChangesOnIssue(sh, iss, "Add benchmark numbers")
 	wb.Board.DispatchIssueToAgent(sh, iss)
@@ -225,7 +232,7 @@ func TestBoardMarkdownChecklistToggleAndReviewDispatchActions(t *testing.T) {
 	assertOpsContain(t, stub.CallOps(),
 		protocol.EndpointIssueUpdate,
 		protocol.EndpointIssueStatusUpdate,
-		protocol.EndpointIssueCommentCreate,
+		protocol.EndpointIssueReview,
 	)
 }
 
@@ -426,6 +433,11 @@ func TestBoardReviewSplitBodyNoteTimelineDiffAndFocusPreservation(t *testing.T) 
 	// Exercise review accept / request-changes + triage confirm/dismiss + body note creation RPCs.
 	inReview := protocol.NewIssue("iss-rev", 77, "Review target", 1_700_000_000_000)
 	inReview.Status = protocol.IssueStatusInReview
+	inReview.Stage = protocol.IssueStage{State: protocol.IssueStageKindReviewing, Acts: []protocol.IssueAction{
+		protocol.IssueActionMove(protocol.IssueActComplete, protocol.IssueStatusDone, protocol.ActWordsNone),
+		protocol.IssueActionMove(protocol.IssueActReject, protocol.IssueStatusTodo, protocol.ActWordsRequired),
+	}}
+	respondToReview(t, stub, inReview)
 	wb.Board.AcceptReviewIssue(sh, inReview)
 	wb.Board.RequestChangesOnIssue(sh, inReview, "Add edge case tests")
 	_ = wb.Board.OpenOrCreateIssueBodyNote(sh, inReview)
@@ -443,4 +455,30 @@ func TestBoardReviewSplitBodyNoteTimelineDiffAndFocusPreservation(t *testing.T) 
 		protocol.EndpointIssueTriageConfirm,
 		protocol.EndpointIssueTriageDismiss,
 	)
+}
+
+func respondToReview(t *testing.T, tr *stubInProc, iss protocol.Issue) {
+	t.Helper()
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	prior := tr.callFn
+	tr.callFn = func(op string, body json.RawMessage) (bridge.CallReply, error) {
+		if op != protocol.EndpointIssueReview.Op() {
+			if prior != nil {
+				return prior(op, body)
+			}
+			return bridge.CallReply{}, nil
+		}
+		var req protocol.IssueReviewInput
+		if err := json.Unmarshal(body, &req); err != nil || req.Id != iss.Id {
+			t.Errorf("unexpected review %s", body)
+		}
+		result := iss
+		result.Status = protocol.IssueStatusDone
+		if !req.Pass {
+			result.Status = protocol.IssueStatusInProgress
+		}
+		raw, err := json.Marshal(result)
+		return bridge.CallReply{Payload: raw}, err
+	}
 }

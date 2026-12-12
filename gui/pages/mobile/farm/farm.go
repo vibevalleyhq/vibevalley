@@ -21,6 +21,8 @@ import (
 // Screen holds retained Courtyard Shop sheet state for mobile Farm.
 type Screen struct {
 	shopOpen  *myui.Signal[bool]
+	busy      *myui.Signal[bool]
+	notice    *myui.Signal[string]
 	shopCoins *myui.Signal[int64]
 	shopItems *myui.Signal[[]protocol.ShopItem]
 }
@@ -28,7 +30,7 @@ type Screen struct {
 // New creates a mobile Farm Screen controller.
 func New() *Screen {
 	return &Screen{
-		shopOpen:  myui.NewSignal(false),
+		shopOpen: myui.NewSignal(false), busy: myui.NewSignal(false), notice: myui.NewSignal(""),
 		shopCoins: myui.NewSignal[int64](0),
 		shopItems: myui.NewSignalFunc([]protocol.ShopItem{}, func(a, b []protocol.ShopItem) bool {
 			return len(a) == len(b) && slices.EqualFunc(a, b, func(x, y protocol.ShopItem) bool {
@@ -77,6 +79,7 @@ func (sc *Screen) Render(s *shell.Shell) {
 						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(p.Ink),
 					)
+					shell.Notice(sc.notice, p)
 					myui.For(sc.shopItems, func(it protocol.ShopItem) string {
 						return it.Id
 					}, func(item protocol.ShopItem) {
@@ -92,9 +95,9 @@ func (sc *Screen) Render(s *shell.Shell) {
 									if item.Owned {
 										btnLabel = locales.MobileStatusDone()
 									}
-									design.ActionButton(btnLabel, design.ButtonSecondary, p).
-										Label("mobile-shop-buy-" + item.Id).
-										Disabled(item.Owned).
+									shell.ActionButton(btnLabel, design.ButtonSecondary, p).
+										Key("mobile-shop-buy-" + item.Id).
+										Disabled(func() bool { return sc.busy.Get() || item.Owned }).
 										OnClick(func() {
 											sc.buyItem(s, item.Id)
 										})
@@ -106,32 +109,40 @@ func (sc *Screen) Render(s *shell.Shell) {
 	})
 }
 
-func (sc *Screen) loadShop(s *shell.Shell) {
-	_ = s.Tasks.Go("mobile-farm-shop-list", func(ctx context.Context) {
-		view, err := bridge.CallEndpoint[protocol.FarmShopView](ctx, s.Store.Bridge, protocol.EndpointGameShopList, nil)
-		if err != nil {
-			return
-		}
-		//ward:allow off-thread-signal dispatched onto UI loop via Store.DispatchUI
-		s.Store.DispatchUI(func() {
-			sc.shopCoins.Set(view.Coins)
-			sc.shopItems.Set(slices.Clone(view.Items))
-		})
-	})
+func (sc *Screen) loadShop(s *shell.Shell) { sc.updateShop(s, "") }
+func (sc *Screen) buyItem(s *shell.Shell, id string) {
+	if id != "" {
+		sc.updateShop(s, id)
+	}
 }
 
-func (sc *Screen) buyItem(s *shell.Shell, id string) {
-	_ = s.Tasks.Go("mobile-farm-shop-buy", func(ctx context.Context) {
-		view, err := bridge.CallEndpoint[protocol.FarmShopView](ctx, s.Store.Bridge, protocol.EndpointGameShopBuy, protocol.ShopPurchaseRequest{Id: id})
-		if err != nil {
-			return
+func (sc *Screen) updateShop(s *shell.Shell, id string) {
+	if sc.busy.Peek() {
+		return
+	}
+	sc.busy.Set(true)
+	sc.notice.Set(locales.MobileLoading())
+	_ = s.Tasks.Go("mobile-shop", func(ctx context.Context) {
+		var view protocol.FarmShopView
+		var err error
+		if id == "" {
+			view, err = bridge.CallEndpoint[protocol.FarmShopView](ctx, s.Store.Bridge, protocol.EndpointGameShopList, nil)
+		} else {
+			view, err = bridge.CallEndpoint[protocol.FarmShopView](ctx, s.Store.Bridge, protocol.EndpointGameShopBuy, protocol.ShopPurchaseRequest{Id: id})
 		}
 		//ward:allow off-thread-signal dispatched onto UI loop via Store.DispatchUI
 		s.Store.DispatchUI(func() {
+			sc.busy.Set(false)
+			if err != nil {
+				sc.notice.Set(locales.MobileActionFailed())
+				return
+			}
+			sc.notice.Set("")
 			sc.shopCoins.Set(view.Coins)
 			sc.shopItems.Set(slices.Clone(view.Items))
-			device.HapticSuccess()
-			s.Store.Bump()
+			if id != "" && sc.shopOpen.Peek() {
+				device.HapticSuccess()
+			}
 		})
 	})
 }

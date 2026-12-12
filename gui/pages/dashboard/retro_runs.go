@@ -224,10 +224,7 @@ func renderDashboardRuns(s *shell.Shell, p design.Palette, st *Page, sessionsSli
 							style.Cursor(style.CursorPointer),
 						).
 						OnClick(func() {
-							if st.OnSelectSession != nil {
-								st.OnSelectSession(cur.Id)
-							}
-							s.Navigate("/sessions/" + cur.Id)
+							s.OpenTarget(shell.RouteSessions, cur.Id)
 						}).
 						Children(func() {
 							design.StatusDot(7, dotCol)

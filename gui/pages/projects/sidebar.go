@@ -168,17 +168,7 @@ func renderProjectsSidebar(
 			pg.bumpDomains(s, DomainNav)
 		},
 		OnRefreshRepos: func() {
-			pg.runBackgroundTask("refresh-repos", func(context.Context) {
-				pg.fetchRepoListRPC(s)
-				pg.mu.Lock()
-				activeRepo := pg.activeRepoLocked()
-				needDisk := activeRepo != nil && (activeRepo.Path != "" || activeRepo.ActiveWorktree != "") && pg.rightHubNeedsDiskLocked()
-				pg.mu.Unlock()
-				if needDisk {
-					pg.scheduleRepoDiskRefresh(s, activeRepo)
-				}
-				pg.wakeDomainsFromBackground(s, DomainNav|DomainRightHub)
-			})
+			pg.refreshRepos(s)
 		},
 		OnCreateProject: func(name string) {
 			pg.createLogicalProject(s, name)
@@ -337,5 +327,19 @@ func renderProjectsSidebar(
 				pg.archiveSessionWithUndo(s, repo, workspace.TabID(item.TabID), item.SessionID)
 			}
 		},
+	})
+}
+
+func (pg *Page) refreshRepos(s *shell.Shell) {
+	pg.runBackgroundTask("refresh-repos", func(context.Context) {
+		pg.fetchRepoListRPC(s)
+		pg.mu.Lock()
+		activeRepo := pg.activeRepoLocked()
+		needDisk := activeRepo != nil && (activeRepo.Path != "" || activeRepo.ActiveWorktree != "") && pg.rightHubNeedsDiskLocked()
+		pg.mu.Unlock()
+		if needDisk {
+			pg.scheduleRepoDiskRefresh(s, activeRepo)
+		}
+		pg.wakeDomainsFromBackground(s, DomainNav|DomainRightHub)
 	})
 }

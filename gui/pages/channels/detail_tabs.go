@@ -48,10 +48,7 @@ func (pg *Page) renderChannelIssuesTab(s *shell.Shell, p design.Palette, repoNam
 				style.BorderColor(p.ShellBorder),
 				style.Cursor(style.CursorPointer),
 			).OnClick(func() {
-				if pg.OnSelectIssue != nil {
-					pg.OnSelectIssue(issID)
-				}
-				s.Navigate(string(shell.RouteBoard))
+				s.OpenTarget(shell.RouteBoard, issID)
 			}).Children(func() {
 				bizboard.StatusMark(string(normalizeBoardStatus(iss.Status)), 14, p)
 				myui.Textf("#%d %s", iss.Number, iss.Title).Style(

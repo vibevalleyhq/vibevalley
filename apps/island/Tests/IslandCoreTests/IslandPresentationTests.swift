@@ -261,3 +261,32 @@ import Testing
     #expect(IslandPresentation.rowAccessibilityHint(for: enGlance) == "Opens item in VibeValley")
   }
 }
+
+extension IslandPresentationTests {
+  @Test func desktopControlReservesFirstRowAndSeparatesActions() throws {
+    let control = IslandRow(
+      issue: "computer:stop", number: 0, title: "最近有桌面操作", doing: "桌面",
+      tone: .working, activityDetail: "所有会话的键盘与鼠标输入", ctaLabel: "急停桌面操控"
+    )
+    let alerts = (1...7).map { makeRow(id: String($0), tone: .waiting) }
+    let glance = Glance(working: 0, waiting: 7, strip: Strip(working: "", waiting: "7 待定"), rows: [control] + alerts)
+    let p = IslandPresentation(glance: glance, open: true, stripHovered: false, stripHeight: 30, pillWidth: 440)
+    guard case let .rows(visible, overflow) = p.expandedContent else {
+      Issue.record("Missing desktop action")
+      return
+    }
+    #expect(visible.count == 6)
+    #expect(overflow == 2)
+    let stop = try #require(DesktopControl(row: visible[0], in: glance))
+    #expect(stop.compactAction == "急停")
+    #expect(stop.row.issue != DesktopControl.details)
+    #expect(stop.detailsLabel == "查看桌面操控详情")
+    #expect(stop.actionHint.contains("所有会话"))
+    var halted = control
+    halted.issue = "computer:resume"
+    let reset = try #require(DesktopControl(row: halted, in: glance))
+    #expect(reset.actionHint.contains("确认"))
+    #expect(!reset.isStop)
+    #expect(DesktopControl(row: visible[1], in: glance) == nil)
+  }
+}

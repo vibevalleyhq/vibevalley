@@ -307,7 +307,7 @@ func (pg *Page) executeSlashItem(s *shell.Shell, repo *RepoEntry, sessionID stri
 		pg.SessionStatusNotice = locales.ChatClearedDraft()
 		pg.mu.Unlock()
 		if repo != nil {
-			pg.openWorkspaceSessionRPC(s, repo, "")
+			pg.openNewSessionOptimistic(s, repo)
 		}
 		pg.bump(s)
 	case SlashActionStop:

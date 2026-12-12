@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -340,8 +339,7 @@ func (st *Page) resolveNoteBacklinks(s *shell.Shell, noteID, noteTitle string) [
 func (st *Page) navigateToNoteBacklink(s *shell.Shell, item noteBacklinkItem) {
 	st.mu.Lock()
 	st.uxLocked().BacklinksOpen = false
-	onIssue := st.OnSelectIssue
-	onSession := st.OnSelectSession
+
 	st.mu.Unlock()
 	if item.Kind == noteBacklinkNote {
 		st.mu.Lock()
@@ -363,16 +361,10 @@ func (st *Page) navigateToNoteBacklink(s *shell.Shell, item noteBacklinkItem) {
 		return
 	}
 	if item.Kind == noteBacklinkIssue {
-		if onIssue != nil {
-			onIssue(protocol.IssueId(item.ID))
-		}
-		s.Navigate(string(shell.RouteBoard))
+		s.OpenTarget(shell.RouteBoard, item.ID)
 		return
 	}
-	if onSession != nil {
-		onSession(item.ID)
-	}
-	s.Navigate(string(shell.RouteProjects))
+	s.OpenTarget(shell.RouteSessions, item.ID)
 }
 
 func renderNotesBacklinksPill(p design.Palette, s *shell.Shell, st *Page, links []noteBacklinkItem) {
@@ -500,16 +492,6 @@ func (st *Page) dispatchNoteParagraphToProjectAgent(s *shell.Shell, noteTitle, p
 	if st != nil && st.OnDispatchToProjectAgent != nil {
 		st.OnDispatchToProjectAgent(s, prompt)
 	}
-	if s != nil {
-		if s.Toasts != nil {
-			tTitle := "已派发给项目助手"
-			if notesIsEn(s) {
-				tTitle = "Sent to Project Assistant"
-			}
-			s.Toasts.Push(time.Now(), tTitle, nfTruncateRunes(clean, 48), design.TagToneOk, 3*time.Second)
-		}
-		s.Navigate(string(shell.RouteProjects))
-	}
 	return prompt
 }
 
@@ -520,10 +502,7 @@ func attachNotesBlockContextMenu(el myui.Element, s *shell.Shell, st *Page, fall
 	el.ContextMenu(func(m *myui.Menu) {
 		m.EditItems()
 		m.Separator()
-		agentLbl := "发送给当前项目助手执行"
-		if notesIsEn(s) {
-			agentLbl = "Send to Project Assistant to Execute"
-		}
+		agentLbl := locales.ProjectBring()
 		m.Item(agentLbl).OnClick(func() {
 			txt := extractSelectedText(el)
 			if txt == "" {

@@ -75,8 +75,8 @@ type settingsExtraState struct {
 	unsavedTargetLabel string
 
 	// Appearance (device-local preferences).
-	motionChoice         string // "on" | "off" | "system"
-	uiScale              int    // 90 | 100 | 110 | 125
+	motionChoice string // "on" | "off" | "system"
+
 	monoFont             string
 	terminalFontSize     int
 	installedFonts       []string
@@ -273,12 +273,12 @@ func New() *Page {
 			mcpServerCommand:    myui.NewSignal(""),
 			mcpServerArgs:       myui.NewSignal(""),
 			mcpServerURL:        myui.NewSignal(""),
-			startupLanding:     "workbench",
-			islandEnabled:      myui.NewSignal(true),
-			islandTriggerMode:  "active",
-			islandCompactStyle: "full",
-			islandHidePaths:    myui.NewSignal(false),
-			islandAgents:       defaultIslandAgents(),
+			startupLanding:      "workbench",
+			islandEnabled:       myui.NewSignal(true),
+			islandTriggerMode:   "active",
+			islandCompactStyle:  "full",
+			islandHidePaths:     myui.NewSignal(false),
+			islandAgents:        defaultIslandAgents(),
 			islandAgentPolicies: map[string]IslandAgentPolicy{
 				"O-01": {Visibility: "normal", RingTone: "auto", ShowRuntimeBadge: true},
 				"W-01": {Visibility: "normal", RingTone: "auto", ShowRuntimeBadge: true},
@@ -294,9 +294,9 @@ func New() *Page {
 				"W-01": myui.NewSignal(true),
 				"W-02": myui.NewSignal(true),
 			},
-			unsavedOpen:                myui.NewSignal(false),
-			motionChoice:               "system",
-			uiScale:                    100,
+			unsavedOpen:  myui.NewSignal(false),
+			motionChoice: "system",
+
 			terminalFontSize:           13,
 			fontPickerOpen:             myui.NewSignal(false),
 			fontQuery:                  myui.NewSignal(""),

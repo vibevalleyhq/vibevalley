@@ -9,7 +9,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/updater"
 	"vibevalley.dev/vibevalley/gui/widgets"
-	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
@@ -141,6 +140,10 @@ func (s *Shell) StartAutoUpdateLoop(ctx context.Context, initialDelay, interval 
 
 // Navigate switches the active route and optional sub-route (e.g. "/settings/remote").
 func (s *Shell) Navigate(path string) {
+	s.navigate(path, false)
+}
+
+func (s *Shell) navigate(path string, retainSource bool) {
 	p := strings.TrimSpace(path)
 	if p == "" {
 		return
@@ -148,7 +151,11 @@ func (s *Shell) Navigate(path string) {
 	if !strings.HasPrefix(p, "/") {
 		p = "/" + p
 	}
+	s.navigationEpoch.Add(1)
 	s.mu.Lock()
+	if !retainSource {
+		s.sources = nil
+	}
 	prevRoute := s.Route
 	switch {
 	case strings.HasPrefix(p, "/dashboard"):
@@ -203,6 +210,9 @@ func (s *Shell) Navigate(path string) {
 	nextRoute := s.Route
 	s.mu.Unlock()
 	s.onRouteNavigated(prevRoute, nextRoute)
+	if s.OnNewLabel != nil && prevRoute != nextRoute {
+		s.OnNewLabel(s.NewLabel())
+	}
 	s.BumpChrome()
 }
 
@@ -233,13 +243,12 @@ func (s *Shell) ToggleTheme() {
 
 // ToggleCommandPalette opens or closes the global Cmd+K command palette.
 func (s *Shell) ToggleCommandPalette() {
-	next := !s.PaletteState.Open.Get()
+	next := !s.PaletteState.Open.Peek()
 	if next {
 		s.PaletteState.Query.Set("")
 		s.PaletteState.Selected.Set(0)
 	}
 	s.PaletteState.Open.Set(next)
-	s.BumpChrome()
 }
 
 // Commands builds the current command palette action catalog (localized + dynamic Bridge entities).
@@ -262,6 +271,8 @@ func (s *Shell) Commands() []widgets.CommandItem {
 		{ID: "nav-board", Title: locales.WebBasePlaceIssuesLabel(), Category: catNav, Icon: "issues", Shortcut: FormatShortcut("Cmd+2"), Action: func() { s.Navigate(string(RouteBoard)) }},
 		{ID: "nav-projects", Title: locales.WebBasePlaceWorkspaceName(), Category: catNav, Icon: "terminal", Shortcut: FormatShortcut("Cmd+3"), Action: func() { s.Navigate(string(RouteProjects)) }},
 		{ID: "nav-video", Title: locales.WebBasePlaceVideoLabel(), Category: catNav, Icon: "video", Shortcut: FormatShortcut("Cmd+4"), Action: func() { s.Navigate(string(RouteVideo)) }},
+		{ID: "nav-media", Title: locales.MediaMediaLibrary(), Category: catNav, Icon: "media", Action: func() { s.Navigate(string(RouteMedia)) }},
+		{ID: "nav-sessions", Title: locales.DashboardRuns(), Category: catNav, Icon: "clock", Action: func() { s.Navigate(string(RouteSessions)) }},
 		{ID: "nav-notes", Title: locales.WebBasePlaceContentLabel(), Category: catNav, Icon: "media", Shortcut: FormatShortcut("Cmd+5"), Action: func() { s.Navigate(string(RouteNotes)) }},
 		{ID: "nav-farm", Title: locales.WebBasePlaceFarmLabel(), Category: catNav, Icon: "farm", Shortcut: FormatShortcut("Cmd+6"), Action: func() { s.Navigate(string(RouteFarm)) }},
 		{ID: "nav-runtimes", Title: locales.WebBasePlaceRuntimesLabel(), Category: catNav, Icon: "runtimes", Shortcut: FormatShortcut("Cmd+7"), Action: func() { s.Navigate(string(RouteRuntimes)) }},
@@ -285,39 +296,28 @@ func (s *Shell) Commands() []widgets.CommandItem {
 
 	if s.Bridge != nil {
 		if board := s.Bridge.Board(); board != nil {
-			const maxEntities = 20
-			added := 0
 			for _, iss := range board.Issues {
-				if added >= maxEntities {
-					break
-				}
-				if iss.Status == protocol.IssueStatusDone || iss.Status == protocol.IssueStatusCanceled {
-					continue
-				}
 				id := string(iss.Id)
 				title := fmt.Sprintf("#%d %s", iss.Number, iss.Title)
 				items = append(items, widgets.CommandItem{
-					ID: "issue-" + id, Title: title, Category: catIssue, Icon: "issues",
-					Action: func() { s.Navigate(string(RouteBoard) + "/" + id) },
+					ID: "issue-" + id, Title: title, Category: catIssue, Icon: "issues", Keywords: []string{fmt.Sprintf("#%d", iss.Number)},
+					Action: func() { s.OpenTarget(RouteBoard, id) },
 				})
-				added++
 			}
-			for i, rh := range board.RepoHealth {
-				if i >= maxEntities || strings.TrimSpace(rh.Repo) == "" {
-					break
+			for _, rh := range board.RepoHealth {
+				if strings.TrimSpace(rh.Repo) == "" {
+					continue
 				}
 				repoName := rh.Repo
 				items = append(items, widgets.CommandItem{
 					ID: "repo-" + repoName, Title: repoName, Category: catRepo, Icon: "terminal",
-					Action: func() { s.Navigate(string(RouteProjects) + "/" + repoName) },
+					Action: func() { s.OpenTarget(RouteProjects, repoName) },
 				})
 			}
 		}
 		if collab := s.Bridge.Collab(); collab != nil && collab.Chat != nil {
-			const maxChannels = 20
-			added := 0
 			for _, ch := range collab.Chat.Channels {
-				if added >= maxChannels || ch.Archived != nil {
+				if ch.Archived != nil {
 					continue
 				}
 				chID := ch.Id
@@ -329,10 +329,9 @@ func (s *Shell) Commands() []widgets.CommandItem {
 					label = chID
 				}
 				items = append(items, widgets.CommandItem{
-					ID: "channel-" + chID, Title: "#" + label, Category: catChannel, Icon: "chat",
-					Action: func() { s.Navigate(string(RouteChannels) + "/" + chID) },
+					ID: "channel-" + chID, Title: "#" + label, Category: catChannel, Icon: "chat", Shortcut: chID,
+					Action: func() { s.OpenTarget(RouteChannels, chID) },
 				})
-				added++
 			}
 		}
 	}
@@ -350,14 +349,18 @@ func (s *Shell) workbenchActionCommands() []widgets.CommandItem {
 		return zh
 	}
 	catAction, catApp := pick("动作", "Actions"), pick("应用", "App")
+	newID := "action-new-chat"
+	newKeywords := []string{"new", "chat", "session", "conversation", "新建", "对话", "会话"}
+	if s.Route == RouteNotes {
+		newID = "action-new-note"
+		newKeywords = []string{"new", "note", "新建", "笔记"}
+	}
 	return []widgets.CommandItem{
 		{
-			ID: "action-new-chat", Title: pick("新建对话", "New Chat"), Category: catAction, Icon: "add",
+			ID: newID, Title: s.NewLabel(), Category: catAction, Icon: "add",
 			Shortcut: FormatShortcut("Cmd+N"),
-			Keywords: []string{"new", "chat", "session", "conversation", "新建", "对话", "会话"},
-			Action: func() {
-				s.invokeHook(func() func() { return s.OnNewChat }, func() { s.Navigate(string(RouteProjects)) })
-			},
+			Keywords: newKeywords,
+			Action:   s.NewItem,
 		},
 		{
 			ID: "action-share-card", Title: pick("生成当前回复分享卡片", "Create Share Card"), Category: catAction, Icon: "image",

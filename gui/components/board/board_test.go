@@ -101,7 +101,6 @@ func TestDropGhostAndIssueCardInteractions(t *testing.T) {
 				BlockerLabel:        "#11",
 				Tags:                []string{"ui", "perf", "arch"},
 				ShowStartInProjects: true,
-				StartTooltip:        "Start in Projects",
 				StartLabel:          "Work",
 				OwnerID:             "alice",
 				OwnerKind:           "user",
@@ -124,7 +123,7 @@ func TestDropGhostAndIssueCardInteractions(t *testing.T) {
 	if _, ok := tester.Find("+1"); !ok {
 		t.Fatalf("expected +1 overflow tag chip")
 	}
-	if err := tester.Click("card-start-projects-iss-42"); err != nil {
+	if err := tester.Click("Work"); err != nil {
 		t.Fatalf("click start in projects: %v", err)
 	}
 	if !started {

@@ -413,6 +413,12 @@ func (pg *Page) renderSidebarSessionRow(p design.Palette, s *shell.Shell, sess p
 }
 
 func (pg *Page) selectSession(s *shell.Shell, sess protocol.SessionView) {
+	pg.setActiveSession(sess)
+	s.RecordSelection(shell.RouteSessions, sess.Id)
+	s.Bump()
+}
+
+func (pg *Page) setActiveSession(sess protocol.SessionView) {
 	sid := string(sess.Id)
 	pg.mu.Lock()
 	pg.SelectedSessionID = sid
@@ -433,8 +439,6 @@ func (pg *Page) selectSession(s *shell.Shell, sess protocol.SessionView) {
 	if old != nil {
 		old.Close()
 	}
-	s.SubRoute = "/" + sid
-	s.Bump()
 }
 
 func (pg *Page) renderSidebarMachines(p design.Palette, machines []protocol.Machine) {

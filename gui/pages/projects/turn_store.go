@@ -2,9 +2,9 @@ package projects
 
 import (
 	"context"
-	"fmt"
+	"crypto/rand"
+	"errors"
 	"strings"
-	"time"
 
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
@@ -208,21 +208,12 @@ func (pg *Page) execSendPromptRPC(
 
 	sid := strings.TrimSpace(targetSID)
 	if sid == "" {
-		pg.mu.Lock()
-		if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
-			sid = sw.SessionID()
+		sid = pg.openWorkspaceSessionRPC(s, repo, targetKey)
+		if sid == "" {
+			pg.restoreUnsent(s, targetKey, prompt)
+			return
 		}
-		pg.mu.Unlock()
-	}
-	if sid == "" {
-		oldKey := targetKey
-		sid = pg.openWorkspaceSessionRPC(s, repo, "")
-		pg.mu.Lock()
-		if oldKey != "" && sid != "" {
-			pg.migrateTurnFactsLocked(oldKey, sid)
-		}
-		targetKey = pg.sessionKeyForRepoSessionLocked(repo, sid)
-		pg.mu.Unlock()
+		targetKey = "sess:" + sid
 	}
 	if targetKey == "" && sid != "" {
 		targetKey = "sess:" + sid
@@ -241,7 +232,10 @@ func (pg *Page) execSendPromptRPC(
 		return
 	}
 
-	sendKey := fmt.Sprintf("send-%d", time.Now().UnixNano())
+	sendKey := prompt.SendKey
+	if sendKey == "" {
+		sendKey = "send-" + rand.Text()
+	}
 	req := protocol.SessionSendInput{Id: sid, Text: clean, SendKey: &sendKey}
 	if len(prompt.Attachments) > 0 {
 		atts := append([]string(nil), prompt.Attachments...)
@@ -266,10 +260,17 @@ func (pg *Page) execSendPromptRPC(
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
 	if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionSend.Op(), req); err != nil {
+		reason := err.Error()
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || s.Disconnected() {
+			reason = locales.ProjectUnconfirmed()
+		}
 		pg.mu.Lock()
-		failEffs := pg.stepTurnLocked(targetKey, TurnEvent{Kind: TurnEvSendFailed, ErrText: err.Error()})
+		failEffs := pg.stepTurnLocked(targetKey, TurnEvent{Kind: TurnEvSendFailed, ErrText: reason})
 		pg.mu.Unlock()
 		pg.runTurnEffects(s, repo, sid, targetKey, failEffs, false)
+		if reason == locales.ProjectUnconfirmed() {
+			pg.checkDelivery(s, sid, optID)
+		}
 		pg.bump(s)
 		return
 	}

@@ -705,7 +705,7 @@ func (pg *Page) renderChannelHeaderBar(s *shell.Shell, p design.Palette, ex *cha
 					_ = pg.LoadChannelPins(s, activeID)
 				})
 				design.ActionButton(locales.ChannelsDirectDm(), design.ButtonSecondary, p).Label("channel-direct-create").OnClick(func() {
-					_ = pg.OpenDirectChannel(s, "orchestrator")
+					pg.OpenDirectChannel(s, "orchestrator")
 				})
 				design.ActionButton(locales.ChannelsStopSession(), design.ButtonSecondary, p).Label("channel-session-stop").OnClick(func() {
 					sessID := ""

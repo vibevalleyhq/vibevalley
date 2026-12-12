@@ -14,6 +14,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 // #007 Lane header total + blocked badge + flow rule tooltip
@@ -319,25 +320,40 @@ func TestBoardUX091CreateInheritsRepoAndLaneStatus(t *testing.T) {
 	}
 }
 
-// #102 One-click "Start in Projects" switches route, opens session, prefills draft & starts issue
+// #102 Previewing an issue preserves the draft and leaves the issue untouched.
 func TestBoardUX102StartIssueInProjects(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
 	sh.Navigate(string(shell.RouteBoard))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	tester.Frame()
 
-	if err := tester.Click("card-start-projects-iss-1"); err != nil {
-		t.Fatalf("click card-start-projects-iss-1: %v", err)
+	label := locales.BoardBringToProjectChat()
+	if _, ok := tester.Find(label); !ok {
+		label = locales.BoardChooseProject()
+	}
+	wb.Projects.ChatDraft.Set("Keep me")
+	if err := tester.Click(label); err != nil {
+		t.Fatal(err)
 	}
 	tester.Frame()
 	if sh.Route != shell.RouteProjects {
-		t.Fatalf("expected navigation to /projects, got %s", sh.Route)
+		t.Fatalf("expected project preview, got %s", sh.Route)
 	}
-	pst := wb.Projects
-	if !strings.Contains(pst.ChatDraft.Peek(), "#101") || !strings.Contains(pst.ChatDraft.Peek(), "Implement native Kanban") {
-		t.Fatalf("expected prefilled issue context in Projects ChatDraft, got %q", pst.ChatDraft.Peek())
+	if got := wb.Projects.ChatDraft.Peek(); got != "Keep me" {
+		t.Fatalf("preview overwrote draft: %q", got)
 	}
-	assertOpsContain(t, stub.CallOps(), protocol.EndpointSessionOpenWorkspace, protocol.EndpointIssueStatusUpdate)
+	for _, op := range stub.CallOps() {
+		if op == protocol.EndpointIssueStatusUpdate.Op() || op == protocol.EndpointSessionOpenWorkspace.Op() {
+			t.Fatalf("preview unexpectedly called %s", op)
+		}
+	}
+	if err := tester.Click(locales.CommonCancel()); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if sh.Route != shell.RouteBoard {
+		t.Fatal("cancel did not restore board")
+	}
 }
 
 // #034, #042, #054, #063, #106: Inbox focus continuity, keyboard triage, optimistic archive, archive-all undo, inline quick reply
@@ -383,14 +399,16 @@ func TestInboxUX034_042_054_063_106(t *testing.T) {
 	if wb.Inbox.FocusedID() != "inb-2" {
 		t.Fatalf("expected focus to advance smoothly to inb-2 after archiving inb-1, got %q", wb.Inbox.FocusedID())
 	}
-	if gotLen := len(sh.Bridge.Inbox().Items); gotLen != 1 {
-		t.Fatalf("expected sidebar inbox slice deducted immediately to 1 item, got %d", gotLen)
+	tester.Frame()
+	if _, ok := tester.Find("inbox-item-inb-1"); ok || sh.InboxUnread() != 1 {
+		t.Fatal("archived item stayed visible or changed another item's badge")
 	}
 
 	// #063: Archive All removes remaining items and pushes 6s Undo toast; clicking Undo restores unread state & slice items!
 	wb.Inbox.ArchiveAll(sh)
-	if gotLen := len(sh.Bridge.Inbox().Items); gotLen != 0 {
-		t.Fatalf("expected 0 inbox items after ArchiveAll, got %d", gotLen)
+	tester.Frame()
+	if _, ok := tester.Find("inbox-item-inb-2"); ok || sh.InboxUnread() != 0 || len(sh.Bridge.Inbox().Items) != 2 {
+		t.Fatal("archive all must hide items locally and preserve the server snapshot")
 	}
 	toasts := sh.Toasts.Items()
 	if len(toasts) == 0 {
@@ -406,8 +424,9 @@ func TestInboxUX034_042_054_063_106(t *testing.T) {
 	if wb.Inbox.IsItemRead("inb-2") {
 		t.Fatalf("expected inb-2 unread status restored after Undo")
 	}
-	if gotLen := len(sh.Bridge.Inbox().Items); gotLen != 1 {
-		t.Fatalf("expected inb-2 restored into Bridge.Inbox(), got %d items", gotLen)
+	tester.Frame()
+	if _, ok := tester.Find("inbox-item-inb-2"); !ok || sh.InboxUnread() != 1 || !wb.Inbox.Archived["inb-1"] {
+		t.Fatal("undo did not restore exactly the visible and unread state before archive all")
 	}
 }
 
@@ -454,17 +473,94 @@ func TestDashboardUX022_094ProgressiveDisclosureAndWorkStatePriority(t *testing.
 	if _, ok := tester.Find("dashboard-decision-card"); !ok {
 		t.Fatalf("expected dashboard-decision-card")
 	}
-	if !wb.Dashboard.SecondaryOpen() {
-		t.Fatalf("expected secondary metrics initially expanded")
+	if wb.Dashboard.SecondaryOpen() {
+		t.Fatalf("expected secondary metrics initially collapsed")
 	}
 	if err := tester.Click("dashboard-toggle-metrics"); err != nil {
 		t.Fatalf("click dashboard-toggle-metrics: %v", err)
 	}
 	tester.Frame()
-	if wb.Dashboard.SecondaryOpen() {
-		t.Fatalf("expected secondary metrics collapsed after toggle")
+	if !wb.Dashboard.SecondaryOpen() {
+		t.Fatalf("expected secondary metrics expanded after toggle")
 	}
-	if _, ok := tester.Find("dashboard-kpi-row"); ok {
-		t.Fatalf("expected KPI row hidden when secondary metrics collapsed")
+	if _, ok := tester.Find("dashboard-kpi-row"); !ok {
+		t.Fatalf("expected KPI row after expansion")
+	}
+}
+
+func TestInboxInlineReplyIsolatedRetryAndRead(t *testing.T) {
+	wb, sh, stub := newSeededWorkbench(t)
+	defer wb.Close()
+	defer sh.Close()
+	sh.Navigate("/inbox")
+	item := sh.Bridge.Inbox().Items[0]
+	var sends []protocol.SayRequest
+	stub.callFn = func(op string, raw json.RawMessage) (bridge.CallReply, error) {
+		switch op {
+		case protocol.EndpointAttachmentCreate.Op():
+			return bridge.CallReply{Payload: json.RawMessage(`{"id":"draft-file"}`)}, nil
+		case protocol.EndpointChannelMessageSend.Op():
+			var req protocol.SayRequest
+			if err := json.Unmarshal(raw, &req); err != nil {
+				return bridge.CallReply{}, err
+			}
+			sends = append(sends, req)
+			if len(sends) == 1 {
+				if wb.Inbox.SendInlineReply(sh, item, "duplicate") {
+					t.Error("accepted a concurrent submission")
+				}
+				return bridge.CallReply{}, errors.New("delivery timeout")
+			}
+		case protocol.EndpointIssueCommentCreate.Op():
+			return bridge.CallReply{}, errors.New("closed issue")
+		}
+		return bridge.CallReply{}, nil
+	}
+	wb.Channels.SetSelectedChannel("general")
+	wb.Channels.ChannelDraft.Set("unrelated draft")
+	wb.Channels.SetPendingChannelNoteCard(sh, "note-arch")
+	wb.Channels.SetChannelReplyingMessage(sh, &protocol.ChatMessage{Number: 41})
+	if err := wb.Channels.UploadChannelAttachment(sh, "private.md", "text/markdown", []byte("draft")); err != nil {
+		t.Fatal(err)
+	}
+	tt := myui.NewTester(sh.View, 1440, 900)
+	defer tt.Close()
+	tt.Frame()
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	click("inbox-reply-toggle-inb-1")
+	tt.Type("reply only")
+	tt.Frame()
+	click("inbox-reply-send-inb-1")
+	if wb.Inbox.IsItemRead(item.Id) || len(sends) != 1 || !strings.Contains(strings.Join(tt.Texts(), " "), "delivery timeout") || len(sh.Toasts.Items()) != 0 {
+		t.Fatalf("failed reply lost its error or was marked successful: %+v %v", sends, tt.Texts())
+	}
+	click("inbox-reply-toggle-inb-2")
+	tt.Type("issue response")
+	tt.Frame()
+	click("inbox-reply-send-inb-2")
+	if wb.Inbox.IsItemRead("inb-2") || !strings.Contains(strings.Join(tt.Texts(), " "), "closed issue") {
+		t.Fatal("issue failure was ignored")
+	}
+	click("inbox-reply-toggle-inb-1")
+	click("inbox-reply-send-inb-1")
+	if len(sends) != 2 || !wb.Inbox.IsItemRead(item.Id) || sh.InboxUnread() != 1 || len(sh.Toasts.Items()) != 1 {
+		t.Fatalf("retry: %+v, %v", sends, sh.Toasts.Items())
+	}
+	for _, req := range sends {
+		if req.Id != "general" || req.Text != "reply only" || req.ReplyTo != nil || req.Attachments != nil || req.SendKey == nil || *req.SendKey == "" || *req.SendKey != *sends[0].SendKey {
+			t.Fatalf("unexpected wire reply: %+v", req)
+		}
+	}
+	if wb.Channels.ChannelDraft.Peek() != "unrelated draft" || wb.Channels.PendingNoteCardID() != "note-arch" || wb.Channels.ReplyingMessage() == nil || wb.Channels.ReplyingMessage().Number != 41 || len(wb.Channels.LocalMessagesFor("general")) != 0 {
+		t.Fatal("reply consumed the channel composer")
+	}
+	if wb.Inbox.SendInlineReply(sh, item, "reply only") || len(sends) != 2 || slices.Contains(stub.CallOps(), "inbox.markRead") {
+		t.Fatal("completed reply was resent or marked via unsupported RPC")
 	}
 }

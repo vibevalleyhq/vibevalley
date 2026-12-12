@@ -9,10 +9,10 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
+	wb "vibevalley.dev/vibevalley/pkg/canvas"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/pkg/crdt"
-	wb "vibevalley.dev/vibevalley/pkg/canvas"
-	"vibevalley.dev/vibevalley/locales"
 )
 
 func (st *Page) applySuggestionLocked(id string, accept bool) bool {
@@ -156,6 +156,7 @@ func (st *Page) scheduleNotesBootstrap(s *shell.Shell) {
 	st.bootstrapped = true
 	st.loading = true
 	st.lastSubRoute = sub
+	st.noteLoadID = ""
 	tg := st.ensureTasksLocked()
 	st.mu.Unlock()
 
@@ -167,10 +168,16 @@ func (st *Page) scheduleNotesBootstrap(s *shell.Shell) {
 		}()
 		selected, ok := st.refreshNoteTreeFromServer(s, sub)
 		if ok {
-			st.fetchNoteDetailAndContent(s, selected)
+			st.fetchNoteDetailAndContent(s, selected, nil)
 			if s.Host != nil && s.Host.MainWindow() != nil {
 				selID := selected.ID
 				s.Host.Update(func() {
+					st.mu.Lock()
+					current := st.noteLoadID == selID
+					st.mu.Unlock()
+					if !current {
+						return
+					}
 					st.SelectedNoteID.Set(selID)
 					st.bump(s)
 				})
@@ -187,6 +194,10 @@ func (st *Page) refreshNoteTreeFromServer(s *shell.Shell, subRouteID string) (no
 		return noteEntry{}, false
 	}
 	st.mu.Lock()
+	if st.noteLoadID != "" {
+		st.mu.Unlock()
+		return noteEntry{}, false
+	}
 	favs := make(map[string]bool, len(st.Entries))
 	for _, e := range st.Entries {
 		if e.Favorite {
@@ -219,6 +230,10 @@ func (st *Page) refreshNoteTreeFromServer(s *shell.Shell, subRouteID string) (no
 			}
 		}
 	}
+	if !found && subRouteID != "" {
+		st.mu.Unlock()
+		return noteEntry{}, false
+	}
 	if !found {
 		for _, e := range entries {
 			if e.ParentID == "" {
@@ -233,6 +248,7 @@ func (st *Page) refreshNoteTreeFromServer(s *shell.Shell, subRouteID string) (no
 		found = true
 	}
 	if found {
+		st.noteLoadID = chosen.ID
 		st.ActiveTab = chosen.Default
 		st.LoadedCustomDoc = chosen.NoteType == protocol.NoteTypeDoc
 		st.DocBlocks = nil
@@ -307,74 +323,79 @@ func (st *Page) createNoteRPC(s *shell.Shell, title string, ty protocol.NoteType
 			}
 		}
 
-			editID := "b2"
-			editText := ""
-			if len(starterBlocks) > 1 {
-				editID = starterBlocks[1].ID
-				editText = docBlockPlainText(starterBlocks[1])
-			} else if len(starterBlocks) == 1 {
-				editID = starterBlocks[0].ID
-				editText = docBlockPlainText(starterBlocks[0])
-			}
+		editID := "b2"
+		editText := ""
+		if len(starterBlocks) > 1 {
+			editID = starterBlocks[1].ID
+			editText = docBlockPlainText(starterBlocks[1])
+		} else if len(starterBlocks) == 1 {
+			editID = starterBlocks[0].ID
+			editText = docBlockPlainText(starterBlocks[0])
+		}
 
-			st.mu.Lock()
-			found := false
-			for i := range st.Entries {
-				if st.Entries[i].ID == createdEntry.ID {
-					st.Entries[i] = createdEntry
-					found = true
-					break
-				}
+		st.mu.Lock()
+		found := false
+		for i := range st.Entries {
+			if st.Entries[i].ID == createdEntry.ID {
+				st.Entries[i] = createdEntry
+				found = true
+				break
 			}
-			if !found {
-				st.Entries = append(st.Entries, createdEntry)
-			}
-			st.NextNoteSeq++
-			st.ActiveNote = &created
-			st.ActiveVersion = max(created.Version, 1)
-			st.ActiveTab = createdEntry.Default
-			st.LoadedCustomDoc = ty == protocol.NoteTypeDoc
-			st.ServerSynced = true
-			if ty == protocol.NoteTypeDoc {
-				st.DocBlocks = starterBlocks
-				st.lastPersistedBlocks = cloneDocBlocksSlice(starterBlocks)
-				st.syncNextBlockSeqLocked(starterBlocks)
-				st.EditingBlockID = editID
-				st.pendingCaret = 0
-			} else {
-				st.DocBlocks = nil
-				st.lastPersistedBlocks = nil
-				st.EditingBlockID = ""
-			}
-			st.docSave.ResetClean(true)
-			st.LastStatusMsg = "已创建 " + createdEntry.Title
-			st.mu.Unlock()
+		}
+		if !found {
+			st.Entries = append(st.Entries, createdEntry)
+		}
+		st.NextNoteSeq++
+		st.ActiveNote = &created
+		st.lastSubRoute = createdEntry.ID
+		st.noteLoadID = createdEntry.ID
+		st.ActiveVersion = max(created.Version, 1)
+		st.ActiveTab = createdEntry.Default
+		st.LoadedCustomDoc = ty == protocol.NoteTypeDoc
+		st.ServerSynced = true
+		if ty == protocol.NoteTypeDoc {
+			st.DocBlocks = starterBlocks
+			st.lastPersistedBlocks = cloneDocBlocksSlice(starterBlocks)
+			st.syncNextBlockSeqLocked(starterBlocks)
+			st.EditingBlockID = editID
+			st.pendingCaret = 0
+		} else {
+			st.DocBlocks = nil
+			st.lastPersistedBlocks = nil
+			st.EditingBlockID = ""
+		}
+		st.docSave.ResetClean(true)
+		st.LastStatusMsg = "已创建 " + createdEntry.Title
+		st.mu.Unlock()
 
-			if ty == protocol.NoteTypeDoc {
-				st.EditDraft.Set(editText)
-			} else if ty == protocol.NoteTypeBase || ty == protocol.NoteTypeCanvas {
-				st.fetchNoteDetailAndContent(s, createdEntry)
-			}
-			st.saveAndRestoreNoteScroll(prevNoteID, createdEntry.ID)
-			st.SelectedNoteID.Set(createdEntry.ID)
-			if platform.IsAppRunning() {
-				tg.Go("notes-post-create-"+createdEntry.ID, func(_ context.Context) {
-					st.refreshNoteTreeRPC(s)
-					st.emitPresenceRPC(s, createdEntry.ID, editID, "creating")
-					st.wakeFromBackground(s)
-				})
-				st.bumpDoc(s)
-			} else {
+		if ty == protocol.NoteTypeDoc {
+			st.EditDraft.Set(editText)
+		} else if ty == protocol.NoteTypeBase || ty == protocol.NoteTypeCanvas {
+			st.fetchNoteDetailAndContent(s, createdEntry, &created)
+		}
+		st.saveAndRestoreNoteScroll(prevNoteID, createdEntry.ID)
+		s.RecordSelection(shell.RouteNotes, createdEntry.ID)
+		st.SelectedNoteID.Set(createdEntry.ID)
+		if platform.IsAppRunning() {
+			tg.Go("notes-post-create-"+createdEntry.ID, func(_ context.Context) {
 				st.refreshNoteTreeRPC(s)
 				st.emitPresenceRPC(s, createdEntry.ID, editID, "creating")
-				st.bump(s)
-			}
+				st.wakeFromBackground(s)
+			})
+			st.bumpDoc(s)
+		} else {
+			st.refreshNoteTreeRPC(s)
+			st.emitPresenceRPC(s, createdEntry.ID, editID, "creating")
+			st.bump(s)
+		}
 		return createdEntry
 	}
 
 	// Offline / standalone fallback keeps UI responsive.
 	st.mu.Lock()
 	createdEntry = st.createNoteLocked(title, ty)
+	st.lastSubRoute = createdEntry.ID
+	st.noteLoadID = createdEntry.ID
 	if parentID != "" {
 		createdEntry.ParentID = parentID
 		st.Entries[len(st.Entries)-1].ParentID = parentID
@@ -389,6 +410,7 @@ func (st *Page) createNoteRPC(s *shell.Shell, title string, ty protocol.NoteType
 	st.mu.Unlock()
 	st.EditDraft.Set("")
 	st.saveAndRestoreNoteScroll(prevNoteID, createdEntry.ID)
+	s.RecordSelection(shell.RouteNotes, createdEntry.ID)
 	st.SelectedNoteID.Set(createdEntry.ID)
 	st.emitPresenceRPC(s, createdEntry.ID, "b2", "editing")
 	st.bump(s)
@@ -396,12 +418,19 @@ func (st *Page) createNoteRPC(s *shell.Shell, title string, ty protocol.NoteType
 }
 
 func (st *Page) selectAndLoadNoteRPC(s *shell.Shell, entry noteEntry) {
-	prevNoteID := st.SelectedNoteID.Get()
+	st.selectAndLoadNote(s, entry, nil)
+}
+
+func (st *Page) selectAndLoadNote(s *shell.Shell, entry noteEntry, verified *protocol.Note) {
+	prevNoteID := st.SelectedNoteID.Peek()
 	st.commitEditDraftIfDirty(s, prevNoteID, true)
 	st.saveAndRestoreNoteScroll(prevNoteID, entry.ID)
+	s.RecordSelection(shell.RouteNotes, entry.ID)
 	st.SelectedNoteID.Set(entry.ID)
 	st.scheduleNoteBacklinksLoad(s, entry.ID)
 	st.mu.Lock()
+	st.lastSubRoute = entry.ID
+	st.noteLoadID = entry.ID
 	st.ActiveTab = entry.Default
 	st.EditingBlockID, st.editingTableCell, st.pendingCaret = "", "", -1
 	st.docSave.FenceClean(false)
@@ -421,33 +450,42 @@ func (st *Page) selectAndLoadNoteRPC(s *shell.Shell, entry noteEntry) {
 	if platform.IsAppRunning() {
 		st.bump(s)
 		tg.Go("notes-load-"+entry.ID, func(_ context.Context) {
-			st.fetchNoteDetailAndContent(s, entry)
+			st.fetchNoteDetailAndContent(s, entry, verified)
 			st.emitPresenceRPC(s, entry.ID, "b1", "viewing")
 			st.wakeFromBackground(s)
 		})
 		return
 	}
 
-	st.fetchNoteDetailAndContent(s, entry)
+	st.fetchNoteDetailAndContent(s, entry, verified)
 	st.emitPresenceRPC(s, entry.ID, "b1", "viewing")
 	st.bump(s)
 }
 
-func (st *Page) fetchNoteDetailAndContent(s *shell.Shell, entry noteEntry) {
+func (st *Page) fetchNoteDetailAndContent(s *shell.Shell, entry noteEntry, verified *protocol.Note) {
 	noteID := protocol.NoteId(entry.ID)
 	// 1. note.get
-	if loaded, err := shell.CallRPC[protocol.Note](context.Background(), s, protocol.EndpointNoteGet, protocol.NoteGetInput{ID: noteID}); err == nil && loaded.ID != "" {
+	if verified == nil {
+		if loaded, err := shell.CallRPC[protocol.Note](context.Background(), s, protocol.EndpointNoteGet, protocol.NoteGetInput{ID: noteID}); err == nil && loaded.ID == noteID {
+			verified = &loaded
+		}
+	}
+	if verified != nil {
 		st.mu.Lock()
-		st.ActiveNote = &loaded
-		st.ActiveVersion = max(loaded.Version, 1)
+		if st.noteLoadID != "" && st.noteLoadID != entry.ID {
+			st.mu.Unlock()
+			return
+		}
+		st.ActiveNote = verified
+		st.ActiveVersion = max(verified.Version, 1)
 		for i := range st.Entries {
 			if st.Entries[i].ID == entry.ID {
-				st.Entries[i].Title = loaded.Title
+				st.Entries[i].Title = verified.Title
 				break
 			}
 		}
-		if loaded.Cover != nil && loaded.Cover.AssetPath != nil {
-			st.applyCoverPresetLocked(*loaded.Cover.AssetPath)
+		if verified.Cover != nil && verified.Cover.AssetPath != nil {
+			st.applyCoverPresetLocked(*verified.Cover.AssetPath)
 		}
 		st.mu.Unlock()
 	}
@@ -455,6 +493,10 @@ func (st *Page) fetchNoteDetailAndContent(s *shell.Shell, entry noteEntry) {
 	// 2. note.content.get
 	if content, err := shell.CallRPC[protocol.NoteContent](context.Background(), s, protocol.EndpointNoteContentGet, protocol.NoteReadRequest{ID: noteID}); err == nil && strings.TrimSpace(content.Content) != "" {
 		st.mu.Lock()
+		if st.noteLoadID != "" && st.noteLoadID != entry.ID {
+			st.mu.Unlock()
+			return
+		}
 		if content.Version > 0 {
 			st.ActiveVersion = content.Version
 		}

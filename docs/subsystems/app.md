@@ -46,11 +46,18 @@ flowchart LR
 
 ## 模型和不变量
 
+- **跨页定位**　[桌面导航](../design/06-desktop-architecture-and-topology.md) 统一查找与返回。总览只列前三项决策，收件箱承担处理与归档。工单、笔记和频道转入项目时先显示内容及目标，用户明确追加或另开对话后才改变草稿，不派发、不改工单阶段。项目列表按仓库关联补齐先到的项目，未确认的会话不生成本地 ID。
+- **结果确认**　工单详情和移动页共同校验 `Stage.Acts` 及验收回包。预览差异不写入。拒绝或超时不会改走普通状态更新。清理未投递消息共用范围与条数确认，取消零写入。会话投递见[会话](session.md)。
+
 - **单向分层**：`internal/*` 不应导 `mygo` 或 `gui/*`；`gui/*` 不应导 `internal/server` 或 `internal/store`（仅 `gui/host/workspace` 用 `internal/store/client`）。`gui/design` 零上层依赖；`gui/components/*` 守 Run-Once，纯组件不耦协议，渲染不跑同步 I/O。
 - **页面与双端隔离**：`gui/pages/<A>` 不应导 `gui/pages/<B>`。移动端与 `cmd/vibevalley-mobile` 不应导桌面壳、服务端、SQLite、`pkg/oar`、终端或更新器（`ward guard` 拦截）。
 - **令牌、两级设置与层栈**：共用 `PaperLight`/`PaperDark`/`PaperPalette`、`ProviderLogo` 与矢量图标（不用伪图标与散字重），移动加 `BottomTabs`/`BottomSheet`/`SwipeCard`；`/settings` 收敛为 5 域 12 节两级缩进树与即时/内联保存。浮层入 `gui/design/layer_stack.go`，仅栈顶收外击与 `Esc`。
+- **桌面消息**　收件箱的已读、归档与撤销限当前窗口，快速回复有独立草稿。频道按 ID 分开保留文字、附件、提及和回复对象，讨论串按源消息分开编辑，取得服务端讨论串 ID 后才投递。只有对应发送确认才清理已提交内容，晚到的回包保留新输入，失败重试沿用原发送键。
+- **移动端任务流**：未配对只显示工作站表单。连接后保留五个底部标签，工单和笔记逐页进入、返回，频道选择与工单次操作放底部面板。收件箱滑动和点按只打开对应对象，过期或仅桌面支持的目标原地提示。工单动作取自当前切片的 `Stage.Acts`，验收只调 `issue.review`，按工单 ID 和回包状态确认。请求失败保留意见，超时提示结果未知。
+- **移动端频道**：按工作站 URL 与频道 ID 隔离输入、发送状态和重试键。切换频道卸载原消息读取，迟到结果不能替换当前正文与附件。发送超时先按 `sendKey` 查消息，同一内容重试复用原键。明确选择的频道失效后不回退到默认频道。
 - **L1→L2→L3 状态机与乐观结算**：视图严守 L1 单源事实 → L2 纯函数状态机（`Projects` `TurnMachine` 支持图文排队与跨重启暂挂点发、`Notes` `DocSaveMachine` 单调版本号保存、`Board` `BoardDragState`、`gui/state.AsyncStatus`）→ L3 单一 `*myui.Signal` 投影（禁 `bool` 双源并存）。乐观写带 `requestKey`/`sendKey` 待 `slice.seq >= reply.seq` 结算；桌面切片订阅与异步 RPC 统一走 `Shell.TrackSlices`/`Shell.RunAsync`/`CallRPC`/`CallRPCAsync`，通用文本截断与字节/Token 格式化收敛在 `gui/design`。
-- **灵动岛与急停**：`gui/host/island/` 以 JSONL 驱 `apps/island` 同步执行会话、语音与审批。`InboxSlice.ComputerTakeover` 激活时置顶急停行，单击调 `computer.killSwitch` 切/复键鼠。终端由 `purego` 载 `libghostty-vt.dylib`。
+- **桌面外观**　界面缩放用 MyGo `SetZoom` 同步放大当前窗口的文字与控件。自绘动效默认跟随系统的减少动态设置与 `VIBEVALLEY_NO_ANIMATION`。代码字体和字号只影响设置页的预览。
+- **灵动岛与急停**：`gui/host/island/` 以 JSONL 驱 `apps/island` 同步执行会话、语音与审批。主窗与岛共享 [桌面操控](computer.md) 状态，单击急停，人工确认解除。终端由 `purego` 载 `libghostty-vt.dylib`。
 - **VDP 与剥离**：UI 巡检走 `plugins/automation`（Release 加 `-tags mygo_noinspector` 剥离）；设 `VIBEVALLEY_DEBUG_PORT` 时写 `0600` 令牌开 11 门。
 
 ## 为什么这样

@@ -35,7 +35,7 @@ func AppearancePanel(p design.Palette, props AppearancePanelProps) {
 					}, p)
 				})
 				if props.OnSelectUIScale != nil {
-					Row(p, tr(props.Zh, "UI scale", "界面缩放"), tr(props.Zh, "Scales text and controls across the whole app", "全局缩放文字与控件尺寸"), props.OnSelectMotion == nil && props.FontPickerOpen == nil && props.OnSelectTerminalFontSize == nil, func() {
+					Row(p, tr(props.Zh, "UI scale", "界面缩放"), tr(props.Zh, "Scales text and controls in this window", "缩放当前窗口的文字与控件"), props.OnSelectMotion == nil && props.FontPickerOpen == nil && props.OnSelectTerminalFontSize == nil, func() {
 						scale := props.UIScale
 						if scale == 0 {
 							scale = 100
@@ -65,21 +65,21 @@ func AppearancePanel(p design.Palette, props AppearancePanelProps) {
 					})
 				}
 				if props.FontPickerOpen != nil {
-					FormBlock(p, tr(props.Zh, "Code font", "代码字体"), tr(props.Zh, "Used by code, terminal and diffs. Focus a font with the keyboard to preview it.", "代码、终端与差异视图共用；键盘聚焦可实时预览"), props.OnSelectTerminalFontSize == nil, func() {
+					FormBlock(p, tr(props.Zh, "Code font", "代码字体"), tr(props.Zh, "Focus a font with the keyboard to preview it below.", "用键盘聚焦字体，在下方预览效果。"), props.OnSelectTerminalFontSize == nil, func() {
 						MonoFontPicker(p, props)
 					})
 				}
 				if props.OnSelectTerminalFontSize != nil {
-					Row(p, tr(props.Zh, "Font size", "终端字号"), tr(props.Zh, "Applies to terminals and code blocks", "作用于终端与代码块"), true, func() {
+					FormBlock(p, tr(props.Zh, "Preview size (pt)", "预览字号 (pt)"), tr(props.Zh, "Font and size apply only to this sample.", "字体和字号仅应用于本页示例。"), true, func() {
 						size := props.TerminalFontSize
 						if size == 0 {
 							size = 13
 						}
 						opts := make([]design.SegmentedOption, 0, len(TerminalFontSizes))
 						for _, v := range TerminalFontSizes {
-							opts = append(opts, design.SegmentedOption{ID: strconv.Itoa(v), TestLabel: "settings-terminal-size-" + strconv.Itoa(v), Label: strconv.Itoa(v) + "pt"})
+							opts = append(opts, design.SegmentedOption{ID: strconv.Itoa(v), TestLabel: "settings-terminal-size-" + strconv.Itoa(v), Label: strconv.Itoa(v)})
 						}
-						design.SegmentedControl(opts, strconv.Itoa(size), func(id string) {
+						design.SegmentedControlBlock(opts, strconv.Itoa(size), func(id string) {
 							if n, err := strconv.Atoi(id); err == nil {
 								props.OnSelectTerminalFontSize(n)
 							}

@@ -13,32 +13,37 @@ VibeValley 在原生桌面进程（`cmd/vibevalley`）中集成 MyGo GPU 窗口�
 
 ## 6.2 外框、角色、像素场景与全量路由
 
-- **全局 Rail（`gui/shell/desktop/shell.go`）**：宽窗 `76px`（农场 `72px`），窄窗 `< 640px` 缩至 `68px`/`56px` 且隐藏文字；顶部锚定 `/farm` 头像槽（带连接状态灯），挂载工作区与一级导航及底部设置/运行态；未读角标以 `bark-900` 压 `wheat`（双主题对比度 `> 7:1`）。
+- **全局 Rail** 由 `gui/shell/desktop/` 控制。头像进入总览，收件箱常驻，设置在底部。「更多」集中列出可固定入口，含运行记录与素材库。调试入口按调试配置显示。
+- **对象跳转与返回** 由 `gui/desktop/navigation.go` 绑定各页选择器。跨页链接通过 `OpenTarget` 定位实际对象，失效目标提示用户。每个窗口各自记录来源页、子路由和选中对象。详情或页顶返回键恢复来源，筛选、草稿和滚动位置由原页保存。主动切换一级入口会重置返回路径。
 - **三类角色**：用户（`Owner`）在工作台发需求/审批、在农场切视角与操控手机；助手（`Orchestrator`）置顶于档案与频道、在农场以江南像素小人现身；帮工（`Worker`）执行工单并输出轨迹、在农场化作像素小人穿梭于地块/书屋/工坊/信号塔。
 - **原生 3D Low-Poly 场景（`gui/pages/farm/farm.go`、`gui/engine/`）**：同步渲染动态 6..24 机架地块、4 档时光、细雨、动态水冷渠点击交互与小人过桥寻路。
 
 ### 工作台全量视图（`gui/desktop/registry.go`）
 
-| 路由 | 视图文件 | 页面与功能 |
+| 路由 | 视图目录（`gui/pages/` 下） | 页面与功能 |
 | --- | --- | --- |
-| `/` | `dashboard.go` / 自动跳转 | 按用户偏好进入 `/farm` 或 `/chat` |
-| `/chat`、`/chat/:id` | `channels.go`、`chat_*.go` | 频道列表、无气泡消息流、斜杠 Composer、`@` 提及 |
-| `/issues`、`/issues/:id` | `board.go`、`board_*.go` | 四列看板、搜索、全页详情、差异审查、关闭交付与终端入口 |
-| `/runs` | `sessions.go`、`chat_swarm.go` | 运行中心、7 态徽标、待批审批、瀑布时间线、`240` 步日志与子线程 |
-| `/inbox` | `inbox.go` | 收件箱汇总（工单提醒、频道提及、待批定时任务） |
-| `/library`、`/notes`、`/notes/*` | `media.go`、`video.go`、`notes*.go` | 素材库灯箱与 Note 工作台（`PageTree`、`doc`/`base`/`canvas`/`media`） |
-| `/agents`、`/runtimes`、`/repos` | `agents.go`、`runtimes.go`、`projects*.go` | 档案配置、环境探针与精力瓶、仓库列表、Git Diff 与嵌入式终端 |
-| `/story` | `gui/pages/story/*` | 组件目录与交互工作台（8 分组、浅/深/并排主题、演示/最坏数据与预算探针） |
-| `/farm` | `farm.go` | 像素江南院落与农庄手机 |
-| `/settings`、`/devtools` | `settings.go`、`devtools.go` | 多分区可检索设置页；`VIBEVALLEY_DEBUG=1` 启用 DevTools |
+| `/dashboard`、`/dashboard/retro`、`/dashboard/runs` | `dashboard` | 总览、复盘与运行记录 |
+| `/inbox` | `inbox` | 工单提醒、频道提及与待批事项 |
+| `/channels`、`/channels/:id` | `channels` | 频道列表、消息流、斜杠命令与提及 |
+| `/board`、`/board/:id` | `board` | 工单视图、详情、差异审查与交付 |
+| `/projects`、`/projects/:id` | `projects` | 仓库、对话、Git 差异与嵌入式终端 |
+| `/sessions`、`/sessions/:id` | `sessions` | 运行轨迹、待批审批、时间线与子线程 |
+| `/video`、`/media` | `video`、`media` | 视频与素材库灯箱 |
+| `/notes`、`/notes/:id` | `notes` | 文档、表格、白板与媒体 |
+| `/agents`、`/runtimes` | `agents`、`runtimes` | 档案配置与环境探针 |
+| `/story` | `story` | 组件目录与交互工作台 |
+| `/farm` | `farm` | 农场场景与农庄手机 |
+| `/settings`、`/devtools` | `settings`、`devtools` | 分区设置与调试工具 |
 
 ## 6.3 单向状态、显式状态机与响应式断点
 
 - **单向切片与乐观意图**：`internal/client/bridge/bridge.go` 独立订阅 6 切片（`board`/`sessions`/`collab`/`inbox`/`ops`/`farm`），视图直读不可变切片不维护本地业务影子库；`bridge/optimistic.go` 管理乐观意图生命周期，待 `slice.seq >= reply.seq` 结算防回弹。
 - **显式状态机**：看板拖拽与选择收敛在 `board_fsm.go`；会话折叠、工单阶段与收件箱由 `internal/core/` 纯函数计算，消除非法组合态。
-- **响应式降级**：`< 640px` Rail 缩放并隐藏文字；`< 680px` 档案页隐藏右侧次要列；`< 768px` 多栏详情退化单栏切换；`< 1040px` 工作区自动隐藏右检查器。
+- **响应式降级**：窗口宽度低于 `1080px` 收起右分屏，低于 `860px` 时 Rail 从 `76px` 缩至 `52px` 并隐藏文字；`< 680px` 档案页隐藏右侧次要列；`< 768px` 多栏详情退化单栏切换；项目区按缩放后的可用宽度布局，低于 `1100px` 时检查器按需以抽屉打开，宽窗可停靠。新会话默认收起检查器。
 
 ## 6.4 快捷键与容灾机制
 
-- **快捷键**：覆盖全局导航、`?` 呼出快捷键速查表、`Esc` 逐层关闭（由 `layer_stack.go` 托管）、工作区与终端专属热键、农场 `1..4` 切时光与 `Space` 开关细雨。
+- **全局快捷键** 用 `⌘0…8` 依次进入总览、频道、工单、项目、视频、笔记、农场、运行环境和档案。`⌘I` 进入收件箱，`⌘,` 进入设置，`?` 打开速查表。农场用 `1…4` 切时光、`Space` 开关细雨。
+- **查找与切换** 用 `⌘K` 检索命令与对象（可输入 `#工单号`），`⌘J` 在原页快切频道与会话。确认后才打开目标，只有显式选择私聊才创建私聊。`Esc` 逐层关闭弹层并恢复输入焦点。
+- **新建** 在笔记页按 `⌘N` 新建笔记，其他页新建对话。原生菜单随页面更新。笔记编辑器用 `⌘⇧K` 插入链接。
 - **启服与容灾**：后台异步起内置服务端，前台展示开场进度，失败切明确错误页；写操作带 `requestKey`/`sendKey` 防重放；断线重连按序号缝合最近 `240` 步日志，额度不足同步告警。

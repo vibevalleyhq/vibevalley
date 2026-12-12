@@ -41,7 +41,7 @@ func (pg *Page) renderAppearanceSettingsPanel(s *shell.Shell, p design.Palette) 
 	pg.extraMu.Lock()
 	ex := pg.extra
 	motion := ex.motionChoice
-	uiScale := ex.uiScale
+	uiScale := int(myui.Untrack(myui.Current().Zoom)*100 + 0.5)
 	monoFont := ex.monoFont
 	termSize := ex.terminalFontSize
 	errMsg := ex.appearanceErr
@@ -58,14 +58,16 @@ func (pg *Page) renderAppearanceSettingsPanel(s *shell.Shell, p design.Palette) 
 			pg.extraMu.Lock()
 			ex.motionChoice = id
 			pg.extraMu.Unlock()
-			design.SetMotionDisabled(id == "off")
+			if id == "system" {
+				design.ResetMotionOverride()
+			} else {
+				design.SetMotionDisabled(id == "off")
+			}
 			s.Bump()
 		},
 		UIScale: uiScale,
 		OnSelectUIScale: func(percent int) {
-			pg.extraMu.Lock()
-			ex.uiScale = percent
-			pg.extraMu.Unlock()
+			myui.Current().SetZoom(float32(percent) / 100)
 			s.Bump()
 		},
 		MonoFont:       monoFont,
