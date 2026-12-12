@@ -11,8 +11,45 @@ import (
 
 var (
 	motionBuiltinFontsOnce sync.Once
+	fontRegisterMu         sync.Mutex
+	registeredFontFiles    = make(map[string]bool, 16)
 	registeredFontFams     sync.Map // map[string]bool (lowercased family name)
 )
+
+func registerProjectFontFile(fullPath, family string) bool {
+	if fullPath == "" {
+		return false
+	}
+	cleanPath := filepath.Clean(fullPath)
+	if family == "" {
+		family = strings.TrimSuffix(filepath.Base(cleanPath), filepath.Ext(cleanPath))
+	}
+	cacheKey := cleanPath + "\x00" + strings.ToLower(strings.TrimSpace(family))
+
+	fontRegisterMu.Lock()
+	if registeredFontFiles[cacheKey] {
+		fontRegisterMu.Unlock()
+		return true
+	}
+	fontRegisterMu.Unlock()
+
+	data, err := os.ReadFile(cleanPath)
+	if err != nil || len(data) == 0 {
+		return false
+	}
+
+	fontRegisterMu.Lock()
+	defer fontRegisterMu.Unlock()
+	if registeredFontFiles[cacheKey] {
+		return true
+	}
+	registerCoreTextFontFile(cleanPath)
+	if ui.RegisterFont(data, family) == nil {
+		markFontFamilyRegistered(family)
+	}
+	registeredFontFiles[cacheKey] = true
+	return true
+}
 
 func markFontFamilyRegistered(family string) {
 	if key := strings.ToLower(strings.TrimSpace(family)); key != "" {
@@ -76,15 +113,7 @@ func registerMotionBuiltinFonts() {
 			{"ComicNeue-Bold.ttf", "Comic Neue"},
 		}
 		for _, f := range fonts {
-			fullPath := filepath.Join(dir, f.file)
-			data, err := os.ReadFile(fullPath)
-			if err != nil || len(data) == 0 {
-				continue
-			}
-			registerCoreTextFontFile(fullPath)
-			if ui.RegisterFont(data, f.family) == nil {
-				markFontFamilyRegistered(f.family)
-			}
+			registerProjectFontFile(filepath.Join(dir, f.file), f.family)
 		}
 	})
 }

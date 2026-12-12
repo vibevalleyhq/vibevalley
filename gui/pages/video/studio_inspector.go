@@ -32,7 +32,7 @@ func renderMotionInspectorPanel(
 	}
 
 	readRows := func() []InspectorOutlineRow {
-		if proj.Motion == nil {
+		if proj.motionProject() == nil {
 			return nil
 		}
 		st.mu.Lock()
@@ -61,7 +61,7 @@ func renderMotionInspectorPanel(
 	}
 
 	applyMotionProp := func(row InspectorOutlineRow, fn func(ov *nodePropOverride)) {
-		if proj.Motion == nil {
+		if proj.motionProject() == nil {
 			return
 		}
 		st.mu.Lock()

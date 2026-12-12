@@ -142,6 +142,58 @@ func populateEntryFromMotion(entry *motionCatalogEntry, m *motion.Project) {
 	}
 }
 
+func (e *motionCatalogEntry) motionProject() *motion.Project {
+	if e == nil {
+		return nil
+	}
+	e.loadMu.Lock()
+	mp := e.Motion
+	e.loadMu.Unlock()
+	return mp
+}
+
+func (e *motionCatalogEntry) outlineAtLocked(tSecs float64) []motion.OutlineItem {
+	mp := e.motionProject()
+	if mp == nil {
+		return nil
+	}
+	rows := mp.OutlineAt(tSecs)
+	if len(e.NodeOverrides) == 0 {
+		return rows
+	}
+	for i := range rows {
+		ov, ok := e.NodeOverrides[rows[i].ID]
+		if !ok {
+			continue
+		}
+		if ov.HasX {
+			rows[i].X = ov.X
+		}
+		if ov.HasY {
+			rows[i].Y = ov.Y
+		}
+		if ov.HasW {
+			rows[i].W = ov.W
+		}
+		if ov.HasH {
+			rows[i].H = ov.H
+		}
+		if ov.HasOpacity {
+			rows[i].Opacity = ov.Opacity
+		}
+		if ov.HasRot {
+			rows[i].Rotation = ov.Rotation
+		}
+		if ov.FillHex != "" {
+			rows[i].FillHex = ov.FillHex
+		}
+		if ov.Text != "" {
+			rows[i].Summary = ov.Text
+		}
+	}
+	return rows
+}
+
 func (e *motionCatalogEntry) ensureMotionLoaded() *motion.Project {
 	if e == nil {
 		return nil
@@ -160,6 +212,112 @@ func (e *motionCatalogEntry) ensureMotionLoaded() *motion.Project {
 	}
 	populateEntryFromMotion(e, mp)
 	return mp
+}
+
+// ensureThumbMotion opens an isolated thumbnail Project instance so background
+// filmstrip and hover thumbnail renders never contend with live Studio playback.
+func (e *motionCatalogEntry) ensureThumbMotion() *motion.Project {
+	if e == nil {
+		return nil
+	}
+	e.thumbMu.Lock()
+	defer e.thumbMu.Unlock()
+	if e.thumbMotion != nil {
+		return e.thumbMotion
+	}
+	if e.Root == "" {
+		e.loadMu.Lock()
+		mp := e.Motion
+		e.loadMu.Unlock()
+		return mp
+	}
+	mp, err := motion.OpenProject(e.Root)
+	if err != nil || mp == nil {
+		return nil
+	}
+	e.thumbMotion = mp
+	return mp
+}
+
+func (e *motionCatalogEntry) takeThumbMotion() *motion.Project {
+	if e == nil {
+		return nil
+	}
+	e.thumbMu.Lock()
+	tm := e.thumbMotion
+	e.thumbMotion = nil
+	e.thumbMu.Unlock()
+	return tm
+}
+
+func (st *Page) finishProjectOpenAsync(s *shell.Shell, entry *motionCatalogEntry, startSecs float64) {
+	if st == nil || entry == nil {
+		return
+	}
+	st.mu.Lock()
+	st.audioPrewarmGen++
+	gen := st.audioPrewarmGen
+	tg := st.ensureExportTasksLocked()
+	st.mu.Unlock()
+
+	tg.Go("video-studio-open", func(ctx context.Context) {
+		mp := entry.ensureMotionLoaded()
+		if ctx.Err() != nil {
+			return
+		}
+		ensureProjectFilesPopulated(entry)
+
+		st.mu.Lock()
+		stillActive := st.ActiveProjectID == entry.ID && st.audioPrewarmGen == gen
+		if stillActive {
+			if mp != nil && mp.EntryFile != "" && st.ActiveScript == "" {
+				st.ActiveFile = mp.EntryFile
+			}
+			if st.ActiveScript == "" {
+				for _, f := range entry.Files {
+					if f.Kind == "Script" || f.Kind == "Spec" {
+						st.ActiveFile = f.Path
+						break
+					}
+				}
+				st.ActiveScript = entry.Script
+				if src, ok := entry.FileSources[st.ActiveFile]; ok && src != "" {
+					st.ActiveScript = src
+				}
+			}
+			if entry.DurationSecs > 0 && st.CurrentTime > entry.DurationSecs {
+				st.CurrentTime = entry.DurationSecs
+			}
+		}
+		needAudio := stillActive && st.audioPlayer == nil && mp != nil
+		curTime := st.CurrentTime
+		if curTime == 0 && startSecs > 0 {
+			curTime = startSecs
+		}
+		needPeaks := stillActive && mp != nil && len(entry.AudioTracks) > 0 && len(entry.AudioTracks[0].Peaks) == 0
+		st.mu.Unlock()
+
+		if !stillActive || mp == nil {
+			return
+		}
+		st.startMotionWatcher(s, entry)
+		st.ensureFilmstripAsync(s, entry)
+		st.wakeFromBackground(s)
+
+		if needAudio {
+			st.prewarmAudioOffThread(entry, mp, curTime, gen)
+		}
+		if needPeaks && ctx.Err() == nil {
+			if peaks := mp.EnsureAudioPeaks(); len(peaks) > 0 {
+				st.mu.Lock()
+				if len(entry.AudioTracks) > 0 {
+					entry.AudioTracks[0].Peaks = peaks
+				}
+				st.mu.Unlock()
+				st.wakeFromBackground(s)
+			}
+		}
+	})
 }
 
 func (st *Page) ensureHoverMotionAsync(s *shell.Shell, entry *motionCatalogEntry, cardEl myui.Element) {
@@ -244,7 +402,7 @@ func (st *Page) closeMotionWatcherLocked() {
 }
 
 func (st *Page) startMotionWatcher(s *shell.Shell, entry *motionCatalogEntry) {
-	if st == nil || entry == nil || entry.Motion == nil || entry.Root == "" {
+	if st == nil || entry == nil || entry.motionProject() == nil || entry.Root == "" {
 		return
 	}
 	if s == nil || s.Host == nil || s.Host.MainWindow() == nil {
@@ -263,9 +421,12 @@ func (st *Page) startMotionWatcher(s *shell.Shell, entry *motionCatalogEntry) {
 		if reloaded == nil {
 			return
 		}
-		st.mu.Lock()
+		entry.loadMu.Lock()
 		old := entry.Motion
 		entry.Motion = reloaded
+		entry.loadMu.Unlock()
+		oldThumb := entry.takeThumbMotion()
+		st.mu.Lock()
 		entry.DurationSecs = math.Max(1.0, reloaded.Stage.Duration)
 		entry.FPS = max(1, int(math.Round(reloaded.Stage.FPS)))
 		cw, ch := Canonical1080pCanvas(reloaded.Stage.Width, reloaded.Stage.Height)
@@ -287,6 +448,9 @@ func (st *Page) startMotionWatcher(s *shell.Shell, entry *motionCatalogEntry) {
 		st.mu.Unlock()
 		if old != nil {
 			old.Close()
+		}
+		if oldThumb != nil {
+			oldThumb.Close()
 		}
 		st.wakeFromBackground(s)
 	})

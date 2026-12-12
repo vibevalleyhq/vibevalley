@@ -110,6 +110,8 @@ type Project struct {
 	audioDuration float64
 
 	shaderMu         sync.Mutex
+	paintMu          sync.Mutex
+	livePaintMode    bool
 	shaderCanvas     map[string]*ui.Canvas
 	fxCanvases       []*ui.Canvas
 	fxCanvasCursor   int
@@ -132,8 +134,11 @@ type Project struct {
 	prefetchRT       *moejs.Runtime
 	lastPrefetchAt   int64
 	evalMu           sync.Mutex
+	frameCacheMu     sync.Mutex
 	reactiveCache    [32]reactiveFrameEntry
 	reactiveCacheIdx int
+	playbackMu       sync.Mutex
+	playback         *playbackPump
 	prefetchBusy     atomic.Int32
 	closed           atomic.Bool
 	assetMu          sync.Mutex
@@ -150,6 +155,7 @@ func (p *Project) Close() {
 		return
 	}
 	p.closed.Store(true)
+	p.closePlaybackPump()
 	p.shaderMu.Lock()
 	p.shaderCanvas = nil
 	p.fxCanvases = nil
@@ -165,8 +171,10 @@ func (p *Project) Close() {
 	p.evalMu.Lock()
 	p.linkedMod = nil
 	p.reactiveRT = nil
-	p.reactiveCache = [32]reactiveFrameEntry{}
 	p.evalMu.Unlock()
+	p.frameCacheMu.Lock()
+	p.reactiveCache = [32]reactiveFrameEntry{}
+	p.frameCacheMu.Unlock()
 	p.prefetchMu.Lock()
 	p.prefetchRT = nil
 	p.prefetchMu.Unlock()

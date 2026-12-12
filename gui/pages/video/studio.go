@@ -36,10 +36,15 @@ func renderMotionStudioView(p design.Palette, s *shell.Shell, st *Page, proj *mo
 			OnClick(func() {
 				st.mu.Lock()
 				st.closeAudioLocked()
+				st.closeMotionWatcherLocked()
+				cur := st.activeProjectLocked()
 				st.ActiveProjectID = ""
 				st.Playing = false
 				st.ExportMenuOpen = false
 				st.mu.Unlock()
+				if tm := cur.takeThumbMotion(); tm != nil {
+					tm.Close()
+				}
 				st.bump(s)
 			})
 		myui.Box().Style(style.Width(1), style.Height(14), style.Background(p.Line), style.NoShrink(true))
@@ -446,9 +451,12 @@ func renderMotionTimelineBar(
 	TimelineBar(p, TimelineBarProps{
 		Track:     track,
 		ReadState: readState,
-		TimelineRef:   &st.timelineEl,
-		TimecodeRef:   &st.timecodeEl,
-		LivePlayhead:  st.LivePlayhead,
+		TimelineRef:      &st.timelineEl,
+		TimecodeRef:      &st.timecodeEl,
+		LivePlayhead:     st.LivePlayhead,
+		ScheduleRepaint: func(pt *myui.Painter) {
+			st.SchedulePlaybackRepaint(s, pt, proj)
+		},
 		AutoFollowScroll: st.AutoFollowTimelineScroll,
 		HoverPreview: func(tSecs float64, el myui.Element) *myui.Bitmap {
 			return st.HoverPreviewBitmap(s, proj, tSecs, el)

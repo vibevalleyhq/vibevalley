@@ -5,6 +5,7 @@ import (
 	"image"
 	"math"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/pkg/core"
@@ -29,19 +30,28 @@ type videoLRUEntry struct {
 	bm  *ui.Bitmap
 }
 
+type videoPredecodedEntry struct {
+	key videoFrameKey
+	img *image.RGBA
+}
+
 type videoDecoderCache struct {
-	mu      sync.Mutex
-	assets  map[string]*platformVideoAsset
-	lru     []videoLRUEntry
-	freeImg []*image.RGBA
-	streams []*platformVideoStream
+	mu         sync.Mutex
+	assets     map[string]*platformVideoAsset
+	lru        []videoLRUEntry
+	predecoded []videoPredecodedEntry
+	freeImg    []*image.RGBA
+	streams    []*platformVideoStream
+	tg         *core.TaskGroup
 }
 
 const (
 	maxCachedVideoFrames = 80
+	maxPredecodedFrames  = 16
 	maxVideoStreams      = 24
 	maxStreamSkipFrames  = 6
 	minSafeEvictDistance = 20
+	liveVideoReadBudget  = 2 * time.Millisecond
 )
 
 func newVideoDecoderCache() *videoDecoderCache {
@@ -57,11 +67,17 @@ func (vc *videoDecoderCache) Close() {
 	vc.mu.Lock()
 	streams := vc.streams
 	assets := vc.assets
+	tg := vc.tg
 	vc.streams = nil
 	vc.assets = nil
 	vc.lru = nil
+	vc.predecoded = nil
 	vc.freeImg = nil
+	vc.tg = nil
 	vc.mu.Unlock()
+	if tg != nil {
+		_ = tg.Shutdown(500 * time.Millisecond)
+	}
 	for _, ps := range streams {
 		ps.close()
 	}
@@ -195,21 +211,108 @@ func (vc *videoDecoderCache) checkinStream(ps *platformVideoStream) {
 }
 
 func (vc *videoDecoderCache) decodeToRGBA(key videoFrameKey, pa *platformVideoAsset, fps float64) *image.RGBA {
+	img, _ := vc.decodeToRGBATimeout(key, pa, fps, 0)
+	return img
+}
+
+func (vc *videoDecoderCache) decodeToRGBATimeout(key videoFrameKey, pa *platformVideoAsset, fps float64, timeout time.Duration) (*image.RGBA, bool) {
 	ps := vc.checkoutStream(key)
 	if ps == nil {
 		ps = startPlatformVideoStream(pa, key.path, key.frame, key.w, key.h, fps)
 		if ps == nil {
-			return nil
+			return nil, false
 		}
 	}
 	img := vc.acquireScratchRGBA(key.w, key.h)
-	if !readPlatformStreamFrame(ps, key.frame, img) {
+	ok, timedOut := readPlatformStreamFrameTimeout(ps, key.frame, img, timeout)
+	if !ok {
 		vc.recycleScratchRGBA(img)
+		if timedOut {
+			// Keep the background AVAssetReader running so the next frame picks up the decoded buffer.
+			vc.checkinStream(ps)
+			return nil, true
+		}
 		ps.close()
-		return nil
+		return nil, false
 	}
 	vc.checkinStream(ps)
-	return img
+	return img, false
+}
+
+func (vc *videoDecoderCache) hasFrameOrPredecoded(key videoFrameKey) bool {
+	vc.mu.Lock()
+	defer vc.mu.Unlock()
+	for i := range vc.lru {
+		if vc.lru[i].key == key {
+			return true
+		}
+	}
+	for i := range vc.predecoded {
+		if vc.predecoded[i].key == key {
+			return true
+		}
+	}
+	return false
+}
+
+func (vc *videoDecoderCache) storePredecodedRGBA(key videoFrameKey, img *image.RGBA) {
+	if img == nil {
+		return
+	}
+	vc.mu.Lock()
+	for i := range vc.predecoded {
+		if vc.predecoded[i].key == key {
+			if len(vc.freeImg) < 32 {
+				vc.freeImg = append(vc.freeImg, img)
+			}
+			vc.mu.Unlock()
+			return
+		}
+	}
+	if len(vc.predecoded) >= maxPredecodedFrames {
+		evicted := vc.predecoded[0].img
+		copy(vc.predecoded, vc.predecoded[1:])
+		vc.predecoded = vc.predecoded[:len(vc.predecoded)-1]
+		if evicted != nil && len(vc.freeImg) < 32 {
+			vc.freeImg = append(vc.freeImg, evicted)
+		}
+	}
+	vc.predecoded = append(vc.predecoded, videoPredecodedEntry{key: key, img: img})
+	vc.mu.Unlock()
+}
+
+func (vc *videoDecoderCache) drainPredecoded() []videoPredecodedEntry {
+	vc.mu.Lock()
+	if len(vc.predecoded) == 0 {
+		vc.mu.Unlock()
+		return nil
+	}
+	out := append([]videoPredecodedEntry(nil), vc.predecoded...)
+	vc.predecoded = vc.predecoded[:0]
+	vc.mu.Unlock()
+	return out
+}
+
+func (vc *videoDecoderCache) lookupNearestLRU(path string, targetFrame, w, h int) *ui.Bitmap {
+	vc.mu.Lock()
+	defer vc.mu.Unlock()
+	var best *ui.Bitmap
+	bestDist := int(^uint(0) >> 1)
+	for i := len(vc.lru) - 1; i >= 0; i-- {
+		ent := &vc.lru[i]
+		if ent.key.path != path || ent.key.w != w || ent.key.h != h || ent.bm == nil {
+			continue
+		}
+		dist := ent.key.frame - targetFrame
+		if dist < 0 {
+			dist = -dist
+		}
+		if dist < bestDist {
+			bestDist = dist
+			best = ent.bm
+		}
+	}
+	return best
 }
 
 // storeDecodedBitmap must only be called on the UI/Painter goroutine because it creates or updates *ui.Bitmap.
@@ -295,6 +398,107 @@ func (vc *videoDecoderCache) decodeFrame(fullPath string, tSecs float64, reqW, r
 	}
 	img := vc.decodeToRGBA(key, pa, fps)
 	return vc.storeDecodedBitmap(key, img)
+}
+
+func (vc *videoDecoderCache) decodeFrameLive(fullPath string, tSecs float64, reqW, reqH int) *ui.Bitmap {
+	vc.mu.Lock()
+	hasAsset := vc.assets != nil && vc.assets[fullPath] != nil
+	var tg *core.TaskGroup
+	if !hasAsset {
+		if vc.tg == nil {
+			vc.tg = core.NewTaskGroup(context.Background())
+		}
+		tg = vc.tg
+	}
+	vc.mu.Unlock()
+	if !hasAsset {
+		// Never run cold AVURLAsset disk/track probing synchronously on the UI Draw thread;
+		// probe & stream start on a managed background worker so playback stays responsive.
+		tg.Go("motion-video-probe", func(ctx context.Context) {
+			if ctx.Err() != nil {
+				return
+			}
+			key, pa, fps := vc.resolveFrameKey(fullPath, tSecs, reqW, reqH)
+			vc.prewarmStreamAsync(key, pa, fps)
+		})
+		return nil
+	}
+	key, pa, fps := vc.resolveFrameKey(fullPath, tSecs, reqW, reqH)
+	if bm := vc.lookupLRU(key); bm != nil {
+		return bm
+	}
+	img, timedOut := vc.decodeToRGBATimeout(key, pa, fps, liveVideoReadBudget)
+	if img != nil {
+		return vc.storeDecodedBitmap(key, img)
+	}
+	if timedOut {
+		return vc.lookupNearestLRU(fullPath, key.frame, key.w, key.h)
+	}
+	return nil
+}
+
+// flushPredecodedVideoBitmaps promotes background-decoded RGBA buffers into GPU bitmaps on the UI goroutine.
+func (p *Project) flushPredecodedVideoBitmaps() {
+	if p == nil {
+		return
+	}
+	p.assetMu.Lock()
+	vc := p.videoCache
+	p.assetMu.Unlock()
+	if vc == nil {
+		return
+	}
+	for _, ent := range vc.drainPredecoded() {
+		vc.storeDecodedBitmap(ent.key, ent.img)
+	}
+}
+
+// predecodeReactiveVideoRGBAs decodes visible video frames into CPU RGBA buffers off the main thread.
+func (p *Project) predecodeReactiveVideoRGBAs(frame *ReactiveFrame) {
+	if p == nil || frame == nil || p.closed.Load() {
+		return
+	}
+	var cmds, hiddenCmds []*DrawCmd
+	for _, layer := range frame.Layers {
+		collectNodeVideos(layer.Root, &cmds, &hiddenCmds, false)
+	}
+	if len(cmds) == 0 && len(hiddenCmds) == 0 {
+		return
+	}
+	p.assetMu.Lock()
+	if p.videoCache == nil {
+		p.videoCache = newVideoDecoderCache()
+	}
+	vc := p.videoCache
+	p.assetMu.Unlock()
+
+	for _, cmd := range hiddenCmds {
+		full := resolveAssetPath(p.Dir, cmd.ImgSrc)
+		meta := vc.probe(full)
+		reqW, reqH := canonicalVideoReqSize(meta, cmd.DW, cmd.DH)
+		key, pa, fps := vc.resolveFrameKey(full, cmd.VideoTime, reqW, reqH)
+		vc.prewarmStreamAsync(key, pa, fps)
+	}
+	seen := make(map[videoFrameKey]struct{}, len(cmds))
+	for _, cmd := range cmds {
+		if p.closed.Load() {
+			return
+		}
+		full := resolveAssetPath(p.Dir, cmd.ImgSrc)
+		meta := vc.probe(full)
+		reqW, reqH := canonicalVideoReqSize(meta, cmd.DW, cmd.DH)
+		key, pa, fps := vc.resolveFrameKey(full, cmd.VideoTime, reqW, reqH)
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		if vc.hasFrameOrPredecoded(key) {
+			continue
+		}
+		if img := vc.decodeToRGBA(key, pa, fps); img != nil {
+			vc.storePredecodedRGBA(key, img)
+		}
+	}
 }
 
 type pendingVideoDecode struct {

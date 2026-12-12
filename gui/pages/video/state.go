@@ -119,7 +119,7 @@ func (st *Page) Snapshot() StudioSnapshot {
 				break
 			}
 		}
-		if proj.Motion != nil {
+		if proj.motionProject() != nil {
 			rows := proj.outlineAtLocked(st.CurrentTime)
 			var target *motion.OutlineItem
 			for i := range rows {
@@ -182,47 +182,6 @@ type nodePropOverride struct {
 	Text       string
 }
 
-func (e *motionCatalogEntry) outlineAtLocked(tSecs float64) []motion.OutlineItem {
-	if e == nil || e.Motion == nil {
-		return nil
-	}
-	rows := e.Motion.OutlineAt(tSecs)
-	if len(e.NodeOverrides) == 0 {
-		return rows
-	}
-	for i := range rows {
-		ov, ok := e.NodeOverrides[rows[i].ID]
-		if !ok {
-			continue
-		}
-		if ov.HasX {
-			rows[i].X = ov.X
-		}
-		if ov.HasY {
-			rows[i].Y = ov.Y
-		}
-		if ov.HasW {
-			rows[i].W = ov.W
-		}
-		if ov.HasH {
-			rows[i].H = ov.H
-		}
-		if ov.HasOpacity {
-			rows[i].Opacity = ov.Opacity
-		}
-		if ov.HasRot {
-			rows[i].Rotation = ov.Rotation
-		}
-		if ov.FillHex != "" {
-			rows[i].FillHex = ov.FillHex
-		}
-		if ov.Text != "" {
-			rows[i].Summary = ov.Text
-		}
-	}
-	return rows
-}
-
 type motionCatalogEntry struct {
 	ID               string
 	Name             string
@@ -251,6 +210,8 @@ type motionCatalogEntry struct {
 	filmstripMu      sync.Mutex
 	filmstripTiles   []*myui.Bitmap
 	filmstripLoading bool
+	thumbMu          sync.Mutex
+	thumbMotion      *motion.Project
 	posterMu         sync.Mutex
 	posterBM         *myui.Bitmap
 	posterQueued     bool
@@ -279,13 +240,15 @@ type Page struct {
 	LeftPaneOpen      bool
 	audioPlayer       *audio.Player
 	audioFile         *os.File
-	audioClipStart    float64
-	audioClipDur      float64
-	audioGraceUntil   time.Time
-	scrubbing         bool
-	motionWatcher     *motion.Watcher
-	lastPlayTick      time.Time
-	lastAudioSeek     time.Time
+	audioClipStart     float64
+	audioClipDur       float64
+	audioGraceUntil    time.Time
+	audioPrewarmGen    uint64
+	scrubbing          bool
+	motionWatcher      *motion.Watcher
+	lastPlayTick       time.Time
+	lastStageDrawDur   time.Duration
+	lastAudioSeek      time.Time
 	lastAudioPLL      time.Time
 	stageEl           myui.Element
 	timelineEl        myui.Element
@@ -438,17 +401,25 @@ func (st *Page) Close() {
 	st.exportTasks = nil
 	var loaded []*motion.Project
 	for _, entry := range st.Catalog {
-		if entry != nil && entry.Motion != nil {
+		if entry == nil {
+			continue
+		}
+		entry.loadMu.Lock()
+		if entry.Motion != nil {
 			loaded = append(loaded, entry.Motion)
 			entry.Motion = nil
 		}
+		entry.loadMu.Unlock()
+		if tm := entry.takeThumbMotion(); tm != nil {
+			loaded = append(loaded, tm)
+		}
 	}
 	st.mu.Unlock()
-	for _, mp := range loaded {
-		mp.Close()
-	}
 	if tg != nil {
 		_ = tg.Shutdown(time.Second)
+	}
+	for _, mp := range loaded {
+		mp.Close()
 	}
 }
 
@@ -545,23 +516,39 @@ func (st *Page) openProject(s *shell.Shell, entry *motionCatalogEntry) {
 }
 
 func (st *Page) openProjectAt(s *shell.Shell, entry *motionCatalogEntry, startSecs float64) {
-	entry.ensureMotionLoaded()
-	ensureProjectFilesPopulated(entry)
+	liveWindow := s != nil && s.Host != nil && s.Host.MainWindow() != nil
+	entry.loadMu.Lock()
+	alreadyLoaded := entry.Motion != nil
+	entry.loadMu.Unlock()
+	if !liveWindow || alreadyLoaded || entry.Root == "" {
+		entry.ensureMotionLoaded()
+		ensureProjectFilesPopulated(entry)
+	}
+
+	var staleThumbs []*motion.Project
 	st.mu.Lock()
+	for _, other := range st.Catalog {
+		if other != nil && other.ID != entry.ID {
+			if tm := other.takeThumbMotion(); tm != nil {
+				staleThumbs = append(staleThumbs, tm)
+			}
+		}
+	}
 	st.closeAudioLocked()
 	st.closeMotionWatcherLocked()
 	st.ActiveProjectID = entry.ID
 	st.LastOpenedID = entry.ID
 	st.ActiveFile = "project.tsx"
-	if entry.Motion != nil && entry.Motion.EntryFile != "" {
-		st.ActiveFile = entry.Motion.EntryFile
+	if entry.EntryFile != "" {
+		st.ActiveFile = entry.EntryFile
 	}
-	if len(entry.Files) > 0 {
-		for _, f := range entry.Files {
-			if f.Kind == "Script" || f.Kind == "Spec" {
-				st.ActiveFile = f.Path
-				break
-			}
+	if mp := entry.motionProject(); mp != nil && mp.EntryFile != "" {
+		st.ActiveFile = mp.EntryFile
+	}
+	for _, f := range entry.Files {
+		if f.Kind == "Script" || f.Kind == "Spec" {
+			st.ActiveFile = f.Path
+			break
 		}
 	}
 	st.ActiveScript = entry.Script
@@ -576,7 +563,10 @@ func (st *Page) openProjectAt(s *shell.Shell, entry *motionCatalogEntry, startSe
 	}
 	st.CurrentTime = startSecs
 	st.Playing = false
-	st.prewarmAudioLocked(entry, startSecs)
+	st.lastStageDrawDur = 0
+	if !liveWindow {
+		st.prewarmAudioLocked(entry, startSecs)
+	}
 	st.PanX, st.PanY = 0, 0
 	st.TimelineScroll = 0
 	st.HasInPoint = false
@@ -587,32 +577,13 @@ func (st *Page) openProjectAt(s *shell.Shell, entry *motionCatalogEntry, startSe
 	st.StatusMessage = ""
 	st.SelectedNodeID = ""
 	st.SyncedPropNodeID = ""
-	var peaksMotion *motion.Project
-	var tg *kitcore.TaskGroup
-	if len(entry.AudioTracks) > 0 && len(entry.AudioTracks[0].Peaks) == 0 && s != nil && s.Host != nil && s.Host.MainWindow() != nil {
-		if entry.Motion != nil {
-			peaksMotion = entry.Motion
-			tg = st.ensureExportTasksLocked()
-		}
-	}
 	st.mu.Unlock()
-	if peaksMotion != nil && tg != nil {
-		tg.Go("video-audio-peaks", func(_ context.Context) {
-			peaks := peaksMotion.EnsureAudioPeaks()
-			if len(peaks) == 0 {
-				return
-			}
-			st.mu.Lock()
-			if len(entry.AudioTracks) > 0 {
-				entry.AudioTracks[0].Peaks = peaks
-			}
-			st.mu.Unlock()
-			st.wakeFromBackground(s)
-		})
+
+	for _, tm := range staleThumbs {
+		tm.Close()
 	}
-	if entry.Motion != nil && s != nil && s.Host != nil && s.Host.MainWindow() != nil {
-		st.startMotionWatcher(s, entry)
-		st.ensureFilmstripAsync(s, entry)
+	if liveWindow {
+		st.finishProjectOpenAsync(s, entry, startSecs)
 	}
 	st.bump(s)
 }
@@ -735,8 +706,8 @@ func (st *Page) openFolderProject(s *shell.Shell, dir string) {
 		first := projects[0]
 		st.ActiveProjectID = first.ID
 		st.ActiveFile = "project.tsx"
-		if first.Motion != nil && first.Motion.EntryFile != "" {
-			st.ActiveFile = first.Motion.EntryFile
+		if mp := first.motionProject(); mp != nil && mp.EntryFile != "" {
+			st.ActiveFile = mp.EntryFile
 		}
 		st.ActiveScript = first.Script
 		st.CurrentTime = first.PosterTime

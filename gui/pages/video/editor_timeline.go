@@ -86,6 +86,7 @@ type TimelineBarProps struct {
 	TimelineRef       *myui.Element
 	TimecodeRef       *myui.Element
 	LivePlayhead      func() (currentTime float64, scrollOffset float32, playing bool)
+	ScheduleRepaint   func(painter *myui.Painter)
 	AutoFollowScroll  func(nextScroll float32)
 	HoverPreview      func(tSecs float64, el myui.Element) *myui.Bitmap
 	OnSeekDrag        func(secs float64)
@@ -117,6 +118,18 @@ type TimelineBarProps struct {
 	OnSelectKeyframe  func(kf KeyframeItem)
 	OnAddKeyframe     func()
 	OnNudgeSelectedKF func(delta float64)
+}
+
+func (props TimelineBarProps) schedulePlaybackFrame(painter *myui.Painter, fps int) {
+	if painter == nil {
+		return
+	}
+	if props.ScheduleRepaint != nil {
+		props.ScheduleRepaint(painter)
+		return
+	}
+	target := min(60, max(24, fps))
+	painter.AnimationFrameRate(float32(target))
 }
 
 func (props TimelineBarProps) liveSnapshot() TimelineLiveState {
@@ -263,7 +276,7 @@ func TimelineBar(p design.Palette, props TimelineBarProps) {
 								painter.Fill(pill, p.Side, 4)
 								painter.Text(frmLay, pillX+6, r.Y+(r.H-frmLay.Height)*0.5, p.Muted)
 								if livePlaying && !design.MotionDisabled() {
-									painter.AnimationFrame()
+									props.schedulePlaybackFrame(painter, curFPS)
 								}
 							})
 						if props.TimecodeRef != nil {

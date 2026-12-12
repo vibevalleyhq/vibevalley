@@ -506,7 +506,8 @@ func renderMotionProjectCard(p design.Palette, s *shell.Shell, st *Page, entry *
 					if hovering {
 						tDraw = hoverTime
 					}
-					if item.Motion != nil || item.Root != "" {
+					entryMP := item.motionProject()
+					if entryMP != nil || item.Root != "" {
 						hasWindow := s != nil && s.Host != nil && s.Host.MainWindow() != nil
 						if !hovering && hasWindow {
 							painter.Fill(r, style.RGB(14, 16, 21), 0)
@@ -514,8 +515,16 @@ func renderMotionProjectCard(p design.Palette, s *shell.Shell, st *Page, entry *
 								painter.Image(bm, r, myui.Contain)
 							}
 						} else if hovering && hasWindow {
-							if item.Motion != nil {
-								item.Motion.Paint(painter, r, tDraw)
+							if entryMP != nil {
+								entryMP.PaintPlayback(painter, r, tDraw, tDraw, func() {
+									if s.Host != nil && s.Host.MainWindow() != nil {
+										s.Host.Update(func() {
+											if posterEl.Valid() {
+												posterEl.Repaint()
+											}
+										})
+									}
+								})
 							} else {
 								painter.Fill(r, style.RGB(14, 16, 21), 0)
 								if bm := st.PosterBitmapOrQueue(s, item, posterEl); bm != nil {
@@ -549,7 +558,7 @@ func renderMotionProjectCard(p design.Palette, s *shell.Shell, st *Page, entry *
 							).
 							Children(func() {
 								badgeText := fmt.Sprintf("4K · %dfps", effFPS)
-								if item.Motion != nil || item.Root != "" {
+								if item.motionProject() != nil || item.Root != "" {
 									badgeText = fmt.Sprintf("TSX · 4K · %dfps", effFPS)
 								}
 								design.Text(badgeText, design.RoleCode, p, style.TextColor(p.OnAccent), style.SingleLine(true))
