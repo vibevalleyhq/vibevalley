@@ -11,6 +11,34 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
+type speechStreamSlot struct {
+	mu     sync.Mutex
+	closed bool
+	tx     chan SpeechStreamEventPayload
+	rx     <-chan SpeechStreamEventPayload
+}
+
+func (s *speechStreamSlot) close() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	if !s.closed {
+		s.closed = true
+		close(s.tx)
+	}
+	s.mu.Unlock()
+}
+
+func (m *Media) closeAllSpeechStreams() {
+	m.streamsMu.Lock()
+	for id, slot := range m.streams {
+		slot.close()
+		delete(m.streams, id)
+	}
+	m.streamsMu.Unlock()
+}
+
 // Speech creates or returns an idempotent TTS speech job (sync, async, or SSE PCM stream).
 func (m *Media) Speech(ctx context.Context, req protocol.MediaSpeechRequest, source protocol.MediaSource) (protocol.MediaSpeechJob, *protocol.ApiError) {
 	if err := m.openForKind("speech"); err != nil {
@@ -99,11 +127,23 @@ func (m *Media) Claim(id string) (*SpeechClaim, error) {
 	}, nil
 }
 
+func (m *Media) closeSpeechStream(id string) {
+	m.streamsMu.Lock()
+	slot := m.streams[id]
+	m.streamsMu.Unlock()
+	slot.close()
+}
+
 func (m *Media) emitSpeechEvent(id string, ev SpeechStreamEventPayload, stop *Stop) bool {
 	m.streamsMu.Lock()
 	slot := m.streams[id]
 	m.streamsMu.Unlock()
 	if slot == nil || stop.Aborted() {
+		return false
+	}
+	slot.mu.Lock()
+	defer slot.mu.Unlock()
+	if slot.closed {
 		return false
 	}
 	select {
@@ -122,6 +162,7 @@ func (m *Media) recordRemoteTask(ctx context.Context, id, taskID string) {
 }
 
 func (m *Media) receiveSpeech(ctx context.Context, id string, account Account, body MossBody, stop *Stop) {
+	defer m.closeSpeechStream(id)
 	var (
 		pcm      []byte
 		pending  []byte

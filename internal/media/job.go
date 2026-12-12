@@ -27,11 +27,6 @@ const (
 	heldCacheCap    = 256
 )
 
-type speechStreamSlot struct {
-	tx chan SpeechStreamEventPayload
-	rx <-chan SpeechStreamEventPayload
-}
-
 type kindSemaphores struct {
 	image         chan struct{}
 	speech        chan struct{}
@@ -212,6 +207,7 @@ func (m *Media) Close() {
 		delete(m.runs, id)
 	}
 	m.runsMu.Unlock()
+	m.closeAllSpeechStreams()
 	m.tasks.Shutdown(5 * time.Second)
 }
 
@@ -1158,6 +1154,9 @@ func (m *Media) Cancel(ctx context.Context, id string) (protocol.MediaJob, *prot
 		}
 		m.held.forget(id)
 		m.stopRun(id)
+		if r.Phase == PhaseQueued {
+			m.closeSpeechStream(id)
+		}
 		m.schedule(ctx)
 		m.settle(ctx, id)
 	}
