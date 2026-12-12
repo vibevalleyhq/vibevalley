@@ -15,6 +15,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/core"
+	kitnet "vibevalley.dev/vibevalley/pkg/net"
 )
 
 const (
@@ -28,13 +29,8 @@ const (
 )
 
 type kindSemaphores struct {
-	image         chan struct{}
-	speech        chan struct{}
-	speakers      chan struct{}
-	voiceDesign   chan struct{}
-	clone         chan struct{}
-	transcription chan struct{}
-	understanding chan struct{}
+	image                                                              chan struct{}
+	speech, speakers, voiceDesign, clone, transcription, understanding chan struct{}
 }
 
 func newKindSemaphores() kindSemaphores {
@@ -838,9 +834,10 @@ func (m *Media) downloadAsset(ctx context.Context, id string, stop *Stop) {
 }
 
 func isPermanentSSRFError(err error) bool {
-	return errors.Is(err, ErrNotPublicHTTPS) ||
-		errors.Is(err, ErrRedirectDisallowed) ||
-		errors.Is(err, ErrDisallowedIP)
+	return errors.Is(err, kitnet.ErrSSRFBadURL) ||
+		errors.Is(err, kitnet.ErrSSRFRejectedTarget) ||
+		errors.Is(err, kitnet.ErrSSRFDisallowedIP) ||
+		errors.Is(err, ErrRedirectDisallowed)
 }
 
 func (m *Media) fetchPublicBytes(
@@ -852,7 +849,7 @@ func (m *Media) fetchPublicBytes(
 	requireExactSize bool,
 	stop *Stop,
 ) ([]byte, string, error) {
-	if _, err := ValidatePublicHTTPSURL(rawURL); err != nil {
+	if _, err := kitnet.ValidatePublicHTTPSURL(rawURL); err != nil {
 		return nil, "", err
 	}
 	if m.download == nil {

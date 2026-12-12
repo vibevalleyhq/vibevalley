@@ -257,8 +257,11 @@ func TestSSRFGuard(t *testing.T) {
 	if _, err := dialer.DialContext(context.Background(), "tcp", "127.0.0.1:443"); err == nil {
 		t.Fatalf("dialer must reject loopback IP")
 	}
-	if _, err := PublicDownloadBytes(context.Background(), "http://example.com/a", time.Second, 1024, 0); !errors.Is(err, ErrSSRFBadURL) {
+	if _, err := ValidatePublicHTTPSURL("http://example.com/a"); !errors.Is(err, ErrSSRFBadURL) {
 		t.Fatalf("non-https URL must return ErrSSRFBadURL, got %v", err)
+	}
+	if _, err := ValidatePublicHTTPSURL("https://localhost/admin"); !errors.Is(err, ErrSSRFBadURL) {
+		t.Fatalf("internal hostname must return ErrSSRFBadURL, got %v", err)
 	}
 }
 

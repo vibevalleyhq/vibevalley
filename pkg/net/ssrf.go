@@ -8,17 +8,16 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
-
-	"vibevalley.dev/vibevalley/pkg/core"
 )
 
 var (
-	ErrSSRFBadURL             = errors.New("not a public https address")
-	ErrSSRFRejectedTarget     = errors.New("target rejected by SSRF guard")
-	ErrSSRFPublicIPv4Required = errors.New("public IPv4 resolution required")
-	ErrSSRFTooManyRedirects   = errors.New("too many redirects")
+	ErrSSRFBadURL           = errors.New("not a public https address")
+	ErrSSRFRejectedTarget   = errors.New("target rejected by SSRF guard")
+	ErrSSRFDisallowedIP     = errors.New("resolved IP address is disallowed")
+	ErrSSRFTooManyRedirects = errors.New("too many redirects")
 )
 
 // IsPublicV4 reports whether ip is a globally routable IPv4 address (blocking loopback,
@@ -59,12 +58,18 @@ func IsForbiddenIP(ip netip.Addr) bool {
 	if ip.Is4In6() {
 		return !IsPublicV4(ip.Unmap())
 	}
-	if ip.IsUnspecified() || ip.IsLoopback() || ip.IsMulticast() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsPrivate() {
+	if ip.IsUnspecified() || ip.IsLoopback() || ip.IsMulticast() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsInterfaceLocalMulticast() || ip.IsPrivate() {
 		return true
 	}
 	raw := ip.As16()
 	seg0 := uint16(raw[0])<<8 | uint16(raw[1])
 	seg1 := uint16(raw[2])<<8 | uint16(raw[3])
+	seg2 := uint16(raw[4])<<8 | uint16(raw[5])
+	seg3 := uint16(raw[6])<<8 | uint16(raw[7])
+	// Discard prefix (100::/64)
+	if seg0 == 0x0100 && seg1 == 0 && seg2 == 0 && seg3 == 0 {
+		return true
+	}
 	// Unique Local (fc00::/7)
 	if (seg0 & 0xfe00) == 0xfc00 {
 		return true
@@ -92,10 +97,22 @@ func IsForbiddenIP(ip netip.Addr) bool {
 	return false
 }
 
+// IsInternalHostname reports whether host targets localhost, mDNS (.local), internal, ARPA, or cloud metadata names.
+func IsInternalHostname(host string) bool {
+	h := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	return h == "" ||
+		h == "localhost" ||
+		strings.HasSuffix(h, ".localhost") ||
+		strings.HasSuffix(h, ".local") ||
+		strings.HasSuffix(h, ".internal") ||
+		strings.HasSuffix(h, ".arpa") ||
+		h == "metadata"
+}
+
 // IsPublicHTTPS reports whether u is HTTPS on default port 443 with no userinfo/fragment
-// and either a domain name or a public IPv4 literal.
+// and a non-internal domain name or globally routable public IP literal.
 func IsPublicHTTPS(u *url.URL) bool {
-	if u == nil || u.Scheme != "https" {
+	if u == nil || !strings.EqualFold(u.Scheme, "https") {
 		return false
 	}
 	if u.User != nil || u.Fragment != "" {
@@ -106,17 +123,32 @@ func IsPublicHTTPS(u *url.URL) bool {
 		return false
 	}
 	host := u.Hostname()
-	if host == "" {
+	if IsInternalHostname(host) {
 		return false
 	}
 	if addr, err := netip.ParseAddr(host); err == nil {
-		return addr.Is4() && IsPublicV4(addr)
+		return !IsForbiddenIP(addr)
 	}
-	// Reject literal IPv6 bracketed hosts or malformed colons.
+	// Reject malformed colons in non-IP hostnames.
 	if strings.ContainsRune(host, ':') {
 		return false
 	}
 	return true
+}
+
+// ValidatePublicHTTPSURL parses raw (up to 8192 bytes) and enforces IsPublicHTTPS.
+func ValidatePublicHTTPSURL(raw string) (*url.URL, error) {
+	if len(raw) == 0 || len(raw) > 8192 {
+		return nil, ErrSSRFBadURL
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return nil, err
+	}
+	if !IsPublicHTTPS(u) {
+		return nil, ErrSSRFBadURL
+	}
+	return u, nil
 }
 
 // ValidatePublicRedirect resolves location against current and ensures the target satisfies IsPublicHTTPS.
@@ -132,15 +164,10 @@ func ValidatePublicRedirect(current *url.URL, location string) (*url.URL, error)
 	return target, nil
 }
 
-// ValidateResolvedAddrs ensures addrs is non-empty and contains ONLY globally routable public IPv4 addresses.
+// ValidateResolvedAddrs ensures addrs is non-empty and contains ONLY globally routable public addresses.
 func ValidateResolvedAddrs(addrs []netip.Addr) error {
-	if len(addrs) == 0 {
-		return ErrSSRFPublicIPv4Required
-	}
-	for _, a := range addrs {
-		if !a.Is4() || IsForbiddenIP(a) {
-			return ErrSSRFPublicIPv4Required
-		}
+	if len(addrs) == 0 || slices.ContainsFunc(addrs, IsForbiddenIP) {
+		return ErrSSRFDisallowedIP
 	}
 	return nil
 }
@@ -163,14 +190,14 @@ func NewSSRFSafeDialer(timeout time.Duration) *SSRFSafeDialer {
 	}
 }
 
-// DialContext resolves host, verifies all returned IPs are public IPv4, and connects to the pinned IP.
+// DialContext resolves host, verifies all returned IPs are globally routable, and connects to the pinned IP.
 func (d *SSRFSafeDialer) DialContext(ctx context.Context, network, address string) (stdnet.Conn, error) {
 	host, port, err := stdnet.SplitHostPort(address)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrSSRFRejectedTarget, err)
 	}
 	if addr, err := netip.ParseAddr(host); err == nil {
-		if !addr.Is4() || IsForbiddenIP(addr) {
+		if IsForbiddenIP(addr) {
 			return nil, fmt.Errorf("%w: %s", ErrSSRFRejectedTarget, host)
 		}
 		return d.Dialer.DialContext(ctx, network, stdnet.JoinHostPort(addr.String(), port))
@@ -182,7 +209,7 @@ func (d *SSRFSafeDialer) DialContext(ctx context.Context, network, address strin
 	}
 	ips, err := resolver.LookupNetIP(ctx, "ip", host)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrSSRFPublicIPv4Required, err)
+		return nil, fmt.Errorf("%w: %v", ErrSSRFDisallowedIP, err)
 	}
 	if err := ValidateResolvedAddrs(ips); err != nil {
 		return nil, err
@@ -227,51 +254,4 @@ func NewSSRFSafeClient(timeout time.Duration, maxRedirects int) *http.Client {
 			return nil
 		},
 	}
-}
-
-// PublicBytes holds the downloaded bytes and metadata from PublicDownloadBytes.
-type PublicBytes struct {
-	Bytes     []byte
-	MediaType string
-	URL       *url.URL
-}
-
-// PublicDownloadBytes downloads a public HTTPS resource with SSRF guarding, DNS pinning,
-// redirect re-validation, HTTP 200 enforcement, and streaming maxBytes cap.
-func PublicDownloadBytes(ctx context.Context, rawURL string, timeout time.Duration, maxBytes int64, maxRedirects int) (PublicBytes, error) {
-	parsed, err := url.Parse(rawURL)
-	if err != nil || !IsPublicHTTPS(parsed) {
-		return PublicBytes{}, ErrSSRFBadURL
-	}
-	client := NewSSRFSafeClient(timeout, maxRedirects)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, parsed.String(), nil)
-	if err != nil {
-		return PublicBytes{}, ErrSSRFBadURL
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return PublicBytes{}, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return PublicBytes{}, &HTTPError{
-			Kind:      HTTPErrStatus,
-			Status:    resp.StatusCode,
-			Retryable: core.IsRetryableHTTPStatus(resp.StatusCode),
-		}
-	}
-	data, err := ReadBounded(resp.Body, maxBytes)
-	if err != nil {
-		return PublicBytes{}, err
-	}
-	mediaType := resp.Header.Get("Content-Type")
-	if mt, _, ok := strings.Cut(mediaType, ";"); ok {
-		mediaType = mt
-	}
-	return PublicBytes{
-		Bytes:     data,
-		MediaType: strings.TrimSpace(mediaType),
-		URL:       resp.Request.URL,
-	}, nil
 }

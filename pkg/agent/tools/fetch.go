@@ -5,14 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"vibevalley.dev/vibevalley/pkg/agent/ai"
+	kitnet "vibevalley.dev/vibevalley/pkg/net"
 )
 
 const (
@@ -71,8 +72,10 @@ func (f *WebFetchTool) WithHTTPClient(client *http.Client) *WebFetchTool {
 }
 
 func newSSRFGuardedHTTPClient() *http.Client {
+	dialer := kitnet.NewSSRFSafeDialer(fetchHTTPTimeout)
 	transport := &http.Transport{
-		DialContext:           safeDialContext(fetchHTTPTimeout),
+		Proxy:                 nil,
+		DialContext:           dialer.DialContext,
 		TLSHandshakeTimeout:   10 * time.Second,
 		ResponseHeaderTimeout: fetchHTTPTimeout,
 		ForceAttemptHTTP2:     true,
@@ -84,7 +87,7 @@ func newSSRFGuardedHTTPClient() *http.Client {
 			if len(via) > maxFetchRedirects {
 				return NewToolExecutionError(fmt.Sprintf("fetch failed: too many redirects (max %d)", maxFetchRedirects))
 			}
-			if !IsPublicHTTPS(req.URL) {
+			if !kitnet.IsPublicHTTPS(req.URL) {
 				return NewToolPermissionDeniedError("URL rejected by SSRF guard: redirect target is not a public HTTPS URL on port 443")
 			}
 			return nil
@@ -141,7 +144,7 @@ func (f *WebFetchTool) FetchDocumentWithLimit(
 		if parseErr != nil || parsed.Scheme == "" || parsed.Host == "" {
 			return FetchedDocument{}, false, NewToolPermissionDeniedError("URL rejected by SSRF guard: invalid URL")
 		}
-		if !IsPublicHTTPS(parsed) {
+		if !kitnet.IsPublicHTTPS(parsed) {
 			return FetchedDocument{}, false, NewToolPermissionDeniedError(
 				"URL rejected by SSRF guard: only public HTTPS URLs on port 443 are allowed",
 			)
@@ -243,8 +246,8 @@ func validateCustomURL(raw string) error {
 	if host == "" {
 		return NewToolInvalidInputError("URL rejected: missing host")
 	}
-	if ip := net.ParseIP(host); ip != nil && !ip.IsLoopback() && IsForbiddenIP(ip) {
-		return NewToolPermissionDeniedError(fmt.Sprintf("URL rejected by SSRF guard: forbidden IP %s", ip.String()))
+	if addr, parseErr := netip.ParseAddr(host); parseErr == nil && !addr.Unmap().IsLoopback() && kitnet.IsForbiddenIP(addr) {
+		return NewToolPermissionDeniedError(fmt.Sprintf("URL rejected by SSRF guard: forbidden IP %s", addr.String()))
 	}
 	return nil
 }

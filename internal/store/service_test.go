@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	domaincore "vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/db"
 )
@@ -178,7 +179,7 @@ func TestBatchChunkingExceedsSQLBindParamLimit(t *testing.T) {
 	}
 
 	// 5. 240 parsed links (2160 params -> chunked) while preserving explicit links.
-	explicitLink, err := NewCanonicalLink(
+	explicitLink, err := domaincore.NewCanonicalLink(
 		protocol.EntityRef{Kind: protocol.EntityKindNote, ID: "note-hub"},
 		protocol.RelationKindInProject,
 		protocol.EntityRef{Kind: protocol.EntityKindProject, ID: "repo-1"},
