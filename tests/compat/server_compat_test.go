@@ -139,9 +139,9 @@ func TestCompatServerBootsOnRustSeededDBAndServesWireProtocol(t *testing.T) {
 		t.Errorf("POST /api/v1/attachment/file bizCode=%d, want %d", natEnv.BizCode, protocol.BizCodeRouteNotFound)
 	}
 
-	// 7. Verify local /mcp JSON-RPC 2.0 endpoint
+	// 7. Verify local /mcp JSON-RPC 2.0 2-tool progressive gateway endpoint
 	st, b = doReq(http.MethodPost, "/mcp", []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`), true)
-	if st != http.StatusOK || !strings.Contains(string(b), "issue_list") {
+	if st != http.StatusOK || !strings.Contains(string(b), "vv_list_tools") || !strings.Contains(string(b), "vv_call_tool") {
 		t.Errorf("POST /mcp tools/list status=%d body=%s", st, b)
 	}
 

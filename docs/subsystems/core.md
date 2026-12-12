@@ -1,74 +1,61 @@
-# 核心状态和接口
+# 核心状态、网关与配置（`core`）
 
-持久化状态以双后端数据库与 `internal/store`（`Service`）为唯一真源；运行中流、心跳与农场特效留内存 `LiveState`；写事务返回脏掩码 `SliceMask`，由 `StateFeed` 调 `internal/core/projection.go` 产出 6 路不可变切片。命令经薄 `Router` 穷尽分发，状态与订阅走 SSE 或进程内桥。
+服务端按 `internal/protocol` 运转：`internal/store` 写事务返 `SliceMask`，`StateFeed` 投出 6 切片，`internal/server/gateway` 收口鉴权。
 
 ## 管什么，不管什么
 
 | 管 | 不管（谁管） |
 |---|---|
-| `SliceMask`、事务性 `Outbox`、`LiveState`、`StateFeed` 单航班 6 路切片投影与收件箱纯计算 | 各业务域表与规则（[工单](issue.md)、[帮工](session.md)、[频道](channel.md)） |
-| 薄 `Router` 穷尽分发、鉴权中间件、HTTP/SSE 网关、受控远程门与 CLI 映射 | 农场画面与账本（[游戏](game.md)、[农场的皮](farm.md)）、模型工具（[助手](orchestrator.md)） |
+| `internal/protocol` 契约、`Envelope` 与 `requestKey` 幂等 | SQLite 池与静态门禁（[地基](foundation.md)） |
+| `SliceMask`、`Outbox`、`LiveState`、`StateFeed` 与收件箱 | 域写规则（[工单](issue.md)、[会话](session.md)、[仓库](repo.md)、[笔记](note.md)、[频道](channel.md)） |
+| `gateway` 进程内桥、HTTP/SSE、远程配对门与 RBAC | 信号仓（[客户端](app.md)）、农场（[农场](farm.md)） |
+| 账号（`svc/user`）、`Config`、`settings.json` 与供应商（`svc/setting`） | 路由（[Vivian](vivian.md)）、`/mcp`（[插件](plugin.md)）、音画（[媒体](media.md)） |
 
 ## 在哪
 
 | 位置 | 职责 |
 |---|---|
-| `internal/core/{projection,inbox}.go` | 6 路域切片纯投影与收件箱纯计算 |
-| `internal/server/{app,router}.go`、`internal/server/feed/` | 不可变装配根 `App`、薄 `Router` 与单航班 `StateFeed` |
-| `internal/store/` | 双后端 `Database`、迁移、表结构核验与唯一查询层 `Service` |
-| `internal/server/gateway/`、`internal/cli/` | 进程内桥、HTTP/SSE 门、受控远程门与纯 HTTP CLI |
+| `internal/protocol/`、`internal/env/` | 契约、权限表、`release`/`beta`/`alpha`/`dev` 目录与端口（`8787`–`8790`） |
+| `internal/core/{projection,inbox}.go`、`internal/server/{projector.go,feed/}` | `board`/`sessions`/`collab`/`inbox`/`ops`/`farm` 投影、收件箱与 `StateFeed` |
+| `internal/server/{app,config,router}.go`、`internal/server/gateway/` | 组合根、`Config`、`Router` 与 `gateway` |
+| `internal/server/svc/user/`、`internal/server/svc/setting/` | 账号、`settings.json` 与供应商锁 |
+| `internal/cli/` | HTTP CLI |
 
-全部接口与权限见 [capabilities.md](../reference/capabilities.md)。
-
-## 写入与切片推流主线
+## 写入、鉴权与切片流
 
 ```mermaid
 flowchart LR
-  Req["HTTP / Bridge / CLI"] --> Router["Router (auth + trace_id + dispatch)"]
-  Router --> Domain["Domain Service (internal/server/domains)"]
-  Domain --> Tx["store Tx + Outbox"]
-  Tx -->|"SliceMask"| Gate["StateFeed (dirty merge)"]
-  Gate -->|"dirty slices only"| Proj["internal/core/projection (6 Slices)"]
-  Proj --> Push["InProc Bridge / SSE Stream"]
-  Domain -.->|"transient"| Live["LiveState -> /api/v1/live"]
+  Caller["InProc Bridge / Loopback HTTP / Remote Device / CLI"] --> GW["gateway (Token Auth + RBAC + traceId)"]
+  GW --> Router["Router (Idempotency + Exhaustive Dispatch)"]
+  Router --> Svc["L3 Services (internal/server/svc/*)"]
+  Svc --> Tx["internal/store Tx + Outbox / settings.json (0600)"]
+  Tx -->|"SliceMask"| Feed["StateFeed (Single-Flight Dirty Merge)"]
+  Feed --> Proj["Projector + internal/core (6 Immutable Slices)"]
+  Proj --> Push["InProc Zero-Copy / SSE /api/v1/slice/{name}"]
+  Svc -.->|"transient"| Live["LiveState -> SSE /api/v1/live"]
 ```
 
 ## 模型和不变量
 
-- **单一真源与 `Outbox`**：写库只经 `internal/store`，不维护内存影子库；外部投递同事务写 `outbox_item`，提交后按 `SliceMask` 唤醒 `StateFeed`。`internal/store` 外禁拼业务 SQL。
-- **单航班脏合并**：`StateFeed` 合并并发脏信号，只重算命中切片并广播不可变快照，未脏切片零开销；`LiveState` 只存瞬态不落库。
-- **统一信封与幂等**：命令走 `POST /api/v1/<路径>`，返回 `{ bizCode, message, data?, error? }`；`requestKey`（≤ 64 字符）5 分钟幂等缓存成功结果；`debug.*` 仅 `VIBEVALLEY_DEBUG=1` + 本机用户启用。
-- **入口级鉴权**：`internal/server/gateway/` 按路由统一声明本机/用户/远程/机器 WS 鉴权边界，禁在业务函数体散写鉴权逻辑。
-
-### 数据库迁移策略
-
-- **首次公开发布前**：表结构变更压扁进 `internal/store/schema.go` 与 `migrations.go` 幂等基线（`IF NOT EXISTS`）；开发库偏离时清理重建。
-- **首次公开发布后**：切换严格前向增量迁移（已发布迁移永不原地改），SQLite 迁移前自动 `VACUUM INTO` 备份（保留 5 份），启动期 `internal/store/verify.go` 核验全表全列（`#307`）。
-
-### 收件箱
-
-`internal/core/inbox.go` 从工单、频道提及、待批定时任务与助手待办实时纯算 `InboxKind`，不另建收件箱持久化表。
-
-### SSE 流和其余路由
-
-`GET /api/v1/slice/{name}`（带 `Accept: application/json` 或 `?once=1` 返快照，否则 SSE 续读）、`GET /api/v1/live`（`/events`）、`GET /api/v1/issue/watch/:id`、`GET /api/v1/subscribe/<name>` 与附件 `Range` / 媒体流 / `/mcp`。所有 SSE 周期心跳，断连即释放订阅。
-
-### 受控远程访问与 Team 多用户模式
-
-- **Solo 单人零配置（默认）**：`TeamMode=false` 时开机自动播种本地 Owner（`user:self`），桌面进程内与本机回环 `vv_loc_*` / 配对设备 `vv_dev_*` 免登录直用，`StateFeed` 零拷贝直读全局切片。
-- **Team 单实例多用户（`--team` / `VIBEVALLEY_TEAM=1`）**：首启经 `auth.bootstrap` 初始化首个 `owner`；通过 `user.invite.create` + `auth.register` 或管理员 `user.create` 增员；`auth.login` 经 PBKDF2-HMAC-SHA256 验密签发 `vv_ses_*` 会话令牌，另支持 CLI `vv_pat_*`（均只存 SHA-256）；`gateway` 实施 `owner`/`admin`/`member` 三角色 RBAC，并按调用者身份投影 `CollabSlice`（可见频道、个人未读与成员名录 `Users`）与 `InboxSlice`；预留 `user_identity` 外部身份绑定表。
-- **远程配对监听**：默认关闭，仅本机 Owner 或 Team Admin 开启，按显式地址 → Tailscale → LAN → 回环绑定独立端口（拒公网），远程门强制鉴权并拦截 `debug.*` 与 `/mcp`。
+- **契约与幂等**：`internal/protocol` 声明全部 `POST /api/v1/<op>`、权限与结构。桥直传结构，HTTP 返 `{ bizCode, message, data?, error?, traceId }`；`Router` 缓存 `requestKey`（≤ 64 字符）写结果 5 分钟。
+- **脏合并与瞬态**：提交按 `SliceMask` 唤醒 `StateFeed` 单航班重算脏切片，未脏不重算。外部投递同事务写 `outbox_item`；流式与心跳只留 `LiveState`。
+- **纯算收件箱**：`internal/core` 由待决工单、提及、待批定时任务与 `ComputerTakeover`（[桌面](computer.md)）纯算 `InboxSlice`，不建表。
+- **入口鉴权与远程门**：`gateway` 按端点鉴权，服务内不应散写。默认绑 `127.0.0.1`（占用换随机端口写 `server.json`）。远程门默认关；开后只绑内网/Tailscale/LAN 独立端口，凭一次性配对码发 `vv_dev_*`，拦 `debug.*` 与 `/mcp`。
+- **Solo 与 Team**：Solo 自建 `user:self`，本机 `vv_loc_*` 与配对设备读全局切片。`--team`（`VIBEVALLEY_TEAM=1`）经 `auth.bootstrap` 建首个 `owner`，由邀请或管理员建号；`svc/user` 以 PBKDF2-HMAC-SHA256 验密发 `vv_ses_*` 与 `vv_pat_*`（仅存 SHA-256），按 `owner`/`admin`/`member` 裁 `CollabSlice` 与 `InboxSlice`。
+- **配置与设置**：无 `vibevalley.yaml`，通道、宿主与端口冻为只读 `Config`。`svc/setting` 原子写 `$VIBEVALLEY_HOME/settings.json`（`0600`，坏则转 `.bad`）；密钥入 `Secret` 仅返来源与末 4 位，写前应过 `setting.validate`。
+- **供应商乐观锁**：`svc/setting` 以 `revision` 锁管 `providers`（≤ 32 条，含 MOSS、用途与联网搜索），密钥分保留、替换、置空三态。用途只绑启用有钥项，解绑与删停同次提交；启动冻凭据，保存不跑付费探测。
 
 ## 为什么这样
 
-- **数据库单源 + `Outbox` + `LiveState`**：消除影子库漂移与高频瞬态写库，保证外部投递因果一致。
-- **薄 `Router` + 进程内直调**：桌面端同进程免网络序列化，新增端点在协议与路由表处集中对齐。
-- **投影填文案 + 单源能力表**：避免客户端折叠业务状态与历史文案兼容负担。
+- **单源加 `StateFeed`**：客户端只订不可变快照，消除前后端双态漂移与瞬态写库争锁。
+- **三层切分**：`Config` 防运行期漂移，`settings.json` 独立存密钥与锁以便无库排障，协作数据归 SQLite。
 
 ## 还没做的
 
-- `can` 收敛为 `user` 与 `remote`，agent 工具按角色配置：`#52`。
+- 角色收敛与按角色授权 Agent 工具：`#52`。
+- 公开发布后切前向增量迁移与备份：`#307`。
 
 ## 怎么验证
 
-- `go test ./internal/core/... ./internal/store/... ./internal/server/... ./internal/cli/...`
+- `go test ./internal/protocol/... ./internal/core/... ./internal/env/...`
+- `go test ./internal/server/... ./internal/server/svc/user/... ./internal/server/svc/setting/... ./internal/cli/...`

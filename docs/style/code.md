@@ -1,6 +1,6 @@
 # 代码风格
 
-适用于全仓库 Go 1.27 代码（`cmd/`、`internal/`、`kit/`、`tests/`）；Swift 灵动岛代码（`apps/island/`）遵循 Swift 6 惯例，叫法与注释原则相同。命名另见 [naming.md](naming.md)。
+适用于全仓库 Go 1.27 代码（`cmd/`、`internal/`、`pkg/`、`gui/`、`tests/`）；Swift 灵动岛代码（`apps/island/`）遵循 Swift 6 惯例，叫法与注释原则相同。命名另见 [naming.md](naming.md)。
 
 ## 格式与静态检查
 
@@ -10,7 +10,7 @@
 
 ## 叫法
 
-- 代码、接口与服务端文档用实际概念（`Issue`、`Session`、`Repo`，[概念](../concepts.md)），不用农场皮肤隐喻；种地隐喻只留在 `gui/pages/farm/farm.go`、`gui/engine/` 与 `internal/server/domains/game.go`。
+- 代码、接口与服务端文档用实际概念（`Issue`、`Session`、`Repo`，[概念](../concepts.md)），不用农场皮肤隐喻；种地隐喻只留在 `gui/pages/farm/farm.go`、`gui/engine/`、`internal/game/` 与 `internal/server/svc/game/`。
 - 用户文案放 `locales/zh-Hans.json` 与 `locales/en.json`，改后跑 `make i18n-gen` 生成 `locales/catalog_gen.go` 并经 `make i18n-check` 校验；用语照 [用语表](../README.md#用语)；代码注释用英文。
 
 ## 空值与边界解码
@@ -23,7 +23,7 @@
 
 只写不看就会改错的信息；代码能说清的不写。每条一两句，直接陈述事实，不用「This function …」。改代码时同步更新或删除失效注释，不复述文档。
 
-### 建议写
+### 宜写
 
 | 类别 | 例子 |
 |---|---|
@@ -32,6 +32,6 @@
 | 格式、单位、特殊值与跨处同步 | `// 0..1, 0.5 is noon.` / `// Must match ReleaseManifest in gui/host/updater.go.` |
 | 门禁豁免与原因 | `//ward:allow <rule> -- <reason>` |
 
-### 不建议写
+### 不宜写
 
-不写：复述名字/代码、文件头废话、大段分隔线、测试旁白、历史出处、已删除技术栈的旧叫法，以及应放入 [文档地图](../README.md) 或 [子系统文档](../subsystems/README.md) 的推理说明。
+不写复述名字/代码、文件头废话、大段分隔线、测试旁白、历史出处或旧技术栈叫法；属于架构推理的说明应放入 [文档地图](../README.md) 或 [子系统文档](../subsystems/README.md)。

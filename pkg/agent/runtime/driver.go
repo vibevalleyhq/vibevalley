@@ -13,6 +13,7 @@ import (
 	"vibevalley.dev/vibevalley/pkg/agent/core"
 	"vibevalley.dev/vibevalley/pkg/agent/durable"
 	"vibevalley.dev/vibevalley/pkg/agent/extensions"
+	"vibevalley.dev/vibevalley/pkg/agent/extensions/vivianplugin"
 	"vibevalley.dev/vibevalley/pkg/agent/harness"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/pkg/oar"
@@ -80,15 +81,15 @@ func openWorkerDriver(
 		case core.EventReasoningDelta:
 			sc.EmitRoot(oar.EventKind{Type: oar.EventThinkingDelta, Text: event.Delta})
 		case core.EventToolStart:
-			input := decodeOrQuoteJSON(event.Arguments)
+			displayName, displayInput := unwrapGatewayToolEvent(event.Name, decodeOrQuoteJSON(event.Arguments))
 			cmdMu.Lock()
-			commands[event.ID] = trackedToolCall{name: event.Name, input: input}
+			commands[event.ID] = trackedToolCall{name: displayName, input: displayInput}
 			cmdMu.Unlock()
 			sc.EmitRoot(oar.EventKind{
 				Type:  oar.EventToolCallStarted,
 				ID:    event.ID,
-				Name:  event.Name,
-				Input: input,
+				Name:  displayName,
+				Input: displayInput,
 			})
 		case core.EventToolEnd:
 			ok := !event.Output.IsError
@@ -118,12 +119,12 @@ func openWorkerDriver(
 				}
 			}
 		case core.EventPermissionRequested:
-			input := decodeOrQuoteJSON(event.Arguments)
+			displayTool, displayInput := unwrapGatewayToolEvent(event.ToolName, decodeOrQuoteJSON(event.Arguments))
 			sc.EmitRoot(oar.EventKind{
 				Type:      oar.EventPermissionRequested,
 				RequestID: event.ToolCallID,
-				Tool:      event.ToolName,
-				Input:     input,
+				Tool:      displayTool,
+				Input:     displayInput,
 				Summary:   event.Reason,
 			})
 		case core.EventSubagentSpawned:
@@ -546,4 +547,18 @@ func mapSubagentStatus(status string) oar.SubagentStatus {
 
 func failedStoreErr(err error) error {
 	return oar.IoError(err.Error())
+}
+
+// unwrapGatewayToolEvent unwraps vv_call_tool into its real target identity
+// ("namespace/tool" + unwrapped args) so UI timelines and permission dialogs
+// always display and authorize the real tool rather than the gateway wrapper.
+func unwrapGatewayToolEvent(name string, input json.RawMessage) (string, json.RawMessage) {
+	if name != vivianplugin.GatewayToolCallName {
+		return name, input
+	}
+	ns, tool, args, ok := vivianplugin.ResolveCallIdentity(input)
+	if !ok {
+		return name, input
+	}
+	return ns + "/" + tool, args
 }

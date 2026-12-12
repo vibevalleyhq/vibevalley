@@ -1,55 +1,52 @@
-# 频道
+# 频道与外部连接器
 
-频道（`Channel`）是用户、主助手与执行会话的统一对话通道，分公共频道 `channel`（默认 `general`）、私聊 `direct` 与工单话题 `thread` 三类；外部 IM（微信、飞书、QQ）经连接器绑定频道双向同步。
+频道子系统（`Channel`）承载用户、主助手与执行会话对话（频道 `channel`、私聊 `direct`、工单话题 `thread`）。外部连接器（`internal/server/svc/connector`）双向同步微信 iLink、飞书与 QQ。
 
 ## 管什么，不管什么
 
 | 管 | 不管（谁管） |
 |---|---|
-| 频道/私聊/话题 CRUD、消息读写删、回应、置顶、附件引用、搜索与链接预览 | 工单生命周期与派活（[工单](issue.md)） |
-| 纯受众计算、两道环路刹车与统一持久收件箱 `session_inbox` | 执行会话唤醒与私聊休眠（[帮工](session.md)） |
-| 阅读游标、未处理 `@用户`（`userMentions`）与 `channel.follow` 订阅流 | 收件箱汇总（[核心状态](core.md#收件箱)）、主助手生成（[助手](orchestrator.md)） |
+| 频道/私聊/话题 CRUD、`channel_policy` 私有策略、消息读写撤回、表情回应、置顶与搜索 | 工单生命周期、分拣与验收（[issue.md](issue.md)） |
+| 纯函数受众计算、两道 Agent 环路刹车及向 `session_inbox` 规划投递 | 执行会话唤醒、主助手推理与并发上限（[session.md](session.md)） |
+| 阅读游标、未读 `@用户` 计数与 `channel.follow` 修订号增量订阅流 | 6 路核心切片推送与收件箱聚合（[core.md](core.md)） |
+| `svc/connector`（微信 iLink 扫码与长轮询、飞书/QQ 桥接、入站游标与 `connector_outbox`） | SHA-256 附件落盘与媒体生成（[media.md](media.md)） |
 
 ## 在哪
 
 | 位置 | 职责 |
 |---|---|
-| `internal/server/svc/channel/` | `Channel` 核心服务、消息交互、已读游标与驻场 Agent 绑定更新 |
+| `internal/server/svc/channel/` | 频道与成员服务、四门幂等写入、消息交互、受众规划与驻场 Agent 绑定更新 |
 | `internal/server/channel_resident.go`、`internal/server/svc/agent/channel_turn.go` | 频道常驻 Agent 会话复用、按 `(channelID, agentID)` 串行化投递与回复回写 |
-| `internal/server/svc/connector/` | 外部 IM 连接器（入站同事务写游标，出站同步频道消息至微信/飞书/QQ） |
-| `internal/store/channel.go`、`internal/store/outbox.go` | 双后端持久查询、`channel_agent_binding` 伴随表与投递队列 |
-| `gui/pages/channels/`、`internal/core/channel*.go` | 桌面频道时间线、驻场 Agent/仓库绑定弹层与侧栏排序纯规则 |
+| `internal/server/svc/connector/`、`internal/server/orchestration.go` | 外部 IM 桥接（微信 iLink、飞书、QQ 入站游标与出站分片）与 `ConnectorHost` 双向总线 |
+| `internal/store/{channel*,connector,outbox}.go`、`internal/core/channel*.go` | 消息/成员/`channel_agent_binding`/投递/出站队列持久化，消息合并与侧栏排序纯规则 |
+| `gui/pages/channels/` | 桌面频道、驻场 Agent/仓库绑定弹层、私聊、工单话题与连接器配对界面 |
 
-接口见 [capabilities.md](../reference/capabilities.md)（`channel.*`）。
-
-## 写入与投递主线
+## 写入、刹车与连接器主线
 
 ```mermaid
 flowchart LR
-  Write["say / speak / post / notice"] --> Tx["SQL Tx: message + mentions + plan_deliveries"]
-  Tx -->|"hopLimit=4 / cooldown=60s"| Deliv["session_inbox (pending / held)"]
-  Tx --> Hooks["PostCommit -> Dirty Slice + ChannelEvent"]
-  Deliv --> Router["DeliveryRouter (per ParticipantId lane)"]
-  Router --> Human["HumanAdapter (Inbox / Connector)"]
-  Router --> Agent["AgentAdapter (Orchestrator / SessionChat / IssueChat)"]
-  Agent --> Seen["mark_seen + eyes reaction"]
+  IM["Weixin iLink / Feishu / QQ"] <-->|"inbound cursor + chunked connector_outbox"| Conn["svc/connector"]
+  Conn <-->|"Orchestration ConnectorHost"| Write["svc/channel (say / speak / post / notice)"]
+  Write --> Tx["SQL Tx: message + mentions + audience plan"]
+  Tx -->|"hopLimit=4 & cooldown=60s"| Inbox["session_inbox (pending / held) + PassiveContext"]
+  Tx --> Stream["collab summary slice + channel.follow rev stream"]
 ```
 
 ## 模型和不变量
 
-- **三类通道与可见性**：`general`（`is_default = 1`）不可归档/删除；普通频道支持公开或 `channel_policy` 私有（仅 `channel_participant` 活跃成员可读/写/搜索）；`direct` 私聊支持人↔Agent 与 Team 模式人↔人（仅双方成员可见）；`thread` 继承父频道可见性并经 `entity_link` `primary_thread` 单槽位绑定工单，重开或换人复用。
-- **摘要入切片、正文走订阅**：`collab` 切片只留最近 100 频道摘要与未读数；正文经 `channel.follow` 按修订号增量补齐（落后超 200 条返 `Reset` 重拉），分页与流推共用 `internal/core/channel.go` 合并规则。
-- **统一 `ParticipantId` 与四门写入**：参与者统一 `user:<id>`/`agent:<profile>`/`session:<id>`；`say` 带 `sendKey` 幂等，`speak` 60 s 同文去重且有未读先拦（除非 `anyway: true`），`notice` 尽力通知去重。
-- **两道环路刹车**：`hopLimit = 4`（仅 Agent → Agent，人类发言清零，达上限标 `HopLimit`）；`cooldown = 60s`（Agent 60 s 内再唤醒同一执行会话标 `Cooldown`，主助手与人类不受限）；非唤醒投递写入常驻主助手 `PassiveContext`。
-- **频道驻场 Agent 绑定与微信/工单联动**：每个频道可在 `channel_agent_binding` 伴随表中绑定至多 1 个默认驻场 Agent（`orchestrator` 字段）及可选关联仓库（`repo`），并持久化复用同一个 `SessionControllerChannel` 常驻会话（`resident_session_id`）开展多轮聊天与代码调研；切换驻场 Agent 或关联仓库时自动重置 `resident_session_id`。仅 `ActorKindUser` 人类入站消息（含桌面、CLI、移动端及微信连接器入站）触发驻场唤醒，立即打 `👀` 回应并按 `(channelID, agentID)` 串行合批执行，严禁 Agent 回复自激回环；显式 `@otherAgent` 临时覆盖当轮目标而不篡改默认驻场会话；消息纯透传不强塞建单提示，Agent 通过内置 MCP（`issue_*` / `note_*`）按用户指令联动工单与笔记，回复写回频道后自动经 `OfferChannelMessage` 同步回微信等外部 IM。
-- **撤回与删除守卫**：删消息同事务撤回 `session_inbox` 中对应的 `pending` 投递与信箱项；删频道汇总工单/会话/连接器拦截理由。
+- **三类通道与可见性**：默认频道 `general`（`is_default = 1`）不可归档或删除；普通频道分公开与 `channel_policy` 私有（仅活跃 `channel_participant` 可读写搜）。`direct` 私聊承载人机与 Team 双人对话；`thread` 继承父频道可见性，经 `entity_link` 的 `primary_thread` 单槽位锚定工单，重开或换队友复用同一话题。
+- **摘要入切片、正文走修订号**：`collab` 切片只带近 100 个活跃频道摘要与未读数。正文由 `channel.follow` 按单调修订号增量推送（落后超 200 条发 `Reset` 触发分页重拉），分页与实时流经 `internal/core` 纯函数合并去重。
+- **统一 `ParticipantId` 与四门幂等写入**：参与者编码为 `user:<id>`、`agent:<profile>`、`session:<id>`。`say` 按 `sendKey` 幂等（兼顾 UI 重试与 IM 入站去重）；`speak` 做 60 秒同文去重，遇未读新消息则拦抢话（除非传 `anyway: true`）；`notice` 合并系统提醒。
+- **纯受众计算与两道刹车**：消息落库同事务算受众。Agent 连续互唤受 `hopLimit = 4` 限制（人类发言清零跳数，触顶标 `HopLimit` 停唤）；同 Agent 60 秒内重唤同一执行会话受 `cooldown = 60s` 拦截（人类与主助手免冷却）。未即时唤醒的旁路消息入主助手 `PassiveContext`。
+- **驻场 Agent 绑定与微信/工单联动**：每个频道可在 `channel_agent_binding` 伴随表中绑定至多 1 个默认驻场 Agent（`orchestrator`）及关联仓库（`repo`），持久复用同一 `SessionControllerChannel` 常驻会话（`resident_session_id`），切换绑定时自动重置。仅 `ActorKindUser` 人类入站消息（含桌面、CLI、移动端及微信连接器入站）触发唤醒，立即打 `👀` 回应并按 `(channelID, agentID)` 串行合批，阻断 Agent 自激回环；`@otherAgent` 临时覆盖单轮目标；消息纯透传不强塞建单提示，Agent 按指令调 MCP `issue_*` / `note_*` 工具后写回频道并经 `OfferChannelMessage` 同步回外部 IM。
+- **同事务撤回与删除守卫**：撤回或删消息同事务撤销 `session_inbox` 未消费投递项；删频道前校验未结工单、活跃会话与已绑连接器，命中任一即拒删。
+- **连接器解耦与断点续发**：`svc/connector` 不导入 `svc/channel`，仅经 `ConnectorHost` 交互。微信 iLink 持久化入站游标防重放，静默 60 分钟休眠。外部 IM 回复先切片入 `connector_outbox`，指数退避（30 秒起、上限 30 分钟）投递，重启续发 `pending` 分片。
 
 ## 为什么这样
 
-- **人机共处群聊、一单固定一串**：避免主助手转述失真，重开或换人上下文不散。
-- **正文走修订号订阅流**：不放大核心切片，支持断线增量补齐。
-- **同步策略落盘 + 异步唤醒分层**：写消息毫秒级返回，不阻塞于慢速引擎启动。
+- **人机同频道加一单固定一话题**：省去主助手在用户与执行会话间转述的损耗，返工或换人时历史讨论不散落。
+- **同步事务规划加异步队列分层**：本地发消息与 IM 收消息均直接落库返回，不被模型冷启动或公网抖动拖住写事务。
 
 ## 怎么验证
 
-- `go test ./internal/core/... ./internal/store/... ./internal/server/... ./gui/pages/channels/...`
+- `go test ./internal/core/... ./internal/store/... ./internal/server/svc/channel/... ./internal/server/svc/connector/... ./internal/server/... ./gui/pages/channels/...`

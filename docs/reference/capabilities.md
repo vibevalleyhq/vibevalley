@@ -6,8 +6,8 @@
 |---|---|---|
 | 用户 | 用户在运行 VibeValley 的这台电脑上 | MyGo 桌面端、`vibevalley-cli` |
 | 连进来的设备 | 经受控远程监听门（`internal/server/gateway/remote.go`）配对的远程设备 | 远程门 Bearer 认证，仅开放标记 `remote` 的接口与流（不放 `/mcp`） |
-| 主助手 | 主助手 | 服务端内置工具清单（`internal/server/domains/agent_mcp.go`、`internal/server/domains/mcp.go`） |
-| 执行会话 | 运行中的执行会话 | 经带本机 Bearer 令牌的 `/mcp` 调用工具 |
+| 主助手 | 主助手 | 进程内渐进两工具网关（`vv_list_tools` / `vv_call_tool`，`internal/server/mcp_gateway.go`、`internal/server/mcp.go`） |
+| 执行会话 | 运行中的执行会话 | 经带本机 Bearer 令牌的 `/mcp` 渐进两工具网关（`vv_list_tools` / `vv_call_tool`）调用 |
 
 `GET /api/v1/slice/{name}`（`name` 为 `board`、`sessions`、`collab`、`inbox`、`ops`、`farm` 六路切片）、`GET /api/v1/live` 与 `GET /api/v1/schema` 不在 POST RPC 表里：用户和连进来的设备都能读；`/slice/{name}` 带 `Accept: application/json` 或 `?once=1` 返回当前 JSON 快照，否则为支持 `Last-Event-ID` / `?after=<seq>` 续读的 SSE。
 
@@ -425,6 +425,12 @@
 | `project.create` | 创建 project | `/api/v1/project/create` | ✓ | ✓ | ✓ |   |
 | `project.update` | 更新 project | `/api/v1/project/update` | ✓ | ✓ | ✓ |   |
 | `project.delete` | 删除 project | `/api/v1/project/delete` | ✓ | ✓ |   |   |
+
+## computer
+
+| 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
+|---|---|---|---|---|---|---|
+| `computer.killSwitch` | Human-only desktop takeover emergency stop ('trip') and explicit recovery ('reset'). | `/api/v1/computer/killSwitch` | ✓ |   |   |   |
 
 ## subscriptions
 

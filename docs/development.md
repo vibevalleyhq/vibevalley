@@ -14,7 +14,7 @@ go run ./cmd/vibevalley-cli doctor          # 命令行检查服务端、切片�
 make island-test                            # 运行 macOS Swift 灵动岛单元测试
 ```
 
-- **通道与目录**：端口与数据目录按发布通道隔离：`release`（`8787` / `~/.vibevalley`）、`beta`（`8788` / `~/.vibevalley-beta`）、`alpha`（`8789` / `~/.vibevalley-alpha`）、`dev`（`8790` / `~/.vibevalley-dev`），可用 `VIBEVALLEY_CHANNEL`/`VIBEVALLEY_PORT`/`VIBEVALLEY_HOME` 覆盖。空间默认 `~/vibevalley-dev`（`VIBEVALLEY_WORK_ROOT`，含 `repos/` 与 `worktrees/`）（[客户端](subsystems/app.md)、[设置和配置](subsystems/setting.md)）。
+- **通道与目录**：端口与数据目录按发布通道隔离：`release`（`8787` / `~/.vibevalley`）、`beta`（`8788` / `~/.vibevalley-beta`）、`alpha`（`8789` / `~/.vibevalley-alpha`）、`dev`（`8790` / `~/.vibevalley-dev`），可用 `VIBEVALLEY_CHANNEL`/`VIBEVALLEY_PORT`/`VIBEVALLEY_HOME` 覆盖。空间默认 `~/vibevalley-dev`（`VIBEVALLEY_WORK_ROOT`，含 `repos/` 与 `worktrees/`）（[客户端](subsystems/app.md)、[核心状态](subsystems/core.md)）。
 - **实机自动化与领域调试（`mygo/plugins/automation` + VDP）**：原生 UI 树、输入、菜单、等待稳定与截图统一走 MyGo 官方 `github.com/egoist/mygo/plugins/automation`（设 `MYGO_AUTOMATION=/tmp/vv.sock`，用 `mygo-automation` 驱动，正式发版经 `-tags mygo_noinspector` 剥离）；领域状态/指标/PTY/切片检查传 `VIBEVALLEY_DEBUG_PORT=0` 启动回环 HTTP 调试门（写入 `0600` `$VIBEVALLEY_HOME/debug.json`），用 `vibevalley-cli debug`（`discover`/`version`/`state`/`call`/`server-slice`/`server-rpc`）校验（[应用验收](../.agents/skills/vv-acceptance/references/app.md)）。
 
 ## 检查和测试
@@ -52,7 +52,7 @@ make install-mac CHANNEL=alpha                  # 打包并安装 /Applications/
 make alpha                                      # 生成本地 alpha 包与 ~/.vibevalley-alpha/updates/release.json
 ```
 
-推送 `v*` 标签会触发 [release.yml](../.github/workflows/release.yml)：先跑 Go + Swift 测试，再打包 `.app`（包含 `libghostty-vt.dylib`），在配置 Developer ID 密钥时自动签名、Apple `notarytool` 公证并 `stapler` 装订，生成 `SHA512SUMS.txt` 与 `release.json` 后发布 GitHub Release。
+推送 `v*` 标签触发 [release.yml](../.github/workflows/release.yml)：先跑 Go + Swift 测试，再打包 `.app`（含 `libghostty-vt.dylib`）；配置 Developer ID 密钥后自动签名、`notarytool` 公证并 `stapler` 装订，生成 `SHA512SUMS.txt` 与 `release.json` 发布 GitHub Release。
 
 ## 分支、提交和 PR
 

@@ -339,6 +339,7 @@ type Page struct {
 	exportCancel      context.CancelFunc
 	exportWG          sync.WaitGroup
 	exportGen         uint64
+	headlessReady     chan struct{}
 	ActivityLogs      []motionActivityEntry
 	NextSceneSeq      int
 	NextKFSeq         int
@@ -467,6 +468,12 @@ func (st *Page) WaitExport() {
 	if st == nil {
 		return
 	}
+	st.mu.Lock()
+	if st.headlessReady != nil {
+		close(st.headlessReady)
+		st.headlessReady = nil
+	}
+	st.mu.Unlock()
 	st.exportWG.Wait()
 }
 

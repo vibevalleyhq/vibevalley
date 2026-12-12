@@ -414,6 +414,9 @@ func IslandGlancePrefersChinese(g hostproto.HostIslandGlance) bool {
 
 // IslandRowCTALabel returns the localized action pill label for a waiting/stuck island row.
 func IslandRowCTALabel(row hostproto.HostIslandGlanceRow, g hostproto.HostIslandGlance) string {
+	if row.CtaLabel != nil && strings.TrimSpace(*row.CtaLabel) != "" {
+		return strings.TrimSpace(*row.CtaLabel)
+	}
 	if IslandGlancePrefersChinese(g) {
 		if row.Tone == "stuck" {
 			return "去处理"

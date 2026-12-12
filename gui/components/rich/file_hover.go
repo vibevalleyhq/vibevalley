@@ -70,6 +70,9 @@ func looksLikeLocalOSAbsolutePath(p string) bool {
 const (
 	defaultFileHoverCacheEntries = 256
 	defaultFileHoverCacheBytes   = 4 << 20
+	fileHoverCardMaxW            = float32(320)
+	fileHoverCodeCardMaxW        = float32(428)
+	fileHoverCodeCardMinW        = float32(260)
 )
 
 var (
@@ -231,7 +234,8 @@ func renderFileHoverCardResolved(
 			Style(
 				style.Gap(6),
 				style.Padding(8),
-				style.MaxWidth(316),
+				style.MaxWidth(fileHoverCardMaxW),
+				style.Overflow(style.Clip),
 				style.Radius(10),
 				style.Background(p.Elevated),
 				style.BorderWidth(1),
@@ -318,19 +322,28 @@ func renderFileHoverCardBody(
 	onOpen func(),
 ) myui.Element {
 	fileName := parsed.FileName()
-	shortDir := parsed.ShortDir()
+	displayDir := parsed.DisplayDir()
+
+	cardMaxW := fileHoverCardMaxW
+	if snap.Kind == SnapshotTextSnippet {
+		cardMaxW = fileHoverCodeCardMaxW
+	}
 
 	cardAttrs := []style.Attr{
 		style.Direction(style.Vertical),
 		style.Align(style.Stretch),
 		style.Gap(6),
 		style.Padding(8),
-		style.MaxWidth(316),
+		style.MaxWidth(cardMaxW),
+		style.Overflow(style.Clip),
 		style.Radius(10),
 		style.Background(p.Elevated),
 		style.BorderWidth(1),
 		style.BorderColor(p.Line),
 		style.Shadow(style.BoxShadow{Y: 6, Blur: 18, Color: p.Float}),
+	}
+	if snap.Kind == SnapshotTextSnippet {
+		cardAttrs = append(cardAttrs, style.MinWidth(fileHoverCodeCardMinW))
 	}
 	var card myui.Element
 	if onOpen != nil {
@@ -379,39 +392,56 @@ func renderFileHoverCardBody(
 					meta = fmt.Sprintf("%s · %s", lb, meta)
 				}
 				renderFileCardHeader(p, fileName, badge, meta)
-				myui.Column().Style(
-					style.Gap(2),
-					style.PaddingX(8),
-					style.PaddingY(6),
-					style.Radius(6),
-					style.Background(p.CodeBg),
-					style.BorderWidth(1),
-					style.BorderColor(p.Line),
-				).Children(func() {
-					for _, ln := range snap.Lines {
-						attrs := []style.Attr{
-							style.Gap(8),
-							style.Align(style.Center),
-							style.PaddingX(3),
-							style.Radius(3),
+				myui.Column().
+					Label("file-hover-code").
+					Style(
+						style.Width(style.Percent(100)),
+						style.MinWidth(0),
+						style.Overflow(style.Clip),
+						style.Gap(2),
+						style.PaddingX(8),
+						style.PaddingY(6),
+						style.Radius(6),
+						style.Background(p.CodeBg),
+						style.BorderWidth(1),
+						style.BorderColor(p.Line),
+					).
+					Children(func() {
+						for i, ln := range snap.Lines {
+							attrs := []style.Attr{
+								style.Width(style.Percent(100)),
+								style.MinWidth(0),
+								style.Overflow(style.Clip),
+								style.Gap(8),
+								style.Align(style.Center),
+								style.PaddingX(4),
+								style.PaddingY(1),
+								style.Radius(3),
+							}
+							if ln.Highlighted {
+								attrs = append(attrs, style.Background(p.Selected))
+							}
+							rowIdx := i
+							myui.Row().
+								Label(fmt.Sprintf("file-hover-line-%d", rowIdx)).
+								Style(attrs...).
+								Children(func() {
+									design.Text(fmt.Sprintf("%3d", ln.Number), design.RoleCode, p,
+										style.FontSize(10.5),
+										style.TextColor(p.Faint),
+										style.NoShrink(true),
+										style.SingleLine(true),
+									)
+									design.Text(ln.Text, design.RoleCode, p,
+										style.FontSize(11),
+										style.TextColor(p.CodeInk),
+										style.Grow(1),
+										style.MinWidth(0),
+										style.SingleLine(true),
+									).Label(fmt.Sprintf("file-hover-text-%d", rowIdx))
+								})
 						}
-						if ln.Highlighted {
-							attrs = append(attrs, style.Background(p.Hover))
-						}
-						myui.Row().Style(attrs...).Children(func() {
-							design.Text(fmt.Sprintf("%3d", ln.Number), design.RoleCode, p,
-								style.FontSize(10.5),
-								style.TextColor(p.Faint),
-								style.NoWrap(true),
-							)
-							design.Text(ln.Text, design.RoleCode, p,
-								style.FontSize(11),
-								style.TextColor(p.Ink),
-								style.NoWrap(true),
-							)
-						})
-					}
-				})
+					})
 			case SnapshotDirectory:
 				count := fmt.Sprintf("%d items", snap.DirEntries)
 				if snap.DirCapped {
@@ -430,24 +460,34 @@ func renderFileHoverCardBody(
 				renderFileCardHeader(p, fileName, "MISSING", "")
 			}
 
-			if shortDir != "" {
-				design.Text(shortDir, design.RoleCode, p,
+			if displayDir != "" {
+				design.Text(displayDir, design.RoleCode, p,
+					style.Width(style.Percent(100)),
+					style.MinWidth(0),
 					style.FontSize(10.5),
 					style.TextColor(p.Faint),
-					style.NoWrap(true),
-				)
+					style.SingleLine(true),
+				).Label("file-hover-dir")
 			}
 		})
 }
 
 func renderFileCardHeader(p design.Palette, fileName, badge, meta string) {
 	myui.Row().Style(
+		style.Width(style.Percent(100)),
+		style.MinWidth(0),
 		style.Gap(8),
 		style.Align(style.Center),
 		style.Justify(style.SpaceBetween),
 	).Children(func() {
-		myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+		myui.Row().Style(
+			style.Grow(1),
+			style.MinWidth(0),
+			style.Gap(6),
+			style.Align(style.Center),
+		).Children(func() {
 			myui.Box().Style(
+				style.NoShrink(true),
 				style.PaddingX(5),
 				style.PaddingY(1),
 				style.Radius(4),
@@ -459,18 +499,21 @@ func renderFileCardHeader(p design.Palette, fileName, badge, meta string) {
 					style.FontSize(9.5),
 					style.FontWeight(design.FontWeightMedium),
 					style.TextColor(p.Muted),
-					style.NoWrap(true),
+					style.SingleLine(true),
 				)
 			})
-			design.Text(truncateMiddle(fileName, 26), design.RoleMuted, p,
+			design.Text(truncateMiddle(fileName, 28), design.RoleMuted, p,
+				style.Grow(1),
+				style.MinWidth(0),
 				style.TextColor(p.Ink),
-				style.NoWrap(true),
-			)
+				style.SingleLine(true),
+			).TruncateMiddle()
 		})
 		if meta != "" {
 			design.Text(meta, design.RoleCaption, p,
+				style.NoShrink(true),
 				style.TextColor(p.Muted),
-				style.NoWrap(true),
+				style.SingleLine(true),
 			)
 		}
 	})

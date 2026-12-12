@@ -44,8 +44,8 @@ func TestAll232Endpoints3NativeAnd7SubscriptionsHandled(t *testing.T) {
 	ctx := context.Background()
 	owner := gateway.LocalOwnerContext()
 
-	if len(protocol.AllEndpointIds) != 262 {
-		t.Fatalf("expected 262 EndpointIds, got %d", len(protocol.AllEndpointIds))
+	if len(protocol.AllEndpointIds) != 263 {
+		t.Fatalf("expected 263 EndpointIds, got %d", len(protocol.AllEndpointIds))
 	}
 	for _, id := range protocol.AllEndpointIds {
 		op := id.Op()
@@ -287,7 +287,7 @@ func TestHTTPGatewaySSEAttachmentRangeMCPAndRemote(t *testing.T) {
 	}
 	mcpBytes, _ := io.ReadAll(mcpResp.Body)
 	_ = mcpResp.Body.Close()
-	if mcpResp.StatusCode != http.StatusOK || !bytes.Contains(mcpBytes, []byte("issue_list")) {
+	if mcpResp.StatusCode != http.StatusOK || !bytes.Contains(mcpBytes, []byte("vv_list_tools")) || !bytes.Contains(mcpBytes, []byte("vv_call_tool")) {
 		t.Fatalf("unexpected /mcp tools/list response: status=%d body=%s", mcpResp.StatusCode, string(mcpBytes))
 	}
 

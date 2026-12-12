@@ -1,53 +1,58 @@
-# 帮工
+# 会话、队友与运行机
 
-执行会话（`Session`）是「一个队友档案干一件活」的统一运行单元，由 `internal/agent/runtime/` 与 `internal/server/runtimebridge/` 管理：支持可选目录或无目录启动，经 `kit/oar` 驱动本机编码环境并记录轨迹，一次触发到一次汇报为一轮 `Run`，单个 `Session` 可跨越多次 `Run` 与重启。
+管理队友与角色模板、主助手 `orchestrator`（默认 `vivian`）、执行会话 `Session`/`Run`、`MachineRegistry` 与 `Memory`。
 
 ## 管什么，不管什么
 
 | 管 | 不管（谁管） |
 |---|---|
-| `Session` 生命周期（创建、插话/新轮、叫停、交接、离场）与统一持久收件箱 `session_inbox` | 受众计算与环路刹车（[频道](channel.md)）；Git 分支与 worktree（Agent 自治） |
-| 轮次触发、结局、`issue_report` 汇报、工单并发上限（全空间 6、单仓库 3）与静默检测 | 工单状态机与拆单（[工单](issue.md)）、档案探测（[档案和农机](agent.md)） |
-| 游标轨迹 `session_event` 推流、`/mcp` 令牌验签与多协议环境驱动（`kit/oar`） | 记忆存储（[记性](memory.md)）、远端/容器机器抽象（[运行机器](runtime.md)） |
+| 队友、技能、模板、`RuntimeFleet` 与单日花费 | 推理（[vivian.md](vivian.md)）；插件（[plugin.md](plugin.md)） |
+| 主助手 `orchestrator` 与 `session.approval.*` | 浏览器（[browser.md](browser.md)）；桌面（[computer.md](computer.md)） |
+| `Session`/`Run`、`session_inbox`、`session_event`、并发上限 | 工单（[issue.md](issue.md)）；频道（[channel.md](channel.md)） |
+| `MachineRegistry`、`/mcp` 与 `Memory` | 仓库（[repo.md](repo.md)）；6 路切片（[core.md](core.md)） |
 
 ## 在哪
 
 | 位置 | 职责 |
 |---|---|
-| `internal/agent/runtime/`、`internal/server/runtimebridge/` | 会话运行时、持久信箱、轨迹与在线探测/会话桥接 |
-| `kit/oar/` | 多环境驱动（Claude Code、Codex、Antigravity ACP、OpenCode/Grok/Kimi/CodeBuddy、Qwen/Qoder、`scripted`）、`kit/oar/acp` 与 `kit/oar/mcp` |
-| `internal/store/session.go`、`internal/core/{chat_watch,tool_preview,trajectory_fold}.go` | 双后端会话持久化；Go 侧对话流增量折叠与工具预览 |
+| `internal/server/svc/agent/`、`internal/server/runtimebridge/` | 队友/模板/技能/记忆/会话服务，`LiveRuntimePort` 桥 |
+| `internal/server/mcp_gateway.go`、`internal/server/orchestration.go` | `/mcp` 网关与现状拼装 |
+| `internal/agent/profile/`、`internal/agent/machine/`、`internal/agent/memory/` | 档案存储、无锁 `pool` 与分词记忆 |
+| `pkg/oar/`（`pkg/oar/acp`、`pkg/oar/mcp`） | 多环境驱动（`vivian`、Claude Code、Codex、Antigravity ACP、OpenCode/Cursor/Kimi/Grok/Qwen/Qoder/CodeBuddy、`scripted`） |
+| `internal/store/{session,memory}.go`、`internal/core/` | 落盘与 `ChatWatch` 轨迹折叠、预览 |
 
-## 会话执行主线
+## 执行与网关主线
 
 ```mermaid
 flowchart LR
-  Trigger["Issue / Direct / Workspace / Daemon"] --> Mail["session_inbox (idempotent queue)"]
-  Mail --> Engine["Session Runtime + Generation Guard"]
-  Engine -->|"local / remote / sandbox"| Oar["kit/oar Driver (Claude / Codex / ACP / SDK / VV)"]
-  Oar -->|"events + usage"| Journal["session_event (cursor stream)"]
-  Oar -->|"Bearer token"| MCP["/mcp -> issue_report / note / channel tools"]
-  Journal -->|"Go ChatWatch fold"| Client["session.watch / issue.watch"]
+  In["Issue / Channel / Direct / Workspace"] --> Box["session_inbox (idempotent)"]
+  Prof["Profile + FTS Memory (gse pick)"] --> Eng["svc/agent + Orchestrator Gate"]
+  Box --> Eng
+  Eng --> Pool["MachineRegistry (Local / Remote WS / Sandbox)"]
+  Pool --> Oar["pkg/oar Driver (vivian / claude / codex / acp)"]
+  Oar <-->|"Bearer + Caller RBAC"| MCP["/mcp (vv_list_tools + vv_call_tool)"]
+  Oar -->|"events + usage"| Ev["session_event -> Go ChatWatch"]
 ```
 
 ## 模型和不变量
 
-- **统一 `AgentSession` 与逻辑项目归属**：工单（`Board`）、逻辑项目（`Project`，支持 `0..N` 个可选 `Repository` 载体与零仓库会话）、私聊（`Direct`）、工作区直连（`User`）与常驻主助手（`Daemon`，无目录）共用 `Session` 与 `session.*`/`session.watch`，零平行进程管理器；仅工单会话占并发槽位（全空间 6、单仓库 3、静默 240 s）、进收件箱与农场。
-- **统一持久收件箱**：所有频道投递、会话输入与 `PassiveContext` 统一落入 `session_inbox`，按 `idempotency_key` 去重、删消息按 `source_message_id` 同事务撤回；运行中插话，歇着开新轮。
-- **只读与权限隔离**：只读审查与只读协作者以 `Plan` 禁写模式运行且不占并发槽；本地工单默认 `Bypass`（但 `ExitPlanMode`/`AskUserQuestion`/`InteractionRequested` 永不自动放行）；强隔离路由至 `RemoteMachine` / `SandboxMachine`。
-- **统一落库与崩溃对账**：`session`/`session_run`/`session_inbox`/`session_event` 共用单调序号；重启将外部在途轮次记 `interrupted` 并标 `needsReconciliation`（主动叫停不标）。
-- **用量与回放**：工单仅按根轮已报告 input+output token 结算（缺失省略 `spent`）；完整帧记录用于离线回放全部环境驱动。
+- **统一 `Session` 与并发上限**：工单 `Board`、项目 `Project`、私聊 `Direct`、工作区 `User` 与主助手 `Daemon`（无目录）共用 `session*` 四表与单调序号。仅工单写会话占额（空间 6、单库 3、静默 240 秒），只读验收与协作者走 `Plan` 不占；重启标在途 `Run` 为 `interrupted` 与 `needsReconciliation`。
+- **原子落盘与挑人**：队友、技能与环境共用 `config.json` 原子 `rename`（损坏备 `.unreadable-<ms>`，失败拒启）；内置技能只读，`agent.template.update` 仅改职责、标签与人设，留名、外观与模型。派活按「点名 → 指定环境首个可用 → 界面选定 → `tags` 最高分」挑人。
+- **主助手门禁**：拒绝删改默认 `orchestrator`；首轮或压缩后发全量现状，其余发增量（非用户频道超 800 字截断，用户原话不截）。仅含用户原话时放行生图音频并启用 `cron`（否则置 `pending`）；高危调用挂起至 `session.approval.{list,resolve}` 单事务唤醒。
+- **双工具 `/mcp`**：仅暴露 `vv_list_tools` 与 `vv_call_tool`，按 `x-vibevalley-caller`（`user`/`orchestrator`/`session`/`remote`）裁权（`remote` 禁 `browser`/`computer`），按 `x-vibevalley-session-id` 先查 `inputSchema` 再调；`session` 的 `resource_read` 限自身、父工单、`blockedBy` 与频道。
+- **探测与运行机墙**：`RuntimeFleet` 单调代数防倒退；启动注册 `LocalMachine`（`"local"`）。`/api/v1/machine/ws` 无或吊销令牌返 `401`，非 `SCOPE_REMOTE_MACHINE` 返 `403`。`vibevalley-cli machine up` 按 `seq`/`afterSeq` 续传并在 `127.0.0.1:0` 代理 `/mcp`（`--ephemeral` 不落盘且退出清 worktree）；`SandboxMachine` 退出毁容器。
+- **记忆与召回**：同队友共享 `memory` 表（≤ 300 字/条、上限 300 条，超限同事务汰最久未召回）；跳过相似度 ≥ 0.8，出站经 `rules.go` 脱敏，Agent 不改 `author: "user"`。开工前 `gse` 做 FTS 纯函数召回（排自写与已召回，≤ 8 条、≤ 1,600 字）。
 
 ## 为什么这样
 
-- **经 `kit/oar` 收口多协议**：统一事件、插话、压缩与关闭语义（Antigravity 仅支持 `agy >= 1.5.0`）。
-- **对话视图、工具预览与遥测只在 Go 折叠一次**：`ChatWatch`、`ToolPreview` 与遥测计算单源输出，桌面视图零重复折叠。
-- **统一 `AgentSession` + 同事务记汇报**：避免平行进程栈，工单汇报按 `(session, run)` 去重并在重启补投。
+- **按队友派活加 `pkg/oar`**：同环境并发多工种，轨迹在 Go 折一次即可帧级回放。
+- **双工具 `/mcp`**：免多工具 schema 挤首轮前缀缓存。
+- **出站 WS 机器池加纯函数召回**：远端机零入站端口，换轮零总结延迟。
 
 ## 还没做的
 
-- `codebuddy`/`qwen`/`qoder` 与付费外部 CLI 的实网计费和跨版本恢复验收。
+- `#48`、`#51`、`#52`、`#53`。
 
 ## 怎么验证
 
-- `go test ./kit/oar/... ./internal/agent/runtime/... ./internal/server/runtimebridge/... ./internal/core/...`
+- `go test ./pkg/oar/... ./internal/agent/... ./internal/server/svc/agent/... ./internal/server/runtimebridge/... ./internal/server/...`

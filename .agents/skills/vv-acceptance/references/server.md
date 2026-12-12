@@ -4,13 +4,13 @@
 
 ## 什么时候用
 
-- 改了 `internal/server`、`internal/storesql`、`internal/core`、`internal/cli` 或 `internal/protocol`。
+- 改了 `internal/server`、`internal/store`、`internal/core`、`internal/cli` 或 `internal/protocol`。
 - 调用真实外部编码 CLI 或付费模型前须先获用户授权。
 
 ## 准备
 
-1. `go test ./internal/server/... ./internal/storesql/... ./internal/cli/...` 与 `make check`。
-2. `CGO_ENABLED=1 go test -race ./internal/storesql/... ./internal/server/... ./internal/cli/...`（涉及并发/存储改动）。
+1. `go test ./internal/server/... ./internal/store/... ./internal/cli/...` 与 `make check`。
+2. `CGO_ENABLED=1 go test -race ./internal/store/... ./internal/server/... ./internal/cli/...`（涉及并发/存储改动）。
 3. `go build -o /tmp/vv-bin/vibevalley-server ./cmd/vibevalley-server && go build -o /tmp/vv-bin/vibevalley-cli ./cmd/vibevalley-cli`。
 
 ## 步骤

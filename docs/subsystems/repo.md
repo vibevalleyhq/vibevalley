@@ -1,28 +1,54 @@
-# 代码库（Repository）与逻辑项目（Project）
+# 项目与代码仓库
 
-**Project（逻辑项目）** 是一等逻辑工作区容器（`internal/server/domains/project.go`、`project.{list,create,update,delete}`），独立存储于 `internal/store`，关联 `0..N` 个 **Repository**，读路径零磁盘/Git IO。**Repository（代码库）** 是 `$VIBEVALLEY_WORK_ROOT/repos/` 下或外部挂载的可选 Git/目录载体，由 `internal/server/domains/repo.go` 管新建/克隆、目录发现、只读 diff、代码统计与 `gh` 权限检测；桌面端按右侧面板可视性严格懒加载 Git 与文件树，不阻塞 Session 创建与切换；服务端不代管工单分支或 worktree，由 Agent 自治。
+解耦逻辑项目与物理 Git 目录：逻辑项目（`Project`）关联 `0..N` 个仓库；代码仓库（`Repository`）管理托管建库、外部挂载、语言统计、`git worktree` 隔离与改动检视。
 
 ## 管什么，不管什么
 
 | 管 | 不管（谁管） |
 |---|---|
-| `repos/` 目录发现、新建/克隆、只读 diff、`gh` 权限缓存、语言/提交统计与 `kit/core` git 命令封装 | `work_root` 配置（[设置](setting.md#模型和不变量)）、工单交付（[工单](issue.md#完成和交付)）、分支/worktree 自治（Agent）、PR 轮询（[PR 与分支发布](pull.md)） |
+| `Project` 分组 CRUD、`domain_kv` 落盘与零 IO 读路径 | 会话调度、并发上限与远端运行机（[session.md](session.md)） |
+| `<workRoot>/repos/` 托管建库、外部挂载与卸载（`repo.mount`/`repo.unmount`）及 5 秒缓存 | 工单状态机、定时任务与 GitHub PR / GitLab MR 轮询（[issue.md](issue.md)） |
+| 技术栈识别、`pkg/vfs` 语言统计、提交活动（`repo.activity`）与 `gh`/Token 鉴权探测 | 桌面窗口宿主与右侧文件树/Git 面板外壳（[app.md](app.md)） |
+| `pkg/core` 零 CGo `git` 封装、`base...HEAD` 检视、`merge-tree` 预检与 `git worktree` 隔离 | 工作根目录解析、数据库池与密钥存储（[core.md](core.md)、[foundation.md](foundation.md)） |
 
 ## 在哪
 
-`internal/server/domains/repo.go`（`repo.*`/`github.*` 与发布预检）、`kit/vfs/`（语言与行数统计）、`internal/core/repo.go` 与 `internal/core/github.go`（纯规则）。接口见 [capabilities.md](../reference/capabilities.md)。
+| 位置 | 职责 |
+|---|---|
+| `internal/server/svc/project/` | 逻辑项目服务（存于 `domain_kv` `project/registry`，纯内存读路径） |
+| `internal/server/svc/repo/` | 仓库发现、新建、挂载护栏、摘要缓存、语言/提交统计与 GitHub 鉴权探测 |
+| `pkg/core/git.go`、`pkg/vfs/` | 系统 `git` 子进程封装（`--porcelain=v2 -z`、环境净化、超时回收）、`RootedPath` 与有界扫描 |
+| `internal/server/svc/issue/inspect.go`、`gui/pages/projects/` | 本地 `base...HEAD` 提交与补丁切片检视，桌面多仓库项目工作台 |
+
+## 拓扑与 Git 边界
+
+```mermaid
+flowchart LR
+  Proj["svc/project (Project -> 0..N Repo names, zero disk I/O)"] --> RepoSvc["svc/repo (5s TTL summary cache)"]
+  RepoSvc --> Managed["Managed Dir (<workRoot>/repos/<name>)"]
+  RepoSvc --> Mounted["Mounted External Path (symlink + sensitive-dir guard)"]
+  Managed --> Git["pkg/core Git + pkg/vfs (porcelain-v2 / base...HEAD diff / merge-tree / activity)"]
+  Mounted --> Git
+  Git --> WT["Isolated git worktree (Agent-autonomous / ephemeral machine auto-clean)"]
+```
 
 ## 模型和不变量
 
-- **直接子目录与 `repo` 可选提示**：位于 `repos/<名字>`（≤ 64 字符），禁止符号链接跳出；服务端不建工单分支或 worktree，Agent 自行工作并回写 `DeliveryReceipt`。
-- **新建/克隆与只读差异**：`repo.create` 加锁排他建目录，远端仅接受 `https://github.com/<owner>/<repo>`（3 分钟超时，失败清残留）；开机与 `github.refresh` 缓存 `gh` 写权限。
-- **统一 git 命令封装**：剥离外部 `GIT_*` 环境变量覆盖、绑定 `context.Context` 超时回收子进程、禁交互提示与只读 `GIT_OPTIONAL_LOCKS=0`。
+- **逻辑项目零 IO 读路径**：`Project` 存于 `domain_kv`（`project/registry`），关联去重仓库名列表（含 `0` 仓库纯写作项目与多仓库项目）。读取与切换项目不扫磁盘、不调 `git`；桌面右侧文件树与 Git 面板仅展开时懒加载。
+- **托管锚定与挂载护栏**：仓库名禁含 `/`、`\`、`.`、`..`，托管库经 `pkg/core.RootedPath` 锚定在 `<workRoot>/repos/<name>`。外部挂载（`repo.mount`，存于 `domain_kv` `repo/mounted`）要求实存绝对目录。服务端同时校验原路径与 `EvalSymlinks` 真实路径：既拦截根目录与系统目录（`/etc`、`/System`、`/Library`、`/usr`、`/bin`、`/sbin`、`/var`、`/proc`、`/sys`、`/dev`）；也拦截主目录根与凭据目录（`~/.ssh`、`~/.gnupg`、`~/.aws`、`~/.kube`、`~/.config`）。
+- **短 TTL 缓存与有界统计**：`repo.list` 直读 `.git/HEAD` 取分支并缓存 5 秒（新建、挂载、卸载即失效），免除高频刷新磁盘风暴。`repo.languages` 经 `pkg/vfs.Walk` 跳过 `.git`、`node_modules`、`vendor`、`dist`、`target`、`.venv`，限制单文件 ≤ 1 MiB、单库 ≤ 10,000 个常规文件。
+- **隔离 `git worktree` 与自主交付**：服务端不在后台切用户分支或代做破坏性合并。多执行会话并发改同一仓库时各开独立 `git worktree`（远端机 `--ephemeral` 退出清理关联 `worktree`），完成后经 `DeliveryReceipt` 回报分支与提交。
+- **净化环境与无锁检视**：`pkg/core` 调 `git` 时剥离外部 `GIT_*` 变量、绑 `context.Context` 超时并禁交互提示；只读查询加 `GIT_OPTIONAL_LOCKS=0`，不抢 `.git/index.lock`。本地检视对比 `base...HEAD`（探测 `main`/`master`）近 20 条提交、`--numstat`、单文件 ≤ 8 KiB 截断补丁与未提交项，发布前用 `merge-tree` 预检冲突。
 
 ## 为什么这样
 
-- **控制面退出 Git 保姆层（`#36`、`#118`）**：消除本地合并冲突与锁死，原生支持无目录会话。
-- **系统 `git` 封装（不引入重型嵌入式 git 实现）**：保持 `CGO_ENABLED=0` 并完全兼容用户本地 hooks 与签名配置。
+- **拆出零 IO `Project` 层**：解除工作区与单 Git 目录绑定，多仓库协同与无代码对话共用一套项目导航。
+- **系统 `git` 加 `worktree` 自治替代 `libgit2`**：守住 `CGO_ENABLED=0`，兼容本机 SSH/GPG 签名、Git LFS 与 Hooks，免除服务端代管合并的锁竞争与状态漂移。
+
+## 还没做的
+
+- `#36`。
 
 ## 怎么验证
 
-- `go test ./kit/vfs/... ./internal/core/... ./internal/server/domains/...`
+- `go test ./pkg/core/... ./pkg/vfs/... ./internal/server/svc/project/... ./internal/server/svc/repo/...`

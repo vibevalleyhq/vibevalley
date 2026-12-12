@@ -133,18 +133,23 @@ func (p *Projector) BuildCollabSliceForActor(ctx context.Context, caller actor.C
 	}
 }
 
-// BuildInboxSliceForActor projects an InboxSlice including live voice call state.
+// BuildInboxSliceForActor projects an InboxSlice including live voice call and desktop takeover state.
 func (p *Projector) BuildInboxSliceForActor(_ context.Context, _ actor.Context, seq int64) protocol.InboxSlice {
 	call := protocol.CallStateIdle
 	reason := ""
 	if p.svcs.voice != nil {
 		call, reason = p.svcs.voice.State()
 	}
+	var takeover *protocol.ComputerTakeoverStatus
+	if p.svcs.computer != nil {
+		takeover = p.svcs.computer.Status()
+	}
 	return protocol.InboxSlice{
-		Seq:        seq,
-		Items:      []protocol.InboxItem{},
-		Call:       call,
-		CallReason: reason,
+		Seq:              seq,
+		Items:            []protocol.InboxItem{},
+		Call:             call,
+		CallReason:       reason,
+		ComputerTakeover: takeover,
 	}
 }
 

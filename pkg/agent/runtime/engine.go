@@ -14,6 +14,7 @@ import (
 	"vibevalley.dev/vibevalley/pkg/agent/core"
 	"vibevalley.dev/vibevalley/pkg/agent/durable"
 	"vibevalley.dev/vibevalley/pkg/agent/extensions"
+	"vibevalley.dev/vibevalley/pkg/agent/extensions/vivianplugin"
 	"vibevalley.dev/vibevalley/pkg/agent/harness"
 	"vibevalley.dev/vibevalley/pkg/agent/prompts"
 	"vibevalley.dev/vibevalley/pkg/agent/resources"
@@ -46,6 +47,7 @@ type VibeValleyRuntime struct {
 
 	execMu    sync.Mutex
 	execution *harness.SharedExecution
+	gateway   *vivianplugin.GatewayExtension
 }
 
 // NewUnconfiguredRuntime constructs a standalone runtime storing conversations under
@@ -78,8 +80,30 @@ func (r *VibeValleyRuntime) WithSearch(resolver tools.SearchResolver) *VibeValle
 func (r *VibeValleyRuntime) WithExecution(exec *harness.SharedExecution) *VibeValleyRuntime {
 	r.execMu.Lock()
 	r.execution = exec
+	if exec != nil && exec.Harness != nil && r.gateway != nil {
+		exec.Harness.RegisterExtension(r.gateway)
+	}
 	r.execMu.Unlock()
 	return r
+}
+
+// WithGateway binds a 2-tool progressive GatewayExtension (Vivian JS/TS plugins
+// plus optional native/platform tool sources) onto Vivian's durable Harness.
+func (r *VibeValleyRuntime) WithGateway(ext *vivianplugin.GatewayExtension) *VibeValleyRuntime {
+	r.execMu.Lock()
+	r.gateway = ext
+	if r.execution != nil && r.execution.Harness != nil && ext != nil {
+		r.execution.Harness.RegisterExtension(ext)
+	}
+	r.execMu.Unlock()
+	return r
+}
+
+// Gateway returns the bound 2-tool progressive GatewayExtension, if any.
+func (r *VibeValleyRuntime) Gateway() *vivianplugin.GatewayExtension {
+	r.execMu.Lock()
+	defer r.execMu.Unlock()
+	return r.gateway
 }
 
 // WithClient overrides the underlying ModelClient (primarily for deterministic tests).
@@ -116,6 +140,9 @@ func (r *VibeValleyRuntime) ensureExecution(ctx context.Context) (*harness.Share
 	h.RegisterExtension(extensions.DefaultTodoExtension().WithoutGlobalTools())
 	h.RegisterExtension(extensions.NewSubagentExtension("VibeValley").WithoutGlobalTools())
 	h.RegisterExtension(extensions.NewCodeModeExtension())
+	if r.gateway != nil {
+		h.RegisterExtension(r.gateway)
+	}
 	if err := h.Recover(ctx); err != nil {
 		h.Close(ctx)
 		_ = store.Close(ctx)

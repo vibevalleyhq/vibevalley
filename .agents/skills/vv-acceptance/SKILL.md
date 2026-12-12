@@ -11,7 +11,7 @@ description: 改完 VibeValley 接口、服务、表结构、开机流程、桌�
 
 | 改了什么 | 读哪份分册 | 证明什么 |
 |---|---|---|
-| `internal/server`、`internal/storesql`、`internal/core`、`internal/cli`、`internal/protocol` | [server.md](references/server.md) | 隔离服务端启动正常，接口、`/api/v1/slice/{name}` 与工单流转生效 |
+| `internal/server`、`internal/store`、`internal/core`、`internal/cli`、`internal/protocol` | [server.md](references/server.md) | 隔离服务端启动正常，接口、`/api/v1/slice/{name}` 与工单流转生效 |
 | `gui`、`internal/client`、`gui/design`、`apps/island`、`assets` | [app.md](references/app.md) | 隔离桌面端/模拟器启动正常，VDP 探测/状态/操作与打包签验无回归 |
 | `internal/media`、附件/媒体接口与下载校验 | [media.md](references/media.md) | 上传、落盘、SSRF/大小边界与清理链路接通 |
 
@@ -25,7 +25,7 @@ description: 改完 VibeValley 接口、服务、表结构、开机流程、桌�
 
 ## 步骤
 
-按四阶证据推进：1. 核对工单/文档目标 → 2. 存活与连通（进程启动 + `/api/v1/health` 200 / `doctor` 退出码 `0`）→ 3. 真实输入后断言 `/api/v1/slice/{name}` 或接口 JSON 不变量 → 4. 桌面改动通过 `VIBEVALLEY_DEBUG_PORT=0` + `vibevalley-cli debug`（`discover`/`version`/`targets`/`state`/`call`）取证。
+按四阶证据推进：1. 核对工单/文档目标；2. 存活与连通（进程启动 + `/api/v1/health` 200 / `doctor` 退出码 `0`）；3. 真实输入后断言 `/api/v1/slice/{name}` 或接口 JSON 不变量；4. 桌面改动经 `VIBEVALLEY_DEBUG_PORT=0` + `vibevalley-cli debug`（`discover`/`version`/`targets`/`state`/`call`）取证。
 
 ## 证据
 

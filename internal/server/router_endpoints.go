@@ -234,6 +234,7 @@ func (r *Router) registerEndpoints() {
 	bindInVoidErr(r, protocol.EndpointProjectDelete, func(ctx context.Context, req protocol.ProjectDeleteInput) *protocol.ApiError {
 		return r.d.project.Delete(ctx, req.Id)
 	})
+	bindInOutErr(r, protocol.EndpointComputerKillSwitch, r.d.computer.KillSwitch)
 
 	// ── Sessions ─────────────────────────────────────────────────────────────
 	bindInVoidErr(r, protocol.EndpointSessionStop, func(ctx context.Context, req protocol.SessionStopInput) *protocol.ApiError {

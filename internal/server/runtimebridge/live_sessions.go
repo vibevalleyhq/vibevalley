@@ -12,6 +12,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
+	agentruntime "vibevalley.dev/vibevalley/pkg/agent/runtime"
 	"vibevalley.dev/vibevalley/pkg/oar"
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
@@ -245,6 +246,11 @@ func (b *Bridge) getOrOpenManagedSession(ctx context.Context, req svcagent.LiveS
 	}
 	if req.BinPath != nil && strings.TrimSpace(*req.BinPath) != "" {
 		opts.BinPath = strings.TrimSpace(*req.BinPath)
+	}
+	if normRT != agentruntime.ID {
+		if srv := b.mcpServerForSession(req.SessionID, normRT); srv != nil {
+			opts.McpServers = append(opts.McpServers, *srv)
+		}
 	}
 
 	openCtx, cancel := context.WithTimeout(ctx, 45*time.Second)

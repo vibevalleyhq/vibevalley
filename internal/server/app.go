@@ -4,6 +4,9 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/url"
+	"path/filepath"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -29,7 +32,12 @@ import (
 	svcuser "vibevalley.dev/vibevalley/internal/server/svc/user"
 	svcvoice "vibevalley.dev/vibevalley/internal/server/svc/voice"
 	"vibevalley.dev/vibevalley/internal/store"
+	"vibevalley.dev/vibevalley/pkg/agent/extensions/vivianplugin"
+	"vibevalley.dev/vibevalley/pkg/browser"
+	"vibevalley.dev/vibevalley/pkg/computer"
 	"vibevalley.dev/vibevalley/pkg/core"
+	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
+	oarmcp "vibevalley.dev/vibevalley/pkg/oar/mcp"
 )
 
 // TestOverrides allows tests and CLI flag overrides to inject storage, clock,
@@ -40,7 +48,15 @@ type TestOverrides struct {
 	VoicePort        svcvoice.LiveVoicePort
 	FakeRuntime      *servertest.FakeRuntime
 	ConnectorOptions *svcconnector.ConnectorOptions
+	Browser          *browser.Engine
+	Computer         *computer.Engine
 	SkipHomeLock     bool
+}
+
+type mcpEndpoint struct {
+	url   string
+	token string
+	port  int
 }
 
 // App is the immutable composition root returned by CreateApp / CreateAppWithOverrides.
@@ -51,10 +67,14 @@ type App struct {
 	sql           *store.Service
 	store         *serverEnv
 	runtimeBridge *runtimebridge.Bridge
+	plugins       *vivianplugin.Manager
+	gatewayExt    *vivianplugin.GatewayExtension
+	browser       *browser.Engine
+	computer      *computer.Engine
 	remote        *gateway.RemoteManager
 	tasks         *core.TaskGroup
 	ports         gateway.GatewayPorts
-	mcpURL        *atomic.Pointer[string]
+	mcpEP         *atomic.Pointer[mcpEndpoint]
 	closeOnce     sync.Once
 }
 
@@ -79,15 +99,34 @@ func (a *App) Ports() gateway.GatewayPorts { return a.ports }
 // RuntimeBridge returns the integrated OAR / Vivian / Durable / MachineBus bridge.
 func (a *App) RuntimeBridge() *runtimebridge.Bridge { return a.runtimeBridge }
 
+// Plugins returns the Vivian JS/TS plugin manager bound to <home>/plugins and exposed via MCP.
+func (a *App) Plugins() *vivianplugin.Manager { return a.plugins }
+
+// Gateway returns the in-process 2-tool progressive GatewayExtension attached to Vivian.
+func (a *App) Gateway() *vivianplugin.GatewayExtension { return a.gatewayExt }
+
+// Browser returns the pure-Go CDP Browser Use engine attached to the gateway and plugin host.
+func (a *App) Browser() *browser.Engine { return a.browser }
+
+// Computer returns the pure-Go desktop Computer Use engine attached to the gateway and plugin host.
+func (a *App) Computer() *computer.Engine { return a.computer }
+
 // ServeLoopback starts the authenticated 127.0.0.1 HTTP/SSE/MCP listener.
 func (a *App) ServeLoopback(addr string) (*gateway.Listener, error) {
 	ln, err := gateway.Serve(a.router, a.ports, addr)
 	if err != nil {
 		return nil, err
 	}
-	if a.mcpURL != nil {
-		u := ln.URL() + "/mcp"
-		a.mcpURL.Store(&u)
+	if a.mcpEP != nil {
+		var port int
+		if u, pErr := url.Parse(ln.URL()); pErr == nil {
+			port, _ = strconv.Atoi(u.Port())
+		}
+		a.mcpEP.Store(&mcpEndpoint{
+			url:   ln.URL() + "/mcp",
+			token: ln.LocalToken(),
+			port:  port,
+		})
 	}
 	return ln, nil
 }
@@ -111,6 +150,12 @@ func (a *App) Close(ctx context.Context) error {
 		}
 		if a.router != nil && a.router.d.connector != nil {
 			a.router.d.connector.Close()
+		}
+		if a.plugins != nil {
+			a.plugins.Close()
+		}
+		if a.browser != nil {
+			_ = a.browser.Close()
 		}
 		if a.runtimeBridge != nil {
 			_ = a.runtimeBridge.Close(ctx)
@@ -332,6 +377,57 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		SyncSlices:  store.SyncSlices,
 	})
 
+	mcpEP := &atomic.Pointer[mcpEndpoint]{}
+	artifactDir := filepath.Join(cfg.Home, "captures")
+
+	browserEng := overrides.Browser
+	if browserEng == nil {
+		browserEng = browser.NewEngine(browser.Options{
+			ProfileDir: filepath.Join(cfg.Home, "browser-profiles", "default"),
+			Headless:   true,
+			Policy: browser.Policy{
+				AllowLocalDev: true,
+				BlockedLoopbackPorts: func() []int {
+					if ep := mcpEP.Load(); ep != nil && ep.port > 0 {
+						return []int{ep.port}
+					}
+					return nil
+				},
+			},
+		})
+	}
+	computerEng := overrides.Computer
+	if computerEng == nil {
+		computerEng = computer.NewEngine(computer.Options{
+			Policy: computer.Policy{
+				RequirePermissions: true,
+			},
+		})
+	}
+
+	computerTracker := newComputerTakeoverTracker(computerEng, clock, store.SyncSlices)
+
+	pluginDirs := []string{filepath.Join(cfg.Home, "plugins")}
+	if wr := filepath.Clean(cfg.WorkRoot); wr != "" && wr != "." {
+		wsPlugins := filepath.Join(wr, ".vibevalley", "plugins")
+		if wsPlugins != pluginDirs[0] {
+			pluginDirs = append(pluginDirs, wsPlugins)
+		}
+	}
+	pluginMgr := vivianplugin.NewManager(nil, pluginDirs, vivianplugin.HostConfig{
+		WorkspaceRoot:       cfg.WorkRoot,
+		AllowedCapabilities: vivianplugin.AllCapabilities,
+		KV:                  newSQLPluginKVStore(sqlSvc.KV, clock),
+		Browser:             browserEng,
+		Computer:            computerEng,
+	})
+	pluginMgr.Reload(ctx)
+	gatewayExt := vivianplugin.NewGatewayExtension(
+		pluginMgr,
+		vivianplugin.NewBrowserGatewaySource(browserEng, artifactDir),
+		vivianplugin.NewComputerGatewaySource(computerEng, artifactDir),
+	)
+
 	rtBridge, err := runtimebridge.OpenBridge(ctx, runtimebridge.Options{
 		Home:             cfg.Home,
 		Store:            sqlSvc,
@@ -341,11 +437,30 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		FakeMode:         cfg.FakeMode,
 		KeySource:        settingSvc.EffectiveDeepSeekKey,
 		AttachmentReader: mediaSvc.AttachmentReadBytes,
+		Gateway:          gatewayExt,
+		MCPServerProvider: func(sessionID, _ string) *oarcore.McpServer {
+			ep := mcpEP.Load()
+			if ep == nil || ep.url == "" {
+				return nil
+			}
+			mcfg := oarmcp.NewStreamableHTTPConfig("vibevalley", ep.url, true).
+				WithHeader("X-VibeValley-Caller", "session")
+			if sessionID != "" {
+				mcfg = mcfg.WithHeader("X-VibeValley-Session-Id", sessionID)
+			}
+			if ep.token != "" {
+				mcfg = mcfg.WithHeader("Authorization", "Bearer "+ep.token)
+			}
+			srv := oarcore.McpServerFromConfig(&mcfg)
+			return &srv
+		},
 		OnMachineChange: func(_ protocol.Machine, _ bool) {
 			store.Feed.MarkDirty(protocol.SliceMaskSessions)
 		},
 	})
 	if err != nil {
+		pluginMgr.Close()
+		_ = browserEng.Close()
 		_ = tasks.Shutdown(2 * time.Second)
 		_ = sqlSvc.Close()
 		releaseLock()
@@ -356,7 +471,6 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	if fakeRT == nil && cfg.FakeMode {
 		fakeRT = servertest.NewFakeRuntime()
 	}
-	mcpURL := &atomic.Pointer[string]{}
 	agentSvc := svcagent.Open(ctx, svcagent.Deps{
 		SessionRepo:    sqlSvc.Session,
 		MemoryRepo:     sqlSvc.Memory,
@@ -372,8 +486,8 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		LiveRuntime:    rtBridge,
 		RemoteMachines: remoteMachinesProvider(rtBridge),
 		MCPURL: func() string {
-			if p := mcpURL.Load(); p != nil {
-				return *p
+			if ep := mcpEP.Load(); ep != nil {
+				return ep.url
 			}
 			return ""
 		},
@@ -395,16 +509,22 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		note:      noteSvc,
 		media:     mediaSvc,
 		agent:     agentSvc,
+		computer:  computerTracker,
 	}
 
 	mcpSvc := NewMcpService(McpDeps{
-		Version:  cfg.Version,
-		Issues:   svcs.issue,
-		Channels: svcs.channel,
-		Notes:    svcs.note,
-		Agents:   svcs.agent,
-		Setting:  svcs.setting,
+		Version:     cfg.Version,
+		Issues:      svcs.issue,
+		Channels:    svcs.channel,
+		Notes:       svcs.note,
+		Agents:      svcs.agent,
+		Setting:     svcs.setting,
+		Plugins:     pluginMgr,
+		Browser:     browserEng,
+		Computer:    computerEng,
+		ArtifactDir: artifactDir,
 	})
+	gatewayExt.Gateway().AddSource(mcpSvc.NativeGatewaySource())
 
 	projector := newProjector(store, svcs)
 	stateFeed.BindFlusher(projector.Flush)
@@ -448,10 +568,14 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		sql:           sqlSvc,
 		store:         store,
 		runtimeBridge: rtBridge,
+		plugins:       pluginMgr,
+		gatewayExt:    gatewayExt,
+		browser:       browserEng,
+		computer:      computerEng,
 		remote:        remoteMgr,
 		tasks:         tasks,
 		ports:         ports,
-		mcpURL:        mcpURL,
+		mcpEP:         mcpEP,
 	}, nil
 }
 

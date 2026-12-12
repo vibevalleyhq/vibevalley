@@ -271,6 +271,7 @@ const (
 	EndpointNoteCommentResolve
 	EndpointNoteCommentDelete
 	EndpointNotePresenceList
+	EndpointComputerKillSwitch
 )
 
 type endpointDef struct {
@@ -561,6 +562,7 @@ var endpointDefs = [...]endpointDef{
 	EndpointNoteCommentResolve:          epOut[NoteCommentThread](Endpoint{Op: "note.comment.resolve", Doc: " Marks an inline note comment thread resolved or reopens it.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "NoteCommentResolveInput", Result: "NoteCommentThread"}),
 	EndpointNoteCommentDelete:           epVoid(Endpoint{Op: "note.comment.delete", Doc: " Deletes an inline note comment thread and its replies.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "NoteCommentDeleteInput"}),
 	EndpointNotePresenceList:            epOut[[]NotePresence](Endpoint{Op: "note.presence.list", Doc: " Returns all active non-expired live presence peers on a note.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "NotePresenceFollowRequest", Result: "Vec<NotePresence>"}),
+	EndpointComputerKillSwitch:          epOut[ComputerTakeoverStatus](Endpoint{Op: "computer.killSwitch", Doc: " Human-only desktop takeover emergency stop ('trip') and explicit recovery ('reset').", Module: "computer", Can: []Caller{CallerUser}, Input: "ComputerKillSwitchInput", Result: "ComputerTakeoverStatus"}),
 }
 
 var (

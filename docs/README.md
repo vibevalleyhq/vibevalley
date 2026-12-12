@@ -9,41 +9,32 @@ VibeValley 是纯 Go 1.27 + MyGo 原生 AI 编码工作台，外层穿着像素�
 | [guide.md](guide.md) | 教程：派第一张工单，看着它干，完成它，处理冲突和失败，管住花费 |
 | [development.md](development.md) | 教程：本机跑起来（MyGo 桌面端、独立服务端、CLI、灵动岛），检查和测试，改契约与表，发版 |
 | [concepts.md](concepts.md) | 概念：实际是什么，农场怎么画它们 |
-| [architecture.md](architecture.md) | 架构：分层、核心状态、事件流、接口和存储。改 `cmd/`、`internal/`、`kit/` 之前读 |
+| [architecture.md](architecture.md) | 架构：分层、核心状态、事件流、接口和存储。改 `cmd/`、`internal/`、`pkg/`、`gui/` 之前读 |
 
 子系统（`subsystems/`，从架构的角度写一个子系统沉淀下来的样子，[怎么写](subsystems/README.md)）：
 
 | 文档 | 内容 |
 |---|---|
-| [issue.md](subsystems/issue.md) | 工单：模型、状态流转和派活、验收、完成与交付、定时任务 |
-| [pull.md](subsystems/pull.md) | PR 与分支发布：分支预检与推送、GitHub PR / GitLab MR、状态轮询与快照 |
-| [session.md](subsystems/session.md) | 执行会话：Session 和 Run、工作区、经 `kit/oar` 开会话、`/mcp`、轨迹、额度和上限 |
-| [runtime.md](subsystems/runtime.md) | 执行层与运行机器：`Machine`、`LocalMachine`、`RemoteMachine`、`MachineRegistry` 与 `/api/v1/machine/ws` |
-| [repo.md](subsystems/repo.md) | 仓库：工作目录、worktree、检查、本地合并、GitHub 检测、提交统计 |
-| [note.md](subsystems/note.md) | Note：3+1 原语（`doc`、`base`、`canvas`、`media`）、目录化存储、`PageTree`、多维表 `Base`、双向图谱与 `kit/crdt` 协同 |
-| [channel.md](subsystems/channel.md) | 频道：默认频道、私聊、消息和事件、工单串、纯受众与环路刹车、持久投递 |
-| [brain.md](subsystems/brain.md) | 自研 Agent（`kit/agent`）：模型请求、循环、对话、压缩、工具、技能、记忆与持久任务 |
-| [orchestrator.md](subsystems/orchestrator.md) | 主助手：收什么话、现状、工具与资源读取、巡查与评测 |
-| [memory.md](subsystems/memory.md) | 记忆：想起、记下、主动查与外部来源 |
-| [voice.md](subsystems/voice.md) | 语音：实时语音通话与人设设置 |
-| [attachment.md](subsystems/attachment.md) | 附件：按 SHA-256 内容寻址落盘存一次；消息、媒体结果和媒体库共用 |
-| [setting.md](subsystems/setting.md) | 设置：`settings.json`、配置和环境变量、密钥与脱敏 |
-| [provider.md](subsystems/provider.md) | AI 服务：供应商连接、模型目录、默认用途、凭据与配置版本 |
-| [media.md](subsystems/media.md) | 媒体和媒体库：生图与语音任务、本机输入、独立下载与安全校验 |
-| [game.md](subsystems/game.md) | 游戏：账本、金币和成就、等级、空地和特效 |
-| [core.md](subsystems/core.md) | 核心状态：单一存储与 6 路不可变切片、`StateFeed`、收件箱、SSE 流和接口权限 |
-| [kit.md](subsystems/kit.md) | 基础组件包（`kit/*`）：零业务依赖的通用原语（`core`、`db`、`cache`、`net`、`ui`、`pixel`、`motion`、`oar` 等） |
-| [foundation.md](subsystems/foundation.md) | 地基：Go 1.27 模块边界、零 CGO、边界一次解码、强类型协议、SQLite/PG 存储与测试分层 |
-| [app.md](subsystems/app.md) | 客户端：MyGo 原生桌面端/移动端（`cmd/vibevalley`、`cmd/vibevalley-mobile` + `gui/`）、内嵌服务端、VDP 与 `apps/island` 灵动岛 |
-| [farm.md](subsystems/farm.md) | 农场的皮：纯 Go `gui/engine` 3D Low-Poly 赛博江南机房院落、地块状态与小人过桥寻路 |
-| [agent.md](subsystems/agent.md) | 队友档案与环境：角色模板、环境探测与清单、技能书 |
-| [process.md](subsystems/process.md) | 工程流程：双层 SSOT、`cmd/ward` 治理门禁（`guard`/`modernize`/`doctor`/`docs`）、Skills、写作规范与素材同步 |
+| [foundation.md](subsystems/foundation.md) | 地基与通用原语：Go 1.27 分层边界、零 CGO、`pkg/*` 基础库、强类型协议、`internal/store` 单一持久化、`cmd/ward` 门禁与双层 SSOT |
+| [core.md](subsystems/core.md) | 核心状态、设置与供应商：6 路不可变切片、`StateFeed`、收件箱、回环/远程网关、Caller 权限、`settings.json` 与 AI 供应商目录 |
+| [app.md](subsystems/app.md) | 原生客户端：MyGo 桌面端与移动端（`cmd/vibevalley*` + `gui/`）、CLI、内嵌服务端、VDP 调试门与 `apps/island` 灵动岛 |
+| [vivian.md](subsystems/vivian.md) | Vivian 自研 Agent（`pkg/agent`）：模型流式适配器、显式阶段循环、上下文压缩、内置工具、记忆、技能与持久子任务 |
+| [plugin.md](subsystems/plugin.md) | 插件与两工具渐进网关：`vv_list_tools` + `vv_call_tool`、`moejs` TS/JS 沙箱、`vivian.kv`、热重载与全环境统一 `/mcp` |
+| [browser.md](subsystems/browser.md) | 浏览器操控（`pkg/browser`）：纯 Go CDP 驱动、多标签、AX 短引用快照、`snapshotId` 代数防误点与防自打穿 SSRF 围栏 |
+| [computer.md](subsystems/computer.md) | 桌面操控（`pkg/computer`）：纯 Go `purego` 键鼠/截图/AX 树、`[0..1000]` 归一化坐标、四重安全闸门与灵动岛急停 |
+| [session.md](subsystems/session.md) | 执行会话、队友与运行机：Session/Run、经 `pkg/oar` 驱动本机与远程 `Machine`、主助手编排、队友档案、技能与记忆 |
+| [issue.md](subsystems/issue.md) | 工单与定时任务：模型、父子拆单、状态流转与派活、验收标准、完成交付与 `Cron` 定时触发 |
+| [repo.md](subsystems/repo.md) | 项目与仓库：逻辑 `Project`、Git 工作目录与隔离 `worktree`、本地合并、分支推送与 GitHub PR / GitLab MR 状态同步 |
+| [note.md](subsystems/note.md) | Note 笔记工作台：3+1 原语（`doc`、`base`、`canvas`、`media`）、目录化存储、`PageTree`、双向图谱与 `pkg/crdt` 协同 |
+| [channel.md](subsystems/channel.md) | 频道与连接器：默认频道、私聊、工单话题、纯受众投递、互 `@` 环路刹车与外部消息连接器 |
+| [media.md](subsystems/media.md) | 媒体、语音与附件：SHA-256 内容寻址附件、生图/理解/视频导出、独占音频队列与 MOSS Live 实时双工语音 |
+| [farm.md](subsystems/farm.md) | 农场皮肤与游戏账本：纯 Go `gui/engine` 3D Low-Poly 赛博江南机房院落、地块映射、过桥寻路、`ledger.jsonl` 金币与成就 |
 
 查的东西（`reference/`）：
 
 | 文档 | 讲什么 |
 |---|---|
-| [concept-map.md](reference/concept-map.md) | 概念在各层的名字：农场里、界面、协议、HTTP、服务端、存储、`kit/oar` |
+| [concept-map.md](reference/concept-map.md) | 概念在各层的名字：农场里、界面、协议、HTTP、服务端、存储、`pkg/oar` |
 | [capabilities.md](reference/capabilities.md) | 服务端接口能力与调用权限参考 |
 
 设计系统与界面架构（`design/`）：
@@ -113,7 +104,7 @@ VibeValley 是纯 Go 1.27 + MyGo 原生 AI 编码工作台，外层穿着像素�
 | 子工单 | child issue | `Issue`（带 `parent`、`blockedBy`；拆单输入为 `IssueChildDraft`） | Task、步骤状态机、子任务（中文界面） |
 | 派活 | dispatch | hire（`Issue.hire`、事实 `FactSessionChanged`） |  |
 | 派工关联 | assignment | `Assignment`（`Issue.assignments`） |  |
-| 执行器 | executor | `RuntimeDriver`（角色经 `kit/oar` 开会话） |  |
+| 执行器 | executor | `RuntimeDriver`（角色经 `pkg/oar` 开会话） |  |
 | 起草 | refine | refine（`refine`、`refinement_brief`） |  |
 | 用户 | user | user（`User`、`ParticipantId`） | 主人、owner |
 | 默认频道 | the farm chat | 默认频道（`default_channel`） | 群（指默认频道时）、田头（中文界面） |
@@ -132,11 +123,11 @@ VibeValley 是纯 Go 1.27 + MyGo 原生 AI 编码工作台，外层穿着像素�
 
 ### 农场的皮
 
-农场把上面的东西画成种地。这些词只在农场的画面（`gui/pages/farm/farm.go`、`gui/engine/`）和游戏（`internal/server/domains/game.go`、账本、成就）里用，任务的状态、动作、拒绝、提醒、工具和主助手的话都不用。地长什么样见 [农场的皮](subsystems/farm.md)。
+农场把上面的东西画成种地。这些词只在农场的画面（`gui/pages/farm/farm.go`、`gui/engine/`）和游戏（`internal/game/`、`internal/server/svc/game/`、账本、成就）里用，任务的状态、动作、拒绝、提醒、工具和主助手的话都不用。地长什么样见 [农场的皮](subsystems/farm.md)。
 
 | 农场里 | English | 实际是 | 代码里 |
 |---|---|---|---|
-| 地 | plot | 一个任务（开 worktree 的代码任务带一个 worktree）；院里的空位是这个仓库的并发上限 | `FarmView.plots` 按任务的 id 做键 |
+| 地 | plot | 一个任务（开 worktree 的代码任务带一个 worktree）；院里空位即该仓库并发上限 | `FarmView.plots` 按任务 id 做键 |
 | 种子袋 | seed bag | 待办（排队等并发上限的任务） | `todo`、`queued_at` |
 | 播种袋里的种子 | seeds | 任务模板 | `IssueTemplate` |
 | 播种、发芽、长叶 | sow, sprout, leafy | 处理中 | `in_progress`，执行会话 `working` |

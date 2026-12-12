@@ -4,7 +4,7 @@
 
 ## 什么时候用
 
-改了 `internal/media/`、`internal/server/domains/media.go`、`internal/server/storage/`、附件上传下载或 URL Unfurl 校验。
+改了 `internal/media/`、`internal/server/svc/media/`、`internal/server/storage/`、附件上传下载或 URL Unfurl 校验。
 
 ## 准备
 
@@ -16,8 +16,8 @@
 1. **定点单测与竞态检查**：
 
    ```bash
-   go test -count=1 ./internal/media/... ./internal/note/... ./internal/server/domains/... ./internal/server/storage/...
-   CGO_ENABLED=1 go test -race ./internal/note/... ./internal/server/domains/...
+   go test -count=1 ./internal/media/... ./internal/note/... ./internal/server/svc/media/... ./internal/server/storage/...
+   CGO_ENABLED=1 go test -race ./internal/note/... ./internal/server/svc/media/...
    make check
    ```
 
@@ -31,7 +31,7 @@
 ## 出错时
 
 - **上传失败**：检查 `$VIBEVALLEY_HOME/attachments/` 写权限与请求大小限制。
-- **SSRF 误放行**：确认 HTTP 客户端经 `kit/net.NewSSRFSafeClient` 构造。
+- **SSRF 误放行**：确认 HTTP 客户端经 `pkg/net.NewSSRFSafeClient` 构造。
 
 ## 收拾
 

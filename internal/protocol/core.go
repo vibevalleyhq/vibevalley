@@ -166,11 +166,28 @@ func (s CollabSlice) MarshalJSON() ([]byte, error) {
 	return json.Marshal(alias(s))
 }
 
+// ComputerTakeoverStatus projects active desktop Computer Use takeover or KillSwitch state
+// onto InboxSlice so the Dynamic Island and desktop UI render real-time stop/resume controls.
+type ComputerTakeoverStatus struct {
+	Active    bool   `json:"active"`
+	Summary   string `json:"summary,omitempty"`
+	Tripped   bool   `json:"tripped"`
+	Reason    string `json:"reason,omitempty"`
+	UpdatedAt int64  `json:"updatedAt"`
+}
+
+// ComputerKillSwitchInput controls the human-only `computer.killSwitch` RPC (`action`: "trip" or "reset").
+type ComputerKillSwitchInput struct {
+	Action string `json:"action"`
+	Reason string `json:"reason,omitempty"`
+}
+
 type InboxSlice struct {
-	Seq        int64       `json:"seq"`
-	Items      []InboxItem `json:"items"`
-	Call       CallState   `json:"call"`
-	CallReason string      `json:"callReason"`
+	Seq              int64                   `json:"seq"`
+	Items            []InboxItem             `json:"items"`
+	Call             CallState               `json:"call"`
+	CallReason       string                  `json:"callReason"`
+	ComputerTakeover *ComputerTakeoverStatus `json:"computerTakeover,omitempty"`
 }
 
 func (s InboxSlice) MarshalJSON() ([]byte, error) {

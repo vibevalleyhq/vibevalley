@@ -170,11 +170,49 @@ type RunEndCtx struct {
 	MaxIterationsReached bool
 }
 
-// Extension plugs custom tools, prompt sections, durable phases, and lifecycle hooks into Engine.
+// CommandContext carries runtime context when a slash command is invoked.
+type CommandContext struct {
+	ConversationID string
+	Store          *durable.Store
+	UI             PluginUI
+}
+
+// CommandEntry is a custom plugin state entry appended to the durable conversation log.
+type CommandEntry struct {
+	Kind    string          `json:"kind"`
+	Payload json.RawMessage `json:"payload"`
+}
+
+// CommandResult is the declarative outcome returned by a SlashCommand.
+type CommandResult struct {
+	Text            string         `json:"text,omitempty"`
+	SendUserMessage string         `json:"sendUserMessage,omitempty"`
+	Steer           string         `json:"steer,omitempty"`
+	FollowUp        string         `json:"followUp,omitempty"`
+	Entries         []CommandEntry `json:"entries,omitempty"`
+}
+
+// SlashCommand is an extension-registered `/command` invocable from chat or CLI.
+type SlashCommand struct {
+	Name        string
+	Description string
+	Usage       string
+	Run         func(ctx context.Context, args string, cctx *CommandContext) (CommandResult, error)
+}
+
+// PluginUI defines declarative, host-safe UI interactions callable by extensions/plugins.
+type PluginUI interface {
+	Notify(level, message string)
+	Confirm(ctx context.Context, title, message string) (bool, error)
+	SetStatus(key, text string)
+}
+
+// Extension plugs custom tools, prompt sections, slash commands, durable phases, and lifecycle hooks into Engine.
 type Extension interface {
 	Name() string
 	Tools() []Tool
 	Sections() []PromptSection
+	Commands() []SlashCommand
 	RegisterPhases(scheduler *durable.Scheduler, engine *Engine)
 	DispatchTool(ctx context.Context, call *ai.ToolCall, tc *durable.TaskContext, engine *Engine) (bool, durable.Transition, error)
 	OnBeforeTurn(ctx context.Context, hctx *DurableHookCtx) (HookOutcome, error)
@@ -191,6 +229,7 @@ type BaseExtension struct{}
 
 func (BaseExtension) Tools() []Tool                                  { return nil }
 func (BaseExtension) Sections() []PromptSection                      { return nil }
+func (BaseExtension) Commands() []SlashCommand                       { return nil }
 func (BaseExtension) RegisterPhases(_ *durable.Scheduler, _ *Engine) {}
 func (BaseExtension) DispatchTool(_ context.Context, _ *ai.ToolCall, _ *durable.TaskContext, _ *Engine) (bool, durable.Transition, error) {
 	return false, durable.Transition{}, nil
@@ -270,6 +309,53 @@ func (r *ExtensionRunner) Sections() []PromptSection {
 		out = append(out, ext.Sections()...)
 	}
 	return out
+}
+
+// Commands collects all slash commands exposed by registered extensions.
+func (r *ExtensionRunner) Commands() []SlashCommand {
+	if r == nil {
+		return nil
+	}
+	var out []SlashCommand
+	for _, ext := range r.extensions {
+		out = append(out, ext.Commands()...)
+	}
+	return out
+}
+
+// FindCommand looks up a registered slash command by name (case-insensitive, leading '/' optional).
+func (r *ExtensionRunner) FindCommand(name string) (SlashCommand, bool) {
+	if r == nil {
+		return SlashCommand{}, false
+	}
+	want := trimSlashName(name)
+	if want == "" {
+		return SlashCommand{}, false
+	}
+	for _, ext := range r.extensions {
+		for _, cmd := range ext.Commands() {
+			if trimSlashName(cmd.Name) == want {
+				return cmd, true
+			}
+		}
+	}
+	return SlashCommand{}, false
+}
+
+func trimSlashName(s string) string {
+	s = trimSpace(s)
+	for len(s) > 0 && s[0] == '/' {
+		s = s[1:]
+	}
+	b := make([]byte, len(s))
+	for i := range len(s) {
+		c := s[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		b[i] = c
+	}
+	return string(b)
 }
 
 // RegisterPhases registers all extension durable phases.

@@ -97,6 +97,64 @@ func (h *Harness) RegisterExtension(ext core.Extension) {
 	h.engine.SetExtensions(runner)
 }
 
+// UnregisterExtension removes the named extension and publishes the updated runner snapshot.
+func (h *Harness) UnregisterExtension(name string) bool {
+	h.regMu.Lock()
+	removed := h.registry.Unregister(name)
+	runner := h.registry.Runner()
+	h.regMu.Unlock()
+	if removed {
+		h.engine.SetExtensions(runner)
+	}
+	return removed
+}
+
+// Commands returns all slash commands exposed by currently registered extensions.
+func (h *Harness) Commands() []core.SlashCommand {
+	h.regMu.RLock()
+	cmds := h.registry.Commands()
+	h.regMu.RUnlock()
+	return cmds
+}
+
+// RunCommand executes a registered extension slash command by name and persists any
+// returned custom state entries into the durable store.
+func (h *Harness) RunCommand(ctx context.Context, convID, name, args string, ui core.PluginUI) (core.CommandResult, bool, error) {
+	h.regMu.RLock()
+	runner := h.registry.Runner()
+	h.regMu.RUnlock()
+	cmd, ok := runner.FindCommand(name)
+	if !ok || cmd.Run == nil {
+		return core.CommandResult{}, false, nil
+	}
+	res, err := cmd.Run(ctx, args, &core.CommandContext{
+		ConversationID: convID,
+		Store:          h.store,
+		UI:             ui,
+	})
+	if err != nil {
+		return core.CommandResult{}, true, err
+	}
+	if convID != "" && len(res.Entries) > 0 && h.store != nil {
+		_ = h.store.Write(ctx, func(tx *durable.Tx) error {
+			for _, ent := range res.Entries {
+				if ent.Kind == "" {
+					continue
+				}
+				payload := ent.Payload
+				if len(payload) == 0 {
+					payload = json.RawMessage("{}")
+				}
+				if _, wErr := tx.AppendEntry(convID, "vivian.plugin:"+ent.Kind, payload); wErr != nil {
+					return wErr
+				}
+			}
+			return nil
+		})
+	}
+	return res, true, nil
+}
+
 // ExtensionNames returns the ordered names of currently registered extensions.
 func (h *Harness) ExtensionNames() []string {
 	h.regMu.RLock()

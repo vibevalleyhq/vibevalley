@@ -112,23 +112,33 @@ func (st *Page) exportFramePNG(s *shell.Shell, proj *motionCatalogEntry, dark bo
 		}
 	}
 
+	headless := s == nil || s.Host == nil || s.Host.MainWindow() == nil
 	st.mu.Lock()
 	t := st.CurrentTime
 	ctx, gen, tg := st.beginExportLocked("png")
+	var headlessGate chan struct{}
+	if st.headlessReady != nil {
+		close(st.headlessReady)
+		st.headlessReady = nil
+	}
+	if headless {
+		headlessGate = make(chan struct{})
+		st.headlessReady = headlessGate
+	}
 	st.mu.Unlock()
 	st.bump(s)
 
 	fps := proj.FPS
 	mproj := proj.Motion
-	headless := s == nil || s.Host == nil || s.Host.MainWindow() == nil
-	launched := make(chan struct{})
-	defer close(launched)
 	st.exportWG.Add(1)
 	tg.Go("video-export-png", func(_ context.Context) {
 		defer st.exportWG.Done()
-		<-launched
-		if headless {
-			time.Sleep(2 * time.Millisecond)
+		if headlessGate != nil {
+			select {
+			case <-headlessGate:
+			case <-ctx.Done():
+				return
+			}
 		}
 		if ctx.Err() != nil {
 			return

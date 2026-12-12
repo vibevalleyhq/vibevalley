@@ -1,6 +1,6 @@
 # 验收应用
 
-[验收](../SKILL.md)分册：在隔离环境启动 MyGo 原生桌面端（`cmd/vibevalley`）或移动端模拟器（`cmd/vibevalley-mobile`）与 macOS 灵动岛（`apps/island`），经 MyGo 官方 `plugins/automation`（`MYGO_AUTOMATION` + `mygo-automation`）驱动原生界面/输入/截图，并经瘦身后的 VDP 回环门（`internal/client/vdp/`）校验领域状态、指标与 PTY 终端网格。
+[验收](../SKILL.md)分册：在隔离环境启动 MyGo 桌面端（`cmd/vibevalley`）或移动端模拟器（`cmd/vibevalley-mobile`）与灵动岛（`apps/island`）；经 `plugins/automation`（`MYGO_AUTOMATION` + `mygo-automation`）驱动原生界面/输入/截图，并经 VDP 回环门（`internal/client/vdp/`）校验状态、指标与 PTY 网格。
 
 ## 什么时候用
 

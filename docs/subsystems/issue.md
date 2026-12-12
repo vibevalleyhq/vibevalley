@@ -1,85 +1,57 @@
-# 工单
+# 工单、定时与 PR 交付
 
-工单（`Issue`）记录一件活从创建到关闭的全周期。`repo` 仅为可选上下文提示（可留空用于无目录任务）；服务端不代管 Git 分支、worktree 或合并，交付由 Agent 自治并回写多态 `DeliveryReceipt`（`pull_request`/`commit`/`note`/`answer`）。
-
-## 状态和用语
-
-界面词以 `locales/zh/` 为准（[话放在哪](foundation.md#话放在哪)），固定术语见 [用语表](../README.md#用语)。写库 `status` 仅接受 `backlog`/`todo`/`done`/`canceled`，`in_progress` 与 `in_review` 由在场会话或 `lastRun` 实时派生；展示阶段 `stage` 与可执行动作 `stage.acts` 由 `internal/core` 纯函数计算。
+管理工单（`Issue`）起草、拆单、派活、验收与完成，驱动定时任务（`Cron`）及 GitHub PR / GitLab MR 轮询。
 
 ## 管什么，不管什么
 
 | 管 | 不管（谁管） |
 |---|---|
-| 工单状态流转、父子依赖（`parent`/`blockedBy`）、排位与排队派活 | 会话执行与轨迹（[帮工](session.md)） |
-| 起草（`refine`）、只读审查/协作者派发、验收表挂载与打回意见 | 仓库只读发现（[仓库](repo.md)）、档案与农机（[档案和农机](agent.md)） |
-| 工单讨论路由、多态 `DeliveryReceipt` 归档与定时任务（`Cron`） | 频道受众与环路刹车（[频道](channel.md)）、PR 轮询（[PR 与分支发布](pull.md)） |
+| 状态流转、泳道排位、`issue.split`、`blockedBy` 与 `triage` | 执行会话调度、并发上限与轨迹（[session.md](session.md)） |
+| `issue.refine`、验收表行锁、`issue.review` 与早报回溯（`digest`/`retro`） | 逻辑项目、仓库挂载与 `git worktree`（[repo.md](repo.md)） |
+| `internal/server/svc/cron` 时区校验、CAS 启停与开机补跑 | `Base` 存储与公式投影内核（[note.md](note.md)） |
+| `DeliveryReceipt`、`repo.pr.submit`、`pull` 表与 PR/MR 状态/CI/评审轮询 | 频道受众与刹车（[channel.md](channel.md)）、6 路切片（[core.md](core.md)） |
 
 ## 在哪
 
 | 位置 | 职责 |
 |---|---|
-| `internal/server/domains/issue.go`、`internal/server/orchestration.go` | 工单建单/评论/排队/收单与跨层编排（`issue` 领域零直接耦合运行时，由 `cmd/ward` 守卫） |
-| `internal/server/runtimebridge/`、`internal/core/{issue_model,moves,deps,refine}.go` | 运行时桥接、状态派生、合法挪动、DAG 依赖与起草纯规则 |
-| `internal/note/acceptance.go`、`internal/server/domains/cron.go`、`internal/store/{issue,cron}.go` | 隐藏验收表规则、定时任务调度与双后端持久化 |
+| `internal/server/svc/issue/`、`internal/server/svc/cron/` | 工单（CRUD/评论/验收/拆单/分拣/改动检视）与定时服务（零跨 `svc` 导入，`cmd/ward` 守卫） |
+| `internal/core/`、`internal/note/acceptance*.go` | 阶段与动作派生、泳道排序、DAG、里程碑/早报规则与验收表锁校验 |
+| `internal/server/svc/repo/`、`internal/store/{issue,cron,pull}.go` | PR/MR 发布入口，工单、定时任务与 `pull` 表持久化 |
+| `gui/pages/board/` | 桌面看板拖拽状态机、分拣候选栏与工单详情视图 |
 
-接口见 [capabilities.md](../reference/capabilities.md)（`issue.*`、`cron.*`），CLI 为 `vibevalley-cli issue ...`。
-
-## 生命周期与流转
+## 生命周期与交付主线
 
 ```mermaid
-stateDiagram-v2
-  [*] --> backlog: create / refine
-  backlog --> todo: track (pure status, no auto-run)
-  backlog --> in_progress: comment @agent / chat @#issue
-  todo --> in_progress: comment @agent / chat @#issue / explicit start
-  in_progress --> in_review: issue_report (no open questions)
-  in_review --> todo: reject (findings)
-  in_review --> done: user complete + DeliveryReceipt
-  backlog --> canceled: close
-  todo --> canceled: close
-  in_progress --> canceled: close
-  in_review --> canceled: close
+flowchart LR
+  Trig["User / Cron / issue.split"] --> Lane["backlog / todo (intent + lane rank)"]
+  Lane -->|"explicit start / human @agent"| Work["in_progress (Session + Acceptance Base)"]
+  Work -->|"issue_report (no open questions)"| Rev["in_review (issue.review / reviewer)"]
+  Rev -->|"findings (reject)"| Work
+  Rev -->|"repo.pr.submit"| PR["pull table (GitHub PR / GitLab MR poll)"]
+  Rev -->|"pass + DeliveryReceipt"| Done["done (settled)"]
+  PR -->|"merged / closed"| Done
 ```
 
 ## 模型和不变量
 
-- **写意图、派生态，拖卡零副作用**：用户只写 `backlog`/`todo`/`done`/`canceled`；`backlog -> todo` 一律为纯改状态（不隐式启会话）；仅用户可将工单挪到 `done`，末轮 `failed` 禁止直接完成。
-- **领域隔离与事件驱动解耦**：`issue` 领域不直接调用 `agent`/`runtime`，通过同事务写 `Outbox` 事件通知编排层；运行时会话适配器由 `internal/server/runtimebridge/` 注入。
-- **评论结构化 `@mention` 与异步派发解耦**：评论持久化结构化 `mentions` 并与 `Outbox` 同事务提交；异步消费落实**防环路规则**（仅用户评论触发自动派发，Agent 评论内 `@mention` 只记录不自动唤起），每次派发写可审计的活动记录。
-- **先落单再派活**：即时派活先落库再启 `Session`，启动失败且干净时撤回；无并发空位时留 `todo`（`queued`），空位释放按看板顺序补派。
-- **单轮结局只认 `issue_report`**：有效交回且无待答问题才进 `in_review`；提问/失败/中断保持 `in_progress`。
-- **只读协同不抢主会话**：空闲/未开工时评论 `@<agent>` 直接派为主 worker；已有运行中主 worker 时，评论 `@<other_agent>` 以只读协作者加入（避免同工作区写冲突），进 `in_review` 时可按配额自动派只读审查。
-- **隐藏验收表真源**：建单同步创建隐藏 `base` 验收表（`Issue.acceptanceNoteId`），派发后标准行锁定，`issue_report.checks` 按行 id 回写进度。
-- **看板交互状态机**：`gui/pages/board/fsm.go` 与 `drag.go` 单向消费切片并管理拖拽状态。
-
-## 怎么走
-
-1. **起草（`issue.refine`）**：把最近讨论、正文、验收标准交给 `refining` 只读会话，解析草稿写回正文与验收表；派发后正文、仓库、档案与验收标准行锁定。
-2. **派活与协同**：评论 `@<agent>`、聊天 `@#<number>` 或显式启动满足前置且有空位即启 `Session`，交回后由用户验收打回或完成。
-
-### 完成和交付
-
-用户挪到 `done` 时归档 `DeliveryReceipt` 并关停在场会话，不做本地合并或 worktree 清理；`deliver: pull_request` 的已派发工单须具备 PR 凭据，开放 PR 合并/关闭后自动结清。
-
-## 定时任务
-
-`Cron`（`cron` 表）是工单的时间触发器：支持 `once`/`every`/`daily`/`weekly`/五段 `cron`（带时区，8 年内无触发点拒建）；实时推算 `nextRun`，开机合并补跑一次；主助手后台创建非「不派帮工的 `once`」时置 `pending: true` 进收件箱 `cron-ask`（[核心状态](core.md#收件箱)）等用户审批。
-
-## 观察执行
-
-`GET /api/v1/issue/watch/:id`（CLI `issue watch`）先订实时事件再补最近保留轨迹，缓冲与心跳同其余 SSE 流（[SSE 流](core.md#sse-流和其余路由)），流断开不停会话。
+- **存意图、拖卡不派活**：库表存意图（`backlog`/`todo`/`done`/`canceled` 与打回态），`internal/core` 纯函数结合活跃会话与 `lastRun` 算阶段 `stage` 与动作。`backlog -> todo` 仅改排队，不隐式拉起会话。泳道拖拽按步长 `1000` 取中点，碰撞时单事务重排；末轮 `failed` 不可直接完成。
+- **解耦与评论防环**：`svc/issue` 与 `svc/cron` 不导入 `agent` 或 `runtime`，跨层唤醒经 `Outbox` 与 `internal/server/orchestration.go` 编排。仅人类评论 `@mention` 触发派活，Agent 评论 `@mention` 只记审计不唤起。工单已有在途主执行会话时，`@<other_agent>` 以只读协作者加入。
+- **父子拆单与 DAG**：`issue.split` 在同一 `issue` 表生成继承 `repo` 并挂 `parent` 的子工单，按 `blockedBy` 阻塞未完前置项。`triage` 结果在用户确认前仅暂存，不改原单。
+- **隐藏 `Base` 验收表**：每单挂隐藏 `Base` 验收表（`acceptanceNoteId`）与可选正文笔记（`bodyNoteId`）。`refine` 写回正文与标准，派活后锁标准行，轮次按行 ID 回写进度。仅有效 `issue_report` 且无待答问题才进待审；`issue.review` 通过归档 `done`，打回记 `Finding` 退回重做。
+- **定时与审批**：`Cron` 接受 `once`/`every`/`daily`/`weekly` 与五段表达式，拒 8 年内无触发点的规则。开机合并补跑一次，启停经 `MutateCAS` 原子更新；主助手无当轮用户原话建的定时任务置 `pending` 待审。
+- **PR/MR 发布与轮询去重**：`repo.pr.submit` 仅向本机 `user` 开放（拒 Bearer 与 Agent）。接口串行预检干净树、`merge-tree` 无冲突、非默认分支与单远端，再按 `<SHA>:refs/heads/<branch>` 推送并建或复用 PR/MR（不强推、不代提、不切分支）。`pull` 表按 `(repo, number)` 唯一投影，更新 `issue` 不应用 `INSERT OR REPLACE` 防清空 `pull.issue_id`。轮询分页失败整次丢弃，机器人评审按 `bot_round_key` 去重，PR/MR 合并或关闭后自动完成工单。
 
 ## 为什么这样
 
-- **控制面退出 Git 保姆层**：消除跨机器/容器状态漂移，原生支持无目录任务，只收敛 `DeliveryReceipt`。
-- **原生父子工单替代独立计划服务**：复用看板、提问与 DAG 阻塞，省去平行表与面板。
-- **状态存意图、阶段纯派生**：会话崩溃不致库状态卡死，完成结论与交付形态解耦。
+- **父子工单加隐藏 `Base` 验收表**：复用泳道、DAG 与多维表校验，省去独立计划表与易碎的 Markdown 勾选解析。
+- **存意图加 `pull` 表隔离**：会话崩溃不把工单卡在僵尸态，平台轮询抖动不污染工单主表。
 
 ## 还没做的
 
-- 工单详情讨论、里程碑与轮次合为单一活动流：`#49`；Hub/Machine 解耦与按空间隔离：`#36`。
+- `#36`、`#49`。
 
 ## 怎么验证
 
-- `go test ./internal/core/... ./internal/store/... ./internal/server/... ./gui/pages/board/... ./gui/desktop/...`
-- `go run ./cmd/ward guard`、`go run ./cmd/ward doctor`
+- `go test ./internal/core/... ./internal/store/... ./internal/server/svc/issue/... ./internal/server/svc/cron/... ./gui/pages/board/...`
+- `go run ./cmd/ward all`
