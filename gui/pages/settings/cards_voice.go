@@ -198,11 +198,11 @@ func VoicePanel(p design.Palette, props VoicePanelProps) {
 				OnFix:              props.OnFix,
 			})
 
-			Group(p, tr(zh, "Verification", "连通性验证"), tr(zh, "Checks that need the network", "需要联网的检查"), func() {
-				Row(p, tr(zh, "Voice call", "语音通话"), tr(zh, "Start a test call with the voice agent", "与语音代理发起一次测试通话"), false, func() {
+			Group(p, tr(zh, "Verification", "连通校验"), "", func() {
+				Row(p, tr(zh, "Voice call", "语音通话"), tr(zh, "Start a test call with the voice agent", "发起一次实时语音测试通话"), false, func() {
 					vmsControls(func() {
 						vmsCallChip(p, props)
-						design.ActionButtonWithIcon("plug", tr(zh, "Verify call", "验证通话"), design.ButtonSecondary, p).
+						design.ActionButtonWithIcon("plug", tr(zh, "Verify call", "通话校验"), design.ButtonSecondary, p).
 							Label("voice-call-verify").
 							OnClick(func() {
 								if props.OnVerifyCall != nil && !props.CallBusy && props.CallState != protocol.CallStateConnecting {
@@ -211,10 +211,10 @@ func VoicePanel(p design.Palette, props VoicePanelProps) {
 							})
 					})
 				})
-				Row(p, "MOSS", tr(zh, "Verify the MOSS account and key", "验证 MOSS 账号与密钥"), true, func() {
+				Row(p, "MOSS", tr(zh, "Verify the MOSS account and key", "校验 MOSS 服务连通性"), true, func() {
 					vmsControls(func() {
 						vmsMossChip(p, props)
-						design.ActionButtonWithIcon("plug", tr(zh, "Verify MOSS", "验证 MOSS"), design.ButtonSecondary, p).
+						design.ActionButtonWithIcon("plug", tr(zh, "Verify MOSS", "连通检测"), design.ButtonSecondary, p).
 							Label("voice-moss-verify").
 							OnClick(func() {
 								if props.OnVerifyMoss != nil && !props.Moss.Busy {
@@ -226,15 +226,15 @@ func VoicePanel(p design.Palette, props VoicePanelProps) {
 			})
 
 			Group(p, tr(zh, "Models", "语音模型"), "", func() {
-				Row(p, tr(zh, "Speech model", "语音合成模型"), tr(zh, "Speaks the agent's replies", "朗读代理的回复"), false, func() {
+				Row(p, tr(zh, "Speech", "语音合成"), tr(zh, "Speaks the agent's replies", "朗读回复（TTS）"), false, func() {
 					vmsBindingTag(p, zh, props.SpeechModel, "voice-binding-speech")
 				})
 				last := len(props.Voices) == 0
-				Row(p, tr(zh, "Transcription model", "语音转写模型"), tr(zh, "Turns your speech into text", "把你的语音转成文字"), last, func() {
+				Row(p, tr(zh, "Transcription", "语音转写"), tr(zh, "Turns your speech into text", "听写转文字（ASR）"), last, func() {
 					vmsBindingTag(p, zh, props.TranscriptionModel, "voice-binding-transcription")
 				})
 				if !last {
-					FormBlock(p, tr(zh, "Voices", "可用声音"), "", true, func() {
+					FormBlock(p, tr(zh, "Voices", "可用音色"), "", true, func() {
 						myui.Row().Label("voice-catalog").Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
 							shown := props.Voices
 							if len(shown) > 8 {
@@ -251,11 +251,11 @@ func VoicePanel(p design.Palette, props VoicePanelProps) {
 				}
 			})
 
-			Group(p, tr(zh, "Persona", "人设"), tr(zh, "Opening words and personality of the voice agent", "语音代理的开场白与性格"), func() {
-				FormBlock(p, tr(zh, "Persona", "人设"), tr(zh, "Describe how the voice agent should sound and behave.", "描述语音代理的说话方式与行为。"), false, func() {
-					vmsTextArea(p, props.PersonaDraft, "", "voice-persona", 5, 12)
+			Group(p, tr(zh, "Persona", "通话设定"), "", func() {
+				FormBlock(p, tr(zh, "Persona", "语音人设"), tr(zh, "Describe how the voice agent should sound and behave.", "通话时的回应节奏与语气"), false, func() {
+					vmsTextArea(p, props.PersonaDraft, "", "voice-persona", 3, 8)
 				})
-				InputRow(p, tr(zh, "Greeting", "开场白"), tr(zh, "The first sentence spoken when a call connects.", "通话接通后说的第一句话。"), "", "voice-greeting", props.GreetingDraft, false)
+				InputRow(p, tr(zh, "Greeting", "开场问候"), tr(zh, "The first sentence spoken when a call connects.", "接通后的第一句问候"), "", "voice-greeting", props.GreetingDraft, false)
 				Row(p, tr(zh, "Reset to default", "恢复默认"), tr(zh, "Replace persona and greeting with the built-in defaults", "用内置默认值替换人设与开场白"), true, func() {
 					myui.Dynamic(func() {
 						atDefaults := true

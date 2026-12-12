@@ -272,7 +272,7 @@ func (pg *Page) uploadProfileAvatarBytes(s *shell.Shell, name, mimeType string, 
 	})
 }
 
-func (pg *Page) renderProfilePanel(s *shell.Shell, p design.Palette) {
+func (pg *Page) buildProfilePanelProps(s *shell.Shell) ProfilePanelProps {
 	pg.ensureSettingsStatusLoaded(s)
 	zh := isZhLocale(s)
 	pg.extraMu.Lock()
@@ -296,8 +296,11 @@ func (pg *Page) renderProfilePanel(s *shell.Shell, p design.Palette) {
 			ex.profileAvatarPreset = preset
 			ex.profileAvatarAttachID = ""
 			ex.profileNotice = ""
+			if ex.profileAvatarOpen != nil {
+				ex.profileAvatarOpen.Set(false)
+			}
 			pg.extraMu.Unlock()
-			s.Bump()
+			pg.saveProfile(s, func() { pg.flashAutosave(s, "") })
 		},
 		OnUpload: func() {
 			pg.uploadProfileAvatar(s)
@@ -307,13 +310,22 @@ func (pg *Page) renderProfilePanel(s *shell.Shell, p design.Palette) {
 			ex.profileAvatarAttachID = ""
 			ex.profileAvatarPNG = nil
 			pg.extraMu.Unlock()
-			s.Bump()
+			pg.saveProfile(s, func() { pg.flashAutosave(s, "") })
 		},
-		OnSave: func() { pg.saveProfile(s, nil) },
+		OnSave: func() { pg.saveProfile(s, func() { pg.flashAutosave(s, "") }) },
 		OnUndo: func() { pg.undoProfile(s) },
 	}
 	pg.extraMu.Unlock()
-	ProfilePanel(p, props)
+	return props
+}
+
+func (pg *Page) renderCompactProfileGroup(s *shell.Shell, p design.Palette) {
+	props := pg.buildProfilePanelProps(s)
+	CompactProfileCard(p, props, pg.extra.profileAvatarOpen)
+}
+
+func (pg *Page) renderProfilePanel(s *shell.Shell, p design.Palette) {
+	ProfilePanel(p, pg.buildProfilePanelProps(s))
 }
 
 // --- Voice ---

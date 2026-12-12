@@ -40,10 +40,16 @@ func clickAll(t *testing.T, tt *myui.Tester, labels ...string) {
 }
 
 func TestSettingsSidebarThirteenItemsAndLabels(t *testing.T) {
-	groups := settings.DefaultNavGroups()
+	groups := settings.NavGroupsForLocale(true)
+	if len(groups) != 5 {
+		t.Fatalf("nav domains = %d, want 5", len(groups))
+	}
 	n := 0
 	ids, labels := map[string]bool{}, map[string]bool{}
 	for _, g := range groups {
+		if len([]rune(g.Title)) > 5 {
+			t.Fatalf("domain title %q exceeds 5 characters", g.Title)
+		}
 		for _, it := range g.Items {
 			n++
 			if ids[it.ID] || labels[it.Label] {
@@ -52,8 +58,8 @@ func TestSettingsSidebarThirteenItemsAndLabels(t *testing.T) {
 			ids[it.ID], labels[it.Label] = true, true
 		}
 	}
-	if n != 14 {
-		t.Fatalf("nav items = %d, want 14", n)
+	if n != 15 {
+		t.Fatalf("nav items = %d, want 15", n)
 	}
 
 	active := myui.NewSignal("general")
