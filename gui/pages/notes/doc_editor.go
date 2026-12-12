@@ -200,7 +200,8 @@ func (st *Page) navigateNeighborBlockRPC(s *shell.Shell, noteID, blockID string,
 	}
 	st.commitInlineBlockEditWithExitRPC(s, noteID, blockID, curVal, false)
 	st.mu.Lock()
-	st.EditingBlockID, st.editDirty = nextID, false
+	st.EditingBlockID = nextID
+	st.docSave.ResetClean(false)
 	if prev {
 		st.pendingCaret = -1
 	} else {

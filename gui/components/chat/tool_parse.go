@@ -343,11 +343,7 @@ func BuildToolPreview(in ToolStepInput) ToolPreviewData {
 				}
 			}
 		}
-		if pv.TodoActiveTitle != "" {
-			pv.Title = fmt.Sprintf("%d/%d · %s", pv.TodoDone, pv.TodoTotal, pv.TodoActiveTitle)
-		} else {
-			pv.Title = fmt.Sprintf("%d/%d", pv.TodoDone, pv.TodoTotal)
-		}
+		pv.Title = pv.TodoActiveTitle
 
 	case in.ThreadID != "" || strings.Contains(low, "subagent") || low == "task" || low == "agent":
 		pv.Kind = ToolPreviewSubagent

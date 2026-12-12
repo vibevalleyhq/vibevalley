@@ -5,6 +5,7 @@ import (
 	"maps"
 	"strings"
 
+	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -30,40 +31,22 @@ func (pg *Page) submitChatComposer(s *shell.Shell, repo *RepoEntry, sessionID st
 		delete(pg.DraftBySessionID, sessionDraftKey(repo, sessionID))
 	}
 	targetKey := pg.sessionKeyForRepoSessionLocked(repo, sessionID)
-	activeKey := pg.ActiveSessionUIKey
-	if activeKey == "" {
-		activeKey = pg.activeSessionKeyLocked()
-	}
-	working := pg.SessionWorking[sessionID]
-	hasAttach := len(pg.PendingAttachments) > 0
-	if targetKey != "" && activeKey != "" && targetKey != activeKey {
-		if ui := pg.SessionUI[targetKey]; ui != nil {
-			hasAttach = len(ui.PendingAttachments) > 0
-		} else {
-			hasAttach = false
-		}
-	}
-	if working && draft != "" && !hasAttach {
-		pg.ensureSessionUIMapLocked()
-		if targetKey == "" || targetKey == activeKey {
-			pg.QueuedPrompts = append(pg.QueuedPrompts, draft)
-		}
-		if targetKey != "" {
-			ui := pg.SessionUI[targetKey]
-			if ui == nil {
-				ui = pg.defaultSessionUILocked("")
-				pg.SessionUI[targetKey] = ui
-			}
-			ui.QueuedPrompts = append(ui.QueuedPrompts, draft)
-		}
+	attIDs, attNames := pg.readComposerAttachmentsForKeyLocked(targetKey)
+	if draft == "" && len(attIDs) == 0 {
 		pg.mu.Unlock()
-		pg.ChatDraft.Set("")
-		pg.bump(s)
 		return
 	}
+	effs := pg.stepTurnLocked(targetKey, TurnEvent{
+		Kind: TurnEvSubmitPrompt,
+		Prompt: chat.QueuedPrompt{
+			Text:        draft,
+			Attachments: attIDs,
+			AttachNames: attNames,
+		},
+	})
 	pg.mu.Unlock()
 	pg.jumpChatFeedToLatest()
-	pg.sendSessionPromptToSessionRPC(s, repo, sessionID, draft, nil, true)
+	pg.runTurnEffects(s, repo, sessionID, targetKey, effs, false)
 }
 
 func (pg *Page) selectChatAgent(s *shell.Shell, agentID, runtimeID string) {
@@ -114,10 +97,12 @@ func (pg *Page) selectChatAgent(s *shell.Shell, agentID, runtimeID string) {
 }
 
 func (pg *Page) selectChatModelRPC(s *shell.Shell, sessionID, modelID string) {
+	if pg.ModelMenuSig != nil {
+		pg.ModelMenuSig.Set(false)
+	}
 	pg.mu.Lock()
 	prevModel := pg.ActiveModel
 	pg.ActiveModel = modelID
-	pg.ModelMenuOpen = false
 	targetKey := "sess:" + sessionID
 	if sessionID == "" {
 		targetKey = pg.ActiveSessionUIKey
@@ -159,10 +144,12 @@ func (pg *Page) selectChatModelRPC(s *shell.Shell, sessionID, modelID string) {
 }
 
 func (pg *Page) selectChatEffortRPC(s *shell.Shell, sessionID, effort string) {
+	if pg.ModelMenuSig != nil {
+		pg.ModelMenuSig.Set(false)
+	}
 	pg.mu.Lock()
 	prevEffort := pg.ActiveEffort
 	pg.ActiveEffort = effort
-	pg.ModelMenuOpen = false
 	targetKey := "sess:" + sessionID
 	if sessionID == "" {
 		targetKey = pg.ActiveSessionUIKey
@@ -204,10 +191,12 @@ func (pg *Page) selectChatEffortRPC(s *shell.Shell, sessionID, effort string) {
 }
 
 func (pg *Page) selectPermissionModeRPC(s *shell.Shell, sessionID string, mode protocol.SessionPermissionMode) {
+	if pg.ModeMenuSig != nil {
+		pg.ModeMenuSig.Set(false)
+	}
 	pg.mu.Lock()
 	prevMode := pg.ActivePermissionMode
 	pg.ActivePermissionMode = mode
-	pg.ModeMenuOpen = false
 	targetKey := "sess:" + sessionID
 	if sessionID == "" {
 		targetKey = pg.ActiveSessionUIKey

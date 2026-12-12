@@ -350,9 +350,7 @@ func TestProjectsPhase2DomainIsolationAndSidebarForReuse(t *testing.T) {
 
 	// 6. Composer action bumps ONLY ComposerRev.
 	navBefore, feedBefore, compBefore, rightBefore = dom.NavRev.Peek(), dom.FeedRev.Peek(), dom.ComposerRev.Peek(), dom.RightHubRev.Peek()
-	pg.mu.Lock()
-	pg.ModelMenuOpen = !pg.ModelMenuOpen
-	pg.mu.Unlock()
+	pg.ModelMenuSig.Set(!pg.ModelMenuSig.Peek())
 	pg.bumpDomains(sh, DomainComposer)
 	tester.Frame()
 	if dom.ComposerRev.Peek() <= compBefore {

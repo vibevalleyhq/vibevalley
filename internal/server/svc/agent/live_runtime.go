@@ -72,6 +72,7 @@ type LiveRuntimePort interface {
 	ProbeRuntime(ctx context.Context, id string, settings protocol.RuntimeSettings, includeModels bool) (protocol.RuntimeInfo, bool)
 	ProbeAllRuntimes(ctx context.Context, settings map[string]protocol.RuntimeSettings) map[string]protocol.RuntimeInfo
 	OpenSession(ctx context.Context, req LiveSessionOpen) error
+	HasActiveTurn(sessionID string) bool
 	SendTurn(ctx context.Context, req LiveTurnRequest, sink LiveTurnSink) error
 	StopSession(ctx context.Context, sessionID string) error
 	CloseSession(ctx context.Context, sessionID string) error

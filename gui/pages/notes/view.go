@@ -535,7 +535,7 @@ func renderNoteTreeRow(p design.Palette, s *shell.Shell, st *Page, entry noteEnt
 func renderNotesTopBar(p design.Palette, s *shell.Shell, st *Page, activeEntry noteEntry, activeTab notesTab, activeVersion int64, pendingCount int) {
 	st.mu.Lock()
 	outlineHidden := st.uxLocked().OutlineHidden
-	saveErr, savedSeq, isDirty, saving := st.lastEditError, st.lastSavedSeq, st.editDirty, st.savingInFlight
+	saveErr, savedSeq, isDirty, saving := st.docSave.LastErr, st.docSave.SavedSeq, st.docSave.Dirty(), st.docSave.Saving()
 	st.mu.Unlock()
 	backlinks := st.resolveNoteBacklinks(s, activeEntry.ID, activeEntry.Title)
 

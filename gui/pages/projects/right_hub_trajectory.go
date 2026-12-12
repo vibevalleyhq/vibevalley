@@ -22,7 +22,7 @@ func renderCompanionTrajectoryMinimap(p design.Palette, s *shell.Shell, pg *Page
 		sid = sw.SessionID()
 	}
 	events := append([]protocol.SessionEvent(nil), pg.SessionEvents[sid]...)
-	working := pg.SessionWorking[sid]
+	working := pg.isSessionBusyLocked(sid)
 	pg.mu.Unlock()
 
 	editedFiles := ExtractHudEditedFiles(events)

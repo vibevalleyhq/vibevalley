@@ -52,7 +52,10 @@ func TruncateRunes(s string, limit int) string {
 
 // ClassifyError categorizes a runtime failure message for retry UX.
 func ClassifyError(text string) ErrorKind {
+	low := strings.ToLower(text)
 	switch {
+	case strings.Contains(low, "already has active turn"):
+		return ErrorBusy
 	case reRateLimit.MatchString(text):
 		return ErrorRateLimit
 	case reQuota.MatchString(text):
@@ -63,6 +66,45 @@ func ClassifyError(text string) ErrorKind {
 		return ErrorModel
 	default:
 		return ErrorOther
+	}
+}
+
+// HumanizeRuntimeError splits a raw runtime error into a calm human-readable summary
+// and an optional collapsible raw technical detail (hiding internal module prefixes and UUIDs).
+func HumanizeRuntimeError(kind ErrorKind, raw string, zh bool) (summary, detail string) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return pickLoc(zh, "本轮执行遇到异常", "Runtime error"), ""
+	}
+	low := strings.ToLower(trimmed)
+	if kind == ErrorBusy || strings.Contains(low, "already has active turn") {
+		return pickLoc(
+			zh,
+			"上一轮仍在运行中，请等待完成或停止后再试",
+			"Previous turn is still running. Wait for it to finish or stop it first.",
+		), trimmed
+	}
+	isTechnical := strings.Contains(low, "runtimebridge:") ||
+		strings.Contains(low, "sess_") ||
+		strings.Contains(low, "run_") ||
+		strings.Contains(low, "rpc ") ||
+		strings.Contains(trimmed, "\n") ||
+		strings.Contains(trimmed, "{") ||
+		len([]rune(trimmed)) > 96
+	if !isTechnical {
+		return trimmed, ""
+	}
+	switch kind {
+	case ErrorRateLimit:
+		return pickLoc(zh, "请求过于频繁，请稍后重试", "Too many requests. Retry shortly."), trimmed
+	case ErrorQuota:
+		return pickLoc(zh, "当前模型配额已用尽，请检查供应商配置或切换模型", "Quota reached. Check provider settings or switch model."), trimmed
+	case ErrorNetwork:
+		return pickLoc(zh, "连接中断或超时，请检查网络与代理后重试", "Network interrupted or timed out. Check connection and retry."), trimmed
+	case ErrorModel:
+		return pickLoc(zh, "模型服务返回异常，请稍后重试或切换模型", "Model service returned an error. Retry or switch model."), trimmed
+	default:
+		return pickLoc(zh, "本轮执行中断，可点击重试或展开查看详情", "Turn interrupted. Retry or expand details."), trimmed
 	}
 }
 

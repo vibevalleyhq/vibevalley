@@ -60,7 +60,7 @@ func renderNotesDocWithOutline(
 			st.EditingBlockID = blockID
 			st.editingTableCell = ""
 			st.pendingCaret = -1
-			st.editDirty = false
+			st.docSave.ResetClean(false)
 			st.mu.Unlock()
 			st.emitPresenceAsync(s, activeEntry.ID, blockID, "editing")
 			st.bumpBlock(s, prevEdit, blockID)
@@ -89,7 +89,7 @@ func renderNotesDocWithOutline(
 				st.lastPersistedBlocks = cloneDocBlocksSlice(starter)
 				st.EditingBlockID = starter[1].ID
 				st.pendingCaret = 0
-				st.editDirty = false
+				st.docSave.ResetClean(false)
 				st.mu.Unlock()
 				st.EditDraft.Set("")
 				if activeEntry.ID != "" {
@@ -121,7 +121,7 @@ func renderNotesDocWithOutline(
 			next := append(cloneDocBlocksSlice(st.DocBlocks), newBlk)
 			st.EditingBlockID = newID
 			st.pendingCaret = 0
-			st.editDirty = false
+			st.docSave.ResetClean(false)
 			st.mu.Unlock()
 			st.EditDraft.Set("")
 			_ = afterPtr

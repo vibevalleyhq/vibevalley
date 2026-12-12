@@ -108,7 +108,6 @@ func (pg *Page) saveActiveSessionUILocked(draft string) {
 		SwarmTab:             swarmTab,
 		SwarmSelectedMember:  pg.SwarmSelectedMember,
 		Draft:                draft,
-		QueuedPrompts:        append([]string(nil), pg.QueuedPrompts...),
 		PendingAttachments:   append([]string(nil), pg.PendingAttachments...),
 		PendingAttachNames:   append([]string(nil), pg.PendingAttachNames...),
 		ActiveRuntime:        pg.ActiveRuntime,
@@ -191,7 +190,6 @@ func (pg *Page) restoreSessionUILocked(key, fallbackRuntime string) (string, str
 	}
 	pg.SwarmSelectedMember = ui.SwarmSelectedMember
 
-	pg.QueuedPrompts = append([]string(nil), ui.QueuedPrompts...)
 	pg.PendingAttachments = append([]string(nil), ui.PendingAttachments...)
 	pg.PendingAttachNames = append([]string(nil), ui.PendingAttachNames...)
 	pg.ActiveRuntime = ui.ActiveRuntime
@@ -281,6 +279,7 @@ func (pg *Page) migratePendingSessionUILocked(oldKey, newSessionID string) {
 	if pg.ActiveSessionUIKey == oldKey {
 		pg.ActiveSessionUIKey = newKey
 	}
+	pg.migrateTurnFactsLocked(oldKey, newSessionID)
 }
 
 func repoKnowsWorktreePathLocked(repo *RepoEntry, cleanCwd string) bool {

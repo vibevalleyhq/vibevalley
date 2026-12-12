@@ -128,7 +128,6 @@ type SessionUIState struct {
 	SwarmTab             string
 	SwarmSelectedMember  string
 	Draft                string
-	QueuedPrompts        []string
 	PendingAttachments   []string
 	PendingAttachNames   []string
 	ActiveRuntime        string
@@ -245,7 +244,7 @@ type Page struct {
 	StreamSessionID                                                           string
 	StreamCancel                                                              context.CancelFunc
 	StreamPollInterval                                                        time.Duration
-	SessionWorking                                                            map[string]bool
+	TurnFacts                                                                 map[string]SessionTurnFacts
 	RepoIssues                                                                []protocol.Issue
 	RepoNotes                                                                 []protocol.Note
 	PendingAttachments, PendingAttachNames                                    []string
@@ -273,7 +272,6 @@ type Page struct {
 	AutocompleteDismissed, HistoryRecalled, HistorySavedDraft                 string
 	DraftBySessionID                                                          map[string]string
 	lastDraftSessionKey                                                       string
-	QueuedPrompts                                                             []string
 	HistoryIdx                                                                int
 	ChatExpandedKeys                                                          map[string]bool
 	InteractionChoices                                                        map[string]map[string]bool
@@ -281,7 +279,7 @@ type Page struct {
 	ChatScroll                                                                *myui.ScrollState
 	ComposerFocusedSig                                                        *myui.Signal[bool]
 	lastFeedScrollSession, lastFeedScrollSig                                  string
-	TelemetryOpen, ModelMenuOpen, ModeMenuOpen, ComposerFocused               bool
+	TelemetryOpen                                                             bool
 	RightPaneWidth, SidebarWidth, ChangesListWidth, FilesTreeWidth            *myui.Signal[float32]
 	ModelMenuSig, ModeMenuSig, FilesTreeVisible                               *myui.Signal[bool]
 	TaskHudOpen, TaskHudPinned, SwarmOpen, SwarmBoardReversed, VoiceRecording bool
@@ -354,7 +352,7 @@ func New() *Page {
 		knownBridgeSessions:   make(map[string]bool),
 		StreamTasks:           kitcore.NewTaskGroup(context.Background()),
 		StreamPollInterval:    200 * time.Millisecond,
-		SessionWorking:        make(map[string]bool),
+		TurnFacts:             make(map[string]SessionTurnFacts),
 		SessionEvents:         make(map[string][]protocol.SessionEvent),
 		SessionDerived:        make(map[string]*sessionDerivedSnapshot),
 		SessionEventsLoaded:   make(map[string]bool),

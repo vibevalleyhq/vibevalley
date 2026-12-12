@@ -498,6 +498,20 @@ func convertEventTokens(u oarcore.Usage) (protocol.EventTokens, bool) {
 	return tok, true
 }
 
+// HasActiveTurn reports whether sessionID currently has an active in-flight turn.
+func (b *Bridge) HasActiveTurn(sessionID string) bool {
+	b.liveMu.Lock()
+	ms := b.liveSessions[sessionID]
+	b.liveMu.Unlock()
+	if ms == nil {
+		return false
+	}
+	ms.mu.Lock()
+	active := !ms.disposed && ms.active != nil
+	ms.mu.Unlock()
+	return active
+}
+
 // SendTurn ensures a persistent live session is open, sends the user prompt, and waits
 // until the streaming turn finishes (or ctx is cancelled).
 func (b *Bridge) SendTurn(ctx context.Context, req svcagent.LiveTurnRequest, sink svcagent.LiveTurnSink) error {

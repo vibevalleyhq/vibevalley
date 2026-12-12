@@ -264,7 +264,6 @@ func (pg *Page) switchSelectedChannel(s *shell.Shell, nextID string) {
 	ex.optionsOpen = false
 	ex.searchOpen = false
 	ex.pinsOpen = false
-	ex.emojiPickerOpen = false
 	ex.emojiPickerMsgID = ""
 	if ex.emojiPickerSig != nil {
 		ex.emojiPickerSig.Set(false)
@@ -558,13 +557,12 @@ func (pg *Page) StopChannelSession(s *shell.Shell, sessionID string) error {
 // OpenQuickSwitcher opens or toggles the ⌘J QuickSwitcher modal on /channels.
 func (pg *Page) OpenQuickSwitcher(s *shell.Shell, open bool) {
 	ex := pg.getExtra()
-	pg.extraMu.Lock()
-	ex.quickSwitcherOpen = open
 	if open {
+		pg.extraMu.Lock()
 		ex.quickSwitchQuery.Set("")
 		ex.quickSwitchIdx = 0
+		pg.extraMu.Unlock()
 	}
-	pg.extraMu.Unlock()
 	if ex.quickSwitcherOpenSig != nil {
 		ex.quickSwitcherOpenSig.Set(open)
 	}
@@ -617,16 +615,17 @@ func (pg *Page) OpenChannelPanel(s *shell.Shell, kind ChannelPanelKind, threadRo
 // OpenEmojiPicker opens the EmojiPicker popover anchored to the composer emoji trigger (or message target).
 func (pg *Page) OpenEmojiPicker(s *shell.Shell, msgID protocol.MessageId) {
 	ex := pg.getExtra()
+	sig := ex.emojiPickerSig
+	wasOpen := sig != nil && sig.Peek()
 	pg.extraMu.Lock()
-	if ex.emojiPickerOpen && ex.emojiPickerMsgID == msgID {
-		ex.emojiPickerOpen = false
+	var next bool
+	if wasOpen && ex.emojiPickerMsgID == msgID {
+		next = false
 	} else {
-		ex.emojiPickerOpen = true
+		next = true
 		ex.emojiPickerMsgID = msgID
 		ex.emojiSearchQuery.Set("")
 	}
-	next := ex.emojiPickerOpen
-	sig := ex.emojiPickerSig
 	pg.extraMu.Unlock()
 	if sig != nil {
 		sig.Set(next)

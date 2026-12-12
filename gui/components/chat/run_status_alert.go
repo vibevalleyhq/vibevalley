@@ -16,12 +16,13 @@ var (
 	runAlertCardStyle = style.Of(
 		style.Width(style.Percent(100)),
 		style.MinWidth(0),
-		style.Padding(10, 12, 10, 12),
+		style.Padding(7, 10, 7, 10),
 		style.Gap(6),
-		style.Radius(design.DefaultRadii.LG),
+		style.Radius(design.DefaultRadii.MD),
 		style.BorderWidth(1),
 	)
 	runAlertHeaderRowStyle = style.Of(
+		style.Direction(style.Horizontal),
 		style.Width(style.Percent(100)),
 		style.MinWidth(0),
 		style.Align(style.Center),
@@ -63,6 +64,7 @@ var (
 		style.BorderWidth(1),
 	)
 	subagentHeaderRowStyle = style.Of(
+		style.Direction(style.Horizontal),
 		style.Width(style.Percent(100)),
 		style.MinWidth(0),
 		style.Align(style.Center),
@@ -70,6 +72,7 @@ var (
 		style.Gap(8),
 	)
 	subagentStepRowStyle = style.Of(
+		style.Direction(style.Horizontal),
 		style.Width(style.Percent(100)),
 		style.MinWidth(0),
 		style.Align(style.Stretch),
@@ -130,6 +133,8 @@ type RunStatusAlertProps struct {
 	RetryAfterSec  int
 	RetryAfterSig  *myui.Signal[int]
 	DetailExpanded *myui.Signal[bool]
+	DetailOpen     bool
+	OnToggleDetail func()
 	ShowSettings   bool
 	SettingsLabel  string
 	CanRetry       bool
@@ -140,49 +145,44 @@ type RunStatusAlertProps struct {
 	OnDismiss      func()
 }
 
-func runAlertMeta(kind ErrorKind, zh bool) (badge string, warnTone bool, guidance string) {
+func runAlertMeta(kind ErrorKind, zh bool) (badge string, warnTone bool) {
 	switch kind {
+	case ErrorBusy:
+		return pickLoc(zh, "会话运行中", "Turn Active"), true
 	case ErrorRateLimit:
-		return "429 Rate Limit", true, pickLoc(
-			zh,
-			"请求触发频率限制（429），等待倒计时结束或点击按钮立即重试。",
-			"Rate limited (429). Wait for the countdown or retry now.",
-		)
+		return pickLoc(zh, "请求限流", "Rate Limit"), true
 	case ErrorQuota:
-		return pickLoc(zh, "额度不足", "Quota Limit"), true, pickLoc(
-			zh,
-			"当前模型额度不足或配额已用尽，请前往 Settings 检查 Provider 账单或切换模型。",
-			"Quota or billing limit reached. Open Provider Settings to check key or switch model.",
-		)
+		return pickLoc(zh, "额度不足", "Quota Limit"), true
 	case ErrorNetwork:
-		return pickLoc(zh, "网络异常", "Network"), true, pickLoc(
-			zh,
-			"网络连接中断或超时，请确认网络与代理正常后点击重试。",
-			"Network connection interrupted or timed out. Check network/proxy and retry.",
-		)
+		return pickLoc(zh, "网络异常", "Network"), true
 	case ErrorModel:
-		return pickLoc(zh, "模型错误", "Model Error"), false, pickLoc(
-			zh,
-			"模型返回异常，请检查模型配置或稍后重试。",
-			"The model returned an error. Check provider settings or retry.",
-		)
+		return pickLoc(zh, "模型异常", "Model Error"), false
 	default:
-		return pickLoc(zh, "运行错误", "Runtime Error"), false, ""
+		return pickLoc(zh, "执行中断", "Run Failed"), false
 	}
 }
 
-// RunStatusAlert renders a categorized runtime alert banner with semantic warning/error tone,
-// live 429 countdown badge, collapsible raw error detail, Settings, and Retry actions.
+func isRawEnumErrorBadge(b string) bool {
+	switch strings.ToLower(strings.TrimSpace(b)) {
+	case "", "other", "rate_limit", "quota", "network", "model", "busy":
+		return true
+	default:
+		return false
+	}
+}
+
+// RunStatusAlert renders a calm, left-aligned compact inline alert bar with a 3px semantic left bar,
+// human summary, live 429 countdown chip, collapsible raw technical detail, Settings, and Retry actions.
 // Preserves labels: chat-error-banner-%d, chat-error-retry-%d, chat-error-fix-%d.
 func RunStatusAlert(p design.Palette, props RunStatusAlertProps) myui.Element {
-	defaultBadge, isWarn, guidance := runAlertMeta(props.Kind, props.Zh)
+	defaultBadge, isWarn := runAlertMeta(props.Kind, props.Zh)
 	badge := strings.TrimSpace(props.Badge)
-	if badge == "" {
+	if isRawEnumErrorBadge(badge) {
 		badge = defaultBadge
 	}
-	bg, border, ink, tagTone := p.BadSoft, p.Berry, p.Berry, design.TagToneBad
+	accent := p.Berry
 	if isWarn {
-		bg, border, ink, tagTone = p.WarnSoft, p.Wheat, p.WarnInk, design.TagToneWait
+		accent = p.WarnInk
 	}
 	settingsLabel := strings.TrimSpace(props.SettingsLabel)
 	if settingsLabel == "" {
@@ -193,26 +193,83 @@ func RunStatusAlert(p design.Palette, props RunStatusAlertProps) myui.Element {
 		retryLabel = locales.ChatRetry()
 	}
 
+	summary := strings.TrimSpace(props.Summary)
 	rawDetail := strings.TrimSpace(props.Detail)
-	connInfo := strings.TrimSpace(props.ConnectionInfo)
 	if rawDetail == "" {
-		rawDetail = connInfo
-		connInfo = ""
+		humanSum, autoDetail := HumanizeRuntimeError(props.Kind, summary, props.Zh)
+		summary = humanSum
+		rawDetail = autoDetail
 	}
-	detailOpen := props.DetailExpanded
-	if detailOpen == nil && rawDetail != "" {
-		detailOpen = myui.NewSignal(false)
+	if conn := strings.TrimSpace(props.ConnectionInfo); conn != "" {
+		if rawDetail == "" {
+			rawDetail = conn
+		} else {
+			rawDetail = conn + "\n" + rawDetail
+		}
 	}
+
+	detailSig := props.DetailExpanded
 
 	return myui.Column().
 		Role(myui.RoleAlert).
 		Label(fmt.Sprintf("chat-error-banner-%d", props.Seq)).
-		BaseStyle(runAlertCardStyle, style.Background(bg), style.BorderColor(border)).
+		BaseStyle(runAlertCardStyle, style.Background(p.Side), style.BorderColor(p.Line)).
 		Children(func() {
 			myui.Row().BaseStyle(runAlertHeaderRowStyle).Children(func() {
-				design.TagWithIcon("warn", badge, tagTone, p)
-				renderRunAlertCountdown(p, props, ink, border)
-				design.Text(props.Summary, design.RoleMuted, p, style.TextColor(ink), style.Grow(1), style.MinWidth(0))
+				myui.Box().Style(style.Width(3), style.Height(16), style.Radius(1.5), style.Background(accent), style.NoShrink(true))
+				design.Icon("warn", 13, accent)
+				design.Text(badge, design.RoleMuted, p, style.TextColor(accent), style.FontWeight(design.FontWeightMedium), style.SingleLine(true), style.NoShrink(true))
+				renderRunAlertCountdown(p, props, accent, accent.Alpha(0.35))
+				design.Text(summary, design.RoleMuted, p, style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0))
+
+				if rawDetail != "" && (props.OnToggleDetail != nil || detailSig != nil) {
+					myui.ButtonBase().
+						Label(fmt.Sprintf("chat-error-detail-toggle-%d", props.Seq)).
+						Role(myui.RoleDisclosure).
+						Style(
+							style.Direction(style.Horizontal),
+							style.Align(style.Center),
+							style.Gap(3),
+							style.Height(22),
+							style.PaddingX(6),
+							style.Radius(5),
+							style.Cursor(style.CursorPointer),
+							style.NoShrink(true),
+							style.Hover(style.Background(p.Hover)),
+						).
+						OnClick(func() {
+							if props.OnToggleDetail != nil {
+								props.OnToggleDetail()
+							} else if detailSig != nil {
+								detailSig.Set(!detailSig.Peek())
+							}
+						}).
+						Children(func() {
+							if detailSig != nil {
+								myui.Text(func() string {
+									if detailSig.Get() {
+										return pickLoc(props.Zh, "收起", "Hide")
+									}
+									return pickLoc(props.Zh, "详情", "Details")
+								}).Style(agentCaptionAttrs, style.TextColor(p.Muted))
+								design.IconReactive(func() string {
+									if detailSig.Get() {
+										return "chevronUp"
+									}
+									return "chevronDown"
+								}, 10, func() style.Color { return p.Muted })
+							} else {
+								lbl := pickLoc(props.Zh, "详情", "Details")
+								ic := "chevronDown"
+								if props.DetailOpen {
+									lbl = pickLoc(props.Zh, "收起", "Hide")
+									ic = "chevronUp"
+								}
+								design.Text(lbl, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
+								design.Icon(ic, 10, p.Muted)
+							}
+						})
+				}
 				if props.ShowSettings && props.OnOpenSettings != nil {
 					design.ActionButtonWithIcon("settings", settingsLabel, design.ButtonSecondary, p).
 						Label(fmt.Sprintf("chat-error-fix-%d", props.Seq)).
@@ -232,40 +289,24 @@ func RunStatusAlert(p design.Palette, props RunStatusAlertProps) myui.Element {
 				}
 			})
 
-			if guidance != "" {
-				design.Text(guidance, design.RoleCaption, p, style.TextColor(p.Muted))
-			}
-			if connInfo != "" {
-				design.Text(connInfo, design.RoleCode, p, style.TextColor(p.Muted))
-			}
-			if rawDetail != "" && detailOpen != nil {
-				myui.ButtonBase().
-					Label(fmt.Sprintf("chat-error-detail-toggle-%d", props.Seq)).
-					Role(myui.RoleDisclosure).
-					BaseStyle(runAlertDetailToggleStyle, style.Hover(style.Background(p.Hover))).
-					OnClick(func() { detailOpen.Set(!detailOpen.Peek()) }).
-					Children(func() {
-						design.IconReactive(func() string {
-							if detailOpen.Get() {
-								return "moveDown"
-							}
-							return "next"
-						}, 10, func() style.Color { return p.Muted })
-						myui.Text(func() string {
-							if detailOpen.Get() {
-								return pickLoc(props.Zh, "隐藏错误详情", "Hide error details")
-							}
-							return pickLoc(props.Zh, "查看错误详情", "Show error details")
-						}).Style(agentCaptionAttrs, style.TextColor(p.Muted))
+			if rawDetail != "" {
+				if detailSig != nil {
+					myui.Show(detailSig, func() {
+						myui.Box().
+							Label(fmt.Sprintf("chat-error-detail-%d", props.Seq)).
+							BaseStyle(runAlertDetailBoxStyle, style.Background(p.CodeBg), style.BorderColor(p.Line)).
+							Children(func() {
+								design.Text(rawDetail, design.RoleCode, p, style.TextColor(p.CodeInk), style.FixedLineHeight(16)).Selectable()
+							})
 					})
-				myui.Show(detailOpen, func() {
+				} else if props.DetailOpen {
 					myui.Box().
 						Label(fmt.Sprintf("chat-error-detail-%d", props.Seq)).
 						BaseStyle(runAlertDetailBoxStyle, style.Background(p.CodeBg), style.BorderColor(p.Line)).
 						Children(func() {
 							design.Text(rawDetail, design.RoleCode, p, style.TextColor(p.CodeInk), style.FixedLineHeight(16)).Selectable()
 						})
-				})
+				}
 			}
 		})
 }

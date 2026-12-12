@@ -223,11 +223,7 @@ type Page struct {
 	EditingBlockID                    string
 	EditDraft                         *myui.Signal[string]
 	pendingCaret                      int
-	saveSeq                           uint64
-	lastSavedSeq                      uint64
-	savingInFlight                    bool
-	editDirty                         bool
-	lastEditError                     string
+	docSave                           DocSaveMachine
 	editingTableCell                  string
 	tableCellDraft                    *myui.Signal[string]
 	NextBlockSeq                      int
