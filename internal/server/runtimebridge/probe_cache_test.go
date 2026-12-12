@@ -13,6 +13,13 @@ import (
 func TestRuntimeProbeCacheHitAndMtimeInvalidation(t *testing.T) {
 	ctx := context.Background()
 	home := t.TempDir()
+	codexHome := t.TempDir()
+	t.Setenv("CODEX_HOME", codexHome)
+	cfgPath := filepath.Join(codexHome, "config.toml")
+	if err := os.WriteFile(cfgPath, []byte("model = \"gpt-6-luna\"\n"), 0o644); err != nil {
+		t.Fatalf("write config.toml: %v", err)
+	}
+
 	b, err := OpenBridge(ctx, Options{
 		Home:     home,
 		FakeMode: true,
@@ -63,12 +70,42 @@ func TestRuntimeProbeCacheHitAndMtimeInvalidation(t *testing.T) {
 		t.Fatalf("unexpected cached models: %+v", got.Models)
 	}
 
-	// Mutating binary mtime/size must invalidate the cached entry immediately.
+	// Mutating CODEX_HOME/config.toml must invalidate both diskProbeCache and modelsCache.
+	if err := os.WriteFile(cfgPath, []byte("model = \"gpt-6.3-astra\"\n"), 0o644); err != nil {
+		t.Fatalf("update config.toml: %v", err)
+	}
+	if _, hitCfg := b2.tryCachedRuntimeProbe("codex", protocol.RuntimeSettings{}); hitCfg {
+		t.Fatal("expected CODEX_HOME/config.toml change to invalidate runtime probe cache")
+	}
+	b2.probeMu.RLock()
+	_, hasStaleModels := b2.modelsCache["codex"]
+	b2.probeMu.RUnlock()
+	if hasStaleModels {
+		t.Fatal("expected stale modelsCache[codex] to be evicted on cache miss")
+	}
+
+	// Re-save with updated config.toml, then mutate binary mtime and verify cold-boot skips stale modelsCache.
+	b2.savePersistedRuntimeProbe(ctx, "codex", info)
 	future := time.Now().Add(2 * time.Second)
 	if err := os.Chtimes(binPath, future, future); err != nil {
 		t.Fatalf("Chtimes: %v", err)
 	}
 	if _, hitAfter := b2.tryCachedRuntimeProbe("codex", protocol.RuntimeSettings{}); hitAfter {
 		t.Fatal("expected mtime change to invalidate persisted runtime probe cache")
+	}
+
+	b3, err := OpenBridge(ctx, Options{
+		Home:     home,
+		FakeMode: true,
+	})
+	if err != nil {
+		t.Fatalf("OpenBridge 3: %v", err)
+	}
+	defer func() { _ = b3.Close(ctx) }()
+	b3.probeMu.RLock()
+	_, hydratedStaleModels := b3.modelsCache["codex"]
+	b3.probeMu.RUnlock()
+	if hydratedStaleModels {
+		t.Fatal("expected cold-boot loadPersistedProbeCache NOT to hydrate stale modelsCache after binary upgrade")
 	}
 }

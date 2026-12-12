@@ -75,6 +75,9 @@ type managedLiveSession struct {
 	mu             sync.Mutex
 	active         *activeTurnState
 	disposed       bool
+	appliedModel   *string
+	appliedEffort  *string
+	appliedPerm    protocol.SessionPermissionMode
 	lastTitle      string
 	lastResumeID   *string
 	resumeSynced   bool
@@ -213,14 +216,20 @@ func (b *Bridge) OpenSession(ctx context.Context, req svcagent.LiveSessionOpen) 
 
 func (b *Bridge) getOrOpenManagedSession(ctx context.Context, req svcagent.LiveSessionOpen) (*managedLiveSession, error) {
 	EnsureUserToolPath()
-	b.liveMu.Lock()
-	if existing, ok := b.liveSessions[req.SessionID]; ok && existing != nil && !existing.isDead() {
-		b.liveMu.Unlock()
-		return existing, nil
-	}
-	b.liveMu.Unlock()
-
 	normRT := b.NormalizeRuntimeID(req.RuntimeID)
+	b.liveMu.Lock()
+	existing := b.liveSessions[req.SessionID]
+	b.liveMu.Unlock()
+	if existing != nil && !existing.isDead() {
+		if existing.runtimeID == normRT && existing.reconcileConfig(ctx, req) {
+			return existing, nil
+		}
+		if req.Resume == nil {
+			req.Resume = existing.cachedResumeID()
+		}
+		b.evictIdleSession(existing)
+	}
+
 	rt := b.resolveRuntime(normRT)
 	if rt == nil {
 		return nil, fmt.Errorf("runtimebridge: unknown runtime %q", req.RuntimeID)
@@ -272,10 +281,13 @@ func (b *Bridge) getOrOpenManagedSession(ctx context.Context, req svcagent.LiveS
 	}
 
 	ms := &managedLiveSession{
-		sessionID: req.SessionID,
-		runtimeID: normRT,
-		cwd:       cwd,
-		sess:      sess,
+		sessionID:     req.SessionID,
+		runtimeID:     normRT,
+		cwd:           cwd,
+		sess:          sess,
+		appliedModel:  copyOptString(req.Model),
+		appliedEffort: copyOptString(req.Effort),
+		appliedPerm:   req.PermissionMode,
 	}
 
 	b.liveMu.Lock()
@@ -679,22 +691,6 @@ func (b *Bridge) RespondInteraction(ctx context.Context, sessionID, requestID st
 		dec = oarcore.InteractionDecision{Kind: oarcore.InteractionCancel}
 	}
 	return ms.sess.RespondInteraction(ctx, requestID, dec)
-}
-
-// SetConfig forwards model/effort/permissionMode updates to the live OAR session.
-func (b *Bridge) SetConfig(ctx context.Context, sessionID string, model, effort *string, mode *protocol.SessionPermissionMode) error {
-	b.liveMu.Lock()
-	ms := b.liveSessions[sessionID]
-	b.liveMu.Unlock()
-	if ms == nil || ms.sess == nil {
-		return nil
-	}
-	var pm *oarcore.PermissionMode
-	if mode != nil {
-		v := toOARPermissionMode(*mode)
-		pm = &v
-	}
-	return ms.sess.SetConfig(ctx, model, effort, pm)
 }
 
 // CompactSession requests context compaction on the live OAR session.

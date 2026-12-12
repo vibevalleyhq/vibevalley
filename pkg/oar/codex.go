@@ -51,7 +51,7 @@ var codexLoginCheck = &LoginCheck{
 	Status: CodexLoginStatus,
 }
 
-// CodexPolicy maps PermissionMode to Codex (approvalPolicy, sandbox).
+// CodexPolicy maps PermissionMode to Codex thread/start (approvalPolicy, sandbox).
 func CodexPolicy(mode PermissionMode) (approvalPolicy, sandbox string) {
 	switch mode.Effective() {
 	case PermissionAcceptEdits:
@@ -65,6 +65,31 @@ func CodexPolicy(mode PermissionMode) (approvalPolicy, sandbox string) {
 	}
 }
 
+// CodexTurnPolicy maps PermissionMode to Codex turn/start (approvalPolicy, SandboxPolicy.type).
+func CodexTurnPolicy(mode PermissionMode) (approvalPolicy, sandboxType string) {
+	switch mode.Effective() {
+	case PermissionAcceptEdits:
+		return "untrusted", "workspaceWrite"
+	case PermissionBypass:
+		return "never", "dangerFullAccess"
+	case PermissionPlan:
+		return "never", "readOnly"
+	default:
+		return "untrusted", "readOnly"
+	}
+}
+
+func trimNonEmptyPtr(s *string) *string {
+	if s == nil {
+		return nil
+	}
+	trimmed := strings.TrimSpace(*s)
+	if trimmed == "" {
+		return nil
+	}
+	return &trimmed
+}
+
 // CodexOpenRequest builds the initial `thread/start` or `thread/resume` JSON-RPC method and params.
 func CodexOpenRequest(opts *SessionOptions) (string, json.RawMessage) {
 	approval, sandbox := CodexPolicy(opts.PermissionMode)
@@ -73,8 +98,8 @@ func CodexOpenRequest(opts *SessionOptions) (string, json.RawMessage) {
 		"approvalPolicy": mustMarshalRaw(approval),
 		"sandbox":        mustMarshalRaw(sandbox),
 	}
-	if opts.Model != nil {
-		fields["model"] = mustMarshalRaw(*opts.Model)
+	if m := trimNonEmptyPtr(opts.Model); m != nil {
+		fields["model"] = mustMarshalRaw(*m)
 	}
 	if opts.SystemPrompt != nil {
 		fields["baseInstructions"] = mustMarshalRaw(*opts.SystemPrompt)
@@ -83,8 +108,8 @@ func CodexOpenRequest(opts *SessionOptions) (string, json.RawMessage) {
 		fields["developerInstructions"] = mustMarshalRaw(*opts.AppendSystemPrompt)
 	}
 	cfg := map[string]json.RawMessage{}
-	if opts.Effort != nil {
-		cfg["model_reasoning_effort"] = mustMarshalRaw(*opts.Effort)
+	if eff := trimNonEmptyPtr(opts.Effort); eff != nil {
+		cfg["model_reasoning_effort"] = mustMarshalRaw(*eff)
 	}
 	if len(opts.DisallowedTools) > 0 {
 		cfg["disallowed_tools"] = mustMarshalRaw(opts.DisallowedTools)
@@ -256,7 +281,73 @@ func (r *CodexRuntime) ListModels(ctx context.Context) ([]ModelInfo, error) {
 		}
 		cursor = trimmed
 	}
-	return models, nil
+	var cfgReply struct {
+		Config struct {
+			Model                *string `json:"model"`
+			ModelReasoningEffort *string `json:"model_reasoning_effort"`
+		} `json:"config"`
+	}
+	if cfgRaw, cfgErr := shared.call(ctx, "config/read", struct{}{}); cfgErr == nil {
+		_ = json.Unmarshal(cfgRaw, &cfgReply)
+	}
+	return ApplyCodexConfiguredDefault(models, cfgReply.Config.Model, cfgReply.Config.ModelReasoningEffort), nil
+}
+
+// ApplyCodexConfiguredDefault reconciles Codex's model/list catalog with the user's
+// configured model and reasoning effort from config/read (~/.codex/config.toml).
+func ApplyCodexConfiguredDefault(models []ModelInfo, configuredModel, configuredEffort *string) []ModelInfo {
+	var targetModel string
+	if m := trimNonEmptyPtr(configuredModel); m != nil {
+		targetModel = *m
+	}
+	var targetEffort string
+	if e := trimNonEmptyPtr(configuredEffort); e != nil {
+		targetEffort = *e
+	}
+	if targetModel == "" {
+		if targetEffort != "" {
+			for i := range models {
+				if models[i].IsDefault && (len(models[i].EffortLevels) == 0 || slices.Contains(models[i].EffortLevels, targetEffort)) {
+					eff := targetEffort
+					models[i].DefaultEffort = &eff
+				}
+			}
+		}
+		return models
+	}
+	matchedIdx := -1
+	for i := range models {
+		if models[i].ID == targetModel {
+			matchedIdx = i
+			break
+		}
+	}
+	if matchedIdx < 0 {
+		for i := range models {
+			if strings.EqualFold(models[i].ID, targetModel) {
+				matchedIdx = i
+				break
+			}
+		}
+	}
+	for i := range models {
+		models[i].IsDefault = (i == matchedIdx)
+	}
+	if matchedIdx >= 0 {
+		if targetEffort != "" && (len(models[matchedIdx].EffortLevels) == 0 || slices.Contains(models[matchedIdx].EffortLevels, targetEffort)) {
+			eff := targetEffort
+			models[matchedIdx].DefaultEffort = &eff
+		}
+		return models
+	}
+	custom := NewModelInfo(targetModel, targetModel)
+	custom.IsDefault = true
+	if targetEffort != "" {
+		eff := targetEffort
+		custom.DefaultEffort = &eff
+		custom.EffortLevels = []string{targetEffort}
+	}
+	return append([]ModelInfo{custom}, models...)
 }
 
 func (r *CodexRuntime) Open(ctx context.Context, opts SessionOptions) (Session, error) {
@@ -295,9 +386,10 @@ func (r *CodexRuntime) Open(ctx context.Context, opts SessionOptions) (Session, 
 		return nil, ProtocolError(fmt.Sprintf("codex %s returned no thread id", method))
 	}
 	threadID := opened.Thread.ID
-	if opts.Model != nil && opened.Model != nil && *opts.Model != *opened.Model {
+	reqModel := trimNonEmptyPtr(opts.Model)
+	if reqModel != nil && opened.Model != nil && *reqModel != *opened.Model {
 		shared.proc.KillChild(ctx)
-		return nil, UnsupportedError("model", fmt.Sprintf("codex runs `%s` although `%s` was requested", *opened.Model, *opts.Model))
+		return nil, UnsupportedError("model", fmt.Sprintf("codex runs `%s` although `%s` was requested", *opened.Model, *reqModel))
 	}
 	sc, err := core.OpenSessionCore(codexID, threadID, &opts, opened.Model)
 	if err != nil {
@@ -320,7 +412,8 @@ func (r *CodexRuntime) Open(ctx context.Context, opts SessionOptions) (Session, 
 		approvals:    core.NewPendingTable[codexPendingApproval](),
 		cwd:          opts.Cwd,
 		outputSchema: opts.OutputSchema,
-		effort:       opts.Effort,
+		model:        reqModel,
+		effort:       trimNonEmptyPtr(opts.Effort),
 	}
 	shared.sessionMu.Lock()
 	shared.session = sess

@@ -7,9 +7,11 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/gui/components/chat"
+	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 func (pg *Page) ensureTurnFactsMapLocked() {
@@ -207,6 +209,9 @@ func (pg *Page) execSendPromptRPC(
 	}
 
 	sid := strings.TrimSpace(targetSID)
+	if sid != "" {
+		sid, targetKey = pg.rebindSessionForRuntimeMismatch(s, repo, sid, targetKey)
+	}
 	if sid == "" {
 		sid = pg.openWorkspaceSessionRPC(s, repo, targetKey)
 		if sid == "" {
@@ -319,4 +324,121 @@ func (pg *Page) execStopSessionRPC(s *shell.Shell, sessionID string) {
 	}
 	pg.runTurnEffects(s, targetRepo, sessionID, sessKey, effs, true)
 	pg.bump(s)
+}
+
+// rebindSessionForRuntimeMismatch checks at Send time whether the user selected a different
+// runtime than sid's server-bound runtime. Unused empty tabs are replaced in-place; tabs
+// with existing history remain intact on their original runtime while a fresh tab opens for the new runtime.
+func (pg *Page) rebindSessionForRuntimeMismatch(s *shell.Shell, repo *RepoEntry, sid, targetKey string) (string, string) {
+	if repo == nil || strings.TrimSpace(sid) == "" {
+		return sid, targetKey
+	}
+	pg.mu.Lock()
+	desiredRT := strings.TrimSpace(pg.ActiveRuntime)
+	if targetKey != "" && pg.SessionUI[targetKey] != nil && strings.TrimSpace(pg.SessionUI[targetKey].ActiveRuntime) != "" {
+		desiredRT = strings.TrimSpace(pg.SessionUI[targetKey].ActiveRuntime)
+	}
+	var (
+		boundRT  string
+		oldTabID workspace.TabID
+		foundTab bool
+	)
+	for _, sw := range repo.Layout.Sessions {
+		if sw.SessionID() == sid {
+			boundRT = strings.TrimSpace(sw.Chat.Kind.Runtime)
+			oldTabID = sw.Chat.ID
+			foundTab = true
+			break
+		}
+	}
+	if !foundTab || desiredRT == "" || boundRT == "" || sameRuntimeID(boundRT, desiredRT) {
+		pg.mu.Unlock()
+		return sid, targetKey
+	}
+
+	pg.ensureSessionUIMapLocked()
+	pg.ensureTurnFactsMapLocked()
+
+	desiredModel := pg.ActiveModel
+	desiredEffort := pg.ActiveEffort
+	desiredPerm := pg.ActivePermissionMode
+	desiredAgent := pg.ActiveAgentID
+	if srcUI := pg.SessionUI[targetKey]; srcUI != nil {
+		if srcUI.ActiveModel != "" || desiredModel == "" {
+			desiredModel = srcUI.ActiveModel
+		}
+		if srcUI.ActiveEffort != "" {
+			desiredEffort = srcUI.ActiveEffort
+		}
+		if srcUI.ActivePermissionMode != "" {
+			desiredPerm = srcUI.ActivePermissionMode
+		}
+		if srcUI.ActiveAgentID != "" {
+			desiredAgent = srcUI.ActiveAgentID
+		}
+	}
+
+	inFlightFacts := pg.TurnFacts[targetKey]
+	oldEmpty := len(pg.SessionEvents[sid]) == 0
+	var closeUnusedSID string
+	var tg *kitcore.TaskGroup
+
+	if oldEmpty {
+		repo.Layout.CloseTab(oldTabID)
+		delete(pg.SessionUI, "sess:"+sid)
+		delete(pg.TurnFacts, targetKey)
+		closeUnusedSID = sid
+		if s != nil && s.Bridge != nil {
+			tg = pg.ensureTasksLocked()
+		}
+	} else {
+		if oldUI := pg.SessionUI["sess:"+sid]; oldUI != nil {
+			oldUI.ActiveRuntime = boundRT
+		}
+		cleared := inFlightFacts
+		cleared.InFlight = InFlightNone
+		cleared.InFlightPrompt = nil
+		cleared.InFlightOptID = ""
+		pg.TurnFacts[targetKey] = cleared
+	}
+
+	wt := repo.ActiveWorktree
+	if wt == "" {
+		wt = repo.Path
+	}
+	tCopy := RuntimeDisplayName(pg.Runtimes, desiredRT)
+	repo.Layout.OpenChatSession("", desiredRT, wt, &tCopy)
+	newPendingKey := pg.sessionKeyForRepoSessionLocked(repo, "")
+	pg.ActiveSessionUIKey = newPendingKey
+
+	ui := pg.defaultSessionUILocked(desiredRT)
+	ui.ActiveRuntime = desiredRT
+	ui.UserPickedRuntime = true
+	ui.ActiveAgentID = desiredAgent
+	ui.ActiveModel = desiredModel
+	if desiredEffort != "" {
+		ui.ActiveEffort = desiredEffort
+	}
+	if desiredPerm != "" {
+		ui.ActivePermissionMode = desiredPerm
+	}
+	pg.SessionUI[newPendingKey] = ui
+	pg.TurnFacts[newPendingKey] = SessionTurnFacts{
+		InFlight:       inFlightFacts.InFlight,
+		InFlightPrompt: inFlightFacts.InFlightPrompt,
+		InFlightOptID:  inFlightFacts.InFlightOptID,
+		Queue:          append([]chat.QueuedPrompt(nil), inFlightFacts.Queue...),
+	}
+	pg.mu.Unlock()
+
+	pg.notifySelectSession("")
+	if closeUnusedSID != "" && tg != nil && s != nil && s.Bridge != nil {
+		oldID := closeUnusedSID
+		tg.Go("close-unused-rt-switch-"+oldID, func(_ context.Context) {
+			rpcCtx, cancel := rpcTimeoutCtx()
+			defer cancel()
+			_, _ = s.Bridge.Call(rpcCtx, protocol.EndpointSessionCloseWorkspace.Op(), protocol.SessionCloseWorkspaceInput{Id: oldID})
+		})
+	}
+	return "", newPendingKey
 }

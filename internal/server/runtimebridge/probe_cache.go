@@ -3,8 +3,10 @@ package runtimebridge
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"strings"
 
 	agentprofile "vibevalley.dev/vibevalley/internal/agent/profile"
@@ -21,11 +23,69 @@ type persistedRuntimeProbe struct {
 	BinaryPath      string                 `json:"binaryPath"`
 	ModTimeUnixNano int64                  `json:"modTimeUnixNano"`
 	SizeBytes       int64                  `json:"sizeBytes"`
+	AuxFingerprint  string                 `json:"auxFingerprint,omitempty"`
 	Via             protocol.Via           `json:"via"`
 	Version         *string                `json:"version,omitempty"`
 	Models          []protocol.ModelEntry  `json:"models,omitempty"`
 	Usage           *protocol.AccountUsage `json:"usage,omitempty"`
 	CapturedAtMS    int64                  `json:"capturedAtMs"`
+}
+
+func runtimeProbeAuxFingerprint(norm string) string {
+	switch norm {
+	case "codex":
+		codexHome := strings.TrimSpace(os.Getenv("CODEX_HOME"))
+		if codexHome == "" {
+			if home, err := os.UserHomeDir(); err == nil && home != "" {
+				codexHome = filepath.Join(home, ".codex")
+			}
+		}
+		if codexHome == "" {
+			return ""
+		}
+		return statFilesFingerprint(
+			filepath.Join(codexHome, "config.toml"),
+			filepath.Join(codexHome, "models_cache.json"),
+		)
+	default:
+		return ""
+	}
+}
+
+func statFilesFingerprint(paths ...string) string {
+	var b strings.Builder
+	for i, p := range paths {
+		if i > 0 {
+			b.WriteByte('|')
+		}
+		st, err := os.Stat(p)
+		if err != nil || st.IsDir() {
+			b.WriteString("missing")
+			continue
+		}
+		fmt.Fprintf(&b, "%d:%d", st.ModTime().UnixNano(), st.Size())
+	}
+	return b.String()
+}
+
+func isPersistedProbeFresh(norm string, entry persistedRuntimeProbe, wantBinPath string, nowMS int64) bool {
+	if entry.BinaryPath == "" {
+		return false
+	}
+	if wantBinPath != "" && wantBinPath != entry.BinaryPath {
+		return false
+	}
+	if entry.CapturedAtMS <= 0 || nowMS-entry.CapturedAtMS > probeCacheTTLMS {
+		return false
+	}
+	st, err := os.Stat(entry.BinaryPath)
+	if err != nil || st.IsDir() || st.ModTime().UnixNano() != entry.ModTimeUnixNano || st.Size() != entry.SizeBytes {
+		return false
+	}
+	if aux := runtimeProbeAuxFingerprint(norm); aux != entry.AuxFingerprint {
+		return false
+	}
+	return true
 }
 
 func (b *Bridge) loadPersistedProbeCache(ctx context.Context) {
@@ -40,11 +100,17 @@ func (b *Bridge) loadPersistedProbeCache(ctx context.Context) {
 	if json.Unmarshal([]byte(raw), &cached) != nil || len(cached) == 0 {
 		return
 	}
+	now := b.clock.Now().UnixMilli()
 	b.probeMu.Lock()
 	if b.diskProbeCache == nil {
 		b.diskProbeCache = make(map[string]persistedRuntimeProbe, len(cached))
 	}
 	for id, entry := range cached {
+		if !isPersistedProbeFresh(id, entry, "", now) {
+			delete(b.diskProbeCache, id)
+			delete(b.modelsCache, id)
+			continue
+		}
 		b.diskProbeCache[id] = entry
 		if len(entry.Models) > 0 {
 			b.modelsCache[id] = append([]protocol.ModelEntry(nil), entry.Models...)
@@ -60,18 +126,15 @@ func (b *Bridge) tryCachedRuntimeProbe(norm string, settings protocol.RuntimeSet
 	b.probeMu.RLock()
 	entry, ok := b.diskProbeCache[norm]
 	b.probeMu.RUnlock()
-	if !ok || entry.BinaryPath == "" {
-		return protocol.RuntimeInfo{}, false
-	}
-	if want := strings.TrimSpace(settings.BinPath); want != "" && want != entry.BinaryPath {
+	if !ok {
 		return protocol.RuntimeInfo{}, false
 	}
 	now := b.clock.Now().UnixMilli()
-	if entry.CapturedAtMS <= 0 || now-entry.CapturedAtMS > probeCacheTTLMS {
-		return protocol.RuntimeInfo{}, false
-	}
-	st, err := os.Stat(entry.BinaryPath)
-	if err != nil || st.IsDir() || st.ModTime().UnixNano() != entry.ModTimeUnixNano || st.Size() != entry.SizeBytes {
+	if !isPersistedProbeFresh(norm, entry, strings.TrimSpace(settings.BinPath), now) {
+		b.probeMu.Lock()
+		delete(b.diskProbeCache, norm)
+		delete(b.modelsCache, norm)
+		b.probeMu.Unlock()
 		return protocol.RuntimeInfo{}, false
 	}
 
@@ -127,6 +190,7 @@ func (b *Bridge) savePersistedRuntimeProbe(ctx context.Context, norm string, inf
 		BinaryPath:      binPath,
 		ModTimeUnixNano: st.ModTime().UnixNano(),
 		SizeBytes:       st.Size(),
+		AuxFingerprint:  runtimeProbeAuxFingerprint(norm),
 		Via:             info.Installation.Available.Via,
 		Version:         info.Installation.Available.Version,
 		CapturedAtMS:    info.CheckedAt,

@@ -1,6 +1,7 @@
 package projects
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/pkg/vfs"
 )
 
@@ -452,6 +454,7 @@ func (pg *Page) openWorkspaceSessionRPC(s *shell.Shell, repo *RepoEntry, expecte
 	if len(attachedRepos) == 0 && !repo.IsLogical && repo.Path != "" && repo.Name != "" {
 		attachedRepos = []string{repo.Name}
 	}
+	requestedRT := rt
 	pg.mu.Unlock()
 
 	req := protocol.SessionOpenWorkspaceInput{
@@ -491,9 +494,21 @@ func (pg *Page) openWorkspaceSessionRPC(s *shell.Shell, repo *RepoEntry, expecte
 	}
 
 	pg.mu.Lock()
-	// A different workspace or tab may have become active while the RPC was in flight.
-	if pg.activeSessionKeyLocked() != expectedKey || pg.activeRepoLocked() != repo {
+	// A different workspace, tab, or user-selected runtime may have become active while the RPC was in flight.
+	staleRuntime := pg.UserPickedRuntime && pg.ActiveRuntime != "" && requestedRT != "" && !sameRuntimeID(pg.ActiveRuntime, requestedRT)
+	if pg.activeSessionKeyLocked() != expectedKey || pg.activeRepoLocked() != repo || staleRuntime {
+		var tg *kitcore.TaskGroup
+		if staleRuntime && strings.TrimSpace(openedID) != "" && s != nil && s.Bridge != nil {
+			tg = pg.ensureTasksLocked()
+		}
 		pg.mu.Unlock()
+		if tg != nil {
+			tg.Go("close-stale-open-"+openedID, func(_ context.Context) {
+				rpcCtx, cancel := rpcTimeoutCtx()
+				defer cancel()
+				_, _ = s.Bridge.Call(rpcCtx, protocol.EndpointSessionCloseWorkspace.Op(), protocol.SessionCloseWorkspaceInput{Id: openedID})
+			})
+		}
 		return ""
 	}
 	if strings.TrimSpace(openedID) == "" {
