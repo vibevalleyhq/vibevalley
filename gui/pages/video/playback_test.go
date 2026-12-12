@@ -1,6 +1,7 @@
 package video
 
 import (
+	"image"
 	"testing"
 	"time"
 
@@ -221,6 +222,59 @@ func TestStudioClickPlayAdvancesFramesOnRetainedStage(t *testing.T) {
 	}
 	if snap.CurrentTime <= 0 {
 		t.Fatalf("expected CurrentTime to advance on retained stage after clicking Play, got %v", snap.CurrentTime)
+	}
+}
+
+func TestHoverPreviewGatedDuringPlaybackAndLookaheadWrap(t *testing.T) {
+	st := New()
+	defer st.Close()
+
+	entry := &motionCatalogEntry{
+		ID:           "busy-film",
+		Name:         "Busy Film",
+		Root:         t.TempDir(),
+		FPS:          30,
+		DurationSecs: 10.0,
+	}
+	cachedBM := myui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 16, 9)))
+
+	st.mu.Lock()
+	st.Catalog = []*motionCatalogEntry{entry}
+	st.ActiveProjectID = entry.ID
+	st.Playing = true
+	st.Looping = true
+	st.HasInPoint = true
+	st.InPointSecs = 2.0
+	st.HasOutPoint = true
+	st.OutPointSecs = 4.0
+	st.lastPlayTick = time.Now()
+	st.mu.Unlock()
+
+	if !st.IsPlaybackBusy() {
+		t.Fatal("expected IsPlaybackBusy() == true while Playing")
+	}
+	// Lookahead wraps back to work-area InPoint when crossing OutPoint in loop mode.
+	if got := st.NextPlaybackLookahead(3.99, entry); got != 2.0 {
+		t.Fatalf("NextPlaybackLookahead wrap = %v, want 2.0", got)
+	}
+
+	// Pre-populated hover cache still serves in O(1) during playback, while misses refuse background work.
+	st.hoverThumbMu.Lock()
+	st.hoverThumbCache = map[string]*myui.Bitmap{"busy-film:60": cachedBM}
+	st.hoverThumbInFlight = make(map[string]bool)
+	st.hoverThumbMu.Unlock()
+
+	if got := st.HoverPreviewBitmap(nil, entry, 5.0, myui.Element{}); got != cachedBM {
+		t.Fatal("expected warm hover thumbnail cache hit during playback")
+	}
+	if miss := st.HoverPreviewBitmap(nil, entry, 1.0, myui.Element{}); miss != nil {
+		t.Fatal("expected nil on cold hover thumbnail during active playback")
+	}
+	st.hoverThumbMu.Lock()
+	inFlight := len(st.hoverThumbInFlight)
+	st.hoverThumbMu.Unlock()
+	if inFlight != 0 {
+		t.Fatalf("expected 0 hoverThumbInFlight jobs queued while playing, got %d", inFlight)
 	}
 }
 

@@ -2,7 +2,10 @@
 
 package motion
 
-import "image"
+import (
+	"image"
+	"time"
+)
 
 type platformVideoAsset struct {
 	meta videoMeta
@@ -31,4 +34,8 @@ func startPlatformVideoStream(_ *platformVideoAsset, _ string, _, _, _ int, _ fl
 
 func readPlatformStreamFrame(_ *platformVideoStream, _ int, _ *image.RGBA) bool {
 	return false
+}
+
+func readPlatformStreamFrameTimeout(_ *platformVideoStream, _ int, _ *image.RGBA, _ time.Duration) (bool, bool) {
+	return false, false
 }

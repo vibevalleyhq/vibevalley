@@ -154,10 +154,14 @@ func paintViewportTag(p *myui.Painter, text string, x, y float32, bg, fg style.C
 }
 
 func activeOutlineItems(proj *motionCatalogEntry, tEval float64) []motion.OutlineItem {
-	if proj == nil || proj.Motion == nil {
+	if proj == nil {
 		return nil
 	}
-	return proj.Motion.OutlineAt(tEval)
+	mp := proj.motionProject()
+	if mp == nil {
+		return nil
+	}
+	return mp.OutlineAt(tEval)
 }
 
 func renderStudioViewport(
@@ -358,16 +362,15 @@ func renderStudioViewport(
 					style.Overflow(style.Clip),
 				).
 				Draw(func(painter *myui.Painter, viewport myui.Rect) {
+				drawStart := time.Now()
 				lastContainer = viewport
 				livePlaying, zoomMode, showBoxes, showIDs, showSafe, selectedNodeID, panX, panY, frameW, frameH, outlineW, outlineH := readViewState()
+				liveScrubbing := st.IsScrubbing()
 				var tEval float64
 				if livePlaying {
 					tEval, livePlaying = st.AdvancePlaybackTick(s, proj)
 				} else {
 					tEval, _, _ = st.LivePlayhead()
-				}
-				if livePlaying && !design.MotionDisabled() {
-					painter.AnimationFrame()
 				}
 
 				painter.Fill(viewport, stageBG, 0)
@@ -386,12 +389,36 @@ func renderStudioViewport(
 					painter.Fill(myui.Rect{X: pic.X, Y: pic.Y + 4, W: pic.W, H: pic.H}, shadowCol, radius+2)
 				}
 
+				mp := proj.motionProject()
+
+				hasWindow := s != nil && s.Host != nil && s.Host.MainWindow() != nil
 				painter.Clip(pic, radius, func() {
-					if proj.Motion != nil {
-						proj.Motion.Paint(painter, pic, tEval)
+					if mp != nil {
+						if (livePlaying || liveScrubbing) && hasWindow {
+							lookahead := tEval
+							if livePlaying {
+								lookahead = st.NextPlaybackLookahead(tEval, proj)
+							}
+							var notify func()
+							if liveScrubbing && !livePlaying {
+								notify = func() {
+									if s != nil && s.Host != nil && s.Host.MainWindow() != nil {
+										s.Host.Update(st.RepaintPlayhead)
+									}
+								}
+							}
+							mp.PaintPlayback(painter, pic, tEval, lookahead, notify)
+						} else {
+							mp.Paint(painter, pic, tEval)
+						}
 					}
 				})
 				painter.Border(pic, p.LineStrong, 1, radius)
+
+				st.RecordStageDrawDuration(time.Since(drawStart))
+				if livePlaying && !design.MotionDisabled() {
+					st.SchedulePlaybackRepaint(s, painter, proj)
+				}
 
 				if showSafe {
 					ax, ay := pic.W*0.05, pic.H*0.05

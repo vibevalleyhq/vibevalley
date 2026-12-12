@@ -15,7 +15,6 @@ import (
 
 	"github.com/MoeForge/moejs"
 	"github.com/MoeForge/moejs/engine"
-	"github.com/egoist/mygo/ui"
 )
 
 var nextMotionVMID atomic.Int64
@@ -320,18 +319,7 @@ func installReactiveHostGlobals(rt *moejs.Runtime, absDir string, gpuBox *gpuHos
 		if full != absDir && !strings.HasPrefix(full, rootPrefix) {
 			return moejs.Bool(false), nil
 		}
-		data, err := os.ReadFile(full)
-		if err != nil || len(data) == 0 {
-			return moejs.Bool(false), nil
-		}
-		if family == "" {
-			family = strings.TrimSuffix(filepath.Base(full), filepath.Ext(full))
-		}
-		registerCoreTextFontFile(full)
-		if ui.RegisterFont(data, family) == nil {
-			markFontFamilyRegistered(family)
-		}
-		return moejs.Bool(true), nil
+		return moejs.Bool(registerProjectFontFile(full, family)), nil
 	})
 	_ = rt.SetGlobal("__vvRegisterFont", registerFontFn)
 
@@ -407,22 +395,57 @@ func evalReactiveFrameOnRuntime(ctx context.Context, rt *moejs.Runtime, tSecs fl
 	return &frame, nil
 }
 
+func (p *Project) lookupCachedFrame(tSecs, tol float64, wantOutline bool) *ReactiveFrame {
+	if p == nil {
+		return nil
+	}
+	p.frameCacheMu.Lock()
+	defer p.frameCacheMu.Unlock()
+	var best *ReactiveFrame
+	bestDiff := tol
+	for i := range p.reactiveCache {
+		ent := &p.reactiveCache[i]
+		if ent.frame == nil || (wantOutline && !ent.wantOutline) {
+			continue
+		}
+		if d := math.Abs(ent.t - tSecs); d <= bestDiff {
+			bestDiff = d
+			best = ent.frame
+		}
+	}
+	return best
+}
+
+func (p *Project) storeCachedFrame(tSecs float64, wantOutline bool, frame *ReactiveFrame) {
+	if p == nil || frame == nil || p.closed.Load() {
+		return
+	}
+	p.frameCacheMu.Lock()
+	p.reactiveCache[p.reactiveCacheIdx] = reactiveFrameEntry{
+		t:           tSecs,
+		wantOutline: wantOutline,
+		frame:       frame,
+	}
+	p.reactiveCacheIdx = (p.reactiveCacheIdx + 1) % len(p.reactiveCache)
+	p.frameCacheMu.Unlock()
+}
+
 func (p *Project) evalReactiveFrame(tSecs float64, wantOutlineOpt ...bool) (*ReactiveFrame, error) {
 	if p == nil || p.closed.Load() {
 		return nil, nil
 	}
 	wantOutline := len(wantOutlineOpt) > 0 && wantOutlineOpt[0]
-	p.evalMu.Lock()
-	defer p.evalMu.Unlock()
-	if p.reactiveRT == nil {
-		return nil, nil
+	if cached := p.lookupCachedFrame(tSecs, 1e-5, wantOutline); cached != nil {
+		return cached, nil
 	}
 
-	for i := range p.reactiveCache {
-		ent := &p.reactiveCache[i]
-		if ent.frame != nil && math.Abs(ent.t-tSecs) < 1e-5 && (!wantOutline || ent.wantOutline) {
-			return ent.frame, nil
-		}
+	p.evalMu.Lock()
+	defer p.evalMu.Unlock()
+	if p.closed.Load() || p.reactiveRT == nil {
+		return nil, nil
+	}
+	if cached := p.lookupCachedFrame(tSecs, 1e-5, wantOutline); cached != nil {
+		return cached, nil
 	}
 
 	frame, err := evalReactiveFrameOnRuntime(context.Background(), p.reactiveRT, tSecs, wantOutline)
@@ -430,11 +453,6 @@ func (p *Project) evalReactiveFrame(tSecs float64, wantOutlineOpt ...bool) (*Rea
 		return nil, err
 	}
 	p.captureFrameLayerDefs(frame)
-	p.reactiveCache[p.reactiveCacheIdx] = reactiveFrameEntry{
-		t:           tSecs,
-		wantOutline: wantOutline,
-		frame:       frame,
-	}
-	p.reactiveCacheIdx = (p.reactiveCacheIdx + 1) % len(p.reactiveCache)
+	p.storeCachedFrame(tSecs, wantOutline, frame)
 	return frame, nil
 }

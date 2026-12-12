@@ -129,7 +129,7 @@ func (st *Page) exportFramePNG(s *shell.Shell, proj *motionCatalogEntry, dark bo
 	st.bump(s)
 
 	fps := proj.FPS
-	mproj := proj.Motion
+	mproj := proj.motionProject()
 	st.exportWG.Add(1)
 	tg.Go("video-export-png", func(_ context.Context) {
 		defer st.exportWG.Done()
@@ -218,7 +218,7 @@ func (st *Page) exportVideoMP4(s *shell.Shell, proj *motionCatalogEntry, dark bo
 
 	projName := proj.Name
 	projRoot := proj.Root
-	projMotion := proj.Motion
+	projMotion := proj.motionProject()
 	projScript := proj.Script
 	headless := s == nil || s.Host == nil || s.Host.MainWindow() == nil
 	launched := make(chan struct{})
@@ -362,10 +362,10 @@ func (st *Page) applyVideoAspectPreset(s *shell.Shell, proj *motionCatalogEntry,
 		if isNative4K(preset.Width, preset.Height) {
 			proj.RenderWidth, proj.RenderHeight = preset.Width, preset.Height
 		}
-		if proj.Motion != nil {
-			proj.Motion.Stage.Width = preset.Width
-			proj.Motion.Stage.Height = preset.Height
-			proj.Motion.Stage.FPS = float64(preset.FPS)
+		if mp := proj.motionProject(); mp != nil {
+			mp.Stage.Width = preset.Width
+			mp.Stage.Height = preset.Height
+			mp.Stage.FPS = float64(preset.FPS)
 		}
 	}
 	st.mu.Unlock()
@@ -390,7 +390,7 @@ func renderVideoResolutionButton(p design.Palette, s *shell.Shell, st *Page, pro
 					Style(style.PaddingX(5), style.PaddingY(1), style.Radius(4), style.Background(p.Accent.Alpha(0.16))).
 					Children(func() {
 						badgeText := "4K Preview"
-						if proj.Motion != nil {
+						if proj.motionProject() != nil {
 							badgeText = "4K Direct · TSX"
 						}
 						design.Text(badgeText, design.RoleCode, p, style.FontSize(10), style.TextColor(p.Accent), style.SingleLine(true))
@@ -536,8 +536,13 @@ func (st *Page) evaluateProjectScript(s *shell.Shell, proj *motionCatalogEntry, 
 		st.StatusMessage = err.Error()
 		st.ActivityLogs = append([]motionActivityEntry{{Level: "error", Message: err.Error(), AtSecs: t}}, st.ActivityLogs...)
 	} else {
+		proj.loadMu.Lock()
 		oldMotion = proj.Motion
 		proj.Motion = reloaded
+		proj.loadMu.Unlock()
+		if tm := proj.takeThumbMotion(); tm != nil {
+			tm.Close()
+		}
 		proj.Script = script
 		sum := sha256.Sum256([]byte(script))
 		st.ExportDigest = hex.EncodeToString(sum[:])

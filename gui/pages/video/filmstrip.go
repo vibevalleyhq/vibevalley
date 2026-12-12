@@ -19,7 +19,13 @@ const (
 // ensureFilmstripAsync renders 14 aspect-fitted timeline filmstrip thumbnails in the background
 // once when a project opens in a live desktop window, then repaints the timeline canvas.
 func (st *Page) ensureFilmstripAsync(s *shell.Shell, entry *motionCatalogEntry) {
-	if st == nil || entry == nil || entry.Motion == nil || s == nil || s.Host == nil || s.Host.MainWindow() == nil {
+	if st == nil || entry == nil || s == nil || s.Host == nil || s.Host.MainWindow() == nil {
+		return
+	}
+	entry.loadMu.Lock()
+	hasMotion := entry.Motion != nil || entry.Root != ""
+	entry.loadMu.Unlock()
+	if !hasMotion {
 		return
 	}
 	entry.filmstripMu.Lock()
@@ -31,49 +37,69 @@ func (st *Page) ensureFilmstripAsync(s *shell.Shell, entry *motionCatalogEntry) 
 	entry.filmstripMu.Unlock()
 
 	st.mu.Lock()
+	sem := st.ensurePosterSemLocked()
 	tg := st.ensureExportTasksLocked()
 	st.mu.Unlock()
 
-	mproj := entry.Motion
 	dur := math.Max(0.1, entry.DurationSecs)
 	tg.Go("video-filmstrip", func(ctx context.Context) {
+		var tiles []*myui.Bitmap
+		defer func() {
+			entry.filmstripMu.Lock()
+			if len(tiles) > 0 {
+				entry.filmstripTiles = tiles
+			}
+			entry.filmstripLoading = false
+			entry.filmstripMu.Unlock()
+		}()
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(600 * time.Millisecond):
 		}
-		tiles := make([]*myui.Bitmap, 0, filmstripTileCount)
+		out := make([]*myui.Bitmap, 0, filmstripTileCount)
 		for i := range filmstripTileCount {
-			if ctx.Err() != nil {
-				break
-			}
 			for ctx.Err() == nil {
 				st.mu.Lock()
-				busy := st.Playing || st.scrubbing || (!st.lastPlayTick.IsZero() && time.Since(st.lastPlayTick) < 400*time.Millisecond)
+				stillActive := st.ActiveProjectID == entry.ID
 				st.mu.Unlock()
-				if !busy {
+				if !stillActive {
+					return
+				}
+				if !st.IsPlaybackBusy() {
 					break
 				}
 				select {
 				case <-ctx.Done():
 					return
-				case <-time.After(100 * time.Millisecond):
+				case <-time.After(120 * time.Millisecond):
 				}
 			}
 			if ctx.Err() != nil {
-				break
+				return
 			}
-			t := (float64(i) + 0.5) / float64(filmstripTileCount) * dur
-			rgba, err := mproj.RenderThumb(t, 128, 72)
-			if err != nil || rgba == nil {
-				continue
+			select {
+			case sem <- struct{}{}:
+			case <-ctx.Done():
+				return
 			}
-			tiles = append(tiles, myui.NewBitmap(rgba))
+			mproj := entry.ensureThumbMotion()
+			var rgbaErr error
+			var bm *myui.Bitmap
+			if mproj != nil && !st.IsPlaybackBusy() {
+				t := (float64(i) + 0.5) / float64(filmstripTileCount) * dur
+				rgba, err := mproj.RenderThumb(t, 128, 72)
+				rgbaErr = err
+				if err == nil && rgba != nil {
+					bm = myui.NewBitmap(rgba)
+				}
+			}
+			<-sem
+			if rgbaErr == nil && bm != nil {
+				out = append(out, bm)
+			}
 		}
-		entry.filmstripMu.Lock()
-		entry.filmstripTiles = tiles
-		entry.filmstripLoading = false
-		entry.filmstripMu.Unlock()
+		tiles = out
 		if len(tiles) > 0 && s.Host != nil && s.Host.MainWindow() != nil {
 			s.Host.Update(func() {
 				st.RepaintPlayhead()
@@ -98,9 +124,15 @@ func (st *Page) FilmstripTiles(entry *motionCatalogEntry) []*myui.Bitmap {
 }
 
 // HoverPreviewBitmap returns a cached thumbnail for timeline hover scrubbing at tSecs,
-// queuing an asynchronous GPU thumbnail render on cache miss (bounded to 2 concurrent jobs).
+// queuing an asynchronous thumbnail render on an isolated runtime only while playback is idle.
 func (st *Page) HoverPreviewBitmap(s *shell.Shell, entry *motionCatalogEntry, tSecs float64, repaintEl myui.Element) *myui.Bitmap {
-	if st == nil || entry == nil || entry.Motion == nil {
+	if st == nil || entry == nil {
+		return nil
+	}
+	entry.loadMu.Lock()
+	hasMotion := entry.Motion != nil || entry.Root != ""
+	entry.loadMu.Unlock()
+	if !hasMotion {
 		return nil
 	}
 	dur := math.Max(0.1, entry.DurationSecs)
@@ -119,7 +151,19 @@ func (st *Page) HoverPreviewBitmap(s *shell.Shell, entry *motionCatalogEntry, tS
 		st.hoverThumbMu.Unlock()
 		return bm
 	}
-	if st.hoverThumbInFlight[key] || len(st.hoverThumbInFlight) >= 2 || s == nil || s.Host == nil || s.Host.MainWindow() == nil {
+	st.hoverThumbMu.Unlock()
+
+	// Never launch background RenderStill jobs while playing or scrubbing.
+	if st.IsPlaybackBusy() || s == nil || s.Host == nil || s.Host.MainWindow() == nil {
+		return nil
+	}
+
+	st.hoverThumbMu.Lock()
+	if bm, ok := st.hoverThumbCache[key]; ok {
+		st.hoverThumbMu.Unlock()
+		return bm
+	}
+	if st.hoverThumbInFlight[key] || len(st.hoverThumbInFlight) >= 2 {
 		st.hoverThumbMu.Unlock()
 		return nil
 	}
@@ -127,16 +171,24 @@ func (st *Page) HoverPreviewBitmap(s *shell.Shell, entry *motionCatalogEntry, tS
 	st.hoverThumbMu.Unlock()
 
 	st.mu.Lock()
+	sem := st.ensurePosterSemLocked()
 	tg := st.ensureExportTasksLocked()
 	st.mu.Unlock()
 
 	bucketTime := float64(bucket) / float64(hoverThumbBuckets) * dur
-	mproj := entry.Motion
-	tg.Go("video-hover-thumb", func(_ context.Context) {
-		rgba, err := mproj.RenderThumb(bucketTime, 192, 108)
+	tg.Go("video-hover-thumb", func(ctx context.Context) {
 		var bm *myui.Bitmap
-		if err == nil && rgba != nil {
-			bm = myui.NewBitmap(rgba)
+		select {
+		case sem <- struct{}{}:
+			if ctx.Err() == nil && !st.IsPlaybackBusy() {
+				if mproj := entry.ensureThumbMotion(); mproj != nil && !st.IsPlaybackBusy() {
+					if rgba, err := mproj.RenderThumb(bucketTime, 192, 108); err == nil && rgba != nil {
+						bm = myui.NewBitmap(rgba)
+					}
+				}
+			}
+			<-sem
+		case <-ctx.Done():
 		}
 		st.hoverThumbMu.Lock()
 		delete(st.hoverThumbInFlight, key)

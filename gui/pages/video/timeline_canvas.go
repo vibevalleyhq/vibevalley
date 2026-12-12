@@ -636,7 +636,7 @@ func renderProportionalTimelineCanvas(p design.Palette, props TimelineBarProps) 
 				}
 			})
 			if livePlaying && !design.MotionDisabled() {
-				painter.AnimationFrame()
+				props.schedulePlaybackFrame(painter, max(1, sn.FPS))
 			}
 		}).
 		Children(func() {

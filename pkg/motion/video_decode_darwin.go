@@ -8,6 +8,7 @@ import (
 	"math"
 	"runtime"
 	"sync"
+	"time"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -621,35 +622,74 @@ func copyCVPixelBufferCenterCropRGBA(pb uintptr, dstPix []byte, dstW, dstH int) 
 	return true
 }
 
-func (ps *platformVideoStream) pullNext() (avDecodedFrame, bool) {
+func (ps *platformVideoStream) pullNextTimeout(timeout time.Duration) (avDecodedFrame, bool, bool) {
 	if ps.hasPeek {
 		f := ps.peek
 		ps.peek = avDecodedFrame{}
 		ps.hasPeek = false
-		return f, true
+		return f, true, false
 	}
-	f, ok := <-ps.framesCh
-	return f, ok
+	if timeout <= 0 {
+		f, ok := <-ps.framesCh
+		return f, ok, false
+	}
+	select {
+	case f, ok := <-ps.framesCh:
+		return f, ok, false
+	default:
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case f, ok := <-ps.framesCh:
+		return f, ok, false
+	case <-timer.C:
+		return avDecodedFrame{}, false, true
+	}
 }
 
 func readPlatformStreamFrame(ps *platformVideoStream, targetFrame int, dst *image.RGBA) bool {
+	ok, _ := readPlatformStreamFrameTimeout(ps, targetFrame, dst, 0)
+	return ok
+}
+
+func readPlatformStreamFrameTimeout(ps *platformVideoStream, targetFrame int, dst *image.RGBA, timeout time.Duration) (ok bool, timedOut bool) {
 	if ps == nil || dst == nil {
-		return false
+		return false, false
 	}
 	targetT := float64(targetFrame) / ps.fps
 	tol := 0.48 / ps.fps
+	var deadline time.Time
+	if timeout > 0 {
+		deadline = time.Now().Add(timeout)
+	}
+	remTimeout := func() time.Duration {
+		if timeout <= 0 {
+			return 0
+		}
+		if d := time.Until(deadline); d > 0 {
+			return d
+		}
+		return time.Nanosecond
+	}
 
 	if !ps.hasCur {
-		first, ok := ps.pullNext()
+		first, ok, to := ps.pullNextTimeout(remTimeout())
+		if to {
+			return false, true
+		}
 		if !ok {
-			return false
+			return false, false
 		}
 		ps.cur = first
 		ps.hasCur = true
 	}
 
 	for ps.cur.pts < targetT-tol {
-		next, ok := ps.pullNext()
+		next, ok, to := ps.pullNextTimeout(remTimeout())
+		if to {
+			return false, true
+		}
 		if !ok {
 			break
 		}
@@ -663,9 +703,9 @@ func readPlatformStreamFrame(ps *platformVideoStream, targetFrame int, dst *imag
 	}
 
 	if !ps.hasCur || ps.cur.img == nil || len(ps.cur.img.Pix) != len(dst.Pix) {
-		return false
+		return false, false
 	}
 	copy(dst.Pix, ps.cur.img.Pix)
 	ps.curFrame = targetFrame
-	return true
+	return true, false
 }

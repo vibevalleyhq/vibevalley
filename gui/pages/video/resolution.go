@@ -32,8 +32,8 @@ func bundleStageDims(proj *motionCatalogEntry) (float32, float32) {
 	if proj == nil {
 		return 1920, 1080
 	}
-	if proj.Motion != nil && proj.Motion.Stage.Width > 0 && proj.Motion.Stage.Height > 0 {
-		return float32(proj.Motion.Stage.Width), float32(proj.Motion.Stage.Height)
+	if mp := proj.motionProject(); mp != nil && mp.Stage.Width > 0 && mp.Stage.Height > 0 {
+		return float32(mp.Stage.Width), float32(mp.Stage.Height)
 	}
 	return float32(max(1, proj.Width)), float32(max(1, proj.Height))
 }

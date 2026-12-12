@@ -219,7 +219,12 @@ func (p *Project) paintVideoFrame(painter *ui.Painter, cmd *DrawCmd, scale float
 	full := resolveAssetPath(p.Dir, cmd.ImgSrc)
 	meta := vc.probe(full)
 	reqW, reqH := canonicalVideoReqSize(meta, cmd.DW, cmd.DH)
-	bm := vc.decodeFrame(full, cmd.VideoTime, reqW, reqH)
+	var bm *ui.Bitmap
+	if p.livePaintMode {
+		bm = vc.decodeFrameLive(full, cmd.VideoTime, reqW, reqH)
+	} else {
+		bm = vc.decodeFrame(full, cmd.VideoTime, reqW, reqH)
+	}
 	if bm == nil {
 		return
 	}

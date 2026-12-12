@@ -103,9 +103,19 @@ func (p *Project) paintReactive(painter *ui.Painter, viewport ui.Rect, tSecs flo
 }
 
 func (p *Project) paintReactiveFrame(painter *ui.Painter, viewport ui.Rect, frame *ReactiveFrame, tSecs float64) {
+	p.paintReactiveFrameMode(painter, viewport, frame, tSecs, false)
+}
+
+func (p *Project) paintReactiveFrameMode(painter *ui.Painter, viewport ui.Rect, frame *ReactiveFrame, tSecs float64, live bool) {
 	if frame == nil {
 		return
 	}
+	p.paintMu.Lock()
+	defer p.paintMu.Unlock()
+	prevLive := p.livePaintMode
+	p.livePaintMode = live
+	defer func() { p.livePaintMode = prevLive }()
+
 	p.resetFXCanvasArena()
 
 	sw := float32(nonZero(frame.Width, float64(max(1, p.Stage.Width))))
@@ -114,7 +124,11 @@ func (p *Project) paintReactiveFrame(painter *ui.Painter, viewport ui.Rect, fram
 	if scale <= 0 {
 		scale = 1
 	}
-	p.predecodeReactiveVideos(frame)
+	if live {
+		p.flushPredecodedVideoBitmaps()
+	} else {
+		p.predecodeReactiveVideos(frame)
+	}
 	stageRect := ui.Rect{
 		X: viewport.X + (viewport.W-sw*scale)*0.5,
 		Y: viewport.Y + (viewport.H-sh*scale)*0.5,

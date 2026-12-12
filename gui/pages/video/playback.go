@@ -34,6 +34,101 @@ func (st *Page) StudioPlaybackState() (inStudio, playing bool) {
 	return inStudio, playing
 }
 
+// IsPlaybackBusy reports whether active playback or interactive scrubbing is running
+// (including a 400ms cooldown window) so background thumbnail tasks stay out of the render path.
+func (st *Page) IsPlaybackBusy() bool {
+	if st == nil {
+		return false
+	}
+	st.mu.Lock()
+	busy := st.Playing || st.scrubbing || (!st.lastPlayTick.IsZero() && time.Since(st.lastPlayTick) < 400*time.Millisecond)
+	st.mu.Unlock()
+	return busy
+}
+
+// IsScrubbing reports whether the user is actively dragging the timeline playhead.
+func (st *Page) IsScrubbing() bool {
+	if st == nil {
+		return false
+	}
+	st.mu.Lock()
+	sc := st.scrubbing
+	st.mu.Unlock()
+	return sc
+}
+
+// NextPlaybackLookahead returns the predicted next frame timestamp for background evaluation.
+func (st *Page) NextPlaybackLookahead(tNow float64, proj *motionCatalogEntry) float64 {
+	if st == nil || proj == nil {
+		return tNow
+	}
+	fps := max(1, proj.FPS)
+	st.mu.Lock()
+	rate := st.PlaybackRate
+	if rate <= 0 {
+		rate = 1.0
+	}
+	looping := st.Looping
+	dur := math.Max(0.1, proj.DurationSecs)
+	inSecs, outSecs, hasRange := st.workRangeLocked(dur)
+	st.mu.Unlock()
+
+	next := tNow + rate/float64(fps)
+	if hasRange && looping && next >= outSecs {
+		return inSecs
+	}
+	if next >= dur {
+		if looping {
+			return 0
+		}
+		return dur
+	}
+	return next
+}
+
+// RecordStageDrawDuration records the main-thread duration of the latest Studio stage Draw pass.
+func (st *Page) RecordStageDrawDuration(d time.Duration) {
+	if st == nil {
+		return
+	}
+	st.mu.Lock()
+	st.lastStageDrawDur = d
+	st.mu.Unlock()
+}
+
+// SchedulePlaybackRepaint paces playback repaints at the project's authored FPS and inserts
+// a short idle runloop window whenever a heavy frame exceeds budget so AppKit mouse/keyboard
+// input never starves behind back-to-back display-link ticks.
+func (st *Page) SchedulePlaybackRepaint(s *shell.Shell, painter *myui.Painter, proj *motionCatalogEntry) {
+	if painter == nil {
+		return
+	}
+	if s == nil || s.Host == nil || s.Host.MainWindow() == nil {
+		painter.AnimationFrame()
+		return
+	}
+	targetFPS := 60
+	if proj != nil && proj.FPS > 0 {
+		targetFPS = min(60, max(24, proj.FPS))
+	}
+	var lastDur time.Duration
+	if st != nil {
+		st.mu.Lock()
+		lastDur = st.lastStageDrawDur
+		st.mu.Unlock()
+	}
+	frameBudget := time.Second / time.Duration(targetFPS)
+	if lastDur <= 12*time.Millisecond {
+		painter.AnimationFrameRate(float32(targetFPS))
+		return
+	}
+	delay := max(8*time.Millisecond, frameBudget-lastDur)
+	if lastDur >= 40*time.Millisecond {
+		delay = 12 * time.Millisecond
+	}
+	painter.RepaintAfter(delay)
+}
+
 // AutoFollowTimelineScroll updates the horizontal timeline scroll offset during zoomed playback
 // without triggering a Studio DOM rebuild.
 func (st *Page) AutoFollowTimelineScroll(nextScroll float32) {
@@ -151,20 +246,8 @@ func (st *Page) AdvancePlaybackTick(s *shell.Shell, proj *motionCatalogEntry) (t
 	st.CurrentTime = next
 	tEval = next
 	stillPlaying = st.Playing
-	lookahead := next + dt*rate
-	if lookahead >= dur {
-		if st.Looping {
-			lookahead = 0
-		} else {
-			lookahead = dur
-		}
-	}
-	motionProj := proj.Motion
 	st.mu.Unlock()
 
-	if stillPlaying && motionProj != nil {
-		motionProj.PrefetchFrame(lookahead)
-	}
 	if ended {
 		st.wakeFromBackground(s)
 	}

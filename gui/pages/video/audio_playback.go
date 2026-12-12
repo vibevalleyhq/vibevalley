@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/audio"
+	"vibevalley.dev/vibevalley/pkg/motion"
 )
 
 const (
@@ -126,10 +127,11 @@ func (st *Page) prewarmAudioLocked(proj *motionCatalogEntry, startSecs float64) 
 	if st.audioPlayer != nil || proj == nil {
 		return
 	}
-	if proj.Motion == nil {
+	mp := proj.motionProject()
+	if mp == nil {
 		return
 	}
-	audioPath, clipStart, clipDur := proj.Motion.PrimaryAudioClip()
+	audioPath, clipStart, clipDur := mp.PrimaryAudioClip()
 	if audioPath == "" {
 		return
 	}
@@ -146,6 +148,39 @@ func (st *Page) prewarmAudioLocked(proj *motionCatalogEntry, startSecs float64) 
 	}
 }
 
+func (st *Page) prewarmAudioOffThread(proj *motionCatalogEntry, mp *motion.Project, startSecs float64, gen uint64) {
+	if st == nil || proj == nil || mp == nil {
+		return
+	}
+	audioPath, clipStart, clipDur := mp.PrimaryAudioClip()
+	if audioPath == "" {
+		return
+	}
+	pl, f, err := openFilmAudioPlayer(audioPath)
+	if err != nil {
+		return
+	}
+	st.mu.Lock()
+	if st.ActiveProjectID != proj.ID || st.audioPrewarmGen != gen || st.audioPlayer != nil {
+		st.mu.Unlock()
+		pl.Close()
+		if f != nil {
+			_ = f.Close()
+		}
+		return
+	}
+	st.audioFile, st.audioPlayer = f, pl
+	st.audioClipStart = clipStart
+	st.audioClipDur = clipDur
+	st.applyAudioPlayerSettingsLocked()
+	if st.Playing {
+		st.syncAudioLocked(proj)
+	} else if target, inRange := st.audioTargetSecsLocked(startSecs); inRange && target > 0 {
+		pl.Seek(time.Duration(target * float64(time.Second)))
+	}
+	st.mu.Unlock()
+}
+
 func (st *Page) syncAudioLocked(proj *motionCatalogEntry) {
 	if !st.Playing {
 		if st.audioPlayer != nil {
@@ -155,7 +190,7 @@ func (st *Page) syncAudioLocked(proj *motionCatalogEntry) {
 	}
 	now := time.Now()
 	st.lastPlayTick = now
-	if st.audioPlayer == nil && proj != nil && proj.Motion != nil {
+	if st.audioPlayer == nil && proj != nil && proj.motionProject() != nil {
 		st.prewarmAudioLocked(proj, st.CurrentTime)
 	}
 	if st.audioPlayer == nil {
