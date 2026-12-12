@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -29,6 +30,7 @@ import (
 	svcuser "vibevalley.dev/vibevalley/internal/server/svc/user"
 	svcvoice "vibevalley.dev/vibevalley/internal/server/svc/voice"
 	"vibevalley.dev/vibevalley/internal/store"
+	"vibevalley.dev/vibevalley/pkg/agent/extensions/vivianplugin"
 	"vibevalley.dev/vibevalley/pkg/core"
 )
 
@@ -51,6 +53,7 @@ type App struct {
 	sql           *store.Service
 	store         *serverEnv
 	runtimeBridge *runtimebridge.Bridge
+	plugins       *vivianplugin.Manager
 	remote        *gateway.RemoteManager
 	tasks         *core.TaskGroup
 	ports         gateway.GatewayPorts
@@ -78,6 +81,9 @@ func (a *App) Ports() gateway.GatewayPorts { return a.ports }
 
 // RuntimeBridge returns the integrated OAR / Vivian / Durable / MachineBus bridge.
 func (a *App) RuntimeBridge() *runtimebridge.Bridge { return a.runtimeBridge }
+
+// Plugins returns the Vivian JS/TS plugin manager bound to <home>/plugins and exposed via MCP.
+func (a *App) Plugins() *vivianplugin.Manager { return a.plugins }
 
 // ServeLoopback starts the authenticated 127.0.0.1 HTTP/SSE/MCP listener.
 func (a *App) ServeLoopback(addr string) (*gateway.Listener, error) {
@@ -111,6 +117,9 @@ func (a *App) Close(ctx context.Context) error {
 		}
 		if a.router != nil && a.router.d.connector != nil {
 			a.router.d.connector.Close()
+		}
+		if a.plugins != nil {
+			a.plugins.Close()
 		}
 		if a.runtimeBridge != nil {
 			_ = a.runtimeBridge.Close(ctx)
@@ -397,6 +406,9 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		agent:     agentSvc,
 	}
 
+	pluginMgr := vivianplugin.NewManager(nil, []string{filepath.Join(cfg.Home, "plugins")}, vivianplugin.HostConfig{})
+	pluginMgr.Reload(ctx)
+
 	mcpSvc := NewMcpService(McpDeps{
 		Version:  cfg.Version,
 		Issues:   svcs.issue,
@@ -404,6 +416,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		Notes:    svcs.note,
 		Agents:   svcs.agent,
 		Setting:  svcs.setting,
+		Plugins:  pluginMgr,
 	})
 
 	projector := newProjector(store, svcs)
@@ -448,6 +461,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		sql:           sqlSvc,
 		store:         store,
 		runtimeBridge: rtBridge,
+		plugins:       pluginMgr,
 		remote:        remoteMgr,
 		tasks:         tasks,
 		ports:         ports,

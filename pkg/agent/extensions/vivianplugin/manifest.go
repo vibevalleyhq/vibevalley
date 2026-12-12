@@ -77,6 +77,7 @@ type Manifest struct {
 	Name         string       `json:"name"`
 	Version      string       `json:"version,omitempty"`
 	Description  string       `json:"description,omitempty"`
+	Recall       string       `json:"recall,omitempty"`
 	Entry        string       `json:"entry,omitempty"`
 	Capabilities []Capability `json:"capabilities,omitempty"`
 	TimeoutMS    int          `json:"timeoutMs,omitempty"`

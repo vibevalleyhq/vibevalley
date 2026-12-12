@@ -178,3 +178,79 @@ func (m *Manager) FormatSummary() string {
 	}
 	return strings.Join(parts, ", ")
 }
+
+const (
+	defaultRosterMaxEntries = 16
+	defaultRosterMaxChars   = 8000
+	defaultRosterRecallCap  = 300
+)
+
+// FormatRoster renders a compact, bounded capability roster for system prompts
+// (plugin namespace, recall hint, tool names, and slash commands — zero schemas).
+func (m *Manager) FormatRoster(maxEntries, maxChars int) string {
+	if m == nil {
+		return ""
+	}
+	plugins := m.Plugins()
+	if len(plugins) == 0 {
+		return ""
+	}
+	if maxEntries <= 0 {
+		maxEntries = defaultRosterMaxEntries
+	}
+	if maxChars <= 0 {
+		maxChars = defaultRosterMaxChars
+	}
+
+	var b strings.Builder
+	b.WriteString("Available Vivian plugins (inspect schemas via vv_list_tools before calling vv_call_tool):\n")
+	included := 0
+	for _, p := range plugins {
+		if included >= maxEntries {
+			break
+		}
+		recall := collapseWhitespace(p.manifest.Recall)
+		if recall == "" {
+			recall = collapseWhitespace(p.manifest.Description)
+		}
+		if len(recall) > defaultRosterRecallCap {
+			recall = strings.TrimSpace(recall[:defaultRosterRecallCap-3]) + "..."
+		}
+
+		toolNames := make([]string, 0, len(p.tools))
+		for _, rec := range p.tools {
+			toolNames = append(toolNames, rec.spec.Name)
+		}
+		cmdNames := make([]string, 0, len(p.commands))
+		for _, rec := range p.commands {
+			cmdNames = append(cmdNames, "/"+rec.name)
+		}
+
+		var line strings.Builder
+		fmt.Fprintf(&line, "- namespace `plugin:%s`", p.manifest.Name)
+		if len(toolNames) > 0 {
+			fmt.Fprintf(&line, " tools=[%s]", strings.Join(toolNames, ", "))
+		}
+		if len(cmdNames) > 0 {
+			fmt.Fprintf(&line, " commands=[%s]", strings.Join(cmdNames, ", "))
+		}
+		if recall != "" {
+			fmt.Fprintf(&line, ": %s", recall)
+		}
+		line.WriteByte('\n')
+
+		if b.Len()+line.Len() > maxChars {
+			break
+		}
+		b.WriteString(line.String())
+		included++
+	}
+	if included < len(plugins) {
+		fmt.Fprintf(&b, "... (%d more plugins available via vv_list_tools)\n", len(plugins)-included)
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+func collapseWhitespace(s string) string {
+	return strings.Join(strings.Fields(strings.TrimSpace(s)), " ")
+}
