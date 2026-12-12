@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -74,13 +75,63 @@ func (pg *Page) renderMaterializedBodyEditor(
 	ext := ensureBoardExtLocked(ex)
 	blocks := append([]protocol.DocBlock(nil), ext.bodyDocBlocks[bodyID]...)
 	sugs := append([]protocol.Suggestion(nil), ext.bodySuggestions[bodyID]...)
+	comments := append([]protocol.NoteCommentThread(nil), ext.bodyComments[bodyID]...)
+	rawPeers := append([]protocol.NotePresence(nil), ext.bodyPresences[bodyID]...)
+	railOpen := ext.bodyCommentRailOpen
+	railTab := ext.bodyCommentRailTab
+	activeCommentID := ext.bodyActiveCommentID
+	var draftCopy *blockeditor.PendingCommentDraft
+	if ext.bodyCommentDraft != nil {
+		cp := *ext.bodyCommentDraft
+		draftCopy = &cp
+	}
+	draftSig := ext.bodyCommentDraftSig
+	replySig := ext.bodyCommentReplySig
+	boundsReg := ext.bodyBlockBounds
+	var initialCaret *int
+	if ext.bodyPendingCaret >= 0 {
+		c := ext.bodyPendingCaret
+		ext.bodyPendingCaret = -1
+		initialCaret = &c
+	}
 	editID := ext.bodyEditBlockID
 	editDraft := ext.bodyEditDraft
 	selMap := make(map[string]bool, len(ext.bodySelectedIDs))
 	maps.Copy(selMap, ext.bodySelectedIDs)
 	pg.extraMu.Unlock()
 
+	var peers []blockeditor.BlockPresence
+	for _, pr := range rawPeers {
+		if pr.ID == "" {
+			continue
+		}
+		bid := ""
+		if pr.NodeId != nil {
+			bid = *pr.NodeId
+		}
+		colHex := ""
+		if pr.Color != nil {
+			colHex = *pr.Color
+		}
+		peers = append(peers, blockeditor.BlockPresence{
+			BlockID:   bid,
+			ActorID:   pr.ID,
+			Name:      pr.Name,
+			IsAgent:   strings.HasPrefix(pr.ID, "agent"),
+			ColorHex:  colHex,
+			Offset:    pr.Offset,
+			EndOffset: pr.EndOffset,
+		})
+	}
+	openComments := 0
+	for _, th := range comments {
+		if th.Status == protocol.NoteCommentStatusOpen {
+			openComments++
+		}
+	}
+
 	myui.Column().Label("issue-body-block-editor").Style(style.Gap(10), style.Width(style.Percent(100))).Children(func() {
+		pg.renderBodyCollabToolbar(s, p, ex, openComments, len(sugs), railOpen, peers)
 		if len(sugs) > 0 {
 			pg.renderBodySuggestionsBanner(s, p, iss, sugs)
 		}
@@ -111,8 +162,14 @@ func (pg *Page) renderMaterializedBodyEditor(
 			Embedded:         true,
 			EditingBlockID:   editID,
 			EditDraft:        editDraft,
+			InitialCaret:     initialCaret,
 			SelectedBlockIDs: selMap,
 			Issues:           issuesList,
+			Presences:        peers,
+			Comments:         comments,
+			ActiveCommentID:  activeCommentID,
+			Suggestions:      sugs,
+			BlockBounds:      boundsReg,
 			RenderBaseEmbed: func(noteID, _ string) bool {
 				pg.renderIssueAcceptanceCard(s, p, ex, iss, protocol.NoteId(noteID))
 				return true
@@ -121,6 +178,15 @@ func (pg *Page) renderMaterializedBodyEditor(
 				pg.extraMu.Lock()
 				ext := ensureBoardExtLocked(ex)
 				ext.bodyEditBlockID = blockID
+				pg.extraMu.Unlock()
+				editDraft.Set(initialText)
+				ex.bumpModalMeta(s)
+			},
+			OnStartEditAt: func(blockID, initialText string, caretOffset int) {
+				pg.extraMu.Lock()
+				ext := ensureBoardExtLocked(ex)
+				ext.bodyEditBlockID = blockID
+				ext.bodyPendingCaret = caretOffset
 				pg.extraMu.Unlock()
 				editDraft.Set(initialText)
 				ex.bumpModalMeta(s)
@@ -173,6 +239,51 @@ func (pg *Page) renderMaterializedBodyEditor(
 				next := blockeditor.ApplyDropEdge(blocks, draggedID, targetID, edge)
 				_ = pg.SaveIssueBodyBlocks(s, bodyID, next)
 			},
+			OnSplitBlock: func(blockID, beforeText, afterText string) {
+				next, newID := splitBlockInTree(blocks, blockID, beforeText, afterText)
+				pg.extraMu.Lock()
+				ext := ensureBoardExtLocked(ex)
+				ext.bodyEditBlockID = newID
+				ext.bodyPendingCaret = 0
+				pg.extraMu.Unlock()
+				editDraft.Set(afterText)
+				_ = pg.SaveIssueBodyBlocks(s, bodyID, next)
+			},
+			OnMergeBackward: func(blockID, currentText string) bool {
+				next, prevID, caret, ok := mergeBackwardInTree(blocks, blockID, currentText)
+				if !ok {
+					return false
+				}
+				pg.extraMu.Lock()
+				ext := ensureBoardExtLocked(ex)
+				ext.bodyEditBlockID = prevID
+				ext.bodyPendingCaret = caret
+				pg.extraMu.Unlock()
+				_ = pg.SaveIssueBodyBlocks(s, bodyID, next)
+				return true
+			},
+			OnTableMutate: func(blockID, op string, a, b int32, text *string) {
+				next := mutateTableInTree(blocks, blockID, op, a, b, text)
+				_ = pg.SaveIssueBodyBlocks(s, bodyID, next)
+			},
+			OnAddComment: func(blockID string, startOffset, endOffset uint32, quote string) {
+				pg.beginBodyCommentDraft(s, ex, blockID, startOffset, endOffset, quote)
+			},
+			OnSelectComment: func(commentID string) {
+				pg.extraMu.Lock()
+				ext := ensureBoardExtLocked(ex)
+				ext.bodyActiveCommentID = commentID
+				ext.bodyCommentRailOpen = true
+				ext.bodyCommentRailTab = blockeditor.CommentRailTabComments
+				pg.extraMu.Unlock()
+				ex.bumpModalMeta(s)
+			},
+			OnAcceptSuggestion: func(sugID string) {
+				_ = pg.AcceptBodySuggestion(s, iss, protocol.SuggestionId(sugID))
+			},
+			OnRejectSuggestion: func(sugID string) {
+				_ = pg.RejectBodySuggestion(s, bodyID, protocol.SuggestionId(sugID))
+			},
 			OnNavigateNote: func(targetNoteID string) {
 				if targetNoteID != "" {
 					pg.SetSelectedIssue("")
@@ -206,8 +317,64 @@ func (pg *Page) renderMaterializedBodyEditor(
 				ex.bumpModalMeta(s)
 			},
 		}
-		if len(blocks) > 0 {
-			blockeditor.RenderBlockTree(p, ctx)
+		if len(blocks) > 0 || railOpen {
+			myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Gap(16), style.Align(style.Start)).Children(func() {
+				myui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+					if len(blocks) > 0 {
+						blockeditor.RenderBlockTree(p, ctx)
+					}
+				})
+				if railOpen {
+					blockeditor.CommentRail(p, blockeditor.CommentRailProps{
+						ActiveTab:       railTab,
+						Width:           260,
+						Peers:           peers,
+						Comments:        comments,
+						ActiveCommentID: activeCommentID,
+						Draft:           draftCopy,
+						DraftText:       draftSig,
+						ReplyText:       replySig,
+						Suggestions:     sugs,
+						NowMs:           time.Now().UnixMilli(),
+						OnTabChange: func(next blockeditor.CommentRailTab) {
+							pg.extraMu.Lock()
+							ensureBoardExtLocked(ex).bodyCommentRailTab = next
+							pg.extraMu.Unlock()
+							ex.bumpModalMeta(s)
+						},
+						OnSubmitDraft: func(draft blockeditor.PendingCommentDraft, body string) {
+							pg.submitBodyCommentDraft(s, ex, bodyID, draft, body)
+						},
+						OnCancelDraft: func() {
+							pg.extraMu.Lock()
+							ensureBoardExtLocked(ex).bodyCommentDraft = nil
+							pg.extraMu.Unlock()
+							ex.bumpModalMeta(s)
+						},
+						OnSelectComment: func(cid string) {
+							pg.extraMu.Lock()
+							ensureBoardExtLocked(ex).bodyActiveCommentID = cid
+							pg.extraMu.Unlock()
+							ex.bumpModalMeta(s)
+						},
+						OnReplyComment: func(cid, body string) {
+							pg.replyBodyComment(s, ex, bodyID, cid, body)
+						},
+						OnResolveComment: func(cid string, resolved bool) {
+							pg.resolveBodyComment(s, ex, bodyID, cid, resolved)
+						},
+						OnDeleteComment: func(cid string) {
+							pg.deleteBodyComment(s, ex, bodyID, cid)
+						},
+						OnAcceptSuggestion: func(sugID string) {
+							_ = pg.AcceptBodySuggestion(s, iss, protocol.SuggestionId(sugID))
+						},
+						OnRejectSuggestion: func(sugID string) {
+							_ = pg.RejectBodySuggestion(s, bodyID, protocol.SuggestionId(sugID))
+						},
+					})
+				}
+			})
 		}
 	})
 }
@@ -275,9 +442,9 @@ func (pg *Page) renderUnmaterializedBodyEditor(
 					style.Radius(design.DefaultRadii.MD),
 					style.Background(p.Side),
 				).Children(func() {
-					rich.RenderMarkdown(p, rich.VvMarkdownProps{
+					rich.VvMarkdown(p, rich.VvMarkdownProps{
 						Source:    previewBody,
-						Width:     560,
+						Size:      rich.MarkdownSizeDoc,
 						Cache:     s.Env.LayoutCache,
 						Highlight: widgets.ShikiHighlight,
 						OnLinkPress: func(ev rich.VvLinkPressEvent) {

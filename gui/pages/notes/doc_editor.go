@@ -25,7 +25,13 @@ func (st *Page) handleBlockDraftChange(s *shell.Shell, noteID, blockID, val stri
 	st.updateLocalBlockDraftAndScheduleSave(s, noteID, blockID, val)
 
 	slashQ, _, slashOpen := filterNotesSlashCommands(s, val)
-	wikiQ, _, wikiOpen := bizblock.DetectWikilinkTrigger(val)
+	st.mu.Lock()
+	caretPos := st.uxLocked().CaretOffsetByBlock[blockID]
+	st.mu.Unlock()
+	if caretPos <= 0 || caretPos > utf8.RuneCountInString(val) {
+		caretPos = utf8.RuneCountInString(val)
+	}
+	wikiQ, _, _, wikiOpen := bizblock.DetectWikilinkTriggerAtCaret(val, caretPos)
 	mentionOpenNext := strings.HasSuffix(val, "@")
 
 	st.mu.Lock()

@@ -485,6 +485,9 @@ func (st *Page) fetchNoteDetailAndContent(s *shell.Shell, entry noteEntry) {
 		}
 		st.mu.Unlock()
 	}
+
+	// 3. note.comment.list + note.presence.list + note.suggestion.list
+	st.fetchNoteCollabData(s, entry.ID)
 }
 
 func (st *Page) applyDocOpsRPC(s *shell.Shell, noteID string, ops []protocol.DocMutationOp, summary string) error {

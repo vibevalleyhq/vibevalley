@@ -27,11 +27,14 @@ func RenderBlockTree(p design.Palette, ctx *DocContext) {
 	if ctx.ReadHitTargets == nil {
 		ctx.ReadHitTargets = NewReadBlockHitRegistry()
 	}
+	if ctx.BlockBounds == nil {
+		ctx.BlockBounds = NewBlockBoundsRegistry()
+	}
 	root := myui.Column().
 		Label("blockeditor-tree").
 		Style(
 			style.Width(style.Percent(100)),
-			style.Gap(4),
+			style.Gap(2),
 		)
 	root = AttachSelectableTree(root, ctx.ReadHitTargets, ctx.ReadOnly)
 	if !ctx.ReadOnly {
@@ -103,9 +106,10 @@ func RenderBlockList(p design.Palette, ctx *DocContext, blocks []protocol.DocBlo
 	myui.Column().
 		Style(
 			style.Width(style.Percent(100)),
-			style.Gap(2),
+			style.Gap(0),
 		).
 		Children(func() {
+			var prevBlk *protocol.DocBlock
 			for i := range blocks {
 				blk := blocks[i]
 				if depth == 0 && echoID != "" && blk.ID == echoID {
@@ -115,7 +119,16 @@ func RenderBlockList(p design.Palette, ctx *DocContext, blocks []protocol.DocBlo
 				if i < len(ordinals) {
 					ord = ordinals[i]
 				}
-				renderBlockNode(p, ctx, blk, depth, ord)
+				topGap := ComputeContextualBlockGap(prevBlk, blk, ctx.Compact)
+				if topGap > 0 {
+					myui.Box().Style(style.Width(style.Percent(100)), style.MarginTop(topGap)).Children(func() {
+						renderBlockNode(p, ctx, blk, depth, ord)
+					})
+				} else {
+					renderBlockNode(p, ctx, blk, depth, ord)
+				}
+				prevCopy := blk
+				prevBlk = &prevCopy
 			}
 		})
 }
@@ -126,6 +139,70 @@ func RenderSingleBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock,
 		return
 	}
 	renderBlockNode(p, ctx, blk, 0, ordinal)
+}
+
+func isListBlockKind(k protocol.BlockKindType) bool {
+	return k == protocol.BlockKindTypeBulleted || k == protocol.BlockKindTypeNumbered || k == protocol.BlockKindTypeTodo
+}
+
+func isHeavyContainerKind(k protocol.BlockKindType) bool {
+	switch k {
+	case protocol.BlockKindTypeCallout, protocol.BlockKindTypeQuote, protocol.BlockKindTypeCode,
+		protocol.BlockKindTypeTable, protocol.BlockKindTypeColumns, protocol.BlockKindTypeChart,
+		protocol.BlockKindTypeDiagram, protocol.BlockKindTypeMath, protocol.BlockKindTypeEmbed,
+		protocol.BlockKindTypeMedia, protocol.BlockKindTypeWidget, protocol.BlockKindTypePreview,
+		protocol.BlockKindTypeBaseEmbed, protocol.BlockKindTypeCompare, protocol.BlockKindTypeKpi:
+		return true
+	default:
+		return false
+	}
+}
+
+// ComputeContextualBlockGap returns the editorial vertical top gap between prev and cur blocks
+// ("tight inside list clusters, generous before headings & around heavy containers, zero on first block").
+func ComputeContextualBlockGap(prev *protocol.DocBlock, cur protocol.DocBlock, compact bool) float32 {
+	if prev == nil {
+		return 0
+	}
+	scale := float32(1.0)
+	if compact {
+		scale = 0.65
+	}
+	prevType := prev.Kind.Type
+	curType := cur.Kind.Type
+
+	if curType == protocol.BlockKindTypeHeading {
+		if prevType == protocol.BlockKindTypeHeading {
+			return 4 * scale
+		}
+		lvl := uint8(2)
+		if cur.Kind.Heading != nil && cur.Kind.Heading.Level >= 1 && cur.Kind.Heading.Level <= 6 {
+			lvl = cur.Kind.Heading.Level
+		}
+		switch lvl {
+		case 1:
+			return 20 * scale
+		case 2:
+			return 18 * scale
+		case 3:
+			return 13 * scale
+		default:
+			return 9 * scale
+		}
+	}
+	if prevType == protocol.BlockKindTypeHeading {
+		return 3 * scale
+	}
+	if isListBlockKind(prevType) && isListBlockKind(curType) {
+		return 1 * scale
+	}
+	if isHeavyContainerKind(curType) || isHeavyContainerKind(prevType) {
+		return 10 * scale
+	}
+	if isListBlockKind(prevType) != isListBlockKind(curType) {
+		return 8 * scale
+	}
+	return 7 * scale
 }
 
 func renderBlockNode(p design.Palette, ctx *DocContext, blk protocol.DocBlock, depth int, ordinal uint32) {
@@ -141,13 +218,17 @@ func renderBlockNode(p design.Palette, ctx *DocContext, blk protocol.DocBlock, d
 			blk.Kind.Type != protocol.BlockKindTypeColumns &&
 			blk.Kind.Type != protocol.BlockKindTypeColumn &&
 			blk.Kind.Type != protocol.BlockKindTypeToggle {
+			childAttrs := []style.Attr{
+				style.Width(style.Percent(100)),
+				style.PaddingLeft(22),
+				style.PaddingTop(2),
+			}
+			if isListBlockKind(blk.Kind.Type) || depth >= 1 {
+				childAttrs = append(childAttrs, style.MarginLeft(6), style.PaddingLeft(16), style.BorderWidth(0, 0, 0, 1), style.BorderColor(p.Line))
+			}
 			myui.Box().
 				Label("block-children-"+blk.ID).
-				Style(
-					style.Width(style.Percent(100)),
-					style.PaddingLeft(24),
-					style.PaddingTop(2),
-				).
+				Style(childAttrs...).
 				Children(func() {
 					RenderBlockList(p, ctx, *blk.Children, depth+1, "")
 				})
@@ -163,6 +244,8 @@ func BlockFrame(p design.Palette, ctx *DocContext, blk protocol.DocBlock, depth 
 	selected := ctx.isSelected(blk.ID)
 	editing := ctx.isEditing(blk.ID)
 	presences := ctx.presencesFor(blk.ID)
+	openComments := ctx.openCommentsFor(blk.ID)
+	openSuggestions := ctx.openSuggestionsFor(blk.ID)
 	isDropTarget := ctx.DropTargetID != "" && ctx.DropTargetID == blk.ID
 	dropEdge := ctx.DropTargetEdge
 	floatingGutter := ctx.Embedded
@@ -182,6 +265,9 @@ func BlockFrame(p design.Palette, ctx *DocContext, blk protocol.DocBlock, depth 
 			style.Background(rowBg),
 			style.PaddingY(2),
 		)
+	if ctx.BlockBounds != nil {
+		ctx.BlockBounds.Register(blk.ID, outer)
+	}
 	if ctx.BuildContextMenu != nil {
 		txt, _ := blk.Kind.PrimaryText()
 		ctx.BuildContextMenu(outer, blk, txt)
@@ -198,6 +284,51 @@ func BlockFrame(p design.Palette, ctx *DocContext, blk protocol.DocBlock, depth 
 
 		if len(presences) > 0 {
 			BlockDocPresenceOverlay(p, blk.ID, presences)
+		}
+
+		if len(openComments) > 0 && !ctx.Compact {
+			firstCid := string(openComments[0].ID)
+			activeHere := false
+			for _, c := range openComments {
+				if string(c.ID) == ctx.ActiveCommentID {
+					activeHere = true
+					firstCid = string(c.ID)
+					break
+				}
+			}
+			pillBg := p.WarnSoft
+			pillBorder := p.Wheat.Alpha(0.45)
+			if activeHere {
+				pillBg = p.Wheat.Alpha(0.28)
+				pillBorder = p.Accent
+			}
+			myui.ButtonBase().
+				Label("block-comment-badge-"+blk.ID).
+				Style(
+					style.Position(style.Absolute),
+					style.Right(-34),
+					style.Top(gutterTopOffset(blk)),
+					style.ZIndex(5),
+					style.Direction(style.Horizontal),
+					style.Height(20),
+					style.PaddingX(5),
+					style.Gap(3),
+					style.Align(style.Center),
+					style.Radius(design.DefaultRadii.Full),
+					style.Background(pillBg),
+					style.BorderWidth(1),
+					style.BorderColor(pillBorder),
+					style.Cursor(style.CursorPointer),
+				).
+				OnClick(func() {
+					if ctx.OnSelectComment != nil {
+						ctx.OnSelectComment(firstCid)
+					}
+				}).
+				Children(func() {
+					design.Icon("chat", 10, p.WarnInk)
+					design.Text(fmt.Sprintf("%d", len(openComments)), design.RoleCaption, p, style.TextColor(p.WarnInk), style.FontFeatures("tnum"))
+				})
 		}
 
 		myui.Row().
@@ -227,6 +358,12 @@ func BlockFrame(p design.Palette, ctx *DocContext, blk protocol.DocBlock, depth 
 				contentCol.Children(func() {
 					if body != nil {
 						body()
+					}
+					if len(openSuggestions) > 0 {
+						curText, _ := blk.Kind.PrimaryText()
+						for _, sg := range openSuggestions {
+							RenderBlockSuggestionInlineDiff(p, ctx, curText, sg)
+						}
 					}
 				})
 

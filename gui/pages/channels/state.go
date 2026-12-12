@@ -4,12 +4,15 @@
 package channels
 
 import (
+	"context"
 	"sync"
+	"time"
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 // LocalChatMessage represents a pending or locally appended message in a channel timeline.
@@ -160,6 +163,13 @@ type channelUXState struct {
 	// #103 connector backlog alert banner dismissal / optimistic clear state
 	dismissedBacklog map[string]int64
 	clearedBacklog   map[string]int64
+
+	// Channel resident agent & repository binding popover state
+	bindPopoverSig    *myui.Signal[bool]
+	cachedAgents      []protocol.Agent
+	cachedRepos       []protocol.RepoSummary
+	bindingMetaLoaded bool
+	tasks             *kitcore.TaskGroup
 }
 
 type channelComposerExtra struct {
@@ -328,6 +338,8 @@ func getChannelUXLocked(ex *channelComposerExtra) *channelUXState {
 		promoteIssueRepo:    myui.NewSignal(""),
 		dismissedBacklog:    make(map[string]int64),
 		clearedBacklog:      make(map[string]int64),
+		bindPopoverSig:      myui.NewSignal(false),
+		tasks:               kitcore.NewTaskGroup(context.Background()),
 	}
 	ex.ux = ux
 	return ux
@@ -340,8 +352,11 @@ func (pg *Page) Close() {
 	}
 	pg.extraMu.Lock()
 	var cancels []func()
+	var tg *kitcore.TaskGroup
 	if pg.extra != nil && pg.extra.ux != nil {
 		ux := pg.extra.ux
+		tg = ux.tasks
+		ux.tasks = nil
 		for id, tok := range ux.pendingDeleteMsgs {
 			if !tok.cancelled {
 				tok.cancelled = true
@@ -364,6 +379,9 @@ func (pg *Page) Close() {
 	pg.extraMu.Unlock()
 	for _, fn := range cancels {
 		fn()
+	}
+	if tg != nil {
+		_ = tg.Shutdown(time.Second)
 	}
 }
 

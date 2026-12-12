@@ -47,10 +47,12 @@ type VvInlineRef struct {
 
 // VvInlineSpan is one structured inline Markdown span matching crates/rich/src/inline_spans.rs.
 type VvInlineSpan struct {
-	Kind   string         `json:"kind"`
-	Text   string         `json:"text,omitempty"`
-	Target *VvInlineRef   `json:"target,omitempty"`
-	Marks  []VvInlineMark `json:"marks"`
+	Kind    string         `json:"kind"`
+	Text    string         `json:"text,omitempty"`
+	URL     string         `json:"url,omitempty"`
+	Display bool           `json:"display,omitempty"`
+	Target  *VvInlineRef   `json:"target,omitempty"`
+	Marks   []VvInlineMark `json:"marks"`
 }
 
 // ParseInlineSpans parses inline Markdown into structured VvInlineSpan runs via kit/markdown.
@@ -92,6 +94,20 @@ func ParseInlineSpans(input string) []VvInlineSpan {
 			out = append(out, VvInlineSpan{
 				Kind:  "hardBreak",
 				Marks: []VvInlineMark{},
+			})
+		case markdown.SpanMath:
+			out = append(out, VvInlineSpan{
+				Kind:    "math",
+				Text:    sp.Text,
+				Display: sp.Display,
+				Marks:   marks,
+			})
+		case markdown.SpanImage:
+			out = append(out, VvInlineSpan{
+				Kind:  "image",
+				Text:  sp.Alt,
+				URL:   sp.URL,
+				Marks: marks,
 			})
 		}
 	}

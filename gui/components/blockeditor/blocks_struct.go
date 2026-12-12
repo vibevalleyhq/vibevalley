@@ -35,7 +35,7 @@ func renderColumnsBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock
 					}
 				})
 			if !ctx.ReadOnly && ctx.OnUpdateBlock != nil && len(cols) < 4 {
-				myui.Row().Style(style.Gap(6)).Children(func() {
+				myui.Row().Style(style.Gap(6), style.Opacity(0), style.GroupHover(style.Opacity(1))).Children(func() {
 					design.ActionButton("+ "+locales.NotesAddColumn(), design.ButtonGhost, p).
 						Label("columns-add-"+blk.ID).
 						Style(style.Height(22), style.PaddingX(8)).
@@ -53,20 +53,23 @@ func renderColumnBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock,
 		grow = float32(*blk.Kind.Column.WidthRatio)
 	}
 	isDropInto := ctx != nil && ctx.DropTargetID == blk.ID && ctx.DropTargetEdge == DropEdgeInto
-	borderCol := p.Line
+	isEmpty := blk.Children == nil || len(*blk.Children) == 0
+	borderCol := style.Transparent
 	if isDropInto {
 		borderCol = p.Accent
+	} else if isEmpty {
+		borderCol = p.Line
 	}
 	myui.Column().
 		Label("block-column-"+blk.ID).
 		Style(
 			style.Grow(grow),
 			style.MinWidth(0),
-			style.Padding(6),
+			style.Padding(6, 8),
 			style.Radius(6),
 			style.BorderWidth(1),
 			style.BorderColor(borderCol),
-			style.Background(p.Page),
+			style.GroupHover(style.BorderColor(p.Line)),
 			style.Gap(4),
 		).
 		Children(func() {
@@ -104,7 +107,12 @@ func renderTableBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 			explicitWidths[i] = float64(w)
 		}
 	}
-	colWidths := note.ComputeTableColumnWidths(colCount, explicitWidths, 680, 96, 160, nil)
+	rawWeights := note.TableContentWeights(tbl.Headers, tbl.Rows)
+	weights := make([]float64, len(rawWeights))
+	for i, rw := range rawWeights {
+		weights[i] = float64(rw)
+	}
+	colWidths := note.ComputeTableColumnWidths(colCount, explicitWidths, 680, 84, 240, weights)
 
 	mutateTable := func(op string, a, b int32, text *string) {
 		if ctx.OnTableMutate != nil {
@@ -155,53 +163,70 @@ func renderTableBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 						justify := tableJustify(effAlign)
 						cellKey := fmt.Sprintf("h:%d", ci)
 
+						rightBorder := float32(1)
+						if ci == colCount-1 {
+							rightBorder = 0
+						}
+						colGrow := float32(1)
+						if w > 0 {
+							colGrow = w / 100
+						}
 						myui.Row().
 							Label(fmt.Sprintf("table-hdr-%s-%d", blk.ID, ci)).
 							Style(
 								style.Width(w),
-								style.Grow(1),
+								style.Grow(colGrow),
 								style.MinWidth(72),
-								style.PaddingX(8),
-								style.PaddingY(6),
+								style.PaddingX(10),
+								style.PaddingY(7),
 								style.Align(style.Center),
 								style.Justify(justify),
 								style.Gap(4),
-								style.BorderWidth(0, 1, 0, 0),
+								style.BorderWidth(0, rightBorder, 0, 0),
 								style.BorderColor(p.Line),
 							).
 							Children(func() {
 								myui.Show(func() bool { return editingCellSig.Get() == cellKey && !ctx.ReadOnly }, func() {
-									inp := myui.TextInput(cellDraftSig)
-									inp.OnSubmit(func() {
+									commitHdr := func() {
+										if editingCellSig.Peek() != cellKey {
+											return
+										}
 										val := cellDraftSig.Peek()
 										editingCellSig.Set("")
 										mutateTable("setHeader", int32(ci), 0, &val)
-									})
+									}
+									inp := myui.TextInput(cellDraftSig)
+									inp.OnSubmit(commitHdr)
+									inp.AutoFocus().
+										OnFocusLeave(commitHdr).
+										OnKey(func(ev myui.KeyEvent) bool {
+											if ev.Key == myui.KeyEscape {
+												editingCellSig.Set("")
+												return true
+											}
+											return false
+										})
 									inp.Label(fmt.Sprintf("table-hdr-input-%s-%d", blk.ID, ci)).
-										Style(style.Width(style.Percent(100)), style.FontSize(12))
+										Style(style.Width(style.Percent(100)), style.FontSize(12.5))
 								}, func() {
 									myui.ButtonBase().
 										Label(fmt.Sprintf("table-sort-%s-%d", blk.ID, ci)).
-										Style(style.Cursor(style.CursorPointer)).
+										Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(4), style.Cursor(style.CursorPointer)).
 										OnClick(func() {
 											sortSig.Set(NextTableSortState(sortSig.Peek(), ci))
 										}).
 										Children(func() {
-											myui.Text(func() string {
+											design.Text(hText, design.RoleHeading, p, style.FontSize(12.5))
+											myui.Dynamic(func() {
 												st := sortSig.Get()
 												if st.Column == ci {
+													iconName := "moveUp"
 													if st.Descending {
-														return hText + " (desc)"
+														iconName = "moveDown"
 													}
-													return hText + " (asc)"
+													design.Icon(iconName, 10, p.Accent)
 												}
-												return hText
-											}).Style(
-												design.FontSans(),
-												style.FontSize(12),
-												style.FontWeight(design.FontWeightMedium),
-												style.TextColor(p.Ink),
-											)
+											})
 										})
 								})
 							})
@@ -217,17 +242,26 @@ func renderTableBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 				}
 				order := note.ResolveTableRowOrder(tbl.Rows, colCount, sortCol, st.Descending)
 				myui.Column().Style(style.Width(style.Percent(100))).Children(func() {
-					for _, origRowU32 := range order {
+					for rowVisIdx, origRowU32 := range order {
 						r := int(origRowU32)
 						if r < 0 || r >= len(tbl.Rows) {
 							continue
 						}
 						row := tbl.Rows[r]
+						rowBg := style.Transparent
+						if rowVisIdx%2 == 1 {
+							rowBg = p.Side.Alpha(0.45)
+						}
+						bottomBorder := float32(1)
+						if rowVisIdx == len(order)-1 && ctx.ReadOnly {
+							bottomBorder = 0
+						}
 						myui.Row().
 							Label(fmt.Sprintf("table-row-%s-%d", blk.ID, r)).
 							Style(
 								style.Width(style.Percent(100)),
-								style.BorderWidth(0, 0, 1, 0),
+								style.Background(rowBg),
+								style.BorderWidth(0, 0, bottomBorder, 0),
 								style.BorderColor(p.Line),
 							).
 							Children(func() {
@@ -242,30 +276,61 @@ func renderTableBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 									if ci < len(colWidths) && colWidths[ci] > 0 {
 										w = float32(colWidths[ci])
 									}
+									colGrow := float32(1)
+									if w > 0 {
+										colGrow = w / 100
+									}
+									var alignPtr *protocol.ColumnAlign
+									if tbl.Alignments != nil && ci < len(*tbl.Alignments) {
+										a := (*tbl.Alignments)[ci]
+										alignPtr = &a
+									}
+									isNumCol := note.IsNumericTableColumn(tbl.Rows, ci)
+									effAlign := note.EffectiveTableAlignment(alignPtr, isNumCol)
+									justify := tableJustify(effAlign)
+									rightBorder := float32(1)
+									if ci == colCount-1 {
+										rightBorder = 0
+									}
 									cellKey := fmt.Sprintf("r:%d:%d", ri, ci)
-									myui.Box().
+									myui.Row().
 										Label(fmt.Sprintf("table-cell-%s-%d-%d", blk.ID, ri, ci)).
 										Style(
 											style.Width(w),
-											style.Grow(1),
+											style.Grow(colGrow),
 											style.MinWidth(72),
-											style.PaddingX(8),
-											style.PaddingY(5),
-											style.BorderWidth(0, 1, 0, 0),
+											style.PaddingX(10),
+											style.PaddingY(6),
+											style.Align(style.Center),
+											style.Justify(justify),
+											style.BorderWidth(0, rightBorder, 0, 0),
 											style.BorderColor(p.Line),
 										).
 										Children(func() {
 											myui.Show(func() bool { return editingCellSig.Get() == cellKey && !ctx.ReadOnly }, func() {
-												inp := myui.TextInput(cellDraftSig)
-												inp.OnSubmit(func() {
+												commitCell := func() {
+													if editingCellSig.Peek() != cellKey {
+														return
+													}
 													val := cellDraftSig.Peek()
 													editingCellSig.Set("")
 													mutateTable("setCell", int32(ri), int32(ci), &val)
-												})
+												}
+												inp := myui.TextInput(cellDraftSig)
+												inp.OnSubmit(commitCell)
+												inp.AutoFocus().
+													OnFocusLeave(commitCell).
+													OnKey(func(ev myui.KeyEvent) bool {
+														if ev.Key == myui.KeyEscape {
+															editingCellSig.Set("")
+															return true
+														}
+														return false
+													})
 												inp.Label(fmt.Sprintf("table-cell-input-%s-%d-%d", blk.ID, ri, ci)).
-													Style(style.Width(style.Percent(100)), style.FontSize(12))
+													Style(style.Width(style.Percent(100)), style.FontSize(12.5))
 											}, func() {
-												btn := myui.ButtonBase().Style(style.Width(style.Percent(100)))
+												btn := myui.ButtonBase().Style(style.Width(style.Percent(100)), style.Justify(justify))
 												if !ctx.ReadOnly {
 													btn = btn.Style(style.Cursor(style.CursorText)).OnClick(func() {
 														cellDraftSig.Set(cellText)
@@ -273,15 +338,20 @@ func renderTableBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 													})
 												}
 												btn.Children(func() {
-													display := cellText
-													if display == "" {
-														display = " "
+													if strings.TrimSpace(cellText) == "" {
+														design.Text(" ", design.RoleBody, p, style.FontSize(13))
+														return
 													}
-													myui.Text(display).Style(
-														design.FontSans(),
-														style.FontSize(12.5),
-														style.TextColor(p.Ink),
-													)
+													if isNumCol {
+														design.Text(cellText, design.RoleBody, p, style.FontSize(13), style.FontFeatures("tnum"))
+														return
+													}
+													RenderInlineRichText(p, ctx, cellText, InlineTextStyle{
+														FontSize:   13,
+														LineHeight: 1.5,
+														FontWeight: design.FontWeightRegular,
+														TextColor:  p.Ink,
+													})
 												})
 											})
 										})
@@ -291,18 +361,20 @@ func renderTableBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 				})
 			})
 
-			// Table controls footer
+			// Table controls footer (quiet in read state, revealed on block hover)
 			if !ctx.ReadOnly {
 				myui.Row().
 					Style(
 						style.Width(style.Percent(100)),
 						style.PaddingX(8),
-						style.PaddingY(5),
+						style.PaddingY(4),
 						style.Gap(6),
-						style.Background(p.Side),
+						style.Background(p.Side.Alpha(0.6)),
+						style.Opacity(0),
+						style.GroupHover(style.Opacity(1)),
 					).
 					Children(func() {
-						design.ActionButton("+ Row", design.ButtonGhost, p).
+						design.ActionButton("+ "+locales.NotesRow(), design.ButtonGhost, p).
 							Label("table-add-row-"+blk.ID).
 							Style(style.Height(22), style.PaddingX(6)).
 							OnClick(func() { mutateTable("addRow", int32(len(tbl.Rows)), 0, nil) })
@@ -311,7 +383,7 @@ func renderTableBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 							Style(style.Height(22), style.PaddingX(6)).
 							OnClick(func() { mutateTable("addCol", int32(colCount), 0, nil) })
 						if len(tbl.Rows) > 1 {
-							design.ActionButton("- Row", design.ButtonGhost, p).
+							design.ActionButton("- "+locales.NotesRow(), design.ButtonGhost, p).
 								Label("table-del-row-"+blk.ID).
 								Style(style.Height(22), style.PaddingX(6)).
 								OnClick(func() { mutateTable("deleteRow", int32(len(tbl.Rows)-1), 0, nil) })

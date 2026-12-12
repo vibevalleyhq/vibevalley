@@ -23,11 +23,13 @@ type LinkCandidate struct {
 
 // BlockPresence describes a human or agent collaborator currently focused on a block.
 type BlockPresence struct {
-	BlockID  string
-	ActorID  string
-	Name     string
-	IsAgent  bool
-	ColorHex string
+	BlockID   string
+	ActorID   string
+	Name      string
+	IsAgent   bool
+	ColorHex  string
+	Offset    *uint32
+	EndOffset *uint32
 }
 
 // MediaPin is a normalized (0..1, 0..1) visual review pin attached to a media/compare block.
@@ -56,31 +58,37 @@ const (
 // DocContext carries pure Props + Callbacks for the entire Block Editor tree.
 // Zero dependency on pages, shell, state, host, RPC, or CRDT IO.
 type DocContext struct {
-	NoteID           string
-	DocTitle         string
-	Blocks           []protocol.DocBlock
-	ReadOnly          bool
-	Compact           bool
-	Embedded          bool
-	KeepTitleBlock    bool
-	MaxDepth          int
-	EditingBlockID    string
-	EditDraft         *myui.Signal[string]
-	InitialCaret      *int
-	IsActiveEditing   func(blockID string) bool
-	SelectedBlockIDs  map[string]bool
-	DraggingBlockID   string
-	DropTargetID      string
-	DropTargetEdge    DropEdge
-	Notes             []LinkCandidate
-	Issues            []protocol.Issue
-	Presences         []BlockPresence
-	MediaPins         map[string][]MediaPin
-	RenderBaseEmbed   func(noteID, blockID string) bool
-	RenderCustomMedia func(block protocol.DocBlock) bool
-	ResolveMediaPath  func(src string) string
-	BuildContextMenu  func(el myui.Element, block protocol.DocBlock, plainText string)
-	ReadHitTargets    *ReadBlockHitRegistry
+	NoteID             string
+	DocTitle           string
+	BaseDir            string
+	Blocks             []protocol.DocBlock
+	ReadOnly           bool
+	Compact            bool
+	Embedded           bool
+	KeepTitleBlock     bool
+	MaxDepth           int
+	EditingBlockID     string
+	EditDraft          *myui.Signal[string]
+	InitialCaret       *int
+	IsActiveEditing    func(blockID string) bool
+	SelectedBlockIDs   map[string]bool
+	DraggingBlockID    string
+	DropTargetID       string
+	DropTargetEdge     DropEdge
+	Notes              []LinkCandidate
+	Issues             []protocol.Issue
+	Presences          []BlockPresence
+	Comments           []protocol.NoteCommentThread
+	ActiveCommentID    string
+	Suggestions        []protocol.Suggestion
+	ActiveSuggestionID string
+	MediaPins          map[string][]MediaPin
+	RenderBaseEmbed    func(noteID, blockID string) bool
+	RenderCustomMedia  func(block protocol.DocBlock) bool
+	ResolveMediaPath   func(src string) string
+	BuildContextMenu   func(el myui.Element, block protocol.DocBlock, plainText string)
+	ReadHitTargets     *ReadBlockHitRegistry
+	BlockBounds        *BlockBoundsRegistry
 
 	// Block CRUD & tree mutation callbacks.
 	OnUpdateBlock       func(block protocol.DocBlock)
@@ -98,14 +106,22 @@ type DocContext struct {
 	OnDropBlock         func(draggedID, targetID string, edge DropEdge)
 
 	// Inline editing lifecycle callbacks.
-	OnStartEdit    func(blockID, initialText string)
-	OnDraftChange  func(blockID, markdown string)
-	OnKeyIntercept func(blockID string, key myui.Key, mods myui.Modifiers, selStart, selEnd int, currentText string) bool
-	OnBlurEdit     func(blockID, text string)
-	OnCommitEdit   func(blockID, text string)
-	OnCancelEdit   func(blockID string)
-	OnBlockClick   func(blockID string)
-	OnTableMutate  func(blockID, op string, a, b int32, text *string)
+	OnStartEdit       func(blockID, initialText string)
+	OnStartEditAt     func(blockID, initialText string, caretOffset int)
+	OnDraftChange     func(blockID, markdown string)
+	OnSelectionChange func(blockID string, startOffset, endOffset uint32)
+	OnKeyIntercept    func(blockID string, key myui.Key, mods myui.Modifiers, selStart, selEnd int, currentText string) bool
+	OnBlurEdit        func(blockID, text string)
+	OnCommitEdit      func(blockID, text string)
+	OnCancelEdit      func(blockID string)
+	OnBlockClick      func(blockID string)
+	OnTableMutate     func(blockID, op string, a, b int32, text *string)
+
+	// Inline comments & suggestion review callbacks.
+	OnAddComment       func(blockID string, startOffset, endOffset uint32, quote string)
+	OnSelectComment    func(commentID string)
+	OnAcceptSuggestion func(suggestionID string)
+	OnRejectSuggestion func(suggestionID string)
 
 	// Selection callbacks.
 	OnSelectBlock       func(blockID string, shiftHeld bool)
@@ -155,6 +171,39 @@ func (c *DocContext) presencesFor(blockID string) []BlockPresence {
 	for _, pr := range c.Presences {
 		if pr.BlockID == blockID {
 			out = append(out, pr)
+		}
+	}
+	return out
+}
+
+func (c *DocContext) openCommentsFor(blockID string) []protocol.NoteCommentThread {
+	if c == nil || len(c.Comments) == 0 || blockID == "" {
+		return nil
+	}
+	var out []protocol.NoteCommentThread
+	for _, th := range c.Comments {
+		if th.BlockId == blockID && th.Status == protocol.NoteCommentStatusOpen && !th.Orphaned {
+			out = append(out, th)
+		}
+	}
+	return out
+}
+
+func (c *DocContext) openSuggestionsFor(blockID string) []protocol.Suggestion {
+	if c == nil || len(c.Suggestions) == 0 || blockID == "" {
+		return nil
+	}
+	var out []protocol.Suggestion
+	for _, sg := range c.Suggestions {
+		if sg.Status != protocol.SuggestionStatusOpen {
+			continue
+		}
+		target := ""
+		if sg.Change.Target != nil {
+			target = strings.TrimSpace(*sg.Change.Target)
+		}
+		if target == blockID || strings.HasSuffix(sg.Path, "/"+blockID) || sg.Path == blockID {
+			out = append(out, sg)
 		}
 	}
 	return out

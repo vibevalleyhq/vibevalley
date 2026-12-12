@@ -1,5 +1,12 @@
 {
   "@@locale": "en",
+  "@boardActivityQuietUpdates": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "@notesVersionLabel": {
     "placeholders": {
       "version": {
@@ -130,6 +137,20 @@
   "boardAccepted": "Accepted",
   "boardAcceptedDeliveryAndMoved": "Accepted delivery and moved to Done",
   "boardActive": "Active",
+  "boardActivityClosedHint": "Closed issues don't take comments",
+  "boardActivityClosedPlaceholder": "This issue is closed — reopen it to comment",
+  "boardActivityComposerHint": "Enter to post · Shift+Enter for a new line",
+  "boardActivityComposerPlaceholder": "Write a comment — @ to mention an agent",
+  "boardActivityEmpty": "No activity yet",
+  "boardActivityFilterAll": "All",
+  "boardActivityGoToSettings": "Go to settings",
+  "boardActivityHeader": "Activity",
+  "boardActivityNoComments": "No comments yet",
+  "boardActivityOpenRun": "Open run",
+  "boardActivityPostComment": "Post comment",
+  "boardActivityQuietUpdates": "{count} quiet updates",
+  "boardActivityReading": "Reading…",
+  "boardActivitySetBeforeShot": "Set as before shot",
   "boardActivityTrajectoryComments": "Activity, Trajectory & Comments",
   "boardAddStartOrDue": "Add start or due dates to place issues on the timeline.",
   "boardAdjustSearchOrFilters": "Adjust search or filters, or create a new issue.",
@@ -262,7 +283,12 @@
   "channelsCreateIssue": "Create Issue",
   "channelsCrons": "Crons",
   "channelsDailyEngineeringDigest": "Daily Engineering Digest",
+  "channelsBindAgent": "Bind Agent",
   "channelsDefaultRepo": "Default repo ",
+  "channelsLinkedRepo": "Linked repository",
+  "channelsNoRepo": "No repository",
+  "channelsResidentAgent": "Resident Agent",
+  "channelsUnbindAgent": "Unbind",
   "channelsDeleteMessage": "Delete message",
   "channelsDescription": "Description",
   "channelsDescriptionOptional": "Description (optional)",
@@ -731,7 +757,24 @@
   "notesCol": "Col",
   "notesCollapsedContent": "Collapsed content...",
   "notesColumnName": "Column name...",
+  "notesBacklinks": "Backlinks",
+  "notesCollabOnline": "Online",
+  "notesCommentDraftHint": "Enter to post · Shift+Enter newline · Esc cancel",
+  "notesCommentDraftPlaceholder": "Comment on selection (@ to mention)...",
+  "notesCommentEmpty": "Select any text in the document and click Comment to annotate.",
+  "notesCommentOrphaned": "Original text removed",
+  "notesCommentPost": "Comment",
+  "notesCommentReopen": "Reopen",
+  "notesCommentReply": "Reply",
+  "notesCommentReplyPlaceholder": "Reply in thread...",
+  "notesCommentResolve": "Resolve",
+  "notesCommentResolved": "Resolved",
   "notesComments": "Comments",
+  "notesMarkdownView": "Markdown view",
+  "notesReject": "Reject",
+  "notesReviewRail": "Review & Outline",
+  "notesSuggestionEmpty": "No open suggestions.",
+  "notesUndoAiOrigin": "Undo AI origin",
   "notesCover": "Cover",
   "notesCover2": "Cover:",
   "notesCreate": "Create",

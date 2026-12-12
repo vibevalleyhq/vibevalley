@@ -1,19 +1,93 @@
 package blockeditor
 
 import (
+	"math"
 	"sync"
+	"unicode/utf8"
 
 	myui "github.com/egoist/mygo/ui"
 )
 
+// BlockBoundsRegistry tracks mounted block frame elements by logical block ID so
+// outline rails, TOC blocks, comment cards, and block-anchored slash/wikilink menus
+// can locate exact laid-out coordinates without DOM polling.
+type BlockBoundsRegistry struct {
+	mu       sync.Mutex
+	elements map[string]myui.Element
+}
+
+// NewBlockBoundsRegistry constructs an empty BlockBoundsRegistry.
+func NewBlockBoundsRegistry() *BlockBoundsRegistry {
+	return &BlockBoundsRegistry{elements: make(map[string]myui.Element, 32)}
+}
+
+// Register records a block frame element for blockID.
+func (r *BlockBoundsRegistry) Register(blockID string, el myui.Element) {
+	if r == nil || blockID == "" || !el.Valid() {
+		return
+	}
+	r.mu.Lock()
+	if r.elements == nil {
+		r.elements = make(map[string]myui.Element, 32)
+	}
+	r.elements[blockID] = el
+	r.mu.Unlock()
+}
+
+// Bounds returns the current laid-out Rect for blockID in window coordinates.
+func (r *BlockBoundsRegistry) Bounds(blockID string) (myui.Rect, bool) {
+	if r == nil || blockID == "" {
+		return myui.Rect{}, false
+	}
+	r.mu.Lock()
+	el, ok := r.elements[blockID]
+	r.mu.Unlock()
+	if !ok || !el.Valid() {
+		return myui.Rect{}, false
+	}
+	b := el.LayoutBounds()
+	if b.W <= 0 && b.H <= 0 {
+		return myui.Rect{}, false
+	}
+	return b, true
+}
+
 // ReadBlockHitTarget stores a mounted read-state block box for click-to-edit hit-testing
 // inside a Selectable blockeditor-tree container (without setting flagClickable on the box).
 type ReadBlockHitTarget struct {
-	BlockID      string
-	Text         string
-	Box          myui.Element
-	OnStartEdit  func(blockID, initialText string)
-	OnShiftClick func(blockID string)
+	BlockID       string
+	Text          string
+	FontSize      float32
+	LineHeight    float32
+	Box           myui.Element
+	OnStartEdit   func(blockID, initialText string)
+	OnStartEditAt func(blockID, initialText string, caretOffset int)
+	OnShiftClick  func(blockID string)
+}
+
+// EstimateClickedCaretOffset computes a proportional Unicode rune caret offset from a
+// pointer click (wx, wy) inside a read-state block's LayoutBounds.
+func EstimateClickedCaretOffset(text string, b myui.Rect, fontSize, lineHeight, wx, wy float32) int {
+	totalRunes := utf8.RuneCountInString(text)
+	if totalRunes == 0 || b.W <= 0 || b.H <= 0 {
+		return 0
+	}
+	if fontSize <= 0 {
+		fontSize = 14.5
+	}
+	if lineHeight <= 0 {
+		lineHeight = inlineBodyLineHeight
+	}
+	lineHPx := max(float32(16), fontSize*lineHeight)
+	visualLines := max(1, int(math.Round(float64(b.H/lineHPx))))
+	lineIdx := max(0, int(math.Floor(float64((wy-b.Y)/lineHPx))))
+	if lineIdx >= visualLines {
+		return totalRunes
+	}
+	relX := min(max((wx-b.X)/b.W, 0), 1)
+	frac := (float32(lineIdx) + relX) / float32(visualLines)
+	est := int(math.Round(float64(frac * float32(totalRunes))))
+	return min(max(est, 0), totalRunes)
 }
 
 // ReadBlockHitRegistry holds mounted read-state block boxes for one blockeditor-tree.
@@ -116,11 +190,17 @@ func AttachSelectableTree(root myui.Element, reg *ReadBlockHitRegistry, readOnly
 			if !wasClick {
 				return
 			}
-			if hit, ok := reg.HitTest(ev.Window.X, ev.Window.Y); ok && hit.OnStartEdit != nil {
-				if h := hit.Box.LayoutBounds().H; h > 0 {
-					recordBlockReadHeight(hit.BlockID, h)
+			if hit, ok := reg.HitTest(ev.Window.X, ev.Window.Y); ok && (hit.OnStartEditAt != nil || hit.OnStartEdit != nil) {
+				b := hit.Box.LayoutBounds()
+				if b.H > 0 {
+					recordBlockReadHeight(hit.BlockID, b.H)
 				}
-				hit.OnStartEdit(hit.BlockID, hit.Text)
+				caret := EstimateClickedCaretOffset(hit.Text, b, hit.FontSize, hit.LineHeight, ev.Window.X, ev.Window.Y)
+				if hit.OnStartEditAt != nil {
+					hit.OnStartEditAt(hit.BlockID, hit.Text, caret)
+				} else if hit.OnStartEdit != nil {
+					hit.OnStartEdit(hit.BlockID, hit.Text)
+				}
 			}
 		case myui.PointerCancel:
 			pressed = false

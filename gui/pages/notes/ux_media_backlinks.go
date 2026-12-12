@@ -274,6 +274,8 @@ func (st *Page) scheduleNoteBacklinksLoad(s *shell.Shell, noteID string) {
 				items = append(items, noteBacklinkItem{Kind: noteBacklinkIssue, ID: id, Title: t})
 			} else if kind == protocol.EntityKindSession {
 				items = append(items, noteBacklinkItem{Kind: noteBacklinkSession, ID: id, Title: t})
+			} else if kind == protocol.EntityKindNote && id != noteID {
+				items = append(items, noteBacklinkItem{Kind: noteBacklinkNote, ID: id, Title: t})
 			}
 		}
 		for _, ln := range res.Backlinks {
@@ -341,6 +343,22 @@ func (st *Page) navigateToNoteBacklink(s *shell.Shell, item noteBacklinkItem) {
 	onIssue := st.OnSelectIssue
 	onSession := st.OnSelectSession
 	st.mu.Unlock()
+	if item.Kind == noteBacklinkNote {
+		st.mu.Lock()
+		var target *noteEntry
+		for i := range st.Entries {
+			if st.Entries[i].ID == item.ID {
+				cp := st.Entries[i]
+				target = &cp
+				break
+			}
+		}
+		st.mu.Unlock()
+		if target != nil {
+			st.selectAndLoadNoteRPC(s, *target)
+		}
+		return
+	}
 	if s == nil {
 		return
 	}
