@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"vibevalley.dev/vibevalley/pkg/agent/core"
 	"vibevalley.dev/vibevalley/pkg/browser"
@@ -166,6 +167,135 @@ func NewBrowserGatewaySource(eng *browser.Engine, artifactDir string) GatewaySou
 					return marshalToolOutput(eng.Console())
 				},
 			},
+			{
+				Namespace:   "browser",
+				Name:        "browser_network",
+				Description: "Read recent failed HTTP responses (status >= 400) and network transport errors.",
+				InputSchema: json.RawMessage(`{"type":"object","properties":{}}`),
+				ReplaySafe:  true,
+				ReadOnly:    true,
+				Execute: func(_ context.Context, _ json.RawMessage, _ *core.ToolContext) core.ToolOutput {
+					return marshalToolOutput(eng.Network())
+				},
+			},
+			{
+				Namespace:   "browser",
+				Name:        "browser_select",
+				Description: "Select an option on a <select> element by (snapshotId, ref) matching option value or label.",
+				InputSchema: json.RawMessage(`{"type":"object","required":["snapshotId","ref","value"],"properties":{"snapshotId":{"type":"string"},"ref":{"type":"string"},"value":{"type":"string","description":"Option value or visible label text."}}}`),
+				Execute: func(ctx context.Context, args json.RawMessage, _ *core.ToolContext) core.ToolOutput {
+					var in struct {
+						SnapshotID string `json:"snapshotId"`
+						Ref        string `json:"ref"`
+						Value      string `json:"value"`
+					}
+					if err := json.Unmarshal(args, &in); err != nil {
+						return core.ToolOutputError("invalid args: " + err.Error())
+					}
+					chosen, err := eng.Select(ctx, in.SnapshotID, in.Ref, in.Value)
+					if err != nil {
+						return core.ToolOutputError(err.Error())
+					}
+					return core.ToolOutputOK(fmt.Sprintf("selected %q on %s", chosen, in.Ref))
+				},
+			},
+			{
+				Namespace:   "browser",
+				Name:        "browser_scroll",
+				Description: "Scroll the viewport (or a specific container identified by snapshotId + ref) by pixel deltas (deltaX, deltaY).",
+				InputSchema: json.RawMessage(`{"type":"object","properties":{"snapshotId":{"type":"string"},"ref":{"type":"string"},"deltaX":{"type":"number"},"deltaY":{"type":"number","description":"Vertical scroll pixels (positive = down, default 480)."}}}`),
+				Execute: func(ctx context.Context, args json.RawMessage, _ *core.ToolContext) core.ToolOutput {
+					var in struct {
+						SnapshotID string  `json:"snapshotId"`
+						Ref        string  `json:"ref"`
+						DeltaX     float64 `json:"deltaX"`
+						DeltaY     float64 `json:"deltaY"`
+					}
+					_ = json.Unmarshal(args, &in)
+					if err := eng.Scroll(ctx, in.SnapshotID, in.Ref, in.DeltaX, in.DeltaY); err != nil {
+						return core.ToolOutputError(err.Error())
+					}
+					return core.ToolOutputOK("scrolled")
+				},
+			},
+			{
+				Namespace:   "browser",
+				Name:        "browser_wait",
+				Description: "Poll the page Accessibility tree until expected text appears (or disappears when gone=true), returning the fresh snapshot.",
+				InputSchema: json.RawMessage(`{"type":"object","required":["text"],"properties":{"text":{"type":"string"},"gone":{"type":"boolean","description":"Wait for text to disappear instead of appear."},"timeoutMs":{"type":"integer","description":"Timeout in milliseconds (default 5000, max 15000)."}}}`),
+				ReplaySafe:  true,
+				ReadOnly:    true,
+				Execute: func(ctx context.Context, args json.RawMessage, _ *core.ToolContext) core.ToolOutput {
+					var in struct {
+						Text      string `json:"text"`
+						Gone      bool   `json:"gone"`
+						TimeoutMS int    `json:"timeoutMs"`
+					}
+					if err := json.Unmarshal(args, &in); err != nil {
+						return core.ToolOutputError("invalid args: " + err.Error())
+					}
+					snap, err := eng.WaitForText(ctx, in.Text, in.Gone, time.Duration(in.TimeoutMS)*time.Millisecond)
+					if err != nil {
+						return core.ToolOutputError(err.Error())
+					}
+					return core.ToolOutputOK(snap.Text)
+				},
+			},
+			{
+				Namespace:   "browser",
+				Name:        "browser_tab_open",
+				Description: "Open a new browser tab (optional http/https url), switch active focus to it, and advance snapshotId.",
+				InputSchema: json.RawMessage(`{"type":"object","properties":{"url":{"type":"string"}}}`),
+				Execute: func(ctx context.Context, args json.RawMessage, _ *core.ToolContext) core.ToolOutput {
+					var in struct {
+						URL string `json:"url"`
+					}
+					_ = json.Unmarshal(args, &in)
+					tab, snapID, err := eng.TabOpen(ctx, in.URL)
+					if err != nil {
+						return core.ToolOutputError(err.Error())
+					}
+					return marshalToolOutput(struct {
+						browser.TabInfo
+						SnapshotID string `json:"snapshotId"`
+					}{TabInfo: tab, SnapshotID: snapID})
+				},
+			},
+			{
+				Namespace:   "browser",
+				Name:        "browser_tab_switch",
+				Description: "Switch active control to another open tab by targetId (advances snapshotId).",
+				InputSchema: json.RawMessage(`{"type":"object","required":["targetId"],"properties":{"targetId":{"type":"string"}}}`),
+				Execute: func(ctx context.Context, args json.RawMessage, _ *core.ToolContext) core.ToolOutput {
+					var in struct {
+						TargetID string `json:"targetId"`
+					}
+					if err := json.Unmarshal(args, &in); err != nil {
+						return core.ToolOutputError("invalid args: " + err.Error())
+					}
+					snapID, err := eng.TabSwitch(ctx, in.TargetID)
+					if err != nil {
+						return core.ToolOutputError(err.Error())
+					}
+					return core.ToolOutputOK(fmt.Sprintf("switched to tab %s (snapshotId=%s)", in.TargetID, snapID))
+				},
+			},
+			{
+				Namespace:   "browser",
+				Name:        "browser_tab_close",
+				Description: "Close a browser tab by targetId (defaults to active tab).",
+				InputSchema: json.RawMessage(`{"type":"object","properties":{"targetId":{"type":"string"}}}`),
+				Execute: func(ctx context.Context, args json.RawMessage, _ *core.ToolContext) core.ToolOutput {
+					var in struct {
+						TargetID string `json:"targetId"`
+					}
+					_ = json.Unmarshal(args, &in)
+					if err := eng.TabClose(ctx, in.TargetID); err != nil {
+						return core.ToolOutputError(err.Error())
+					}
+					return core.ToolOutputOK("closed tab")
+				},
+			},
 		}
 	})
 }
@@ -227,6 +357,25 @@ func NewComputerGatewaySource(eng *computer.Engine, artifactDir string) GatewayS
 						return core.ToolOutputError(err.Error())
 					}
 					return marshalToolOutput(wins)
+				},
+			},
+			{
+				Namespace:   "computer",
+				Name:        "computer_ax_snapshot",
+				Description: "Inspect the frontmost native application's Accessibility control tree with pre-computed [0..1000] normalized click coordinates (fast, zero-screenshot native control).",
+				InputSchema: json.RawMessage(`{"type":"object","properties":{"maxNodes":{"type":"integer","description":"Optional control cap (default 200)."}}}`),
+				ReplaySafe:  true,
+				ReadOnly:    true,
+				Execute: func(ctx context.Context, args json.RawMessage, _ *core.ToolContext) core.ToolOutput {
+					var in struct {
+						MaxNodes int `json:"maxNodes"`
+					}
+					_ = json.Unmarshal(args, &in)
+					snap, err := eng.AXSnapshot(ctx, in.MaxNodes)
+					if err != nil {
+						return core.ToolOutputError(err.Error())
+					}
+					return core.ToolOutputOK(snap.Text)
 				},
 			},
 			{

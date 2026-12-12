@@ -45,9 +45,20 @@ type darwinBindings struct {
 	err  error
 
 	cfRelease         func(cf uintptr)
+	cfGetTypeID       func(cf uintptr) uintptr
+	cfStringGetTypeID func() uintptr
+	cfArrayGetTypeID  func() uintptr
+	cfArrayGetCount   func(arr uintptr) int
+	cfArrayGetValAt   func(arr uintptr, idx int) uintptr
+	cfDictGetValue    func(dict, key uintptr) uintptr
+	cfNumberGetFloat  func(num uintptr, numType uintptr, out *float64) bool
+	cfNumberGetInt64  func(num uintptr, numType uintptr, out *int64) bool
+	cfStrCreateCStr   func(alloc uintptr, cstr *byte, encoding uint32) uintptr
 	cfDataGetLength   func(data uintptr) int
 	cfDataGetBytes    func(data uintptr, loc, length int, buf *byte)
 	cfStringGetCStr   func(str uintptr, buf *byte, maxLen int, encoding uint32) bool
+
+	cgWindowListCopyInfo     func(option uint32, relWin uint32) uintptr
 
 	cgPreflightScreenCapture func() bool
 	cgMainDisplayID          func() uint32
@@ -78,6 +89,9 @@ type darwinBindings struct {
 	cgEventPost              func(tap uint32, event uintptr)
 
 	axIsProcessTrusted       func() bool
+	axCreateApp              func(pid int32) uintptr
+	axCopyAttrValue          func(elem, attr uintptr, out *uintptr) int32
+	axValueGetPointOrSize    func(val uintptr, valType uint32, out *[2]float64) bool
 	isSecureEventInput       func() bool
 }
 
@@ -103,9 +117,19 @@ func (b *darwinBindings) init() error {
 		carbon, _ := purego.Dlopen("/System/Library/Frameworks/Carbon.framework/Carbon", purego.RTLD_LAZY|purego.RTLD_GLOBAL)
 
 		purego.RegisterLibFunc(&b.cfRelease, cf, "CFRelease")
+		purego.RegisterLibFunc(&b.cfGetTypeID, cf, "CFGetTypeID")
+		purego.RegisterLibFunc(&b.cfStringGetTypeID, cf, "CFStringGetTypeID")
+		purego.RegisterLibFunc(&b.cfArrayGetTypeID, cf, "CFArrayGetTypeID")
+		purego.RegisterLibFunc(&b.cfArrayGetCount, cf, "CFArrayGetCount")
+		purego.RegisterLibFunc(&b.cfArrayGetValAt, cf, "CFArrayGetValueAtIndex")
+		purego.RegisterLibFunc(&b.cfDictGetValue, cf, "CFDictionaryGetValue")
+		purego.RegisterLibFunc(&b.cfNumberGetFloat, cf, "CFNumberGetValue")
+		purego.RegisterLibFunc(&b.cfNumberGetInt64, cf, "CFNumberGetValue")
+		purego.RegisterLibFunc(&b.cfStrCreateCStr, cf, "CFStringCreateWithCString")
 		purego.RegisterLibFunc(&b.cfDataGetLength, cf, "CFDataGetLength")
 		purego.RegisterLibFunc(&b.cfDataGetBytes, cf, "CFDataGetBytes")
 		purego.RegisterLibFunc(&b.cfStringGetCStr, cf, "CFStringGetCString")
+		purego.RegisterLibFunc(&b.cgWindowListCopyInfo, cg, "CGWindowListCopyWindowInfo")
 
 		if sym, sErr := purego.Dlsym(cg, "CGPreflightScreenCaptureAccess"); sErr == nil && sym != 0 {
 			purego.RegisterFunc(&b.cgPreflightScreenCapture, sym)
@@ -139,6 +163,15 @@ func (b *darwinBindings) init() error {
 
 		if sym, sErr := purego.Dlsym(appSvc, "AXIsProcessTrusted"); sErr == nil && sym != 0 {
 			purego.RegisterFunc(&b.axIsProcessTrusted, sym)
+		}
+		if sym, sErr := purego.Dlsym(appSvc, "AXUIElementCreateApplication"); sErr == nil && sym != 0 {
+			purego.RegisterFunc(&b.axCreateApp, sym)
+		}
+		if sym, sErr := purego.Dlsym(appSvc, "AXUIElementCopyAttributeValue"); sErr == nil && sym != 0 {
+			purego.RegisterFunc(&b.axCopyAttrValue, sym)
+		}
+		if sym, sErr := purego.Dlsym(appSvc, "AXValueGetValue"); sErr == nil && sym != 0 {
+			purego.RegisterFunc(&b.axValueGetPointOrSize, sym)
 		}
 		if carbon != 0 {
 			if sym, sErr := purego.Dlsym(carbon, "IsSecureEventInputEnabled"); sErr == nil && sym != 0 {
@@ -269,25 +302,6 @@ func (d darwinDriver) Displays() ([]DisplayInfo, error) {
 		offsetX += logicalW
 	}
 	return out, nil
-}
-
-func (d darwinDriver) Windows() ([]WindowInfo, error) {
-	app, err := d.FrontmostApp()
-	if err != nil {
-		return nil, err
-	}
-	disps, _ := d.Displays()
-	var w, h float64
-	if len(disps) > 0 {
-		w, h = disps[0].Width, disps[0].Height
-	}
-	return []WindowInfo{{
-		WindowID:  1,
-		OwnerName: app,
-		Title:     "Frontmost Application",
-		Width:     w,
-		Height:    h,
-	}}, nil
 }
 
 func (d darwinDriver) CaptureDisplay(displayID uint32) (image.Image, DisplayInfo, error) {

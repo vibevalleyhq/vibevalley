@@ -84,6 +84,12 @@ func buildBrowserObject(sb *js.Sandbox, eng *browser.Engine, canRead, canAct boo
 		}
 		return json.Marshal(eng.Console())
 	})
+	obj.SetTool("network", func(_ context.Context, _ json.RawMessage) (json.RawMessage, error) {
+		if err := requireRead(); err != nil {
+			return nil, err
+		}
+		return json.Marshal(eng.Network())
+	})
 	obj.SetTool("navigate", func(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {
 		if err := requireAct(); err != nil {
 			return nil, err
@@ -207,6 +213,22 @@ func buildComputerObject(sb *js.Sandbox, eng *computer.Engine, canObserve, canAc
 			return nil, err
 		}
 		return json.Marshal(wins)
+	})
+	obj.SetTool("axSnapshot", func(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {
+		if err := requireObserve(); err != nil {
+			return nil, err
+		}
+		var req struct {
+			MaxNodes int `json:"maxNodes"`
+		}
+		if len(raw) > 0 && string(raw) != "null" {
+			_ = json.Unmarshal(raw, &req)
+		}
+		snap, err := eng.AXSnapshot(ctx, req.MaxNodes)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(snap)
 	})
 	obj.SetTool("click", func(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {
 		if err := requireAct(); err != nil {

@@ -317,10 +317,10 @@ func (m *McpService) ResolveInstructions(ctx context.Context, _ *oarmcp.RequestC
 	}
 	if meta.caller.Caller != protocol.CallerRemote {
 		if m.browser != nil {
-			b.WriteString("- `browser`: browser_navigate, browser_snapshot, browser_click, browser_type, browser_press, browser_screenshot, browser_tabs, browser_console\n")
+			b.WriteString("- `browser`: browser_navigate, browser_snapshot, browser_click, browser_type, browser_select, browser_scroll, browser_press, browser_wait, browser_screenshot, browser_tabs, browser_tab_open, browser_tab_switch, browser_tab_close, browser_console, browser_network\n")
 		}
 		if m.computer != nil {
-			b.WriteString("- `computer`: computer_permissions, computer_displays, computer_windows, computer_screenshot, computer_click, computer_move, computer_scroll, computer_type, computer_key, computer_kill_switch\n")
+			b.WriteString("- `computer`: computer_permissions, computer_displays, computer_windows, computer_ax_snapshot, computer_screenshot, computer_click, computer_move, computer_scroll, computer_type, computer_key, computer_kill_switch\n")
 		}
 	}
 	if mgr := m.PluginManager(); mgr != nil {

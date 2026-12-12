@@ -129,6 +129,20 @@ func (m *Manager) Reload(ctx context.Context) ReloadReport {
 	return report
 }
 
+// PrimaryDir returns the highest-precedence configured plugin directory
+// (typically workspace .vibevalley/plugins when present, otherwise <home>/plugins).
+func (m *Manager) PrimaryDir() string {
+	if m == nil {
+		return ""
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.dirs) == 0 {
+		return ""
+	}
+	return m.dirs[len(m.dirs)-1]
+}
+
 // Plugins returns a sorted snapshot of currently active plugins.
 func (m *Manager) Plugins() []*Plugin {
 	m.mu.Lock()

@@ -271,6 +271,17 @@ func compilePluginModule(ctx context.Context, relName, src string) (*moejs.Modul
 func linkPluginGraph(ctx context.Context, absDir string, entry *moejs.Module) (*moejs.Module, error) {
 	cache := make(map[string]*moejs.Module)
 	resolver := func(ref moejs.Referrer, spec string) (*moejs.Module, error) {
+		if spec == "vivian:sdk" {
+			if m, ok := cache[spec]; ok {
+				return m, nil
+			}
+			m, err := compilePluginModule(ctx, "vivian.d.ts", embeddedVivianDTS)
+			if err != nil {
+				return nil, err
+			}
+			cache[spec] = m
+			return m, nil
+		}
 		if absDir == "" {
 			return nil, fmt.Errorf("cannot resolve import %q without a plugin directory", spec)
 		}

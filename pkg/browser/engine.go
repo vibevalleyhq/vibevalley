@@ -39,6 +39,13 @@ type ConsoleEntry struct {
 	Text  string `json:"text"`
 }
 
+// NetworkEntry records one failed HTTP response (>= 400) or network transport failure.
+type NetworkEntry struct {
+	URL       string `json:"url"`
+	Status    int    `json:"status,omitempty"`
+	ErrorText string `json:"errorText,omitempty"`
+}
+
 // NavigateResult summarizes the outcome of Engine.Navigate.
 type NavigateResult struct {
 	URL        string `json:"url"`
@@ -70,6 +77,7 @@ type Engine struct {
 	lastURL   string
 	lastTitle string
 	console   []ConsoleEntry
+	network   []NetworkEntry
 }
 
 // NewEngine constructs a lazy Browser Use Engine with sensible headless defaults.
@@ -144,6 +152,31 @@ func (e *Engine) handleCDPEvent(sessionID, method string, params json.RawMessage
 		if json.Unmarshal(params, &payload) == nil && payload.ExceptionDetails.Text != "" {
 			e.appendConsoleLocked("error", payload.ExceptionDetails.Text)
 		}
+	case "Network.responseReceived":
+		var payload struct {
+			Response struct {
+				URL        string `json:"url"`
+				Status     int    `json:"status"`
+				StatusText string `json:"statusText"`
+			} `json:"response"`
+		}
+		if json.Unmarshal(params, &payload) == nil && payload.Response.Status >= 400 {
+			e.appendNetworkLocked(NetworkEntry{
+				URL:       payload.Response.URL,
+				Status:    payload.Response.Status,
+				ErrorText: payload.Response.StatusText,
+			})
+		}
+	case "Network.loadingFailed":
+		var payload struct {
+			ErrorText string `json:"errorText"`
+		}
+		if json.Unmarshal(params, &payload) == nil && payload.ErrorText != "" {
+			e.appendNetworkLocked(NetworkEntry{
+				URL:       e.lastURL,
+				ErrorText: payload.ErrorText,
+			})
+		}
 	}
 }
 
@@ -201,7 +234,7 @@ func (e *Engine) ensureSession(ctx context.Context) (*CDPConn, string, error) {
 		return nil, "", err
 	}
 
-	for _, dom := range []string{"Page.enable", "DOM.enable", "Runtime.enable", "Accessibility.enable"} {
+	for _, dom := range []string{"Page.enable", "DOM.enable", "Runtime.enable", "Accessibility.enable", "Network.enable"} {
 		_ = conn.Call(ctx, sessionID, dom, nil, nil)
 	}
 

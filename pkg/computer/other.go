@@ -19,6 +19,9 @@ func (unsupportedDriver) Permissions() PermissionsStatus {
 }
 func (unsupportedDriver) Displays() ([]DisplayInfo, error) { return nil, ErrUnsupportedPlatform }
 func (unsupportedDriver) Windows() ([]WindowInfo, error)   { return nil, ErrUnsupportedPlatform }
+func (unsupportedDriver) AXSnapshot(int) (AXSnapshot, error) {
+	return AXSnapshot{}, ErrUnsupportedPlatform
+}
 func (unsupportedDriver) FrontmostApp() (string, error)    { return "", ErrUnsupportedPlatform }
 func (unsupportedDriver) IsSecureInput() bool              { return false }
 func (unsupportedDriver) CaptureDisplay(uint32) (image.Image, DisplayInfo, error) {

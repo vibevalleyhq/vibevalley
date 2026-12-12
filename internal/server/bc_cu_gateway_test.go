@@ -48,6 +48,13 @@ func (d *testComputerDriver) Windows() ([]computer.WindowInfo, error) {
 	return []computer.WindowInfo{{WindowID: 1, OwnerName: d.front, Title: "Main", Width: 1440, Height: 900}}, nil
 }
 
+func (d *testComputerDriver) AXSnapshot(int) (computer.AXSnapshot, error) {
+	return computer.FormatAXSnapshot(d.front, []computer.AXControl{
+		{Role: "AXWindow", Title: "Main", Depth: 0},
+		{Ref: "c1", Role: "AXButton", Title: "Deploy Now", DisplayID: 1, NormX: 500, NormY: 250, HasBounds: true, Depth: 1},
+	}), nil
+}
+
 func (d *testComputerDriver) FrontmostApp() (string, error) { return d.front, nil }
 func (d *testComputerDriver) IsSecureInput() bool           { return d.secure }
 
@@ -304,5 +311,92 @@ func TestBrowserAndComputerGateway_EndToEndAndPluginHost(t *testing.T) {
 	qaText, isErr := decodeToolCallReply(t, mcp.HandleHTTP(ctx, hdrs, "", `{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"plugin:qa-walkthrough","tool":"smoke_check","args":{"url":"http://localhost:5173/qa"}}}}`).Body)
 	if isErr || !strings.Contains(qaText, "refs=1 app=Simulator") {
 		t.Fatalf("qa-walkthrough plugin failed: isErr=%v text=%s", isErr, qaText)
+	}
+
+	// 8. computer_ax_snapshot returns zero-screenshot native control tree with [0..1000] normalized coordinates.
+	_, isErr = decodeToolCallReply(t, mcp.HandleHTTP(ctx, hdrs, "", `{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"vv_list_tools","arguments":{"namespace":"computer","tool":"computer_ax_snapshot"}}}`).Body)
+	if isErr {
+		t.Fatalf("inspect computer_ax_snapshot failed")
+	}
+	axText, isErr := decodeToolCallReply(t, mcp.HandleHTTP(ctx, hdrs, "", `{"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"computer","tool":"computer_ax_snapshot","args":{}}}}`).Body)
+	if isErr || !strings.Contains(axText, `[c1] AXButton "Deploy Now" display=1 norm=(500.0, 250.0)`) {
+		t.Fatalf("unexpected computer_ax_snapshot: isErr=%v text=%s", isErr, axText)
+	}
+}
+
+func TestSQLitePluginKVPersistenceAndPluginsInitCommand(t *testing.T) {
+	ctx := context.Background()
+	home := t.TempDir()
+
+	pluginDir := filepath.Join(home, "plugins", "stateful")
+	if err := os.MkdirAll(pluginDir, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(pluginDir, "index.ts"), []byte(`
+		import type { VivianAPI } from "vivian:sdk";
+		export default function (vivian: VivianAPI) {
+			vivian.registerTool<{ val?: string }>({
+				name: "counter",
+				parameters: { type: "object", properties: { val: { type: "string" } } },
+				execute(args) {
+					if (args.val) {
+						vivian.kv.set("count", args.val);
+					}
+					return { text: "count=" + (vivian.kv.get("count") ?? "none") };
+				}
+			});
+		}
+	`), 0o644); err != nil {
+		t.Fatalf("write index.ts: %v", err)
+	}
+
+	boot := func() *App {
+		app, err := CreateAppWithOverrides(ctx, Config{
+			Home:      home,
+			WorkRoot:  home,
+			Version:   "0.1.0-test",
+			FakeMode:  true,
+			TickCrons: false,
+		}, TestOverrides{SkipHomeLock: true})
+		if err != nil {
+			t.Fatalf("CreateAppWithOverrides: %v", err)
+		}
+		return app
+	}
+
+	// Boot #1: write KV via plugin AND scaffold a brand-new plugin via `/plugins init release-bot`.
+	app1 := boot()
+	mcp1 := app1.Ports().MCP.(*McpService)
+	hdrs := map[string]string{HeaderMCPSessionID: "kv-persist-1"}
+	_, _ = decodeToolCallReply(t, mcp1.HandleHTTP(ctx, hdrs, "", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"vv_list_tools","arguments":{"namespace":"plugin:stateful","tool":"counter"}}}`).Body)
+	wText, isErr := decodeToolCallReply(t, mcp1.HandleHTTP(ctx, hdrs, "", `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"plugin:stateful","tool":"counter","args":{"val":"42"}}}}`).Body)
+	if isErr || wText != "count=42" {
+		t.Fatalf("write KV failed: isErr=%v text=%s", isErr, wText)
+	}
+
+	initRes, ok, err := app1.RuntimeBridge().Execution.Harness.RunCommand(ctx, "conv-1", "plugins", "init release-bot", nil)
+	if err != nil || !ok || !strings.Contains(initRes.Text, "Scaffolded and loaded plugin") {
+		t.Fatalf("/plugins init failed: ok=%v res=%+v err=%v", ok, initRes, err)
+	}
+	if err := app1.Close(ctx); err != nil {
+		t.Fatalf("close app1: %v", err)
+	}
+
+	// Boot #2 on the SAME SQLite DB: verify KV persisted AND scaffolded `release-bot` plugin loads cleanly!
+	app2 := boot()
+	defer func() { _ = app2.Close(ctx) }()
+	mcp2 := app2.Ports().MCP.(*McpService)
+
+	_, isErr = decodeToolCallReply(t, mcp2.HandleHTTP(ctx, hdrs, "", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"vv_list_tools","arguments":{"tools":["plugin:stateful/counter","plugin:release-bot/release_bot_ping"]}}}`).Body)
+	if isErr {
+		t.Fatalf("batch inspect after restart failed")
+	}
+	rText, isErr := decodeToolCallReply(t, mcp2.HandleHTTP(ctx, hdrs, "", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"plugin:stateful","tool":"counter","args":{}}}}`).Body)
+	if isErr || rText != "count=42" {
+		t.Fatalf("expected SQLite KV count=42 persisted across restart, got isErr=%v text=%s", isErr, rText)
+	}
+	pingText, isErr := decodeToolCallReply(t, mcp2.HandleHTTP(ctx, hdrs, "", `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"plugin:release-bot","tool":"release_bot_ping","args":{"message":"ready"}}}}`).Body)
+	if isErr || pingText != "[release-bot] ready" {
+		t.Fatalf("scaffolded release-bot tool failed: isErr=%v text=%s", isErr, pingText)
 	}
 }

@@ -415,6 +415,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	pluginMgr := vivianplugin.NewManager(nil, pluginDirs, vivianplugin.HostConfig{
 		WorkspaceRoot:       cfg.WorkRoot,
 		AllowedCapabilities: vivianplugin.AllCapabilities,
+		KV:                  newSQLPluginKVStore(sqlSvc.KV, clock),
 		Browser:             browserEng,
 		Computer:            computerEng,
 	})

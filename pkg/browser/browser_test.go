@@ -111,13 +111,24 @@ func startMockCDPServer(t *testing.T) (*httptest.Server, *mockCDPServer) {
 				return
 			}
 			if req.Method == "Page.navigate" {
-				// Also emit a console message event to verify asynchronous event buffering.
+				// Also emit console + 502 network error events to verify asynchronous event ring buffers.
 				_ = ws.WriteJSON(ctx, map[string]any{
 					"sessionId": req.SessionID,
 					"method":    "Runtime.consoleAPICalled",
 					"params": map[string]any{
 						"type": "info",
 						"args": []map[string]any{{"value": "navigated-ready"}},
+					},
+				})
+				_ = ws.WriteJSON(ctx, map[string]any{
+					"sessionId": req.SessionID,
+					"method":    "Network.responseReceived",
+					"params": map[string]any{
+						"response": map[string]any{
+							"url":        "http://localhost:3000/api/login",
+							"status":     502,
+							"statusText": "Bad Gateway",
+						},
 					},
 				})
 			}
@@ -139,6 +150,8 @@ func (m *mockCDPServer) dispatch(method string, params json.RawMessage) any {
 				{"targetId": "tab-1", "type": "page", "title": "Login Portal", "url": m.currentURL, "attached": true},
 			},
 		}
+	case "Target.createTarget":
+		return map[string]any{"targetId": "tab-2"}
 	case "Target.attachToTarget":
 		return map[string]any{"sessionId": "sess-1"}
 	case "Page.navigate":
@@ -284,5 +297,22 @@ func TestEngine_EndToEndSnapshotClickTypeStaleEpochAndScreenshot(t *testing.T) {
 	}
 	if _, err := eng.Evaluate(ctx, "1+1"); !errors.Is(err, ErrEvaluateDisabled) {
 		t.Fatalf("expected ErrEvaluateDisabled by default, got %v", err)
+	}
+
+	// 6. WaitForText, Scroll, TabOpen (advances snapshotId!), and Network (>=400) ring buffer.
+	waited, err := eng.WaitForText(ctx, "Welcome back", false, 0)
+	if err != nil || !strings.Contains(waited.Text, "Welcome back") {
+		t.Fatalf("WaitForText failed: snap=%+v err=%v", waited, err)
+	}
+	if err := eng.Scroll(ctx, waited.SnapshotID, "", 0, 320); err != nil {
+		t.Fatalf("Scroll failed: %v", err)
+	}
+	newTab, newSnapID, err := eng.TabOpen(ctx, "http://localhost:3000/settings")
+	if err != nil || newTab.TargetID != "tab-2" || newSnapID == waited.SnapshotID {
+		t.Fatalf("TabOpen expected tab-2 and bumped snapshotId, got tab=%+v snap=%q err=%v", newTab, newSnapID, err)
+	}
+	netErrs := eng.Network()
+	if len(netErrs) == 0 || netErrs[0].Status != 502 {
+		t.Fatalf("expected 502 captured in Network() ring buffer, got %+v", netErrs)
 	}
 }

@@ -58,6 +58,16 @@ func (f *fakeDriver) Windows() ([]WindowInfo, error) {
 	return []WindowInfo{{WindowID: 10, OwnerName: f.frontmost, Title: "iPhone 16 Pro", Width: 420, Height: 880}}, nil
 }
 
+func (f *fakeDriver) AXSnapshot(_ int) (AXSnapshot, error) {
+	f.mu.Lock()
+	app := f.frontmost
+	f.mu.Unlock()
+	return FormatAXSnapshot(app, []AXControl{
+		{Role: "AXWindow", Title: "iPhone 16 Pro", Depth: 0},
+		{Ref: "c1", Role: "AXButton", Title: "Home", DisplayID: 1, NormX: 500, NormY: 920, HasBounds: true, Depth: 1},
+	}), nil
+}
+
 func (f *fakeDriver) FrontmostApp() (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -160,6 +170,12 @@ func TestEngine_NormalizedCoordsMultiDisplayAndFourSafetyGates(t *testing.T) {
 	}
 	if shot.Width != 640 || shot.Height != 384 || shot.Base64 == "" {
 		t.Fatalf("expected downscaled 640x384 screenshot, got %+v", shot)
+	}
+
+	// 4b. AXSnapshot returns compact control tree with pre-computed normalized coords.
+	axSnap, err := eng.AXSnapshot(ctx, 0)
+	if err != nil || axSnap.ControlCount != 1 {
+		t.Fatalf("AXSnapshot unexpected: snap=%+v err=%v", axSnap, err)
 	}
 
 	// 5. App Scope Jail: switching frontmost app to Terminal immediately blocks injection!

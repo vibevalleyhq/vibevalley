@@ -100,6 +100,54 @@ func (e *Engine) Windows(_ context.Context) ([]WindowInfo, error) {
 	return e.driver.Windows()
 }
 
+// AXSnapshot captures a compact accessibility control tree of the frontmost desktop app
+// with pre-computed [0..1000] normalized coordinates for zero-screenshot clicking.
+func (e *Engine) AXSnapshot(ctx context.Context, maxNodes int) (AXSnapshot, error) {
+	if ctx != nil && ctx.Err() != nil {
+		return AXSnapshot{}, ctx.Err()
+	}
+	pol := e.Policy()
+	if pol.RequirePermissions {
+		st := e.driver.Permissions()
+		if !st.Accessibility {
+			return AXSnapshot{}, fmt.Errorf("%w: grant Accessibility access in System Settings > Privacy & Security", ErrMissingPermissions)
+		}
+	}
+	return e.driver.AXSnapshot(maxNodes)
+}
+
+// FormatAXSnapshot renders controls into a compact indentation-structured text block.
+func FormatAXSnapshot(app string, controls []AXControl) AXSnapshot {
+	var b strings.Builder
+	fmt.Fprintf(&b, "app=%q controls=%d\n", app, len(controls))
+	actionable := 0
+	for _, c := range controls {
+		indent := strings.Repeat("  ", min(c.Depth, 8))
+		b.WriteString(indent)
+		if c.Ref != "" {
+			fmt.Fprintf(&b, "[%s] ", c.Ref)
+			actionable++
+		}
+		b.WriteString(c.Role)
+		if c.Title != "" {
+			fmt.Fprintf(&b, " %q", c.Title)
+		}
+		if c.Value != "" && c.Value != c.Title {
+			fmt.Fprintf(&b, " value=%q", c.Value)
+		}
+		if c.HasBounds {
+			fmt.Fprintf(&b, " display=%d norm=(%.1f, %.1f)", c.DisplayID, c.NormX, c.NormY)
+		}
+		b.WriteByte('\n')
+	}
+	return AXSnapshot{
+		App:          app,
+		Text:         strings.TrimRight(b.String(), "\n"),
+		Controls:     controls,
+		ControlCount: actionable,
+	}
+}
+
 func (e *Engine) checkActionGates(ctx context.Context, requireKeyboard bool, actionDesc string) error {
 	if ctx != nil && ctx.Err() != nil {
 		return ctx.Err()

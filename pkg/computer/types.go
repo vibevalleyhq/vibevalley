@@ -110,6 +110,28 @@ func (c NormalizedCoord) ResolveToLogical(displays []DisplayInfo) (DisplayInfo, 
 	return *target, lx, ly, nil
 }
 
+// AXControl describes one interactive or semantic desktop UI element with pre-computed
+// [0..1000] normalized center coordinates ready for computer_click.
+type AXControl struct {
+	Ref       string  `json:"ref,omitempty"`
+	Role      string  `json:"role"`
+	Title     string  `json:"title,omitempty"`
+	Value     string  `json:"value,omitempty"`
+	DisplayID uint32  `json:"displayId,omitempty"`
+	NormX     float64 `json:"normX,omitempty"`
+	NormY     float64 `json:"normY,omitempty"`
+	HasBounds bool    `json:"hasBounds,omitempty"`
+	Depth     int     `json:"depth"`
+}
+
+// AXSnapshot holds a distilled accessibility control tree of the frontmost desktop application.
+type AXSnapshot struct {
+	App          string      `json:"app"`
+	Text         string      `json:"text"`
+	Controls     []AXControl `json:"controls,omitempty"`
+	ControlCount int         `json:"controlCount"`
+}
+
 // ScreenshotResult summarizes a captured and downscaled display screenshot.
 type ScreenshotResult struct {
 	DisplayID   uint32  `json:"displayId"`
@@ -128,6 +150,7 @@ type Driver interface {
 	Permissions() PermissionsStatus
 	Displays() ([]DisplayInfo, error)
 	Windows() ([]WindowInfo, error)
+	AXSnapshot(maxNodes int) (AXSnapshot, error)
 	FrontmostApp() (string, error)
 	IsSecureInput() bool
 	CaptureDisplay(displayID uint32) (image.Image, DisplayInfo, error)

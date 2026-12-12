@@ -74,8 +74,8 @@ func (e *GatewayExtension) Commands() []core.SlashCommand {
 	if e.manager != nil {
 		out = append(out, core.SlashCommand{
 			Name:        "plugins",
-			Description: "List active Vivian plugins or hot-reload them (`/plugins reload`).",
-			Usage:       "/plugins [reload]",
+			Description: "List, scaffold, or hot-reload Vivian plugins (`/plugins [list|reload|init <name>]`).",
+			Usage:       "/plugins [list|reload|init <name>]",
 			Run:         e.runPluginsCommand,
 		})
 		for _, p := range e.manager.Plugins() {
@@ -89,10 +89,27 @@ func (e *GatewayExtension) runPluginsCommand(ctx context.Context, args string, _
 	if e.manager == nil {
 		return core.CommandResult{Text: "Vivian plugin manager is not configured."}, nil
 	}
-	sub := strings.ToLower(strings.TrimSpace(args))
+	fields := strings.Fields(strings.TrimSpace(args))
+	sub := ""
+	if len(fields) > 0 {
+		sub = strings.ToLower(fields[0])
+	}
 	switch sub {
 	case "", "list", "status":
 		return core.CommandResult{Text: e.manager.FormatSummary()}, nil
+	case "init", "new":
+		if len(fields) < 2 {
+			return core.CommandResult{Text: "Usage: /plugins init <plugin-name>"}, nil
+		}
+		targetDir, err := ScaffoldPlugin(e.manager.PrimaryDir(), fields[1])
+		if err != nil {
+			return core.CommandResult{Text: "Failed to scaffold plugin: " + err.Error()}, nil
+		}
+		rep := e.manager.Reload(ctx)
+		e.gateway.ResetAll()
+		return core.CommandResult{
+			Text: fmt.Sprintf("Scaffolded and loaded plugin at %s (active=%d errors=%d)", targetDir, len(rep.Loaded), len(rep.Errors)),
+		}, nil
 	case "reload":
 		rep := e.manager.Reload(ctx)
 		e.gateway.ResetAll()
@@ -109,7 +126,7 @@ func (e *GatewayExtension) runPluginsCommand(ctx context.Context, args string, _
 		}
 		return core.CommandResult{Text: b.String()}, nil
 	default:
-		return core.CommandResult{Text: "Usage: /plugins [list|reload]"}, nil
+		return core.CommandResult{Text: "Usage: /plugins [list|reload|init <name>]"}, nil
 	}
 }
 
