@@ -237,6 +237,12 @@ func (m *McpService) Gateway() *vivianplugin.Gateway {
 	return m.gateway
 }
 
+// NativeGatewaySource returns a GatewaySource exposing all RBAC-filtered native
+// VibeValley MCP tools in-process (zero HTTP overhead for Vivian's GatewayExtension).
+func (m *McpService) NativeGatewaySource() vivianplugin.GatewaySource {
+	return vivianplugin.GatewaySourceFunc(m.builtinGatewayTools)
+}
+
 func (m *McpService) pluginGatewayTools(ctx context.Context) []vivianplugin.GatewayToolEntry {
 	mgr := m.PluginManager()
 	if mgr == nil {

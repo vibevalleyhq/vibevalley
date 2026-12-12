@@ -23,6 +23,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/pkg/agent/durable"
+	"vibevalley.dev/vibevalley/pkg/agent/extensions/vivianplugin"
 	"vibevalley.dev/vibevalley/pkg/agent/harness"
 	agentruntime "vibevalley.dev/vibevalley/pkg/agent/runtime"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
@@ -65,6 +66,13 @@ type Options struct {
 	AttachmentReader func(ctx context.Context, id string) (mime string, data []byte, apiErr *protocol.ApiError)
 	// OnMachineChange optionally receives live machine upserts/removals for StateFeed mirroring.
 	OnMachineChange func(m protocol.Machine, removed bool)
+	// Gateway optionally binds the 2-tool progressive Vivian plugin + native tool
+	// GatewayExtension onto the in-process Vivian Harness.
+	Gateway *vivianplugin.GatewayExtension
+	// MCPServerProvider optionally returns the VibeValley Streamable HTTP MCP server
+	// spec (with 2-tool gateway headers and session/caller identity) injected into
+	// external OAR agent sessions (Claude Code, Codex, Pi, Antigravity, etc.).
+	MCPServerProvider func(sessionID, runtimeID string) *oarcore.McpServer
 }
 
 type registryProvider struct {
@@ -129,6 +137,7 @@ type Bridge struct {
 	MachineRegistry *pool.MachineRegistry
 
 	vivian    *agentruntime.VibeValleyRuntime
+	gateway   *vivianplugin.GatewayExtension
 	clock     kitcore.Clock
 	tasks     *kitcore.TaskGroup
 	ownsTasks bool
@@ -136,6 +145,9 @@ type Bridge struct {
 	fakeMode  bool
 	locale    string
 	closeOnce sync.Once
+
+	mcpProvMu         sync.RWMutex
+	mcpServerProvider func(sessionID, runtimeID string) *oarcore.McpServer
 
 	liveMu         sync.Mutex
 	liveSessions   map[string]*managedLiveSession
@@ -223,6 +235,9 @@ func OpenBridge(ctx context.Context, opts Options) (*Bridge, error) {
 		keySrc = func() string { return "" }
 	}
 	vivian := agentruntime.NewVibeValleyRuntime(keySrc, opts.Home).WithExecution(exec)
+	if opts.Gateway != nil {
+		vivian.WithGateway(opts.Gateway)
+	}
 	reg.Register(vivian)
 
 	if opts.FakeMode {
@@ -251,8 +266,10 @@ func OpenBridge(ctx context.Context, opts Options) (*Bridge, error) {
 		Execution:       exec,
 		Machines:        machines,
 		MachineRegistry: machines.Registry(),
-		vivian:          vivian,
-		clock:           clock,
+		vivian:            vivian,
+		gateway:           opts.Gateway,
+		mcpServerProvider: opts.MCPServerProvider,
+		clock:             clock,
 		tasks:           tasks,
 		ownsTasks:       ownsTasks,
 		ownsStore:       ownsStore,
@@ -273,6 +290,30 @@ func (b *Bridge) MachineList() []protocol.MachineInfo {
 		return nil
 	}
 	return b.Machines.List()
+}
+
+// Gateway returns the in-process 2-tool progressive GatewayExtension attached to Vivian, if any.
+func (b *Bridge) Gateway() *vivianplugin.GatewayExtension { return b.gateway }
+
+// Vivian returns the built-in in-process Vivian OAR runtime.
+func (b *Bridge) Vivian() *agentruntime.VibeValleyRuntime { return b.vivian }
+
+// SetMCPServerProvider replaces the dynamic VibeValley MCP server factory used when
+// opening external OAR agent sessions (Claude Code, Codex, Pi, Antigravity, etc.).
+func (b *Bridge) SetMCPServerProvider(fn func(sessionID, runtimeID string) *oarcore.McpServer) {
+	b.mcpProvMu.Lock()
+	b.mcpServerProvider = fn
+	b.mcpProvMu.Unlock()
+}
+
+func (b *Bridge) mcpServerForSession(sessionID, runtimeID string) *oarcore.McpServer {
+	b.mcpProvMu.RLock()
+	fn := b.mcpServerProvider
+	b.mcpProvMu.RUnlock()
+	if fn == nil {
+		return nil
+	}
+	return fn(sessionID, runtimeID)
 }
 
 // ProbeRuntimes performs real binary/installation checks across every runtime

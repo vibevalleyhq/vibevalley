@@ -32,6 +32,8 @@ import (
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/pkg/agent/extensions/vivianplugin"
 	"vibevalley.dev/vibevalley/pkg/core"
+	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
+	oarmcp "vibevalley.dev/vibevalley/pkg/oar/mcp"
 )
 
 // TestOverrides allows tests and CLI flag overrides to inject storage, clock,
@@ -45,6 +47,11 @@ type TestOverrides struct {
 	SkipHomeLock     bool
 }
 
+type mcpEndpoint struct {
+	url   string
+	token string
+}
+
 // App is the immutable composition root returned by CreateApp / CreateAppWithOverrides.
 type App struct {
 	router        *Router
@@ -54,10 +61,11 @@ type App struct {
 	store         *serverEnv
 	runtimeBridge *runtimebridge.Bridge
 	plugins       *vivianplugin.Manager
+	gatewayExt    *vivianplugin.GatewayExtension
 	remote        *gateway.RemoteManager
 	tasks         *core.TaskGroup
 	ports         gateway.GatewayPorts
-	mcpURL        *atomic.Pointer[string]
+	mcpEP         *atomic.Pointer[mcpEndpoint]
 	closeOnce     sync.Once
 }
 
@@ -85,15 +93,20 @@ func (a *App) RuntimeBridge() *runtimebridge.Bridge { return a.runtimeBridge }
 // Plugins returns the Vivian JS/TS plugin manager bound to <home>/plugins and exposed via MCP.
 func (a *App) Plugins() *vivianplugin.Manager { return a.plugins }
 
+// Gateway returns the in-process 2-tool progressive GatewayExtension attached to Vivian.
+func (a *App) Gateway() *vivianplugin.GatewayExtension { return a.gatewayExt }
+
 // ServeLoopback starts the authenticated 127.0.0.1 HTTP/SSE/MCP listener.
 func (a *App) ServeLoopback(addr string) (*gateway.Listener, error) {
 	ln, err := gateway.Serve(a.router, a.ports, addr)
 	if err != nil {
 		return nil, err
 	}
-	if a.mcpURL != nil {
-		u := ln.URL() + "/mcp"
-		a.mcpURL.Store(&u)
+	if a.mcpEP != nil {
+		a.mcpEP.Store(&mcpEndpoint{
+			url:   ln.URL() + "/mcp",
+			token: ln.LocalToken(),
+		})
 	}
 	return ln, nil
 }
@@ -341,6 +354,11 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		SyncSlices:  store.SyncSlices,
 	})
 
+	pluginMgr := vivianplugin.NewManager(nil, []string{filepath.Join(cfg.Home, "plugins")}, vivianplugin.HostConfig{})
+	pluginMgr.Reload(ctx)
+	gatewayExt := vivianplugin.NewGatewayExtension(pluginMgr)
+	mcpEP := &atomic.Pointer[mcpEndpoint]{}
+
 	rtBridge, err := runtimebridge.OpenBridge(ctx, runtimebridge.Options{
 		Home:             cfg.Home,
 		Store:            sqlSvc,
@@ -350,11 +368,30 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		FakeMode:         cfg.FakeMode,
 		KeySource:        settingSvc.EffectiveDeepSeekKey,
 		AttachmentReader: mediaSvc.AttachmentReadBytes,
+		Gateway:          gatewayExt,
+		MCPServerProvider: func(sessionID, _ string) *oarcore.McpServer {
+			ep := mcpEP.Load()
+			if ep == nil || ep.url == "" {
+				return nil
+			}
+			mcfg := oarmcp.NewStreamableHTTPConfig("vibevalley", ep.url, true).
+				WithHeader("X-VibeValley-MCP-Mode", "gateway").
+				WithHeader("X-VibeValley-Caller", "session")
+			if sessionID != "" {
+				mcfg = mcfg.WithHeader("X-VibeValley-Session-Id", sessionID)
+			}
+			if ep.token != "" {
+				mcfg = mcfg.WithHeader("Authorization", "Bearer "+ep.token)
+			}
+			srv := oarcore.McpServerFromConfig(&mcfg)
+			return &srv
+		},
 		OnMachineChange: func(_ protocol.Machine, _ bool) {
 			store.Feed.MarkDirty(protocol.SliceMaskSessions)
 		},
 	})
 	if err != nil {
+		pluginMgr.Close()
 		_ = tasks.Shutdown(2 * time.Second)
 		_ = sqlSvc.Close()
 		releaseLock()
@@ -365,7 +402,6 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	if fakeRT == nil && cfg.FakeMode {
 		fakeRT = servertest.NewFakeRuntime()
 	}
-	mcpURL := &atomic.Pointer[string]{}
 	agentSvc := svcagent.Open(ctx, svcagent.Deps{
 		SessionRepo:    sqlSvc.Session,
 		MemoryRepo:     sqlSvc.Memory,
@@ -381,8 +417,8 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		LiveRuntime:    rtBridge,
 		RemoteMachines: remoteMachinesProvider(rtBridge),
 		MCPURL: func() string {
-			if p := mcpURL.Load(); p != nil {
-				return *p
+			if ep := mcpEP.Load(); ep != nil {
+				return ep.url
 			}
 			return ""
 		},
@@ -406,9 +442,6 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		agent:     agentSvc,
 	}
 
-	pluginMgr := vivianplugin.NewManager(nil, []string{filepath.Join(cfg.Home, "plugins")}, vivianplugin.HostConfig{})
-	pluginMgr.Reload(ctx)
-
 	mcpSvc := NewMcpService(McpDeps{
 		Version:  cfg.Version,
 		Issues:   svcs.issue,
@@ -418,6 +451,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		Setting:  svcs.setting,
 		Plugins:  pluginMgr,
 	})
+	gatewayExt.Gateway().AddSource(mcpSvc.NativeGatewaySource())
 
 	projector := newProjector(store, svcs)
 	stateFeed.BindFlusher(projector.Flush)
@@ -462,10 +496,11 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		store:         store,
 		runtimeBridge: rtBridge,
 		plugins:       pluginMgr,
+		gatewayExt:    gatewayExt,
 		remote:        remoteMgr,
 		tasks:         tasks,
 		ports:         ports,
-		mcpURL:        mcpURL,
+		mcpEP:         mcpEP,
 	}, nil
 }
 

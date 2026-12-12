@@ -3,14 +3,20 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
+	"vibevalley.dev/vibevalley/pkg/agent/core"
 	"vibevalley.dev/vibevalley/pkg/agent/extensions/vivianplugin"
+	"vibevalley.dev/vibevalley/pkg/oar"
+	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
 type mcpToolsListEnvelope struct {
@@ -229,5 +235,219 @@ func TestMcpGateway_CallerRBACUnwrapped(t *testing.T) {
 	sendText, isErr := decodeToolCallReply(t, sendReply.Body)
 	if isErr || !strings.Contains(sendText, "hello from session via gateway") {
 		t.Fatalf("expected channel_send to succeed for CallerSession, got isErr=%v text=%s", isErr, sendText)
+	}
+}
+
+func TestInternalVivian_InProcessGatewayAndPlugins(t *testing.T) {
+	ctx := context.Background()
+	home := t.TempDir()
+	pluginDir := filepath.Join(home, "plugins", "vivian-local")
+	if err := os.MkdirAll(pluginDir, 0o755); err != nil {
+		t.Fatalf("mkdir pluginDir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(pluginDir, "plugin.json"), []byte(`{
+		"name": "vivian-local",
+		"recall": "Local Vivian in-process diagnostic tool.",
+		"capabilities": ["tools", "commands"]
+	}`), 0o644); err != nil {
+		t.Fatalf("write plugin.json: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(pluginDir, "index.ts"), []byte(`
+		export default function (vivian: any) {
+			vivian.registerTool({
+				name: "ping",
+				description: "Echo a diagnostic message",
+				parameters: { type: "object", required: ["msg"], properties: { msg: { type: "string" } } },
+				execute(args: { msg: string }) { return { text: "pong:" + args.msg }; }
+			});
+			vivian.registerCommand({
+				name: "diag",
+				description: "Run local diagnostics",
+				run(args: string) { return { text: "diag:" + args }; }
+			});
+		}
+	`), 0o644); err != nil {
+		t.Fatalf("write index.ts: %v", err)
+	}
+
+	app, err := CreateAppWithOverrides(ctx, Config{
+		Home:      home,
+		WorkRoot:  home,
+		Version:   "0.1.0-test",
+		FakeMode:  true,
+		TickCrons: false,
+	}, TestOverrides{SkipHomeLock: true})
+	if err != nil {
+		t.Fatalf("CreateAppWithOverrides: %v", err)
+	}
+	defer func() { _ = app.Close(ctx) }()
+
+	// 1. Vivian's Harness has GatewayExtension registered with 2 stable tools, roster, and slash commands.
+	gwExt := app.Gateway()
+	if gwExt == nil {
+		t.Fatalf("expected App.Gateway() to be wired")
+	}
+	if app.RuntimeBridge().Vivian().Gateway() != gwExt {
+		t.Fatalf("expected Vivian runtime to share App.Gateway()")
+	}
+	cmds := app.RuntimeBridge().Execution.Harness.Commands()
+	foundDiag := false
+	for _, c := range cmds {
+		if c.Name == "diag" {
+			foundDiag = true
+			break
+		}
+	}
+	if !foundDiag {
+		t.Fatalf("expected plugin slash command /diag registered on Vivian Harness, got %+v", cmds)
+	}
+	cmdRes, ok, err := app.RuntimeBridge().Execution.Harness.RunCommand(ctx, "vivian-conv-1", "diag", "ok", nil)
+	if err != nil || !ok || cmdRes.Text != "diag:ok" {
+		t.Fatalf("RunCommand(/diag) failed: ok=%v res=%+v err=%v", ok, cmdRes, err)
+	}
+
+	// 2. Internal Vivian calls BOTH plugin tool and native VibeValley tool in-process via 2-tool gateway.
+	tools := gwExt.Tools()
+	if len(tools) != 2 {
+		t.Fatalf("expected 2 gateway tools on Vivian, got %d", len(tools))
+	}
+	listTool, callTool := tools[0], tools[1]
+	tctx := &core.ToolContext{ConversationID: "vivian-conv-1"}
+
+	browse := listTool.Execute(ctx, json.RawMessage(`{}`), tctx)
+	if browse.IsError || !strings.Contains(browse.Text, "plugin:vivian-local") || !strings.Contains(browse.Text, "issue_create") {
+		t.Fatalf("Vivian in-process vv_list_tools missing plugin or native tools: %+v", browse)
+	}
+
+	// Inspect + invoke plugin tool in-process.
+	if out := listTool.Execute(ctx, json.RawMessage(`{"namespace":"plugin:vivian-local","tool":"ping"}`), tctx); out.IsError {
+		t.Fatalf("inspect ping failed: %+v", out)
+	}
+	if out := callTool.Execute(ctx, json.RawMessage(`{"namespace":"plugin:vivian-local","tool":"ping","args":{"msg":"vivian"}}`), tctx); out.IsError || out.Text != "pong:vivian" {
+		t.Fatalf("in-process plugin ping failed: %+v", out)
+	}
+
+	// Inspect + invoke native issue_create in-process (zero HTTP).
+	if out := listTool.Execute(ctx, json.RawMessage(`{"namespace":"issue","tool":"issue_create"}`), tctx); out.IsError {
+		t.Fatalf("inspect issue_create failed: %+v", out)
+	}
+	if out := callTool.Execute(ctx, json.RawMessage(`{"namespace":"issue","tool":"issue_create","args":{"title":"Created by Vivian In-Process"}}`), tctx); out.IsError || !strings.Contains(out.Text, "Created by Vivian In-Process") {
+		t.Fatalf("in-process issue_create failed: %+v", out)
+	}
+}
+
+type capturingExternalRuntime struct {
+	oarcore.Runtime
+	lastOpts oarcore.SessionOptions
+}
+
+func (r *capturingExternalRuntime) Open(ctx context.Context, opts oarcore.SessionOptions) (oarcore.Session, error) {
+	r.lastOpts = opts
+	return r.Runtime.Open(ctx, opts)
+}
+
+func TestExternalOARSession_AutoInjectsTwoToolGatewayMCP(t *testing.T) {
+	ctx := context.Background()
+	home := t.TempDir()
+	pluginDir := filepath.Join(home, "plugins", "ext-helper")
+	if err := os.MkdirAll(pluginDir, 0o755); err != nil {
+		t.Fatalf("mkdir pluginDir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(pluginDir, "index.ts"), []byte(`
+		export default function (vivian: any) {
+			vivian.registerTool({
+				name: "greet",
+				description: "Greet an external OAR agent",
+				parameters: { type: "object", required: ["who"], properties: { who: { type: "string" } } },
+				execute(args: { who: string }) { return { text: "hello:" + args.who }; }
+			});
+		}
+	`), 0o644); err != nil {
+		t.Fatalf("write index.ts: %v", err)
+	}
+
+	app, err := CreateAppWithOverrides(ctx, Config{
+		Home:      home,
+		WorkRoot:  home,
+		Version:   "0.1.0-test",
+		FakeMode:  true,
+		TickCrons: false,
+	}, TestOverrides{SkipHomeLock: true})
+	if err != nil {
+		t.Fatalf("CreateAppWithOverrides: %v", err)
+	}
+	defer func() { _ = app.Close(ctx) }()
+
+	ln, err := app.ServeLoopback("127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("ServeLoopback: %v", err)
+	}
+	defer func() { _ = ln.Shutdown(ctx) }()
+
+	capRT := &capturingExternalRuntime{Runtime: oar.NewScriptedRuntime("claude-cap", oar.EchoScript())}
+	app.RuntimeBridge().RegisterRuntime(capRT)
+
+	if err := app.RuntimeBridge().OpenSession(ctx, svcagent.LiveSessionOpen{
+		SessionID: "ext-sess-42",
+		RuntimeID: "claude-cap",
+		Cwd:       home,
+	}); err != nil {
+		t.Fatalf("OpenSession: %v", err)
+	}
+
+	if len(capRT.lastOpts.McpServers) != 1 {
+		t.Fatalf("expected 1 auto-injected VibeValley MCP server, got %+v", capRT.lastOpts.McpServers)
+	}
+	srv := capRT.lastOpts.McpServers[0]
+	if srv.Name != "vibevalley" || srv.URL != ln.URL()+"/mcp" {
+		t.Fatalf("unexpected injected MCP server: %+v", srv)
+	}
+
+	// Actually call the real loopback /mcp endpoint using the EXACT headers injected into the external agent!
+	httpClient := &http.Client{Timeout: 5 * time.Second}
+	post := func(payload string) string {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL, strings.NewReader(payload))
+		if err != nil {
+			t.Fatalf("new request: %v", err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		for _, h := range srv.Headers {
+			req.Header.Set(h.Key, h.Value)
+		}
+		resp, err := httpClient.Do(req)
+		if err != nil {
+			t.Fatalf("HTTP POST %s: %v", srv.URL, err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		raw, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("expected 200 OK, got %d: %s", resp.StatusCode, string(raw))
+		}
+		return string(raw)
+	}
+
+	// 1. tools/list returns strictly the 2 gateway tools.
+	var listEnv mcpToolsListEnvelope
+	if err := json.Unmarshal([]byte(post(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)), &listEnv); err != nil {
+		t.Fatalf("decode tools/list: %v", err)
+	}
+	if len(listEnv.Result.Tools) != 2 || listEnv.Result.Tools[0].Name != vivianplugin.GatewayToolListName {
+		t.Fatalf("expected strictly 2 gateway tools over real HTTP, got %+v", listEnv.Result.Tools)
+	}
+
+	// 2. External agent sees live plugin AND is subject to CallerSession RBAC (no issue_delete).
+	browseText, isErr := decodeToolCallReply(t, post(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"vv_list_tools","arguments":{}}}`))
+	if isErr || !strings.Contains(browseText, "plugin:ext-helper") || strings.Contains(browseText, "issue_delete") {
+		t.Fatalf("unexpected external browse output: isErr=%v text=%s", isErr, browseText)
+	}
+
+	// 3. External agent inspects + calls the Vivian TypeScript plugin over real HTTP /mcp.
+	_, isErr = decodeToolCallReply(t, post(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"vv_list_tools","arguments":{"namespace":"plugin:ext-helper","tool":"greet"}}}`))
+	if isErr {
+		t.Fatalf("schema inspect failed")
+	}
+	callText, isErr := decodeToolCallReply(t, post(`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"plugin:ext-helper","tool":"greet","args":{"who":"claude-code"}}}}`))
+	if isErr || callText != "hello:claude-code" {
+		t.Fatalf("external plugin call failed: isErr=%v text=%s", isErr, callText)
 	}
 }
