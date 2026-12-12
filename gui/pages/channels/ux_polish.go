@@ -119,7 +119,7 @@ func (pg *Page) renderChannelSearchEmptyState(s *shell.Shell, p design.Palette, 
 							style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer),
 						).OnClick(func() {
 							ex.searchQuery.Set(cur)
-							s.Bump()
+							pg.bump(s)
 						}).Children(func() {
 							design.Text(cur, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
 						})
@@ -155,7 +155,7 @@ func (pg *Page) renderChannelSearchEmptyState(s *shell.Shell, p design.Palette, 
 					ex.searchResults = nil
 					pg.extraMu.Unlock()
 					ex.searchQuery.Set("")
-					s.Bump()
+					pg.bump(s)
 				})
 			design.ActionButtonWithIcon("back", backLbl, design.ButtonGhost, p).Label("channel-search-back-btn").
 				Style(style.Height(26), style.PaddingX(10)).
@@ -282,7 +282,7 @@ func (pg *Page) openPromoteChannelMessageIssue(s *shell.Shell, msg MessageView) 
 	ux.promoteIssueRepo.Set(msg.Repo)
 	ux.promoteIssueOpenSig.Set(true)
 	if s != nil {
-		s.Bump()
+		pg.bump(s)
 	}
 }
 
@@ -307,7 +307,7 @@ func (pg *Page) renderChannelPromoteIssueDialog(s *shell.Shell, p design.Palette
 		OnClose: func() {
 			ux.promoteIssueOpenSig.Set(false)
 			if s != nil {
-				s.Bump()
+				pg.bump(s)
 			}
 		},
 		Body: func() {
@@ -344,7 +344,7 @@ func (pg *Page) renderChannelPromoteIssueDialog(s *shell.Shell, p design.Palette
 					design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).Label("channel-promote-issue-cancel").OnClick(func() {
 						ux.promoteIssueOpenSig.Set(false)
 						if s != nil {
-							s.Bump()
+							pg.bump(s)
 						}
 					})
 					design.ActionButton(submitLbl, design.ButtonPrimary, p).Label("channel-promote-issue-submit").OnClick(func() {
@@ -517,7 +517,7 @@ func (pg *Page) renderChannelConnectorBacklogBanner(s *shell.Shell, p design.Pal
 							ux.clearedBacklog[string(cs.Id)] = cs.Pending
 						}
 						pg.extraMu.Unlock()
-						s.Bump()
+						pg.bump(s)
 					})
 				})
 			design.ActionButtonWithIcon("check", autoLbl, design.ButtonPrimary, p).
@@ -541,7 +541,7 @@ func (pg *Page) renderChannelConnectorBacklogBanner(s *shell.Shell, p design.Pal
 					} else {
 						s.NotifyInfo("Auto-clean enabled", "Excess undelivered messages will be dropped automatically")
 					}
-					s.Bump()
+					pg.bump(s)
 				})
 			design.IconButton("close", dismissTip, false, p).Label("channel-backlog-dismiss-btn").OnClick(func() {
 				pg.extraMu.Lock()
@@ -550,7 +550,7 @@ func (pg *Page) renderChannelConnectorBacklogBanner(s *shell.Shell, p design.Pal
 					ux.dismissedBacklog[string(cs.Id)] = cs.Pending
 				}
 				pg.extraMu.Unlock()
-				s.Bump()
+				pg.bump(s)
 			})
 		})
 	})
@@ -626,7 +626,7 @@ func (pg *Page) softDeleteChannelCron(s *shell.Shell, cur protocol.Cron) {
 	ex.confirmDeleteCronID = ""
 	pg.extraMu.Unlock()
 	if s != nil {
-		s.Bump()
+		pg.bump(s)
 	}
 
 	if c := myui.Current(); c != nil {
@@ -663,7 +663,7 @@ func (pg *Page) undoPendingCronDelete(s *shell.Shell, cronID string) {
 		cancelFn()
 	}
 	if s != nil {
-		s.Bump()
+		pg.bump(s)
 	}
 }
 
@@ -688,7 +688,7 @@ func (pg *Page) commitPendingCronDelete(s *shell.Shell, cronID string) {
 		restoreCronLocked(ex, token)
 		pg.extraMu.Unlock()
 		if s != nil {
-			s.Bump()
+			pg.bump(s)
 		}
 	}
 }

@@ -306,10 +306,8 @@ func TestNotesBlockEditorOverlaysWikilinkLightboxAIImageCoverFocalAndPresent(t *
 	}
 
 	// 4. Cover focal offset controls.
-	st.mu.Lock()
-	st.CoverPickerOpen = true
-	st.mu.Unlock()
-	st.bump(sh)
+	st.ensureSignalsInitialized()
+	st.coverPickerSig.Set(true)
 	tt.Frame()
 	if err := tt.Click("notes-cover-focal-up"); err != nil {
 		t.Fatalf("click notes-cover-focal-up: %v", err)

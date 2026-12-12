@@ -22,42 +22,6 @@ func (st *Page) Render(s *shell.Shell) {
 	st.ensureSignalsInitialized()
 	st.scheduleNotesBootstrap(s)
 
-	myui.Watch(st.newMenuSig.Get, func(open, _ bool) {
-		st.mu.Lock()
-		st.NewMenuOpen = open
-		st.mu.Unlock()
-	})
-	myui.Watch(st.moreMenuSig.Get, func(open, _ bool) {
-		st.mu.Lock()
-		st.MoreMenuOpen = open
-		st.mu.Unlock()
-	})
-	myui.Watch(st.backlinksSig.Get, func(open, _ bool) {
-		st.mu.Lock()
-		st.uxLocked().BacklinksOpen = open
-		st.mu.Unlock()
-	})
-	myui.Watch(st.coverPickerSig.Get, func(open, _ bool) {
-		st.mu.Lock()
-		st.CoverPickerOpen = open
-		st.mu.Unlock()
-	})
-	myui.Watch(st.rowPickerSig.Get, func(open, _ bool) {
-		st.mu.Lock()
-		st.BaseRowPickerOpen = open
-		st.mu.Unlock()
-	})
-	myui.Watch(st.baseAddColSig.Get, func(open, _ bool) {
-		st.mu.Lock()
-		st.BaseAddColOpen = open
-		st.mu.Unlock()
-	})
-	myui.Watch(st.wbTemplateSig.Get, func(open, _ bool) {
-		st.mu.Lock()
-		st.WBTemplateOpen = open
-		st.mu.Unlock()
-	})
-
 	myui.Row().
 		Label("notes-workbench").
 		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
@@ -246,11 +210,7 @@ func renderNotesSidebar(p design.Palette, s *shell.Shell, st *Page) {
 							newBtn := design.ActionButtonWithIcon("add", locales.NotesNew(), design.ButtonPrimary, p).
 								Label("notes-new-note").
 								OnClick(func() {
-									next := !st.newMenuSig.Peek()
-									st.mu.Lock()
-									st.NewMenuOpen = next
-									st.mu.Unlock()
-									st.newMenuSig.Set(next)
+									st.newMenuSig.Set(!st.newMenuSig.Peek())
 								})
 							newPlace := myui.Placement{Side: myui.SideBottom, Align: style.End}
 							design.Popover(newBtn, st.newMenuSig, design.PopoverOptions{Width: 196, Placement: &newPlace}, func() {
@@ -682,10 +642,6 @@ func renderNotesTopBar(p design.Palette, s *shell.Shell, st *Page, activeEntry n
 			})
 			moreBtn := design.IconButton("more", locales.CommonMoreActions(), false, p).Label("notes-more-menu").OnClick(func() {
 				next := !st.moreMenuSig.Peek()
-				st.mu.Lock()
-				st.MoreMenuOpen = next
-				st.uxLocked().BacklinksOpen = false
-				st.mu.Unlock()
 				st.backlinksSig.Set(false)
 				st.moreMenuSig.Set(next)
 			})

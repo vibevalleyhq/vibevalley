@@ -64,8 +64,10 @@ func (st *Page) setCoverRPC(s *shell.Shell, noteID, assetOrPreset string, clear 
 		st.applyCoverPresetLocked(assetOrPreset)
 		st.LastStatusMsg = "已切换封面 " + assetOrPreset
 	}
-	st.CoverPickerOpen = false
 	st.mu.Unlock()
+	if st.coverPickerSig != nil {
+		st.coverPickerSig.Set(false)
+	}
 
 	_, _ = st.callNoteRPC(s, protocol.EndpointNoteCoverSet.Op(), req)
 	st.bump(s)
@@ -89,8 +91,10 @@ func (st *Page) loadHistoryRPC(s *shell.Shell, noteID string) {
 	}
 	st.HistoryEntries = entries
 	st.HistoryOpen = true
-	st.MoreMenuOpen = false
 	st.mu.Unlock()
+	if st.moreMenuSig != nil {
+		st.moreMenuSig.Set(false)
+	}
 	st.bump(s)
 }
 
@@ -161,9 +165,11 @@ func (st *Page) exportHTMLRPC(s *shell.Shell, noteID string) {
 
 	st.mu.Lock()
 	st.ExportResult = &res
-	st.MoreMenuOpen = false
 	st.LastStatusMsg = fmt.Sprintf("已导出 HTML: %s (%d B)", res.Filename, res.Bytes)
 	st.mu.Unlock()
+	if st.moreMenuSig != nil {
+		st.moreMenuSig.Set(false)
+	}
 	st.bump(s)
 }
 
@@ -363,8 +369,10 @@ func (st *Page) listNoteFilesRPC(s *shell.Shell, noteID string) {
 	}
 	st.NoteFiles = files
 	st.FilesDrawerOpen = true
-	st.MoreMenuOpen = false
 	st.mu.Unlock()
+	if st.moreMenuSig != nil {
+		st.moreMenuSig.Set(false)
+	}
 	st.bump(s)
 }
 

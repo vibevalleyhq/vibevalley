@@ -186,9 +186,9 @@ func TestI2MetaControlsAndRichNewIssue(t *testing.T) {
 	pg.SetSelectedIssue("")
 	ex := pg.ensureExtra()
 	pg.extraMu.Lock()
-	ex.createOpen = true
 	ensureBoardExtLocked(ex).richCreate.Expanded = true
 	pg.extraMu.Unlock()
+	ex.createOpenSig.Set(true)
 	ex.bumpChrome(s)
 
 	tt := myui.NewTester(func() { pg.Render(s) }, 1400, 900)

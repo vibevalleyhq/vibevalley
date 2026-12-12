@@ -362,8 +362,8 @@ func TestInboxFiltersBatchActionsVoiceBarAndNavigation(t *testing.T) {
 		t.Fatalf("click Mentions filter: %v", err)
 	}
 	tester.Frame()
-	if wb.Inbox.Filter != "mentions" {
-		t.Fatalf("expected InboxFilter=mentions, got %q", wb.Inbox.Filter)
+	if wb.Inbox.Filter.Peek() != "mentions" {
+		t.Fatalf("expected InboxFilter=mentions, got %q", wb.Inbox.Filter.Peek())
 	}
 	if err := tester.Click("All"); err != nil {
 		t.Fatalf("click All filter: %v", err)

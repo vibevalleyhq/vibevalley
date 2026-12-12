@@ -392,10 +392,12 @@ func (pg *Page) mountRepoPath(s *shell.Shell, rawPath string) {
 	}
 	pg.ActiveRepoID = entry.ID
 	pg.ExpandedRepos[entry.ID] = true
-	pg.MountFormOpen = false
 	pg.MountError = ""
 	pendingDiff := pg.syncActiveRepoSelectionLocked(entry)
 	pg.mu.Unlock()
+	if pg.MountOpenSig != nil {
+		pg.MountOpenSig.Set(false)
+	}
 	pg.applyPendingDiffLoad(pendingDiff)
 	pg.MountPathInput.Set("")
 	pg.bump(s)

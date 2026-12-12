@@ -140,7 +140,7 @@ type boardExtraState struct {
 	triageOpenSig     *myui.Signal[bool]
 	lookOpenSig       *myui.Signal[bool]
 	statusMenuOpenSig *myui.Signal[bool]
-	createOpen        bool
+	createOpenSig     *myui.Signal[bool]
 	createTitle       *myui.Signal[string]
 	createDesc        *myui.Signal[string]
 	editIssueID       protocol.IssueId
@@ -148,7 +148,7 @@ type boardExtraState struct {
 	editDesc          *myui.Signal[string]
 	editPriority      protocol.Priority
 	bodyPreviewMode   bool
-	splitOpen         bool
+	splitOpenSig      *myui.Signal[bool]
 	splitDraft        *myui.Signal[string]
 	commentDraft      *myui.Signal[string]
 	confirmDeleteID   protocol.IssueId
@@ -212,11 +212,13 @@ func newBoardExtraState() *boardExtraState {
 		triageOpenSig:     myui.NewSignal(false),
 		lookOpenSig:       myui.NewSignal(false),
 		statusMenuOpenSig: myui.NewSignal(false),
+		createOpenSig:     myui.NewSignal(false),
 		createTitle:       myui.NewSignal(""),
 		createDesc:        myui.NewSignal(""),
 		editTitle:         myui.NewSignal(""),
 		editDesc:          myui.NewSignal(""),
 		editPriority:      protocol.PriorityMedium,
+		splitOpenSig:      myui.NewSignal(false),
 		splitDraft:        myui.NewSignal(""),
 		commentDraft:      myui.NewSignal(""),
 		kb:                BoardKeyboardState{Overlay: InitialIssueOverlay()},
@@ -358,10 +360,7 @@ func (pg *Page) FocusedIssue() protocol.IssueId {
 
 // CreateOpen reports whether the inline new-issue create bar is open.
 func (pg *Page) CreateOpen() bool {
-	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	defer pg.extraMu.Unlock()
-	return ex.createOpen
+	return pg.ensureExtra().createOpenSig.Peek()
 }
 
 // BodyPreviewMode reports whether the issue detail modal body is in Markdown preview mode.
@@ -413,10 +412,7 @@ func (pg *Page) SetHelpOpen(open bool) {
 
 // HelpOpen reports whether the Board shortcuts dialog is currently open.
 func (pg *Page) HelpOpen() bool {
-	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	defer pg.extraMu.Unlock()
-	return ex.kb.HelpOpen
+	return pg.ensureExtra().helpOpenSig.Peek()
 }
 
 // HelpOpenSignal returns the reactive signal backing the Board shortcuts dialog.
@@ -441,25 +437,19 @@ func bumpSignal(sig *myui.Signal[uint64]) {
 }
 
 func (ex *boardExtraState) bumpChrome(s *shell.Shell) {
-	bumpSignal(ex.chromeRev)
-	if s != nil && s.Host != nil {
-		s.Host.Invalidate()
-	}
+	s.BumpLocal(ex.chromeRev)
 }
 
 func (ex *boardExtraState) bumpModal(s *shell.Shell) {
-	bumpSignal(ex.modalRev)
-	bumpSignal(ex.modalMetaRev)
-	if s != nil && s.Host != nil {
-		s.Host.Invalidate()
-	}
+	s.BumpLocal(ex.modalRev, ex.modalMetaRev)
 }
 
 func (ex *boardExtraState) bumpModalMeta(s *shell.Shell) {
-	bumpSignal(ex.modalMetaRev)
-	if s != nil && s.Host != nil {
-		s.Host.Invalidate()
-	}
+	s.BumpLocal(ex.modalMetaRev)
+}
+
+func (ex *boardExtraState) bumpAll(s *shell.Shell) {
+	s.BumpLocal(ex.chromeRev, ex.modalRev, ex.modalMetaRev)
 }
 
 func uxText(s *shell.Shell, zh, en string) string {

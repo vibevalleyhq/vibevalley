@@ -44,7 +44,7 @@ func (pg *Page) shiftIssueScheduleDays(s *shell.Shell, iss protocol.Issue, delta
 			DueAt:   &nextDue,
 		},
 	)
-	s.Bump()
+	pg.ensureExtra().bumpAll(s)
 }
 
 func (pg *Page) fetchIssueMeta(s *shell.Shell, issueID protocol.IssueId) (*protocol.IssueTimeline, *protocol.Changes) {
@@ -395,9 +395,6 @@ func (pg *Page) ClearBoardFilters(s *shell.Shell) {
 	ensureBoardExtLocked(ex).pulseFilter = bizboard.PulseAll
 	pg.extraMu.Unlock()
 	ex.bumpChrome(s)
-	if s != nil {
-		s.Bump()
-	}
 }
 
 // StartIssueInProjects opens a preview. Only execution can change an issue's stage.

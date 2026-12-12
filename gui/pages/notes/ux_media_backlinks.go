@@ -337,10 +337,9 @@ func (st *Page) resolveNoteBacklinks(s *shell.Shell, noteID, noteTitle string) [
 }
 
 func (st *Page) navigateToNoteBacklink(s *shell.Shell, item noteBacklinkItem) {
-	st.mu.Lock()
-	st.uxLocked().BacklinksOpen = false
-
-	st.mu.Unlock()
+	if st.backlinksSig != nil {
+		st.backlinksSig.Set(false)
+	}
 	if item.Kind == noteBacklinkNote {
 		st.mu.Lock()
 		var target *noteEntry
@@ -404,10 +403,6 @@ func renderNotesBacklinksPill(p design.Palette, s *shell.Shell, st *Page, links 
 				return
 			}
 			next := !st.backlinksSig.Peek()
-			st.mu.Lock()
-			st.uxLocked().BacklinksOpen = next
-			st.MoreMenuOpen = false
-			st.mu.Unlock()
 			st.moreMenuSig.Set(false)
 			st.backlinksSig.Set(next)
 		}).

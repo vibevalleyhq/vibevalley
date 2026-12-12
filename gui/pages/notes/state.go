@@ -148,7 +148,6 @@ type notesUXState struct {
 	ImageHealthCache   map[string]localImageHealth
 	LastRevealedPath   string
 	BacklinksByNoteID  map[string][]noteBacklinkItem
-	BacklinksOpen      bool
 	BacklinksRequested map[string]bool
 
 	// BlockEditor integration state (multi-select, wikilink, lightbox, pins, drag, present, cover focal)
@@ -256,10 +255,7 @@ type Page struct {
 	docUndoStack [][]protocol.DocBlock
 	docRedoStack [][]protocol.DocBlock
 
-	// Popovers & Drawers (all false by default to preserve 1440x900 visual parity)
-	NewMenuOpen           bool
-	MoreMenuOpen          bool
-	CoverPickerOpen       bool
+	// Single-source Track 1 Popover & Drawer signals (all false by default to preserve 1440x900 visual parity)
 	newMenuSig            *myui.Signal[bool]
 	moreMenuSig           *myui.Signal[bool]
 	backlinksSig          *myui.Signal[bool]
@@ -310,7 +306,6 @@ type Page struct {
 	BaseEditRowID            string
 	BaseEditColID            string
 	BaseEditDraft            *myui.Signal[string]
-	BaseAddColOpen           bool
 	BaseNewColName           *myui.Signal[string]
 	BaseNewColKind           protocol.BaseColumnKind
 	BaseNextRowSeq           int
@@ -319,7 +314,6 @@ type Page struct {
 	BaseSortColID            string
 	BaseSortDesc             bool
 	BaseGroupByCol           string
-	BaseRowPickerOpen        bool
 	BaseRowPickerTargetRowID string
 	BaseRowPickerTargetColID string
 
@@ -328,7 +322,6 @@ type Page struct {
 	WBCamera         widgets.CameraState
 	WBGuidance       wb.CanvasGuidance
 	WBFollowActive   bool
-	WBTemplateOpen   bool
 	WBInteracting    bool
 	WBNextElementSeq int
 	WBLastTemplate   protocol.WhiteboardMeetingTemplateId
@@ -590,61 +583,27 @@ func (st *Page) ensureSignalsInitialized() {
 		st.tableCellDraft = myui.NewSignal("")
 	}
 	if st.newMenuSig == nil {
-		st.newMenuSig = myui.NewSignal(st.NewMenuOpen)
+		st.newMenuSig = myui.NewSignal(false)
 	}
 	if st.moreMenuSig == nil {
-		st.moreMenuSig = myui.NewSignal(st.MoreMenuOpen)
+		st.moreMenuSig = myui.NewSignal(false)
 	}
 	if st.backlinksSig == nil {
-		st.backlinksSig = myui.NewSignal(st.uxLocked().BacklinksOpen)
+		st.backlinksSig = myui.NewSignal(false)
 	}
 	if st.coverPickerSig == nil {
-		st.coverPickerSig = myui.NewSignal(st.CoverPickerOpen)
+		st.coverPickerSig = myui.NewSignal(false)
 	}
 	if st.rowPickerSig == nil {
-		st.rowPickerSig = myui.NewSignal(st.BaseRowPickerOpen)
+		st.rowPickerSig = myui.NewSignal(false)
 	}
 	if st.baseAddColSig == nil {
-		st.baseAddColSig = myui.NewSignal(st.BaseAddColOpen)
+		st.baseAddColSig = myui.NewSignal(false)
 	}
 	if st.wbTemplateSig == nil {
-		st.wbTemplateSig = myui.NewSignal(st.WBTemplateOpen)
+		st.wbTemplateSig = myui.NewSignal(false)
 	}
 	st.mu.Unlock()
-}
-
-func (st *Page) syncPopoverSignals() {
-	st.ensureSignalsInitialized()
-	st.mu.Lock()
-	newOpen := st.NewMenuOpen
-	moreOpen := st.MoreMenuOpen
-	backOpen := st.uxLocked().BacklinksOpen
-	coverOpen := st.CoverPickerOpen
-	rowOpen := st.BaseRowPickerOpen
-	addColOpen := st.BaseAddColOpen
-	wbTplOpen := st.WBTemplateOpen
-	st.mu.Unlock()
-	if st.newMenuSig.Peek() != newOpen {
-		st.newMenuSig.Set(newOpen)
-	}
-	if st.moreMenuSig.Peek() != moreOpen {
-		st.moreMenuSig.Set(moreOpen)
-	}
-	if st.backlinksSig.Peek() != backOpen {
-		st.backlinksSig.Set(backOpen)
-	}
-	if st.coverPickerSig.Peek() != coverOpen {
-		st.coverPickerSig.Set(coverOpen)
-	}
-	if st.rowPickerSig.Peek() != rowOpen {
-		st.rowPickerSig.Set(rowOpen)
-	}
-	if st.baseAddColSig.Peek() != addColOpen {
-		st.baseAddColSig.Set(addColOpen)
-	}
-	if st.wbTemplateSig.Peek() != wbTplOpen {
-		st.wbTemplateSig.Set(wbTplOpen)
-	}
 }
 
 func (st *Page) uxLocked() *notesUXState {

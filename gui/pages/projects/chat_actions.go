@@ -495,7 +495,7 @@ func (pg *Page) SnapshotChatUI() ProjectsChatSnapshot {
 		EventCount:      len(pg.SessionEvents[sid]),
 		AttachCount:     len(pg.PendingAttachments),
 		AttachIDs:       append([]string(nil), pg.PendingAttachments...),
-		TelemetryOpen:   pg.TelemetryOpen,
+		TelemetryOpen:   pg.TelemetryOpenSig != nil && pg.TelemetryOpenSig.Peek(),
 		TaskHudOpen:     pg.TaskHudOpen,
 		SwarmOpen:       pg.SwarmOpen,
 		SwarmTab:        pg.SwarmTab,

@@ -210,9 +210,11 @@ func (st *Page) addBaseColumnRPC(s *shell.Shell, noteID, name string, kind proto
 		col.Options = &opts
 	}
 	sheet.Columns = append(sheet.Columns, col)
-	st.BaseAddColOpen = false
 	st.LastStatusMsg = "已新增列 " + colName
 	st.mu.Unlock()
+	if st.baseAddColSig != nil {
+		st.baseAddColSig.Set(false)
+	}
 
 	if st.BaseNewColName != nil {
 		st.BaseNewColName.Set("")

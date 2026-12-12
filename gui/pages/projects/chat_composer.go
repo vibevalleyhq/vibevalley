@@ -200,9 +200,7 @@ func buildAgentOptions(opts ChatComposerOptions) []chat.AgentOption {
 func (pg *Page) syncComposerMenuSignals(s *shell.Shell) {
 	modelOpen := pg.ModelMenuSig != nil && pg.ModelMenuSig.Peek()
 	modeOpen := pg.ModeMenuSig != nil && pg.ModeMenuSig.Peek()
-	pg.mu.Lock()
-	telOpen := pg.TelemetryOpen
-	pg.mu.Unlock()
+	telOpen := pg.TelemetryOpenSig != nil && pg.TelemetryOpenSig.Peek()
 	syncComposerPopoverLayer(s, "chat-model-popover", modelOpen, func() {
 		if pg.ModelMenuSig != nil && pg.ModelMenuSig.Peek() {
 			pg.ModelMenuSig.Set(false)
@@ -216,10 +214,10 @@ func (pg *Page) syncComposerMenuSignals(s *shell.Shell) {
 		}
 	})
 	syncComposerPopoverLayer(s, "chat-telemetry-popover", telOpen, func() {
-		pg.mu.Lock()
-		pg.TelemetryOpen = false
-		pg.mu.Unlock()
-		pg.bumpDomains(s, DomainComposer)
+		if pg.TelemetryOpenSig != nil && pg.TelemetryOpenSig.Peek() {
+			pg.TelemetryOpenSig.Set(false)
+			pg.bumpDomains(s, DomainComposer)
+		}
 	})
 }
 
@@ -554,8 +552,10 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 			if pg.ModeMenuSig != nil {
 				pg.ModeMenuSig.Set(false)
 			}
+			if pg.TelemetryOpenSig != nil {
+				pg.TelemetryOpenSig.Set(false)
+			}
 			pg.mu.Lock()
-			pg.TelemetryOpen = false
 			needRefresh := opening && !pg.RuntimesProbed
 			pg.mu.Unlock()
 			if needRefresh {
@@ -574,9 +574,9 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 			if pg.ModelMenuSig != nil {
 				pg.ModelMenuSig.Set(false)
 			}
-			pg.mu.Lock()
-			pg.TelemetryOpen = false
-			pg.mu.Unlock()
+			if pg.TelemetryOpenSig != nil {
+				pg.TelemetryOpenSig.Set(false)
+			}
 			pg.bumpDomains(s, DomainComposer)
 		},
 		OnModeMenuWatch: func(_ bool) {
@@ -632,16 +632,16 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 			if pg.ModeMenuSig != nil {
 				pg.ModeMenuSig.Set(false)
 			}
-			pg.mu.Lock()
-			pg.TelemetryOpen = !pg.TelemetryOpen
-			pg.mu.Unlock()
+			if pg.TelemetryOpenSig != nil {
+				pg.TelemetryOpenSig.Set(!pg.TelemetryOpenSig.Peek())
+			}
 			pg.bumpDomains(s, DomainComposer)
 		},
 		OnCompactContext: func() {
 			opts := pg.snapshotComposerOptions(s)
-			pg.mu.Lock()
-			pg.TelemetryOpen = false
-			pg.mu.Unlock()
+			if pg.TelemetryOpenSig != nil {
+				pg.TelemetryOpenSig.Set(false)
+			}
 			pg.compactSessionRPC(s, opts.SessionID)
 		},
 		OnToggleShortcutHint: func() {
@@ -659,9 +659,13 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 			if modeWas {
 				pg.ModeMenuSig.Set(false)
 			}
+			telWas := pg.TelemetryOpenSig != nil && pg.TelemetryOpenSig.Peek()
+			if telWas {
+				pg.TelemetryOpenSig.Set(false)
+			}
 			pg.mu.Lock()
-			closed := modelWas || modeWas || pg.TelemetryOpen || pg.TaskHudOpen
-			pg.TelemetryOpen, pg.TaskHudOpen = false, false
+			closed := modelWas || modeWas || telWas || pg.TaskHudOpen
+			pg.TaskHudOpen = false
 			pg.mu.Unlock()
 			if closed {
 				pg.bumpDomains(s, DomainComposer)

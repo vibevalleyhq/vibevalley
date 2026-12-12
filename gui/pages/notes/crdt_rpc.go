@@ -298,9 +298,11 @@ func (st *Page) createNoteRPC(s *shell.Shell, title string, ty protocol.NoteType
 			}
 		}
 	}
-	st.NewMenuOpen = false
 	tg := st.ensureTasksLocked()
 	st.mu.Unlock()
+	if st.newMenuSig != nil {
+		st.newMenuSig.Set(false)
+	}
 
 	req := protocol.NoteRequest{
 		Title:    title,
@@ -434,7 +436,13 @@ func (st *Page) selectAndLoadNote(s *shell.Shell, entry noteEntry, verified *pro
 	st.ActiveTab = entry.Default
 	st.EditingBlockID, st.editingTableCell, st.pendingCaret = "", "", -1
 	st.docSave.FenceClean(false)
-	st.SlashMenuOpen, st.MentionMenuOpen, st.NewMenuOpen, st.MoreMenuOpen = false, false, false, false
+	st.SlashMenuOpen, st.MentionMenuOpen = false, false
+	if st.newMenuSig != nil {
+		st.newMenuSig.Set(false)
+	}
+	if st.moreMenuSig != nil {
+		st.moreMenuSig.Set(false)
+	}
 	st.HistoryPreview = nil
 	st.LastStatusMsg = "已打开 " + entry.Title
 	if entry.ID == "note-arch" && !st.ServerSynced {

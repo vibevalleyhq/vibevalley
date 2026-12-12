@@ -48,7 +48,7 @@ func TestEmptyProjectsConnectionChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !pg.MountFormOpen {
+	if pg.MountOpenSig == nil || !pg.MountOpenSig.Peek() {
 		t.Fatal("mount action did not recover")
 	}
 	if len(tt.Untracked()) > 0 || len(tt.StaticEffects()) > 0 {

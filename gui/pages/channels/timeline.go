@@ -217,18 +217,18 @@ func (pg *Page) renderChannelTimelinePane(s *shell.Shell, p design.Palette) {
 		Children(func() {
 			// Single clean 44px channel top header + inline management drawers react to s.Rev.
 			myui.Dynamic(func() {
-				s.TrackRev()
+				pg.track(s)
 				tl := pg.snapshotChannelTimeline(s)
 				pg.renderChannelHeaderBar(s, p, ex, tl)
 			})
 
 			myui.DynamicOn(func() string {
-				s.TrackRev()
+				pg.track(s)
 				return pg.Tab()
 			}, func(chTab string) {
 				if chTab == "issues" || chTab == "crons" {
 					myui.Dynamic(func() {
-						s.TrackRev()
+						pg.track(s)
 						tl := pg.snapshotChannelTimeline(s)
 						if chTab == "issues" {
 							pg.renderChannelIssuesTab(s, p, tl.RepoName)
@@ -516,7 +516,7 @@ func (pg *Page) renderChannelTimelinePane(s *shell.Shell, p design.Palette) {
 						pg.renderChannelComposer(s, p, ex)
 					})
 					myui.Dynamic(func() {
-						s.TrackRev()
+						pg.track(s)
 						tl := pg.snapshotChannelTimeline(s)
 						pg.RenderChannelPanels(s, p, tl.ActiveCh, tl.ActiveID, tl.ChanMsgs)
 					})
@@ -531,7 +531,6 @@ func (pg *Page) renderChannelHeaderBar(s *shell.Shell, p design.Palette, ex *cha
 	chTab := tl.ChTab
 	displayName := tl.DisplayName
 	aboutLine := tl.AboutLine
-	chanMsgs := tl.ChanMsgs
 
 	design.Toolbar(p, func() {
 		if activeCh != nil && activeCh.Type == protocol.ChannelTypeDirect {
@@ -592,7 +591,7 @@ func (pg *Page) renderChannelHeaderBar(s *shell.Shell, p design.Palette, ex *cha
 				pg.mu.Lock()
 				pg.ChannelTab = tabID
 				pg.mu.Unlock()
-				s.Bump()
+				pg.bump(s)
 			}).Children(func() {
 				design.Icon(tb.icon, 12.5, fg)
 				design.Text(tb.label, design.RoleMuted, p, style.TextColor(fg), style.SingleLine(true))
@@ -607,7 +606,8 @@ func (pg *Page) renderChannelHeaderBar(s *shell.Shell, p design.Palette, ex *cha
 			} else {
 				s.Voice.StartCall("voice-" + activeID)
 			}
-			s.Bump()
+			pg.bump(s)
+			s.BumpChrome()
 		})
 		design.IconButton("search", locales.ChannelsSearchChannel(), false, p).Label("channel-search-toggle").OnClick(func() {
 			pg.OpenChannelPanel(s, ChannelPanelSearch, nil)
@@ -623,135 +623,4 @@ func (pg *Page) renderChannelHeaderBar(s *shell.Shell, p design.Palette, ex *cha
 		})
 	})
 	pg.renderChannelConnectorBacklogBanner(s, p, tl.Collab)
-
-	pg.extraMu.Lock()
-	searchOpen := ex.searchOpen
-	optionsOpen := ex.optionsOpen
-	pinsOpen := ex.pinsOpen
-	searchHits := append([]protocol.ChatMessage(nil), ex.searchResults...)
-	pinnedList := append([]protocol.ChatMessage(nil), ex.pinnedMessages...)
-	previewDelInfo := ex.previewDeleteInfo
-	statusNotice := ex.statusNotice
-	pg.extraMu.Unlock()
-
-	if searchOpen {
-		myui.Row().Label("channel-search-bar").Style(
-			style.Width(style.Percent(100)),
-			style.Padding(8, 16, 8, 16),
-			style.Gap(8),
-			style.Align(style.Center),
-			style.Background(p.Side),
-			style.BorderWidth(0, 0, 1, 0),
-			style.BorderColor(p.Line),
-			style.NoShrink(true),
-		).Children(func() {
-			sIn := myui.TextInput(ex.searchQuery)
-			sIn.Placeholder(locales.ChannelsSearchMessagesInChannel())
-			sIn.Style(style.Grow(1), style.Height(28), style.FontSize(12))
-			design.ActionButton(locales.ChannelsSearch(), design.ButtonSecondary, p).Label("channel-search-submit").OnClick(func() {
-				_ = pg.SearchChannelMessages(s, activeID, ex.searchQuery.Get())
-			})
-			if len(searchHits) > 0 {
-				myui.Textf("%d %s", len(searchHits), locales.ChannelsHits()).Style(
-					design.FontSans(), style.FontSize(11.5), style.TextColor(p.Muted))
-			}
-		})
-	}
-
-	if optionsOpen {
-		archived := activeCh != nil && activeCh.Archived != nil
-		myui.Column().Label("channel-options-drawer").Style(
-			style.Width(style.Percent(100)),
-			style.Padding(10, 16, 10, 16),
-			style.Gap(8),
-			style.Background(p.Side),
-			style.BorderWidth(0, 0, 1, 0),
-			style.BorderColor(p.Line),
-			style.NoShrink(true),
-		).Children(func() {
-			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-				nIn := myui.TextInput(ex.editChName)
-				nIn.Placeholder(locales.ChannelsChannelName())
-				nIn.Style(style.Width(180), style.Height(28), style.FontSize(12))
-				dIn := myui.TextInput(ex.editChDesc)
-				dIn.Placeholder(locales.ChannelsDescription())
-				dIn.Style(style.Grow(1), style.Height(28), style.FontSize(12))
-				design.ActionButton(locales.CommonSave(), design.ButtonPrimary, p).Label("channel-update-save").OnClick(func() {
-					_ = pg.UpdateChannel(s, activeID, ex.editChName.Get(), ex.editChDesc.Get())
-				})
-			})
-			myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
-				design.ActionButton(locales.ChannelsMarkRead(), design.ButtonSecondary, p).Label("channel-mark-read").OnClick(func() {
-					var lastNum int64
-					if len(chanMsgs) > 0 {
-						lastNum = chanMsgs[len(chanMsgs)-1].Number
-					}
-					_ = pg.MarkChannelRead(s, activeID, lastNum)
-				})
-				design.ActionButton(locales.ChannelsMarkUnread(), design.ButtonSecondary, p).Label("channel-mark-unread").OnClick(func() {
-					var firstNum int64 = 1
-					if len(chanMsgs) > 0 {
-						firstNum = chanMsgs[0].Number
-					}
-					_ = pg.MarkChannelUnread(s, activeID, firstNum)
-				})
-				design.ActionButton(locales.ChannelsMentionsOnly(), design.ButtonSecondary, p).Label("channel-notify-mentions").OnClick(func() {
-					_ = pg.SetChannelNotify(s, activeID, protocol.NotifyMentions)
-				})
-				design.ActionButton(locales.ChannelsPins(), design.ButtonSecondary, p).Label("channel-pins-load").OnClick(func() {
-					pg.extraMu.Lock()
-					ex.pinsOpen = !ex.pinsOpen
-					pg.extraMu.Unlock()
-					_ = pg.LoadChannelPins(s, activeID)
-				})
-				design.ActionButton(locales.ChannelsDirectDm(), design.ButtonSecondary, p).Label("channel-direct-create").OnClick(func() {
-					pg.OpenDirectChannel(s, "orchestrator")
-				})
-				design.ActionButton(locales.ChannelsStopSession(), design.ButtonSecondary, p).Label("channel-session-stop").OnClick(func() {
-					sessID := ""
-					if sess := s.Bridge.Sessions(); sess != nil {
-						chSessions := FilterSessionsForChannel(sess.Sessions, activeID)
-						for _, sv := range chSessions {
-							if sv.Phase.Tag == protocol.PhaseKindWorking {
-								sessID = string(sv.Id)
-								break
-							}
-						}
-						if sessID == "" && len(chSessions) > 0 {
-							sessID = string(chSessions[0].Id)
-						}
-					}
-					if sessID == "" {
-						return
-					}
-					_ = pg.StopChannelSession(s, sessID)
-				})
-				archLbl := locales.ChannelsArchive()
-				if archived {
-					archLbl = locales.ChannelsUnarchive()
-				}
-				design.ActionButton(archLbl, design.ButtonGhost, p).Label("channel-archive-toggle").OnClick(func() {
-					_ = pg.SetChannelArchived(s, activeID, !archived)
-				})
-				design.ActionButton(locales.ChannelsPreviewDelete(), design.ButtonGhost, p).Label("channel-delete-preview").OnClick(func() {
-					_ = pg.PreviewDeleteChannel(s, activeID)
-				})
-				if previewDelInfo != "" {
-					design.ActionButton(locales.ChannelsConfirmDelete(), design.ButtonDanger, p).Label("channel-delete-confirm").OnClick(func() {
-						_ = pg.DeleteChannel(s, activeID)
-					})
-				}
-			})
-			if pinsOpen {
-				myui.Textf("%s: %d", locales.ChannelsPinnedMessages2(), len(pinnedList)).Style(
-					design.FontSans(), style.FontSize(11.5), style.TextColor(p.Muted))
-			}
-			if previewDelInfo != "" {
-				design.Text(previewDelInfo, design.RoleMuted, p, style.TextColor(p.Berry))
-			}
-			if statusNotice != "" {
-				design.Text(statusNotice, design.RoleMuted, p, style.TextColor(p.Accent))
-			}
-		})
-	}
 }

@@ -64,7 +64,7 @@ func (pg *Page) replyInThread(s *shell.Shell, key string, root *protocol.ChatMes
 			pg.extraMu.Lock()
 			ex.threadReplies[key] = append(ex.threadReplies[key], LocalChatMessage{Author: locales.CommonYou(), Body: body})
 			pg.extraMu.Unlock()
-			s.Bump()
+			pg.bump(s)
 		})
 	})
 }
