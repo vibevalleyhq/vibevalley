@@ -4,14 +4,13 @@ import (
 	"fmt"
 	"math"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
-	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -49,11 +48,16 @@ func takeBlockReadHeight(bid string) (float32, bool) {
 	return h, ok && h > 0
 }
 
-const inlineBodyLineHeight float32 = 1.6
+const (
+	inlineBodyLineHeight    float32 = 1.68
+	inlineBodyLetterSpacing float32 = 0.3
+)
 
 // InlineTextStyle configures typography for isomorphic read/edit inline blocks.
 type InlineTextStyle struct {
 	FontSize      float32
+	LineHeight    float32
+	LetterSpacing float32
 	FontWeight    int
 	TextColor     style.Color
 	Strikethrough bool
@@ -64,18 +68,26 @@ type InlineTextStyle struct {
 
 func defaultInlineStyle(p design.Palette) InlineTextStyle {
 	return InlineTextStyle{
-		FontSize:   14,
-		FontWeight: design.FontWeightRegular,
-		TextColor:  p.Ink,
+		FontSize:      14.5,
+		LineHeight:    inlineBodyLineHeight,
+		LetterSpacing: inlineBodyLetterSpacing,
+		FontWeight:    design.FontWeightRegular,
+		TextColor:     p.Ink,
 	}
 }
 
 func resolveInlineStyle(p design.Palette, st InlineTextStyle) InlineTextStyle {
 	if st.FontSize <= 0 {
-		st.FontSize = 14
+		st.FontSize = 14.5
+	}
+	if st.LineHeight <= 0 {
+		st.LineHeight = inlineBodyLineHeight
 	}
 	if st.FontWeight <= 0 {
 		st.FontWeight = design.FontWeightRegular
+	}
+	if st.LetterSpacing == 0 && !st.Monospace && st.FontWeight < design.FontWeightSemibold && st.FontSize <= 15 {
+		st.LetterSpacing = inlineBodyLetterSpacing
 	}
 	if st.TextColor == (style.Color{}) {
 		st.TextColor = p.Ink
@@ -83,349 +95,23 @@ func resolveInlineStyle(p design.Palette, st InlineTextStyle) InlineTextStyle {
 	return st
 }
 
-// DetectWikilinkTrigger detects an unclosed `[[query` trigger at the end of text.
-func DetectWikilinkTrigger(text string) (query string, startIdx int, ok bool) {
-	idx := strings.LastIndex(text, "[[")
-	if idx < 0 {
-		return "", 0, false
-	}
-	tail := text[idx+2:]
-	if strings.Contains(tail, "]]") || strings.Contains(tail, "\n") {
-		return "", 0, false
-	}
-	return tail, idx, true
-}
-
-// RenderEditableOrRichText renders InlineEditor when blk is currently active for editing,
-// or RenderInlineRichText in read state (clicking enters isomorphic edit mode when not ReadOnly).
-func RenderEditableOrRichText(p design.Palette, ctx *DocContext, blk protocol.DocBlock, text string, st InlineTextStyle) {
-	st = resolveInlineStyle(p, st)
-	if ctx != nil && ctx.isEditing(blk.ID) {
-		InlineEditor(p, ctx, blk, st)
-		return
-	}
-	bid := blk.ID
-	initial := text
-	minH := float32(math.Ceil(float64(st.FontSize * inlineBodyLineHeight)))
-	box := myui.Box().
-		Key("block-read-"+bid).
-		Label("block-read-"+bid).
-		Style(
-			style.Width(style.Percent(100)),
-			style.MinHeight(minH),
-			style.PaddingRight(1),
-		)
-	if ctx != nil && !ctx.ReadOnly {
-		box = box.Style(style.Cursor(style.CursorText))
-		startFn := func(id, initTxt string) {
-			if ctx.OnStartEdit != nil {
-				ctx.OnStartEdit(id, initTxt)
-			} else if ctx.OnBlockClick != nil {
-				ctx.OnBlockClick(id)
-			}
-		}
-		if ctx.ReadHitTargets != nil {
-			var shiftFn func(string)
-			if ctx.OnSelectBlock != nil {
-				shiftFn = func(id string) { ctx.OnSelectBlock(id, true) }
-			}
-			ctx.ReadHitTargets.Register(ReadBlockHitTarget{
-				BlockID:      bid,
-				Text:         initial,
-				Box:          box,
-				OnStartEdit:  startFn,
-				OnShiftClick: shiftFn,
-			})
-		} else {
-			box = box.OnClick(func() {
-				if h := box.LayoutBounds().H; h > 0 {
-					recordBlockReadHeight(bid, h)
-				}
-				startFn(bid, initial)
-			})
-		}
-	}
-	box.Children(func() {
-		RenderInlineRichText(p, ctx, text, st)
-	})
-}
-
-// RenderInlineRichText renders read-state rich Markdown spans and interactive entity chips
-// inside a native MyGo `myui.RichText` paragraph so words, CJK punctuation, inline code,
-// and chips flow together with uniform line height (matching Rust `RichInlineRead.tsx`).
-func RenderInlineRichText(p design.Palette, ctx *DocContext, text string, st InlineTextStyle) {
-	st = resolveInlineStyle(p, st)
-	font := design.DefaultTypography.Sans
-	if st.Monospace {
-		font = design.DefaultTypography.Mono
-	}
-	if strings.TrimSpace(text) == "" {
-		ph := st.Placeholder
-		if ph == "" {
-			ph = locales.NotesEditParagraphOrType()
-		}
-		myui.Text(ph).Style(
-			style.Font(font),
-			style.FontSize(st.FontSize),
-			style.LineHeight(inlineBodyLineHeight),
-			style.FontWeight(st.FontWeight),
-			style.TextColor(p.Faint),
-		)
-		return
-	}
-
-	var dir *rich.IssueDirectory
-	if ctx != nil && len(ctx.Issues) > 0 {
-		dir = newRichIssueDirectory(ctx.Issues)
-	}
-
-	spans := rich.ParseInlineSpans(text)
-	rtAttrs := []style.Attr{
-		style.Width(style.Percent(100)),
-		style.Font(font),
-		style.FontSize(st.FontSize),
-		style.LineHeight(inlineBodyLineHeight),
-		style.FontWeight(style.Weight(st.FontWeight)),
-		style.TextColor(st.TextColor),
-	}
-	if st.Italic {
-		rtAttrs = append(rtAttrs, style.Italic(true))
-	}
-	if st.Strikethrough {
-		rtAttrs = append(rtAttrs, style.Strikethrough(true))
-	}
-	myui.RichText(func() {
-		for _, sp := range spans {
-			switch sp.Kind {
-			case "hardBreak":
-				myui.Text("\n")
-			case "ref":
-				if sp.Target != nil {
-					renderInlineRefChip(p, ctx, sp.Target, dir)
-				}
-			case "text":
-				renderInlineSpanText(p, ctx, sp, st, dir)
-			}
-		}
-	}).Style(rtAttrs...)
-}
-
-func renderInlineRefChip(p design.Palette, ctx *DocContext, ref *rich.VvInlineRef, dir *rich.IssueDirectory) {
-	switch ref.Kind {
-	case "note":
-		lbl := ref.Label
-		if lbl == "" {
-			lbl = ref.ID
-		}
-		renderNoteWikiChip(p, ctx, ref.ID, lbl)
-	case "issue":
-		if num64, err := strconv.ParseUint(strings.TrimPrefix(ref.ID, "#"), 10, 32); err == nil {
-			renderCompactIssueChip(p, ctx, uint32(num64), dir)
-			return
-		}
-		renderEntityBadge(p, ref.Raw, p.Muted, nil)
-	default:
-		renderEntityBadge(p, ref.Label, p.Muted, nil)
-	}
-}
-
-func renderInlineSpanText(p design.Palette, ctx *DocContext, sp rich.VvInlineSpan, base InlineTextStyle, dir *rich.IssueDirectory) {
-	var bold, italic, code, strike bool
-	var href string
-	for _, m := range sp.Marks {
-		switch m.Kind {
-		case "bold", "strong":
-			bold = true
-		case "italic", "em":
-			italic = true
-		case "code":
-			code = true
-		case "strike", "strikethrough":
-			strike = true
-		case "link":
-			href = m.Href
-		}
-	}
-
-	if code {
-		// Restrained inline code run hugging glyphs cleanly inside myui.RichText.
-		myui.Text(sp.Text).Style(
-			design.FontMono(),
-			style.FontSize(max(11, base.FontSize-1.5)),
-			style.TextColor(p.CodeInk),
-			style.Background(p.Side),
-			style.Padding(1, 3),
-			style.Radius(3),
-		)
-		return
-	}
-
-	if href != "" {
-		url := href
-		lnk := myui.Text(sp.Text).
-			Style(
-				style.TextColor(p.Accent),
-				style.Underline(true),
-				style.Cursor(style.CursorPointer),
-			).
-			Tooltip(url)
-		if ctx != nil && ctx.OnOpenURL != nil {
-			lnk.OnClick(func() { ctx.OnOpenURL(url) })
-		}
-		return
-	}
-
-	renderTextWithIssueWikilinks(p, ctx, sp.Text, base, bold, italic || base.Italic, strike || base.Strikethrough, dir)
-}
-
-func renderTextWithIssueWikilinks(
-	p design.Palette,
-	ctx *DocContext,
-	text string,
-	base InlineTextStyle,
-	bold, italic, strike bool,
-	dir *rich.IssueDirectory,
-) {
-	locs := reInlineIssueWiki.FindAllStringSubmatchIndex(text, -1)
-	if len(locs) == 0 {
-		renderEntitiesSegment(p, ctx, text, base, bold, italic, strike, dir)
-		return
-	}
-	pos := 0
-	for _, loc := range locs {
-		if loc[0] > pos {
-			renderEntitiesSegment(p, ctx, text[pos:loc[0]], base, bold, italic, strike, dir)
-		}
-		numStr := text[loc[2]:loc[3]]
-		if num64, err := strconv.ParseUint(numStr, 10, 32); err == nil {
-			renderCompactIssueChip(p, ctx, uint32(num64), dir)
-		}
-		pos = loc[1]
-	}
-	if pos < len(text) {
-		renderEntitiesSegment(p, ctx, text[pos:], base, bold, italic, strike, dir)
-	}
-}
-
-func renderEntitiesSegment(
-	p design.Palette,
-	ctx *DocContext,
-	segment string,
-	base InlineTextStyle,
-	bold, italic, strike bool,
-	dir *rich.IssueDirectory,
-) {
-	tokens := rich.ScanInlineEntities(segment, true)
-	for _, tok := range tokens {
-		switch tok.Kind {
-		case rich.InlineEntityIssue:
-			renderCompactIssueChip(p, ctx, tok.IssueNumber, dir)
-		case rich.InlineEntityNote:
-			renderNoteWikiChip(p, ctx, tok.NoteID, tok.NoteLabel)
-		case rich.InlineEntityMention:
-			renderEntityBadge(p, "@"+tok.MentionName, p.InfoInk, nil)
-		case rich.InlineEntityFileLink:
-			url := tok.Text
-			renderEntityBadge(p, tok.Text, p.Accent, func() {
-				if ctx != nil && ctx.OnOpenURL != nil {
-					ctx.OnOpenURL(url)
-				}
-			})
-		default:
-			var attrs []style.Attr
-			if bold && base.FontWeight < design.FontWeightSemibold {
-				attrs = append(attrs, style.FontWeight(design.FontWeightSemibold))
-			}
-			if italic {
-				attrs = append(attrs, style.Italic(true))
-			}
-			if strike {
-				attrs = append(attrs, style.Strikethrough(true))
-			}
-			t := myui.Text(tok.Text)
-			if len(attrs) > 0 {
-				t.Style(attrs...)
-			}
-		}
-	}
-}
-
-// renderCompactIssueChip renders an issue ref strictly as its short `#N` pill (matching Rust
-// `vvRefDisplay`), with a full-title tooltip so inline prose never breaks around long titles.
-func renderCompactIssueChip(p design.Palette, ctx *DocContext, num uint32, dir *rich.IssueDirectory) {
-	var onPress func(uint32)
-	if ctx != nil {
-		onPress = ctx.OnNavigateIssue
-	}
-	rich.RenderIssueChip(p, num, true, dir, onPress)
-}
-
-func renderNoteWikiChip(p design.Palette, ctx *DocContext, noteID, label string) {
-	if label == "" {
-		label = noteID
-	}
-	id := noteID
-	myui.ButtonBase().
-		Label("wikilink-note-"+id).
-		Style(
-			style.Direction(style.Horizontal),
-			style.Align(style.Center),
-			style.Gap(4),
-			style.PaddingX(6),
-			style.PaddingY(1),
-			style.MarginX(2),
-			style.Radius(design.DefaultRadii.SM),
-			style.Background(p.Side),
-			style.BorderWidth(1),
-			style.BorderColor(p.Line),
-			style.Cursor(style.CursorPointer),
-			style.Hover(style.Background(p.Hover), style.BorderColor(p.LineStrong)),
-		).
-		OnClick(func() {
-			if ctx != nil && ctx.OnNavigateNote != nil {
-				ctx.OnNavigateNote(id)
-			}
-		}).
-		Children(func() {
-			design.Icon("notes", 11, p.Muted)
-			design.Text(label, design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
-		})
-}
-
-func renderEntityBadge(p design.Palette, label string, col style.Color, onClick func()) {
-	btn := myui.ButtonBase().
-		Style(
-			style.Direction(style.Horizontal),
-			style.Align(style.Center),
-			style.PaddingX(5),
-			style.PaddingY(1),
-			style.MarginX(2),
-			style.Radius(design.DefaultRadii.SM),
-			style.Background(p.Side),
-			style.BorderWidth(1),
-			style.BorderColor(p.Line),
-		)
-	if onClick != nil {
-		btn = btn.Style(style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).OnClick(onClick)
-	}
-	btn.Children(func() {
-		design.Text(label, design.RoleMuted, p, style.TextColor(col), style.SingleLine(true))
-	})
-}
-
-func initialEditorHeight(bid, text string, fontSize float32) float32 {
-	lineH := float32(math.Ceil(float64(fontSize * inlineBodyLineHeight)))
+func initialEditorHeight(bid, text string, st InlineTextStyle) float32 {
+	lineH := float32(math.Ceil(float64(st.FontSize * st.LineHeight)))
 	if h, ok := takeBlockReadHeight(bid); ok && h >= lineH {
 		return float32(math.Ceil(float64(h)))
 	}
-	lines := strings.Count(text, "\n") + 1
+	hardLines := strings.Count(text, "\n") + 1
+	// Estimate soft-wrapped lines across ~42 CJK/Latin columns so keyboard navigation into
+	// long paragraphs avoids 1-line height collapse on the initial frame.
+	softEst := max(1, (utf8.RuneCountInString(text)+41)/42)
+	lines := max(hardLines, softEst)
 	return max(lineH, float32(lines)*lineH)
 }
 
 // InlineEditor renders an isomorphic, borderless WYSIWYG block editor powered by MyGo's native
-// `ui/richtext` engine (matching Rust `RichInlineField.tsx`): 0px box shift from read mode,
-// selection-only floating format bar, live Markdown shortcuts, `/` SlashMenu, `[[` WikilinkMenu,
-// Enter split/commit, Tab indent/outdent, Escape cancel, and blur auto-commit.
+// `ui/richtext` engine: 0px box shift from read mode, selection-only floating format + inline
+// comment bar, live Markdown shortcuts, `/` SlashMenu, `[[` WikilinkMenu, inline comment & peer
+// selection highlights, Enter split/commit, Tab indent/outdent, Escape cancel, and blur auto-commit.
 func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st InlineTextStyle) {
 	if ctx == nil {
 		return
@@ -440,14 +126,14 @@ func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st I
 	initialMD := draft.Peek()
 	lastEditorMD := initialMD
 	committed := false
-	minH := float32(math.Ceil(float64(st.FontSize * inlineBodyLineHeight)))
+	minH := float32(math.Ceil(float64(st.FontSize * st.LineHeight)))
 	initText := MarkdownToRichText(initialMD, ctx.Issues)
 	doc := richtext.NewDocument(initText)
 	if ctx.InitialCaret != nil && *ctx.InitialCaret >= 0 {
 		c := min(*ctx.InitialCaret, initText.Len())
 		doc.SetSelection(c, c)
 	}
-	heightSig := myui.NewSignal(initialEditorHeight(bid, initialMD, st.FontSize))
+	heightSig := myui.NewSignal(initialEditorHeight(bid, initialMD, st))
 
 	syncHeight := func() {
 		if ch, ok := doc.ContentHeight(); ok && ch > 0 {
@@ -505,19 +191,40 @@ func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st I
 	editorTheme := &richtext.Theme{
 		Text:           st.TextColor,
 		Muted:          p.Faint,
-		Link:           p.Accent,
+		Link:           p.Link,
 		Caret:          p.Accent,
 		Selection:      p.Selected,
 		CodeFont:       design.DefaultTypography.Mono,
 		CodeSize:       codeSizeRatio,
-		Code:           p.CodeInk,
-		CodeBackground: p.Side,
+		Code:           p.Ink,
+		CodeBackground: p.InlineCode,
 	}
 
 	hasSelection := myui.NewMemo(func() bool {
 		a, b := doc.Selection()
 		return a != b
 	})
+
+	emitSelectedComment := func() {
+		if ctx.OnAddComment == nil {
+			return
+		}
+		a, b := doc.Selection()
+		if a == b {
+			return
+		}
+		if a > b {
+			a, b = b, a
+		}
+		tx := doc.Text()
+		n := tx.Len()
+		s, e := min(max(a, 0), n), min(max(b, 0), n)
+		if e <= s {
+			return
+		}
+		quote := strings.TrimSpace(tx.Slice(s, e).String())
+		ctx.OnAddComment(bid, uint32(s), uint32(e), quote)
+	}
 
 	wrapper := myui.Column().
 		Label("block-editor-"+bid).
@@ -542,8 +249,7 @@ func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st I
 		})
 
 	wrapper.Children(func() {
-		// Selection-only floating format bar: completely hidden while typing with a collapsed caret,
-		// and absolutely positioned above the block so selecting text causes 0px vertical shift.
+		// Selection-only floating format & inline comment bar: 0px vertical shift.
 		myui.Show(hasSelection.Get, func() {
 			myui.Row().
 				Label("block-format-bar-"+bid).
@@ -576,6 +282,13 @@ func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st I
 					formatAction("italic", "I", doc.ToggleItalic)
 					formatAction("strike", "S", doc.ToggleStrikethrough)
 					formatAction("code", "Code", doc.ToggleCode)
+					if ctx.OnAddComment != nil {
+						design.PillDivider(p)
+						design.ActionButtonWithIcon("chat", locales.NotesComments(), design.ButtonGhost, p).
+							Label("fmt-comment-"+bid).
+							Style(style.Height(22), style.PaddingX(8)).
+							OnClick(emitSelectedComment)
+					}
 				})
 		})
 
@@ -584,11 +297,16 @@ func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st I
 			Placeholder: ph,
 			Font:        font,
 			FontSize:    st.FontSize,
-			LineHeight:  inlineBodyLineHeight,
+			LineHeight:  st.LineHeight,
 			NoScrollbar: true,
 			NoMarkdown:  false,
 			Theme:       editorTheme,
 			Spans: func(_ int, _ richtext.ParagraphStyle, in []myui.Span) []myui.Span {
+				var plainBuilder strings.Builder
+				for _, s := range in {
+					plainBuilder.WriteString(s.Text)
+				}
+				decos := ResolveBlockDecorations(p, ctx, bid, plainBuilder.String())
 				out := make([]myui.Span, len(in))
 				for i, sp := range in {
 					resolved := style.Resolve(sp.Style)
@@ -602,24 +320,31 @@ func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st I
 					if st.Strikethrough && !resolved.Strikethrough() {
 						extra = append(extra, style.Strikethrough(true))
 					}
-					if !st.Monospace && resolved.Font() == design.DefaultTypography.Mono {
-						extra = append(extra, style.Padding(0, 3))
+					isCode := !st.Monospace && resolved.Font() == design.DefaultTypography.Mono
+					if isCode {
+						extra = append(extra, style.Padding(1, 5), style.LetterSpacing(0))
+					} else if !st.Monospace {
+						extra = append(extra, style.FontFeatures("chws"))
+						if st.LetterSpacing != 0 {
+							extra = append(extra, style.LetterSpacing(st.LetterSpacing))
+						}
 					}
 					if len(extra) > 0 {
 						sp.Style = style.Of(append([]style.Attr{sp.Style}, extra...)...)
 					}
 					out[i] = sp
 				}
-				return out
+				return DecorateEditorSpans(p, out, decos)
 			},
 			TagStyle: func(tag string) style.Attr {
 				if strings.HasPrefix(tag, vvRefTagNotePrefix) || strings.HasPrefix(tag, vvRefTagIssuePrefix) {
-					tagAttrs := []style.Attr{
-						style.Background(p.Side),
+					attrs := []style.Attr{
+						style.Background(p.InlineCode),
 						style.TextColor(p.Ink),
+						style.Padding(1, 5),
 						style.Radius(design.DefaultRadii.SM),
 					}
-					return style.Of(tagAttrs...)
+					return style.Of(attrs...)
 				}
 				return emptyTagStyle
 			},
@@ -639,7 +364,8 @@ func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st I
 					ctx.OnOpenSlashMenu(bid, trig.Query)
 					return
 				}
-				if q, _, ok := DetectWikilinkTrigger(md); ok && ctx.OnOpenWikilinkMenu != nil {
+				_, caret := doc.Selection()
+				if q, _, _, ok := DetectWikilinkTriggerAtCaret(doc.Text().String(), caret); ok && ctx.OnOpenWikilinkMenu != nil {
 					ctx.OnOpenWikilinkMenu(bid, q)
 				}
 			},
@@ -651,7 +377,11 @@ func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st I
 					}
 				}
 				cmd := mods&(myui.Cmd|myui.Ctrl) != 0
+				alt := mods&myui.Alt != 0
 				switch {
+				case cmd && alt && key == myui.KeyM:
+					emitSelectedComment()
+					return true
 				case cmd && key == myui.KeyB:
 					doc.ToggleBold()
 					syncDraftFromDoc()
@@ -703,12 +433,7 @@ func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st I
 						_, caret := doc.Selection()
 						tx := doc.Text()
 						n := tx.Len()
-						if caret < 0 {
-							caret = 0
-						}
-						if caret > n {
-							caret = n
-						}
+						caret = min(max(caret, 0), n)
 						beforeMD := RichTextToMarkdown(tx.Slice(0, caret))
 						afterMD := RichTextToMarkdown(tx.Slice(caret, n))
 						committed = true
@@ -744,6 +469,21 @@ func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st I
 			)
 		if ctx.BuildContextMenu != nil {
 			ctx.BuildContextMenu(ed, blk, initialMD)
+		}
+		if ctx.OnSelectionChange != nil {
+			myui.Watch(func() [2]int {
+				a, b := doc.Selection()
+				return [2]int{a, b}
+			}, func(sel, prev [2]int) {
+				if sel == prev {
+					return
+				}
+				a, b := sel[0], sel[1]
+				if a > b {
+					a, b = b, a
+				}
+				ctx.OnSelectionChange(bid, uint32(max(0, a)), uint32(max(0, b)))
+			})
 		}
 		myui.Watch(draft.Get, func(next, _ string) {
 			if next != lastEditorMD {

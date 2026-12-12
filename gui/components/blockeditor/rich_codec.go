@@ -95,6 +95,14 @@ func MarkdownToRichText(md string, issues []protocol.Issue) richtext.Text {
 		switch sp.Kind {
 		case "hardBreak":
 			flushPara()
+		case "math":
+			delim := "$"
+			if sp.Display {
+				delim = "$$"
+			}
+			appendRun(delim+sp.Text+delim, richtext.Attributes{})
+		case "image":
+			appendRun(fmt.Sprintf("![%s](%s)", sp.Text, sp.URL), richtext.Attributes{})
 		case "ref":
 			if sp.Target == nil {
 				continue
@@ -108,8 +116,29 @@ func MarkdownToRichText(md string, issues []protocol.Issue) richtext.Text {
 				} else {
 					appendRun(sp.Target.Raw, richtext.Attributes{})
 				}
+			case "issueNumber":
+				// Explicit [[#42|Label]] wikilinks become issue ref tags; bare #42 stays editable plain text.
+				if strings.HasPrefix(sp.Target.Raw, "[[") {
+					if num64, err := strconv.ParseUint(strings.TrimPrefix(sp.Target.ID, "#"), 10, 32); err == nil {
+						lbl := sp.Target.Label
+						if lbl == "#"+strings.TrimPrefix(sp.Target.ID, "#") {
+							lbl = ""
+						}
+						emitIssueRef(uint32(num64), lbl)
+						continue
+					}
+				}
+				raw := sp.Target.Raw
+				if raw == "" {
+					raw = "#" + strings.TrimPrefix(sp.Target.ID, "#")
+				}
+				appendRun(raw, richtext.Attributes{})
 			default:
-				appendRun(sp.Target.Label, richtext.Attributes{})
+				raw := sp.Target.Raw
+				if raw == "" {
+					raw = sp.Target.Label
+				}
+				appendRun(raw, richtext.Attributes{})
 			}
 		case "text":
 			var attr richtext.Attributes

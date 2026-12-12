@@ -13,11 +13,123 @@ import (
 // to raw PNG bytes embedded in package assets.
 type EngineLogoResolver func(runtime string) []byte
 
+// ProviderLogoResolver maps a model provider identifier (e.g. "anthropic", "openai", "deepseek")
+// to raw PNG bytes embedded in package assets.
+type ProviderLogoResolver func(providerID string) ([]byte, bool)
+
 var (
-	engineLogoResolverMu sync.RWMutex
-	engineLogoResolver   EngineLogoResolver
-	engineLogoBitmapPool sync.Map // key string -> *myui.Bitmap (nil stored as emptyBitmapSentinel)
+	engineLogoResolverMu   sync.RWMutex
+	engineLogoResolver     EngineLogoResolver
+	engineLogoBitmapPool   sync.Map // key string -> *myui.Bitmap (nil stored as emptyBitmapSentinel)
+	providerLogoResolverMu sync.RWMutex
+	providerLogoResolver   ProviderLogoResolver
+	providerLogoBitmapPool sync.Map // key string -> *myui.Bitmap (nil stored as emptyBitmapSentinel)
 )
+
+// SetProviderLogoResolver installs a global model-provider logo resolver used by ProviderLogo
+// and clears any previously cached bitmaps.
+func SetProviderLogoResolver(fn ProviderLogoResolver) {
+	providerLogoResolverMu.Lock()
+	providerLogoResolver = fn
+	providerLogoResolverMu.Unlock()
+	providerLogoBitmapPool.Range(func(k, _ any) bool {
+		providerLogoBitmapPool.Delete(k)
+		return true
+	})
+}
+
+func resolveProviderLogoBitmap(providerID string) *myui.Bitmap {
+	providerLogoResolverMu.RLock()
+	fn := providerLogoResolver
+	providerLogoResolverMu.RUnlock()
+	if fn == nil {
+		return nil
+	}
+	key := strings.ToLower(strings.TrimSpace(providerID))
+	if key == "" {
+		return nil
+	}
+	if cached, ok := providerLogoBitmapPool.Load(key); ok {
+		bmp, _ := cached.(*myui.Bitmap)
+		if bmp == emptyBitmapSentinel {
+			return nil
+		}
+		return bmp
+	}
+	raw, ok := fn(key)
+	if !ok || len(raw) == 0 {
+		providerLogoBitmapPool.Store(key, emptyBitmapSentinel)
+		return nil
+	}
+	bmp, err := myui.DecodeBitmapScaled(raw, 96)
+	if err != nil || bmp == nil {
+		providerLogoBitmapPool.Store(key, emptyBitmapSentinel)
+		return nil
+	}
+	providerLogoBitmapPool.Store(key, bmp)
+	return bmp
+}
+
+// ProviderLogo renders the embedded Papertrails cardstock brand emblem for an AI model provider
+// (Anthropic, OpenAI, Gemini, DeepSeek, Grok, Kimi, Qwen, MiniMax, Zhipu, Doubao, OpenRouter,
+// SiliconFlow, MOSS, Custom), falling back cleanly to a geometric brand mark when unconfigured.
+func ProviderLogo(providerID string, size float32, p Palette) myui.Element {
+	if size <= 0 {
+		size = 20
+	}
+	id := strings.ToLower(strings.TrimSpace(providerID))
+	rad := max(float32(4), size*0.24)
+	if bmp := resolveProviderLogoBitmap(id); bmp != nil {
+		return myui.Box().
+			Label("provider-logo-"+id).
+			Style(
+				style.Width(size),
+				style.Height(size),
+				style.NoShrink(true),
+			).Draw(func(pt *myui.Painter, r myui.Rect) {
+			pt.Clip(r, rad, func() {
+				pt.Image(bmp, r, myui.Contain)
+			})
+			pt.Border(r, p.Line, 0.8, rad)
+		})
+	}
+	return fallbackProviderEmblem(id, size, rad, p)
+}
+
+func fallbackProviderEmblem(id string, size, rad float32, p Palette) myui.Element {
+	return myui.Box().
+		Label("provider-logo-"+id).
+		Style(
+			style.Width(size),
+			style.Height(size),
+			style.NoShrink(true),
+		).Draw(func(pt *myui.Painter, r myui.Rect) {
+		cx, cy := r.X+r.W*0.5, r.Y+r.H*0.5
+		u := min(r.W, r.H) * 0.34
+		accent := p.Muted
+		switch {
+		case strings.Contains(id, "anthropic") || strings.Contains(id, "claude"):
+			accent = style.RGB(0xd9, 0x77, 0x4f)
+		case strings.Contains(id, "openai"):
+			accent = style.RGB(0x10, 0xa3, 0x7f)
+		case strings.Contains(id, "deepseek"):
+			accent = style.RGB(0x3b, 0x82, 0xf6)
+		case strings.Contains(id, "gemini") || strings.Contains(id, "google"):
+			accent = style.RGB(0x42, 0x85, 0xf4)
+		case strings.Contains(id, "moss"):
+			accent = p.Leaf
+		case strings.Contains(id, "qwen") || strings.Contains(id, "zhipu"):
+			accent = style.RGB(0x63, 0x66, 0xf1)
+		case strings.Contains(id, "minimax") || strings.Contains(id, "doubao"):
+			accent = style.RGB(0xec, 0x48, 0x99)
+		}
+		pt.Fill(r, accent.Alpha(0.14), rad)
+		pt.Border(r, accent.Alpha(0.35), 0.9, rad)
+		var mark myui.Path
+		mark.Circle(cx, cy, u)
+		pt.StrokePath(&mark, max(1.3, size*0.09), accent)
+	})
+}
 
 // SetEngineLogoResolver installs a global engine logo resolver used by EngineLogo
 // and clears any previously cached bitmaps.

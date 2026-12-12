@@ -7,13 +7,15 @@ export class TimelineBuilder {
   handoff: number;
   transitionIn: { kind: string; dur: number; previousOnTop: boolean } | null = null;
   maxCursor = 0;
+  sfxEvents: { kind: string; atSecs: number; gain?: number; pitch?: number; pan?: number }[] = [];
 
-  constructor(startCursor: number, cues: Record<string, number>, repeaters: any[], rootView: Node | null = null) {
+  constructor(startCursor: number, cues: Record<string, number>, repeaters: any[], rootView: Node | null = null, sfxEvents?: any[]) {
     this.cursor = startCursor;
     this.cues = cues;
     this.repeaters = repeaters;
     this.rootView = rootView;
     this.handoff = -1;
+    if (sfxEvents) this.sfxEvents = sfxEvents;
   }
 
   _syncNow() {
@@ -208,7 +210,7 @@ export class TimelineBuilder {
     if (typeof fn !== "function") return this;
     const saved = this.cursor;
     const hasAt = opts && opts.at !== undefined;
-    const subTl = new TimelineBuilder(hasAt ? opts!.at! : this.cursor, this.cues, this.repeaters, this.rootView);
+    const subTl = new TimelineBuilder(hasAt ? opts!.at! : this.cursor, this.cues, this.repeaters, this.rootView, this.sfxEvents);
     subTl._syncNow();
     fn(subTl);
     if (subTl.maxCursor > this.maxCursor) this.maxCursor = subTl.maxCursor;
@@ -226,7 +228,7 @@ export class TimelineBuilder {
     for (let i = 0; i < branches.length; i++) {
       const b = branches[i];
       if (typeof b !== "function") continue;
-      const subTl = new TimelineBuilder(base, this.cues, this.repeaters, this.rootView);
+      const subTl = new TimelineBuilder(base, this.cues, this.repeaters, this.rootView, this.sfxEvents);
       subTl._syncNow();
       b(subTl);
       if (subTl.cursor > maxEnd) maxEnd = subTl.cursor;
@@ -241,7 +243,7 @@ export class TimelineBuilder {
     const step = Number(opts && opts.each !== undefined ? opts.each : 0.05);
     let maxEnd = base;
     for (let i = 0; i < items.length; i++) {
-      const subTl = new TimelineBuilder(base + step * i, this.cues, this.repeaters, this.rootView);
+      const subTl = new TimelineBuilder(base + step * i, this.cues, this.repeaters, this.rootView, this.sfxEvents);
       subTl._syncNow();
       fn(items[i], i, subTl);
       if (subTl.cursor > maxEnd) maxEnd = subTl.cursor;
@@ -274,7 +276,21 @@ export class TimelineBuilder {
     for (let i = 0; i < n; i++) fn(i, this);
     return this;
   }
-  sound(..._args: any[]): this { return this; }
+  sfx(kind: string, opts?: { gain?: number; pitch?: number; pan?: number; at?: number }): this {
+    const atSecs = Math.max(0, Number(opts && opts.at !== undefined ? opts.at : this.cursor) || 0);
+    this.sfxEvents.push({
+      kind: String(kind || "click"),
+      atSecs,
+      gain: opts?.gain,
+      pitch: opts?.pitch,
+      pan: opts?.pan,
+    });
+    return this;
+  }
+  sound(kind: any, opts?: any): this {
+    if (typeof kind === "string") return this.sfx(kind, opts);
+    return this;
+  }
 }
 
 // ---- Synchronous 1080p Centered-Origin + Flexbox Layout ----
@@ -506,6 +522,13 @@ function serializeNode(n: Node, depth: number, outOutline: any[] | null): any | 
   if (Math.abs(sc.x - 1) > 1e-4) dto.scaleX = sc.x;
   if (Math.abs(sc.y - 1) > 1e-4) dto.scaleY = sc.y;
   if (Math.abs(rot) > 1e-4) dto.rotation = rot;
+  const rotX = Number((n as any).rotateX ? (n as any).rotateX() : 0) || 0;
+  const rotY = Number((n as any).rotateY ? (n as any).rotateY() : 0) || 0;
+  if (Math.abs(rotX) > 1e-4) dto.rotateX = rotX;
+  if (Math.abs(rotY) > 1e-4) dto.rotateY = rotY;
+  if (Math.abs(rotX) > 1e-4 || Math.abs(rotY) > 1e-4) {
+    dto.perspective = Number((n as any).perspective ? (n as any).perspective() : 1100) || 1100;
+  }
   if (fillCss) dto.fill = fillCss;
   if (radialGrad) dto.radialGrad = radialGrad;
   if (linearGrad) dto.linearGrad = linearGrad;
@@ -565,6 +588,8 @@ function serializeNode(n: Node, depth: number, outOutline: any[] | null): any | 
         amount: typeof item.amount === "function" ? Number(item.amount()) : Number(item.amount) || 0,
         radius: typeof item.radius === "function" ? Number(item.radius()) : Number(item.radius) || 0,
         threshold: typeof item.threshold === "function" ? Number(item.threshold()) : Number(item.threshold) || 0,
+        angle: typeof item.angle === "function" ? Number(item.angle()) : Number(item.angle) || 0,
+        color: item.color ? String(typeof item.color === "function" ? item.color() : item.color) : "",
         preset: item.preset ? String(item.preset) : "",
         msl: item.msl ? String(item.msl) : "",
         uniforms: Object.keys(u).length > 0 ? u : undefined,
@@ -656,16 +681,21 @@ function serializeNode(n: Node, depth: number, outOutline: any[] | null): any | 
       const cw = n._lw || src.width || __stageW;
       const ch = n._lh || src.height || __stageH;
       dto.kind = "canvas2d";
-      if (src.__vvVideo) {
+      if (typeof src.src === "string" && typeof src._t === "number" && typeof src.seek === "function") {
         dto.drawCmds = [{ op: "video", imgSrc: src.src, videoTime: Number(src._t ?? 0), dx: 0, dy: 0, dw: cw, dh: ch }];
-      } else if (src.__vvScene3D && typeof src._toSpec === "function") {
+      } else if (typeof src._toSpec === "function") {
         dto.drawCmds = [{ op: "scene3d", scene3d: src._toSpec(cw, ch), dx: 0, dy: 0, dw: cw, dh: ch }];
-      } else if (src.__motionGPUTarget) {
+      } else if (typeof src._id === "number" && src._id > 0 && !Array.isArray(src.cmds)) {
         dto.drawCmds = [{ op: "gpuTarget", gpuTargetId: src._id, dx: 0, dy: 0, dw: cw, dh: ch }];
       } else if (Array.isArray(src.cmds)) {
-        const sx = src.width > 0 ? cw / src.width : 1;
-        const sy = src.height > 0 ? ch / src.height : 1;
-        dto.drawCmds = [{ op: "group", group: { sx, sy, hasScale: sx !== 1 || sy !== 1 }, children: src.cmds }];
+        const enc = (globalThis as any).__vvEncodeLayerDrawCmd;
+        if (typeof enc === "function") {
+          dto.drawCmds = [enc(src, 0, 0, cw, ch, 1, undefined, false)];
+        } else {
+          const sx = src.width > 0 ? cw / src.width : 1;
+          const sy = src.height > 0 ? ch / src.height : 1;
+          dto.drawCmds = [{ op: "group", group: { sx, sy, hasScale: sx !== 1 || sy !== 1 }, children: src.cmds }];
+        }
       }
     } else if (typeof cn.canvasDrawFn === "function") {
       dto.kind = "canvas2d";
@@ -717,6 +747,7 @@ export function makeReactiveProject(cfg: {
   background?: string;
   fonts?: any[];
   audio?: any[];
+  sfx?: any[];
   scenes: any[];
 }) {
   const g = globalThis as any;
@@ -726,6 +757,7 @@ export function makeReactiveProject(cfg: {
   __setStageSize(stageW, stageH);
 
   const compiledScenes: any[] = [];
+  const allSfx: any[] = Array.isArray(cfg.sfx) ? cfg.sfx.slice() : [];
   let cursorStart = 0;
 
   for (let i = 0; i < cfg.scenes.length; i++) {
@@ -755,7 +787,7 @@ export function makeReactiveProject(cfg: {
       let iter = 0;
       let cur = rep.start;
       while (cur < dur + 0.05 && iter < 400) {
-        const sub = new TimelineBuilder(cur, cues, [], view);
+        const sub = new TimelineBuilder(cur, cues, [], view, tl.sfxEvents);
         sub._syncNow();
         rep.fn(iter, sub);
         if (sub.cursor <= cur + 1e-4) break;
@@ -767,6 +799,16 @@ export function makeReactiveProject(cfg: {
 
     const scName = def.name || def.opts?.name || ("scene-" + i);
     const start = cursorStart;
+    for (let si = 0; si < tl.sfxEvents.length; si++) {
+      const ev = tl.sfxEvents[si];
+      allSfx.push({
+        kind: ev.kind,
+        atSecs: start + Math.max(0, Number(ev.atSecs) || 0),
+        gain: ev.gain,
+        pitch: ev.pitch,
+        pan: ev.pan,
+      });
+    }
     const cuesArr = Object.keys(cues).map((k) => ({ name: k, atSecs: cues[k] }));
     compiledScenes.push({
       id: "sc-" + i + "-" + scName,
@@ -822,6 +864,7 @@ export function makeReactiveProject(cfg: {
     duration: totalDur,
     fonts: cfg.fonts || [],
     audio: cfg.audio || [],
+    sfx: allSfx,
     scenes: compiledScenes.map((sc) => ({
       id: sc.id, name: sc.name, start: sc.start, duration: sc.duration, cues: sc.cues,
       setup: sc._raw.setup, opts: sc._raw.opts, width: sc._raw.width, height: sc._raw.height, seconds: sc._raw.seconds,

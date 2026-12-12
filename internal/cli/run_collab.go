@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
 func dispatchCollabCommand(ctx context.Context, client *Client, cmdPath string, root *RootCLI) (*Failure, bool) {
@@ -15,9 +17,38 @@ func dispatchCollabCommand(ctx context.Context, client *Client, cmdPath string, 
 	case "channel list":
 		return callRawPrint(ctx, client, "channel.list", nil), true
 	case "channel create":
-		return mutateRawPrint(ctx, client, "channel create", "channel.create", "", struct {
-			Name string `json:"name"`
-		}{Name: root.Channel.Create.Name}), true
+		req := protocol.ChannelRequest{Name: root.Channel.Create.Name}
+		if d := strings.TrimSpace(root.Channel.Create.Desc); d != "" {
+			req.Description = &d
+		}
+		if r := strings.TrimSpace(root.Channel.Create.Repo); r != "" {
+			req.Repo = &r
+		}
+		if a := strings.TrimSpace(root.Channel.Create.Agent); a != "" {
+			req.Orchestrator = &a
+		}
+		return mutateRawPrint(ctx, client, "channel create", "channel.create", "", req), true
+	case "channel update":
+		req := protocol.ChannelUpdateInput{Id: root.Channel.Update.ID}
+		if n := strings.TrimSpace(root.Channel.Update.Name); n != "" {
+			req.Name = &n
+		}
+		if d := strings.TrimSpace(root.Channel.Update.Desc); d != "" {
+			req.Description = &d
+		}
+		if root.Channel.Update.ClearRepo {
+			empty := ""
+			req.Repo = &empty
+		} else if r := strings.TrimSpace(root.Channel.Update.Repo); r != "" {
+			req.Repo = &r
+		}
+		if root.Channel.Update.ClearAgent {
+			empty := ""
+			req.Orchestrator = &empty
+		} else if a := strings.TrimSpace(root.Channel.Update.Agent); a != "" {
+			req.Orchestrator = &a
+		}
+		return mutateRawPrint(ctx, client, "channel update", "channel.update", "", req), true
 	case "channel delete":
 		return mutateRawPrint(ctx, client, "channel delete", "channel.delete", "", struct {
 			ID string `json:"id"`

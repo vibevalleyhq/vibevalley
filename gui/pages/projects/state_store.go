@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
@@ -25,6 +26,7 @@ type persistedOpenFileItem struct {
 
 type persistedSessionSnapshot struct {
 	Draft                string                         `json:"draft,omitempty"`
+	QueuedPrompts        []chat.QueuedPrompt            `json:"queuedPrompts,omitempty"`
 	RightPaneOpen        bool                           `json:"rightPaneOpen"`
 	ActiveRightTab       string                         `json:"activeRightTab,omitempty"`
 	RightPaneWidth       float32                        `json:"rightPaneWidth,omitempty"`
@@ -202,6 +204,7 @@ func (pg *Page) FlushPersistedState(ctx context.Context) error {
 		}
 		envSnap.Sessions[k] = persistedSessionSnapshot{
 			Draft:                ui.Draft,
+			QueuedPrompts:        pg.queuedPromptsForKeyLocked(k),
 			RightPaneOpen:        ui.RightPaneOpen,
 			ActiveRightTab:       string(ui.ActiveRightTab),
 			RightPaneWidth:       ui.RightPaneWidth,
@@ -222,6 +225,16 @@ func (pg *Page) FlushPersistedState(ctx context.Context) error {
 			ActiveEffort:         ui.ActiveEffort,
 			ActivePermissionMode: ui.ActivePermissionMode,
 			UserPickedRuntime:    ui.UserPickedRuntime,
+		}
+	}
+	for k, facts := range pg.TurnFacts {
+		if k == "" || len(facts.Queue) == 0 {
+			continue
+		}
+		if _, exists := envSnap.Sessions[k]; !exists {
+			envSnap.Sessions[k] = persistedSessionSnapshot{
+				QueuedPrompts: cloneQueuedPromptSlice(facts.Queue),
+			}
 		}
 	}
 	pg.mu.Unlock()
@@ -348,6 +361,12 @@ func (pg *Page) loadPersistedProjectsState(ctx context.Context) {
 			perm := snap.ActivePermissionMode
 			if perm == "" {
 				perm = defaultPermissionModeForRuntime(snap.ActiveRuntime)
+			}
+			if len(snap.QueuedPrompts) > 0 {
+				_ = pg.stepTurnLocked(k, TurnEvent{
+					Kind:     TurnEvRestorePersistedQueue,
+					Restored: snap.QueuedPrompts,
+				})
 			}
 			pg.SessionUI[k] = &SessionUIState{
 				LayoutInitialized:    true,

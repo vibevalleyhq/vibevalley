@@ -444,12 +444,25 @@ type MemoryDeleteCmd struct {
 type ChannelCmd struct {
 	List    struct{}          `cmd:"" help:"List channels."`
 	Create  ChannelCreateCmd  `cmd:"" help:"Create a channel."`
+	Update  ChannelUpdateCmd  `cmd:"" help:"Update channel settings, resident agent, or linked repository."`
 	Delete  ChannelDeleteCmd  `cmd:"" help:"Delete a channel."`
 	Pin     ChannelPinCmd     `cmd:"" help:"List or update pinned messages."`
 	Message ChannelMessageCmd `cmd:"" help:"List, send, search, or delete channel messages."`
 }
 type ChannelCreateCmd struct {
-	Name string `arg:"" help:"Channel name."`
+	Name  string `arg:"" help:"Channel name."`
+	Desc  string `name:"desc" help:"Optional channel description."`
+	Repo  string `name:"repo" help:"Optional linked repository id."`
+	Agent string `name:"agent" help:"Optional resident agent profile id."`
+}
+type ChannelUpdateCmd struct {
+	ID         string `arg:"" help:"Channel id."`
+	Name       string `name:"name" help:"New channel name."`
+	Desc       string `name:"desc" help:"New channel description."`
+	Repo       string `name:"repo" help:"Bind linked repository id."`
+	ClearRepo  bool   `name:"clear-repo" help:"Unbind linked repository."`
+	Agent      string `name:"agent" help:"Bind resident agent profile id."`
+	ClearAgent bool   `name:"clear-agent" help:"Unbind resident agent."`
 }
 type ChannelDeleteCmd struct {
 	ID string `arg:"" help:"Channel id."`

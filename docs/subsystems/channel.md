@@ -15,11 +15,11 @@
 
 | 位置 | 职责 |
 |---|---|
-| `internal/server/svc/channel/` | 频道与成员服务、四门幂等写入、受众规划与环路刹车 |
-| `internal/server/svc/connector/` | 外部 IM 桥接（微信 iLink 客户端、扫码状态机、入站游标与出站分片发送器） |
-| `internal/server/orchestration.go` | 绑定 `ConnectorHost` 与 `OnNewMessage`，零跨 `svc` 导入打通双向消息桥 |
-| `internal/store/{channel*,connector,outbox}.go`、`internal/core/channel*.go` | 消息/成员/投递/出站队列持久化，消息合并与侧栏排序纯规则 |
-| `gui/pages/channels/` | 桌面频道、私聊、工单话题与连接器配对界面 |
+| `internal/server/svc/channel/` | 频道与成员服务、四门幂等写入、消息交互、受众规划与驻场 Agent 绑定更新 |
+| `internal/server/channel_resident.go`、`internal/server/svc/agent/channel_turn.go` | 频道常驻 Agent 会话复用、按 `(channelID, agentID)` 串行化投递与回复回写 |
+| `internal/server/svc/connector/`、`internal/server/orchestration.go` | 外部 IM 桥接（微信 iLink、飞书、QQ 入站游标与出站分片）与 `ConnectorHost` 双向总线 |
+| `internal/store/{channel*,connector,outbox}.go`、`internal/core/channel*.go` | 消息/成员/`channel_agent_binding`/投递/出站队列持久化，消息合并与侧栏排序纯规则 |
+| `gui/pages/channels/` | 桌面频道、驻场 Agent/仓库绑定弹层、私聊、工单话题与连接器配对界面 |
 
 ## 写入、刹车与连接器主线
 
@@ -38,6 +38,7 @@ flowchart LR
 - **摘要入切片、正文走修订号**：`collab` 切片只带近 100 个活跃频道摘要与未读数。正文由 `channel.follow` 按单调修订号增量推送（落后超 200 条发 `Reset` 触发分页重拉），分页与实时流经 `internal/core` 纯函数合并去重。
 - **统一 `ParticipantId` 与四门幂等写入**：参与者编码为 `user:<id>`、`agent:<profile>`、`session:<id>`。`say` 按 `sendKey` 幂等（兼顾 UI 重试与 IM 入站去重）；`speak` 做 60 秒同文去重，遇未读新消息则拦抢话（除非传 `anyway: true`）；`notice` 合并系统提醒。
 - **纯受众计算与两道刹车**：消息落库同事务算受众。Agent 连续互唤受 `hopLimit = 4` 限制（人类发言清零跳数，触顶标 `HopLimit` 停唤）；同 Agent 60 秒内重唤同一执行会话受 `cooldown = 60s` 拦截（人类与主助手免冷却）。未即时唤醒的旁路消息入主助手 `PassiveContext`。
+- **驻场 Agent 绑定与微信/工单联动**：每个频道可在 `channel_agent_binding` 伴随表中绑定至多 1 个默认驻场 Agent（`orchestrator`）及关联仓库（`repo`），持久复用同一 `SessionControllerChannel` 常驻会话（`resident_session_id`），切换绑定时自动重置。仅 `ActorKindUser` 人类入站消息（含桌面、CLI、移动端及微信连接器入站）触发唤醒，立即打 `👀` 回应并按 `(channelID, agentID)` 串行合批，阻断 Agent 自激回环；`@otherAgent` 临时覆盖单轮目标；消息纯透传不强塞建单提示，Agent 按指令调 MCP `issue_*` / `note_*` 工具后写回频道并经 `OfferChannelMessage` 同步回外部 IM。
 - **同事务撤回与删除守卫**：撤回或删消息同事务撤销 `session_inbox` 未消费投递项；删频道前校验未结工单、活跃会话与已绑连接器，命中任一即拒删。
 - **连接器解耦与断点续发**：`svc/connector` 不导入 `svc/channel`，仅经 `ConnectorHost` 交互。微信 iLink 持久化入站游标防重放，静默 60 分钟休眠。外部 IM 回复先切片入 `connector_outbox`，指数退避（30 秒起、上限 30 分钟）投递，重启续发 `pending` 分片。
 
@@ -48,4 +49,4 @@ flowchart LR
 
 ## 怎么验证
 
-- `go test ./internal/core/... ./internal/store/... ./internal/server/svc/channel/... ./internal/server/svc/connector/... ./internal/server/...`
+- `go test ./internal/core/... ./internal/store/... ./internal/server/svc/channel/... ./internal/server/svc/connector/... ./internal/server/... ./gui/pages/channels/...`

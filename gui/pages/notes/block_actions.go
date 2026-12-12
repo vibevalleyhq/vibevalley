@@ -169,7 +169,7 @@ func (st *Page) insertSlashBlockRPC(s *shell.Shell, noteID string, kind protocol
 			focusDraft = docBlockPlainText(blk)
 			st.EditingBlockID = focusID
 			st.pendingCaret = -1
-			st.editDirty = false
+			st.docSave.ResetClean(false)
 		} else {
 			st.EditingBlockID = ""
 		}
@@ -191,7 +191,7 @@ func (st *Page) insertSlashBlockRPC(s *shell.Shell, noteID string, kind protocol
 			focusDraft = docBlockPlainText(blk)
 			st.EditingBlockID = focusID
 			st.pendingCaret = -1
-			st.editDirty = false
+			st.docSave.ResetClean(false)
 		}
 	}
 	st.SlashMenuOpen = false
@@ -215,7 +215,7 @@ func (st *Page) deleteDocBlockRPC(s *shell.Shell, noteID, blockID string) {
 	if st.EditingBlockID == blockID {
 		st.EditingBlockID = ""
 		st.pendingCaret = -1
-		st.editDirty = false
+		st.docSave.ResetClean(false)
 	}
 	if strings.HasPrefix(st.editingTableCell, blockID+":") {
 		st.editingTableCell = ""

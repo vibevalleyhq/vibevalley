@@ -29,10 +29,14 @@ type ComposerLoaderProps struct {
 	Radius float32
 }
 
-// QueuedPrompt is one prompt waiting behind the running turn.
+// QueuedPrompt is one prompt waiting in a session's pending queue.
+// When Paused is true (e.g. restored across app restart), it will not auto-drain until manually triggered.
 type QueuedPrompt struct {
-	ID   string
-	Text string
+	ID          string   `json:"id,omitempty"`
+	Text        string   `json:"text,omitempty"`
+	Attachments []string `json:"attachments,omitempty"`
+	AttachNames []string `json:"attachNames,omitempty"`
+	Paused      bool     `json:"paused,omitempty"`
 }
 
 // QueuedPromptsBarProps configures the queue strip shown above the composer.

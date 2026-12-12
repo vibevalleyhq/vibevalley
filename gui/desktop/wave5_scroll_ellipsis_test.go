@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	pagesprojects "vibevalley.dev/vibevalley/gui/pages/projects"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
@@ -138,9 +139,12 @@ func TestWave5QueuedComposerCopyRemovedAndTruncated(t *testing.T) {
 	st := wb.Projects
 	longPrompt := strings.Repeat("QueuedFollowUpPromptSegment_", 5) // 140 chars
 	st.WithLock(func() {
-		st.QueuedPrompts = []string{longPrompt, "Second compact follow-up"}
 		st.Repos = []*pagesprojects.RepoEntry{{ID: "repo-1", Name: "vibevalley", Path: "/tmp/vibevalley", Branch: "main"}}
 		st.ActiveRepoID = "repo-1"
+		st.SetActiveQueuedPromptsLocked([]chat.QueuedPrompt{
+			{ID: "q-1", Text: longPrompt},
+			{ID: "q-2", Text: "Second compact follow-up"},
+		})
 	})
 
 	const boxW float32 = 360

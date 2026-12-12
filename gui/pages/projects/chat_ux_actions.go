@@ -157,14 +157,12 @@ func ensureRateLimitCountdown(s *shell.Shell, pg *Page, seq int64, secs int) int
 func renderEnhancedChatErrorBanner(p design.Palette, s *shell.Shell, pg *Page, repo *RepoEntry, sessionID string, ev protocol.SessionEvent, lastUserEv *protocol.SessionEvent) {
 	zh := s != nil && s.Locale == protocol.LocaleZh
 	kind := ClassifyChatError(ev.Text)
-	badge := string(kind)
 	retryRem := 0
 	if retrySecs, ok := ParseRetryAfterSeconds(ev.Text); ok {
 		if kind == ChatErrorRateLimit {
 			retryRem = ensureRateLimitCountdown(s, pg, ev.Seq, retrySecs)
-			badge = fmt.Sprintf("%s · %ds", badge, max(0, retryRem))
 		} else {
-			badge = fmt.Sprintf("%s · %ds", badge, retrySecs)
+			retryRem = retrySecs
 		}
 	}
 	connText := ""
@@ -175,17 +173,14 @@ func renderEnhancedChatErrorBanner(p design.Palette, s *shell.Shell, pg *Page, r
 		}
 	}
 	showSettings := (ev.Fix != nil || kind == ChatErrorQuota) && s != nil
-	fixLbl := chatPickLoc(zh, "前往配置 Provider", "Provider Settings")
-	if ev.Fix != nil && kind != ChatErrorQuota {
-		fixLbl = chatPickLoc(zh, "前往设置", "Settings")
+	fixLbl := chatPickLoc(zh, "前往配置", "Settings")
+	if kind == ChatErrorQuota {
+		fixLbl = chatPickLoc(zh, "供应商配置", "Providers")
 	}
 	var onRetry func()
 	retryLbl := locales.ChatRetry()
 	if lastUserEv != nil {
 		retryEv := *lastUserEv
-		if kind == ChatErrorRateLimit && retryRem > 0 {
-			retryLbl = fmt.Sprintf("%s (%ds)", locales.ChatRetry(), retryRem)
-		}
 		onRetry = func() {
 			var atts []string
 			if retryEv.Attachments != nil {
@@ -194,18 +189,28 @@ func renderEnhancedChatErrorBanner(p design.Palette, s *shell.Shell, pg *Page, r
 			pg.sendSessionPromptToSessionRPC(s, repo, sessionID, retryEv.Text, atts, false)
 		}
 	}
+	summary, rawDetail := chat.HumanizeRuntimeError(kind, ev.Summary(), zh)
+	detailKey := fmt.Sprintf("err-detail:%d", ev.Seq)
+	pg.mu.Lock()
+	detailOpen := pg.ChatExpandedKeys[detailKey]
+	pg.mu.Unlock()
+
 	chat.RunStatusAlert(p, chat.RunStatusAlertProps{
 		Seq:            ev.Seq,
 		Kind:           kind,
-		Badge:          badge,
-		Summary:        ev.Summary(),
+		Summary:        summary,
+		Detail:         rawDetail,
 		ConnectionInfo: connText,
 		RetryAfterSec:  retryRem,
-		ShowSettings:   showSettings,
-		SettingsLabel:  fixLbl,
-		CanRetry:       lastUserEv != nil,
-		RetryLabel:     retryLbl,
-		Zh:             zh,
+		DetailOpen:     detailOpen,
+		OnToggleDetail: func() {
+			pg.toggleChatExpandedKey(s, detailKey)
+		},
+		ShowSettings:  showSettings,
+		SettingsLabel: fixLbl,
+		CanRetry:      lastUserEv != nil,
+		RetryLabel:    retryLbl,
+		Zh:            zh,
 		OnOpenSettings: func() {
 			if s != nil {
 				s.Navigate(string(shell.RouteSettings))

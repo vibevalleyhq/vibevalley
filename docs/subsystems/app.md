@@ -48,8 +48,8 @@ flowchart LR
 
 - **单向分层**：`internal/*` 不应导 `mygo` 或 `gui/*`；`gui/*` 不应导 `internal/server` 或 `internal/store`（仅 `gui/host/workspace` 用 `internal/store/client`）。`gui/design` 零上层依赖；`gui/components/*` 守 Run-Once，纯组件不耦协议，渲染不跑同步 I/O。
 - **页面与双端隔离**：`gui/pages/<A>` 不应导 `gui/pages/<B>`。移动端与 `cmd/vibevalley-mobile` 不应导桌面壳、服务端、SQLite、`pkg/oar`、终端或更新器（`ward guard` 拦截）。
-- **令牌与层栈**：共用 `PaperLight`/`PaperDark`/`PaperPalette` 与矢量图标（不用伪图标与散字重），移动加 `BottomTabs`/`BottomSheet`/`SwipeCard`。浮层入 `gui/design/layer_stack.go`，仅栈顶收外击与 `Esc`。
-- **乐观结算**：视图读 `gui/state` 6 切片经 `bridge` 发令；乐观写带 `requestKey`/`sendKey`，待 `slice.seq >= reply.seq` 结算。桌面能力由 `HostOp` 在 `gui/shell/desktop` 分发。
+- **令牌、两级设置与层栈**：共用 `PaperLight`/`PaperDark`/`PaperPalette`、`ProviderLogo` 与矢量图标（不用伪图标与散字重），移动加 `BottomTabs`/`BottomSheet`/`SwipeCard`；`/settings` 收敛为 5 域 12 节两级缩进树与即时/内联保存。浮层入 `gui/design/layer_stack.go`，仅栈顶收外击与 `Esc`。
+- **L1→L2→L3 状态机与乐观结算**：视图严守 L1 单源事实 → L2 纯函数状态机（`Projects` `TurnMachine` 支持图文排队与跨重启暂挂点发、`Notes` `DocSaveMachine` 单调版本号保存、`Board` `BoardDragState`、`gui/state.AsyncStatus`）→ L3 单一 `*myui.Signal` 投影（禁 `bool` 双源并存）。乐观写带 `requestKey`/`sendKey` 待 `slice.seq >= reply.seq` 结算；桌面能力由 `HostOp` 在 `gui/shell/desktop` 分发。
 - **灵动岛与急停**：`gui/host/island/` 以 JSONL 驱 `apps/island` 同步执行会话、语音与审批。`InboxSlice.ComputerTakeover` 激活时置顶急停行，单击调 `computer.killSwitch` 切/复键鼠。终端由 `purego` 载 `libghostty-vt.dylib`。
 - **VDP 与剥离**：UI 巡检走 `plugins/automation`（Release 加 `-tags mygo_noinspector` 剥离）；设 `VIBEVALLEY_DEBUG_PORT` 时写 `0600` 令牌开 11 门。
 

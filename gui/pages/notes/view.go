@@ -1,10 +1,12 @@
 package notes
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -85,7 +87,10 @@ func (st *Page) Render(s *shell.Shell) {
 						default:
 							renderNotesTopBar(p, s, st, snap.activeEntry, snap.activeTab, snap.activeVersion, len(snap.pendingSugs))
 						}
-						if snap.slashMenuOpen {
+						st.mu.Lock()
+						inlineSlash := st.EditingBlockID != "" && snap.activeTab == notesTabEditor
+						st.mu.Unlock()
+						if snap.slashMenuOpen && !inlineSlash {
 							renderNotesSlashMenu(p, s, st, snap.activeEntry)
 						}
 						if snap.unfurlOpen {
@@ -408,16 +413,24 @@ func renderNotesSidebar(p design.Palette, s *shell.Shell, st *Page) {
 							}
 						}
 
-						for _, root := range roots {
-							r := root
-							kids := childrenByParent[r.ID]
-							renderNoteTreeRow(p, s, st, r, 0, len(kids) > 0, !collapsed[r.ID], r.ID == selectedID)
-							if len(kids) > 0 && !collapsed[r.ID] {
+						visited := make(map[string]bool, len(entries))
+						var renderBranch func(node noteEntry, depth int)
+						renderBranch = func(node noteEntry, depth int) {
+							if visited[node.ID] || depth > 6 {
+								return
+							}
+							visited[node.ID] = true
+							kids := childrenByParent[node.ID]
+							isExpanded := !collapsed[node.ID]
+							renderNoteTreeRow(p, s, st, node, depth, len(kids) > 0, isExpanded, node.ID == selectedID)
+							if len(kids) > 0 && isExpanded {
 								for _, kid := range kids {
-									k := kid
-									renderNoteTreeRow(p, s, st, k, 1, false, false, k.ID == selectedID)
+									renderBranch(kid, depth+1)
 								}
 							}
+						}
+						for _, root := range roots {
+							renderBranch(root, 0)
 						}
 					})
 				})
@@ -453,19 +466,13 @@ func renderNoteTreeRow(p design.Palette, s *shell.Shell, st *Page, entry noteEnt
 	if active {
 		bg, fg = p.Selected, p.Ink
 	}
-	maxRunes := 16
-	if active {
-		maxRunes = 10
-	} else if depth == 0 && !hasKids {
-		maxRunes = 17
-	}
 	rowEl := myui.ButtonBase().Label("note-tree-"+entry.ID).
 		Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Height(28), style.PaddingLeft(padLeft), style.PaddingRight(6), style.Gap(4), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Radius(design.DefaultRadii.MD), style.Background(bg), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
 		OnClick(func() { st.selectAndLoadNoteRPC(s, entry) }).
 		Children(func() {
 			myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.Align(style.Center), style.Overflow(style.Clip)).Children(func() {
 				design.Icon(noteEntryIconName(entry), 13, fg)
-				design.Text(nfTruncateRunes(entry.Title, maxRunes), design.RoleMuted, p, style.TextColor(fg), style.SingleLine(true))
+				design.Ellipsis(entry.Title, design.RoleMuted, p, style.Grow(1), style.MinWidth(0), style.TextColor(fg))
 			})
 			if active {
 				myui.Row().Style(style.Gap(2), style.Align(style.Center), style.NoShrink(true)).Children(func() {
@@ -534,8 +541,12 @@ func renderNoteTreeRow(p design.Palette, s *shell.Shell, st *Page, entry noteEnt
 
 func renderNotesTopBar(p design.Palette, s *shell.Shell, st *Page, activeEntry noteEntry, activeTab notesTab, activeVersion int64, pendingCount int) {
 	st.mu.Lock()
-	outlineHidden := st.uxLocked().OutlineHidden
-	saveErr, savedSeq, isDirty, saving := st.lastEditError, st.lastSavedSeq, st.editDirty, st.savingInFlight
+	ux := st.uxLocked()
+	outlineHidden := ux.OutlineHidden
+	railTab := ux.RailTab
+	openComments := st.openCommentCountLocked(activeEntry.ID)
+	peers := st.mergedBlockPresencesLocked(s, activeEntry.ID, st.DocBlocks)
+	saveErr, savedSeq, isDirty, saving := st.docSave.LastErr, st.docSave.SavedSeq, st.docSave.Dirty(), st.docSave.Saving()
 	st.mu.Unlock()
 	backlinks := st.resolveNoteBacklinks(s, activeEntry.ID, activeEntry.Title)
 
@@ -589,16 +600,69 @@ func renderNotesTopBar(p design.Palette, s *shell.Shell, st *Page, activeEntry n
 					st.bump(s)
 				}, p)
 			}
+			if len(peers) > 0 && activeTab == notesTabEditor {
+				bizblock.PresenceStrip(p, peers, func(peer bizblock.BlockPresence) {
+					if peer.BlockID != "" {
+						st.scrollToDocBlock(peer.BlockID)
+					}
+				})
+			}
 			if len(backlinks) > 0 {
 				renderNotesBacklinksPill(p, s, st, backlinks)
 			}
 			if pendingCount > 0 && activeTab != notesTabWhiteboard {
-				myui.Row().Label("notes-suggestion-pill").Style(style.Height(24), style.PaddingX(8), style.Gap(5), style.Align(style.Center), style.Radius(design.DefaultRadii.MD), style.Background(p.WarnSoft), style.BorderWidth(1), style.BorderColor(p.Wheat.Alpha(0.45)), style.NoShrink(true)).Children(func() {
-					design.Icon("edit", 11.5, p.WarnInk)
-					myui.Textf("%s (%d)", locales.NotesSuggestions(), pendingCount).Style(design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.WarnInk), style.SingleLine(true))
-				})
+				myui.ButtonBase().Label("notes-suggestion-pill").
+					Style(style.Direction(style.Horizontal), style.Height(24), style.PaddingX(8), style.Gap(5), style.Align(style.Center), style.Radius(design.DefaultRadii.MD), style.Background(p.WarnSoft), style.BorderWidth(1), style.BorderColor(p.Wheat.Alpha(0.45)), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer), style.NoShrink(true)).
+					OnClick(func() {
+						st.mu.Lock()
+						st.uxLocked().OutlineHidden = false
+						st.uxLocked().RailTab = bizblock.CommentRailTabSuggestions
+						st.mu.Unlock()
+						bumpSignal(st.outlineRev)
+						bumpSignal(st.overlayRev)
+						st.bumpChrome(s)
+					}).
+					Children(func() {
+						design.Icon("edit", 11.5, p.WarnInk)
+						myui.Textf("%s (%d)", locales.NotesSuggestions(), pendingCount).Style(design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.WarnInk), style.SingleLine(true), style.FontFeatures("tnum"))
+					})
 			}
 			if activeTab == notesTabEditor {
+				commentActive := !outlineHidden && railTab == bizblock.CommentRailTabComments
+				if openComments > 0 {
+					myui.ButtonBase().Label("notes-comments-toggle").
+						Tooltip(locales.NotesComments()).
+						Style(style.Direction(style.Horizontal), style.Height(24), style.PaddingX(7), style.Gap(4), style.Align(style.Center), style.Radius(design.DefaultRadii.MD), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer), style.NoShrink(true)).
+						OnClick(func() {
+							st.mu.Lock()
+							u := st.uxLocked()
+							if !u.OutlineHidden && u.RailTab == bizblock.CommentRailTabComments {
+								u.OutlineHidden = true
+							} else {
+								u.OutlineHidden = false
+								u.RailTab = bizblock.CommentRailTabComments
+							}
+							st.mu.Unlock()
+							st.bump(s)
+						}).
+						Children(func() {
+							design.Icon("chat", 12, p.Ink)
+							design.Text(fmt.Sprintf("%d", openComments), design.RoleCaption, p, style.TextColor(p.Ink), style.FontFeatures("tnum"))
+						})
+				} else {
+					design.IconButton("chat", locales.NotesComments(), commentActive, p).Label("notes-comments-toggle").OnClick(func() {
+						st.mu.Lock()
+						u := st.uxLocked()
+						if !u.OutlineHidden && u.RailTab == bizblock.CommentRailTabComments {
+							u.OutlineHidden = true
+						} else {
+							u.OutlineHidden = false
+							u.RailTab = bizblock.CommentRailTabComments
+						}
+						st.mu.Unlock()
+						st.bump(s)
+					})
+				}
 				design.IconButton("indent", locales.NotesOutline(), !outlineHidden, p).Label("notes-outline-toggle").OnClick(func() {
 					st.mu.Lock()
 					st.uxLocked().OutlineHidden = !st.uxLocked().OutlineHidden

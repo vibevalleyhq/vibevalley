@@ -5,71 +5,99 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-// NavItem defines one 1-to-1 Settings sidebar destination.
+// NavItem defines one 2nd-level indented Settings sidebar destination.
 // Every item's ID maps uniquely to a real settings panel so active highlight never drifts.
 type NavItem struct {
 	ID    string
 	Label string // accessibility / test label
 	Icon  string
 	Text  string
+	Badge string // optional compact right-aligned count / status meta
 }
 
-// NavGroup groups related Settings sidebar items under an optional heading.
+// NavGroup defines one 1st-level Settings mental domain containing indented 2nd-level items.
 type NavGroup struct {
+	ID    string
+	Icon  string
 	Title string
 	Items []NavItem
 }
 
-// DefaultNavGroups returns the canonical 14-section Settings navigation tree.
-// Every Label is a stable, unique accessibility/test label; IDs match the panel routing keys.
+// DefaultNavGroups returns the canonical 5-domain × 2-level indented Settings navigation tree
+// using the active locale (all Chinese titles <= 4 characters).
 func DefaultNavGroups() []NavGroup {
+	zh := locales.SettingsGeneral() == "通用"
+	return NavGroupsForLocale(zh)
+}
+
+// NavGroupsForLocale returns the 5-domain × 2-level indented Settings tree for zh or en.
+func NavGroupsForLocale(zh bool) []NavGroup {
+	pick := func(en, cn string) string {
+		if zh {
+			return cn
+		}
+		return en
+	}
 	return []NavGroup{
 		{
-			Title: locales.SettingsPreferences(),
+			ID:    "prefs",
+			Icon:  "appearance",
+			Title: pick("Preferences", "偏好外观"),
 			Items: []NavItem{
-				{ID: "profile", Label: "settings-profile", Icon: "agents", Text: locales.SettingsProfile()},
-				{ID: "general", Label: "General", Icon: "settings", Text: locales.SettingsGeneral()},
-				{ID: "appearance", Label: "settings-appearance", Icon: "appearance", Text: locales.SettingsAppearance()},
-				{ID: "island", Label: "settings-island-nav", Icon: "realtime", Text: locales.SettingsDynamicIsland()},
+				{ID: "general", Label: "General", Text: pick("General", "通用偏好")},
+				{ID: "appearance", Label: "settings-appearance", Text: pick("Appearance", "外观排版")},
 			},
 		},
 		{
-			Title: locales.CommonModels(),
+			ID:    "models-domain",
+			Icon:  "generate",
+			Title: pick("Models & Voice", "模型语音"),
 			Items: []NavItem{
-				{ID: "providers", Label: "Providers (13)", Icon: "key", Text: locales.SettingsProviders()},
-				{ID: "models", Label: "settings-models", Icon: "generate", Text: locales.SettingsModels()},
-				{ID: "voice", Label: "settings-voice", Icon: "call", Text: locales.SettingsVoice()},
+				{ID: "providers", Label: "Providers (13)", Text: pick("Providers", "服务商")},
+				{ID: "models", Label: "settings-models", Text: pick("Routing", "模型路由")},
+				{ID: "voice", Label: "settings-voice", Text: pick("Voice", "实时语音")},
 			},
 		},
 		{
-			Title: locales.SettingsCapabilities(),
+			ID:    "island-domain",
+			Icon:  "realtime",
+			Title: pick("Dynamic Island", "灵动岛"),
 			Items: []NavItem{
-				{ID: "memory", Label: "settings-memory", Icon: "memory", Text: locales.SettingsMemory()},
-				{ID: "skills", Label: "settings-skills", Icon: "skill", Text: locales.SettingsSkills()},
-				{ID: "mcp", Label: "settings-mcp", Icon: "plug", Text: locales.SettingsMcp()},
+				{ID: "island", Label: "settings-island-nav", Text: pick("Notch Style", "刘海样式")},
+				{ID: "island-agents", Label: "settings-island-agents", Text: pick("Teammates", "队友策略")},
 			},
 		},
 		{
-			Title: locales.SettingsConnect2(),
+			ID:    "integrations",
+			Icon:  "plug",
+			Title: pick("Integrations", "连接扩展"),
 			Items: []NavItem{
-				{ID: "github", Label: "settings-github", Icon: "branch", Text: "GitHub"},
-				{ID: "connectors", Label: "settings-chat", Icon: "chat", Text: locales.SettingsChatChannels()},
-				{ID: "remote", Label: "Remote Pairing", Icon: "devices", Text: locales.SettingsRemoteAccess()},
+				{ID: "mcp", Label: "settings-mcp", Text: pick("MCP", "MCP 服务")},
+				{ID: "github", Label: "settings-github", Text: "GitHub"},
+				{ID: "memory", Label: "settings-memory", Text: pick("Memory", "长期记忆")},
+				{ID: "skills", Label: "settings-skills", Text: pick("Skills", "技能目录")},
+				{ID: "remote", Label: "Remote Pairing", Text: pick("Remote", "远程配对")},
+				{ID: "connectors", Label: "settings-chat", Text: pick("Channels", "消息渠道")},
 			},
 		},
 		{
-			Title: "",
+			ID:    "system",
+			Icon:  "info",
+			Title: pick("System", "系统关于"),
 			Items: []NavItem{
-				{ID: "updates", Label: "Updates", Icon: "info", Text: locales.SettingsDataAbout()},
+				{ID: "updates", Label: "Updates", Text: pick("Updates", "版本更新")},
+				{ID: "storage", Label: "settings-storage", Text: pick("Storage", "本地存储")},
 			},
 		},
 	}
 }
 
-// SidebarProps configures the pure Settings navigation sidebar component.
+// SidebarProps configures the two-level indented Settings navigation sidebar component.
 type SidebarProps struct {
 	ActiveTab           string
 	Groups              []NavGroup
+	CollapsedDomains    map[string]bool
+	OnToggleDomain      func(domainID string)
 	RenderSearchBox     func()
 	RenderSearchResults func() bool
 	OnSelectTab         func(id string)
@@ -147,6 +175,9 @@ type IslandPanelProps struct {
 	OnAgentVis      func(agentID, visibility string)
 	OnAgentRingTone func(agentID, tone string)
 	OnAgentBadge    func(agentID string, show bool)
+
+	// OmitAgentTable hides the inline per-agent table when Teammates is rendered on its own sub-pane.
+	OmitAgentTable bool
 
 	// RenderAgentPolicies is an optional host slot rendered after the typed table.
 	RenderAgentPolicies func()

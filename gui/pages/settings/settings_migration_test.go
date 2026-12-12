@@ -303,20 +303,21 @@ func TestSettingsMigrationAll13TabsAndAliases(t *testing.T) {
 	tt.Frame()
 
 	tabExpect := map[string]string{
-		"profile":    "settings-profile-panel",
-		"general":    "settings-general",
-		"appearance": "settings-appearance-panel",
-		"island":     "settings-island",
-		"providers":  "settings-providers",
-		"models":     "settings-models",
-		"voice":      "settings-voice-panel",
-		"memory":     "settings-memory-panel",
-		"skills":     "settings-skills-panel",
-		"mcp":        "settings-mcp-panel",
-		"github":     "settings-github-panel",
-		"connectors": "settings-connectors",
-		"remote":     "settings-remote",
-		"updates":    "settings-updates-panel",
+		"general":       "settings-general",
+		"appearance":    "settings-appearance-panel",
+		"island":        "settings-island",
+		"island-agents": "settings-island-agents-panel",
+		"providers":     "settings-providers",
+		"models":        "settings-models",
+		"voice":         "settings-voice-panel",
+		"memory":        "settings-memory-panel",
+		"skills":        "settings-skills-panel",
+		"mcp":           "settings-mcp-panel",
+		"github":        "settings-github-panel",
+		"connectors":    "settings-connectors",
+		"remote":        "settings-remote",
+		"updates":       "settings-updates-panel",
+		"storage":       "settings-storage-panel",
 	}
 
 	visited := 0
@@ -336,11 +337,16 @@ func TestSettingsMigrationAll13TabsAndAliases(t *testing.T) {
 			}
 		}
 	}
-	if visited != 14 {
-		t.Fatalf("expected 14 nav items, got %d", visited)
+	if visited != 15 {
+		t.Fatalf("expected 15 nav items across 5 domains, got %d", visited)
 	}
 
-	// Route aliases: /about -> updates, /chat -> connectors.
+	// Route aliases: /profile -> general (inline profile), /about -> updates, /chat -> connectors.
+	sh.Navigate("/settings/profile")
+	tt.Frame()
+	if _, ok := tt.Find("settings-profile-panel"); !ok {
+		t.Fatalf("expected /settings/profile to render inline settings-profile-panel on general")
+	}
 	sh.Navigate("/settings/about")
 	tt.Frame()
 	if _, ok := tt.Find("settings-updates-panel"); !ok {
@@ -359,79 +365,50 @@ func TestSettingsMigrationAll13TabsAndAliases(t *testing.T) {
 	assertNoReactiveIssues(t, tt)
 }
 
-func TestSettingsMigrationDirtyTabGuardDialog(t *testing.T) {
+func TestSettingsMigrationAutoSaveAndProviderAccordionLogos(t *testing.T) {
 	pg, sh, tr := newMigrationHarness(t)
-	sh.Navigate("/settings/profile")
+	sh.Navigate("/settings/general")
 	tt := myui.NewTester(sh.View, 1280, 900)
 	tt.Frame()
 
-	// Edit profile display name to make tab dirty.
+	// Edit profile display name on General -> inline Save button appears.
 	pg.extra.profileDisplayName.Set("Bob")
 	tt.Frame()
-	if !pg.isTabDirty("profile") {
-		t.Fatalf("expected profile tab to be dirty")
+	if !pg.isTabDirty("general") {
+		t.Fatalf("expected general/profile tab to be dirty")
 	}
-	if _, ok := tt.Find("profile-savebar"); !ok {
-		t.Fatalf("expected profile-savebar when dirty")
-	}
-
-	// Clicking another tab opens the unsaved-switch dialog instead of switching.
-	if err := tt.Click("General"); err != nil {
-		t.Fatalf("click General while dirty: %v", err)
-	}
-	tt.Frame()
-	if _, ok := tt.Find("settings-unsaved-stay"); !ok {
-		t.Fatalf("expected settings-unsaved-stay button in unsaved dialog")
-	}
-	if curTab, _, _, _, _, _ := pg.snapshotSettingsTab(sh); curTab != "profile" {
-		t.Fatalf("expected tab to remain profile while dialog is open, got %q", curTab)
+	if _, ok := tt.Find("profile-save"); !ok {
+		t.Fatalf("expected inline profile-save button when dirty")
 	}
 
-	// Stay keeps us on profile.
-	if err := tt.Click("settings-unsaved-stay"); err != nil {
-		t.Fatalf("click settings-unsaved-stay: %v", err)
+	// Switching tabs auto-saves silently via setting.update without blocking with a modal dialog.
+	if err := tt.Click("Providers (13)"); err != nil {
+		t.Fatalf("click Providers (13) while profile dirty: %v", err)
 	}
 	tt.Frame()
-	if pg.extra.unsavedOpen.Peek() {
-		t.Fatalf("expected unsaved dialog closed after Stay")
-	}
-
-	// Discard reverts draft and switches to general.
-	if err := tt.Click("General"); err != nil {
-		t.Fatalf("click General again: %v", err)
-	}
-	tt.Frame()
-	if err := tt.Click("settings-unsaved-discard"); err != nil {
-		t.Fatalf("click settings-unsaved-discard: %v", err)
-	}
-	tt.Frame()
-	if pg.Tab != "general" {
-		t.Fatalf("expected tab=general after Discard, got %q", pg.Tab)
-	}
-	if pg.isTabDirty("profile") {
-		t.Fatalf("expected profile dirty cleared after Discard")
-	}
-
-	// Save & switch persists via setting.update then switches.
-	if err := tt.Click("settings-profile"); err != nil {
-		t.Fatalf("click settings-profile: %v", err)
-	}
-	tt.Frame()
-	pg.extra.profileDisplayName.Set("Charlie")
-	tt.Frame()
-	if err := tt.Click("General"); err != nil {
-		t.Fatalf("click General for save&switch: %v", err)
-	}
-	tt.Frame()
-	if err := tt.Click("settings-unsaved-save"); err != nil {
-		t.Fatalf("click settings-unsaved-save: %v", err)
-	}
-	tt.Frame()
-	if pg.Tab != "general" {
-		t.Fatalf("expected tab=general after Save & switch, got %q", pg.Tab)
+	if pg.Tab != "providers" {
+		t.Fatalf("expected non-blocking switch to providers, got %q", pg.Tab)
 	}
 	if !slices.Contains(tr.ops(), protocol.EndpointSettingUpdate.Op()) {
-		t.Fatalf("expected setting.update called on Save & switch, got %v", tr.ops())
+		t.Fatalf("expected silent auto-save setting.update on tab switch, got %v", tr.ops())
+	}
+
+	// Provider logos render on every summary row, while drawer fields stay collapsed until clicked.
+	if _, ok := tt.Find("provider-logo-deepseek"); !ok {
+		t.Fatalf("expected embedded provider-logo-deepseek on provider summary row")
+	}
+	if _, ok := tt.Find("provider-logo-moss"); !ok {
+		t.Fatalf("expected embedded provider-logo-moss on provider summary row")
+	}
+	if _, ok := tt.Find("provider-verify-deepseek"); ok {
+		t.Fatalf("expected provider drawer collapsed initially")
+	}
+	if err := tt.Click("provider-summary-deepseek"); err != nil {
+		t.Fatalf("click provider-summary-deepseek: %v", err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("provider-verify-deepseek"); !ok {
+		t.Fatalf("expected provider drawer expanded after clicking summary row")
 	}
 
 	assertNoReactiveIssues(t, tt)
@@ -518,9 +495,9 @@ func TestSettingsMigrationRPCRoundTrips(t *testing.T) {
 	}
 	design.SetMotionDisabled(false)
 
-	// 3. Profile: avatar upload via attachment.create + save.
-	if err := tt.Click("settings-profile"); err != nil {
-		t.Fatalf("click settings-profile: %v", err)
+	// 3. Profile (inline on General): avatar upload via attachment.create + save.
+	if err := tt.Click("General"); err != nil {
+		t.Fatalf("click General: %v", err)
 	}
 	tt.Frame()
 	pg.uploadProfileAvatarBytes(sh, "avatar.png", "image/png", []byte{0x89, 0x50, 0x4e, 0x47})
@@ -533,9 +510,13 @@ func TestSettingsMigrationRPCRoundTrips(t *testing.T) {
 	}
 	tt.Frame()
 
-	// 4. Providers: provider.get (rev=3), verify, add connection, save with rev.
+	// 4. Providers: provider.get (rev=3), expand accordion, verify, add connection, save with rev.
 	if err := tt.Click("Providers (13)"); err != nil {
 		t.Fatalf("click Providers (13): %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("provider-summary-deepseek"); err != nil {
+		t.Fatalf("click provider-summary-deepseek: %v", err)
 	}
 	tt.Frame()
 	if err := tt.Click("provider-verify-deepseek"); err != nil {
@@ -557,16 +538,22 @@ func TestSettingsMigrationRPCRoundTrips(t *testing.T) {
 		}
 	}
 
-	// 5. Models: toggle web search & save.
+	// 5. Models: toggling web search auto-saves immediately via Watch + progressive disclosure toggle.
 	if err := tt.Click("settings-models"); err != nil {
 		t.Fatalf("click settings-models: %v", err)
 	}
 	tt.Frame()
-	pg.extra.providerWebSearchOn.Set(true)
-	tt.Frame()
-	if err := tt.Click("models-save"); err != nil {
-		t.Fatalf("click models-save: %v", err)
+	if _, ok := tt.Find("models-scene-polish"); ok {
+		t.Fatalf("expected granular sub-scenes collapsed initially under models-advanced-toggle")
 	}
+	if err := tt.Click("models-advanced-toggle"); err != nil {
+		t.Fatalf("click models-advanced-toggle: %v", err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("models-scene-polish"); !ok {
+		t.Fatalf("expected models-scene-polish visible after expanding advanced routing")
+	}
+	pg.extra.providerWebSearchOn.Set(true)
 	tt.Frame()
 
 	// 6. Voice: voice.moss.verify + provider.voice.list.

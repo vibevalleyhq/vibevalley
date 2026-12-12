@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -48,6 +49,8 @@ type Orchestration struct {
 	store         *serverEnv
 	projector     *Projector
 	lastPruneAtMS atomic.Int64
+	dispOnce      sync.Once
+	chanDisp      *channelAgentDispatcher
 }
 
 // StartOrchestration wires cross-domain workflow hooks and starts background maintenance tasks.
@@ -64,10 +67,11 @@ func StartOrchestration(
 	}
 
 	// Cross-domain workflow wiring:
-	// 1. Bidirectional channel <-> connector bridge.
+	// 1. Bidirectional channel <-> connector bridge + channel resident agent routing.
 	o.connector.SetHost(o)
 	o.channel.SetOnNewMessage(func(msgCtx context.Context, msg protocol.ChatMessage) {
 		o.connector.OfferChannelMessage(msgCtx, msg, o.channel.DefaultChannelID(msgCtx))
+		o.maybeDispatchChannelAgent(msgCtx, msg)
 	})
 	o.connector.Start(context.Background())
 

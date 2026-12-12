@@ -13,14 +13,6 @@ func (pg *Page) Render(s *shell.Shell) {
 		return
 	}
 	p := s.Env.Palette
-	ex := pg.getExtra()
-	if ex.emojiPickerSig != nil {
-		myui.Watch(ex.emojiPickerSig.Get, func(open, _ bool) {
-			pg.extraMu.Lock()
-			ex.emojiPickerOpen = open
-			pg.extraMu.Unlock()
-		})
-	}
 
 	// Mounted once per visit so the composer TextArea and timeline ScrollView survive s.Bump() refreshes.
 	myui.Box().

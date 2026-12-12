@@ -97,7 +97,56 @@ func (r *Router) Subscribe(ctx context.Context, caller gateway.CallerContext, na
 	ch := make(chan gateway.LiveEvent, 16)
 
 	// Note subscriptions listen to real NoteService change notifications instead of SliceKindCollab.
-	if id == protocol.SubscriptionNoteFollow || id == protocol.SubscriptionNoteSuggestionFollow || id == protocol.SubscriptionNotePresenceFollow {
+	if id == protocol.SubscriptionNotePresenceFollow {
+		presCh, unsubPres := r.d.note.Manager().SubscribePresence()
+		r.d.store.Tasks.Go("sub."+name, func(taskCtx context.Context) {
+			defer close(ch)
+			defer unsubPres()
+			defer cancel()
+
+			peers := r.d.note.Manager().PresenceSnapshot(protocol.NoteId(targetID))
+			initData, _ := json.Marshal(protocol.NotePresenceEvent{
+				Tag:   protocol.NotePresenceEventTagSnapshot,
+				Peers: peers,
+			})
+			select {
+			case ch <- gateway.LiveEvent{Event: name, Data: initData}:
+			case <-subCtx.Done():
+				return
+			case <-taskCtx.Done():
+				return
+			}
+			for {
+				select {
+				case <-subCtx.Done():
+					return
+				case <-taskCtx.Done():
+					return
+				case notif, open := <-presCh:
+					if !open {
+						return
+					}
+					if targetID != "" && string(notif.NoteID) != targetID {
+						continue
+					}
+					data, err := json.Marshal(notif.Event)
+					if err != nil {
+						continue
+					}
+					select {
+					case ch <- gateway.LiveEvent{Event: name, Data: data}:
+					case <-subCtx.Done():
+						return
+					case <-taskCtx.Done():
+						return
+					}
+				}
+			}
+		})
+		return ch, cancel, nil
+	}
+
+	if id == protocol.SubscriptionNoteFollow || id == protocol.SubscriptionNoteSuggestionFollow {
 		noteCh, unsubNotes := r.d.note.SubscribeChanges()
 		r.d.store.Tasks.Go("sub."+name, func(taskCtx context.Context) {
 			defer close(ch)

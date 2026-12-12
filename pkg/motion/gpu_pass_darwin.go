@@ -55,14 +55,18 @@ type gpuUniformField struct {
 }
 
 type motionGPUTarget struct {
-	id         int
-	w, h       int
-	lw, lh     int
-	format     string
-	pf         uintptr
-	tex        objc.ID
-	depthTex   objc.ID
-	depthDirty bool
+	id          int
+	w, h        int
+	lw, lh      int
+	format      string
+	pf          uintptr
+	tex         objc.ID
+	depthTex    objc.ID
+	readbackTex objc.ID
+	depthDirty  bool
+	dirty       bool
+	rgbaBuf     *image.RGBA
+	bm          *ui.Bitmap
 }
 
 type motionGPUPass struct {
@@ -83,12 +87,20 @@ type motionGPUHost struct {
 	device  objc.ID
 	queue   objc.ID
 	nextID  int
-	targets       map[int]*motionGPUTarget
-	passes        map[int]*motionGPUPass
-	bitmaps       map[int]*ui.Bitmap
-	buffers       map[int]objc.ID
-	depthStates   [2]objc.ID
-	noiseTargetID int
+	targets         map[int]*motionGPUTarget
+	passes          map[int]*motionGPUPass
+	buffers         map[int]objc.ID
+	depthStates     [2]objc.ID
+	noiseTargetID   int
+	pendingCB       objc.ID
+	freeStaging     []gpuStagingTex
+	inFlightStaging []gpuStagingTex
+	blitLib         objc.ID
+	blitVFn         objc.ID
+	uploadFFn       objc.ID
+	readbackFFn     objc.ID
+	uploadPipes     map[uintptr]objc.ID
+	readbackPipe    objc.ID
 
 	selAlloc              objc.SEL
 	selInit               objc.SEL
@@ -142,7 +154,37 @@ var (
 	motionMTLOnce     sync.Once
 	motionMTLCreateFn func() objc.ID
 	motionMTLErr      error
+
+	mtlLibCacheMu sync.Mutex
+	mtlLibCache   = make(map[string]objc.ID, 64)
 )
+
+func (g *motionGPUHost) compileCachedLibraryLocked(fullMSL string, opts objc.ID) (objc.ID, string) {
+	selRetain := objc.RegisterName("retain")
+	if opts == 0 {
+		mtlLibCacheMu.Lock()
+		if cached, ok := mtlLibCache[fullMSL]; ok && cached != 0 {
+			objc.Send[objc.ID](cached, selRetain)
+			mtlLibCacheMu.Unlock()
+			return cached, ""
+		}
+		mtlLibCacheMu.Unlock()
+	}
+	var nsErr objc.ID
+	lib := objc.Send[objc.ID](g.device, g.selNewLibWithSrc, g.nsString(fullMSL), opts, &nsErr)
+	if lib == 0 {
+		return 0, g.nsErrString(nsErr)
+	}
+	if opts == 0 {
+		mtlLibCacheMu.Lock()
+		if len(mtlLibCache) < 256 {
+			objc.Send[objc.ID](lib, selRetain)
+			mtlLibCache[fullMSL] = lib
+		}
+		mtlLibCacheMu.Unlock()
+	}
+	return lib, ""
+}
 
 func initMotionMetalFramework() error {
 	motionMTLOnce.Do(func() {
@@ -176,7 +218,6 @@ func newMotionGPUHost() (*motionGPUHost, error) {
 		nextID:               1,
 		targets:              make(map[int]*motionGPUTarget),
 		passes:               make(map[int]*motionGPUPass),
-		bitmaps:              make(map[int]*ui.Bitmap),
 		buffers:              make(map[int]objc.ID),
 		selAlloc:             objc.RegisterName("alloc"),
 		selInit:              objc.RegisterName("init"),
@@ -233,12 +274,17 @@ func (g *motionGPUHost) Close() {
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	g.flushCmdBufferLocked()
+	g.releaseBlitResourcesLocked()
 	for _, tgt := range g.targets {
 		if tgt.tex != 0 {
 			objc.Send[struct{}](tgt.tex, g.selRelease)
 		}
 		if tgt.depthTex != 0 {
 			objc.Send[struct{}](tgt.depthTex, g.selRelease)
+		}
+		if tgt.readbackTex != 0 {
+			objc.Send[struct{}](tgt.readbackTex, g.selRelease)
 		}
 	}
 	for _, buf := range g.buffers {
@@ -273,7 +319,7 @@ func (g *motionGPUHost) Close() {
 	}
 	g.targets = nil
 	g.passes = nil
-	g.bitmaps = nil
+	g.buffers = nil
 }
 
 func (g *motionGPUHost) nsString(s string) objc.ID {
@@ -339,7 +385,7 @@ func (g *motionGPUHost) CreateTargetLogical(w, h int, format string, lw, lh int)
 	}
 	id := g.nextID
 	g.nextID++
-	g.targets[id] = &motionGPUTarget{id: id, w: w, h: h, lw: lw, lh: lh, format: format, pf: pf, tex: tex, depthDirty: true}
+	g.targets[id] = &motionGPUTarget{id: id, w: w, h: h, lw: lw, lh: lh, format: format, pf: pf, tex: tex, depthDirty: true, dirty: true}
 	return id, nil
 }
 
@@ -350,7 +396,7 @@ func (g *motionGPUHost) ClearTarget(targetID int, r, gr, b, a float64) error {
 	if !ok {
 		return nil
 	}
-	cb := objc.Send[objc.ID](g.queue, g.selCmdBuffer)
+	cb := g.ensureCmdBufferLocked()
 	rp := objc.Send[objc.ID](objc.ID(g.clsRenderPassDesc), g.selRenderPassDesc)
 	att := objc.Send[objc.ID](objc.Send[objc.ID](rp, g.selColorAttachments), g.selObjAtIdx, uintptr(0))
 	objc.Send[struct{}](att, g.selSetTexture, tgt.tex)
@@ -361,10 +407,8 @@ func (g *motionGPUHost) ClearTarget(targetID int, r, gr, b, a float64) error {
 	if enc != 0 {
 		objc.Send[struct{}](enc, g.selEndEncoding)
 	}
-	objc.Send[struct{}](cb, g.selCommit)
-	objc.Send[struct{}](cb, g.selWaitCompleted)
 	tgt.depthDirty = true
-	delete(g.bitmaps, targetID)
+	tgt.dirty = true
 	return nil
 }
 
@@ -469,10 +513,9 @@ fragment float4 _vvPassFragment(_QuadOut q [[stage_in]], constant Uniforms& u [[
 `
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	var nsErr objc.ID
-	lib := objc.Send[objc.ID](g.device, g.selNewLibWithSrc, g.nsString(fullMSL), objc.ID(0), &nsErr)
+	lib, errStr := g.compileCachedLibraryLocked(fullMSL, 0)
 	if lib == 0 {
-		return 0, fmt.Errorf("shader does not compile: %s", g.nsErrString(nsErr))
+		return 0, fmt.Errorf("shader does not compile: %s", errStr)
 	}
 	vfn := objc.Send[objc.ID](lib, g.selNewFnWithName, g.nsString("_vvPassVertex"))
 	ffn := objc.Send[objc.ID](lib, g.selNewFnWithName, g.nsString("_vvPassFragment"))
@@ -614,7 +657,7 @@ func (g *motionGPUHost) RenderPass(passID, targetID int, uniformsJSON, inputIDsJ
 		_ = json.Unmarshal([]byte(inputIDsJSON), &inIDs)
 	}
 
-	cb := objc.Send[objc.ID](g.queue, g.selCmdBuffer)
+	cb := g.ensureCmdBufferLocked()
 	rp := objc.Send[objc.ID](objc.ID(g.clsRenderPassDesc), g.selRenderPassDesc)
 	att := objc.Send[objc.ID](objc.Send[objc.ID](rp, g.selColorAttachments), g.selObjAtIdx, uintptr(0))
 	objc.Send[struct{}](att, g.selSetTexture, tgt.tex)
@@ -638,56 +681,6 @@ func (g *motionGPUHost) RenderPass(passID, targetID int, uniformsJSON, inputIDsJ
 		objc.Send[struct{}](enc, g.selDrawPrimitives, gpuPrimTriangle, uintptr(0), uintptr(3))
 		objc.Send[struct{}](enc, g.selEndEncoding)
 	}
-	objc.Send[struct{}](cb, g.selCommit)
-	objc.Send[struct{}](cb, g.selWaitCompleted)
-	delete(g.bitmaps, targetID)
+	tgt.dirty = true
 	return nil
-}
-
-func (g *motionGPUHost) ReadbackBitmap(targetID int) *ui.Bitmap {
-	if g == nil {
-		return nil
-	}
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if bm, ok := g.bitmaps[targetID]; ok {
-		return bm
-	}
-	tgt, ok := g.targets[targetID]
-	if !ok || tgt.tex == 0 || tgt.w <= 0 || tgt.h <= 0 {
-		return nil
-	}
-	img := image.NewRGBA(image.Rect(0, 0, tgt.w, tgt.h))
-	region := gpuMTLRegion{Origin: gpuMTLOrigin{}, Size: gpuMTLSize{Width: uintptr(tgt.w), Height: uintptr(tgt.h), Depth: 1}}
-	if tgt.pf == gpuFmtRGBA8Unorm {
-		objc.Send[struct{}](tgt.tex, g.selGetBytes, unsafe.Pointer(&img.Pix[0]), uintptr(tgt.w*4), region, uintptr(0))
-	} else if tgt.pf == gpuFmtRGBA32Float {
-		buf := make([]float32, tgt.w*tgt.h*4)
-		objc.Send[struct{}](tgt.tex, g.selGetBytes, unsafe.Pointer(&buf[0]), uintptr(tgt.w*16), region, uintptr(0))
-		for i := range tgt.w * tgt.h {
-			for c := range 4 {
-				img.Pix[i*4+c] = uint8(math.Round(clamp01(float64(buf[i*4+c])) * 255))
-			}
-		}
-	} else {
-		buf := make([]uint16, tgt.w*tgt.h*4)
-		objc.Send[struct{}](tgt.tex, g.selGetBytes, unsafe.Pointer(&buf[0]), uintptr(tgt.w*8), region, uintptr(0))
-		for i := range tgt.w * tgt.h {
-			for c := range 4 {
-				img.Pix[i*4+c] = uint8(math.Round(clamp01(halfToFloat64(buf[i*4+c])) * 255))
-			}
-		}
-	}
-	for i := 0; i < len(img.Pix); i += 4 {
-		a := img.Pix[i+3]
-		if a < 255 && (img.Pix[i] > a || img.Pix[i+1] > a || img.Pix[i+2] > a) {
-			ai := int(a)
-			img.Pix[i] = uint8((int(img.Pix[i])*ai + 127) / 255)
-			img.Pix[i+1] = uint8((int(img.Pix[i+1])*ai + 127) / 255)
-			img.Pix[i+2] = uint8((int(img.Pix[i+2])*ai + 127) / 255)
-		}
-	}
-	bm := ui.NewBitmap(img)
-	g.bitmaps[targetID] = bm
-	return bm
 }

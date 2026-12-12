@@ -155,7 +155,7 @@ func TestProjectsUXHistoryRecallAndDoubleEscStop(t *testing.T) {
 	// #039: Double-Esc arming & stop while working
 	pg.mu.Lock()
 	repo.Layout.OpenChatSession("s-1", "antigravity", repo.Path, new("Work"))
-	pg.SessionWorking["s-1"] = true
+	_ = pg.stepTurnLocked("sess:s-1", TurnEvent{Kind: TurnEvSyncServerFacts, EventWork: true, LiveActive: true, HasEvents: true})
 	pg.mu.Unlock()
 	if !pg.handleComposerEscapeStop(s) {
 		t.Fatalf("first Esc while working should arm stop confirmation")

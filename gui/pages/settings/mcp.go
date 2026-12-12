@@ -30,11 +30,10 @@ func (pg *Page) startMcpSettingsLoad(s *shell.Shell) {
 	}
 	ex := pg.extra
 	pg.extraMu.Lock()
-	if ex.mcpLoaded || ex.mcpLoading {
+	if !ex.mcpAsync.CanAutoFetch() || !ex.mcpAsync.BeginLoad() {
 		pg.extraMu.Unlock()
 		return
 	}
-	ex.mcpLoading = true
 	repo := strings.TrimSpace(ex.mcpRepoPath.Peek())
 	selHost := ex.mcpSelectedHost
 	if selHost == "" {
@@ -48,8 +47,7 @@ func (pg *Page) startMcpSettingsLoad(s *shell.Shell) {
 		listRes, listErr := pg.fetchMcpList(ctx, s, repo)
 		srvRes, srvErr := pg.fetchMcpServers(ctx, s, selHost)
 		pg.extraMu.Lock()
-		ex.mcpLoading = false
-		ex.mcpLoaded = true
+		ex.mcpAsync.Succeed("")
 		if listErr == nil && listRes != nil {
 			ex.mcpList = listRes
 		}
@@ -119,7 +117,7 @@ func (pg *Page) RefreshMcpSettings(s *shell.Shell, repoPath string) error {
 	listRes, err := pg.fetchMcpList(context.Background(), s, strings.TrimSpace(ex.mcpRepoPath.Peek()))
 	srvRes, _ := pg.fetchMcpServers(context.Background(), s, selHost)
 	pg.extraMu.Lock()
-	ex.mcpLoaded = true
+	ex.mcpAsync.Succeed("")
 	if listRes != nil {
 		ex.mcpList = listRes
 	}
@@ -153,7 +151,7 @@ func (pg *Page) InstallMcpHost(s *shell.Shell, host protocol.McpHostId, repoPath
 		if listRes, lErr := pg.fetchMcpList(context.Background(), s, rp); lErr == nil && listRes != nil {
 			pg.extraMu.Lock()
 			ex.mcpList = listRes
-			ex.mcpLoaded = true
+			ex.mcpAsync.Succeed("")
 			pg.extraMu.Unlock()
 		}
 	}
@@ -177,7 +175,7 @@ func (pg *Page) UninstallMcpHost(s *shell.Shell, host protocol.McpHostId) error 
 		in.RepoPath = &rp
 	}
 	_, err := s.Bridge.Call(context.Background(), protocol.EndpointRuntimeMcpUninstall.Op(), in)
-	if err == nil && ex.mcpLoaded {
+	if err == nil && ex.mcpAsync.Loaded {
 		if listRes, lErr := pg.fetchMcpList(context.Background(), s, rp); lErr == nil && listRes != nil {
 			pg.extraMu.Lock()
 			ex.mcpList = listRes
@@ -328,13 +326,14 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p design.Palette) {
 	}
 	pg.extraMu.Unlock()
 
-	myui.Column().Label("settings-mcp-panel").Style(style.Gap(16)).Children(func() {
-		// Card 1: Streamable HTTP Endpoint & Repository Scope
-		settingsCard(p, func() {
-			myui.Column().Style(style.Padding(16), style.Gap(12), style.Width(style.Percent(100))).Children(func() {
+	zh := isZhLocale(s)
+	myui.Column().Label("settings-mcp-panel").Style(style.Gap(20)).Children(func() {
+		// Group 1: Bridge Endpoint & Repository Scope
+		Group(p, tr(zh, "Bridge Endpoint", "桥接端点"), "", func() {
+			myui.Column().Style(style.Padding(14, 16, 14, 16), style.Gap(10), style.Width(style.Percent(100))).Children(func() {
 				myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.Gap(12)).Children(func() {
-					settingsSectionTitle(p, locales.SettingsMcpEndpointTitle(), locales.SettingsMcpEndpointDesc())
-					design.ActionButtonWithIcon("refresh", locales.SettingsMcpRefresh(), design.ButtonSecondary, p).
+					settingsSectionTitle(p, tr(zh, "Local MCP Bridge", "本机桥接"), locales.SettingsMcpEndpointDesc())
+					design.ActionButtonWithIcon("refresh", tr(zh, "Refresh", "刷新"), design.ButtonSecondary, p).
 						Label("settings-mcp-refresh").
 						OnClick(func() {
 							_ = pg.RefreshMcpSettings(s, ex.mcpRepoPath.Peek())
@@ -366,11 +365,9 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p design.Palette) {
 			})
 		})
 
-		// Card 2: External Editor / CLI MCP Host Integrations
-		settingsCard(p, func() {
-			myui.Column().Style(style.Padding(16), style.Gap(10), style.Width(style.Percent(100))).Children(func() {
-				settingsSectionTitle(p, locales.SettingsExternalEditorMcpHosts(), locales.SettingsManageClaudeCodexCursor())
-
+		// Group 2: External Coding Hosts with Brand EngineLogos
+		Group(p, tr(zh, "Coding Hosts", "宿主同步"), tr(zh, "Inject VibeValley MCP into local agents", "一键注入外部编码宿主"), func() {
+			myui.Column().Style(style.Width(style.Percent(100))).Children(func() {
 				hosts := make([]protocol.McpHostInfo, 0, len(protocol.AllMcpHostIds))
 				if mcpList != nil && len(mcpList.Hosts) > 0 {
 					hosts = mcpList.Hosts
@@ -396,6 +393,7 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p design.Palette) {
 						settingsCardRow(p, lastRow && snippetHost != h.Id, func() {
 							myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
 								myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+									design.EngineLogo(string(h.Id), 18, p)
 									design.Text(h.Label, design.RoleBody, p)
 									design.Tag(statusLbl, statusTone, p)
 								})
@@ -452,12 +450,12 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p design.Palette) {
 			})
 		})
 
-		// Card 3: Third-Party MCP Servers per Host
-		settingsCard(p, func() {
-			myui.Column().Style(style.Padding(16), style.Gap(12), style.Width(style.Percent(100))).Children(func() {
+		// Group 3: Third-Party MCP Servers per Host
+		Group(p, tr(zh, "Custom Servers", "外部服务"), "", func() {
+			myui.Column().Style(style.Padding(14, 16, 14, 16), style.Gap(12), style.Width(style.Percent(100))).Children(func() {
 				myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.Gap(12)).Children(func() {
-					settingsSectionTitle(p, locales.SettingsMcpServersTitle(), locales.SettingsMcpServersDesc())
-					design.ActionButtonWithIcon("add", locales.SettingsMcpAddServer(), design.ButtonSecondary, p).
+					settingsSectionTitle(p, tr(zh, "Host Servers", "第三方服务"), locales.SettingsMcpServersDesc())
+					design.ActionButtonWithIcon("add", tr(zh, "Add Server", "新增服务"), design.ButtonSecondary, p).
 						Label("settings-mcp-server-add").
 						OnClick(func() {
 							pg.extraMu.Lock()

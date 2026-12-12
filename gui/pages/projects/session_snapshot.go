@@ -105,7 +105,11 @@ func (pg *Page) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
 	activeChildID := pg.ActiveChildConvID
 	editingSeq := pg.EditingSeq
 	editingPreview := pg.EditingPreview
-	queuedPrompts := append([]string(nil), pg.QueuedPrompts...)
+	queueKey := paneKey
+	if queueKey == "" {
+		queueKey = pg.ActiveSessionUIKey
+	}
+	queuedPrompts := pg.queuedPromptsForKeyLocked(queueKey)
 	copiedKeys := cloneBoolMap(pg.CopiedKeys)
 	openFileHints := make([]MentionTabHint, 0, len(pg.OpenFiles))
 	if useAltUI {
@@ -122,7 +126,6 @@ func (pg *Page) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
 			activeChildID = ui.ActiveChildConvID
 			editingSeq = ui.EditingSeq
 			editingPreview = ui.EditingPreview
-			queuedPrompts = append([]string(nil), ui.QueuedPrompts...)
 			copiedKeys = cloneBoolMap(ui.CopiedKeys)
 			openFileHints = make([]MentionTabHint, 0, len(ui.OpenFiles))
 			for _, f := range ui.OpenFiles {
@@ -183,9 +186,9 @@ func (pg *Page) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
 	swarm := pg.SessionSwarms[activeSessionID]
 	swarmOpen := pg.SwarmOpen
 	telemetryOpen := pg.TelemetryOpen
-	modelMenuOpen := pg.ModelMenuOpen
-	modeMenuOpen := pg.ModeMenuOpen
-	composerFocused := pg.ComposerFocused
+	modelMenuOpen := pg.ModelMenuSig != nil && pg.ModelMenuSig.Peek()
+	modeMenuOpen := pg.ModeMenuSig != nil && pg.ModeMenuSig.Peek()
+	composerFocused := pg.ComposerFocusedSig != nil && pg.ComposerFocusedSig.Peek()
 	taskHudOpen := pg.TaskHudOpen
 	taskHudPinned := pg.TaskHudPinned
 	followTail := pg.ChatFollowTail
@@ -196,7 +199,6 @@ func (pg *Page) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
 	hasMore := pg.SessionHasMore[activeSessionID]
 	loadingEarlier := pg.SessionLoadingEarlier[activeSessionID]
 	eventsLoaded := pg.SessionEventsLoaded[activeSessionID] || len(events) > 0
-	localSendWorking := pg.SessionWorking[activeSessionID]
 	pg.mu.Unlock()
 
 	liveWorking := pg.syncLiveSessionStreaming(s, activeSessionID)
@@ -220,8 +222,25 @@ func (pg *Page) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
 	pendingPrompts, _ := CollectPendingPrompts(mergedEvents, resolved)
 	pendingPromptCount := len(pendingPrompts)
 	eventWorking := derived.eventWorking
-	// Newly created / empty resting sessions stay calm/idle unless actively streaming an in-flight turn.
-	working := eventWorking || localSendWorking || (liveWorking && len(mergedEvents) > 0)
+	// Sync L1 server facts into single-source TurnMachine and read canonical L2 TurnPhase.
+	pg.mu.Lock()
+	syncKey := queueKey
+	if activeSessionID != "" {
+		syncKey = "sess:" + activeSessionID
+	}
+	_ = pg.stepTurnLocked(syncKey, TurnEvent{
+		Kind:        TurnEvSyncServerFacts,
+		EventWork:   eventWorking,
+		LiveActive:  liveWorking,
+		HasEvents:   len(mergedEvents) > 0 || pg.turnFactsLocked(syncKey).HasEvents,
+		GatePending: pendingPromptCount > 0,
+	})
+	turnState := pg.turnStateForKeyLocked(syncKey)
+	if syncKey != "" && syncKey != queueKey {
+		queuedPrompts = pg.queuedPromptsForKeyLocked(syncKey)
+	}
+	pg.mu.Unlock()
+	working := turnState.Phase.IsBusy()
 
 	todos := derived.todos
 	subagents := ExtractHudSubagents(mergedEvents, working)

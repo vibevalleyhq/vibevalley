@@ -135,7 +135,10 @@ func agentComposerStory() StorySpec {
 					SentCount: n(sent), ShortcutHintOpen: b(shortcutHint), Zh: b(zh),
 				}
 				if b(queued) {
-					snap.QueuedPrompts = []string{"补一条 Worst-Case 契约测试", FixtureSubtitle(d)}
+					snap.QueuedPrompts = []chat.QueuedPrompt{
+						{ID: "q-1", Text: "补一条 Worst-Case 契约测试"},
+						{ID: "q-2", Text: FixtureSubtitle(d), Paused: true},
+					}
 				}
 				if b(quoteOn) {
 					snap.QuoteText = "StateFeed delivers 6 immutable slices directly to desktop views."

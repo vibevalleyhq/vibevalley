@@ -8,7 +8,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/locales"
 )
 
 // modelsPickerLimit caps how many matching models a scene picker lists at once.
@@ -32,6 +31,11 @@ type ModelsPolicyPanelProps struct {
 
 	PickerOpen  BoolSource
 	PickerQuery FieldSource
+
+	// AdvancedOpen enables progressive disclosure on the Models page when non-nil:
+	// only the 3 core daily scenes (Orchestrator, Vision, Image) render by default, and clicking
+	// "高级路由 ▾" expands the remaining 7 granular sub-scenes & fallback chains.
+	AdvancedOpen *myui.Signal[bool]
 
 	// WebSearchOn is the caller-owned orchestrator `webSearch` toggle.
 	WebSearchOn *myui.Signal[bool]
@@ -101,32 +105,41 @@ func modelsSceneGroups(zh bool) []modelsSceneGroup {
 	}
 }
 
-// SceneLabel returns the human title of a provider scene.
+// SceneLabel returns the concise <=4-char human title of a provider scene.
 func SceneLabel(zh bool, s protocol.ProviderScene) string {
 	switch s {
 	case protocol.ProviderSceneOrchestrator:
-		return tr(zh, "Orchestrator", "编排器")
+		return tr(zh, "Primary Chat", "主力对话")
 	case protocol.ProviderScenePolish:
-		return tr(zh, "Polish", "润色")
+		return tr(zh, "Polish", "文本润色")
 	case protocol.ProviderSceneTranscription:
 		return tr(zh, "Transcription", "语音转写")
 	case protocol.ProviderSceneSpeech:
 		return tr(zh, "Speech", "语音合成")
 	case protocol.ProviderSceneSpeakers:
-		return tr(zh, "Speakers", "说话人")
+		return tr(zh, "Speakers", "说话音色")
 	case protocol.ProviderSceneVoiceDesign:
 		return tr(zh, "Voice design", "声音设计")
 	case protocol.ProviderSceneLive:
 		return tr(zh, "Live", "实时对话")
 	case protocol.ProviderSceneVision:
-		return tr(zh, "Vision", "视觉")
+		return tr(zh, "Vision", "视觉理解")
 	case protocol.ProviderSceneUnderstanding:
-		return tr(zh, "Media understanding", "媒体理解")
+		return tr(zh, "Understanding", "媒体理解")
 	case protocol.ProviderSceneImage:
-		return tr(zh, "Image generation", "图像生成")
+		return tr(zh, "Image", "图像生成")
 	default:
 		return string(s)
 	}
+}
+
+func modelsBindingAdapter(conns []protocol.ProviderConnection, b protocol.ProviderBinding) string {
+	for _, c := range conns {
+		if c.Id == b.Connection {
+			return string(c.Adapter)
+		}
+	}
+	return b.Connection
 }
 
 func modelsSceneHint(zh bool, s protocol.ProviderScene) string {
@@ -164,9 +177,8 @@ func modelsBindingText(conns []protocol.ProviderConnection, b protocol.ProviderB
 	return name + " · " + b.Model
 }
 
-// ModelsPolicyPanel renders the Models form: readiness, four scene groups (primary binding +
-// ordered fallbacks), the orchestrator web-search toggle and the Deep Web Search block.
-// Root label `settings-models`; scene rows are labelled `models-scene-<scene>`.
+// ModelsPolicyPanel renders the Models routing form: readiness, core default scenes (with progressive
+// disclosure for granular sub-scenes when AdvancedOpen != nil), and Deep Web Search.
 func ModelsPolicyPanel(p design.Palette, props ModelsPolicyPanelProps) {
 	fallbacks := map[protocol.ProviderScene][]protocol.ProviderBinding{}
 	for _, pol := range props.Policies {
@@ -189,13 +201,75 @@ func ModelsPolicyPanel(p design.Palette, props ModelsPolicyPanelProps) {
 				OnFix:              props.OnFix,
 			})
 
-			for _, g := range modelsSceneGroups(props.Zh) {
-				grp := g
-				Group(p, grp.title, grp.note, func() {
-					for i, scene := range grp.scenes {
-						modelsSceneRow(p, props, scene, fallbacks[scene], i == len(grp.scenes)-1)
+			if props.AdvancedOpen != nil {
+				coreScenes := []protocol.ProviderScene{
+					protocol.ProviderSceneOrchestrator,
+					protocol.ProviderSceneVision,
+					protocol.ProviderSceneImage,
+				}
+				advScenes := []protocol.ProviderScene{
+					protocol.ProviderScenePolish,
+					protocol.ProviderSceneUnderstanding,
+					protocol.ProviderSceneLive,
+					protocol.ProviderSceneSpeech,
+					protocol.ProviderSceneTranscription,
+					protocol.ProviderSceneSpeakers,
+					protocol.ProviderSceneVoiceDesign,
+				}
+				Group(p, tr(props.Zh, "Default Models", "默认模型"), tr(props.Zh, "Instant apply", "即选即生效"), func() {
+					for _, sc := range coreScenes {
+						modelsSceneRow(p, props, sc, fallbacks[sc], false)
 					}
+					myui.Dynamic(func() {
+						open := props.AdvancedOpen.Get()
+						rightTxt := tr(props.Zh, "Advanced routing", "高级路由")
+						chev := "chevronDown"
+						if open {
+							rightTxt = tr(props.Zh, "Hide routing", "收起路由")
+							chev = "chevronUp"
+						}
+						myui.ButtonBase().
+							Label("models-advanced-toggle").
+							Style(
+								style.Direction(style.Horizontal),
+								style.Width(style.Percent(100)),
+								style.Padding(10, 16, 10, 16),
+								style.Align(style.Center),
+								style.Justify(style.SpaceBetween),
+								style.Background(p.Side),
+								style.Hover(style.Background(p.Hover)),
+								style.Cursor(style.CursorPointer),
+							).
+							OnClick(func() {
+								props.AdvancedOpen.Set(!props.AdvancedOpen.Peek())
+							}).
+							Children(func() {
+								caption(p, tr(props.Zh, "Sub-scene overrides & fallback chains", "细分场景覆盖与容灾回退"), 12.5, 400, p.Muted)
+								myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+									caption(p, rightTxt, 12, design.FontWeightMedium, p.Ink)
+									design.Icon(chev, 11.5, p.Ink)
+								})
+							})
+					})
+					myui.Show(func() bool { return props.AdvancedOpen.Get() }, func() {
+						myui.Column().
+							Style(style.Width(style.Percent(100)), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line)).
+							Children(func() {
+								for i, sc := range advScenes {
+									modelsSceneRow(p, props, sc, fallbacks[sc], i == len(advScenes)-1)
+								}
+							})
+					})
 				})
+			} else {
+				for _, g := range modelsSceneGroups(props.Zh) {
+					grp := g
+					Group(p, grp.title, grp.note, func() {
+						for i, scene := range grp.scenes {
+							modelsSceneRow(p, props, scene, fallbacks[scene], i == len(grp.scenes)-1)
+						}
+					})
+				}
 			}
 
 			modelsSearchGroup(p, props)
@@ -217,13 +291,20 @@ func modelsSceneRow(p design.Palette, props ModelsPolicyPanelProps, scene protoc
 	myui.Column().Label("models-scene-" + sid).Style(attrs...).Children(func() {
 		myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center)).Children(func() {
 			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-				caption(p, SceneLabel(props.Zh, scene), 13, design.FontWeightRegular, p.Ink)
+				caption(p, SceneLabel(props.Zh, scene), 13.5, design.FontWeightRegular, p.Ink)
 				caption(p, modelsSceneHint(props.Zh, scene), 12, 400, p.Muted)
 			})
 			if bound {
-				design.Tag(modelsBindingText(props.Connections, binding), design.TagToneOk, p).Label("models-binding-" + sid)
+				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+					design.ProviderLogo(modelsBindingAdapter(props.Connections, binding), 16, p)
+					design.Tag(modelsBindingText(props.Connections, binding), design.TagToneOk, p).Label("models-binding-" + sid)
+				})
 			} else {
-				design.Tag(tr(props.Zh, "Not set", "未设置"), design.TagToneNeutral, p).Label("models-binding-" + sid)
+				inheritTxt := tr(props.Zh, "Not set", "未设置")
+				if props.AdvancedOpen != nil && scene != protocol.ProviderSceneOrchestrator && scene != protocol.ProviderSceneVision && scene != protocol.ProviderSceneImage {
+					inheritTxt = tr(props.Zh, "Auto inherit", "自动继承")
+				}
+				design.Tag(inheritTxt, design.TagToneNeutral, p).Label("models-binding-" + sid)
 			}
 			pickBtn := design.ActionButton(tr(props.Zh, "Choose", "选择"), design.ButtonSecondary, p).
 				Label("models-pick-" + sid).
@@ -254,7 +335,9 @@ func modelsSceneRow(p design.Palette, props ModelsPolicyPanelProps, scene protoc
 			})
 		}
 
-		modelsFallbacks(p, props, scene, fb)
+		if props.AdvancedOpen == nil || props.AdvancedOpen.Peek() || len(fb) > 0 {
+			modelsFallbacks(p, props, scene, fb)
+		}
 	})
 }
 
@@ -363,12 +446,27 @@ func modelsPicker(anchor myui.Element, p design.Palette, props ModelsPolicyPanel
 					myui.Column().Style(style.Width(style.Percent(100)), style.Gap(2)).Children(func() {
 						for _, m := range shown {
 							b := m
-							design.ActionButton(modelsBindingText(props.Connections, b), design.ButtonGhost, p).
+							myui.ButtonBase().
 								Label(labelPrefix + string(scene) + "-" + b.Connection + "-" + b.Model).
-								Style(style.Width(style.Percent(100)), style.Justify(style.Start)).
+								Style(
+									style.Direction(style.Horizontal),
+									style.Width(style.Percent(100)),
+									style.Height(30),
+									style.PaddingX(8),
+									style.Gap(8),
+									style.Align(style.Center),
+									style.Radius(design.DefaultRadii.MD),
+									style.Background(style.Transparent),
+									style.Hover(style.Background(p.Hover)),
+									style.Cursor(style.CursorPointer),
+								).
 								OnClick(func() {
 									open.Set(false)
 									pick(b)
+								}).
+								Children(func() {
+									design.ProviderLogo(modelsBindingAdapter(props.Connections, b), 16, p)
+									design.Ellipsis(modelsBindingText(props.Connections, b), design.RoleBody, p, style.Grow(1), style.MinWidth(0))
 								})
 						}
 						if extra := len(matches) - len(shown); extra > 0 {
@@ -387,8 +485,8 @@ func modelsSearchGroup(p design.Palette, props ModelsPolicyPanelProps) {
 	}
 	showKey := engine != protocol.WebSearchEngineAuto && engine != protocol.WebSearchEngineSearxng
 	showBase := engine == protocol.WebSearchEngineSearxng || props.SearchBaseURLSet
-	Group(p, locales.SettingsSearchSettings(), tr(props.Zh, "Deep Web Search", "深度联网搜索"), func() {
-		Row(p, tr(props.Zh, "Search engine", "搜索引擎"), tr(props.Zh, "Auto uses the best engine available.", "自动模式选用当前最合适的引擎。"), !showKey && !showBase, func() {
+	Group(p, tr(props.Zh, "Web Search", "联网检索"), "", func() {
+		Row(p, tr(props.Zh, "Search engine", "搜索引擎"), tr(props.Zh, "Auto uses the best engine available.", "自动模式选用当前最合适的检索源"), !showKey && !showBase, func() {
 			opts := make([]design.SegmentedOption, 0, len(protocol.AllWebSearchEngines))
 			for _, e := range protocol.AllWebSearchEngines {
 				opts = append(opts, design.SegmentedOption{ID: string(e), TestLabel: "models-search-engine-" + string(e), Label: modelsEngineLabel(props.Zh, e)})

@@ -177,13 +177,6 @@ func (pg *Page) renderBoardMainContent(
 			return res.Handled
 		}).
 		Children(func() {
-			// Sync Filter popover dismissal back to pg.FilterOpen.
-			myui.Watch(ex.filterOpenSig.Get, func(open, _ bool) {
-				pg.mu.Lock()
-				pg.FilterOpen = open
-				pg.mu.Unlock()
-			})
-
 			hasTriageMemo := myui.NewMemo(func() bool {
 				shell.TrackSeqSig(s.BoardSeq)
 				s.TrackRev()
@@ -255,11 +248,7 @@ func (pg *Page) renderBoardMainContent(
 						}),
 					).
 					OnClick(func() {
-						next := !ex.filterOpenSig.Peek()
-						ex.filterOpenSig.Set(next)
-						pg.mu.Lock()
-						pg.FilterOpen = next
-						pg.mu.Unlock()
+						ex.filterOpenSig.Set(!ex.filterOpenSig.Peek())
 					}).
 					Children(func() {
 						myui.Dynamic(func() {

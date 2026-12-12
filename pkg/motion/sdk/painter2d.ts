@@ -70,6 +70,120 @@ function isLayerLike(s: any): boolean {
   return !!(s && typeof s === "object" && (s instanceof Layer || (typeof s.width === "number" && Array.isArray(s.cmds))));
 }
 
+function isGPUTargetLike(s: any): boolean {
+  return !!(s && typeof s === "object" && typeof s._id === "number" && s._id > 0 && !Array.isArray(s.cmds) && typeof s._toSpec !== "function");
+}
+
+function isScene3DLike(s: any): boolean {
+  return !!(s && typeof s === "object" && typeof s._toSpec === "function");
+}
+
+function isVideoLike(s: any): boolean {
+  return !!(s && typeof s === "object" && typeof s.src === "string" && typeof s._t === "number" && typeof s.seek === "function");
+}
+
+interface LayerCacheMeta {
+  key: string;
+  canCache: boolean;
+  draws: number;
+}
+
+let __layerSeq = 0;
+const __layerCmdCache = new WeakMap<any[], LayerCacheMeta>();
+
+function inspectStaticLayerCmds(cmds: any[]): { static2D: boolean; count: number } {
+  let count = 0;
+  const stack: any[][] = [cmds];
+  while (stack.length > 0) {
+    const list = stack.pop()!;
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      if (!c) continue;
+      count++;
+      if (c.op === "gpuTarget" || c.op === "scene3d" || c.op === "video") {
+        return { static2D: false, count };
+      }
+      if (Array.isArray(c.children) && c.children.length > 0) {
+        stack.push(c.children);
+      }
+    }
+  }
+  return { static2D: true, count };
+}
+
+export function encodeLayerDrawCmd(src: any, x: number, y: number, w: number, h: number, alpha: number, blend: any, isOffscreen: boolean): any {
+  const lw = Number(src.width) || 0;
+  const lh = Number(src.height) || 0;
+  if (!isOffscreen && lw > 0 && lh > 0 && Array.isArray(src.cmds)) {
+    let meta = __layerCmdCache.get(src.cmds);
+    if (!meta) {
+      const info = inspectStaticLayerCmds(src.cmds);
+      const vmID = Number((globalThis as any).__vvVMID) || 1;
+      meta = {
+        key: "V" + vmID + "_" + (++__layerSeq),
+        canCache: info.static2D && info.count >= 8,
+        draws: 0,
+      };
+      __layerCmdCache.set(src.cmds, meta);
+    }
+    meta.draws++;
+    // Activate GPU FBO retention on the 2nd draw of the same cmds Array so one-shot per-frame
+    // scratch layers (redrawn every frame) never allocate ephemeral offscreen FBOs.
+    if (meta.canCache && meta.draws >= 2) {
+      return {
+        op: "cachedLayer",
+        layerKey: meta.key,
+        sw: lw,
+        sh: lh,
+        dx: x,
+        dy: y,
+        dw: w,
+        dh: h,
+        alpha: alpha < 1 ? alpha : undefined,
+        blend,
+        children: meta.draws === 2 ? src.cmds : undefined,
+      };
+    }
+  }
+  const sx = lw > 0 ? w / lw : 1, sy = lh > 0 ? h / lh : 1;
+  return { op: "group", group: { x, y, sx, sy, hasScale: sx !== 1 || sy !== 1, alpha, hasAlpha: alpha < 1, blend }, children: src.cmds };
+}
+(globalThis as any).__vvEncodeLayerDrawCmd = encodeLayerDrawCmd;
+
+function decodeBase64RGBA(b64: string, outLen: number): Uint8ClampedArray {
+  const full = new Uint8ClampedArray(Math.max(0, outLen));
+  if (b64.length > 0) {
+    const lut = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const inv = new Int8Array(128).fill(-1);
+    for (let i = 0; i < 64; i++) inv[lut.charCodeAt(i)] = i;
+    let di = 0;
+    for (let i = 0; i + 3 < b64.length && di < full.length; i += 4) {
+      const c0 = inv[b64.charCodeAt(i) & 127];
+      const c1 = inv[b64.charCodeAt(i + 1) & 127];
+      const ch2 = b64.charCodeAt(i + 2);
+      const ch3 = b64.charCodeAt(i + 3);
+      const c2 = ch2 === 61 ? -1 : inv[ch2 & 127];
+      const c3 = ch3 === 61 ? -1 : inv[ch3 & 127];
+      if (c0 < 0 || c1 < 0) break;
+      full[di++] = (c0 << 2) | (c1 >> 4);
+      if (c2 >= 0 && di < full.length) full[di++] = ((c1 & 15) << 4) | (c2 >> 2);
+      if (c3 >= 0 && di < full.length) full[di++] = ((c2 & 3) << 6) | c3;
+    }
+  }
+  return full;
+}
+
+if (!(globalThis as any).__vvRasterLayerPixels) {
+  (globalThis as any).__vvRasterLayerPixels = (w: number, h: number, cmdsJSON: string): number[] => {
+    const fn = (globalThis as any).__vvRasterLayerBase64;
+    const b64 = typeof fn === "function" ? String(fn(w, h, cmdsJSON) || "") : "";
+    const bytes = decodeBase64RGBA(b64, Math.max(0, (Number(w) || 0) * (Number(h) || 0) * 4));
+    const arr = new Array<number>(bytes.length);
+    for (let i = 0; i < bytes.length; i++) arr[i] = bytes[i];
+    return arr;
+  };
+}
+
 function encodePaint(p: any): any {
   if (!p) return null;
   if (isGradientLike(p)) return p.toDTO();
@@ -428,16 +542,16 @@ export class Layer {
   constructor(w: number, h: number) { this.width = w; this.height = h; }
   draw(fn: (d: Draw) => any): any {
     const rec = new Draw(this.width, this.height);
+    rec._isOffscreen = true;
     const res = fn(rec);
     this.cmds = rec._cmds;
     return res !== undefined ? res : this;
   }
   clear(): this { this.cmds = []; return this; }
   pixels(x = 0, y = 0, w = this.width, h = this.height): Uint8ClampedArray {
-    const raw = (globalThis as any).__vvRasterLayerPixels
-      ? (globalThis as any).__vvRasterLayerPixels(this.width, this.height, JSON.stringify(this.cmds))
-      : [];
-    const full = new Uint8ClampedArray(Array.isArray(raw) ? raw : this.width * this.height * 4);
+    const fn = (globalThis as any).__vvRasterLayerBase64;
+    const b64 = typeof fn === "function" ? String(fn(this.width, this.height, JSON.stringify(this.cmds)) || "") : "";
+    const full = decodeBase64RGBA(b64, Math.max(0, this.width * this.height * 4));
     if (x === 0 && y === 0 && w === this.width && h === this.height) return full;
     const out = new Uint8ClampedArray(Math.max(0, w * h * 4));
     for (let row = 0; row < h; row++) {
@@ -454,7 +568,11 @@ export class Layer {
     return out;
   }
 }
-export function layer(w: number, h: number): Layer { return new Layer(w, h); }
+export function layer(w: number, h: number, fn?: (d: Draw) => void): Layer {
+  const l = new Layer(w, h);
+  if (typeof fn === "function") l.draw(fn);
+  return l;
+}
 export class Video {
   __vvVideo = true;
   src: string;
@@ -489,6 +607,7 @@ export class Draw {
   pixelHeight: number;
   _cmds: any[] = [];
   _stack: any[][] = [];
+  _isOffscreen = false;
 
   constructor(width: number, height: number, px = 1) {
     this.width = width;
@@ -583,23 +702,22 @@ export class Draw {
     const alpha = place?.alpha !== undefined ? Number(place.alpha) : 1;
     if (alpha <= 0.002) return;
     const blend = place?.blend;
-    if (src && src.__motionGPUTarget) {
+    if (isGPUTargetLike(src)) {
       this._cur().push({ op: "gpuTarget", gpuTargetId: src._id, dx: x, dy: y, dw: Number(place?.w ?? src.width ?? 0), dh: Number(place?.h ?? src.height ?? 0), alpha: alpha < 1 ? alpha : undefined, blend });
       return;
     }
-    if (src && src.__vvScene3D && typeof src._toSpec === "function") {
+    if (isScene3DLike(src)) {
       const w = Number(place?.w ?? src.width ?? this.width), h = Number(place?.h ?? src.height ?? this.height);
       this._cur().push({ op: "scene3d", scene3d: src._toSpec(w, h), dx: x, dy: y, dw: w, dh: h, alpha: alpha < 1 ? alpha : undefined, blend });
       return;
     }
-    if (src && src.__vvVideo) {
+    if (isVideoLike(src)) {
       this._cur().push({ op: "video", imgSrc: src.src, videoTime: Number(src._t ?? 0), dx: x, dy: y, dw: Number(place?.w ?? src.width ?? 0), dh: Number(place?.h ?? src.height ?? 0), alpha: alpha < 1 ? alpha : undefined, blend });
       return;
     }
     if (isLayerLike(src)) {
       const w = Number(place?.w ?? src.width), h = Number(place?.h ?? src.height);
-      const sx = src.width > 0 ? w / src.width : 1, sy = src.height > 0 ? h / src.height : 1;
-      this._cur().push({ op: "group", group: { x, y, sx, sy, hasScale: sx !== 1 || sy !== 1, alpha, hasAlpha: alpha < 1, blend }, children: src.cmds });
+      this._cur().push(encodeLayerDrawCmd(src, x, y, w, h, alpha, blend, this._isOffscreen));
       return;
     }
     const imgSrc = typeof src === "string" ? src : (src.src || "");

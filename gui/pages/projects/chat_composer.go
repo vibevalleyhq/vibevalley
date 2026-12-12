@@ -50,7 +50,7 @@ type ChatComposerOptions struct {
 	VerboseProcess        bool
 	AutocompleteIdx       int
 	AutocompleteDismissed string
-	QueuedPrompts         []string
+	QueuedPrompts         []chat.QueuedPrompt
 }
 
 type chatModelOption = chat.ModelOption
@@ -183,26 +183,22 @@ func buildAgentOptions(opts ChatComposerOptions) []chat.AgentOption {
 }
 
 func (pg *Page) syncComposerMenuSignals(s *shell.Shell) {
+	modelOpen := pg.ModelMenuSig != nil && pg.ModelMenuSig.Peek()
+	modeOpen := pg.ModeMenuSig != nil && pg.ModeMenuSig.Peek()
 	pg.mu.Lock()
-	modelOpen, modeOpen, telOpen := pg.ModelMenuOpen, pg.ModeMenuOpen, pg.TelemetryOpen
+	telOpen := pg.TelemetryOpen
 	pg.mu.Unlock()
-	if pg.ModelMenuSig != nil && pg.ModelMenuSig.Peek() != modelOpen {
-		pg.ModelMenuSig.Set(modelOpen)
-	}
-	if pg.ModeMenuSig != nil && pg.ModeMenuSig.Peek() != modeOpen {
-		pg.ModeMenuSig.Set(modeOpen)
-	}
 	syncComposerPopoverLayer(s, "chat-model-popover", modelOpen, func() {
-		pg.mu.Lock()
-		pg.ModelMenuOpen = false
-		pg.mu.Unlock()
-		pg.bumpDomains(s, DomainComposer)
+		if pg.ModelMenuSig != nil && pg.ModelMenuSig.Peek() {
+			pg.ModelMenuSig.Set(false)
+			pg.bumpDomains(s, DomainComposer)
+		}
 	})
 	syncComposerPopoverLayer(s, "chat-permission-popover", modeOpen, func() {
-		pg.mu.Lock()
-		pg.ModeMenuOpen = false
-		pg.mu.Unlock()
-		pg.bumpDomains(s, DomainComposer)
+		if pg.ModeMenuSig != nil && pg.ModeMenuSig.Peek() {
+			pg.ModeMenuSig.Set(false)
+			pg.bumpDomains(s, DomainComposer)
+		}
 	})
 	syncComposerPopoverLayer(s, "chat-telemetry-popover", telOpen, func() {
 		pg.mu.Lock()
@@ -421,9 +417,9 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 		OnFocusInput:   func() { pg.focusComposerInput() },
 		IsInputFocused: func() bool { return pg.isComposerFocused() },
 		OnFocusChange: func(in bool) {
-			pg.mu.Lock()
-			pg.ComposerFocused = in
-			pg.mu.Unlock()
+			if pg.ComposerFocusedSig != nil {
+				pg.ComposerFocusedSig.Set(in)
+			}
 		},
 		OnDraftChange: func(draft string) {
 			pg.recordActiveDraftChanged(s, draft)
@@ -467,13 +463,39 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 			pg.mu.Unlock()
 			pg.bumpDomains(s, DomainComposer)
 		},
+		OnTriggerQueued: func(i int) {
+			pg.mu.Lock()
+			repo := pg.activeRepoLocked()
+			var sid string
+			if repo != nil {
+				if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
+					sid = sw.SessionID()
+				}
+			}
+			key := pg.sessionKeyForRepoSessionLocked(repo, sid)
+			if key == "" {
+				key = pg.ActiveSessionUIKey
+			}
+			effs := pg.stepTurnLocked(key, TurnEvent{Kind: TurnEvTriggerQueued, QueueIndex: i})
+			pg.mu.Unlock()
+			pg.runTurnEffects(s, repo, sid, key, effs, false)
+		},
 		OnRemoveQueued: func(i int) {
 			pg.mu.Lock()
-			if i >= 0 && i < len(pg.QueuedPrompts) {
-				pg.QueuedPrompts = append(pg.QueuedPrompts[:i], pg.QueuedPrompts[i+1:]...)
+			repo := pg.activeRepoLocked()
+			var sid string
+			if repo != nil {
+				if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
+					sid = sw.SessionID()
+				}
 			}
+			key := pg.sessionKeyForRepoSessionLocked(repo, sid)
+			if key == "" {
+				key = pg.ActiveSessionUIKey
+			}
+			effs := pg.stepTurnLocked(key, TurnEvent{Kind: TurnEvRemoveQueued, QueueIndex: i})
 			pg.mu.Unlock()
-			pg.bumpDomains(s, DomainComposer)
+			pg.runTurnEffects(s, repo, sid, key, effs, false)
 		},
 		OnCancelEditing: func() {
 			pg.mu.Lock()
@@ -510,10 +532,14 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 			pg.attachCurrentFileRPC(s, opts.Repo)
 		},
 		OnToggleModelMenu: func() {
+			opening := pg.ModelMenuSig != nil && !pg.ModelMenuSig.Peek()
+			if pg.ModelMenuSig != nil {
+				pg.ModelMenuSig.Set(opening)
+			}
+			if pg.ModeMenuSig != nil {
+				pg.ModeMenuSig.Set(false)
+			}
 			pg.mu.Lock()
-			opening := !pg.ModelMenuOpen
-			pg.ModelMenuOpen = opening
-			pg.ModeMenuOpen = false
 			pg.TelemetryOpen = false
 			needRefresh := opening && !pg.RuntimesProbed
 			pg.mu.Unlock()
@@ -522,31 +548,24 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 			}
 			pg.bumpDomains(s, DomainComposer)
 		},
-		OnModelMenuWatch: func(open bool) {
-			pg.mu.Lock()
-			changed := pg.ModelMenuOpen != open
-			pg.ModelMenuOpen = open
-			pg.mu.Unlock()
-			if changed {
-				pg.bumpDomains(s, DomainComposer)
-			}
+		OnModelMenuWatch: func(_ bool) {
+			pg.bumpDomains(s, DomainComposer)
 		},
 		OnToggleModeMenu: func() {
+			opening := pg.ModeMenuSig != nil && !pg.ModeMenuSig.Peek()
+			if pg.ModeMenuSig != nil {
+				pg.ModeMenuSig.Set(opening)
+			}
+			if pg.ModelMenuSig != nil {
+				pg.ModelMenuSig.Set(false)
+			}
 			pg.mu.Lock()
-			pg.ModeMenuOpen = !pg.ModeMenuOpen
-			pg.ModelMenuOpen = false
 			pg.TelemetryOpen = false
 			pg.mu.Unlock()
 			pg.bumpDomains(s, DomainComposer)
 		},
-		OnModeMenuWatch: func(open bool) {
-			pg.mu.Lock()
-			changed := pg.ModeMenuOpen != open
-			pg.ModeMenuOpen = open
-			pg.mu.Unlock()
-			if changed {
-				pg.bumpDomains(s, DomainComposer)
-			}
+		OnModeMenuWatch: func(_ bool) {
+			pg.bumpDomains(s, DomainComposer)
 		},
 		OnRefreshAgents: func() {
 			pg.refreshRuntimesRPC(s)
@@ -592,10 +611,14 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 			pg.bumpDomains(s, DomainComposer|DomainFeed)
 		},
 		OnToggleTelemetry: func() {
+			if pg.ModelMenuSig != nil {
+				pg.ModelMenuSig.Set(false)
+			}
+			if pg.ModeMenuSig != nil {
+				pg.ModeMenuSig.Set(false)
+			}
 			pg.mu.Lock()
 			pg.TelemetryOpen = !pg.TelemetryOpen
-			pg.ModelMenuOpen = false
-			pg.ModeMenuOpen = false
 			pg.mu.Unlock()
 			pg.bumpDomains(s, DomainComposer)
 		},
@@ -613,9 +636,17 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 			pg.bumpDomains(s, DomainComposer)
 		},
 		OnClosePopovers: func() bool {
+			modelWas := pg.ModelMenuSig != nil && pg.ModelMenuSig.Peek()
+			modeWas := pg.ModeMenuSig != nil && pg.ModeMenuSig.Peek()
+			if modelWas {
+				pg.ModelMenuSig.Set(false)
+			}
+			if modeWas {
+				pg.ModeMenuSig.Set(false)
+			}
 			pg.mu.Lock()
-			closed := pg.ModelMenuOpen || pg.ModeMenuOpen || pg.TelemetryOpen || pg.TaskHudOpen
-			pg.ModelMenuOpen, pg.ModeMenuOpen, pg.TelemetryOpen, pg.TaskHudOpen = false, false, false, false
+			closed := modelWas || modeWas || pg.TelemetryOpen || pg.TaskHudOpen
+			pg.TelemetryOpen, pg.TaskHudOpen = false, false
 			pg.mu.Unlock()
 			if closed {
 				pg.bumpDomains(s, DomainComposer)

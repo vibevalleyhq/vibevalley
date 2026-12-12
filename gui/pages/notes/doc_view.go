@@ -22,17 +22,7 @@ func renderNotesDocWithOutline(
 ) {
 	resolveOutline := func(activeEntry noteEntry, loadedCustomDoc, serverSynced bool, docBlocks []protocol.DocBlock) []noteOutlineItem {
 		if loadedCustomDoc || serverSynced {
-			var outline []noteOutlineItem
-			for _, blk := range docBlocks {
-				if blk.Kind.Type == protocol.BlockKindTypeHeading && blk.Kind.Heading != nil && strings.TrimSpace(blk.Kind.Heading.Text) != "" {
-					lvl := max(int(blk.Kind.Heading.Level)-1, 0)
-					outline = append(outline, noteOutlineItem{
-						ID:    blk.ID,
-						Title: blk.Kind.Heading.Text,
-						Level: lvl,
-					})
-				}
-			}
+			outline := collectDocOutline(docBlocks)
 			if len(outline) == 0 && strings.TrimSpace(activeEntry.Title) != "" {
 				outline = []noteOutlineItem{{ID: "top", Title: activeEntry.Title, Level: 0}}
 			}
@@ -60,7 +50,7 @@ func renderNotesDocWithOutline(
 			st.EditingBlockID = blockID
 			st.editingTableCell = ""
 			st.pendingCaret = -1
-			st.editDirty = false
+			st.docSave.ResetClean(false)
 			st.mu.Unlock()
 			st.emitPresenceAsync(s, activeEntry.ID, blockID, "editing")
 			st.bumpBlock(s, prevEdit, blockID)
@@ -89,7 +79,7 @@ func renderNotesDocWithOutline(
 				st.lastPersistedBlocks = cloneDocBlocksSlice(starter)
 				st.EditingBlockID = starter[1].ID
 				st.pendingCaret = 0
-				st.editDirty = false
+				st.docSave.ResetClean(false)
 				st.mu.Unlock()
 				st.EditDraft.Set("")
 				if activeEntry.ID != "" {
@@ -121,7 +111,7 @@ func renderNotesDocWithOutline(
 			next := append(cloneDocBlocksSlice(st.DocBlocks), newBlk)
 			st.EditingBlockID = newID
 			st.pendingCaret = 0
-			st.editDirty = false
+			st.docSave.ResetClean(false)
 			st.mu.Unlock()
 			st.EditDraft.Set("")
 			_ = afterPtr
@@ -139,144 +129,151 @@ func renderNotesDocWithOutline(
 
 	// Keep the scroll container permanently mounted outside myui.Dynamic so
 	// toggling a checkbox or editing a block never resets scroll or flickers the page.
-	myui.Box().
+	// Use a horizontal Row so the right collaborative Comment / Suggestion / Outline rail
+	// docks cleanly beside the reading column without ever overlapping prose.
+	myui.Row().
 		Label("notes-editor-pane").
-		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
+		Style(style.Grow(1), style.MinWidth(0), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
-			scrollCol := myui.Column().
-				Style(
-					style.Width(style.Percent(100)),
-					style.Height(style.Percent(100)),
-					style.Overflow(style.Scroll),
-					style.Align(style.Center),
-					style.Padding(40, 44, 110, 44),
-				)
-			if st.docScroll != nil {
-				scrollCol = scrollCol.TrackScroll(st.docScroll)
-			}
-			scrollCol.Children(func() {
-				myui.Column().
-					Style(style.Width(style.Percent(100)), style.MaxWidth(668), style.Gap(15)).
-					Children(func() {
-						// Cover banner subscribes ONLY to coverRev (never rebuilt on block edits or checkbox clicks).
-						myui.Dynamic(func() {
-							if st.coverRev != nil {
-								_ = st.coverRev.Get()
-							}
-							st.mu.Lock()
-							coverPreset := st.CoverPreset
-							coverCleared := st.CoverCleared
-							coverCustom := st.CoverCustom
-							st.mu.Unlock()
-							renderNotesDocCoverBanner(p, s, st, coverPreset, coverCleared, coverCustom)
-						})
-
-						// Document body switches structurally only when note/mode/empty/present changes.
-						myui.DynamicOn(func() docBodyModeKey {
-							if st.docRev != nil {
-								_ = st.docRev.Get()
-							}
-							snap := st.snapshotNotesDoc()
-							st.mu.Lock()
-							custom := st.LoadedCustomDoc || st.ServerSynced
-							hasBlocks := len(st.DocBlocks) > 0
-							present := st.uxLocked().PresentMode
-							st.mu.Unlock()
-							return docBodyModeKey{
-								noteID:      snap.activeEntry.ID,
-								custom:      custom,
-								hasBlocks:   hasBlocks,
-								presentMode: present,
-							}
-						}, func(mode docBodyModeKey) {
-							if !mode.custom {
-								myui.Dynamic(func() {
-									if st.docRev != nil {
-										_ = st.docRev.Get()
-									}
-									snap := st.snapshotNotesDoc()
-									st.mu.Lock()
-									editingBlockID := st.EditingBlockID
-									docBlocks := append([]protocol.DocBlock(nil), st.DocBlocks...)
-									st.mu.Unlock()
-									outline := resolveOutline(snap.activeEntry, false, false, docBlocks)
-									beginEditBlock := makeBeginEdit(snap.activeEntry)
-									focusOrAppendTailBlock := makeFocusOrAppendTail(snap.activeEntry, beginEditBlock)
-									renderNotesSeededDocBody(p, s, st, snap.activeEntry, snap.b0Text, snap.b1Text, snap.b2Text, snap.tasks, outline, snap.tocExpanded, snap.toggleExpanded, docBlocks, editingBlockID, beginEditBlock, focusOrAppendTailBlock)
-								})
-								return
-							}
-							if mode.presentMode {
-								myui.Dynamic(func() {
-									if st.docRev != nil {
-										_ = st.docRev.Get()
-									}
-									snap := st.snapshotNotesDoc()
-									st.mu.Lock()
-									docBlocks := append([]protocol.DocBlock(nil), st.DocBlocks...)
-									st.mu.Unlock()
-									renderNotesPresentView(p, s, st, snap.activeEntry, docBlocks)
-								})
-								return
-							}
-							if !mode.hasBlocks {
-								myui.Dynamic(func() {
-									if st.docRev != nil {
-										_ = st.docRev.Get()
-									}
-									snap := st.snapshotNotesDoc()
-									beginEditBlock := makeBeginEdit(snap.activeEntry)
-									focusOrAppendTailBlock := makeFocusOrAppendTail(snap.activeEntry, beginEditBlock)
-									renderNotesCustomDocBody(p, s, st, snap.activeEntry, nil, "", beginEditBlock, focusOrAppendTailBlock)
-								})
-								return
-							}
-
-							// Keyed per-block mounting: toggling a checkbox or editing one block
-							// refreshes ONLY that block's Dynamic slot without touching siblings.
-							st.syncBlockOrder()
-							renderNotesKeyedDocBlocks(p, s, st, makeBeginEdit, makeFocusOrAppendTail)
-						})
-					})
-			})
-
-			// Floating overlays & suggestion cards subscribe only to overlayRev.
-			myui.Dynamic(func() {
-				if st.overlayRev != nil {
-					_ = st.overlayRev.Get()
-				}
-				snap := st.snapshotNotesDoc()
-				st.mu.Lock()
-				editingBlockID := st.EditingBlockID
-				docBlocks := append([]protocol.DocBlock(nil), st.DocBlocks...)
-				st.mu.Unlock()
-
-				beginEditBlock := makeBeginEdit(snap.activeEntry)
-				overlayEntry := snap.activeEntry
-				overlayEntry.ID = "__overlay__"
-				overlayCtx := st.buildDocContext(p, s, overlayEntry, docBlocks, editingBlockID, beginEditBlock)
-				overlayCtx.NoteID = snap.activeEntry.ID
-				renderNotesDocOverlays(p, s, st, snap.activeEntry, overlayCtx)
-
-				if len(snap.pendingSugs) > 0 {
-					myui.Column().
+			myui.Box().
+				Style(style.Grow(1), style.MinWidth(0), style.Height(style.Percent(100)), style.Position(style.Relative)).
+				Children(func() {
+					scrollCol := myui.Column().
 						Style(
-							style.Position(style.Absolute),
-							style.Left(0),
-							style.Right(0),
-							style.Bottom(24),
-							style.PaddingX(44),
+							style.Width(style.Percent(100)),
+							style.Height(style.Percent(100)),
+							style.Overflow(style.Scroll),
 							style.Align(style.Center),
-						).
-						Children(func() {
-							myui.Box().Style(style.Width(style.Percent(100)), style.MaxWidth(668)).Children(func() {
-								renderNotesSuggestionCard(p, s, st, snap.pendingSugs[0])
-							})
-						})
-				}
-			})
+							style.Padding(40, 44, 110, 44),
+						)
+					if st.docScroll != nil {
+						scrollCol = scrollCol.TrackScroll(st.docScroll)
+					}
+					scrollCol.Children(func() {
+						myui.Column().
+							Style(style.Width(style.Percent(100)), style.MaxWidth(680), style.Gap(15)).
+							Children(func() {
+								// Cover banner subscribes ONLY to coverRev (never rebuilt on block edits or checkbox clicks).
+								myui.Dynamic(func() {
+									if st.coverRev != nil {
+										_ = st.coverRev.Get()
+									}
+									st.mu.Lock()
+									coverPreset := st.CoverPreset
+									coverCleared := st.CoverCleared
+									coverCustom := st.CoverCustom
+									st.mu.Unlock()
+									renderNotesDocCoverBanner(p, s, st, coverPreset, coverCleared, coverCustom)
+								})
 
-			// Column 3: Right floating 192px 大纲 outline rail subscribes only to outlineRev.
+								// Document body switches structurally only when note/mode/empty/present changes.
+								myui.DynamicOn(func() docBodyModeKey {
+									if st.docRev != nil {
+										_ = st.docRev.Get()
+									}
+									snap := st.snapshotNotesDoc()
+									st.mu.Lock()
+									custom := st.LoadedCustomDoc || st.ServerSynced
+									hasBlocks := len(st.DocBlocks) > 0
+									present := st.uxLocked().PresentMode
+									st.mu.Unlock()
+									return docBodyModeKey{
+										noteID:      snap.activeEntry.ID,
+										custom:      custom,
+										hasBlocks:   hasBlocks,
+										presentMode: present,
+									}
+								}, func(mode docBodyModeKey) {
+									if !mode.custom {
+										myui.Dynamic(func() {
+											if st.docRev != nil {
+												_ = st.docRev.Get()
+											}
+											snap := st.snapshotNotesDoc()
+											st.mu.Lock()
+											editingBlockID := st.EditingBlockID
+											docBlocks := append([]protocol.DocBlock(nil), st.DocBlocks...)
+											st.mu.Unlock()
+											outline := resolveOutline(snap.activeEntry, false, false, docBlocks)
+											beginEditBlock := makeBeginEdit(snap.activeEntry)
+											focusOrAppendTailBlock := makeFocusOrAppendTail(snap.activeEntry, beginEditBlock)
+											renderNotesSeededDocBody(p, s, st, snap.activeEntry, snap.b0Text, snap.b1Text, snap.b2Text, snap.tasks, outline, snap.tocExpanded, snap.toggleExpanded, docBlocks, editingBlockID, beginEditBlock, focusOrAppendTailBlock)
+										})
+										return
+									}
+									if mode.presentMode {
+										myui.Dynamic(func() {
+											if st.docRev != nil {
+												_ = st.docRev.Get()
+											}
+											snap := st.snapshotNotesDoc()
+											st.mu.Lock()
+											docBlocks := append([]protocol.DocBlock(nil), st.DocBlocks...)
+											st.mu.Unlock()
+											renderNotesPresentView(p, s, st, snap.activeEntry, docBlocks)
+										})
+										return
+									}
+									if !mode.hasBlocks {
+										myui.Dynamic(func() {
+											if st.docRev != nil {
+												_ = st.docRev.Get()
+											}
+											snap := st.snapshotNotesDoc()
+											beginEditBlock := makeBeginEdit(snap.activeEntry)
+											focusOrAppendTailBlock := makeFocusOrAppendTail(snap.activeEntry, beginEditBlock)
+											renderNotesCustomDocBody(p, s, st, snap.activeEntry, nil, "", beginEditBlock, focusOrAppendTailBlock)
+										})
+										return
+									}
+
+									// Keyed per-block mounting: toggling a checkbox or editing one block
+									// refreshes ONLY that block's Dynamic slot without touching siblings.
+									st.syncBlockOrder()
+									renderNotesKeyedDocBlocks(p, s, st, makeBeginEdit, makeFocusOrAppendTail)
+								})
+							})
+					})
+
+					// Floating overlays & suggestion cards subscribe only to overlayRev.
+					myui.Dynamic(func() {
+						if st.overlayRev != nil {
+							_ = st.overlayRev.Get()
+						}
+						snap := st.snapshotNotesDoc()
+						st.mu.Lock()
+						editingBlockID := st.EditingBlockID
+						docBlocks := append([]protocol.DocBlock(nil), st.DocBlocks...)
+						railShowsSugs := !st.uxLocked().OutlineHidden && st.uxLocked().RailTab == bizblock.CommentRailTabSuggestions
+						st.mu.Unlock()
+
+						beginEditBlock := makeBeginEdit(snap.activeEntry)
+						overlayEntry := snap.activeEntry
+						overlayEntry.ID = "__overlay__"
+						overlayCtx := st.buildDocContext(p, s, overlayEntry, docBlocks, editingBlockID, beginEditBlock)
+						overlayCtx.NoteID = snap.activeEntry.ID
+						renderNotesDocOverlays(p, s, st, snap.activeEntry, overlayCtx)
+
+						if len(snap.pendingSugs) > 0 && !railShowsSugs {
+							myui.Column().
+								Style(
+									style.Position(style.Absolute),
+									style.Left(0),
+									style.Right(0),
+									style.Bottom(24),
+									style.PaddingX(44),
+									style.Align(style.Center),
+								).
+								Children(func() {
+									myui.Box().Style(style.Width(style.Percent(100)), style.MaxWidth(680)).Children(func() {
+										renderNotesSuggestionCard(p, s, st, snap.pendingSugs[0])
+									})
+								})
+						}
+					})
+				})
+
+			// Column 3: Non-overlapping right collaborative Comment / Suggestion / Outline rail.
 			myui.Dynamic(func() {
 				if st.outlineRev != nil {
 					_ = st.outlineRev.Get()
@@ -288,7 +285,7 @@ func renderNotesDocWithOutline(
 				docBlocks := append([]protocol.DocBlock(nil), st.DocBlocks...)
 				st.mu.Unlock()
 				outline := resolveOutline(snap.activeEntry, loadedCustomDoc, serverSynced, docBlocks)
-				renderNotesOutlineRail(p, s, st, snap.activeEntry, outline, snap.activeOutline)
+				st.renderNotesCollabRail(p, s, snap.activeEntry, docBlocks, outline, snap.activeOutline)
 			})
 		})
 }
@@ -398,6 +395,14 @@ func renderNotesKeyedDocBlocks(
 			beginEdit := makeBeginEdit(snap.activeEntry)
 			makeFocusOrAppendTail(snap.activeEntry, beginEdit)()
 		})
+
+	myui.Dynamic(func() {
+		if st.docRev != nil {
+			_ = st.docRev.Get()
+		}
+		snap := st.snapshotNotesDoc()
+		st.renderNotesDocBacklinksFooter(p, s, snap.activeEntry)
+	})
 }
 
 func renderNotesDocCoverBanner(p design.Palette, s *shell.Shell, st *Page, coverPreset string, coverCleared bool, coverCustom string) {
@@ -474,6 +479,7 @@ func renderNotesCustomDocBody(
 				style.Cursor(style.CursorText),
 			).
 			OnClick(focusOrAppendTailBlock)
+		st.renderNotesDocBacklinksFooter(p, s, activeEntry)
 		return
 	}
 
@@ -494,71 +500,5 @@ func renderNotesCustomDocBody(
 		OnClick(focusOrAppendTailBlock).
 		Children(func() {
 			design.Text(locales.NotesClickToWritePrompt(), design.RoleBody, p, style.TextColor(p.Faint))
-		})
-}
-
-func renderNotesOutlineRail(p design.Palette, s *shell.Shell, st *Page, activeEntry noteEntry, outline []noteOutlineItem, activeOutline string) {
-	st.mu.Lock()
-	outlineHidden := st.uxLocked().OutlineHidden
-	hasAgentOrig := st.LastAgentOrig != ""
-	st.mu.Unlock()
-	if outlineHidden {
-		return
-	}
-	myui.Column().
-		Label("notes-outline-panel").
-		Style(style.Position(style.Absolute), style.Top(0), style.Right(0), style.Width(192), style.Padding(40, 16, 16, 0)).
-		Children(func() {
-			myui.Column().Style(style.Width(style.Percent(100)), style.PaddingLeft(12), style.Gap(4), style.BorderWidth(0, 0, 0, 1), style.BorderColor(p.Line)).Children(func() {
-				design.Text(locales.NotesOutline(), design.RoleCaption, p, style.PaddingBottom(4))
-				for _, item := range outline {
-					cur := item
-					fg := p.Faint
-					if cur.ID == activeOutline {
-						fg = p.Accent
-					}
-					myui.ButtonBase().Label("outline-"+cur.ID).
-						Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Justify(style.Start), style.PaddingLeft(float32(cur.Level*10)), style.PaddingY(2), style.Radius(design.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
-						OnClick(func() {
-							st.mu.Lock()
-							st.ActiveOutline = cur.ID
-							st.mu.Unlock()
-							st.emitPresenceRPC(s, activeEntry.ID, cur.ID, "reading")
-							st.bump(s)
-						}).
-						Children(func() {
-							design.Text(nfTruncateRunes(cur.Title, 14), design.RoleCaption, p, style.TextColor(fg), style.SingleLine(true))
-						})
-				}
-				myui.Column().Style(style.PaddingTop(8), style.Gap(4), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line)).Children(func() {
-					if hasAgentOrig {
-						undoLbl := "回退 AI 改动"
-						if notesIsEn(s) {
-							undoLbl = "Undo AI origin"
-						}
-						myui.ButtonBase().Label("notes-undo-origin").Style(style.Direction(style.Horizontal), style.Gap(5), style.PaddingY(3), style.Align(style.Center), style.Radius(design.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
-							OnClick(func() { st.undoOriginRPC(s, activeEntry.ID) }).
-							Children(func() {
-								design.Icon("undo", 11, p.Faint)
-								design.Text(undoLbl, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
-							})
-					}
-					mdLbl := "Markdown 视图"
-					if notesIsEn(s) {
-						mdLbl = "Markdown view"
-					}
-					myui.ButtonBase().Label("notes-tab-markdown").Style(style.Direction(style.Horizontal), style.Gap(5), style.PaddingY(3), style.Align(style.Center), style.Radius(design.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
-						OnClick(func() {
-							st.mu.Lock()
-							st.ActiveTab = notesTabMarkdown
-							st.mu.Unlock()
-							st.bump(s)
-						}).
-						Children(func() {
-							design.Icon("thread", 11, p.Faint)
-							design.Text(mdLbl, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
-						})
-				})
-			})
 		})
 }

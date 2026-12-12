@@ -18,6 +18,8 @@ type ctRenderedLine struct {
 
 func registerCoreTextFontFile(string) {}
 
+func coreTextAvailable() bool { return false }
+
 func coreTextMeasure(string, string, float64) (float64, bool) { return 0, false }
 
 func coreTextRenderLine(string, string, float64, int, bool, float64, RGBAf, bool, RGBAf, float64) (*ctRenderedLine, bool) {

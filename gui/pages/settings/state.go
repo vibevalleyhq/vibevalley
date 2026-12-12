@@ -11,6 +11,7 @@ import (
 	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
@@ -41,8 +42,7 @@ type settingsExtraState struct {
 	qrCacheText         string
 	qrCacheBmp          *myui.Bitmap
 
-	mcpLoaded          bool
-	mcpLoading         bool
+	mcpAsync           state.AsyncStatus
 	mcpList            *protocol.McpListResult
 	mcpSelectedHost    protocol.McpHostId
 	mcpRepoPath        *myui.Signal[string]
@@ -179,6 +179,14 @@ type settingsExtraState struct {
 	cliState   CommandLineState
 	cliChecked bool
 
+	// Accordion & 2-level tree UI state (owned by Page, never allocated during render).
+	profileAvatarOpen  *myui.Signal[bool]
+	expandedProviderID *myui.Signal[string]
+	expandedMemoryKind *myui.Signal[string]
+	modelsAdvancedOpen *myui.Signal[bool]
+	collapsedDomains   map[string]bool
+	autosaveMsg        string
+
 	// Stable signal pools keyed by field/flag name (owned by Page).
 	strFields map[string]*myui.Signal[string]
 	boolFlags map[string]*myui.Signal[bool]
@@ -228,8 +236,14 @@ type Page struct {
 	ux       *setupUXState
 }
 
+var settingsLogoOnce sync.Once
+
 // New constructs a Settings page initialized with defaults and 13 provider templates.
 func New() *Page {
+	settingsLogoOnce.Do(func() {
+		design.SetProviderLogoResolver(assets.ProviderIconPNG)
+		design.SetEngineLogoResolver(assets.EngineLogoPNG)
+	})
 	provs := DefaultProviderConfigs()
 	selID := ""
 	if len(provs) > 0 {
@@ -309,6 +323,11 @@ func New() *Page {
 			skillsFilter:               string(SkillSourceInstalled),
 			skillsSearch:               myui.NewSignal(""),
 			skillsDisabled:             make(map[string]bool),
+			profileAvatarOpen:          myui.NewSignal(false),
+			expandedProviderID:         myui.NewSignal(""),
+			expandedMemoryKind:         myui.NewSignal(""),
+			modelsAdvancedOpen:         myui.NewSignal(false),
+			collapsedDomains:           make(map[string]bool),
 			strFields:                  initStrFields(provs),
 			boolFlags:                  initBoolFlags(provs),
 		},

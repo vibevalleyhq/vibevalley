@@ -451,6 +451,15 @@ func (r *Service) SubmitPR(_ context.Context, req protocol.SubmitBranch) (protoc
 	}, nil
 }
 
+// ResolvePath returns the local directory path for a registered/mounted repository id, if valid.
+func (r *Service) ResolvePath(id string) (string, bool) {
+	p, apiErr := r.resolvePath(id)
+	if apiErr != nil || p == "" {
+		return "", false
+	}
+	return p, true
+}
+
 func (r *Service) resolvePath(id string) (string, *protocol.ApiError) {
 	trimmed := strings.TrimSpace(id)
 	if !isValidRepoName(trimmed) {

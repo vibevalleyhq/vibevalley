@@ -71,16 +71,10 @@ func (pg *Page) BindShellWidths(sidebarW, rightW *myui.Signal[float32]) {
 
 // FocusComposer marks and signals focus on the Projects chat composer input.
 func (pg *Page) FocusComposer() {
-	if pg == nil {
+	if pg == nil || pg.ComposerFocusedSig == nil {
 		return
 	}
-	pg.mu.Lock()
-	pg.ComposerFocused = true
-	sig := pg.ComposerFocusedSig
-	pg.mu.Unlock()
-	if sig != nil {
-		sig.Set(true)
-	}
+	pg.ComposerFocusedSig.Set(true)
 }
 
 // OpenNewSession navigates to /projects and opens a fresh workspace session in the active repo.

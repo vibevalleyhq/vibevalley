@@ -477,16 +477,31 @@ func (st *Page) deleteNoteFileRPC(s *shell.Shell, noteID, path string) {
 func (st *Page) resolveSuggestionRPC(s *shell.Shell, noteID, sugID string, accept bool) {
 	st.mu.Lock()
 	st.applySuggestionLocked(sugID, accept)
+	if sugs, ok := st.uxLocked().ServerSuggestions[noteID]; ok {
+		for i := range sugs {
+			if string(sugs[i].ID) == sugID {
+				if accept {
+					sugs[i].Status = protocol.SuggestionStatusAccepted
+				} else {
+					sugs[i].Status = protocol.SuggestionStatusRejected
+				}
+			}
+		}
+		st.uxLocked().ServerSuggestions[noteID] = sugs
+	}
+	entry := st.selectedEntryLocked()
 	st.mu.Unlock()
 
 	op := protocol.EndpointNoteSuggestionReject.Op()
 	if accept {
 		op = protocol.EndpointNoteSuggestionAccept.Op()
 	}
-	_, _ = st.callNoteRPC(s, op, protocol.NoteSuggestionAcceptInput{
+	if _, err := st.callNoteRPC(s, op, protocol.NoteSuggestionAcceptInput{
 		ID:         protocol.NoteId(noteID),
 		Suggestion: protocol.SuggestionId(sugID),
-	})
+	}); err == nil && accept && entry.ID == noteID {
+		st.fetchNoteDetailAndContent(s, entry)
+	}
 	st.bump(s)
 }
 

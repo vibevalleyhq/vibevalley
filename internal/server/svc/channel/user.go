@@ -172,9 +172,12 @@ func (c *Service) DirectCreate(ctx context.Context, req protocol.ChannelDirectCr
 			return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
 		defer func() { _ = tx.Rollback() }()
-		if err := c.chRepo.CreateDirectInTx(ctx, tx, id, c.nowMS()); err != nil {
+		now := c.nowMS()
+		if err := c.chRepo.CreateDirectInTx(ctx, tx, id, now); err != nil {
 			return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
+		agentCopy := strings.TrimPrefix(rawPeer, "agent:")
+		_ = c.chRepo.UpdateChannelInTx(ctx, tx, id, nil, nil, &agentCopy, now)
 		if _, err := tx.Commit(); err != nil {
 			return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
@@ -209,6 +212,10 @@ func (c *Service) DirectCreate(ctx context.Context, req protocol.ChannelDirectCr
 	if existing, _ := c.findChannel(ctx, dmID); existing == nil {
 		if err := c.chRepo.CreateDirectInTx(ctx, tx, dmID, now); err != nil {
 			return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+		}
+		if peerKind == protocol.ActorKindAgent {
+			agentCopy := strings.TrimPrefix(peerPID, "agent:")
+			_ = c.chRepo.UpdateChannelInTx(ctx, tx, dmID, nil, nil, &agentCopy, now)
 		}
 	}
 	_ = c.chRepo.UpsertParticipantInTx(ctx, tx, store.ParticipantRow{

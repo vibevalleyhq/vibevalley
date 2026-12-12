@@ -354,6 +354,7 @@ func (pg *Page) renderModelsPanel(s *shell.Shell, p design.Palette) {
 		Policies:           policies,
 		PickerOpen:         pg.flagSig,
 		PickerQuery:        pg.fieldSig,
+		AdvancedOpen:       ex.modelsAdvancedOpen,
 		WebSearchOn:        ex.providerWebSearchOn,
 		SearchEngine:       ex.providerSearchEngine,
 		SearchKeyStatus:    searchKeyStatus,
@@ -373,16 +374,14 @@ func (pg *Page) renderModelsPanel(s *shell.Shell, p design.Palette) {
 			ex.providerBindings[scene] = b
 			ex.modelsNotice = ""
 			pg.extraMu.Unlock()
-			ex.modelsDirtySig.Set(true)
-			s.Bump()
+			pg.saveModels(s, func() { pg.flashAutosave(s, "") })
 		},
 		OnClearBinding: func(scene protocol.ProviderScene) {
 			pg.extraMu.Lock()
 			delete(ex.providerBindings, scene)
 			ex.modelsNotice = ""
 			pg.extraMu.Unlock()
-			ex.modelsDirtySig.Set(true)
-			s.Bump()
+			pg.saveModels(s, func() { pg.flashAutosave(s, "") })
 		},
 		OnFallbackAdd: func(scene protocol.ProviderScene, b protocol.ProviderBinding) {
 			pg.extraMu.Lock()
@@ -390,8 +389,7 @@ func (pg *Page) renderModelsPanel(s *shell.Shell, p design.Palette) {
 			ex.providerPolicies[idx].Fallbacks = append(ex.providerPolicies[idx].Fallbacks, b)
 			ex.modelsNotice = ""
 			pg.extraMu.Unlock()
-			ex.modelsDirtySig.Set(true)
-			s.Bump()
+			pg.saveModels(s, func() { pg.flashAutosave(s, "") })
 		},
 		OnFallbackMove: func(scene protocol.ProviderScene, index, delta int) {
 			changed := false
@@ -406,9 +404,8 @@ func (pg *Page) renderModelsPanel(s *shell.Shell, p design.Palette) {
 			}
 			pg.extraMu.Unlock()
 			if changed {
-				ex.modelsDirtySig.Set(true)
+				pg.saveModels(s, func() { pg.flashAutosave(s, "") })
 			}
-			s.Bump()
 		},
 		OnFallbackRemove: func(scene protocol.ProviderScene, index int) {
 			changed := false
@@ -422,17 +419,20 @@ func (pg *Page) renderModelsPanel(s *shell.Shell, p design.Palette) {
 			}
 			pg.extraMu.Unlock()
 			if changed {
-				ex.modelsDirtySig.Set(true)
+				pg.saveModels(s, func() { pg.flashAutosave(s, "") })
 			}
-			s.Bump()
 		},
 		OnSelectEngine: func(engine protocol.WebSearchEngine) {
 			pg.extraMu.Lock()
 			ex.providerSearchEngine = engine
 			ex.modelsNotice = ""
 			pg.extraMu.Unlock()
-			ex.modelsDirtySig.Set(true)
-			s.Bump()
+			if engine == protocol.WebSearchEngineAuto {
+				pg.saveModels(s, func() { pg.flashAutosave(s, "") })
+			} else {
+				ex.modelsDirtySig.Set(true)
+				s.Bump()
+			}
 		},
 		OnRemoveSearchKey: func(removing bool) {
 			pg.extraMu.Lock()
@@ -442,7 +442,7 @@ func (pg *Page) renderModelsPanel(s *shell.Shell, p design.Palette) {
 			ex.modelsDirtySig.Set(true)
 			s.Bump()
 		},
-		OnSave: func() { pg.saveModels(s, nil) },
+		OnSave: func() { pg.saveModels(s, func() { pg.flashAutosave(s, "") }) },
 		OnUndo: func() { pg.undoModels(s) },
 		OnFix:  func(tab string, _ protocol.Missing) { pg.requestSelectTab(s, tab) },
 	}

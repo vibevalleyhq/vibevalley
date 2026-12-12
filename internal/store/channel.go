@@ -54,7 +54,7 @@ func channelBoolInt(b bool) int64 {
 
 // --- Channel rooms, threads, direct messages ---
 
-func decodeChannelRow(r sqlitegen.Channel) (ChannelRow, error) {
+func decodeChannelRow(r sqlitegen.ChannelGetByIDRow) (ChannelRow, error) {
 	ty, err := parseEnum("channel.type", r.Type, protocol.ParseChannelType)
 	if err != nil {
 		return ChannelRow{}, err
@@ -64,51 +64,50 @@ func decodeChannelRow(r sqlitegen.Channel) (ChannelRow, error) {
 		return ChannelRow{}, err
 	}
 	return ChannelRow{
-		ID:          r.ID,
-		Type:        ty,
-		IsDefault:   r.IsDefault,
-		RootID:      optStringPtr(r.RootID),
-		RootNumber:  optInt64Ptr(r.RootNumber),
-		LastNumber:  optInt64Ptr(r.LastNumber),
-		ReplyCount:  r.ReplyCount,
-		CreatedAt:   r.CreatedAt,
-		Name:        optStringPtr(r.Name),
-		Description: optStringPtr(r.Description),
-		Repo:        optStringPtr(r.Repo),
-		ParentID:    optStringPtr(r.ParentID),
-		Revision:    r.Revision,
-		Category:    optStringPtr(r.Category),
-		Position:    optInt64Ptr(r.Position),
-		ArchivedAt:  optInt64Ptr(r.ArchivedAt),
-		Notify:      notify,
+		ID:                r.ID,
+		Type:              ty,
+		IsDefault:         r.IsDefault,
+		RootID:            optStringPtr(r.RootID),
+		RootNumber:        optInt64Ptr(r.RootNumber),
+		LastNumber:        optInt64Ptr(r.LastNumber),
+		ReplyCount:        r.ReplyCount,
+		CreatedAt:         r.CreatedAt,
+		Name:              optStringPtr(r.Name),
+		Description:       optStringPtr(r.Description),
+		Repo:              optStringPtr(r.Repo),
+		ParentID:          optStringPtr(r.ParentID),
+		Revision:          r.Revision,
+		Category:          optStringPtr(r.Category),
+		Position:          optInt64Ptr(r.Position),
+		ArchivedAt:        optInt64Ptr(r.ArchivedAt),
+		Notify:            notify,
+		Orchestrator:      optStringPtr(r.Orchestrator),
+		ResidentSessionID: optStringPtr(r.ResidentSessionID),
 	}, nil
 }
 
-func decodeChannelRows(rows []sqlitegen.Channel) ([]ChannelRow, error) {
-	if len(rows) == 0 {
-		return nil, nil
-	}
-	out := make([]ChannelRow, 0, len(rows))
-	for _, r := range rows {
-		ch, err := decodeChannelRow(r)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, ch)
-	}
-	return out, nil
-}
-
 func createChannelOn(ctx context.Context, exec db.Executor, ch NewChannel) error {
-	err := sqliteQ(exec).ChannelCreate(ctx, sqlitegen.ChannelCreateParams{
+	if err := sqliteQ(exec).ChannelCreate(ctx, sqlitegen.ChannelCreateParams{
 		ID:          ch.ID,
 		IsDefault:   ch.IsDefault,
 		CreatedAt:   ch.At,
 		Name:        sql.NullString{String: ch.Name, Valid: true},
 		Description: nullString(ch.Description),
 		Repo:        nullString(ch.Repo),
-	})
-	return wrapErr("channel.create", err)
+	}); err != nil {
+		return wrapErr("channel.create", err)
+	}
+	if ch.Orchestrator != nil && strings.TrimSpace(*ch.Orchestrator) != "" {
+		if err := sqliteQ(exec).ChannelUpsertAgentBinding(ctx, sqlitegen.ChannelUpsertAgentBindingParams{
+			ChannelID:         ch.ID,
+			AgentID:           strings.TrimSpace(*ch.Orchestrator),
+			ResidentSessionID: sql.NullString{},
+			UpdatedAt:         ch.At,
+		}); err != nil {
+			return wrapErr("channel.upsert_agent_binding", err)
+		}
+	}
+	return nil
 }
 
 func (s *ChannelService) DefaultID(ctx context.Context) (*string, error) {
@@ -143,13 +142,41 @@ func (s *ChannelService) MakeDefaultInTx(ctx context.Context, tx *db.Tx, id stri
 	return wrapErr("channel.make_default", sqliteQ(tx).ChannelMakeDefault(ctx, id))
 }
 
-func (s *ChannelService) UpdateChannelInTx(ctx context.Context, tx *db.Tx, id string, description, repo *string) error {
-	err := sqliteQ(tx).ChannelUpdateMeta(ctx, sqlitegen.ChannelUpdateMetaParams{
+func (s *ChannelService) UpdateChannelInTx(ctx context.Context, tx *db.Tx, id string, description, repo, orchestrator *string, at int64) error {
+	if err := sqliteQ(tx).ChannelUpdateMeta(ctx, sqlitegen.ChannelUpdateMetaParams{
 		Description: nullString(description),
 		Repo:        nullString(repo),
 		ID:          id,
+	}); err != nil {
+		return wrapErr("channel.update", err)
+	}
+	if orchestrator == nil || strings.TrimSpace(*orchestrator) == "" {
+		return wrapErr("channel.delete_agent_binding", sqliteQ(tx).ChannelDeleteAgentBinding(ctx, id))
+	}
+	return wrapErr("channel.upsert_agent_binding", sqliteQ(tx).ChannelUpsertAgentBinding(ctx, sqlitegen.ChannelUpsertAgentBindingParams{
+		ChannelID:         id,
+		AgentID:           strings.TrimSpace(*orchestrator),
+		ResidentSessionID: sql.NullString{},
+		UpdatedAt:         at,
+	}))
+}
+
+func (s *ChannelService) SetResidentSession(ctx context.Context, id string, sessionID *string, at int64) error {
+	err := sqliteQ(s.db.writer()).ChannelSetResidentSession(ctx, sqlitegen.ChannelSetResidentSessionParams{
+		ResidentSessionID: nullString(sessionID),
+		UpdatedAt:         at,
+		ChannelID:         id,
 	})
-	return wrapErr("channel.update", err)
+	return wrapErr("channel.set_resident_session", err)
+}
+
+func (s *ChannelService) SetResidentSessionInTx(ctx context.Context, tx *db.Tx, id string, sessionID *string, at int64) error {
+	err := sqliteQ(tx).ChannelSetResidentSession(ctx, sqlitegen.ChannelSetResidentSessionParams{
+		ResidentSessionID: nullString(sessionID),
+		UpdatedAt:         at,
+		ChannelID:         id,
+	})
+	return wrapErr("channel.set_resident_session", err)
 }
 
 func (s *ChannelService) CreateThreadInTx(ctx context.Context, tx *db.Tx, thread NewThread) error {
@@ -174,7 +201,15 @@ func (s *ChannelService) AllChannels(ctx context.Context) ([]ChannelRow, error) 
 	if err != nil {
 		return nil, wrapErr("channel.all", err)
 	}
-	return decodeChannelRows(rows)
+	out := make([]ChannelRow, 0, len(rows))
+	for _, r := range rows {
+		ch, err := decodeChannelRow(sqlitegen.ChannelGetByIDRow(r))
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ch)
+	}
+	return out, nil
 }
 
 // GetChannel returns a single channel by primary key (nil, nil when absent).
@@ -201,24 +236,26 @@ func (s *ChannelService) AllChannelsWithReadCursor(ctx context.Context, particip
 	}
 	var out []ChannelWithReadRow
 	for _, r := range rows {
-		ch, err := decodeChannelRow(sqlitegen.Channel{
-			ID:          r.ID,
-			Type:        r.Type,
-			IsDefault:   r.IsDefault,
-			RootID:      r.RootID,
-			RootNumber:  r.RootNumber,
-			LastNumber:  r.LastNumber,
-			ReplyCount:  r.ReplyCount,
-			CreatedAt:   r.CreatedAt,
-			Name:        r.Name,
-			Description: r.Description,
-			Repo:        r.Repo,
-			ParentID:    r.ParentID,
-			Revision:    r.Revision,
-			Category:    r.Category,
-			Position:    r.Position,
-			ArchivedAt:  r.ArchivedAt,
-			Notify:      r.Notify,
+		ch, err := decodeChannelRow(sqlitegen.ChannelGetByIDRow{
+			ID:                r.ID,
+			Type:              r.Type,
+			IsDefault:         r.IsDefault,
+			RootID:            r.RootID,
+			RootNumber:        r.RootNumber,
+			LastNumber:        r.LastNumber,
+			ReplyCount:        r.ReplyCount,
+			CreatedAt:         r.CreatedAt,
+			Name:              r.Name,
+			Description:       r.Description,
+			Repo:              r.Repo,
+			ParentID:          r.ParentID,
+			Revision:          r.Revision,
+			Category:          r.Category,
+			Position:          r.Position,
+			ArchivedAt:        r.ArchivedAt,
+			Notify:            r.Notify,
+			Orchestrator:      r.Orchestrator,
+			ResidentSessionID: r.ResidentSessionID,
 		})
 		if err != nil {
 			return nil, err
@@ -239,7 +276,15 @@ func (s *ChannelService) RecentChannels(ctx context.Context, n int64) ([]Channel
 	if err != nil {
 		return nil, wrapErr("channel.recent", err)
 	}
-	return decodeChannelRows(rows)
+	out := make([]ChannelRow, 0, len(rows))
+	for _, r := range rows {
+		ch, err := decodeChannelRow(sqlitegen.ChannelGetByIDRow(r))
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ch)
+	}
+	return out, nil
 }
 
 func (s *ChannelService) TouchChannelInTx(ctx context.Context, tx *db.Tx, id string, number int64) error {

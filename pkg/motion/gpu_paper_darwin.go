@@ -50,7 +50,7 @@ func (g *motionGPUHost) ensurePaperNoiseTarget() (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if err := g.UploadRGBA(id, rgba, false); err != nil {
+	if err := g.UploadRGBA(id, rgba, false, false); err != nil {
 		return 0, err
 	}
 	g.mu.Lock()

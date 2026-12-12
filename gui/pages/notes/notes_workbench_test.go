@@ -523,26 +523,26 @@ func TestNotesBlockDocUndoRedoAndCancelRevert(t *testing.T) {
 	st.EditingBlockID = "b1"
 	st.mu.Unlock()
 
-	// 1. Draft edit followed by cancelInlineBlockEdit must bump saveSeq and genuinely revert DocBlocks.
-	seqBefore := st.saveSeq
+	// 1. Draft edit followed by cancelInlineBlockEdit must bump LocalRev and genuinely revert DocBlocks.
+	seqBefore := st.docSave.LocalRev
 	st.updateLocalBlockDraftAndScheduleSave(s, "note-1", "b1", "Unsaved draft mutation")
 	st.mu.Lock()
 	if got := docBlockPlainText(st.DocBlocks[0]); got != "Unsaved draft mutation" {
 		st.mu.Unlock()
 		t.Fatalf("expected working draft text, got %q", got)
 	}
-	seqAfterDraft := st.saveSeq
+	seqAfterDraft := st.docSave.LocalRev
 	st.mu.Unlock()
 	if seqAfterDraft <= seqBefore {
-		t.Fatalf("expected saveSeq to increment on draft edit")
+		t.Fatalf("expected LocalRev to increment on draft edit")
 	}
 
 	st.cancelInlineBlockEdit(s, "note-1")
 	st.mu.Lock()
 	reverted := docBlockPlainText(st.DocBlocks[0])
-	seqAfterCancel := st.saveSeq
+	seqAfterCancel := st.docSave.LocalRev
 	editing := st.EditingBlockID
-	dirty := st.editDirty
+	dirty := st.docSave.Dirty()
 	st.mu.Unlock()
 	if reverted != "Original text" {
 		t.Fatalf("expected cancelInlineBlockEdit to revert to %q, got %q", "Original text", reverted)

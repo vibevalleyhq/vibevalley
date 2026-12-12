@@ -152,7 +152,10 @@ func (p *Project) paintGPUTarget(painter *ui.Painter, cmd *DrawCmd, scale float3
 	if p == nil || p.gpuBox == nil || p.gpuBox.host == nil || cmd.GPUTargetID <= 0 {
 		return
 	}
-	bm := p.gpuBox.host.ReadbackBitmap(cmd.GPUTargetID)
+	hiDPI := max(float32(1), painter.Scale())
+	reqW := int(math.Ceil(float64(float32(cmd.DW) * scale * hiDPI)))
+	reqH := int(math.Ceil(float64(float32(cmd.DH) * scale * hiDPI)))
+	bm := p.gpuBox.host.ReadbackBitmapScaled(cmd.GPUTargetID, reqW, reqH)
 	if bm == nil {
 		return
 	}
@@ -182,7 +185,7 @@ func (p *Project) paintScene3D(painter *ui.Painter, cmd *DrawCmd, scale float32,
 		if err := json.Unmarshal(rawCmds, &cmds); err != nil {
 			return nil, err
 		}
-		return rasterizeLayer("", w, h, cmds)
+		return rasterizeLayer(p.Dir, w, h, cmds)
 	})
 	if bm == nil {
 		return
@@ -214,8 +217,8 @@ func (p *Project) paintVideoFrame(painter *ui.Painter, cmd *DrawCmd, scale float
 	p.assetMu.Unlock()
 
 	full := resolveAssetPath(p.Dir, cmd.ImgSrc)
-	reqW := int(math.Round(cmd.DW * float64(scale)))
-	reqH := int(math.Round(cmd.DH * float64(scale)))
+	meta := vc.probe(full)
+	reqW, reqH := canonicalVideoReqSize(meta, cmd.DW, cmd.DH)
 	bm := vc.decodeFrame(full, cmd.VideoTime, reqW, reqH)
 	if bm == nil {
 		return

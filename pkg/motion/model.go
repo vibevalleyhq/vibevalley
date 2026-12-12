@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/MoeForge/moejs"
 	"github.com/egoist/mygo/audio"
@@ -98,15 +99,25 @@ type Project struct {
 	Stage      StageSpec
 	Fonts      []FontAsset
 	Audio      []AudioClip
+	SFX        []SFXEvent
 	Scenes     []*Scene
 	Files      []string // relative source & asset paths
 
-	peaksOnce     sync.Once
+	synthOnce      sync.Once
+	synthAudioPath string
+	peaksOnce      sync.Once
 	audioPeaks    []float32
 	audioDuration float64
 
 	shaderMu         sync.Mutex
 	shaderCanvas     map[string]*ui.Canvas
+	fxCanvases       []*ui.Canvas
+	fxCanvasCursor   int
+	layerCanvases    map[string]cachedLayerCanvas
+	layerCanvasOrder []string
+	layerDefMu       sync.RWMutex
+	layerDefs        map[string][]DrawCmd
+	layerDefOrder    []string
 	hasBinaryCache   bool
 	lastBinaryReveal float64
 	lastBinaryProg   float64
@@ -114,11 +125,17 @@ type Project struct {
 	lastOutlineT     float64
 	lastOutline      []OutlineItem
 
-	// Retained moejs runtime for reactive motion projects ("vv:motion").
+	// Retained moejs runtime and linked module for reactive motion projects ("vv:motion").
+	linkedMod        *moejs.Module
 	reactiveRT       *moejs.Runtime
+	prefetchMu       sync.Mutex
+	prefetchRT       *moejs.Runtime
+	lastPrefetchAt   int64
 	evalMu           sync.Mutex
-	reactiveCache    [8]reactiveFrameEntry
+	reactiveCache    [32]reactiveFrameEntry
 	reactiveCacheIdx int
+	prefetchBusy     atomic.Int32
+	closed           atomic.Bool
 	assetMu          sync.Mutex
 	bitmaps          map[string]*ui.Bitmap
 	svgPaths         map[string]*ui.Path
@@ -132,14 +149,27 @@ func (p *Project) Close() {
 	if p == nil {
 		return
 	}
+	p.closed.Store(true)
 	p.shaderMu.Lock()
 	p.shaderCanvas = nil
+	p.fxCanvases = nil
+	p.fxCanvasCursor = 0
+	p.layerCanvases = nil
+	p.layerCanvasOrder = nil
 	p.hasBinaryCache = false
 	p.shaderMu.Unlock()
+	p.layerDefMu.Lock()
+	p.layerDefs = nil
+	p.layerDefOrder = nil
+	p.layerDefMu.Unlock()
 	p.evalMu.Lock()
+	p.linkedMod = nil
 	p.reactiveRT = nil
-	p.reactiveCache = [8]reactiveFrameEntry{}
+	p.reactiveCache = [32]reactiveFrameEntry{}
 	p.evalMu.Unlock()
+	p.prefetchMu.Lock()
+	p.prefetchRT = nil
+	p.prefetchMu.Unlock()
 	p.assetMu.Lock()
 	p.bitmaps = nil
 	p.svgPaths = nil
@@ -149,13 +179,43 @@ func (p *Project) Close() {
 		p.gpuBox.host = nil
 	}
 	p.gpuBox = nil
-	p.videoCache = nil
+	if p.videoCache != nil {
+		p.videoCache.Close()
+		p.videoCache = nil
+	}
+	if p.synthAudioPath != "" {
+		_ = os.Remove(p.synthAudioPath)
+		p.synthAudioPath = ""
+	}
 	p.assetMu.Unlock()
 }
 
-// PrimaryAudioClip returns the resolved path, start offset, and duration of the first audio clip.
+// PrimaryAudioClip returns the resolved path, start offset, and duration of the primary (or procedural SFX-mixed) audio track.
 func (p *Project) PrimaryAudioClip() (path string, startSecs, durSecs float64) {
-	if p == nil || len(p.Audio) == 0 {
+	if p == nil {
+		return "", 0, 0
+	}
+	if len(p.SFX) > 0 {
+		p.synthOnce.Do(func() {
+			if mixedPath, err := synthesizeProjectSFXMix(p.Stage.Duration, p.Audio, p.SFX); err == nil && mixedPath != "" {
+				p.assetMu.Lock()
+				if p.closed.Load() {
+					p.assetMu.Unlock()
+					_ = os.Remove(mixedPath)
+					return
+				}
+				p.synthAudioPath = mixedPath
+				p.assetMu.Unlock()
+			}
+		})
+		p.assetMu.Lock()
+		mixed := p.synthAudioPath
+		p.assetMu.Unlock()
+		if mixed != "" {
+			return mixed, 0, max(0.0, p.Stage.Duration)
+		}
+	}
+	if len(p.Audio) == 0 {
 		return "", 0, 0
 	}
 	c := p.Audio[0]
@@ -226,6 +286,43 @@ func (p *Project) getShaderCanvas(key string, w, h int) *ui.Canvas {
 	}
 	cv := ui.NewCanvas(w, h)
 	p.shaderCanvas[key] = cv
+	return cv
+}
+
+func (p *Project) resetFXCanvasArena() {
+	p.shaderMu.Lock()
+	p.fxCanvasCursor = 0
+	p.shaderMu.Unlock()
+}
+
+// allocFXCanvas returns a distinct GPU offscreen *ui.Canvas for the current paint frame,
+// reusing pooled render targets across frames so multi-pass ping-pong shaders allocate zero textures in steady state.
+func (p *Project) allocFXCanvas(w, h int) *ui.Canvas {
+	w = max(4, min(4096, w))
+	h = max(4, min(4096, h))
+	p.shaderMu.Lock()
+	defer p.shaderMu.Unlock()
+	idx := p.fxCanvasCursor
+	p.fxCanvasCursor++
+	for j := idx; j < len(p.fxCanvases); j++ {
+		if cv := p.fxCanvases[j]; cv != nil {
+			cw, ch := cv.Size()
+			if cw == w && ch == h {
+				p.fxCanvases[idx], p.fxCanvases[j] = p.fxCanvases[j], p.fxCanvases[idx]
+				return cv
+			}
+		}
+	}
+	cv := ui.NewCanvas(w, h)
+	if idx < len(p.fxCanvases) {
+		// Keep existing canvas in pool if pool isn't full yet instead of dropping it on size mismatch.
+		if len(p.fxCanvases) < 192 && p.fxCanvases[idx] != nil {
+			p.fxCanvases = append(p.fxCanvases, p.fxCanvases[idx])
+		}
+		p.fxCanvases[idx] = cv
+		return cv
+	}
+	p.fxCanvases = append(p.fxCanvases, cv)
 	return cv
 }
 

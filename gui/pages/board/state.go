@@ -29,12 +29,14 @@ const (
 	DragDropTarget
 )
 
-// BoardDragState tracks active Kanban card dragging across status columns.
+// BoardDragState is the single canonical Kanban drag state machine (covering both keyboard and pointer drag).
 type BoardDragState struct {
-	Phase       DragPhase
-	IssueID     protocol.IssueId
-	FromStatus  protocol.IssueStatus
-	HoverStatus protocol.IssueStatus
+	Phase         DragPhase
+	Pointer       bool
+	IssueID       protocol.IssueId
+	FromStatus    protocol.IssueStatus
+	HoverStatus   protocol.IssueStatus
+	HoverBeforeID protocol.IssueId
 }
 
 type boardStatusColumn struct {
@@ -152,11 +154,6 @@ type boardExtraState struct {
 	confirmDeleteID   protocol.IssueId
 	statusNotice      string
 	kb                BoardKeyboardState
-	dragFSM           BoardDragFSMState
-	pointerDragActive bool
-	pointerDragID     protocol.IssueId
-	hoverLane         protocol.IssueStatus
-	hoverBeforeID     protocol.IssueId
 	tasks             *kitcore.TaskGroup
 	commentsLoaded    map[protocol.IssueId]bool
 	commentsLoading   map[protocol.IssueId]bool
@@ -180,7 +177,6 @@ type Page struct {
 	Mode            string // "kanban" | "list" | "schedule" | "calendar"
 	Scope           string // "all" | "active" | "backlog" | "closed"
 	RepoFilter      string
-	FilterOpen      bool
 	HideClosed      bool
 	SelectedIssueID protocol.IssueId
 	Drag            BoardDragState
@@ -222,7 +218,6 @@ func newBoardExtraState() *boardExtraState {
 		splitDraft:       myui.NewSignal(""),
 		commentDraft:     myui.NewSignal(""),
 		kb:               BoardKeyboardState{Overlay: InitialIssueOverlay()},
-		dragFSM:          InitialBoardDragFSM(),
 		tasks:            kitcore.NewTaskGroup(context.Background()),
 		commentsLoaded:   make(map[protocol.IssueId]bool),
 		commentsLoading:  make(map[protocol.IssueId]bool),
@@ -339,7 +334,6 @@ func (pg *Page) SetDisplayOptions(filterOpen, hideClosed bool) {
 		return
 	}
 	pg.mu.Lock()
-	pg.FilterOpen = filterOpen
 	pg.HideClosed = hideClosed
 	pg.mu.Unlock()
 	if ex := pg.ensureExtra(); ex.filterOpenSig != nil {

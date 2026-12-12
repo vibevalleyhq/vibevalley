@@ -1,7 +1,6 @@
 package motion
 
 import (
-	"github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/pkg/motion/world3d"
 )
 
@@ -54,6 +53,7 @@ type DrawCmd struct {
 	Smooth *bool   `json:"smooth,omitempty"`
 
 	// Group / Layer replay parameters
+	LayerKey string     `json:"layerKey,omitempty"`
 	Group    *GroupSpec `json:"group,omitempty"`
 	Children []DrawCmd  `json:"children,omitempty"`
 
@@ -64,11 +64,10 @@ type DrawCmd struct {
 	RibbonWidths []float64       `json:"ribbonWidths,omitempty"`
 	RibbonCap    string          `json:"ribbonCap,omitempty"`
 
-	// Phase 2: Live Metal GPU target, 3D scene rasterizer, on-demand video, and pre-composited blend bitmap
-	GPUTargetID   int               `json:"gpuTargetId,omitempty"`
-	Scene3D       *world3d.SceneSpec `json:"scene3d,omitempty"`
-	VideoTime     float64           `json:"videoTime,omitempty"`
-	PrecompBitmap *ui.Bitmap        `json:"-"`
+	// Phase 2: Live Metal GPU target, 3D scene rasterizer, and on-demand video
+	GPUTargetID int                `json:"gpuTargetId,omitempty"`
+	Scene3D     *world3d.SceneSpec `json:"scene3d,omitempty"`
+	VideoTime   float64            `json:"videoTime,omitempty"`
 }
 
 // PathSpec encodes either a fast-path primitive (box/roundRect/circle/ellipse) or an SVG path string.

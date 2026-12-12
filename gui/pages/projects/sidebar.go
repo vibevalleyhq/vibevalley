@@ -116,12 +116,7 @@ func renderProjectsSidebar(
 			copy(sessions, repo.Layout.Sessions)
 			worktrees := make([]WorktreeItem, len(repo.Worktrees))
 			copy(worktrees, repo.Worktrees)
-			workingMap := make(map[string]bool, len(pg.SessionWorking))
-			for k, v := range pg.SessionWorking {
-				if v {
-					workingMap[k] = true
-				}
-			}
+			workingMap := pg.busySessionMapLocked()
 			pg.mu.Unlock()
 
 			out := make([]bizworkspace.SessionItem, 0, len(sessions))

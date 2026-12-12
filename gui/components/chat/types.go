@@ -19,6 +19,7 @@ const (
 	ErrorModel     ErrorKind = "model"
 	ErrorRateLimit ErrorKind = "rate_limit"
 	ErrorQuota     ErrorKind = "quota"
+	ErrorBusy      ErrorKind = "busy"
 	ErrorOther     ErrorKind = "other"
 )
 

@@ -299,6 +299,12 @@
 | `note.asset.import` | Imports an image into `asset/` from local path, attachment, media job, or safe URL. | `/api/v1/note/asset/import` | ✓ | ✓ | ✓ | ✓ |
 | `note.export.html` | Exports a `doc` note to one self-contained, print-ready HTML file; printing it from a browser makes the PDF. | `/api/v1/note/export/html` | ✓ | ✓ | ✓ | ✓ |
 | `note.embed.unfurl` | Unfurls external URL metadata (YouTube, Bilibili, Twitter/X, GitHub, Figma, Web). | `/api/v1/note/embed/unfurl` | ✓ | ✓ | ✓ | ✓ |
+| `note.comment.list` | Lists all inline CRDT-anchored text comment threads and replies on a note, oldest first. | `/api/v1/note/comment/list` | ✓ | ✓ | ✓ | ✓ |
+| `note.comment.create` | Creates an inline text comment thread anchored to a block rune span via persistent CRDT cursors. | `/api/v1/note/comment/create` | ✓ | ✓ | ✓ | ✓ |
+| `note.comment.reply` | Appends a reply to an existing inline note comment thread. | `/api/v1/note/comment/reply` | ✓ | ✓ | ✓ | ✓ |
+| `note.comment.resolve` | Marks an inline note comment thread resolved or reopens it. | `/api/v1/note/comment/resolve` | ✓ | ✓ | ✓ | ✓ |
+| `note.comment.delete` | Deletes an inline note comment thread and its replies. | `/api/v1/note/comment/delete` | ✓ | ✓ |   |   |
+| `note.presence.list` | Returns all active non-expired live presence peers on a note. | `/api/v1/note/presence/list` | ✓ | ✓ | ✓ | ✓ |
 
 ## provider
 
