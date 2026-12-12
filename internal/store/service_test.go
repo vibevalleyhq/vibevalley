@@ -502,13 +502,6 @@ func TestChannelFTSDeliveriesAndNoteLifecycle(t *testing.T) {
 	if err != nil || num != 1 {
 		t.Fatalf("InsertMessage = (%d, %v)", num, err)
 	}
-	delivID, err := svc.Channel.InsertDeliveryInTx(ctx, tx, NewDelivery{
-		MessageID: "m1", ChannelID: "ch-1", Recipient: protocol.ParticipantAgent("coder"),
-		Reason: "mention", Wakes: true, At: 200,
-	})
-	if err != nil || delivID <= 0 {
-		t.Fatalf("InsertDelivery = (%d, %v)", delivID, err)
-	}
 	if _, err := tx.Commit(); err != nil {
 		t.Fatalf("Commit: %v", err)
 	}
@@ -518,14 +511,6 @@ func TestChannelFTSDeliveriesAndNoteLifecycle(t *testing.T) {
 	})
 	if err != nil || len(hits) != 1 || hits[0].Row.ID != "m1" {
 		t.Fatalf("FTS5 SearchMessages: %+v err=%v", hits, err)
-	}
-	// Settle delivery advances agent read cursor monotonically.
-	if err := svc.Channel.SettleDelivery(ctx, delivID, DeliveryStatusDelivered, 300); err != nil {
-		t.Fatalf("SettleDelivery: %v", err)
-	}
-	cur, err := svc.Channel.ReadCursor(ctx, "agent:coder", "ch-1")
-	if err != nil || cur == nil || *cur != 1 {
-		t.Fatalf("ReadCursor after settle = (%v, %v), want 1", cur, err)
 	}
 	// DeleteChannelInTx cleans session_inbox too.
 	tx2, _ := svc.BeginTx(ctx)

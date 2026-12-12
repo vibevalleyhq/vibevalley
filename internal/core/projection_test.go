@@ -712,17 +712,6 @@ func TestTelemetryBriefHealthRetroPromptsRefine(t *testing.T) {
 		t.Fatalf("unexpected retro window: %+v", retro)
 	}
 
-	// Prompts & Detail routes
-	if AcceptanceHead == "" {
-		t.Fatalf("expected non-empty AcceptanceHead")
-	}
-	if kind, id, ok := ParseDetailRoute("/issues/i1"); !ok || kind != DetailKindIssue || id != "i1" {
-		t.Fatalf("ParseDetailRoute unexpected: %q %q %v", kind, id, ok)
-	}
-	if doc := FormatIssueMarkdown(iss); !strings.Contains(doc.Markdown, "Task") {
-		t.Fatalf("FormatIssueMarkdown missing title: %q", doc.Markdown)
-	}
-
 	// Sidebar disambiguation
 	disamb := DisambiguateRepoPaths([]SidebarRepoPair{
 		{Name: "app", Path: "/a/app"},

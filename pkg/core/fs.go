@@ -92,19 +92,6 @@ func WriteJSONAtomic(path string, v any, ownerOnly bool) error {
 	return writeAtomic(path, data, ownerOnly)
 }
 
-// ReadJSON reads and decodes JSON from path into a typed value T.
-func ReadJSON[T any](path string) (T, error) {
-	var out T
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return out, err
-	}
-	if err := json.Unmarshal(data, &out); err != nil {
-		return out, err
-	}
-	return out, nil
-}
-
 // ErrPathEscape is returned when a relative path attempts to escape a RootedPath base directory.
 var ErrPathEscape = errors.New("path escapes root directory")
 

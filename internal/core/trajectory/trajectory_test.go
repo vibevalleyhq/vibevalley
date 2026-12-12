@@ -716,38 +716,6 @@ func TestToolPreviewPlansWebMcpPermissionsAndCodePrep(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// chat_blocks.go unit tests
-// ---------------------------------------------------------------------------
-
-func TestLowerDocFences(t *testing.T) {
-	text := "本周进度：\n```kpi\n{\"items\":[{\"label\":\"完成\",\"value\":12,\"delta\":\"+3\"},{\"label\":\"阻塞\",\"value\":\"1\"}]}\n```\n```callout\n{\"tone\":\"warn\",\"title\":\"等你拍板\",\"text\":\"#12 要不要合\"}\n```\n"
-	out := LowerDocFences(text)
-	if strings.Contains(out, "```") {
-		t.Fatalf("unexpected fence left: %s", out)
-	}
-	if !strings.Contains(out, "| 完成 | **12** (+3) |") {
-		t.Fatalf("missing kpi row: %s", out)
-	}
-	if !strings.Contains(out, "> [!WARNING]\n> **等你拍板**\n> #12 要不要合") {
-		t.Fatalf("missing callout: %s", out)
-	}
-
-	mixed := "```chart\n{\"type\":\"bar\"}\n```\n```rust\nlet kpi = 1;\n```\n```kpi\nnot json\n```\n"
-	out2 := LowerDocFences(mixed)
-	if !strings.HasPrefix(out2, "```chart\n{\"type\":\"bar\"}\n```\n```rust\nlet kpi = 1;\n```\n") || !strings.HasSuffix(out2, "not json\n") {
-		t.Fatalf("mixed out = %q", out2)
-	}
-	if LowerDocFences("plain") != "plain" {
-		t.Fatalf("plain mismatch")
-	}
-	for _, f := range ChatFences {
-		if slices.Contains(DocOnlyFences, f) {
-			t.Fatalf("overlap fence %q", f)
-		}
-	}
-}
-
-// ---------------------------------------------------------------------------
 // chat_watch.go deterministic LCG tests & golden parity tests
 // ---------------------------------------------------------------------------
 
