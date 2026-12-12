@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/actor"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
@@ -202,13 +203,72 @@ var mcpGatewayToolDefs = []oarmcp.ToolDef{
 	},
 }
 
-// initGateway wires the unified 2-tool progressive gateway spanning both built-in
-// VibeValley tools (filtered by caller RBAC) and live Vivian JS/TS plugins.
+// initGateway wires the unified 2-tool progressive gateway spanning built-in
+// VibeValley tools (filtered by caller RBAC), pure-Go Browser/Computer engines,
+// and live Vivian JS/TS plugins.
 func (m *McpService) initGateway() {
 	m.gateway = vivianplugin.NewGateway(
 		vivianplugin.GatewaySourceFunc(m.builtinGatewayTools),
+		vivianplugin.GatewaySourceFunc(m.browserGatewayTools),
+		vivianplugin.GatewaySourceFunc(m.computerGatewayTools),
 		vivianplugin.GatewaySourceFunc(m.pluginGatewayTools),
 	)
+}
+
+func (m *McpService) browserGatewayTools(ctx context.Context) []vivianplugin.GatewayToolEntry {
+	if m.browser == nil {
+		return nil
+	}
+	meta := mcpMetaFromContext(ctx)
+	if meta.caller.Caller == protocol.CallerRemote {
+		return nil
+	}
+	return vivianplugin.NewBrowserGatewaySource(m.browser, m.artifactDir).GatewayTools(ctx)
+}
+
+func (m *McpService) computerGatewayTools(ctx context.Context) []vivianplugin.GatewayToolEntry {
+	if m.computer == nil {
+		return nil
+	}
+	meta := mcpMetaFromContext(ctx)
+	if meta.caller.Caller == protocol.CallerRemote {
+		return nil
+	}
+	return vivianplugin.NewComputerGatewaySource(m.computer, m.artifactDir).GatewayTools(ctx)
+}
+
+func buildEmbeddedMcpSkillCatalog() *oarmcp.SkillCatalog {
+	catalog := oarmcp.NewSkillCatalog()
+	type catalogSource struct {
+		prefix    string
+		namespace string
+	}
+	for _, src := range []catalogSource{
+		{prefix: "note/types", namespace: "note"},
+		{prefix: "agent/skills", namespace: "agent"},
+		{prefix: "orchestrator/skills", namespace: "orchestrator"},
+	} {
+		raw, err := assets.ListSkills(src.prefix)
+		if err != nil || len(raw) == 0 {
+			continue
+		}
+		entries := make([]oarmcp.EmbeddedSkillEntry, 0, len(raw))
+		trimHead := src.prefix + "/"
+		for _, item := range raw {
+			rel := strings.TrimPrefix(item.Path, trimHead)
+			if rel == "" || rel == item.Path {
+				continue
+			}
+			entries = append(entries, oarmcp.EmbeddedSkillEntry{
+				Path:    rel,
+				Content: item.Content,
+			})
+		}
+		if len(entries) > 0 {
+			catalog.Merge(oarmcp.FromEmbeddedEntries(src.namespace, entries))
+		}
+	}
+	return catalog
 }
 
 // SetPluginManager attaches or replaces the live Vivian plugin Manager exposed
@@ -254,6 +314,14 @@ func (m *McpService) ResolveInstructions(ctx context.Context, _ *oarmcp.RequestC
 			continue
 		}
 		fmt.Fprintf(&b, "- `%s`: %s\n", ns, strings.Join(names, ", "))
+	}
+	if meta.caller.Caller != protocol.CallerRemote {
+		if m.browser != nil {
+			b.WriteString("- `browser`: browser_navigate, browser_snapshot, browser_click, browser_type, browser_press, browser_screenshot, browser_tabs, browser_console\n")
+		}
+		if m.computer != nil {
+			b.WriteString("- `computer`: computer_permissions, computer_displays, computer_windows, computer_screenshot, computer_click, computer_move, computer_scroll, computer_type, computer_key, computer_kill_switch\n")
+		}
 	}
 	if mgr := m.PluginManager(); mgr != nil {
 		if roster := mgr.FormatRoster(16, 2000); roster != "" {
@@ -360,7 +428,10 @@ func (m *McpService) callToolWithGateway(ctx context.Context, reqCtx *oarmcp.Req
 
 	case vivianplugin.GatewayToolCallName:
 		if ns, targetTool, _, ok := vivianplugin.ResolveCallIdentity(arguments); ok {
-			if !strings.HasPrefix(ns, "plugin:") {
+			if (ns == "browser" || ns == "computer") && meta.caller.Caller == protocol.CallerRemote {
+				return oarmcp.ErrorToolResult("forbidden: local browser and computer automation is not available to remote callers"), nil
+			}
+			if !strings.HasPrefix(ns, "plugin:") && ns != "browser" && ns != "computer" {
 				if apiErr := authorizeMcpTool(meta.caller, targetTool); apiErr != nil {
 					return oarmcp.ErrorToolResult(fmt.Sprintf("forbidden: %s", apiErr.Message)), nil
 				}

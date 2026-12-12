@@ -1,0 +1,411 @@
+package vivianplugin
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"vibevalley.dev/vibevalley/pkg/agent/core"
+	"vibevalley.dev/vibevalley/pkg/browser"
+	"vibevalley.dev/vibevalley/pkg/computer"
+)
+
+// NewBrowserGatewaySource exposes pkg/browser.Engine tools under the "browser"
+// namespace inside the unified 2-tool progressive gateway.
+func NewBrowserGatewaySource(eng *browser.Engine, artifactDir string) GatewaySource {
+	return GatewaySourceFunc(func(_ context.Context) []GatewayToolEntry {
+		if eng == nil {
+			return nil
+		}
+		return []GatewayToolEntry{
+			{
+				Namespace:   "browser",
+				Name:        "browser_navigate",
+				Description: "Navigate the browser tab to an http/https URL (advances snapshotId; blocks file://, private IPs, and VibeValley's own loopback port).",
+				InputSchema: json.RawMessage(`{"type":"object","required":["url"],"properties":{"url":{"type":"string","description":"Target http:// or https:// URL."}}}`),
+				Execute: func(ctx context.Context, args json.RawMessage, _ *core.ToolContext) core.ToolOutput {
+					var in struct {
+						URL string `json:"url"`
+					}
+					if err := json.Unmarshal(args, &in); err != nil {
+						return core.ToolOutputError("invalid args: " + err.Error())
+					}
+					res, err := eng.Navigate(ctx, in.URL)
+					if err != nil {
+						return core.ToolOutputError(err.Error())
+					}
+					return marshalToolOutput(res)
+				},
+			},
+			{
+				Namespace:   "browser",
+				Name:        "browser_snapshot",
+				Description: "Capture a compact Accessibility tree snapshot of the current page with short actionable refs ([e1], [e2], ...) and active snapshotId.",
+				InputSchema: json.RawMessage(`{"type":"object","properties":{"maxNodes":{"type":"integer","description":"Optional node cap (default 300)."}}} `),
+				ReplaySafe:  true,
+				ReadOnly:    true,
+				Execute: func(ctx context.Context, args json.RawMessage, _ *core.ToolContext) core.ToolOutput {
+					var in struct {
+						MaxNodes int `json:"maxNodes"`
+					}
+					_ = json.Unmarshal(args, &in)
+					snap, err := eng.Snapshot(ctx, in.MaxNodes)
+					if err != nil {
+						return core.ToolOutputError(err.Error())
+					}
+					return core.ToolOutputOK(snap.Text)
+				},
+			},
+			{
+				Namespace:   "browser",
+				Name:        "browser_click",
+				Description: "Click an element by (snapshotId, ref) from the active browser_snapshot. Fails closed if snapshotId is stale after navigation.",
+				InputSchema: json.RawMessage(`{"type":"object","required":["snapshotId","ref"],"properties":{"snapshotId":{"type":"string"},"ref":{"type":"string","description":"Short element ref such as 'e1'."}}}`),
+				Execute: func(ctx context.Context, args json.RawMessage, _ *core.ToolContext) core.ToolOutput {
+					var in struct {
+						SnapshotID string `json:"snapshotId"`
+						Ref        string `json:"ref"`
+					}
+					if err := json.Unmarshal(args, &in); err != nil {
+						return core.ToolOutputError("invalid args: " + err.Error())
+					}
+					if err := eng.Click(ctx, in.SnapshotID, in.Ref); err != nil {
+						return core.ToolOutputError(err.Error())
+					}
+					return core.ToolOutputOK(fmt.Sprintf("clicked %s (snapshot %s)", in.Ref, in.SnapshotID))
+				},
+			},
+			{
+				Namespace:   "browser",
+				Name:        "browser_type",
+				Description: "Focus an input element by (snapshotId, ref), insert text, and optionally press Enter (submit=true).",
+				InputSchema: json.RawMessage(`{"type":"object","required":["snapshotId","ref","text"],"properties":{"snapshotId":{"type":"string"},"ref":{"type":"string"},"text":{"type":"string"},"submit":{"type":"boolean"}}}`),
+				Execute: func(ctx context.Context, args json.RawMessage, _ *core.ToolContext) core.ToolOutput {
+					var in struct {
+						SnapshotID string `json:"snapshotId"`
+						Ref        string `json:"ref"`
+						Text       string `json:"text"`
+						Submit     bool   `json:"submit"`
+					}
+					if err := json.Unmarshal(args, &in); err != nil {
+						return core.ToolOutputError("invalid args: " + err.Error())
+					}
+					if err := eng.Type(ctx, in.SnapshotID, in.Ref, in.Text, in.Submit); err != nil {
+						return core.ToolOutputError(err.Error())
+					}
+					return core.ToolOutputOK(fmt.Sprintf("typed into %s (submit=%v)", in.Ref, in.Submit))
+				},
+			},
+			{
+				Namespace:   "browser",
+				Name:        "browser_press",
+				Description: "Press a keyboard key (e.g. 'Enter', 'Escape', 'Tab', 'ArrowDown') in the active tab.",
+				InputSchema: json.RawMessage(`{"type":"object","required":["key"],"properties":{"key":{"type":"string"}}}`),
+				Execute: func(ctx context.Context, args json.RawMessage, _ *core.ToolContext) core.ToolOutput {
+					var in struct {
+						Key string `json:"key"`
+					}
+					if err := json.Unmarshal(args, &in); err != nil {
+						return core.ToolOutputError("invalid args: " + err.Error())
+					}
+					if err := eng.Press(ctx, in.Key); err != nil {
+						return core.ToolOutputError(err.Error())
+					}
+					return core.ToolOutputOK("pressed " + in.Key)
+				},
+			},
+			{
+				Namespace:   "browser",
+				Name:        "browser_screenshot",
+				Description: "Capture a viewport screenshot (use only for visual/canvas checks; prefer browser_snapshot for normal DOM interaction).",
+				InputSchema: json.RawMessage(`{"type":"object","properties":{"format":{"type":"string","description":"'jpeg' (default) or 'png'."},"fileName":{"type":"string","description":"Optional file basename to save inside host screenshot dir."}}}`),
+				ReplaySafe:  true,
+				ReadOnly:    true,
+				Execute: func(ctx context.Context, args json.RawMessage, _ *core.ToolContext) core.ToolOutput {
+					var in struct {
+						Format   string `json:"format"`
+						FileName string `json:"fileName"`
+					}
+					_ = json.Unmarshal(args, &in)
+					savePath, err := safeArtifactPath(artifactDir, in.FileName)
+					if err != nil {
+						return core.ToolOutputError(err.Error())
+					}
+					res, err := eng.Screenshot(ctx, in.Format, savePath)
+					if err != nil {
+						return core.ToolOutputError(err.Error())
+					}
+					return marshalToolOutput(res)
+				},
+			},
+			{
+				Namespace:   "browser",
+				Name:        "browser_tabs",
+				Description: "List open browser page targets.",
+				InputSchema: json.RawMessage(`{"type":"object","properties":{}}`),
+				ReplaySafe:  true,
+				ReadOnly:    true,
+				Execute: func(ctx context.Context, _ json.RawMessage, _ *core.ToolContext) core.ToolOutput {
+					tabs, err := eng.Tabs(ctx)
+					if err != nil {
+						return core.ToolOutputError(err.Error())
+					}
+					return marshalToolOutput(tabs)
+				},
+			},
+			{
+				Namespace:   "browser",
+				Name:        "browser_console",
+				Description: "Read recent browser console logs and uncaught page errors.",
+				InputSchema: json.RawMessage(`{"type":"object","properties":{}}`),
+				ReplaySafe:  true,
+				ReadOnly:    true,
+				Execute: func(_ context.Context, _ json.RawMessage, _ *core.ToolContext) core.ToolOutput {
+					return marshalToolOutput(eng.Console())
+				},
+			},
+		}
+	})
+}
+
+// NewComputerGatewaySource exposes pkg/computer.Engine tools under the "computer"
+// namespace inside the unified 2-tool progressive gateway.
+func NewComputerGatewaySource(eng *computer.Engine, artifactDir string) GatewaySource {
+	return GatewaySourceFunc(func(_ context.Context) []GatewayToolEntry {
+		if eng == nil {
+			return nil
+		}
+		return []GatewayToolEntry{
+			{
+				Namespace:   "computer",
+				Name:        "computer_permissions",
+				Description: "Check OS Screen Recording, Accessibility, frontmost application, SecureInput, and KillSwitch status.",
+				InputSchema: json.RawMessage(`{"type":"object","properties":{}}`),
+				ReplaySafe:  true,
+				ReadOnly:    true,
+				Execute: func(ctx context.Context, _ json.RawMessage, _ *core.ToolContext) core.ToolOutput {
+					st := eng.Permissions(ctx)
+					tripped, reason := eng.KillSwitchStatus()
+					return marshalToolOutput(struct {
+						computer.PermissionsStatus
+						KillSwitchTripped bool   `json:"killSwitchTripped"`
+						KillSwitchReason  string `json:"killSwitchReason,omitempty"`
+					}{
+						PermissionsStatus: st,
+						KillSwitchTripped: tripped,
+						KillSwitchReason:  reason,
+					})
+				},
+			},
+			{
+				Namespace:   "computer",
+				Name:        "computer_displays",
+				Description: "List active monitors in logical coordinates with Retina scale factors.",
+				InputSchema: json.RawMessage(`{"type":"object","properties":{}}`),
+				ReplaySafe:  true,
+				ReadOnly:    true,
+				Execute: func(ctx context.Context, _ json.RawMessage, _ *core.ToolContext) core.ToolOutput {
+					disps, err := eng.Displays(ctx)
+					if err != nil {
+						return core.ToolOutputError(err.Error())
+					}
+					return marshalToolOutput(disps)
+				},
+			},
+			{
+				Namespace:   "computer",
+				Name:        "computer_windows",
+				Description: "List visible desktop windows and frontmost application metadata.",
+				InputSchema: json.RawMessage(`{"type":"object","properties":{}}`),
+				ReplaySafe:  true,
+				ReadOnly:    true,
+				Execute: func(ctx context.Context, _ json.RawMessage, _ *core.ToolContext) core.ToolOutput {
+					wins, err := eng.Windows(ctx)
+					if err != nil {
+						return core.ToolOutputError(err.Error())
+					}
+					return marshalToolOutput(wins)
+				},
+			},
+			{
+				Namespace:   "computer",
+				Name:        "computer_screenshot",
+				Description: "Capture and downscale a display screenshot. Pair with [0..1000] normalized coordinates in computer_click.",
+				InputSchema: json.RawMessage(`{"type":"object","properties":{"displayId":{"type":"integer","description":"Optional monitor ID (0 = primary)."},"format":{"type":"string","description":"'jpeg' (default) or 'png'."},"fileName":{"type":"string","description":"Optional basename to save under host screenshot dir."}}}`),
+				ReplaySafe:  true,
+				ReadOnly:    true,
+				Execute: func(ctx context.Context, args json.RawMessage, _ *core.ToolContext) core.ToolOutput {
+					var in struct {
+						DisplayID uint32 `json:"displayId"`
+						Format    string `json:"format"`
+						FileName  string `json:"fileName"`
+					}
+					_ = json.Unmarshal(args, &in)
+					savePath, err := safeArtifactPath(artifactDir, in.FileName)
+					if err != nil {
+						return core.ToolOutputError(err.Error())
+					}
+					res, err := eng.Screenshot(ctx, in.DisplayID, in.Format, savePath)
+					if err != nil {
+						return core.ToolOutputError(err.Error())
+					}
+					return marshalToolOutput(res)
+				},
+			},
+			{
+				Namespace:   "computer",
+				Name:        "computer_click",
+				Description: "Click at normalized [0..1000, 0..1000] display coordinates (subject to KillSwitch, Accessibility, and AllowedApps scope).",
+				InputSchema: json.RawMessage(`{"type":"object","required":["x","y"],"properties":{"displayId":{"type":"integer"},"x":{"type":"number","description":"Normalized horizontal position [0..1000]."},"y":{"type":"number","description":"Normalized vertical position [0..1000]."},"button":{"type":"string","description":"'left' (default), 'right', or 'middle'."},"clicks":{"type":"integer","description":"Click count (1=single, 2=double)."}}}`),
+				Execute: func(ctx context.Context, args json.RawMessage, _ *core.ToolContext) core.ToolOutput {
+					var in struct {
+						DisplayID uint32  `json:"displayId"`
+						X         float64 `json:"x"`
+						Y         float64 `json:"y"`
+						Button    string  `json:"button"`
+						Clicks    int     `json:"clicks"`
+					}
+					if err := json.Unmarshal(args, &in); err != nil {
+						return core.ToolOutputError("invalid args: " + err.Error())
+					}
+					lx, ly, err := eng.Click(ctx, computer.NormalizedCoord{DisplayID: in.DisplayID, X: in.X, Y: in.Y}, in.Button, in.Clicks)
+					if err != nil {
+						return core.ToolOutputError(err.Error())
+					}
+					return core.ToolOutputOK(fmt.Sprintf("clicked normalized (%.1f, %.1f) -> logical (%.1f, %.1f)", in.X, in.Y, lx, ly))
+				},
+			},
+			{
+				Namespace:   "computer",
+				Name:        "computer_move",
+				Description: "Move cursor to normalized [0..1000, 0..1000] display coordinates.",
+				InputSchema: json.RawMessage(`{"type":"object","required":["x","y"],"properties":{"displayId":{"type":"integer"},"x":{"type":"number"},"y":{"type":"number"}}}`),
+				Execute: func(ctx context.Context, args json.RawMessage, _ *core.ToolContext) core.ToolOutput {
+					var in struct {
+						DisplayID uint32  `json:"displayId"`
+						X         float64 `json:"x"`
+						Y         float64 `json:"y"`
+					}
+					if err := json.Unmarshal(args, &in); err != nil {
+						return core.ToolOutputError("invalid args: " + err.Error())
+					}
+					lx, ly, err := eng.Move(ctx, computer.NormalizedCoord{DisplayID: in.DisplayID, X: in.X, Y: in.Y})
+					if err != nil {
+						return core.ToolOutputError(err.Error())
+					}
+					return core.ToolOutputOK(fmt.Sprintf("moved to logical (%.1f, %.1f)", lx, ly))
+				},
+			},
+			{
+				Namespace:   "computer",
+				Name:        "computer_scroll",
+				Description: "Scroll at normalized [0..1000, 0..1000] display coordinates by pixel deltas (deltaX, deltaY).",
+				InputSchema: json.RawMessage(`{"type":"object","required":["x","y","deltaY"],"properties":{"displayId":{"type":"integer"},"x":{"type":"number"},"y":{"type":"number"},"deltaX":{"type":"integer"},"deltaY":{"type":"integer"}}}`),
+				Execute: func(ctx context.Context, args json.RawMessage, _ *core.ToolContext) core.ToolOutput {
+					var in struct {
+						DisplayID uint32  `json:"displayId"`
+						X         float64 `json:"x"`
+						Y         float64 `json:"y"`
+						DeltaX    int32   `json:"deltaX"`
+						DeltaY    int32   `json:"deltaY"`
+					}
+					if err := json.Unmarshal(args, &in); err != nil {
+						return core.ToolOutputError("invalid args: " + err.Error())
+					}
+					if err := eng.Scroll(ctx, computer.NormalizedCoord{DisplayID: in.DisplayID, X: in.X, Y: in.Y}, in.DeltaX, in.DeltaY); err != nil {
+						return core.ToolOutputError(err.Error())
+					}
+					return core.ToolOutputOK("scrolled")
+				},
+			},
+			{
+				Namespace:   "computer",
+				Name:        "computer_type",
+				Description: "Type Unicode text into the active window (blocked automatically if OS SecureInput password mode is active).",
+				InputSchema: json.RawMessage(`{"type":"object","required":["text"],"properties":{"text":{"type":"string"}}}`),
+				Execute: func(ctx context.Context, args json.RawMessage, _ *core.ToolContext) core.ToolOutput {
+					var in struct {
+						Text string `json:"text"`
+					}
+					if err := json.Unmarshal(args, &in); err != nil {
+						return core.ToolOutputError("invalid args: " + err.Error())
+					}
+					if err := eng.Type(ctx, in.Text); err != nil {
+						return core.ToolOutputError(err.Error())
+					}
+					return core.ToolOutputOK("typed text")
+				},
+			},
+			{
+				Namespace:   "computer",
+				Name:        "computer_key",
+				Description: "Tap a keyboard key (e.g. 'enter', 'escape', 'tab', 'c') with optional modifiers ('cmd', 'shift', 'ctrl', 'alt').",
+				InputSchema: json.RawMessage(`{"type":"object","required":["key"],"properties":{"key":{"type":"string"},"modifiers":{"type":"array","items":{"type":"string"}}}}`),
+				Execute: func(ctx context.Context, args json.RawMessage, _ *core.ToolContext) core.ToolOutput {
+					var in struct {
+						Key       string   `json:"key"`
+						Modifiers []string `json:"modifiers"`
+					}
+					if err := json.Unmarshal(args, &in); err != nil {
+						return core.ToolOutputError("invalid args: " + err.Error())
+					}
+					if err := eng.Key(ctx, in.Key, in.Modifiers); err != nil {
+						return core.ToolOutputError(err.Error())
+					}
+					return core.ToolOutputOK("tapped key " + in.Key)
+				},
+			},
+			{
+				Namespace:   "computer",
+				Name:        "computer_kill_switch",
+				Description: "Trip or check the emergency desktop KillSwitch (`action`: 'trip' or 'status'; 'reset' is reserved for explicit host recovery).",
+				InputSchema: json.RawMessage(`{"type":"object","properties":{"action":{"type":"string","description":"'trip' (default) or 'status'."},"reason":{"type":"string"}}}`),
+				Execute: func(_ context.Context, args json.RawMessage, _ *core.ToolContext) core.ToolOutput {
+					var in struct {
+						Action string `json:"action"`
+						Reason string `json:"reason"`
+					}
+					_ = json.Unmarshal(args, &in)
+					type killSwitchReply struct {
+						Tripped bool   `json:"tripped"`
+						Reason  string `json:"reason,omitempty"`
+					}
+					switch strings.ToLower(strings.TrimSpace(in.Action)) {
+					case "status":
+						tripped, reason := eng.KillSwitchStatus()
+						return marshalToolOutput(killSwitchReply{Tripped: tripped, Reason: reason})
+					default:
+						eng.TripKillSwitch(in.Reason)
+						tripped, reason := eng.KillSwitchStatus()
+						return marshalToolOutput(killSwitchReply{Tripped: tripped, Reason: reason})
+					}
+				},
+			},
+		}
+	})
+}
+
+func safeArtifactPath(baseDir, fileName string) (string, error) {
+	fn := strings.TrimSpace(fileName)
+	if fn == "" {
+		return "", nil
+	}
+	if strings.TrimSpace(baseDir) == "" {
+		return "", fmt.Errorf("fileName saving is unavailable when host artifactDir is unset")
+	}
+	cleanBase := filepath.Base(fn)
+	if cleanBase == "." || cleanBase == ".." || cleanBase == "" || cleanBase != fn {
+		return "", fmt.Errorf("fileName %q must be a plain basename without directory separators", fileName)
+	}
+	return filepath.Join(baseDir, cleanBase), nil
+}
+
+func marshalToolOutput(v any) core.ToolOutput {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return core.ToolOutputError(err.Error())
+	}
+	return core.ToolOutputOK(string(raw))
+}

@@ -8,7 +8,6 @@ import (
 	"strings"
 	"sync"
 
-	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
@@ -17,6 +16,8 @@ import (
 	svcnote "vibevalley.dev/vibevalley/internal/server/svc/note"
 	svcsetting "vibevalley.dev/vibevalley/internal/server/svc/setting"
 	"vibevalley.dev/vibevalley/pkg/agent/extensions/vivianplugin"
+	"vibevalley.dev/vibevalley/pkg/browser"
+	"vibevalley.dev/vibevalley/pkg/computer"
 	oarmcp "vibevalley.dev/vibevalley/pkg/oar/mcp"
 )
 
@@ -27,13 +28,16 @@ var (
 
 // McpDeps declares the explicit, immutable L4 adapter dependencies for McpService.
 type McpDeps struct {
-	Version  string
-	Issues   *svcissue.Service
-	Channels *svcchannel.Service
-	Notes    *svcnote.Service
-	Agents   *svcagent.Service
-	Setting  *svcsetting.Service
-	Plugins  *vivianplugin.Manager
+	Version     string
+	Issues      *svcissue.Service
+	Channels    *svcchannel.Service
+	Notes       *svcnote.Service
+	Agents      *svcagent.Service
+	Setting     *svcsetting.Service
+	Plugins     *vivianplugin.Manager
+	Browser     *browser.Engine
+	Computer    *computer.Engine
+	ArtifactDir string
 }
 
 // McpService implements the stateless Streamable HTTP JSON-RPC 2.0 MCP server (POST /mcp)
@@ -41,14 +45,17 @@ type McpDeps struct {
 // 2-tool progressive gateway, live vv:// + vibevalley:// resources, and secret scrubbing).
 type McpService struct {
 	oarmcp.BaseMcpHandler
-	issues    *svcissue.Service
-	channels  *svcchannel.Service
-	notes     *svcnote.Service
-	agents    *svcagent.Service
-	setting   *svcsetting.Service
-	pluginsMu sync.RWMutex
-	plugins   *vivianplugin.Manager
-	gateway   *vivianplugin.Gateway
+	issues      *svcissue.Service
+	channels    *svcchannel.Service
+	notes       *svcnote.Service
+	agents      *svcagent.Service
+	setting     *svcsetting.Service
+	browser     *browser.Engine
+	computer    *computer.Engine
+	artifactDir string
+	pluginsMu   sync.RWMutex
+	plugins     *vivianplugin.Manager
+	gateway     *vivianplugin.Gateway
 }
 
 // NewMcpService creates an McpService wired to live services and embedded skill catalog.
@@ -58,51 +65,20 @@ func NewMcpService(deps McpDeps) *McpService {
 		ver = "1.0.0"
 	}
 	svc := &McpService{
-		issues:   deps.Issues,
-		channels: deps.Channels,
-		notes:    deps.Notes,
-		agents:   deps.Agents,
-		setting:  deps.Setting,
-		plugins:  deps.Plugins,
+		issues:      deps.Issues,
+		channels:    deps.Channels,
+		notes:       deps.Notes,
+		agents:      deps.Agents,
+		setting:     deps.Setting,
+		browser:     deps.Browser,
+		computer:    deps.Computer,
+		artifactDir: deps.ArtifactDir,
+		plugins:     deps.Plugins,
 	}
 	svc.Info = oarmcp.NewServerInfo("vibevalley", ver)
 	svc.SkillCatalog = buildEmbeddedMcpSkillCatalog()
 	svc.initGateway()
 	return svc
-}
-
-func buildEmbeddedMcpSkillCatalog() *oarmcp.SkillCatalog {
-	catalog := oarmcp.NewSkillCatalog()
-	type catalogSource struct {
-		prefix    string
-		namespace string
-	}
-	for _, src := range []catalogSource{
-		{prefix: "note/types", namespace: "note"},
-		{prefix: "agent/skills", namespace: "agent"},
-		{prefix: "orchestrator/skills", namespace: "orchestrator"},
-	} {
-		raw, err := assets.ListSkills(src.prefix)
-		if err != nil || len(raw) == 0 {
-			continue
-		}
-		entries := make([]oarmcp.EmbeddedSkillEntry, 0, len(raw))
-		trimHead := src.prefix + "/"
-		for _, item := range raw {
-			rel := strings.TrimPrefix(item.Path, trimHead)
-			if rel == "" || rel == item.Path {
-				continue
-			}
-			entries = append(entries, oarmcp.EmbeddedSkillEntry{
-				Path:    rel,
-				Content: item.Content,
-			})
-		}
-		if len(entries) > 0 {
-			catalog.Merge(oarmcp.FromEmbeddedEntries(src.namespace, entries))
-		}
-	}
-	return catalog
 }
 
 // Capabilities declares tools, resources, and SEP-2640 skills support.

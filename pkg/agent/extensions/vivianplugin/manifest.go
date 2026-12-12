@@ -29,14 +29,18 @@ import (
 type Capability string
 
 const (
-	CapTools    Capability = "tools"
-	CapHooks    Capability = "hooks"
-	CapCommands Capability = "commands"
-	CapSections Capability = "sections"
-	CapKV       Capability = "kv"
-	CapUI       Capability = "ui"
-	CapFSRead   Capability = "fs:read"
-	CapFSWrite  Capability = "fs:write"
+	CapTools           Capability = "tools"
+	CapHooks           Capability = "hooks"
+	CapCommands        Capability = "commands"
+	CapSections        Capability = "sections"
+	CapKV              Capability = "kv"
+	CapUI              Capability = "ui"
+	CapFSRead          Capability = "fs:read"
+	CapFSWrite         Capability = "fs:write"
+	CapBrowserRead     Capability = "browser:read"
+	CapBrowserAct      Capability = "browser:act"
+	CapComputerObserve Capability = "computer:observe"
+	CapComputerAct     Capability = "computer:act"
 )
 
 // DefaultSafeCapabilities is the minimal capability set granted to single-file
@@ -60,6 +64,10 @@ var AllCapabilities = []Capability{
 	CapUI,
 	CapFSRead,
 	CapFSWrite,
+	CapBrowserRead,
+	CapBrowserAct,
+	CapComputerObserve,
+	CapComputerAct,
 }
 
 // ParseCapability validates raw as a known Capability.

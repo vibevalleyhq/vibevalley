@@ -321,6 +321,8 @@ func (p *Plugin) buildVivianAPI(host HostConfig, kv KVStore) (moejs.Value, error
 	b.SetObject("kv", buildKVObject(p.sb, p.manifest.Name, kv, p.caps[CapKV]))
 	b.SetObject("ui", buildUIObject(p.sb, host.UI, p.caps[CapUI]))
 	b.SetObject("log", buildLogObject(p.sb, p.manifest.Name, host.Logger))
+	b.SetObject("browser", buildBrowserObject(p.sb, host.Browser, p.caps[CapBrowserRead], p.caps[CapBrowserAct]))
+	b.SetObject("computer", buildComputerObject(p.sb, host.Computer, p.caps[CapComputerObserve], p.caps[CapComputerAct]))
 
 	b.SetFunc("registerTool", func(_ *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
 		if !p.caps[CapTools] {

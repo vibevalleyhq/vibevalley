@@ -13,6 +13,8 @@ import (
 	"sync"
 
 	"vibevalley.dev/vibevalley/pkg/agent/core"
+	"vibevalley.dev/vibevalley/pkg/browser"
+	"vibevalley.dev/vibevalley/pkg/computer"
 	"vibevalley.dev/vibevalley/pkg/js"
 )
 
@@ -92,6 +94,10 @@ type HostConfig struct {
 	Limits js.Limits
 	// Logger receives plugin log lines. Nil falls back to slog.Default().
 	Logger *slog.Logger
+	// Browser optionally supplies the pure-Go CDP Browser Use engine for vivian.browser bindings.
+	Browser *browser.Engine
+	// Computer optionally supplies the pure-Go desktop Computer Use engine for vivian.computer bindings.
+	Computer *computer.Engine
 }
 
 func (c HostConfig) effectiveCaps(requested []Capability) map[Capability]bool {
