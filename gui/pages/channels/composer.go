@@ -23,6 +23,15 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 	pg.extraMu.Lock()
 	composerPanelSig := getChannelUXLocked(ex).rightPanelOpenSig
 	pg.extraMu.Unlock()
+	ready := func(tl TimelineSnapshot) bool {
+		// An unavailable orchestrator still permits messages between people.
+		if s.Bridge == nil || tl.ActiveID == "" || tl.ActiveCh == nil || tl.ActiveCh.Id != tl.ActiveID || tl.ActiveCh.Archived != nil {
+			return false
+		}
+		pg.extraMu.Lock()
+		defer pg.extraMu.Unlock()
+		return !ex.sending && !ex.uploading
+	}
 
 	myui.Column().
 		Label("channel-composer").
@@ -116,7 +125,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 						if tl.PendingNote != "" || tl.PendingAttach != "" {
 							myui.Row().Style(style.Padding(8, 12, 0, 12), style.Gap(6), style.Align(style.Center)).Children(func() {
 								if tl.PendingNote != "" {
-									design.TagWithIcon("notes", "NoteCard: "+tl.PendingNote, design.TagToneInfo, p)
+									design.TagWithIcon("notes", tl.PendingNote, design.TagToneInfo, p)
 									design.IconButton("close", locales.ChannelsRemoveNotecard(), false, p).OnClick(func() {
 										pg.SetPendingChannelNoteCard(s, "")
 									})
@@ -194,14 +203,10 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 							return
 						}
 						tl := pg.snapshotChannelTimeline(s)
-						targetCh := tl.ActiveID
-						if targetCh == "" {
-							targetCh = "general"
+						if !ready(tl) {
+							return
 						}
-						pg.extraMu.Lock()
-						noteCard := ex.pendingNoteCardID
-						pg.extraMu.Unlock()
-						pg.SendChannelMessage(s, targetCh, pg.ChannelDraft.Get(), noteCard)
+						pg.SendChannelMessage(s, tl.ActiveID, pg.ChannelDraft.Get(), tl.PendingNote)
 					}
 
 					myui.Box().Style(style.Width(style.Percent(100)), style.Padding(10, 12, 4, 12)).Children(func() {
@@ -209,6 +214,9 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 						inp.Lines(1, 6)
 						inp.Label("channel-composer-input")
 						inp.OnPaste(func(pastedText string) bool {
+							if !ready(pg.snapshotChannelTimeline(s)) {
+								return false
+							}
 							imgs := platform.ClipboardReadPastedImages(pastedText)
 							if len(imgs) == 0 {
 								return false
@@ -224,15 +232,8 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 							if caret < 0 || caret > len(draft) {
 								caret = len(draft)
 							}
-							tl := pg.snapshotChannelTimeline(s)
 							pg.extraMu.Lock()
 							ex.composerCaret = caret
-							if ex.draftByChannel == nil {
-								ex.draftByChannel = make(map[string]string)
-							}
-							if tl.ActiveID != "" {
-								ex.draftByChannel[tl.ActiveID] = draft
-							}
 							if ex.autocompleteDismissed != "" && ex.autocompleteDismissed != draft {
 								ex.autocompleteDismissed = ""
 							}
@@ -358,7 +359,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 							})
 						})
 
-						// Right: Mic (record) + Paperclip (attach) + Compare/NoteCard (diff ±) + Smiley (react) + 28x28 Send/Stop
+						// Right: dictation, file, emoji and send/stop.
 						myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 							myui.Dynamic(func() {
 								s.TrackRev()
@@ -372,7 +373,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 									}
 									s.Bump()
 								})
-								design.IconButton("attach", locales.ChannelsAttachFile(), tl.PendingAttach != "", p).Label("channel-attach-upload").OnClick(func() {
+								design.IconButton("attach", locales.ChannelsAttachFile(), tl.PendingAttach != "", p).Label("channel-attach-upload").Disabled(!ready(tl)).OnClick(func() {
 									if tl.PendingAttach == "" {
 										if s.PickFilesAsync(locales.ChannelsAttachFile2(), false, func(paths []string) {
 											if len(paths) == 0 {
@@ -380,12 +381,12 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 											}
 											if raw, err := os.ReadFile(paths[0]); err == nil {
 												mimeType := http.DetectContentType(raw)
-												_ = pg.UploadChannelAttachment(s, filepath.Base(paths[0]), mimeType, raw)
+												_ = pg.uploadChannelAttachmentFor(s, tl.ActiveID, filepath.Base(paths[0]), mimeType, raw)
 											}
 										}) {
 											return
 										}
-										_ = pg.UploadChannelAttachment(s, "channel-note.md", "text/markdown", []byte("# Channel Attachment\n"))
+										s.NotifyError(locales.ChannelPickerUnavailable(), nil)
 									} else {
 										pg.extraMu.Lock()
 										ex.pendingAttachment = ""
@@ -393,13 +394,6 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 										ex.pendingAttachImg = nil
 										pg.extraMu.Unlock()
 										s.Bump()
-									}
-								})
-								design.IconButton("diff", locales.ChannelsAttachCompareNoteCard(), tl.PendingNote != "", p).Label("channel-composer-card").OnClick(func() {
-									if tl.PendingNote == "" {
-										pg.SetPendingChannelNoteCard(s, "note-spec-1")
-									} else {
-										pg.SetPendingChannelNoteCard(s, "")
 									}
 								})
 							})
@@ -414,9 +408,11 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 							myui.Dynamic(func() {
 								s.TrackRev()
 								tl := pg.snapshotChannelTimeline(s)
-								canSend := (pg.ChannelDraft != nil && strings.TrimSpace(pg.ChannelDraft.Get()) != "") || tl.PendingNote != "" || tl.PendingAttach != ""
+								hasDraft := (pg.ChannelDraft != nil && strings.TrimSpace(pg.ChannelDraft.Get()) != "") || tl.PendingNote != "" || tl.PendingAttach != ""
+								available := ready(tl)
+								canSend := available && hasDraft
 								workingSessID := ""
-								if !tl.Unavailable && tl.ActiveCh != nil && !canSend {
+								if available && !tl.Unavailable && !hasDraft {
 									if ss := s.Bridge.Sessions(); ss != nil {
 										for _, sess := range FilterSessionsForChannel(ss.Sessions, tl.ActiveCh.Id) {
 											if sess.Phase.Tag == protocol.PhaseKindWorking {
@@ -462,6 +458,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 									}
 									myui.ButtonBase().
 										Label("Send").
+										Disabled(!canSend).
 										Tooltip(locales.ChannelsSend()).
 										Style(
 											style.Width(28),

@@ -222,13 +222,14 @@ func renderChatFeedEmptyState(p design.Palette, s *shell.Shell, pg *Page, repo *
 		repoName = repo.Name
 		branch = repo.Branch
 	}
+	starters := BuildContextStarterPrompts(repo, issues, zh)
 	chat.WelcomePrompts(p, chat.WelcomePromptsProps{
 		RepoName:     repoName,
 		Branch:       branch,
 		RuntimeLabel: activeRuntime,
-		StarterCards: BuildContextStarterPrompts(repo, issues, zh),
+		StarterCards: starters[:min(2, len(starters))],
 		OnPickCard: func(prompt string) {
-			pg.ChatDraft.Set(prompt)
+			pg.appendDraft(prompt)
 			pg.bumpDomains(s, DomainComposer)
 		},
 		RenderExtra: func() {
@@ -466,14 +467,14 @@ func renderChatAssistantMessage(
 				OnLinkPress: func(linkEv rich.VvLinkPressEvent) {
 					pg.handleMarkdownLink(s, repo, linkEv.URL)
 				},
-				OnIssuePress: func(_ rich.VvIssuePressEvent) {
+				OnIssuePress: func(ev rich.VvIssuePressEvent) {
 					if s != nil {
-						s.Navigate(string(shell.RouteBoard))
+						s.OpenIssueNumber(ev.Number)
 					}
 				},
-				OnNotePress: func(_ rich.VvNotePressEvent) {
+				OnNotePress: func(ev rich.VvNotePressEvent) {
 					if s != nil {
-						s.Navigate(string(shell.RouteNotes))
+						s.OpenTarget(shell.RouteNotes, ev.ID)
 					}
 				},
 			})

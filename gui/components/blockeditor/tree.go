@@ -227,7 +227,7 @@ func renderBlockNode(p design.Palette, ctx *DocContext, blk protocol.DocBlock, d
 				childAttrs = append(childAttrs, style.MarginLeft(6), style.PaddingLeft(16), style.BorderWidth(0, 0, 0, 1), style.BorderColor(p.Line))
 			}
 			myui.Box().
-				Label("block-children-"+blk.ID).
+				Label("block-children-" + blk.ID).
 				Style(childAttrs...).
 				Children(func() {
 					RenderBlockList(p, ctx, *blk.Children, depth+1, "")
@@ -430,7 +430,7 @@ func renderBlockGutter(
 	}
 
 	myui.Row().
-		Label("block-gutter-"+bid).
+		Label("block-gutter-" + bid).
 		KeepFocus().
 		Style(attrs...).
 		Children(func() {
@@ -578,7 +578,7 @@ func renderBlockActionMenu(p design.Palette, ctx *DocContext, blk protocol.DocBl
 				})
 			}
 			if ctx.OnSendBlockToAgent != nil {
-				menuRow("notes-block-send-agent-"+bid, "Send to Agent", false, func() {
+				menuRow("notes-block-send-agent-"+bid, locales.ProjectBring(), false, func() {
 					ctx.OnSendBlockToAgent(bid)
 				})
 			}

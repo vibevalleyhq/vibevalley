@@ -10,6 +10,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	mymobile "github.com/egoist/mygo/ui/mobile"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 // TabSpec describes one destination tab in the mobile bottom navigation bar.
@@ -22,8 +23,9 @@ type TabSpec struct {
 
 var (
 	topBarBase = style.Of(
+		style.Direction(style.Horizontal),
 		style.Width(style.Fill),
-		style.Height(48),
+		style.Height(52),
 		style.PaddingX(12),
 		style.Gap(8),
 		style.Align(style.Center),
@@ -35,7 +37,7 @@ var (
 		style.Width(style.Fill),
 		style.Padding(12),
 		style.Gap(8),
-		style.Radius(12),
+		style.Radius(design.DefaultRadii.LG),
 		style.BorderWidth(1),
 	)
 	tapCardBase = style.Of(
@@ -43,7 +45,7 @@ var (
 		style.Width(style.Fill),
 		style.Padding(12),
 		style.Gap(6),
-		style.Radius(12),
+		style.Radius(design.DefaultRadii.LG),
 		style.BorderWidth(1),
 	)
 	emptyStateBase = style.Of(
@@ -66,19 +68,13 @@ func TopBar(title string, leading, trailing func(), p design.Palette) myui.Eleme
 			style.BorderColor(p.Line),
 		).
 		Children(func() {
-			myui.Row().Style(style.Align(style.Center), style.Gap(6), style.MinWidth(44)).Children(func() {
+			myui.Row().Style(style.Align(style.Center), style.Gap(6), style.MinWidth(48), style.Justify(style.Center), style.NoShrink(true)).Children(func() {
 				if leading != nil {
 					leading()
 				}
 			})
-			myui.Text(title).Style(
-				style.Font(design.DefaultTypography.Sans),
-				style.FontSize(16),
-				style.FontWeight(design.FontWeightMedium),
-				style.TextColor(p.Ink),
-				style.SingleLine(true),
-			)
-			myui.Row().Style(style.Align(style.Center), style.Justify(style.End), style.Gap(6), style.MinWidth(44)).Children(func() {
+			design.Ellipsis(title, design.RoleHeading, p, style.MinWidth(0), style.FontSize(16))
+			myui.Row().Style(style.Align(style.Center), style.Justify(style.End), style.Gap(6), style.MinWidth(48), style.NoShrink(true)).Children(func() {
 				if trailing != nil {
 					trailing()
 				}
@@ -142,7 +138,7 @@ func Card(label string, p design.Palette, children func()) myui.Element {
 // TapCard renders a touch-interactive rounded Paper surface card; chain .OnClick(fn) to handle taps.
 func TapCard(label string, p design.Palette, children func()) myui.Element {
 	return myui.ButtonBase().
-		Label(label).
+		Key(label).
 		BaseStyle(
 			tapCardBase,
 			style.Background(p.Elevated),
@@ -155,7 +151,7 @@ func TapCard(label string, p design.Palette, children func()) myui.Element {
 // EmptyState renders a centered Paper empty-state placeholder for mobile screens.
 func EmptyState(icon, message string, p design.Palette) myui.Element {
 	return myui.Column().
-		Label("mobile-empty-"+icon).
+		Label("mobile-empty-" + icon).
 		BaseStyle(emptyStateBase).
 		Children(func() {
 			design.Icon(icon, 28, p.Muted)
@@ -166,4 +162,42 @@ func EmptyState(icon, message string, p design.Palette) myui.Element {
 				style.TextColor(p.Muted),
 			)
 		})
+}
+
+// Mobile controls share desktop tokens with an enlarged touch target.
+func ActionButton(label string, tone design.ButtonVariant, p design.Palette) myui.Element {
+	return design.ActionButton(label, tone, p).Label(label).Style(style.MinWidth(48), style.Height(48))
+}
+func Choice(label string, active bool, p design.Palette) myui.Element {
+	return design.Button(label, design.ButtonOptions{Tone: design.ButtonGhost, Active: active}, p).Label(label).Style(style.MinWidth(48), style.Height(48))
+}
+func IconButton(name, label string, active bool, p design.Palette) myui.Element {
+	return design.IconButton(name, label, active, p).Label(label).Style(style.Width(48), style.Height(48))
+}
+func TextField(v *myui.Signal[string], placeholder string, p design.Palette) *myui.TextInputElement {
+	input := design.TextField(v, placeholder, p)
+	input.Label(placeholder).Style(style.MinWidth(0), style.Height(48))
+	return input
+}
+
+// AsyncContent keeps empty, pending and failed reads distinct. Retry only refetches reads.
+func AsyncContent[T any](p design.Palette, data *myui.Async[T], render func(T)) {
+	myui.Errored(func(_ error, reset func()) {
+		myui.Column().Style(style.Padding(12), style.Gap(8)).Children(func() {
+			design.Text(locales.MobileActionFailed(), design.RoleBody, p)
+			ActionButton(locales.ChatRetry(), design.ButtonSecondary, p).OnClick(reset)
+		})
+	}, func() {
+		myui.Loading(func() { design.Text(locales.MobileLoading(), design.RoleMuted, p, style.Padding(12)) }, func() {
+			myui.Dynamic(func() { render(data.Get()) })
+		})
+	})
+}
+
+func Notice(status *myui.Signal[string], p design.Palette) {
+	myui.Dynamic(func() {
+		if message := status.Get(); message != "" {
+			design.Text(message, design.RoleBody, p, style.PaddingX(12), style.PaddingY(6))
+		}
+	})
 }

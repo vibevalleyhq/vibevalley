@@ -48,7 +48,9 @@ func renderAgentQuickDetailCard(s *shell.Shell, p design.Palette, st *Page, ag p
 				})
 				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 					design.ActionButtonWithIcon("chat", locales.AgentsChat(), design.ButtonSecondary, p).OnClick(func() {
-						openAgentDirectChannel(s, st, ag.Id)
+						if st.OnOpenChat != nil {
+							st.OnOpenChat(s, ag.Id)
+						}
 					})
 					design.ActionButtonWithIcon("refresh", locales.AgentsRefreshRuntime(), design.ButtonSecondary, p).OnClick(func() {
 						var callErr error
@@ -127,20 +129,6 @@ func renderAgentQuickDetailCard(s *shell.Shell, p design.Palette, st *Page, ag p
 		})
 }
 
-func openAgentDirectChannel(s *shell.Shell, st *Page, agentID string) {
-	if agentID == "" {
-		agentID = "orchestrator"
-	}
-	if chID, err := shell.CallRPC[string](context.Background(), s, protocol.EndpointChannelDirectCreate, protocol.ChannelDirectCreateInput{Agent: agentID}); err == nil && strings.TrimSpace(chID) != "" {
-		if st.OnSelectChannel != nil {
-			st.OnSelectChannel(strings.TrimSpace(chID))
-		}
-		s.Navigate("/channels/" + strings.TrimSpace(chID))
-		return
-	}
-	s.Navigate("/channels")
-}
-
 func renderAgentSessionAndIssueOps(s *shell.Shell, p design.Palette, st *Page, ag protocol.Agent) {
 	st.mu.Lock()
 	sessID := st.activeSessionByAgent[ag.Id]
@@ -205,7 +193,7 @@ func renderAgentSessionAndIssueOps(s *shell.Shell, p design.Palette, st *Page, a
 				design.ActionButtonWithIcon("clock", design.PickLocale(zh, "查看轨迹", "Open Trajectory"), design.ButtonSecondary, p).
 					Label("agent-open-trajectory").
 					OnClick(func() {
-						s.Navigate("/sessions/" + sessID)
+						s.OpenTarget(shell.RouteSessions, sessID)
 					})
 			}
 

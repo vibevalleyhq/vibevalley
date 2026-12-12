@@ -121,6 +121,10 @@ func TestSetupUXConnectorPendingReasonProgressiveAndOptimisticClear(t *testing.T
 		t.Fatalf("click connector-clear-outbox-weixin: %v", err)
 	}
 	tester.Frame()
+	if err := tester.Click("确认清理"); err != nil {
+		t.Fatalf("confirm clear: %v", err)
+	}
+	tester.Frame()
 	if got := pg.effectiveConnectorPending(sh, "weixin", 15); got != 0 {
 		t.Fatalf("expected optimistic effective pending=0 after clear, got %d", got)
 	}

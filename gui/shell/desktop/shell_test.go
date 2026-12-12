@@ -44,7 +44,7 @@ func TestShellOpeningToWorkbenchNavigationAndShortcuts(t *testing.T) {
 		t.Fatalf("expected OpeningVisible=false once bridge is ready")
 	}
 
-	if err := tester.Click("Notes"); err != nil {
+	if err := tester.Click(locales.WebBasePlaceContentLabel()); err != nil {
 		t.Fatalf("click Notes rail button: %v", err)
 	}
 	if sh.Route != shell.RouteNotes {
@@ -180,17 +180,17 @@ func TestPapertrailsDefaultLightShellAndRailNavigation(t *testing.T) {
 		wantRoute shell.RouteID
 		wantSub   string
 	}{
-		{click: "Channels", wantRoute: shell.RouteChannels},
-		{click: "Board", wantRoute: shell.RouteBoard},
-		{click: "Projects", wantRoute: shell.RouteProjects},
-		{click: "Video", wantRoute: shell.RouteVideo},
-		{click: "Notes", wantRoute: shell.RouteNotes},
-		{click: "Farm", wantRoute: shell.RouteFarm},
-		{click: "Runtimes", wantRoute: shell.RouteRuntimes},
-		{click: "Teammates", wantRoute: shell.RouteAgents},
-		{click: "Story", wantRoute: shell.RouteStory},
-		{click: "Settings", wantRoute: shell.RouteSettings},
-		{click: "Dashboard", wantRoute: shell.RouteDashboard},
+		{click: locales.WebBasePlaceChatLabel(), wantRoute: shell.RouteChannels},
+		{click: locales.WebBasePlaceIssuesLabel(), wantRoute: shell.RouteBoard},
+		{click: locales.WebBasePlaceWorkspaceName(), wantRoute: shell.RouteProjects},
+		{click: locales.WebBasePlaceVideoLabel(), wantRoute: shell.RouteVideo},
+		{click: locales.WebBasePlaceContentLabel(), wantRoute: shell.RouteNotes},
+		{click: locales.WebBasePlaceFarmLabel(), wantRoute: shell.RouteFarm},
+		{click: locales.RuntimesRuntimes(), wantRoute: shell.RouteRuntimes},
+		{click: locales.WebBasePlaceTeamLabel(), wantRoute: shell.RouteAgents},
+		{click: locales.InboxInbox(), wantRoute: shell.RouteInbox},
+		{click: locales.WebBasePlaceSettingsLabel(), wantRoute: shell.RouteSettings},
+		{click: locales.WebBasePlaceDashboardLabel(), wantRoute: shell.RouteDashboard},
 	} {
 		if err := tester.Click(tc.click); err != nil {
 			t.Fatalf("click %q rail button: %v", tc.click, err)

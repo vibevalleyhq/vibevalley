@@ -47,8 +47,11 @@ func (pg *Page) SendIssueChatMessage(s *shell.Shell, channelID, text string) err
 	ex := pg.ensureExtra()
 	pg.extraMu.Lock()
 	ps := ensureBoardParityLocked(ex)
+	if ps.chatSending {
+		pg.extraMu.Unlock()
+		return nil
+	}
 	ps.chatSending = true
-	ps.chatDraft.Set("")
 	pg.extraMu.Unlock()
 	ex.bumpModalMeta(s)
 
@@ -60,15 +63,21 @@ func (pg *Page) SendIssueChatMessage(s *shell.Shell, channelID, text string) err
 	ps = ensureBoardParityLocked(ex)
 	ps.chatSending = false
 	if err == nil {
+		if strings.TrimSpace(ps.chatDraft.Peek()) == text {
+			ps.chatDraft.Set("")
+		}
 		ps.chatMessages[channelID] = append(ps.chatMessages[channelID], protocol.ChatMessage{
 			Id:      protocol.MessageId("local-" + channelID),
 			Channel: channelID,
-			Name:    "You",
+			Name:    locales.CommonYou(),
 			Text:    text,
 			At:      time.Now().UnixMilli(),
 		})
 	}
 	pg.extraMu.Unlock()
+	if err != nil {
+		s.NotifyError(locales.MobileMessageFailed(), err)
+	}
 	ex.bumpModalMeta(s)
 	return err
 }
@@ -135,7 +144,7 @@ func (pg *Page) renderIssueChatDrawer(s *shell.Shell, p design.Palette, ex *boar
 							who = m.From
 						}
 						if strings.TrimSpace(who) == "" {
-							who = "Orchestrator"
+							who = locales.AgentsOrchestrator()
 						}
 						myui.Column().Label("issue-chat-msg-"+string(m.Id)).Style(
 							style.Width(style.Percent(100)), style.Padding(8, 10, 8, 10), style.Gap(4),

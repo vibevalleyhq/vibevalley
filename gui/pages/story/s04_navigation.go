@@ -316,7 +316,7 @@ func stories04Navigation() []StorySpec {
 						st.Open.Set(!st.Open.Get())
 						k.NotifyLayers()
 					})
-				widgets.CommandPaletteWithLabels(p, k.LayerStack, st, items, widgets.CommandPaletteLabels{
+				widgets.CommandPaletteWithLabels(p, k.LayerStack, st, func() []widgets.CommandItem { return items }, widgets.CommandPaletteLabels{
 					Placeholder: "Search commands...",
 					EmptyText:   "No matches",
 					ClearLabel:  "Close",

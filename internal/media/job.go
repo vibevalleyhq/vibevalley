@@ -290,7 +290,7 @@ func (m *Media) changeWithEffects(ctx context.Context, id string, before []Phase
 		out := protocol.MediaJobMutateDecision{
 			Updated:            &updated,
 			NeedsCapacityCheck: checkCap,
-			ReleaseInputPins:   releasePins,
+			ReleaseInputPins:   releasePins || (!wasReady && r.Phase == PhaseCanceled && r.Cleanup != nil && *r.Cleanup == protocol.MediaCleanupDone),
 		}
 		if !wasReady && r.Phase == PhaseReady {
 			out.GeneratedLibrary = r.generatedLibraryEntry()
@@ -879,7 +879,7 @@ func (m *Media) fetchPublicBytesOnce(
 	resp, err := m.download.Fetch(reqCtx, HTTPRequest{
 		Method:  "GET",
 		URL:     rawURL,
-		Headers: [][2]string{{"accept", joinStrings(allowedMimes, ", ")}},
+		Headers: [][2]string{{"accept", strings.Join(allowedMimes, ", ")}},
 		Timeout: timeout,
 	})
 	if err != nil {
@@ -1085,20 +1085,21 @@ func (m *Media) Cancel(ctx context.Context, id string) (protocol.MediaJob, *prot
 		return protocol.MediaJob{}, err
 	}
 	if IsActive(r.Phase) {
-		unsent := r.Ask.Kind == "understanding" && (r.Phase == PhaseAuthorized || r.Phase == PhaseQueued)
-		if _, err := m.changeWithEffects(ctx, id, []Phase{r.Phase}, unsent, func(rec *Record) {
-			rec.Phase = PhaseCanceled
-			rec.Problem = mediaMessage("canceled")
-			if unsent {
+		var wasQueued bool
+		if _, err := m.changeWithEffects(ctx, id, ActivePhases, false, func(rec *Record) {
+			wasQueued = rec.Phase == PhaseQueued
+			if rec.Ask.Kind == "understanding" && (rec.Phase == PhaseAuthorized || rec.Phase == PhaseQueued) {
 				done := protocol.MediaCleanupDone
 				rec.Cleanup = &done
 			}
+			rec.Phase = PhaseCanceled
+			rec.Problem = mediaMessage("canceled")
 		}); err != nil {
 			return protocol.MediaJob{}, err
 		}
 		m.held.forget(id)
 		m.stopRun(id)
-		if r.Phase == PhaseQueued {
+		if wasQueued {
 			m.closeSpeechStream(id)
 		}
 		m.schedule(ctx)
@@ -1195,7 +1196,7 @@ func (m *Media) Release(ctx context.Context, id string) (protocol.MediaJob, *pro
 		if r.PreviewInput != nil {
 			_ = m.host.DeleteInput(ctx, *r.PreviewInput)
 		}
-		if _, err := m.changeWithEffects(ctx, id, []Phase{r.Phase}, true, func(rec *Record) {
+		if _, err := m.changeWithEffects(ctx, id, EndedPhases, true, func(rec *Record) {
 			rec.Released = true
 			rec.Attachment = nil
 			rec.ResultInput = nil
@@ -1206,16 +1207,4 @@ func (m *Media) Release(ctx context.Context, id string) (protocol.MediaJob, *pro
 		}
 	}
 	return m.Get(ctx, id)
-}
-
-func joinStrings(xs []string, sep string) string {
-	if len(xs) == 0 {
-		return ""
-	}
-	var out strings.Builder
-	out.WriteString(xs[0])
-	for _, s := range xs[1:] {
-		out.WriteString(sep + s)
-	}
-	return out.String()
 }

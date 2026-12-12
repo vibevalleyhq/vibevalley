@@ -95,7 +95,16 @@ func (pg *Page) snapshotSessions(s *shell.Shell) sessionsSnapshot {
 			break
 		}
 	}
-	if selected == nil && len(sessions) > 0 {
+	if selected == nil && s.SubRoute != "" {
+		for i := range allSessions {
+			if string(allSessions[i].Id) == selID {
+				selected = &allSessions[i]
+				sessions = append([]protocol.SessionView{*selected}, sessions...)
+				break
+			}
+		}
+	}
+	if selected == nil && len(sessions) > 0 && s.SubRoute == "" {
 		selected = &sessions[0]
 		selID = string(selected.Id)
 	}

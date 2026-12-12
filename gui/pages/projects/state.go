@@ -168,37 +168,38 @@ type Page struct {
 	HasConfiguredProvider  func(s *shell.Shell) bool
 	RenderNoProviderBanner func(s *shell.Shell, p design.Palette)
 
-	rev                                                                       *myui.Signal[uint64]
-	domains                                                                   *DomainSignals
-	mountOpenSig                                                              *myui.Signal[bool]
-	MountPathInput                                                            *myui.Signal[string]
-	NewProjectNameInput                                                       *myui.Signal[string]
-	CommitMsg                                                                 *myui.Signal[string]
-	NewBranchInput                                                            *myui.Signal[string]
-	ChatDraft                                                                 *myui.Signal[string]
-	InteractionReplyInput                                                     *myui.Signal[string]
-	PlanRevisionInput                                                         *myui.Signal[string]
-	SwarmBoardQuery                                                           *myui.Signal[string]
-	ModelSearch                                                               *myui.Signal[string]
-	FileFilter                                                                *myui.Signal[string]
-	SelectedFileID                                                            *myui.Signal[string]
-	SidebarVisible                                                            bool
-	RightPaneOpen                                                             bool
-	ActiveRightTab                                                            RightHubTab
-	MountFormOpen                                                             bool
-	SessionMenuOpenID                                                         string
-	Repos                                                                     []*RepoEntry
-	ActiveRepoID                                                              string
-	ExpandedRepos                                                             map[string]bool
-	ExpandedTreeDirs                                                          map[string]bool
-	OpenFiles                                                                 []RightOpenFile
-	ActiveOpenFile                                                            string
-	imagePreviewCache                                                         map[string]*rightImageCacheEntry
-	imageZoom                                                                 map[string]float32
-	RightTerminals                                                            []RightTerminalTab
-	ActiveRightTermID                                                         string
-	NextTabSeq                                                                int
-	NextSessionSeq                                                            int
+	rev                   *myui.Signal[uint64]
+	domains               *DomainSignals
+	mountOpenSig          *myui.Signal[bool]
+	MountPathInput        *myui.Signal[string]
+	NewProjectNameInput   *myui.Signal[string]
+	CommitMsg             *myui.Signal[string]
+	NewBranchInput        *myui.Signal[string]
+	transfer              *myui.Signal[draftTransfer]
+	ChatDraft             *myui.Signal[string]
+	InteractionReplyInput *myui.Signal[string]
+	PlanRevisionInput     *myui.Signal[string]
+	SwarmBoardQuery       *myui.Signal[string]
+	ModelSearch           *myui.Signal[string]
+	FileFilter            *myui.Signal[string]
+	SelectedFileID        *myui.Signal[string]
+	SidebarVisible        bool
+	RightPaneOpen         bool
+	ActiveRightTab        RightHubTab
+	MountFormOpen         bool
+	SessionMenuOpenID     string
+	Repos                 []*RepoEntry
+	ActiveRepoID          string
+	ExpandedRepos         map[string]bool
+	ExpandedTreeDirs      map[string]bool
+	OpenFiles             []RightOpenFile
+	ActiveOpenFile        string
+	imagePreviewCache     map[string]*rightImageCacheEntry
+	imageZoom             map[string]float32
+	RightTerminals        []RightTerminalTab
+	ActiveRightTermID     string
+	NextTabSeq            int
+
 	DiffMode                                                                  widgets.DiffMode
 	SelectedDiffPath                                                          string
 	SelectedDiffStaged                                                        bool
@@ -321,6 +322,7 @@ func New() *Page {
 		CommitMsg:             myui.NewSignal(""),
 		NewBranchInput:        myui.NewSignal(""),
 		ChatDraft:             myui.NewSignal(""),
+		transfer:              myui.NewSignal(draftTransfer{}),
 		InteractionReplyInput: myui.NewSignal(""),
 		PlanRevisionInput:     myui.NewSignal(""),
 		SwarmBoardQuery:       myui.NewSignal(""),
@@ -328,7 +330,7 @@ func New() *Page {
 		FileFilter:            myui.NewSignal(""),
 		SelectedFileID:        myui.NewSignal(""),
 		SidebarVisible:        true,
-		RightPaneOpen:         true,
+		RightPaneOpen:         false,
 		SidebarWidth:          myui.NewSignal[float32](256),
 		RightPaneWidth:        myui.NewSignal[float32](376),
 		ChangesListWidth:      myui.NewSignal[float32](240),
@@ -340,7 +342,7 @@ func New() *Page {
 		ExpandedRepos:         make(map[string]bool),
 		ExpandedTreeDirs:      make(map[string]bool),
 		NextTabSeq:            1,
-		NextSessionSeq:        1,
+
 		DiffMode:              widgets.DiffUnified,
 		PTYs:                  make(map[string]*shell.PTYHandle),
 		PTYSpawning:           make(map[string]bool),

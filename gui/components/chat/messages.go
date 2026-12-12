@@ -412,7 +412,9 @@ func OptimisticUserBubbles(p design.Palette, msgs []OptimisticMessage, zh bool, 
 	for _, msg := range msgs {
 		m := msg
 		borderCol, bgCol := p.Line, p.Side
-		if m.Failed {
+		if m.Unconfirmed {
+			borderCol, bgCol = p.WarnInk, p.WarnSoft
+		} else if m.Failed {
 			borderCol, bgCol = p.Berry, p.BadSoft
 		}
 		myui.Column().
@@ -429,7 +431,14 @@ func OptimisticUserBubbles(p design.Palette, msgs []OptimisticMessage, zh bool, 
 									design.Text(m.Text, design.RoleBody, p, style.LineHeight(1.68), style.LetterSpacing(0.25))
 								}
 								myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-									if m.Failed {
+									if m.Unconfirmed {
+										design.Text(design.PickLocale(zh, "结果待确认", "Delivery unconfirmed"), design.RoleCaption, p, style.TextColor(p.WarnInk))
+										design.ActionButtonWithIcon("refresh", design.PickLocale(zh, "检查状态", "Check status"), design.ButtonSecondary, p).OnClick(func() {
+											if onRetry != nil {
+												onRetry(m)
+											}
+										})
+									} else if m.Failed {
 										design.Icon("warn", 11, p.Berry)
 										errLabel := design.PickLocale(zh, "发送失败", "Send failed")
 										if m.ErrMsg != "" {

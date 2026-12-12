@@ -301,8 +301,10 @@ func TestCronSoftDeleteUndoAutoCommitAndErrorPreservesList(t *testing.T) {
 func TestSkeletonEmptyStatesPromoteToProjectsAndBacklogBanner(t *testing.T) {
 	pg, sh, stub := newSeededChannelsHarness(t)
 	var gotPrompt, gotRepo string
-	pg.OnOpenProjectPrompt = func(_ *shell.Shell, prompt string) { gotPrompt = prompt }
-	pg.OnSelectProjectRepo = func(repo string) { gotRepo = repo }
+	pg.OnOpenProjectPrompt = func(s *shell.Shell, prompt, repo string) {
+		gotRepo, gotPrompt = repo, prompt
+		s.Navigate(string(shell.RouteProjects))
+	}
 
 	// Loading skeleton & panel empty states.
 	stub.mu.Lock()
@@ -364,6 +366,10 @@ func TestSkeletonEmptyStatesPromoteToProjectsAndBacklogBanner(t *testing.T) {
 	}
 	if err := tester.Click("channel-backlog-clear-btn"); err != nil {
 		t.Fatalf("click channel-backlog-clear-btn: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("确认清理"); err != nil {
+		t.Fatalf("confirm clear: %v", err)
 	}
 	tester.Frame()
 	assertOpsContain(t, stub.CallOps(), protocol.EndpointConnectorOutboxClear)

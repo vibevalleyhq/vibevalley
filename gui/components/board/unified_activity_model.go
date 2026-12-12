@@ -9,6 +9,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 	"vibevalley.dev/vibevalley/pkg/pinyin"
 )
 
@@ -243,13 +244,13 @@ func UnifiedDayLabel(at, now int64, loc *time.Location) string {
 	days := int(mid(n).Sub(mid(d)).Hours() / 24)
 	switch {
 	case days == 0:
-		return "Today"
+		return strings.TrimSpace(locales.BoardToday())
 	case days == 1:
-		return "Yesterday"
+		return locales.BoardYesterday()
 	case d.Year() == n.Year():
-		return d.Format("Jan 2")
+		return d.Format(locales.BoardMonthDayFormat())
 	default:
-		return d.Format("Jan 2, 2006")
+		return d.Format(locales.BoardDateFormat())
 	}
 }
 
@@ -262,18 +263,18 @@ func UnifiedShortMoment(at, now int64, loc *time.Location) string {
 	diff := now - at
 	switch {
 	case diff < 60_000:
-		return "just now"
+		return locales.DashboardJustNow()
 	case diff < 3_600_000:
-		return fmt.Sprintf("%dm", diff/60_000)
+		return locales.DashboardDmAgo(int(diff / 60_000))
 	}
 	d, n := time.UnixMilli(at).In(l), time.UnixMilli(now).In(l)
 	if d.Year() == n.Year() && d.YearDay() == n.YearDay() {
 		return d.Format("15:04")
 	}
 	if d.Year() == n.Year() {
-		return d.Format("Jan 2")
+		return d.Format(locales.BoardMonthDayFormat())
 	}
-	return d.Format("Jan 2, 2006")
+	return d.Format(locales.BoardDateFormat())
 }
 
 // UnifiedTookText formats a duration in ms as "42s", "3m 05s" or "1h 02m".

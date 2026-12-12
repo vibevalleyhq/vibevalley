@@ -1,11 +1,11 @@
-// Package chat implements VibeValley Mobile's Channels & Coordinator conversation screen,
-// reusing internal/client/rich GPU Markdown rendering and real-time CollabSlice updates.
+// Package chat implements the mobile channel timeline and composer.
 package chat
 
 import (
 	"context"
-	"slices"
+	"errors"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -13,222 +13,261 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/device"
 	"vibevalley.dev/vibevalley/gui/shell/mobile"
+	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
-
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/locales"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
-// Screen holds retained mobile chat message list and composer state.
+type destination struct{ server, channel string }
+
+type composer struct {
+	draft, notice      *myui.Signal[string]
+	sending, uncertain *myui.Signal[bool]
+	reload             *myui.Signal[uint64]
+	sendKey, submitted string
+}
+
+// Screen retains only local input state. Mounted reads belong to one channel.
 type Screen struct {
-	messages      *myui.Signal[[]protocol.ChatMessage]
-	loadedChannel string
-	loadedSeq     int64
-	draft         *myui.Signal[string]
-	sending       *myui.Signal[bool]
-	streamCache   *rich.StreamDocEngineCache
+	drafts  map[destination]*composer
+	chooser *myui.Signal[bool]
 }
 
-// New creates a mobile Chat Screen controller.
 func New() *Screen {
-	return &Screen{
-		messages: myui.NewSignalFunc([]protocol.ChatMessage{}, func(a, b []protocol.ChatMessage) bool {
-			return len(a) == len(b) && slices.EqualFunc(a, b, func(x, y protocol.ChatMessage) bool {
-				return x.Id == y.Id && x.Revision == y.Revision && x.Text == y.Text
-			})
-		}),
-		draft:       myui.NewSignal(""),
-		sending:     myui.NewSignal(false),
-		streamCache: rich.NewStreamDocEngineCache(64),
-	}
+	return &Screen{drafts: make(map[destination]*composer), chooser: myui.NewSignal(false)}
 }
 
-// Render mounts the mobile channel selector, rich Markdown timeline, and touch composer.
+func (sc *Screen) composer(dest destination) *composer {
+	if d := sc.drafts[dest]; d != nil {
+		return d
+	}
+	d := &composer{draft: myui.NewSignal(""), notice: myui.NewSignal(""), sending: myui.NewSignal(false), uncertain: myui.NewSignal(false), reload: myui.NewSignal[uint64](0)}
+	sc.drafts[dest] = d
+	return d
+}
+
 func (sc *Screen) Render(s *shell.Shell) {
 	p := s.Store.Env.Palette
-
-	type loadKey struct {
-		channel string
-		seq     int64
-	}
-	myui.Watch(func() loadKey {
-		collabSeq := s.Store.CollabSeq.Get()
-		_ = s.Store.Rev.Get()
-		activeCh, _ := resolveActiveChannel(s, s.SelectedChannel.Get())
-		return loadKey{channel: activeCh, seq: collabSeq}
-	}, func(cur, _ loadKey) {
-		if cur.channel != "" && (sc.loadedChannel != cur.channel || sc.loadedSeq != cur.seq) {
-			sc.loadedChannel = cur.channel
-			sc.loadedSeq = cur.seq
-			sc.loadMessages(s, cur.channel)
-		}
-	})
-
-	hasMessages := myui.NewMemo(func() bool {
-		return len(sc.messages.Get()) > 0
-	})
-
-	myui.Column().
-		Label("mobile-chat-screen").
-		Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0)).
-		Children(func() {
-			myui.Dynamic(func() {
-				_ = s.Store.CollabSeq.Get()
-				_ = s.Store.Rev.Get()
-				activeCh, channels := resolveActiveChannel(s, s.SelectedChannel.Get())
-				if len(channels) == 0 {
-					return
-				}
-				myui.Row().
-					Label("mobile-channel-pills").
-					Style(
-						style.Width(style.Fill),
-						style.PaddingX(12),
-						style.PaddingY(8),
-						style.Gap(6),
-						style.Background(p.Side),
-						style.BorderWidth(1),
-						style.BorderColor(p.Line),
-						style.NoShrink(true),
-					).
-					Children(func() {
-						for i := range channels {
-							ch := channels[i]
-							variant := design.ButtonSecondary
-							if ch.Id == activeCh {
-								variant = design.ButtonPrimary
-							}
-							name := ch.Id
-							if ch.Name != nil && *ch.Name != "" {
-								name = *ch.Name
-							}
-							design.ActionButton(name, variant, p).
-								Label("mobile-channel-pill-" + ch.Id).
-								OnClick(func() {
-									s.SelectedChannel.Set(ch.Id)
-									device.HapticSelection()
-								})
-						}
-					})
-			})
-
-			design.ScrollContainer(p, func() {
-				myui.Column().
-					Label("mobile-chat-messages").
-					Style(style.Width(style.Fill), style.Padding(12), style.Gap(10)).
-					Children(func() {
-						myui.Show(hasMessages, func() {
-							myui.For(sc.messages, func(msg protocol.ChatMessage) protocol.MessageId {
-								return msg.Id
-							}, func(msg protocol.ChatMessage) {
-								shell.Card("mobile-msg-"+string(msg.Id), p, func() {
-									sender := msg.Name
-									if sender == "" {
-										sender = msg.From
-									}
-									design.Text(sender, design.RoleHeading, p, style.TextColor(p.Muted))
-									rich.RenderMarkdown(p, rich.VvMarkdownProps{
-										Source:       msg.Text,
-										Width:        320,
-										Cache:        s.Store.Env.LayoutCache,
-										Highlight:    widgets.ShikiHighlight,
-										StreamEngine: sc.streamCache.Get("mobile-msg:"+string(msg.Id), false, false),
-									})
-								})
-							})
-						}, func() {
-							shell.EmptyState("chat", locales.MobileChatPlaceholder(), p)
-						})
-					})
-			})
-
-			myui.Row().
-				Label("mobile-chat-composer").
-				Style(
-					style.Width(style.Fill),
-					style.Padding(10),
-					style.Gap(8),
-					style.Align(style.Center),
-					style.Background(p.Elevated),
-					style.BorderWidth(1),
-					style.BorderColor(p.Line),
-					style.NoShrink(true),
-				).
-				Children(func() {
-					design.TextField(sc.draft, locales.MobileChatPlaceholder(), p).
-						ReturnKey(myui.ReturnSend).
-						OnSubmit(func() {
-							sc.sendMessage(s)
-						}).
-						Label("mobile-chat-input").
-						Style(style.Grow(1))
-					design.ActionButton(locales.MobileSendAction(), design.ButtonPrimary, p).
-						Label("mobile-chat-send").
-						Disabled(sc.sending).
-						OnClick(func() {
-							sc.sendMessage(s)
-						})
-				})
-		})
-}
-
-func (sc *Screen) loadMessages(s *shell.Shell, channelID string) {
-	_ = s.Tasks.Go("mobile-chat-list", func(ctx context.Context) {
-		list, err := bridge.CallEndpoint[[]protocol.ChatMessage](ctx, s.Store.Bridge, protocol.EndpointChannelMessageList, protocol.ChannelMessageListInput{
-			Id: channelID,
-		})
-		if err != nil {
-			return
-		}
-		//ward:allow off-thread-signal dispatched onto UI loop via Store.DispatchUI
-		s.Store.DispatchUI(func() {
-			sc.messages.Set(slices.Clone(list))
-		})
-	})
-}
-
-func (sc *Screen) sendMessage(s *shell.Shell) {
-	text := strings.TrimSpace(sc.draft.Peek())
-	if text == "" || sc.sending.Peek() {
-		return
-	}
-	channelID, _ := resolveActiveChannel(s, strings.TrimSpace(s.SelectedChannel.Peek()))
-	if channelID == "" {
-		return
-	}
-	sc.draft.Set("")
-	sc.sending.Set(true)
-	_ = s.Tasks.Go("mobile-chat-send", func(ctx context.Context) {
-		_, err := s.Store.Bridge.Call(ctx, protocol.EndpointChannelMessageSend.Op(), protocol.SayRequest{
-			Id:   channelID,
-			Text: text,
-		})
-		//ward:allow off-thread-signal dispatched onto UI loop via Store.DispatchUI
-		s.Store.DispatchUI(func() {
-			sc.sending.Set(false)
-			if err != nil {
-				sc.draft.Set(text)
+	myui.Column().Label("mobile-chat-screen").Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0)).Children(func() {
+		myui.Dynamic(func() {
+			_ = s.Store.CollabSeq.Get()
+			id, channels := resolveActiveChannel(s, s.SelectedChannel.Get())
+			if len(channels) == 0 {
 				return
 			}
-			device.HapticSuccess()
-			sc.loadMessages(s, channelID)
+			title := locales.MobileChannelsHeader()
+			for _, ch := range channels {
+				if ch.Id == id {
+					title = channelTitle(ch)
+					break
+				}
+			}
+			myui.Row().Style(style.Width(style.Fill), style.PaddingX(10), style.PaddingTop(8), style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+				myui.Show(s.ChannelFromInbox, func() {
+					shell.ActionButton(locales.MobileBack(), design.ButtonGhost, p).OnClick(s.CloseChannel)
+				})
+				myui.ButtonBase().Key("mobile-channel-picker").Label(locales.MobileChannelsHeader()+" · "+title).Style(style.Direction(style.Horizontal), style.Height(48), style.Grow(1), style.MinWidth(0), style.PaddingX(12), style.Gap(8), style.Align(style.Center), style.Background(p.Selected), style.Radius(design.DefaultRadii.MD)).Children(func() {
+					design.Ellipsis(title, design.RoleHeading, p, style.Grow(1), style.MinWidth(0))
+					design.Icon("choose", 16, p.Ink)
+				}).OnClick(func() { sc.chooser.Set(true) })
+			})
+		})
+		shell.BottomSheet(sc.chooser, locales.MobileChannelsHeader(), nil, p, func() {
+			design.ScrollContainer(p, func() {
+				myui.Column().Label("mobile-channel-list").Style(style.Width(style.Fill), style.Padding(12), style.Gap(6)).Children(func() {
+					design.Text(locales.MobileChannelsHeader(), design.RoleHeading, p)
+					myui.Dynamic(func() {
+						_ = s.Store.CollabSeq.Get()
+						id, channels := resolveActiveChannel(s, s.SelectedChannel.Get())
+						for _, ch := range channels {
+							shell.Choice(channelTitle(ch), id == ch.Id, p).Key("mobile-channel-pill-" + ch.Id).OnClick(func() {
+								sc.chooser.Set(false)
+								s.SelectedChannel.Set(ch.Id)
+								device.HapticSelection()
+							})
+						}
+					})
+				})
+			})
+		})
+		// Mount a fresh read when the identity changes. NewAsync drops responses from
+		// disposed owners, including a late A response after A → B → A.
+		myui.DynamicOn(func() destination {
+			_ = s.Store.CollabSeq.Get()
+			id, _ := resolveActiveChannel(s, s.SelectedChannel.Get())
+			return destination{s.Store.Bridge.RemoteURL(), id}
+		}, func(dest destination) {
+			if dest.channel == "" {
+				shell.EmptyState("chat", locales.MobileNoChannel(), p)
+				return
+			}
+			d := sc.composer(dest)
+			d.render(s, dest, p)
 		})
 	})
+}
+
+func channelTitle(ch protocol.Channel) string {
+	if ch.Name != nil && strings.TrimSpace(*ch.Name) != "" {
+		return *ch.Name
+	}
+	return ch.Id
+}
+
+type listKey struct {
+	seq    int64
+	reload uint64
+}
+
+func messages(ctx context.Context, b *bridge.Bridge, dest destination) ([]protocol.ChatMessage, error) {
+	if dest.server != b.RemoteURL() {
+		return nil, context.Canceled
+	}
+	return bridge.CallEndpoint[[]protocol.ChatMessage](ctx, b, protocol.EndpointChannelMessageList, protocol.ChannelMessageListInput{Id: dest.channel})
+}
+
+func (d *composer) render(s *shell.Shell, dest destination, p design.Palette) {
+	data := myui.NewAsync(func() listKey { return listKey{s.Store.CollabSeq.Get(), d.reload.Get()} }, func(ctx context.Context, _ listKey) ([]protocol.ChatMessage, error) {
+		return messages(ctx, s.Store.Bridge, dest)
+	})
+	design.ScrollContainer(p, func() {
+		shell.AsyncContent(p, data, func(list []protocol.ChatMessage) {
+			if len(list) == 0 {
+				shell.EmptyState("chat", locales.MobileNoMessages(), p)
+				return
+			}
+			width := max(1, myui.Current().Size().Get().Width-50)
+			myui.Column().Label("mobile-chat-messages").Style(style.Width(style.Fill), style.Padding(12), style.Gap(10)).Children(func() {
+				for _, msg := range list {
+					if msg.Channel != "" && msg.Channel != dest.channel {
+						continue
+					}
+					shell.Card("mobile-msg-"+string(msg.Id), p, func() {
+						sender := msg.Name
+						if sender == "" {
+							sender = msg.From
+						}
+						design.Text(sender, design.RoleHeading, p, style.TextColor(p.Muted))
+						rich.RenderMarkdown(p, rich.VvMarkdownProps{Source: msg.Text, Width: width, Cache: s.Store.Env.LayoutCache, Highlight: widgets.ShikiHighlight})
+						for _, file := range msg.Attachments {
+							design.Text(file.Name, design.RoleMuted, p)
+						}
+					})
+				}
+			})
+		})
+	})
+	shell.Notice(d.notice, p)
+	myui.Row().Label("mobile-chat-composer").Style(style.Width(style.Fill), style.Padding(10), style.Gap(8), style.Align(style.Center), style.Background(p.Elevated), style.NoShrink(true)).Children(func() {
+		input := shell.TextField(d.draft, locales.MobileChatPlaceholder(), p)
+		input.ReturnKey(myui.ReturnSend).OnSubmit(func() {
+			if !input.Composing() {
+				d.send(s, dest)
+			}
+		}).Key("mobile-chat-input").Style(style.Grow(1))
+		myui.Show(d.uncertain, func() {
+			shell.ActionButton(locales.MobileCheckStatus(), design.ButtonSecondary, p).Disabled(d.sending).OnClick(func() { d.check(s, dest) })
+		}, func() {
+			shell.ActionButton(locales.MobileSendAction(), design.ButtonPrimary, p).Key("mobile-chat-send").Disabled(func() bool { return d.sending.Get() || strings.TrimSpace(d.draft.Get()) == "" }).OnClick(func() { d.send(s, dest) })
+		})
+	})
+}
+
+func (d *composer) send(s *shell.Shell, dest destination) {
+	text := strings.TrimSpace(d.draft.Peek())
+	if text == "" || d.sending.Peek() || d.uncertain.Peek() {
+		return
+	}
+	active, _ := resolveActiveChannel(s, s.SelectedChannel.Peek())
+	if active == "" || active != dest.channel || dest.server != s.Store.Bridge.RemoteURL() {
+		d.notice.Set(locales.MobileTargetUnavailable())
+		return
+	}
+	if d.submitted != text || d.sendKey == "" {
+		d.sendKey = kitcore.PrefixedID("mobile")
+		d.submitted = text
+	}
+	key := d.sendKey
+	d.notice.Set(locales.ChannelsSending())
+	d.sending.Set(true)
+	_ = s.Tasks.Go("mobile-chat-send", func(ctx context.Context) {
+		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		_, err := s.Store.Bridge.Call(ctx, protocol.EndpointChannelMessageSend.Op(), protocol.SayRequest{Id: dest.channel, Text: text, SendKey: &key})
+		//ward:allow off-thread-signal dispatched onto UI loop via Store.DispatchUI
+		s.Store.DispatchUI(func() {
+			d.sending.Set(false)
+			if err != nil {
+				if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+					d.uncertain.Set(true)
+					d.notice.Set(locales.BoardResultUnknown())
+				} else {
+					d.notice.Set(locales.MobileMessageFailed())
+				}
+				return
+			}
+			d.confirm(s, dest)
+		})
+	})
+}
+
+// Checking an uncertain send only reads messages. Explicit retries of the same
+// text keep the original send key so the server can deduplicate them.
+func (d *composer) check(s *shell.Shell, dest destination) {
+	if d.sending.Peek() || !d.uncertain.Peek() {
+		return
+	}
+	d.sending.Set(true)
+	_ = s.Tasks.Go("mobile-chat-check", func(ctx context.Context) {
+		list, err := messages(ctx, s.Store.Bridge, dest)
+		//ward:allow off-thread-signal dispatched onto UI loop via Store.DispatchUI
+		s.Store.DispatchUI(func() {
+			d.sending.Set(false)
+			if err != nil {
+				d.notice.Set(locales.BoardResultUnknown())
+				return
+			}
+			for _, msg := range list {
+				if msg.SendKey != nil && *msg.SendKey == d.sendKey && (msg.Channel == "" || msg.Channel == dest.channel) {
+					d.confirm(s, dest)
+					return
+				}
+			}
+			d.uncertain.Set(false)
+			d.notice.Set(locales.BoardResultUnknown())
+		})
+	})
+}
+
+func (d *composer) confirm(s *shell.Shell, dest destination) {
+	if strings.TrimSpace(d.draft.Peek()) == d.submitted {
+		d.draft.Set("")
+	}
+	d.submitted, d.sendKey = "", ""
+	d.uncertain.Set(false)
+	d.notice.Set(locales.MobileMessageSent())
+	d.reload.Update(func(n uint64) uint64 { return n + 1 })
+	active, _ := resolveActiveChannel(s, s.SelectedChannel.Peek())
+	if s.ActiveTab.Peek() == shell.TabChat && active == dest.channel && dest.server == s.Store.Bridge.RemoteURL() {
+		device.HapticSuccess()
+	}
 }
 
 func resolveActiveChannel(s *shell.Shell, requested string) (string, []protocol.Channel) {
-	collab := s.Store.Bridge.Collab()
-	if collab == nil || collab.Chat == nil || len(collab.Chat.Channels) == 0 {
-		return requested, nil
+	c := s.Store.Bridge.Collab()
+	if c == nil || c.Chat == nil || len(c.Chat.Channels) == 0 {
+		return "", nil
 	}
-	channels := collab.Chat.Channels
+	channels := c.Chat.Channels
 	if requested != "" {
 		for _, ch := range channels {
-			if ch.Id == requested || (ch.Name != nil && strings.EqualFold(*ch.Name, requested)) {
+			if ch.Id == requested {
 				return ch.Id, channels
 			}
 		}
+		return "", channels
 	}
 	for _, ch := range channels {
 		if ch.Default {

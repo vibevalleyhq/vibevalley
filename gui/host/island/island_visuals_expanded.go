@@ -13,6 +13,10 @@ import (
 )
 
 func renderIslandTopStrip(vm IslandViewModel, stripH float32, isExpanded, reduce bool, actions IslandGlanceActions) {
+	if len(vm.Glance.Rows) > 0 && isComputerControl(vm.Glance.Rows[0]) {
+		renderComputerControl(vm.Glance.Rows[0], vm, actions, stripH, true)
+		return
+	}
 	styleKind := vm.Glance.CompactStyle
 	if styleKind == "" {
 		styleKind = hostproto.HostIslandCompactStyleAvatarsAndAction
@@ -301,6 +305,10 @@ func renderIslandExpandedBody(vm IslandViewModel, p design.Palette, reduce bool,
 }
 
 func renderIslandExpandedRow(row hostproto.HostIslandGlanceRow, vm IslandViewModel, _ design.Palette, reduce bool, actions IslandGlanceActions) {
+	if isComputerControl(row) {
+		renderComputerControl(row, vm, actions, float32(IslandRowHeight), false)
+		return
+	}
 	accent := IslandRingColor(row)
 	railH := float32(6)
 	railAlpha := float32(0.25)

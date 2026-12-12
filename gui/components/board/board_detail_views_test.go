@@ -3,6 +3,7 @@ package board_test
 import (
 	"strings"
 	"testing"
+	"vibevalley.dev/vibevalley/locales"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -220,7 +221,7 @@ func TestIssueTopBarControls(t *testing.T) {
 	bdClick(t, tt, "issue-step-next")
 	bdClick(t, tt, "issue-expand")
 	bdClick(t, tt, "issue-inspector-toggle")
-	bdClick(t, tt, "issue-back")
+	bdClick(t, tt, locales.BoardCloseIssueDetail())
 	if prev != 1 || next != 1 || expand != 1 || toggle != 1 || back != 1 {
 		t.Fatalf("prev=%d next=%d expand=%d toggle=%d back=%d", prev, next, expand, toggle, back)
 	}
@@ -231,7 +232,7 @@ func TestIssueParentCrumbLabel(t *testing.T) {
 	if got := (bizboard.IssueParentCrumb{Number: 7, Title: "Epic"}).Label(); got != "#7 Epic" {
 		t.Fatalf("label=%q", got)
 	}
-	if got := (bizboard.IssueParentCrumb{ID: "x"}).Label(); got != "Parent" {
+	if got := (bizboard.IssueParentCrumb{ID: "x"}).Label(); got != locales.BoardParentIssue() {
 		t.Fatalf("label=%q", got)
 	}
 }
@@ -322,7 +323,7 @@ func TestClosedBannerReopenControlAndProperty(t *testing.T) {
 		t.Fatalf("reopened=%v", reopened)
 	}
 	bdAbsent(t, tt, "sheet-more-body")
-	bdClick(t, tt, "sheet-more")
+	bdClick(t, tt, locales.RailMore())
 	bdMust(t, tt, "sheet-more-body")
 	assertCleanTester(t, tt)
 }
@@ -392,7 +393,7 @@ func TestLiveHeroBannerHidesUnofferedActs(t *testing.T) {
 	}, 960, 200)
 	defer tt.Close()
 	tt.Frame()
-	bdMust(t, tt, "issue-hero-tell")
+	bdAbsent(t, tt, "issue-hero-tell")
 	bdMust(t, tt, "issue-live-hero-dot")
 	for _, id := range []string{"issue-hero-stop", "issue-hero-complete", "issue-hero-trajectory", "issue-live-hero-pulse"} {
 		bdAbsent(t, tt, id)
@@ -421,7 +422,7 @@ func TestIssueAskCardQuestionsActsAndReply(t *testing.T) {
 	}, 960, 600)
 	defer tt.Close()
 	tt.Frame()
-	for _, id := range []string{"issue-ask", "issue-ask-line", "issue-ask-trajectory", "issue-words", "answer-option-sqlite", "act-answer", "act-reject"} {
+	for _, id := range []string{"issue-ask", "issue-ask-line", "issue-ask-trajectory", locales.MobileEnterMessage(), "answer-option-sqlite", locales.SharedActAnswer(), locales.SharedActReject()} {
 		bdMust(t, tt, id)
 	}
 	// stop and close are the page's own: never offered as extra buttons.
@@ -431,8 +432,8 @@ func TestIssueAskCardQuestionsActsAndReply(t *testing.T) {
 	if option != "pg" {
 		t.Fatalf("option=%q", option)
 	}
-	bdClick(t, tt, "act-reject")
-	bdClick(t, tt, "act-answer")
+	bdClick(t, tt, locales.SharedActReject())
+	bdClick(t, tt, locales.SharedActAnswer())
 	if len(acts) != 2 || acts[0] != protocol.IssueActReject || acts[1] != protocol.IssueActAnswer {
 		t.Fatalf("acts=%v", acts)
 	}

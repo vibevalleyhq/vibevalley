@@ -272,7 +272,12 @@ func FilterQuickSwitchTargetsRanked(channels []protocol.Channel, sessions []prot
 		} else if ch.Type == protocol.ChannelTypeThread {
 			kind = "thread"
 		}
-		if !matchAny(name, ch.Description, ch.Id) {
+		peer := ""
+		if ch.Peer != nil {
+			peer = strings.TrimPrefix(*ch.Peer, "agent:")
+			seen[peer] = true
+		}
+		if !matchAny(name, ch.Description, ch.Id, peer) {
 			continue
 		}
 		var unread int64
@@ -280,7 +285,6 @@ func FilterQuickSwitchTargetsRanked(channels []protocol.Channel, sessions []prot
 			unread = *ch.Unread
 		}
 		out = append(out, QuickSwitchTarget{Kind: kind, ID: ch.Id, Label: name, Detail: ch.Description, Unread: unread})
-		seen[strings.ToLower(name)] = true
 	}
 
 	for _, sess := range sessions {
@@ -288,10 +292,22 @@ func FilterQuickSwitchTargetsRanked(channels []protocol.Channel, sessions []prot
 		if name == "" {
 			name = string(sess.Id)
 		}
-		if seen[strings.ToLower(name)] || !matchAny(name, sess.Runtime, string(sess.Id)) {
+		agent := ""
+		if sess.Profile != nil {
+			agent = strings.TrimSpace(*sess.Profile)
+		}
+		if !matchAny(name, sess.Runtime, string(sess.Id), agent) {
 			continue
 		}
-		out = append(out, QuickSwitchTarget{Kind: "profile", ID: string(sess.Id), Label: name, Detail: sess.Runtime, AgentID: string(sess.Id)})
+		kind := "session"
+		if sess.FreeUser || sess.Controller == protocol.SessionControllerUser {
+			kind = "workspace"
+		}
+		out = append(out, QuickSwitchTarget{Kind: kind, ID: sess.Id, Label: name, Detail: sess.Runtime})
+		if agent != "" && !seen[agent] {
+			seen[agent] = true
+			out = append(out, QuickSwitchTarget{Kind: "profile", ID: agent, Label: name, Detail: agent, AgentID: agent})
+		}
 	}
 
 	slices.SortStableFunc(out, func(a, b QuickSwitchTarget) int {

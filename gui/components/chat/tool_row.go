@@ -64,6 +64,12 @@ func ToolUseBar(p design.Palette, props ToolUseBarProps) {
 
 	iconName := "bolt"
 	switch pv.Kind {
+	case ToolPreviewControl:
+		if strings.HasPrefix(pv.ToolName, "browser_") {
+			iconName = "web"
+		} else {
+			iconName = "terminal"
+		}
 	case ToolPreviewBash:
 		iconName = "terminal"
 	case ToolPreviewRead:

@@ -118,7 +118,7 @@ func TestCommandPaletteLayerStackIntegration(t *testing.T) {
 		}
 	}
 	cpTester := myui.NewTester(func() {
-		widgets.CommandPaletteWithLabels(design.LightPalette, stack, cpState, items, widgets.CommandPaletteLabels{
+		widgets.CommandPaletteWithLabels(design.LightPalette, stack, cpState, func() []widgets.CommandItem { return items }, widgets.CommandPaletteLabels{
 			Placeholder: "搜索命令...",
 			EmptyText:   "无匹配命令",
 			ClearLabel:  "清空",

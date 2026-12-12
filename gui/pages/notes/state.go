@@ -34,7 +34,7 @@ const (
 	notesTabBase       notesTab = "base"
 	notesTabWhiteboard notesTab = "whiteboard"
 	notesTabChart      notesTab = "chart"
-	notesTabMotion      notesTab = "motion"
+	notesTabMotion     notesTab = "motion"
 	notesTabLibrary    notesTab = "library"
 	notesTabMedia      notesTab = "media"
 )
@@ -66,6 +66,7 @@ type noteSuggestionItem struct {
 
 // noteEntry represents one item in the Notes workbench PageTree.
 type noteEntry struct {
+	Example  bool
 	ID       string
 	ParentID string
 	Title    string
@@ -189,21 +190,20 @@ type notesUXState struct {
 
 // Page owns all desktop Notes workbench UI state, async RPC tasks, and cross-page callbacks.
 type Page struct {
-	mu            sync.Mutex
-	rev           *myui.Signal[uint64]
-	chromeRev     *myui.Signal[uint64]
-	docRev        *myui.Signal[uint64]
-	coverRev      *myui.Signal[uint64]
-	outlineRev    *myui.Signal[uint64]
-	overlayRev    *myui.Signal[uint64]
+	mu             sync.Mutex
+	rev            *myui.Signal[uint64]
+	chromeRev      *myui.Signal[uint64]
+	docRev         *myui.Signal[uint64]
+	coverRev       *myui.Signal[uint64]
+	outlineRev     *myui.Signal[uint64]
+	overlayRev     *myui.Signal[uint64]
 	blockOrderRev  *myui.Signal[uint64]
 	lastBlockOrder []string
 	blockRevs      map[string]*myui.Signal[uint64]
-	docScroll     *myui.ScrollState
+	docScroll      *myui.ScrollState
 
 	// Cross-page callbacks wired by Workbench (never import sibling gui/pages/*).
-	OnSelectIssue            func(issueID protocol.IssueId)
-	OnSelectSession          func(sessionID string)
+
 	OnOpenShareCard          func(s *shell.Shell, title, text string)
 	OnOpenMarkdownLink       func(s *shell.Shell, url string)
 	OnOpenImageLightbox      func(s *shell.Shell, filePath, title string)
@@ -233,6 +233,7 @@ type Page struct {
 	bootstrapped                      bool
 	loading                           bool
 	lastSubRoute                      string
+	noteLoadID                        string
 	ServerSynced                      bool
 	ActiveNote                        *protocol.Note
 	ActiveVersion                     int64
@@ -333,8 +334,8 @@ type Page struct {
 	WBLastTemplate   protocol.WhiteboardMeetingTemplateId
 
 	// Inline Chart & Motion preview specs
-	ChartSpec     chart.ChartSpec
-	MotionProject *motion.Project
+	ChartSpec      chart.ChartSpec
+	MotionProject  *motion.Project
 	MotionTimeSecs float64
 	MotionPlaying  bool
 
@@ -466,10 +467,13 @@ func New() *Page {
 		WBNextElementSeq: 1,
 		ChartSpec:        defaultNotesChartSpec(),
 		MotionProject:    defaultNotesMotionProject(),
-		MotionTimeSecs:    0.65,
+		MotionTimeSecs:   0.65,
 		LibraryCategory:  "all",
 		MediaSubTab:      "records",
 		MediaSelectedPin: 1,
+	}
+	for i := range st.Entries {
+		st.Entries[i].Example = true
 	}
 	return st
 }

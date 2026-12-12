@@ -291,8 +291,9 @@ func TestKeyboardOptimisticUndoAndDetailModal(t *testing.T) {
 		t.Fatalf("expected 1 local attachment")
 	}
 	pg.LoadIssueDetails(sh, "iss-1")
-	pg.AcceptReviewIssue(sh, board.Issues[0])
-	pg.RequestChangesOnIssue(sh, board.Issues[0], "Fix edge case")
+	review := reviewTarget(board.Issues[0])
+	pg.AcceptReviewIssue(sh, review)
+	pg.RequestChangesOnIssue(sh, review, "Fix edge case")
 	_ = pg.OpenOrCreateIssueBodyNote(sh, board.Issues[0])
 	pg.LoadBoardTriage(sh)
 	pg.ConfirmBoardTriage(sh, "trg-1")
@@ -305,7 +306,6 @@ func TestKeyboardOptimisticUndoAndDetailModal(t *testing.T) {
 		protocol.EndpointIssueTimelineGet,
 		protocol.EndpointIssueDiffGet,
 		protocol.EndpointIssueReview,
-		protocol.EndpointIssueCommentCreate,
 		protocol.EndpointNoteCreate,
 		protocol.EndpointIssueTriageList,
 		protocol.EndpointIssueTriageConfirm,

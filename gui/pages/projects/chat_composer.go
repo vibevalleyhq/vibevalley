@@ -274,9 +274,9 @@ func FloatingTaskHud(p design.Palette, s *shell.Shell, pg *Page, opts ChatCompos
 		OnJumpToPending: func() {
 			pg.jumpChatFeedToLatest()
 		},
-		OnOpenIssue: func(_ HudIssueItem) {
+		OnOpenIssue: func(item HudIssueItem) {
 			if s != nil {
-				s.Navigate(string(shell.RouteBoard))
+				s.OpenTarget(shell.RouteBoard, item.ID)
 			}
 		},
 		OnOpenSubagent: func(convID string) {

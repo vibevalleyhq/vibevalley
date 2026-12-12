@@ -33,6 +33,12 @@ func (r *connectorRecordingTransport) Call(_ context.Context, op string, payload
 	r.bundle.Seq++
 	seq := r.bundle.Seq
 	r.mu.Unlock()
+	if op == protocol.EndpointConnectorOutboxClear.Op() {
+		var input protocol.ConnectorOutboxClearInput
+		_ = json.Unmarshal(payload, &input)
+		resp, _ := json.Marshal(protocol.ConnectorOutboxClearResult{Id: input.Id})
+		return bridge.CallReply{Seq: seq, Payload: resp}, nil
+	}
 	return bridge.CallReply{Seq: seq}, nil
 }
 
@@ -239,6 +245,22 @@ func TestSettingsConnectorOutboxClearAndAutoDropToggle(t *testing.T) {
 
 	if err := tester.Click("connector-clear-outbox-weixin"); err != nil {
 		t.Fatalf("click connector-clear-outbox-weixin: %v", err)
+	}
+	tester.Frame()
+	if _, ok := tr.lastCallFor(protocol.EndpointConnectorOutboxClear.Op()); ok {
+		t.Fatal("clear sent before confirmation")
+	}
+	tester.Key(0, myui.KeyEscape)
+	tester.Frame()
+	if _, ok := tr.lastCallFor(protocol.EndpointConnectorOutboxClear.Op()); ok {
+		t.Fatal("clear sent after cancel")
+	}
+	if err := tester.Click("connector-clear-outbox-weixin"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if err := tester.Click("确认清理"); err != nil {
+		t.Fatalf("confirm clear: %v", err)
 	}
 	tester.Frame()
 	clearCall, ok := tr.lastCallFor(protocol.EndpointConnectorOutboxClear.Op())

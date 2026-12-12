@@ -173,7 +173,8 @@ func TestProjectsUXHistoryRecallAndDoubleEscStop(t *testing.T) {
 
 func TestProjectsUXSessionSwitchOptimisticAndArchiveUndo(t *testing.T) {
 	// #045, #056, #066, #096: Keyboard session cycle, optimistic new session, draft indicator, archive+undo
-	s, pg := newUXTestShellAndPage(t)
+	pg, s, stub := newSeededProjectsHarness(t)
+	stub.callFn = sessionOpenFixture()
 	dir := initTempGitRepoUX(t)
 	repo := BuildRepoEntry("demo", dir, nil, nil)
 	repo.Layout.OpenChatSession("sess-a", "antigravity", dir, new("Alpha"))

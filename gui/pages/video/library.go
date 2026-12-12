@@ -129,6 +129,10 @@ func renderVideoGalleryTopBar(
 		myui.Dynamic(func() {
 			_ = st.rev.Get()
 			st.mu.Lock()
+			if len(st.Catalog) == 0 {
+				st.mu.Unlock()
+				return
+			}
 			activeAspect := st.LibraryAspect
 			if activeAspect == "" {
 				activeAspect = "All"
@@ -141,7 +145,7 @@ func renderVideoGalleryTopBar(
 
 			// Segmented aspect ratio filter pills backed by MyGo's official myui.SegmentedBase.
 			design.SegmentedControl([]design.SegmentedOption{
-				{ID: "All", Label: "All", TestLabel: "video-aspect-All"},
+				{ID: "All", Label: locales.CommonAll(), TestLabel: "video-aspect-All"},
 				{ID: "16:9", Label: "16:9", TestLabel: "video-aspect-16x9"},
 				{ID: "9:16", Label: "9:16", TestLabel: "video-aspect-9x16"},
 				{ID: "4:5", Label: "4:5", TestLabel: "video-aspect-4x5"},
@@ -152,12 +156,12 @@ func renderVideoGalleryTopBar(
 				st.bump(s)
 			}, p)
 
-			sortLabel := "Recent"
+			sortLabel := locales.ContentRecent()
 			if activeSort == "name" {
-				sortLabel = "Name"
+				sortLabel = locales.ContentName()
 			}
 			design.ActionButton(sortLabel, design.ButtonGhost, p).
-				Label("video-gallery-sort").
+				Key("video-gallery-sort").
 				Style(style.Height(26), style.PaddingX(8)).
 				OnClick(func() {
 					st.mu.Lock()
@@ -171,15 +175,17 @@ func renderVideoGalleryTopBar(
 				})
 		})
 
-		design.Input(st.GallerySearch, design.InputOptions{
-			Label:       "video-gallery-search",
-			LeadingIcon: "search",
-			Placeholder: locales.VideoSearchProjects(),
-			Size:        design.ControlSizeSM,
-		}, p).Style(style.Width(196))
+		myui.Show(func() bool { _ = st.rev.Get(); st.mu.Lock(); defer st.mu.Unlock(); return len(st.Catalog) > 0 }, func() {
+			design.Input(st.GallerySearch, design.InputOptions{
+				Label:       locales.VideoSearchProjects(),
+				LeadingIcon: "search",
+				Placeholder: locales.VideoSearchProjects(),
+				Size:        design.ControlSizeSM,
+			}, p).Key("video-gallery-search").Style(style.Width(196))
+		})
 
 		design.IconButton("refresh", locales.VideoRefreshCatalog(), false, p).
-			Label("video-gallery-refresh").
+			Label(locales.VideoRefreshCatalog()).Key("video-gallery-refresh").
 			OnClick(func() {
 				st.mu.Lock()
 				dirs := append([]string(nil), st.LibraryDirs...)
@@ -199,10 +205,11 @@ func renderVideoGalleryTopBar(
 			st.mu.Lock()
 			openFolderOpen := st.OpenFolderOpen
 			newDialogOpen := st.NewDialogOpen
+			hasProjects := len(st.Catalog) > 0
 			st.mu.Unlock()
 
 			design.IconButton("folder", locales.VideoOpenFolder(), openFolderOpen, p).
-				Label("video-gallery-open-folder").
+				Label(locales.VideoOpenFolder()).Key("video-gallery-open-folder").
 				OnClick(func() {
 					if s.Host != nil && s.Host.MainWindow() != nil {
 						if picked, err := platform.PickFolder(locales.VideoSelectMotionProjectFolder()); err == nil && picked != "" {
@@ -217,8 +224,11 @@ func renderVideoGalleryTopBar(
 					st.bump(s)
 				})
 
+			if !hasProjects {
+				return
+			}
 			design.IconButton("add", locales.VideoNewMotionProject(), newDialogOpen, p).
-				Label("video-gallery-new-project").
+				Label(locales.VideoNewMotionProject()).Key("video-gallery-new-project").
 				OnClick(func() {
 					st.mu.Lock()
 					st.NewDialogOpen = !st.NewDialogOpen
@@ -246,10 +256,10 @@ func renderVideoNewProjectBar(p design.Palette, s *shell.Shell, st *Page) {
 			design.Icon("video", 14, p.Accent)
 			design.Text(locales.VideoNewMotionProject(), design.RoleBody, p, style.SingleLine(true))
 			design.TextField(st.NewProjectInput, locales.VideoProjectNameEG(), p).
-				Label("video-new-project-input").
+				Label(locales.VideoProjectNameEG()).Key("video-new-project-input").
 				Style(style.Width(280))
 			design.ActionButton(locales.VideoCreateOpen(), design.ButtonPrimary, p).
-				Label("video-create-confirm").
+				Label(locales.VideoCreateOpen()).Key("video-create-confirm").
 				OnClick(func() {
 					name := strings.TrimSpace(st.NewProjectInput.Get())
 					if name == "" {
@@ -283,10 +293,10 @@ func renderVideoOpenFolderBar(p design.Palette, s *shell.Shell, st *Page) {
 			design.Icon("folder", 14, p.Muted)
 			design.Text(locales.VideoOpenLocalMotionFolder(), design.RoleBody, p, style.SingleLine(true))
 			design.TextField(st.OpenFolderInput, locales.VideoPathToMotionProject(), p).
-				Label("video-open-folder-input").
+				Label(locales.VideoProjectFolderPath()).Key("video-open-folder-input").
 				Style(style.Width(300))
 			design.ActionButton(locales.VideoScanOpen(), design.ButtonPrimary, p).
-				Label("video-open-folder-confirm").
+				Label(locales.VideoScanOpen()).Key("video-open-folder-confirm").
 				OnClick(func() {
 					dir := strings.TrimSpace(st.OpenFolderInput.Get())
 					if dir == "" {
@@ -388,19 +398,27 @@ func renderMotionGalleryGrid(
 			Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(32)).
 			Children(func() {
 				myui.Box().Style(style.Width(420)).Children(func() {
-					design.EmptyCard(
-						locales.VideoNoMatchingMotionProjects(),
-						locales.VideoClearYourSearchFilter(),
-						locales.VideoNewProject(),
-						"",
-						func() {
+					myui.Dynamic(func() {
+						_ = st.rev.Get()
+						st.mu.Lock()
+						empty := len(st.Catalog) == 0
+						editing := st.NewDialogOpen || st.OpenFolderOpen
+						st.mu.Unlock()
+						if empty && editing {
+							return
+						}
+						if empty {
+							design.EmptyCard(locales.ContentVideoEmpty(), "", locales.VideoNewProject(), "", func() { st.mu.Lock(); st.NewDialogOpen = true; st.mu.Unlock(); st.bump(s) }, p)
+							return
+						}
+						design.EmptyCard(locales.VideoNoMatchingMotionProjects(), "", locales.ContentClear(), "", func() {
 							st.mu.Lock()
-							st.NewDialogOpen = true
+							st.LibraryAspect = "All"
 							st.mu.Unlock()
+							st.GallerySearch.Set("")
 							st.bump(s)
-						},
-						p,
-					)
+						}, p)
+					})
 				})
 			})
 	})

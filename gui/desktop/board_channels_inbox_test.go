@@ -16,6 +16,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 type stubCall struct {
@@ -45,6 +46,15 @@ func (st *stubInProc) Call(_ context.Context, op string, payload json.RawMessage
 			reply.Seq = seq
 		}
 		return reply, err
+	}
+	if op == protocol.EndpointChannelThreadCreate.Op() {
+		return bridge.CallReply{Seq: seq, Payload: json.RawMessage(`"thread-answered"`)}, nil
+	}
+	if op == protocol.EndpointConnectorOutboxClear.Op() {
+		var input protocol.ConnectorOutboxClearInput
+		_ = json.Unmarshal(payload, &input)
+		resp, _ := json.Marshal(protocol.ConnectorOutboxClearResult{Id: input.Id})
+		return bridge.CallReply{Seq: seq, Payload: resp}, nil
 	}
 	return bridge.CallReply{Seq: seq}, nil
 }
@@ -295,7 +305,7 @@ func TestBoardKanbanDragFSMScheduleAndDetail(t *testing.T) {
 	}
 
 	// Switch to Schedule timeline mode via header button.
-	if err := tester.Click("Schedule"); err != nil {
+	if err := tester.Click(locales.BoardSchedule()); err != nil {
 		t.Fatalf("click Schedule toggle: %v", err)
 	}
 	tester.Frame()
@@ -313,7 +323,7 @@ func TestChannelsComposerOptimisticSendAndNoteCardNav(t *testing.T) {
 
 	// Set draft + attach a NoteCard, then click Send.
 	wb.Channels.ChannelDraft.Set("Shipping native Go composer")
-	wb.Channels.SetPendingChannelNoteCard(sh, "note-release-1")
+	wb.Channels.SetPendingChannelNoteCard(sh, "note-oauth")
 	tester.Frame()
 
 	if err := tester.Click("Send"); err != nil {
@@ -322,7 +332,7 @@ func TestChannelsComposerOptimisticSendAndNoteCardNav(t *testing.T) {
 	tester.Frame()
 
 	msgs := wb.Channels.LocalMessagesFor("general")
-	if len(msgs) != 1 || !msgs[0].Optimistic || msgs[0].NoteCardID != "note-release-1" {
+	if len(msgs) != 1 || !msgs[0].Optimistic || msgs[0].NoteCardID != "note-oauth" {
 		t.Fatalf("expected 1 optimistic local message with NoteCard, got %+v", msgs)
 	}
 	ops := stub.CallOps()
@@ -330,12 +340,12 @@ func TestChannelsComposerOptimisticSendAndNoteCardNav(t *testing.T) {
 		t.Fatalf("expected %s optimistic RPC, got %v", protocol.EndpointChannelMessageSend.Op(), ops)
 	}
 
-	// Click embedded NoteCard -> navigates to /notes/note-release-1.
-	if err := tester.Click("NoteCard note-release-1"); err != nil {
+	// Click embedded NoteCard -> navigates to /notes/note-oauth.
+	if err := tester.Click("NoteCard note-oauth"); err != nil {
 		t.Fatalf("click NoteCard: %v", err)
 	}
 	tester.Frame()
-	if sh.Route != shell.RouteNotes {
+	if sh.Route != shell.RouteNotes || wb.Notes.SelectedNoteID.Peek() != "note-oauth" {
 		t.Fatalf("expected RouteNotes after clicking NoteCard, got %s", sh.Route)
 	}
 }
@@ -399,8 +409,8 @@ func TestInboxFiltersBatchActionsVoiceBarAndNavigation(t *testing.T) {
 		t.Fatalf("click Mark All Read: %v", err)
 	}
 	tester.Frame()
-	if ops := stub.CallOps(); len(ops) == 0 || ops[len(ops)-1] != "inbox.markRead" {
-		t.Fatalf("expected inbox.markRead optimistic call, got %v", ops)
+	if !wb.Inbox.IsItemRead("inb-1") || !wb.Inbox.IsItemRead("inb-2") || sh.InboxUnread() != 0 {
+		t.Fatal("expected mark all read to clear the inbox badge")
 	}
 	if err := tester.Click("Archive All"); err != nil {
 		t.Fatalf("click Archive All: %v", err)
@@ -408,6 +418,9 @@ func TestInboxFiltersBatchActionsVoiceBarAndNavigation(t *testing.T) {
 	tester.Frame()
 	if !wb.Inbox.Archived["inb-1"] || !wb.Inbox.Archived["inb-2"] {
 		t.Fatalf("expected all inbox items archived, got %+v", wb.Inbox.Archived)
+	}
+	if slices.Contains(stub.CallOps(), "inbox.markRead") {
+		t.Fatal("local inbox triage attempted an unsupported RPC")
 	}
 }
 
@@ -483,7 +496,7 @@ func TestBoardAllModesAndChannelsRichTimelineVisualParity(t *testing.T) {
 		Text:    "做了「本周版本封板与行政采购周会纪要」",
 		At:      baseTs + 90000,
 		Note: &protocol.NoteCard{
-			ID:       "note-weekly-1",
+			ID:       "note-weekly-rec",
 			Title:    "本周版本封板与行政采购周会纪要",
 			NoteType: protocol.NoteTypeDoc,
 			Version:  1,
@@ -546,7 +559,7 @@ func TestBoardAllModesAndChannelsRichTimelineVisualParity(t *testing.T) {
 	// Exercise all 4 Board modes (kanban, list, schedule, calendar) + filter bar + dark mode.
 	sh.Navigate(string(shell.RouteBoard))
 	tester.Frame()
-	for _, btn := range []string{"List", "Calendar", "Schedule", "Kanban", "Filter", "Display"} {
+	for _, btn := range []string{locales.CommonList(), locales.CommonCalendar(), locales.BoardSchedule(), locales.CommonBoard(), locales.BoardFilter(), locales.BoardDisplay()} {
 		if err := tester.Click(btn); err != nil {
 			t.Fatalf("board click %q: %v", btn, err)
 		}
@@ -556,11 +569,11 @@ func TestBoardAllModesAndChannelsRichTimelineVisualParity(t *testing.T) {
 	// Render Channels rich timeline in Warm Light and Board in Warm Dark for optional visual review.
 	sh.Navigate(string(shell.RouteChannels))
 	tester.Frame()
-	if err := tester.Click("NoteCard note-weekly-1"); err != nil {
+	if err := tester.Click("NoteCard note-weekly-rec"); err != nil {
 		t.Fatalf("click rich NoteCard: %v", err)
 	}
 	tester.Frame()
-	if sh.Route != shell.RouteNotes {
+	if sh.Route != shell.RouteNotes || wb.Notes.SelectedNoteID.Peek() != "note-weekly-rec" {
 		t.Fatalf("expected RouteNotes, got %s", sh.Route)
 	}
 

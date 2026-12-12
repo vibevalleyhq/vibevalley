@@ -304,12 +304,10 @@ func (pg *Page) renderIssueGitHubAndRunsSection(
 			bizboard.ActLines(p, bizboard.ActLinesProps{
 				Runs: actRuns,
 				OnOpenSession: func(sessionID string) {
-					pg.SetSelectedIssue("")
-					s.Navigate(string(shell.RouteProjects) + "/" + sessionID)
+					s.OpenTarget(shell.RouteSessions, sessionID)
 				},
 				OnOpenChannel: func(channelID string) {
-					pg.SetSelectedIssue("")
-					s.Navigate("/chat/" + channelID)
+					s.OpenTarget(shell.RouteChannels, channelID)
 				},
 			})
 		})

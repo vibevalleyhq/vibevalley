@@ -231,7 +231,7 @@ func (pg *Page) renderChannelNoteCard(s *shell.Shell, p design.Palette, note *pr
 			style.Cursor(style.CursorPointer),
 		).
 		OnClick(func() {
-			s.Navigate("/notes/" + nid)
+			s.OpenTarget(shell.RouteNotes, nid)
 		}).
 		Children(func() {
 			myui.Box().Style(
@@ -297,14 +297,14 @@ func (pg *Page) renderChannelRichBody(s *shell.Shell, p design.Palette, cacheKey
 				pg.OnOpenMarkdownLink(s, linkEv.URL)
 			}
 		},
-		OnIssuePress: func(_ rich.VvIssuePressEvent) {
+		OnIssuePress: func(ev rich.VvIssuePressEvent) {
 			if s != nil {
-				s.Navigate(string(shell.RouteBoard))
+				s.OpenIssueNumber(ev.Number)
 			}
 		},
-		OnNotePress: func(_ rich.VvNotePressEvent) {
+		OnNotePress: func(ev rich.VvNotePressEvent) {
 			if s != nil {
-				s.Navigate(string(shell.RouteNotes))
+				s.OpenTarget(shell.RouteNotes, ev.ID)
 			}
 		},
 	})

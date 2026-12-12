@@ -4,7 +4,6 @@ package desktop
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"strings"
@@ -137,19 +136,19 @@ func (w *Workbench) RunRPCAsync(
 // NewWorkbench initializes a Workbench with defaults matching VibeValley's native desktop shell.
 func NewWorkbench() *Workbench {
 	w := &Workbench{
-		Farm:      pagesfarm.New(),
-		DevTools:  pagesdevtools.New(),
-		Media:     pagesmedia.New(),
-		Video:     pagesvideo.New(),
-		Runtimes:  pagesruntimes.New(),
-		Agents:    pagesagents.New(),
-		Inbox:     pagesinbox.New(),
-		Dashboard: pagesdashboard.New(),
-		Settings:  pagessettings.New(),
-		Story:     pagesstory.New(),
-		Sessions:  pagessessions.New(),
-		Board:     pagesboard.New(),
-		Notes:     pagesnotes.New(),
+		Farm:        pagesfarm.New(),
+		DevTools:    pagesdevtools.New(),
+		Media:       pagesmedia.New(),
+		Video:       pagesvideo.New(),
+		Runtimes:    pagesruntimes.New(),
+		Agents:      pagesagents.New(),
+		Inbox:       pagesinbox.New(),
+		Dashboard:   pagesdashboard.New(),
+		Settings:    pagessettings.New(),
+		Story:       pagesstory.New(),
+		Sessions:    pagessessions.New(),
+		Board:       pagesboard.New(),
+		Notes:       pagesnotes.New(),
 		Channels:    pageschannels.New(),
 		Projects:    pagesprojects.New(),
 		ShareStudio: sharecard.NewStudio(sharecard.HostHooks{}),
@@ -166,9 +165,6 @@ func NewWorkbench() *Workbench {
 	selectIssue := func(issueID protocol.IssueId) {
 		w.Board.SetSelectedIssue(issueID)
 	}
-	selectChannel := func(channelID string) {
-		w.Channels.SetSelectedChannel(channelID)
-	}
 	selectSession := func(sessionID string) {
 		w.Sessions.SetSelectedSession(sessionID)
 	}
@@ -180,29 +176,13 @@ func NewWorkbench() *Workbench {
 	}
 
 	w.Sessions.OnOpenMarkdownLink = openMarkdownLink
-	w.Farm.OnOpenIssue = selectIssue
 	w.Runtimes.OnOpenDashboardTab = func(tab string) {
 		w.Dashboard.SetTab(tab)
 	}
-	w.Agents.OnOpenChat = func(s *shell.Shell, agentID string) {
-		w.Dashboard.OpenOrchestratorChat(s, agentID)
-	}
-	w.Agents.OnSelectChannel = selectChannel
+	w.Agents.OnOpenChat = w.Channels.OpenDirectChannel
 	w.Agents.OnSelectIssue = selectIssue
 
-	w.Inbox.OnSelectIssue = selectIssue
-	w.Inbox.OnSelectChannel = selectChannel
-	w.Inbox.OnSelectSession = selectSession
-	w.Inbox.OnSendChannelMessage = func(s *shell.Shell, channelID, text, noteCardID string) {
-		w.Channels.SendChannelMessage(s, channelID, text, noteCardID)
-	}
-	w.Inbox.OnCommentIssue = func(s *shell.Shell, issueID protocol.IssueId, text string) error {
-		return w.Board.CommentOnBoardIssue(s, issueID, text)
-	}
-
-	w.Dashboard.OnSelectIssue = selectIssue
-	w.Dashboard.OnSelectChannel = selectChannel
-	w.Dashboard.OnSelectSession = selectSession
+	w.Dashboard.OnOpenChat = w.Channels.OpenDirectChannel
 	w.Dashboard.OnFilterBoardRepo = func(repo string) {
 		w.Board.SetRepoFilter(repo)
 	}
@@ -218,14 +198,13 @@ func NewWorkbench() *Workbench {
 
 	w.Board.OnOpenMarkdownLink = openMarkdownLink
 	w.Board.OnStartIssueInProjects = func(s *shell.Shell, iss protocol.Issue) {
-		prompt := pagesboard.BuildStartInProjectsPrompt(s, iss)
-		if sid := w.Projects.StartIssueSession(s, iss, prompt); sid != "" {
-			w.Sessions.SetSelectedSession(sid)
+		var repo string
+		if iss.Repo != nil {
+			repo = *iss.Repo
 		}
+		w.Projects.PreviewDraft(s, pagesboard.BuildStartInProjectsPrompt(s, iss), repo)
 	}
 
-	w.Notes.OnSelectIssue = selectIssue
-	w.Notes.OnSelectSession = selectSession
 	w.Notes.OnOpenMarkdownLink = openMarkdownLink
 	w.Notes.OnOpenImageLightbox = func(_ *shell.Shell, filePath, title string) {
 		w.Lightbox.Open(filePath, title)
@@ -239,12 +218,13 @@ func NewWorkbench() *Workbench {
 		})
 	}
 	w.Notes.OnDispatchToProjectAgent = func(s *shell.Shell, prompt string) {
-		w.Projects.SetChatDraft(prompt)
+		w.Projects.PreviewDraft(s, prompt, "")
 	}
 
-	w.Channels.OnSelectIssue = selectIssue
-	w.Channels.OnSelectSession = selectSession
 	w.Channels.OnOpenMarkdownLink = openMarkdownLink
+	w.Channels.OnContinueSession = func(s *shell.Shell, id string) bool {
+		return w.Projects.FocusWorkspaceSession(s, id, "", "", "")
+	}
 	w.Channels.OnOpenShareCard = func(_ *shell.Shell, text, sourceLabel, authorLabel, timestamp string) {
 		w.ShareStudio.Open(sharecard.ShareCardConfig{
 			Text:        text,
@@ -256,17 +236,9 @@ func NewWorkbench() *Workbench {
 	w.Channels.OnOpenImageShare = func(_ *shell.Shell, raw []byte, alt, source, model string) {
 		w.ShareStudio.OpenImage(raw, alt, source, model)
 	}
-	w.Channels.OnSelectProjectRepo = func(repoName string) {
-		w.Projects.SelectRepoByName(repoName)
-	}
-	w.Channels.OnOpenProjectPrompt = func(s *shell.Shell, prompt string) {
-		w.Projects.SetChatDraft(prompt)
-	}
+	w.Channels.OnOpenProjectPrompt = w.Projects.PreviewDraft
 	w.Channels.HasConfiguredProvider = hasProvider
 	w.Channels.RenderNoProviderBanner = renderNoProvider
-	w.Channels.OnClearConnectorOutbox = func(s *shell.Shell, connectorID string, keepLatest int64) {
-		_, _ = w.Settings.ConnectorClearOutbox(s, connectorID, keepLatest)
-	}
 	w.Channels.OnUpdateConnectorOutbox = func(s *shell.Shell, cfg protocol.ConnectorOutboxSettings) {
 		_ = w.Settings.UpdateConnectorOutboxSettings(s, cfg)
 	}
@@ -302,6 +274,19 @@ func NewWorkbench() *Workbench {
 func (w *Workbench) Bind(s *shell.Shell) {
 	if s == nil {
 		return
+	}
+	s.InboxUnread = func() int {
+		if s.Bridge == nil || s.Bridge.Inbox() == nil {
+			return 0
+		}
+		count := 0
+		archived := w.Inbox.ArchivedSnapshot()
+		for _, item := range s.Bridge.Inbox().Items {
+			if !archived[item.Id] && !w.Inbox.IsItemRead(item.Id) {
+				count++
+			}
+		}
+		return count
 	}
 	hooks := sharecard.HostHooks{
 		Layers: func() *design.LayerStack {
@@ -372,17 +357,19 @@ func (w *Workbench) Bind(s *shell.Shell) {
 	s.RenderMainView = func(sh *shell.Shell) { w.RenderRoute(sh) }
 	s.RenderSplitPane = func(sh *shell.Shell) { w.RenderSplitPane(sh) }
 	s.ExtraOverlay = func(p design.Palette) {
+		w.Channels.RenderQuickSwitcher(s, p, nil, nil)
 		w.ShareStudio.RenderModal(p)
 		w.Lightbox.RenderModal(p)
 	}
+	w.bindTargets(s)
 	s.OnOpenQuickSwitcher = func() { w.Channels.OpenQuickSwitcher(s, true) }
 	s.OnRouteFocusRestore = func(route shell.RouteID, _ string) {
 		if route == shell.RouteProjects {
 			w.Projects.FocusComposer()
 		}
 	}
+	s.OnNewNote = func() { w.Notes.NewDocument(s) }
 	s.OnNewChat = func() {
-		s.Navigate(string(shell.RouteProjects))
 		w.Projects.OpenNewSession(s)
 	}
 	s.OnCreateShareCard = func() {
@@ -397,7 +384,7 @@ func (w *Workbench) Bind(s *shell.Shell) {
 			Style:       sharecard.ShareCardStylePaper,
 		})
 	}
-	s.OnClearOutbox = func() { _, _ = w.Settings.ConnectorClearOutbox(s, "all", 0) }
+	s.OnClearOutbox = func() { w.Settings.RequestClearOutbox(s, "all") }
 	s.OnCompactContext = func() {
 		if w.Projects.CompactActiveSession(s) {
 			return
@@ -424,36 +411,19 @@ func (w *Workbench) openIslandTarget(s *shell.Shell, target island.IslandClickTa
 		return
 	}
 	switch target.Kind {
-	case island.IslandTargetComputerStop:
-		w.RunRPCAsync(s, "island-computer-stop", 3*time.Second, protocol.EndpointComputerKillSwitch.Op(), protocol.ComputerKillSwitchInput{
-			Action: "trip",
-			Reason: "dynamic island emergency stop",
-		}, func(_ bridge.CallReply, _ error) {
-			s.SyncIsland()
-			s.Bump()
-		})
-	case island.IslandTargetComputerResume:
-		w.RunRPCAsync(s, "island-computer-resume", 3*time.Second, protocol.EndpointComputerKillSwitch.Op(), protocol.ComputerKillSwitchInput{
-			Action: "reset",
-		}, func(_ bridge.CallReply, _ error) {
-			s.SyncIsland()
-			s.Bump()
-		})
 	case island.IslandTargetInbox:
 		s.Navigate(string(shell.RouteInbox))
 	case island.IslandTargetWorkspaceSession:
 		if !w.Projects.FocusWorkspaceSession(s, target.SessionID, target.Repo, target.Cwd, target.Runtime) {
 			if target.SessionID != "" {
-				w.Sessions.SetSelectedSession(target.SessionID)
-				s.Navigate(string(shell.RouteSessions) + "/" + target.SessionID)
+				s.OpenTarget(shell.RouteSessions, target.SessionID)
 			} else {
 				s.Navigate(string(shell.RouteProjects))
 			}
 		}
 	case island.IslandTargetChannel:
 		if target.ChannelID != "" {
-			w.Channels.SetSelectedChannel(target.ChannelID)
-			s.Navigate(string(shell.RouteChannels) + "/" + target.ChannelID)
+			s.OpenTarget(shell.RouteChannels, target.ChannelID)
 		} else {
 			s.Navigate(string(shell.RouteChannels))
 		}
@@ -477,33 +447,17 @@ func (w *Workbench) openIslandTarget(s *shell.Shell, target island.IslandClickTa
 			}
 		}
 		if directCh != "" {
-			w.Channels.SetSelectedChannel(directCh)
-			s.Navigate(string(shell.RouteChannels) + "/" + directCh)
-		} else if !platform.IsAppRunning() {
-			w.Dashboard.OpenOrchestratorChat(s, agentID)
+			s.OpenTarget(shell.RouteChannels, directCh)
 		} else {
-			s.Navigate(string(shell.RouteChannels))
-			w.RunRPCAsync(s, "island-open-orchestrator", 5*time.Second, protocol.EndpointChannelDirectCreate.Op(), protocol.ChannelDirectCreateInput{Agent: agentID}, func(reply bridge.CallReply, err error) {
-				if err != nil || len(reply.Payload) == 0 {
-					return
-				}
-				var chID string
-				if json.Unmarshal(reply.Payload, &chID) == nil && strings.TrimSpace(chID) != "" {
-					w.Channels.SetSelectedChannel(strings.TrimSpace(chID))
-					s.Navigate(string(shell.RouteChannels) + "/" + strings.TrimSpace(chID))
-					s.Bump()
-				}
-			})
+			w.Channels.OpenDirectChannel(s, agentID)
 		}
 	case island.IslandTargetSessionRun:
 		if !w.Projects.FocusExistingSession(s, target.SessionID) {
-			w.Sessions.SetSelectedSession(target.SessionID)
-			s.Navigate(string(shell.RouteSessions) + "/" + target.SessionID)
+			s.OpenTarget(shell.RouteSessions, target.SessionID)
 		}
 	default:
 		if target.IssueID != "" {
-			w.Board.SetSelectedIssue(protocol.IssueId(target.IssueID))
-			s.Navigate(string(shell.RouteBoard) + "/" + target.IssueID)
+			s.OpenTarget(shell.RouteBoard, target.IssueID)
 		} else {
 			s.Navigate(string(shell.RouteBoard))
 		}

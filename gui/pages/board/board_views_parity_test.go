@@ -3,6 +3,7 @@ package board
 import (
 	"encoding/json"
 	"testing"
+	"vibevalley.dev/vibevalley/locales"
 
 	myui "github.com/egoist/mygo/ui"
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
@@ -39,7 +40,7 @@ func TestBoardFullPageIssueViewExpandAndBack(t *testing.T) {
 		t.Fatal("expected issue-sheet inside full-page IssueView")
 	}
 
-	if err := tt.Click("issue-back"); err != nil {
+	if err := tt.Click(locales.BoardCloseIssueDetail()); err != nil {
 		t.Fatalf("click issue-back: %v", err)
 	}
 	tt.Frame()
@@ -167,7 +168,7 @@ func TestBoardThreeDetailModesActiveTodoAndOrchestrator(t *testing.T) {
 	tt.Frame()
 
 	// Expand SheetMore disclosure to verify secondary Deliverable & Workspace Terminal controls.
-	if err := tt.Click("sheet-more"); err != nil {
+	if err := tt.Click(locales.RailMore()); err != nil {
 		t.Fatalf("click sheet-more: %v", err)
 	}
 	tt.Frame()

@@ -48,8 +48,16 @@ func saTook(ms int64) string {
 	}
 }
 
-// saActLabel is the localized button label of an act.
-func saActLabel(act protocol.IssueAct) string {
+// ActLabel is the localized button label of an act.
+func ActLabel(stage protocol.IssueStage, act protocol.IssueAct) string {
+	if stage.State == protocol.IssueStageKindReviewing {
+		switch act {
+		case protocol.IssueActComplete, protocol.IssueActAcknowledge:
+			return locales.BoardAccept()
+		case protocol.IssueActReject:
+			return locales.BoardRequestChanges()
+		}
+	}
 	switch act {
 	case protocol.IssueActStart:
 		return locales.SharedActStart()
@@ -197,17 +205,17 @@ func LiveHeroBanner(p design.Palette, props LiveHeroBannerProps) {
 				})
 			})
 			myui.Row().Style(style.NoShrink(true), style.Gap(8), style.Align(style.Center)).Children(func() {
-				if StageHasAct(props.Stage, protocol.IssueActTell) {
+				if props.OnTell != nil && StageHasAct(props.Stage, protocol.IssueActTell) {
 					variant := design.ButtonSecondary
 					if props.TellOpen {
 						variant = design.ButtonGhost
 					}
 					design.ActionButton(locales.SharedActTell(), variant, p).Label("issue-hero-tell").OnClick(fire(props.OnTell, protocol.IssueActTell))
 				}
-				if StageHasAct(props.Stage, protocol.IssueActStop) {
+				if props.OnStop != nil && StageHasAct(props.Stage, protocol.IssueActStop) {
 					design.ActionButton(locales.SharedActStop(), design.ButtonDanger, p).Label("issue-hero-stop").OnClick(fire(props.OnStop, protocol.IssueActStop))
 				}
-				if h.SessionID != "" {
+				if h.SessionID != "" && props.OnOpenTrajectory != nil {
 					sid := h.SessionID
 					design.ActionButton(locales.ProjectsOpenTrajectory(), design.ButtonSecondary, p).Label("issue-hero-trajectory").OnClick(func() {
 						if props.OnOpenTrajectory != nil {
@@ -215,7 +223,7 @@ func LiveHeroBanner(p design.Palette, props LiveHeroBannerProps) {
 						}
 					})
 				}
-				if StageHasAct(props.Stage, protocol.IssueActComplete) {
+				if props.OnComplete != nil && StageHasAct(props.Stage, protocol.IssueActComplete) {
 					design.ActionButton(locales.SharedActComplete(), design.ButtonPrimary, p).Label("issue-hero-complete").OnClick(fire(props.OnComplete, protocol.IssueActComplete))
 				}
 			})
@@ -244,7 +252,7 @@ func saTextArea(p design.Palette, value *myui.Signal[string], testID, placeholde
 			}
 		})
 	}
-	inp.Label(testID).Style(
+	inp.Key(testID).Label(placeholder).Style(
 		style.Width(style.Percent(100)), style.Padding(8, 10, 8, 10),
 		design.FontSans(), style.FontSize(13), style.TextColor(p.Ink),
 		style.Radius(design.DefaultRadii.MD), style.Background(p.Page),
@@ -271,6 +279,7 @@ type IssueAskCardProps struct {
 	OnAct            func(act protocol.IssueAct)
 	OnSay            func(act protocol.IssueAct, words string)
 	OnAnswerOption   func(option string)
+	OnCancelReview   func()
 	OnOpenTrajectory func(sessionID string)
 }
 
@@ -347,9 +356,10 @@ func IssueAskCard(p design.Palette, props IssueAskCardProps) {
 		case act == protocol.IssueActReject || act == protocol.IssueActClose:
 			variant = design.ButtonDanger
 		}
-		btn := design.ActionButton(saActLabel(act), variant, p).Label("act-" + string(act))
+		label := ActLabel(props.Stage, act)
+		btn := design.ActionButton(label, variant, p).Key("act-" + string(act)).Label(label)
 		if disabled(act) {
-			btn.Style(style.Opacity(0.5))
+			btn.Disabled(true)
 			return
 		}
 		btn.OnClick(func() {
@@ -387,18 +397,27 @@ func IssueAskCard(p design.Palette, props IssueAskCardProps) {
 				}
 			}
 			if showBox {
-				placeholder, label, rows := "Say it…", "issue-words", 2
+				placeholder, label, rows := locales.MobileEnterMessage(), "issue-words", 2
 				switch {
 				case props.Box == "reject":
-					placeholder, rows = "Where is it wrong?", 3
+					placeholder, rows = locales.BoardReviewComment(), 3
 				case state == protocol.IssueStageKindCanceled:
-					placeholder = "What should change?"
+					placeholder = locales.BoardReviewComment()
 				}
 				submit := say
 				if props.Box == "reject" || state == protocol.IssueStageKindCanceled {
 					submit = nil // Return keeps the line break for findings and reopen words
 				}
 				saTextArea(p, text, label, placeholder, rows, submit)
+			}
+			if props.Box == "reject" && AllowsReview(props.Stage, false) {
+				myui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
+					design.ActionButton(locales.BoardRequestChanges(), design.ButtonPrimary, p).Disabled(func() bool { return props.Busy || strings.TrimSpace(text.Get()) == "" }).OnClick(say)
+					if props.OnCancelReview != nil {
+						design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).Disabled(props.Busy).OnClick(props.OnCancelReview)
+					}
+				})
+				return
 			}
 			others := OtherActs(props.Stage)
 			if props.Stage.Lead != nil || len(others) > 0 {
@@ -429,7 +448,7 @@ func issueQuestion(p design.Palette, q protocol.Question, busy bool, pick func(q
 				opt := o
 				btn := design.ActionButton(opt, design.ButtonSecondary, p).Label("answer-option-" + opt)
 				if busy {
-					btn.Style(style.Opacity(0.5))
+					btn.Disabled(true)
 					continue
 				}
 				btn.OnClick(func() { pick(q.Question, opt) })

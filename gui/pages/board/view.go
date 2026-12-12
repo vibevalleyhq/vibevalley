@@ -197,7 +197,7 @@ func (pg *Page) renderBoardMainContent(
 
 			// Single clean 44px Papertrails toolbar: SearchField & Popover triggers stay mounted permanently across ticks.
 			design.Toolbar(p, func() {
-				myui.Box().Style(style.Width(216), style.NoShrink(true)).Children(func() {
+				myui.Box().Style(style.Width(216), style.MinWidth(76)).Children(func() {
 					design.SearchField(pg.Filter, locales.BoardFilterIssues(), p)
 				})
 
@@ -226,7 +226,7 @@ func (pg *Page) renderBoardMainContent(
 					return n
 				}
 				filterTrigger := myui.ButtonBase().
-					Label("Filter").
+					Key("board-filter").Label(locales.BoardFilter()).
 					Style(
 						style.Direction(style.Horizontal),
 						style.Height(28),
@@ -330,7 +330,7 @@ func (pg *Page) renderBoardMainContent(
 				// Triage Suggestions Popover button (replaces stacked Pulse/Triage rows).
 				myui.Show(hasTriageMemo, func() {
 					triageTrigger := myui.ButtonBase().
-						Label("board-triage-trigger").
+						Label(locales.BoardTriageSuggestions()).Key("board-triage-trigger").
 						Style(
 							style.Direction(style.Horizontal),
 							style.Height(28),
@@ -424,10 +424,10 @@ func (pg *Page) renderBoardMainContent(
 						mode = "kanban"
 					}
 					design.SegmentedControl([]design.SegmentedOption{
-						{ID: "kanban", Label: locales.CommonBoard(), TestLabel: "Kanban"},
-						{ID: "list", Label: locales.CommonList(), TestLabel: "List"},
-						{ID: "schedule", Label: locales.BoardSchedule(), TestLabel: "Schedule"},
-						{ID: "calendar", Label: locales.CommonCalendar(), TestLabel: "Calendar"},
+						{ID: "kanban", Label: locales.CommonBoard()},
+						{ID: "list", Label: locales.CommonList()},
+						{ID: "schedule", Label: locales.BoardSchedule()},
+						{ID: "calendar", Label: locales.CommonCalendar()},
 					}, mode, func(next string) {
 						pg.SwitchBoardMode(s, next)
 					}, p)
@@ -456,7 +456,7 @@ func (pg *Page) renderBoardMainContent(
 					return curLook
 				}
 				dispTrigger := myui.ButtonBase().
-					Label("Display").
+					Key("board-display").Label(locales.BoardDisplay()).
 					Style(
 						style.Direction(style.Horizontal),
 						style.Height(28),
@@ -517,8 +517,10 @@ func (pg *Page) renderBoardMainContent(
 					})
 				})
 
-				design.ActionButtonWithIcon("add", locales.BoardNewIssue(), design.ButtonPrimary, p).OnClick(func() {
-					pg.triggerNewIssue(s)
+				myui.Show(func() bool { return !createBarMemo.Get() }, func() {
+					design.ActionButtonWithIcon("add", locales.BoardNewIssue(), design.ButtonPrimary, p).OnClick(func() {
+						pg.triggerNewIssue(s)
+					})
 				})
 			})
 

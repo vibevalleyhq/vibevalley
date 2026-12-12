@@ -6,6 +6,7 @@ import (
 	"hash/fnv"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"vibevalley.dev/vibevalley/gui/host/platform"
@@ -21,7 +22,11 @@ func (pg *Page) scheduleBootstrap(s *shell.Shell) {
 	}
 	pg.mu.Lock()
 	if pg.RPCBootstrapped {
+		refresh := len(pg.Repos) == 0 && platform.IsAppRunning()
 		pg.mu.Unlock()
+		if refresh {
+			pg.refreshRepos(s)
+		}
 		return
 	}
 	pg.RPCBootstrapped = true
@@ -29,14 +34,14 @@ func (pg *Page) scheduleBootstrap(s *shell.Shell) {
 	pg.mu.Unlock()
 
 	if !platform.IsAppRunning() {
-		pg.loadPersistedProjectsState(context.Background())
+		pg.loadPersistedProjectsState(context.Background(), s)
 		pg.fetchRepoListRPC(s)
 		pg.fetchCatalogMetadataRPCs(s)
 		return
 	}
 
 	tg.Go("projects-bootstrap", func(ctx context.Context) {
-		pg.loadPersistedProjectsState(ctx)
+		pg.loadPersistedProjectsState(ctx, s)
 		pg.fetchRepoListRPC(s)
 		pg.wakeFromBackground(s)
 		pg.mu.Lock()
@@ -82,6 +87,9 @@ func (pg *Page) fetchRepoListRPC(s *shell.Shell) {
 		}
 		entry := BuildRepoEntry(sum.Name, sum.Path, sum.Branch, sessions)
 		pg.applySavedLayoutLocked(entry, sessions)
+		if pg.attachRepositoryLocked(entry) {
+			continue
+		}
 		pg.Repos = append(pg.Repos, entry)
 		existing[entry.Path] = entry
 		existing[entry.Name] = entry
@@ -120,11 +128,29 @@ func (pg *Page) fetchRepoListRPC(s *shell.Shell) {
 		}
 		pendingDiff = pg.syncActiveRepoSelectionLocked(active)
 	}
+	key := pg.ActiveSessionUIKey
 	pg.mu.Unlock()
 	if hasInitialRestore {
-		pg.applyRestoredSessionSignals(nextDraft, nextFile)
+		pg.restoreOnUI(s, key, func() { pg.applyRestoredSessionSignals(nextDraft, nextFile) })
 	}
 	pg.applyPendingDiffLoad(pendingDiff)
+}
+
+// Projects can arrive in the sessions slice before repo.list supplies the
+// working tree. Keep the original identity, tab selection and in-progress draft.
+func (pg *Page) attachRepositoryLocked(disk *RepoEntry) bool {
+	for _, cur := range pg.Repos {
+		if cur.Path != "" || cur.ProjectID == "" || !slices.Contains(cur.Repositories, disk.Name) {
+			continue
+		}
+		disk.ID, disk.ProjectID, disk.Name, disk.Repositories = cur.ID, cur.ProjectID, cur.Name, cur.Repositories
+		if len(cur.Layout.Sessions) > 0 || pg.ActiveSessionUIKey == pg.sessionKeyForRepoSessionLocked(cur, "") {
+			disk.Layout = cur.Layout
+		}
+		*cur = *disk
+		return true
+	}
+	return false
 }
 
 // fetchCatalogMetadataRPCs loads real agents, runtimes, issues, and notes for session controls & @context.
@@ -404,6 +430,9 @@ func (pg *Page) syncReposFromBridgeLocked(s *shell.Shell) *pendingDiffLoad {
 		}
 		entry := BuildRepoEntry(filepath.Base(cwd), cwd, nil, sessions)
 		pg.applySavedLayoutLocked(entry, sessions)
+		if pg.attachRepositoryLocked(entry) {
+			continue
+		}
 		pg.Repos = append(pg.Repos, entry)
 		existingByPath[cwd] = entry
 		pg.ExpandedRepos[entry.ID] = len(pg.Repos) == 1

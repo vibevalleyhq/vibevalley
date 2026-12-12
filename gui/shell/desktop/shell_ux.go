@@ -187,11 +187,12 @@ func splitPaneWidthForWindow(windowW float32, ratio float32, sidebarOpen bool) f
 }
 
 type shellLayoutPrefs struct {
-	SidebarOpen    bool    `json:"sidebarOpen"`
-	SplitPaneOpen  bool    `json:"splitPaneOpen"`
-	SplitRatio     float32 `json:"splitRatio"`
-	SidebarWidth   float32 `json:"sidebarWidth,omitempty"`
-	RightPaneWidth float32 `json:"rightPaneWidth,omitempty"`
+	RailPins       map[RouteID]bool `json:"railPins,omitempty"`
+	SidebarOpen    bool             `json:"sidebarOpen"`
+	SplitPaneOpen  bool             `json:"splitPaneOpen"`
+	SplitRatio     float32          `json:"splitRatio"`
+	SidebarWidth   float32          `json:"sidebarWidth,omitempty"`
+	RightPaneWidth float32          `json:"rightPaneWidth,omitempty"`
 }
 
 func loadShellLayoutPrefs(dir string) (shellLayoutPrefs, bool) {
@@ -222,6 +223,7 @@ func (s *Shell) saveLayoutPrefs() {
 	s.mu.RLock()
 	dir := s.prefsDir
 	prefs := shellLayoutPrefs{
+		RailPins:       s.railPins,
 		SidebarOpen:    s.SidebarOpen,
 		SplitPaneOpen:  s.SplitPaneOpen,
 		SplitRatio:     clampSplitRatio(s.SplitRatio),
@@ -364,18 +366,14 @@ func (s *Shell) NotifyInfo(title, body string) {
 	s.BumpChrome()
 }
 
-// TriggerQuickSwitcher navigates to Channels if needed and invokes the registered QuickSwitcher hook.
+// TriggerQuickSwitcher opens a window-level dialog without changing the underlying page.
 func (s *Shell) TriggerQuickSwitcher() {
 	if s == nil {
 		return
 	}
 	s.mu.RLock()
-	curRoute := s.Route
 	hook := s.OnOpenQuickSwitcher
 	s.mu.RUnlock()
-	if curRoute != RouteChannels {
-		s.Navigate(string(RouteChannels))
-	}
 	if hook != nil {
 		hook()
 	}
@@ -479,6 +477,7 @@ func (s *Shell) shortcutCatalog() []shortcutDocRow {
 	}
 	return []shortcutDocRow{
 		{Label: paletteLabel, Shortcut: FormatShortcut("Cmd+K")},
+		{Label: s.NewLabel(), Shortcut: FormatShortcut("Cmd+N")},
 		{Label: quickSwitchLabel, Shortcut: FormatShortcut("Cmd+J")},
 		{Label: shortcutsLabel, Shortcut: "?"},
 		{Label: locales.WebBasePlaceDashboardLabel(), Shortcut: FormatShortcut("Cmd+0")},
@@ -513,7 +512,6 @@ func (s *Shell) routeShortcutSection(route RouteID) (string, []shortcutDocRow) {
 			row("切换权限模式", "Cycle Permission Mode", FormatShortcut("Shift+Tab")),
 			row("提及文件 / 上下文", "Mention File / Context", "@"),
 			row("打开斜杠命令", "Slash Commands", "/"),
-			row("新建对话", "New Chat", FormatShortcut("Cmd+N")),
 			row("切换会话", "Switch Sessions", FormatShortcut("Cmd+[")+" / "+FormatShortcut("Cmd+]")),
 			row("停止当前生成", "Stop Generation", FormatShortcut("Cmd+.")),
 			row("权限审批（允许 / 总是 / 拒绝）", "Permission (Allow / Always / Deny)", "Y / A / N"),
@@ -544,6 +542,7 @@ func (s *Shell) routeShortcutSection(route RouteID) (string, []shortcutDocRow) {
 	case RouteNotes:
 		return pick("当前页面 · 笔记", "Current Page · Notes"), []shortcutDocRow{
 			row("插入块斜杠菜单", "Block Slash Menu", "/"),
+			row("插入链接", "Insert Link", FormatShortcut("Cmd+Shift+K")),
 			row("撤销 / 重做", "Undo / Redo", FormatShortcut("Cmd+Z")+" / "+FormatShortcut("Cmd+Shift+Z")),
 		}
 	case RouteFarm:

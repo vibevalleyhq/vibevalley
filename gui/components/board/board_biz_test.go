@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	myi18n "github.com/egoist/mygo/i18n"
 	myui "github.com/egoist/mygo/ui"
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/design"
@@ -536,4 +537,28 @@ func TestActivityFeedActLinesReopenAndImpactPreview(t *testing.T) {
 		t.Fatalf("expected impact preview callbacks")
 	}
 	assertCleanTester(t, tt)
+}
+
+func TestIssueInspectorChineseDefaults(t *testing.T) {
+	old := myi18n.Locale()
+	myi18n.SetLocaleFunc(func() string { return "zh-Hans" })
+	defer myi18n.SetLocaleFunc(func() string { return old })
+	tt := myui.NewTester(func() {
+		myui.Column().Children(func() {
+			p := design.LightPalette
+			bizboard.OwnerPicker(p, bizboard.OwnerPickerProps{})
+			bizboard.DatePropertyEditor(p, bizboard.DatePropertyEditorProps{})
+			bizboard.TagEditor(p, bizboard.TagEditorProps{})
+			bizboard.RelationPicker(p, bizboard.RelationPickerProps{})
+			bizboard.SheetMore(p, nil)
+			myui.Text(bizboard.UnifiedShortMoment(1000, 2000, time.UTC))
+		})
+	}, 320, 640)
+	defer tt.Close()
+	tt.Frame()
+	for _, expected := range []string{"未指派", "设置日期", "添加标签", "暂无关联", "更多", "刚刚"} {
+		if !tt.HasExactText(expected) {
+			t.Errorf("missing %q in %v", expected, tt.Texts())
+		}
+	}
 }

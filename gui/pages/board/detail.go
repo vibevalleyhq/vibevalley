@@ -29,77 +29,40 @@ func (pg *Page) renderIssueDetailModal(s *shell.Shell, p design.Palette) {
 		if s != nil && s.Env != nil && s.Env.Layers != nil {
 			s.Env.Layers.Remove("board-issue-detail")
 		}
+		if s.Route == shell.RouteBoard && !s.ReturnToSource() {
+			s.RecordSelection(shell.RouteBoard, "")
+		}
 		ex.bumpModal(s)
 	}
 
 	lookupIssue := pg.buildIssueLookup(s, currentIssID)
 
-	modalZ := 500
-	if s != nil && s.Env != nil && s.Env.Layers != nil {
-		s.Env.Layers.Push(design.LayerEntry{
-			ID:             "board-issue-detail",
-			Kind:           design.LayerModal,
-			CloseOnEscape:  true,
-			CloseOnOutside: true,
-			TrapFocus:      true,
-			OnDismiss:      closeModal,
-		})
-		if z := s.Env.Layers.ZIndexFor("board-issue-detail"); z > 0 {
-			modalZ = z
+	s.Env.Layers.Push(design.LayerEntry{
+		ID: "board-issue-detail", Kind: design.LayerModal,
+		CloseOnEscape: true, CloseOnOutside: true, TrapFocus: true, OnDismiss: closeModal,
+	})
+	myui.OnCleanup(func() { s.Env.Layers.Remove("board-issue-detail") })
+	open := myui.NewSignal(true)
+	myui.Watch(open.Get, func(on, prev bool) {
+		if prev && !on {
+			closeModal()
 		}
-	}
-
-	myui.Box().
-		Label("issue-detail-modal-backdrop").
-		Style(
-			style.Position(style.Absolute),
-			style.Top(0),
-			style.Left(0),
-			style.Right(0),
-			style.Bottom(0),
-			style.ZIndex(modalZ),
-			style.Align(style.Center),
-			style.Justify(style.Center),
-			style.Padding(28),
-		).
-		Children(func() {
-			// Full-bleed translucent scrim: clicking outside the modal card closes it.
-			myui.ButtonBase().
-				Label("issue-detail-backdrop").
-				Style(
-					style.Position(style.Absolute),
-					style.Top(0),
-					style.Left(0),
-					style.Right(0),
-					style.Bottom(0),
-					style.Background(p.Scrim),
-				).
-				OnClick(closeModal)
-
-			// Centered Papertrails Quick-Peek Modal Surface sharing IssueTopBar + IssueSheet.
-			myui.Column().
-				Label("issue-detail-modal").
-				Style(
-					style.Position(style.Relative),
-					style.ZIndex(1),
-					style.Width(style.Percent(88)),
-					style.MaxWidth(1260),
-					style.MinWidth(600),
-					style.Height(style.Percent(88)),
-					style.MaxHeight(940),
-					style.MinHeight(460),
-					style.Radius(design.DefaultRadii.XL),
-					style.Background(p.Page),
-					style.BorderWidth(1),
-					style.BorderColor(p.Line),
-					style.Shadow(style.BoxShadow{X: 0, Y: 14, Blur: 36, Color: p.Float}),
-					style.Overflow(style.Clip),
-				).
-				Children(func() {
-					pg.renderIssueTopBarParity(s, p, ex, lookupIssue, false, closeModal)
-					pg.renderIssueSheetAndDrawer(s, p, ex, currentIssID, lookupIssue, false, closeModal)
-				})
-		})
+	})
+	myui.DialogBase(open, func(backdrop, panel myui.Element) {
+		backdrop.Label("issue-detail-modal-backdrop").Style(style.Background(p.Scrim), style.Padding(28))
+		panel.Label("issue-detail-modal").Style(
+			style.Width(style.Percent(88)), style.MaxWidth(1260), style.MinWidth(600),
+			style.Height(style.Percent(88)), style.MaxHeight(940), style.MinHeight(460),
+			style.Radius(design.DefaultRadii.XL), style.Background(p.Page),
+			style.BorderWidth(1), style.BorderColor(p.Line),
+			style.Shadow(style.BoxShadow{X: 0, Y: 14, Blur: 36, Color: p.Float}),
+			style.Overflow(style.Clip),
+		)
+		myui.Shortcut(myui.Cmd, myui.KeyK, s.ToggleCommandPalette)
+		myui.Shortcut(myui.Cmd, myui.KeyJ, s.TriggerQuickSwitcher)
+		pg.renderIssueTopBarParity(s, p, ex, lookupIssue, false, closeModal)
+		pg.renderIssueSheetAndDrawer(s, p, ex, currentIssID, lookupIssue, false, closeModal)
+	})
 }
 
 func (pg *Page) renderIssueMetaBlock(
@@ -167,4 +130,23 @@ func (pg *Page) renderIssueMetaBlock(
 			}
 		})
 	})
+}
+
+// LocateIssue opens an exact match without changing the board filters.
+func (pg *Page) LocateIssue(s *shell.Shell, id protocol.IssueId) bool {
+	b := s.Bridge.Board()
+	if b == nil || FindIssueByID(pg.effectiveBoardIssues(b), id) == nil {
+		if pg.SelectedIssue() == id {
+			pg.ExitFullPageIssue(s)
+		}
+		return false
+	}
+	if pg.FullPageIssue() != "" {
+		if pg.FullPageIssue() != id {
+			pg.ExpandIssueToFullPage(s, id)
+		}
+	} else if pg.SelectedIssue() != id || s.Route == shell.RouteBoard {
+		pg.SelectIssue(s, id)
+	}
+	return true
 }

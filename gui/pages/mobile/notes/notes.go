@@ -35,6 +35,7 @@ type noteDetailData struct {
 type Screen struct {
 	newTitle      *myui.Signal[string]
 	creating      *myui.Signal[bool]
+	notice        *myui.Signal[string]
 	detailOpen    *myui.Signal[bool]
 	selectedNote  *myui.Signal[noteDetailKey]
 	selectedTitle *myui.Signal[string]
@@ -46,8 +47,8 @@ type Screen struct {
 // New creates a mobile Notes Screen controller.
 func New() *Screen {
 	return &Screen{
-		newTitle:      myui.NewSignal(""),
-		creating:      myui.NewSignal(false),
+		newTitle: myui.NewSignal(""),
+		creating: myui.NewSignal(false), notice: myui.NewSignal(""),
 		detailOpen:    myui.NewSignal(false),
 		selectedNote:  myui.NewSignal(noteDetailKey{}),
 		selectedTitle: myui.NewSignal(""),
@@ -55,7 +56,7 @@ func New() *Screen {
 	}
 }
 
-// Render mounts the mobile Notes creator, directory list, and note reader sheet.
+// Render mounts the mobile Notes creator, directory list, and note reader page.
 func (sc *Screen) Render(s *shell.Shell) {
 	p := s.Store.Env.Palette
 
@@ -67,7 +68,7 @@ func (sc *Screen) Render(s *shell.Shell) {
 		}
 		list, err := bridge.CallEndpoint[[]protocol.Note](ctx, s.Store.Bridge, protocol.EndpointNoteList, protocol.NoteListRequest{})
 		if err != nil {
-			return nil, nil
+			return nil, err
 		}
 		return slices.Clone(list), nil
 	})
@@ -91,7 +92,7 @@ func (sc *Screen) Render(s *shell.Shell) {
 		}
 		content, err := bridge.CallEndpoint[protocol.NoteContent](ctx, s.Store.Bridge, protocol.EndpointNoteContentGet, protocol.NoteReadRequest{ID: key.ID})
 		if err != nil {
-			return noteDetailData{ID: string(key.ID)}, nil
+			return noteDetailData{ID: string(key.ID)}, err
 		}
 		if blks := parseMobileDocBlocks(content.Content); len(blks) > 0 {
 			return noteDetailData{ID: string(key.ID), Blocks: blks}, nil
@@ -104,79 +105,16 @@ func (sc *Screen) Render(s *shell.Shell) {
 		Label("mobile-notes-screen").
 		Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0)).
 		Children(func() {
-			myui.Row().
-				Label("mobile-notes-creator").
-				Style(
-					style.Width(style.Fill),
-					style.Padding(10),
-					style.Gap(8),
-					style.Align(style.Center),
-					style.Background(p.Side),
-					style.BorderWidth(1),
-					style.BorderColor(p.Line),
-					style.NoShrink(true),
-				).
-				Children(func() {
-					design.TextField(sc.newTitle, locales.MobileNewNotePlaceholder(), p).
-						OnSubmit(func() {
-							sc.createNote(s)
-						}).
-						Label("mobile-new-note-input").
-						Style(style.Grow(1))
-					design.ActionButton(locales.MobileCreateNoteAction(), design.ButtonPrimary, p).
-						Label("mobile-create-note-btn").
-						Disabled(sc.creating).
-						OnClick(func() {
-							sc.createNote(s)
-						})
-					design.IconButton("refresh", locales.CommonRefresh(), false, p).
-						Label("mobile-refresh-notes-btn").
-						OnClick(func() {
-							sc.reload()
-						})
-				})
-
-			notesMemo := myui.NewMemoFunc(func() []protocol.Note {
-				return notesAsync.Get()
-			}, func(a, b []protocol.Note) bool {
-				return len(a) == len(b) && slices.EqualFunc(a, b, func(x, y protocol.Note) bool {
-					return x.ID == y.ID && x.Version == y.Version && x.Title == y.Title
-				})
-			})
-			hasNotes := myui.NewMemo(func() bool {
-				return len(notesMemo.Get()) > 0
-			})
-			myui.Show(hasNotes, func() {
+			myui.Show(sc.detailOpen, func() {
+				shell.ActionButton(locales.MobileBack(), design.ButtonGhost, p).OnClick(func() { sc.detailOpen.Set(false); sc.selectedNote.Set(noteDetailKey{}) })
 				design.ScrollContainer(p, func() {
-					myui.Column().
-						Label("mobile-notes-list").
-						Style(style.Width(style.Fill), style.Padding(12), style.Gap(10)).
-						Children(func() {
-							myui.For(notesMemo, func(n protocol.Note) string {
-								return string(n.ID)
-							}, func(n protocol.Note) {
-								shell.TapCard("mobile-note-"+string(n.ID), p, func() {
-									myui.Row().
-										Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween)).
-										Children(func() {
-											design.Text(n.Title, design.RoleHeading, p, style.SingleLine(true))
-											design.Tag(string(n.NoteType), design.TagToneNeutral, p)
-										})
-								}).OnClick(func() {
-									sc.openNote(s, n)
-								})
-							})
-						})
-				})
-			}, func() {
-				shell.EmptyState("notes", locales.MobileNotesEmpty(), p)
-			})
-
-			shell.BottomSheet(sc.detailOpen, locales.MobileTabNotes(), []float32{0.7, 0.94}, p, func() {
-				design.ScrollContainer(p, func() {
-					myui.Dynamic(func() {
+					shell.AsyncContent(p, detailAsync, func(detail noteDetailData) {
+						if detail.ID != sc.selectedNote.Get().ID {
+							design.Text(locales.MobileLoading(), design.RoleMuted, p)
+							return
+						}
 						title := sc.selectedTitle.Get()
-						detail := detailAsync.Get()
+						bodyWidth := max(1, myui.Current().Size().Get().Width-32)
 						var issues []protocol.Issue
 						if s.Store != nil && s.Store.Bridge != nil {
 							if brd := s.Store.Bridge.Board(); brd != nil {
@@ -199,12 +137,63 @@ func (sc *Screen) Render(s *shell.Shell) {
 								} else if strings.TrimSpace(detail.Body) != "" {
 									rich.RenderMarkdown(p, rich.VvMarkdownProps{
 										Source:    detail.Body,
-										Width:     330,
+										Width:     bodyWidth,
 										Cache:     s.Store.Env.LayoutCache,
 										Highlight: widgets.ShikiHighlight,
 									})
 								}
 							})
+					})
+				})
+			}, func() {
+				myui.Row().
+					Label("mobile-notes-creator").
+					Style(
+						style.Width(style.Fill),
+						style.Padding(10),
+						style.Gap(8),
+						style.Align(style.Center),
+						style.Background(p.Side),
+						style.BorderWidth(1),
+						style.BorderColor(p.Line),
+						style.NoShrink(true),
+					).
+					Children(func() {
+						input := shell.TextField(sc.newTitle, locales.MobileNewNotePlaceholder(), p)
+						input.
+							OnSubmit(func() {
+								if input.Composing() {
+									return
+								}
+								sc.createNote(s)
+							}).
+							Key("mobile-new-note-input").
+							Style(style.Grow(1))
+						shell.ActionButton(locales.MobileCreateNoteAction(), design.ButtonPrimary, p).
+							Key("mobile-create-note-btn").
+							Disabled(func() bool { return sc.creating.Get() || strings.TrimSpace(sc.newTitle.Get()) == "" }).
+							OnClick(func() {
+								sc.createNote(s)
+							})
+						shell.IconButton("refresh", locales.CommonRefresh(), false, p).
+							Key("mobile-refresh-notes-btn").
+							OnClick(func() {
+								sc.reload()
+							})
+					})
+
+				shell.Notice(sc.notice, p)
+				design.ScrollContainer(p, func() {
+					shell.AsyncContent(p, notesAsync, func(notes []protocol.Note) {
+						if len(notes) == 0 {
+							shell.EmptyState("notes", locales.MobileNotesEmpty(), p)
+							return
+						}
+						myui.Column().Label("mobile-notes-list").Style(style.Width(style.Fill), style.Padding(12), style.Gap(10)).Children(func() {
+							for _, n := range notes {
+								shell.TapCard("mobile-note-"+string(n.ID), p, func() { design.Text(n.Title, design.RoleHeading, p) }).Label(n.Title).OnClick(func() { sc.openNote(s, n) })
+							}
+						})
 					})
 				})
 			})
@@ -220,7 +209,7 @@ func (sc *Screen) createNote(s *shell.Shell) {
 	if title == "" || sc.creating.Peek() {
 		return
 	}
-	sc.newTitle.Set("")
+	sc.notice.Set("")
 	sc.creating.Set(true)
 	_ = s.Tasks.Go("mobile-note-create", func(ctx context.Context) {
 		_, err := s.Store.Bridge.Call(ctx, protocol.EndpointNoteCreate.Op(), protocol.NoteRequest{
@@ -231,8 +220,11 @@ func (sc *Screen) createNote(s *shell.Shell) {
 		s.Store.DispatchUI(func() {
 			sc.creating.Set(false)
 			if err != nil {
-				sc.newTitle.Set(title)
+				sc.notice.Set(locales.MobileActionFailed())
 				return
+			}
+			if strings.TrimSpace(sc.newTitle.Peek()) == title {
+				sc.newTitle.Set("")
 			}
 			device.HapticSuccess()
 			sc.reload()

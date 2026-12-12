@@ -18,6 +18,7 @@ type computerTakeoverTracker struct {
 	clock      kitcore.Clock
 	syncSlices func(ctx context.Context, mask protocol.SliceMask)
 
+	changed   chan struct{}
 	mu        sync.Mutex
 	active    bool
 	summary   string
@@ -34,6 +35,7 @@ func newComputerTakeoverTracker(
 	}
 	t := &computerTakeoverTracker{
 		eng:        eng,
+		changed:    make(chan struct{}, 1),
 		clock:      clock,
 		syncSlices: syncSlices,
 	}
@@ -58,8 +60,45 @@ func (t *computerTakeoverTracker) record(active bool, summary string) {
 	t.summary = strings.TrimSpace(summary)
 	t.updatedAt = now
 	t.mu.Unlock()
+	select {
+	case t.changed <- struct{}{}:
+	default:
+	}
 	if t.syncSlices != nil {
 		t.syncSlices(context.Background(), protocol.SliceMaskInbox)
+	}
+}
+
+// runExpiry publishes the end of recent activity even when the inbox is idle.
+// Re-read the deadline under lock so a late timer cannot expire a newer action.
+func (t *computerTakeoverTracker) runExpiry(ctx context.Context) {
+	timer := time.NewTimer(computerTakeoverActiveTTL)
+	defer timer.Stop()
+	var deadline <-chan time.Time
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.changed:
+		case <-deadline:
+		}
+		t.mu.Lock()
+		left := t.updatedAt.Add(computerTakeoverActiveTTL).Sub(t.clock.Now())
+		expired := t.active && left <= 0
+		if expired {
+			t.active = false
+		}
+		if t.active {
+			timer.Reset(left)
+			deadline = timer.C
+		} else {
+			timer.Stop()
+			deadline = nil
+		}
+		t.mu.Unlock()
+		if expired && t.syncSlices != nil {
+			t.syncSlices(ctx, protocol.SliceMaskInbox)
+		}
 	}
 }
 
@@ -71,7 +110,7 @@ func (t *computerTakeoverTracker) Status() *protocol.ComputerTakeoverStatus {
 	now := t.clock.Now()
 
 	t.mu.Lock()
-	active := t.active && !tripped && !t.updatedAt.IsZero() && now.Sub(t.updatedAt) <= computerTakeoverActiveTTL
+	active := t.active && !tripped && !t.updatedAt.IsZero() && now.Sub(t.updatedAt) < computerTakeoverActiveTTL
 	summary := t.summary
 	updatedMS := t.updatedAt.UnixMilli()
 	t.mu.Unlock()

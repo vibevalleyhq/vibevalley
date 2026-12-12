@@ -2,12 +2,88 @@ package channel
 
 import (
 	"context"
+	"reflect"
 	"testing"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/server/storage"
 	"vibevalley.dev/vibevalley/internal/store"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
+
+func TestSendPreservesUploadedAttachmentsAndViewContext(t *testing.T) {
+	ctx := t.Context()
+	sqlSvc, err := store.OpenService(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlSvc.Close() })
+	clock := kitcore.NewManualClock(1_735_000_000_000)
+	objects := storage.NewMemoryBackend(clock)
+	deps := Deps{
+		ChannelRepo: sqlSvc.Channel, UserRepo: sqlSvc.User, BeginTx: sqlSvc.BeginTx,
+		StorageRepo: sqlSvc.Storage, Storage: objects, Clock: clock,
+	}
+	svc := Open(ctx, deps)
+	upload := func(name, mime string) protocol.Attachment {
+		t.Helper()
+		data := []byte(name)
+		id := kitcore.SHA256Hex(data)
+		obj, err := objects.Put(ctx, storage.AttachmentKey(id), data, mime)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := sqlSvc.Storage.InsertAttachment(ctx, id, name, mime, obj.Size, clock.NowMS()); err != nil {
+			t.Fatal(err)
+		}
+		return protocol.Attachment{Id: id, Name: name, Type: mime, Size: obj.Size}
+	}
+	a, b := upload("diagram.png", "image/png"), upload("brief.txt", "text/plain")
+	view := &protocol.NoteViewContext{NoteId: "note-test", NoteType: protocol.NoteTypeDoc, Title: "Brief", Seq: new(int64(3))}
+	req := protocol.SayRequest{
+		Id: "general", Text: "Review", SendKey: new("review-1"),
+		Attachments: &[]string{b.Id, a.Id}, ViewContext: view,
+	}
+	check := func(msg protocol.ChatMessage) {
+		t.Helper()
+		if !reflect.DeepEqual(msg.Attachments, []protocol.Attachment{b, a}) || !reflect.DeepEqual(msg.ViewContext, view) {
+			t.Fatalf("incorrect message metadata: %+v %+v", msg.Attachments, msg.ViewContext)
+		}
+	}
+	for range 2 {
+		msg, e := svc.Send(ctx, req)
+		if e != nil {
+			t.Fatal(e)
+		}
+		check(msg)
+	}
+	// Open another service over the same store to force a fresh projection.
+	svc = Open(ctx, deps)
+	list := func() {
+		t.Helper()
+		msgs, e := svc.MessageList(ctx, protocol.ChannelMessageListInput{Id: "general"})
+		if e != nil || len(msgs) != 1 {
+			t.Fatalf("list returned %d messages: %v", len(msgs), e)
+		}
+		check(msgs[0])
+	}
+	list()
+
+	if _, err := objects.Delete(ctx, storage.AttachmentKey(a.Id)); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]protocol.BizCode{
+		"../other": protocol.BizCodeInvalidInput,
+		kitcore.SHA256Hex([]byte("not uploaded")): protocol.BizCodeNotFound,
+		a.Id: protocol.BizCodeNotFound,
+	} {
+		_, e := svc.Send(ctx, protocol.SayRequest{Id: "general", Text: "Rejected", Attachments: &[]string{b.Id, id}})
+		if e == nil || e.BizCode != want {
+			t.Fatalf("expected %v, got %v", want, e)
+		}
+	}
+	list()
+}
 
 func TestChannelServiceIsolatedLifecycle(t *testing.T) {
 	ctx := context.Background()

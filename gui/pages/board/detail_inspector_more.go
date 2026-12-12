@@ -112,12 +112,10 @@ func (pg *Page) renderIssueInspectorExtendedFacts(
 								design.ActionButton(lbl, design.ButtonGhost, p).
 									Label("issue-backlink-" + cur.ID).
 									OnClick(func() {
-										pg.SetSelectedIssue("")
-										pg.ExitFullPageIssue(s)
 										if cur.SourceKind == protocol.EntityKindNote {
-											s.Navigate("/notes/" + cur.SourceId)
+											s.OpenTarget(shell.RouteNotes, cur.SourceId)
 										} else {
-											s.Navigate("/chat/" + cur.SourceId)
+											s.OpenTarget(shell.RouteChannels, cur.SourceId)
 										}
 									})
 							}

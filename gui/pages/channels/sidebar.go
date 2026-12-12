@@ -440,10 +440,7 @@ func (pg *Page) renderTeammateRow(s *shell.Shell, p design.Palette, sess protoco
 			style.Cursor(style.CursorPointer),
 		).
 		OnClick(func() {
-			if pg.OnSelectSession != nil {
-				pg.OnSelectSession(sessID)
-			}
-			s.Navigate(string(shell.RouteSessions))
+			s.OpenTarget(shell.RouteSessions, sessID)
 		}).
 		Children(func() {
 			design.AgentAvatar(name, sub, 28, p)

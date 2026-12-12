@@ -2,7 +2,6 @@ package board
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -74,18 +73,27 @@ func (pg *Page) renderInspectorPrimaryAction(
 	normStatus protocol.IssueStatus,
 	closeModal func(),
 ) {
+	pg.extraMu.Lock()
+	review := ex.reviews[iss.Id]
+	pg.extraMu.Unlock()
+
 	moreOpen := myui.NewSignal(false)
 	myui.Row().Label("issue-review-dispatch-bar").Style(style.Width(style.Percent(100)), style.Gap(4), style.Align(style.Center)).Children(func() {
-		if normStatus == protocol.IssueStatusInReview {
-			design.ActionButtonWithIcon("check", locales.BoardAccept(), design.ButtonPrimary, p).
-				Label("issue-accept").
+		if bizboard.AllowsReview(iss.Stage, true) {
+			label := locales.BoardAccept()
+			busy := review != nil && review.busy
+			if busy {
+				label = locales.BoardSubmitting()
+			}
+			design.ActionButtonWithIcon("check", label, design.ButtonSecondary, p).
+				Key("issue-accept").Disabled(busy || review != nil && review.draft != nil).
 				Style(style.Grow(1), style.MinWidth(0)).
 				OnClick(func() {
 					pg.AcceptReviewIssue(s, iss)
 				})
 		} else {
-			design.ActionButtonWithIcon("play", uxText(s, "在 Projects 开工", "Start in Projects"), design.ButtonPrimary, p).
-				Label("issue-start-projects").
+			design.ActionButtonWithIcon("chat", projectActionLabel(iss), design.ButtonPrimary, p).
+				Key("issue-start-projects").
 				Style(style.Grow(1), style.MinWidth(0)).
 				OnClick(func() {
 					pg.StartIssueInProjects(s, iss)
@@ -112,9 +120,9 @@ func (pg *Page) renderInspectorPrimaryAction(
 				design.Icon("choose", 12, p.Muted)
 			})
 		menu.Popup(210, func() {
-			if normStatus == protocol.IssueStatusInReview {
+			if bizboard.AllowsReview(iss.Stage, false) {
 				menu.Item("edit", locales.BoardRequestChanges(), "", false, func() {
-					pg.RequestChangesOnIssue(s, iss, ex.commentDraft.Peek())
+					pg.RequestChangesOnIssue(s, iss, "")
 				}).Label("issue-request-changes")
 			} else if normStatus == protocol.IssueStatusTodo || normStatus == protocol.IssueStatusBacklog {
 				menu.Item("agents", locales.BoardDispatchToAgent(), "", false, func() {
@@ -242,14 +250,6 @@ func (pg *Page) renderInspectorPriorityProperty(
 	editPrio protocol.Priority,
 ) {
 	open := myui.NewSignal(false)
-	prioLabel := func(pr protocol.Priority) string {
-		if pr == "" {
-			return "Medium"
-		}
-		raw := strings.ToLower(string(pr))
-		return strings.ToUpper(raw[:1]) + raw[1:]
-	}
-
 	bizboard.Property(p, bizboard.PropertyProps{
 		Label: locales.BoardPriority(),
 		Icon:  "bolt",

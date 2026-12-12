@@ -278,81 +278,35 @@ func renderAgentsToolbar(s *shell.Shell, p design.Palette, st *Page, roleFilter 
 				}, p)
 			})
 
-			// Right: Search + 模板库 + 新建主助手 + 新建执行角色 (olive primary)
+			// One entry for adding a teammate from a template or a role.
 			myui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(8)).Children(func() {
 				myui.Box().Style(style.Width(212)).Children(func() {
 					design.SearchField(st.Search, locales.AgentsSearchCodeNameDuty(), p)
 				})
 
-				renderToolbarGhostButton("folder", locales.AgentsTemplates(), "Open Templates", p, func() {
-					st.mu.Lock()
-					st.templatesOpen = !st.templatesOpen
-					st.mu.Unlock()
-					s.Bump()
+				menu := design.Menu(myui.NewSignal(false), p)
+				menu.Trigger.Label(locales.RosterAdd()).Style(style.Height(28), style.PaddingX(10), style.Align(style.Center), style.Justify(style.Center), style.Radius(design.DefaultRadii.MD), style.Background(p.Accent), style.Hover(style.Background(p.AccentHover)), style.Cursor(style.CursorPointer)).Children(func() {
+					design.Text(locales.RosterAdd(), design.RoleBody, p, style.TextColor(p.OnAccent))
 				})
-
-				renderToolbarGhostButton("add", locales.AgentsNewOrchestrator(), "New Orchestrator", p, func() {
-					st.mu.Lock()
-					st.createRole = "orchestrator"
-					st.mu.Unlock()
-					st.createName.Set("")
-					st.createDuty.Set("")
-					s.Bump()
-				})
-
-				myui.ButtonBase().
-					Label("New Worker").
-					Style(
-						style.Direction(style.Horizontal),
-						style.Height(28),
-						style.PaddingX(10),
-						style.Gap(5),
-						style.NoShrink(true),
-						style.Align(style.Center),
-						style.Justify(style.Center),
-						style.Radius(design.DefaultRadii.MD),
-						style.Background(p.Accent),
-						style.Hover(style.Background(p.AccentHover)),
-						style.Cursor(style.CursorPointer),
-					).
-					OnClick(func() {
+				menu.Popup(220, func() {
+					menu.Item("folder", locales.AgentsTemplates(), "", false, func() {
 						st.mu.Lock()
-						st.createRole = "worker"
+						st.templatesOpen = !st.templatesOpen
+						st.mu.Unlock()
+						s.Bump()
+					})
+					create := func(role string) {
+						st.mu.Lock()
+						st.createRole = role
 						st.mu.Unlock()
 						st.createName.Set("")
 						st.createDuty.Set("")
 						s.Bump()
-					}).
-					Children(func() {
-						design.Icon("add", 13, p.OnAccent)
-						design.Text(locales.AgentsNewWorker(), design.RoleBody, p, style.TextColor(p.OnAccent), style.SingleLine(true))
-					})
+					}
+					menu.Item("add", locales.AgentsNewOrchestrator(), "", false, func() { create("orchestrator") })
+					menu.Item("add", locales.AgentsNewWorker(), "", false, func() { create("worker") })
+				})
 			})
-		})
-}
-
-func renderToolbarGhostButton(iconName, display, a11yLabel string, p design.Palette, onClick func()) {
-	myui.ButtonBase().
-		Label(a11yLabel).
-		Style(
-			style.Direction(style.Horizontal),
-			style.Height(28),
-			style.PaddingX(9),
-			style.Gap(5),
-			style.NoShrink(true),
-			style.Align(style.Center),
-			style.Justify(style.Center),
-			style.Radius(design.DefaultRadii.MD),
-			style.Background(style.Transparent),
-			style.Hover(style.Background(p.Hover)),
-			style.Cursor(style.CursorPointer),
-		).
-		OnClick(onClick).
-		Children(func() {
-			if iconName != "" {
-				design.Icon(iconName, 13, p.Muted)
-			}
-			design.Text(display, design.RoleBody, p, style.SingleLine(true))
 		})
 }
 

@@ -400,35 +400,14 @@ func (pg *Page) ClearBoardFilters(s *shell.Shell) {
 	}
 }
 
-// StartIssueInProjects closes any open detail modal, transitions backlog/todo issues to in_progress,
-// and delegates workspace session creation to OnStartIssueInProjects (or falls back to /projects) (#102).
+// StartIssueInProjects opens a preview. Only execution can change an issue's stage.
 func (pg *Page) StartIssueInProjects(s *shell.Shell, iss protocol.Issue) {
 	if s == nil || iss.Id == "" {
 		return
-	}
-	pg.mu.Lock()
-	pg.SelectedIssueID = ""
-	pg.mu.Unlock()
-	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	ex.kb.Overlay = InitialIssueOverlay()
-	pg.extraMu.Unlock()
-	if s.Env != nil && s.Env.Layers != nil {
-		s.Env.Layers.Remove("board-issue-detail")
-	}
-	ex.bumpModal(s)
-
-	norm := normalizeBoardStatus(iss.Status)
-	if norm == protocol.IssueStatusBacklog || norm == protocol.IssueStatusTodo {
-		pg.moveIssueOptimistic(s, iss.Id, norm, protocol.IssueStatusInProgress, "", true)
 	}
 	if pg.OnStartIssueInProjects != nil {
 		pg.OnStartIssueInProjects(s, iss)
 		return
 	}
 	s.Navigate(string(shell.RouteProjects))
-	s.NotifyInfo(
-		uxText(s, fmt.Sprintf("已在 Projects 开启 #%d 开工会话", iss.Number), fmt.Sprintf("Started #%d in Projects", iss.Number)),
-		iss.Title,
-	)
 }

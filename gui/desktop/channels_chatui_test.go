@@ -17,6 +17,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 func TestChannelChatUIParseTypedTriggerAtAndHash(t *testing.T) {
@@ -292,17 +293,17 @@ func TestChannelChatUIInlineIssueChipNavigation(t *testing.T) {
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
 			_ = sh.Rev.Get()
-			wb.Channels.RenderMessageInlineTokens(sh, sh.Env.Palette, "请查看 #1 与 @沈括 的评审意见")
+			wb.Channels.RenderMessageInlineTokens(sh, sh.Env.Palette, "请查看 #101 与 @沈括 的评审意见")
 		})
 	}, 800, 120)
 	tester.Frame()
 
-	if err := tester.Click("channel-issue-chip-#1"); err != nil {
-		t.Fatalf("click channel-issue-chip-#1: %v", err)
+	if err := tester.Click("channel-issue-chip-#101"); err != nil {
+		t.Fatalf("click channel-issue-chip-#101: %v", err)
 	}
 	tester.Frame()
-	if sh.Route != shell.RouteBoard {
-		t.Fatalf("expected clicking #1 issue chip to navigate to /board, got %s", sh.Route)
+	if sh.Route != shell.RouteBoard || wb.Board.SelectedIssue() != "iss-1" {
+		t.Fatalf("expected clicking #101 issue chip to navigate to /board, got %s", sh.Route)
 	}
 }
 
@@ -528,12 +529,14 @@ func TestChannelChatUIComposerUnifiedToolbarButtons(t *testing.T) {
 		t.Fatalf("expected /help after clicking command button, got %q", wb.Channels.ChannelDraft.Get())
 	}
 
-	if err := tester.Click("channel-composer-card"); err != nil {
-		t.Fatalf("click channel-composer-card: %v", err)
+	wb.Channels.SetPendingChannelNoteCard(sh, "note-arch")
+	tester.Frame()
+	if err := tester.Click(locales.ChannelsRemoveNotecard()); err != nil {
+		t.Fatalf("remove attached note card: %v", err)
 	}
 	tester.Frame()
-	if wb.Channels.PendingNoteCardID() == "" {
-		t.Fatalf("expected pendingNoteCardID set after clicking card picker button")
+	if wb.Channels.PendingNoteCardID() != "" || wb.Channels.ChannelDraft.Peek() != "/help" {
+		t.Fatal("removing the note card should preserve the message text")
 	}
 }
 
@@ -938,8 +941,8 @@ func TestChannelUXContextPlaceholderPromoteAndBacklogBanner(t *testing.T) {
 	if sh.Route != shell.RouteProjects {
 		t.Fatalf("expected RouteProjects after continueChannelMessageInProjects (#099)")
 	}
-	if got := wb.Projects.ChatDraft.Peek(); !strings.Contains(got, "需要加 429 退避单测") {
-		t.Fatalf("expected Projects ChatDraft prefilled with thread context, got %q", got)
+	if got := wb.Projects.ChatDraft.Peek(); got != "" {
+		t.Fatalf("thread preview must not overwrite the composer, got %q", got)
 	}
 
 	// #103: Connector backlog > 100 renders gentle dismissible banner with Clear & Auto-Clean.
@@ -961,6 +964,10 @@ func TestChannelUXContextPlaceholderPromoteAndBacklogBanner(t *testing.T) {
 	}
 	if err := tester.Click("channel-backlog-clear-btn"); err != nil {
 		t.Fatalf("click channel-backlog-clear-btn: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("确认清理"); err != nil {
+		t.Fatalf("confirm clear: %v", err)
 	}
 	tester.Frame()
 	assertOpsContain(t, stub.CallOps(), protocol.EndpointConnectorOutboxClear)

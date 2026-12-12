@@ -127,10 +127,7 @@ func renderMorningDigestCard(s *shell.Shell, p design.Palette, st *Page, digest 
 										style.Cursor(style.CursorPointer),
 									).
 									OnClick(func() {
-										if st.OnSelectIssue != nil {
-											st.OnSelectIssue(issueID)
-										}
-										s.Navigate("/board/" + issueID)
+										s.OpenTarget(shell.RouteBoard, issueID)
 									}).
 									Children(func() {
 										design.Icon("check", 11, p.Leaf)

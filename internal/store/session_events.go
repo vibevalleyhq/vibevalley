@@ -79,6 +79,60 @@ func foldSessionTelemetry(events []protocol.SessionEvent) *protocol.SessionTelem
 	return &dst
 }
 
+// AppendTurn checks the durable user event before allocating a sequence or
+// preparing a reply. The write transaction serializes senders across clients.
+// A nil session and nil error means this send was already accepted.
+func (s *SessionService) AppendTurn(ctx context.Context, id, sendKey string, prepare func(*protocol.Session, int64) ([]protocol.SessionEvent, error)) (*protocol.Session, error) {
+	session, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (*protocol.Session, error) {
+		sess, err := s.GetInTx(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
+		if sess == nil {
+			return nil, errNotFound("session not found")
+		}
+		q := sqliteQ(tx)
+		if sendKey != "" {
+			seen, err := q.SessionHasSendKey(ctx, sqlitegen.SessionHasSendKeyParams{SessionID: id, SendKey: sendKey})
+			if err != nil {
+				return nil, wrapErr("session.has_send_key", err)
+			}
+			if seen {
+				return nil, nil
+			}
+		}
+		seq, err := q.SessionMaxEventSeq(ctx, id)
+		if err != nil {
+			return nil, wrapErr("session.max_event_seq", err)
+		}
+		events, err := prepare(sess, seq+1)
+		if err != nil {
+			return nil, err
+		}
+		if len(events) == 0 || events[0].Type != protocol.SessionEventTypeUserMessage {
+			return nil, errCustom("session turn requires a user message")
+		}
+		if sendKey != "" {
+			events[0].SendKey = &sendKey
+		}
+		for i, ev := range events {
+			ev.Seq = seq + 1 + int64(i)
+			payload, err := encodeJSONString(ev)
+			if err != nil {
+				return nil, wrapErr("session.append_turn.encode", err)
+			}
+			if err := q.SessionUpsertEvent(ctx, sqlitegen.SessionUpsertEventParams{
+				SessionID: id, Seq: ev.Seq, RunID: nullString(ev.Run),
+				EventType: sql.NullString{String: string(ev.Type), Valid: true}, Payload: payload,
+			}); err != nil {
+				return nil, wrapErr("session.append_turn", err)
+			}
+		}
+		return sess, s.PutInTx(ctx, tx, sess, false)
+	})
+	return session, err
+}
+
 func (s *SessionService) UpsertEventsBatch(ctx context.Context, writes []SessionEventBatch) error {
 	total := 0
 	for _, w := range writes {

@@ -32,6 +32,7 @@ type ComposerLoaderProps struct {
 // QueuedPrompt is one prompt waiting in a session's pending queue.
 // When Paused is true (e.g. restored across app restart), it will not auto-drain until manually triggered.
 type QueuedPrompt struct {
+	SendKey     string   `json:"sendKey,omitempty"`
 	ID          string   `json:"id,omitempty"`
 	Text        string   `json:"text,omitempty"`
 	Attachments []string `json:"attachments,omitempty"`

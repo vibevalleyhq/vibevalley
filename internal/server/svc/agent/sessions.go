@@ -237,76 +237,67 @@ func (a *Service) SessionSend(ctx context.Context, req protocol.SessionSendInput
 	if strings.TrimSpace(req.Text) == "" && !hasAttachments {
 		return protocol.NewApiError(protocol.BizCodeInvalidInput, "message text is required")
 	}
-	s, err := a.sessionRepo.Get(ctx, req.Id)
+	a.mu.Lock()
+	live, fake := a.liveRuntime, a.fakeRuntime
+	a.mu.Unlock()
+	active := live != nil && fake == nil && live.HasActiveTurn(req.Id)
+	cfg, _ := a.sessionRepo.Config(ctx, req.Id)
+	hasExplicitTitle := cfg != nil && cfg.Title != nil && strings.TrimSpace(*cfg.Title) != ""
+	var sendKey string
+	if req.SendKey != nil {
+		sendKey = strings.TrimSpace(*req.SendKey)
+	}
+	runID := core.PrefixedID("run")
+	var nextSeq int64
+	s, err := a.sessionRepo.AppendTurn(ctx, req.Id, sendKey, func(s *protocol.Session, seq int64) ([]protocol.SessionEvent, error) {
+		// A retry of the current turn succeeds even while the runtime is busy.
+		if active {
+			return nil, protocol.NewApiError(protocol.BizCodeSessionRefused, `runtimebridge: session "`+req.Id+`" already has active turn`)
+		}
+		nextSeq = seq
+		now := a.nowMS()
+		userEv := protocol.NewSessionEvent(seq, 1, now, protocol.SessionEventTypeUserMessage, req.Text)
+		userEv.Run, userEv.Attachments = &runID, req.Attachments
+		batch := []protocol.SessionEvent{userEv}
+		if s.Controller == protocol.SessionControllerUser && !hasExplicitTitle && isDefaultSessionName(s.Name, s.Runtime) {
+			if derived := deriveSessionTitleFromPrompt(req.Text); derived != "" {
+				s.Name = derived
+			}
+		}
+		s.Runs++
+		s.Phase = protocol.NewPhaseWorking(now, protocol.SessionActionThinking, "working")
+		if fake != nil {
+			reply := fake.NextReply()
+			assistEv := protocol.NewSessionEvent(seq+1, 1, now+1, protocol.SessionEventTypeAssistantMessage, reply)
+			endEv := protocol.NewSessionEvent(seq+2, 1, now+2, protocol.SessionEventTypeRunEnd, string(protocol.OutcomeCompleted))
+			assistEv.Run, endEv.Run = &runID, &runID
+			batch = append(batch, assistEv, endEv)
+			if reply != "" {
+				s.Phase = protocol.NewPhaseResting()
+				s.LastRun = &protocol.LastRun{Outcome: protocol.OutcomeCompleted, Summary: reply, At: now}
+			}
+		}
+		return batch, nil
+	})
 	if err != nil {
+		if apiErr, ok := err.(*protocol.ApiError); ok {
+			return apiErr
+		}
+		if store.IsNotFound(err) {
+			return protocol.NewApiError(protocol.BizCodeSessionNotFound, "session not found")
+		}
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	if s == nil {
-		return protocol.NewApiError(protocol.BizCodeSessionNotFound, "session not found")
-	}
-	a.mu.Lock()
-	live := a.liveRuntime
-	fake := a.fakeRuntime
-	rtID := NormalizeRuntimeAlias(s.Runtime)
-	rtSettings := a.runtimeSettings[rtID]
-	a.mu.Unlock()
-	if live != nil && fake == nil && live.HasActiveTurn(req.Id) {
-		return protocol.NewApiError(protocol.BizCodeSessionRefused, `runtimebridge: session "`+req.Id+`" already has active turn`)
-	}
-	maxSeq, err := a.sessionRepo.MaxEventSeq(ctx, req.Id)
-	if err != nil {
-		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	now := a.nowMS()
-	runID := core.PrefixedID("run")
-	nextSeq := maxSeq + 1
-	userEv := protocol.NewSessionEvent(nextSeq, 1, now, protocol.SessionEventTypeUserMessage, req.Text)
-	userEv.Run = &runID
-	userEv.Attachments = req.Attachments
-	userEv.SendKey = req.SendKey
-	batch := []protocol.SessionEvent{userEv}
-
-	replyText := ""
-	if a.fakeRuntime != nil {
-		replyText = a.fakeRuntime.NextReply()
-		nextSeq++
-		assistEv := protocol.NewSessionEvent(nextSeq, 1, now+1, protocol.SessionEventTypeAssistantMessage, replyText)
-		assistEv.Run = &runID
-		nextSeq++
-		endEv := protocol.NewSessionEvent(nextSeq, 1, now+2, protocol.SessionEventTypeRunEnd, string(protocol.OutcomeCompleted))
-		endEv.Run = &runID
-		batch = append(batch, assistEv, endEv)
-	}
-	if err := a.sessionRepo.UpsertEventsBatch(ctx, []store.SessionEventBatch{{
-		SessionID: req.Id,
-		Events:    batch,
-	}}); err != nil {
-		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	cfg, _ := a.sessionRepo.Config(ctx, req.Id)
-	hasExplicitTitle := cfg != nil && cfg.Title != nil && strings.TrimSpace(*cfg.Title) != ""
-	if s.Controller == protocol.SessionControllerUser && !hasExplicitTitle && isDefaultSessionName(s.Name, s.Runtime) {
-		if derived := deriveSessionTitleFromPrompt(req.Text); derived != "" {
-			s.Name = derived
-		}
-	}
-	s.Runs++
-	if replyText != "" {
-		s.Phase = protocol.NewPhaseResting()
-		s.LastRun = &protocol.LastRun{
-			Outcome: protocol.OutcomeCompleted,
-			Summary: replyText,
-			At:      now,
-		}
-	} else {
-		s.Phase = protocol.NewPhaseWorking(now, protocol.SessionActionThinking, "working")
-	}
-	if err := a.sessionRepo.Put(ctx, s, false); err != nil {
-		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+		return nil
 	}
 	a.notifySlices(ctx, protocol.SliceMaskSessions)
 
 	if live != nil && fake == nil {
+		rtID := NormalizeRuntimeAlias(s.Runtime)
+		a.mu.Lock()
+		rtSettings := a.runtimeSettings[rtID]
+		a.mu.Unlock()
 		extra, _ := a.sessionRepo.Extra(ctx, req.Id)
 		var resumeID *string
 		if extra != nil && extra.AgentSession != nil && strings.TrimSpace(*extra.AgentSession) != "" {

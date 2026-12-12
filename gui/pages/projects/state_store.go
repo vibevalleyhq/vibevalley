@@ -64,7 +64,7 @@ func (pg *Page) AttachPersistence(ctx context.Context, store workspace.Persisten
 	pg.persistOwned = false
 	pg.persistLoaded = false
 	pg.mu.Unlock()
-	pg.loadPersistedProjectsState(ctx)
+	pg.loadPersistedProjectsState(ctx, nil)
 }
 
 func (pg *Page) ensureLivePersistenceStore() workspace.Persistence {
@@ -251,7 +251,7 @@ func (pg *Page) FlushPersistedState(ctx context.Context) error {
 	return store.SetSetting(ctx, persistedSessionUISettingKey, rawEnv)
 }
 
-func (pg *Page) loadPersistedProjectsState(ctx context.Context) {
+func (pg *Page) loadPersistedProjectsState(ctx context.Context, s *shell.Shell) {
 	store := pg.ensureLivePersistenceStore()
 	if store == nil {
 		return
@@ -421,13 +421,33 @@ func (pg *Page) loadPersistedProjectsState(ctx context.Context) {
 			hasRestore = true
 		}
 	}
+	key := pg.ActiveSessionUIKey
 	pg.mu.Unlock()
+	pg.restoreOnUI(s, key, func() {
+		if sideW > 0 && pg.SidebarWidth != nil && pg.SidebarWidth.Peek() != sideW {
+			pg.SidebarWidth.Set(sideW)
+		}
+		if hasRestore {
+			pg.notifySelectSession(restoredSID)
+			pg.applyRestoredSessionSignals(nextDraft, nextFile)
+		}
+	})
+}
 
-	if sideW > 0 && pg.SidebarWidth != nil {
-		pg.SidebarWidth.Set(sideW)
+// Apply database and RPC results on the owning window. Loading can finish
+// after the user changes sessions or starts typing in an empty conversation.
+func (pg *Page) restoreOnUI(s *shell.Shell, key string, apply func()) {
+	if s == nil || s.Host == nil || s.Host.MainWindow() == nil {
+		apply()
+		return
 	}
-	if hasRestore {
-		pg.notifySelectSession(restoredSID)
-		pg.applyRestoredSessionSignals(nextDraft, nextFile)
-	}
+	before := pg.ChatDraft.Peek()
+	s.Host.Update(func() {
+		pg.mu.Lock()
+		current := pg.ActiveSessionUIKey == key
+		pg.mu.Unlock()
+		if current && pg.ChatDraft.Peek() == before {
+			apply()
+		}
+	})
 }

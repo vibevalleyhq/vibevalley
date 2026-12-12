@@ -84,7 +84,6 @@ type IssueCardProps struct {
 	BlockerLabel        string
 	Tags                []string
 	ShowStartInProjects bool
-	StartTooltip        string
 	StartLabel          string
 	OwnerID             string
 	OwnerKind           string

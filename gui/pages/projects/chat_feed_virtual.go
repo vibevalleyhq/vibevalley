@@ -418,7 +418,7 @@ func renderChatFeedRow(p design.Palette, s *shell.Shell, pg *Page, item chatFeed
 										pg.scheduleRepoDiskRefresh(s, opts.Repo)
 									}
 								case "draft":
-									pg.ChatDraft.Set(c.Prompt)
+									pg.appendDraft(c.Prompt)
 									pg.bumpDomains(s, DomainComposer)
 								default:
 									pg.sendSessionPromptToSessionRPC(s, opts.Repo, opts.SessionID, c.Prompt, nil, false)

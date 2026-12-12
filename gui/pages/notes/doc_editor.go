@@ -1,6 +1,7 @@
 package notes
 
 import (
+	"context"
 	"strings"
 	"unicode/utf8"
 
@@ -80,6 +81,9 @@ func (st *Page) handleBlockKeyIntercept(
 			}
 			return st.undoDocBlocks(s, noteID)
 		case myui.KeyK:
+			if mods&myui.Shift == 0 {
+				return false
+			}
 			st.applyInlineFormat(s, blockID, "link")
 			return true
 		}
@@ -217,4 +221,67 @@ func (st *Page) navigateNeighborBlockRPC(s *shell.Shell, noteID, blockID string,
 	st.EditDraft.Set(nextTxt)
 	st.bumpDoc(s)
 	return true
+}
+
+// NewDocument follows the same creation path as the notes sidebar.
+func (st *Page) NewDocument(s *shell.Shell) {
+	st.createNoteRPC(s, "", protocol.NoteTypeDoc, "")
+}
+
+// OpenLinkedNote reuses the verified note.get result, even before the first tree load.
+func (st *Page) OpenLinkedNote(s *shell.Shell, n protocol.Note) {
+	entry := noteEntryFromProtocol(n)
+	st.mu.Lock()
+	refresh := !st.bootstrapped && platform.IsAppRunning()
+	if refresh {
+		st.Entries = nil
+		st.bootstrapped = true
+	}
+	st.ServerSynced = true
+	st.lastSubRoute = entry.ID
+	found := false
+	for _, e := range st.Entries {
+		if e.ID == entry.ID {
+			found = true
+			break
+		}
+	}
+	if !found {
+		st.Entries = append(st.Entries, entry)
+	}
+	tg := st.ensureTasksLocked()
+	st.mu.Unlock()
+	st.selectAndLoadNote(s, entry, &n)
+	if refresh {
+		tg.Go("linked-note-tree", func(_ context.Context) {
+			st.refreshNoteTreeRPC(s)
+			st.wakeFromBackground(s)
+		})
+	}
+}
+
+// LocateNote restores the insertion position on return to the active document.
+func (st *Page) LocateNote(s *shell.Shell, id string) bool {
+	st.mu.Lock()
+	if !st.ServerSynced && platform.IsAppRunning() {
+		st.mu.Unlock()
+		return false
+	}
+	if st.SelectedNoteID.Peek() == id {
+		if caret, ok := st.uxLocked().CaretOffsetByBlock[st.EditingBlockID]; ok {
+			st.pendingCaret = caret
+		}
+		st.mu.Unlock()
+		return true
+	}
+	for _, e := range st.Entries {
+		if e.ID == id {
+			st.lastSubRoute = id
+			st.mu.Unlock()
+			st.selectAndLoadNoteRPC(s, e)
+			return true
+		}
+	}
+	st.mu.Unlock()
+	return false
 }

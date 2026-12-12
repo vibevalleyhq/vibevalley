@@ -97,6 +97,9 @@ func newAgentMemoryHarness(t *testing.T, callFn func(op string, payload json.Raw
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
 	sh := shell.NewShell(b, platform.NewHost(), true)
+	sh.OnSelectTarget = func(route shell.RouteID, id string) bool {
+		return route == shell.RouteSessions && id == string(bundle.Sessions.Sessions[0].Id)
+	}
 	pg := New()
 	sh.ReactiveMainView = true
 	sh.RenderMainView = func(s *shell.Shell) { pg.Render(s) }

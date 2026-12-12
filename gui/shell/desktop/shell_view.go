@@ -21,6 +21,11 @@ import (
 func (s *Shell) View() {
 	// Replay any ConnReady / slice notifications that completed before MainWindow existed.
 	s.FlushPendingWake()
+	myui.Watch(func() bool {
+		return myui.Current().Preferences().ReduceMotion
+	}, func(reduce, _ bool) {
+		design.SetSystemReduceMotion(reduce)
+	})
 
 	type shellOuterKey struct {
 		opening bool
@@ -44,6 +49,10 @@ func (s *Shell) View() {
 		p := s.Env.Palette
 		winSize := myui.Current().Size()
 
+		myui.Shortcut(myui.Cmd, myui.KeyN, s.NewItem)
+		myui.Shortcut(myui.Cmd, myui.KeyK, s.ToggleCommandPalette)
+		myui.Shortcut(myui.Cmd, myui.KeyJ, s.TriggerQuickSwitcher)
+		myui.Shortcut(myui.Cmd, myui.KeyI, func() { s.Navigate(string(RouteInbox)) })
 		shellRow := myui.Row().
 			Label("vibevalley-shell").
 			Style(
@@ -52,7 +61,6 @@ func (s *Shell) View() {
 				style.Height(style.Percent(100)),
 				style.Background(p.Page),
 			).
-			OnShortcut(myui.Cmd, myui.KeyK, func() { s.ToggleCommandPalette() }).
 			OnShortcut(myui.Cmd, myui.KeyB, func() { s.ToggleSidebar() }).
 			OnShortcut(myui.Cmd, myui.KeyBackslash, func() { s.ToggleSplitPane() }).
 			OnShortcut(myui.Cmd, myui.KeyComma, func() { s.Navigate(string(RouteSettings)) }).
@@ -65,8 +73,6 @@ func (s *Shell) View() {
 			OnShortcut(myui.Cmd, myui.Key6, func() { s.Navigate(string(RouteFarm)) }).
 			OnShortcut(myui.Cmd, myui.Key7, func() { s.Navigate(string(RouteRuntimes)) }).
 			OnShortcut(myui.Cmd, myui.Key8, func() { s.Navigate(string(RouteAgents)) }).
-			OnShortcut(myui.Cmd, myui.KeyI, func() { s.Navigate(string(RouteInbox)) }).
-			OnShortcut(myui.Cmd, myui.KeyJ, func() { s.TriggerQuickSwitcher() }).
 			OnKey(s.handleEscapeKey)
 		design.OnKeyOutsideText(shellRow, myui.Shift, myui.KeySlash, func() { s.ToggleShortcutsModal() }).
 			Children(func() {
@@ -95,6 +101,8 @@ func (s *Shell) View() {
 					style.Height(style.Percent(100)),
 					style.Background(p.Page),
 				).Children(func() {
+					s.renderComputerControl(p)
+					s.renderReturn(p)
 					myui.Row().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Width(style.Percent(100))).Children(func() {
 						renderMainPane := func() {
 							myui.Column().Style(
@@ -191,8 +199,14 @@ func (s *Shell) View() {
 						ClearLabel:  locales.CommonClose(),
 					}
 				}
-				widgets.CommandPaletteWithLabels(p, s.Env.Layers, s.PaletteState, s.Commands(), paletteLabels)
+				widgets.CommandPaletteWithLabels(p, s.Env.Layers, s.PaletteState, func() []widgets.CommandItem {
+					TrackSeqSig(s.BoardSeq)
+					TrackSeqSig(s.CollabSeq)
+					_ = s.RouteSig.Get()
+					return s.Commands()
+				}, paletteLabels)
 				s.renderShortcutsModal(p)
+				s.renderClearOutbox(p)
 				if s.ExtraOverlay != nil {
 					s.ExtraOverlay(p)
 				}
@@ -240,9 +254,9 @@ func (s *Shell) navItemActive(it NavItem) bool {
 
 	switch it.Route {
 	case RouteProjects:
-		return route == RouteProjects || route == RouteSessions
+		return route == RouteProjects
 	case RouteVideo:
-		return route == RouteVideo || route == RouteMedia
+		return route == RouteVideo
 	case RouteRuntimes:
 		return route == RouteRuntimes || (route == RouteSettings && strings.HasPrefix(sub, "/runtimes"))
 	case RouteAgents:
@@ -312,7 +326,7 @@ func (s *Shell) renderRail(p design.Palette, connStatus bridge.ConnectionStatus,
 
 			// Primary work & setup navigation groups (py-2, gap-1 = 4px).
 			myui.Column().Style(
-				style.Grow(1),
+				style.Grow(1), style.Overflow(style.Scroll),
 				style.MinHeight(0),
 				style.Width(style.Percent(100)),
 				style.PaddingY(8),
@@ -320,7 +334,7 @@ func (s *Shell) renderRail(p design.Palette, connStatus bridge.ConnectionStatus,
 				style.Align(style.Center),
 			).Children(func() {
 				for _, item := range DefaultNavItems {
-					if item.Group != "work" {
+					if item.Group != "work" || !s.railVisible(item) {
 						continue
 					}
 					s.renderRailNavSlot(item, s.navBadgeForRoute(item.Route), compact, p)
@@ -329,12 +343,13 @@ func (s *Shell) renderRail(p design.Palette, connStatus bridge.ConnectionStatus,
 				s.renderRailDivider(p, 4, 4, compact)
 
 				for _, item := range DefaultNavItems {
-					if item.Group != "setup" {
+					if (item.Group != "setup" && item.Group != "more" && item.Group != "debug") || !s.railVisible(item) {
 						continue
 					}
 					s.renderRailNavSlot(item, navBadgeInfo{}, compact, p)
 				}
 
+				s.renderMore(compact, p)
 				if s.DebugEnabled {
 					s.renderRailNavSlot(NavItem{
 						Route: RouteDevTools, Path: string(RouteDevTools), Icon: "bug", Label: "DevTools",
@@ -383,7 +398,7 @@ func (s *Shell) renderRailDivider(p design.Palette, marginTop, marginBottom floa
 }
 
 func (s *Shell) renderRailHeroSlot(p design.Palette, connStatus bridge.ConnectionStatus, compact bool) {
-	active := s.Route == RouteDashboard || s.Route == RouteInbox
+	active := s.Route == RouteDashboard
 	title := locales.WebBasePlaceDashboardLabel()
 	if title == "" {
 		title = locales.ShellOverview()
@@ -415,7 +430,7 @@ func (s *Shell) renderRailHeroSlot(p design.Palette, connStatus bridge.Connectio
 	}
 
 	myui.ButtonBase().
-		Label("Dashboard").
+		Label(title).Key("rail-dashboard").
 		Tooltip(s.heroTooltip(title)).
 		Style(attrs...).
 		OnClick(func() { s.Navigate(string(RouteDashboard)) }).
@@ -476,7 +491,7 @@ func (s *Shell) renderRailNavSlot(it NavItem, badge navBadgeInfo, compact bool, 
 	}
 
 	myui.ButtonBase().
-		Label(it.Label).
+		Label(title).Key("rail-" + string(it.Route)).
 		Tooltip(buildNavTooltip(title, badge)).
 		Style(attrs...).
 		OnClick(func() { s.Navigate(targetPath) }).

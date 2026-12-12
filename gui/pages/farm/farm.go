@@ -18,14 +18,15 @@ import (
 
 // Page owns the 3D Low-Poly Farm world, GPU surface, shop drawer state, and HUD callbacks.
 type Page struct {
-	mu            sync.Mutex
-	Paused        bool
-	AudioEnabled  bool
-	SelectedPlot  string
-	OnOpenIssue   func(issueID protocol.IssueId)
+	mu           sync.Mutex
+	Paused       bool
+	AudioEnabled bool
+	SelectedPlot string
+
 	world         *engine.World
 	surface       *engine.Surface
 	lastSeq       int64
+	callout       myui.Rect
 	lastMsg       string
 	shopOpen      bool
 	shopView      protocol.FarmShopView
@@ -171,6 +172,7 @@ func (pg *Page) Render(s *shell.Shell) {
 	myui.Dynamic(func() {
 		s.TrackRev()
 		shell.TrackSeqSig(s.FarmSeq)
+		shell.TrackSeqSig(s.BoardSeq)
 		pg.renderBody(s)
 	})
 }
@@ -267,7 +269,7 @@ func farmHudButton(hp farmHudPalette, text, label string, active bool, onClick f
 
 func farmIssueCalloutChip(hp farmHudPalette, dotColor style.Color, label string, onClick func()) {
 	btn := myui.ButtonBase().
-		Label("farm-callout-"+label).
+		Label(label).
 		Style(
 			style.Direction(style.Horizontal),
 			style.PaddingX(9),
@@ -296,9 +298,83 @@ func farmIssueCalloutChip(hp farmHudPalette, dotColor style.Color, label string,
 	})
 }
 
+// Only a plot present in both live slices may open an issue. The sample
+// courtyard still gets a selectable marker when no live plots are available.
+func waitingPlot(plots []engine.Plot, frame *protocol.FarmFrame, board *protocol.BoardSlice) (engine.Plot, protocol.IssueId) {
+	for _, plot := range plots {
+		if plot.Stage != engine.StageWaiting {
+			continue
+		}
+		if len(frame.View.Plots) == 0 {
+			return plot, ""
+		}
+		if _, live := frame.View.Plots[plot.IssueID]; !live || plot.IssueID == "" || board == nil {
+			continue
+		}
+		for i := range board.Issues {
+			issue := &board.Issues[i]
+			if issue.Id == plot.IssueID {
+				plot.Title = fmt.Sprintf("#%d %s", issue.Number, issue.Title)
+				return plot, issue.Id
+			}
+		}
+	}
+	return engine.Plot{}, ""
+}
+
+var plotCalloutStyle = style.Of(design.FontSans(), style.FontSize(12), style.SingleLine(true))
+
+// Keep the label attached to its bed at every camera preset. The page owns
+// the workbench route, while the engine only supplies the projected point.
+func plotCallout(p *myui.Painter, b myui.Rect, anchor myui.Point, hp farmHudPalette, dot style.Color, label string) myui.Rect {
+	if !b.Contains(anchor) {
+		return myui.Rect{}
+	}
+	l := p.ShapeText(label, plotCalloutStyle, 180)
+	if l == nil {
+		return myui.Rect{}
+	}
+	box := myui.Rect{X: anchor.X + 32, Y: anchor.Y - 16, W: l.Width + 28, H: l.Height + 12}
+	end := box.X
+	if box.X+box.W > b.X+b.W-8 {
+		box.X = anchor.X - 32 - box.W
+		end = box.X + box.W
+	}
+	if box.X < b.X || box.Y < b.Y+46 || box.Y+box.H > b.Y+b.H {
+		return myui.Rect{}
+	}
+	p.Line(anchor.X, anchor.Y, end, box.Y+box.H/2, 1.5, hp.muted)
+	p.Fill(myui.Rect{X: anchor.X - 3, Y: anchor.Y - 3, W: 6, H: 6}, dot, 3)
+	p.Fill(box, hp.surface, 8)
+	p.Border(box, hp.border, 1, 8)
+	p.Text(l, box.X+14, box.Y+6, hp.ink)
+	// Match the element-local coordinates delivered by OnPointer.
+	box.X -= b.X
+	box.Y -= b.Y
+	return box
+}
+
+func farmProgressLabels(progress *protocol.Progress) (string, string) {
+	if progress == nil {
+		return "—", "—"
+	}
+	daily := "—"
+	if progress.Daily != nil {
+		done := 0
+		for _, task := range progress.Daily.Tasks {
+			if task.Completed {
+				done++
+			}
+		}
+		daily = fmt.Sprintf("%d/%d", done, len(progress.Daily.Tasks))
+	}
+	return fmt.Sprint(progress.Coins), daily
+}
+
 func (pg *Page) renderBody(s *shell.Shell) {
 	p := s.Env.Palette
 	frame := s.Bridge.Farm()
+	board := s.Bridge.Board()
 
 	pg.mu.Lock()
 	paused := pg.Paused
@@ -312,18 +388,18 @@ func (pg *Page) renderBody(s *shell.Shell) {
 	tod := pg.world.TimeOfDay
 	camPreset := pg.world.CamPreset
 	rain := pg.world.RainEnabled
-	harvests := pg.world.TotalHarvests
 	shopOpen := pg.shopOpen
 	shopItems := append([]protocol.ShopItem(nil), pg.shopView.Items...)
 	tpls := append([]string(nil), pg.repoTemplates...)
 	lastMsg := pg.lastMsg
-	openIssue := pg.OnOpenIssue
+	var focus engine.Plot
+	var issueID protocol.IssueId
+	if !shopOpen {
+		focus, issueID = waitingPlot(pg.world.Plots, frame, board)
+	}
 	pg.mu.Unlock()
 
-	coins := int64(75)
-	if frame.Progress != nil && frame.Progress.Coins > 0 {
-		coins = frame.Progress.Coins
-	}
+	coins, daily := farmProgressLabels(frame.Progress)
 	hp := resolveFarmHudPalette(p, tod)
 
 	myui.Box().
@@ -340,6 +416,16 @@ func (pg *Page) renderBody(s *shell.Shell) {
 				return
 			}
 			pg.mu.Lock()
+			if focus.Title != "" && pg.callout.Contains(myui.Point{X: ev.X, Y: ev.Y}) {
+				pg.world.SelectedPlot = focus.Index
+				pg.mu.Unlock()
+				if issueID != "" {
+					s.OpenTarget(shell.RouteBoard, issueID)
+				} else {
+					s.Bump()
+				}
+				return
+			}
 			out := pg.surface.Click(ev.X, ev.Y, pg.world)
 			if out.Summary != "" {
 				pg.lastMsg = out.Summary
@@ -360,6 +446,10 @@ func (pg *Page) renderBody(s *shell.Shell) {
 				pg.world.Update(dt)
 			}
 			pg.surface.Draw(painter, bounds, pg.world)
+			pg.callout = myui.Rect{}
+			if focus.Title != "" {
+				pg.callout = plotCallout(painter, bounds, pg.surface.PlotAnchor(focus), hp, p.Wheat, focus.Title)
+			}
 			pg.mu.Unlock()
 			if !paused && !design.MotionDisabled() && s.DioramaClockMS == nil {
 				if active {
@@ -385,7 +475,7 @@ func (pg *Page) renderBody(s *shell.Shell) {
 						Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(10)).
 						Children(func() {
 							farmHudPill(hp, func() {
-								myui.Textf("%d %s", coins, locales.FarmCoins()).Style(
+								myui.Textf("%s %s", coins, locales.FarmCoins()).Style(
 									design.FontSans(),
 									style.FontSize(11.5),
 									style.FontWeight(design.FontWeightRegular),
@@ -393,7 +483,7 @@ func (pg *Page) renderBody(s *shell.Shell) {
 									style.SingleLine(true),
 								)
 								farmHudDivider(hp)
-								myui.Textf("%s %d/%d", locales.FarmToday(), min(harvests+2, 3), 3).Style(
+								myui.Textf("%s %s", locales.FarmToday(), daily).Style(
 									design.FontSans(),
 									style.FontSize(11.5),
 									style.FontWeight(design.FontWeightRegular),
@@ -401,14 +491,8 @@ func (pg *Page) renderBody(s *shell.Shell) {
 									style.SingleLine(true),
 								)
 								farmHudDivider(hp)
-								farmHudButton(hp, locales.FarmShop(), "Tend First Plot", shopOpen, func() {
+								farmHudButton(hp, locales.FarmShop(), locales.FarmShop(), shopOpen, func() {
 									pg.mu.Lock()
-									outcome, err := pg.world.InteractPlot(0)
-									if err != nil {
-										pg.lastMsg = err.Error()
-									} else if outcome != nil {
-										pg.lastMsg = fmt.Sprintf("1 号田已照料（累计收获 %d 次）", pg.world.TotalHarvests)
-									}
 									pg.shopOpen = !pg.shopOpen
 									openNow := pg.shopOpen
 									pg.mu.Unlock()
@@ -486,25 +570,6 @@ func (pg *Page) renderBody(s *shell.Shell) {
 							})
 						})
 
-					myui.Column().
-						Style(style.PaddingLeft(220), style.Gap(20), style.Align(style.Start)).
-						Children(func() {
-							farmIssueCalloutChip(hp, p.Water, "#13 控制台接入 429 退避...", func() {
-								if openIssue != nil {
-									openIssue("iss-13")
-								}
-								s.Navigate(string(shell.RouteBoard))
-							})
-							myui.Box().Style(style.PaddingLeft(64)).Children(func() {
-								farmIssueCalloutChip(hp, p.Wheat, "#5 Refresh Token 防重放锁...", func() {
-									if openIssue != nil {
-										openIssue("iss-5")
-									}
-									s.Navigate(string(shell.RouteBoard))
-								})
-							})
-						})
-
 					if shopOpen {
 						myui.Column().
 							Label("farm-shop-overlay").
@@ -559,8 +624,42 @@ func (pg *Page) renderBody(s *shell.Shell) {
 									design.Text(lastMsg, design.RoleCaption, p, style.TextColor(hp.muted))
 								}
 							})
-					} else {
-						myui.Box().Style(style.Height(1))
+					} else if board != nil {
+						myui.Column().Style(style.Gap(8), style.Align(style.Start)).Children(func() {
+							// Reserve one of the two issue slots for the projected live marker.
+							shown := 0
+							if issueID != "" {
+								shown++
+							}
+							for i := range board.Issues {
+								issue := &board.Issues[i]
+								if issue.Id == "" || issue.Id == issueID {
+									continue
+								}
+								var color style.Color
+								switch issue.Stage.State {
+								case protocol.IssueStageKindWorking:
+									color = p.Water
+								case protocol.IssueStageKindReviewing, protocol.IssueStageKindAsking:
+									color = p.Wheat
+								case protocol.IssueStageKindStuck:
+									color = p.Berry
+								default:
+									continue
+								}
+								title := []rune(issue.Title)
+								if len(title) > 24 {
+									title = append(title[:23], '…')
+								}
+								farmIssueCalloutChip(hp, color, fmt.Sprintf("#%d %s", issue.Number, string(title)), func() {
+									s.OpenTarget(shell.RouteBoard, issue.Id)
+								})
+								shown++
+								if shown == 2 {
+									break
+								}
+							}
+						})
 					}
 				})
 		})

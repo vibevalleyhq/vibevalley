@@ -419,8 +419,9 @@ func TestNotesUX083BrokenLocalImagePlaceholderReselectAndReveal(t *testing.T) {
 func TestNotesUX095BacklinksPillAndDirectNavigation(t *testing.T) {
 	st, sh, b := newTestNotesShell(t)
 	var selectedIssue protocol.IssueId
-	st.OnSelectIssue = func(issueID protocol.IssueId) {
+	sh.OnSelectTarget = func(route shell.RouteID, issueID string) bool {
 		selectedIssue = issueID
+		return route == shell.RouteBoard
 	}
 	b.ApplyBundle(protocol.SliceMaskBoard|protocol.SliceMaskSessions, protocol.SliceBundle{
 		Board: protocol.BoardSlice{
@@ -466,7 +467,8 @@ func TestNotesUX107ParagraphDispatchToProjectAgentAndShareCard(t *testing.T) {
 	st.OnOpenShareCard = func(_ *shell.Shell, title, text string) {
 		shareTitle, shareText = title, text
 	}
-	st.OnDispatchToProjectAgent = func(_ *shell.Shell, prompt string) {
+	st.OnDispatchToProjectAgent = func(s *shell.Shell, prompt string) {
+		s.Navigate(string(shell.RouteProjects))
 		dispatchedPrompt = prompt
 	}
 	st.mu.Lock()

@@ -139,12 +139,15 @@ func TestMobileAppPairsOverHTTPAndRendersAllTabsCleanly(t *testing.T) {
 	defer srv.Close()
 
 	cfgDir := t.TempDir()
+	uiQueue := make(chan func(), 128)
 	app := mobile.NewApp(shell.Options{
+		PostUI:    func(fn func()) { uiQueue <- fn },
 		ConfigDir: cfgDir,
 	})
 	defer app.Close()
 
 	tt := myui.NewTester(app.Shell.View, 402, 874)
+	defer tt.Close()
 	tt.Frame()
 
 	// Trigger deep-link pairing (`vibevalley://pair?url=...&code=AB23CD`).
@@ -154,7 +157,10 @@ func TestMobileAppPairsOverHTTPAndRendersAllTabsCleanly(t *testing.T) {
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		st, _ := app.Shell.Store.Bridge.Status()
-		if st == bridge.ConnReady {
+		for len(uiQueue) > 0 {
+			(<-uiQueue)()
+		}
+		if st == bridge.ConnReady && !app.Shell.PairingBusy.Peek() {
 			break
 		}
 		time.Sleep(15 * time.Millisecond)

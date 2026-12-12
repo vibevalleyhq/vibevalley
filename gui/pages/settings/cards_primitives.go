@@ -12,9 +12,14 @@ func Group(p design.Palette, title, note string, body func()) {
 	design.SectionGroup(title, note, p, body)
 }
 
-// Row renders one horizontal setting row inside a Group card using design.SettingRow.
+// Row stacks its controls when the remaining column would force hints into
+// very narrow lines. Keep the controls mounted through zoom and resize.
 func Row(p design.Palette, title, hint string, last bool, control func()) {
-	design.SettingRow(title, hint, last, p, control)
+	row := design.SettingRow(title, hint, last, p, control)
+	size := row.Size()
+	row.Style(style.When(func() bool {
+		return size.Get().Width < 440
+	}, style.Direction(style.Vertical), style.Align(style.Start), style.Gap(8)))
 }
 
 func groupContainsTab(g NavGroup, activeTab string) bool {
@@ -89,7 +94,7 @@ func Sidebar(p design.Palette, props SidebarProps) {
 												caretIcon = "chevronRight"
 											}
 											myui.ButtonBase().
-												Label("settings-domain-" + domainID).
+												Label("settings-domain-"+domainID).
 												Style(
 													style.Direction(style.Horizontal),
 													style.Width(style.Percent(100)),

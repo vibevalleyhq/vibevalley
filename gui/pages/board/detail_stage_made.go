@@ -48,22 +48,22 @@ func (pg *Page) activeSessionForIssue(s *shell.Shell, issueID protocol.IssueId) 
 	return fallback
 }
 
-func stageToneAndCopy(iss protocol.Issue) (tone, head, line string) {
+func stageToneAndCopy(s *shell.Shell, iss protocol.Issue) (tone, head, line string) {
 	switch iss.Stage.State {
 	case protocol.IssueStageKindAsking:
-		return "wheat", "Needs your answer", "Reply below so the agent can keep going."
+		return "wheat", locales.MobileAwaitingReply(), uxText(s, "回复后助手将继续处理工单。", "Reply below so the agent can keep going.")
 	case protocol.IssueStageKindReviewing:
-		return "leaf", "Ready for review", "Check the delivery and accept or request changes."
+		return "wheat", locales.SharedStatusInReview(), locales.BoardDeliveryEvidence()
 	case protocol.IssueStageKindStuck:
-		msg := "The agent hit a blocker."
+		msg := uxText(s, "助手遇到问题，等待处理。", "The agent hit a blocker.")
 		if iss.Stage.Stuck != nil && strings.TrimSpace(string(*iss.Stage.Stuck)) != "" {
 			msg = string(*iss.Stage.Stuck)
 		}
-		return "berry", "Stuck", msg
+		return "berry", locales.BoardStuck(), msg
 	case protocol.IssueStageKindWorking:
-		return "water", "In progress", "Agent is actively working on this issue."
+		return "water", locales.CommonWorking(), uxText(s, "助手正在处理这张工单。", "Agent is actively working on this issue.")
 	case protocol.IssueStageKindCanceled:
-		return "muted", "Canceled", "Reopen with guidance if work should resume."
+		return "muted", locales.SharedStatusCanceled(), uxText(s, "如需继续，请补充说明后重新打开工单。", "Reopen with guidance if work should resume.")
 	default:
 		return "muted", "", ""
 	}
@@ -104,7 +104,12 @@ func (pg *Page) renderActiveLiveAndStage(
 	ps := ensureBoardParityLocked(ex)
 	askBox := ps.askBox
 	askText := ps.askText
-	askBusy := ps.askBusy
+	review := ex.reviews[iss.Id]
+	if review != nil && review.draft != nil && bizboard.AllowsReview(iss.Stage, false) {
+		askBox = "reject"
+		askText = review.draft
+	}
+	askBusy := ps.askBusy || (review != nil && review.busy)
 	pendingMove := ps.pendingMove
 	pendingWords := append([]bizboard.PendingWord(nil), ps.pendingWords...)
 	openedThreads := make(map[string]bool, len(ps.subagentOpened))
@@ -141,14 +146,15 @@ func (pg *Page) renderActiveLiveAndStage(
 			OnStop:     func() { pg.HandleIssueStageAct(s, iss, protocol.IssueActStop) },
 			OnComplete: func() { pg.HandleIssueStageAct(s, iss, protocol.IssueActComplete) },
 			OnOpenTrajectory: func(sid string) {
-				pg.SetSelectedIssue("")
-				pg.ExitFullPageIssue(s)
-				s.Navigate(string(shell.RouteProjects) + "/" + sid)
+				s.OpenTarget(shell.RouteSessions, sid)
 			},
 		})
 	}
 
-	tone, head, line := stageToneAndCopy(iss)
+	if review != nil && review.err != "" {
+		design.Text(review.err, design.RoleBody, p, style.TextColor(p.Berry), style.Width(style.Fill)).Role(myui.RoleAlert)
+	}
+	tone, head, line := stageToneAndCopy(s, iss)
 	redundantWorkingAsk := hero != nil && iss.Stage.State == protocol.IssueStageKindWorking && len(iss.Questions) == 0 && askBox == ""
 	showAsk := !redundantWorkingAsk && (len(iss.Questions) > 0 ||
 		iss.Stage.State == protocol.IssueStageKindAsking ||
@@ -167,6 +173,14 @@ func (pg *Page) renderActiveLiveAndStage(
 			Busy:      askBusy,
 			Box:       askBox,
 			Text:      askText,
+			OnCancelReview: func() {
+				pg.extraMu.Lock()
+				if current := ex.reviews[iss.Id]; current != nil && !current.busy {
+					delete(ex.reviews, iss.Id)
+				}
+				pg.extraMu.Unlock()
+				ex.bumpModalMeta(s)
+			},
 			OnAct: func(act protocol.IssueAct) {
 				pg.HandleIssueStageAct(s, iss, act)
 			},
@@ -177,9 +191,7 @@ func (pg *Page) renderActiveLiveAndStage(
 				pg.SubmitIssueStageSay(s, iss, protocol.IssueActAnswer, option)
 			},
 			OnOpenTrajectory: func(sid string) {
-				pg.SetSelectedIssue("")
-				pg.ExitFullPageIssue(s)
-				s.Navigate(string(shell.RouteProjects) + "/" + sid)
+				s.OpenTarget(shell.RouteSessions, sid)
 			},
 		})
 	}
@@ -267,9 +279,7 @@ func (pg *Page) renderActiveMadeAndActivity(
 					pg.copyBoardText(s, text)
 				},
 				OnOpenNote: func(noteID string) {
-					pg.SetSelectedIssue("")
-					pg.ExitFullPageIssue(s)
-					s.Navigate("/notes/" + noteID)
+					s.OpenTarget(shell.RouteNotes, noteID)
 				},
 				OnOpenLightbox: func(images []bizboard.DeliveryImage, idx int) {
 					if idx >= 0 && idx < len(images) {
@@ -362,9 +372,7 @@ func (pg *Page) renderActiveMadeAndActivity(
 		},
 		OnNotePress: func(ev rich.VvNotePressEvent) {
 			if ev.ID != "" {
-				pg.SetSelectedIssue("")
-				pg.ExitFullPageIssue(s)
-				s.Navigate("/notes/" + ev.ID)
+				s.OpenTarget(shell.RouteNotes, ev.ID)
 			}
 		},
 		OnIssuePress: func(ev rich.VvIssuePressEvent) {
@@ -401,9 +409,7 @@ func (pg *Page) renderActiveMadeAndActivity(
 		},
 		OnOpenRun: func(sessionID, _ string) {
 			if sessionID != "" {
-				pg.SetSelectedIssue("")
-				pg.ExitFullPageIssue(s)
-				s.Navigate(string(shell.RouteProjects) + "/" + sessionID)
+				s.OpenTarget(shell.RouteSessions, sessionID)
 			}
 		},
 		OnPickBeforeShot: func(attachmentID string) {
@@ -543,20 +549,16 @@ func (pg *Page) HandleIssueStageAct(s *shell.Shell, iss protocol.Issue, act prot
 		ex.bumpModalMeta(s)
 	case protocol.IssueActReject:
 		pg.extraMu.Lock()
-		ps := ensureBoardParityLocked(ex)
-		if ps.askBox == "reject" && strings.TrimSpace(ps.askText.Peek()) != "" {
-			words := strings.TrimSpace(ps.askText.Peek())
-			pg.extraMu.Unlock()
-			pg.SubmitIssueStageSay(s, iss, protocol.IssueActReject, words)
-			return
+		words := ""
+		if current := ex.reviews[iss.Id]; current != nil && current.draft != nil {
+			words = current.draft.Peek()
 		}
-		ps.askBox = "reject"
 		pg.extraMu.Unlock()
-		ex.bumpModalMeta(s)
+		pg.RequestChangesOnIssue(s, iss, words)
 	case protocol.IssueActStop:
 		pg.stopIssueSession(s, iss)
-	case protocol.IssueActComplete:
-		if normalizeBoardStatus(iss.Status) == protocol.IssueStatusInReview {
+	case protocol.IssueActComplete, protocol.IssueActAcknowledge:
+		if iss.Stage.State == protocol.IssueStageKindReviewing {
 			pg.AcceptReviewIssue(s, iss)
 		} else {
 			pg.MoveIssueStatus(s, iss.Id, protocol.IssueStatusDone)
@@ -583,6 +585,10 @@ func (pg *Page) SubmitIssueStageSay(s *shell.Shell, iss protocol.Issue, act prot
 		return
 	}
 	words = strings.TrimSpace(words)
+	if act == protocol.IssueActReject {
+		pg.RequestChangesOnIssue(s, iss, words)
+		return
+	}
 	ex := pg.ensureExtra()
 	wordKey := fmt.Sprintf("w-%d", time.Now().UnixNano())
 	if words != "" {
@@ -616,8 +622,6 @@ func (pg *Page) SubmitIssueStageSay(s *shell.Shell, iss protocol.Issue, act prot
 		} else {
 			err = pg.CommentOnBoardIssue(s, iss.Id, words)
 		}
-	case protocol.IssueActReject:
-		pg.RequestChangesOnIssue(s, iss, words)
 	case protocol.IssueActReopen:
 		pg.MoveIssueStatus(s, iss.Id, protocol.IssueStatusTodo)
 		if words != "" {
@@ -651,9 +655,12 @@ func (pg *Page) stopIssueSession(s *shell.Shell, iss protocol.Issue) {
 	if sess == nil {
 		return
 	}
-	_, _ = s.Bridge.Call(context.Background(), protocol.EndpointSessionStop.Op(), protocol.SessionStopInput{
+	if _, err := s.Bridge.Call(context.Background(), protocol.EndpointSessionStop.Op(), protocol.SessionStopInput{
 		Id: string(sess.Id),
-	})
+	}); err != nil {
+		s.NotifyError(locales.SharedActStop(), err)
+		return
+	}
 	pg.ensureExtra().bumpModalMeta(s)
 	s.Bump()
 }

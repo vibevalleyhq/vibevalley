@@ -58,14 +58,17 @@ type Shell struct {
 	PairingNotice    *myui.Signal[string]
 	ServerName       *myui.Signal[string]
 
-	PairServerURL  *myui.Signal[string]
-	PairCode       *myui.Signal[string]
-	PairDeviceName *myui.Signal[string]
-	DirectToken    *myui.Signal[string]
+	PairServerURL          *myui.Signal[string]
+	PairCode               *myui.Signal[string]
+	PairDeviceName         *myui.Signal[string]
+	DirectToken            *myui.Signal[string]
+	pairedURL, pairedToken string
 
-	SelectedChannel *myui.Signal[string]
-	SelectedIssueID *myui.Signal[string]
-	IssueDetailOpen *myui.Signal[bool]
+	SelectedChannel  *myui.Signal[string]
+	ChannelFromInbox *myui.Signal[bool]
+	SelectedIssueID  *myui.Signal[string]
+	IssueDetailOpen  *myui.Signal[bool]
+	issueSource      int
 
 	RenderTab     func(s *Shell, tab int)
 	RenderPairing func(s *Shell)
@@ -104,8 +107,9 @@ func New(opts Options) *Shell {
 		PairServerURL:    myui.NewSignal(defaultURL),
 		PairCode:         myui.NewSignal(""),
 		PairDeviceName:   myui.NewSignal(device.DefaultDeviceName()),
-		DirectToken:      myui.NewSignal(strings.TrimSpace(opts.RemoteToken)),
+		DirectToken:      myui.NewSignal(""),
 		SelectedChannel:  myui.NewSignal(""),
+		ChannelFromInbox: myui.NewSignal(false),
 		SelectedIssueID:  myui.NewSignal(""),
 		IssueDetailOpen:  myui.NewSignal(false),
 		bootOpts:         opts,
@@ -150,14 +154,13 @@ func (s *Shell) Bootstrap() {
 	}
 
 	if saved, ok := device.LoadPairedWorkstation(s.ConfigDir); ok {
-		s.Store.DispatchUI(func() {
-			s.PairServerURL.Set(saved.ServerURL)
-			s.ServerName.Set(saved.ServerName)
-			if saved.DeviceName != "" {
-				s.PairDeviceName.Set(saved.DeviceName)
-			}
-		})
-		s.ConnectWithTokenAsync(saved.ServerURL, saved.Token, saved.ServerName)
+		s.PairServerURL.Set(saved.ServerURL)
+		s.ServerName.Set(saved.ServerName)
+		if saved.DeviceName != "" {
+			s.PairDeviceName.Set(saved.DeviceName)
+		}
+		s.rememberPair(saved.ServerURL, saved.Token, saved.ServerName)
+		s.Reconnect()
 		return
 	}
 
@@ -175,7 +178,7 @@ func (s *Shell) HandleOpenURL(rawURL string) {
 		})
 		return
 	}
-	slog.Info("mobile accepted pair deep link", "server", srvURL, "hasCode", code != "")
+	slog.Info("mobile accepted pair deep link", "hasCode", code != "")
 	s.Store.DispatchUI(func() {
 		s.PairServerURL.Set(srvURL)
 		if code != "" {
@@ -189,10 +192,11 @@ func (s *Shell) HandleOpenURL(rawURL string) {
 
 // RedeemPairCodeAsync exchanges a 6-character pairing code on TaskGroup, persists credentials, and connects SSE.
 func (s *Shell) RedeemPairCodeAsync(serverURL, code, deviceName string) {
-	s.Store.DispatchUI(func() {
-		s.PairingBusy.Set(true)
-		s.PairingNotice.Set("")
-	})
+	if s.PairingBusy.Peek() {
+		return
+	}
+	s.PairingBusy.Set(true)
+	s.PairingNotice.Set("")
 	_ = s.Tasks.Go("mobile-pair-exchange", func(ctx context.Context) {
 		reqCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
@@ -222,12 +226,12 @@ func (s *Shell) RedeemPairCodeAsync(serverURL, code, deviceName string) {
 		//ward:allow off-thread-signal dispatched onto UI loop via Store.DispatchUI
 		s.Store.DispatchUI(func() {
 			s.PairingBusy.Set(false)
+			s.rememberPair(serverURL, res.Token, res.ServerName)
 			if attachErr != nil {
 				s.PairingNotice.Set(attachErr.Error())
 				return
 			}
-			s.ServerName.Set(res.ServerName)
-			s.DirectToken.Set(res.Token)
+
 			s.PairingNotice.Set("")
 			s.PairingSheetOpen.Set(false)
 			device.HapticSuccess()
@@ -237,10 +241,12 @@ func (s *Shell) RedeemPairCodeAsync(serverURL, code, deviceName string) {
 
 // ConnectWithTokenAsync attaches the Bridge directly using an existing paired device Bearer token.
 func (s *Shell) ConnectWithTokenAsync(serverURL, token, serverName string) {
-	s.Store.DispatchUI(func() {
-		s.PairingBusy.Set(true)
-		s.PairingNotice.Set("")
-	})
+	if s.PairingBusy.Peek() {
+		return
+	}
+	s.PairingBusy.Set(true)
+	s.PairingNotice.Set("")
+	deviceName := s.PairDeviceName.Peek()
 	_ = s.Tasks.Go("mobile-connect-remote", func(ctx context.Context) {
 		whoName := serverName
 		if who, err := bridge.FetchWhoami(ctx, serverURL, token); err == nil && who.ServerName != "" {
@@ -252,7 +258,7 @@ func (s *Shell) ConnectWithTokenAsync(serverURL, token, serverName string) {
 				ServerURL:  strings.TrimRight(strings.TrimSpace(serverURL), "/"),
 				Token:      token,
 				ServerName: whoName,
-				DeviceName: s.PairDeviceName.Peek(),
+				DeviceName: deviceName,
 			})
 		}
 		//ward:allow off-thread-signal dispatched onto UI loop via Store.DispatchUI
@@ -262,12 +268,26 @@ func (s *Shell) ConnectWithTokenAsync(serverURL, token, serverName string) {
 				s.PairingNotice.Set(err.Error())
 				return
 			}
-			if whoName != "" {
-				s.ServerName.Set(whoName)
-			}
+			s.rememberPair(serverURL, token, whoName)
 			s.PairingSheetOpen.Set(false)
 		})
 	})
+}
+
+// Keep credentials bound to the workstation that issued them. Editing the
+// pairing form must never redirect a saved token to a different server.
+func (s *Shell) rememberPair(url, token, name string) {
+	s.pairedURL, s.pairedToken = url, token
+	s.PairServerURL.Set(url)
+	s.ServerName.Set(name)
+	s.PairCode.Set("")
+	s.DirectToken.Set("")
+}
+
+func (s *Shell) Reconnect() {
+	if s.pairedURL != "" && s.pairedToken != "" {
+		s.ConnectWithTokenAsync(s.pairedURL, s.pairedToken, s.ServerName.Peek())
+	}
 }
 
 // Disconnect detaches the remote SSE session and clears persisted credentials.
@@ -275,7 +295,14 @@ func (s *Shell) Disconnect() {
 	s.Store.Bridge.Close()
 	_ = device.ClearPairedWorkstation(s.ConfigDir)
 	s.Store.Bridge.SetStatus(bridge.ConnFailed, locales.MobilePairTitle())
+	s.pairedURL, s.pairedToken = "", ""
 	s.ServerName.Set("")
+	s.SelectedChannel.Set("")
+	s.ChannelFromInbox.Set(false)
+	s.IssueDetailOpen.Set(false)
+	s.SelectedIssueID.Set("")
+	s.ActiveTab.Set(TabInbox)
+	s.PairCode.Set("")
 	s.DirectToken.Set("")
 	s.PairingSheetOpen.Set(true)
 }
@@ -319,10 +346,13 @@ func (s *Shell) Navigate(route string) {
 	s.Store.Bump()
 }
 
-// OpenIssue selects issueID, opens the detail sheet, and jumps to the Board tab.
+// OpenIssue selects issueID, opens the detail page, and jumps to the Board tab.
 func (s *Shell) OpenIssue(issueID string) {
 	if strings.TrimSpace(issueID) == "" {
 		return
+	}
+	if !s.IssueDetailOpen.Peek() || s.ActiveTab.Peek() != TabBoard {
+		s.issueSource = s.ActiveTab.Peek()
 	}
 	s.SelectedIssueID.Set(issueID)
 	s.ActiveTab.Set(TabBoard)
@@ -330,18 +360,29 @@ func (s *Shell) OpenIssue(issueID string) {
 	device.HapticSelection()
 }
 
+// CloseIssue restores the originating list, including the active Board lane.
+func (s *Shell) CloseIssue() {
+	s.IssueDetailOpen.Set(false)
+	s.SelectedIssueID.Set("")
+	s.ActiveTab.Set(s.issueSource)
+}
+
 // OpenChannel selects channelID and jumps to the Chat tab.
 func (s *Shell) OpenChannel(channelID string) {
 	if strings.TrimSpace(channelID) != "" {
 		s.SelectedChannel.Set(channelID)
 	}
+	s.ChannelFromInbox.Set(s.ActiveTab.Peek() == TabInbox)
 	s.ActiveTab.Set(TabChat)
 	device.HapticSelection()
 }
 
+func (s *Shell) CloseChannel() { s.ChannelFromInbox.Set(false); s.ActiveTab.Set(TabInbox) }
+
 // View renders the root mobile GPU interface (TopBar, active tab or pairing screen, BottomTabs, and Pairing Sheet).
 func (s *Shell) View() {
 	myui.Dynamic(func() {
+		_ = s.Store.Locale.Get()
 		dark := s.Store.Dark.Get()
 		s.Store.Env.SetDark(dark)
 		s.Store.Env.BeginFrame()
@@ -360,6 +401,12 @@ func (s *Shell) View() {
 				style.Background(p.Page),
 			).
 			Children(func() {
+				if conn != bridge.ConnReady && (conn == bridge.ConnFailed || s.Store.Bridge.RemoteURL() == "" || s.PairingBusy.Peek()) {
+					if s.RenderPairing != nil {
+						s.RenderPairing(s)
+					}
+					return
+				}
 				title := s.tabTitle(tab)
 				if srvName != "" && conn == bridge.ConnReady {
 					title = title + " · " + srvName
@@ -376,8 +423,8 @@ func (s *Shell) View() {
 						design.StatusDot(8, dotCol)
 					},
 					func() {
-						design.IconButton("settings", locales.MobileTabConnect(), s.PairingSheetOpen.Get(), p).
-							Label("mobile-open-workstation").
+						IconButton("settings", locales.MobileTabConnect(), false, p).
+							Key("mobile-open-workstation").
 							OnClick(func() {
 								s.PairingSheetOpen.Update(func(v bool) bool { return !v })
 							})
@@ -400,12 +447,6 @@ func (s *Shell) View() {
 					Label("mobile-content").
 					Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0)).
 					Children(func() {
-						if conn != bridge.ConnReady && s.Store.Bridge.RemoteURL() == "" {
-							if s.RenderPairing != nil {
-								s.RenderPairing(s)
-							}
-							return
-						}
 						if s.RenderTab != nil {
 							s.RenderTab(s, tab)
 						}

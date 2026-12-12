@@ -286,8 +286,7 @@ func (pg *Page) renderMaterializedBodyEditor(
 			},
 			OnNavigateNote: func(targetNoteID string) {
 				if targetNoteID != "" {
-					pg.SetSelectedIssue("")
-					s.Navigate("/notes/" + targetNoteID)
+					s.OpenTarget(shell.RouteNotes, targetNoteID)
 				}
 			},
 			OnNavigateIssue: func(num uint32) {
@@ -454,8 +453,7 @@ func (pg *Page) renderUnmaterializedBodyEditor(
 						},
 						OnNotePress: func(ev rich.VvNotePressEvent) {
 							if ev.ID != "" {
-								pg.SetSelectedIssue("")
-								s.Navigate("/notes/" + ev.ID)
+								s.OpenTarget(shell.RouteNotes, ev.ID)
 							}
 						},
 						OnIssuePress: func(ev rich.VvIssuePressEvent) {
@@ -547,8 +545,7 @@ func (pg *Page) renderNoteLinkPills(s *shell.Shell, p design.Palette, markdown s
 				).
 				OnClick(func() {
 					if cur.Kind == rich.InlineEntityNote && cur.NoteID != "" {
-						pg.SetSelectedIssue("")
-						s.Navigate("/notes/" + cur.NoteID)
+						s.OpenTarget(shell.RouteNotes, cur.NoteID)
 					} else if cur.Kind == rich.InlineEntityIssue && cur.IssueNumber > 0 && s.Bridge != nil {
 						if b := s.Bridge.Board(); b != nil {
 							for _, cand := range b.Issues {
@@ -599,6 +596,10 @@ func (pg *Page) renderIssueAcceptanceCard(
 	prog := bizboard.ComputeAcceptanceProgress(rows)
 	myui.Column().Label("issue-acceptance-table-wrap").Style(style.Gap(8), style.Width(style.Percent(100))).Children(func() {
 		bizboard.AcceptanceProgressMark(p, prog)
+		var preview func()
+		if iss.DeliveryEvidence != nil || iss.PullRequest != nil {
+			preview = func() { pg.getUX().evidenceOpen.Set(true) }
+		}
 		bizboard.AcceptanceTable(p, bizboard.AcceptanceTableProps{
 			Title:    locales.BoardAcceptance(),
 			Rows:     rows,
@@ -613,9 +614,7 @@ func (pg *Page) renderIssueAcceptanceCard(
 			OnSetResult: func(rowID string, next protocol.AcceptanceResult) {
 				_ = pg.UpdateAcceptanceRowResult(s, iss, rowID, next)
 			},
-			OnStartReview: func() {
-				pg.AcceptReviewIssue(s, iss)
-			},
+			OnStartReview: preview,
 		})
 	})
 }

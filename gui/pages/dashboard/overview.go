@@ -43,7 +43,10 @@ func (st *Page) Render(s *shell.Shell) {
 				}
 				renderDashboardHeader(s, p, st, readTab(), countWorkingSessions(sessionsSlice.Sessions))
 			})
-			myui.DynamicOn(func() string { s.TrackSlices(protocol.SliceMaskBoard | protocol.SliceMaskSessions | protocol.SliceMaskCollab | protocol.SliceMaskInbox); return readTab() }, func(tab string) {
+			myui.DynamicOn(func() string {
+				s.TrackSlices(protocol.SliceMaskBoard | protocol.SliceMaskSessions | protocol.SliceMaskCollab | protocol.SliceMaskInbox)
+				return readTab()
+			}, func(tab string) {
 				myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
 					s.PersistentScroll(p, "dashboard:"+tab, func() {
 						s.TrackSlices(protocol.SliceMaskBoard | protocol.SliceMaskSessions | protocol.SliceMaskCollab | protocol.SliceMaskInbox)
@@ -67,9 +70,6 @@ func (st *Page) Render(s *shell.Shell) {
 
 func renderDashboardHeader(s *shell.Shell, p design.Palette, st *Page, tab string, activeCount int) {
 	maxW := float32(1024)
-	if tab == "runs" {
-		maxW = 0
-	}
 	myui.Row().
 		Label("dashboard-header").
 		DragWindow().
@@ -130,7 +130,9 @@ func renderDashboardHeader(s *shell.Shell, p design.Palette, st *Page, tab strin
 							style.Cursor(style.CursorPointer),
 						).
 						OnClick(func() {
-							st.OpenOrchestratorChat(s, "orchestrator")
+							if st.OnOpenChat != nil {
+								st.OnOpenChat(s, "orchestrator")
+							}
 						}).
 						Children(func() {
 							design.Icon("chat", 13.5, p.Muted)
@@ -289,10 +291,7 @@ func renderDashboardPulseCard(
 						style.Cursor(style.CursorPointer),
 					).
 					OnClick(func() {
-						if st.OnSelectSession != nil {
-							st.OnSelectSession(sessID)
-						}
-						s.Navigate("/sessions/" + sessID)
+						s.OpenTarget(shell.RouteSessions, sessID)
 					}).
 					Children(func() {
 						design.AgentAvatar(sess.Name, role, 26, p)
@@ -340,9 +339,13 @@ func renderDashboardOverviewUX(s *shell.Shell, p design.Palette, st *Page) {
 	if len(decisions) > 0 {
 		top := decisions[0]
 		switch top.Category {
+		case "failed":
+			ctaHeadline = top.Item.Title
+			ctaLabel, ctaIcon = uxText(s, "查看原因", "View cause"), "warn"
+			ctaAction = func() { st.openDecisionTarget(s, top.Item) }
 		case "approval":
-			ctaHeadline = uxText(s, fmt.Sprintf("有 %d 项待审批/阻塞需要你第一时间决策。", len(decisions)), fmt.Sprintf("%d urgent decision(s) waiting on your approval.", len(decisions)))
-			ctaLabel, ctaIcon = uxText(s, "立即处理", "Review Now"), "warn"
+			ctaHeadline = top.Item.Title
+			ctaLabel, ctaIcon = uxText(s, "查看问题", "View question"), "open"
 			ctaAction = func() { st.openDecisionTarget(s, top.Item) }
 		case "mention":
 			ctaHeadline = uxText(s, fmt.Sprintf("收件箱有 %d 条待处理提及与通知。", len(decisions)), fmt.Sprintf("%d unread mention(s) waiting in Inbox.", len(decisions)))
@@ -350,7 +353,7 @@ func renderDashboardOverviewUX(s *shell.Shell, p design.Palette, st *Page) {
 			ctaAction = func() { s.Navigate("/inbox") }
 		case "review":
 			ctaHeadline = uxText(s, fmt.Sprintf("有 %d 条工单等待验收，点击即可进入审阅。", reviewIssues), fmt.Sprintf("%d issue(s) waiting for your review.", reviewIssues))
-			ctaLabel, ctaIcon = uxText(s, "验收首条工单", "Review First Issue"), "check"
+			ctaLabel, ctaIcon = uxText(s, "审阅变更", "Review changes"), "check"
 			ctaAction = func() { st.openDecisionTarget(s, top.Item) }
 		default:
 			ctaHeadline = uxText(s, fmt.Sprintf("共有 %d 条高优待办，可一键开工。", len(decisions)), fmt.Sprintf("%d high-priority issue(s) ready to start.", len(decisions)))
@@ -365,6 +368,26 @@ func renderDashboardOverviewUX(s *shell.Shell, p design.Palette, st *Page) {
 			st.tab, st.runsFilter = "runs", "active"
 			st.mu.Unlock()
 			s.Bump()
+		}
+	} else {
+		var latest int64
+		for _, issue := range board.Issues {
+			if issue.Id == "" || issue.CreatedAt < latest || issue.Status == protocol.IssueStatusCanceled {
+				continue
+			}
+			latest = issue.CreatedAt
+			ctaHeadline = fmt.Sprintf("#%d · %s", issue.Number, issue.Title)
+			ctaLabel, ctaIcon = uxText(s, "打开最近工单", "Open recent issue"), "issues"
+			ctaAction = func() { s.OpenTarget(shell.RouteBoard, string(issue.Id)) }
+		}
+		for _, session := range sessionsSlice.Sessions {
+			if session.Id == "" || session.LastRun == nil || session.LastRun.At < latest {
+				continue
+			}
+			latest = session.LastRun.At
+			ctaHeadline = session.Name
+			ctaLabel, ctaIcon = uxText(s, "查看最近运行", "View recent run"), "clock"
+			ctaAction = func() { s.OpenTarget(shell.RouteSessions, session.Id) }
 		}
 	}
 
@@ -389,11 +412,15 @@ func renderDashboardOverviewUX(s *shell.Shell, p design.Palette, st *Page) {
 			for _, section := range order {
 				switch section {
 				case "decisions":
-					renderDashboardDecisionCard(s, p, st, decisions)
+					if len(decisions) > 0 {
+						renderDashboardDecisionCard(s, p, st, decisions)
+					}
 				case "secondary":
 					renderDashboardSecondaryCollapsible(s, p, st, ux, working, board, waitingCount, openIssues, reviewIssues)
 				case "digest":
-					renderMorningDigestCard(s, p, st, digest)
+					if len(board.RepoHealth)+len(digest.RepoHealth)+len(digest.Triage) > 0 || ux.secondaryOpen.Peek() {
+						renderMorningDigestCard(s, p, st, digest)
+					}
 				}
 			}
 		})
@@ -402,7 +429,7 @@ func renderDashboardOverviewUX(s *shell.Shell, p design.Palette, st *Page) {
 
 func renderDashboardDecisionCard(s *shell.Shell, p design.Palette, st *Page, items []DecisionItem) {
 	borderCol := p.Line
-	if len(items) > 0 && items[0].Category == "approval" {
+	if len(items) > 0 && items[0].Category == "failed" {
 		borderCol = p.Berry.Alpha(0.42)
 	}
 	myui.Column().
@@ -426,17 +453,7 @@ func renderDashboardDecisionCard(s *shell.Shell, p design.Palette, st *Page, ite
 					})
 				}
 			})
-			if len(items) == 0 {
-				myui.Row().Style(style.Padding(16), style.Gap(10), style.Align(style.Center)).Children(func() {
-					design.Icon("check", 16, p.Leaf)
-					myui.Column().Style(style.Gap(2)).Children(func() {
-						design.Text(locales.DashboardAllClear(), design.RoleBody, p)
-						design.Text(locales.DashboardReviewsAlertsAndMentions(), design.RoleMuted, p)
-					})
-				})
-				return
-			}
-			for i, it := range items {
+			for i, it := range items[:min(len(items), 3)] {
 				cur := it
 				if i > 0 {
 					design.Divider(p)
@@ -445,7 +462,7 @@ func renderDashboardDecisionCard(s *shell.Shell, p design.Palette, st *Page, ite
 				if cur.Item.Tone == "bad" {
 					dotColor = p.Berry
 				} else if cur.Item.Tone == "info" {
-					dotColor = p.Water
+					dotColor = p.Muted
 				}
 				catLabel, catTone := decisionCategoryLabel(s, cur.Category)
 				myui.ButtonBase().

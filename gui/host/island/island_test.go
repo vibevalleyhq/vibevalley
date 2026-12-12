@@ -538,37 +538,52 @@ func TestShouldShowMyGoFlyoutVisibilityLifecycle(t *testing.T) {
 }
 
 func TestBuildGlanceProjectsComputerTakeoverAndKillSwitchTargets(t *testing.T) {
-	activeInbox := &protocol.InboxSlice{
-		ComputerTakeover: &protocol.ComputerTakeoverStatus{
-			Active:  true,
-			Summary: "click(500,500)",
-		},
+	settings := island.DefaultIslandSettings()
+	settings.IslandTriggerMode = hostproto.HostIslandTriggerModeAlertsOnly
+	settings.IslandAgentPolicies = map[string]hostproto.HostIslandAgentPolicy{
+		"pinned": {Visibility: new(hostproto.HostIslandAgentVisibilityPinned)},
 	}
-	zhActive, zhTargets := island.BuildGlanceAndTargetsFromSlices(nil, nil, activeInbox, false, island.DefaultIslandSettings(), false)
-	if len(zhActive.Rows) != 1 || zhActive.Rows[0].Issue != "computer:stop" || zhActive.Rows[0].Tone != "stuck" {
-		t.Fatalf("expected pinned computer:stop stuck row, got %+v", zhActive.Rows)
+	board := &protocol.BoardSlice{}
+	for i := range 7 {
+		issue := protocol.Issue{Number: int64(i) + 1, AssignedAgent: new("pinned")}
+		issue.Stage.State = protocol.IssueStageKindAsking
+		board.Issues = append(board.Issues, issue)
 	}
-	if zhActive.Rows[0].CtaLabel == nil || *zhActive.Rows[0].CtaLabel != "急停" {
-		t.Fatalf("expected Chinese CTA '急停', got %+v", zhActive.Rows[0].CtaLabel)
+	inbox := &protocol.InboxSlice{ComputerTakeover: &protocol.ComputerTakeoverStatus{Active: true, Summary: "click(500,500)"}}
+	active, targets := island.BuildGlanceAndTargetsFromSlices(board, nil, inbox, false, settings, false, island.ComputerIdle)
+	if len(active.Rows) != 8 || active.Waiting != 7 || active.Working != 0 || active.Rows[0].Issue != island.ComputerStop || active.Rows[0].Tone == "stuck" || active.Rows[0].Title != "最近有桌面操作" || *active.Rows[0].CtaLabel != "急停桌面操控" {
+		t.Fatalf("control must precede pinned alerts and stay out of counts: %+v", active)
 	}
-	if tgt, ok := zhTargets["computer:stop"]; !ok || tgt.Kind != island.IslandTargetComputerStop {
-		t.Fatalf("expected IslandTargetComputerStop target, got ok=%v tgt=%+v", ok, tgt)
+	if targets[island.ComputerDetails].Kind != island.IslandTargetComputerDetails || strings.Contains(active.Rows[0].ActivityDetail, "500") {
+		t.Fatal("missing details or exposed raw input")
 	}
+	inbox.ComputerTakeover = &protocol.ComputerTakeoverStatus{Tripped: true, Reason: "private"}
+	halted := island.BuildGlanceFromSlices(nil, nil, inbox, false, settings, true)
+	if len(halted.Rows) != 1 || halted.Rows[0].Issue != island.ComputerResume || *halted.Rows[0].CtaLabel != "Clear stop…" || strings.Contains(halted.Rows[0].ActivityDetail, "private") {
+		t.Fatalf("unexpected stop presentation: %+v", halted)
+	}
+}
 
-	trippedInbox := &protocol.InboxSlice{
-		ComputerTakeover: &protocol.ComputerTakeoverStatus{
-			Tripped: true,
-			Reason:  "hotkey stop",
-		},
-	}
-	enTripped, enTargets := island.BuildGlanceAndTargetsFromSlices(nil, nil, trippedInbox, false, island.DefaultIslandSettings(), true)
-	if len(enTripped.Rows) != 1 || enTripped.Rows[0].Issue != "computer:resume" || enTripped.Rows[0].Tone != "waiting" {
-		t.Fatalf("expected pinned computer:resume waiting row, got %+v", enTripped.Rows)
-	}
-	if enTripped.Rows[0].CtaLabel == nil || *enTripped.Rows[0].CtaLabel != "Resume" {
-		t.Fatalf("expected English CTA 'Resume', got %+v", enTripped.Rows[0].CtaLabel)
-	}
-	if tgt, ok := enTargets["computer:resume"]; !ok || tgt.Kind != island.IslandTargetComputerResume {
-		t.Fatalf("expected IslandTargetComputerResume target, got ok=%v tgt=%+v", ok, tgt)
+func TestDesktopControlSeparatesDetailsAndStop(t *testing.T) {
+	inbox := &protocol.InboxSlice{ComputerTakeover: &protocol.ComputerTakeoverStatus{Active: true, Summary: "key:private"}}
+	glance := island.BuildGlanceFromSlices(nil, nil, inbox, false, island.DefaultIslandSettings(), false)
+	for _, expanded := range []bool{false, true} {
+		var id string
+		tt := myui.NewTester(func() {
+			island.RenderIslandGlanceView(island.IslandViewModel{Glance: glance, Open: expanded}, island.IslandGlanceActions{OnOpenIssue: func(target string) { id = target }})
+		}, 460, 160)
+		t.Cleanup(tt.Close)
+		tt.Frame()
+		if expanded {
+			if err := tt.Click("查看桌面操控详情"); err != nil || id != island.ComputerDetails {
+				t.Fatalf("details: err=%v id=%q", err, id)
+			}
+		}
+		if err := tt.Click("急停桌面操控"); err != nil || id != island.ComputerStop {
+			t.Fatalf("stop: err=%v id=%q", err, id)
+		}
+		if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
+			t.Fatalf("untracked %v static %v", tt.Untracked(), tt.StaticEffects())
+		}
 	}
 }

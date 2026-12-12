@@ -21,7 +21,6 @@ import (
 type Page struct {
 	mu                   sync.Mutex
 	OnOpenChat           func(s *shell.Shell, agentID string)
-	OnSelectChannel      func(channelID string)
 	OnSelectIssue        func(issueID protocol.IssueId)
 	loadStatus           state.AsyncStatus
 	hasProbedModels      bool

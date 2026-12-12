@@ -36,7 +36,12 @@ func (pg *Page) buildIssueLookup(s *shell.Shell, currentIssID func() protocol.Is
 func (pg *Page) renderFullPageIssueView(s *shell.Shell, p design.Palette, ex *boardExtraState) {
 	currentIssID := func() protocol.IssueId { return pg.FullPageIssue() }
 	lookupIssue := pg.buildIssueLookup(s, currentIssID)
-	backToBoard := func() { pg.ExitFullPageIssue(s) }
+	backToBoard := func() {
+		pg.ExitFullPageIssue(s)
+		if !s.ReturnToSource() {
+			s.RecordSelection(shell.RouteBoard, "")
+		}
+	}
 
 	myui.Column().
 		Label("issue-full-page-view").
@@ -77,6 +82,12 @@ func (pg *Page) renderIssueTopBarParity(
 			_ = ex.modalMetaRev.Get()
 			iss, board, filtered, posIdx := lookupIssue()
 			if iss == nil {
+				label := s.ReturnLabel()
+				if label == "" {
+					label = locales.BoardCloseIssueDetail()
+				}
+				design.ActionButtonWithIcon("back", label, design.ButtonGhost, p).OnClick(closeOrBack)
+				design.Text(uxText(s, "工单已移除或尚未同步", "Issue removed or not yet synced"), design.RoleMuted, p)
 				return
 			}
 			pg.extraMu.Lock()
@@ -99,7 +110,7 @@ func (pg *Page) renderIssueTopBarParity(
 				}
 				parentCrumb = crumb
 			}
-			posText := ""
+			posText := uxText(s, "筛选外的工单", "Outside filters")
 			hasPrev, hasNext := false, false
 			if posIdx >= 0 && len(filtered) > 0 {
 				posText = fmt.Sprintf("%d / %d", posIdx+1, len(filtered))
@@ -117,9 +128,7 @@ func (pg *Page) renderIssueTopBarParity(
 			if sess := pg.activeSessionForIssue(s, curID); sess != nil {
 				sid := string(sess.Id)
 				onOpenTraj = func() {
-					pg.SetSelectedIssue("")
-					pg.ExitFullPageIssue(s)
-					s.Navigate(string(shell.RouteProjects) + "/" + sid)
+					s.OpenTarget(shell.RouteSessions, sid)
 				}
 			}
 
@@ -139,6 +148,7 @@ func (pg *Page) renderIssueTopBarParity(
 			}
 			bizboard.IssueTopBar(p, bizboard.IssueTopBarProps{
 				Number:              iss.Number,
+				BackLabel:           s.ReturnLabel(),
 				StatusKey:           string(normalizeBoardStatus(iss.Status)),
 				StatusLabel:         issueStatusLabel(s, iss.Status),
 				Parent:              parentCrumb,
@@ -558,14 +568,10 @@ func (pg *Page) renderIssueActLinesOnly(s *shell.Shell, p design.Palette, ex *bo
 			bizboard.ActLines(p, bizboard.ActLinesProps{
 				Runs: actRuns,
 				OnOpenSession: func(sessionID string) {
-					pg.SetSelectedIssue("")
-					pg.ExitFullPageIssue(s)
-					s.Navigate(string(shell.RouteProjects) + "/" + sessionID)
+					s.OpenTarget(shell.RouteSessions, sessionID)
 				},
 				OnOpenChannel: func(channelID string) {
-					pg.SetSelectedIssue("")
-					pg.ExitFullPageIssue(s)
-					s.Navigate("/chat/" + channelID)
+					s.OpenTarget(shell.RouteChannels, channelID)
 				},
 			})
 		})

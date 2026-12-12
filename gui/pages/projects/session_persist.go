@@ -28,7 +28,7 @@ func (pg *Page) defaultSessionUILocked(fallbackRuntime string) *SessionUIState {
 	}
 	return &SessionUIState{
 		LayoutInitialized:    true,
-		RightPaneOpen:        true,
+		RightPaneOpen:        false,
 		ActiveRightTab:       RightTabFiles,
 		RightPaneWidth:       376,
 		DiffMode:             widgets.DiffUnified,
@@ -148,7 +148,7 @@ func (pg *Page) restoreSessionUILocked(key, fallbackRuntime string) (string, str
 	}
 	if !ui.LayoutInitialized {
 		ui.LayoutInitialized = true
-		ui.RightPaneOpen = true
+		ui.RightPaneOpen = len(ui.OpenFiles) > 0 || ui.SelectedFilePath != ""
 		if ui.ActiveRightTab == "" {
 			ui.ActiveRightTab = RightTabFiles
 		}
@@ -161,6 +161,9 @@ func (pg *Page) restoreSessionUILocked(key, fallbackRuntime string) (string, str
 	}
 	if fallbackRuntime != "" && ui.ActiveRuntime == "" && !ui.UserPickedRuntime {
 		ui.ActiveRuntime = fallbackRuntime
+	}
+	if pg.ActiveSessionUIKey != key {
+		pg.SessionStatusNotice = ""
 	}
 	pg.ActiveSessionUIKey = key
 	pg.RightPaneOpen = ui.RightPaneOpen
@@ -238,13 +241,13 @@ func (pg *Page) applyRestoredSessionSignals(nextDraft, nextFile string) {
 	pg.mu.Lock()
 	rightW := pg.pendingRightPaneWidth
 	pg.mu.Unlock()
-	if pg.ChatDraft != nil {
+	if pg.ChatDraft != nil && pg.ChatDraft.Peek() != nextDraft {
 		pg.ChatDraft.Set(nextDraft)
 	}
-	if pg.SelectedFileID != nil {
+	if pg.SelectedFileID != nil && pg.SelectedFileID.Peek() != nextFile {
 		pg.SelectedFileID.Set(nextFile)
 	}
-	if pg.RightPaneWidth != nil && rightW > 0 {
+	if pg.RightPaneWidth != nil && rightW > 0 && pg.RightPaneWidth.Peek() != rightW {
 		pg.RightPaneWidth.Set(rightW)
 	}
 }
@@ -333,12 +336,12 @@ func (pg *Page) activateSession(
 		wtChanged       bool
 		repoChanged     bool
 		rightHubChanged bool
-		verifyWorktree    string
-		nextDraft         string
-		nextFile          string
-		fetchMode         int
-		afterSeq          int64
-		tg                *kitcore.TaskGroup
+		verifyWorktree  string
+		nextDraft       string
+		nextFile        string
+		fetchMode       int
+		afterSeq        int64
+		tg              *kitcore.TaskGroup
 	)
 
 	pg.mu.Lock()

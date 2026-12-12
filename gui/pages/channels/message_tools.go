@@ -78,11 +78,8 @@ func (pg *Page) RenderMessageInlineTokens(s *shell.Shell, p design.Palette, line
 						style.Cursor(style.CursorPointer),
 					).
 					OnClick(func() {
-						if issueTarget != "" && pg.OnSelectIssue != nil {
-							pg.OnSelectIssue(issueTarget)
-						}
 						if s != nil {
-							s.Navigate(string(shell.RouteBoard))
+							s.OpenTarget(shell.RouteBoard, issueTarget)
 						}
 					}).
 					Children(func() {
@@ -318,7 +315,7 @@ func (pg *Page) RenderFloatingMessageToolbar(s *shell.Shell, p design.Palette, m
 		)
 	}
 
-	myui.Column().Label("channel-msg-actions-"+string(msg.ID)).Style(toolbarAttrs...).Children(func() {
+	myui.Column().Label("channel-msg-actions-" + string(msg.ID)).Style(toolbarAttrs...).Children(func() {
 		myui.Row().Label("message-tools-"+string(msg.ID)).Style(
 			style.Align(style.Center), style.Gap(2), style.Padding(2), style.Radius(8),
 			style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Line),

@@ -173,61 +173,57 @@ type channelUXState struct {
 }
 
 type channelComposerExtra struct {
-	pendingNoteCardID   string
-	pendingAttachment   string
-	pendingAttachID     string
-	pendingAttachImg    myui.ImageSource
-	teammatesOpen       bool
-	createOpen          bool
-	createName          *myui.Signal[string]
-	createDesc          *myui.Signal[string]
-	optionsOpen         bool
-	editChName          *myui.Signal[string]
-	editChDesc          *myui.Signal[string]
-	searchOpen          bool
-	searchQuery         *myui.Signal[string]
-	searchResults       []protocol.ChatMessage
-	pinsOpen            bool
-	pinnedMessages      []protocol.ChatMessage
-	activeMsgID         protocol.MessageId
-	editMsgDraft        *myui.Signal[string]
-	previewDeleteInfo   string
-	issueTitleDraft     *myui.Signal[string]
-	crons               []protocol.Cron
-	statusNotice        string
-	statusNoticeIsErr   bool
+	*channelDraft
+
+	teammatesOpen     bool
+	createOpen        bool
+	createName        *myui.Signal[string]
+	createDesc        *myui.Signal[string]
+	optionsOpen       bool
+	editChName        *myui.Signal[string]
+	editChDesc        *myui.Signal[string]
+	searchOpen        bool
+	searchQuery       *myui.Signal[string]
+	searchResults     []protocol.ChatMessage
+	pinsOpen          bool
+	pinnedMessages    []protocol.ChatMessage
+	activeMsgID       protocol.MessageId
+	editMsgDraft      *myui.Signal[string]
+	previewDeleteInfo string
+	issueTitleDraft   *myui.Signal[string]
+	crons             []protocol.Cron
+
 	confirmDeleteMsgID  protocol.MessageId
 	confirmDeleteCronID string
 
 	// Deep Channel ChatUI state (ChannelPanels, EmojiPicker, QuickSwitcher, Thread, Mentions, Shiki wrap)
 	rightPanel           ChannelPanelKind
 	threadRootMsg        *protocol.ChatMessage
-	threadReplyDraft     *myui.Signal[string]
+	threadDrafts         map[string]*threadDraft
 	threadReplies        map[string][]LocalChatMessage
 	emojiPickerSig       *myui.Signal[bool]
 	emojiPickerMsgID     protocol.MessageId
 	emojiSearchQuery     *myui.Signal[string]
 	quickSwitcherOpenSig *myui.Signal[bool]
 	quickSwitchQuery     *myui.Signal[string]
-	pickedNames          []PickedChannelName
-	codeWrapMap          map[string]bool
+
+	codeWrapMap map[string]bool
 
 	// Floating hover toolbar, inline edit, quote-reply & composer focus state (MessageParts.tsx / Composer.tsx)
-	hoverRev, timelineRev  *myui.Signal[int]
-	hoveredMsgID           protocol.MessageId
-	editingMsgID           protocol.MessageId
-	quickReactMsgID        protocol.MessageId
-	moreMenuMsgID          protocol.MessageId
-	replyingMsg            *protocol.ChatMessage
-	composerFocusedSig     *myui.Signal[bool]
-	scrollState            *myui.ScrollState
-	lastScrollChannel      string
-	lastScrollSig          string
-	draftByChannel         map[string]string
-	autocompleteIdx        int
-	autocompleteDismissed  string
-	composerCaret          int
-	quickSwitchIdx         int
+	hoverRev, timelineRev *myui.Signal[int]
+	hoveredMsgID          protocol.MessageId
+	editingMsgID          protocol.MessageId
+	quickReactMsgID       protocol.MessageId
+	moreMenuMsgID         protocol.MessageId
+
+	composerFocusedSig    *myui.Signal[bool]
+	scrollState           *myui.ScrollState
+	lastScrollChannel     string
+	lastScrollSig         string
+	draftByChannel        map[string]*channelDraft
+	autocompleteIdx       int
+	autocompleteDismissed string
+
 	timelineCacheKey       string
 	timelineCacheSnap      TimelineSnapshot
 	timelineCacheValid     bool
@@ -250,22 +246,20 @@ type Page struct {
 	ChannelTab        string // "chat" | "issues" | "crons"
 	ChannelDraft      *myui.Signal[string]
 	LocalMessages     map[string][]LocalChatMessage
-	NextLocalMsgSeq   int64
 
 	extraMu sync.Mutex
 	extra   *channelComposerExtra
 
 	// Cross-page callbacks wired by Workbench (channels never imports sibling gui/pages/*).
-	OnSelectIssue           func(issueID protocol.IssueId)
-	OnSelectSession         func(sessionID string)
-	OnOpenShareCard         func(s *shell.Shell, text, sourceLabel, authorLabel, timestamp string)
-	OnOpenImageShare        func(s *shell.Shell, raw []byte, alt, source, model string)
-	OnOpenMarkdownLink      func(s *shell.Shell, url string)
-	OnOpenProjectPrompt     func(s *shell.Shell, prompt string)
-	OnSelectProjectRepo     func(repo string)
-	HasConfiguredProvider   func(s *shell.Shell) bool
-	RenderNoProviderBanner  func(s *shell.Shell, p design.Palette)
-	OnClearConnectorOutbox  func(s *shell.Shell, connectorID string, keepLatest int64)
+
+	OnContinueSession      func(s *shell.Shell, id string) bool
+	OnOpenShareCard        func(s *shell.Shell, text, sourceLabel, authorLabel, timestamp string)
+	OnOpenImageShare       func(s *shell.Shell, raw []byte, alt, source, model string)
+	OnOpenMarkdownLink     func(s *shell.Shell, url string)
+	OnOpenProjectPrompt    func(s *shell.Shell, prompt, repo string)
+	HasConfiguredProvider  func(s *shell.Shell) bool
+	RenderNoProviderBanner func(s *shell.Shell, p design.Palette)
+
 	OnUpdateConnectorOutbox func(s *shell.Shell, cfg protocol.ConnectorOutboxSettings)
 }
 
@@ -291,7 +285,7 @@ func newChannelExtra() *channelComposerExtra {
 		searchQuery:            myui.NewSignal(""),
 		editMsgDraft:           myui.NewSignal(""),
 		issueTitleDraft:        myui.NewSignal(""),
-		threadReplyDraft:       myui.NewSignal(""),
+		threadDrafts:           make(map[string]*threadDraft),
 		threadReplies:          make(map[string][]LocalChatMessage),
 		emojiPickerSig:         myui.NewSignal(false),
 		emojiSearchQuery:       myui.NewSignal(""),
@@ -302,7 +296,8 @@ func newChannelExtra() *channelComposerExtra {
 		timelineRev:            myui.NewSignal(0),
 		composerFocusedSig:     myui.NewSignal(false),
 		scrollState:            myui.NewScrollState(),
-		draftByChannel:         make(map[string]string),
+		channelDraft:           &channelDraft{},
+		draftByChannel:         make(map[string]*channelDraft),
 		channelMessages:        make(map[string][]protocol.ChatMessage),
 		channelMessagesSeq:     make(map[string]int64),
 		channelMessagesFetched: make(map[string]bool),
@@ -400,9 +395,7 @@ func (pg *Page) SetSelectedChannel(channelID string) {
 	if pg == nil {
 		return
 	}
-	pg.mu.Lock()
-	pg.SelectedChannelID = channelID
-	pg.mu.Unlock()
+	pg.switchSelectedChannel(nil, channelID)
 }
 
 // Tab returns the active sub-tab ("chat" | "issues" | "crons").
@@ -531,7 +524,14 @@ func (pg *Page) SearchQuery() *myui.Signal[string] {
 
 // ThreadReplyDraft returns the Thread right-panel reply draft signal.
 func (pg *Page) ThreadReplyDraft() *myui.Signal[string] {
-	return pg.getExtra().threadReplyDraft
+	ex := pg.getExtra()
+	id := pg.SelectedChannel()
+	pg.extraMu.Lock()
+	defer pg.extraMu.Unlock()
+	if ex.threadRootMsg != nil {
+		id = string(ex.threadRootMsg.Id)
+	}
+	return ex.draftForThread(id).text
 }
 
 // SetCrons replaces the cached crons list for the Crons tab.

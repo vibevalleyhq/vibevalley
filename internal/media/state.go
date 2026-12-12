@@ -50,6 +50,14 @@ var (
 		PhaseCanceled,
 		PhaseDownloadFailed,
 	}
+	// ActivePhases lists the 5 active phases in the media job state machine.
+	ActivePhases = []Phase{
+		PhaseAuthorized,
+		PhaseQueued,
+		PhaseUploading,
+		PhaseGenerating,
+		PhaseDownloading,
+	}
 	// ActivePhaseStrings lists the 5 active phases counted toward the 8-job admission cap.
 	ActivePhaseStrings = []string{"queued", "generating", "downloading", "authorized", "uploading"}
 	// WaitingPhaseStrings lists the phases picked up by the scheduler.

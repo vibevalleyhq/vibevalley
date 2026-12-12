@@ -496,7 +496,7 @@ func (st *Page) resolveSuggestionRPC(s *shell.Shell, noteID, sugID string, accep
 		ID:         protocol.NoteId(noteID),
 		Suggestion: protocol.SuggestionId(sugID),
 	}); err == nil && accept && entry.ID == noteID {
-		st.fetchNoteDetailAndContent(s, entry)
+		st.fetchNoteDetailAndContent(s, entry, nil)
 	}
 	st.bump(s)
 }

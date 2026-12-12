@@ -9,6 +9,7 @@ import (
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 var uaNow = time.Date(2026, 12, 9, 13, 0, 0, 0, time.UTC).UnixMilli()
@@ -141,16 +142,16 @@ func TestUnifiedArrangeFoldsFiltersAndGroupsDays(t *testing.T) {
 }
 
 func TestUnifiedLabelsAndMilestoneVisuals(t *testing.T) {
-	if got := bizboard.UnifiedDayLabel(uaNow, uaNow, time.UTC); got != "Today" {
+	if got := bizboard.UnifiedDayLabel(uaNow, uaNow, time.UTC); got != strings.TrimSpace(locales.BoardToday()) {
 		t.Fatalf("today: %q", got)
 	}
-	if got := bizboard.UnifiedDayLabel(uaNow-24*60*uaMin, uaNow, time.UTC); got != "Yesterday" {
+	if got := bizboard.UnifiedDayLabel(uaNow-24*60*uaMin, uaNow, time.UTC); got != locales.BoardYesterday() {
 		t.Fatalf("yesterday: %q", got)
 	}
-	if got := bizboard.UnifiedDayLabel(time.Date(2026, 3, 2, 8, 0, 0, 0, time.UTC).UnixMilli(), uaNow, time.UTC); got != "Mar 2" {
+	if got := bizboard.UnifiedDayLabel(time.Date(2026, 3, 2, 8, 0, 0, 0, time.UTC).UnixMilli(), uaNow, time.UTC); got != time.Date(2026, 3, 2, 8, 0, 0, 0, time.UTC).Format(locales.BoardMonthDayFormat()) {
 		t.Fatalf("same-year date: %q", got)
 	}
-	if got := bizboard.UnifiedDayLabel(time.Date(2025, 3, 2, 8, 0, 0, 0, time.UTC).UnixMilli(), uaNow, time.UTC); got != "Mar 2, 2025" {
+	if got := bizboard.UnifiedDayLabel(time.Date(2025, 3, 2, 8, 0, 0, 0, time.UTC).UnixMilli(), uaNow, time.UTC); got != time.Date(2025, 3, 2, 8, 0, 0, 0, time.UTC).Format(locales.BoardDateFormat()) {
 		t.Fatalf("prior-year date: %q", got)
 	}
 	if got := bizboard.UnifiedTookText(125_000); got != "2m 05s" {
@@ -322,7 +323,7 @@ func TestUnifiedIssueActivityRendersStreamAndCallbacks(t *testing.T) {
 	if _, ok := tt.Find("issue-comment-delete-c2"); ok {
 		t.Fatalf("agent comments must not be deletable")
 	}
-	for _, txt := range []string{"Yesterday", "Today", "4 quiet updates", "1m 30s · ¥1.50", "steps-slot-content", "no deepseek key"} {
+	for _, txt := range []string{locales.BoardYesterday(), strings.TrimSpace(locales.BoardToday()), "4 quiet updates", "1m 30s · ¥1.50", "steps-slot-content", "no deepseek key"} {
 		found := false
 		for _, s := range tt.Texts() {
 			if strings.Contains(s, txt) {

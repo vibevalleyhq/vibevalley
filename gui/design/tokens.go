@@ -96,9 +96,15 @@ var DefaultMotion = MotionTokens{
 	Spring: MotionCurve{0.34, 1.4, 0.64, 1.0},
 }
 
-var motionOverride atomic.Int32 // 0 = follow env, 1 = force disabled, 2 = force enabled
+var motionOverride atomic.Int32 // 0 = follow system/environment, 1 = force disabled, 2 = force enabled
+var systemReduceMotion atomic.Bool
 
-// MotionDisabled reports whether animations are suppressed (via VIBEVALLEY_NO_ANIMATION=1 or override).
+// SetSystemReduceMotion forwards the desktop preference to custom animations.
+func SetSystemReduceMotion(reduce bool) {
+	systemReduceMotion.Store(reduce)
+}
+
+// MotionDisabled reports whether custom animations are suppressed.
 func MotionDisabled() bool {
 	switch motionOverride.Load() {
 	case 1:
@@ -107,7 +113,7 @@ func MotionDisabled() bool {
 		return false
 	default:
 		v := os.Getenv("VIBEVALLEY_NO_ANIMATION")
-		return v == "1" || v == "true"
+		return systemReduceMotion.Load() || v == "1" || v == "true"
 	}
 }
 
@@ -120,7 +126,7 @@ func SetMotionDisabled(disabled bool) {
 	}
 }
 
-// ResetMotionOverride restores VIBEVALLEY_NO_ANIMATION environment-driven behavior.
+// ResetMotionOverride restores the current system and environment defaults.
 func ResetMotionOverride() {
 	motionOverride.Store(0)
 }
