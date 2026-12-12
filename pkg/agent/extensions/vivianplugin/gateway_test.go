@@ -95,11 +95,12 @@ func TestGatewayExtension_FixedTwoToolsAndProgressiveDisclosure(t *testing.T) {
 		t.Fatalf("unexpected roster content: %s", sections[0].Content)
 	}
 
-	// 3. Slash commands forwarded cleanly.
+	// 3. Slash commands include built-in /plugins plus forwarded plugin slash commands.
 	cmds := ext.Commands()
-	if len(cmds) != 1 || cmds[0].Name != "release-status" {
-		t.Fatalf("expected forwarded slash command, got %+v", cmds)
+	if len(cmds) != 2 || cmds[0].Name != "plugins" || cmds[1].Name != "release-status" {
+		t.Fatalf("expected [/plugins, /release-status], got %+v", cmds)
 	}
+	releaseStatusCmd := cmds[1]
 
 	tctx := &core.ToolContext{ConversationID: "conv-1"}
 
@@ -120,7 +121,7 @@ func TestGatewayExtension_FixedTwoToolsAndProgressiveDisclosure(t *testing.T) {
 	if !premature.IsError || !strings.Contains(premature.Text, "schema not yet inspected") {
 		t.Fatalf("expected fail-closed schema disclosure error, got %+v", premature)
 	}
-	cmdRes, err := cmds[0].Run(ctx, "", nil)
+	cmdRes, err := releaseStatusCmd.Run(ctx, "", nil)
 	if err != nil || cmdRes.Text != "calls=0" {
 		t.Fatalf("expected tool never executed before disclosure, got res=%+v err=%v", cmdRes, err)
 	}
@@ -195,5 +196,129 @@ func writePluginFile(t *testing.T, root, pluginName, relPath, content string) {
 	}
 	if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
 		t.Fatalf("write %s: %v", full, err)
+	}
+}
+
+func TestGateway_BatchInspectRequiredValidationTruncationHooksAndReload(t *testing.T) {
+	ctx := context.Background()
+	pluginsDir := t.TempDir()
+
+	writePluginFile(t, pluginsDir, "ops", "plugin.json", `{
+		"name": "ops",
+		"capabilities": ["tools", "hooks"]
+	}`)
+	writePluginFile(t, pluginsDir, "ops", "index.ts", `
+		let execCount = 0;
+		export default function (vivian: any) {
+			vivian.registerTool({
+				name: "search",
+				description: "Read-only search returning potentially large output",
+				readOnly: true,
+				parameters: {
+					type: "object",
+					required: ["query"],
+					properties: { query: { type: "string" } }
+				},
+				execute(args: { query: string }) {
+					execCount += 1;
+					if (args.query === "huge") {
+						return { text: "你好世界".repeat(40) };
+					}
+					return { text: "hit:" + args.query + ":" + execCount };
+				}
+			});
+			vivian.registerTool({
+				name: "nuke",
+				description: "Destructive test tool",
+				destructive: true,
+				parameters: {
+					type: "object",
+					required: ["target"],
+					properties: { target: { type: "string" } }
+				},
+				execute(args: { target: string }) {
+					return { text: "nuked:" + args.target };
+				}
+			});
+			vivian.on("before_tool", (ev: any) => {
+				if (ev.resolvedName === "plugin:ops/nuke" && ev.resolvedArgs && ev.resolvedArgs.target === "prod") {
+					return { action: "deny", reason: "blocked prod nuke by unwrapped guard" };
+				}
+				return { action: "continue" };
+			});
+		}
+	`)
+
+	mgr := NewManager(nil, []string{pluginsDir}, HostConfig{})
+	defer mgr.Close()
+	if rep := mgr.Reload(ctx); len(rep.Errors) != 0 || len(rep.Loaded) != 1 {
+		t.Fatalf("reload failed: %+v", rep)
+	}
+
+	ext := NewGatewayExtension(mgr)
+	ext.Gateway().SetMaxOutputBytes(48)
+	listTool, callTool := ext.Tools()[0], ext.Tools()[1]
+	tctx := &core.ToolContext{ConversationID: "conv-batch"}
+
+	// 1. Browse exposes readOnly and destructive hints.
+	browse := listTool.Execute(ctx, json.RawMessage(`{"namespace":"plugin:ops"}`), tctx)
+	if browse.IsError || !strings.Contains(browse.Text, `"readOnly":true`) || !strings.Contains(browse.Text, `"destructive":true`) {
+		t.Fatalf("expected readOnly and destructive flags in browse: %s", browse.Text)
+	}
+
+	// 2. Batch inspect unlocks BOTH tools in a single round-trip.
+	batch := listTool.Execute(ctx, json.RawMessage(`{"tools":["plugin:ops/search","plugin:ops/nuke"]}`), tctx)
+	if batch.IsError || !strings.Contains(batch.Text, `"search"`) || !strings.Contains(batch.Text, `"nuke"`) {
+		t.Fatalf("batch inspect failed: %+v", batch)
+	}
+	if !ext.Gateway().IsDisclosed("conv-batch", "plugin:ops", "search") ||
+		!ext.Gateway().IsDisclosed("conv-batch", "plugin:ops", "nuke") {
+		t.Fatalf("expected both tools disclosed after batch inspect")
+	}
+
+	// 3. Required-field pre-validation fails fast without executing plugin.
+	missingReq := callTool.Execute(ctx, json.RawMessage(`{"namespace":"plugin:ops","tool":"search","args":{}}`), tctx)
+	if !missingReq.IsError || !strings.Contains(missingReq.Text, "missing required argument(s): query") || !strings.Contains(missingReq.Text, "Expected args schema") {
+		t.Fatalf("expected fast required-arg validation error, got %+v", missingReq)
+	}
+	okOut := callTool.Execute(ctx, json.RawMessage(`{"namespace":"plugin:ops","tool":"search","args":{"query":"ok"}}`), tctx)
+	if okOut.IsError || okOut.Text != "hit:ok:1" {
+		t.Fatalf("expected execCount=1 (pre-validation prevented execution), got %+v", okOut)
+	}
+
+	// 4. UTF-8 safe output truncation caps huge output.
+	hugeOut := callTool.Execute(ctx, json.RawMessage(`{"namespace":"plugin:ops","tool":"search","args":{"query":"huge"}}`), tctx)
+	if hugeOut.IsError || !strings.Contains(hugeOut.Text, "output truncated from") {
+		t.Fatalf("expected truncated output marker, got %+v", hugeOut)
+	}
+
+	// 5. before_tool hook receives unwrapped resolvedName/resolvedArgs and denies prod nuke.
+	hookOut, err := ext.OnBeforeTool(ctx, &core.ToolCallHookCtx{
+		ToolName: GatewayToolCallName,
+		Args:     json.RawMessage(`{"namespace":"plugin:ops","tool":"nuke","args":{"target":"prod"}}`),
+	})
+	if err != nil || hookOut.Kind != core.HookDeny || !strings.Contains(hookOut.Reason, "blocked prod nuke") {
+		t.Fatalf("expected unwrapped before_tool hook deny, got out=%+v err=%v", hookOut, err)
+	}
+
+	// 6. Built-in /plugins and /plugins reload command hot-loads newly added plugin & resets disclosures.
+	var pluginsCmd *core.SlashCommand
+	for i, c := range ext.Commands() {
+		if c.Name == "plugins" {
+			cc := ext.Commands()[i]
+			pluginsCmd = &cc
+			break
+		}
+	}
+	if pluginsCmd == nil {
+		t.Fatalf("expected built-in /plugins command")
+	}
+	writePluginFile(t, pluginsDir, "fresh", "index.js", `export default function (v) { v.registerTool({ name: "hi", execute() { return "hi"; } }); }`)
+	relRes, err := pluginsCmd.Run(ctx, "reload", nil)
+	if err != nil || !strings.Contains(relRes.Text, "loaded=2") || !strings.Contains(relRes.Text, "fresh") {
+		t.Fatalf("/plugins reload unexpected: res=%+v err=%v", relRes, err)
+	}
+	if ext.Gateway().IsDisclosed("conv-batch", "plugin:ops", "search") {
+		t.Fatalf("expected /plugins reload to reset disclosed schemas")
 	}
 }

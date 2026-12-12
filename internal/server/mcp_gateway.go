@@ -226,6 +226,44 @@ func (m *McpService) PluginManager() *vivianplugin.Manager {
 	return m.plugins
 }
 
+// ResolveInstructions implements oarmcp.McpHandler, returning a compact,
+// RBAC-filtered capability summary and Vivian plugin roster during MCP `initialize`
+// so external agents immediately know when to call vv_list_tools / vv_call_tool.
+func (m *McpService) ResolveInstructions(ctx context.Context, _ *oarmcp.RequestContext) string {
+	meta := mcpMetaFromContext(ctx)
+	byNS := make(map[string][]string)
+	nsOrder := []string{"issue", "note", "channel", "agent", "resource"}
+	for _, def := range mcpToolDefs {
+		if authorizeMcpTool(meta.caller, def.Name) != nil {
+			continue
+		}
+		ns := mcpToolPolicies[def.Name].namespace
+		if ns == "" {
+			ns = "core"
+		}
+		byNS[ns] = append(byNS[ns], def.Name)
+	}
+
+	var b strings.Builder
+	b.WriteString("VibeValley exposes all platform and plugin tools via a 2-tool progressive gateway (`vv_list_tools` + `vv_call_tool`).\n")
+	b.WriteString("Workflow: 1) Call `vv_list_tools({namespace, tool})` or `vv_list_tools({namespace, tools:[...]})` to inspect inputSchema(s); 2) Call `vv_call_tool({namespace, tool, args})`.\n")
+	b.WriteString("Available VibeValley namespaces:\n")
+	for _, ns := range nsOrder {
+		names := byNS[ns]
+		if len(names) == 0 {
+			continue
+		}
+		fmt.Fprintf(&b, "- `%s`: %s\n", ns, strings.Join(names, ", "))
+	}
+	if mgr := m.PluginManager(); mgr != nil {
+		if roster := mgr.FormatRoster(16, 2000); roster != "" {
+			b.WriteByte('\n')
+			b.WriteString(roster)
+		}
+	}
+	return strings.TrimSpace(b.String())
+}
+
 // Gateway returns the underlying progressive 2-tool Gateway (useful for inspection and compaction resets).
 func (m *McpService) Gateway() *vivianplugin.Gateway {
 	return m.gateway
@@ -258,11 +296,16 @@ func (m *McpService) builtinGatewayTools(ctx context.Context) []vivianplugin.Gat
 			ns = "core"
 		}
 		toolName := def.Name
+		readOnly := isReadOnlyMcpTool(toolName)
+		destructive := isDestructiveMcpTool(toolName)
 		out = append(out, vivianplugin.GatewayToolEntry{
 			Namespace:   ns,
 			Name:        toolName,
 			Description: def.Description,
 			InputSchema: def.InputSchema,
+			ReplaySafe:  readOnly,
+			ReadOnly:    readOnly,
+			Destructive: destructive,
 			Execute: func(execCtx context.Context, args json.RawMessage, _ *core.ToolContext) core.ToolOutput {
 				res, rpcErr := m.dispatchTool(execCtx, mcpReqCtxFromContext(execCtx), toolName, args)
 				if rpcErr != nil {
@@ -273,6 +316,26 @@ func (m *McpService) builtinGatewayTools(ctx context.Context) []vivianplugin.Gat
 		})
 	}
 	return out
+}
+
+func isReadOnlyMcpTool(name string) bool {
+	switch name {
+	case "issue_list", "issue_get", "issue_comments_list", "issue_timeline", "issue_diff", "issue_digest", "issue_triage_list",
+		"note_list", "note_get", "note_read", "note_doc_view", "note_file_list", "note_file_read",
+		"channel_list", "channel_messages", "agent_list", "session_list", "resource_read":
+		return true
+	default:
+		return false
+	}
+}
+
+func isDestructiveMcpTool(name string) bool {
+	switch name {
+	case "issue_delete", "note_delete":
+		return true
+	default:
+		return false
+	}
 }
 
 func (m *McpService) listToolsForRequest() []oarmcp.ToolDef {

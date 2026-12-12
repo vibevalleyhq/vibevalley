@@ -35,16 +35,28 @@ func (p *Plugin) OnBeforeTurn(ctx context.Context, hctx *core.DurableHookCtx) (c
 
 func (p *Plugin) OnBeforeTool(ctx context.Context, tctx *core.ToolCallHookCtx) (core.HookOutcome, error) {
 	payload := struct {
-		ToolCallID string          `json:"toolCallId"`
-		ToolName   string          `json:"toolName"`
-		Args       json.RawMessage `json:"args"`
-		IsMCP      bool            `json:"isMcp"`
+		ToolCallID        string          `json:"toolCallId"`
+		ToolName          string          `json:"toolName"`
+		Args              json.RawMessage `json:"args"`
+		IsMCP             bool            `json:"isMcp"`
+		ResolvedNamespace string          `json:"resolvedNamespace,omitempty"`
+		ResolvedTool      string          `json:"resolvedTool,omitempty"`
+		ResolvedName      string          `json:"resolvedName,omitempty"`
+		ResolvedArgs      json.RawMessage `json:"resolvedArgs,omitempty"`
 	}{}
 	if tctx != nil {
 		payload.ToolCallID = tctx.ToolCallID
 		payload.ToolName = tctx.ToolName
 		payload.Args = tctx.Args
 		payload.IsMCP = tctx.IsMCP
+		if tctx.ToolName == GatewayToolCallName {
+			if ns, tool, rargs, ok := ResolveCallIdentity(tctx.Args); ok {
+				payload.ResolvedNamespace = ns
+				payload.ResolvedTool = tool
+				payload.ResolvedName = ns + "/" + tool
+				payload.ResolvedArgs = rargs
+			}
+		}
 	}
 	if len(payload.Args) == 0 {
 		payload.Args = json.RawMessage("{}")
@@ -54,16 +66,28 @@ func (p *Plugin) OnBeforeTool(ctx context.Context, tctx *core.ToolCallHookCtx) (
 
 func (p *Plugin) OnAfterTool(ctx context.Context, tctx *core.ToolCallHookCtx) (core.HookOutcome, error) {
 	payload := struct {
-		ToolCallID string          `json:"toolCallId"`
-		ToolName   string          `json:"toolName"`
-		Args       json.RawMessage `json:"args"`
-		OutputText string          `json:"outputText,omitempty"`
-		IsError    bool            `json:"isError,omitempty"`
+		ToolCallID        string          `json:"toolCallId"`
+		ToolName          string          `json:"toolName"`
+		Args              json.RawMessage `json:"args"`
+		OutputText        string          `json:"outputText,omitempty"`
+		IsError           bool            `json:"isError,omitempty"`
+		ResolvedNamespace string          `json:"resolvedNamespace,omitempty"`
+		ResolvedTool      string          `json:"resolvedTool,omitempty"`
+		ResolvedName      string          `json:"resolvedName,omitempty"`
+		ResolvedArgs      json.RawMessage `json:"resolvedArgs,omitempty"`
 	}{}
 	if tctx != nil {
 		payload.ToolCallID = tctx.ToolCallID
 		payload.ToolName = tctx.ToolName
 		payload.Args = tctx.Args
+		if tctx.ToolName == GatewayToolCallName {
+			if ns, tool, rargs, ok := ResolveCallIdentity(tctx.Args); ok {
+				payload.ResolvedNamespace = ns
+				payload.ResolvedTool = tool
+				payload.ResolvedName = ns + "/" + tool
+				payload.ResolvedArgs = rargs
+			}
+		}
 		if tctx.Output != nil {
 			payload.OutputText = tctx.Output.Text
 			payload.IsError = tctx.Output.IsError

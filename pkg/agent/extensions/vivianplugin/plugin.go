@@ -32,9 +32,11 @@ type actorJob struct {
 }
 
 type jsToolRecord struct {
-	spec       ai.ToolSpec
-	replaySafe bool
-	fn         moejs.Value
+	spec        ai.ToolSpec
+	replaySafe  bool
+	readOnly    bool
+	destructive bool
+	fn          moejs.Value
 }
 
 type jsCommandRecord struct {
@@ -333,6 +335,8 @@ func (p *Plugin) buildVivianAPI(host HostConfig, kv KVStore) (moejs.Value, error
 		descVal, _ := rt.Get(obj, "description")
 		paramsVal, _ := rt.Get(obj, "parameters")
 		replayVal, _ := rt.Get(obj, "replaySafe")
+		readOnlyVal, _ := rt.Get(obj, "readOnly")
+		destructiveVal, _ := rt.Get(obj, "destructive")
 		execVal, _ := rt.Get(obj, "execute")
 
 		name := strings.TrimSpace(nameVal.String())
@@ -360,8 +364,10 @@ func (p *Plugin) buildVivianAPI(host HostConfig, kv KVStore) (moejs.Value, error
 				Description: desc,
 				Parameters:  schema,
 			},
-			replaySafe: replayVal.AsBool(),
-			fn:         execVal,
+			replaySafe:  replayVal.AsBool(),
+			readOnly:    readOnlyVal.AsBool(),
+			destructive: destructiveVal.AsBool(),
+			fn:          execVal,
 		})
 		return moejs.Undefined(), nil
 	})
@@ -465,6 +471,8 @@ type jsPluginTool struct {
 func (t *jsPluginTool) Spec() ai.ToolSpec { return t.rec.spec }
 func (t *jsPluginTool) IsMCP() bool       { return false }
 func (t *jsPluginTool) ReplaySafe() bool  { return t.rec.replaySafe }
+func (t *jsPluginTool) ReadOnly() bool    { return t.rec.readOnly }
+func (t *jsPluginTool) Destructive() bool { return t.rec.destructive }
 
 func (t *jsPluginTool) Execute(ctx context.Context, rawArgs json.RawMessage, tctx *core.ToolContext) core.ToolOutput {
 	if ctx == nil && tctx != nil {

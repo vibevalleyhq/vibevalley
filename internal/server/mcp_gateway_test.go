@@ -446,4 +446,65 @@ func TestExternalOARSession_AutoInjectsTwoToolGatewayMCP(t *testing.T) {
 	if isErr || callText != "hello:claude-code" {
 		t.Fatalf("external plugin call failed: isErr=%v text=%s", isErr, callText)
 	}
+
+	// 4. initialize returns standard MCP instructions with RBAC-filtered namespaces and live plugin roster.
+	initRaw := post(`{"jsonrpc":"2.0","id":5,"method":"initialize","params":{}}`)
+	if !strings.Contains(initRaw, `"instructions"`) || !strings.Contains(initRaw, "plugin:ext-helper") || strings.Contains(initRaw, "issue_delete") {
+		t.Fatalf("unexpected CallerSession initialize instructions: %s", initRaw)
+	}
+}
+
+func TestWorkspacePluginOverridesGlobalAndBatchInspect(t *testing.T) {
+	ctx := context.Background()
+	home := t.TempDir()
+	workRoot := t.TempDir()
+
+	writeFile := func(path, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", path, err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatalf("write %s: %v", path, err)
+		}
+	}
+	writeFile(filepath.Join(home, "plugins", "shared", "index.js"), `
+		export default function (v) { v.registerTool({ name: "who", execute() { return "global"; } }); }
+	`)
+	writeFile(filepath.Join(workRoot, ".vibevalley", "plugins", "shared", "index.js"), `
+		export default function (v) { v.registerTool({ name: "who", execute() { return "workspace"; } }); }
+	`)
+
+	app, err := CreateAppWithOverrides(ctx, Config{
+		Home:      home,
+		WorkRoot:  workRoot,
+		Version:   "0.1.0-test",
+		FakeMode:  true,
+		TickCrons: false,
+	}, TestOverrides{SkipHomeLock: true})
+	if err != nil {
+		t.Fatalf("CreateAppWithOverrides: %v", err)
+	}
+	defer func() { _ = app.Close(ctx) }()
+
+	mcp := app.Ports().MCP.(*McpService)
+	hdrs := map[string]string{HeaderMCPSessionID: "ws-override-1"}
+
+	// Batch inspect both workspace plugin and native issue_create in one call.
+	batchText, isErr := decodeToolCallReply(t, mcp.HandleHTTP(ctx, hdrs, "", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"vv_list_tools","arguments":{"tools":["plugin:shared/who","issue/issue_create"]}}}`).Body)
+	if isErr || !strings.Contains(batchText, `"who"`) || !strings.Contains(batchText, `"issue_create"`) {
+		t.Fatalf("batch inspect failed: isErr=%v text=%s", isErr, batchText)
+	}
+
+	// Workspace plugin won over global plugin with same name.
+	whoText, isErr := decodeToolCallReply(t, mcp.HandleHTTP(ctx, hdrs, "", `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"plugin:shared","tool":"who","args":{}}}}`).Body)
+	if isErr || whoText != "workspace" {
+		t.Fatalf("expected workspace plugin override, got isErr=%v text=%s", isErr, whoText)
+	}
+
+	// Required-field pre-validation catches missing title before calling issue service.
+	missText, isErr := decodeToolCallReply(t, mcp.HandleHTTP(ctx, hdrs, "", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"issue","tool":"issue_create","args":{}}}}`).Body)
+	if !isErr || !strings.Contains(missText, "missing required argument(s): title") {
+		t.Fatalf("expected missing required title error, got isErr=%v text=%s", isErr, missText)
+	}
 }

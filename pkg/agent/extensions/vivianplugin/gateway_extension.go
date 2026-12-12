@@ -1,0 +1,255 @@
+package vivianplugin
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"vibevalley.dev/vibevalley/pkg/agent/ai"
+	"vibevalley.dev/vibevalley/pkg/agent/core"
+)
+
+// GatewayExtension exposes a fixed 2-tool progressive gateway (vv_list_tools +
+// vv_call_tool), a compact capability roster, and the built-in `/plugins`
+// management slash command to Vivian's core.Engine while forwarding slash
+// commands, custom prompt sections, and lifecycle hooks from all active plugins.
+type GatewayExtension struct {
+	core.BaseExtension
+
+	manager *Manager
+	gateway *Gateway
+}
+
+// NewGatewayExtension builds a GatewayExtension backed by manager (optional)
+// and any additional GatewaySource providers (e.g. built-in platform tools or MCP bridges).
+func NewGatewayExtension(manager *Manager, extraSources ...GatewaySource) *GatewayExtension {
+	sources := make([]GatewaySource, 0, len(extraSources)+1)
+	if manager != nil {
+		sources = append(sources, PluginGatewaySource{Manager: manager})
+	}
+	sources = append(sources, extraSources...)
+	return &GatewayExtension{
+		manager: manager,
+		gateway: NewGateway(sources...),
+	}
+}
+
+// Gateway returns the underlying progressive Gateway.
+func (e *GatewayExtension) Gateway() *Gateway { return e.gateway }
+
+// Manager returns the underlying plugin Manager, if any.
+func (e *GatewayExtension) Manager() *Manager { return e.manager }
+
+// Name implements core.Extension.
+func (e *GatewayExtension) Name() string { return "vivian.gateway" }
+
+// Tools implements core.Extension, returning strictly the 2 stable gateway tools.
+func (e *GatewayExtension) Tools() []core.Tool {
+	return []core.Tool{
+		&gatewayListTool{gw: e.gateway},
+		&gatewayCallTool{gw: e.gateway},
+	}
+}
+
+// Sections implements core.Extension, injecting the compact plugin roster and
+// any custom prompt sections declared by active plugins.
+func (e *GatewayExtension) Sections() []core.PromptSection {
+	var out []core.PromptSection
+	if e.manager != nil {
+		if roster := e.manager.FormatRoster(0, 0); roster != "" {
+			out = append(out, core.NewPromptSection("vivian.roster", roster))
+		}
+		for _, p := range e.manager.Plugins() {
+			out = append(out, p.Sections()...)
+		}
+	}
+	return out
+}
+
+// Commands implements core.Extension, exposing the built-in `/plugins` command
+// plus all slash commands registered by active plugins.
+func (e *GatewayExtension) Commands() []core.SlashCommand {
+	var out []core.SlashCommand
+	if e.manager != nil {
+		out = append(out, core.SlashCommand{
+			Name:        "plugins",
+			Description: "List active Vivian plugins or hot-reload them (`/plugins reload`).",
+			Usage:       "/plugins [reload]",
+			Run:         e.runPluginsCommand,
+		})
+		for _, p := range e.manager.Plugins() {
+			out = append(out, p.Commands()...)
+		}
+	}
+	return out
+}
+
+func (e *GatewayExtension) runPluginsCommand(ctx context.Context, args string, _ *core.CommandContext) (core.CommandResult, error) {
+	if e.manager == nil {
+		return core.CommandResult{Text: "Vivian plugin manager is not configured."}, nil
+	}
+	sub := strings.ToLower(strings.TrimSpace(args))
+	switch sub {
+	case "", "list", "status":
+		return core.CommandResult{Text: e.manager.FormatSummary()}, nil
+	case "reload":
+		rep := e.manager.Reload(ctx)
+		e.gateway.ResetAll()
+		var b strings.Builder
+		fmt.Fprintf(&b, "Reloaded Vivian plugins: loaded=%d removed=%d errors=%d", len(rep.Loaded), len(rep.Removed), len(rep.Errors))
+		if len(rep.Loaded) > 0 {
+			fmt.Fprintf(&b, "\nLoaded: %s", strings.Join(rep.Loaded, ", "))
+		}
+		if len(rep.Removed) > 0 {
+			fmt.Fprintf(&b, "\nRemoved: %s", strings.Join(rep.Removed, ", "))
+		}
+		for _, le := range rep.Errors {
+			fmt.Fprintf(&b, "\nError (%s): %v", le.Dir, le.Err)
+		}
+		return core.CommandResult{Text: b.String()}, nil
+	default:
+		return core.CommandResult{Text: "Usage: /plugins [list|reload]"}, nil
+	}
+}
+
+// OnBeforeTurn forwards to active plugins.
+func (e *GatewayExtension) OnBeforeTurn(ctx context.Context, hctx *core.DurableHookCtx) (core.HookOutcome, error) {
+	if e.manager == nil {
+		return core.OutcomeContinue(), nil
+	}
+	for _, p := range e.manager.Plugins() {
+		out, err := p.OnBeforeTurn(ctx, hctx)
+		if err != nil || out.Kind != core.HookContinue {
+			return out, err
+		}
+	}
+	return core.OutcomeContinue(), nil
+}
+
+// OnContext forwards to active plugins.
+func (e *GatewayExtension) OnContext(ctx context.Context, hctx *core.DurableHookCtx, messages *[]core.AgentMessage) error {
+	if e.manager == nil {
+		return nil
+	}
+	for _, p := range e.manager.Plugins() {
+		if err := p.OnContext(ctx, hctx, messages); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// OnBeforeTool forwards to active plugins.
+func (e *GatewayExtension) OnBeforeTool(ctx context.Context, tctx *core.ToolCallHookCtx) (core.HookOutcome, error) {
+	if e.manager == nil {
+		return core.OutcomeContinue(), nil
+	}
+	for _, p := range e.manager.Plugins() {
+		out, err := p.OnBeforeTool(ctx, tctx)
+		if err != nil || out.Kind != core.HookContinue {
+			return out, err
+		}
+	}
+	return core.OutcomeContinue(), nil
+}
+
+// OnAfterTool forwards to active plugins.
+func (e *GatewayExtension) OnAfterTool(ctx context.Context, tctx *core.ToolCallHookCtx) (core.HookOutcome, error) {
+	if e.manager == nil {
+		return core.OutcomeContinue(), nil
+	}
+	for _, p := range e.manager.Plugins() {
+		out, err := p.OnAfterTool(ctx, tctx)
+		if err != nil || out.Kind != core.HookContinue {
+			return out, err
+		}
+	}
+	return core.OutcomeContinue(), nil
+}
+
+// OnBeforeCompact clears disclosed schemas for the compacted conversation and
+// forwards the hook to active plugins.
+func (e *GatewayExtension) OnBeforeCompact(ctx context.Context, cctx *core.CompactCtx) (core.HookOutcome, error) {
+	if cctx != nil && strings.TrimSpace(cctx.ConversationID) != "" {
+		e.gateway.ResetSession(cctx.ConversationID)
+	} else {
+		e.gateway.ResetAll()
+	}
+	if e.manager == nil {
+		return core.OutcomeContinue(), nil
+	}
+	for _, p := range e.manager.Plugins() {
+		out, err := p.OnBeforeCompact(ctx, cctx)
+		if err != nil || out.Kind != core.HookContinue {
+			return out, err
+		}
+	}
+	return core.OutcomeContinue(), nil
+}
+
+// OnAfterRun forwards to active plugins.
+func (e *GatewayExtension) OnAfterRun(ctx context.Context, rctx *core.RunEndCtx) (core.HookOutcome, error) {
+	if e.manager == nil {
+		return core.OutcomeContinue(), nil
+	}
+	for _, p := range e.manager.Plugins() {
+		out, err := p.OnAfterRun(ctx, rctx)
+		if err != nil || out.Kind != core.HookContinue {
+			return out, err
+		}
+	}
+	return core.OutcomeContinue(), nil
+}
+
+type gatewayListTool struct {
+	gw *Gateway
+}
+
+func (t *gatewayListTool) Spec() ai.ToolSpec {
+	return ai.ToolSpec{
+		Name:        GatewayToolListName,
+		Description: "Discover available VibeValley and Vivian plugin tools. Call with {} or {namespace} to browse names without schemas; call with {namespace, tool} or {namespace, tools:[...]} to inspect inputSchema(s) before invoking vv_call_tool.",
+		Parameters:  GatewayListToolsSchema,
+	}
+}
+func (t *gatewayListTool) IsMCP() bool      { return false }
+func (t *gatewayListTool) ReplaySafe() bool { return true }
+func (t *gatewayListTool) Execute(ctx context.Context, rawArgs json.RawMessage, tctx *core.ToolContext) core.ToolOutput {
+	var in ListToolsInput
+	if len(rawArgs) > 0 {
+		if err := json.Unmarshal(rawArgs, &in); err != nil {
+			return core.ToolOutputError("invalid vv_list_tools args: " + err.Error())
+		}
+	}
+	sessionKey := ""
+	if tctx != nil {
+		sessionKey = tctx.ConversationID
+	}
+	return t.gw.ListTools(ctx, sessionKey, in)
+}
+
+type gatewayCallTool struct {
+	gw *Gateway
+}
+
+func (t *gatewayCallTool) Spec() ai.ToolSpec {
+	return ai.ToolSpec{
+		Name:        GatewayToolCallName,
+		Description: "Invoke a tool discovered via vv_list_tools. You must inspect the target tool's schema with vv_list_tools({namespace, tool}) before calling vv_call_tool.",
+		Parameters:  GatewayCallToolSchema,
+	}
+}
+func (t *gatewayCallTool) IsMCP() bool      { return false }
+func (t *gatewayCallTool) ReplaySafe() bool { return false }
+func (t *gatewayCallTool) Execute(ctx context.Context, rawArgs json.RawMessage, tctx *core.ToolContext) core.ToolOutput {
+	var in CallToolInput
+	if err := json.Unmarshal(rawArgs, &in); err != nil {
+		return core.ToolOutputError("invalid vv_call_tool args: " + err.Error())
+	}
+	sessionKey := ""
+	if tctx != nil {
+		sessionKey = tctx.ConversationID
+	}
+	return t.gw.CallTool(ctx, sessionKey, in, tctx)
+}

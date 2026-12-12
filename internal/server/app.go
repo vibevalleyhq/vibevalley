@@ -354,7 +354,14 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		SyncSlices:  store.SyncSlices,
 	})
 
-	pluginMgr := vivianplugin.NewManager(nil, []string{filepath.Join(cfg.Home, "plugins")}, vivianplugin.HostConfig{})
+	pluginDirs := []string{filepath.Join(cfg.Home, "plugins")}
+	if wr := filepath.Clean(cfg.WorkRoot); wr != "" && wr != "." {
+		wsPlugins := filepath.Join(wr, ".vibevalley", "plugins")
+		if wsPlugins != pluginDirs[0] {
+			pluginDirs = append(pluginDirs, wsPlugins)
+		}
+	}
+	pluginMgr := vivianplugin.NewManager(nil, pluginDirs, vivianplugin.HostConfig{WorkspaceRoot: cfg.WorkRoot})
 	pluginMgr.Reload(ctx)
 	gatewayExt := vivianplugin.NewGatewayExtension(pluginMgr)
 	mcpEP := &atomic.Pointer[mcpEndpoint]{}

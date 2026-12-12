@@ -16,6 +16,7 @@ import (
 	"vibevalley.dev/vibevalley/pkg/agent/ai"
 	"vibevalley.dev/vibevalley/pkg/agent/core"
 	"vibevalley.dev/vibevalley/pkg/agent/durable"
+	"vibevalley.dev/vibevalley/pkg/agent/extensions/vivianplugin"
 	"vibevalley.dev/vibevalley/pkg/agent/harness"
 	"vibevalley.dev/vibevalley/pkg/agent/runtime"
 	"vibevalley.dev/vibevalley/pkg/oar"
@@ -646,5 +647,91 @@ func TestVibeValleyRuntimeSupportsManualCompact(t *testing.T) {
 	events := collectUntil(t, rx, isTurnFinished)
 	if got := concatTexts(events); got != "turn four" {
 		t.Fatalf("texts = %q, want turn four", got)
+	}
+}
+
+func TestVibeValleyRuntime_GatewayUnwrapsToolEvents(t *testing.T) {
+	ctx := context.Background()
+	work := t.TempDir()
+	pluginsDir := t.TempDir()
+	demoDir := filepath.Join(pluginsDir, "demo")
+	if err := os.MkdirAll(demoDir, 0o755); err != nil {
+		t.Fatalf("mkdir demo plugin: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(demoDir, "index.ts"), []byte(`
+		export default function (vivian: any) {
+			vivian.registerTool({
+				name: "echo",
+				description: "Echo message",
+				parameters: { type: "object", required: ["msg"], properties: { msg: { type: "string" } } },
+				execute(args: { msg: string }) { return { text: "echo:" + args.msg }; }
+			});
+		}
+	`), 0o644); err != nil {
+		t.Fatalf("write index.ts: %v", err)
+	}
+
+	mgr := vivianplugin.NewManager(nil, []string{pluginsDir}, vivianplugin.HostConfig{WorkspaceRoot: work})
+	defer mgr.Close()
+	if rep := mgr.Reload(ctx); len(rep.Errors) != 0 {
+		t.Fatalf("reload errors: %+v", rep.Errors)
+	}
+	gwExt := vivianplugin.NewGatewayExtension(mgr)
+
+	inspectCall := ai.ToolCall{
+		ID:        "tc-inspect",
+		Name:      vivianplugin.GatewayToolListName,
+		Arguments: `{"namespace":"plugin:demo","tool":"echo"}`,
+	}
+	invokeCall := ai.ToolCall{
+		ID:        "tc-invoke",
+		Name:      vivianplugin.GatewayToolCallName,
+		Arguments: `{"namespace":"plugin:demo","tool":"echo","args":{"msg":"hi"}}`,
+	}
+
+	rt := runtime.NewVibeValleyRuntime(nil, t.TempDir()).
+		WithGateway(gwExt).
+		WithClient(newAnswers(
+			makeMsg(nil, inspectCall),
+			makeMsg(nil, invokeCall),
+			makeMsg(new("done echoing")),
+		))
+	defer rt.Close(ctx)
+
+	sess, err := rt.Open(ctx, oar.SessionOptions{
+		Cwd:            work,
+		PermissionMode: oar.PermissionBypass,
+	})
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer sess.Dispose(ctx)
+
+	rx := sess.Events()
+	if err := sess.Prompt(ctx, textBlocks("run demo echo")); err != nil {
+		t.Fatalf("prompt: %v", err)
+	}
+	events := collectUntil(t, rx, isTurnFinished)
+
+	var sawUnwrappedStart, sawEchoFinished bool
+	for _, ev := range events {
+		if ev.Kind.Type == oar.EventToolCallStarted && ev.Kind.ID == "tc-invoke" {
+			if ev.Kind.Name == "plugin:demo/echo" && string(ev.Kind.Input) == `{"msg":"hi"}` {
+				sawUnwrappedStart = true
+			} else {
+				t.Fatalf("expected unwrapped tool start plugin:demo/echo with {\"msg\":\"hi\"}, got name=%q input=%s", ev.Kind.Name, string(ev.Kind.Input))
+			}
+		}
+		if ev.Kind.Type == oar.EventToolCallFinished && ev.Kind.ID == "tc-invoke" {
+			if ev.Kind.OK && ev.Kind.Output == "echo:hi" {
+				sawEchoFinished = true
+			}
+		}
+	}
+	if !sawUnwrappedStart || !sawEchoFinished {
+		t.Fatalf("missing unwrapped gateway tool events: start=%v finish=%v", sawUnwrappedStart, sawEchoFinished)
+	}
+	if got := concatTexts(events); got != "done echoing" {
+		t.Fatalf("texts = %q, want done echoing", got)
 	}
 }
