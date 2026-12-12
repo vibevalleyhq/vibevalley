@@ -49,6 +49,11 @@ func (s *OutboxService) RecoverProcessing(ctx context.Context, nowMs int64) (int
 	return n, wrapErr("outbox.recover_processing", err)
 }
 
+func (s *OutboxService) RecoverProcessingByTopic(ctx context.Context, topic string, nowMs int64) (int64, error) {
+	n, err := s.db.outbox.RecoverProcessingByTopic(ctx, topic, nowMs)
+	return n, wrapErr("outbox.recover_processing_by_topic", err)
+}
+
 func (s *OutboxService) ReclaimExpiredLeases(ctx context.Context, nowMs int64) (int64, error) {
 	n, err := s.db.outbox.ReclaimExpiredLeases(ctx, nowMs)
 	return n, wrapErr("outbox.reclaim_expired_leases", err)
@@ -58,6 +63,12 @@ func (s *OutboxService) ClaimPending(ctx context.Context, nowMs int64, limit int
 	lease := DefaultOutboxLeaseMs
 	items, err := s.db.outbox.ClaimWithLease(ctx, nowMs, limit, &lease)
 	return items, wrapErr("outbox.claim_pending", err)
+}
+
+func (s *OutboxService) ClaimPendingByTopic(ctx context.Context, topic string, nowMs int64, limit int) ([]OutboxItem, error) {
+	lease := DefaultOutboxLeaseMs
+	items, err := s.db.outbox.ClaimWithLeaseByTopic(ctx, topic, nowMs, limit, &lease)
+	return items, wrapErr("outbox.claim_pending_by_topic", err)
 }
 
 func (s *OutboxService) NextPendingAt(ctx context.Context) (*int64, error) {

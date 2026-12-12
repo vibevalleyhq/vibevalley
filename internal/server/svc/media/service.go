@@ -13,10 +13,12 @@ import (
 	"mime"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/env"
+	domainmedia "vibevalley.dev/vibevalley/internal/media"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
@@ -35,38 +37,122 @@ const (
 
 // Deps declares the explicit, immutable dependencies of the Media service.
 type Deps struct {
-	MediaRepo   *store.MediaService
-	StorageRepo *store.StorageService
-	Storage     storage.Backend
-	Clock       kitcore.Clock
-	Home        string
-	SyncSlices  feed.SyncFunc
+	MediaRepo           *store.MediaService
+	StorageRepo         *store.StorageService
+	Storage             storage.Backend
+	Clock               kitcore.Clock
+	Home                string
+	WorkRoot            string
+	SyncSlices          feed.SyncFunc
+	SceneAccount        func(protocol.ProviderScene) (*protocol.SceneAccount, bool)
+	ConnectionAccount   func(connection, model string) (*protocol.SceneAccount, bool)
+	ResolveChannelAgent func(ctx context.Context, channelID string) string
+	HTTPFetcher         domainmedia.Fetcher
+	DownloadFetcher     domainmedia.Fetcher
+	EnabledKinds        []string
 }
 
 // Service owns CAS attachments, media inputs, SQL-backed async media jobs, and media library items.
 type Service struct {
-	mediaRepo   *store.MediaService
-	storageRepo *store.StorageService
-	storage     storage.Backend
-	clock       kitcore.Clock
-	home        string
-	syncSlices  feed.SyncFunc
+	mediaRepo           *store.MediaService
+	storageRepo         *store.StorageService
+	storage             storage.Backend
+	clock               kitcore.Clock
+	home                string
+	workRoot            string
+	syncSlices          feed.SyncFunc
+	sceneAccount        func(protocol.ProviderScene) (*protocol.SceneAccount, bool)
+	connectionAccount   func(connection, model string) (*protocol.SceneAccount, bool)
+	resolveChannelAgent func(ctx context.Context, channelID string) string
+	httpFetcher         domainmedia.Fetcher
+	downloadFetcher     domainmedia.Fetcher
+	enabledKinds        []string
+	engine              *domainmedia.Media
 }
 
-// New creates a pure in-memory Media Service handle with zero startup I/O.
-func New(deps Deps) *Service {
+// Open boots the Media Service, marks interrupted uploading media inputs failed,
+// and opens the underlying domainmedia.Media job engine with restart recovery.
+func Open(ctx context.Context, deps Deps) (*Service, error) {
 	clk := deps.Clock
 	if clk == nil {
 		clk = kitcore.SystemClock{}
 	}
-	return &Service{
-		mediaRepo:   deps.MediaRepo,
-		storageRepo: deps.StorageRepo,
-		storage:     deps.Storage,
-		clock:       clk,
-		home:        deps.Home,
-		syncSlices:  deps.SyncSlices,
+	httpFetch := deps.HTTPFetcher
+	if httpFetch == nil {
+		httpFetch = defaultHTTPFetcher()
 	}
+	dlFetch := deps.DownloadFetcher
+	if dlFetch == nil {
+		dlFetch = defaultDownloadFetcher()
+	}
+	kinds := slices.Clone(deps.EnabledKinds)
+	if len(kinds) == 0 {
+		kinds = []string{"image"}
+	}
+	if deps.StorageRepo != nil {
+		_, _ = deps.StorageRepo.FailUploadingMediaInputs(ctx)
+	}
+	svc := &Service{
+		mediaRepo:           deps.MediaRepo,
+		storageRepo:         deps.StorageRepo,
+		storage:             deps.Storage,
+		clock:               clk,
+		home:                deps.Home,
+		workRoot:            deps.WorkRoot,
+		syncSlices:          deps.SyncSlices,
+		sceneAccount:        deps.SceneAccount,
+		connectionAccount:   deps.ConnectionAccount,
+		resolveChannelAgent: deps.ResolveChannelAgent,
+		httpFetcher:         httpFetch,
+		downloadFetcher:     dlFetch,
+		enabledKinds:        kinds,
+	}
+	if deps.MediaRepo != nil {
+		eng, err := domainmedia.OpenWithHostAndKinds(ctx, svc, kinds)
+		if err != nil {
+			return nil, err
+		}
+		svc.engine = eng
+	}
+	return svc, nil
+}
+
+// New opens a Media Service with context.Background() for unit test convenience.
+func New(deps Deps) *Service {
+	svc, err := Open(context.Background(), deps)
+	if err != nil {
+		panic(err)
+	}
+	return svc
+}
+
+// Close stops background media workers and sweeper tasks.
+func (m *Service) Close() {
+	if m != nil && m.engine != nil {
+		m.engine.Close()
+	}
+}
+
+// SpeechStreams returns the SpeechStreams port backed by the active Media engine.
+func (m *Service) SpeechStreams() domainmedia.SpeechStreams {
+	if m == nil {
+		return nil
+	}
+	return m.engine
+}
+
+// SubscribeAnnouncements subscribes to orchestrator image ready announcements.
+func (m *Service) SubscribeAnnouncements() (<-chan domainmedia.MediaAnnouncement, func()) {
+	if m == nil || m.engine == nil {
+		ch := make(chan domainmedia.MediaAnnouncement)
+		close(ch)
+		return ch, func() {}
+	}
+	return m.engine.SubscribeAnnouncements()
+}
+
+func (m *Service) engineHandles(kind string) bool {
+	return m != nil && m.engine != nil && slices.Contains(m.enabledKinds, kind)
 }
 
 func (m *Service) nowMS() int64 {

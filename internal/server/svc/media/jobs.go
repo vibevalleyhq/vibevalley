@@ -268,33 +268,17 @@ func (m *Service) AudioCleanup(ctx context.Context, id string) (protocol.MediaAu
 	return *job.Audio, nil
 }
 
-// ImageCreate queues an image generation job.
+// ImageCreate admits and executes an image generation job through the single Media job engine.
 func (m *Service) ImageCreate(ctx context.Context, req protocol.MediaImageRequest) (protocol.MediaImageJob, *protocol.ApiError) {
-	if strings.TrimSpace(req.Prompt) == "" {
-		return protocol.MediaImageJob{}, protocol.NewApiError(protocol.BizCodeMediaRefused, "image prompt is required")
-	}
-	if strings.TrimSpace(req.Id) == "" {
+	return m.ImageCreateWithSource(ctx, req, protocol.MediaSourceUser())
+}
+
+// ImageCreateWithSource admits and executes an image generation job for a user or orchestrator source.
+func (m *Service) ImageCreateWithSource(ctx context.Context, req protocol.MediaImageRequest, source protocol.MediaSource) (protocol.MediaImageJob, *protocol.ApiError) {
+	if req.Id == "" {
 		req.Id = kitcore.PrefixedID("mjob")
 	}
-	now := m.nowMS()
-	job := protocol.MediaImageJob{
-		Kind:       protocol.MediaImageJobKindImage,
-		Id:         req.Id,
-		Prompt:     req.Prompt,
-		Model:      "moss-image",
-		Connection: "default",
-		Revision:   1,
-		Source:     protocol.MediaSourceUser(),
-		Phase:      protocol.MediaPhaseQueued,
-		PhaseText:  "queued",
-		CanCancel:  true,
-		CreatedAt:  now,
-		UpdatedAt:  now,
-	}
-	if err := m.saveJob(ctx, protocol.NewMediaJobImage(job)); err != nil {
-		return protocol.MediaImageJob{}, err
-	}
-	return job, nil
+	return m.engine.Image(ctx, req, source)
 }
 
 // UnderstandingCreate queues a multimodal understanding job.
@@ -469,22 +453,37 @@ func (m *Service) SpeechResume(ctx context.Context, id string) (protocol.MediaSp
 
 // JobGet returns a single media job by id.
 func (m *Service) JobGet(ctx context.Context, id string) (protocol.MediaJob, *protocol.ApiError) {
+	row, err := m.mediaRepo.FindJob(ctx, id)
+	if err != nil {
+		return protocol.MediaJob{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	if row == nil {
+		return protocol.MediaJob{}, protocol.NewApiError(protocol.BizCodeMediaNotFound, "media job not found")
+	}
+	if m.engineHandles(row.Kind) {
+		return m.engine.Get(ctx, id)
+	}
 	return m.loadJob(ctx, id)
 }
 
 // JobCancel cancels an in-flight media job.
 func (m *Service) JobCancel(ctx context.Context, id string) (protocol.MediaJob, *protocol.ApiError) {
+	row, err := m.mediaRepo.FindJob(ctx, id)
+	if err != nil {
+		return protocol.MediaJob{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	if row == nil {
+		return protocol.MediaJob{}, protocol.NewApiError(protocol.BizCodeMediaNotFound, "media job not found")
+	}
+	if m.engineHandles(row.Kind) {
+		return m.engine.Cancel(ctx, id)
+	}
 	job, apiErr := m.loadJob(ctx, id)
 	if apiErr != nil {
 		return protocol.MediaJob{}, apiErr
 	}
 	now := m.nowMS()
 	switch {
-	case job.Image != nil:
-		job.Image.Phase = protocol.MediaPhaseCanceled
-		job.Image.PhaseText = "canceled"
-		job.Image.CanCancel = false
-		job.Image.UpdatedAt = now
 	case job.Understanding != nil:
 		job.Understanding.Phase = protocol.MediaUnderstandingPhaseCanceled
 		job.Understanding.PhaseText = "canceled"
@@ -510,8 +509,15 @@ func (m *Service) JobCancel(ctx context.Context, id string) (protocol.MediaJob, 
 
 // JobPreviewRelease previews releasing a media job's temporary buffers.
 func (m *Service) JobPreviewRelease(ctx context.Context, id string) (protocol.Preview, *protocol.ApiError) {
-	if _, apiErr := m.loadJob(ctx, id); apiErr != nil {
-		return protocol.Preview{}, apiErr
+	row, err := m.mediaRepo.FindJob(ctx, id)
+	if err != nil {
+		return protocol.Preview{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	if row == nil {
+		return protocol.Preview{}, protocol.NewApiError(protocol.BizCodeMediaNotFound, "media job not found")
+	}
+	if m.engineHandles(row.Kind) {
+		return m.engine.PreviewRelease(ctx, id)
 	}
 	return protocol.Preview{
 		Does: []string{fmt.Sprintf("Release pinned media inputs and temporary state for job %s", id)},
@@ -520,6 +526,16 @@ func (m *Service) JobPreviewRelease(ctx context.Context, id string) (protocol.Pr
 
 // JobRelease releases pinned inputs and marks CanRelease=false on a media job.
 func (m *Service) JobRelease(ctx context.Context, id string) (protocol.MediaJob, *protocol.ApiError) {
+	row, err := m.mediaRepo.FindJob(ctx, id)
+	if err != nil {
+		return protocol.MediaJob{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	if row == nil {
+		return protocol.MediaJob{}, protocol.NewApiError(protocol.BizCodeMediaNotFound, "media job not found")
+	}
+	if m.engineHandles(row.Kind) {
+		return m.engine.Release(ctx, id)
+	}
 	job, apiErr := m.loadJob(ctx, id)
 	if apiErr != nil {
 		return protocol.MediaJob{}, apiErr
@@ -542,16 +558,22 @@ func (m *Service) JobRelease(ctx context.Context, id string) (protocol.MediaJob,
 
 // JobDownload retries downloading a media job's output artifact.
 func (m *Service) JobDownload(ctx context.Context, id string) (protocol.MediaJob, *protocol.ApiError) {
+	row, err := m.mediaRepo.FindJob(ctx, id)
+	if err != nil {
+		return protocol.MediaJob{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	if row == nil {
+		return protocol.MediaJob{}, protocol.NewApiError(protocol.BizCodeMediaNotFound, "media job not found")
+	}
+	if m.engineHandles(row.Kind) {
+		return m.engine.RetryDownload(ctx, id)
+	}
 	job, apiErr := m.loadJob(ctx, id)
 	if apiErr != nil {
 		return protocol.MediaJob{}, apiErr
 	}
 	now := m.nowMS()
 	switch {
-	case job.Image != nil:
-		job.Image.Phase = protocol.MediaPhaseDownloading
-		job.Image.PhaseText = "downloading"
-		job.Image.UpdatedAt = now
 	case job.Speech != nil:
 		job.Speech.Phase = protocol.MediaPhaseDownloading
 		job.Speech.PhaseText = "downloading"
@@ -573,8 +595,28 @@ func (m *Service) JobList(ctx context.Context) []protocol.MediaJob {
 	if err != nil {
 		return []protocol.MediaJob{}
 	}
+	var engMap map[string]protocol.MediaJob
+	if m.engine != nil {
+		if engJobs, apiErr := m.engine.List(ctx); apiErr == nil {
+			engMap = make(map[string]protocol.MediaJob, len(engJobs))
+			for _, ej := range engJobs {
+				id, _, _, _, _ := mediaJobMeta(ej)
+				if id != "" {
+					engMap[id] = ej
+				}
+			}
+		}
+	}
 	out := make([]protocol.MediaJob, 0, len(rows))
 	for _, r := range rows {
+		if m.engineHandles(r.Kind) {
+			if ej, ok := engMap[r.ID]; ok {
+				out = append(out, ej)
+			} else if ej, apiErr := m.engine.Get(ctx, r.ID); apiErr == nil {
+				out = append(out, ej)
+			}
+			continue
+		}
 		var job protocol.MediaJob
 		if json.Unmarshal([]byte(r.Data), &job) == nil {
 			out = append(out, job)

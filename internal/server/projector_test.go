@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	domainmedia "vibevalley.dev/vibevalley/internal/media"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 )
@@ -340,11 +341,25 @@ func TestProjectorProductionProjectionContractsAndSSEOnce(t *testing.T) {
 			t.Fatalf("save media job %s: %v", id, sErr)
 		}
 	}
-	persistMediaJob("mjob-s0-img-q", protocol.NewMediaJobImage(protocol.MediaImageJob{
-		Kind: protocol.MediaImageJobKindImage, Id: "mjob-s0-img-q", Prompt: "p1", Model: "moss-image",
-		Connection: "default", Revision: 1, Source: protocol.MediaSourceUser(),
-		Phase: protocol.MediaPhaseQueued, PhaseText: "queued", CreatedAt: 100, UpdatedAt: 100,
-	}), "image", string(protocol.MediaPhaseQueued), 100)
+	persistMediaRecord := func(id string, rec domainmedia.Record, kind string, createdAt int64) {
+		raw, mErr := json.Marshal(rec)
+		if mErr != nil {
+			t.Fatalf("marshal media record %s: %v", id, mErr)
+		}
+		if sErr := app.SQL().Media.SaveJob(ctx, storeMediaJobRow(id, kind, string(rec.Phase), string(raw), createdAt)); sErr != nil {
+			t.Fatalf("save media record %s: %v", id, sErr)
+		}
+	}
+	persistMediaRecord("mjob-s0-img-q", domainmedia.Record{
+		Ask: domainmedia.Ask{
+			Kind: "image",
+			Image: &protocol.MediaImageRequest{
+				Id: "mjob-s0-img-q", Prompt: "p1", Format: protocol.MediaImageFormatText, Width: 1024, Height: 1024,
+			},
+		},
+		Source: protocol.MediaSourceUser(), Model: "moss-image", Connection: "moss", Revision: 1, Fingerprint: "fp",
+		Phase: domainmedia.PhaseQueued, CreatedAt: 100, UpdatedAt: 100,
+	}, "image", 100)
 	persistMediaJob("mjob-s0-und-auth", protocol.NewMediaJobUnderstanding(protocol.MediaUnderstandingJob{
 		Kind: protocol.MediaUnderstandingJobKindUnderstanding, Id: "mjob-s0-und-auth", Prompt: "u1",
 		Inputs: []protocol.MediaInputReference{}, Model: "moss-understanding", Connection: "default", Revision: 1,
@@ -357,11 +372,16 @@ func TestProjectorProductionProjectionContractsAndSSEOnce(t *testing.T) {
 		Source: protocol.MediaSourceUser(), Phase: protocol.MediaUnderstandingPhaseUploading, PhaseText: "uploading",
 		Cleanup: protocol.MediaCleanupPending, CleanupText: "pending", CreatedAt: 300, UpdatedAt: 300,
 	}), "understanding", string(protocol.MediaUnderstandingPhaseUploading), 300)
-	persistMediaJob("mjob-s0-img-can", protocol.NewMediaJobImage(protocol.MediaImageJob{
-		Kind: protocol.MediaImageJobKindImage, Id: "mjob-s0-img-can", Prompt: "p2", Model: "moss-image",
-		Connection: "default", Revision: 1, Source: protocol.MediaSourceUser(),
-		Phase: protocol.MediaPhaseCanceled, PhaseText: "canceled", CreatedAt: 400, UpdatedAt: 400,
-	}), "image", string(protocol.MediaPhaseCanceled), 400)
+	persistMediaRecord("mjob-s0-img-can", domainmedia.Record{
+		Ask: domainmedia.Ask{
+			Kind: "image",
+			Image: &protocol.MediaImageRequest{
+				Id: "mjob-s0-img-can", Prompt: "p2", Format: protocol.MediaImageFormatText, Width: 1024, Height: 1024,
+			},
+		},
+		Source: protocol.MediaSourceUser(), Model: "moss-image", Connection: "moss", Revision: 1, Fingerprint: "fp",
+		Phase: domainmedia.PhaseCanceled, CreatedAt: 400, UpdatedAt: 400,
+	}, "image", 400)
 
 	app.router.d.projector.Flush(ctx, protocol.SliceMaskOps)
 	opsSnap := app.Feed().Ops().Load()

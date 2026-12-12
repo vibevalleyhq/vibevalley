@@ -389,7 +389,9 @@ func (r *Router) registerEndpoints() {
 	bindInOutErr(r, protocol.EndpointMediaInputPreviewDelete, func(ctx context.Context, req protocol.MediaJobRequest) (protocol.Preview, *protocol.ApiError) {
 		return r.d.media.InputPreviewDelete(ctx, req.Id)
 	})
-	bindInOutErr(r, protocol.EndpointMediaImageCreate, r.d.media.ImageCreate)
+	bindCallerInOutErr(r, protocol.EndpointMediaImageCreate, func(ctx context.Context, caller gateway.CallerContext, req protocol.MediaImageRequest) (protocol.MediaImageJob, *protocol.ApiError) {
+		return r.d.media.ImageCreateWithSource(ctx, req, r.mediaSourceFromCaller(ctx, caller))
+	})
 	bindInOutErr(r, protocol.EndpointMediaUnderstandingCreate, r.d.media.UnderstandingCreate)
 	bindInOutErr(r, protocol.EndpointMediaUnderstandingAuthorize, r.d.media.UnderstandingAuthorize)
 	bindInOutErr(r, protocol.EndpointMediaUnderstandingStart, func(ctx context.Context, req protocol.MediaJobRequest) (protocol.MediaUnderstandingJob, *protocol.ApiError) {

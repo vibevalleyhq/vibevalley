@@ -2,16 +2,19 @@ package server
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/env"
+	domainmedia "vibevalley.dev/vibevalley/internal/media"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
@@ -50,7 +53,15 @@ type TestOverrides struct {
 	ConnectorOptions *svcconnector.ConnectorOptions
 	Browser          *browser.Engine
 	Computer         *computer.Engine
+	MediaHTTP        domainmedia.Fetcher
+	MediaDownload    domainmedia.Fetcher
 	SkipHomeLock     bool
+}
+
+func offlineFakeMediaFetcher() domainmedia.Fetcher {
+	return domainmedia.FetchFunc(func(_ context.Context, _ domainmedia.HTTPRequest) (*domainmedia.HTTPResponse, error) {
+		return nil, errors.New("offline fake-mode media fetcher: external provider calls disabled")
+	})
 }
 
 type mcpEndpoint struct {
@@ -150,6 +161,9 @@ func (a *App) Close(ctx context.Context) error {
 		}
 		if a.router != nil && a.router.d.connector != nil {
 			a.router.d.connector.Close()
+		}
+		if a.router != nil && a.router.d.media != nil {
+			a.router.d.media.Close()
 		}
 		if a.plugins != nil {
 			a.plugins.Close()
@@ -303,6 +317,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	channelSvc := svcchannel.Open(ctx, svcchannel.Deps{
 		ChannelRepo:   sqlSvc.Channel,
 		UserRepo:      sqlSvc.User,
+		StorageRepo:   sqlSvc.Storage,
 		BeginTx:       sqlSvc.BeginTx,
 		Clock:         clock,
 		ResolveHandle: userSvc.ResolveHandle,
@@ -368,14 +383,46 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 			_, _ = issueSvc.SetBodyNote(c, issueID, noteID)
 		},
 	})
-	mediaSvc := svcmedia.New(svcmedia.Deps{
-		MediaRepo:   sqlSvc.Media,
-		StorageRepo: sqlSvc.Storage,
-		Storage:     backend,
-		Clock:       clock,
-		Home:        cfg.Home,
-		SyncSlices:  store.SyncSlices,
+	mediaHTTP := overrides.MediaHTTP
+	if mediaHTTP == nil && cfg.FakeMode {
+		mediaHTTP = offlineFakeMediaFetcher()
+	}
+	mediaDownload := overrides.MediaDownload
+	if mediaDownload == nil && cfg.FakeMode {
+		mediaDownload = offlineFakeMediaFetcher()
+	}
+	mediaSvc, err := svcmedia.Open(ctx, svcmedia.Deps{
+		MediaRepo:         sqlSvc.Media,
+		StorageRepo:       sqlSvc.Storage,
+		Storage:           backend,
+		Clock:             clock,
+		Home:              cfg.Home,
+		WorkRoot:          cfg.WorkRoot,
+		SyncSlices:        store.SyncSlices,
+		SceneAccount:      providerSvc.SceneAccount,
+		ConnectionAccount: providerSvc.ConnectionAccount,
+		ResolveChannelAgent: func(c context.Context, channelID string) string {
+			row, rerr := channelSvc.GetChannelRow(c, channelID)
+			if rerr == nil && row != nil && row.Orchestrator != nil {
+				if ag := strings.TrimSpace(*row.Orchestrator); ag != "" {
+					return ag
+				}
+			}
+			return protocol.DefaultOrchestrator
+		},
+		HTTPFetcher:     mediaHTTP,
+		DownloadFetcher: mediaDownload,
+		EnabledKinds:    []string{"image"},
 	})
+	if err != nil {
+		_ = tasks.Shutdown(2 * time.Second)
+		if closer, ok := backend.(io.Closer); ok {
+			_ = closer.Close()
+		}
+		_ = sqlSvc.Close()
+		releaseLock()
+		return nil, &StartError{Kind: StartErrorKindDatabase, Message: err.Error(), Cause: err}
+	}
 
 	mcpEP := &atomic.Pointer[mcpEndpoint]{}
 	artifactDir := filepath.Join(cfg.Home, "captures")

@@ -326,6 +326,14 @@ func (s *StorageService) ListSweepableMediaInputIDs(ctx context.Context, nowMs i
 	return ids, wrapErr("storage.list_sweepable_media_input_ids", err)
 }
 
+func (s *StorageService) PinMediaInput(ctx context.Context, inputID, holder string) error {
+	err := sqliteQ(s.db.writer()).StoragePinMediaInput(ctx, sqlitegen.StoragePinMediaInputParams{
+		InputID: inputID,
+		Holder:  holder,
+	})
+	return wrapErr("storage.pin_media_input", err)
+}
+
 func (s *StorageService) PinMediaInputInTx(ctx context.Context, tx *db.Tx, inputID, holder string) error {
 	var err error
 	err = sqliteQ(tx).StoragePinMediaInput(ctx, sqlitegen.StoragePinMediaInputParams{

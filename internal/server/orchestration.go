@@ -11,9 +11,16 @@ import (
 	"sync/atomic"
 	"time"
 
+	domainmedia "vibevalley.dev/vibevalley/internal/media"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/storage"
 	svcconnector "vibevalley.dev/vibevalley/internal/server/svc/connector"
+)
+
+const (
+	mediaAnnouncementOutboxTopic       = "media.announcement"
+	mediaAnnouncementRetryBackoffMS    = 5_000
+	mediaAnnouncementMaxOutboxAttempts = 5
 )
 
 const (
@@ -78,6 +85,30 @@ func StartOrchestration(
 	// 2. Voice fast-tool delegation runner across all 7 canonical fast tools.
 	o.voice.SetRunner(o)
 
+	// 3. Transactional media.announcement outbox relay into collaboration channels.
+	if store != nil && store.SQL != nil && store.SQL.Outbox != nil && o.media != nil && o.channel != nil {
+		_, _ = store.SQL.Outbox.RecoverProcessingByTopic(context.Background(), mediaAnnouncementOutboxTopic, store.NowMS())
+		o.drainMediaOutbox(context.Background())
+		if store.Tasks != nil {
+			annCh, unsubAnn := o.media.SubscribeAnnouncements()
+			store.Tasks.Go("orchestration.media-announcements", func(ctx context.Context) {
+				defer unsubAnn()
+				o.drainMediaOutbox(ctx)
+				for {
+					select {
+					case <-ctx.Done():
+						return
+					case _, open := <-annCh:
+						if !open {
+							return
+						}
+						o.drainMediaOutbox(ctx)
+					}
+				}
+			})
+		}
+	}
+
 	// 4. Debounced StateFeed projection flusher (coalesces MarkDirty bursts within 75ms).
 	if store != nil && store.Feed != nil && store.Tasks != nil {
 		store.Tasks.Go("orchestration.feed-flusher", func(ctx context.Context) {
@@ -134,10 +165,68 @@ func (o *Orchestration) tickOnce(ctx context.Context) {
 	if o.store.SQL != nil && o.store.SQL.Outbox != nil {
 		_, _ = o.store.SQL.Outbox.ReclaimExpiredLeases(ctx, now)
 	}
+	o.drainMediaOutbox(ctx)
 	last := o.lastPruneAtMS.Load()
 	if last == 0 || now-last >= maintenanceIntervalMS {
 		if o.lastPruneAtMS.CompareAndSwap(last, now) {
 			_ = o.RunMaintenance(ctx)
+		}
+	}
+}
+
+func (o *Orchestration) drainMediaOutbox(ctx context.Context) {
+	if o == nil || o.store == nil || o.store.SQL == nil || o.store.SQL.Outbox == nil || o.channel == nil {
+		return
+	}
+	for {
+		now := o.store.NowMS()
+		items, err := o.store.SQL.Outbox.ClaimPendingByTopic(ctx, mediaAnnouncementOutboxTopic, now, 32)
+		if err != nil || len(items) == 0 {
+			return
+		}
+		for _, item := range items {
+			var ann domainmedia.MediaAnnouncement
+			if uerr := json.Unmarshal([]byte(item.PayloadJSON), &ann); uerr != nil {
+				_ = o.store.SQL.Outbox.Fail(ctx, item.ID, "invalid media.announcement payload: "+uerr.Error())
+				continue
+			}
+			targetCh := strings.TrimSpace(ann.Channel)
+			if targetCh == "" {
+				targetCh = o.channel.DefaultChannelID(ctx)
+			}
+			sendKey := strings.TrimSpace(ann.SendKey)
+			if sendKey == "" {
+				sendKey = fmt.Sprintf("media-outbox:%d", item.ID)
+			}
+			attachments := ann.Attachments
+			sayReq := protocol.SayRequest{
+				Id:          targetCh,
+				Text:        ann.Text,
+				Attachments: &attachments,
+				SendKey:     &sendKey,
+			}
+			if agentID := strings.TrimSpace(ann.From); agentID != "" {
+				fromPID := protocol.ParticipantAgent(agentID)
+				sayReq.From = &fromPID
+				sayReq.Agent = &agentID
+			}
+			_, apiErr := o.channel.Send(ctx, sayReq)
+			if apiErr != nil && apiErr.BizCode == protocol.BizCodeChannelNotFound {
+				fallback := o.channel.DefaultChannelID(ctx)
+				if fallback != "" && fallback != targetCh {
+					sayReq.Id = fallback
+					_, apiErr = o.channel.Send(ctx, sayReq)
+				}
+			}
+			if apiErr != nil {
+				if item.Attempts >= mediaAnnouncementMaxOutboxAttempts {
+					_ = o.store.SQL.Outbox.Fail(ctx, item.ID, apiErr.Message)
+				} else {
+					_ = o.store.SQL.Outbox.Reschedule(ctx, item.ID, now+mediaAnnouncementRetryBackoffMS, apiErr.Message)
+				}
+				continue
+			}
+			_ = o.store.SQL.Outbox.Complete(ctx, item.ID)
 		}
 	}
 }

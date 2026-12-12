@@ -207,6 +207,52 @@ func (o *SqlOutbox) ClaimWithLease(ctx context.Context, nowMs int64, limit int, 
 	return items, nil
 }
 
+// ClaimWithLeaseByTopic atomically claims up to limit pending items for topic due at or before nowMs.
+func (o *SqlOutbox) ClaimWithLeaseByTopic(ctx context.Context, topic string, nowMs int64, limit int, leaseMs *int64) ([]OutboxItem, error) {
+	if limit <= 0 {
+		return nil, nil
+	}
+	var leaseDeadline Val
+	if leaseMs != nil {
+		d := max(*leaseMs, 0)
+		leaseDeadline = IntVal(nowMs + d)
+	} else {
+		leaseDeadline = NullVal()
+	}
+
+	b := o.Backend()
+	p1, p2, p3, p4 := b.IndexedPlaceholder(1), b.IndexedPlaceholder(2), b.IndexedPlaceholder(3), b.IndexedPlaceholder(4)
+	sqlStr := fmt.Sprintf(
+		`UPDATE "%s" SET status = '%s', attempts = attempts + 1, locked_until = %s `+
+			`WHERE id IN (`+
+			`SELECT id FROM "%s" WHERE status = '%s' AND topic = %s AND available_at <= %s `+
+			`ORDER BY available_at ASC, id ASC LIMIT %s`+
+			`) AND status = '%s' RETURNING %s`,
+		o.table, OutboxStatusProcessing, p4,
+		o.table, OutboxStatusPending, p1, p2,
+		p3,
+		OutboxStatusPending, outboxSelectCols,
+	)
+
+	rows, err := o.pool.Writer().QueryVal(ctx, sqlStr, TextVal(topic), IntVal(nowMs), IntVal(int64(limit)), leaseDeadline)
+	if err != nil {
+		return nil, &OutboxError{Msg: "claim outbox items by topic", Cause: err}
+	}
+	defer rows.Close()
+
+	items, err := scanOutboxRows(rows)
+	if err != nil {
+		return nil, err
+	}
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].AvailableAt != items[j].AvailableAt {
+			return items[i].AvailableAt < items[j].AvailableAt
+		}
+		return items[i].ID < items[j].ID
+	})
+	return items, nil
+}
+
 // RecoverProcessing resets all in-flight processing rows back to pending (boot crash recovery).
 func (o *SqlOutbox) RecoverProcessing(ctx context.Context, nowMs int64) (int64, error) {
 	p1 := o.Backend().IndexedPlaceholder(1)
@@ -217,6 +263,21 @@ func (o *SqlOutbox) RecoverProcessing(ctx context.Context, nowMs int64) (int64, 
 	res, err := o.pool.Writer().ExecVal(ctx, sqlStr, IntVal(nowMs))
 	if err != nil {
 		return 0, &OutboxError{Msg: "recover processing outbox items", Cause: err}
+	}
+	return res.RowsAffected()
+}
+
+// RecoverProcessingByTopic resets in-flight processing rows for topic back to pending on startup.
+func (o *SqlOutbox) RecoverProcessingByTopic(ctx context.Context, topic string, nowMs int64) (int64, error) {
+	b := o.Backend()
+	p1, p2 := b.IndexedPlaceholder(1), b.IndexedPlaceholder(2)
+	sqlStr := fmt.Sprintf(
+		`UPDATE "%s" SET status = '%s', available_at = %s, locked_until = NULL WHERE status = '%s' AND topic = %s`,
+		o.table, OutboxStatusPending, p1, OutboxStatusProcessing, p2,
+	)
+	res, err := o.pool.Writer().ExecVal(ctx, sqlStr, IntVal(nowMs), TextVal(topic))
+	if err != nil {
+		return 0, &OutboxError{Msg: "recover processing outbox items by topic", Cause: err}
 	}
 	return res.RowsAffected()
 }
