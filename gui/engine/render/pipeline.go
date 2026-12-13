@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/shader"
 	"vibevalley.dev/vibevalley/gui/engine/math3d"
 	"vibevalley.dev/vibevalley/gui/engine/mesh"
 )
@@ -37,11 +38,12 @@ type projectedFace struct {
 // depth-sorts back-to-front, and paints directly onto a mygo/ui.Painter.
 // Scratch buffers are reused across frames to keep GC pressure near zero.
 type Renderer struct {
-	queue    []projectedFace
-	lights   []PointLight
-	path     myui.Path
-	viewport myui.Rect
-	hasClip  bool
+	queue     []projectedFace
+	lights    []PointLight
+	path      myui.Path
+	instances shader.Instances
+	viewport  myui.Rect
+	hasClip   bool
 }
 
 // NewRenderer creates a reusable 3D Low-Poly renderer.
@@ -368,51 +370,58 @@ func (r *Renderer) Flush(p *myui.Painter) {
 		return 0
 	})
 
+	if p.Accelerated() {
+		r.drawInstances(p)
+		return
+	}
 	for i := range r.queue {
-		f := &r.queue[i]
-		cnt := int(f.Count)
-		r.path.Reset()
-		if f.Stroke {
-			// Slightly expand opaque polygon vertices outward from centroid (~0.32px) to seal
-			// subpixel AA seams in a single FillPath pass without a second CPU-rasterized StrokePath.
-			var mx, my float32
-			for k := range cnt {
-				mx += f.Pts[k].X
-				my += f.Pts[k].Y
+		r.drawPath(p, &r.queue[i])
+	}
+}
+
+func (r *Renderer) drawPath(p *myui.Painter, f *projectedFace) {
+	cnt := int(f.Count)
+	r.path.Reset()
+	if f.Stroke {
+		// Slightly expand opaque polygon vertices outward from centroid (~0.32px) to seal
+		// subpixel AA seams in a single FillPath pass without a second CPU-rasterized StrokePath.
+		var mx, my float32
+		for k := range cnt {
+			mx += f.Pts[k].X
+			my += f.Pts[k].Y
+		}
+		inv := 1.0 / float32(cnt)
+		mx *= inv
+		my *= inv
+		for k := range cnt {
+			dx := f.Pts[k].X - mx
+			dy := f.Pts[k].Y - my
+			adx, ady := dx, dy
+			if adx < 0 {
+				adx = -adx
 			}
-			inv := 1.0 / float32(cnt)
-			mx *= inv
-			my *= inv
-			for k := range cnt {
-				dx := f.Pts[k].X - mx
-				dy := f.Pts[k].Y - my
-				adx, ady := dx, dy
-				if adx < 0 {
-					adx = -adx
-				}
-				if ady < 0 {
-					ady = -ady
-				}
-				mag := adx + ady
-				px, py := f.Pts[k].X, f.Pts[k].Y
-				if mag > 1e-4 {
-					scale := float32(0.32) / mag
-					px += dx * scale
-					py += dy * scale
-				}
-				if k == 0 {
-					r.path.MoveTo(px, py)
-				} else {
-					r.path.LineTo(px, py)
-				}
+			if ady < 0 {
+				ady = -ady
 			}
-		} else {
-			r.path.MoveTo(f.Pts[0].X, f.Pts[0].Y)
-			for k := 1; k < cnt; k++ {
-				r.path.LineTo(f.Pts[k].X, f.Pts[k].Y)
+			mag := adx + ady
+			px, py := f.Pts[k].X, f.Pts[k].Y
+			if mag > 1e-4 {
+				scale := float32(0.32) / mag
+				px += dx * scale
+				py += dy * scale
+			}
+			if k == 0 {
+				r.path.MoveTo(px, py)
+			} else {
+				r.path.LineTo(px, py)
 			}
 		}
-		r.path.Close()
-		p.FillPath(&r.path, f.Color)
+	} else {
+		r.path.MoveTo(f.Pts[0].X, f.Pts[0].Y)
+		for k := 1; k < cnt; k++ {
+			r.path.LineTo(f.Pts[k].X, f.Pts[k].Y)
+		}
 	}
+	r.path.Close()
+	p.FillPath(&r.path, f.Color)
 }

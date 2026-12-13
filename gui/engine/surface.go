@@ -26,6 +26,7 @@ type Surface struct {
 
 	lastBounds myui.Rect
 	*courtyardMeshes
+	valley      *valleyMeshes
 	rotor       *mesh.Mesh
 	baseCanvas  *myui.Canvas
 	lastBaseKey surfaceBaseKey
@@ -108,6 +109,12 @@ func (s *Surface) PlotAnchor(plot Plot) myui.Point {
 func (s *Surface) syncCamera(bounds myui.Rect, world *World) {
 	s.Camera.FitViewport(bounds.W, bounds.H, float32(world.Size))
 	s.Camera.Target, s.Camera.Zoom = world.CamPreset.framing()
+	if s.valley != nil && world.CamPreset == CameraOverview {
+		s.Camera.Target = math3d.V3(6.5, 0, 6.5)
+		// Fit the three banks in a wide window, retaining the original yard
+		// as the central subject in narrow windows.
+		s.Camera.Zoom = min(bounds.W/36.8, bounds.H/22.5) / s.Camera.TileScale
+	}
 }
 
 func (s *Surface) viewportCenter(bounds myui.Rect) (float32, float32) {
@@ -124,34 +131,51 @@ func (s *Surface) Draw(p *myui.Painter, bounds myui.Rect, world *World) {
 	}
 	s.lastBounds = bounds
 	s.syncCamera(bounds, world)
+	mood := render.MoodFor(world.TimeOfDay.String())
+	p.Clip(bounds, 0, func() {
+		s.drawScene(p, bounds, world, mood)
 
+		// Keep line widths and text in logical units even on a cached frame.
+		ox, oy := s.viewportCenter(bounds)
+		world.Water.PaintRipples(p, s.Camera, ox, oy)
+		s.paintSelectedPlotHighlight(p, world, ox, oy)
+		if world.RainEnabled {
+			s.paintRain(p, world, ox, oy)
+		}
+		s.paintFloatingTags(p, world, ox, oy, mood)
+	})
+}
+
+func (s *Surface) drawScene(p *myui.Painter, bounds myui.Rect, world *World, mood render.Mood) {
 	// MyGo may repeat a paint in the same frame while growing its path mask
 	// atlas. A canvas recorded in the incomplete pass must be recorded again.
 	now := p.Now()
-	fullKey := computeFullKey(bounds, world)
+	scale := canvasScale(bounds, p.Scale())
+	fullKey := computeFullKey(myui.Rect{W: bounds.W * scale, H: bounds.H * scale}, world)
+	fullKey.base.scale = scale
+	fullKey.base.panX, fullKey.base.panY = s.Camera.PanX, s.Camera.PanY
 	if s.fullValid && s.fullDrawn != now && fullKey == s.lastFullKey && s.fullCanvas != nil {
 		p.Image(s.fullCanvas.Bitmap(), bounds, myui.FillBox)
 		return
 	}
 
-	mood := render.MoodFor(world.TimeOfDay.String())
 	if s.baseDrawn == now || !s.baseValid || fullKey.base != s.lastBaseKey || s.baseCanvas == nil {
 		s.drawBaseLayerToCanvas(p, fullKey.base, world, mood)
 		s.baseDrawn = now
 	}
 
-	// While rebuilding the base on a HiDPI display, record moving geometry at
-	// the same resolution. This bounds mask atlas use on camera or mood changes.
-	// A paused scene also reuses this canvas for subsequent identical repaints.
-	rebuilding := s.baseDrawn == now && p.Scale() > 1
-	static := s.lastFullKey.simTime == fullKey.simTime && s.lastFullKey.base == fullKey.base
+	// A paused world gets a full texture on the second identical frame.
+	// Animated worlds normally project directly into the window. During
+	// oversized rebuilds, apply the same pixel limit to the moving faces.
+	rebuilding := s.baseDrawn == now && p.Scale() > scale
+	static := s.baseDrawn != now && s.lastFullKey.simTime == fullKey.simTime && s.lastFullKey.base == fullKey.base
 	if rebuilding || static {
-		cv := s.ensureCanvas(&s.fullCanvas, fullKey.base.w, fullKey.base.h)
+		cv := ensureCanvas(p, &s.fullCanvas, fullKey.base.w, fullKey.base.h)
 		localBounds := myui.Rect{X: 0, Y: 0, W: float32(fullKey.base.w), H: float32(fullKey.base.h)}
 		ox, oy := s.viewportCenter(localBounds)
 		cv.Draw(p, func(cp *myui.Painter) {
 			cp.Image(s.baseCanvas.Bitmap(), localBounds, myui.FillBox)
-			s.drawDynamicLayers(cp, localBounds, world, ox, oy, mood)
+			s.pixelView(scale).drawDynamicLayers(cp, localBounds, world, ox, oy, mood)
 		})
 		s.lastFullKey = fullKey
 		s.fullDrawn = now
@@ -229,14 +253,6 @@ func (s *Surface) drawDynamicLayers(p *myui.Painter, bounds myui.Rect, world *Wo
 	s.Renderer.Flush(p)
 
 	s.paintLanternGlow(p, world, ox, oy, mood)
-
-	// Overlay effects: water ripples, selected plot outline, rain streaks, floating tags
-	world.Water.PaintRipples(p, s.Camera, ox, oy)
-	s.paintSelectedPlotHighlight(p, world, ox, oy)
-	if world.RainEnabled {
-		s.paintRain(p, world, ox, oy)
-	}
-	s.paintFloatingTags(p, world, ox, oy, mood)
 }
 
 func (p Plot) sways() bool { return p.Stage == StageGrowing || p.Stage == StageFlowering }

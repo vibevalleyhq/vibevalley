@@ -9,25 +9,29 @@ import (
 	"vibevalley.dev/vibevalley/gui/engine/render"
 )
 
+const (
+	maxCanvasSide   = 4096
+	maxCanvasPixels = 3840 * 2160
+)
+
 type surfaceBaseKey struct {
-	w, h    int
-	timeDay TimeOfDay
-	preset  CameraPreset
-	size    int
-	props   uint64
-	beds    uint64
+	w, h       int
+	scale      float32
+	panX, panY float32
+	timeDay    TimeOfDay
+	preset     CameraPreset
+	size       int
+	props      uint64
+	beds       uint64
 }
 
 type surfaceFullKey struct {
-	base         surfaceBaseKey
-	simTime      float32
-	selectedPlot int
-	rainEnabled  bool
-	plotCount    int
-	helperCount  int
-	decCount     int
-	tagCount     int
-	rippleCount  int
+	base        surfaceBaseKey
+	simTime     float32
+	plotCount   int
+	helperCount int
+	decCount    int
+	rippleCount int
 
 	helperDigest uint64
 	cropDigest   uint64
@@ -48,8 +52,9 @@ func mixString(h uint64, s string) uint64 {
 }
 
 func computeFullKey(bounds myui.Rect, world *World) surfaceFullKey {
-	w := max(1, int(bounds.W+0.5))
-	h := max(1, int(bounds.H+0.5))
+	// Enforce the texture budget after rounding fractional device pixels.
+	w := min(maxCanvasSide, max(1, int(bounds.W+0.5)))
+	h := min(maxCanvasSide, maxCanvasPixels/w, max(1, int(bounds.H+0.5)))
 	base := surfaceBaseKey{
 		w:       w,
 		h:       h,
@@ -93,51 +98,88 @@ func computeFullKey(bounds myui.Rect, world *World) surfaceFullKey {
 		ripples = len(world.Water.Ripples)
 	}
 	return surfaceFullKey{
-		base:         base,
-		simTime:      world.SimTime,
-		selectedPlot: world.SelectedPlot,
-		rainEnabled:  world.RainEnabled,
-		plotCount:    len(world.Plots),
-		helperCount:  len(world.Helpers),
-		decCount:     len(world.Decorations),
-		tagCount:     len(world.Tags),
-		rippleCount:  ripples,
+		base:        base,
+		simTime:     world.SimTime,
+		plotCount:   len(world.Plots),
+		helperCount: len(world.Helpers),
+		decCount:    len(world.Decorations),
+		rippleCount: ripples,
 
 		helperDigest: hd,
 		cropDigest:   crops,
 	}
 }
 
-func (s *Surface) ensureCanvas(slot **myui.Canvas, w, h int) *myui.Canvas {
+// Keep each RGBA texture within 4K and bound the work sent to MyGo's
+// shared 4096² path atlas. A Canvas painter always works in pixels, even
+// when the window painter uses Retina points.
+func canvasScale(bounds myui.Rect, deviceScale float32) float32 {
+	scale := min(deviceScale, 2, maxCanvasSide/max(bounds.W, bounds.H))
+	if pixels := bounds.W * bounds.H; pixels*scale*scale > maxCanvasPixels {
+		scale = float32(math.Sqrt(maxCanvasPixels / float64(pixels)))
+	}
+	return scale
+}
+
+// Project faces into actual canvas pixels before MyGo rasterizes path masks.
+// The window camera and pointer coordinates always stay in logical units.
+func (s *Surface) pixelView(scale float32) *Surface {
+	view, cam := *s, *s.Camera
+	cam.TileScale *= scale
+	cam.PanX *= scale
+	cam.PanY *= scale
+	view.Camera = &cam
+	return &view
+}
+
+func ensureCanvas(p *myui.Painter, slot **myui.Canvas, w, h int) *myui.Canvas {
 	if *slot != nil {
 		cw, ch := (*slot).Size()
 		if cw == w && ch == h {
 			return *slot
 		}
+		// When the path atlas fills, MyGo retains a CPU layer for as long
+		// as its canvas scene still references it. Clear the old scene on
+		// resize so the next draw can reuse that memory.
+		(*slot).Draw(p, func(*myui.Painter) {})
 	}
 	cv := myui.NewCanvas(w, h)
-	// Keep the small tile rims and muntins crisp when a display scales the canvas up.
-	cv.Bitmap().Pixelated()
 	*slot = cv
 	return cv
 }
 
 func (s *Surface) drawBaseLayerToCanvas(p *myui.Painter, key surfaceBaseKey, world *World, mood render.Mood) {
-	cv := s.ensureCanvas(&s.baseCanvas, key.w, key.h)
+	cv := ensureCanvas(p, &s.baseCanvas, key.w, key.h)
 	localBounds := myui.Rect{X: 0, Y: 0, W: float32(key.w), H: float32(key.h)}
 	ox, oy := s.viewportCenter(localBounds)
 	cv.Draw(p, func(cp *myui.Painter) {
-		render.PaintBackdrop(cp, localBounds, mood)
+		s := s.pixelView(key.scale)
+		if s.valley == nil {
+			render.PaintBackdrop(cp, localBounds, mood)
+		} else {
+			s.paintEstuary(cp, localBounds, ox, oy, mood)
+		}
 		s.Renderer.Reset()
 		s.Renderer.SetViewport(localBounds)
-		s.Renderer.Submit(s.islandBase, math3d.IdentityTransform(), render.LayerPlinth, s.Camera, ox, oy, mood)
+		if s.valley == nil {
+			s.Renderer.Submit(s.islandBase, math3d.IdentityTransform(), render.LayerPlinth, s.Camera, ox, oy, mood)
+		} else {
+			s.submitRiverbanks(ox, oy, mood)
+		}
 		s.submitCourtyardGround(world, ox, oy, mood)
 		s.registerLights(world)
 		s.Renderer.Submit(s.meadow, math3d.IdentityTransform(), render.LayerScene, s.Camera, ox, oy, mood)
 		s.Renderer.Submit(s.paving, math3d.IdentityTransform(), render.LayerScene, s.Camera, ox, oy, mood)
 		s.Renderer.Flush(cp)
 		s.paintLightPools(cp, world, ox, oy, mood)
-		s.paintShadows(cp, world, ox, oy)
+		// Shadows are deliberately soft. Record their masks at logical size
+		// on dense displays, reserving the full texture for mesh detail.
+		shadowScale := max(1, key.scale)
+		shadowView := s.pixelView(1 / shadowScale)
+		shadowTransform := myui.Matrix{A: shadowScale, D: shadowScale}
+		cp.Transform(shadowTransform, func() {
+			shadowView.paintShadows(cp, world, ox/shadowScale, oy/shadowScale)
+		})
 		s.Renderer.Reset()
 		s.Renderer.SetViewport(localBounds)
 		s.registerLights(world)
@@ -161,8 +203,13 @@ func (s *Surface) drawBaseLayerToCanvas(p *myui.Painter, key surfaceBaseKey, wor
 			}
 		}
 		var outline myui.Path
+		shadow := func(m *mesh.Mesh, tr math3d.Transform) {
+			cp.Transform(shadowTransform, func() {
+				shadowView.castShadow(cp, &outline, m, tr, ox/shadowScale, oy/shadowScale, mood)
+			})
+		}
 		place := func(m *mesh.Mesh, tr math3d.Transform) {
-			s.castShadow(cp, &outline, m, tr, ox, oy, mood)
+			shadow(m, tr)
 			s.Renderer.Submit(m, tr, render.LayerScene, s.Camera, ox, oy, mood)
 		}
 		for _, d := range world.Decorations {
@@ -171,7 +218,7 @@ func (s *Surface) drawBaseLayerToCanvas(p *myui.Painter, key surfaceBaseKey, wor
 			}
 			m, tr := s.Lib.Decoration(d.Asset), d.transform(0)
 			if d.inForeground(world) {
-				s.castShadow(cp, &outline, m, tr, ox, oy, mood)
+				shadow(m, tr)
 			} else {
 				place(m, tr)
 			}
