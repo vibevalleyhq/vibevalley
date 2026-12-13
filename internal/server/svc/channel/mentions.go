@@ -1,0 +1,46 @@
+package channel
+
+import (
+	"context"
+	"regexp"
+	"strings"
+
+	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/pkg/db"
+)
+
+// Match @handles in prose, excluding email addresses and sender namespaces such
+// as @agent:reviewer. Resolve handles before taking the database write lock.
+var userMention = regexp.MustCompile(`(?:^|[\s(（\[【，,：:、。！？])@([a-zA-Z0-9][a-zA-Z0-9._-]+)(:[^\s]+)?`)
+
+func (c *Service) mentionTargets(ctx context.Context, text string) ([]string, *protocol.ApiError) {
+	if c.resolveHandle == nil || !strings.Contains(text, "@") {
+		return nil, nil
+	}
+	seen := make(map[string]bool)
+	var targets []string
+	for _, m := range userMention.FindAllStringSubmatch(text, -1) {
+		handle := strings.ToLower(strings.TrimRight(m[1], "."))
+		if m[2] != "" || seen[handle] {
+			continue
+		}
+		seen[handle] = true
+		user, err := c.resolveHandle(ctx, handle)
+		if err != nil {
+			return nil, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+		}
+		if user != nil {
+			targets = append(targets, protocol.ParticipantUser(user.ID).String())
+		}
+	}
+	return targets, nil
+}
+
+func (c *Service) writeMentions(ctx context.Context, tx *db.Tx, id string, targets []string) error {
+	for _, target := range targets {
+		if err := c.chRepo.InsertMentionInTx(ctx, tx, id, target); err != nil {
+			return err
+		}
+	}
+	return nil
+}

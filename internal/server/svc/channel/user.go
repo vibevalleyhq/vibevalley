@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/actor"
 	"vibevalley.dev/vibevalley/internal/store"
@@ -103,18 +104,29 @@ func (c *Service) ListForActor(ctx context.Context, caller actor.Context) []prot
 	if err != nil {
 		return []protocol.Channel{}
 	}
-	policies, _ := c.userRepo.ChannelPolicies(ctx)
-	memberOf, _ := c.userRepo.ActiveChannelsForParticipant(ctx, participant)
+	policies, err := c.userRepo.ChannelPolicies(ctx)
+	if err != nil {
+		return []protocol.Channel{}
+	}
+	memberOf, err := c.userRepo.ActiveChannelsForParticipant(ctx, participant)
+	if err != nil {
+		return []protocol.Channel{}
+	}
 
 	rowByID := make(map[string]store.ChannelRow, len(rows))
 	for _, r := range rows {
 		rowByID[r.ID] = r.ChannelRow
 	}
 	isVisible := func(ch store.ChannelRow) bool {
-		if ch.Type == protocol.ChannelTypeThread && ch.ParentID != nil {
-			if p, ok := rowByID[*ch.ParentID]; ok {
-				ch = p
+		for depth := 0; ch.Type == protocol.ChannelTypeThread; depth++ {
+			if ch.ParentID == nil || depth >= len(rows) {
+				return false
 			}
+			parent, ok := rowByID[*ch.ParentID]
+			if !ok {
+				return false
+			}
+			ch = parent
 		}
 		if ch.Type == protocol.ChannelTypeDirect {
 			if !caller.IsTeam && caller.UserID == "self" && !strings.HasPrefix(ch.ID, "dm_u_") {
@@ -136,17 +148,46 @@ func (c *Service) ListForActor(ctx context.Context, caller actor.Context) []prot
 			continue
 		}
 		ch := rowToChannelWithRead(r.ChannelRow, r.ReadNumber)
+		ch.Last = r.Last
 		if pol, ok := policies[r.ID]; ok {
 			v := pol.Visibility
 			ch.Visibility = &v
 		}
-		if ch.Default {
-			out = append([]protocol.Channel{ch}, out...)
-		} else {
-			out = append(out, ch)
-		}
+		out = append(out, ch)
 	}
+	core.SortChannelsForSidebar(out)
 	return out
+}
+
+// ChatForActor applies the same access policy to mentions and the channel list.
+// A stored mention can outlive private channel membership.
+func (c *Service) ChatForActor(ctx context.Context, caller actor.Context) *protocol.Chat {
+	if c == nil {
+		return &protocol.Chat{}
+	}
+	// Check access after reading the messages, so membership revoked
+	// between the two reads cannot expose newly posted private content.
+	rows, err := c.chRepo.UserMentions(ctx, caller.ParticipantString())
+	chat := &protocol.Chat{Channels: c.ListForActor(ctx, caller)}
+	if err != nil || len(rows) == 0 {
+		return chat
+	}
+	visible := make(map[string]bool, len(chat.Channels))
+	for _, ch := range chat.Channels {
+		visible[ch.Id] = ch.Archived == nil
+	}
+	for _, placed := range rows {
+		if !visible[placed.Row.ChannelID] || !visible[placed.TopID] {
+			continue
+		}
+		msg := msgRowToChatMessage(placed.Row)
+		chat.UserMentions = append(chat.UserMentions, protocol.UserMention{
+			Message: msg,
+			Channel: msg.Channel,
+			Address: fmt.Sprintf("#%s/%d", msg.Channel, msg.Number),
+		})
+	}
+	return chat
 }
 
 // DirectCreate creates or returns a direct message channel with an agent or another team user.
@@ -268,7 +309,7 @@ func (c *Service) MemberAdd(ctx context.Context, req protocol.ChannelMemberReque
 	if _, err := tx.Commit(); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	c.notifySlices(ctx, protocol.SliceMaskCollab)
+	c.notifySlices(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox)
 	return nil
 }
 
@@ -293,6 +334,6 @@ func (c *Service) MemberRemove(ctx context.Context, req protocol.ChannelMemberRe
 	if _, err := c.userRepo.RemoveChannelMember(ctx, ch.ID, pid, c.nowMS()); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	c.notifySlices(ctx, protocol.SliceMaskCollab)
+	c.notifySlices(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox)
 	return nil
 }

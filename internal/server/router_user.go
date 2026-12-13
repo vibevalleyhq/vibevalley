@@ -37,7 +37,7 @@ func (f subFilterPayload) entityID() string {
 }
 
 func (r *Router) checkSubscribeAccess(ctx context.Context, id protocol.SubscriptionId, targetID string) *protocol.ApiError {
-	if id == protocol.SubscriptionChannelFollow && targetID != "" && r.d.channel != nil {
+	if (id == protocol.SubscriptionChannelFollow || id == protocol.SubscriptionChannelReports) && targetID != "" && r.d.channel != nil {
 		ch, err := r.d.store.SQL.Channel.GetChannel(ctx, targetID)
 		if err != nil {
 			return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
@@ -53,6 +53,37 @@ func (r *Router) checkSubscribeAccess(ctx context.Context, id protocol.Subscript
 		}
 	}
 	return nil
+}
+
+// The shared feed is the local owner's view. For a team subscriber only its
+// sequence is public; project current membership and read cursors on every wake.
+func (r *Router) channelSubscriptionPayload(ctx context.Context, caller gateway.CallerContext, targetID string) (int64, json.RawMessage, bool) {
+	base := r.d.store.Feed.Collab().Load()
+	if base == nil {
+		return 0, nil, false
+	}
+	slice := base.Data
+	if caller.Principal.Kind == gateway.PrincipalTeamUser {
+		if r.d.projector == nil {
+			return 0, nil, false
+		}
+		slice = r.d.projector.BuildCollabSliceForActor(ctx, r.actorFromCaller(caller), base.Seq)
+		if targetID == "" {
+			raw, err := json.Marshal(slice)
+			return base.Seq, raw, err == nil
+		}
+	} else if targetID == "" {
+		return base.Seq, json.RawMessage(base.RawJSON()), true
+	}
+	if slice.Chat != nil {
+		for _, item := range slice.Chat.Channels {
+			if item.Id == targetID {
+				raw, err := json.Marshal(item)
+				return base.Seq, raw, err == nil
+			}
+		}
+	}
+	return base.Seq, nil, false
 }
 
 type userAuthAdapter struct {

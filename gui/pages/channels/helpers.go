@@ -41,54 +41,15 @@ func isChannelZh(s *shell.Shell) bool {
 	return s == nil || s.Locale != protocol.LocaleEn
 }
 
-func channelAvatarTile(seed, display string, size float32, p design.Palette) myui.Element {
-	// Exact TSX ChannelSidebar.tsx:42-59 deterministic tone hash.
-	key := seed
-	if key == "" {
-		key = display
+func channelMark(size float32, active bool, p design.Palette) {
+	bg, ink := style.Transparent, p.Faint
+	if active {
+		bg, ink = p.Accent.Alpha(0.12), p.Accent
 	}
-	var h uint32
-	for _, r := range key {
-		h = h*31 + uint32(r)
-	}
-	type tonePair struct {
-		base style.Color
-		ink  style.Color
-	}
-	tones := []tonePair{
-		{p.Accent, p.Accent},
-		{p.Water, p.Water},
-		{p.Leaf, p.OkInk},
-		{p.Wheat, p.WarnInk},
-		{p.Berry, p.Berry},
-	}
-	tp := tones[h%uint32(len(tones))]
-	glyph := "#"
-	trimmed := strings.TrimSpace(strings.TrimPrefix(display, "#"))
-	if size >= 32 && trimmed != "" {
-		rs := []rune(trimmed)
-		glyph = "#" + strings.ToUpper(string(rs[0]))
-	}
-	fontSize := float32(12)
-	if size < 32 {
-		fontSize = 13
-	}
-	return myui.Box().Style(
-		style.Width(size),
-		style.Height(size),
-		style.NoShrink(true),
-		style.Radius(design.DefaultRadii.MD),
-		style.Background(tp.base.Alpha(0.16)),
-		style.Align(style.Center),
-		style.Justify(style.Center),
-	).Children(func() {
-		myui.Text(glyph).Style(
-			design.FontSans(),
-			style.FontSize(fontSize),
-			style.FontWeight(design.FontWeightMedium),
-			style.TextColor(tp.ink),
-			style.SingleLine(true),
-		)
+	myui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true), style.Radius(9),
+		style.Background(bg), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+		myui.Text("#").Style(design.FontSans(), style.FontSize(size*0.62), style.FontWeight(design.FontWeightMedium),
+			style.TextColor(ink), style.SingleLine(true))
 	})
 }
 
@@ -123,19 +84,13 @@ func channelDisplayName(ch protocol.Channel) string {
 	return ch.Id
 }
 
-func messageRoleHint(m protocol.ChatMessage) string {
-	low := strings.ToLower(m.Name + " " + m.From)
-	if strings.Contains(low, "user") || strings.Contains(low, "owner") || m.Name == "你" || m.Name == "You" {
-		return "owner"
+func channelPreviewTime(ms int64) string {
+	t := time.UnixMilli(ms).Local()
+	now := time.Now()
+	if t.Year() != now.Year() || t.YearDay() != now.YearDay() {
+		return t.Format("01/02")
 	}
-	if strings.Contains(low, "orchestrator") || strings.Contains(low, "助手") || strings.Contains(low, "assistant") {
-		return "orchestrator"
-	}
-	return "worker"
-}
-
-func formatHHMM(ms int64) string {
-	return time.UnixMilli(ms).Local().Format("15:04")
+	return t.Format("15:04")
 }
 
 func formatChannelClock(s *shell.Shell, ms int64) string {

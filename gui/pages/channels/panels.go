@@ -315,7 +315,7 @@ func (pg *Page) RenderChannelPanels(
 			style.BorderColor(p.Line),
 		).
 		Children(func() {
-			// Drawer 44px header + panel switcher pills
+			// Keep the close action visible while scrolling the panel.
 			myui.Row().Style(
 				style.Height(44),
 				style.PaddingX(14),
@@ -434,27 +434,28 @@ func (pg *Page) RenderChannelPanels(
 
 				default: // ChannelPanelInfo
 					archived := activeCh != nil && activeCh.Archived != nil
-					nIn := myui.TextInput(ex.editChName)
-					nIn.Placeholder(locales.ChannelsChannelName2())
-					nIn.Style(style.Width(style.Percent(100)), style.Height(28), style.FontSize(12))
-					dIn := myui.TextInput(ex.editChDesc)
-					dIn.Placeholder(locales.ChannelsDescription())
-					dIn.Style(style.Width(style.Percent(100)), style.Height(28), style.FontSize(12))
+					design.Text(locales.ChannelsChannelName(), design.RoleMuted, p)
+					design.TextField(ex.editChName, locales.ChannelsChannelName2(), p).Style(style.Width(style.Percent(100)))
+					design.Text(locales.ChannelsDescription(), design.RoleMuted, p)
+					design.TextField(ex.editChDesc, locales.ChannelsDescriptionOptional(), p).Style(style.Width(style.Percent(100)))
 					design.ActionButton(locales.ChannelsSaveSettings(), design.ButtonPrimary, p).Label("channel-panel-save").OnClick(func() {
 						_ = pg.UpdateChannel(s, activeID, ex.editChName.Get(), ex.editChDesc.Get())
 					})
+					design.Divider(p)
 					pg.renderChannelResidentBindingMenu(s, p, ex, activeCh, activeID, nil)
-					myui.Row().Style(style.Gap(6), style.Wrap(true)).Children(func() {
-						design.ActionButton(locales.ChannelsAll(), design.ButtonSecondary, p).Label("panel-notify-all").OnClick(func() {
-							_ = pg.SetChannelNotify(s, activeID, protocol.NotifyAll)
-						})
-						design.ActionButton(locales.ChannelsMentions(), design.ButtonSecondary, p).Label("panel-notify-mentions").OnClick(func() {
-							_ = pg.SetChannelNotify(s, activeID, protocol.NotifyMentions)
-						})
-						design.ActionButton(locales.CommonMute(), design.ButtonSecondary, p).Label("panel-notify-none").OnClick(func() {
-							_ = pg.SetChannelNotify(s, activeID, protocol.NotifyNone)
-						})
-					})
+					design.Divider(p)
+					notify := protocol.NotifyAll
+					if activeCh != nil && activeCh.Notify != "" {
+						notify = activeCh.Notify
+					}
+					design.SegmentedControlBlock([]design.SegmentedOption{
+						{ID: string(protocol.NotifyAll), Label: locales.ChannelsAll(), TestLabel: "panel-notify-all"},
+						{ID: string(protocol.NotifyMentions), Label: locales.ChannelsMentions(), TestLabel: "panel-notify-mentions"},
+						{ID: string(protocol.NotifyNone), Label: locales.CommonMute(), TestLabel: "panel-notify-none"},
+					}, string(notify), func(next string) {
+						_ = pg.SetChannelNotify(s, activeID, protocol.Notify(next))
+					}, p)
+					design.Divider(p)
 					myui.Row().Style(style.Gap(6), style.Wrap(true)).Children(func() {
 						archLbl := locales.ChannelsArchive2()
 						if archived {

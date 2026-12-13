@@ -173,7 +173,7 @@ func (c *Service) ArchiveSet(ctx context.Context, req protocol.OnSet) *protocol.
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	_, _ = tx.Commit()
-	c.notifySlices(ctx, protocol.SliceMaskCollab)
+	c.notifySlices(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox)
 	return nil
 }
 

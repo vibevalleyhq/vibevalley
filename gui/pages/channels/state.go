@@ -37,20 +37,21 @@ const (
 
 // MessageView carries normalized rendering data for one channel timeline message row.
 type MessageView struct {
-	ID         protocol.MessageId
-	Number     int64
-	ChannelID  string
-	Repo       string
-	Author     string
-	Role       string
-	Text       string
-	At         int64
-	Pinned     bool
-	Edited     bool
-	ReplyTo    *int64
-	Reactions  []protocol.Reaction
-	Note       *protocol.NoteCard
-	Optimistic bool
+	ID           protocol.MessageId
+	Number       int64
+	ChannelID    string
+	Repo         string
+	Author       string
+	Role         string
+	Text         string
+	At           int64
+	Pinned       bool
+	Edited       bool
+	ReplyTo      *int64
+	ReplyPreview string
+	Reactions    []protocol.Reaction
+	Note         *protocol.NoteCard
+	Optimistic   bool
 }
 
 type chanRowKind uint8
@@ -69,6 +70,8 @@ type chanTimelineRow struct {
 	hasEarlierServer bool
 	oldestNum        int64
 	msg              *MessageView
+	day              string
+	firstUnread      bool
 }
 
 // TimelineSnapshot holds the memoized render snapshot for the active channel timeline.
@@ -179,13 +182,10 @@ type channelComposerExtra struct {
 	createOpen        bool
 	createName        *myui.Signal[string]
 	createDesc        *myui.Signal[string]
-	optionsOpen       bool
 	editChName        *myui.Signal[string]
 	editChDesc        *myui.Signal[string]
-	searchOpen        bool
 	searchQuery       *myui.Signal[string]
 	searchResults     []protocol.ChatMessage
-	pinsOpen          bool
 	pinnedMessages    []protocol.ChatMessage
 	activeMsgID       protocol.MessageId
 	editMsgDraft      *myui.Signal[string]

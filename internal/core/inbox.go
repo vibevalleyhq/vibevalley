@@ -39,12 +39,13 @@ func InboxItems(
 }
 
 type bareInboxItem struct {
-	id     string
-	kind   protocol.InboxKind
-	from   protocol.InboxFrom
-	text   string
-	at     int64
-	target protocol.InboxTarget
+	id       string
+	kind     protocol.InboxKind
+	from     protocol.InboxFrom
+	userName string
+	text     string
+	at       int64
+	target   protocol.InboxTarget
 }
 
 type wantKind int
@@ -253,6 +254,7 @@ func gatheredInbox(issues []protocol.Issue, sessions []protocol.Session, crons [
 	for _, um := range userMentions {
 		m := um.Message
 		var from protocol.InboxFrom
+		var userName string
 		if role := ActorRoleOf(m.Actor); role != nil && *role == protocol.AgentRoleWorker {
 			sid := m.From
 			if m.Session != nil {
@@ -265,14 +267,18 @@ func gatheredInbox(issues []protocol.Issue, sessions []protocol.Session, crons [
 			from = protocol.NewInboxFromSession(protocol.InboxFromSession{Id: sid, Name: m.Name, Agent: ag})
 		} else {
 			from = protocol.NewInboxFromOrchestrator()
+			if m.Actor.IsHuman() {
+				userName = m.Name
+			}
 		}
 		out = append(out, bareInboxItem{
-			id:     m.Id,
-			kind:   protocol.InboxKindMention,
-			from:   from,
-			text:   Cut(m.Text, 40),
-			at:     m.At,
-			target: protocol.NewInboxTargetChat(m.Channel),
+			id:       m.Id,
+			kind:     protocol.InboxKindMention,
+			from:     from,
+			userName: userName,
+			text:     Cut(m.Text, 40),
+			at:       m.At,
+			target:   protocol.NewInboxTargetChat(m.Channel),
 		})
 	}
 	return out
@@ -287,6 +293,9 @@ func wordedInbox(b bareInboxItem) protocol.InboxItem {
 		}
 	case protocol.InboxFromKindOrchestrator:
 		who = coreMsgs().ServerInboxOrchestrator()
+	}
+	if b.userName != "" {
+		who = b.userName
 	}
 	words := inboxWords(b.kind, who, clipRules(b.text, 140))
 	return protocol.InboxItem{

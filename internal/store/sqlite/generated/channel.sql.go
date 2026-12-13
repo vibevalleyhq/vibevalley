@@ -1017,11 +1017,18 @@ SELECT
     c.id, c."type", c.is_default, c.root_id, c.root_number, c.last_number, c.reply_count, c.created_at,
     c.name, c.description, c.repo, c.parent_id, c.revision, c.category, c.position, c.archived_at, c.notify,
     cab.agent_id AS orchestrator, cab.resident_session_id,
-    cp.read_number
+    cp.read_number, lm.sender_id AS last_sender_id, lm.sender_name AS last_sender_name,
+    CAST(COALESCE(SUBSTR(lm.body, 1, 240), '') AS TEXT) AS last_text, lm.created_at AS last_at
 FROM channel c
 LEFT JOIN channel_agent_binding cab ON cab.channel_id = c.id
 LEFT JOIN channel_participant cp
     ON cp.channel_id = c.id AND cp.participant_id = ?
+LEFT JOIN channel_message lm ON lm.id = (
+    SELECT m.id FROM channel_message m
+    WHERE m.channel_id = c.id AND m.deleted_at IS NULL
+    ORDER BY m.number DESC
+    LIMIT 1
+)
 ORDER BY c.id ASC
 `
 
@@ -1046,6 +1053,10 @@ type ChannelListAllWithReadCursorRow struct {
 	Orchestrator      sql.NullString
 	ResidentSessionID sql.NullString
 	ReadNumber        sql.NullInt64
+	LastSenderID      sql.NullString
+	LastSenderName    sql.NullString
+	LastText          string
+	LastAt            sql.NullInt64
 }
 
 func (q *Queries) ChannelListAllWithReadCursor(ctx context.Context, participantID string) ([]ChannelListAllWithReadCursorRow, error) {
@@ -1078,6 +1089,10 @@ func (q *Queries) ChannelListAllWithReadCursor(ctx context.Context, participantI
 			&i.Orchestrator,
 			&i.ResidentSessionID,
 			&i.ReadNumber,
+			&i.LastSenderID,
+			&i.LastSenderName,
+			&i.LastText,
+			&i.LastAt,
 		); err != nil {
 			return nil, err
 		}

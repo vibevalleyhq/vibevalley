@@ -36,6 +36,7 @@ flowchart LR
 
 - **三类通道与可见性**：默认频道 `general`（`is_default = 1`）不可归档或删除；普通频道分公开与 `channel_policy` 私有（仅活跃 `channel_participant` 可读写搜）。`direct` 私聊承载人机与 Team 双人对话；`thread` 继承父频道可见性，经 `entity_link` 的 `primary_thread` 单槽位锚定工单，重开或换队友复用同一话题。
 - **摘要入切片、正文走修订号**：`collab` 切片只带近 100 个活跃频道摘要与未读数。正文由 `channel.follow` 按单调修订号增量推送（落后超 200 条发 `Reset` 触发分页重拉），分页与实时流经 `internal/core` 纯函数合并去重。
+- 发送或编辑消息时按活跃用户的 `@handle` 去重解析提及，随正文同事务写入 `channel_mention`。团队成员不能冒用他人身份发送消息或改写他人的消息。编辑按作者 ID 校验，用户改名后仍可编辑自己的消息。编辑、删除和预览删除均校验当前频道访问权。投影器从当前访问者仍可见、未归档的频道筛出未读且尚未回复的提及，供 `collab.chat.userMentions` 和 `inbox.items` 共用。已读游标推进、撤回、移出私有频道会同步更新两处。团队成员订阅频道时按本人权限重新投影，失去目标频道权限后关闭该订阅。
 - **统一 `ParticipantId` 与四门幂等写入**：参与者编码为 `user:<id>`、`agent:<profile>`、`session:<id>`。`say` 按 `sendKey` 幂等（兼顾 UI 重试与 IM 入站去重）；`speak` 做 60 秒同文去重，遇未读新消息则拦抢话（除非传 `anyway: true`）；`notice` 合并系统提醒。
 - **纯受众计算与两道刹车**：消息落库同事务算受众。Agent 连续互唤受 `hopLimit = 4` 限制（人类发言清零跳数，触顶标 `HopLimit` 停唤）；同 Agent 60 秒内重唤同一执行会话受 `cooldown = 60s` 拦截（人类与主助手免冷却）。未即时唤醒的旁路消息入主助手 `PassiveContext`。
 - **驻场 Agent 绑定与微信/工单联动**：每个频道可在 `channel_agent_binding` 伴随表中绑定至多 1 个默认驻场 Agent（`orchestrator`）及关联仓库（`repo`），持久复用同一 `SessionControllerChannel` 常驻会话（`resident_session_id`），切换绑定时自动重置。仅 `ActorKindUser` 人类入站消息（含桌面、CLI、移动端及微信连接器入站）触发唤醒，立即打 `👀` 回应并按 `(channelID, agentID)` 串行合批，阻断 Agent 自激回环；`@otherAgent` 临时覆盖单轮目标；消息纯透传不强塞建单提示，Agent 按指令调 MCP `issue_*` / `note_*` 工具后写回频道并经 `OfferChannelMessage` 同步回外部 IM。

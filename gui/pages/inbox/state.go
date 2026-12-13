@@ -146,7 +146,7 @@ func (pg *Page) ArchiveItem(s *shell.Shell, item protocol.InboxItem) {
 	if s == nil || item.Id == "" {
 		return
 	}
-	_, _, _, _, visible := pg.visibleItems(s)
+	visible := pg.queue(s).items
 	pg.archive(s, []protocol.InboxItem{item}, nextInboxFocusAfter(visible, item.Id), false)
 }
 
@@ -245,7 +245,7 @@ func (pg *Page) HandleKeyInput(s *shell.Shell, key string) bool {
 	}
 	low := strings.ToLower(strings.TrimSpace(key))
 	ux := pg.ux
-	_, _, _, _, visible := pg.visibleItems(s)
+	visible := pg.queue(s).items
 
 	if low == "escape" || low == "esc" {
 		pg.mu.Lock()
@@ -398,7 +398,14 @@ func (pg *Page) SendInlineReply(s *shell.Shell, item protocol.InboxItem, text st
 	return reply.problem == ""
 }
 
-func (pg *Page) visibleItems(s *shell.Shell) (*protocol.InboxSlice, string, int, int, []protocol.InboxItem) {
+type inboxQueue struct {
+	inbox            *protocol.InboxSlice
+	filter           string
+	unread, mentions int
+	items            []protocol.InboxItem
+}
+
+func (pg *Page) queue(s *shell.Shell) *inboxQueue {
 	var inbox *protocol.InboxSlice
 	if s != nil && s.Bridge != nil {
 		inbox = s.Bridge.Inbox()
@@ -407,33 +414,29 @@ func (pg *Page) visibleItems(s *shell.Shell) (*protocol.InboxSlice, string, int,
 		inbox = &protocol.InboxSlice{Call: protocol.CallStateIdle}
 	}
 	pg.mu.RLock()
-	filter := pg.Filter
-	archived := make(map[string]bool, len(pg.Archived))
-	maps.Copy(archived, pg.Archived)
-	pg.mu.RUnlock()
-	if filter == "" {
-		filter = "all"
+	defer pg.mu.RUnlock()
+	q := &inboxQueue{inbox: inbox, filter: pg.Filter, items: make([]protocol.InboxItem, 0, len(inbox.Items))}
+	if q.filter == "" {
+		q.filter = "all"
 	}
-	unreadCount, mentionCount := 0, 0
-	visible := make([]protocol.InboxItem, 0, len(inbox.Items))
 	for _, item := range inbox.Items {
-		if archived[item.Id] {
+		if pg.Archived[item.Id] {
 			continue
 		}
-		read := pg.isItemRead(item.Id)
+		read := pg.readSet[item.Id]
 		if !read {
-			unreadCount++
+			q.unread++
 		}
 		isMention := item.Kind == protocol.InboxKindMention || item.Target.Kind == protocol.InboxTargetKindChat
 		if isMention {
-			mentionCount++
+			q.mentions++
 		}
-		if (filter == "unread" && read) || (filter == "mentions" && !isMention) {
+		if (q.filter == "unread" && read) || (q.filter == "mentions" && !isMention) {
 			continue
 		}
-		visible = append(visible, item)
+		q.items = append(q.items, item)
 	}
-	return inbox, filter, unreadCount, mentionCount, visible
+	return q
 }
 
 // #034: Compute the next focus target before removing an item so J/K triage never loses focus.
