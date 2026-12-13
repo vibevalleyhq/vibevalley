@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -35,6 +34,27 @@ func (st *Page) beginExportLocked(kind string) (context.Context, uint64, *kitcor
 	ctx, cancel := context.WithCancel(context.Background())
 	st.exportCancel = cancel
 	return ctx, gen, st.ensureExportTasksLocked()
+}
+
+// A headless recorder shares MyGo's UI stack with the test driver. WaitExport
+// releases it once the click handler and the enclosing frame have returned.
+func (st *Page) recordingGateLocked(headless bool) <-chan struct{} {
+	if !headless {
+		return nil
+	}
+	st.headlessReady = make(chan struct{})
+	return st.headlessReady
+}
+
+func readyToRecord(ctx context.Context, gate <-chan struct{}) bool {
+	if gate != nil {
+		select {
+		case <-gate:
+		case <-ctx.Done():
+			return false
+		}
+	}
+	return ctx.Err() == nil
 }
 
 func (st *Page) exportPosterFrame(s *shell.Shell, proj *motionCatalogEntry, dark bool) {
@@ -116,15 +136,7 @@ func (st *Page) exportFramePNG(s *shell.Shell, proj *motionCatalogEntry, dark bo
 	st.mu.Lock()
 	t := st.CurrentTime
 	ctx, gen, tg := st.beginExportLocked("png")
-	var headlessGate chan struct{}
-	if st.headlessReady != nil {
-		close(st.headlessReady)
-		st.headlessReady = nil
-	}
-	if headless {
-		headlessGate = make(chan struct{})
-		st.headlessReady = headlessGate
-	}
+	headlessGate := st.recordingGateLocked(headless)
 	st.mu.Unlock()
 	st.bump(s)
 
@@ -133,14 +145,7 @@ func (st *Page) exportFramePNG(s *shell.Shell, proj *motionCatalogEntry, dark bo
 	st.exportWG.Add(1)
 	tg.Go("video-export-png", func(_ context.Context) {
 		defer st.exportWG.Done()
-		if headlessGate != nil {
-			select {
-			case <-headlessGate:
-			case <-ctx.Done():
-				return
-			}
-		}
-		if ctx.Err() != nil {
+		if !readyToRecord(ctx, headlessGate) {
 			return
 		}
 		var rgba *image.RGBA
@@ -193,7 +198,8 @@ func (st *Page) exportVideoMP4(s *shell.Shell, proj *motionCatalogEntry, dark bo
 	fps := max(1, proj.FPS)
 	dur := math.Min(math.Max(0.5, proj.DurationSecs), 0.5)
 	startSecs := 0.0
-	if s != nil && s.Host != nil && s.Host.MainWindow() != nil {
+	headless := s == nil || s.Host == nil || s.Host.MainWindow() == nil
+	if !headless {
 		if picked, err := platform.SaveFileDialog(locales.VideoExportMp4Video(), proj.Name+".mp4"); err == nil && picked != "" {
 			outPath = picked
 		}
@@ -206,30 +212,27 @@ func (st *Page) exportVideoMP4(s *shell.Shell, proj *motionCatalogEntry, dark bo
 		}
 	}
 
-	st.mu.Lock()
-	t := st.CurrentTime
-	ctx, gen, tg := st.beginExportLocked("mp4")
-	st.mu.Unlock()
-	st.bump(s)
-
 	videoMP4ExporterMu.RLock()
 	exporter := videoMP4Exporter
 	videoMP4ExporterMu.RUnlock()
+
+	st.mu.Lock()
+	t := st.CurrentTime
+	ctx, gen, tg := st.beginExportLocked("mp4")
+	headlessGate := st.recordingGateLocked(headless && exporter == nil)
+	st.mu.Unlock()
+	st.bump(s)
 
 	projName := proj.Name
 	projRoot := proj.Root
 	projMotion := proj.motionProject()
 	projScript := proj.Script
-	headless := s == nil || s.Host == nil || s.Host.MainWindow() == nil
-	launched := make(chan struct{})
-	defer close(launched)
 
 	st.exportWG.Add(1)
 	tg.Go("video-export-mp4", func(_ context.Context) {
 		defer st.exportWG.Done()
-		<-launched
-		if headless {
-			time.Sleep(2 * time.Millisecond)
+		if !readyToRecord(ctx, headlessGate) {
+			return
 		}
 		var msg string
 		var digest string

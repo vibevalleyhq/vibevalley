@@ -491,6 +491,7 @@ func (st *Page) ensureExportTasksLocked() *kitcore.TaskGroup {
 }
 
 func (st *Page) cancelExportLocked() {
+	st.headlessReady = nil
 	if st.exportCancel != nil {
 		st.exportCancel()
 		st.exportCancel = nil
