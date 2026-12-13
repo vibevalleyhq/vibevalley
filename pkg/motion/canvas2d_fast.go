@@ -7,11 +7,43 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"vibevalley.dev/vibevalley/pkg/cache"
 )
 
-type cachedLayerCanvas struct {
-	w, h int
-	cv   *ui.Canvas
+// The same layer can alternate between a thumbnail, a preview and a 4K export.
+// Budget the RGBA8 surface area across all sizes, enough for eight UHD layers.
+const (
+	maxLayerCanvases    = 48
+	maxLayerCanvasBytes = 256 << 20
+)
+
+type layerCanvasKey struct {
+	stroke curveStroke
+	id     string
+	w, h   int
+}
+
+func (p *Project) cachedLayerCanvas(key layerCanvasKey) *ui.Canvas {
+	p.shaderMu.Lock()
+	defer p.shaderMu.Unlock()
+	if p.layerCanvases == nil {
+		return nil
+	}
+	cv, _ := p.layerCanvases.Get(key)
+	return cv
+}
+
+func (p *Project) retainLayerCanvas(key layerCanvasKey, cv *ui.Canvas) {
+	p.shaderMu.Lock()
+	defer p.shaderMu.Unlock()
+	if p.closed.Load() {
+		return
+	}
+	if p.layerCanvases == nil {
+		p.layerCanvases = cache.NewByteWeightedLRU[layerCanvasKey, *ui.Canvas](maxLayerCanvases, maxLayerCanvasBytes)
+	}
+	p.layerCanvases.Insert(key, cv, key.w*key.h*4)
 }
 
 func (p *Project) captureFrameLayerDefs(frame *ReactiveFrame) {
@@ -54,6 +86,9 @@ func (p *Project) captureCmdListLayerDefs(cmds []DrawCmd) {
 func (p *Project) storeLayerDef(key string, defs []DrawCmd) {
 	p.layerDefMu.Lock()
 	defer p.layerDefMu.Unlock()
+	if p.closed.Load() {
+		return
+	}
 	if p.layerDefs == nil {
 		p.layerDefs = make(map[string][]DrawCmd, 32)
 	}
@@ -68,24 +103,19 @@ func (p *Project) storeLayerDef(key string, defs []DrawCmd) {
 	p.layerDefs[key] = defs
 }
 
-func (p *Project) lookupLayerDef(key string, inline []DrawCmd) []DrawCmd {
-	if len(inline) > 0 {
-		p.storeLayerDef(key, inline)
-		return inline
-	}
+func (p *Project) lookupLayerDef(key string) []DrawCmd {
 	p.layerDefMu.RLock()
 	defs := p.layerDefs[key]
 	p.layerDefMu.RUnlock()
 	return defs
 }
 
-func (p *Project) paintCachedLayer(painter *ui.Painter, cmd *DrawCmd, scale float32, alpha float64, curM ui.Matrix) {
-	if cmd.LayerKey == "" {
-		return
+func (p *Project) cachedLayerImage(painter *ui.Painter, cmd *DrawCmd, scale float32, curM ui.Matrix) (*ui.Bitmap, ui.Rect) {
+	if cmd.LayerKey == "" || p.closed.Load() {
+		return nil, ui.Rect{}
 	}
-	defs := p.lookupLayerDef(cmd.LayerKey, cmd.Children)
-	if len(defs) == 0 {
-		return
+	if len(cmd.Children) > 0 {
+		p.storeLayerDef(cmd.LayerKey, cmd.Children)
 	}
 	lw := max(1.0, cmd.SW)
 	lh := max(1.0, cmd.SH)
@@ -115,25 +145,20 @@ func (p *Project) paintCachedLayer(painter *ui.Painter, cmd *DrawCmd, scale floa
 	pixW := max(2, int(math.Round(lw*float64(bakeScale))))
 	pixH := max(2, int(math.Round(lh*float64(bakeScale))))
 
-	p.shaderMu.Lock()
-	if p.layerCanvases == nil {
-		p.layerCanvases = make(map[string]cachedLayerCanvas, 16)
-	}
-	entry, ok := p.layerCanvases[cmd.LayerKey]
-	if !ok || entry.cv == nil || entry.w != pixW || entry.h != pixH {
-		if !ok && len(p.layerCanvasOrder) >= 48 {
-			evict := p.layerCanvasOrder[0]
-			p.layerCanvasOrder = append([]string(nil), p.layerCanvasOrder[1:]...)
-			delete(p.layerCanvases, evict)
+	key := layerCanvasKey{id: cmd.LayerKey, w: pixW, h: pixH}
+	cv := p.cachedLayerCanvas(key)
+	if cv == nil {
+		defs := cmd.Children
+		if len(defs) == 0 {
+			defs = p.lookupLayerDef(cmd.LayerKey)
 		}
-		if !ok {
-			p.layerCanvasOrder = append(p.layerCanvasOrder, cmd.LayerKey)
+		if len(defs) == 0 {
+			return nil, ui.Rect{}
 		}
-		cv := ui.NewCanvas(pixW, pixH)
-		entry = cachedLayerCanvas{w: pixW, h: pixH, cv: cv}
-		p.layerCanvases[cmd.LayerKey] = entry
-		p.shaderMu.Unlock()
 
+		// Drawing can visit nested layers. Keep the lock free and publish only
+		// after Draw has finished recording the canvas and its dependencies.
+		cv = ui.NewCanvas(pixW, pixH)
 		sx := float32(float64(pixW) / lw)
 		sy := float32(float64(pixH) / lh)
 		cv.Draw(painter, func(cp *ui.Painter) {
@@ -148,13 +173,12 @@ func (p *Project) paintCachedLayer(painter *ui.Painter, cmd *DrawCmd, scale floa
 				})
 			}
 		})
-	} else {
-		p.shaderMu.Unlock()
+		p.retainLayerCanvas(key, cv)
 	}
 
-	bm := entry.cv.Bitmap()
+	bm := cv.Bitmap()
 	if bm == nil {
-		return
+		return nil, ui.Rect{}
 	}
 	dst := ui.Rect{
 		X: float32(cmd.DX) * scale,
@@ -162,7 +186,15 @@ func (p *Project) paintCachedLayer(painter *ui.Painter, cmd *DrawCmd, scale floa
 		W: float32(dw) * scale,
 		H: float32(dh) * scale,
 	}
-	painter.ImageRegion(bm, ui.Rect{W: float32(pixW), H: float32(pixH)}, dst, ui.ImageOptions{
+	return bm, dst
+}
+
+func (p *Project) paintCachedLayer(painter *ui.Painter, cmd *DrawCmd, scale float32, alpha float64, curM ui.Matrix) {
+	bm, dst := p.cachedLayerImage(painter, cmd, scale, curM)
+	if bm == nil {
+		return
+	}
+	painter.ImageRegion(bm, ui.Rect{}, dst, ui.ImageOptions{
 		Tint: style.RGBA(255, 255, 255, float32(clamp01(alpha))),
 	})
 }
@@ -184,15 +216,17 @@ func tryStrokeMotionPolyline(painter *ui.Painter, cmd *DrawCmd, scale float32, a
 		return false
 	}
 	sc := col.StyleColor(alpha)
-	// In mygo, 2-point StrokePolyline segments render directly as GPU rounded-rect quads even when
-	// translucent (zero MaskAtlas usage), whereas NaN-joined translucent slices rasterize a full mask.
+	// Translucent hatch marks are independent strokes. Keep connected
+	// polylines together so joins retain their original coverage.
 	if allPairs && len(pts) > 2 && col.A*alpha < 0.999 {
 		for i := 0; i+1 < len(pts); i += 3 {
-			painter.StrokePolyline(pts[i:i+2], sw, sc)
+			paintMotionSegment(painter, pts[i], pts[i+1], sw, sc)
 		}
 		return true
 	}
-	painter.StrokePolyline(pts, sw, sc)
+	if !paintRoundLine(painter, pts, sw, sc) {
+		painter.StrokePolyline(pts, sw, sc)
+	}
 	return true
 }
 

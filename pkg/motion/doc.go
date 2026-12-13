@@ -13,7 +13,7 @@
 //     fx/glass/sheen/mask/blend/2.5D perspective modifiers, and escape hatches).
 //   - "vv:motion/kit": 100% pure-TSX userland batteries (story/Subtitles,
 //     CodeMorph/CodeView/WindowFrame, SplitText, CursorRig, StageCamera/Camera2D,
-//     MorphSurface, RoughBox/WriteOn, NumberTicker/LineChart/BarGroup/Callout)
+//     MorphSurface, Ruby, RoughBox/WriteOn, NumberTicker/LineChart/BarGroup/Callout)
 //     built strictly on top of "vv:motion" with zero private host hooks.
 //
 // Rendering & Export Architecture:

@@ -2,7 +2,6 @@ package motion
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	_ "image/jpeg"
 	_ "image/png"
@@ -93,11 +92,11 @@ type ReactiveNode struct {
 	Atlas       *ReactiveAtlas      `json:"atlas"`
 	CodeFrags   *ReactiveCodeFrags  `json:"codeFrags"`
 	DrawOps     *ReactiveDrawOps    `json:"drawOps"`
-	DrawCmds []DrawCmd       `json:"drawCmds"`
-	Effects  []BoxEffectSpec `json:"effects,omitempty"`
-	Mask     *ReactiveNode   `json:"mask,omitempty"`
-	MaskMode string          `json:"maskMode,omitempty"`
-	Children []*ReactiveNode `json:"children"`
+	DrawCmds    []DrawCmd           `json:"drawCmds"`
+	Effects     []BoxEffectSpec     `json:"effects,omitempty"`
+	Mask        *ReactiveNode       `json:"mask,omitempty"`
+	MaskMode    string              `json:"maskMode,omitempty"`
+	Children    []*ReactiveNode     `json:"children"`
 }
 
 // ReactiveRadialGrad describes a GPU radial gradient fill on a reactive node.
@@ -356,37 +355,35 @@ func evalReactiveFrameOnRuntime(ctx context.Context, rt *moejs.Runtime, tSecs fl
 	if rt == nil {
 		return nil, nil
 	}
-	var jsonBytes []byte
+	var frame *ReactiveFrame
 	err := rt.RunContext(ctx, func(rt *moejs.Runtime) error {
-		globalObj := engine.ObjectValue(rt.Realm().Global)
-		evalFn, err := rt.Get(globalObj, "__vvEvalFrame")
-		if err != nil || evalFn.IsUndefined() || evalFn.IsNull() {
-			return fmt.Errorf("motion: missing __vvEvalFrame on reactive runtime")
-		}
-		argT, err := rt.FromGo(tSecs)
+		res, err := callReactiveFrame(rt, tSecs, wantOutline)
 		if err != nil {
 			return err
 		}
-		argOut, err := rt.FromGo(wantOutline)
-		if err != nil {
-			return err
-		}
-		res, err := rt.CallFunction(evalFn, engine.Undefined(), argT, argOut)
-		if err != nil {
-			return err
-		}
-		out, err := rt.AppendJSON(nil, res)
-		if err != nil {
-			return err
-		}
-		jsonBytes = out
-		return nil
+		frame, err = decodeReactiveFrame(rt, res)
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
+	return frame, nil
+}
+
+func callReactiveFrame(rt *moejs.Runtime, tSecs float64, wantOutline bool) (moejs.Value, error) {
+	globalObj := engine.ObjectValue(rt.Realm().Global)
+	evalFn, err := rt.Get(globalObj, "__vvEvalFrame")
+	if err != nil || evalFn.IsUndefined() || evalFn.IsNull() {
+		return moejs.Undefined(), fmt.Errorf("motion: missing __vvEvalFrame on reactive runtime")
+	}
+	return rt.CallFunction(evalFn, moejs.Undefined(), moejs.Number(tSecs), moejs.Bool(wantOutline))
+}
+
+func decodeReactiveFrame(rt *moejs.Runtime, res moejs.Value) (*ReactiveFrame, error) {
+	// moejs decodes plain frame trees directly and preserves JSON semantics for
+	// values that need a conversion hook, including custom toJSON methods.
 	var frame ReactiveFrame
-	if err := json.Unmarshal(jsonBytes, &frame); err != nil {
+	if err := rt.Unmarshal(res, &frame); err != nil {
 		return nil, fmt.Errorf("motion: decode reactive frame: %w", err)
 	}
 	for i := range frame.Layers {

@@ -303,6 +303,14 @@ func (p *Project) paintReactiveNodeContent(painter *ui.Painter, n *ReactiveNode,
 		case "path":
 			if n.D != "" {
 				if path := p.loadCachedPath(n.D); path != nil {
+					if n.End <= n.Start {
+						return
+					}
+					if n.Start > 0 || n.End < 1 {
+						// Trim mutates the path. Keep the cached geometry shared and untrimmed.
+						local := *path
+						path = local.Trim(float32(n.Start), float32(n.End))
+					}
 					painter.Transform(ui.Scaling(scale, scale), func() {
 						drawStroke := func() {
 							if hasStroke && n.LineWidth > 0 {

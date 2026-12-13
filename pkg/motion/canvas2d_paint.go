@@ -93,7 +93,7 @@ func motionGroupMatrix(g *GroupSpec, scale float32) (ui.Matrix, bool) {
 }
 
 func (p *Project) execDrawCmdList(painter *ui.Painter, cmds []DrawCmd, scale float32, alpha float64, curM ui.Matrix) {
-	for i := range cmds {
+	for i := 0; i < len(cmds); i++ {
 		cmd := &cmds[i]
 		cmdAlpha := alpha
 		if cmd.Alpha > 0 && cmd.Alpha < 1 {
@@ -111,9 +111,17 @@ func (p *Project) execDrawCmdList(painter *ui.Painter, cmds []DrawCmd, scale flo
 		case "clear":
 			// No-op on opaque stage; individual scenes fill their own backdrop.
 		case "fill":
+			if len(cmds) > i+1 && cmd.Path != nil && cmd.Path.D != "" && cmds[i+1].Op == "stroke" {
+				if count := paintOutlinedPolygon(painter, cmds[i:], scale, alpha, cmdAlpha); count > 0 {
+					i += count
+					continue
+				}
+			}
 			p.paintMotionFill(painter, cmd, scale, cmdAlpha)
 		case "stroke":
-			p.paintMotionStroke(painter, cmd, scale, cmdAlpha)
+			if !p.paintRepeatedCurve(painter, cmd, scale, cmdAlpha, curM) {
+				p.paintMotionStroke(painter, cmd, scale, cmdAlpha)
+			}
 		case "text":
 			p.paintCanvasText(painter, cmd, scale, cmdAlpha)
 		case "image":
@@ -183,6 +191,9 @@ func (p *Project) paintCanvasGroup(painter *ui.Painter, cmd *DrawCmd, scale floa
 				rad := float32(c[2]) * scale
 				r := ui.Rect{X: float32(c[0])*scale - rad, Y: float32(c[1])*scale - rad, W: rad * 2, H: rad * 2}
 				painter.Clip(r, rad, func() { p.execDrawCmdList(painter, cmd.Children, scale, nextAlpha, nextM) })
+				return
+			}
+			if g.Clip.D != "" && len(cmd.Children) == 1 && p.paintPolygonLayer(painter, g.Clip.D, &cmd.Children[0], scale, nextAlpha, nextM) {
 				return
 			}
 			if cp, isLogical := p.resolveMotionPath(g.Clip, scale); cp != nil {
@@ -283,6 +294,9 @@ func (p *Project) paintMotionFill(painter *ui.Painter, cmd *DrawCmd, scale float
 		}
 	}
 
+	if cmd.Path.D != "" && paintConvexPolygon(painter, cmd, scale, alpha) {
+		return
+	}
 	path, isLogical := p.resolveMotionPath(cmd.Path, scale)
 	if path == nil {
 		return
@@ -352,6 +366,9 @@ func (p *Project) paintMotionStroke(painter *ui.Painter, cmd *DrawCmd, scale flo
 		}
 	}
 
+	if cmd.Path.D != "" && paintConvexPolygon(painter, cmd, scale, alpha) {
+		return
+	}
 	path, isLogical := p.resolveMotionPath(cmd.Path, scale)
 	if path == nil {
 		return
@@ -543,26 +560,6 @@ func (p *Project) paintCanvasImage(painter *ui.Painter, cmd *DrawCmd, scale floa
 	painter.ImageRegion(bm, src, dst, ui.ImageOptions{
 		Tint: style.RGBA(255, 255, 255, float32(clamp01(alpha))),
 	})
-}
-
-func (p *Project) paintCanvasLines(painter *ui.Painter, cmd *DrawCmd, scale float32, alpha float64) {
-	for _, seg := range cmd.Lines {
-		if seg.Width <= 0 {
-			continue
-		}
-		col, ok := ParseColorCached(seg.Color)
-		if !ok {
-			continue
-		}
-		painter.StrokePolyline(
-			[][2]float32{
-				{float32(seg.X0) * scale, float32(seg.Y0) * scale},
-				{float32(seg.X1) * scale, float32(seg.Y1) * scale},
-			},
-			max(float32(0.5), float32(seg.Width)*scale),
-			col.StyleColor(alpha),
-		)
-	}
 }
 
 func (p *Project) paintCanvasDiscs(painter *ui.Painter, cmd *DrawCmd, scale float32, alpha float64) {
