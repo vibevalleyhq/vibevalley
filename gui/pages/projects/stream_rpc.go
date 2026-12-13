@@ -328,9 +328,6 @@ func (pg *Page) ensureStreamPoller(s *shell.Shell, sessionID string) {
 		pg.StreamTasks = kitcore.NewTaskGroup(context.Background())
 	}
 	interval := pg.StreamPollInterval
-	if interval <= 0 {
-		interval = 200 * time.Millisecond
-	}
 	pollCtx, cancel := context.WithCancel(context.Background())
 	pg.StreamSessionID = sessionID
 	pg.StreamCancel = cancel
@@ -344,8 +341,11 @@ func (pg *Page) ensureStreamPoller(s *shell.Shell, sessionID string) {
 			defer unsubWake()
 		}
 		pollInterval := interval
-		if hasPush && pg.StreamPollInterval <= 0 {
-			pollInterval = 1500 * time.Millisecond
+		if pollInterval <= 0 {
+			pollInterval = 200 * time.Millisecond
+			if hasPush {
+				pollInterval = 1500 * time.Millisecond
+			}
 		}
 		ticker := time.NewTicker(pollInterval)
 		defer ticker.Stop()
@@ -369,7 +369,7 @@ func (pg *Page) ensureStreamPoller(s *shell.Shell, sessionID string) {
 		}()
 		consecutiveErrors := 0
 		runPoll := func() bool {
-			if s.RouteSig != nil && s.RouteSig.Peek() != shell.RouteProjects {
+			if route := s.CurrentRoute(); route != "" && route != shell.RouteProjects {
 				return false
 			}
 			ended, callErr := pg.fetchSessionEventsAndWake(s, sessionID)

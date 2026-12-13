@@ -19,6 +19,13 @@ type returnPoint struct {
 	object string
 }
 
+// CurrentRoute reads the route from background tasks without touching UI signals.
+func (s *Shell) CurrentRoute() RouteID {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.Route
+}
+
 // RecordSelection follows in-page changes such as stepping to the next issue.
 // It never creates a new return point or changes another page's subroute.
 func (s *Shell) RecordSelection(route RouteID, id string) {
