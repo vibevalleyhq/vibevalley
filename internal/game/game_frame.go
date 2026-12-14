@@ -184,8 +184,8 @@ func farmLevelOf(commits *protocol.CommitCount) protocol.FarmLevel {
 	return protocol.FarmLevel{Level: level, Xp: xp, Need: xpToNext(level)}
 }
 
-func ripeCrop(h protocol.Session) protocol.Crop {
-	if Fnv32a(h.Id)%2 == 1 {
+func ripeCrop(id string) protocol.Crop {
+	if Fnv32a(id)%2 == 1 {
 		return protocol.CropCarrot
 	}
 	return protocol.CropWheat
@@ -215,30 +215,37 @@ func mkBadge(text string, tone protocol.BadgeTone) *protocol.Badge {
 }
 
 func plotOf(h protocol.Session, issue *protocol.Issue, play protocol.SessionPlay) protocol.PlotView {
-	if issue == nil {
+	if issue == nil || issue.Stage.State == protocol.IssueStageKindDone || issue.Stage.State == protocol.IssueStageKindCanceled {
 		return plotOfSession(h, play)
 	}
+	retrying := h.Phase.Tag == protocol.PhaseKindWorking && h.Phase.Working != nil && h.Phase.Working.Retry != nil
+	return issuePlot(issue, cropGrowth(h, play), h.Id, retrying)
+}
+
+// issuePlot applies issue-specific warning and review states to a crop.
+// Live board stages and recorded session histories supply their own growth.
+func issuePlot(issue *protocol.Issue, growth protocol.Crop, seed string, retrying bool) protocol.PlotView {
 	a := issue.Stage
 	switch a.State {
 	case protocol.IssueStageKindDraft, protocol.IssueStageKindQueued, protocol.IssueStageKindWorking:
-		if h.Phase.Tag == protocol.PhaseKindWorking && h.Phase.Working != nil && h.Phase.Working.Retry != nil {
-			return protocol.PlotView{Crop: cropGrowth(h, play), Badge: mkBadge(coreMsgs().ServerGameBadgeRetrying(), protocol.BadgeToneStuck)}
+		if retrying {
+			return protocol.PlotView{Crop: growth, Badge: mkBadge(coreMsgs().ServerGameBadgeRetrying(), protocol.BadgeToneStuck)}
 		}
 		if open := openFindings(issue); open > 0 {
 			return protocol.PlotView{
 				Crop: protocol.CropWeeds,
 				Badge: &protocol.Badge{
-					Text: coreMsgs().ServerGameBadgeWeeding(int(int64(open))),
+					Text: coreMsgs().ServerGameBadgeWeeding(open),
 					Tone: protocol.BadgeToneBug,
 				},
 			}
 		}
-		return protocol.PlotView{Crop: cropGrowth(h, play)}
+		return protocol.PlotView{Crop: growth}
 	case protocol.IssueStageKindAsking:
 		return protocol.PlotView{Crop: protocol.CropDry, Badge: mkBadge(coreMsgs().SharedStageAsking(), protocol.BadgeToneWait)}
 	case protocol.IssueStageKindReviewing:
 		if issue.ReviewedAt != nil {
-			return protocol.PlotView{Crop: ripeCrop(h), Badge: mkBadge(coreMsgs().ServerGameBadgeRipe(), protocol.BadgeToneRipe)}
+			return protocol.PlotView{Crop: ripeCrop(seed), Badge: mkBadge(coreMsgs().ServerGameBadgeRipe(), protocol.BadgeToneRipe)}
 		}
 		if len(a.Acts) > 0 {
 			return protocol.PlotView{Crop: protocol.CropFlowering, Badge: mkBadge(coreMsgs().SharedStageReviewing(), protocol.BadgeToneWait)}
@@ -250,14 +257,14 @@ func plotOf(h protocol.Session, issue *protocol.Issue, play protocol.SessionPlay
 			case protocol.StuckReasonConflict:
 				return protocol.PlotView{Crop: protocol.CropWithered, Badge: mkBadge(coreMsgs().SharedStuckConflict(), protocol.BadgeToneBug)}
 			case protocol.StuckReasonInterrupted:
-				return protocol.PlotView{Crop: cropGrowth(h, play), Badge: mkBadge(coreMsgs().SharedStuckInterrupted(), protocol.BadgeToneStuck)}
+				return protocol.PlotView{Crop: growth, Badge: mkBadge(coreMsgs().SharedStuckInterrupted(), protocol.BadgeToneStuck)}
 			case protocol.StuckReasonQuiet:
 				return protocol.PlotView{Crop: protocol.CropDry, Badge: mkBadge(coreMsgs().SharedStuckQuiet(), protocol.BadgeToneStuck)}
 			}
 		}
 		return protocol.PlotView{Crop: protocol.CropWithered, Badge: mkBadge(coreMsgs().ServerGameBadgeBugs(), protocol.BadgeToneBug)}
 	default:
-		return plotOfSession(h, play)
+		return protocol.PlotView{Crop: growth}
 	}
 }
 
@@ -272,7 +279,7 @@ func plotOfSession(h protocol.Session, play protocol.SessionPlay) protocol.PlotV
 		}
 		return protocol.PlotView{Crop: cropGrowth(h, play)}
 	case protocol.PhaseKindDone:
-		return protocol.PlotView{Crop: ripeCrop(h), Badge: mkBadge(coreMsgs().ServerGameBadgeRipe(), protocol.BadgeToneRipe)}
+		return protocol.PlotView{Crop: ripeCrop(h.Id), Badge: mkBadge(coreMsgs().ServerGameBadgeRipe(), protocol.BadgeToneRipe)}
 	case protocol.PhaseKindFailed:
 		return protocol.PlotView{Crop: protocol.CropWithered, Badge: mkBadge(coreMsgs().ServerGameBadgeBugs(), protocol.BadgeToneBug)}
 	case protocol.PhaseKindResting:

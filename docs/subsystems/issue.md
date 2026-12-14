@@ -35,7 +35,7 @@ flowchart LR
 
 ## 模型和不变量
 
-- **存意图、拖卡不派活**：库表存意图（`backlog`/`todo`/`done`/`canceled` 与打回态），`internal/core` 纯函数结合活跃会话与 `lastRun` 算阶段 `stage` 与动作。`backlog -> todo` 仅改排队，不隐式拉起会话。泳道拖拽按步长 `1000` 取中点，碰撞时单事务重排；末轮 `failed` 不可直接完成。
+- **存意图、拖卡不派活**：库表存意图（`backlog`/`todo`/`done`/`canceled` 与打回态），`internal/core` 纯函数结合活跃会话与 `lastRun` 算阶段 `stage` 与动作。`backlog -> todo` 仅改排队，不隐式拉起会话。排队时间只在待办态参与判定，进入执行和复核后保留供回顾统计。退回草稿清空，重新排队时刷新。泳道拖拽按步长 `1000` 取中点，碰撞时单事务重排；末轮 `failed` 不可直接完成。
 - **解耦与评论防环**：`svc/issue` 与 `svc/cron` 不导入 `agent` 或 `runtime`，跨层唤醒经 `Outbox` 与 `internal/server/orchestration.go` 编排。仅人类评论 `@mention` 触发派活，Agent 评论 `@mention` 只记审计不唤起。工单已有在途主执行会话时，`@<other_agent>` 以只读协作者加入。
 - **父子拆单与 DAG**：`issue.split` 在同一 `issue` 表生成继承 `repo` 并挂 `parent` 的子工单，按 `blockedBy` 阻塞未完前置项。`triage` 结果在用户确认前仅暂存，不改原单。
 - **隐藏 `Base` 验收表**：每单挂隐藏 `Base` 验收表（`acceptanceNoteId`）与可选正文笔记（`bodyNoteId`）。`refine` 写回正文与标准，派活后锁标准行，轮次按行 ID 回写进度。仅有效 `issue_report` 且无待答问题才进待审；`issue.review` 通过归档 `done`，打回记 `Finding` 退回重做。

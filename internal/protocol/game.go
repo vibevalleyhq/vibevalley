@@ -281,13 +281,27 @@ type Badge struct {
 }
 
 type PlotView struct {
-	Crop  Crop   `json:"crop"`
-	Badge *Badge `json:"badge,omitempty"`
+	Number int64          `json:"number,omitempty"`
+	Title  string         `json:"title,omitempty"`
+	Stage  IssueStageKind `json:"stage,omitempty"`
+	Crop   Crop           `json:"crop"`
+	Badge  *Badge         `json:"badge,omitempty"`
+}
+
+// FarmWorker exposes the action class only. Tool arguments, command text
+// and session transcripts belong to the session, never to the scene.
+type FarmWorker struct {
+	SessionId SessionId     `json:"sessionId"`
+	IssueId   IssueId       `json:"issueId,omitempty"`
+	Name      string        `json:"name"`
+	Action    SessionAction `json:"action"`
 }
 
 type FarmView struct {
 	Level       FarmLevel                  `json:"level"`
+	OpenIssues  int                        `json:"openIssues,omitempty"`
 	Plots       map[string]PlotView        `json:"plots"`
+	Workers     []FarmWorker               `json:"workers,omitempty"`
 	Plays       map[string]SessionPlayView `json:"plays"`
 	Decorations []YardDecoration           `json:"decorations,omitempty"`
 }
