@@ -382,7 +382,7 @@ func renderNotesHistoryDrawer(p design.Palette, s *shell.Shell, st *Page, active
 						st.bump(s)
 					})
 			})
-			myui.Column().Style(style.Grow(1), style.Overflow(style.Scroll), style.Gap(6)).Children(func() {
+			myui.Column().TrackScroll(s.ScrollState("notes:drawer:history:"+activeEntry.ID)).Style(style.Grow(1), style.Overflow(style.Scroll), style.Gap(6)).Children(func() {
 				for i, entry := range entries {
 					cur := entry
 					bg := p.Page
@@ -507,7 +507,7 @@ func renderNotesFilesDrawer(p design.Palette, s *shell.Shell, st *Page, activeEn
 						st.writeNoteFileRPC(s, activeEntry.ID, path, "# "+path+"\n", "create "+path)
 					})
 			})
-			myui.Column().Style(style.MaxHeight(180), style.Overflow(style.Scroll), style.Gap(4)).Children(func() {
+			myui.Column().TrackScroll(s.ScrollState("notes:drawer:files:"+activeEntry.ID)).Style(style.MaxHeight(180), style.Overflow(style.Scroll), style.Gap(4)).Children(func() {
 				for i, f := range files {
 					cur := f
 					bg := p.Page

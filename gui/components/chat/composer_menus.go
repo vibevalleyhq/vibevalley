@@ -362,6 +362,7 @@ type ModelPopoverProps struct {
 	ActiveModel     string
 	ActiveEffort    string
 	SearchSig       *myui.Signal[string]
+	ListScroll      *myui.ScrollState
 	Zh              bool
 	OnRefreshAgents func()
 	OnSelectAgent   func(agentID, runtimeID string)
@@ -428,7 +429,11 @@ func ModelPopover(p design.Palette, props ModelPopoverProps) {
 						inp.Label("chat-model-search").Style(style.Grow(1), style.MinWidth(0), style.Height(22), design.FontSans(), style.FontSize(11.5), style.TextColor(p.Ink), style.Background(style.Transparent))
 					})
 
-				myui.Column().Style(style.Width(style.Percent(100)), style.MaxHeight(260), style.Overflow(style.Scroll), style.Gap(2)).Children(func() {
+				modelCol := myui.Column()
+				if props.ListScroll != nil {
+					modelCol = modelCol.TrackScroll(props.ListScroll)
+				}
+				modelCol.Style(style.Width(style.Percent(100)), style.MaxHeight(260), style.Overflow(style.Scroll), style.Gap(2)).Children(func() {
 					myui.Dynamic(func() {
 						q := strings.ToLower(strings.TrimSpace(searchSig.Get()))
 						var directModels, orchModels []ModelOption

@@ -325,7 +325,7 @@ func (s *Shell) renderRail(p design.Palette, connStatus bridge.ConnectionStatus,
 			s.renderRailDivider(p, 0, 0, compact)
 
 			// Primary work & setup navigation groups (py-2, gap-1 = 4px).
-			myui.Column().Style(
+			myui.Column().TrackScroll(s.ScrollState("shell:rail")).Style(
 				style.Grow(1), style.Overflow(style.Scroll),
 				style.MinHeight(0),
 				style.Width(style.Percent(100)),

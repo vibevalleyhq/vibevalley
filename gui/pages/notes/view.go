@@ -346,6 +346,7 @@ func renderNotesSidebar(p design.Palette, s *shell.Shell, st *Page) {
 
 			// Scrollable tree rows
 			myui.Column().
+				TrackScroll(s.ScrollState("notes:sidebar")).
 				Style(style.Grow(1), style.Overflow(style.Scroll), style.Padding(0, 8, 16, 8), style.Gap(2)).
 				Children(func() {
 					myui.Dynamic(func() {

@@ -31,7 +31,9 @@ type TimelineProps struct {
 	SelectedID string
 	// Scroll keeps the horizontal position across rebuilds; when nil an internal state
 	// scrolls to today once.
-	Scroll *myui.ScrollState
+	Scroll         *myui.ScrollState
+	VerticalScroll *myui.ScrollState
+	DrawerScroll   *myui.ScrollState
 
 	OnOpen           func(id string)
 	OnReschedule     func(id string, startMs, endMs *int64) // nil leaves that date untouched
@@ -192,7 +194,11 @@ func (c *tgCtx) header() {
 
 func (c *tgCtx) grid() {
 	m := c.m
-	myui.ScrollView().Label("timeline-scroll").Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+	vsv := myui.ScrollView().Label("timeline-scroll")
+	if c.props.VerticalScroll != nil {
+		vsv = vsv.TrackScroll(c.props.VerticalScroll)
+	}
+	vsv.Style(style.Grow(1), style.MinHeight(0)).Children(func() {
 		myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Start)).Children(func() {
 			c.treeColumn()
 			c.hasGrid = true
@@ -601,7 +607,11 @@ func (c *tgCtx) drawer(canClose bool) {
 						})
 					}
 				})
-			myui.ScrollView().Style(style.MinHeight(0), style.MaxHeight(176), style.PaddingX(8), style.PaddingY(4)).Children(func() {
+			dsv := myui.ScrollView()
+			if c.props.DrawerScroll != nil {
+				dsv = dsv.TrackScroll(c.props.DrawerScroll)
+			}
+			dsv.Style(style.MinHeight(0), style.MaxHeight(176), style.PaddingX(8), style.PaddingY(4)).Children(func() {
 				startMs, dueMs := TimelineScheduleTodaySpan(c.today)
 				for _, it := range items {
 					c.drawerItem(it, startMs, dueMs)

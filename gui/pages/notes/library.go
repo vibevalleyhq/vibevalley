@@ -197,6 +197,7 @@ func renderNotesLibraryGallery(p design.Palette, s *shell.Shell, st *Page, entri
 
 	myui.Column().
 		Label("notes-library-gallery").
+		TrackScroll(s.ScrollState("notes:library")).
 		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page), style.Overflow(style.Scroll)).
 		Children(func() {
 			// Category filter pill strip

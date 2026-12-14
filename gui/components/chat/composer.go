@@ -611,6 +611,7 @@ func renderComposerToolbar(p design.Palette, props ComposerProps, readSnap func(
 							design.Icon("expand", 9, p.Faint)
 						})
 					if props.ModelMenuSig != nil {
+						modelListScroll := myui.NewScrollState()
 						design.Popover(modelBtn, props.ModelMenuSig, design.PopoverOptions{
 							Placement: &myui.Placement{Side: myui.SideTop, Offset: 6},
 						}, func() {
@@ -625,6 +626,7 @@ func renderComposerToolbar(p design.Palette, props ComposerProps, readSnap func(
 									ActiveModel:     cur.ActiveModel,
 									ActiveEffort:    cur.ActiveEffort,
 									SearchSig:       props.ModelSearchSig,
+									ListScroll:      modelListScroll,
 									Zh:              cur.Zh,
 									OnRefreshAgents: props.OnRefreshAgents,
 									OnSelectAgent:   props.OnSelectAgent,

@@ -369,3 +369,63 @@ func TestSidebarFloatingMountPopoverAndSessionMenuZeroLayoutShift(t *testing.T) 
 		t.Fatalf("unexpected static effects: %v", s)
 	}
 }
+
+func TestFilesPanePreservesTreeScrollOnFileClick(t *testing.T) {
+	treeScroll := myui.NewScrollState()
+	nodes := make([]workspace.FileTreeNode, 30)
+	openTabs := make([]workspace.OpenFileTab, 30)
+	for i := range nodes {
+		slug := "file-" + string(rune('0'+(i/10))) + string(rune('0'+(i%10))) + "-go"
+		path := "src/file_" + string(rune('0'+(i/10))) + string(rune('0'+(i%10))) + ".go"
+		nodes[i] = workspace.FileTreeNode{
+			ID:    path,
+			Slug:  slug,
+			Label: path[4:],
+		}
+		openTabs[i] = workspace.OpenFileTab{
+			Path:  path,
+			Title: path[4:],
+			Slug:  slug,
+		}
+	}
+	activeFile := myui.NewSignal(nodes[0].ID)
+
+	tester := myui.NewTester(func() {
+		myui.Dynamic(func() {
+			workspace.FilesPane(design.LightPalette, workspace.FilesPaneProps{
+				RepoName:       "vibevalley",
+				Tree:           nodes,
+				OpenFiles:      openTabs[:2],
+				ActiveOpenFile: activeFile.Get(),
+				TreeScroll:     treeScroll,
+				RenderOpenFile: func(tab workspace.OpenFileTab) {
+					myui.Text("viewer:" + tab.Path)
+				},
+				OnOpenFile: func(id string) {
+					activeFile.Set(id)
+				},
+			})
+		})
+	}, 760, 360)
+	defer tester.Close()
+	tester.Frame()
+
+	treeScroll.ScrollTo(0, 240)
+	tester.Frame()
+	scrolledY := treeScroll.Y()
+	if scrolledY < 160 {
+		t.Fatalf("expected files tree to scroll down before click, got Y=%v", scrolledY)
+	}
+
+	if err := tester.Click("tree-node-" + nodes[16].Slug); err != nil {
+		t.Fatalf("click %s: %v", nodes[16].Slug, err)
+	}
+	tester.Frame()
+
+	if activeFile.Peek() != nodes[16].ID {
+		t.Fatalf("expected activeFile=%q, got %q", nodes[16].ID, activeFile.Peek())
+	}
+	if afterY := treeScroll.Y(); afterY != scrolledY {
+		t.Fatalf("expected files tree scroll Y=%v to stay stable on click, got %v", scrolledY, afterY)
+	}
+}

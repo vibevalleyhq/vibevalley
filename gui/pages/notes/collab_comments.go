@@ -511,6 +511,7 @@ func (st *Page) renderNotesCollabRail(
 		ActiveSuggestionID: activeSugID,
 		Outline:            outlineItems,
 		ActiveOutlineID:    activeOutline,
+		ScrollState:        s.ScrollState("notes:comment-rail:" + activeEntry.ID + ":" + string(tab)),
 		NowMs:              time.Now().UnixMilli(),
 		OutlineFooter: func() {
 			if hasAgentOrig {
@@ -633,7 +634,7 @@ func (st *Page) renderNotesDocBacklinksFooter(p design.Palette, s *shell.Shell, 
 						icon = "thread"
 					}
 					myui.ButtonBase().
-						Label("notes-doc-backlink-" + string(cur.Kind) + "-" + cur.ID).
+						Label("notes-doc-backlink-"+string(cur.Kind)+"-"+cur.ID).
 						Style(
 							style.Direction(style.Horizontal),
 							style.Height(24),

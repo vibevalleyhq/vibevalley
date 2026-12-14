@@ -523,7 +523,7 @@ func renderProjectImagePane(p design.Palette, s *shell.Shell, pg *Page, open *Ri
 							style.Overflow(style.Clip),
 						).
 						Children(func() {
-							design.ScrollContainer(p, func() {
+							imgSV := design.ScrollContainer(p, func() {
 								myui.Box().
 									Style(style.Padding(16), style.Align(style.Center), style.Justify(style.Center)).
 									Children(func() {
@@ -533,7 +533,8 @@ func renderProjectImagePane(p design.Palette, s *shell.Shell, pg *Page, open *Ri
 											Style(style.Width(dispW), style.Height(dispH), style.Cursor(style.CursorPointer)).
 											OnClick(toggleZoom)
 									})
-							}).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100)), style.Height(style.Percent(100)))
+							})
+							imgSV.TrackScroll(pg.rightHubScrollState(s, "projects:image:"+open.Path)).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100)), style.Height(style.Percent(100)))
 						})
 				})
 		})

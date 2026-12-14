@@ -114,14 +114,18 @@ func SwarmPanel(
 	pg.mu.Unlock()
 
 	chat.AgentTeamPanel(p, chat.AgentTeamPanelProps{
-		Swarm:           toChatSwarmView(swarm),
-		ActiveTab:       activeTab,
-		SelectedMember:  selectedMember,
-		AgentFilter:     agentFilter,
-		BoardReversed:   boardReversed,
-		BoardQuerySig:   pg.SwarmBoardQuery,
-		TranscriptSteps: toChatChildSteps(transcriptSteps),
-		Zh:              s != nil && s.Locale == protocol.LocaleZh,
+		Swarm:             toChatSwarmView(swarm),
+		ActiveTab:         activeTab,
+		SelectedMember:    selectedMember,
+		AgentFilter:       agentFilter,
+		BoardReversed:     boardReversed,
+		BoardQuerySig:     pg.SwarmBoardQuery,
+		TranscriptSteps:   toChatChildSteps(transcriptSteps),
+		Zh:                s != nil && s.Locale == protocol.LocaleZh,
+		OverviewScroll:    pg.rightHubScrollState(s, "projects:swarm:overview:"+sessionID),
+		RosterListScroll:  pg.rightHubScrollState(s, "projects:swarm:roster:"+sessionID),
+		RosterStepsScroll: pg.rightHubScrollState(s, "projects:swarm:steps:"+sessionID+":"+selectedMember),
+		BoardScroll:       pg.rightHubScrollState(s, "projects:swarm:board:"+sessionID),
 		OnSelectTab: func(next string) {
 			pg.mu.Lock()
 			pg.SwarmTab = next

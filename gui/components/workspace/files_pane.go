@@ -34,6 +34,7 @@ type FilesPaneProps struct {
 	ActiveOpenFile string
 	TreeWidth      *myui.Signal[float32]
 	TreeVisible    *myui.Signal[bool]
+	TreeScroll     *myui.ScrollState
 	RenderOpenFile func(tab OpenFileTab)
 
 	OnBackToTree     func()
@@ -216,13 +217,17 @@ func renderTreeColumn(p design.Palette, props FilesPaneProps, showResume bool, b
 				return
 			}
 
-			design.ScrollContainer(p, func() {
+			treeScroll := design.ScrollContainer(p, func() {
 				myui.Column().
 					Style(style.Padding(6, 8, 12, 8), style.Gap(1), style.Width(style.Percent(100))).
 					Children(func() {
 						renderFileTreeNodes(p, props.Tree, props.ExpandedDirs, props.ActiveOpenFile, 0, props.OnToggleDir, props.OnOpenFile)
 					})
-			}).Style(style.Grow(1), style.MinHeight(0))
+			})
+			if props.TreeScroll != nil {
+				treeScroll.TrackScroll(props.TreeScroll)
+			}
+			treeScroll.Style(style.Grow(1), style.MinHeight(0))
 
 			myui.Row().
 				Style(

@@ -334,6 +334,7 @@ func (pg *Page) renderMaterializedBodyEditor(
 						DraftText:       draftSig,
 						ReplyText:       replySig,
 						Suggestions:     sugs,
+						ScrollState:     s.ScrollState("board:comment-rail:" + bodyID + ":" + string(railTab)),
 						NowMs:           time.Now().UnixMilli(),
 						OnTabChange: func(next blockeditor.CommentRailTab) {
 							pg.extraMu.Lock()

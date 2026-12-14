@@ -369,8 +369,9 @@ func (pg *Page) renderSubagentsSection(
 					return
 				}
 				biztrajectory.WorkLog(p, biztrajectory.WorkLogProps{
-					Steps: childStepsToEvents(tr.Steps),
-					NowMs: nowMs,
+					Steps:       childStepsToEvents(tr.Steps),
+					NowMs:       nowMs,
+					ScrollState: s.ScrollState("sessions:subagent:worklog:" + trKey),
 				})
 			},
 		})

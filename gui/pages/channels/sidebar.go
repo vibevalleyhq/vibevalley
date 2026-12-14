@@ -143,7 +143,7 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 			})
 
 			// Scrollable channel & local teammates list
-			design.ScrollContainer(p, func() {
+			sidebarScroll := design.ScrollContainer(p, func() {
 				myui.Dynamic(func() {
 					pg.track(s)
 					snap := pg.snapshotChannelView(s)
@@ -199,13 +199,14 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 						if len(visible) > 24 {
 							listH := min(float32(len(visible))*36, 480)
 							myui.Box().Style(style.Width(style.Percent(100)), style.Height(listH)).Children(func() {
-								myui.List(
+								chanList := myui.List(
 									visible,
 									func(it protocol.Channel) string { return it.Id },
 									func(it protocol.Channel, _ myui.ListRow) {
 										pg.renderChannelListItem(s, p, it, summary, mentionsByChannel[it.Id], it.Id == activeID)
 									},
 								).RowHeight(36).RowStyle(channelListRowStyle).Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0))
+								chanList.Element.TrackScroll(s.ScrollState("channels:sidebar:list"))
 							})
 						} else {
 							for _, ch := range visible {
@@ -266,6 +267,7 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 					})
 				})
 			})
+			sidebarScroll.TrackScroll(s.ScrollState("channels:sidebar"))
 		})
 }
 

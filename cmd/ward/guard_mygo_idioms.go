@@ -54,7 +54,7 @@ func checkMyGoIdioms(pkg *packages.Package, file *ast.File, rp, rel string, impo
 		return strings.HasSuffix(imp, "/gui/design")
 	}
 
-	isDynamicCall := func(call *ast.CallExpr) (*ast.FuncLit, bool) {
+	isDynamicCall := func(call *ast.CallExpr, localClosures map[string]*ast.FuncLit) (*ast.FuncLit, bool) {
 		sel, ok := call.Fun.(*ast.SelectorExpr)
 		if !ok || sel.Sel.Name != "Dynamic" || len(call.Args) != 1 {
 			return nil, false
@@ -63,11 +63,17 @@ func checkMyGoIdioms(pkg *packages.Package, file *ast.File, rp, rel string, impo
 		if !ok || !isMyUI(id) {
 			return nil, false
 		}
-		fn, ok := call.Args[0].(*ast.FuncLit)
-		if !ok || fn.Body == nil {
-			return nil, false
+		switch arg := call.Args[0].(type) {
+		case *ast.FuncLit:
+			if arg.Body != nil {
+				return arg, true
+			}
+		case *ast.Ident:
+			if fn := localClosures[arg.Name]; fn != nil && fn.Body != nil {
+				return fn, true
+			}
 		}
-		return fn, true
+		return nil, false
 	}
 
 	isTextInputCall := func(call *ast.CallExpr) (string, bool) {
@@ -101,29 +107,93 @@ func checkMyGoIdioms(pkg *packages.Package, file *ast.File, rp, rel string, impo
 		return "", false
 	}
 
-	isScrollCall := func(call *ast.CallExpr) (string, bool) {
+	isScrollCall := func(call *ast.CallExpr) (name string, isPersistentHelper bool, ok bool) {
 		switch fun := call.Fun.(type) {
 		case *ast.SelectorExpr:
-			id, ok := fun.X.(*ast.Ident)
-			if !ok {
-				return "", false
+			id, isID := fun.X.(*ast.Ident)
+			if !isID {
+				return "", false, false
 			}
-			name := fun.Sel.Name
-			if isMyUI(id) && name == "ScrollView" {
-				return id.Name + "." + name, true
+			fnName := fun.Sel.Name
+			if isMyUI(id) {
+				switch fnName {
+				case "ScrollView", "List", "Tree", "Table", "GridView":
+					return id.Name + "." + fnName, false, true
+				}
 			}
-			if isDesignPkg(id) && (name == "ScrollContainer" || name == "PersistentScroll") {
-				return id.Name + "." + name, true
+			if isDesignPkg(id) && (fnName == "ScrollContainer" || fnName == "PersistentScroll") {
+				return id.Name + "." + fnName, fnName == "PersistentScroll", true
 			}
-			if name == "PersistentScroll" {
-				return id.Name + "." + name, true
+			if fnName == "PersistentScroll" {
+				return id.Name + "." + fnName, true, true
 			}
 		case *ast.Ident:
 			if isDesign && (fun.Name == "ScrollContainer" || fun.Name == "PersistentScroll") {
-				return fun.Name, true
+				return fun.Name, fun.Name == "PersistentScroll", true
 			}
 		}
-		return "", false
+		return "", false, false
+	}
+
+	collectTrackedScrollNodes := func(root ast.Node) map[*ast.CallExpr]bool {
+		tracked := map[*ast.CallExpr]bool{}
+		if root == nil {
+			return tracked
+		}
+		varCalls := map[string][]*ast.CallExpr{}
+		var findScrollInChain func(expr ast.Expr) *ast.CallExpr
+		findScrollInChain = func(expr ast.Expr) *ast.CallExpr {
+			c, isCall := expr.(*ast.CallExpr)
+			if !isCall {
+				return nil
+			}
+			if _, _, ok := isScrollCall(c); ok {
+				return c
+			}
+			if sel, isSel := c.Fun.(*ast.SelectorExpr); isSel {
+				return findScrollInChain(sel.X)
+			}
+			return nil
+		}
+		var rootVarOf func(expr ast.Expr) string
+		rootVarOf = func(expr ast.Expr) string {
+			switch e := expr.(type) {
+			case *ast.Ident:
+				return e.Name
+			case *ast.SelectorExpr:
+				return rootVarOf(e.X)
+			case *ast.CallExpr:
+				if sel, isSel := e.Fun.(*ast.SelectorExpr); isSel {
+					return rootVarOf(sel.X)
+				}
+			}
+			return ""
+		}
+		ast.Inspect(root, func(cur ast.Node) bool {
+			switch st := cur.(type) {
+			case *ast.AssignStmt:
+				for i, lhs := range st.Lhs {
+					if id, isID := lhs.(*ast.Ident); isID && i < len(st.Rhs) {
+						if sc := findScrollInChain(st.Rhs[i]); sc != nil {
+							varCalls[id.Name] = append(varCalls[id.Name], sc)
+						}
+					}
+				}
+			case *ast.CallExpr:
+				if sel, isSel := st.Fun.(*ast.SelectorExpr); isSel && sel.Sel.Name == "TrackScroll" {
+					if sc := findScrollInChain(sel.X); sc != nil {
+						tracked[sc] = true
+					}
+					if vn := rootVarOf(sel.X); vn != "" {
+						for _, sc := range varCalls[vn] {
+							tracked[sc] = true
+						}
+					}
+				}
+			}
+			return true
+		})
+		return tracked
 	}
 
 	isMountedTriggerCtor := func(call *ast.CallExpr) (string, bool) {
@@ -155,8 +225,8 @@ func checkMyGoIdioms(pkg *packages.Package, file *ast.File, rp, rel string, impo
 	}
 
 	// Walk synchronous render statements inside a myui.Dynamic closure, skipping deferred event callbacks.
-	var walkDynamicBody func(n ast.Node, dynLine int)
-	walkDynamicBody = func(n ast.Node, dynLine int) {
+	var walkDynamicBody func(n ast.Node, dynLine int, tracked map[*ast.CallExpr]bool)
+	walkDynamicBody = func(n ast.Node, dynLine int, tracked map[*ast.CallExpr]bool) {
 		if n == nil {
 			return
 		}
@@ -189,15 +259,15 @@ func checkMyGoIdioms(pkg *packages.Package, file *ast.File, rp, rel string, impo
 						})
 					}
 				}
-				if name, ok := isScrollCall(node); ok {
+				if name, isPersistentHelper, ok := isScrollCall(node); ok && (isPersistentHelper || !tracked[node]) {
 					if !allowLines.allows(line, "scroll-in-dynamic") && !allowLines.allows(dynLine, "scroll-in-dynamic") {
 						report.Violations = append(report.Violations, Violation{
 							Rule:    "no-scroll-in-dynamic",
 							Package: pkg.PkgPath,
 							File:    rel,
 							Line:    line,
-							Message: fmt.Sprintf("%s mounted inside myui.Dynamic (line %d) resets scroll position and recreates scroll state on updates", name, dynLine),
-							Fix:     "Keep ScrollView/ScrollContainer mounted outside myui.Dynamic (or inside myui.Show/myui.DynamicOn) and place myui.For or a scoped Dynamic inside Children.",
+							Message: fmt.Sprintf("%s mounted inside myui.Dynamic (line %d) without TrackScroll resets scroll position on updates", name, dynLine),
+							Fix:     "Mount ScrollView/ScrollContainer/List outside myui.Dynamic, or bind a persistent *myui.ScrollState via .TrackScroll(state).",
 						})
 					}
 				}
@@ -213,13 +283,13 @@ func checkMyGoIdioms(pkg *packages.Package, file *ast.File, rp, rel string, impo
 				}
 				if isDeferredEventCall(callName) {
 					if sel, ok := node.Fun.(*ast.SelectorExpr); ok {
-						walkDynamicBody(sel.X, dynLine)
+						walkDynamicBody(sel.X, dynLine, tracked)
 					}
 					for _, arg := range node.Args {
 						if _, isFn := arg.(*ast.FuncLit); isFn {
 							continue
 						}
-						walkDynamicBody(arg, dynLine)
+						walkDynamicBody(arg, dynLine, tracked)
 					}
 					return false
 				}
@@ -234,6 +304,21 @@ func checkMyGoIdioms(pkg *packages.Package, file *ast.File, rp, rel string, impo
 			continue
 		}
 		enclosingName := fnDecl.Name.Name
+		localClosures := map[string]*ast.FuncLit{}
+		ast.Inspect(fnDecl.Body, func(n ast.Node) bool {
+			as, isAssign := n.(*ast.AssignStmt)
+			if !isAssign {
+				return true
+			}
+			for i, lhs := range as.Lhs {
+				if id, isID := lhs.(*ast.Ident); isID && i < len(as.Rhs) {
+					if fl, isFL := as.Rhs[i].(*ast.FuncLit); isFL {
+						localClosures[id.Name] = fl
+					}
+				}
+			}
+			return true
+		})
 
 		ast.Inspect(fnDecl.Body, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
@@ -243,7 +328,7 @@ func checkMyGoIdioms(pkg *packages.Package, file *ast.File, rp, rel string, impo
 			line := pkg.Fset.Position(call.Pos()).Line
 
 			// 1. no-dynamic-in-design & 2/3. no-textinput-in-dynamic / no-scroll-in-dynamic
-			if dynFn, ok := isDynamicCall(call); ok {
+			if dynFn, ok := isDynamicCall(call, localClosures); ok {
 				if isDesign && enclosingName != "PersistentScroll" && !allowLines.allows(line, "dynamic-in-design") {
 					report.Violations = append(report.Violations, Violation{
 						Rule:    "no-dynamic-in-design",
@@ -254,7 +339,7 @@ func checkMyGoIdioms(pkg *packages.Package, file *ast.File, rp, rel string, impo
 						Fix:     "Use myui.Show, myui.NewSelector, style.Checked/Hover, or IconReactive (Element.Draw + myui.Effect Repaint).",
 					})
 				}
-				walkDynamicBody(dynFn.Body, line)
+				walkDynamicBody(dynFn.Body, line, collectTrackedScrollNodes(dynFn.Body))
 			}
 
 			// 4. no-local-const-style-of

@@ -457,6 +457,7 @@ func (pg *Page) renderCreateStudio(p design.Palette, s *shell.Shell) {
 func (pg *Page) renderInspector(p design.Palette, s *shell.Shell, selected *jobViewRow) {
 	myui.Column().
 		Label("media-inspector").
+		TrackScroll(s.ScrollState("media:inspector")).
 		Style(
 			style.Width(284),
 			style.NoShrink(true),

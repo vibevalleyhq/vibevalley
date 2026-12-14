@@ -73,9 +73,10 @@ type Shell struct {
 	RenderTab     func(s *Shell, tab int)
 	RenderPairing func(s *Shell)
 
-	mu      sync.RWMutex
-	mainWin *mygo.Window
-	onQuit  func()
+	mu           sync.RWMutex
+	mainWin      *mygo.Window
+	onQuit       func()
+	scrollStates map[string]*myui.ScrollState
 
 	bootOpts Options
 }
@@ -115,6 +116,24 @@ func New(opts Options) *Shell {
 		bootOpts:         opts,
 	}
 	return sh
+}
+
+// ScrollState returns a persistent ScrollState scoped to this mobile Shell instance and key name.
+func (s *Shell) ScrollState(name string) *myui.ScrollState {
+	if s == nil {
+		return myui.NewScrollState()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.scrollStates == nil {
+		s.scrollStates = make(map[string]*myui.ScrollState)
+	}
+	if st, ok := s.scrollStates[name]; ok && st != nil {
+		return st
+	}
+	st := myui.NewScrollState()
+	s.scrollStates[name] = st
+	return st
 }
 
 // BindWindow attaches the native MyGo window so background callbacks post onto win.Update.

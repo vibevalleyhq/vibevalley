@@ -97,6 +97,7 @@ type SidebarProps struct {
 	ActiveTab           string
 	Groups              []NavGroup
 	CollapsedDomains    map[string]bool
+	ScrollState         *myui.ScrollState
 	OnToggleDomain      func(domainID string)
 	RenderSearchBox     func()
 	RenderSearchResults func() bool
@@ -124,6 +125,7 @@ type AppearancePanelProps struct {
 	FontPickerOpen   *myui.Signal[bool]   // caller-owned
 	FontQuery        *myui.Signal[string] // caller-owned search text
 	PreviewFont      *myui.Signal[string] // caller-owned focus preview family ("" = none)
+	FontListScroll   *myui.ScrollState
 	OnSelectMonoFont func(family string)
 
 	TerminalFontSize         int // pt

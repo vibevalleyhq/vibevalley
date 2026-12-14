@@ -17,11 +17,15 @@ func Opacity(_ float32) Attr { return Attr{} }
 type Signal[T any] struct{ v T }
 func (s *Signal[T]) Set(v T) { s.v = v }
 func (s *Signal[T]) Get() T { return s.v }
+type ScrollState struct{}
 type Elem struct{}
 func (e Elem) Children(fn func()) Elem { return e }
 func (e Elem) Label(_ string) Elem { return e }
 func (e Elem) OnClick(fn func()) Elem { return e }
 func (e Elem) OnHover(fn func(bool)) Elem { return e }
+func (e Elem) TrackScroll(_ *ScrollState) Elem { return e }
+type ListElem struct{ Element Elem }
+func List(_ []string) ListElem { return ListElem{} }
 type MenuParts struct { Trigger Elem }
 func Row() Elem { return Elem{} }
 func MenuBase(_ *Signal[bool]) *MenuParts { return &MenuParts{} }
@@ -79,6 +83,14 @@ func Render(q *myui.Signal[string], hovered *myui.Signal[bool], open func() bool
 		myui.TextInput(q)
 		design.ScrollContainer(func() {})
 	})
+	// Clean: ScrollView/List inside Dynamic WITH persistent TrackScroll
+	st := &myui.ScrollState{}
+	renderTracked := func() {
+		design.ScrollContainer(func() {}).TrackScroll(st)
+		lv := myui.List(nil)
+		lv.Element.TrackScroll(st)
+	}
+	myui.Dynamic(renderTracked)
 	// Clean: TextInput + ScrollView inside Show
 	myui.Show(open, func() {
 		myui.TextInput(q)

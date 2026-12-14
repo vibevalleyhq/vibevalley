@@ -21,18 +21,18 @@ var baseListRowStyle = style.Of(
 )
 
 type baseViewSnapshot struct {
-	viewKind      protocol.BaseViewKind
-	columns       []protocol.BaseColumn
-	rows          []protocol.BaseRow
-	editRowID     string
-	editColID     string
-	sortColID     string
-	sortDesc      bool
-	groupByCol    string
-	rowPickerRow  string
-	rowPickerCol  string
-	isAcceptance  bool
-	accProg       protocol.AcceptanceProgress
+	viewKind     protocol.BaseViewKind
+	columns      []protocol.BaseColumn
+	rows         []protocol.BaseRow
+	editRowID    string
+	editColID    string
+	sortColID    string
+	sortDesc     bool
+	groupByCol   string
+	rowPickerRow string
+	rowPickerCol string
+	isAcceptance bool
+	accProg      protocol.AcceptanceProgress
 }
 
 func (st *Page) computeBaseViewSnapshot(noteID string, track bool) baseViewSnapshot {
@@ -57,14 +57,14 @@ func (st *Page) computeBaseViewSnapshot(noteID string, track bool) baseViewSnaps
 	}
 
 	out := baseViewSnapshot{
-		viewKind:      viewKind,
-		editRowID:     editRowID,
-		editColID:     editColID,
-		sortColID:     sortColID,
-		sortDesc:      sortDesc,
-		groupByCol:    groupByCol,
-		rowPickerRow:  rowPickerRow,
-		rowPickerCol:  rowPickerCol,
+		viewKind:     viewKind,
+		editRowID:    editRowID,
+		editColID:    editColID,
+		sortColID:    sortColID,
+		sortDesc:     sortDesc,
+		groupByCol:   groupByCol,
+		rowPickerRow: rowPickerRow,
+		rowPickerCol: rowPickerCol,
 	}
 	if doc == nil || len(doc.Sheets) == 0 {
 		return out
@@ -405,7 +405,7 @@ func renderBaseTableView(
 					})
 
 				// Clean white table rows with hairline dividers & real inline cell editing
-				myui.Column().Style(style.Grow(1), style.Overflow(style.Scroll)).Children(func() {
+				myui.Column().TrackScroll(s.ScrollState("notes:base:table:"+noteID)).Style(style.Grow(1), style.Overflow(style.Scroll)).Children(func() {
 					if len(rows) == 0 {
 						myui.Box().Style(style.Padding(24), style.Align(style.Center)).Children(func() {
 							design.Text(locales.NotesNoBaseRows(), design.RoleMuted, p, style.TextColor(p.Faint))
@@ -524,13 +524,14 @@ func renderBaseTableView(
 							})
 					}
 					if len(rows) > 24 {
-						myui.List(
+						baseList := myui.List(
 							rows,
 							func(r protocol.BaseRow) string { return r.ID },
 							func(r protocol.BaseRow, _ myui.ListRow) {
 								renderBaseRow(r)
 							},
 						).RowHeight(40).RowStyle(baseListRowStyle).Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0))
+						baseList.Element.TrackScroll(s.ScrollState("notes:base:list:" + noteID))
 					} else {
 						for _, row := range rows {
 							renderBaseRow(row)
