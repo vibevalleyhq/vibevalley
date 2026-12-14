@@ -474,10 +474,15 @@ func TestClientDelegationRoutesOnSingleSessionAndVideoStateGuard(t *testing.T) {
 	}
 	assertJSONEqual(t, offFrame.ToJSON(), `{"action":"video.state","source":"camera","enabled":false}`)
 
-	w, h, fps := uint32(1280), uint32(720), uint32(1)
-	sVid := liveSession(t, sampleSetup(t).WithVideoStream(VideoStreamConfig{
-		Codec: VideoCodecH264, Width: &w, Height: &h, FPS: &fps,
-	}), `{"video_stream":{"codec":"h264","fps":1,"width":1280,"height":720}}`)
+	fps, maxSide, interval := uint32(15), uint32(960), uint32(500)
+	sVid := liveSession(t, sampleSetup(t).WithVideo(VideoConfig{
+		Stream: &VideoStreamSpec{
+			Codecs:      []VideoCodec{VideoCodecH264, VideoCodecVP8},
+			FPS:         &fps,
+			MaxLongSide: &maxSide,
+		},
+		IntervalMs: &interval,
+	}), `{"video":{"stream":{"codec":"h264","fps":15,"max_long_side":960},"interval_ms":500}}`)
 	if !sVid.VideoStreamNegotiated() {
 		t.Fatal("expected video negotiated")
 	}

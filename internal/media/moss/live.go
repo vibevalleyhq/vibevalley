@@ -17,6 +17,14 @@ const (
 	PersonaPromptChars = 8000
 	// InstructionsChars is the maximum cumulative instructions rune length.
 	InstructionsChars = 16_000
+	// ScenarioDescChars is the maximum scenario description rune length.
+	ScenarioDescChars = 4000
+	// SpeechChars is the maximum response.create speech rune length.
+	SpeechChars = 2000
+	// ResponseInstructionsChars is the maximum response.create instructions rune length.
+	ResponseInstructionsChars = 4000
+	// MessageTextChars is the maximum conversation.item.create text rune length.
+	MessageTextChars = 8000
 	// ToolsMax is the maximum number of tools registered on a session.
 	ToolsMax = 128
 	// ToolNameChars is the maximum tool name rune length.
@@ -70,11 +78,7 @@ type ToolCall struct {
 
 // NewToolCall constructs a ToolCall.
 func NewToolCall(callID, name, arguments string) ToolCall {
-	return ToolCall{
-		CallID:    callID,
-		Name:      name,
-		Arguments: arguments,
-	}
+	return ToolCall{CallID: callID, Name: name, Arguments: arguments}
 }
 
 // DecodeArguments unmarshals the JSON arguments text into dst.
@@ -88,30 +92,29 @@ type LiveFrame struct {
 }
 
 // ToJSON serializes this LiveFrame to its wire JSON representation.
-func (f LiveFrame) ToJSON() string {
-	return f.event.encode()
-}
+func (f LiveFrame) ToJSON() string { return f.event.encode() }
 
 // Action returns the wire action name of this LiveFrame.
-func (f LiveFrame) Action() string {
-	return f.event.action
-}
+func (f LiveFrame) Action() string { return f.event.action }
 
 type endpoint struct {
-	model LiveModel
-	user  string
+	baseURL string
+	model   LiveModel
+	user    string
 }
 
-func newEndpoint(model LiveModel) endpoint {
-	return endpoint{model: model}
-}
+func newEndpoint(model LiveModel) endpoint { return endpoint{baseURL: LiveURL, model: model} }
 
 func (e endpoint) url() string {
+	base := strings.TrimSpace(e.baseURL)
+	if base == "" {
+		base = LiveURL
+	}
 	pairs := []string{"model=" + url.QueryEscape(e.model.String())}
 	if e.user != "" {
 		pairs = append(pairs, "user="+url.QueryEscape(e.user))
 	}
-	return LiveURL + "?" + strings.Join(pairs, "&")
+	return base + "?" + strings.Join(pairs, "&")
 }
 
 type delegationMode string
@@ -133,10 +136,7 @@ type attachPayload struct {
 }
 
 func defaultAttachPayload() attachPayload {
-	return attachPayload{
-		MemoryScope: MemoryScopeSession,
-		Delegation:  delegationNone,
-	}
+	return attachPayload{MemoryScope: MemoryScopeSession, Delegation: delegationNone}
 }
 
 type patchState uint8
@@ -208,16 +208,25 @@ func (t toolSpec) check() error {
 	return nil
 }
 
+var allowedReplyLanguages = map[string]bool{
+	"": true, "auto": true,
+	"zh": true, "en": true, "ja": true, "ko": true, "de": true, "fr": true,
+	"es": true, "ru": true, "it": true, "pt": true, "tr": true, "el": true,
+	"id": true, "ms": true,
+}
+
 type sessionPatch struct {
-	persona      personaPatch
-	instructions *string
-	tools        *[]toolSpec
+	persona       personaPatch
+	instructions  *string
+	tools         *[]toolSpec
+	replyLanguage *string
+	scenario      *ScenarioConfig
+	idleTimeoutS  *uint32
+	wakePolicy    *WakePolicy
 }
 
 func (p sessionPatch) clone() sessionPatch {
-	cp := sessionPatch{
-		persona: p.persona,
-	}
+	cp := sessionPatch{persona: p.persona}
 	if len(p.persona.value.Aliases) > 0 {
 		cp.persona.value.Aliases = append([]string(nil), p.persona.value.Aliases...)
 	}
@@ -230,6 +239,26 @@ func (p sessionPatch) clone() sessionPatch {
 		copy(list, *p.tools)
 		cp.tools = &list
 	}
+	if p.replyLanguage != nil {
+		v := *p.replyLanguage
+		cp.replyLanguage = &v
+	}
+	if p.scenario != nil {
+		v := *p.scenario
+		cp.scenario = &v
+	}
+	if p.idleTimeoutS != nil {
+		v := *p.idleTimeoutS
+		cp.idleTimeoutS = &v
+	}
+	if p.wakePolicy != nil {
+		v := *p.wakePolicy
+		if v.VADThreshold != nil {
+			th := *v.VADThreshold
+			v.VADThreshold = &th
+		}
+		cp.wakePolicy = &v
+	}
 	return cp
 }
 
@@ -241,6 +270,22 @@ func (p sessionPatch) check() error {
 	}
 	if p.instructions != nil {
 		if err := limitChars("session instructions", *p.instructions, 0, InstructionsChars); err != nil {
+			return err
+		}
+	}
+	if p.replyLanguage != nil && !allowedReplyLanguages[*p.replyLanguage] {
+		return newLimit("reply_language", *p.replyLanguage, "supported short language code such as zh or en")
+	}
+	if p.scenario != nil {
+		if p.scenario.Preset != "" && p.scenario.Preset != ScenarioEager && p.scenario.Preset != ScenarioNormal && p.scenario.Preset != ScenarioCautious {
+			return newLimit("scenario.preset", string(p.scenario.Preset), "eager, normal, or cautious")
+		}
+		if err := limitChars("scenario.description", p.scenario.Description, 0, ScenarioDescChars); err != nil {
+			return err
+		}
+	}
+	if p.idleTimeoutS != nil && *p.idleTimeoutS != 0 {
+		if err := limitRangeUint32("idle_timeout_s", *p.idleTimeoutS, 5, 60); err != nil {
 			return err
 		}
 	}
@@ -303,6 +348,34 @@ func (p sessionPatch) MarshalJSON() ([]byte, error) {
 		}
 		writeField("tools", b)
 	}
+	if p.replyLanguage != nil {
+		b, err := json.Marshal(*p.replyLanguage)
+		if err != nil {
+			return nil, err
+		}
+		writeField("reply_language", b)
+	}
+	if p.scenario != nil {
+		b, err := json.Marshal(*p.scenario)
+		if err != nil {
+			return nil, err
+		}
+		writeField("scenario", b)
+	}
+	if p.idleTimeoutS != nil {
+		if *p.idleTimeoutS == 0 {
+			writeField("idle_timeout_s", []byte("null"))
+		} else {
+			writeField("idle_timeout_s", []byte(strconv.FormatUint(uint64(*p.idleTimeoutS), 10)))
+		}
+	}
+	if p.wakePolicy != nil {
+		b, err := json.Marshal(*p.wakePolicy)
+		if err != nil {
+			return nil, err
+		}
+		writeField("wake_policy", b)
+	}
 	buf.WriteByte('}')
 	return buf.Bytes(), nil
 }
@@ -330,10 +403,7 @@ type outputAudio struct {
 
 func defaultOutputAudio() outputAudio {
 	rate := uint32(48_000)
-	return outputAudio{
-		Format:     outputFormatPCM16,
-		SampleRate: &rate,
-	}
+	return outputAudio{Format: outputFormatPCM16, SampleRate: &rate}
 }
 
 func (o outputAudio) check() error {
@@ -368,10 +438,8 @@ func (o outputAudio) check() error {
 				if err := limitRangeUint32("mp3 output bitrate", *o.Bitrate, 8_000, 160_000); err != nil {
 					return err
 				}
-			} else {
-				if err := limitRangeUint32("mp3 output bitrate", *o.Bitrate, 32_000, 320_000); err != nil {
-					return err
-				}
+			} else if err := limitRangeUint32("mp3 output bitrate", *o.Bitrate, 32_000, 320_000); err != nil {
+				return err
 			}
 		}
 	}
@@ -425,11 +493,11 @@ const (
 )
 
 type mediaConfig struct {
-	OutputAudio *outputAudio       `json:"output_audio,omitempty"`
-	InputAudio  *inputAudio        `json:"input_audio,omitempty"`
-	Playback    *playbackMode      `json:"playback,omitempty"`
-	Profile     *AudioProfile      `json:"profile,omitempty"`
-	VideoStream *VideoStreamConfig `json:"video_stream,omitempty"`
+	OutputAudio *outputAudio  `json:"output_audio,omitempty"`
+	InputAudio  *inputAudio   `json:"input_audio,omitempty"`
+	Playback    *playbackMode `json:"playback,omitempty"`
+	Profile     *AudioProfile `json:"profile,omitempty"`
+	Video       *VideoConfig  `json:"video,omitempty"`
 }
 
 func (m mediaConfig) clone() mediaConfig {
@@ -466,25 +534,9 @@ func (m mediaConfig) clone() mediaConfig {
 		v := *m.Profile
 		cp.Profile = &v
 	}
-	if m.VideoStream != nil {
-		v := *m.VideoStream
-		if v.Width != nil {
-			x := *v.Width
-			v.Width = &x
-		}
-		if v.Height != nil {
-			x := *v.Height
-			v.Height = &x
-		}
-		if v.FPS != nil {
-			x := *v.FPS
-			v.FPS = &x
-		}
-		if v.Bitrate != nil {
-			x := *v.Bitrate
-			v.Bitrate = &x
-		}
-		cp.VideoStream = &v
+	if m.Video != nil {
+		v := m.Video.Clone()
+		cp.Video = &v
 	}
 	return cp
 }
@@ -500,8 +552,8 @@ func (m mediaConfig) check() error {
 			return err
 		}
 	}
-	if m.VideoStream != nil {
-		if err := m.VideoStream.Check(); err != nil {
+	if m.Video != nil {
+		if err := m.Video.Check(); err != nil {
 			return err
 		}
 	}
@@ -576,12 +628,107 @@ type toolOutputItem struct {
 	Output string   `json:"output"`
 }
 
+type messageItem struct {
+	Kind  itemKind             `json:"type"`
+	ID    *string              `json:"id,omitempty"`
+	Role  string               `json:"role"`
+	Text  *string              `json:"-"`
+	Parts []MessageContentPart `json:"-"`
+}
+
+func (m messageItem) MarshalJSON() ([]byte, error) {
+	if m.Text != nil {
+		return json.Marshal(struct {
+			Kind    itemKind `json:"type"`
+			ID      *string  `json:"id,omitempty"`
+			Role    string   `json:"role"`
+			Content string   `json:"content"`
+		}{Kind: itemKindMessage, ID: m.ID, Role: m.Role, Content: *m.Text})
+	}
+	return json.Marshal(struct {
+		Kind    itemKind             `json:"type"`
+		ID      *string              `json:"id,omitempty"`
+		Role    string               `json:"role"`
+		Content []MessageContentPart `json:"content"`
+	}{Kind: itemKindMessage, ID: m.ID, Role: m.Role, Content: m.Parts})
+}
+
+func (m messageItem) check() error {
+	if m.Role != "user" && m.Role != "assistant" {
+		return newLimit("item.role", m.Role, "user or assistant")
+	}
+	if m.Text != nil {
+		return limitChars("item.content", *m.Text, 1, MessageTextChars)
+	}
+	if len(m.Parts) == 0 {
+		return newLimit("item.content", "empty", "at least one content part")
+	}
+	imgCount := 0
+	for _, p := range m.Parts {
+		switch p.Type {
+		case "input_text":
+			if err := limitChars("input_text", p.Text, 1, MessageTextChars); err != nil {
+				return err
+			}
+		case "input_image":
+			if m.Role != "user" {
+				return newLimit("input_image", m.Role, "user role")
+			}
+			imgCount++
+			if imgCount > 4 {
+				return newLimit("input_image count", imgCount, "at most 4 images")
+			}
+			if !strings.HasPrefix(p.ImageURL, "data:image/") {
+				return newLimit("image_url", "prefix", "data:image/<fmt>;base64,...")
+			}
+		default:
+			return newLimit("content.type", p.Type, "input_text or input_image")
+		}
+	}
+	return nil
+}
+
 type responseCreate struct {
-	CallIDs []string `json:"call_ids"`
+	CallIDs      []string `json:"call_ids,omitempty"`
+	Speech       *string  `json:"speech,omitempty"`
+	Instructions *string  `json:"instructions,omitempty"`
+	Interrupt    *bool    `json:"interrupt,omitempty"`
+}
+
+func (r responseCreate) check() error {
+	modes := 0
+	if len(r.CallIDs) > 0 {
+		modes++
+	}
+	if r.Speech != nil {
+		modes++
+		if err := limitChars("response.speech", *r.Speech, 1, SpeechChars); err != nil {
+			return err
+		}
+	}
+	if r.Instructions != nil {
+		modes++
+		if err := limitChars("response.instructions", *r.Instructions, 1, ResponseInstructionsChars); err != nil {
+			return err
+		}
+	}
+	if modes != 1 {
+		return newLimit("response.create", modes, "exactly one of call_ids, speech, or instructions")
+	}
+	if len(r.CallIDs) > 0 && r.Interrupt != nil {
+		return newLimit("response.interrupt", "with call_ids", "speech or instructions only")
+	}
+	return nil
+}
+
+type responseCancel struct {
+	RunID   *string `json:"run_id,omitempty"`
+	EventID *string `json:"event_id,omitempty"`
 }
 
 type clientEvent struct {
 	action          string
+	eventID         *string
 	attach          *attachPayload
 	voiceName       string
 	session         *sessionPatch
@@ -597,7 +744,9 @@ type clientEvent struct {
 		playedAudioMs uint64
 	}
 	toolOutput     *toolOutputItem
+	message        *messageItem
 	responseCreate *responseCreate
+	responseCancel *responseCancel
 	append         *appendPayload
 	delegationID   string
 	videoSource    VideoSource
@@ -624,12 +773,11 @@ func (e clientEvent) encode() string {
 			SessionID   *string        `json:"session_id,omitempty"`
 			MemoryScope MemoryScope    `json:"memory_scope"`
 			Delegation  delegationWire `json:"delegation"`
-		}{
-			Action:      "attach_session",
-			SessionID:   sid,
-			MemoryScope: a.MemoryScope,
-			Delegation:  delegationWire{Type: a.Delegation},
-		})
+		}{Action: "attach_session", SessionID: sid, MemoryScope: a.MemoryScope, Delegation: delegationWire{Type: a.Delegation}})
+	case "session.close":
+		b, err = json.Marshal(struct {
+			Action string `json:"action"`
+		}{Action: "session.close"})
 	case "change_voice":
 		b, err = json.Marshal(struct {
 			Action    string `json:"action"`
@@ -650,19 +798,19 @@ func (e clientEvent) encode() string {
 			mc = *e.media
 		}
 		b, err = json.Marshal(struct {
-			Action      string             `json:"action"`
-			OutputAudio *outputAudio       `json:"output_audio,omitempty"`
-			InputAudio  *inputAudio        `json:"input_audio,omitempty"`
-			Playback    *playbackMode      `json:"playback,omitempty"`
-			Profile     *AudioProfile      `json:"profile,omitempty"`
-			VideoStream *VideoStreamConfig `json:"video_stream,omitempty"`
+			Action      string        `json:"action"`
+			OutputAudio *outputAudio  `json:"output_audio,omitempty"`
+			InputAudio  *inputAudio   `json:"input_audio,omitempty"`
+			Playback    *playbackMode `json:"playback,omitempty"`
+			Profile     *AudioProfile `json:"profile,omitempty"`
+			Video       *VideoConfig  `json:"video,omitempty"`
 		}{
 			Action:      "media.configure",
 			OutputAudio: mc.OutputAudio,
 			InputAudio:  mc.InputAudio,
 			Playback:    mc.Playback,
 			Profile:     mc.Profile,
-			VideoStream: mc.VideoStream,
+			Video:       mc.Video,
 		})
 	case "media.mode":
 		b, err = json.Marshal(struct {
@@ -685,44 +833,48 @@ func (e clientEvent) encode() string {
 			RunID   string `json:"run_id"`
 			TurnID  string `json:"turn_id"`
 			ChunkID string `json:"chunk_id"`
-		}{
-			Action:  "playback.chunk.completed",
-			RunID:   e.chunkPlayed.RunID,
-			TurnID:  e.chunkPlayed.TurnID,
-			ChunkID: e.chunkPlayed.ChunkID,
-		})
+		}{Action: "playback.chunk.completed", RunID: e.chunkPlayed.RunID, TurnID: e.chunkPlayed.TurnID, ChunkID: e.chunkPlayed.ChunkID})
 	case "playback.completed":
 		b, err = json.Marshal(struct {
 			Action string `json:"action"`
 			RunID  string `json:"run_id"`
 			TurnID string `json:"turn_id"`
-		}{
-			Action: "playback.completed",
-			RunID:  e.playbackDone.RunID,
-			TurnID: e.playbackDone.TurnID,
-		})
+		}{Action: "playback.completed", RunID: e.playbackDone.RunID, TurnID: e.playbackDone.TurnID})
 	case "playback.stopped":
 		b, err = json.Marshal(struct {
 			Action        string `json:"action"`
 			RunID         string `json:"run_id"`
 			TurnID        string `json:"turn_id"`
 			PlayedAudioMs uint64 `json:"played_audio_ms"`
-		}{
-			Action:        "playback.stopped",
-			RunID:         e.playbackStopped.runID,
-			TurnID:        e.playbackStopped.turnID,
-			PlayedAudioMs: e.playbackStopped.playedAudioMs,
-		})
+		}{Action: "playback.stopped", RunID: e.playbackStopped.runID, TurnID: e.playbackStopped.turnID, PlayedAudioMs: e.playbackStopped.playedAudioMs})
 	case "conversation.item.create":
-		b, err = json.Marshal(struct {
-			Action string         `json:"action"`
-			Item   toolOutputItem `json:"item"`
-		}{Action: "conversation.item.create", Item: *e.toolOutput})
+		if e.message != nil {
+			b, err = json.Marshal(struct {
+				Action string      `json:"action"`
+				Item   messageItem `json:"item"`
+			}{Action: "conversation.item.create", Item: *e.message})
+		} else {
+			b, err = json.Marshal(struct {
+				Action string         `json:"action"`
+				Item   toolOutputItem `json:"item"`
+			}{Action: "conversation.item.create", Item: *e.toolOutput})
+		}
 	case "response.create":
 		b, err = json.Marshal(struct {
 			Action   string         `json:"action"`
+			EventID  *string        `json:"event_id,omitempty"`
 			Response responseCreate `json:"response"`
-		}{Action: "response.create", Response: *e.responseCreate})
+		}{Action: "response.create", EventID: e.eventID, Response: *e.responseCreate})
+	case "response.cancel":
+		rc := responseCancel{}
+		if e.responseCancel != nil {
+			rc = *e.responseCancel
+		}
+		b, err = json.Marshal(struct {
+			Action  string  `json:"action"`
+			RunID   *string `json:"run_id,omitempty"`
+			EventID *string `json:"event_id,omitempty"`
+		}{Action: "response.cancel", RunID: rc.RunID, EventID: rc.EventID})
 	case "session.thinking.append", "session.commentary.append", "session.instructions.append":
 		b, err = json.Marshal(struct {
 			Action       string        `json:"action"`
@@ -763,6 +915,9 @@ func (e clientEvent) encode() string {
 }
 
 func (e clientEvent) check() error {
+	if err := checkEventID(e.eventID); err != nil {
+		return err
+	}
 	switch e.action {
 	case "change_voice":
 		return limitChars("voice_name", e.voiceName, 1, IDBytes)
@@ -778,6 +933,18 @@ func (e clientEvent) check() error {
 		if e.context != nil {
 			return limitChars("time_zone", e.context.TimeZone, 1, 64)
 		}
+	case "conversation.item.create":
+		if e.message != nil {
+			return e.message.check()
+		}
+	case "response.create":
+		if e.responseCreate != nil {
+			return e.responseCreate.check()
+		}
+	case "response.cancel":
+		if e.responseCancel != nil && e.responseCancel.RunID != nil && e.responseCancel.EventID != nil {
+			return newLimit("response.cancel", "both run_id and event_id", "at most one selector")
+		}
 	case "session.thinking.append", "session.commentary.append", "session.instructions.append":
 		if e.append != nil {
 			return e.append.check()
@@ -788,715 +955,4 @@ func (e clientEvent) check() error {
 	return nil
 }
 
-// DecodeError is returned when an inbound MOSS realtime text frame exceeds TextFrameMax or is malformed.
-type DecodeError struct {
-	TooLarge bool
-	Size     int
-	Action   string
-	Reason   string
-}
-
-func (e *DecodeError) Error() string {
-	if e == nil {
-		return ""
-	}
-	if e.TooLarge {
-		return fmt.Sprintf("MOSS text frame is %d bytes, over the %d-byte cap", e.Size, TextFrameMax)
-	}
-	return fmt.Sprintf("MOSS sent an unreadable `%s` frame: %s", e.Action, e.Reason)
-}
-
-// Inbound server event types (internal to package moss).
-
-type liveWireErrorCode string
-
-const (
-	liveWireInvalidRequest          liveWireErrorCode = "invalid_request"
-	liveWireInvalidPublicRequest    liveWireErrorCode = "invalid_public_request"
-	liveWireServerError             liveWireErrorCode = "server_error"
-	liveWireMemoryScopeRequiresUser liveWireErrorCode = "memory_scope_requires_user"
-	liveWireMemoryScopeImmutable    liveWireErrorCode = "memory_scope_immutable"
-	liveWireInvalidMemoryScope      liveWireErrorCode = "invalid_memory_scope"
-	liveWireSessionOptionMismatch   liveWireErrorCode = "session_option_mismatch"
-	liveWireInvalidSessionOption    liveWireErrorCode = "invalid_session_option"
-	liveWireInvalidContent          liveWireErrorCode = "invalid_content"
-	liveWireContentTooLong          liveWireErrorCode = "content_too_long"
-	liveWireInstructionsFull        liveWireErrorCode = "instructions_full"
-	liveWireInvalidStatus           liveWireErrorCode = "invalid_status"
-	liveWireUnknownCallID           liveWireErrorCode = "unknown_call_id"
-	liveWireInvalidEventID          liveWireErrorCode = "invalid_event_id"
-	liveWireEventIDConflict         liveWireErrorCode = "event_id_conflict"
-	liveWireInvalidDelegationID     liveWireErrorCode = "invalid_delegation_id"
-	liveWireUnknownDelegationID     liveWireErrorCode = "unknown_delegation_id"
-	liveWireDelegationTerminal      liveWireErrorCode = "delegation_terminal"
-	liveWireDelegationCancelFailed  liveWireErrorCode = "delegation_cancel_failed"
-	liveWireDelegationUnavailable   liveWireErrorCode = "delegation_unavailable"
-	liveWireDelegationSubmitFailed  liveWireErrorCode = "delegation_submit_failed"
-	liveWirePresentationCapacity    liveWireErrorCode = "presentation_capacity"
-	liveWireFilesUnavailable        liveWireErrorCode = "files_unavailable"
-	liveWireFilesAttachFailed       liveWireErrorCode = "files_attach_failed"
-	liveWireToolTaskConflict        liveWireErrorCode = "tool_task_conflict"
-	liveWireUnknownToolTask         liveWireErrorCode = "unknown_tool_task"
-	liveWireUnsupportedControl      liveWireErrorCode = "unsupported_control"
-)
-
-type attachedData struct {
-	sessionID   string
-	memoryScope MemoryScope
-	delegation  delegationMode
-}
-
-type acknowledgedData struct {
-	errMsg *string
-}
-
-type mediaConfiguredData struct {
-	outputAudio *outputAudio
-	inputAudio  *inputAudio
-	playback    *playbackMode
-	profile     *AudioProfile
-	videoStream *VideoStreamConfig
-	errMsg      *string
-}
-
-func (m mediaConfiguredData) output() outputAudio {
-	if m.outputAudio != nil {
-		return *m.outputAudio
-	}
-	return defaultOutputAudio()
-}
-
-func (m mediaConfiguredData) playbackMode() playbackMode {
-	if m.playback != nil {
-		return *m.playback
-	}
-	return playbackModeClient
-}
-
-type inputTranscriptData struct {
-	text string
-	turn *string
-}
-
-type outputTranscriptData struct {
-	text string
-}
-
-type audioContextData struct {
-	runID      string
-	turnID     string
-	chunkID    string
-	durationMs *uint32
-}
-
-func (a audioContextData) chunk() chunkRef {
-	return chunkRef{RunID: a.runID, TurnID: a.turnID, ChunkID: a.chunkID}
-}
-
-func (a audioContextData) turn() turnRef {
-	return turnRef{RunID: a.runID, TurnID: a.turnID}
-}
-
-type audioStopData struct {
-	runID string
-}
-
-type endStatus string
-
-const (
-	endStatusCompleted endStatus = "completed"
-	endStatusAborted   endStatus = "aborted"
-	endStatusFailed    endStatus = "failed"
-	endStatusOther     endStatus = "other"
-)
-
-func parseEndStatus(raw string) endStatus {
-	switch raw {
-	case "completed":
-		return endStatusCompleted
-	case "aborted":
-		return endStatusAborted
-	case "failed":
-		return endStatusFailed
-	default:
-		return endStatusOther
-	}
-}
-
-type responseEndedData struct {
-	runID  string
-	status endStatus
-}
-
-type interruptedData struct {
-	runID string
-}
-
-type responseDoneData struct {
-	status string
-	calls  []ToolCall
-}
-
-type toolCancelData struct {
-	callID string
-	reason *string
-}
-
-type itemCreatedData struct {
-	kind   itemKind
-	callID string
-}
-
-type closingData struct {
-	code      *string
-	reason    *string
-	reconnect *bool
-}
-
-type liveErrorFrameData struct {
-	code    liveWireErrorCode
-	message string
-}
-
-type serverEventKind int
-
-const (
-	serverEventUnknown serverEventKind = iota
-	serverEventAttached
-	serverEventSessionUpdated
-	serverEventVoiceChanged
-	serverEventMediaConfigured
-	serverEventSpeechStarted
-	serverEventInputTranscript
-	serverEventInputTranscriptDone
-	serverEventOutputTranscript
-	serverEventOutputTranscriptDone
-	serverEventAudioContext
-	serverEventAudioDone
-	serverEventAudioStop
-	serverEventResponseEnded
-	serverEventInterrupted
-	serverEventToolCall
-	serverEventResponseDone
-	serverEventToolCancel
-	serverEventItemCreated
-	serverEventClosing
-	serverEventError
-)
-
-type serverEvent struct {
-	kind            serverEventKind
-	attached        attachedData
-	acknowledged    acknowledgedData
-	mediaConfigured mediaConfiguredData
-	inputTranscript inputTranscriptData
-	outputText      outputTranscriptData
-	audioContext    audioContextData
-	audioDone       turnRef
-	audioStop       audioStopData
-	responseEnded   responseEndedData
-	interrupted     interruptedData
-	toolCall        ToolCall
-	responseDone    responseDoneData
-	toolCancel      toolCancelData
-	itemCreated     itemCreatedData
-	closing         closingData
-	errFrame        liveErrorFrameData
-}
-
-func parseProblem(raw json.RawMessage) (*string, error) {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		return nil, nil
-	}
-	var s string
-	if err := json.Unmarshal(trimmed, &s); err == nil {
-		if strings.TrimSpace(s) == "" {
-			return nil, nil
-		}
-		return &s, nil
-	}
-	var detail struct {
-		Code    *string `json:"code"`
-		Message *string `json:"message"`
-	}
-	if err := json.Unmarshal(trimmed, &detail); err == nil {
-		var combined string
-		switch {
-		case detail.Code != nil && detail.Message != nil:
-			combined = fmt.Sprintf("%s: %s", *detail.Code, *detail.Message)
-		case detail.Code != nil:
-			combined = *detail.Code
-		case detail.Message != nil:
-			combined = *detail.Message
-		}
-		if strings.TrimSpace(combined) == "" {
-			return nil, nil
-		}
-		return &combined, nil
-	}
-	return nil, fmt.Errorf("invalid error field")
-}
-
-func parseLenientString(raw json.RawMessage) (*string, error) {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		return nil, nil
-	}
-	var s string
-	if err := json.Unmarshal(trimmed, &s); err == nil {
-		return &s, nil
-	}
-	var n int64
-	if err := json.Unmarshal(trimmed, &n); err == nil {
-		str := strconv.FormatInt(n, 10)
-		return &str, nil
-	}
-	return nil, fmt.Errorf("expected string or integer")
-}
-
-func parseDelegationEcho(raw json.RawMessage) (delegationMode, error) {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		return delegationNone, nil
-	}
-	var bare string
-	if err := json.Unmarshal(trimmed, &bare); err == nil {
-		return validateDelegationMode(bare)
-	}
-	var tagged struct {
-		Type *string `json:"type"`
-	}
-	if err := json.Unmarshal(trimmed, &tagged); err == nil && tagged.Type != nil {
-		return validateDelegationMode(*tagged.Type)
-	}
-	return "", fmt.Errorf("invalid delegation value")
-}
-
-func validateDelegationMode(s string) (delegationMode, error) {
-	switch delegationMode(s) {
-	case delegationNone:
-		return delegationNone, nil
-	case delegationServer:
-		return delegationServer, nil
-	case delegationClient:
-		return delegationClient, nil
-	default:
-		return "", fmt.Errorf("unknown delegation mode %q", s)
-	}
-}
-
-func validateMemoryScope(s string) (MemoryScope, error) {
-	switch MemoryScope(s) {
-	case MemoryScopeSession:
-		return MemoryScopeSession, nil
-	case MemoryScopeUser:
-		return MemoryScopeUser, nil
-	default:
-		return "", fmt.Errorf("unknown memory scope %q", s)
-	}
-}
-
-func actionOf(raw string) string {
-	var head struct {
-		Action *string `json:"action"`
-	}
-	if err := json.Unmarshal([]byte(raw), &head); err == nil && head.Action != nil {
-		return *head.Action
-	}
-	return ""
-}
-
-func decodeServerEvent(raw string) (serverEvent, error) {
-	if len(raw) > TextFrameMax {
-		return serverEvent{}, &DecodeError{TooLarge: true, Size: len(raw)}
-	}
-	var env struct {
-		Action *string         `json:"action"`
-		Data   json.RawMessage `json:"data"`
-	}
-	if err := json.Unmarshal([]byte(raw), &env); err != nil {
-		act := actionOf(raw)
-		if act == "" {
-			act = "?"
-		}
-		return serverEvent{}, &DecodeError{Action: act, Reason: err.Error()}
-	}
-	if env.Action == nil {
-		return serverEvent{}, &DecodeError{Action: "?", Reason: "missing field `action`"}
-	}
-	act := *env.Action
-	malformed := func(reason string) error {
-		return &DecodeError{Action: act, Reason: reason}
-	}
-	hasData := len(bytes.TrimSpace(env.Data)) > 0 && !bytes.Equal(bytes.TrimSpace(env.Data), []byte("null"))
-
-	switch act {
-	case "session_attached":
-		if !hasData {
-			return serverEvent{}, malformed("missing field `data`")
-		}
-		var payload struct {
-			SessionID   *string         `json:"session_id"`
-			MemoryScope *string         `json:"memory_scope"`
-			Delegation  json.RawMessage `json:"delegation"`
-		}
-		if err := json.Unmarshal(env.Data, &payload); err != nil {
-			return serverEvent{}, malformed(err.Error())
-		}
-		if payload.SessionID == nil {
-			return serverEvent{}, malformed("missing field `session_id`")
-		}
-		scope := MemoryScopeSession
-		if payload.MemoryScope != nil {
-			s, err := validateMemoryScope(*payload.MemoryScope)
-			if err != nil {
-				return serverEvent{}, malformed(err.Error())
-			}
-			scope = s
-		}
-		del, err := parseDelegationEcho(payload.Delegation)
-		if err != nil {
-			return serverEvent{}, malformed(err.Error())
-		}
-		return serverEvent{
-			kind: serverEventAttached,
-			attached: attachedData{
-				sessionID:   *payload.SessionID,
-				memoryScope: scope,
-				delegation:  del,
-			},
-		}, nil
-
-	case "session.updated":
-		var ack acknowledgedData
-		if hasData {
-			var payload struct {
-				Error json.RawMessage `json:"error"`
-			}
-			if err := json.Unmarshal(env.Data, &payload); err != nil {
-				return serverEvent{}, malformed(err.Error())
-			}
-			prob, err := parseProblem(payload.Error)
-			if err != nil {
-				return serverEvent{}, malformed(err.Error())
-			}
-			ack.errMsg = prob
-		}
-		return serverEvent{kind: serverEventSessionUpdated, acknowledged: ack}, nil
-
-	case "voice_changed":
-		return serverEvent{kind: serverEventVoiceChanged}, nil
-
-	case "media.configured":
-		var mc mediaConfiguredData
-		if hasData {
-			var payload struct {
-				OutputAudio *outputAudio       `json:"output_audio"`
-				InputAudio  *inputAudio        `json:"input_audio"`
-				Playback    *playbackMode      `json:"playback"`
-				Profile     *AudioProfile      `json:"profile"`
-				VideoStream *VideoStreamConfig `json:"video_stream"`
-				Error       json.RawMessage    `json:"error"`
-			}
-			if err := json.Unmarshal(env.Data, &payload); err != nil {
-				return serverEvent{}, malformed(err.Error())
-			}
-			prob, err := parseProblem(payload.Error)
-			if err != nil {
-				return serverEvent{}, malformed(err.Error())
-			}
-			mc = mediaConfiguredData{
-				outputAudio: payload.OutputAudio,
-				inputAudio:  payload.InputAudio,
-				playback:    payload.Playback,
-				profile:     payload.Profile,
-				videoStream: payload.VideoStream,
-				errMsg:      prob,
-			}
-		}
-		return serverEvent{kind: serverEventMediaConfigured, mediaConfigured: mc}, nil
-
-	case "input.speech.started":
-		return serverEvent{kind: serverEventSpeechStarted}, nil
-
-	case "input.transcript.updated", "input.transcript.done":
-		if !hasData {
-			return serverEvent{}, malformed("missing field `data`")
-		}
-		var payload struct {
-			Text *string         `json:"text"`
-			Turn json.RawMessage `json:"turn"`
-		}
-		if err := json.Unmarshal(env.Data, &payload); err != nil {
-			return serverEvent{}, malformed(err.Error())
-		}
-		if payload.Text == nil {
-			return serverEvent{}, malformed("missing field `text`")
-		}
-		turn, err := parseLenientString(payload.Turn)
-		if err != nil {
-			return serverEvent{}, malformed(err.Error())
-		}
-		kind := serverEventInputTranscript
-		if act == "input.transcript.done" {
-			kind = serverEventInputTranscriptDone
-		}
-		return serverEvent{kind: kind, inputTranscript: inputTranscriptData{text: *payload.Text, turn: turn}}, nil
-
-	case "output.transcript.updated", "output.transcript.done":
-		if !hasData {
-			return serverEvent{}, malformed("missing field `data`")
-		}
-		var payload struct {
-			Text *string `json:"text"`
-		}
-		if err := json.Unmarshal(env.Data, &payload); err != nil {
-			return serverEvent{}, malformed(err.Error())
-		}
-		if payload.Text == nil {
-			return serverEvent{}, malformed("missing field `text`")
-		}
-		kind := serverEventOutputTranscript
-		if act == "output.transcript.done" {
-			kind = serverEventOutputTranscriptDone
-		}
-		return serverEvent{kind: kind, outputText: outputTranscriptData{text: *payload.Text}}, nil
-
-	case "response.audio.context":
-		if !hasData {
-			return serverEvent{}, malformed("missing field `data`")
-		}
-		var payload struct {
-			RunID      *string `json:"run_id"`
-			TurnID     string  `json:"turn_id"`
-			ChunkID    *string `json:"chunk_id"`
-			DurationMs *uint32 `json:"duration_ms"`
-		}
-		if err := json.Unmarshal(env.Data, &payload); err != nil {
-			return serverEvent{}, malformed(err.Error())
-		}
-		if payload.RunID == nil || payload.ChunkID == nil {
-			return serverEvent{}, malformed("missing field `run_id` or `chunk_id`")
-		}
-		return serverEvent{
-			kind: serverEventAudioContext,
-			audioContext: audioContextData{
-				runID:      *payload.RunID,
-				turnID:     payload.TurnID,
-				chunkID:    *payload.ChunkID,
-				durationMs: payload.DurationMs,
-			},
-		}, nil
-
-	case "response.audio.done":
-		var tr turnRef
-		if hasData {
-			if err := json.Unmarshal(env.Data, &tr); err != nil {
-				return serverEvent{}, malformed(err.Error())
-			}
-		}
-		return serverEvent{kind: serverEventAudioDone, audioDone: tr}, nil
-
-	case "response.audio.stop":
-		var stop audioStopData
-		if hasData {
-			var payload struct {
-				RunID string `json:"run_id"`
-			}
-			if err := json.Unmarshal(env.Data, &payload); err != nil {
-				return serverEvent{}, malformed(err.Error())
-			}
-			stop.runID = payload.RunID
-		}
-		return serverEvent{kind: serverEventAudioStop, audioStop: stop}, nil
-
-	case "response.ended":
-		if !hasData {
-			return serverEvent{}, malformed("missing field `data`")
-		}
-		var payload struct {
-			RunID  string `json:"run_id"`
-			Status string `json:"status"`
-		}
-		if err := json.Unmarshal(env.Data, &payload); err != nil {
-			return serverEvent{}, malformed(err.Error())
-		}
-		return serverEvent{
-			kind: serverEventResponseEnded,
-			responseEnded: responseEndedData{
-				runID:  payload.RunID,
-				status: parseEndStatus(payload.Status),
-			},
-		}, nil
-
-	case "response.interrupted":
-		var intr interruptedData
-		if hasData {
-			var payload struct {
-				RunID string `json:"run_id"`
-			}
-			if err := json.Unmarshal(env.Data, &payload); err != nil {
-				return serverEvent{}, malformed(err.Error())
-			}
-			intr.runID = payload.RunID
-		}
-		return serverEvent{kind: serverEventInterrupted, interrupted: intr}, nil
-
-	case "response.function_call_arguments.done":
-		if !hasData {
-			return serverEvent{}, malformed("missing field `data`")
-		}
-		var payload struct {
-			CallID    *string `json:"call_id"`
-			Name      *string `json:"name"`
-			Arguments *string `json:"arguments"`
-		}
-		if err := json.Unmarshal(env.Data, &payload); err != nil {
-			return serverEvent{}, malformed(err.Error())
-		}
-		if payload.CallID == nil || payload.Name == nil || payload.Arguments == nil {
-			return serverEvent{}, malformed("missing tool call fields")
-		}
-		return serverEvent{
-			kind: serverEventToolCall,
-			toolCall: ToolCall{
-				CallID:    *payload.CallID,
-				Name:      *payload.Name,
-				Arguments: *payload.Arguments,
-			},
-		}, nil
-
-	case "response.done":
-		if !hasData {
-			return serverEvent{}, malformed("missing field `data`")
-		}
-		var payload struct {
-			Response *struct {
-				Status string `json:"status"`
-				Output []struct {
-					Type      string  `json:"type"`
-					Status    string  `json:"status"`
-					CallID    *string `json:"call_id"`
-					Name      *string `json:"name"`
-					Arguments *string `json:"arguments"`
-				} `json:"output"`
-			} `json:"response"`
-		}
-		if err := json.Unmarshal(env.Data, &payload); err != nil {
-			return serverEvent{}, malformed(err.Error())
-		}
-		if payload.Response == nil {
-			return serverEvent{}, malformed("missing field `response`")
-		}
-		rd := responseDoneData{status: payload.Response.Status}
-		if payload.Response.Status == "completed" {
-			for _, item := range payload.Response.Output {
-				if item.Type == "function_call" && item.Status == "completed" {
-					if item.CallID == nil || item.Name == nil || item.Arguments == nil {
-						return serverEvent{}, malformed("missing function_call fields")
-					}
-					rd.calls = append(rd.calls, ToolCall{
-						CallID:    *item.CallID,
-						Name:      *item.Name,
-						Arguments: *item.Arguments,
-					})
-				}
-			}
-		}
-		return serverEvent{kind: serverEventResponseDone, responseDone: rd}, nil
-
-	case "response.function_call.cancel_requested":
-		if !hasData {
-			return serverEvent{}, malformed("missing field `data`")
-		}
-		var payload struct {
-			CallID *string `json:"call_id"`
-			Reason *string `json:"reason"`
-		}
-		if err := json.Unmarshal(env.Data, &payload); err != nil {
-			return serverEvent{}, malformed(err.Error())
-		}
-		if payload.CallID == nil {
-			return serverEvent{}, malformed("missing field `call_id`")
-		}
-		return serverEvent{
-			kind:       serverEventToolCancel,
-			toolCancel: toolCancelData{callID: *payload.CallID, reason: payload.Reason},
-		}, nil
-
-	case "conversation.item.created":
-		if !hasData {
-			return serverEvent{}, malformed("missing field `data`")
-		}
-		var payload struct {
-			Item *struct {
-				Type   string `json:"type"`
-				CallID string `json:"call_id"`
-			} `json:"item"`
-		}
-		if err := json.Unmarshal(env.Data, &payload); err != nil {
-			return serverEvent{}, malformed(err.Error())
-		}
-		if payload.Item == nil {
-			return serverEvent{}, malformed("missing field `item`")
-		}
-		return serverEvent{
-			kind: serverEventItemCreated,
-			itemCreated: itemCreatedData{
-				kind:   parseItemKind(payload.Item.Type),
-				callID: payload.Item.CallID,
-			},
-		}, nil
-
-	case "session.closing":
-		var cl closingData
-		if hasData {
-			var payload struct {
-				Code      json.RawMessage `json:"code"`
-				Reason    *string         `json:"reason"`
-				Reconnect *bool           `json:"reconnect"`
-			}
-			if err := json.Unmarshal(env.Data, &payload); err != nil {
-				return serverEvent{}, malformed(err.Error())
-			}
-			code, err := parseLenientString(payload.Code)
-			if err != nil {
-				return serverEvent{}, malformed(err.Error())
-			}
-			cl = closingData{code: code, reason: payload.Reason, reconnect: payload.Reconnect}
-		}
-		return serverEvent{kind: serverEventClosing, closing: cl}, nil
-
-	case "error":
-		if !hasData {
-			return serverEvent{}, malformed("missing field `data`")
-		}
-		var payload struct {
-			Error *struct {
-				Code    *string `json:"code"`
-				Message string  `json:"message"`
-			} `json:"error"`
-		}
-		if err := json.Unmarshal(env.Data, &payload); err != nil {
-			return serverEvent{}, malformed(err.Error())
-		}
-		if payload.Error == nil || payload.Error.Code == nil {
-			return serverEvent{}, malformed("missing field `error.code`")
-		}
-		return serverEvent{
-			kind: serverEventError,
-			errFrame: liveErrorFrameData{
-				code:    liveWireErrorCode(*payload.Error.Code),
-				message: payload.Error.Message,
-			},
-		}, nil
-
-	default:
-		return serverEvent{kind: serverEventUnknown}, nil
-	}
-}
-
-func runeCount(s string) int {
-	return utf8.RuneCountInString(s)
-}
+func runeCount(s string) int { return utf8.RuneCountInString(s) }

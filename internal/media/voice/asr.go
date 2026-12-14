@@ -675,7 +675,7 @@ func (h *asrStreamHandler) BeforeText(_ *moss.Session) []moss.LiveFrame { return
 func (h *asrStreamHandler) OnAudio(_ *moss.Session, _ []byte) ([]moss.LiveFrame, error) {
 	return nil, nil
 }
-func (h *asrStreamHandler) OnOutbound(_ *moss.Session, _ LiveVoiceOutbound) *moss.LiveFrame {
+func (h *asrStreamHandler) OnOutbound(_ *moss.Session, _ LiveVoiceOutbound) []moss.LiveFrame {
 	return nil
 }
 
