@@ -1,8 +1,14 @@
 package engine
 
 type gridNode struct {
-	x, z int16
-	g, f int16
+	x, z        int16
+	g, f, turns int16
+}
+
+// Prefer straighter routes, then continue along the current run when
+// costs tie. The Manhattan estimate remains the primary priority.
+func (n gridNode) before(o gridNode) bool {
+	return n.f < o.f || n.f == o.f && (n.turns < o.turns || n.turns == o.turns && n.g > o.g)
 }
 
 func iabs(v int) int {
@@ -16,6 +22,10 @@ func iabs(v int) int {
 // respecting blocked water canal tiles and building footprints while routing across
 // the Stone Arch Bridge. Uses zero-allocation stack buffers for grids up to 16x16.
 func FindPath(size int, walkable func(x, z int) bool, sx, sz, gx, gz int) [][2]int {
+	return pathTo(size, walkable, sx, sz, gx, gz, false)
+}
+
+func pathTo(size int, walkable func(x, z int) bool, sx, sz, gx, gz int, approach bool) [][2]int {
 	if size <= 0 {
 		return nil
 	}
@@ -34,24 +44,9 @@ func FindPath(size int, walkable func(x, z int) bool, sx, sz, gx, gz int) [][2]i
 		return [][2]int{{gx, gz}}
 	}
 
-	// If goal itself is blocked (e.g. inside a building), nudge to nearest walkable neighbor.
-	if !walkable(gx, gz) {
-		found := false
-		for r := 1; r <= 3 && !found; r++ {
-			for dz := -r; dz <= r && !found; dz++ {
-				for dx := -r; dx <= r && !found; dx++ {
-					nx, nz := clamp(gx+dx), clamp(gz+dz)
-					if walkable(nx, nz) {
-						gx, gz = nx, nz
-						found = true
-					}
-				}
-			}
-		}
-		if !found {
-			return nil
-		}
-	}
+	// Approach a blocked destination from the reachable side.
+	blockedGoal := !walkable(gx, gz)
+	approach = approach || blockedGoal
 
 	total := size * size
 	var gStack [256]int16
@@ -89,7 +84,7 @@ func FindPath(size int, walkable func(x, z int) bool, sx, sz, gx, gz int) [][2]i
 		i := len(open) - 1
 		for i > 0 {
 			p := (i - 1) >> 1
-			if open[p].f <= open[i].f {
+			if !open[i].before(open[p]) {
 				break
 			}
 			open[p], open[i] = open[i], open[p]
@@ -108,10 +103,10 @@ func FindPath(size int, walkable func(x, z int) bool, sx, sz, gx, gz int) [][2]i
 				break
 			}
 			best := l
-			if r := l + 1; r < last && open[r].f < open[l].f {
+			if r := l + 1; r < last && open[r].before(open[l]) {
 				best = r
 			}
-			if open[i].f <= open[best].f {
+			if !open[best].before(open[i]) {
 				break
 			}
 			open[i], open[best] = open[best], open[i]
@@ -124,6 +119,7 @@ func FindPath(size int, walkable func(x, z int) bool, sx, sz, gx, gz int) [][2]i
 
 	dirs := [4][2]int{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}
 
+	best := startIdx
 	for len(open) > 0 {
 		cur := popHeap()
 		cx, cz := int(cur.x), int(cur.z)
@@ -133,24 +129,21 @@ func FindPath(size int, walkable func(x, z int) bool, sx, sz, gx, gz int) [][2]i
 		}
 		closed[ci] = true
 		if ci == goalIdx {
-			// Count path length first so we allocate exactly once.
-			steps := 0
-			for p := goalIdx; p >= 0; p = int(parent[p]) {
-				steps++
-				if p == startIdx {
-					break
-				}
+			best = ci
+			break
+		}
+		if approach {
+			current := iabs(cx-gx) + iabs(cz-gz)
+			// All neighbors have h=1. The first one popped minimizes g,
+			// and a blocked goal cannot be approached any closer.
+			if blockedGoal && current == 1 {
+				best = ci
+				break
 			}
-			out := make([][2]int, steps)
-			idx := steps - 1
-			for p := goalIdx; p >= 0 && idx >= 0; p = int(parent[p]) {
-				out[idx] = [2]int{p % size, p / size}
-				idx--
-				if p == startIdx {
-					break
-				}
+			dist := iabs(best%size-gx) + iabs(best/size-gz)
+			if current < dist || current == dist && cur.g < gScore[best] {
+				best = ci
 			}
-			return out
 		}
 
 		for _, d := range dirs {
@@ -159,20 +152,33 @@ func FindPath(size int, walkable func(x, z int) bool, sx, sz, gx, gz int) [][2]i
 				continue
 			}
 			ni := nz*size + nx
-			if closed[ni] {
-				continue
-			}
-			if ni != goalIdx && !walkable(nx, nz) {
-				continue
-			}
 			ng := cur.g + 1
-			if ng < gScore[ni] {
-				gScore[ni] = ng
-				parent[ni] = int16(ci)
-				h := int16(iabs(gx-nx) + iabs(gz-nz))
-				pushHeap(gridNode{x: int16(nx), z: int16(nz), g: ng, f: ng + h})
+			if closed[ni] || ng >= gScore[ni] {
+				continue
 			}
+			// A discovered tile is known to be traversable. Close walls on
+			// first contact so their footprints are never tested twice.
+			if parent[ni] < 0 && !walkable(nx, nz) {
+				closed[ni] = true
+				continue
+			}
+			gScore[ni] = ng
+			parent[ni] = int16(ci)
+			h := int16(iabs(gx-nx) + iabs(gz-nz))
+			turns := cur.turns
+			if ci != startIdx && ci-int(parent[ci]) != ni-ci {
+				turns++
+			}
+			pushHeap(gridNode{x: int16(nx), z: int16(nz), g: ng, f: ng + h, turns: turns})
 		}
 	}
-	return nil
+	if best != goalIdx && !approach {
+		return nil
+	}
+	out := make([][2]int, int(gScore[best])+1)
+	for i := len(out) - 1; i >= 0; i-- {
+		out[i] = [2]int{best % size, best / size}
+		best = int(parent[best])
+	}
+	return out
 }

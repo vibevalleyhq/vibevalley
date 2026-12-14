@@ -38,9 +38,9 @@ const (
 func (c CameraPreset) framing() (math3d.Vec3, float32) {
 	switch c {
 	case CameraVillage:
-		return math3d.V3(4.35, .75, 6.9), 1.77
+		return math3d.V3(4.35, .75, 7.8), 2.05
 	case CameraTown:
-		return math3d.V3(11.1, .92, 6.4), 1.93
+		return math3d.V3(11.1, .86, 7.2), 2.25
 	case CameraTea:
 		return math3d.V3(-2.3, .7, 9.8), 1.8
 	case CameraHarbor:
@@ -56,6 +56,7 @@ type PlotStage string
 const (
 	StageEmpty     PlotStage = "empty"
 	StageSeeding   PlotStage = "seeding"
+	StageSprout    PlotStage = "sprout"
 	StageGrowing   PlotStage = "growing"
 	StageFlowering PlotStage = "flowering"
 	StageWaiting   PlotStage = "waiting"
@@ -101,11 +102,12 @@ type Building struct {
 
 // Decoration represents a placed Low-Poly yard prop.
 type Decoration struct {
-	ID    string
-	Asset string
-	X, Z  float32
-	Yaw   float32
-	Scale float32
+	purchased bool
+	ID        string
+	Asset     string
+	X, Z      float32
+	Yaw       float32
+	Scale     float32
 }
 
 func (d Decoration) isLantern() bool {
@@ -139,18 +141,26 @@ const (
 	HelperStateResting HelperState = "resting" // Coffee by bridge when blocked
 )
 
+// Ground distance covered between two consecutive plants of the same foot.
+const helperStrideLength = .95
+
 // Helper represents an animated Low-Poly AI agent patrolling the courtyard via Grid A*.
 type Helper struct {
 	ID        string
 	Name      string
-	Role      string
+	Activity  string
 	X, Z      float32
 	Yaw       float32
 	HomePlot  int // -1 if unassigned
 	State     HelperState
 	Path      [][2]int
 	PathIdx   int
-	Phase     float32
+	Phase     float32 // distance-driven gait cycle in radians
+	Stride    float32 // normalized locomotion weight
+	returning bool
+	yielding  bool
+	blocked   float32
+	faceYaw   float32
 	WaitTimer float32
 	Speed     float32
 	HasHat    bool
@@ -163,19 +173,15 @@ func (h *Helper) carryingParcel() bool {
 
 // FloatingTag is a short-lived world-space status callout (e.g., water cooling temp or plot badge).
 type FloatingTag struct {
-	X, Y, Z float32
-	Text    string
-	Age     float32
-	MaxAge  float32
+	X, Y, Z  float32
+	Text     string
+	Age      float32
+	MaxAge   float32
+	helperID string
+	stage    PlotStage
 }
 
-// RainDrop represents one falling drizzle streak in world space.
-type RainDrop struct {
-	X, Y, Z float32
-	Speed   float32
-}
-
-// PlotSync is an incremental domain snapshot for one farm plot.
+// PlotSync is a domain snapshot for one farm plot.
 type PlotSync struct {
 	Index   int
 	IssueID string
@@ -184,13 +190,13 @@ type PlotSync struct {
 	Title   string
 }
 
-// HelperSync is an incremental domain snapshot for one agent helper.
+// HelperSync is a domain snapshot for one agent helper.
 type HelperSync struct {
 	ID       string
 	Name     string
-	Role     string
+	Activity string
 	HomePlot int
-	Action   string // "read_file", "run_command", "wait", "edit_file", etc.
+	State    HelperState
 }
 
 // DecorationSync is an unlocked yard decoration synced from the farm shop.
@@ -203,6 +209,7 @@ type DecorationSync struct {
 }
 
 // SnapshotSync applies live domain state from VibeValley slices onto World.
+// Non-nil Plots and Helpers replace their rosters, even when empty.
 type SnapshotSync struct {
 	Plots       []PlotSync
 	Helpers     []HelperSync

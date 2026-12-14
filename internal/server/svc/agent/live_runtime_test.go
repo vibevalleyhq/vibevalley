@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/server/servertest"
@@ -46,6 +47,55 @@ func openTestAgentService(t *testing.T) (*Service, *store.Service, kitcore.Clock
 		FakeRuntime: servertest.NewFakeRuntime("deterministic assistant reply 1", "deterministic assistant reply 2"),
 	})
 	return svc, sqlSvc, clk, stateFeed, home
+}
+
+func TestSessionStreamWriterProjectsToolActivity(t *testing.T) {
+	ctx := t.Context()
+	svc, sql, _, stateFeed, _ := openTestAgentService(t)
+	cwd := t.TempDir()
+	ws, apiErr := svc.SessionOpenWorkspace(ctx, protocol.SessionOpenWorkspaceInput{Cwd: &cwd})
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	sink := newSessionStreamWriter(svc, ws.Id, "run-tools", 0).sink()
+	tests := []struct {
+		name, input string
+		action      protocol.ToolAction
+	}{
+		{"Read", "", protocol.ToolActionReadFile},
+		{"apply_patch", "", protocol.ToolActionEditFile},
+		{"Grep", "", protocol.ToolActionSearch},
+		{"exec_command", "", protocol.ToolActionRunCommand},
+		{"WebFetch", "", protocol.ToolActionWeb},
+		{"mcp__example", "", protocol.ToolActionMcp},
+		{"collabAgentToolCall", `{"tool":"wait"}`, protocol.ToolActionWait},
+		{"custom", `{"kind":"read"}`, protocol.ToolActionReadFile},
+		{"unknown", "", protocol.ToolActionOther},
+	}
+	for _, tc := range tests {
+		stateFeed.TakeDirty()
+		sink.OnToolCallStart(tc.name, tc.name, []byte(tc.input))
+		if !stateFeed.TakeDirty().Contains(protocol.SliceKindSessions) {
+			t.Fatalf("%s: session slice not invalidated", tc.name)
+		}
+		s, apiErr := svc.SessionGet(ctx, ws.Id)
+		if apiErr != nil {
+			t.Fatal(apiErr)
+		}
+		phase := core.ProjectLiveSessionView(s).Phase
+		if phase.Working == nil || phase.Working.Doing.Action != tc.action.SessionAction() || phase.Working.Doing.Label != tc.name {
+			t.Fatalf("%s: got phase %s %+v, want %s", tc.name, phase.Tag, phase.Working, tc.action)
+		}
+	}
+	events, err := sql.Session.ListEventsAfter(ctx, ws.Id, "", 0, 100)
+	if err != nil || len(events) != len(tests) {
+		t.Fatalf("persisted %d calls, want %d, err=%v", len(events), len(tests), err)
+	}
+	for i, ev := range events {
+		if ev.Action == nil || *ev.Action != tests[i].action {
+			t.Fatalf("%s: persisted action %v, want %s", tests[i].name, ev.Action, tests[i].action)
+		}
+	}
 }
 
 func TestSessionStreamWriterCoalesces500DeltasUnder30Writes(t *testing.T) {

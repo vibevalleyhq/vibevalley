@@ -46,7 +46,7 @@ func TestDefaultLibraryPopulated(t *testing.T) {
 	if lib.ArchBridge == nil || len(lib.ArchBridge.Faces) == 0 {
 		t.Fatal("ArchBridge mesh is empty")
 	}
-	for _, stage := range []string{"seeding", "growing", "flowering", "waiting", "weedy", "broken", "harvested"} {
+	for _, stage := range []string{"seeding", "sprout", "growing", "flowering", "waiting", "weedy", "broken", "harvested"} {
 		for _, sp := range []string{"go", "python", "js", "rust", "cpp"} {
 			c := lib.Crop(stage, sp)
 			if c == nil || len(c.Faces) == 0 {
@@ -54,8 +54,8 @@ func TestDefaultLibraryPopulated(t *testing.T) {
 			}
 		}
 	}
-	h := BuildHelperMesh(math3d.HexRGB(0x2C4278), math3d.HexRGB(0xF2C258), math3d.HexRGB(0x18151D), true, 0.5)
-	if len(h.Faces) == 0 {
+	h := lib.HelperParts(math3d.HexRGB(0x2C4278), math3d.HexRGB(0xF2C258), math3d.HexRGB(0x18151D), false)
+	if len(h.Head.Faces) == 0 || len(h.Body.Faces) == 0 {
 		t.Fatal("helper mesh is empty")
 	}
 }

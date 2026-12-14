@@ -349,8 +349,10 @@ func (s *Service) UpdateStatus(ctx context.Context, req protocol.IssueStatusUpda
 		}
 	}
 	iss.Stage = protocol.IssueStage{State: stageForStatus(req.Status), Since: &now}
-	if req.Status == protocol.IssueStatusTodo && iss.QueuedAt == nil {
+	if req.Status == protocol.IssueStatusTodo && (prev != req.Status || iss.QueuedAt == nil) {
 		iss.QueuedAt = &now
+	} else if req.Status == protocol.IssueStatusBacklog {
+		iss.QueuedAt = nil
 	}
 	switch req.Status {
 	case protocol.IssueStatusDone:

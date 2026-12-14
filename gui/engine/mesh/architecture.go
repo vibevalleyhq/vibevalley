@@ -121,7 +121,7 @@ func entranceHood(m *Mesh, z float32, roof, wood math3d.ColorRGB) {
 
 // The tiled slopes deliberately share a profile but different overhangs.
 // Raise the outer two tiles of each eave and return the ridge at both ends.
-func tiledRoof(m *Mesh, halfSpan, halfDepth float32, tile math3d.ColorRGB) {
+func tiledRoof(m *Mesh, halfSpan, halfDepth float32, tile, capColor math3d.ColorRGB) {
 	v := math3d.V3
 	timber := math3d.HexRGB(0xAB633A)
 	shadow := tile.Mul(.7)
@@ -146,26 +146,33 @@ func tiledRoof(m *Mesh, halfSpan, halfDepth float32, tile math3d.ColorRGB) {
 				a, b := point(t0, float32(j), sign), point(t0, float32(next), sign)
 				c, d := point(t1, float32(next), sign), point(t1, float32(j), sign)
 				if sign < 0 {
-					m.AddQuad(b, a, d, c, tile)
+					m.AddQuad(b, a, d, c, tile.Mul(1+.03*float32(i%2)))
+					if i > 0 {
+						h := v(0, .015, 0)
+						m.AddQuad(b.Add(h), a.Add(h), a.Lerp(d, .07), b.Lerp(c, .07), shadow)
+					}
 				} else {
-					// Crowns of the barrel tiles rise from a darker channel.
-					lip, rib := v(0, .028, 0), v(0, .039, 0)
+					// A narrow crown, broad lit shoulder and recessed
+					// gutter, continued from one clay course to the next.
+					lip, rib := v(0, .025, 0), v(0, .056, 0)
 					c, d = c.Add(lip), d.Add(lip)
-					e, f := a.Lerp(b, .72).Add(rib), d.Lerp(c, .72).Add(rib)
-					clay := tile.Mul(.92 + .05*float32((j+2*i)%4))
-					m.AddQuad(a, e, f, d, clay)
-					m.AddQuad(e, b, c, f, shadow)
+					e, f := a.Lerp(b, .28).Add(rib), d.Lerp(c, .28).Add(rib)
+					g, h := a.Lerp(b, .60).Add(rib), d.Lerp(c, .60).Add(rib)
+					clay := tile.Mul(.98 + .054*float32((j+2*i)%4))
+					m.AddQuad(a, e, f, d, clay.Mul(1.12))
+					m.AddQuad(e, g, h, f, clay)
+					m.AddQuad(g, b, c, h, clay.Mul(.82))
 					m.AddQuad(d.Sub(lip), d, f, f.Sub(lip), shadow)
-					m.AddQuad(f.Sub(lip), f, c, c.Sub(lip), shadow)
+					m.AddQuad(f.Sub(lip), f, h, h.Sub(lip), shadow)
+					m.AddQuad(h.Sub(lip), h, c, c.Sub(lip), shadow)
 					if i == courses-1 {
-						// Faceted end tiles, with a dark drip moulding below.
-						g := d.Lerp(c, .5).Add(v(.018, -.126, 0))
-						m.AddQuad(d, f, c, g, shadow)
-						under := v(-.022, -.17, 0)
-						m.AddQuad(d.Add(under), d, c, c.Add(under), timber.Mul(.66))
-						m.AddTri(d.Lerp(c, .25), g.Add(v(.01, .015, 0)), d.Lerp(c, .75), tile.Mul(1.4))
-						h := g.Add(v(-.16, -.078, 0))
-						AddBox(m, h.X-.16, h.Y, h.Z-.051, h.X+.08, h.Y+.106, h.Z+.051, timber, timber.Mul(.87))
+						// Cap the open mouth of each barrel tile.
+						base := v(-.012, -.146, 0)
+						m.AddQuad(d.Add(base), d, c, c.Add(base), timber.Mul(.54))
+						tip := d.Lerp(c, .46).Add(v(.026, -.031, 0))
+						roofBoss(m, tip, v(0, 0, -1), .117, shadow)
+						roofBoss(m, tip.Add(v(.05, 0, 0)), v(0, 0, -1), .082, capColor)
+						roofBoss(m, tip.Add(v(.082, 0, 0)), v(0, 0, -1), .041, capColor.Mul(.61))
 					}
 				}
 				j = next
@@ -178,46 +185,42 @@ func tiledRoof(m *Mesh, halfSpan, halfDepth float32, tile math3d.ColorRGB) {
 			m.AddQuad(a.Add(v(0, -.18, -.05)), b.Add(v(0, -.18, -.05)), b.Add(v(0, -.1, -.05)), a.Add(v(0, -.1, -.05)), timber)
 			q := v(0, .055, .012)
 			m.AddQuad(a.Add(q), b.Add(q), b.Add(v(0, .115, .012)), a.Add(v(0, .115, .012)), tile.Mul(1.33))
+			glint := v(0, .027, .018)
+			m.AddQuadEx(a.Add(glint), b.Add(glint), b.Add(q), a.Add(q), capColor, 1, .46, false)
 			m.AddQuad(a.Add(v(0, .115, -.104)), a.Add(v(0, .115, .012)), b.Add(v(0, .115, .012)), b.Add(v(0, .115, -.104)), tile.Mul(1.5))
 		}
 	}
-	for j := range columns {
-		z := -halfDepth + float32(j)*dz
-		AddBox(m, -.114, crest-.08, z, .114, crest+.07, z+dz, tile.Mul(1.2+.09*float32(j%2)), shadow)
-		a, b := v(.114, crest+.07, z), v(.114, crest+.07, z+dz)
-		q := v(-.114, .071, 0)
-		m.AddQuad(a.Add(q), b.Add(q), b, a, tile.Mul(1.3+.1*float32(j%2)))
-		m.AddQuad(a.Add(v(-.228, 0, 0)), b.Add(v(-.228, 0, 0)), b.Add(q), a.Add(q), tile.Mul(1.12))
-	}
-	for _, sign := range []float32{-1, 1} {
-		z := halfDepth * sign
-		for i := range 3 {
-			j := float32(i)
-			end := z + .095*j*sign
-			AddBox(m, -.12+j*.018, crest-.06+j*.075, end-.053, .12-j*.018, crest+.12+j*.075, end+.053, tile.Mul(1.29), tile)
-		}
-	}
+	tileRidge(m, halfDepth, crest, tile, capColor)
 }
 
 // Suspended octagonal paper shades. Each fold has a warm centre and
 // deeper red shoulders, bound by the same brass as the door furniture.
 func paperLantern(m *Mesh, x, y, z float32) {
-	red, gold, cord := math3d.HexRGB(0xD53826), math3d.HexRGB(0xF3AB4E), math3d.HexRGB(0x6C331F)
+	red, gold, cord := math3d.HexRGB(0xD22A1D), math3d.HexRGB(0xF3AB4E), math3d.HexRGB(0x6C331F)
 	AddBox(m, x-.017, y-.13, z-.017, x+.017, y, z+.017, cord, cord)
-	AddBox(m, x-.082, y-.135, z-.082, x+.082, y-.095, z+.082, gold, cord)
+	AddCylinder(m, x, y-.136, z, .094, .089, .042, 8, gold, cord)
 	for i := range 8 {
 		fold := func(k int, r, h float32) math3d.Vec3 {
 			a := float64(k) * math.Pi / 4
 			return math3d.V3(x+r*float32(math.Cos(a)), y-h, z+r*float32(math.Sin(a)))
 		}
-		a, b := fold(i, .16, .225), fold(i+1, .16, .225)
-		c, d := fold(i, .16, .395), fold(i+1, .16, .395)
+		a, b := fold(i, .186, .225), fold(i+1, .186, .225)
+		c, d := fold(i, .186, .395), fold(i+1, .186, .395)
 		m.AddQuadEx(a, fold(i, .077, .13), fold(i+1, .077, .13), b, red, 1, .55, false)
-		m.AddQuadEx(c, a, b, d, math3d.HexRGB(0xFF562A).Mul(1-.18*float32(i%2)), 1, .88, false)
+		m.AddQuadEx(c, a, b, d, math3d.HexRGB(0xFF4323).Mul(1-.18*float32(i%2)), 1, .88, false)
 		m.AddQuadEx(fold(i, .077, .49), c, d, fold(i+1, .077, .49), red, 1, .58, false)
+		if i <= 2 {
+			m.AddQuadEx(c, a, a.Lerp(b, .057), c.Lerp(d, .057), gold, 1, .82, false)
+			if i < 2 {
+				center := a.Lerp(d, .5).Add(math3d.V3(.026, 0, .026))
+				arm, height := b.Sub(a).Mul(.241), math3d.V3(0, .041, 0)
+				m.AddQuadEx(center.Add(arm), center.Add(height), center.Sub(arm), center.Sub(height), gold, 1, .96, true)
+			}
+		}
 	}
-	AddBox(m, x-.073, y-.515, z-.073, x+.073, y-.483, z+.073, gold, gold)
-	AddCylinder(m, x, y-.65, z, .039, .017, .135, 5, red, red)
+	AddCylinder(m, x, y-.523, z, .085, .094, .042, 8, gold, gold)
+	AddOctahedron(m, x, y-.556, z, .045, .056, .045, gold)
+	AddCylinder(m, x, y-.806, z, .048, .021, .211, 6, red, red)
 }
 
 // BuildMatouStudy builds the whitewashed study with stepped firewalls,
@@ -325,7 +328,7 @@ func BuildMatouStudy() *Mesh {
 			}
 		}
 	}
-	tiledRoof(m, 1.76, z-.09, roof)
+	tiledRoof(m, 1.76, z-.09, roof, roof.Mul(1.55))
 	cabinet(m, 1.72, .78, .18, 1.11)
 	return m
 }
@@ -370,35 +373,22 @@ func cabinet(m *Mesh, x, z, y, h float32) {
 // BuildTimberWorkshop builds an open timber frame around a two-screen desk.
 func BuildTimberWorkshop() *Mesh {
 	m := New("timber_workshop")
-	wood := math3d.HexRGB(0xBD783B)
-	oak := math3d.HexRGB(0x8A4A27)
-	stone := math3d.HexRGB(0xB8AEA2)
+	wood := math3d.HexRGB(0xC66A33)
+	oak := math3d.HexRGB(0x8D4124)
+	stone := math3d.HexRGB(0xDCCAB7)
 	iron := math3d.HexRGB(0x283449)
 	for i := range 5 {
 		x := float32(i)*.696 - 1.74
 		for j := range 4 {
 			z := float32(j)*.70 - 1.4
-			m.AddQuad(math3d.V3(x, .18, z), math3d.V3(x, .18, z+.7), math3d.V3(x+.696, .18, z+.7), math3d.V3(x+.696, .18, z), stone.Mul(1-.045*float32((i+j)%2)))
+			m.AddQuad(math3d.V3(x, .18, z), math3d.V3(x, .18, z+.7), math3d.V3(x+.696, .18, z+.7), math3d.V3(x+.696, .18, z), stone.Mul(.87-.035*float32((i+j)%2)-.16*float32(3-j)/3))
 		}
 	}
 	facade(m, -1.74, 0, 1.74, .18, 1.4, stone.Mul(.76), 0)
 	m.AddQuad(math3d.V3(1.74, 0, -1.4), math3d.V3(1.74, .18, -1.4), math3d.V3(1.74, .18, 1.4), math3d.V3(1.74, 0, 1.4), stone.Mul(.76))
 	for _, x := range []float32{-1.33, 1.33} {
 		for _, z := range []float32{-1, 1} {
-			AddBox(m, x-.17, .18, z-.17, x+.17, .26, z+.17, stone, stone.Mul(.64))
-			AddBox(m, x-.14, .26, z-.14, x+.14, .42, z+.14, stone, stone.Mul(.8))
-			AddBox(m, x-.16, .38, z-.16, x+.16, .43, z+.16, stone.Mul(1.29), stone)
-			AddBox(m, x-.086, .42, z-.086, x+.086, 1.96, z+.086, wood, wood)
-			AddBox(m, x-.14, 1.79, z-.14, x+.14, 1.98, z+.14, wood, oak)
-			AddBox(m, x-.105, .42, z-.105, x+.105, .51, z+.105, oak, oak)
-			AddBox(m, x-.22, 1.74, z-.12, x+.22, 1.83, z+.12, wood, oak)
-			AddBox(m, x-.104, 1.83, z-.26, x+.104, 1.95, z+.26, wood, wood)
-			if x > 0 {
-				sign := -z
-				v := math3d.V3
-				m.AddQuadEx(v(x+.09, 1.34, z), v(x+.09, 1.52, z), v(x+.09, 1.84, z+.40*sign), v(x+.09, 1.84, z+.58*sign), wood, 1, 0, true)
-			}
-			AddBox(m, x-.105, 1.34, z-.105, x+.105, 1.39, z+.105, oak, oak)
+			workshopPost(m, x, z, wood, oak, stone)
 		}
 		for b := range 5 {
 			z := float32(b)*.48 - 1.2
@@ -410,15 +400,29 @@ func BuildTimberWorkshop() *Mesh {
 			x := float32(b)*.5 - 1.5
 			AddBox(m, x, 1.84, z-.08, x+.5, 2, z+.08, wood, wood)
 		}
+		if z < 0 {
+			continue
+		}
 		AddBox(m, -.06, 2, z-.06, .06, 2.68, z+.06, wood, wood)
 		for _, sign := range []float32{-1, 1} {
+			// Short gable panels keep the sloping verge in front.
+			for i := range 4 {
+				x0 := sign * .265 * float32(i)
+				x1 := x0 + sign*.265
+				h := 2.55 - .115*float32(i)
+				m.AddQuadEx(math3d.V3(x0, 2, z-.085), math3d.V3(x1, 2, z-.085), math3d.V3(x1, h-.115, z-.085), math3d.V3(x0, h, z-.085), stone, 1, 0, true)
+			}
 			m.AddQuadEx(math3d.V3(sign*.12, 2, z), math3d.V3(sign*.29, 2, z), math3d.V3(sign*.83, 2.32, z), math3d.V3(sign*.71, 2.4, z), wood, 1, 0, true)
 			m.AddQuadEx(math3d.V3(sign*.9, 1.85, z), math3d.V3(sign*1.07, 1.85, z), math3d.V3(sign*1.3, 1.62, z), math3d.V3(sign*1.3, 1.45, z), wood, 1, 0, true)
 		}
 	}
-	tiledRoof(m, 1.77, 1.32, math3d.HexRGB(0x384F64))
-	paperLantern(m, 1.36, 1.88, 1.25)
-	paperLantern(m, -.73, 1.87, 1.055)
+	tiledRoof(m, 1.77, 1.32, math3d.HexRGB(0x344461), math3d.HexRGB(0xFFC266))
+	roofBoss(m, math3d.V3(0, 2.093, 1.19), math3d.V3(1, 0, 0), .14, wood)
+	roofBoss(m, math3d.V3(0, 2.093, 1.26), math3d.V3(1, 0, 0), .088, math3d.HexRGB(0xF6B153))
+	for _, x := range []float32{-.888, 1.071} {
+		AddBox(m, x-.035, 1.819, 1.035, x+.035, 1.896, 1.287, wood, oak)
+		paperLantern(m, x, 1.829, 1.236)
+	}
 	cabinet(m, .96, .46, .18, 1.03)
 	cabinet(m, .96, -.10, .18, 1.03)
 	// The equipment bay routes two feeds to a rear distribution panel.
@@ -445,7 +449,7 @@ func BuildTimberWorkshop() *Mesh {
 	// narrow boards also keep the screen feet clear of their neighbours.
 	board := func(a, b, z0, z1 float32) {
 		v := math3d.V3
-		m.AddQuad(v(a, .76, z0), v(a, .76, z1), v(b, .76, z1), v(b, .76, z0), math3d.HexRGB(0xECAC61))
+		m.AddQuad(v(a, .76, z0), v(a, .76, z1), v(b, .76, z1), v(b, .76, z0), math3d.HexRGB(0xEBA55D).Mul(.77+.26*z0))
 	}
 	for i := range 6 {
 		x := float32(i)*.30 - 1.14
@@ -470,7 +474,7 @@ func BuildTimberWorkshop() *Mesh {
 		facade(m, x-.283, 1.268, x+.283, 1.31, .63, iron, 0)
 		facade(m, x-.283, .917, x-.24, 1.268, .63, iron, 0)
 		facade(m, x+.24, .917, x+.283, 1.268, .63, iron, 0)
-		bg := math3d.HexRGB(0x176B80)
+		bg := math3d.HexRGB(0x0F6F6A)
 		facade(m, x-.24, .917, x+.24, .975, .63, bg, .76)
 		for j := range 4 {
 			y := .975 + float32(j)*.07325
@@ -496,30 +500,27 @@ func BuildTimberWorkshop() *Mesh {
 		}
 	}
 	AddCylinder(m, .205, .76, .854, .069, .05, .05, 7, stone, iron)
-	AddCylinder(m, .405, .76, .80, .063, .077, .15, 7, wood, math3d.HexRGB(0xE2E9D8))
-	AddCylinder(m, .405, .91, .80, .06, .06, .012, 7, oak, oak)
+	AddCylinder(m, .373, .76, .80, .063, .077, .15, 7, wood, math3d.HexRGB(0xE2E9D8))
+	AddCylinder(m, .373, .91, .80, .06, .06, .012, 7, oak, oak)
 	// A low stool leaves a clear view of the keyboard and both displays.
 	for _, x := range []float32{-.46, .04} {
-		AddBox(m, x-.035, .18, 1.10, x+.035, .48, 1.28, wood, oak)
+		for _, z := range []float32{1.104, 1.293} {
+			AddBox(m, x-.032, .18, z-.032, x+.032, .48, z+.032, wood, oak)
+		}
+		AddBox(m, x-.024, .292, 1.104, x+.024, .327, 1.293, wood, oak)
 	}
-	for i := range 2 {
-		x := float32(i)*.35 - .56
-		AddBox(m, x, .46, 1.06, x+.35, .54, 1.32, wood, oak)
+	for i := range 4 {
+		x := -.56 + float32(i)*.175
+		AddBox(m, x, .46, 1.048, x+.175, .54, 1.186, wood.Mul(1.07), oak)
+		AddBox(m, x, .46, 1.186, x+.175, .54, 1.333, wood.Mul(1.13), oak)
 	}
 	// Warm task light opposite the cool server LEDs.
 	AddBox(m, -1.02, .76, .55, -.97, 1.42, .61, iron, iron)
 	AddBox(m, -1.03, 1.4, .55, -.96, 1.45, .86, iron, iron)
 	AddBoxEx(m, -1.09, 1.27, .72, -.90, 1.4, .90, wood, math3d.HexRGB(0xFFCA60), 1, .95)
 	AddPyramid(m, -.995, 1.4, .81, .15, .15, .10, oak)
-	// A slatted equipment shelf against the back wall.
-	for _, h := range []float32{.36, .93, 1.50} {
-		AddBox(m, -1.26, h, -1.02, 1.25, h+.08, -.65, wood, oak)
-	}
-	for i := range 4 {
-		x := float32(i)*.56 - 1.14
-		AddBox(m, x, .44, -.98, x+.49, .83, -.68, iron, iron)
-		facade(m, x+.08, .65, x+.35, .70, -.66, math3d.HexRGB(0x59E2D9), .82)
-		AddBox(m, x, 1.01, -.98, x+.45, 1.29, -.68, wood, oak)
-	}
+	// A shaded plaster partition behind the workstation.
+	facade(m, -1.31, .18, 1.28, 1.84, -.85, stone.Mul(.7), 0)
+	m.AddQuad(v(-1.30, .18, -.85), v(-1.30, 1.84, -.85), v(-1.30, 1.84, .87), v(-1.30, .18, .87), stone.Mul(.58))
 	return m
 }

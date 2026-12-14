@@ -23,15 +23,14 @@ func makeBenchFarmWorld24Plots() *World {
 			Title:   fmt.Sprintf("Bench plot #%d", i+1),
 		}
 	}
-	actions := []string{"run_command", "edit_file", "search", "test", "review", "plan"}
+	jobs := []HelperState{HelperStateTesting, HelperStateWorking, HelperStateReading, HelperStateWorking, HelperStateWorking, HelperStateWorking}
 	helpers := make([]HelperSync, 6)
 	for i := range 6 {
 		helpers[i] = HelperSync{
 			ID:       fmt.Sprintf("sess-%d", i+1),
 			Name:     fmt.Sprintf("Helper-%d", i+1),
-			Role:     "Agent",
 			HomePlot: (i * 4) % 24,
-			Action:   actions[i%len(actions)],
+			State:    jobs[i],
 		}
 	}
 	decs := []DecorationSync{

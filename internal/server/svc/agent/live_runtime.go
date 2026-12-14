@@ -13,6 +13,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/storage"
 	"vibevalley.dev/vibevalley/internal/store"
+	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
 const streamFlushInterval = 2500 * time.Millisecond
@@ -348,7 +349,31 @@ func (w *sessionStreamWriter) onTextDelta(delta string) {
 	}
 }
 
+// OAR uses PascalCase action names. The same wire action drives both the
+// persisted tool call and the live session's current activity.
+func liveToolAction(name string, input json.RawMessage) protocol.ToolAction {
+	switch oarcore.ClassifyToolAction(name, input) {
+	case oarcore.ToolActionRunCommand:
+		return protocol.ToolActionRunCommand
+	case oarcore.ToolActionReadFile:
+		return protocol.ToolActionReadFile
+	case oarcore.ToolActionEditFile:
+		return protocol.ToolActionEditFile
+	case oarcore.ToolActionSearch:
+		return protocol.ToolActionSearch
+	case oarcore.ToolActionWeb:
+		return protocol.ToolActionWeb
+	case oarcore.ToolActionMcp:
+		return protocol.ToolActionMcp
+	case oarcore.ToolActionWait:
+		return protocol.ToolActionWait
+	default:
+		return protocol.ToolActionOther
+	}
+}
+
 func (w *sessionStreamWriter) onToolCallStart(callID, name string, input json.RawMessage) {
+	action := liveToolAction(name, input)
 	w.flushMu.Lock()
 	w.mu.Lock()
 	pending := w.takeDirtyStreamEventsLocked()
@@ -366,6 +391,7 @@ func (w *sessionStreamWriter) onToolCallStart(callID, name string, input json.Ra
 		w.toolSeqByCall[callID] = seq
 	}
 	ev := protocol.NewSessionEvent(seq, 1, w.agent.nowMS(), protocol.SessionEventTypeToolCall, name)
+	ev.Action = &action
 	run := w.runID
 	ev.Run = &run
 	toolName := name
@@ -380,7 +406,7 @@ func (w *sessionStreamWriter) onToolCallStart(callID, name string, input json.Ra
 	w.agent.clearLiveStream(w.sessionID)
 	w.flushMu.Unlock()
 	w.agent.notifySessionEvent(w.sessionID)
-	w.setWorkingAction(protocol.SessionActionRunCommand, name)
+	w.setWorkingAction(action.SessionAction(), name)
 }
 
 func (w *sessionStreamWriter) onToolCallEnd(callID, name string, ok bool, output string) {

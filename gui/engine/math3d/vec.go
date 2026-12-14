@@ -84,11 +84,13 @@ func (v Vec3) RotateY(angleRad float32) Vec3 {
 	}
 }
 
-// Transform describes an affine local-to-world transform (Scale -> YawY -> Translate).
+// Transform maps local to world coordinates in scale, pitch, yaw, translation
+// order. Pitch is around local +X, so a joint can nod in any heading.
 type Transform struct {
 	Pos   Vec3
 	Scale Vec3
 	Yaw   float32 // radians around +Y
+	Pitch float32 // radians around +X
 }
 
 // IdentityTransform returns an unscaled, unrotated transform at the origin.
@@ -103,18 +105,16 @@ func (t Transform) Apply(p Vec3) Vec3 {
 		sx, sy, sz = 1, 1, 1
 	}
 	scaled := Vec3{X: p.X * sx, Y: p.Y * sy, Z: p.Z * sz}
-	if t.Yaw != 0 {
-		scaled = scaled.RotateY(t.Yaw)
-	}
-	return scaled.Add(t.Pos)
+	return t.ApplyNormal(scaled).Add(t.Pos)
 }
 
-// ApplyNormal transforms a unit normal vector by the transform's yaw rotation.
+// ApplyNormal rotates a local direction without translating it.
 func (t Transform) ApplyNormal(n Vec3) Vec3 {
-	if t.Yaw != 0 {
-		return n.RotateY(t.Yaw).Normalize()
+	if t.Pitch != 0 {
+		s, c := math.Sincos(float64(t.Pitch))
+		n.Y, n.Z = n.Y*float32(c)-n.Z*float32(s), n.Y*float32(s)+n.Z*float32(c)
 	}
-	return n
+	return n.RotateY(t.Yaw)
 }
 
 // AABB is an axis-aligned 3D bounding box.

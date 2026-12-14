@@ -19,26 +19,34 @@ const (
 func buildMillWheel() *mesh.Mesh {
 	m := mesh.New("waterwheel")
 	v, rgb := math3d.V3, math3d.HexRGB
-	oak, iron, bronze := rgb(0xB76732), rgb(0x553E39), rgb(0xFFD17A)
+	oak, iron, bronze := rgb(0xB6642B), rgb(0x5C3832), rgb(0xFFC365)
 	point := func(x, r float32, angle float64) math3d.Vec3 {
 		s, c := math.Sincos(angle)
 		return v(x, r*float32(c), r*float32(s))
 	}
 	for i := range wheelBuckets {
 		a, b := float64(i)*2*math.Pi/wheelBuckets, float64(i+1)*2*math.Pi/wheelBuckets
-		trim := oak.Mul(1.07 + .105*float32(i%2))
+		trim := oak.Mul(.91 + .104*float32(i%3))
 		// The camera always sees the positive end of the axle.
-		ring := func(x, r0, r1 float32, col math3d.ColorRGB) {
-			m.AddQuad(point(x, r0, a), point(x, r1, a), point(x, r1, b), point(x, r0, b), col)
+		const halfStrap = .066
+		strip := func(x, r0, r1 float32, lo, hi float64, col math3d.ColorRGB) {
+			m.AddQuad(point(x, r0, lo), point(x, r1, lo), point(x, r1, hi), point(x, r0, hi), col)
 		}
-		barrel := func(x0, x1, r float32, col math3d.ColorRGB) {
-			m.AddQuad(point(x0, r, a), point(x0, r, b), point(x1, r, b), point(x1, r, a), col)
+		barrel := func(x0, x1, r float32, lo, hi float64, col math3d.ColorRGB) {
+			m.AddQuad(point(x0, r, lo), point(x0, r, hi), point(x1, r, hi), point(x1, r, lo), col)
 		}
 		for _, x := range []float32{-.386, .386} {
 			p, q := x-.065, x+.065
-			ring(q, .916, 1.075, trim)
-			barrel(p, q, 1.075, rgb(0xDA944D))
-			barrel(q, p, .916, oak.Mul(.65))
+			if x < 0 {
+				strip(q, .916, 1.075, a, b, trim)
+				barrel(p, q, 1.075, a, b, rgb(0xDA944D))
+				barrel(q, p, .916, a, b, oak.Mul(.65))
+			} else {
+				barrel(p, q, 1.075, a+halfStrap, b-halfStrap, rgb(0xDA944D))
+				barrel(q, p, .916, a+halfStrap, b-halfStrap, oak.Mul(.65))
+				barrel(p, .469, 1.164, a-halfStrap, a+halfStrap, bronze)
+				barrel(.469, p, .903, a-halfStrap, a+halfStrap, rgb(0xAE612F))
+			}
 			if i%2 == 0 {
 				// Square-section radial struts let the sky show through the wheel.
 				strut := func(x float32, sign float64) (math3d.Vec3, math3d.Vec3) {
@@ -48,26 +56,44 @@ func buildMillWheel() *mesh.Mesh {
 				t, u := strut(x+.049, 1)
 				j, k := strut(x-.049, -1)
 				l, n := strut(x-.049, 1)
-				m.AddQuad(r, s, u, t, oak.Mul(1.13))
+				if x > 0 {
+					// A chamfer catches the sun along the exposed spoke.
+					bevel := v(.018, 0, 0)
+					p, q := r.Lerp(t, .22).Add(bevel), s.Lerp(u, .22).Add(bevel)
+					m.AddQuad(r, s, q, p, rgb(0xEEAD63))
+					m.AddQuad(p, q, u, t, oak.Mul(1.24))
+				} else {
+					m.AddQuad(r, s, u, t, oak.Mul(1.08))
+				}
 				m.AddQuad(j, k, s, r, oak.Mul(.72))
 				m.AddQuad(t, u, n, l, oak.Mul(.82))
 			}
 		}
-		ring(.458, .962, 1.033, iron)
-		ring(.465, 1.018, 1.038, bronze)
-		hub := point(.483, .992, a)
-		mesh.AddOctahedron(m, hub.X, hub.Y, hub.Z, .024, .049, .049, bronze)
+		// Cut the timber band at each strap so the moving hardware
+		// cannot sort behind a long face halfway round the rim.
+		strip(.452, .916, .968, a+halfStrap, b-halfStrap, trim)
+		strip(.452, .968, 1.036, a+halfStrap, b-halfStrap, iron)
+		strip(.452, 1.036, 1.075, a+halfStrap, b-halfStrap, rgb(0xE5974E))
+		strip(.469, .903, 1.047, a-halfStrap, a+halfStrap, rgb(0xE8983E))
+		strip(.469, 1.047, 1.164, a-halfStrap, a+halfStrap, bronze)
+		// Split the rivet across its polished edge. The underside
+		// is buried in the strap and needs no faces.
+		for _, r := range []float32{.986, 1.103} {
+			lo, hi := point(.504, r-.034, a), point(.504, r+.034, a)
+			m.AddTri(lo, hi, point(.514, r, a+.036), iron)
+			m.AddTri(lo, point(.514, r, a-.036), hi, rgb(0xFFF0AA))
+		}
 		// Angled scoop, pale outer lip and a darker submerged end grain.
 		for j := range 2 {
 			left, right := float32(j-1)*.45, float32(j)*.45
-			m.AddQuadEx(point(left, 1.01, a), point(right, 1.01, a), point(right, 1.224, a+.077), point(left, 1.224, a+.077), trim, 1, 0, true)
+			m.AddQuadEx(point(left, 1.01, a), point(right, 1.01, a), point(right, 1.224, a+.077), point(left, 1.224, a+.077), trim.Mul(.89+.22*float32(j)), 1, 0, true)
 			m.AddQuad(point(left, 1.224, a+.077), point(right, 1.224, a+.077), point(right, 1.224, a+.022), point(left, 1.224, a+.022), bronze)
 		}
 		m.AddQuad(point(.45, 1.01, a-.052), point(.45, 1.224, a+.022), point(.45, 1.224, a+.077), point(.45, 1.01, a), oak.Mul(.63))
-		barrel(-.49, .49, .266, trim)
-		ring(.492, .182, .268, iron)
-		ring(.5, .128, .188, bronze)
-		barrel(.5, .62, .132, rgb(0x95633F))
+		barrel(-.49, .49, .266, a, b, trim)
+		strip(.492, .182, .268, a, b, iron)
+		strip(.5, .128, .188, a, b, bronze)
+		barrel(.5, .62, .132, a, b, rgb(0x95633F))
 	}
 	return m
 }
@@ -113,6 +139,12 @@ func buildWaterworks() *mesh.Mesh {
 		box(x, .897, 2, .367, .163, .494, iron)
 		box(x, 1.066, 2, .351, .148, .459, iron)
 		box(x, 1.214, 2, .374, .056, .475, brass)
+		// The mortised wooden cap sits proud of its bronze surround.
+		box(x, 1.27, 2, .286, .018, .352, copper)
+		for _, side := range []float32{-1, 1} {
+			z := 2 + side*.109
+			m.AddQuad(v(x-.098, 1.29, z-.02), v(x-.098, 1.29, z+.02), v(x+.098, 1.29, z+.012), v(x+.098, 1.29, z-.012), rgb(0xA85E31))
+		}
 		// Front and back braces triangulate the bearing against the pier.
 		for _, side := range []float32{-1, 1} {
 			base := v(x, .102, 2+side*.57)
@@ -125,14 +157,16 @@ func buildWaterworks() *mesh.Mesh {
 		mesh.AddOctahedron(m, x, 1.091, 2.253, .083, .069, .025, brass)
 	}
 	box(8, 1.012, 2, 1.76, .141, .14, brass)
-	for i := range 8 {
+	// An inset iron bearing and a chamfered bronze retaining ring.
+	for i := range 12 {
 		p := func(x, r float32, j int) math3d.Vec3 {
-			sn, cs := math.Sincos(float64(j) * math.Pi / 4)
+			sn, cs := math.Sincos(float64(j) * math.Pi / 6)
 			return v(x, 1.084+r*float32(cs), 2+r*float32(sn))
 		}
-		m.AddQuad(p(8.9, .18, i), p(8.9, .18, i+1), p(8.988, .18, i+1), p(8.988, .18, i), copper)
-		m.AddQuad(p(8.991, .096, i), p(8.991, .18, i), p(8.991, .18, i+1), p(8.991, .096, i+1), brass)
-		m.AddTri(v(8.996, 1.084, 2), p(8.996, .096, i), p(8.996, .096, i+1), iron)
+		m.AddQuad(p(8.9, .186, i), p(8.9, .186, i+1), p(8.979, .186, i+1), p(8.979, .186, i), copper)
+		m.AddQuad(p(8.979, .186, i), p(8.979, .186, i+1), p(9.013, .159, i+1), p(9.013, .159, i), rgb(0xFFDA89))
+		m.AddQuad(p(9.013, .107, i), p(9.013, .159, i), p(9.013, .159, i+1), p(9.013, .107, i+1), brass)
+		m.AddTri(v(9.027, 1.084, 2), p(9.013, .107, i), p(9.013, .107, i+1), iron)
 	}
 	// The return lines pass under the bearing into the cooling cabinet.
 	for i, z := range []float32{1.865, 2.135} {

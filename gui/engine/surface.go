@@ -24,10 +24,12 @@ type Surface struct {
 	Picker   *input.Picker
 	Lib      *mesh.Library
 
+	lastTick   time.Time
 	lastBounds myui.Rect
 	*courtyardMeshes
 	valley      *valleyMeshes
 	rotor       *mesh.Mesh
+	cropWind    *mesh.CropWind
 	baseCanvas  *myui.Canvas
 	lastBaseKey surfaceBaseKey
 	baseValid   bool
@@ -68,6 +70,7 @@ func NewSurface() *Surface {
 	return &Surface{
 		courtyardMeshes: models,
 		rotor:           models.wheel.Clone(),
+		cropWind:        new(mesh.CropWind),
 		Camera:          math3d.NewIsoCamera(float32(30 * math.Pi / 180)),
 		Renderer:        render.NewRenderer(),
 		Picker:          input.NewPicker(WorldSize, CanalMinX, CanalMaxX, 0, WorldSize),
@@ -80,6 +83,7 @@ func (s *Surface) Release() {
 	if s.Renderer != nil {
 		s.Renderer.Reset()
 	}
+	s.lastTick = time.Time{}
 	s.baseCanvas = nil
 	s.baseValid = false
 	s.fullCanvas = nil
@@ -89,14 +93,35 @@ func (s *Surface) Release() {
 // Click performs isometric 3D picking at element-local (x, y) coordinates and triggers
 // courtyard interaction (water ripple + koi dispersal, plot tending, building/helper focus).
 func (s *Surface) Click(x, y float32, world *World) InteractionOutcome {
-	if world == nil || s.lastBounds.W <= 0 || s.lastBounds.H <= 0 {
+	if world == nil {
 		return InteractionOutcome{Kind: InteractNone}
+	}
+	return world.HandlePick(s.pick(x, y, world))
+}
+
+// PlotAt shares the actual click silhouette, including moving leaves.
+func (s *Surface) PlotAt(x, y float32, world *World) string {
+	hit := s.pick(x, y, world)
+	if hit.Kind == input.TargetPlot && hit.Index >= 0 && hit.Index < len(world.Plots) {
+		return world.Plots[hit.Index].IssueID
+	}
+	return ""
+}
+
+func (s *Surface) pick(x, y float32, world *World) input.PickResult {
+	if world == nil || s.lastBounds.W <= 0 || s.lastBounds.H <= 0 {
+		return input.PickResult{}
 	}
 	s.syncCamera(s.lastBounds, world)
 	// Pointer events are relative to the element, unlike the paint bounds.
 	ox, oy := s.viewportCenter(myui.Rect{W: s.lastBounds.W, H: s.lastBounds.H})
 	hit := s.Picker.Pick(x, y, s.Camera, ox, oy, world.PickTargets())
-	return world.HandlePick(hit)
+	if hit.Kind != input.TargetHelper {
+		if plot := s.pickCrop(world, hit.WorldX, hit.WorldZ); plot != nil {
+			hit.Kind, hit.Index = input.TargetPlot, plot.Index
+		}
+	}
+	return hit
 }
 
 // PlotAnchor returns the visible edge of a bed in the last drawn viewport.
@@ -121,6 +146,38 @@ func (s *Surface) viewportCenter(bounds myui.Rect) (float32, float32) {
 	return bounds.X + bounds.W*0.5, bounds.Y + bounds.H*0.52
 }
 
+// DrawLive advances a retained farm at most once per frame. Repaints
+// for pointer motion or a path atlas retry share the same simulation time.
+func (s *Surface) DrawLive(p *myui.Painter, bounds myui.Rect, w *World, animate bool) {
+	if animate {
+		s.advance(w, p.Now())
+		if w.HasActiveMotion() {
+			p.AnimationFrameRate(30)
+		} else {
+			p.AnimationFrameRate(6)
+		}
+	} else {
+		s.lastTick = time.Time{}
+	}
+	s.Draw(p, bounds, w)
+}
+
+func (s *Surface) advance(w *World, now time.Time) {
+	last := s.lastTick
+	s.lastTick = now
+	if last.IsZero() {
+		return
+	}
+	// Accept the full ambient 6 Hz interval, but don't replay a hidden
+	// window's backlog. Bound integration steps independently of refresh.
+	dt := min(now.Sub(last), 200*time.Millisecond)
+	for dt > 0 {
+		step := min(dt, time.Second/30)
+		w.Update(float32(step.Seconds()))
+		dt -= step
+	}
+}
+
 // Draw renders the complete 3D Low-Poly Jiangnan Cyber Server-Room courtyard onto painter p.
 // Uses two-tier myui.Canvas render-to-texture caching:
 //   - Static worlds (e.g. Notes 3D cover, paused farm) blit a single cached full-frame texture.
@@ -132,15 +189,20 @@ func (s *Surface) Draw(p *myui.Painter, bounds myui.Rect, world *World) {
 	s.lastBounds = bounds
 	s.syncCamera(bounds, world)
 	mood := render.MoodFor(world.TimeOfDay.String())
+	if world.RainEnabled {
+		mood.SunStrength *= .5
+		mood.SkyAmbient = mood.SkyAmbient.Mix(mood.SkyTop, .28)
+		mood.Haze = .12
+		mood.WaterCrest = mood.WaterCrest.Mix(mood.SkyTop, .38)
+	}
 	p.Clip(bounds, 0, func() {
 		s.drawScene(p, bounds, world, mood)
 
 		// Keep line widths and text in logical units even on a cached frame.
 		ox, oy := s.viewportCenter(bounds)
-		world.Water.PaintRipples(p, s.Camera, ox, oy)
 		s.paintSelectedPlotHighlight(p, world, ox, oy)
 		if world.RainEnabled {
-			s.paintRain(p, world, ox, oy)
+			s.paintRain(p, bounds, world.SimTime)
 		}
 		s.paintFloatingTags(p, world, ox, oy, mood)
 	})
@@ -199,60 +261,57 @@ func (s *Surface) drawDynamicLayers(p *myui.Painter, bounds myui.Rect, world *Wo
 
 	// The mill and water move independently of the fixed terraces.
 	world.Water.Submit(s.Renderer, s.Camera, ox, oy, mood)
+	s.Renderer.Flush(p)
+	s.paintCaustics(p, world.Water, ox, oy, mood)
+	s.Renderer.Reset()
+	s.Renderer.SetViewport(bounds)
+	s.registerLights(world)
 
 	s.submitSpray(world, ox, oy, mood)
 	s.turnWheel(world.SimTime)
 	s.Renderer.Submit(s.rotor, math3d.Transform{Pos: math3d.V3(8, 1.08, 2)}, render.LayerScene, s.Camera, ox, oy, mood)
 	s.Renderer.Submit(s.waterworks, math3d.IdentityTransform(), render.LayerScene, s.Camera, ox, oy, mood)
-	s.Renderer.Submit(s.Lib.ArchBridge, math3d.Transform{Pos: math3d.V3(8, 0, 8)}, render.LayerScene, s.Camera, ox, oy, mood)
+	bridge := math3d.Transform{Pos: math3d.V3(8, 0, 8)}
+	s.Renderer.Submit(s.Lib.ArchBridge, bridge, render.LayerBridge, s.Camera, ox, oy, mood)
+	s.Renderer.Submit(s.Lib.BridgeRails, bridge, render.LayerScene, s.Camera, ox, oy, mood)
 
-	// Only crops that move in the wind need per-frame transforms.
+	// Keep the chassis and neutral soil in the terrain texture. A live
+	// issue can change its entire crop without rebuilding the riverbanks.
 	for _, pl := range world.Plots {
-		if pl.sways() {
-			tr := math3d.Transform{Pos: math3d.V3(pl.X, 0, pl.Z), Yaw: float32(math.Sin(float64(world.SimTime*1.8+float32(pl.Index)))) * .05}
-			s.Renderer.Submit(s.Lib.Crop(string(pl.Stage), string(pl.Species)), tr, render.LayerScene, s.Camera, ox, oy, mood)
+		if pl.Stage == StageEmpty || pl.Stage == StageLocked {
+			continue
 		}
+		tr := math3d.Transform{Pos: math3d.V3(pl.X, 0, pl.Z)}
+		switch pl.Stage {
+		case StageWaiting:
+			s.Renderer.Submit(s.Lib.PlotSoilDry, tr, render.LayerScene, s.Camera, ox, oy, mood)
+		case StageBroken:
+			s.Renderer.Submit(s.Lib.PlotSoilBroken, tr, render.LayerScene, s.Camera, ox, oy, mood)
+		}
+		crop := s.Lib.Crop(string(pl.Stage), string(pl.Species))
+		if pl.sways() {
+			if pl.Species == SpeciesGo || pl.Species == "" {
+				s.Renderer.Submit(s.Lib.BeanTrellis, tr, render.LayerScene, s.Camera, ox, oy, mood)
+			}
+			crop = s.cropWind.Bend(crop, world.SimTime, pl.X, pl.Z)
+		}
+		s.Renderer.Submit(crop, tr, render.LayerScene, s.Camera, ox, oy, mood)
 	}
+	s.submitRackLights(world, ox, oy, mood)
 	s.submitForeground(world, ox, oy, mood)
 
-	// Submit A*-patrolling Low-Poly chibi helpers (zero-alloc cached body + swung limbs)
-	for i := range world.Helpers {
-		h := world.Helpers[i]
-		deck := bridgeHeight(h.X, h.Z)
-		layer := render.LayerScene
-		if deck > 0 {
-			layer = render.LayerWalker
-		}
-		v := math3d.V3
-		s.Renderer.SubmitQuadUp(v(h.X-.34, deck, h.Z), v(h.X, deck, h.Z+.32), v(h.X+.34, deck, h.Z), v(h.X, deck, h.Z-.32), math3d.HexRGB(0x171B26), .35, 0, layer, s.Camera, ox, oy, mood)
-		bob := deck + float32(math.Abs(math.Sin(float64(h.Phase))))*0.05
-		swing := float32(math.Sin(float64(h.Phase))) * 0.08
-		parts := s.Lib.HelperParts(h.Colors.Coat, h.Colors.Accent, h.Colors.Hair, h.HasHat)
-		baseTr := math3d.Transform{
-			Pos:   math3d.V3(h.X, bob, h.Z),
-			Scale: math3d.V3(1, 1, 1),
-			Yaw:   h.Yaw,
-		}
-		s.Renderer.Submit(parts.Body, baseTr, layer, s.Camera, ox, oy, mood)
-		if h.carryingParcel() {
-			s.Renderer.Submit(parts.Parcel, baseTr, layer, s.Camera, ox, oy, mood)
-		}
-		s64, c64 := math.Sincos(float64(h.Yaw))
-		sinY, cosY := float32(s64), float32(c64)
-		posTr := baseTr
-		posTr.Pos.X += swing * sinY
-		posTr.Pos.Z += swing * cosY
-		s.Renderer.Submit(parts.LimbPos, posTr, layer, s.Camera, ox, oy, mood)
-		negTr := baseTr
-		negTr.Pos.X -= swing * sinY
-		negTr.Pos.Z -= swing * cosY
-		s.Renderer.Submit(parts.LimbNeg, negTr, layer, s.Camera, ox, oy, mood)
+	s.submitHelpers(world, ox, oy, mood)
+	if s.valley != nil && !world.RainEnabled && mood.NightGlow < .7 {
+		s.submitSwallows(world.SimTime, ox, oy, mood)
 	}
 
 	// Depth-sort back-to-front and paint all Low-Poly faces
 	s.Renderer.Flush(p)
 
 	s.paintLanternGlow(p, world, ox, oy, mood)
+	if mood.NightGlow > .7 {
+		s.paintEvening(p, world, ox, oy, mood)
+	}
 }
 
 func (p Plot) sways() bool { return p.Stage == StageGrowing || p.Stage == StageFlowering }
@@ -322,42 +381,6 @@ func (s *Surface) registerLights(world *World) {
 	}
 }
 
-func (s *Surface) paintSelectedPlotHighlight(p *myui.Painter, world *World, ox, oy float32) {
-	if world.SelectedPlot < 0 || world.SelectedPlot >= len(world.Plots) {
-		return
-	}
-	pl := world.Plots[world.SelectedPlot]
-	r := float32(0.98)
-	y := float32(0.42)
-	corners := [4]math3d.Vec3{
-		math3d.V3(pl.X-r, y, pl.Z-r),
-		math3d.V3(pl.X-r, y, pl.Z+r),
-		math3d.V3(pl.X+r, y, pl.Z+r),
-		math3d.V3(pl.X+r, y, pl.Z-r),
-	}
-	var outline myui.Path
-	for i, c := range corners {
-		sx, sy, _ := s.Camera.Project(c, ox, oy)
-		if i == 0 {
-			outline.MoveTo(sx, sy)
-		} else {
-			outline.LineTo(sx, sy)
-		}
-	}
-	outline.Close()
-	p.StrokePath(&outline, 2.0, style.RGBA(244, 198, 86, 0.92))
-}
-
-func (s *Surface) paintRain(p *myui.Painter, world *World, ox, oy float32) {
-	col := style.RGBA(205, 226, 240, 0.57)
-	for i := range world.Rain {
-		d := world.Rain[i]
-		x0, y0, _ := s.Camera.Project(math3d.V3(d.X, d.Y, d.Z), ox, oy)
-		x1, y1, _ := s.Camera.Project(math3d.V3(d.X-0.08, d.Y-0.55, d.Z), ox, oy)
-		p.Line(x0, y0, x1, y1, 1.1, col)
-	}
-}
-
 func (s *Surface) paintFloatingTags(p *myui.Painter, world *World, ox, oy float32, mood render.Mood) {
 	if len(world.Tags) == 0 {
 		return
@@ -372,7 +395,23 @@ func (s *Surface) paintFloatingTags(p *myui.Painter, world *World, ox, oy float3
 	}
 	for i := range world.Tags {
 		tag := world.Tags[i]
-		sx, sy, _ := s.Camera.Project(math3d.V3(tag.X, tag.Y, tag.Z), ox, oy)
+		anchor := math3d.V3(tag.X, tag.Y, tag.Z)
+		if tag.helperID != "" {
+			h := world.findHelper(tag.helperID)
+			if h == nil {
+				continue
+			}
+			tag.Text = h.label()
+			anchor = math3d.V3(h.X, 1.48+bridgeHeight(h.X, h.Z), h.Z)
+			s.paintRoute(p, h, ox, oy, tag.Age, tag.MaxAge)
+		}
+		if tag.stage != "" {
+			s.paintPetals(p, tag, ox, oy)
+		}
+		if tag.Text == "" {
+			continue
+		}
+		sx, sy, _ := s.Camera.Project(anchor, ox, oy)
 		layout := p.ShapeText(tag.Text, surfaceTagTextStyle, 220)
 		if layout == nil {
 			continue

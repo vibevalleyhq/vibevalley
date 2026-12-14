@@ -19,18 +19,18 @@ const (
 	LayerGround  RenderLayer = 1 // Courtyard flagstones, grass borders, embankments
 	LayerWater   RenderLayer = 2 // Animated water-cooling canal tiles & koi
 	LayerGlint   RenderLayer = 3 // Reflected light and koi above the water surface
-	LayerScene   RenderLayer = 4 // Buildings, plots, bridge, crops, helpers, decorations
-	LayerWalker  RenderLayer = 5 // Figures standing on elevated bridge treads
+	LayerBridge  RenderLayer = 4 // Stone foundations and treads beneath feet and railings
+	LayerScene   RenderLayer = 5 // Buildings, plots, bridge, crops, helpers, decorations
 	LayerOverlay RenderLayer = 6 // Ripples, selection highlights, rain & harvest particles
 )
 
 type projectedFace struct {
-	Layer  RenderLayer
 	Depth  float32
 	TieY   float32
-	Count  uint8
 	Pts    [4]math3d.Vec2
 	Color  style.Color
+	Layer  RenderLayer
+	Count  uint8
 	Stroke bool
 }
 
@@ -39,6 +39,7 @@ type projectedFace struct {
 // Scratch buffers are reused across frames to keep GC pressure near zero.
 type Renderer struct {
 	queue     []projectedFace
+	order     []uint32
 	lights    []PointLight
 	path      myui.Path
 	instances shader.Instances
@@ -49,7 +50,6 @@ type Renderer struct {
 // NewRenderer creates a reusable 3D Low-Poly renderer.
 func NewRenderer() *Renderer {
 	return &Renderer{
-		queue:  make([]projectedFace, 0, 2048),
 		lights: make([]PointLight, 0, 16),
 	}
 }
@@ -99,7 +99,22 @@ func (r *Renderer) Submit(
 		s64, c64 := math.Sincos(float64(tr.Yaw))
 		sinY, cosY = float32(s64), float32(c64)
 	}
-	px0, py0, pz0 := tr.Pos.X, tr.Pos.Y, tr.Pos.Z
+	hasPitch := tr.Pitch != 0
+	cosX, sinX := float32(1), float32(0)
+	if hasPitch {
+		s64, c64 := math.Sincos(float64(tr.Pitch))
+		sinX, cosX = float32(s64), float32(c64)
+	}
+	// Reuse the same local-to-world rotation for culling, lighting and projection.
+	rotate := func(x, y, z float32) math3d.Vec3 {
+		if hasPitch {
+			y, z = y*cosX-z*sinX, y*sinX+z*cosX
+		}
+		if hasYaw {
+			x, z = x*cosY+z*sinY, -x*sinY+z*cosY
+		}
+		return math3d.V3(x, y, z)
+	}
 
 	// Frustum cull mesh AABB against viewport when SetViewport was called.
 	if r.hasClip && m.Bounds.Min.X <= m.Bounds.Max.X {
@@ -124,12 +139,7 @@ func (r *Renderer) Submit(
 						lz = bMax.Z
 					}
 					lz *= sz
-					wx, wz := lx, lz
-					if hasYaw {
-						wx = lx*cosY + lz*sinY
-						wz = -lx*sinY + lz*cosY
-					}
-					px, py, _ := cam.Project(math3d.Vec3{X: wx + px0, Y: ly + py0, Z: wz + pz0}, offsetX, offsetY)
+					px, py, _ := cam.Project(rotate(lx, ly, lz).Add(tr.Pos), offsetX, offsetY)
 					if px < sMinX {
 						sMinX = px
 					}
@@ -153,6 +163,7 @@ func (r *Renderer) Submit(
 
 	viewDir := cam.ViewDirection()
 	faces := m.Faces
+	r.queue = slices.Grow(r.queue, len(faces))
 
 	for i := range faces {
 		f := &faces[i]
@@ -160,14 +171,7 @@ func (r *Renderer) Submit(
 		if cnt < 3 {
 			continue
 		}
-		wn := f.Normal
-		if hasYaw {
-			wn = math3d.Vec3{
-				X: wn.X*cosY + wn.Z*sinY,
-				Y: wn.Y,
-				Z: -wn.X*sinY + wn.Z*cosY,
-			}
-		}
+		wn := rotate(f.Normal.X, f.Normal.Y, f.Normal.Z)
 		if !f.TwoSided && wn.Dot(viewDir) <= -0.02 {
 			continue
 		}
@@ -179,12 +183,7 @@ func (r *Renderer) Submit(
 		for k := range cnt {
 			v := f.V[k]
 			lx, ly, lz := v.X*sx, v.Y*sy, v.Z*sz
-			wx, wz := lx, lz
-			if hasYaw {
-				wx = lx*cosY + lz*sinY
-				wz = -lx*sinY + lz*cosY
-			}
-			wp := math3d.Vec3{X: wx + px0, Y: ly + py0, Z: wz + pz0}
+			wp := rotate(lx, ly, lz).Add(tr.Pos)
 			cx += wp.X
 			cy += wp.Y
 			cz += wp.Z
@@ -348,7 +347,25 @@ func (r *Renderer) Flush(p *myui.Painter) {
 	if p == nil || len(r.queue) == 0 {
 		return
 	}
-	slices.SortFunc(r.queue, func(a, b projectedFace) int {
+	order := r.sortedFaces()
+	if p.Accelerated() {
+		r.drawInstances(p, order)
+		return
+	}
+	for _, i := range order {
+		r.drawPath(p, &r.queue[i])
+	}
+}
+
+// Move indices during the depth sort, keeping projected vertices in place.
+func (r *Renderer) sortedFaces() []uint32 {
+	n := len(r.queue)
+	r.order = slices.Grow(r.order[:0], n)[:n]
+	for i := range r.order {
+		r.order[i] = uint32(i)
+	}
+	slices.SortFunc(r.order, func(i, j uint32) int {
+		a, b := &r.queue[i], &r.queue[j]
 		if a.Layer != b.Layer {
 			if a.Layer < b.Layer {
 				return -1
@@ -369,14 +386,7 @@ func (r *Renderer) Flush(p *myui.Painter) {
 		}
 		return 0
 	})
-
-	if p.Accelerated() {
-		r.drawInstances(p)
-		return
-	}
-	for i := range r.queue {
-		r.drawPath(p, &r.queue[i])
-	}
+	return r.order
 }
 
 func (r *Renderer) drawPath(p *myui.Painter, f *projectedFace) {

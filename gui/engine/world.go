@@ -2,7 +2,7 @@ package engine
 
 import (
 	"fmt"
-	"math"
+	"slices"
 
 	"vibevalley.dev/vibevalley/gui/engine/input"
 	"vibevalley.dev/vibevalley/gui/engine/math3d"
@@ -25,7 +25,7 @@ const (
 
 // World holds the complete 3D Low-Poly Jiangnan Cyber Server-Room courtyard simulation:
 // 16x16 terrain, dynamic water-cooling canal, buildings, server-rack plots, A*-patrolling
-// agents, decorations, rain particles, and floating status tags.
+// agents, decorations, and floating status tags.
 type World struct {
 	Size          int
 	TimeOfDay     TimeOfDay
@@ -36,6 +36,7 @@ type World struct {
 	CamPreset CameraPreset
 
 	SelectedPlot int // -1 if none selected
+	demo         bool
 
 	Water       *render.WaterMesh
 	Buildings   []Building
@@ -43,7 +44,6 @@ type World struct {
 	Helpers     []Helper
 	Decorations []Decoration
 	Tags        []FloatingTag
-	Rain        []RainDrop
 }
 
 // NewWorld initializes a fresh 16x16 courtyard with buildings, water canal, stone bridge,
@@ -70,10 +70,10 @@ func NewWorld() *World {
 			},
 		},
 		Decorations: []Decoration{
-			{ID: "d_lantern_l", Asset: "lantern", X: 5.8, Z: 6.4, Scale: 1.0},
-			{ID: "d_lantern_r", Asset: "lantern", X: 9.45, Z: 10.53, Scale: 1.0},
+			{ID: "d_lantern_l", Asset: "lantern", X: 5.93, Z: 5.81, Scale: 1.0},
+			{ID: "d_lantern_r", Asset: "lantern", X: 9.37, Z: 10.53, Scale: 1.0},
 			{ID: "d_gate", Asset: "lantern", X: 1.06, Z: 6.58, Scale: .79},
-			{ID: "d_pier", Asset: "lantern", X: 6.04, Z: 12.01, Scale: .87},
+			{ID: "d_pier", Asset: "lantern", X: 6.46, Z: 12.01, Scale: .87},
 			{ID: "d_bench", Asset: "bench", X: 2.15, Z: 12.95, Scale: 1},
 			{ID: "d_willow", Asset: "willow", X: 4.6, Z: 14, Scale: 1.05},
 			{ID: "d_bamboo", Asset: "bamboo", X: 1.05, Z: 4.9, Scale: 1.0},
@@ -82,7 +82,6 @@ func NewWorld() *World {
 		},
 	}
 	w.Plots = defaultPlotSlots(6)
-	w.initRain()
 	return w
 }
 
@@ -90,16 +89,17 @@ func NewWorld() *World {
 // patrolling agents crossing the arch bridge, and Jiangnan cyber-farm props.
 func NewDemoWorld() *World {
 	w := NewWorld()
+	w.demo = true
 	demoPlots := []struct {
 		stage   PlotStage
 		species CropSpecies
 		title   string
 	}{
-		{StageGrowing, SpeciesGo, "#13 控制台接入 429 退避"},
+		{StageFlowering, SpeciesGo, "#13 控制台接入 429 退避"},
 		{StageFlowering, SpeciesPython, "#5 Refresh Token 防重放锁"},
-		{StageSeeding, SpeciesRust, "#21 并发路由压测"},
+		{StageFlowering, SpeciesRust, "#21 并发路由压测"},
 		{StageWaiting, SpeciesJS, "#18 移动端手势验收"},
-		{StageHarvested, SpeciesCPP, "#9 GPU 渲染管线重构"},
+		{StageGrowing, SpeciesCPP, "#9 GPU 渲染管线重构"},
 		{StageFlowering, SpeciesJS, "#24 低模引擎收敛"},
 	}
 	for i := range w.Plots {
@@ -112,17 +112,17 @@ func NewDemoWorld() *World {
 	}
 	w.Helpers = []Helper{
 		{
-			ID: "h-1", Name: "青禾", Role: "Coder", X: 7.8, Z: 7.9, Yaw: 1.3,
+			ID: "h-1", Name: "青禾", X: 7.8, Z: 8.39, Yaw: 1.3,
 			HomePlot: 0, State: HelperStateWorking, Speed: 1.75, HasHat: true,
 			Colors: DefaultHelperSwatches[0],
 		},
 		{
-			ID: "h-2", Name: "墨羽", Role: "Tester", X: 14.1, Z: 4.6, Yaw: .3,
+			ID: "h-2", Name: "墨羽", X: 14.1, Z: 4.6, Yaw: .3,
 			HomePlot: 1, State: HelperStateTesting, Speed: 1.65, HasHat: false,
 			Colors: DefaultHelperSwatches[1],
 		},
 		{
-			ID: "h-3", Name: "竹影", Role: "Reviewer", X: 3.5, Z: 6.5, Yaw: .55,
+			ID: "h-3", Name: "竹影", X: 3.5, Z: 6.5, Yaw: .55,
 			HomePlot: 3, State: HelperStateResting, Speed: 1.55, HasHat: true,
 			Colors: DefaultHelperSwatches[2],
 		},
@@ -132,6 +132,15 @@ func NewDemoWorld() *World {
 	}
 	return w
 }
+
+// The two service aisles between the paired beds leave space for boots.
+// Keep the copper main and the route centers on the same rack layout.
+const (
+	eastRackX   = 11.12
+	middleRackX = 13.1
+	eastRow2    = 8.22
+	eastRow3    = 10.5
+)
 
 // defaultPlotSlots returns neatly spaced plot coordinates across the left and right courtyard terraces.
 func defaultPlotSlots(count int) []Plot {
@@ -143,12 +152,12 @@ func defaultPlotSlots(count int) []Plot {
 	}
 	// Leave the two banks' service aisles and the bridge approaches clear.
 	coords := [MaxPlots][2]float32{
-		{10.8, 6}, {13.05, 6}, {10.8, 8.5}, {13.05, 8.5}, {10.8, 10.5}, {13.05, 10.5},
-		{10.8, 12.5}, {13.05, 12.5}, {10.8, 14.5}, {13.05, 14.5},
-		{2.1, 9.55}, {4.95, 9.55}, {2.1, 11.65}, {4.95, 11.65},
-		{2.1, 14.35}, {2.15, 5.4}, {4.95, 5.4},
-		{15, 6}, {15, 8.5}, {15, 10.5}, {15, 12.5}, {15, 14.5},
-		{2.1, 7.55}, {4.95, 7.55},
+		{eastRackX, 6}, {middleRackX, 6}, {eastRackX, eastRow2}, {middleRackX, eastRow2}, {eastRackX, eastRow3}, {middleRackX, eastRow3},
+		{eastRackX, 12.35}, {middleRackX, 12.35}, {eastRackX, 14.63}, {middleRackX, 14.63},
+		{2.1, 9.55}, {4.82, 9.55}, {2.1, 11.65}, {4.82, 11.65},
+		{2.1, 14.35}, {2.15, 5.27}, {4.82, 5.27},
+		{15, 6}, {15, eastRow2}, {15, eastRow3}, {15, 12.35}, {15, 14.63},
+		{2.1, 7.65}, {4.82, 7.65},
 	}
 	plots := make([]Plot, count)
 	speciesCycle := []CropSpecies{SpeciesGo, SpeciesPython, SpeciesJS, SpeciesRust, SpeciesCPP}
@@ -163,19 +172,6 @@ func defaultPlotSlots(count int) []Plot {
 		}
 	}
 	return plots
-}
-
-func (w *World) initRain() {
-	w.Rain = make([]RainDrop, 38)
-	for i := range w.Rain {
-		fi := float32(i)
-		w.Rain[i] = RainDrop{
-			X:     float32(math.Mod(float64(fi*3.7+1.1), float64(WorldSize))),
-			Y:     float32(math.Mod(float64(fi*1.9), 7.5)),
-			Z:     float32(math.Mod(float64(fi*5.3+2.4), float64(WorldSize))),
-			Speed: 5.5 + float32(i%4)*0.8,
-		}
-	}
 }
 
 // IsWater reports whether grid tile (tx, tz) is open water (excluding the Stone Arch Bridge deck).
@@ -214,41 +210,6 @@ func (c clearing) vacant(w *World) bool {
 	}
 	for _, d := range w.Decorations {
 		if c.overlaps(d.X, d.Z, .72*d.Scale) {
-			return false
-		}
-	}
-	return true
-}
-
-// IsWalkable reports whether an agent can walk onto tile (tx, tz).
-// Water canal is blocked EXCEPT on the Stone Arch Bridge rows [7, 9).
-func (w *World) IsWalkable(tx, tz int) bool {
-	if tx < 0 || tx >= w.Size || tz < 0 || tz >= w.Size {
-		return false
-	}
-	if w.IsWater(tx, tz) {
-		return false
-	}
-	// Avoid building interiors (Matou Study & Timber Workshop)
-	if tx >= 1 && tx <= 4 && tz >= 1 && tz <= 3 {
-		return false
-	}
-	if tx >= 11 && tx <= 14 && tz >= 1 && tz <= 3 {
-		return false
-	}
-	// Keep the approach to the moon gate open and stay off the rack beds.
-	if tx == 0 && tz >= 6 && tz <= 10 && tz != 7 {
-		return false
-	}
-	x, z := float32(tx)+.5, float32(tz)+.5
-	for _, c := range [...]clearing{wellSite, cartSite} {
-		if c.overlaps(x, z, .11) && c.vacant(w) {
-			return false
-		}
-	}
-	for i := range w.Plots {
-		p := &w.Plots[i]
-		if x > p.X-plotHalfSize && x < p.X+plotHalfSize && z > p.Z-plotHalfSize && z < p.Z+plotHalfSize {
 			return false
 		}
 	}
@@ -309,7 +270,7 @@ func (w *World) ShowFloatingTag(wx, wy, wz float32, text string) {
 	}
 }
 
-// Update advances water waves, koi, patrolling agents, floating tags, and rain by dt seconds.
+// Update advances water waves, koi, patrolling agents, and floating tags by dt seconds.
 func (w *World) Update(dt float32) {
 	if dt <= 0 {
 		return
@@ -321,9 +282,7 @@ func (w *World) Update(dt float32) {
 	w.Water.Update(dt)
 	w.updateHelpers(dt)
 	w.updateTags(dt)
-	if w.RainEnabled {
-		w.updateRain(dt)
-	}
+
 }
 
 func (w *World) updateTags(dt float32) {
@@ -338,112 +297,6 @@ func (w *World) updateTags(dt float32) {
 	w.Tags = alive
 }
 
-func (w *World) updateRain(dt float32) {
-	for i := range w.Rain {
-		d := &w.Rain[i]
-		d.Y -= d.Speed * dt
-		d.X -= 0.65 * dt
-		if d.Y < 0 {
-			d.Y = 7.2 + float32(i%3)*0.4
-			d.X = float32(math.Mod(float64(d.X+float32(WorldSize)+2.1), float64(WorldSize)))
-		}
-	}
-}
-
-func (w *World) updateHelpers(dt float32) {
-	for i := range w.Helpers {
-		h := &w.Helpers[i]
-		if len(h.Path) == 0 || h.PathIdx >= len(h.Path) {
-			h.WaitTimer -= dt
-			if h.WaitTimer <= 0 {
-				w.assignHelperPath(h)
-			} else {
-				// Gentle idle bob
-				h.Phase += dt * 2.4
-			}
-			continue
-		}
-		target := h.Path[h.PathIdx]
-		tx := float32(target[0]) + 0.5
-		tz := float32(target[1]) + 0.5
-		dx := tx - h.X
-		dz := tz - h.Z
-		dist := float32(math.Sqrt(float64(dx*dx + dz*dz)))
-		step := h.Speed * dt
-		if dist <= step || dist < 0.05 {
-			h.X = tx
-			h.Z = tz
-			h.PathIdx++
-			if h.PathIdx >= len(h.Path) {
-				h.WaitTimer = 2.2
-			}
-		} else {
-			h.X += (dx / dist) * step
-			h.Z += (dz / dist) * step
-			h.Yaw = float32(math.Atan2(float64(dx), float64(dz)))
-			h.Phase += dt * 9.0
-		}
-	}
-}
-
-// plotApproach targets the closest free tile beside the bed, including
-// when all three columns of the east terrace are occupied.
-func (w *World) plotApproach(p Plot) (int, int) {
-	gx, gz := 8, 8
-	best := float32(math.MaxFloat32)
-	for z := int(p.Z) - 2; z <= int(p.Z)+2; z++ {
-		for x := int(p.X) - 2; x <= int(p.X)+2; x++ {
-			dx, dz := float32(x)+.5-p.X, float32(z)+.5-p.Z
-			if d := dx*dx + dz*dz; d < best && w.IsWalkable(x, z) {
-				gx, gz, best = x, z, d
-			}
-		}
-	}
-	return gx, gz
-}
-
-func (w *World) assignHelperPath(h *Helper) {
-	sx, sz := int(h.X), int(h.Z)
-	gx, gz := 8, 8
-	hasPlot := h.HomePlot >= 0 && h.HomePlot < len(w.Plots)
-	switch h.State {
-	case HelperStateTesting:
-		gx, gz = 12, 4 // Workshop
-	case HelperStateReading:
-		gx, gz = 3, 4 // Study doorway
-	case HelperStateResting:
-		gx, gz = 6, 8 // Bridge
-	default:
-		if hasPlot {
-			gx, gz = w.plotApproach(w.Plots[h.HomePlot])
-		}
-	}
-	if sx == gx && sz == gz {
-		if hasPlot && (h.State == HelperStateTesting || h.State == HelperStateReading || h.State == HelperStateResting) {
-			gx, gz = w.plotApproach(w.Plots[h.HomePlot])
-		} else {
-			gx, gz = 3, 4
-		}
-	}
-	// The two rows of treads carry opposite traffic. Keep both rows
-	// accessible to a helper that starts or stops on the bridge itself.
-	walkable := w.IsWalkable
-	if sx < CanalMinX && gx >= CanalMaxX || sx >= CanalMaxX && gx < CanalMinX {
-		row := BridgeMinZ
-		if gx > sx {
-			row = BridgeMaxZ - 1
-		}
-		walkable = func(x, z int) bool {
-			if x >= CanalMinX && x < CanalMaxX && z != row {
-				return false
-			}
-			return w.IsWalkable(x, z)
-		}
-	}
-	h.Path = FindPath(w.Size, walkable, sx, sz, gx, gz)
-	h.PathIdx = 0
-}
-
 // ApplySync projects live VibeValley server slice state onto the 3D courtyard.
 func (w *World) ApplySync(sync *SnapshotSync) {
 	if sync == nil {
@@ -452,21 +305,21 @@ func (w *World) ApplySync(sync *SnapshotSync) {
 	if sync.TimeOfDay != nil {
 		w.SetTimeOfDay(*sync.TimeOfDay)
 	}
-	if len(sync.Plots) > 0 {
-		need := len(sync.Plots)
-		if need > len(w.Plots) {
-			w.Plots = defaultPlotSlots(need)
-			if len(sync.Helpers) == 0 {
-				for i := range w.Helpers {
-					w.assignHelperPath(&w.Helpers[i])
-				}
-			}
-		}
+	layoutChanged := false
+	if sync.Plots != nil {
+		w.demo = false
+		plots := defaultPlotSlots(len(sync.Plots))
+		layoutChanged = len(plots) != len(w.Plots)
 		for _, ps := range sync.Plots {
-			if ps.Index < 0 || ps.Index >= len(w.Plots) {
+			if ps.Index < 0 || ps.Index >= len(plots) {
 				continue
 			}
-			p := &w.Plots[ps.Index]
+			p := &plots[ps.Index]
+			if ps.Index < len(w.Plots) && ps.IssueID != "" && w.Plots[ps.Index].IssueID == ps.IssueID && w.Plots[ps.Index].Stage != ps.Stage {
+				// Only an observed change on the same issue gets a burst.
+				w.ShowFloatingTag(p.X, 1.4, p.Z, "")
+				w.Tags[len(w.Tags)-1].stage = ps.Stage
+			}
 			p.IssueID = ps.IssueID
 			p.Stage = ps.Stage
 			if ps.Species != "" {
@@ -474,82 +327,62 @@ func (w *World) ApplySync(sync *SnapshotSync) {
 			}
 			p.Title = ps.Title
 		}
-	}
-	if len(sync.Helpers) > 0 {
-		existing := make(map[string]Helper, len(w.Helpers))
-		for _, h := range w.Helpers {
-			existing[h.ID] = h
+		if i := w.SelectedPlot; i >= len(plots) || i >= 0 && (i >= len(w.Plots) || plots[i].IssueID != w.Plots[i].IssueID) {
+			w.SelectedPlot = -1
 		}
-		next := make([]Helper, 0, len(sync.Helpers))
-		for i, hs := range sync.Helpers {
-			h, ok := existing[hs.ID]
-			if !ok {
-				h = Helper{
-					ID:     hs.ID,
-					X:      3.5,
-					Z:      5.5 + float32(i%3),
-					Speed:  1.65,
-					HasHat: i%2 == 0,
-					Colors: DefaultHelperSwatches[i%len(DefaultHelperSwatches)],
-				}
-			}
-			h.Name = hs.Name
-			h.Role = hs.Role
-			h.HomePlot = hs.HomePlot
-			h.State = helperStateForAction(hs.Action)
-			w.assignHelperPath(&h)
-			next = append(next, h)
-		}
-		w.Helpers = next
+		w.Plots = plots
 	}
-	if len(sync.Decorations) > 0 {
-		for _, ds := range sync.Decorations {
-			updated := false
-			for i := range w.Decorations {
-				if w.Decorations[i].ID == ds.ID {
-					w.Decorations[i].Asset = ds.Asset
-					updated = true
-					break
-				}
-			}
-			if !updated {
-				sc := ds.Scale
-				if sc <= 0 {
-					sc = 1.0
-				}
-				w.Decorations = append(w.Decorations, Decoration{
-					ID:    ds.ID,
-					Asset: ds.Asset,
-					X:     math3d.Clamp(ds.X, 1, float32(w.Size-2)),
-					Z:     math3d.Clamp(ds.Z, 1, float32(w.Size-2)),
-					Yaw:   ds.Yaw,
-					Scale: sc,
-				})
-			}
+	// Purchased props are a full snapshot, separate from the built-in scenery.
+	if sync.Decorations != nil {
+		kept := slices.DeleteFunc(w.Decorations, func(d Decoration) bool {
+			return d.purchased && !slices.ContainsFunc(sync.Decorations, func(item DecorationSync) bool { return item.ID == d.ID })
+		})
+		layoutChanged = layoutChanged || len(kept) != len(w.Decorations)
+		w.Decorations = kept
+	}
+	for _, ds := range sync.Decorations {
+		scale := ds.Scale
+		if scale <= 0 {
+			scale = 1
+		}
+		d := Decoration{
+			ID: ds.ID, Asset: ds.Asset, Yaw: ds.Yaw, Scale: scale, purchased: true,
+			X: math3d.Clamp(ds.X, 1, float32(w.Size-2)),
+			Z: math3d.Clamp(ds.Z, 1, float32(w.Size-2)),
+		}
+		i := slices.IndexFunc(w.Decorations, func(old Decoration) bool { return old.purchased && old.ID == d.ID })
+		if i < 0 {
+			w.Decorations = append(w.Decorations, d)
+			layoutChanged = true
+		} else if w.Decorations[i] != d {
+			w.Decorations[i] = d
+			layoutChanged = true
 		}
 	}
+	w.syncHelpers(sync.Helpers, layoutChanged)
 }
 
-func helperStateForAction(action string) HelperState {
-	switch action {
-	case "run_command", "mcp":
-		return HelperStateTesting
-	case "read_file", "search":
-		return HelperStateReading
-	case "wait", "blocked":
-		return HelperStateResting
-	default:
-		return HelperStateWorking
+func (h *Helper) label() string {
+	if h.Activity != "" {
+		return h.Name + " · " + h.Activity
 	}
+	return h.Name
 }
 
-// InteractPlot advances or tends plot `index`, mirroring courtyard gardening gameplay.
+// InteractPlot selects a read-only issue. Local tending is confined to the demo.
 func (w *World) InteractPlot(index int) (*InteractionOutcome, error) {
 	if index < 0 || index >= len(w.Plots) {
 		return nil, fmt.Errorf("plot index %d out of range", index)
 	}
 	p := &w.Plots[index]
+	if !w.demo && p.IssueID == "" {
+		w.SelectedPlot = -1
+		return &InteractionOutcome{Kind: InteractNone}, nil
+	}
 	w.SelectedPlot = index
+	if !w.demo {
+		return &InteractionOutcome{Kind: InteractPlot, Index: index, ID: p.IssueID, Label: p.Title, Summary: p.Title, PrevStage: p.Stage, NextStage: p.Stage}, nil
+	}
 	prev := p.Stage
 	var delta uint32
 	switch p.Stage {
@@ -571,7 +404,10 @@ func (w *World) InteractPlot(index int) (*InteractionOutcome, error) {
 	if p.Title != "" {
 		summary = fmt.Sprintf("%s [%s]", p.Title, p.Stage)
 	}
-	w.ShowFloatingTag(p.X, 1.35, p.Z, summary)
+	w.ShowFloatingTag(p.X, 1.55, p.Z, summary)
+	if prev != p.Stage {
+		w.Tags[len(w.Tags)-1].stage = p.Stage
+	}
 	return &InteractionOutcome{
 		Kind:         InteractPlot,
 		Index:        index,
@@ -628,8 +464,9 @@ func (w *World) HandlePick(hit input.PickResult) InteractionOutcome {
 	case input.TargetHelper:
 		for _, h := range w.Helpers {
 			if h.ID == hit.ID {
-				msg := fmt.Sprintf("%s · %s", h.Name, h.State)
-				w.ShowFloatingTag(h.X, 1.4, h.Z, msg)
+				msg := h.label()
+				w.ShowFloatingTag(h.X, 1.44, h.Z, msg)
+				w.Tags[len(w.Tags)-1].helperID = h.ID
 				return InteractionOutcome{
 					Kind:    InteractHelper,
 					ID:      h.ID,

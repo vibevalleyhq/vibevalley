@@ -477,6 +477,7 @@
   "farmShareFailed": "分享失败: ",
   "farmShareToChannel": "分享到频道",
   "farmSharedToChannel": "已分享到频道 #{channel}",
+  "farmSceneCounts": "未关闭工单 {issues}  ·  活跃帮工 {helpers}",
   "farmShop": "小摊",
   "farmShopSyncFailed": "小摊同步失败: ",
   "farmSkySwitched": "天色切换为{sky}",

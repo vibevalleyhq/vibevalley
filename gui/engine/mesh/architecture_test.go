@@ -27,7 +27,7 @@ func TestBridgeDeckHeight(t *testing.T) {
 }
 
 func TestArchitectureFaceNormals(t *testing.T) {
-	for _, m := range []*Mesh{BuildMatouStudy(), BuildTimberWorkshop(), BuildStoneArchBridge()} {
+	for _, m := range []*Mesh{BuildMatouStudy(), BuildTimberWorkshop(), BuildStoneArchBridge(), buildBridgeRails()} {
 		for i, f := range m.Faces {
 			if n := f.Normal.LenSq(); !(n > .999 && n < 1.001) {
 				t.Errorf("%s face %d has degenerate normal %+v", m.Name, i, f.Normal)

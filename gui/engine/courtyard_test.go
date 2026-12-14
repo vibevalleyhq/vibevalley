@@ -131,16 +131,19 @@ func TestCropCacheTransitions(t *testing.T) {
 		w.Plots[0].Stage = stage
 		return computeFullKey(myui.Rect{W: 640, H: 480}, w)
 	}
-	planted, growing, bloom, cut := key(StageSeeding), key(StageGrowing), key(StageFlowering), key(StageHarvested)
-	if planted.base == growing.base || cut.base == bloom.base || cut.base == planted.base {
-		t.Fatal("static crops must invalidate the terrace on stage changes")
-	}
-	if growing.base != bloom.base || growing == bloom {
-		t.Fatal("wind-swept plants should change only the dynamic layer")
+	planted := key(StageSeeding)
+	for _, stage := range []PlotStage{StageEmpty, StageSprout, StageGrowing, StageFlowering, StageWaiting, StageBroken, StageHarvested} {
+		if k := key(stage); k == planted || k.base != planted.base {
+			t.Fatalf("crop transition to %s should refresh only the foreground", stage)
+		}
 	}
 	w.Plots[0].Species = SpeciesJS
-	if key(StageHarvested).base == cut.base {
-		t.Fatal("species changed without refreshing the static crop")
+	if k := key(StageSeeding); k == planted || k.base != planted.base {
+		t.Fatal("species change should update only the foreground")
+	}
+	w.Plots[0].X++
+	if key(StageSeeding).base == planted.base {
+		t.Fatal("moving a chassis must invalidate the ground and contact shadow")
 	}
 }
 

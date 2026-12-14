@@ -278,7 +278,9 @@ func statusWithLookup(t *protocol.Issue, lookup *statusLookup) protocol.IssueSta
 			return protocol.IssueStatusInReview
 		}
 	}
-	if t.QueuedAt != nil {
+	// QueuedAt survives pickup for review-latency metrics. Only a queued
+	// intent may override a previous execution when no live session wins.
+	if t.Status == protocol.IssueStatusTodo && t.QueuedAt != nil {
 		return protocol.IssueStatusTodo
 	}
 	if hasLatest {
