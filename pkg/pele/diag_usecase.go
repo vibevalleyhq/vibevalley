@@ -791,12 +791,10 @@ func drawUsecase(m *UsecaseModel, ctx *RenderContext) Rendered {
 			labelsOut.WriteString(EdgeLabelSVG(e.id, lbl, ce.LabelX, ce.LabelY, fill, ctx.Theme, ctx.Icons))
 		}
 	}
-
 	var content strings.Builder
 	content.WriteString(framed.TitleSVG(ctx))
 	PushGroup(&content, "pele-clusters", clusters.String())
 	AppendEdgeLayers(&content, "", edgesOut.String(), "", labelsOut.String(), &small, ctx.Theme)
 	content.WriteString(fmt.Sprintf(`<g class="pele-nodes">%s</g>`, nodesOut.String()))
-
 	return ctx.Finish("usecase", framed.Width, framed.Height, size, Accessible{AccTitle: m.AccTitle, AccDescr: m.AccDescr}, content.String(), nil)
 }
