@@ -429,10 +429,12 @@ func (st *Page) applyCanvasTemplateRPC(s *shell.Shell, tpl protocol.WhiteboardMe
 	})
 	st.WBCtrl.RebuildIndex()
 	st.WBCamera.Reset()
-	st.WBTemplateOpen = false
 	st.WBLastTemplate = tpl
 	st.LastStatusMsg = "已应用白板模板: " + string(tpl)
 	st.mu.Unlock()
+	if st.wbTemplateSig != nil {
+		st.wbTemplateSig.Set(false)
+	}
 
 	st.emitPresenceRPC(s, noteID, "template:"+string(tpl), summary)
 	st.bump(s)

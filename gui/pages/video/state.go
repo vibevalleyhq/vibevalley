@@ -9,16 +9,17 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
-	"github.com/egoist/mygo/audio"
 	_ "github.com/egoist/mygo/audio/mp3"
 	myui "github.com/egoist/mygo/ui"
 
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
+	"vibevalley.dev/vibevalley/locales"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/pkg/motion"
-	"vibevalley.dev/vibevalley/locales"
 )
 
 // MP4ExportFunc is an optional pluggable MP4 exporter hook (e.g. wired to platform.ExportVideo).
@@ -29,7 +30,7 @@ var (
 	videoMP4Exporter   MP4ExportFunc
 )
 
-// RegisterVideoMP4Exporter registers a native MP4 exporter callback invoked by Motion Studio.
+// RegisterMP4Exporter registers a native MP4 exporter callback invoked by Motion Studio.
 func RegisterMP4Exporter(fn MP4ExportFunc) {
 	videoMP4ExporterMu.Lock()
 	videoMP4Exporter = fn
@@ -81,75 +82,86 @@ func (st *Page) Snapshot() StudioSnapshot {
 	if st == nil {
 		return StudioSnapshot{}
 	}
+	st.ensureSignals()
+
 	st.mu.Lock()
-	defer st.mu.Unlock()
+	proj := st.activeProjectLocked()
+	layout := st.layout
+	job := st.exportJob
+	selectedNodeID := st.SelectedNodeID
+	selectedKFID := st.SelectedKFID
 	snap := StudioSnapshot{
 		CatalogCount:   len(st.Catalog),
 		ActiveProject:  st.ActiveProjectID,
 		ActiveFile:     st.ActiveFile,
-		LeftPaneOpen:   st.LeftPaneOpen,
-		Playing:        st.Playing,
-		Looping:        st.Looping,
-		PlaybackRate:   st.PlaybackRate,
-		CurrentTime:    st.CurrentTime,
-		TimelineZoom:   st.TimelineZoom,
-		ZoomMode:       st.ZoomMode,
-		ShowBoxes:      st.ShowBoxes,
-		ShowIDs:        st.ShowIDs,
-		ShowSafe:       st.ShowSafe,
-		Muted:          st.Muted,
-		InspectorOpen:  st.InspectorOpen,
-		InspectorTab:   st.InspectorTab,
-		SelectedNodeID: st.SelectedNodeID,
-		SelectedKFID:   st.SelectedKFID,
-		ExportMenuOpen: st.ExportMenuOpen,
-		ExportRunning:  st.ExportRunning,
-		ExportKind:     st.ExportKind,
-		ExportProgress: st.ExportProgress,
-		ExportDigest:   st.ExportDigest,
-		ExportBytes:    st.ExportBytes,
+		LeftPaneOpen:   layout.LeftPaneOpen,
+		InspectorOpen:  layout.InspectorOpen,
+		InspectorTab:   layout.InspectorTab,
+		SelectedNodeID: selectedNodeID,
+		SelectedKFID:   selectedKFID,
+		ExportMenuOpen: st.ExportMenuOpen.Peek(),
+		ExportRunning:  job.Running(),
+		ExportKind:     job.Kind,
+		ExportProgress: job.Progress,
+		ExportDigest:   job.Digest,
+		ExportBytes:    job.Bytes,
 		StatusMessage:  st.StatusMessage,
 	}
-	if proj := st.activeProjectLocked(); proj != nil {
+	if proj != nil {
 		snap.KeyframeCount = len(proj.Keyframes)
 		snap.FileCount = len(proj.Files)
 		for _, kf := range proj.Keyframes {
-			if kf.ID == st.SelectedKFID {
+			if kf.ID == selectedKFID {
 				snap.SelectedKFVal = kf.Value
 				break
 			}
 		}
-		if proj.motionProject() != nil {
-			rows := proj.outlineAtLocked(st.CurrentTime)
-			var target *motion.OutlineItem
-			for i := range rows {
-				if rows[i].ID == st.SelectedNodeID {
-					target = &rows[i]
-					break
-				}
+	}
+	st.mu.Unlock()
+
+	st.transport.mu.Lock()
+	snap.Playing = st.transport.playingLocked()
+	snap.Looping = st.transport.Looping
+	snap.PlaybackRate = st.transport.PlaybackRate
+	snap.CurrentTime = st.transport.CurrentTime
+	snap.TimelineZoom = st.transport.TimelineZoom
+	snap.ZoomMode = st.transport.ZoomMode
+	snap.ShowBoxes = st.transport.ShowBoxes
+	snap.ShowIDs = st.transport.ShowIDs
+	snap.ShowSafe = st.transport.ShowSafe
+	snap.Muted = st.transport.Muted
+	curTime := st.transport.CurrentTime
+	st.transport.mu.Unlock()
+
+	// Evaluate Motion JS outline outside Page.mu and TransportClock.mu so JS never blocks locks.
+	if proj != nil && proj.motionProject() != nil {
+		rows := proj.outlineAtLocked(curTime)
+		var target *motion.OutlineItem
+		for i := range rows {
+			if rows[i].ID == selectedNodeID {
+				target = &rows[i]
+				break
 			}
-			if target == nil && len(rows) > 0 {
-				target = &rows[0]
-			}
-			if target != nil {
-				snap.NodeX = target.X
-				snap.NodeY = target.Y
-				snap.NodeW = target.W
-				snap.NodeH = target.H
-				snap.NodeOpacity = target.Opacity
-				snap.NodeRotation = target.Rotation
-				snap.NodeFill = target.FillHex
-				snap.NodeText = target.Summary
-			}
+		}
+		if target == nil && len(rows) > 0 {
+			target = &rows[0]
+		}
+		if target != nil {
+			snap.NodeX = target.X
+			snap.NodeY = target.Y
+			snap.NodeW = target.W
+			snap.NodeH = target.H
+			snap.NodeOpacity = target.Opacity
+			snap.NodeRotation = target.Rotation
+			snap.NodeFill = target.FillHex
+			snap.NodeText = target.Summary
 		}
 	}
 	return snap
 }
 
 type motionSceneTrackItem = SceneTrack
-
 type motionAudioTrackItem = AudioTrack
-
 type motionKeyframeItem = KeyframeItem
 
 type motionActivityEntry struct {
@@ -217,109 +229,92 @@ type motionCatalogEntry struct {
 	posterQueued     bool
 }
 
+// Page partitions `/video` state into Three Tracks:
+//   - Track 1 (1-layer leaf `*myui.Signal[T]`): ExportMenuOpen, NewDialogOpen, OpenFolderOpen, text inputs, split widths.
+//   - Track 2 (L1 facts -> L2 StudioLayout / state.AsyncJob / TimelineState -> L3 domain signals): catalog, document, inspector, export.
+//   - Track 3 (60Hz TransportClock leaf lock): playback clock, audio PLL, viewport pan/zoom, work range, and retained canvas refs.
 type Page struct {
-	mu                sync.Mutex
-	rev               *myui.Signal[uint64]
-	GallerySearch     *myui.Signal[string]
-	FileFilter        *myui.Signal[string]
-	OutlineSearch     *myui.Signal[string]
-	NewProjectInput   *myui.Signal[string]
-	OpenFolderInput   *myui.Signal[string]
-	PropFillInput     *myui.Signal[string]
-	PropTextInput     *myui.Signal[string]
-	LeftPaneWidth     *myui.Signal[float32]
-	InspectorWidth    *myui.Signal[float32]
-	Catalog           []*motionCatalogEntry
-	LibraryDirs       []string
-	autoDiscovered    bool
-	CatalogTotalCount int
-	hoverLoadedID     string
-	ActiveProjectID   string
-	ActiveFile        string
-	ActiveScript      string
-	LeftPaneOpen      bool
-	audioPlayer       *audio.Player
-	audioFile         *os.File
-	audioClipStart     float64
-	audioClipDur       float64
-	audioGraceUntil    time.Time
-	audioPrewarmGen    uint64
-	scrubbing          bool
-	motionWatcher      *motion.Watcher
-	lastPlayTick       time.Time
-	lastStageDrawDur   time.Duration
-	lastAudioSeek      time.Time
-	lastAudioPLL      time.Time
-	stageEl           myui.Element
-	timelineEl        myui.Element
-	timecodeEl        myui.Element
-	Playing           bool
-	Looping           bool
-	PlaybackRate      float64
-	CurrentTime       float64
-	TimelineZoom      float64 // 0.5 .. 4.0
-	SelectedKFID      string
-	ZoomMode          string // "fit" | "fill" | "50%" | "100%" | "200%"
-	ShowBoxes         bool
-	ShowIDs           bool
-	ShowSafe          bool
-	Muted             bool
-	PanX, PanY        float32
-	TimelineScroll    float32
-	FoldedNodes       map[string]bool
-	LibraryAspect     string // "All" | "16:9" | "9:16" | "4:5"
-	LibrarySort       string // "recent" | "name"
-	HoverCardID       string
-	HoverCardTime     float64
-	HoverCardActive   bool
-	ExportMenuOpen    bool
-	exportMenuSig     *myui.Signal[bool]
-	InspectorOpen     bool
-	TheaterMode       bool
-	prevInspectorOpen bool
-	ShowRemainingTime bool
-	LastOpenedID      string
-	HasInPoint        bool
-	InPointSecs       float64
-	HasOutPoint       bool
-	OutPointSecs      float64
-	hoverThumbMu      sync.Mutex
-	hoverThumbCache   map[string]*myui.Bitmap
+	mu           sync.Mutex
+	rev          *myui.Signal[uint64]
+	catalogRev   *myui.Signal[uint64]
+	chromeRev    *myui.Signal[uint64]
+	docRev       *myui.Signal[uint64]
+	inspectorRev *myui.Signal[uint64]
+	timelineRev  *myui.Signal[uint64]
+
+	// Track 1: Single-source leaf UI signals (zero bool mirrors).
+	ExportMenuOpen  *myui.Signal[bool]
+	NewDialogOpen   *myui.Signal[bool]
+	OpenFolderOpen  *myui.Signal[bool]
+	GallerySearch   *myui.Signal[string]
+	FileFilter      *myui.Signal[string]
+	OutlineSearch   *myui.Signal[string]
+	NewProjectInput *myui.Signal[string]
+	OpenFolderInput *myui.Signal[string]
+	PropFillInput   *myui.Signal[string]
+	PropTextInput   *myui.Signal[string]
+	LeftPaneWidth   *myui.Signal[float32]
+	InspectorWidth  *myui.Signal[float32]
+
+	// Track 2: Document, catalog, L2 StudioLayout, and L2 state.AsyncJob export machine.
+	Catalog            []*motionCatalogEntry
+	LibraryDirs        []string
+	autoDiscovered     bool
+	CatalogTotalCount  int
+	hoverLoadedID      string
+	ActiveProjectID    string
+	LastOpenedID       string
+	ActiveFile         string
+	ActiveScript       string
+	LibraryAspect      string // "All" | "16:9" | "9:16" | "4:5"
+	LibrarySort        string // "recent" | "name"
+	layout             StudioLayout
+	FoldedNodes        map[string]bool
+	SelectedNodeID     string
+	selectedNodeAtomic atomic.Value // string mirror for lock-free 60Hz viewport overlay reads
+	SelectedKFID       string
+	NextSceneSeq       int
+	NextKFSeq          int
+	StatusMessage      string
+	ActivityLogs       []motionActivityEntry
+	ux                 *videoUXState
+
+	exportJob     state.AsyncJob
+	ExportJobSig  *myui.Signal[state.AsyncJob]
+	exportTasks   *kitcore.TaskGroup
+	exportCancel  context.CancelFunc
+	exportWG      sync.WaitGroup
+	headlessReady chan struct{}
+
+	audioPrewarmGen uint64
+	motionWatcher   *motion.Watcher
+
+	hoverThumbMu       sync.Mutex
+	hoverThumbCache    map[string]*myui.Bitmap
 	hoverThumbInFlight map[string]bool
-	posterSem         chan struct{}
-	InspectorTab      string // "inspector" | "code" | "activity"
-	SelectedNodeID    string
-	SyncedPropNodeID  string
-	NewDialogOpen     bool
-	OpenFolderOpen    bool
-	StatusMessage     string
-	ExportDigest      string
-	ExportBytes       int
-	ExportRunning     bool
-	ExportKind        string
-	ExportProgress    float64
-	exportTasks       *kitcore.TaskGroup
-	exportCancel      context.CancelFunc
-	exportWG          sync.WaitGroup
-	exportGen         uint64
-	headlessReady     chan struct{}
-	ActivityLogs      []motionActivityEntry
-	NextSceneSeq      int
-	NextKFSeq         int
-	ux                *videoUXState
+	posterSem          chan struct{}
+
+	// Track 3: Isolated 60Hz transport & viewport clock.
+	transport TransportClock
 }
 
 // New constructs a Video Studio & Gallery page with zero synchronous disk I/O at boot.
-// External Motion IR v1 `.film` bundles are discovered asynchronously when `/video` mounts
-// or immediately when VIBEVALLEY_FILM_DIRS is explicitly configured.
 func New() *Page {
 	var catalog []*motionCatalogEntry
 	if strings.TrimSpace(os.Getenv("VIBEVALLEY_FILM_DIRS")) != "" {
 		catalog = DiscoverMotionProjects()
 	}
-	return &Page{
+	pg := &Page{
 		rev:               myui.NewSignal(uint64(0)),
-		exportMenuSig:     myui.NewSignal(false),
+		catalogRev:        myui.NewSignal(uint64(0)),
+		chromeRev:         myui.NewSignal(uint64(0)),
+		docRev:            myui.NewSignal(uint64(0)),
+		inspectorRev:      myui.NewSignal(uint64(0)),
+		timelineRev:       myui.NewSignal(uint64(0)),
+		ExportMenuOpen:    myui.NewSignal(false),
+		NewDialogOpen:     myui.NewSignal(false),
+		OpenFolderOpen:    myui.NewSignal(false),
+		ExportJobSig:      myui.NewSignal(state.AsyncJob{}),
 		GallerySearch:     myui.NewSignal(""),
 		FileFilter:        myui.NewSignal(""),
 		OutlineSearch:     myui.NewSignal(""),
@@ -331,12 +326,7 @@ func New() *Page {
 		InspectorWidth:    myui.NewSignal(float32(316)),
 		Catalog:           catalog,
 		CatalogTotalCount: len(catalog),
-		LeftPaneOpen:      false,
-		PlaybackRate:      1.0,
-		TimelineZoom:      1.0,
-		ZoomMode:          "fit",
-		InspectorOpen:     true,
-		InspectorTab:      "inspector",
+		layout:            defaultStudioLayout(),
 		FoldedNodes:       make(map[string]bool),
 		LibraryAspect:     "All",
 		LibrarySort:       "recent",
@@ -345,7 +335,24 @@ func New() *Page {
 		ActivityLogs: []motionActivityEntry{
 			{Level: "info", Message: "Motion IR v1 runtime initialized (mygo GPU + audio)", AtSecs: 0.0},
 		},
+		transport: defaultTransportClock(),
 	}
+	pg.selectedNodeAtomic.Store("")
+	return pg
+}
+
+func (st *Page) setSelectedNodeLocked(id string) {
+	st.SelectedNodeID = id
+	st.selectedNodeAtomic.Store(id)
+}
+
+func (st *Page) selectedNodeFast() string {
+	if v := st.selectedNodeAtomic.Load(); v != nil {
+		if id, ok := v.(string); ok {
+			return id
+		}
+	}
+	return ""
 }
 
 // EnsureDiscoveredAsync performs an instant (<2ms) directory + metadata-cache scan when
@@ -393,8 +400,12 @@ func (st *Page) Close() {
 	if st == nil {
 		return
 	}
+	st.transport.mu.Lock()
+	st.transport.closeAudioLocked()
+	st.transport.setPlayingLocked(false)
+	st.transport.mu.Unlock()
+
 	st.mu.Lock()
-	st.closeAudioLocked()
 	st.closeMotionWatcherLocked()
 	st.cancelExportLocked()
 	tg := st.exportTasks
@@ -430,8 +441,10 @@ func (st *Page) CancelExport(s *shell.Shell) {
 	}
 	st.mu.Lock()
 	st.cancelExportLocked()
+	job := st.exportJob
 	st.mu.Unlock()
-	st.bump(s)
+	st.publishExportJobOnUI(job)
+	st.bumpDomains(s, VideoDomainChrome)
 }
 
 // WaitExport blocks until any in-flight video export goroutines finish (for tests).
@@ -448,39 +461,16 @@ func (st *Page) WaitExport() {
 	st.exportWG.Wait()
 }
 
-func (st *Page) ensureExportMenuSig() *myui.Signal[bool] {
-	st.mu.Lock()
-	if st.exportMenuSig == nil {
-		st.exportMenuSig = myui.NewSignal(st.ExportMenuOpen)
-	}
-	sig := st.exportMenuSig
-	st.mu.Unlock()
-	return sig
-}
-
-func (st *Page) bump(s *shell.Shell) {
-	sig := st.ensureExportMenuSig()
-	st.mu.Lock()
-	exportOpen := st.ExportMenuOpen
-	st.mu.Unlock()
-	if sig.Peek() != exportOpen {
-		sig.Set(exportOpen)
-	}
-	if st.rev != nil {
-		st.rev.Set(st.rev.Get() + 1)
-	}
-	st.RepaintPlayhead()
-	if s != nil && s.Host != nil {
-		s.Host.Invalidate()
+func (st *Page) wakeDomainsFromBackground(s *shell.Shell, mask VideoDomainMask) {
+	if s != nil && s.Host != nil && s.Host.MainWindow() != nil {
+		s.Host.Update(func() {
+			st.bumpDomains(s, mask)
+		})
 	}
 }
 
 func (st *Page) wakeFromBackground(s *shell.Shell) {
-	if s != nil && s.Host != nil && s.Host.MainWindow() != nil {
-		s.Host.Update(func() {
-			st.bump(s)
-		})
-	}
+	st.wakeDomainsFromBackground(s, VideoDomainAll)
 }
 
 func (st *Page) ensureExportTasksLocked() *kitcore.TaskGroup {
@@ -495,8 +485,7 @@ func (st *Page) cancelExportLocked() {
 		st.exportCancel()
 		st.exportCancel = nil
 	}
-	st.ExportRunning = false
-	st.ExportProgress = 0
+	st.exportJob.Cancel()
 }
 
 func (st *Page) activeProjectLocked() *motionCatalogEntry {
@@ -516,6 +505,7 @@ func (st *Page) openProject(s *shell.Shell, entry *motionCatalogEntry) {
 }
 
 func (st *Page) openProjectAt(s *shell.Shell, entry *motionCatalogEntry, startSecs float64) {
+	st.ensureSignals()
 	liveWindow := s != nil && s.Host != nil && s.Host.MainWindow() != nil
 	entry.loadMu.Lock()
 	alreadyLoaded := entry.Motion != nil
@@ -523,6 +513,13 @@ func (st *Page) openProjectAt(s *shell.Shell, entry *motionCatalogEntry, startSe
 	if !liveWindow || alreadyLoaded || entry.Root == "" {
 		entry.ensureMotionLoaded()
 		ensureProjectFilesPopulated(entry)
+	}
+
+	if startSecs < 0 || math.IsNaN(startSecs) {
+		startSecs = entry.PosterTime
+	}
+	if entry.DurationSecs > 0 && startSecs > entry.DurationSecs {
+		startSecs = entry.DurationSecs
 	}
 
 	var staleThumbs []*motion.Project
@@ -534,7 +531,6 @@ func (st *Page) openProjectAt(s *shell.Shell, entry *motionCatalogEntry, startSe
 			}
 		}
 	}
-	st.closeAudioLocked()
 	st.closeMotionWatcherLocked()
 	st.ActiveProjectID = entry.ID
 	st.LastOpenedID = entry.ID
@@ -555,29 +551,20 @@ func (st *Page) openProjectAt(s *shell.Shell, entry *motionCatalogEntry, startSe
 	if src, ok := entry.FileSources[st.ActiveFile]; ok && src != "" {
 		st.ActiveScript = src
 	}
-	if startSecs < 0 || math.IsNaN(startSecs) {
-		startSecs = entry.PosterTime
-	}
-	if entry.DurationSecs > 0 && startSecs > entry.DurationSecs {
-		startSecs = entry.DurationSecs
-	}
-	st.CurrentTime = startSecs
-	st.Playing = false
-	st.lastStageDrawDur = 0
-	if !liveWindow {
-		st.prewarmAudioLocked(entry, startSecs)
-	}
-	st.PanX, st.PanY = 0, 0
-	st.TimelineScroll = 0
-	st.HasInPoint = false
-	st.InPointSecs = 0
-	st.HasOutPoint = false
-	st.OutPointSecs = 0
-	st.ExportMenuOpen = false
 	st.StatusMessage = ""
-	st.SelectedNodeID = ""
-	st.SyncedPropNodeID = ""
+	st.setSelectedNodeLocked("")
 	st.mu.Unlock()
+
+	st.transport.mu.Lock()
+	st.transport.resetForProjectLocked(startSecs)
+	if !liveWindow {
+		st.transport.prewarmAudioLocked(entry, startSecs)
+	}
+	st.transport.mu.Unlock()
+
+	if st.ExportMenuOpen.Peek() {
+		st.ExportMenuOpen.Set(false)
+	}
 
 	for _, tm := range staleThumbs {
 		tm.Close()
@@ -586,6 +573,7 @@ func (st *Page) openProjectAt(s *shell.Shell, entry *motionCatalogEntry, startSe
 		st.finishProjectOpenAsync(s, entry, startSecs)
 	}
 	st.bump(s)
+	st.RepaintPlayhead()
 }
 
 func (st *Page) selectProjectFile(s *shell.Shell, proj *motionCatalogEntry, file motionProjectAssetFile) {
@@ -602,11 +590,10 @@ func (st *Page) selectProjectFile(s *shell.Shell, proj *motionCatalogEntry, file
 	st.ActiveFile = file.Path
 	st.ActiveScript = content
 	if file.Kind == "Script" || file.Kind == "Spec" || file.Kind == "Manifest" {
-		st.InspectorOpen = true
-		st.InspectorTab = "code"
+		st.layout.OpenTab("code")
 	}
 	st.mu.Unlock()
-	st.bump(s)
+	st.bumpDomains(s, VideoDomainDoc|VideoDomainInspector|VideoDomainChrome)
 }
 
 func (st *Page) addNewSceneFile(s *shell.Shell, proj *motionCatalogEntry) {
@@ -627,11 +614,10 @@ func (st *Page) addNewSceneFile(s *shell.Shell, proj *motionCatalogEntry) {
 	})
 	st.ActiveFile = relPath
 	st.ActiveScript = src
-	st.InspectorOpen = true
-	st.InspectorTab = "code"
+	st.layout.OpenTab("code")
 	st.StatusMessage = fmt.Sprintf("%s: %s", locales.VideoCreatedSceneScript(), relPath)
 	st.mu.Unlock()
-	st.bump(s)
+	st.bumpDomains(s, VideoDomainDoc|VideoDomainInspector|VideoDomainChrome)
 }
 
 func (st *Page) reloadProjectFiles(s *shell.Shell, proj *motionCatalogEntry) {
@@ -642,35 +628,53 @@ func (st *Page) reloadProjectFiles(s *shell.Shell, proj *motionCatalogEntry) {
 	}
 	st.StatusMessage = fmt.Sprintf("%s (%d %s)", locales.VideoReloadedProjectFiles(), len(proj.Files), locales.VideoFiles())
 	st.mu.Unlock()
-	st.bump(s)
+	st.bumpDomains(s, VideoDomainDoc|VideoDomainChrome)
+}
+
+// timelineStateLocked binds the pure L2 TimelineState reducer directly to active project keyframes.
+func (st *Page) timelineStateLocked(proj *motionCatalogEntry, curTime float64) TimelineState {
+	return TimelineState{
+		CurrentTime:  curTime,
+		DurationSecs: proj.DurationSecs,
+		FPS:          proj.FPS,
+		SelectedKFID: st.SelectedKFID,
+		NextKFSeq:    st.NextKFSeq,
+		Scenes:       proj.Scenes,
+		AudioTracks:  proj.AudioTracks,
+		Keyframes:    proj.Keyframes,
+	}
+}
+
+func (st *Page) applyTimelineStateLocked(proj *motionCatalogEntry, tl TimelineState) {
+	proj.Keyframes = tl.Keyframes
+	st.SelectedKFID = tl.SelectedKFID
+	st.NextKFSeq = tl.NextKFSeq
 }
 
 func (st *Page) addKeyframeAtCurrentTime(s *shell.Shell, proj *motionCatalogEntry) {
+	curTime, _, _ := st.LivePlayhead()
 	st.mu.Lock()
-	seq := st.NextKFSeq
-	st.NextKFSeq++
-	id := fmt.Sprintf("kf-%d", seq)
-	kf := motionKeyframeItem{
-		ID:       id,
-		Track:    "camera.zoom",
-		TimeSecs: math.Round(st.CurrentTime*100) / 100,
-		Value:    1.0,
-	}
-	proj.Keyframes = append(proj.Keyframes, kf)
-	SortKeyframes(proj.Keyframes)
-	st.SelectedKFID = id
+	tl := st.timelineStateLocked(proj, curTime)
+	tl.AddKeyframe("camera.zoom", 1.0)
+	st.applyTimelineStateLocked(proj, tl)
 	st.mu.Unlock()
-	st.bump(s)
+	st.bumpDomains(s, VideoDomainTimeline)
+	st.RepaintPlayhead()
 }
 
 func (st *Page) nudgeSelectedKeyframe(s *shell.Shell, proj *motionCatalogEntry, delta float64) {
+	curTime, _, _ := st.LivePlayhead()
 	st.mu.Lock()
-	NudgeKeyframe(proj.Keyframes, st.SelectedKFID, delta)
+	tl := st.timelineStateLocked(proj, curTime)
+	tl.NudgeSelectedKeyframe(delta)
+	st.applyTimelineStateLocked(proj, tl)
 	st.mu.Unlock()
-	st.bump(s)
+	st.bumpDomains(s, VideoDomainTimeline)
+	st.RepaintPlayhead()
 }
 
 func (st *Page) createAndOpenProject(s *shell.Shell, name string) {
+	st.ensureSignals()
 	mp, src := newStarterMotionProject(name)
 	entry := catalogEntryFromMotion(mp)
 	entry.ID = "custom-" + slugifyProjectName(name)
@@ -681,39 +685,46 @@ func (st *Page) createAndOpenProject(s *shell.Shell, name string) {
 		{Path: "project.tsx", Name: "project.tsx", Kind: "Script", Bytes: int64(len(src))},
 	}
 	st.mu.Lock()
-	st.closeAudioLocked()
 	st.Catalog = append([]*motionCatalogEntry{entry}, st.Catalog...)
 	st.CatalogTotalCount = len(st.Catalog)
 	st.ActiveProjectID = entry.ID
 	st.ActiveFile = "project.tsx"
 	st.ActiveScript = entry.Script
-	st.CurrentTime = entry.PosterTime
-	st.NewDialogOpen = false
 	st.StatusMessage = fmt.Sprintf("%s: %s", locales.VideoCreatedMotionProject(), name)
 	st.mu.Unlock()
+
+	st.transport.mu.Lock()
+	st.transport.resetForProjectLocked(entry.PosterTime)
+	st.transport.mu.Unlock()
+
+	st.NewDialogOpen.Set(false)
 	st.NewProjectInput.Set("")
 	st.bump(s)
 }
 
 func (st *Page) openFolderProject(s *shell.Shell, dir string) {
+	st.ensureSignals()
 	dir = expandHomeDir(dir)
 	if projects := DiscoverMotionProjects(dir); len(projects) > 0 {
+		first := projects[0]
 		st.mu.Lock()
-		st.closeAudioLocked()
 		st.LibraryDirs = append(st.LibraryDirs, dir)
 		st.Catalog = append(projects, st.Catalog...)
 		st.CatalogTotalCount = len(st.Catalog)
-		first := projects[0]
 		st.ActiveProjectID = first.ID
 		st.ActiveFile = "project.tsx"
 		if mp := first.motionProject(); mp != nil && mp.EntryFile != "" {
 			st.ActiveFile = mp.EntryFile
 		}
 		st.ActiveScript = first.Script
-		st.CurrentTime = first.PosterTime
-		st.OpenFolderOpen = false
 		st.StatusMessage = fmt.Sprintf("%s: %s", locales.VideoLoadedFolder(), dir)
 		st.mu.Unlock()
+
+		st.transport.mu.Lock()
+		st.transport.resetForProjectLocked(first.PosterTime)
+		st.transport.mu.Unlock()
+
+		st.OpenFolderOpen.Set(false)
 		st.OpenFolderInput.Set("")
 		st.bump(s)
 		return
@@ -734,7 +745,6 @@ func (st *Page) openFolderProject(s *shell.Shell, dir string) {
 		entry.Files = scanned
 	}
 	st.mu.Lock()
-	st.closeAudioLocked()
 	st.Catalog = append([]*motionCatalogEntry{entry}, st.Catalog...)
 	st.CatalogTotalCount = len(st.Catalog)
 	st.ActiveProjectID = entry.ID
@@ -742,9 +752,14 @@ func (st *Page) openFolderProject(s *shell.Shell, dir string) {
 		st.ActiveFile = entry.Files[0].Path
 	}
 	st.ActiveScript = entry.Script
-	st.OpenFolderOpen = false
 	st.StatusMessage = fmt.Sprintf("%s: %s", locales.VideoLoadedFolder(), dir)
 	st.mu.Unlock()
+
+	st.transport.mu.Lock()
+	st.transport.resetForProjectLocked(entry.PosterTime)
+	st.transport.mu.Unlock()
+
+	st.OpenFolderOpen.Set(false)
 	st.OpenFolderInput.Set("")
 	st.bump(s)
 }

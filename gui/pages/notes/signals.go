@@ -76,38 +76,22 @@ func (st *Page) bumpAllMountedBlocks() {
 }
 
 func (st *Page) bump(s *shell.Shell) {
-	st.syncPopoverSignals()
+	st.ensureSignalsInitialized()
 	st.syncBlockOrder()
-	bumpSignal(st.rev)
-	bumpSignal(st.chromeRev)
-	bumpSignal(st.docRev)
-	bumpSignal(st.coverRev)
-	bumpSignal(st.outlineRev)
-	bumpSignal(st.overlayRev)
 	st.bumpAllMountedBlocks()
-	if s != nil && s.Host != nil {
-		s.Host.Invalidate()
-	}
+	s.BumpLocal(st.rev, st.chromeRev, st.docRev, st.coverRev, st.outlineRev, st.overlayRev)
 }
 
 func (st *Page) bumpChrome(s *shell.Shell) {
-	st.syncPopoverSignals()
-	bumpSignal(st.chromeRev)
-	bumpSignal(st.rev)
-	if s != nil && s.Host != nil {
-		s.Host.Invalidate()
-	}
+	st.ensureSignalsInitialized()
+	s.BumpLocal(st.chromeRev, st.rev)
 }
 
 func (st *Page) bumpDoc(s *shell.Shell) {
+	st.ensureSignalsInitialized()
 	st.syncBlockOrder()
-	bumpSignal(st.docRev)
-	bumpSignal(st.outlineRev)
-	bumpSignal(st.overlayRev)
 	st.bumpAllMountedBlocks()
-	if s != nil && s.Host != nil {
-		s.Host.Invalidate()
-	}
+	s.BumpLocal(st.docRev, st.outlineRev, st.overlayRev)
 }
 
 // bumpBlock refreshes only the specified block(s) without rebuilding the scroll

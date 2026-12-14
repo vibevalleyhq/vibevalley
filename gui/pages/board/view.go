@@ -71,6 +71,12 @@ func (pg *Page) Render(s *shell.Shell) {
 	ex := pg.ensureExtra()
 	pg.scheduleBoardTriageLoad(s)
 
+	myui.Watch(ex.helpOpenSig.Get, func(open, _ bool) {
+		pg.extraMu.Lock()
+		ex.kb.HelpOpen = open
+		pg.extraMu.Unlock()
+	})
+
 	fullPageMemo := myui.NewMemo(func() protocol.IssueId {
 		shell.TrackSeqSig(s.BoardSeq)
 		s.TrackRev()
@@ -79,13 +85,7 @@ func (pg *Page) Render(s *shell.Shell) {
 		return pg.FullPageIssue()
 	})
 	createBarMemo := myui.NewMemo(func() bool {
-		shell.TrackSeqSig(s.BoardSeq)
-		s.TrackRev()
-		_ = ex.chromeRev.Get()
-		pg.extraMu.Lock()
-		v := ex.createOpen
-		pg.extraMu.Unlock()
-		return v
+		return ex.createOpenSig.Get()
 	})
 	modalOpenMemo := myui.NewMemo(func() bool {
 		shell.TrackSeqSig(s.BoardSeq)
@@ -111,9 +111,9 @@ func (pg *Page) Render(s *shell.Shell) {
 		repoFilter := pg.RepoFilter
 		selID := pg.SelectedIssueID
 		pg.mu.RUnlock()
+		helpOpen := ex.helpOpenSig.Get()
 		pg.extraMu.Lock()
 		overlay := EffectiveIssueOverlay(ex.kb.Overlay, s.SubRoute, repoFilter, selID)
-		helpOpen := ex.kb.HelpOpen
 		pg.extraMu.Unlock()
 		peekID := ""
 		if overlay.Kind == OverlayPeeking && selID == "" {
@@ -304,7 +304,6 @@ func (pg *Page) renderBoardMainContent(
 								pg.Scope = next
 								pg.mu.Unlock()
 								ex.bumpChrome(s)
-								s.Bump()
 							},
 							OnSelectPulse: func(next bizboard.PulseFilter) {
 								pg.SetPulseFilter(s, next)
@@ -318,7 +317,6 @@ func (pg *Page) renderBoardMainContent(
 								}
 								pg.mu.Unlock()
 								ex.bumpChrome(s)
-								s.Bump()
 							},
 							OnClear: func() {
 								pg.ClearBoardFilters(s)

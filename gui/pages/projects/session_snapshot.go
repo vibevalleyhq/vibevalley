@@ -185,7 +185,7 @@ func (pg *Page) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
 	childSteps := append([]protocol.SessionChildStep(nil), pg.SessionChildSteps[activeChildID]...)
 	swarm := pg.SessionSwarms[activeSessionID]
 	swarmOpen := pg.SwarmOpen
-	telemetryOpen := pg.TelemetryOpen
+	telemetryOpen := pg.TelemetryOpenSig != nil && pg.TelemetryOpenSig.Peek()
 	modelMenuOpen := pg.ModelMenuSig != nil && pg.ModelMenuSig.Peek()
 	modeMenuOpen := pg.ModeMenuSig != nil && pg.ModeMenuSig.Peek()
 	composerFocused := pg.ComposerFocusedSig != nil && pg.ComposerFocusedSig.Peek()

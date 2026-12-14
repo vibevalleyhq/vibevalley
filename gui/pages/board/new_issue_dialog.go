@@ -122,7 +122,6 @@ func (pg *Page) CreateRichBoardIssue(s *shell.Shell, draft RichIssueDraft) error
 	if err != nil {
 		ex.statusNotice = locales.BoardCreateFailed() + err.Error()
 	} else {
-		ex.createOpen = false
 		ex.statusNotice = locales.BoardIssueCreated()
 		ext := ensureBoardExtLocked(ex)
 		ext.richCreate = boardRichCreateState{
@@ -135,6 +134,7 @@ func (pg *Page) CreateRichBoardIssue(s *shell.Shell, draft RichIssueDraft) error
 		s.NotifyError(locales.BoardCreateFailed(), err)
 	}
 	if err == nil {
+		ex.createOpenSig.Set(false)
 		ex.createTitle.Set("")
 		ex.createDesc.Set("")
 	}
@@ -142,7 +142,6 @@ func (pg *Page) CreateRichBoardIssue(s *shell.Shell, draft RichIssueDraft) error
 		pg.moveIssueOptimistic(s, created.Id, created.Status, status, "", false)
 	}
 	ex.bumpChrome(s)
-	s.Bump()
 	return err
 }
 
@@ -186,9 +185,7 @@ func prioLabel(pr protocol.Priority) string {
 func (pg *Page) renderRichNewIssueComposer(s *shell.Shell, p design.Palette, repoFilter string) {
 	ex := pg.ensureExtra()
 	cancelCreate := func() {
-		pg.extraMu.Lock()
-		ex.createOpen = false
-		pg.extraMu.Unlock()
+		ex.createOpenSig.Set(false)
 		ex.bumpChrome(s)
 	}
 	escape := func() {

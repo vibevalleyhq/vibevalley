@@ -143,7 +143,7 @@ func (pg *Page) MaterializeIssueBodyNote(s *shell.Shell, iss protocol.Issue) (pr
 		issCopy := iss
 		issCopy.BodyNoteId = created.ID
 		pg.LoadIssueBodyDoc(s, issCopy)
-		s.Bump()
+		ex.bumpAll(s)
 		return created.ID, nil
 	}
 	ex.bumpModalMeta(s)
@@ -229,8 +229,7 @@ func (pg *Page) UpdateIssueOwner(s *shell.Shell, id protocol.IssueId, owner *pro
 		req.Agent = &empty
 	}
 	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueUpdate.Op(), req)
-	pg.ensureExtra().bumpModalMeta(s)
-	s.Bump()
+	pg.ensureExtra().bumpAll(s)
 	return err
 }
 
@@ -248,8 +247,7 @@ func (pg *Page) AddIssueTag(s *shell.Shell, iss protocol.Issue, tag string) erro
 		Id:   string(iss.Id),
 		Tags: &next,
 	})
-	pg.ensureExtra().bumpModalMeta(s)
-	s.Bump()
+	pg.ensureExtra().bumpAll(s)
 	return err
 }
 
@@ -268,8 +266,7 @@ func (pg *Page) RemoveIssueTag(s *shell.Shell, iss protocol.Issue, tag string) e
 		Id:   string(iss.Id),
 		Tags: &next,
 	})
-	pg.ensureExtra().bumpModalMeta(s)
-	s.Bump()
+	pg.ensureExtra().bumpAll(s)
 	return err
 }
 
@@ -294,8 +291,7 @@ func (pg *Page) UpdateIssueDates(s *shell.Shell, id protocol.IssueId, startAt, d
 		req.DueAt = &v
 	}
 	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueUpdate.Op(), req)
-	pg.ensureExtra().bumpModalMeta(s)
-	s.Bump()
+	pg.ensureExtra().bumpAll(s)
 	return err
 }
 
@@ -309,8 +305,7 @@ func (pg *Page) SetIssueParent(s *shell.Shell, id protocol.IssueId, parentID str
 		Id:     string(id),
 		Parent: &pVal,
 	})
-	pg.ensureExtra().bumpModalMeta(s)
-	s.Bump()
+	pg.ensureExtra().bumpAll(s)
 	return err
 }
 
@@ -335,8 +330,7 @@ func (pg *Page) ToggleIssueBlockedBy(s *shell.Shell, iss protocol.Issue, blocker
 		Id:        string(iss.Id),
 		BlockedBy: &next,
 	})
-	pg.ensureExtra().bumpModalMeta(s)
-	s.Bump()
+	pg.ensureExtra().bumpAll(s)
 	return err
 }
 
@@ -360,8 +354,7 @@ func (pg *Page) AddIssueRelation(s *shell.Shell, iss protocol.Issue, kindStr, ta
 		Id:        string(iss.Id),
 		Relations: &next,
 	})
-	pg.ensureExtra().bumpModalMeta(s)
-	s.Bump()
+	pg.ensureExtra().bumpAll(s)
 	return err
 }
 
@@ -381,8 +374,7 @@ func (pg *Page) RemoveIssueRelation(s *shell.Shell, iss protocol.Issue, kindStr,
 		Id:        string(iss.Id),
 		Relations: &next,
 	})
-	pg.ensureExtra().bumpModalMeta(s)
-	s.Bump()
+	pg.ensureExtra().bumpAll(s)
 	return err
 }
 
@@ -412,8 +404,7 @@ func (pg *Page) RemoveIssueAttachment(s *shell.Shell, iss protocol.Issue, attID 
 	}
 	ex.localAttachments[iss.Id] = filtered
 	pg.extraMu.Unlock()
-	ex.bumpModalMeta(s)
-	s.Bump()
+	ex.bumpAll(s)
 	return err
 }
 
@@ -618,9 +609,5 @@ func (pg *Page) ConfirmReopenIssue(s *shell.Shell, reason string) {
 		}
 		_, _ = s.Bridge.Call(context.Background(), protocol.EndpointIssueStatusUpdate.Op(), req)
 	}
-	ex.bumpChrome(s)
-	ex.bumpModalMeta(s)
-	if s != nil {
-		s.Bump()
-	}
+	ex.bumpAll(s)
 }

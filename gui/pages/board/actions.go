@@ -41,16 +41,23 @@ func (pg *Page) HandleBoardKeyInput(s *shell.Shell, key string) BoardKeyResult {
 		ux.lastActiveIssueID = ex.kb.FocusedID
 	}
 	clearSelected := false
+	setCreate := 0
 	if res.OpenCreate {
-		ex.createOpen = true
+		setCreate = 1
 	} else if ex.kb.Overlay.Kind == OverlayNone && strings.EqualFold(strings.TrimSpace(key), "escape") {
-		ex.createOpen = false
+		setCreate = -1
 		clearSelected = true
 	}
 	focusedID := ex.kb.FocusedID
 	helpOpen := ex.kb.HelpOpen
 	statusOpen := ex.kb.StatusMenuOpen
 	pg.extraMu.Unlock()
+
+	if setCreate > 0 && ex.createOpenSig != nil {
+		ex.createOpenSig.Set(true)
+	} else if setCreate < 0 && ex.createOpenSig != nil {
+		ex.createOpenSig.Set(false)
+	}
 
 	if clearSelected {
 		pg.mu.Lock()
@@ -77,8 +84,7 @@ func (pg *Page) HandleBoardKeyInput(s *shell.Shell, key string) BoardKeyResult {
 		pg.MoveIssueStatus(s, res.MovedIssueID, res.MoveToStatus)
 	}
 	if res.Handled {
-		ex.bumpChrome(s)
-		s.Bump()
+		ex.bumpAll(s)
 	}
 	return res
 }
@@ -121,13 +127,15 @@ func (pg *Page) SelectIssue(s *shell.Shell, issID protocol.IssueId) {
 	s.RecordSelection(shell.RouteBoard, string(issID))
 	ex := pg.ensureExtra()
 	pg.extraMu.Lock()
-	ex.splitOpen = false
 	ux := ensureBoardUXLocked(ex)
 	if issID != "" {
 		ex.kb.FocusedID = issID
 		ux.lastActiveIssueID = issID
 	}
 	pg.extraMu.Unlock()
+	if ex.splitOpenSig != nil {
+		ex.splitOpenSig.Set(false)
+	}
 	if s != nil && issID != prevID {
 		s.ScrollState("board:modal:left").ScrollTo(0, 0)
 		s.ScrollState("board:modal:right").ScrollTo(0, 0)
@@ -218,7 +226,7 @@ func (pg *Page) CommentOnBoardIssue(s *shell.Shell, id protocol.IssueId, text st
 	if err == nil {
 		ex.commentDraft.Set("")
 	}
-	s.Bump()
+	ex.bumpAll(s)
 	return err
 }
 
@@ -240,7 +248,7 @@ func (pg *Page) RefineBoardIssue(s *shell.Shell, id protocol.IssueId, hint strin
 		ex.statusNotice = locales.BoardIssueRefined()
 	}
 	pg.extraMu.Unlock()
-	s.Bump()
+	ex.bumpAll(s)
 	return err
 }
 
@@ -262,7 +270,7 @@ func (pg *Page) AttachIssueFile(s *shell.Shell, id protocol.IssueId, name, mimeT
 		pg.extraMu.Lock()
 		ex.statusNotice = locales.BoardUploadFailed() + err.Error()
 		pg.extraMu.Unlock()
-		s.Bump()
+		ex.bumpAll(s)
 		return err
 	}
 	if uploaded.Id != "" {
@@ -291,7 +299,7 @@ func (pg *Page) AttachIssueFile(s *shell.Shell, id protocol.IssueId, name, mimeT
 	})
 	ex.statusNotice = locales.BoardAttachmentUploaded()
 	pg.extraMu.Unlock()
-	s.Bump()
+	ex.bumpAll(s)
 	return nil
 }
 
@@ -336,8 +344,10 @@ func (pg *Page) TriggerNewIssueInLane(s *shell.Shell, status protocol.IssueStatu
 	ux := ensureBoardUXLocked(ex)
 	ux.createStatus = status
 	ensureBoardExtLocked(ex).richCreate.Status = status
-	ex.createOpen = true
 	pg.extraMu.Unlock()
+	if ex.createOpenSig != nil {
+		ex.createOpenSig.Set(true)
+	}
 	ex.bumpChrome(s)
 }
 
@@ -393,12 +403,12 @@ func (pg *Page) SplitBoardIssue(s *shell.Shell, parentID protocol.IssueId, rawTa
 	if err != nil {
 		ex.statusNotice = locales.BoardUpdateFailed() + err.Error()
 	} else {
-		ex.splitOpen = false
 		ex.statusNotice = locales.BoardSplitCreatedNotice()
 		delete(ex.timelineByIssue, parentID)
 	}
 	pg.extraMu.Unlock()
 	if err == nil {
+		ex.splitOpenSig.Set(false)
 		ex.splitDraft.Set("")
 	}
 	ex.bumpModal(s)

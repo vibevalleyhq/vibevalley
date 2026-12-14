@@ -14,6 +14,7 @@ import (
 
 // Render mounts the Inbox triage route inside the desktop Shell.
 func (pg *Page) Render(s *shell.Shell) {
+	pg.ensureSignals()
 	p := s.Env.Palette
 	snapshotInbox := func() (*protocol.InboxSlice, string, int, int, []protocol.InboxItem) {
 		return pg.visibleItems(s)
@@ -39,6 +40,8 @@ func (pg *Page) Render(s *shell.Shell) {
 		Children(func() {
 			myui.Dynamic(func() {
 				s.TrackSlices(protocol.SliceMaskInbox | protocol.SliceMaskCollab)
+				shell.TrackLocal(pg.localRev)
+				_ = pg.Filter.Get()
 				_, filter, unreadCount, mentionCount, visible := snapshotInbox()
 				// Single clean 44px Papertrails toolbar matching dashboard/inbox baseline.
 				design.Toolbar(p, func() {
@@ -50,10 +53,7 @@ func (pg *Page) Render(s *shell.Shell) {
 						{ID: "unread", Label: locales.InboxUnread(), TestLabel: "Unread", Count: unreadCount},
 						{ID: "mentions", Label: locales.InboxMentions(), TestLabel: "Mentions", Count: mentionCount},
 					}, filter, func(next string) {
-						pg.mu.Lock()
-						pg.Filter = next
-						pg.mu.Unlock()
-						s.Bump()
+						pg.Filter.Set(next)
 					}, p)
 				}, func() {
 					myui.ButtonBase().
@@ -105,6 +105,8 @@ func (pg *Page) Render(s *shell.Shell) {
 			myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
 				s.PersistentScroll(p, "inbox:main", func() {
 					s.TrackSlices(protocol.SliceMaskInbox | protocol.SliceMaskCollab)
+					shell.TrackLocal(pg.localRev)
+					_ = pg.Filter.Get()
 					inbox, _, unreadCount, _, visible := snapshotInbox()
 					myui.Column().
 						Style(style.Width(style.Percent(100)), style.Padding(16, 24, 24, 24), style.Gap(14)).
@@ -175,7 +177,7 @@ func (pg *Page) renderVoiceCallStatusBar(s *shell.Shell, p design.Palette, inbox
 	voiceSnap := s.Voice.Snapshot()
 	live := voiceSnap.Active || inbox.Call == protocol.CallStateLive
 	if !live && (inbox.Call == protocol.CallStateIdle || inbox.Call == "") {
-		design.ActionButtonWithIcon("call", locales.InboxStartCall(), design.ButtonGhost, p).Label("Start Call").OnClick(func() { s.Voice.StartCall("voice-inbox"); s.Bump() })
+		design.ActionButtonWithIcon("call", locales.InboxStartCall(), design.ButtonGhost, p).Label("Start Call").OnClick(func() { s.Voice.StartCall("voice-inbox"); pg.bumpLocalAndBadge(s) })
 		return
 	}
 	dotColor := p.Idle
@@ -249,7 +251,7 @@ func (pg *Page) renderVoiceCallStatusBar(s *shell.Shell, p design.Palette, inbox
 						style.Cursor(style.CursorPointer),
 					).OnClick(func() {
 						s.Voice.SetMuted(!voiceSnap.Muted)
-						s.Bump()
+						pg.bumpLocalAndBadge(s)
 					}).Children(func() {
 						design.Text(muteDisplay, design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
 					})
@@ -264,7 +266,7 @@ func (pg *Page) renderVoiceCallStatusBar(s *shell.Shell, p design.Palette, inbox
 						style.Cursor(style.CursorPointer),
 					).OnClick(func() {
 						s.Voice.StopCall()
-						s.Bump()
+						pg.bumpLocalAndBadge(s)
 					}).Children(func() {
 						design.Text(locales.InboxEndCall(), design.RoleMuted, p, style.TextColor(p.OnAccent), style.SingleLine(true))
 					})
@@ -282,7 +284,7 @@ func (pg *Page) renderVoiceCallStatusBar(s *shell.Shell, p design.Palette, inbox
 						style.Cursor(style.CursorPointer),
 					).OnClick(func() {
 						s.Voice.StartCall("voice-inbox")
-						s.Bump()
+						pg.bumpLocalAndBadge(s)
 					}).Children(func() {
 						design.Icon("call", 12.5, p.OnAccent)
 						design.Text(locales.InboxStartCall(), design.RoleMuted, p, style.TextColor(p.OnAccent), style.SingleLine(true))

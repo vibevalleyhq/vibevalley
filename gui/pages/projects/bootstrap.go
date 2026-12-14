@@ -526,15 +526,14 @@ func (pg *Page) createLogicalProject(s *shell.Shell, rawName string) {
 	}
 	pg.ActiveRepoID = target.ID
 	pg.ExpandedRepos[target.ID] = true
-	pg.MountFormOpen = false
 	pg.MountError = ""
 	pg.mu.Unlock()
 
 	if pg.NewProjectNameInput != nil {
 		pg.NewProjectNameInput.Set("")
 	}
-	if pg.mountOpenSig != nil {
-		pg.mountOpenSig.Set(false)
+	if pg.MountOpenSig != nil {
+		pg.MountOpenSig.Set(false)
 	}
 	pg.bumpDomains(s, DomainNav|DomainFeed|DomainRightHub)
 }

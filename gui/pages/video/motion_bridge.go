@@ -285,17 +285,24 @@ func (st *Page) finishProjectOpenAsync(s *shell.Shell, entry *motionCatalogEntry
 					st.ActiveScript = src
 				}
 			}
-			if entry.DurationSecs > 0 && st.CurrentTime > entry.DurationSecs {
-				st.CurrentTime = entry.DurationSecs
-			}
-		}
-		needAudio := stillActive && st.audioPlayer == nil && mp != nil
-		curTime := st.CurrentTime
-		if curTime == 0 && startSecs > 0 {
-			curTime = startSecs
 		}
 		needPeaks := stillActive && mp != nil && len(entry.AudioTracks) > 0 && len(entry.AudioTracks[0].Peaks) == 0
 		st.mu.Unlock()
+
+		var needAudio bool
+		var curTime float64
+		if stillActive {
+			st.transport.mu.Lock()
+			if entry.DurationSecs > 0 && st.transport.CurrentTime > entry.DurationSecs {
+				st.transport.CurrentTime = entry.DurationSecs
+			}
+			needAudio = st.transport.audioPlayer == nil && mp != nil
+			curTime = st.transport.CurrentTime
+			st.transport.mu.Unlock()
+			if curTime == 0 && startSecs > 0 {
+				curTime = startSecs
+			}
+		}
 
 		if !stillActive || mp == nil {
 			return

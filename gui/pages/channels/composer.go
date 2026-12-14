@@ -19,7 +19,7 @@ import (
 
 func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *channelComposerExtra) {
 	// Bottom Composer Area matching Composer.tsx (max-w-3xl, 2-row unified rounded-xl card on bg-page)
-	// Persistent TextAreaBase survives draft edits & background s.Bump() refreshes.
+	// Persistent TextAreaBase survives draft edits & background pg.bump(s) refreshes.
 	pg.extraMu.Lock()
 	composerPanelSig := getChannelUXLocked(ex).rightPanelOpenSig
 	pg.extraMu.Unlock()
@@ -54,7 +54,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 		Children(func() {
 			pg.RenderComposerAutocomplete(s, p)
 			myui.Dynamic(func() {
-				s.TrackRev()
+				pg.track(s)
 				pg.mu.RLock()
 				curChID := pg.SelectedChannelID
 				pg.mu.RUnlock()
@@ -85,7 +85,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 				Children(func() {
 					// Flush soft-rose readiness strip & Pending NoteCard/Attachment strip
 					myui.Dynamic(func() {
-						s.TrackRev()
+						pg.track(s)
 						tl := pg.snapshotChannelTimeline(s)
 						if tl.Unavailable {
 							myui.Row().
@@ -174,7 +174,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 																ex.pendingAttachID = ""
 																ex.pendingAttachImg = nil
 																pg.extraMu.Unlock()
-																s.Bump()
+																pg.bump(s)
 															}).
 															Children(func() {
 																design.Icon("close", 9, p.Ink)
@@ -189,7 +189,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 											ex.pendingAttachID = ""
 											ex.pendingAttachImg = nil
 											pg.extraMu.Unlock()
-											s.Bump()
+											pg.bump(s)
 										})
 									}
 								}
@@ -280,13 +280,13 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 											pg.extraMu.Lock()
 											ex.autocompleteIdx = (acIdx + 1) % len(cands)
 											pg.extraMu.Unlock()
-											s.Bump()
+											pg.bump(s)
 											return true
 										case myui.KeyUp:
 											pg.extraMu.Lock()
 											ex.autocompleteIdx = (acIdx - 1 + len(cands)) % len(cands)
 											pg.extraMu.Unlock()
-											s.Bump()
+											pg.bump(s)
 											return true
 										case myui.KeyTab, myui.KeyEnter:
 											if ev.Mods == 0 {
@@ -298,7 +298,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 											pg.extraMu.Lock()
 											ex.autocompleteDismissed = draft
 											pg.extraMu.Unlock()
-											s.Bump()
+											pg.bump(s)
 											return true
 										}
 									}
@@ -322,7 +322,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 							style.LineHeight(1.45),
 						)
 						inp.Placeholder(func() string {
-							s.TrackRev()
+							pg.track(s)
 							return buildChannelComposerPlaceholder(s, pg.snapshotChannelTimeline(s))
 						})
 					})
@@ -331,7 +331,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 					myui.Row().Style(style.Height(36), style.Width(style.Percent(100)), style.Padding(0, 8, 6, 8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 						// Left: @ mention + / command
 						myui.Dynamic(func() {
-							s.TrackRev()
+							pg.track(s)
 							tl := pg.snapshotChannelTimeline(s)
 							myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 								if tl.ActiveCh == nil || tl.ActiveCh.Type != protocol.ChannelTypeDirect {
@@ -344,7 +344,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 												pg.ChannelDraft.Set(cur + " @")
 											}
 										}
-										s.Bump()
+										pg.bump(s)
 									})
 								}
 								design.IconButton("command", locales.ChannelsSlashCommand(), false, p).Label("channel-composer-command").OnClick(func() {
@@ -354,7 +354,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 											pg.ChannelDraft.Set("/" + cur)
 										}
 									}
-									s.Bump()
+									pg.bump(s)
 								})
 							})
 						})
@@ -362,7 +362,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 						// Right: dictation, file, emoji and send/stop.
 						myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 							myui.Dynamic(func() {
-								s.TrackRev()
+								pg.track(s)
 								tl := pg.snapshotChannelTimeline(s)
 								voiceActive := s.Voice.Snapshot().Active
 								design.IconButton("record", locales.ChannelsVoiceDictation(), voiceActive, p).Label("channel-composer-dictate").OnClick(func() {
@@ -371,7 +371,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 									} else {
 										s.Voice.StartCall("dictate-" + tl.ActiveID)
 									}
-									s.Bump()
+									pg.bump(s)
 								})
 								design.IconButton("attach", locales.ChannelsAttachFile(), tl.PendingAttach != "", p).Label("channel-attach-upload").Disabled(!ready(tl)).OnClick(func() {
 									if tl.PendingAttach == "" {
@@ -393,7 +393,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 										ex.pendingAttachID = ""
 										ex.pendingAttachImg = nil
 										pg.extraMu.Unlock()
-										s.Bump()
+										pg.bump(s)
 									}
 								})
 							})
@@ -406,7 +406,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 							}, p)
 
 							myui.Dynamic(func() {
-								s.TrackRev()
+								pg.track(s)
 								tl := pg.snapshotChannelTimeline(s)
 								hasDraft := (pg.ChannelDraft != nil && strings.TrimSpace(pg.ChannelDraft.Get()) != "") || tl.PendingNote != "" || tl.PendingAttach != ""
 								available := ready(tl)
@@ -525,7 +525,7 @@ func (pg *Page) applyChannelAutocompleteCandidate(s *shell.Shell, draft string, 
 	}
 	pg.extraMu.Unlock()
 	if s != nil {
-		s.Bump()
+		pg.bump(s)
 	}
 }
 
@@ -536,7 +536,7 @@ func (pg *Page) RenderComposerAutocomplete(s *shell.Shell, p design.Palette) {
 	}
 	ex := pg.getExtra()
 	myui.Dynamic(func() {
-		s.TrackRev()
+		pg.track(s)
 		draft := pg.ChannelDraft.Get()
 		pg.extraMu.Lock()
 		savedCaret := ex.composerCaret

@@ -231,11 +231,7 @@ func (pg *Page) renderIssueSheetAndDrawer(
 		return v
 	})
 	splitMemo := myui.NewMemo(func() bool {
-		_ = ex.modalMetaRev.Get()
-		pg.extraMu.Lock()
-		v := ex.splitOpen
-		pg.extraMu.Unlock()
-		return v
+		return ex.splitOpenSig.Get()
 	})
 	inspectorLayoutMemo := myui.NewMemo(func() string {
 		_ = ex.modalMetaRev.Get()
@@ -474,14 +470,12 @@ func (pg *Page) renderIssueSheetMain(
 				_ = pg.AttachIssueFile(s, curID, fmt.Sprintf("issue-%d-note.md", issNum), "text/markdown", []byte(noteBody))
 			})
 			design.ActionButtonWithIcon("add", locales.BoardSplitSubIssues(), design.ButtonGhost, p).Label("issue-split-toggle").OnClick(func() {
-				pg.extraMu.Lock()
-				ex.splitOpen = !ex.splitOpen
-				pg.extraMu.Unlock()
-				ex.bumpModalMeta(s)
+				ex.splitOpenSig.Set(!ex.splitOpenSig.Peek())
 			})
 			myui.Dynamic(func() {
 				shell.TrackSeqSig(s.BoardSeq)
 				s.TrackRev()
+				_ = ex.modalMetaRev.Get()
 				voiceActive := s.Voice != nil && s.Voice.Snapshot().Active
 				design.IconButton("record", locales.BoardVoiceDictate(), voiceActive, p).Label("issue-voice-dictate").OnClick(func() {
 					if s.Voice != nil {
@@ -545,10 +539,7 @@ func (pg *Page) renderIssueSplitForm(s *shell.Shell, p design.Palette, ex *board
 				_ = pg.SplitBoardIssue(s, currentIssID(), ex.splitDraft.Peek())
 			})
 			design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).OnClick(func() {
-				pg.extraMu.Lock()
-				ex.splitOpen = false
-				pg.extraMu.Unlock()
-				ex.bumpModalMeta(s)
+				ex.splitOpenSig.Set(false)
 			})
 		})
 	})

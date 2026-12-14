@@ -88,7 +88,7 @@ func (pg *Page) ensureChannelBindingMetaLoaded(s *shell.Shell, ex *channelCompos
 		u.cachedRepos = repos
 		pg.extraMu.Unlock()
 		if platform.IsAppRunning() && s.Host != nil && s.Host.MainWindow() != nil {
-			s.Host.Update(func() { s.Bump() })
+			s.Host.Update(func() { pg.bump(s) })
 		}
 	}
 	if platform.IsAppRunning() && tg != nil {

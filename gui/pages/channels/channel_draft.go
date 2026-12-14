@@ -116,7 +116,7 @@ func (pg *Page) SendChannelMessage(s *shell.Shell, channelID, body, noteCardID s
 		ex.scrollState.ScrollTo(0, math.MaxFloat32)
 	}
 	bumpIntSignal(ex.timelineRev)
-	s.Bump()
+	pg.bump(s)
 	s.RunRPCAsync("send-channel-message", 15*time.Second, protocol.EndpointChannelMessageSend.Op(), req, func(_ bridge.CallReply, err error) {
 		if err != nil {
 			pg.mu.Lock()
@@ -166,6 +166,6 @@ func (pg *Page) SendChannelMessage(s *shell.Shell, channelID, body, noteCardID s
 			s.NotifyError(channelID+" · "+message, nil)
 		}
 		bumpIntSignal(ex.timelineRev)
-		s.Bump()
+		pg.bump(s)
 	})
 }

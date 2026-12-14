@@ -330,10 +330,12 @@ func renderProjectsEmptyState(p design.Palette, s *shell.Shell, pg *Page) {
 				pg.MountPathInput.Set(path)
 			}
 			pg.mu.Lock()
-			pg.MountFormOpen = true
 			pg.SidebarVisible = true
 			pg.MountError = ""
 			pg.mu.Unlock()
+			if pg.MountOpenSig != nil {
+				pg.MountOpenSig.Set(true)
+			}
 			pg.bumpDomains(s, DomainNav)
 		})
 	})

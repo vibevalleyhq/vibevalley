@@ -171,3 +171,35 @@ func TestStoreSliceSignalMatrixAdvanceVsSyncSemantics(t *testing.T) {
 		t.Fatalf("SyncSignalsFromBridge(Empty reconnect) = %v, want [1 2 3 4 5 6]", got)
 	}
 }
+
+func TestAsyncJobGenerationGuardRejectsStaleAndCancelledRuns(t *testing.T) {
+	var job state.AsyncJob
+	if job.Running() {
+		t.Fatalf("expected zero AsyncJob idle, got %+v", job)
+	}
+	gen1 := job.Begin("gif")
+	if !job.Running() || job.Kind != "gif" || gen1 != 1 {
+		t.Fatalf("expected gen 1 running gif, got %+v", job)
+	}
+	if !job.Advance(gen1, 1.5) || job.Progress != 1 {
+		t.Fatalf("expected clamped progress=1, got %+v", job)
+	}
+	gen2 := job.Begin("mp4")
+	if gen2 != 2 || job.Kind != "mp4" || job.Progress != 0 {
+		t.Fatalf("expected gen 2 mp4 reset progress, got %+v", job)
+	}
+	if job.Advance(gen1, 0.5) || job.Succeed(gen1, "stale", 10, "stale") || job.Fail(gen1, "stale") {
+		t.Fatalf("expected stale gen1 callbacks rejected, got %+v", job)
+	}
+	if !job.Succeed(gen2, "abc123", 4096, "exported mp4") {
+		t.Fatalf("expected active gen2 Succeed, got %+v", job)
+	}
+	if job.Running() || job.Phase != state.AsyncReady || job.Digest != "abc123" || job.Bytes != 4096 {
+		t.Fatalf("unexpected settled job: %+v", job)
+	}
+	gen3 := job.Begin("png")
+	job.Cancel()
+	if job.Running() || job.Phase != state.AsyncIdle || job.Succeed(gen3, "late", 12, "late") {
+		t.Fatalf("expected cancelled gen3 rejected and idle, got %+v", job)
+	}
+}

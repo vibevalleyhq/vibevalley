@@ -23,29 +23,29 @@ func renderNotesMorePopover(p design.Palette, s *shell.Shell, st *Page, activeEn
 			design.Text(blkGroup, design.RoleCaption, p)
 			myui.Row().Style(style.Gap(5), style.Wrap(true), style.Align(style.Center)).Children(func() {
 				design.ActionButton(locales.NotesCover(), design.ButtonSecondary, p).Label("notes-menu-cover").OnClick(func() {
-					st.mu.Lock()
-					nextCover := !st.CoverPickerOpen
-					st.CoverPickerOpen, st.MoreMenuOpen = nextCover, false
-					st.mu.Unlock()
+					nextCover := !st.coverPickerSig.Peek()
 					st.moreMenuSig.Set(false)
 					st.coverPickerSig.Set(nextCover)
 				})
 				design.ActionButton(locales.NotesSlashBlock(), design.ButtonSecondary, p).Label("notes-menu-slash").OnClick(func() {
 					st.mu.Lock()
-					st.SlashMenuOpen, st.MoreMenuOpen = !st.SlashMenuOpen, false
+					st.SlashMenuOpen = !st.SlashMenuOpen
 					st.mu.Unlock()
+					st.moreMenuSig.Set(false)
 					st.bump(s)
 				})
 				design.ActionButton(locales.NotesUnfurlUrl(), design.ButtonSecondary, p).Label("notes-menu-unfurl").OnClick(func() {
 					st.mu.Lock()
-					st.UnfurlOpen, st.MoreMenuOpen = !st.UnfurlOpen, false
+					st.UnfurlOpen = !st.UnfurlOpen
 					st.mu.Unlock()
+					st.moreMenuSig.Set(false)
 					st.bump(s)
 				})
 				design.ActionButton(locales.NotesImportAsset(), design.ButtonSecondary, p).Label("notes-menu-asset").OnClick(func() {
 					st.mu.Lock()
-					st.AssetPanelOpen, st.MoreMenuOpen = !st.AssetPanelOpen, false
+					st.AssetPanelOpen = !st.AssetPanelOpen
 					st.mu.Unlock()
+					st.moreMenuSig.Set(false)
 					st.bump(s)
 				})
 			})
@@ -56,15 +56,14 @@ func renderNotesMorePopover(p design.Palette, s *shell.Shell, st *Page, activeEn
 			myui.Row().Style(style.Gap(5), style.Wrap(true), style.Align(style.Center)).Children(func() {
 				design.ActionButton(locales.NotesHistory(), design.ButtonSecondary, p).Label("notes-menu-history").OnClick(func() { st.loadHistoryRPC(s, activeEntry.ID) })
 				design.ActionButton(locales.NotesHistoryUndoAiOrigin(), design.ButtonSecondary, p).Label("notes-menu-undo-origin").OnClick(func() {
-					st.mu.Lock()
-					st.MoreMenuOpen = false
-					st.mu.Unlock()
+					st.moreMenuSig.Set(false)
 					st.undoOriginRPC(s, activeEntry.ID)
 				})
 				design.ActionButton(locales.NotesMarkdownComments(), design.ButtonSecondary, p).Label("notes-menu-markdown").OnClick(func() {
 					st.mu.Lock()
-					st.ActiveTab, st.MoreMenuOpen = notesTabMarkdown, false
+					st.ActiveTab = notesTabMarkdown
 					st.mu.Unlock()
+					st.moreMenuSig.Set(false)
 					st.bump(s)
 				})
 			})
@@ -77,14 +76,16 @@ func renderNotesMorePopover(p design.Palette, s *shell.Shell, st *Page, activeEn
 				design.ActionButton(locales.NotesDirectoryFiles(), design.ButtonSecondary, p).Label("notes-menu-files").OnClick(func() { st.listNoteFilesRPC(s, activeEntry.ID) })
 				design.ActionButton(locales.NotesChart(), design.ButtonGhost, p).Label("notes-tab-chart").OnClick(func() {
 					st.mu.Lock()
-					st.ActiveTab, st.MoreMenuOpen = notesTabChart, false
+					st.ActiveTab = notesTabChart
 					st.mu.Unlock()
+					st.moreMenuSig.Set(false)
 					st.bump(s)
 				})
 				design.ActionButton("Motion", design.ButtonGhost, p).Label("notes-tab-motion").OnClick(func() {
 					st.mu.Lock()
-					st.ActiveTab, st.MoreMenuOpen = notesTabMotion, false
+					st.ActiveTab = notesTabMotion
 					st.mu.Unlock()
+					st.moreMenuSig.Set(false)
 					st.bump(s)
 				})
 				design.ActionButton("Present", design.ButtonGhost, p).Label("notes-menu-present").OnClick(func() {
@@ -92,8 +93,8 @@ func renderNotesMorePopover(p design.Palette, s *shell.Shell, st *Page, activeEn
 					ux := st.uxLocked()
 					ux.PresentMode = !ux.PresentMode
 					ux.PresentSlideIdx = 0
-					st.MoreMenuOpen = false
 					st.mu.Unlock()
+					st.moreMenuSig.Set(false)
 					st.bump(s)
 				})
 			})

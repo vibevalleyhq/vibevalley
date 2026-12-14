@@ -35,7 +35,7 @@ func renderProjectsSidebar(
 		ScrollState:      s.ScrollState("projects:sidebar"),
 		ActiveSessionSig: pg.domains.ActiveSession,
 		MenuOpenSig:      pg.domains.SessionMenuOpen,
-		MountOpenSig:     pg.mountOpenSig,
+		MountOpenSig:     pg.MountOpenSig,
 		MountPathSig:     pg.MountPathInput,
 		ProjectNameSig:   pg.NewProjectNameInput,
 		FallbackActiveSession: func() string {
@@ -57,7 +57,7 @@ func renderProjectsSidebar(
 			return bizworkspace.SidebarHeaderState{
 				RepoCount:     len(pg.Repos),
 				AnyExpanded:   anyExpanded,
-				MountFormOpen: pg.MountFormOpen,
+				MountFormOpen: pg.MountOpenSig != nil && pg.MountOpenSig.Peek(),
 				MountError:    pg.MountError,
 			}
 		},
@@ -174,21 +174,26 @@ func renderProjectsSidebar(
 			pg.createLogicalProject(s, name)
 		},
 		OnToggleMountForm: func() {
+			next := pg.MountOpenSig == nil || !pg.MountOpenSig.Peek()
 			pg.mu.Lock()
-			pg.MountFormOpen = !pg.MountFormOpen
 			pg.MountError = ""
 			pg.mu.Unlock()
+			if pg.MountOpenSig != nil {
+				pg.MountOpenSig.Set(next)
+			}
 			pg.bumpDomains(s, DomainNav)
 		},
 		OnMountOpenChange: func(open bool) {
 			pg.mu.Lock()
-			changed := pg.MountFormOpen != open || (!open && pg.MountError != "")
-			pg.MountFormOpen = open
+			hadErr := !open && pg.MountError != ""
 			if !open {
 				pg.MountError = ""
 			}
 			pg.mu.Unlock()
-			if changed {
+			if pg.MountOpenSig != nil && pg.MountOpenSig.Peek() != open {
+				pg.MountOpenSig.Set(open)
+			}
+			if hadErr {
 				pg.bumpDomains(s, DomainNav)
 			}
 		},
@@ -202,9 +207,11 @@ func renderProjectsSidebar(
 		},
 		OnCancelMount: func() {
 			pg.mu.Lock()
-			pg.MountFormOpen = false
 			pg.MountError = ""
 			pg.mu.Unlock()
+			if pg.MountOpenSig != nil {
+				pg.MountOpenSig.Set(false)
+			}
 			pg.bumpDomains(s, DomainNav)
 		},
 		OnConfirmMount: func(rawPath string) {

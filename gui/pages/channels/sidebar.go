@@ -48,7 +48,7 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 				design.Text(locales.ChannelsChannels(), design.RoleHeading, p, style.SingleLine(true))
 				myui.Row().Style(style.Align(style.Center), style.Gap(5)).Children(func() {
 					myui.Dynamic(func() {
-						s.TrackRev()
+						pg.track(s)
 						snap := pg.snapshotChannelView(s)
 						unreadTotal := snap.Collab.ChannelSummary.UnreadTotal
 						if unreadTotal == 0 {
@@ -66,21 +66,12 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 						s.Navigate(string(shell.RouteSessions))
 					})
 					design.IconButton("add", locales.ChannelsNewChannel(), false, p).Label("channel-new-toggle").OnClick(func() {
-						pg.extraMu.Lock()
-						ex.createOpen = !ex.createOpen
-						pg.extraMu.Unlock()
-						s.Bump()
+						ex.createOpenSig.Set(!ex.createOpenSig.Peek())
 					})
 				})
 			})
 
-			myui.Show(func() bool {
-				s.TrackRev()
-				pg.extraMu.Lock()
-				v := ex.createOpen
-				pg.extraMu.Unlock()
-				return v
-			}, func() {
+			myui.Show(ex.createOpenSig.Get, func() {
 				myui.Column().Label("channel-create-form").Style(
 					style.Padding(8, 12, 8, 12),
 					style.Gap(6),
@@ -99,10 +90,7 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 							_ = pg.CreateChannel(s, ex.createName.Get(), ex.createDesc.Get(), "")
 						})
 						design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).OnClick(func() {
-							pg.extraMu.Lock()
-							ex.createOpen = false
-							pg.extraMu.Unlock()
-							s.Bump()
+							ex.createOpenSig.Set(false)
 						})
 					})
 				})
@@ -134,7 +122,7 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 				})
 
 				myui.Dynamic(func() {
-					s.TrackRev()
+					pg.track(s)
 					pg.mu.Lock()
 					chFilter := pg.ChannelFilter
 					pg.mu.Unlock()
@@ -149,7 +137,7 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 						pg.mu.Lock()
 						pg.ChannelFilter = next
 						pg.mu.Unlock()
-						s.Bump()
+						pg.bump(s)
 					}, p)
 				})
 			})
@@ -157,7 +145,7 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 			// Scrollable channel & local teammates list
 			design.ScrollContainer(p, func() {
 				myui.Dynamic(func() {
-					s.TrackRev()
+					pg.track(s)
 					snap := pg.snapshotChannelView(s)
 					channels := snap.Channels
 					summary := snap.Collab.ChannelSummary

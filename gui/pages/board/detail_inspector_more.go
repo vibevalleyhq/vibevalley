@@ -395,8 +395,7 @@ func (pg *Page) UpdateIssueDeliverable(s *shell.Shell, id protocol.IssueId, next
 		Id:      string(id),
 		Deliver: &d,
 	})
-	pg.ensureExtra().bumpModalMeta(s)
-	s.Bump()
+	pg.ensureExtra().bumpAll(s)
 	return err
 }
 
@@ -410,8 +409,7 @@ func (pg *Page) UpdateIssueRepo(s *shell.Shell, id protocol.IssueId, repo string
 		Id:   string(id),
 		Repo: &r,
 	})
-	pg.ensureExtra().bumpModalMeta(s)
-	s.Bump()
+	pg.ensureExtra().bumpAll(s)
 	return err
 }
 

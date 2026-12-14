@@ -59,6 +59,29 @@ func TrackSeqSig(sig *myui.Signal[int64]) {
 	}
 }
 
+// TrackLocal reads one or more page-local revision signals so a Dynamic or Memo scope subscribes
+// without relying on coarse Shell.Rev invalidations.
+func TrackLocal(sigs ...*myui.Signal[uint64]) {
+	for _, sig := range sigs {
+		if sig != nil {
+			_ = sig.Get()
+		}
+	}
+}
+
+// BumpLocal increments only the supplied page-scoped domain revision signals on the UI thread
+// and invalidates the host frame without bumping Shell.Rev or Shell.ChromeRev.
+func (s *Shell) BumpLocal(sigs ...*myui.Signal[uint64]) {
+	for _, sig := range sigs {
+		if sig != nil {
+			sig.Set(sig.Peek() + 1)
+		}
+	}
+	if s != nil && s.Host != nil {
+		s.Host.Invalidate()
+	}
+}
+
 // TrackSlices reads Rev, ChromeRev, and the slice sequence signals selected by mask so a Dynamic block subscribes to updates.
 func (s *Shell) TrackSlices(mask protocol.SliceMask) {
 	if s == nil {

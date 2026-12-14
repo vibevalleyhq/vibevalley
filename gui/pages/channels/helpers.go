@@ -31,10 +31,10 @@ func bumpChannelUI(s *shell.Shell, ex *channelComposerExtra) {
 	if ex != nil {
 		bumpIntSignal(ex.hoverRev)
 		bumpIntSignal(ex.timelineRev)
+		s.BumpLocal(ex.pageRev)
+		return
 	}
-	if s != nil {
-		s.Bump()
-	}
+	s.BumpLocal()
 }
 
 func isChannelZh(s *shell.Shell) bool {

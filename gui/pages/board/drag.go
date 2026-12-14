@@ -29,9 +29,7 @@ func (pg *Page) BeginIssueDrag(s *shell.Shell, issueID protocol.IssueId, from pr
 		HoverStatus: from,
 	}
 	pg.mu.Unlock()
-	if s != nil {
-		s.Bump()
-	}
+	pg.ensureExtra().bumpAll(s)
 }
 
 // HoverIssueDrag transitions an active drag into DragDropTarget over targetStatus.
@@ -44,9 +42,7 @@ func (pg *Page) HoverIssueDrag(s *shell.Shell, targetStatus protocol.IssueStatus
 	pg.Drag.Phase = DragDropTarget
 	pg.Drag.HoverStatus = targetStatus
 	pg.mu.Unlock()
-	if s != nil {
-		s.Bump()
-	}
+	pg.ensureExtra().bumpChrome(s)
 }
 
 // CancelIssueDrag resets the Kanban drag FSM back to DragIdle without emitting an RPC.
@@ -54,9 +50,7 @@ func (pg *Page) CancelIssueDrag(s *shell.Shell) {
 	pg.mu.Lock()
 	pg.Drag = BoardDragState{Phase: DragIdle}
 	pg.mu.Unlock()
-	if s != nil {
-		s.Bump()
-	}
+	pg.ensureExtra().bumpChrome(s)
 }
 
 // DropIssueDrag completes an active drag onto targetStatus, resets the FSM to DragIdle,
@@ -67,18 +61,14 @@ func (pg *Page) DropIssueDrag(s *shell.Shell, targetStatus protocol.IssueStatus)
 	pg.Drag = BoardDragState{Phase: DragIdle}
 	pg.mu.Unlock()
 	if drag.Phase == DragIdle || drag.IssueID == "" {
-		if s != nil {
-			s.Bump()
-		}
+		pg.ensureExtra().bumpChrome(s)
 		return
 	}
 	if drag.FromStatus != targetStatus {
 		pg.MoveIssueStatus(s, drag.IssueID, targetStatus)
 		return
 	}
-	if s != nil {
-		s.Bump()
-	}
+	pg.ensureExtra().bumpChrome(s)
 }
 
 // MoveOrPlaceIssue dispatches an optimistic cross-lane status move (with optional slot
@@ -100,9 +90,7 @@ func (pg *Page) setBoardPointerDragging(s *shell.Shell, id protocol.IssueId, act
 		pg.Drag = BoardDragState{Phase: DragIdle}
 	}
 	pg.mu.Unlock()
-	if s != nil {
-		s.Bump()
-	}
+	pg.ensureExtra().bumpAll(s)
 }
 
 func (pg *Page) setBoardPointerHoverLane(s *shell.Shell, lane protocol.IssueStatus, over bool) {
@@ -123,8 +111,8 @@ func (pg *Page) setBoardPointerHoverLane(s *shell.Shell, lane protocol.IssueStat
 		}
 	}
 	pg.mu.Unlock()
-	if changed && s != nil {
-		s.Bump()
+	if changed {
+		pg.ensureExtra().bumpChrome(s)
 	}
 }
 
@@ -145,8 +133,8 @@ func (pg *Page) setBoardPointerHoverCard(s *shell.Shell, lane protocol.IssueStat
 		}
 	}
 	pg.mu.Unlock()
-	if changed && s != nil {
-		s.Bump()
+	if changed {
+		pg.ensureExtra().bumpChrome(s)
 	}
 }
 
@@ -156,9 +144,7 @@ func (pg *Page) clearBoardPointerDrag(s *shell.Shell) {
 		pg.Drag = BoardDragState{Phase: DragIdle}
 	}
 	pg.mu.Unlock()
-	if s != nil {
-		s.Bump()
-	}
+	pg.ensureExtra().bumpChrome(s)
 }
 
 // #052 / #053 / #064: Project pending optimistic moves, edits, and soft-deletes onto the
@@ -328,7 +314,6 @@ func (pg *Page) moveIssueOptimistic(s *shell.Shell, id protocol.IssueId, from, t
 	}
 	pg.extraMu.Unlock()
 	ex.bumpChrome(s)
-	s.Bump()
 
 	var op string
 	var req any
@@ -354,7 +339,6 @@ func (pg *Page) moveIssueOptimistic(s *shell.Shell, id protocol.IssueId, from, t
 			pg.extraMu.Unlock()
 			s.NotifyError(uxText(s, "移动工单冲突，已恢复原列", "Move conflict — restored card"), err)
 			ex.bumpChrome(s)
-			s.Bump()
 		}
 	}
 	if s.Host == nil || s.Host.MainWindow() == nil {
@@ -427,7 +411,7 @@ func (pg *Page) deleteBoardIssueWithUndo(s *shell.Shell, id protocol.IssueId) er
 	pg.extraMu.Unlock()
 	if err != nil {
 		s.NotifyError(uxText(s, "删除工单失败", "Failed to delete issue"), err)
-		s.Bump()
+		ex.bumpAll(s)
 		return err
 	}
 	if undoID > 0 && snapCopy != nil {
@@ -437,7 +421,7 @@ func (pg *Page) deleteBoardIssueWithUndo(s *shell.Shell, id protocol.IssueId) er
 			func() { pg.undoBoardEntryByID(s, undoID) },
 		)
 	}
-	s.Bump()
+	ex.bumpAll(s)
 	return nil
 }
 
@@ -500,8 +484,7 @@ func (pg *Page) undoBoardEntryByID(s *shell.Shell, entryID int64) bool {
 			}
 			_ = pg.CreateBoardIssueWithContext(s, entry.Snapshot.Title, entry.Snapshot.Description, repo, entry.FromStatus, entry.Snapshot.Priority)
 		}
-		ex.bumpChrome(s)
-		s.Bump()
+		ex.bumpAll(s)
 		return true
 	}
 	return false
@@ -557,7 +540,7 @@ func (pg *Page) updateBoardIssueOptimistic(s *shell.Shell, id protocol.IssueId, 
 		s.NotifyError(uxText(s, "保存工单修改失败", "Failed to save issue update"), err)
 	}
 	ex.bumpModalMeta(s)
-	s.Bump()
+	ex.bumpChrome(s)
 	return err
 }
 
