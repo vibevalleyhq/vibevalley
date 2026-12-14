@@ -2,6 +2,7 @@ package render
 
 import (
 	"math"
+	"slices"
 	"sync"
 
 	myui "github.com/egoist/mygo/ui"
@@ -26,17 +27,22 @@ func Fragment(dst vec4, pos vec2) vec4 {
 }`)
 })
 
-func (r *Renderer) drawInstances(p *myui.Painter) {
+func (r *Renderer) drawInstances(p *myui.Painter, order []uint32) {
 	sh := faceShader()
 	in := &r.instances
 	in.Stride = 16
+	// Path fallbacks split large scenes into runs. Preallocate a run,
+	// letting longer batches grow without introducing extra draws.
+	n := min(len(order), 1024)
+	in.Rects = slices.Grow(in.Rects, n)
+	in.Data = slices.Grow(in.Data, n*in.Stride)
 	flush := func() {
 		if len(in.Rects) > 0 {
 			sh.DrawInstances(p, *in, shader.Options{})
 			in.Rects, in.Data = in.Rects[:0], in.Data[:0]
 		}
 	}
-	for i := range r.queue {
+	for _, i := range order {
 		f := &r.queue[i]
 		box, edges, ok := f.planes(p.Scale())
 		if !ok {

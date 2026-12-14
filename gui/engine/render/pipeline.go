@@ -25,12 +25,12 @@ const (
 )
 
 type projectedFace struct {
-	Layer  RenderLayer
 	Depth  float32
 	TieY   float32
-	Count  uint8
 	Pts    [4]math3d.Vec2
 	Color  style.Color
+	Layer  RenderLayer
+	Count  uint8
 	Stroke bool
 }
 
@@ -39,6 +39,7 @@ type projectedFace struct {
 // Scratch buffers are reused across frames to keep GC pressure near zero.
 type Renderer struct {
 	queue     []projectedFace
+	order     []uint32
 	lights    []PointLight
 	path      myui.Path
 	instances shader.Instances
@@ -49,7 +50,6 @@ type Renderer struct {
 // NewRenderer creates a reusable 3D Low-Poly renderer.
 func NewRenderer() *Renderer {
 	return &Renderer{
-		queue:  make([]projectedFace, 0, 2048),
 		lights: make([]PointLight, 0, 16),
 	}
 }
@@ -163,6 +163,7 @@ func (r *Renderer) Submit(
 
 	viewDir := cam.ViewDirection()
 	faces := m.Faces
+	r.queue = slices.Grow(r.queue, len(faces))
 
 	for i := range faces {
 		f := &faces[i]
@@ -346,7 +347,25 @@ func (r *Renderer) Flush(p *myui.Painter) {
 	if p == nil || len(r.queue) == 0 {
 		return
 	}
-	slices.SortFunc(r.queue, func(a, b projectedFace) int {
+	order := r.sortedFaces()
+	if p.Accelerated() {
+		r.drawInstances(p, order)
+		return
+	}
+	for _, i := range order {
+		r.drawPath(p, &r.queue[i])
+	}
+}
+
+// Move indices during the depth sort, keeping projected vertices in place.
+func (r *Renderer) sortedFaces() []uint32 {
+	n := len(r.queue)
+	r.order = slices.Grow(r.order[:0], n)[:n]
+	for i := range r.order {
+		r.order[i] = uint32(i)
+	}
+	slices.SortFunc(r.order, func(i, j uint32) int {
+		a, b := &r.queue[i], &r.queue[j]
 		if a.Layer != b.Layer {
 			if a.Layer < b.Layer {
 				return -1
@@ -367,14 +386,7 @@ func (r *Renderer) Flush(p *myui.Painter) {
 		}
 		return 0
 	})
-
-	if p.Accelerated() {
-		r.drawInstances(p)
-		return
-	}
-	for i := range r.queue {
-		r.drawPath(p, &r.queue[i])
-	}
+	return r.order
 }
 
 func (r *Renderer) drawPath(p *myui.Painter, f *projectedFace) {
