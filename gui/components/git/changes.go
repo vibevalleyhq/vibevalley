@@ -18,6 +18,7 @@ type ChangesPaneProps struct {
 	Zh                 bool
 	CommitMsg          *myui.Signal[string]
 	ListWidth          *myui.Signal[float32]
+	ListScroll         *myui.ScrollState
 	Changes            []ChangeItem
 	CommitsCount       int
 	DiffMode           widgets.DiffMode
@@ -348,8 +349,8 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 						).
 						Children(func() {
 							renderCommitStrip()
-							design.ScrollContainer(p, func() {
-								myui.Column().Style(style.Padding(8, 10, 12, 10), style.Gap(10), style.Width(style.Percent(100))).Children(func() {
+							listScroll := design.ScrollContainer(p, func() {
+								myui.Column().Style(style.Padding(6, 8, 12, 8), style.Gap(10), style.Width(style.Percent(100))).Children(func() {
 									untrackedTitle := "Untracked"
 									if props.Zh {
 										untrackedTitle = "未跟踪"
@@ -358,7 +359,11 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 									renderChangeSection("unstaged", locales.ProjectsUnstaged(), unstagedList)
 									renderChangeSection("untracked", untrackedTitle, untrackedList)
 								})
-							}).Style(style.Grow(1), style.MinHeight(0))
+							})
+							if props.ListScroll != nil {
+								listScroll.TrackScroll(props.ListScroll)
+							}
+							listScroll.Style(style.Grow(1), style.MinHeight(0))
 						})
 				},
 				RenderMain: func() {
@@ -376,13 +381,26 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 							if activeChange == nil {
 								return
 							}
+							lines := widgets.ComputeLineDiff(props.DiffOldText, props.DiffNewText)
+							added, removed := activeChange.Added, activeChange.Removed
+							if added == 0 && removed == 0 {
+								for _, l := range lines {
+									switch l.Kind {
+									case widgets.DiffAdded:
+										added++
+									case widgets.DiffRemoved:
+										removed++
+									}
+								}
+							}
 							myui.Row().
+								Label("projects-changes-diff-header").
 								Style(
-									style.Height(36),
+									style.Height(32),
 									style.Width(style.Percent(100)),
 									style.NoShrink(true),
-									style.PaddingX(12),
-									style.Gap(8),
+									style.Padding(0, 6, 0, 6),
+									style.Gap(5),
 									style.Align(style.Center),
 									style.Justify(style.SpaceBetween),
 									style.Background(p.Side),
@@ -390,8 +408,24 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 									style.BorderColor(p.Line),
 								).
 								Children(func() {
-									design.FileIcon(activeChange.Path, false, false, 13, p)
+									design.FileIcon(activeChange.Path, false, false, 12, p)
 									design.Text(activeChange.Path, design.RoleCode, p, style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Overflow(style.Clip))
+									if added > 0 {
+										myui.Textf("+%d", added).Style(
+											design.FontMono(),
+											style.FontSize(11),
+											style.TextColor(p.OkInk),
+											style.NoWrap(true),
+										)
+									}
+									if removed > 0 {
+										myui.Textf("−%d", removed).Style(
+											design.FontMono(),
+											style.FontSize(11),
+											style.TextColor(p.Berry),
+											style.NoWrap(true),
+										)
+									}
 									modeID := "unified"
 									if props.DiffMode == widgets.DiffSplit {
 										modeID = "split"
@@ -411,17 +445,14 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 									}, p)
 								})
 
-							design.ScrollContainer(p, func() {
-								myui.Box().Style(style.Padding(10, 12, 12, 12), style.Width(style.Percent(100))).Children(func() {
-									lines := widgets.ComputeLineDiff(props.DiffOldText, props.DiffNewText)
-									widgets.DiffView(p, widgets.DiffViewOptions{
-										Title:        activeChange.Path,
-										Mode:         props.DiffMode,
-										Lines:        lines,
-										ContextLines: 3,
-									}).Label("projects-diff-view")
-								})
-							}).Style(style.Grow(1), style.MinHeight(0))
+							widgets.DiffView(p, widgets.DiffViewOptions{
+								Title:        activeChange.Path,
+								StateKey:     fmt.Sprintf("changes-diff:%s:%t", activeChange.Path, activeChange.Staged),
+								Mode:         props.DiffMode,
+								Lines:        lines,
+								ContextLines: 3,
+								Flush:        true,
+							}).Label("projects-diff-view")
 						})
 				},
 			})

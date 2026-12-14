@@ -175,3 +175,69 @@ func TestChangesPaneStageDiscardCommitAndDiffMode(t *testing.T) {
 		t.Fatalf("unexpected static effects: %v", s)
 	}
 }
+
+func TestChangesPanePreservesListScrollOnFileClickAndFlushDiffGeometry(t *testing.T) {
+	commitMsg := myui.NewSignal("")
+	listScroll := myui.NewScrollState()
+	items := make([]bizgit.ChangeItem, 28)
+	for i := range items {
+		name := "file_" + string(rune('a'+(i%26))) + "_" + string(rune('0'+(i/10))) + string(rune('0'+(i%10))) + ".go"
+		items[i] = bizgit.ChangeItem{
+			Path:   "pkg/motion/" + name,
+			Status: "M",
+			Added:  i + 1,
+		}
+	}
+	selected := myui.NewSignal(items[0].Path)
+
+	tester := myui.NewTester(func() {
+		myui.Dynamic(func() {
+			sel := selected.Get()
+			bizgit.ChangesPane(design.LightPalette, bizgit.ChangesPaneProps{
+				CommitMsg:        commitMsg,
+				ListScroll:       listScroll,
+				Changes:          items,
+				SelectedDiffPath: sel,
+				DiffOldText:      "package motion\n",
+				DiffNewText:      "package motion\n\nfunc Demo() {}\n",
+				OnSelectFile: func(it bizgit.ChangeItem) {
+					selected.Set(it.Path)
+				},
+			})
+		})
+	}, 780, 420)
+	defer tester.Close()
+	tester.Frame()
+
+	hb, ok := tester.Find("projects-changes-diff-header")
+	if !ok {
+		t.Fatalf("expected projects-changes-diff-header")
+	}
+	db, ok := tester.Find("projects-diff-view")
+	if !ok {
+		t.Fatalf("expected projects-diff-view")
+	}
+	if db.X != hb.X || db.W != hb.W || db.Y != hb.Y+hb.H {
+		t.Fatalf("expected flush diff view directly under header without outer padding: header=%+v diff=%+v", hb, db)
+	}
+
+	listScroll.ScrollTo(0, 260)
+	tester.Frame()
+	scrolledY := listScroll.Y()
+	if scrolledY < 180 {
+		t.Fatalf("expected changes list to scroll down before click, got Y=%v", scrolledY)
+	}
+
+	targetBase := items[16].Path[len("pkg/motion/"):]
+	if err := tester.Click("diff-file-" + targetBase); err != nil {
+		t.Fatalf("click %s: %v", targetBase, err)
+	}
+	tester.Frame()
+
+	if selected.Peek() != items[16].Path {
+		t.Fatalf("expected selected file %q, got %q", items[16].Path, selected.Peek())
+	}
+	if afterY := listScroll.Y(); afterY != scrolledY {
+		t.Fatalf("expected changes file list scroll Y=%v to stay stable on click, got %v", scrolledY, afterY)
+	}
+}

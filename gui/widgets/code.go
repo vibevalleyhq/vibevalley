@@ -66,6 +66,8 @@ func PlainCodeLines(code string, fg style.Color) []CodeLine {
 
 // CodeBlockOptions configures the CodeBlock widget.
 type CodeBlockOptions struct {
+	Title           string
+	FilePath        string
 	Language        string
 	Code            string
 	StateKey        string
@@ -73,8 +75,11 @@ type CodeBlockOptions struct {
 	Highlight       LineHighlighter
 	ShowLineNumbers bool
 	StartLine       int
+	FocusLine       int
 	FoldLines       int
 	Wrap            bool
+	Flush           bool
+	CopyTooltip     string
 	ScrollY         float32
 	ViewportHeight  float32
 	OnCopy          func(code string)
@@ -135,6 +140,20 @@ func codeEditorTheme(p design.Palette, bg style.Color) *editor.Theme {
 	}
 }
 
+func resolveEditorLanguage(filePath, langLabel string) *editor.Language {
+	if filePath != "" {
+		if lang := editor.LanguageFor(filePath); lang != nil {
+			return lang
+		}
+	}
+	if langLabel != "" {
+		if lang := editor.LanguageNamed(langLabel); lang != nil {
+			return lang
+		}
+	}
+	return nil
+}
+
 // CodeBlock renders a syntax-highlighted read-only code block backed by MyGo's native ui/editor.View:
 // hairline header with `lang · N lines`, wrap toggle, copy button with feedback,
 // 12pt/18pt mono body, and collapsible fold for long blocks.
@@ -142,32 +161,63 @@ func CodeBlock(p design.Palette, opts CodeBlockOptions) myui.Element {
 	rawCode := codeBlockSourceText(opts)
 	totalLines := countSourceLines(rawCode)
 	langLabel := strings.TrimSpace(opts.Language)
-	headerText := fmt.Sprintf("%d lines", totalLines)
+	linesText := fmt.Sprintf("%d lines", totalLines)
 	if totalLines == 1 {
-		headerText = "1 line"
+		linesText = "1 line"
 	}
-	if langLabel != "" {
-		headerText = langLabel + " · " + headerText
+	headerText := linesText
+	switch {
+	case opts.Title != "" && langLabel != "":
+		headerText = opts.Title + " · " + langLabel + " · " + linesText
+	case opts.Title != "":
+		headerText = opts.Title + " · " + linesText
+	case langLabel != "":
+		headerText = langLabel + " · " + linesText
+	}
+	if opts.FocusLine > 0 {
+		headerText += fmt.Sprintf(" · L%d", opts.FocusLine)
 	}
 
-	canFold := opts.FoldLines > 0 && totalLines > opts.FoldLines
-	folded, wrapped, edState := persistentCodeBlockState(opts, canFold)
+	canFold := !opts.Flush && opts.FoldLines > 0 && totalLines > opts.FoldLines
+	uiState := persistentCodeBlockState(opts, canFold)
+	folded, wrapped, edState := uiState.folded, uiState.wrapped, uiState.edState
 	copied := myui.NewSignal(false)
+	copyTip := opts.CopyTooltip
+	if copyTip == "" {
+		copyTip = "Copy code"
+	}
 
-	return myui.Column().Style(
+	outerAttrs := []style.Attr{
 		style.Width(style.Percent(100)),
 		style.Background(p.CodeBg),
-		style.BorderWidth(1),
-		style.BorderColor(p.Line),
-		style.Radius(design.DefaultRadii.LG),
 		style.Overflow(style.Clip),
-	).Children(func() {
+	}
+	headerBg := p.CodeBg
+	headerPad := style.Padding(5, 8, 4, 10)
+	if opts.Flush {
+		outerAttrs = append(outerAttrs,
+			style.Grow(1),
+			style.MinHeight(0),
+			style.Height(style.Percent(100)),
+		)
+		headerBg = p.Side
+		headerPad = style.Padding(4, 6, 4, 8)
+	} else {
+		outerAttrs = append(outerAttrs,
+			style.BorderWidth(1),
+			style.BorderColor(p.Line),
+			style.Radius(design.DefaultRadii.LG),
+		)
+	}
+
+	return myui.Column().Style(outerAttrs...).Children(func() {
 		myui.Row().Style(
 			style.Width(style.Percent(100)),
-			style.Padding(5, 8, 4, 10),
+			style.NoShrink(true),
+			headerPad,
 			style.Gap(6),
 			style.Align(style.Center),
-			style.Background(p.CodeBg),
+			style.Background(headerBg),
 			style.BorderWidth(0, 0, 1, 0),
 			style.BorderColor(p.Line),
 		).Children(func() {
@@ -179,6 +229,7 @@ func CodeBlock(p design.Palette, opts CodeBlockOptions) myui.Element {
 				style.FontWeight(design.FontWeightRegular),
 				style.TextColor(p.Muted),
 				style.SingleLine(true),
+				style.Overflow(style.Clip),
 			)
 			myui.ButtonBase().
 				Label("code-wrap").
@@ -211,7 +262,7 @@ func CodeBlock(p design.Palette, opts CodeBlockOptions) myui.Element {
 				})
 			myui.ButtonBase().
 				Label("Copy code").
-				Tooltip("Copy code").
+				Tooltip(copyTip).
 				Style(
 					style.Width(22),
 					style.Height(20),
@@ -258,16 +309,24 @@ func CodeBlock(p design.Palette, opts CodeBlockOptions) myui.Element {
 				displayCode = sliceFirstNLines(rawCode, opts.FoldLines)
 				visibleCount = opts.FoldLines
 			}
-			buf := editor.NewBuffer(displayCode)
-			if langLabel != "" {
-				if lang := editor.LanguageNamed(langLabel); lang != nil {
-					buf.SetLanguage(lang)
+			resolvedLang := resolveEditorLanguage(opts.FilePath, langLabel)
+			buf := uiState.buf
+			if buf == nil || uiState.bufCode != displayCode {
+				buf = editor.NewBuffer(displayCode)
+				if resolvedLang != nil {
+					buf.SetLanguage(resolvedLang)
 				}
+				uiState.buf = buf
+				uiState.bufCode = displayCode
+				uiState.bufLang = resolvedLang
+			} else if uiState.bufLang != resolvedLang {
+				buf.SetLanguage(resolvedLang)
+				uiState.bufLang = resolvedLang
 			}
 
 			viewportH := opts.ViewportHeight
-			useInternalScroll := (viewportH > 0) || (opts.ScrollY == 0 && visibleCount > 53)
-			if useInternalScroll && viewportH <= 0 {
+			useInternalScroll := opts.Flush || (viewportH > 0) || (opts.ScrollY == 0 && visibleCount > 53)
+			if useInternalScroll && !opts.Flush && viewportH <= 0 {
 				viewportH = defaultCodeViewportH
 			}
 
@@ -284,6 +343,16 @@ func CodeBlock(p design.Palette, opts CodeBlockOptions) myui.Element {
 			edState.FitContent = !useInternalScroll
 			edState.Theme = codeEditorTheme(p, p.CodeBg)
 			edState.Label = "code-block"
+			if opts.FocusLine > 0 && opts.FocusLine <= visibleCount {
+				lineIdx := opts.FocusLine - 1
+				edState.LineBackgrounds = []editor.LineBackground{{
+					First: lineIdx,
+					Last:  lineIdx,
+					Color: p.WarnSoft,
+				}}
+			} else {
+				edState.LineBackgrounds = nil
+			}
 			if opts.ShowLineNumbers {
 				edState.LineNumbers = editor.LineNumbersOn
 			} else {
@@ -291,14 +360,26 @@ func CodeBlock(p design.Palette, opts CodeBlockOptions) myui.Element {
 			}
 			if opts.ScrollY > 0 {
 				edState.SetScrollY(float64(opts.ScrollY))
+			} else if opts.FocusLine > 0 && uiState.appliedFocus != opts.FocusLine {
+				uiState.appliedFocus = opts.FocusLine
+				edState.SetScrollY(float64(max(0, opts.FocusLine-8)) * 18)
 			}
 
 			viewAttrs := []style.Attr{
 				style.Width(style.Percent(100)),
-				style.Padding(6, 8, 6, 8),
 			}
-			if useInternalScroll {
-				viewAttrs = append(viewAttrs, style.Height(viewportH))
+			if opts.Flush {
+				viewAttrs = append(viewAttrs,
+					style.Grow(1),
+					style.MinHeight(0),
+					style.Height(style.Percent(100)),
+					style.Padding(4, 0, 4, 0),
+				)
+			} else {
+				viewAttrs = append(viewAttrs, style.Padding(6, 8, 6, 8))
+				if useInternalScroll {
+					viewAttrs = append(viewAttrs, style.Height(viewportH))
+				}
 			}
 			editor.View(edState).Style(viewAttrs...)
 		})
@@ -368,9 +449,11 @@ const (
 // DiffViewOptions configures the DiffView widget.
 type DiffViewOptions struct {
 	Title          string
+	StateKey       string
 	Mode           DiffMode
 	Lines          []DiffLine
 	ContextLines   int // >0 collapses long unchanged runs to ±ContextLines around edits
+	Flush          bool
 	ScrollY        float32
 	ViewportHeight float32
 	OnCopy         func(text string)
@@ -456,15 +539,26 @@ func DiffView(p design.Palette, opts DiffViewOptions) myui.Element {
 			removed++
 		}
 	}
-	return myui.Column().Style(
+	outerAttrs := []style.Attr{
 		style.Width(style.Percent(100)),
 		style.Background(p.Page),
-		style.BorderWidth(1),
-		style.BorderColor(p.Line),
-		style.Radius(design.DefaultRadii.MD),
 		style.Overflow(style.Clip),
-	).Children(func() {
-		if opts.Title != "" || added > 0 || removed > 0 {
+	}
+	if opts.Flush {
+		outerAttrs = append(outerAttrs,
+			style.Grow(1),
+			style.MinHeight(0),
+			style.Height(style.Percent(100)),
+		)
+	} else {
+		outerAttrs = append(outerAttrs,
+			style.BorderWidth(1),
+			style.BorderColor(p.Line),
+			style.Radius(design.DefaultRadii.MD),
+		)
+	}
+	return myui.Column().Style(outerAttrs...).Children(func() {
+		if !opts.Flush && (opts.Title != "" || added > 0 || removed > 0) {
 			myui.Row().Style(
 				style.Width(style.Percent(100)),
 				style.Height(28),
@@ -526,21 +620,19 @@ func DiffView(p design.Palette, opts DiffViewOptions) myui.Element {
 			layout = editor.DiffSplit
 		}
 		viewportH := opts.ViewportHeight
-		fitContent := viewportH <= 0 && len(lines) <= 40
-		if !fitContent && viewportH <= 0 {
+		fitContent := !opts.Flush && viewportH <= 0 && len(lines) <= 40
+		if !opts.Flush && !fitContent && viewportH <= 0 {
 			viewportH = defaultCodeViewportH
 		}
 
-		diffState := &editor.DiffState{
-			Layout:          layout,
-			Indicators:      editor.DiffClassic,
-			ExpandUnchanged: opts.ContextLines <= 0,
-			FitContent:      fitContent,
-			Font:            editor.Font{Family: design.DefaultTypography.Mono, Size: 12},
-			LineHeight:      1.5,
-			Theme:           codeEditorTheme(p, p.Page),
-		}
-		diffState.SetPatch(diffLinesToFilePatch(opts.Title, lines))
+		diffState := persistentDiffViewState(opts, lines)
+		diffState.Layout = layout
+		diffState.Indicators = editor.DiffClassic
+		diffState.ExpandUnchanged = opts.ContextLines <= 0
+		diffState.FitContent = fitContent
+		diffState.Font = editor.Font{Family: design.DefaultTypography.Mono, Size: 12}
+		diffState.LineHeight = 1.5
+		diffState.Theme = codeEditorTheme(p, p.Page)
 		if opts.ScrollY > 0 {
 			diffState.SetScrollY(float64(opts.ScrollY))
 		}
@@ -548,7 +640,13 @@ func DiffView(p design.Palette, opts DiffViewOptions) myui.Element {
 		diffAttrs := []style.Attr{
 			style.Width(style.Percent(100)),
 		}
-		if !fitContent {
+		if opts.Flush {
+			diffAttrs = append(diffAttrs,
+				style.Grow(1),
+				style.MinHeight(0),
+				style.Height(style.Percent(100)),
+			)
+		} else if !fitContent {
 			diffAttrs = append(diffAttrs, style.Height(viewportH))
 		}
 		editor.DiffView(diffState).Style(diffAttrs...)

@@ -440,7 +440,7 @@ func (pg *Page) openFileInPrimarySource(s *shell.Shell, repo *RepoEntry, relPath
 	}
 	pg.markProjectsPersistDirtyLocked()
 	pg.mu.Unlock()
-	pg.markFileFocusHighlight(s, displayPath, focusLine)
+	pg.setFileFocusTarget(displayPath, focusLine)
 	pg.ensureRightPaneWideForSplit(680)
 	if pg.FilesTreeVisible != nil {
 		pg.FilesTreeVisible.Set(true)

@@ -10,16 +10,32 @@ import (
 )
 
 type codeBlockUIState struct {
-	folded  *myui.Signal[bool]
-	wrapped *myui.Signal[bool]
-	edState *editor.State
+	folded       *myui.Signal[bool]
+	wrapped      *myui.Signal[bool]
+	edState      *editor.State
+	buf          *editor.Buffer
+	bufCode      string
+	bufLang      *editor.Language
+	appliedFocus int
 }
 
-const codeBlockStateCacheCap = 256
+type diffViewUIState struct {
+	diffState *editor.DiffState
+	patchHash uint64
+	patchLen  int
+	context   int
+}
+
+const (
+	codeBlockStateCacheCap = 256
+	diffViewStateCacheCap  = 128
+)
 
 var (
 	codeBlockStateMu    sync.Mutex
-	codeBlockStateCache = cache.NewLRU[uint64, codeBlockUIState](codeBlockStateCacheCap)
+	codeBlockStateCache = cache.NewLRU[uint64, *codeBlockUIState](codeBlockStateCacheCap)
+	diffViewStateMu     sync.Mutex
+	diffViewStateCache  = cache.NewLRU[uint64, *diffViewUIState](diffViewStateCacheCap)
 )
 
 func hashCodeBlockOptions(opts CodeBlockOptions) uint64 {
@@ -44,19 +60,72 @@ func hashCodeBlockOptions(opts CodeBlockOptions) uint64 {
 	return h.Sum64()
 }
 
-func persistentCodeBlockState(opts CodeBlockOptions, defaultFold bool) (folded, wrapped *myui.Signal[bool], edState *editor.State) {
+func persistentCodeBlockState(opts CodeBlockOptions, defaultFold bool) *codeBlockUIState {
 	key := hashCodeBlockOptions(opts)
 
 	codeBlockStateMu.Lock()
 	defer codeBlockStateMu.Unlock()
-	if st, ok := codeBlockStateCache.Get(key); ok {
-		return st.folded, st.wrapped, st.edState
+	if st, ok := codeBlockStateCache.Get(key); ok && st != nil {
+		return st
 	}
-	st := codeBlockUIState{
+	st := &codeBlockUIState{
 		folded:  myui.NewSignal(defaultFold),
 		wrapped: myui.NewSignal(opts.Wrap),
 		edState: &editor.State{},
 	}
 	codeBlockStateCache.Insert(key, st)
-	return st.folded, st.wrapped, st.edState
+	return st
+}
+
+func hashDiffLines(title string, lines []DiffLine) (uint64, int) {
+	var h maphash.Hash
+	h.SetSeed(codeHashSeedB)
+	_, _ = h.WriteString(title)
+	_ = h.WriteByte(0)
+	totalLen := len(lines)
+	for _, l := range lines {
+		_ = h.WriteByte(byte(l.Kind))
+		_, _ = h.WriteString(l.Text)
+		_ = h.WriteByte('\n')
+		totalLen += len(l.Text)
+	}
+	return h.Sum64(), totalLen
+}
+
+func persistentDiffViewState(opts DiffViewOptions, lines []DiffLine) *editor.DiffState {
+	patchHash, patchLen := hashDiffLines(opts.Title, lines)
+	var kh maphash.Hash
+	kh.SetSeed(codeHashSeedA)
+	if opts.StateKey != "" {
+		_, _ = kh.WriteString(opts.StateKey)
+	} else {
+		_, _ = kh.WriteString(opts.Title)
+		_ = kh.WriteByte(0)
+		var b [8]byte
+		for i := range 8 {
+			b[i] = byte(patchHash >> (i * 8))
+		}
+		_, _ = kh.Write(b[:])
+	}
+	key := kh.Sum64()
+
+	diffViewStateMu.Lock()
+	st, ok := diffViewStateCache.Get(key)
+	if !ok || st == nil {
+		st = &diffViewUIState{diffState: &editor.DiffState{}}
+		diffViewStateCache.Insert(key, st)
+	}
+	needPatch := st.patchHash != patchHash || st.patchLen != patchLen || st.context != opts.ContextLines
+	if needPatch {
+		st.patchHash = patchHash
+		st.patchLen = patchLen
+		st.context = opts.ContextLines
+	}
+	ds := st.diffState
+	diffViewStateMu.Unlock()
+
+	if needPatch {
+		ds.SetPatch(diffLinesToFilePatch(opts.Title, lines))
+	}
+	return ds
 }

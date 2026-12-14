@@ -284,7 +284,7 @@ func renderProjectTerminalPane(
 		})
 }
 
-func renderProjectSourcePane(p design.Palette, _ *shell.Shell, filePath, content, lang, errMsg string) {
+func renderProjectSourcePane(p design.Palette, _ *shell.Shell, filePath, content, lang, errMsg string, focusLine int) {
 	if filePath == "" {
 		myui.Column().
 			Label("projects-source-pane").
@@ -300,44 +300,49 @@ func renderProjectSourcePane(p design.Palette, _ *shell.Shell, filePath, content
 	}
 	myui.Column().
 		Label("projects-source-pane").
-		Style(style.Grow(1), style.MinHeight(0), style.Padding(12), style.Gap(8), style.Background(p.Page)).
+		Style(
+			style.Grow(1),
+			style.MinWidth(0),
+			style.MinHeight(0),
+			style.Width(style.Percent(100)),
+			style.Height(style.Percent(100)),
+			style.Background(p.Page),
+		).
 		Children(func() {
-			myui.Row().
-				Style(
-					style.Height(32),
-					style.PaddingX(10),
-					style.Align(style.Center),
-					style.Justify(style.SpaceBetween),
-					style.Radius(7),
-					style.Background(p.Side),
-					style.BorderWidth(1),
-					style.BorderColor(p.Line),
-					style.NoShrink(true),
-				).
-				Children(func() {
-					myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-						design.Icon("file", 13.5, p.Muted)
-						design.Text(filePath, design.RoleCode, p)
-						design.Tag(lang, design.TagToneNeutral, p)
-					})
-					design.IconButton("copy", locales.ProjectsCopySource(), false, p).OnClick(func() {
-						platform.ClipboardWrite(content)
-					})
-				})
 			if errMsg != "" {
-				design.Text(errMsg, design.RoleCode, p, style.TextColor(p.Berry))
+				myui.Row().
+					Style(
+						style.Height(28),
+						style.Width(style.Percent(100)),
+						style.Padding(0, 6, 0, 8),
+						style.Gap(6),
+						style.Align(style.Center),
+						style.Background(p.Side),
+						style.BorderWidth(0, 0, 1, 0),
+						style.BorderColor(p.Line),
+						style.NoShrink(true),
+					).
+					Children(func() {
+						design.FileIcon(filePath, false, false, 12, p)
+						design.Text(filePath, design.RoleCode, p, style.SingleLine(true))
+					})
+				design.Text(errMsg, design.RoleCode, p, style.TextColor(p.Berry), style.Padding(10, 12, 10, 12))
 				return
 			}
-			design.ScrollContainer(p, func() {
-				widgets.CodeBlock(p, widgets.CodeBlockOptions{
-					Language:        lang,
-					Code:            content,
-					Highlight:       widgets.ShikiHighlight,
-					ShowLineNumbers: true,
-					OnCopy: func(code string) {
-						platform.ClipboardWrite(code)
-					},
-				})
-			}).Style(style.Grow(1), style.MinHeight(0))
+			widgets.CodeBlock(p, widgets.CodeBlockOptions{
+				Title:           filePath,
+				FilePath:        filePath,
+				Language:        lang,
+				Code:            content,
+				StateKey:        "projects:source:" + filePath,
+				Highlight:       widgets.ShikiHighlight,
+				ShowLineNumbers: true,
+				FocusLine:       focusLine,
+				Flush:           true,
+				CopyTooltip:     locales.ProjectsCopySource(),
+				OnCopy: func(code string) {
+					platform.ClipboardWrite(code)
+				},
+			})
 		})
 }
