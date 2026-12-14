@@ -150,7 +150,7 @@ func (pg *Page) renderToolbar(s *shell.Shell, p design.Palette, q *inboxQueue, l
 			} else {
 				call = design.ActionButtonWithIcon("call", locales.InboxStartCall(), design.ButtonSecondary, p)
 			}
-			call.Label("Start Call").OnClick(func() { s.Voice.StartCall("voice-inbox"); pg.bumpLocalAndBadge(s) })
+			call.Label("Start Call").OnClick(func() { s.StartVoiceCall("inbox"); pg.bumpLocalAndBadge(s) })
 		}
 	}).Style(style.Height(56))
 	if layout == stacked {
@@ -261,6 +261,7 @@ func (src inboxSources) channel(item protocol.InboxItem) string {
 
 func (pg *Page) renderVoiceCallStatusBar(s *shell.Shell, p design.Palette, inbox *protocol.InboxSlice) {
 	voiceSnap := s.Voice.Snapshot()
+	isEn := s.LocaleCode() == "en"
 	live := voiceSnap.Active || inbox.Call == protocol.CallStateLive
 	dotColor := p.Idle
 	statusLabel := locales.InboxVoiceCallStandby()
@@ -275,16 +276,27 @@ func (pg *Page) renderVoiceCallStatusBar(s *shell.Shell, p design.Palette, inbox
 		} else {
 			statusLabel = locales.InboxLiveVoiceCall()
 		}
-	} else if inbox.Call == protocol.CallStateConnecting {
+	} else if inbox.Call == protocol.CallStateConnecting || voiceSnap.State == protocol.CallStateConnecting {
 		dotColor = p.Wheat
 		bg = p.WarnSoft
 		border = p.Wheat.Alpha(0.4)
 		statusLabel = locales.InboxVoiceCallConnecting()
-	} else if inbox.Call == protocol.CallStateError {
+	} else if inbox.Call == protocol.CallStateError || voiceSnap.State == protocol.CallStateError {
 		dotColor = p.Berry
 		bg = p.BadSoft
 		border = p.Berry.Alpha(0.35)
 		statusLabel = locales.InboxVoiceCallError()
+	}
+
+	phaseSummary := ""
+	if live || inbox.Call == protocol.CallStateConnecting {
+		phaseSummary = shell.VoiceTurnPhaseSummary(voiceSnap, isEn)
+	}
+	subtitle := strings.TrimSpace(voiceSnap.Said)
+	if voiceSnap.TurnPhase == "user_speaking" && strings.TrimSpace(voiceSnap.Heard) != "" {
+		subtitle = strings.TrimSpace(voiceSnap.Heard)
+	} else if subtitle == "" {
+		subtitle = strings.TrimSpace(voiceSnap.Heard)
 	}
 
 	myui.Row().
@@ -305,11 +317,16 @@ func (pg *Page) renderVoiceCallStatusBar(s *shell.Shell, p design.Palette, inbox
 				design.StatusDot(8, dotColor)
 				design.Icon("call", 14, p.Ink)
 				design.Ellipsis(statusLabel, design.RoleBody, p, style.MinWidth(0))
-				if inbox.CallReason != "" {
-					design.Ellipsis(inbox.CallReason, design.RoleMuted, p, style.MinWidth(0))
+				if phaseSummary != "" {
+					design.Tag(phaseSummary, design.TagToneInfo, p)
 				}
 				if voiceSnap.Muted {
 					design.Tag(locales.InboxMuted(), design.TagToneWait, p)
+				}
+				if inbox.CallReason != "" {
+					design.Ellipsis(inbox.CallReason, design.RoleMuted, p, style.MinWidth(0))
+				} else if subtitle != "" {
+					design.Ellipsis(subtitle, design.RoleMuted, p, style.MinWidth(0))
 				}
 			})
 			myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
@@ -321,16 +338,16 @@ func (pg *Page) renderVoiceCallStatusBar(s *shell.Shell, p design.Palette, inbox
 						muteTestLabel = "Unmute"
 					}
 					design.ActionButton(muteDisplay, design.ButtonSecondary, p).Label(muteTestLabel).OnClick(func() {
-						s.Voice.SetMuted(!voiceSnap.Muted)
+						s.SetVoiceMuted(!voiceSnap.Muted)
 						pg.bumpLocalAndBadge(s)
 					})
 					design.ActionButton(locales.InboxEndCall(), design.ButtonDanger, p).Label("End Call").OnClick(func() {
-						s.Voice.StopCall()
+						s.StopVoiceCall("inbox hangup")
 						pg.bumpLocalAndBadge(s)
 					})
 				} else {
 					design.ActionButtonWithIcon("call", locales.InboxStartCall(), design.ButtonPrimary, p).
-						Label("Start Call").OnClick(func() { s.Voice.StartCall("voice-inbox"); pg.bumpLocalAndBadge(s) })
+						Label("Start Call").OnClick(func() { s.StartVoiceCall("inbox"); pg.bumpLocalAndBadge(s) })
 				}
 			})
 		})

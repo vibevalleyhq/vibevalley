@@ -30,8 +30,8 @@ flowchart LR
   Engine -->|"HTTPS/443 SSRF + Container Guard"| CAS["SHA-256 CAS Storage"]
   TSX["project.tsx (vv:motion + kit)"] -->|"moejs + World3D Metal"| Video["pkg/motion (4K Preview / VideoToolbox MP4)"]
   Video --> CAS
-  PCM["pkg/voiceio (16kHz Full-Duplex)"] <-->|"Single WS"| MOSS["MOSS Live (Sans-IO Session + Client Delegation)"]
-  MOSS -->|"7 VoiceFastTools / Async Brief"| Work["Orchestration + NotePresence"]
+  PCM["pkg/voiceio (16kHz Full-Duplex)"] <-->|"Single WS"| MOSS["MOSS-Live-1.1 (Sans-IO + Client Delegation)"]
+  MOSS -->|"Fast Tools / input_image / Vivian Action"| Work["Vivian + Browser/Computer Use"]
 ```
 
 ## 模型和不变量
@@ -44,7 +44,7 @@ flowchart LR
   - 预览直接将 JS 帧解码到 Go 结构。向前播放时，后台线程用独立运行时预热素材，通常每 45 ms 探测未来 3 个时间点，纯绘制片段改为每 150 ms 探测一次，发现图片或视频即恢复。拖动和静态缩略图只请求当前帧。静态图层按 ID 与像素尺寸复用。重复平移的复杂纯色曲线按设备像素密度缓存，与静态图层共享项目内 48 张、RGBA8 合计 256 MiB 的上限。
   - Canvas2D 用着色器绘制短凸多边形、单层多边形裁切和大面积半透明短折线，减少动态路径挤满遮罩图集后的 CPU 绘制。复杂路径、虚线及多子节点裁切保留原有覆盖规则。离屏录制的独立线段按圆头矩形绘制。
 - **动效组件复用**：项目源码只导入本项目文件与内嵌模块。跨项目组件经 `vv:motion/kit` 发布，直接使用公开的 `vv:motion` API。`Ruby` 在透明画布投影宝石切面，按场景时间计算朝向。`sides` 控制台面边数（5 至 16），`color` 取 `#RRGGBB`，`speed` 单位为度/秒，设为 0 后可用 `angle` 单独编排转动。SVG 路径按每帧的起止比例裁剪，原始路径缓存保持只读，供 `WriteOn` 描边和 `LineChart` 折线共用。
-- **MOSS Live 双通道与互斥租约**：进 `Live` 后开双工采集与 100 毫秒切片播放；打断回传 `played_audio_ms` 并立墓碑防重播，闪断最多重连 3 次（`1008` 不重试，5 分钟无声挂断）。查状态、列建单、发消息、读笔记、停会话走 7 把同步 `VoiceFastTools`；重推理经客户端委托帧委托主助手（单段 `≤ 2,000` 字），白板导引复用 `NotePresence`。音频租约互斥，单测离线可跑。
+- **MOSS-Live-1.1 双脑通话与互斥租约**：基于 `moss-live-1.1`（`change_voice` 默认音色暖暖、双工采集与 48kHz 100ms 切片播放、`playback.chunk.completed` 字幕对齐）；打断回传 `played_audio_ms` 并立墓碑防重播，挂断发 `session.close` 等 `session.closed` 停计费，55 分钟空闲无感换线，闪断最多重连 3 次（`1008` 不重试）。读窗口上下文、截屏注入 `input_image`、切前台应用、急停与工单摘要走同步快工具；浏览器与全桌面多步操控经客户端委托帧交由独立 Vivian 动作会话执行并投影 `InboxSlice.VoiceCall`。音频租约互斥，单测离线可跑。
 
 ## 为什么这样
 

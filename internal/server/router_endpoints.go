@@ -435,6 +435,13 @@ func (r *Router) registerEndpoints() {
 	bindInOutErr(r, protocol.EndpointAttachmentCreate, r.d.media.AttachmentCreate)
 	bindInOutErr(r, protocol.EndpointAttachmentImportPath, r.d.media.AttachmentImportPath)
 	bindOutErr(r, protocol.EndpointVoiceMossVerify, r.d.voice.VerifyMoss)
+	bindInOutErr(r, protocol.EndpointVoiceCallStart, r.d.voice.StartCall)
+	bindInOutErr(r, protocol.EndpointVoiceCallStop, r.d.voice.StopCall)
+	bindInOutErr(r, protocol.EndpointVoiceCallMute, r.d.voice.MuteCall)
+	bindInOutErr(r, protocol.EndpointVoiceCallSay, r.d.voice.SayCall)
+	bindOut(r, protocol.EndpointVoiceCallState, func(_ context.Context) protocol.VoiceCallStatus {
+		return r.d.voice.CallStatus()
+	})
 
 	// ── Notes & Entity Links ─────────────────────────────────────────────────
 	bindInOutErr(r, protocol.EndpointNoteList, r.d.note.List)

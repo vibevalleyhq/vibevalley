@@ -15,6 +15,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/env"
 	domainmedia "vibevalley.dev/vibevalley/internal/media"
+	mediavoice "vibevalley.dev/vibevalley/internal/media/voice"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
@@ -166,6 +167,11 @@ func (a *App) Close(ctx context.Context) error {
 		if a.router != nil && a.router.d.media != nil {
 			a.router.d.media.Close()
 		}
+		if a.router != nil && a.router.d.voice != nil {
+			if st, _ := a.router.d.voice.State(); st != protocol.CallStateIdle {
+				_ = a.router.d.voice.Stop(ctx, "server shutdown")
+			}
+		}
 		if a.plugins != nil {
 			a.plugins.Close()
 		}
@@ -263,6 +269,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		Version:          cfg.Version,
 		Clock:            clock,
 		EnvDeepSeekKey:   cfg.DeepSeekAPIKey.Expose(),
+		EnvMossKey:       cfg.MossAPIKey.Expose(),
 		EnvGitHubToken:   ghTok,
 		StorageBackendID: string(backend.Kind()),
 	})
@@ -353,11 +360,17 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	if voicePort == nil && cfg.FakeMode {
 		voicePort = servertest.NewFakeVoicePort()
 	}
+	var mossAccountFn func() (string, string, string, bool)
+	if !cfg.FakeMode {
+		mossAccountFn = providerSvc.EffectiveMossLiveAccount
+	}
 	voiceSvc := svcvoice.New(svcvoice.Deps{
-		Readiness:  func() map[protocol.Feature]protocol.Readiness { return settingSvc.Get().Readiness },
-		Port:       voicePort,
-		NextSeq:    store.NextSeq,
-		SyncSlices: store.SyncSlices,
+		Readiness:   func() map[protocol.Feature]protocol.Readiness { return settingSvc.Get().Readiness },
+		MossAccount: mossAccountFn,
+		Clock:       clock,
+		Port:        voicePort,
+		NextSeq:     store.NextSeq,
+		SyncSlices:  store.SyncSlices,
 	})
 
 	noteSvc := svcnote.Open(ctx, svcnote.Deps{
@@ -445,9 +458,15 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	}
 	computerEng := overrides.Computer
 	if computerEng == nil {
+		// Full-desktop scope by default (AllowedApps empty), protected by KillSwitch, TCC preflight,
+		// SecureEventInput password fuse, voice barge-in hold gate, and physical HID mouse/Esc yield.
 		computerEng = computer.NewEngine(computer.Options{
 			Policy: computer.Policy{
-				RequirePermissions: true,
+				RequirePermissions:   true,
+				YieldOnPhysicalInput: true,
+				BeforeActionGate: func(gateCtx context.Context, _ string) error {
+					return mediavoice.WaitForSpeechHoldClear(gateCtx)
+				},
 			},
 		})
 	}
@@ -578,6 +597,36 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	projector := newProjector(store, svcs)
 	stateFeed.BindFlusher(projector.Flush)
 	orch := StartOrchestration(store, svcs, projector, cfg.TickCrons)
+	if overrides.VoicePort == nil && !cfg.FakeMode {
+		if _, hostErr := mediavoice.InstalledAudioHost(); hostErr != nil {
+			mediavoice.InstallAudioHost(mediavoice.NewEngineAudioHost(nil))
+		}
+		prodVoicePort := newMossLivePort(mossLivePortDeps{
+			Tasks:           tasks,
+			WorkRoot:        cfg.WorkRoot,
+			Setting:         settingSvc,
+			Provider:        providerSvc,
+			Voice:           voiceSvc,
+			Issue:           issueSvc,
+			Agent:           agentSvc,
+			RuntimeBridge:   rtBridge,
+			FakeRuntime:     fakeRT,
+			Browser:         browserEng,
+			Computer:        computerEng,
+			ComputerTracker: computerTracker,
+			ExecuteFastTool: orch.ExecuteTool,
+		})
+		voiceSvc.SetPort(prodVoicePort)
+		pol := computerEng.Policy()
+		prevYield := pol.OnPhysicalYield
+		pol.OnPhysicalYield = func(reason string) {
+			if prevYield != nil {
+				prevYield(reason)
+			}
+			prodVoicePort.OnPhysicalYield(reason)
+		}
+		computerEng.SetPolicy(pol)
+	}
 	projector.Flush(ctx, protocol.SliceMaskAll)
 
 	bootMS := time.Since(bootStarted).Milliseconds()

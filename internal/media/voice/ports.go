@@ -28,17 +28,25 @@ const (
 	LiveVoiceOutboundContextUpdate
 	LiveVoiceOutboundToolAnswer
 	LiveVoiceOutboundDelegation
+	LiveVoiceOutboundSpeech
+	LiveVoiceOutboundImageContext
+	LiveVoiceOutboundImagePrompt
+	LiveVoiceOutboundScenario
 )
 
 // LiveVoiceOutbound is an outbound message queued by the server onto an active MOSS Live call.
 type LiveVoiceOutbound struct {
-	Kind       LiveVoiceOutboundKind
-	EventID    string
-	Content    string
-	CallID     string
-	Output     string
-	IsError    bool
-	Delegation *moss.OutboundFrame
+	Kind           LiveVoiceOutboundKind
+	EventID        string
+	ItemID         string
+	Content        string
+	CallID         string
+	Output         string
+	IsError        bool
+	Interrupt      bool
+	ImageDataURLs  []string
+	ScenarioPreset moss.ScenarioPreset
+	Delegation     *moss.OutboundFrame
 }
 
 // LiveVoiceLine is the per-call MOSS realtime line handle consumed by the voice pipeline.

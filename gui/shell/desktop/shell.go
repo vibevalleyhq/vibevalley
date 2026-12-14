@@ -439,6 +439,9 @@ func (s *Shell) BumpSlice(mask protocol.SliceMask) {
 	if s == nil {
 		return
 	}
+	if mask == protocol.SliceMaskEmpty || mask.Contains(protocol.SliceKindInbox) {
+		s.SyncVoiceFromInbox()
+	}
 	if s.Store != nil {
 		s.Store.AdvanceSlice(mask)
 	}

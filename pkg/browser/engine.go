@@ -94,6 +94,17 @@ func (e *Engine) Policy() Policy {
 	return e.opts.Policy
 }
 
+// IsOpen reports whether an active CDP browser session is already attached (without launching Chromium).
+func (e *Engine) IsOpen() bool {
+	if e == nil {
+		return false
+	}
+	e.mu.Lock()
+	open := e.conn != nil && e.sessionID != ""
+	e.mu.Unlock()
+	return open
+}
+
 func (e *Engine) currentSnapshotIDLocked() string {
 	return fmt.Sprintf("s%d", e.epoch)
 }

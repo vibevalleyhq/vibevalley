@@ -29,6 +29,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/client/vdp"
 	"vibevalley.dev/vibevalley/internal/env"
+	mediavoice "vibevalley.dev/vibevalley/internal/media/voice"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
@@ -409,6 +410,9 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 	if opts.HomeDir == "" {
 		opts.HomeDir = env.Home()
 	}
+	if _, hostErr := mediavoice.InstalledAudioHost(); hostErr != nil {
+		mediavoice.InstallAudioHost(mediavoice.NewEngineAudioHost(nil))
+	}
 
 	host := platform.NewHost()
 	var sh *shell.Shell
@@ -416,6 +420,9 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 	b.SetOnWakeSlice(func(mask protocol.SliceMask) {
 		if sh == nil {
 			return
+		}
+		if mask == protocol.SliceMaskEmpty || mask.Contains(protocol.SliceKindInbox) {
+			sh.SyncVoiceFromInbox()
 		}
 		if needsIslandSync(mask) {
 			sh.SyncIsland()

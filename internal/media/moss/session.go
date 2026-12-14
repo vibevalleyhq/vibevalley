@@ -10,7 +10,9 @@ import (
 
 const (
 	// SETUP_TIMEOUT is how long session setup may take before the caller gives up.
-	SETUP_TIMEOUT      = 20 * time.Second
+	SETUP_TIMEOUT = 20 * time.Second
+	// CloseDrainTimeout is the MOSS-Live-1.1 5-second window to wait for session.closed after session.close.
+	CloseDrainTimeout  = 5 * time.Second
 	rememberedCapacity = 512
 )
 
@@ -39,11 +41,10 @@ func newBaseSetup(ep endpoint) Setup {
 func CallSetup(model LiveModel) Setup {
 	s := newBaseSetup(newEndpoint(model))
 	outRate := uint32(48_000)
-	inRate := uint32(16_000)
 	pb := playbackModeClient
 	s.media = mediaConfig{
 		OutputAudio: &outputAudio{Format: outputFormatPCM16, SampleRate: &outRate},
-		InputAudio:  &inputAudio{Format: inputFormatPCM16, SampleRate: &inRate},
+		InputAudio:  &inputAudio{Format: inputFormatPCM16},
 		Playback:    &pb,
 	}
 	return s
@@ -55,10 +56,9 @@ func DictationSetup(model LiveModel) Setup {
 	s := newBaseSetup(newEndpoint(model))
 	emptyTools := []toolSpec{}
 	s.session.tools = &emptyTools
-	inRate := uint32(16_000)
 	pb := playbackModeServer
 	s.media = mediaConfig{
-		InputAudio: &inputAudio{Format: inputFormatPCM16, SampleRate: &inRate},
+		InputAudio: &inputAudio{Format: inputFormatPCM16},
 		Playback:   &pb,
 	}
 	return s
@@ -80,10 +80,7 @@ func (s Setup) WithPersona(name, prompt string) Setup {
 	s = s.clone()
 	s.session.persona = personaPatch{
 		state: patchSet,
-		value: persona{
-			Name:   name,
-			Prompt: takeRunes(prompt, PersonaPromptChars),
-		},
+		value: persona{Name: name, Prompt: takeRunes(prompt, PersonaPromptChars)},
 	}
 	return s
 }
@@ -93,6 +90,40 @@ func (s Setup) WithInstructions(text string) Setup {
 	s = s.clone()
 	clipped := takeRunes(text, InstructionsChars)
 	s.session.instructions = &clipped
+	return s
+}
+
+// WithReplyLanguage sets session.reply_language (e.g. "zh", "en", or "auto"; rejects "zh-CN").
+func (s Setup) WithReplyLanguage(lang string) Setup {
+	s = s.clone()
+	v := strings.TrimSpace(lang)
+	s.session.replyLanguage = &v
+	return s
+}
+
+// WithScenario sets session.scenario preset ("eager", "normal", "cautious") and description.
+func (s Setup) WithScenario(preset ScenarioPreset, description string) Setup {
+	s = s.clone()
+	s.session.scenario = &ScenarioConfig{
+		Preset:      preset,
+		Description: takeRunes(description, ScenarioDescChars),
+	}
+	return s
+}
+
+// WithIdleStandby sets session.idle_timeout_s (5..60s, or 0 to disable) and optional wake_policy.
+func (s Setup) WithIdleStandby(timeoutSeconds uint32, policy *WakePolicy) Setup {
+	s = s.clone()
+	ts := timeoutSeconds
+	s.session.idleTimeoutS = &ts
+	if policy != nil {
+		wp := *policy
+		if wp.VADThreshold != nil {
+			th := *wp.VADThreshold
+			wp.VADThreshold = &th
+		}
+		s.session.wakePolicy = &wp
+	}
 	return s
 }
 
@@ -147,6 +178,15 @@ func (s Setup) WithVoice(voiceName string) Setup {
 	return s
 }
 
+// WithBaseURL overrides the realtime WebSocket base URL (defaults to moss.LiveURL).
+func (s Setup) WithBaseURL(rawURL string) Setup {
+	s = s.clone()
+	if trimmed := strings.TrimSpace(rawURL); trimmed != "" {
+		s.endpoint.baseURL = trimmed
+	}
+	return s
+}
+
 // WithUser sets the stable end-user identifier carried in the connection URL.
 func (s Setup) WithUser(user string) Setup {
 	s = s.clone()
@@ -175,7 +215,7 @@ func (s Setup) WithServerDelegation() Setup {
 	return s
 }
 
-// WithAudioProfile configures the media.configure audio profile (default or low).
+// WithAudioProfile configures the media.configure audio profile (standard or low).
 func (s Setup) WithAudioProfile(profile AudioProfile) Setup {
 	s = s.clone()
 	p := profile
@@ -183,23 +223,19 @@ func (s Setup) WithAudioProfile(profile AudioProfile) Setup {
 	return s
 }
 
-// WithVideoStream configures realtime video stream parameters in media.configure.
-func (s Setup) WithVideoStream(video VideoStreamConfig) Setup {
+// WithVideo configures MOSS-Live-1.1 realtime video parameters in media.configure.
+func (s Setup) WithVideo(video VideoConfig) Setup {
 	s = s.clone()
-	v := video
-	s.media.VideoStream = &v
+	v := video.Clone()
+	s.media.Video = &v
 	return s
 }
 
 // URL returns the WebSocket endpoint URL for this Setup.
-func (s Setup) URL() string {
-	return s.endpoint.url()
-}
+func (s Setup) URL() string { return s.endpoint.url() }
 
 // AttachSessionID returns the session_id configured for resume (empty for a fresh session).
-func (s Setup) AttachSessionID() string {
-	return s.attach.SessionID
-}
+func (s Setup) AttachSessionID() string { return s.attach.SessionID }
 
 type sessionPhase int
 
@@ -209,6 +245,7 @@ const (
 	phaseConfiguring
 	phaseNegotiating
 	phaseLive
+	phaseClosing
 	phaseClosed
 )
 
@@ -221,14 +258,18 @@ const (
 	EffectPlay
 	EffectFlush
 	EffectSpeechStarted
+	EffectInputCompleted
 	EffectResponseEnded
 	EffectToolCall
 	EffectToolCancelled
 	EffectDelegationEvent
 	EffectInputTranscript
 	EffectOutputTranscript
+	EffectPaused
+	EffectResumed
 	EffectWarning
 	EffectClosing
+	EffectClosed
 )
 
 // Effect is a side-effect instruction produced by Session for the caller to execute.
@@ -246,15 +287,17 @@ type Effect struct {
 	Audio  []byte
 	Length time.Duration
 
-	// EffectResponseEnded
-	RunID string
+	// EffectInputCompleted / EffectResponseEnded
+	RunID   string
+	Outcome string
 
 	// EffectToolCall
 	ToolCall *ToolCall
 
-	// EffectToolCancelled
-	CallID string
-	Reason *string
+	// EffectToolCancelled / EffectPaused / EffectResumed
+	CallID   string
+	Reason   *string
+	PausedMs uint64
 
 	// EffectDelegationEvent
 	DelegationEvent *InboundEvent
@@ -269,6 +312,9 @@ type Effect struct {
 	CodeOpt   *string
 	Message   string
 	Reconnect *bool
+
+	// EffectClosed
+	Usage *SessionUsage
 }
 
 // SessionErrorKind categorizes errors produced by Session.
@@ -333,9 +379,7 @@ func protocolErr(what string) *SessionError {
 	return &SessionError{Kind: SessionErrProtocol, Detail: what}
 }
 
-func idOK(id string) bool {
-	return len(id) > 0 && len(id) <= IDBytes
-}
+func idOK(id string) bool { return len(id) > 0 && len(id) <= IDBytes }
 
 type remembered struct {
 	order []string
@@ -343,9 +387,7 @@ type remembered struct {
 }
 
 func newRemembered() remembered {
-	return remembered{
-		set: make(map[string]struct{}),
-	}
+	return remembered{set: make(map[string]struct{})}
 }
 
 func (r *remembered) insert(key string) bool {
@@ -387,10 +429,7 @@ type playbackState struct {
 }
 
 func newPlaybackState() playbackState {
-	return playbackState{
-		ended: newRemembered(),
-		seen:  newRemembered(),
-	}
+	return playbackState{ended: newRemembered(), seen: newRemembered()}
 }
 
 func (p *playbackState) context(ctx audioContextData) error {
@@ -415,11 +454,7 @@ func (p *playbackState) enqueue(chunk chunkRef, length time.Duration) {
 	p.queuedEnd = start + length
 	cp := chunk
 	p.last = &cp
-	p.queue = append(p.queue, queuedChunk{
-		chunk: chunk,
-		start: start,
-		end:   p.queuedEnd,
-	})
+	p.queue = append(p.queue, queuedChunk{chunk: chunk, start: start, end: p.queuedEnd})
 }
 
 func (p *playbackState) drain(receipts bool) []LiveFrame {
@@ -429,10 +464,7 @@ func (p *playbackState) drain(receipts bool) []LiveFrame {
 		p.queue = p.queue[1:]
 		if receipts {
 			ch := done.chunk
-			out = append(out, LiveFrame{event: clientEvent{
-				action:      "playback.chunk.completed",
-				chunkPlayed: &ch,
-			}})
+			out = append(out, LiveFrame{event: clientEvent{action: "playback.chunk.completed", chunkPlayed: &ch}})
 		}
 	}
 	busy := func(run string) bool {
@@ -452,10 +484,7 @@ func (p *playbackState) drain(receipts bool) []LiveFrame {
 		p.ended.insert(turn.RunID)
 		if receipts {
 			t := turn
-			out = append(out, LiveFrame{event: clientEvent{
-				action:       "playback.completed",
-				playbackDone: &t,
-			}})
+			out = append(out, LiveFrame{event: clientEvent{action: "playback.completed", playbackDone: &t}})
 		}
 	}
 	p.finished = waiting
@@ -468,9 +497,7 @@ func (p *playbackState) cut(run string, receipts bool) []Effect {
 	for _, f := range drained {
 		out = append(out, Effect{Kind: EffectSend, Frame: f})
 	}
-	hits := func(r string) bool {
-		return run == "" || r == run
-	}
+	hits := func(r string) bool { return run == "" || r == run }
 	queued := false
 	for _, q := range p.queue {
 		if hits(q.chunk.RunID) {
@@ -517,11 +544,7 @@ func (p *playbackState) cut(run string, receipts bool) []Effect {
 			}
 			var heard time.Duration
 			if i == 0 && p.played > q.start {
-				heard = p.played - q.start
-				span := q.end - q.start
-				if heard > span {
-					heard = span
-				}
+				heard = min(p.played-q.start, q.end-q.start)
 			}
 			stopped = append(stopped, stoppedTurn{
 				turn:  turnRef{RunID: q.chunk.RunID, TurnID: q.chunk.TurnID},
@@ -537,10 +560,7 @@ func (p *playbackState) cut(run string, receipts bool) []Effect {
 		p.pending = nil
 		p.discardNext = true
 		if !hasStopped(pend.runID) {
-			stopped = append(stopped, stoppedTurn{
-				turn:  pend.turn(),
-				heard: 0,
-			})
+			stopped = append(stopped, stoppedTurn{turn: pend.turn(), heard: 0})
 		}
 	}
 
@@ -573,11 +593,7 @@ func (p *playbackState) cut(run string, receipts bool) []Effect {
 						runID         string
 						turnID        string
 						playedAudioMs uint64
-					}{
-						runID:         runID,
-						turnID:        turnID,
-						playedAudioMs: playedMs,
-					},
+					}{runID: runID, turnID: turnID, playedAudioMs: playedMs},
 				}},
 			})
 		}
@@ -643,17 +659,18 @@ func (c *callTracker) acknowledged(callID string) bool {
 }
 
 // Session is the Sans-IO MOSS Live call/audio state machine.
-// Feed it what the socket and the player report; execute the Effects it returns.
 type Session struct {
 	setup     Setup
 	phase     sessionPhase
 	sessionID string
 	resumed   bool
+	paused    bool
 	media     mediaConfiguredData
 	mic       bool
 	playback  playbackState
 	calls     callTracker
 	micBuf    []byte
+	usage     *SessionUsage
 }
 
 // NewSession validates setup against MOSS limits and returns the Session along with its
@@ -705,29 +722,25 @@ func (s *Session) Resume() Setup {
 }
 
 // URL returns the WebSocket URL for this Session.
-func (s *Session) URL() string {
-	return s.setup.endpoint.url()
-}
+func (s *Session) URL() string { return s.setup.endpoint.url() }
 
 // IsLive reports whether setup handshake completed and the session is live.
-func (s *Session) IsLive() bool {
-	return s.phase == phaseLive
-}
+func (s *Session) IsLive() bool { return s.phase == phaseLive }
+
+// IsPaused reports whether the session is currently in MOSS-Live-1.1 server-side standby.
+func (s *Session) IsPaused() bool { return s.paused }
 
 // SessionID returns the server-assigned session_id once attached, or empty string before attach.
-func (s *Session) SessionID() string {
-	return s.sessionID
-}
+func (s *Session) SessionID() string { return s.sessionID }
 
 // Resumed reports whether MOSS continued the session requested in attach.SessionID.
-func (s *Session) Resumed() bool {
-	return s.resumed
-}
+func (s *Session) Resumed() bool { return s.resumed }
 
-// VideoStreamNegotiated reports whether media.configured confirmed a realtime video stream.
-func (s *Session) VideoStreamNegotiated() bool {
-	return s.media.videoStream != nil
-}
+// Usage returns the final SessionUsage once session.closed arrives, or nil beforehand.
+func (s *Session) Usage() *SessionUsage { return s.usage }
+
+// VideoStreamNegotiated reports whether media.configured confirmed a realtime video stream codec.
+func (s *Session) VideoStreamNegotiated() bool { return s.media.hasNegotiatedVideoStream() }
 
 // OnText processes one inbound WebSocket JSON text frame and returns resulting Effects.
 func (s *Session) OnText(raw string) ([]Effect, error) {
@@ -771,8 +784,19 @@ func (s *Session) onEvent(ev serverEvent) ([]Effect, error) {
 		return nil, nil
 	}
 	var out []Effect
-	if ev.kind == serverEventClosing {
+	if ev.kind == serverEventClosed {
 		s.phase = phaseClosed
+		u := ev.closed.usage
+		s.usage = &u
+		sid := ev.closed.sessionID
+		if sid == "" {
+			sid = s.sessionID
+		}
+		out = append(out, Effect{Kind: EffectClosed, SessionID: sid, Usage: &u})
+		return out, nil
+	}
+	if ev.kind == serverEventClosing {
+		s.phase = phaseClosing
 		out = append(out, Effect{
 			Kind:      EffectClosing,
 			CodeOpt:   ev.closing.code,
@@ -780,6 +804,9 @@ func (s *Session) onEvent(ev serverEvent) ([]Effect, error) {
 			Reconnect: ev.closing.reconnect,
 		})
 		return out, nil
+	}
+	if s.phase == phaseClosing {
+		return nil, nil
 	}
 
 	switch s.phase {
@@ -822,7 +849,6 @@ func (s *Session) onEvent(ev serverEvent) ([]Effect, error) {
 		return out, nil
 	}
 
-	// Non-live phase fallbacks matching crates/media/src/moss/session.rs.
 	switch ev.kind {
 	case serverEventError:
 		return nil, &SessionError{
@@ -835,437 +861,4 @@ func (s *Session) onEvent(ev serverEvent) ([]Effect, error) {
 	default:
 		return out, nil
 	}
-}
-
-// OnBinary processes one downlink binary audio frame paired with the preceding response.audio.context.
-func (s *Session) OnBinary(audio []byte) ([]Effect, error) {
-	if s.phase != phaseLive {
-		return nil, protocolErr("audio arrived before setup finished")
-	}
-	if s.playback.discardNext {
-		s.playback.discardNext = false
-		return nil, nil
-	}
-	output := s.media.output()
-	if s.playback.pending == nil {
-		if output.Format == outputFormatMP3 && s.playback.last != nil {
-			cp := append([]byte(nil), audio...)
-			return []Effect{{Kind: EffectPlay, Audio: cp, Length: 0}}, nil
-		}
-		return nil, protocolErr("audio arrived without response.audio.context")
-	}
-	ctx := *s.playback.pending
-	s.playback.pending = nil
-
-	var length time.Duration
-	if ctx.durationMs != nil {
-		length = time.Duration(*ctx.durationMs) * time.Millisecond
-	} else if rate, isPCM := output.pcmRate(); isPCM {
-		if len(audio) == 0 || len(audio)%2 != 0 {
-			return nil, protocolErr("PCM audio is empty or splits a sample")
-		}
-		length = PCM16Duration(len(audio), rate)
-	} else {
-		return nil, protocolErr("compressed audio arrived without duration_ms")
-	}
-
-	s.playback.enqueue(ctx.chunk(), length)
-	cp := append([]byte(nil), audio...)
-	out := []Effect{{Kind: EffectPlay, Audio: cp, Length: length}}
-	if length == 0 {
-		for _, f := range s.receipts() {
-			out = append(out, Effect{Kind: EffectSend, Frame: f})
-		}
-	}
-	return out, nil
-}
-
-// OnPlayed advances the rendered playback position and returns any playback receipts now due.
-func (s *Session) OnPlayed(position time.Duration) []LiveFrame {
-	if position > s.playback.played {
-		s.playback.played = position
-	}
-	return s.receipts()
-}
-
-func (s *Session) uplink(audio []byte) ([]byte, bool) {
-	if s.phase != phaseLive {
-		return nil, false
-	}
-	if s.mic {
-		return encodeAudioFrame(audio), true
-	}
-	isOpus := s.media.inputAudio != nil && s.media.inputAudio.Format == inputFormatOpus
-	if isOpus {
-		return nil, false
-	}
-	return encodeSilentAudioFrame(len(audio)), true
-}
-
-// PushMic buffers captured 16 kHz mono PCM16 bytes and yields tagged 20 ms (640-byte payload) uplink frames.
-func (s *Session) PushMic(pcm []byte) [][]byte {
-	if s.phase != phaseLive {
-		return nil
-	}
-	if len(pcm) > 0 {
-		s.micBuf = append(s.micBuf, pcm...)
-	}
-	var frames [][]byte
-	for len(s.micBuf) >= uplinkFrameBytes {
-		chunk := s.micBuf[:uplinkFrameBytes]
-		if tagged, ok := s.uplink(chunk); ok {
-			frames = append(frames, tagged)
-		}
-		remaining := len(s.micBuf) - uplinkFrameBytes
-		copy(s.micBuf, s.micBuf[uplinkFrameBytes:])
-		s.micBuf = s.micBuf[:remaining]
-	}
-	return frames
-}
-
-// SetMic updates the microphone state and returns a mic_state frame when live and changed.
-func (s *Session) SetMic(enabled bool) (LiveFrame, bool) {
-	if s.phase != phaseLive || s.mic == enabled {
-		return LiveFrame{}, false
-	}
-	s.mic = enabled
-	return LiveFrame{event: clientEvent{action: "mic_state", micEnabled: enabled}}, true
-}
-
-// AppendInstructions encodes a validated session.instructions.append frame for hot context updates.
-func (s *Session) AppendInstructions(eventID, content string) (LiveFrame, error) {
-	if s.phase != phaseLive {
-		return LiveFrame{}, &SessionError{Kind: SessionErrNotLive}
-	}
-	evID := eventID
-	ce := clientEvent{
-		action: "session.instructions.append",
-		append: &appendPayload{
-			Content: content,
-			EventID: &evID,
-		},
-	}
-	if err := ce.check(); err != nil {
-		return LiveFrame{}, &SessionError{Kind: SessionErrLimit, Detail: err.Error(), Cause: err}
-	}
-	return LiveFrame{event: ce}, nil
-}
-
-// AppendCommentary encodes a validated session.commentary.append frame for the active session.
-func (s *Session) AppendCommentary(eventID, content string) (LiveFrame, error) {
-	if s.phase != phaseLive {
-		return LiveFrame{}, &SessionError{Kind: SessionErrNotLive}
-	}
-	evID := eventID
-	st := AppendStatusCompleted
-	ce := clientEvent{
-		action: "session.commentary.append",
-		append: &appendPayload{
-			Content: content,
-			EventID: &evID,
-			Status:  &st,
-		},
-	}
-	if err := ce.check(); err != nil {
-		return LiveFrame{}, &SessionError{Kind: SessionErrLimit, Detail: err.Error(), Cause: err}
-	}
-	return LiveFrame{event: ce}, nil
-}
-
-// SendDelegationFrame validates and wraps a DelegationBridge OutboundFrame for this live session.
-func (s *Session) SendDelegationFrame(frame OutboundFrame) (LiveFrame, error) {
-	if s.phase != phaseLive {
-		return LiveFrame{}, &SessionError{Kind: SessionErrNotLive}
-	}
-	var ce clientEvent
-	switch frame.Kind {
-	case OutboundThinkingAppend:
-		evID := frame.EventID
-		ce = clientEvent{
-			action: "session.thinking.append",
-			append: &appendPayload{
-				Content:      frame.Content,
-				DelegationID: frame.DelegationID,
-				EventID:      &evID,
-				Status:       frame.Status,
-			},
-		}
-	case OutboundCommentaryAppend:
-		evID := frame.EventID
-		ce = clientEvent{
-			action: "session.commentary.append",
-			append: &appendPayload{
-				Content:      frame.Content,
-				DelegationID: frame.DelegationID,
-				EventID:      &evID,
-				Status:       frame.Status,
-			},
-		}
-	case OutboundInstructionsAppend:
-		evID := frame.EventID
-		ce = clientEvent{
-			action: "session.instructions.append",
-			append: &appendPayload{
-				Content:      frame.Content,
-				DelegationID: frame.DelegationID,
-				EventID:      &evID,
-				Status:       frame.Status,
-			},
-		}
-	case OutboundDelegationCancel:
-		did := ""
-		if frame.DelegationID != nil {
-			did = *frame.DelegationID
-		}
-		ce = clientEvent{
-			action:       "session.delegation.cancel",
-			delegationID: did,
-		}
-	case OutboundAttachSession:
-		return LiveFrame{}, protocolErr("attach_session is managed by NewSession")
-	default:
-		return LiveFrame{}, protocolErr(fmt.Sprintf("unsupported delegation outbound frame %q", frame.Kind))
-	}
-	if err := ce.check(); err != nil {
-		return LiveFrame{}, &SessionError{Kind: SessionErrLimit, Detail: err.Error(), Cause: err}
-	}
-	return LiveFrame{event: ce}, nil
-}
-
-// SetVideoState toggles camera or screen-share uplink; refuses enabling unless video_stream was negotiated.
-func (s *Session) SetVideoState(source VideoSource, enabled bool) (LiveFrame, error) {
-	if s.phase != phaseLive {
-		return LiveFrame{}, &SessionError{Kind: SessionErrNotLive}
-	}
-	if enabled && s.media.videoStream == nil {
-		return LiveFrame{}, &SessionError{
-			Kind:   SessionErrRefused,
-			Detail: "video_stream was not negotiated in media.configured",
-		}
-	}
-	return LiveFrame{event: clientEvent{
-		action:       "video.state",
-		videoSource:  source,
-		videoEnabled: enabled,
-	}}, nil
-}
-
-// SetVideoStreamFocus selects the active video stream focus; requires a negotiated video_stream.
-func (s *Session) SetVideoStreamFocus(source VideoSource) (LiveFrame, error) {
-	if s.phase != phaseLive {
-		return LiveFrame{}, &SessionError{Kind: SessionErrNotLive}
-	}
-	if s.media.videoStream == nil {
-		return LiveFrame{}, &SessionError{
-			Kind:   SessionErrRefused,
-			Detail: "video_stream was not negotiated in media.configured",
-		}
-	}
-	return LiveFrame{event: clientEvent{
-		action:      "video.stream_focus",
-		videoSource: source,
-	}}, nil
-}
-
-// ToolOutput submits the answer for an open ToolCall; returns (zero, false, nil) if MOSS already cancelled it.
-// response.create follows automatically once MOSS confirms conversation.item.created.
-func (s *Session) ToolOutput(callID, output string) (LiveFrame, bool, error) {
-	if s.phase != phaseLive {
-		return LiveFrame{}, false, &SessionError{Kind: SessionErrNotLive}
-	}
-	accepted, err := s.calls.answer(callID)
-	if err != nil {
-		return LiveFrame{}, false, err
-	}
-	if !accepted {
-		return LiveFrame{}, false, nil
-	}
-	return LiveFrame{event: clientEvent{
-		action: "conversation.item.create",
-		toolOutput: &toolOutputItem{
-			Kind:   itemKindFunctionCallOutput,
-			CallID: callID,
-			Output: output,
-		},
-	}}, true, nil
-}
-
-func (s *Session) receipts() []LiveFrame {
-	return s.playback.drain(s.media.playbackMode() == playbackModeClient)
-}
-
-func (s *Session) handleAttached(data attachedData, out *[]Effect) error {
-	if !idOK(data.sessionID) {
-		return protocolErr("session id is empty or too long")
-	}
-	if data.memoryScope != s.setup.attach.MemoryScope || data.delegation != s.setup.attach.Delegation {
-		return &SessionError{
-			Kind: SessionErrRefused,
-			Detail: fmt.Sprintf(
-				"asked for %s memory and %s delegation, got %s and %s",
-				s.setup.attach.MemoryScope, s.setup.attach.Delegation, data.memoryScope, data.delegation,
-			),
-		}
-	}
-	s.resumed = s.setup.attach.SessionID != "" && s.setup.attach.SessionID == data.sessionID
-	if s.setup.attach.Delegation == delegationClient {
-		scopeStr := string(data.memoryScope)
-		ev := InboundEvent{
-			Kind:        InboundSessionAttached,
-			SessionID:   data.sessionID,
-			Delegation:  "client",
-			MemoryScope: &scopeStr,
-		}
-		*out = append(*out, Effect{Kind: EffectDelegationEvent, DelegationEvent: &ev})
-	}
-	s.sessionID = data.sessionID
-	if s.setup.voice != "" {
-		s.phase = phaseVoicing
-		*out = append(*out, Effect{
-			Kind:  EffectSend,
-			Frame: LiveFrame{event: clientEvent{action: "change_voice", voiceName: s.setup.voice}},
-		})
-	} else {
-		s.sendConfigure(out)
-	}
-	return nil
-}
-
-func (s *Session) sendConfigure(out *[]Effect) {
-	s.phase = phaseConfiguring
-	sp := s.setup.session.clone()
-	*out = append(*out, Effect{
-		Kind:  EffectSend,
-		Frame: LiveFrame{event: clientEvent{action: "session.update", session: &sp}},
-	})
-}
-
-func (s *Session) handleNegotiated(data mediaConfiguredData, out *[]Effect) error {
-	if data.errMsg != nil {
-		return &SessionError{Kind: SessionErrRefused, Detail: *data.errMsg}
-	}
-	s.media = data
-	s.phase = phaseLive
-	s.mic = s.setup.mic
-	*out = append(*out, Effect{
-		Kind:  EffectSend,
-		Frame: LiveFrame{event: clientEvent{action: "media.mode", binaryProtocol: binaryProtocolTaggedV1}},
-	})
-	if s.setup.context != nil {
-		ctxCopy := *s.setup.context
-		*out = append(*out, Effect{
-			Kind:  EffectSend,
-			Frame: LiveFrame{event: clientEvent{action: "client_context.update", context: &ctxCopy}},
-		})
-	}
-	*out = append(*out, Effect{
-		Kind:  EffectSend,
-		Frame: LiveFrame{event: clientEvent{action: "mic_state", micEnabled: s.mic}},
-	})
-	var pcmRate *uint32
-	if rate, ok := data.output().pcmRate(); ok {
-		r := rate
-		pcmRate = &r
-	}
-	*out = append(*out, Effect{
-		Kind:          EffectReady,
-		SessionID:     s.sessionID,
-		OutputPCMRate: pcmRate,
-	})
-	return nil
-}
-
-func (s *Session) handleLive(ev serverEvent, out *[]Effect) error {
-	receipts := s.media.playbackMode() == playbackModeClient
-	switch ev.kind {
-	case serverEventAudioContext:
-		return s.playback.context(ev.audioContext)
-	case serverEventAudioDone:
-		if !s.playback.ended.contains(ev.audioDone.RunID) {
-			s.playback.finished = append(s.playback.finished, ev.audioDone)
-		}
-		for _, f := range s.receipts() {
-			*out = append(*out, Effect{Kind: EffectSend, Frame: f})
-		}
-	case serverEventAudioStop:
-		*out = append(*out, s.playback.cut(ev.audioStop.runID, receipts)...)
-	case serverEventInterrupted:
-		*out = append(*out, s.playback.cut(ev.interrupted.runID, receipts)...)
-	case serverEventResponseEnded:
-		if ev.responseEnded.status == endStatusAborted || ev.responseEnded.status == endStatusFailed {
-			*out = append(*out, s.playback.cut(ev.responseEnded.runID, receipts)...)
-		}
-		*out = append(*out, Effect{Kind: EffectResponseEnded, RunID: ev.responseEnded.runID})
-	case serverEventToolCall:
-		if tc, ok := s.calls.offer(ev.toolCall); ok {
-			cp := tc
-			*out = append(*out, Effect{Kind: EffectToolCall, ToolCall: &cp})
-		}
-	case serverEventResponseDone:
-		for _, call := range ev.responseDone.calls {
-			if tc, ok := s.calls.offer(call); ok {
-				cp := tc
-				*out = append(*out, Effect{Kind: EffectToolCall, ToolCall: &cp})
-			}
-		}
-	case serverEventToolCancel:
-		if s.calls.cancel(ev.toolCancel.callID) {
-			*out = append(*out, Effect{
-				Kind:   EffectToolCancelled,
-				CallID: ev.toolCancel.callID,
-				Reason: ev.toolCancel.reason,
-			})
-		}
-	case serverEventItemCreated:
-		if ev.itemCreated.kind == itemKindFunctionCallOutput && s.calls.acknowledged(ev.itemCreated.callID) {
-			*out = append(*out, Effect{
-				Kind: EffectSend,
-				Frame: LiveFrame{event: clientEvent{
-					action:         "response.create",
-					responseCreate: &responseCreate{CallIDs: []string{ev.itemCreated.callID}},
-				}},
-			})
-		}
-	case serverEventMediaConfigured:
-		if ev.mediaConfigured.errMsg == nil {
-			s.media = ev.mediaConfigured
-		}
-	case serverEventInputTranscript:
-		*out = append(*out, Effect{
-			Kind:    EffectInputTranscript,
-			Text:    ev.inputTranscript.text,
-			Turn:    ev.inputTranscript.turn,
-			IsFinal: false,
-		})
-	case serverEventInputTranscriptDone:
-		*out = append(*out, Effect{
-			Kind:    EffectInputTranscript,
-			Text:    ev.inputTranscript.text,
-			Turn:    ev.inputTranscript.turn,
-			IsFinal: true,
-		})
-	case serverEventOutputTranscript:
-		*out = append(*out, Effect{
-			Kind:    EffectOutputTranscript,
-			Text:    ev.outputText.text,
-			IsFinal: false,
-		})
-	case serverEventOutputTranscriptDone:
-		*out = append(*out, Effect{
-			Kind:    EffectOutputTranscript,
-			Text:    ev.outputText.text,
-			IsFinal: true,
-		})
-	case serverEventError:
-		*out = append(*out, Effect{
-			Kind:    EffectWarning,
-			Code:    string(ev.errFrame.code),
-			Message: ev.errFrame.message,
-		})
-	case serverEventAttached:
-		return protocolErr("session_attached arrived twice")
-	case serverEventSpeechStarted:
-		*out = append(*out, Effect{Kind: EffectSpeechStarted})
-	}
-	return nil
 }

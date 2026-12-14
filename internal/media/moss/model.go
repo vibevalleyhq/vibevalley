@@ -21,12 +21,22 @@ func (e UnknownModel) Error() string {
 type LiveModel string
 
 const (
+	LiveModelLive11       LiveModel = "moss-live-1.1"
+	LiveModelLive20261203 LiveModel = "moss-live-1.1-2026-12-03"
 	LiveModelLive         LiveModel = "moss-live-1.0"
 	LiveModelLive20261102 LiveModel = "moss-live-1.0-2026-11-02"
+
+	// DefaultLiveModel is the production MOSS Live 1.1 model alias on platform.moss.cn.
+	DefaultLiveModel = LiveModelLive11
+	// DefaultVoiceID is MOSS-Live-1.1's built-in "暖暖" voice UUID; sending explicit change_voice
+	// during setup guarantees the server's TTS voice worker is bound before the first turn.
+	DefaultVoiceID = "6c3152b1-1d4f-4e49-ade3-09f447712fec"
 )
 
 // AllLiveModels lists every LiveModel known to this client.
 var AllLiveModels = []LiveModel{
+	LiveModelLive11,
+	LiveModelLive20261203,
 	LiveModelLive,
 	LiveModelLive20261102,
 }

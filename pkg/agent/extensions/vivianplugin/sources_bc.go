@@ -508,6 +508,25 @@ func NewComputerGatewaySource(eng *computer.Engine, artifactDir string) GatewayS
 			},
 			{
 				Namespace:   "computer",
+				Name:        "computer_focus_app",
+				Description: "Bring a running desktop application matching `app` (localized name or bundle ID, e.g. 'Safari', 'Terminal', 'Finder') to the foreground.",
+				InputSchema: json.RawMessage(`{"type":"object","required":["app"],"properties":{"app":{"type":"string","description":"Application localized name or bundle identifier."}}}`),
+				Execute: func(ctx context.Context, args json.RawMessage, _ *core.ToolContext) core.ToolOutput {
+					var in struct {
+						App string `json:"app"`
+					}
+					if err := json.Unmarshal(args, &in); err != nil {
+						return core.ToolOutputError("invalid args: " + err.Error())
+					}
+					activated, err := eng.FocusApplication(ctx, in.App)
+					if err != nil {
+						return core.ToolOutputError(err.Error())
+					}
+					return core.ToolOutputOK("focused application: " + activated)
+				},
+			},
+			{
+				Namespace:   "computer",
 				Name:        "computer_kill_switch",
 				Description: "Trip or check the emergency desktop KillSwitch (`action`: 'trip' or 'status'; 'reset' is reserved for explicit host recovery).",
 				InputSchema: json.RawMessage(`{"type":"object","properties":{"action":{"type":"string","description":"'trip' (default) or 'status'."},"reason":{"type":"string"}}}`),

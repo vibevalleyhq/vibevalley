@@ -354,8 +354,17 @@ type MossHandler interface {
 	OnTick(session *moss.Session) (MossTick, error)
 	BeforeText(session *moss.Session) []moss.LiveFrame
 	OnAudio(session *moss.Session, audio []byte) ([]moss.LiveFrame, error)
-	OnOutbound(session *moss.Session, msg LiveVoiceOutbound) *moss.LiveFrame
+	OnOutbound(session *moss.Session, msg LiveVoiceOutbound) []moss.LiveFrame
 }
+
+// RolloverChecker may be implemented by a MossHandler to allow proactive WebSocket rollover
+// before MOSS-Live-1.1's 60-minute connection duration limit.
+type RolloverChecker interface {
+	CanRollover() bool
+}
+
+// ProactiveRolloverAge is the 55-minute threshold after which an idle call proactively rolls over.
+const ProactiveRolloverAge = 55 * time.Minute
 
 // SessionEndKind distinguishes clean termination from reconnectable leg termination.
 type SessionEndKind uint8
@@ -370,6 +379,7 @@ type SessionEnd struct {
 	Kind        SessionEndKind
 	ResumeSetup *moss.Setup
 	Reason      string
+	Proactive   bool
 }
 
 type recvResult struct {
@@ -393,7 +403,9 @@ func RunMossSession(
 		return SessionEnd{}, wireFailed(err.Error())
 	}
 
-	legCtx, legCancel := context.WithCancel(ctx)
+	// Decouple legCtx from ctx so coder/websocket Read(rctx) does not auto-close the socket
+	// before gracefulHangup sends session.close and drains session.closed.
+	legCtx, legCancel := context.WithCancel(context.Background())
 	defer legCancel()
 
 	// Dedicated reader goroutine managed by TaskGroup so Recv interleaves cleanly with 20ms ticks & outbound channel.
@@ -413,16 +425,45 @@ func RunMossSession(
 		}
 	})
 
+	var hangupOnce sync.Once
+	gracefulHangup := func() {
+		hangupOnce.Do(func() {
+			if sess.SessionID() == "" {
+				return
+			}
+			closeCtx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
+			defer cancel()
+			if err := sink.SendEvent(closeCtx, sess.CloseSession()); err != nil {
+				return
+			}
+			for {
+				select {
+				case <-closeCtx.Done():
+					return
+				case rr := <-recvCh:
+					if rr.err != nil || rr.msg.Kind == moss.IncomingClosed {
+						return
+					}
+					if rr.msg.Kind == moss.IncomingText {
+						effs, _ := sess.OnText(rr.msg.Text)
+						for _, eff := range effs {
+							if eff.Kind == moss.EffectClosed {
+								return
+							}
+						}
+					}
+				}
+			}
+		})
+	}
+
 	finish := func(end SessionEnd, ferr error) (SessionEnd, error) {
-		legCancel()
 		if (end.Kind == SessionEndClean && ctx.Err() != nil) || (ferr != nil && isWireCancelled(ferr)) {
 			handler.StopAudio()
-			sink.Close()
-		} else if end.Kind == SessionEndReconnect {
-			sink.Close()
-		} else {
-			sink.Close()
+			gracefulHangup()
 		}
+		legCancel()
+		sink.Close()
 		tg.Shutdown(500 * time.Millisecond)
 		return end, ferr
 	}
@@ -460,6 +501,8 @@ func RunMossSession(
 	defer setupTimer.Stop()
 	ticker := time.NewTicker(20 * time.Millisecond)
 	defer ticker.Stop()
+
+	var liveSince time.Time
 
 	for {
 		var (
@@ -516,9 +559,12 @@ func RunMossSession(
 						if ctx.Err() != nil {
 							return finish(SessionEnd{Kind: SessionEndClean}, nil)
 						}
+						liveSince = time.Now()
 						handler.AfterReady()
 					case moss.EffectWarning:
 						slog.Warn("moss error event", "label", handler.Label(), "code", eff.Code, "message", eff.Message)
+					case moss.EffectClosed:
+						return finish(SessionEnd{Kind: SessionEndClean}, nil)
 					case moss.EffectClosing:
 						if eff.Reconnect != nil && *eff.Reconnect && sess.SessionID() != "" {
 							resume := sess.Resume()
@@ -567,8 +613,8 @@ func RunMossSession(
 				outgoing = nil
 				continue
 			}
-			if ev := handler.OnOutbound(sess, msg); ev != nil {
-				if err := sendFrame(*ev); err != nil {
+			for _, ev := range handler.OnOutbound(sess, msg) {
+				if err := sendFrame(ev); err != nil {
 					if !isWireCancelled(err) && sess.SessionID() != "" {
 						resume := sess.Resume()
 						return finish(SessionEnd{Kind: SessionEndReconnect, ResumeSetup: &resume, Reason: err.Error()}, nil)
@@ -578,6 +624,13 @@ func RunMossSession(
 			}
 
 		case <-tickC:
+			if !liveSince.IsZero() && time.Since(liveSince) >= ProactiveRolloverAge && sess.SessionID() != "" {
+				if rc, ok := handler.(RolloverChecker); ok && rc.CanRollover() {
+					gracefulHangup()
+					resume := sess.Resume()
+					return finish(SessionEnd{Kind: SessionEndReconnect, ResumeSetup: &resume, Reason: "proactive 55m rollover", Proactive: true}, nil)
+				}
+			}
 			tickRes, err := handler.OnTick(sess)
 			if err != nil {
 				return finish(SessionEnd{}, err)

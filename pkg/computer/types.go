@@ -23,6 +23,10 @@ var (
 	ErrAppOutOfScope = errors.New("computer: frontmost application is outside AllowedApps scope")
 	// ErrSecureInputActive is returned when OS secure password input mode is active during keyboard actions.
 	ErrSecureInputActive = errors.New("computer: OS secure password input is active; keyboard injection refused")
+	// ErrUserInputYield is returned when physical user mouse movement or Escape key intervention is detected.
+	ErrUserInputYield = errors.New("computer: physical user mouse/keyboard intervention detected; yielding control")
+	// ErrApplicationNotFound is returned when FocusApplication cannot find a matching running app.
+	ErrApplicationNotFound = errors.New("computer: running application not found")
 	// ErrCoordOutOfRange is returned when normalized coordinates fall outside [0..1000].
 	ErrCoordOutOfRange = errors.New("computer: normalized coordinates must be within [0, 1000]")
 	// ErrDisplayNotFound is returned when a requested displayId is not active.
@@ -159,4 +163,15 @@ type Driver interface {
 	MouseScroll(lx, ly float64, deltaX, deltaY int32) error
 	TypeText(text string) error
 	KeyTap(key string, modifiers []string) error
+}
+
+// PhysicalInputDetector may be implemented by a Driver to detect recent physical human HID
+// mouse movement or hardware Escape key press (excluding synthetic events).
+type PhysicalInputDetector interface {
+	RecentPhysicalInput(windowSeconds float64) (bool, string)
+}
+
+// AppFocuser may be implemented by a Driver to bring a running desktop application to the foreground.
+type AppFocuser interface {
+	FocusApp(query string) (string, error)
 }

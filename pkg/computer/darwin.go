@@ -10,6 +10,8 @@ import (
 	"image/color"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 	"unicode/utf16"
 
 	"github.com/ebitengine/purego"
@@ -38,7 +40,13 @@ const (
 	cgEventFlagControl uint64 = 0x00040000
 	cgEventFlagAlt     uint64 = 0x00080000
 	cgEventFlagCommand uint64 = 0x00100000
+
+	cgEventSourceStatePrivate   int32  = -1
+	cgEventSourceStateHIDSystem int32  = 1
+	vkEscape                    uint16 = 0x35
 )
+
+var lastSyntheticMousePostNs atomic.Int64
 
 type darwinBindings struct {
 	once sync.Once
@@ -87,6 +95,9 @@ type darwinBindings struct {
 	cgEventSetUnicodeString  func(event uintptr, strLen uintptr, chars *uint16)
 	cgEventSetFlags          func(event uintptr, flags uint64)
 	cgEventPost              func(tap uint32, event uintptr)
+	cgEventSourceCreate      func(stateID int32) uintptr
+	cgEventSourceSecSince    func(stateID int32, eventType uint32) float64
+	cgEventSourceKeyState    func(stateID int32, key uint16) bool
 
 	axIsProcessTrusted       func() bool
 	axCreateApp              func(pid int32) uintptr
@@ -160,6 +171,15 @@ func (b *darwinBindings) init() error {
 		purego.RegisterLibFunc(&b.cgEventSetUnicodeString, cg, "CGEventKeyboardSetUnicodeString")
 		purego.RegisterLibFunc(&b.cgEventSetFlags, cg, "CGEventSetFlags")
 		purego.RegisterLibFunc(&b.cgEventPost, cg, "CGEventPost")
+		if sym, sErr := purego.Dlsym(cg, "CGEventSourceCreate"); sErr == nil && sym != 0 {
+			purego.RegisterFunc(&b.cgEventSourceCreate, sym)
+		}
+		if sym, sErr := purego.Dlsym(cg, "CGEventSourceSecondsSinceLastEventType"); sErr == nil && sym != 0 {
+			purego.RegisterFunc(&b.cgEventSourceSecSince, sym)
+		}
+		if sym, sErr := purego.Dlsym(cg, "CGEventSourceKeyState"); sErr == nil && sym != 0 {
+			purego.RegisterFunc(&b.cgEventSourceKeyState, sym)
+		}
 
 		if sym, sErr := purego.Dlsym(appSvc, "AXIsProcessTrusted"); sErr == nil && sym != 0 {
 			purego.RegisterFunc(&b.axIsProcessTrusted, sym)
@@ -238,6 +258,102 @@ func (d darwinDriver) FrontmostApp() (string, error) {
 		return name, nil
 	}
 	return bundle, nil
+}
+
+func (d darwinDriver) FocusApp(query string) (string, error) {
+	want := strings.ToLower(strings.TrimSpace(query))
+	if want == "" {
+		return "", ErrApplicationNotFound
+	}
+	wsCls := objc.GetClass("NSWorkspace")
+	if wsCls == 0 {
+		return "", errors.New("computer: NSWorkspace unavailable")
+	}
+	ws := objc.ID(wsCls).Send(objc.RegisterName("sharedWorkspace"))
+	if ws == 0 {
+		return "", errors.New("computer: sharedWorkspace nil")
+	}
+	apps := ws.Send(objc.RegisterName("runningApplications"))
+	if apps == 0 {
+		return "", ErrApplicationNotFound
+	}
+	count := int(apps.Send(objc.RegisterName("count")))
+	selAt := objc.RegisterName("objectAtIndex:")
+	selName := objc.RegisterName("localizedName")
+	selBundle := objc.RegisterName("bundleIdentifier")
+	selActivate := objc.RegisterName("activateWithOptions:")
+
+	var partialApp objc.ID
+	var partialLabel string
+	for i := range count {
+		app := apps.Send(selAt, uintptr(i))
+		if app == 0 {
+			continue
+		}
+		name := nsStringToGo(app.Send(selName))
+		bundle := nsStringToGo(app.Send(selBundle))
+		ln := strings.ToLower(name)
+		lb := strings.ToLower(bundle)
+		if ln == want || lb == want {
+			// NSApplicationActivateIgnoringOtherApps = 1 << 1
+			app.Send(selActivate, uintptr(2))
+			if name != "" {
+				return name, nil
+			}
+			return bundle, nil
+		}
+		if partialApp == 0 && ((ln != "" && strings.Contains(ln, want)) || (lb != "" && strings.Contains(lb, want))) {
+			partialApp = app
+			if name != "" {
+				partialLabel = name
+			} else {
+				partialLabel = bundle
+			}
+		}
+	}
+	if partialApp != 0 {
+		partialApp.Send(selActivate, uintptr(2))
+		return partialLabel, nil
+	}
+	return "", fmt.Errorf("%w: %s", ErrApplicationNotFound, query)
+}
+
+func (d darwinDriver) RecentPhysicalInput(windowSeconds float64) (bool, string) {
+	if macAPI.init() != nil {
+		return false, ""
+	}
+	if windowSeconds <= 0 {
+		windowSeconds = 0.35
+	}
+	if macAPI.cgEventSourceKeyState != nil && macAPI.cgEventSourceKeyState(cgEventSourceStateHIDSystem, vkEscape) {
+		return true, "physical Escape key pressed"
+	}
+	if macAPI.cgEventSourceSecSince == nil {
+		return false, ""
+	}
+	// Ignore mouse-move timestamps falling inside our own synthetic mouse post guard window (120ms).
+	sinceSynthSec := 999.0
+	if lastNs := lastSyntheticMousePostNs.Load(); lastNs > 0 {
+		sinceSynthSec = float64(time.Now().UnixNano()-lastNs) / 1e9
+	}
+	for _, evType := range []uint32{cgEventMouseMoved, cgEventLeftMouseDown, cgEventRightMouseDown} {
+		sec := macAPI.cgEventSourceSecSince(cgEventSourceStateHIDSystem, evType)
+		if sec >= 0 && sec <= windowSeconds && sinceSynthSec > 0.14 {
+			return true, "physical mouse movement"
+		}
+	}
+	return false, ""
+}
+
+func newPrivateEventSource() (uintptr, func()) {
+	if macAPI.cgEventSourceCreate == nil {
+		return 0, func() {}
+	}
+	src := macAPI.cgEventSourceCreate(cgEventSourceStatePrivate)
+	if src == 0 {
+		return 0, func() {}
+	}
+	return src, func() { macAPI.cfRelease(src) }
 }
 
 func nsStringToGo(ns objc.ID) string {
@@ -380,12 +496,16 @@ func (d darwinDriver) MouseMove(lx, ly float64) error {
 	if err := macAPI.init(); err != nil {
 		return err
 	}
-	ev := macAPI.cgEventCreateMouse(0, cgEventMouseMoved, lx, ly, cgMouseButtonLeft)
+	src, releaseSrc := newPrivateEventSource()
+	defer releaseSrc()
+	ev := macAPI.cgEventCreateMouse(src, cgEventMouseMoved, lx, ly, cgMouseButtonLeft)
 	if ev == 0 {
 		return errors.New("computer: CGEventCreateMouseEvent failed")
 	}
 	defer macAPI.cfRelease(ev)
+	lastSyntheticMousePostNs.Store(time.Now().UnixNano())
 	macAPI.cgEventPost(cgHIDEventTap, ev)
+	lastSyntheticMousePostNs.Store(time.Now().UnixNano())
 	return nil
 }
 
@@ -396,6 +516,8 @@ func (d darwinDriver) MouseClick(lx, ly float64, button string, clicks int) erro
 	if clicks <= 0 {
 		clicks = 1
 	}
+	src, releaseSrc := newPrivateEventSource()
+	defer releaseSrc()
 	downType, upType, btn := cgEventLeftMouseDown, cgEventLeftMouseUp, cgMouseButtonLeft
 	switch strings.ToLower(strings.TrimSpace(button)) {
 	case "right":
@@ -404,8 +526,8 @@ func (d darwinDriver) MouseClick(lx, ly float64, button string, clicks int) erro
 		downType, upType, btn = cgEventOtherMouseDown, cgEventOtherMouseUp, cgMouseButtonCenter
 	}
 	for i := 1; i <= clicks; i++ {
-		down := macAPI.cgEventCreateMouse(0, downType, lx, ly, btn)
-		up := macAPI.cgEventCreateMouse(0, upType, lx, ly, btn)
+		down := macAPI.cgEventCreateMouse(src, downType, lx, ly, btn)
+		up := macAPI.cgEventCreateMouse(src, upType, lx, ly, btn)
 		if down == 0 || up == 0 {
 			if down != 0 {
 				macAPI.cfRelease(down)
@@ -417,8 +539,10 @@ func (d darwinDriver) MouseClick(lx, ly float64, button string, clicks int) erro
 		}
 		macAPI.cgEventSetIntField(down, cgMouseEventClickState, int64(i))
 		macAPI.cgEventSetIntField(up, cgMouseEventClickState, int64(i))
+		lastSyntheticMousePostNs.Store(time.Now().UnixNano())
 		macAPI.cgEventPost(cgHIDEventTap, down)
 		macAPI.cgEventPost(cgHIDEventTap, up)
+		lastSyntheticMousePostNs.Store(time.Now().UnixNano())
 		macAPI.cfRelease(down)
 		macAPI.cfRelease(up)
 	}

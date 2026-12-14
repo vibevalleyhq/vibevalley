@@ -231,13 +231,64 @@ func BuildGlanceAndTargetsFromSlices(
 		if !isEnglish {
 			label = "语音通话中"
 		}
+		doing := label
+		actKind := hostproto.HostIslandActivityKindAsking
+		if inbox != nil && inbox.VoiceCall != nil && !settings.IslandRedactDetails {
+			vc := inbox.VoiceCall
+			switch {
+			case vc.State == protocol.CallStateConnecting:
+				if isEnglish {
+					doing = "Connecting…"
+				} else {
+					doing = "正在接通…"
+				}
+			case vc.ActiveTask != "":
+				actKind = hostproto.HostIslandActivityKindWorking
+				if isEnglish {
+					doing = "Running: " + vc.ActiveTask
+				} else {
+					doing = "执行中：" + vc.ActiveTask
+				}
+			case vc.Muted:
+				if isEnglish {
+					doing = "Muted"
+				} else {
+					doing = "已静音"
+				}
+			case vc.TurnPhase == "user_speaking":
+				if isEnglish {
+					doing = "Listening to you…"
+				} else {
+					doing = "你在说话…"
+				}
+			case vc.TurnPhase == "speaking":
+				if isEnglish {
+					doing = "Speaking…"
+				} else {
+					doing = "回复中…"
+				}
+			case vc.TurnPhase == "thinking":
+				actKind = hostproto.HostIslandActivityKindThinking
+				if isEnglish {
+					doing = "Thinking…"
+				} else {
+					doing = "思考中…"
+				}
+			default:
+				if isEnglish {
+					doing = "Listening"
+				} else {
+					doing = "监听中"
+				}
+			}
+		}
 		row := hostproto.HostIslandGlanceRow{
 			Issue:            "voice:active",
 			Title:            label,
-			Doing:            label,
+			Doing:            doing,
 			Tone:             "waiting",
-			ActivityKind:     hostproto.HostIslandActivityKindAsking,
-			ActivityDetail:   label,
+			ActivityKind:     actKind,
+			ActivityDetail:   doing,
 			NeedsHuman:       true,
 			RingTone:         &ring,
 			ShowRuntimeBadge: false,

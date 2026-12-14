@@ -77,10 +77,12 @@ func (pg *Page) applySettingsStatusLocked(st *protocol.SettingsStatus, force boo
 	if force || !pg.isVoiceDirtyLocked(false) {
 		ex.voiceSavedPersona = st.Voice.Persona
 		ex.voiceSavedGreeting = st.Voice.Greeting
-		pVal, gVal := st.Voice.Persona, st.Voice.Greeting
+		ex.voiceSavedActionModel = st.Voice.ActionModel
+		pVal, gVal, mVal := st.Voice.Persona, st.Voice.Greeting, st.Voice.ActionModel
 		writes = append(writes, func() {
 			ex.voicePersona.Set(pVal)
 			ex.voiceGreeting.Set(gVal)
+			ex.voiceActionModel.Set(mVal)
 		})
 	}
 
@@ -332,15 +334,17 @@ func (pg *Page) renderProfilePanel(s *shell.Shell, p design.Palette) {
 
 func (pg *Page) isVoiceDirtyLocked(reactive bool) bool {
 	ex := pg.extra
-	var persona, greeting string
+	var persona, greeting, actionModel string
 	if reactive {
 		persona = ex.voicePersona.Get()
 		greeting = ex.voiceGreeting.Get()
+		actionModel = ex.voiceActionModel.Get()
 	} else {
 		persona = ex.voicePersona.Peek()
 		greeting = ex.voiceGreeting.Peek()
+		actionModel = ex.voiceActionModel.Peek()
 	}
-	return persona != ex.voiceSavedPersona || greeting != ex.voiceSavedGreeting
+	return persona != ex.voiceSavedPersona || greeting != ex.voiceSavedGreeting || actionModel != ex.voiceSavedActionModel
 }
 
 func (pg *Page) undoVoice(s *shell.Shell) {
@@ -348,11 +352,13 @@ func (pg *Page) undoVoice(s *shell.Shell) {
 	ex := pg.extra
 	persona := ex.voiceSavedPersona
 	greeting := ex.voiceSavedGreeting
+	actionModel := ex.voiceSavedActionModel
 	ex.voiceErr = ""
 	ex.voiceNotice = ""
 	pg.extraMu.Unlock()
 	ex.voicePersona.Set(persona)
 	ex.voiceGreeting.Set(greeting)
+	ex.voiceActionModel.Set(actionModel)
 	if s != nil {
 		s.Bump()
 	}
@@ -363,6 +369,7 @@ func (pg *Page) saveVoice(s *shell.Shell, onSaved func()) {
 	ex := pg.extra
 	persona := ex.voicePersona.Peek()
 	greeting := ex.voiceGreeting.Peek()
+	actionModel := strings.TrimSpace(ex.voiceActionModel.Peek())
 	ex.voiceBusy = true
 	ex.voiceErr = ""
 	ex.voiceNotice = ""
@@ -373,8 +380,9 @@ func (pg *Page) saveVoice(s *shell.Shell, onSaved func()) {
 
 	upd := protocol.SettingsUpdate{
 		Voice: &protocol.SettingsUpdateVoice{
-			Persona:  &persona,
-			Greeting: &greeting,
+			Persona:     &persona,
+			Greeting:    &greeting,
+			ActionModel: &actionModel,
 		},
 	}
 	pg.validateAndUpdateSettings(s, "voice-save", upd, func(st *protocol.SettingsStatus) {
@@ -386,6 +394,7 @@ func (pg *Page) saveVoice(s *shell.Shell, onSaved func()) {
 		} else {
 			ex.voiceSavedPersona = persona
 			ex.voiceSavedGreeting = greeting
+			ex.voiceSavedActionModel = actionModel
 		}
 		ex.voiceNotice = tr(isZhLocale(s), "Voice settings saved", "语音设置已保存")
 		pg.extraMu.Unlock()
@@ -484,28 +493,7 @@ func (pg *Page) verifyVoiceCall(s *shell.Shell) {
 	if s == nil {
 		return
 	}
-	pg.extraMu.Lock()
-	pg.extra.voiceCallBusy = true
-	pg.extraMu.Unlock()
-	s.Bump()
-
-	if s.Bridge != nil {
-		shell.CallRPCAsync(s, "voice-call-verify", 5*time.Second, protocol.EndpointSettingGet, nil, func(st protocol.SettingsStatus, err error) {
-			var writes []func()
-			pg.extraMu.Lock()
-			pg.extra.voiceCallBusy = false
-			if err == nil {
-				writes = pg.applySettingsStatusLocked(&st, false)
-			}
-			pg.extraMu.Unlock()
-			flushWrites(writes)
-			s.Bump()
-		})
-		return
-	}
-	pg.extraMu.Lock()
-	pg.extra.voiceCallBusy = false
-	pg.extraMu.Unlock()
+	s.ToggleVoiceCall("settings-voice-verify")
 	s.Bump()
 }
 
@@ -558,6 +546,7 @@ func (pg *Page) renderVoicePanel(s *shell.Shell, p design.Palette) {
 		Voices:             voices,
 		PersonaDraft:       ex.voicePersona,
 		GreetingDraft:      ex.voiceGreeting,
+		ActionModelDraft:   ex.voiceActionModel,
 		Defaults:           defaults,
 		Dirty:              dirty,
 		Busy:               ex.voiceBusy,

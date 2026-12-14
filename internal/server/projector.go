@@ -135,8 +135,10 @@ func (p *Projector) BuildInboxSliceForActor(ctx context.Context, caller actor.Co
 func (p *Projector) inboxSlice(chat *protocol.Chat, seq int64) protocol.InboxSlice {
 	call := protocol.CallStateIdle
 	reason := ""
+	var voiceCall *protocol.VoiceCallStatus
 	if p.svcs.voice != nil {
 		call, reason = p.svcs.voice.State()
+		voiceCall = p.svcs.voice.InboxVoiceCall()
 	}
 	var takeover *protocol.ComputerTakeoverStatus
 	if p.svcs.computer != nil {
@@ -147,6 +149,7 @@ func (p *Projector) inboxSlice(chat *protocol.Chat, seq int64) protocol.InboxSli
 		Items:            core.InboxItems(nil, nil, nil, chat.UserMentions, nil),
 		Call:             call,
 		CallReason:       reason,
+		VoiceCall:        voiceCall,
 		ComputerTakeover: takeover,
 	}
 }

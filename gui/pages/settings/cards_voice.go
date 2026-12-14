@@ -109,9 +109,10 @@ type VoicePanelProps struct {
 	Voices             []string // first few catalog voices
 
 	// VoiceSettings form.
-	PersonaDraft  *myui.Signal[string]
-	GreetingDraft *myui.Signal[string]
-	Defaults      protocol.VoiceSettings
+	PersonaDraft     *myui.Signal[string]
+	GreetingDraft    *myui.Signal[string]
+	ActionModelDraft *myui.Signal[string]
+	Defaults         protocol.VoiceSettings
 	Dirty         bool
 	Busy          bool
 	Error         string
@@ -202,7 +203,13 @@ func VoicePanel(p design.Palette, props VoicePanelProps) {
 				Row(p, tr(zh, "Voice call", "语音通话"), tr(zh, "Start a test call with the voice agent", "发起一次实时语音测试通话"), false, func() {
 					vmsControls(func() {
 						vmsCallChip(p, props)
-						design.ActionButtonWithIcon("plug", tr(zh, "Verify call", "通话校验"), design.ButtonSecondary, p).
+						btnLabel := tr(zh, "Verify call", "通话校验")
+						btnVariant := design.ButtonSecondary
+						if props.CallState == protocol.CallStateLive {
+							btnLabel = tr(zh, "End call", "挂断通话")
+							btnVariant = design.ButtonDanger
+						}
+						design.ActionButtonWithIcon("plug", btnLabel, btnVariant, p).
 							Label("voice-call-verify").
 							OnClick(func() {
 								if props.OnVerifyCall != nil && !props.CallBusy && props.CallState != protocol.CallStateConnecting {
@@ -256,6 +263,17 @@ func VoicePanel(p design.Palette, props VoicePanelProps) {
 					vmsTextArea(p, props.PersonaDraft, "", "voice-persona", 3, 8)
 				})
 				InputRow(p, tr(zh, "Greeting", "开场问候"), tr(zh, "The first sentence spoken when a call connects.", "接通后的第一句问候"), "", "voice-greeting", props.GreetingDraft, false)
+				if props.ActionModelDraft != nil {
+					InputRow(
+						p,
+						tr(zh, "Action model", "动作执行模型"),
+						tr(zh, "Optional model override for browser and desktop actions (blank reuses primary assistant).", "留空默认复用主对话助手模型，也可单独指定低延迟多模态模型操纵浏览器与桌面。"),
+						tr(zh, "Inherit primary assistant", "默认复用主对话助手"),
+						"voice-action-model",
+						props.ActionModelDraft,
+						false,
+					)
+				}
 				Row(p, tr(zh, "Reset to default", "恢复默认"), tr(zh, "Replace persona and greeting with the built-in defaults", "用内置默认值替换人设与开场白"), true, func() {
 					myui.Dynamic(func() {
 						atDefaults := true
@@ -263,6 +281,9 @@ func VoicePanel(p design.Palette, props VoicePanelProps) {
 							atDefaults = false
 						}
 						if props.GreetingDraft != nil && props.GreetingDraft.Get() != props.Defaults.Greeting {
+							atDefaults = false
+						}
+						if props.ActionModelDraft != nil && props.ActionModelDraft.Get() != props.Defaults.ActionModel {
 							atDefaults = false
 						}
 						variant := design.ButtonSecondary
@@ -280,6 +301,9 @@ func VoicePanel(p design.Palette, props VoicePanelProps) {
 								}
 								if props.GreetingDraft != nil {
 									props.GreetingDraft.Set(props.Defaults.Greeting)
+								}
+								if props.ActionModelDraft != nil {
+									props.ActionModelDraft.Set(props.Defaults.ActionModel)
 								}
 								if props.OnReset != nil {
 									props.OnReset()

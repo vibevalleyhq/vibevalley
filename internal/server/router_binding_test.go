@@ -301,7 +301,7 @@ func TestAll14DirectEndpointsMatchJSONCallAndRejectNonWhitelisted(t *testing.T) 
 		t.Fatalf("expected wrong-type CallDirect handled=false, got handled=%v res=%v err=%v", handled, res, apiErr)
 	}
 
-	// Verify exact total whitelisted count across all 263 EndpointIds is 14.
+	// Verify exact total whitelisted count across all 268 EndpointIds is 14.
 	totalWhitelisted := 0
 	for _, id := range protocol.AllEndpointIds {
 		if isDirectEndpoint(id) {

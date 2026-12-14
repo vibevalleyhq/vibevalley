@@ -22,6 +22,7 @@ type Deps struct {
 	Version          string
 	Clock            core.Clock
 	EnvDeepSeekKey   string
+	EnvMossKey       string
 	EnvGitHubToken   string
 	StorageBackendID string
 }
@@ -57,6 +58,7 @@ type Service struct {
 	clock            core.Clock
 	filePath         string
 	envDeepSeekKey   string
+	envMossKey       string
 	envGitHubToken   string
 	storageBackendID string
 	data             persistedSettings
@@ -75,6 +77,7 @@ func Open(_ context.Context, deps Deps) *Service {
 		clock:            clk,
 		filePath:         filepath.Join(deps.Home, env.SettingsFile),
 		envDeepSeekKey:   strings.TrimSpace(deps.EnvDeepSeekKey),
+		envMossKey:       strings.TrimSpace(deps.EnvMossKey),
 		envGitHubToken:   strings.TrimSpace(deps.EnvGitHubToken),
 		storageBackendID: deps.StorageBackendID,
 		data: persistedSettings{
@@ -201,6 +204,12 @@ func (s *Service) Update(upd protocol.SettingsUpdate) (protocol.SettingsStatus, 
 		if upd.Voice.Greeting != nil {
 			s.data.Voice.Greeting = *upd.Voice.Greeting
 		}
+		if upd.Voice.VoiceId != nil {
+			s.data.Voice.VoiceId = strings.TrimSpace(*upd.Voice.VoiceId)
+		}
+		if upd.Voice.ActionModel != nil {
+			s.data.Voice.ActionModel = strings.TrimSpace(*upd.Voice.ActionModel)
+		}
 	}
 	if upd.MemorySources != nil {
 		next := make([]persistedMemorySource, 0, len(*upd.MemorySources))
@@ -288,6 +297,9 @@ func (s *Service) hasChatKeyLocked() bool {
 }
 
 func (s *Service) hasMossKeyLocked() bool {
+	if s.envMossKey != "" {
+		return true
+	}
 	if s.data.Providers != nil {
 		for _, c := range s.data.Providers.Connections {
 			if c.Adapter == protocol.ProviderConnectionAdapterMoss && c.Enabled && strings.TrimSpace(c.Key) != "" {

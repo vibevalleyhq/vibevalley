@@ -107,10 +107,12 @@ type settingsExtraState struct {
 	profileNotice           string
 
 	// Voice drafts & state.
-	voicePersona        *myui.Signal[string]
-	voiceGreeting       *myui.Signal[string]
-	voiceSavedPersona   string
-	voiceSavedGreeting  string
+	voicePersona          *myui.Signal[string]
+	voiceGreeting         *myui.Signal[string]
+	voiceActionModel      *myui.Signal[string]
+	voiceSavedPersona     string
+	voiceSavedGreeting    string
+	voiceSavedActionModel string
 	voiceBusy           bool
 	voiceErr            string
 	voiceNotice         string
@@ -307,6 +309,7 @@ func New() *Page {
 			profileSavedPreset:         "user",
 			voicePersona:               myui.NewSignal(""),
 			voiceGreeting:              myui.NewSignal(""),
+			voiceActionModel:           myui.NewSignal(""),
 			memorySaved:                make(map[protocol.MemorySourceKind]*protocol.MemorySource),
 			ghTokenDraft:               myui.NewSignal(""),
 			ghTokenRemoving:            myui.NewSignal(false),

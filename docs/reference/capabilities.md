@@ -236,6 +236,11 @@
 | 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
 |---|---|---|---|---|---|---|
 | `voice.moss.verify` | Whether MOSS Live takes the key: a session is attached and closed again, nothing is said. | `/api/v1/voice/moss/verify` | ✓ |   |   |   |
+| `voice.call.start` | Starts a full-duplex MOSS-Live-1.1 voice call coupled with Vivian Browser/Computer Use delegation. | `/api/v1/voice/call/start` | ✓ |   |   |   |
+| `voice.call.stop` | Terminates the active MOSS-Live-1.1 voice call and cancels any in-flight delegated action. | `/api/v1/voice/call/stop` | ✓ |   |   |   |
+| `voice.call.mute` | Toggles microphone mute on the active MOSS-Live-1.1 voice call. | `/api/v1/voice/call/mute` | ✓ |   |   |   |
+| `voice.call.say` | Injects typed user text into the active MOSS-Live-1.1 voice call. | `/api/v1/voice/call/say` | ✓ |   |   |   |
+| `voice.call.state` | Returns the current MOSS-Live-1.1 voice call state snapshot. | `/api/v1/voice/call/state` | ✓ | ✓ | ✓ | ✓ |
 
 ## note
 

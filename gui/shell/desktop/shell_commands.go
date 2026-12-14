@@ -255,11 +255,13 @@ func (s *Shell) Commands() []widgets.CommandItem {
 	catIssue, catChannel, catRepo := "工单", "频道", "项目"
 	titleInbox, titleStory, titleTheme, titleSidebar, titleShortcuts, titleQuickSwitch, titleDevTools :=
 		"收件箱", "组件", "切换浅色 / 深色主题", "切换左侧栏", "快捷键一览", "快切频道 / 会话", "开发者工具"
+	titleVoiceCall, titleVoiceMute, titleKillSwitch := "切换实时语音通话", "切换语音静音", "紧急停止桌面接管"
 	if isEn {
 		catNav, catApp, catView, catAppearance, catDebug = "Navigate", "App", "View", "Appearance", "Debug"
 		catIssue, catChannel, catRepo = "Issue", "Channel", "Project"
 		titleInbox, titleStory, titleTheme, titleSidebar, titleShortcuts, titleQuickSwitch, titleDevTools =
 			"Inbox", "Story", "Toggle Light / Dark Theme", "Toggle Sidebar", "Keyboard Shortcuts", "Quick Switcher", "Open DevTools"
+		titleVoiceCall, titleVoiceMute, titleKillSwitch = "Toggle Live Voice Call", "Toggle Voice Mute", "Emergency Stop Desktop Control"
 	}
 
 	items := []widgets.CommandItem{
@@ -281,6 +283,9 @@ func (s *Shell) Commands() []widgets.CommandItem {
 		{ID: "toggle-theme", Title: titleTheme, Category: catAppearance, Icon: "appearance", Keywords: []string{"theme", "dark", "light", "深色", "浅色", "深浅色", "主题"}, Action: func() { s.ToggleTheme() }},
 		{ID: "toggle-sidebar", Title: titleSidebar, Category: catView, Icon: "sidebar", Shortcut: FormatShortcut("Cmd+B"), Action: func() { s.ToggleSidebar() }},
 		{ID: "toggle-split", Title: locales.ShellSplitPane(), Category: catView, Icon: "sidebarRight", Shortcut: FormatShortcut("Cmd+\\"), Action: func() { s.ToggleSplitPane() }},
+		{ID: "toggle-voice-call", Title: titleVoiceCall, Category: catApp, Icon: "call", Shortcut: FormatShortcut("Cmd+Shift+V"), Keywords: []string{"voice", "moss", "live", "call", "语音", "通话"}, Action: func() { s.ToggleVoiceCall(string(s.Route)) }},
+		{ID: "toggle-voice-mute", Title: titleVoiceMute, Category: catApp, Icon: "audio", Shortcut: FormatShortcut("Cmd+Shift+M"), Keywords: []string{"mute", "mic", "静音", "麦克风"}, Action: func() { s.ToggleVoiceMute() }},
+		{ID: "computer-emergency-stop", Title: titleKillSwitch, Category: catApp, Icon: "cross", Shortcut: FormatShortcut("Cmd+Shift+."), Keywords: []string{"stop", "kill", "computer", "紧急停止", "急停", "接管"}, Action: func() { s.EmergencyStopComputerAndVoiceTask() }},
 	}
 	items = append(items, s.workbenchActionCommands()...)
 	if s.DebugEnabled {

@@ -35,7 +35,8 @@ flowchart LR
 
 - **零 CGO 桥接**：macOS 侧经 `github.com/ebitengine/purego` 加载 `CoreGraphics`、`ApplicationServices` 与 `Carbon`；非 Darwin 平台由编译标签返回 `ErrUnsupportedPlatform`，保持全仓 `CGO_ENABLED=0` 交叉编译。
 - **AX 优先与 `[0..1000]` 坐标**：`computer_ax_snapshot` 提取前台原生无障碍树并预计算 `[0..1000]` 点击中心，视觉场景再按需调 `computer_screenshot`。点击、移动与滚动接收目标显示器 `displayId` 下的 `[0..1000, 0..1000]` 坐标。`pkg/computer` 按显示器逻辑原点与尺寸换算系统逻辑点，消除 Retina `backingScaleFactor` 与截图缩放差异偏移。
-- **目标应用围栏**：设 `AllowedApps` 白名单后，`Guard` 在每次注入键鼠前实时核验前台焦点应用名或 Bundle ID；焦点切出白名单（如弹起终端、聊天软件或钥匙串）时立即 Fail-Closed 拒注入。
+- **目标应用围栏与前台激活**：默认开放全桌面，配置 `AllowedApps` 白名单后，`Guard` 在每次注入键鼠前实时核验前台焦点应用名或 Bundle ID；焦点切出白名单时立即 Fail-Closed 拒注入。`computer_focus_app` 经 `purego/objc` 调用 `NSWorkspace` 激活目标运行中应用。
+- **语音开口挂起与物理键鼠让位**：注入写操作前先过 `BeforeActionGate`（全双工语音检测到用户开口 `EffectSpeechStarted` 时自动挂起最多 3 秒，防止说话中途误点；放行后复检急停），并经 `CGEventSourceCreate(-1)` 私有源与 `HIDSystemState` 区分合成事件与真人硬件输入——检测到真人物理挪鼠或按下 `Esc` 时立即返回 `ErrUserInputYield` 让出控制权。
 - **密码输入熔断**：执行键盘输入（`computer_type` / `computer_key`）前检测系统 `IsSecureEventInputEnabled()`；处于密码框或安全输入态时立即熔断，不向密码域注入字符。
 - **原子急停**：`computer.killSwitch` 供人工执行 `trip`、`status`、`reset`。工具 `computer_kill_switch` 仅能急停和查询。急停阻止所有会话后续的桌面写操作。浏览器任务、会话和只读工具可继续运行。解除只允许再次请求输入，不重放先前操作。
 
