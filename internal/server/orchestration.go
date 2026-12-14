@@ -53,11 +53,14 @@ type MaintenanceReport struct {
 // (voice fast tools -> issue/channel/note/session, connector <-> channel bridge, retention) live here.
 type Orchestration struct {
 	*serverServices
-	store         *serverEnv
-	projector     *Projector
-	lastPruneAtMS atomic.Int64
-	dispOnce      sync.Once
-	chanDisp      *channelAgentDispatcher
+	store             *serverEnv
+	projector         *Projector
+	lastPruneAtMS     atomic.Int64
+	lastHeartbeatAtMS atomic.Int64
+	heartbeatMu       sync.Mutex
+	heartbeatSeen     map[string]int64
+	dispOnce          sync.Once
+	chanDisp          *channelAgentDispatcher
 }
 
 // StartOrchestration wires cross-domain workflow hooks and starts background maintenance tasks.
@@ -166,6 +169,8 @@ func (o *Orchestration) tickOnce(ctx context.Context) {
 		_, _ = o.store.SQL.Outbox.ReclaimExpiredLeases(ctx, now)
 	}
 	o.drainMediaOutbox(ctx)
+	o.RunDueCrons(ctx)
+	o.maybeRunHeartbeat(ctx, now)
 	last := o.lastPruneAtMS.Load()
 	if last == 0 || now-last >= maintenanceIntervalMS {
 		if o.lastPruneAtMS.CompareAndSwap(last, now) {

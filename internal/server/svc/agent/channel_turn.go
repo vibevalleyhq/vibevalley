@@ -70,12 +70,24 @@ func (a *Service) ResolveChannelAgent(ctx context.Context, raw string) (protocol
 }
 
 // ExtractExplicitAgentMention checks if text explicitly @mentions an enabled Agent profile
-// (or @agent:<id>), allowing temporary per-message routing to another specialist agent.
+// (or @agent:<id>), returning the first matched agent.
 func (a *Service) ExtractExplicitAgentMention(ctx context.Context, text string) (protocol.Agent, bool) {
-	if !strings.Contains(text, "@") {
+	all := a.ExtractExplicitAgentMentions(ctx, text)
+	if len(all) == 0 {
 		return protocol.Agent{}, false
 	}
+	return all[0], true
+}
+
+// ExtractExplicitAgentMentions returns all distinct enabled Agent profiles explicitly
+// @mentioned in text, preserving order of appearance.
+func (a *Service) ExtractExplicitAgentMentions(ctx context.Context, text string) []protocol.Agent {
+	if !strings.Contains(text, "@") {
+		return nil
+	}
 	runes := []rune(text)
+	var out []protocol.Agent
+	seen := make(map[string]bool)
 	for i := range len(runes) {
 		if runes[i] != '@' {
 			continue
@@ -95,11 +107,12 @@ func (a *Service) ExtractExplicitAgentMention(ctx context.Context, text string) 
 			continue
 		}
 		cand := string(runes[i+1 : j])
-		if ag, ok := a.ResolveChannelAgent(ctx, cand); ok {
-			return ag, true
+		if ag, ok := a.ResolveChannelAgent(ctx, cand); ok && !seen[ag.Id] {
+			seen[ag.Id] = true
+			out = append(out, ag)
 		}
 	}
-	return protocol.Agent{}, false
+	return out
 }
 
 // EnsureChannelResidentSession reuses an existing resident session if still open and matching,

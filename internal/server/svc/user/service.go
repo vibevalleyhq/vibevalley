@@ -766,4 +766,3 @@ func (u *Service) AuthenticateBearerToken(ctx context.Context, rawToken string) 
 		Name:        authed.Name,
 	}, true
 }
-

@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"path"
 	"net/url"
+	"path"
 	"strings"
 
 	domainmedia "vibevalley.dev/vibevalley/internal/media"

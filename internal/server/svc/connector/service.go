@@ -459,4 +459,3 @@ func (c *Service) loginWeixin(ctx context.Context, req protocol.ConnectorLoginIn
 	c.waitWeixinMoment(ctx, attempt, progCh)
 	return c.statusOf(ctx, protocol.ConnectorIDWeixin), nil
 }
-

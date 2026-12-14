@@ -73,15 +73,15 @@ type managedLiveSession struct {
 	cwd       string
 	sess      oarcore.Session
 
-	mu             sync.Mutex
-	active         *activeTurnState
-	disposed       bool
-	appliedModel   *string
-	appliedEffort  *string
-	appliedPerm    protocol.SessionPermissionMode
-	lastTitle      string
-	lastResumeID   *string
-	resumeSynced   bool
+	mu                  sync.Mutex
+	active              *activeTurnState
+	disposed            bool
+	appliedModel        *string
+	appliedEffort       *string
+	appliedPerm         protocol.SessionPermissionMode
+	lastTitle           string
+	lastResumeID        *string
+	resumeSynced        bool
 	onTitle             func(string)
 	onResumeID          func(*string)
 	titleWatchStop      context.CancelFunc

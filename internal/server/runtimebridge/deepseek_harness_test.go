@@ -69,9 +69,9 @@ func (s *fakeDSHBridgeSession) ResumeID() *string {
 	id := "dsh-upstream-1"
 	return &id
 }
-func (s *fakeDSHBridgeSession) SessionTitle() *string         { return nil }
-func (s *fakeDSHBridgeSession) Abort(context.Context) error   { return nil }
-func (s *fakeDSHBridgeSession) Dispose(context.Context)       { s.closeOnce.Do(func() { close(s.events) }) }
+func (s *fakeDSHBridgeSession) SessionTitle() *string       { return nil }
+func (s *fakeDSHBridgeSession) Abort(context.Context) error { return nil }
+func (s *fakeDSHBridgeSession) Dispose(context.Context)     { s.closeOnce.Do(func() { close(s.events) }) }
 func (s *fakeDSHBridgeSession) Prompt(_ context.Context, prompt []oarcore.ContentBlock) error {
 	var text string
 	for _, b := range prompt {

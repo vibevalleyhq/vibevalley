@@ -327,4 +327,3 @@ func (p *Service) Delete(ctx context.Context, id protocol.ProjectId) *protocol.A
 	p.notifySessions(ctx)
 	return nil
 }
-
