@@ -220,7 +220,7 @@ func (pg *Page) renderOrchestratorDetailMain(
 							design.ActionButton(locales.ProjectsOpenTrajectory(), design.ButtonGhost, p).
 								Label("orchestrator-run-open-" + runCopy.Id).
 								OnClick(func() {
-									s.OpenTarget(shell.RouteSessions, sessID)
+									pg.openSession(s, sessID)
 								})
 						}
 					})

@@ -188,7 +188,31 @@ type Page struct {
 
 	// Cross-page callbacks wired by Workbench.
 	OnStartIssueInProjects func(s *shell.Shell, iss protocol.Issue)
+	OnOpenSession          func(s *shell.Shell, sessionID string)
 	OnOpenMarkdownLink     func(s *shell.Shell, url string)
+}
+
+func (pg *Page) openSession(s *shell.Shell, sessionID string) {
+	sid := strings.TrimSpace(sessionID)
+	if sid == "" || s == nil {
+		return
+	}
+	if pg != nil && pg.OnOpenSession != nil {
+		pg.OnOpenSession(s, sid)
+		return
+	}
+	s.OpenTarget(shell.RouteSessions, sid)
+}
+
+// ActiveSessionIDForIssue returns the active working session ID for an issue when one exists.
+func (pg *Page) ActiveSessionIDForIssue(s *shell.Shell, issueID protocol.IssueId) string {
+	if pg == nil || s == nil || issueID == "" {
+		return ""
+	}
+	if sess := pg.activeSessionForIssue(s, issueID); sess != nil {
+		return strings.TrimSpace(string(sess.Id))
+	}
+	return ""
 }
 
 // New constructs a Board page initialized with Kanban mode and "all" scope.

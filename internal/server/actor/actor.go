@@ -5,11 +5,13 @@ package actor
 
 import (
 	"context"
+	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-// Context carries the authenticated human caller's identity inside request contexts.
+// Context carries the authenticated human caller's identity (and optional
+// session/agent provenance for MCP or runtime-driven calls) inside request contexts.
 // When absent (solo embedded calls or direct unit tests), From defaults to the solo
 // local owner ("self" / "You" / owner) so solo mode has zero setup friction.
 type Context struct {
@@ -19,6 +21,8 @@ type Context struct {
 	Role        protocol.UserRole
 	TokenID     string
 	IsTeam      bool
+	SessionID   string
+	AgentID     string
 }
 
 type contextKey struct{}
@@ -76,10 +80,23 @@ func (a Context) ParticipantString() string {
 }
 
 // ActorRef returns the protocol.ActorRef for issue comments and activity attribution.
+// When AgentID is set (e.g. an agent session acting over MCP), attribution points to
+// that agent rather than the human owner.
 func (a Context) ActorRef() protocol.ActorRef {
+	if aid := strings.TrimSpace(a.AgentID); aid != "" {
+		return protocol.ActorRef{Kind: protocol.ActorRefKindAgent, Id: aid}
+	}
 	uid := a.UserID
 	if uid == "" {
 		uid = "self"
 	}
 	return protocol.ActorRef{Kind: protocol.ActorRefKindUser, Id: uid}
+}
+
+// SessionIDPtr returns the originating session ID when present, or nil.
+func (a Context) SessionIDPtr() *string {
+	if sid := strings.TrimSpace(a.SessionID); sid != "" {
+		return &sid
+	}
+	return nil
 }

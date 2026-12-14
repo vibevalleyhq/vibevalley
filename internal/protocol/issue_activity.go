@@ -434,17 +434,20 @@ type IssueActivityRecord struct {
 	IssueId   IssueId              `json:"issueId"`
 	Actor     ActorRef             `json:"actor"`
 	Payload   IssueActivityPayload `json:"payload"`
+	SessionId *string              `json:"sessionId,omitempty"`
 	CreatedAt int64                `json:"createdAt"`
 }
 
 type Milestone struct {
-	At   int64         `json:"at"`
-	Kind MilestoneKind `json:"kind"`
-	Who  *string       `json:"who,omitempty"`
-	Text string        `json:"text"`
-	Said *string       `json:"said,omitempty"`
-	Run  *string       `json:"run,omitempty"`
-	Fix  *Missing      `json:"fix,omitempty"`
+	At          int64         `json:"at"`
+	Kind        MilestoneKind `json:"kind"`
+	Who         *string       `json:"who,omitempty"`
+	Text        string        `json:"text"`
+	Said        *string       `json:"said,omitempty"`
+	Run         *string       `json:"run,omitempty"`
+	SessionId   *string       `json:"sessionId,omitempty"`
+	SessionName *string       `json:"sessionName,omitempty"`
+	Fix         *Missing      `json:"fix,omitempty"`
 }
 
 type IssueTimeline struct {

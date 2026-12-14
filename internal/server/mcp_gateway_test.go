@@ -508,3 +508,80 @@ func TestWorkspacePluginOverridesGlobalAndBatchInspect(t *testing.T) {
 		t.Fatalf("expected missing required title error, got isErr=%v text=%s", isErr, missText)
 	}
 }
+
+func TestMcpGateway_IssueStatusProvenanceRecordsActorAndSession(t *testing.T) {
+	ctx := context.Background()
+	home := t.TempDir()
+	app, err := CreateAppWithOverrides(ctx, Config{
+		Home:      home,
+		WorkRoot:  home,
+		Version:   "0.1.0-test",
+		FakeMode:  true,
+		TickCrons: false,
+	}, TestOverrides{SkipHomeLock: true})
+	if err != nil {
+		t.Fatalf("CreateAppWithOverrides: %v", err)
+	}
+	defer func() { _ = app.Close(ctx) }()
+
+	// Persist a real session so MCP provenance resolves both session name and actor.
+	sessID := "sess-prov-1"
+	if err := app.store.SQL.Session.Put(ctx, &protocol.Session{
+		Id:         sessID,
+		Controller: protocol.SessionControllerUser,
+		Name:       "DSH Investigation",
+		Runtime:    "dsh",
+		Policy:     protocol.ExecutionPolicy{Kind: protocol.ExecutionPolicyKindSandboxDir},
+		Phase:      protocol.NewPhaseResting(),
+		HiredAt:    1000,
+	}, false); err != nil {
+		t.Fatalf("save session: %v", err)
+	}
+
+	mcp := app.Ports().MCP.(*McpService)
+	applied, apiErr := mcp.issues.Create(ctx, protocol.IssueRequest{
+		Title: "Verify provenance",
+	})
+	if apiErr != nil {
+		t.Fatalf("create issue: %v", apiErr)
+	}
+	issID := string(applied.Issue.Id)
+
+	hdrs := map[string]string{
+		HeaderMCPCaller:    "orchestrator",
+		HeaderMCPSessionID: sessID,
+	}
+
+	// Progressive disclosure: inspect issue_status, then invoke it from the session.
+	if _, isErr := decodeToolCallReply(t, mcp.HandleHTTP(ctx, hdrs, "", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"vv_list_tools","arguments":{"namespace":"issue","tool":"issue_status"}}}`).Body); isErr {
+		t.Fatalf("inspect issue_status failed")
+	}
+	callBody := `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"issue","tool":"issue_status","args":{"id":"` + issID + `","status":"in_progress"}}}}`
+	if txt, isErr := decodeToolCallReply(t, mcp.HandleHTTP(ctx, hdrs, "", callBody).Body); isErr {
+		t.Fatalf("issue_status failed: %s", txt)
+	}
+
+	tl, apiErr := mcp.issues.Timeline(ctx, issID)
+	if apiErr != nil {
+		t.Fatalf("timeline: %v", apiErr)
+	}
+	var found *protocol.Milestone
+	for i := range tl.Milestones {
+		if tl.Milestones[i].Kind == protocol.MilestoneKindStatusChanged {
+			found = &tl.Milestones[i]
+			break
+		}
+	}
+	if found == nil {
+		t.Fatalf("expected status_changed milestone, got %+v", tl.Milestones)
+	}
+	if found.SessionId == nil || *found.SessionId != sessID {
+		t.Fatalf("expected SessionId=%q, got %v", sessID, found.SessionId)
+	}
+	if found.SessionName == nil || *found.SessionName != "DSH Investigation" {
+		t.Fatalf("expected SessionName=%q, got %v", "DSH Investigation", found.SessionName)
+	}
+	if found.Who == nil || *found.Who != "DSH Investigation" {
+		t.Fatalf("expected Who=%q, got %v", "DSH Investigation", found.Who)
+	}
+}

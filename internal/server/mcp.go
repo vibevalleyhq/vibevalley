@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/server/actor"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
 	svcchannel "vibevalley.dev/vibevalley/internal/server/svc/channel"
@@ -113,6 +114,12 @@ func (m *McpService) HandleHTTP(ctx context.Context, headers map[string]string, 
 		pairs = append(pairs, [2]string{k, v})
 	}
 	ctx = withMcpRequestMeta(ctx, headers)
+	if meta := mcpMetaFromContext(ctx); meta.actor.SessionID != "" && meta.actor.AgentID == "" {
+		if label := m.resolveSessionActorName(ctx, meta.actor.SessionID); label != "" {
+			meta.actor.AgentID = label
+			ctx = actor.With(ctx, meta.actor)
+		}
+	}
 	reply := oarmcp.DispatchHTTP(ctx, m, oarmcp.ParseHttpHeaderPairs(pairs), bearerToken, body)
 	return gateway.McpReply{
 		Status:          reply.Status,

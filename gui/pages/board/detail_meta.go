@@ -304,7 +304,7 @@ func (pg *Page) renderIssueGitHubAndRunsSection(
 			bizboard.ActLines(p, bizboard.ActLinesProps{
 				Runs: actRuns,
 				OnOpenSession: func(sessionID string) {
-					s.OpenTarget(shell.RouteSessions, sessionID)
+					pg.openSession(s, sessionID)
 				},
 				OnOpenChannel: func(channelID string) {
 					s.OpenTarget(shell.RouteChannels, channelID)

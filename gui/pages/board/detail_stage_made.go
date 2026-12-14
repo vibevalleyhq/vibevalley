@@ -146,7 +146,7 @@ func (pg *Page) renderActiveLiveAndStage(
 			OnStop:     func() { pg.HandleIssueStageAct(s, iss, protocol.IssueActStop) },
 			OnComplete: func() { pg.HandleIssueStageAct(s, iss, protocol.IssueActComplete) },
 			OnOpenTrajectory: func(sid string) {
-				s.OpenTarget(shell.RouteSessions, sid)
+				pg.openSession(s, sid)
 			},
 		})
 	}
@@ -191,7 +191,7 @@ func (pg *Page) renderActiveLiveAndStage(
 				pg.SubmitIssueStageSay(s, iss, protocol.IssueActAnswer, option)
 			},
 			OnOpenTrajectory: func(sid string) {
-				s.OpenTarget(shell.RouteSessions, sid)
+				pg.openSession(s, sid)
 			},
 		})
 	}
@@ -409,8 +409,11 @@ func (pg *Page) renderActiveMadeAndActivity(
 		},
 		OnOpenRun: func(sessionID, _ string) {
 			if sessionID != "" {
-				s.OpenTarget(shell.RouteSessions, sessionID)
+				pg.openSession(s, sessionID)
 			}
+		},
+		OnOpenSession: func(sessionID string) {
+			pg.openSession(s, sessionID)
 		},
 		OnPickBeforeShot: func(attachmentID string) {
 			_ = pg.AttachIssueEvidence(s, iss.Id, "row-1", protocol.EvidenceSideBefore, "before shot", "", attachmentID)
