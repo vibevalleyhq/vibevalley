@@ -108,12 +108,7 @@ func (pg *Page) isItemRead(id string) bool {
 	return pg.readSet[id]
 }
 
-func uxText(s *shell.Shell, zh, en string) string {
-	if s != nil && s.Locale == protocol.LocaleEn {
-		return en
-	}
-	return zh
-}
+func uxText(s *shell.Shell, zh, en string) string { return s.Text(zh, en) }
 
 // MarkAllRead changes only the local triage state.
 func (pg *Page) MarkAllRead(s *shell.Shell) {

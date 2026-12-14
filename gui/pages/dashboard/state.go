@@ -97,12 +97,7 @@ func (st *Page) BuildDecisionQueue(s *shell.Shell, board *protocol.BoardSlice, s
 	return st.buildDecisionQueue(s, board, sessions, inbox)
 }
 
-func uxText(s *shell.Shell, zh, en string) string {
-	if s != nil && s.Locale == protocol.LocaleEn {
-		return en
-	}
-	return zh
-}
+func uxText(s *shell.Shell, zh, en string) string { return s.Text(zh, en) }
 
 type dashboardAttentionItem struct {
 	Key        string

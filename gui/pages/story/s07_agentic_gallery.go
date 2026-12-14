@@ -5,6 +5,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
 )
@@ -398,6 +399,69 @@ func stories07AgenticGallery() []StorySpec {
 						OnMute:     func() { muteSig.Set(!muteSig.Get()) },
 						OnEnd:      func() { stSig.Set("idle") },
 					}, p)
+				})
+			},
+		},
+		{
+			ID: "floating-pill-and-nav-row", Title: "Floating Pill & Nav Row", Group: GroupNavigation, Ring: 0,
+			GoPath:  "gui/design.FloatingPill",
+			Status:  StatusReady,
+			Summary: "Elevated floating toolbar pill container and sidebar navigation row with active highlight and count badge.",
+			Keywords: []string{"浮动条", "导航行", "floating", "pill", "nav", "row"},
+			Render: func(p design.Palette, _ *Knobs, d Dataset) {
+				active := myui.NewSignal("inbox")
+				myui.Column().Style(style.Gap(10), style.Width(style.Percent(100))).Children(func() {
+					design.FloatingPill(p, func() {
+						design.IconButton("search", "Search", false, p)
+						design.IconButton("plus", "Add", false, p)
+						design.IconButton("settings", "Settings", false, p)
+					})
+					myui.Dynamic(func() {
+						cur := active.Get()
+						design.NavRow(design.NavRowProps{
+							Text:     "Inbox",
+							Icon:     "inbox",
+							Trailing: func() { design.Tag("4", design.TagToneOk, p) },
+							Active:   cur == "inbox",
+							OnClick:  func() { active.Set("inbox") },
+						}, p)
+						design.NavRow(design.NavRowProps{
+							Text:    FixtureTitle(d),
+							Icon:    "board",
+							Active:  cur == "board",
+							OnClick: func() { active.Set("board") },
+						}, p)
+					})
+				})
+			},
+		},
+		{
+			ID: "board-triage-and-reopen", Title: "Board Triage, Look Menu & Reopen Banner", Group: GroupAgentic, Ring: 2,
+			GoPath:  "gui/components/board.ReopenBanner",
+			Status:  StatusReady,
+			Summary: "Board workflow controls: closed-issue ReopenBanner, backlog TodoTriageActions, and BoardLookMenu display popover.",
+			Keywords: []string{"看板", "重开", "筛选", "board", "reopen", "triage", "look", "display"},
+			Render: func(p design.Palette, _ *Knobs, d Dataset) {
+				look := myui.NewSignalFunc(board.DefaultBoardLook(), func(_, _ board.BoardLook) bool { return false })
+				myui.Column().Style(style.Gap(10), style.Width(style.Percent(100))).Children(func() {
+					board.ReopenBanner(p, board.ReopenBannerProps{
+						IssueTitle:      FixtureTitle(d),
+						OnRequestReopen: func() {},
+					})
+					myui.Row().Style(style.Gap(10), style.Align(style.Center), style.Wrap(true)).Children(func() {
+						board.TodoTriageActions(p, board.TodoTriageActionsProps{
+							Backlog:     true,
+							Startable:   true,
+							OnMarkReady: func() {},
+							OnOpenDraft: func() {},
+						})
+						myui.Dynamic(func() {
+							board.BoardLookMenu(p, board.BoardLookMenuProps{
+								Look:     look.Get(),
+								OnChange: func(next board.BoardLook) { look.Set(next) },
+							})
+						})
+					})
 				})
 			},
 		},
