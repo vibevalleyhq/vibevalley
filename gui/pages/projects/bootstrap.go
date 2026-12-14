@@ -46,11 +46,8 @@ func (pg *Page) scheduleBootstrap(s *shell.Shell) {
 		pg.wakeFromBackground(s)
 		pg.mu.Lock()
 		active := pg.activeRepoLocked()
-		needDisk := active != nil && (active.Path != "" || active.ActiveWorktree != "") && pg.rightHubNeedsDiskLocked()
 		pg.mu.Unlock()
-		if needDisk {
-			pg.scheduleRepoDiskRefresh(s, active)
-		}
+		pg.focusWorkspaceRepo(s, active)
 		pg.fetchCatalogMetadataRPCs(s)
 		pg.wakeFromBackground(s)
 	})

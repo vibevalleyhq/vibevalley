@@ -160,7 +160,7 @@ func renderRightGitSubBar(
 				{ID: string(RightTabCommits), TestLabel: "right-tab-commits", Label: locales.ProjectsCommits()},
 			}, string(activeTab), func(id string) {
 				pg.switchRightHubTab(s, RightHubTab(id), false)
-				pg.scheduleRepoDiskRefresh(s, repo)
+				pg.focusWorkspaceRepo(s, repo)
 			}, p)
 		})
 }
@@ -206,7 +206,7 @@ func renderRightHubTabBar(
 		switch picked {
 		case RightTabChanges, RightTabFiles:
 			pg.switchRightHubTab(s, picked, false)
-			pg.scheduleRepoDiskRefresh(s, repo)
+			pg.focusWorkspaceRepo(s, repo)
 		case RightTabTerminal:
 			pg.openOrFocusRightTerminal(p, s, repo)
 		}

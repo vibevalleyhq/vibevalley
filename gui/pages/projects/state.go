@@ -96,8 +96,6 @@ type RepoEntry struct {
 	TreeLoadedDirs     map[string]bool
 	TreeLoaded         bool
 	GitLoaded          bool
-	DiskLoading        bool
-	DiskDirty          bool
 	LastSettledEditSeq int64
 }
 
@@ -290,6 +288,8 @@ type Page struct {
 	savedActiveRepoPath                                                       string
 	ux                                                                        projectsUXState
 	chatUX                                                                    *chatUXState
+	repoSvc                                                                   *workspace.RepoWatchService[repoDiskSnapshot]
+	repoSvcShell                                                              *shell.Shell
 }
 
 // rightHubNeedsDiskLocked reports whether the right-hand workspace hub is currently

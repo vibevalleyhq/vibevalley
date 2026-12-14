@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/gui/host/platform"
+	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -18,41 +19,72 @@ import (
 	"vibevalley.dev/vibevalley/pkg/vfs"
 )
 
-func (pg *Page) refreshRepoDiskState(repo *RepoEntry) {
+type repoDiskSnapshot struct {
+	Dir        string
+	Git        projectGitSnapshot
+	Tree       []widgets.TreeItemNode
+	LoadedDirs map[string]bool
+}
+
+func repoTargetDirLocked(repo *RepoEntry) string {
 	if repo == nil {
-		return
+		return ""
 	}
-	pg.mu.Lock()
-	targetDir := repo.ActiveWorktree
-	if targetDir == "" {
-		targetDir = repo.Path
+	if wt := strings.TrimSpace(repo.ActiveWorktree); wt != "" {
+		return wt
 	}
-	if strings.TrimSpace(targetDir) == "" {
-		repo.IsGit = false
-		repo.GitLoaded = true
-		repo.TreeLoaded = true
-		pg.mu.Unlock()
-		return
+	return strings.TrimSpace(repo.Path)
+}
+
+func (pg *Page) ensureRepoServiceLocked(s *shell.Shell) *workspace.RepoWatchService[repoDiskSnapshot] {
+	if s != nil {
+		pg.repoSvcShell = s
 	}
-	pg.mu.Unlock()
-	gitSnap := inspectRealGitRepo(targetDir)
+	if pg.repoSvc != nil {
+		return pg.repoSvc
+	}
+	pg.repoSvc = workspace.NewRepoWatchService(workspace.RepoWatchOptions[repoDiskSnapshot]{
+		SyncMode: !platform.IsAppRunning(),
+		Inspect: func(_ context.Context, canonicalDir string) repoDiskSnapshot {
+			return pg.inspectWorkspaceDir(canonicalDir)
+		},
+		OnUpdate: func(canonicalDir string, snap repoDiskSnapshot) {
+			pg.applyRepoDiskSnapshot(canonicalDir, snap)
+		},
+	})
+	return pg.repoSvc
+}
+
+func (pg *Page) inspectWorkspaceDir(canonicalDir string) repoDiskSnapshot {
+	gitSnap := inspectRealGitRepo(canonicalDir)
 
 	pg.mu.Lock()
 	var expanded map[string]bool
-	if pg.ActiveRepoID == repo.ID && len(pg.ExpandedTreeDirs) > 0 {
+	if active := pg.activeRepoLocked(); active != nil && workspace.CanonicalRepoDir(repoTargetDirLocked(active)) == canonicalDir && len(pg.ExpandedTreeDirs) > 0 {
 		expanded = make(map[string]bool, len(pg.ExpandedTreeDirs))
 		maps.Copy(expanded, pg.ExpandedTreeDirs)
 	}
 	pg.mu.Unlock()
 
-	tree, loadedDirs := scanRealRepoFileTree(targetDir, expanded)
+	tree, loadedDirs := scanRealRepoFileTree(canonicalDir, expanded)
+	return repoDiskSnapshot{
+		Dir:        canonicalDir,
+		Git:        gitSnap,
+		Tree:       tree,
+		LoadedDirs: loadedDirs,
+	}
+}
+
+func (pg *Page) applyRepoDiskSnapshot(canonicalDir string, snap repoDiskSnapshot) {
+	tree := snap.Tree
+	loadedDirs := snap.LoadedDirs
 
 	// If the user expanded additional folders while the scan was in flight,
 	// hydrate those too before swapping repo.Tree so open folders never go blank.
 	for {
 		pg.mu.Lock()
 		var missing []string
-		if pg.ActiveRepoID == repo.ID {
+		if active := pg.activeRepoLocked(); active != nil && workspace.CanonicalRepoDir(repoTargetDirLocked(active)) == canonicalDir {
 			for dir, isExp := range pg.ExpandedTreeDirs {
 				if isExp && !loadedDirs[dir] {
 					missing = append(missing, dir)
@@ -60,31 +92,144 @@ func (pg *Page) refreshRepoDiskState(repo *RepoEntry) {
 			}
 		}
 		if len(missing) == 0 {
-			repo.IsGit = gitSnap.IsRepo
-			if gitSnap.Branch != "" {
-				repo.Branch = gitSnap.Branch
+			var pendingDiff *pendingDiffLoad
+			var matched bool
+			for _, repo := range pg.Repos {
+				if workspace.CanonicalRepoDir(repoTargetDirLocked(repo)) != canonicalDir {
+					continue
+				}
+				matched = true
+				applySnapshotToRepoLocked(repo, snap.Git, tree, loadedDirs)
+				if repo.ID == pg.ActiveRepoID {
+					pendingDiff = pg.syncActiveRepoSelectionLocked(repo)
+				}
 			}
-			repo.Ahead = gitSnap.Ahead
-			repo.Behind = gitSnap.Behind
-			repo.Commits = gitSnap.Commits
-			repo.GitError = gitSnap.Error
-			repo.Worktrees = gitSnap.Worktrees
-			repo.Changes = gitSnap.Changes
-			repo.Branches = gitSnap.Branches
-			repo.CommitsList = gitSnap.CommitsList
-			repo.Tree = tree
-			repo.TreeLoadedDirs = loadedDirs
-			repo.TreeLoaded = true
-			repo.GitLoaded = true
-			pendingDiff := pg.syncActiveRepoSelectionLocked(repo)
+			sh := pg.repoSvcShell
 			pg.mu.Unlock()
 			pg.applyPendingDiffLoad(pendingDiff)
+			if matched && sh != nil {
+				pg.wakeDomainsFromBackground(sh, DomainRightHub)
+			}
 			return
 		}
 		pg.mu.Unlock()
 
-		tree, loadedDirs = hydrateTreeDirs(targetDir, tree, loadedDirs, missing)
+		tree, loadedDirs = hydrateTreeDirs(canonicalDir, tree, loadedDirs, missing)
 	}
+}
+
+func applySnapshotToRepoLocked(repo *RepoEntry, gitSnap projectGitSnapshot, tree []widgets.TreeItemNode, loadedDirs map[string]bool) {
+	repo.IsGit = gitSnap.IsRepo
+	if gitSnap.Branch != "" {
+		repo.Branch = gitSnap.Branch
+	}
+	repo.Ahead = gitSnap.Ahead
+	repo.Behind = gitSnap.Behind
+	repo.Commits = gitSnap.Commits
+	repo.GitError = gitSnap.Error
+	repo.Worktrees = gitSnap.Worktrees
+	repo.Changes = gitSnap.Changes
+	repo.Branches = gitSnap.Branches
+	repo.CommitsList = gitSnap.CommitsList
+	repo.Tree = tree
+	repo.TreeLoadedDirs = loadedDirs
+	repo.TreeLoaded = true
+	repo.GitLoaded = true
+}
+
+// focusWorkspaceRepo activates the workspace-scoped RepoWatchService on repo's
+// active directory (or clears focus for logical 0-repo projects). Switching
+// sessions within the same repo/worktree hits the cached snapshot with zero re-scans.
+func (pg *Page) focusWorkspaceRepo(s *shell.Shell, repo *RepoEntry) {
+	if pg == nil {
+		return
+	}
+	pg.mu.Lock()
+	targetDir := repoTargetDirLocked(repo)
+	if targetDir == "" {
+		if repo != nil {
+			repo.IsGit = false
+			repo.GitLoaded = true
+			repo.TreeLoaded = true
+		}
+		svc := pg.repoSvc
+		pg.mu.Unlock()
+		if svc != nil {
+			svc.Focus("")
+		}
+		return
+	}
+	svc := pg.ensureRepoServiceLocked(s)
+	pg.mu.Unlock()
+
+	snap, hit := svc.Focus(targetDir)
+	if !hit {
+		return
+	}
+	canonical := workspace.CanonicalRepoDir(targetDir)
+	pg.mu.Lock()
+	var pendingDiff *pendingDiffLoad
+	if repo != nil && workspace.CanonicalRepoDir(repoTargetDirLocked(repo)) == canonical && !repo.GitLoaded {
+		applySnapshotToRepoLocked(repo, snap.Git, snap.Tree, snap.LoadedDirs)
+		if repo.ID == pg.ActiveRepoID {
+			pendingDiff = pg.syncActiveRepoSelectionLocked(repo)
+		}
+	}
+	pg.mu.Unlock()
+	pg.applyPendingDiffLoad(pendingDiff)
+}
+
+// RefreshFocusedWorkspace triggers a single-flight refresh of the currently focused
+// workspace directory (e.g. when the desktop window regains focus).
+func (pg *Page) RefreshFocusedWorkspace() {
+	if pg == nil {
+		return
+	}
+	pg.mu.Lock()
+	svc := pg.repoSvc
+	pg.mu.Unlock()
+	if svc != nil {
+		svc.RefreshFocused()
+	}
+}
+
+// FocusedRepoDir returns the canonical directory currently watched by RepoWatchService.
+func (pg *Page) FocusedRepoDir() string {
+	if pg == nil {
+		return ""
+	}
+	pg.mu.Lock()
+	svc := pg.repoSvc
+	pg.mu.Unlock()
+	if svc == nil {
+		return ""
+	}
+	return svc.FocusedDir()
+}
+
+func (pg *Page) refreshRepoDiskState(repo *RepoEntry) {
+	if repo == nil {
+		return
+	}
+	pg.mu.Lock()
+	targetDir := repoTargetDirLocked(repo)
+	if targetDir == "" {
+		repo.IsGit = false
+		repo.GitLoaded = true
+		repo.TreeLoaded = true
+		pg.mu.Unlock()
+		return
+	}
+	pg.mu.Unlock()
+	canonical := workspace.CanonicalRepoDir(targetDir)
+	snap := pg.inspectWorkspaceDir(canonical)
+	pg.applyRepoDiskSnapshot(canonical, snap)
+	pg.mu.Lock()
+	inList := slices.Contains(pg.Repos, repo)
+	if !inList {
+		applySnapshotToRepoLocked(repo, snap.Git, snap.Tree, snap.LoadedDirs)
+	}
+	pg.mu.Unlock()
 }
 
 type pendingDiffLoad struct {
@@ -397,6 +542,7 @@ func (pg *Page) mountRepoPath(s *shell.Shell, rawPath string) {
 		pg.MountOpenSig.Set(false)
 	}
 	pg.applyPendingDiffLoad(pendingDiff)
+	pg.focusWorkspaceRepo(s, entry)
 	pg.MountPathInput.Set("")
 	pg.bump(s)
 }
