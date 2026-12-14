@@ -10,6 +10,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"vibevalley.dev/vibevalley/internal/game"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -357,18 +358,7 @@ func plotKeyOf(h protocol.Session, issue *protocol.Issue) string {
 }
 
 func sessionIssuesMap(issues []protocol.Issue) map[string]*protocol.Issue {
-	m := make(map[string]*protocol.Issue, len(issues))
-	for i := range issues {
-		iss := &issues[i]
-		for _, a := range iss.Assignments {
-			for _, exec := range a.Executions {
-				if _, exists := m[exec.Session]; !exists {
-					m[exec.Session] = iss
-				}
-			}
-		}
-	}
-	return m
+	return game.SessionIssuesMap(issues)
 }
 
 func ExtractIssueNumberFromText(text string) (int64, bool) {

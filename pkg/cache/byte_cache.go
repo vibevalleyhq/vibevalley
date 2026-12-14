@@ -52,22 +52,13 @@ func DigestHash(length int, digest [32]byte) uint64 {
 	return head ^ bits.RotateLeft64(uint64(length), 19)
 }
 
-type byteNode[K comparable, V any] struct {
-	key         K
-	value       V
-	weightBytes int
-	prev        *byteNode[K, V]
-	next        *byteNode[K, V]
-}
-
 // ByteWeightedLRU is an O(1) LRU cache bounded simultaneously by maxEntries and maxBytes.
 // Entries heavier than maxBytes are rejected without evicting existing warm entries.
 type ByteWeightedLRU[K comparable, V any] struct {
+	lruList[K, V]
 	maxEntries        int
 	maxBytes          int
-	index             map[K]*byteNode[K, V]
-	head              *byteNode[K, V]
-	tail              *byteNode[K, V]
+	index             map[K]*lruNode[K, V]
 	currentBytes      int
 	peakBytes         int
 	hits              uint64
@@ -88,7 +79,7 @@ func NewByteWeightedLRU[K comparable, V any](maxEntries, maxBytes int) *ByteWeig
 	return &ByteWeightedLRU[K, V]{
 		maxEntries: maxEntries,
 		maxBytes:   maxBytes,
-		index:      make(map[K]*byteNode[K, V], initCap),
+		index:      make(map[K]*lruNode[K, V], initCap),
 	}
 }
 
@@ -107,8 +98,7 @@ func (c *ByteWeightedLRU[K, V]) MaxBytes() int { return c.maxBytes }
 // Clear removes all entries and resets all statistics.
 func (c *ByteWeightedLRU[K, V]) Clear() {
 	clear(c.index)
-	c.head = nil
-	c.tail = nil
+	c.reset()
 	c.currentBytes = 0
 	c.peakBytes = 0
 	c.hits = 0
@@ -176,7 +166,7 @@ func (c *ByteWeightedLRU[K, V]) Insert(key K, value V, weightBytes int) bool {
 	entryRoom := c.maxEntries - 1
 	c.evictUntil(byteRoom, entryRoom)
 
-	node := &byteNode[K, V]{
+	node := &lruNode[K, V]{
 		key:         key,
 		value:       value,
 		weightBytes: weight,
@@ -201,41 +191,7 @@ func (c *ByteWeightedLRU[K, V]) Remove(key K) (V, bool) {
 	return node.value, true
 }
 
-func (c *ByteWeightedLRU[K, V]) unlink(node *byteNode[K, V]) {
-	if node.prev != nil {
-		node.prev.next = node.next
-	} else {
-		c.head = node.next
-	}
-	if node.next != nil {
-		node.next.prev = node.prev
-	} else {
-		c.tail = node.prev
-	}
-	node.prev = nil
-	node.next = nil
-}
-
-func (c *ByteWeightedLRU[K, V]) pushFront(node *byteNode[K, V]) {
-	node.prev = nil
-	node.next = c.head
-	if c.head != nil {
-		c.head.prev = node
-	} else {
-		c.tail = node
-	}
-	c.head = node
-}
-
-func (c *ByteWeightedLRU[K, V]) moveToFront(node *byteNode[K, V]) {
-	if c.head == node {
-		return
-	}
-	c.unlink(node)
-	c.pushFront(node)
-}
-
-func (c *ByteWeightedLRU[K, V]) removeNode(node *byteNode[K, V], countEviction bool) {
+func (c *ByteWeightedLRU[K, V]) removeNode(node *lruNode[K, V], countEviction bool) {
 	c.unlink(node)
 	delete(c.index, node.key)
 	if node.weightBytes >= c.currentBytes {

@@ -362,7 +362,7 @@ func FamilyEntry(id string, children []*protocol.Issue) LedgerEntry {
 		nodes = append(nodes, DagNode{Id: c.Id, After: c.BlockedBy})
 	}
 	parallel := false
-	for _, layer := range dagLayers(nodes) {
+	for _, layer := range DagLayers(nodes) {
 		cnt := 0
 		for _, nid := range layer {
 			if merged[nid] {

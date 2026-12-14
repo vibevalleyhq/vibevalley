@@ -4,13 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"vibevalley.dev/vibevalley/internal/game"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-type DagNode struct {
-	Id    string
-	After []string
-}
+type DagNode = game.DagNode
 
 type DagProblemKind string
 
@@ -93,7 +91,7 @@ func DagProblems(nodes []DagNode) []DagProblem {
 		return problems
 	}
 	laid := make(map[string]bool, len(nodes))
-	for _, layer := range dagLayers(nodes) {
+	for _, layer := range game.DagLayers(nodes) {
 		for _, id := range layer {
 			laid[id] = true
 		}
@@ -108,60 +106,6 @@ func DagProblems(nodes []DagNode) []DagProblem {
 		problems = append(problems, DagProblem{Kind: DagProblemCircle, Circle: circle})
 	}
 	return problems
-}
-
-func dagLayers(nodes []DagNode) [][]string {
-	known := make(map[string]bool, len(nodes))
-	for _, n := range nodes {
-		known[n.Id] = true
-	}
-	depth := make(map[string]int, len(nodes))
-	changed := true
-	for pass := 0; changed && pass <= len(nodes); pass++ {
-		changed = false
-		for _, n := range nodes {
-			if _, ok := depth[n.Id]; ok {
-				continue
-			}
-			d := 0
-			ready := true
-			for _, x := range n.After {
-				if !known[x] || x == n.Id {
-					continue
-				}
-				nd, ok := depth[x]
-				if !ok {
-					ready = false
-					break
-				}
-				if nd+1 > d {
-					d = nd + 1
-				}
-			}
-			if ready {
-				depth[n.Id] = d
-				changed = true
-			}
-		}
-	}
-	var layers [][]string
-	for _, n := range nodes {
-		d, ok := depth[n.Id]
-		if !ok {
-			continue
-		}
-		for len(layers) <= d {
-			layers = append(layers, nil)
-		}
-		layers[d] = append(layers[d], n.Id)
-	}
-	var out [][]string
-	for _, l := range layers {
-		if len(l) > 0 {
-			out = append(out, l)
-		}
-	}
-	return out
 }
 
 type IssueDepSpec struct {

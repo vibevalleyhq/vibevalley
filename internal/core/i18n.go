@@ -2,15 +2,9 @@ package core
 
 import (
 	"strings"
-	"sync"
 
 	"vibevalley.dev/vibevalley/internal/game"
 	"vibevalley.dev/vibevalley/locales"
-)
-
-var (
-	localeMu  sync.RWMutex
-	curLocale = "zh-Hans"
 )
 
 // NormalizeLocaleTag canonicalizes "zh"/"zh-CN"/"zh-Hans" -> "zh-Hans" and "en*" -> "en".
@@ -24,19 +18,12 @@ func NormalizeLocaleTag(loc string) string {
 
 // SetLocale sets the process-wide default locale ("zh"/"zh-Hans" or "en") used by core projections.
 func SetLocale(locale string) {
-	tag := NormalizeLocaleTag(locale)
-	localeMu.Lock()
-	curLocale = tag
-	localeMu.Unlock()
-	game.SetLocale(tag)
+	game.SetLocale(NormalizeLocaleTag(locale))
 }
 
 // Locale returns the current default locale tag ("zh-Hans" or "en").
 func Locale() string {
-	localeMu.RLock()
-	l := curLocale
-	localeMu.RUnlock()
-	return l
+	return game.Locale()
 }
 
 func coreMsgs() locales.Messages {
@@ -166,33 +153,7 @@ func sharedPriorityText(priority string) string {
 }
 
 func sharedActionText(action string) string {
-	m := coreMsgs()
-	switch action {
-	case "edit_file":
-		return m.SharedActionEditFile()
-	case "mcp":
-		return m.SharedActionMcp()
-	case "none":
-		return m.SharedActionNone()
-	case "other":
-		return m.SharedActionOther()
-	case "read_file":
-		return m.SharedActionReadFile()
-	case "run_command":
-		return m.SharedActionRunCommand()
-	case "search":
-		return m.SharedActionSearch()
-	case "speaking_text":
-		return m.SharedActionSpeakingText()
-	case "thinking":
-		return m.SharedActionThinking()
-	case "wait":
-		return m.SharedActionWait()
-	case "web":
-		return m.SharedActionWeb()
-	default:
-		return action
-	}
+	return game.SharedActionText(action)
 }
 
 func sharedOutcomeText(outcome string) string {
