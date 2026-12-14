@@ -301,7 +301,7 @@ func TestKeyboardOptimisticUndoAndDetailModal(t *testing.T) {
 
 	assertOpsContain(t, stub.CallOps(),
 		protocol.EndpointIssueUpdate,
-		protocol.EndpointIssueSplit,
+		protocol.EndpointIssueCreate,
 		protocol.EndpointAttachmentCreate,
 		protocol.EndpointIssueTimelineGet,
 		protocol.EndpointIssueDiffGet,

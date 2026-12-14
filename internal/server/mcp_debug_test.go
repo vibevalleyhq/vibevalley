@@ -310,10 +310,6 @@ func TestDebugSnapshotTimelineOverrideAndTrajectoryExport(t *testing.T) {
 	if err != nil || snap.Overview.Version == "" {
 		t.Fatalf("Debug.Snapshot failed: %+v err=%v", snap, err)
 	}
-	page, err := dbg.TimelineList(debugproto.DebugTimelineQuery{})
-	if err != nil || len(page.Events) < 2 {
-		t.Fatalf("TimelineList expected >= 2 events, got %+v err=%v", page, err)
-	}
 	filter := "issue."
 	cfg, err := dbg.OverrideSet(debugproto.DebugOverrideConfig{
 		RpcDelayMs:   25,
@@ -324,12 +320,5 @@ func TestDebugSnapshotTimelineOverrideAndTrajectoryExport(t *testing.T) {
 	}
 	if dbg.DelayMS("issue.list") != 25 || dbg.DelayMS("note.list") != 0 {
 		t.Fatalf("DelayMS filter mismatch: issue=%d note=%d", dbg.DelayMS("issue.list"), dbg.DelayMS("note.list"))
-	}
-	if err := dbg.TimelineClear(); err != nil {
-		t.Fatalf("TimelineClear failed: %v", err)
-	}
-	after, _ := dbg.TimelineList(debugproto.DebugTimelineQuery{})
-	if len(after.Events) != 0 {
-		t.Fatalf("expected 0 events after TimelineClear, got %d", len(after.Events))
 	}
 }

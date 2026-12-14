@@ -119,40 +119,6 @@ func TestIssueReviewRecordsFindingsAndTimestamp(t *testing.T) {
 	}
 }
 
-func TestIssueSplitCreatesChildIssues(t *testing.T) {
-	env := newTestEnv(t)
-	parent, _ := env.issue.Create(env.ctx, protocol.IssueRequest{Title: "Epic"})
-	t1 := "Subtask A"
-	t2 := "Subtask B"
-	_, err := env.issue.Split(env.ctx, protocol.IssueSplitInput{
-		Id: parent.Issue.Id,
-		Tasks: []protocol.IssueChildDraft{
-			{Id: "a", Title: &t1, Brief: "Do A"},
-			{Id: "b", Title: &t2, Brief: "Do B"},
-		},
-	})
-	if err != nil {
-		t.Fatalf("Split failed: %v", err)
-	}
-	all := env.issue.List(env.ctx, protocol.IssueFilter{})
-	if len(all) != 3 {
-		t.Fatalf("expected parent + 2 child issues, got %d", len(all))
-	}
-}
-
-func TestIssueRefineUpdatesDescription(t *testing.T) {
-	env := newTestEnv(t)
-	created, _ := env.issue.Create(env.ctx, protocol.IssueRequest{Title: "Rough idea"})
-	refinedText := "Crisp refined specification"
-	refined, err := env.issue.Refine(env.ctx, protocol.IssueRefineInput{
-		Id:   created.Issue.Id,
-		Text: &refinedText,
-	})
-	if err != nil || refined.Description != refinedText {
-		t.Fatalf("Refine mismatch: %+v err=%v", refined, err)
-	}
-}
-
 func TestIssueCommentsCreateListAndDelete(t *testing.T) {
 	env := newTestEnv(t)
 	created, _ := env.issue.Create(env.ctx, protocol.IssueRequest{Title: "Comment thread"})
@@ -407,10 +373,6 @@ func TestChannelMessageUpdateDeleteAndPreviewDelete(t *testing.T) {
 	edited, err := env.channel.MessageUpdate(env.ctx, protocol.MessageEdit{Id: msg.Id, Text: "Edited text"})
 	if err != nil || edited.Text != "Edited text" {
 		t.Fatalf("MessageUpdate failed: %+v err=%v", edited, err)
-	}
-	prev, err := env.channel.MessagePreviewDelete(env.ctx, msg.Id)
-	if err != nil || len(prev.Does) == 0 {
-		t.Fatalf("MessagePreviewDelete failed: %+v err=%v", prev, err)
 	}
 	if err := env.channel.MessageDelete(env.ctx, msg.Id); err != nil {
 		t.Fatalf("MessageDelete failed: %v", err)

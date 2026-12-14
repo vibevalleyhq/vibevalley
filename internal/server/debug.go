@@ -181,56 +181,6 @@ func (d *DebugService) Snapshot(ctx context.Context) (debugproto.DebugSnapshot, 
 	}, nil
 }
 
-// TimelineList queries timeline events (debug.timeline.list).
-func (d *DebugService) TimelineList(q debugproto.DebugTimelineQuery) (debugproto.DebugTimelinePage, *protocol.ApiError) {
-	if err := d.requireEnabled(); err != nil {
-		return debugproto.DebugTimelinePage{}, err
-	}
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-	out := make([]debugproto.DebugTimelineEvent, 0, len(d.events))
-	var latest int64
-	search := ""
-	if q.Search != nil {
-		search = strings.ToLower(strings.TrimSpace(*q.Search))
-	}
-	for _, ev := range d.events {
-		if ev.Id > latest {
-			latest = ev.Id
-		}
-		if q.AfterId != nil && ev.Id <= *q.AfterId {
-			continue
-		}
-		if q.Lane != nil && ev.Lane != *q.Lane {
-			continue
-		}
-		if search != "" && !strings.Contains(strings.ToLower(ev.Summary), search) && !strings.Contains(strings.ToLower(ev.Kind), search) {
-			continue
-		}
-		out = append(out, ev)
-	}
-	if q.Limit != nil && int(*q.Limit) < len(out) {
-		out = out[len(out)-int(*q.Limit):]
-	}
-	return debugproto.DebugTimelinePage{
-		Events:   out,
-		LatestId: latest,
-		Dropped:  d.dropped,
-	}, nil
-}
-
-// TimelineClear clears the timeline buffer (debug.timeline.clear).
-func (d *DebugService) TimelineClear() *protocol.ApiError {
-	if err := d.requireEnabled(); err != nil {
-		return err
-	}
-	d.mu.Lock()
-	d.events = d.events[:0]
-	d.dropped = 0
-	d.mu.Unlock()
-	return nil
-}
-
 // OverrideSet updates fault injection settings (debug.override.set).
 func (d *DebugService) OverrideSet(cfg debugproto.DebugOverrideConfig) (debugproto.DebugOverrideConfig, *protocol.ApiError) {
 	if err := d.requireEnabled(); err != nil {

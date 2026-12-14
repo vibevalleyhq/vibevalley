@@ -602,37 +602,6 @@ func (s *Service) Review(ctx context.Context, req protocol.IssueReviewInput) (pr
 	return iss, nil
 }
 
-// Split creates child issues linked to the parent issue.
-func (s *Service) Split(ctx context.Context, req protocol.IssueSplitInput) (string, *protocol.ApiError) {
-	parent, apiErr := s.Get(ctx, req.Id)
-	if apiErr != nil {
-		return "", apiErr
-	}
-	for _, task := range req.Tasks {
-		pid := parent.Id
-		title := strings.TrimSpace(task.Id)
-		if task.Title != nil && strings.TrimSpace(*task.Title) != "" {
-			title = strings.TrimSpace(*task.Title)
-		}
-		if title == "" {
-			title = strings.TrimSpace(task.Brief)
-		}
-		if title == "" {
-			return "", protocol.NewApiError(protocol.BizCodeInvalidInput, "split task title is required")
-		}
-		brief := strings.TrimSpace(task.Brief)
-		if _, err := s.Create(ctx, protocol.IssueRequest{
-			Title:       title,
-			Description: &brief,
-			Repo:        parent.Repo,
-			Parent:      &pid,
-		}); err != nil {
-			return "", err
-		}
-	}
-	return parent.Id, nil
-}
-
 // SetBodyNote links a documentation note ID to an issue as its BodyNoteId.
 func (s *Service) SetBodyNote(ctx context.Context, id, noteID string) (protocol.Issue, *protocol.ApiError) {
 	iss, apiErr := s.Get(ctx, id)
@@ -640,22 +609,6 @@ func (s *Service) SetBodyNote(ctx context.Context, id, noteID string) (protocol.
 		return protocol.Issue{}, apiErr
 	}
 	iss.BodyNoteId = strings.TrimSpace(noteID)
-	if err := s.issueRepo.Put(ctx, &iss); err != nil {
-		return protocol.Issue{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	s.notifySlices(ctx, protocol.SliceMaskBoard)
-	return iss, nil
-}
-
-// Refine updates a backlog issue's refined fields.
-func (s *Service) Refine(ctx context.Context, req protocol.IssueRefineInput) (protocol.Issue, *protocol.ApiError) {
-	iss, apiErr := s.Get(ctx, req.Id)
-	if apiErr != nil {
-		return protocol.Issue{}, apiErr
-	}
-	if req.Text != nil && strings.TrimSpace(*req.Text) != "" {
-		iss.Description = strings.TrimSpace(*req.Text)
-	}
 	if err := s.issueRepo.Put(ctx, &iss); err != nil {
 		return protocol.Issue{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}

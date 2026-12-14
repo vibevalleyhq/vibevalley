@@ -74,14 +74,10 @@ type Page struct {
 	CompactBusy       map[string]bool
 	StopBusy          map[string]bool
 	EvalBusy          map[string]bool
-	RunCodeResult     map[string]*protocol.SessionRunCodeResult
-	RunCodeBusy       map[string]bool
 	RerunBusy         map[string]bool
 	TrajStates        map[string]*biztrajectory.ViewState
 
 	// Modal dialog signals (owned by Page so dialogs stay mounted across s.Bump ticks).
-	CodeModeOpen   *myui.Signal[bool]
-	CodeModeScript *myui.Signal[string]
 	RerunOpen      *myui.Signal[bool]
 	RerunTarget    *myui.Signal[string]
 	RerunNote      *myui.Signal[string]
@@ -116,12 +112,8 @@ func New() *Page {
 		CompactBusy:       map[string]bool{},
 		StopBusy:          map[string]bool{},
 		EvalBusy:          map[string]bool{},
-		RunCodeResult:     map[string]*protocol.SessionRunCodeResult{},
-		RunCodeBusy:       map[string]bool{},
 		RerunBusy:         map[string]bool{},
 		TrajStates:        map[string]*biztrajectory.ViewState{},
-		CodeModeOpen:      myui.NewSignal(false),
-		CodeModeScript:    myui.NewSignal(""),
 		RerunOpen:         myui.NewSignal(false),
 		RerunTarget:       myui.NewSignal(""),
 		RerunNote:         myui.NewSignal(""),

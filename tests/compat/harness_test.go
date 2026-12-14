@@ -188,7 +188,7 @@ func TestM0FrozenProtocolGoldensIntegrity(t *testing.T) {
 
 func TestM0EndpointsAndLocalesManifest(t *testing.T) {
 	epManifest := loadJSONFixture[EndpointsManifest](t, "endpoints_manifest.json")
-	if epManifest.EndpointCount != len(epManifest.Endpoints) || epManifest.EndpointCount < 200 {
+	if epManifest.EndpointCount != len(epManifest.Endpoints) || epManifest.EndpointCount < 180 {
 		t.Fatalf("unexpected endpoint count: %d", epManifest.EndpointCount)
 	}
 	if epManifest.NativeEndpointCount != 3 {

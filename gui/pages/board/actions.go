@@ -230,16 +230,16 @@ func (pg *Page) CommentOnBoardIssue(s *shell.Shell, id protocol.IssueId, text st
 	return err
 }
 
-// RefineBoardIssue dispatches issue.refine to request AI refinement on an issue.
+// RefineBoardIssue updates an issue's description via issue.update.
 func (pg *Page) RefineBoardIssue(s *shell.Shell, id protocol.IssueId, hint string) error {
 	if s == nil || s.Bridge == nil || id == "" {
 		return nil
 	}
-	req := protocol.IssueRefineInput{Id: string(id)}
+	req := protocol.IssueUpdateInput{Id: string(id)}
 	if h := strings.TrimSpace(hint); h != "" {
-		req.Text = &h
+		req.Description = &h
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueRefine.Op(), req)
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueUpdate.Op(), req)
 	ex := pg.ensureExtra()
 	pg.extraMu.Lock()
 	if err != nil {
@@ -368,36 +368,48 @@ func (pg *Page) currentCreateStatus() protocol.IssueStatus {
 	return protocol.IssueStatusTodo
 }
 
-// SplitBoardIssue parses newline-separated task titles and dispatches issue.split to create child sub-issues.
+// SplitBoardIssue parses newline-separated task titles and creates linked child sub-issues via issue.create.
 func (pg *Page) SplitBoardIssue(s *shell.Shell, parentID protocol.IssueId, rawTasks string) error {
 	if s == nil || s.Bridge == nil || parentID == "" {
 		return nil
 	}
-	var tasks []protocol.IssueChildDraft
-	for i, line := range strings.Split(rawTasks, "\n") {
+	var titles []string
+	for line := range strings.SplitSeq(rawTasks, "\n") {
 		clean := strings.TrimSpace(line)
 		clean = strings.TrimPrefix(clean, "- [ ] ")
 		clean = strings.TrimPrefix(clean, "- [x] ")
 		clean = strings.TrimPrefix(clean, "- ")
 		clean = strings.TrimPrefix(clean, "* ")
 		clean = strings.TrimSpace(clean)
-		if clean == "" {
-			continue
+		if clean != "" {
+			titles = append(titles, clean)
 		}
-		title := clean
-		tasks = append(tasks, protocol.IssueChildDraft{
-			Id:    fmt.Sprintf("sub-%d-%d", time.Now().UnixMilli(), i+1),
-			Title: &title,
-			Brief: clean,
-		})
 	}
-	if len(tasks) == 0 {
+	if len(titles) == 0 {
 		return nil
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueSplit.Op(), protocol.IssueSplitInput{
-		Id:    string(parentID),
-		Tasks: tasks,
-	})
+	var repo *string
+	if board := s.Bridge.Board(); board != nil {
+		for _, iss := range pg.effectiveBoardIssues(board) {
+			if iss.Id == parentID {
+				repo = iss.Repo
+				break
+			}
+		}
+	}
+	pid := string(parentID)
+	var err error
+	for _, title := range titles {
+		desc := title
+		if _, err = s.Bridge.Call(context.Background(), protocol.EndpointIssueCreate.Op(), protocol.IssueRequest{
+			Title:       title,
+			Description: &desc,
+			Repo:        repo,
+			Parent:      &pid,
+		}); err != nil {
+			break
+		}
+	}
 	ex := pg.ensureExtra()
 	pg.extraMu.Lock()
 	if err != nil {

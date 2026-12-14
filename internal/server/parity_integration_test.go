@@ -613,23 +613,6 @@ func TestIntegrationDebugTrajectoryListGetAndExport(t *testing.T) {
 	}
 }
 
-func TestIntegrationDebugTimelineRecordsAndClears(t *testing.T) {
-	app, _ := bootTestApp(t, true)
-	ctx := context.Background()
-	bridge := app.InProc()
-
-	_ = bridge.Call(ctx, "issue.list", nil)
-	page, apiErr := gateway.InvokeTyped[debugproto.DebugTimelineQuery, debugproto.DebugTimelinePage](
-		ctx, bridge, "debug.timeline.list", debugproto.DebugTimelineQuery{},
-	)
-	if apiErr != nil || len(page.Events) == 0 {
-		t.Fatalf("expected recorded timeline events, got %+v err=%v", page, apiErr)
-	}
-	if env := bridge.Call(ctx, "debug.timeline.clear", nil); env.BizCode != 0 {
-		t.Fatalf("debug.timeline.clear failed: %+v", env)
-	}
-}
-
 func TestIntegrationUnknownRouteReturnsBizCodeRouteNotFound(t *testing.T) {
 	app, _ := bootTestApp(t, false)
 	env := app.InProc().Call(context.Background(), "does.not.exist", nil)
@@ -679,21 +662,12 @@ func TestIntegrationFullWorkflowIssueChannelNoteSession(t *testing.T) {
 	if apiErr != nil || len(msgs) == 0 || msgs[len(msgs)-1].Text != "Working on #1" {
 		t.Fatalf("channel message list mismatch: %+v err=%v", msgs, apiErr)
 	}
-	// 3. Create doc note and link to issue
-	nt, apiErr := gateway.InvokeTyped[protocol.NoteRequest, protocol.Note](
-		ctx, bridge, "note.create", protocol.NoteRequest{Title: "Spec #1", NoteType: protocol.NoteTypeDoc},
-	)
-	if apiErr != nil {
-		t.Fatal(apiErr)
-	}
-	if _, apiErr := gateway.InvokeTyped[protocol.EntityLinkUpsertRequest, protocol.EntityLink](
-		ctx, bridge, "entity.link.upsert", protocol.EntityLinkUpsertRequest{
-			Source: protocol.EntityRef{Kind: protocol.EntityKindNote, ID: nt.ID},
-			Kind:   protocol.RelationKindRelated,
-			Target: protocol.EntityRef{Kind: protocol.EntityKindIssue, ID: iss.Id},
-		},
+	// 3. Create doc note linked to issue
+	issID := string(iss.Id)
+	if _, apiErr := gateway.InvokeTyped[protocol.NoteRequest, protocol.Note](
+		ctx, bridge, "note.create", protocol.NoteRequest{Title: "Spec #1", NoteType: protocol.NoteTypeDoc, Issue: &issID},
 	); apiErr != nil {
-		t.Fatalf("entity.link.upsert failed: %v", apiErr)
+		t.Fatal(apiErr)
 	}
 	// 4. Open session, send prompt, close session
 	ws, apiErr := gateway.InvokeTyped[protocol.SessionOpenWorkspaceInput, protocol.SessionWorkspace](

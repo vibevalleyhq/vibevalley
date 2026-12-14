@@ -472,11 +472,16 @@ func RunMossSession(
 		if ctx.Err() != nil {
 			return wireCancelled()
 		}
-		if err := sink.SendEvent(ctx, frame); err != nil {
+		wctx, cancel := context.WithTimeout(legCtx, 5*time.Second)
+		defer cancel()
+		if err := sink.SendEvent(wctx, frame); err != nil {
 			if ctx.Err() != nil {
 				return wireCancelled()
 			}
 			return wireFailed(err.Error())
+		}
+		if ctx.Err() != nil {
+			return wireCancelled()
 		}
 		return nil
 	}
@@ -484,11 +489,16 @@ func RunMossSession(
 		if ctx.Err() != nil {
 			return wireCancelled()
 		}
-		if err := sink.SendBinary(ctx, payload); err != nil {
+		wctx, cancel := context.WithTimeout(legCtx, 5*time.Second)
+		defer cancel()
+		if err := sink.SendBinary(wctx, payload); err != nil {
 			if ctx.Err() != nil {
 				return wireCancelled()
 			}
 			return wireFailed(err.Error())
+		}
+		if ctx.Err() != nil {
+			return wireCancelled()
 		}
 		return nil
 	}

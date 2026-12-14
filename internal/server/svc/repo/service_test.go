@@ -2,7 +2,6 @@ package repo
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -44,14 +43,8 @@ func TestRepoServiceLifecycleIsolated(t *testing.T) {
 	if len(svc.List(ctx)) == 0 {
 		t.Fatalf("expected repo in list")
 	}
-	if _, apiErr := svc.Languages(ctx, created.Name); apiErr != nil {
-		t.Fatalf("repo languages: %v", apiErr)
-	}
 	if _, apiErr := svc.Templates(ctx, created.Name); apiErr != nil {
 		t.Fatalf("repo templates: %v", apiErr)
-	}
-	if _, apiErr := svc.Activity(ctx, created.Name); apiErr != nil {
-		t.Fatalf("repo activity: %v", apiErr)
 	}
 	extDir := t.TempDir()
 	extName := "ext-repo"
@@ -69,14 +62,8 @@ func TestRepoServicePathTraversalAndBoundedLanguages(t *testing.T) {
 	svc := openTestRepoService(t)
 
 	for _, badID := range []string{"../..", "..", ".", "a/b", `a\b`, "/etc"} {
-		if _, err := svc.Languages(ctx, badID); err == nil || err.BizCode != protocol.BizCodeInvalidInput {
-			t.Fatalf("Languages(%q) expected BizCodeInvalidInput, got %v", badID, err)
-		}
 		if _, err := svc.Templates(ctx, badID); err == nil || err.BizCode != protocol.BizCodeInvalidInput {
 			t.Fatalf("Templates(%q) expected BizCodeInvalidInput, got %v", badID, err)
-		}
-		if _, err := svc.Activity(ctx, badID); err == nil || err.BizCode != protocol.BizCodeInvalidInput {
-			t.Fatalf("Activity(%q) expected BizCodeInvalidInput, got %v", badID, err)
 		}
 	}
 
@@ -98,22 +85,5 @@ func TestRepoServicePathTraversalAndBoundedLanguages(t *testing.T) {
 	goodName := "bounded-repo"
 	if _, err := svc.Mount(ctx, protocol.MountRepo{Path: validDir, Name: &goodName}); err != nil {
 		t.Fatalf("Mount valid dir failed: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(validDir, "small.go"), []byte("package p\nfunc f() {}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	bigBuf := make([]byte, maxLanguageFileBytes+1024)
-	for i := range bigBuf {
-		bigBuf[i] = 'a'
-	}
-	if err := os.WriteFile(filepath.Join(validDir, "huge.go"), bigBuf, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	langs, apiErr := svc.Languages(ctx, goodName)
-	if apiErr != nil {
-		t.Fatalf("Languages failed: %v", apiErr)
-	}
-	if len(langs.Languages) != 1 || langs.Languages[0].Name != "Go" || langs.Languages[0].Files != 1 {
-		t.Fatalf("expected only small.go counted (huge.go skipped), got %+v", langs.Languages)
 	}
 }

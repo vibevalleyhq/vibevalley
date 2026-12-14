@@ -212,10 +212,6 @@ func (m *McpService) dispatchTool(ctx context.Context, reqCtx *oarmcp.RequestCon
 		return callTypedTool[protocol.IssueReviewInput](arguments, func(in protocol.IssueReviewInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
 			return issueResult(m.issues.Review(ctx, in))
 		})
-	case "issue_split":
-		return callTypedTool[protocol.IssueSplitInput](arguments, func(in protocol.IssueSplitInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			return issueResult(m.issues.Split(ctx, in))
-		})
 	case "issue_timeline":
 		return callTypedTool[protocol.IssueTimelineGetInput](arguments, func(in protocol.IssueTimelineGetInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
 			return issueResult(m.issues.Timeline(ctx, in.Id))
@@ -648,11 +644,6 @@ var mcpToolDefs = []oarmcp.ToolDef{
 		Name:        "issue_review",
 		Description: "Record a review decision (pass=true moves to done, pass=false returns to in_progress with findings).",
 		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"},"pass":{"type":"boolean"},"findings":{"type":"array","items":{"type":"string"}}}}`),
-	},
-	{
-		Name:        "issue_split",
-		Description: "Split a parent issue into linked child issues.",
-		InputSchema: json.RawMessage(`{"type":"object","required":["id","tasks"],"properties":{"id":{"type":"string"},"tasks":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"title":{"type":"string"},"brief":{"type":"string"}}}}}}`),
 	},
 	{
 		Name:        "issue_timeline",

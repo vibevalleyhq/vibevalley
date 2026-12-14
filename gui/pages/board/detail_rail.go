@@ -327,7 +327,6 @@ func (pg *Page) renderIssueEvidenceCollapsible(s *shell.Shell, p design.Palette,
 		return
 	}
 	ux := pg.getUX()
-	ex := pg.ensureExtra()
 	badge := ""
 	if iss.PullRequest != nil {
 		badge = fmt.Sprintf("PR #%d", iss.PullRequest.Number)
@@ -352,7 +351,6 @@ func (pg *Page) renderIssueEvidenceCollapsible(s *shell.Shell, p design.Palette,
 						}
 					}
 				})
-				pg.renderManualEvidenceAttachRow(s, p, ex, *iss)
 			})
 		}, p)
 		parts.Trigger.Label("issue-section-evidence")

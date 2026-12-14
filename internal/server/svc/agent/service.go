@@ -5,7 +5,6 @@ package agent
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io/fs"
 	"maps"
 	"os"
@@ -461,58 +460,6 @@ func (a *Service) Update(ctx context.Context, req protocol.Agent) (protocol.Agen
 	return req, nil
 }
 
-// Register creates or updates an external agent profile.
-func (a *Service) Register(ctx context.Context, req protocol.AgentRegisterInput) (protocol.Agent, *protocol.ApiError) {
-	_ = ctx
-	name := strings.TrimSpace(req.Name)
-	if name == "" {
-		return protocol.Agent{}, protocol.NewApiError(protocol.BizCodeAgentRefused, "agent name is required")
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	id := core.PrefixedID("ext")
-	if req.Id != nil && strings.TrimSpace(*req.Id) != "" {
-		id = strings.TrimSpace(*req.Id)
-	}
-	if !safeAgentFileID(id) {
-		return protocol.Agent{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "invalid agent id")
-	}
-	ag := protocol.Agent{
-		Id:      id,
-		Code:    id,
-		Name:    name,
-		Role:    protocol.AgentRoleWorker,
-		Mode:    protocol.AgentExecutionModeExternal,
-		Enabled: true,
-		Runtime: "external",
-	}
-	if existing, ok := a.getAgentLocked(id); ok {
-		ag = *existing
-		ag.Name = name
-		ag.Mode = protocol.AgentExecutionModeExternal
-	}
-	if req.Runtime != nil && strings.TrimSpace(*req.Runtime) != "" {
-		ag.Runtime = strings.TrimSpace(*req.Runtime)
-	}
-	if req.Duty != nil {
-		ag.Duty = *req.Duty
-	}
-	if req.Avatar != nil {
-		ag.Look.Avatar = req.Avatar
-	}
-	if req.Code != nil && strings.TrimSpace(*req.Code) != "" {
-		ag.Code = strings.TrimSpace(*req.Code)
-	}
-	if req.Tags != nil {
-		ag.Tags = append([]string(nil), (*req.Tags)...)
-	}
-	normalizeAgentDefaults(&ag)
-	if err := a.saveAgentLocked(ag); err != nil {
-		return protocol.Agent{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	return ag, nil
-}
-
 // Delete removes an agent profile.
 func (a *Service) Delete(ctx context.Context, id string) *protocol.ApiError {
 	_ = ctx
@@ -530,20 +477,6 @@ func (a *Service) Delete(ctx context.Context, id string) *protocol.ApiError {
 		}
 	}
 	return nil
-}
-
-// PreviewDelete describes what deleting an agent will do.
-func (a *Service) PreviewDelete(ctx context.Context, id string) (protocol.Preview, *protocol.ApiError) {
-	_ = ctx
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	ag, ok := a.getAgentLocked(id)
-	if !ok {
-		return protocol.Preview{}, protocol.NewApiError(protocol.BizCodeAgentNotFound, "agent not found")
-	}
-	return protocol.Preview{
-		Does: []string{fmt.Sprintf("Delete agent profile %q (%s)", ag.Name, ag.Id)},
-	}, nil
 }
 
 // --- Templates ---

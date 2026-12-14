@@ -8,7 +8,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"io"
 	"mime"
 	"os"
@@ -435,20 +434,6 @@ func (m *Service) InputDelete(ctx context.Context, id string) *protocol.ApiError
 		return protocol.NewApiError(protocol.BizCodeMediaRefused, "media input is currently pinned by an active job")
 	}
 	return nil
-}
-
-// InputPreviewDelete describes what deleting a media input will do.
-func (m *Service) InputPreviewDelete(ctx context.Context, id string) (protocol.Preview, *protocol.ApiError) {
-	existing, err := m.storageRepo.FindMediaInput(ctx, id)
-	if err != nil {
-		return protocol.Preview{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	if existing == nil {
-		return protocol.Preview{}, protocol.NewApiError(protocol.BizCodeMediaNotFound, "media input not found")
-	}
-	return protocol.Preview{
-		Does: []string{fmt.Sprintf("Delete media input %q (%s)", existing.Name, existing.Id)},
-	}, nil
 }
 
 // OpenMediaInput implements gateway.MediaPort for GET /media/input/{id}/content.

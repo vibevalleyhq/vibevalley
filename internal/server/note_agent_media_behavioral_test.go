@@ -10,7 +10,6 @@ import (
 	"time"
 
 	domainmedia "vibevalley.dev/vibevalley/internal/media"
-	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -150,16 +149,6 @@ func TestNotePresenceUpdateAndCollabImportExport(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("PresenceUpdate failed: %v", err)
 	}
-	exp, err := env.note.CollabExport(env.ctx, protocol.NoteCollabExportRequest{ID: created.ID})
-	if err != nil || exp.Update == "" {
-		t.Fatalf("CollabExport failed: %+v err=%v", exp, err)
-	}
-	if _, err := env.note.CollabImport(env.ctx, protocol.NoteCollabImportRequest{
-		ID:     created.ID,
-		Update: exp.Update,
-	}); err != nil {
-		t.Fatalf("CollabImport failed: %v", err)
-	}
 }
 
 func TestNoteFilesWriteReadListAndDelete(t *testing.T) {
@@ -243,45 +232,9 @@ func TestNoteCanvasFlowchartTemplateAndPatch(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("CanvasApplyTemplate failed: %v", err)
 	}
-	title := "Pipeline"
-	if _, err := env.note.CanvasDrawFlowchart(env.ctx, protocol.NoteCanvasDrawFlowchartRequest{
-		ID:         canvas.ID,
-		FrameTitle: &title,
-		Nodes: []protocol.CanvasFlowNodeInput{
-			{ID: "n1", Title: "Build"},
-			{ID: "n2", Title: "Test"},
-		},
-		Edges: []protocol.CanvasFlowEdgeInput{
-			{From: "n1", To: "n2"},
-		},
-	}); err != nil {
-		t.Fatalf("CanvasDrawFlowchart failed: %v", err)
-	}
 }
 
-func TestNoteBaseCreateViewAndRowMutations(t *testing.T) {
-	env := newTestEnv(t)
-	base, err := env.note.BaseCreate(env.ctx, protocol.BaseCreateRequest{Title: "Release Tracker"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	beforeRows := len(base.Snapshot.Rows)
-	snap, err := env.note.BaseUpsertRow(env.ctx, protocol.BaseUpsertRowRequest{
-		ID: base.Note.ID,
-		Cells: map[string]protocol.BaseCellValue{
-			base.Snapshot.Columns[0].ID: note.TextCell("v1.0.0"),
-		},
-	})
-	if err != nil || len(snap.Rows) != beforeRows+1 {
-		t.Fatalf("BaseUpsertRow failed: rows=%d want=%d err=%v", len(snap.Rows), beforeRows+1, err)
-	}
-	viewed, err := env.note.BaseView(env.ctx, protocol.BaseViewRequest{ID: base.Note.ID})
-	if err != nil || len(viewed.Rows) != beforeRows+1 {
-		t.Fatalf("BaseView mismatch: rows=%d err=%v", len(viewed.Rows), err)
-	}
-}
-
-func TestNoteUpdatePreviewDeleteAndDelete(t *testing.T) {
+func TestNoteUpdateAndDelete(t *testing.T) {
 	env := newTestEnv(t)
 	created, _ := env.note.Create(env.ctx, protocol.NoteRequest{Title: "Draft", NoteType: protocol.NoteTypeDoc})
 	renamed := "Published"
@@ -289,40 +242,11 @@ func TestNoteUpdatePreviewDeleteAndDelete(t *testing.T) {
 	if err != nil || updated.Title != "Published" {
 		t.Fatalf("note Update failed: %+v err=%v", updated, err)
 	}
-	prev, err := env.note.PreviewDelete(env.ctx, created.ID)
-	if err != nil || len(prev.Does) == 0 {
-		t.Fatalf("note PreviewDelete failed: %+v err=%v", prev, err)
-	}
 	if err := env.note.Delete(env.ctx, created.ID); err != nil {
 		t.Fatalf("note Delete failed: %v", err)
 	}
 	if _, err := env.note.Get(env.ctx, created.ID); err == nil {
 		t.Fatalf("deleted note should not be found")
-	}
-}
-
-func TestNoteEntityLinksUpsertAndDelete(t *testing.T) {
-	env := newTestEnv(t)
-	a, _ := env.note.Create(env.ctx, protocol.NoteRequest{Title: "Doc A", NoteType: protocol.NoteTypeDoc})
-	b, _ := env.note.Create(env.ctx, protocol.NoteRequest{Title: "Doc B", NoteType: protocol.NoteTypeDoc})
-	src := protocol.EntityRef{Kind: protocol.EntityKindNote, ID: a.ID}
-	dst := protocol.EntityRef{Kind: protocol.EntityKindNote, ID: b.ID}
-
-	if _, err := env.note.EntityLinkUpsert(env.ctx, protocol.EntityLinkUpsertRequest{
-		Source: src, Kind: protocol.RelationKindRelated, Target: dst,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := env.note.EntityLinkDelete(env.ctx, protocol.EntityLinkDeleteRequest{
-		Source: src, Kind: protocol.RelationKindRelated, Target: dst,
-	}); err != nil {
-		t.Fatalf("EntityLinkDelete failed: %v", err)
-	}
-	res, err := env.note.EntityLinkList(env.ctx, protocol.EntityLinkListRequest{
-		EntityKind: protocol.EntityKindNote, EntityId: a.ID,
-	})
-	if err != nil || len(res.Outgoing) != 0 {
-		t.Fatalf("expected 0 outgoing links after delete, got %+v err=%v", res, err)
 	}
 }
 

@@ -232,24 +232,12 @@ func TestI2MetaControlsAndRichNewIssue(t *testing.T) {
 	}
 }
 
-func TestI3SixMissingIssueEndpointsAndWidgets(t *testing.T) {
+func TestI3IssueHistoryAndCommentEndpoints(t *testing.T) {
 	pg, s, tr := newTestBoardHarness(t)
 	defer pg.Close()
 
-	stateOpen := protocol.GitHubRefStateOpen
 	tr.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
 		switch op {
-		case protocol.EndpointIssueGithubList.Op():
-			title := "feat: wire board migration"
-			raw, _ := json.Marshal([]protocol.GitHubRef{{
-				Kind:   protocol.GitHubRefKindPullRequest,
-				Repo:   "vibevalley/vibevalley",
-				Number: 42,
-				Url:    "https://github.com/vibevalley/vibevalley/pull/42",
-				Title:  &title,
-				State:  &stateOpen,
-			}})
-			return bridge.CallReply{Payload: raw}, nil
 		case protocol.EndpointIssueHistoryList.Op():
 			raw, _ := json.Marshal([]protocol.IssueHistory{{
 				Issue: s.Bridge.Board().Issues[0],
@@ -259,18 +247,6 @@ func TestI3SixMissingIssueEndpointsAndWidgets(t *testing.T) {
 					Runtime: "codex",
 				}},
 			}})
-			return bridge.CallReply{Payload: raw}, nil
-		case protocol.EndpointIssueRunList.Op():
-			raw, _ := json.Marshal([]protocol.Run{{
-				Id:        "run-1",
-				Session:   "sess-run-1",
-				StartedAt: 1_700_000_000_000,
-				Summary:   "Executed unit tests",
-			}})
-			return bridge.CallReply{Payload: raw}, nil
-		case protocol.EndpointIssueConversationGet.Op():
-			ch := "chan-iss-1"
-			raw, _ := json.Marshal(&ch)
 			return bridge.CallReply{Payload: raw}, nil
 		case protocol.EndpointIssueCommentList.Op():
 			raw, _ := json.Marshal([]protocol.IssueComment{{
@@ -285,45 +261,21 @@ func TestI3SixMissingIssueEndpointsAndWidgets(t *testing.T) {
 		return bridge.CallReply{}, nil
 	}
 
-	// Ensure delivery evidence section renders so manual evidence attach form is mounted
-	tr.mu.Lock()
-	commit := "abc1234"
-	tr.bundle.Board.Issues[0].DeliveryEvidence = &protocol.DeliveryEvidence{MergedCommit: &commit}
-	tr.mu.Unlock()
-	s.Bridge.ApplyBundle(protocol.SliceMaskAll, tr.SnapshotBundle())
-
 	pg.SelectIssue(s, "iss-1")
 	pg.LoadIssueExtra(s, "iss-1")
-	pg.getUX().evidenceOpen.Set(true)
 	pg.getUX().activityOpen.Set(true)
 
 	tt := myui.NewTester(func() { pg.Render(s) }, 1400, 900)
 	tt.Frame()
 
-	if _, ok := tt.Find("issue-github-cards"); !ok {
-		t.Fatal("expected GitHubCard list to render")
-	}
-	if _, ok := tt.Find("issue-act-lines"); !ok {
-		t.Fatal("expected ActLines runs strip to render")
-	}
-	if _, ok := tt.Find("issue-evidence-attach-form"); !ok {
-		t.Fatal("expected manual evidence attach form to render")
-	}
-
 	if err := pg.DeleteIssueComment(s, "iss-1", "cmt-1"); err != nil {
 		t.Fatalf("DeleteIssueComment: %v", err)
 	}
-	if err := pg.AttachIssueEvidence(s, "iss-1", "row-1", protocol.EvidenceSideAfter, "after shot", "/tmp/after.png", ""); err != nil {
-		t.Fatalf("AttachIssueEvidence: %v", err)
-	}
 
 	assertOpsContain(t, tr.CallOps(),
-		protocol.EndpointIssueGithubList,
 		protocol.EndpointIssueHistoryList,
-		protocol.EndpointIssueRunList,
-		protocol.EndpointIssueConversationGet,
+		protocol.EndpointIssueCommentList,
 		protocol.EndpointIssueCommentDelete,
-		protocol.EndpointIssueEvidenceAttach,
 	)
 	if len(tt.Untracked()) != 0 {
 		t.Fatalf("expected zero untracked reads, got %v", tt.Untracked())

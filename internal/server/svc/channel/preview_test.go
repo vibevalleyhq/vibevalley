@@ -168,8 +168,6 @@ func TestTeamMessageChangesPreserveMentionAccess(t *testing.T) {
 	}
 	_, e = svc.MessageUpdate(author, protocol.MessageEdit{Id: msg.Id, Text: "Edited after leaving"})
 	forbidden("former member edits", e)
-	_, e = svc.MessagePreviewDelete(author, msg.Id)
-	forbidden("former member previews deletion", e)
 	forbidden("former member deletes", svc.MessageDelete(author, msg.Id))
 
 	got := svc.ChatForActor(reader, mei).UserMentions

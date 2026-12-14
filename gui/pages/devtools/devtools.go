@@ -342,13 +342,6 @@ func (pg *Page) renderRPCDiagnostics(s *shell.Shell, p design.Palette) {
 						Text: pathVal("Diagnostic note"),
 					})
 				})
-				design.ActionButton("Refine Issue", design.ButtonSecondary, p).OnClick(func() {
-					txt := pathVal("Refine scope")
-					pg.runRPC(s, protocol.EndpointIssueRefine.Op(), protocol.IssueRefineInput{
-						Id:   targetID("iss-1"),
-						Text: &txt,
-					})
-				})
 				design.ActionButton("Review Issue", design.ButtonSecondary, p).OnClick(func() {
 					txt := pathVal("LGTM")
 					pg.runRPC(s, protocol.EndpointIssueReview.Op(), protocol.IssueReviewInput{
