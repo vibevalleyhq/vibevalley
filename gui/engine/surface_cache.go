@@ -69,10 +69,10 @@ func computeFullKey(bounds myui.Rect, world *World) surfaceFullKey {
 	for i := range world.Plots {
 		pl := &world.Plots[i]
 		pd = fnvMix(pd, uint64(math.Float32bits(pl.X))<<32|uint64(math.Float32bits(pl.Z)))
-		if !pl.sways() {
-			pd = mixString(mixString(pd, string(pl.Stage)), string(pl.Species))
-		}
 		crops = mixString(mixString(crops, string(pl.Stage)), string(pl.Species))
+		if pl.IssueID != "" {
+			crops = fnvMix(crops, 1)
+		}
 	}
 	base.beds = pd
 	var hd uint64 = 14695981039346656037
@@ -84,6 +84,7 @@ func computeFullKey(bounds myui.Rect, world *World) surfaceFullKey {
 		hd = fnvMix(hd, uint64(math.Float32bits(hp.Yaw)))
 		hd = fnvMix(hd, uint64(math.Float32bits(hp.Stride)))
 		hd = mixString(hd, hp.ID)
+		hd = mixString(hd, string(hp.State))
 		hd = mixString(hd, string(hp.poseState(world)))
 		hd = fnvMix(hd, uint64(math.Float32bits(hp.WaitTimer))<<32|uint64(uint32(hp.HomePlot)))
 		for _, color := range [...]math3d.ColorRGB{hp.Colors.Coat, hp.Colors.Hair, hp.Colors.Accent} {
@@ -206,17 +207,7 @@ func (s *Surface) drawBaseLayerToCanvas(p *myui.Painter, key surfaceBaseKey, wor
 			}
 			s.Renderer.Submit(s.Lib.PlotServerBase, tr, render.LayerScene, s.Camera, ox, oy, mood)
 
-			soil := s.Lib.PlotSoilHealthy
-			switch pl.Stage {
-			case StageWaiting:
-				soil = s.Lib.PlotSoilDry
-			case StageBroken:
-				soil = s.Lib.PlotSoilBroken
-			}
-			s.Renderer.Submit(soil, tr, render.LayerScene, s.Camera, ox, oy, mood)
-			if !pl.sways() && pl.Stage != StageEmpty && pl.Stage != StageLocked {
-				s.Renderer.Submit(s.Lib.Crop(string(pl.Stage), string(pl.Species)), tr, render.LayerScene, s.Camera, ox, oy, mood)
-			}
+			s.Renderer.Submit(s.Lib.PlotSoilHealthy, tr, render.LayerScene, s.Camera, ox, oy, mood)
 		}
 		var outline myui.Path
 		shadow := func(m *mesh.Mesh, tr math3d.Transform) {

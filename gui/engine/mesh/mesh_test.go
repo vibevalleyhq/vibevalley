@@ -46,7 +46,7 @@ func TestDefaultLibraryPopulated(t *testing.T) {
 	if lib.ArchBridge == nil || len(lib.ArchBridge.Faces) == 0 {
 		t.Fatal("ArchBridge mesh is empty")
 	}
-	for _, stage := range []string{"seeding", "growing", "flowering", "waiting", "weedy", "broken", "harvested"} {
+	for _, stage := range []string{"seeding", "sprout", "growing", "flowering", "waiting", "weedy", "broken", "harvested"} {
 		for _, sp := range []string{"go", "python", "js", "rust", "cpp"} {
 			c := lib.Crop(stage, sp)
 			if c == nil || len(c.Faces) == 0 {

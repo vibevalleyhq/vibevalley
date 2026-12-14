@@ -124,7 +124,7 @@ func (pg *Page) wallet(s *shell.Shell, p design.Palette, coins, daily string, op
 			nowOpen := !pg.ShopOpen.Peek()
 			pg.ShopOpen.Set(nowOpen)
 			if nowOpen {
-				_ = pg.LoadShop(s)
+				pg.LoadShop(s)
 			} else {
 				pg.repaintStage()
 			}

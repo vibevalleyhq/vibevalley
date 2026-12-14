@@ -117,7 +117,7 @@ func buildDefaultLibrary() *Library {
 	lib.Decorations["p_boat"] = lib.Decorations["boat"]
 
 	// Multi-stage & multi-language crops
-	for _, stage := range []string{"seeding", "growing", "flowering", "waiting", "weedy", "broken", "harvested"} {
+	for _, stage := range []string{"seeding", "sprout", "growing", "flowering", "waiting", "weedy", "broken", "harvested"} {
 		for _, species := range []string{"go", "python", "js", "rust", "cpp"} {
 			lib.Crops[stage+":"+species] = BuildCropMesh(stage, species)
 		}

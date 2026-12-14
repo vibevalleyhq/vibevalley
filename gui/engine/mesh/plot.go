@@ -12,7 +12,7 @@ const soilHeight = float32(0.34)
 func BuildPlotServerBase() *Mesh {
 	m := New("plot_server_base")
 	v, rgb := math3d.V3, math3d.HexRGB
-	iron, inset, steel := rgb(0x415061), rgb(0x0D1625), rgb(0xA2B0B2)
+	iron, inset, steel := rgb(0x475061), rgb(0x0D1625), rgb(0xA2B0B2)
 	// The rolled rim slopes down into the soil. Break it at the same
 	// intervals as the bays so sorting keeps both lips in front of the tray.
 	for side := range 4 {
@@ -34,15 +34,18 @@ func BuildPlotServerBase() *Mesh {
 			m.AddQuadEx(point(x-half, y0, d0), point(x+half, y0, d0), point(x+half, y1, d1), point(x-half, y1, d1), col, 1, glow, false)
 		}
 		for _, x := range [...]float32{-.48, 0, .48} {
-			strip(x, .24, .315, .892, .384, .84, steel, 0)
+			strip(x, .24, .315, .892, .369, .853, rgb(0x6E7A83), 0)
+			strip(x, .24, .369, .853, .384, .84, rgb(0xCDD6CA), 0)
 			strip(x, .24, .384, .84, .384, .748, iron, 0)
 			// Short recessed light pipes inside the brass corner guards.
 			if x != 0 {
 				// Center the inlay on the rail so its higher face sorts last.
-				strip(x, .162, .387, .811, .387, .777, rgb(0x60DACA), .72)
+				strip(x, .19, .386, .824, .386, .764, inset, 0)
+				strip(x, .166, .388, .813, .388, .775, rgb(0x35DACC), .85)
+				strip(x, .147, .39, .801, .39, .787, rgb(0xB0FFF1), .77)
 			}
 			if side >= 2 {
-				strip(x, .24, .384, .748, soilHeight, .74, inset, 0)
+				strip(x, .24, .384, .748, soilHeight-.045, .74, inset, 0)
 				continue
 			}
 			strip(x, .24, 0, .838, .063, .838, inset, 0)
@@ -61,7 +64,8 @@ func BuildPlotServerBase() *Mesh {
 					bay(dx, .0675)
 					AddBox(m, dx-.025, .158, .885, dx+.025, .254, .912, steel, iron)
 				}
-				strip(x, .17, .174, .915, .23, .915, rgb(0x8995A1), 0)
+				strip(x, .17, .154, .915, .23, .915, rgb(0x206363), .19)
+				strip(x, .126, .168, .916, .213, .916, rgb(0x57E4CD), .77)
 				strip(x, .17, .23, .915, .252, .89, rgb(0xCFD6D5), 0)
 			case side == 1 && x == 0:
 				// Brass coolant port aligned with the cross-pipe.
@@ -82,14 +86,17 @@ func BuildPlotServerBase() *Mesh {
 				for i := range 3 {
 					dx := x + .16*float32(i-1)
 					bay(dx, .08)
-					strip(dx, .055, .158, .912, .244, .912, rgb(0x52EFE9), 1)
+					strip(dx, .055, .158, .912, .244, .912, rgb(0x25454C), 0)
+					strip(dx, .062, .25, .912, .264, .904, steel, 0)
 				}
 			default:
-				bay(x, .24)
-				// Each fin projects from the dark recess at a shallow angle.
-				for j := range 3 {
-					y := .126 + .055*float32(j)
-					strip(x, .202, y, .913, y+.022, .89, rgb(0x5F6876), 0)
+				// Split the grille into cells so the angled fins keep a
+				// visible dark gap when seen from above.
+				for j := range 6 {
+					dx := x + .08*(float32(j)-2.5)
+					strip(dx, .040, .092, .883, .311, .883, inset, 0)
+					strip(dx, .012, .13, .91, .28, .894, rgb(0x73808C), 0)
+					strip(dx, .04, .195, .913, .208, .907, rgb(0x627582), 0)
 				}
 			}
 		}
@@ -97,38 +104,69 @@ func BuildPlotServerBase() *Mesh {
 	// Corner guards wrap around both sides and fold over the top rail.
 	for _, x := range [...]float32{-.818, .818} {
 		for _, z := range [...]float32{-.818, .818} {
-			AddBox(m, x-.088, 0, z-.088, x+.088, .305, z+.088, iron, rgb(0x333C4D))
-			AddBox(m, x-.097, .147, z-.097, x+.097, .187, z+.097, steel, rgb(0x717A89))
-			AddBox(m, x-.097, .267, z-.097, x+.097, .379, z+.097, rgb(0xDA913C), rgb(0xBE7037))
-			const outer, inner = .097, .065
+			// A pair of brass studs secure the shoe underneath the cap.
+			for _, axis := range [...]math3d.Vec3{v(1, 0, 0), v(0, 0, -1)} {
+				n := v(-axis.Z, 0, axis.X)
+				at := func(dx, y, r float32) math3d.Vec3 {
+					return v(x, y, z).Add(axis.Mul(dx)).Add(n.Mul(r))
+				}
+				band := func(y0, y1, r float32, col math3d.ColorRGB) {
+					m.AddQuad(at(-r, y0, r), at(r, y0, r), at(r, y1, r), at(-r, y1, r), col)
+				}
+				band(0, .21, .096, rgb(0x364355))
+				band(.21, .23, .098, inset)
+				m.AddQuadEx(at(-.023, .109, .099), at(0, .086, .099), at(.023, .109, .099), at(0, .132, .099), rgb(0xFDBC6C), 1, .41, false)
+				m.AddQuadEx(at(-.101, .23, .101), at(.101, .23, .101), at(.101, .379, .101), at(-.101, .379, .101), rgb(0xEA803D), 1, .27, false)
+			}
+			const outer, inner = .101, .078
 			a, b, c, d := v(x-outer, .379, z-outer), v(x-outer, .379, z+outer), v(x+outer, .379, z+outer), v(x+outer, .379, z-outer)
-			p, q, r, s := v(x-inner, .421, z-inner), v(x-inner, .421, z+inner), v(x+inner, .421, z+inner), v(x+inner, .421, z-inner)
-			trim := rgb(0xFFC664)
+			p, q, r, s := v(x-inner, .402, z-inner), v(x-inner, .402, z+inner), v(x+inner, .402, z+inner), v(x+inner, .402, z-inner)
+			trim := rgb(0xFFD181)
 			m.AddQuad(a, b, q, p, trim)
 			m.AddQuad(b, c, r, q, trim)
 			m.AddQuad(c, d, s, r, trim)
 			m.AddQuad(d, a, p, s, trim)
-			m.AddQuad(p, q, r, s, rgb(0xFFE19C))
-			// Diamond recess in each cap.
-			hole := v(x, .423, z)
-			dx, dz := v(.04, 0, 0), v(0, 0, .04)
-			m.AddQuad(hole.Sub(dx), hole.Add(dz), hole.Add(dx), hole.Sub(dz), rgb(0x97663B))
+			m.AddQuad(p, q, r, s, rgb(0xEA913B))
+			// Recessed washer and a bright slotted screw.
+			bolt := func(y, radius float32, col math3d.ColorRGB) {
+				m.AddQuad(v(x-radius, y, z), v(x, y, z+radius), v(x+radius, y, z), v(x, y, z-radius), col)
+			}
+			bolt(.406, .064, rgb(0x8E4019))
+			bolt(.414, .045, rgb(0xFFE9AC))
+			m.AddQuad(v(x-.025, .423, z-.006), v(x-.025, .423, z+.006), v(x+.025, .423, z+.006), v(x+.025, .423, z-.006), inset)
 		}
 	}
 	return m
 }
 
-// BuildPlotSoil keeps the soil tiles small enough for roots to sort independently.
+// Each raised seed row has a dark furrow either side of the crown.
+// Keep the crown level with the planted roots and below the lotus pond.
 func BuildPlotSoil(col math3d.ColorRGB) *Mesh {
 	m := New("plot_soil")
-	addBedSurface(m, soilHeight, col)
-	// Loose clods and flakes of straw gather along the two planting rows.
-	for i, p := range [][2]float32{
-		{-.5, .018}, {-.386, -.05}, {-.07, -.49}, {.48, .54}, {.562, .49}, {.003, .1}, {.561, -.145},
-		{-.604, -.461}, {-.256, .568}, {-.051, .477}, {.143, -.398}, {.48, -.603}, {.622, .076},
-	} {
-		r := .038 + .018*float32(i%3)
-		AddPyramid(m, p[0], soilHeight, p[1], r, r*.76, .024, col.Mul(1.17+.27*float32(i%3)))
+	v := math3d.V3
+	const step, half, low = .296, .085, soilHeight - .044
+	for i := range 5 {
+		x := float32(i-2) * step
+		for j := range 4 {
+			z := (float32(j) - 1.5) * .37
+			k := (i*17 + j*11 + i*j*7) % 19
+			earth := col.Mul(.62 + .021*float32(k))
+			strip := func(x0, y0, x1, y1, shade float32) {
+				m.AddQuad(v(x+x0, y0, z-.185), v(x+x0, y0, z+.185), v(x+x1, y1, z+.185), v(x+x1, y1, z-.185), earth.Mul(shade))
+			}
+			strip(-step/2, low, -half, soilHeight, .65)
+			strip(-half, soilHeight, half, soilHeight, 1.06)
+			strip(half, soilHeight, step/2, low, .77)
+			// Clods and straw are low enough to stay submerged in flooded beds.
+			at := v(x+.021*float32(k%4-1), soilHeight, z+.021*float32(k%6))
+			r := .019 + .007*float32(k%4)
+			peak := at.Add(v(.21*r, .019, 0))
+			a, b := at.Add(v(-r, 0, r*.71)), at.Add(v(r, 0, r*.71))
+			m.AddTri(a, b, peak, earth.Mul(1.35))
+			m.AddTri(b, at.Add(v(r*.45, 0, -r)), peak, earth.Mul(1.81))
+			speck := v(x+.038, soilHeight+.002, z-.017*float32(k%5))
+			m.AddTri(speck.Add(v(-.03, 0, .003)), speck.Add(v(.024, .012, .02)), speck.Add(v(.019, 0, -.012)), col.Mul(1.43))
+		}
 	}
 	return m
 }
@@ -165,17 +203,26 @@ func BuildCropMesh(stage, species string) *Mesh {
 			addCamellias(m, bloom)
 		}
 	case "seeding":
-		for i, p := range [][2]float32{{-.38, -.36}, {.32, -.38}, {-.30, .32}, {.34, .36}} {
+		// A dormant seed tray stays visibly distinct from a queued sprout.
+		for _, x := range []float32{-.34, .34} {
+			for _, z := range []float32{-.37, 0, .37} {
+				rootShadow(m, v(x, soilHeight, z), .185)
+				AddPyramid(m, x, soilHeight+.003, z, .174, .14, .11, rgb(0x9E6746))
+				AddOctahedron(m, x+.01, soilHeight+.09, z, .054, .06, .047, rgb(0xFFCF6D))
+			}
+		}
+	case "sprout":
+		for i, p := range [][2]float32{{-.34, -.36}, {.32, -.38}, {-.30, .32}, {.34, .36}} {
 			x, z := p[0], p[1]
 			rootShadow(m, v(x, soilHeight, z), .246)
-			AddPyramid(m, x, soilHeight, z, .161, .152, .061, rgb(0x946744))
+			AddPyramid(m, x, soilHeight, z, .109, .11, .036, rgb(0x724B32))
 			h := .212 + .027*float32(i%3)
-			stalk(m, x, z, soilHeight+.04, soilHeight+h, .013, rgb(0x729624))
+			stalk(m, x, z, soilHeight, soilHeight+h, .015, rgb(0x819F26))
 			root := v(x, soilHeight+h, z)
 			angle := .34 + float32(i)*.49
-			leaf(m, root, angle+1.57, .203, .139, .173, .08, rgb(0xB3D948))
-			leaf(m, root, angle-1.57, .236, .126, .086, .079, rgb(0x77B837))
-			leaf(m, root, angle, .065, .109, .202, .044, rgb(0xCEDF63))
+			blade(m, root, angle+1.57, .232, .18, .142, .083, rgb(0xBCD946))
+			blade(m, root, angle-1.57, .241, .146, .093, .082, rgb(0x8DC92E))
+			blade(m, root, angle, .116, .184, .219, .041, rgb(0xCCE351))
 		}
 	case "waiting":
 		// Tapered fissures reach from the parched ground towards each root.
@@ -310,6 +357,25 @@ func leaf(m *Mesh, root math3d.Vec3, yaw, reach, bend, height, width float32, co
 	m.AddTriEx(vein, tip, b, col, 1, 0, true)
 }
 
+// Young leaves arch away from the stem, then taper to a drooping tip.
+// The paired facets on either side of the midrib catch alternating light.
+func blade(m *Mesh, root math3d.Vec3, yaw, reach, rise, height, width float32, col math3d.ColorRGB) {
+	v := math3d.V3
+	d := v(reach, 0, 0).RotateY(yaw)
+	w := v(0, 0, width).RotateY(yaw)
+	stem := root.Add(d.Mul(.24)).Add(v(0, rise*.69, 0))
+	crest := root.Add(d.Mul(.66)).Add(v(0, rise, 0))
+	tip := root.Add(d).Add(v(0, height, 0))
+	for _, side := range []float32{-1, 1} {
+		a := stem.Add(w.Mul(side * .86)).Sub(v(0, .022, 0))
+		b := crest.Add(w.Mul(side)).Sub(v(0, .023, 0))
+		tone := col.Mul(.98 + .09*side)
+		m.AddTriEx(root, stem, a, tone.Mul(.78), 1, .17, true)
+		m.AddQuadEx(stem, crest, b, a, tone, 1, .24, true)
+		m.AddTriEx(crest, tip, b, tone.Mul(1.12), 1, .32, true)
+	}
+}
+
 func rootShadow(m *Mesh, root math3d.Vec3, radius float32) {
 	v := math3d.V3
 	x, z := root.X, root.Z
@@ -410,21 +476,23 @@ func addBeanVines(m *Mesh, bloom bool) {
 func addRice(m *Mesh, bloom bool) {
 	v, rgb := math3d.V3, math3d.HexRGB
 	for i := range 9 {
-		root := v(.42*float32(i%3-1), soilHeight, .42*float32(i/3-1))
+		root := v(.367*float32(i%3-1), soilHeight, .404*float32(i/3-1))
 		rootShadow(m, root, .23)
 		for j := range 4 {
 			yaw := .58*float32(i) + 1.571*float32(j)
-			h := .415 + .103*float32((3*i+j)%4)
-			d := v(.32, h, 0).RotateY(yaw)
-			mid := root.Add(d.Mul(.44))
-			mid.Y += .17
-			s := v(-d.Z, 0, d.X).Mul(.276)
-			c := rgb(0x519841).Mix(rgb(0xBFDF41), float32(j)*.28)
+			h := .434 + .106*float32((3*i+j)%4)
+			d := v(.343, 0, 0).RotateY(yaw)
+			a := root.Add(d.Mul(.196)).Add(v(0, h*.61, 0))
+			b := root.Add(d.Mul(.63)).Add(v(0, h, 0))
+			tip := root.Add(d).Add(v(0, h-.12-.054*float32(j%2), 0))
+			s := v(-d.Z, 0, d.X).Mul(.205)
+			c := rgb(0x579038).Mix(rgb(0xB8D92A), float32(j)*.29)
 			if bloom {
 				c = c.Mix(rgb(0xEFB524), .49)
 			}
-			m.AddTriEx(root, mid.Add(s), mid.Sub(s), c, 1, 0, true)
-			m.AddTriEx(mid.Sub(s), mid.Add(s), root.Add(d), c, 1, 0, true)
+			m.AddTriEx(root, a.Add(s), a.Sub(s), c.Mul(.73), 1, .17, true)
+			m.AddQuadEx(a.Sub(s), a.Add(s), b.Add(s), b.Sub(s), c, 1, .28, true)
+			m.AddTriEx(b.Sub(s), b.Add(s), tip, c.Mul(1.13), 1, .34, true)
 		}
 		if !bloom {
 			continue

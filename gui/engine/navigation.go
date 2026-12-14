@@ -107,13 +107,14 @@ func (w *World) syncHelpers(roster []HelperSync, layoutChanged bool) {
 		for i, hs := range roster {
 			h, ok := existing[hs.ID]
 			if !ok {
+				seed := mixString(0, hs.ID)
 				h = Helper{
 					ID: hs.ID, X: -1, Z: -1, Speed: 1.65,
-					HasHat: i%2 == 0, Colors: DefaultHelperSwatches[i%len(DefaultHelperSwatches)],
+					HasHat: seed&4 == 0, Colors: DefaultHelperSwatches[seed%uint64(len(DefaultHelperSwatches))],
 				}
 			}
-			h.Name, h.Role = hs.Name, hs.Role
-			state := helperStateForAction(hs.Action)
+			h.Name, h.Activity = hs.Name, hs.Activity
+			state := hs.State
 			if !ok || h.HomePlot != hs.HomePlot || h.State != state {
 				h.State, h.HomePlot = state, hs.HomePlot
 				h.Path, h.PathIdx, h.WaitTimer, h.returning = nil, 0, 0, false

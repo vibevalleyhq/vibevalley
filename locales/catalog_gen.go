@@ -5758,6 +5758,18 @@ func (msgs Messages) FarmSharedToChannel(channel string) string {
 	return Catalog.Format(msgs.locale, "farmSharedToChannel", map[string]any{"channel": channel})
 }
 
+// FarmSceneCounts says "Open issues {issues}  ·  Active helpers {helpers}"
+// in the language the app shows.
+func FarmSceneCounts(issues string, helpers string) string {
+	return i18n.Say(func(l string) string { return In(l).FarmSceneCounts(issues, helpers) })
+}
+
+// FarmSceneCounts says "Open issues {issues}  ·  Active helpers {helpers}"
+// in the language of msgs.
+func (msgs Messages) FarmSceneCounts(issues string, helpers string) string {
+	return Catalog.Format(msgs.locale, "farmSceneCounts", map[string]any{"issues": issues, "helpers": helpers})
+}
+
 // FarmShop says "Shop"
 // in the language the app shows.
 func FarmShop() string {

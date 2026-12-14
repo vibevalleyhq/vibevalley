@@ -56,6 +56,7 @@ type PlotStage string
 const (
 	StageEmpty     PlotStage = "empty"
 	StageSeeding   PlotStage = "seeding"
+	StageSprout    PlotStage = "sprout"
 	StageGrowing   PlotStage = "growing"
 	StageFlowering PlotStage = "flowering"
 	StageWaiting   PlotStage = "waiting"
@@ -101,11 +102,12 @@ type Building struct {
 
 // Decoration represents a placed Low-Poly yard prop.
 type Decoration struct {
-	ID    string
-	Asset string
-	X, Z  float32
-	Yaw   float32
-	Scale float32
+	purchased bool
+	ID        string
+	Asset     string
+	X, Z      float32
+	Yaw       float32
+	Scale     float32
 }
 
 func (d Decoration) isLantern() bool {
@@ -146,7 +148,7 @@ const helperStrideLength = .95
 type Helper struct {
 	ID        string
 	Name      string
-	Role      string
+	Activity  string
 	X, Z      float32
 	Yaw       float32
 	HomePlot  int // -1 if unassigned
@@ -192,9 +194,9 @@ type PlotSync struct {
 type HelperSync struct {
 	ID       string
 	Name     string
-	Role     string
+	Activity string
 	HomePlot int
-	Action   string // "read_file", "run_command", "wait", "edit_file", etc.
+	State    HelperState
 }
 
 // DecorationSync is an unlocked yard decoration synced from the farm shop.

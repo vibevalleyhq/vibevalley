@@ -90,3 +90,20 @@ func TestRackFitsPlot(t *testing.T) {
 		}
 	}
 }
+
+func TestFurrowsStayInsideRackAndBelowWater(t *testing.T) {
+	lib := DefaultLibrary()
+	bed := lib.PlotServerBase.Bounds
+	pond := lib.Crop("growing", "js").Bounds.Min.Y
+	for _, soil := range []*Mesh{lib.PlotSoilHealthy, lib.PlotSoilDry, lib.PlotSoilBroken} {
+		b := soil.Bounds
+		if !bed.ContainsXZ(b.Min.X, b.Min.Z) || !bed.ContainsXZ(b.Max.X, b.Max.Z) || b.Min.Y >= soilHeight || b.Max.Y >= pond {
+			t.Fatalf("furrows cross the rack or pierce the lotus pond (height %g): %+v", pond, b)
+		}
+		for i, f := range soil.Faces {
+			if f.Normal.Y <= 0 {
+				t.Errorf("soil face %d faces down or has no area", i)
+			}
+		}
+	}
+}

@@ -50,8 +50,16 @@ func pivot(at, bind math3d.Vec3, yaw, pitch float32) math3d.Transform {
 	return tr
 }
 
+func easePose(x float32) float32 {
+	x = math3d.Clamp01(x)
+	return x * x * (3 - 2*x)
+}
+
 func (h *Helper) pose(world *World, lib *mesh.Library, t float32) helperPose {
 	v := math3d.V3
+	// Stagger the start of each gesture by identity, independent of roster order.
+	offset := float32(mixString(0, h.ID)%400) * .01
+	t += offset
 	var p helperPose
 	sine := func(a float32) float32 { return float32(math.Sin(float64(a))) }
 	breath := sine(t * 2.45)
@@ -64,12 +72,19 @@ func (h *Helper) pose(world *World, lib *mesh.Library, t float32) helperPose {
 	}
 	bob := .024*walk*(1-swing*swing) + .009*breath*(1-walk)
 	hip := v(h.X, ground+.30+bob, h.Z)
-	lean, nod, look := .05*walk, .03*breath, .17*sine(t*1.46)*(1-walk)
+	idleLean, idleNod, idleLook := .05*walk, .03*breath, .17*sine(t*1.46)*(1-walk)
+	lean, nod, look := idleLean, idleNod, idleLook
 	upper, lower, tilt := float32(0), float32(-.35), float32(0)
+	// Leave the first .4 s for the final half-turn. Lower the arms
+	// before departing, including when the next task starts in place.
+	raise := helperStopDuration - h.WaitTimer - .4 - offset*.025
+	hold := min(raise, h.WaitTimer)
+	weight := easePose(hold / .34)
 	state := h.poseState(world)
 	switch {
 	case h.carryingParcel():
 		p.prop, upper, lower = lib.Parcel, -.49, -1.72
+		weight = easePose((walk - .20) / .8)
 	case state == HelperStateReading:
 		p.prop, upper, lower, tilt = lib.Book, -.63, -2.12+.04*breath, -.43
 		nod, look = .22+.035*breath, .12*sine(3*t)
@@ -77,14 +92,16 @@ func (h *Helper) pose(world *World, lib *mesh.Library, t float32) helperPose {
 		p.prop, upper, lower, tilt = lib.Terminal, -.71, -1.94, -.32
 		nod, look = .16+.046*sine(t*6), 0
 	case state == HelperStateWorking:
-		pour := math3d.Clamp01(min(helperStopDuration-h.WaitTimer-.25, h.WaitTimer-.08) * 2.4)
-		pour *= pour * (3 - 2*pour)
+		pour := easePose((hold - .25) / .23)
 		p.prop, upper, lower, tilt = lib.WateringCan, -.48-.67*pour, -1.64-.33*pour, .09+.41*pour
 		lean, nod = .14*pour, .19*pour
 	case state == HelperStateResting:
 		p.prop, upper, lower, tilt = lib.Teacup, -.51, -2.11-.27*breath, -.15-.22*breath
 		nod = -.08 * breath
 	}
+	lean = idleLean + weight*(lean-idleLean)
+	nod = idleNod + weight*(nod-idleNod)
+	look = idleLook + weight*(look-idleLook)
 	p.body = pivot(hip, v(0, .30, 0), h.Yaw, lean)
 	neck := v(0, .66, 0)
 	p.head = pivot(p.body.Apply(neck), neck, h.Yaw+look, nod)
@@ -93,34 +110,33 @@ func (h *Helper) pose(world *World, lib *mesh.Library, t float32) helperPose {
 	// Close the lids briefly, with different timing for each character.
 	lid := math3d.Clamp((1-sine(t*1.69))*55, .13, 1)
 	p.eyes.Scale = v(1, lid, 1)
+	// Keep the primary hand on the handle as the tool unfolds. Zero scale
+	// means identity in the renderer, so skip hidden props below.
+	size := easePose((weight - .18) / .64)
 	var grip math3d.Vec3
 	for i, side := range [...]float32{-1, 1} {
 		p.plantFoot(h, hip, i, side)
-		a, b := upper, lower
-		free := p.prop == nil || p.prop == lib.Teacup && i == 0
-		if free {
-			a = -side*swing*.65 + .06*breath
-			b = a - .37
-		} else if p.prop == lib.Terminal && i == 1 {
-			b += .18 * sine(t*15)
+		a := -side*swing*.65 + .06*breath
+		b := a - .37
+		if p.prop != nil && (p.prop != lib.Teacup || i == 1) {
+			a += weight * (upper - a)
+			b += weight * (lower - b)
+			if p.prop == lib.Terminal && i == 1 {
+				b += weight * .18 * sine(t*15)
+			}
 		}
 		shoulder := p.body.Apply(v(side*.223, .59, .018))
 		p.sleeve[i] = math3d.Transform{Pos: shoulder, Yaw: h.Yaw, Pitch: a}
 		elbow := p.sleeve[i].Apply(v(0, -.163, 0))
 		p.cuff[i] = math3d.Transform{Pos: elbow, Yaw: h.Yaw, Pitch: b}
 		hand := p.cuff[i].Apply(v(0, -.19, 0))
-		switch p.prop {
-		case lib.Teacup:
-			grip = hand.Add(v(-.074, .026, 0).RotateY(h.Yaw))
-		case lib.Terminal:
-			if i == 0 {
-				grip = hand.Add(v(.223, 0, 0).RotateY(h.Yaw))
-			}
-		default:
-			grip = grip.Add(hand.Mul(.5))
+		if i == 0 && p.prop != lib.Teacup {
+			grip = hand.Add(v(.223*size, 0, 0).RotateY(h.Yaw))
+		} else if i == 1 && p.prop == lib.Teacup {
+			grip = hand.Add(v(-.074, .026, 0).Mul(size).RotateY(h.Yaw))
 		}
 	}
-	p.grip = math3d.Transform{Pos: grip, Yaw: h.Yaw, Pitch: tilt}
+	p.grip = math3d.Transform{Pos: grip, Yaw: h.Yaw, Pitch: tilt * weight, Scale: v(size, size, size)}
 	return p
 }
 
@@ -158,10 +174,7 @@ func (s *Surface) submitHelpers(world *World, ox, oy float32, mood render.Mood) 
 	for i := range world.Helpers {
 		h := &world.Helpers[i]
 		parts := s.Lib.HelperParts(h.Colors.Coat, h.Colors.Accent, h.Colors.Hair, h.HasHat)
-		// Base the idle offset on identity so roster reordering cannot
-		// interrupt a continuing helper's motions.
-		t := world.SimTime + float32(mixString(0, h.ID)%400)*.01
-		pose := h.pose(world, s.Lib, t)
+		pose := h.pose(world, s.Lib, world.SimTime)
 		layer := render.LayerScene
 		draw := func(m *mesh.Mesh, tr math3d.Transform) {
 			s.Renderer.Submit(m, tr, layer, s.Camera, ox, oy, mood)
@@ -169,7 +182,9 @@ func (s *Surface) submitHelpers(world *World, ox, oy float32, mood render.Mood) 
 		draw(parts.Body, pose.body)
 		draw(parts.Head, pose.head)
 		draw(parts.Eyes, pose.eyes)
-		draw(pose.prop, pose.grip)
+		if pose.grip.Scale.X > 0 {
+			draw(pose.prop, pose.grip)
+		}
 		if pose.prop == s.Lib.WateringCan && pose.grip.Pitch > .39 {
 			s.submitPour(pose.grip, world.Plots[h.HomePlot], world.SimTime, ox, oy, mood)
 		}

@@ -36,6 +36,7 @@ type World struct {
 	CamPreset CameraPreset
 
 	SelectedPlot int // -1 if none selected
+	demo         bool
 
 	Water       *render.WaterMesh
 	Buildings   []Building
@@ -88,6 +89,7 @@ func NewWorld() *World {
 // patrolling agents crossing the arch bridge, and Jiangnan cyber-farm props.
 func NewDemoWorld() *World {
 	w := NewWorld()
+	w.demo = true
 	demoPlots := []struct {
 		stage   PlotStage
 		species CropSpecies
@@ -110,17 +112,17 @@ func NewDemoWorld() *World {
 	}
 	w.Helpers = []Helper{
 		{
-			ID: "h-1", Name: "青禾", Role: "Coder", X: 7.8, Z: 8.39, Yaw: 1.3,
+			ID: "h-1", Name: "青禾", X: 7.8, Z: 8.39, Yaw: 1.3,
 			HomePlot: 0, State: HelperStateWorking, Speed: 1.75, HasHat: true,
 			Colors: DefaultHelperSwatches[0],
 		},
 		{
-			ID: "h-2", Name: "墨羽", Role: "Tester", X: 14.1, Z: 4.6, Yaw: .3,
+			ID: "h-2", Name: "墨羽", X: 14.1, Z: 4.6, Yaw: .3,
 			HomePlot: 1, State: HelperStateTesting, Speed: 1.65, HasHat: false,
 			Colors: DefaultHelperSwatches[1],
 		},
 		{
-			ID: "h-3", Name: "竹影", Role: "Reviewer", X: 3.5, Z: 6.5, Yaw: .55,
+			ID: "h-3", Name: "竹影", X: 3.5, Z: 6.5, Yaw: .55,
 			HomePlot: 3, State: HelperStateResting, Speed: 1.55, HasHat: true,
 			Colors: DefaultHelperSwatches[2],
 		},
@@ -305,6 +307,7 @@ func (w *World) ApplySync(sync *SnapshotSync) {
 	}
 	layoutChanged := false
 	if sync.Plots != nil {
+		w.demo = false
 		plots := defaultPlotSlots(len(sync.Plots))
 		layoutChanged = len(plots) != len(w.Plots)
 		for _, ps := range sync.Plots {
@@ -312,8 +315,10 @@ func (w *World) ApplySync(sync *SnapshotSync) {
 				continue
 			}
 			p := &plots[ps.Index]
-			if ps.Index < len(w.Plots) && w.Plots[ps.Index].IssueID == ps.IssueID {
-				p.HarvestCount = w.Plots[ps.Index].HarvestCount
+			if ps.Index < len(w.Plots) && ps.IssueID != "" && w.Plots[ps.Index].IssueID == ps.IssueID && w.Plots[ps.Index].Stage != ps.Stage {
+				// Only an observed change on the same issue gets a burst.
+				w.ShowFloatingTag(p.X, 1.4, p.Z, "")
+				w.Tags[len(w.Tags)-1].stage = ps.Stage
 			}
 			p.IssueID = ps.IssueID
 			p.Stage = ps.Stage
@@ -327,17 +332,25 @@ func (w *World) ApplySync(sync *SnapshotSync) {
 		}
 		w.Plots = plots
 	}
+	// Purchased props are a full snapshot, separate from the built-in scenery.
+	if sync.Decorations != nil {
+		kept := slices.DeleteFunc(w.Decorations, func(d Decoration) bool {
+			return d.purchased && !slices.ContainsFunc(sync.Decorations, func(item DecorationSync) bool { return item.ID == d.ID })
+		})
+		layoutChanged = layoutChanged || len(kept) != len(w.Decorations)
+		w.Decorations = kept
+	}
 	for _, ds := range sync.Decorations {
 		scale := ds.Scale
 		if scale <= 0 {
 			scale = 1
 		}
 		d := Decoration{
-			ID: ds.ID, Asset: ds.Asset, Yaw: ds.Yaw, Scale: scale,
+			ID: ds.ID, Asset: ds.Asset, Yaw: ds.Yaw, Scale: scale, purchased: true,
 			X: math3d.Clamp(ds.X, 1, float32(w.Size-2)),
 			Z: math3d.Clamp(ds.Z, 1, float32(w.Size-2)),
 		}
-		i := slices.IndexFunc(w.Decorations, func(old Decoration) bool { return old.ID == d.ID })
+		i := slices.IndexFunc(w.Decorations, func(old Decoration) bool { return old.purchased && old.ID == d.ID })
 		if i < 0 {
 			w.Decorations = append(w.Decorations, d)
 			layoutChanged = true
@@ -349,28 +362,27 @@ func (w *World) ApplySync(sync *SnapshotSync) {
 	w.syncHelpers(sync.Helpers, layoutChanged)
 }
 
-func helperStateForAction(action string) HelperState {
-	switch action {
-	case "run_command", "mcp":
-		return HelperStateTesting
-	case "read_file", "search", "web":
-		return HelperStateReading
-	case "idle", "none":
-		return HelperStateIdle
-	case "wait", "blocked":
-		return HelperStateResting
-	default:
-		return HelperStateWorking
+func (h *Helper) label() string {
+	if h.Activity != "" {
+		return h.Name + " · " + h.Activity
 	}
+	return h.Name
 }
 
-// InteractPlot advances or tends plot `index`, mirroring courtyard gardening gameplay.
+// InteractPlot selects a read-only issue. Local tending is confined to the demo.
 func (w *World) InteractPlot(index int) (*InteractionOutcome, error) {
 	if index < 0 || index >= len(w.Plots) {
 		return nil, fmt.Errorf("plot index %d out of range", index)
 	}
 	p := &w.Plots[index]
+	if !w.demo && p.IssueID == "" {
+		w.SelectedPlot = -1
+		return &InteractionOutcome{Kind: InteractNone}, nil
+	}
 	w.SelectedPlot = index
+	if !w.demo {
+		return &InteractionOutcome{Kind: InteractPlot, Index: index, ID: p.IssueID, Label: p.Title, Summary: p.Title, PrevStage: p.Stage, NextStage: p.Stage}, nil
+	}
 	prev := p.Stage
 	var delta uint32
 	switch p.Stage {
@@ -452,7 +464,7 @@ func (w *World) HandlePick(hit input.PickResult) InteractionOutcome {
 	case input.TargetHelper:
 		for _, h := range w.Helpers {
 			if h.ID == hit.ID {
-				msg := fmt.Sprintf("%s · %s", h.Name, h.State)
+				msg := h.label()
 				w.ShowFloatingTag(h.X, 1.44, h.Z, msg)
 				w.Tags[len(w.Tags)-1].helperID = h.ID
 				return InteractionOutcome{

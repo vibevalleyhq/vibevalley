@@ -93,8 +93,24 @@ func (s *Surface) Release() {
 // Click performs isometric 3D picking at element-local (x, y) coordinates and triggers
 // courtyard interaction (water ripple + koi dispersal, plot tending, building/helper focus).
 func (s *Surface) Click(x, y float32, world *World) InteractionOutcome {
-	if world == nil || s.lastBounds.W <= 0 || s.lastBounds.H <= 0 {
+	if world == nil {
 		return InteractionOutcome{Kind: InteractNone}
+	}
+	return world.HandlePick(s.pick(x, y, world))
+}
+
+// PlotAt shares the actual click silhouette, including moving leaves.
+func (s *Surface) PlotAt(x, y float32, world *World) string {
+	hit := s.pick(x, y, world)
+	if hit.Kind == input.TargetPlot && hit.Index >= 0 && hit.Index < len(world.Plots) {
+		return world.Plots[hit.Index].IssueID
+	}
+	return ""
+}
+
+func (s *Surface) pick(x, y float32, world *World) input.PickResult {
+	if world == nil || s.lastBounds.W <= 0 || s.lastBounds.H <= 0 {
+		return input.PickResult{}
 	}
 	s.syncCamera(s.lastBounds, world)
 	// Pointer events are relative to the element, unlike the paint bounds.
@@ -105,7 +121,7 @@ func (s *Surface) Click(x, y float32, world *World) InteractionOutcome {
 			hit.Kind, hit.Index = input.TargetPlot, plot.Index
 		}
 	}
-	return world.HandlePick(hit)
+	return hit
 }
 
 // PlotAnchor returns the visible edge of a bed in the last drawn viewport.
@@ -254,18 +270,29 @@ func (s *Surface) drawDynamicLayers(p *myui.Painter, bounds myui.Rect, world *Wo
 	s.Renderer.Submit(s.Lib.ArchBridge, bridge, render.LayerBridge, s.Camera, ox, oy, mood)
 	s.Renderer.Submit(s.Lib.BridgeRails, bridge, render.LayerScene, s.Camera, ox, oy, mood)
 
-	// Only crops that move in the wind need per-frame transforms.
+	// Keep the chassis and neutral soil in the terrain texture. A live
+	// issue can change its entire crop without rebuilding the riverbanks.
 	for _, pl := range world.Plots {
+		if pl.Stage == StageEmpty || pl.Stage == StageLocked {
+			continue
+		}
+		tr := math3d.Transform{Pos: math3d.V3(pl.X, 0, pl.Z)}
+		switch pl.Stage {
+		case StageWaiting:
+			s.Renderer.Submit(s.Lib.PlotSoilDry, tr, render.LayerScene, s.Camera, ox, oy, mood)
+		case StageBroken:
+			s.Renderer.Submit(s.Lib.PlotSoilBroken, tr, render.LayerScene, s.Camera, ox, oy, mood)
+		}
+		crop := s.Lib.Crop(string(pl.Stage), string(pl.Species))
 		if pl.sways() {
-			tr := math3d.Transform{Pos: math3d.V3(pl.X, 0, pl.Z)}
 			if pl.Species == SpeciesGo || pl.Species == "" {
 				s.Renderer.Submit(s.Lib.BeanTrellis, tr, render.LayerScene, s.Camera, ox, oy, mood)
 			}
-			crop := s.Lib.Crop(string(pl.Stage), string(pl.Species))
-			bent := s.cropWind.Bend(crop, world.SimTime, pl.X, pl.Z)
-			s.Renderer.Submit(bent, tr, render.LayerScene, s.Camera, ox, oy, mood)
+			crop = s.cropWind.Bend(crop, world.SimTime, pl.X, pl.Z)
 		}
+		s.Renderer.Submit(crop, tr, render.LayerScene, s.Camera, ox, oy, mood)
 	}
+	s.submitRackLights(world, ox, oy, mood)
 	s.submitForeground(world, ox, oy, mood)
 
 	s.submitHelpers(world, ox, oy, mood)
@@ -369,11 +396,15 @@ func (s *Surface) paintFloatingTags(p *myui.Painter, world *World, ox, oy float3
 			if h == nil {
 				continue
 			}
+			tag.Text = h.label()
 			anchor = math3d.V3(h.X, 1.48+bridgeHeight(h.X, h.Z), h.Z)
 			s.paintRoute(p, h, ox, oy, tag.Age, tag.MaxAge)
 		}
 		if tag.stage != "" {
 			s.paintPetals(p, tag, ox, oy)
+		}
+		if tag.Text == "" {
+			continue
 		}
 		sx, sy, _ := s.Camera.Project(anchor, ox, oy)
 		layout := p.ShapeText(tag.Text, surfaceTagTextStyle, 220)

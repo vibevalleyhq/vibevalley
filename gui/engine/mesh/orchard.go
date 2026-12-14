@@ -20,20 +20,20 @@ func addKumquat(m *Mesh, bloom bool) {
 		foot := root.Add(v(.32, 0, 0).RotateY(angle))
 		addBranch(m, foot, root.Lerp(knee, .35), .051, .041)
 	}
-	for i, p := range []math3d.Vec3{v(-.39, .34, -.36), v(.35, .34, .31), v(.15, .34, -.4)} {
-		rootShadow(m, p, .26)
-		for j := range 4 {
-			leaf(m, p, float32(i)+1.57*float32(j), .278, .149, .085, .114, rgb(0x96C34A))
-		}
+	// Leave open space round the root flare except for a front rosette.
+	rosette := v(.35, soilHeight, .31)
+	rootShadow(m, rosette, .26)
+	for j := range 4 {
+		leaf(m, rosette, 1+1.57*float32(j), .278, .149, .085, .114, rgb(0x96C34A))
 	}
 	for i, pad := range []struct {
 		node, center math3d.Vec3
 		radius       float32
 		tone         uint32
 	}{
-		{knee, v(-.35, .928, .279), .374, 0x408947},
-		{fork, v(.428, 1.14, -.174), .335, 0x5EAD46},
-		{fork, v(-.235, 1.392, -.23), .405, 0x78BB46},
+		{knee, v(-.35, .928, .279), .374, 0x50932B},
+		{fork, v(.428, 1.14, -.174), .335, 0x68A830},
+		{fork, v(-.235, 1.392, -.23), .405, 0x8AC836},
 	} {
 		center := pad.center
 		addBranch(m, pad.node, center, .067, .04)
@@ -41,7 +41,7 @@ func addKumquat(m *Mesh, bloom bool) {
 		// An uneven skirt and a lighter crown. Short pairs of leaves
 		// silhouette the sunny edge without modeling the interior.
 		rim := func(j int) math3d.Vec3 {
-			r := pad.radius * (.89 + .16*float32(j%2))
+			r := pad.radius * (.825 + .104*float32(j%2))
 			return v(r, 0, 0).RotateY(.33*float32(i) + float32(j)*math.Pi/4)
 		}
 		for j := range 8 {
@@ -49,19 +49,24 @@ func addKumquat(m *Mesh, bloom bool) {
 			c, d := center.Add(a), center.Add(b)
 			p := center.Add(a.Mul(.61)).Add(v(0, .16, 0))
 			q := center.Add(b.Mul(.61)).Add(v(0, .16, 0))
-			tone := green.Mul(.92 + .09*float32(j%3))
+			tone := green.Mul(.84 + .11*float32(j%3))
 			m.AddTri(center.Add(v(-.043, .21, .012)), p, q, tone)
 			m.AddQuad(c, d, q, p, tone.Mul(.83))
 			m.AddTri(c, center.Add(v(0, -.139, 0)), d, tone.Mul(.55))
+			angle := .33*float32(i) + float32(j)*math.Pi/4
 			if j%2 == 0 {
-				leaf(m, p, .11+float32(j)*.79, .233, .079, .018, .087, tone.Mul(1.13))
+				leaf(m, center.Add(v(0, .199, 0)), angle+.21, .305, .118, .028, .114, tone.Mul(1.27))
+			}
+			// Cascade the outer leaves over the skirt towards the fruit.
+			if j == 0 || j >= 5 {
+				leaf(m, p, angle, .234, .032, -.127, .119, tone.Mul(1.14))
 			}
 		}
 		if bloom {
 			for j := range 3 {
 				angle := .17 - float32(j)*.93 + float32(i)*.15
-				fruit := center.Add(v(pad.radius*.85, .09-.083*float32((j+i)%3), 0).RotateY(angle))
-				addCitrus(m, fruit, .091+.018*float32((i+j)%3))
+				fruit := center.Add(v(pad.radius*.939, .037-.06*float32((j+i)%3), 0).RotateY(angle))
+				addCitrus(m, fruit, .098+.015*float32((i+j)%3))
 			}
 		}
 	}
@@ -70,18 +75,22 @@ func addKumquat(m *Mesh, bloom bool) {
 func addCitrus(m *Mesh, p math3d.Vec3, radius float32) {
 	v, rgb := math3d.V3, math3d.HexRGB
 	rim := func(i int) math3d.Vec3 {
-		return v(radius, 0, 0).RotateY(float32(i) * 2 * math.Pi / 5)
+		return v(radius, 0, 0).RotateY(float32(i) * math.Pi / 3)
 	}
 	top, base := p.Add(v(0, radius, 0)), p.Sub(v(0, radius, 0))
-	for j := range 5 {
+	for j := range 6 {
 		a, b := rim(j), rim(j+1)
 		c, d := p.Add(a), p.Add(b)
-		e := top.Lerp(c, .36)
-		f := top.Lerp(d, .36)
-		m.AddTriEx(top, e, f, rgb(0xFFD758), 1, .55, false)
+		e := top.Add(a.Mul(.69)).Sub(v(0, radius*.263, 0))
+		f := top.Add(b.Mul(.69)).Sub(v(0, radius*.263, 0))
+		m.AddTriEx(top, e, f, rgb(0xFFB92B), 1, .55, false)
 		m.AddQuadEx(c, d, f, e, rgb(0xFF8A1B), 1, .46, false)
-		m.AddTriEx(c, base, d, rgb(0xEF4B1E), 1, .34, false)
+		m.AddTriEx(c, base, d, rgb(0xF06617), 1, .44, false)
 	}
+	// A sun glint on the skin and a small green calyx on top.
+	glint := p.Add(v(.76, .54, .4).Mul(radius))
+	m.AddTriEx(glint.Add(v(-.14, .16, .04).Mul(radius)), glint.Add(v(-.06, -.12, .23).Mul(radius)), glint.Add(v(.12, -.08, -.11).Mul(radius)), rgb(0xFFF5BA), 1, .85, true)
+	m.AddTriEx(top, top.Add(v(.063, .023, .042)), top.Add(v(.03, .018, -.042)), rgb(0x628628), 1, 0, true)
 }
 
 // Camellias interleave tall and low stems, broad outer leaves and lighter

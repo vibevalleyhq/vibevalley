@@ -582,6 +582,7 @@
   "farmShareFailed": "Share failed: ",
   "farmShareToChannel": "Share to Channel",
   "farmSharedToChannel": "Shared to #{channel}",
+  "farmSceneCounts": "Open issues {issues}  ·  Active helpers {helpers}",
   "farmShop": "Shop",
   "farmShopSyncFailed": "Shop sync failed: ",
   "farmSkySwitched": "Sky: {sky}",

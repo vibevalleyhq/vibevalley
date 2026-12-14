@@ -78,7 +78,7 @@ func TestHelperRosterPreservesTripsAndClearsVacatedSlots(t *testing.T) {
 	w.SelectedPlot = 4
 	frame := SnapshotSync{
 		Plots:   []PlotSync{{Index: 0, IssueID: "active", Stage: StageGrowing}},
-		Helpers: []HelperSync{{ID: "courier", Action: "run_command"}, {ID: "idle", Action: "none"}},
+		Helpers: []HelperSync{{ID: "courier", State: HelperStateTesting}, {ID: "idle", State: HelperStateIdle}},
 	}
 	w.ApplySync(&frame)
 	if w.SelectedPlot != -1 || w.Plots[4].Stage != StageEmpty || w.Plots[4].IssueID != "" {

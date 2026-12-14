@@ -109,3 +109,56 @@ func TestHelperPoseCacheAndSteadyState(t *testing.T) {
 	}
 	t.Logf("%d helpers projected %d faces", len(w.Helpers), s.Renderer.QueueLen())
 }
+
+func TestHelperStopBlendsIntoGestureAndBack(t *testing.T) {
+	w, lib := NewWorld(), mesh.DefaultLibrary()
+	for _, state := range []HelperState{HelperStateReading, HelperStateTesting, HelperStateWorking, HelperStateResting} {
+		h := Helper{ID: "session-44", State: state, HomePlot: 0, X: w.Plots[0].X, Z: w.Plots[0].Z - 1.4, Path: [][2]int{{1, 4}}, PathIdx: 1}
+		var prev helperPose
+		for frame := range 67 {
+			elapsed := float32(frame) / 30
+			h.WaitTimer = helperStopDuration - elapsed
+			got := h.pose(w, lib, elapsed)
+			if (elapsed <= .4 || h.WaitTimer < .05) && got.grip.Scale.X != 0 {
+				t.Fatalf("%s: prop visible during turn or departure", state)
+			}
+			if frame == 33 && (got.prop == nil || got.grip.Scale.X != 1) {
+				t.Fatalf("%s: missed gesture", state)
+			}
+			if frame > 0 && (abs(got.cuff[1].Pitch-prev.cuff[1].Pitch) > .4 || abs(got.head.Pitch-prev.head.Pitch) > .1 || abs(got.grip.Scale.X-prev.grip.Scale.X) > .4) {
+				t.Fatalf("%s: discontinuity at frame %d", state, frame)
+			}
+			prev = got
+		}
+	}
+}
+
+func TestHelperQuickRetargetDoesNotFlashPreviousProp(t *testing.T) {
+	w, lib := NewWorld(), mesh.DefaultLibrary()
+	w.Helpers = []Helper{{ID: "session-11", X: 12.5, Z: 4.5, Speed: 1.65}}
+	for _, action := range []HelperState{HelperStateReading, HelperStateResting, HelperStateTesting, HelperStateReading, HelperStateTesting} {
+		w.ApplySync(&SnapshotSync{Helpers: []HelperSync{{ID: "session-11", HomePlot: -1, State: action}}})
+		w.Update(1. / 30)
+		got := w.Helpers[0].pose(w, lib, w.SimTime)
+		if got.grip.Scale.X != 0 || got.prop == lib.WateringCan {
+			t.Fatalf("%s: flashed prop after retarget", action)
+		}
+	}
+	for range 60 {
+		w.Update(1. / 30)
+		h := w.Helpers[0]
+		p := h.pose(w, lib, w.SimTime)
+		if p.grip.Scale.X != 1 {
+			continue
+		}
+		if p.prop != lib.Terminal {
+			t.Fatal("expected terminal at workshop")
+		}
+		h.ID = "session-12"
+		if other := h.pose(w, lib, w.SimTime); other.cuff[1] == p.cuff[1] {
+			t.Fatal("two operators moving in lockstep")
+		}
+		return
+	}
+	t.Fatal("terminal never raised")
+}
