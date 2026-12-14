@@ -187,6 +187,7 @@ type InboxSlice struct {
 	Items            []InboxItem             `json:"items"`
 	Call             CallState               `json:"call"`
 	CallReason       string                  `json:"callReason"`
+	VoiceCall        *VoiceCallStatus        `json:"voiceCall,omitempty"`
 	ComputerTakeover *ComputerTakeoverStatus `json:"computerTakeover,omitempty"`
 }
 

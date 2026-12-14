@@ -12,6 +12,9 @@ import (
 type FakeVoicePort struct {
 	mu      sync.Mutex
 	state   protocol.CallState
+	muted   bool
+	ctxText string
+	said    []string
 	Started []string
 	Stopped []string
 }
@@ -42,6 +45,28 @@ func (f *FakeVoicePort) State() protocol.CallState {
 	defer f.mu.Unlock()
 	return f.state
 }
+
+func (f *FakeVoicePort) SetCallContext(sceneCtx string) {
+	f.mu.Lock()
+	f.ctxText = sceneCtx
+	f.mu.Unlock()
+}
+
+func (f *FakeVoicePort) MuteCall(muted bool) error {
+	f.mu.Lock()
+	f.muted = muted
+	f.mu.Unlock()
+	return nil
+}
+
+func (f *FakeVoicePort) SayCall(text string) error {
+	f.mu.Lock()
+	f.said = append(f.said, text)
+	f.mu.Unlock()
+	return nil
+}
+
+func (f *FakeVoicePort) ActiveTask() string { return "" }
 
 // FakeRuntime provides scripted deterministic responses for offline testing (VIBEVALLEY_FAKE_SERVER=1).
 type FakeRuntime struct {

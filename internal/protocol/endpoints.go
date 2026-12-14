@@ -272,6 +272,11 @@ const (
 	EndpointNoteCommentDelete
 	EndpointNotePresenceList
 	EndpointComputerKillSwitch
+	EndpointVoiceCallStart
+	EndpointVoiceCallStop
+	EndpointVoiceCallMute
+	EndpointVoiceCallSay
+	EndpointVoiceCallState
 )
 
 type endpointDef struct {
@@ -563,6 +568,11 @@ var endpointDefs = [...]endpointDef{
 	EndpointNoteCommentDelete:           epVoid(Endpoint{Op: "note.comment.delete", Doc: " Deletes an inline note comment thread and its replies.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "NoteCommentDeleteInput"}),
 	EndpointNotePresenceList:            epOut[[]NotePresence](Endpoint{Op: "note.presence.list", Doc: " Returns all active non-expired live presence peers on a note.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "NotePresenceFollowRequest", Result: "Vec<NotePresence>"}),
 	EndpointComputerKillSwitch:          epOut[ComputerTakeoverStatus](Endpoint{Op: "computer.killSwitch", Doc: " Human-only desktop takeover emergency stop ('trip') and explicit recovery ('reset').", Module: "computer", Can: []Caller{CallerUser}, Input: "ComputerKillSwitchInput", Result: "ComputerTakeoverStatus"}),
+	EndpointVoiceCallStart:              epOut[VoiceCallStatus](Endpoint{Op: "voice.call.start", Doc: " Starts a full-duplex MOSS-Live-1.1 voice call coupled with Vivian Browser/Computer Use delegation.", Module: "voice", Can: []Caller{CallerUser}, Input: "VoiceCallStartInput", Result: "VoiceCallStatus"}),
+	EndpointVoiceCallStop:               epOut[VoiceCallStatus](Endpoint{Op: "voice.call.stop", Doc: " Terminates the active MOSS-Live-1.1 voice call and cancels any in-flight delegated action.", Module: "voice", Can: []Caller{CallerUser}, Input: "VoiceCallStopInput", Result: "VoiceCallStatus"}),
+	EndpointVoiceCallMute:               epOut[VoiceCallStatus](Endpoint{Op: "voice.call.mute", Doc: " Toggles microphone mute on the active MOSS-Live-1.1 voice call.", Module: "voice", Can: []Caller{CallerUser}, Input: "VoiceCallMuteInput", Result: "VoiceCallStatus"}),
+	EndpointVoiceCallSay:                epOut[VoiceCallStatus](Endpoint{Op: "voice.call.say", Doc: " Injects typed user text into the active MOSS-Live-1.1 voice call.", Module: "voice", Can: []Caller{CallerUser}, Input: "VoiceCallSayInput", Result: "VoiceCallStatus"}),
+	EndpointVoiceCallState:              epOut[VoiceCallStatus](Endpoint{Op: "voice.call.state", Doc: " Returns the current MOSS-Live-1.1 voice call state snapshot.", Module: "voice", Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Result: "VoiceCallStatus"}),
 }
 
 var (

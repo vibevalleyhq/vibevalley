@@ -72,6 +72,7 @@ func (p *ProviderService) ensureProvidersLocked() *persistedProviders {
 					Adapter: protocol.ProviderConnectionAdapterMoss,
 					Enabled: true,
 					Models: []protocol.ProviderModel{
+						{Id: "moss-live-1.1", Owner: "moss", Capabilities: []protocol.ModelCapability{protocol.ModelCapabilityRealtime, protocol.ModelCapabilityAsr, protocol.ModelCapabilityTts}},
 						{Id: "moss-ttsd-v0.5", Owner: "moss", Capabilities: []protocol.ModelCapability{protocol.ModelCapabilityTts, protocol.ModelCapabilityRealtime, protocol.ModelCapabilityAsr}},
 					},
 				},
@@ -138,6 +139,9 @@ func (p *ProviderService) connectionAccountLocked(prov *persistedProviders, conn
 		key := strings.TrimSpace(c.Key)
 		if key == "" && c.Adapter == protocol.ProviderConnectionAdapterDeepSeek {
 			key = p.setting.envDeepSeekKey
+		}
+		if key == "" && c.Adapter == protocol.ProviderConnectionAdapterMoss {
+			key = p.setting.envMossKey
 		}
 		if key == "" {
 			return nil, false
@@ -294,8 +298,8 @@ func (p *ProviderService) ListVoices(_ context.Context, req protocol.ProviderVoi
 		Connection: req.Connection,
 		Revision:   rev,
 		Voices: []protocol.ProviderVoiceListingVoices{
-			{Id: "moss-default", Name: "MOSS Default", CreatedAtSeconds: 1700000000},
-			{Id: "moss-calm", Name: "MOSS Calm", CreatedAtSeconds: 1700000001},
+			{Id: "6c3152b1-1d4f-4e49-ade3-09f447712fec", Name: "暖暖", CreatedAtSeconds: 1700000000},
+			{Id: "6cc93520-3207-4f7a-bca9-2d560b9c306b", Name: "沐沐", CreatedAtSeconds: 1700000001},
 		},
 		HasMore: false,
 	}, nil
@@ -308,6 +312,8 @@ func (p *ProviderService) statusLocked() protocol.ProviderStatus {
 		fallback := ""
 		if c.Adapter == protocol.ProviderConnectionAdapterDeepSeek {
 			fallback = p.setting.envDeepSeekKey
+		} else if c.Adapter == protocol.ProviderConnectionAdapterMoss {
+			fallback = p.setting.envMossKey
 		}
 		conns = append(conns, protocol.ProviderConnection{
 			Id:           c.ID,
@@ -349,4 +355,78 @@ func (p *ProviderService) statusLocked() protocol.ProviderStatus {
 		WebSearch:     ws,
 		Chat:          chat,
 	}
+}
+
+// EffectiveMossLiveAccount resolves the active MOSS-Live-1.1 API key, realtime WebSocket base URL,
+// and model ID from the `live` scene binding, any enabled MOSS provider connection, or MOSS_API_KEY.
+func (p *ProviderService) EffectiveMossLiveAccount() (apiKey, wsURL, model string, ok bool) {
+	p.setting.mu.Lock()
+	defer p.setting.mu.Unlock()
+	prov := p.ensureProvidersLocked()
+
+	normalizeWS := func(rawBase *string) string {
+		if rawBase == nil || strings.TrimSpace(*rawBase) == "" {
+			return "wss://api.mosi.cn/v1/realtime"
+		}
+		u := strings.TrimRight(strings.TrimSpace(*rawBase), "/")
+		switch {
+		case strings.HasPrefix(u, "wss://") || strings.HasPrefix(u, "ws://"):
+			if !strings.HasSuffix(u, "/realtime") {
+				if strings.HasSuffix(u, "/v1") {
+					return u + "/realtime"
+				}
+			}
+			return u
+		case strings.HasPrefix(u, "https://"):
+			u = "wss://" + strings.TrimPrefix(u, "https://")
+		case strings.HasPrefix(u, "http://"):
+			u = "ws://" + strings.TrimPrefix(u, "http://")
+		}
+		if strings.HasSuffix(u, "/v1") {
+			return u + "/realtime"
+		}
+		if !strings.HasSuffix(u, "/realtime") {
+			return u + "/v1/realtime"
+		}
+		return u
+	}
+
+	if prov.Live != nil && strings.TrimSpace(prov.Live.Connection) != "" {
+		for _, c := range prov.Connections {
+			if c.ID != prov.Live.Connection || !c.Enabled {
+				continue
+			}
+			key := strings.TrimSpace(c.Key)
+			if key == "" && c.Adapter == protocol.ProviderConnectionAdapterMoss {
+				key = p.setting.envMossKey
+			}
+			if key == "" {
+				break
+			}
+			m := strings.TrimSpace(prov.Live.Model)
+			if m == "" || strings.HasPrefix(m, "moss-tts") {
+				m = "moss-live-1.1"
+			}
+			return key, normalizeWS(c.BaseURL), m, true
+		}
+	}
+
+	for _, c := range prov.Connections {
+		if c.Adapter != protocol.ProviderConnectionAdapterMoss || !c.Enabled {
+			continue
+		}
+		key := strings.TrimSpace(c.Key)
+		if key == "" {
+			key = p.setting.envMossKey
+		}
+		if key == "" {
+			continue
+		}
+		return key, normalizeWS(c.BaseURL), "moss-live-1.1", true
+	}
+
+	if p.setting.envMossKey != "" {
+		return p.setting.envMossKey, "wss://api.mosi.cn/v1/realtime", "moss-live-1.1", true
+	}
+	return "", "", "", false
 }

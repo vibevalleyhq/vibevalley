@@ -1,0 +1,564 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"vibevalley.dev/vibevalley/internal/media/moss"
+	mediavoice "vibevalley.dev/vibevalley/internal/media/voice"
+	"vibevalley.dev/vibevalley/internal/protocol"
+	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
+	agentruntime "vibevalley.dev/vibevalley/pkg/agent/runtime"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
+)
+
+type mossLiveLine struct {
+	port     *mossLivePort
+	setup    moss.Setup
+	apiKey   string
+	greeting string
+	outgoing chan mediavoice.LiveVoiceOutbound
+
+	mu         sync.Mutex
+	callCancels map[string]context.CancelFunc
+	delCancels  map[string]context.CancelFunc
+	seenDel     map[string]struct{}
+	imgSeq      atomic.Uint64
+	evSeq       atomic.Uint64
+}
+
+func newMossLiveLine(port *mossLivePort, setup moss.Setup, apiKey, greeting string) *mossLiveLine {
+	return &mossLiveLine{
+		port:        port,
+		setup:       setup,
+		apiKey:      apiKey,
+		greeting:    greeting,
+		outgoing:    make(chan mediavoice.LiveVoiceOutbound, 64),
+		callCancels: make(map[string]context.CancelFunc),
+		delCancels:  make(map[string]context.CancelFunc),
+		seenDel:     make(map[string]struct{}),
+	}
+}
+
+func (l *mossLiveLine) Setup() moss.Setup                             { return l.setup }
+func (l *mossLiveLine) BearerToken() string                           { return l.apiKey }
+func (l *mossLiveLine) TakeOutgoing() <-chan mediavoice.LiveVoiceOutbound { return l.outgoing }
+
+func (l *mossLiveLine) enqueue(msg mediavoice.LiveVoiceOutbound) {
+	select {
+	case l.outgoing <- msg:
+	default:
+	}
+}
+
+func (l *mossLiveLine) nextEventID(prefix string) string {
+	return fmt.Sprintf("%s-%d", prefix, l.evSeq.Add(1))
+}
+
+func (l *mossLiveLine) OnReady() {}
+
+func (l *mossLiveLine) OnToolCancelled(callID string) {
+	l.mu.Lock()
+	cancel := l.callCancels[callID]
+	delete(l.callCancels, callID)
+	l.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+func (l *mossLiveLine) cancelAllDelegations() {
+	l.mu.Lock()
+	cancels := make([]context.CancelFunc, 0, len(l.delCancels))
+	for id, fn := range l.delCancels {
+		cancels = append(cancels, fn)
+		delete(l.delCancels, id)
+	}
+	l.mu.Unlock()
+	for _, fn := range cancels {
+		fn()
+	}
+	l.port.setActiveTask("")
+}
+
+func (l *mossLiveLine) OnToolCall(call moss.ToolCall) {
+	tasks := l.port.deps.Tasks
+	if tasks == nil {
+		return
+	}
+	toolCtx, cancel := context.WithTimeout(tasks.Context(), 8*time.Second)
+	l.mu.Lock()
+	l.callCancels[call.CallID] = cancel
+	l.mu.Unlock()
+
+	tasks.Go("voice.fast-tool."+call.CallID, func(_ context.Context) {
+		defer func() {
+			cancel()
+			l.mu.Lock()
+			delete(l.callCancels, call.CallID)
+			l.mu.Unlock()
+		}()
+		out, isErr := l.executeFastTool(toolCtx, call)
+		if toolCtx.Err() != nil {
+			return
+		}
+		l.enqueue(mediavoice.LiveVoiceOutbound{
+			Kind:    mediavoice.LiveVoiceOutboundToolAnswer,
+			CallID:  call.CallID,
+			Output:  out,
+			IsError: isErr,
+		})
+	})
+}
+
+func (l *mossLiveLine) executeFastTool(ctx context.Context, call moss.ToolCall) (string, bool) {
+	d := l.port.deps
+	switch call.Name {
+	case "get_screen_context":
+		type winBrief struct {
+			App   string `json:"app"`
+			Title string `json:"title,omitempty"`
+		}
+		type tabBrief struct {
+			Title  string `json:"title,omitempty"`
+			URL    string `json:"url"`
+			Active bool   `json:"active,omitempty"`
+		}
+		var resp struct {
+			FrontmostApp     string     `json:"frontmostApp,omitempty"`
+			VisibleWindows   []winBrief `json:"visibleWindows,omitempty"`
+			BrowserTabs      []tabBrief `json:"browserTabs,omitempty"`
+			KillSwitchActive bool       `json:"killSwitchTripped"`
+			KillSwitchReason string     `json:"killSwitchReason,omitempty"`
+			WorkbenchContext string     `json:"workbenchContext,omitempty"`
+		}
+		if d.Computer != nil {
+			perms := d.Computer.Permissions(ctx)
+			resp.FrontmostApp = perms.FrontmostApp
+			resp.KillSwitchActive, resp.KillSwitchReason = d.Computer.KillSwitchStatus()
+			if wins, err := d.Computer.Windows(ctx); err == nil {
+				for _, w := range wins {
+					if len(resp.VisibleWindows) >= 8 {
+						break
+					}
+					if strings.TrimSpace(w.OwnerName) == "" && strings.TrimSpace(w.Title) == "" {
+						continue
+					}
+					resp.VisibleWindows = append(resp.VisibleWindows, winBrief{App: w.OwnerName, Title: w.Title})
+				}
+			}
+		}
+		if d.Browser != nil && d.Browser.IsOpen() {
+			if tabs, err := d.Browser.Tabs(ctx); err == nil {
+				for _, t := range tabs {
+					if len(resp.BrowserTabs) >= 6 {
+						break
+					}
+					resp.BrowserTabs = append(resp.BrowserTabs, tabBrief{Title: t.Title, URL: t.URL, Active: t.Attached})
+				}
+			}
+		}
+		l.port.mu.Lock()
+		resp.WorkbenchContext = l.port.sceneCtx
+		l.port.mu.Unlock()
+		b, _ := json.Marshal(resp)
+		return string(b), false
+
+	case "capture_screen_for_voice":
+		var in struct {
+			Question  string `json:"question"`
+			DisplayID uint32 `json:"display_id"`
+		}
+		_ = call.DecodeArguments(&in)
+		var dataURL string
+		var width, height int
+		var source string
+		if d.Computer != nil {
+			if shot, err := d.Computer.Screenshot(ctx, in.DisplayID, "jpeg", ""); err == nil && shot.Base64 != "" {
+				dataURL = "data:image/jpeg;base64," + shot.Base64
+				width, height = shot.Width, shot.Height
+				source = "desktop"
+			}
+		}
+		if dataURL == "" && d.Browser != nil && d.Browser.IsOpen() {
+			if shot, err := d.Browser.Screenshot(ctx, "jpeg", ""); err == nil && shot.Base64 != "" {
+				dataURL = "data:image/jpeg;base64," + shot.Base64
+				source = "browser"
+			}
+		}
+		if dataURL == "" {
+			return `{"captured":false,"error":"screen capture unavailable; check macOS Screen Recording permission"}`, true
+		}
+		prompt := strings.TrimSpace(in.Question)
+		if prompt == "" {
+			prompt = "这是用户当前屏幕的实时截图。"
+		} else {
+			prompt = "这是用户当前屏幕的实时截图（关注点：" + prompt + "）。"
+		}
+		seq := l.imgSeq.Add(1)
+		// Inject input_image item immediately before ToolOutput so MOSS answers in one turn.
+		l.enqueue(mediavoice.LiveVoiceOutbound{
+			Kind:          mediavoice.LiveVoiceOutboundImageContext,
+			ItemID:        fmt.Sprintf("vv_cap_%d", seq),
+			Content:       prompt,
+			ImageDataURLs: []string{dataURL},
+		})
+		b, _ := json.Marshal(struct {
+			Captured bool   `json:"captured"`
+			Source   string `json:"source"`
+			Width    int    `json:"width,omitempty"`
+			Height   int    `json:"height,omitempty"`
+		}{Captured: true, Source: source, Width: width, Height: height})
+		return string(b), false
+
+	case "computer_emergency_stop":
+		var in struct {
+			Reason string `json:"reason"`
+		}
+		_ = call.DecodeArguments(&in)
+		reason := strings.TrimSpace(in.Reason)
+		if reason == "" {
+			reason = "voice emergency stop"
+		}
+		l.cancelAllDelegations()
+		if d.ComputerTracker != nil {
+			_, _ = d.ComputerTracker.KillSwitch(ctx, protocol.ComputerKillSwitchInput{Action: "trip", Reason: reason})
+		} else if d.Computer != nil {
+			d.Computer.TripKillSwitch(reason)
+		}
+		return `{"stopped":true,"killSwitchTripped":true}`, false
+
+	case "focus_application":
+		var in struct {
+			App string `json:"app"`
+		}
+		if err := call.DecodeArguments(&in); err != nil || strings.TrimSpace(in.App) == "" {
+			return `{"error":"missing app name"}`, true
+		}
+		if d.Computer == nil {
+			return `{"error":"computer engine unavailable"}`, true
+		}
+		focused, err := d.Computer.FocusApplication(ctx, in.App)
+		if err != nil {
+			b, _ := json.Marshal(struct {
+				Error string `json:"error"`
+			}{Error: err.Error()})
+			return string(b), true
+		}
+		b, _ := json.Marshal(struct {
+			Focused string `json:"focused"`
+		}{Focused: focused})
+		return string(b), false
+
+	case "workspace_status":
+		var summary string
+		if d.ExecuteFastTool != nil {
+			summary, _ = d.ExecuteFastTool(ctx, "status_summary", nil)
+		}
+		return fmt.Sprintf(`{"summary":%q}`, summary), false
+
+	case "list_issues":
+		if d.Issue == nil {
+			return `{"issues":[]}`, false
+		}
+		all := d.Issue.List(ctx, protocol.IssueFilter{})
+		type brief struct {
+			Number int64                `json:"number"`
+			Title  string               `json:"title"`
+			Status protocol.IssueStatus `json:"status"`
+		}
+		out := make([]brief, 0, min(len(all), 10))
+		for _, it := range all {
+			if it.Status == protocol.IssueStatusDone || it.Status == protocol.IssueStatusCanceled {
+				continue
+			}
+			out = append(out, brief{Number: it.Number, Title: it.Title, Status: it.Status})
+			if len(out) >= 10 {
+				break
+			}
+		}
+		b, _ := json.Marshal(struct {
+			Issues []brief `json:"issues"`
+		}{Issues: out})
+		return string(b), false
+
+	default:
+		if d.ExecuteFastTool != nil {
+			res, err := d.ExecuteFastTool(ctx, call.Name, json.RawMessage(call.Arguments))
+			if err != nil {
+				return fmt.Sprintf(`{"error":%q}`, err.Error()), true
+			}
+			return res, false
+		}
+		return fmt.Sprintf(`{"error":"unknown fast tool %s"}`, call.Name), true
+	}
+}
+
+func (l *mossLiveLine) OnDelegationEvent(event moss.InboundEvent) {
+	switch event.Kind {
+	case moss.InboundDelegationCreated:
+		if event.Created == nil || l.port.deps.Tasks == nil {
+			return
+		}
+		created := *event.Created
+		delID := created.DelegationID
+
+		l.mu.Lock()
+		if _, dup := l.seenDel[delID]; dup {
+			l.mu.Unlock()
+			return
+		}
+		l.seenDel[delID] = struct{}{}
+		wasEmpty := len(l.delCancels) == 0
+		delCtx, cancel := context.WithTimeout(l.port.deps.Tasks.Context(), 4*time.Minute)
+		if created.TimeoutMs != nil && *created.TimeoutMs > 0 {
+			cancel()
+			delCtx, cancel = context.WithTimeout(l.port.deps.Tasks.Context(), time.Duration(*created.TimeoutMs)*time.Millisecond)
+		}
+		l.delCancels[delID] = cancel
+		l.mu.Unlock()
+
+		if wasEmpty {
+			l.enqueue(mediavoice.LiveVoiceOutbound{
+				Kind:           mediavoice.LiveVoiceOutboundScenario,
+				ScenarioPreset: moss.ScenarioCautious,
+				Content:        "正在执行后台浏览器与桌面操作，过滤键鼠环境音，仅响应明确人声指令。",
+			})
+		}
+
+		l.port.setActiveTask(clipVoiceRunes(created.Objective, 44))
+		l.port.deps.Tasks.Go("voice.delegation."+delID, func(_ context.Context) {
+			defer func() {
+				cancel()
+				l.mu.Lock()
+				delete(l.delCancels, delID)
+				nowEmpty := len(l.delCancels) == 0
+				l.mu.Unlock()
+				if nowEmpty {
+					l.port.setActiveTask("")
+					l.enqueue(mediavoice.LiveVoiceOutbound{
+						Kind:           mediavoice.LiveVoiceOutboundScenario,
+						ScenarioPreset: moss.ScenarioNormal,
+						Content:        "日常开发对话协作。",
+					})
+				}
+			}()
+			l.runDelegatedAction(delCtx, created)
+		})
+
+	case moss.InboundDelegationCancelled:
+		l.mu.Lock()
+		cancel := l.delCancels[event.DelegationID]
+		delete(l.delCancels, event.DelegationID)
+		nowEmpty := len(l.delCancels) == 0
+		l.mu.Unlock()
+		if cancel != nil {
+			cancel()
+		}
+		if nowEmpty {
+			l.port.setActiveTask("")
+		}
+	}
+}
+
+func (l *mossLiveLine) sendDelegationAppend(kind moss.OutboundFrameKind, delegationID, content string, status moss.AppendStatus) {
+	clipped := strings.TrimSpace(clipVoiceRunes(content, 1900))
+	if clipped == "" {
+		return
+	}
+	var frame moss.OutboundFrame
+	evID := l.nextEventID("del")
+	if kind == moss.OutboundCommentaryAppend {
+		frame = moss.NewCommentaryAppendFrame(evID, delegationID, clipped, status)
+	} else {
+		frame = moss.NewThinkingAppendFrame(evID, delegationID, clipped, status)
+	}
+	l.enqueue(mediavoice.LiveVoiceOutbound{
+		Kind:       mediavoice.LiveVoiceOutboundDelegation,
+		Delegation: &frame,
+	})
+}
+
+func (l *mossLiveLine) runDelegatedAction(ctx context.Context, created moss.DelegationCreated) {
+	d := l.port.deps
+	delID := created.DelegationID
+
+	// Offline FakeRuntime path for deterministic tests.
+	if d.FakeRuntime != nil {
+		reply := strings.TrimSpace(d.FakeRuntime.NextReplyForPrompt(created.Objective))
+		if ctx.Err() != nil {
+			return
+		}
+		l.sendDelegationAppend(moss.OutboundCommentaryAppend, delID, reply, moss.AppendStatusCompleted)
+		return
+	}
+
+	if d.RuntimeBridge == nil {
+		l.sendDelegationAppend(moss.OutboundCommentaryAppend, delID, "动作执行引擎未就绪，无法执行该后台任务。", moss.AppendStatusFailed)
+		return
+	}
+
+	runtimeID, modelOverride := l.selectActionRuntime(ctx)
+	l.port.mu.Lock()
+	sessID := l.port.actionSess
+	sceneCtx := l.port.sceneCtx
+	l.port.mu.Unlock()
+	if sessID == "" {
+		sessID = kitcore.PrefixedID("voice-act")
+	}
+
+	sysPrompt := "你是 VibeValley 实时语音助手的后台动作执行器（Vivian Action Session），正在配合用户的全双工语音指令实时操纵浏览器与全桌面：\n" +
+		"1. 网页与 SaaS 任务优先通过 vv_list_tools / vv_call_tool 使用 `browser` 命名空间（browser_navigate -> browser_snapshot [e1..eN] -> browser_click / browser_fill），后台免抢占用户物理鼠标。\n" +
+		"2. macOS 原生应用任务优先使用 `computer` 命名空间（computer_focus_app -> computer_ax_snapshot 读取控件归一化坐标 [0..1000] -> computer_click / computer_type / computer_key）；仅在 AX 控件不足时才调 computer_screenshot。\n" +
+		"3. 工作台工单、频道与白板任务可调用对应工具。\n" +
+		"4. 最终回复将直接由语音模型口播给用户：请用 1 到 3 句简洁自然的纯文本总结结果，不要输出 Markdown 表格或代码块。"
+	if sceneCtx != "" {
+		sysPrompt += "\n当前界面上下文：" + sceneCtx
+	}
+
+	var promptBuilder strings.Builder
+	if len(created.Context) > 0 {
+		promptBuilder.WriteString("近期语音对话上下文：\n")
+		for _, line := range created.Context {
+			fmt.Fprintf(&promptBuilder, "- %s: %s\n", line.Role, line.Content)
+		}
+		promptBuilder.WriteByte('\n')
+	}
+	promptBuilder.WriteString("当前委派任务目标：")
+	promptBuilder.WriteString(created.Objective)
+
+	var (
+		stepMu            sync.Mutex
+		stepCount         int
+		lastMilestoneAt   = time.Now()
+		textBuf           strings.Builder
+		lastErr           string
+	)
+
+	sink := svcagent.LiveTurnSink{
+		OnTextDelta: func(delta string) {
+			stepMu.Lock()
+			textBuf.WriteString(delta)
+			stepMu.Unlock()
+		},
+		OnToolCallStart: func(_, name string, input json.RawMessage) {
+			stepMu.Lock()
+			stepCount++
+			stepN := stepCount
+			now := time.Now()
+			shouldSpeak := now.Sub(lastMilestoneAt) >= 4500*time.Millisecond && !mediavoice.IsSpeechHoldActive()
+			if shouldSpeak {
+				lastMilestoneAt = now
+			}
+			stepMu.Unlock()
+
+			label := humanVoiceToolLabel(name)
+			l.port.setActiveTask(label)
+			briefIn := clipVoiceRunes(strings.TrimSpace(string(input)), 180)
+			l.sendDelegationAppend(moss.OutboundThinkingAppend, delID, fmt.Sprintf("step %d: %s %s", stepN, name, briefIn), moss.AppendStatusInProgress)
+			if shouldSpeak {
+				l.sendDelegationAppend(moss.OutboundCommentaryAppend, delID, "正在"+label+"，马上好。", moss.AppendStatusInProgress)
+			}
+		},
+		OnError: func(msg string) {
+			stepMu.Lock()
+			lastErr = msg
+			stepMu.Unlock()
+		},
+	}
+
+	openReq := svcagent.LiveSessionOpen{
+		SessionID:          sessID,
+		RuntimeID:          runtimeID,
+		Cwd:                d.WorkRoot,
+		Model:              modelOverride,
+		PermissionMode:     protocol.SessionPermissionModeBypass,
+		AppendSystemPrompt: &sysPrompt,
+	}
+	err := d.RuntimeBridge.SendTurn(ctx, svcagent.LiveTurnRequest{
+		Open:   openReq,
+		RunID:  kitcore.PrefixedID("vrun"),
+		Prompt: promptBuilder.String(),
+	}, sink)
+
+	if ctx.Err() != nil {
+		return
+	}
+
+	stepMu.Lock()
+	finalText := strings.TrimSpace(textBuf.String())
+	errMsg := strings.TrimSpace(lastErr)
+	stepMu.Unlock()
+
+	if err != nil && finalText == "" {
+		if errMsg == "" {
+			errMsg = err.Error()
+		}
+		l.sendDelegationAppend(moss.OutboundCommentaryAppend, delID, "执行任务时遇到问题："+clipVoiceRunes(errMsg, 300), moss.AppendStatusFailed)
+		return
+	}
+	if finalText == "" {
+		if errMsg != "" {
+			l.sendDelegationAppend(moss.OutboundCommentaryAppend, delID, "操作未完成："+clipVoiceRunes(errMsg, 300), moss.AppendStatusFailed)
+			return
+		}
+		finalText = "请求的操作已完成。"
+	}
+	l.sendDelegationAppend(moss.OutboundCommentaryAppend, delID, finalText, moss.AppendStatusCompleted)
+}
+
+func (l *mossLiveLine) selectActionRuntime(ctx context.Context) (runtimeID string, modelOverride *string) {
+	d := l.port.deps
+	if d.Setting != nil {
+		st := d.Setting.Get()
+		if m := strings.TrimSpace(st.Voice.ActionModel); m != "" {
+			modelOverride = &m
+		}
+		if strings.TrimSpace(d.Setting.EffectiveDeepSeekKey()) != "" {
+			return agentruntime.ID, modelOverride
+		}
+	}
+	if d.Agent != nil {
+		if ag, ok := d.Agent.ResolveChannelAgent(ctx, protocol.DefaultOrchestrator); ok && strings.TrimSpace(ag.Runtime) != "" {
+			return ag.Runtime, modelOverride
+		}
+	}
+	return agentruntime.ID, modelOverride
+}
+
+func clipVoiceRunes(s string, maxRunes int) string {
+	r := []rune(s)
+	if len(r) <= maxRunes {
+		return s
+	}
+	return string(r[:maxRunes]) + "…"
+}
+
+func humanVoiceToolLabel(toolName string) string {
+	switch {
+	case strings.HasPrefix(toolName, "browser_navigate"):
+		return "打开浏览器页面"
+	case strings.HasPrefix(toolName, "browser_snapshot"):
+		return "读取页面元素"
+	case strings.HasPrefix(toolName, "browser_click"), strings.HasPrefix(toolName, "browser_fill"), strings.HasPrefix(toolName, "browser_type"):
+		return "操作网页控件"
+	case strings.HasPrefix(toolName, "computer_focus_app"):
+		return "切换前台应用"
+	case strings.HasPrefix(toolName, "computer_ax_snapshot"):
+		return "扫描桌面控件树"
+	case strings.HasPrefix(toolName, "computer_screenshot"):
+		return "观察屏幕画面"
+	case strings.HasPrefix(toolName, "computer_click"), strings.HasPrefix(toolName, "computer_type"), strings.HasPrefix(toolName, "computer_key"):
+		return "操控桌面键鼠"
+	default:
+		if toolName == "" {
+			return "执行后台动作"
+		}
+		return "调用 " + toolName
+	}
+}
