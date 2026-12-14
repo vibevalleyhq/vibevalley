@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"sort"
 	"strings"
 
 	"vibevalley.dev/vibevalley/pkg/db"
@@ -32,10 +31,7 @@ type OrderSpec struct {
 	Dir    SortDir
 }
 
-// Asc returns an ascending OrderSpec for col.
-func Asc(col string) OrderSpec { return OrderSpec{Column: col, Dir: SortAsc} }
-
-// Desc returns a descending OrderSpec for col.
+func Asc(col string) OrderSpec  { return OrderSpec{Column: col, Dir: SortAsc} }
 func Desc(col string) OrderSpec { return OrderSpec{Column: col, Dir: SortDesc} }
 
 // WithIDTiebreaker appends idCol to orderBy if not already present.
@@ -48,7 +44,7 @@ func WithIDTiebreaker(orderBy []OrderSpec, idCol string, dir SortDir) []OrderSpe
 	return append(orderBy, OrderSpec{Column: idCol, Dir: dir})
 }
 
-// FilterOp is a backend-agnostic filter operator.
+// FilterOp is a typed SQL filter operator.
 type FilterOp uint8
 
 const (
@@ -64,23 +60,13 @@ const (
 	FilterIsNotNull
 )
 
-func (op FilterOp) compareSQL() (string, bool) {
-	switch op {
-	case FilterEq:
-		return "=", true
-	case FilterNe:
-		return "<>", true
-	case FilterGt:
-		return ">", true
-	case FilterGte:
-		return ">=", true
-	case FilterLt:
-		return "<", true
-	case FilterLte:
-		return "<=", true
-	default:
-		return "", false
-	}
+var compareOpSQL = [...]string{
+	FilterEq:  "=",
+	FilterNe:  "<>",
+	FilterGt:  ">",
+	FilterGte: ">=",
+	FilterLt:  "<",
+	FilterLte: "<=",
 }
 
 // FilterValueKind discriminates a typed FilterValue.
@@ -105,16 +91,13 @@ type FilterValue struct {
 	IntList  []int64
 }
 
-func TextFilter(s string) FilterValue { return FilterValue{Kind: FilterValText, Text: s} }
-func IntFilter(n int64) FilterValue   { return FilterValue{Kind: FilterValInt, Int: n} }
-func BoolFilter(b bool) FilterValue   { return FilterValue{Kind: FilterValBool, Bool: b} }
-func NullFilter() FilterValue         { return FilterValue{Kind: FilterValNull} }
-func TextListFilter(xs []string) FilterValue {
-	return FilterValue{Kind: FilterValTextList, TextList: xs}
-}
-func IntListFilter(xs []int64) FilterValue { return FilterValue{Kind: FilterValIntList, IntList: xs} }
+func TextFilter(s string) FilterValue       { return FilterValue{Kind: FilterValText, Text: s} }
+func IntFilter(n int64) FilterValue         { return FilterValue{Kind: FilterValInt, Int: n} }
+func BoolFilter(b bool) FilterValue         { return FilterValue{Kind: FilterValBool, Bool: b} }
+func NullFilter() FilterValue               { return FilterValue{Kind: FilterValNull} }
+func TextListFilter(xs []string) FilterValue { return FilterValue{Kind: FilterValTextList, TextList: xs} }
+func IntListFilter(xs []int64) FilterValue  { return FilterValue{Kind: FilterValIntList, IntList: xs} }
 
-// IsScalar reports whether v is a single scalar value (Text, Int, Bool, or Null).
 func (v FilterValue) IsScalar() bool {
 	return v.Kind == FilterValText || v.Kind == FilterValInt || v.Kind == FilterValBool || v.Kind == FilterValNull
 }
@@ -132,8 +115,6 @@ func (v FilterValue) toDBVal() db.Val {
 	}
 }
 
-// CompareScalar compares two non-null scalars of matching type.
-// Returns (cmp, true) where cmp is -1, 0, +1, or (0, false) if incomparable.
 func (v FilterValue) CompareScalar(other FilterValue) (int, bool) {
 	if v.Kind != other.Kind {
 		return 0, false
@@ -142,89 +123,25 @@ func (v FilterValue) CompareScalar(other FilterValue) (int, bool) {
 	case FilterValText:
 		return strings.Compare(v.Text, other.Text), true
 	case FilterValInt:
-		if v.Int < other.Int {
+		switch {
+		case v.Int < other.Int:
 			return -1, true
-		}
-		if v.Int > other.Int {
+		case v.Int > other.Int:
 			return 1, true
-		}
-		return 0, true
-	case FilterValBool:
-		if v.Bool == other.Bool {
+		default:
 			return 0, true
 		}
-		if !v.Bool && other.Bool {
+	case FilterValBool:
+		switch {
+		case v.Bool == other.Bool:
+			return 0, true
+		case !v.Bool && other.Bool:
 			return -1, true
+		default:
+			return 1, true
 		}
-		return 1, true
 	default:
 		return 0, false
-	}
-}
-
-func (v FilterValue) compareForSort(other FilterValue) int {
-	if v.Kind == FilterValNull && other.Kind == FilterValNull {
-		return 0
-	}
-	if v.Kind == FilterValNull {
-		return -1
-	}
-	if other.Kind == FilterValNull {
-		return 1
-	}
-	cmp, ok := v.CompareScalar(other)
-	if !ok {
-		return 0
-	}
-	return cmp
-}
-
-// Matches evaluates `v <op> target` with SQL-aligned NULL semantics.
-func (v FilterValue) Matches(op FilterOp, target FilterValue) bool {
-	switch op {
-	case FilterIsNull:
-		return v.Kind == FilterValNull
-	case FilterIsNotNull:
-		return v.Kind != FilterValNull
-	case FilterEq:
-		if v.Kind == FilterValNull || target.Kind == FilterValNull {
-			return false
-		}
-		cmp, ok := v.CompareScalar(target)
-		return ok && cmp == 0
-	case FilterNe:
-		if v.Kind == FilterValNull || target.Kind == FilterValNull {
-			return false
-		}
-		cmp, ok := v.CompareScalar(target)
-		return ok && cmp != 0
-	case FilterGt:
-		cmp, ok := v.CompareScalar(target)
-		return ok && cmp > 0
-	case FilterGte:
-		cmp, ok := v.CompareScalar(target)
-		return ok && cmp >= 0
-	case FilterLt:
-		cmp, ok := v.CompareScalar(target)
-		return ok && cmp < 0
-	case FilterLte:
-		cmp, ok := v.CompareScalar(target)
-		return ok && cmp <= 0
-	case FilterIn:
-		if v.Kind == FilterValText && target.Kind == FilterValTextList {
-			return slices.Contains(target.TextList, v.Text)
-		}
-		if v.Kind == FilterValInt && target.Kind == FilterValIntList {
-			return slices.Contains(target.IntList, v.Int)
-		}
-		return false
-	case FilterStartsWith:
-		if v.Kind == FilterValText && target.Kind == FilterValText {
-			return strings.HasPrefix(v.Text, target.Text)
-		}
-		return false
-	default:
-		return false
 	}
 }
 
@@ -235,12 +152,6 @@ type FilterExpr struct {
 	Value  FilterValue
 }
 
-// Matches evaluates expr against an actual row field value.
-func (e FilterExpr) Matches(actual FilterValue) bool {
-	return actual.Matches(e.Op, e.Value)
-}
-
-// Validate checks that e.Value matches the arity/type requirements of e.Op.
 func (e FilterExpr) Validate() error {
 	switch e.Op {
 	case FilterIsNull, FilterIsNotNull:
@@ -265,7 +176,6 @@ func (e FilterExpr) Validate() error {
 	}
 }
 
-// PredicateKind discriminates nodes in a boolean Predicate tree.
 type PredicateKind uint8
 
 const (
@@ -285,56 +195,21 @@ type Predicate struct {
 func PredLeaf(expr FilterExpr) Predicate   { return Predicate{Kind: PredicateLeaf, Leaf: expr} }
 func PredAnd(preds ...Predicate) Predicate { return Predicate{Kind: PredicateAnd, Children: preds} }
 func PredOr(preds ...Predicate) Predicate  { return Predicate{Kind: PredicateOr, Children: preds} }
-func PredNot(inner Predicate) Predicate {
-	return Predicate{Kind: PredicateNot, Children: []Predicate{inner}}
-}
-
-func (p Predicate) matchesRow(lookup func(col string) FilterValue) bool {
-	switch p.Kind {
-	case PredicateLeaf:
-		return p.Leaf.Matches(lookup(p.Leaf.Column))
-	case PredicateAnd:
-		for _, child := range p.Children {
-			if !child.matchesRow(lookup) {
-				return false
-			}
-		}
-		return true
-	case PredicateOr:
-		for _, child := range p.Children {
-			if child.matchesRow(lookup) {
-				return true
-			}
-		}
-		return false
-	case PredicateNot:
-		if len(p.Children) == 0 {
-			return false
-		}
-		return !p.Children[0].matchesRow(lookup)
-	default:
-		return false
-	}
-}
+func PredNot(inner Predicate) Predicate    { return Predicate{Kind: PredicateNot, Children: []Predicate{inner}} }
 
 func (p Predicate) visitLeaves(fn func(FilterExpr) error) error {
-	switch p.Kind {
-	case PredicateLeaf:
+	if p.Kind == PredicateLeaf {
 		return fn(p.Leaf)
-	case PredicateAnd, PredicateOr, PredicateNot:
-		for _, child := range p.Children {
-			if err := child.visitLeaves(fn); err != nil {
-				return err
-			}
-		}
-		return nil
-	default:
-		return nil
 	}
+	for _, child := range p.Children {
+		if err := child.visitLeaves(fn); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-// QuerySpec is a backend-agnostic query specification evaluated identically
-// across MemoryStorage, JSONLStorage, and SqlStorage.
+// QuerySpec is a SQL query specification with cursor pagination.
 type QuerySpec struct {
 	Predicates []Predicate
 	OrderBy    []OrderSpec
@@ -343,10 +218,7 @@ type QuerySpec struct {
 	Cursor     *string
 }
 
-// NewQuerySpec returns an empty QuerySpec.
-func NewQuerySpec() QuerySpec {
-	return QuerySpec{}
-}
+func NewQuerySpec() QuerySpec { return QuerySpec{} }
 
 func (q QuerySpec) clone() QuerySpec {
 	cp := QuerySpec{
@@ -372,129 +244,45 @@ func (q QuerySpec) WherePred(pred Predicate) QuerySpec {
 	q.Predicates = append(append([]Predicate(nil), q.Predicates...), pred)
 	return q
 }
-
-func (q QuerySpec) Filter(expr FilterExpr) QuerySpec {
-	return q.WherePred(PredLeaf(expr))
-}
-
-func (q QuerySpec) WhereEq(col string, val FilterValue) QuerySpec {
-	return q.Filter(FilterExpr{Column: col, Op: FilterEq, Value: val})
-}
-
-func (q QuerySpec) WhereNe(col string, val FilterValue) QuerySpec {
-	return q.Filter(FilterExpr{Column: col, Op: FilterNe, Value: val})
-}
-
-func (q QuerySpec) WhereGt(col string, val FilterValue) QuerySpec {
-	return q.Filter(FilterExpr{Column: col, Op: FilterGt, Value: val})
-}
-
-func (q QuerySpec) WhereGte(col string, val FilterValue) QuerySpec {
-	return q.Filter(FilterExpr{Column: col, Op: FilterGte, Value: val})
-}
-
-func (q QuerySpec) WhereLt(col string, val FilterValue) QuerySpec {
-	return q.Filter(FilterExpr{Column: col, Op: FilterLt, Value: val})
-}
-
-func (q QuerySpec) WhereLte(col string, val FilterValue) QuerySpec {
-	return q.Filter(FilterExpr{Column: col, Op: FilterLte, Value: val})
-}
-
-func (q QuerySpec) WhereIn(col string, val FilterValue) QuerySpec {
-	return q.Filter(FilterExpr{Column: col, Op: FilterIn, Value: val})
-}
-
+func (q QuerySpec) Filter(expr FilterExpr) QuerySpec               { return q.WherePred(PredLeaf(expr)) }
+func (q QuerySpec) WhereEq(col string, val FilterValue) QuerySpec  { return q.Filter(FilterExpr{col, FilterEq, val}) }
+func (q QuerySpec) WhereNe(col string, val FilterValue) QuerySpec  { return q.Filter(FilterExpr{col, FilterNe, val}) }
+func (q QuerySpec) WhereGt(col string, val FilterValue) QuerySpec  { return q.Filter(FilterExpr{col, FilterGt, val}) }
+func (q QuerySpec) WhereGte(col string, val FilterValue) QuerySpec { return q.Filter(FilterExpr{col, FilterGte, val}) }
+func (q QuerySpec) WhereLt(col string, val FilterValue) QuerySpec  { return q.Filter(FilterExpr{col, FilterLt, val}) }
+func (q QuerySpec) WhereLte(col string, val FilterValue) QuerySpec { return q.Filter(FilterExpr{col, FilterLte, val}) }
+func (q QuerySpec) WhereIn(col string, val FilterValue) QuerySpec  { return q.Filter(FilterExpr{col, FilterIn, val}) }
 func (q QuerySpec) WhereInStrings(col string, vals []string) QuerySpec {
-	return q.Filter(FilterExpr{Column: col, Op: FilterIn, Value: TextListFilter(vals)})
+	return q.WhereIn(col, TextListFilter(vals))
 }
-
 func (q QuerySpec) WhereInInts(col string, vals []int64) QuerySpec {
-	return q.Filter(FilterExpr{Column: col, Op: FilterIn, Value: IntListFilter(vals)})
+	return q.WhereIn(col, IntListFilter(vals))
 }
-
-func (q QuerySpec) WhereStartsWith(col string, prefix string) QuerySpec {
-	return q.Filter(FilterExpr{Column: col, Op: FilterStartsWith, Value: TextFilter(prefix)})
+func (q QuerySpec) WhereStartsWith(col, prefix string) QuerySpec {
+	return q.Filter(FilterExpr{col, FilterStartsWith, TextFilter(prefix)})
 }
-
-func (q QuerySpec) WhereIsNull(col string) QuerySpec {
-	return q.Filter(FilterExpr{Column: col, Op: FilterIsNull, Value: NullFilter()})
-}
-
-func (q QuerySpec) WhereIsNotNull(col string) QuerySpec {
-	return q.Filter(FilterExpr{Column: col, Op: FilterIsNotNull, Value: NullFilter()})
-}
-
+func (q QuerySpec) WhereIsNull(col string) QuerySpec    { return q.Filter(FilterExpr{col, FilterIsNull, NullFilter()}) }
+func (q QuerySpec) WhereIsNotNull(col string) QuerySpec { return q.Filter(FilterExpr{col, FilterIsNotNull, NullFilter()}) }
 func (q QuerySpec) When(cond bool, fn func(QuerySpec) QuerySpec) QuerySpec {
 	if cond {
 		return fn(q)
 	}
 	return q
 }
-
 func (q QuerySpec) OrderByCol(col string, dir SortDir) QuerySpec {
 	q.OrderBy = append(append([]OrderSpec(nil), q.OrderBy...), OrderSpec{Column: col, Dir: dir})
 	return q
 }
-
-func (q QuerySpec) Order(spec OrderSpec) QuerySpec {
-	q.OrderBy = append(append([]OrderSpec(nil), q.OrderBy...), spec)
-	return q
-}
-
-func (q QuerySpec) Latest(col string) QuerySpec {
-	return q.OrderByCol(col, SortDesc)
-}
-
-func (q QuerySpec) Oldest(col string) QuerySpec {
-	return q.OrderByCol(col, SortAsc)
-}
-
+func (q QuerySpec) Order(spec OrderSpec) QuerySpec { return q.OrderByCol(spec.Column, spec.Dir) }
+func (q QuerySpec) Latest(col string) QuerySpec    { return q.OrderByCol(col, SortDesc) }
+func (q QuerySpec) Oldest(col string) QuerySpec    { return q.OrderByCol(col, SortAsc) }
 func (q QuerySpec) WithIDTiebreaker(idCol string, dir SortDir) QuerySpec {
 	q.OrderBy = WithIDTiebreaker(append([]OrderSpec(nil), q.OrderBy...), idCol, dir)
 	return q
 }
-
-func (q QuerySpec) WithLimit(n int) QuerySpec {
-	q.Limit = &n
-	return q
-}
-
-func (q QuerySpec) WithOffset(n int) QuerySpec {
-	q.Offset = &n
-	return q
-}
-
-func (q QuerySpec) WithCursor(cursor string) QuerySpec {
-	q.Cursor = &cursor
-	return q
-}
-
-func (q QuerySpec) matchesRow(lookup func(col string) FilterValue) bool {
-	for _, pred := range q.Predicates {
-		if !pred.matchesRow(lookup) {
-			return false
-		}
-	}
-	return true
-}
-
-func (q QuerySpec) compareRows(lhsLookup, rhsLookup func(col string) FilterValue) int {
-	for _, spec := range q.OrderBy {
-		lv := lhsLookup(spec.Column)
-		rv := rhsLookup(spec.Column)
-		var cmp int
-		if spec.Dir == SortAsc {
-			cmp = lv.compareForSort(rv)
-		} else {
-			cmp = rv.compareForSort(lv)
-		}
-		if cmp != 0 {
-			return cmp
-		}
-	}
-	return 0
-}
+func (q QuerySpec) WithLimit(n int) QuerySpec      { q.Limit = &n; return q }
+func (q QuerySpec) WithOffset(n int) QuerySpec     { q.Offset = &n; return q }
+func (q QuerySpec) WithCursor(c string) QuerySpec  { q.Cursor = &c; return q }
 
 // CursorPage is a keyset/cursor-paginated query result page.
 type CursorPage[T any] struct {
@@ -503,46 +291,13 @@ type CursorPage[T any] struct {
 	HasMore    bool    `json:"hasMore"`
 }
 
-func mapCursorPage[T any, U any](p CursorPage[T], fn func(T) U) CursorPage[U] {
+func mapCursorPage[T, U any](p CursorPage[T], fn func(T) U) CursorPage[U] {
 	items := make([]U, len(p.Items))
 	for i, it := range p.Items {
 		items[i] = fn(it)
 	}
-	return CursorPage[U]{
-		Items:      items,
-		NextCursor: p.NextCursor,
-		HasMore:    p.HasMore,
-	}
+	return CursorPage[U]{Items: items, NextCursor: p.NextCursor, HasMore: p.HasMore}
 }
-
-func cursorPageFromOverfetched[T any](items []T, limit int, cursorOf func(T) string) CursorPage[T] {
-	if limit <= 0 {
-		return CursorPage[T]{
-			Items:      []T{},
-			NextCursor: nil,
-			HasMore:    len(items) > 0,
-		}
-	}
-	if len(items) > limit {
-		trimmed := items[:limit]
-		cur := cursorOf(trimmed[len(trimmed)-1])
-		return CursorPage[T]{
-			Items:      trimmed,
-			NextCursor: &cur,
-			HasMore:    true,
-		}
-	}
-	if items == nil {
-		items = []T{}
-	}
-	return CursorPage[T]{
-		Items:      items,
-		NextCursor: nil,
-		HasMore:    false,
-	}
-}
-
-// Entity query schemas matching v/agent/src/durable/storage/query.rs verbatim.
 
 type entityQuerySchema struct {
 	table            string
@@ -747,62 +502,44 @@ func signalField(row sequencedSignal, col string) FilterValue {
 	}
 }
 
-// Canonical QuerySpecs for standard list operations shared across all backends.
+// Canonical QuerySpecs for standard list operations.
 
 func specDocumentsByKind(scope, kind string) QuerySpec {
 	return NewQuerySpec().WhereEq("scope_kind", TextFilter(scope)).WhereEq("doc_kind", TextFilter(kind)).Oldest("scope_id")
 }
-
 func specDocumentsByScope(scope, id string) QuerySpec {
 	return NewQuerySpec().WhereEq("scope_kind", TextFilter(scope)).WhereEq("scope_id", TextFilter(id)).Oldest("doc_kind")
 }
-
 func specConversations() QuerySpec {
 	return NewQuerySpec().Oldest("created_at_ms").WithIDTiebreaker("id", SortAsc)
 }
-
 func specConversationsByOwnerTask(ownerTaskID string) QuerySpec {
 	return NewQuerySpec().WhereEq("owner_task_id", TextFilter(ownerTaskID)).Oldest("created_at_ms").WithIDTiebreaker("id", SortAsc)
 }
-
 func specEntriesFrom(conv string, fromSeq int64) QuerySpec {
 	return NewQuerySpec().WhereEq("conversation_id", TextFilter(conv)).WhereGte("seq", IntFilter(fromSeq)).Oldest("seq")
 }
-
 func specEntriesWithin(conv string, firstSeq, lastSeq int64) QuerySpec {
-	return NewQuerySpec().
-		WhereEq("conversation_id", TextFilter(conv)).
-		WhereGte("seq", IntFilter(firstSeq)).
-		WhereLte("seq", IntFilter(lastSeq)).
-		Oldest("seq")
+	return NewQuerySpec().WhereEq("conversation_id", TextFilter(conv)).WhereGte("seq", IntFilter(firstSeq)).WhereLte("seq", IntFilter(lastSeq)).Oldest("seq")
 }
-
 func specSubmissions(conv string) QuerySpec {
 	return NewQuerySpec().WhereEq("conversation_id", TextFilter(conv)).Oldest("created_at_ms").WithIDTiebreaker("id", SortAsc)
 }
-
 func specTasksByConversation(conv string) QuerySpec {
 	return NewQuerySpec().WhereEq("conversation_id", TextFilter(conv)).Oldest("created_at_ms").WithIDTiebreaker("id", SortAsc)
 }
-
 func specChildren(owner string) QuerySpec {
 	return NewQuerySpec().WhereEq("owner_task_id", TextFilter(owner)).Oldest("created_at_ms").WithIDTiebreaker("id", SortAsc)
 }
-
 func specTasksByStatus(status TaskStatus) QuerySpec {
 	return NewQuerySpec().WhereEq("status", TextFilter(string(status))).Oldest("created_at_ms").WithIDTiebreaker("id", SortAsc)
 }
-
 func specActiveTasks() QuerySpec {
 	return NewQuerySpec().WhereNe("status", TextFilter(string(TaskTerminal))).Oldest("created_at_ms").WithIDTiebreaker("id", SortAsc)
 }
-
 func specSignals(taskID string, includeConsumed bool) QuerySpec {
-	return NewQuerySpec().
-		WhereEq("task_id", TextFilter(taskID)).
-		When(!includeConsumed, func(q QuerySpec) QuerySpec {
-			return q.WhereEq("consumed", BoolFilter(false))
-		}).
+	return NewQuerySpec().WhereEq("task_id", TextFilter(taskID)).
+		When(!includeConsumed, func(q QuerySpec) QuerySpec { return q.WhereEq("consumed", BoolFilter(false)) }).
 		Oldest("insert_seq")
 }
 
@@ -851,10 +588,7 @@ func prepareQuery(schema *entityQuerySchema, raw QuerySpec) (preparedQuery, erro
 		}
 		cursorVals = decoded
 	}
-	return preparedQuery{
-		spec:         normalized,
-		cursorValues: cursorVals,
-	}, nil
+	return preparedQuery{spec: normalized, cursorValues: cursorVals}, nil
 }
 
 type cursorEntry struct {
@@ -944,8 +678,7 @@ func decodeCursor(cursor string, expectedLen int) ([]FilterValue, error) {
 
 func isAfterCursor[T any](row T, orderBy []OrderSpec, cursor []FilterValue, lookup func(T, string) FilterValue) bool {
 	for i, spec := range orderBy {
-		rval := lookup(row, spec.Column)
-		cval := cursor[i]
+		rval, cval := lookup(row, spec.Column), cursor[i]
 		var cmp int
 		var ok bool
 		if spec.Dir == SortAsc {
@@ -956,34 +689,11 @@ func isAfterCursor[T any](row T, orderBy []OrderSpec, cursor []FilterValue, look
 		if !ok {
 			return false
 		}
-		if cmp > 0 {
-			return true
-		}
-		if cmp < 0 {
-			return false
+		if cmp != 0 {
+			return cmp > 0
 		}
 	}
 	return false
-}
-
-func evalMemoryQuery[T any](rows []T, schema *entityQuerySchema, spec QuerySpec, lookup func(T, string) FilterValue) (CursorPage[T], error) {
-	prepared, err := prepareQuery(schema, spec)
-	if err != nil {
-		return CursorPage[T]{}, err
-	}
-	matched := make([]T, 0, len(rows))
-	for _, row := range rows {
-		if prepared.spec.matchesRow(func(col string) FilterValue { return lookup(row, col) }) {
-			matched = append(matched, row)
-		}
-	}
-	sort.SliceStable(matched, func(i, j int) bool {
-		return prepared.spec.compareRows(
-			func(col string) FilterValue { return lookup(matched[i], col) },
-			func(col string) FilterValue { return lookup(matched[j], col) },
-		) < 0
-	})
-	return paginateRows(matched, prepared, lookup, true), nil
 }
 
 type builtSQL struct {
@@ -996,52 +706,37 @@ func buildSQLQuery(schema *entityQuerySchema, prepared preparedQuery, backend db
 		Predicates: append([]Predicate(nil), prepared.spec.Predicates...),
 		OrderBy:    append([]OrderSpec(nil), prepared.spec.OrderBy...),
 	}
+	applyLimitOffset := func() bool {
+		if prepared.spec.Offset != nil && prepared.spec.Limit == nil {
+			return true
+		}
+		sqlSpec.Offset = prepared.spec.Offset
+		if prepared.spec.Limit != nil {
+			over := *prepared.spec.Limit + 1
+			sqlSpec.Limit = &over
+		}
+		return false
+	}
 
 	var needsPostCursorFilter bool
 	switch {
 	case prepared.cursorValues == nil:
-		if prepared.spec.Offset != nil && prepared.spec.Limit == nil {
-			needsPostCursorFilter = true
-		} else {
-			sqlSpec.Offset = prepared.spec.Offset
-			if prepared.spec.Limit != nil {
-				over := *prepared.spec.Limit + 1
-				sqlSpec.Limit = &over
-			}
-			needsPostCursorFilter = false
-		}
+		needsPostCursorFilter = applyLimitOffset()
 	case len(prepared.spec.OrderBy) == 1:
 		only := prepared.spec.OrderBy[0]
 		op := FilterGt
 		if only.Dir == SortDesc {
 			op = FilterLt
 		}
-		sqlSpec.Predicates = append(sqlSpec.Predicates, PredLeaf(FilterExpr{
-			Column: only.Column,
-			Op:     op,
-			Value:  prepared.cursorValues[0],
-		}))
-		if prepared.spec.Offset != nil && prepared.spec.Limit == nil {
-			needsPostCursorFilter = true
-		} else {
-			sqlSpec.Offset = prepared.spec.Offset
-			if prepared.spec.Limit != nil {
-				over := *prepared.spec.Limit + 1
-				sqlSpec.Limit = &over
-			}
-			needsPostCursorFilter = false
-		}
+		sqlSpec.Predicates = append(sqlSpec.Predicates, PredLeaf(FilterExpr{only.Column, op, prepared.cursorValues[0]}))
+		needsPostCursorFilter = applyLimitOffset()
 	default:
 		first := prepared.spec.OrderBy[0]
 		op := FilterGte
 		if first.Dir == SortDesc {
 			op = FilterLte
 		}
-		sqlSpec.Predicates = append(sqlSpec.Predicates, PredLeaf(FilterExpr{
-			Column: first.Column,
-			Op:     op,
-			Value:  prepared.cursorValues[0],
-		}))
+		sqlSpec.Predicates = append(sqlSpec.Predicates, PredLeaf(FilterExpr{first.Column, op, prepared.cursorValues[0]}))
 		needsPostCursorFilter = true
 	}
 
@@ -1081,7 +776,6 @@ func renderSelectSQL(schema *entityQuerySchema, spec QuerySpec, backend db.Backe
 	if len(params) > db.MaxSQLBindParams {
 		return builtSQL{}, NewError(ErrInvalid, fmt.Sprintf("query has %d bind parameters, exceeding %d", len(params), db.MaxSQLBindParams))
 	}
-
 	if len(spec.OrderBy) > 0 {
 		buf.WriteString(" ORDER BY ")
 		for i, o := range spec.OrderBy {
@@ -1107,9 +801,13 @@ func renderPredicateSQL(buf *strings.Builder, params *[]db.Val, backend db.Backe
 	switch pred.Kind {
 	case PredicateLeaf:
 		return renderFilterExprSQL(buf, params, backend, pred.Leaf)
-	case PredicateAnd:
+	case PredicateAnd, PredicateOr:
+		sep, empty := " AND ", "1 = 1"
+		if pred.Kind == PredicateOr {
+			sep, empty = " OR ", "1 = 0"
+		}
 		if len(pred.Children) == 0 {
-			buf.WriteString("1 = 1")
+			buf.WriteString(empty)
 			return nil
 		}
 		if len(pred.Children) == 1 {
@@ -1118,26 +816,7 @@ func renderPredicateSQL(buf *strings.Builder, params *[]db.Val, backend db.Backe
 		buf.WriteByte('(')
 		for i, child := range pred.Children {
 			if i > 0 {
-				buf.WriteString(" AND ")
-			}
-			if err := renderPredicateSQL(buf, params, backend, child); err != nil {
-				return err
-			}
-		}
-		buf.WriteByte(')')
-		return nil
-	case PredicateOr:
-		if len(pred.Children) == 0 {
-			buf.WriteString("1 = 0")
-			return nil
-		}
-		if len(pred.Children) == 1 {
-			return renderPredicateSQL(buf, params, backend, pred.Children[0])
-		}
-		buf.WriteByte('(')
-		for i, child := range pred.Children {
-			if i > 0 {
-				buf.WriteString(" OR ")
+				buf.WriteString(sep)
 			}
 			if err := renderPredicateSQL(buf, params, backend, child); err != nil {
 				return err
@@ -1161,63 +840,52 @@ func renderPredicateSQL(buf *strings.Builder, params *[]db.Val, backend db.Backe
 	}
 }
 
+func renderInListSQL[T any](buf *strings.Builder, params *[]db.Val, backend db.Backend, col string, vals []T, toVal func(T) db.Val) {
+	if len(vals) == 0 {
+		buf.WriteString("1 = 0")
+		return
+	}
+	fmt.Fprintf(buf, `"%s" IN (`, col)
+	for i, v := range vals {
+		if i > 0 {
+			buf.WriteString(", ")
+		}
+		*params = append(*params, toVal(v))
+		buf.WriteString(backend.Placeholder(len(*params)))
+	}
+	buf.WriteByte(')')
+}
+
 func renderFilterExprSQL(buf *strings.Builder, params *[]db.Val, backend db.Backend, expr FilterExpr) error {
 	if err := db.ValidateIdent(expr.Column); err != nil {
 		return WrapError(ErrInvalid, "invalid filter column", err)
 	}
-	if cmpSQL, ok := expr.Op.compareSQL(); ok {
+	if int(expr.Op) < len(compareOpSQL) && compareOpSQL[expr.Op] != "" {
 		*params = append(*params, expr.Value.toDBVal())
-		fmt.Fprintf(buf, `"%s" %s %s`, expr.Column, cmpSQL, backend.Placeholder(len(*params)))
+		fmt.Fprintf(buf, `"%s" %s %s`, expr.Column, compareOpSQL[expr.Op], backend.Placeholder(len(*params)))
 		return nil
 	}
 	switch expr.Op {
 	case FilterIsNull:
 		fmt.Fprintf(buf, `"%s" IS NULL`, expr.Column)
-		return nil
 	case FilterIsNotNull:
 		fmt.Fprintf(buf, `"%s" IS NOT NULL`, expr.Column)
-		return nil
 	case FilterStartsWith:
 		*params = append(*params, db.TextVal(db.EscapeLike(expr.Value.Text)+"%"))
 		fmt.Fprintf(buf, `"%s" LIKE %s ESCAPE '\'`, expr.Column, backend.Placeholder(len(*params)))
-		return nil
 	case FilterIn:
-		if expr.Value.Kind == FilterValTextList {
-			if len(expr.Value.TextList) == 0 {
-				buf.WriteString("1 = 0")
-				return nil
-			}
-			fmt.Fprintf(buf, `"%s" IN (`, expr.Column)
-			for i, s := range expr.Value.TextList {
-				if i > 0 {
-					buf.WriteString(", ")
-				}
-				*params = append(*params, db.TextVal(s))
-				buf.WriteString(backend.Placeholder(len(*params)))
-			}
-			buf.WriteByte(')')
-			return nil
+		switch expr.Value.Kind {
+		case FilterValTextList:
+			renderInListSQL(buf, params, backend, expr.Column, expr.Value.TextList, db.TextVal)
+		case FilterValIntList:
+			renderInListSQL(buf, params, backend, expr.Column, expr.Value.IntList, db.IntVal)
+		default:
+			return NewError(ErrInvalid, fmt.Sprintf("invalid IN list for column %q", expr.Column))
 		}
-		if expr.Value.Kind == FilterValIntList {
-			if len(expr.Value.IntList) == 0 {
-				buf.WriteString("1 = 0")
-				return nil
-			}
-			fmt.Fprintf(buf, `"%s" IN (`, expr.Column)
-			for i, n := range expr.Value.IntList {
-				if i > 0 {
-					buf.WriteString(", ")
-				}
-				*params = append(*params, db.IntVal(n))
-				buf.WriteString(backend.Placeholder(len(*params)))
-			}
-			buf.WriteByte(')')
-			return nil
-		}
-		return NewError(ErrInvalid, fmt.Sprintf("invalid IN list for column %q", expr.Column))
 	default:
 		return NewError(ErrInvalid, fmt.Sprintf("unsupported filter op %d", expr.Op))
 	}
+	return nil
 }
 
 func paginateRows[T any](rows []T, prepared preparedQuery, lookup func(T, string) FilterValue, applyCursorAndOffset bool) CursorPage[T] {
@@ -1240,18 +908,19 @@ func paginateRows[T any](rows []T, prepared preparedQuery, lookup func(T, string
 			}
 		}
 	}
-
 	if prepared.spec.Limit != nil {
-		return cursorPageFromOverfetched(rows, *prepared.spec.Limit, func(last T) string {
-			return encodeCursor(last, prepared.spec.OrderBy, lookup)
-		})
+		limit := *prepared.spec.Limit
+		if limit <= 0 {
+			return CursorPage[T]{Items: []T{}, HasMore: len(rows) > 0}
+		}
+		if len(rows) > limit {
+			trimmed := rows[:limit]
+			cur := encodeCursor(trimmed[len(trimmed)-1], prepared.spec.OrderBy, lookup)
+			return CursorPage[T]{Items: trimmed, NextCursor: &cur, HasMore: true}
+		}
 	}
 	if rows == nil {
 		rows = []T{}
 	}
-	return CursorPage[T]{
-		Items:      rows,
-		NextCursor: nil,
-		HasMore:    false,
-	}
+	return CursorPage[T]{Items: rows}
 }

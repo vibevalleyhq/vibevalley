@@ -25,62 +25,132 @@ import (
 
 const testWait = 5 * time.Second
 
-// --- 1. Unified Storage Conformance across Memory, JSONL, and SQLite ---
-
-func TestConformanceMemoryStorage(t *testing.T) {
-	RunConformanceSuite(t, func(testing.TB) (*Store, error) {
-		return NewMemoryStore(), nil
-	})
+type inboxDocument struct {
+	Items []json.RawMessage `json:"items"`
 }
 
-func TestConformanceJSONLStorage(t *testing.T) {
-	root := t.TempDir()
-	var seq atomic.Int64
-	RunConformanceSuite(t, func(testing.TB) (*Store, error) {
-		n := seq.Add(1)
-		return OpenJSONLStore(filepath.Join(root, fmt.Sprintf("jsonl-%d", n)), JsonlOptions{Fsync: false, ReadOnly: false})
-	})
-
-	reopenDir := filepath.Join(t.TempDir(), "reopen-jsonl")
-	RunReopenConformance(t, func(testing.TB) (*Store, error) {
-		return OpenJSONLStore(reopenDir, JsonlOptions{Fsync: false, ReadOnly: false})
-	})
+func entrySeqSlice(entries []Entry) []int64 {
+	out := make([]int64, len(entries))
+	for i, e := range entries {
+		out[i] = e.Seq
+	}
+	return out
 }
 
-func TestConformanceSQLiteStorage(t *testing.T) {
+
+// --- 1. Core SQLite Persistence, Fork/Compaction/Reset, Cursor Queries, and File Reopen ---
+
+func TestSQLiteCoreOperationsQueriesAndFileReopen(t *testing.T) {
 	ctx := context.Background()
-	RunConformanceSuite(t, func(testing.TB) (*Store, error) {
-		return OpenSQLiteMemoryStore(ctx)
-	})
+	dbPath := filepath.Join(t.TempDir(), "durable_core.sqlite")
+	store, err := OpenSQLiteFileStore(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("OpenSQLiteFileStore: %v", err)
+	}
 
-	dbPath := filepath.Join(t.TempDir(), "reopen.sqlite")
-	RunReopenConformance(t, func(testing.TB) (*Store, error) {
-		return OpenSQLiteFileStore(ctx, dbPath)
-	})
-}
+	// Conversations, forks, compaction, reset, documents, alerts, submissions, signals.
+	if err := store.Write(ctx, func(tx *Tx) error {
+		if _, err := tx.CreateConversation("c1", "anthropic"); err != nil {
+			return err
+		}
+		for i := 1; i <= 4; i++ {
+			if _, err := tx.AppendEntry("c1", "pi.user", json.RawMessage(fmt.Sprintf(`{"n":%d}`, i))); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.ForkConversation("c1", "c1-fork", "", "", 2); err != nil {
+			return err
+		}
+		if _, err := tx.AppendEntry("c1-fork", "pi.user", json.RawMessage(`{"fork":true}`)); err != nil {
+			return err
+		}
+		if _, err := tx.Compact("c1", Compaction{Level: "l1", From: 1, Cut: 2, Summary: "sum"}); err != nil {
+			return err
+		}
+		d1, err := tx.PutDocument(ConversationScope, "c1", "pi.state", json.RawMessage(`{"v":1}`))
+		if err != nil || d1.Rev != 1 {
+			return fmt.Errorf("put doc rev1: %+v %v", d1, err)
+		}
+		d2, err := tx.PutDocument(ConversationScope, "c1", "pi.state", json.RawMessage(`{"v":2}`))
+		if err != nil || d2.Rev != 2 {
+			return fmt.Errorf("put doc rev2: %+v %v", d2, err)
+		}
+		if _, err := tx.Alert("c1", json.RawMessage(`{"msg":"hi"}`)); err != nil {
+			return err
+		}
+		sub1, dedup1, err := tx.Submit("c1", "req-1", "prompt", json.RawMessage(`{"q":1}`), "")
+		if err != nil || dedup1 {
+			return fmt.Errorf("submit1: %v %v", dedup1, err)
+		}
+		sub2, dedup2, err := tx.Submit("c1", "req-1", "prompt", json.RawMessage(`{"q":1}`), "")
+		if err != nil || !dedup2 || sub2.ID != sub1.ID {
+			return fmt.Errorf("submit dedup: %v %v", dedup2, err)
+		}
+		for i := range 5 {
+			task := NewTask("work", "p1")
+			task.ID = fmt.Sprintf("task-%d", i)
+			task.ConversationID = "c1"
+			if _, _, err := tx.CreateTask(task); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("seed write: %v", err)
+	}
 
-func TestConformanceRawSQLDB(t *testing.T) {
-	ctx := context.Background()
-	RunConformanceSuite(t, func(testing.TB) (*Store, error) {
-		rawDB, err := sql.Open("sqlite", ":memory:?_pragma=busy_timeout(5000)&_txlock=immediate")
-		if err != nil {
-			return nil, err
+	// Close and reopen file store + read-only store.
+	if err := store.Close(ctx); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	store, err = OpenSQLiteFileStore(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	defer func() { _ = store.Close(ctx) }()
+
+	ro, err := OpenSQLiteReadOnlyStore(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("open read-only: %v", err)
+	}
+	defer func() { _ = ro.Close(ctx) }()
+	if err := ro.Write(ctx, func(*Tx) error { return nil }); !IsKind(err, ErrInvalid) {
+		t.Fatalf("expected ErrInvalid on read-only Write, got %v", err)
+	}
+
+	// Verify VisibleEntries on compacted parent and forked child + cursor pagination.
+	if err := store.Read(ctx, func(r *Read) error {
+		parentVis, err := r.VisibleEntries("c1")
+		if err != nil || len(parentVis) != 3 || parentVis[0].Kind != "pi.compaction" {
+			return fmt.Errorf("parent visible entries: %+v %v", parentVis, err)
 		}
-		rawDB.SetMaxOpenConns(1)
-		t.Cleanup(func() { _ = rawDB.Close() })
-		st, err := NewSqlStorageFromDB(ctx, rawDB)
-		if err != nil {
-			return nil, err
+		forkVis, err := r.VisibleEntries("c1-fork")
+		if err != nil || len(forkVis) != 3 || forkVis[2].Seq != 3 {
+			return fmt.Errorf("fork visible entries: %+v %v", forkVis, err)
 		}
-		return NewStore(st), nil
-	})
+		page1, err := r.QueryTasks(NewQuerySpec().WhereEq("conversation_id", TextFilter("c1")).Oldest("id").WithLimit(2))
+		if err != nil || len(page1.Items) != 2 || !page1.HasMore || page1.NextCursor == nil {
+			return fmt.Errorf("page1: %+v %v", page1, err)
+		}
+		page2, err := r.QueryTasks(NewQuerySpec().WhereEq("conversation_id", TextFilter("c1")).Oldest("id").WithLimit(2).WithCursor(*page1.NextCursor))
+		if err != nil || len(page2.Items) != 2 || !page2.HasMore || page2.Items[0].ID != "task-2" {
+			return fmt.Errorf("page2: %+v %v", page2, err)
+		}
+		page3, err := r.QueryTasks(NewQuerySpec().WhereEq("conversation_id", TextFilter("c1")).Oldest("id").WithLimit(2).WithCursor(*page2.NextCursor))
+		if err != nil || len(page3.Items) != 1 || page3.HasMore || page3.Items[0].ID != "task-4" {
+			return fmt.Errorf("page3: %+v %v", page3, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("verify reopened state: %v", err)
+	}
 }
 
 // --- 2. Exact 6 Durable SQL Tables DDL & Migration Verification ---
 
 func TestExactSixDurableSQLTablesAndIndexes(t *testing.T) {
 	ctx := context.Background()
-	st, err := OpenSQLiteMemory(ctx)
+	st, err := OpenSQLiteMemoryStore(ctx)
 	if err != nil {
 		t.Fatalf("open sqlite memory: %v", err)
 	}
@@ -96,7 +166,7 @@ func TestExactSixDurableSQLTablesAndIndexes(t *testing.T) {
 	if err != nil || pending {
 		t.Fatalf("HasPendingMigrations = (%v, %v), want (false, nil)", pending, err)
 	}
-	if err := st.Migrate(ctx); err != nil {
+	if err := MigratePool(ctx, pool); err != nil {
 		t.Fatalf("idempotent Migrate failed: %v", err)
 	}
 
@@ -382,387 +452,6 @@ func TestSQLiteSameTxRollbackAndSavepointRecovery(t *testing.T) {
 	}
 }
 
-func TestJSONLCrashRepairTruncatesTornLinesAndDiscardsUncommittedSidecars(t *testing.T) {
-	ctx := context.Background()
-	dir := t.TempDir()
-	store, err := OpenJSONLStore(dir, DefaultJsonlOptions())
-	if err != nil {
-		t.Fatalf("open jsonl: %v", err)
-	}
-	if err := store.Write(ctx, func(tx *Tx) error {
-		if _, err := tx.CreateConversation("worker:vv-1", "deepseek-flash"); err != nil {
-			return err
-		}
-		if _, err := tx.AppendEntry("worker:vv-1", "pi.user", json.RawMessage(`{"text":"committed"}`)); err != nil {
-			return err
-		}
-		_, err := tx.PutDocument(ConversationScope, "worker:vv-1", "pi.state", json.RawMessage(`{"ok":true}`))
-		return err
-	}); err != nil {
-		t.Fatalf("seed jsonl: %v", err)
-	}
-	if err := store.Close(ctx); err != nil {
-		t.Fatalf("close jsonl: %v", err)
-	}
-
-	// Simulate crash mid-commit:
-	// 1) uncommitted op in docs.jsonl (tx: 999)
-	// 2) torn partial line in conversations/worker%3Avv-1.jsonl
-	// 3) torn trailing JSON line in commits.jsonl
-	appendFile(t, filepath.Join(dir, "docs.jsonl"),
-		`{"tx":999,"opSeq":0,"op":"putDocument","scope_kind":"conversation","scope_id":"worker:vv-1","doc_kind":"pi.uncommitted","rev":1,"state":{"bad":1},"updated_at_ms":123}`+"\n")
-	convFile := filepath.Join(dir, "conversations", "worker%3Avv-1.jsonl")
-	if _, err := os.Stat(convFile); err != nil {
-		t.Fatalf("percent-encoded conversation sidecar must exist: %v", err)
-	}
-	appendFile(t, convFile,
-		`{"tx":999,"opSeq":1,"op":"insertEntry","entry":{"conversationId":"worker:vv-1","seq":2,"kind":"pi.user","payload":{}`)
-	appendFile(t, filepath.Join(dir, "commits.jsonl"), `{"tx":999,"atMs":123,"opCount":2`)
-
-	recovered, err := OpenJSONLStore(dir, DefaultJsonlOptions())
-	if err != nil {
-		t.Fatalf("reopen jsonl for repair: %v", err)
-	}
-	defer func() { _ = recovered.Close(ctx) }()
-
-	if err := recovered.Read(ctx, func(r *Read) error {
-		entries, err := r.Entries("worker:vv-1", 1)
-		if err != nil || len(entries) != 1 {
-			t.Fatalf("entries = %d, err=%v", len(entries), err)
-		}
-		doc, err := r.Document(ConversationScope, "worker:vv-1", "pi.state")
-		if err != nil || doc == nil || string(doc.State) != `{"ok":true}` {
-			t.Fatalf("pi.state = %+v, err=%v", doc, err)
-		}
-		uncommitted, err := r.Document(ConversationScope, "worker:vv-1", "pi.uncommitted")
-		if err != nil || uncommitted != nil {
-			t.Fatalf("uncommitted doc must vanish, got %+v (%v)", uncommitted, err)
-		}
-		return nil
-	}); err != nil {
-		t.Fatalf("read after repair: %v", err)
-	}
-
-	if err := recovered.Write(ctx, func(tx *Tx) error {
-		if _, err := tx.CreateConversation("subagent:gen-1/step:2", "deepseek-flash"); err != nil {
-			return err
-		}
-		e, err := tx.AppendEntry("worker:vv-1", "pi.assistant", json.RawMessage(`{"text":"resumed"}`))
-		if err != nil || e.Seq != 2 {
-			t.Fatalf("resumed entry = %+v, err=%v", e, err)
-		}
-		return nil
-	}); err != nil {
-		t.Fatalf("write after repair: %v", err)
-	}
-
-	docsRaw, _ := os.ReadFile(filepath.Join(dir, "docs.jsonl"))
-	commitsRaw, _ := os.ReadFile(filepath.Join(dir, "commits.jsonl"))
-	if strings.Contains(string(docsRaw), `"tx":999`) || strings.Contains(string(commitsRaw), `"tx":999`) {
-		t.Fatalf("repaired files must not retain uncommitted tx 999")
-	}
-}
-
-func TestJSONLReadOnlySnapshotsAndDirLockPreventsDoubleWriter(t *testing.T) {
-	ctx := context.Background()
-	dir := t.TempDir()
-	writer, err := OpenJSONLStore(dir, JsonlOptions{Fsync: false, ReadOnly: false})
-	if err != nil {
-		t.Fatalf("open writer: %v", err)
-	}
-
-	// Second writable open on same dir must fail because .lock is held.
-	if _, err := OpenJSONLStore(dir, DefaultJsonlOptions()); err == nil {
-		t.Fatalf("expected second writable open to fail while .lock is held")
-	}
-
-	if err := writer.Write(ctx, func(tx *Tx) error {
-		if _, err := tx.CreateConversation("c1", "deepseek-flash"); err != nil {
-			return err
-		}
-		_, err := tx.AppendEntry("c1", "pi.user", json.RawMessage(`{"text":"one"}`))
-		return err
-	}); err != nil {
-		t.Fatalf("writer tx 1: %v", err)
-	}
-
-	reader, err := OpenJSONLReadOnlyStore(dir)
-	if err != nil {
-		t.Fatalf("open reader: %v", err)
-	}
-	if !reader.IsReadOnly() {
-		t.Fatalf("expected IsReadOnly=true")
-	}
-	if err := reader.Read(ctx, func(r *Read) error {
-		entries, err := r.Entries("c1", 1)
-		if err != nil || len(entries) != 1 {
-			t.Fatalf("reader entries 1 = %d, %v", len(entries), err)
-		}
-		return nil
-	}); err != nil {
-		t.Fatalf("reader read 1: %v", err)
-	}
-	if err := reader.Write(ctx, func(tx *Tx) error {
-		_, err := tx.PutDocument("global", "g", "pi.x", json.RawMessage("1"))
-		return err
-	}); err == nil {
-		t.Fatalf("read-only store must reject writes")
-	}
-
-	if err := writer.Write(ctx, func(tx *Tx) error {
-		_, err := tx.AppendEntry("c1", "pi.assistant", json.RawMessage(`{"text":"two"}`))
-		return err
-	}); err != nil {
-		t.Fatalf("writer tx 2: %v", err)
-	}
-	if err := reader.Read(ctx, func(r *Read) error {
-		entries, err := r.Entries("c1", 1)
-		if err != nil || len(entries) != 2 {
-			t.Fatalf("reader entries 2 = %d, %v", len(entries), err)
-		}
-		return nil
-	}); err != nil {
-		t.Fatalf("reader read 2: %v", err)
-	}
-
-	// Uncommitted op + torn commit line must not mutate disk on read-only open/refresh.
-	appendFile(t, filepath.Join(dir, "docs.jsonl"),
-		`{"tx":888,"opSeq":0,"op":"putDocument","scope_kind":"global","scope_id":"g","doc_kind":"pi.ghost","rev":1,"state":{},"updated_at_ms":1}`+"\n")
-	appendFile(t, filepath.Join(dir, "commits.jsonl"), `{"tx":888`)
-	rawBefore, _ := os.ReadFile(filepath.Join(dir, "commits.jsonl"))
-
-	if err := reader.Read(ctx, func(r *Read) error {
-		doc, err := r.Document("global", "g", "pi.ghost")
-		if err != nil || doc != nil {
-			t.Fatalf("ghost doc must not be visible: %+v (%v)", doc, err)
-		}
-		entries, err := r.Entries("c1", 1)
-		if err != nil || len(entries) != 2 {
-			t.Fatalf("reader entries 3 = %d, %v", len(entries), err)
-		}
-		return nil
-	}); err != nil {
-		t.Fatalf("reader read 3: %v", err)
-	}
-	rawAfter, _ := os.ReadFile(filepath.Join(dir, "commits.jsonl"))
-	if string(rawBefore) != string(rawAfter) {
-		t.Fatalf("read-only store mutated commits.jsonl")
-	}
-
-	_ = reader.Close(ctx)
-	_ = writer.Close(ctx)
-
-	// Releasing .lock allows a new writer to open cleanly.
-	writer2, err := OpenJSONLStore(dir, DefaultJsonlOptions())
-	if err != nil {
-		t.Fatalf("reopen writer2 after close: %v", err)
-	}
-	defer func() { _ = writer2.Close(ctx) }()
-	if err := writer2.Read(ctx, func(r *Read) error {
-		entries, err := r.Entries("c1", 1)
-		if err != nil || len(entries) != 2 {
-			t.Fatalf("writer2 entries = %d, %v", len(entries), err)
-		}
-		return nil
-	}); err != nil {
-		t.Fatalf("writer2 read: %v", err)
-	}
-}
-
-type customBackendWrapper struct {
-	*JSONLStorage
-}
-
-func (c customBackendWrapper) Kind() string { return "custom-test" }
-
-func TestCustomThirdPartyStorageBackendPassesConformance(t *testing.T) {
-	root := t.TempDir()
-	var seq atomic.Int64
-	RunConformanceSuite(t, func(testing.TB) (*Store, error) {
-		n := seq.Add(1)
-		inner, err := OpenJSONLStorageWithOptions(filepath.Join(root, fmt.Sprintf("custom-%d", n)), JsonlOptions{Fsync: false, ReadOnly: false})
-		if err != nil {
-			return nil, err
-		}
-		store := NewStore(customBackendWrapper{inner})
-		if store.BackendKind() != "custom-test" {
-			t.Fatalf("backend kind = %q, want custom-test", store.BackendKind())
-		}
-		return store, nil
-	})
-}
-
-func TestMemoryJSONLAndSQLiteUndoRollbackPreservesStateAndFIFO(t *testing.T) {
-	ctx := context.Background()
-	sqlStore, err := OpenSQLiteMemoryStore(ctx)
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	jsonlStore, err := OpenJSONLStore(t.TempDir(), JsonlOptions{Fsync: false, ReadOnly: false})
-	if err != nil {
-		t.Fatalf("open jsonl: %v", err)
-	}
-	stores := []struct {
-		label string
-		store *Store
-	}{
-		{"memory", NewMemoryStore()},
-		{"sqlite", sqlStore},
-		{"jsonl", jsonlStore},
-	}
-
-	for _, tc := range stores {
-		store := tc.store
-		label := tc.label
-		defer func(s *Store) { _ = s.Close(ctx) }(store)
-
-		// Seed all op kinds
-		if err := store.Write(ctx, func(tx *Tx) error {
-			if _, err := tx.CreateConversation("conv-1", "deepseek-flash"); err != nil {
-				return err
-			}
-			if _, err := tx.AppendEntry("conv-1", "pi.user", json.RawMessage(`{"text":"seed"}`)); err != nil {
-				return err
-			}
-			if _, err := tx.PutDocument(ConversationScope, "conv-1", "pi.state", json.RawMessage(`{"v":1}`)); err != nil {
-				return err
-			}
-			if _, _, err := tx.Submit("conv-1", "req-seed", "prompt", json.RawMessage(`{"k":1}`), ""); err != nil {
-				return err
-			}
-			task := NewTask("seed", "init")
-			task.ID = "task-seed"
-			task.ConversationID = "conv-1"
-			task.DedupKey = "dk-seed"
-			if _, _, err := tx.CreateTask(task); err != nil {
-				return err
-			}
-			_, _, err := tx.SendSignal("task-seed", "sig", "k1", json.RawMessage(`{"n":1}`))
-			return err
-		}); err != nil {
-			t.Fatalf("%s seed: %v", label, err)
-		}
-
-		assertIntact := func() {
-			if err := store.Read(ctx, func(r *Read) error {
-				c, err := r.Conversation("conv-1")
-				if err != nil || c.ProviderAffinity != "deepseek-flash" {
-					t.Fatalf("%s conv-1: %+v (%v)", label, c, err)
-				}
-				if entries, err := r.Entries("conv-1", 1); err != nil || len(entries) != 1 {
-					t.Fatalf("%s entries: %d (%v)", label, len(entries), err)
-				}
-				if doc, err := r.Document(ConversationScope, "conv-1", "pi.state"); err != nil || doc == nil || string(doc.State) != `{"v":1}` {
-					t.Fatalf("%s pi.state: %+v (%v)", label, doc, err)
-				}
-				if doc, err := r.Document(ConversationScope, "conv-1", "pi.temp"); err != nil || doc != nil {
-					t.Fatalf("%s pi.temp should be nil", label)
-				}
-				if subs, err := r.Submissions("conv-1"); err != nil || len(subs) != 1 {
-					t.Fatalf("%s subs: %d (%v)", label, len(subs), err)
-				}
-				if d, err := r.TaskByDedup("", "dk-seed"); err != nil || d == nil {
-					t.Fatalf("%s dk-seed missing", label)
-				}
-				if d, err := r.TaskByDedup("", "dk-aborted"); err != nil || d != nil {
-					t.Fatalf("%s dk-aborted leaked", label)
-				}
-				if _, err := r.Conversation("conv-aborted"); err == nil {
-					t.Fatalf("%s conv-aborted leaked", label)
-				}
-				pending, err := r.Signals("task-seed", false)
-				if err != nil || len(pending) != 1 || string(pending[0].Payload) != `{"n":1}` {
-					t.Fatalf("%s pending signals: %+v (%v)", label, pending, err)
-				}
-				return nil
-			}); err != nil {
-				t.Fatalf("%s assertIntact: %v", label, err)
-			}
-		}
-
-		mutate := func(tx *Tx) error {
-			if _, err := tx.CreateConversation("conv-aborted", "deepseek-pro"); err != nil {
-				return err
-			}
-			if _, err := tx.AppendEntry("conv-1", "pi.assistant", json.RawMessage(`{"text":"rolled back"}`)); err != nil {
-				return err
-			}
-			if _, err := tx.PutDocument(ConversationScope, "conv-1", "pi.state", json.RawMessage(`{"v":99}`)); err != nil {
-				return err
-			}
-			if _, err := tx.PutDocument(ConversationScope, "conv-1", "pi.temp", json.RawMessage(`{"temp":true}`)); err != nil {
-				return err
-			}
-			if _, _, err := tx.Submit("conv-1", "req-aborted", "prompt", json.RawMessage(`{"k":2}`), ""); err != nil {
-				return err
-			}
-			task := NewTask("aborted", "init")
-			task.ID = "task-aborted"
-			task.ConversationID = "conv-1"
-			task.DedupKey = "dk-aborted"
-			if _, _, err := tx.CreateTask(task); err != nil {
-				return err
-			}
-			sig, err := tx.ConsumeFirstSignal("task-seed", "sig")
-			if err != nil || sig == nil {
-				t.Fatalf("%s consume_first_signal failed: %+v %v", label, sig, err)
-			}
-			_, _, err = tx.SendSignal("task-seed", "sig", "k-aborted", json.RawMessage(`{"n":2}`))
-			return err
-		}
-
-		assertIntact()
-		if err := store.Write(ctx, func(tx *Tx) error {
-			if err := mutate(tx); err != nil {
-				return err
-			}
-			return NewError(ErrInvalid, "intentional abort")
-		}); err == nil {
-			t.Fatalf("%s expected error", label)
-		}
-		assertIntact()
-
-		var panicked any
-		func() {
-			defer func() { panicked = recover() }()
-			_ = store.Write(ctx, func(tx *Tx) error {
-				if err := mutate(tx); err != nil {
-					return err
-				}
-				panic("boom")
-			})
-		}()
-		if panicked == nil {
-			t.Fatalf("%s expected panic", label)
-		}
-		assertIntact()
-
-		// 200 FIFO signals after rollbacks
-		if err := store.Write(ctx, func(tx *Tx) error {
-			for i := range 200 {
-				if _, _, err := tx.SendSignal("task-seed", "fifo", "", json.RawMessage(fmt.Sprintf(`{"i":%d}`, i))); err != nil {
-					return err
-				}
-			}
-			for i := range 200 {
-				sig, err := tx.ConsumeFirstSignal("task-seed", "fifo")
-				if err != nil || sig == nil {
-					t.Fatalf("%s fifo %d missing: %v", label, i, err)
-				}
-				want := fmt.Sprintf(`{"i":%d}`, i)
-				if string(sig.Payload) != want {
-					t.Fatalf("%s fifo %d = %s, want %s", label, i, string(sig.Payload), want)
-				}
-			}
-			if extra, err := tx.ConsumeFirstSignal("task-seed", "fifo"); err != nil || extra != nil {
-				t.Fatalf("%s expected no remaining fifo signal", label)
-			}
-			return nil
-		}); err != nil {
-			t.Fatalf("%s fifo write: %v", label, err)
-		}
-	}
-}
 
 // --- 5. Scheduler Parity Tests (from scheduler.rs & durable_parity.rs) ---
 
@@ -1548,7 +1237,7 @@ func TestSchedulerMemoCheckpointStepRunUntilIdleCancelAndPanic(t *testing.T) {
 
 // --- 8. TaskGraph, ExportConversation, PruneExpiredBatch, and JsonlTelemetrySink ---
 
-func TestTaskGraphAndExportAndPruneAndJsonlTelemetry(t *testing.T) {
+func TestTaskGraphAndExportAndPrune(t *testing.T) {
 	ctx := context.Background()
 	src, err := OpenSQLiteMemoryStore(ctx)
 	if err != nil {
@@ -1647,16 +1336,16 @@ func TestTaskGraphAndExportAndPruneAndJsonlTelemetry(t *testing.T) {
 		t.Fatalf("unexpected full export manifest: %+v", manifest)
 	}
 
-	// Sliced export at_seq = 2 to JSONL directory.
+	// Sliced export at_seq = 2 to another in-memory SQLite store.
 	cut := int64(2)
-	jsonlOut := filepath.Join(t.TempDir(), "export-slice")
-	sliceManifest, err := src.ExportConversationJSONLFiltered(ctx, "root-conv", jsonlOut, ExportOptions{
+	sliceDest := NewMemoryStore()
+	defer func() { _ = sliceDest.Close(ctx) }()
+	sliceManifest, err := src.ExportConversationFiltered(ctx, "root-conv", sliceDest, ExportOptions{
 		AtSeq:           &cut,
 		IncludeChildren: true,
-		Fsync:           false,
 	}, nil)
 	if err != nil {
-		t.Fatalf("ExportConversationJSONLFiltered: %v", err)
+		t.Fatalf("ExportConversationFiltered(sliced): %v", err)
 	}
 	if sliceManifest.ConversationsExported != 1 || sliceManifest.EntriesExported != 2 || sliceManifest.TasksExported != 0 {
 		t.Fatalf("unexpected slice manifest: %+v", sliceManifest)
@@ -1675,25 +1364,7 @@ func TestTaskGraphAndExportAndPruneAndJsonlTelemetry(t *testing.T) {
 		}
 	}
 
-	// JsonlTelemetrySink + ReadTelemetryJSONL with torn trailing line.
-	telPath := filepath.Join(t.TempDir(), "telemetry.jsonl")
-	telSink, err := OpenJsonlTelemetrySink(telPath)
-	if err != nil {
-		t.Fatalf("OpenJsonlTelemetrySink: %v", err)
-	}
-	telSink.Record(NewEntryTelemetry("c1", 1, "pi.user", 1000))
-	telSink.Record(NewCheckpointTelemetry("t1", "run", 1001))
-	if err := telSink.Close(); err != nil {
-		t.Fatalf("close telemetry sink: %v", err)
-	}
-	appendFile(t, telPath, `{"event":"pi.durable.entry","conversationId":"torn`)
-	readEvents, err := ReadTelemetryJSONL(telPath)
-	if err != nil {
-		t.Fatalf("ReadTelemetryJSONL: %v", err)
-	}
-	if len(readEvents) != 2 || readEvents[0].EventName() != TelemetryEventEntry || readEvents[1].EventName() != TelemetryEventCheckpoint {
-		t.Fatalf("unexpected telemetry events: %+v", readEvents)
-	}
+
 }
 
 func TestParityEarlyAndLateSignalsSingleWorkerReuse(t *testing.T) {

@@ -22,15 +22,6 @@ type Harness struct {
 	workers   *Workers
 }
 
-// OpenJSONL opens a JSONL-backed Harness at dir using provider for non-worker conversations.
-func OpenJSONL(dir string, provider core.BrainProvider) (*Harness, error) {
-	store, err := durable.OpenJSONLStore(dir, durable.DefaultJsonlOptions())
-	if err != nil {
-		return nil, err
-	}
-	return FromStore(store, provider), nil
-}
-
 // WorkersOnlyHarness creates a standalone worker Harness backed by store with no external orchestrator.
 func WorkersOnlyHarness(store *durable.Store) *Harness {
 	return FromStore(store, WorkersOnly{})

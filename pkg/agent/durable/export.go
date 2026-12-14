@@ -97,47 +97,54 @@ func (s *Store) ExportConversationFiltered(
 
 	if err := dest.Write(ctx, func(tx *Tx) error {
 		for _, conv := range bundle.conversations {
-			if err := tx.write.InsertConversation(tx.ctx, conv); err != nil {
+			if err := tx.insertConversationSQL(conv); err != nil {
 				return err
 			}
 		}
 		for _, entry := range bundle.entries {
-			if err := tx.write.InsertEntry(tx.ctx, entry); err != nil {
+			if err := tx.insertEntrySQL(entry); err != nil {
 				return err
 			}
 		}
 		for _, doc := range bundle.documents {
-			if _, err := tx.write.PutDocument(tx.ctx, doc.ScopeKind, doc.ScopeID, doc.DocKind, doc.State, doc.UpdatedAtMS); err != nil {
+			norm, err := normalizeJSON(doc.State, "null")
+			if err != nil {
+				return err
+			}
+			if _, err := tx.putDocumentSQL(doc.ScopeKind, doc.ScopeID, doc.DocKind, norm, doc.UpdatedAtMS); err != nil {
 				return err
 			}
 		}
 		for _, sub := range bundle.submissions {
-			if err := tx.write.InsertSubmission(tx.ctx, sub); err != nil {
+			if err := tx.insertSubmissionSQL(sub); err != nil {
 				return err
 			}
 			switch sub.Status {
-			case SubmissionQueued:
 			case SubmissionPlaced:
-				if err := tx.write.SetSubmissionStatus(tx.ctx, sub.ID, SubmissionPlaced, sub.UpdatedAtMS); err != nil {
+				if err := tx.execSP(sqlSetSubmissionStatus, string(SubmissionPlaced), sub.UpdatedAtMS, sub.ID); err != nil {
 					return err
 				}
 			case SubmissionDone, SubmissionUnanswered:
-				if err := tx.write.SettleSubmission(tx.ctx, sub.ID, sub.Status, sub.Result, sub.UpdatedAtMS); err != nil {
+				norm, err := normalizeJSON(sub.Result, "{}")
+				if err != nil {
+					return err
+				}
+				if err := tx.execSP(sqlSettleSubmission, string(sub.Status), string(norm), sub.UpdatedAtMS, sub.ID); err != nil {
 					return err
 				}
 			}
 		}
 		for _, task := range bundle.tasks {
-			if err := tx.write.InsertTask(tx.ctx, task); err != nil {
+			if err := tx.insertTaskSQL(task); err != nil {
 				return err
 			}
 		}
 		for _, sig := range bundle.signals {
-			if _, err := tx.write.InsertSignal(tx.ctx, sig); err != nil {
+			if _, err := tx.insertSignalSQL(sig); err != nil {
 				return err
 			}
 			if sig.Consumed {
-				if _, err := tx.write.ConsumeFirstSignal(tx.ctx, sig.TaskID, sig.SignalName, sig.ConsumedAtMS); err != nil {
+				if _, err := tx.consumeFirstSignalSQL(sig.TaskID, sig.SignalName, sig.ConsumedAtMS); err != nil {
 					return err
 				}
 			}
@@ -145,29 +152,6 @@ func (s *Store) ExportConversationFiltered(
 		return nil
 	}); err != nil {
 		return ExportManifest{}, err
-	}
-	return manifest, nil
-}
-
-// ExportConversationJSONLFiltered exports a conversation directly into a JSONL directory.
-func (s *Store) ExportConversationJSONLFiltered(
-	ctx context.Context,
-	convID string,
-	destDir string,
-	opts ExportOptions,
-	transformDoc DocumentTransformFn,
-) (ExportManifest, error) {
-	dest, err := OpenJSONLStore(destDir, JsonlOptions{Fsync: opts.Fsync, ReadOnly: false})
-	if err != nil {
-		return ExportManifest{}, err
-	}
-	manifest, err := s.ExportConversationFiltered(ctx, convID, dest, opts, transformDoc)
-	closeErr := dest.Close(ctx)
-	if err != nil {
-		return ExportManifest{}, err
-	}
-	if closeErr != nil {
-		return ExportManifest{}, closeErr
 	}
 	return manifest, nil
 }
@@ -233,7 +217,7 @@ func collectBundle(r *Read, convID string, opts ExportOptions, transformDoc Docu
 		maxSeq := a.maxSeq
 		var ancEntries []Entry
 		if maxSeq >= 1 {
-			ancEntries, err = r.ops.EntriesWithin(r.ctx, anc.ID, 1, maxSeq)
+			ancEntries, err = r.entriesWithin(anc.ID, 1, maxSeq)
 			if err != nil {
 				return collectedBundle{}, err
 			}
@@ -288,7 +272,7 @@ func collectBundle(r *Read, convID string, opts ExportOptions, transformDoc Docu
 		}
 		convMap[slicedRoot.ID] = slicedRoot
 		if cut >= 1 {
-			rootEntries, err := r.ops.EntriesWithin(r.ctx, root.ID, 1, cut)
+			rootEntries, err := r.entriesWithin(root.ID, 1, cut)
 			if err != nil {
 				return collectedBundle{}, err
 			}
