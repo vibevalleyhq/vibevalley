@@ -468,17 +468,26 @@ func (s *Shell) shortcutCatalog() []shortcutDocRow {
 	shortcutsLabel := "快捷键一览"
 	sidebarLabel := "切换左侧栏"
 	inboxLabel := "收件箱"
+	voiceCallLabel := "实时语音通话"
+	voiceMuteLabel := "切换语音静音"
+	killSwitchLabel := "紧急停止桌面接管"
 	if isEn {
 		quickSwitchLabel = "Quick Switcher"
 		paletteLabel = "Command Palette"
 		shortcutsLabel = "Keyboard Shortcuts"
 		sidebarLabel = "Toggle Sidebar"
 		inboxLabel = "Inbox"
+		voiceCallLabel = "Toggle Live Voice Call"
+		voiceMuteLabel = "Toggle Voice Mute"
+		killSwitchLabel = "Emergency Stop Desktop Control"
 	}
 	return []shortcutDocRow{
 		{Label: paletteLabel, Shortcut: FormatShortcut("Cmd+K")},
 		{Label: s.NewLabel(), Shortcut: FormatShortcut("Cmd+N")},
 		{Label: quickSwitchLabel, Shortcut: FormatShortcut("Cmd+J")},
+		{Label: voiceCallLabel, Shortcut: FormatShortcut("Cmd+Shift+V")},
+		{Label: voiceMuteLabel, Shortcut: FormatShortcut("Cmd+Shift+M")},
+		{Label: killSwitchLabel, Shortcut: FormatShortcut("Cmd+Shift+.")},
 		{Label: shortcutsLabel, Shortcut: "?"},
 		{Label: locales.WebBasePlaceDashboardLabel(), Shortcut: FormatShortcut("Cmd+0")},
 		{Label: locales.WebBasePlaceChatLabel(), Shortcut: FormatShortcut("Cmd+1")},

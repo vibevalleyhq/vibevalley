@@ -409,10 +409,15 @@ func renderWhiteboardHUD(
 								design.Text(locales.NotesAsk(), design.RoleCaption, p, style.TextColor(p.OnAccent), style.SingleLine(true))
 							})
 
-						// Subtle ● 实时语音 pill (also toggles CanvasGuidance follow)
+						// Subtle ● 实时语音 pill (starts/stops real MOSS Live voice call with whiteboard context + toggles CanvasGuidance follow)
+						voiceActive := s != nil && s.Voice != nil && s.Voice.Snapshot().Active
 						voiceBg := p.Side
-						if followActive {
+						voiceDot := p.Leaf
+						if followActive || voiceActive {
 							voiceBg = p.Selected
+						}
+						if voiceActive && s.Voice.Snapshot().Muted {
+							voiceDot = p.Wheat
 						}
 						myui.ButtonBase().
 							Label("wb-guidance-follow").
@@ -432,18 +437,34 @@ func renderWhiteboardHUD(
 								style.NoShrink(true),
 							).
 							OnClick(func() {
+								var wbContext string
+								var startLive bool
 								st.mu.Lock()
 								st.WBFollowActive = !st.WBFollowActive
+								startLive = st.WBFollowActive
+								selID := ""
+								if st.SelectedNoteID != nil {
+									selID = st.SelectedNoteID.Peek()
+								}
+								for _, e := range st.Entries {
+									if e.ID == selID && e.Title != "" {
+										wbContext = "白板：" + e.Title
+										break
+									}
+								}
+								if wbContext == "" {
+									wbContext = "白板画布"
+								}
 								if st.WBFollowActive {
 									if len(st.WBCtrl.Doc.Presences) == 0 {
-										status := "正在审阅鉴权容灾链路"
+										status := "实时语音协作就绪"
 										st.WBCtrl.Doc.Presences = []wb.Presence{{
-											ID: "agent-codex", Name: "沈括", Kind: wb.PresenceKindCursor,
+											ID: "agent-codex", Name: "小谷", Kind: wb.PresenceKindCursor,
 											Color: wb.PresenceCoral, X: 455, Y: 190, Status: &status,
 										}}
 									}
 									st.WBGuidance.Follow("agent-codex")
-									st.WBGuidance.Banner = "正在跟随沈括光标"
+									st.WBGuidance.Banner = "实时语音已开启 · " + wbContext
 									if target, ok := st.WBGuidance.ResolveCamera(st.WBCtrl); ok {
 										st.WBCamera.PanX = float32(target.PanX)
 										st.WBCamera.PanY = float32(target.PanY)
@@ -455,10 +476,17 @@ func renderWhiteboardHUD(
 									st.WBGuidance.Banner = ""
 								}
 								st.mu.Unlock()
+								if s != nil {
+									if startLive {
+										s.StartVoiceCall(wbContext)
+									} else if s.Voice != nil && s.Voice.Snapshot().Active {
+										s.StopVoiceCall("whiteboard toggle")
+									}
+								}
 								st.bump(s)
 							}).
 							Children(func() {
-								design.StatusDot(5, p.Leaf)
+								design.StatusDot(5, voiceDot)
 								design.Text(locales.NotesLiveVoice(), design.RoleCaption, p, style.TextColor(p.Ink), style.SingleLine(true))
 							})
 					})

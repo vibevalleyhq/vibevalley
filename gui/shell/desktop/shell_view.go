@@ -72,6 +72,9 @@ func (s *Shell) View() {
 			OnShortcut(myui.Cmd, myui.Key5, func() { s.Navigate(string(RouteFarm)) }).
 			OnShortcut(myui.Cmd, myui.Key6, func() { s.Navigate(string(RouteRuntimes)) }).
 			OnShortcut(myui.Cmd, myui.Key7, func() { s.Navigate(string(RouteAgents)) }).
+			OnShortcut(myui.Cmd|myui.Shift, myui.KeyV, func() { s.ToggleVoiceCall(string(s.Route)) }).
+			OnShortcut(myui.Cmd|myui.Shift, myui.KeyM, func() { s.ToggleVoiceMute() }).
+			OnShortcut(myui.Cmd|myui.Shift, myui.KeyPeriod, func() { s.EmergencyStopComputerAndVoiceTask() }).
 			OnKey(s.handleEscapeKey)
 		design.OnKeyOutsideText(shellRow, myui.Shift, myui.KeySlash, func() { s.ToggleShortcutsModal() }).
 			Children(func() {
@@ -101,6 +104,7 @@ func (s *Shell) View() {
 					style.Background(p.Page),
 				).Children(func() {
 					s.renderComputerControl(p)
+					s.renderLiveVoiceStrip(p)
 					s.renderReturn(p)
 					myui.Row().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Width(style.Percent(100))).Children(func() {
 						renderMainPane := func() {
