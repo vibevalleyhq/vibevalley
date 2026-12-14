@@ -263,7 +263,16 @@ func ensureRuntimesLoaded(s *shell.Shell, st *Page, force bool) {
 }
 
 func fetchRuntimesSync(s *shell.Shell, st *Page, force bool) {
-	loaded, _ := shell.CallRPC[[]protocol.RuntimeInfo](context.Background(), s, protocol.EndpointRuntimeList, nil)
+	var loaded []protocol.RuntimeInfo
+	if s != nil && s.Store != nil && s.Store.Catalog != nil {
+		if force {
+			loaded, _ = s.Store.Catalog.RefreshRuntimes(context.Background())
+		} else {
+			loaded, _ = s.Store.Catalog.LoadRuntimes(context.Background())
+		}
+	} else {
+		loaded, _ = shell.CallRPC[[]protocol.RuntimeInfo](context.Background(), s, protocol.EndpointRuntimeList, nil)
+	}
 	if len(loaded) == 0 {
 		loaded = state.DefaultLocalRuntimes()
 	}

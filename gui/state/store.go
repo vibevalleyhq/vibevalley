@@ -16,8 +16,9 @@ import (
 
 // Store wraps a *bridge.Bridge and exposes fine-grained MyGo UI signals updated on the UI thread.
 type Store struct {
-	Bridge *bridge.Bridge
-	Env    *design.Environment
+	Bridge  *bridge.Bridge
+	Env     *design.Environment
+	Catalog *CatalogStore
 
 	Rev        *myui.Signal[uint64]
 	BoardSeq   *myui.Signal[int64]
@@ -53,6 +54,7 @@ func NewStoreWithBridge(b *bridge.Bridge, dark bool, postUI func(func())) *Store
 	s := &Store{
 		Bridge:     b,
 		Env:        design.NewEnvironment(dark),
+		Catalog:    NewCatalogStore(b, postUI),
 		Rev:        myui.NewSignal[uint64](1),
 		BoardSeq:   myui.NewSignal[int64](b.Board().Seq),
 		SessionSeq: myui.NewSignal[int64](b.Sessions().Seq),
@@ -114,6 +116,11 @@ func (s *Store) visitMatchingSlices(mask protocol.SliceMask, matchEmpty bool, vi
 // not bump server sequence numbers.
 func (s *Store) AdvanceSlice(mask protocol.SliceMask) {
 	s.visitMatchingSlices(mask, false, advanceSeqSignal)
+	if mask.Contains(protocol.SliceKindSessions) && s.Catalog != nil {
+		if rts, ok := s.Catalog.Runtimes(); ok && !RuntimesHaveLiveModels(rts) {
+			s.Catalog.Invalidate(CatalogRuntimes)
+		}
+	}
 }
 
 // SetPostUI installs or replaces the main-thread dispatcher (e.g. win.Update).
@@ -121,6 +128,9 @@ func (s *Store) SetPostUI(fn func(func())) {
 	s.mu.Lock()
 	s.postUI = fn
 	s.mu.Unlock()
+	if s.Catalog != nil {
+		s.Catalog.setPostUI(fn)
+	}
 }
 
 // DispatchUI runs fn on the UI loop if a dispatcher is registered, or synchronously in headless tests.

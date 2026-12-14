@@ -12,6 +12,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -521,6 +522,9 @@ func (pg *Page) mountRepoPath(s *shell.Shell, rawPath string) {
 			s.NotifyError(locales.ProjectsMountLocalRepo(), err)
 			pg.bump(s)
 			return
+		}
+		if s.Store != nil && s.Store.Catalog != nil {
+			s.Store.Catalog.Invalidate(state.CatalogRepos)
 		}
 	}
 

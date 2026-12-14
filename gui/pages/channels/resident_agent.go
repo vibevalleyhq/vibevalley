@@ -80,8 +80,15 @@ func (pg *Page) ensureChannelBindingMetaLoaded(s *shell.Shell, ex *channelCompos
 	pg.extraMu.Unlock()
 
 	fetch := func(ctx context.Context) {
-		agents, _ := shell.CallRPC[[]protocol.Agent](ctx, s, protocol.EndpointAgentList, nil)
-		repos, _ := shell.CallRPC[[]protocol.RepoSummary](ctx, s, protocol.EndpointRepoList, nil)
+		var agents []protocol.Agent
+		var repos []protocol.RepoSummary
+		if s.Store != nil && s.Store.Catalog != nil {
+			agents, _ = s.Store.Catalog.LoadAgents(ctx)
+			repos, _ = s.Store.Catalog.LoadRepos(ctx)
+		} else {
+			agents, _ = shell.CallRPC[[]protocol.Agent](ctx, s, protocol.EndpointAgentList, nil)
+			repos, _ = shell.CallRPC[[]protocol.RepoSummary](ctx, s, protocol.EndpointRepoList, nil)
+		}
 		pg.extraMu.Lock()
 		u := getChannelUXLocked(ex)
 		u.cachedAgents = agents

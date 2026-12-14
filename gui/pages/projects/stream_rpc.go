@@ -10,8 +10,8 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/locales"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 func (pg *Page) sendSessionPromptRPC(s *shell.Shell, repo *RepoEntry, text string) {
@@ -428,16 +428,30 @@ func (pg *Page) refreshRuntimesRPC(s *shell.Shell) {
 	defer cancel()
 	var refreshedActive *protocol.RuntimeInfo
 	if activeRT != "" {
-		if info, err := shell.CallRPC[protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeRefresh, protocol.RuntimeRefreshInput{Id: activeRT}); err == nil {
+		if s.Store != nil && s.Store.Catalog != nil {
+			if info, err := s.Store.Catalog.RefreshRuntime(ctx, activeRT); err == nil {
+				refreshedActive = &info
+			}
+		} else if info, err := shell.CallRPC[protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeRefresh, protocol.RuntimeRefreshInput{Id: activeRT}); err == nil {
 			refreshedActive = &info
 		}
 	}
-	if runtimes, err := shell.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil); err == nil {
+	var runtimes []protocol.RuntimeInfo
+	var err error
+	if s.Store != nil && s.Store.Catalog != nil {
+		runtimes, err = s.Store.Catalog.RefreshRuntimes(ctx)
+	} else {
+		runtimes, err = shell.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
+	}
+	if err == nil {
 		if refreshedActive != nil {
 			for i := range runtimes {
 				if sameRuntimeID(runtimes[i].Id, refreshedActive.Id) {
 					runtimes[i] = *refreshedActive
 				}
+			}
+			if s.Store != nil && s.Store.Catalog != nil {
+				s.Store.Catalog.UpsertRuntime(*refreshedActive)
 			}
 		}
 		pg.mu.Lock()

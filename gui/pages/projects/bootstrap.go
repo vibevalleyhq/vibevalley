@@ -60,7 +60,13 @@ func (pg *Page) fetchRepoListRPC(s *shell.Shell) {
 	}
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
-	summaries, err := shell.CallRPC[[]protocol.RepoSummary](ctx, s, protocol.EndpointRepoList, nil)
+	var summaries []protocol.RepoSummary
+	var err error
+	if s.Store != nil && s.Store.Catalog != nil {
+		summaries, err = s.Store.Catalog.LoadRepos(ctx)
+	} else {
+		summaries, err = shell.CallRPC[[]protocol.RepoSummary](ctx, s, protocol.EndpointRepoList, nil)
+	}
 	if err != nil {
 		return
 	}
@@ -158,7 +164,13 @@ func (pg *Page) fetchCatalogMetadataRPCs(s *shell.Shell) {
 
 	{
 		ctx, cancel := rpcTimeoutCtx()
-		agents, err := shell.CallRPC[[]protocol.Agent](ctx, s, protocol.EndpointAgentList, nil)
+		var agents []protocol.Agent
+		var err error
+		if s.Store != nil && s.Store.Catalog != nil {
+			agents, err = s.Store.Catalog.LoadAgents(ctx)
+		} else {
+			agents, err = shell.CallRPC[[]protocol.Agent](ctx, s, protocol.EndpointAgentList, nil)
+		}
 		cancel()
 		if err == nil {
 			pg.mu.Lock()
@@ -169,7 +181,13 @@ func (pg *Page) fetchCatalogMetadataRPCs(s *shell.Shell) {
 
 	{
 		ctx, cancel := rpcTimeoutCtx()
-		runtimes, err := shell.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
+		var runtimes []protocol.RuntimeInfo
+		var err error
+		if s.Store != nil && s.Store.Catalog != nil {
+			runtimes, err = s.Store.Catalog.LoadRuntimes(ctx)
+		} else {
+			runtimes, err = shell.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
+		}
 		cancel()
 		if err == nil && len(runtimes) > 0 {
 			pg.mu.Lock()
@@ -191,7 +209,13 @@ func (pg *Page) fetchCatalogMetadataRPCs(s *shell.Shell) {
 
 	{
 		ctx, cancel := rpcTimeoutCtx()
-		notes, err := shell.CallRPC[[]protocol.Note](ctx, s, protocol.EndpointNoteList, protocol.NoteListRequest{})
+		var notes []protocol.Note
+		var err error
+		if s.Store != nil && s.Store.Catalog != nil {
+			notes, err = s.Store.Catalog.LoadNotes(ctx)
+		} else {
+			notes, err = shell.CallRPC[[]protocol.Note](ctx, s, protocol.EndpointNoteList, protocol.NoteListRequest{})
+		}
 		cancel()
 		if err == nil {
 			pg.mu.Lock()
@@ -245,7 +269,17 @@ func (pg *Page) scheduleRuntimesSync(s *shell.Shell, force bool) {
 			pg.mu.Unlock()
 		}()
 		ctx, cancel := rpcTimeoutCtx()
-		runtimes, err := shell.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
+		var runtimes []protocol.RuntimeInfo
+		var err error
+		if s.Store != nil && s.Store.Catalog != nil {
+			if force {
+				runtimes, err = s.Store.Catalog.RefreshRuntimes(ctx)
+			} else {
+				runtimes, err = s.Store.Catalog.LoadRuntimes(ctx)
+			}
+		} else {
+			runtimes, err = shell.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
+		}
 		cancel()
 		if err != nil || len(runtimes) == 0 {
 			return
