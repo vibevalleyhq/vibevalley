@@ -82,8 +82,6 @@ func (n *Service) nowMS() int64 {
 	return n.clock.Now().UnixMilli()
 }
 
-
-
 // Manager exposes the underlying collaborative NoteManager for live change/suggestion/presence subscriptions.
 func (n *Service) Manager() *note.NoteManager {
 	return n.mgr

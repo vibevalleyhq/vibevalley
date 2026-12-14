@@ -13,6 +13,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
 	svcchannel "vibevalley.dev/vibevalley/internal/server/svc/channel"
+	svccron "vibevalley.dev/vibevalley/internal/server/svc/cron"
 	svcissue "vibevalley.dev/vibevalley/internal/server/svc/issue"
 	svcnote "vibevalley.dev/vibevalley/internal/server/svc/note"
 	svcsetting "vibevalley.dev/vibevalley/internal/server/svc/setting"
@@ -32,6 +33,7 @@ type McpDeps struct {
 	Version     string
 	Issues      *svcissue.Service
 	Channels    *svcchannel.Service
+	Crons       *svccron.Service
 	Notes       *svcnote.Service
 	Agents      *svcagent.Service
 	Setting     *svcsetting.Service
@@ -48,6 +50,7 @@ type McpService struct {
 	oarmcp.BaseMcpHandler
 	issues      *svcissue.Service
 	channels    *svcchannel.Service
+	crons       *svccron.Service
 	notes       *svcnote.Service
 	agents      *svcagent.Service
 	setting     *svcsetting.Service
@@ -68,6 +71,7 @@ func NewMcpService(deps McpDeps) *McpService {
 	svc := &McpService{
 		issues:      deps.Issues,
 		channels:    deps.Channels,
+		crons:       deps.Crons,
 		notes:       deps.Notes,
 		agents:      deps.Agents,
 		setting:     deps.Setting,
@@ -335,6 +339,9 @@ func (m *McpService) dispatchTool(ctx context.Context, reqCtx *oarmcp.RequestCon
 			return oarmcp.JSONToolResult(content), nil
 		})
 	default:
+		if res, rpcErr, handled := m.dispatchBotTool(ctx, name, arguments); handled {
+			return res, rpcErr
+		}
 		return oarmcp.ToolCallResult{}, oarmcp.MethodNotFound("unknown tool: " + name)
 	}
 }

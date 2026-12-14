@@ -73,6 +73,7 @@ type mcpEndpoint struct {
 // App is the immutable composition root returned by CreateApp / CreateAppWithOverrides.
 type App struct {
 	router        *Router
+	orch          *Orchestration
 	inproc        *gateway.InProcBridge
 	homeLock      *env.HomeLock
 	sql           *store.Service
@@ -563,6 +564,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		Version:     cfg.Version,
 		Issues:      svcs.issue,
 		Channels:    svcs.channel,
+		Crons:       svcs.cron,
 		Notes:       svcs.note,
 		Agents:      svcs.agent,
 		Setting:     svcs.setting,
@@ -610,6 +612,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 
 	return &App{
 		router:        router,
+		orch:          orch,
 		inproc:        gateway.NewInProcBridge(router),
 		homeLock:      homeLock,
 		sql:           sqlSvc,

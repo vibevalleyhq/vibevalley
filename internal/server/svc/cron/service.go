@@ -118,6 +118,26 @@ func (s *Service) Update(ctx context.Context, req protocol.CronUpdateInput) *pro
 	return nil
 }
 
+// MarkRan atomically marks a due cron as having run at now (disabling one-off crons).
+// Returns (updated, true, nil) only if the cron was enabled and due at or before now.
+func (s *Service) MarkRan(ctx context.Context, id string, now int64) (protocol.Cron, bool, error) {
+	ran := false
+	updated, err := s.repo.MutateCAS(ctx, id, func(cr *protocol.Cron) {
+		if !cr.Enabled {
+			return
+		}
+		if next, ok := core.NextRun(*cr); ok && next <= now {
+			*cr = core.AfterCronRun(*cr, now)
+			ran = true
+		}
+	})
+	if err != nil || updated == nil || !ran {
+		return protocol.Cron{}, false, err
+	}
+	s.notifyOps(ctx)
+	return *updated, true, nil
+}
+
 // Delete removes a cron schedule from store.CronService.
 func (s *Service) Delete(ctx context.Context, id string) *protocol.ApiError {
 	existing, _, err := s.repo.GetWithRevision(ctx, id)
@@ -166,4 +186,3 @@ func View(c protocol.Cron, nowMS int64) protocol.CronView {
 		NextText: core.CronNextText(c, nowMS),
 	}
 }
-

@@ -171,6 +171,41 @@ func buildMcpToolPolicies() map[string]mcpToolPolicy {
 		"channel_send":          fromEndpoint("channel", protocol.EndpointChannelMessageSend),
 		"agent_list":            fromEndpoint("agent", protocol.EndpointAgentList),
 		"session_list":          fromEndpoint("agent", protocol.EndpointSessionList),
+		"cron_list": {
+			namespace: "cron",
+			op:        protocol.EndpointCronList.Op(),
+			can:       []protocol.Caller{protocol.CallerUser, protocol.CallerRemote, protocol.CallerOrchestrator, protocol.CallerSession},
+		},
+		"cron_create": {
+			namespace: "cron",
+			op:        protocol.EndpointCronCreate.Op(),
+			can:       []protocol.Caller{protocol.CallerUser, protocol.CallerRemote, protocol.CallerOrchestrator, protocol.CallerSession},
+		},
+		"cron_update": {
+			namespace: "cron",
+			op:        protocol.EndpointCronUpdate.Op(),
+			can:       []protocol.Caller{protocol.CallerUser, protocol.CallerRemote, protocol.CallerOrchestrator, protocol.CallerSession},
+		},
+		"cron_delete": {
+			namespace: "cron",
+			op:        protocol.EndpointCronDelete.Op(),
+			can:       []protocol.Caller{protocol.CallerUser, protocol.CallerRemote, protocol.CallerOrchestrator, protocol.CallerSession},
+		},
+		"memory_list": {
+			namespace: "memory",
+			op:        protocol.EndpointMemoryList.Op(),
+			can:       []protocol.Caller{protocol.CallerUser, protocol.CallerRemote, protocol.CallerOrchestrator, protocol.CallerSession},
+		},
+		"memory_save": {
+			namespace: "memory",
+			op:        protocol.EndpointMemoryCreate.Op(),
+			can:       []protocol.Caller{protocol.CallerUser, protocol.CallerRemote, protocol.CallerOrchestrator, protocol.CallerSession},
+		},
+		"memory_delete": {
+			namespace: "memory",
+			op:        protocol.EndpointMemoryDelete.Op(),
+			can:       []protocol.Caller{protocol.CallerUser, protocol.CallerRemote, protocol.CallerOrchestrator, protocol.CallerSession},
+		},
 		"resource_read": {
 			namespace: "resource",
 			op:        "mcp.resource.read",
@@ -298,8 +333,8 @@ func (m *McpService) PluginManager() *vivianplugin.Manager {
 func (m *McpService) ResolveInstructions(ctx context.Context, _ *oarmcp.RequestContext) string {
 	meta := mcpMetaFromContext(ctx)
 	byNS := make(map[string][]string)
-	nsOrder := []string{"issue", "note", "channel", "agent", "resource"}
-	for _, def := range mcpToolDefs {
+	nsOrder := []string{"issue", "note", "channel", "cron", "memory", "agent", "resource"}
+	for _, def := range allMcpToolDefs() {
 		if authorizeMcpTool(meta.caller, def.Name) != nil {
 			continue
 		}
@@ -376,8 +411,9 @@ func (m *McpService) pluginGatewayTools(ctx context.Context) []vivianplugin.Gate
 
 func (m *McpService) builtinGatewayTools(ctx context.Context) []vivianplugin.GatewayToolEntry {
 	meta := mcpMetaFromContext(ctx)
-	out := make([]vivianplugin.GatewayToolEntry, 0, len(mcpToolDefs))
-	for _, def := range mcpToolDefs {
+	defs := allMcpToolDefs()
+	out := make([]vivianplugin.GatewayToolEntry, 0, len(defs))
+	for _, def := range defs {
 		if authorizeMcpTool(meta.caller, def.Name) != nil {
 			continue
 		}
@@ -423,7 +459,7 @@ func isReadOnlyMcpTool(name string) bool {
 	switch name {
 	case "issue_list", "issue_get", "issue_comments_list", "issue_timeline", "issue_diff", "issue_digest", "issue_triage_list",
 		"note_list", "note_get", "note_read", "note_doc_view", "note_file_list", "note_file_read",
-		"channel_list", "channel_messages", "agent_list", "session_list", "resource_read":
+		"channel_list", "channel_messages", "cron_list", "memory_list", "agent_list", "session_list", "resource_read":
 		return true
 	default:
 		return false
@@ -432,7 +468,7 @@ func isReadOnlyMcpTool(name string) bool {
 
 func isDestructiveMcpTool(name string) bool {
 	switch name {
-	case "issue_delete", "note_delete":
+	case "issue_delete", "note_delete", "cron_delete", "memory_delete":
 		return true
 	default:
 		return false

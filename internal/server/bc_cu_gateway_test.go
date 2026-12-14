@@ -24,10 +24,10 @@ import (
 )
 
 type testComputerDriver struct {
-	mu      sync.Mutex
-	clicks  [][2]float64
-	front   string
-	secure  bool
+	mu     sync.Mutex
+	clicks [][2]float64
+	front  string
+	secure bool
 }
 
 func (d *testComputerDriver) Permissions() computer.PermissionsStatus {

@@ -12,9 +12,9 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server"
-	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/internal/server/runtimebridge"
+	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
 	"vibevalley.dev/vibevalley/pkg/oar"
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )

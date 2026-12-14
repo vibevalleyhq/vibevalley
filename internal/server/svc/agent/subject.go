@@ -49,4 +49,3 @@ func buildWorkspaceSessionSubject(req protocol.SessionOpenWorkspaceInput) (proto
 	}
 	return subj, bindings, primaryRepo
 }
-

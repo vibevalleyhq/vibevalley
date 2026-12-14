@@ -5,15 +5,23 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
+	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
 )
 
 type channelTurnItem struct {
-	msg         protocol.ChatMessage
-	targetAgent protocol.Agent
-	isDefault   bool
+	channelID      string
+	msg            protocol.ChatMessage
+	targetAgent    protocol.Agent
+	isDefault      bool
+	cron           *protocol.Cron
+	cronMissed     bool
+	proactiveKey   string
+	proactiveText  string
+	proactiveTitle string
 }
 
 // channelAgentDispatcher serializes inbound user messages per (channelID, agentID) lane,
@@ -65,44 +73,62 @@ func (o *Orchestration) maybeDispatchChannelAgent(ctx context.Context, msg proto
 		}
 	}
 
-	var targetAgent protocol.Agent
-	var matched bool
-	isDefault := false
+	type dispatchTarget struct {
+		agent     protocol.Agent
+		isDefault bool
+	}
+	var targets []dispatchTarget
 
-	// 1. Explicit @<agent> mention takes priority so users can pull another specialist into the channel.
-	if mentioned, ok := o.agent.ExtractExplicitAgentMention(ctx, text); ok {
-		targetAgent = mentioned
-		matched = true
-		isDefault = effectiveOrch != nil && strings.EqualFold(strings.TrimSpace(*effectiveOrch), mentioned.Id)
+	// 1. Explicit @<agent> mention(s) take priority so users can pull one or more specialists into the channel.
+	if mentioned := o.agent.ExtractExplicitAgentMentions(ctx, text); len(mentioned) > 0 {
+		for _, ag := range mentioned {
+			isDef := effectiveOrch != nil && strings.EqualFold(strings.TrimSpace(*effectiveOrch), ag.Id)
+			targets = append(targets, dispatchTarget{agent: ag, isDefault: isDef})
+		}
+	} else if chRow.Type == protocol.ChannelTypeDirect {
+		// 2. 1-on-1 Direct channels always route directly to the peer agent without requiring @mention.
+		if ag, ok := o.resolveBotForChannel(ctx, msg.Channel, nil); ok {
+			targets = append(targets, dispatchTarget{agent: ag, isDefault: true})
+		}
 	} else if effectiveOrch != nil && strings.TrimSpace(*effectiveOrch) != "" {
-		// 2. Otherwise fall back to the channel's bound resident agent.
+		// 3. Group channels fall back to the bound resident agent when configured.
 		if bound, ok := o.agent.ResolveChannelAgent(ctx, *effectiveOrch); ok {
-			targetAgent = bound
-			matched = true
-			isDefault = true
+			targets = append(targets, dispatchTarget{agent: bound, isDefault: true})
 		}
 	}
-	if !matched {
+	if len(targets) == 0 {
 		return
 	}
 
-	// Acknowledge receipt immediately with an 👀 reaction on the user's message.
-	agentPID := protocol.ParticipantAgent(targetAgent.Id)
-	_, _ = o.channel.ReactionSet(ctx, protocol.ReactionSet{
-		Id:    msg.Id,
-		Emoji: "👀",
-		On:    true,
-		From:  &agentPID,
-	})
+	for _, t := range targets {
+		// Acknowledge receipt immediately with an 👀 reaction on the user's message.
+		agentPID := protocol.ParticipantAgent(t.agent.Id)
+		_, _ = o.channel.ReactionSet(ctx, protocol.ReactionSet{
+			Id:    msg.Id,
+			Emoji: "👀",
+			On:    true,
+			From:  &agentPID,
+		})
+		o.enqueueChannelTurn(msg.Channel, t.agent, channelTurnItem{
+			channelID:   msg.Channel,
+			msg:         msg,
+			targetAgent: t.agent,
+			isDefault:   t.isDefault,
+		})
+	}
+}
 
-	laneKey := msg.Channel + "|" + targetAgent.Id
+func (o *Orchestration) enqueueChannelTurn(channelID string, targetAgent protocol.Agent, item channelTurnItem) {
+	if o == nil || o.store == nil || o.store.Tasks == nil {
+		return
+	}
+	if item.channelID == "" {
+		item.channelID = channelID
+	}
+	laneKey := channelID + "|" + targetAgent.Id
 	disp := o.ensureChannelDispatcher()
 	disp.mu.Lock()
-	disp.pending[laneKey] = append(disp.pending[laneKey], channelTurnItem{
-		msg:         msg,
-		targetAgent: targetAgent,
-		isDefault:   isDefault,
-	})
+	disp.pending[laneKey] = append(disp.pending[laneKey], item)
 	if disp.running[laneKey] {
 		disp.mu.Unlock()
 		return
@@ -150,7 +176,10 @@ func (o *Orchestration) executeChannelAgentBatch(ctx context.Context, laneKey st
 		return
 	}
 	last := batch[len(batch)-1]
-	channelID := last.msg.Channel
+	channelID := last.channelID
+	if channelID == "" {
+		channelID = last.msg.Channel
+	}
 	ag := last.targetAgent
 
 	chRow, err := o.channel.GetChannelRow(ctx, channelID)
@@ -213,25 +242,42 @@ func (o *Orchestration) executeChannelAgentBatch(ctx context.Context, laneKey st
 		disp.mu.Unlock()
 	}
 
-	// Build clean, factual pass-through prompt & environment context (no nagging instructions).
+	// Build clean, factual prompt covering human messages, scheduled crons, and proactive heartbeat checks.
 	var promptBuilder strings.Builder
 	for i, item := range batch {
 		if i > 0 {
 			promptBuilder.WriteString("\n\n")
 		}
-		sender := strings.TrimSpace(item.msg.Name)
-		if sender != "" && len(batch) > 1 {
-			fmt.Fprintf(&promptBuilder, "[%s]: %s", sender, strings.TrimSpace(item.msg.Text))
-		} else {
-			promptBuilder.WriteString(strings.TrimSpace(item.msg.Text))
+		switch {
+		case item.cron != nil:
+			dueLabel := core.CronDueText(*item.cron, item.cronMissed)
+			fmt.Fprintf(&promptBuilder, "[Scheduled Task %q (%s)]:\n%s", item.cron.Name, dueLabel, strings.TrimSpace(item.cron.Text))
+		case item.proactiveText != "":
+			fmt.Fprintf(&promptBuilder, "[%s]:\n%s", item.proactiveTitle, strings.TrimSpace(item.proactiveText))
+		default:
+			sender := strings.TrimSpace(item.msg.Name)
+			if sender != "" && len(batch) > 1 {
+				fmt.Fprintf(&promptBuilder, "[%s]: %s", sender, strings.TrimSpace(item.msg.Text))
+			} else {
+				promptBuilder.WriteString(strings.TrimSpace(item.msg.Text))
+			}
 		}
 	}
 
-	sysCtx := fmt.Sprintf("Channel context: #%s (channel_id=%s).", chTitle, channelID)
+	nowLocal := time.UnixMilli(o.store.NowMS()).Local().Format("2006-01-02 15:04 -0700")
+	sysCtx := fmt.Sprintf("Channel context: #%s (channel_id=%s). Current local time: %s.", chTitle, channelID, nowLocal)
 	if repoName != "" {
 		sysCtx += fmt.Sprintf(" Linked repository: %s.", repoName)
 	}
-	sysCtx += " VibeValley MCP tools (issue_list, issue_create, issue_timeline, issue_review, note_create, note_doc_view) are available when requested by the user."
+	sysCtx += " VibeValley MCP tools (issue_*, note_*, channel_*, cron_list, cron_create, cron_update, cron_delete, memory_list, memory_save, memory_delete) are available."
+	var repoPtr *string
+	if repoName != "" {
+		repoPtr = &repoName
+	}
+	if recall, rErr := o.agent.MemoryRecall(ctx, protocol.MemoryRecallInput{Agent: ag.Id, Repo: repoPtr}); rErr == nil && len(recall.Lines) > 0 {
+		maxLines := min(len(recall.Lines), 12)
+		sysCtx += "\nLong-term memories:\n" + strings.Join(recall.Lines[:maxLines], "\n")
+	}
 
 	// Snapshot latest message number before running turn so we don't double-post if the agent called MCP channel_send itself.
 	var beforeMaxNum int64
@@ -259,11 +305,19 @@ func (o *Orchestration) executeChannelAgentBatch(ctx context.Context, laneKey st
 		agentName = ag.Id
 	}
 	agentIDCopy := ag.Id
-	sendKey := fmt.Sprintf("ch-agent-reply:%s:%s:%s", channelID, ag.Id, last.msg.Id)
+	var sendKey string
 	var replyTo *int64
-	if chRow.Type != protocol.ChannelTypeDirect && len(batch) == 1 {
-		n := last.msg.Number
-		replyTo = &n
+	switch {
+	case last.cron != nil:
+		sendKey = fmt.Sprintf("ch-cron-reply:%s:%s:%d", last.cron.Id, ag.Id, o.store.NowMS())
+	case last.proactiveKey != "":
+		sendKey = fmt.Sprintf("ch-proactive:%s:%s", ag.Id, last.proactiveKey)
+	default:
+		sendKey = fmt.Sprintf("ch-agent-reply:%s:%s:%s", channelID, ag.Id, last.msg.Id)
+		if chRow.Type != protocol.ChannelTypeDirect && len(batch) == 1 {
+			n := last.msg.Number
+			replyTo = &n
+		}
 	}
 	_, _ = o.channel.Send(ctx, protocol.SayRequest{
 		Id:       channelID,
