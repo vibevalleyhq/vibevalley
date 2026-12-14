@@ -1042,116 +1042,83 @@ func (rt *GenUiRuntime) ensureAcyclicWithOverride(nodeID string, candidateChildr
 
 func collectNodeDependencies(node *GenUiNode, limits EvalLimits) map[string]struct{} {
 	keys := make(map[string]struct{})
+	addExpr := func(src ExprSource) { collectExprSourceDeps(src, limits, keys) }
+	addText := func(t TextExpr) { collectTextExprDeps(t, limits, keys) }
+	addOptText := func(p *TextExpr) {
+		if p != nil {
+			addText(*p)
+		}
+	}
 	if node.Visible != nil {
-		collectExprSourceDeps(*node.Visible, limits, keys)
+		addExpr(*node.Visible)
 	}
 	k := node.Kind
-	switch k.Kind {
-	case KindCard:
-		if k.Title != nil {
-			collectTextExprDeps(*k.Title, limits, keys)
-		}
-		if k.Subtitle != nil {
-			collectTextExprDeps(*k.Subtitle, limits, keys)
-		}
-	case KindTabs:
+	if k.Bind != "" {
 		keys[k.Bind] = struct{}{}
+	}
+	addOptText(k.Title)
+	addOptText(k.Subtitle)
+	addOptText(k.Label)
+	addOptText(k.Delta)
+	switch k.Kind {
+	case KindTabs:
 		for _, tab := range k.Tabs {
-			collectTextExprDeps(tab.Label, limits, keys)
-		}
-	case KindDivider:
-		if k.Label != nil {
-			collectTextExprDeps(*k.Label, limits, keys)
+			addText(tab.Label)
 		}
 	case KindText:
-		collectTextExprDeps(k.TextValue, limits, keys)
+		addText(k.TextValue)
 	case KindMarkdown:
-		collectTextExprDeps(k.MarkdownText, limits, keys)
+		addText(k.MarkdownText)
 	case KindMetric:
-		if k.Label != nil {
-			collectTextExprDeps(*k.Label, limits, keys)
-		}
 		collectValueExprDeps(k.ValueExpr, limits, keys)
-		if k.Delta != nil {
-			collectTextExprDeps(*k.Delta, limits, keys)
-		}
-	case KindBadge:
-		if k.Label != nil {
-			collectTextExprDeps(*k.Label, limits, keys)
-		}
 	case KindProgress:
 		collectValueExprDeps(k.ValueExpr, limits, keys)
 		collectValueExprDeps(k.MaxExpr, limits, keys)
-		if k.Label != nil {
-			collectTextExprDeps(*k.Label, limits, keys)
-		}
 	case KindCallout:
-		if k.Title != nil {
-			collectTextExprDeps(*k.Title, limits, keys)
-		}
-		collectTextExprDeps(k.Body, limits, keys)
+		addText(k.Body)
 	case KindTable:
 		for _, col := range k.TableColumns {
-			collectTextExprDeps(col.Label, limits, keys)
+			addText(col.Label)
 		}
 		if k.TableRows.IsExpr {
-			collectExprSourceDeps(k.TableRows.Expr, limits, keys)
+			addExpr(k.TableRows.Expr)
 		} else {
 			for _, row := range k.TableRows.Static {
 				for _, cell := range row {
-					collectTextExprDeps(cell, limits, keys)
+					addText(cell)
 				}
 			}
 		}
-	case KindSlider, KindSwitch:
-		keys[k.Bind] = struct{}{}
-		if k.Label != nil {
-			collectTextExprDeps(*k.Label, limits, keys)
-		}
 	case KindSelect:
-		keys[k.Bind] = struct{}{}
-		if k.Label != nil {
-			collectTextExprDeps(*k.Label, limits, keys)
-		}
 		for _, opt := range k.Options {
-			collectTextExprDeps(opt.Label, limits, keys)
+			addText(opt.Label)
 		}
 	case KindChart:
-		if k.Title != nil {
-			collectTextExprDeps(*k.Title, limits, keys)
-		}
-		if k.Subtitle != nil {
-			collectTextExprDeps(*k.Subtitle, limits, keys)
-		}
 		if k.ChartSource.Mode == ChartModeTemplate {
-			collectTextExprDeps(k.ChartSource.Template, limits, keys)
+			addText(k.ChartSource.Template)
 		} else {
-			if k.ChartSource.XLabel != nil {
-				collectTextExprDeps(*k.ChartSource.XLabel, limits, keys)
-			}
-			if k.ChartSource.YLabel != nil {
-				collectTextExprDeps(*k.ChartSource.YLabel, limits, keys)
-			}
+			addOptText(k.ChartSource.XLabel)
+			addOptText(k.ChartSource.YLabel)
 			if k.ChartSource.Categories.IsExpr {
-				collectExprSourceDeps(k.ChartSource.Categories.Expr, limits, keys)
+				addExpr(k.ChartSource.Categories.Expr)
 			} else {
 				for _, c := range k.ChartSource.Categories.Static {
-					collectTextExprDeps(c, limits, keys)
+					addText(c)
 				}
 			}
 			for _, s := range k.ChartSource.Series {
-				collectTextExprDeps(s.Name, limits, keys)
+				addText(s.Name)
 				if s.Values.IsExpr {
-					collectExprSourceDeps(s.Values.Expr, limits, keys)
+					addExpr(s.Values.Expr)
 				}
 			}
 		}
 	case KindDiagram:
-		collectTextExprDeps(k.DiagramSource, limits, keys)
+		addText(k.DiagramSource)
 	case KindCanvas:
-		collectTextExprDeps(k.CanvasData, limits, keys)
+		addText(k.CanvasData)
 	case KindCodeBlock:
-		collectTextExprDeps(k.Code, limits, keys)
+		addText(k.Code)
 	}
 	return keys
 }
@@ -1269,6 +1236,18 @@ func appendChildToKind(parent *GenUiNode, childID string, tabID *string) *GenUiE
 	}
 }
 
+func setIf[T any](dst, src *T) {
+	if src != nil {
+		*dst = *src
+	}
+}
+
+func setSliceIf[T any](dst, src *[]T) {
+	if src != nil {
+		*dst = slices.Clone(*src)
+	}
+}
+
 func applyPropsPatch(node *GenUiNode, patch PropsPatch) *GenUiError {
 	if node.Kind.Kind != patch.Kind {
 		return &GenUiError{
@@ -1279,153 +1258,44 @@ func applyPropsPatch(node *GenUiNode, patch PropsPatch) *GenUiError {
 		}
 	}
 	k := &node.Kind
-	switch patch.Kind {
-	case KindStack:
-		if patch.Direction != nil {
-			k.Direction = *patch.Direction
-		}
-		patch.Gap.Apply(&k.Gap)
-		patch.Align.Apply(&k.Align)
-		if patch.Children != nil {
-			k.Children = slices.Clone(*patch.Children)
-		}
-	case KindGrid:
-		if patch.Columns != nil {
-			k.Columns = *patch.Columns
-		}
-		patch.Gap.Apply(&k.Gap)
-		if patch.Children != nil {
-			k.Children = slices.Clone(*patch.Children)
-		}
-	case KindCard:
-		patch.Title.Apply(&k.Title)
-		patch.Subtitle.Apply(&k.Subtitle)
-		if patch.Children != nil {
-			k.Children = slices.Clone(*patch.Children)
-		}
-	case KindTabs:
-		if patch.Bind != nil {
-			k.Bind = *patch.Bind
-		}
-		if patch.Tabs != nil {
-			k.Tabs = slices.Clone(*patch.Tabs)
-		}
-	case KindDivider:
-		patch.LabelPatch.Apply(&k.Label)
-	case KindText:
-		if patch.TextValue != nil {
-			k.TextValue = *patch.TextValue
-		}
-		if patch.Tone != nil {
-			k.Tone = *patch.Tone
-		}
-		if patch.Size != nil {
-			k.Size = *patch.Size
-		}
-	case KindMarkdown:
-		if patch.MarkdownText != nil {
-			k.MarkdownText = *patch.MarkdownText
-		}
-	case KindMetric:
-		if patch.LabelReq != nil {
-			v := *patch.LabelReq
-			k.Label = &v
-		}
-		if patch.ValueExpr != nil {
-			k.ValueExpr = *patch.ValueExpr
-		}
-		patch.Delta.Apply(&k.Delta)
-		patch.Format.Apply(&k.Format)
-	case KindBadge:
-		if patch.LabelReq != nil {
-			v := *patch.LabelReq
-			k.Label = &v
-		}
-		if patch.Tone != nil {
-			k.Tone = *patch.Tone
-		}
-	case KindProgress:
-		if patch.ValueExpr != nil {
-			k.ValueExpr = *patch.ValueExpr
-		}
-		if patch.MaxExpr != nil {
-			k.MaxExpr = *patch.MaxExpr
-		}
-		patch.LabelPatch.Apply(&k.Label)
-	case KindCallout:
-		if patch.CalloutKind != nil {
-			k.CalloutKind = *patch.CalloutKind
-		}
-		patch.Title.Apply(&k.Title)
-		if patch.Body != nil {
-			k.Body = *patch.Body
-		}
-	case KindTable:
-		if patch.TableColumns != nil {
-			k.TableColumns = slices.Clone(*patch.TableColumns)
-		}
-		if patch.TableRows != nil {
-			k.TableRows = *patch.TableRows
-		}
-	case KindSlider:
-		if patch.Bind != nil {
-			k.Bind = *patch.Bind
-		}
-		if patch.LabelReq != nil {
-			v := *patch.LabelReq
-			k.Label = &v
-		}
-		if patch.Min != nil {
-			k.Min = *patch.Min
-		}
-		if patch.Max != nil {
-			k.Max = *patch.Max
-		}
-		if patch.Step != nil {
-			k.Step = *patch.Step
-		}
-		patch.Unit.Apply(&k.Unit)
-	case KindSwitch:
-		if patch.Bind != nil {
-			k.Bind = *patch.Bind
-		}
-		if patch.LabelReq != nil {
-			v := *patch.LabelReq
-			k.Label = &v
-		}
-	case KindSelect:
-		if patch.Bind != nil {
-			k.Bind = *patch.Bind
-		}
-		if patch.LabelReq != nil {
-			v := *patch.LabelReq
-			k.Label = &v
-		}
-		if patch.Options != nil {
-			k.Options = slices.Clone(*patch.Options)
-		}
-	case KindChart:
-		patch.Title.Apply(&k.Title)
-		patch.Subtitle.Apply(&k.Subtitle)
-		patch.Width.Apply(&k.Width)
-		patch.Height.Apply(&k.Height)
-		if patch.ChartSource != nil {
-			k.ChartSource = *patch.ChartSource
-		}
-	case KindDiagram:
-		if patch.DiagramSrc != nil {
-			k.DiagramSource = *patch.DiagramSrc
-		}
-	case KindCanvas:
-		if patch.CanvasData != nil {
-			k.CanvasData = *patch.CanvasData
-		}
-	case KindCodeBlock:
-		if patch.Code != nil {
-			k.Code = *patch.Code
-		}
-		patch.Language.Apply(&k.Language)
+	setIf(&k.Direction, patch.Direction)
+	setIf(&k.Columns, patch.Columns)
+	setIf(&k.Bind, patch.Bind)
+	setIf(&k.TextValue, patch.TextValue)
+	setIf(&k.Tone, patch.Tone)
+	setIf(&k.Size, patch.Size)
+	setIf(&k.MarkdownText, patch.MarkdownText)
+	setIf(&k.ValueExpr, patch.ValueExpr)
+	setIf(&k.MaxExpr, patch.MaxExpr)
+	setIf(&k.CalloutKind, patch.CalloutKind)
+	setIf(&k.Body, patch.Body)
+	setIf(&k.TableRows, patch.TableRows)
+	setIf(&k.Min, patch.Min)
+	setIf(&k.Max, patch.Max)
+	setIf(&k.Step, patch.Step)
+	setIf(&k.ChartSource, patch.ChartSource)
+	setIf(&k.DiagramSource, patch.DiagramSrc)
+	setIf(&k.CanvasData, patch.CanvasData)
+	setIf(&k.Code, patch.Code)
+	if patch.LabelReq != nil {
+		v := *patch.LabelReq
+		k.Label = &v
 	}
+	setSliceIf(&k.Children, patch.Children)
+	setSliceIf(&k.Tabs, patch.Tabs)
+	setSliceIf(&k.TableColumns, patch.TableColumns)
+	setSliceIf(&k.Options, patch.Options)
+	patch.Gap.Apply(&k.Gap)
+	patch.Align.Apply(&k.Align)
+	patch.Title.Apply(&k.Title)
+	patch.Subtitle.Apply(&k.Subtitle)
+	patch.LabelPatch.Apply(&k.Label)
+	patch.Delta.Apply(&k.Delta)
+	patch.Format.Apply(&k.Format)
+	patch.Unit.Apply(&k.Unit)
+	patch.Width.Apply(&k.Width)
+	patch.Height.Apply(&k.Height)
+	patch.Language.Apply(&k.Language)
 	return nil
 }
 

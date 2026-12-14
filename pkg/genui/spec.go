@@ -243,20 +243,10 @@ const (
 // AsSpecStr maps ChartKind to kit/chart's JSON `type` string.
 func (c ChartKind) AsSpecStr() string {
 	switch c {
-	case ChartLine:
-		return "line"
-	case ChartArea:
-		return "area"
-	case ChartBar, ChartStackedBar:
+	case ChartLine, ChartArea, ChartBar, ChartScatter, ChartPie, ChartDonut, ChartSparkline:
+		return string(c)
+	case ChartStackedBar:
 		return "bar"
-	case ChartScatter:
-		return "scatter"
-	case ChartPie:
-		return "pie"
-	case ChartDonut:
-		return "donut"
-	case ChartSparkline:
-		return "sparkline"
 	default:
 		return "line"
 	}
@@ -277,6 +267,44 @@ type TableColumn struct {
 	Format *FormatKind `json:"format,omitempty"`
 }
 
+func marshalBinding[T any](isExpr bool, expr ExprSource, static []T) ([]byte, error) {
+	if isExpr {
+		return json.Marshal(struct {
+			Expr ExprSource `json:"expr"`
+		}{Expr: expr})
+	}
+	if static == nil {
+		return []byte("[]"), nil
+	}
+	return json.Marshal(static)
+}
+
+func unmarshalBinding[T any](data []byte, ctx string) (isExpr bool, expr ExprSource, static []T, err error) {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 {
+		return false, "", nil, fmt.Errorf("empty %s", ctx)
+	}
+	switch trimmed[0] {
+	case '"':
+		var s string
+		if err := json.Unmarshal(trimmed, &s); err != nil {
+			return false, "", nil, err
+		}
+		return true, ExprSource(s), nil, nil
+	case '[':
+		var items []T
+		if err := json.Unmarshal(trimmed, &items); err != nil {
+			return false, "", nil, err
+		}
+		return false, "", items, nil
+	case '{':
+		e, err := decodeSingleExprObject(trimmed, ctx)
+		return true, e, nil, err
+	default:
+		return false, "", nil, fmt.Errorf("invalid %s JSON", ctx)
+	}
+}
+
 // TableRows holds either static row templates or a reactive list expression.
 type TableRows struct {
 	IsExpr bool
@@ -284,60 +312,16 @@ type TableRows struct {
 	Expr   ExprSource
 }
 
-// StaticTableRows constructs static TableRows.
-func StaticTableRows(rows [][]TextExpr) TableRows {
-	return TableRows{Static: rows}
-}
-
-// ExprTableRows constructs expression-driven TableRows.
-func ExprTableRows(expr string) TableRows {
-	return TableRows{IsExpr: true, Expr: ExprSource(expr)}
-}
-
-// MarshalJSON encodes TableRows matching v-genui wire format.
-func (r TableRows) MarshalJSON() ([]byte, error) {
-	if r.IsExpr {
-		return json.Marshal(struct {
-			Expr ExprSource `json:"expr"`
-		}{Expr: r.Expr})
-	}
-	if r.Static == nil {
-		return []byte("[]"), nil
-	}
-	return json.Marshal(r.Static)
-}
-
-// UnmarshalJSON decodes static arrays, expression strings, or `{expr: "..."}`.
+func StaticTableRows(rows [][]TextExpr) TableRows { return TableRows{Static: rows} }
+func ExprTableRows(expr string) TableRows         { return TableRows{IsExpr: true, Expr: ExprSource(expr)} }
+func (r TableRows) MarshalJSON() ([]byte, error)  { return marshalBinding(r.IsExpr, r.Expr, r.Static) }
 func (r *TableRows) UnmarshalJSON(data []byte) error {
-	trimmed := bytes.TrimSpace(data)
-	if len(trimmed) == 0 {
-		return fmt.Errorf("empty TableRows")
+	isExpr, expr, static, err := unmarshalBinding[[]TextExpr](data, "TableRows")
+	if err != nil {
+		return err
 	}
-	switch trimmed[0] {
-	case '"':
-		var s string
-		if err := json.Unmarshal(trimmed, &s); err != nil {
-			return err
-		}
-		*r = ExprTableRows(s)
-		return nil
-	case '[':
-		var rows [][]TextExpr
-		if err := json.Unmarshal(trimmed, &rows); err != nil {
-			return err
-		}
-		*r = StaticTableRows(rows)
-		return nil
-	case '{':
-		expr, err := decodeSingleExprObject(trimmed, "TableRows")
-		if err != nil {
-			return err
-		}
-		*r = ExprTableRows(string(expr))
-		return nil
-	default:
-		return fmt.Errorf("invalid TableRows JSON")
-	}
+	*r = TableRows{IsExpr: isExpr, Expr: expr, Static: static}
+	return nil
 }
 
 // SelectOption represents an option in a Select input node.
@@ -353,60 +337,16 @@ type CategoryBinding struct {
 	Expr   ExprSource
 }
 
-// StaticCategories constructs static CategoryBinding.
-func StaticCategories(items []TextExpr) CategoryBinding {
-	return CategoryBinding{Static: items}
-}
-
-// ExprCategories constructs expression-driven CategoryBinding.
-func ExprCategories(expr string) CategoryBinding {
-	return CategoryBinding{IsExpr: true, Expr: ExprSource(expr)}
-}
-
-// MarshalJSON encodes CategoryBinding matching v-genui wire format.
-func (c CategoryBinding) MarshalJSON() ([]byte, error) {
-	if c.IsExpr {
-		return json.Marshal(struct {
-			Expr ExprSource `json:"expr"`
-		}{Expr: c.Expr})
-	}
-	if c.Static == nil {
-		return []byte("[]"), nil
-	}
-	return json.Marshal(c.Static)
-}
-
-// UnmarshalJSON decodes static arrays, expression strings, or `{expr: "..."}`.
+func StaticCategories(items []TextExpr) CategoryBinding { return CategoryBinding{Static: items} }
+func ExprCategories(expr string) CategoryBinding        { return CategoryBinding{IsExpr: true, Expr: ExprSource(expr)} }
+func (c CategoryBinding) MarshalJSON() ([]byte, error)  { return marshalBinding(c.IsExpr, c.Expr, c.Static) }
 func (c *CategoryBinding) UnmarshalJSON(data []byte) error {
-	trimmed := bytes.TrimSpace(data)
-	if len(trimmed) == 0 {
-		return fmt.Errorf("empty CategoryBinding")
+	isExpr, expr, static, err := unmarshalBinding[TextExpr](data, "CategoryBinding")
+	if err != nil {
+		return err
 	}
-	switch trimmed[0] {
-	case '"':
-		var s string
-		if err := json.Unmarshal(trimmed, &s); err != nil {
-			return err
-		}
-		*c = ExprCategories(s)
-		return nil
-	case '[':
-		var items []TextExpr
-		if err := json.Unmarshal(trimmed, &items); err != nil {
-			return err
-		}
-		*c = StaticCategories(items)
-		return nil
-	case '{':
-		expr, err := decodeSingleExprObject(trimmed, "CategoryBinding")
-		if err != nil {
-			return err
-		}
-		*c = ExprCategories(string(expr))
-		return nil
-	default:
-		return fmt.Errorf("invalid CategoryBinding JSON")
-	}
+	*c = CategoryBinding{IsExpr: isExpr, Expr: expr, Static: static}
+	return nil
 }
 
 // SeriesValuesBinding holds either static nullable numeric values or a reactive list expression.
@@ -416,69 +356,29 @@ type SeriesValuesBinding struct {
 	Expr   ExprSource
 }
 
-// StaticSeriesValues constructs static SeriesValuesBinding.
-func StaticSeriesValues(values []*float64) SeriesValuesBinding {
-	return SeriesValuesBinding{Static: values}
-}
-
-// ExprSeriesValues constructs expression-driven SeriesValuesBinding.
+func StaticSeriesValues(values []*float64) SeriesValuesBinding { return SeriesValuesBinding{Static: values} }
 func ExprSeriesValues(expr string) SeriesValuesBinding {
 	return SeriesValuesBinding{IsExpr: true, Expr: ExprSource(expr)}
 }
-
-// MarshalJSON encodes SeriesValuesBinding matching v-genui wire format.
 func (s SeriesValuesBinding) MarshalJSON() ([]byte, error) {
-	if s.IsExpr {
-		return json.Marshal(struct {
-			Expr ExprSource `json:"expr"`
-		}{Expr: s.Expr})
-	}
-	if s.Static == nil {
-		return []byte("[]"), nil
-	}
-	return json.Marshal(s.Static)
+	return marshalBinding(s.IsExpr, s.Expr, s.Static)
 }
-
-// UnmarshalJSON decodes static nullable number arrays, expression strings, or `{expr: "..."}`.
 func (s *SeriesValuesBinding) UnmarshalJSON(data []byte) error {
-	trimmed := bytes.TrimSpace(data)
-	if len(trimmed) == 0 {
-		return fmt.Errorf("empty SeriesValuesBinding")
+	isExpr, expr, vals, err := unmarshalBinding[*float64](data, "SeriesValuesBinding")
+	if err != nil {
+		return err
 	}
-	switch trimmed[0] {
-	case '"':
-		var str string
-		if err := json.Unmarshal(trimmed, &str); err != nil {
-			return err
-		}
-		*s = ExprSeriesValues(str)
-		return nil
-	case '[':
-		var vals []*float64
-		if err := json.Unmarshal(trimmed, &vals); err != nil {
-			return err
-		}
-		for i, v := range vals {
-			if v != nil {
-				if math.IsNaN(*v) || math.IsInf(*v, 0) {
-					return fmt.Errorf("non-finite number in chart series")
-				}
-				n := normalizeZero(*v)
-				vals[i] = &n
+	for i, v := range vals {
+		if v != nil {
+			if math.IsNaN(*v) || math.IsInf(*v, 0) {
+				return fmt.Errorf("non-finite number in chart series")
 			}
+			n := normalizeZero(*v)
+			vals[i] = &n
 		}
-		*s = StaticSeriesValues(vals)
-		return nil
-	case '{':
-		expr, err := decodeSingleExprObject(trimmed, "SeriesValuesBinding")
-		if err != nil {
-			return err
-		}
-		*s = ExprSeriesValues(string(expr))
-		return nil
-	default:
-		return fmt.Errorf("invalid SeriesValuesBinding JSON")
 	}
+	*s = SeriesValuesBinding{IsExpr: isExpr, Expr: expr, Static: vals}
+	return nil
 }
 
 func decodeSingleExprObject(data []byte, ctx string) (ExprSource, error) {
@@ -747,6 +647,7 @@ func SetField[T any](v T) FieldPatch[T] { return FieldPatch[T]{State: FieldSet, 
 
 // IsKeep reports whether this patch leaves the field untouched.
 func (fp FieldPatch[T]) IsKeep() bool { return fp.State == FieldKeep }
+func (fp FieldPatch[T]) IsZero() bool { return fp.State == FieldKeep }
 
 // Apply mutates target according to the tri-state patch.
 func (fp FieldPatch[T]) Apply(target **T) {
@@ -874,164 +775,5 @@ type PatchOp struct {
 	Recursive bool
 }
 
-// MarshalJSON encodes PatchOp with `"op"` discriminator matching Rust serde.
-func (op PatchOp) MarshalJSON() ([]byte, error) {
-	switch op.Op {
-	case OpTitle:
-		return json.Marshal(struct {
-			Op       PatchOpKind `json:"op"`
-			Title    string      `json:"title"`
-			Subtitle *string     `json:"subtitle,omitempty"`
-		}{Op: OpTitle, Title: op.Title, Subtitle: op.Subtitle})
-	case OpStateInit:
-		st := op.State
-		if st == nil {
-			st = map[string]StateValue{}
-		}
-		return json.Marshal(struct {
-			Op        PatchOpKind           `json:"op"`
-			State     map[string]StateValue `json:"state"`
-			Overwrite bool                  `json:"overwrite,omitempty"`
-		}{Op: OpStateInit, State: st, Overwrite: op.Overwrite})
-	case OpSetNode:
-		return json.Marshal(struct {
-			Op   PatchOpKind `json:"op"`
-			Node *GenUiNode  `json:"node"`
-			Root bool        `json:"root,omitempty"`
-		}{Op: OpSetNode, Node: op.Node, Root: op.Root})
-	case OpAppendChild:
-		return json.Marshal(struct {
-			Op       PatchOpKind `json:"op"`
-			ParentID string      `json:"parent_id"`
-			ChildID  string      `json:"child_id"`
-			TabID    *string     `json:"tab_id,omitempty"`
-			Node     *GenUiNode  `json:"node,omitempty"`
-		}{Op: OpAppendChild, ParentID: op.ParentID, ChildID: op.ChildID, TabID: op.TabID, Node: op.Node})
-	case OpUpdateProps:
-		type wire struct {
-			Op      PatchOpKind             `json:"op"`
-			ID      string                  `json:"id"`
-			Visible *FieldPatch[ExprSource] `json:"visible,omitempty"`
-			Props   *PropsPatch             `json:"props"`
-		}
-		w := wire{Op: OpUpdateProps, ID: op.ID, Props: op.Props}
-		if !op.Visible.IsKeep() {
-			v := op.Visible
-			w.Visible = &v
-		}
-		return json.Marshal(w)
-	case OpRemoveNode:
-		return json.Marshal(struct {
-			Op        PatchOpKind `json:"op"`
-			ID        string      `json:"id"`
-			Recursive bool        `json:"recursive,omitempty"`
-		}{Op: OpRemoveNode, ID: op.ID, Recursive: op.Recursive})
-	case OpDone:
-		return json.Marshal(struct {
-			Op PatchOpKind `json:"op"`
-		}{Op: OpDone})
-	default:
-		return nil, fmt.Errorf("unknown patch op %q", op.Op)
-	}
-}
-
-// UnmarshalJSON decodes PatchOp by inspecting `"op"`.
-func (op *PatchOp) UnmarshalJSON(data []byte) error {
-	var hdr struct {
-		Op PatchOpKind `json:"op"`
-	}
-	if err := json.Unmarshal(data, &hdr); err != nil {
-		return err
-	}
-	*op = PatchOp{Op: hdr.Op}
-	switch hdr.Op {
-	case OpTitle:
-		var w struct {
-			Title    *string `json:"title"`
-			Subtitle *string `json:"subtitle"`
-		}
-		if err := json.Unmarshal(data, &w); err != nil {
-			return err
-		}
-		if w.Title == nil {
-			return fmt.Errorf("missing required field `title`")
-		}
-		op.Title = *w.Title
-		op.Subtitle = w.Subtitle
-	case OpStateInit:
-		var w struct {
-			State     map[string]StateValue `json:"state"`
-			Overwrite bool                  `json:"overwrite"`
-		}
-		if err := json.Unmarshal(data, &w); err != nil {
-			return err
-		}
-		if w.State == nil {
-			return fmt.Errorf("missing required field `state`")
-		}
-		op.State = w.State
-		op.Overwrite = w.Overwrite
-	case OpSetNode:
-		var w struct {
-			Node *GenUiNode `json:"node"`
-			Root bool       `json:"root"`
-		}
-		if err := json.Unmarshal(data, &w); err != nil {
-			return err
-		}
-		if w.Node == nil {
-			return fmt.Errorf("missing required field `node`")
-		}
-		op.Node = w.Node
-		op.Root = w.Root
-	case OpAppendChild:
-		var w struct {
-			ParentID *string    `json:"parent_id"`
-			ChildID  *string    `json:"child_id"`
-			TabID    *string    `json:"tab_id"`
-			Node     *GenUiNode `json:"node"`
-		}
-		if err := json.Unmarshal(data, &w); err != nil {
-			return err
-		}
-		if w.ParentID == nil || w.ChildID == nil {
-			return fmt.Errorf("missing required field `parent_id` or `child_id`")
-		}
-		op.ParentID = *w.ParentID
-		op.ChildID = *w.ChildID
-		op.TabID = w.TabID
-		op.Node = w.Node
-	case OpUpdateProps:
-		var w struct {
-			ID      *string                `json:"id"`
-			Visible FieldPatch[ExprSource] `json:"visible"`
-			Props   *PropsPatch            `json:"props"`
-		}
-		if err := json.Unmarshal(data, &w); err != nil {
-			return err
-		}
-		if w.ID == nil || w.Props == nil {
-			return fmt.Errorf("missing required field `id` or `props`")
-		}
-		op.ID = *w.ID
-		op.Visible = w.Visible
-		op.Props = w.Props
-	case OpRemoveNode:
-		var w struct {
-			ID        *string `json:"id"`
-			Recursive bool    `json:"recursive"`
-		}
-		if err := json.Unmarshal(data, &w); err != nil {
-			return err
-		}
-		if w.ID == nil {
-			return fmt.Errorf("missing required field `id`")
-		}
-		op.ID = *w.ID
-		op.Recursive = w.Recursive
-	case OpDone:
-	default:
-		return fmt.Errorf("unknown patch op %q", hdr.Op)
-	}
-	return nil
-}
+func (op PatchOp) MarshalJSON() ([]byte, error)     { return marshalPatchOpWire(op) }
+func (op *PatchOp) UnmarshalJSON(data []byte) error { return unmarshalPatchOpWire(data, op) }
