@@ -19,7 +19,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/island"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/updater"
-	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
@@ -95,7 +94,6 @@ type Shell struct {
 	Voice        *VoiceController
 	Island       *island.IslandController
 	Toasts       *widgets.ToastStack
-	Workspace    *workspace.Layout
 	ExtraOverlay func(p design.Palette)
 	tasks        *kitcore.TaskGroup
 
@@ -233,7 +231,6 @@ func NewShellWithOptions(b *bridge.Bridge, host *platform.Host, dark bool, opts 
 		Applets:         platform.NewAppletRegistry(),
 		Voice:           NewVoiceController(),
 		Toasts:          widgets.NewToastStack(),
-		Workspace:       &workspace.Layout{},
 		tasks:           kitcore.NewTaskGroup(context.Background()),
 		Rev:             st.Rev,
 		BoardSeq:        st.BoardSeq,

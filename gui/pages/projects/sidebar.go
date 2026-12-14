@@ -121,16 +121,15 @@ func renderProjectsSidebar(
 
 			out := make([]bizworkspace.SessionItem, 0, len(sessions))
 			for idx, sw := range sessions {
-				chatTab := sw.Chat
 				sid := sw.SessionID()
-				rowKey := fmt.Sprintf("%s-%d", repo.ID, idx)
-				if sid != "" {
-					rowKey = sid
+				rowKey := sw.Key()
+				if rowKey == "" {
+					rowKey = fmt.Sprintf("%s-%d", repo.ID, idx)
 				}
-				rt := chatTab.Kind.Runtime
+				rt := sw.Runtime
 				title := "Antigravity"
-				if chatTab.Kind.Title != nil && *chatTab.Kind.Title != "" {
-					title = *chatTab.Kind.Title
+				if sw.Title != nil && *sw.Title != "" {
+					title = *sw.Title
 				} else if IsPiRuntime(rt) {
 					title = "Pi"
 				} else if IsDSHRuntime(rt) {
@@ -143,13 +142,12 @@ func renderProjectsSidebar(
 					RepoID:     repo.ID,
 					RepoName:   repo.Name,
 					SessionIdx: idx,
-					TabID:      uint64(chatTab.ID),
 					SessionID:  sid,
 					CWD:        sw.CWD(),
 					Runtime:    rt,
 					Title:      title,
 					IsWorking:  workingMap[sid],
-					DiffBranch: resolveSessionDiffBranch(chatTab.Kind.CWD, repo.Branch, worktrees),
+					DiffBranch: resolveSessionDiffBranch(sw.CWD(), repo.Branch, worktrees),
 					LocaleZh:   zh,
 				})
 			}
@@ -254,7 +252,7 @@ func renderProjectsSidebar(
 			if repo == nil {
 				return
 			}
-			pg.activateSession(s, repo, workspace.TabID(item.TabID), item.SessionID, item.CWD, item.Runtime, false)
+			pg.activateSession(s, repo, item.RowKey, item.SessionID, item.CWD, item.Runtime, false)
 		},
 		OnToggleSessionMenu: func(rowKey string) {
 			pg.mu.Lock()
@@ -286,7 +284,7 @@ func renderProjectsSidebar(
 			pg.SessionMenuOpenID = ""
 			pg.RightPaneOpen = true
 			pg.ActiveRightTab = RightTabTrajectory
-			repo.Layout.Activate(workspace.TabID(item.TabID))
+			repo.Layout.Activate(firstNonEmpty(item.SessionID, item.RowKey))
 			pg.mu.Unlock()
 			if item.SessionID != "" {
 				pg.loadSessionEventsRPC(s, item.SessionID)
@@ -333,7 +331,7 @@ func renderProjectsSidebar(
 			pg.SessionMenuOpenID = ""
 			pg.mu.Unlock()
 			if repo := pg.repoByID(item.RepoID); repo != nil {
-				pg.archiveSessionWithUndo(s, repo, workspace.TabID(item.TabID), item.SessionID)
+				pg.archiveSessionWithUndo(s, repo, item.RowKey, item.SessionID)
 			}
 		},
 	})

@@ -24,7 +24,6 @@ type SessionItem struct {
 	RepoID     string
 	RepoName   string
 	SessionIdx int
-	TabID      uint64
 	SessionID  string
 	CWD        string
 	Runtime    string

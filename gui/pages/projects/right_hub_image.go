@@ -13,7 +13,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 )
 
@@ -289,7 +288,6 @@ func (pg *Page) openMemoryImageInPrimarySource(s *shell.Shell, repo *RepoEntry, 
 	if !found {
 		pg.OpenFiles = append(pg.OpenFiles, openEntry)
 	}
-	repo.Layout.OpenCompanion(workspace.NewFilePane(key))
 	pg.markProjectsPersistDirtyLocked()
 	pg.mu.Unlock()
 

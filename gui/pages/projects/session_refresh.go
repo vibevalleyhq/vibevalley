@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -18,7 +17,6 @@ func (pg *Page) openDiffInRightHub(s *shell.Shell, repo *RepoEntry, fp string) {
 	}
 	pg.mu.Lock()
 	repo.Layout.EnsureSession(repo.Path)
-	repo.Layout.OpenCompanion(workspace.NewDiffPane(workspace.DiffSpec{Type: workspace.DiffUncommitted}, fp, repo.Name))
 	pg.RightPaneOpen = true
 	pg.ActiveRightTab = RightTabChanges
 	pg.SelectedDiffPath = fp

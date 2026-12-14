@@ -5,7 +5,6 @@ package projects
 
 import (
 	"context"
-	"fmt"
 	"maps"
 	"math"
 	"strings"
@@ -419,8 +418,8 @@ func (pg *Page) sessionKeyForRepoSessionLocked(repo *RepoEntry, sid string) stri
 	if repo == nil {
 		return ""
 	}
-	if sw := repo.Layout.ActiveSessionPtr(); sw != nil && sw.Chat.ID != 0 {
-		return "repo:" + repo.ID + ":tab:" + fmt.Sprintf("%d", sw.Chat.ID)
+	if sw := repo.Layout.ActiveSessionPtr(); sw != nil && sw.Key() != "" {
+		return "repo:" + repo.ID + ":draft:" + sw.Key()
 	}
 	return "repo:" + repo.ID
 }
