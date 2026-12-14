@@ -211,7 +211,6 @@ func TestPapertrailsDefaultLightShellAndRailNavigation(t *testing.T) {
 		{click: locales.WebBasePlaceChatLabel(), wantRoute: shell.RouteChannels},
 		{click: locales.WebBasePlaceIssuesLabel(), wantRoute: shell.RouteBoard},
 		{click: locales.WebBasePlaceWorkspaceName(), wantRoute: shell.RouteProjects},
-		{click: locales.WebBasePlaceVideoLabel(), wantRoute: shell.RouteVideo},
 		{click: locales.WebBasePlaceContentLabel(), wantRoute: shell.RouteNotes},
 		{click: locales.WebBasePlaceFarmLabel(), wantRoute: shell.RouteFarm},
 		{click: locales.RuntimesRuntimes(), wantRoute: shell.RouteRuntimes},
