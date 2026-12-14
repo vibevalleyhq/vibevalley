@@ -149,3 +149,43 @@ func TestSelectChatAgentClearsCrossRuntimeModelAndRebindsSession(t *testing.T) {
 		t.Fatalf("expected new Codex tab UI to preserve ActiveModel=gpt-6.3-astra, got %+v", ui)
 	}
 }
+
+func TestChatModelDisplayLabelUnwrapsDeepSeekTupleID(t *testing.T) {
+	if got := chatModelDisplayLabel(nil, `["deepseek-official","deepseek-v4-flash"]`, "dsh"); got != "deepseek-v4-flash" {
+		t.Fatalf("unprobed tuple model label = %q, want deepseek-v4-flash", got)
+	}
+	if got := chatModelDisplayLabel(nil, `["deepseek-official","deepseek-custom-model"]`, "dsh"); got != "deepseek-custom-model" {
+		t.Fatalf("unknown tuple model label = %q, want deepseek-custom-model", got)
+	}
+	dshModels := []protocol.ModelEntry{
+		{Id: `["deepseek-official","deepseek-v4-pro"]`, Name: "DeepSeek-V4-Pro"},
+	}
+	rts := []protocol.RuntimeInfo{{Id: "dsh", Models: &dshModels}}
+	if got := chatModelDisplayLabel(rts, `["deepseek-official","deepseek-v4-pro"]`, "dsh"); got != "DeepSeek-V4-Pro" {
+		t.Fatalf("probed model label = %q, want DeepSeek-V4-Pro", got)
+	}
+}
+
+func TestBuildAgentOptionsHidesUninstalledAndDisabledRuntimes(t *testing.T) {
+	avail := protocol.NewInstallationAvailable(protocol.InstallationAvailable{Via: protocol.ViaExecutable, Command: "bin"})
+	missing := protocol.NewInstallationNotFound()
+	unsupported := protocol.NewInstallationUnsupported(protocol.InstallationUnsupported{Reason: "missing key"})
+
+	runtimes := []protocol.RuntimeInfo{
+		{Id: "antigravity", Preset: protocol.RuntimePreset{Label: "Antigravity"}, Installation: avail, Settings: protocol.RuntimeSettings{Enabled: true}},
+		{Id: "dsh", Preset: protocol.RuntimePreset{Label: "DeepSeek Harness"}, Installation: avail, Settings: protocol.RuntimeSettings{Enabled: true}},
+		{Id: "kimi", Preset: protocol.RuntimePreset{Label: "Kimi"}, Installation: missing, Settings: protocol.RuntimeSettings{Enabled: true}},
+		{Id: "grok", Preset: protocol.RuntimePreset{Label: "Grok"}, Installation: unsupported, Settings: protocol.RuntimeSettings{Enabled: true}},
+		{Id: "codex", Preset: protocol.RuntimePreset{Label: "Codex"}, Installation: avail, Settings: protocol.RuntimeSettings{Enabled: false}},
+	}
+	opts := buildAgentOptions(ChatComposerOptions{Runtimes: runtimes})
+	if len(opts) != 2 || opts[0].ID != "antigravity" || opts[1].ID != "dsh" {
+		t.Fatalf("expected only installed+enabled runtimes (antigravity, dsh), got %+v", opts)
+	}
+
+	// If an uninstalled/disabled runtime is currently active, keep it visible until the user switches away.
+	withActive := buildAgentOptions(ChatComposerOptions{Runtimes: runtimes, ActiveRuntime: "codex"})
+	if len(withActive) != 3 || withActive[2].ID != "codex" {
+		t.Fatalf("expected active runtime codex retained alongside available runtimes, got %+v", withActive)
+	}
+}

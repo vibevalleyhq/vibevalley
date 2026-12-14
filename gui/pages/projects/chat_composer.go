@@ -1,6 +1,7 @@
 package projects
 
 import (
+	"encoding/json"
 	"strings"
 
 	myui "github.com/egoist/mygo/ui"
@@ -115,9 +116,9 @@ func runtimeModelsFor(runtimes []protocol.RuntimeInfo, runtimeID string) ([]chat
 	}
 	if IsDSHRuntime(runtimeID) {
 		return []chatModelOption{
-			{ID: `["deepseek-official","deepseek-chat"]`, Label: "deepseek-chat"},
-			{ID: `["deepseek-official","deepseek-reasoner"]`, Label: "deepseek-reasoner"},
-		}, []string{"low", "medium", "high"}
+			{ID: `["deepseek-official","deepseek-v4-flash"]`, Label: "deepseek-v4-flash"},
+			{ID: `["deepseek-official","deepseek-v4-pro"]`, Label: "DeepSeek-V4-Pro"},
+		}, []string{"off", "low", "high", "max"}
 	}
 	if strings.EqualFold(strings.TrimSpace(runtimeID), "claude") {
 		return []chatModelOption{
@@ -142,12 +143,25 @@ func chatModelDisplayLabel(runtimes []protocol.RuntimeInfo, modelID, runtimeName
 			}
 		}
 	}
+	opts, _ := runtimeModelsFor(runtimes, runtimeName)
+	for _, m := range opts {
+		if m.ID == modelID && strings.TrimSpace(m.Label) != "" {
+			return m.Label
+		}
+	}
 	for _, m := range defaultChatModels {
 		if m.ID == modelID {
 			return m.Label
 		}
 	}
 	if modelID != "" {
+		// DeepSeek Harness encodes model IDs as JSON tuples like `["deepseek-official","deepseek-v4-flash"]`.
+		if strings.HasPrefix(modelID, "[") && strings.HasSuffix(modelID, "]") {
+			var tuple []string
+			if err := json.Unmarshal([]byte(modelID), &tuple); err == nil && len(tuple) >= 2 && strings.TrimSpace(tuple[1]) != "" {
+				return strings.TrimSpace(tuple[1])
+			}
+		}
 		return modelID
 	}
 	return RuntimeDisplayName(runtimes, runtimeName)
@@ -159,29 +173,42 @@ func chatPermissionModeDisplay(mode protocol.SessionPermissionMode, zh bool) (ic
 
 func buildAgentOptions(opts ChatComposerOptions) []chat.AgentOption {
 	if len(opts.Runtimes) > 0 {
-		var primary, secondary, rest []chat.AgentOption
-		for _, rt := range opts.Runtimes {
-			name := strings.TrimSpace(rt.Preset.Label)
-			if name == "" {
-				name = rt.Id
+		collect := func(filterAvailable bool) []chat.AgentOption {
+			var primary, secondary, rest []chat.AgentOption
+			for _, rt := range opts.Runtimes {
+				if filterAvailable {
+					available := rt.Installation.Status == protocol.InstallationStatusAvailable && rt.Settings.Enabled
+					active := opts.ActiveRuntime != "" && sameRuntimeID(rt.Id, opts.ActiveRuntime)
+					if !available && !active {
+						continue
+					}
+				}
+				name := strings.TrimSpace(rt.Preset.Label)
+				if name == "" {
+					name = rt.Id
+				}
+				if IsAntigravityRuntime(rt.Id) {
+					name = "Antigravity (agy)"
+					primary = append(primary, chat.AgentOption{ID: rt.Id, Name: name, Runtime: rt.Id})
+					continue
+				}
+				if IsPiRuntime(rt.Id) {
+					name = "Pi"
+					secondary = append(secondary, chat.AgentOption{ID: rt.Id, Name: name, Runtime: rt.Id})
+					continue
+				}
+				rest = append(rest, chat.AgentOption{ID: rt.Id, Name: name, Runtime: rt.Id})
 			}
-			if IsAntigravityRuntime(rt.Id) {
-				name = "Antigravity (agy)"
-				primary = append(primary, chat.AgentOption{ID: rt.Id, Name: name, Runtime: rt.Id})
-				continue
-			}
-			if IsPiRuntime(rt.Id) {
-				name = "Pi"
-				secondary = append(secondary, chat.AgentOption{ID: rt.Id, Name: name, Runtime: rt.Id})
-				continue
-			}
-			rest = append(rest, chat.AgentOption{ID: rt.Id, Name: name, Runtime: rt.Id})
+			out := make([]chat.AgentOption, 0, len(primary)+len(secondary)+len(rest))
+			out = append(out, primary...)
+			out = append(out, secondary...)
+			out = append(out, rest...)
+			return out
 		}
-		out := make([]chat.AgentOption, 0, len(opts.Runtimes))
-		out = append(out, primary...)
-		out = append(out, secondary...)
-		out = append(out, rest...)
-		return out
+		if visible := collect(true); len(visible) > 0 {
+			return visible
+		}
+		return collect(false)
 	}
 	if len(opts.Agents) > 0 {
 		out := make([]chat.AgentOption, 0, len(opts.Agents))
@@ -564,9 +591,9 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 				pg.TelemetryOpenSig.Set(false)
 			}
 			pg.mu.Lock()
-			needRefresh := opening && !pg.RuntimesProbed
+			needInitialLoad := opening && len(pg.Runtimes) == 0
 			pg.mu.Unlock()
-			if needRefresh {
+			if needInitialLoad {
 				pg.scheduleRuntimesSync(s, true)
 			}
 			pg.bumpDomains(s, DomainComposer)

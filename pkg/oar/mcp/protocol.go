@@ -42,6 +42,7 @@ const (
 // SupportedProtocols lists all MCP protocol versions accepted by this package, newest first.
 var SupportedProtocols = []string{
 	"2026-07-28",
+	"2025-11-25",
 	"2025-06-18",
 	"2025-03-26",
 	"2024-11-05",
