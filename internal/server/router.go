@@ -212,6 +212,9 @@ func (r *Router) Subscribe(ctx context.Context, caller gateway.CallerContext, na
 	}
 
 	buildFilteredPayload := func() (int64, json.RawMessage, bool) {
+		if sliceKind == protocol.SliceKindCollab {
+			return r.channelSubscriptionPayload(subCtx, caller, targetID)
+		}
 		raw, found := r.d.store.Feed.SnapshotRaw(sliceKind)
 		if !found {
 			return 0, nil, false
@@ -244,18 +247,6 @@ func (r *Router) Subscribe(ctx context.Context, caller gateway.CallerContext, na
 				}
 			}
 			return snap.Seq, nil, false
-		case protocol.SubscriptionChannelFollow, protocol.SubscriptionChannelReports:
-			snap := r.d.store.Feed.Collab().Load()
-			if snap == nil || snap.Data.Chat == nil {
-				return 0, nil, false
-			}
-			for _, chItem := range snap.Data.Chat.Channels {
-				if chItem.Id == targetID {
-					b, _ := json.Marshal(chItem)
-					return snap.Seq, b, true
-				}
-			}
-			return snap.Seq, nil, false
 		default:
 			return raw.Seq, json.RawMessage(raw.JSON), true
 		}
@@ -270,6 +261,10 @@ func (r *Router) Subscribe(ctx context.Context, caller gateway.CallerContext, na
 		var lastSeq int64 = -1
 		emitIfChanged := func() bool {
 			seq, data, ok := buildFilteredPayload()
+			if !ok && sliceKind == protocol.SliceKindCollab && caller.Principal.Kind == gateway.PrincipalTeamUser {
+				// The target was removed or is no longer visible to this subscriber.
+				return false
+			}
 			if !ok || seq <= lastSeq || len(data) == 0 {
 				return true
 			}

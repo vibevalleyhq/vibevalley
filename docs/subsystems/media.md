@@ -41,6 +41,9 @@ flowchart LR
 - **防重计费、取消与重启恢复（`pickUp`）**：计费 `POST` 请求绝不自动重发；仅幂等 `GET` 资源下载与 `DELETE /files/{id}` 远端清理在瞬时断连或 5xx 时自动重试 1 次。取消后迟到的上游响应或下载结果一律丢弃（不写媒体库、不发通知并清理暂存输入）；流式语音准入失败不泄漏流槽位，客户端断连异步取消。进程重启时：未外发的 `queued`/`authorized` 转 `canceled` 并释放输入钉；无 `remoteTask` 的在途 `generating`/`uploading` 转 `unknown`（严禁重发计费 `POST`）；已持有结果 URL 的 `downloading` 与非流式带 `remoteTask` 的异步音频任务原地续跑至收敛。
 - **下载 SSRF 护栏**：公网拉取仅走 HTTPS 443，不带认证头、不跟重定向。`pkg/net/ssrf.go` 统一校验域名与全部 DNS IP，拒内网、链路本地、云元数据与 `198.18.0.0/15`（无域名例外），成片入库后立即擦除签名 URL。
 - **无打包器 TSX 动效与 `AVFoundation` 硬解（`pkg/motion`）**：内嵌 `1 Core (vv:motion) + 1 Kit (vv:motion/kit)`，经 `moejs` 内存转译与零拷贝 `TypedArray` 链接 `project.tsx`（1:1 保行号，零 Node/esbuild/ffmpeg）。任意时刻 `t` 并行确定性求值，组合驻留 GPU FBO 2D 图层、单遍 Kage 滤镜、`pkg/shiki` 高亮、`pkg/motion/world3d` Metal PBR 3D、`purego` `AVAssetReader` 硬件视频解码与 VideoToolbox 直出 1080p/4K 视频。实时播放与拖拽经 `PaintPlayback` 常驻后台泵超前求值并预解视频 RGBA，主线程超预算即回退已就绪帧并插入自适应调度空隙防阻塞输入；缩略图走隔离 `thumbMotion` 且播放期让路。
+  - 预览直接将 JS 帧解码到 Go 结构。向前播放时，后台线程用独立运行时预热素材，通常每 45 ms 探测未来 3 个时间点，纯绘制片段改为每 150 ms 探测一次，发现图片或视频即恢复。拖动和静态缩略图只请求当前帧。静态图层按 ID 与像素尺寸复用。重复平移的复杂纯色曲线按设备像素密度缓存，与静态图层共享项目内 48 张、RGBA8 合计 256 MiB 的上限。
+  - Canvas2D 用着色器绘制短凸多边形、单层多边形裁切和大面积半透明短折线，减少动态路径挤满遮罩图集后的 CPU 绘制。复杂路径、虚线及多子节点裁切保留原有覆盖规则。离屏录制的独立线段按圆头矩形绘制。
+- **动效组件复用**：项目源码只导入本项目文件与内嵌模块。跨项目组件经 `vv:motion/kit` 发布，直接使用公开的 `vv:motion` API。`Ruby` 在透明画布投影宝石切面，按场景时间计算朝向。`sides` 控制台面边数（5 至 16），`color` 取 `#RRGGBB`，`speed` 单位为度/秒，设为 0 后可用 `angle` 单独编排转动。SVG 路径按每帧的起止比例裁剪，原始路径缓存保持只读，供 `WriteOn` 描边和 `LineChart` 折线共用。
 - **MOSS Live 双通道与互斥租约**：进 `Live` 后开双工采集与 100 毫秒切片播放；打断回传 `played_audio_ms` 并立墓碑防重播，闪断最多重连 3 次（`1008` 不重试，5 分钟无声挂断）。查状态、列建单、发消息、读笔记、停会话走 7 把同步 `VoiceFastTools`；重推理经客户端委托帧委托主助手（单段 `≤ 2,000` 字），白板导引复用 `NotePresence`。音频租约互斥，单测离线可跑。
 
 ## 为什么这样

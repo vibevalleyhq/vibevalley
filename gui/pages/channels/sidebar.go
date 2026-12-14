@@ -14,6 +14,8 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
+const channelRowHeight = 60
+
 var channelListRowStyle = style.Of(
 	style.Radius(6),
 	style.Width(style.Percent(100)),
@@ -21,11 +23,14 @@ var channelListRowStyle = style.Of(
 
 func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 	ex := pg.getExtra()
+	window := myui.Current().Size()
 
 	myui.Column().
 		Label("channel-sidebar").
 		Style(
-			style.Width(288),
+			style.Width(func() float32 {
+				return min(308, max(232, window.Get().Width*0.23))
+			}),
 			style.NoShrink(true),
 			style.Height(style.Percent(100)),
 			style.Background(p.Side),
@@ -33,20 +38,16 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 			style.BorderColor(p.Line),
 		).
 		Children(func() {
-			// Sidebar 44px header (TSX ChannelSidebar.tsx:182: h-11 px-3.5 windowDrag)
 			myui.Row().DragWindow().Style(
-				style.Height(44),
+				style.Height(56),
 				style.Width(style.Percent(100)),
 				style.NoShrink(true),
-				style.PaddingX(14),
+				style.PaddingX(16),
 				style.Gap(6),
 				style.Align(style.Center),
-				style.Justify(style.SpaceBetween),
-				style.BorderWidth(0, 0, 1, 0),
-				style.BorderColor(p.Line),
 			).Children(func() {
-				design.Text(locales.ChannelsChannels(), design.RoleHeading, p, style.SingleLine(true))
-				myui.Row().Style(style.Align(style.Center), style.Gap(5)).Children(func() {
+				design.Text(locales.ChannelsChannels(), design.RoleHeading, p, style.FontSize(16), style.SingleLine(true))
+				myui.Row().Style(style.Align(style.Center), style.Grow(1), style.Gap(5)).Children(func() {
 					myui.Dynamic(func() {
 						pg.track(s)
 						snap := pg.snapshotChannelView(s)
@@ -59,9 +60,10 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 							}
 						}
 						if unreadTotal > 0 {
-							greenUnreadPill(int(unreadTotal), p)
+							design.CountPill(strconv.Itoa(int(unreadTotal)), false, p)
 						}
 					})
+					myui.Box().Style(style.Grow(1))
 					design.IconButton("clock", locales.ChannelsRunsSessions(), false, p).OnClick(func() {
 						s.Navigate(string(shell.RouteSessions))
 					})
@@ -73,22 +75,25 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 
 			myui.Show(ex.createOpenSig.Get, func() {
 				myui.Column().Label("channel-create-form").Style(
-					style.Padding(8, 12, 8, 12),
-					style.Gap(6),
+					style.Padding(0, 14, 12, 14), style.MarginBottom(12),
+					style.Gap(8),
 					style.BorderWidth(0, 0, 1, 0),
 					style.BorderColor(p.Line),
 					style.NoShrink(true),
 				).Children(func() {
-					nIn := myui.TextInput(ex.createName)
-					nIn.Placeholder(locales.ChannelsChannelName3())
+					design.Text(locales.ChannelsNewChannel(), design.RoleHeading, p)
+					nIn := design.TextField(ex.createName, locales.ChannelsChannelName3(), p)
 					nIn.Style(style.Width(style.Percent(100)), style.Height(28), style.FontSize(12))
-					dIn := myui.TextInput(ex.createDesc)
-					dIn.Placeholder(locales.ChannelsDescriptionOptional())
+					dIn := design.TextField(ex.createDesc, locales.ChannelsDescriptionOptional(), p)
 					dIn.Style(style.Width(style.Percent(100)), style.Height(28), style.FontSize(12))
+					create := func() {
+						_ = pg.CreateChannel(s, ex.createName.Peek(), ex.createDesc.Peek(), "")
+					}
+					nIn.OnSubmit(create)
+					dIn.OnSubmit(create)
 					myui.Row().Style(style.Gap(6)).Children(func() {
-						design.ActionButton(locales.ChannelsCreate(), design.ButtonPrimary, p).Label("channel-create-submit").OnClick(func() {
-							_ = pg.CreateChannel(s, ex.createName.Get(), ex.createDesc.Get(), "")
-						})
+						design.ActionButton(locales.ChannelsCreate(), design.ButtonPrimary, p).Label("channel-create-submit").
+							Disabled(func() bool { return strings.TrimSpace(ex.createName.Get()) == "" }).OnClick(create)
 						design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).OnClick(func() {
 							ex.createOpenSig.Set(false)
 						})
@@ -96,31 +101,15 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 				})
 			})
 
-			// Jump-to search input + Segmented tabs (TSX ChannelSidebar.tsx:252-287)
-			myui.Column().Style(style.Padding(10, 12, 8, 12), style.Gap(8), style.NoShrink(true)).Children(func() {
+			myui.Column().Style(style.Padding(0, 14, 10, 14), style.Gap(8), style.NoShrink(true)).Children(func() {
 				myui.Row().Style(style.Width(style.Percent(100)), style.Gap(6), style.Align(style.Center)).Children(func() {
-					myui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
-						design.SearchFieldWithHint(pg.ChannelSearch, locales.ChannelsJumpTo(), shell.FormatShortcut("Cmd+J"), p)
-					})
-					myui.ButtonBase().Label("Search messages").Style(
-						style.Width(28),
-						style.Height(28),
-						style.NoShrink(true),
-						style.Align(style.Center),
-						style.Justify(style.Center),
-						style.Radius(design.DefaultRadii.MD),
-						style.Background(p.Page),
-						style.BorderWidth(1),
-						style.BorderColor(p.Line),
-						style.Hover(style.Background(p.Hover)),
-						style.Cursor(style.CursorPointer),
-					).OnClick(func() {
-						pg.OpenQuickSwitcher(s, true)
-					}).Children(func() {
-						design.Icon("search", 14, p.Muted)
+					design.SearchField(pg.ChannelSearch, locales.ChannelsJumpTo(), p).Style(style.Grow(1), style.MinWidth(0))
+					myui.ButtonBase().Label("Search messages").Tooltip(locales.ChannelsQuickSwitcherJ()).
+						Style(style.Height(30), style.PaddingX(6), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center), style.Radius(6), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
+						OnClick(func() { pg.OpenQuickSwitcher(s, true) }).Children(func() {
+						design.KeyCap(shell.FormatShortcut("Cmd+J"), p)
 					})
 				})
-
 				myui.Dynamic(func() {
 					pg.track(s)
 					pg.mu.Lock()
@@ -162,10 +151,6 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 					var archived []protocol.Channel
 					hasDirectOrch := false
 					for _, ch := range channels {
-						if ch.Archived != nil {
-							archived = append(archived, ch)
-							continue
-						}
 						if ch.Type == protocol.ChannelTypeDirect {
 							hasDirectOrch = true
 						}
@@ -180,9 +165,14 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 						if query != "" && !strings.Contains(name, query) && !strings.Contains(strings.ToLower(ch.Description), query) && !pinyin.Match(dispName, query) {
 							continue
 						}
-						visible = append(visible, ch)
+						if ch.Archived != nil {
+							archived = append(archived, ch)
+						} else {
+							visible = append(visible, ch)
+						}
 					}
 
+					showOrchestrator := !hasDirectOrch && chFilter != "channel" && (query == "" || strings.Contains(strings.ToLower(locales.ChannelsOrchestrator()), query) || pinyin.Match(locales.ChannelsOrchestrator(), query))
 					pg.extraMu.Lock()
 					teammatesOpen := ex.teammatesOpen
 					pg.extraMu.Unlock()
@@ -192,12 +182,12 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 						sessions = s.Bridge.Sessions().Sessions
 					}
 
-					myui.Column().Style(style.Padding(2, 8, 12, 8), style.Gap(2), style.Width(style.Percent(100))).Children(func() {
-						if len(visible) == 0 {
+					myui.Column().Style(style.Padding(0, 8, 12, 8), style.Gap(1), style.Width(style.Percent(100))).Children(func() {
+						if len(visible) == 0 && len(archived) == 0 && !showOrchestrator {
 							design.Text(locales.ChannelsNoMatchingChannels(), design.RoleMuted, p, style.TextColor(p.Faint), style.Padding(10))
 						}
 						if len(visible) > 24 {
-							listH := min(float32(len(visible))*36, 480)
+							listH := min(float32(len(visible))*channelRowHeight, 480)
 							myui.Box().Style(style.Width(style.Percent(100)), style.Height(listH)).Children(func() {
 								chanList := myui.List(
 									visible,
@@ -205,7 +195,7 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 									func(it protocol.Channel, _ myui.ListRow) {
 										pg.renderChannelListItem(s, p, it, summary, mentionsByChannel[it.Id], it.Id == activeID)
 									},
-								).RowHeight(36).RowStyle(channelListRowStyle).Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0))
+								).RowHeight(channelRowHeight).RowStyle(channelListRowStyle).Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0))
 								chanList.Element.TrackScroll(s.ScrollState("channels:sidebar:list"))
 							})
 						} else {
@@ -215,7 +205,10 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 						}
 
 						// Always surface the resident Orchestrator row when not explicitly in channel list.
-						if !hasDirectOrch && chFilter != "channel" {
+						if showOrchestrator {
+							if len(visible) > 0 {
+								myui.Box().Style(style.Height(1), style.Margin(8, 10), style.Background(p.Line))
+							}
 							pg.renderOrchestratorSidebarRow(s, p, activeID == "orchestrator")
 						}
 
@@ -302,15 +295,16 @@ func (pg *Page) renderChannelListItem(
 			preview = ch.Last.Text
 		}
 		if ch.Last.At > 0 {
-			timeLabel = formatHHMM(ch.Last.At)
+			timeLabel = channelPreviewTime(ch.Last.At)
 		}
 	}
 
 	bg := style.Transparent
 	nameWeight := style.Weight(design.FontWeightRegular)
 	if selected {
-		bg = p.Selected
-	} else if unread > 0 {
+		bg = p.Accent.Alpha(0.11)
+	}
+	if selected || unread > 0 {
 		nameWeight = style.Weight(design.FontWeightMedium)
 	}
 
@@ -319,8 +313,9 @@ func (pg *Page) renderChannelListItem(
 		Style(
 			style.Direction(style.Horizontal),
 			style.Width(style.Percent(100)),
-			style.Padding(7, 10, 7, 10),
-			style.Gap(10),
+			style.Height(channelRowHeight), style.NoShrink(true),
+			style.Padding(8, 10, 8, 6),
+			style.Gap(6),
 			style.Align(style.Center),
 			style.Radius(design.DefaultRadii.MD),
 			style.Background(bg),
@@ -332,24 +327,28 @@ func (pg *Page) renderChannelListItem(
 		}).
 		Children(func() {
 			if ch.Type == protocol.ChannelTypeDirect {
-				design.AgentAvatar(display, "orchestrator", 36, p)
+				design.AgentAvatar(display, "orchestrator", 32, p)
+			} else if mentionCount > 0 && !selected {
+				myui.Box().Style(style.Width(32), style.NoShrink(true), style.Align(style.Center)).Children(func() {
+					design.Text("@", design.RoleTitle, p, style.TextColor(p.Accent))
+				})
 			} else {
-				channelAvatarTile(ch.Id, display, 36, p)
+				channelMark(32, selected, p)
 			}
 
-			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(4)).Children(func() {
 				myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(6)).Children(func() {
 					design.Ellipsis(display, design.RoleBody, p,
 						style.Grow(1),
 						style.MinWidth(0),
-						style.FontWeight(nameWeight),
+						style.FontWeight(nameWeight), style.FontSize(13.5),
 					)
 					if timeLabel != "" {
-						design.Text(timeLabel, design.RoleCaption, p, style.SingleLine(true))
+						design.Text(timeLabel, design.RoleCaption, p, style.NoShrink(true), style.SingleLine(true))
 					}
 				})
 				myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(6), style.Overflow(style.Clip)).Children(func() {
-					design.Ellipsis(preview, design.RoleMuted, p, style.Grow(1), style.MinWidth(0))
+					design.Ellipsis(strings.Join(strings.Fields(preview), " "), design.RoleMuted, p, style.Grow(1), style.MinWidth(0))
 					if unread > 0 {
 						greenUnreadPill(int(unread), p)
 					}
@@ -382,7 +381,7 @@ func (pg *Page) renderOrchestratorSidebarRow(s *shell.Shell, p design.Palette, s
 		}).
 		Children(func() {
 			design.AgentAvatar(locales.ChannelsOrchestrator(), "orchestrator", 32, p)
-			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(4)).Children(func() {
 				design.Text(locales.ChannelsOrchestrator(), design.RoleBody, p, style.SingleLine(true))
 				if pg.hasConfiguredAIProvider(s) {
 					myui.Row().Style(style.Align(style.Center), style.Gap(5)).Children(func() {

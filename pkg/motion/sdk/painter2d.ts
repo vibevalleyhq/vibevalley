@@ -85,6 +85,7 @@ function isVideoLike(s: any): boolean {
 interface LayerCacheMeta {
   key: string;
   canCache: boolean;
+  small: boolean;
   draws: number;
 }
 
@@ -111,7 +112,7 @@ function inspectStaticLayerCmds(cmds: any[]): { static2D: boolean; count: number
   return { static2D: true, count };
 }
 
-export function encodeLayerDrawCmd(src: any, x: number, y: number, w: number, h: number, alpha: number, blend: any, isOffscreen: boolean): any {
+export function encodeLayerDrawCmd(src: any, x: number, y: number, w: number, h: number, alpha: number, blend: any, isOffscreen: boolean, pathClip = false): any {
   const lw = Number(src.width) || 0;
   const lh = Number(src.height) || 0;
   if (!isOffscreen && lw > 0 && lh > 0 && Array.isArray(src.cmds)) {
@@ -122,14 +123,18 @@ export function encodeLayerDrawCmd(src: any, x: number, y: number, w: number, h:
       meta = {
         key: "V" + vmID + "_" + (++__layerSeq),
         canCache: info.static2D && info.count >= 8,
+        small: info.static2D && info.count >= 2 && lw <= 512 && lh <= 512,
         draws: 0,
       };
       __layerCmdCache.set(src.cmds, meta);
     }
-    meta.draws++;
+    // A path mask over a small repeated tile can sample it in a single pass.
+    // Outside the clip keep simple drawings inline, without allocating an FBO.
+    const retain = meta.canCache || (meta.small && pathClip && alpha === 1 && !blend);
+    if (retain) meta.draws++;
     // Activate GPU FBO retention on the 2nd draw of the same cmds Array so one-shot per-frame
     // scratch layers (redrawn every frame) never allocate ephemeral offscreen FBOs.
-    if (meta.canCache && meta.draws >= 2) {
+    if (retain && meta.draws >= 2) {
       return {
         op: "cachedLayer",
         layerKey: meta.key,
@@ -607,6 +612,7 @@ export class Draw {
   pixelHeight: number;
   _cmds: any[] = [];
   _stack: any[][] = [];
+  private _pathClip = false;
   _isOffscreen = false;
 
   constructor(width: number, height: number, px = 1) {
@@ -717,7 +723,7 @@ export class Draw {
     }
     if (isLayerLike(src)) {
       const w = Number(place?.w ?? src.width), h = Number(place?.h ?? src.height);
-      this._cur().push(encodeLayerDrawCmd(src, x, y, w, h, alpha, blend, this._isOffscreen));
+      this._cur().push(encodeLayerDrawCmd(src, x, y, w, h, alpha, blend, this._isOffscreen, this._pathClip));
       return;
     }
     const imgSrc = typeof src === "string" ? src : (src.src || "");
@@ -760,11 +766,14 @@ export class Draw {
     }
     const children: any[] = [];
     this._cur().push({ op: "group", group: g, children });
+    const previous = this._pathClip;
+    this._pathClip = !!g.clip?.d;
     this._stack.push(children);
     try {
       return body();
     } finally {
       this._stack.pop();
+      this._pathClip = previous;
     }
   }
 

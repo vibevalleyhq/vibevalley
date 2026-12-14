@@ -29,7 +29,6 @@ func (pg *Page) renderChannelMessageRow(s *shell.Shell, p design.Palette, msg Me
 	pg.extraMu.Lock()
 	selected := msg.ID != "" && ex.activeMsgID == msg.ID
 	editing := msg.ID != "" && ex.editingMsgID == msg.ID
-	menuOpen := msg.ID != "" && (ex.quickReactMsgID == msg.ID || ex.moreMenuMsgID == msg.ID || ex.confirmDeleteMsgID == msg.ID)
 	pg.extraMu.Unlock()
 
 	rowBg := style.Transparent
@@ -77,12 +76,15 @@ func (pg *Page) renderChannelMessageRow(s *shell.Shell, p design.Palette, msg Me
 								bumpChannelUI(s, ex)
 							}).
 							Children(func() {
-								design.Text(author, design.RoleHeading, p, style.SingleLine(true))
+								design.Ellipsis(author, design.RoleHeading, p, style.MinWidth(0), style.FontSize(13.5))
 								if timeText != "" {
-									design.Text(timeText, design.RoleMuted, p, style.SingleLine(true))
+									design.Text(timeText, design.RoleCaption, p, style.NoShrink(true), style.SingleLine(true))
 								}
 								if msg.Pinned {
-									design.Text(locales.ChannelsPinned(), design.RoleCaption, p, style.SingleLine(true))
+									myui.Row().Style(style.Gap(4), style.NoShrink(true), style.Align(style.Center)).Children(func() {
+										design.Icon("pin", 12, p.WarnInk)
+										design.Text(locales.ChannelsPinned(), design.RoleCaption, p, style.TextColor(p.WarnInk), style.SingleLine(true))
+									})
 								}
 								if msg.Edited {
 									edLbl := "(edited)"
@@ -91,7 +93,7 @@ func (pg *Page) renderChannelMessageRow(s *shell.Shell, p design.Palette, msg Me
 									}
 									design.Text(edLbl, design.RoleCaption, p, style.SingleLine(true))
 								}
-								if msg.ReplyTo != nil && *msg.ReplyTo > 0 {
+								if msg.ReplyPreview == "" && msg.ReplyTo != nil && *msg.ReplyTo > 0 {
 									myui.Row().Style(style.Align(style.Center), style.Gap(3), style.NoShrink(true)).Children(func() {
 										design.Icon("reply", 11, p.Faint)
 										myui.Textf("#%d", *msg.ReplyTo).Style(
@@ -106,6 +108,14 @@ func (pg *Page) renderChannelMessageRow(s *shell.Shell, p design.Palette, msg Me
 									design.Tag(locales.ChannelsSending(), design.TagToneWait, p)
 								}
 							})
+
+						if msg.ReplyPreview != "" {
+							myui.Row().Label("channel-quote-"+string(msg.ID)).Style(style.Width(style.Percent(100)), style.MinWidth(0),
+								style.Padding(2, 8), style.BorderWidth(0, 0, 0, 2), style.BorderColor(p.LineStrong), style.Align(style.Center), style.Gap(6)).Children(func() {
+								design.Icon("reply", 12, p.Faint)
+								design.Ellipsis(msg.ReplyPreview, design.RoleMuted, p, style.Grow(1), style.MinWidth(0))
+							})
+						}
 
 						// Inline EditBox when editing, else rich message body
 						if editing {
@@ -186,7 +196,6 @@ func (pg *Page) renderChannelMessageRow(s *shell.Shell, p design.Palette, msg Me
 
 			// Floating Hover Message Action Pill anchored top-right (Group/GroupHover zero-binding reveal)
 			if msg.ID != "" {
-				_ = menuOpen
 				pg.RenderFloatingMessageToolbar(s, p, msg)
 			}
 		})

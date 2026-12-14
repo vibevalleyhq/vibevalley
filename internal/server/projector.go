@@ -73,14 +73,23 @@ func (p *Projector) Flush(ctx context.Context, mask protocol.SliceMask) {
 		}
 	}
 
-	if mask&protocol.SliceMaskCollab != 0 && p.svcs.channel != nil {
-		slice := p.BuildCollabSliceForActor(ctx, actor.SoloOwner(), p.env.NextSliceSeq())
-		p.env.Feed.PublishCollab(slice)
-	}
-
-	if mask&protocol.SliceMaskInbox != 0 && p.svcs.channel != nil {
-		slice := p.BuildInboxSliceForActor(ctx, actor.SoloOwner(), p.env.NextSliceSeq())
-		p.env.Feed.PublishInbox(slice)
+	if mask&(protocol.SliceMaskCollab|protocol.SliceMaskInbox) != 0 && p.svcs.channel != nil {
+		// Reserve sequence numbers before reading either slice. A slower
+		// projection must not publish old messages over a newer flush.
+		var collabSeq, inboxSeq int64
+		if mask&protocol.SliceMaskCollab != 0 {
+			collabSeq = p.env.NextSliceSeq()
+		}
+		if mask&protocol.SliceMaskInbox != 0 {
+			inboxSeq = p.env.NextSliceSeq()
+		}
+		chat := p.svcs.channel.ChatForActor(ctx, actor.SoloOwner())
+		if mask&protocol.SliceMaskCollab != 0 {
+			p.env.Feed.PublishCollab(p.collabSlice(ctx, chat, collabSeq))
+		}
+		if mask&protocol.SliceMaskInbox != 0 {
+			p.env.Feed.PublishInbox(p.inboxSlice(chat, inboxSeq))
+		}
 	}
 
 	if mask&protocol.SliceMaskOps != 0 && (p.svcs.cron != nil || p.svcs.media != nil) {
@@ -97,18 +106,10 @@ func (p *Projector) Flush(ctx context.Context, mask protocol.SliceMask) {
 // BuildCollabSliceForActor projects a CollabSlice tailored to caller's visible channels,
 // unread cursors, live connector statuses, and active team user directory.
 func (p *Projector) BuildCollabSliceForActor(ctx context.Context, caller actor.Context, seq int64) protocol.CollabSlice {
-	var channels []protocol.Channel
-	if p.svcs.channel != nil {
-		channels = p.svcs.channel.ListForActor(ctx, caller)
-	}
-	var unreadTotal int64
-	unreadUnder := map[string]int64{}
-	for _, ch := range channels {
-		if ch.Unread != nil && *ch.Unread > 0 {
-			unreadTotal += *ch.Unread
-			unreadUnder[ch.Id] = *ch.Unread
-		}
-	}
+	return p.collabSlice(ctx, p.svcs.channel.ChatForActor(ctx, caller), seq)
+}
+
+func (p *Projector) collabSlice(ctx context.Context, chat *protocol.Chat, seq int64) protocol.CollabSlice {
 	var conns []protocol.ConnectorStatus
 	if p.svcs.connector != nil {
 		conns = p.svcs.connector.Statuses(ctx)
@@ -118,19 +119,20 @@ func (p *Projector) BuildCollabSliceForActor(ctx context.Context, caller actor.C
 		users = p.svcs.user.ListActiveSummaries(ctx)
 	}
 	return protocol.CollabSlice{
-		Seq:  seq,
-		Chat: &protocol.Chat{Channels: channels},
-		ChannelSummary: protocol.ChannelSummary{
-			UnreadTotal: unreadTotal,
-			UnreadUnder: unreadUnder,
-		},
-		Connectors: conns,
-		Users:      users,
+		Seq:            seq,
+		Chat:           chat,
+		ChannelSummary: core.ChannelSummaryOf(chat),
+		Connectors:     conns,
+		Users:          users,
 	}
 }
 
 // BuildInboxSliceForActor projects an InboxSlice including live voice call and desktop takeover state.
-func (p *Projector) BuildInboxSliceForActor(_ context.Context, _ actor.Context, seq int64) protocol.InboxSlice {
+func (p *Projector) BuildInboxSliceForActor(ctx context.Context, caller actor.Context, seq int64) protocol.InboxSlice {
+	return p.inboxSlice(p.svcs.channel.ChatForActor(ctx, caller), seq)
+}
+
+func (p *Projector) inboxSlice(chat *protocol.Chat, seq int64) protocol.InboxSlice {
 	call := protocol.CallStateIdle
 	reason := ""
 	if p.svcs.voice != nil {
@@ -142,7 +144,7 @@ func (p *Projector) BuildInboxSliceForActor(_ context.Context, _ actor.Context, 
 	}
 	return protocol.InboxSlice{
 		Seq:              seq,
-		Items:            []protocol.InboxItem{},
+		Items:            core.InboxItems(nil, nil, nil, chat.UserMentions, nil),
 		Call:             call,
 		CallReason:       reason,
 		ComputerTakeover: takeover,

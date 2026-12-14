@@ -40,7 +40,8 @@ type playbackPump struct {
 func (p *Project) ensurePlaybackPump() *playbackPump {
 	p.playbackMu.Lock()
 	defer p.playbackMu.Unlock()
-	if p.closed.Load() {
+	// Close stops the pump under playbackMu before clearing the runtime.
+	if p.closed.Load() || p.reactiveRT == nil {
 		return nil
 	}
 	if p.playback != nil {
@@ -129,12 +130,17 @@ func (p *Project) runPlaybackPump(pump *playbackPump) {
 			pump.hasPending = false
 			pump.mu.Unlock()
 
-			evalOne(req.wantT, req.onReady)
+			ready := evalOne(req.wantT, req.onReady)
 
 			pump.mu.Lock()
 			superseded := pump.hasPending
 			pump.mu.Unlock()
 			if !superseded && req.nextT >= 0 && math.Abs(req.nextT-req.wantT) > halfFrame {
+				// Probe farther ahead for upcoming assets only during forward
+				// playback. Scrubs and still previews request a single frame.
+				if ready && req.nextT > req.wantT {
+					p.PrefetchFrame(req.wantT)
+				}
 				evalOne(req.nextT, nil)
 			}
 		}
@@ -157,9 +163,6 @@ func quantizePlaybackTime(tSecs, fps, dur float64) float64 {
 // background worker while the main thread stays responsive to input events.
 func (p *Project) PaintPlayback(painter *ui.Painter, viewport ui.Rect, tSecs, nextTSecs float64, onAsyncReady func()) {
 	if p == nil || painter == nil || viewport.W <= 0 || viewport.H <= 0 || p.closed.Load() {
-		return
-	}
-	if p.reactiveRT == nil {
 		return
 	}
 	fps := max(1.0, nonZero(p.Stage.FPS, 60))

@@ -247,6 +247,11 @@ func (s *Surface) paintLanternGlow(p *myui.Painter, world *World, ox, oy float32
 			},
 		}, 0)
 	}
+	if s.valley != nil {
+		for _, pos := range bankLamps {
+			halo(pos, .79)
+		}
+	}
 	for _, d := range world.Decorations {
 		if d.isLantern() {
 			halo(math3d.V3(d.X, .9*d.Scale, d.Z), .81*d.Scale)

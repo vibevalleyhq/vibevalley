@@ -16,6 +16,8 @@ import (
 	_ "github.com/egoist/mygo/audio/mp3"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"vibevalley.dev/vibevalley/pkg/cache"
 )
 
 // StageSpec defines the canonical logical canvas (always 1080p-family logical coordinates)
@@ -115,8 +117,8 @@ type Project struct {
 	shaderCanvas     map[string]*ui.Canvas
 	fxCanvases       []*ui.Canvas
 	fxCanvasCursor   int
-	layerCanvases    map[string]cachedLayerCanvas
-	layerCanvasOrder []string
+	recentCurves     [8]curveStroke
+	layerCanvases    *cache.ByteWeightedLRU[layerCanvasKey, *ui.Canvas]
 	layerDefMu       sync.RWMutex
 	layerDefs        map[string][]DrawCmd
 	layerDefOrder    []string
@@ -133,6 +135,7 @@ type Project struct {
 	prefetchMu       sync.Mutex
 	prefetchRT       *moejs.Runtime
 	lastPrefetchAt   int64
+	prefetchIdle     bool
 	evalMu           sync.Mutex
 	frameCacheMu     sync.Mutex
 	reactiveCache    [32]reactiveFrameEntry
@@ -160,8 +163,8 @@ func (p *Project) Close() {
 	p.shaderCanvas = nil
 	p.fxCanvases = nil
 	p.fxCanvasCursor = 0
+	clear(p.recentCurves[:])
 	p.layerCanvases = nil
-	p.layerCanvasOrder = nil
 	p.hasBinaryCache = false
 	p.shaderMu.Unlock()
 	p.layerDefMu.Lock()

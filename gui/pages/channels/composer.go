@@ -18,7 +18,6 @@ import (
 )
 
 func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *channelComposerExtra) {
-	// Bottom Composer Area matching Composer.tsx (max-w-3xl, 2-row unified rounded-xl card on bg-page)
 	// Persistent TextAreaBase survives draft edits & background pg.bump(s) refreshes.
 	pg.extraMu.Lock()
 	composerPanelSig := getChannelUXLocked(ex).rightPanelOpenSig
@@ -38,8 +37,8 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 		Style(
 			style.Width(style.Percent(100)),
 			style.NoShrink(true),
-			style.PaddingTop(10),
-			style.PaddingBottom(14),
+			style.PaddingTop(8),
+			style.PaddingBottom(18),
 			style.PaddingX(func() float32 {
 				if composerPanelSig != nil && composerPanelSig.Get() {
 					return 6
@@ -48,8 +47,6 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 			}),
 			style.Align(style.Center),
 			style.Background(p.Page),
-			style.BorderWidth(1, 0, 0, 0),
-			style.BorderColor(p.Line),
 		).
 		Children(func() {
 			pg.RenderComposerAutocomplete(s, p)
@@ -70,15 +67,16 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 				Label("channel-composer-card").
 				Style(
 					style.Width(style.Percent(100)),
-					style.MaxWidth(768),
-					style.Radius(design.DefaultRadii.LG),
-					style.Background(p.Page),
+					style.MaxWidth(channelContentWidth),
+					style.Radius(13),
+					style.Background(p.Elevated),
+					style.Shadow(style.BoxShadow{Y: 2, Blur: 10, Color: p.Raise}),
 					style.BorderWidth(1),
 					style.BorderColor(func() style.Color {
 						if ex.composerFocusedSig != nil && ex.composerFocusedSig.Get() {
 							return p.Focus
 						}
-						return p.Line
+						return p.LineStrong
 					}),
 					style.Overflow(style.Clip),
 				).
@@ -209,7 +207,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 						pg.SendChannelMessage(s, tl.ActiveID, pg.ChannelDraft.Get(), tl.PendingNote)
 					}
 
-					myui.Box().Style(style.Width(style.Percent(100)), style.Padding(10, 12, 4, 12)).Children(func() {
+					myui.Box().Style(style.Width(style.Percent(100)), style.Padding(12, 14, 4, 14)).Children(func() {
 						inp := myui.TextAreaBase(pg.ChannelDraft)
 						inp.Lines(1, 6)
 						inp.Label("channel-composer-input")
@@ -328,7 +326,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 					})
 
 					// Row 2: Bottom 36px toolbar INSIDE the unified card (Composer.tsx:645-754)
-					myui.Row().Style(style.Height(36), style.Width(style.Percent(100)), style.Padding(0, 8, 6, 8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+					myui.Row().Style(style.Height(40), style.Width(style.Percent(100)), style.Padding(0, 10, 8, 10), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 						// Left: @ mention + / command
 						myui.Dynamic(func() {
 							pg.track(s)
@@ -446,10 +444,10 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 											design.Icon("stop", 12, p.OnAccent)
 										})
 								} else {
-									sendBg := p.Hover
-									sendFg := p.Muted
+									sendBg := p.Accent.Alpha(0.12)
+									sendFg := p.Accent
 									sendBorder := style.Transparent
-									sendOpacity := float32(0.5)
+									sendOpacity := float32(0.8)
 									if canSend {
 										sendBg = p.Accent
 										sendFg = p.OnAccent
@@ -466,7 +464,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 											style.NoShrink(true),
 											style.Align(style.Center),
 											style.Justify(style.Center),
-											style.Radius(design.DefaultRadii.MD),
+											style.Radius(9),
 											style.Background(sendBg),
 											style.BorderWidth(1),
 											style.BorderColor(sendBorder),
@@ -564,7 +562,7 @@ func (pg *Page) RenderComposerAutocomplete(s *shell.Shell, p design.Palette) {
 			Label("channel-composer-autocomplete").
 			Style(
 				style.Width(style.Percent(100)),
-				style.MaxWidth(768),
+				style.MaxWidth(channelContentWidth),
 				style.Padding(6),
 				style.Gap(2),
 				style.Radius(design.DefaultRadii.MD),
@@ -622,7 +620,7 @@ func RenderChannelPresenceStrip(p design.Palette, sessions []protocol.SessionVie
 	}
 	myui.Row().
 		Label("channel-presence-strip").
-		Style(style.Width(style.Percent(100)), style.MaxWidth(768), style.PaddingBottom(4), style.Gap(8), style.Align(style.Center)).
+		Style(style.Width(style.Percent(100)), style.MaxWidth(channelContentWidth), style.PaddingBottom(4), style.Gap(8), style.Align(style.Center)).
 		Children(func() {
 			for _, pr := range presences {
 				dot := p.Leaf
@@ -652,7 +650,7 @@ func (pg *Page) RenderChannelReplyingBanner(s *shell.Shell, p design.Palette) {
 		Label("channel-replying-banner").
 		Style(
 			style.Width(style.Percent(100)),
-			style.MaxWidth(768),
+			style.MaxWidth(channelContentWidth),
 			style.MinWidth(0),
 			style.MarginBottom(6),
 			style.Padding(5, 8, 5, 10),

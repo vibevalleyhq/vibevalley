@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"strings"
@@ -190,10 +191,11 @@ func (s *ChannelService) CreateThreadInTx(ctx context.Context, tx *db.Tx, thread
 	return wrapErr("channel.create_thread", err)
 }
 
-// ChannelWithReadRow combines a ChannelRow with a single participant's optional read_number cursor.
+// ChannelWithReadRow includes a participant's read cursor and the latest undeleted message preview.
 type ChannelWithReadRow struct {
 	ChannelRow
 	ReadNumber *int64
+	Last       *protocol.ChannelLast
 }
 
 func (s *ChannelService) AllChannels(ctx context.Context) ([]ChannelRow, error) {
@@ -260,10 +262,16 @@ func (s *ChannelService) AllChannelsWithReadCursor(ctx context.Context, particip
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, ChannelWithReadRow{
-			ChannelRow: ch,
-			ReadNumber: optInt64Ptr(r.ReadNumber),
-		})
+		row := ChannelWithReadRow{ChannelRow: ch, ReadNumber: optInt64Ptr(r.ReadNumber)}
+		if r.LastAt.Valid {
+			row.Last = &protocol.ChannelLast{
+				From: r.LastSenderID.String,
+				Name: cmp.Or(r.LastSenderName.String, r.LastSenderID.String),
+				Text: r.LastText,
+				At:   r.LastAt.Int64,
+			}
+		}
+		out = append(out, row)
 	}
 	return out, nil
 }

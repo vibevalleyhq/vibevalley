@@ -418,6 +418,16 @@ func (c *Service) Send(ctx context.Context, req protocol.SayRequest) (protocol.C
 		senderName = strings.TrimSpace(*req.FromName)
 	}
 	msgID := kitcore.PrefixedID("msg")
+	targets, apiErr := c.mentionTargets(ctx, text)
+	if apiErr != nil {
+		return protocol.ChatMessage{}, apiErr
+	}
+	// A human send advances that user's read cursor even without a mention.
+	// Internal workers can still post agent replies outside team RPCs.
+	if caller.IsTeam && (senderKind == protocol.ActorKindUser || len(targets) > 0) &&
+		(sender != caller.ParticipantString() || senderName != caller.DisplayName) {
+		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeForbidden, "cannot send as another user")
+	}
 	tx, err := c.beginTx(ctx)
 	if err != nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
@@ -458,6 +468,9 @@ func (c *Service) Send(ctx context.Context, req protocol.SayRequest) (protocol.C
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	if err := c.chRepo.TouchChannelInTx(ctx, tx, req.Id, num); err != nil {
+		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	if err := c.writeMentions(ctx, tx, msgID, targets); err != nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	if senderKind == protocol.ActorKindUser {
@@ -507,14 +520,32 @@ func (c *Service) MessageList(ctx context.Context, req protocol.ChannelMessageLi
 	return out, nil
 }
 
-// MessageUpdate edits a message's text in store.ChannelService.
-func (c *Service) MessageUpdate(ctx context.Context, req protocol.MessageEdit) (protocol.ChatMessage, *protocol.ApiError) {
-	row, err := c.chRepo.MessageByID(ctx, req.Id)
+func (c *Service) requireMessageAccess(ctx context.Context, id string) (*store.MsgRow, *protocol.ApiError) {
+	row, err := c.chRepo.MessageByID(ctx, id)
 	if err != nil {
-		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+		return nil, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	if row == nil {
-		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeNotFound, "message not found")
+		return nil, protocol.NewApiError(protocol.BizCodeNotFound, "message not found")
+	}
+	if _, apiErr := c.requireChannelAccess(ctx, row.ChannelID); apiErr != nil {
+		return nil, apiErr
+	}
+	return row, nil
+}
+
+// MessageUpdate edits a message's text in store.ChannelService.
+func (c *Service) MessageUpdate(ctx context.Context, req protocol.MessageEdit) (protocol.ChatMessage, *protocol.ApiError) {
+	row, apiErr := c.requireMessageAccess(ctx, req.Id)
+	if apiErr != nil {
+		return protocol.ChatMessage{}, apiErr
+	}
+	if caller := actor.From(ctx); caller.IsTeam && row.SenderID != caller.ParticipantString() {
+		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeForbidden, "cannot edit another sender's message")
+	}
+	targets, apiErr := c.mentionTargets(ctx, req.Text)
+	if apiErr != nil {
+		return protocol.ChatMessage{}, apiErr
 	}
 	tx, err := c.beginTx(ctx)
 	if err != nil {
@@ -525,9 +556,16 @@ func (c *Service) MessageUpdate(ctx context.Context, req protocol.MessageEdit) (
 	if err := c.chRepo.EditMessageInTx(ctx, tx, req.Id, req.Text, c.nowMS(), rev); err != nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
+	if err := c.chRepo.DeleteMentionsForMessageInTx(ctx, tx, req.Id); err != nil {
+		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	if err := c.writeMentions(ctx, tx, req.Id, targets); err != nil {
+		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
 	if _, err := tx.Commit(); err != nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
+	c.notifySlices(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox)
 	updated, _ := c.chRepo.MessageByID(ctx, req.Id)
 	if updated == nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeNotFound, "message not found")
@@ -537,12 +575,9 @@ func (c *Service) MessageUpdate(ctx context.Context, req protocol.MessageEdit) (
 
 // MessageDelete soft-deletes a message preserving its sequence number.
 func (c *Service) MessageDelete(ctx context.Context, id string) *protocol.ApiError {
-	row, err := c.chRepo.MessageByID(ctx, id)
-	if err != nil {
-		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	if row == nil {
-		return protocol.NewApiError(protocol.BizCodeNotFound, "message not found")
+	row, apiErr := c.requireMessageAccess(ctx, id)
+	if apiErr != nil {
+		return apiErr
 	}
 	tx, err := c.beginTx(ctx)
 	if err != nil {
@@ -557,17 +592,15 @@ func (c *Service) MessageDelete(ctx context.Context, id string) *protocol.ApiErr
 	if err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
+	c.notifySlices(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox)
 	return nil
 }
 
 // MessagePreviewDelete returns a dry-run preview for deleting a message.
 func (c *Service) MessagePreviewDelete(ctx context.Context, id string) (protocol.Preview, *protocol.ApiError) {
-	row, err := c.chRepo.MessageByID(ctx, id)
-	if err != nil {
-		return protocol.Preview{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	if row == nil {
-		return protocol.Preview{}, protocol.NewApiError(protocol.BizCodeNotFound, "message not found")
+	row, apiErr := c.requireMessageAccess(ctx, id)
+	if apiErr != nil {
+		return protocol.Preview{}, apiErr
 	}
 	return protocol.Preview{Does: []string{fmt.Sprintf("Clear message #%d in %s", row.Number, row.ChannelID)}}, nil
 }
@@ -624,7 +657,7 @@ func (c *Service) Delete(ctx context.Context, id string) *protocol.ApiError {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	_, _ = tx.Commit()
-	c.notifySlices(ctx, protocol.SliceMaskCollab)
+	c.notifySlices(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox)
 	return nil
 }
 

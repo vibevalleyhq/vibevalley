@@ -2,7 +2,6 @@ package motion
 
 import (
 	"context"
-	"encoding/json"
 	"image"
 	"os"
 	"path/filepath"
@@ -12,7 +11,6 @@ import (
 	"time"
 
 	"github.com/MoeForge/moejs"
-	"github.com/MoeForge/moejs/engine"
 	"github.com/egoist/mygo/plugins/render"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -49,12 +47,9 @@ func TestProfileHeavyPlaybackBottlenecks(t *testing.T) {
 
 	type row struct {
 		name         string
-		fps          float64
 		totMS        float64
 		jsMS         float64
-		jsonOutMS    float64
-		jsonKB       float64
-		unmMS        float64
+		decodeMS     float64
 		paintMS      float64
 		gpuTotalMS   float64
 		gpuFPS       float64
@@ -90,8 +85,8 @@ func TestProfileHeavyPlaybackBottlenecks(t *testing.T) {
 			}
 		}
 
-		var jsDur, appendDur, unmarshalDur, paintRecDur, measuredWall time.Duration
-		var totalJSONBytes int64
+		var jsDur, decodeDur, paintRecDur, measuredWall time.Duration
+		var frameErr error
 		var maxFrame time.Duration
 		var maxTS float64
 		var segStart time.Time
@@ -135,39 +130,28 @@ func TestProfileHeavyPlaybackBottlenecks(t *testing.T) {
 					}
 					fStart := time.Now()
 
-					var jsonBytes []byte
-					_ = proj.reactiveRT.RunContext(context.Background(), func(rt *moejs.Runtime) error {
-						globalObj := engine.ObjectValue(rt.Realm().Global)
-						evalFn, _ := rt.Get(globalObj, "__vvEvalFrame")
-						argT, _ := rt.FromGo(ts)
-						argOut, _ := rt.FromGo(false)
-
+					var fr *ReactiveFrame
+					err := proj.reactiveRT.RunContext(context.Background(), func(rt *moejs.Runtime) error {
 						t0 := time.Now()
-						res, cErr := rt.CallFunction(evalFn, engine.Undefined(), argT, argOut)
+						res, err := callReactiveFrame(rt, ts, false)
 						jsDur += time.Since(t0)
-						if cErr != nil {
-							return cErr
+						if err != nil {
+							return err
 						}
 						t1 := time.Now()
-						out, aErr := rt.AppendJSON(nil, res)
-						appendDur += time.Since(t1)
-						jsonBytes = out
-						return aErr
+						fr, err = decodeReactiveFrame(rt, res)
+						decodeDur += time.Since(t1)
+						return err
 					})
-					totalJSONBytes += int64(len(jsonBytes))
+					if err != nil {
+						frameErr = err
+						return
+					}
 
 					t2 := time.Now()
-					var fr ReactiveFrame
-					_ = json.Unmarshal(jsonBytes, &fr)
-					for k := range fr.Layers {
-						applyReactiveNodeDefaults(fr.Layers[k].Root)
-					}
-					proj.captureFrameLayerDefs(&fr)
-					unmarshalDur += time.Since(t2)
-
-					t3 := time.Now()
-					proj.paintReactiveFrame(p, r, &fr, ts)
-					paintRecDur += time.Since(t3)
+					proj.captureFrameLayerDefs(fr)
+					proj.paintReactiveFrame(p, r, fr, ts)
+					paintRecDur += time.Since(t2)
 
 					fCost := time.Since(fStart)
 					if fCost > maxFrame {
@@ -188,31 +172,31 @@ func TestProfileHeavyPlaybackBottlenecks(t *testing.T) {
 			t.Fatalf("[%s] render.Frames err: %v", name, rErr)
 		}
 
+		proj.Close()
+		if frameErr != nil {
+			t.Logf("[%s] frame evaluation failed: %v", name, frameErr)
+			continue
+		}
 		avgJS := float64((jsDur / measuredFrames).Microseconds()) / 1000.0
-		avgApp := float64((appendDur / measuredFrames).Microseconds()) / 1000.0
-		avgUnm := float64((unmarshalDur / measuredFrames).Microseconds()) / 1000.0
+		avgDecode := float64((decodeDur / measuredFrames).Microseconds()) / 1000.0
 		avgPnt := float64((paintRecDur / measuredFrames).Microseconds()) / 1000.0
-		tot := avgJS + avgApp + avgUnm + avgPnt
-		fps := 1000.0 / max(0.005, tot)
+		tot := avgJS + avgDecode + avgPnt
 		// Subtract ~0.8ms funcSink BGRA->RGBA CPU export readback that live Metal swapchain skips.
 		gpuTot := max(tot, float64((measuredWall/measuredFrames).Microseconds())/1000.0-0.8)
 		gpuFPS := 1000.0 / max(0.005, gpuTot)
 
 		rows = append(rows, row{
-			name: name, fps: fps, totMS: tot, jsMS: avgJS, jsonOutMS: avgApp,
-			jsonKB: float64(totalJSONBytes) / float64(measuredFrames) / 1024.0,
-			unmMS: avgUnm, paintMS: avgPnt,
+			name: name, totMS: tot, jsMS: avgJS, decodeMS: avgDecode, paintMS: avgPnt,
 			gpuTotalMS: gpuTot, gpuFPS: gpuFPS,
 			maxFrameMS: float64(maxFrame.Microseconds()) / 1000.0, maxFrameTSec: maxTS,
 		})
-		proj.Close()
 	}
 
 	sort.Slice(rows, func(i, j int) bool { return rows[i].gpuTotalMS > rows[j].gpuTotalMS })
 	for _, r := range rows {
 		if r.gpuFPS < 250 || filter != "" {
-			t.Logf("%-28s | GPU=%6.2fms (%6.1f FPS) | CPU=%5.2fms | max=%6.2fms@%.1fs | JS=%5.2fms | JSON=%4.2fms(%5.1fKB) | Unm=%4.2fms | Rec=%5.2fms",
-				r.name, r.gpuTotalMS, r.gpuFPS, r.totMS, r.maxFrameMS, r.maxFrameTSec, r.jsMS, r.jsonOutMS, r.jsonKB, r.unmMS, r.paintMS)
+			t.Logf("%-28s | Est. frame=%6.2fms (%6.1f FPS) | CPU=%5.2fms | max=%6.2fms@%.1fs | JS=%5.2fms | Decode=%4.2fms | Rec=%5.2fms",
+				r.name, r.gpuTotalMS, r.gpuFPS, r.totMS, r.maxFrameMS, r.maxFrameTSec, r.jsMS, r.decodeMS, r.paintMS)
 		}
 	}
 	t.Logf("Profiled %d projects total.", len(rows))

@@ -165,6 +165,13 @@ func (pg *Page) switchSelectedChannel(s *shell.Shell, nextID string) {
 	ex.threadRootMsg = nil
 	ex.confirmDeleteMsgID = ""
 	ex.confirmDeleteCronID = ""
+	ex.rightPanel = ChannelPanelNone
+	getChannelUXLocked(ex).rightPanelOpenSig.Set(false)
+	ex.searchQuery.Set("")
+	ex.searchResults = nil
+	ex.pinnedMessages = nil
+	ex.statusNotice = ""
+	ex.activeMsgID = ""
 	ex.emojiPickerMsgID = ""
 	if ex.emojiPickerSig != nil {
 		ex.emojiPickerSig.Set(false)
@@ -537,6 +544,9 @@ func (pg *Page) OpenChannelPanel(s *shell.Shell, kind ChannelPanelKind, threadRo
 	ux := getChannelUXLocked(ex)
 	openNow := ex.rightPanel != ChannelPanelNone
 	pg.extraMu.Unlock()
+	if openNow {
+		pg.SetTab("chat")
+	}
 	if ux.rightPanelOpenSig != nil {
 		ux.rightPanelOpenSig.Set(openNow)
 	}

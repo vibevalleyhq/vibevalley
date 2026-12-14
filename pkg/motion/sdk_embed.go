@@ -39,8 +39,11 @@ var sdkKitTS string
 //go:embed sdk/kit_composer.ts
 var sdkKitComposerTS string
 
+//go:embed sdk/kit_ruby.ts
+var sdkKitRubyTS string
+
 func sdkKitSource() string {
-	return sdkKitTS + "\n" + sdkKitComposerTS
+	return sdkKitTS + "\n" + sdkKitComposerTS + "\n" + sdkKitRubyTS
 }
 
 var (
@@ -146,6 +149,21 @@ const envDTSContent = `declare module "vv:motion" {
 }
 
 declare module "vv:motion/kit" {
+  type RubyValue = number | (() => number);
+  export interface RubyProps {
+    size?: number;
+    sides?: number;
+    color?: string | (() => string);
+    speed?: number;
+    angle?: RubyValue;
+    tilt?: RubyValue;
+    rotate?: RubyValue;
+    x?: RubyValue;
+    y?: RubyValue;
+    scale?: RubyValue;
+    opacity?: RubyValue;
+  }
+  export function Ruby(props?: RubyProps): any;
   export function story(cfg: any): any;
   export function Subtitles(props: any): any;
   export function CodeView(props: any): any;

@@ -171,13 +171,13 @@ func (pg *Page) renderChannelResidentAgentChip(
 		Label("channel-bind-agent-trigger").
 		Style(
 			style.Direction(style.Horizontal),
-			style.Height(26),
+			style.Height(28),
 			style.PaddingX(8),
 			style.Gap(5),
 			style.NoShrink(true),
 			style.Align(style.Center),
 			style.Radius(design.DefaultRadii.MD),
-			style.Background(p.Side),
+			style.Background(p.Page),
 			style.BorderWidth(1),
 			style.BorderColor(p.Line),
 			style.Hover(style.Background(p.Hover)),
@@ -194,8 +194,8 @@ func (pg *Page) renderChannelResidentAgentChip(
 				return
 			}
 			label := pg.resolveBoundAgentDisplay(ex, boundID)
-			design.AgentAvatar(label, "orchestrator", 15, p)
-			design.Text(label, design.RoleCaption, p, style.TextColor(p.Ink), style.FontWeight(design.FontWeightMedium), style.SingleLine(true))
+			design.AgentAvatar(label, "orchestrator", 18, p)
+			design.Ellipsis(label, design.RoleMuted, p, style.TextColor(p.Ink), style.MaxWidth(112), style.FontWeight(design.FontWeightMedium))
 			if isWorking {
 				myui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(p.Leaf), style.NoShrink(true))
 			}
@@ -259,7 +259,7 @@ func (pg *Page) renderChannelResidentBindingMenu(
 					bg = p.Selected
 				}
 				myui.ButtonBase().
-					Label("channel-bind-agent-" + cur.Id).
+					Label("channel-bind-agent-"+cur.Id).
 					Style(
 						style.Direction(style.Horizontal),
 						style.Width(style.Percent(100)),
@@ -321,7 +321,7 @@ func (pg *Page) renderChannelResidentBindingMenu(
 							rBg = p.Selected
 						}
 						myui.ButtonBase().
-							Label("channel-bind-repo-" + rName).
+							Label("channel-bind-repo-"+rName).
 							Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Height(26), style.PaddingX(8), style.Gap(6), style.Align(style.Center), style.Radius(design.DefaultRadii.SM), style.Background(rBg), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
 							OnClick(func() {
 								rc := rName

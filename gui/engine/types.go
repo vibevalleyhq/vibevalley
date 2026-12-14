@@ -29,6 +29,8 @@ const (
 	CameraOverview CameraPreset = "overview"
 	CameraVillage  CameraPreset = "village"
 	CameraTown     CameraPreset = "town"
+	CameraTea      CameraPreset = "tea"
+	CameraHarbor   CameraPreset = "harbor"
 )
 
 // Frame the subject in world coordinates so picking and framing stay
@@ -39,6 +41,10 @@ func (c CameraPreset) framing() (math3d.Vec3, float32) {
 		return math3d.V3(4.35, .75, 6.9), 1.77
 	case CameraTown:
 		return math3d.V3(11.1, .92, 6.4), 1.93
+	case CameraTea:
+		return math3d.V3(-2.3, .7, 9.8), 1.8
+	case CameraHarbor:
+		return math3d.V3(10.5, 1, -2.2), 1.8
 	default:
 		return math3d.V3(8, 0, 8), 1.08
 	}

@@ -4,75 +4,108 @@ import (
 	"context"
 	"fmt"
 	"runtime"
-	"sync/atomic"
 	"time"
 
 	"github.com/MoeForge/moejs"
 	"vibevalley.dev/vibevalley/pkg/core"
 )
 
-// PrefetchFrame asynchronously pre-warms upcoming timeline image/SVG assets on an isolated
-// background moejs runtime without contending on p.evalMu or mutating stateful Metal GPU targets.
+// PrefetchFrame warms upcoming images and video streams on an isolated runtime.
+// The preview thread skips a tick if the primary runtime is evaluating a frame.
 func (p *Project) PrefetchFrame(tSecs float64) {
-	if p == nil || p.closed.Load() || tSecs < 0 || !p.canParallelizeExport() {
+	if p == nil || p.closed.Load() || tSecs < 0 || !p.prefetchBusy.CompareAndSwap(0, 1) {
 		return
 	}
-	nowNano := time.Now().UnixNano()
-	if nowNano-atomicLoadInt64(&p.lastPrefetchAt) < int64(45*time.Millisecond) {
+	// The busy flag owns the schedule until the background pass completes.
+	linked := p.schedulePrefetch(time.Now().UnixNano())
+	if linked == nil {
+		p.prefetchBusy.Store(0)
 		return
 	}
-	if !p.prefetchBusy.CompareAndSwap(0, 1) {
-		return
-	}
-	atomicStoreInt64(&p.lastPrefetchAt, nowNano)
 	tg := core.NewTaskGroup(context.Background())
 	tg.Go("motion-prefetch-frame", func(ctx context.Context) {
 		defer p.prefetchBusy.Store(0)
-		if p.closed.Load() || !p.canParallelizeExport() {
-			return
-		}
 		p.prefetchMu.Lock()
 		defer p.prefetchMu.Unlock()
 		if p.closed.Load() {
 			return
 		}
 		if p.prefetchRT == nil {
-			rt, err := p.spawnEvalWorker(ctx)
+			rt, err := p.spawnEvalWorker(ctx, linked)
 			if err != nil {
 				return
 			}
 			p.prefetchRT = rt
 		}
-		dur := p.Stage.Duration
-		offsets := [3]float64{0.02, 0.25, 0.65}
-		for _, off := range offsets {
+		times, count := prefetchTimes(tSecs, p.Stage.Duration, p.prefetchIdle)
+		success := true
+		for i, target := range times[:count] {
 			if p.closed.Load() {
 				return
 			}
-			targetT := tSecs + off
-			if dur > 0 && targetT > dur {
-				targetT = dur
-			}
-			fr, err := evalReactiveFrameOnRuntime(ctx, p.prefetchRT, targetT, false)
+			fr, err := evalReactiveFrameOnRuntime(ctx, p.prefetchRT, target, false)
 			if err != nil || fr == nil {
+				success = false
 				continue
 			}
-			p.captureFrameLayerDefs(fr)
-			if off >= 0.20 && off <= 0.35 {
-				p.prewarmFrameAssetsWithLead(fr, targetT-tSecs)
-			} else {
-				p.prewarmFrameAssetsWithLead(fr, -1)
+			// Layer keys belong to this VM. Walk inline children for assets without
+			// storing unused definitions in the primary renderer's bounded cache.
+			lead := -1.0
+			if i == 0 {
+				lead = max(0.0, target-tSecs)
 			}
+			p.prewarmFrameAssetsWithLead(fr, lead)
 		}
+		p.prefetchIdle = success && !p.hasPrefetchMedia()
 	})
 }
 
-func atomicLoadInt64(addr *int64) int64 {
-	return atomic.LoadInt64(addr)
+func (p *Project) hasPrefetchMedia() bool {
+	p.assetMu.Lock()
+	defer p.assetMu.Unlock()
+	// Both caches are created lazily on the first media request, even on a miss.
+	return p.bitmaps != nil || p.videoCache != nil
 }
 
-func atomicStoreInt64(addr *int64, val int64) {
-	atomic.StoreInt64(addr, val)
+func (p *Project) schedulePrefetch(nowNano int64) *moejs.Module {
+	elapsed := time.Duration(nowNano - p.lastPrefetchAt)
+	if elapsed < 45*time.Millisecond {
+		return nil
+	}
+	// Keep probing procedural scenes for dynamically introduced media. A first
+	// request on the primary renderer also restores full lookahead immediately.
+	if p.prefetchIdle && p.hasPrefetchMedia() {
+		p.prefetchIdle = false
+	}
+	if p.prefetchIdle && elapsed < 150*time.Millisecond {
+		return nil
+	}
+	if !p.evalMu.TryLock() {
+		return nil
+	}
+	defer p.evalMu.Unlock()
+	linked := p.parallelModuleLocked()
+	if linked != nil {
+		p.lastPrefetchAt = nowNano
+	}
+	return linked
+}
+
+// The first target also warms video. Keep it when offsets collapse at the end.
+func prefetchTimes(t, duration float64, idle bool) ([3]float64, int) {
+	times := [3]float64{t + 0.25, t + 0.02, t + 0.65}
+	if duration > 0 {
+		for i := range times {
+			times[i] = min(times[i], duration)
+		}
+	}
+	if idle || times[0] == times[1] {
+		return times, 1
+	}
+	if times[0] == times[2] {
+		return times, 2
+	}
+	return times, len(times)
 }
 
 func (p *Project) prewarmFrameAssets(frame *ReactiveFrame) {
@@ -121,19 +154,34 @@ func (p *Project) prewarmCmdAssets(cmds []DrawCmd, leadSecs float64) {
 	}
 }
 
-func (p *Project) canParallelizeExport() bool {
-	if p == nil || p.linkedMod == nil {
-		return false
+// Hold evalMu while checking the primary VM's lazy GPU host and taking a
+// snapshot of the linked module. Close clears the module under the same lock.
+func (p *Project) parallelModuleLocked() *moejs.Module {
+	if p.closed.Load() || p.linkedMod == nil {
+		return nil
 	}
-	// Projects that bind stateful GPU pass targets inside JS (__vvGPU*) run on the primary VM
-	// so gpuTargetId textures stay 1:1 synchronized with Paint.
 	p.assetMu.Lock()
-	hasLiveGPU := p.gpuBox != nil && p.gpuBox.host != nil
-	p.assetMu.Unlock()
-	return !hasLiveGPU
+	defer p.assetMu.Unlock()
+	if p.gpuBox != nil && p.gpuBox.host != nil {
+		return nil
+	}
+	return p.linkedMod
 }
 
-func (p *Project) spawnEvalWorker(ctx context.Context) (*moejs.Runtime, error) {
+func (p *Project) parallelModule() *moejs.Module {
+	if p == nil {
+		return nil
+	}
+	p.evalMu.Lock()
+	defer p.evalMu.Unlock()
+	return p.parallelModuleLocked()
+}
+
+func (p *Project) canParallelizeExport() bool {
+	return p.parallelModule() != nil
+}
+
+func (p *Project) spawnEvalWorker(ctx context.Context, linked *moejs.Module) (*moejs.Runtime, error) {
 	rt := moejs.NewRuntime(moejs.Options{
 		MemoryLimit:        defaultRuntimeMemLim,
 		DisableDynamicCode: true,
@@ -141,7 +189,7 @@ func (p *Project) spawnEvalWorker(ctx context.Context) (*moejs.Runtime, error) {
 	})
 	installReactiveHostGlobals(rt, p.Dir, nil)
 	err := rt.RunContext(ctx, func(rt *moejs.Runtime) error {
-		return rt.Load(p.linkedMod)
+		return rt.Load(linked)
 	})
 	if err != nil {
 		return nil, err
@@ -160,7 +208,11 @@ func (p *Project) startParallelExportPipeline(parentCtx context.Context, startSe
 		return nil
 	}
 	// Warm frame 0 on primary runtime first to confirm no lazy GPU pass target was allocated.
-	if _, err := p.evalReactiveFrame(startSecs, false); err != nil || !p.canParallelizeExport() {
+	if _, err := p.evalReactiveFrame(startSecs, false); err != nil {
+		return nil
+	}
+	linked := p.parallelModule()
+	if linked == nil {
 		return nil
 	}
 
@@ -169,7 +221,7 @@ func (p *Project) startParallelExportPipeline(parentCtx context.Context, startSe
 
 	runtimes := make([]*moejs.Runtime, 0, workers)
 	for range workers {
-		rt, err := p.spawnEvalWorker(tg.Context())
+		rt, err := p.spawnEvalWorker(tg.Context(), linked)
 		if err != nil {
 			tg.Shutdown(50 * time.Millisecond)
 			return nil

@@ -13,10 +13,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const (
-	defaultCompileTimeout = 15 * time.Second
-	defaultRuntimeMemLim  = 256 << 20 // 256 MiB
-)
+const defaultRuntimeMemLim = 256 << 20 // 256 MiB
 
 // FindEntryFile locates project.tsx or project.ts inside dir.
 func FindEntryFile(dir string) string {
