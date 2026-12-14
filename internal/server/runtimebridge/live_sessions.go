@@ -13,7 +13,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
 	agentruntime "vibevalley.dev/vibevalley/pkg/agent/runtime"
-	"vibevalley.dev/vibevalley/pkg/oar"
+
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
@@ -147,7 +147,7 @@ func applyBinPathOverride(runtimeID string, binPath string) {
 		return
 	}
 	if spec, ok := oarcore.LookupRuntimeSpec(runtimeID); ok && spec.Binary != "" {
-		oar.SetBinary(spec.Binary, strings.TrimSpace(binPath))
+		oarcore.SetBinary(spec.Binary, strings.TrimSpace(binPath))
 	}
 }
 

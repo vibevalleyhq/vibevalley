@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode"
 
+	"vibevalley.dev/vibevalley/pkg/oar/core"
 	"vibevalley.dev/vibevalley/pkg/oar/mcp"
 )
 
@@ -261,13 +262,13 @@ func detectHostInstalled(host McpHostId, homeDir string, probeSystem bool) bool 
 		return true
 	}
 	if sp.systemBinary != "" {
-		if _, ok := FindBinary(sp.systemBinary); ok {
+		if _, ok := core.FindBinary(sp.systemBinary); ok {
 			return true
 		}
 	}
 	if sp.runtimeID != "" {
-		if rtSpec, ok := LookupRuntimeSpec(sp.runtimeID); ok && rtSpec.HasBinary {
-			if _, ok := FindBinary(rtSpec.Binary); ok {
+		if rtSpec, ok := core.LookupRuntimeSpec(sp.runtimeID); ok && rtSpec.HasBinary {
+			if _, ok := core.FindBinary(rtSpec.Binary); ok {
 				return true
 			}
 		}
@@ -674,4 +675,3 @@ func RenderMcpSnippet(host McpHostId, cfg *mcp.McpServerConfig) string {
 	b, _ := json.MarshalIndent(root, "", "  ")
 	return string(b)
 }
-

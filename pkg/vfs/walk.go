@@ -162,16 +162,7 @@ func Walk(root string, opts WalkOptions, fn func(WalkEntry) bool) error {
 						if name == ".git" {
 							continue
 						}
-						ft := de.Type()
-						var kind EntryKind
-						switch {
-						case ft.IsDir():
-							kind = EntryDir
-						case ft&os.ModeSymlink != 0:
-							kind = EntrySymlink
-						default:
-							kind = EntryFile
-						}
+						kind := entryKindOf(de.Type())
 						isDir := kind == EntryDir
 						if isDir {
 							if _, excluded := excludeSet[name]; excluded {
@@ -264,6 +255,19 @@ func Walk(root string, opts WalkOptions, fn func(WalkEntry) bool) error {
 	return nil
 }
 
+const sniffBytes = 8192
+
+func entryKindOf(ft os.FileMode) EntryKind {
+	switch {
+	case ft.IsDir():
+		return EntryDir
+	case ft&os.ModeSymlink != 0:
+		return EntrySymlink
+	default:
+		return EntryFile
+	}
+}
+
 func isBinaryFile(path string) bool {
 	f, err := os.Open(path)
 	if err != nil {
@@ -311,16 +315,7 @@ func ListDir(root, dir string, showIgnored bool) ([]Entry, error) {
 		if name == ".git" {
 			continue
 		}
-		ft := de.Type()
-		var kind EntryKind
-		switch {
-		case ft.IsDir():
-			kind = EntryDir
-		case ft&os.ModeSymlink != 0:
-			kind = EntrySymlink
-		default:
-			kind = EntryFile
-		}
+		kind := entryKindOf(de.Type())
 
 		relChild := name
 		if relTarget != "" {

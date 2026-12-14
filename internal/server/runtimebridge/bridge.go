@@ -394,9 +394,9 @@ func (b *Bridge) RunDurableSessionTurn(ctx context.Context, sessionID, runtimeID
 		sessionID = durable.NewPrefixedID("sess")
 	}
 
-	opts := oar.SessionOptions{
+	opts := oarcore.SessionOptions{
 		Cwd:            cwd,
-		PermissionMode: oar.PermissionBypass,
+		PermissionMode: oarcore.PermissionBypass,
 	}
 	sess, err := rt.Open(ctx, opts)
 	if err != nil {
@@ -409,7 +409,7 @@ func (b *Bridge) RunDurableSessionTurn(ctx context.Context, sessionID, runtimeID
 	}()
 
 	rx := sess.Events()
-	if err := sess.Prompt(ctx, []oar.ContentBlock{oar.TextBlock(prompt)}); err != nil {
+	if err := sess.Prompt(ctx, []oarcore.ContentBlock{oarcore.TextBlock(prompt)}); err != nil {
 		return "", fmt.Errorf("runtimebridge: start turn (%s): %w", rtID, err)
 	}
 

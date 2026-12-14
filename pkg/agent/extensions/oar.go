@@ -20,17 +20,14 @@ import (
 	"vibevalley.dev/vibevalley/pkg/agent/durable"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/pkg/oar"
+	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
 const (
-	// OarTaskKind is the durable task kind for delegated OAR runs.
-	OarTaskKind = "pi.oar.run"
-	// OarPhaseOpen is the first phase of an OAR durable task (session open & persist).
+	OarTaskKind  = "pi.oar.run"
 	OarPhaseOpen = "open"
-	// OarPhaseRun is the second phase of an OAR durable task (prompt, stream, account, finish).
-	OarPhaseRun = "run"
-
-	oarDepthEnv = "VIBEVALLEY_OAR_DEPTH"
+	OarPhaseRun  = "run"
+	oarDepthEnv  = "VIBEVALLEY_OAR_DEPTH"
 )
 
 // OarPolicy controls runtime allowlists, concurrency, recursion depth, default mode, and allowed workdirs.
@@ -39,7 +36,7 @@ type OarPolicy struct {
 	AllowedRuntimes       []string
 	MaxConcurrent         int
 	MaxDepth              uint32
-	DefaultPermissionMode oar.PermissionMode
+	DefaultPermissionMode oarcore.PermissionMode
 	AllowedWorkdirs       []string
 }
 
@@ -49,7 +46,7 @@ func DefaultOarPolicy() OarPolicy {
 		AllowedRuntimes:       nil,
 		MaxConcurrent:         2,
 		MaxDepth:              1,
-		DefaultPermissionMode: oar.PermissionPlan,
+		DefaultPermissionMode: oarcore.PermissionPlan,
 		AllowedWorkdirs:       nil,
 	}
 }
@@ -62,8 +59,8 @@ type ActiveOarSession struct {
 	VendorSessionID string
 	Cwd             string
 	CanonicalCwd    string
-	PermissionMode  oar.PermissionMode
-	Session         oar.Session
+	PermissionMode  oarcore.PermissionMode
+	Session         oarcore.Session
 }
 
 type activeOarRecord struct {
@@ -146,7 +143,7 @@ func NewOarExtension(registry *oar.Registry, policy OarPolicy) *OarExtension {
 		registry = oar.NewRegistry()
 	}
 	if policy.DefaultPermissionMode == "" {
-		policy.DefaultPermissionMode = oar.PermissionPlan
+		policy.DefaultPermissionMode = oarcore.PermissionPlan
 	}
 	return &OarExtension{
 		inner: &oarInner{
@@ -194,10 +191,10 @@ type OarListArgs struct{}
 
 // OarRuntimeSummary describes one allowed OAR runtime in `oar_list`.
 type OarRuntimeSummary struct {
-	ID           string           `json:"id"`
-	DisplayName  string           `json:"displayName"`
-	Installation oar.Installation `json:"installation"`
-	Capabilities oar.Capabilities `json:"capabilities"`
+	ID           string               `json:"id"`
+	DisplayName  string               `json:"displayName"`
+	Installation oarcore.Installation `json:"installation"`
+	Capabilities oarcore.Capabilities `json:"capabilities"`
 }
 
 // OarActiveSummary describes one active child OAR session in `oar_list`.
@@ -378,7 +375,7 @@ func (s *OarSteer) ExecuteTyped(ctx context.Context, args OarSteerArgs, _ *core.
 	if !ok {
 		return core.TypedToolOutput[OarSteerDetails]{}, core.NewToolNotFoundError(fmt.Sprintf("no active OAR session matching `%s`", args.Target))
 	}
-	if err := active.Session.Steer(ctx, []oar.ContentBlock{oar.TextBlock(args.Message)}); err != nil {
+	if err := active.Session.Steer(ctx, []oarcore.ContentBlock{oarcore.TextBlock(args.Message)}); err != nil {
 		return core.TypedToolOutput[OarSteerDetails]{}, core.WrapToolError(core.ToolErrOAR, "oar steer", err)
 	}
 	details := OarSteerDetails{
@@ -448,19 +445,19 @@ func (s *OarStop) ExecuteTyped(ctx context.Context, args OarStopArgs, tctx *core
 }
 
 type oarRunCheckpoint struct {
-	ParentToolTaskID string             `json:"parentToolTaskId"`
-	ParentConvID     string             `json:"parentConvId"`
-	CallID           string             `json:"callId"`
-	Runtime          string             `json:"runtime"`
-	Cwd              string             `json:"cwd"`
-	CanonicalCwd     string             `json:"canonicalCwd"`
-	Prompt           string             `json:"prompt"`
-	Model            *string            `json:"model,omitempty"`
-	Effort           *string            `json:"effort,omitempty"`
-	PermissionMode   oar.PermissionMode `json:"permissionMode"`
-	Resume           *string            `json:"resume,omitempty"`
-	Label            *string            `json:"label,omitempty"`
-	Depth            uint32             `json:"depth"`
+	ParentToolTaskID string                 `json:"parentToolTaskId"`
+	ParentConvID     string                 `json:"parentConvId"`
+	CallID           string                 `json:"callId"`
+	Runtime          string                 `json:"runtime"`
+	Cwd              string                 `json:"cwd"`
+	CanonicalCwd     string                 `json:"canonicalCwd"`
+	Prompt           string                 `json:"prompt"`
+	Model            *string                `json:"model,omitempty"`
+	Effort           *string                `json:"effort,omitempty"`
+	PermissionMode   oarcore.PermissionMode `json:"permissionMode"`
+	Resume           *string                `json:"resume,omitempty"`
+	Label            *string                `json:"label,omitempty"`
+	Depth            uint32                 `json:"depth"`
 }
 
 func (o *OarExtension) Tools() []core.Tool {
@@ -670,9 +667,9 @@ func (o *OarExtension) validateAndBuildCheckpoint(
 		o.inner.mu.Unlock()
 		return nil, fmt.Errorf("max concurrent OAR sessions (%d) reached", maxC)
 	}
-	if permMode != oar.PermissionPlan {
+	if permMode != oarcore.PermissionPlan {
 		for _, rec := range o.inner.active {
-			if rec.entry.CanonicalCwd == canonicalCwd && rec.entry.PermissionMode != oar.PermissionPlan {
+			if rec.entry.CanonicalCwd == canonicalCwd && rec.entry.PermissionMode != oarcore.PermissionPlan {
 				o.inner.mu.Unlock()
 				return nil, fmt.Errorf("concurrent mutating OAR session already active on `%s`", canonicalCwd)
 			}
@@ -722,9 +719,9 @@ func (o *OarExtension) phaseOpen(ctx context.Context, tc *durable.TaskContext, e
 		o.inner.mu.Unlock()
 		return durable.Transition{}, durable.NewError(durable.ErrInvalid, fmt.Sprintf("max concurrent OAR sessions (%d) reached", maxC))
 	}
-	if cp.PermissionMode != oar.PermissionPlan {
+	if cp.PermissionMode != oarcore.PermissionPlan {
 		for _, rec := range o.inner.active {
-			if rec.entry.CanonicalCwd == cp.CanonicalCwd && rec.entry.PermissionMode != oar.PermissionPlan {
+			if rec.entry.CanonicalCwd == cp.CanonicalCwd && rec.entry.PermissionMode != oarcore.PermissionPlan {
 				o.inner.mu.Unlock()
 				return durable.Transition{}, durable.NewError(durable.ErrInvalid, fmt.Sprintf("concurrent mutating OAR session already active on `%s`", cp.CanonicalCwd))
 			}
@@ -819,13 +816,13 @@ type oarInterruptedResult struct {
 }
 
 type oarCompletedResult struct {
-	Interrupted     bool           `json:"interrupted"`
-	RuntimeID       string         `json:"runtimeId"`
-	VendorSessionID string         `json:"vendorSessionId"`
-	StopReason      oar.StopReason `json:"stopReason"`
-	Output          string         `json:"output"`
-	Usage           oar.Usage      `json:"usage"`
-	Error           *string        `json:"error"`
+	Interrupted     bool               `json:"interrupted"`
+	RuntimeID       string             `json:"runtimeId"`
+	VendorSessionID string             `json:"vendorSessionId"`
+	StopReason      oarcore.StopReason `json:"stopReason"`
+	Output          string             `json:"output"`
+	Usage           oarcore.Usage      `json:"usage"`
+	Error           *string            `json:"error"`
 }
 
 func (o *OarExtension) completeInterruptedRun(
@@ -884,7 +881,7 @@ func (o *OarExtension) acquireOrReopenSession(
 	engine *core.Engine,
 	cp *oarRunCheckpoint,
 	doc *core.OarSessionState,
-) (oar.Session, error) {
+) (oarcore.Session, error) {
 	o.inner.mu.Lock()
 	if rec, ok := o.inner.active[tc.Task.ID]; ok {
 		sess := rec.entry.Session
@@ -937,7 +934,7 @@ func (o *OarExtension) abortActiveRun(
 	tc *durable.TaskContext,
 	engine *core.Engine,
 	cp *oarRunCheckpoint,
-	session oar.Session,
+	session oarcore.Session,
 	doc *core.OarSessionState,
 	childConvLabel string,
 ) durable.Transition {
@@ -960,7 +957,7 @@ func (o *OarExtension) failSessionRun(
 	ctx context.Context,
 	tc *durable.TaskContext,
 	engine *core.Engine,
-	session oar.Session,
+	session oarcore.Session,
 	doc *core.OarSessionState,
 	errMsg string,
 	phase string,
@@ -978,22 +975,22 @@ func (o *OarExtension) finishTurnRun(
 	tc *durable.TaskContext,
 	engine *core.Engine,
 	cp *oarRunCheckpoint,
-	session oar.Session,
+	session oarcore.Session,
 	doc *core.OarSessionState,
 	childConvLabel string,
-	reason oar.StopReason,
-	usage oar.Usage,
+	reason oarcore.StopReason,
+	usage oarcore.Usage,
 	output string,
 	lastError *string,
 ) (durable.Transition, error) {
 	session.Dispose(ctx)
 	status := "errored"
 	switch reason {
-	case oar.StopCompleted:
+	case oarcore.StopCompleted:
 		status = "completed"
-	case oar.StopAborted:
+	case oarcore.StopAborted:
 		status = "aborted"
-	case oar.StopMaxTurns, oar.StopError:
+	case oarcore.StopMaxTurns, oarcore.StopError:
 		status = "errored"
 	}
 	doc.Status = status
@@ -1109,7 +1106,7 @@ func (o *OarExtension) phaseRun(ctx context.Context, tc *durable.TaskContext, en
 		return durable.Transition{}, err
 	}
 
-	if err := session.Prompt(tc.Context(), []oar.ContentBlock{oar.TextBlock(cp.Prompt)}); err != nil {
+	if err := session.Prompt(tc.Context(), []oarcore.ContentBlock{oarcore.TextBlock(cp.Prompt)}); err != nil {
 		return o.failSessionRun(ctx, tc, engine, session, &doc, fmt.Sprintf("OAR prompt failed: %v", err), "prompt_failed")
 	}
 
@@ -1135,7 +1132,7 @@ func (o *OarExtension) phaseRun(ctx context.Context, tc *durable.TaskContext, en
 			}
 
 			switch ev.Kind.Type {
-			case oar.EventTextDelta:
+			case oarcore.EventTextDelta:
 				output.WriteString(ev.Kind.Text)
 				engine.Emit(cp.ParentConvID, cp.ParentToolTaskID, core.AgentEvent{
 					Kind: core.EventToolUpdate,
@@ -1144,7 +1141,7 @@ func (o *OarExtension) phaseRun(ctx context.Context, tc *durable.TaskContext, en
 					Text: ev.Kind.Text,
 				})
 
-			case oar.EventToolCallStarted:
+			case oarcore.EventToolCallStarted:
 				engine.Emit(cp.ParentConvID, cp.ParentToolTaskID, core.AgentEvent{
 					Kind:                core.EventSubagentStatusChanged,
 					ChildConversationID: childConvLabel,
@@ -1153,7 +1150,7 @@ func (o *OarExtension) phaseRun(ctx context.Context, tc *durable.TaskContext, en
 					Message:             "calling " + ev.Kind.Name,
 				})
 
-			case oar.EventPermissionRequested:
+			case oarcore.EventPermissionRequested:
 				decision := decideHeadlessPermission(cp.PermissionMode, ev.Kind.Tool, ev.Kind.Input)
 				if err := session.RespondPermission(tc.Context(), ev.Kind.RequestID, decision); err != nil {
 					slog.Warn("agent.oar failed to respond to permission request",
@@ -1163,7 +1160,7 @@ func (o *OarExtension) phaseRun(ctx context.Context, tc *durable.TaskContext, en
 					)
 				}
 
-			case oar.EventPlanProposed:
+			case oarcore.EventPlanProposed:
 				decision := decideHeadlessPermission(cp.PermissionMode, "ExitPlanMode", json.RawMessage("null"))
 				if err := session.RespondPermission(tc.Context(), ev.Kind.RequestID, decision); err != nil {
 					slog.Warn("agent.oar failed to respond to plan proposal",
@@ -1173,11 +1170,11 @@ func (o *OarExtension) phaseRun(ctx context.Context, tc *durable.TaskContext, en
 					)
 				}
 
-			case oar.EventError:
+			case oarcore.EventError:
 				msg := ev.Kind.Message
 				lastError = &msg
 
-			case oar.EventTurnFinished:
+			case oarcore.EventTurnFinished:
 				return o.finishTurnRun(
 					ctx,
 					tc,
@@ -1192,7 +1189,7 @@ func (o *OarExtension) phaseRun(ctx context.Context, tc *durable.TaskContext, en
 					lastError,
 				)
 
-			case oar.EventSessionEnded:
+			case oarcore.EventSessionEnded:
 				errMsg := "OAR session ended before TurnFinished"
 				if lastError != nil {
 					errMsg = *lastError
@@ -1203,7 +1200,7 @@ func (o *OarExtension) phaseRun(ctx context.Context, tc *durable.TaskContext, en
 	}
 }
 
-func abortAndDispose(ctx context.Context, session oar.Session, taskID, reason string) {
+func abortAndDispose(ctx context.Context, session oarcore.Session, taskID, reason string) {
 	if err := session.Abort(ctx); err != nil {
 		slog.Debug("agent.oar session abort returned error before dispose",
 			slog.String("task_id", taskID),
@@ -1262,7 +1259,7 @@ func removeActiveSession(inner *oarInner, target string) (ActiveOarSession, bool
 	return ActiveOarSession{}, false
 }
 
-func resolveSessionID(session oar.Session) string {
+func resolveSessionID(session oarcore.Session) string {
 	if direct := session.ID(); direct != "" {
 		return direct
 	}
@@ -1273,7 +1270,7 @@ func resolveSessionID(session oar.Session) string {
 			if !ok {
 				return ""
 			}
-			if ev.Kind.Type == oar.EventSessionStarted && ev.Kind.SessionID != "" {
+			if ev.Kind.Type == oarcore.EventSessionStarted && ev.Kind.SessionID != "" {
 				return ev.Kind.SessionID
 			}
 		default:
@@ -1282,14 +1279,14 @@ func resolveSessionID(session oar.Session) string {
 	}
 }
 
-func sessionOptions(cp *oarRunCheckpoint, resume *string) oar.SessionOptions {
-	return oar.SessionOptions{
+func sessionOptions(cp *oarRunCheckpoint, resume *string) oarcore.SessionOptions {
+	return oarcore.SessionOptions{
 		Cwd:            cp.Cwd,
 		Model:          cp.Model,
 		Effort:         cp.Effort,
 		PermissionMode: cp.PermissionMode,
 		Resume:         resume,
-		Env: []oar.EnvVar{
+		Env: []oarcore.EnvVar{
 			{Key: oarDepthEnv, Value: strconv.FormatUint(uint64(cp.Depth+1), 10)},
 		},
 	}
@@ -1302,30 +1299,30 @@ func runtimeAllowed(policy OarPolicy, runtimeID string) bool {
 	return slices.Contains(policy.AllowedRuntimes, runtimeID)
 }
 
-func parsePermissionMode(raw string) (oar.PermissionMode, error) {
+func parsePermissionMode(raw string) (oarcore.PermissionMode, error) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "plan":
-		return oar.PermissionPlan, nil
+		return oarcore.PermissionPlan, nil
 	case "ask":
-		return oar.PermissionAsk, nil
+		return oarcore.PermissionAsk, nil
 	case "accept_edits", "acceptedits":
-		return oar.PermissionAcceptEdits, nil
+		return oarcore.PermissionAcceptEdits, nil
 	case "bypass":
-		return oar.PermissionBypass, nil
+		return oarcore.PermissionBypass, nil
 	default:
 		return "", fmt.Errorf("invalid permission_mode `%s`: expected plan, ask, accept_edits, or bypass", strings.ToLower(strings.TrimSpace(raw)))
 	}
 }
 
-func permissionModeStr(mode oar.PermissionMode) string {
+func permissionModeStr(mode oarcore.PermissionMode) string {
 	switch mode {
-	case oar.PermissionPlan:
+	case oarcore.PermissionPlan:
 		return "plan"
-	case oar.PermissionAsk:
+	case oarcore.PermissionAsk:
 		return "ask"
-	case oar.PermissionAcceptEdits:
+	case oarcore.PermissionAcceptEdits:
 		return "accept_edits"
-	case oar.PermissionBypass:
+	case oarcore.PermissionBypass:
 		return "bypass"
 	default:
 		return "plan"
@@ -1335,34 +1332,34 @@ func permissionModeStr(mode oar.PermissionMode) string {
 //go:fix inline
 func strPtr(s string) *string { return new(s) }
 
-func decideHeadlessPermission(mode oar.PermissionMode, tool string, input json.RawMessage) oar.PermissionDecision {
-	action := oar.ClassifyToolAction(tool, input)
+func decideHeadlessPermission(mode oarcore.PermissionMode, tool string, input json.RawMessage) oarcore.PermissionDecision {
+	action := oarcore.ClassifyToolAction(tool, input)
 	switch mode {
-	case oar.PermissionBypass:
-		return oar.AllowAlways()
-	case oar.PermissionPlan:
+	case oarcore.PermissionBypass:
+		return oarcore.AllowAlways()
+	case oarcore.PermissionPlan:
 		switch action {
-		case oar.ToolActionReadFile, oar.ToolActionSearch, oar.ToolActionWait:
-			return oar.AllowOnce()
+		case oarcore.ToolActionReadFile, oarcore.ToolActionSearch, oarcore.ToolActionWait:
+			return oarcore.AllowOnce()
 		default:
-			return oar.Deny(new("denied non-readonly tool in Plan mode"))
+			return oarcore.Deny(new("denied non-readonly tool in Plan mode"))
 		}
-	case oar.PermissionAcceptEdits:
+	case oarcore.PermissionAcceptEdits:
 		switch action {
-		case oar.ToolActionReadFile, oar.ToolActionSearch, oar.ToolActionEditFile, oar.ToolActionWait:
-			return oar.AllowOnce()
+		case oarcore.ToolActionReadFile, oarcore.ToolActionSearch, oarcore.ToolActionEditFile, oarcore.ToolActionWait:
+			return oarcore.AllowOnce()
 		default:
-			return oar.Deny(new("denied non-edit command in AcceptEdits mode"))
+			return oarcore.Deny(new("denied non-edit command in AcceptEdits mode"))
 		}
-	case oar.PermissionAsk:
+	case oarcore.PermissionAsk:
 		switch action {
-		case oar.ToolActionReadFile, oar.ToolActionSearch, oar.ToolActionWait:
-			return oar.AllowOnce()
+		case oarcore.ToolActionReadFile, oarcore.ToolActionSearch, oarcore.ToolActionWait:
+			return oarcore.AllowOnce()
 		default:
-			return oar.Deny(new("permission confirmation unavailable in headless oar_run"))
+			return oarcore.Deny(new("permission confirmation unavailable in headless oar_run"))
 		}
 	default:
-		return oar.Deny(new("permission confirmation unavailable in headless oar_run"))
+		return oarcore.Deny(new("permission confirmation unavailable in headless oar_run"))
 	}
 }
 

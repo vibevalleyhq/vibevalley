@@ -421,372 +421,268 @@ func encodePayload(kind byte, st *shallowState, changes []*Change) ([]byte, erro
 type binReader struct {
 	data []byte
 	pos  int
+	err  error
 }
 
-func (r *binReader) u8() (byte, error) {
+func (r *binReader) fail(format string, args ...any) {
+	if r.err == nil {
+		r.err = newErr(ErrEncoding, format, args...)
+	}
+}
+
+func (r *binReader) u8() byte {
+	if r.err != nil {
+		return 0
+	}
 	if r.pos >= len(r.data) {
-		return 0, newErr(ErrEncoding, "unexpected EOF reading byte")
+		r.fail("unexpected EOF reading byte")
+		return 0
 	}
 	b := r.data[r.pos]
 	r.pos++
-	return b, nil
+	return b
 }
 
-func (r *binReader) uvarint() (uint64, error) {
+func (r *binReader) uvarint() uint64 {
+	if r.err != nil {
+		return 0
+	}
 	v, n := binary.Uvarint(r.data[r.pos:])
 	if n <= 0 {
-		return 0, newErr(ErrEncoding, "invalid uvarint")
+		r.fail("invalid uvarint")
+		return 0
 	}
 	r.pos += n
-	return v, nil
+	return v
 }
 
-func (r *binReader) varint() (int64, error) {
+func (r *binReader) varint() int64 {
+	if r.err != nil {
+		return 0
+	}
 	v, n := binary.Varint(r.data[r.pos:])
 	if n <= 0 {
-		return 0, newErr(ErrEncoding, "invalid varint")
+		r.fail("invalid varint")
+		return 0
 	}
 	r.pos += n
-	return v, nil
+	return v
 }
 
-func (r *binReader) bytes() ([]byte, error) {
-	length, err := r.uvarint()
-	if err != nil {
-		return nil, err
+func (r *binReader) count(limit uint64, label string) int {
+	n := r.uvarint()
+	if r.err != nil {
+		return 0
 	}
-	if length > uint64(len(r.data)-r.pos) {
-		return nil, newErr(ErrEncoding, "truncated byte slice")
+	if n > limit || n > uint64(len(r.data)-r.pos) {
+		r.fail("%s count too large", label)
+		return 0
 	}
-	out := make([]byte, length)
-	copy(out, r.data[r.pos:r.pos+int(length)])
-	r.pos += int(length)
-	return out, nil
+	return int(n)
 }
 
-func (r *binReader) str() (string, error) {
-	length, err := r.uvarint()
-	if err != nil {
-		return "", err
+func (r *binReader) bytes() []byte {
+	n := r.uvarint()
+	if r.err != nil {
+		return nil
 	}
-	if length > uint64(len(r.data)-r.pos) {
-		return "", newErr(ErrEncoding, "truncated string")
+	if n > uint64(len(r.data)-r.pos) {
+		r.fail("truncated byte slice")
+		return nil
 	}
-	s := string(r.data[r.pos : r.pos+int(length)])
-	r.pos += int(length)
-	return s, nil
+	out := make([]byte, n)
+	copy(out, r.data[r.pos:r.pos+int(n)])
+	r.pos += int(n)
+	return out
 }
 
-func (r *binReader) opID() (OpID, error) {
-	p, err := r.uvarint()
-	if err != nil {
-		return OpID{}, err
+func (r *binReader) str() string {
+	n := r.uvarint()
+	if r.err != nil {
+		return ""
 	}
-	c, err := r.uvarint()
-	if err != nil {
-		return OpID{}, err
+	if n > uint64(len(r.data)-r.pos) {
+		r.fail("truncated string")
+		return ""
 	}
-	return OpID{Peer: PeerID(p), Counter: Counter(c)}, nil
+	s := string(r.data[r.pos : r.pos+int(n)])
+	r.pos += int(n)
+	return s
 }
 
-func (r *binReader) stamp() (LamportStamp, error) {
-	lam, err := r.uvarint()
-	if err != nil {
-		return LamportStamp{}, err
-	}
-	id, err := r.opID()
-	if err != nil {
-		return LamportStamp{}, err
-	}
-	return LamportStamp{Lamport: lam, ID: id}, nil
+func (r *binReader) opID() OpID {
+	p := r.uvarint()
+	c := r.uvarint()
+	return OpID{Peer: PeerID(p), Counter: Counter(c)}
 }
 
-func (r *binReader) value(depth int) (Value, error) {
+func (r *binReader) stamp() LamportStamp {
+	lam := r.uvarint()
+	id := r.opID()
+	return LamportStamp{Lamport: lam, ID: id}
+}
+
+func (r *binReader) value(depth int) Value {
+	if r.err != nil {
+		return NullValue()
+	}
 	if depth > 64 {
-		return NullValue(), newErr(ErrEncoding, "value nesting too deep")
+		r.fail("value nesting too deep")
+		return NullValue()
 	}
-	k, err := r.u8()
-	if err != nil {
-		return NullValue(), err
+	k := r.u8()
+	if r.err != nil {
+		return NullValue()
 	}
 	switch ValueKind(k) {
 	case KindNull:
-		return NullValue(), nil
+		return NullValue()
 	case KindBool:
-		b, err := r.u8()
-		if err != nil {
-			return NullValue(), err
-		}
-		return BoolValue(b != 0), nil
+		return BoolValue(r.u8() != 0)
 	case KindInt64:
-		v, err := r.varint()
-		if err != nil {
-			return NullValue(), err
-		}
-		return IntValue(v), nil
+		return IntValue(r.varint())
 	case KindFloat64:
 		if r.pos+8 > len(r.data) {
-			return NullValue(), newErr(ErrEncoding, "truncated float64")
+			r.fail("truncated float64")
+			return NullValue()
 		}
 		bits := binary.LittleEndian.Uint64(r.data[r.pos : r.pos+8])
 		r.pos += 8
-		return FloatValue(math.Float64frombits(bits)), nil
+		return FloatValue(math.Float64frombits(bits))
 	case KindString:
-		s, err := r.str()
-		if err != nil {
-			return NullValue(), err
-		}
-		return StringValue(s), nil
+		return StringValue(r.str())
 	case KindBytes:
-		b, err := r.bytes()
-		if err != nil {
-			return NullValue(), err
-		}
-		return Value{Kind: KindBytes, Bytes: b}, nil
+		return Value{Kind: KindBytes, Bytes: r.bytes()}
 	case KindList:
-		n, err := r.uvarint()
-		if err != nil {
-			return NullValue(), err
-		}
-		if n > 1_000_000 {
-			return NullValue(), newErr(ErrEncoding, "list too large")
-		}
+		n := r.count(1_000_000, "list")
 		items := make([]Value, n)
 		for i := range n {
-			items[i], err = r.value(depth + 1)
-			if err != nil {
-				return NullValue(), err
-			}
+			items[i] = r.value(depth + 1)
 		}
-		return Value{Kind: KindList, List: items}, nil
+		return Value{Kind: KindList, List: items}
 	case KindMap:
-		n, err := r.uvarint()
-		if err != nil {
-			return NullValue(), err
-		}
-		if n > 1_000_000 {
-			return NullValue(), newErr(ErrEncoding, "map too large")
-		}
+		n := r.count(1_000_000, "map")
 		m := make(map[string]Value, n)
 		for range n {
-			key, err := r.str()
-			if err != nil {
-				return NullValue(), err
-			}
-			val, err := r.value(depth + 1)
-			if err != nil {
-				return NullValue(), err
-			}
-			m[key] = val
+			key := r.str()
+			m[key] = r.value(depth + 1)
 		}
-		return Value{Kind: KindMap, Map: m}, nil
+		return Value{Kind: KindMap, Map: m}
 	default:
-		return NullValue(), newErr(ErrEncoding, "unknown value kind %d", k)
+		r.fail("unknown value kind %d", k)
+		return NullValue()
 	}
 }
 
-func (r *binReader) treeParent() (TreeParent, error) {
-	k, err := r.u8()
-	if err != nil {
-		return TreeParent{}, err
+func (r *binReader) treeParent() TreeParent {
+	k := r.u8()
+	if r.err != nil {
+		return TreeParent{}
 	}
 	p := TreeParent{Kind: TreeParentKind(k)}
 	if p.Kind == TreeParentNode {
-		p.Node, err = r.opID()
-		if err != nil {
-			return TreeParent{}, err
-		}
+		p.Node = r.opID()
 	} else if p.Kind != TreeParentRoot && p.Kind != TreeParentTrash {
-		return TreeParent{}, newErr(ErrEncoding, "unknown tree parent kind %d", k)
+		r.fail("unknown tree parent kind %d", k)
 	}
-	return p, nil
+	return p
 }
 
-func (r *binReader) mapOp() (MapOp, error) {
-	st, err := r.stamp()
-	if err != nil {
-		return MapOp{}, err
-	}
-	plen, err := r.uvarint()
-	if err != nil {
-		return MapOp{}, err
-	}
-	if plen > 256 {
-		return MapOp{}, newErr(ErrEncoding, "map path too deep")
-	}
+func (r *binReader) mapOp() MapOp {
+	st := r.stamp()
+	plen := r.count(256, "map path")
 	path := make([]string, plen)
 	for i := range plen {
-		path[i], err = r.str()
-		if err != nil {
-			return MapOp{}, err
-		}
+		path[i] = r.str()
 	}
-	key, err := r.str()
-	if err != nil {
-		return MapOp{}, err
-	}
-	k, err := r.u8()
-	if err != nil {
-		return MapOp{}, err
+	key := r.str()
+	k := r.u8()
+	if r.err != nil {
+		return MapOp{}
 	}
 	mo := MapOp{Stamp: st, Path: path, Key: key, Kind: MapOpKind(k)}
 	if mo.Kind == MapOpSet {
-		mo.Val, err = r.value(0)
-		if err != nil {
-			return MapOp{}, err
-		}
+		mo.Val = r.value(0)
 	} else if mo.Kind != MapOpDelete && mo.Kind != MapOpEnsureMap {
-		return MapOp{}, newErr(ErrEncoding, "unknown map op kind %d", k)
+		r.fail("unknown map op kind %d", k)
 	}
-	return mo, nil
+	return mo
 }
 
-func (r *binReader) change() (*Change, error) {
-	id, err := r.opID()
-	if err != nil {
-		return nil, err
-	}
-	lam, err := r.uvarint()
-	if err != nil {
-		return nil, err
-	}
-	chLen, err := r.uvarint()
-	if err != nil {
-		return nil, err
-	}
-	ts, err := r.varint()
-	if err != nil {
-		return nil, err
-	}
-	depBytes, err := r.bytes()
-	if err != nil {
-		return nil, err
+func (r *binReader) change() *Change {
+	id := r.opID()
+	lam := r.uvarint()
+	chLen := r.uvarint()
+	ts := r.varint()
+	depBytes := r.bytes()
+	if r.err != nil {
+		return nil
 	}
 	deps, err := DecodeFrontiers(depBytes)
 	if err != nil {
-		return nil, err
-	}
-	hasMeta, err := r.u8()
-	if err != nil {
-		return nil, err
+		r.err = err
+		return nil
 	}
 	var meta *CommitMeta
-	if hasMeta != 0 {
-		mb, err := r.bytes()
-		if err != nil {
-			return nil, err
+	if r.u8() != 0 {
+		mb := r.bytes()
+		if r.err != nil {
+			return nil
 		}
 		var cm CommitMeta
 		if err := json.Unmarshal(mb, &cm); err != nil {
-			return nil, newErr(ErrEncoding, "decode commit meta: %v", err)
+			r.fail("decode commit meta: %v", err)
+			return nil
 		}
 		meta = &cm
 	}
-	opCount, err := r.uvarint()
-	if err != nil {
-		return nil, err
-	}
-	if opCount > 1_000_000 {
-		return nil, newErr(ErrEncoding, "change op count too large")
-	}
+	opCount := r.count(1_000_000, "change op")
 	ops := make([]Op, opCount)
 	for i := range opCount {
-		k, err := r.u8()
-		if err != nil {
-			return nil, err
-		}
-		oid, err := r.opID()
-		if err != nil {
-			return nil, err
-		}
-		olam, err := r.uvarint()
-		if err != nil {
-			return nil, err
-		}
-		olen, err := r.uvarint()
-		if err != nil {
-			return nil, err
+		k := r.u8()
+		oid := r.opID()
+		olam := r.uvarint()
+		olen := r.uvarint()
+		if r.err != nil {
+			return nil
 		}
 		op := Op{Kind: OpKind(k), ID: oid, Lamport: olam, Len: uint32(olen)}
 		switch op.Kind {
 		case OpTextInsert:
-			key, err := r.str()
-			if err != nil {
-				return nil, err
-			}
-			txt, err := r.str()
-			if err != nil {
-				return nil, err
-			}
-			flags, err := r.u8()
-			if err != nil {
-				return nil, err
-			}
+			key := r.str()
+			txt := r.str()
+			flags := r.u8()
 			ti := &TextInsertOp{
 				Key:         key,
 				ID:          oid,
 				Runes:       []rune(txt),
 				HasParent:   flags&1 != 0,
+				Side:        childSideLeft,
 				HasRightOrg: flags&4 != 0,
 			}
 			if flags&2 != 0 {
 				ti.Side = childSideRight
-			} else {
-				ti.Side = childSideLeft
 			}
 			if ti.HasParent {
-				ti.Parent, err = r.opID()
-				if err != nil {
-					return nil, err
-				}
+				ti.Parent = r.opID()
 			}
 			if ti.HasRightOrg {
-				ti.RightOrigin, err = r.opID()
-				if err != nil {
-					return nil, err
-				}
+				ti.RightOrigin = r.opID()
 			}
 			op.TextInsert = ti
 		case OpTextDelete:
-			key, err := r.str()
-			if err != nil {
-				return nil, err
-			}
-			target, err := r.opID()
-			if err != nil {
-				return nil, err
-			}
-			dlen, err := r.uvarint()
-			if err != nil {
-				return nil, err
-			}
-			op.TextDelete = &TextDeleteOp{Key: key, Target: target, Len: uint32(dlen)}
+			op.TextDelete = &TextDeleteOp{Key: r.str(), Target: r.opID(), Len: uint32(r.uvarint())}
 		case OpTreeMove:
-			st, err := r.stamp()
-			if err != nil {
-				return nil, err
-			}
-			target, err := r.opID()
-			if err != nil {
-				return nil, err
-			}
-			parent, err := r.treeParent()
-			if err != nil {
-				return nil, err
-			}
-			okey, err := r.str()
-			if err != nil {
-				return nil, err
-			}
-			op.TreeMove = &TreeMoveOp{Stamp: st, Target: target, Parent: parent, OrderKey: okey}
+			op.TreeMove = &TreeMoveOp{Stamp: r.stamp(), Target: r.opID(), Parent: r.treeParent(), OrderKey: r.str()}
 		case OpMap:
-			mo, err := r.mapOp()
-			if err != nil {
-				return nil, err
-			}
+			mo := r.mapOp()
 			op.MapOp = &mo
 		default:
-			return nil, newErr(ErrEncoding, "unknown op kind %d", k)
+			r.fail("unknown op kind %d", k)
+			return nil
+		}
+		if r.err != nil {
+			return nil
 		}
 		ops[i] = op
 	}
@@ -798,7 +694,74 @@ func (r *binReader) change() (*Change, error) {
 		Deps:      deps,
 		Meta:      meta,
 		Ops:       ops,
-	}, nil
+	}
+}
+
+func (r *binReader) shallowState() *shallowState {
+	vvBytes := r.bytes()
+	fBytes := r.bytes()
+	lam := r.uvarint()
+	if r.err != nil {
+		return nil
+	}
+	vv, err := DecodeVersionVector(vvBytes)
+	if err != nil {
+		r.err = err
+		return nil
+	}
+	frontiers, err := DecodeFrontiers(fBytes)
+	if err != nil {
+		r.err = err
+		return nil
+	}
+	tCount := r.count(1_000_000, "shallow text")
+	texts := make(map[string][]shallowTextSpan, tCount)
+	for range tCount {
+		key := r.str()
+		sCount := r.count(1_000_000, "shallow span")
+		spans := make([]shallowTextSpan, sCount)
+		for j := range sCount {
+			spID := r.opID()
+			txt := r.str()
+			flags := r.u8()
+			sp := shallowTextSpan{
+				id:          spID,
+				runes:       []rune(txt),
+				deleted:     flags&1 != 0,
+				hasParent:   flags&2 != 0,
+				side:        childSideLeft,
+				hasRightOrg: flags&8 != 0,
+			}
+			if flags&4 != 0 {
+				sp.side = childSideRight
+			}
+			if sp.hasParent {
+				sp.parent = r.opID()
+			}
+			if sp.hasRightOrg {
+				sp.rightOrigin = r.opID()
+			}
+			spans[j] = sp
+		}
+		if r.err != nil {
+			return nil
+		}
+		texts[key] = spans
+	}
+	tnCount := r.count(1_000_000, "shallow tree node")
+	treeNodes := make([]shallowTreeNode, tnCount)
+	for i := range tnCount {
+		treeNodes[i] = shallowTreeNode{id: r.opID(), stamp: r.stamp(), parent: r.treeParent(), orderKey: r.str()}
+	}
+	moCount := r.count(1_000_000, "shallow map op")
+	mapOps := make([]MapOp, moCount)
+	for i := range moCount {
+		mapOps[i] = r.mapOp()
+	}
+	if r.err != nil {
+		return nil
+	}
+	return &shallowState{vv: vv, frontiers: frontiers, lamport: lam, texts: texts, treeNodes: treeNodes, mapOps: mapOps}
 }
 
 func decodePayload(data []byte) (byte, *shallowState, []*Change, error) {
@@ -814,149 +777,17 @@ func decodePayload(data []byte) (byte, *shallowState, []*Change, error) {
 	}
 	r := &binReader{data: data, pos: 6}
 
-	hasShallow, err := r.u8()
-	if err != nil {
-		return 0, nil, nil, err
-	}
 	var st *shallowState
-	if hasShallow != 0 {
-		vvBytes, err := r.bytes()
-		if err != nil {
-			return 0, nil, nil, err
-		}
-		vv, err := DecodeVersionVector(vvBytes)
-		if err != nil {
-			return 0, nil, nil, err
-		}
-		fBytes, err := r.bytes()
-		if err != nil {
-			return 0, nil, nil, err
-		}
-		frontiers, err := DecodeFrontiers(fBytes)
-		if err != nil {
-			return 0, nil, nil, err
-		}
-		lam, err := r.uvarint()
-		if err != nil {
-			return 0, nil, nil, err
-		}
-		tCount, err := r.uvarint()
-		if err != nil {
-			return 0, nil, nil, err
-		}
-		texts := make(map[string][]shallowTextSpan, tCount)
-		for range tCount {
-			key, err := r.str()
-			if err != nil {
-				return 0, nil, nil, err
-			}
-			sCount, err := r.uvarint()
-			if err != nil {
-				return 0, nil, nil, err
-			}
-			spans := make([]shallowTextSpan, sCount)
-			for j := range sCount {
-				spID, err := r.opID()
-				if err != nil {
-					return 0, nil, nil, err
-				}
-				txt, err := r.str()
-				if err != nil {
-					return 0, nil, nil, err
-				}
-				flags, err := r.u8()
-				if err != nil {
-					return 0, nil, nil, err
-				}
-				sp := shallowTextSpan{
-					id:          spID,
-					runes:       []rune(txt),
-					deleted:     flags&1 != 0,
-					hasParent:   flags&2 != 0,
-					hasRightOrg: flags&8 != 0,
-				}
-				if flags&4 != 0 {
-					sp.side = childSideRight
-				} else {
-					sp.side = childSideLeft
-				}
-				if sp.hasParent {
-					sp.parent, err = r.opID()
-					if err != nil {
-						return 0, nil, nil, err
-					}
-				}
-				if sp.hasRightOrg {
-					sp.rightOrigin, err = r.opID()
-					if err != nil {
-						return 0, nil, nil, err
-					}
-				}
-				spans[j] = sp
-			}
-			texts[key] = spans
-		}
-
-		tnCount, err := r.uvarint()
-		if err != nil {
-			return 0, nil, nil, err
-		}
-		treeNodes := make([]shallowTreeNode, tnCount)
-		for i := range tnCount {
-			id, err := r.opID()
-			if err != nil {
-				return 0, nil, nil, err
-			}
-			stamp, err := r.stamp()
-			if err != nil {
-				return 0, nil, nil, err
-			}
-			parent, err := r.treeParent()
-			if err != nil {
-				return 0, nil, nil, err
-			}
-			okey, err := r.str()
-			if err != nil {
-				return 0, nil, nil, err
-			}
-			treeNodes[i] = shallowTreeNode{id: id, stamp: stamp, parent: parent, orderKey: okey}
-		}
-
-		moCount, err := r.uvarint()
-		if err != nil {
-			return 0, nil, nil, err
-		}
-		mapOps := make([]MapOp, moCount)
-		for i := range moCount {
-			mapOps[i], err = r.mapOp()
-			if err != nil {
-				return 0, nil, nil, err
-			}
-		}
-
-		st = &shallowState{
-			vv:        vv,
-			frontiers: frontiers,
-			lamport:   lam,
-			texts:     texts,
-			treeNodes: treeNodes,
-			mapOps:    mapOps,
-		}
+	if r.u8() != 0 {
+		st = r.shallowState()
 	}
-
-	chCount, err := r.uvarint()
-	if err != nil {
-		return 0, nil, nil, err
-	}
-	if chCount > 1_000_000 {
-		return 0, nil, nil, newErr(ErrEncoding, "change count too large")
-	}
+	chCount := r.count(1_000_000, "change")
 	changes := make([]*Change, chCount)
 	for i := range chCount {
-		changes[i], err = r.change()
-		if err != nil {
-			return 0, nil, nil, err
-		}
+		changes[i] = r.change()
+	}
+	if r.err != nil {
+		return 0, nil, nil, r.err
 	}
 	if r.pos != len(data) {
 		return 0, nil, nil, newErr(ErrEncoding, "trailing bytes in crdt payload")

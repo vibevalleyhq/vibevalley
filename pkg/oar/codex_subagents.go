@@ -18,8 +18,8 @@ type codexSubagentCall struct {
 }
 
 type codexSubagentSnapshotWire struct {
-	Status  SubagentStatus `json:"status"`
-	Message *string        `json:"message"`
+	Status  core.SubagentStatus `json:"status"`
+	Message *string             `json:"message"`
 }
 
 type codexSubagentThread struct {
@@ -34,7 +34,7 @@ type codexSubagentThread struct {
 	lastDirect   uint64
 	lastSnapshot uint64
 	hasState     bool
-	stateStatus  SubagentStatus
+	stateStatus  core.SubagentStatus
 	stateMessage *string
 }
 
@@ -63,23 +63,23 @@ func newCodexSubagents() *codexSubagents {
 	}
 }
 
-func codexTurnStatus(status string) (SubagentStatus, bool) {
+func codexTurnStatus(status string) (core.SubagentStatus, bool) {
 	switch status {
 	case "inProgress":
-		return SubagentRunning, true
+		return core.SubagentRunning, true
 	case "completed":
-		return SubagentCompleted, true
+		return core.SubagentCompleted, true
 	case "failed":
-		return SubagentErrored, true
+		return core.SubagentErrored, true
 	case "interrupted":
-		return SubagentInterrupted, true
+		return core.SubagentInterrupted, true
 	default:
 		return "", false
 	}
 }
 
 // CodexReadSubagentSnapshot parses a Codex `thread/read` RPC response into SubagentSnapshot.
-func CodexReadSubagentSnapshot(reply json.RawMessage, id string, turnID *string) (SubagentSnapshot, error) {
+func CodexReadSubagentSnapshot(reply json.RawMessage, id string, turnID *string) (core.SubagentSnapshot, error) {
 	var parsed struct {
 		Thread struct {
 			ID             string  `json:"id"`
@@ -107,7 +107,7 @@ func CodexReadSubagentSnapshot(reply json.RawMessage, id string, turnID *string)
 		} `json:"thread"`
 	}
 	if err := json.Unmarshal(reply, &parsed); err != nil || parsed.Thread.ID != id {
-		return SubagentSnapshot{}, ProtocolError("thread/read did not return the requested thread")
+		return core.SubagentSnapshot{}, core.ProtocolError("thread/read did not return the requested thread")
 	}
 	t := &parsed.Thread
 	parentID := t.ParentThreadID
@@ -122,7 +122,7 @@ func CodexReadSubagentSnapshot(reply json.RawMessage, id string, turnID *string)
 	if agentName == nil {
 		agentName = t.AgentNickname
 	}
-	var status *SubagentStatus
+	var status *core.SubagentStatus
 	var message *string
 	if turnID != nil {
 		for i := range t.Turns {
@@ -148,7 +148,7 @@ func CodexReadSubagentSnapshot(reply json.RawMessage, id string, turnID *string)
 			break
 		}
 	}
-	return SubagentSnapshot{
+	return core.SubagentSnapshot{
 		ParentThreadID: parentID,
 		AgentName:      agentName,
 		Status:         status,
@@ -158,7 +158,7 @@ func CodexReadSubagentSnapshot(reply json.RawMessage, id string, turnID *string)
 
 type codexProjectedEvent struct {
 	Path []string
-	Kind EventKind
+	Kind core.EventKind
 }
 
 func (s *codexSubagents) threadEntry(id string) *codexSubagentThread {
@@ -211,8 +211,8 @@ func (s *codexSubagents) spawn(root, parent, id string, task, agentName *string,
 	}
 	*out = append(*out, codexProjectedEvent{
 		Path: s.path(root, id),
-		Kind: EventKind{
-			Type:           EventSubagentSpawned,
+		Kind: core.EventKind{
+			Type:           core.EventSubagentSpawned,
 			ParentThreadID: parent,
 			ThreadID:       id,
 			Task:           copyStringPtr(t.task),
@@ -282,23 +282,23 @@ func (s *codexSubagents) observe(root, thread, method string, params json.RawMes
 			t.ended = true
 		}
 		if thread != root {
-			var status SubagentStatus
+			var status core.SubagentStatus
 			var hasStatus bool
 			switch method {
 			case "turn/started":
-				status, hasStatus = SubagentRunning, true
+				status, hasStatus = core.SubagentRunning, true
 			case "turn/completed":
 				if envelope.Turn != nil {
 					status, hasStatus = codexTurnStatus(envelope.Turn.Status)
 				}
 			}
 			if method == "turn/plan/updated" && !t.ended && len(envelope.Plan) > 0 {
-				var steps []SubagentPlanStep
+				var steps []core.SubagentPlanStep
 				if json.Unmarshal(envelope.Plan, &steps) == nil {
 					out = append(out, codexProjectedEvent{
 						Path: s.path(root, thread),
-						Kind: EventKind{
-							Type:     EventSubagentPlanUpdated,
+						Kind: core.EventKind{
+							Type:     core.EventSubagentPlanUpdated,
 							ThreadID: thread,
 							TurnID:   turnID,
 							Steps:    steps,
@@ -318,8 +318,8 @@ func (s *codexSubagents) observe(root, thread, method string, params json.RawMes
 				tid := turnID
 				out = append(out, codexProjectedEvent{
 					Path: s.path(root, thread),
-					Kind: EventKind{
-						Type:       EventSubagentStatusChanged,
+					Kind: core.EventKind{
+						Type:       core.EventSubagentStatusChanged,
 						ThreadID:   thread,
 						TurnIDOpt:  &tid,
 						Status:     status,
@@ -371,10 +371,9 @@ func (s *codexSubagents) observe(root, thread, method string, params json.RawMes
 	return out, true
 }
 
-func isValidSubagentStatus(st SubagentStatus) bool {
+func isValidSubagentStatus(st core.SubagentStatus) bool {
 	switch st {
-	case SubagentPendingInit, SubagentRunning, SubagentInterrupted,
-		SubagentCompleted, SubagentErrored, SubagentShutdown, SubagentNotFound:
+	case core.SubagentPendingInit, core.SubagentRunning, core.SubagentInterrupted, core.SubagentCompleted, core.SubagentErrored, core.SubagentShutdown, core.SubagentNotFound:
 		return true
 	default:
 		return false
@@ -424,8 +423,8 @@ func (s *codexSubagents) collaboration(root, thread string, call *codexSubagentC
 		targets := append([]string{}, call.ReceiverThreadIDs...)
 		*out = append(*out, codexProjectedEvent{
 			Path: s.path(root, sender),
-			Kind: EventKind{
-				Type:     EventSubagentWait,
+			Kind: core.EventKind{
+				Type:     core.EventSubagentWait,
 				ThreadID: sender,
 				CallID:   call.ID,
 				Targets:  targets,
@@ -450,14 +449,14 @@ func (s *codexSubagents) collaboration(root, thread string, call *codexSubagentC
 		if t.lastDirect > bound || t.lastSnapshot > bound {
 			continue
 		}
-		wasTerminal := t.hasState && t.stateStatus != SubagentRunning && t.stateStatus != SubagentPendingInit
+		wasTerminal := t.hasState && t.stateStatus != core.SubagentRunning && t.stateStatus != core.SubagentPendingInit
 		restarting := call.Tool == "resumeAgent" || call.Tool == "followupTask" || call.Tool == "sendInput"
 		if t.ended && !restarting &&
-			(snap.Status == SubagentErrored || snap.Status == SubagentCompleted || snap.Status == SubagentInterrupted) &&
+			(snap.Status == core.SubagentErrored || snap.Status == core.SubagentCompleted || snap.Status == core.SubagentInterrupted) &&
 			t.hasState && t.stateStatus != snap.Status {
 			continue
 		}
-		if wasTerminal && (snap.Status == SubagentRunning || snap.Status == SubagentPendingInit) && !restarting {
+		if wasTerminal && (snap.Status == core.SubagentRunning || snap.Status == core.SubagentPendingInit) && !restarting {
 			continue
 		}
 		t.lastSnapshot = bound
@@ -469,8 +468,8 @@ func (s *codexSubagents) collaboration(root, thread string, call *codexSubagentC
 		t.stateMessage = copyStringPtr(snap.Message)
 		*out = append(*out, codexProjectedEvent{
 			Path: s.path(root, id),
-			Kind: EventKind{
-				Type:       EventSubagentStatusChanged,
+			Kind: core.EventKind{
+				Type:       core.EventSubagentStatusChanged,
 				ThreadID:   id,
 				TurnIDOpt:  nil,
 				Status:     snap.Status,

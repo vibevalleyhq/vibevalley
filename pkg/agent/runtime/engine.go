@@ -21,6 +21,7 @@ import (
 	"vibevalley.dev/vibevalley/pkg/agent/tools"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/pkg/oar"
+	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
 // ID is the canonical OAR runtime identifier for VibeValley's built-in agent runtime.
@@ -127,11 +128,11 @@ func (r *VibeValleyRuntime) ensureExecution(ctx context.Context) (*harness.Share
 		return r.execution, nil
 	}
 	if err := os.MkdirAll(r.dir, 0o755); err != nil {
-		return nil, oar.IoError(err.Error())
+		return nil, oarcore.IoError(err.Error())
 	}
 	store, err := durable.OpenSQLiteFileStore(ctx, filepath.Join(r.dir, "execution.db"))
 	if err != nil {
-		return nil, oar.IoError(err.Error())
+		return nil, oarcore.IoError(err.Error())
 	}
 	h := harness.FromStore(store, harness.WorkersOnly{})
 	h.RegisterExtension(extensions.DefaultGovernanceExtension())
@@ -146,7 +147,7 @@ func (r *VibeValleyRuntime) ensureExecution(ctx context.Context) (*harness.Share
 	if err := h.Recover(ctx); err != nil {
 		h.Close(ctx)
 		_ = store.Close(ctx)
-		return nil, oar.IoError(err.Error())
+		return nil, oarcore.IoError(err.Error())
 	}
 	r.execution = harness.NewSharedExecution(h)
 	return r.execution, nil
@@ -167,11 +168,11 @@ func (r *VibeValleyRuntime) Close(ctx context.Context) {
 func (r *VibeValleyRuntime) ID() string          { return ID }
 func (r *VibeValleyRuntime) DisplayName() string { return "Vivian" }
 
-func (r *VibeValleyRuntime) Capabilities() oar.Capabilities {
-	if spec, ok := oar.LookupRuntimeSpec(ID); ok && spec != nil {
+func (r *VibeValleyRuntime) Capabilities() oarcore.Capabilities {
+	if spec, ok := oarcore.LookupRuntimeSpec(ID); ok && spec != nil {
 		return spec.Capabilities
 	}
-	return oar.Capabilities{
+	return oarcore.Capabilities{
 		Resume:             true,
 		Steer:              true,
 		Queue:              true,
@@ -182,29 +183,29 @@ func (r *VibeValleyRuntime) Capabilities() oar.Capabilities {
 	}
 }
 
-func (r *VibeValleyRuntime) RefusedOptions() []oar.RefusableOption {
-	return oar.RuntimeRefusedOptions(ID)
+func (r *VibeValleyRuntime) RefusedOptions() []oarcore.RefusableOption {
+	return oarcore.RuntimeRefusedOptions(ID)
 }
 
 func (r *VibeValleyRuntime) ProbesStartAgent() bool { return false }
 
-func (r *VibeValleyRuntime) Installation(_ context.Context) oar.Installation {
+func (r *VibeValleyRuntime) Installation(_ context.Context) oarcore.Installation {
 	if r.client != nil || strings.TrimSpace(r.key()) != "" {
 		ver := "0.1.0"
-		return oar.Installation{
-			Kind:    oar.InstallAvailable,
+		return oarcore.Installation{
+			Kind:    oarcore.InstallAvailable,
 			Version: &ver,
 			Path:    "(built in)",
 		}
 	}
-	return oar.Installation{Kind: oar.InstallMissingApiKey}
+	return oarcore.Installation{Kind: oarcore.InstallMissingApiKey}
 }
 
-func (r *VibeValleyRuntime) ListModels(_ context.Context) ([]oar.ModelInfo, error) {
+func (r *VibeValleyRuntime) ListModels(_ context.Context) ([]oarcore.ModelInfo, error) {
 	cat := ai.Catalog()
-	models := make([]oar.ModelInfo, 0, len(cat))
+	models := make([]oarcore.ModelInfo, 0, len(cat))
 	for _, spec := range cat {
-		info := oar.NewModelInfo(spec.ID, spec.DisplayName)
+		info := oarcore.NewModelInfo(spec.ID, spec.DisplayName)
 		if len(spec.EffortLevels) > 0 {
 			info.EffortLevels = append([]string(nil), spec.EffortLevels...)
 		}
@@ -214,25 +215,25 @@ func (r *VibeValleyRuntime) ListModels(_ context.Context) ([]oar.ModelInfo, erro
 	return models, nil
 }
 
-func (r *VibeValleyRuntime) AccountUsage(ctx context.Context) (oar.AccountUsage, error) {
+func (r *VibeValleyRuntime) AccountUsage(ctx context.Context) (oarcore.AccountUsage, error) {
 	if r.client != nil {
-		return oar.AccountUsage{
-			Kind:   oar.AccountUsageUnsupported,
+		return oarcore.AccountUsage{
+			Kind:   oarcore.AccountUsageUnsupported,
 			Reason: "capability_unavailable",
 		}, nil
 	}
 	key := strings.TrimSpace(r.key())
 	if key == "" {
-		return oar.AccountUsage{
-			Kind:   oar.AccountUsageReauthRequired,
+		return oarcore.AccountUsage{
+			Kind:   oarcore.AccountUsageReauthRequired,
 			Reason: "credentials_missing",
 		}, nil
 	}
 	client := ai.NewDeepSeekClient(func() string { return key })
 	balance, err := client.FetchBalance(ctx)
 	if err != nil {
-		return oar.AccountUsage{
-			Kind:   oar.AccountUsageUnsupported,
+		return oarcore.AccountUsage{
+			Kind:   oarcore.AccountUsageUnsupported,
 			Reason: err.Error(),
 		}, nil
 	}
@@ -244,11 +245,11 @@ func (r *VibeValleyRuntime) AccountUsage(ctx context.Context) (oar.AccountUsage,
 	if len(parts) > 0 {
 		plan = fmt.Sprintf("DeepSeek API (%s)", strings.Join(parts, ", "))
 	}
-	return oar.AccountUsage{
-		Kind:        oar.AccountUsageAvailable,
+	return oarcore.AccountUsage{
+		Kind:        oarcore.AccountUsageAvailable,
 		Plan:        &plan,
 		RateLimited: !balance.IsAvailable,
-		Windows:     []oar.UsageWindow{},
+		Windows:     []oarcore.UsageWindow{},
 	}, nil
 }
 
@@ -266,8 +267,8 @@ func isValidSessionID(id string) bool {
 	return true
 }
 
-func (r *VibeValleyRuntime) Open(ctx context.Context, opts oar.SessionOptions) (oar.Session, error) {
-	if err := oar.CheckCwd(opts.Cwd); err != nil {
+func (r *VibeValleyRuntime) Open(ctx context.Context, opts oarcore.SessionOptions) (oarcore.Session, error) {
+	if err := oarcore.CheckCwd(opts.Cwd); err != nil {
 		return nil, err
 	}
 
@@ -288,12 +289,12 @@ func (r *VibeValleyRuntime) Open(ctx context.Context, opts oar.SessionOptions) (
 		if spec, ok := ai.FindModel(stripped); ok {
 			model = spec.ID
 		} else if strings.TrimSpace(ai.StripProviderPrefix(requestedRaw)) == "" {
-			return nil, oar.UnsupportedError("model", fmt.Sprintf("%s has no model `%s`", ID, requestedRaw))
+			return nil, oarcore.UnsupportedError("model", fmt.Sprintf("%s has no model `%s`", ID, requestedRaw))
 		} else {
 			model = requestedRaw
 		}
 	case strings.TrimSpace(ai.StripProviderPrefix(requestedRaw)) == "":
-		return nil, oar.UnsupportedError("model", fmt.Sprintf("%s has no model `%s`", ID, requestedRaw))
+		return nil, oarcore.UnsupportedError("model", fmt.Sprintf("%s has no model `%s`", ID, requestedRaw))
 	default:
 		model = requestedRaw
 	}
@@ -306,7 +307,7 @@ func (r *VibeValleyRuntime) Open(ctx context.Context, opts oar.SessionOptions) (
 	if opts.Resume != nil {
 		id := *opts.Resume
 		if !isValidSessionID(id) {
-			return nil, oar.RejectedError("session_not_found: " + id)
+			return nil, oarcore.RejectedError("session_not_found: " + id)
 		}
 		conv := harness.WorkerConversation(id)
 		if err := shared.Store().Read(ctx, func(rd *durable.Read) error {
@@ -314,9 +315,9 @@ func (r *VibeValleyRuntime) Open(ctx context.Context, opts oar.SessionOptions) (
 			return err
 		}); err != nil {
 			if durable.IsKind(err, durable.ErrMissing) {
-				return nil, oar.RejectedError("session_not_found: " + id)
+				return nil, oarcore.RejectedError("session_not_found: " + id)
 			}
-			return nil, oar.IoError(err.Error())
+			return nil, oarcore.IoError(err.Error())
 		}
 	}
 
@@ -352,7 +353,7 @@ func (r *VibeValleyRuntime) Open(ctx context.Context, opts oar.SessionOptions) (
 	brain := core.NewBrain(r.resolveClient(), model, system)
 	brain.Effort = opts.Effort
 	brain.Cwd = opts.Cwd
-	if permMode == oar.PermissionPlan {
+	if permMode == oarcore.PermissionPlan {
 		brain.Tools = tools.ReadOnlyTools(ws)
 	} else {
 		brain.Tools = tools.CodingTools(ws)
@@ -362,14 +363,14 @@ func (r *VibeValleyRuntime) Open(ctx context.Context, opts oar.SessionOptions) (
 	}))
 	brain.Tools = append(brain.Tools, extensions.TodoTools(extensions.NewTodoGraph())...)
 	brain.Tools = append(brain.Tools, tools.WebTools(r.search)...)
-	if permMode != oar.PermissionPlan {
+	if permMode != oarcore.PermissionPlan {
 		brain.Tools = append(brain.Tools, core.AdaptTypedTool(&extensions.SpawnAgent{Parent: "VibeValley"}))
 	}
 
 	if len(opts.McpServers) > 0 {
 		var cfg resources.McpConfig
-		if err := json.Unmarshal(oar.McpConfig(opts.McpServers), &cfg); err != nil {
-			return nil, oar.UnsupportedError("mcp_servers", err.Error())
+		if err := json.Unmarshal(oarcore.McpConfig(opts.McpServers), &cfg); err != nil {
+			return nil, oarcore.UnsupportedError("mcp_servers", err.Error())
 		}
 		hub := resources.ConnectMcpHub(ctx, cfg)
 		brain.Tools = append(brain.Tools, hub.Tools()...)
@@ -385,18 +386,18 @@ func (r *VibeValleyRuntime) Open(ctx context.Context, opts oar.SessionOptions) (
 		brain.Tools = filtered
 	}
 
-	var recFile *oar.RecordFile
+	var recFile *oarcore.RecordFile
 	if opts.RecordTo != "" {
-		recFile, err = oar.OpenRecordFile(opts.RecordTo)
+		recFile, err = oarcore.OpenRecordFile(opts.RecordTo)
 		if err != nil {
 			return nil, err
 		}
 	}
 	modelCopy := model
-	recorder := oar.StartRecorder(recFile, ID, sessionID, opts.Cwd, &modelCopy)
-	sc := oar.NewSessionCore(ID, sessionID, recorder)
-	sc.EmitRoot(oar.EventKind{
-		Type:      oar.EventSessionStarted,
+	recorder := oarcore.StartRecorder(recFile, ID, sessionID, opts.Cwd, &modelCopy)
+	sc := oarcore.NewSessionCore(ID, sessionID, recorder)
+	sc.EmitRoot(oarcore.EventKind{
+		Type:      oarcore.EventSessionStarted,
 		SessionID: sessionID,
 		Model:     &modelCopy,
 	})

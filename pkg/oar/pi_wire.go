@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
 // --- Pi RPC wire records -----------------------------------------------------
@@ -73,11 +74,11 @@ type piUsage struct {
 	} `json:"cost,omitempty"`
 }
 
-func (u *piUsage) toOarUsage() Usage {
+func (u *piUsage) toOarUsage() core.Usage {
 	if u == nil {
-		return Usage{}
+		return core.Usage{}
 	}
-	var out Usage
+	var out core.Usage
 	if u.Input > 0 {
 		v := u.Input
 		out.InputTokens = &v
@@ -239,18 +240,18 @@ func (d *piDriver) handleLine(line string) {
 					d.mu.Lock()
 					d.sawDeltaInTurn = true
 					d.mu.Unlock()
-					d.core.EmitRoot(EventKind{Type: EventTextDelta, Text: ev.Delta})
+					d.core.EmitRoot(core.EventKind{Type: core.EventTextDelta, Text: ev.Delta})
 				}
 			case "thinking_delta":
 				if ev.Delta != "" {
-					d.core.EmitRoot(EventKind{Type: EventThinkingDelta, Text: ev.Delta})
+					d.core.EmitRoot(core.EventKind{Type: core.EventThinkingDelta, Text: ev.Delta})
 				}
 			case "error":
 				if ev.Error != "" {
 					d.mu.Lock()
 					d.turnErrMsg = ev.Error
 					d.mu.Unlock()
-					d.core.EmitRoot(EventKind{Type: EventError, Message: ev.Error})
+					d.core.EmitRoot(core.EventKind{Type: core.EventError, Message: ev.Error})
 				}
 			}
 		}
@@ -270,7 +271,7 @@ func (d *piDriver) handleLine(line string) {
 			}
 			d.mu.Unlock()
 			if env.Message.ErrorMessage != "" {
-				d.core.EmitRoot(EventKind{Type: EventError, Message: env.Message.ErrorMessage})
+				d.core.EmitRoot(core.EventKind{Type: core.EventError, Message: env.Message.ErrorMessage})
 			}
 		}
 
@@ -288,8 +289,8 @@ func (d *piDriver) handleLine(line string) {
 			d.toolFilePaths[env.ToolCallID] = p
 			d.mu.Unlock()
 		}
-		d.core.EmitRoot(EventKind{
-			Type:  EventToolCallStarted,
+		d.core.EmitRoot(core.EventKind{
+			Type:  core.EventToolCallStarted,
 			ID:    env.ToolCallID,
 			Name:  env.ToolName,
 			Input: in,
@@ -301,15 +302,15 @@ func (d *piDriver) handleLine(line string) {
 			return
 		}
 		outText, imgs := extractPiToolResult(env.Result)
-		d.core.EmitRoot(EventKind{
-			Type:   EventToolCallFinished,
+		d.core.EmitRoot(core.EventKind{
+			Type:   core.EventToolCallFinished,
 			ID:     env.ToolCallID,
 			OK:     !env.IsError,
 			Output: outText,
 		})
 		if len(imgs) > 0 {
-			d.core.EmitRoot(EventKind{
-				Type:   EventToolImages,
+			d.core.EmitRoot(core.EventKind{
+				Type:   core.EventToolImages,
 				ID:     env.ToolCallID,
 				Images: imgs,
 			})
@@ -319,10 +320,10 @@ func (d *piDriver) handleLine(line string) {
 		delete(d.toolFilePaths, env.ToolCallID)
 		d.mu.Unlock()
 		if !env.IsError && changedPath != "" {
-			d.core.EmitRoot(EventKind{
-				Type:   EventFileChanged,
+			d.core.EmitRoot(core.EventKind{
+				Type:   core.EventFileChanged,
 				Path:   changedPath,
-				Change: FileModified,
+				Change: core.FileModified,
 			})
 		}
 
@@ -335,8 +336,8 @@ func (d *piDriver) handleLine(line string) {
 		if trigger == "" {
 			trigger = "auto"
 		}
-		d.core.EmitRoot(EventKind{
-			Type:         EventContextCompacted,
+		d.core.EmitRoot(core.EventKind{
+			Type:         core.EventContextCompacted,
 			Trigger:      trigger,
 			TokensBefore: env.TokensBefore,
 			TokensAfter:  env.TokensAfter,
@@ -351,15 +352,15 @@ func (d *piDriver) handleLine(line string) {
 		usage := d.turnUsage
 		errMsg := d.turnErrMsg
 		d.mu.Unlock()
-		reason := StopCompleted
+		reason := core.StopCompleted
 		if env.Aborted {
-			reason = StopAborted
+			reason = core.StopAborted
 		} else if errMsg != "" {
-			reason = StopError
+			reason = core.StopError
 		}
 		if d.core.TurnActive() {
-			d.core.EmitRoot(EventKind{
-				Type:   EventTurnFinished,
+			d.core.EmitRoot(core.EventKind{
+				Type:   core.EventTurnFinished,
 				Reason: reason,
 				Usage:  usage,
 			})
@@ -371,8 +372,8 @@ func (d *piDriver) handleExtensionUIRequest(req piExtensionUIRequest) {
 	switch req.Method {
 	case "notify":
 		if strings.TrimSpace(req.Message) != "" {
-			d.core.EmitRoot(EventKind{
-				Type:    EventHookNotice,
+			d.core.EmitRoot(core.EventKind{
+				Type:    core.EventHookNotice,
 				Hook:    "pi:notify",
 				Message: req.Message,
 				Blocked: strings.EqualFold(req.NotifyType, "error"),
@@ -392,12 +393,12 @@ func (d *piDriver) handleExtensionUIRequest(req piExtensionUIRequest) {
 		if t := strings.TrimSpace(req.Title); t != "" && t != question {
 			header = &t
 		}
-		d.core.EmitRoot(EventKind{
-			Type:         EventInteractionRequested,
+		d.core.EmitRoot(core.EventKind{
+			Type:         core.EventInteractionRequested,
 			RequestID:    req.ID,
 			Header:       header,
 			QuestionText: question,
-			Options: []InteractionOption{
+			Options: []core.InteractionOption{
 				{ID: "confirm", Label: "Confirm"},
 				{ID: "decline", Label: "Cancel"},
 			},
@@ -407,15 +408,15 @@ func (d *piDriver) handleExtensionUIRequest(req piExtensionUIRequest) {
 		d.mu.Lock()
 		d.pendingUI[req.ID] = piPendingUI{method: "select", options: append([]string(nil), req.Options...)}
 		d.mu.Unlock()
-		opts := make([]InteractionOption, 0, len(req.Options))
+		opts := make([]core.InteractionOption, 0, len(req.Options))
 		for i, label := range req.Options {
-			opts = append(opts, InteractionOption{
+			opts = append(opts, core.InteractionOption{
 				ID:    fmt.Sprintf("opt-%d", i),
 				Label: label,
 			})
 		}
-		d.core.EmitRoot(EventKind{
-			Type:         EventInteractionRequested,
+		d.core.EmitRoot(core.EventKind{
+			Type:         core.EventInteractionRequested,
 			RequestID:    req.ID,
 			QuestionText: strings.TrimSpace(req.Title),
 			Options:      opts,
@@ -429,8 +430,8 @@ func (d *piDriver) handleExtensionUIRequest(req piExtensionUIRequest) {
 		if req.Placeholder != "" {
 			question = question + " (" + req.Placeholder + ")"
 		}
-		d.core.EmitRoot(EventKind{
-			Type:         EventInteractionRequested,
+		d.core.EmitRoot(core.EventKind{
+			Type:         core.EventInteractionRequested,
 			RequestID:    req.ID,
 			QuestionText: question,
 			AllowCustom:  true,
@@ -473,12 +474,12 @@ func extractPiToolFilePath(toolName string, args json.RawMessage) string {
 	return ""
 }
 
-func extractPiToolResult(res *piToolResult) (string, []ImageData) {
+func extractPiToolResult(res *piToolResult) (string, []core.ImageData) {
 	if res == nil || len(res.Content) == 0 {
 		return "", nil
 	}
 	var parts []string
-	var imgs []ImageData
+	var imgs []core.ImageData
 	for _, c := range res.Content {
 		switch c.Type {
 		case "text":
@@ -491,7 +492,7 @@ func extractPiToolResult(res *piToolResult) (string, []ImageData) {
 				if mt == "" {
 					mt = "image/png"
 				}
-				imgs = append(imgs, ImageData{MediaType: mt, Data: c.Data})
+				imgs = append(imgs, core.ImageData{MediaType: mt, Data: c.Data})
 			}
 		}
 	}

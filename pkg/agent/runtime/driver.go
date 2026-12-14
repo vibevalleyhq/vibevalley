@@ -16,7 +16,7 @@ import (
 	"vibevalley.dev/vibevalley/pkg/agent/extensions/vivianplugin"
 	"vibevalley.dev/vibevalley/pkg/agent/harness"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
-	"vibevalley.dev/vibevalley/pkg/oar"
+	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
 type trackedToolCall struct {
@@ -45,12 +45,12 @@ type settleFailurePayload struct {
 }
 
 type workerDriver struct {
-	oar.BaseDriver
+	oarcore.BaseDriver
 
 	execution    *harness.SharedExecution
 	conversation string
 	brain        *core.Brain
-	core         *oar.SessionCore
+	core         *oarcore.SessionCore
 
 	activeMu sync.Mutex
 	activeID string
@@ -64,11 +64,11 @@ func openWorkerDriver(
 	execution *harness.SharedExecution,
 	sessionID string,
 	brain *core.Brain,
-	sc *oar.SessionCore,
+	sc *oarcore.SessionCore,
 	cwd string,
-	permMode oar.PermissionMode,
-	caps oar.Capabilities,
-) (oar.Session, error) {
+	permMode oarcore.PermissionMode,
+	caps oarcore.Capabilities,
+) (oarcore.Session, error) {
 	conversation := harness.WorkerConversation(sessionID)
 
 	var cmdMu sync.Mutex
@@ -77,16 +77,16 @@ func openWorkerDriver(
 	observer := func(event core.AgentEvent) {
 		switch event.Kind {
 		case core.EventTextDelta:
-			sc.EmitRoot(oar.EventKind{Type: oar.EventTextDelta, Text: event.Delta})
+			sc.EmitRoot(oarcore.EventKind{Type: oarcore.EventTextDelta, Text: event.Delta})
 		case core.EventReasoningDelta:
-			sc.EmitRoot(oar.EventKind{Type: oar.EventThinkingDelta, Text: event.Delta})
+			sc.EmitRoot(oarcore.EventKind{Type: oarcore.EventThinkingDelta, Text: event.Delta})
 		case core.EventToolStart:
 			displayName, displayInput := unwrapGatewayToolEvent(event.Name, decodeOrQuoteJSON(event.Arguments))
 			cmdMu.Lock()
 			commands[event.ID] = trackedToolCall{name: displayName, input: displayInput}
 			cmdMu.Unlock()
-			sc.EmitRoot(oar.EventKind{
-				Type:  oar.EventToolCallStarted,
+			sc.EmitRoot(oarcore.EventKind{
+				Type:  oarcore.EventToolCallStarted,
 				ID:    event.ID,
 				Name:  displayName,
 				Input: displayInput,
@@ -94,8 +94,8 @@ func openWorkerDriver(
 		case core.EventToolEnd:
 			ok := !event.Output.IsError
 			outText := event.Output.Text
-			sc.EmitRoot(oar.EventKind{
-				Type:   oar.EventToolCallFinished,
+			sc.EmitRoot(oarcore.EventKind{
+				Type:   oarcore.EventToolCallFinished,
 				ID:     event.ID,
 				OK:     ok,
 				Output: outText,
@@ -107,12 +107,12 @@ func openWorkerDriver(
 			if found && ok && (tracked.name == "write" || tracked.name == "edit") {
 				var probe pathInputProbe
 				if err := json.Unmarshal(tracked.input, &probe); err == nil && probe.Path != "" {
-					change := oar.FileModified
+					change := oarcore.FileModified
 					if tracked.name == "write" {
-						change = oar.FileCreated
+						change = oarcore.FileCreated
 					}
-					sc.EmitRoot(oar.EventKind{
-						Type:   oar.EventFileChanged,
+					sc.EmitRoot(oarcore.EventKind{
+						Type:   oarcore.EventFileChanged,
 						Path:   filepath.Join(cwd, probe.Path),
 						Change: change,
 					})
@@ -120,8 +120,8 @@ func openWorkerDriver(
 			}
 		case core.EventPermissionRequested:
 			displayTool, displayInput := unwrapGatewayToolEvent(event.ToolName, decodeOrQuoteJSON(event.Arguments))
-			sc.EmitRoot(oar.EventKind{
-				Type:      oar.EventPermissionRequested,
+			sc.EmitRoot(oarcore.EventKind{
+				Type:      oarcore.EventPermissionRequested,
 				RequestID: event.ToolCallID,
 				Tool:      displayTool,
 				Input:     displayInput,
@@ -137,8 +137,8 @@ func openWorkerDriver(
 				v := event.Label
 				namePtr = &v
 			}
-			sc.EmitRoot(oar.EventKind{
-				Type:           oar.EventSubagentSpawned,
+			sc.EmitRoot(oarcore.EventKind{
+				Type:           oarcore.EventSubagentSpawned,
 				ParentThreadID: event.ParentConversationID,
 				ThreadID:       event.ChildConversationID,
 				Task:           taskPtr,
@@ -154,21 +154,21 @@ func openWorkerDriver(
 				v := event.Message
 				msgPtr = &v
 			}
-			sc.EmitRoot(oar.EventKind{
-				Type:       oar.EventSubagentStatusChanged,
+			sc.EmitRoot(oarcore.EventKind{
+				Type:       oarcore.EventSubagentStatusChanged,
 				ThreadID:   event.ChildConversationID,
 				TurnIDOpt:  turnPtr,
 				Status:     mapSubagentStatus(event.Status),
 				MessageOpt: msgPtr,
 			})
 		case core.EventError:
-			var code *oar.ErrorCode
+			var code *oarcore.ErrorCode
 			if event.Code != nil {
 				c := *event.Code
 				code = &c
 			}
-			sc.EmitRoot(oar.EventKind{
-				Type:    oar.EventError,
+			sc.EmitRoot(oarcore.EventKind{
+				Type:    oarcore.EventError,
 				Message: event.Message,
 				Code:    code,
 			})
@@ -235,8 +235,8 @@ func openWorkerDriver(
 			return nil, err
 		}
 		for _, pending := range pendingApprovals {
-			sc.EmitRoot(oar.EventKind{
-				Type:      oar.EventPermissionRequested,
+			sc.EmitRoot(oarcore.EventKind{
+				Type:      oarcore.EventPermissionRequested,
 				RequestID: pending.ToolCallID,
 				Tool:      pending.ToolName,
 				Input:     pending.ArgsJSON,
@@ -261,7 +261,7 @@ func openWorkerDriver(
 	if unfinished != nil {
 		driver.follow(*unfinished)
 	}
-	return oar.NewCoreSession(sc, driver, caps), nil
+	return oarcore.NewCoreSession(sc, driver, caps), nil
 }
 
 func (d *workerDriver) follow(task durable.Task) {
@@ -296,19 +296,19 @@ func (d *workerDriver) follow(task durable.Task) {
 			if durable.IsKind(err, durable.ErrClosed) || followCtx.Err() != nil {
 				return
 			}
-			var code *oar.ErrorCode
+			var code *oarcore.ErrorCode
 			if durable.IsKind(err, durable.ErrMissingApiKey) {
-				c := oar.ErrorCodeMissingApiKey
+				c := oarcore.ErrorCodeMissingApiKey
 				code = &c
 			}
-			sc.EmitRoot(oar.EventKind{
-				Type:    oar.EventError,
+			sc.EmitRoot(oarcore.EventKind{
+				Type:    oarcore.EventError,
 				Message: err.Error(),
 				Code:    code,
 			})
-			sc.EmitRoot(oar.EventKind{
-				Type:   oar.EventTurnFinished,
-				Reason: oar.StopError,
+			sc.EmitRoot(oarcore.EventKind{
+				Type:   oarcore.EventTurnFinished,
+				Reason: oarcore.StopError,
 			})
 			return
 		}
@@ -316,7 +316,7 @@ func (d *workerDriver) follow(task durable.Task) {
 		if done.TerminalReason == "completed" {
 			var res completedTaskResult
 			_ = json.Unmarshal(done.Result, &res)
-			reason := oar.StopCompleted
+			reason := oarcore.StopCompleted
 			if res.MaxIterationsReached {
 				var summary, unmet string
 				if res.RubricVerdict != nil {
@@ -330,11 +330,11 @@ func (d *workerDriver) follow(task durable.Task) {
 					}
 					msg += unmet
 				}
-				sc.EmitRoot(oar.EventKind{
-					Type:    oar.EventError,
+				sc.EmitRoot(oarcore.EventKind{
+					Type:    oarcore.EventError,
 					Message: msg,
 				})
-				reason = oar.StopMaxTurns
+				reason = oarcore.StopMaxTurns
 			}
 			inTok := res.Usage.Input
 			outTok := res.Usage.Output
@@ -343,10 +343,10 @@ func (d *workerDriver) follow(task durable.Task) {
 				usd := ai.ChargeUSD(price, res.Usage)
 				costPtr = &usd
 			}
-			sc.EmitRoot(oar.EventKind{
-				Type:   oar.EventTurnFinished,
+			sc.EmitRoot(oarcore.EventKind{
+				Type:   oarcore.EventTurnFinished,
 				Reason: reason,
-				Usage: oar.Usage{
+				Usage: oarcore.Usage{
 					InputTokens:  &inTok,
 					OutputTokens: &outTok,
 					CostUSD:      costPtr,
@@ -356,8 +356,8 @@ func (d *workerDriver) follow(task durable.Task) {
 		}
 
 		if done.ErrorText != "" {
-			sc.EmitRoot(oar.EventKind{
-				Type:    oar.EventError,
+			sc.EmitRoot(oarcore.EventKind{
+				Type:    oarcore.EventError,
 				Message: done.ErrorText,
 			})
 		}
@@ -372,19 +372,19 @@ func (d *workerDriver) follow(task durable.Task) {
 				return err
 			})
 		}
-		stopReason := oar.StopError
+		stopReason := oarcore.StopError
 		if done.TerminalReason == "aborted" {
-			stopReason = oar.StopAborted
+			stopReason = oarcore.StopAborted
 		}
-		sc.EmitRoot(oar.EventKind{
-			Type:   oar.EventTurnFinished,
+		sc.EmitRoot(oarcore.EventKind{
+			Type:   oarcore.EventTurnFinished,
 			Reason: stopReason,
 		})
 	})
 }
 
-func (d *workerDriver) StartTurn(ctx context.Context, content []oar.ContentBlock) error {
-	prompt := oar.RenderText(content)
+func (d *workerDriver) StartTurn(ctx context.Context, content []oarcore.ContentBlock) error {
+	prompt := oarcore.RenderText(content)
 	span := d.core.SpanID()
 	key := span
 	if !strings.HasPrefix(key, "work:") {
@@ -406,8 +406,8 @@ func (d *workerDriver) StartTurn(ctx context.Context, content []oar.ContentBlock
 	return nil
 }
 
-func (d *workerDriver) Steer(ctx context.Context, content []oar.ContentBlock) error {
-	prompt := oar.RenderText(content)
+func (d *workerDriver) Steer(ctx context.Context, content []oarcore.ContentBlock) error {
+	prompt := oarcore.RenderText(content)
 	key := kitcore.NewID()
 	if err := d.execution.Store().Write(ctx, func(tx *durable.Tx) error {
 		_, _, err := core.SubmitSteer(tx, d.conversation, key, prompt)
@@ -434,14 +434,14 @@ func (d *workerDriver) Compact(ctx context.Context) error {
 	_, err := d.execution.Harness.Engine().CompactManual(ctx, d.conversation, d.brain.Model)
 	if err != nil {
 		if durable.IsKind(err, durable.ErrInvalid) {
-			return oar.RejectedError("busy: " + err.Error())
+			return oarcore.RejectedError("busy: " + err.Error())
 		}
 		return failedStoreErr(err)
 	}
 	return nil
 }
 
-func (d *workerDriver) RespondPermission(ctx context.Context, requestID string, decision oar.PermissionDecision) error {
+func (d *workerDriver) RespondPermission(ctx context.Context, requestID string, decision oarcore.PermissionDecision) error {
 	var taskID string
 	if err := d.execution.Store().Read(ctx, func(r *durable.Read) error {
 		gov, err := core.ReadDocOpt(r, core.GovernanceDoc, core.ConversationScope, d.conversation)
@@ -466,11 +466,11 @@ func (d *workerDriver) RespondPermission(ctx context.Context, requestID string, 
 		d.activeMu.Unlock()
 	}
 	if taskID == "" {
-		return oar.RejectedError("unknown_request: " + requestID)
+		return oarcore.RejectedError("unknown_request: " + requestID)
 	}
-	approved := decision.Kind == oar.DecisionAllowOnce || decision.Kind == oar.DecisionAllowAlways
+	approved := decision.Kind == oarcore.DecisionAllowOnce || decision.Kind == oarcore.DecisionAllowAlways
 	var reason string
-	if decision.Kind == oar.DecisionDeny && decision.Message != nil {
+	if decision.Kind == oarcore.DecisionDeny && decision.Message != nil {
 		reason = *decision.Message
 	}
 	if err := extensions.Resolve(ctx, d.execution.Store(), d.execution.Scheduler, d.conversation, taskID, extensions.Decision{
@@ -511,42 +511,42 @@ func decodeOrQuoteJSON(raw string) json.RawMessage {
 	return quoted
 }
 
-func permissionModeStr(mode oar.PermissionMode) string {
+func permissionModeStr(mode oarcore.PermissionMode) string {
 	switch mode {
-	case oar.PermissionAsk:
+	case oarcore.PermissionAsk:
 		return "ask"
-	case oar.PermissionAcceptEdits:
+	case oarcore.PermissionAcceptEdits:
 		return "accept_edits"
-	case oar.PermissionBypass:
+	case oarcore.PermissionBypass:
 		return "bypass"
-	case oar.PermissionPlan:
+	case oarcore.PermissionPlan:
 		return "plan"
 	default:
 		return "ask"
 	}
 }
 
-func mapSubagentStatus(status string) oar.SubagentStatus {
+func mapSubagentStatus(status string) oarcore.SubagentStatus {
 	switch status {
 	case "pending_init":
-		return oar.SubagentPendingInit
+		return oarcore.SubagentPendingInit
 	case "running":
-		return oar.SubagentRunning
+		return oarcore.SubagentRunning
 	case "interrupted":
-		return oar.SubagentInterrupted
+		return oarcore.SubagentInterrupted
 	case "completed":
-		return oar.SubagentCompleted
+		return oarcore.SubagentCompleted
 	case "errored":
-		return oar.SubagentErrored
+		return oarcore.SubagentErrored
 	case "shutdown":
-		return oar.SubagentShutdown
+		return oarcore.SubagentShutdown
 	default:
-		return oar.SubagentNotFound
+		return oarcore.SubagentNotFound
 	}
 }
 
 func failedStoreErr(err error) error {
-	return oar.IoError(err.Error())
+	return oarcore.IoError(err.Error())
 }
 
 // unwrapGatewayToolEvent unwraps vv_call_tool into its real target identity

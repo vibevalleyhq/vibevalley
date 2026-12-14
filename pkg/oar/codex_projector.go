@@ -164,7 +164,7 @@ func codexToolOK(item json.RawMessage) bool {
 	return true
 }
 
-func codexFileChanges(item json.RawMessage) []EventKind {
+func codexFileChanges(item json.RawMessage) []core.EventKind {
 	var parsed struct {
 		Changes []struct {
 			Path string `json:"path"`
@@ -177,22 +177,22 @@ func codexFileChanges(item json.RawMessage) []EventKind {
 	if json.Unmarshal(item, &parsed) != nil {
 		return nil
 	}
-	var out []EventKind
+	var out []core.EventKind
 	for _, ch := range parsed.Changes {
 		if ch.Path == "" {
 			continue
 		}
 		switch ch.Kind.Type {
 		case "add":
-			out = append(out, EventKind{Type: EventFileChanged, Path: ch.Path, Change: FileCreated})
+			out = append(out, core.EventKind{Type: core.EventFileChanged, Path: ch.Path, Change: core.FileCreated})
 		case "delete":
-			out = append(out, EventKind{Type: EventFileChanged, Path: ch.Path, Change: FileDeleted})
+			out = append(out, core.EventKind{Type: core.EventFileChanged, Path: ch.Path, Change: core.FileDeleted})
 		default:
 			if ch.Kind.MovePath != "" {
-				out = append(out, EventKind{Type: EventFileChanged, Path: ch.Path, Change: FileDeleted})
-				out = append(out, EventKind{Type: EventFileChanged, Path: ch.Kind.MovePath, Change: FileCreated})
+				out = append(out, core.EventKind{Type: core.EventFileChanged, Path: ch.Path, Change: core.FileDeleted})
+				out = append(out, core.EventKind{Type: core.EventFileChanged, Path: ch.Kind.MovePath, Change: core.FileCreated})
 			} else {
-				out = append(out, EventKind{Type: EventFileChanged, Path: ch.Path, Change: FileModified})
+				out = append(out, core.EventKind{Type: core.EventFileChanged, Path: ch.Path, Change: core.FileModified})
 			}
 		}
 	}
@@ -312,18 +312,18 @@ func (p *CodexProjector) project(method string, params json.RawMessage) ([]codex
 		if delta, ok := core.StrOf(params, "delta"); ok && delta != "" {
 			itemID, _ := core.StrOf(params, "itemId")
 			p.streamedItems[codexItemKey{thread, itemID}] = struct{}{}
-			out = append(out, codexProjectedEvent{Path: path, Kind: EventKind{Type: EventTextDelta, Text: delta}})
+			out = append(out, codexProjectedEvent{Path: path, Kind: core.EventKind{Type: core.EventTextDelta, Text: delta}})
 		}
 	case "item/reasoning/summaryTextDelta", "item/reasoning/textDelta":
 		if delta, ok := core.StrOf(params, "delta"); ok && delta != "" {
 			itemID, _ := core.StrOf(params, "itemId")
 			p.streamedItems[codexItemKey{thread, itemID}] = struct{}{}
-			out = append(out, codexProjectedEvent{Path: path, Kind: EventKind{Type: EventThinkingDelta, Text: delta}})
+			out = append(out, codexProjectedEvent{Path: path, Kind: core.EventKind{Type: core.EventThinkingDelta, Text: delta}})
 		}
 	case "item/reasoning/summaryPartAdded":
 		itemID, _ := core.StrOf(params, "itemId")
 		if _, ok := p.streamedItems[codexItemKey{thread, itemID}]; ok {
-			out = append(out, codexProjectedEvent{Path: path, Kind: EventKind{Type: EventThinkingDelta, Text: "\n\n"}})
+			out = append(out, codexProjectedEvent{Path: path, Kind: core.EventKind{Type: core.EventThinkingDelta, Text: "\n\n"}})
 		}
 	case "item/started":
 		var parsed struct {
@@ -343,8 +343,8 @@ func (p *CodexProjector) project(method string, params json.RawMessage) ([]codex
 			p.items[k] = parsed.Item
 			out = append(out, codexProjectedEvent{
 				Path: path,
-				Kind: EventKind{
-					Type:  EventToolCallStarted,
+				Kind: core.EventKind{
+					Type:  core.EventToolCallStarted,
 					ID:    id,
 					Name:  codexToolName(parsed.Item),
 					Input: codexToolInput(parsed.Item),
@@ -370,14 +370,14 @@ func (p *CodexProjector) project(method string, params json.RawMessage) ([]codex
 				if _, streamed := p.streamedItems[k]; !streamed {
 					out = append(out, codexProjectedEvent{
 						Path: append([]string(nil), path...),
-						Kind: EventKind{Type: EventTextDelta, Text: text},
+						Kind: core.EventKind{Type: core.EventTextDelta, Text: text},
 					})
 				}
 				if !root && parsed.TurnID != "" {
 					out = append(out, codexProjectedEvent{
 						Path: path,
-						Kind: EventKind{
-							Type:     EventSubagentMessage,
+						Kind: core.EventKind{
+							Type:     core.EventSubagentMessage,
 							ThreadID: thread,
 							TurnID:   parsed.TurnID,
 							Text:     text,
@@ -399,7 +399,7 @@ func (p *CodexProjector) project(method string, params json.RawMessage) ([]codex
 				if len(parts) > 0 {
 					out = append(out, codexProjectedEvent{
 						Path: path,
-						Kind: EventKind{Type: EventThinkingDelta, Text: strings.Join(parts, "\n\n")},
+						Kind: core.EventKind{Type: core.EventThinkingDelta, Text: strings.Join(parts, "\n\n")},
 					})
 				}
 			}
@@ -407,8 +407,8 @@ func (p *CodexProjector) project(method string, params json.RawMessage) ([]codex
 			if _, had := p.items[k]; !had {
 				out = append(out, codexProjectedEvent{
 					Path: append([]string(nil), path...),
-					Kind: EventKind{
-						Type:  EventToolCallStarted,
+					Kind: core.EventKind{
+						Type:  core.EventToolCallStarted,
 						ID:    id,
 						Name:  codexToolName(parsed.Item),
 						Input: codexToolInput(parsed.Item),
@@ -420,8 +420,8 @@ func (p *CodexProjector) project(method string, params json.RawMessage) ([]codex
 			ok := codexToolOK(parsed.Item)
 			out = append(out, codexProjectedEvent{
 				Path: append([]string(nil), path...),
-				Kind: EventKind{
-					Type:   EventToolCallFinished,
+				Kind: core.EventKind{
+					Type:   core.EventToolCallFinished,
 					ID:     id,
 					OK:     ok,
 					Output: codexToolOutput(parsed.Item),
@@ -485,7 +485,7 @@ func (p *CodexProjector) project(method string, params json.RawMessage) ([]codex
 			if root {
 				p.errorInTurn = true
 			}
-			out = append(out, codexProjectedEvent{Path: path, Kind: EventKind{Type: EventError, Message: msg}})
+			out = append(out, codexProjectedEvent{Path: path, Kind: core.EventKind{Type: core.EventError, Message: msg}})
 		}
 	case "turn/completed":
 		var parsed struct {
@@ -501,16 +501,16 @@ func (p *CodexProjector) project(method string, params json.RawMessage) ([]codex
 		if parsed.Turn != nil {
 			statusStr = parsed.Turn.Status
 		}
-		var reason StopReason
+		var reason core.StopReason
 		switch statusStr {
 		case "completed":
-			reason = StopCompleted
+			reason = core.StopCompleted
 		case "interrupted":
-			reason = StopAborted
+			reason = core.StopAborted
 		default:
-			reason = StopError
+			reason = core.StopError
 		}
-		if reason == StopError && !(root && p.errorInTurn) {
+		if reason == core.StopError && !(root && p.errorInTurn) {
 			var msg string
 			if parsed.Turn != nil && parsed.Turn.Error != nil && parsed.Turn.Error.Message != "" {
 				msg = parsed.Turn.Error.Message
@@ -523,9 +523,9 @@ func (p *CodexProjector) project(method string, params json.RawMessage) ([]codex
 				}
 				msg = "codex turn " + st
 			}
-			out = append(out, codexProjectedEvent{Path: append([]string(nil), path...), Kind: EventKind{Type: EventError, Message: msg}})
+			out = append(out, codexProjectedEvent{Path: append([]string(nil), path...), Kind: core.EventKind{Type: core.EventError, Message: msg}})
 		}
-		var u Usage
+		var u core.Usage
 		if root && p.total != nil && p.turnBaseline != nil {
 			base := *p.turnBaseline
 			p.turnBaseline = nil
@@ -540,7 +540,7 @@ func (p *CodexProjector) project(method string, params json.RawMessage) ([]codex
 			u.InputTokens = &inDiff
 			u.OutputTokens = &outDiff
 		}
-		out = append(out, codexProjectedEvent{Path: path, Kind: EventKind{Type: EventTurnFinished, Reason: reason, Usage: u}})
+		out = append(out, codexProjectedEvent{Path: path, Kind: core.EventKind{Type: core.EventTurnFinished, Reason: reason, Usage: u}})
 	}
 	return out, true
 }
@@ -695,13 +695,13 @@ func (p *CodexProjector) ServerRequest(method string, params json.RawMessage) Co
 }
 
 // CodexDecisionReply encodes the JSON-RPC result body for a Codex approval request.
-func CodexDecisionReply(method string, params json.RawMessage, decision PermissionDecision) json.RawMessage {
+func CodexDecisionReply(method string, params json.RawMessage, decision core.PermissionDecision) json.RawMessage {
 	modern := func(once, always, no string) json.RawMessage {
 		val := no
 		switch decision.Kind {
-		case DecisionAllowOnce:
+		case core.DecisionAllowOnce:
 			val = once
-		case DecisionAllowAlways:
+		case core.DecisionAllowAlways:
 			val = always
 		}
 		return mustMarshalRaw(struct {
@@ -717,12 +717,12 @@ func CodexDecisionReply(method string, params json.RawMessage, decision Permissi
 		}
 		_ = json.Unmarshal(params, &p)
 		switch decision.Kind {
-		case DecisionAllowOnce:
+		case core.DecisionAllowOnce:
 			return mustMarshalRaw(struct {
 				Permissions json.RawMessage `json:"permissions"`
 				Scope       string          `json:"scope"`
 			}{Permissions: rawOrNullLocal(p.Permissions), Scope: "turn"})
-		case DecisionAllowAlways:
+		case core.DecisionAllowAlways:
 			return mustMarshalRaw(struct {
 				Permissions json.RawMessage `json:"permissions"`
 				Scope       string          `json:"scope"`
@@ -734,4 +734,3 @@ func CodexDecisionReply(method string, params json.RawMessage, decision Permissi
 		return modern("accept", "acceptForSession", "decline")
 	}
 }
-

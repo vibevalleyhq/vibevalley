@@ -23,42 +23,44 @@ type CodexRuntime struct{}
 
 func NewCodexRuntime() *CodexRuntime { return &CodexRuntime{} }
 
-func (r *CodexRuntime) ID() string                        { return codexID }
-func (r *CodexRuntime) DisplayName() string               { return "Codex" }
-func (r *CodexRuntime) RefusedOptions() []RefusableOption { return RuntimeRefusedOptions(codexID) }
-func (r *CodexRuntime) ProbesStartAgent() bool            { return false }
+func (r *CodexRuntime) ID() string          { return codexID }
+func (r *CodexRuntime) DisplayName() string { return "Codex" }
+func (r *CodexRuntime) RefusedOptions() []core.RefusableOption {
+	return core.RuntimeRefusedOptions(codexID)
+}
+func (r *CodexRuntime) ProbesStartAgent() bool { return false }
 
-func (r *CodexRuntime) Capabilities() Capabilities {
-	spec, _ := LookupRuntimeSpec(codexID)
+func (r *CodexRuntime) Capabilities() core.Capabilities {
+	spec, _ := core.LookupRuntimeSpec(codexID)
 	return spec.Capabilities
 }
 
 // CodexLoginStatus interprets `codex login status` output.
-func CodexLoginStatus(ok bool, text string) LoginStatus {
+func CodexLoginStatus(ok bool, text string) core.LoginStatus {
 	for line := range strings.SplitSeq(text, "\n") {
 		if strings.EqualFold(strings.TrimSpace(line), "not logged in") {
-			return LoginSignedOut
+			return core.LoginSignedOut
 		}
 	}
 	if ok {
-		return LoginSignedIn
+		return core.LoginSignedIn
 	}
-	return LoginUnknown
+	return core.LoginUnknown
 }
 
-var codexLoginCheck = &LoginCheck{
+var codexLoginCheck = &core.LoginCheck{
 	Args:   []string{"login", "status"},
 	Status: CodexLoginStatus,
 }
 
 // CodexPolicy maps PermissionMode to Codex thread/start (approvalPolicy, sandbox).
-func CodexPolicy(mode PermissionMode) (approvalPolicy, sandbox string) {
+func CodexPolicy(mode core.PermissionMode) (approvalPolicy, sandbox string) {
 	switch mode.Effective() {
-	case PermissionAcceptEdits:
+	case core.PermissionAcceptEdits:
 		return "untrusted", "workspace-write"
-	case PermissionBypass:
+	case core.PermissionBypass:
 		return "never", "danger-full-access"
-	case PermissionPlan:
+	case core.PermissionPlan:
 		return "never", "read-only"
 	default:
 		return "untrusted", "read-only"
@@ -66,13 +68,13 @@ func CodexPolicy(mode PermissionMode) (approvalPolicy, sandbox string) {
 }
 
 // CodexTurnPolicy maps PermissionMode to Codex turn/start (approvalPolicy, SandboxPolicy.type).
-func CodexTurnPolicy(mode PermissionMode) (approvalPolicy, sandboxType string) {
+func CodexTurnPolicy(mode core.PermissionMode) (approvalPolicy, sandboxType string) {
 	switch mode.Effective() {
-	case PermissionAcceptEdits:
+	case core.PermissionAcceptEdits:
 		return "untrusted", "workspaceWrite"
-	case PermissionBypass:
+	case core.PermissionBypass:
 		return "never", "dangerFullAccess"
-	case PermissionPlan:
+	case core.PermissionPlan:
 		return "never", "readOnly"
 	default:
 		return "untrusted", "readOnly"
@@ -91,7 +93,7 @@ func trimNonEmptyPtr(s *string) *string {
 }
 
 // CodexOpenRequest builds the initial `thread/start` or `thread/resume` JSON-RPC method and params.
-func CodexOpenRequest(opts *SessionOptions) (string, json.RawMessage) {
+func CodexOpenRequest(opts *core.SessionOptions) (string, json.RawMessage) {
 	approval, sandbox := CodexPolicy(opts.PermissionMode)
 	fields := map[string]json.RawMessage{
 		"cwd":            mustMarshalRaw(opts.Cwd),
@@ -117,7 +119,7 @@ func CodexOpenRequest(opts *SessionOptions) (string, json.RawMessage) {
 	if len(opts.McpServers) > 0 {
 		servers := make(map[string]json.RawMessage, len(opts.McpServers))
 		for _, s := range opts.McpServers {
-			if s.Kind == McpServerHttp || (s.Kind == 0 && s.URL != "") {
+			if s.Kind == core.McpServerHttp || (s.Kind == 0 && s.URL != "") {
 				hdrs := make(map[string]string, len(s.Headers))
 				for _, h := range s.Headers {
 					hdrs[h.Key] = h.Value
@@ -166,18 +168,18 @@ var codexToolItems = []string{
 	"imageView",
 }
 
-func (r *CodexRuntime) Installation(ctx context.Context) Installation {
+func (r *CodexRuntime) Installation(ctx context.Context) core.Installation {
 	return core.ProbeInstallationWith(ctx, codexID, codexLoginCheck)
 }
 
-func (r *CodexRuntime) AccountUsage(ctx context.Context) (AccountUsage, error) {
-	binary, err := RequireBinary(codexID)
+func (r *CodexRuntime) AccountUsage(ctx context.Context) (core.AccountUsage, error) {
+	binary, err := core.RequireBinary(codexID)
 	if err != nil {
-		return AccountUsage{}, err
+		return core.AccountUsage{}, err
 	}
 	shared, err := connectCodex(ctx, binary, os.TempDir(), nil)
 	if err != nil {
-		return AccountUsage{}, err
+		return core.AccountUsage{}, err
 	}
 	defer shared.proc.KillChild(context.Background())
 
@@ -194,7 +196,7 @@ func (r *CodexRuntime) AccountUsage(ctx context.Context) (AccountUsage, error) {
 	nonSub := (acct.Account != nil && (acct.Account.Type == "apiKey" || acct.Account.Type == "amazonBedrock")) ||
 		(acct.RequiresOpenAIAuth != nil && !*acct.RequiresOpenAIAuth)
 	if nonSub {
-		return AccountUsage{Kind: AccountUsageUnsupported, Reason: "unsupported_auth_mode"}, nil
+		return core.AccountUsage{Kind: core.AccountUsageUnsupported, Reason: "unsupported_auth_mode"}, nil
 	}
 	var email *string
 	if acct.Account != nil && acct.Account.Type == "chatgpt" {
@@ -202,20 +204,20 @@ func (r *CodexRuntime) AccountUsage(ctx context.Context) (AccountUsage, error) {
 	}
 	limits, err := shared.call(ctx, "account/rateLimits/read", struct{}{})
 	if err != nil {
-		if ae, ok := err.(*AgentError); ok && ae.Kind == ErrProtocol && strings.Contains(strings.ToLower(ae.Message), "auth") {
-			return AccountUsage{Kind: AccountUsageReauthRequired, Reason: "not_authenticated"}, nil
+		if ae, ok := err.(*core.AgentError); ok && ae.Kind == core.ErrProtocol && strings.Contains(strings.ToLower(ae.Message), "auth") {
+			return core.AccountUsage{Kind: core.AccountUsageReauthRequired, Reason: "not_authenticated"}, nil
 		}
-		return AccountUsage{}, err
+		return core.AccountUsage{}, err
 	}
 	usage, ok := CodexUsageOf(limits, email)
 	if !ok {
-		return AccountUsage{}, ProtocolError("codex returned no usable account usage windows")
+		return core.AccountUsage{}, core.ProtocolError("codex returned no usable account usage windows")
 	}
 	return *usage, nil
 }
 
-func (r *CodexRuntime) ListModels(ctx context.Context) ([]ModelInfo, error) {
-	binary, err := RequireBinary(codexID)
+func (r *CodexRuntime) ListModels(ctx context.Context) ([]core.ModelInfo, error) {
+	binary, err := core.RequireBinary(codexID)
 	if err != nil {
 		return nil, err
 	}
@@ -225,7 +227,7 @@ func (r *CodexRuntime) ListModels(ctx context.Context) ([]ModelInfo, error) {
 	}
 	defer shared.proc.KillChild(context.Background())
 
-	var models []ModelInfo
+	var models []core.ModelInfo
 	cursor := json.RawMessage("null")
 	for {
 		pageRaw, err := shared.call(ctx, "model/list", struct {
@@ -265,7 +267,7 @@ func (r *CodexRuntime) ListModels(ctx context.Context) ([]ModelInfo, error) {
 			if name == "" {
 				name = id
 			}
-			info := NewModelInfo(id, name)
+			info := core.NewModelInfo(id, name)
 			for _, e := range m.SupportedReasoningEfforts {
 				if e.ReasoningEffort != "" {
 					info.EffortLevels = append(info.EffortLevels, e.ReasoningEffort)
@@ -295,7 +297,7 @@ func (r *CodexRuntime) ListModels(ctx context.Context) ([]ModelInfo, error) {
 
 // ApplyCodexConfiguredDefault reconciles Codex's model/list catalog with the user's
 // configured model and reasoning effort from config/read (~/.codex/config.toml).
-func ApplyCodexConfiguredDefault(models []ModelInfo, configuredModel, configuredEffort *string) []ModelInfo {
+func ApplyCodexConfiguredDefault(models []core.ModelInfo, configuredModel, configuredEffort *string) []core.ModelInfo {
 	var targetModel string
 	if m := trimNonEmptyPtr(configuredModel); m != nil {
 		targetModel = *m
@@ -340,17 +342,17 @@ func ApplyCodexConfiguredDefault(models []ModelInfo, configuredModel, configured
 		}
 		return models
 	}
-	custom := NewModelInfo(targetModel, targetModel)
+	custom := core.NewModelInfo(targetModel, targetModel)
 	custom.IsDefault = true
 	if targetEffort != "" {
 		eff := targetEffort
 		custom.DefaultEffort = &eff
 		custom.EffortLevels = []string{targetEffort}
 	}
-	return append([]ModelInfo{custom}, models...)
+	return append([]core.ModelInfo{custom}, models...)
 }
 
-func (r *CodexRuntime) Open(ctx context.Context, opts SessionOptions) (Session, error) {
+func (r *CodexRuntime) Open(ctx context.Context, opts core.SessionOptions) (core.Session, error) {
 	if err := opts.Prepare(codexID); err != nil {
 		return nil, err
 	}
@@ -367,8 +369,8 @@ func (r *CodexRuntime) Open(ctx context.Context, opts SessionOptions) (Session, 
 	if err != nil {
 		shared.proc.KillChild(ctx)
 		if opts.Resume != nil {
-			if ae, ok := err.(*AgentError); ok && ae.Kind == ErrProtocol {
-				return nil, RejectedError("session_not_found: " + ae.Message)
+			if ae, ok := err.(*core.AgentError); ok && ae.Kind == core.ErrProtocol {
+				return nil, core.RejectedError("session_not_found: " + ae.Message)
 			}
 		}
 		return nil, err
@@ -383,13 +385,13 @@ func (r *CodexRuntime) Open(ctx context.Context, opts SessionOptions) (Session, 
 	_ = json.Unmarshal(reply, &opened)
 	if opened.Thread == nil || opened.Thread.ID == "" {
 		shared.proc.KillChild(ctx)
-		return nil, ProtocolError(fmt.Sprintf("codex %s returned no thread id", method))
+		return nil, core.ProtocolError(fmt.Sprintf("codex %s returned no thread id", method))
 	}
 	threadID := opened.Thread.ID
 	reqModel := trimNonEmptyPtr(opts.Model)
 	if reqModel != nil && opened.Model != nil && *reqModel != *opened.Model {
 		shared.proc.KillChild(ctx)
-		return nil, UnsupportedError("model", fmt.Sprintf("codex runs `%s` although `%s` was requested", *opened.Model, *reqModel))
+		return nil, core.UnsupportedError("model", fmt.Sprintf("codex runs `%s` although `%s` was requested", *opened.Model, *reqModel))
 	}
 	sc, err := core.OpenSessionCore(codexID, threadID, &opts, opened.Model)
 	if err != nil {
@@ -399,7 +401,7 @@ func (r *CodexRuntime) Open(ctx context.Context, opts SessionOptions) (Session, 
 	if opts.Resume != nil {
 		sc.ResumeMeter(reply, "missing_codex_resume_baseline")
 	}
-	sc.EmitRoot(EventKind{Type: EventSessionStarted, SessionID: threadID, Model: opened.Model})
+	sc.EmitRoot(core.EventKind{Type: core.EventSessionStarted, SessionID: threadID, Model: opened.Model})
 	var initialTitle *string
 	if trimmed := strings.TrimSpace(opened.Thread.Name); trimmed != "" {
 		initialTitle = &trimmed
@@ -427,7 +429,7 @@ func (r *CodexRuntime) Open(ctx context.Context, opts SessionOptions) (Session, 
 	if msg, ok := shared.proc.ExitMessage(); ok {
 		shared.proc.FinishExit(sess.core, msg)
 	}
-	return NewCoreSession(sc, &codexDriver{shared: shared}, r.Capabilities()), nil
+	return core.NewCoreSession(sc, &codexDriver{shared: shared}, r.Capabilities()), nil
 }
 
 func codexWindowLabel(minutes *float64) string {
@@ -469,7 +471,7 @@ type wireCodexRateBucket struct {
 }
 
 // CodexUsageOf projects Codex's `account/rateLimits/read` result into AccountUsage.
-func CodexUsageOf(result json.RawMessage, email *string) (*AccountUsage, bool) {
+func CodexUsageOf(result json.RawMessage, email *string) (*core.AccountUsage, bool) {
 	cleanText := func(s *string) (string, bool) {
 		if s == nil {
 			return "", false
@@ -512,7 +514,7 @@ func CodexUsageOf(result json.RawMessage, email *string) (*AccountUsage, bool) {
 			buckets = append(buckets, b)
 		}
 	}
-	var windows []UsageWindow
+	var windows []core.UsageWindow
 	var rateLimited bool
 	var plan *string
 	for _, b := range buckets {
@@ -565,7 +567,7 @@ func CodexUsageOf(result json.RawMessage, email *string) (*AccountUsage, bool) {
 				ms := uint64(*pair.w.WindowDurationMin * 60_000.0)
 				durMs = &ms
 			}
-			windows = append(windows, UsageWindow{
+			windows = append(windows, core.UsageWindow{
 				Label:      label,
 				UsedRatio:  core.RatioFromPercent(used),
 				ResetsAt:   resetsAt,
@@ -580,8 +582,8 @@ func CodexUsageOf(result json.RawMessage, email *string) (*AccountUsage, bool) {
 	if len(windows) == 0 {
 		return nil, false
 	}
-	return &AccountUsage{
-		Kind:        AccountUsageAvailable,
+	return &core.AccountUsage{
+		Kind:        core.AccountUsageAvailable,
 		Plan:        plan,
 		Email:       email,
 		RateLimited: rateLimited,

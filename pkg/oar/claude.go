@@ -42,69 +42,71 @@ type ClaudeRuntime struct{}
 
 func NewClaudeRuntime() *ClaudeRuntime { return &ClaudeRuntime{} }
 
-func (r *ClaudeRuntime) ID() string                        { return claudeID }
-func (r *ClaudeRuntime) DisplayName() string               { return "Claude Code" }
-func (r *ClaudeRuntime) RefusedOptions() []RefusableOption { return RuntimeRefusedOptions(claudeID) }
-func (r *ClaudeRuntime) ProbesStartAgent() bool            { return false }
+func (r *ClaudeRuntime) ID() string          { return claudeID }
+func (r *ClaudeRuntime) DisplayName() string { return "Claude Code" }
+func (r *ClaudeRuntime) RefusedOptions() []core.RefusableOption {
+	return core.RuntimeRefusedOptions(claudeID)
+}
+func (r *ClaudeRuntime) ProbesStartAgent() bool { return false }
 
-func (r *ClaudeRuntime) Capabilities() Capabilities {
-	spec, _ := LookupRuntimeSpec(claudeID)
+func (r *ClaudeRuntime) Capabilities() core.Capabilities {
+	spec, _ := core.LookupRuntimeSpec(claudeID)
 	return spec.Capabilities
 }
 
-func claudePermissionModeFlag(mode PermissionMode) string {
+func claudePermissionModeFlag(mode core.PermissionMode) string {
 	switch mode.Effective() {
-	case PermissionAcceptEdits:
+	case core.PermissionAcceptEdits:
 		return "acceptEdits"
-	case PermissionBypass:
+	case core.PermissionBypass:
 		return "bypassPermissions"
-	case PermissionPlan:
+	case core.PermissionPlan:
 		return "plan"
 	default:
 		return "default"
 	}
 }
 
-func claudePermissionModeOf(flag string) (PermissionMode, bool) {
+func claudePermissionModeOf(flag string) (core.PermissionMode, bool) {
 	switch flag {
 	case "default", "manual":
-		return PermissionAsk, true
+		return core.PermissionAsk, true
 	case "acceptEdits":
-		return PermissionAcceptEdits, true
+		return core.PermissionAcceptEdits, true
 	case "bypassPermissions":
-		return PermissionBypass, true
+		return core.PermissionBypass, true
 	case "plan":
-		return PermissionPlan, true
+		return core.PermissionPlan, true
 	default:
 		return "", false
 	}
 }
 
 // ClaudeLoginStatus interprets `claude auth status` output.
-func ClaudeLoginStatus(ok bool, text string) LoginStatus {
+func ClaudeLoginStatus(ok bool, text string) core.LoginStatus {
 	start := max(strings.IndexByte(text, '{'), 0)
 	var status struct {
 		LoggedIn *bool `json:"loggedIn"`
 	}
 	if json.Unmarshal([]byte(text[start:]), &status) == nil && status.LoggedIn != nil {
 		if *status.LoggedIn {
-			return LoginSignedIn
+			return core.LoginSignedIn
 		}
-		return LoginSignedOut
+		return core.LoginSignedOut
 	}
 	if ok {
-		return LoginSignedIn
+		return core.LoginSignedIn
 	}
-	return LoginUnknown
+	return core.LoginUnknown
 }
 
-var claudeLoginCheck = &LoginCheck{
+var claudeLoginCheck = &core.LoginCheck{
 	Args:   []string{"auth", "status"},
 	Status: ClaudeLoginStatus,
 }
 
 // ClaudeLaunchArgs builds CLI arguments for launching Claude Code.
-func ClaudeLaunchArgs(sessionID string, opts *SessionOptions) []string {
+func ClaudeLaunchArgs(sessionID string, opts *core.SessionOptions) []string {
 	args := []string{
 		"-p",
 		"--input-format", "stream-json",
@@ -162,7 +164,7 @@ type claudeStarted struct {
 	init   json.RawMessage
 }
 
-func buildClaudeLaunch(sessionID string, opts *SessionOptions) (streamLaunch, error) {
+func buildClaudeLaunch(sessionID string, opts *core.SessionOptions) (streamLaunch, error) {
 	args := ClaudeLaunchArgs(sessionID, opts)
 	var secretsDir string
 	if len(opts.McpServers) > 0 {
@@ -170,7 +172,7 @@ func buildClaudeLaunch(sessionID string, opts *SessionOptions) (streamLaunch, er
 		if err != nil {
 			return streamLaunch{}, err
 		}
-		mcpPath, err := core.WriteSecretFile(dir, "mcp.json", McpConfig(opts.McpServers))
+		mcpPath, err := core.WriteSecretFile(dir, "mcp.json", core.McpConfig(opts.McpServers))
 		if err != nil {
 			_ = os.RemoveAll(dir)
 			return streamLaunch{}, err
@@ -186,7 +188,7 @@ func buildClaudeLaunch(sessionID string, opts *SessionOptions) (streamLaunch, er
 	}, nil
 }
 
-func startClaudeStream(ctx context.Context, binary string, opts *SessionOptions, sc *SessionCore, launch streamLaunch) (*claudeStarted, error) {
+func startClaudeStream(ctx context.Context, binary string, opts *core.SessionOptions, sc *core.SessionCore, launch streamLaunch) (*claudeStarted, error) {
 	timeout := claudeOpenTimeout
 	if opts.RequestTimeout != nil {
 		timeout = *opts.RequestTimeout
@@ -207,7 +209,7 @@ func startClaudeStream(ctx context.Context, binary string, opts *SessionOptions,
 	if launch.runtime == claudeID {
 		envRemove = claudeParentSessionMarkers
 	}
-	child, err := core.SpawnLineChild(SpawnSpec{
+	child, err := core.SpawnLineChild(core.SpawnSpec{
 		Label:     launch.runtime,
 		Binary:    binary,
 		Args:      launch.args,
@@ -245,11 +247,11 @@ func startClaudeStream(ctx context.Context, binary string, opts *SessionOptions,
 	case <-timer.C:
 		child.Kill(ctx)
 		shared.cleanupSecrets()
-		return nil, ProtocolError(fmt.Sprintf("%s did not answer `initialize` in time", launch.runtime))
+		return nil, core.ProtocolError(fmt.Sprintf("%s did not answer `initialize` in time", launch.runtime))
 	case <-ctx.Done():
 		child.Kill(context.Background())
 		shared.cleanupSecrets()
-		return nil, ProtocolError(ctx.Err().Error())
+		return nil, core.ProtocolError(ctx.Err().Error())
 	}
 
 	if opts.Resume != nil && launch.runtime == claudeID {
@@ -281,15 +283,15 @@ func startClaudeStream(ctx context.Context, binary string, opts *SessionOptions,
 	return &claudeStarted{shared: shared, init: initVal}, nil
 }
 
-func claudeOpenFailure(opts *SessionOptions, message string) error {
+func claudeOpenFailure(opts *core.SessionOptions, message string) error {
 	lowered := strings.ToLower(message)
 	if opts.Resume != nil && (strings.Contains(lowered, "no conversation found") || strings.Contains(lowered, "session")) {
-		return RejectedError("session_not_found: " + message)
+		return core.RejectedError("session_not_found: " + message)
 	}
 	if strings.Contains(lowered, "login") || strings.Contains(lowered, "api key") || strings.Contains(lowered, "authenticat") {
-		return NotAvailableError(message)
+		return core.NotAvailableError(message)
 	}
-	return ProtocolError(message)
+	return core.ProtocolError(message)
 }
 
 type wireClaudeInit struct {
@@ -307,17 +309,17 @@ type wireClaudeInit struct {
 }
 
 // ClaudeCommandsOf extracts SlashCommands from Claude's initialize reply.
-func ClaudeCommandsOf(init json.RawMessage) []SlashCommand {
+func ClaudeCommandsOf(init json.RawMessage) []core.SlashCommand {
 	var parsed wireClaudeInit
 	if json.Unmarshal(init, &parsed) != nil {
 		return nil
 	}
-	var out []SlashCommand
+	var out []core.SlashCommand
 	for _, c := range parsed.Commands {
 		if strings.TrimSpace(c.Name) == "" {
 			continue
 		}
-		out = append(out, SlashCommand{
+		out = append(out, core.SlashCommand{
 			Name:         c.Name,
 			Description:  c.Description,
 			ArgumentHint: c.ArgumentHint,
@@ -326,18 +328,18 @@ func ClaudeCommandsOf(init json.RawMessage) []SlashCommand {
 	return out
 }
 
-func claudeModelsOf(init json.RawMessage) []ModelInfo {
+func claudeModelsOf(init json.RawMessage) []core.ModelInfo {
 	var parsed wireClaudeInit
 	if json.Unmarshal(init, &parsed) != nil {
 		return nil
 	}
-	out := make([]ModelInfo, 0, len(parsed.Models))
+	out := make([]core.ModelInfo, 0, len(parsed.Models))
 	for _, m := range parsed.Models {
 		name := m.DisplayName
 		if name == "" {
 			name = m.Value
 		}
-		out = append(out, NewModelInfo(m.Value, name))
+		out = append(out, core.NewModelInfo(m.Value, name))
 	}
 	return out
 }
@@ -363,7 +365,7 @@ func claudeResolvedModel(init json.RawMessage, requested *string) *string {
 	return nil
 }
 
-func openSDKStream(ctx context.Context, binary string, opts *SessionOptions, caps Capabilities, launch streamLaunch) (Session, error) {
+func openSDKStream(ctx context.Context, binary string, opts *core.SessionOptions, caps core.Capabilities, launch streamLaunch) (core.Session, error) {
 	id := launch.runtime + "-pending"
 	if opts.Resume != nil {
 		id = *opts.Resume
@@ -382,33 +384,33 @@ func openSDKStream(ctx context.Context, binary string, opts *SessionOptions, cap
 	return finishClaudeOpen(started, opts, caps), nil
 }
 
-func finishClaudeOpen(started *claudeStarted, opts *SessionOptions, caps Capabilities) Session {
+func finishClaudeOpen(started *claudeStarted, opts *core.SessionOptions, caps core.Capabilities) core.Session {
 	shared := started.shared
-	shared.core.EmitRoot(EventKind{
-		Type:      EventSessionStarted,
+	shared.core.EmitRoot(core.EventKind{
+		Type:      core.EventSessionStarted,
 		SessionID: shared.core.SessionID(),
 		Model:     claudeResolvedModel(started.init, opts.Model),
 	})
 	if cmds := ClaudeCommandsOf(started.init); len(cmds) > 0 {
-		shared.core.EmitRoot(EventKind{Type: EventCommandsAvailable, Commands: cmds})
+		shared.core.EmitRoot(core.EventKind{Type: core.EventCommandsAvailable, Commands: cmds})
 	}
 	shared.opened.Store(true)
 	if msg, ok := shared.proc.ExitMessage(); ok {
 		shared.proc.FinishExit(shared.core, msg)
 	}
-	return NewCoreSession(shared.core, &claudeDriver{shared: shared}, caps)
+	return core.NewCoreSession(shared.core, &claudeDriver{shared: shared}, caps)
 }
 
-func (r *ClaudeRuntime) Installation(ctx context.Context) Installation {
+func (r *ClaudeRuntime) Installation(ctx context.Context) core.Installation {
 	return core.ProbeInstallationWith(ctx, claudeID, claudeLoginCheck)
 }
 
-func (r *ClaudeRuntime) Open(ctx context.Context, opts SessionOptions) (Session, error) {
+func (r *ClaudeRuntime) Open(ctx context.Context, opts core.SessionOptions) (core.Session, error) {
 	if err := opts.Prepare(claudeID); err != nil {
 		return nil, err
 	}
 	if opts.Resume != nil && strings.TrimSpace(*opts.Resume) == "" {
-		return nil, UnsupportedError("resume", fmt.Sprintf("invalid empty Claude session id: %q", *opts.Resume))
+		return nil, core.UnsupportedError("resume", fmt.Sprintf("invalid empty Claude session id: %q", *opts.Resume))
 	}
 	binary, err := opts.ResolveBinary(claudeID)
 	if err != nil {
@@ -455,7 +457,7 @@ type wireClaudeUsageReply struct {
 }
 
 // ClaudeUsageOf projects Claude's `get_usage` reply into AccountUsage.
-func ClaudeUsageOf(reply json.RawMessage, email *string) (*AccountUsage, bool) {
+func ClaudeUsageOf(reply json.RawMessage, email *string) (*core.AccountUsage, bool) {
 	var parsed wireClaudeUsageReply
 	if json.Unmarshal(reply, &parsed) != nil {
 		return nil, false
@@ -463,13 +465,13 @@ func ClaudeUsageOf(reply json.RawMessage, email *string) (*AccountUsage, bool) {
 	return claudeUsageFromReply(&parsed, email)
 }
 
-func claudeUsageFromReply(parsed *wireClaudeUsageReply, email *string) (*AccountUsage, bool) {
+func claudeUsageFromReply(parsed *wireClaudeUsageReply, email *string) (*core.AccountUsage, bool) {
 	if parsed.RateLimits == nil {
 		return nil, false
 	}
 	const hourMs uint64 = 3_600_000
 	const weekMs uint64 = 7 * 24 * hourMs
-	var windows []UsageWindow
+	var windows []core.UsageWindow
 	add := func(label, key string, entry *wireClaudeRateWindow, durMs *uint64) {
 		if entry == nil || entry.Utilization == nil {
 			return
@@ -479,7 +481,7 @@ func claudeUsageFromReply(parsed *wireClaudeUsageReply, email *string) (*Account
 			return
 		}
 		id := key
-		windows = append(windows, UsageWindow{
+		windows = append(windows, core.UsageWindow{
 			Label:      label,
 			UsedRatio:  core.RatioFromPercent(pct),
 			ResetsAt:   entry.ResetsAt,
@@ -506,7 +508,7 @@ func claudeUsageFromReply(parsed *wireClaudeUsageReply, email *string) (*Account
 	if ex := parsed.RateLimits.ExtraUsage; ex != nil && ex.IsEnabled != nil && *ex.IsEnabled && ex.Utilization != nil {
 		extraOpen = *ex.Utilization < 100.0
 		id := "extra_usage"
-		windows = append(windows, UsageWindow{
+		windows = append(windows, core.UsageWindow{
 			Label:     "Extra usage",
 			UsedRatio: *ex.Utilization / 100.0,
 			ID:        &id,
@@ -521,8 +523,8 @@ func claudeUsageFromReply(parsed *wireClaudeUsageReply, email *string) (*Account
 			plan = &trimmed
 		}
 	}
-	return &AccountUsage{
-		Kind:        AccountUsageAvailable,
+	return &core.AccountUsage{
+		Kind:        core.AccountUsageAvailable,
 		Plan:        plan,
 		Email:       email,
 		RateLimited: includedExhausted && !extraOpen,
@@ -530,26 +532,26 @@ func claudeUsageFromReply(parsed *wireClaudeUsageReply, email *string) (*Account
 	}, true
 }
 
-func (r *ClaudeRuntime) AccountUsage(ctx context.Context) (AccountUsage, error) {
-	binary, err := RequireBinary(claudeID)
+func (r *ClaudeRuntime) AccountUsage(ctx context.Context) (core.AccountUsage, error) {
+	binary, err := core.RequireBinary(claudeID)
 	if err != nil {
-		return AccountUsage{}, err
+		return core.AccountUsage{}, err
 	}
 	help, _ := core.RunCapture(ctx, binary, []string{"--help"}, 10*time.Second)
 	if !strings.Contains(help, "--safe-mode") {
-		return AccountUsage{Kind: AccountUsageUnsupported, Reason: "unsupported_installation"}, nil
+		return core.AccountUsage{Kind: core.AccountUsageUnsupported, Reason: "unsupported_installation"}, nil
 	}
 	return readClaudeAccountUsage(ctx, binary)
 }
 
-func (r *ClaudeRuntime) ListModels(ctx context.Context) ([]ModelInfo, error) {
-	binary, err := RequireBinary(claudeID)
+func (r *ClaudeRuntime) ListModels(ctx context.Context) ([]core.ModelInfo, error) {
+	binary, err := core.RequireBinary(claudeID)
 	if err != nil {
 		return nil, err
 	}
 	help, _ := core.RunCapture(ctx, binary, []string{"--help"}, 10*time.Second)
 	if !strings.Contains(help, "--safe-mode") {
-		return []ModelInfo{}, nil
+		return []core.ModelInfo{}, nil
 	}
 	return readClaudeModels(ctx, binary)
 }
@@ -561,9 +563,9 @@ type wireClaudeCtrlResp struct {
 	Error     string          `json:"error"`
 }
 
-func spawnClaudeSafeModeProbe(label, binary string) (*LineChild, <-chan wireClaudeCtrlResp, error) {
+func spawnClaudeSafeModeProbe(label, binary string) (*core.LineChild, <-chan wireClaudeCtrlResp, error) {
 	ch := make(chan wireClaudeCtrlResp, 64)
-	child, err := core.SpawnLineChild(SpawnSpec{
+	child, err := core.SpawnLineChild(core.SpawnSpec{
 		Label:  label,
 		Binary: binary,
 		Args: []string{
@@ -596,7 +598,7 @@ func spawnClaudeSafeModeProbe(label, binary string) (*LineChild, <-chan wireClau
 	return child, ch, nil
 }
 
-func askClaudeProbe(ctx context.Context, child *LineChild, rx <-chan wireClaudeCtrlResp, deadline time.Time, id, subtype, errMsg string) (wireClaudeCtrlResp, error) {
+func askClaudeProbe(ctx context.Context, child *core.LineChild, rx <-chan wireClaudeCtrlResp, deadline time.Time, id, subtype, errMsg string) (wireClaudeCtrlResp, error) {
 	err := child.WriteJSON(struct {
 		Type      string `json:"type"`
 		RequestID string `json:"request_id"`
@@ -616,37 +618,37 @@ func askClaudeProbe(ctx context.Context, child *LineChild, rx <-chan wireClaudeC
 	for {
 		rem := time.Until(deadline)
 		if rem <= 0 {
-			return wireClaudeCtrlResp{}, IoError(errMsg)
+			return wireClaudeCtrlResp{}, core.IoError(errMsg)
 		}
 		timer := time.NewTimer(rem)
 		select {
 		case resp, ok := <-rx:
 			timer.Stop()
 			if !ok {
-				return wireClaudeCtrlResp{}, IoError(errMsg)
+				return wireClaudeCtrlResp{}, core.IoError(errMsg)
 			}
 			if resp.RequestID == id {
 				return resp, nil
 			}
 		case <-timer.C:
-			return wireClaudeCtrlResp{}, IoError(errMsg)
+			return wireClaudeCtrlResp{}, core.IoError(errMsg)
 		case <-ctx.Done():
 			timer.Stop()
-			return wireClaudeCtrlResp{}, IoError(ctx.Err().Error())
+			return wireClaudeCtrlResp{}, core.IoError(ctx.Err().Error())
 		}
 	}
 }
 
-func readClaudeAccountUsage(ctx context.Context, binary string) (AccountUsage, error) {
+func readClaudeAccountUsage(ctx context.Context, binary string) (core.AccountUsage, error) {
 	child, rx, err := spawnClaudeSafeModeProbe("claude-usage", binary)
 	if err != nil {
-		return AccountUsage{}, err
+		return core.AccountUsage{}, err
 	}
 	defer child.Kill(context.Background())
 	deadline := time.Now().Add(30 * time.Second)
 	initResp, err := askClaudeProbe(ctx, child, rx, deadline, "usage-init", "initialize", "claude did not answer the usage query in time")
 	if err != nil {
-		return AccountUsage{}, err
+		return core.AccountUsage{}, err
 	}
 	var email *string
 	var initParsed wireClaudeInit
@@ -660,7 +662,7 @@ func readClaudeAccountUsage(ctx context.Context, binary string) (AccountUsage, e
 	}
 	reply, err := askClaudeProbe(ctx, child, rx, deadline, "usage-read", "get_usage", "claude did not answer the usage query in time")
 	if err != nil {
-		return AccountUsage{}, err
+		return core.AccountUsage{}, err
 	}
 	if reply.Subtype != "success" {
 		detail := strings.ToLower(reply.Error)
@@ -668,26 +670,26 @@ func readClaudeAccountUsage(ctx context.Context, binary string) (AccountUsage, e
 			detail = "malformed control response"
 		}
 		if strings.Contains(detail, "not logged in") || strings.Contains(detail, "authentication required") || strings.Contains(detail, "/login") {
-			return AccountUsage{Kind: AccountUsageReauthRequired, Reason: "not_authenticated"}, nil
+			return core.AccountUsage{Kind: core.AccountUsageReauthRequired, Reason: "not_authenticated"}, nil
 		}
 		if strings.Contains(detail, "unsupported") || strings.Contains(detail, "unknown control request") || strings.Contains(detail, "not supported") {
-			return AccountUsage{Kind: AccountUsageUnsupported, Reason: "endpoint_unavailable"}, nil
+			return core.AccountUsage{Kind: core.AccountUsageUnsupported, Reason: "endpoint_unavailable"}, nil
 		}
-		return AccountUsage{}, ProtocolError("claude usage query failed: " + detail)
+		return core.AccountUsage{}, core.ProtocolError("claude usage query failed: " + detail)
 	}
 	var parsed wireClaudeUsageReply
 	_ = json.Unmarshal(reply.Response, &parsed)
 	if parsed.RateLimitsAvailable != nil && !*parsed.RateLimitsAvailable {
-		return AccountUsage{Kind: AccountUsageUnsupported, Reason: "quota_unavailable"}, nil
+		return core.AccountUsage{Kind: core.AccountUsageUnsupported, Reason: "quota_unavailable"}, nil
 	}
 	usage, ok := claudeUsageFromReply(&parsed, email)
 	if !ok {
-		return AccountUsage{}, ProtocolError("claude get_usage returned no usable windows")
+		return core.AccountUsage{}, core.ProtocolError("claude get_usage returned no usable windows")
 	}
 	return *usage, nil
 }
 
-func readClaudeModels(ctx context.Context, binary string) ([]ModelInfo, error) {
+func readClaudeModels(ctx context.Context, binary string) ([]core.ModelInfo, error) {
 	child, rx, err := spawnClaudeSafeModeProbe("claude-models", binary)
 	if err != nil {
 		return nil, err
