@@ -30,7 +30,6 @@ import (
 	pagessessions "vibevalley.dev/vibevalley/gui/pages/sessions"
 	pagessettings "vibevalley.dev/vibevalley/gui/pages/settings"
 	pagesstory "vibevalley.dev/vibevalley/gui/pages/story"
-	pagesvideo "vibevalley.dev/vibevalley/gui/pages/video"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -65,7 +64,6 @@ type Workbench struct {
 	Farm      *pagesfarm.Page
 	DevTools  *pagesdevtools.Page
 	Media     *pagesmedia.Page
-	Video     *pagesvideo.Page
 	Runtimes  *pagesruntimes.Page
 	Agents    *pagesagents.Page
 	Inbox     *pagesinbox.Page
@@ -139,7 +137,6 @@ func NewWorkbench() *Workbench {
 		Farm:        pagesfarm.New(),
 		DevTools:    pagesdevtools.New(),
 		Media:       pagesmedia.New(),
-		Video:       pagesvideo.New(),
 		Runtimes:    pagesruntimes.New(),
 		Agents:      pagesagents.New(),
 		Inbox:       pagesinbox.New(),
@@ -477,7 +474,6 @@ func (w *Workbench) Close() {
 	sessionsPg := w.Sessions
 	projectsPg := w.Projects
 	notesPg := w.Notes
-	videoPg := w.Video
 	boardPg := w.Board
 	channelsPg := w.Channels
 	settingsPg := w.Settings
@@ -504,9 +500,6 @@ func (w *Workbench) Close() {
 	}
 	if notesPg != nil {
 		notesPg.Close()
-	}
-	if videoPg != nil {
-		videoPg.Close()
 	}
 	if boardPg != nil {
 		boardPg.Close()
@@ -558,8 +551,6 @@ func (w *Workbench) RenderRoute(s *shell.Shell) {
 		w.Notes.Render(s)
 	case shell.RouteBoard:
 		w.Board.Render(s)
-	case shell.RouteVideo:
-		w.Video.Render(s)
 	case shell.RouteDashboard:
 		w.Dashboard.Render(s)
 	case shell.RouteSessions:

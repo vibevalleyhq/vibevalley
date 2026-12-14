@@ -11,7 +11,7 @@ import (
 
 func (it NavItem) pinnable() bool {
 	switch it.Route {
-	case RouteSessions, RouteVideo, RouteMedia, RouteRuntimes, RouteAgents:
+	case RouteSessions, RouteMedia, RouteRuntimes, RouteAgents:
 		return true
 	}
 	return false

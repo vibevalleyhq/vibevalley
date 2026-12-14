@@ -40,7 +40,6 @@ const (
 	RouteChannels  RouteID = "/channels"
 	RouteInbox     RouteID = "/inbox"
 	RouteNotes     RouteID = "/notes"
-	RouteVideo     RouteID = "/video"
 	RouteMedia     RouteID = "/media"
 	RouteFarm      RouteID = "/farm"
 	RouteRuntimes  RouteID = "/runtimes"
@@ -68,7 +67,6 @@ var DefaultNavItems = []NavItem{
 	{Route: RouteChannels, Path: "/channels", Icon: "chat", Label: "Channels", LabelFn: locales.WebBasePlaceChatLabel, Group: "work"},
 	{Route: RouteBoard, Path: "/board", Icon: "issues", Label: "Board", LabelFn: locales.WebBasePlaceIssuesLabel, Group: "work"},
 	{Route: RouteProjects, Path: "/projects", Icon: "terminal", Label: "Projects", LabelFn: locales.WebBasePlaceWorkspaceName, Group: "work"},
-	{Route: RouteVideo, Path: "/video", Icon: "video", Label: "Video", LabelFn: locales.WebBasePlaceVideoLabel, Group: "work"},
 	{Route: RouteNotes, Path: "/notes", Icon: "media", Label: "Notes", LabelFn: locales.WebBasePlaceContentLabel, Group: "work"},
 	{Route: RouteFarm, Path: "/farm", Icon: "farm", Label: "Farm", LabelFn: locales.WebBasePlaceFarmLabel, Group: "work"},
 	{Route: RouteRuntimes, Path: "/runtimes", Icon: "runtimes", Label: "Runtimes", LabelFn: locales.RuntimesRuntimes, Group: "setup"},

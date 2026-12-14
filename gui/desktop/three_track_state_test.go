@@ -93,17 +93,7 @@ func TestThreeTrackAllSevenWorkTrunksNeverPolluteShellRev(t *testing.T) {
 		wb.Notes.BumpDoc(sh)
 	})
 
-	// 6. /video: Track 1 NewDialogOpen/ExportMenuOpen + Track 3 playhead ticks.
-	sh.Navigate(string(shell.RouteVideo))
-	tester.Frame()
-	assertNoShellRevPollution("video", func() {
-		wb.Video.NewDialogOpen.Set(true)
-		wb.Video.ExportMenuOpen.Set(true)
-		wb.Video.AutoFollowTimelineScroll(120)
-		wb.Video.RepaintPlayhead()
-	})
-
-	// 7. /farm: Track 3 retained 3D stage + Track 1 ShopOpen + Track 2 HUD presets.
+	// 6. /farm: Track 3 retained 3D stage + Track 1 ShopOpen + Track 2 HUD presets.
 	sh.Navigate(string(shell.RouteFarm))
 	tester.Frame()
 	if _, ok := tester.Find("farm-view"); !ok {

@@ -555,7 +555,7 @@ func TestRailPinsAndExactActivity(t *testing.T) {
 	opts := Options{PrefsDir: t.TempDir()}
 	s := NewShellWithOptions(nil, nil, false, opts)
 	s.setRailPin(RouteMedia, true)
-	s.setRailPin(RouteVideo, false)
+	s.setRailPin(RouteRuntimes, false)
 	s.Close()
 	next := NewShellWithOptions(nil, nil, false, opts)
 	defer next.Close()
@@ -569,7 +569,7 @@ func TestRailPinsAndExactActivity(t *testing.T) {
 			if !next.railVisible(it) {
 				t.Fatalf("missing %s", it.Route)
 			}
-		case RouteVideo, RouteStory:
+		case RouteRuntimes, RouteStory:
 			if next.railVisible(it) {
 				t.Fatalf("unexpected %s", it.Route)
 			}
