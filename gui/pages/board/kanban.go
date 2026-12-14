@@ -151,15 +151,7 @@ func (pg *Page) renderBoardKanbanPersistent(s *shell.Shell, p design.Palette, ex
 		}
 	}
 	laneWidth := boardLaneWidth(availW, len(visibleCols))
-	container := myui.Column().Style(style.Grow(1), style.Height(style.Fill), style.MinHeight(0), style.MinWidth(0))
-	available := container.Size()
-	container.Children(func() {
-		myui.Show(func() bool {
-			w := available.Get().Width
-			return w > 0 && w < float32(len(visibleCols))*laneWidth+float32(len(visibleCols)-1)*boardLaneGap+boardPadX*2
-		}, func() {
-			design.Text(locales.BoardSwipeForMore(), design.RoleMuted, p, style.Padding(6, 16, 0, 16), style.NoShrink(true))
-		})
+	myui.Column().Style(style.Grow(1), style.Height(style.Fill), style.MinHeight(0), style.MinWidth(0)).Children(func() {
 		myui.Box().Label("board-kanban").
 			TrackScroll(s.ScrollState("board:kanban:x")).
 			Style(
