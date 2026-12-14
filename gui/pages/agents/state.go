@@ -504,6 +504,17 @@ func defaultSeededAgents() []protocol.Agent {
 			Look:    protocol.Look{Avatar: new("avatar-frontend")},
 		},
 		{
+			Id:      "worker-dsh",
+			Code:    "W-13",
+			Name:    "DeepSeek Harness",
+			Role:    protocol.AgentRoleWorker,
+			Mode:    protocol.AgentExecutionModeManaged,
+			Duty:    "DeepSeek 的命令行编码 agent（dsh），走 ACP。",
+			Enabled: true,
+			Runtime: "dsh",
+			Look:    protocol.Look{Avatar: new("avatar-backend")},
+		},
+		{
 			Id:      "worker-antigravity",
 			Code:    "W-12",
 			Name:    "Antigravity",

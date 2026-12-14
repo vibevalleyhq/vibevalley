@@ -292,7 +292,7 @@ func agentAvatarHint(ag protocol.Agent) string {
 		return "avatar-fullstack"
 	case "vivian":
 		return "avatar-designer"
-	case "grok":
+	case "grok", "dsh":
 		return "avatar-backend"
 	case "kimi":
 		return "avatar-frontend"

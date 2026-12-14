@@ -105,10 +105,21 @@ func splitCommandLine(line string) ([]string, error) {
 	return words, nil
 }
 
+// IsDSHRuntime reports whether runtimeID identifies DeepSeek Harness (`dsh --profile acp`).
+func IsDSHRuntime(runtimeID string) bool {
+	switch strings.ToLower(strings.TrimSpace(runtimeID)) {
+	case "dsh", "acp:dsh", "deepseek", "acp:deepseek", "deepseek-harness", "acp:deepseek-harness":
+		return true
+	default:
+		return false
+	}
+}
+
 // BuiltinAgents returns the built-in ACP launch profiles.
 func BuiltinAgents() []AcpAgentSpec {
 	return []AcpAgentSpec{
 		NewAcpAgentSpec("antigravity", "Antigravity CLI", "agy", "acp"),
+		NewAcpAgentSpec("dsh", "DeepSeek Harness", "dsh", "--profile", "acp"),
 		NewAcpAgentSpec("grok", "Grok CLI", "grok", "agent", "stdio"),
 		NewAcpAgentSpec("kimi", "Kimi CLI", "kimi", "acp"),
 		NewAcpAgentSpec("codebuddy", "CodeBuddy CLI", "codebuddy", "--acp"),

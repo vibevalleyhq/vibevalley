@@ -265,6 +265,16 @@ func fallbackEngineEmblem(id string, size float32, p Palette) myui.Element {
 			aPath.LineTo(cx, cy-rad*0.58)
 			aPath.LineTo(cx+rad*0.52, cy+rad*0.52)
 			pt.StrokePath(&aPath, max(1.5, size*0.11), style.RGB(0x42, 0x85, 0xf4))
+		case id == "dsh" || strings.Contains(id, "deepseek"):
+			ocean := style.RGB(0x25, 0x63, 0xeb)
+			var arc myui.Path
+			arc.Circle(cx, cy, rad*0.74)
+			pt.StrokePath(&arc, max(1.4, size*0.11), ocean)
+			var fin myui.Path
+			fin.MoveTo(cx-rad*0.36, cy+rad*0.18)
+			fin.LineTo(cx+rad*0.08, cy-rad*0.34)
+			fin.LineTo(cx+rad*0.38, cy+rad*0.18)
+			pt.StrokePath(&fin, max(1.3, size*0.10), ocean)
 		case id == "pi" || id == "pi-agent" || id == "pi-coding-agent":
 			terra := style.RGB(0xc4, 0x5a, 0x47)
 			var piPath myui.Path

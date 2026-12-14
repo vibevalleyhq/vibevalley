@@ -477,6 +477,7 @@ func (pg *Page) buildRerunOptions(s *shell.Shell, sess *protocol.SessionView) []
 	}{
 		{"claude", "Claude Code"},
 		{"codex", "Codex"},
+		{"dsh", "DeepSeek Harness"},
 		{"gemini", "Gemini CLI"},
 		{"opencode", "OpenCode"},
 	} {

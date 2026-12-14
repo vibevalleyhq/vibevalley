@@ -113,6 +113,12 @@ func runtimeModelsFor(runtimes []protocol.RuntimeInfo, runtimeID string) ([]chat
 			{ID: "gpt-6.1-terra", Label: "GPT-6.1 Terra"},
 		}, []string{"low", "medium", "high", "xhigh"}
 	}
+	if IsDSHRuntime(runtimeID) {
+		return []chatModelOption{
+			{ID: `["deepseek-official","deepseek-chat"]`, Label: "deepseek-chat"},
+			{ID: `["deepseek-official","deepseek-reasoner"]`, Label: "deepseek-reasoner"},
+		}, []string{"low", "medium", "high"}
+	}
 	if strings.EqualFold(strings.TrimSpace(runtimeID), "claude") {
 		return []chatModelOption{
 			{ID: "claude-sonnet-4-6", Label: "Claude Sonnet 4.6"},
@@ -193,6 +199,7 @@ func buildAgentOptions(opts ChatComposerOptions) []chat.AgentOption {
 		{ID: "pi", Name: "Pi", Runtime: "pi"},
 		{ID: "claude", Name: "Claude Code", Runtime: "claude"},
 		{ID: "codex", Name: "Codex", Runtime: "codex"},
+		{ID: "dsh", Name: "DeepSeek Harness", Runtime: "dsh"},
 		{ID: "opencode", Name: "OpenCode", Runtime: "opencode"},
 	}
 }
