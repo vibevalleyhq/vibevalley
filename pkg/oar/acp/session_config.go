@@ -325,11 +325,12 @@ func handshake(ctx context.Context, conn *jsonRPCConn, shared *acpShared, opts *
 
 	configOptions, _ := sessionConfigOptions(sessionReply)
 
-	// `ListModels()` on Antigravity probes each advertised model once in the
-	// throwaway session so each ModelInfo carries its `thought_level` options.
+	// `ListModels()` on Antigravity and DeepSeek Harness probes each advertised
+	// model once in the throwaway session so each ModelInfo carries its
+	// `thought_level` / `reasoning_effort` options.
 	var probedModels []core.ModelInfo
 	hasProbed := false
-	if probeModels && shared.flavor == FlavorAntigravity {
+	if probeModels && (shared.flavor == FlavorAntigravity || IsDSHRuntime(shared.runtimeID)) {
 		models := ModelsOf(sessionReply)
 		modelConfigID := ""
 		if opt, ok := configOptionIn(configOptions, "model"); ok {
@@ -490,7 +491,7 @@ func handshake(ctx context.Context, conn *jsonRPCConn, shared *acpShared, opts *
 				if setErr != nil {
 					return nil, setErr
 				}
-			} else if effMode != core.PermissionAcceptEdits && effMode != core.PermissionBypass {
+			} else if effMode != core.PermissionAcceptEdits && effMode != core.PermissionBypass && !IsDSHRuntime(shared.runtimeID) {
 				known := append(append([]string(nil), modes...), optionModes...)
 				return nil, core.UnsupportedError("permission_mode", fmt.Sprintf("%s has no plan mode (its modes: %q)", name, known))
 			}
@@ -602,7 +603,11 @@ func applyLiveConfig(ctx context.Context, conn *jsonRPCConn, shared *acpShared, 
 				}
 			}
 		default:
-			if wantedMode != core.PermissionAsk {
+			if IsDSHRuntime(shared.runtimeID) && len(available) == 0 && !hasModeOption {
+				if wantedMode != prevMode {
+					return core.UnsupportedError("permission_mode", "dsh applies permission mode at process launch")
+				}
+			} else if wantedMode != core.PermissionAsk {
 				if matched, ok := MatchingMode(wantedMode, available); ok {
 					if err := applyWireMode(ctx, conn, sessionID, available, modeOption, hasModeOption, matched); err != nil {
 						return err

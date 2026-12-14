@@ -3,6 +3,9 @@ package runtimebridge
 import (
 	"context"
 	"errors"
+	"maps"
+	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -92,6 +95,74 @@ func shouldFallbackFromResumeError(err error) bool {
 func isUnsupportedAgentError(err error) bool {
 	var agentErr *oarcore.AgentError
 	return errors.As(err, &agentErr) && agentErr.Kind == oarcore.ErrUnsupported
+}
+
+func (b *Bridge) resolveSessionEnvAndPromptFallback(
+	normRT string,
+	rt oarcore.Runtime,
+	req svcagent.LiveSessionOpen,
+	resuming bool,
+) (envVars []oarcore.EnvVar, appendSys *string, inlineSysPrefix string) {
+	envMap := make(map[string]string, len(req.Env)+1)
+	maps.Copy(envMap, req.Env)
+	if normRT == "dsh" && strings.TrimSpace(envMap["DEEPSEEK_API_KEY"]) == "" && strings.TrimSpace(os.Getenv("DEEPSEEK_API_KEY")) == "" && b.keySource != nil {
+		if k := strings.TrimSpace(b.keySource()); k != "" {
+			envMap["DEEPSEEK_API_KEY"] = k
+		}
+	}
+	appendSys = req.AppendSystemPrompt
+	if appendSys != nil && strings.TrimSpace(*appendSys) != "" && slices.Contains(rt.RefusedOptions(), oarcore.OptAppendSystemPrompt) {
+		if !resuming {
+			inlineSysPrefix = strings.TrimSpace(*appendSys)
+		}
+		appendSys = nil
+	}
+	return toOAREnv(envMap), appendSys, inlineSysPrefix
+}
+
+func (m *managedLiveSession) takePendingSystemPrefix() string {
+	m.mu.Lock()
+	prefix := m.pendingSystemPrefix
+	m.pendingSystemPrefix = ""
+	m.mu.Unlock()
+	return prefix
+}
+
+func convertEventTokens(u oarcore.Usage) (protocol.EventTokens, bool) {
+	if u.InputTokens == nil && u.OutputTokens == nil && u.CacheReadTokens == nil && u.CostUSD == nil {
+		return protocol.EventTokens{}, false
+	}
+	var tok protocol.EventTokens
+	if u.InputTokens != nil {
+		tok.Input = int64(*u.InputTokens)
+	}
+	if u.CacheReadTokens != nil {
+		tok.CacheRead = int64(*u.CacheReadTokens)
+	}
+	if u.OutputTokens != nil {
+		tok.Output = int64(*u.OutputTokens)
+	}
+	if u.CacheWriteTokens != nil {
+		v := int64(*u.CacheWriteTokens)
+		tok.CacheWrite = &v
+	}
+	if u.ReasoningTokens != nil {
+		v := int64(*u.ReasoningTokens)
+		tok.Reasoning = &v
+	}
+	if u.ContextUsedTokens != nil {
+		v := int64(*u.ContextUsedTokens)
+		tok.ContextUsed = &v
+	}
+	if u.ContextWindowTokens != nil {
+		v := int64(*u.ContextWindowTokens)
+		tok.ContextWindow = &v
+	}
+	if u.CostUSD != nil {
+		v := int64(*u.CostUSD * 1_000_000)
+		tok.CostMicros = &v
+	}
+	return tok, true
 }
 
 func (m *managedLiveSession) hasActiveTurn() bool {

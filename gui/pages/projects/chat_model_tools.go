@@ -374,6 +374,16 @@ func IsPiRuntime(id string) bool {
 	}
 }
 
+// IsDSHRuntime returns true for any DeepSeek Harness runtime alias ("dsh", "deepseek", "deepseek-harness").
+func IsDSHRuntime(id string) bool {
+	switch strings.ToLower(strings.TrimSpace(id)) {
+	case "dsh", "acp:dsh", "deepseek", "acp:deepseek", "deepseek-harness", "acp:deepseek-harness":
+		return true
+	default:
+		return false
+	}
+}
+
 // IsCodexRuntime returns true for the Codex runtime ID.
 func IsCodexRuntime(id string) bool {
 	return strings.EqualFold(strings.TrimSpace(id), "codex")
@@ -382,7 +392,8 @@ func IsCodexRuntime(id string) bool {
 func sameRuntimeID(a, b string) bool {
 	return strings.EqualFold(a, b) ||
 		(IsAntigravityRuntime(a) && IsAntigravityRuntime(b)) ||
-		(IsPiRuntime(a) && IsPiRuntime(b))
+		(IsPiRuntime(a) && IsPiRuntime(b)) ||
+		(IsDSHRuntime(a) && IsDSHRuntime(b))
 }
 
 // RuntimeDisplayName returns the human-friendly label for a runtime ID.
@@ -400,6 +411,9 @@ func RuntimeDisplayName(runtimes []protocol.RuntimeInfo, id string) string {
 	}
 	if IsPiRuntime(id) {
 		return "Pi"
+	}
+	if IsDSHRuntime(id) {
+		return "DeepSeek Harness"
 	}
 	if IsCodexRuntime(id) {
 		return "Codex"

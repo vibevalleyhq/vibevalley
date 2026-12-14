@@ -133,6 +133,8 @@ func renderProjectsSidebar(
 					title = *chatTab.Kind.Title
 				} else if IsPiRuntime(rt) {
 					title = "Pi"
+				} else if IsDSHRuntime(rt) {
+					title = "DeepSeek Harness"
 				} else if rt != "" && rt != "antigravity" && rt != "agy" {
 					title = rt
 				}

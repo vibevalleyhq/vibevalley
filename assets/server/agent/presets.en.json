@@ -56,6 +56,22 @@
       }
     },
     {
+      "id": "dsh",
+      "label": "DeepSeek Harness",
+      "blurb": "DeepSeek's command-line coding harness (dsh), through ACP.",
+      "look": {
+        "species": null,
+        "outfit": null,
+        "orchestrator": null,
+        "eye": "#a6f4ff",
+        "build": "biped",
+        "head": "dome",
+        "body": "#dceaf9",
+        "trim": "#2563eb",
+        "hat": "#3b82f6"
+      }
+    },
+    {
       "id": "opencode",
       "label": "opencode",
       "blurb": "An open-source terminal coding agent, through ACP.",
@@ -184,6 +200,14 @@
       "refused": {},
       "capabilities": ["listModels", "accountUsage", "checkUpdate", "upgrade", "skills", "mcpServers", "tools"]
     },
+    "dsh": {
+      "refused": {
+        "systemPrompt": "dsh ACP cannot replace the system prompt",
+        "appendSystemPrompt": "dsh ACP has no per-session system prompt append",
+        "disallowedTools": "dsh ACP has no per-session tool blocklist"
+      },
+      "capabilities": ["listModels", "mcpServers"]
+    },
     "opencode": {
       "refused": {
         "disallowedTools": "opencode ACP has no per-session tool blocklist"
@@ -228,5 +252,5 @@
       "capabilities": ["listModels", "accountUsage", "checkUpdate", "mcpServers"]
     }
   },
-  "runtimeIds": ["antigravity", "pi", "claude", "codex", "opencode", "qwen", "qoder", "codebuddy", "vivian", "cursor", "grok", "kimi"]
+  "runtimeIds": ["antigravity", "pi", "claude", "codex", "dsh", "opencode", "qwen", "qoder", "codebuddy", "vivian", "cursor", "grok", "kimi"]
 }

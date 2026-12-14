@@ -276,6 +276,7 @@ func runtimeInstallDiagnostic(rt protocol.RuntimeInfo) (binName, installCmd, pat
 	defaults := map[string][2]string{
 		"claude":      {"claude", "npm install -g @anthropic-ai/claude-code"},
 		"codex":       {"codex", "npm install -g @openai/codex"},
+		"dsh":         {"dsh", "npm install -g @deepseek-ai/dsh"},
 		"opencode":    {"opencode", "brew install anomalyco/tap/opencode"},
 		"gemini-cli":  {"gemini", "npm install -g @google/gemini-cli"},
 		"qwen-code":   {"qwen", "npm install -g @qwen-code/qwen-code"},

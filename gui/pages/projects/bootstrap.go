@@ -547,6 +547,9 @@ func sessionDisplayTitle(sess protocol.SessionView) string {
 		if IsPiRuntime(trimmed) {
 			return "Pi"
 		}
+		if IsDSHRuntime(trimmed) {
+			return "DeepSeek Harness"
+		}
 		return trimmed
 	}
 	if rt := strings.TrimSpace(sess.Runtime); rt != "" {
@@ -555,6 +558,9 @@ func sessionDisplayTitle(sess protocol.SessionView) string {
 		}
 		if IsPiRuntime(rt) {
 			return "Pi"
+		}
+		if IsDSHRuntime(rt) {
+			return "DeepSeek Harness"
 		}
 		return rt
 	}

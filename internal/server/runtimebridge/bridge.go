@@ -137,6 +137,7 @@ type Bridge struct {
 	MachineRegistry *pool.MachineRegistry
 
 	vivian    *agentruntime.VibeValleyRuntime
+	keySource agentruntime.KeySource
 	gateway   *vivianplugin.GatewayExtension
 	clock     kitcore.Clock
 	tasks     *kitcore.TaskGroup
@@ -267,6 +268,7 @@ func OpenBridge(ctx context.Context, opts Options) (*Bridge, error) {
 		Machines:        machines,
 		MachineRegistry: machines.Registry(),
 		vivian:            vivian,
+		keySource:         keySrc,
 		gateway:           opts.Gateway,
 		mcpServerProvider: opts.MCPServerProvider,
 		clock:             clock,

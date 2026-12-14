@@ -1020,11 +1020,11 @@ func TestSubagentPoolSlotsAndLimits(t *testing.T) {
 
 func TestDefaultRegistrySpecsAndRefusalsPrecedeSpawn(t *testing.T) {
 	ctx := context.Background()
-	if _, ok := LookupRuntimeSpec("dsh"); ok {
-		t.Fatalf("dsh must not be in BuiltinRuntimeSpecs")
+	if _, ok := LookupRuntimeSpec("unknown-harness"); ok {
+		t.Fatalf("unknown-harness must not be in BuiltinRuntimeSpecs")
 	}
 	reg := DefaultRuntimes()
-	for _, id := range []string{"claude", "codex", "antigravity", "grok", "kimi", "codebuddy", "opencode", "qwen", "qoder", "scripted"} {
+	for _, id := range []string{"claude", "codex", "antigravity", "dsh", "grok", "kimi", "codebuddy", "opencode", "qwen", "qoder", "scripted"} {
 		if reg.Get(id) == nil {
 			t.Fatalf("missing default runtime %q", id)
 		}
@@ -1067,7 +1067,7 @@ func TestDefaultRegistrySpecsAndRefusalsPrecedeSpawn(t *testing.T) {
 
 	dir := t.TempDir()
 	missingBin := filepath.Join(dir, "does-not-exist")
-	for _, id := range []string{"claude", "codex", "opencode", "grok", "kimi", "codebuddy", "qwen", "qoder"} {
+	for _, id := range []string{"claude", "codex", "dsh", "opencode", "grok", "kimi", "codebuddy", "qwen", "qoder"} {
 		rt, err := reg.Require(id)
 		if err != nil {
 			t.Fatalf("require %s: %v", id, err)
