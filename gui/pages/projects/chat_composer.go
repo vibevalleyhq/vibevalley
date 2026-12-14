@@ -113,6 +113,12 @@ func runtimeModelsFor(runtimes []protocol.RuntimeInfo, runtimeID string) ([]chat
 			{ID: "gpt-6.1-terra", Label: "GPT-6.1 Terra"},
 		}, []string{"low", "medium", "high", "xhigh"}
 	}
+	if IsDSHRuntime(runtimeID) {
+		return []chatModelOption{
+			{ID: `["deepseek-official","deepseek-chat"]`, Label: "deepseek-chat"},
+			{ID: `["deepseek-official","deepseek-reasoner"]`, Label: "deepseek-reasoner"},
+		}, []string{"low", "medium", "high"}
+	}
 	if strings.EqualFold(strings.TrimSpace(runtimeID), "claude") {
 		return []chatModelOption{
 			{ID: "claude-sonnet-4-6", Label: "Claude Sonnet 4.6"},
@@ -193,6 +199,7 @@ func buildAgentOptions(opts ChatComposerOptions) []chat.AgentOption {
 		{ID: "pi", Name: "Pi", Runtime: "pi"},
 		{ID: "claude", Name: "Claude Code", Runtime: "claude"},
 		{ID: "codex", Name: "Codex", Runtime: "codex"},
+		{ID: "dsh", Name: "DeepSeek Harness", Runtime: "dsh"},
 		{ID: "opencode", Name: "OpenCode", Runtime: "opencode"},
 	}
 }
@@ -200,9 +207,7 @@ func buildAgentOptions(opts ChatComposerOptions) []chat.AgentOption {
 func (pg *Page) syncComposerMenuSignals(s *shell.Shell) {
 	modelOpen := pg.ModelMenuSig != nil && pg.ModelMenuSig.Peek()
 	modeOpen := pg.ModeMenuSig != nil && pg.ModeMenuSig.Peek()
-	pg.mu.Lock()
-	telOpen := pg.TelemetryOpen
-	pg.mu.Unlock()
+	telOpen := pg.TelemetryOpenSig != nil && pg.TelemetryOpenSig.Peek()
 	syncComposerPopoverLayer(s, "chat-model-popover", modelOpen, func() {
 		if pg.ModelMenuSig != nil && pg.ModelMenuSig.Peek() {
 			pg.ModelMenuSig.Set(false)
@@ -216,10 +221,10 @@ func (pg *Page) syncComposerMenuSignals(s *shell.Shell) {
 		}
 	})
 	syncComposerPopoverLayer(s, "chat-telemetry-popover", telOpen, func() {
-		pg.mu.Lock()
-		pg.TelemetryOpen = false
-		pg.mu.Unlock()
-		pg.bumpDomains(s, DomainComposer)
+		if pg.TelemetryOpenSig != nil && pg.TelemetryOpenSig.Peek() {
+			pg.TelemetryOpenSig.Set(false)
+			pg.bumpDomains(s, DomainComposer)
+		}
 	})
 }
 
@@ -264,6 +269,7 @@ func FloatingTaskHud(p design.Palette, s *shell.Shell, pg *Page, opts ChatCompos
 		Open:        opts.TaskHudOpen,
 		Pinned:      opts.TaskHudPinned,
 		Zh:          s != nil && s.Locale == protocol.LocaleZh,
+		ScrollState: pg.rightHubScrollState(s, "projects:task-hud:"+opts.SessionID),
 		OnExpand: func() {
 			pg.mu.Lock()
 			pg.TaskHudOpen = true
@@ -554,8 +560,10 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 			if pg.ModeMenuSig != nil {
 				pg.ModeMenuSig.Set(false)
 			}
+			if pg.TelemetryOpenSig != nil {
+				pg.TelemetryOpenSig.Set(false)
+			}
 			pg.mu.Lock()
-			pg.TelemetryOpen = false
 			needRefresh := opening && !pg.RuntimesProbed
 			pg.mu.Unlock()
 			if needRefresh {
@@ -574,9 +582,9 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 			if pg.ModelMenuSig != nil {
 				pg.ModelMenuSig.Set(false)
 			}
-			pg.mu.Lock()
-			pg.TelemetryOpen = false
-			pg.mu.Unlock()
+			if pg.TelemetryOpenSig != nil {
+				pg.TelemetryOpenSig.Set(false)
+			}
 			pg.bumpDomains(s, DomainComposer)
 		},
 		OnModeMenuWatch: func(_ bool) {
@@ -632,16 +640,16 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 			if pg.ModeMenuSig != nil {
 				pg.ModeMenuSig.Set(false)
 			}
-			pg.mu.Lock()
-			pg.TelemetryOpen = !pg.TelemetryOpen
-			pg.mu.Unlock()
+			if pg.TelemetryOpenSig != nil {
+				pg.TelemetryOpenSig.Set(!pg.TelemetryOpenSig.Peek())
+			}
 			pg.bumpDomains(s, DomainComposer)
 		},
 		OnCompactContext: func() {
 			opts := pg.snapshotComposerOptions(s)
-			pg.mu.Lock()
-			pg.TelemetryOpen = false
-			pg.mu.Unlock()
+			if pg.TelemetryOpenSig != nil {
+				pg.TelemetryOpenSig.Set(false)
+			}
 			pg.compactSessionRPC(s, opts.SessionID)
 		},
 		OnToggleShortcutHint: func() {
@@ -659,9 +667,13 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 			if modeWas {
 				pg.ModeMenuSig.Set(false)
 			}
+			telWas := pg.TelemetryOpenSig != nil && pg.TelemetryOpenSig.Peek()
+			if telWas {
+				pg.TelemetryOpenSig.Set(false)
+			}
 			pg.mu.Lock()
-			closed := modelWas || modeWas || pg.TelemetryOpen || pg.TaskHudOpen
-			pg.TelemetryOpen, pg.TaskHudOpen = false, false
+			closed := modelWas || modeWas || telWas || pg.TaskHudOpen
+			pg.TaskHudOpen = false
 			pg.mu.Unlock()
 			if closed {
 				pg.bumpDomains(s, DomainComposer)

@@ -11,11 +11,11 @@
 ## 5.2 多模态媒体查看与素材库
 
 - **灯箱与附件**：全屏浮层（`z-30`）单张展示，支持左右翻页、`Esc` 关闭与系统应用打开；附件按 SHA-256 去重并以磁贴展示缩略图、文件名与体积。
-- **素材库三栏（`gui/pages/media/`、`gui/pages/video/`）**：左侧按内容桶筛选；中部网格支持多选、灯箱索引与删除确认；右侧检查器分派图片、音频、语音、理解与任务元数据面板。
+- **素材库三栏（`gui/pages/media/`）**：左侧按内容桶筛选；中部网格支持多选、灯箱索引与删除确认；右侧检查器分派图片、音频、语音、理解与任务元数据面板。
 
 ## 5.3 弹性分栏与 Note 笔记（3+1 原语）
 
-- **工作区分栏（`gui/host/workspace/{layout,store,projection}.go`）**：工作区左右栏默认 `280px`（范围 `180–560px`），窗宽 `< 1040px` 自动隐藏右检查器；主区递归切分窗格并持久化比例。
+- **工作区分栏（`gui/host/workspace/{layout,store}.go`）**：工作区以 Session 为唯一组织维度，左右栏默认 `280px`（范围 `180–560px`），窗宽 `< 1040px` 自动隐藏右检查器并按会话持久化比例。
 - **Note 工作台（`gui/pages/notes/`、`internal/note/`、`pkg/crdt/`、`pkg/canvas/`）**：
   - `doc`：块级文档，支持 `/` 菜单、`[[` 双链、GFM、图表（`pkg/chart`）、Mermaid（`pkg/pele`）与沙箱预览（禁 `allow-same-origin`）。
   - `base`：`table`/`board`/`gallery`/`timeline` 四视图、行详情抽屉与批量派工。

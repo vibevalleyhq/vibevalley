@@ -130,7 +130,7 @@ func (pg *Page) renderInspector(p design.Palette, layers *design.LayerStack, lay
 						})
 					})
 				})
-			}).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100)))
+			}).TrackScroll(pg.inspectorScroll).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100)))
 		})
 }
 

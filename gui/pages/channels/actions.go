@@ -22,7 +22,7 @@ func (pg *Page) SetPendingChannelNoteCard(s *shell.Shell, noteID string) {
 	ex.pendingNoteCardID = strings.TrimSpace(noteID)
 	pg.extraMu.Unlock()
 	if s != nil {
-		s.Bump()
+		pg.bump(s)
 	}
 }
 
@@ -38,7 +38,7 @@ func (pg *Page) setChannelNotice(s *shell.Shell, err error, okMsg string) {
 	}
 	pg.extraMu.Unlock()
 	if s != nil {
-		s.Bump()
+		pg.bump(s)
 	}
 }
 
@@ -56,13 +56,11 @@ func (pg *Page) CreateChannel(s *shell.Shell, name, desc, repo string) error {
 	}
 	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelCreate.Op(), req)
 	ex := pg.getExtra()
-	pg.extraMu.Lock()
 	if err == nil {
-		ex.createOpen = false
+		ex.createOpenSig.Set(false)
 		ex.createName.Set("")
 		ex.createDesc.Set("")
 	}
-	pg.extraMu.Unlock()
 	pg.setChannelNotice(s, err, locales.ChannelsNoticeCreated()+req.Name)
 	return err
 }
@@ -98,7 +96,7 @@ func (pg *Page) PreviewDeleteChannel(s *shell.Shell, channelID string) error {
 		ex.previewDeleteInfo = fmt.Sprintf("确认删除 #%s (%dB 影响评估)", channelID, len(raw.Payload))
 	}
 	pg.extraMu.Unlock()
-	s.Bump()
+	pg.bump(s)
 	return err
 }
 
@@ -139,7 +137,7 @@ func (pg *Page) switchSelectedChannel(s *shell.Shell, nextID string) {
 	s.RecordSelection(shell.RouteChannels, nextID)
 	if prevID == nextID {
 		if s != nil {
-			s.Bump()
+			pg.bump(s)
 		}
 		return
 	}
@@ -195,7 +193,7 @@ func (pg *Page) switchSelectedChannel(s *shell.Shell, nextID string) {
 		pg.ChannelDraft.Set(nextDraft)
 	}
 	if s != nil {
-		s.Bump()
+		pg.bump(s)
 	}
 }
 
@@ -343,7 +341,7 @@ func (pg *Page) uploadChannelAttachmentFor(s *shell.Shell, channelID, name, mime
 	d.uploading = true
 	d.statusNotice, d.statusNoticeIsErr = locales.MobileLoading(), false
 	pg.extraMu.Unlock()
-	s.Bump()
+	pg.bump(s)
 	var thumb myui.ImageSource
 	if strings.HasPrefix(strings.ToLower(mimeType), "image/") && len(data) > 0 {
 		if decoded, decErr := myui.DecodeImage(data); decErr == nil {
@@ -382,7 +380,7 @@ func (pg *Page) uploadChannelAttachmentFor(s *shell.Shell, channelID, name, mime
 		}
 		pg.extraMu.Unlock()
 		if active {
-			s.Bump()
+			pg.bump(s)
 		}
 	})
 	return uploadErr
@@ -553,7 +551,7 @@ func (pg *Page) OpenChannelPanel(s *shell.Shell, kind ChannelPanelKind, threadRo
 		ux.rightPanelOpenSig.Set(openNow)
 	}
 	if s != nil {
-		s.Bump()
+		pg.bump(s)
 	}
 }
 
@@ -576,7 +574,7 @@ func (pg *Page) OpenEmojiPicker(s *shell.Shell, msgID protocol.MessageId) {
 		sig.Set(next)
 	}
 	if s != nil {
-		s.Bump()
+		pg.bump(s)
 	}
 }
 
@@ -597,7 +595,7 @@ func (pg *Page) SetChannelReplyingMessage(s *shell.Shell, msg *protocol.ChatMess
 	}
 	pg.extraMu.Unlock()
 	if s != nil {
-		s.Bump()
+		pg.bump(s)
 	}
 }
 

@@ -26,6 +26,11 @@ func TestNormalizeRuntimeAliasAndEnsureUserToolPath(t *testing.T) {
 			t.Fatalf("NormalizeRuntimeAlias(%q) = %q, want antigravity", alias, got)
 		}
 	}
+	for _, alias := range []string{"dsh", "DSH", "acp:dsh", "deepseek", "acp:deepseek", "deepseek-harness"} {
+		if got := svcagent.NormalizeRuntimeAlias(alias); got != "dsh" {
+			t.Fatalf("NormalizeRuntimeAlias(%q) = %q, want dsh", alias, got)
+		}
+	}
 	if got := svcagent.NormalizeRuntimeAlias("claude"); got != "claude" {
 		t.Fatalf("NormalizeRuntimeAlias(claude) = %q, want claude", got)
 	}

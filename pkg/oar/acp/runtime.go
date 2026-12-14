@@ -277,6 +277,25 @@ func (r *AcpRuntime) flavor() AcpFlavor {
 	return FlavorOf(r.spec.ID)
 }
 
+func dshSpawnEnv(opts *core.SessionOptions) []core.EnvVar {
+	out := append([]core.EnvVar(nil), opts.Env...)
+	for _, ev := range out {
+		if ev.Key == "DSH_PERMISSION_MODE" && strings.TrimSpace(ev.Value) != "" {
+			return out
+		}
+	}
+	var mode string
+	switch opts.PermissionMode.Effective() {
+	case core.PermissionPlan:
+		mode = "read-only"
+	case core.PermissionBypass:
+		mode = "danger-full-access"
+	default:
+		mode = "workspace-write"
+	}
+	return append(out, core.EnvVar{Key: "DSH_PERMISSION_MODE", Value: mode})
+}
+
 type connectedACP struct {
 	shared *acpShared
 	opened *openedSession
@@ -293,6 +312,8 @@ func (r *AcpRuntime) connect(ctx context.Context, opts *core.SessionOptions, pro
 	if flavor == FlavorAntigravity {
 		spawnArgs = antigravitySpawnArgs(r.spec.Args, opts)
 		spawnEnv = antigravitySpawnEnv(opts)
+	} else if IsDSHRuntime(r.spec.ID) {
+		spawnEnv = dshSpawnEnv(opts)
 	}
 
 	shared := &acpShared{

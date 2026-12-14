@@ -18,7 +18,7 @@
 | `internal/server/svc/agent/`、`internal/server/runtimebridge/` | 队友/模板/技能/记忆/会话服务，`LiveRuntimePort` 桥 |
 | `internal/server/mcp_gateway.go`、`internal/server/orchestration.go` | `/mcp` 网关与现状拼装 |
 | `internal/agent/profile/`、`internal/agent/machine/`、`internal/agent/memory/` | 运行环境预设/额度规则、无锁 `pool` 与 `gse` 分词/脱敏纯函数 |
-| `pkg/oar/`（`pkg/oar/acp`、`pkg/oar/mcp`） | 多环境驱动（`vivian`、Claude Code、Codex、Antigravity ACP、OpenCode/Cursor/Kimi/Grok/Qwen/Qoder/CodeBuddy、`scripted`） |
+| `pkg/oar/`（`pkg/oar/acp`、`pkg/oar/mcp`） | 多环境驱动（`vivian`、Claude Code、Codex、Antigravity ACP、DeepSeek Harness ACP、OpenCode/Cursor/Kimi/Grok/Qwen/Qoder/CodeBuddy、`scripted`） |
 | `internal/store/{session,memory}.go`、`internal/core/` | 落盘与 `ChatWatch` 轨迹折叠、预览 |
 
 ## 执行与网关主线

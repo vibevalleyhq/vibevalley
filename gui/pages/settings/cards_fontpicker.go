@@ -171,7 +171,7 @@ func MonoFontPicker(p design.Palette, props AppearancePanelProps) {
 					})
 				}
 				myui.Box().Style(style.Width(style.Percent(100)), style.Height(220)).Children(func() {
-					design.ScrollContainer(p, func() {
+					sv := design.ScrollContainer(p, func() {
 						myui.Dynamic(func() {
 							q := ""
 							if props.FontQuery != nil {
@@ -186,7 +186,11 @@ func MonoFontPicker(p design.Palette, props AppearancePanelProps) {
 								monoFontOptionRow(p, props, o, hasHost && !o.Installed)
 							}
 						})
-					}).Style(style.Grow(1), style.MinHeight(0))
+					})
+					if props.FontListScroll != nil {
+						sv.TrackScroll(props.FontListScroll)
+					}
+					sv.Style(style.Grow(1), style.MinHeight(0))
 				})
 			})
 	}, p)

@@ -268,8 +268,7 @@ func (pg *Page) loadPersistedProjectsState(ctx context.Context, s *shell.Shell) 
 	savedLayouts := make(map[string]workspace.Layout, len(projects))
 	for _, p := range projects {
 		if raw, ok, err := store.Layout(ctx, p.ID); err == nil && ok && len(raw) > 0 {
-			var l workspace.Layout
-			if json.Unmarshal(raw, &l) == nil {
+			if l, ok := workspace.LayoutFromJSON(raw); ok {
 				savedLayouts[filepath.Clean(p.Path)] = l
 			}
 		}
@@ -293,12 +292,10 @@ func (pg *Page) loadPersistedProjectsState(ctx context.Context, s *shell.Shell) 
 		for _, r := range pg.Repos {
 			if l, ok := savedLayouts[filepath.Clean(r.Path)]; ok && len(l.Sessions) > 0 {
 				prevSessions := r.Layout.Sessions
-				r.Layout = l
-				var savedActiveTabID workspace.TabID
-				var hasSavedActive bool
+				r.Layout = l.Clone()
+				var savedActiveSID string
 				if activeSW := r.Layout.ActiveSessionPtr(); activeSW != nil && activeSW.SessionID() != "" {
-					savedActiveTabID = activeSW.Chat.ID
-					hasSavedActive = true
+					savedActiveSID = activeSW.SessionID()
 				}
 				// Preserve any live sessions already discovered before persistence finished loading.
 				for _, sw := range prevSessions {
@@ -306,22 +303,22 @@ func (pg *Page) loadPersistedProjectsState(ctx context.Context, s *shell.Shell) 
 					if sid == "" {
 						continue
 					}
-					if tabID, exists := r.Layout.FindChatBySessionID(sid); exists {
-						if tab := r.Layout.TabPtr(tabID); tab != nil && sw.Chat.Kind.Title != nil && *sw.Chat.Kind.Title != "" {
-							tCopy := *sw.Chat.Kind.Title
-							tab.Kind.Title = &tCopy
+					if existing := r.Layout.SessionPtr(sid); existing != nil {
+						if sw.Title != nil && *sw.Title != "" {
+							tCopy := *sw.Title
+							existing.Title = &tCopy
 						}
 						continue
 					}
 					var titlePtr *string
-					if sw.Chat.Kind.Title != nil {
-						tCopy := *sw.Chat.Kind.Title
+					if sw.Title != nil {
+						tCopy := *sw.Title
 						titlePtr = &tCopy
 					}
-					r.Layout.OpenChatSession(sid, sw.Chat.Kind.Runtime, sw.CWD(), titlePtr)
+					r.Layout.OpenChatSession(sid, sw.Runtime, sw.CWD(), titlePtr)
 				}
-				if hasSavedActive {
-					r.Layout.Activate(savedActiveTabID)
+				if savedActiveSID != "" {
+					r.Layout.Activate(savedActiveSID)
 				}
 				pg.SyncedRepoKeys = ""
 			}
@@ -412,7 +409,7 @@ func (pg *Page) loadPersistedProjectsState(ctx context.Context, s *shell.Shell) 
 		var sid, rt string
 		if sw := active.Layout.ActiveSessionPtr(); sw != nil {
 			sid = sw.SessionID()
-			rt = sw.Chat.Kind.Runtime
+			rt = sw.Runtime
 		}
 		restoredSID = sid
 		key := pg.sessionKeyForRepoSessionLocked(active, sid)

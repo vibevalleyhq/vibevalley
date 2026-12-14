@@ -110,10 +110,7 @@ func (pg *Page) RenderMessageInlineTokens(s *shell.Shell, p design.Palette, line
 
 // RenderShikiCodeCard renders a kit/shiki syntax-highlighted fenced code block with wrap toggle and copy button.
 func (pg *Page) RenderShikiCodeCard(s *shell.Shell, p design.Palette, blockKey, lang, code string) {
-	ex := pg.getExtra()
-	pg.extraMu.Lock()
-	wrapped := ex.codeWrapMap[blockKey]
-	pg.extraMu.Unlock()
+	wrapSig := pg.codeWrapSignal(blockKey)
 
 	codeLines := strings.Split(code, "\n")
 	langLabel := lang
@@ -133,69 +130,69 @@ func (pg *Page) RenderShikiCodeCard(s *shell.Shell, p design.Palette, blockKey, 
 			style.Overflow(style.Clip),
 		).
 		Children(func() {
-			myui.Row().Style(
-				style.Width(style.Percent(100)),
-				style.Height(30),
-				style.PaddingX(12),
-				style.Align(style.Center),
-				style.Justify(style.SpaceBetween),
-				style.BorderWidth(0, 0, 1, 0),
-				style.BorderColor(p.Line),
-			).Children(func() {
-				myui.Textf("%s · %d %s", langLabel, len(codeLines), locales.ChannelsLines()).Style(
-					design.FontMono(),
-					style.FontSize(11),
-					style.TextColor(p.Muted),
-					style.SingleLine(true),
-				)
-				myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-					wrapLbl := locales.ChannelsWrap()
-					if wrapped {
-						wrapLbl = locales.ChannelsWrapped()
-					}
-					myui.ButtonBase().Label("code-wrap-" + blockKey).Style(style.Cursor(style.CursorPointer)).OnClick(func() {
-						pg.extraMu.Lock()
-						ex.codeWrapMap[blockKey] = !ex.codeWrapMap[blockKey]
-						pg.extraMu.Unlock()
-						s.Bump()
-					}).Children(func() {
-						design.Text(wrapLbl, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
-					})
-					myui.ButtonBase().Label("code-copy-" + blockKey).Style(style.Cursor(style.CursorPointer)).OnClick(func() {
-						platform.ClipboardWrite(code)
-						if s != nil && s.Toasts != nil {
-							s.Toasts.Push(time.Now(), locales.ChannelsCopiedCode(), fmt.Sprintf("%s (%d 行)", langLabel, len(codeLines)), design.TagToneOk, 1800*time.Millisecond)
+			myui.Dynamic(func() {
+				wrapped := wrapSig.Get()
+				myui.Row().Style(
+					style.Width(style.Percent(100)),
+					style.Height(30),
+					style.PaddingX(12),
+					style.Align(style.Center),
+					style.Justify(style.SpaceBetween),
+					style.BorderWidth(0, 0, 1, 0),
+					style.BorderColor(p.Line),
+				).Children(func() {
+					myui.Textf("%s · %d %s", langLabel, len(codeLines), locales.ChannelsLines()).Style(
+						design.FontMono(),
+						style.FontSize(11),
+						style.TextColor(p.Muted),
+						style.SingleLine(true),
+					)
+					myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+						wrapLbl := locales.ChannelsWrap()
+						if wrapped {
+							wrapLbl = locales.ChannelsWrapped()
 						}
-						if s != nil {
-							s.Bump()
-						}
-					}).Children(func() {
-						design.Icon("copy", 12, p.Muted)
+						myui.ButtonBase().Label("code-wrap-" + blockKey).Style(style.Cursor(style.CursorPointer)).OnClick(func() {
+							wrapSig.Set(!wrapSig.Peek())
+						}).Children(func() {
+							design.Text(wrapLbl, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
+						})
+						myui.ButtonBase().Label("code-copy-" + blockKey).Style(style.Cursor(style.CursorPointer)).OnClick(func() {
+							platform.ClipboardWrite(code)
+							if s != nil && s.Toasts != nil {
+								s.Toasts.Push(time.Now(), locales.ChannelsCopiedCode(), fmt.Sprintf("%s (%d 行)", langLabel, len(codeLines)), design.TagToneOk, 1800*time.Millisecond)
+							}
+							if s != nil {
+								s.BumpChrome()
+							}
+						}).Children(func() {
+							design.Icon("copy", 12, p.Muted)
+						})
 					})
 				})
-			})
-			myui.Column().Style(style.Width(style.Percent(100)), style.Padding(10, 12, 10, 12), style.Gap(3)).Children(func() {
-				if len(shikiLines) > 0 {
-					for _, sl := range shikiLines {
-						spans := make([]myui.Span, 0, len(sl.Tokens))
-						for _, tok := range sl.Tokens {
-							attrs := []style.Attr{shikiCodeSpanBaseStyle, style.TextColor(tok.Color)}
-							spans = append(spans, myui.Span{
-								Text:  tok.Text,
-								Style: style.Of(attrs...),
-							})
+				myui.Column().Style(style.Width(style.Percent(100)), style.Padding(10, 12, 10, 12), style.Gap(3)).Children(func() {
+					if len(shikiLines) > 0 {
+						for _, sl := range shikiLines {
+							spans := make([]myui.Span, 0, len(sl.Tokens))
+							for _, tok := range sl.Tokens {
+								attrs := []style.Attr{shikiCodeSpanBaseStyle, style.TextColor(tok.Color)}
+								spans = append(spans, myui.Span{
+									Text:  tok.Text,
+									Style: style.Of(attrs...),
+								})
+							}
+							if len(spans) == 0 {
+								myui.Box().Style(style.Height(14))
+							} else {
+								myui.RichText(func() { myui.Spans(spans) })
+							}
 						}
-						if len(spans) == 0 {
-							myui.Box().Style(style.Height(14))
-						} else {
-							myui.RichText(func() { myui.Spans(spans) })
+					} else {
+						for _, cl := range codeLines {
+							design.Text(cl, design.RoleCode, p, style.LineHeight(1.55))
 						}
 					}
-				} else {
-					for _, cl := range codeLines {
-						design.Text(cl, design.RoleCode, p, style.LineHeight(1.55))
-					}
-				}
+				})
 			})
 		})
 }

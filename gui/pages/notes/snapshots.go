@@ -102,9 +102,6 @@ type notesChromeSnap struct {
 	activeVersion   int64
 	favOnly         bool
 	searchOpen      bool
-	newMenuOpen     bool
-	moreMenuOpen    bool
-	coverPickerOpen bool
 	slashMenuOpen   bool
 	historyOpen     bool
 	unfurlOpen      bool
@@ -158,9 +155,6 @@ func (st *Page) snapshotNotesChrome() notesChromeSnap {
 		activeVersion:   max(st.ActiveVersion, 1),
 		favOnly:         st.FavoritesOnly,
 		searchOpen:      st.SearchOpen,
-		newMenuOpen:     st.NewMenuOpen,
-		moreMenuOpen:    st.MoreMenuOpen,
-		coverPickerOpen: st.CoverPickerOpen,
 		slashMenuOpen:   st.SlashMenuOpen,
 		historyOpen:     st.HistoryOpen,
 		unfurlOpen:      st.UnfurlOpen,

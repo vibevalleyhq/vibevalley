@@ -68,11 +68,10 @@ func (s *Shell) View() {
 			OnShortcut(myui.Cmd, myui.Key1, func() { s.Navigate(string(RouteChannels)) }).
 			OnShortcut(myui.Cmd, myui.Key2, func() { s.Navigate(string(RouteBoard)) }).
 			OnShortcut(myui.Cmd, myui.Key3, func() { s.Navigate(string(RouteProjects)) }).
-			OnShortcut(myui.Cmd, myui.Key4, func() { s.Navigate(string(RouteVideo)) }).
-			OnShortcut(myui.Cmd, myui.Key5, func() { s.Navigate(string(RouteNotes)) }).
-			OnShortcut(myui.Cmd, myui.Key6, func() { s.Navigate(string(RouteFarm)) }).
-			OnShortcut(myui.Cmd, myui.Key7, func() { s.Navigate(string(RouteRuntimes)) }).
-			OnShortcut(myui.Cmd, myui.Key8, func() { s.Navigate(string(RouteAgents)) }).
+			OnShortcut(myui.Cmd, myui.Key4, func() { s.Navigate(string(RouteNotes)) }).
+			OnShortcut(myui.Cmd, myui.Key5, func() { s.Navigate(string(RouteFarm)) }).
+			OnShortcut(myui.Cmd, myui.Key6, func() { s.Navigate(string(RouteRuntimes)) }).
+			OnShortcut(myui.Cmd, myui.Key7, func() { s.Navigate(string(RouteAgents)) }).
 			OnKey(s.handleEscapeKey)
 		design.OnKeyOutsideText(shellRow, myui.Shift, myui.KeySlash, func() { s.ToggleShortcutsModal() }).
 			Children(func() {
@@ -255,8 +254,6 @@ func (s *Shell) navItemActive(it NavItem) bool {
 	switch it.Route {
 	case RouteProjects:
 		return route == RouteProjects
-	case RouteVideo:
-		return route == RouteVideo
 	case RouteRuntimes:
 		return route == RouteRuntimes || (route == RouteSettings && strings.HasPrefix(sub, "/runtimes"))
 	case RouteAgents:
@@ -325,7 +322,7 @@ func (s *Shell) renderRail(p design.Palette, connStatus bridge.ConnectionStatus,
 			s.renderRailDivider(p, 0, 0, compact)
 
 			// Primary work & setup navigation groups (py-2, gap-1 = 4px).
-			myui.Column().Style(
+			myui.Column().TrackScroll(s.ScrollState("shell:rail")).Style(
 				style.Grow(1), style.Overflow(style.Scroll),
 				style.MinHeight(0),
 				style.Width(style.Percent(100)),
@@ -665,8 +662,8 @@ func routeDisplayName(r RouteID) string {
 		return "频道"
 	case RouteNotes:
 		return "笔记"
-	case RouteVideo, RouteMedia:
-		return "视频"
+	case RouteMedia:
+		return "媒体"
 	case RouteFarm:
 		return "农场"
 	case RouteRuntimes:

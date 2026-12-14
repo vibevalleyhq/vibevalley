@@ -56,6 +56,22 @@
       }
     },
     {
+      "id": "dsh",
+      "label": "DeepSeek Harness",
+      "blurb": "DeepSeek 的命令行编码 agent（dsh），走 ACP。",
+      "look": {
+        "species": null,
+        "outfit": null,
+        "orchestrator": null,
+        "eye": "#a6f4ff",
+        "build": "biped",
+        "head": "dome",
+        "body": "#dceaf9",
+        "trim": "#2563eb",
+        "hat": "#3b82f6"
+      }
+    },
+    {
       "id": "opencode",
       "label": "opencode",
       "blurb": "开源的终端编码 agent，走 ACP。",
@@ -184,6 +200,14 @@
       "refused": {},
       "capabilities": ["listModels", "accountUsage", "checkUpdate", "upgrade", "skills", "mcpServers", "tools"]
     },
+    "dsh": {
+      "refused": {
+        "systemPrompt": "dsh ACP 没有会话级的系统提示覆盖",
+        "appendSystemPrompt": "dsh ACP 没有会话级的系统提示追加",
+        "disallowedTools": "dsh ACP 没有会话级的工具黑名单"
+      },
+      "capabilities": ["listModels", "mcpServers"]
+    },
     "opencode": {
       "refused": {
         "disallowedTools": "opencode ACP 没有会话级的工具黑名单"
@@ -228,5 +252,5 @@
       "capabilities": ["listModels", "accountUsage", "checkUpdate", "mcpServers"]
     }
   },
-  "runtimeIds": ["antigravity", "pi", "claude", "codex", "opencode", "qwen", "qoder", "codebuddy", "vivian", "cursor", "grok", "kimi"]
+  "runtimeIds": ["antigravity", "pi", "claude", "codex", "dsh", "opencode", "qwen", "qoder", "codebuddy", "vivian", "cursor", "grok", "kimi"]
 }

@@ -9,7 +9,7 @@ import (
 
 func (pg *Page) initDomainSignals() {
 	pg.domains = NewDomainSignals(pg.SidebarVisible, pg.RightPaneOpen, string(pg.ActiveRightTab))
-	pg.mountOpenSig = myui.NewSignal(pg.MountFormOpen)
+	pg.MountOpenSig = myui.NewSignal(false)
 }
 
 func (pg *Page) activeSelectionKeyLocked() string {
@@ -23,8 +23,8 @@ func (pg *Page) activeSelectionKeyLocked() string {
 		return ""
 	}
 	sw := sessions[activeIdx]
-	if sid := sw.SessionID(); sid != "" {
-		return sid
+	if k := sw.Key(); k != "" {
+		return k
 	}
 	return fmt.Sprintf("%s-%d", repo.ID, activeIdx)
 }
@@ -67,14 +67,11 @@ func (pg *Page) rightHubFingerprintLocked() RightHubFingerprint {
 
 func (pg *Page) applyAtomicSignals(
 	activeSelKey, menuOpenID string,
-	sidebarVis, rightOpen, mountOpen bool,
+	sidebarVis, rightOpen bool,
 	rightTab RightHubTab,
 ) {
 	if pg.domains != nil {
 		pg.domains.ApplyAtomic(activeSelKey, menuOpenID, sidebarVis, rightOpen, string(rightTab))
-	}
-	if pg.mountOpenSig != nil && pg.mountOpenSig.Peek() != mountOpen {
-		pg.mountOpenSig.Set(mountOpen)
 	}
 }
 
@@ -84,24 +81,18 @@ func (pg *Page) syncAtomicSignals() {
 	menuOpenID := pg.SessionMenuOpenID
 	sidebarVis := pg.SidebarVisible
 	rightOpen := pg.RightPaneOpen
-	mountOpen := pg.MountFormOpen
 	rightTab := pg.ActiveRightTab
 	pg.mu.Unlock()
-	pg.applyAtomicSignals(activeSelKey, menuOpenID, sidebarVis, rightOpen, mountOpen, rightTab)
+	pg.applyAtomicSignals(activeSelKey, menuOpenID, sidebarVis, rightOpen, rightTab)
 }
 
 func (pg *Page) bumpDomains(s *shell.Shell, mask DomainMask) {
 	pg.syncAtomicSignals()
 	pg.syncComposerMenuSignals(s)
-	if pg.rev != nil {
-		pg.rev.Update(func(v uint64) uint64 { return v + 1 })
-	}
 	if pg.domains != nil {
 		pg.domains.Bump(mask)
 	}
-	if s != nil && s.Host != nil {
-		s.Host.Invalidate()
-	}
+	s.BumpLocal(pg.rev)
 }
 
 func (pg *Page) wakeDomainsFromBackground(s *shell.Shell, mask DomainMask) {

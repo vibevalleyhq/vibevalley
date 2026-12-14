@@ -35,6 +35,7 @@ func DefaultLocalRuntimes() []protocol.RuntimeInfo {
 		{Id: "gpt-6.2-sol", Name: "GPT-6.2 Sol", EffortLevels: []string{"low", "medium", "high", "xhigh"}},
 	}
 	openModels := []protocol.ModelEntry{{Id: "opencode/default", Name: "opencode default", IsDefault: true}}
+	dshModels := []protocol.ModelEntry{{Id: `["deepseek-official","deepseek-chat"]`, Name: "deepseek-chat", IsDefault: true}}
 	vivianModels := []protocol.ModelEntry{{Id: "deepseek-reasoner", Name: "DeepSeek Reasoner", IsDefault: true}}
 	grokModels := []protocol.ModelEntry{{Id: "grok-3", Name: "Grok 3", IsDefault: true}}
 	kimiModels := []protocol.ModelEntry{{Id: "kimi-k2", Name: "Kimi K2", IsDefault: true}}
@@ -72,6 +73,20 @@ func DefaultLocalRuntimes() []protocol.RuntimeInfo {
 			}),
 			Models:   &codexModels,
 			Quota:    &protocol.RuntimeQuota{Left: &codexLeft, Text: "92%"},
+			Settings: protocol.RuntimeSettings{Enabled: true, Env: map[string]string{}},
+		},
+		{
+			Id:     "dsh",
+			Preset: protocol.RuntimePreset{Id: "dsh", Label: "DeepSeek Harness", Blurb: "DeepSeek 的命令行编码 agent（dsh），走 ACP。"},
+			Support: protocol.RuntimeSupport{
+				Capabilities: []protocol.RuntimeCapability{protocol.RuntimeCapabilityListModels, protocol.RuntimeCapabilityMcpServers},
+			},
+			Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{
+				Via:     protocol.ViaExecutable,
+				Command: "dsh",
+				Version: new("0.2.0"),
+			}),
+			Models:   &dshModels,
 			Settings: protocol.RuntimeSettings{Enabled: true, Env: map[string]string{}},
 		},
 		{

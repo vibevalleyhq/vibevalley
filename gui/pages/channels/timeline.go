@@ -219,18 +219,18 @@ func (pg *Page) renderChannelTimelinePane(s *shell.Shell, p design.Palette) {
 		Children(func() {
 			// Keep the timeline and composer mounted while the channel header updates.
 			myui.Dynamic(func() {
-				s.TrackRev()
+				pg.track(s)
 				tl := pg.snapshotChannelTimeline(s)
 				pg.renderChannelHeaderBar(s, p, ex, tl)
 			})
 
 			myui.DynamicOn(func() string {
-				s.TrackRev()
+				pg.track(s)
 				return pg.Tab()
 			}, func(chTab string) {
 				if chTab == "issues" || chTab == "crons" {
 					myui.Dynamic(func() {
-						s.TrackRev()
+						pg.track(s)
 						tl := pg.snapshotChannelTimeline(s)
 						if chTab == "issues" {
 							pg.renderChannelIssuesTab(s, p, tl.RepoName)
@@ -515,7 +515,7 @@ func (pg *Page) renderChannelTimelinePane(s *shell.Shell, p design.Palette) {
 						pg.renderChannelComposer(s, p, ex)
 					})
 					myui.Dynamic(func() {
-						s.TrackRev()
+						pg.track(s)
 						tl := pg.snapshotChannelTimeline(s)
 						pg.RenderChannelPanels(s, p, tl.ActiveCh, tl.ActiveID, tl.ChanMsgs)
 					})

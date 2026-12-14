@@ -429,10 +429,8 @@ func renderNotesDocCoverBanner(p design.Palette, s *shell.Shell, st *Page, cover
 			style.NoShrink(true),
 		).
 		OnClick(func() {
-			st.mu.Lock()
-			st.CoverPickerOpen = !st.CoverPickerOpen
-			st.mu.Unlock()
-			st.bump(s)
+			st.ensureSignalsInitialized()
+			st.coverPickerSig.Set(!st.coverPickerSig.Peek())
 		})
 	if coverPreset == "preset:paper" && coverCustom == "" {
 		coverBox.Style(style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Align(style.Center), style.Justify(style.Center)).

@@ -32,6 +32,7 @@ func EnsureUserToolPath() {
 		if home != "" {
 			candidates = append(candidates,
 				filepath.Join(home, ".local", "bin"),
+				filepath.Join(home, ".npm-global", "bin"),
 				filepath.Join(home, ".bun", "bin"),
 				filepath.Join(home, ".cargo", "bin"),
 			)
@@ -81,9 +82,10 @@ type managedLiveSession struct {
 	lastTitle      string
 	lastResumeID   *string
 	resumeSynced   bool
-	onTitle        func(string)
-	onResumeID     func(*string)
-	titleWatchStop context.CancelFunc
+	onTitle             func(string)
+	onResumeID          func(*string)
+	titleWatchStop      context.CancelFunc
+	pendingSystemPrefix string
 }
 
 type activeTurnState struct {
@@ -243,14 +245,15 @@ func (b *Bridge) getOrOpenManagedSession(ctx context.Context, req svcagent.LiveS
 		r := strings.TrimSpace(*req.Resume)
 		resumeOpt = &r
 	}
+	envVars, appendSys, inlineSysPrefix := b.resolveSessionEnvAndPromptFallback(normRT, rt, req, resumeOpt != nil)
 	opts := oarcore.SessionOptions{
 		Cwd:                   cwd,
 		Model:                 req.Model,
 		Effort:                req.Effort,
 		PermissionMode:        toOARPermissionMode(req.PermissionMode),
-		Env:                   toOAREnv(req.Env),
+		Env:                   envVars,
 		Resume:                resumeOpt,
-		AppendSystemPrompt:    req.AppendSystemPrompt,
+		AppendSystemPrompt:    appendSys,
 		AdditionalDirectories: append([]string(nil), req.AdditionalDirectories...),
 	}
 	if req.BinPath != nil && strings.TrimSpace(*req.BinPath) != "" {
@@ -281,13 +284,14 @@ func (b *Bridge) getOrOpenManagedSession(ctx context.Context, req svcagent.LiveS
 	}
 
 	ms := &managedLiveSession{
-		sessionID:     req.SessionID,
-		runtimeID:     normRT,
-		cwd:           cwd,
-		sess:          sess,
-		appliedModel:  copyOptString(req.Model),
-		appliedEffort: copyOptString(req.Effort),
-		appliedPerm:   req.PermissionMode,
+		sessionID:           req.SessionID,
+		runtimeID:           normRT,
+		cwd:                 cwd,
+		sess:                sess,
+		appliedModel:        copyOptString(req.Model),
+		appliedEffort:       copyOptString(req.Effort),
+		appliedPerm:         req.PermissionMode,
+		pendingSystemPrefix: inlineSysPrefix,
 	}
 
 	b.liveMu.Lock()
@@ -479,43 +483,6 @@ func (b *Bridge) pumpLiveSession(ms *managedLiveSession, rx <-chan oarcore.Event
 	b.liveMu.Unlock()
 }
 
-func convertEventTokens(u oarcore.Usage) (protocol.EventTokens, bool) {
-	if u.InputTokens == nil && u.OutputTokens == nil && u.CacheReadTokens == nil && u.CostUSD == nil {
-		return protocol.EventTokens{}, false
-	}
-	var tok protocol.EventTokens
-	if u.InputTokens != nil {
-		tok.Input = int64(*u.InputTokens)
-	}
-	if u.CacheReadTokens != nil {
-		tok.CacheRead = int64(*u.CacheReadTokens)
-	}
-	if u.OutputTokens != nil {
-		tok.Output = int64(*u.OutputTokens)
-	}
-	if u.CacheWriteTokens != nil {
-		v := int64(*u.CacheWriteTokens)
-		tok.CacheWrite = &v
-	}
-	if u.ReasoningTokens != nil {
-		v := int64(*u.ReasoningTokens)
-		tok.Reasoning = &v
-	}
-	if u.ContextUsedTokens != nil {
-		v := int64(*u.ContextUsedTokens)
-		tok.ContextUsed = &v
-	}
-	if u.ContextWindowTokens != nil {
-		v := int64(*u.ContextWindowTokens)
-		tok.ContextWindow = &v
-	}
-	if u.CostUSD != nil {
-		v := int64(*u.CostUSD * 1_000_000)
-		tok.CostMicros = &v
-	}
-	return tok, true
-}
-
 // HasActiveTurn reports whether sessionID currently has an active in-flight turn.
 func (b *Bridge) HasActiveTurn(sessionID string) bool {
 	b.liveMu.Lock()
@@ -592,9 +559,13 @@ func (b *Bridge) SendTurn(ctx context.Context, req svcagent.LiveTurnRequest, sin
 		turn.finish()
 	}()
 
+	promptText := req.Prompt
+	if sysPrefix := ms.takePendingSystemPrefix(); sysPrefix != "" {
+		promptText = "<system_context>\n" + sysPrefix + "\n</system_context>\n\n" + promptText
+	}
 	blocks := make([]oarcore.ContentBlock, 0, 1+len(req.Attachments))
-	if req.Prompt != "" || len(req.Attachments) == 0 {
-		blocks = append(blocks, oarcore.TextBlock(req.Prompt))
+	if promptText != "" || len(req.Attachments) == 0 {
+		blocks = append(blocks, oarcore.TextBlock(promptText))
 	}
 	for _, att := range req.Attachments {
 		if att.Path == "" {
@@ -666,7 +637,11 @@ func (b *Bridge) RespondPermission(ctx context.Context, sessionID, requestID str
 	if ms == nil || ms.sess == nil {
 		return nil
 	}
-	return ms.sess.RespondPermission(ctx, requestID, toOARPermissionDecision(decision, message))
+	err := ms.sess.RespondPermission(ctx, requestID, toOARPermissionDecision(decision, message))
+	if err != nil && decision == protocol.SessionPermissionDecisionAllowAlways && isUnsupportedAgentError(err) {
+		return ms.sess.RespondPermission(ctx, requestID, oarcore.AllowOnce())
+	}
+	return err
 }
 
 // RespondInteraction forwards a user interaction reply to the live OAR session.

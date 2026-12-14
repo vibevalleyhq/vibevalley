@@ -125,7 +125,7 @@ func TestFarmHUD(t *testing.T) {
 	tt.Frame()
 	snap("night")
 	click(locales.FarmShop())
-	if !pg.shopOpen || len(pg.shopView.Items) != 0 || pg.lastMsg == "" {
+	if !pg.ShopOpen.Peek() || len(pg.shopView.Items) != 0 || pg.lastMsg == "" {
 		t.Fatal("an offline shop should display a sync error without offering sample purchases")
 	}
 	pg.shopView.Items = game.ShopItemsView([]string{"deco_stone_lantern"}, nil)
@@ -148,7 +148,7 @@ func TestFarmHUD(t *testing.T) {
 		t.Error("a failed refresh should keep the last catalog and show the error")
 	}
 	click("farm-shop-close")
-	if pg.shopOpen {
+	if pg.ShopOpen.Peek() {
 		t.Fatal("shop did not close")
 	}
 	if u, st := tt.Untracked(), tt.StaticEffects(); len(u)+len(st) != 0 {

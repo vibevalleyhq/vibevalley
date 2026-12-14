@@ -144,7 +144,7 @@ func (sc *Screen) Render(s *shell.Shell) {
 								}
 							})
 					})
-				})
+				}).TrackScroll(s.ScrollState("mobile:notes:detail:" + sc.selectedNote.Peek().ID))
 			}, func() {
 				myui.Row().
 					Label("mobile-notes-creator").
@@ -195,7 +195,7 @@ func (sc *Screen) Render(s *shell.Shell) {
 							}
 						})
 					})
-				})
+				}).TrackScroll(s.ScrollState("mobile:notes:list"))
 			})
 		})
 }

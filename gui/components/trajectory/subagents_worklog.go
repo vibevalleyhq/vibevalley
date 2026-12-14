@@ -281,9 +281,10 @@ func RunLabel(steps []protocol.SessionEvent, orchestrator bool) string {
 type WorkLogProps struct {
 	Steps []protocol.SessionEvent
 	// Trajectory supplies runs, per-step meta and durations; nil derives them from Steps.
-	Trajectory *protocol.SessionTrajectoryProjection
-	NowMs      int64
-	Working    bool
+	Trajectory  *protocol.SessionTrajectoryProjection
+	NowMs       int64
+	Working     bool
+	ScrollState *myui.ScrollState
 	// OnSelectStep fires when a step row is clicked (open it in the StepInspector).
 	OnSelectStep func(seq int64)
 }
@@ -301,7 +302,11 @@ func WorkLog(p design.Palette, props WorkLogProps) {
 	proj := workLogProjection(props)
 	meta := metaIndex(proj)
 	durs := durationIndex(proj)
-	myui.ScrollView().Label("worklog").Style(style.Width(style.Percent(100)), style.Grow(1), style.MinHeight(0), style.MinWidth(0)).Children(func() {
+	wlSV := myui.ScrollView().Label("worklog")
+	if props.ScrollState != nil {
+		wlSV = wlSV.TrackScroll(props.ScrollState)
+	}
+	wlSV.Style(style.Width(style.Percent(100)), style.Grow(1), style.MinHeight(0), style.MinWidth(0)).Children(func() {
 		myui.Column().Style(style.Width(style.Percent(100)), style.Gap(10)).Children(func() {
 			for i, run := range proj.Runs {
 				runFold(p, props, run, i, i == len(proj.Runs)-1, meta, durs)

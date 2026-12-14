@@ -28,10 +28,8 @@ func (pg *Page) shop(s *shell.Shell, p design.Palette, items []protocol.ShopItem
 				_ = pg.LoadShop(s)
 			}).Tooltip(locales.CommonRefresh())
 			hudButton(p, "farm-shop-close", "", "close", false, func() {
-				pg.mu.Lock()
-				pg.shopOpen = false
-				pg.mu.Unlock()
-				s.Bump()
+				pg.ShopOpen.Set(false)
+				pg.repaintStage()
 			}).Tooltip(locales.CommonClose())
 		})
 		design.ScrollContainer(p, func() {

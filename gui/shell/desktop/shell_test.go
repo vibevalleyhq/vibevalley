@@ -31,7 +31,7 @@ func TestShellOpeningToWorkbenchNavigationAndShortcuts(t *testing.T) {
 	b := bridge.NewBridge(nil)
 	sh := shell.NewShell(b, platform.NewHost(), true)
 
-	tester := myui.NewTester(sh.View, 1024, 680)
+	tester := myui.NewTester(sh.View, 1280, 760)
 	tester.Frame()
 	if !sh.OpeningVisible {
 		t.Fatalf("expected OpeningVisible=true while booting")
@@ -76,7 +76,7 @@ func TestShellOpeningExitsWhenBridgeReadyBeforeMainWindow(t *testing.T) {
 	b.SetStatus(bridge.ConnReady, "")
 
 	// Mounting Shell.View() must replay latched wakeups and exit OpeningView on the first frame.
-	tester := myui.NewTester(sh.View, 1024, 680)
+	tester := myui.NewTester(sh.View, 1280, 760)
 	tester.Frame()
 	if sh.OpeningVisible {
 		t.Fatalf("expected OpeningVisible=false when Bridge reached ConnReady before MainWindow")
@@ -107,7 +107,7 @@ func TestShellFineGrainedSliceSignalsDoNotRebuildUnrelatedViews(t *testing.T) {
 		})
 	}
 
-	tester := myui.NewTester(sh.View, 1024, 680)
+	tester := myui.NewTester(sh.View, 1280, 760)
 	tester.Frame()
 	if got := projectsRenders.Load(); got != 1 {
 		t.Fatalf("expected 1 initial projects render, got %d", got)
@@ -150,6 +150,34 @@ func TestShellFineGrainedSliceSignalsDoNotRebuildUnrelatedViews(t *testing.T) {
 	if got := projectsRenders.Load(); got != 2 {
 		t.Fatalf("expected /projects to rebuild once on Sessions slice update, got %d", got)
 	}
+
+	// Page-local BumpLocal wakes ONLY TrackLocal subscribers without advancing Shell.Rev or ChromeRev.
+	localRev := myui.NewSignal(uint64(0))
+	var localRenders atomic.Int32
+	sh.RenderSplitPane = func(s *shell.Shell) {
+		myui.Dynamic(func() {
+			shell.TrackLocal(localRev)
+			localRenders.Add(1)
+		})
+	}
+	sh.ToggleSplitPane()
+	tester.Frame()
+	baseProjects := projectsRenders.Load()
+	baseLocal := localRenders.Load()
+	baseRev := sh.Rev.Get()
+	baseChrome := sh.ChromeRev.Get()
+
+	sh.BumpLocal(localRev)
+	tester.Frame()
+	if sh.Rev.Get() != baseRev || sh.ChromeRev.Get() != baseChrome {
+		t.Fatalf("BumpLocal polluted Shell.Rev (%d->%d) or ChromeRev (%d->%d)", baseRev, sh.Rev.Get(), baseChrome, sh.ChromeRev.Get())
+	}
+	if projectsRenders.Load() != baseProjects {
+		t.Fatalf("BumpLocal triggered sibling pane rebuild: %d -> %d", baseProjects, projectsRenders.Load())
+	}
+	if localRenders.Load() != baseLocal+1 {
+		t.Fatalf("BumpLocal did not wake TrackLocal subscriber: %d -> %d", baseLocal, localRenders.Load())
+	}
 }
 
 func TestPapertrailsDefaultLightShellAndRailNavigation(t *testing.T) {
@@ -183,7 +211,6 @@ func TestPapertrailsDefaultLightShellAndRailNavigation(t *testing.T) {
 		{click: locales.WebBasePlaceChatLabel(), wantRoute: shell.RouteChannels},
 		{click: locales.WebBasePlaceIssuesLabel(), wantRoute: shell.RouteBoard},
 		{click: locales.WebBasePlaceWorkspaceName(), wantRoute: shell.RouteProjects},
-		{click: locales.WebBasePlaceVideoLabel(), wantRoute: shell.RouteVideo},
 		{click: locales.WebBasePlaceContentLabel(), wantRoute: shell.RouteNotes},
 		{click: locales.WebBasePlaceFarmLabel(), wantRoute: shell.RouteFarm},
 		{click: locales.RuntimesRuntimes(), wantRoute: shell.RouteRuntimes},

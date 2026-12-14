@@ -47,7 +47,7 @@ func TestCodeBlockAndDiffView2000LinesBoundedWindow(t *testing.T) {
 	defer tester.Close()
 	tester.Frame()
 
-	_, _, edState := persistentCodeBlockState(opts, false)
+	edState := persistentCodeBlockState(opts, false).edState
 	first, last := edState.VisibleLines()
 	if mounted := last - first + 1; mounted <= 0 || mounted >= 60 {
 		t.Fatalf("expected CodeBlock editor visible lines in (0, 60), got [%d..%d] (%d)", first, last, mounted)
@@ -151,7 +151,7 @@ func TestCodeBlockInternalScrollUpdatesWindow(t *testing.T) {
 	defer tester.Close()
 	tester.Frame()
 
-	_, _, edState := persistentCodeBlockState(opts, false)
+	edState := persistentCodeBlockState(opts, false).edState
 	first0, last0 := edState.VisibleLines()
 	if first0 != 0 || last0 >= 140 {
 		t.Fatalf("expected initial visible lines near top [0..<140], got [%d..%d]", first0, last0)

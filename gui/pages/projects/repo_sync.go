@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -314,8 +313,7 @@ func (pg *Page) selectRepo(s *shell.Shell, repo *RepoEntry) {
 	if repo == nil {
 		return
 	}
-	var tabID workspace.TabID
-	var sid, rt, cwd string
+	var sessionKey, sid, rt, cwd string
 	pg.mu.Lock()
 	pg.ExpandedRepos[repo.ID] = true
 	pg.SelectedCommitHash = ""
@@ -327,13 +325,13 @@ func (pg *Page) selectRepo(s *shell.Shell, repo *RepoEntry) {
 	pg.BranchNotice = ""
 	clear(pg.ExpandedTreeDirs)
 	if sess := repo.Layout.ActiveSessionPtr(); sess != nil {
-		tabID = sess.Chat.ID
+		sessionKey = sess.Key()
 		sid = sess.SessionID()
-		rt = sess.Chat.Kind.Runtime
+		rt = sess.Runtime
 		cwd = sess.CWD()
 	}
 	pg.mu.Unlock()
-	pg.activateSession(s, repo, tabID, sid, cwd, rt, true)
+	pg.activateSession(s, repo, sessionKey, sid, cwd, rt, true)
 }
 
 func (pg *Page) mountRepoPath(s *shell.Shell, rawPath string) {
@@ -392,10 +390,12 @@ func (pg *Page) mountRepoPath(s *shell.Shell, rawPath string) {
 	}
 	pg.ActiveRepoID = entry.ID
 	pg.ExpandedRepos[entry.ID] = true
-	pg.MountFormOpen = false
 	pg.MountError = ""
 	pendingDiff := pg.syncActiveRepoSelectionLocked(entry)
 	pg.mu.Unlock()
+	if pg.MountOpenSig != nil {
+		pg.MountOpenSig.Set(false)
+	}
 	pg.applyPendingDiffLoad(pendingDiff)
 	pg.MountPathInput.Set("")
 	pg.bump(s)
@@ -528,14 +528,15 @@ func (pg *Page) openWorkspaceSessionRPC(s *shell.Shell, repo *RepoEntry, expecte
 	if openedSW.Session.Runtime != "" {
 		rt = openedSW.Session.Runtime
 	}
+	var pendingDraftKey string
 	if pendingKey != "" {
 		pg.migratePendingSessionUILocked(pendingKey, openedID)
-		if tab := repo.Layout.ActiveSessionPtr(); tab != nil && tab.SessionID() == "" {
-			repo.Layout.CloseTab(tab.Chat.ID)
+		if _, after, ok := strings.Cut(pendingKey, ":draft:"); ok {
+			pendingDraftKey = after
 		}
 	}
 	tCopy := openedTitle
-	repo.Layout.OpenChatSession(openedID, rt, wt, &tCopy)
+	repo.Layout.BindDraftSession(pendingDraftKey, openedID, rt, wt, &tCopy)
 	pg.ensureSessionUIMapLocked()
 	sessKey := "sess:" + openedID
 	ui := pg.SessionUI[sessKey]

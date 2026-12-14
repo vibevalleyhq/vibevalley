@@ -26,6 +26,7 @@ type AgentTaskListProps struct {
 	Open             bool
 	Pinned           bool
 	Zh               bool
+	ScrollState      *myui.ScrollState
 	OnExpand         func()
 	OnTogglePin      func()
 	OnCollapse       func()
@@ -337,9 +338,13 @@ func AgentTaskList(p design.Palette, props AgentTaskListProps) {
 					if props.Inline {
 						renderTaskHudBody(p, props)
 					} else {
-						design.ScrollContainer(p, func() {
+						hudSV := design.ScrollContainer(p, func() {
 							renderTaskHudBody(p, props)
-						}).Style(style.MaxHeight(296), style.MinHeight(0))
+						})
+						if props.ScrollState != nil {
+							hudSV.TrackScroll(props.ScrollState)
+						}
+						hudSV.Style(style.MaxHeight(296), style.MinHeight(0))
 					}
 
 					if props.Telemetry.ContextUsed > 0 {

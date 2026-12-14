@@ -8,7 +8,7 @@
 |---|---|
 | `gui/design` 令牌、层栈、`*Base` 与 `gui/components/*` | 图形/画布/TSX 动效与 `ward`（[地基](foundation.md)） |
 | `gui/state` 6 切片仓、乐观收敛与 `internal/client/bridge` | 切片投影、鉴权与 `settings.json`（[核心状态](core.md)） |
-| `gui/desktop`（PTY、预览）、`gui/pages/*` 14 页与 `gui/mobile` | 3D Low-Poly 农场 `gui/engine`（[农场](farm.md)） |
+| `gui/desktop`（PTY、预览）、`gui/pages/*` 13 页与 `gui/mobile` | 3D Low-Poly 农场 `gui/engine`（[农场](farm.md)） |
 | `gui/host/*`、VDP 门（`internal/client/vdp`）与 `apps/island` | 键鼠驱动与 `KillSwitch`（[桌面](computer.md)） |
 
 ## 在哪
@@ -18,7 +18,7 @@
 | `internal/client/{bridge,vdp}/` | 零 `mygo` 传输核（直调 / `vibevalley://pair` 续传）与 11 端点 VDP |
 | `gui/design/`、`gui/widgets/`、`gui/components/*` | `ThemePaper`、层栈、控件与 12 组组件（`rich`/`genui`/`widget`/`chat`/`board`/`git`/`trajectory`） |
 | `gui/state/`、`gui/host/{platform,island,updater,workspace,device}/` | `Store`、宿主桥、更新、布局库（`internal/store/client`）与移动设备桥 |
-| `gui/pages/*` | 14 页（`inbox`/`board`/`sessions`/`channels`/`notes`/`projects`/`agents`/`runtimes`/`media`/`video`/`story`/`farm`/`dashboard`/`settings`、`devtools`）与 `mobile/*` |
+| `gui/pages/*` | 13 页（`inbox`/`board`/`sessions`/`channels`/`notes`/`projects`/`agents`/`runtimes`/`media`/`story`/`farm`/`dashboard`/`settings`、`devtools`）与 `mobile/*` |
 | `cmd/vibevalley/`、`gui/{desktop,shell/desktop}/`、`cmd/vibevalley-mobile/`、`gui/{mobile,shell/mobile}/`、`apps/island/` | 入口、窗口/5 标签壳（`HostOp`）与 Swift 岛（`IslandCore` + `VibeValleyIsland`） |
 
 ## 双端拓扑与数据流
@@ -27,7 +27,7 @@
 flowchart LR
   subgraph Desktop["cmd/vibevalley (Desktop GPU)"]
     DShell["gui/shell/desktop + gui/desktop (HostOp + PTY)"]
-    DPages["gui/pages/* (14 Isolated Pages)"]
+    DPages["gui/pages/* (13 Isolated Pages)"]
     DState["gui/state + internal/client/bridge"]
     InProc["Embedded Server (InProc)"]
     DShell <--> DPages
@@ -55,7 +55,7 @@ flowchart LR
 - **桌面消息**　收件箱按本地日期分组，提及与频道共用发件人头像。已读、归档与撤销限当前窗口，快速回复有独立草稿。频道侧栏展示最近一条未删除消息，聊天按实际内容测高，引用只展示已加载的正文或笔记标题。窄窗展开详情时暂时收起侧栏，切换频道清空搜索与置顶面板。频道按 ID 分开保留文字、附件、提及和回复对象，讨论串按源消息分开编辑，取得服务端讨论串 ID 后才投递。只有对应发送确认才清理已提交内容，晚到的回包保留新输入，失败重试沿用原发送键。
 - **移动端任务流**：未配对只显示工作站表单。连接后保留五个底部标签，工单和笔记逐页进入、返回，频道选择与工单次操作放底部面板。收件箱滑动和点按只打开对应对象，过期或仅桌面支持的目标原地提示。工单动作取自当前切片的 `Stage.Acts`，验收只调 `issue.review`，按工单 ID 和回包状态确认。请求失败保留意见，超时提示结果未知。
 - **移动端频道**：按工作站 URL 与频道 ID 隔离输入、发送状态和重试键。切换频道卸载原消息读取，迟到结果不能替换当前正文与附件。发送超时先按 `sendKey` 查消息，同一内容重试复用原键。明确选择的频道失效后不回退到默认频道。
-- **L1→L2→L3 状态机与乐观结算**：视图严守 L1 单源事实 → L2 纯函数状态机（`Projects` `TurnMachine` 支持图文排队与跨重启暂挂点发、`Notes` `DocSaveMachine` 单调版本号保存、`Board` `BoardDragState`、`gui/state.AsyncStatus`）→ L3 单一 `*myui.Signal` 投影（禁 `bool` 双源并存）。乐观写带 `requestKey`/`sendKey` 待 `slice.seq >= reply.seq` 结算；桌面切片订阅与异步 RPC 统一走 `Shell.TrackSlices`/`Shell.RunAsync`/`CallRPC`/`CallRPCAsync`，通用文本截断与字节/Token 格式化收敛在 `gui/design`。
+- **客户端状态三轨模型与乐观结算**：按变化速率与并发复杂度分三轨——**轨 1 叶子控件与浮层**（弹窗、菜单、搜索框、分隔宽度与视图开关）以单一 `*myui.Signal[T]` 作唯一事实源，禁 `bool` + `Signal[bool]` 双源镜像；**轨 2 异步流、乐观写与多方不变量**走 L1 单源事实 → L2 纯值状态机（`Projects` `TurnMachine`、`Notes` `DocSaveMachine`、`Board` `BoardDragState`、`gui/state.AsyncStatus`）→ L3 页面域 Signal（走 `Shell.BumpLocal` 刷局部域，禁借 `Shell.Bump` 广播全壳）；**轨 3 连续 30–60Hz 画布与 3D 热路径**（`Farm` 3D 舞台与内嵌 `pkg/motion` 画布）收进窄锁热状态，舞台节点常驻不进 `Dynamic` 重挂载，帧推进只走 `Painter.Draw` + `Element.Repaint()`，不在帧率上写 Widget Signal。乐观写带 `requestKey`/`sendKey` 待 `slice.seq >= reply.seq` 结算；桌面切片订阅与异步 RPC 统一走 `Shell.TrackSlices`/`Shell.RunAsync`/`CallRPC`/`CallRPCAsync`，通用文本截断与字节/Token 格式化收敛在 `gui/design`。
 - **桌面外观**　界面缩放用 MyGo `SetZoom` 同步放大当前窗口的文字与控件。自绘动效默认跟随系统的减少动态设置与 `VIBEVALLEY_NO_ANIMATION`。代码字体和字号只影响设置页的预览。
 - **灵动岛与急停**：`gui/host/island/` 以 JSONL 驱 `apps/island` 同步执行会话、语音与审批。主窗与岛共享 [桌面操控](computer.md) 状态，单击急停，人工确认解除。终端由 `purego` 载 `libghostty-vt.dylib`。
 - **VDP 与剥离**：UI 巡检走 `plugins/automation`（Release 加 `-tags mygo_noinspector` 剥离）；设 `VIBEVALLEY_DEBUG_PORT` 时写 `0600` 令牌开 11 门。

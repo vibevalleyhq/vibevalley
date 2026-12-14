@@ -23,11 +23,11 @@ func renderNotesWhiteboardView(p design.Palette, s *shell.Shell, st *Page) {
 	activeTool := ctrl.Tool
 	guidance := st.WBGuidance
 	followActive := st.WBFollowActive
-	templateOpen := st.WBTemplateOpen
 	canUndo := ctrl.History.CanUndo()
 	canRedo := ctrl.History.CanRedo()
 	zoomPct := int(st.WBCamera.Zoom * 100)
 	st.mu.Unlock()
+	templateOpen := st.wbTemplateSig != nil && st.wbTemplateSig.Peek()
 
 	dark := p.Dark
 
@@ -293,11 +293,7 @@ func renderWhiteboardHUD(
 							st.bump(s)
 						})
 						tplBtn := wbDockIconBtn(p, "wb-template-menu", locales.NotesFrameTemplates(), "wbFrame", templateOpen, func() {
-							next := !st.wbTemplateSig.Peek()
-							st.mu.Lock()
-							st.WBTemplateOpen = next
-							st.mu.Unlock()
-							st.wbTemplateSig.Set(next)
+							st.wbTemplateSig.Set(!st.wbTemplateSig.Peek())
 						})
 						tplPlace := myui.Placement{Side: myui.SideTop, Align: style.Center}
 						design.Popover(tplBtn, st.wbTemplateSig, design.PopoverOptions{Width: 180, Placement: &tplPlace}, func() {

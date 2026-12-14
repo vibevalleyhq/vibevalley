@@ -10,7 +10,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/locales"
@@ -292,7 +291,6 @@ func (pg *Page) openOrFocusRightTerminal(p design.Palette, s *shell.Shell, repo 
 		})
 		pg.ActiveRightTermID = tid
 		pg.ensurePTYLocked(s, tid, wt, p.Terminal)
-		repo.Layout.OpenCompanion(workspace.NewTerminalPane(tid))
 	} else if pg.ActiveRightTermID == "" {
 		pg.ActiveRightTermID = pg.RightTerminals[0].TermID
 	}
@@ -391,7 +389,6 @@ func (pg *Page) openFileInPrimarySource(s *shell.Shell, repo *RepoEntry, relPath
 		if !found {
 			pg.OpenFiles = append(pg.OpenFiles, entry)
 		}
-		repo.Layout.OpenCompanion(workspace.NewFilePane(displayPath))
 		pg.markProjectsPersistDirtyLocked()
 		pg.mu.Unlock()
 
@@ -441,10 +438,9 @@ func (pg *Page) openFileInPrimarySource(s *shell.Shell, repo *RepoEntry, relPath
 	if !found {
 		pg.OpenFiles = append(pg.OpenFiles, entry)
 	}
-	repo.Layout.OpenCompanion(workspace.NewFilePane(displayPath))
 	pg.markProjectsPersistDirtyLocked()
 	pg.mu.Unlock()
-	pg.markFileFocusHighlight(s, displayPath, focusLine)
+	pg.setFileFocusTarget(displayPath, focusLine)
 	pg.ensureRightPaneWideForSplit(680)
 	if pg.FilesTreeVisible != nil {
 		pg.FilesTreeVisible.Set(true)

@@ -126,7 +126,7 @@ func (pg *Page) renderIssueChatDrawer(s *shell.Shell, p design.Palette, ex *boar
 					OnClick(func() { pg.ToggleChatDrawer(s) })
 			})
 
-			design.ScrollContainer(p, func() {
+			chatSV := design.ScrollContainer(p, func() {
 				myui.Column().Label("issue-chat-messages").Style(style.Width(style.Percent(100)), style.Padding(12), style.Gap(8)).Children(func() {
 					if loading && len(msgs) == 0 {
 						myui.Text(uxText(s, "加载消息中…", "Loading messages…")).Style(
@@ -164,6 +164,7 @@ func (pg *Page) renderIssueChatDrawer(s *shell.Shell, p design.Palette, ex *boar
 					}
 				})
 			})
+			chatSV.TrackScroll(s.ScrollState("board:issue:chat:" + chID))
 
 			myui.Row().Style(
 				style.Width(style.Percent(100)), style.NoShrink(true), style.Padding(10), style.Gap(6),

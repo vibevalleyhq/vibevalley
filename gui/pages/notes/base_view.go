@@ -21,19 +21,18 @@ var baseListRowStyle = style.Of(
 )
 
 type baseViewSnapshot struct {
-	viewKind      protocol.BaseViewKind
-	columns       []protocol.BaseColumn
-	rows          []protocol.BaseRow
-	editRowID     string
-	editColID     string
-	sortColID     string
-	sortDesc      bool
-	groupByCol    string
-	rowPickerOpen bool
-	rowPickerRow  string
-	rowPickerCol  string
-	isAcceptance  bool
-	accProg       protocol.AcceptanceProgress
+	viewKind     protocol.BaseViewKind
+	columns      []protocol.BaseColumn
+	rows         []protocol.BaseRow
+	editRowID    string
+	editColID    string
+	sortColID    string
+	sortDesc     bool
+	groupByCol   string
+	rowPickerRow string
+	rowPickerCol string
+	isAcceptance bool
+	accProg      protocol.AcceptanceProgress
 }
 
 func (st *Page) computeBaseViewSnapshot(noteID string, track bool) baseViewSnapshot {
@@ -45,7 +44,7 @@ func (st *Page) computeBaseViewSnapshot(noteID string, track bool) baseViewSnaps
 	viewKind := st.BaseViewKind
 	editRowID, editColID := st.BaseEditRowID, st.BaseEditColID
 	sortColID, sortDesc, groupByCol := st.BaseSortColID, st.BaseSortDesc, st.BaseGroupByCol
-	rowPickerOpen, rowPickerRow, rowPickerCol := st.BaseRowPickerOpen, st.BaseRowPickerTargetRowID, st.BaseRowPickerTargetColID
+	rowPickerRow, rowPickerCol := st.BaseRowPickerTargetRowID, st.BaseRowPickerTargetColID
 	st.mu.Unlock()
 
 	filterQ := ""
@@ -58,15 +57,14 @@ func (st *Page) computeBaseViewSnapshot(noteID string, track bool) baseViewSnaps
 	}
 
 	out := baseViewSnapshot{
-		viewKind:      viewKind,
-		editRowID:     editRowID,
-		editColID:     editColID,
-		sortColID:     sortColID,
-		sortDesc:      sortDesc,
-		groupByCol:    groupByCol,
-		rowPickerOpen: rowPickerOpen,
-		rowPickerRow:  rowPickerRow,
-		rowPickerCol:  rowPickerCol,
+		viewKind:     viewKind,
+		editRowID:    editRowID,
+		editColID:    editColID,
+		sortColID:    sortColID,
+		sortDesc:     sortDesc,
+		groupByCol:   groupByCol,
+		rowPickerRow: rowPickerRow,
+		rowPickerCol: rowPickerCol,
 	}
 	if doc == nil || len(doc.Sheets) == 0 {
 		return out
@@ -179,11 +177,7 @@ func renderNotesBaseView(p design.Palette, s *shell.Shell, st *Page, noteID stri
 								addColBtn := design.ActionButtonWithIcon("add", locales.NotesCol(), design.ButtonSecondary, p).
 									Label("base-add-col-toggle").
 									OnClick(func() {
-										next := !st.baseAddColSig.Peek()
-										st.mu.Lock()
-										st.BaseAddColOpen = next
-										st.mu.Unlock()
-										st.baseAddColSig.Set(next)
+										st.baseAddColSig.Set(!st.baseAddColSig.Peek())
 									})
 								addColPlace := myui.Placement{Side: myui.SideBottom, Align: style.End}
 								design.Popover(addColBtn, st.baseAddColSig, design.PopoverOptions{Width: 320, Placement: &addColPlace}, func() {
@@ -263,7 +257,6 @@ func renderNotesBaseView(p design.Palette, s *shell.Shell, st *Page, noteID stri
 									OnClick(func() {
 										next := !st.rowPickerSig.Peek()
 										st.mu.Lock()
-										st.BaseRowPickerOpen = next
 										if st.BaseRowPickerTargetRowID == "" {
 											st.BaseRowPickerTargetRowID = b.rows[0].ID
 										}
@@ -285,9 +278,6 @@ func renderNotesBaseView(p design.Palette, s *shell.Shell, st *Page, noteID stri
 												design.ActionButton(locales.CommonClose(), design.ButtonGhost, p).
 													Label("base-row-picker-close").
 													OnClick(func() {
-														st.mu.Lock()
-														st.BaseRowPickerOpen = false
-														st.mu.Unlock()
 														st.rowPickerSig.Set(false)
 													})
 											})
@@ -307,9 +297,6 @@ func renderNotesBaseView(p design.Palette, s *shell.Shell, st *Page, noteID stri
 														Label("base-pick-" + cur.id).
 														OnClick(func() {
 															st.updateBaseCellRPC(s, noteID, curSnap.rowPickerRow, curSnap.rowPickerCol, protocol.BaseColumnKindText, cur.val)
-															st.mu.Lock()
-															st.BaseRowPickerOpen = false
-															st.mu.Unlock()
 															st.rowPickerSig.Set(false)
 															st.bump(s)
 														})
@@ -418,7 +405,7 @@ func renderBaseTableView(
 					})
 
 				// Clean white table rows with hairline dividers & real inline cell editing
-				myui.Column().Style(style.Grow(1), style.Overflow(style.Scroll)).Children(func() {
+				myui.Column().TrackScroll(s.ScrollState("notes:base:table:"+noteID)).Style(style.Grow(1), style.Overflow(style.Scroll)).Children(func() {
 					if len(rows) == 0 {
 						myui.Box().Style(style.Padding(24), style.Align(style.Center)).Children(func() {
 							design.Text(locales.NotesNoBaseRows(), design.RoleMuted, p, style.TextColor(p.Faint))
@@ -537,13 +524,14 @@ func renderBaseTableView(
 							})
 					}
 					if len(rows) > 24 {
-						myui.List(
+						baseList := myui.List(
 							rows,
 							func(r protocol.BaseRow) string { return r.ID },
 							func(r protocol.BaseRow, _ myui.ListRow) {
 								renderBaseRow(r)
 							},
 						).RowHeight(40).RowStyle(baseListRowStyle).Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0))
+						baseList.Element.TrackScroll(s.ScrollState("notes:base:list:" + noteID))
 					} else {
 						for _, row := range rows {
 							renderBaseRow(row)

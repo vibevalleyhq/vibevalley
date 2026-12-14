@@ -21,7 +21,8 @@ type StepInspectorProps struct {
 	HasNext    bool
 	// Tab is the active tab; nil makes the inspector own it. A tab without content for the
 	// current step falls back to Summary.
-	Tab *myui.Signal[InspectorTab]
+	Tab         *myui.Signal[InspectorTab]
+	ScrollState *myui.ScrollState
 
 	OnPrev  func()
 	OnNext  func()
@@ -220,7 +221,11 @@ func StepInspector(p design.Palette, props StepInspectorProps) {
 			}
 		})
 
-		myui.ScrollView().Label("trajectory-inspector-body").Style(style.Grow(1), style.MinHeight(0), style.Padding(12), style.Gap(10)).Children(func() {
+		bodySV := myui.ScrollView().Label("trajectory-inspector-body")
+		if props.ScrollState != nil {
+			bodySV = bodySV.TrackScroll(props.ScrollState)
+		}
+		bodySV.Style(style.Grow(1), style.MinHeight(0), style.Padding(12), style.Gap(10)).Children(func() {
 			myui.Show(func() bool { return effective() == InspectorSummary }, func() {
 				inspectorSummaryBody(p, cp, props, status, primary, payload, result, badge.Label)
 			})

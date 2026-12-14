@@ -29,19 +29,48 @@ type inboxUXState struct {
 	replies    map[string]*inlineReply
 }
 
-// Page owns local read, archive and draft state. The Bridge inbox stays immutable.
+// Page owns local read, archive, and draft triage state scoped to `/inbox` without mutating Bridge snapshots.
 type Page struct {
 	mu       sync.RWMutex
-	Filter   string // "all" | "unread" | "mentions"
+	localRev *myui.Signal[uint64]
+	Filter   *myui.Signal[string] // "all" | "unread" | "mentions"
 	Archived map[string]bool
 	readSet  map[string]bool
 	ux       *inboxUXState
 }
 
 func New() *Page {
-	pg := &Page{Filter: "all"}
+	pg := &Page{
+		localRev: myui.NewSignal(uint64(0)),
+		Filter:   myui.NewSignal("all"),
+	}
 	pg.ensureMapsLocked()
 	return pg
+}
+
+func (pg *Page) ensureSignals() {
+	pg.mu.Lock()
+	if pg.localRev == nil {
+		pg.localRev = myui.NewSignal(uint64(0))
+	}
+	if pg.Filter == nil {
+		pg.Filter = myui.NewSignal("all")
+	}
+	pg.ensureMapsLocked()
+	pg.mu.Unlock()
+}
+
+func (pg *Page) bumpLocal(s *shell.Shell) {
+	pg.ensureSignals()
+	s.BumpLocal(pg.localRev)
+}
+
+func (pg *Page) bumpLocalAndBadge(s *shell.Shell) {
+	pg.ensureSignals()
+	s.BumpLocal(pg.localRev)
+	if s != nil {
+		s.BumpChrome()
+	}
 }
 
 func (pg *Page) ensureMapsLocked() {
@@ -103,7 +132,7 @@ func (pg *Page) MarkAllRead(s *shell.Shell) {
 		}
 	}
 	pg.mu.Unlock()
-	s.Bump()
+	pg.bumpLocalAndBadge(s)
 }
 
 func (pg *Page) navigateTarget(s *shell.Shell, item protocol.InboxItem) {
@@ -210,9 +239,9 @@ func (pg *Page) archive(s *shell.Shell, items []protocol.InboxItem, nextFocus st
 		}
 		pg.ux.focusedID = firstID
 		pg.mu.Unlock()
-		s.Bump()
+		pg.bumpLocalAndBadge(s)
 	})
-	s.Bump()
+	pg.bumpLocalAndBadge(s)
 }
 
 func mapInboxKeyEvent(ev myui.KeyEvent) string {
@@ -255,7 +284,7 @@ func (pg *Page) HandleKeyInput(s *shell.Shell, key string) bool {
 			ux.focusedID = ""
 		}
 		pg.mu.Unlock()
-		s.Bump()
+		pg.bumpLocal(s)
 		return true
 	}
 	if len(visible) == 0 {
@@ -278,7 +307,7 @@ func (pg *Page) HandleKeyInput(s *shell.Shell, key string) bool {
 			nextIdx = 0
 		}
 		pg.SetFocusedID(visible[nextIdx].Id)
-		s.Bump()
+		pg.bumpLocal(s)
 		return true
 	case "k", "arrowup":
 		prevIdx := curIdx - 1
@@ -286,7 +315,7 @@ func (pg *Page) HandleKeyInput(s *shell.Shell, key string) bool {
 			prevIdx = len(visible) - 1
 		}
 		pg.SetFocusedID(visible[prevIdx].Id)
-		s.Bump()
+		pg.bumpLocal(s)
 		return true
 	case "e":
 		if curIdx < 0 {
@@ -333,9 +362,7 @@ func (pg *Page) ToggleInlineReply(s *shell.Shell, itemID string) {
 		}
 	}
 	pg.mu.Unlock()
-	if s != nil {
-		s.Bump()
-	}
+	pg.bumpLocal(s)
 }
 
 // SendInlineReply submits only this notification's text. A retry after an
@@ -366,7 +393,7 @@ func (pg *Page) SendInlineReply(s *shell.Shell, item protocol.InboxItem, text st
 	reply.sending, reply.problem = true, ""
 	pg.mu.Unlock()
 	reply.draft.Set(text)
-	s.Bump()
+	pg.bumpLocal(s)
 	done := func(_ bridge.CallReply, err error) {
 		pg.mu.Lock()
 		reply.sending = false
@@ -386,7 +413,7 @@ func (pg *Page) SendInlineReply(s *shell.Shell, item protocol.InboxItem, text st
 		} else if !active {
 			s.NotifyError(uxText(s, "回复发送失败，已保留草稿", "Reply failed. Draft saved."), err)
 		}
-		s.Bump()
+		pg.bumpLocalAndBadge(s)
 	}
 	if chat {
 		s.RunRPCAsync("inbox-reply", 10*time.Second, protocol.EndpointChannelMessageSend.Op(), protocol.SayRequest{Id: item.Target.Chat.Channel, Text: trimmed, SendKey: &key}, done)
@@ -413,12 +440,14 @@ func (pg *Page) queue(s *shell.Shell) *inboxQueue {
 	if inbox == nil {
 		inbox = &protocol.InboxSlice{Call: protocol.CallStateIdle}
 	}
+	pg.ensureSignals()
+	filter := pg.Filter.Peek()
+	if filter == "" {
+		filter = "all"
+	}
 	pg.mu.RLock()
 	defer pg.mu.RUnlock()
-	q := &inboxQueue{inbox: inbox, filter: pg.Filter, items: make([]protocol.InboxItem, 0, len(inbox.Items))}
-	if q.filter == "" {
-		q.filter = "all"
-	}
+	q := &inboxQueue{inbox: inbox, filter: filter, items: make([]protocol.InboxItem, 0, len(inbox.Items))}
 	for _, item := range inbox.Items {
 		if pg.Archived[item.Id] {
 			continue
@@ -490,9 +519,7 @@ func (pg *Page) ToggleItemUnread(s *shell.Shell, id string) {
 		pg.readSet[id] = true
 	}
 	pg.mu.Unlock()
-	if s != nil {
-		s.Bump()
-	}
+	pg.bumpLocalAndBadge(s)
 }
 
 // #106: Inline quick reply eligibility for channel mentions & issue notifications.

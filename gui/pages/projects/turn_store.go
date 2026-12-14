@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/gui/components/chat"
-	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -340,13 +339,11 @@ func (pg *Page) rebindSessionForRuntimeMismatch(s *shell.Shell, repo *RepoEntry,
 	}
 	var (
 		boundRT  string
-		oldTabID workspace.TabID
 		foundTab bool
 	)
 	for _, sw := range repo.Layout.Sessions {
 		if sw.SessionID() == sid {
-			boundRT = strings.TrimSpace(sw.Chat.Kind.Runtime)
-			oldTabID = sw.Chat.ID
+			boundRT = strings.TrimSpace(sw.Runtime)
 			foundTab = true
 			break
 		}
@@ -384,7 +381,7 @@ func (pg *Page) rebindSessionForRuntimeMismatch(s *shell.Shell, repo *RepoEntry,
 	var tg *kitcore.TaskGroup
 
 	if oldEmpty {
-		repo.Layout.CloseTab(oldTabID)
+		repo.Layout.CloseSession(sid)
 		delete(pg.SessionUI, "sess:"+sid)
 		delete(pg.TurnFacts, targetKey)
 		closeUnusedSID = sid

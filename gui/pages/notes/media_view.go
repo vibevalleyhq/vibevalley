@@ -195,11 +195,7 @@ func renderNotesMediaTopBar(p design.Palette, s *shell.Shell, st *Page, activeEn
 					st.bump(s)
 				})
 				moreBtn := design.IconButton("more", locales.NotesMore(), false, p).OnClick(func() {
-					next := !st.moreMenuSig.Peek()
-					st.mu.Lock()
-					st.MoreMenuOpen = next
-					st.mu.Unlock()
-					st.moreMenuSig.Set(next)
+					st.moreMenuSig.Set(!st.moreMenuSig.Peek())
 				})
 				endPlace := myui.Placement{Side: myui.SideBottom, Align: style.End}
 				design.Popover(moreBtn, st.moreMenuSig, design.PopoverOptions{Width: 320, Placement: &endPlace}, func() {
@@ -240,6 +236,7 @@ func renderNotesMediaView(p design.Palette, s *shell.Shell, st *Page, _ noteEntr
 
 	myui.Column().
 		Label("notes-media-record-view").
+		TrackScroll(s.ScrollState("notes:media")).
 		Style(
 			style.Grow(1),
 			style.Height(style.Percent(100)),

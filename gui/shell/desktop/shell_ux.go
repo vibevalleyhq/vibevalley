@@ -484,11 +484,10 @@ func (s *Shell) shortcutCatalog() []shortcutDocRow {
 		{Label: locales.WebBasePlaceChatLabel(), Shortcut: FormatShortcut("Cmd+1")},
 		{Label: locales.WebBasePlaceIssuesLabel(), Shortcut: FormatShortcut("Cmd+2")},
 		{Label: locales.WebBasePlaceWorkspaceName(), Shortcut: FormatShortcut("Cmd+3")},
-		{Label: locales.WebBasePlaceVideoLabel(), Shortcut: FormatShortcut("Cmd+4")},
-		{Label: locales.WebBasePlaceContentLabel(), Shortcut: FormatShortcut("Cmd+5")},
-		{Label: locales.WebBasePlaceFarmLabel(), Shortcut: FormatShortcut("Cmd+6")},
-		{Label: locales.WebBasePlaceRuntimesLabel(), Shortcut: FormatShortcut("Cmd+7")},
-		{Label: locales.WebBasePlaceTeamLabel(), Shortcut: FormatShortcut("Cmd+8")},
+		{Label: locales.WebBasePlaceContentLabel(), Shortcut: FormatShortcut("Cmd+4")},
+		{Label: locales.WebBasePlaceFarmLabel(), Shortcut: FormatShortcut("Cmd+5")},
+		{Label: locales.WebBasePlaceRuntimesLabel(), Shortcut: FormatShortcut("Cmd+6")},
+		{Label: locales.WebBasePlaceTeamLabel(), Shortcut: FormatShortcut("Cmd+7")},
 		{Label: inboxLabel, Shortcut: FormatShortcut("Cmd+I")},
 		{Label: locales.WebBasePlaceSettingsLabel(), Shortcut: FormatShortcut("Cmd+,")},
 		{Label: sidebarLabel, Shortcut: FormatShortcut("Cmd+B")},
@@ -609,7 +608,7 @@ func (s *Shell) renderShortcutsModal(p design.Palette) {
 				Label(shortcutsModalLayerID).
 				Style(style.MaxHeight(420), style.MinHeight(0), style.MinWidth(0)).
 				Children(func() {
-					myui.ScrollView().Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0)).Children(func() {
+					myui.ScrollView().TrackScroll(s.ScrollState("shell:shortcuts")).Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0)).Children(func() {
 						myui.Dynamic(func() {
 							activeRoute := s.RouteSig.Get()
 							pageTitle, pageRows := s.routeShortcutSection(activeRoute)

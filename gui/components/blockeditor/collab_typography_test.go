@@ -192,3 +192,64 @@ func TestInlineCommentHighlightsSuggestionDiffAndCommentRailFlow(t *testing.T) {
 
 	assertCleanTester(t, tt)
 }
+
+func TestCommentRailPreservesScrollOnThreadSelect(t *testing.T) {
+	p := design.LightPalette
+	scroll := myui.NewScrollState()
+	activeID := myui.NewSignal("cmt-0")
+	comments := make([]protocol.NoteCommentThread, 20)
+	for i := range comments {
+		id := protocol.NoteCommentId("cmt-" + string(rune('a'+(i%26))) + string(rune('0'+(i/10))) + string(rune('0'+(i%10))))
+		if i == 0 {
+			id = "cmt-0"
+		}
+		comments[i] = protocol.NoteCommentThread{
+			ID:         id,
+			NoteId:     "note-1",
+			BlockId:    "b1",
+			AuthorId:   "user-1",
+			AuthorName: "Lucas",
+			AuthorKind: protocol.ActorRefKindUser,
+			Body:       "这是一条用于测试长评论列表滚动位置在点击与重绘后不跳回顶部的评论正文。",
+			Status:     protocol.NoteCommentStatusOpen,
+		}
+	}
+
+	tt := myui.NewTester(func() {
+		myui.Dynamic(func() {
+			blockeditor.CommentRail(p, blockeditor.CommentRailProps{
+				ActiveTab:       blockeditor.CommentRailTabComments,
+				Width:           300,
+				Comments:        comments,
+				ActiveCommentID: activeID.Get(),
+				ScrollState:     scroll,
+				OnSelectComment: func(cid string) {
+					activeID.Set(cid)
+				},
+			})
+		})
+	}, 340, 360)
+	defer tt.Close()
+	tt.Frame()
+
+	scroll.ScrollTo(0, 320)
+	tt.Frame()
+	scrolledY := scroll.Y()
+	if scrolledY < 200 {
+		t.Fatalf("expected comment rail to scroll down before click, got Y=%v", scrolledY)
+	}
+
+	targetID := string(comments[4].ID)
+	if err := tt.Click("comment-thread-" + targetID); err != nil {
+		t.Fatalf("click comment-thread-%s: %v", targetID, err)
+	}
+	tt.Frame()
+
+	if activeID.Peek() != targetID {
+		t.Fatalf("expected active comment %q, got %q", targetID, activeID.Peek())
+	}
+	if afterY := scroll.Y(); afterY != scrolledY {
+		t.Fatalf("expected comment rail scroll Y=%v preserved across Dynamic rebuild, got %v", scrolledY, afterY)
+	}
+	assertCleanTester(t, tt)
+}

@@ -32,7 +32,8 @@ func (pg *Page) renderChannelHeaderBar(s *shell.Shell, p design.Palette, ex *cha
 			} else {
 				s.Voice.StartCall("voice-" + id)
 			}
-			s.Bump()
+			pg.bump(s)
+			s.BumpChrome()
 		})
 		design.IconButton("more", locales.ChannelsChannelOptions(), panel == ChannelPanelInfo, p).Label("channel-options-toggle").OnClick(func() {
 			if ch != nil {
@@ -64,7 +65,7 @@ func (pg *Page) renderChannelHeaderBar(s *shell.Shell, p design.Palette, ex *cha
 				if panel != ChannelPanelNone {
 					pg.OpenChannelPanel(s, ChannelPanelNone, nil)
 				} else {
-					s.Bump()
+					pg.bump(s)
 				}
 			}
 		})

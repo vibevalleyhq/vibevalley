@@ -13,7 +13,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 )
 
@@ -289,7 +288,6 @@ func (pg *Page) openMemoryImageInPrimarySource(s *shell.Shell, repo *RepoEntry, 
 	if !found {
 		pg.OpenFiles = append(pg.OpenFiles, openEntry)
 	}
-	repo.Layout.OpenCompanion(workspace.NewFilePane(key))
 	pg.markProjectsPersistDirtyLocked()
 	pg.mu.Unlock()
 
@@ -525,7 +523,7 @@ func renderProjectImagePane(p design.Palette, s *shell.Shell, pg *Page, open *Ri
 							style.Overflow(style.Clip),
 						).
 						Children(func() {
-							design.ScrollContainer(p, func() {
+							imgSV := design.ScrollContainer(p, func() {
 								myui.Box().
 									Style(style.Padding(16), style.Align(style.Center), style.Justify(style.Center)).
 									Children(func() {
@@ -535,7 +533,8 @@ func renderProjectImagePane(p design.Palette, s *shell.Shell, pg *Page, open *Ri
 											Style(style.Width(dispW), style.Height(dispH), style.Cursor(style.CursorPointer)).
 											OnClick(toggleZoom)
 									})
-							}).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100)), style.Height(style.Percent(100)))
+							})
+							imgSV.TrackScroll(pg.rightHubScrollState(s, "projects:image:"+open.Path)).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100)), style.Height(style.Percent(100)))
 						})
 				})
 		})

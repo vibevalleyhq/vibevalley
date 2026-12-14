@@ -5,7 +5,6 @@ package projects
 
 import (
 	"context"
-	"fmt"
 	"maps"
 	"math"
 	"strings"
@@ -170,7 +169,7 @@ type Page struct {
 
 	rev                   *myui.Signal[uint64]
 	domains               *DomainSignals
-	mountOpenSig          *myui.Signal[bool]
+	MountOpenSig          *myui.Signal[bool]
 	MountPathInput        *myui.Signal[string]
 	NewProjectNameInput   *myui.Signal[string]
 	CommitMsg             *myui.Signal[string]
@@ -186,7 +185,6 @@ type Page struct {
 	SidebarVisible        bool
 	RightPaneOpen         bool
 	ActiveRightTab        RightHubTab
-	MountFormOpen         bool
 	SessionMenuOpenID     string
 	Repos                 []*RepoEntry
 	ActiveRepoID          string
@@ -280,9 +278,8 @@ type Page struct {
 	ChatScroll                                                                *myui.ScrollState
 	ComposerFocusedSig                                                        *myui.Signal[bool]
 	lastFeedScrollSession, lastFeedScrollSig                                  string
-	TelemetryOpen                                                             bool
 	RightPaneWidth, SidebarWidth, ChangesListWidth, FilesTreeWidth            *myui.Signal[float32]
-	ModelMenuSig, ModeMenuSig, FilesTreeVisible                               *myui.Signal[bool]
+	ModelMenuSig, ModeMenuSig, TelemetryOpenSig, FilesTreeVisible             *myui.Signal[bool]
 	TaskHudOpen, TaskHudPinned, SwarmOpen, SwarmBoardReversed, VoiceRecording bool
 	SwarmTab, SwarmSelectedMember, SwarmAgentFilter                           string
 	pendingRightPaneWidth                                                     float32
@@ -338,6 +335,7 @@ func New() *Page {
 		FilesTreeVisible:      myui.NewSignal(true),
 		ModelMenuSig:          myui.NewSignal(false),
 		ModeMenuSig:           myui.NewSignal(false),
+		TelemetryOpenSig:      myui.NewSignal(false),
 		ActiveRightTab:        RightTabFiles,
 		ExpandedRepos:         make(map[string]bool),
 		ExpandedTreeDirs:      make(map[string]bool),
@@ -420,8 +418,8 @@ func (pg *Page) sessionKeyForRepoSessionLocked(repo *RepoEntry, sid string) stri
 	if repo == nil {
 		return ""
 	}
-	if sw := repo.Layout.ActiveSessionPtr(); sw != nil && sw.Chat.ID != 0 {
-		return "repo:" + repo.ID + ":tab:" + fmt.Sprintf("%d", sw.Chat.ID)
+	if sw := repo.Layout.ActiveSessionPtr(); sw != nil && sw.Key() != "" {
+		return "repo:" + repo.ID + ":draft:" + sw.Key()
 	}
 	return "repo:" + repo.ID
 }

@@ -23,8 +23,11 @@ type Page struct {
 	CopiedNotice    *myui.Signal[bool]
 	ProbeRev        *myui.Signal[uint64]
 
-	knobsByID map[string]*Knobs
-	layers    *design.LayerStack
+	knobsByID       map[string]*Knobs
+	layers          *design.LayerStack
+	sidebarScroll   *myui.ScrollState
+	stageScroll     *myui.ScrollState
+	inspectorScroll *myui.ScrollState
 }
 
 // New constructs a Story workbench Page with sensible defaults.
@@ -52,6 +55,9 @@ func New() *Page {
 		ProbeRev:        myui.NewSignal[uint64](0),
 		knobsByID:       make(map[string]*Knobs, 64),
 		layers:          design.NewLayerStack(),
+		sidebarScroll:   myui.NewScrollState(),
+		stageScroll:     myui.NewScrollState(),
+		inspectorScroll: myui.NewScrollState(),
 	}
 }
 
@@ -245,7 +251,7 @@ func (pg *Page) renderSidebar(p design.Palette) {
 						}
 					})
 				})
-			}).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100)))
+			}).TrackScroll(pg.sidebarScroll).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100)))
 		})
 }
 
@@ -429,7 +435,7 @@ func (pg *Page) renderStage(p design.Palette, layers *design.LayerStack) {
 						pg.renderStageContent(p, spec, knobs, k.theme, k.vw, k.dataset, k.surface)
 					})
 				})
-			}).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100)))
+			}).TrackScroll(pg.stageScroll).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100)))
 		})
 }
 

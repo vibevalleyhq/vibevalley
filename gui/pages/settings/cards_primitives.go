@@ -64,7 +64,7 @@ func Sidebar(p design.Palette, props SidebarProps) {
 					Children(props.RenderSearchBox)
 			}
 
-			design.ScrollContainer(p, func() {
+			sv := design.ScrollContainer(p, func() {
 				myui.Column().
 					Style(style.Width(style.Percent(100)), style.Padding(8, 8, 10, 8), style.Gap(5)).
 					Children(func() {
@@ -164,7 +164,11 @@ func Sidebar(p design.Palette, props SidebarProps) {
 							}
 						})
 					})
-			}).Style(style.Grow(1), style.MinHeight(0))
+			})
+			if props.ScrollState != nil {
+				sv.TrackScroll(props.ScrollState)
+			}
+			sv.Style(style.Grow(1), style.MinHeight(0))
 
 			myui.ButtonBase().
 				Label("settings-shortcuts-btn").

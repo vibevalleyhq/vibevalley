@@ -77,8 +77,8 @@ func (pg *Page) renderTransfer(p design.Palette, s *shell.Shell) {
 					title := locales.ProjectNewDraft()
 					if sw := repo.Layout.ActiveSessionPtr(); sw != nil && sw.SessionID() != "" {
 						title = sw.SessionID()
-						if sw.Chat.Kind.Title != nil && *sw.Chat.Kind.Title != "" {
-							title = *sw.Chat.Kind.Title
+						if sw.Title != nil && *sw.Title != "" {
+							title = *sw.Title
 						}
 					}
 					labels[repo.ID] = title

@@ -369,8 +369,9 @@ func (pg *Page) renderSubagentsSection(
 					return
 				}
 				biztrajectory.WorkLog(p, biztrajectory.WorkLogProps{
-					Steps: childStepsToEvents(tr.Steps),
-					NowMs: nowMs,
+					Steps:       childStepsToEvents(tr.Steps),
+					NowMs:       nowMs,
+					ScrollState: s.ScrollState("sessions:subagent:worklog:" + trKey),
 				})
 			},
 		})
@@ -477,6 +478,7 @@ func (pg *Page) buildRerunOptions(s *shell.Shell, sess *protocol.SessionView) []
 	}{
 		{"claude", "Claude Code"},
 		{"codex", "Codex"},
+		{"dsh", "DeepSeek Harness"},
 		{"gemini", "Gemini CLI"},
 		{"opencode", "OpenCode"},
 	} {

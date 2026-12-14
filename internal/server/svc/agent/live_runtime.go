@@ -94,6 +94,8 @@ func NormalizeRuntimeAlias(id string) string {
 		return "antigravity"
 	case "pi", "pi-agent", "pi-coding-agent":
 		return "pi"
+	case "dsh", "deepseek", "deepseek-harness":
+		return "dsh"
 	default:
 		return strings.TrimPrefix(trimmed, "acp:")
 	}

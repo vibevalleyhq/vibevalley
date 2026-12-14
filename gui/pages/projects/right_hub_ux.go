@@ -17,9 +17,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/locales"
 )
 
 // ── #045, #056, #066: Keyboard Session Switching, Optimistic New, Archive Undo
@@ -34,13 +32,13 @@ func (pg *Page) cycleActiveRepoSession(s *shell.Shell, delta int) bool {
 	n := len(repo.Layout.Sessions)
 	nextIdx := (repo.Layout.ActiveSession + delta + n) % n
 	target := repo.Layout.Sessions[nextIdx]
-	tabID := target.Chat.ID
+	sessionKey := target.Key()
 	sid := target.SessionID()
 	cwd := target.CWD()
-	rt := target.Chat.Kind.Runtime
+	rt := target.Runtime
 	pg.mu.Unlock()
 
-	pg.activateSession(s, repo, tabID, sid, cwd, rt, false)
+	pg.activateSession(s, repo, sessionKey, sid, cwd, rt, false)
 	return true
 }
 
@@ -99,43 +97,44 @@ func (pg *Page) openNewSessionOptimistic(s *shell.Shell, repo *RepoEntry) string
 func (pg *Page) archiveActiveSessionWithUndo(s *shell.Shell) {
 	pg.mu.Lock()
 	repo := pg.activeRepoLocked()
-	var tabID workspace.TabID
-	var sid string
+	var sessionKey, sid string
 	if repo != nil {
 		if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
-			tabID, sid = sw.Chat.ID, sw.SessionID()
+			sessionKey, sid = sw.Key(), sw.SessionID()
 		}
 	}
 	pg.mu.Unlock()
-	if repo != nil && tabID != 0 {
-		pg.archiveSessionWithUndo(s, repo, tabID, sid)
+	if repo != nil && (sessionKey != "" || sid != "") {
+		pg.archiveSessionWithUndo(s, repo, sessionKey, sid)
 	}
 }
 
 // archiveSessionWithUndo removes a session immediately and offers a 5s Undo toast (#066).
-func (pg *Page) archiveSessionWithUndo(s *shell.Shell, repo *RepoEntry, tabID workspace.TabID, sessionID string) {
+func (pg *Page) archiveSessionWithUndo(s *shell.Shell, repo *RepoEntry, sessionKey string, sessionID string) {
 	if repo == nil {
 		return
 	}
+	targetKey := firstNonEmpty(sessionID, sessionKey)
 	pg.mu.Lock()
 	tabIdx := -1
 	var snap archivedSessionSnapshot
 	for i, sw := range repo.Layout.Sessions {
-		if sw.Chat.ID == tabID || (sessionID != "" && sw.SessionID() == sessionID) {
+		if (sessionID != "" && sw.SessionID() == sessionID) || (targetKey != "" && sw.Key() == targetKey) {
 			tabIdx = i
 			title := ""
-			if sw.Chat.Kind.Title != nil {
-				title = *sw.Chat.Kind.Title
+			if sw.Title != nil {
+				title = *sw.Title
 			}
 			snap = archivedSessionSnapshot{
 				RepoID: repo.ID, TabIndex: i, SessionID: sw.SessionID(),
-				Runtime: sw.Chat.Kind.Runtime, CWD: sw.CWD(), Title: title,
+				Runtime: sw.Runtime, CWD: sw.CWD(), Title: title,
 				Events: append([]protocol.SessionEvent(nil), pg.SessionEvents[sw.SessionID()]...),
 			}
 			if ui := pg.SessionUI["sess:"+sw.SessionID()]; ui != nil {
 				copyUI := *ui
 				snap.UI = &copyUI
 			}
+			targetKey = sw.Key()
 			break
 		}
 	}
@@ -144,17 +143,13 @@ func (pg *Page) archiveSessionWithUndo(s *shell.Shell, repo *RepoEntry, tabID wo
 		return
 	}
 	pg.ux.LastArchivedSession = &snap
-	for _, ct := range repo.Layout.CloseTab(tabID) {
-		if ct.Kind.Kind == workspace.PaneTerminal && ct.Kind.TerminalID != "" {
-			pg.closePTYLocked(ct.Kind.TerminalID)
-		}
-	}
+	repo.Layout.CloseSession(targetKey)
 	if len(repo.Layout.Sessions) == 0 {
 		repo.Layout.OpenChatSession("", pg.defaultSessionUILocked("").ActiveRuntime, repo.Path, new("Antigravity"))
 	}
 	var nextSID, nextRT string
 	if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
-		nextSID, nextRT = sw.SessionID(), sw.Chat.Kind.Runtime
+		nextSID, nextRT = sw.SessionID(), sw.Runtime
 	}
 	nextDraft, nextFile := pg.restoreSessionUILocked(pg.sessionKeyForRepoSessionLocked(repo, nextSID), nextRT)
 	tg := pg.ensureTasksLocked()
@@ -267,121 +262,48 @@ func parseFilePathAndLine(raw string) (string, int) {
 	return s, 0
 }
 
-func (pg *Page) markFileFocusHighlight(s *shell.Shell, cleanPath string, line int) {
+func (pg *Page) setFileFocusTarget(cleanPath string, line int) {
 	pg.mu.Lock()
 	pg.ux.FileFocusPath = cleanPath
 	pg.ux.FileFocusLine = line
-	pg.ux.FileFocusUntil = time.Now().Add(1200 * time.Millisecond)
-	if pg.ux.FileFocusScroll == nil {
-		pg.ux.FileFocusScroll = myui.NewScrollState()
-	}
-	scroll := pg.ux.FileFocusScroll
-	tg := pg.ensureTasksLocked()
 	pg.mu.Unlock()
-	if scroll != nil {
-		if line > 1 {
-			scroll.ScrollTo(0, float32(max(0, line-8))*18)
-		} else {
-			scroll.ScrollTo(0, 0)
-		}
+}
+
+func (pg *Page) rightHubScrollState(s *shell.Shell, key string) *myui.ScrollState {
+	if s != nil {
+		return s.ScrollState(key)
 	}
-	if platform.IsAppRunning() {
-		tg.Go("file-focus-fade-"+cleanPath, func(ctx context.Context) {
-			timer := time.NewTimer(1250 * time.Millisecond)
-			defer timer.Stop()
-			select {
-			case <-ctx.Done():
-			case <-timer.C:
-				pg.wakeDomainsFromBackground(s, DomainRightHub)
-			}
-		})
+	pg.mu.Lock()
+	defer pg.mu.Unlock()
+	if pg.ux.RightHubScrolls == nil {
+		pg.ux.RightHubScrolls = make(map[string]*myui.ScrollState)
 	}
+	if st, ok := pg.ux.RightHubScrolls[key]; ok && st != nil {
+		return st
+	}
+	st := myui.NewScrollState()
+	pg.ux.RightHubScrolls[key] = st
+	return st
 }
 
 func renderProjectSourcePaneFocused(p design.Palette, s *shell.Shell, pg *Page, open *RightOpenFile) {
 	if open == nil {
-		renderProjectSourcePane(p, s, "", "", "", "")
+		renderProjectSourcePane(p, s, "", "", "", "", 0)
 		return
 	}
 	if open.IsImage || IsImageFilePath(open.Path) {
 		renderProjectImagePane(p, s, pg, open)
 		return
 	}
-	pg.mu.Lock()
-	highlighted := pg.ux.FileFocusPath == open.Path && time.Now().Before(pg.ux.FileFocusUntil)
-	focusLine := pg.ux.FileFocusLine
-	if pg.ux.FileFocusScroll == nil {
-		pg.ux.FileFocusScroll = myui.NewScrollState()
+	focusLine := 0
+	if pg != nil {
+		pg.mu.Lock()
+		if pg.ux.FileFocusPath == open.Path {
+			focusLine = pg.ux.FileFocusLine
+		}
+		pg.mu.Unlock()
 	}
-	scroll := pg.ux.FileFocusScroll
-	pg.mu.Unlock()
-	if !highlighted || open.ErrMsg != "" {
-		renderProjectSourcePane(p, s, open.Path, open.Content, open.Lang, open.ErrMsg)
-		return
-	}
-	lang := open.Lang
-	if lang == "" {
-		lang = widgets.DetectCodeLanguage(open.Path)
-	}
-	codeLines := widgets.ShikiHighlight(lang, open.Content, p.Dark)
-	if len(codeLines) == 0 {
-		codeLines = widgets.PlainCodeLines(open.Content, p.CodeInk)
-	}
-	myui.Column().Label("projects-source-pane").Style(style.Grow(1), style.MinHeight(0), style.Padding(12), style.Gap(8), style.Background(p.Page)).Children(func() {
-		myui.Row().
-			Style(style.Height(32), style.PaddingX(10), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Radius(7), style.Background(p.Selected), style.BorderWidth(1), style.BorderColor(p.Accent), style.NoShrink(true)).
-			Children(func() {
-				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-					design.Icon("file", 13.5, p.Accent)
-					design.Text(open.Path, design.RoleCode, p)
-					if focusLine > 0 {
-						design.Tag(fmt.Sprintf("L%d", focusLine), design.TagToneNeutral, p)
-					}
-				})
-				design.IconButton("copy", locales.ProjectsCopySource(), false, p).OnClick(func() { platform.ClipboardWrite(open.Content) })
-			})
-		design.ScrollContainer(p, func() {
-			myui.Column().Style(style.Padding(6, 0, 6, 0), style.Width(style.Percent(100))).Children(func() {
-				const rowH = float32(18)
-				startIdx, endIdx := 0, len(codeLines)
-				if len(codeLines) > 160 {
-					center := max(0, focusLine-1)
-					startIdx = max(0, center-80)
-					endIdx = min(len(codeLines), startIdx+160)
-				}
-				if startIdx > 0 {
-					myui.Box().Style(style.Height(style.Px(float32(startIdx) * rowH)))
-				}
-				for idx := startIdx; idx < endIdx; idx++ {
-					cl := codeLines[idx]
-					lineNum := cl.Number
-					if lineNum <= 0 {
-						lineNum = idx + 1
-					}
-					isTarget := focusLine > 0 && lineNum == focusLine
-					rowBg, numCol := style.Transparent, p.Faint
-					if isTarget {
-						rowBg, numCol = p.WarnSoft, p.Accent
-					}
-					var b strings.Builder
-					for _, tok := range cl.Tokens {
-						b.WriteString(tok.Text)
-					}
-					row := myui.Row().Style(style.Width(style.Percent(100)), style.MinHeight(18), style.Padding(1, 10, 1, 8), style.Gap(10), style.Background(rowBg))
-					if isTarget {
-						row.Label("source-line-highlighted")
-					}
-					row.Children(func() {
-						myui.Textf("%4d", lineNum).Style(style.Width(32), style.NoShrink(true), design.FontMono(), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(numCol))
-						design.Text(b.String(), design.RoleCode, p, style.TextColor(p.CodeInk), style.Grow(1), style.MinWidth(0))
-					})
-				}
-				if rem := len(codeLines) - endIdx; rem > 0 {
-					myui.Box().Style(style.Height(style.Px(float32(rem) * rowH)))
-				}
-			})
-		}).TrackScroll(scroll).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100)), style.Radius(8), style.Background(p.CodeBg), style.BorderWidth(1), style.BorderColor(p.Line))
-	})
+	renderProjectSourcePane(p, s, open.Path, open.Content, open.Lang, open.ErrMsg, focusLine)
 }
 
 // ── #017, #057, #071, #078, #089, #100, #101: Git Changes & Terminal Intent ──

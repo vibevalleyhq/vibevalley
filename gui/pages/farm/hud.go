@@ -121,14 +121,12 @@ func (pg *Page) wallet(s *shell.Shell, p design.Palette, coins, daily string, op
 			title = ""
 		}
 		btn := hudButton(p, locales.FarmShop(), title, "stall", open, func() {
-			pg.mu.Lock()
-			pg.shopOpen = !pg.shopOpen
-			nowOpen := pg.shopOpen
-			pg.mu.Unlock()
+			nowOpen := !pg.ShopOpen.Peek()
+			pg.ShopOpen.Set(nowOpen)
 			if nowOpen {
 				_ = pg.LoadShop(s)
 			} else {
-				s.Bump()
+				pg.repaintStage()
 			}
 		}).Tooltip(locales.FarmShop())
 		if !open {
@@ -165,7 +163,7 @@ func (pg *Page) cameraControls(s *shell.Shell, p design.Palette, preset engine.C
 				pg.mu.Lock()
 				pg.world.SetCameraPreset(opt.preset)
 				pg.mu.Unlock()
-				s.Bump()
+				pg.bumpHUD(s)
 			}).Tooltip(opt.title)
 		}
 		hudDivider(p)
@@ -173,7 +171,7 @@ func (pg *Page) cameraControls(s *shell.Shell, p design.Palette, preset engine.C
 			pg.mu.Lock()
 			pg.world.ResetCamera()
 			pg.mu.Unlock()
-			s.Bump()
+			pg.bumpHUD(s)
 		}).Tooltip(locales.FarmReset())
 	})
 }
@@ -204,7 +202,7 @@ func (pg *Page) weather(s *shell.Shell, p design.Palette, tod engine.TimeOfDay, 
 				pg.world.SetTimeOfDay(opt.tod)
 				pg.lastMsg = locales.FarmSkySwitched(opt.title)
 				pg.mu.Unlock()
-				s.Bump()
+				pg.bumpHUD(s)
 			}).Tooltip(opt.title)
 		}
 		hudDivider(p)
@@ -213,7 +211,7 @@ func (pg *Page) weather(s *shell.Shell, p design.Palette, tod engine.TimeOfDay, 
 			pg.mu.Lock()
 			pg.world.ToggleRain()
 			pg.mu.Unlock()
-			s.Bump()
+			pg.bumpHUD(s)
 		}).Tooltip(locales.FarmRain())
 	})
 }

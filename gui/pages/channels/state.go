@@ -179,7 +179,7 @@ type channelComposerExtra struct {
 	*channelDraft
 
 	teammatesOpen     bool
-	createOpen        bool
+	createOpenSig     *myui.Signal[bool]
 	createName        *myui.Signal[string]
 	createDesc        *myui.Signal[string]
 	editChName        *myui.Signal[string]
@@ -197,6 +197,7 @@ type channelComposerExtra struct {
 	confirmDeleteCronID string
 
 	// Deep Channel ChatUI state (ChannelPanels, EmojiPicker, QuickSwitcher, Thread, Mentions, Shiki wrap)
+	pageRev              *myui.Signal[uint64]
 	rightPanel           ChannelPanelKind
 	threadRootMsg        *protocol.ChatMessage
 	threadDrafts         map[string]*threadDraft
@@ -207,7 +208,7 @@ type channelComposerExtra struct {
 	quickSwitcherOpenSig *myui.Signal[bool]
 	quickSwitchQuery     *myui.Signal[string]
 
-	codeWrapMap map[string]bool
+	codeWrapSigs map[string]*myui.Signal[bool]
 
 	// Floating hover toolbar, inline edit, quote-reply & composer focus state (MessageParts.tsx / Composer.tsx)
 	hoverRev, timelineRev *myui.Signal[int]
@@ -278,6 +279,7 @@ func New() *Page {
 func newChannelExtra() *channelComposerExtra {
 	return &channelComposerExtra{
 		teammatesOpen:          true,
+		createOpenSig:          myui.NewSignal(false),
 		createName:             myui.NewSignal(""),
 		createDesc:             myui.NewSignal(""),
 		editChName:             myui.NewSignal(""),
@@ -285,13 +287,14 @@ func newChannelExtra() *channelComposerExtra {
 		searchQuery:            myui.NewSignal(""),
 		editMsgDraft:           myui.NewSignal(""),
 		issueTitleDraft:        myui.NewSignal(""),
+		pageRev:                myui.NewSignal(uint64(0)),
 		threadDrafts:           make(map[string]*threadDraft),
 		threadReplies:          make(map[string][]LocalChatMessage),
 		emojiPickerSig:         myui.NewSignal(false),
 		emojiSearchQuery:       myui.NewSignal(""),
 		quickSwitcherOpenSig:   myui.NewSignal(false),
 		quickSwitchQuery:       myui.NewSignal(""),
-		codeWrapMap:            make(map[string]bool),
+		codeWrapSigs:           make(map[string]*myui.Signal[bool]),
 		hoverRev:               myui.NewSignal(0),
 		timelineRev:            myui.NewSignal(0),
 		composerFocusedSig:     myui.NewSignal(false),
@@ -563,12 +566,35 @@ func (pg *Page) ScrollState() *myui.ScrollState {
 	return pg.getExtra().scrollState
 }
 
-// CodeWrapped reports whether soft-wrap is toggled on for blockKey in RenderShikiCodeCard.
-func (pg *Page) CodeWrapped(blockKey string) bool {
+func (pg *Page) codeWrapSignal(blockKey string) *myui.Signal[bool] {
 	ex := pg.getExtra()
 	pg.extraMu.Lock()
 	defer pg.extraMu.Unlock()
-	return ex.codeWrapMap[blockKey]
+	if ex.codeWrapSigs == nil {
+		ex.codeWrapSigs = make(map[string]*myui.Signal[bool])
+	}
+	sig, ok := ex.codeWrapSigs[blockKey]
+	if !ok {
+		sig = myui.NewSignal(false)
+		ex.codeWrapSigs[blockKey] = sig
+	}
+	return sig
+}
+
+func (pg *Page) track(s *shell.Shell) {
+	if s != nil {
+		s.TrackRev()
+	}
+	shell.TrackLocal(pg.getExtra().pageRev)
+}
+
+func (pg *Page) bump(s *shell.Shell) {
+	s.BumpLocal(pg.getExtra().pageRev)
+}
+
+// CodeWrapped reports whether soft-wrap is toggled on for blockKey in RenderShikiCodeCard.
+func (pg *Page) CodeWrapped(blockKey string) bool {
+	return pg.codeWrapSignal(blockKey).Peek()
 }
 
 // SetChannelMessagesLoading overrides the loading/fetched flags for channelID (used in tests).

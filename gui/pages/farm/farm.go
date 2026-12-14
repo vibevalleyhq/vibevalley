@@ -16,19 +16,26 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-// Page owns the 3D Low-Poly Farm world, GPU surface, shop drawer state, and HUD callbacks.
+// Page partitions the 3D Low-Poly Farm page into Three Tracks:
+//   - Track 1 (1-layer leaf `*myui.Signal[bool]`): ShopOpen overlay visibility.
+//   - Track 2 (page-scoped `hudRev` via `Shell.BumpLocal`): shop catalog, repo templates, and sky/HUD notices.
+//   - Track 3 (retained `stageEl` + `world`/`surface` under `mu`): 30Hz/6Hz 3D diorama never wrapped in Dynamic.
 type Page struct {
 	mu           sync.Mutex
+	hudRev       *myui.Signal[uint64]
+	ShopOpen     *myui.Signal[bool]
 	Paused       bool
 	AudioEnabled bool
 	SelectedPlot string
 
+	stageEl       myui.Element
 	world         *engine.World
 	surface       *engine.Surface
 	lastSeq       int64
+	focus         engine.Plot
+	focusIssueID  protocol.IssueId
 	callout       myui.Rect
 	lastMsg       string
-	shopOpen      bool
 	shopScroll    *myui.ScrollState
 	shopView      protocol.FarmShopView
 	repoTemplates []string
@@ -37,11 +44,42 @@ type Page struct {
 // New constructs a Farm page initialized with the demo Jiangnan courtyard world and GPU surface.
 func New() *Page {
 	return &Page{
+		hudRev:       myui.NewSignal(uint64(0)),
+		ShopOpen:     myui.NewSignal(false),
 		AudioEnabled: true,
 		world:        engine.NewDemoWorld(),
 		shopScroll:   myui.NewScrollState(),
 		surface:      engine.NewValleySurface(),
 	}
+}
+
+func (pg *Page) ensureSignals() {
+	pg.mu.Lock()
+	if pg.hudRev == nil {
+		pg.hudRev = myui.NewSignal(uint64(0))
+	}
+	if pg.ShopOpen == nil {
+		pg.ShopOpen = myui.NewSignal(false)
+	}
+	if pg.shopScroll == nil {
+		pg.shopScroll = myui.NewScrollState()
+	}
+	pg.mu.Unlock()
+}
+
+func (pg *Page) repaintStage() {
+	pg.mu.Lock()
+	el := pg.stageEl
+	pg.mu.Unlock()
+	if el.Valid() {
+		el.Repaint()
+	}
+}
+
+func (pg *Page) bumpHUD(s *shell.Shell) {
+	pg.ensureSignals()
+	s.BumpLocal(pg.hudRev)
+	pg.repaintStage()
 }
 
 // Close releases GPU surface resources owned by the Farm page.
@@ -70,7 +108,7 @@ func (pg *Page) LoadShop(s *shell.Shell) error {
 		pg.lastMsg = ""
 	}
 	pg.mu.Unlock()
-	s.Bump()
+	pg.bumpHUD(s)
 	return err
 }
 
@@ -97,7 +135,7 @@ func (pg *Page) BuyShopItem(s *shell.Shell, itemID string) error {
 		pg.lastMsg = locales.FarmPurchasedItem(name)
 	}
 	pg.mu.Unlock()
-	s.Bump()
+	pg.bumpHUD(s)
 	return err
 }
 
@@ -129,7 +167,7 @@ func (pg *Page) ShareUpdateToChannel(s *shell.Shell, channelID, text string) err
 		pg.lastMsg = locales.FarmSharedToChannel(channelID)
 	}
 	pg.mu.Unlock()
-	s.Bump()
+	pg.bumpHUD(s)
 	return err
 }
 
@@ -163,34 +201,20 @@ func (pg *Page) LoadRepoTemplates(s *shell.Shell, repoID string) error {
 		pg.lastMsg = fmt.Sprintf("%s (%d)", locales.FarmSyncedTemplates(), len(pg.repoTemplates))
 	}
 	pg.mu.Unlock()
-	s.Bump()
+	pg.bumpHUD(s)
 	return err
 }
 
-// Render mounts the reactive Farm route view inside the desktop Shell.
+// Render mounts the retained 3D Farm stage once and scopes reactive updates strictly to the HUD overlay.
 func (pg *Page) Render(s *shell.Shell) {
-	stage := myui.Box().Label("pixelcore-stage").Style(
-		style.Grow(1), style.Width(style.Percent(100)), style.Height(style.Percent(100)),
-	)
-	size := stage.Size()
-	// Use the farm pane's width, including when a split pane shares the window.
-	layout := myui.NewMemo(func() hudLayout {
-		w := size.Get().Width
-		switch {
-		case w > 0 && w < 670:
-			return hudCompact
-		case w > 0 && w < 1200:
-			return hudTwoRows
-		default:
-			return hudWide
-		}
+	pg.ensureSignals()
+	myui.Effect(func() {
+		shell.TrackSeqSig(s.FarmSeq)
+		shell.TrackSeqSig(s.BoardSeq)
+		_ = pg.ShopOpen.Get()
+		pg.repaintStage()
 	})
-	stage.Children(func() {
-		myui.Dynamic(func() {
-			s.TrackSlices(protocol.SliceMaskFarm | protocol.SliceMaskBoard)
-			pg.renderBody(s, layout.Get())
-		})
-	})
+	pg.renderBody(s)
 }
 
 func farmIssueCalloutChip(hp design.Palette, dotColor style.Color, label string, onClick func()) {
@@ -297,57 +321,51 @@ func farmProgressLabels(progress *protocol.Progress) (string, string) {
 	return fmt.Sprint(progress.Coins), daily
 }
 
-func (pg *Page) renderBody(s *shell.Shell, layout hudLayout) {
-	p := s.Env.Palette
-	frame := s.Bridge.Farm()
-	board := s.Bridge.Board()
-
-	pg.mu.Lock()
-	paused := pg.Paused
-	if s.DioramaClockMS != nil {
+func (pg *Page) syncLiveSlicesLocked(s *shell.Shell, shopOpen bool) (*protocol.FarmFrame, *protocol.BoardSlice) {
+	var frame *protocol.FarmFrame
+	var board *protocol.BoardSlice
+	if s != nil && s.Bridge != nil {
+		frame = s.Bridge.Farm()
+		board = s.Bridge.Board()
+	}
+	if frame == nil {
+		frame = &protocol.FarmFrame{}
+	}
+	if s != nil && s.DioramaClockMS != nil {
 		pg.world.SimTime = float32(*s.DioramaClockMS) / 1000.0
 	}
 	if frame.Seq != pg.lastSeq {
 		pg.lastSeq = frame.Seq
 		blocks.SyncFarmFrame(frame, pg.world)
 	}
-	tod := pg.world.TimeOfDay
-	camPreset := pg.world.CamPreset
-	rain := pg.world.RainEnabled
-	shopOpen := pg.shopOpen
-	shopItems := append([]protocol.ShopItem(nil), pg.shopView.Items...)
-	tpls := append([]string(nil), pg.repoTemplates...)
-	lastMsg := pg.lastMsg
-	var focus engine.Plot
-	var issueID protocol.IssueId
+	pg.focus = engine.Plot{}
+	pg.focusIssueID = ""
 	if !shopOpen {
-		focus, issueID = waitingPlot(pg.world.Plots, frame, board)
+		pg.focus, pg.focusIssueID = waitingPlot(pg.world.Plots, frame, board)
 	}
-	pg.mu.Unlock()
+	return frame, board
+}
 
-	coins, daily := farmProgressLabels(frame.Progress)
-	hp := p
-	if tod == engine.TimeNight {
-		hp = design.DarkPalette
-	}
-
+func (pg *Page) renderBody(s *shell.Shell) {
 	cursor := myui.NewSignal(style.CursorDefault)
-	myui.Box().
+	stage := myui.Box().
 		Label("farm-view").
+		Ref(&pg.stageEl).
 		Style(
 			style.Grow(1),
 			style.Width(style.Percent(100)),
 			style.Height(style.Percent(100)),
-			style.Background(p.Page),
+			style.Background(s.Env.Palette.Page),
 			style.Cursor(cursor),
 			style.Overflow(style.Clip),
 		).
 		OnPointerMove(func(x, y float32) {
-			if shopOpen {
+			if pg.ShopOpen.Peek() {
 				return
 			}
 			pg.mu.Lock()
-			onCallout := focus.Title != "" && pg.callout.Contains(myui.Point{X: x, Y: y})
+			onCallout := pg.focus.Title != "" && pg.callout.Contains(myui.Point{X: x, Y: y})
+			camPreset := pg.world.CamPreset
 			district, hit := pg.surface.DistrictAt(x, y, pg.world)
 			pg.mu.Unlock()
 			if onCallout || (hit && district != camPreset) {
@@ -357,24 +375,27 @@ func (pg *Page) renderBody(s *shell.Shell, layout hudLayout) {
 			}
 		}).
 		OnPointer(func(ev myui.PointerEvent) {
-			if shopOpen || ev.Kind != myui.PointerPress || ev.Button != 0 {
+			if pg.ShopOpen.Peek() || ev.Kind != myui.PointerPress || ev.Button != 0 {
 				return
 			}
 			pg.mu.Lock()
+			focus := pg.focus
+			issueID := pg.focusIssueID
+			camPreset := pg.world.CamPreset
 			if focus.Title != "" && pg.callout.Contains(myui.Point{X: ev.X, Y: ev.Y}) {
 				pg.world.SelectedPlot = focus.Index
 				pg.mu.Unlock()
 				if issueID != "" {
 					s.OpenTarget(shell.RouteBoard, issueID)
 				} else {
-					s.Bump()
+					pg.bumpHUD(s)
 				}
 				return
 			}
 			if district, hit := pg.surface.DistrictAt(ev.X, ev.Y, pg.world); hit && district != camPreset {
 				pg.world.SetCameraPreset(district)
 				pg.mu.Unlock()
-				s.Bump()
+				pg.bumpHUD(s)
 				return
 			}
 			out := pg.surface.Click(ev.X, ev.Y, pg.world)
@@ -383,11 +404,17 @@ func (pg *Page) renderBody(s *shell.Shell, layout hudLayout) {
 			}
 			pg.mu.Unlock()
 			if out.Kind != engine.InteractNone {
-				s.Bump()
+				pg.bumpHUD(s)
 			}
 		}).
 		Draw(func(painter *myui.Painter, bounds myui.Rect) {
+			shopOpen := pg.ShopOpen.Peek()
+			p := s.Env.Palette
 			pg.mu.Lock()
+			paused := pg.Paused
+			pg.syncLiveSlicesLocked(s, shopOpen)
+			tod := pg.world.TimeOfDay
+			focus := pg.focus
 			active := pg.world.HasActiveMotion()
 			if !paused && !design.MotionDisabled() && s.DioramaClockMS == nil {
 				dt := float32(1.0 / 30.0)
@@ -397,6 +424,10 @@ func (pg *Page) renderBody(s *shell.Shell, layout hudLayout) {
 				pg.world.Update(dt)
 			}
 			pg.surface.Draw(painter, bounds, pg.world)
+			hp := p
+			if tod == engine.TimeNight {
+				hp = design.DarkPalette
+			}
 			pg.callout = myui.Rect{}
 			if focus.Title != "" {
 				pg.callout = plotCallout(painter, bounds, pg.surface.PlotAnchor(focus), hp, p.Wheat, focus.Title)
@@ -409,22 +440,75 @@ func (pg *Page) renderBody(s *shell.Shell, layout hudLayout) {
 					painter.AnimationFrameRate(6)
 				}
 			}
-		}).
-		Children(func() {
-			myui.Column().Style(
-				style.Width(style.Percent(100)), style.Height(style.Percent(100)),
-				style.Padding(16), style.Gap(10),
-			).Children(func() {
-				camera := func() { pg.cameraControls(s, hp, camPreset, layout) }
+		})
+	size, window := stage.Size(), myui.Current().Size()
+	// An element reports its measured size after layout. Estimate the first frame
+	// from the shell so the HUD stays unclipped and clickable on navigation.
+	layout := myui.NewMemo(func() hudLayout {
+		w := size.Get().Width
+		if w == 0 {
+			w = window.Get().Width
+			if s != nil && s.SidebarSig != nil && s.SidebarSig.Get() {
+				w -= shell.ResponsiveLayoutForWidth(w).RailWidth
+			}
+			if s != nil && s.SplitSig != nil && s.SplitSig.Get() {
+				ratio := float32(0.5)
+				if s.SplitRatioSig != nil && s.SplitRatioSig.Get() > 0 {
+					ratio = s.SplitRatioSig.Get()
+				}
+				w *= ratio
+			}
+		}
+		switch {
+		case w > 0 && w < 670:
+			return hudCompact
+		case w > 0 && w < 1200:
+			return hudTwoRows
+		default:
+			return hudWide
+		}
+	})
+	stage.Children(func() {
+		myui.Dynamic(func() {
+			s.TrackSlices(protocol.SliceMaskFarm | protocol.SliceMaskBoard)
+			shell.TrackLocal(pg.hudRev)
+			shopOpen := pg.ShopOpen.Get()
+			curLayout := layout.Get()
+			p := s.Env.Palette
+
+			pg.mu.Lock()
+			frame, board := pg.syncLiveSlicesLocked(s, shopOpen)
+			tod := pg.world.TimeOfDay
+			camPreset := pg.world.CamPreset
+			rain := pg.world.RainEnabled
+			shopItems := append([]protocol.ShopItem(nil), pg.shopView.Items...)
+			tpls := append([]string(nil), pg.repoTemplates...)
+			lastMsg := pg.lastMsg
+			issueID := pg.focusIssueID
+			pg.mu.Unlock()
+
+			coins, daily := farmProgressLabels(frame.Progress)
+			hp := p
+			if tod == engine.TimeNight {
+				hp = design.DarkPalette
+			}
+
+			myui.Column().
+				Label("pixelcore-stage").
+				Style(
+					style.Width(style.Percent(100)), style.Height(style.Percent(100)),
+					style.Padding(16), style.Gap(10),
+				).Children(func() {
+				camera := func() { pg.cameraControls(s, hp, camPreset, curLayout) }
 				myui.Row().DragWindow().Style(
 					style.Width(style.Percent(100)), style.NoShrink(true),
 					style.Align(style.Center), style.Justify(style.SpaceBetween),
 				).Children(func() {
-					hudSide(style.Start, func() { pg.wallet(s, hp, coins, daily, shopOpen, layout) })
-					if layout == hudWide {
+					hudSide(style.Start, func() { pg.wallet(s, hp, coins, daily, shopOpen, curLayout) })
+					if curLayout == hudWide {
 						camera()
 					}
-					hudSide(style.End, func() { pg.weather(s, hp, tod, rain, layout) })
+					hudSide(style.End, func() { pg.weather(s, hp, tod, rain, curLayout) })
 				})
 				if shopOpen {
 					pg.shop(s, hp, shopItems, tpls, lastMsg)
@@ -471,12 +555,13 @@ func (pg *Page) renderBody(s *shell.Shell, layout hudLayout) {
 				myui.Row().Style(
 					style.Width(style.Percent(100)), style.NoShrink(true), style.Align(style.Center),
 				).Children(func() {
-					if layout != hudWide {
+					if curLayout != hudWide {
 						camera()
 					}
 					myui.Box().Style(style.Grow(1))
-					hudTools(s, hp, layout)
+					hudTools(s, hp, curLayout)
 				})
 			})
 		})
+	})
 }

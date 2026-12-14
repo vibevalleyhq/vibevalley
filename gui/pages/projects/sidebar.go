@@ -35,7 +35,7 @@ func renderProjectsSidebar(
 		ScrollState:      s.ScrollState("projects:sidebar"),
 		ActiveSessionSig: pg.domains.ActiveSession,
 		MenuOpenSig:      pg.domains.SessionMenuOpen,
-		MountOpenSig:     pg.mountOpenSig,
+		MountOpenSig:     pg.MountOpenSig,
 		MountPathSig:     pg.MountPathInput,
 		ProjectNameSig:   pg.NewProjectNameInput,
 		FallbackActiveSession: func() string {
@@ -57,7 +57,7 @@ func renderProjectsSidebar(
 			return bizworkspace.SidebarHeaderState{
 				RepoCount:     len(pg.Repos),
 				AnyExpanded:   anyExpanded,
-				MountFormOpen: pg.MountFormOpen,
+				MountFormOpen: pg.MountOpenSig != nil && pg.MountOpenSig.Peek(),
 				MountError:    pg.MountError,
 			}
 		},
@@ -121,18 +121,19 @@ func renderProjectsSidebar(
 
 			out := make([]bizworkspace.SessionItem, 0, len(sessions))
 			for idx, sw := range sessions {
-				chatTab := sw.Chat
 				sid := sw.SessionID()
-				rowKey := fmt.Sprintf("%s-%d", repo.ID, idx)
-				if sid != "" {
-					rowKey = sid
+				rowKey := sw.Key()
+				if rowKey == "" {
+					rowKey = fmt.Sprintf("%s-%d", repo.ID, idx)
 				}
-				rt := chatTab.Kind.Runtime
+				rt := sw.Runtime
 				title := "Antigravity"
-				if chatTab.Kind.Title != nil && *chatTab.Kind.Title != "" {
-					title = *chatTab.Kind.Title
+				if sw.Title != nil && *sw.Title != "" {
+					title = *sw.Title
 				} else if IsPiRuntime(rt) {
 					title = "Pi"
+				} else if IsDSHRuntime(rt) {
+					title = "DeepSeek Harness"
 				} else if rt != "" && rt != "antigravity" && rt != "agy" {
 					title = rt
 				}
@@ -141,13 +142,12 @@ func renderProjectsSidebar(
 					RepoID:     repo.ID,
 					RepoName:   repo.Name,
 					SessionIdx: idx,
-					TabID:      uint64(chatTab.ID),
 					SessionID:  sid,
 					CWD:        sw.CWD(),
 					Runtime:    rt,
 					Title:      title,
 					IsWorking:  workingMap[sid],
-					DiffBranch: resolveSessionDiffBranch(chatTab.Kind.CWD, repo.Branch, worktrees),
+					DiffBranch: resolveSessionDiffBranch(sw.CWD(), repo.Branch, worktrees),
 					LocaleZh:   zh,
 				})
 			}
@@ -174,21 +174,26 @@ func renderProjectsSidebar(
 			pg.createLogicalProject(s, name)
 		},
 		OnToggleMountForm: func() {
+			next := pg.MountOpenSig == nil || !pg.MountOpenSig.Peek()
 			pg.mu.Lock()
-			pg.MountFormOpen = !pg.MountFormOpen
 			pg.MountError = ""
 			pg.mu.Unlock()
+			if pg.MountOpenSig != nil {
+				pg.MountOpenSig.Set(next)
+			}
 			pg.bumpDomains(s, DomainNav)
 		},
 		OnMountOpenChange: func(open bool) {
 			pg.mu.Lock()
-			changed := pg.MountFormOpen != open || (!open && pg.MountError != "")
-			pg.MountFormOpen = open
+			hadErr := !open && pg.MountError != ""
 			if !open {
 				pg.MountError = ""
 			}
 			pg.mu.Unlock()
-			if changed {
+			if pg.MountOpenSig != nil && pg.MountOpenSig.Peek() != open {
+				pg.MountOpenSig.Set(open)
+			}
+			if hadErr {
 				pg.bumpDomains(s, DomainNav)
 			}
 		},
@@ -202,9 +207,11 @@ func renderProjectsSidebar(
 		},
 		OnCancelMount: func() {
 			pg.mu.Lock()
-			pg.MountFormOpen = false
 			pg.MountError = ""
 			pg.mu.Unlock()
+			if pg.MountOpenSig != nil {
+				pg.MountOpenSig.Set(false)
+			}
 			pg.bumpDomains(s, DomainNav)
 		},
 		OnConfirmMount: func(rawPath string) {
@@ -245,7 +252,7 @@ func renderProjectsSidebar(
 			if repo == nil {
 				return
 			}
-			pg.activateSession(s, repo, workspace.TabID(item.TabID), item.SessionID, item.CWD, item.Runtime, false)
+			pg.activateSession(s, repo, item.RowKey, item.SessionID, item.CWD, item.Runtime, false)
 		},
 		OnToggleSessionMenu: func(rowKey string) {
 			pg.mu.Lock()
@@ -277,7 +284,7 @@ func renderProjectsSidebar(
 			pg.SessionMenuOpenID = ""
 			pg.RightPaneOpen = true
 			pg.ActiveRightTab = RightTabTrajectory
-			repo.Layout.Activate(workspace.TabID(item.TabID))
+			repo.Layout.Activate(firstNonEmpty(item.SessionID, item.RowKey))
 			pg.mu.Unlock()
 			if item.SessionID != "" {
 				pg.loadSessionEventsRPC(s, item.SessionID)
@@ -324,7 +331,7 @@ func renderProjectsSidebar(
 			pg.SessionMenuOpenID = ""
 			pg.mu.Unlock()
 			if repo := pg.repoByID(item.RepoID); repo != nil {
-				pg.archiveSessionWithUndo(s, repo, workspace.TabID(item.TabID), item.SessionID)
+				pg.archiveSessionWithUndo(s, repo, item.RowKey, item.SessionID)
 			}
 		},
 	})

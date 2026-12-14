@@ -19,7 +19,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/island"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/updater"
-	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
@@ -41,7 +40,6 @@ const (
 	RouteChannels  RouteID = "/channels"
 	RouteInbox     RouteID = "/inbox"
 	RouteNotes     RouteID = "/notes"
-	RouteVideo     RouteID = "/video"
 	RouteMedia     RouteID = "/media"
 	RouteFarm      RouteID = "/farm"
 	RouteRuntimes  RouteID = "/runtimes"
@@ -69,7 +67,6 @@ var DefaultNavItems = []NavItem{
 	{Route: RouteChannels, Path: "/channels", Icon: "chat", Label: "Channels", LabelFn: locales.WebBasePlaceChatLabel, Group: "work"},
 	{Route: RouteBoard, Path: "/board", Icon: "issues", Label: "Board", LabelFn: locales.WebBasePlaceIssuesLabel, Group: "work"},
 	{Route: RouteProjects, Path: "/projects", Icon: "terminal", Label: "Projects", LabelFn: locales.WebBasePlaceWorkspaceName, Group: "work"},
-	{Route: RouteVideo, Path: "/video", Icon: "video", Label: "Video", LabelFn: locales.WebBasePlaceVideoLabel, Group: "work"},
 	{Route: RouteNotes, Path: "/notes", Icon: "media", Label: "Notes", LabelFn: locales.WebBasePlaceContentLabel, Group: "work"},
 	{Route: RouteFarm, Path: "/farm", Icon: "farm", Label: "Farm", LabelFn: locales.WebBasePlaceFarmLabel, Group: "work"},
 	{Route: RouteRuntimes, Path: "/runtimes", Icon: "runtimes", Label: "Runtimes", LabelFn: locales.RuntimesRuntimes, Group: "setup"},
@@ -95,7 +92,6 @@ type Shell struct {
 	Voice        *VoiceController
 	Island       *island.IslandController
 	Toasts       *widgets.ToastStack
-	Workspace    *workspace.Layout
 	ExtraOverlay func(p design.Palette)
 	tasks        *kitcore.TaskGroup
 
@@ -233,7 +229,6 @@ func NewShellWithOptions(b *bridge.Bridge, host *platform.Host, dark bool, opts 
 		Applets:         platform.NewAppletRegistry(),
 		Voice:           NewVoiceController(),
 		Toasts:          widgets.NewToastStack(),
-		Workspace:       &workspace.Layout{},
 		tasks:           kitcore.NewTaskGroup(context.Background()),
 		Rev:             st.Rev,
 		BoardSeq:        st.BoardSeq,

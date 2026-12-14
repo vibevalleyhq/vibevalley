@@ -47,6 +47,20 @@ func runtimeProbeAuxFingerprint(norm string) string {
 			filepath.Join(codexHome, "config.toml"),
 			filepath.Join(codexHome, "models_cache.json"),
 		)
+	case "dsh":
+		dshHome := strings.TrimSpace(os.Getenv("DSH_HOME"))
+		if dshHome == "" {
+			if home, err := os.UserHomeDir(); err == nil && home != "" {
+				dshHome = filepath.Join(home, ".dsh")
+			}
+		}
+		if dshHome == "" {
+			return ""
+		}
+		return statFilesFingerprint(
+			filepath.Join(dshHome, ".credentials.yaml"),
+			filepath.Join(dshHome, "cordis.yml"),
+		)
 	default:
 		return ""
 	}

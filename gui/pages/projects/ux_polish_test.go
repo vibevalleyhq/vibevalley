@@ -5,9 +5,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -214,16 +214,9 @@ func TestProjectsUXSessionSwitchOptimisticAndArchiveUndo(t *testing.T) {
 	// #066: Archive session with 5s Undo toast restores original session & events
 	pg.mu.Lock()
 	pg.SessionEvents["sess-b"] = []protocol.SessionEvent{{Seq: 1, Type: protocol.SessionEventTypeUserMessage, Text: "keep me"}}
-	betaTabID := repo.Layout.Sessions[2].Chat.ID
-	for _, sw := range repo.Layout.Sessions {
-		if sw.SessionID() == "sess-b" {
-			betaTabID = sw.Chat.ID
-			break
-		}
-	}
 	pg.mu.Unlock()
 
-	pg.archiveSessionWithUndo(s, repo, betaTabID, "sess-b")
+	pg.archiveSessionWithUndo(s, repo, "sess-b", "sess-b")
 	if _, ok := repo.Layout.FindChatBySessionID("sess-b"); ok {
 		t.Fatalf("expected sess-b to be removed immediately on archive")
 	}
@@ -379,7 +372,7 @@ func TestProjectsUXNonGitInitAndCommitSummaryAndAIReview(t *testing.T) {
 }
 
 func TestProjectsUXFileLineHighlightAndTerminalErrorExtract(t *testing.T) {
-	// #029: File open parses :line, highlights target line for 1.2s, and scrolls to center
+	// #029: File open parses :line, renders syntax-highlighted editor on frame 1 (single pass), and flush-fills source pane
 	s, pg := newUXTestShellAndPage(t)
 	dir := initTempGitRepoUX(t)
 	var lines strings.Builder
@@ -390,11 +383,42 @@ func TestProjectsUXFileLineHighlightAndTerminalErrorExtract(t *testing.T) {
 		t.Fatalf("write big.go: %v", err)
 	}
 	repo := BuildRepoEntry("demo", dir, nil, nil)
+	beforeRev := pg.Domains().RightHubRev.Peek()
 	pg.openFileInPrimarySource(s, repo, "big.go:25")
+	afterRev := pg.Domains().RightHubRev.Peek()
+	if afterRev-beforeRev != 1 {
+		t.Fatalf("expected single DomainRightHub refresh on file open, got delta=%d", afterRev-beforeRev)
+	}
 	pg.mu.Lock()
-	focusPath, focusLine, focusUntil := pg.ux.FileFocusPath, pg.ux.FileFocusLine, pg.ux.FileFocusUntil
+	focusPath, focusLine := pg.ux.FileFocusPath, pg.ux.FileFocusLine
+	var opened *RightOpenFile
+	for i := range pg.OpenFiles {
+		if pg.OpenFiles[i].Path == "big.go" {
+			cp := pg.OpenFiles[i]
+			opened = &cp
+			break
+		}
+	}
 	pg.mu.Unlock()
-	if focusPath != "big.go" || focusLine != 25 || !time.Now().Before(focusUntil) {
-		t.Fatalf("expected file focus highlight on big.go:25, got path=%q line=%d until=%v", focusPath, focusLine, focusUntil)
+	if focusPath != "big.go" || focusLine != 25 || opened == nil {
+		t.Fatalf("expected file focus target on big.go:25, got path=%q line=%d opened=%v", focusPath, focusLine, opened)
+	}
+
+	tester := myui.NewTester(func() {
+		renderProjectSourcePaneFocused(design.LightPalette, s, pg, opened)
+	}, 640, 480)
+	defer tester.Close()
+	tester.Frame()
+
+	paneBounds, ok := tester.Find("projects-source-pane")
+	if !ok {
+		t.Fatalf("expected projects-source-pane")
+	}
+	codeBounds, ok := tester.Find("code-block")
+	if !ok {
+		t.Fatalf("expected syntax-highlighted editor code-block on frame 1 without monochrome intermediate pass")
+	}
+	if codeBounds.X != paneBounds.X || codeBounds.W != paneBounds.W {
+		t.Fatalf("expected flush edge-to-edge code-block width, got pane=%+v code=%+v", paneBounds, codeBounds)
 	}
 }

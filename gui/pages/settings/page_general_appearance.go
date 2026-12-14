@@ -75,6 +75,7 @@ func (pg *Page) renderAppearanceSettingsPanel(s *shell.Shell, p design.Palette) 
 		FontPickerOpen: ex.fontPickerOpen,
 		FontQuery:      ex.fontQuery,
 		PreviewFont:    ex.previewFont,
+		FontListScroll: s.ScrollState("settings:fontpicker"),
 		OnSelectMonoFont: func(family string) {
 			pg.extraMu.Lock()
 			ex.monoFont = family

@@ -13,7 +13,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -164,7 +163,7 @@ func (pg *Page) FocusExistingSession(s *shell.Shell, sessionID string) bool {
 	}
 	var (
 		matchedRepo *RepoEntry
-		tabID       workspace.TabID
+		sessionKey  string
 		sessCwd     string
 		sessRuntime string
 	)
@@ -173,18 +172,12 @@ func (pg *Page) FocusExistingSession(s *shell.Shell, sessionID string) bool {
 		if repo == nil {
 			continue
 		}
-		if found, ok := repo.Layout.FindChatBySessionID(sid); ok {
+		if sw := repo.Layout.SessionPtr(sid); sw != nil {
 			matchedRepo = repo
-			tabID = found
+			sessionKey = sw.Key()
 			pg.ExpandedRepos[repo.ID] = true
-			for i := range repo.Layout.Sessions {
-				sw := &repo.Layout.Sessions[i]
-				if sw.Chat.ID == found {
-					sessCwd = sw.CWD()
-					sessRuntime = sw.Chat.Kind.Runtime
-					break
-				}
-			}
+			sessCwd = sw.CWD()
+			sessRuntime = sw.Runtime
 			break
 		}
 	}
@@ -192,7 +185,7 @@ func (pg *Page) FocusExistingSession(s *shell.Shell, sessionID string) bool {
 	if matchedRepo == nil {
 		return false
 	}
-	pg.activateSession(s, matchedRepo, tabID, sid, sessCwd, sessRuntime, false)
+	pg.activateSession(s, matchedRepo, sessionKey, sid, sessCwd, sessRuntime, false)
 	pg.FocusComposer()
 	if s != nil {
 		s.NavigateFrom(string(shell.RouteProjects))
@@ -301,17 +294,17 @@ func (pg *Page) FocusWorkspaceSession(s *shell.Shell, sessionID, repoHint, cwd, 
 	if effectiveCwd == "" {
 		effectiveCwd = matchedRepo.Path
 	}
-	var tabID workspace.TabID
+	var sessionKey string
 	if sid != "" {
-		tabID = matchedRepo.Layout.OpenChatSession(sid, rt, effectiveCwd, titlePtr)
+		sessionKey = matchedRepo.Layout.OpenChatSession(sid, rt, effectiveCwd, titlePtr)
 	} else if sw := matchedRepo.Layout.ActiveSessionPtr(); sw != nil {
-		tabID = sw.Chat.ID
+		sessionKey = sw.Key()
 		sid = sw.SessionID()
 	}
 	pg.mu.Unlock()
 
 	pg.scheduleBootstrap(s)
-	pg.activateSession(s, matchedRepo, tabID, sid, effectiveCwd, rt, false)
+	pg.activateSession(s, matchedRepo, sessionKey, sid, effectiveCwd, rt, false)
 	pg.FocusComposer()
 	if s != nil {
 		s.NavigateFrom(string(shell.RouteProjects))
@@ -357,15 +350,6 @@ func (pg *Page) activePTYHandle() *shell.PTYHandle {
 	for _, rt := range pg.RightTerminals {
 		if h := pg.PTYs[rt.TermID]; h != nil && h.IsAlive() {
 			return h
-		}
-	}
-	if repo := pg.activeRepoLocked(); repo != nil {
-		if sess := repo.Layout.ActiveSessionPtr(); sess != nil {
-			if tab := sess.ActiveCompanionTab(); tab != nil && tab.Kind.TerminalID != "" {
-				if h := pg.PTYs[tab.Kind.TerminalID]; h != nil {
-					return h
-				}
-			}
 		}
 	}
 	for _, h := range pg.PTYs {
@@ -486,7 +470,8 @@ func (pg *Page) InjectChatStateForTest(
 	if repo := pg.activeRepoLocked(); repo != nil {
 		repo.Layout.EnsureSession(repo.Path)
 		if sw := repo.Layout.ActiveSessionPtr(); sw != nil && sessionID != "" {
-			sw.Chat.Kind.SessionID = sessionID
+			sw.ID = sessionID
+			sw.DraftKey = ""
 		}
 	}
 	if sessionID != "" && events != nil {

@@ -19,7 +19,7 @@
 | `internal/server/svc/media/`、`internal/media/` | `svc/media` 协议适配与 `MediaHost` 装配；`internal/media` 单一任务状态机（`image`/`speech`/`speakers`/`voiceDesign`/`clone`/`transcription`/`understanding` 唯一写入者、SSRF/容器魔数护栏与恢复） |
 | `pkg/motion/`（`pkg/motion/world3d/`） | `vv:motion` + `vv:motion/kit`、`moejs` TSX 编译、时间轴、Metal PBR 3D 与硬件编码 |
 | `internal/media/moss/`、`internal/media/voice/`、`internal/server/svc/voice/`、`pkg/voiceio/` | MOSS Live Sans-IO 会话与客户端委托帧协议、通话/听写状态机、快工具与音频流 |
-| `gui/pages/{media,video}/`、`gui/shell/desktop/` | `/library` 媒体库、动效预览页与跨页不断线语音宿主 |
+| `gui/pages/media/`、`gui/shell/desktop/` | `/library` 媒体库与跨页不断线语音宿主 |
 
 ## 多模态与存储主线
 

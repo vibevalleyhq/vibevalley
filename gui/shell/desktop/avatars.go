@@ -126,6 +126,8 @@ func avatarStemFor(name, role string) string {
 		strings.Contains(combined, "opencode"):
 		return "avatar-fullstack"
 	case strings.Contains(combined, "scout"),
+		strings.Contains(combined, "dsh"),
+		strings.Contains(combined, "deepseek"),
 		strings.Contains(combined, "grok"),
 		strings.Contains(combined, "kimi"),
 		strings.Contains(combined, "antigravity"):

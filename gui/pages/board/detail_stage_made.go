@@ -661,8 +661,7 @@ func (pg *Page) stopIssueSession(s *shell.Shell, iss protocol.Issue) {
 		s.NotifyError(locales.SharedActStop(), err)
 		return
 	}
-	pg.ensureExtra().bumpModalMeta(s)
-	s.Bump()
+	pg.ensureExtra().bumpAll(s)
 }
 
 func (pg *Page) retryPendingWord(s *shell.Shell, iss protocol.Issue, key string) {

@@ -405,7 +405,7 @@ func (st *Page) applyInlineFormat(s *shell.Shell, blockID, format string) {
 	noteID := st.SelectedNoteID.Get()
 	st.updateLocalBlockDraftAndScheduleSave(s, noteID, blockID, st.EditDraft.Get())
 	if !platform.IsAppRunning() && s != nil {
-		s.Bump()
+		st.bumpDoc(s)
 	}
 }
 

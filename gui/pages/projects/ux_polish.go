@@ -45,8 +45,7 @@ type projectsUXState struct {
 	ChangeGroupExpanded map[string]bool
 	FileFocusPath       string
 	FileFocusLine       int
-	FileFocusUntil      time.Time
-	FileFocusScroll     *myui.ScrollState
+	RightHubScrolls     map[string]*myui.ScrollState
 	LocalPromptHistory  map[string][]string
 	ComposerInputRef    myui.Element
 	EscStopArmedUntil   time.Time

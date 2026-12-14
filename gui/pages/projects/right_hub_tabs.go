@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -49,6 +50,7 @@ func renderRightFilesTab(p design.Palette, s *shell.Shell, pg *Page, repo *RepoE
 		ActiveOpenFile: activeFile,
 		TreeWidth:      pg.FilesTreeWidth,
 		TreeVisible:    pg.FilesTreeVisible,
+		TreeScroll:     pg.rightHubScrollState(s, "projects:files:tree:"+repo.ID),
 		RenderOpenFile: func(tab bizworkspace.OpenFileTab) {
 			if cur := openByPath[tab.Path]; cur != nil {
 				renderProjectSourcePaneFocused(p, s, pg, cur)
@@ -292,6 +294,7 @@ func renderCompanionGitDiff(
 		Zh:                 zh,
 		CommitMsg:          pg.CommitMsg,
 		ListWidth:          pg.ChangesListWidth,
+		ListScroll:         pg.rightHubScrollState(s, "projects:changes:list:"+repo.ID),
 		Changes:            changeItems,
 		CommitsCount:       int(repo.Commits),
 		DiffMode:           diffMode,
@@ -408,17 +411,42 @@ func renderCompanionGitDiff(
 		OnSelectFile: func(it bizgit.ChangeItem) {
 			cur := toProjectChange(it)
 			pg.mu.Lock()
+			if pg.SelectedDiffPath == cur.Path && pg.SelectedDiffStaged == cur.Staged {
+				pg.mu.Unlock()
+				return
+			}
 			pg.SelectedDiffPath = cur.Path
 			pg.SelectedDiffStaged = cur.Staged
 			repoID := repo.ID
 			pg.mu.Unlock()
 			pending := &pendingDiffLoad{repoID: repoID, wt: wt, change: cur}
 			if platform.IsAppRunning() {
-				pg.bumpDomains(s, DomainRightHub)
+				done := make(chan struct{})
 				pg.runBackgroundTask("git-diff-"+cur.Path, func(context.Context) {
 					pg.applyPendingDiffLoad(pending)
-					pg.wakeDomainsFromBackground(s, DomainRightHub)
+					close(done)
 				})
+				timer := time.NewTimer(24 * time.Millisecond)
+				defer timer.Stop()
+				select {
+				case <-done:
+					pg.bumpDomains(s, DomainRightHub)
+				case <-timer.C:
+					pg.mu.Lock()
+					if pg.ActiveRepoID == repoID && pg.SelectedDiffPath == cur.Path && pg.SelectedDiffStaged == cur.Staged {
+						pg.DiffOldText = ""
+						pg.DiffNewText = ""
+					}
+					pg.mu.Unlock()
+					pg.bumpDomains(s, DomainRightHub)
+					pg.runBackgroundTask("git-diff-wake-"+cur.Path, func(ctx context.Context) {
+						select {
+						case <-ctx.Done():
+						case <-done:
+							pg.wakeDomainsFromBackground(s, DomainRightHub)
+						}
+					})
+				}
 				return
 			}
 			pg.applyPendingDiffLoad(pending)

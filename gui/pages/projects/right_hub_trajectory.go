@@ -140,11 +140,12 @@ func renderCompanionTrajectoryMinimap(p design.Palette, s *shell.Shell, pg *Page
 					return
 				}
 				biztrajectory.StepInspector(p, biztrajectory.StepInspectorProps{
-					Row:        entry.Row,
-					GroupLabel: entry.GroupLabel,
-					Live:       entry.Live,
-					SessionCwd: repo.Path,
-					Tab:        inspectorTab,
+					Row:         entry.Row,
+					GroupLabel:  entry.GroupLabel,
+					Live:        entry.Live,
+					SessionCwd:  repo.Path,
+					Tab:         inspectorTab,
+					ScrollState: pg.rightHubScrollState(s, "projects:traj:inspector:"+sid),
 					OnClose: func() {
 						selectedSeq.Set(-1)
 					},
@@ -159,10 +160,11 @@ func renderCompanionTrajectoryMinimap(p design.Palette, s *shell.Shell, pg *Page
 			})
 
 			biztrajectory.WorkLog(p, biztrajectory.WorkLogProps{
-				Steps:      events,
-				Trajectory: &proj,
-				NowMs:      nowMs,
-				Working:    working,
+				Steps:       events,
+				Trajectory:  &proj,
+				NowMs:       nowMs,
+				Working:     working,
+				ScrollState: pg.rightHubScrollState(s, "projects:traj:worklog:"+sid),
 				OnSelectStep: func(seq int64) {
 					if selectedSeq.Peek() == seq {
 						selectedSeq.Set(-1)

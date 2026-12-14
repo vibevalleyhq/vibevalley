@@ -89,11 +89,11 @@ func (pg *Page) selectChatAgent(s *shell.Shell, agentID, runtimeID string) {
 			probeModelsRT = runtimeID
 		}
 
-		// Only update Chat.Kind.Runtime in-place for pending tabs (SessionID == "");
-		// bound tabs keep their server session's runtime until Send rebinds or forks them.
+		// Only update sw.Runtime in-place for pending drafts (SessionID == "");
+		// bound sessions keep their server session's runtime until Send rebinds or forks them.
 		if repo := pg.activeRepoLocked(); repo != nil {
 			if sw := repo.Layout.ActiveSessionPtr(); sw != nil && sw.SessionID() == "" {
-				sw.Chat.Kind.Runtime = runtimeID
+				sw.Runtime = runtimeID
 			}
 		}
 	}
@@ -173,7 +173,7 @@ func (pg *Page) ensureRuntimeModelsAsync(s *shell.Shell, tg *kitcore.TaskGroup, 
 				}
 			}
 			if repo := pg.activeRepoLocked(); repo != nil {
-				if sw := repo.Layout.ActiveSessionPtr(); sw != nil && sameRuntimeID(sw.Chat.Kind.Runtime, runtimeID) && sw.SessionID() != "" {
+				if sw := repo.Layout.ActiveSessionPtr(); sw != nil && sameRuntimeID(sw.Runtime, runtimeID) && sw.SessionID() != "" {
 					syncSID = sw.SessionID()
 					syncModel = dm
 				}
@@ -495,7 +495,7 @@ func (pg *Page) SnapshotChatUI() ProjectsChatSnapshot {
 		EventCount:      len(pg.SessionEvents[sid]),
 		AttachCount:     len(pg.PendingAttachments),
 		AttachIDs:       append([]string(nil), pg.PendingAttachments...),
-		TelemetryOpen:   pg.TelemetryOpen,
+		TelemetryOpen:   pg.TelemetryOpenSig != nil && pg.TelemetryOpenSig.Peek(),
 		TaskHudOpen:     pg.TaskHudOpen,
 		SwarmOpen:       pg.SwarmOpen,
 		SwarmTab:        pg.SwarmTab,

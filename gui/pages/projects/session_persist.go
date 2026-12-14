@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/widgets"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
@@ -311,7 +310,7 @@ func repoKnowsWorktreePathLocked(repo *RepoEntry, cleanCwd string) bool {
 func (pg *Page) activateSession(
 	s *shell.Shell,
 	repo *RepoEntry,
-	tabID workspace.TabID,
+	sessionKey string,
 	sid string,
 	cwd string,
 	fallbackRuntime string,
@@ -351,12 +350,10 @@ func (pg *Page) activateSession(
 	pg.saveActiveSessionUILocked(curDraft)
 	pg.ActiveRepoID = repo.ID
 	pg.SessionMenuOpenID = ""
-	if tabID != 0 {
-		repo.Layout.Activate(tabID)
-	} else if sid != "" {
-		if foundTabID, ok := repo.Layout.FindChatBySessionID(sid); ok {
-			repo.Layout.Activate(foundTabID)
-		}
+	if sid != "" {
+		repo.Layout.Activate(sid)
+	} else if sessionKey != "" {
+		repo.Layout.Activate(sessionKey)
 	}
 	if sessCwd := strings.TrimSpace(cwd); sessCwd != "" {
 		cleanCwd := filepath.Clean(sessCwd)
@@ -493,9 +490,7 @@ func (pg *Page) switchActiveSessionWithDraft(s *shell.Shell, repo *RepoEntry, si
 	if repo != nil {
 		pg.ActiveRepoID = repo.ID
 		if sid != "" {
-			if tabID, ok := repo.Layout.FindChatBySessionID(sid); ok {
-				repo.Layout.Activate(tabID)
-			}
+			repo.Layout.Activate(sid)
 		}
 	}
 	targetKey := pg.sessionKeyForRepoSessionLocked(repo, sid)

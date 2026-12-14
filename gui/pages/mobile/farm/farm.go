@@ -105,7 +105,7 @@ func (sc *Screen) Render(s *shell.Shell) {
 						})
 					})
 				})
-		})
+		}).TrackScroll(s.ScrollState("mobile:farm:shop"))
 	})
 }
 

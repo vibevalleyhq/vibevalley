@@ -23,9 +23,11 @@ const sheetWideMin float32 = 760
 // IssueSheetProps configures the responsive Issue page layout.
 // Heading and Main fill the centred reading column, Side fills the inspector.
 type IssueSheetProps struct {
-	Heading func()
-	Main    func()
-	Side    func()
+	Heading    func()
+	Main       func()
+	Side       func()
+	MainScroll *myui.ScrollState
+	SideScroll *myui.ScrollState
 	// DesktopOpen shows the inspector beside the column when the sheet is wide.
 	DesktopOpen bool
 	// DrawerOpen shows the inspector as an overlay drawer when the sheet is narrow.
@@ -51,7 +53,7 @@ func IssueSheet(p design.Palette, props IssueSheetProps) {
 		myui.Watch(wideMemo.Get, func(wide, _ bool) { props.OnWideChange(wide) })
 	}
 	root.Children(func() {
-		design.ScrollContainer(p, func() {
+		mainSV := design.ScrollContainer(p, func() {
 			myui.Column().Label("issue-scroll").Style(
 				style.Width(style.Percent(100)), style.MaxWidth(760), style.AlignSelf(style.Center), style.MinWidth(0),
 				style.Dynamic(func() style.Attr {
@@ -71,15 +73,21 @@ func IssueSheet(p design.Palette, props IssueSheetProps) {
 				})
 			})
 		})
+		if props.MainScroll != nil {
+			mainSV.TrackScroll(props.MainScroll)
+		}
 		myui.Show(wideMemo, func() {
 			if props.DesktopOpen {
 				myui.Column().
 					Label("issue-inspector").
 					Style(style.Width(304), style.NoShrink(true), style.MinHeight(0), style.Background(p.Side), style.BorderWidth(0, 0, 0, 1), style.BorderColor(p.Line)).
 					Children(func() {
-						design.ScrollContainer(p, func() {
+						sideSV := design.ScrollContainer(p, func() {
 							myui.Column().Style(style.Width(style.Percent(100)), sheetPadNarrow).Children(sheetSide(props))
 						})
+						if props.SideScroll != nil {
+							sideSV.TrackScroll(props.SideScroll)
+						}
 					})
 			}
 		}, func() {
@@ -128,9 +136,12 @@ func sheetDrawer(p design.Palette, props IssueSheetProps) {
 					}
 				})
 			})
-			design.ScrollContainer(p, func() {
+			drawerSV := design.ScrollContainer(p, func() {
 				myui.Column().Style(style.Width(style.Percent(100)), style.Padding(12, 16, 40, 16)).Children(sheetSide(props))
 			})
+			if props.SideScroll != nil {
+				drawerSV.TrackScroll(props.SideScroll)
+			}
 		})
 }
 

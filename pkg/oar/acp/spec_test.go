@@ -1,12 +1,14 @@
 package acp
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"vibevalley.dev/vibevalley/pkg/oar/core"
 )
@@ -36,7 +38,7 @@ func TestAcpAgentSpecFromCommandLineAndBuiltins(t *testing.T) {
 	for i, b := range builtins {
 		ids[i] = b.ID
 	}
-	wantIDs := []string{"antigravity", "grok", "kimi", "codebuddy", "opencode"}
+	wantIDs := []string{"antigravity", "dsh", "grok", "kimi", "codebuddy", "opencode"}
 	if !slices.Equal(ids, wantIDs) {
 		t.Fatalf("builtin ids mismatch: got %q, want %q", ids, wantIDs)
 	}
@@ -44,8 +46,11 @@ func TestAcpAgentSpecFromCommandLineAndBuiltins(t *testing.T) {
 	if FlavorOf("antigravity") != FlavorAntigravity || FlavorOf("acp:antigravity") != FlavorAntigravity {
 		t.Fatalf("expected FlavorAntigravity")
 	}
-	if FlavorOf("opencode") != FlavorGeneric {
+	if FlavorOf("opencode") != FlavorGeneric || FlavorOf("dsh") != FlavorGeneric {
 		t.Fatalf("expected FlavorGeneric")
+	}
+	if !IsDSHRuntime("dsh") || !IsDSHRuntime("acp:dsh") || !IsDSHRuntime("deepseek-harness") || IsDSHRuntime("opencode") {
+		t.Fatalf("unexpected IsDSHRuntime classification")
 	}
 }
 
@@ -151,5 +156,208 @@ func TestAcpSessionNewFromOpencodeFixtureListsModels(t *testing.T) {
 	}
 	if defEffort == nil || *defEffort != "default" {
 		t.Fatalf("unexpected default effort: %v", defEffort)
+	}
+}
+
+func TestDeepSeekHarnessAcpModelsPermissionsAndResume(t *testing.T) {
+	requirePython3(t)
+	dir := t.TempDir()
+	fakeDSH := filepath.Join(dir, "fake-dsh")
+	script := `#!/usr/bin/env python3
+import json, os, sys
+
+if sys.argv[1:] != ["--profile", "acp"]:
+    sys.stderr.write(f"unexpected args: {sys.argv[1:]}\n")
+    sys.exit(2)
+
+FLASH = '["deepseek-official","deepseek-v4-flash"]'
+PRO = '["deepseek-official","deepseek-v4-pro"]'
+cur_model = FLASH
+cur_effort = "medium"
+
+def config_options(model, effort):
+    opts = [{
+        "id": "model",
+        "name": "Model",
+        "category": "model",
+        "type": "select",
+        "currentValue": model,
+        "options": [{
+            "group": "deepseek-official",
+            "name": "DeepSeek",
+            "options": [
+                {"value": FLASH, "name": "deepseek-v4-flash"},
+                {"value": PRO, "name": "deepseek-v4-pro"},
+            ],
+        }],
+    }]
+    if model == PRO:
+        opts.append({
+            "id": "reasoning_effort",
+            "name": "Reasoning Effort",
+            "category": "thought_level",
+            "type": "select",
+            "currentValue": effort,
+            "options": [
+                {"value": "low", "name": "Low"},
+                {"value": "medium", "name": "Medium"},
+                {"value": "high", "name": "High"},
+            ],
+        })
+    return opts
+
+pending_perm_id = None
+pending_prompt_id = None
+
+for raw in sys.stdin:
+    line = raw.strip()
+    if not line:
+        continue
+    msg = json.loads(line)
+    if "method" not in msg and msg.get("id") == pending_perm_id:
+        opt = msg.get("result", {}).get("outcome", {}).get("optionId", "")
+        mode = os.environ.get("DSH_PERMISSION_MODE", "")
+        sys.stdout.write(json.dumps({
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+                "sessionId": "dsh-sess-1",
+                "update": {
+                    "sessionUpdate": "agent_message_chunk",
+                    "content": {"type": "text", "text": f"dsh:{mode}:{opt}"},
+                },
+            },
+        }) + "\n")
+        sys.stdout.write(json.dumps({
+            "jsonrpc": "2.0",
+            "id": pending_prompt_id,
+            "result": {"stopReason": "end_turn"},
+        }) + "\n")
+        sys.stdout.flush()
+        continue
+
+    method = msg.get("method")
+    mid = msg.get("id")
+    params = msg.get("params") or {}
+    if method == "initialize":
+        sys.stdout.write(json.dumps({
+            "jsonrpc": "2.0",
+            "id": mid,
+            "result": {
+                "protocolVersion": 1,
+                "agentInfo": {"name": "deepseek-harness-acp", "version": "0.2.0"},
+                "agentCapabilities": {
+                    "mcpCapabilities": {"http": True},
+                    "promptCapabilities": {"image": False, "audio": False, "embeddedContext": False},
+                    "sessionCapabilities": {"close": {}, "list": {}, "resume": {}},
+                },
+                "authMethods": [],
+            },
+        }) + "\n")
+    elif method == "session/new":
+        sys.stdout.write(json.dumps({
+            "jsonrpc": "2.0",
+            "id": mid,
+            "result": {
+                "sessionId": "dsh-sess-1",
+                "configOptions": config_options(cur_model, cur_effort),
+            },
+        }) + "\n")
+    elif method == "session/resume":
+        sys.stdout.write(json.dumps({
+            "jsonrpc": "2.0",
+            "id": mid,
+            "result": {
+                "configOptions": config_options(cur_model, cur_effort),
+            },
+        }) + "\n")
+    elif method == "session/set_config_option":
+        cid = params.get("configId")
+        val = params.get("value")
+        if cid == "model":
+            cur_model = val
+        elif cid == "reasoning_effort":
+            cur_effort = val
+        sys.stdout.write(json.dumps({
+            "jsonrpc": "2.0",
+            "id": mid,
+            "result": {"configOptions": config_options(cur_model, cur_effort)},
+        }) + "\n")
+    elif method == "session/prompt":
+        pending_prompt_id = mid
+        pending_perm_id = 9001
+        sys.stdout.write(json.dumps({
+            "jsonrpc": "2.0",
+            "id": pending_perm_id,
+            "method": "session/request_permission",
+            "params": {
+                "sessionId": params.get("sessionId"),
+                "toolCall": {"toolCallId": "tc-1", "title": "bash: ls", "kind": "execute"},
+                "options": [
+                    {"optionId": "allow-once", "name": "Allow once", "kind": "allow_once"},
+                    {"optionId": "reject-once", "name": "Reject", "kind": "reject_once"},
+                ],
+            },
+        }) + "\n")
+    sys.stdout.flush()
+`
+	if err := os.WriteFile(fakeDSH, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	rt := NewAcpRuntime(NewAcpAgentSpec("dsh", "DeepSeek Harness", fakeDSH, "--profile", "acp"))
+	models, err := rt.ListModels(context.Background())
+	if err != nil {
+		t.Fatalf("ListModels failed: %v", err)
+	}
+	if len(models) != 2 || models[0].DisplayName != "deepseek-v4-flash" || !models[0].IsDefault {
+		t.Fatalf("unexpected models: %+v", models)
+	}
+	if !slices.Equal(models[1].EffortLevels, []string{"low", "medium", "high"}) {
+		t.Fatalf("expected probed reasoning_effort levels on pro model, got %+v", models[1])
+	}
+
+	reqTimeout := 5 * time.Second
+	sess, err := rt.Open(context.Background(), core.SessionOptions{
+		Cwd:            dir,
+		BinPath:        fakeDSH,
+		PermissionMode: core.PermissionPlan,
+		RequestTimeout: &reqTimeout,
+	})
+	if err != nil {
+		t.Fatalf("Open in PermissionPlan failed: %v", err)
+	}
+	defer sess.Dispose(context.Background())
+
+	evCh := sess.Events()
+	if err := sess.Prompt(context.Background(), []core.ContentBlock{core.TextBlock("inspect")}); err != nil {
+		t.Fatalf("Prompt failed: %v", err)
+	}
+	permEv := waitEvent(t, evCh, 5*time.Second, func(e core.Event) bool {
+		return e.Kind.Type == core.EventPermissionRequested
+	})
+	if err := sess.RespondPermission(context.Background(), permEv.Kind.RequestID, core.AllowOnce()); err != nil {
+		t.Fatalf("RespondPermission failed: %v", err)
+	}
+
+	var gotText string
+	for {
+		ev := waitEvent(t, evCh, 5*time.Second, func(e core.Event) bool {
+			return e.Kind.Type == core.EventTextDelta || e.Kind.Type == core.EventTurnFinished
+		})
+		if ev.Kind.Type == core.EventTextDelta {
+			gotText += ev.Kind.Text
+		}
+		if ev.Kind.Type == core.EventTurnFinished {
+			break
+		}
+	}
+	if gotText != "dsh:read-only:allow-once" {
+		t.Fatalf("expected DSH_PERMISSION_MODE=read-only and allow-once, got %q", gotText)
+	}
+
+	bypass := core.PermissionBypass
+	if err := sess.SetConfig(context.Background(), nil, nil, &bypass); err == nil {
+		t.Fatalf("expected SetConfig permission mode change on dsh to report UnsupportedError for launch recycle")
 	}
 }

@@ -26,7 +26,7 @@ func (pg *Page) RenderEmojiPicker(s *shell.Shell, p design.Palette) {
 					if ex.emojiPickerSig != nil {
 						ex.emojiPickerSig.Set(false)
 					}
-					s.Bump()
+					pg.bump(s)
 				})
 			})
 			inp := myui.TextInput(ex.emojiSearchQuery)
@@ -85,7 +85,7 @@ func (pg *Page) RenderEmojiPicker(s *shell.Shell, p design.Palette) {
 									_ = pg.ToggleMessageReaction(s, targetMsgID, emoji, true)
 								} else if pg.ChannelDraft != nil {
 									pg.ChannelDraft.Set(pg.ChannelDraft.Get() + emoji)
-									s.Bump()
+									pg.bump(s)
 								}
 							}).
 							Children(func() {
@@ -331,7 +331,7 @@ func (pg *Page) RenderChannelPanels(
 				})
 			})
 
-			myui.Column().Style(style.Grow(1), style.Padding(12), style.Gap(10), style.Overflow(style.Scroll)).Children(func() {
+			myui.Column().TrackScroll(s.ScrollState("channels:panel:"+string(kind)+":"+activeID)).Style(style.Grow(1), style.Padding(12), style.Gap(10), style.Overflow(style.Scroll)).Children(func() {
 				switch kind {
 				case ChannelPanelThread:
 					if threadRoot != nil {
@@ -423,7 +423,7 @@ func (pg *Page) RenderChannelPanels(
 									ex.activeMsgID = cur.Id
 									ex.editMsgDraft.Set(cur.Text)
 									pg.extraMu.Unlock()
-									s.Bump()
+									pg.bump(s)
 								}).
 								Children(func() {
 									design.Text(cur.Name, design.RoleMuted, p, style.TextColor(p.Ink))

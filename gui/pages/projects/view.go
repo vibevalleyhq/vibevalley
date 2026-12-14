@@ -188,8 +188,8 @@ func renderProjectsTopBar(
 	if activeRepo != nil {
 		pg.mu.Lock()
 		sessionTitle = activeRepo.Name
-		if sess := activeRepo.Layout.ActiveSessionPtr(); sess != nil && sess.Chat.Kind.Title != nil && *sess.Chat.Kind.Title != "" {
-			sessionTitle = *sess.Chat.Kind.Title
+		if sess := activeRepo.Layout.ActiveSessionPtr(); sess != nil && sess.Title != nil && *sess.Title != "" {
+			sessionTitle = *sess.Title
 		}
 		pg.mu.Unlock()
 	}
@@ -330,10 +330,12 @@ func renderProjectsEmptyState(p design.Palette, s *shell.Shell, pg *Page) {
 				pg.MountPathInput.Set(path)
 			}
 			pg.mu.Lock()
-			pg.MountFormOpen = true
 			pg.SidebarVisible = true
 			pg.MountError = ""
 			pg.mu.Unlock()
+			if pg.MountOpenSig != nil {
+				pg.MountOpenSig.Set(true)
+			}
 			pg.bumpDomains(s, DomainNav)
 		})
 	})

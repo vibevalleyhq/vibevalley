@@ -24,6 +24,7 @@ const (
 
 // Render keeps the toolbar and keyboard guide outside the scrolling queue.
 func (pg *Page) Render(s *shell.Shell) {
+	pg.ensureSignals()
 	p := s.Env.Palette
 	page := myui.Column().
 		Label("inbox-view").
@@ -64,6 +65,8 @@ func (pg *Page) Render(s *shell.Shell) {
 	})
 	queue := myui.NewMemo(func() *inboxQueue {
 		s.TrackSlices(protocol.SliceMaskInbox)
+		shell.TrackLocal(pg.localRev)
+		_ = pg.Filter.Get()
 		return pg.queue(s)
 	})
 	page.Children(func() {
@@ -115,11 +118,8 @@ func (pg *Page) renderToolbar(s *shell.Shell, p design.Palette, q *inboxQueue, l
 			{ID: "unread", Label: locales.InboxUnread(), TestLabel: "Unread", Count: q.unread},
 			{ID: "mentions", Label: locales.InboxMentions(), TestLabel: "Mentions", Count: q.mentions},
 		}, q.filter, func(next string) {
-			pg.mu.Lock()
-			pg.Filter = next
-			pg.mu.Unlock()
+			pg.Filter.Set(next)
 			s.ScrollState("inbox:main").ScrollTo(0, 0)
-			s.Bump()
 		}, p)
 	}
 
@@ -150,7 +150,7 @@ func (pg *Page) renderToolbar(s *shell.Shell, p design.Palette, q *inboxQueue, l
 			} else {
 				call = design.ActionButtonWithIcon("call", locales.InboxStartCall(), design.ButtonSecondary, p)
 			}
-			call.Label("Start Call").OnClick(func() { s.Voice.StartCall("voice-inbox"); s.Bump() })
+			call.Label("Start Call").OnClick(func() { s.Voice.StartCall("voice-inbox"); pg.bumpLocalAndBadge(s) })
 		}
 	}).Style(style.Height(56))
 	if layout == stacked {
@@ -322,15 +322,15 @@ func (pg *Page) renderVoiceCallStatusBar(s *shell.Shell, p design.Palette, inbox
 					}
 					design.ActionButton(muteDisplay, design.ButtonSecondary, p).Label(muteTestLabel).OnClick(func() {
 						s.Voice.SetMuted(!voiceSnap.Muted)
-						s.Bump()
+						pg.bumpLocalAndBadge(s)
 					})
 					design.ActionButton(locales.InboxEndCall(), design.ButtonDanger, p).Label("End Call").OnClick(func() {
 						s.Voice.StopCall()
-						s.Bump()
+						pg.bumpLocalAndBadge(s)
 					})
 				} else {
 					design.ActionButtonWithIcon("call", locales.InboxStartCall(), design.ButtonPrimary, p).
-						Label("Start Call").OnClick(func() { s.Voice.StartCall("voice-inbox"); s.Bump() })
+						Label("Start Call").OnClick(func() { s.Voice.StartCall("voice-inbox"); pg.bumpLocalAndBadge(s) })
 				}
 			})
 		})
