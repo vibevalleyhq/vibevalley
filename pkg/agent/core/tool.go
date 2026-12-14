@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 	"strings"
 
 	"vibevalley.dev/vibevalley/pkg/agent/ai"
@@ -160,6 +162,43 @@ func (c *ToolContext) EmitUpdate(text string) {
 	if c != nil && c.OnUpdate != nil {
 		c.OnUpdate(ToolUpdate{Text: text})
 	}
+}
+
+// MergeContext returns a child context cancelled when either ctx or c is cancelled.
+func (c *ToolContext) MergeContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if c == nil || c.Cancel.Context() == nil || c.Cancel.Context().Done() == nil {
+		return context.WithCancel(ctx)
+	}
+	out, cancel := context.WithCancel(ctx)
+	if c.IsCancelled() {
+		cancel()
+		return out, cancel
+	}
+	stop := context.AfterFunc(c.Cancel.Context(), cancel)
+	return out, func() {
+		stop()
+		cancel()
+	}
+}
+
+// MergeEnv overlays overrides onto base KEY=VALUE environment entries in sorted key order.
+func MergeEnv(base []string, overrides map[string]string) []string {
+	out := make([]string, 0, len(base)+len(overrides))
+	for _, kv := range base {
+		if k, _, ok := strings.Cut(kv, "="); ok {
+			if _, replaced := overrides[k]; replaced {
+				continue
+			}
+		}
+		out = append(out, kv)
+	}
+	for _, k := range slices.Sorted(maps.Keys(overrides)) {
+		out = append(out, k+"="+overrides[k])
+	}
+	return out
 }
 
 // ToolOutput is the untyped text result returned to the model.

@@ -440,7 +440,7 @@ func (m *mcpTool) ReplaySafe() bool {
 }
 
 func (m *mcpTool) Execute(ctx context.Context, args json.RawMessage, tctx *core.ToolContext) core.ToolOutput {
-	runCtx, stopCancel := mergeToolContext(ctx, tctx)
+	runCtx, stopCancel := tctx.MergeContext(ctx)
 	defer stopCancel()
 
 	if runCtx.Err() != nil {
@@ -479,24 +479,4 @@ func normalizeMcpArguments(args json.RawMessage) json.RawMessage {
 		return json.RawMessage("{}")
 	}
 	return json.RawMessage(trimmed)
-}
-
-func mergeToolContext(ctx context.Context, tctx *core.ToolContext) (context.Context, context.CancelFunc) {
-	base := ctx
-	if base == nil {
-		base = context.Background()
-	}
-	if tctx == nil || tctx.Cancel.Context() == nil || tctx.Cancel.Context().Done() == nil {
-		return context.WithCancel(base)
-	}
-	out, cancel := context.WithCancel(base)
-	if tctx.IsCancelled() {
-		cancel()
-		return out, cancel
-	}
-	stop := context.AfterFunc(tctx.Cancel.Context(), cancel)
-	return out, func() {
-		stop()
-		cancel()
-	}
 }

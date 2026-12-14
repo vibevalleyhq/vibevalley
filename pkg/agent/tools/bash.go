@@ -7,11 +7,11 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"vibevalley.dev/vibevalley/pkg/agent/core"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
@@ -85,7 +85,7 @@ func (b *Bash) ExecuteTyped(ctx context.Context, args BashArgs, tctx *ToolContex
 		cmd.Dir = b.Workspace.Cwd
 	}
 	if len(b.Workspace.Env) > 0 {
-		cmd.Env = mergeWorkspaceEnv(os.Environ(), b.Workspace.Env)
+		cmd.Env = core.MergeEnv(os.Environ(), b.Workspace.Env)
 	}
 	cmd.Stdin = nil
 	cmd.Stdout = pipeW
@@ -189,28 +189,6 @@ func (b *Bash) ExecuteTyped(ctx context.Context, args BashArgs, tctx *ToolContex
 	}
 
 	return TypedToolOutput[BashDetails]{}, WrapToolError(ToolErrIO, "wait bash command", waitErr)
-}
-
-func mergeWorkspaceEnv(base []string, overrides map[string]string) []string {
-	out := make([]string, 0, len(base)+len(overrides))
-	for _, kv := range base {
-		k, _, ok := strings.Cut(kv, "=")
-		if ok {
-			if _, replaced := overrides[k]; replaced {
-				continue
-			}
-		}
-		out = append(out, kv)
-	}
-	keys := make([]string, 0, len(overrides))
-	for k := range overrides {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	for _, k := range keys {
-		out = append(out, k+"="+overrides[k])
-	}
-	return out
 }
 
 func readBashStream(r io.Reader, tctx *ToolContext) string {

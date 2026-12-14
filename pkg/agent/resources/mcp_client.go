@@ -11,13 +11,13 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"vibevalley.dev/vibevalley/pkg/agent/ai"
+	"vibevalley.dev/vibevalley/pkg/agent/core"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
@@ -257,7 +257,7 @@ func startStdioTransport(cfg McpServerConfig) (*stdioTransport, error) {
 		cmd.Dir = cfg.Cwd
 	}
 	if len(cfg.Env) > 0 {
-		cmd.Env = mergeEnvMap(os.Environ(), cfg.Env)
+		cmd.Env = core.MergeEnv(os.Environ(), cfg.Env)
 	}
 	cmd.Stderr = nil
 
@@ -654,28 +654,6 @@ func contextToMcpError(err error) error {
 		return &McpError{Kind: McpErrTimedOut, Message: "timed out", Cause: err}
 	}
 	return &McpError{Kind: McpErrCancelled, Message: "aborted by the user", Cause: err}
-}
-
-func mergeEnvMap(base []string, overrides map[string]string) []string {
-	out := make([]string, 0, len(base)+len(overrides))
-	for _, kv := range base {
-		k, _, ok := strings.Cut(kv, "=")
-		if ok {
-			if _, replaced := overrides[k]; replaced {
-				continue
-			}
-		}
-		out = append(out, kv)
-	}
-	keys := make([]string, 0, len(overrides))
-	for k := range overrides {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	for _, k := range keys {
-		out = append(out, k+"="+overrides[k])
-	}
-	return out
 }
 
 func isValidHeaderName(name string) bool {
