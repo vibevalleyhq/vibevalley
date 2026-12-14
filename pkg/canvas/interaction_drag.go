@@ -481,18 +481,5 @@ func LiveAnchorPoint(ep ArrowEndpoint, lookup map[ElementID]Rect2) (Point2, bool
 	return AnchorPoint(r, side), true
 }
 
-func containsElementID(list []ElementID, id ElementID) bool {
-	return slices.Contains(list, id)
-}
-
-func elementIDSliceEqual(a, b []ElementID) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
+func containsElementID(list []ElementID, id ElementID) bool { return slices.Contains(list, id) }
+func elementIDSliceEqual(a, b []ElementID) bool             { return slices.Equal(a, b) }
