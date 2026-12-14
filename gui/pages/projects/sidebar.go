@@ -342,11 +342,8 @@ func (pg *Page) refreshRepos(s *shell.Shell) {
 		pg.fetchRepoListRPC(s)
 		pg.mu.Lock()
 		activeRepo := pg.activeRepoLocked()
-		needDisk := activeRepo != nil && (activeRepo.Path != "" || activeRepo.ActiveWorktree != "") && pg.rightHubNeedsDiskLocked()
 		pg.mu.Unlock()
-		if needDisk {
-			pg.scheduleRepoDiskRefresh(s, activeRepo)
-		}
+		pg.scheduleRepoDiskRefresh(s, activeRepo)
 		pg.wakeDomainsFromBackground(s, DomainNav|DomainRightHub)
 	})
 }

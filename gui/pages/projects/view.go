@@ -53,15 +53,9 @@ func (pg *Page) Render(s *shell.Shell) {
 		pg.mu.Lock()
 		pendingDiff := pg.syncReposFromBridgeLocked(s)
 		activeRepo := pg.activeRepoLocked()
-		needActiveHydrate := activeRepo != nil &&
-			(activeRepo.Path != "" || activeRepo.ActiveWorktree != "") &&
-			pg.rightHubNeedsDiskLocked() &&
-			!activeRepo.GitLoaded && !activeRepo.DiskLoading
 		pg.mu.Unlock()
 		pg.applyPendingDiffLoad(pendingDiff)
-		if needActiveHydrate {
-			pg.scheduleRepoDiskRefresh(s, activeRepo)
-		}
+		pg.focusWorkspaceRepo(s, activeRepo)
 		return activeRepo
 	}
 
@@ -239,11 +233,8 @@ func renderProjectsTopBar(
 						} else {
 							pg.RightPaneOpen = !pg.RightPaneOpen
 						}
-						needRefresh := pg.rightHubNeedsDiskLocked() && (activeRepo.Path != "" || activeRepo.ActiveWorktree != "") && !activeRepo.GitLoaded
 						pg.mu.Unlock()
-						if needRefresh {
-							pg.scheduleRepoDiskRefresh(s, activeRepo)
-						}
+						pg.focusWorkspaceRepo(s, activeRepo)
 						pg.bumpDomains(s, DomainRightHub)
 					})
 			}

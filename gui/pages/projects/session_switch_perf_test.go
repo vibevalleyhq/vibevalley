@@ -161,8 +161,7 @@ func TestProjectsSessionSwitchNoRedundantRebuildOrGitStorm(t *testing.T) {
 	pg.mu.Lock()
 	composerRefAfter := pg.ux.ComposerInputRef
 	rightOpen := pg.RightPaneOpen
-	diskLoading := repo.DiskLoading
-	diskDirty := repo.DiskDirty
+	gitLoaded := repo.GitLoaded
 	pg.mu.Unlock()
 
 	if rightOpen {
@@ -171,8 +170,8 @@ func TestProjectsSessionSwitchNoRedundantRebuildOrGitStorm(t *testing.T) {
 	if !composerRefAfter.Valid() || composerRefAfter != composerRefBefore {
 		t.Fatalf("expected renderMainStage / ChatComposer to stay mounted across RightPaneOpen toggle (before=%v after=%v)", composerRefBefore, composerRefAfter)
 	}
-	if diskLoading || diskDirty {
-		t.Fatalf("expected switching sessions in same worktree not to schedule git disk refresh")
+	if !gitLoaded || pg.FocusedRepoDir() == "" {
+		t.Fatalf("expected switching sessions in same worktree to keep shared repo snapshot loaded (gitLoaded=%v focused=%q)", gitLoaded, pg.FocusedRepoDir())
 	}
 
 	// 2. Delta fetch returning 0 new events must trigger 0 rev bumps.

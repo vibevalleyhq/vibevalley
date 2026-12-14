@@ -2,7 +2,6 @@ package projects
 
 import (
 	"context"
-	"strings"
 	"time"
 
 	"vibevalley.dev/vibevalley/gui/host/platform"
@@ -119,43 +118,16 @@ func (pg *Page) scheduleRepoDiskRefresh(s *shell.Shell, repo *RepoEntry) {
 		return
 	}
 	pg.mu.Lock()
-	hasDir := strings.TrimSpace(repo.ActiveWorktree) != "" || strings.TrimSpace(repo.Path) != ""
-	if !hasDir {
+	targetDir := repoTargetDirLocked(repo)
+	if targetDir == "" {
 		repo.GitLoaded = true
 		repo.TreeLoaded = true
 		pg.mu.Unlock()
 		return
 	}
+	svc := pg.ensureRepoServiceLocked(s)
 	pg.mu.Unlock()
-	if !platform.IsAppRunning() {
-		pg.refreshRepoDiskState(repo)
-		return
-	}
-	pg.mu.Lock()
-	if repo.DiskLoading {
-		repo.DiskDirty = true
-		pg.mu.Unlock()
-		return
-	}
-	repo.DiskLoading = true
-	repo.DiskDirty = false
-	tg := pg.ensureTasksLocked()
-	pg.mu.Unlock()
-
-	tg.Go("projects-disk-"+repo.ID, func(_ context.Context) {
-		for {
-			pg.refreshRepoDiskState(repo)
-			pg.mu.Lock()
-			if !repo.DiskDirty {
-				repo.DiskLoading = false
-				pg.mu.Unlock()
-				break
-			}
-			repo.DiskDirty = false
-			pg.mu.Unlock()
-		}
-		pg.wakeDomainsFromBackground(s, DomainRightHub)
-	})
+	svc.Invalidate(targetDir)
 }
 
 // notifySessionEventsSettled triggers a Git/diff refresh only when file mutations have
@@ -188,15 +160,9 @@ func (pg *Page) notifySessionEventsSettled(s *shell.Shell, sessionID string, eve
 		pg.mu.Unlock()
 		return
 	}
-	needsDisk := pg.rightHubNeedsDiskLocked()
 	if ended {
 		if maxCompletedMutationSeq > repo.LastSettledEditSeq {
 			repo.LastSettledEditSeq = maxCompletedMutationSeq
-		}
-		if !needsDisk {
-			repo.GitLoaded = false
-			pg.mu.Unlock()
-			return
 		}
 		pg.mu.Unlock()
 		pg.scheduleRepoDiskRefresh(s, repo)
@@ -207,11 +173,6 @@ func (pg *Page) notifySessionEventsSettled(s *shell.Shell, sessionID string, eve
 		return
 	}
 	repo.LastSettledEditSeq = maxCompletedMutationSeq
-	if !needsDisk {
-		repo.GitLoaded = false
-		pg.mu.Unlock()
-		return
-	}
 	expectedSeq := maxCompletedMutationSeq
 	tg := pg.ensureTasksLocked()
 	pg.mu.Unlock()

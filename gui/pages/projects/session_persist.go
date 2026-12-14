@@ -404,20 +404,22 @@ func (pg *Page) activateSession(
 		}
 	}
 	tg = pg.ensureTasksLocked()
-	needsDisk := pg.rightHubNeedsDiskLocked() && (repo.Path != "" || repo.ActiveWorktree != "")
-	if (wtChanged || forceDiskRefresh) && !needsDisk {
-		repo.GitLoaded = false
-	}
+	hasRepoDir := repoTargetDirLocked(repo) != ""
 	pg.mu.Unlock()
 
 	pg.notifySelectSession(sid)
 	pg.applyRestoredSessionSignals(nextDraft, nextFile)
 	pg.hydrateRestoredSessionFilesAsync(s, repo)
 	pg.schedulePersistProjectsState(s)
-	if (wtChanged || forceDiskRefresh) && needsDisk {
-		pg.scheduleRepoDiskRefresh(s, repo)
+	if hasRepoDir {
+		pg.focusWorkspaceRepo(s, repo)
+		if forceDiskRefresh && !wtChanged {
+			pg.scheduleRepoDiskRefresh(s, repo)
+		}
+	} else {
+		pg.focusWorkspaceRepo(s, nil)
 	}
-	if verifyWorktree != "" && platform.IsAppRunning() && needsDisk {
+	if verifyWorktree != "" && platform.IsAppRunning() && hasRepoDir {
 		targetRepo := repo
 		targetCwd := verifyWorktree
 		tg.Go("projects-verify-worktree-"+repo.ID, func(_ context.Context) {
@@ -426,7 +428,6 @@ func (pg *Page) activateSession(
 			}
 			pg.mu.Lock()
 			changed := filepath.Clean(targetRepo.ActiveWorktree) != targetCwd
-			stillNeedsDisk := pg.rightHubNeedsDiskLocked()
 			if changed {
 				targetRepo.ActiveWorktree = targetCwd
 				if pg.ActiveRepoID == targetRepo.ID {
@@ -436,13 +437,10 @@ func (pg *Page) activateSession(
 					pg.DiffNewText = ""
 					clear(pg.ExpandedTreeDirs)
 				}
-				if !stillNeedsDisk {
-					targetRepo.GitLoaded = false
-				}
 			}
 			pg.mu.Unlock()
-			if changed && stillNeedsDisk {
-				pg.scheduleRepoDiskRefresh(s, targetRepo)
+			if changed {
+				pg.focusWorkspaceRepo(s, targetRepo)
 			}
 		})
 	}

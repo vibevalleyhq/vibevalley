@@ -189,7 +189,13 @@ func (st *Page) scheduleNotesBootstrap(s *shell.Shell) {
 }
 
 func (st *Page) refreshNoteTreeFromServer(s *shell.Shell, subRouteID string) (noteEntry, bool) {
-	notes, err := shell.CallRPC[[]protocol.Note](context.Background(), s, protocol.EndpointNoteList, protocol.NoteListRequest{})
+	var notes []protocol.Note
+	var err error
+	if s != nil && s.Store != nil && s.Store.Catalog != nil {
+		notes, err = s.Store.Catalog.RefreshNotes(context.Background())
+	} else {
+		notes, err = shell.CallRPC[[]protocol.Note](context.Background(), s, protocol.EndpointNoteList, protocol.NoteListRequest{})
+	}
 	if err != nil {
 		return noteEntry{}, false
 	}

@@ -201,9 +201,16 @@ func ensureAgentsLoaded(s *shell.Shell, st *Page, force bool) {
 }
 
 func fetchAgentsSync(s *shell.Shell, st *Page) {
-	loadedAgents, _ := shell.CallRPC[[]protocol.Agent](context.Background(), s, protocol.EndpointAgentList, nil)
+	var loadedAgents []protocol.Agent
+	var loadedRuntimes []protocol.RuntimeInfo
+	if s != nil && s.Store != nil && s.Store.Catalog != nil {
+		loadedAgents, _ = s.Store.Catalog.LoadAgents(context.Background())
+		loadedRuntimes, _ = s.Store.Catalog.LoadRuntimes(context.Background())
+	} else {
+		loadedAgents, _ = shell.CallRPC[[]protocol.Agent](context.Background(), s, protocol.EndpointAgentList, nil)
+		loadedRuntimes, _ = shell.CallRPC[[]protocol.RuntimeInfo](context.Background(), s, protocol.EndpointRuntimeList, nil)
+	}
 	loadedTemplates, _ := shell.CallRPC[[]protocol.AgentTemplate](context.Background(), s, protocol.EndpointAgentTemplateList, nil)
-	loadedRuntimes, _ := shell.CallRPC[[]protocol.RuntimeInfo](context.Background(), s, protocol.EndpointRuntimeList, nil)
 
 	if len(loadedRuntimes) == 0 {
 		loadedRuntimes = state.DefaultLocalRuntimes()

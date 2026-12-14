@@ -11,6 +11,7 @@ import (
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -418,7 +419,13 @@ func (pg *Page) LoadBoardRepos(s *shell.Shell) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	repos, err := shell.CallRPC[[]protocol.RepoSummary](context.Background(), s, protocol.EndpointRepoList, struct{}{})
+	var repos []protocol.RepoSummary
+	var err error
+	if s.Store != nil && s.Store.Catalog != nil {
+		repos, err = s.Store.Catalog.LoadRepos(context.Background())
+	} else {
+		repos, err = shell.CallRPC[[]protocol.RepoSummary](context.Background(), s, protocol.EndpointRepoList, struct{}{})
+	}
 	if err != nil {
 		return
 	}
@@ -438,6 +445,9 @@ func (pg *Page) CreateBoardRepo(s *shell.Shell, name string) error {
 	}
 	_, err := s.Bridge.Call(context.Background(), protocol.EndpointRepoCreate.Op(), protocol.NewRepo{Name: strings.TrimSpace(name)})
 	if err == nil {
+		if s.Store != nil && s.Store.Catalog != nil {
+			s.Store.Catalog.Invalidate(state.CatalogRepos)
+		}
 		pg.LoadBoardRepos(s)
 	}
 	return err

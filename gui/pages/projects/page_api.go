@@ -27,6 +27,9 @@ func (pg *Page) Close() {
 	pg.mu.Lock()
 	streamTG := pg.StreamTasks
 	pg.StreamTasks = nil
+	repoSvc := pg.repoSvc
+	pg.repoSvc = nil
+	pg.repoSvcShell = nil
 	var ownedStore io.Closer
 	if pg.persistOwned {
 		if c, ok := pg.persistStore.(io.Closer); ok {
@@ -46,6 +49,9 @@ func (pg *Page) Close() {
 		delete(pg.PTYs, id)
 	}
 	pg.mu.Unlock()
+	if repoSvc != nil {
+		repoSvc.Close()
+	}
 	if streamTG != nil {
 		_ = streamTG.Shutdown(time.Second)
 	}
