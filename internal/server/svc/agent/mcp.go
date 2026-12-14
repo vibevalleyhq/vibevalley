@@ -29,23 +29,6 @@ func defaultServerMCPPort() uint16 {
 	}
 }
 
-func mcpHostLabel(h protocol.McpHostId) string {
-	switch h {
-	case protocol.McpHostIdAntigravity:
-		return "Antigravity"
-	case protocol.McpHostIdClaude:
-		return "Claude Code"
-	case protocol.McpHostIdCodex:
-		return "Codex"
-	case protocol.McpHostIdCursor:
-		return "Cursor"
-	case protocol.McpHostIdPi:
-		return "Pi"
-	default:
-		return string(h)
-	}
-}
-
 func toOarMcpHostID(id protocol.McpHostId) oar.McpHostId {
 	switch id {
 	case protocol.McpHostIdAntigravity:

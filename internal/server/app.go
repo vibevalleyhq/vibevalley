@@ -677,6 +677,3 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		mcpEP:         mcpEP,
 	}, nil
 }
-
-//go:fix inline
-func boolPtr(v bool) *bool { return new(v) }

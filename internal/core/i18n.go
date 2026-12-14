@@ -42,40 +42,6 @@ func I18nList(items []string) string {
 	return strings.Join(items, coreMsgs().SharedJoinSeparator())
 }
 
-func lookInText(key string) string {
-	m := coreMsgs()
-	switch key {
-	case "agent":
-		return m.ServerLookInAgent()
-	case "channel":
-		return m.ServerLookInChannel()
-	case "cron":
-		return m.ServerLookInCron()
-	case "graph":
-		return m.ServerLookInGraph()
-	case "issue":
-		return m.ServerLookInIssue()
-	case "library":
-		return m.ServerLookInLibrary()
-	case "memories":
-		return m.ServerLookInMemories()
-	case "note":
-		return m.ServerLookInNote()
-	case "repo":
-		return m.ServerLookInRepo()
-	case "runtime":
-		return m.ServerLookInRuntime()
-	case "session":
-		return m.ServerLookInSession()
-	case "skill":
-		return m.ServerLookInSkill()
-	case "template":
-		return m.ServerLookInTemplate()
-	default:
-		return key
-	}
-}
-
 func cronExprFieldText(fieldKey string) string {
 	m := coreMsgs()
 	switch fieldKey {

@@ -267,11 +267,11 @@ func MilestonesOf(
 		out = append(out, protocol.Milestone{
 			At:          r.StartedAt,
 			Kind:        protocol.MilestoneKindStarted,
-			Who:         cloneStrPtr(who),
+			Who:         clonePtr(who),
 			Text:        startWords(r.TriggeredBy, first),
 			Run:         &runID,
-			SessionId:   cloneStrPtr(runSessionID),
-			SessionName: cloneStrPtr(who),
+			SessionId:   clonePtr(runSessionID),
+			SessionName: clonePtr(who),
 		})
 		if r.EndedAt == nil || r.Outcome == nil {
 			continue
@@ -321,8 +321,8 @@ func MilestonesOf(
 			Text:        text,
 			Said:        said,
 			Run:         &runID2,
-			SessionId:   cloneStrPtr(runSessionID),
-			SessionName: cloneStrPtr(who),
+			SessionId:   clonePtr(runSessionID),
+			SessionName: clonePtr(who),
 			Fix:         fix,
 		})
 	}
@@ -379,8 +379,8 @@ func MilestonesOf(
 				Kind:        protocol.MilestoneKindClosed,
 				Who:         actorDisplay(act.Actor, agentName),
 				Text:        ClosedText(issue),
-				SessionId:   cloneStrPtr(act.SessionId),
-				SessionName: cloneStrPtr(actSessionName),
+				SessionId:   clonePtr(act.SessionId),
+				SessionName: clonePtr(actSessionName),
 			})
 			continue
 		}
@@ -393,8 +393,8 @@ func MilestonesOf(
 			Kind:        act.Payload.MilestoneKind(),
 			Who:         actorDisplay(act.Actor, agentName),
 			Text:        text,
-			SessionId:   cloneStrPtr(act.SessionId),
-			SessionName: cloneStrPtr(actSessionName),
+			SessionId:   clonePtr(act.SessionId),
+			SessionName: clonePtr(actSessionName),
 		})
 	}
 

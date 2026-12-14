@@ -36,21 +36,6 @@ var shopCatalog = []ShopItemSpec{
 	{Id: "tmpl_security_audit", Kind: protocol.ShopItemKindTemplate, Price: 110},
 }
 
-func ShopCatalog() []ShopItemSpec {
-	out := make([]ShopItemSpec, len(shopCatalog))
-	copy(out, shopCatalog)
-	return out
-}
-
-func ShopItemById(id string) (ShopItemSpec, bool) {
-	for _, s := range shopCatalog {
-		if s.Id == id {
-			return s, true
-		}
-	}
-	return ShopItemSpec{}, false
-}
-
 func fillDonePlaceholders(raw string, stack *protocol.RepoStack) string {
 	var testCmd, lintCmd, buildCmd *string
 	if stack != nil {
@@ -148,19 +133,6 @@ func YardDecorationsFor(purchased []string) []protocol.YardDecoration {
 			YawDeg: protocol.JsNumber(d.YawDeg),
 			Scale:  protocol.JsNumber(d.Scale),
 		})
-	}
-	return out
-}
-
-func PurchasedIssueTemplates(purchased []string, stack *protocol.RepoStack) []protocol.IssueTemplate {
-	var out []protocol.IssueTemplate
-	for _, spec := range shopCatalog {
-		if spec.Kind != protocol.ShopItemKindTemplate || !slices.Contains(purchased, spec.Id) {
-			continue
-		}
-		if tmpl := TemplateForSpec(spec, stack); tmpl != nil {
-			out = append(out, *tmpl)
-		}
 	}
 	return out
 }

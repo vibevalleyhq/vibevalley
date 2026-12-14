@@ -334,14 +334,6 @@ func ProgressStep(folded Folded, entry LedgerEntry) (Folded, protocol.ProgressNe
 	}
 }
 
-func ProgressFold(entries []LedgerEntry) Folded {
-	f := NewFolded()
-	for _, e := range entries {
-		f, _ = ProgressStep(f, e)
-	}
-	return f
-}
-
 func workingHiredCount(state *protocol.SpaceState) int {
 	n := 0
 	for _, h := range state.Sessions {
@@ -564,25 +556,4 @@ func EntriesFor(before *protocol.SpaceState, fact *protocol.Fact, after *protoco
 		})
 	}
 	return out
-}
-
-func CatchUp(state *protocol.SpaceState) []LedgerEntry {
-	var total int64
-	if state.Commits != nil {
-		total = state.Commits.Total
-	}
-	lvl, _ := LevelForCommits(total)
-	known := int64(1)
-	if state.Progress != nil {
-		if v, ok := state.Progress.Counts["farm_level"]; ok {
-			known = v
-		}
-	}
-	if lvl > known {
-		return []LedgerEntry{{
-			Kind:  LedgerEntryKindLevel,
-			Level: &LedgerEntryLevel{At: 0, Level: lvl},
-		}}
-	}
-	return nil
 }

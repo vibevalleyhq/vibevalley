@@ -1,7 +1,6 @@
 package core
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
@@ -56,51 +55,6 @@ func FindingsOf(text string) []string {
 	return out
 }
 
-// ResumeWords returns the localized resume prompt text.
-func ResumeWords() string {
-	return coreMsgs().ServerIssueBriefResume()
-}
-
-// CureWords wraps brief idempotently in the localized cure framing.
-func CureWords(brief string) string {
-	head := coreMsgs().ServerIssueBriefCureHead()
-	tail := coreMsgs().ServerIssueBriefCureTail()
-	original := brief
-	if rest, ok := strings.CutPrefix(original, head); ok {
-		original = rest
-	}
-	if rest, ok := strings.CutSuffix(original, tail); ok {
-		original = rest
-	}
-	return coreMsgs().ServerIssueBriefCure(original)
-}
-
-// FailedText formats the open findings, numbered, followed by the user's words.
-func FailedText(findings []protocol.Finding, text string) string {
-	var out strings.Builder
-	out.WriteString(coreMsgs().ServerIssueBriefFailedHead())
-	n := 0
-	for _, f := range findings {
-		if !f.Resolved {
-			n++
-			fmt.Fprintf(&out, "\n%d. %s", n, f.Text)
-		}
-	}
-	if text != "" {
-		out.WriteString("\n\n")
-		out.WriteString(text)
-	}
-	out.WriteString(coreMsgs().ServerIssueBriefFailedEnd())
-	return out.String()
-}
-
-func optJsNumEqual(a, b *protocol.JsNumber) bool {
-	if a == nil || b == nil {
-		return a == b
-	}
-	return *a == *b
-}
-
 func optJsNumToInt64Ptr(n *protocol.JsNumber) *int64 {
 	if n == nil {
 		return nil
@@ -109,26 +63,20 @@ func optJsNumToInt64Ptr(n *protocol.JsNumber) *int64 {
 	return &v
 }
 
-func briefOptStrEqual(a, b *string) bool {
-	if a == nil || b == nil {
-		return a == b
+func diffSlice[T comparable](was, now []T) (added, removed []T) {
+	added = make([]T, 0)
+	for _, v := range now {
+		if !slices.Contains(was, v) {
+			added = append(added, v)
+		}
 	}
-	return *a == *b
-}
-
-func optActorRefEqual(a, b *protocol.ActorRef) bool {
-	if a == nil || b == nil {
-		return a == b
+	removed = make([]T, 0)
+	for _, v := range was {
+		if !slices.Contains(now, v) {
+			removed = append(removed, v)
+		}
 	}
-	return *a == *b
-}
-
-func cloneActorRefPtr(a *protocol.ActorRef) *protocol.ActorRef {
-	if a == nil {
-		return nil
-	}
-	cp := *a
-	return &cp
+	return added, removed
 }
 
 // DiffIssueActivities computes structured property/status change records between two snapshots of the same issue.
@@ -143,14 +91,11 @@ func DiffIssueActivities(
 
 	if was.Status != now.Status {
 		payloads = append(payloads, protocol.IssueActivityPayload{
-			Kind: protocol.IssueActivityPayloadKindStatusChanged,
-			StatusChanged: &protocol.IssueActivityStatusChanged{
-				From: was.Status,
-				To:   now.Status,
-			},
+			Kind:          protocol.IssueActivityPayloadKindStatusChanged,
+			StatusChanged: &protocol.IssueActivityStatusChanged{From: was.Status, To: now.Status},
 		})
 	}
-	if !optJsNumEqual(was.StartAt, now.StartAt) {
+	if !ptrEqual(was.StartAt, now.StartAt) {
 		payloads = append(payloads, protocol.IssueActivityPayload{
 			Kind: protocol.IssueActivityPayloadKindStartAtChanged,
 			StartAtChanged: &protocol.IssueActivityTimestampChanged{
@@ -159,7 +104,7 @@ func DiffIssueActivities(
 			},
 		})
 	}
-	if !optJsNumEqual(was.DueAt, now.DueAt) {
+	if !ptrEqual(was.DueAt, now.DueAt) {
 		payloads = append(payloads, protocol.IssueActivityPayload{
 			Kind: protocol.IssueActivityPayloadKindDueAtChanged,
 			DueAtChanged: &protocol.IssueActivityTimestampChanged{
@@ -176,124 +121,58 @@ func DiffIssueActivities(
 	if ag, ok := now.OpenAssignedAgent(); ok {
 		nowAssignee = &ag
 	}
-	if !briefOptStrEqual(wasAssignee, nowAssignee) {
+	if !ptrEqual(wasAssignee, nowAssignee) {
 		payloads = append(payloads, protocol.IssueActivityPayload{
-			Kind: protocol.IssueActivityPayloadKindAssigneeChanged,
-			AssigneeChanged: &protocol.IssueActivityOptStringChanged{
-				From: wasAssignee,
-				To:   nowAssignee,
-			},
+			Kind:            protocol.IssueActivityPayloadKindAssigneeChanged,
+			AssigneeChanged: &protocol.IssueActivityOptStringChanged{From: wasAssignee, To: nowAssignee},
 		})
 	}
-	if !optActorRefEqual(was.Owner, now.Owner) {
+	if !ptrEqual(was.Owner, now.Owner) {
 		payloads = append(payloads, protocol.IssueActivityPayload{
-			Kind: protocol.IssueActivityPayloadKindOwnerChanged,
-			OwnerChanged: &protocol.IssueActivityOwnerChanged{
-				From: cloneActorRefPtr(was.Owner),
-				To:   cloneActorRefPtr(now.Owner),
-			},
+			Kind:         protocol.IssueActivityPayloadKindOwnerChanged,
+			OwnerChanged: &protocol.IssueActivityOwnerChanged{From: clonePtr(was.Owner), To: clonePtr(now.Owner)},
 		})
 	}
 	if was.Priority != now.Priority {
 		payloads = append(payloads, protocol.IssueActivityPayload{
-			Kind: protocol.IssueActivityPayloadKindPriorityChanged,
-			PriorityChanged: &protocol.IssueActivityPriorityChanged{
-				From: was.Priority,
-				To:   now.Priority,
-			},
+			Kind:            protocol.IssueActivityPayloadKindPriorityChanged,
+			PriorityChanged: &protocol.IssueActivityPriorityChanged{From: was.Priority, To: now.Priority},
 		})
 	}
-
-	addedTags := make([]string, 0)
-	for _, tag := range now.Tags {
-		if !slices.Contains(was.Tags, tag) {
-			addedTags = append(addedTags, tag)
-		}
-	}
-	removedTags := make([]string, 0)
-	for _, tag := range was.Tags {
-		if !slices.Contains(now.Tags, tag) {
-			removedTags = append(removedTags, tag)
-		}
-	}
-	if len(addedTags) > 0 || len(removedTags) > 0 {
+	if added, removed := diffSlice(was.Tags, now.Tags); len(added) > 0 || len(removed) > 0 {
 		payloads = append(payloads, protocol.IssueActivityPayload{
-			Kind: protocol.IssueActivityPayloadKindTagsChanged,
-			TagsChanged: &protocol.IssueActivityStringListChanged{
-				Added:   addedTags,
-				Removed: removedTags,
-			},
+			Kind:        protocol.IssueActivityPayloadKindTagsChanged,
+			TagsChanged: &protocol.IssueActivityStringListChanged{Added: added, Removed: removed},
 		})
 	}
-	if !briefOptStrEqual(was.Parent, now.Parent) {
+	if !ptrEqual(was.Parent, now.Parent) {
 		payloads = append(payloads, protocol.IssueActivityPayload{
-			Kind: protocol.IssueActivityPayloadKindParentChanged,
-			ParentChanged: &protocol.IssueActivityOptStringChanged{
-				From: cloneStrPtr(was.Parent),
-				To:   cloneStrPtr(now.Parent),
-			},
+			Kind:          protocol.IssueActivityPayloadKindParentChanged,
+			ParentChanged: &protocol.IssueActivityOptStringChanged{From: clonePtr(was.Parent), To: clonePtr(now.Parent)},
 		})
 	}
-
-	addedDeps := make([]string, 0)
-	for _, d := range now.BlockedBy {
-		if !slices.Contains(was.BlockedBy, d) {
-			addedDeps = append(addedDeps, d)
-		}
-	}
-	removedDeps := make([]string, 0)
-	for _, d := range was.BlockedBy {
-		if !slices.Contains(now.BlockedBy, d) {
-			removedDeps = append(removedDeps, d)
-		}
-	}
-	if len(addedDeps) > 0 || len(removedDeps) > 0 {
+	if added, removed := diffSlice(was.BlockedBy, now.BlockedBy); len(added) > 0 || len(removed) > 0 {
 		payloads = append(payloads, protocol.IssueActivityPayload{
-			Kind: protocol.IssueActivityPayloadKindDependenciesChanged,
-			DependenciesChanged: &protocol.IssueActivityStringListChanged{
-				Added:   addedDeps,
-				Removed: removedDeps,
-			},
+			Kind:                protocol.IssueActivityPayloadKindDependenciesChanged,
+			DependenciesChanged: &protocol.IssueActivityStringListChanged{Added: added, Removed: removed},
 		})
 	}
-
-	addedRels := make([]protocol.IssueRelation, 0)
-	for _, r := range now.Relations {
-		if !slices.Contains(was.Relations, r) {
-			addedRels = append(addedRels, r)
-		}
-	}
-	removedRels := make([]protocol.IssueRelation, 0)
-	for _, r := range was.Relations {
-		if !slices.Contains(now.Relations, r) {
-			removedRels = append(removedRels, r)
-		}
-	}
-	if len(addedRels) > 0 || len(removedRels) > 0 {
+	if added, removed := diffSlice(was.Relations, now.Relations); len(added) > 0 || len(removed) > 0 {
 		payloads = append(payloads, protocol.IssueActivityPayload{
-			Kind: protocol.IssueActivityPayloadKindRelationsChanged,
-			RelationsChanged: &protocol.IssueActivityRelationsChanged{
-				Added:   addedRels,
-				Removed: removedRels,
-			},
+			Kind:             protocol.IssueActivityPayloadKindRelationsChanged,
+			RelationsChanged: &protocol.IssueActivityRelationsChanged{Added: added, Removed: removed},
 		})
 	}
 	if was.Title != now.Title {
 		payloads = append(payloads, protocol.IssueActivityPayload{
-			Kind: protocol.IssueActivityPayloadKindTitleChanged,
-			TitleChanged: &protocol.IssueActivityTitleChanged{
-				From: was.Title,
-				To:   now.Title,
-			},
+			Kind:         protocol.IssueActivityPayloadKindTitleChanged,
+			TitleChanged: &protocol.IssueActivityTitleChanged{From: was.Title, To: now.Title},
 		})
 	}
-	if !briefOptStrEqual(was.Repo, now.Repo) {
+	if !ptrEqual(was.Repo, now.Repo) {
 		payloads = append(payloads, protocol.IssueActivityPayload{
-			Kind: protocol.IssueActivityPayloadKindRepoChanged,
-			RepoChanged: &protocol.IssueActivityOptStringChanged{
-				From: cloneStrPtr(was.Repo),
-				To:   cloneStrPtr(now.Repo),
-			},
+			Kind:        protocol.IssueActivityPayloadKindRepoChanged,
+			RepoChanged: &protocol.IssueActivityOptStringChanged{From: clonePtr(was.Repo), To: clonePtr(now.Repo)},
 		})
 	}
 

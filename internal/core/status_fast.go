@@ -6,33 +6,12 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-func optStringPtrEqual(a, b *string) bool {
-	if a == nil || b == nil {
-		return a == b
-	}
-	return *a == *b
-}
-
-func optInt64PtrEqual(a, b *int64) bool {
-	if a == nil || b == nil {
-		return a == b
-	}
-	return *a == *b
-}
-
-func issueRefiningEqual(a, b *protocol.IssueRefining) bool {
-	if a == nil || b == nil {
-		return a == b
-	}
-	return *a == *b
-}
-
 func issueMovesEqual(a, b []protocol.IssueMoveOption) bool {
 	return slices.Equal(a, b)
 }
 
 func issueStageEqual(a, b protocol.IssueStage) bool {
-	if a.State != b.State || !optInt64PtrEqual(a.Since, b.Since) {
+	if a.State != b.State || !ptrEqual(a.Since, b.Since) {
 		return false
 	}
 	if (a.Stuck == nil) != (b.Stuck == nil) || (a.Stuck != nil && *a.Stuck != *b.Stuck) {
