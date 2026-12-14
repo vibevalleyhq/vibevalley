@@ -8,12 +8,13 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
 func TestApplyCodexConfiguredDefault(t *testing.T) {
 	high := "high"
 	med := "medium"
-	catalog := []ModelInfo{
+	catalog := []core.ModelInfo{
 		{
 			ID:            "gpt-6-luna",
 			DisplayName:   "GPT-6 Luna",
@@ -31,7 +32,7 @@ func TestApplyCodexConfiguredDefault(t *testing.T) {
 	}
 
 	cfgModel := "gpt-6.3-astra"
-	got := ApplyCodexConfiguredDefault(append([]ModelInfo(nil), catalog...), &cfgModel, &high)
+	got := ApplyCodexConfiguredDefault(append([]core.ModelInfo(nil), catalog...), &cfgModel, &high)
 	if len(got) != 2 {
 		t.Fatalf("len(got) = %d, want 2", len(got))
 	}
@@ -46,7 +47,7 @@ func TestApplyCodexConfiguredDefault(t *testing.T) {
 	}
 
 	customModel := "custom-provider/my-codex-model"
-	gotCustom := ApplyCodexConfiguredDefault(append([]ModelInfo(nil), catalog...), &customModel, &high)
+	gotCustom := ApplyCodexConfiguredDefault(append([]core.ModelInfo(nil), catalog...), &customModel, &high)
 	if len(gotCustom) != 3 {
 		t.Fatalf("len(gotCustom) = %d, want 3", len(gotCustom))
 	}
@@ -79,7 +80,7 @@ func TestCodexDriverSetConfigAndTurnStartWire(t *testing.T) {
 
 	nextModel := "gpt-6.3-astra"
 	nextEffort := "high"
-	nextPerm := PermissionBypass
+	nextPerm := core.PermissionBypass
 	if err := drv.SetConfig(context.Background(), &nextModel, &nextEffort, &nextPerm); err != nil {
 		t.Fatalf("SetConfig error: %v", err)
 	}
@@ -140,7 +141,7 @@ for raw in sys.stdin:
 
 	rt := NewCodexRuntime()
 	startModel := "gpt-6.2-sol"
-	sess, err := rt.Open(ctx, SessionOptions{
+	sess, err := rt.Open(ctx, core.SessionOptions{
 		Cwd:     dir,
 		BinPath: scriptPath,
 		Model:   &startModel,
@@ -152,17 +153,17 @@ for raw in sys.stdin:
 
 	switchedModel := "gpt-6.3-astra"
 	switchedEffort := "high"
-	switchedPerm := PermissionAcceptEdits
+	switchedPerm := core.PermissionAcceptEdits
 	if err := sess.SetConfig(ctx, &switchedModel, &switchedEffort, &switchedPerm); err != nil {
 		t.Fatalf("SetConfig: %v", err)
 	}
 
 	events := sess.Events()
-	if err := sess.Prompt(ctx, []ContentBlock{TextBlock("ping")}); err != nil {
+	if err := sess.Prompt(ctx, []core.ContentBlock{core.TextBlock("ping")}); err != nil {
 		t.Fatalf("Prompt: %v", err)
 	}
 	for ev := range events {
-		if ev.Kind.Type == EventTurnFinished {
+		if ev.Kind.Type == core.EventTurnFinished {
 			break
 		}
 	}
@@ -253,4 +254,3 @@ for raw in sys.stdin:
 		t.Fatalf("expected DefaultEffort=high, got %v", models[1].DefaultEffort)
 	}
 }
-

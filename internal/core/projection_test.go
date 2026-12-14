@@ -711,15 +711,6 @@ func TestTelemetryBriefHealthRetroPromptsRefine(t *testing.T) {
 	if retro.Window != protocol.RetroWindowDays7 {
 		t.Fatalf("unexpected retro window: %+v", retro)
 	}
-
-	// Sidebar disambiguation
-	disamb := DisambiguateRepoPaths([]SidebarRepoPair{
-		{Name: "app", Path: "/a/app"},
-		{Name: "app", Path: "/b/app"},
-	})
-	if len(disamb) != 2 || disamb["/a/app"] == disamb["/b/app"] {
-		t.Fatalf("expected disambiguated repo paths: %+v", disamb)
-	}
 }
 
 func TestDeriveIssuesDropsMultiLevelClosedDescendantsAndOrdersNewestClosedFirst(t *testing.T) {

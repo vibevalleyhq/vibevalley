@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
 type ClaudeControlResult struct {
@@ -33,7 +34,7 @@ type AskQuestion struct {
 	Question    string
 	Header      *string
 	MultiSelect bool
-	Options     []InteractionOption
+	Options     []core.InteractionOption
 }
 
 func (q *AskQuestion) labelOf(optionID string) (string, bool) {
@@ -47,17 +48,17 @@ func (q *AskQuestion) labelOf(optionID string) (string, bool) {
 
 // Answer maps an InteractionDecision into Claude's expected answer string.
 // Returns (text, answered, valid): answered==false means Cancel; valid==false means unknown option.
-func (q *AskQuestion) Answer(decision InteractionDecision) (string, bool, bool) {
+func (q *AskQuestion) Answer(decision core.InteractionDecision) (string, bool, bool) {
 	switch decision.Kind {
-	case InteractionCancel:
+	case core.InteractionCancel:
 		return "", false, true
-	case InteractionSelect:
+	case core.InteractionSelect:
 		label, ok := q.labelOf(decision.OptionID)
 		if !ok {
 			return "", false, false
 		}
 		return label, true, true
-	case InteractionSelectMany:
+	case core.InteractionSelectMany:
 		labels := make([]string, 0, len(decision.OptionIDs))
 		for _, id := range decision.OptionIDs {
 			label, ok := q.labelOf(id)
@@ -67,7 +68,7 @@ func (q *AskQuestion) Answer(decision InteractionDecision) (string, bool, bool) 
 			labels = append(labels, label)
 		}
 		return strings.Join(labels, ", "), true, true
-	case InteractionCustom:
+	case core.InteractionCustom:
 		return decision.Text, true, true
 	default:
 		return "", false, false
@@ -94,7 +95,7 @@ func ClaudeAnsweredInput(input json.RawMessage, questions []AskQuestion, answers
 type ClaudeOut struct {
 	Kind          ClaudeOutKind
 	AgentPath     []string
-	Event         EventKind
+	Event         core.EventKind
 	RequestID     string
 	ControlResult ClaudeControlResult
 	Tool          string
@@ -175,14 +176,14 @@ func claudeAskQuestions(input json.RawMessage) []AskQuestion {
 		if strings.TrimSpace(q.Question) == "" {
 			continue
 		}
-		opts := make([]InteractionOption, 0, len(q.Options))
+		opts := make([]core.InteractionOption, 0, len(q.Options))
 		for i, o := range q.Options {
 			var desc *string
 			if o.Description != "" {
 				d := o.Description
 				desc = &d
 			}
-			opts = append(opts, InteractionOption{
+			opts = append(opts, core.InteractionOption{
 				ID:          fmt.Sprintf("o%d", i),
 				Label:       o.Label,
 				Description: desc,
@@ -233,7 +234,7 @@ func claudePermissionSummary(displayName, toolName, description string, input js
 	return fmt.Sprintf("%s: %s", tool, detail)
 }
 
-func claudeToolResultParts(raw json.RawMessage) (string, []ImageData) {
+func claudeToolResultParts(raw json.RawMessage) (string, []core.ImageData) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
 		return "", nil
@@ -248,7 +249,7 @@ func claudeToolResultParts(raw json.RawMessage) (string, []ImageData) {
 		var blocks []json.RawMessage
 		if json.Unmarshal(trimmed, &blocks) == nil {
 			var parts []string
-			var images []ImageData
+			var images []core.ImageData
 			for _, blk := range blocks {
 				var typed struct {
 					Type   string `json:"type"`
@@ -265,7 +266,7 @@ func claudeToolResultParts(raw json.RawMessage) (string, []ImageData) {
 					} else {
 						if typed.Type == "image" && typed.Source != nil &&
 							typed.Source.Type == "base64" && typed.Source.MediaType != "" && typed.Source.Data != "" {
-							images = append(images, ImageData{
+							images = append(images, core.ImageData{
 								MediaType: typed.Source.MediaType,
 								Data:      typed.Source.Data,
 							})
@@ -328,7 +329,7 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 						out = append(out, ClaudeOut{
 							Kind:      ClaudeOutEvent,
 							AgentPath: path,
-							Event:     EventKind{Type: EventTextDelta, Text: msg.Event.Delta.Text},
+							Event:     core.EventKind{Type: core.EventTextDelta, Text: msg.Event.Delta.Text},
 						})
 					}
 				case "thinking_delta":
@@ -336,7 +337,7 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 						out = append(out, ClaudeOut{
 							Kind:      ClaudeOutEvent,
 							AgentPath: path,
-							Event:     EventKind{Type: EventThinkingDelta, Text: msg.Event.Delta.Thinking},
+							Event:     core.EventKind{Type: core.EventThinkingDelta, Text: msg.Event.Delta.Thinking},
 						})
 					}
 				}
@@ -376,7 +377,7 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 					out = append(out, ClaudeOut{
 						Kind:      ClaudeOutEvent,
 						AgentPath: append([]string(nil), path...),
-						Event:     EventKind{Type: EventTextDelta, Text: blk.Text},
+						Event:     core.EventKind{Type: core.EventTextDelta, Text: blk.Text},
 					})
 				}
 			case "thinking":
@@ -384,7 +385,7 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 					out = append(out, ClaudeOut{
 						Kind:      ClaudeOutEvent,
 						AgentPath: append([]string(nil), path...),
-						Event:     EventKind{Type: EventThinkingDelta, Text: blk.Thinking},
+						Event:     core.EventKind{Type: core.EventThinkingDelta, Text: blk.Thinking},
 					})
 				}
 			case "tool_use":
@@ -400,8 +401,8 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 				out = append(out, ClaudeOut{
 					Kind:      ClaudeOutEvent,
 					AgentPath: append([]string(nil), path...),
-					Event: EventKind{
-						Type:  EventToolCallStarted,
+					Event: core.EventKind{
+						Type:  core.EventToolCallStarted,
 						ID:    blk.ID,
 						Name:  blk.Name,
 						Input: in,
@@ -447,8 +448,8 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 			out = append(out, ClaudeOut{
 				Kind:      ClaudeOutEvent,
 				AgentPath: append([]string(nil), path...),
-				Event: EventKind{
-					Type:   EventToolCallFinished,
+				Event: core.EventKind{
+					Type:   core.EventToolCallFinished,
 					ID:     blk.ToolUseID,
 					OK:     ok,
 					Output: output,
@@ -458,8 +459,8 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 				out = append(out, ClaudeOut{
 					Kind:      ClaudeOutEvent,
 					AgentPath: append([]string(nil), path...),
-					Event: EventKind{
-						Type:   EventToolImages,
+					Event: core.EventKind{
+						Type:   core.EventToolImages,
 						ID:     blk.ToolUseID,
 						Images: images,
 					},
@@ -482,15 +483,15 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 				file = fileIn.NotebookPath
 			}
 			if file != "" {
-				change := FileModified
+				change := core.FileModified
 				if tur.Type == "create" {
-					change = FileCreated
+					change = core.FileCreated
 				}
 				out = append(out, ClaudeOut{
 					Kind:      ClaudeOutEvent,
 					AgentPath: append([]string(nil), path...),
-					Event: EventKind{
-						Type:   EventFileChanged,
+					Event: core.EventKind{
+						Type:   core.EventFileChanged,
 						Path:   file,
 						Change: change,
 					},
@@ -517,18 +518,18 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 		}
 		aborted := p.AbortRequested
 		p.AbortRequested = false
-		var reason StopReason
+		var reason core.StopReason
 		switch {
 		case msg.Subtype == "success" && !msg.IsError:
-			reason = StopCompleted
+			reason = core.StopCompleted
 		case aborted:
-			reason = StopAborted
+			reason = core.StopAborted
 		case msg.Subtype == "error_max_turns":
-			reason = StopMaxTurns
+			reason = core.StopMaxTurns
 		default:
-			reason = StopError
+			reason = core.StopError
 		}
-		if reason == StopError {
+		if reason == core.StopError {
 			var detail string
 			var resStr string
 			if len(msg.Result) > 0 && json.Unmarshal(msg.Result, &resStr) == nil {
@@ -540,10 +541,10 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 			}
 			out = append(out, ClaudeOut{
 				Kind:  ClaudeOutEvent,
-				Event: EventKind{Type: EventError, Message: detail},
+				Event: core.EventKind{Type: core.EventError, Message: detail},
 			})
 		}
-		var u Usage
+		var u core.Usage
 		if msg.Usage != nil {
 			if msg.Usage.InputTokens != nil {
 				tot := *msg.Usage.InputTokens + msg.Usage.CacheReadInputTokens + msg.Usage.CacheCreationInputTokens
@@ -561,7 +562,7 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 		}
 		out = append(out, ClaudeOut{
 			Kind:  ClaudeOutEvent,
-			Event: EventKind{Type: EventTurnFinished, Reason: reason, Usage: u},
+			Event: core.EventKind{Type: core.EventTurnFinished, Reason: reason, Usage: u},
 		})
 
 	case "control_response":
@@ -703,8 +704,8 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 				blocked := msg.Outcome == "blocked" || (msg.ExitCode != nil && *msg.ExitCode == 2)
 				out = append(out, ClaudeOut{
 					Kind: ClaudeOutEvent,
-					Event: EventKind{
-						Type:    EventHookNotice,
+					Event: core.EventKind{
+						Type:    core.EventHookNotice,
 						Hook:    msg.HookName,
 						Blocked: blocked,
 						Message: text,
@@ -715,7 +716,7 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 			if mode, ok := claudePermissionModeOf(msg.PermissionMode); ok {
 				out = append(out, ClaudeOut{
 					Kind:  ClaudeOutEvent,
-					Event: EventKind{Type: EventPermissionModeChanged, Mode: mode},
+					Event: core.EventKind{Type: core.EventPermissionModeChanged, Mode: mode},
 				})
 			}
 		case "compact_boundary":
@@ -730,8 +731,8 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 			}
 			out = append(out, ClaudeOut{
 				Kind: ClaudeOutEvent,
-				Event: EventKind{
-					Type:         EventContextCompacted,
+				Event: core.EventKind{
+					Type:         core.EventContextCompacted,
 					Trigger:      trigger,
 					TokensBefore: pre,
 					TokensAfter:  post,
@@ -741,4 +742,3 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 	}
 	return out
 }
-

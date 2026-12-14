@@ -35,8 +35,3 @@ func sanitizeCoreDoc(doc durable.Document, sliced bool) (*durable.Document, erro
 func ExportConversationTo(ctx context.Context, src *durable.Store, convID string, dest *durable.Store, opts durable.ExportOptions) (durable.ExportManifest, error) {
 	return src.ExportConversationFiltered(ctx, convID, dest, opts, sanitizeCoreDoc)
 }
-
-// ExportConversationJSONL exports a conversation to a JSONL directory, sanitizing live docs when sliced.
-func ExportConversationJSONL(ctx context.Context, src *durable.Store, convID, destDir string, opts durable.ExportOptions) (durable.ExportManifest, error) {
-	return src.ExportConversationJSONLFiltered(ctx, convID, destDir, opts, sanitizeCoreDoc)
-}

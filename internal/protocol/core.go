@@ -284,289 +284,128 @@ type Fact struct {
 func (f Fact) MarshalJSON() ([]byte, error) {
 	switch f.Type {
 	case FactTypeCallChanged:
-		return json.Marshal(struct {
-			Type FactType `json:"type"`
-			*FactCallChanged
-		}{f.Type, f.CallChanged})
+		return MarshalTaggedOpt("type", f.Type, f.CallChanged)
 	case FactTypeSessionToolChanged:
-		return json.Marshal(struct {
-			Type FactType `json:"type"`
-			*FactSessionToolChanged
-		}{f.Type, f.SessionToolChanged})
+		return MarshalTaggedOpt("type", f.Type, f.SessionToolChanged)
 	case FactTypeSessionToolsReset:
-		return json.Marshal(struct {
-			Type FactType `json:"type"`
-			*FactSessionToolsReset
-		}{f.Type, f.SessionToolsReset})
+		return MarshalTaggedOpt("type", f.Type, f.SessionToolsReset)
 	case FactTypeSessionSubagentsChanged:
-		return json.Marshal(struct {
-			Type FactType `json:"type"`
-			*FactSessionSubagentsChanged
-		}{f.Type, f.SessionSubagentsChanged})
+		return MarshalTaggedOpt("type", f.Type, f.SessionSubagentsChanged)
 	case FactTypeSessionPhaseChanged:
-		return json.Marshal(struct {
-			Type FactType `json:"type"`
-			*FactSessionPhaseChanged
-		}{f.Type, f.SessionPhaseChanged})
+		return MarshalTaggedOpt("type", f.Type, f.SessionPhaseChanged)
 	case FactTypeMessageChanged:
-		return json.Marshal(struct {
-			Type FactType `json:"type"`
-			*FactMessageChanged
-		}{f.Type, f.MessageChanged})
+		return MarshalTaggedOpt("type", f.Type, f.MessageChanged)
 	case FactTypeChannelChanged:
-		return json.Marshal(struct {
-			Type FactType `json:"type"`
-			*FactChannelChanged
-		}{f.Type, f.ChannelChanged})
+		return MarshalTaggedOpt("type", f.Type, f.ChannelChanged)
 	case FactTypeUserMentionsChanged:
 		if f.UserMentionsChanged == nil {
 			return nil, fmt.Errorf("Fact(userMentionsChanged): nil payload")
 		}
-		type raw FactUserMentionsChanged
-		cp := raw(*f.UserMentionsChanged)
+		cp := *f.UserMentionsChanged
 		cp.Mentions = NonNilSlice(cp.Mentions)
-		return json.Marshal(struct {
-			Type FactType `json:"type"`
-			raw
-		}{f.Type, cp})
+		return MarshalTaggedValue("type", f.Type, cp)
 	case FactTypeSessionChanged:
-		return json.Marshal(struct {
-			Type FactType `json:"type"`
-			*FactSessionChanged
-		}{f.Type, f.SessionChanged})
+		return MarshalTaggedOpt("type", f.Type, f.SessionChanged)
 	case FactTypeSessionReported:
 		if f.SessionReported == nil {
 			return nil, fmt.Errorf("Fact(sessionReported): nil payload")
 		}
-		type raw FactSessionReported
-		cp := raw(*f.SessionReported)
+		cp := *f.SessionReported
 		cp.Questions = NonNilSlice(cp.Questions)
-		return json.Marshal(struct {
-			Type FactType `json:"type"`
-			raw
-		}{f.Type, cp})
+		return MarshalTaggedValue("type", f.Type, cp)
 	case FactTypeSessionLeft:
-		return json.Marshal(struct {
-			Type FactType `json:"type"`
-			*FactSessionLeft
-		}{f.Type, f.SessionLeft})
+		return MarshalTaggedOpt("type", f.Type, f.SessionLeft)
 	case FactTypeProgressChanged:
-		return json.Marshal(struct {
-			Type FactType `json:"type"`
-			*FactProgressChanged
-		}{f.Type, f.ProgressChanged})
+		return MarshalTaggedOpt("type", f.Type, f.ProgressChanged)
 	case FactTypeIssueChanged:
-		return json.Marshal(struct {
-			Type FactType `json:"type"`
-			*FactIssueChanged
-		}{f.Type, f.IssueChanged})
+		return MarshalTaggedOpt("type", f.Type, f.IssueChanged)
 	case FactTypeIssueRemoved:
-		return json.Marshal(struct {
-			Type FactType `json:"type"`
-			*FactIssueRemoved
-		}{f.Type, f.IssueRemoved})
+		return MarshalTaggedOpt("type", f.Type, f.IssueRemoved)
 	case FactTypeChannelRemoved:
-		return json.Marshal(struct {
-			Type FactType `json:"type"`
-			*FactChannelRemoved
-		}{f.Type, f.ChannelRemoved})
+		return MarshalTaggedOpt("type", f.Type, f.ChannelRemoved)
 	case FactTypeCronChanged:
-		return json.Marshal(struct {
-			Type FactType `json:"type"`
-			*FactCronChanged
-		}{f.Type, f.CronChanged})
+		return MarshalTaggedOpt("type", f.Type, f.CronChanged)
 	case FactTypeCronRemoved:
-		return json.Marshal(struct {
-			Type FactType `json:"type"`
-			*FactCronRemoved
-		}{f.Type, f.CronRemoved})
+		return MarshalTaggedOpt("type", f.Type, f.CronRemoved)
 	case FactTypeConnectorChanged:
-		return json.Marshal(struct {
-			Type FactType `json:"type"`
-			*FactConnectorChanged
-		}{f.Type, f.ConnectorChanged})
+		return MarshalTaggedOpt("type", f.Type, f.ConnectorChanged)
 	case FactTypeMachineChanged:
-		return json.Marshal(struct {
-			Type FactType `json:"type"`
-			*FactMachineChanged
-		}{f.Type, f.MachineChanged})
+		return MarshalTaggedOpt("type", f.Type, f.MachineChanged)
 	case FactTypeMachineRemoved:
-		return json.Marshal(struct {
-			Type FactType `json:"type"`
-			*FactMachineRemoved
-		}{f.Type, f.MachineRemoved})
+		return MarshalTaggedOpt("type", f.Type, f.MachineRemoved)
 	case FactTypeMediaChanged:
 		if f.MediaChanged == nil {
 			return nil, fmt.Errorf("Fact(mediaChanged): nil payload")
 		}
-		type raw FactMediaChanged
-		cp := raw(*f.MediaChanged)
+		cp := *f.MediaChanged
 		cp.Jobs = NonNilSlice(cp.Jobs)
-		return json.Marshal(struct {
-			Type FactType `json:"type"`
-			raw
-		}{f.Type, cp})
+		return MarshalTaggedValue("type", f.Type, cp)
 	case FactTypeRuntimeInboxChanged:
 		if f.RuntimeInboxChanged == nil {
 			return nil, fmt.Errorf("Fact(runtimeInboxChanged): nil payload")
 		}
-		type raw FactRuntimeInboxChanged
-		cp := raw(*f.RuntimeInboxChanged)
+		cp := *f.RuntimeInboxChanged
 		cp.Items = NonNilSlice(cp.Items)
-		return json.Marshal(struct {
-			Type FactType `json:"type"`
-			raw
-		}{f.Type, cp})
+		return MarshalTaggedValue("type", f.Type, cp)
 	default:
 		return nil, fmt.Errorf("Fact: unknown type %q", f.Type)
 	}
 }
 
 func (f *Fact) UnmarshalJSON(data []byte) error {
-	var tag struct {
-		Type FactType `json:"type"`
-	}
-	if err := json.Unmarshal(data, &tag); err != nil {
+	t, err := UnmarshalTypeTag[FactType](data)
+	if err != nil {
 		return err
 	}
-	*f = Fact{Type: tag.Type}
-	switch tag.Type {
+	*f = Fact{Type: t}
+	switch t {
 	case FactTypeCallChanged:
-		var v FactCallChanged
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.CallChanged = &v
+		return UnmarshalTagged(data, &f.CallChanged)
 	case FactTypeSessionToolChanged:
-		var v FactSessionToolChanged
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.SessionToolChanged = &v
+		return UnmarshalTagged(data, &f.SessionToolChanged)
 	case FactTypeSessionToolsReset:
-		var v FactSessionToolsReset
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.SessionToolsReset = &v
+		return UnmarshalTagged(data, &f.SessionToolsReset)
 	case FactTypeSessionSubagentsChanged:
-		var v FactSessionSubagentsChanged
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.SessionSubagentsChanged = &v
+		return UnmarshalTagged(data, &f.SessionSubagentsChanged)
 	case FactTypeSessionPhaseChanged:
-		var v FactSessionPhaseChanged
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.SessionPhaseChanged = &v
+		return UnmarshalTagged(data, &f.SessionPhaseChanged)
 	case FactTypeMessageChanged:
-		var v FactMessageChanged
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.MessageChanged = &v
+		return UnmarshalTagged(data, &f.MessageChanged)
 	case FactTypeChannelChanged:
-		var v FactChannelChanged
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.ChannelChanged = &v
+		return UnmarshalTagged(data, &f.ChannelChanged)
 	case FactTypeUserMentionsChanged:
-		var v FactUserMentionsChanged
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.UserMentionsChanged = &v
+		return UnmarshalTagged(data, &f.UserMentionsChanged)
 	case FactTypeSessionChanged:
-		var v FactSessionChanged
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.SessionChanged = &v
+		return UnmarshalTagged(data, &f.SessionChanged)
 	case FactTypeSessionReported:
-		var v FactSessionReported
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.SessionReported = &v
+		return UnmarshalTagged(data, &f.SessionReported)
 	case FactTypeSessionLeft:
-		var v FactSessionLeft
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.SessionLeft = &v
+		return UnmarshalTagged(data, &f.SessionLeft)
 	case FactTypeProgressChanged:
-		var v FactProgressChanged
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.ProgressChanged = &v
+		return UnmarshalTagged(data, &f.ProgressChanged)
 	case FactTypeIssueChanged:
-		var v FactIssueChanged
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.IssueChanged = &v
+		return UnmarshalTagged(data, &f.IssueChanged)
 	case FactTypeIssueRemoved:
-		var v FactIssueRemoved
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.IssueRemoved = &v
+		return UnmarshalTagged(data, &f.IssueRemoved)
 	case FactTypeChannelRemoved:
-		var v FactChannelRemoved
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.ChannelRemoved = &v
+		return UnmarshalTagged(data, &f.ChannelRemoved)
 	case FactTypeCronChanged:
-		var v FactCronChanged
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.CronChanged = &v
+		return UnmarshalTagged(data, &f.CronChanged)
 	case FactTypeCronRemoved:
-		var v FactCronRemoved
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.CronRemoved = &v
+		return UnmarshalTagged(data, &f.CronRemoved)
 	case FactTypeConnectorChanged:
-		var v FactConnectorChanged
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.ConnectorChanged = &v
+		return UnmarshalTagged(data, &f.ConnectorChanged)
 	case FactTypeMachineChanged:
-		var v FactMachineChanged
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.MachineChanged = &v
+		return UnmarshalTagged(data, &f.MachineChanged)
 	case FactTypeMachineRemoved:
-		var v FactMachineRemoved
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.MachineRemoved = &v
+		return UnmarshalTagged(data, &f.MachineRemoved)
 	case FactTypeMediaChanged:
-		var v FactMediaChanged
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.MediaChanged = &v
+		return UnmarshalTagged(data, &f.MediaChanged)
 	case FactTypeRuntimeInboxChanged:
-		var v FactRuntimeInboxChanged
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.RuntimeInboxChanged = &v
+		return UnmarshalTagged(data, &f.RuntimeInboxChanged)
 	default:
-		return fmt.Errorf("Fact: unknown type %q", tag.Type)
+		return fmt.Errorf("Fact: unknown type %q", t)
 	}
-	return nil
 }
 
 type LiveEventSession struct {
@@ -604,56 +443,32 @@ type LiveEvent struct {
 func (e LiveEvent) MarshalJSON() ([]byte, error) {
 	switch e.Type {
 	case LiveEventTypeEvent:
-		return json.Marshal(struct {
-			Type LiveEventType `json:"type"`
-			*LiveEventSession
-		}{e.Type, e.Event})
+		return MarshalTaggedOpt("type", e.Type, e.Event)
 	case LiveEventTypeNotice:
-		return json.Marshal(struct {
-			Type LiveEventType `json:"type"`
-			*LiveEventNotice
-		}{e.Type, e.Notice})
+		return MarshalTaggedOpt("type", e.Type, e.Notice)
 	case LiveEventTypeRuntime:
-		return json.Marshal(struct {
-			Type LiveEventType `json:"type"`
-			*LiveEventRuntime
-		}{e.Type, e.Runtime})
+		return MarshalTaggedOpt("type", e.Type, e.Runtime)
 	default:
 		return nil, fmt.Errorf("LiveEvent: unknown type %q", e.Type)
 	}
 }
 
 func (e *LiveEvent) UnmarshalJSON(data []byte) error {
-	var tag struct {
-		Type LiveEventType `json:"type"`
-	}
-	if err := json.Unmarshal(data, &tag); err != nil {
+	t, err := UnmarshalTypeTag[LiveEventType](data)
+	if err != nil {
 		return err
 	}
-	*e = LiveEvent{Type: tag.Type}
-	switch tag.Type {
+	*e = LiveEvent{Type: t}
+	switch t {
 	case LiveEventTypeEvent:
-		var v LiveEventSession
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		e.Event = &v
+		return UnmarshalTagged(data, &e.Event)
 	case LiveEventTypeNotice:
-		var v LiveEventNotice
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		e.Notice = &v
+		return UnmarshalTagged(data, &e.Notice)
 	case LiveEventTypeRuntime:
-		var v LiveEventRuntime
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		e.Runtime = &v
+		return UnmarshalTagged(data, &e.Runtime)
 	default:
-		return fmt.Errorf("LiveEvent: unknown type %q", tag.Type)
+		return fmt.Errorf("LiveEvent: unknown type %q", t)
 	}
-	return nil
 }
 
 type ChannelFollowPayload struct {

@@ -283,95 +283,55 @@ type BaseCellValue struct {
 func (v BaseCellValue) MarshalJSON() ([]byte, error) {
 	switch v.Tag {
 	case BaseCellValueTagText:
-		return json.Marshal(struct {
-			Tag   BaseCellValueTag `json:"_tag"`
-			Value string           `json:"value"`
-		}{Tag: v.Tag, Value: v.Text})
+		return MarshalTaggedValue("_tag", v.Tag, struct {
+			Value string `json:"value"`
+		}{v.Text})
 	case BaseCellValueTagNumber:
-		return json.Marshal(struct {
-			Tag   BaseCellValueTag `json:"_tag"`
-			Value JsNumber         `json:"value"`
-		}{Tag: v.Tag, Value: v.Number})
+		return MarshalTaggedValue("_tag", v.Tag, struct {
+			Value JsNumber `json:"value"`
+		}{v.Number})
 	case BaseCellValueTagBool:
-		return json.Marshal(struct {
-			Tag   BaseCellValueTag `json:"_tag"`
-			Value bool             `json:"value"`
-		}{Tag: v.Tag, Value: v.Bool})
+		return MarshalTaggedValue("_tag", v.Tag, struct {
+			Value bool `json:"value"`
+		}{v.Bool})
 	case BaseCellValueTagStrings:
-		return json.Marshal(struct {
-			Tag   BaseCellValueTag `json:"_tag"`
-			Items []string         `json:"items"`
-		}{Tag: v.Tag, Items: NonNilSlice(v.Strings)})
+		return MarshalTaggedValue("_tag", v.Tag, struct {
+			Items []string `json:"items"`
+		}{NonNilSlice(v.Strings)})
 	case BaseCellValueTagProgress:
-		if v.Progress == nil {
-			return nil, fmt.Errorf("BaseCellValue(progress): nil payload")
-		}
-		return json.Marshal(struct {
-			Tag     BaseCellValueTag `json:"_tag"`
-			Current JsNumber         `json:"current"`
-			Total   *JsNumber        `json:"total,omitempty"`
-		}{Tag: v.Tag, Current: v.Progress.Current, Total: v.Progress.Total})
+		return MarshalTagged("BaseCellValue", "_tag", v.Tag, v.Progress)
 	case BaseCellValueTagDateRange:
-		if v.DateRange == nil {
-			return nil, fmt.Errorf("BaseCellValue(dateRange): nil payload")
-		}
-		return json.Marshal(struct {
-			Tag   BaseCellValueTag `json:"_tag"`
-			Start string           `json:"start"`
-			End   *string          `json:"end,omitempty"`
-		}{Tag: v.Tag, Start: v.DateRange.Start, End: v.DateRange.End})
+		return MarshalTagged("BaseCellValue", "_tag", v.Tag, v.DateRange)
 	case BaseCellValueTagIssueRef:
-		return json.Marshal(struct {
-			Tag     BaseCellValueTag `json:"_tag"`
-			IssueId IssueId          `json:"issueId"`
-		}{Tag: v.Tag, IssueId: v.IssueId})
+		return MarshalTaggedValue("_tag", v.Tag, struct {
+			IssueId IssueId `json:"issueId"`
+		}{v.IssueId})
 	case BaseCellValueTagNoteRef:
-		return json.Marshal(struct {
-			Tag    BaseCellValueTag `json:"_tag"`
-			NoteId NoteId           `json:"noteId"`
-		}{Tag: v.Tag, NoteId: v.NoteId})
+		return MarshalTaggedValue("_tag", v.Tag, struct {
+			NoteId NoteId `json:"noteId"`
+		}{v.NoteId})
 	case BaseCellValueTagAgentRef:
-		return json.Marshal(struct {
-			Tag     BaseCellValueTag `json:"_tag"`
-			AgentId string           `json:"agentId"`
-		}{Tag: v.Tag, AgentId: v.AgentId})
+		return MarshalTaggedValue("_tag", v.Tag, struct {
+			AgentId string `json:"agentId"`
+		}{v.AgentId})
 	case BaseCellValueTagAgentRun:
-		if v.AgentRun == nil {
-			return nil, fmt.Errorf("BaseCellValue(agentRun): nil payload")
-		}
-		return json.Marshal(struct {
-			Tag            BaseCellValueTag `json:"_tag"`
-			Status         string           `json:"status"`
-			Summary        *string          `json:"summary,omitempty"`
-			SessionId      *SessionId       `json:"sessionId,omitempty"`
-			SpawnedIssueId *IssueId         `json:"spawnedIssueId,omitempty"`
-			UpdatedAt      int64            `json:"updatedAt"`
-		}{
-			Tag:            v.Tag,
-			Status:         v.AgentRun.Status,
-			Summary:        v.AgentRun.Summary,
-			SessionId:      v.AgentRun.SessionId,
-			SpawnedIssueId: v.AgentRun.SpawnedIssueId,
-			UpdatedAt:      v.AgentRun.UpdatedAt,
-		})
+		return MarshalTagged("BaseCellValue", "_tag", v.Tag, v.AgentRun)
 	case BaseCellValueTagCompare:
-		return json.Marshal(struct {
-			Tag   BaseCellValueTag `json:"_tag"`
-			Shots []ComparePair    `json:"shots"`
-		}{Tag: v.Tag, Shots: NonNilSlice(v.Shots)})
+		return MarshalTaggedValue("_tag", v.Tag, struct {
+			Shots []ComparePair `json:"shots"`
+		}{NonNilSlice(v.Shots)})
 	default:
 		return nil, fmt.Errorf("BaseCellValue: invalid _tag %q", v.Tag)
 	}
 }
 
 func (v *BaseCellValue) UnmarshalJSON(data []byte) error {
-	var tag struct {
-		Tag BaseCellValueTag `json:"_tag"`
-	}
-	if err := json.Unmarshal(data, &tag); err != nil {
+	tag, err := UnmarshalUnderscoreTag[BaseCellValueTag](data)
+	if err != nil {
 		return err
 	}
-	switch tag.Tag {
+	*v = BaseCellValue{Tag: tag}
+	switch tag {
 	case BaseCellValueTagText:
 		var p struct {
 			Value string `json:"value"`
@@ -379,8 +339,7 @@ func (v *BaseCellValue) UnmarshalJSON(data []byte) error {
 		if err := json.Unmarshal(data, &p); err != nil {
 			return err
 		}
-		*v = BaseCellValue{Tag: tag.Tag, Text: p.Value}
-		return nil
+		v.Text = p.Value
 	case BaseCellValueTagNumber:
 		var p struct {
 			Value JsNumber `json:"value"`
@@ -388,8 +347,7 @@ func (v *BaseCellValue) UnmarshalJSON(data []byte) error {
 		if err := json.Unmarshal(data, &p); err != nil {
 			return err
 		}
-		*v = BaseCellValue{Tag: tag.Tag, Number: p.Value}
-		return nil
+		v.Number = p.Value
 	case BaseCellValueTagBool:
 		var p struct {
 			Value bool `json:"value"`
@@ -397,8 +355,7 @@ func (v *BaseCellValue) UnmarshalJSON(data []byte) error {
 		if err := json.Unmarshal(data, &p); err != nil {
 			return err
 		}
-		*v = BaseCellValue{Tag: tag.Tag, Bool: p.Value}
-		return nil
+		v.Bool = p.Value
 	case BaseCellValueTagStrings:
 		var p struct {
 			Items []string `json:"items"`
@@ -406,22 +363,11 @@ func (v *BaseCellValue) UnmarshalJSON(data []byte) error {
 		if err := json.Unmarshal(data, &p); err != nil {
 			return err
 		}
-		*v = BaseCellValue{Tag: tag.Tag, Strings: p.Items}
-		return nil
+		v.Strings = p.Items
 	case BaseCellValueTagProgress:
-		var p BaseCellProgress
-		if err := json.Unmarshal(data, &p); err != nil {
-			return err
-		}
-		*v = BaseCellValue{Tag: tag.Tag, Progress: &p}
-		return nil
+		return UnmarshalTagged(data, &v.Progress)
 	case BaseCellValueTagDateRange:
-		var p BaseCellDateRange
-		if err := json.Unmarshal(data, &p); err != nil {
-			return err
-		}
-		*v = BaseCellValue{Tag: tag.Tag, DateRange: &p}
-		return nil
+		return UnmarshalTagged(data, &v.DateRange)
 	case BaseCellValueTagIssueRef:
 		var p struct {
 			IssueId IssueId `json:"issueId"`
@@ -429,8 +375,7 @@ func (v *BaseCellValue) UnmarshalJSON(data []byte) error {
 		if err := json.Unmarshal(data, &p); err != nil {
 			return err
 		}
-		*v = BaseCellValue{Tag: tag.Tag, IssueId: p.IssueId}
-		return nil
+		v.IssueId = p.IssueId
 	case BaseCellValueTagNoteRef:
 		var p struct {
 			NoteId NoteId `json:"noteId"`
@@ -438,8 +383,7 @@ func (v *BaseCellValue) UnmarshalJSON(data []byte) error {
 		if err := json.Unmarshal(data, &p); err != nil {
 			return err
 		}
-		*v = BaseCellValue{Tag: tag.Tag, NoteId: p.NoteId}
-		return nil
+		v.NoteId = p.NoteId
 	case BaseCellValueTagAgentRef:
 		var p struct {
 			AgentId string `json:"agentId"`
@@ -447,15 +391,9 @@ func (v *BaseCellValue) UnmarshalJSON(data []byte) error {
 		if err := json.Unmarshal(data, &p); err != nil {
 			return err
 		}
-		*v = BaseCellValue{Tag: tag.Tag, AgentId: p.AgentId}
-		return nil
+		v.AgentId = p.AgentId
 	case BaseCellValueTagAgentRun:
-		var p BaseCellAgentRun
-		if err := json.Unmarshal(data, &p); err != nil {
-			return err
-		}
-		*v = BaseCellValue{Tag: tag.Tag, AgentRun: &p}
-		return nil
+		return UnmarshalTagged(data, &v.AgentRun)
 	case BaseCellValueTagCompare:
 		var p struct {
 			Shots []ComparePair `json:"shots"`
@@ -463,11 +401,11 @@ func (v *BaseCellValue) UnmarshalJSON(data []byte) error {
 		if err := json.Unmarshal(data, &p); err != nil {
 			return err
 		}
-		*v = BaseCellValue{Tag: tag.Tag, Shots: p.Shots}
-		return nil
+		v.Shots = p.Shots
 	default:
-		return fmt.Errorf("BaseCellValue: invalid _tag %q", tag.Tag)
+		return fmt.Errorf("BaseCellValue: invalid _tag %q", tag)
 	}
+	return nil
 }
 
 // BaseRow accepts both "noteId" and alias "pageNoteId" on unmarshal, and always marshals "noteId".
@@ -487,31 +425,20 @@ func (r BaseRow) MarshalJSON() ([]byte, error) {
 }
 
 func (r *BaseRow) UnmarshalJSON(data []byte) error {
+	type alias BaseRow
 	var raw struct {
-		ID            string                   `json:"id"`
-		Cells         map[string]BaseCellValue `json:"cells"`
-		NoteId        *NoteId                  `json:"noteId"`
-		PageNoteId    *NoteId                  `json:"pageNoteId"`
-		AnnotationRef *BaseAnnotationRef       `json:"annotationRef,omitempty"`
-		CreatedAt     int64                    `json:"createdAt"`
-		UpdatedAt     int64                    `json:"updatedAt"`
+		alias
+		NoteId     *NoteId `json:"noteId"`
+		PageNoteId *NoteId `json:"pageNoteId"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
-	noteID := ""
+	*r = BaseRow(raw.alias)
 	if raw.NoteId != nil {
-		noteID = *raw.NoteId
+		r.NoteId = *raw.NoteId
 	} else if raw.PageNoteId != nil {
-		noteID = *raw.PageNoteId
-	}
-	*r = BaseRow{
-		ID:            raw.ID,
-		Cells:         raw.Cells,
-		NoteId:        noteID,
-		AnnotationRef: raw.AnnotationRef,
-		CreatedAt:     raw.CreatedAt,
-		UpdatedAt:     raw.UpdatedAt,
+		r.NoteId = *raw.PageNoteId
 	}
 	return nil
 }

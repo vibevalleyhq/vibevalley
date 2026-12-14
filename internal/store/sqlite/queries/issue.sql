@@ -251,9 +251,6 @@ SET
 WHERE id = ? AND revision = ?
 RETURNING revision;
 
--- name: IssueExists :one
-SELECT 1 FROM issue WHERE id = ? LIMIT 1;
-
 -- name: IssueResolveIDOrNumber :one
 SELECT id
 FROM issue

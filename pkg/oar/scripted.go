@@ -26,7 +26,7 @@ const (
 type Step struct {
 	Kind      StepKind
 	AgentPath []string
-	Event     EventKind
+	Event     core.EventKind
 	Sleep     time.Duration
 	RequestID string
 	Tool      string
@@ -36,26 +36,26 @@ type Step struct {
 }
 
 func StepText(text string) Step {
-	return Step{Kind: StepEmit, Event: EventKind{Type: EventTextDelta, Text: text}}
+	return Step{Kind: StepEmit, Event: core.EventKind{Type: core.EventTextDelta, Text: text}}
 }
 
 func StepThinking(text string) Step {
-	return Step{Kind: StepEmit, Event: EventKind{Type: EventThinkingDelta, Text: text}}
+	return Step{Kind: StepEmit, Event: core.EventKind{Type: core.EventThinkingDelta, Text: text}}
 }
 
 func StepSleepMs(ms uint64) Step {
 	return Step{Kind: StepSleep, Sleep: time.Duration(ms) * time.Millisecond}
 }
 
-func StepFinish(reason StopReason) Step {
-	return Step{Kind: StepEmit, Event: EventKind{Type: EventTurnFinished, Reason: reason}}
+func StepFinish(reason core.StopReason) Step {
+	return Step{Kind: StepEmit, Event: core.EventKind{Type: core.EventTurnFinished, Reason: reason}}
 }
 
-func StepEmitEvent(kind EventKind) Step {
+func StepEmitEvent(kind core.EventKind) Step {
 	return Step{Kind: StepEmit, Event: kind}
 }
 
-func StepEmitFromPath(path []string, kind EventKind) Step {
+func StepEmitFromPath(path []string, kind core.EventKind) Step {
 	return Step{Kind: StepEmitFrom, AgentPath: path, Event: kind}
 }
 
@@ -65,7 +65,7 @@ type TurnAsk struct {
 	Turn               int
 	Cwd                string
 	AppendSystemPrompt *string
-	McpServers         []McpServer
+	McpServers         []core.McpServer
 }
 
 // ComputedTurn dynamically produces steps for a scripted turn.
@@ -112,7 +112,7 @@ func DemoScript() Script {
 			StepText("I'll create "),
 			StepSleepMs(100),
 			StepText("`notes.txt`.\n"),
-			StepEmitEvent(EventKind{Type: EventToolCallStarted, ID: "tool-1", Name: "Write", Input: writeInput}),
+			StepEmitEvent(core.EventKind{Type: core.EventToolCallStarted, ID: "tool-1", Name: "Write", Input: writeInput}),
 			{
 				Kind:      StepPermission,
 				RequestID: "perm-1",
@@ -120,26 +120,26 @@ func DemoScript() Script {
 				Input:     writeInput,
 				Summary:   "Write notes.txt",
 				Denied: []Step{
-					StepEmitEvent(EventKind{Type: EventToolCallFinished, ID: "tool-1", OK: false, Output: "permission denied"}),
+					StepEmitEvent(core.EventKind{Type: core.EventToolCallFinished, ID: "tool-1", OK: false, Output: "permission denied"}),
 					StepText("I did not write the file."),
 				},
 			},
 			StepSleepMs(150),
-			StepEmitEvent(EventKind{Type: EventToolCallFinished, ID: "tool-1", OK: true, Output: "File created"}),
-			StepEmitEvent(EventKind{Type: EventFileChanged, Path: "notes.txt", Change: FileCreated}),
-			StepEmitEvent(EventKind{Type: EventToolCallStarted, ID: "task-1", Name: "Task", Input: taskInput}),
-			StepEmitFromPath([]string{"task-1"}, EventKind{Type: EventTextDelta, Text: "The note looks fine."}),
-			StepEmitEvent(EventKind{Type: EventToolCallFinished, ID: "task-1", OK: true, Output: "The note looks fine."}),
+			StepEmitEvent(core.EventKind{Type: core.EventToolCallFinished, ID: "tool-1", OK: true, Output: "File created"}),
+			StepEmitEvent(core.EventKind{Type: core.EventFileChanged, Path: "notes.txt", Change: core.FileCreated}),
+			StepEmitEvent(core.EventKind{Type: core.EventToolCallStarted, ID: "task-1", Name: "Task", Input: taskInput}),
+			StepEmitFromPath([]string{"task-1"}, core.EventKind{Type: core.EventTextDelta, Text: "The note looks fine."}),
+			StepEmitEvent(core.EventKind{Type: core.EventToolCallFinished, ID: "task-1", OK: true, Output: "The note looks fine."}),
 			StepText("Done."),
-			StepEmitEvent(EventKind{
-				Type:   EventTurnFinished,
-				Reason: StopCompleted,
-				Usage:  Usage{InputTokens: &inTok, OutputTokens: &outTok, CostUSD: &cost},
+			StepEmitEvent(core.EventKind{
+				Type:   core.EventTurnFinished,
+				Reason: core.StopCompleted,
+				Usage:  core.Usage{InputTokens: &inTok, OutputTokens: &outTok, CostUSD: &cost},
 			}),
 		}).
 		Turn([]Step{
 			StepText("Before I continue: "),
-			StepEmitEvent(EventKind{Type: EventQuestion, Text: "Which file should I change next?"}),
+			StepEmitEvent(core.EventKind{Type: core.EventQuestion, Text: "Which file should I change next?"}),
 		})
 }
 
@@ -148,8 +148,8 @@ type ScriptedRuntime struct {
 	id           string
 	displayName  string
 	script       Script
-	capabilities Capabilities
-	models       []ModelInfo
+	capabilities core.Capabilities
+	models       []core.ModelInfo
 	opened       atomic.Uint64
 }
 
@@ -158,7 +158,7 @@ func NewScriptedRuntime(id string, script Script) *ScriptedRuntime {
 		id:          id,
 		displayName: "Scripted (testing)",
 		script:      script,
-		capabilities: Capabilities{
+		capabilities: core.Capabilities{
 			Resume:             false,
 			Steer:              true,
 			Queue:              true,
@@ -168,10 +168,7 @@ func NewScriptedRuntime(id string, script Script) *ScriptedRuntime {
 			Usage:              true,
 			ConfigOptions:      false,
 		},
-		models: []ModelInfo{
-			NewModelInfo("scripted-small", "Scripted Small"),
-			NewModelInfo("scripted-large", "Scripted Large"),
-		},
+		models: []core.ModelInfo{core.NewModelInfo("scripted-small", "Scripted Small"), core.NewModelInfo("scripted-large", "Scripted Large")},
 	}
 }
 
@@ -179,33 +176,35 @@ func DemoScriptedRuntime() *ScriptedRuntime {
 	return NewScriptedRuntime("scripted", DemoScript())
 }
 
-func (r *ScriptedRuntime) WithCapabilities(caps Capabilities) *ScriptedRuntime {
+func (r *ScriptedRuntime) WithCapabilities(caps core.Capabilities) *ScriptedRuntime {
 	r.capabilities = caps
 	return r
 }
 
-func (r *ScriptedRuntime) ID() string                        { return r.id }
-func (r *ScriptedRuntime) DisplayName() string               { return r.displayName }
-func (r *ScriptedRuntime) Capabilities() Capabilities        { return r.capabilities }
-func (r *ScriptedRuntime) RefusedOptions() []RefusableOption { return RuntimeRefusedOptions(r.id) }
-func (r *ScriptedRuntime) ProbesStartAgent() bool            { return false }
+func (r *ScriptedRuntime) ID() string                      { return r.id }
+func (r *ScriptedRuntime) DisplayName() string             { return r.displayName }
+func (r *ScriptedRuntime) Capabilities() core.Capabilities { return r.capabilities }
+func (r *ScriptedRuntime) RefusedOptions() []core.RefusableOption {
+	return core.RuntimeRefusedOptions(r.id)
+}
+func (r *ScriptedRuntime) ProbesStartAgent() bool { return false }
 
-func (r *ScriptedRuntime) Installation(_ context.Context) Installation {
+func (r *ScriptedRuntime) Installation(_ context.Context) core.Installation {
 	ver := "0.1.0"
-	return Installation{Kind: InstallAvailable, Version: &ver, Path: "(built in)"}
+	return core.Installation{Kind: core.InstallAvailable, Version: &ver, Path: "(built in)"}
 }
 
-func (r *ScriptedRuntime) ListModels(_ context.Context) ([]ModelInfo, error) {
-	out := make([]ModelInfo, len(r.models))
+func (r *ScriptedRuntime) ListModels(_ context.Context) ([]core.ModelInfo, error) {
+	out := make([]core.ModelInfo, len(r.models))
 	copy(out, r.models)
 	return out, nil
 }
 
-func (r *ScriptedRuntime) AccountUsage(_ context.Context) (AccountUsage, error) {
-	return AccountUsage{Kind: AccountUsageUnsupported, Reason: "capability_unavailable"}, nil
+func (r *ScriptedRuntime) AccountUsage(_ context.Context) (core.AccountUsage, error) {
+	return core.AccountUsage{Kind: core.AccountUsageUnsupported, Reason: "capability_unavailable"}, nil
 }
 
-func (r *ScriptedRuntime) Open(_ context.Context, opts SessionOptions) (Session, error) {
+func (r *ScriptedRuntime) Open(_ context.Context, opts core.SessionOptions) (core.Session, error) {
 	if err := core.RefuseByCapabilities(r.id, r.capabilities, &opts); err != nil {
 		return nil, err
 	}
@@ -218,10 +217,10 @@ func (r *ScriptedRuntime) Open(_ context.Context, opts SessionOptions) (Session,
 			}
 		}
 		if !found {
-			return nil, UnsupportedError("model", fmt.Sprintf("%s has no model `%s`", r.id, *opts.Model))
+			return nil, core.UnsupportedError("model", fmt.Sprintf("%s has no model `%s`", r.id, *opts.Model))
 		}
 	}
-	if err := CheckCwd(opts.Cwd); err != nil {
+	if err := core.CheckCwd(opts.Cwd); err != nil {
 		return nil, err
 	}
 	var sessionID string
@@ -234,19 +233,19 @@ func (r *ScriptedRuntime) Open(_ context.Context, opts SessionOptions) (Session,
 	if err != nil {
 		return nil, err
 	}
-	sc.EmitRoot(EventKind{Type: EventSessionStarted, SessionID: sessionID, Model: opts.Model})
+	sc.EmitRoot(core.EventKind{Type: core.EventSessionStarted, SessionID: sessionID, Model: opts.Model})
 	sessCtx, sessCancel := context.WithCancel(context.Background())
 	drv := &scriptedDriver{
 		core:               sc,
 		script:             r.script,
 		cwd:                opts.Cwd,
 		appendSystemPrompt: opts.AppendSystemPrompt,
-		mcpServers:         append([]McpServer(nil), opts.McpServers...),
+		mcpServers:         append([]core.McpServer(nil), opts.McpServers...),
 		sessionCtx:         sessCtx,
 		sessionCancel:      sessCancel,
-		answers:            make(chan PermissionDecision, 64),
+		answers:            make(chan core.PermissionDecision, 64),
 	}
-	return NewCoreSession(sc, drv, r.capabilities), nil
+	return core.NewCoreSession(sc, drv, r.capabilities), nil
 }
 
 type scriptedFlow uint8
@@ -259,22 +258,23 @@ const (
 )
 
 type scriptedDriver struct {
-	BaseDriver
-	core               *SessionCore
+	core.BaseDriver
+
+	core               *core.SessionCore
 	script             Script
 	cwd                string
 	appendSystemPrompt *string
-	mcpServers         []McpServer
+	mcpServers         []core.McpServer
 	turnIndex          atomic.Int64
 	sessionCtx         context.Context
 	sessionCancel      context.CancelFunc
 	turnMu             sync.Mutex
 	currentCancel      context.CancelFunc
-	answers            chan PermissionDecision
+	answers            chan core.PermissionDecision
 	answerRunMu        sync.Mutex
 }
 
-func runScriptedSteps(ctx context.Context, sc *SessionCore, answers <-chan PermissionDecision, steps []Step, prompt string) scriptedFlow {
+func runScriptedSteps(ctx context.Context, sc *core.SessionCore, answers <-chan core.PermissionDecision, steps []Step, prompt string) scriptedFlow {
 	if ctx.Err() != nil {
 		return flowAborted
 	}
@@ -289,10 +289,10 @@ func runScriptedSteps(ctx context.Context, sc *SessionCore, answers <-chan Permi
 				path = append([]string(nil), step.AgentPath...)
 			}
 			ev := step.Event
-			if ev.Type == EventTextDelta || ev.Type == EventThinkingDelta {
+			if ev.Type == core.EventTextDelta || ev.Type == core.EventThinkingDelta {
 				ev.Text = strings.ReplaceAll(ev.Text, "{prompt}", prompt)
 			}
-			finished := len(path) == 0 && ev.Type == EventTurnFinished
+			finished := len(path) == 0 && ev.Type == core.EventTurnFinished
 			sc.Emit(path, ev)
 			if finished {
 				return flowFinished
@@ -306,14 +306,14 @@ func runScriptedSteps(ctx context.Context, sc *SessionCore, answers <-chan Permi
 			case <-timer.C:
 			}
 		case StepPermission:
-			sc.EmitRoot(EventKind{
-				Type:      EventPermissionRequested,
+			sc.EmitRoot(core.EventKind{
+				Type:      core.EventPermissionRequested,
 				RequestID: step.RequestID,
 				Tool:      step.Tool,
 				Input:     step.Input,
 				Summary:   step.Summary,
 			})
-			var decision PermissionDecision
+			var decision core.PermissionDecision
 			select {
 			case <-ctx.Done():
 				return flowAborted
@@ -323,7 +323,7 @@ func runScriptedSteps(ctx context.Context, sc *SessionCore, answers <-chan Permi
 				}
 				decision = d
 			}
-			if decision.Kind == DecisionDeny {
+			if decision.Kind == core.DecisionDeny {
 				flow := runScriptedSteps(ctx, sc, answers, step.Denied, prompt)
 				if flow == flowContinue {
 					return flowEndTurn
@@ -335,7 +335,7 @@ func runScriptedSteps(ctx context.Context, sc *SessionCore, answers <-chan Permi
 	return flowContinue
 }
 
-func (d *scriptedDriver) StartTurn(_ context.Context, content []ContentBlock) error {
+func (d *scriptedDriver) StartTurn(_ context.Context, content []core.ContentBlock) error {
 	idx := int(d.turnIndex.Add(1) - 1)
 	var steps []Step
 	if len(d.script.Turns) > 0 {
@@ -359,7 +359,7 @@ drained:
 	d.currentCancel = turnCancel
 	d.turnMu.Unlock()
 
-	prompt := RenderText(content)
+	prompt := core.RenderText(content)
 	d.core.Spawn(func() {
 		defer turnCancel()
 		if d.script.Computed != nil {
@@ -372,8 +372,8 @@ drained:
 			}
 			computedSteps, err := d.script.Computed(ask)
 			if err != nil {
-				d.core.EmitRoot(EventKind{Type: EventError, Message: err.Error()})
-				d.core.EmitRoot(EventKind{Type: EventTurnFinished, Reason: StopError})
+				d.core.EmitRoot(core.EventKind{Type: core.EventError, Message: err.Error()})
+				d.core.EmitRoot(core.EventKind{Type: core.EventTurnFinished, Reason: core.StopError})
 				return
 			}
 			steps = computedSteps
@@ -385,15 +385,15 @@ drained:
 		case flowFinished:
 			return
 		case flowAborted:
-			d.core.EmitRoot(EventKind{Type: EventTurnFinished, Reason: StopAborted})
+			d.core.EmitRoot(core.EventKind{Type: core.EventTurnFinished, Reason: core.StopAborted})
 		default:
-			d.core.EmitRoot(EventKind{Type: EventTurnFinished, Reason: StopCompleted})
+			d.core.EmitRoot(core.EventKind{Type: core.EventTurnFinished, Reason: core.StopCompleted})
 		}
 	})
 	return nil
 }
 
-func (d *scriptedDriver) Steer(_ context.Context, _ []ContentBlock) error { return nil }
+func (d *scriptedDriver) Steer(_ context.Context, _ []core.ContentBlock) error { return nil }
 
 func (d *scriptedDriver) Abort(_ context.Context) error {
 	d.turnMu.Lock()
@@ -405,12 +405,12 @@ func (d *scriptedDriver) Abort(_ context.Context) error {
 	return nil
 }
 
-func (d *scriptedDriver) RespondPermission(ctx context.Context, _ string, decision PermissionDecision) error {
+func (d *scriptedDriver) RespondPermission(ctx context.Context, _ string, decision core.PermissionDecision) error {
 	select {
 	case d.answers <- decision:
 		return nil
 	case <-ctx.Done():
-		return IoError(ctx.Err().Error())
+		return core.IoError(ctx.Err().Error())
 	}
 }
 

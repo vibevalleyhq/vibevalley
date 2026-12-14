@@ -70,20 +70,6 @@ func (q *Queries) CronDelete(ctx context.Context, id string) error {
 	return err
 }
 
-const cronExists = `-- name: CronExists :one
-SELECT 1
-FROM cron
-WHERE id = ?
-LIMIT 1
-`
-
-func (q *Queries) CronExists(ctx context.Context, id string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, cronExists, id)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
 const cronGet = `-- name: CronGet :one
 SELECT id, name, body, channel_id, agent, repo, issue_id, spec, tz, enabled, created_at, last_run, set_by, pending, revision
 FROM cron

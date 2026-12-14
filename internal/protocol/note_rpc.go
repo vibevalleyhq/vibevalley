@@ -233,56 +233,37 @@ type NoteEvent struct {
 	Files *NoteEventFiles
 }
 
+func (f NoteEventFiles) MarshalJSON() ([]byte, error) {
+	type alias NoteEventFiles
+	f.Files = NonNilSlice(f.Files)
+	f.Deleted = NonNilSlice(f.Deleted)
+	return json.Marshal(alias(f))
+}
+
 func (e NoteEvent) MarshalJSON() ([]byte, error) {
 	switch e.Tag {
 	case NoteEventTagFiles:
-		if e.Files == nil {
-			return nil, fmt.Errorf("NoteEvent(Files): nil payload")
-		}
-		return json.Marshal(struct {
-			Tag       NoteEventTag   `json:"_tag"`
-			Seq       int64          `json:"seq"`
-			Files     []NoteFileMeta `json:"files"`
-			Deleted   []string       `json:"deleted"`
-			Origin    *string        `json:"origin,omitempty"`
-			Frontiers *string        `json:"frontiers,omitempty"`
-		}{
-			Tag:       e.Tag,
-			Seq:       e.Files.Seq,
-			Files:     NonNilSlice(e.Files.Files),
-			Deleted:   NonNilSlice(e.Files.Deleted),
-			Origin:    e.Files.Origin,
-			Frontiers: e.Files.Frontiers,
-		})
+		return MarshalTagged("NoteEvent", "_tag", e.Tag, e.Files)
 	case NoteEventTagReset:
-		return json.Marshal(struct {
-			Tag NoteEventTag `json:"_tag"`
-		}{Tag: e.Tag})
+		return MarshalTagOnly("_tag", e.Tag)
 	default:
 		return nil, fmt.Errorf("NoteEvent: invalid _tag %q", e.Tag)
 	}
 }
 
 func (e *NoteEvent) UnmarshalJSON(data []byte) error {
-	var tag struct {
-		Tag NoteEventTag `json:"_tag"`
-	}
-	if err := json.Unmarshal(data, &tag); err != nil {
+	tag, err := UnmarshalUnderscoreTag[NoteEventTag](data)
+	if err != nil {
 		return err
 	}
-	switch tag.Tag {
+	*e = NoteEvent{Tag: tag}
+	switch tag {
 	case NoteEventTagFiles:
-		var v NoteEventFiles
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		*e = NoteEvent{Tag: tag.Tag, Files: &v}
-		return nil
+		return UnmarshalTagged(data, &e.Files)
 	case NoteEventTagReset:
-		*e = NoteEvent{Tag: tag.Tag}
 		return nil
 	default:
-		return fmt.Errorf("NoteEvent: invalid _tag %q", tag.Tag)
+		return fmt.Errorf("NoteEvent: invalid _tag %q", tag)
 	}
 }
 

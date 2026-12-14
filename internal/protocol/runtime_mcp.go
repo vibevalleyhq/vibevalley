@@ -80,9 +80,7 @@ func McpInstallStatusUnsupported(reason string) McpInstallStatus {
 func (s McpInstallStatus) MarshalJSON() ([]byte, error) {
 	switch s.Kind {
 	case McpInstallStatusKindNotInstalled:
-		return json.Marshal(struct {
-			Kind McpInstallStatusKind `json:"kind"`
-		}{s.Kind})
+		return MarshalTagOnly("kind", s.Kind)
 	case McpInstallStatusKindInstalled:
 		if s.Transport == nil {
 			return nil, fmt.Errorf("McpInstallStatus(installed): missing transport")
@@ -111,53 +109,30 @@ func (s McpInstallStatus) MarshalJSON() ([]byte, error) {
 }
 
 func (s *McpInstallStatus) UnmarshalJSON(data []byte) error {
-	var tag struct {
-		Kind McpInstallStatusKind `json:"kind"`
-	}
-	if err := json.Unmarshal(data, &tag); err != nil {
+	type alias McpInstallStatus
+	var raw alias
+	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
-	switch tag.Kind {
+	switch raw.Kind {
 	case McpInstallStatusKindNotInstalled:
-		*s = McpInstallStatus{Kind: tag.Kind}
-		return nil
+		*s = McpInstallStatus{Kind: raw.Kind}
 	case McpInstallStatusKindInstalled:
-		var v struct {
-			Transport *McpServerTransportKind `json:"transport"`
-		}
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		if v.Transport == nil {
+		if raw.Transport == nil {
 			return fmt.Errorf("McpInstallStatus(installed): missing transport")
 		}
-		*s = McpInstallStatus{Kind: tag.Kind, Transport: v.Transport}
-		return nil
+		*s = McpInstallStatus{Kind: raw.Kind, Transport: raw.Transport}
 	case McpInstallStatusKindOutdated:
-		var v struct {
-			Current *McpServerTransportKind `json:"current"`
-			Reason  string                  `json:"reason"`
-		}
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		if v.Current == nil {
+		if raw.Current == nil {
 			return fmt.Errorf("McpInstallStatus(outdated): missing current")
 		}
-		*s = McpInstallStatus{Kind: tag.Kind, Current: v.Current, Reason: v.Reason}
-		return nil
+		*s = McpInstallStatus{Kind: raw.Kind, Current: raw.Current, Reason: raw.Reason}
 	case McpInstallStatusKindUnsupported:
-		var v struct {
-			Reason string `json:"reason"`
-		}
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		*s = McpInstallStatus{Kind: tag.Kind, Reason: v.Reason}
-		return nil
+		*s = McpInstallStatus{Kind: raw.Kind, Reason: raw.Reason}
 	default:
-		return fmt.Errorf("McpInstallStatus: unknown kind %q", tag.Kind)
+		return fmt.Errorf("McpInstallStatus: unknown kind %q", raw.Kind)
 	}
+	return nil
 }
 
 type McpHostInfo struct {

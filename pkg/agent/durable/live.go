@@ -12,136 +12,96 @@ type docKey struct {
 	docKind   string
 }
 
-type docSubscriber struct {
-	ch     chan DocumentEvent
+type subscriber[T any] struct {
+	ch     chan T
 	closed bool
 }
 
-type taskSubscriber struct {
-	ch     chan struct{}
-	closed bool
+func closeSubscribers[T any](m map[*subscriber[T]]struct{}) {
+	for sub := range m {
+		if !sub.closed {
+			sub.closed = true
+			close(sub.ch)
+		}
+		delete(m, sub)
+	}
 }
 
-// LiveHub coordinates document/task wake channels, commit stats, and clock for storage backends.
-//
-// Lock ordering rule: whenever a backend storage lock and LiveHub.mu are both acquired,
-// the backend storage lock MUST always be acquired BEFORE LiveHub.mu.
-type LiveHub struct {
+// liveHub coordinates document/task wake channels, commit stats, and clock for Store.
+// Lock ordering rule: Store.mu MUST always be acquired BEFORE liveHub.mu.
+type liveHub struct {
 	mu      sync.Mutex
-	docs    map[*docSubscriber]struct{}
-	tasks   map[*taskSubscriber]struct{}
+	docs    map[*subscriber[DocumentEvent]]struct{}
+	tasks   map[*subscriber[struct{}]]struct{}
 	stats   CommitStats
 	closed  atomic.Bool
 	clockFn func() int64
 }
 
-// NewLiveHub creates a LiveHub using clock (or NowMS if clock is nil).
-func NewLiveHub(clock func() int64) *LiveHub {
+func newLiveHub(clock func() int64) *liveHub {
 	if clock == nil {
 		clock = NowMS
 	}
-	return &LiveHub{
-		docs:    make(map[*docSubscriber]struct{}),
-		tasks:   make(map[*taskSubscriber]struct{}),
+	return &liveHub{
+		docs:    make(map[*subscriber[DocumentEvent]]struct{}),
+		tasks:   make(map[*subscriber[struct{}]]struct{}),
 		clockFn: clock,
 	}
 }
 
-// NowMS returns the current timestamp in milliseconds from the configured clock.
-func (h *LiveHub) NowMS() int64 {
-	return h.clockFn()
-}
+func (h *liveHub) NowMS() int64   { return h.clockFn() }
+func (h *liveHub) IsClosed() bool { return h.closed.Load() }
 
-// IsClosed reports whether the hub has been marked closed.
-func (h *LiveHub) IsClosed() bool {
-	return h.closed.Load()
-}
-
-// MarkClosed marks the hub closed and closes all active subscriber channels.
-func (h *LiveHub) MarkClosed() {
+func (h *liveHub) MarkClosed() {
 	h.closed.Store(true)
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for sub := range h.docs {
-		if !sub.closed {
-			sub.closed = true
-			close(sub.ch)
-		}
-		delete(h.docs, sub)
-	}
-	for sub := range h.tasks {
-		if !sub.closed {
-			sub.closed = true
-			close(sub.ch)
-		}
-		delete(h.tasks, sub)
-	}
+	closeSubscribers(h.docs)
+	closeSubscribers(h.tasks)
 }
 
-// SubscribeDocuments subscribes to committed DocumentEvents.
-// Returns the event channel, an idempotent unsubscribe function, or ErrClosed if closed.
-func (h *LiveHub) SubscribeDocuments() (<-chan DocumentEvent, func(), error) {
+func subscribeHub[T any](h *liveHub, m map[*subscriber[T]]struct{}, buf int) (<-chan T, func(), error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.IsClosed() {
 		return nil, nil, NewError(ErrClosed, "")
 	}
-	sub := &docSubscriber{ch: make(chan DocumentEvent, 4096)}
-	h.docs[sub] = struct{}{}
-	unsub := func() {
+	sub := &subscriber[T]{ch: make(chan T, buf)}
+	m[sub] = struct{}{}
+	return sub.ch, func() {
 		h.mu.Lock()
 		defer h.mu.Unlock()
-		if _, ok := h.docs[sub]; ok {
-			delete(h.docs, sub)
+		if _, ok := m[sub]; ok {
+			delete(m, sub)
 			if !sub.closed {
 				sub.closed = true
 				close(sub.ch)
 			}
 		}
-	}
-	return sub.ch, unsub, nil
+	}, nil
 }
 
-// SubscribeTasks subscribes to coalesced task/signal wake hints (buffer 1).
-// Returns the wake channel, an idempotent unsubscribe function, or ErrClosed if closed.
-func (h *LiveHub) SubscribeTasks() (<-chan struct{}, func(), error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.IsClosed() {
-		return nil, nil, NewError(ErrClosed, "")
-	}
-	sub := &taskSubscriber{ch: make(chan struct{}, 1)}
-	h.tasks[sub] = struct{}{}
-	unsub := func() {
-		h.mu.Lock()
-		defer h.mu.Unlock()
-		if _, ok := h.tasks[sub]; ok {
-			delete(h.tasks, sub)
-			if !sub.closed {
-				sub.closed = true
-				close(sub.ch)
-			}
-		}
-	}
-	return sub.ch, unsub, nil
+func (h *liveHub) SubscribeDocuments() (<-chan DocumentEvent, func(), error) {
+	return subscribeHub(h, h.docs, 4096)
 }
 
-// RecordRequest increments the total write transaction request counter.
-func (h *LiveHub) RecordRequest() {
+func (h *liveHub) SubscribeTasks() (<-chan struct{}, func(), error) {
+	return subscribeHub(h, h.tasks, 1)
+}
+
+func (h *liveHub) RecordRequest() {
 	h.mu.Lock()
 	h.stats.Requests++
 	h.mu.Unlock()
 }
 
-// RecordFailure increments the failed write transaction counter.
-func (h *LiveHub) RecordFailure() {
+func (h *liveHub) RecordFailure() {
 	h.mu.Lock()
 	h.stats.FailedOps++
 	h.mu.Unlock()
 }
 
-// RecordCommitAndPublish updates commit stats and publishes document events and task wake hints.
-func (h *LiveHub) RecordCommitAndPublish(events []DocumentEvent, tasksChanged bool) {
+func (h *liveHub) RecordCommitAndPublish(events []DocumentEvent, tasksChanged bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.stats.Batches++
@@ -175,8 +135,7 @@ func (h *LiveHub) RecordCommitAndPublish(events []DocumentEvent, tasksChanged bo
 	}
 }
 
-// Stats returns a snapshot of commit statistics.
-func (h *LiveHub) Stats() CommitStats {
+func (h *liveHub) Stats() CommitStats {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.stats

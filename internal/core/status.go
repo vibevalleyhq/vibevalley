@@ -31,37 +31,6 @@ func sessionOf(state *protocol.SpaceState, id string) *protocol.Session {
 	return nil
 }
 
-func sessionOnIssue(state *protocol.SpaceState, issueId string) *protocol.Session {
-	var item *protocol.Issue
-	for i := range state.Issues {
-		if state.Issues[i].Id == issueId {
-			item = &state.Issues[i]
-			break
-		}
-	}
-	if item == nil {
-		return nil
-	}
-	var on *protocol.Session
-	for _, a := range item.Assignments {
-		for _, exec := range a.Executions {
-			if h := sessionOf(state, exec.Session); h != nil && !h.IsReadonlyIssueHelper() {
-				if on == nil || h.HiredAt >= on.HiredAt {
-					on = h
-				}
-			}
-		}
-	}
-	if on == nil {
-		if latest, ok := item.LatestSessionId(); ok {
-			if h := sessionOf(state, latest); h != nil && !h.IsReadonlyIssueHelper() {
-				on = h
-			}
-		}
-	}
-	return on
-}
-
 func awaitsFeedback(issue *protocol.Issue, session *protocol.Session) bool {
 	if session == nil {
 		return false
@@ -405,10 +374,10 @@ func applyIssueStatuses(issues []protocol.Issue, sessions []protocol.Session) bo
 		next.Moves = StatusMoves(&next)
 		next.FillAssignmentFields()
 		if next.Status == t.Status &&
-			issueRefiningEqual(next.Refining, t.Refining) &&
+			ptrEqual(next.Refining, t.Refining) &&
 			issueStageEqual(next.Stage, t.Stage) &&
 			issueMovesEqual(next.Moves, t.Moves) &&
-			optStringPtrEqual(next.AssignedAgent, t.AssignedAgent) &&
+			ptrEqual(next.AssignedAgent, t.AssignedAgent) &&
 			slices.Equal(next.Sessions, t.Sessions) {
 			continue
 		}
@@ -588,16 +557,6 @@ func PickIssues(all []protocol.Issue, f protocol.IssueFilter, now int64) []proto
 		found = found[:int(*f.Limit)]
 	}
 	return found
-}
-
-func openFindings(t *protocol.Issue) int {
-	n := 0
-	for _, f := range t.Findings {
-		if !f.Resolved {
-			n++
-		}
-	}
-	return n
 }
 
 func BoardSummaryOf(issues []protocol.Issue, sessions []protocol.Session, channels []protocol.Channel, evaluatedAt *int64) protocol.BoardSummary {

@@ -17,6 +17,7 @@ import (
 	"vibevalley.dev/vibevalley/pkg/agent/durable"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/pkg/oar"
+	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
 // --- Shared test doubles ---
@@ -1411,7 +1412,7 @@ func TestOarRunCrashAfterTurnStartedReturnsInterrupted(t *testing.T) {
 		Cwd:              dir,
 		CanonicalCwd:     canon,
 		Prompt:           "do side effect",
-		PermissionMode:   oar.PermissionBypass,
+		PermissionMode:   oarcore.PermissionBypass,
 		Depth:            0,
 	})
 	crashed := durable.NewTask(OarTaskKind, OarPhaseRun)
@@ -1475,7 +1476,7 @@ func TestOarRunConcurrentMutatingCwdMutex(t *testing.T) {
 		case <-release:
 		case <-time.After(5 * time.Second):
 		}
-		return []oar.Step{oar.StepText("done"), oar.StepFinish(oar.StopCompleted)}, nil
+		return []oar.Step{oar.StepText("done"), oar.StepFinish(oarcore.StopCompleted)}, nil
 	})))
 
 	store, err := durable.OpenSQLiteMemoryStore(ctx)
@@ -1687,11 +1688,11 @@ func TestOarRunDepthLimitAndAbortCleanup(t *testing.T) {
 		if err != nil {
 			t.Fatalf("require: %v", err)
 		}
-		sess1, err := rt.Open(ctx, oar.SessionOptions{Cwd: dir})
+		sess1, err := rt.Open(ctx, oarcore.SessionOptions{Cwd: dir})
 		if err != nil {
 			t.Fatalf("open sess1: %v", err)
 		}
-		sess2, err := rt.Open(ctx, oar.SessionOptions{Cwd: dir})
+		sess2, err := rt.Open(ctx, oarcore.SessionOptions{Cwd: dir})
 		if err != nil {
 			t.Fatalf("open sess2: %v", err)
 		}
@@ -1737,7 +1738,7 @@ func TestOarRunDepthLimitAndAbortCleanup(t *testing.T) {
 				VendorSessionID: sess1.ID(),
 				Cwd:             dir,
 				CanonicalCwd:    canon,
-				PermissionMode:  oar.PermissionPlan,
+				PermissionMode:  oarcore.PermissionPlan,
 				Session:         sess1,
 			},
 		}
@@ -1750,7 +1751,7 @@ func TestOarRunDepthLimitAndAbortCleanup(t *testing.T) {
 				VendorSessionID: sess2.ID(),
 				Cwd:             dir,
 				CanonicalCwd:    canon,
-				PermissionMode:  oar.PermissionPlan,
+				PermissionMode:  oarcore.PermissionPlan,
 				Session:         sess2,
 			},
 		}

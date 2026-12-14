@@ -3,7 +3,6 @@ package pele
 import (
 	"fmt"
 	"math"
-	"sort"
 	"strings"
 )
 
@@ -15,2121 +14,398 @@ func registerDiag_architecture() {
 	})
 }
 
-type ArchSide uint8
-
-const (
-	ArchSideL ArchSide = iota
-	ArchSideR
-	ArchSideT
-	ArchSideB
-)
-
-func archSideFromStr(s string) (ArchSide, bool) {
-	switch s {
-	case "L":
-		return ArchSideL, true
-	case "R":
-		return ArchSideR, true
-	case "T":
-		return ArchSideT, true
-	case "B":
-		return ArchSideB, true
-	default:
-		return 0, false
-	}
+type archNode struct {
+	id, kind, icon, label, parent string // kind: group|service|junction
 }
 
-type ArchAlignDir uint8
-
-const (
-	ArchAlignRow ArchAlignDir = iota
-	ArchAlignColumn
-)
-
-func (d ArchAlignDir) String() string {
-	if d == ArchAlignColumn {
-		return "column"
-	}
-	return "row"
+type archEdge struct {
+	id, from, to   string
+	fromSide       byte // L|R|T|B
+	toSide         byte // L|R|T|B
+	arrowStart     bool
+	arrowEnd       bool
+	fromGroupEdge  bool
+	toGroupEdge    bool
 }
 
-type ArchNodeKind uint8
-
-const (
-	ArchNodeService ArchNodeKind = iota
-	ArchNodeJunction
-)
-
-type ArchNode struct {
-	Kind     ArchNodeKind
-	ID       string
-	Icon     string
-	IconText string
-	Title    string
-	InGroup  string
+type archModel struct {
+	title    string
+	accTitle string
+	accDescr string
+	nodes    []*archNode
+	byID     map[string]*archNode
+	edges    []archEdge
 }
 
-type ArchGroup struct {
-	ID      string
-	Icon    string
-	Title   string
-	InGroup string
-}
+func (m *archModel) DiagramType() DiagramType { return DiagramArchitecture }
 
-type ArchEdge struct {
-	LhsID    string
-	LhsDir   ArchSide
-	LhsInto  bool
-	LhsGroup bool
-	RhsID    string
-	RhsDir   ArchSide
-	RhsInto  bool
-	RhsGroup bool
-	Title    string
-}
-
-type ArchLayoutHint struct {
-	Direction ArchAlignDir
-	Members   []string
-}
-
-type ArchitectureModel struct {
-	Title       string
-	AccTitle    string
-	AccDescr    string
-	Nodes       map[string]*ArchNode
-	NodeOrder   []string
-	Groups      map[string]*ArchGroup
-	GroupOrder  []string
-	Edges       []ArchEdge
-	LayoutHints []ArchLayoutHint
-	registered  map[string]uint8 // 1 = node, 2 = group
-}
-
-func (m *ArchitectureModel) DiagramType() DiagramType { return DiagramArchitecture }
-
-func (m *ArchitectureModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
-	return renderArchitecture(m, ctx), nil
-}
-
-func (m *ArchitectureModel) HitGraph() ExtractedModelGraph {
-	nodes := make(map[string]ModelNodeMeta, len(m.NodeOrder))
-	for _, id := range m.NodeOrder {
-		n := m.Nodes[id]
-		lbl := n.Title
-		if lbl == "" {
-			lbl = n.ID
+func (m *archModel) HitGraph() ExtractedModelGraph {
+	nodes := make(map[string]ModelNodeMeta, len(m.nodes))
+	for _, n := range m.nodes {
+		if n.kind == "group" {
+			continue
 		}
-		nodes[id] = ModelNodeMeta{ID: id, Label: lbl}
+		nodes[n.id] = ModelNodeMeta{ID: n.id, Label: n.label}
 	}
-	edges := make([]ModelEdgeMeta, 0, len(m.Edges))
-	for _, e := range m.Edges {
-		edges = append(edges, ModelEdgeMeta{
-			ID:     e.LhsID + "-" + e.RhsID,
-			FromID: e.LhsID,
-			ToID:   e.RhsID,
-			Label:  e.Title,
-		})
+	edges := make([]ModelEdgeMeta, 0, len(m.edges))
+	for _, e := range m.edges {
+		edges = append(edges, ModelEdgeMeta{ID: e.id, FromID: e.from, ToID: e.to})
 	}
 	return ExtractedModelGraph{Nodes: nodes, Edges: edges}
 }
 
-func archSemErr(msg string) *PeleError {
-	return NewPeleError(msg, ErrorSemantic).WithDiagramType(DiagramArchitecture)
+func (m *archModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
+	return drawArchitecture(m, ctx), nil
 }
 
-func (m *ArchitectureModel) register(kindName string, regKind uint8, id, parent string) *PeleError {
-	if existing, ok := m.registered[id]; ok {
-		exStr := "node"
-		if existing == 2 {
-			exStr = "group"
-		}
-		return archSemErr(fmt.Sprintf("The %s id [%s] is already in use by another %s", kindName, id, exStr))
+func archParseDecl(rest, kind string) (*archNode, bool) {
+	// Formats: `id(icon)[label] in parent` | `id[label] in parent` | `id in parent`
+	parent := ""
+	if idx := strings.LastIndex(rest, " in "); idx > 0 {
+		parent = strings.TrimSpace(rest[idx+4:])
+		rest = strings.TrimSpace(rest[:idx])
 	}
-	if parent != "" {
-		if id == parent {
-			return archSemErr(fmt.Sprintf("The %s [%s] cannot be placed within itself", kindName, id))
-		}
-		pKind, ok := m.registered[parent]
-		if !ok {
-			return archSemErr(fmt.Sprintf("The %s [%s]'s parent does not exist. Please make sure the parent is created before this %s", kindName, id, kindName))
-		}
-		if pKind == 1 {
-			return archSemErr(fmt.Sprintf("The %s [%s]'s parent is not a group", kindName, id))
+	label := ""
+	if lb := strings.IndexByte(rest, '['); lb >= 0 {
+		if rb := strings.LastIndexByte(rest, ']'); rb > lb {
+			label = strings.TrimSpace(rest[lb+1 : rb])
+			rest = strings.TrimSpace(rest[:lb])
 		}
 	}
-	m.registered[id] = regKind
-	return nil
+	icon := ""
+	if lp := strings.IndexByte(rest, '('); lp >= 0 {
+		if rp := strings.LastIndexByte(rest, ')'); rp > lp {
+			icon = strings.TrimSpace(rest[lp+1 : rp])
+			rest = strings.TrimSpace(rest[:lp])
+		}
+	}
+	id := strings.TrimSpace(rest)
+	if id == "" {
+		return nil, false
+	}
+	if label == "" {
+		label = id
+	}
+	return &archNode{id: id, kind: kind, icon: icon, label: label, parent: parent}, true
 }
 
-func (m *ArchitectureModel) addGroup(g ArchGroup) *PeleError {
-	if err := m.register("group", 2, g.ID, g.InGroup); err != nil {
-		return err
+func archParseSide(s string) (id string, side byte, groupEdge bool, ok bool) {
+	s = strings.TrimSpace(s)
+	if strings.HasSuffix(s, "{group}") {
+		groupEdge = true
+		s = strings.TrimSpace(strings.TrimSuffix(s, "{group}"))
 	}
-	cp := g
-	m.Groups[g.ID] = &cp
-	m.GroupOrder = append(m.GroupOrder, g.ID)
-	return nil
-}
-
-func (m *ArchitectureModel) addNode(n ArchNode) *PeleError {
-	kindName := "service"
-	if n.Kind == ArchNodeJunction {
-		kindName = "junction"
+	if strings.HasPrefix(s, "{group}") {
+		groupEdge = true
+		s = strings.TrimSpace(strings.TrimPrefix(s, "{group}"))
 	}
-	if err := m.register(kindName, 1, n.ID, n.InGroup); err != nil {
-		return err
+	a, b, has := strings.Cut(s, ":")
+	if !has {
+		return s, 'R', groupEdge, s != ""
 	}
-	cp := n
-	m.Nodes[n.ID] = &cp
-	m.NodeOrder = append(m.NodeOrder, n.ID)
-	return nil
-}
-
-func (m *ArchitectureModel) addEdge(e ArchEdge) *PeleError {
-	ends := [2]struct {
-		side    string
-		id      string
-		crosses bool
-	}{
-		{"left", e.LhsID, e.LhsGroup},
-		{"right", e.RhsID, e.RhsGroup},
+	a, b = strings.TrimSpace(a), strings.TrimSpace(b)
+	if len(b) == 1 && strings.ContainsAny(b, "LRTBlrtb") {
+		return a, strings.ToUpper(b)[0], groupEdge, a != ""
 	}
-	for _, end := range ends {
-		if _, ok := m.registered[end.id]; !ok {
-			return archSemErr(fmt.Sprintf("The %s-hand id [%s] does not yet exist. Please create the service/group before declaring an edge to it.", end.side, end.id))
-		}
+	if len(a) == 1 && strings.ContainsAny(a, "LRTBlrtb") {
+		return b, strings.ToUpper(a)[0], groupEdge, b != ""
 	}
-	for _, end := range ends {
-		if _, ok := m.Nodes[end.id]; !ok {
-			return archSemErr(fmt.Sprintf("The %s-hand id [%s] is a group. Add {group} to a service inside it instead.", end.side, end.id))
-		}
-	}
-	lhsParent := m.Nodes[e.LhsID].InGroup
-	rhsParent := m.Nodes[e.RhsID].InGroup
-	if lhsParent != "" && lhsParent == rhsParent {
-		for _, end := range ends {
-			if end.crosses {
-				return archSemErr(fmt.Sprintf("The %s-hand id [%s] is modified to traverse the group boundary, but the edge does not pass through two groups.", end.side, end.id))
-			}
-		}
-	}
-	m.Edges = append(m.Edges, e)
-	return nil
-}
-
-func (m *ArchitectureModel) addLayoutHint(h ArchLayoutHint) *PeleError {
-	if len(h.Members) < 2 {
-		return archSemErr(fmt.Sprintf("An align directive requires at least two members; got %d", len(h.Members)))
-	}
-	seen := make(map[string]struct{}, len(h.Members))
-	for _, id := range h.Members {
-		if m.registered[id] != 1 {
-			return archSemErr(fmt.Sprintf("align %s references [%s], which is not a service or junction", h.Direction.String(), id))
-		}
-		if _, dup := seen[id]; dup {
-			return archSemErr(fmt.Sprintf("align %s lists [%s] more than once", h.Direction.String(), id))
-		}
-		seen[id] = struct{}{}
-	}
-	m.LayoutHints = append(m.LayoutHints, h)
-	return nil
-}
-
-// --- Architecture lexer & parser ---
-
-type archTok uint8
-
-const (
-	atEOF archTok = iota
-	atHeader
-	atJunction
-	atService
-	atColumn
-	atGroup
-	atAlign
-	atRow
-	atDashes
-	atIn
-	atColon
-	atDash
-	atDirection
-	atArrowGroup
-	atInto
-	atAccDescr
-	atAccTitle
-	atTitle
-	atStringLit
-	atID
-	atNewline
-	atIcon
-	atLabel
-)
-
-func archTokName(t archTok) string {
-	switch t {
-	case atHeader:
-		return "architecture-beta"
-	case atJunction:
-		return "junction"
-	case atService:
-		return "service"
-	case atColumn:
-		return "column"
-	case atGroup:
-		return "group"
-	case atAlign:
-		return "align"
-	case atRow:
-		return "row"
-	case atDashes:
-		return "--"
-	case atIn:
-		return "in"
-	case atColon:
-		return ":"
-	case atDash:
-		return "-"
-	case atDirection:
-		return "ARROW_DIRECTION"
-	case atArrowGroup:
-		return "ARROW_GROUP"
-	case atInto:
-		return "ARROW_INTO"
-	case atAccDescr:
-		return "ACC_DESCR"
-	case atAccTitle:
-		return "ACC_TITLE"
-	case atTitle:
-		return "TITLE"
-	case atStringLit:
-		return "STRING"
-	case atID:
-		return "ID"
-	case atNewline:
-		return "NEWLINE"
-	case atIcon:
-		return "ARCH_ICON"
-	case atLabel:
-		return "ARCH_TITLE"
-	default:
-		return "EOF"
-	}
-}
-
-func archScanID(src string, at int) (int, bool) {
-	if at >= len(src) || !IsWord(rune(src[at])) {
-		return 0, false
-	}
-	p := at + 1
-	lastWord := p
-	for p < len(src) && (IsWord(rune(src[p])) || src[p] == '-') {
-		if IsWord(rune(src[p])) {
-			lastWord = p + 1
-		}
-		p++
-	}
-	return lastWord, true
-}
-
-func archScanTitleBeforeID(src string, at int) (int, bool) {
-	p := at
-	for p < len(src) && (src[p] == ' ' || src[p] == '\t') {
-		p++
-	}
-	if !strings.HasPrefix(src[p:], "title") {
-		return 0, false
-	}
-	p += 5
-	if p < len(src) && (src[p] == ' ' || src[p] == '\t') {
-		p++
-		for p < len(src) && src[p] != '\n' && src[p] != '\r' {
-			if src[p] == '%' && p+1 < len(src) && src[p+1] == '%' {
-				break
-			}
-			p++
-		}
-		return p, true
-	}
-	r := p
-	for r < len(src) && src[r] == '-' {
-		r++
-	}
-	if r < len(src) && IsWord(rune(src[r])) {
-		return 0, false
-	}
-	return p, true
-}
-
-func archScanIcon(src string, at int) (int, bool) {
-	if at >= len(src) || src[at] != '(' {
-		return 0, false
-	}
-	p := at + 1
-	for p < len(src) && (IsWord(rune(src[p])) || src[p] == '-' || src[p] == ':') {
-		p++
-	}
-	if p > at+1 && p < len(src) && src[p] == ')' {
-		return p + 1, true
-	}
-	return 0, false
-}
-
-func archScanTitle(src string, at int) (int, bool) {
-	if at >= len(src) || src[at] != '[' {
-		return 0, false
-	}
-	if at+1 < len(src) && (src[at+1] == '"' || src[at+1] == '\'') {
-		if strEnd, ok := ScanString(src, at+1); ok && strEnd < len(src) && src[strEnd] == ']' {
-			return strEnd + 1, true
-		}
-	}
-	p := at + 1
-	for p < len(src) && src[p] != '[' && src[p] != ']' && src[p] != '\r' && src[p] != '\n' {
-		p++
-	}
-	if p > at+1 && p < len(src) && src[p] == ']' {
-		return p + 1, true
-	}
-	return 0, false
-}
-
-func archLabelValue(text string) string {
-	res := strings.TrimSpace(text[1 : len(text)-1])
-	if len(res) >= 2 && ((res[0] == '"' && res[len(res)-1] == '"') || (res[0] == '\'' && res[len(res)-1] == '\'')) {
-		inner := res[1 : len(res)-1]
-		inner = strings.ReplaceAll(inner, `\"`, `"`)
-		inner = strings.ReplaceAll(inner, `\'`, `'`)
-		res = inner
-	}
-	return strings.TrimSpace(res)
-}
-
-type archTokenStream struct {
-	kinds  []archTok
-	starts []int
-	ends   []int
-	src    string
-}
-
-func tokenizeArch(src string, origin *SourceMap) (archTokenStream, *PeleError) {
-	ts := archTokenStream{src: src}
-	push := func(k archTok, s, e int) {
-		ts.kinds = append(ts.kinds, k)
-		ts.starts = append(ts.starts, s)
-		ts.ends = append(ts.ends, e)
-	}
-	words := [7]struct {
-		kw  string
-		tok archTok
-	}{
-		{"architecture-beta", atHeader},
-		{"junction", atJunction},
-		{"service", atService},
-		{"column", atColumn},
-		{"group", atGroup},
-		{"align", atAlign},
-		{"row", atRow},
-	}
-
-	yamlDead := false
-	dirDead := false
-	accUnclosed := false
-	n := len(src)
-	p := 0
-
-	for p < n {
-		b := src[p]
-		rest := src[p:]
-
-		matchedWord := false
-		for _, w := range words {
-			if strings.HasPrefix(rest, w.kw) {
-				tok := w.tok
-				end := p + len(w.kw)
-				if idEnd, ok := archScanID(src, p); ok && idEnd > end {
-					tok = atID
-					end = idEnd
-				}
-				push(tok, p, end)
-				p = end
-				matchedWord = true
-				break
-			}
-		}
-		if matchedWord {
-			continue
-		}
-
-		if strings.HasPrefix(rest, "--") {
-			if ye, ok := gitScanYAMLBlock(src, p, &yamlDead); ok && ye > p+2 {
-				p = ye
-				continue
-			}
-			push(atDashes, p, p+2)
-			p += 2
-			continue
-		}
-
-		if strings.HasPrefix(rest, "in") {
-			tok := atIn
-			end := p + 2
-			if idEnd, ok := archScanID(src, p); ok && idEnd > end {
-				tok = atID
-				end = idEnd
-			}
-			push(tok, p, end)
-			p = end
-			continue
-		}
-
-		if b == ':' {
-			push(atColon, p, p+1)
-			p++
-			continue
-		}
-
-		if b == '-' {
-			if ye, ok := gitScanYAMLBlock(src, p, &yamlDead); ok && ye > p+1 {
-				p = ye
-				continue
-			}
-			push(atDash, p, p+1)
-			p++
-			continue
-		}
-
-		if b == 'L' || b == 'R' || b == 'T' || b == 'B' {
-			push(atDirection, p, p+1)
-			p++
-			continue
-		}
-
-		if strings.HasPrefix(rest, "{group}") {
-			push(atArrowGroup, p, p+7)
-			p += 7
-			continue
-		}
-
-		if b == '<' || b == '>' {
-			push(atInto, p, p+1)
-			p++
-			continue
-		}
-
-		if b == ' ' || b == '\t' || b == 'a' {
-			if e, ok := gitScanAccDescr(src, p, &accUnclosed); ok {
-				push(atAccDescr, p, e)
-				p = e
-				continue
-			}
-			if e, ok := gitScanAccTitle(src, p); ok {
-				push(atAccTitle, p, e)
-				p = e
-				continue
-			}
-		}
-		if b == ' ' || b == '\t' || b == 't' {
-			if e, ok := archScanTitleBeforeID(src, p); ok {
-				push(atTitle, p, e)
-				p = e
-				continue
-			}
-		}
-
-		if b == '"' || b == '\'' {
-			if e, ok := ScanString(src, p); ok {
-				push(atStringLit, p, e)
-				p = e
-				continue
-			}
-		}
-
-		if e, ok := archScanID(src, p); ok {
-			push(atID, p, e)
-			p = e
-			continue
-		}
-
-		if e, ok := ScanNewline(src, p); ok {
-			push(atNewline, p, e)
-			p = e
-			continue
-		}
-
-		if e, ok := ScanWhitespace(src, p); ok {
-			p = e
-			continue
-		}
-		if e, ok := gitScanYAMLBlock(src, p, &yamlDead); ok {
-			p = e
-			continue
-		}
-		if e, ok := gitScanDirective(src, p, &dirDead); ok {
-			p = e
-			continue
-		}
-		if e, ok := ScanSingleLineComment(src, p); ok {
-			p = e
-			continue
-		}
-
-		if e, ok := archScanIcon(src, p); ok {
-			push(atIcon, p, e)
-			p = e
-			continue
-		}
-
-		if e, ok := archScanTitle(src, p); ok {
-			push(atLabel, p, e)
-			p = e
-			continue
-		}
-
-		return ts, SyntaxError(DiagramArchitecture, src, p, "", true, origin)
-	}
-	return ts, nil
+	return "", 0, false, false
 }
 
 func parseArchitectureModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
-	ts, err := tokenizeArch(src, ctx.Origin)
-	if err != nil {
-		return nil, err
-	}
-	i := 0
-	n := len(ts.kinds)
-	kind := func() archTok {
-		if i < n {
-			return ts.kinds[i]
-		}
-		return atEOF
-	}
-	take := func() string {
-		s := ts.src[ts.starts[i]:ts.ends[i]]
-		i++
-		return s
-	}
-	accept := func(k archTok) bool {
-		if kind() == k {
-			i++
-			return true
-		}
-		return false
-	}
-	fail := func(expected string) *PeleError {
-		off := len(src)
-		got := "EOF"
-		if i < n {
-			off = ts.starts[i]
-			got = archTokName(ts.kinds[i])
-		}
-		return SyntaxError(DiagramArchitecture, src, off, fmt.Sprintf("Expecting %s, got '%s'", expected, got), false, ctx.Origin)
-	}
-	expect := func(k archTok) (string, *PeleError) {
-		if kind() != k {
-			return "", fail("'" + archTokName(k) + "'")
-		}
-		return take(), nil
-	}
-	endOfLine := func() *PeleError {
-		if kind() == atEOF {
-			return nil
-		}
-		if kind() != atNewline {
-			return fail("a line break or the end of input")
-		}
-		for kind() == atNewline {
-			i++
-		}
-		return nil
-	}
+	m := &archModel{title: ctx.Title, byID: map[string]*archNode{}}
+	started := false
 
-	var (
-		title      string
-		accTitle   string
-		accDescr   string
-		groups     []ArchGroup
-		services   []ArchNode
-		junctions  []ArchNode
-		edges      []ArchEdge
-		alignments []ArchLayoutHint
-	)
-
-	for kind() == atNewline {
-		i++
-	}
-	if _, err := expect(atHeader); err != nil {
-		return nil, err
-	}
-
-	for kind() != atEOF {
-		switch kind() {
-		case atNewline:
-			i++
+	for rawLine := range strings.SplitSeq(src, "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" || strings.HasPrefix(line, "%%") {
 			continue
-		case atAccDescr:
-			accDescr = AccDescrValue(take())
-		case atAccTitle:
-			accTitle = AccTitleValue(take())
-		case atTitle:
-			title = TitleValue(take())
-		case atGroup:
-			i++
-			id, err := expect(atID)
-			if err != nil {
-				return nil, err
+		}
+		if !started {
+			if strings.HasPrefix(strings.ToLower(line), "architecture") {
+				started = true
+				continue
 			}
-			icon := ""
-			if kind() == atIcon {
-				s := take()
-				icon = s[1 : len(s)-1]
+			return nil, SyntaxError(DiagramArchitecture, src, 0, "Expected architecture header", false, ctx.Origin)
+		}
+		if strings.HasPrefix(line, "accTitle") {
+			if v := AccTitleValue(line); v != "" {
+				m.accTitle = v
 			}
-			lbl := ""
-			if kind() == atLabel {
-				lbl = archLabelValue(take())
+			continue
+		}
+		if strings.HasPrefix(line, "accDescr") {
+			if v := AccDescrValue(line); v != "" {
+				m.accDescr = v
 			}
-			inGroup := ""
-			if accept(atIn) {
-				inGroup, err = expect(atID)
-				if err != nil {
-					return nil, err
-				}
+			continue
+		}
+
+		fields := strings.Fields(line)
+		kw := strings.ToLower(fields[0])
+		if kw == "title" {
+			m.title = strings.TrimSpace(line[len(fields[0]):])
+			continue
+		}
+		if kw == "group" || kw == "service" || kw == "junction" {
+			n, ok := archParseDecl(strings.TrimSpace(line[len(fields[0]):]), kw)
+			if !ok {
+				return nil, SyntaxError(DiagramArchitecture, src, 0, "Invalid "+kw+" declaration", false, ctx.Origin)
 			}
-			groups = append(groups, ArchGroup{ID: id, Icon: icon, Title: lbl, InGroup: inGroup})
-		case atService:
-			i++
-			id, err := expect(atID)
-			if err != nil {
-				return nil, err
+			if _, dup := m.byID[n.id]; dup {
+				return nil, NewPeleError(fmt.Sprintf("duplicate architecture node ID %q", n.id), ErrorSemantic).WithDiagramType(DiagramArchitecture)
 			}
-			icon, iconText := "", ""
-			if kind() == atStringLit {
-				iconText = StringValue(take())
-			} else if kind() == atIcon {
-				s := take()
-				icon = s[1 : len(s)-1]
+			m.byID[n.id] = n
+			m.nodes = append(m.nodes, n)
+			continue
+		}
+
+		if lhs, rhs, ok := strings.Cut(line, "--"); ok {
+			arrowStart := strings.HasSuffix(strings.TrimSpace(lhs), "<")
+			arrowEnd := strings.HasPrefix(strings.TrimSpace(rhs), ">")
+			lhs = strings.TrimSuffix(strings.TrimSpace(lhs), "<")
+			rhs = strings.TrimPrefix(strings.TrimSpace(rhs), ">")
+			fromID, fromSide, fg, ok1 := archParseSide(lhs)
+			toID, toSide, tg, ok2 := archParseSide(rhs)
+			if !ok1 || !ok2 {
+				continue
 			}
-			lbl := ""
-			if kind() == atLabel {
-				lbl = archLabelValue(take())
+			if _, exists := m.byID[fromID]; !exists {
+				return nil, NewPeleError(fmt.Sprintf("architecture edge references unknown node %q", fromID), ErrorSemantic).WithDiagramType(DiagramArchitecture)
 			}
-			inGroup := ""
-			if accept(atIn) {
-				inGroup, err = expect(atID)
-				if err != nil {
-					return nil, err
-				}
+			if _, exists := m.byID[toID]; !exists {
+				return nil, NewPeleError(fmt.Sprintf("architecture edge references unknown node %q", toID), ErrorSemantic).WithDiagramType(DiagramArchitecture)
 			}
-			services = append(services, ArchNode{Kind: ArchNodeService, ID: id, Icon: icon, IconText: iconText, Title: lbl, InGroup: inGroup})
-		case atJunction:
-			i++
-			id, err := expect(atID)
-			if err != nil {
-				return nil, err
-			}
-			inGroup := ""
-			if accept(atIn) {
-				inGroup, err = expect(atID)
-				if err != nil {
-					return nil, err
-				}
-			}
-			junctions = append(junctions, ArchNode{Kind: ArchNodeJunction, ID: id, InGroup: inGroup})
-		case atID:
-			lhsID := take()
-			lhsGroup := accept(atArrowGroup)
-			if _, err := expect(atColon); err != nil {
-				return nil, err
-			}
-			dirStr, err := expect(atDirection)
-			if err != nil {
-				return nil, err
-			}
-			lhsDir, _ := archSideFromStr(dirStr)
-			lhsInto := accept(atInto)
-			edgeTitle := ""
-			if !accept(atDashes) {
-				if kind() != atDash {
-					return nil, fail("'--' or '-'")
-				}
-				i++
-				lblTok, err := expect(atLabel)
-				if err != nil {
-					return nil, err
-				}
-				edgeTitle = archLabelValue(lblTok)
-				if _, err := expect(atDash); err != nil {
-					return nil, err
-				}
-			}
-			rhsInto := accept(atInto)
-			rDirStr, err := expect(atDirection)
-			if err != nil {
-				return nil, err
-			}
-			rhsDir, _ := archSideFromStr(rDirStr)
-			if _, err := expect(atColon); err != nil {
-				return nil, err
-			}
-			rhsID, err := expect(atID)
-			if err != nil {
-				return nil, err
-			}
-			rhsGroup := accept(atArrowGroup)
-			edges = append(edges, ArchEdge{
-				LhsID: lhsID, LhsGroup: lhsGroup, LhsDir: lhsDir, LhsInto: lhsInto,
-				Title:   edgeTitle,
-				RhsInto: rhsInto, RhsDir: rhsDir, RhsID: rhsID, RhsGroup: rhsGroup,
+			m.edges = append(m.edges, archEdge{
+				id: fmt.Sprintf("L-%s-%s-%d", fromID, toID, len(m.edges)),
+				from: fromID, to: toID, fromSide: fromSide, toSide: toSide,
+				arrowStart: arrowStart, arrowEnd: arrowEnd, fromGroupEdge: fg, toGroupEdge: tg,
 			})
-		case atAlign:
-			i++
-			var dir ArchAlignDir
-			switch kind() {
-			case atRow:
-				i++
-				dir = ArchAlignRow
-			case atColumn:
-				i++
-				dir = ArchAlignColumn
-			default:
-				return nil, fail("'row' or 'column'")
-			}
-			m1, err := expect(atID)
-			if err != nil {
-				return nil, err
-			}
-			m2, err := expect(atID)
-			if err != nil {
-				return nil, err
-			}
-			members := []string{m1, m2}
-			for kind() == atID {
-				members = append(members, take())
-			}
-			alignments = append(alignments, ArchLayoutHint{Direction: dir, Members: members})
-		default:
-			return nil, fail("a group, a service, a junction, an edge, an alignment, a title, or a line break")
-		}
-		if err := endOfLine(); err != nil {
-			return nil, err
 		}
 	}
 
-	db := &ArchitectureModel{
-		Title:      ctx.Title,
-		Nodes:      make(map[string]*ArchNode),
-		Groups:     make(map[string]*ArchGroup),
-		registered: make(map[string]uint8),
+	if !started {
+		return nil, SyntaxError(DiagramArchitecture, src, 0, "Expected architecture header", false, ctx.Origin)
 	}
-	if accDescr != "" {
-		db.AccDescr = CollapseNewlineWS(accDescr)
-	}
-	if accTitle != "" {
-		db.AccTitle = TrimAccTitle(accTitle)
-	}
-	if title != "" {
-		db.Title = title
-	}
-	for _, g := range groups {
-		if err := db.addGroup(g); err != nil {
-			return nil, err
-		}
-	}
-	for _, s := range services {
-		if err := db.addNode(s); err != nil {
-			return nil, err
-		}
-	}
-	for _, j := range junctions {
-		if err := db.addNode(j); err != nil {
-			return nil, err
-		}
-	}
-	for _, e := range edges {
-		if err := db.addEdge(e); err != nil {
-			return nil, err
-		}
-	}
-	for _, a := range alignments {
-		if err := db.addLayoutHint(a); err != nil {
-			return nil, err
-		}
-	}
-	return db, nil
+	return m, nil
 }
 
-// --- Architecture grid placement ---
-
-type archGrid struct {
-	col         []int
-	row         []int
-	groupCol    []int
-	groupRow    []int
-	groupCols   []int
-	groupRows   []int
-	groupParent []int
-	groupEmpty  []bool
-	nodeParent  []int
+func archSideDelta(side byte) (int, int) {
+	switch side {
+	case 'L':
+		return -1, 0
+	case 'R':
+		return 1, 0
+	case 'T':
+		return 0, -1
+	case 'B':
+		return 0, 1
+	}
+	return 1, 0
 }
 
-var (
-	archGridDX = [4]int{-1, 1, 0, 0}
-	archGridDY = [4]int{0, 0, -1, 1}
-)
-
-type archCellKey struct{ x, y int }
-type archReachKey struct{ rx, ry, rw, rh, sx, sy int }
-
-type archGridSolver struct {
-	n         int
-	parent    []int
-	linkA     []int
-	linkB     []int
-	sideA     []int
-	sideB     []int
-	itemA     []int
-	itemB     []int
-	hintLinks [][]int
-	edgeLinks [][]int
-	x, y      []int
-	w, h      []int
-	placed    []bool
-	order     []int
-	cells     map[archCellKey]int
-	large     []int
-	reach     map[archReachKey]int
-	first     int
-}
-
-const archGridSmall = 64
-
-func (s *archGridSolver) anchor(node, item int) (int, int) {
-	ax, ay := 0, 0
-	cur := node
-	for cur != item {
-		ax += s.x[cur]
-		ay += s.y[cur]
-		cur = s.n + s.parent[cur]
-	}
-	return ax, ay
-}
-
-func (s *archGridSolver) put(item, px, py int) {
-	s.x[item] = px
-	s.y[item] = py
-	s.placed[item] = true
-	s.order = append(s.order, item)
-	if s.w[item]*s.h[item] > archGridSmall {
-		s.large = append(s.large, item)
-		return
-	}
-	for cy := py; cy < py+s.h[item]; cy++ {
-		for cx := px; cx < px+s.w[item]; cx++ {
-			s.cells[archCellKey{cx, cy}] = item
-		}
-	}
-}
-
-func (s *archGridSolver) overlaps(item, rx, ry, rw, rh int) bool {
-	return s.x[item] < rx+rw && rx < s.x[item]+s.w[item] && s.y[item] < ry+rh && ry < s.y[item]+s.h[item]
-}
-
-func (s *archGridSolver) collide(rx, ry, rw, rh int) (int, bool) {
-	if rw*rh > archGridSmall {
-		for _, item := range s.order[s.first:] {
-			if s.overlaps(item, rx, ry, rw, rh) {
-				return item, true
-			}
-		}
-		return 0, false
-	}
-	for cy := ry; cy < ry+rh; cy++ {
-		for cx := rx; cx < rx+rw; cx++ {
-			if hit, ok := s.cells[archCellKey{cx, cy}]; ok {
-				return hit, true
-			}
-		}
-	}
-	for _, item := range s.large {
-		if s.overlaps(item, rx, ry, rw, rh) {
-			return item, true
-		}
-	}
-	return 0, false
-}
-
-func (s *archGridSolver) slide(rx, ry, rw, rh, sx, sy int) int {
-	key := archReachKey{rx, ry, rw, rh, sx, sy}
-	k := s.reach[key]
-	for {
-		hit, ok := s.collide(rx+k*sx, ry+k*sy, rw, rh)
-		if !ok {
-			break
-		}
-		if sx > 0 {
-			k = s.x[hit] + s.w[hit] - rx
-		} else if sx < 0 {
-			k = rx + rw - s.x[hit]
-		} else if sy > 0 {
-			k = s.y[hit] + s.h[hit] - ry
-		} else {
-			k = ry + rh - s.y[hit]
-		}
-	}
-	s.reach[key] = k
-	return k
-}
-
-func (s *archGridSolver) follow(from, k int) {
-	forward := s.itemA[k] == from
-	to := s.itemA[k]
-	if forward {
-		to = s.itemB[k]
-	}
-	if s.placed[to] {
-		return
-	}
-	sp, sq := s.sideB[k], s.sideA[k]
-	la, lb := s.linkB[k], s.linkA[k]
-	if forward {
-		sp, sq = s.sideA[k], s.sideB[k]
-		la, lb = s.linkA[k], s.linkB[k]
-	}
-	pax, pay := s.anchor(la, from)
-	ax, ay := s.anchor(lb, to)
-	dx, dy := archGridDX[sp], archGridDY[sp]
-	shiftX, shiftY := 0, 0
-	facing := archGridDX[sp]+archGridDX[sq] == 0 && archGridDY[sp]+archGridDY[sq] == 0
-	if sp == sq {
-		if archGridDX[sp] == 0 {
-			dx = 1
-		} else {
-			dx = 0
-		}
-		dy = 1 - dx
-	} else if !facing {
-		shiftX = -archGridDX[sq]
-		shiftY = -archGridDY[sq]
-	}
-	var bx, by int
-	if dx != 0 {
-		if dx > 0 {
-			bx = s.x[from] + s.w[from]
-		} else {
-			bx = s.x[from] - s.w[to]
-		}
-		by = s.y[from] + pay + shiftY - ay
-	} else {
-		if dy > 0 {
-			by = s.y[from] + s.h[from]
-		} else {
-			by = s.y[from] - s.h[to]
-		}
-		bx = s.x[from] + pax + shiftX - ax
-	}
-	if facing {
-		if len(s.edgeLinks[to]) > 1 {
-			var wanted []int
-			for _, j := range s.edgeLinks[to] {
-				toIsB := s.itemB[j] == to
-				other := s.itemB[j]
-				otherS, toS := s.sideB[j], s.sideA[j]
-				ola, olb := s.linkB[j], s.linkA[j]
-				if toIsB {
-					other = s.itemA[j]
-					otherS, toS = s.sideA[j], s.sideB[j]
-					ola, olb = s.linkA[j], s.linkB[j]
-				}
-				if !s.placed[other] || otherS != sp || toS != sq {
-					continue
-				}
-				oax, oay := s.anchor(ola, other)
-				tax, tay := s.anchor(olb, to)
-				if dx != 0 {
-					wanted = append(wanted, s.y[other]+oay-tay)
-				} else {
-					wanted = append(wanted, s.x[other]+oax-tax)
-				}
-			}
-			if len(wanted) > 1 {
-				sort.Ints(wanted)
-				mid := wanted[(len(wanted)-1)>>1]
-				if dx != 0 {
-					by = mid
-				} else {
-					bx = mid
-				}
-			}
-		}
-		px := 0
-		if dx == 0 {
-			px = 1
-		}
-		py := 1 - px
-		forth := s.slide(bx, by, s.w[to], s.h[to], px, py)
-		back := 0
-		if forth != 0 {
-			back = s.slide(bx, by, s.w[to], s.h[to], -px, -py)
-		}
-		near := -back
-		if forth <= back {
-			near = forth
-		}
-		bx += px * near
-		by += py * near
-	} else {
-		far := s.slide(bx, by, s.w[to], s.h[to], dx, dy)
-		bx += dx * far
-		by += dy * far
-	}
-	s.put(to, bx, by)
-}
-
-func (s *archGridSolver) layoutContainer(c int, items []int, gCount int) {
-	if len(items) == 0 {
-		return
-	}
-	s.order = s.order[:0]
-	var starts []int
-	for _, start := range items {
-		if s.placed[start] {
-			continue
-		}
-		s.first = len(s.order)
-		starts = append(starts, s.first)
-		clear(s.cells)
-		s.large = s.large[:0]
-		clear(s.reach)
-		s.put(start, 0, 0)
-		hintAt := s.first
-		edgeAt := s.first
-		linkAt := 0
-		for {
-			if hintAt < len(s.order) {
-				from := s.order[hintAt]
-				hintAt++
-				for _, k := range s.hintLinks[from] {
-					s.follow(from, k)
-				}
-				continue
-			}
-			if edgeAt >= len(s.order) {
-				break
-			}
-			cur := s.order[edgeAt]
-			if linkAt >= len(s.edgeLinks[cur]) {
-				edgeAt++
-				linkAt = 0
-				continue
-			}
-			k := s.edgeLinks[cur][linkAt]
-			linkAt++
-			s.follow(cur, k)
-		}
-	}
-	starts = append(starts, len(s.order))
-
-	count := len(starts) - 1
-	minX := make([]int, count)
-	minY := make([]int, count)
-	partW := make([]int, count)
-	partH := make([]int, count)
-	var area int64
-	widest := 0
-	for p := range count {
-		x0, y0 := math.MaxInt, math.MaxInt
-		x1, y1 := math.MinInt, math.MinInt
-		for _, item := range s.order[starts[p]:starts[p+1]] {
-			if s.x[item] < x0 {
-				x0 = s.x[item]
-			}
-			if s.y[item] < y0 {
-				y0 = s.y[item]
-			}
-			if s.x[item]+s.w[item] > x1 {
-				x1 = s.x[item] + s.w[item]
-			}
-			if s.y[item]+s.h[item] > y1 {
-				y1 = s.y[item] + s.h[item]
-			}
-		}
-		minX[p] = x0
-		minY[p] = y0
-		partW[p] = x1 - x0
-		partH[p] = y1 - y0
-		area += int64(partW[p]) * int64(partH[p])
-		if partW[p] > widest {
-			widest = partW[p]
-		}
-	}
-	limit := max(widest, int(math.Ceil(math.Sqrt(float64(area)*2.0))))
-	cx, cy, shelf, width := 0, 0, 0, 0
-	for p := range count {
-		if cx > 0 && cx+partW[p] > limit {
-			cy += shelf
-			cx = 0
-			shelf = 0
-		}
-		for _, item := range s.order[starts[p]:starts[p+1]] {
-			s.x[item] += cx - minX[p]
-			s.y[item] += cy - minY[p]
-		}
-		cx += partW[p]
-		if partH[p] > shelf {
-			shelf = partH[p]
-		}
-		if cx > width {
-			width = cx
-		}
-	}
-	if c < gCount {
-		s.w[s.n+c] = width
-		s.h[s.n+c] = cy + shelf
-	}
-}
-
-func archPlaceOnGrid(nodes []*ArchNode, groups []*ArchGroup, edges []ArchEdge, hints []ArchLayoutHint) archGrid {
-	n := len(nodes)
-	gCount := len(groups)
-	root := gCount
-	nodeIdx := make(map[string]int, n)
-	groupIdx := make(map[string]int, gCount)
-	parent := make([]int, n+gCount)
-	for i := range parent {
-		parent[i] = root
-	}
-	depth := make([]int, gCount+1)
-	kids := make([][]int, gCount+1)
-
-	for g, grp := range groups {
-		groupIdx[grp.ID] = g
-		if grp.InGroup != "" {
-			if p, ok := groupIdx[grp.InGroup]; ok && p != g {
-				parent[n+g] = p
-				depth[g] = depth[p] + 1
-				continue
-			}
-		}
-		depth[g] = 1
-	}
-	for i, nd := range nodes {
-		nodeIdx[nd.ID] = i
-		if nd.InGroup != "" {
-			if p, ok := groupIdx[nd.InGroup]; ok {
-				parent[i] = p
-			}
-		}
-		kids[parent[i]] = append(kids[parent[i]], i)
-	}
-	for g := range gCount {
-		kids[parent[n+g]] = append(kids[parent[n+g]], n+g)
-	}
-
-	solver := &archGridSolver{
-		n:         n,
-		parent:    parent,
-		hintLinks: make([][]int, n+gCount),
-		edgeLinks: make([][]int, n+gCount),
-		x:         make([]int, n+gCount),
-		y:         make([]int, n+gCount),
-		w:         make([]int, n+gCount),
-		h:         make([]int, n+gCount),
-		placed:    make([]bool, n+gCount),
-		cells:     make(map[archCellKey]int),
-		reach:     make(map[archReachKey]int),
-	}
-	for i := range solver.w {
-		solver.w[i] = 1
-		solver.h[i] = 1
-	}
-
-	addLink := func(a, b, sa, sb int, isHint bool) {
-		if a == b {
-			return
-		}
-		ia, ib := a, b
-		ca, cb := parent[a], parent[b]
-		for ca != cb {
-			if depth[ca] >= depth[cb] {
-				ia = n + ca
-				ca = parent[ia]
-			} else {
-				ib = n + cb
-				cb = parent[ib]
-			}
-		}
-		k := len(solver.linkA)
-		solver.linkA = append(solver.linkA, a)
-		solver.linkB = append(solver.linkB, b)
-		solver.sideA = append(solver.sideA, sa)
-		solver.sideB = append(solver.sideB, sb)
-		solver.itemA = append(solver.itemA, ia)
-		solver.itemB = append(solver.itemB, ib)
-		if isHint {
-			solver.hintLinks[ia] = append(solver.hintLinks[ia], k)
-			solver.hintLinks[ib] = append(solver.hintLinks[ib], k)
-		} else {
-			solver.edgeLinks[ia] = append(solver.edgeLinks[ia], k)
-			solver.edgeLinks[ib] = append(solver.edgeLinks[ib], k)
-		}
-	}
-
-	for _, hint := range hints {
-		isRow := hint.Direction == ArchAlignRow
-		sa, sb := 3, 2
-		if isRow {
-			sa, sb = 1, 0
-		}
-		for i := 0; i+1 < len(hint.Members); i++ {
-			a, okA := nodeIdx[hint.Members[i]]
-			b, okB := nodeIdx[hint.Members[i+1]]
-			if okA && okB {
-				addLink(a, b, sa, sb, true)
-			}
-		}
-	}
-	for _, likeSides := range [2]bool{false, true} {
-		for _, e := range edges {
-			if (e.LhsDir == e.RhsDir) != likeSides {
-				continue
-			}
-			a, okA := nodeIdx[e.LhsID]
-			b, okB := nodeIdx[e.RhsID]
-			if okA && okB {
-				addLink(a, b, int(e.LhsDir), int(e.RhsDir), false)
-			}
-		}
-	}
-
-	for c := gCount - 1; c >= 0; c-- {
-		solver.layoutContainer(c, kids[c], gCount)
-	}
-	solver.layoutContainer(root, kids[root], gCount)
-
-	g := archGrid{
-		col:         make([]int, n),
-		row:         make([]int, n),
-		groupCol:    make([]int, gCount),
-		groupRow:    make([]int, gCount),
-		groupCols:   append([]int(nil), solver.w[n:]...),
-		groupRows:   append([]int(nil), solver.h[n:]...),
-		groupParent: make([]int, gCount),
-		groupEmpty:  make([]bool, gCount),
-		nodeParent:  make([]int, n),
-	}
-	for gi := range gCount {
-		p := solver.parent[n+gi]
-		if p == root {
-			g.groupParent[gi] = -1
-			g.groupCol[gi] = solver.x[n+gi]
-			g.groupRow[gi] = solver.y[n+gi]
-		} else {
-			g.groupParent[gi] = p
-			g.groupCol[gi] = solver.x[n+gi] + g.groupCol[p]
-			g.groupRow[gi] = solver.y[n+gi] + g.groupRow[p]
-		}
-		g.groupEmpty[gi] = len(kids[gi]) == 0
-	}
-	for i := range n {
-		p := solver.parent[i]
-		if p == root {
-			g.nodeParent[i] = -1
-			g.col[i] = solver.x[i]
-			g.row[i] = solver.y[i]
-		} else {
-			g.nodeParent[i] = p
-			g.col[i] = solver.x[i] + g.groupCol[p]
-			g.row[i] = solver.y[i] + g.groupRow[p]
-		}
-	}
-	return g
-}
-
-// --- Architecture renderer ---
-
-const (
-	archStub     = 12.0
-	archCorner   = 6.0
-	archLabelGap = 4.0
-	archDot      = 3.0
-)
-
-var (
-	archDX = [4]float64{-1, 1, 0, 0}
-	archDY = [4]float64{0, 0, -1, 1}
-)
-
-func archBuiltinIcon(name string, theme *SvgTheme) string {
-	var d string
-	switch name {
+func archIconSVG(icon string, color string) string {
+	switch strings.ToLower(icon) {
 	case "database":
-		d = "M4 6a8 3 0 1 0 16 0a8 3 0 1 0-16 0M4 6v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0"
-	case "server":
-		d = "M3 4h18v7H3zM3 13h18v7H3zM7 7.5h.01M7 16.5h.01M11 7.5h6M11 16.5h6"
-	case "disk":
-		d = "M5 3h14v18H5zM12 6.5a4 4 0 1 0 0 8a4 4 0 1 0 0-8M12 10.5h.01M8 18h3"
-	case "internet":
-		d = "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M3 12h18M12 3a13 13 0 0 0 0 18M12 3a13 13 0 0 1 0 18"
+		return fmt.Sprintf(`<ellipse cx="0" cy="-9" rx="12" ry="4" fill="none" stroke="%s" stroke-width="1.4"/><path d="M-12,-9V9A12,4 0 0,0 12,9V-9" fill="none" stroke="%s" stroke-width="1.4"/>`, color, color)
 	case "cloud":
-		d = "M7 18a4 4 0 0 1-.5-7.97A6 6 0 0 1 18 9.5a4.25 4.25 0 0 1-.5 8.5z"
-	default:
-		return ""
+		return fmt.Sprintf(`<path d="M-11,6H11A6,6 0 0,0 11,-4A8,8 0 0,0 -4,-7A6,6 0 0,0 -11,6Z" fill="none" stroke="%s" stroke-width="1.4"/>`, color)
+	case "disk":
+		return fmt.Sprintf(`<rect x="-12" y="-9" width="24" height="18" rx="3" fill="none" stroke="%s" stroke-width="1.4"/><circle cx="7" cy="4" r="1.8" fill="%s"/>`, color, color)
+	case "internet":
+		return fmt.Sprintf(`<circle cx="0" cy="0" r="11" fill="none" stroke="%s" stroke-width="1.4"/><ellipse cx="0" cy="0" rx="5" ry="11" fill="none" stroke="%s" stroke-width="1.1"/><line x1="-11" y1="0" x2="11" y2="0" stroke="%s" stroke-width="1.1"/>`, color, color, color)
+	default: // server
+		return fmt.Sprintf(`<rect x="-12" y="-10" width="24" height="20" rx="2" fill="none" stroke="%s" stroke-width="1.4"/><line x1="-12" y1="0" x2="12" y2="0" stroke="%s" stroke-width="1.2"/><circle cx="-7" cy="-5" r="1.5" fill="%s"/><circle cx="-7" cy="5" r="1.5" fill="%s"/>`, color, color, color, color)
 	}
-	return fmt.Sprintf(`<path d="%s" stroke="%s" stroke-width="1.5"/>`, d, theme.Fg())
 }
 
-func archIconSlot(name string, x, y, side float64, theme *SvgTheme, icons IconResolver) string {
-	inner := ""
-	if icons != nil {
-		inner = icons(name)
-	}
-	if inner == "" {
-		inner = archBuiltinIcon(name, theme)
-	}
-	return fmt.Sprintf(`<svg class="pele-icon" data-icon="%s" %s viewBox="0 0 24 24" fill="none" stroke="%s" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">%s</svg>`,
-		EscText(name), RectBox(x, y, side, side), theme.Fg(), inner)
-}
+func drawArchitecture(m *archModel, ctx *RenderContext) Rendered {
+	size := spOptFloat(ctx.Options.FontSize, 14.0)
+	pad := spOptFloat(ctx.Options.Padding, 24.0)
 
-func archRank(values []int) map[int]int {
-	sort.Ints(values)
-	out := make(map[int]int, len(values))
-	for _, v := range values {
-		if _, ok := out[v]; !ok {
-			out[v] = len(out)
+	// Place non-group nodes on an integer grid using directional edge hints.
+	type cell struct{ gx, gy int }
+	pos := map[string]cell{}
+	occ := map[cell]bool{}
+	var leafNodes []*archNode
+	for _, n := range m.nodes {
+		if n.kind != "group" {
+			leafNodes = append(leafNodes, n)
 		}
 	}
-	return out
-}
 
-func archFitLabel(label *Label, maxWidth float64, maxLines int, measurer TextMeasurer) Label {
-	cut := len(label.Lines) > maxLines
-	if !cut && label.Width <= maxWidth {
-		return *label
-	}
-	dots := measurer.Width("…", label.Size, TextStyleNone)
-	take := min(maxLines, len(label.Lines))
-	lines := make([][]Span, 0, take)
-	widths := make([]float64, 0, take)
-	widest := 0.0
-	for i := range take {
-		line := append([]Span(nil), label.Lines[i]...)
-		width := label.Widths[i]
-		if width > maxWidth || (cut && i == maxLines-1) {
-			for {
-				if len(line) == 0 {
-					line = append(line, PlainSpan("…", TextStyleNone, dots))
-					width = dots
-					break
+	placeNear := func(want cell) cell {
+		if !occ[want] {
+			occ[want] = true
+			return want
+		}
+		for dist := 1; dist < 50; dist++ {
+			for _, d := range [][2]int{{dist, 0}, {0, dist}, {-dist, 0}, {0, -dist}, {dist, dist}} {
+				c := cell{want.gx + d[0], want.gy + d[1]}
+				if !occ[c] {
+					occ[c] = true
+					return c
 				}
-				last := &line[len(line)-1]
-				rest := width - last.Width
-				if last.Icon == "" && rest+dots < maxWidth {
-					chars := []rune(last.Text)
-					lo, hi := 0, len(chars)
-					for lo < hi {
-						mid := (lo + hi + 1) >> 1
-						if rest+measurer.Width(string(chars[:mid]), label.Size, last.Style)+dots <= maxWidth {
-							lo = mid
-						} else {
-							hi = mid - 1
-						}
-					}
-					trimmed := strings.TrimRight(string(chars[:lo]), " \t") + "…"
-					w := measurer.Width(trimmed, label.Size, last.Style)
-					last.Text = trimmed
-					last.Width = w
-					width = rest + w
-					break
-				}
-				line = line[:len(line)-1]
-				width = rest
 			}
 		}
-		lines = append(lines, line)
-		widths = append(widths, width)
-		if width > widest {
-			widest = width
-		}
+		return want
 	}
-	return Label{
-		Lines:      lines,
-		Widths:     widths,
-		Width:      widest,
-		Height:     float64(len(lines)) * label.LineHeight,
-		Size:       label.Size,
-		LineHeight: label.LineHeight,
-	}
-}
 
-type archPort struct {
-	x, y, dx, dy   float64
-	x0, y0, x1, y1 float64
-	gap            float64
-	wire           bool
-}
+	type adj struct {
+		peer   string
+		dx, dy int
+	}
+	graph := map[string][]adj{}
+	for _, e := range m.edges {
+		dx, dy := archSideDelta(e.fromSide)
+		graph[e.from] = append(graph[e.from], adj{e.to, dx, dy})
+		rdx, rdy := archSideDelta(e.toSide)
+		graph[e.to] = append(graph[e.to], adj{e.from, rdx, rdy})
+	}
 
-func archRoute(s, e archPort) []float64 {
-	sx, sy, sdx, sdy := s.x, s.y, s.dx, s.dy
-	ex, ey, edx, edy := e.x, e.y, e.dx, e.dy
-	s1x, s1y := sx+sdx*archStub, sy+sdy*archStub
-	e1x, e1y := ex+edx*archStub, ey+edy*archStub
-	if sdx*edx+sdy*edy == 0 {
-		cx, cy := sx, ey
-		if sdx != 0 {
-			cx, cy = ex, sy
-		}
-		if (cx-sx)*sdx+(cy-sy)*sdy > 0 && (cx-ex)*edx+(cy-ey)*edy > 0 {
-			return []float64{sx, sy, cx, cy, ex, ey}
-		}
-		if sdx != 0 {
-			return []float64{sx, sy, s1x, s1y, s1x, e1y, e1x, e1y, ex, ey}
-		}
-		return []float64{sx, sy, s1x, s1y, e1x, s1y, e1x, e1y, ex, ey}
-	}
-	sideways := sdx != 0
-	offset := ex - sx
-	if sideways {
-		offset = ey - sy
-	}
-	if sdx == -edx && sdy == -edy {
-		ahead := (ex-sx)*sdx + (ey-sy)*sdy
-		if ahead > 0 {
-			if math.Abs(offset) < 0.5 {
-				return []float64{sx, sy, ex, ey}
-			}
-			if sideways {
-				lo, hi := e.x1, s.x0
-				if sdx > 0 {
-					lo, hi = s.x1, e.x0
-				}
-				mx := (sx + ex) / 2.0
-				if lo < hi {
-					mx = (lo + hi) / 2.0
-				}
-				return []float64{sx, sy, mx, sy, mx, ey, ex, ey}
-			}
-			lo, hi := e.y1, s.y0
-			if sdy > 0 {
-				lo, hi = s.y1, e.y0
-			}
-			my := (sy + ey) / 2.0
-			if lo < hi {
-				my = (lo + hi) / 2.0
-			}
-			return []float64{sx, sy, sx, my, ex, my, ex, ey}
-		}
-	} else if math.Abs(offset) >= 1.0 {
-		if sideways {
-			x := math.Min(sx, ex) - archStub
-			if sdx > 0 {
-				x = math.Max(sx, ex) + archStub
-			}
-			return []float64{sx, sy, x, sy, x, ey, ex, ey}
-		}
-		y := math.Min(sy, ey) - archStub
-		if sdy > 0 {
-			y = math.Max(sy, ey) + archStub
-		}
-		return []float64{sx, sy, sx, y, ex, y, ex, ey}
-	}
-	if sideways {
-		var lane float64
-		if s.y1+archStub <= e.y0 {
-			lane = (s.y1 + e.y0) / 2.0
-		} else if e.y1+archStub <= s.y0 {
-			lane = (e.y1 + s.y0) / 2.0
-		} else {
-			lane = math.Max(s.y1, e.y1) + archStub
-		}
-		return []float64{sx, sy, s1x, sy, s1x, lane, e1x, lane, e1x, ey, ex, ey}
-	}
-	var lane float64
-	if s.x1+archStub <= e.x0 {
-		lane = (s.x1 + e.x0) / 2.0
-	} else if e.x1+archStub <= s.x0 {
-		lane = (e.x1 + s.x0) / 2.0
-	} else {
-		lane = math.Max(s.x1, e.x1) + archStub
-	}
-	return []float64{sx, sy, sx, s1y, lane, s1y, lane, e1y, ex, e1y, ex, ey}
-}
-
-func archSimplify(p []float64) []float64 {
-	if len(p) < 2 {
-		return nil
-	}
-	out := []float64{p[0], p[1]}
-	for i := 2; i+1 < len(p); i += 2 {
-		x, y := p[i], p[i+1]
-		n := len(out)
-		sameX := math.Abs(x-out[n-2]) < 0.01
-		sameY := math.Abs(y-out[n-1]) < 0.01
-		if sameX && sameY {
+	nextCompX := 0
+	for _, n := range leafNodes {
+		if _, placed := pos[n.id]; placed {
 			continue
 		}
-		if n >= 4 && ((sameX && math.Abs(out[n-4]-out[n-2]) < 0.01) || (sameY && math.Abs(out[n-3]-out[n-1]) < 0.01)) {
-			out[n-2] = x
-			out[n-1] = y
-		} else {
-			out = append(out, x, y)
-		}
-	}
-	return out
-}
-
-func archPathData(p []float64, startTrim, endTrim, ox, oy float64) string {
-	n := len(p) / 2
-	xs := make([]float64, n)
-	ys := make([]float64, n)
-	for i := range n {
-		xs[i] = p[i*2] + ox
-		ys[i] = p[i*2+1] + oy
-	}
-	trim := func(at, toward int, amount float64) {
-		l := math.Hypot(xs[toward]-xs[at], ys[toward]-ys[at])
-		t := math.Min(amount, math.Max(l-1.0, 0))
-		if l > 0 && t > 0 {
-			xs[at] += ((xs[toward] - xs[at]) / l) * t
-			ys[at] += ((ys[toward] - ys[at]) / l) * t
-		}
-	}
-	trim(0, 1, startTrim)
-	trim(n-1, n-2, endTrim)
-	var d strings.Builder
-	d.WriteString(fmt.Sprintf("M%s,%s", Num(xs[0]), Num(ys[0])))
-	for i := 1; i < n-1; i++ {
-		before := math.Hypot(xs[i]-xs[i-1], ys[i]-ys[i-1])
-		after := math.Hypot(xs[i+1]-xs[i], ys[i+1]-ys[i])
-		r := math.Min(archCorner, math.Min(before/2.0, after/2.0))
-		if r < 0.5 {
-			d.WriteString(fmt.Sprintf("L%s,%s", Num(xs[i]), Num(ys[i])))
-			continue
-		}
-		inX := xs[i] - ((xs[i]-xs[i-1])/before)*r
-		inY := ys[i] - ((ys[i]-ys[i-1])/before)*r
-		outX := xs[i] + ((xs[i+1]-xs[i])/after)*r
-		outY := ys[i] + ((ys[i+1]-ys[i])/after)*r
-		d.WriteString(fmt.Sprintf("L%s,%sQ%s,%s %s,%s", Num(inX), Num(inY), Num(xs[i]), Num(ys[i]), Num(outX), Num(outY)))
-	}
-	d.WriteString(fmt.Sprintf("L%s,%s", Num(xs[n-1]), Num(ys[n-1])))
-	return d.String()
-}
-
-func renderArchitecture(model *ArchitectureModel, ctx *RenderContext) Rendered {
-	return Tighten(ctx.Options, func(tight bool) Rendered {
-		return drawArchitecture(model, ctx, tight)
-	})
-}
-
-func drawArchitecture(model *ArchitectureModel, ctx *RenderContext, tight bool) Rendered {
-	defaultFS := 16.0
-	if ctx.Options != nil && ctx.Options.FontSize != nil {
-		defaultFS = *ctx.Options.FontSize
-	}
-	iconSize := ctx.Config.SectionFloatClamped("architecture", "iconSize", 48.0, 8.0, 512.0)
-	size := ctx.Config.SectionFloatClamped("architecture", "fontSize", defaultFS, 4.0, 128.0)
-	groupPad := ctx.Config.SectionFloatClamped("architecture", "padding", 20.0, 0.0, 256.0)
-	if tight && groupPad > 12.0 {
-		groupPad = 12.0
-	}
-	small := math.Round(size * 0.875)
-	pad := 8.0
-	if ctx.Options != nil && ctx.Options.Padding != nil {
-		pad = *ctx.Options.Padding
-	}
-	half := iconSize / 2.0
-
-	nodes := make([]*ArchNode, len(model.NodeOrder))
-	for i, id := range model.NodeOrder {
-		nodes[i] = model.Nodes[id]
-	}
-	groups := make([]*ArchGroup, len(model.GroupOrder))
-	for i, id := range model.GroupOrder {
-		groups[i] = model.Groups[id]
-	}
-	n := len(nodes)
-	gCount := len(groups)
-	grid := archPlaceOnGrid(nodes, groups, model.Edges, model.LayoutHints)
-	index := make(map[string]int, n)
-	for i, nd := range nodes {
-		index[nd.ID] = i
-	}
-
-	labels := make([]Label, n)
-	boxW := make([]float64, n)
-	boxH := make([]float64, n)
-	wrap := math.Max(iconSize*2.25, 96.0)
-	if tight {
-		wrap = math.Max(iconSize, 64.0)
-	}
-	for i, nd := range nodes {
-		titleStr := ""
-		if nd.Kind == ArchNodeService {
-			titleStr = nd.Title
-		}
-		lbl := LayoutLabel(titleStr, true, ctx.Measurer, size, wrap, TextStyleNone, ctx.Icons, nil)
-		boxW[i] = math.Max(iconSize, 2.0*math.Ceil(lbl.Width/2.0))
-		boxH[i] = iconSize
-		if lbl.Height > 0 {
-			boxH[i] += archLabelGap + lbl.Height
-		}
-		labels[i] = lbl
-	}
-
-	colVals := make([]int, 0, n+gCount)
-	rowVals := make([]int, 0, n+gCount)
-	for i := range n {
-		colVals = append(colVals, grid.col[i])
-		rowVals = append(rowVals, grid.row[i])
-	}
-	for g := range gCount {
-		if grid.groupEmpty[g] {
-			colVals = append(colVals, grid.groupCol[g])
-			rowVals = append(rowVals, grid.groupRow[g])
-		}
-	}
-	colOf := archRank(colVals)
-	rowOf := archRank(rowVals)
-	cols := len(colOf)
-	rows := len(rowOf)
-	colW := make([]float64, cols)
-	rowH := make([]float64, rows)
-	gap := math.Max(40.0, math.Round(iconSize*0.75))
-	if tight {
-		gap = math.Max(24.0, 2.0*archStub)
-	}
-	gapX := make([]float64, cols)
-	gapY := make([]float64, rows)
-	for i := range gapX {
-		gapX[i] = gap
-	}
-	for i := range gapY {
-		gapY[i] = gap
-	}
-	nodeCol := make([]int, n)
-	nodeRow := make([]int, n)
-	for i := range n {
-		c := colOf[grid.col[i]]
-		r := rowOf[grid.row[i]]
-		nodeCol[i] = c
-		nodeRow[i] = r
-		colW[c] = math.Max(colW[c], boxW[i])
-		rowH[r] = math.Max(rowH[r], boxH[i])
-	}
-	for g := range gCount {
-		if !grid.groupEmpty[g] {
-			continue
-		}
-		c := colOf[grid.groupCol[g]]
-		r := rowOf[grid.groupRow[g]]
-		colW[c] = math.Max(colW[c], iconSize)
-		rowH[r] = math.Max(rowH[r], half)
-	}
-
-	eCount := len(model.Edges)
-	edgeLabels := make([]Label, eCount)
-	endsA := make([]int, eCount)
-	endsB := make([]int, eCount)
-	for k, e := range model.Edges {
-		a, okA := index[e.LhsID]
-		b, okB := index[e.RhsID]
-		if !okA {
-			a = -1
-		}
-		if !okB {
-			b = -1
-		}
-		endsA[k] = a
-		endsB[k] = b
-		lbl := LayoutLabel(e.Title, true, ctx.Measurer, small, 160.0, TextStyleNone, ctx.Icons, nil)
-		if lbl.Width > 0 && a >= 0 && b >= 0 {
-			if nodeCol[a] != nodeCol[b] {
-				c := min(nodeCol[a], nodeCol[b])
-				gapX[c] = math.Max(gapX[c], math.Ceil(lbl.Width)+28.0)
-			} else {
-				colW[nodeCol[a]] = math.Max(colW[nodeCol[a]], 2.0*math.Ceil(lbl.Width/2.0)+8.0)
-				if nodeRow[a] != nodeRow[b] {
-					r := min(nodeRow[a], nodeRow[b])
-					gapY[r] = math.Max(gapY[r], math.Ceil(lbl.Height)+24.0)
-				}
-			}
-		}
-		edgeLabels[k] = lbl
-	}
-
-	groupLabels := make([]Label, gCount)
-	c0, c1 := make([]int, gCount), make([]int, gCount)
-	r0, r1 := make([]int, gCount), make([]int, gCount)
-	insL, insR := make([]float64, gCount), make([]float64, gCount)
-	insT, insB := make([]float64, gCount), make([]float64, gCount)
-	headW, headH := make([]float64, gCount), make([]float64, gCount)
-	colL, colR := make([]float64, cols), make([]float64, cols)
-	rowT, rowB := make([]float64, rows), make([]float64, rows)
-	badge := math.Round(size * 1.25)
-	groupMaxW := 320.0
-	if tight {
-		groupMaxW = math.Max(80.0, TitleRoom(ctx.Options)/2.0)
-	}
-	for g := range gCount {
-		c0[g] = colOf[grid.groupCol[g]]
-		c1[g] = colOf[grid.groupCol[g]+grid.groupCols[g]-1]
-		r0[g] = rowOf[grid.groupRow[g]]
-		r1[g] = rowOf[grid.groupRow[g]+grid.groupRows[g]-1]
-		lbl := LayoutLabel(groups[g].Title, true, ctx.Measurer, size, groupMaxW, TextStyleNone, ctx.Icons, nil)
-		ic := 0.0
-		if groups[g].Icon != "" {
-			ic = badge
-		}
-		hw := lbl.Width + ic
-		if lbl.Width > 0 && ic > 0 {
-			hw += 6.0
-		}
-		headW[g] = hw
-		headH[g] = math.Max(lbl.Height, ic)
-		groupLabels[g] = lbl
-	}
-	for g := gCount - 1; g >= 0; g-- {
-		leftPad := groupPad + insL[g]
-		rightPad := groupPad + insR[g]
-		topBase := groupPad
-		if headH[g] > 0 {
-			topBase = math.Max(groupPad, headH[g]+12.0)
-		}
-		topPad := topBase + insT[g]
-		bottomPad := groupPad + insB[g]
-		if headW[g] > 0 {
-			inner := leftPad + rightPad
-			for c := c0[g]; c <= c1[g]; c++ {
-				inner += colW[c]
-				if c < c1[g] {
-					inner += colR[c] + gapX[c] + colL[c+1]
-				}
-			}
-			if headW[g]+20.0 > inner {
-				rightPad += math.Ceil(headW[g] + 20.0 - inner)
-			}
-		}
-		insL[g], insR[g], insT[g], insB[g] = leftPad, rightPad, topPad, bottomPad
-		colL[c0[g]] = math.Max(colL[c0[g]], leftPad)
-		colR[c1[g]] = math.Max(colR[c1[g]], rightPad)
-		rowT[r0[g]] = math.Max(rowT[r0[g]], topPad)
-		rowB[r1[g]] = math.Max(rowB[r1[g]], bottomPad)
-		p := grid.groupParent[g]
-		if p < 0 {
-			continue
-		}
-		if c0[p] == c0[g] {
-			insL[p] = math.Max(insL[p], leftPad)
-		}
-		if c1[p] == c1[g] {
-			insR[p] = math.Max(insR[p], rightPad)
-		}
-		if r0[p] == r0[g] {
-			insT[p] = math.Max(insT[p], topPad)
-		}
-		if r1[p] == r1[g] {
-			insB[p] = math.Max(insB[p], bottomPad)
-		}
-	}
-
-	xPos := make([]float64, cols)
-	yPos := make([]float64, rows)
-	innerW := 0.0
-	for c := range cols {
-		xPos[c] = innerW + colL[c]
-		innerW = xPos[c] + colW[c] + colR[c]
-		if c+1 < cols {
-			innerW += gapX[c]
-		}
-	}
-	innerH := 0.0
-	for r := range rows {
-		yPos[r] = innerH + rowT[r]
-		innerH = yPos[r] + rowH[r] + rowB[r]
-		if r+1 < rows {
-			innerH += gapY[r]
-		}
-	}
-
-	minX, minY, maxX, maxY := 0.0, 0.0, innerW, innerH
-	leftOf := func(g int) float64 { return xPos[c0[g]] - insL[g] }
-	rightOf := func(g int) float64 { return xPos[c1[g]] + colW[c1[g]] + insR[g] }
-	topOf := func(g int) float64 { return yPos[r0[g]] - insT[g] }
-	bottomOf := func(g int) float64 { return yPos[r1[g]] + rowH[r1[g]] + insB[g] }
-	centerX := func(i int) float64 { return xPos[nodeCol[i]] + colW[nodeCol[i]]/2.0 }
-
-	port := func(i int, side int, viaGroup bool) archPort {
-		dx, dy := archDX[side], archDY[side]
-		cx := centerX(i)
-		y := yPos[nodeRow[i]]
-		p := archPort{
-			x: cx, y: y + half, dx: dx, dy: dy,
-			x0: cx - boxW[i]/2.0, y0: y, x1: cx + boxW[i]/2.0, y1: y + boxH[i],
-		}
-		if nodes[i].Kind == ArchNodeJunction {
-			p.x0, p.x1, p.y0, p.y1, p.gap = cx, cx, p.y, p.y, archDot
-		} else if dx != 0 {
-			p.x = cx + dx*half
-		} else if dy < 0 {
-			p.y = y
-		} else {
-			p.y = y + boxH[i]
-			if labels[i].Height > 0 {
-				p.y += 2.0
-			}
-		}
-		if viaGroup && grid.nodeParent[i] >= 0 {
-			gu := grid.nodeParent[i]
-			p.x0, p.x1, p.y0, p.y1 = leftOf(gu), rightOf(gu), topOf(gu), bottomOf(gu)
-			p.gap = 0
-			p.wire = nodes[i].Kind == ArchNodeJunction
-			if dx != 0 {
-				if dx < 0 {
-					p.x = p.x0
-				} else {
-					p.x = p.x1
-				}
-			} else if dy < 0 {
-				p.y = p.y0
-			} else {
-				p.y = p.y1
-			}
-		}
-		return p
-	}
-
-	// Pass 1: route all edges and compute bounding box so we can bake (ox, oy) directly for HitMap accuracy.
-	type routedArchEdge struct {
-		edgeID   string
-		points   []float64
-		s, e     archPort
-		lhsInto  bool
-		rhsInto  bool
-		hasLabel bool
-		labelIdx int
-		lx, ly   float64
-	}
-	var routedEdges []routedArchEdge
-	var runs [][3]float64
-
-	for k, e := range model.Edges {
-		a, b := endsA[k], endsB[k]
-		if a < 0 || b < 0 {
-			continue
-		}
-		s := port(a, int(e.LhsDir), e.LhsGroup)
-		ep := port(b, int(e.RhsDir), e.RhsGroup)
-		if s.x == ep.x && s.y == ep.y && s.dx == ep.dx {
-			s.x -= 8.0 * math.Abs(s.dy)
-			s.y -= 8.0 * math.Abs(s.dx)
-			ep.x += 8.0 * math.Abs(s.dy)
-			ep.y += 8.0 * math.Abs(s.dx)
-		}
-		rt := archRoute(s, ep)
-		if s.wire {
-			rt = append([]float64{centerX(a), yPos[nodeRow[a]] + half}, rt...)
-		}
-		if ep.wire {
-			rt = append(rt, centerX(b), yPos[nodeRow[b]]+half)
-		}
-		pts := archSimplify(rt)
-		if len(pts) < 4 {
-			continue
-		}
-		for pi := 0; pi+1 < len(pts); pi += 2 {
-			minX = math.Min(minX, pts[pi]-4.0)
-			maxX = math.Max(maxX, pts[pi]+4.0)
-			minY = math.Min(minY, pts[pi+1]-4.0)
-			maxY = math.Max(maxY, pts[pi+1]+4.0)
-		}
-		best, flat := 0, 0
-		bestLen, flatLen := -1.0, -1.0
-		for pi := 0; pi+3 < len(pts); pi += 2 {
-			horiz := math.Abs(pts[pi+1]-pts[pi+3]) < 0.01
-			segLen := math.Abs(pts[pi]-pts[pi+2]) + math.Abs(pts[pi+1]-pts[pi+3])
-			if !horiz {
-				runs = append(runs, [3]float64{pts[pi], math.Min(pts[pi+1], pts[pi+3]), math.Max(pts[pi+1], pts[pi+3])})
-			}
-			if segLen > bestLen {
-				best = pi
-				bestLen = segLen
-			}
-			if horiz && segLen > flatLen {
-				flat = pi
-				flatLen = segLen
-			}
-		}
-		re := routedArchEdge{
-			edgeID:   e.LhsID + "-" + e.RhsID,
-			points:   pts,
-			s:        s,
-			e:        ep,
-			lhsInto:  e.LhsInto,
-			rhsInto:  e.RhsInto,
-			labelIdx: k,
-		}
-		lbl := &edgeLabels[k]
-		if lbl.Width > 0 {
-			at := best
-			if flatLen >= lbl.Width+8.0 {
-				at = flat
-			}
-			lx := (pts[at] + pts[at+2]) / 2.0
-			ly := (pts[at+1] + pts[at+3]) / 2.0
-			lw := lbl.Width + 8.0
-			upright := math.Abs(pts[at]-pts[at+2]) < 0.01
-			for _, prt := range [2]archPort{s, ep} {
-				if lx+lw/2.0 <= prt.x0 || lx-lw/2.0 >= prt.x1 || ly+lbl.Height/2.0 <= prt.y0 || ly-lbl.Height/2.0 >= prt.y1 {
+		start := placeNear(cell{nextCompX, 0})
+		pos[n.id] = start
+		queue := []string{n.id}
+		for len(queue) > 0 {
+			u := queue[0]
+			queue = queue[1:]
+			up := pos[u]
+			for _, nb := range graph[u] {
+				if _, seen := pos[nb.peer]; seen {
 					continue
 				}
-				if upright {
-					if lx >= (prt.x0+prt.x1)/2.0 {
-						lx = prt.x1 + lw/2.0 + 4.0
-					} else {
-						lx = prt.x0 - lw/2.0 - 4.0
-					}
-				} else {
-					if ly >= (prt.y0+prt.y1)/2.0 {
-						ly = prt.y1 + lbl.Height/2.0 + 4.0
-					} else {
-						ly = prt.y0 - lbl.Height/2.0 - 4.0
-					}
+				if pn := m.byID[nb.peer]; pn == nil || pn.kind == "group" {
+					continue
 				}
+				pos[nb.peer] = placeNear(cell{up.gx + nb.dx, up.gy + nb.dy})
+				queue = append(queue, nb.peer)
 			}
-			minX = math.Min(minX, lx-lw/2.0)
-			maxX = math.Max(maxX, lx+lw/2.0)
-			minY = math.Min(minY, ly-lbl.Height/2.0)
-			maxY = math.Max(maxY, ly+lbl.Height/2.0)
-			re.hasLabel = true
-			re.lx = lx
-			re.ly = ly
 		}
-		routedEdges = append(routedEdges, re)
+		nextCompX += 2
 	}
 
-	titleMaxW := 4000.0
-	if tight {
-		titleMaxW = TitleRoom(ctx.Options)
-	}
-	title := LayoutLabel(model.Title, false, ctx.Measurer, size, titleMaxW, TextStyleBold, nil, nil)
-	titleHeight := 0.0
-	if title.Height > 0 {
-		titleHeight = title.Height + 12.0
-	}
-	width := math.Ceil(math.Max(maxX-minX, title.Width) + 2.0*pad)
-	height := math.Ceil(maxY - minY + titleHeight + 2.0*pad)
-	ox := math.Round((width-(maxX-minX))/2.0 - minX)
-	oy := math.Round(pad + titleHeight - minY)
-
-	trimLen := MarkerTrim("arrow_point")
-	lineColor := ctx.Theme.Line()
-	bgColor := ctx.Theme.Bg()
-
-	var edgesOut, labelsOut strings.Builder
-	for _, re := range routedEdges {
-		startTrim, endTrim := 0.0, 0.0
-		if re.lhsInto && !re.s.wire {
-			startTrim = trimLen + re.s.gap
-		}
-		if re.rhsInto && !re.e.wire {
-			endTrim = trimLen + re.e.gap
-		}
-		lhsMark, rhsMark := "", ""
-		if re.lhsInto {
-			lhsMark = Marker("arrow_point", re.s.x+re.s.dx*re.s.gap+ox, re.s.y+re.s.dy*re.s.gap+oy, -re.s.dx, -re.s.dy, lineColor, bgColor)
-		}
-		if re.rhsInto {
-			rhsMark = Marker("arrow_point", re.e.x+re.e.dx*re.e.gap+ox, re.e.y+re.e.dy*re.e.gap+oy, -re.e.dx, -re.e.dy, lineColor, bgColor)
-		}
-		edgesOut.WriteString(fmt.Sprintf(`<g class="pele-edge" data-id="%s"><path d="%s"/>%s%s</g>`,
-			EscText(re.edgeID), archPathData(re.points, startTrim, endTrim, ox, oy), lhsMark, rhsMark))
-		if re.hasLabel {
-			labelsOut.WriteString(EdgeLabelSVG(re.edgeID, &edgeLabels[re.labelIdx], re.lx+ox, re.ly+oy, "", ctx.Theme, ctx.Icons))
-		}
-	}
-
-	rounded := ctx.Theme.RoundedStandalone()
-	var clusters strings.Builder
-	for g, grp := range groups {
-		gx, gy := leftOf(g), topOf(g)
-		gw := rightOf(g) - gx
-		lbl := &groupLabels[g]
-		var head strings.Builder
-		if headW[g] > 0 {
-			band := gy + headH[g] + 12.0
-			var crossings []float64
-			for _, run := range runs {
-				if run[1] < band && run[2] > gy && run[0] > gx && run[0] < gx+gw {
-					crossings = append(crossings, run[0])
-				}
-			}
-			sort.Float64s(crossings)
-			crossings = append(crossings, gx+gw-4.0)
-			start := gx + 10.0
-			for _, cr := range crossings {
-				if cr-6.0-start >= headW[g] {
-					break
-				}
-				start = math.Max(start, cr+6.0)
-			}
-			if start+headW[g] > gx+gw-4.0 {
-				start = gx + 10.0
-			}
-			cy := gy + 6.0 + headH[g]/2.0
-			textX := start
-			if grp.Icon != "" {
-				head.WriteString(archIconSlot(grp.Icon, start+ox, cy-badge/2.0+oy, badge, ctx.Theme, ctx.Icons))
-				textX += badge + 6.0
-			}
-			lblAttrs := fmt.Sprintf(` class="pele-cluster-label" fill="%s"`, ctx.Theme.Muted())
-			head.WriteString(LabelSVG(lbl, textX+lbl.Width/2.0+ox, cy+oy, lblAttrs, ctx.Theme, ctx.Icons))
-		}
-		clusters.WriteString(fmt.Sprintf(`<g class="pele-cluster" data-id="%s"><rect %s fill="%s" fill-opacity="0.5" stroke="%s"%s/>%s</g>`,
-			EscText(grp.ID), RectBox(gx+ox, gy+oy, gw, bottomOf(g)-gy), ctx.Theme.SurfaceAlt(), ctx.Theme.Border(), rounded, head.String()))
-	}
-
-	var nodesOut strings.Builder
-	glyph := iconSize * 0.5
-	textSize := math.Max(6.0, math.Round(size*0.75))
-	for i, nd := range nodes {
-		at := fmt.Sprintf(`data-id="%s" %s`, EscText(nd.ID), TranslateAttr(centerX(i)+ox, yPos[nodeRow[i]]+oy))
-		if nd.Kind == ArchNodeJunction {
-			nodesOut.WriteString(fmt.Sprintf(`<g class="pele-node pele-junction" %s><circle cy="%s" r="%s" fill="%s"/></g>`,
-				at, Num(half), Num(archDot), ctx.Theme.Line()))
+	minX, maxX, minY, maxY := 0, 0, 0, 0
+	first := true
+	for _, p := range pos {
+		if first {
+			minX, maxX, minY, maxY, first = p.gx, p.gx, p.gy, p.gy, false
 		} else {
-			inner := ""
-			if nd.Icon != "" {
-				inner = archIconSlot(nd.Icon, -glyph/2.0, (iconSize-glyph)/2.0, glyph, ctx.Theme, ctx.Icons)
-			} else if nd.IconText != "" {
-				txt := LayoutLabel(nd.IconText, false, ctx.Measurer, textSize, iconSize-8.0, TextStyleNone, ctx.Icons, nil)
-				lh := txt.LineHeight
-				if lh <= 0 {
-					lh = 1.0
-				}
-				maxLines := max(int(math.Floor((iconSize-4.0)/lh)), 1)
-				fitted := archFitLabel(&txt, iconSize-8.0, maxLines, ctx.Measurer)
-				inner = LabelSVG(&fitted, 0, half, fmt.Sprintf(` class="pele-icon-text" font-size="%s"`, Num(textSize)), ctx.Theme, ctx.Icons)
-			}
-			nodesOut.WriteString(fmt.Sprintf(
-				`<g class="pele-node pele-service" %s><rect x="%s" y="0" width="%s" height="%s" fill="%s" stroke="%s"%s/>%s%s</g>`,
-				at, Num(-half), Num(iconSize), Num(iconSize), ctx.Theme.Surface(), ctx.Theme.Border(), rounded, inner,
-				LabelSVG(&labels[i], 0, iconSize+archLabelGap+labels[i].Height/2.0, ` class="pele-label"`, ctx.Theme, ctx.Icons),
-			))
+			minX, maxX = min(minX, p.gx), max(maxX, p.gx)
+			minY, maxY = min(minY, p.gy), max(maxY, p.gy)
 		}
 	}
 
-	titleAttrs := fmt.Sprintf(` class="pele-title" font-weight="%s"`, ctx.Theme.TitleWeight())
+	stepX, stepY := 148.0, 128.0
+	nodeW, nodeH := 64.0, 52.0
+	titleLbl := TitleLabel(m.title, ctx.Measurer, size+2, TitleRoom(ctx.Options))
+	topOff := pad + 28.0
+	if titleLbl.Height > 0 {
+		topOff += titleLbl.Height + 12.0
+	}
+	leftOff := pad + 48.0
+
+	centerOf := func(id string) (float64, float64) {
+		p := pos[id]
+		return leftOff + float64(p.gx-minX)*stepX + nodeW/2, topOff + float64(p.gy-minY)*stepY + nodeH/2
+	}
+
+	totalW := math.Ceil(leftOff + float64(maxX-minX)*stepX + nodeW + pad + 48.0)
+	totalH := math.Ceil(topOff + float64(maxY-minY)*stepY + nodeH + 36.0 + pad)
+
+	var groupsOut, nodesOut, edgesOut strings.Builder
+	surface, surfaceAlt, border, accent, lineCol := ctx.Theme.Surface(), ctx.Theme.SurfaceAlt(), ctx.Theme.Border(), ctx.Theme.Accent(), ctx.Theme.Line()
+
+	// Draw groups around their member bounds
+	for _, g := range m.nodes {
+		if g.kind != "group" {
+			continue
+		}
+		gx0, gy0, gx1, gy1 := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
+		for _, n := range leafNodes {
+			if n.parent == g.id {
+				cx, cy := centerOf(n.id)
+				gx0, gy0 = math.Min(gx0, cx-nodeW/2-24), math.Min(gy0, cy-nodeH/2-28)
+				gx1, gy1 = math.Max(gx1, cx+nodeW/2+24), math.Max(gy1, cy+nodeH/2+32)
+			}
+		}
+		if math.IsInf(gx0, 1) {
+			continue
+		}
+		groupsOut.WriteString(fmt.Sprintf(`<g class="pele-cluster pele-arch-group" data-id="%s"><rect %s rx="8" fill="%s" fill-opacity="0.45" stroke="%s" stroke-dasharray="5 3"/><text x="%s" y="%s" font-size="%s" font-weight="%s" fill="%s">%s</text></g>`,
+			EscText(g.id), RectBox(gx0, gy0, gx1-gx0, gy1-gy0), surfaceAlt, border,
+			Num(gx0+10), Num(gy0+18), Num(size*0.9), ctx.Theme.HeadingWeight(), ctx.Theme.Fg(), EscText(g.label)))
+	}
+
+	portOf := func(id string, side byte) (float64, float64) {
+		cx, cy := centerOf(id)
+		if n := m.byID[id]; n != nil && n.kind == "junction" {
+			return cx, cy
+		}
+		switch side {
+		case 'L':
+			return cx - nodeW/2, cy
+		case 'R':
+			return cx + nodeW/2, cy
+		case 'T':
+			return cx, cy - nodeH/2
+		case 'B':
+			return cx, cy + nodeH/2
+		}
+		return cx, cy
+	}
+
+	for _, e := range m.edges {
+		sx, sy := portOf(e.from, e.fromSide)
+		ex, ey := portOf(e.to, e.toSide)
+		d := fmt.Sprintf("M%s,%sL%s,%s", Num(sx), Num(sy), Num(ex), Num(ey))
+		if math.Abs(sx-ex) > 1 && math.Abs(sy-ey) > 1 {
+			mx := (sx + ex) / 2
+			d = fmt.Sprintf("M%s,%sL%s,%sL%s,%sL%s,%s", Num(sx), Num(sy), Num(mx), Num(sy), Num(mx), Num(ey), Num(ex), Num(ey))
+		}
+		dist := math.Hypot(ex-sx, ey-sy)
+		if dist < 1 {
+			dist = 1
+		}
+		ux, uy := (ex-sx)/dist, (ey-sy)/dist
+		marks := ""
+		if e.arrowStart {
+			marks += Marker("arrow_point", sx, sy, -ux, -uy, lineCol, "none")
+		}
+		if e.arrowEnd {
+			marks += Marker("arrow_point", ex, ey, ux, uy, lineCol, "none")
+		}
+		edgesOut.WriteString(fmt.Sprintf(`<g class="pele-edge pele-arch-edge" data-id="%s"><path d="%s" fill="none" stroke="%s" stroke-width="1.4"/>%s</g>`,
+			EscText(e.id), d, lineCol, marks))
+	}
+
+	for _, n := range leafNodes {
+		cx, cy := centerOf(n.id)
+		if n.kind == "junction" {
+			nodesOut.WriteString(fmt.Sprintf(`<g class="pele-node pele-arch-junction" data-id="%s" %s><circle r="5" fill="%s"/></g>`,
+				EscText(n.id), TranslateAttr(cx, cy), border))
+			continue
+		}
+		body := fmt.Sprintf(`<rect %s rx="8" fill="%s" stroke="%s" stroke-width="1.4"/>%s<text class="pele-label" x="0" y="%s" font-size="%s" text-anchor="middle" fill="%s">%s</text>`,
+			RectBox(-nodeW/2, -nodeH/2, nodeW, nodeH), surface, border,
+			archIconSVG(n.icon, accent),
+			Num(nodeH/2+16), Num(size), ctx.Theme.Fg(), EscText(n.label))
+		nodesOut.WriteString(fmt.Sprintf(`<g class="pele-node pele-arch-service" data-id="%s" %s>%s</g>`,
+			EscText(n.id), TranslateAttr(cx, cy), body))
+	}
+
 	var content strings.Builder
-	content.WriteString(LabelSVG(&title, width/2.0, pad+title.Height/2.0, titleAttrs, ctx.Theme, nil))
-	PushGroup(&content, "pele-clusters", clusters.String())
-	if edgesOut.Len() > 0 {
-		content.WriteString(fmt.Sprintf(`<g class="pele-edges" fill="none" stroke="%s" stroke-linecap="round" stroke-linejoin="round">%s</g>`,
-			ctx.Theme.Line(), edgesOut.String()))
+	if titleLbl.Height > 0 {
+		content.WriteString(TitleSVG(&titleLbl, totalW/2, pad+titleLbl.Height/2, ctx.Theme, ctx.Icons))
 	}
-	if labelsOut.Len() > 0 {
-		content.WriteString(fmt.Sprintf(`<g class="pele-edge-labels" font-size="%s">%s</g>`, Num(small), labelsOut.String()))
-	}
+	PushGroup(&content, "pele-clusters", groupsOut.String())
+	PushGroup(&content, "pele-edges", edgesOut.String())
 	PushGroup(&content, "pele-nodes", nodesOut.String())
 
-	return ctx.FinishPlain("architecture", width, height, size, Accessible{AccTitle: model.AccTitle, AccDescr: model.AccDescr}, content.String())
+	return ctx.Finish("architecture", totalW, totalH, size, Accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, content.String(), nil)
 }

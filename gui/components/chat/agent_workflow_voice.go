@@ -35,13 +35,7 @@ type PlanApprovalCardProps struct {
 }
 
 var (
-	agentFlowHeaderRow = style.Of(
-		style.Direction(style.Horizontal),
-		style.Width(style.Percent(100)),
-		style.MinWidth(0),
-		style.Align(style.Center),
-		style.Gap(8),
-	)
+	agentFlowHeaderRow = agentFullRow
 	agentFlowActionRow = style.Of(
 		style.Direction(style.Horizontal),
 		style.Width(style.Percent(100)),

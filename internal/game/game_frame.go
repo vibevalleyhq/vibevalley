@@ -379,7 +379,7 @@ func FarmViewOf(
 	commits *protocol.CommitCount,
 	progress *protocol.Progress,
 ) protocol.FarmView {
-	sessIssues := sessionIssuesMap(issues)
+	sessIssues := SessionIssuesMap(issues)
 	latest := make(map[string]*protocol.Session)
 	for i := range sessions {
 		h := &sessions[i]
@@ -409,7 +409,7 @@ func FarmViewOf(
 				At:         s.At,
 				Action:     s.Action,
 				Label:      s.Label,
-				ActionText: sharedActionText(string(s.Action)),
+				ActionText: SharedActionText(string(s.Action)),
 			}
 		}
 		played[h.Id] = protocol.SessionPlayView{

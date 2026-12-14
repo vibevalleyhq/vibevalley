@@ -143,141 +143,102 @@ func (rc *ResolvedChart) ToChartSpecJSON() (string, *GenUiError) {
 		Label  *string `json:"label,omitempty"`
 		Format *string `json:"format,omitempty"`
 	}
-	var xAxis *wireXAxis
-	if chart.XLabel != nil {
-		xAxis = &wireXAxis{Label: *chart.XLabel}
+	type wireSeries struct {
+		Name  string     `json:"name"`
+		Data  []*float64 `json:"data"`
+		Color *string    `json:"color,omitempty"`
 	}
-	var yAxis *wireYAxis
-	if chart.YLabel != nil || chart.YFormat != nil {
-		yAxis = &wireYAxis{Label: chart.YLabel}
-		if chart.YFormat != nil {
-			f := chart.YFormat.AsChartFormat()
-			yAxis.Format = &f
+	type wireSlice struct {
+		Label string  `json:"label"`
+		Value float64 `json:"value"`
+		Color *string `json:"color,omitempty"`
+	}
+	type wirePoint struct {
+		X float64 `json:"x"`
+		Y float64 `json:"y"`
+	}
+	type wireScatterSeries struct {
+		Name   string      `json:"name"`
+		Points []wirePoint `json:"points"`
+		Color  *string     `json:"color,omitempty"`
+	}
+	w := struct {
+		Type       string       `json:"type"`
+		Mode       *string      `json:"mode,omitempty"`
+		Title      *string      `json:"title,omitempty"`
+		Subtitle   *string      `json:"subtitle,omitempty"`
+		Width      *uint32      `json:"width,omitempty"`
+		Height     *uint32      `json:"height,omitempty"`
+		Categories *[]string    `json:"categories,omitempty"`
+		XAxis      *wireXAxis   `json:"xAxis,omitempty"`
+		YAxis      *wireYAxis   `json:"yAxis,omitempty"`
+		Series     any          `json:"series,omitempty"`
+		Slices     *[]wireSlice `json:"slices,omitempty"`
+		Data       *[]*float64  `json:"data,omitempty"`
+		Color      *string      `json:"color,omitempty"`
+	}{
+		Type: chart.ChartKind.AsSpecStr(), Title: rc.Title, Subtitle: rc.Subtitle,
+		Width: rc.Width, Height: rc.Height,
+	}
+	setAxes := func() {
+		if chart.XLabel != nil {
+			w.XAxis = &wireXAxis{Label: *chart.XLabel}
+		}
+		if chart.YLabel != nil || chart.YFormat != nil {
+			w.YAxis = &wireYAxis{Label: chart.YLabel}
+			if chart.YFormat != nil {
+				f := chart.YFormat.AsChartFormat()
+				w.YAxis.Format = &f
+			}
 		}
 	}
-
-	serialize := func(v any) (string, *GenUiError) {
-		b, err := json.Marshal(v)
-		if err != nil {
-			return "", &GenUiError{Code: ErrCodeSerialization, Message: err.Error()}
-		}
-		return string(b), nil
-	}
+	isFinite := func(v *float64) bool { return v != nil && !math.IsNaN(*v) && !math.IsInf(*v, 0) }
 
 	switch chart.ChartKind {
 	case ChartLine, ChartArea, ChartBar, ChartStackedBar:
-		var mode *string
+		setAxes()
 		if chart.ChartKind == ChartStackedBar {
 			m := "stacked"
-			mode = &m
-		}
-		type wireSeries struct {
-			Name  string     `json:"name"`
-			Data  []*float64 `json:"data"`
-			Color *string    `json:"color,omitempty"`
+			w.Mode = &m
 		}
 		series := make([]wireSeries, len(chart.Series))
 		for i, s := range chart.Series {
-			data := s.Values
-			if data == nil {
-				data = []*float64{}
-			}
-			series[i] = wireSeries{Name: s.Name, Data: data, Color: s.Color}
+			series[i] = wireSeries{Name: s.Name, Data: *nonNilSlice(s.Values), Color: s.Color}
 		}
-		cats := chart.Categories
-		if cats == nil {
-			cats = []string{}
-		}
-		return serialize(struct {
-			Type       string       `json:"type"`
-			Mode       *string      `json:"mode,omitempty"`
-			Title      *string      `json:"title,omitempty"`
-			Subtitle   *string      `json:"subtitle,omitempty"`
-			Width      *uint32      `json:"width,omitempty"`
-			Height     *uint32      `json:"height,omitempty"`
-			Categories []string     `json:"categories"`
-			XAxis      *wireXAxis   `json:"xAxis,omitempty"`
-			YAxis      *wireYAxis   `json:"yAxis,omitempty"`
-			Series     []wireSeries `json:"series"`
-		}{
-			Type: chart.ChartKind.AsSpecStr(), Mode: mode, Title: rc.Title, Subtitle: rc.Subtitle,
-			Width: rc.Width, Height: rc.Height, Categories: cats, XAxis: xAxis, YAxis: yAxis, Series: series,
-		})
+		w.Categories, w.Series = nonNilSlice(chart.Categories), series
 	case ChartPie, ChartDonut:
-		type wireSlice struct {
-			Label string  `json:"label"`
-			Value float64 `json:"value"`
-			Color *string `json:"color,omitempty"`
-		}
-		var slices []wireSlice
+		var sl []wireSlice
 		if len(chart.Categories) > 0 && len(chart.Series) > 0 {
 			first := chart.Series[0]
-			n := min(len(chart.Categories), len(first.Values))
-			for i := range n {
-				if first.Values[i] != nil && !math.IsNaN(*first.Values[i]) && !math.IsInf(*first.Values[i], 0) {
-					slices = append(slices, wireSlice{Label: chart.Categories[i], Value: *first.Values[i]})
+			for i := range min(len(chart.Categories), len(first.Values)) {
+				if isFinite(first.Values[i]) {
+					sl = append(sl, wireSlice{Label: chart.Categories[i], Value: *first.Values[i]})
 				}
 			}
 		} else {
 			for _, s := range chart.Series {
 				for _, v := range s.Values {
-					if v != nil && !math.IsNaN(*v) && !math.IsInf(*v, 0) {
-						slices = append(slices, wireSlice{Label: s.Name, Value: *v, Color: s.Color})
+					if isFinite(v) {
+						sl = append(sl, wireSlice{Label: s.Name, Value: *v, Color: s.Color})
 						break
 					}
 				}
 			}
 		}
-		if slices == nil {
-			slices = []wireSlice{}
-		}
-		return serialize(struct {
-			Type     string      `json:"type"`
-			Title    *string     `json:"title,omitempty"`
-			Subtitle *string     `json:"subtitle,omitempty"`
-			Width    *uint32     `json:"width,omitempty"`
-			Height   *uint32     `json:"height,omitempty"`
-			Slices   []wireSlice `json:"slices"`
-		}{
-			Type: chart.ChartKind.AsSpecStr(), Title: rc.Title, Subtitle: rc.Subtitle,
-			Width: rc.Width, Height: rc.Height, Slices: slices,
-		})
+		w.Slices = nonNilSlice(sl)
 	case ChartSparkline:
 		data := []*float64{}
-		var color *string
 		if len(chart.Series) > 0 {
-			if chart.Series[0].Values != nil {
-				data = chart.Series[0].Values
-			}
-			color = chart.Series[0].Color
+			data, w.Color = *nonNilSlice(chart.Series[0].Values), chart.Series[0].Color
 		}
-		return serialize(struct {
-			Type     string     `json:"type"`
-			Title    *string    `json:"title,omitempty"`
-			Subtitle *string    `json:"subtitle,omitempty"`
-			Width    *uint32    `json:"width,omitempty"`
-			Height   *uint32    `json:"height,omitempty"`
-			Data     []*float64 `json:"data"`
-			Color    *string    `json:"color,omitempty"`
-		}{
-			Type: chart.ChartKind.AsSpecStr(), Title: rc.Title, Subtitle: rc.Subtitle,
-			Width: rc.Width, Height: rc.Height, Data: data, Color: color,
-		})
+		w.Data = &data
 	case ChartScatter:
-		type wirePoint struct {
-			X float64 `json:"x"`
-			Y float64 `json:"y"`
-		}
-		type wireScatterSeries struct {
-			Name   string      `json:"name"`
-			Points []wirePoint `json:"points"`
-			Color  *string     `json:"color,omitempty"`
-		}
+		setAxes()
 		series := make([]wireScatterSeries, len(chart.Series))
 		for si, s := range chart.Series {
 			pts := make([]wirePoint, 0, len(s.Values))
 			for i, maybeY := range s.Values {
-				if maybeY == nil || math.IsNaN(*maybeY) || math.IsInf(*maybeY, 0) {
+				if !isFinite(maybeY) {
 					continue
 				}
 				x := float64(i)
@@ -290,22 +251,15 @@ func (rc *ResolvedChart) ToChartSpecJSON() (string, *GenUiError) {
 			}
 			series[si] = wireScatterSeries{Name: s.Name, Points: pts, Color: s.Color}
 		}
-		return serialize(struct {
-			Type     string              `json:"type"`
-			Title    *string             `json:"title,omitempty"`
-			Subtitle *string             `json:"subtitle,omitempty"`
-			Width    *uint32             `json:"width,omitempty"`
-			Height   *uint32             `json:"height,omitempty"`
-			XAxis    *wireXAxis          `json:"xAxis,omitempty"`
-			YAxis    *wireYAxis          `json:"yAxis,omitempty"`
-			Series   []wireScatterSeries `json:"series"`
-		}{
-			Type: chart.ChartKind.AsSpecStr(), Title: rc.Title, Subtitle: rc.Subtitle,
-			Width: rc.Width, Height: rc.Height, XAxis: xAxis, YAxis: yAxis, Series: series,
-		})
+		w.Series = series
 	default:
 		return "{}", nil
 	}
+	b, err := json.Marshal(w)
+	if err != nil {
+		return "", &GenUiError{Code: ErrCodeSerialization, Message: err.Error()}
+	}
+	return string(b), nil
 }
 
 // ResolvedNodeKind holds the resolved concrete props for any of the 19 node kinds.

@@ -46,28 +46,6 @@ func containsPrefixASCIICI(haystack, prefix string) bool {
 	return false
 }
 
-func equalFoldASCII(a, b string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := 0; i < len(a); i++ {
-		ca, cb := a[i], b[i]
-		if ca == cb {
-			continue
-		}
-		if ca >= 'A' && ca <= 'Z' {
-			ca += 'a' - 'A'
-		}
-		if cb >= 'A' && cb <= 'Z' {
-			cb += 'a' - 'A'
-		}
-		if ca != cb {
-			return false
-		}
-	}
-	return true
-}
-
 func percentDecode(raw string) (string, bool) {
 	if strings.IndexByte(raw, '%') < 0 {
 		return raw, true
@@ -110,10 +88,10 @@ func hexVal(b byte) (byte, bool) {
 }
 
 func stripHTTPScheme(s string) (string, bool) {
-	if len(s) >= 8 && equalFoldASCII(s[:8], "https://") {
+	if len(s) >= 8 && strings.EqualFold(s[:8], "https://") {
 		return s[8:], true
 	}
-	if len(s) >= 7 && equalFoldASCII(s[:7], "http://") {
+	if len(s) >= 7 && strings.EqualFold(s[:7], "http://") {
 		return s[7:], true
 	}
 	return "", false
@@ -142,7 +120,7 @@ func ExtractImageIDWithPrefix(rawURL, prefix string) (string, bool) {
 		}
 		rest = afterScheme[slash:]
 	}
-	if len(rest) <= len(prefix) || !equalFoldASCII(rest[:len(prefix)], prefix) {
+	if len(rest) <= len(prefix) || !strings.EqualFold(rest[:len(prefix)], prefix) {
 		return "", false
 	}
 	after := rest[len(prefix):]
@@ -415,7 +393,7 @@ func parseHTMLAttr(attrs, targetName string) (string, bool) {
 				}
 				val = attrs[vstart:i]
 			}
-			if equalFoldASCII(name, targetName) {
+			if strings.EqualFold(name, targetName) {
 				return val, true
 			}
 		}
@@ -424,7 +402,7 @@ func parseHTMLAttr(attrs, targetName string) (string, bool) {
 }
 
 func parseHTMLAttachImageAt(line string, start int, prefix string) (parsedAttachImage, bool) {
-	if start+4 >= len(line) || line[start] != '<' || !equalFoldASCII(line[start+1:start+4], "img") {
+	if start+4 >= len(line) || line[start] != '<' || !strings.EqualFold(line[start+1:start+4], "img") {
 		return parsedAttachImage{}, false
 	}
 	afterName := line[start+4]

@@ -1,7 +1,6 @@
 package core
 
 import (
-	"fmt"
 	"math"
 	"regexp"
 	"strconv"
@@ -10,6 +9,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"vibevalley.dev/vibevalley/internal/game"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -132,10 +132,6 @@ outer:
 	return out.String()
 }
 
-func SessionIdsOf(issue *protocol.Issue) []protocol.SessionId {
-	return issue.WorkerSessions()
-}
-
 const titleMax = 120
 
 func ShortTitle(text string) string {
@@ -210,37 +206,6 @@ func spanText(ms int64) string {
 
 func isBusy(s protocol.Session) bool {
 	return s.Phase.IsWorking()
-}
-
-type Room struct {
-	Farm   int
-	Repo   *int // nil means unbounded
-	Busy   int
-	InRepo int
-}
-
-func RoomLeft(sessions []protocol.Session, repo string, space, perRepo int, except string) Room {
-	busyCount := 0
-	inRepo := 0
-	for i := range sessions {
-		h := &sessions[i]
-		if h.IsBoardWorker() && isBusy(*h) && h.Id != except {
-			busyCount++
-			if r, ok := h.RepoName(); ok && r == repo {
-				inRepo++
-			}
-		}
-	}
-	farm := math.MaxInt
-	if space > 0 {
-		farm = max(space-busyCount, 0)
-	}
-	var repoLeft *int
-	if perRepo > 0 {
-		v := max(perRepo-inRepo, 0)
-		repoLeft = &v
-	}
-	return Room{Farm: farm, Repo: repoLeft, Busy: busyCount, InRepo: inRepo}
 }
 
 type needKind int
@@ -349,26 +314,8 @@ func FarmOf(h protocol.Session) string {
 	return ""
 }
 
-func plotKeyOf(h protocol.Session, issue *protocol.Issue) string {
-	if issue != nil {
-		return issue.Id
-	}
-	return h.Id
-}
-
 func sessionIssuesMap(issues []protocol.Issue) map[string]*protocol.Issue {
-	m := make(map[string]*protocol.Issue, len(issues))
-	for i := range issues {
-		iss := &issues[i]
-		for _, a := range iss.Assignments {
-			for _, exec := range a.Executions {
-				if _, exists := m[exec.Session]; !exists {
-					m[exec.Session] = iss
-				}
-			}
-		}
-	}
-	return m
+	return game.SessionIssuesMap(issues)
 }
 
 func ExtractIssueNumberFromText(text string) (int64, bool) {
@@ -619,24 +566,4 @@ func midpointKey(a, b string) string {
 		remA = a[1:]
 	}
 	return string(keyDigitAt(lo)) + midpointKey(remA, "")
-}
-
-func ActCommand(issue protocol.Issue, a protocol.IssueAction, session *string) ([]string, protocol.ActWords, bool) {
-	n := fmt.Sprintf("%d", issue.Number)
-	switch a.Does {
-	case protocol.IssueActionDoesMove:
-		if a.Status == nil || a.Words == nil {
-			return nil, "", false
-		}
-		return []string{"issue", "status", n, string(*a.Status)}, *a.Words, true
-	case protocol.IssueActionDoesSay:
-		return []string{"issue", "comment", n}, protocol.ActWordsRequired, true
-	case protocol.IssueActionDoesStop:
-		if session == nil {
-			return nil, "", false
-		}
-		return []string{"session", "stop", *session}, protocol.ActWordsNone, true
-	default:
-		return nil, "", false
-	}
 }

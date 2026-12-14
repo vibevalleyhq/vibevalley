@@ -9,12 +9,6 @@ FROM cron
 WHERE id = ?
 LIMIT 1;
 
--- name: CronExists :one
-SELECT 1
-FROM cron
-WHERE id = ?
-LIMIT 1;
-
 -- name: CronIssueOfCron :one
 SELECT issue_id
 FROM cron

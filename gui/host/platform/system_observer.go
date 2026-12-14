@@ -1,5 +1,3 @@
-//go:build darwin
-
 package platform
 
 import (
@@ -8,8 +6,7 @@ import (
 	"github.com/egoist/mygo"
 )
 
-// SystemObserver tracks OS appearance (dark/light) changes and sleep/wake lifecycle
-// notifications (mirroring apps/mac/src/platform/system_observer_ffi.rs).
+// SystemObserver tracks OS appearance (dark/light) changes and sleep/wake lifecycle notifications.
 type SystemObserver struct {
 	mu             sync.Mutex
 	started        bool
@@ -18,12 +15,8 @@ type SystemObserver struct {
 	wakeListeners  []func()
 }
 
-// NewSystemObserver creates an OS appearance & power-state observer.
-func NewSystemObserver() *SystemObserver {
-	return &SystemObserver{}
-}
+func NewSystemObserver() *SystemObserver { return &SystemObserver{} }
 
-// Start registers OS theme change subscriptions via mygo.Theme when the native loop is running.
 func (o *SystemObserver) Start() {
 	o.mu.Lock()
 	if o.started {
@@ -40,7 +33,6 @@ func (o *SystemObserver) Start() {
 	}
 }
 
-// OnThemeChange subscribes to OS light/dark appearance changes.
 func (o *SystemObserver) OnThemeChange(fn func(isDark bool)) {
 	if fn == nil {
 		return
@@ -50,7 +42,6 @@ func (o *SystemObserver) OnThemeChange(fn func(isDark bool)) {
 	o.mu.Unlock()
 }
 
-// OnSleep subscribes to OS sleep notifications.
 func (o *SystemObserver) OnSleep(fn func()) {
 	if fn == nil {
 		return
@@ -60,7 +51,6 @@ func (o *SystemObserver) OnSleep(fn func()) {
 	o.mu.Unlock()
 }
 
-// OnWake subscribes to OS wake-from-sleep notifications.
 func (o *SystemObserver) OnWake(fn func()) {
 	if fn == nil {
 		return
@@ -70,7 +60,6 @@ func (o *SystemObserver) OnWake(fn func()) {
 	o.mu.Unlock()
 }
 
-// EmitThemeChange dispatches a dark/light appearance change to all registered listeners.
 func (o *SystemObserver) EmitThemeChange(isDark bool) {
 	o.mu.Lock()
 	ls := append([]func(bool){}, o.themeListeners...)
@@ -80,7 +69,6 @@ func (o *SystemObserver) EmitThemeChange(isDark bool) {
 	}
 }
 
-// EmitSleep dispatches a system sleep event to all registered listeners.
 func (o *SystemObserver) EmitSleep() {
 	o.mu.Lock()
 	ls := append([]func(){}, o.sleepListeners...)
@@ -90,7 +78,6 @@ func (o *SystemObserver) EmitSleep() {
 	}
 }
 
-// EmitWake dispatches a system wake event to all registered listeners.
 func (o *SystemObserver) EmitWake() {
 	o.mu.Lock()
 	ls := append([]func(){}, o.wakeListeners...)

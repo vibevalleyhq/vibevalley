@@ -383,7 +383,7 @@ func containsIgnoreCase(text, query string) bool {
 			return false
 		}
 		for i := 0; i <= len(text)-qLen; i++ {
-			if equalFoldASCII(text[i:i+qLen], query) {
+			if strings.EqualFold(text[i:i+qLen], query) {
 				return true
 			}
 		}
@@ -404,27 +404,6 @@ func isASCII(s string) bool {
 	return true
 }
 
-func equalFoldASCII(a, b string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := 0; i < len(a); i++ {
-		ca, cb := a[i], b[i]
-		if ca == cb {
-			continue
-		}
-		if ca >= 'A' && ca <= 'Z' {
-			ca += 'a' - 'A'
-		}
-		if cb >= 'A' && cb <= 'Z' {
-			cb += 'a' - 'A'
-		}
-		if ca != cb {
-			return false
-		}
-	}
-	return true
-}
 
 func pinyinASCIIByte(r rune) (uint8, bool) {
 	if r >= 'a' && r <= 'z' {

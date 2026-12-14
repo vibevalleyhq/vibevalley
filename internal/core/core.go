@@ -64,29 +64,9 @@ func phaseAffectsIssue(before, after protocol.Phase) bool {
 	if before.Tag == protocol.PhaseKindWorking && after.Tag == protocol.PhaseKindWorking &&
 		before.Working != nil && after.Working != nil {
 		return !(before.Working.Since == after.Working.Since &&
-			ptrInt64Equal(before.Working.QuietSince, after.Working.QuietSince))
+			ptrEqual(before.Working.QuietSince, after.Working.QuietSince))
 	}
 	return true
-}
-
-func ptrInt64Equal(a, b *int64) bool {
-	if a == nil && b == nil {
-		return true
-	}
-	if a == nil || b == nil {
-		return false
-	}
-	return *a == *b
-}
-
-func ptrStringEqual(a, b *string) bool {
-	if a == nil && b == nil {
-		return true
-	}
-	if a == nil || b == nil {
-		return false
-	}
-	return *a == *b
 }
 
 func sliceDeepEqual[T any](a, b []T) bool {
@@ -233,7 +213,7 @@ func foldFact(state *protocol.SpaceState, fact *protocol.Fact) (protocol.SliceMa
 			sessCh = &ch
 		}
 		samePhase := reflect.DeepEqual(session.Phase, f.Phase)
-		sameChan := ptrStringEqual(sessCh, f.Channel)
+		sameChan := ptrEqual(sessCh, f.Channel)
 		sameSpent := f.Spent == nil || (session.Spent != nil && reflect.DeepEqual(*session.Spent, *f.Spent))
 		sameBrief := f.Brief == nil || *f.Brief == session.Brief
 		if samePhase && sameChan && sameSpent && sameBrief {

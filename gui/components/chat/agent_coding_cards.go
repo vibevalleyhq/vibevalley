@@ -16,13 +16,7 @@ import (
 // (tests, stack traces, commits, task stream) live in agent_coding_cards2.go.
 
 var (
-	agentCodingHeaderRow = style.Of(
-		style.Direction(style.Horizontal),
-		style.Width(style.Percent(100)),
-		style.MinWidth(0),
-		style.Align(style.Center),
-		style.Gap(8),
-	)
+	agentCodingHeaderRow = agentFullRow
 	agentCodingActionRow = style.Of(
 		style.Direction(style.Horizontal),
 		style.Width(style.Percent(100)),

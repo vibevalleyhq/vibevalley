@@ -30,29 +30,29 @@ type claudePendingAsk struct {
 }
 
 type claudeModes struct {
-	current   PermissionMode
-	afterPlan PermissionMode
+	current   core.PermissionMode
+	afterPlan core.PermissionMode
 }
 
-func newClaudeModes(launched PermissionMode) claudeModes {
+func newClaudeModes(launched core.PermissionMode) claudeModes {
 	eff := launched.Effective()
 	after := eff
-	if eff == PermissionPlan {
-		after = PermissionBypass
+	if eff == core.PermissionPlan {
+		after = core.PermissionBypass
 	}
 	return claudeModes{current: eff, afterPlan: after}
 }
 
-func (m *claudeModes) observe(mode PermissionMode) {
+func (m *claudeModes) observe(mode core.PermissionMode) {
 	m.current = mode
-	if mode != PermissionPlan {
+	if mode != core.PermissionPlan {
 		m.afterPlan = mode
 	}
 }
 
 type claudeShared struct {
-	core       *SessionCore
-	proc       *ChildProcess
+	core       *core.SessionCore
+	proc       *core.ChildProcess
 	projMu     sync.Mutex
 	projector  *ClaudeProjector
 	pending    *core.PendingTable[claudePendingPermission]
@@ -80,7 +80,7 @@ func (s *claudeShared) cleanupSecrets() {
 	}
 }
 
-func (s *claudeShared) child() (*LineChild, error) {
+func (s *claudeShared) child() (*core.LineChild, error) {
 	return s.proc.Require(claudeID)
 }
 
@@ -117,11 +117,11 @@ func (s *claudeShared) call(ctx context.Context, code string, request any) (json
 		if res.OK {
 			return res.Value, nil
 		}
-		return nil, Rejected(code, res.Err)
+		return nil, core.Rejected(code, res.Err)
 	case <-timer.C:
-		return nil, Rejected(code, "claude did not answer in time")
+		return nil, core.Rejected(code, "claude did not answer in time")
 	case <-ctx.Done():
-		return nil, Rejected(code, ctx.Err().Error())
+		return nil, core.Rejected(code, ctx.Err().Error())
 	}
 }
 
@@ -161,7 +161,7 @@ func (s *claudeShared) onLine(line string) {
 	}
 	_ = json.Unmarshal(raw, &meta)
 	if s.core.RuntimeID() != claudeID && meta.ParentToolUseID == nil && meta.SessionID != "" && s.core.Identify(meta.SessionID) {
-		s.core.EmitRoot(EventKind{Type: EventSessionStarted, SessionID: meta.SessionID, Model: meta.Model})
+		s.core.EmitRoot(core.EventKind{Type: core.EventSessionStarted, SessionID: meta.SessionID, Model: meta.Model})
 	}
 	s.projMu.Lock()
 	path := s.projector.agentPath(meta.ParentToolUseID)
@@ -193,7 +193,7 @@ func (s *claudeShared) onLine(line string) {
 				_ = s.core.BeginTurn(steer)
 			}
 		case ClaudeOutEvent:
-			finished := len(item.AgentPath) == 0 && item.Event.Type == EventTurnFinished
+			finished := len(item.AgentPath) == 0 && item.Event.Type == core.EventTurnFinished
 			if finished {
 				s.pending.Clear()
 				s.asksMu.Lock()
@@ -201,7 +201,7 @@ func (s *claudeShared) onLine(line string) {
 				s.asksMu.Unlock()
 				s.proc.OnTurnFinished()
 			}
-			if item.Event.Type == EventPermissionModeChanged {
+			if item.Event.Type == core.EventPermissionModeChanged {
 				s.modesMu.Lock()
 				s.modes.observe(item.Event.Mode)
 				s.modesMu.Unlock()
@@ -216,8 +216,8 @@ func (s *claudeShared) onLine(line string) {
 				suggestions: item.Suggestions,
 				agentPath:   append([]string(nil), item.AgentPath...),
 			})
-			guard.Emit(item.AgentPath, EventKind{
-				Type:      EventPermissionRequested,
+			guard.Emit(item.AgentPath, core.EventKind{
+				Type:      core.EventPermissionRequested,
 				RequestID: item.RequestID,
 				Tool:      item.Tool,
 				Input:     item.Input,
@@ -237,8 +237,8 @@ func (s *claudeShared) onLine(line string) {
 			}
 			s.asksMu.Unlock()
 			for i, q := range item.Questions {
-				guard.Emit(append([]string(nil), item.AgentPath...), EventKind{
-					Type:         EventInteractionRequested,
+				guard.Emit(append([]string(nil), item.AgentPath...), core.EventKind{
+					Type:         core.EventInteractionRequested,
 					RequestID:    claudeAskPartID(item.RequestID, i),
 					QuestionText: q.Question,
 					Options:      q.Options,
@@ -253,8 +253,8 @@ func (s *claudeShared) onLine(line string) {
 				input:     item.Input,
 				agentPath: append([]string(nil), item.AgentPath...),
 			})
-			guard.Emit(item.AgentPath, EventKind{
-				Type:      EventPlanProposed,
+			guard.Emit(item.AgentPath, core.EventKind{
+				Type:      core.EventPlanProposed,
 				RequestID: item.RequestID,
 				Plan:      item.Plan,
 			})
@@ -287,7 +287,7 @@ func (s *claudeShared) onExit(code *int, stderr string) {
 		return ClaudeControlResult{Err: message}
 	})
 	s.proc.RecordExit(message)
-	var sc *SessionCore
+	var sc *core.SessionCore
 	if s.opened.Load() {
 		sc = s.core
 	}
@@ -295,17 +295,17 @@ func (s *claudeShared) onExit(code *int, stderr string) {
 }
 
 // ClaudeUserContent encodes ContentBlocks into Claude API user message blocks.
-func ClaudeUserContent(cwd string, content []ContentBlock) ([]json.RawMessage, error) {
+func ClaudeUserContent(cwd string, content []core.ContentBlock) ([]json.RawMessage, error) {
 	out := make([]json.RawMessage, 0, len(content))
 	for _, blk := range content {
 		switch blk.Kind {
-		case ContentText:
+		case core.ContentText:
 			b, _ := json.Marshal(struct {
 				Type string `json:"type"`
 				Text string `json:"text"`
 			}{Type: "text", Text: blk.Text})
 			out = append(out, b)
-		case ContentFile:
+		case core.ContentFile:
 			text, err := core.FileAsText(cwd, blk.Path, blk.Lines)
 			if err != nil {
 				return nil, err
@@ -315,7 +315,7 @@ func ClaudeUserContent(cwd string, content []ContentBlock) ([]json.RawMessage, e
 				Text string `json:"text"`
 			}{Type: "text", Text: text})
 			out = append(out, b)
-		case ContentImage:
+		case core.ContentImage:
 			mime, data, err := core.ReadImageBytes(cwd, blk.Path, func(full string) string {
 				return fmt.Sprintf("%s: claude reads png, jpeg, gif and webp images", full)
 			})
@@ -348,21 +348,22 @@ func ClaudeUserContent(cwd string, content []ContentBlock) ([]json.RawMessage, e
 }
 
 type claudeDriver struct {
-	BaseDriver
+	core.BaseDriver
+
 	shared *claudeShared
 }
 
-func (d *claudeDriver) sendUser(content []ContentBlock) error {
+func (d *claudeDriver) sendUser(content []core.ContentBlock) error {
 	allText := true
 	for _, b := range content {
-		if b.Kind != ContentText {
+		if b.Kind != core.ContentText {
 			allText = false
 			break
 		}
 	}
 	var msgContent any
 	if allText {
-		msgContent = RenderText(content)
+		msgContent = core.RenderText(content)
 	} else {
 		blocks, err := ClaudeUserContent(d.shared.cwd, content)
 		if err != nil {
@@ -397,24 +398,24 @@ func (d *claudeDriver) sendUser(content []ContentBlock) error {
 
 func (d *claudeDriver) ProcessGroupID() *uint32 { return d.shared.proc.PID() }
 
-func (d *claudeDriver) CheckContent(content []ContentBlock) error {
+func (d *claudeDriver) CheckContent(content []core.ContentBlock) error {
 	_, err := ClaudeUserContent(d.shared.cwd, content)
 	return err
 }
 
-func (d *claudeDriver) StartTurn(_ context.Context, content []ContentBlock) error {
+func (d *claudeDriver) StartTurn(_ context.Context, content []core.ContentBlock) error {
 	d.shared.steersMu.Lock()
 	d.shared.steers = nil
 	d.shared.steersMu.Unlock()
 	return d.sendUser(content)
 }
 
-func (d *claudeDriver) Steer(_ context.Context, content []ContentBlock) error {
+func (d *claudeDriver) Steer(_ context.Context, content []core.ContentBlock) error {
 	if err := d.sendUser(content); err != nil {
 		return err
 	}
 	d.shared.steersMu.Lock()
-	d.shared.steers = append(d.shared.steers, RenderText(content))
+	d.shared.steers = append(d.shared.steers, core.RenderText(content))
 	d.shared.steersMu.Unlock()
 	return nil
 }
@@ -434,14 +435,14 @@ func (d *claudeDriver) Abort(_ context.Context) error {
 	return nil
 }
 
-func (d *claudeDriver) RespondPermission(_ context.Context, requestID string, decision PermissionDecision) error {
+func (d *claudeDriver) RespondPermission(_ context.Context, requestID string, decision core.PermissionDecision) error {
 	pending, err := d.shared.pending.Take(requestID, claudeID)
 	if err != nil {
 		return err
 	}
 	var resp any
 	switch {
-	case (decision.Kind == DecisionAllowOnce || decision.Kind == DecisionAllowAlways) && pending.tool == claudeExitPlan:
+	case (decision.Kind == core.DecisionAllowOnce || decision.Kind == core.DecisionAllowAlways) && pending.tool == claudeExitPlan:
 		d.shared.modesMu.Lock()
 		mode := d.shared.modes.afterPlan
 		d.shared.modesMu.Unlock()
@@ -462,12 +463,12 @@ func (d *claudeDriver) RespondPermission(_ context.Context, requestID string, de
 				Destination string `json:"destination"`
 			}{{Type: "setMode", Mode: claudePermissionModeFlag(mode), Destination: "session"}},
 		}
-	case decision.Kind == DecisionAllowOnce:
+	case decision.Kind == core.DecisionAllowOnce:
 		resp = struct {
 			Behavior     string          `json:"behavior"`
 			UpdatedInput json.RawMessage `json:"updatedInput"`
 		}{Behavior: "allow", UpdatedInput: pending.input}
-	case decision.Kind == DecisionAllowAlways:
+	case decision.Kind == core.DecisionAllowAlways:
 		var updates json.RawMessage
 		var arr []json.RawMessage
 		if len(pending.suggestions) > 0 && json.Unmarshal(pending.suggestions, &arr) == nil && len(arr) > 0 {
@@ -507,9 +508,9 @@ func (d *claudeDriver) RespondPermission(_ context.Context, requestID string, de
 	return d.shared.answer(requestID, resp)
 }
 
-func (d *claudeDriver) RespondInteraction(_ context.Context, requestID string, decision InteractionDecision) error {
+func (d *claudeDriver) RespondInteraction(_ context.Context, requestID string, decision core.InteractionDecision) error {
 	unknownErr := func() error {
-		return Rejected(RejectionUnknownRequest, fmt.Sprintf("no question `%s` is waiting", requestID))
+		return core.Rejected(core.RejectionUnknownRequest, fmt.Sprintf("no question `%s` is waiting", requestID))
 	}
 	askID, index, ok := claudeAskPartOf(requestID)
 	if !ok {
@@ -533,7 +534,7 @@ func (d *claudeDriver) RespondInteraction(_ context.Context, requestID string, d
 	text, answered, valid := ask.questions[index].Answer(decision)
 	if !valid {
 		d.shared.asksMu.Unlock()
-		return Rejected(RejectionUnsupported, fmt.Sprintf("`%s` has no such option", requestID))
+		return core.Rejected(core.RejectionUnsupported, fmt.Sprintf("`%s` has no such option", requestID))
 	}
 	if !answered {
 		delete(d.shared.asks, askID)
@@ -575,11 +576,11 @@ func (d *claudeDriver) RespondInteraction(_ context.Context, requestID string, d
 		}{Behavior: "allow", UpdatedInput: allowInput})
 	}
 	if doDecline {
-		cancelDec := InteractionDecision{Kind: InteractionCancel}
+		cancelDec := core.InteractionDecision{Kind: core.InteractionCancel}
 		for _, other := range declineOthers {
 			dec := cancelDec
-			d.shared.core.Emit(append([]string(nil), declinePath...), EventKind{
-				Type:                EventInteractionResolved,
+			d.shared.core.Emit(append([]string(nil), declinePath...), core.EventKind{
+				Type:                core.EventInteractionResolved,
 				RequestID:           other,
 				InteractionDecision: &dec,
 			})
@@ -592,9 +593,9 @@ func (d *claudeDriver) RespondInteraction(_ context.Context, requestID string, d
 	return nil
 }
 
-func (d *claudeDriver) SetConfig(ctx context.Context, model *string, effort *string, permissionMode *PermissionMode) error {
+func (d *claudeDriver) SetConfig(ctx context.Context, model *string, effort *string, permissionMode *core.PermissionMode) error {
 	if d.shared.core.RuntimeID() != claudeID {
-		return UnsupportedError("set_config", fmt.Sprintf("%s takes its configuration at launch", d.shared.core.RuntimeID()))
+		return core.UnsupportedError("set_config", fmt.Sprintf("%s takes its configuration at launch", d.shared.core.RuntimeID()))
 	}
 	if permissionMode != nil {
 		_, err := d.shared.call(ctx, "set_permission_mode_failed", struct {
@@ -635,7 +636,7 @@ func (d *claudeDriver) SetConfig(ctx context.Context, model *string, effort *str
 
 func (d *claudeDriver) Compact(_ context.Context) error {
 	if d.shared.core.RuntimeID() == "qwen" {
-		return UnsupportedError("compact", "Qwen has no manual compact operation")
+		return core.UnsupportedError("compact", "Qwen has no manual compact operation")
 	}
 	ch, err := d.shared.child()
 	if err != nil {
@@ -674,11 +675,11 @@ func (d *claudeDriver) StopTask(ctx context.Context, id string) error {
 		if res.OK {
 			return nil
 		}
-		return Rejected("stop_task_failed", res.Err)
+		return core.Rejected("stop_task_failed", res.Err)
 	case <-timer.C:
-		return ProtocolError("timed out stopping task")
+		return core.ProtocolError("timed out stopping task")
 	case <-ctx.Done():
-		return ProtocolError(ctx.Err().Error())
+		return core.ProtocolError(ctx.Err().Error())
 	}
 }
 
@@ -691,4 +692,3 @@ func (d *claudeDriver) SignalDispose() {
 	d.shared.proc.SignalDispose(d.shared.core)
 	d.shared.cleanupSecrets()
 }
-

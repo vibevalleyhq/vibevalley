@@ -30,33 +30,33 @@ func (r SdkRuntime) DisplayName() string {
 	}
 }
 
-func (r SdkRuntime) Capabilities() Capabilities {
-	spec, _ := LookupRuntimeSpec(r.ID())
+func (r SdkRuntime) Capabilities() core.Capabilities {
+	spec, _ := core.LookupRuntimeSpec(r.ID())
 	return spec.Capabilities
 }
 
-func (r SdkRuntime) RefusedOptions() []RefusableOption {
-	return RuntimeRefusedOptions(r.ID())
+func (r SdkRuntime) RefusedOptions() []core.RefusableOption {
+	return core.RuntimeRefusedOptions(r.ID())
 }
 
 func (r SdkRuntime) ProbesStartAgent() bool { return false }
 
-func (r SdkRuntime) Installation(ctx context.Context) Installation {
+func (r SdkRuntime) Installation(ctx context.Context) core.Installation {
 	return core.ProbeInstallationWith(ctx, r.ID(), nil)
 }
 
-func (r SdkRuntime) ListModels(_ context.Context) ([]ModelInfo, error) {
-	return []ModelInfo{}, nil
+func (r SdkRuntime) ListModels(_ context.Context) ([]core.ModelInfo, error) {
+	return []core.ModelInfo{}, nil
 }
 
-func (r SdkRuntime) AccountUsage(_ context.Context) (AccountUsage, error) {
-	return AccountUsage{Kind: AccountUsageUnsupported, Reason: "capability_unavailable"}, nil
+func (r SdkRuntime) AccountUsage(_ context.Context) (core.AccountUsage, error) {
+	return core.AccountUsage{Kind: core.AccountUsageUnsupported, Reason: "capability_unavailable"}, nil
 }
 
-func qwenMcpConfig(servers []McpServer) json.RawMessage {
+func qwenMcpConfig(servers []core.McpServer) json.RawMessage {
 	entries := make(map[string]json.RawMessage, len(servers))
 	for _, s := range servers {
-		if s.Kind == McpServerHttp || (s.Kind == 0 && s.URL != "") {
+		if s.Kind == core.McpServerHttp || (s.Kind == 0 && s.URL != "") {
 			hdrs := make(map[string]string, len(s.Headers))
 			for _, h := range s.Headers {
 				hdrs[h.Key] = h.Value
@@ -79,7 +79,7 @@ func qwenMcpConfig(servers []McpServer) json.RawMessage {
 	return b
 }
 
-func qoderConfig(opts *SessionOptions, args *[]string) (string, error) {
+func qoderConfig(opts *core.SessionOptions, args *[]string) (string, error) {
 	if opts.SystemPrompt == nil && opts.AppendSystemPrompt == nil && len(opts.McpServers) == 0 {
 		return "", nil
 	}
@@ -105,7 +105,7 @@ func qoderConfig(opts *SessionOptions, args *[]string) (string, error) {
 		*args = append(*args, "--append-system-prompt-file", p)
 	}
 	if len(opts.McpServers) > 0 {
-		p, err := core.WriteSecretFile(dir, "mcp.json", McpConfig(opts.McpServers))
+		p, err := core.WriteSecretFile(dir, "mcp.json", core.McpConfig(opts.McpServers))
 		if err != nil {
 			cleanup()
 			return "", err
@@ -115,7 +115,7 @@ func qoderConfig(opts *SessionOptions, args *[]string) (string, error) {
 	return dir, nil
 }
 
-func (r SdkRuntime) Open(ctx context.Context, opts SessionOptions) (Session, error) {
+func (r SdkRuntime) Open(ctx context.Context, opts core.SessionOptions) (core.Session, error) {
 	if err := opts.Prepare(r.ID()); err != nil {
 		return nil, err
 	}
@@ -167,7 +167,7 @@ func (r SdkRuntime) Open(ctx context.Context, opts SessionOptions) (Session, err
 				filtered = append(filtered, kv)
 			}
 		}
-		opts.Env = append(filtered, EnvVar{Key: "QODER_EXPOSE_TOKEN_USAGE", Value: "1"})
+		opts.Env = append(filtered, core.EnvVar{Key: "QODER_EXPOSE_TOKEN_USAGE", Value: "1"})
 		secretsDir, err = qoderConfig(&opts, &args)
 		if err != nil {
 			return nil, err

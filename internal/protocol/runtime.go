@@ -169,63 +169,36 @@ func NewInstallationUnsupported(v InstallationUnsupported) Installation {
 func (i Installation) MarshalJSON() ([]byte, error) {
 	switch i.Status {
 	case InstallationStatusAvailable:
-		if i.Available == nil {
-			return nil, fmt.Errorf("Installation(available): nil payload")
-		}
-		return json.Marshal(struct {
-			Status InstallationStatus `json:"status"`
-			*InstallationAvailable
-		}{i.Status, i.Available})
-	case InstallationStatusNotFound:
-		return json.Marshal(struct {
-			Status InstallationStatus `json:"status"`
-		}{i.Status})
-	case InstallationStatusChecking:
-		return json.Marshal(struct {
-			Status InstallationStatus `json:"status"`
-		}{i.Status})
+		return MarshalTagged("Installation", "status", i.Status, i.Available)
+	case InstallationStatusNotFound, InstallationStatusChecking:
+		return MarshalTagOnly("status", i.Status)
 	case InstallationStatusUnsupported:
-		if i.Unsupported == nil {
-			return nil, fmt.Errorf("Installation(unsupported): nil payload")
-		}
-		return json.Marshal(struct {
-			Status InstallationStatus `json:"status"`
-			*InstallationUnsupported
-		}{i.Status, i.Unsupported})
+		return MarshalTagged("Installation", "status", i.Status, i.Unsupported)
 	default:
 		return nil, fmt.Errorf("Installation: unknown status %q", i.Status)
 	}
 }
 
 func (i *Installation) UnmarshalJSON(data []byte) error {
-	var tag struct {
-		Status InstallationStatus `json:"status"`
-	}
-	if err := json.Unmarshal(data, &tag); err != nil {
+	status, err := UnmarshalStatusTag[InstallationStatus](data)
+	if err != nil {
 		return err
 	}
-	*i = Installation{Status: tag.Status}
-	switch tag.Status {
+	*i = Installation{Status: status}
+	switch status {
 	case InstallationStatusAvailable:
-		var v InstallationAvailable
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		i.Available = &v
+		return UnmarshalTagged(data, &i.Available)
 	case InstallationStatusNotFound:
 		i.NotFound = &InstallationNotFound{}
+		return nil
 	case InstallationStatusChecking:
 		i.Checking = &InstallationChecking{}
+		return nil
 	case InstallationStatusUnsupported:
-		var v InstallationUnsupported
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		i.Unsupported = &v
+		return UnmarshalTagged(data, &i.Unsupported)
 	default:
-		return fmt.Errorf("Installation: unknown status %q", tag.Status)
+		return fmt.Errorf("Installation: unknown status %q", status)
 	}
-	return nil
 }
 
 // EffortLevel describes how hard a model thinks before answering.
@@ -351,74 +324,37 @@ func NewAccountUsageUnavailable(v AccountUsageUnavailable) AccountUsage {
 func (u AccountUsage) MarshalJSON() ([]byte, error) {
 	switch u.Status {
 	case AccountUsageStatusOk:
-		if u.Ok == nil {
-			return nil, fmt.Errorf("AccountUsage(ok): nil payload")
-		}
-		return json.Marshal(struct {
-			Status       AccountUsageStatus `json:"status"`
-			Subscription *string            `json:"subscription"`
-			Windows      []UsageWindow      `json:"windows"`
-		}{u.Status, u.Ok.Subscription, NonNilSlice(u.Ok.Windows)})
+		return MarshalTagged("AccountUsage", "status", u.Status, u.Ok)
 	case AccountUsageStatusBalance:
-		if u.Balance == nil {
-			return nil, fmt.Errorf("AccountUsage(balance): nil payload")
-		}
-		return json.Marshal(struct {
-			Status    AccountUsageStatus `json:"status"`
-			Provider  string             `json:"provider"`
-			Available bool               `json:"available"`
-			Balances  []Balance          `json:"balances"`
-		}{u.Status, u.Balance.Provider, u.Balance.Available, NonNilSlice(u.Balance.Balances)})
+		return MarshalTagged("AccountUsage", "status", u.Status, u.Balance)
 	case AccountUsageStatusLoginRequired:
-		return json.Marshal(struct {
-			Status AccountUsageStatus `json:"status"`
-		}{u.Status})
+		return MarshalTagOnly("status", u.Status)
 	case AccountUsageStatusUnavailable:
-		if u.Unavailable == nil {
-			return nil, fmt.Errorf("AccountUsage(unavailable): nil payload")
-		}
-		return json.Marshal(struct {
-			Status AccountUsageStatus `json:"status"`
-			*AccountUsageUnavailable
-		}{u.Status, u.Unavailable})
+		return MarshalTagged("AccountUsage", "status", u.Status, u.Unavailable)
 	default:
 		return nil, fmt.Errorf("AccountUsage: unknown status %q", u.Status)
 	}
 }
 
 func (u *AccountUsage) UnmarshalJSON(data []byte) error {
-	var tag struct {
-		Status AccountUsageStatus `json:"status"`
-	}
-	if err := json.Unmarshal(data, &tag); err != nil {
+	status, err := UnmarshalStatusTag[AccountUsageStatus](data)
+	if err != nil {
 		return err
 	}
-	*u = AccountUsage{Status: tag.Status}
-	switch tag.Status {
+	*u = AccountUsage{Status: status}
+	switch status {
 	case AccountUsageStatusOk:
-		var v AccountUsageOk
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		u.Ok = &v
+		return UnmarshalTagged(data, &u.Ok)
 	case AccountUsageStatusBalance:
-		var v AccountUsageBalance
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		u.Balance = &v
+		return UnmarshalTagged(data, &u.Balance)
 	case AccountUsageStatusLoginRequired:
 		u.LoginRequired = &AccountUsageLoginRequired{}
+		return nil
 	case AccountUsageStatusUnavailable:
-		var v AccountUsageUnavailable
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		u.Unavailable = &v
+		return UnmarshalTagged(data, &u.Unavailable)
 	default:
-		return fmt.Errorf("AccountUsage: unknown status %q", tag.Status)
+		return fmt.Errorf("AccountUsage: unknown status %q", status)
 	}
-	return nil
 }
 
 type InventoryEntry struct {

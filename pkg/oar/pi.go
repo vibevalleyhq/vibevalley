@@ -28,25 +28,27 @@ type PiRuntime struct{}
 
 func NewPiRuntime() *PiRuntime { return &PiRuntime{} }
 
-func (r *PiRuntime) ID() string                        { return piRuntimeID }
-func (r *PiRuntime) DisplayName() string               { return "Pi" }
-func (r *PiRuntime) RefusedOptions() []RefusableOption { return RuntimeRefusedOptions(piRuntimeID) }
-func (r *PiRuntime) ProbesStartAgent() bool            { return false }
+func (r *PiRuntime) ID() string          { return piRuntimeID }
+func (r *PiRuntime) DisplayName() string { return "Pi" }
+func (r *PiRuntime) RefusedOptions() []core.RefusableOption {
+	return core.RuntimeRefusedOptions(piRuntimeID)
+}
+func (r *PiRuntime) ProbesStartAgent() bool { return false }
 
-func (r *PiRuntime) Capabilities() Capabilities {
-	spec, _ := LookupRuntimeSpec(piRuntimeID)
+func (r *PiRuntime) Capabilities() core.Capabilities {
+	spec, _ := core.LookupRuntimeSpec(piRuntimeID)
 	return spec.Capabilities
 }
 
-func (r *PiRuntime) Installation(ctx context.Context) Installation {
+func (r *PiRuntime) Installation(ctx context.Context) core.Installation {
 	return core.ProbeInstallationWith(ctx, piRuntimeID, nil)
 }
 
-func (r *PiRuntime) AccountUsage(_ context.Context) (AccountUsage, error) {
-	return AccountUsage{}, UnsupportedError("account_usage", "pi does not expose a single-provider account quota endpoint")
+func (r *PiRuntime) AccountUsage(_ context.Context) (core.AccountUsage, error) {
+	return core.AccountUsage{}, core.UnsupportedError("account_usage", "pi does not expose a single-provider account quota endpoint")
 }
 
-func (r *PiRuntime) ListModels(ctx context.Context) ([]ModelInfo, error) {
+func (r *PiRuntime) ListModels(ctx context.Context) ([]core.ModelInfo, error) {
 	bin, err := core.RequireBinary(piRuntimeID)
 	if err != nil {
 		return nil, err
@@ -138,10 +140,10 @@ func (r *PiRuntime) ListModels(ctx context.Context) ([]ModelInfo, error) {
 		return nil, err
 	}
 	if !mResp.success {
-		return nil, ProtocolError("pi get_available_models failed: " + mResp.errMsg)
+		return nil, core.ProtocolError("pi get_available_models failed: " + mResp.errMsg)
 	}
 	if err := json.Unmarshal(mResp.data, &models); err != nil {
-		return nil, ProtocolError(fmt.Sprintf("decode pi models: %v", err))
+		return nil, core.ProtocolError(fmt.Sprintf("decode pi models: %v", err))
 	}
 	if resp, err := waitResp(chThink); err == nil && resp.success {
 		_ = json.Unmarshal(resp.data, &thinking)
@@ -156,7 +158,7 @@ func (r *PiRuntime) ListModels(ctx context.Context) ([]ModelInfo, error) {
 		defaultEfforts = []string{"off", "low", "medium", "high"}
 	}
 
-	out := make([]ModelInfo, 0, len(models.Models))
+	out := make([]core.ModelInfo, 0, len(models.Models))
 	for _, m := range models.Models {
 		qid := m.qualifiedID()
 		if qid == "" {
@@ -173,7 +175,7 @@ func (r *PiRuntime) ListModels(ctx context.Context) ([]ModelInfo, error) {
 			v := state.ThinkingLevel
 			defEffort = &v
 		}
-		out = append(out, ModelInfo{
+		out = append(out, core.ModelInfo{
 			ID:            qid,
 			DisplayName:   m.displayName(),
 			IsDefault:     qid == defaultID,
@@ -185,7 +187,7 @@ func (r *PiRuntime) ListModels(ctx context.Context) ([]ModelInfo, error) {
 }
 
 // Open starts a long-lived `pi --mode rpc` session wrapped in core.CoreSession.
-func (r *PiRuntime) Open(ctx context.Context, opts SessionOptions) (Session, error) {
+func (r *PiRuntime) Open(ctx context.Context, opts core.SessionOptions) (core.Session, error) {
 	if err := core.CheckCwd(opts.Cwd); err != nil {
 		return nil, err
 	}
@@ -264,8 +266,8 @@ func (r *PiRuntime) Open(ctx context.Context, opts SessionOptions) (Session, err
 		}
 	}
 
-	sc.EmitRoot(EventKind{
-		Type:      EventSessionStarted,
+	sc.EmitRoot(core.EventKind{
+		Type:      core.EventSessionStarted,
 		SessionID: sc.SessionID(),
 		Model:     initModel,
 	})
@@ -273,7 +275,7 @@ func (r *PiRuntime) Open(ctx context.Context, opts SessionOptions) (Session, err
 	return core.NewCoreSession(sc, drv, r.Capabilities()), nil
 }
 
-func buildPiSpawnArgs(opts SessionOptions) []string {
+func buildPiSpawnArgs(opts core.SessionOptions) []string {
 	args := []string{"--mode", "rpc"}
 	if opts.Resume != nil && strings.TrimSpace(*opts.Resume) != "" {
 		args = append(args, "--session", strings.TrimSpace(*opts.Resume))
@@ -337,7 +339,7 @@ type piDriver struct {
 	toolFilePaths  map[string]string
 	modelByBareID  map[string]piModelSpec
 	sessionTitle   string
-	turnUsage      Usage
+	turnUsage      core.Usage
 	turnErrMsg     string
 	sawDeltaInTurn bool
 }
@@ -404,7 +406,7 @@ type piSetThinkingCmd struct {
 
 func (d *piDriver) callRPC(ctx context.Context, id string, cmd any) (piRPCResp, error) {
 	if d.child == nil {
-		return piRPCResp{}, IoError("pi process is not running")
+		return piRPCResp{}, core.IoError("pi process is not running")
 	}
 	ch := make(chan piRPCResp, 1)
 	d.mu.Lock()
@@ -441,22 +443,22 @@ func (d *piDriver) callSimple(ctx context.Context, cmdType string) (piRPCResp, e
 	return d.callRPC(ctx, id, piSimpleCmd{ID: id, Type: cmdType})
 }
 
-func (d *piDriver) buildPromptParts(content []ContentBlock) (string, []piImagePayload, error) {
+func (d *piDriver) buildPromptParts(content []core.ContentBlock) (string, []piImagePayload, error) {
 	var textParts []string
 	var images []piImagePayload
 	for _, b := range content {
 		switch b.Kind {
-		case ContentText:
+		case core.ContentText:
 			if b.Text != "" {
 				textParts = append(textParts, b.Text)
 			}
-		case ContentFile:
+		case core.ContentFile:
 			txt, err := core.FileAsText(d.cwd, b.Path, b.Lines)
 			if err != nil {
 				return "", nil, err
 			}
 			textParts = append(textParts, txt)
-		case ContentImage:
+		case core.ContentImage:
 			mime, raw, err := core.ReadImageBytes(d.cwd, b.Path, func(full string) string {
 				return fmt.Sprintf("unsupported image format for %s", full)
 			})
@@ -473,13 +475,13 @@ func (d *piDriver) buildPromptParts(content []ContentBlock) (string, []piImagePa
 	return strings.Join(textParts, "\n"), images, nil
 }
 
-func (d *piDriver) StartTurn(ctx context.Context, content []ContentBlock) error {
+func (d *piDriver) StartTurn(ctx context.Context, content []core.ContentBlock) error {
 	text, images, err := d.buildPromptParts(content)
 	if err != nil {
 		return err
 	}
 	d.mu.Lock()
-	d.turnUsage = Usage{}
+	d.turnUsage = core.Usage{}
 	d.turnErrMsg = ""
 	d.sawDeltaInTurn = false
 	d.mu.Unlock()
@@ -495,16 +497,16 @@ func (d *piDriver) StartTurn(ctx context.Context, content []ContentBlock) error 
 		return err
 	}
 	if !resp.success {
-		return ProtocolError("pi prompt rejected: " + resp.errMsg)
+		return core.ProtocolError("pi prompt rejected: " + resp.errMsg)
 	}
 	var disp piPromptDisposition
 	if json.Unmarshal(resp.data, &disp) == nil && disp.Disposition == "handled" {
-		d.core.EmitRoot(EventKind{Type: EventTurnFinished, Reason: StopCompleted})
+		d.core.EmitRoot(core.EventKind{Type: core.EventTurnFinished, Reason: core.StopCompleted})
 	}
 	return nil
 }
 
-func (d *piDriver) Steer(ctx context.Context, content []ContentBlock) error {
+func (d *piDriver) Steer(ctx context.Context, content []core.ContentBlock) error {
 	text, images, err := d.buildPromptParts(content)
 	if err != nil {
 		return err
@@ -520,7 +522,7 @@ func (d *piDriver) Steer(ctx context.Context, content []ContentBlock) error {
 		return err
 	}
 	if !resp.success {
-		return ProtocolError("pi steer rejected: " + resp.errMsg)
+		return core.ProtocolError("pi steer rejected: " + resp.errMsg)
 	}
 	return nil
 }
@@ -532,7 +534,7 @@ func (d *piDriver) Abort(ctx context.Context) error {
 		return err
 	}
 	if !resp.success {
-		return ProtocolError("pi abort failed: " + resp.errMsg)
+		return core.ProtocolError("pi abort failed: " + resp.errMsg)
 	}
 	return nil
 }
@@ -543,16 +545,16 @@ func (d *piDriver) Compact(ctx context.Context) error {
 		return err
 	}
 	if !resp.success {
-		return ProtocolError("pi compact failed: " + resp.errMsg)
+		return core.ProtocolError("pi compact failed: " + resp.errMsg)
 	}
 	return nil
 }
 
-func (d *piDriver) SetConfig(ctx context.Context, model *string, effort *string, _ *PermissionMode) error {
+func (d *piDriver) SetConfig(ctx context.Context, model *string, effort *string, _ *core.PermissionMode) error {
 	if model != nil && strings.TrimSpace(*model) != "" {
 		prov, modID := d.resolveModelTarget(strings.TrimSpace(*model))
 		if prov == "" {
-			return ProtocolError(fmt.Sprintf("cannot determine provider for pi model %q (use provider/modelId)", *model))
+			return core.ProtocolError(fmt.Sprintf("cannot determine provider for pi model %q (use provider/modelId)", *model))
 		}
 		id := d.nextID()
 		resp, err := d.callRPC(ctx, id, piSetModelCmd{
@@ -565,13 +567,13 @@ func (d *piDriver) SetConfig(ctx context.Context, model *string, effort *string,
 			return err
 		}
 		if !resp.success {
-			return ProtocolError("pi set_model failed: " + resp.errMsg)
+			return core.ProtocolError("pi set_model failed: " + resp.errMsg)
 		}
 	}
 	if effort != nil && strings.TrimSpace(*effort) != "" {
 		lvl := normalizePiThinkingLevel(*effort)
 		if lvl == "" {
-			return ProtocolError(fmt.Sprintf("unsupported pi thinking level %q", *effort))
+			return core.ProtocolError(fmt.Sprintf("unsupported pi thinking level %q", *effort))
 		}
 		id := d.nextID()
 		resp, err := d.callRPC(ctx, id, piSetThinkingCmd{
@@ -583,7 +585,7 @@ func (d *piDriver) SetConfig(ctx context.Context, model *string, effort *string,
 			return err
 		}
 		if !resp.success {
-			return ProtocolError("pi set_thinking_level failed: " + resp.errMsg)
+			return core.ProtocolError("pi set_thinking_level failed: " + resp.errMsg)
 		}
 	}
 	return nil
@@ -602,23 +604,23 @@ func (d *piDriver) resolveModelTarget(raw string) (provider, modelID string) {
 	return "", raw
 }
 
-func (d *piDriver) RespondPermission(ctx context.Context, requestID string, decision PermissionDecision) error {
-	var id InteractionDecision
-	if decision.Kind == DecisionAllowOnce || decision.Kind == DecisionAllowAlways {
-		id = InteractionDecision{Kind: InteractionSelect, OptionID: "confirm"}
+func (d *piDriver) RespondPermission(ctx context.Context, requestID string, decision core.PermissionDecision) error {
+	var id core.InteractionDecision
+	if decision.Kind == core.DecisionAllowOnce || decision.Kind == core.DecisionAllowAlways {
+		id = core.InteractionDecision{Kind: core.InteractionSelect, OptionID: "confirm"}
 	} else {
-		id = InteractionDecision{Kind: InteractionCancel}
+		id = core.InteractionDecision{Kind: core.InteractionCancel}
 	}
 	return d.RespondInteraction(ctx, requestID, id)
 }
 
-func (d *piDriver) RespondInteraction(_ context.Context, requestID string, decision InteractionDecision) error {
+func (d *piDriver) RespondInteraction(_ context.Context, requestID string, decision core.InteractionDecision) error {
 	d.mu.Lock()
 	req, ok := d.pendingUI[requestID]
 	delete(d.pendingUI, requestID)
 	d.mu.Unlock()
 	if !ok {
-		return ProtocolError(fmt.Sprintf("unknown pi extension_ui_request %q", requestID))
+		return core.ProtocolError(fmt.Sprintf("unknown pi extension_ui_request %q", requestID))
 	}
 
 	type uiResp struct {
@@ -631,23 +633,23 @@ func (d *piDriver) RespondInteraction(_ context.Context, requestID string, decis
 
 	out := uiResp{Type: "extension_ui_response", ID: requestID}
 	switch decision.Kind {
-	case InteractionCancel:
+	case core.InteractionCancel:
 		out.Cancelled = true
-	case InteractionSelect:
+	case core.InteractionSelect:
 		if req.method == "confirm" {
 			v := decision.OptionID == "confirm" || strings.EqualFold(decision.OptionID, "yes") || strings.EqualFold(decision.OptionID, "allow")
 			out.Confirmed = &v
 		} else {
 			out.Value = resolvePiOptionValue(req.options, decision.OptionID)
 		}
-	case InteractionCustom:
+	case core.InteractionCustom:
 		if req.method == "confirm" {
 			v := strings.EqualFold(strings.TrimSpace(decision.Text), "yes") || strings.EqualFold(strings.TrimSpace(decision.Text), "true")
 			out.Confirmed = &v
 		} else {
 			out.Value = decision.Text
 		}
-	case InteractionSelectMany:
+	case core.InteractionSelectMany:
 		if len(decision.OptionIDs) > 0 {
 			out.Value = resolvePiOptionValue(req.options, decision.OptionIDs[0])
 		} else {

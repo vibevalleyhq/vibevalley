@@ -135,23 +135,7 @@ func isCancelled(ctx context.Context, tctx *ToolContext) bool {
 }
 
 func mergedContext(ctx context.Context, tctx *ToolContext) (context.Context, context.CancelFunc) {
-	base := ctx
-	if base == nil {
-		base = context.Background()
-	}
-	if tctx == nil || tctx.Cancel.Context() == nil || tctx.Cancel.Context().Done() == nil {
-		return context.WithCancel(base)
-	}
-	out, cancel := context.WithCancel(base)
-	if tctx.IsCancelled() {
-		cancel()
-		return out, cancel
-	}
-	stop := context.AfterFunc(tctx.Cancel.Context(), cancel)
-	return out, func() {
-		stop()
-		cancel()
-	}
+	return tctx.MergeContext(ctx)
 }
 
 func pathIOError(path string, err error) *ToolError {

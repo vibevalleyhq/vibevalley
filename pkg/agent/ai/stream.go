@@ -7,15 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strconv"
 	"strings"
 	"sync"
-	"unicode/utf8"
-)
 
-const (
-	defaultMaxSSELineBytes = 8 * 1024 * 1024
-	utf8BOM                = "\uFEFF"
+	kitnet "vibevalley.dev/vibevalley/pkg/net"
 )
 
 // CancelToken wraps a context.Context for Rust-parity cooperative cancellation.
@@ -122,298 +117,80 @@ type SseEvent struct {
 	Retry *uint64
 }
 
-// SseDecoder is a stateful, UTF-8 chunk-split-safe Server-Sent Events decoder.
-// Incomplete lines are buffered as raw bytes until \n, \r\n, or confirmed \r arrives,
-// guaranteeing multi-byte UTF-8 sequences split across TCP chunks are never corrupted.
+func fromNetSSE(ev kitnet.SSEEvent) SseEvent {
+	out := SseEvent{Event: ev.Event, Data: ev.Data, ID: ev.ID}
+	if ev.Retry != 0 {
+		r := ev.Retry
+		out.Retry = &r
+	}
+	return out
+}
+
+// SseDecoder wraps pkg/net.SSEDecoder for stateful, UTF-8 chunk-split-safe SSE decoding.
 type SseDecoder struct {
-	rawBuf       []byte
-	maxLineBytes int
-	firstLine    bool
-	hasEvent     bool
-	eventType    string
-	dataLines    []string
-	hasID        bool
-	lastID       string
-	retry        *uint64
+	dec *kitnet.SSEDecoder
 }
 
-// NewSseDecoder constructs an SseDecoder with the default 8 MiB line limit.
-func NewSseDecoder() *SseDecoder {
-	return NewSseDecoderWithMaxLineBytes(defaultMaxSSELineBytes)
-}
+func NewSseDecoder() *SseDecoder { return &SseDecoder{dec: kitnet.NewSSEDecoder()} }
 
-// NewSseDecoderWithMaxLineBytes constructs an SseDecoder with a custom max line size.
 func NewSseDecoderWithMaxLineBytes(maxLineBytes int) *SseDecoder {
-	if maxLineBytes < 1 {
-		maxLineBytes = 1
-	}
-	return &SseDecoder{
-		maxLineBytes: maxLineBytes,
-		firstLine:    true,
-	}
+	return &SseDecoder{dec: kitnet.NewSSEDecoderWithLimit(maxLineBytes)}
 }
 
-func (d *SseDecoder) decodeLineBytes(b []byte) (string, error) {
-	if len(b) > d.maxLineBytes {
-		return "", fmt.Errorf("SSE line exceeds maximum size of %d bytes", d.maxLineBytes)
-	}
-	var text string
-	if utf8.Valid(b) {
-		text = string(b)
-	} else {
-		text = strings.ToValidUTF8(string(b), "\uFFFD")
-	}
-	if d.firstLine {
-		d.firstLine = false
-		text = strings.TrimPrefix(text, utf8BOM)
-	}
-	return text, nil
-}
-
-// PushLinesFromChunk appends raw bytes and extracts all complete lines,
-// holding back a trailing lone \r until the next byte disambiguates \r\n vs \r.
 func (d *SseDecoder) PushLinesFromChunk(chunk []byte) ([]string, error) {
-	if len(chunk) == 0 {
-		return nil, nil
-	}
-	d.rawBuf = append(d.rawBuf, chunk...)
-	var lines []string
-	start := 0
-	n := len(d.rawBuf)
-	i := 0
-	for i < n {
-		b := d.rawBuf[i]
-		if b == '\n' {
-			lineEnd := i
-			if i > start && d.rawBuf[i-1] == '\r' {
-				lineEnd = i - 1
-			}
-			line, err := d.decodeLineBytes(d.rawBuf[start:lineEnd])
-			if err != nil {
-				d.rawBuf = d.rawBuf[:0]
-				return nil, err
-			}
-			lines = append(lines, line)
-			start = i + 1
-			i++
-			continue
-		}
-		if b == '\r' {
-			if i+1 < n {
-				line, err := d.decodeLineBytes(d.rawBuf[start:i])
-				if err != nil {
-					d.rawBuf = d.rawBuf[:0]
-					return nil, err
-				}
-				lines = append(lines, line)
-				if d.rawBuf[i+1] == '\n' {
-					start = i + 2
-					i += 2
-				} else {
-					start = i + 1
-					i++
-				}
-				continue
-			}
-			// Trailing \r at end of chunk: wait for next byte.
-			break
-		}
-		if i-start+1 > d.maxLineBytes {
-			d.rawBuf = d.rawBuf[:0]
-			return nil, fmt.Errorf("SSE line exceeds maximum size of %d bytes", d.maxLineBytes)
-		}
-		i++
-	}
-	if start > 0 {
-		remaining := copy(d.rawBuf, d.rawBuf[start:])
-		d.rawBuf = d.rawBuf[:remaining]
-	}
-	return lines, nil
+	return d.dec.PushLinesFromChunk(chunk)
 }
-
-// FinishLines flushes any trailing unterminated line at stream EOF.
-func (d *SseDecoder) FinishLines() (string, bool, error) {
-	if len(d.rawBuf) == 0 {
-		return "", false, nil
-	}
-	tail := d.rawBuf
-	d.rawBuf = nil
-	if len(tail) > 0 && tail[len(tail)-1] == '\r' {
-		tail = tail[:len(tail)-1]
-	}
-	line, err := d.decodeLineBytes(tail)
-	if err != nil {
-		return "", false, err
-	}
-	return line, true, nil
-}
-
-func (d *SseDecoder) dispatchPending() (SseEvent, bool) {
-	if len(d.dataLines) == 0 && !d.hasEvent && !d.hasID && d.retry == nil {
-		return SseEvent{}, false
-	}
-	ev := SseEvent{
-		Event: d.eventType,
-		Data:  strings.Join(d.dataLines, "\n"),
-		ID:    d.lastID,
-		Retry: d.retry,
-	}
-	d.hasEvent = false
-	d.eventType = ""
-	d.dataLines = d.dataLines[:0]
-	d.hasID = false
-	d.lastID = ""
-	d.retry = nil
-	return ev, true
-}
-
-// PushLine feeds a single decoded SSE line, returning an event on a blank dispatch line.
+func (d *SseDecoder) FinishLines() (string, bool, error) { return d.dec.FinishLines() }
 func (d *SseDecoder) PushLine(rawLine string) (SseEvent, bool) {
-	line := strings.TrimRight(rawLine, "\r\n")
-	if d.firstLine {
-		d.firstLine = false
-		line = strings.TrimPrefix(line, utf8BOM)
-	}
-	if line == "" {
-		return d.dispatchPending()
-	}
-	if strings.HasPrefix(line, ":") {
+	ev, ok := d.dec.PushLine(rawLine)
+	if !ok {
 		return SseEvent{}, false
 	}
-	field, rawVal, hasColon := strings.Cut(line, ":")
-	if hasColon {
-		rawVal = strings.TrimPrefix(rawVal, " ")
-	}
-	switch field {
-	case "event":
-		if rawVal != "" {
-			d.eventType = rawVal
-			d.hasEvent = true
-		} else {
-			d.eventType = ""
-			d.hasEvent = false
-		}
-	case "data":
-		d.dataLines = append(d.dataLines, rawVal)
-	case "id":
-		if !strings.ContainsRune(rawVal, '\x00') {
-			d.lastID = rawVal
-			d.hasID = true
-		}
-	case "retry":
-		if rawVal != "" && isAllASCIIDigits(rawVal) {
-			if ms, err := strconv.ParseUint(rawVal, 10, 64); err == nil {
-				d.retry = &ms
-			}
-		}
-	}
-	return SseEvent{}, false
+	return fromNetSSE(ev), true
 }
 
-func isAllASCIIDigits(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if s[i] < '0' || s[i] > '9' {
-			return false
-		}
-	}
-	return len(s) > 0
-}
-
-// PushChunk feeds raw bytes and returns all complete SSE events decoded so far.
 func (d *SseDecoder) PushChunk(chunk []byte) ([]SseEvent, error) {
-	lines, err := d.PushLinesFromChunk(chunk)
+	raw, err := d.dec.PushChunk(chunk)
 	if err != nil {
 		return nil, err
 	}
-	var events []SseEvent
-	for _, line := range lines {
-		if ev, ok := d.PushLine(line); ok {
-			events = append(events, ev)
-		}
+	out := make([]SseEvent, len(raw))
+	for i, ev := range raw {
+		out[i] = fromNetSSE(ev)
 	}
-	return events, nil
+	return out, nil
 }
 
-// Finish flushes any trailing line and pending event fields at clean stream EOF.
 func (d *SseDecoder) Finish() ([]SseEvent, error) {
-	var events []SseEvent
-	if tail, ok, err := d.FinishLines(); err != nil {
+	raw, err := d.dec.Finish()
+	if err != nil {
 		return nil, err
-	} else if ok {
-		if ev, dispatched := d.PushLine(tail); dispatched {
-			events = append(events, ev)
-		}
 	}
-	if pending, ok := d.dispatchPending(); ok {
-		events = append(events, pending)
+	out := make([]SseEvent, len(raw))
+	for i, ev := range raw {
+		out[i] = fromNetSSE(ev)
 	}
-	return events, nil
+	return out, nil
 }
 
-// DriveSSEEvents reads raw bytes from r, decodes SSE frames safely across UTF-8 chunk splits,
-// checks ctx between reads and events, and invokes onEvent until it returns done=true or EOF.
+// DriveSSEEvents reads raw bytes from r, decodes SSE frames via pkg/net, and invokes onEvent.
 func DriveSSEEvents(ctx context.Context, r io.Reader, onEvent func(SseEvent) (done bool, err error)) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	decoder := NewSseDecoder()
-	buf := make([]byte, 4096)
-
-	for {
-		if ctx.Err() != nil {
-			return NewCancelledError()
-		}
-		n, readErr := r.Read(buf)
-		if n > 0 {
-			events, err := decoder.PushChunk(buf[:n])
-			if err != nil {
-				return NewNetworkErrorCause(err.Error(), err)
-			}
-			for _, ev := range events {
-				if ctx.Err() != nil {
-					return NewCancelledError()
-				}
-				done, err := onEvent(ev)
-				if err != nil {
-					return err
-				}
-				if ctx.Err() != nil {
-					return NewCancelledError()
-				}
-				if done {
-					return nil
-				}
-			}
-		}
-		if readErr != nil {
-			if ctx.Err() != nil {
-				return NewCancelledError()
-			}
-			if errors.Is(readErr, io.EOF) {
-				tail, err := decoder.Finish()
-				if err != nil {
-					return NewNetworkErrorCause(err.Error(), err)
-				}
-				for _, ev := range tail {
-					if ctx.Err() != nil {
-						return NewCancelledError()
-					}
-					done, err := onEvent(ev)
-					if err != nil {
-						return err
-					}
-					if ctx.Err() != nil {
-						return NewCancelledError()
-					}
-					if done {
-						return nil
-					}
-				}
-				return nil
-			}
-			return NewNetworkErrorCause(readErr.Error(), readErr)
-		}
+	err := kitnet.ReadSSEStream(ctx, r, func(ev kitnet.SSEEvent) (bool, error) {
+		return onEvent(fromNetSSE(ev))
+	})
+	if err == nil {
+		return nil
 	}
+	if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return NewCancelledError()
+	}
+	if _, ok := errors.AsType[*BrainError](err); ok {
+		return err
+	}
+	return NewNetworkErrorCause(err.Error(), err)
 }
 
 // SseFold folds OpenAI-style chat completion SSE events into a single Completion.

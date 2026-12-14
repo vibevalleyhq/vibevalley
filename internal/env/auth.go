@@ -38,10 +38,6 @@ func AuthPath(home string) string {
 	return filepath.Join(home, AuthFile)
 }
 
-func MachineAuthPath(home string) string {
-	return filepath.Join(home, MachineAuthFile)
-}
-
 func hasScheme(raw string) bool {
 	scheme, _, ok := strings.Cut(raw, "://")
 	if !ok || len(scheme) == 0 {

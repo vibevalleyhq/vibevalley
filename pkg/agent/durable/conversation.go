@@ -9,7 +9,7 @@ import (
 // Conversation & submission read methods
 
 func (r *Read) Conversation(id string) (Conversation, error) {
-	conv, err := r.ops.Conversation(r.ctx, id)
+	conv, err := r.getConversationOpt(id)
 	if err != nil {
 		return Conversation{}, err
 	}
@@ -20,18 +20,21 @@ func (r *Read) Conversation(id string) (Conversation, error) {
 }
 
 func (r *Read) Conversations() ([]Conversation, error) {
-	return r.ops.Conversations(r.ctx)
+	p, err := r.QueryConversations(specConversations())
+	return p.Items, err
 }
 
 func (r *Read) ConversationsByOwnerTask(id string) ([]Conversation, error) {
-	return r.ops.ConversationsByOwnerTask(r.ctx, id)
+	p, err := r.QueryConversations(specConversationsByOwnerTask(id))
+	return p.Items, err
 }
 
 func (r *Read) Entries(id string, fromSeq int64) ([]Entry, error) {
 	if fromSeq < 1 {
 		fromSeq = 1
 	}
-	return r.ops.EntriesFrom(r.ctx, id, fromSeq)
+	p, err := r.QueryEntries(specEntriesFrom(id, fromSeq))
+	return p.Items, err
 }
 
 // VisibleEntries resolves fork lineage, compaction cuts, and resets to return the effective entry list.
@@ -49,7 +52,7 @@ func (r *Read) VisibleEntries(id string) ([]Entry, error) {
 			return nil, NewError(ErrInvalid, "conversation fork cycle")
 		}
 		seen[current.ID] = struct{}{}
-		segment, err := r.ops.EntriesWithin(r.ctx, current.ID, head, limit)
+		segment, err := r.entriesWithin(current.ID, head, limit)
 		if err != nil {
 			return nil, err
 		}
@@ -114,7 +117,7 @@ func finalizeVisibleEntries(chain [][]Entry) ([]Entry, error) {
 }
 
 func (r *Read) Submission(id string) (Submission, error) {
-	sub, err := r.ops.Submission(r.ctx, id)
+	sub, err := r.getSubmissionOpt(id)
 	if err != nil {
 		return Submission{}, err
 	}
@@ -125,11 +128,12 @@ func (r *Read) Submission(id string) (Submission, error) {
 }
 
 func (r *Read) SubmissionByRequest(conv, requestID string) (*Submission, error) {
-	return r.ops.SubmissionByRequest(r.ctx, conv, requestID)
+	return queryOptRow(r.ctx, r.exec, sqlGetSubmissionByRequest, scanSubmission, conv, requestID)
 }
 
 func (r *Read) Submissions(conv string) ([]Submission, error) {
-	return r.ops.Submissions(r.ctx, conv)
+	p, err := r.QuerySubmissions(specSubmissions(conv))
+	return p.Items, err
 }
 
 // Conversation & submission write methods
@@ -155,7 +159,7 @@ func (tx *Tx) CreateOwnedConversation(conv, provider, ownerTaskID string) (Conve
 		CreatedAtMS:      tx.NowMS,
 		UpdatedAtMS:      tx.NowMS,
 	}
-	if err := tx.write.InsertConversation(tx.ctx, record); err != nil {
+	if err := tx.insertConversationSQL(record); err != nil {
 		return Conversation{}, err
 	}
 	return tx.Conversation(id)
@@ -193,7 +197,7 @@ func (tx *Tx) ForkConversation(parent, child, owner, provider string, seq int64)
 		CreatedAtMS:      tx.NowMS,
 		UpdatedAtMS:      tx.NowMS,
 	}
-	if err := tx.write.InsertConversation(tx.ctx, record); err != nil {
+	if err := tx.insertConversationSQL(record); err != nil {
 		return Conversation{}, err
 	}
 	return tx.Conversation(childID)
@@ -207,7 +211,7 @@ func (tx *Tx) AppendEntry(conv, kind string, payload json.RawMessage) (Entry, er
 	if err != nil {
 		return Entry{}, err
 	}
-	nextSeq, found, err := tx.write.AdvanceSequence(tx.ctx, conv, tx.NowMS)
+	nextSeq, found, err := tx.advanceSequenceSQL(conv, tx.NowMS)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -222,7 +226,7 @@ func (tx *Tx) AppendEntry(conv, kind string, payload json.RawMessage) (Entry, er
 		Payload:        norm,
 		CreatedAtMS:    tx.NowMS,
 	}
-	if err := tx.write.InsertEntry(tx.ctx, entry); err != nil {
+	if err := tx.insertEntrySQL(entry); err != nil {
 		return Entry{}, err
 	}
 	tx.recordTelemetry(NewEntryTelemetry(conv, seq, kind, tx.NowMS))
@@ -264,7 +268,7 @@ func (tx *Tx) Compact(conv string, req Compaction) (*Entry, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := tx.write.SetHead(tx.ctx, conv, req.Cut+1); err != nil {
+	if err := tx.execSP(sqlSetConversationHead, req.Cut+1, conv); err != nil {
 		return nil, err
 	}
 	return &entry, nil
@@ -275,7 +279,7 @@ func (tx *Tx) Reset(conv string, payload json.RawMessage) (Entry, error) {
 	if err != nil {
 		return Entry{}, err
 	}
-	if err := tx.write.ResetHead(tx.ctx, conv); err != nil {
+	if err := tx.execSP(sqlResetConversationHead, conv); err != nil {
 		return Entry{}, err
 	}
 	return entry, nil
@@ -312,7 +316,7 @@ func (tx *Tx) Submit(conv, requestID, kind string, payload json.RawMessage, noti
 		CreatedAtMS:    tx.NowMS,
 		UpdatedAtMS:    tx.NowMS,
 	}
-	if err := tx.write.InsertSubmission(tx.ctx, sub); err != nil {
+	if err := tx.insertSubmissionSQL(sub); err != nil {
 		return Submission{}, false, err
 	}
 	saved, err := tx.Submission(id)
@@ -324,7 +328,7 @@ func (tx *Tx) Submit(conv, requestID, kind string, payload json.RawMessage, noti
 }
 
 func (tx *Tx) SetSubmissionStatus(id string, status SubmissionStatus) (Submission, error) {
-	if err := tx.write.SetSubmissionStatus(tx.ctx, id, status, tx.NowMS); err != nil {
+	if err := tx.execSP(sqlSetSubmissionStatus, string(status), tx.NowMS, id); err != nil {
 		return Submission{}, err
 	}
 	return tx.Submission(id)
@@ -353,7 +357,7 @@ func (tx *Tx) Settle(id string, status SubmissionStatus, result json.RawMessage)
 	if err != nil {
 		return Submission{}, err
 	}
-	if err := tx.write.SettleSubmission(tx.ctx, id, status, normResult, tx.NowMS); err != nil {
+	if err := tx.execSP(sqlSettleSubmission, string(status), string(normResult), tx.NowMS, id); err != nil {
 		return Submission{}, err
 	}
 	sub, err := tx.Submission(id)

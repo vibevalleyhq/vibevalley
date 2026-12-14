@@ -10,11 +10,6 @@ import (
 
 var compareFenceOpenRe = regexp.MustCompile("^[ \t]{0,3}(`{3,}|~{3,})([^\n]*)$")
 
-// ParseCompareSpec parses and validates raw JSON from a fenced `compare` block.
-func ParseCompareSpec(raw string) (protocol.CompareSpec, bool) {
-	return protocol.ParseCompareSpec(raw)
-}
-
 func isCompareClosingFence(line string, markerChar byte, minLen int) bool {
 	i := 0
 	for leading := 0; i < len(line) && leading < 3 && (line[i] == ' ' || line[i] == '\t'); leading++ {
@@ -175,11 +170,6 @@ func ParseCompareMarkdown(text string) []CompareMarkdownSegment {
 		return []CompareMarkdownSegment{}
 	}
 	return segments
-}
-
-// SplitMarkdownCompareBlocks is an alias for ParseCompareMarkdown matching Rust naming.
-func SplitMarkdownCompareBlocks(text string) []CompareMarkdownSegment {
-	return ParseCompareMarkdown(text)
 }
 
 func cleanCompareImage(image *protocol.CompareImage) *protocol.CompareImage {

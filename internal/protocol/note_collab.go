@@ -101,66 +101,50 @@ type NotePresenceEvent struct {
 func (e NotePresenceEvent) MarshalJSON() ([]byte, error) {
 	switch e.Tag {
 	case NotePresenceEventTagSnapshot:
-		return json.Marshal(struct {
-			Tag   NotePresenceEventTag `json:"_tag"`
-			Peers []NotePresence       `json:"peers"`
-		}{Tag: e.Tag, Peers: NonNilSlice(e.Peers)})
+		return MarshalTaggedValue("_tag", e.Tag, struct {
+			Peers []NotePresence `json:"peers"`
+		}{NonNilSlice(e.Peers)})
 	case NotePresenceEventTagUpsert:
 		if e.Peer == nil {
 			return nil, fmt.Errorf("NotePresenceEvent(Upsert): nil Peer")
 		}
-		return json.Marshal(struct {
-			Tag  NotePresenceEventTag `json:"_tag"`
-			Peer NotePresence         `json:"peer"`
-		}{Tag: e.Tag, Peer: *e.Peer})
+		return MarshalTaggedValue("_tag", e.Tag, struct {
+			Peer NotePresence `json:"peer"`
+		}{*e.Peer})
 	case NotePresenceEventTagRemove:
-		return json.Marshal(struct {
-			Tag    NotePresenceEventTag `json:"_tag"`
-			PeerId string               `json:"peerId"`
-		}{Tag: e.Tag, PeerId: e.PeerId})
+		return MarshalTaggedValue("_tag", e.Tag, struct {
+			PeerId string `json:"peerId"`
+		}{e.PeerId})
 	default:
 		return nil, fmt.Errorf("NotePresenceEvent: invalid _tag %q", e.Tag)
 	}
 }
 
 func (e *NotePresenceEvent) UnmarshalJSON(data []byte) error {
-	var tag struct {
-		Tag NotePresenceEventTag `json:"_tag"`
+	var raw struct {
+		Tag    NotePresenceEventTag `json:"_tag"`
+		Peers  []NotePresence       `json:"peers"`
+		Peer   *NotePresence        `json:"peer"`
+		PeerId string               `json:"peerId"`
 	}
-	if err := json.Unmarshal(data, &tag); err != nil {
+	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
-	switch tag.Tag {
+	switch raw.Tag {
 	case NotePresenceEventTagSnapshot:
-		var v struct {
-			Peers []NotePresence `json:"peers"`
-		}
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		*e = NotePresenceEvent{Tag: tag.Tag, Peers: v.Peers}
-		return nil
+		*e = NotePresenceEvent{Tag: raw.Tag, Peers: raw.Peers}
 	case NotePresenceEventTagUpsert:
-		var v struct {
-			Peer NotePresence `json:"peer"`
+		peer := NotePresence{}
+		if raw.Peer != nil {
+			peer = *raw.Peer
 		}
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		*e = NotePresenceEvent{Tag: tag.Tag, Peer: &v.Peer}
-		return nil
+		*e = NotePresenceEvent{Tag: raw.Tag, Peer: &peer}
 	case NotePresenceEventTagRemove:
-		var v struct {
-			PeerId string `json:"peerId"`
-		}
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		*e = NotePresenceEvent{Tag: tag.Tag, PeerId: v.PeerId}
-		return nil
+		*e = NotePresenceEvent{Tag: raw.Tag, PeerId: raw.PeerId}
 	default:
-		return fmt.Errorf("NotePresenceEvent: invalid _tag %q", tag.Tag)
+		return fmt.Errorf("NotePresenceEvent: invalid _tag %q", raw.Tag)
 	}
+	return nil
 }
 
 type NoteHistoryEntry struct {
@@ -455,42 +439,23 @@ type WikiSegment struct {
 func (s WikiSegment) MarshalJSON() ([]byte, error) {
 	switch s.Kind {
 	case WikiSegmentKindText:
-		return json.Marshal(struct {
-			Kind WikiSegmentKind `json:"kind"`
-			Text string          `json:"text"`
-		}{Kind: s.Kind, Text: s.Text})
+		return MarshalTaggedValue("kind", s.Kind, struct {
+			Text string `json:"text"`
+		}{s.Text})
 	case WikiSegmentKindWiki:
-		if s.Wiki == nil {
-			return nil, fmt.Errorf("WikiSegment(wiki): nil payload")
-		}
-		return json.Marshal(struct {
-			Kind   WikiSegmentKind `json:"kind"`
-			Raw    string          `json:"raw"`
-			Target string          `json:"target"`
-			Alias  *string         `json:"alias,omitempty"`
-			Embed  bool            `json:"embed"`
-			Link   *NoteLinkRef    `json:"link,omitempty"`
-		}{
-			Kind:   s.Kind,
-			Raw:    s.Wiki.Raw,
-			Target: s.Wiki.Target,
-			Alias:  s.Wiki.Alias,
-			Embed:  s.Wiki.Embed,
-			Link:   s.Wiki.Link,
-		})
+		return MarshalTagged("WikiSegment", "kind", s.Kind, s.Wiki)
 	default:
 		return nil, fmt.Errorf("WikiSegment: invalid kind %q", s.Kind)
 	}
 }
 
 func (s *WikiSegment) UnmarshalJSON(data []byte) error {
-	var tag struct {
-		Kind WikiSegmentKind `json:"kind"`
-	}
-	if err := json.Unmarshal(data, &tag); err != nil {
+	kind, err := UnmarshalKindTag[WikiSegmentKind](data)
+	if err != nil {
 		return err
 	}
-	switch tag.Kind {
+	*s = WikiSegment{Kind: kind}
+	switch kind {
 	case WikiSegmentKindText:
 		var v struct {
 			Text string `json:"text"`
@@ -498,17 +463,12 @@ func (s *WikiSegment) UnmarshalJSON(data []byte) error {
 		if err := json.Unmarshal(data, &v); err != nil {
 			return err
 		}
-		*s = WikiSegment{Kind: tag.Kind, Text: v.Text}
+		s.Text = v.Text
 		return nil
 	case WikiSegmentKindWiki:
-		var v WikiSegmentWiki
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		*s = WikiSegment{Kind: tag.Kind, Wiki: &v}
-		return nil
+		return UnmarshalTagged(data, &s.Wiki)
 	default:
-		return fmt.Errorf("WikiSegment: invalid kind %q", tag.Kind)
+		return fmt.Errorf("WikiSegment: invalid kind %q", kind)
 	}
 }
 

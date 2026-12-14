@@ -19,18 +19,18 @@ import (
 	"vibevalley.dev/vibevalley/pkg/agent/extensions/vivianplugin"
 	"vibevalley.dev/vibevalley/pkg/agent/harness"
 	"vibevalley.dev/vibevalley/pkg/agent/runtime"
-	"vibevalley.dev/vibevalley/pkg/oar"
+	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
 const waitTimeout = 10 * time.Second
 
-func textBlocks(s string) []oar.ContentBlock {
-	return []oar.ContentBlock{oar.TextBlock(s)}
+func textBlocks(s string) []oarcore.ContentBlock {
+	return []oarcore.ContentBlock{oarcore.TextBlock(s)}
 }
 
-func collectUntil(t *testing.T, rx <-chan oar.Event, stop func(oar.EventKind) bool) []oar.Event {
+func collectUntil(t *testing.T, rx <-chan oarcore.Event, stop func(oarcore.EventKind) bool) []oarcore.Event {
 	t.Helper()
-	var out []oar.Event
+	var out []oarcore.Event
 	timer := time.NewTimer(waitTimeout)
 	defer timer.Stop()
 	for {
@@ -49,14 +49,14 @@ func collectUntil(t *testing.T, rx <-chan oar.Event, stop func(oar.EventKind) bo
 	}
 }
 
-func isTurnFinished(k oar.EventKind) bool {
-	return k.Type == oar.EventTurnFinished
+func isTurnFinished(k oarcore.EventKind) bool {
+	return k.Type == oarcore.EventTurnFinished
 }
 
-func concatTexts(events []oar.Event) string {
+func concatTexts(events []oarcore.Event) string {
 	var b strings.Builder
 	for _, ev := range events {
-		if ev.Kind.Type == oar.EventTextDelta {
+		if ev.Kind.Type == oarcore.EventTextDelta {
 			b.WriteString(ev.Kind.Text)
 		}
 	}
@@ -168,9 +168,9 @@ func TestDisallowedToolIsRemovedAndReplacingPromptUsed(t *testing.T) {
 	))
 	defer rt.Close(ctx)
 
-	sess, err := rt.Open(ctx, oar.SessionOptions{
+	sess, err := rt.Open(ctx, oarcore.SessionOptions{
 		Cwd:             work,
-		PermissionMode:  oar.PermissionBypass,
+		PermissionMode:  oarcore.PermissionBypass,
 		DisallowedTools: []string{"write"},
 		SystemPrompt:    new("你是测试员。"),
 		Effort:          new("high"),
@@ -204,12 +204,12 @@ func TestWritesFileAndReportsCost(t *testing.T) {
 	))
 	defer rt.Close(ctx)
 
-	if inst := rt.Installation(ctx); inst.Kind != oar.InstallAvailable {
+	if inst := rt.Installation(ctx); inst.Kind != oarcore.InstallAvailable {
 		t.Fatalf("installation = %+v, want Available", inst)
 	}
-	sess, err := rt.Open(ctx, oar.SessionOptions{
+	sess, err := rt.Open(ctx, oarcore.SessionOptions{
 		Cwd:            work,
-		PermissionMode: oar.PermissionBypass,
+		PermissionMode: oarcore.PermissionBypass,
 	})
 	if err != nil {
 		t.Fatalf("open: %v", err)
@@ -227,10 +227,10 @@ func TestWritesFileAndReportsCost(t *testing.T) {
 	}
 	var sawToolStart, sawFileCreated bool
 	for _, ev := range events {
-		if ev.Kind.Type == oar.EventToolCallStarted && ev.Kind.Name == "write" {
+		if ev.Kind.Type == oarcore.EventToolCallStarted && ev.Kind.Name == "write" {
 			sawToolStart = true
 		}
-		if ev.Kind.Type == oar.EventFileChanged && ev.Kind.Change == oar.FileCreated {
+		if ev.Kind.Type == oarcore.EventFileChanged && ev.Kind.Change == oarcore.FileCreated {
 			sawFileCreated = true
 		}
 	}
@@ -241,7 +241,7 @@ func TestWritesFileAndReportsCost(t *testing.T) {
 		t.Fatalf("texts = %q, want %q", got, "Wrote it.")
 	}
 	last := events[len(events)-1].Kind
-	if last.Reason != oar.StopCompleted || last.Usage.CostUSD == nil || *last.Usage.CostUSD <= 0 {
+	if last.Reason != oarcore.StopCompleted || last.Usage.CostUSD == nil || *last.Usage.CostUSD <= 0 {
 		t.Fatalf("unexpected TurnFinished: %+v", last)
 	}
 }
@@ -251,22 +251,22 @@ func TestWithoutKeyUnusableAndResumeNeedsKnownSession(t *testing.T) {
 	rt := runtime.NewVibeValleyRuntime(nil, t.TempDir())
 	defer rt.Close(ctx)
 
-	if inst := rt.Installation(ctx); inst.Kind != oar.InstallMissingApiKey {
+	if inst := rt.Installation(ctx); inst.Kind != oarcore.InstallMissingApiKey {
 		t.Fatalf("installation = %+v, want MissingApiKey", inst)
 	}
-	_, err := rt.Open(ctx, oar.SessionOptions{
+	_, err := rt.Open(ctx, oarcore.SessionOptions{
 		Cwd:    t.TempDir(),
 		Resume: new("vv-nope"),
 	})
-	if code, ok := oar.RejectionCodeOf(err); !ok || code != "session_not_found" {
+	if code, ok := oarcore.RejectionCodeOf(err); !ok || code != "session_not_found" {
 		t.Fatalf("err = %v (code=%q), want session_not_found", err, code)
 	}
-	_, err = rt.Open(ctx, oar.SessionOptions{
+	_, err = rt.Open(ctx, oarcore.SessionOptions{
 		Cwd:   t.TempDir(),
 		Model: new("openrouter/"),
 	})
-	ae, ok := err.(*oar.AgentError)
-	if !ok || ae.Kind != oar.ErrUnsupported {
+	ae, ok := err.(*oarcore.AgentError)
+	if !ok || ae.Kind != oarcore.ErrUnsupported {
 		t.Fatalf("err = %v, want ErrUnsupported", err)
 	}
 }
@@ -320,7 +320,7 @@ func TestTurnCutOffByCrashFinishesWhenSessionResumed(t *testing.T) {
 	rt := runtime.NewVibeValleyRuntime(nil, dir).WithClient(newAnswers(makeMsg(new("finished"))))
 	defer rt.Close(ctx)
 
-	sess, err := rt.Open(ctx, oar.SessionOptions{
+	sess, err := rt.Open(ctx, oarcore.SessionOptions{
 		Cwd:    t.TempDir(),
 		Resume: new("vv-crashed"),
 	})
@@ -333,7 +333,7 @@ func TestTurnCutOffByCrashFinishesWhenSessionResumed(t *testing.T) {
 	events := collectUntil(t, rx, isTurnFinished)
 	var sawTurnStarted bool
 	for _, ev := range events {
-		if ev.Kind.Type == oar.EventTurnStarted && ev.Kind.Prompt == "finish me" {
+		if ev.Kind.Type == oarcore.EventTurnStarted && ev.Kind.Prompt == "finish me" {
 			sawTurnStarted = true
 		}
 	}
@@ -373,9 +373,9 @@ func TestPlanModeGetsReadOnlyTools(t *testing.T) {
 	rt := runtime.NewVibeValleyRuntime(nil, t.TempDir()).WithClient(spy)
 	defer rt.Close(ctx)
 
-	sess, err := rt.Open(ctx, oar.SessionOptions{
+	sess, err := rt.Open(ctx, oarcore.SessionOptions{
 		Cwd:            work,
-		PermissionMode: oar.PermissionPlan,
+		PermissionMode: oarcore.PermissionPlan,
 	})
 	if err != nil {
 		t.Fatalf("open: %v", err)
@@ -417,9 +417,9 @@ func TestPermissionModeAskForwardsAndHonorsAllowAndDeny(t *testing.T) {
 	))
 	defer rt.Close(ctx)
 
-	sess, err := rt.Open(ctx, oar.SessionOptions{
+	sess, err := rt.Open(ctx, oarcore.SessionOptions{
 		Cwd:            work,
-		PermissionMode: oar.PermissionAsk,
+		PermissionMode: oarcore.PermissionAsk,
 	})
 	if err != nil {
 		t.Fatalf("open: %v", err)
@@ -430,15 +430,15 @@ func TestPermissionModeAskForwardsAndHonorsAllowAndDeny(t *testing.T) {
 	if err := sess.Prompt(ctx, textBlocks("create ok")); err != nil {
 		t.Fatalf("prompt 1: %v", err)
 	}
-	first := collectUntil(t, rx, func(k oar.EventKind) bool { return k.Type == oar.EventPermissionRequested })
+	first := collectUntil(t, rx, func(k oarcore.EventKind) bool { return k.Type == oarcore.EventPermissionRequested })
 	req1 := first[len(first)-1].Kind
 	if req1.RequestID != "perm-1" || req1.Tool != "write" {
 		t.Fatalf("unexpected perm 1: %+v", req1)
 	}
-	if sess.Status() != oar.StatusWaitingPermission {
+	if sess.Status() != oarcore.StatusWaitingPermission {
 		t.Fatalf("status = %q, want WaitingPermission", sess.Status())
 	}
-	if err := sess.RespondPermission(ctx, "perm-1", oar.AllowOnce()); err != nil {
+	if err := sess.RespondPermission(ctx, "perm-1", oarcore.AllowOnce()); err != nil {
 		t.Fatalf("allow perm-1: %v", err)
 	}
 	rest := collectUntil(t, rx, isTurnFinished)
@@ -452,12 +452,12 @@ func TestPermissionModeAskForwardsAndHonorsAllowAndDeny(t *testing.T) {
 	if err := sess.Prompt(ctx, textBlocks("create no")); err != nil {
 		t.Fatalf("prompt 2: %v", err)
 	}
-	second := collectUntil(t, rx, func(k oar.EventKind) bool { return k.Type == oar.EventPermissionRequested })
+	second := collectUntil(t, rx, func(k oarcore.EventKind) bool { return k.Type == oarcore.EventPermissionRequested })
 	req2 := second[len(second)-1].Kind
 	if req2.RequestID != "perm-2" {
 		t.Fatalf("unexpected perm 2: %+v", req2)
 	}
-	if err := sess.RespondPermission(ctx, "perm-2", oar.Deny(new("user declined"))); err != nil {
+	if err := sess.RespondPermission(ctx, "perm-2", oarcore.Deny(new("user declined"))); err != nil {
 		t.Fatalf("deny perm-2: %v", err)
 	}
 	rest2 := collectUntil(t, rx, isTurnFinished)
@@ -495,9 +495,9 @@ func TestSteerInterruptsRemainingQueuedToolCalls(t *testing.T) {
 	rt := runtime.NewVibeValleyRuntime(nil, t.TempDir()).WithClient(client)
 	defer rt.Close(ctx)
 
-	sess, err := rt.Open(ctx, oar.SessionOptions{
+	sess, err := rt.Open(ctx, oarcore.SessionOptions{
 		Cwd:            work,
-		PermissionMode: oar.PermissionBypass,
+		PermissionMode: oarcore.PermissionBypass,
 	})
 	if err != nil {
 		t.Fatalf("open: %v", err)
@@ -564,9 +564,9 @@ func TestSubagentEventsForwardThroughOarSession(t *testing.T) {
 	))
 	defer rt.Close(ctx)
 
-	sess, err := rt.Open(ctx, oar.SessionOptions{
+	sess, err := rt.Open(ctx, oarcore.SessionOptions{
 		Cwd:            work,
-		PermissionMode: oar.PermissionBypass,
+		PermissionMode: oarcore.PermissionBypass,
 	})
 	if err != nil {
 		t.Fatalf("open: %v", err)
@@ -582,16 +582,16 @@ func TestSubagentEventsForwardThroughOarSession(t *testing.T) {
 	var sawSpawned, sawRunning, sawCompleted bool
 	for _, ev := range events {
 		switch ev.Kind.Type {
-		case oar.EventSubagentSpawned:
+		case oarcore.EventSubagentSpawned:
 			if ev.Kind.AgentName != nil && *ev.Kind.AgentName == "scout" &&
 				ev.Kind.Task != nil && *ev.Kind.Task == "check repo" {
 				sawSpawned = true
 			}
-		case oar.EventSubagentStatusChanged:
-			if ev.Kind.Status == oar.SubagentRunning {
+		case oarcore.EventSubagentStatusChanged:
+			if ev.Kind.Status == oarcore.SubagentRunning {
 				sawRunning = true
 			}
-			if ev.Kind.Status == oar.SubagentCompleted {
+			if ev.Kind.Status == oarcore.SubagentCompleted {
 				sawCompleted = true
 			}
 		}
@@ -616,9 +616,9 @@ func TestVibeValleyRuntimeSupportsManualCompact(t *testing.T) {
 	))
 	defer rt.Close(ctx)
 
-	sess, err := rt.Open(ctx, oar.SessionOptions{
+	sess, err := rt.Open(ctx, oarcore.SessionOptions{
 		Cwd:            work,
-		PermissionMode: oar.PermissionBypass,
+		PermissionMode: oarcore.PermissionBypass,
 	})
 	if err != nil {
 		t.Fatalf("open: %v", err)
@@ -633,11 +633,11 @@ func TestVibeValleyRuntimeSupportsManualCompact(t *testing.T) {
 		collectUntil(t, rx, isTurnFinished)
 	}
 
-	compact, err := sess.Control(ctx, oar.ActionCompact, "", "c1", "c1")
+	compact, err := sess.Control(ctx, oarcore.ActionCompact, "", "c1", "c1")
 	if err != nil {
 		t.Fatalf("compact control: %v", err)
 	}
-	if compact.Status != oar.ControlAccepted {
+	if compact.Status != oarcore.ControlAccepted {
 		t.Fatalf("compact status = %q, want accepted", compact.Status)
 	}
 
@@ -698,9 +698,9 @@ func TestVibeValleyRuntime_GatewayUnwrapsToolEvents(t *testing.T) {
 		))
 	defer rt.Close(ctx)
 
-	sess, err := rt.Open(ctx, oar.SessionOptions{
+	sess, err := rt.Open(ctx, oarcore.SessionOptions{
 		Cwd:            work,
-		PermissionMode: oar.PermissionBypass,
+		PermissionMode: oarcore.PermissionBypass,
 	})
 	if err != nil {
 		t.Fatalf("open: %v", err)
@@ -715,14 +715,14 @@ func TestVibeValleyRuntime_GatewayUnwrapsToolEvents(t *testing.T) {
 
 	var sawUnwrappedStart, sawEchoFinished bool
 	for _, ev := range events {
-		if ev.Kind.Type == oar.EventToolCallStarted && ev.Kind.ID == "tc-invoke" {
+		if ev.Kind.Type == oarcore.EventToolCallStarted && ev.Kind.ID == "tc-invoke" {
 			if ev.Kind.Name == "plugin:demo/echo" && string(ev.Kind.Input) == `{"msg":"hi"}` {
 				sawUnwrappedStart = true
 			} else {
 				t.Fatalf("expected unwrapped tool start plugin:demo/echo with {\"msg\":\"hi\"}, got name=%q input=%s", ev.Kind.Name, string(ev.Kind.Input))
 			}
 		}
-		if ev.Kind.Type == oar.EventToolCallFinished && ev.Kind.ID == "tc-invoke" {
+		if ev.Kind.Type == oarcore.EventToolCallFinished && ev.Kind.ID == "tc-invoke" {
 			if ev.Kind.OK && ev.Kind.Output == "echo:hi" {
 				sawEchoFinished = true
 			}

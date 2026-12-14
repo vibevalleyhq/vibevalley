@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
 const subagentDepthEnv = "OAR_SUBAGENT_DEPTH"
@@ -20,7 +21,7 @@ func ParseDepth(text string) (int, error) {
 	}
 	v, err := strconv.Atoi(s)
 	if err != nil || v < 0 {
-		return 0, RejectedError(fmt.Sprintf("invalid_depth: invalid %s value", subagentDepthEnv))
+		return 0, core.RejectedError(fmt.Sprintf("invalid_depth: invalid %s value", subagentDepthEnv))
 	}
 	return v, nil
 }
@@ -34,7 +35,7 @@ type SubagentPool struct {
 	mu            sync.Mutex
 	closed        bool
 	nextSlot      uint64
-	active        map[uint64]Session
+	active        map[uint64]core.Session
 }
 
 func NewSubagentPool(registry *Registry) *SubagentPool {
@@ -60,7 +61,7 @@ func NewSubagentPoolWithLimits(registry *Registry, maxDepth, maxConcurrent int, 
 		maxDepth:      maxDepth,
 		maxConcurrent: maxConcurrent,
 		currentDepth:  cur,
-		active:        make(map[uint64]Session),
+		active:        make(map[uint64]core.Session),
 	}
 }
 
@@ -70,7 +71,7 @@ func (p *SubagentPool) Active() int {
 	return len(p.active)
 }
 
-func (p *SubagentPool) Spawn(ctx context.Context, runtimeID string, opts SessionOptions) (Session, error) {
+func (p *SubagentPool) Spawn(ctx context.Context, runtimeID string, opts core.SessionOptions) (core.Session, error) {
 	rt, err := p.registry.Require(runtimeID)
 	if err != nil {
 		return nil, err
@@ -99,17 +100,17 @@ func (p *SubagentPool) Spawn(ctx context.Context, runtimeID string, opts Session
 		}
 	}
 	if depth >= p.maxDepth {
-		return nil, RejectedError(fmt.Sprintf("depth_limit: reached nesting level %d", depth))
+		return nil, core.RejectedError(fmt.Sprintf("depth_limit: reached nesting level %d", depth))
 	}
 
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
-		return nil, RejectedError("pool_closed: child pool closed")
+		return nil, core.RejectedError("pool_closed: child pool closed")
 	}
 	if len(p.active) >= p.maxConcurrent {
 		p.mu.Unlock()
-		return nil, RejectedError("concurrency_limit: all child slots occupied")
+		return nil, core.RejectedError("concurrency_limit: all child slots occupied")
 	}
 	slot := p.nextSlot
 	p.nextSlot++
@@ -122,7 +123,7 @@ func (p *SubagentPool) Spawn(ctx context.Context, runtimeID string, opts Session
 			filtered = append(filtered, kv)
 		}
 	}
-	opts.Env = append(filtered, EnvVar{Key: subagentDepthEnv, Value: strconv.Itoa(depth + 1)})
+	opts.Env = append(filtered, core.EnvVar{Key: subagentDepthEnv, Value: strconv.Itoa(depth + 1)})
 
 	inner, err := rt.Open(ctx, opts)
 	if err != nil {
@@ -137,7 +138,7 @@ func (p *SubagentPool) Spawn(ctx context.Context, runtimeID string, opts Session
 		delete(p.active, slot)
 		p.mu.Unlock()
 		inner.Dispose(ctx)
-		return nil, RejectedError("pool_closed: child pool closed during launch")
+		return nil, core.RejectedError("pool_closed: child pool closed during launch")
 	}
 	p.active[slot] = inner
 	p.mu.Unlock()
@@ -153,7 +154,7 @@ func (p *SubagentPool) Close(ctx context.Context) {
 	p.mu.Lock()
 	p.closed = true
 	children := p.active
-	p.active = make(map[uint64]Session)
+	p.active = make(map[uint64]core.Session)
 	p.mu.Unlock()
 
 	for _, child := range children {
@@ -164,7 +165,8 @@ func (p *SubagentPool) Close(ctx context.Context) {
 }
 
 type pooledChildSession struct {
-	Session
+	core.Session
+
 	pool *SubagentPool
 	slot uint64
 }

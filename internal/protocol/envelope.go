@@ -129,21 +129,7 @@ const (
 )
 
 func ParseApiErrorKind(s string) (ApiErrorKind, bool) {
-	switch ApiErrorKind(s) {
-	case ApiErrorKindInvalidInput,
-		ApiErrorKindUnauthorized,
-		ApiErrorKindForbidden,
-		ApiErrorKindMissing,
-		ApiErrorKindRefused,
-		ApiErrorKindVoiceUnavailable,
-		ApiErrorKindVoiceCallFailed,
-		ApiErrorKindInternalError,
-		ApiErrorKindBadGateway,
-		ApiErrorKindServiceUnavailable:
-		return ApiErrorKind(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, ApiErrorKindInvalidInput, ApiErrorKindUnauthorized, ApiErrorKindForbidden, ApiErrorKindMissing, ApiErrorKindRefused, ApiErrorKindVoiceUnavailable, ApiErrorKindVoiceCallFailed, ApiErrorKindInternalError, ApiErrorKindBadGateway, ApiErrorKindServiceUnavailable)
 }
 
 func (k *ApiErrorKind) UnmarshalJSON(data []byte) error {
@@ -259,12 +245,7 @@ const (
 )
 
 func ParseVoiceFix(s string) (VoiceFix, bool) {
-	switch VoiceFix(s) {
-	case VoiceFixModels, VoiceFixMoss:
-		return VoiceFix(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, VoiceFixModels, VoiceFixMoss)
 }
 
 func (v *VoiceFix) UnmarshalJSON(data []byte) error {

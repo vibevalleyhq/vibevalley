@@ -52,9 +52,6 @@ func (e *EnvError) Error() string {
 	return fmt.Sprintf("invalid environment variable %s: %s", e.Name, e.Reason)
 }
 
-//go:fix inline
-func strPtr(s string) *string { return new(s) }
-
 // EnvRegistry is the single source of truth for all VibeValley environment variables.
 var EnvRegistry = []EnvSpec{
 	{Name: "DEEPSEEK_API_KEY", Kind: EnvTypeString, Secret: true, Scopes: []EnvScope{EnvScopeServer, EnvScopeCli}, Description: "DeepSeek API key supplied at startup."},
@@ -320,14 +317,6 @@ func VarPath(name string) (string, bool) {
 		return "", false
 	}
 	return filepath.Clean(v), true
-}
-
-func VarSecret(name string) (protocol.Secret, bool) {
-	v, ok := VarTrimmed(name)
-	if !ok {
-		return protocol.Secret{}, false
-	}
-	return protocol.NewSecret(v), true
 }
 
 func VarFlag(name string) bool {

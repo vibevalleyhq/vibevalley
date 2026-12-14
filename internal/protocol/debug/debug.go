@@ -33,15 +33,7 @@ var AllDebugTimelineLanes = []DebugTimelineLane{
 }
 
 func ParseDebugTimelineLane(s string) (DebugTimelineLane, bool) {
-	switch DebugTimelineLane(s) {
-	case DebugTimelineLaneCoreApply,
-		DebugTimelineLaneBridgeRpc,
-		DebugTimelineLaneOarWire,
-		DebugTimelineLaneGpuiFrame:
-		return DebugTimelineLane(s), true
-	default:
-		return "", false
-	}
+	return protocol.ParseWireEnum(s, AllDebugTimelineLanes)
 }
 
 func (l *DebugTimelineLane) UnmarshalJSON(data []byte) error {
@@ -95,14 +87,7 @@ var AllDebugTrajectoryKinds = []DebugTrajectoryKind{
 }
 
 func ParseDebugTrajectoryKind(s string) (DebugTrajectoryKind, bool) {
-	switch DebugTrajectoryKind(s) {
-	case DebugTrajectoryKindIssueSession,
-		DebugTrajectoryKindWorkspaceChat,
-		DebugTrajectoryKindOrchestrator:
-		return DebugTrajectoryKind(s), true
-	default:
-		return "", false
-	}
+	return protocol.ParseWireEnum(s, AllDebugTrajectoryKinds)
 }
 
 func (k *DebugTrajectoryKind) UnmarshalJSON(data []byte) error {
@@ -110,16 +95,16 @@ func (k *DebugTrajectoryKind) UnmarshalJSON(data []byte) error {
 }
 
 type DebugTrajectorySummary struct {
-	Id              string              `json:"id"`
-	Kind            DebugTrajectoryKind `json:"kind"`
-	Title           string              `json:"title"`
-	Runtime         string              `json:"runtime"`
-	Status          string              `json:"status"`
-	UpdatedAt       int64               `json:"updatedAt"`
-	EventCount      uint32              `json:"eventCount"`
-	HasVoyageRecord bool                `json:"hasVoyageRecord"`
-	HasSilentError  bool                `json:"hasSilentError"`
-	Tokens          *protocol.EventTokens        `json:"tokens,omitempty"`
+	Id              string                `json:"id"`
+	Kind            DebugTrajectoryKind   `json:"kind"`
+	Title           string                `json:"title"`
+	Runtime         string                `json:"runtime"`
+	Status          string                `json:"status"`
+	UpdatedAt       int64                 `json:"updatedAt"`
+	EventCount      uint32                `json:"eventCount"`
+	HasVoyageRecord bool                  `json:"hasVoyageRecord"`
+	HasSilentError  bool                  `json:"hasSilentError"`
+	Tokens          *protocol.EventTokens `json:"tokens,omitempty"`
 }
 
 type DebugTrajectoryRawEntry struct {
@@ -148,9 +133,9 @@ type DebugTrajectoryTurn struct {
 	StartedAt    int64                     `json:"startedAt"`
 	EndedAt      *int64                    `json:"endedAt,omitempty"`
 	DurationMs   *int64                    `json:"durationMs,omitempty"`
-	Events       []protocol.SessionEvent            `json:"events"`
+	Events       []protocol.SessionEvent   `json:"events"`
 	RawEntries   []DebugTrajectoryRawEntry `json:"rawEntries"`
-	Tokens       *protocol.EventTokens              `json:"tokens,omitempty"`
+	Tokens       *protocol.EventTokens     `json:"tokens,omitempty"`
 	SilentErrors []string                  `json:"silentErrors"`
 	TraceIds     []string                  `json:"traceIds"`
 }
@@ -472,14 +457,7 @@ var AllDebugResponsivenessStatuses = []DebugResponsivenessStatus{
 }
 
 func ParseDebugResponsivenessStatus(s string) (DebugResponsivenessStatus, bool) {
-	switch DebugResponsivenessStatus(s) {
-	case DebugResponsivenessStatusHealthy,
-		DebugResponsivenessStatusDegraded,
-		DebugResponsivenessStatusStalled:
-		return DebugResponsivenessStatus(s), true
-	default:
-		return "", false
-	}
+	return protocol.ParseWireEnum(s, AllDebugResponsivenessStatuses)
 }
 
 func (s *DebugResponsivenessStatus) UnmarshalJSON(data []byte) error {

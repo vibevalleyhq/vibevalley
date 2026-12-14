@@ -104,18 +104,7 @@ func (el *ElementRecord) Rect() (Rect2, bool) {
 }
 
 func resolveEndpointPoint(ep ArrowEndpoint, lookup map[ElementID]Rect2) (Point2, bool) {
-	if !ep.Bound {
-		return ep.Point, true
-	}
-	r, ok := lookup[ep.ID]
-	if !ok {
-		return ZeroPoint, false
-	}
-	side := AnchorE
-	if ep.Side != nil {
-		side = *ep.Side
-	}
-	return AnchorPoint(r, side), true
+	return LiveAnchorPoint(ep, lookup)
 }
 
 // BoardViewport is the saved viewport pan and zoom stored in board.json.
@@ -438,7 +427,7 @@ func fillPtr(f WbFill) *WbFill { return new(f) }
 //go:fix inline
 func sidePtr(s AnchorSide) *AnchorSide { return new(s) }
 
-func cloneStrPtr(p *string) *string {
+func clonePtr[T any](p *T) *T {
 	if p == nil {
 		return nil
 	}
@@ -446,37 +435,11 @@ func cloneStrPtr(p *string) *string {
 	return &v
 }
 
-func cloneIDPtr(p *ElementID) *ElementID {
-	if p == nil {
-		return nil
-	}
-	v := *p
-	return &v
-}
-
-func cloneF32Ptr(p *float32) *float32 {
-	if p == nil {
-		return nil
-	}
-	v := *p
-	return &v
-}
-
-func cloneF64Ptr(p *float64) *float64 {
-	if p == nil {
-		return nil
-	}
-	v := *p
-	return &v
-}
-
-func cloneFillPtr(p *WbFill) *WbFill {
-	if p == nil {
-		return nil
-	}
-	v := *p
-	return &v
-}
+func cloneStrPtr(p *string) *string       { return clonePtr(p) }
+func cloneIDPtr(p *ElementID) *ElementID  { return clonePtr(p) }
+func cloneF32Ptr(p *float32) *float32     { return clonePtr(p) }
+func cloneF64Ptr(p *float64) *float64     { return clonePtr(p) }
+func cloneFillPtr(p *WbFill) *WbFill      { return clonePtr(p) }
 
 func strPtrEqual(a, b *string) bool {
 	if (a == nil) != (b == nil) {

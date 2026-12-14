@@ -293,3 +293,29 @@ func (s *Shell) SyncIsland() island.GlancePulse {
 	s.Island.RecordTargets(targets)
 	return s.Island.ApplyGlance(glance)
 }
+
+// ExtractSelectedText reads the currently highlighted text inside a Selectable container.
+func ExtractSelectedText(el myui.Element) string {
+	parts := el.SelectedTexts()
+	if len(parts) == 0 {
+		return ""
+	}
+	var out []string
+	for _, part := range parts {
+		rs := []rune(part.Text)
+		start := max(0, min(part.Start, len(rs)))
+		end := max(start, min(part.End, len(rs)))
+		if end > start {
+			out = append(out, string(rs[start:end]))
+		}
+	}
+	return strings.TrimSpace(strings.Join(out, "\n"))
+}
+
+// Text returns en when the shell locale is English, otherwise zh.
+func (s *Shell) Text(zh, en string) string {
+	if s != nil && s.LocaleCode() == "en" {
+		return en
+	}
+	return zh
+}

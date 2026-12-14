@@ -132,83 +132,36 @@ func NewMediaAudioRequestTranscription(r MediaTranscriptionRequest) MediaAudioRe
 func (r MediaAudioRequest) MarshalJSON() ([]byte, error) {
 	switch r.Kind {
 	case MediaAudioRequestKindSpeakers:
-		if r.Speakers == nil {
-			return nil, fmt.Errorf("MediaAudioRequest(speakers): nil payload")
-		}
-		type raw MediaSpeakersRequest
-		cp := raw(*r.Speakers)
-		cp.Speakers = NonNilSlice(cp.Speakers)
-		cp.Segments = NonNilSlice(cp.Segments)
-		return json.Marshal(struct {
-			Kind MediaAudioRequestKind `json:"kind"`
-			raw
-		}{r.Kind, cp})
+		return MarshalTagged("MediaAudioRequest", "kind", r.Kind, r.Speakers)
 	case MediaAudioRequestKindVoiceDesign:
-		if r.VoiceDesign == nil {
-			return nil, fmt.Errorf("MediaAudioRequest(voiceDesign): nil payload")
-		}
-		return json.Marshal(struct {
-			Kind MediaAudioRequestKind `json:"kind"`
-			*MediaVoiceDesignRequest
-		}{r.Kind, r.VoiceDesign})
+		return MarshalTagged("MediaAudioRequest", "kind", r.Kind, r.VoiceDesign)
 	case MediaAudioRequestKindClone:
-		if r.Clone == nil {
-			return nil, fmt.Errorf("MediaAudioRequest(clone): nil payload")
-		}
-		return json.Marshal(struct {
-			Kind MediaAudioRequestKind `json:"kind"`
-			*MediaCloneRequest
-		}{r.Kind, r.Clone})
+		return MarshalTagged("MediaAudioRequest", "kind", r.Kind, r.Clone)
 	case MediaAudioRequestKindTranscription:
-		if r.Transcription == nil {
-			return nil, fmt.Errorf("MediaAudioRequest(transcription): nil payload")
-		}
-		return json.Marshal(struct {
-			Kind MediaAudioRequestKind `json:"kind"`
-			*MediaTranscriptionRequest
-		}{r.Kind, r.Transcription})
+		return MarshalTagged("MediaAudioRequest", "kind", r.Kind, r.Transcription)
 	default:
 		return nil, fmt.Errorf("MediaAudioRequest: unknown kind %q", r.Kind)
 	}
 }
 
 func (r *MediaAudioRequest) UnmarshalJSON(data []byte) error {
-	var tag struct {
-		Kind MediaAudioRequestKind `json:"kind"`
-	}
-	if err := json.Unmarshal(data, &tag); err != nil {
+	t, err := UnmarshalKindTag[MediaAudioRequestKind](data)
+	if err != nil {
 		return err
 	}
-	*r = MediaAudioRequest{Kind: tag.Kind}
-	switch tag.Kind {
+	*r = MediaAudioRequest{Kind: t}
+	switch t {
 	case MediaAudioRequestKindSpeakers:
-		var v MediaSpeakersRequest
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		r.Speakers = &v
+		return UnmarshalTagged(data, &r.Speakers)
 	case MediaAudioRequestKindVoiceDesign:
-		var v MediaVoiceDesignRequest
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		r.VoiceDesign = &v
+		return UnmarshalTagged(data, &r.VoiceDesign)
 	case MediaAudioRequestKindClone:
-		var v MediaCloneRequest
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		r.Clone = &v
+		return UnmarshalTagged(data, &r.Clone)
 	case MediaAudioRequestKindTranscription:
-		var v MediaTranscriptionRequest
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		r.Transcription = &v
+		return UnmarshalTagged(data, &r.Transcription)
 	default:
-		return fmt.Errorf("MediaAudioRequest: unknown kind %q", tag.Kind)
+		return fmt.Errorf("MediaAudioRequest: unknown kind %q", t)
 	}
-	return nil
 }
 
 type MediaAudioVoice struct {
@@ -253,51 +206,38 @@ func (r MediaAudioResult) MarshalJSON() ([]byte, error) {
 		if r.Voice == nil {
 			return nil, fmt.Errorf("MediaAudioResult(clone): nil voice")
 		}
-		return json.Marshal(struct {
-			Kind  MediaAudioResultKind `json:"kind"`
-			Voice MediaAudioVoice      `json:"voice"`
-		}{r.Kind, *r.Voice})
+		return MarshalTaggedValue("kind", r.Kind, struct {
+			Voice MediaAudioVoice `json:"voice"`
+		}{*r.Voice})
 	case MediaAudioResultKindTranscription:
-		return json.Marshal(struct {
-			Kind     MediaAudioResultKind `json:"kind"`
-			Text     string               `json:"text"`
-			Segments []MediaAudioSegment  `json:"segments"`
-		}{r.Kind, r.Text, NonNilSlice(r.Segments)})
+		return MarshalTaggedValue("kind", r.Kind, struct {
+			Text     string              `json:"text"`
+			Segments []MediaAudioSegment `json:"segments"`
+		}{r.Text, NonNilSlice(r.Segments)})
 	default:
 		return nil, fmt.Errorf("MediaAudioResult: unknown kind %q", r.Kind)
 	}
 }
 
 func (r *MediaAudioResult) UnmarshalJSON(data []byte) error {
-	var tag struct {
-		Kind MediaAudioResultKind `json:"kind"`
-	}
-	if err := json.Unmarshal(data, &tag); err != nil {
+	type alias MediaAudioResult
+	var raw alias
+	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
-	switch tag.Kind {
+	switch raw.Kind {
 	case MediaAudioResultKindClone:
-		var v struct {
-			Voice MediaAudioVoice `json:"voice"`
+		voice := MediaAudioVoice{}
+		if raw.Voice != nil {
+			voice = *raw.Voice
 		}
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		*r = MediaAudioResult{Kind: tag.Kind, Voice: &v.Voice}
-		return nil
+		*r = MediaAudioResult{Kind: raw.Kind, Voice: &voice}
 	case MediaAudioResultKindTranscription:
-		var v struct {
-			Text     string              `json:"text"`
-			Segments []MediaAudioSegment `json:"segments"`
-		}
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		*r = MediaAudioResult{Kind: tag.Kind, Text: v.Text, Segments: v.Segments}
-		return nil
+		*r = MediaAudioResult{Kind: raw.Kind, Text: raw.Text, Segments: raw.Segments}
 	default:
-		return fmt.Errorf("MediaAudioResult: unknown kind %q", tag.Kind)
+		return fmt.Errorf("MediaAudioResult: unknown kind %q", raw.Kind)
 	}
+	return nil
 }
 
 type MediaSourceKind string
@@ -325,44 +265,32 @@ func MediaSourceOrchestrator(agent, channel string) MediaSource {
 func (s MediaSource) MarshalJSON() ([]byte, error) {
 	switch s.Kind {
 	case MediaSourceKindUser:
-		return json.Marshal(struct {
-			Kind MediaSourceKind `json:"kind"`
-		}{s.Kind})
+		return MarshalTagOnly("kind", s.Kind)
 	case MediaSourceKindOrchestrator:
-		return json.Marshal(struct {
-			Kind    MediaSourceKind `json:"kind"`
-			Agent   string          `json:"agent"`
-			Channel string          `json:"channel"`
-		}{s.Kind, s.Agent, s.Channel})
+		return MarshalTaggedValue("kind", s.Kind, struct {
+			Agent   string `json:"agent"`
+			Channel string `json:"channel"`
+		}{s.Agent, s.Channel})
 	default:
 		return nil, fmt.Errorf("MediaSource: unknown kind %q", s.Kind)
 	}
 }
 
 func (s *MediaSource) UnmarshalJSON(data []byte) error {
-	var tag struct {
-		Kind MediaSourceKind `json:"kind"`
-	}
-	if err := json.Unmarshal(data, &tag); err != nil {
+	type alias MediaSource
+	var raw alias
+	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
-	switch tag.Kind {
+	switch raw.Kind {
 	case MediaSourceKindUser:
-		*s = MediaSource{Kind: tag.Kind}
-		return nil
+		*s = MediaSource{Kind: raw.Kind}
 	case MediaSourceKindOrchestrator:
-		var v struct {
-			Agent   string `json:"agent"`
-			Channel string `json:"channel"`
-		}
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		*s = MediaSource{Kind: tag.Kind, Agent: v.Agent, Channel: v.Channel}
-		return nil
+		*s = MediaSource{Kind: raw.Kind, Agent: raw.Agent, Channel: raw.Channel}
 	default:
-		return fmt.Errorf("MediaSource: unknown kind %q", tag.Kind)
+		return fmt.Errorf("MediaSource: unknown kind %q", raw.Kind)
 	}
+	return nil
 }
 
 type MediaPhase string
@@ -513,95 +441,61 @@ type MediaAudioJob struct {
 }
 
 func (j MediaAudioJob) MarshalJSON() ([]byte, error) {
+	var req any
 	switch j.Kind {
 	case MediaAudioJobKindSpeakers:
 		if j.SpeakersRequest == nil {
 			return nil, fmt.Errorf("MediaAudioJob(speakers): nil request")
 		}
-		return json.Marshal(struct {
-			Kind MediaAudioJobKind `json:"kind"`
-			MediaAudioJobBase
-			Request MediaSpeakersRequest `json:"request"`
-		}{j.Kind, j.MediaAudioJobBase, *j.SpeakersRequest})
+		req = *j.SpeakersRequest
 	case MediaAudioJobKindVoiceDesign:
 		if j.VoiceDesignRequest == nil {
 			return nil, fmt.Errorf("MediaAudioJob(voiceDesign): nil request")
 		}
-		return json.Marshal(struct {
-			Kind MediaAudioJobKind `json:"kind"`
-			MediaAudioJobBase
-			Request MediaVoiceDesignRequest `json:"request"`
-		}{j.Kind, j.MediaAudioJobBase, *j.VoiceDesignRequest})
+		req = *j.VoiceDesignRequest
 	case MediaAudioJobKindClone:
 		if j.CloneRequest == nil {
 			return nil, fmt.Errorf("MediaAudioJob(clone): nil request")
 		}
-		return json.Marshal(struct {
-			Kind MediaAudioJobKind `json:"kind"`
-			MediaAudioJobBase
-			Request MediaCloneRequest `json:"request"`
-		}{j.Kind, j.MediaAudioJobBase, *j.CloneRequest})
+		req = *j.CloneRequest
 	case MediaAudioJobKindTranscription:
 		if j.TranscriptionRequest == nil {
 			return nil, fmt.Errorf("MediaAudioJob(transcription): nil request")
 		}
-		return json.Marshal(struct {
-			Kind MediaAudioJobKind `json:"kind"`
-			MediaAudioJobBase
-			Request MediaTranscriptionRequest `json:"request"`
-		}{j.Kind, j.MediaAudioJobBase, *j.TranscriptionRequest})
+		req = *j.TranscriptionRequest
 	default:
 		return nil, fmt.Errorf("MediaAudioJob: unknown kind %q", j.Kind)
 	}
+	return json.Marshal(struct {
+		Kind MediaAudioJobKind `json:"kind"`
+		MediaAudioJobBase
+		Request any `json:"request"`
+	}{j.Kind, j.MediaAudioJobBase, req})
 }
 
 func (j *MediaAudioJob) UnmarshalJSON(data []byte) error {
-	var tag struct {
-		Kind MediaAudioJobKind `json:"kind"`
+	var hdr struct {
+		Kind    MediaAudioJobKind `json:"kind"`
+		Request json.RawMessage   `json:"request"`
 	}
-	if err := json.Unmarshal(data, &tag); err != nil {
+	if err := json.Unmarshal(data, &hdr); err != nil {
 		return err
 	}
 	var base MediaAudioJobBase
 	if err := json.Unmarshal(data, &base); err != nil {
 		return err
 	}
-	*j = MediaAudioJob{Kind: tag.Kind, MediaAudioJobBase: base}
-	switch tag.Kind {
+	*j = MediaAudioJob{Kind: hdr.Kind, MediaAudioJobBase: base}
+	switch hdr.Kind {
 	case MediaAudioJobKindSpeakers:
-		var req struct {
-			Request MediaSpeakersRequest `json:"request"`
-		}
-		if err := json.Unmarshal(data, &req); err != nil {
-			return err
-		}
-		j.SpeakersRequest = &req.Request
+		return UnmarshalTagged(hdr.Request, &j.SpeakersRequest)
 	case MediaAudioJobKindVoiceDesign:
-		var req struct {
-			Request MediaVoiceDesignRequest `json:"request"`
-		}
-		if err := json.Unmarshal(data, &req); err != nil {
-			return err
-		}
-		j.VoiceDesignRequest = &req.Request
+		return UnmarshalTagged(hdr.Request, &j.VoiceDesignRequest)
 	case MediaAudioJobKindClone:
-		var req struct {
-			Request MediaCloneRequest `json:"request"`
-		}
-		if err := json.Unmarshal(data, &req); err != nil {
-			return err
-		}
-		j.CloneRequest = &req.Request
+		return UnmarshalTagged(hdr.Request, &j.CloneRequest)
 	case MediaAudioJobKindTranscription:
-		var req struct {
-			Request MediaTranscriptionRequest `json:"request"`
-		}
-		if err := json.Unmarshal(data, &req); err != nil {
-			return err
-		}
-		j.TranscriptionRequest = &req.Request
+		return UnmarshalTagged(hdr.Request, &j.TranscriptionRequest)
 	default:
-		return fmt.Errorf("MediaAudioJob: unknown kind %q", tag.Kind)
+		return fmt.Errorf("MediaAudioJob: unknown kind %q", hdr.Kind)
 	}
-	return nil
 }

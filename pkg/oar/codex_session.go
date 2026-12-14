@@ -34,7 +34,7 @@ type codexEarlyNotification struct {
 }
 
 type codexSessionState struct {
-	core               *SessionCore
+	core               *core.SessionCore
 	projMu             sync.Mutex
 	projector          *CodexProjector
 	threadID           string
@@ -49,7 +49,7 @@ type codexSessionState struct {
 	cfgMu              sync.Mutex
 	model              *string
 	effort             *string
-	permissionOverride *PermissionMode
+	permissionOverride *core.PermissionMode
 }
 
 type codexSandboxPolicy struct {
@@ -70,7 +70,7 @@ func (s *codexSessionState) buildTurnStartWire(input []json.RawMessage) codexTur
 	s.cfgMu.Lock()
 	curModel := copyStringPtr(s.model)
 	curEffort := copyStringPtr(s.effort)
-	var curPerm *PermissionMode
+	var curPerm *core.PermissionMode
 	if s.permissionOverride != nil {
 		pm := *s.permissionOverride
 		curPerm = &pm
@@ -95,7 +95,7 @@ func (s *codexSessionState) buildTurnStartWire(input []json.RawMessage) codexTur
 }
 
 type codexShared struct {
-	proc      *ChildProcess
+	proc      *core.ChildProcess
 	calls     *core.PendingRPCCalls[string, codexRPCOutcome]
 	timeout   time.Duration
 	sessionMu sync.Mutex
@@ -109,7 +109,7 @@ func (s *codexShared) getSession() *codexSessionState {
 	return s.session
 }
 
-func (s *codexShared) child() (*LineChild, error) {
+func (s *codexShared) child() (*core.LineChild, error) {
 	return s.proc.Require(codexID)
 }
 
@@ -146,11 +146,11 @@ func (s *codexShared) call(ctx context.Context, method string, params any) (json
 		if res.ok {
 			return res.value, nil
 		}
-		return nil, ProtocolError(fmt.Sprintf("codex %s: %s", method, res.err))
+		return nil, core.ProtocolError(fmt.Sprintf("codex %s: %s", method, res.err))
 	case <-timer.C:
-		return nil, ProtocolError(fmt.Sprintf("codex did not answer %s in time", method))
+		return nil, core.ProtocolError(fmt.Sprintf("codex did not answer %s in time", method))
 	case <-ctx.Done():
-		return nil, ProtocolError(ctx.Err().Error())
+		return nil, core.ProtocolError(ctx.Err().Error())
 	}
 }
 
@@ -258,7 +258,7 @@ func (s *codexShared) onNotification(sess *codexSessionState, method string, par
 	path := sess.projector.Path(params)
 	if keep {
 		for _, item := range projected {
-			if item.Kind.Type == EventSubagentSpawned {
+			if item.Kind.Type == core.EventSubagentSpawned {
 				if _, seen := sess.projector.recordedChildren[item.Kind.ThreadID]; !seen {
 					sess.projector.recordedChildren[item.Kind.ThreadID] = struct{}{}
 					sess.core.ChildSession(item.Kind.ParentThreadID, item.Kind.ThreadID, item.Path)
@@ -343,7 +343,7 @@ func (s *codexShared) onNotification(sess *codexSessionState, method string, par
 	}
 
 	for _, ev := range projected {
-		if len(ev.Path) == 0 && ev.Kind.Type == EventTurnFinished {
+		if len(ev.Path) == 0 && ev.Kind.Type == core.EventTurnFinished {
 			sess.turnMu.Lock()
 			sess.turnID = nil
 			sess.turnMu.Unlock()
@@ -387,15 +387,15 @@ func (s *codexShared) onServerRequest(method string, id json.RawMessage, params 
 			method:   method,
 			params:   append(json.RawMessage(nil), params...),
 		})
-		sess.core.Emit(req.AgentPath, EventKind{
-			Type:      EventPermissionRequested,
+		sess.core.Emit(req.AgentPath, core.EventKind{
+			Type:      core.EventPermissionRequested,
 			RequestID: reqID,
 			Tool:      req.Tool,
 			Input:     req.Input,
 			Summary:   req.Summary,
 		})
 	case CodexReqQuestion:
-		sess.core.Emit(req.AgentPath, EventKind{Type: EventQuestion, Text: req.Text})
+		sess.core.Emit(req.AgentPath, core.EventKind{Type: core.EventQuestion, Text: req.Text})
 		s.replyOK(id, struct {
 			Answers map[string]string `json:"answers"`
 		}{Answers: map[string]string{}})
@@ -410,24 +410,24 @@ func (s *codexShared) onExit(code *int, stderr string) {
 		return codexRPCOutcome{ok: false, err: msg}
 	})
 	s.proc.RecordExit(msg)
-	var sc *SessionCore
+	var sc *core.SessionCore
 	if sess := s.getSession(); sess != nil {
 		sc = sess.core
 	}
 	s.proc.FinishExit(sc, msg)
 }
 
-func codexUserInput(cwd string, content []ContentBlock) ([]json.RawMessage, error) {
+func codexUserInput(cwd string, content []core.ContentBlock) ([]json.RawMessage, error) {
 	out := make([]json.RawMessage, 0, len(content))
 	for _, blk := range content {
 		switch blk.Kind {
-		case ContentText:
+		case core.ContentText:
 			out = append(out, mustMarshalRaw(struct {
 				Type         string   `json:"type"`
 				Text         string   `json:"text"`
 				TextElements []string `json:"text_elements"`
 			}{Type: "text", Text: blk.Text, TextElements: []string{}}))
-		case ContentFile:
+		case core.ContentFile:
 			text, err := core.FileAsText(cwd, blk.Path, blk.Lines)
 			if err != nil {
 				return nil, err
@@ -437,11 +437,11 @@ func codexUserInput(cwd string, content []ContentBlock) ([]json.RawMessage, erro
 				Text         string   `json:"text"`
 				TextElements []string `json:"text_elements"`
 			}{Type: "text", Text: text, TextElements: []string{}}))
-		case ContentImage:
+		case core.ContentImage:
 			full := core.AbsolutePath(cwd, blk.Path)
 			info, err := os.Stat(full)
 			if err != nil || info.IsDir() {
-				return nil, Rejected(RejectionUnsupported, fmt.Sprintf("%s is not a file", full))
+				return nil, core.Rejected(core.RejectionUnsupported, fmt.Sprintf("%s is not a file", full))
 			}
 			out = append(out, mustMarshalRaw(struct {
 				Type string `json:"type"`
@@ -453,7 +453,8 @@ func codexUserInput(cwd string, content []ContentBlock) ([]json.RawMessage, erro
 }
 
 type codexDriver struct {
-	BaseDriver
+	core.BaseDriver
+
 	shared *codexShared
 }
 
@@ -461,13 +462,13 @@ func (d *codexDriver) sess() *codexSessionState { return d.shared.getSession() }
 
 func (d *codexDriver) ProcessGroupID() *uint32 { return d.shared.proc.PID() }
 
-func (d *codexDriver) ReadSubagent(ctx context.Context, threadID string, turnID *string) (SubagentSnapshot, error) {
+func (d *codexDriver) ReadSubagent(ctx context.Context, threadID string, turnID *string) (core.SubagentSnapshot, error) {
 	reply, err := d.shared.call(ctx, "thread/read", struct {
 		ThreadID     string `json:"threadId"`
 		IncludeTurns bool   `json:"includeTurns"`
 	}{ThreadID: threadID, IncludeTurns: turnID != nil})
 	if err != nil {
-		return SubagentSnapshot{}, err
+		return core.SubagentSnapshot{}, err
 	}
 	return CodexReadSubagentSnapshot(reply, threadID, turnID)
 }
@@ -479,12 +480,12 @@ func (d *codexDriver) SessionTitle() *string {
 	return copyStringPtr(s.sessionTitle)
 }
 
-func (d *codexDriver) CheckContent(content []ContentBlock) error {
+func (d *codexDriver) CheckContent(content []core.ContentBlock) error {
 	_, err := codexUserInput(d.sess().cwd, content)
 	return err
 }
 
-func (d *codexDriver) StartTurn(_ context.Context, content []ContentBlock) error {
+func (d *codexDriver) StartTurn(_ context.Context, content []core.ContentBlock) error {
 	sess := d.sess()
 	input, err := codexUserInput(sess.cwd, content)
 	if err != nil {
@@ -516,20 +517,20 @@ func (d *codexDriver) StartTurn(_ context.Context, content []ContentBlock) error
 				sess.turnMu.Unlock()
 			}
 		} else {
-			sess.core.EmitRoot(EventKind{Type: EventError, Message: "codex refused the turn: " + res.err})
-			sess.core.EmitRoot(EventKind{Type: EventTurnFinished, Reason: StopError})
+			sess.core.EmitRoot(core.EventKind{Type: core.EventError, Message: "codex refused the turn: " + res.err})
+			sess.core.EmitRoot(core.EventKind{Type: core.EventTurnFinished, Reason: core.StopError})
 		}
 	})
 	return nil
 }
 
-func (d *codexDriver) Steer(_ context.Context, content []ContentBlock) error {
+func (d *codexDriver) Steer(_ context.Context, content []core.ContentBlock) error {
 	sess := d.sess()
 	sess.turnMu.Lock()
 	tid := copyStringPtr(sess.turnID)
 	sess.turnMu.Unlock()
 	if tid == nil {
-		return Rejected(RejectionNoActiveTurn, "codex has not reported the running turn's id yet")
+		return core.Rejected(core.RejectionNoActiveTurn, "codex has not reported the running turn's id yet")
 	}
 	input, err := codexUserInput(sess.cwd, content)
 	if err != nil {
@@ -547,7 +548,7 @@ func (d *codexDriver) Steer(_ context.Context, content []ContentBlock) error {
 		defer cleanup()
 		res, ok := <-ch
 		if ok && !res.ok {
-			sess.core.EmitRoot(EventKind{Type: EventError, Message: "codex refused the steer: " + res.err})
+			sess.core.EmitRoot(core.EventKind{Type: core.EventError, Message: "codex refused the steer: " + res.err})
 		}
 	})
 	return nil
@@ -566,7 +567,7 @@ func (d *codexDriver) Abort(_ context.Context) error {
 	return nil
 }
 
-func (d *codexDriver) RespondPermission(_ context.Context, requestID string, decision PermissionDecision) error {
+func (d *codexDriver) RespondPermission(_ context.Context, requestID string, decision core.PermissionDecision) error {
 	pending, err := d.sess().approvals.Take(requestID, codexID)
 	if err != nil {
 		return err
@@ -582,10 +583,10 @@ func (d *codexDriver) Compact(ctx context.Context) error {
 	return err
 }
 
-func (d *codexDriver) SetConfig(_ context.Context, model *string, effort *string, permissionMode *PermissionMode) error {
+func (d *codexDriver) SetConfig(_ context.Context, model *string, effort *string, permissionMode *core.PermissionMode) error {
 	sess := d.sess()
 	if sess == nil {
-		return IoError("codex session is not initialized")
+		return core.IoError("codex session is not initialized")
 	}
 	sess.cfgMu.Lock()
 	if model != nil {
@@ -610,7 +611,7 @@ func (d *codexDriver) SignalDispose() {
 	d.shared.proc.SignalDispose(d.sess().core)
 }
 
-func connectCodex(ctx context.Context, binary, cwd string, opts *SessionOptions) (*codexShared, error) {
+func connectCodex(ctx context.Context, binary, cwd string, opts *core.SessionOptions) (*codexShared, error) {
 	timeout := codexRPCTimeout
 	if opts != nil && opts.RequestTimeout != nil {
 		timeout = *opts.RequestTimeout
@@ -620,11 +621,11 @@ func connectCodex(ctx context.Context, binary, cwd string, opts *SessionOptions)
 		calls:   core.NewPendingRPCCalls[string, codexRPCOutcome](),
 		timeout: timeout,
 	}
-	var env []EnvVar
+	var env []core.EnvVar
 	if opts != nil {
 		env = opts.Env
 	}
-	child, err := core.SpawnLineChild(SpawnSpec{
+	child, err := core.SpawnLineChild(core.SpawnSpec{
 		Label:   codexID,
 		Binary:  binary,
 		Args:    []string{"app-server", "--listen", "stdio://"},
@@ -664,4 +665,3 @@ func connectCodex(ctx context.Context, binary, cwd string, opts *SessionOptions)
 	}
 	return shared, nil
 }
-

@@ -89,10 +89,7 @@ func (d HomeSubdir) PathUnder(home string) string {
 	return filepath.Join(home, filepath.FromSlash(string(d)))
 }
 
-func RecordsPath(home string) string      { return HomeSubdirRecords.PathUnder(home) }
-func BackupPath(home string) string       { return HomeSubdirBackup.PathUnder(home) }
 func DebugBundlesPath(home string) string { return HomeSubdirDebugBundles.PathUnder(home) }
-func TalkPath(home string) string         { return HomeSubdirIssuesTalk.PathUnder(home) }
 
 // CanonicalEnvVars lists all non-standard environment variables recognized across VibeValley.
 var CanonicalEnvVars = []string{
@@ -432,14 +429,6 @@ func AnnouncedInfo(home string) (*AnnouncedServer, bool) {
 		return nil, false
 	}
 	return &said, true
-}
-
-func AnnouncedURL(home string) (string, bool) {
-	info, ok := AnnouncedInfo(home)
-	if !ok {
-		return "", false
-	}
-	return info.Url, true
 }
 
 func DebugJSONPath(home string) string {

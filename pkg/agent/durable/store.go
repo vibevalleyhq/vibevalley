@@ -4,124 +4,156 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"os"
 	"sync"
+
+	_ "modernc.org/sqlite"
 
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 // Read provides read-only durable queries inside a Store.Read or Store.Write transaction.
 type Read struct {
-	ctx context.Context
-	ops StorageRead
+	ctx  context.Context
+	exec db.Executor
 }
 
 // Tx provides atomic read/write durable operations inside a Store.Write transaction.
 type Tx struct {
 	*Read
-	write           StorageWrite
 	dbTx            *db.Tx
 	NowMS           int64
+	spCounter       uint64
 	events          []DocumentEvent
 	tasksChanged    bool
 	telemetryEvents []TelemetryEvent
 }
 
-// Store is the backend-agnostic durable store facade.
+// Store is the SQLite-backed ACID durable store for conversations, entries,
+// documents, submissions, tasks, and signals.
 type Store struct {
-	backend     StorageBackend
+	mu          sync.Mutex // serializes write transactions and close
+	poolMu      sync.RWMutex
+	pool        *db.SqlPool
+	ownsPool    bool
+	readOnly    bool
+	hub         *liveHub
 	telemetryMu sync.RWMutex
 	telemetry   TelemetrySink
 }
 
-// NewStore wraps any StorageBackend in a high-level Store.
-func NewStore(backend StorageBackend) *Store {
+func newStoreFromPool(pool *db.SqlPool, ownsPool, readOnly bool, clock func() int64) *Store {
 	return &Store{
-		backend:   backend,
+		pool:      pool,
+		ownsPool:  ownsPool,
+		readOnly:  readOnly,
+		hub:       newLiveHub(clock),
 		telemetry: NoopTelemetrySink{},
 	}
 }
 
-// NewMemoryStore creates an in-memory Store using the default system clock.
-func NewMemoryStore() *Store {
-	return NewStore(NewMemoryStorage())
-}
+// NewMemoryStore opens an in-memory SQLite Store using the default system clock.
+func NewMemoryStore() *Store { return NewMemoryStoreWithClock(NowMS) }
 
-// NewMemoryStoreWithClock creates an in-memory Store using a custom clock function.
+// NewMemoryStoreWithClock opens an in-memory SQLite Store using a custom clock.
 func NewMemoryStoreWithClock(clock func() int64) *Store {
-	return NewStore(NewMemoryStorageWithClock(clock))
+	st, err := OpenSQLiteMemoryStoreWithClock(context.Background(), clock)
+	if err != nil {
+		panic(fmt.Sprintf("durable: open in-memory sqlite: %v", err))
+	}
+	return st
 }
 
 // OpenSQLiteMemoryStore opens an in-memory SQLite Store with durable migrations applied.
 func OpenSQLiteMemoryStore(ctx context.Context) (*Store, error) {
-	sqlStore, err := OpenSQLiteMemory(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return NewStore(sqlStore), nil
+	return OpenSQLiteMemoryStoreWithClock(ctx, NowMS)
 }
 
 // OpenSQLiteMemoryStoreWithClock opens an in-memory SQLite Store with a custom clock.
 func OpenSQLiteMemoryStoreWithClock(ctx context.Context, clock func() int64) (*Store, error) {
-	sqlStore, err := OpenSQLiteMemoryWithClock(ctx, clock)
+	cfg := db.InMemorySQLiteConfig()
+	cfg.SlowQueryThreshold = 0
+	pool, err := db.OpenSQLite(ctx, cfg)
 	if err != nil {
+		return nil, WrapError(ErrSQL, "open sqlite memory pool", err)
+	}
+	if err := MigratePool(ctx, pool); err != nil {
+		_ = pool.Close()
 		return nil, err
 	}
-	return NewStore(sqlStore), nil
+	return newStoreFromPool(pool, true, false, clock), nil
 }
 
 // OpenSQLiteFileStore opens a file-backed WAL SQLite Store with split read/write pools.
 func OpenSQLiteFileStore(ctx context.Context, path string) (*Store, error) {
-	sqlStore, err := OpenSQLiteFile(ctx, path)
-	if err != nil {
-		return nil, err
-	}
-	return NewStore(sqlStore), nil
+	return OpenSQLiteFileStoreWithClock(ctx, path, NowMS)
 }
 
 // OpenSQLiteFileStoreWithClock opens a file-backed WAL SQLite Store with a custom clock.
 func OpenSQLiteFileStoreWithClock(ctx context.Context, path string, clock func() int64) (*Store, error) {
-	sqlStore, err := OpenSQLiteFileWithClock(ctx, path, clock)
+	wCfg := db.WriterSQLiteConfig(path).WithServerPragmas()
+	wCfg.SlowQueryThreshold = 0
+	rCfg := db.ReaderSQLiteConfig(path, 4).WithServerPragmas()
+	rCfg.SlowQueryThreshold = 0
+	pool, err := db.OpenSQLiteSplit(ctx, path, wCfg, rCfg)
 	if err != nil {
+		return nil, WrapError(ErrSQL, "open sqlite split pool", err)
+	}
+	if err := MigratePool(ctx, pool); err != nil {
+		_ = pool.Close()
 		return nil, err
 	}
-	return NewStore(sqlStore), nil
+	return newStoreFromPool(pool, true, false, clock), nil
 }
 
 // OpenSQLiteReadOnlyStore opens an existing SQLite database file in read-only mode.
 func OpenSQLiteReadOnlyStore(ctx context.Context, path string) (*Store, error) {
-	sqlStore, err := OpenSQLiteReadOnly(ctx, path)
-	if err != nil {
-		return nil, err
-	}
-	return NewStore(sqlStore), nil
-}
-
-// OpenJSONLStore opens a JSONL directory Store with the given JsonlOptions.
-func OpenJSONLStore(dir string, opts JsonlOptions) (*Store, error) {
-	js, err := OpenJSONLStorageWithOptions(dir, opts)
-	if err != nil {
-		return nil, err
-	}
-	return NewStore(js), nil
-}
-
-// OpenJSONLReadOnlyStore opens an existing JSONL directory Store in read-only mode.
-func OpenJSONLReadOnlyStore(dir string) (*Store, error) {
-	js, err := OpenJSONLStorageReadOnly(dir)
-	if err != nil {
-		return nil, err
-	}
-	return NewStore(js), nil
-}
-
-// OpenAnyReadOnlyStore opens either a JSONL directory or a SQLite database file in read-only mode.
-func OpenAnyReadOnlyStore(ctx context.Context, path string) (*Store, error) {
 	info, err := os.Stat(path)
-	if err == nil && info.IsDir() {
-		return OpenJSONLReadOnlyStore(path)
+	if err != nil || info.IsDir() {
+		return nil, NewError(ErrInvalid, fmt.Sprintf("sqlite database does not exist: %s", path))
 	}
-	return OpenSQLiteReadOnlyStore(ctx, path)
+	rCfg := db.ReaderSQLiteConfig(path, 4)
+	rCfg.SlowQueryThreshold = 0
+	pool, err := db.OpenSQLite(ctx, rCfg)
+	if err != nil {
+		return nil, WrapError(ErrSQL, "open sqlite read-only pool", err)
+	}
+	return newStoreFromPool(pool, true, true, NowMS), nil
+}
+
+// OpenPoolStore wraps an externally managed *db.SqlPool and applies durable migrations.
+// Closing the returned Store will NOT close the caller's pool.
+func OpenPoolStore(ctx context.Context, pool *db.SqlPool) (*Store, error) {
+	return OpenPoolStoreWithClock(ctx, pool, NowMS)
+}
+
+// OpenPoolStoreWithClock wraps an externally managed *db.SqlPool with a custom clock.
+func OpenPoolStoreWithClock(ctx context.Context, pool *db.SqlPool, clock func() int64) (*Store, error) {
+	if pool == nil {
+		return nil, NewError(ErrInvalid, "sql pool is nil")
+	}
+	if err := MigratePool(ctx, pool); err != nil {
+		return nil, err
+	}
+	return newStoreFromPool(pool, false, false, clock), nil
+}
+
+// Pool returns the underlying *db.SqlPool, or nil if closed.
+func (s *Store) Pool() *db.SqlPool {
+	s.poolMu.RLock()
+	defer s.poolMu.RUnlock()
+	return s.pool
+}
+
+func (s *Store) getPool() (*db.SqlPool, error) {
+	s.poolMu.RLock()
+	pool := s.pool
+	s.poolMu.RUnlock()
+	if s.hub.IsClosed() || pool == nil {
+		return nil, NewError(ErrClosed, "")
+	}
+	return pool, nil
 }
 
 // SetTelemetry replaces the Store's telemetry sink (nil resets to NoopTelemetrySink).
@@ -143,125 +175,140 @@ func (s *Store) emitTelemetry(ev TelemetryEvent) {
 	}
 }
 
-// BackendKind returns the backend identifier ("memory", "jsonl", "sqlite", or custom).
-func (s *Store) BackendKind() string { return s.backend.Kind() }
+func (s *Store) BackendKind() string                                     { return db.BackendSQLite.String() }
+func (s *Store) IsReadOnly() bool                                        { return s.readOnly }
+func (s *Store) NowMS() int64                                            { return s.hub.NowMS() }
+func (s *Store) Stats() CommitStats                                      { return s.hub.Stats() }
+func (s *Store) SubscribeDocuments() (<-chan DocumentEvent, func(), error) { return s.hub.SubscribeDocuments() }
+func (s *Store) SubscribeTasks() (<-chan struct{}, func(), error)        { return s.hub.SubscribeTasks() }
 
-// IsReadOnly reports whether the underlying backend is open read-only.
-func (s *Store) IsReadOnly() bool { return s.backend.IsReadOnly() }
-
-// NowMS returns the backend clock's current Unix epoch timestamp in milliseconds.
-func (s *Store) NowMS() int64 { return s.backend.NowMS() }
-
-// Stats returns a snapshot of write transaction commit statistics.
-func (s *Store) Stats() CommitStats { return s.backend.Stats() }
-
-// SubscribeDocuments subscribes to committed DocumentEvents.
-func (s *Store) SubscribeDocuments() (<-chan DocumentEvent, func(), error) {
-	return s.backend.SubscribeDocuments()
+// Close closes the store, all live subscriptions, and the underlying pool if owned.
+func (s *Store) Close(_ context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.hub.IsClosed() {
+		return nil
+	}
+	s.hub.MarkClosed()
+	s.poolMu.Lock()
+	pool := s.pool
+	owns := s.ownsPool
+	s.pool = nil
+	s.poolMu.Unlock()
+	if owns && pool != nil {
+		if err := pool.Close(); err != nil {
+			return WrapError(ErrSQL, "close sqlite pool", err)
+		}
+	}
+	return nil
 }
 
-// SubscribeTasks subscribes to coalesced task/signal wakeup hints.
-func (s *Store) SubscribeTasks() (<-chan struct{}, func(), error) {
-	return s.backend.SubscribeTasks()
-}
-
-// PruneExpiredBatch removes up to limit expired rows per durable table older than beforeMS.
-func (s *Store) PruneExpiredBatch(ctx context.Context, beforeMS int64, limit uint64) (PruneReport, error) {
-	return s.backend.PruneExpiredBatch(ctx, beforeMS, limit)
-}
-
-// Close closes the underlying storage backend and all live subscriptions.
-func (s *Store) Close(ctx context.Context) error {
-	return s.backend.Close(ctx)
+func runGuarded(onPanic func(), fn func()) {
+	panicked := true
+	defer func() {
+		if panicked && onPanic != nil {
+			onPanic()
+		}
+	}()
+	fn()
+	panicked = false
 }
 
 // Read executes fn inside a consistent read transaction.
 func (s *Store) Read(ctx context.Context, fn func(r *Read) error) error {
-	return s.backend.ReadTx(ctx, func(ops StorageRead) error {
-		return fn(&Read{ctx: ctx, ops: ops})
-	})
+	pool, err := s.getPool()
+	if err != nil {
+		return err
+	}
+	dbTx, err := pool.BeginRead(ctx)
+	if err != nil {
+		return WrapError(ErrSQL, "begin read tx", err)
+	}
+	defer func() { _ = dbTx.Rollback() }()
+	return fn(&Read{ctx: ctx, exec: dbTx})
 }
 
 // Write executes fn inside an atomic ACID write transaction.
 // Document events, task wake hints, and telemetry events are published ONLY after commit succeeds.
 func (s *Store) Write(ctx context.Context, fn func(tx *Tx) error) error {
-	var stagedTelemetry []TelemetryEvent
-	err := s.backend.WriteTx(ctx, func(ops StorageRead, write StorageWrite, dbTx *db.Tx, nowMS int64) (WriteOutcome, error) {
-		stagedTelemetry = nil
-		tx := &Tx{
-			Read:  &Read{ctx: ctx, ops: ops},
-			write: write,
-			dbTx:  dbTx,
-			NowMS: nowMS,
-		}
-		if err := fn(tx); err != nil {
-			return WriteOutcome{}, err
-		}
-		stagedTelemetry = tx.telemetryEvents
-		return WriteOutcome{
-			Events:       tx.events,
-			TasksChanged: tx.tasksChanged,
-		}, nil
-	})
+	if s.readOnly {
+		return NewError(ErrInvalid, "durable store is read-only")
+	}
+	s.mu.Lock()
+	pool, err := s.getPool()
 	if err != nil {
+		s.mu.Unlock()
 		return err
 	}
+	s.hub.RecordRequest()
+
+	dbTx, err := pool.BeginWrite(ctx)
+	if err != nil {
+		s.hub.RecordFailure()
+		s.mu.Unlock()
+		return WrapError(ErrCommit, "begin write tx", err)
+	}
+
+	tx := &Tx{
+		Read:  &Read{ctx: ctx, exec: dbTx},
+		dbTx:  dbTx,
+		NowMS: s.hub.NowMS(),
+	}
+
+	var fnErr error
+	runGuarded(func() {
+		_ = dbTx.Rollback()
+		s.hub.RecordFailure()
+		s.mu.Unlock()
+	}, func() {
+		fnErr = fn(tx)
+	})
+	if fnErr != nil {
+		_ = dbTx.Rollback()
+		s.hub.RecordFailure()
+		s.mu.Unlock()
+		return fnErr
+	}
+	if _, err := dbTx.Commit(); err != nil {
+		s.hub.RecordFailure()
+		s.mu.Unlock()
+		return WrapError(ErrCommit, "commit write tx", err)
+	}
+	s.hub.RecordCommitAndPublish(tx.events, tx.tasksChanged)
+	stagedTelemetry := tx.telemetryEvents
+	s.mu.Unlock()
+
 	for _, ev := range stagedTelemetry {
 		s.emitTelemetry(ev)
 	}
 	return nil
 }
 
-// Read document & query methods
-
-func (r *Read) Document(scope, id, kind string) (*Document, error) {
-	return r.ops.Document(r.ctx, scope, id, kind)
+// PruneExpiredBatch removes up to limit expired rows per durable table older than beforeMS.
+func (s *Store) PruneExpiredBatch(ctx context.Context, beforeMS int64, limit uint64) (PruneReport, error) {
+	if s.readOnly {
+		return PruneReport{}, NewError(ErrInvalid, "durable store is read-only")
+	}
+	if limit == 0 {
+		return PruneReport{}, nil
+	}
+	var report PruneReport
+	err := s.Write(ctx, func(tx *Tx) error {
+		var err error
+		report, err = pruneExpiredBatchSQL(ctx, tx.exec, beforeMS, limit)
+		return err
+	})
+	return report, err
 }
 
-func (r *Read) DocumentsByKind(scope, kind string) ([]Document, error) {
-	return r.ops.DocumentsByKind(r.ctx, scope, kind)
-}
-
-func (r *Read) DocumentsByScope(scope, id string) ([]Document, error) {
-	return r.ops.DocumentsByScope(r.ctx, scope, id)
-}
-
-func (r *Read) QueryDocuments(spec QuerySpec) (CursorPage[Document], error) {
-	return r.ops.QueryDocuments(r.ctx, spec)
-}
-
-func (r *Read) QueryConversations(spec QuerySpec) (CursorPage[Conversation], error) {
-	return r.ops.QueryConversations(r.ctx, spec)
-}
-
-func (r *Read) QueryEntries(spec QuerySpec) (CursorPage[Entry], error) {
-	return r.ops.QueryEntries(r.ctx, spec)
-}
-
-func (r *Read) QuerySubmissions(spec QuerySpec) (CursorPage[Submission], error) {
-	return r.ops.QuerySubmissions(r.ctx, spec)
-}
-
-func (r *Read) QueryTasks(spec QuerySpec) (CursorPage[Task], error) {
-	return r.ops.QueryTasks(r.ctx, spec)
-}
-
-func (r *Read) QuerySignals(spec QuerySpec) (CursorPage[Signal], error) {
-	return r.ops.QuerySignals(r.ctx, spec)
-}
-
-// Tx document, alert, and SQL transaction methods
+// Tx helpers
 
 func (tx *Tx) recordTelemetry(ev TelemetryEvent) {
 	tx.telemetryEvents = append(tx.telemetryEvents, ev)
 }
 
-// DBTx returns the active *db.Tx when running on a *db.SqlPool-backed SqlStorage, or nil.
-func (tx *Tx) DBTx() *db.Tx {
-	return tx.dbTx
-}
+func (tx *Tx) DBTx() *db.Tx { return tx.dbTx }
 
-// SQLTx returns the active *sql.Tx when running on a *db.SqlPool-backed SqlStorage, or nil.
 func (tx *Tx) SQLTx() *sql.Tx {
 	if tx.dbTx == nil {
 		return nil
@@ -278,58 +325,38 @@ func (tx *Tx) PutDocument(scope, id, kind string, state json.RawMessage) (Docume
 	if err != nil {
 		return Document{}, err
 	}
-	rev, err := tx.write.PutDocument(tx.ctx, scope, id, kind, norm, tx.NowMS)
+	rev, err := tx.putDocumentSQL(scope, id, kind, norm, tx.NowMS)
 	if err != nil {
 		return Document{}, err
 	}
 	doc := Document{
-		ScopeKind:   scope,
-		ScopeID:     id,
-		DocKind:     kind,
-		Rev:         rev,
-		State:       norm,
-		UpdatedAtMS: tx.NowMS,
+		ScopeKind: scope, ScopeID: id, DocKind: kind,
+		Rev: rev, State: norm, UpdatedAtMS: tx.NowMS,
 	}
-	tx.events = append(tx.events, DocumentEvent{
-		Document: doc.clone(),
-		Retired:  false,
-		Durable:  true,
-	})
+	tx.events = append(tx.events, DocumentEvent{Document: doc.clone(), Durable: true})
 	return doc, nil
 }
 
 // DeleteDocument removes an existing document and stages a retired DocumentEvent.
 func (tx *Tx) DeleteDocument(scope, id, kind string) error {
 	doc, err := tx.Document(scope, id, kind)
-	if err != nil {
+	if err != nil || doc == nil {
 		return err
 	}
-	if doc != nil {
-		if err := tx.write.DeleteDocument(tx.ctx, scope, id, kind); err != nil {
-			return err
-		}
-		retired := doc.clone()
-		retired.UpdatedAtMS = tx.NowMS
-		tx.events = append(tx.events, DocumentEvent{
-			Document: retired,
-			Retired:  true,
-			Durable:  true,
-		})
+	if err := tx.deleteDocumentSQL(scope, id, kind); err != nil {
+		return err
 	}
+	retired := doc.clone()
+	retired.UpdatedAtMS = tx.NowMS
+	tx.events = append(tx.events, DocumentEvent{Document: retired, Retired: true, Durable: true})
 	return nil
-}
-
-type inboxDocument struct {
-	Items []json.RawMessage `json:"items"`
 }
 
 // Alert appends value to the conversation's `pi.inbox` document (or `global/inbox` when conversation is empty).
 func (tx *Tx) Alert(conversation string, value json.RawMessage) (Document, error) {
-	scope := "global"
-	id := "inbox"
+	scope, id := "global", "inbox"
 	if conversation != "" {
-		scope = ConversationScope
-		id = conversation
+		scope, id = ConversationScope, conversation
 	}
 	normVal, err := normalizeJSON(value, "null")
 	if err != nil {
@@ -342,11 +369,8 @@ func (tx *Tx) Alert(conversation string, value json.RawMessage) (Document, error
 	var obj map[string]json.RawMessage
 	if existing == nil {
 		obj = map[string]json.RawMessage{"items": json.RawMessage("[]")}
-	} else {
-		obj, err = decodeJSONObject(existing.State)
-		if err != nil {
-			return Document{}, NewError(ErrInvalid, "inbox document must be an object")
-		}
+	} else if obj, err = decodeJSONObject(existing.State); err != nil {
+		return Document{}, NewError(ErrInvalid, "inbox document must be an object")
 	}
 	rawItems, ok := obj["items"]
 	if !ok {
@@ -356,8 +380,7 @@ func (tx *Tx) Alert(conversation string, value json.RawMessage) (Document, error
 	if err := json.Unmarshal(rawItems, &items); err != nil || items == nil {
 		return Document{}, NewError(ErrInvalid, "inbox items must be an array")
 	}
-	items = append(items, normVal)
-	itemsJSON, err := json.Marshal(items)
+	itemsJSON, err := json.Marshal(append(items, normVal))
 	if err != nil {
 		return Document{}, WrapError(ErrJSON, "marshal inbox items", err)
 	}

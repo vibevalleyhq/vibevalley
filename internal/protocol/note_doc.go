@@ -207,11 +207,24 @@ type BlockKpi struct {
 	Items []DocKpiItem `json:"items"`
 }
 
+func (b BlockKpi) MarshalJSON() ([]byte, error) {
+	type alias BlockKpi
+	b.Items = NonNilSlice(b.Items)
+	return json.Marshal(alias(b))
+}
+
 type BlockChart struct {
 	Title  *string          `json:"title,omitempty"`
 	Kind   ChartKind        `json:"kind"`
 	Labels []string         `json:"labels"`
 	Series []DocChartSeries `json:"series"`
+}
+
+func (b BlockChart) MarshalJSON() ([]byte, error) {
+	type alias BlockChart
+	b.Labels = NonNilSlice(b.Labels)
+	b.Series = NonNilSlice(b.Series)
+	return json.Marshal(alias(b))
 }
 
 type BlockDiagram struct {
@@ -282,6 +295,18 @@ type BlockTable struct {
 	Alignments   *[]ColumnAlign `json:"alignments,omitempty"`
 	ColumnWidths *[]uint32      `json:"columnWidths,omitempty"`
 	RowHeights   *[]uint32      `json:"rowHeights,omitempty"`
+}
+
+func (b BlockTable) MarshalJSON() ([]byte, error) {
+	type alias BlockTable
+	b.Headers = NonNilSlice(b.Headers)
+	rows := NonNilSlice(b.Rows)
+	normRows := make([][]string, len(rows))
+	for i, r := range rows {
+		normRows[i] = NonNilSlice(r)
+	}
+	b.Rows = normRows
+	return json.Marshal(alias(b))
 }
 
 type BlockBookmark struct {

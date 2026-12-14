@@ -390,47 +390,19 @@ func (s ProviderStatus) MarshalJSON() ([]byte, error) {
 }
 
 func (s *ProviderStatus) UnmarshalJSON(data []byte) error {
-	type rawStatus struct {
-		Revision      int64                 `json:"revision"`
-		Connections   []ProviderConnection  `json:"connections"`
-		Orchestrator  *ProviderBinding      `json:"orchestrator"`
-		Polish        *ProviderBinding      `json:"polish"`
-		Image         *ProviderBinding      `json:"image"`
-		Live          *ProviderBinding      `json:"live"`
-		Speakers      *ProviderBinding      `json:"speakers"`
-		VoiceDesign   *ProviderBinding      `json:"voiceDesign"`
-		Transcription *ProviderBinding      `json:"transcription"`
-		Vision        *ProviderBinding      `json:"vision"`
-		Understanding *ProviderBinding      `json:"understanding"`
-		Speech        *ProviderBinding      `json:"speech"`
-		ScenePolicies []ProviderScenePolicy `json:"scenePolicies"`
-		WebSearch     *WebSearchConfig      `json:"webSearch,omitempty"`
-		Chat          *Readiness            `json:"chat"`
+	type alias ProviderStatus
+	var raw struct {
+		alias
+		Chat *Readiness `json:"chat"`
 	}
-	var raw rawStatus
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
-	chat := DefaultReadiness()
+	*s = ProviderStatus(raw.alias)
 	if raw.Chat != nil {
-		chat = *raw.Chat
-	}
-	*s = ProviderStatus{
-		Revision:      raw.Revision,
-		Connections:   raw.Connections,
-		Orchestrator:  raw.Orchestrator,
-		Polish:        raw.Polish,
-		Image:         raw.Image,
-		Live:          raw.Live,
-		Speakers:      raw.Speakers,
-		VoiceDesign:   raw.VoiceDesign,
-		Transcription: raw.Transcription,
-		Vision:        raw.Vision,
-		Understanding: raw.Understanding,
-		Speech:        raw.Speech,
-		ScenePolicies: raw.ScenePolicies,
-		WebSearch:     raw.WebSearch,
-		Chat:          chat,
+		s.Chat = *raw.Chat
+	} else {
+		s.Chat = DefaultReadiness()
 	}
 	return nil
 }

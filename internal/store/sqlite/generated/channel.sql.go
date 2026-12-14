@@ -128,21 +128,6 @@ func (q *Queries) ChannelCountNoticeSinceUser(ctx context.Context, arg ChannelCo
 	return count, err
 }
 
-const channelCountPendingDeliveriesForMessage = `-- name: ChannelCountPendingDeliveriesForMessage :one
-SELECT COUNT(*)
-FROM session_inbox
-WHERE source = 'channel'
-  AND source_message_id = ?
-  AND status = 'pending'
-`
-
-func (q *Queries) ChannelCountPendingDeliveriesForMessage(ctx context.Context, sourceMessageID sql.NullString) (int64, error) {
-	row := q.db.QueryRowContext(ctx, channelCountPendingDeliveriesForMessage, sourceMessageID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const channelCountTopicThreads = `-- name: ChannelCountTopicThreads :one
 SELECT COUNT(*)
 FROM channel
@@ -371,20 +356,6 @@ func (q *Queries) ChannelDeleteThreadsByParent(ctx context.Context, parentID sql
 	return err
 }
 
-const channelDeliveryIsPending = `-- name: ChannelDeliveryIsPending :one
-SELECT 1
-FROM session_inbox
-WHERE id = ? AND status = 'pending'
-LIMIT 1
-`
-
-func (q *Queries) ChannelDeliveryIsPending(ctx context.Context, id int64) (int64, error) {
-	row := q.db.QueryRowContext(ctx, channelDeliveryIsPending, id)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
 const channelEditMessage = `-- name: ChannelEditMessage :exec
 UPDATE channel_message
 SET body = ?, has_link = ?, edited_at = ?, revision = ?
@@ -408,32 +379,6 @@ func (q *Queries) ChannelEditMessage(ctx context.Context, arg ChannelEditMessage
 		arg.ID,
 	)
 	return err
-}
-
-const channelFindParticipantForDelivery = `-- name: ChannelFindParticipantForDelivery :one
-SELECT participant_id
-FROM channel_participant
-WHERE (channel_id = ?1 OR channel_id = '')
-  AND (
-      participant_id = ?2
-      OR participant_id = ?3
-      OR agent_id = ?2
-  )
-ORDER BY channel_id DESC
-LIMIT 1
-`
-
-type ChannelFindParticipantForDeliveryParams struct {
-	ChannelID     string
-	RecipientID   string
-	AgentPrefixed string
-}
-
-func (q *Queries) ChannelFindParticipantForDelivery(ctx context.Context, arg ChannelFindParticipantForDeliveryParams) (string, error) {
-	row := q.db.QueryRowContext(ctx, channelFindParticipantForDelivery, arg.ChannelID, arg.RecipientID, arg.AgentPrefixed)
-	var participant_id string
-	err := row.Scan(&participant_id)
-	return participant_id, err
 }
 
 const channelFindRecentDuplicate = `-- name: ChannelFindRecentDuplicate :one
@@ -533,40 +478,6 @@ func (q *Queries) ChannelGetByID(ctx context.Context, id string) (ChannelGetByID
 		&i.Notify,
 		&i.Orchestrator,
 		&i.ResidentSessionID,
-	)
-	return i, err
-}
-
-const channelGetDeliveryByID = `-- name: ChannelGetDeliveryByID :one
-SELECT
-    id, recipient_kind, recipient_id, idempotency_key, source,
-    channel_id, source_message_id, reason, wakes, held_by,
-    payload, status, result, created_at, updated_at, locked_until
-FROM session_inbox
-WHERE id = ?
-LIMIT 1
-`
-
-func (q *Queries) ChannelGetDeliveryByID(ctx context.Context, id int64) (SessionInbox, error) {
-	row := q.db.QueryRowContext(ctx, channelGetDeliveryByID, id)
-	var i SessionInbox
-	err := row.Scan(
-		&i.ID,
-		&i.RecipientKind,
-		&i.RecipientID,
-		&i.IdempotencyKey,
-		&i.Source,
-		&i.ChannelID,
-		&i.SourceMessageID,
-		&i.Reason,
-		&i.Wakes,
-		&i.HeldBy,
-		&i.Payload,
-		&i.Status,
-		&i.Result,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.LockedUntil,
 	)
 	return i, err
 }
@@ -731,20 +642,6 @@ func (q *Queries) ChannelGetMessageBySendKey(ctx context.Context, arg ChannelGet
 	return i, err
 }
 
-const channelGetMessageNumberByID = `-- name: ChannelGetMessageNumberByID :one
-SELECT number
-FROM channel_message
-WHERE id = ?
-LIMIT 1
-`
-
-func (q *Queries) ChannelGetMessageNumberByID(ctx context.Context, id string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, channelGetMessageNumberByID, id)
-	var number int64
-	err := row.Scan(&number)
-	return number, err
-}
-
 const channelGetNotificationReceipt = `-- name: ChannelGetNotificationReceipt :one
 SELECT
     cp.read_at AS updated_at,
@@ -802,52 +699,6 @@ func (q *Queries) ChannelGetReadCursor(ctx context.Context, arg ChannelGetReadCu
 	return read_number, err
 }
 
-const channelInsertDelivery = `-- name: ChannelInsertDelivery :one
-
-INSERT INTO session_inbox (
-    recipient_kind, recipient_id, idempotency_key, source, channel_id,
-    source_message_id, reason, wakes, held_by, payload, status,
-    result, created_at, updated_at, locked_until
-) VALUES (
-    ?, ?, ?, 'channel', ?,
-    ?, ?, ?, ?, '', 'pending',
-    NULL, ?, ?, NULL
-)
-RETURNING id
-`
-
-type ChannelInsertDeliveryParams struct {
-	RecipientKind   string
-	RecipientID     string
-	IdempotencyKey  string
-	ChannelID       sql.NullString
-	SourceMessageID sql.NullString
-	Reason          sql.NullString
-	Wakes           bool
-	HeldBy          sql.NullString
-	CreatedAt       int64
-	UpdatedAt       int64
-}
-
-// Channel deliveries (unified in session_inbox)
-func (q *Queries) ChannelInsertDelivery(ctx context.Context, arg ChannelInsertDeliveryParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, channelInsertDelivery,
-		arg.RecipientKind,
-		arg.RecipientID,
-		arg.IdempotencyKey,
-		arg.ChannelID,
-		arg.SourceMessageID,
-		arg.Reason,
-		arg.Wakes,
-		arg.HeldBy,
-		arg.CreatedAt,
-		arg.UpdatedAt,
-	)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
-}
-
 const channelInsertMention = `-- name: ChannelInsertMention :exec
 INSERT INTO channel_mention (message_id, target_id)
 VALUES (?, ?)
@@ -865,6 +716,7 @@ func (q *Queries) ChannelInsertMention(ctx context.Context, arg ChannelInsertMen
 }
 
 const channelInsertMessage = `-- name: ChannelInsertMessage :one
+
 INSERT INTO channel_message (
     id, channel_id, number, sender_id, sender_kind, sender_name, sender_agent,
     kind, body, meta, system_code, send_key, created_at, revision, reply_number,
@@ -912,6 +764,7 @@ type ChannelInsertMessageParams struct {
 	HasLink     bool
 }
 
+// Messages, search, receipts
 func (q *Queries) ChannelInsertMessage(ctx context.Context, arg ChannelInsertMessageParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, channelInsertMessage,
 		arg.ID,
@@ -1375,72 +1228,6 @@ func (q *Queries) ChannelListMessagesBefore(ctx context.Context, arg ChannelList
 	return items, nil
 }
 
-const channelListMessagesByChannelNumbers = `-- name: ChannelListMessagesByChannelNumbers :many
-SELECT
-    id, channel_id, number, sender_id, sender_kind, sender_name, sender_agent,
-    kind, body, meta, system_code, send_key, created_at, revision, reply_number,
-    edited_at, deleted_at, pinned_at, reactions, has_file, has_image, has_link
-FROM channel_message
-WHERE channel_id IN (/*SLICE:channel_ids*/?)
-  AND (channel_id || ':' || CAST(number AS TEXT)) IN (/*SLICE:pair_keys*/?)
-`
-
-func (q *Queries) ChannelListMessagesByChannelNumbers(ctx context.Context, channelIds []string) ([]ChannelMessage, error) {
-	query := channelListMessagesByChannelNumbers
-	var queryParams []interface{}
-	if len(channelIds) > 0 {
-		for _, v := range channelIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:channel_ids*/?", strings.Repeat(",?", len(channelIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:channel_ids*/?", "NULL", 1)
-	}
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ChannelMessage{}
-	for rows.Next() {
-		var i ChannelMessage
-		if err := rows.Scan(
-			&i.ID,
-			&i.ChannelID,
-			&i.Number,
-			&i.SenderID,
-			&i.SenderKind,
-			&i.SenderName,
-			&i.SenderAgent,
-			&i.Kind,
-			&i.Body,
-			&i.Meta,
-			&i.SystemCode,
-			&i.SendKey,
-			&i.CreatedAt,
-			&i.Revision,
-			&i.ReplyNumber,
-			&i.EditedAt,
-			&i.DeletedAt,
-			&i.PinnedAt,
-			&i.Reactions,
-			&i.HasFile,
-			&i.HasImage,
-			&i.HasLink,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const channelListMessagesChangedAfter = `-- name: ChannelListMessagesChangedAfter :many
 SELECT
     id, channel_id, number, sender_id, sender_kind, sender_name, sender_agent,
@@ -1533,116 +1320,6 @@ func (q *Queries) ChannelListParticipants(ctx context.Context) ([]ChannelPartici
 			&i.ReadAt,
 			&i.JoinedAt,
 			&i.LeftAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const channelListPendingDeliveriesAll = `-- name: ChannelListPendingDeliveriesAll :many
-SELECT
-    id, recipient_kind, recipient_id, idempotency_key, source,
-    channel_id, source_message_id, reason, wakes, held_by,
-    payload, status, result, created_at, updated_at, locked_until
-FROM session_inbox
-WHERE source = 'channel' AND status = 'pending'
-ORDER BY id ASC
-`
-
-func (q *Queries) ChannelListPendingDeliveriesAll(ctx context.Context) ([]SessionInbox, error) {
-	rows, err := q.db.QueryContext(ctx, channelListPendingDeliveriesAll)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []SessionInbox{}
-	for rows.Next() {
-		var i SessionInbox
-		if err := rows.Scan(
-			&i.ID,
-			&i.RecipientKind,
-			&i.RecipientID,
-			&i.IdempotencyKey,
-			&i.Source,
-			&i.ChannelID,
-			&i.SourceMessageID,
-			&i.Reason,
-			&i.Wakes,
-			&i.HeldBy,
-			&i.Payload,
-			&i.Status,
-			&i.Result,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.LockedUntil,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const channelListPendingDeliveriesForRecipient = `-- name: ChannelListPendingDeliveriesForRecipient :many
-SELECT
-    id, recipient_kind, recipient_id, idempotency_key, source,
-    channel_id, source_message_id, reason, wakes, held_by,
-    payload, status, result, created_at, updated_at, locked_until
-FROM session_inbox
-WHERE source = 'channel'
-  AND recipient_kind = ?
-  AND recipient_id = ?
-  AND status = 'pending'
-  AND id <= ?
-ORDER BY id ASC
-`
-
-type ChannelListPendingDeliveriesForRecipientParams struct {
-	RecipientKind string
-	RecipientID   string
-	ID            int64
-}
-
-func (q *Queries) ChannelListPendingDeliveriesForRecipient(ctx context.Context, arg ChannelListPendingDeliveriesForRecipientParams) ([]SessionInbox, error) {
-	rows, err := q.db.QueryContext(ctx, channelListPendingDeliveriesForRecipient, arg.RecipientKind, arg.RecipientID, arg.ID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []SessionInbox{}
-	for rows.Next() {
-		var i SessionInbox
-		if err := rows.Scan(
-			&i.ID,
-			&i.RecipientKind,
-			&i.RecipientID,
-			&i.IdempotencyKey,
-			&i.Source,
-			&i.ChannelID,
-			&i.SourceMessageID,
-			&i.Reason,
-			&i.Wakes,
-			&i.HeldBy,
-			&i.Payload,
-			&i.Status,
-			&i.Result,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.LockedUntil,
 		); err != nil {
 			return nil, err
 		}
@@ -1775,59 +1452,6 @@ func (q *Queries) ChannelListRecent(ctx context.Context, limit int64) ([]Channel
 			&i.Notify,
 			&i.Orchestrator,
 			&i.ResidentSessionID,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const channelListRecentAgentWakesSinceUser = `-- name: ChannelListRecentAgentWakesSinceUser :many
-SELECT d.channel_id, d.recipient_kind, d.recipient_id, d.created_at
-FROM session_inbox d
-INNER JOIN channel_message m ON m.id = d.source_message_id
-WHERE d.source = 'channel'
-  AND d.channel_id IS NOT NULL
-  AND d.wakes = TRUE
-  AND d.held_by IS NULL
-  AND m.sender_kind = 'agent'
-  AND d.recipient_kind IN ('agent', 'session')
-  AND m.number > COALESCE((
-      SELECT MAX(u.number) FROM channel_message u
-      WHERE u.channel_id = d.channel_id AND u.sender_kind = 'user'
-  ), 0)
-ORDER BY d.id DESC
-LIMIT ?
-`
-
-type ChannelListRecentAgentWakesSinceUserRow struct {
-	ChannelID     sql.NullString
-	RecipientKind string
-	RecipientID   string
-	CreatedAt     int64
-}
-
-func (q *Queries) ChannelListRecentAgentWakesSinceUser(ctx context.Context, limit int64) ([]ChannelListRecentAgentWakesSinceUserRow, error) {
-	rows, err := q.db.QueryContext(ctx, channelListRecentAgentWakesSinceUser, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ChannelListRecentAgentWakesSinceUserRow{}
-	for rows.Next() {
-		var i ChannelListRecentAgentWakesSinceUserRow
-		if err := rows.Scan(
-			&i.ChannelID,
-			&i.RecipientKind,
-			&i.RecipientID,
-			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -2261,22 +1885,6 @@ func (q *Queries) ChannelListUserUnreadBatch(ctx context.Context, arg ChannelLis
 		return nil, err
 	}
 	return items, nil
-}
-
-const channelLockForMessageInsert = `-- name: ChannelLockForMessageInsert :one
-
-SELECT id
-FROM channel
-WHERE id = ?
-LIMIT 1
-`
-
-// Messages, search, receipts
-func (q *Queries) ChannelLockForMessageInsert(ctx context.Context, id string) (string, error) {
-	row := q.db.QueryRowContext(ctx, channelLockForMessageInsert, id)
-	var id_2 string
-	err := row.Scan(&id_2)
-	return id_2, err
 }
 
 const channelMakeDefault = `-- name: ChannelMakeDefault :exec
@@ -2849,26 +2457,6 @@ func (q *Queries) ChannelSetResidentSession(ctx context.Context, arg ChannelSetR
 	return err
 }
 
-const channelSettlePendingDelivery = `-- name: ChannelSettlePendingDelivery :execrows
-UPDATE session_inbox
-SET status = ?, updated_at = ?, locked_until = NULL
-WHERE id = ? AND status = 'pending'
-`
-
-type ChannelSettlePendingDeliveryParams struct {
-	Status    string
-	UpdatedAt int64
-	ID        int64
-}
-
-func (q *Queries) ChannelSettlePendingDelivery(ctx context.Context, arg ChannelSettlePendingDeliveryParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, channelSettlePendingDelivery, arg.Status, arg.UpdatedAt, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const channelSoftDeleteMessage = `-- name: ChannelSoftDeleteMessage :exec
 UPDATE channel_message
 SET
@@ -3045,41 +2633,5 @@ func (q *Queries) ChannelUpsertRoomParticipant(ctx context.Context, arg ChannelU
 		arg.JoinedAt,
 		arg.LeftAt,
 	)
-	return err
-}
-
-const channelWithdrawDeliveriesForMessage = `-- name: ChannelWithdrawDeliveriesForMessage :exec
-UPDATE session_inbox
-SET status = 'withdrawn', updated_at = ?, locked_until = NULL
-WHERE source_message_id = ? AND status = 'pending'
-`
-
-type ChannelWithdrawDeliveriesForMessageParams struct {
-	UpdatedAt       int64
-	SourceMessageID sql.NullString
-}
-
-func (q *Queries) ChannelWithdrawDeliveriesForMessage(ctx context.Context, arg ChannelWithdrawDeliveriesForMessageParams) error {
-	_, err := q.db.ExecContext(ctx, channelWithdrawDeliveriesForMessage, arg.UpdatedAt, arg.SourceMessageID)
-	return err
-}
-
-const channelWithdrawDeliveriesForRecipient = `-- name: ChannelWithdrawDeliveriesForRecipient :exec
-UPDATE session_inbox
-SET status = 'withdrawn', updated_at = ?, locked_until = NULL
-WHERE source = 'channel'
-  AND recipient_kind = ?
-  AND recipient_id = ?
-  AND status = 'pending'
-`
-
-type ChannelWithdrawDeliveriesForRecipientParams struct {
-	UpdatedAt     int64
-	RecipientKind string
-	RecipientID   string
-}
-
-func (q *Queries) ChannelWithdrawDeliveriesForRecipient(ctx context.Context, arg ChannelWithdrawDeliveriesForRecipientParams) error {
-	_, err := q.db.ExecContext(ctx, channelWithdrawDeliveriesForRecipient, arg.UpdatedAt, arg.RecipientKind, arg.RecipientID)
 	return err
 }

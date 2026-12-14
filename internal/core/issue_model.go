@@ -592,29 +592,3 @@ func RankedTags(issues []protocol.Issue) []string {
 	}
 	return out
 }
-
-const IssueListDefaultLimit uint32 = 10
-
-func IssueListIssues(all []protocol.Issue, repo *string, status *protocol.IssueStatus, tag *string, limit *uint32) []protocol.Issue {
-	present := func(v *string) *string {
-		if v == nil {
-			return nil
-		}
-		t := strings.TrimSpace(*v)
-		if t == "" {
-			return nil
-		}
-		return &t
-	}
-	lim := int64(IssueListDefaultLimit)
-	if limit != nil && *limit > 0 {
-		lim = int64(*limit)
-	}
-	filter := protocol.IssueFilter{
-		Status: status,
-		Repo:   present(repo),
-		Tag:    present(tag),
-		Limit:  &lim,
-	}
-	return PickIssues(all, filter, 0)
-}

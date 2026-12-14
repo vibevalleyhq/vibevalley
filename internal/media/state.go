@@ -407,33 +407,33 @@ type RecordUsage struct {
 
 // Record is the persisted internal state of any media job.
 type Record struct {
-	Ask           Ask                                    `json:"ask"`
-	Source        protocol.MediaSource                   `json:"source"`
-	Model         string                                 `json:"model"`
-	Connection    string                                 `json:"connection"`
-	Revision      int64                                  `json:"revision"`
-	Fingerprint   string                                 `json:"fingerprint"`
-	Phase         Phase                                  `json:"phase"`
-	Problem       string                                 `json:"problem"`
-	RemoteTask    *string                                `json:"remoteTask,omitempty"`
-	URL           *string                                `json:"url,omitempty"`
-	Usage         *RecordUsage                           `json:"usage,omitempty"`
-	Metadata      *protocol.MediaAudioMetadata           `json:"metadata,omitempty"`
-	ResultFormat  *protocol.MediaAudioFormat             `json:"resultFormat,omitempty"`
-	ContentType   *string                                `json:"contentType,omitempty"`
-	Attachment    *protocol.Attachment                   `json:"attachment,omitempty"`
-	ResultInput   *protocol.MediaInputReference          `json:"resultInput,omitempty"`
-	Released      bool                                   `json:"released"`
-	Input         *protocol.MediaInputReference          `json:"input,omitempty"`
-	Inputs        []protocol.MediaInputReference         `json:"inputs,omitempty"`
-	PreviewInput  *string                                `json:"previewInput,omitempty"`
-	Made          *protocol.MediaAudioResult             `json:"made,omitempty"`
-	Understood    *protocol.MediaUnderstandingResult     `json:"understood,omitempty"`
+	Ask           Ask                                       `json:"ask"`
+	Source        protocol.MediaSource                      `json:"source"`
+	Model         string                                    `json:"model"`
+	Connection    string                                    `json:"connection"`
+	Revision      int64                                     `json:"revision"`
+	Fingerprint   string                                    `json:"fingerprint"`
+	Phase         Phase                                     `json:"phase"`
+	Problem       string                                    `json:"problem"`
+	RemoteTask    *string                                   `json:"remoteTask,omitempty"`
+	URL           *string                                   `json:"url,omitempty"`
+	Usage         *RecordUsage                              `json:"usage,omitempty"`
+	Metadata      *protocol.MediaAudioMetadata              `json:"metadata,omitempty"`
+	ResultFormat  *protocol.MediaAudioFormat                `json:"resultFormat,omitempty"`
+	ContentType   *string                                   `json:"contentType,omitempty"`
+	Attachment    *protocol.Attachment                      `json:"attachment,omitempty"`
+	ResultInput   *protocol.MediaInputReference             `json:"resultInput,omitempty"`
+	Released      bool                                      `json:"released"`
+	Input         *protocol.MediaInputReference             `json:"input,omitempty"`
+	Inputs        []protocol.MediaInputReference            `json:"inputs,omitempty"`
+	PreviewInput  *string                                   `json:"previewInput,omitempty"`
+	Made          *protocol.MediaAudioResult                `json:"made,omitempty"`
+	Understood    *protocol.MediaUnderstandingResult        `json:"understood,omitempty"`
 	Authorization *protocol.MediaUnderstandingAuthorization `json:"authorization,omitempty"`
-	Remote        []RemoteFile                           `json:"remote,omitempty"`
-	Cleanup       *protocol.MediaCleanup                 `json:"cleanup,omitempty"`
-	CreatedAt     int64                                  `json:"createdAt"`
-	UpdatedAt     int64                                  `json:"updatedAt"`
+	Remote        []RemoteFile                              `json:"remote,omitempty"`
+	Cleanup       *protocol.MediaCleanup                    `json:"cleanup,omitempty"`
+	CreatedAt     int64                                     `json:"createdAt"`
+	UpdatedAt     int64                                     `json:"updatedAt"`
 }
 
 func newRecord(ask Ask, source protocol.MediaSource, connection string, revision int64, model, fingerprint string, at int64) Record {

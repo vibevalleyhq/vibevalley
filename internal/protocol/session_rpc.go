@@ -51,12 +51,7 @@ const (
 )
 
 func ParseTrajectoryWaterfallLane(s string) (TrajectoryWaterfallLane, bool) {
-	switch TrajectoryWaterfallLane(s) {
-	case TrajectoryWaterfallLaneAsked, TrajectoryWaterfallLaneModel, TrajectoryWaterfallLaneTool:
-		return TrajectoryWaterfallLane(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, TrajectoryWaterfallLaneAsked, TrajectoryWaterfallLaneModel, TrajectoryWaterfallLaneTool)
 }
 
 func (l *TrajectoryWaterfallLane) UnmarshalJSON(data []byte) error {
@@ -376,75 +371,45 @@ type SessionWatchEvent struct {
 	Missing *SessionWatchEventMissing `json:"-"`
 }
 
+func (s SessionWatchEventState) MarshalJSON() ([]byte, error) {
+	type alias SessionWatchEventState
+	s.PendingPermissions = NonNilSlice(s.PendingPermissions)
+	s.PendingInteractions = NonNilSlice(s.PendingInteractions)
+	s.Commands = NonNilSlice(s.Commands)
+	return json.Marshal(alias(s))
+}
+
 func (e SessionWatchEvent) MarshalJSON() ([]byte, error) {
 	switch e.Kind {
 	case SessionWatchEventKindState:
-		if e.State == nil {
-			return nil, fmt.Errorf("SessionWatchEvent(state): nil")
-		}
-		cp := *e.State
-		cp.PendingPermissions = NonNilSlice(cp.PendingPermissions)
-		cp.PendingInteractions = NonNilSlice(cp.PendingInteractions)
-		cp.Commands = NonNilSlice(cp.Commands)
-		return json.Marshal(struct {
-			Kind SessionWatchEventKind `json:"kind"`
-			SessionWatchEventState
-		}{e.Kind, cp})
+		return MarshalTagged("SessionWatchEvent", "kind", e.Kind, e.State)
 	case SessionWatchEventKindHistory:
-		return json.Marshal(struct {
-			Kind SessionWatchEventKind `json:"kind"`
-			*SessionWatchEventHistory
-		}{e.Kind, e.History})
+		return MarshalTaggedOpt("kind", e.Kind, e.History)
 	case SessionWatchEventKindEvent:
-		return json.Marshal(struct {
-			Kind SessionWatchEventKind `json:"kind"`
-			*SessionWatchEventEvent
-		}{e.Kind, e.Event})
+		return MarshalTaggedOpt("kind", e.Kind, e.Event)
 	case SessionWatchEventKindMissing:
-		return json.Marshal(struct {
-			Kind SessionWatchEventKind `json:"kind"`
-			*SessionWatchEventMissing
-		}{e.Kind, e.Missing})
+		return MarshalTaggedOpt("kind", e.Kind, e.Missing)
 	default:
 		return nil, fmt.Errorf("SessionWatchEvent: invalid kind %q", e.Kind)
 	}
 }
 
 func (e *SessionWatchEvent) UnmarshalJSON(data []byte) error {
-	var tag struct {
-		Kind SessionWatchEventKind `json:"kind"`
-	}
-	if err := json.Unmarshal(data, &tag); err != nil {
+	kind, err := UnmarshalKindTag[SessionWatchEventKind](data)
+	if err != nil {
 		return err
 	}
-	*e = SessionWatchEvent{Kind: tag.Kind}
-	switch tag.Kind {
+	*e = SessionWatchEvent{Kind: kind}
+	switch kind {
 	case SessionWatchEventKindState:
-		var v SessionWatchEventState
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		e.State = &v
+		return UnmarshalTagged(data, &e.State)
 	case SessionWatchEventKindHistory:
-		var v SessionWatchEventHistory
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		e.History = &v
+		return UnmarshalTagged(data, &e.History)
 	case SessionWatchEventKindEvent:
-		var v SessionWatchEventEvent
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		e.Event = &v
+		return UnmarshalTagged(data, &e.Event)
 	case SessionWatchEventKindMissing:
-		var v SessionWatchEventMissing
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		e.Missing = &v
+		return UnmarshalTagged(data, &e.Missing)
 	default:
-		return fmt.Errorf("SessionWatchEvent: invalid kind %q", tag.Kind)
+		return fmt.Errorf("SessionWatchEvent: invalid kind %q", kind)
 	}
-	return nil
 }

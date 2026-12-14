@@ -148,7 +148,7 @@ func TestPiRuntimeEndToEndRPCAndExtensionUI(t *testing.T) {
 	}
 
 	// 3. Open + streaming turn + tool_execution + FileChanged + Usage + extension UI title/notify.
-	sess, err := rt.Open(ctx, SessionOptions{Cwd: dir})
+	sess, err := rt.Open(ctx, core.SessionOptions{Cwd: dir})
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -159,7 +159,7 @@ func TestPiRuntimeEndToEndRPCAndExtensionUI(t *testing.T) {
 	}
 	events := sess.EventsWithHistory()
 
-	if err := sess.Prompt(ctx, []ContentBlock{TextBlock("ping")}); err != nil {
+	if err := sess.Prompt(ctx, []core.ContentBlock{core.TextBlock("ping")}); err != nil {
 		t.Fatalf("Prompt: %v", err)
 	}
 
@@ -169,19 +169,19 @@ func TestPiRuntimeEndToEndRPCAndExtensionUI(t *testing.T) {
 		select {
 		case ev := <-events:
 			switch ev.Kind.Type {
-			case EventThinkingDelta:
+			case core.EventThinkingDelta:
 				gotThinking = gotThinking || strings.Contains(ev.Kind.Text, "Checking")
-			case EventTextDelta:
+			case core.EventTextDelta:
 				gotText = gotText || strings.Contains(ev.Kind.Text, "Hello from Pi: ping")
-			case EventToolCallStarted:
+			case core.EventToolCallStarted:
 				gotToolStart = gotToolStart || ev.Kind.Name == "write"
-			case EventToolCallFinished:
+			case core.EventToolCallFinished:
 				gotToolEnd = gotToolEnd || (ev.Kind.OK && strings.Contains(ev.Kind.Output, "wrote hello.txt"))
-			case EventFileChanged:
+			case core.EventFileChanged:
 				gotFileChanged = gotFileChanged || ev.Kind.Path == "hello.txt"
-			case EventHookNotice:
+			case core.EventHookNotice:
 				gotNotice = gotNotice || strings.Contains(ev.Kind.Message, "Pi hook ready")
-			case EventTurnFinished:
+			case core.EventTurnFinished:
 				gotFinish = true
 			}
 		case <-deadline:
@@ -204,7 +204,7 @@ func TestPiRuntimeEndToEndRPCAndExtensionUI(t *testing.T) {
 	}
 
 	// 5. extension_ui_request: confirm -> RespondInteraction -> completes turn.
-	if err := sess.Prompt(ctx, []ContentBlock{TextBlock("please confirm")}); err != nil {
+	if err := sess.Prompt(ctx, []core.ContentBlock{core.TextBlock("please confirm")}); err != nil {
 		t.Fatalf("Prompt confirm: %v", err)
 	}
 	var confirmOut string
@@ -214,16 +214,16 @@ func TestPiRuntimeEndToEndRPCAndExtensionUI(t *testing.T) {
 		select {
 		case ev := <-events:
 			switch ev.Kind.Type {
-			case EventInteractionRequested:
+			case core.EventInteractionRequested:
 				if ev.Kind.RequestID != "ui-confirm-1" {
 					t.Fatalf("unexpected confirm request id: %q", ev.Kind.RequestID)
 				}
-				if err := sess.RespondInteraction(ctx, ev.Kind.RequestID, InteractionDecision{Kind: InteractionSelect, OptionID: "confirm"}); err != nil {
+				if err := sess.RespondInteraction(ctx, ev.Kind.RequestID, core.InteractionDecision{Kind: core.InteractionSelect, OptionID: "confirm"}); err != nil {
 					t.Fatalf("RespondInteraction confirm: %v", err)
 				}
-			case EventTextDelta:
+			case core.EventTextDelta:
 				confirmOut += ev.Kind.Text
-			case EventTurnFinished:
+			case core.EventTurnFinished:
 				gotFinish = true
 			}
 		case <-deadline:
@@ -235,7 +235,7 @@ func TestPiRuntimeEndToEndRPCAndExtensionUI(t *testing.T) {
 	}
 
 	// 6. extension_ui_request: select -> RespondInteraction -> completes turn.
-	if err := sess.Prompt(ctx, []ContentBlock{TextBlock("please select")}); err != nil {
+	if err := sess.Prompt(ctx, []core.ContentBlock{core.TextBlock("please select")}); err != nil {
 		t.Fatalf("Prompt select: %v", err)
 	}
 	var selectOut string
@@ -245,16 +245,16 @@ func TestPiRuntimeEndToEndRPCAndExtensionUI(t *testing.T) {
 		select {
 		case ev := <-events:
 			switch ev.Kind.Type {
-			case EventInteractionRequested:
+			case core.EventInteractionRequested:
 				if len(ev.Kind.Options) != 2 || ev.Kind.Options[1].Label != "prod" {
 					t.Fatalf("unexpected select options: %+v", ev.Kind.Options)
 				}
-				if err := sess.RespondInteraction(ctx, ev.Kind.RequestID, InteractionDecision{Kind: InteractionSelect, OptionID: ev.Kind.Options[1].ID}); err != nil {
+				if err := sess.RespondInteraction(ctx, ev.Kind.RequestID, core.InteractionDecision{Kind: core.InteractionSelect, OptionID: ev.Kind.Options[1].ID}); err != nil {
 					t.Fatalf("RespondInteraction select: %v", err)
 				}
-			case EventTextDelta:
+			case core.EventTextDelta:
 				selectOut += ev.Kind.Text
-			case EventTurnFinished:
+			case core.EventTurnFinished:
 				gotFinish = true
 			}
 		case <-deadline:

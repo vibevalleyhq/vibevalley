@@ -186,17 +186,6 @@ func (q *Queries) IssueDeleteCommentsForIssue(ctx context.Context, issueID strin
 	return result.RowsAffected()
 }
 
-const issueExists = `-- name: IssueExists :one
-SELECT 1 FROM issue WHERE id = ? LIMIT 1
-`
-
-func (q *Queries) IssueExists(ctx context.Context, id string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, issueExists, id)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
 const issueFindByAcceptanceNoteID = `-- name: IssueFindByAcceptanceNoteID :one
 SELECT
     i.id, i.number, i.title, i.repo, i.machine_id, i.priority, i.status, i.rank, i.deliver, i.parent,

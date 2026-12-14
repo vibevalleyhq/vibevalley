@@ -287,7 +287,7 @@ func (s *CompareMarkdownSegment) UnmarshalJSON(data []byte) error {
 
 // Deep clone helpers so Core.Apply transitions and overlays never alias mutable slices/maps.
 
-func cloneStringPtr(p *string) *string {
+func clonePtr[T any](p *T) *T {
 	if p == nil {
 		return nil
 	}
@@ -295,41 +295,16 @@ func cloneStringPtr(p *string) *string {
 	return &v
 }
 
-func cloneInt64Ptr(p *int64) *int64 {
-	if p == nil {
-		return nil
+func ptrEqual[T comparable](a, b *T) bool {
+	if a == nil || b == nil {
+		return a == b
 	}
-	v := *p
-	return &v
-}
-
-func cloneAgentRolePtr(p *protocol.AgentRole) *protocol.AgentRole {
-	if p == nil {
-		return nil
-	}
-	v := *p
-	return &v
-}
-
-func cloneSessionModePtr(p *protocol.SessionMode) *protocol.SessionMode {
-	if p == nil {
-		return nil
-	}
-	v := *p
-	return &v
-}
-
-func cloneSessionSubject(s *protocol.SessionSubject) *protocol.SessionSubject {
-	if s == nil {
-		return nil
-	}
-	cp := *s
-	return &cp
+	return *a == *b
 }
 
 func cloneExecutionPolicy(p protocol.ExecutionPolicy) protocol.ExecutionPolicy {
 	cp := p
-	cp.Repo = cloneStringPtr(p.Repo)
+	cp.Repo = clonePtr(p.Repo)
 	return cp
 }
 
@@ -337,7 +312,7 @@ func clonePhase(p protocol.Phase) protocol.Phase {
 	cp := protocol.Phase{Tag: p.Tag}
 	if p.Working != nil {
 		w := *p.Working
-		w.QuietSince = cloneInt64Ptr(p.Working.QuietSince)
+		w.QuietSince = clonePtr(p.Working.QuietSince)
 		if p.Working.Retry != nil {
 			r := *p.Working.Retry
 			w.Retry = &r
@@ -399,7 +374,7 @@ func cloneSessionSubagents(s *protocol.SessionSubagents) *protocol.SessionSubage
 		return nil
 	}
 	cp := *s
-	cp.DisconnectedAt = cloneInt64Ptr(s.DisconnectedAt)
+	cp.DisconnectedAt = clonePtr(s.DisconnectedAt)
 	if s.Threads != nil {
 		cp.Threads = make([]protocol.SubagentThread, len(s.Threads))
 		for i, th := range s.Threads {
@@ -426,11 +401,11 @@ func cloneSessionSubagents(s *protocol.SessionSubagents) *protocol.SessionSubage
 
 func cloneSession(s protocol.Session) protocol.Session {
 	cp := s
-	cp.Role = cloneAgentRolePtr(s.Role)
-	cp.Subject = cloneSessionSubject(s.Subject)
-	cp.Mode = cloneSessionModePtr(s.Mode)
-	cp.Profile = cloneStringPtr(s.Profile)
-	cp.Cwd = cloneStringPtr(s.Cwd)
+	cp.Role = clonePtr(s.Role)
+	cp.Subject = clonePtr(s.Subject)
+	cp.Mode = clonePtr(s.Mode)
+	cp.Profile = clonePtr(s.Profile)
+	cp.Cwd = clonePtr(s.Cwd)
 	cp.Policy = cloneExecutionPolicy(s.Policy)
 	if s.Bindings != nil {
 		cp.Bindings = append([]protocol.ContextRef{}, s.Bindings...)
@@ -453,22 +428,22 @@ func cloneSession(s protocol.Session) protocol.Session {
 		tel := *s.Telemetry
 		cp.Telemetry = &tel
 	}
-	cp.Machine = cloneStringPtr(s.Machine)
+	cp.Machine = clonePtr(s.Machine)
 	return cp
 }
 
 func cloneIssue(iss protocol.Issue) protocol.Issue {
 	cp := iss
-	cp.Parent = cloneStringPtr(iss.Parent)
-	cp.Repo = cloneStringPtr(iss.Repo)
-	cp.MachineId = cloneStringPtr(iss.MachineId)
-	cp.AssignedAgent = cloneStringPtr(iss.AssignedAgent)
-	cp.Rank = cloneInt64Ptr(iss.Rank)
-	cp.QueuedAt = cloneInt64Ptr(iss.QueuedAt)
-	cp.ClosedAt = cloneInt64Ptr(iss.ClosedAt)
-	cp.Cron = cloneStringPtr(iss.Cron)
-	cp.ReviewedAt = cloneInt64Ptr(iss.ReviewedAt)
-	cp.AcceptanceNoteId = cloneStringPtr(iss.AcceptanceNoteId)
+	cp.Parent = clonePtr(iss.Parent)
+	cp.Repo = clonePtr(iss.Repo)
+	cp.MachineId = clonePtr(iss.MachineId)
+	cp.AssignedAgent = clonePtr(iss.AssignedAgent)
+	cp.Rank = clonePtr(iss.Rank)
+	cp.QueuedAt = clonePtr(iss.QueuedAt)
+	cp.ClosedAt = clonePtr(iss.ClosedAt)
+	cp.Cron = clonePtr(iss.Cron)
+	cp.ReviewedAt = clonePtr(iss.ReviewedAt)
+	cp.AcceptanceNoteId = clonePtr(iss.AcceptanceNoteId)
 	if iss.Sessions != nil {
 		cp.Sessions = append([]protocol.SessionId{}, iss.Sessions...)
 	}
@@ -476,7 +451,7 @@ func cloneIssue(iss protocol.Issue) protocol.Issue {
 		cp.Assignments = make([]protocol.Assignment, len(iss.Assignments))
 		for i, a := range iss.Assignments {
 			ac := a
-			ac.EndedAt = cloneInt64Ptr(a.EndedAt)
+			ac.EndedAt = clonePtr(a.EndedAt)
 			if a.Executions != nil {
 				ac.Executions = append([]protocol.Execution{}, a.Executions...)
 			}
@@ -559,9 +534,9 @@ func cloneCronWhen(w protocol.CronWhen) protocol.CronWhen {
 
 func cloneCron(c protocol.Cron) protocol.Cron {
 	cp := c
-	cp.Agent = cloneStringPtr(c.Agent)
-	cp.Repo = cloneStringPtr(c.Repo)
-	cp.LastRun = cloneInt64Ptr(c.LastRun)
+	cp.Agent = clonePtr(c.Agent)
+	cp.Repo = clonePtr(c.Repo)
+	cp.LastRun = clonePtr(c.LastRun)
 	cp.When = cloneCronWhen(c.When)
 	return cp
 }

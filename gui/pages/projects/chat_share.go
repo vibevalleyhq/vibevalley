@@ -31,22 +31,7 @@ type ShareCardRequest struct {
 }
 
 // extractSelectedText reads the currently highlighted text inside a Selectable container.
-func extractSelectedText(el myui.Element) string {
-	parts := el.SelectedTexts()
-	if len(parts) == 0 {
-		return ""
-	}
-	var out []string
-	for _, part := range parts {
-		rs := []rune(part.Text)
-		start := max(0, min(part.Start, len(rs)))
-		end := max(start, min(part.End, len(rs)))
-		if end > start {
-			out = append(out, string(rs[start:end]))
-		}
-	}
-	return strings.TrimSpace(strings.Join(out, "\n"))
-}
+func extractSelectedText(el myui.Element) string { return shell.ExtractSelectedText(el) }
 
 func shareMenuLabel(s *shell.Shell) string {
 	if s != nil && s.Locale == protocol.LocaleEn {

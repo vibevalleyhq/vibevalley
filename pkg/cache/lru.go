@@ -30,18 +30,62 @@ func HashStr(s string) uint64 {
 }
 
 type lruNode[K comparable, V any] struct {
-	key   K
-	value V
-	prev  *lruNode[K, V]
-	next  *lruNode[K, V]
+	key         K
+	value       V
+	weightBytes int
+	prev        *lruNode[K, V]
+	next        *lruNode[K, V]
+}
+
+type lruList[K comparable, V any] struct {
+	head *lruNode[K, V]
+	tail *lruNode[K, V]
+}
+
+func (l *lruList[K, V]) reset() {
+	l.head = nil
+	l.tail = nil
+}
+
+func (l *lruList[K, V]) unlink(node *lruNode[K, V]) {
+	if node.prev != nil {
+		node.prev.next = node.next
+	} else {
+		l.head = node.next
+	}
+	if node.next != nil {
+		node.next.prev = node.prev
+	} else {
+		l.tail = node.prev
+	}
+	node.prev = nil
+	node.next = nil
+}
+
+func (l *lruList[K, V]) pushFront(node *lruNode[K, V]) {
+	node.prev = nil
+	node.next = l.head
+	if l.head != nil {
+		l.head.prev = node
+	} else {
+		l.tail = node
+	}
+	l.head = node
+}
+
+func (l *lruList[K, V]) moveToFront(node *lruNode[K, V]) {
+	if l.head == node {
+		return
+	}
+	l.unlink(node)
+	l.pushFront(node)
 }
 
 // LRU is a bounded O(1) least-recently-used cache (not concurrency-safe; wrap in a mutex or use ShardedLRU).
 type LRU[K comparable, V any] struct {
+	lruList[K, V]
 	capacity  int
 	index     map[K]*lruNode[K, V]
-	head      *lruNode[K, V]
-	tail      *lruNode[K, V]
 	hits      uint64
 	misses    uint64
 	evictions uint64
@@ -71,8 +115,7 @@ func (c *LRU[K, V]) Cap() int { return c.capacity }
 // Clear removes all entries and resets statistics.
 func (c *LRU[K, V]) Clear() {
 	clear(c.index)
-	c.head = nil
-	c.tail = nil
+	c.reset()
 	c.hits = 0
 	c.misses = 0
 	c.evictions = 0
@@ -152,40 +195,6 @@ func (c *LRU[K, V]) Retain(predicate func(K, V) bool) {
 		}
 		node = next
 	}
-}
-
-func (c *LRU[K, V]) unlink(node *lruNode[K, V]) {
-	if node.prev != nil {
-		node.prev.next = node.next
-	} else {
-		c.head = node.next
-	}
-	if node.next != nil {
-		node.next.prev = node.prev
-	} else {
-		c.tail = node.prev
-	}
-	node.prev = nil
-	node.next = nil
-}
-
-func (c *LRU[K, V]) pushFront(node *lruNode[K, V]) {
-	node.prev = nil
-	node.next = c.head
-	if c.head != nil {
-		c.head.prev = node
-	} else {
-		c.tail = node
-	}
-	c.head = node
-}
-
-func (c *LRU[K, V]) moveToFront(node *lruNode[K, V]) {
-	if c.head == node {
-		return
-	}
-	c.unlink(node)
-	c.pushFront(node)
 }
 
 func (c *LRU[K, V]) evictLRU() {

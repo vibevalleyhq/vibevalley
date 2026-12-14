@@ -95,12 +95,7 @@ const (
 )
 
 func ParseShopItemKind(s string) (ShopItemKind, bool) {
-	switch ShopItemKind(s) {
-	case ShopItemKindDecoration, ShopItemKindTemplate:
-		return ShopItemKind(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, ShopItemKindDecoration, ShopItemKindTemplate)
 }
 
 func (k *ShopItemKind) UnmarshalJSON(data []byte) error {
@@ -146,12 +141,7 @@ const (
 )
 
 func ParseDailyTaskKind(s string) (DailyTaskKind, bool) {
-	switch DailyTaskKind(s) {
-	case DailyTaskKindTestsPassed, DailyTaskKindReviewsCompleted, DailyTaskKindCleanHarvest, DailyTaskKindMilestoneDone:
-		return DailyTaskKind(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, DailyTaskKindTestsPassed, DailyTaskKindReviewsCompleted, DailyTaskKindCleanHarvest, DailyTaskKindMilestoneDone)
 }
 
 func (k *DailyTaskKind) UnmarshalJSON(data []byte) error {
@@ -260,13 +250,7 @@ const (
 )
 
 func ParseCrop(s string) (Crop, bool) {
-	switch Crop(s) {
-	case CropEmpty, CropSeeded, CropSprout, CropLeafy, CropFlowering, CropWheat,
-		CropCarrot, CropWithered, CropWeeds, CropDry, CropHarvested, CropLocked:
-		return Crop(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, CropEmpty, CropSeeded, CropSprout, CropLeafy, CropFlowering, CropWheat, CropCarrot, CropWithered, CropWeeds, CropDry, CropHarvested, CropLocked)
 }
 
 func (c *Crop) UnmarshalJSON(data []byte) error {
@@ -284,12 +268,7 @@ const (
 )
 
 func ParseBadgeTone(s string) (BadgeTone, bool) {
-	switch BadgeTone(s) {
-	case BadgeToneRipe, BadgeToneBug, BadgeToneStuck, BadgeToneRest, BadgeToneWait:
-		return BadgeTone(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, BadgeToneRipe, BadgeToneBug, BadgeToneStuck, BadgeToneRest, BadgeToneWait)
 }
 
 func (t *BadgeTone) UnmarshalJSON(data []byte) error {
@@ -379,67 +358,36 @@ type GameEffect struct {
 func (e GameEffect) MarshalJSON() ([]byte, error) {
 	switch e.Kind {
 	case GameEffectKindReward:
-		return json.Marshal(struct {
-			Kind GameEffectKind `json:"kind"`
-			*GameEffectReward
-		}{e.Kind, e.Reward})
+		return MarshalTaggedOpt("kind", e.Kind, e.Reward)
 	case GameEffectKindPenalty:
-		return json.Marshal(struct {
-			Kind GameEffectKind `json:"kind"`
-			*GameEffectPenalty
-		}{e.Kind, e.Penalty})
+		return MarshalTaggedOpt("kind", e.Kind, e.Penalty)
 	case GameEffectKindLevelUp:
-		return json.Marshal(struct {
-			Kind GameEffectKind `json:"kind"`
-			*GameEffectLevelUp
-		}{e.Kind, e.LevelUp})
+		return MarshalTaggedOpt("kind", e.Kind, e.LevelUp)
 	case GameEffectKindAchievement:
-		return json.Marshal(struct {
-			Kind GameEffectKind `json:"kind"`
-			*GameEffectAchievement
-		}{e.Kind, e.Achievement})
+		return MarshalTaggedOpt("kind", e.Kind, e.Achievement)
 	default:
 		return nil, fmt.Errorf("GameEffect: unknown kind %q", e.Kind)
 	}
 }
 
 func (e *GameEffect) UnmarshalJSON(data []byte) error {
-	var tag struct {
-		Kind GameEffectKind `json:"kind"`
-	}
-	if err := json.Unmarshal(data, &tag); err != nil {
+	kind, err := UnmarshalKindTag[GameEffectKind](data)
+	if err != nil {
 		return err
 	}
-	*e = GameEffect{Kind: tag.Kind}
-	switch tag.Kind {
+	*e = GameEffect{Kind: kind}
+	switch kind {
 	case GameEffectKindReward:
-		var v GameEffectReward
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		e.Reward = &v
+		return UnmarshalTagged(data, &e.Reward)
 	case GameEffectKindPenalty:
-		var v GameEffectPenalty
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		e.Penalty = &v
+		return UnmarshalTagged(data, &e.Penalty)
 	case GameEffectKindLevelUp:
-		var v GameEffectLevelUp
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		e.LevelUp = &v
+		return UnmarshalTagged(data, &e.LevelUp)
 	case GameEffectKindAchievement:
-		var v GameEffectAchievement
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		e.Achievement = &v
+		return UnmarshalTagged(data, &e.Achievement)
 	default:
-		return fmt.Errorf("GameEffect: unknown kind %q", tag.Kind)
+		return fmt.Errorf("GameEffect: unknown kind %q", kind)
 	}
-	return nil
 }
 
 type FactProgressChangedStation struct {

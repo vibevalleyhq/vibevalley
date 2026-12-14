@@ -5,7 +5,7 @@ import "encoding/json"
 // Task & signal read methods
 
 func (r *Read) Task(id string) (Task, error) {
-	t, err := r.ops.Task(r.ctx, id)
+	t, err := r.getTaskOpt(id)
 	if err != nil {
 		return Task{}, err
 	}
@@ -16,27 +16,35 @@ func (r *Read) Task(id string) (Task, error) {
 }
 
 func (r *Read) TaskByDedup(owner, key string) (*Task, error) {
-	return r.ops.TaskByDedup(r.ctx, owner, key)
+	if key == "" {
+		return nil, nil
+	}
+	return queryOptRow(r.ctx, r.exec, sqlGetTaskByDedup, scanTask, owner, key)
 }
 
 func (r *Read) TasksByConversation(id string) ([]Task, error) {
-	return r.ops.TasksByConversation(r.ctx, id)
+	p, err := r.QueryTasks(specTasksByConversation(id))
+	return p.Items, err
 }
 
 func (r *Read) Children(owner string) ([]Task, error) {
-	return r.ops.Children(r.ctx, owner)
+	p, err := r.QueryTasks(specChildren(owner))
+	return p.Items, err
 }
 
 func (r *Read) TasksByStatus(status TaskStatus) ([]Task, error) {
-	return r.ops.TasksByStatus(r.ctx, status)
+	p, err := r.QueryTasks(specTasksByStatus(status))
+	return p.Items, err
 }
 
 func (r *Read) ActiveTasks() ([]Task, error) {
-	return r.ops.ActiveTasks(r.ctx)
+	p, err := r.QueryTasks(specActiveTasks())
+	return p.Items, err
 }
 
 func (r *Read) Signals(id string, includeConsumed bool) ([]Signal, error) {
-	return r.ops.Signals(r.ctx, id, includeConsumed)
+	p, err := r.QuerySignals(specSignals(id, includeConsumed))
+	return p.Items, err
 }
 
 // Task & signal write methods
@@ -80,7 +88,7 @@ func (tx *Tx) CreateTask(t Task) (Task, bool, error) {
 	if t.WaitTaskIDs == nil {
 		t.WaitTaskIDs = []string{}
 	}
-	if err := tx.write.InsertTask(tx.ctx, t); err != nil {
+	if err := tx.insertTaskSQL(t); err != nil {
 		return Task{}, false, err
 	}
 	tx.tasksChanged = true
@@ -88,7 +96,7 @@ func (tx *Tx) CreateTask(t Task) (Task, bool, error) {
 }
 
 func (tx *Tx) UpdateTask(t Task) (Task, error) {
-	updated, err := tx.write.UpdateTask(tx.ctx, t, tx.NowMS)
+	updated, err := tx.updateTaskSQL(t, tx.NowMS)
 	if err != nil {
 		return Task{}, err
 	}
@@ -104,7 +112,7 @@ func (tx *Tx) SendSignal(taskID, name, key string, payload json.RawMessage) (Sig
 		return Signal{}, false, NewError(ErrInvalid, "signal task and name required")
 	}
 	if key != "" {
-		prev, err := tx.ops.SignalByKey(tx.ctx, taskID, name, key)
+		prev, err := tx.signalByKey(taskID, name, key)
 		if err != nil {
 			return Signal{}, false, err
 		}
@@ -126,7 +134,7 @@ func (tx *Tx) SendSignal(taskID, name, key string, payload json.RawMessage) (Sig
 		ConsumedAtMS: 0,
 		CreatedAtMS:  tx.NowMS,
 	}
-	inserted, err := tx.write.InsertSignal(tx.ctx, sig)
+	inserted, err := tx.insertSignalSQL(sig)
 	if err != nil {
 		return Signal{}, false, err
 	}
@@ -135,5 +143,5 @@ func (tx *Tx) SendSignal(taskID, name, key string, payload json.RawMessage) (Sig
 }
 
 func (tx *Tx) ConsumeFirstSignal(taskID, name string) (*Signal, error) {
-	return tx.write.ConsumeFirstSignal(tx.ctx, taskID, name, tx.NowMS)
+	return tx.consumeFirstSignalSQL(taskID, name, tx.NowMS)
 }

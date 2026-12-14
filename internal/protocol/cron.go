@@ -55,82 +55,40 @@ type CronWhen struct {
 func (w CronWhen) MarshalJSON() ([]byte, error) {
 	switch w.Kind {
 	case CronWhenKindOnce:
-		return json.Marshal(struct {
-			Kind CronWhenKind `json:"kind"`
-			*CronWhenOnce
-		}{w.Kind, w.Once})
+		return MarshalTaggedOpt("kind", w.Kind, w.Once)
 	case CronWhenKindEvery:
-		return json.Marshal(struct {
-			Kind CronWhenKind `json:"kind"`
-			*CronWhenEvery
-		}{w.Kind, w.Every})
+		return MarshalTaggedOpt("kind", w.Kind, w.Every)
 	case CronWhenKindDaily:
-		return json.Marshal(struct {
-			Kind CronWhenKind `json:"kind"`
-			*CronWhenDaily
-		}{w.Kind, w.Daily})
+		return MarshalTaggedOpt("kind", w.Kind, w.Daily)
 	case CronWhenKindWeekly:
-		if w.Weekly == nil {
-			return nil, fmt.Errorf("CronWhen(weekly): nil payload")
-		}
-		return json.Marshal(struct {
-			Kind CronWhenKind `json:"kind"`
-			Days []int64      `json:"days"`
-			Time string       `json:"time"`
-		}{w.Kind, NonNilSlice(w.Weekly.Days), w.Weekly.Time})
+		return MarshalTagged("CronWhen", "kind", w.Kind, w.Weekly)
 	case CronWhenKindCron:
-		return json.Marshal(struct {
-			Kind CronWhenKind `json:"kind"`
-			*CronWhenExpr
-		}{w.Kind, w.Cron})
+		return MarshalTaggedOpt("kind", w.Kind, w.Cron)
 	default:
 		return nil, fmt.Errorf("CronWhen: unknown kind %q", w.Kind)
 	}
 }
 
 func (w *CronWhen) UnmarshalJSON(data []byte) error {
-	var tag struct {
-		Kind CronWhenKind `json:"kind"`
-	}
-	if err := json.Unmarshal(data, &tag); err != nil {
+	kind, err := UnmarshalKindTag[CronWhenKind](data)
+	if err != nil {
 		return err
 	}
-	*w = CronWhen{Kind: tag.Kind}
-	switch tag.Kind {
+	*w = CronWhen{Kind: kind}
+	switch kind {
 	case CronWhenKindOnce:
-		var v CronWhenOnce
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		w.Once = &v
+		return UnmarshalTagged(data, &w.Once)
 	case CronWhenKindEvery:
-		var v CronWhenEvery
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		w.Every = &v
+		return UnmarshalTagged(data, &w.Every)
 	case CronWhenKindDaily:
-		var v CronWhenDaily
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		w.Daily = &v
+		return UnmarshalTagged(data, &w.Daily)
 	case CronWhenKindWeekly:
-		var v CronWhenWeekly
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		w.Weekly = &v
+		return UnmarshalTagged(data, &w.Weekly)
 	case CronWhenKindCron:
-		var v CronWhenExpr
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		w.Cron = &v
+		return UnmarshalTagged(data, &w.Cron)
 	default:
-		return fmt.Errorf("CronWhen: unknown kind %q", tag.Kind)
+		return fmt.Errorf("CronWhen: unknown kind %q", kind)
 	}
-	return nil
 }
 
 type Cron struct {

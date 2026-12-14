@@ -330,197 +330,72 @@ func (e LedgerEntry) At() int64 {
 	return 0
 }
 
-func (e LedgerEntry) WithAt(at int64) LedgerEntry {
-	switch e.Kind {
-	case LedgerEntryKindHarvested:
-		if e.Harvested != nil {
-			cp := *e.Harvested
-			cp.At = at
-			e.Harvested = &cp
-		}
-	case LedgerEntryKindFailed:
-		if e.Failed != nil {
-			cp := *e.Failed
-			cp.At = at
-			e.Failed = &cp
-		}
-	case LedgerEntryKindConflicted:
-		if e.Conflicted != nil {
-			cp := *e.Conflicted
-			cp.At = at
-			e.Conflicted = &cp
-		}
-	case LedgerEntryKindTold:
-		if e.Told != nil {
-			cp := *e.Told
-			cp.At = at
-			e.Told = &cp
-		}
-	case LedgerEntryKindReviewed:
-		if e.Reviewed != nil {
-			cp := *e.Reviewed
-			cp.At = at
-			e.Reviewed = &cp
-		}
-	case LedgerEntryKindFamily:
-		if e.Family != nil {
-			cp := *e.Family
-			cp.At = at
-			e.Family = &cp
-		}
-	case LedgerEntryKindHandoff:
-		if e.Handoff != nil {
-			cp := *e.Handoff
-			cp.At = at
-			e.Handoff = &cp
-		}
-	case LedgerEntryKindCalled:
-		if e.Called != nil {
-			cp := *e.Called
-			cp.At = at
-			e.Called = &cp
-		}
-	case LedgerEntryKindHired:
-		if e.Hired != nil {
-			cp := *e.Hired
-			cp.At = at
-			e.Hired = &cp
-		}
-	case LedgerEntryKindOpened, LedgerEntryKindSplit, LedgerEntryKindVoice, LedgerEntryKindBusy6:
-		e.Moment = &LedgerEntryMoment{At: at}
-	case LedgerEntryKindLevel:
-		if e.Level != nil {
-			cp := *e.Level
-			cp.At = at
-			e.Level = &cp
-		}
-	case LedgerEntryKindTitled:
-		if e.Titled != nil {
-			cp := *e.Titled
-			cp.At = at
-			e.Titled = &cp
-		}
-	case LedgerEntryKindPurchased:
-		if e.Purchased != nil {
-			cp := *e.Purchased
-			cp.At = at
-			e.Purchased = &cp
-		}
-	case LedgerEntryKindDailySettled:
-		if e.DailySettled != nil {
-			cp := *e.DailySettled
-			cp.At = at
-			e.DailySettled = &cp
-		}
-	case LedgerEntryKindCheckPassed:
-		if e.CheckPassed != nil {
-			cp := *e.CheckPassed
-			cp.At = at
-			e.CheckPassed = &cp
-		}
-	case LedgerEntryKindReviewCompleted:
-		if e.ReviewCompleted != nil {
-			cp := *e.ReviewCompleted
-			cp.At = at
-			e.ReviewCompleted = &cp
-		}
-	case LedgerEntryKindDelivered:
-		if e.Delivered != nil {
-			cp := *e.Delivered
-			cp.At = at
-			e.Delivered = &cp
-		}
+func marshalTaggedKind[T any](kind LedgerEntryKind, payload *T) ([]byte, error) {
+	head, err := json.Marshal(struct {
+		Kind LedgerEntryKind `json:"kind"`
+	}{kind})
+	if err != nil || payload == nil {
+		return head, err
 	}
-	return e
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	if len(body) <= 2 || body[0] != '{' || body[len(body)-1] != '}' {
+		return head, nil
+	}
+	out := make([]byte, 0, len(head)+len(body))
+	out = append(out, head[:len(head)-1]...)
+	out = append(out, ',')
+	out = append(out, body[1:]...)
+	return out, nil
+}
+
+func unmarshalTagged[T any](data []byte, dst **T) error {
+	var v T
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	*dst = &v
+	return nil
 }
 
 func (e LedgerEntry) MarshalJSON() ([]byte, error) {
 	switch e.Kind {
 	case LedgerEntryKindHarvested:
-		return json.Marshal(struct {
-			Kind LedgerEntryKind `json:"kind"`
-			*LedgerEntryHarvested
-		}{e.Kind, e.Harvested})
+		return marshalTaggedKind(e.Kind, e.Harvested)
 	case LedgerEntryKindFailed:
-		return json.Marshal(struct {
-			Kind LedgerEntryKind `json:"kind"`
-			*LedgerEntryFailed
-		}{e.Kind, e.Failed})
+		return marshalTaggedKind(e.Kind, e.Failed)
 	case LedgerEntryKindConflicted:
-		return json.Marshal(struct {
-			Kind LedgerEntryKind `json:"kind"`
-			*LedgerEntryConflicted
-		}{e.Kind, e.Conflicted})
+		return marshalTaggedKind(e.Kind, e.Conflicted)
 	case LedgerEntryKindTold:
-		return json.Marshal(struct {
-			Kind LedgerEntryKind `json:"kind"`
-			*LedgerEntryTold
-		}{e.Kind, e.Told})
+		return marshalTaggedKind(e.Kind, e.Told)
 	case LedgerEntryKindReviewed:
-		return json.Marshal(struct {
-			Kind LedgerEntryKind `json:"kind"`
-			*LedgerEntryReviewed
-		}{e.Kind, e.Reviewed})
+		return marshalTaggedKind(e.Kind, e.Reviewed)
 	case LedgerEntryKindFamily:
-		return json.Marshal(struct {
-			Kind LedgerEntryKind `json:"kind"`
-			*LedgerEntryFamily
-		}{e.Kind, e.Family})
+		return marshalTaggedKind(e.Kind, e.Family)
 	case LedgerEntryKindHandoff:
-		return json.Marshal(struct {
-			Kind LedgerEntryKind `json:"kind"`
-			*LedgerEntryHandoff
-		}{e.Kind, e.Handoff})
+		return marshalTaggedKind(e.Kind, e.Handoff)
 	case LedgerEntryKindCalled:
-		return json.Marshal(struct {
-			Kind LedgerEntryKind `json:"kind"`
-			*LedgerEntryCalled
-		}{e.Kind, e.Called})
+		return marshalTaggedKind(e.Kind, e.Called)
 	case LedgerEntryKindHired:
-		return json.Marshal(struct {
-			Kind LedgerEntryKind `json:"kind"`
-			*LedgerEntryHired
-		}{e.Kind, e.Hired})
+		return marshalTaggedKind(e.Kind, e.Hired)
 	case LedgerEntryKindOpened, LedgerEntryKindSplit, LedgerEntryKindVoice, LedgerEntryKindBusy6:
-		return json.Marshal(struct {
-			Kind LedgerEntryKind `json:"kind"`
-			*LedgerEntryMoment
-		}{e.Kind, e.Moment})
+		return marshalTaggedKind(e.Kind, e.Moment)
 	case LedgerEntryKindLevel:
-		return json.Marshal(struct {
-			Kind LedgerEntryKind `json:"kind"`
-			*LedgerEntryLevel
-		}{e.Kind, e.Level})
+		return marshalTaggedKind(e.Kind, e.Level)
 	case LedgerEntryKindTitled:
-		return json.Marshal(struct {
-			Kind LedgerEntryKind `json:"kind"`
-			*LedgerEntryTitled
-		}{e.Kind, e.Titled})
+		return marshalTaggedKind(e.Kind, e.Titled)
 	case LedgerEntryKindPurchased:
-		return json.Marshal(struct {
-			Kind LedgerEntryKind `json:"kind"`
-			*LedgerEntryPurchased
-		}{e.Kind, e.Purchased})
+		return marshalTaggedKind(e.Kind, e.Purchased)
 	case LedgerEntryKindDailySettled:
-		return json.Marshal(struct {
-			Kind LedgerEntryKind `json:"kind"`
-			*LedgerEntryDailySettled
-		}{e.Kind, e.DailySettled})
+		return marshalTaggedKind(e.Kind, e.DailySettled)
 	case LedgerEntryKindCheckPassed:
-		return json.Marshal(struct {
-			Kind LedgerEntryKind `json:"kind"`
-			*LedgerEntryCheckPassed
-		}{e.Kind, e.CheckPassed})
+		return marshalTaggedKind(e.Kind, e.CheckPassed)
 	case LedgerEntryKindReviewCompleted:
-		return json.Marshal(struct {
-			Kind LedgerEntryKind `json:"kind"`
-			*LedgerEntryReviewCompleted
-		}{e.Kind, e.ReviewCompleted})
+		return marshalTaggedKind(e.Kind, e.ReviewCompleted)
 	case LedgerEntryKindDelivered:
-		return json.Marshal(struct {
-			Kind LedgerEntryKind `json:"kind"`
-			*LedgerEntryDelivered
-		}{e.Kind, e.Delivered})
+		return marshalTaggedKind(e.Kind, e.Delivered)
 	default:
 		return nil, fmt.Errorf("LedgerEntry: unknown kind %q", e.Kind)
 	}
@@ -536,111 +411,42 @@ func (e *LedgerEntry) UnmarshalJSON(data []byte) error {
 	*e = LedgerEntry{Kind: tag.Kind}
 	switch tag.Kind {
 	case LedgerEntryKindHarvested:
-		var v LedgerEntryHarvested
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		e.Harvested = &v
+		return unmarshalTagged(data, &e.Harvested)
 	case LedgerEntryKindFailed:
-		var v LedgerEntryFailed
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		e.Failed = &v
+		return unmarshalTagged(data, &e.Failed)
 	case LedgerEntryKindConflicted:
-		var v LedgerEntryConflicted
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		e.Conflicted = &v
+		return unmarshalTagged(data, &e.Conflicted)
 	case LedgerEntryKindTold:
-		var v LedgerEntryTold
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		e.Told = &v
+		return unmarshalTagged(data, &e.Told)
 	case LedgerEntryKindReviewed:
-		var v LedgerEntryReviewed
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		e.Reviewed = &v
+		return unmarshalTagged(data, &e.Reviewed)
 	case LedgerEntryKindFamily:
-		var v LedgerEntryFamily
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		e.Family = &v
+		return unmarshalTagged(data, &e.Family)
 	case LedgerEntryKindHandoff:
-		var v LedgerEntryHandoff
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		e.Handoff = &v
+		return unmarshalTagged(data, &e.Handoff)
 	case LedgerEntryKindCalled:
-		var v LedgerEntryCalled
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		e.Called = &v
+		return unmarshalTagged(data, &e.Called)
 	case LedgerEntryKindHired:
-		var v LedgerEntryHired
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		e.Hired = &v
+		return unmarshalTagged(data, &e.Hired)
 	case LedgerEntryKindOpened, LedgerEntryKindSplit, LedgerEntryKindVoice, LedgerEntryKindBusy6:
-		var v LedgerEntryMoment
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		e.Moment = &v
+		return unmarshalTagged(data, &e.Moment)
 	case LedgerEntryKindLevel:
-		var v LedgerEntryLevel
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		e.Level = &v
+		return unmarshalTagged(data, &e.Level)
 	case LedgerEntryKindTitled:
-		var v LedgerEntryTitled
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		e.Titled = &v
+		return unmarshalTagged(data, &e.Titled)
 	case LedgerEntryKindPurchased:
-		var v LedgerEntryPurchased
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		e.Purchased = &v
+		return unmarshalTagged(data, &e.Purchased)
 	case LedgerEntryKindDailySettled:
-		var v LedgerEntryDailySettled
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		e.DailySettled = &v
+		return unmarshalTagged(data, &e.DailySettled)
 	case LedgerEntryKindCheckPassed:
-		var v LedgerEntryCheckPassed
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		e.CheckPassed = &v
+		return unmarshalTagged(data, &e.CheckPassed)
 	case LedgerEntryKindReviewCompleted:
-		var v LedgerEntryReviewCompleted
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		e.ReviewCompleted = &v
+		return unmarshalTagged(data, &e.ReviewCompleted)
 	case LedgerEntryKindDelivered:
-		var v LedgerEntryDelivered
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		e.Delivered = &v
+		return unmarshalTagged(data, &e.Delivered)
 	default:
 		return fmt.Errorf("LedgerEntry: unknown kind %q", tag.Kind)
 	}
-	return nil
 }
 
 type ChooseTitleRequest struct {

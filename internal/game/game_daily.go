@@ -162,14 +162,3 @@ func DailyBoardFor(byDay map[string]*DayActivity, day string) protocol.DailyTask
 		SettledCoinsToday: settledCoins,
 	}
 }
-
-func UnsettledDailyTasks(byDay map[string]*DayActivity, day string) []protocol.DailyTask {
-	board := DailyBoardFor(byDay, day)
-	var out []protocol.DailyTask
-	for _, task := range board.Tasks {
-		if task.Completed && !task.Settled {
-			out = append(out, task)
-		}
-	}
-	return out
-}

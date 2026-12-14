@@ -2,19 +2,20 @@ package oar
 
 import (
 	"vibevalley.dev/vibevalley/pkg/oar/acp"
+	"vibevalley.dev/vibevalley/pkg/oar/core"
 	"vibevalley.dev/vibevalley/pkg/oar/mcp"
 )
 
 // Registry holds registered coding-agent Runtime implementations and MCP host helpers.
 type Registry struct {
-	runtimes []Runtime
+	runtimes []core.Runtime
 }
 
 func NewRegistry() *Registry {
 	return &Registry{}
 }
 
-func (r *Registry) Register(runtime Runtime) {
+func (r *Registry) Register(runtime core.Runtime) {
 	for i, existing := range r.runtimes {
 		if existing.ID() == runtime.ID() {
 			r.runtimes[i] = runtime
@@ -24,19 +25,19 @@ func (r *Registry) Register(runtime Runtime) {
 	r.runtimes = append(r.runtimes, runtime)
 }
 
-func (r *Registry) List() []Runtime {
+func (r *Registry) List() []core.Runtime {
 	return r.runtimes
 }
 
-func (r *Registry) Get(id string) Runtime {
-	return FindRuntime(r.runtimes, id)
+func (r *Registry) Get(id string) core.Runtime {
+	return core.FindRuntime(r.runtimes, id)
 }
 
-func (r *Registry) Require(id string) (Runtime, error) {
+func (r *Registry) Require(id string) (core.Runtime, error) {
 	if rt := r.Get(id); rt != nil {
 		return rt, nil
 	}
-	return nil, UnknownRuntimeError(id)
+	return nil, core.UnknownRuntimeError(id)
 }
 
 func (r *Registry) ListMcpHosts(desired *mcp.McpServerConfig) []McpHostReport {

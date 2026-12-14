@@ -7,15 +7,13 @@ import (
 	"sort"
 	"sync"
 	"testing"
-
-	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 func TestInsertSignalConcurrentContiguousSeq(t *testing.T) {
 	ctx := context.Background()
-	store, err := OpenSQLiteFile(ctx, t.TempDir()+"/durable.db")
+	store, err := OpenSQLiteFileStore(ctx, t.TempDir()+"/durable.db")
 	if err != nil {
-		t.Fatalf("OpenSQLiteFile: %v", err)
+		t.Fatalf("OpenSQLiteFileStore: %v", err)
 	}
 	defer func() { _ = store.Close(ctx) }()
 
@@ -30,16 +28,9 @@ func TestInsertSignalConcurrentContiguousSeq(t *testing.T) {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
-			err := store.WriteTx(ctx, func(_ StorageRead, w StorageWrite, _ *db.Tx, nowMS int64) (WriteOutcome, error) {
-				_, err := w.InsertSignal(ctx, Signal{
-					ID:          fmt.Sprintf("sig-%02d", idx),
-					TaskID:      "task-conc",
-					SignalName:  "wake",
-					SignalKey:   fmt.Sprintf("key-%02d", idx),
-					Payload:     json.RawMessage(`{"ok":true}`),
-					CreatedAtMS: nowMS,
-				})
-				return WriteOutcome{}, err
+			err := store.Write(ctx, func(tx *Tx) error {
+				_, _, err := tx.SendSignal("task-conc", "wake", fmt.Sprintf("key-%02d", idx), json.RawMessage(`{"ok":true}`))
+				return err
 			})
 			if err != nil {
 				mu.Lock()
@@ -51,7 +42,7 @@ func TestInsertSignalConcurrentContiguousSeq(t *testing.T) {
 	wg.Wait()
 
 	if len(errs) > 0 {
-		t.Fatalf("concurrent InsertSignal errors: %v", errs)
+		t.Fatalf("concurrent SendSignal errors: %v", errs)
 	}
 
 	rows, err := store.Pool().Reader().QueryVal(ctx, `SELECT "insert_seq" FROM "durable_signal" ORDER BY "insert_seq" ASC`)

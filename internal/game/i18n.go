@@ -65,7 +65,7 @@ func plotKeyOf(h protocol.Session, issue *protocol.Issue) string {
 	return h.Id
 }
 
-func sessionIssuesMap(issues []protocol.Issue) map[string]*protocol.Issue {
+func SessionIssuesMap(issues []protocol.Issue) map[string]*protocol.Issue {
 	m := make(map[string]*protocol.Issue, len(issues))
 	for i := range issues {
 		iss := &issues[i]
@@ -148,7 +148,7 @@ type DagNode struct {
 	After []string
 }
 
-func dagLayers(nodes []DagNode) [][]string {
+func DagLayers(nodes []DagNode) [][]string {
 	known := make(map[string]bool, len(nodes))
 	for _, n := range nodes {
 		known[n.Id] = true
@@ -202,7 +202,7 @@ func dagLayers(nodes []DagNode) [][]string {
 	return out
 }
 
-func sharedActionText(action string) string {
+func SharedActionText(action string) string {
 	m := coreMsgs()
 	switch action {
 	case "edit_file":

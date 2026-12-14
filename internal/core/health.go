@@ -202,34 +202,10 @@ func healthTitleTokens(title string) map[string]bool {
 	for _, p := range parts {
 		w := strings.TrimSpace(p)
 		if utf8.RuneCountInString(w) >= 3 {
-			out[asciiLower(w)] = true
+			out[strings.ToLower(w)] = true
 		}
 	}
 	return out
-}
-
-func healthTitlesLookDuplicate(a, b string) bool {
-	ta := asciiLower(strings.TrimSpace(a))
-	tb := asciiLower(strings.TrimSpace(b))
-	if ta == "" || tb == "" {
-		return false
-	}
-	if ta == tb {
-		return true
-	}
-	wa := healthTitleTokens(a)
-	wb := healthTitleTokens(b)
-	if len(wa) < 2 || len(wb) < 2 {
-		return false
-	}
-	overlap := 0
-	for w := range wa {
-		if wb[w] {
-			overlap++
-		}
-	}
-	maxLen := max(len(wb), len(wa))
-	return overlap*2 >= maxLen
 }
 
 func healthHasDuplicateRelation(issue *protocol.Issue, otherID string) bool {
@@ -311,7 +287,7 @@ func SuggestBacklogTriage(
 				other := openEntries[idx].issue
 				if other.Id != issue.Id &&
 					!healthHasDuplicateRelation(issue, other.Id) &&
-					(briefOptStrEqual(issue.Repo, other.Repo) || issue.Repo == nil || other.Repo == nil) &&
+					(ptrEqual(issue.Repo, other.Repo) || issue.Repo == nil || other.Repo == nil) &&
 					tokensOverlap(issueTokens, openEntries[idx].tokens) {
 					dupTarget = other
 					break
@@ -347,7 +323,7 @@ func SuggestBacklogTriage(
 			dueSoon := evaluatedAt > 0 &&
 				issue.DueAt != nil &&
 				int64(issue.DueAt.Get()) <= satAddInt64(evaluatedAt, urgentDueWindowMs)
-			lower := asciiLower(issue.Title)
+			lower := strings.ToLower(issue.Title)
 			urgentKW := false
 			for _, kw := range urgentTitleKeywords {
 				if strings.Contains(lower, kw) {

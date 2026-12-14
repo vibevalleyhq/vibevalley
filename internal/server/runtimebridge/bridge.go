@@ -130,7 +130,6 @@ func (h *bridgeMachineHost) ReadAttachmentBytes(ctx context.Context, id string) 
 type Bridge struct {
 	Registry        *oar.Registry
 	Store           *store.Service
-	DurableStorage  *durable.SqlStorage
 	DurableStore    *durable.Store
 	Execution       *harness.SharedExecution
 	Machines        *machine.Service
@@ -216,14 +215,13 @@ func OpenBridge(ctx context.Context, opts Options) (*Bridge, error) {
 	}
 
 	// Share the real 6 durable_* tables in server.db via store.Service.Pool().
-	durSQL, err := durable.NewSqlStorageWithClock(ctx, storeSvc.Pool(), func() int64 {
+	durStore, err := durable.OpenPoolStoreWithClock(ctx, storeSvc.Pool(), func() int64 {
 		return clock.Now().UnixMilli()
 	})
 	if err != nil {
 		cleanupOnErr()
-		return nil, fmt.Errorf("runtimebridge: init durable SqlStorage: %w", err)
+		return nil, fmt.Errorf("runtimebridge: init durable store: %w", err)
 	}
-	durStore := durable.NewStore(durSQL)
 	exec := harness.NewSharedExecution(harness.WorkersOnlyHarness(durStore))
 
 	// Ensure standard user tool directories (~/.local/bin, /opt/homebrew/bin, etc.) are on PATH.
@@ -262,7 +260,6 @@ func OpenBridge(ctx context.Context, opts Options) (*Bridge, error) {
 	bridge := &Bridge{
 		Registry:          reg,
 		Store:             storeSvc,
-		DurableStorage:    durSQL,
 		DurableStore:      durStore,
 		Execution:         exec,
 		Machines:          machines,
@@ -397,9 +394,9 @@ func (b *Bridge) RunDurableSessionTurn(ctx context.Context, sessionID, runtimeID
 		sessionID = durable.NewPrefixedID("sess")
 	}
 
-	opts := oar.SessionOptions{
+	opts := oarcore.SessionOptions{
 		Cwd:            cwd,
-		PermissionMode: oar.PermissionBypass,
+		PermissionMode: oarcore.PermissionBypass,
 	}
 	sess, err := rt.Open(ctx, opts)
 	if err != nil {
@@ -412,7 +409,7 @@ func (b *Bridge) RunDurableSessionTurn(ctx context.Context, sessionID, runtimeID
 	}()
 
 	rx := sess.Events()
-	if err := sess.Prompt(ctx, []oar.ContentBlock{oar.TextBlock(prompt)}); err != nil {
+	if err := sess.Prompt(ctx, []oarcore.ContentBlock{oarcore.TextBlock(prompt)}); err != nil {
 		return "", fmt.Errorf("runtimebridge: start turn (%s): %w", rtID, err)
 	}
 

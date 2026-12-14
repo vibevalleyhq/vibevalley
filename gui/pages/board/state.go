@@ -476,12 +476,7 @@ func (ex *boardExtraState) bumpAll(s *shell.Shell) {
 	s.BumpLocal(ex.chromeRev, ex.modalRev, ex.modalMetaRev)
 }
 
-func uxText(s *shell.Shell, zh, en string) string {
-	if s != nil && s.LocaleCode() == "en" {
-		return en
-	}
-	return zh
-}
+func uxText(s *shell.Shell, zh, en string) string { return s.Text(zh, en) }
 
 // BuildStartInProjectsPrompt formats the prefilled prompt passed to Projects when starting an issue.
 func BuildStartInProjectsPrompt(s *shell.Shell, iss protocol.Issue) string {

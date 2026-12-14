@@ -100,45 +100,26 @@ func (j MediaJob) MarshalJSON() ([]byte, error) {
 }
 
 func (j *MediaJob) UnmarshalJSON(data []byte) error {
-	var tag struct {
-		Kind string `json:"kind"`
-	}
-	if err := json.Unmarshal(data, &tag); err != nil {
+	kind, err := UnmarshalKindTag[string](data)
+	if err != nil {
 		return err
 	}
 	*j = MediaJob{}
-	switch tag.Kind {
+	switch kind {
 	case string(MediaImageJobKindImage):
-		var v MediaImageJob
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		j.Image = &v
+		return UnmarshalTagged(data, &j.Image)
 	case string(MediaUnderstandingJobKindUnderstanding):
-		var v MediaUnderstandingJob
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		j.Understanding = &v
+		return UnmarshalTagged(data, &j.Understanding)
 	case string(MediaSpeechJobKindSpeech):
-		var v MediaSpeechJob
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		j.Speech = &v
+		return UnmarshalTagged(data, &j.Speech)
 	case string(MediaAudioJobKindSpeakers),
 		string(MediaAudioJobKindVoiceDesign),
 		string(MediaAudioJobKindClone),
 		string(MediaAudioJobKindTranscription):
-		var v MediaAudioJob
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		j.Audio = &v
+		return UnmarshalTagged(data, &j.Audio)
 	default:
-		return fmt.Errorf("MediaJob: unknown kind %q", tag.Kind)
+		return fmt.Errorf("MediaJob: unknown kind %q", kind)
 	}
-	return nil
 }
 
 type MediaJobRequest struct {
@@ -313,53 +294,28 @@ func (o LibraryOrigin) MarshalJSON() ([]byte, error) {
 }
 
 func (o *LibraryOrigin) UnmarshalJSON(data []byte) error {
-	var tag struct {
-		Kind LibraryOriginKind `json:"kind"`
-	}
-	if err := json.Unmarshal(data, &tag); err != nil {
+	type alias LibraryOrigin
+	var raw alias
+	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
-	switch tag.Kind {
+	switch raw.Kind {
 	case LibraryOriginKindGenerated:
-		var v struct {
-			Job     string   `json:"job"`
-			JobKind *JobKind `json:"jobKind"`
-		}
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		if v.JobKind == nil {
+		if raw.JobKind == nil {
 			return fmt.Errorf("LibraryOrigin(generated): missing jobKind")
 		}
-		*o = LibraryOrigin{Kind: tag.Kind, Job: v.Job, JobKind: v.JobKind}
-		return nil
+		*o = LibraryOrigin{Kind: raw.Kind, Job: raw.Job, JobKind: raw.JobKind}
 	case LibraryOriginKindUploaded:
-		var v struct {
-			Channel *string    `json:"channel,omitempty"`
-			Message *MessageId `json:"message,omitempty"`
-		}
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		*o = LibraryOrigin{Kind: tag.Kind, Channel: v.Channel, Message: v.Message}
-		return nil
+		*o = LibraryOrigin{Kind: raw.Kind, Channel: raw.Channel, Message: raw.Message}
 	case LibraryOriginKindFetched:
-		var v struct {
-			Agent   string                    `json:"agent"`
-			Session *SessionId                `json:"session,omitempty"`
-			From    *LibraryOriginFetchedFrom `json:"from"`
-		}
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		if v.From == nil {
+		if raw.From == nil {
 			return fmt.Errorf("LibraryOrigin(fetched): missing from")
 		}
-		*o = LibraryOrigin{Kind: tag.Kind, Agent: v.Agent, Session: v.Session, From: v.From}
-		return nil
+		*o = LibraryOrigin{Kind: raw.Kind, Agent: raw.Agent, Session: raw.Session, From: raw.From}
 	default:
-		return fmt.Errorf("LibraryOrigin: unknown kind %q", tag.Kind)
+		return fmt.Errorf("LibraryOrigin: unknown kind %q", raw.Kind)
 	}
+	return nil
 }
 
 type LibraryItem struct {
