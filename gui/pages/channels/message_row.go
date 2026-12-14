@@ -287,7 +287,6 @@ func (pg *Page) renderChannelRichBody(s *shell.Shell, p design.Palette, cacheKey
 		AllowGenUI:   true,
 		AllowWidget:  true,
 		Selectable:   true,
-		Width:        720,
 		StreamEngine: rich.CachedStreamEngine(cacheKey, true, true),
 		Highlight:    widgets.ShikiHighlight,
 		OnCodeCopy: func(code string) {

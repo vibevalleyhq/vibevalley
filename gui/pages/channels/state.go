@@ -169,6 +169,7 @@ type channelUXState struct {
 
 	// Channel resident agent & repository binding popover state
 	bindPopoverSig    *myui.Signal[bool]
+	createMembers     []string
 	cachedAgents      []protocol.Agent
 	cachedRepos       []protocol.RepoSummary
 	bindingMetaLoaded bool
@@ -178,7 +179,6 @@ type channelUXState struct {
 type channelComposerExtra struct {
 	*channelDraft
 
-	teammatesOpen     bool
 	createOpenSig     *myui.Signal[bool]
 	createName        *myui.Signal[string]
 	createDesc        *myui.Signal[string]
@@ -278,7 +278,6 @@ func New() *Page {
 
 func newChannelExtra() *channelComposerExtra {
 	return &channelComposerExtra{
-		teammatesOpen:          true,
 		createOpenSig:          myui.NewSignal(false),
 		createName:             myui.NewSignal(""),
 		createDesc:             myui.NewSignal(""),

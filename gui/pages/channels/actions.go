@@ -44,24 +44,94 @@ func (pg *Page) setChannelNotice(s *shell.Shell, err error, okMsg string) {
 
 // CreateChannel dispatches channel.create to create a new collaboration channel.
 func (pg *Page) CreateChannel(s *shell.Shell, name, desc, repo string) error {
-	if s == nil || s.Bridge == nil || strings.TrimSpace(name) == "" {
+	return pg.CreateChannelWithMembers(s, name, desc, repo, nil)
+}
+
+// CreateChannelWithMembers creates a channel with optional agent members, or opens a
+// direct channel when name is empty and exactly one agent is selected.
+func (pg *Page) CreateChannelWithMembers(s *shell.Shell, name, desc, repo string, memberAgentIDs []string) error {
+	if s == nil || s.Bridge == nil {
 		return nil
 	}
-	req := protocol.ChannelRequest{Name: strings.TrimSpace(name)}
+	trimmedName := strings.TrimSpace(name)
+	cleanAgents := make([]string, 0, len(memberAgentIDs))
+	seen := make(map[string]bool, len(memberAgentIDs))
+	for _, raw := range memberAgentIDs {
+		id := strings.TrimSpace(strings.TrimPrefix(raw, "agent:"))
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		cleanAgents = append(cleanAgents, id)
+	}
+	ex := pg.getExtra()
+	if trimmedName == "" {
+		if len(cleanAgents) == 1 {
+			ex.createOpenSig.Set(false)
+			ex.createName.Set("")
+			ex.createDesc.Set("")
+			pg.extraMu.Lock()
+			getChannelUXLocked(ex).createMembers = nil
+			pg.extraMu.Unlock()
+			pg.OpenDirectChannel(s, cleanAgents[0])
+			return nil
+		}
+		return nil
+	}
+	req := protocol.ChannelRequest{Name: trimmedName}
 	if d := strings.TrimSpace(desc); d != "" {
 		req.Description = &d
 	}
 	if r := strings.TrimSpace(repo); r != "" {
 		req.Repo = &r
 	}
+	if len(cleanAgents) > 0 {
+		members := make([]string, 0, len(cleanAgents))
+		for _, id := range cleanAgents {
+			members = append(members, protocol.ParticipantAgent(id).String())
+		}
+		req.Members = members
+		if len(cleanAgents) == 1 {
+			primary := cleanAgents[0]
+			req.Orchestrator = &primary
+		}
+	}
 	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelCreate.Op(), req)
-	ex := pg.getExtra()
 	if err == nil {
 		ex.createOpenSig.Set(false)
 		ex.createName.Set("")
 		ex.createDesc.Set("")
+		pg.extraMu.Lock()
+		getChannelUXLocked(ex).createMembers = nil
+		pg.extraMu.Unlock()
 	}
 	pg.setChannelNotice(s, err, locales.ChannelsNoticeCreated()+req.Name)
+	return err
+}
+
+// AddChannelMember adds a user or agent participant to a channel.
+func (pg *Page) AddChannelMember(s *shell.Shell, channelID, participant string) error {
+	if s == nil || s.Bridge == nil || strings.TrimSpace(channelID) == "" || strings.TrimSpace(participant) == "" {
+		return nil
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelMemberAdd.Op(), protocol.ChannelMemberRequest{
+		Id:          strings.TrimSpace(channelID),
+		Participant: strings.TrimSpace(participant),
+	})
+	pg.setChannelNotice(s, err, locales.ChannelsNoticeSettingsSaved())
+	return err
+}
+
+// RemoveChannelMember removes a user or agent participant from a channel.
+func (pg *Page) RemoveChannelMember(s *shell.Shell, channelID, participant string) error {
+	if s == nil || s.Bridge == nil || strings.TrimSpace(channelID) == "" || strings.TrimSpace(participant) == "" {
+		return nil
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelMemberRemove.Op(), protocol.ChannelMemberRequest{
+		Id:          strings.TrimSpace(channelID),
+		Participant: strings.TrimSpace(participant),
+	})
+	pg.setChannelNotice(s, err, locales.ChannelsNoticeSettingsSaved())
 	return err
 }
 

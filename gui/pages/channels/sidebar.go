@@ -1,6 +1,8 @@
 package channels
 
 import (
+	"cmp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -68,7 +70,11 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 						s.Navigate(string(shell.RouteSessions))
 					})
 					design.IconButton("add", locales.ChannelsNewChannel(), false, p).Label("channel-new-toggle").OnClick(func() {
-						ex.createOpenSig.Set(!ex.createOpenSig.Peek())
+						next := !ex.createOpenSig.Peek()
+						if next {
+							pg.ensureChannelBindingMetaLoaded(s, ex)
+						}
+						ex.createOpenSig.Set(next)
 					})
 				})
 			})
@@ -86,16 +92,80 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 					nIn.Style(style.Width(style.Percent(100)), style.Height(28), style.FontSize(12))
 					dIn := design.TextField(ex.createDesc, locales.ChannelsDescriptionOptional(), p)
 					dIn.Style(style.Width(style.Percent(100)), style.Height(28), style.FontSize(12))
+					myui.Dynamic(func() {
+						pg.track(s)
+						agents := pg.availableChannelAgents(ex)
+						if len(agents) == 0 {
+							return
+						}
+						pg.extraMu.Lock()
+						selectedMembers := append([]string(nil), getChannelUXLocked(ex).createMembers...)
+						pg.extraMu.Unlock()
+						myui.Column().Style(style.Width(style.Percent(100)), style.Gap(4)).Children(func() {
+							design.Text(uxSwitchLabel(s, "邀请成员（选 1 位且不填频道名则直接私聊）", "Agents (pick 1 with no name for DM)"), design.RoleCaption, p, style.TextColor(p.Muted))
+							myui.Row().Style(style.Width(style.Percent(100)), style.Gap(4), style.Wrap(true)).Children(func() {
+								for _, ag := range agents {
+									agCopy := ag
+									picked := slices.Contains(selectedMembers, agCopy.Id)
+									bg, fg, bd := p.Page, p.Muted, p.Line
+									if picked {
+										bg, fg, bd = p.Accent.Alpha(0.14), p.Accent, p.Accent
+									}
+									lbl := strings.TrimSpace(agCopy.Name)
+									if lbl == "" {
+										lbl = agCopy.Id
+									}
+									myui.ButtonBase().
+										Label("channel-create-member-"+agCopy.Id).
+										Style(
+											style.Direction(style.Horizontal), style.Height(24), style.PaddingX(8),
+											style.Gap(4), style.Align(style.Center), style.Radius(design.DefaultRadii.SM),
+											style.Background(bg), style.BorderWidth(1), style.BorderColor(bd),
+											style.Cursor(style.CursorPointer),
+										).
+										OnClick(func() {
+											pg.extraMu.Lock()
+											u := getChannelUXLocked(ex)
+											if idx := slices.Index(u.createMembers, agCopy.Id); idx >= 0 {
+												u.createMembers = slices.Delete(u.createMembers, idx, idx+1)
+											} else {
+												u.createMembers = append(u.createMembers, agCopy.Id)
+											}
+											pg.extraMu.Unlock()
+											bumpChannelUI(s, ex)
+										}).
+										Children(func() {
+											myui.Text(lbl).Style(design.FontSans(), style.FontSize(11), style.TextColor(fg), style.SingleLine(true))
+										})
+								}
+							})
+						})
+					})
 					create := func() {
-						_ = pg.CreateChannel(s, ex.createName.Peek(), ex.createDesc.Peek(), "")
+						pg.extraMu.Lock()
+						members := append([]string(nil), getChannelUXLocked(ex).createMembers...)
+						pg.extraMu.Unlock()
+						_ = pg.CreateChannelWithMembers(s, ex.createName.Peek(), ex.createDesc.Peek(), "", members)
 					}
 					nIn.OnSubmit(create)
 					dIn.OnSubmit(create)
 					myui.Row().Style(style.Gap(6)).Children(func() {
 						design.ActionButton(locales.ChannelsCreate(), design.ButtonPrimary, p).Label("channel-create-submit").
-							Disabled(func() bool { return strings.TrimSpace(ex.createName.Get()) == "" }).OnClick(create)
+							Disabled(func() bool {
+								if strings.TrimSpace(ex.createName.Get()) != "" {
+									return false
+								}
+								pg.track(s)
+								pg.extraMu.Lock()
+								n := len(getChannelUXLocked(ex).createMembers)
+								pg.extraMu.Unlock()
+								return n != 1
+							}).OnClick(create)
 						design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).OnClick(func() {
 							ex.createOpenSig.Set(false)
+							pg.extraMu.Lock()
+							getChannelUXLocked(ex).createMembers = nil
+							pg.extraMu.Unlock()
 						})
 					})
 				})
@@ -131,16 +201,18 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 				})
 			})
 
-			// Scrollable channel & local teammates list
+			// Scrollable unified channels list sorted by most recent activity
 			sidebarScroll := design.ScrollContainer(p, func() {
 				myui.Dynamic(func() {
 					pg.track(s)
+					pg.ensureChannelBindingMetaLoaded(s, ex)
 					snap := pg.snapshotChannelView(s)
 					channels := snap.Channels
 					summary := snap.Collab.ChannelSummary
 					mentionsByChannel := snap.MentionCountByChannel
 					activeID := snap.ActiveID
 					chFilter := snap.ChFilter
+					agents := pg.availableChannelAgents(ex)
 
 					query := ""
 					if pg.ChannelSearch != nil {
@@ -151,6 +223,10 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 					var archived []protocol.Channel
 					hasDirectOrch := false
 					for _, ch := range channels {
+						dispName := channelDisplayNameWithAgents(ch, agents)
+						if isOrphanRawUUIDDirect(ch, dispName, activeID) {
+							continue
+						}
 						if ch.Type == protocol.ChannelTypeDirect {
 							hasDirectOrch = true
 						}
@@ -160,7 +236,6 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 						if chFilter == "direct" && ch.Type != protocol.ChannelTypeDirect {
 							continue
 						}
-						dispName := channelDisplayName(ch)
 						name := strings.ToLower(dispName)
 						if query != "" && !strings.Contains(name, query) && !strings.Contains(strings.ToLower(ch.Description), query) && !pinyin.Match(dispName, query) {
 							continue
@@ -171,16 +246,22 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 							visible = append(visible, ch)
 						}
 					}
+					sortByRecency := func(a, b protocol.Channel) int {
+						if c := cmp.Compare(channelSortTime(b), channelSortTime(a)); c != 0 {
+							return c
+						}
+						if a.Default != b.Default {
+							if a.Default {
+								return -1
+							}
+							return 1
+						}
+						return cmp.Compare(a.Id, b.Id)
+					}
+					slices.SortFunc(visible, sortByRecency)
+					slices.SortFunc(archived, sortByRecency)
 
 					showOrchestrator := !hasDirectOrch && chFilter != "channel" && (query == "" || strings.Contains(strings.ToLower(locales.ChannelsOrchestrator()), query) || pinyin.Match(locales.ChannelsOrchestrator(), query))
-					pg.extraMu.Lock()
-					teammatesOpen := ex.teammatesOpen
-					pg.extraMu.Unlock()
-
-					var sessions []protocol.SessionView
-					if s.Bridge != nil && s.Bridge.Sessions() != nil {
-						sessions = s.Bridge.Sessions().Sessions
-					}
 
 					myui.Column().Style(style.Padding(0, 8, 12, 8), style.Gap(1), style.Width(style.Percent(100))).Children(func() {
 						if len(visible) == 0 && len(archived) == 0 && !showOrchestrator {
@@ -193,14 +274,14 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 									visible,
 									func(it protocol.Channel) string { return it.Id },
 									func(it protocol.Channel, _ myui.ListRow) {
-										pg.renderChannelListItem(s, p, it, summary, mentionsByChannel[it.Id], it.Id == activeID)
+										pg.renderChannelListItem(s, p, it, agents, summary, mentionsByChannel[it.Id], it.Id == activeID)
 									},
 								).RowHeight(channelRowHeight).RowStyle(channelListRowStyle).Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0))
 								chanList.Element.TrackScroll(s.ScrollState("channels:sidebar:list"))
 							})
 						} else {
 							for _, ch := range visible {
-								pg.renderChannelListItem(s, p, ch, summary, mentionsByChannel[ch.Id], ch.Id == activeID)
+								pg.renderChannelListItem(s, p, ch, agents, summary, mentionsByChannel[ch.Id], ch.Id == activeID)
 							}
 						}
 
@@ -212,49 +293,11 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 							pg.renderOrchestratorSidebarRow(s, p, activeID == "orchestrator")
 						}
 
-						// Local Teammates section ("本地队友") matching live VDP chat-channel-light.png.
-						if len(sessions) > 0 && chFilter != "channel" {
-							myui.Box().Style(style.Height(8))
-							myui.ButtonBase().Label("toggle-local-teammates").Style(
-								style.Direction(style.Horizontal),
-								style.Width(style.Percent(100)),
-								style.Height(26),
-								style.PaddingX(8),
-								style.Align(style.Center),
-								style.Justify(style.SpaceBetween),
-								style.Radius(design.DefaultRadii.SM),
-								style.Hover(style.Background(p.Hover)),
-								style.Cursor(style.CursorPointer),
-							).OnClick(func() {
-								pg.extraMu.Lock()
-								ex.teammatesOpen = !ex.teammatesOpen
-								pg.extraMu.Unlock()
-								bumpChannelUI(s, ex)
-							}).Children(func() {
-								myui.Row().Style(style.Align(style.Center), style.Gap(5)).Children(func() {
-									chev := "choose"
-									if !teammatesOpen {
-										chev = "next"
-									}
-									design.Icon(chev, 10, p.Faint)
-									design.Text(locales.ChannelsLocalTeammates(), design.RoleMuted, p)
-								})
-								design.CountPill(strconv.Itoa(len(sessions)), false, p)
-							})
-
-							if teammatesOpen {
-								for _, sess := range sessions {
-									sessCopy := sess
-									pg.renderTeammateRow(s, p, sessCopy)
-								}
-							}
-						}
-
 						if len(archived) > 0 {
 							myui.Box().Style(style.Height(8))
 							design.Text(locales.ChannelsArchived(), design.RoleCaption, p, style.PaddingX(8), style.PaddingY(4))
 							for _, ch := range archived {
-								pg.renderChannelListItem(s, p, ch, summary, mentionsByChannel[ch.Id], ch.Id == activeID)
+								pg.renderChannelListItem(s, p, ch, agents, summary, mentionsByChannel[ch.Id], ch.Id == activeID)
 							}
 						}
 					})
@@ -268,12 +311,13 @@ func (pg *Page) renderChannelListItem(
 	s *shell.Shell,
 	p design.Palette,
 	ch protocol.Channel,
+	agents []protocol.Agent,
 	summary protocol.ChannelSummary,
 	mentionCount int,
 	selected bool,
 ) {
 	chID := ch.Id
-	display := channelDisplayName(ch)
+	display := channelDisplayNameWithAgents(ch, agents)
 	var unread int64
 	if u, ok := summary.UnreadUnder[ch.Id]; ok {
 		unread = u
@@ -391,54 +435,6 @@ func (pg *Page) renderOrchestratorSidebarRow(s *shell.Shell, p design.Palette, s
 				} else {
 					design.Text(locales.ChannelsUnavailable(), design.RoleCaption, p, style.SingleLine(true))
 				}
-			})
-		})
-}
-
-func (pg *Page) renderTeammateRow(s *shell.Shell, p design.Palette, sess protocol.SessionView) {
-	name := sess.Name
-	if name == "" {
-		name = string(sess.Id)
-	}
-	sub := sess.Runtime
-	if sub == "" {
-		sub = "agent"
-	}
-	statusText := locales.ChannelsReady()
-	dotCol := p.Leaf
-	if sess.Phase.Tag == protocol.PhaseKindWorking {
-		statusText = locales.CommonWorking()
-		dotCol = p.Water
-	} else if sess.Phase.Tag == protocol.PhaseKindFailed {
-		statusText = locales.ChannelsError()
-		dotCol = p.Berry
-	}
-	sessID := string(sess.Id)
-
-	myui.ButtonBase().
-		Label("teammate-"+sessID).
-		Style(
-			style.Direction(style.Horizontal),
-			style.Width(style.Percent(100)),
-			style.Height(42),
-			style.Padding(4, 8, 4, 10),
-			style.Gap(9),
-			style.Align(style.Center),
-			style.Radius(design.DefaultRadii.MD),
-			style.Hover(style.Background(p.Hover)),
-			style.Cursor(style.CursorPointer),
-		).
-		OnClick(func() {
-			s.OpenTarget(shell.RouteSessions, sessID)
-		}).
-		Children(func() {
-			design.AgentAvatar(name, sub, 28, p)
-			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
-				design.Text(name, design.RoleBody, p, style.SingleLine(true))
-				myui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
-					design.StatusDot(5, dotCol)
-					design.Text(sub+" · "+statusText, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
-				})
 			})
 		})
 }

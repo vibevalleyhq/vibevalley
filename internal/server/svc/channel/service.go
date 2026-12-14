@@ -257,18 +257,23 @@ func (c *Service) Create(ctx context.Context, req protocol.ChannelRequest) (stri
 	}); err != nil {
 		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	if req.Visibility != nil && *req.Visibility == protocol.ChannelVisibilityPrivate {
+	isPrivate := req.Visibility != nil && *req.Visibility == protocol.ChannelVisibilityPrivate
+	if isPrivate {
 		if err := c.userRepo.SetChannelVisibility(ctx, id, protocol.ChannelVisibilityPrivate, caller.ParticipantString(), now); err != nil {
 			return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
+	}
+	if isPrivate || len(req.Members) > 0 {
 		tx, err := c.beginTx(ctx)
 		if err != nil {
 			return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
 		defer func() { _ = tx.Rollback() }()
-		_ = c.chRepo.UpsertParticipantInTx(ctx, tx, store.ParticipantRow{
-			ChannelID: id, ID: caller.ParticipantString(), Kind: protocol.ActorKindUser, Name: caller.DisplayName, JoinedAt: now,
-		})
+		if isPrivate {
+			_ = c.chRepo.UpsertParticipantInTx(ctx, tx, store.ParticipantRow{
+				ChannelID: id, ID: caller.ParticipantString(), Kind: protocol.ActorKindUser, Name: caller.DisplayName, JoinedAt: now,
+			})
+		}
 		for _, m := range req.Members {
 			if pid, kind, mName, apiErr := c.resolveParticipantInput(ctx, m); apiErr == nil {
 				_ = c.chRepo.UpsertParticipantInTx(ctx, tx, store.ParticipantRow{

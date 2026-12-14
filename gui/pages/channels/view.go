@@ -6,8 +6,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 )
 
-const channelContentWidth = 832
-
 // Render mounts the 2-column Papertrails Channels layout (sidebar +
 // right timeline/issues/crons pane + optional right drawer, QuickSwitcher, Promote Issue modal, and EmojiPicker).
 func (pg *Page) Render(s *shell.Shell) {

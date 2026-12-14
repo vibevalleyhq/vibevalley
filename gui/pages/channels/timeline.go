@@ -377,18 +377,18 @@ func (pg *Page) renderChannelTimelinePane(s *shell.Shell, p design.Palette) {
 								myui.Column().
 									Style(
 										style.Width(style.Percent(100)),
-										style.Align(style.Center),
+										style.MinWidth(0),
 										style.PaddingY(3),
 										style.PaddingX(func() float32 {
 											if panelOpenSig != nil && panelOpenSig.Get() {
-												return 4
+												return 12
 											}
-											return 16
+											return 20
 										}),
 									).
 									Children(func() {
 										myui.Column().
-											Style(style.Width(style.Percent(100)), style.MaxWidth(channelContentWidth)).
+											Style(style.Width(style.Percent(100)), style.MinWidth(0)).
 											Children(func() {
 												switch r.kind {
 												case chanRowLoadEarlier:

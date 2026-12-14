@@ -75,6 +75,43 @@ func greenUnreadPill(n int, p design.Palette) myui.Element {
 }
 
 func channelDisplayName(ch protocol.Channel) string {
+	return channelDisplayNameWithAgents(ch, nil)
+}
+
+func channelDisplayNameWithAgents(ch protocol.Channel, agents []protocol.Agent) string {
+	if ch.Title != "" && !looksLikeRawUUID(ch.Title) {
+		return ch.Title
+	}
+	if ch.Name != nil && *ch.Name != "" && !looksLikeRawUUID(*ch.Name) {
+		return *ch.Name
+	}
+	if ch.Type == protocol.ChannelTypeDirect {
+		lookup := func(raw *string) string {
+			if raw == nil {
+				return ""
+			}
+			id := strings.TrimSpace(*raw)
+			id = strings.TrimPrefix(id, "agent:")
+			if id == "" {
+				return ""
+			}
+			for _, ag := range agents {
+				if ag.Id == id && strings.TrimSpace(ag.Name) != "" {
+					return strings.TrimSpace(ag.Name)
+				}
+			}
+			if !looksLikeRawUUID(id) {
+				return id
+			}
+			return ""
+		}
+		if name := lookup(ch.Peer); name != "" {
+			return name
+		}
+		if name := lookup(ch.Orchestrator); name != "" {
+			return name
+		}
+	}
 	if ch.Title != "" {
 		return ch.Title
 	}
@@ -82,6 +119,43 @@ func channelDisplayName(ch protocol.Channel) string {
 		return *ch.Name
 	}
 	return ch.Id
+}
+
+func channelSortTime(ch protocol.Channel) int64 {
+	if ch.Last != nil && ch.Last.At > 0 {
+		return ch.Last.At
+	}
+	return ch.At
+}
+
+func looksLikeRawUUID(s string) bool {
+	s = strings.TrimSpace(s)
+	if len(s) != 36 {
+		return false
+	}
+	for i, r := range s {
+		if i == 8 || i == 13 || i == 18 || i == 23 {
+			if r != '-' {
+				return false
+			}
+			continue
+		}
+		isHex := (r >= '0' && r <= '9') || (r >= 'a' && r <= 'f') || (r >= 'A' && r <= 'F')
+		if !isHex {
+			return false
+		}
+	}
+	return true
+}
+
+func isOrphanRawUUIDDirect(ch protocol.Channel, displayName, activeID string) bool {
+	if ch.Type != protocol.ChannelTypeDirect || ch.Id == activeID {
+		return false
+	}
+	if ch.Last != nil || (ch.Unread != nil && *ch.Unread > 0) {
+		return false
+	}
+	return looksLikeRawUUID(displayName)
 }
 
 func channelPreviewTime(ms int64) string {
