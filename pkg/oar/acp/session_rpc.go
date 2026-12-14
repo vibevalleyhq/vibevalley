@@ -179,10 +179,18 @@ func encodeOneAcpMcpServer(flavor AcpFlavor, srv core.McpServer) (json.RawMessag
 	headerEntries := make([]acpKVWire, 0, len(srv.Headers))
 	isStateless := false
 	for _, kv := range srv.Headers {
-		headerEntries = append(headerEntries, acpKVWire{Name: kv.Key, Value: kv.Value})
-		if strings.EqualFold(kv.Key, mcp.HeaderProtocolVersion) && strings.TrimSpace(kv.Value) == mcp.ProtocolStateless {
-			isStateless = true
+		if strings.EqualFold(kv.Key, mcp.HeaderProtocolVersion) {
+			if strings.TrimSpace(kv.Value) == mcp.ProtocolStateless {
+				isStateless = true
+			}
+			// Standard ACP v1 MCP clients (e.g. @modelcontextprotocol/sdk in dsh) manage
+			// MCP-Protocol-Version dynamically per request; injecting a static header causes
+			// initialize version mismatches and duplicate comma-joined headers.
+			if flavor != FlavorAntigravity {
+				continue
+			}
 		}
+		headerEntries = append(headerEntries, acpKVWire{Name: kv.Key, Value: kv.Value})
 	}
 	var meta jsonObj
 	if isStateless {

@@ -361,3 +361,33 @@ for raw in sys.stdin:
 		t.Fatalf("expected SetConfig permission mode change on dsh to report UnsupportedError for launch recycle")
 	}
 }
+
+func TestResolveSupportedEffortMapsAliasesForDeepSeekHarness(t *testing.T) {
+	cfgOpts := []json.RawMessage{
+		json.RawMessage(`{
+			"id": "reasoning_effort",
+			"category": "thought_level",
+			"type": "select",
+			"currentValue": "high",
+			"options": [
+				{"value": "off", "name": "Off"},
+				{"value": "low", "name": "Low"},
+				{"value": "high", "name": "High"},
+				{"value": "max", "name": "Max"}
+			]
+		}`),
+	}
+	cases := map[string]string{
+		"medium":  "high",
+		"xhigh":   "max",
+		"minimal": "low",
+		"none":    "off",
+		"low":     "low",
+		"bogus":   "bogus",
+	}
+	for in, want := range cases {
+		if got := resolveSupportedEffort(in, cfgOpts); got != want {
+			t.Fatalf("resolveSupportedEffort(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

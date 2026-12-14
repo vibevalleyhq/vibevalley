@@ -139,7 +139,7 @@ func (b *Bridge) ProbeRuntime(ctx context.Context, id string, settings protocol.
 		b.probeMu.RLock()
 		cachedModels, hasCachedModels := b.modelsCache[norm]
 		b.probeMu.RUnlock()
-		shouldProbeModels := includeModels || (!hasCachedModels && !rt.ProbesStartAgent())
+		shouldProbeModels := includeModels || !hasCachedModels
 
 		var wg sync.WaitGroup
 		wg.Go(func() {

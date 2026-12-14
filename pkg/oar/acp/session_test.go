@@ -49,7 +49,7 @@ func TestAcpMcpForwardingPreservesHeadersStatelessMetaAndStdioV1V2(t *testing.T)
 	if len(v2) != 2 {
 		t.Fatalf("expected 2 entries, got %d", len(v2))
 	}
-	checkHTTP := func(raw json.RawMessage) {
+	checkHTTP := func(raw json.RawMessage, expectProtoHeader bool) {
 		t.Helper()
 		typ, _ := strOf(raw, "type")
 		name, _ := strOf(raw, "name")
@@ -64,9 +64,12 @@ func TestAcpMcpForwardingPreservesHeadersStatelessMetaAndStdioV1V2(t *testing.T)
 			t.Fatalf("unmarshal headers: %v", err)
 		}
 		if !slices.Contains(parsed.Headers, acpKVWire{Name: "Authorization", Value: "Bearer tok-xyz"}) ||
-			!slices.Contains(parsed.Headers, acpKVWire{Name: "X-VibeValley-Session", Value: "sess-1"}) ||
-			!slices.Contains(parsed.Headers, acpKVWire{Name: mcp.HeaderProtocolVersion, Value: mcp.ProtocolStateless}) {
+			!slices.Contains(parsed.Headers, acpKVWire{Name: "X-VibeValley-Session", Value: "sess-1"}) {
 			t.Fatalf("missing expected headers: %+v", parsed.Headers)
+		}
+		hasProtoHeader := slices.Contains(parsed.Headers, acpKVWire{Name: mcp.HeaderProtocolVersion, Value: mcp.ProtocolStateless})
+		if expectProtoHeader != hasProtoHeader {
+			t.Fatalf("MCP-Protocol-Version header mismatch: want=%v got=%v headers=%+v", expectProtoHeader, hasProtoHeader, parsed.Headers)
 		}
 		pvRaw, ok := jsonPointer(raw, "/_meta/"+strings.ReplaceAll(mcp.MetaProtocolVersion, "/", "~1"))
 		pv, _ := decodeJSONString(pvRaw)
@@ -79,17 +82,17 @@ func TestAcpMcpForwardingPreservesHeadersStatelessMetaAndStdioV1V2(t *testing.T)
 			t.Fatalf("missing skills scheme _meta: %s", string(raw))
 		}
 	}
-	checkHTTP(v2[0])
+	checkHTTP(v2[0], true)
 	if typ, _ := strOf(v2[1], "type"); typ != "stdio" {
 		t.Fatalf("v2 stdio must include type=stdio, got %s", string(v2[1]))
 	}
 
-	// ACP v1 (Generic): HTTP preserves headers + _meta; stdio is untagged.
+	// ACP v1 (Generic): HTTP preserves auth/custom headers + _meta, omits static MCP-Protocol-Version; stdio is untagged.
 	v1, err := EncodeAcpMcpServers(FlavorGeneric, []core.McpServer{converted, localStdio})
 	if err != nil {
 		t.Fatalf("EncodeAcpMcpServers v1: %v", err)
 	}
-	checkHTTP(v1[0])
+	checkHTTP(v1[0], false)
 	if _, hasType := strOf(v1[1], "type"); hasType {
 		t.Fatalf("v1 stdio must omit type tag, got %s", string(v1[1]))
 	}

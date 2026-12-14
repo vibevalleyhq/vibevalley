@@ -406,7 +406,7 @@ func handshake(ctx context.Context, conn *jsonRPCConn, shared *acpShared, opts *
 	}
 
 	if opts.Effort != nil {
-		wantedEffort := *opts.Effort
+		wantedEffort := resolveSupportedEffort(*opts.Effort, configOptions)
 		configID := ""
 		if opt, ok := configOptionIn(configOptions, "thought_level"); ok {
 			configID, _ = strOf(opt, "id")
@@ -550,7 +550,7 @@ func applyLiveConfig(ctx context.Context, conn *jsonRPCConn, shared *acpShared, 
 	}
 
 	if effort != nil {
-		wantedEffort := *effort
+		wantedEffort := resolveSupportedEffort(*effort, configOptions)
 		configID := ""
 		if opt, ok := configOptionIn(configOptions, "thought_level"); ok {
 			configID, _ = strOf(opt, "id")
@@ -623,4 +623,39 @@ func applyLiveConfig(ctx context.Context, conn *jsonRPCConn, shared *acpShared, 
 		shared.permissionModeMu.Unlock()
 	}
 	return nil
+}
+
+// resolveSupportedEffort maps standard UI effort aliases (e.g. "medium" -> "high",
+// "xhigh" -> "max") onto the agent's advertised effort levels when the exact value
+// is not listed (for example DeepSeek Harness advertises off/low/high/max).
+func resolveSupportedEffort(wanted string, configOptions []json.RawMessage) string {
+	levels, def := ExtractEffortConfig(configOptions)
+	if len(levels) == 0 {
+		return wanted
+	}
+	if slices.Contains(levels, wanted) {
+		return wanted
+	}
+	var fallbacks []string
+	switch strings.ToLower(strings.TrimSpace(wanted)) {
+	case "medium":
+		fallbacks = []string{"high", "low"}
+	case "xhigh":
+		fallbacks = []string{"max", "high"}
+	case "minimal":
+		fallbacks = []string{"low", "off"}
+	case "none":
+		fallbacks = []string{"off", "low"}
+	default:
+		return wanted
+	}
+	for _, cand := range fallbacks {
+		if slices.Contains(levels, cand) {
+			return cand
+		}
+	}
+	if def != nil && *def != "" {
+		return *def
+	}
+	return wanted
 }

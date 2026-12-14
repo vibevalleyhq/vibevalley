@@ -16,7 +16,7 @@ import (
 const (
 	probeCacheKVNamespace = "runtimebridge"
 	probeCacheKVKey       = "probe_cache_v1"
-	probeCacheTTLMS       = 15 * 60 * 1000
+	probeCacheTTLMS       = 24 * 60 * 60 * 1000
 )
 
 type persistedRuntimeProbe struct {
