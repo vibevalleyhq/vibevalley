@@ -49,6 +49,7 @@ type ViewerSurfaceState struct {
 	Mode        *myui.Signal[ViewerMode]
 	SearchQuery *myui.Signal[string]
 	ShowSearch  *myui.Signal[bool]
+	Scroll      *myui.ScrollState
 }
 
 // NewViewerSurfaceState initializes reactive signals for ViewerSurface.
@@ -57,6 +58,7 @@ func NewViewerSurfaceState(initial ViewerMode) *ViewerSurfaceState {
 		Mode:        myui.NewSignal(initial),
 		SearchQuery: myui.NewSignal(""),
 		ShowSearch:  myui.NewSignal(false),
+		Scroll:      myui.NewScrollState(),
 	}
 }
 
@@ -158,7 +160,7 @@ func ViewerSurface(p design.Palette, state *ViewerSurfaceState, opts ViewerSurfa
 				design.Divider(p)
 			})
 
-			design.ScrollContainer(p, func() {
+			sv := design.ScrollContainer(p, func() {
 				myui.Box().Style(style.Padding(12)).Children(func() {
 					myui.Dynamic(func() {
 						switch state.Mode.Get() {
@@ -184,6 +186,10 @@ func ViewerSurface(p design.Palette, state *ViewerSurfaceState, opts ViewerSurfa
 						}
 					})
 				})
-			}).Style(style.Grow(1))
+			})
+			if state.Scroll != nil {
+				sv.TrackScroll(state.Scroll)
+			}
+			sv.Style(style.Grow(1))
 		})
 }

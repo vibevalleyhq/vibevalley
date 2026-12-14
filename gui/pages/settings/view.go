@@ -451,6 +451,7 @@ func (pg *Page) renderSettingsSidebar(s *shell.Shell, p design.Palette, activeTa
 		ActiveTab:        activeTab,
 		Groups:           groups,
 		CollapsedDomains: collapsed,
+		ScrollState:      s.ScrollState("settings:sidebar"),
 		OnToggleDomain: func(domainID string) {
 			pg.extraMu.Lock()
 			pg.extra.collapsedDomains[domainID] = !pg.extra.collapsedDomains[domainID]

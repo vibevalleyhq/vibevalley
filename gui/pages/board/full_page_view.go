@@ -271,10 +271,13 @@ func (pg *Page) renderIssueSheetAndDrawer(
 					drawerOpen := ps.inspectorDrawerOpen
 					pg.extraMu.Unlock()
 
+					issIDKey := string(currentIssID())
 					bizboard.IssueSheet(p, bizboard.IssueSheetProps{
 						DesktopOpen: desktopOpen,
 						DrawerOpen:  drawerOpen,
 						DrawerTitle: uxText(s, "属性", "Properties"),
+						MainScroll:  s.ScrollState("board:issue:main:" + issIDKey),
+						SideScroll:  s.ScrollState("board:issue:side:" + issIDKey),
 						OnWideChange: func(wide bool) {
 							pg.extraMu.Lock()
 							ensureBoardParityLocked(ex).sheetWide = wide

@@ -82,6 +82,10 @@ type InspectorProps struct {
 	ExportBytes    int
 	ActivityLogs   []InspectorActivityEntry
 	OnSeekActivity func(atSecs float64)
+
+	NodesScroll    *myui.ScrollState
+	ScriptScroll   *myui.ScrollState
+	ActivityScroll *myui.ScrollState
 }
 
 // InspectorPanel renders the right-hand Motion Inspector pane (Elements / Script / Activity tabs).
@@ -192,7 +196,7 @@ func renderInspectorNodesTab(p design.Palette, props InspectorProps) {
 			})
 		}
 
-		design.ScrollContainer(p, func() {
+		nodesSV := design.ScrollContainer(p, func() {
 			myui.Dynamic(func() {
 				visible, selectedRow := computeNodes(true)
 				myui.Column().Style(style.Padding(6, 8, 8, 8), style.Gap(1), style.Width(style.Percent(100))).Children(func() {
@@ -270,7 +274,11 @@ func renderInspectorNodesTab(p design.Palette, props InspectorProps) {
 					}
 				})
 			})
-		}).Style(style.Grow(1), style.MinHeight(0))
+		})
+		if props.NodesScroll != nil {
+			nodesSV.TrackScroll(props.NodesScroll)
+		}
+		nodesSV.Style(style.Grow(1), style.MinHeight(0))
 
 		// Quiet Project Summary when no element is selected; Selected Element Card when selected.
 		myui.Show(func() bool {
@@ -468,7 +476,7 @@ func renderInspectorScriptTab(p design.Palette, props InspectorProps) {
 					})
 			})
 
-		design.ScrollContainer(p, func() {
+		scriptSV := design.ScrollContainer(p, func() {
 			myui.Box().Style(style.Padding(10)).Children(func() {
 				widgets.CodeBlock(p, widgets.CodeBlockOptions{
 					Language:        lang,
@@ -477,7 +485,11 @@ func renderInspectorScriptTab(p design.Palette, props InspectorProps) {
 					OnCopy:          props.OnCopyScript,
 				})
 			})
-		}).Style(style.Grow(1), style.MinHeight(0))
+		})
+		if props.ScriptScroll != nil {
+			scriptSV.TrackScroll(props.ScriptScroll)
+		}
+		scriptSV.Style(style.Grow(1), style.MinHeight(0))
 	})
 }
 
@@ -486,7 +498,7 @@ func renderInspectorActivityTab(p design.Palette, props InspectorProps) {
 		if props.ExportDigest != "" {
 			design.NoticeStrip("check", fmt.Sprintf("%s · %s (%d B)", locales.VideoLatestExportDigest(), props.ExportDigest[:min(12, len(props.ExportDigest))], props.ExportBytes), "", design.TagToneOk, nil, p)
 		}
-		design.ScrollContainer(p, func() {
+		actSV := design.ScrollContainer(p, func() {
 			myui.Column().Style(style.Gap(6), style.Width(style.Percent(100))).Children(func() {
 				for i, entry := range props.ActivityLogs {
 					idx := i
@@ -518,6 +530,10 @@ func renderInspectorActivityTab(p design.Palette, props InspectorProps) {
 						})
 				}
 			})
-		}).Style(style.Grow(1), style.MinHeight(0))
+		})
+		if props.ActivityScroll != nil {
+			actSV.TrackScroll(props.ActivityScroll)
+		}
+		actSV.Style(style.Grow(1), style.MinHeight(0))
 	})
 }

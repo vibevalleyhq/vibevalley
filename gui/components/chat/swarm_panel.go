@@ -21,6 +21,10 @@ type AgentTeamPanelProps struct {
 	BoardQuerySig     *myui.Signal[string]
 	TranscriptSteps   []ChildStep
 	Zh                bool
+	OverviewScroll    *myui.ScrollState
+	RosterListScroll  *myui.ScrollState
+	RosterStepsScroll *myui.ScrollState
+	BoardScroll       *myui.ScrollState
 	OnSelectTab       func(tab string)
 	OnClose           func()
 	OnInspectMember   func(SwarmMemberView)
@@ -184,7 +188,7 @@ func renderSwarmTabs(p design.Palette, activeTab string, memberCount int, msgCou
 }
 
 func renderSwarmOverview(p design.Palette, props SwarmPanelProps, sw *SwarmView, memberMap map[string]SwarmMemberView) {
-	design.ScrollContainer(p, func() {
+	ovSV := design.ScrollContainer(p, func() {
 		myui.Column().Style(style.Padding(10, 12, 10, 12), style.Gap(8), style.Width(style.Percent(100))).Children(func() {
 			if sw.GoalTitle != "" || sw.GoalLine != "" {
 				myui.Column().BaseStyle(teamPanelGoalCardStyle, style.Background(p.Page), style.BorderColor(p.Line)).Children(func() {
@@ -279,7 +283,11 @@ func renderSwarmOverview(p design.Palette, props SwarmPanelProps, sw *SwarmView,
 				}
 			}
 		})
-	}).Style(style.Grow(1), style.MinHeight(0))
+	})
+	if props.OverviewScroll != nil {
+		ovSV.TrackScroll(props.OverviewScroll)
+	}
+	ovSV.Style(style.Grow(1), style.MinHeight(0))
 }
 
 func renderSwarmRoster(p design.Palette, props SwarmPanelProps, sw *SwarmView, memberMap map[string]SwarmMemberView) {
@@ -295,7 +303,7 @@ func renderSwarmRoster(p design.Palette, props SwarmPanelProps, sw *SwarmView, m
 	})
 
 	myui.Row().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100))).Children(func() {
-		design.ScrollContainer(p, func() {
+		rosterSV := design.ScrollContainer(p, func() {
 			myui.Column().Style(style.Padding(8), style.Gap(4), style.Width(style.Percent(100))).Children(func() {
 				for _, member := range sorted {
 					m := member
@@ -324,9 +332,13 @@ func renderSwarmRoster(p design.Palette, props SwarmPanelProps, sw *SwarmView, m
 						})
 				}
 			})
-		}).Style(style.Width(210), style.NoShrink(true), style.Height(style.Percent(100)), style.BorderWidth(0, 1, 0, 0), style.BorderColor(p.Line))
+		})
+		if props.RosterListScroll != nil {
+			rosterSV.TrackScroll(props.RosterListScroll)
+		}
+		rosterSV.Style(style.Width(210), style.NoShrink(true), style.Height(style.Percent(100)), style.BorderWidth(0, 1, 0, 0), style.BorderColor(p.Line))
 
-		design.ScrollContainer(p, func() {
+		stepsSV := design.ScrollContainer(p, func() {
 			myui.Column().Style(style.Padding(8, 12, 8, 12), style.Gap(6), style.Width(style.Percent(100))).Children(func() {
 				sel, ok := memberMap[props.SelectedMember]
 				if !ok {
@@ -348,7 +360,11 @@ func renderSwarmRoster(p design.Palette, props SwarmPanelProps, sw *SwarmView, m
 					ChildStepRow(p, step)
 				}
 			})
-		}).Style(style.Grow(1), style.MinWidth(0), style.Height(style.Percent(100)))
+		})
+		if props.RosterStepsScroll != nil {
+			stepsSV.TrackScroll(props.RosterStepsScroll)
+		}
+		stepsSV.Style(style.Grow(1), style.MinWidth(0), style.Height(style.Percent(100)))
 	})
 }
 
@@ -414,7 +430,7 @@ func renderSwarmBoard(p design.Palette, props SwarmPanelProps, sw *SwarmView, ag
 				})
 		}
 
-		design.ScrollContainer(p, func() {
+		boardSV := design.ScrollContainer(p, func() {
 			myui.Dynamic(func() {
 				query := strings.ToLower(strings.TrimSpace(querySig.Get()))
 				var filtered []SwarmMessageView
@@ -468,6 +484,10 @@ func renderSwarmBoard(p design.Palette, props SwarmPanelProps, sw *SwarmView, ag
 					}
 				})
 			})
-		}).Style(style.Grow(1), style.MinHeight(0))
+		})
+		if props.BoardScroll != nil {
+			boardSV.TrackScroll(props.BoardScroll)
+		}
+		boardSV.Style(style.Grow(1), style.MinHeight(0))
 	})
 }

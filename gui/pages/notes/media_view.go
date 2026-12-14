@@ -236,6 +236,7 @@ func renderNotesMediaView(p design.Palette, s *shell.Shell, st *Page, _ noteEntr
 
 	myui.Column().
 		Label("notes-media-record-view").
+		TrackScroll(s.ScrollState("notes:media")).
 		Style(
 			style.Grow(1),
 			style.Height(style.Percent(100)),

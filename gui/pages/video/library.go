@@ -161,7 +161,12 @@ func renderVideoGalleryTopBar(
 				})
 		})
 
-		myui.Show(func() bool { st.trackDomains(s, VideoDomainCatalog); st.mu.Lock(); defer st.mu.Unlock(); return len(st.Catalog) > 0 }, func() {
+		myui.Show(func() bool {
+			st.trackDomains(s, VideoDomainCatalog)
+			st.mu.Lock()
+			defer st.mu.Unlock()
+			return len(st.Catalog) > 0
+		}, func() {
 			design.Input(st.GallerySearch, design.InputOptions{
 				Label:       locales.VideoSearchProjects(),
 				LeadingIcon: "search",
@@ -361,7 +366,7 @@ func renderMotionGalleryGrid(
 						}
 					})
 			})
-		}).Style(style.Grow(1), style.MinHeight(0))
+		}).TrackScroll(s.ScrollState("video:gallery")).Style(style.Grow(1), style.MinHeight(0))
 	}, func() {
 		myui.Column().
 			Label("video-empty-state").

@@ -95,6 +95,9 @@ func renderMotionInspectorPanel(
 		PropFillInput:  st.PropFillInput,
 		PropTextInput:  st.PropTextInput,
 		Rev:            st.inspectorRev,
+		NodesScroll:    s.ScrollState("video:inspector:nodes:" + proj.ID),
+		ScriptScroll:   s.ScrollState("video:inspector:script:" + proj.ID + ":" + activeFile),
+		ActivityScroll: s.ScrollState("video:inspector:activity:" + proj.ID),
 		ReadRows:       readRows,
 		SelectedNodeID: selectedNodeID,
 		ReadSelectedNodeID: func() string {

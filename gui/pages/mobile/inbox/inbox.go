@@ -52,6 +52,7 @@ func (sc *Screen) Render(s *shell.Shell) {
 	myui.Show(hasItems, func() {
 		myui.ScrollView().
 			Label("mobile-inbox-scroll").
+			TrackScroll(s.ScrollState("mobile:inbox")).
 			Style(style.Grow(1), style.Width(style.Fill)).
 			PullToRefresh(sc.refreshing, func() {
 				_ = s.Tasks.Go("mobile-inbox-refresh", func(ctx context.Context) {

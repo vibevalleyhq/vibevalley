@@ -55,6 +55,7 @@ type CommentRailProps struct {
 	Outline            []CommentOutlineItem
 	ActiveOutlineID    string
 	OutlineFooter      func()
+	ScrollState        *myui.ScrollState
 	NowMs              int64
 
 	OnTabChange        func(tab CommentRailTab)
@@ -90,7 +91,7 @@ func PresenceStrip(p design.Palette, peers []BlockPresence, onPeerClick func(Blo
 					role = "agent"
 				}
 				btn := myui.ButtonBase().
-					Label("collab-peer-" + peer.ActorID).
+					Label("collab-peer-"+peer.ActorID).
 					Tooltip(peer.Name).
 					Style(
 						style.Direction(style.Horizontal),
@@ -243,7 +244,7 @@ func CommentRail(p design.Palette, props CommentRailProps) {
 				})
 
 			// Scrollable body
-			design.ScrollContainer(p, func() {
+			railScroll := design.ScrollContainer(p, func() {
 				myui.Column().
 					Style(style.Width(style.Percent(100)), style.Padding(12), style.Gap(10)).
 					Children(func() {
@@ -262,6 +263,9 @@ func CommentRail(p design.Palette, props CommentRailProps) {
 						}
 					})
 			})
+			if props.ScrollState != nil {
+				railScroll.TrackScroll(props.ScrollState)
+			}
 		})
 }
 
@@ -310,7 +314,7 @@ func renderCommentRailTabs(
 					wt = design.FontWeightMedium
 				}
 				myui.ButtonBase().
-					Label("comment-rail-tab-" + string(cur.id)).
+					Label("comment-rail-tab-"+string(cur.id)).
 					Style(
 						style.Grow(1),
 						style.Height(24),
@@ -466,7 +470,7 @@ func renderCommentRailThreads(
 		}
 
 		card := myui.Column().
-			Label("comment-thread-" + string(cur.ID)).
+			Label("comment-thread-"+string(cur.ID)).
 			Style(
 				style.Width(style.Percent(100)),
 				style.Padding(10),
@@ -551,7 +555,7 @@ func renderCommentRailThreads(
 					Children(func() {
 						for _, rep := range cur.Replies {
 							r := rep
-							myui.Column().Label("comment-reply-" + string(r.ID)).Style(style.Width(style.Percent(100)), style.Gap(3)).Children(func() {
+							myui.Column().Label("comment-reply-"+string(r.ID)).Style(style.Width(style.Percent(100)), style.Gap(3)).Children(func() {
 								myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(5)).Children(func() {
 									design.AgentAvatar(r.AuthorName, string(r.AuthorKind), 15, p)
 									design.Ellipsis(r.AuthorName, design.RoleCaption, p, style.Grow(1), style.MinWidth(0), style.TextColor(p.Ink), style.FontWeight(design.FontWeightMedium))
@@ -625,7 +629,7 @@ func renderCommentRailSuggestions(p design.Palette, props CommentRailProps, open
 			borderCol = p.Wheat.Alpha(0.75)
 		}
 		card := myui.Column().
-			Label("rail-suggestion-" + sid).
+			Label("rail-suggestion-"+sid).
 			Style(
 				style.Width(style.Percent(100)),
 				style.Padding(10),
@@ -688,12 +692,12 @@ func renderCommentRailOutline(p design.Palette, props CommentRailProps) {
 					wt = design.FontWeightMedium
 				}
 				myui.ButtonBase().
-					Label("outline-" + cur.ID).
+					Label("outline-"+cur.ID).
 					Style(
 						style.Direction(style.Horizontal),
 						style.Width(style.Percent(100)),
 						style.Justify(style.Start),
-						style.PaddingLeft(float32(6 + min(max(cur.Level, 0), 4)*10)),
+						style.PaddingLeft(float32(6+min(max(cur.Level, 0), 4)*10)),
 						style.PaddingRight(6),
 						style.PaddingY(4),
 						style.Radius(design.DefaultRadii.SM),

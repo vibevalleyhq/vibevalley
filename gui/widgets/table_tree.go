@@ -8,12 +8,13 @@ import (
 
 // DataTableOptions configures a VibeValley-styled virtualized data table.
 type DataTableOptions[T any, K comparable] struct {
-	Items      []T
-	Key        func(T) K
-	Columns    []myui.TableColumn
-	Selected   *myui.Signal[K]
-	EmptyText  string
-	RenderCell func(item T, col int)
+	Items       []T
+	Key         func(T) K
+	Columns     []myui.TableColumn
+	Selected    *myui.Signal[K]
+	ScrollState *myui.ScrollState
+	EmptyText   string
+	RenderCell  func(item T, col int)
 }
 
 // DataTable renders a virtualized resizable/sortable table built on mygo/ui's Table.
@@ -43,6 +44,9 @@ func DataTable[T any, K comparable](p design.Palette, opts DataTableOptions[T, K
 	})
 	if opts.Selected != nil {
 		el.Select(opts.Selected)
+	}
+	if opts.ScrollState != nil {
+		el.Element.TrackScroll(opts.ScrollState)
 	}
 	return el.Style(
 		style.Grow(1),

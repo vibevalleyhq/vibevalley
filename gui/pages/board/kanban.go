@@ -161,6 +161,7 @@ func (pg *Page) renderBoardKanbanPersistent(s *shell.Shell, p design.Palette, ex
 			design.Text(locales.BoardSwipeForMore(), design.RoleMuted, p, style.Padding(6, 16, 0, 16), style.NoShrink(true))
 		})
 		myui.Box().Label("board-kanban").
+			TrackScroll(s.ScrollState("board:kanban:x")).
 			Style(
 				style.Grow(1),
 				style.MinHeight(0),
@@ -674,6 +675,7 @@ func (pg *Page) renderBoardKanbanGrouped(s *shell.Shell, p design.Palette, ex *b
 
 	myui.Box().
 		Label("board-kanban-grouped").
+		TrackScroll(s.ScrollState("board:kanban-grouped:x:"+groupBy)).
 		Style(
 			style.Grow(1),
 			style.MinHeight(0),
@@ -717,7 +719,7 @@ func (pg *Page) renderBoardKanbanGrouped(s *shell.Shell, p design.Palette, ex *b
 										design.CountPill(fmt.Sprintf("%d", count), false, p)
 									})
 								})
-								design.ScrollContainer(p, func() {
+								groupSV := design.ScrollContainer(p, func() {
 									myui.Dynamic(func() {
 										snap, effectiveByID, groups := computeGroups()
 										var issues []protocol.Issue
@@ -738,6 +740,7 @@ func (pg *Page) renderBoardKanbanGrouped(s *shell.Shell, p design.Palette, ex *b
 										})
 									})
 								})
+								groupSV.TrackScroll(s.ScrollState("board:group-lane:" + groupBy + ":" + groupKey))
 							})
 					})
 				})

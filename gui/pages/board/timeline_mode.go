@@ -59,6 +59,8 @@ func (pg *Page) renderBoardTimelineGantt(
 				Compact:         look.Density == "compact",
 				SelectedID:      string(selectedID),
 				Scroll:          scroll,
+				VerticalScroll:  s.ScrollState("board:timeline:y"),
+				DrawerScroll:    s.ScrollState("board:timeline:drawer"),
 				OnOpen: func(id string) {
 					pg.SelectIssue(s, protocol.IssueId(id))
 				},

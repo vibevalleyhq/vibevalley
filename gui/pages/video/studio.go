@@ -336,7 +336,7 @@ func renderVideoLeftPane(p design.Palette, s *shell.Shell, st *Page, proj *motio
 						renderVideoFileSection(p, s, st, proj, locales.VideoAssets(), assets, activeFile)
 					})
 				})
-			}).Style(style.Grow(1), style.MinHeight(0))
+			}).TrackScroll(s.ScrollState("video:left:"+proj.ID)).Style(style.Grow(1), style.MinHeight(0))
 		})
 }
 
@@ -445,10 +445,10 @@ func renderMotionTimelineBar(
 	}
 
 	TimelineBar(p, TimelineBarProps{
-		Track:       track,
-		ReadState:   readState,
-		TimelineRef: &st.transport.timelineEl,
-		TimecodeRef: &st.transport.timecodeEl,
+		Track:        track,
+		ReadState:    readState,
+		TimelineRef:  &st.transport.timelineEl,
+		TimecodeRef:  &st.transport.timecodeEl,
 		LivePlayhead: st.LivePlayhead,
 		ScheduleRepaint: func(pt *myui.Painter) {
 			st.SchedulePlaybackRepaint(s, pt, proj)

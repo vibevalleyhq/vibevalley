@@ -117,7 +117,7 @@ func (sc *Screen) renderIssueActions(s *shell.Shell, iss protocol.Issue, p desig
 								}
 							}
 						})
-					})
+					}).TrackScroll(s.ScrollState("mobile:board:acts:" + string(iss.Id)))
 				})
 			}
 		})

@@ -269,6 +269,7 @@ func FloatingTaskHud(p design.Palette, s *shell.Shell, pg *Page, opts ChatCompos
 		Open:        opts.TaskHudOpen,
 		Pinned:      opts.TaskHudPinned,
 		Zh:          s != nil && s.Locale == protocol.LocaleZh,
+		ScrollState: pg.rightHubScrollState(s, "projects:task-hud:"+opts.SessionID),
 		OnExpand: func() {
 			pg.mu.Lock()
 			pg.TaskHudOpen = true

@@ -153,7 +153,7 @@ func (sc *Screen) Render(s *shell.Shell) {
 										sc.renderIssueCard(s, iss, p)
 									})
 								})
-						})
+						}).TrackScroll(s.ScrollState("mobile:board:lane:" + string(laneStatus)))
 					}, func() {
 						shell.EmptyState("issues", locales.BoardLaneEmpty(blocks.IssueStatusLabel(laneStatus)), p)
 					})
@@ -281,7 +281,7 @@ func (sc *Screen) renderIssueDetail(s *shell.Shell, p design.Palette) {
 					sc.renderIssueActions(s, iss, p)
 				})
 		})
-	})
+	}).TrackScroll(s.ScrollState("mobile:board:detail:" + s.SelectedIssueID.Peek()))
 }
 
 func (sc *Screen) renderIssueStageAndHero(iss protocol.Issue, p design.Palette) {

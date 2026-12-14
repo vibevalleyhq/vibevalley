@@ -28,10 +28,11 @@ type ViewState struct {
 	// Overrides holds explicit fold choices per run key (true = collapsed).
 	Overrides *myui.Signal[map[string]bool]
 	// Expanded is the set of step seqs whose inline detail is open.
-	Expanded *myui.Signal[map[int64]bool]
-	MarkOpen *myui.Signal[bool]
-	MarkSeq  *myui.Signal[int64]
-	MarkWant *myui.Signal[string]
+	Expanded        *myui.Signal[map[int64]bool]
+	MarkOpen        *myui.Signal[bool]
+	MarkSeq         *myui.Signal[int64]
+	MarkWant        *myui.Signal[string]
+	InspectorScroll *myui.ScrollState
 }
 
 func neverEqualMap[K comparable](a, b map[K]bool) bool { return false }
@@ -39,18 +40,19 @@ func neverEqualMap[K comparable](a, b map[K]bool) bool { return false }
 // NewViewState returns a state with the legacy defaults: timeline shown, nothing selected.
 func NewViewState() *ViewState {
 	return &ViewState{
-		Query:         myui.NewSignal(""),
-		Filter:        myui.NewSignal(StepFilterAll),
-		ShowTimeline:  myui.NewSignal(true),
-		Scale:         myui.NewSignal(ScaleDuration),
-		Selected:      myui.NewSignal(int64(-1)),
-		InspectorOpen: myui.NewSignal(false),
-		Tab:           myui.NewSignal(InspectorSummary),
-		Overrides:     myui.NewSignalFunc(map[string]bool{}, neverEqualMap[string]),
-		Expanded:      myui.NewSignalFunc(map[int64]bool{}, neverEqualMap[int64]),
-		MarkOpen:      myui.NewSignal(false),
-		MarkSeq:       myui.NewSignal(int64(-1)),
-		MarkWant:      myui.NewSignal(""),
+		Query:           myui.NewSignal(""),
+		Filter:          myui.NewSignal(StepFilterAll),
+		ShowTimeline:    myui.NewSignal(true),
+		Scale:           myui.NewSignal(ScaleDuration),
+		Selected:        myui.NewSignal(int64(-1)),
+		InspectorOpen:   myui.NewSignal(false),
+		Tab:             myui.NewSignal(InspectorSummary),
+		Overrides:       myui.NewSignalFunc(map[string]bool{}, neverEqualMap[string]),
+		Expanded:        myui.NewSignalFunc(map[int64]bool{}, neverEqualMap[int64]),
+		MarkOpen:        myui.NewSignal(false),
+		MarkSeq:         myui.NewSignal(int64(-1)),
+		MarkWant:        myui.NewSignal(""),
+		InspectorScroll: myui.NewScrollState(),
 	}
 }
 
@@ -360,11 +362,12 @@ func (c *viewCtl) renderInspector() {
 	props := StepInspectorProps{
 		Row: e.Row, GroupLabel: e.GroupLabel, Live: e.Live, SessionCwd: c.props.SessionCwd,
 		HasPrev: idx > 0, HasNext: idx >= 0 && idx+1 < len(entries),
-		Tab:     c.st.Tab,
-		OnPrev:  func() { c.stepSelection(-1) },
-		OnNext:  func() { c.stepSelection(1) },
-		OnClose: func() { c.st.InspectorOpen.Set(false) },
-		OnCopy:  c.props.OnCopy, OnOpenFile: c.props.OnOpenFile, OnOpenDiff: c.props.OnOpenDiff,
+		Tab:         c.st.Tab,
+		ScrollState: c.st.InspectorScroll,
+		OnPrev:      func() { c.stepSelection(-1) },
+		OnNext:      func() { c.stepSelection(1) },
+		OnClose:     func() { c.st.InspectorOpen.Set(false) },
+		OnCopy:      c.props.OnCopy, OnOpenFile: c.props.OnOpenFile, OnOpenDiff: c.props.OnOpenDiff,
 	}
 	if c.props.OnMarkWrong != nil {
 		props.OnMarkWrong = c.openMarkWrong

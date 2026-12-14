@@ -331,7 +331,7 @@ func (pg *Page) RenderChannelPanels(
 				})
 			})
 
-			myui.Column().Style(style.Grow(1), style.Padding(12), style.Gap(10), style.Overflow(style.Scroll)).Children(func() {
+			myui.Column().TrackScroll(s.ScrollState("channels:panel:"+string(kind)+":"+activeID)).Style(style.Grow(1), style.Padding(12), style.Gap(10), style.Overflow(style.Scroll)).Children(func() {
 				switch kind {
 				case ChannelPanelThread:
 					if threadRoot != nil {

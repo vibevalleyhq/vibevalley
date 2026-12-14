@@ -90,7 +90,7 @@ func (sc *Screen) Render(s *shell.Shell) {
 						}
 					})
 				})
-			})
+			}).TrackScroll(s.ScrollState("mobile:chat:channels"))
 		})
 		// Mount a fresh read when the identity changes. NewAsync drops responses from
 		// disposed owners, including a late A response after A → B → A.
@@ -158,7 +158,7 @@ func (d *composer) render(s *shell.Shell, dest destination, p design.Palette) {
 				}
 			})
 		})
-	})
+	}).TrackScroll(s.ScrollState("mobile:chat:msgs:" + dest.channel))
 	shell.Notice(d.notice, p)
 	myui.Row().Label("mobile-chat-composer").Style(style.Width(style.Fill), style.Padding(10), style.Gap(8), style.Align(style.Center), style.Background(p.Elevated), style.NoShrink(true)).Children(func() {
 		input := shell.TextField(d.draft, locales.MobileChatPlaceholder(), p)
