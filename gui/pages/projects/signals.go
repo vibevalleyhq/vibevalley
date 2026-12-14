@@ -23,8 +23,8 @@ func (pg *Page) activeSelectionKeyLocked() string {
 		return ""
 	}
 	sw := sessions[activeIdx]
-	if sid := sw.SessionID(); sid != "" {
-		return sid
+	if k := sw.Key(); k != "" {
+		return k
 	}
 	return fmt.Sprintf("%s-%d", repo.ID, activeIdx)
 }

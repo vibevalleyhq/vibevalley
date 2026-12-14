@@ -111,13 +111,13 @@ func TestSelectChatAgentClearsCrossRuntimeModelAndRebindsSession(t *testing.T) {
 		t.Fatalf("expected empty Antigravity session unbound at Send time, got sid=%q key=%q", reboundSID, reboundKey)
 	}
 	sw := repo.Layout.ActiveSessionPtr()
-	if sw == nil || sw.SessionID() != "" || sw.Chat.Kind.Runtime != "codex" || len(repo.Layout.Sessions) != 1 {
+	if sw == nil || sw.SessionID() != "" || sw.Runtime != "codex" || len(repo.Layout.Sessions) != 1 {
 		t.Fatalf("expected in-place pending Codex tab replacement (1 tab), got %+v (len=%d)", sw, len(repo.Layout.Sessions))
 	}
 
 	// 2. When the active session already has history on Antigravity, sending after switching
 	//    to Codex must preserve the Antigravity session and open a second tab for Codex.
-	repo.Layout.CloseTab(sw.Chat.ID)
+	repo.Layout.CloseSession(sw.Key())
 	repo.Layout.OpenChatSession("sess-agy-history", "antigravity", dir, new("Existing Chat"))
 	pg.SessionEvents["sess-agy-history"] = []protocol.SessionEvent{
 		protocol.NewSessionEvent(1, 1, 1000, protocol.SessionEventTypeUserMessage, "hello"),
@@ -138,11 +138,11 @@ func TestSelectChatAgentClearsCrossRuntimeModelAndRebindsSession(t *testing.T) {
 	if len(repo.Layout.Sessions) != 2 {
 		t.Fatalf("expected 2 tabs (existing Antigravity + new Codex), got %d", len(repo.Layout.Sessions))
 	}
-	if repo.Layout.Sessions[0].SessionID() != "sess-agy-history" || repo.Layout.Sessions[0].Chat.Kind.Runtime != "antigravity" {
+	if repo.Layout.Sessions[0].SessionID() != "sess-agy-history" || repo.Layout.Sessions[0].Runtime != "antigravity" {
 		t.Fatalf("expected first tab to remain sess-agy-history on antigravity, got %+v", repo.Layout.Sessions[0])
 	}
 	active := repo.Layout.ActiveSessionPtr()
-	if active == nil || active.Chat.Kind.Runtime != "codex" {
+	if active == nil || active.Runtime != "codex" {
 		t.Fatalf("expected active tab to be new codex session, got %+v", active)
 	}
 	if ui := pg.SessionUI[forkKey]; ui == nil || ui.ActiveModel != "gpt-6.3-astra" || ui.ActiveRuntime != "codex" {

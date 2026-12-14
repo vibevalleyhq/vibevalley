@@ -34,13 +34,13 @@ func (pg *Page) cycleActiveRepoSession(s *shell.Shell, delta int) bool {
 	n := len(repo.Layout.Sessions)
 	nextIdx := (repo.Layout.ActiveSession + delta + n) % n
 	target := repo.Layout.Sessions[nextIdx]
-	tabID := target.Chat.ID
+	sessionKey := target.Key()
 	sid := target.SessionID()
 	cwd := target.CWD()
-	rt := target.Chat.Kind.Runtime
+	rt := target.Runtime
 	pg.mu.Unlock()
 
-	pg.activateSession(s, repo, tabID, sid, cwd, rt, false)
+	pg.activateSession(s, repo, sessionKey, sid, cwd, rt, false)
 	return true
 }
 
@@ -99,43 +99,44 @@ func (pg *Page) openNewSessionOptimistic(s *shell.Shell, repo *RepoEntry) string
 func (pg *Page) archiveActiveSessionWithUndo(s *shell.Shell) {
 	pg.mu.Lock()
 	repo := pg.activeRepoLocked()
-	var tabID workspace.TabID
-	var sid string
+	var sessionKey, sid string
 	if repo != nil {
 		if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
-			tabID, sid = sw.Chat.ID, sw.SessionID()
+			sessionKey, sid = sw.Key(), sw.SessionID()
 		}
 	}
 	pg.mu.Unlock()
-	if repo != nil && tabID != 0 {
-		pg.archiveSessionWithUndo(s, repo, tabID, sid)
+	if repo != nil && (sessionKey != "" || sid != "") {
+		pg.archiveSessionWithUndo(s, repo, sessionKey, sid)
 	}
 }
 
 // archiveSessionWithUndo removes a session immediately and offers a 5s Undo toast (#066).
-func (pg *Page) archiveSessionWithUndo(s *shell.Shell, repo *RepoEntry, tabID workspace.TabID, sessionID string) {
+func (pg *Page) archiveSessionWithUndo(s *shell.Shell, repo *RepoEntry, sessionKey string, sessionID string) {
 	if repo == nil {
 		return
 	}
+	targetKey := firstNonEmpty(sessionID, sessionKey)
 	pg.mu.Lock()
 	tabIdx := -1
 	var snap archivedSessionSnapshot
 	for i, sw := range repo.Layout.Sessions {
-		if sw.Chat.ID == tabID || (sessionID != "" && sw.SessionID() == sessionID) {
+		if (sessionID != "" && sw.SessionID() == sessionID) || (targetKey != "" && sw.Key() == targetKey) {
 			tabIdx = i
 			title := ""
-			if sw.Chat.Kind.Title != nil {
-				title = *sw.Chat.Kind.Title
+			if sw.Title != nil {
+				title = *sw.Title
 			}
 			snap = archivedSessionSnapshot{
 				RepoID: repo.ID, TabIndex: i, SessionID: sw.SessionID(),
-				Runtime: sw.Chat.Kind.Runtime, CWD: sw.CWD(), Title: title,
+				Runtime: sw.Runtime, CWD: sw.CWD(), Title: title,
 				Events: append([]protocol.SessionEvent(nil), pg.SessionEvents[sw.SessionID()]...),
 			}
 			if ui := pg.SessionUI["sess:"+sw.SessionID()]; ui != nil {
 				copyUI := *ui
 				snap.UI = &copyUI
 			}
+			targetKey = sw.Key()
 			break
 		}
 	}
@@ -144,17 +145,13 @@ func (pg *Page) archiveSessionWithUndo(s *shell.Shell, repo *RepoEntry, tabID wo
 		return
 	}
 	pg.ux.LastArchivedSession = &snap
-	for _, ct := range repo.Layout.CloseTab(tabID) {
-		if ct.Kind.Kind == workspace.PaneTerminal && ct.Kind.TerminalID != "" {
-			pg.closePTYLocked(ct.Kind.TerminalID)
-		}
-	}
+	repo.Layout.CloseSession(targetKey)
 	if len(repo.Layout.Sessions) == 0 {
 		repo.Layout.OpenChatSession("", pg.defaultSessionUILocked("").ActiveRuntime, repo.Path, new("Antigravity"))
 	}
 	var nextSID, nextRT string
 	if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
-		nextSID, nextRT = sw.SessionID(), sw.Chat.Kind.Runtime
+		nextSID, nextRT = sw.SessionID(), sw.Runtime
 	}
 	nextDraft, nextFile := pg.restoreSessionUILocked(pg.sessionKeyForRepoSessionLocked(repo, nextSID), nextRT)
 	tg := pg.ensureTasksLocked()

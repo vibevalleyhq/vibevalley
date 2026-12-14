@@ -15,7 +15,7 @@
 
 ## 5.3 弹性分栏与 Note 笔记（3+1 原语）
 
-- **工作区分栏（`gui/host/workspace/{layout,store,projection}.go`）**：工作区左右栏默认 `280px`（范围 `180–560px`），窗宽 `< 1040px` 自动隐藏右检查器；主区递归切分窗格并持久化比例。
+- **工作区分栏（`gui/host/workspace/{layout,store}.go`）**：工作区以 Session 为唯一组织维度，左右栏默认 `280px`（范围 `180–560px`），窗宽 `< 1040px` 自动隐藏右检查器并按会话持久化比例。
 - **Note 工作台（`gui/pages/notes/`、`internal/note/`、`pkg/crdt/`、`pkg/canvas/`）**：
   - `doc`：块级文档，支持 `/` 菜单、`[[` 双链、GFM、图表（`pkg/chart`）、Mermaid（`pkg/pele`）与沙箱预览（禁 `allow-same-origin`）。
   - `base`：`table`/`board`/`gallery`/`timeline` 四视图、行详情抽屉与批量派工。

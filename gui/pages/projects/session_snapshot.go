@@ -47,7 +47,7 @@ func (pg *Page) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
 	if repo != nil {
 		if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
 			activeSessionID = sw.SessionID()
-			tabRuntime = sw.Chat.Kind.Runtime
+			tabRuntime = sw.Runtime
 		}
 	}
 	paneKey := pg.sessionKeyForRepoSessionLocked(repo, activeSessionID)

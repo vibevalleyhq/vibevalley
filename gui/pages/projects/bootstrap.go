@@ -110,7 +110,7 @@ func (pg *Page) fetchRepoListRPC(s *shell.Shell) {
 			var sid, rt string
 			if sw := active.Layout.ActiveSessionPtr(); sw != nil {
 				sid = sw.SessionID()
-				rt = sw.Chat.Kind.Runtime
+				rt = sw.Runtime
 			}
 			if key := pg.sessionKeyForRepoSessionLocked(active, sid); key != "" {
 				if pg.SessionUI[key] != nil {
@@ -380,12 +380,7 @@ func (pg *Page) syncReposFromBridgeLocked(s *shell.Shell) *pendingDiffLoad {
 			sw := r.Layout.Sessions[i]
 			sid := sw.SessionID()
 			if sid != "" && pg.knownBridgeSessions[sid] && !liveIDs[sid] {
-				closed := r.Layout.CloseTab(sw.Chat.ID)
-				for _, ct := range closed {
-					if ct.Kind.Kind == workspace.PaneTerminal && ct.Kind.TerminalID != "" {
-						pg.closePTYLocked(ct.Kind.TerminalID)
-					}
-				}
+				r.Layout.CloseSession(sid)
 				if pg.SessionUI != nil {
 					if ui := pg.SessionUI["sess:"+sid]; ui != nil {
 						for _, rt := range ui.RightTerminals {
@@ -575,7 +570,7 @@ func (pg *Page) applySavedLayoutLocked(entry *RepoEntry, sessions []protocol.Ses
 	if !ok || len(savedL.Sessions) == 0 {
 		return
 	}
-	entry.Layout = savedL
+	entry.Layout = savedL.Clone()
 	for _, sess := range sessions {
 		if sess.Cwd != nil && filepath.Clean(strings.TrimSpace(*sess.Cwd)) == entry.Path {
 			attachSessionToRepoLayout(entry, sess)
@@ -600,40 +595,36 @@ func attachSessionToRepoLayout(entry *RepoEntry, sess protocol.SessionView) bool
 	if sess.Cwd != nil && strings.TrimSpace(*sess.Cwd) != "" {
 		cwd = filepath.Clean(strings.TrimSpace(*sess.Cwd))
 	}
-	if tabID, ok := entry.Layout.FindChatBySessionID(sid); ok {
+	if existing := entry.Layout.SessionPtr(sid); existing != nil {
 		changed := false
-		if tab := entry.Layout.TabPtr(tabID); tab != nil {
-			if tab.Kind.Title == nil || *tab.Kind.Title != title {
-				tCopy := title
-				tab.Kind.Title = &tCopy
-				changed = true
-			}
-			if rt != "" && tab.Kind.Runtime != rt {
-				tab.Kind.Runtime = rt
-				changed = true
-			}
-			if cwd != "" && tab.Kind.CWD != cwd {
-				tab.Kind.CWD = cwd
-				changed = true
-			}
+		if existing.Title == nil || *existing.Title != title {
+			tCopy := title
+			existing.Title = &tCopy
+			changed = true
+		}
+		if rt != "" && existing.Runtime != rt {
+			existing.Runtime = rt
+			changed = true
+		}
+		if cwd != "" && existing.Dir != cwd {
+			existing.Dir = cwd
+			changed = true
 		}
 		return changed
 	}
-	var prevTabID workspace.TabID
-	var prevHasReal bool
+	var prevSID string
 	if cur := entry.Layout.ActiveSessionPtr(); cur != nil && cur.SessionID() != "" {
-		prevTabID = cur.Chat.ID
-		prevHasReal = true
+		prevSID = cur.SessionID()
 	}
 	tCopy := title
 	entry.Layout.OpenChatSession(sid, rt, cwd, &tCopy)
 	for i := len(entry.Layout.Sessions) - 1; i >= 0; i-- {
 		if entry.Layout.Sessions[i].SessionID() == "" {
-			entry.Layout.CloseTab(entry.Layout.Sessions[i].Chat.ID)
+			entry.Layout.CloseSession(entry.Layout.Sessions[i].Key())
 		}
 	}
-	if prevHasReal {
-		entry.Layout.Activate(prevTabID)
+	if prevSID != "" {
+		entry.Layout.Activate(prevSID)
 	}
 	return true
 }

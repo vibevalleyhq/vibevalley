@@ -159,10 +159,9 @@ func (a *Service) SessionOpenWorkspace(ctx context.Context, req protocol.Session
 			return ws, nil
 		}
 	}
+	// Always mint VibeValley's own internal session ID ("sess_...") for new sessions;
+	// external runtime conversation/thread IDs stay isolated in SessionExtra.AgentSession.
 	id := core.PrefixedID("sess")
-	if req.SessionId != nil && strings.TrimSpace(*req.SessionId) != "" {
-		id = strings.TrimSpace(*req.SessionId)
-	}
 	name := rt
 	if req.Title != nil && strings.TrimSpace(*req.Title) != "" {
 		name = strings.TrimSpace(*req.Title)

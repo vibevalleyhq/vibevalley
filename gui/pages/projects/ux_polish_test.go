@@ -214,16 +214,9 @@ func TestProjectsUXSessionSwitchOptimisticAndArchiveUndo(t *testing.T) {
 	// #066: Archive session with 5s Undo toast restores original session & events
 	pg.mu.Lock()
 	pg.SessionEvents["sess-b"] = []protocol.SessionEvent{{Seq: 1, Type: protocol.SessionEventTypeUserMessage, Text: "keep me"}}
-	betaTabID := repo.Layout.Sessions[2].Chat.ID
-	for _, sw := range repo.Layout.Sessions {
-		if sw.SessionID() == "sess-b" {
-			betaTabID = sw.Chat.ID
-			break
-		}
-	}
 	pg.mu.Unlock()
 
-	pg.archiveSessionWithUndo(s, repo, betaTabID, "sess-b")
+	pg.archiveSessionWithUndo(s, repo, "sess-b", "sess-b")
 	if _, ok := repo.Layout.FindChatBySessionID("sess-b"); ok {
 		t.Fatalf("expected sess-b to be removed immediately on archive")
 	}

@@ -275,18 +275,12 @@ func TestProjectsTitleSyncAndCloseFlushAcrossRestart(t *testing.T) {
 
 	pg1.mu.Lock()
 	pg1.syncReposFromBridgeLocked(sh1)
-	tab1ID, ok1 := repo1.Layout.FindChatBySessionID("sess-1")
-	tab2ID, ok2 := repo1.Layout.FindChatBySessionID("sess-2")
 	var gotTitle1, gotTitle2 string
-	if ok1 {
-		if t1 := repo1.Layout.TabPtr(tab1ID); t1 != nil && t1.Kind.Title != nil {
-			gotTitle1 = *t1.Kind.Title
-		}
+	if t1 := repo1.Layout.SessionPtr("sess-1"); t1 != nil && t1.Title != nil {
+		gotTitle1 = *t1.Title
 	}
-	if ok2 {
-		if t2 := repo1.Layout.TabPtr(tab2ID); t2 != nil && t2.Kind.Title != nil {
-			gotTitle2 = *t2.Kind.Title
-		}
+	if t2 := repo1.Layout.SessionPtr("sess-2"); t2 != nil && t2.Title != nil {
+		gotTitle2 = *t2.Title
 	}
 	pg1.mu.Unlock()
 	if gotTitle1 != "修复架构重排问题" || gotTitle2 != "继续上次聊天并更新标题" {
@@ -294,7 +288,7 @@ func TestProjectsTitleSyncAndCloseFlushAcrossRestart(t *testing.T) {
 	}
 
 	// Switch to sess-1 and close Page without manually calling FlushPersistedState -> Close() must flush.
-	pg1.activateSession(sh1, repo1, tab1ID, "sess-1", dir, "antigravity", false)
+	pg1.activateSession(sh1, repo1, "sess-1", "sess-1", dir, "antigravity", false)
 	pg1.Close()
 
 	// Restart into a new Page where bridge sessions sync BEFORE persisted state finishes loading.
@@ -324,8 +318,8 @@ func TestProjectsTitleSyncAndCloseFlushAcrossRestart(t *testing.T) {
 	if repo2 != nil {
 		if sw := repo2.Layout.ActiveSessionPtr(); sw != nil {
 			activeSID = sw.SessionID()
-			if sw.Chat.Kind.Title != nil {
-				activeTitle = *sw.Chat.Kind.Title
+			if sw.Title != nil {
+				activeTitle = *sw.Title
 			}
 		}
 	}
@@ -379,5 +373,79 @@ func TestCompactToolCallVerticalCadenceAndNoTopStatusNotice(t *testing.T) {
 	}
 	if pitch := r4.Y - r3.Y; pitch > 28 {
 		t.Fatalf("expected compact vertical pitch between consecutive tool rows (<=28px), got %.1fpx (r3=%+v r4=%+v)", pitch, r3, r4)
+	}
+}
+
+func TestSidebarClickBottomSessionSelectsExactSessionAfterFileOpensAndReload(t *testing.T) {
+	ctx := context.Background()
+	memStore, err := workspace.OpenInMemoryStore(ctx)
+	if err != nil {
+		t.Fatalf("OpenInMemoryStore: %v", err)
+	}
+	defer memStore.Close()
+
+	pg, sh, _ := newSeededProjectsHarness(t)
+	pg.AttachPersistence(ctx, memStore)
+
+	dir := initTempGitRepoUX(t)
+	repo := BuildRepoEntry("vibevalley", dir, nil, nil)
+	repo.Layout.Sessions = nil
+	rows := []struct {
+		id, rt, title string
+	}{
+		{"sess_claude_1", "claude", "Claude Code"},
+		{"sess_claude_2", "claude", "Claude Code"},
+		{"sess_agy_1", "antigravity", "UX Principles And Project Optimization"},
+		{"sess_agy_2", "antigravity", "视频页面UI布局优化意见"},
+		{"sess_8c68eb8a5ea7590d", "antigravity", "Terminal Font Appears Thicker"},
+		{"sess_372e36ef22c657f6", "antigravity", "Issue And Notes Optimization"},
+		{"sess_c0aa5b337fc4d080", "codex", "为何你写的关于一条差评有多重"},
+		{"sess_5c4aee24517e1363", "codex", "从你的角度看看，咱们video 制作还有什么值得优化的地方？"},
+	}
+	for _, r := range rows {
+		repo.Layout.OpenChatSession(r.id, r.rt, dir, new(r.title))
+	}
+	repo.Layout.Activate("sess_8c68eb8a5ea7590d")
+
+	pg.mu.Lock()
+	pg.Repos = []*RepoEntry{repo}
+	pg.ActiveRepoID = repo.ID
+	pg.ExpandedRepos[repo.ID] = true
+	pg.SidebarVisible = true
+	for _, r := range rows {
+		pg.SessionEventsLoaded[r.id] = true
+	}
+	pg.mu.Unlock()
+
+	// Open files in the right hub on row #5 ("Terminal Font Appears Thicker"), flush & reload persistence.
+	pg.openFileInPrimarySource(sh, repo, "README.md")
+	if err := pg.FlushPersistedState(ctx); err != nil {
+		t.Fatalf("FlushPersistedState: %v", err)
+	}
+
+	sh.Navigate(string(shell.RouteProjects))
+	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
+	tester.Frame()
+
+	// Clicking bottom row #8 (index 7) must activate and highlight sess_5c4aee24517e1363, never row #5.
+	if err := tester.Click("project-session-vibevalley-7"); err != nil {
+		t.Fatalf("Click bottom session row 7: %v", err)
+	}
+	tester.Frame()
+
+	pg.mu.Lock()
+	activeSW := repo.Layout.ActiveSessionPtr()
+	var gotSID string
+	if activeSW != nil {
+		gotSID = activeSW.SessionID()
+	}
+	pg.mu.Unlock()
+
+	if gotSID != "sess_5c4aee24517e1363" {
+		t.Fatalf("expected active session sess_5c4aee24517e1363 after clicking row 7, got %q", gotSID)
+	}
+	if sel := pg.domains.ActiveSession.Peek(); sel != "sess_5c4aee24517e1363" {
+		t.Fatalf("expected highlighted ActiveSession signal sess_5c4aee24517e1363, got %q", sel)
 	}
 }

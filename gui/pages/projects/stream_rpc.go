@@ -7,67 +7,12 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/gui/components/chat"
-	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/locales"
 )
-
-func (pg *Page) closeWorkspaceSessionRPC(s *shell.Shell, repo *RepoEntry, tabID workspace.TabID, sessionID string) {
-	if s != nil && s.Bridge != nil && sessionID != "" {
-		ctx, cancel := rpcTimeoutCtx()
-		defer cancel()
-		if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionCloseWorkspace.Op(), protocol.SessionCloseWorkspaceInput{Id: sessionID}); err != nil {
-			s.NotifyError(locales.AgentsCloseWorkspace(), err)
-			return
-		}
-	}
-	var nextSID, nextRT, nextDraft, nextFile string
-	switched := false
-	pg.mu.Lock()
-	if sessionID != "" && pg.SessionUI != nil {
-		if closedUI := pg.SessionUI["sess:"+sessionID]; closedUI != nil {
-			for _, rt := range closedUI.RightTerminals {
-				pg.closePTYLocked(rt.TermID)
-			}
-		}
-		delete(pg.SessionUI, "sess:"+sessionID)
-	}
-	if pg.StreamSessionID == sessionID && pg.StreamCancel != nil {
-		pg.StreamCancel()
-		pg.StreamCancel = nil
-		pg.StreamSessionID = ""
-	}
-	if repo != nil {
-		closed := repo.Layout.CloseTab(tabID)
-		for _, ct := range closed {
-			if ct.Kind.Kind == workspace.PaneTerminal && ct.Kind.TerminalID != "" {
-				pg.closePTYLocked(ct.Kind.TerminalID)
-			}
-		}
-		if len(repo.Layout.Sessions) == 0 {
-			repo.Layout.OpenChatSession("", pg.defaultSessionUILocked("").ActiveRuntime, repo.Path, new("Antigravity"))
-		}
-		if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
-			nextSID = sw.SessionID()
-			nextRT = sw.Chat.Kind.Runtime
-		}
-		targetKey := pg.sessionKeyForRepoSessionLocked(repo, nextSID)
-		if pg.ActiveSessionUIKey == "sess:"+sessionID || pg.ActiveRepoID == repo.ID {
-			nextDraft, nextFile = pg.restoreSessionUILocked(targetKey, nextRT)
-			switched = true
-		}
-	}
-	pg.mu.Unlock()
-	if switched {
-		pg.notifySelectSession(nextSID)
-		pg.applyRestoredSessionSignals(nextDraft, nextFile)
-	}
-	pg.schedulePersistProjectsState(s)
-	pg.bump(s)
-}
 
 func (pg *Page) sendSessionPromptRPC(s *shell.Shell, repo *RepoEntry, text string) {
 	pg.sendSessionPromptWithAttachmentsRPC(s, repo, text, nil, true)

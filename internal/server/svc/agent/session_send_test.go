@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -89,4 +90,30 @@ func TestSessionSendPersistsKeyBeforeRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertRuns(other, 5)
+}
+
+func TestSessionOpenWorkspaceAlwaysMintsInternalSessionID(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _, _, _ := openTestAgentService(t)
+	cwd := t.TempDir()
+	extID := "01a26dd8-2fea-7e52-844d-65a479403ab1"
+	ws, apiErr := svc.SessionOpenWorkspace(ctx, protocol.SessionOpenWorkspaceInput{
+		SessionId: &extID,
+		Runtime:   "codex",
+		Cwd:       &cwd,
+	})
+	if apiErr != nil {
+		t.Fatalf("SessionOpenWorkspace: %v", apiErr)
+	}
+	if !strings.HasPrefix(ws.Id, "sess_") || ws.Id == extID {
+		t.Fatalf("expected internal sess_... ID rather than external ID %q, got %q", extID, ws.Id)
+	}
+	resumed, apiErr := svc.SessionOpenWorkspace(ctx, protocol.SessionOpenWorkspaceInput{
+		SessionId: &ws.Id,
+		Runtime:   "codex",
+		Cwd:       &cwd,
+	})
+	if apiErr != nil || resumed.Id != ws.Id {
+		t.Fatalf("expected existing internal session %q to reopen cleanly, got id=%q err=%v", ws.Id, resumed.Id, apiErr)
+	}
 }

@@ -258,13 +258,3 @@ func SaveSetting[T any](ctx context.Context, store Persistence, key string, valu
 	}
 	return store.SetSetting(ctx, key, raw)
 }
-
-// LoadTerminalHooks loads persisted terminal hook configuration (all-OFF defaults when unset).
-func LoadTerminalHooks(ctx context.Context, store Persistence) TerminalHooksConfig {
-	return LoadSetting[TerminalHooksConfig](ctx, store, TerminalHooksSettings)
-}
-
-// SaveTerminalHooks persists terminal hook configuration under "terminal.hooks".
-func SaveTerminalHooks(ctx context.Context, store Persistence, cfg TerminalHooksConfig) error {
-	return SaveSetting(ctx, store, TerminalHooksSettings, cfg)
-}
