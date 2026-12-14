@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"math"
 	"sync"
 
 	"github.com/egoist/mygo/style"
@@ -13,12 +12,15 @@ import (
 
 type valleyMeshes struct {
 	quay, hills, tea, town *mesh.Mesh
+	reflections            []reflection
 }
 
 var sharedValley = sync.OnceValue(func() *valleyMeshes {
-	return &valleyMeshes{
+	banks := &valleyMeshes{
 		quay: buildWaterfront(), hills: buildFoothills(), tea: mesh.BuildTeaTerraces(), town: mesh.BuildRiverTown(),
 	}
+	banks.reflections = riverReflections(banks)
+	return banks
 })
 
 // NewValleySurface adds the two outer banks to the desktop map. The compact
@@ -38,10 +40,10 @@ func (s *Surface) DistrictAt(x, y float32, w *World) (CameraPreset, bool) {
 	s.syncCamera(s.lastBounds, w)
 	ox, oy := s.viewportCenter(myui.Rect{W: s.lastBounds.W, H: s.lastBounds.H})
 	wx, wz := s.Camera.ScreenToWorld(x, y, ox, oy, 0)
-	if wx < 0 && districtContains(s.valley.tea, wx, wz, s.Camera.SinP) {
+	if wx < 0 && meshContains(s.valley.tea, wx, wz, s.Camera.SinP) {
 		return CameraTea, true
 	}
-	if wz < 0 && districtContains(s.valley.town, wx, wz, s.Camera.SinP) {
+	if wz < 0 && meshContains(s.valley.town, wx, wz, s.Camera.SinP) {
 		return CameraHarbor, true
 	}
 	return "", false
@@ -49,7 +51,7 @@ func (s *Surface) DistrictAt(x, y float32, w *World) (CameraPreset, bool) {
 
 // Project the silhouette onto the same ground plane as the pointer. This
 // includes treetops and eaves without turning the surrounding water into a hit.
-func districtContains(m *mesh.Mesh, x, z, sinPitch float32) bool {
+func meshContains(m *mesh.Mesh, x, z, sinPitch float32) bool {
 	b := m.Bounds
 	slope := .5 / sinPitch
 	if x < b.Min.X-b.Max.Y*slope || x > b.Max.X-b.Min.Y*slope ||
@@ -78,19 +80,22 @@ func districtContains(m *mesh.Mesh, x, z, sinPitch float32) bool {
 // The jade river continues beyond the canal. Long, broken horizontal bands
 // follow the projection of the water plane instead of the window size.
 func (s *Surface) paintEstuary(p *myui.Painter, b myui.Rect, ox, oy float32, mood render.Mood) {
-	deep := mood.WaterDeep.Mix(mood.SkyTop, .20)
-	top := mood.SkyTop.Mix(mood.WaterCrest, .24)
-	bottom := deep.Mix(mood.WaterCrest, .24)
-	p.FillGradient(b, myui.LinearGradient{From: top.ToStyleColor(1), To: bottom.ToStyleColor(1), Angle: 180, Oklab: true}, 0)
+	deep := mood.WaterDeep.Mix(mood.SkyTop, .055)
+	top := mood.SkyTop.Mix(mood.SkyBottom, .37)
+	bottom := deep.Mix(mood.WaterCrest, .13)
+	p.FillGradient(b, myui.LinearGradient{Stops: []myui.GradientStop{
+		{Color: top.ToStyleColor(1)}, {At: .36, Color: mood.WaterCrest.Mix(mood.SkyTop, .24).ToStyleColor(1)},
+		{At: .72, Color: mood.WaterCrest.Mix(deep, .43).ToStyleColor(1)}, {At: 1, Color: bottom.ToStyleColor(1)}}, Angle: 180, Oklab: true}, 0)
 	scale := s.Camera.TileScale * s.Camera.Zoom
+	s.paintReflections(p, b, ox, oy, mood)
 	// Group highlights into short, staggered runs on the water.
 	var seed uint32 = 5767
 	random := func() float32 {
 		seed = seed*1664525 + 1013904223
 		return float32(seed>>8) / 16777216
 	}
-	for range 630 {
-		i, j := random()*56-27, random()*38-18
+	for range 870 {
+		i, j := random()*56-27, random()*32-9
 		u, v := i*.5+j, j-i*.5
 		x, y, _ := s.Camera.Project(math3d.V3(u, -.14, v), ox, oy)
 		t := random()
@@ -107,10 +112,10 @@ func (s *Surface) paintEstuary(p *myui.Painter, b myui.Rect, ox, oy float32, moo
 			tone = mood.WaterCrest
 			alpha *= .43
 		}
-		width := (.14 + t*t*1.1) * scale
+		width := (.14 + t*t*.78) * scale
 		for k := 0; k < 1+int(t*3); k++ {
 			w := width * (1 - float32(k)*.22)
-			h := max(.022*scale, 1)
+			h := max(.031*scale, 1)
 			p.Fill(myui.Rect{X: x + .15*float32(k%2)*scale, Y: y + float32(k)*.092*scale, W: w, H: h}, tone.ToStyleColor(alpha), 0)
 		}
 	}
@@ -141,16 +146,22 @@ func (s *Surface) submitRiverbanks(ox, oy float32, mood render.Mood) {
 		s.Renderer.AddPointLight(render.PointLight{Pos: pos, Color: math3d.HexRGB(0xffa443), Radius: 2, Strength: 1.4})
 	}
 	// Keep the static river landscape behind the playable plots and characters.
-	for _, m := range []*mesh.Mesh{s.valley.hills, s.valley.tea, s.valley.town, s.valley.quay} {
-		if m != nil {
-			s.Renderer.Submit(m, math3d.IdentityTransform(), render.LayerPlinth, s.Camera, ox, oy, mood)
-		}
+	for _, bank := range [...]struct {
+		model *mesh.Mesh
+		haze  float32
+	}{
+		{s.valley.hills, .60}, {s.valley.tea, .065}, {s.valley.town, .08}, {s.valley.quay, 0},
+	} {
+		light := mood
+		light.Haze += bank.haze * (1 - light.Haze)
+		s.Renderer.Submit(bank.model, math3d.IdentityTransform(), render.LayerPlinth, s.Camera, ox, oy, light)
 	}
 	prop := func(layer render.RenderLayer, name string, x, y, z, scale, yaw float32) {
 		s.Renderer.Submit(s.Lib.Decoration(name), math3d.Transform{Pos: v(x, y, z), Scale: v(scale, scale, scale), Yaw: yaw}, layer, s.Camera, ox, oy, mood)
 	}
-	prop(render.LayerPlinth, "boat", 3.9, -.16, 17.58, .87, math.Pi/2+.065)
-	prop(render.LayerPlinth, "boat", 18.5, -.16, 8.3, 1.12, -.19)
+	for _, tr := range moorings {
+		s.Renderer.Submit(s.Lib.Decoration("boat"), tr, render.LayerPlinth, s.Camera, ox, oy, mood)
+	}
 	prop(render.LayerScene, "lantern", 16.42, .075, 6.96, .85, 0)
 	prop(render.LayerScene, "lantern", 5.22, .075, 16.46, .85, 0)
 }

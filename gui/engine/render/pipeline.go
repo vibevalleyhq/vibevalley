@@ -19,8 +19,8 @@ const (
 	LayerGround  RenderLayer = 1 // Courtyard flagstones, grass borders, embankments
 	LayerWater   RenderLayer = 2 // Animated water-cooling canal tiles & koi
 	LayerGlint   RenderLayer = 3 // Reflected light and koi above the water surface
-	LayerScene   RenderLayer = 4 // Buildings, plots, bridge, crops, helpers, decorations
-	LayerWalker  RenderLayer = 5 // Figures standing on elevated bridge treads
+	LayerBridge  RenderLayer = 4 // Stone foundations and treads beneath feet and railings
+	LayerScene   RenderLayer = 5 // Buildings, plots, bridge, crops, helpers, decorations
 	LayerOverlay RenderLayer = 6 // Ripples, selection highlights, rain & harvest particles
 )
 
@@ -99,7 +99,22 @@ func (r *Renderer) Submit(
 		s64, c64 := math.Sincos(float64(tr.Yaw))
 		sinY, cosY = float32(s64), float32(c64)
 	}
-	px0, py0, pz0 := tr.Pos.X, tr.Pos.Y, tr.Pos.Z
+	hasPitch := tr.Pitch != 0
+	cosX, sinX := float32(1), float32(0)
+	if hasPitch {
+		s64, c64 := math.Sincos(float64(tr.Pitch))
+		sinX, cosX = float32(s64), float32(c64)
+	}
+	// Reuse the same local-to-world rotation for culling, lighting and projection.
+	rotate := func(x, y, z float32) math3d.Vec3 {
+		if hasPitch {
+			y, z = y*cosX-z*sinX, y*sinX+z*cosX
+		}
+		if hasYaw {
+			x, z = x*cosY+z*sinY, -x*sinY+z*cosY
+		}
+		return math3d.V3(x, y, z)
+	}
 
 	// Frustum cull mesh AABB against viewport when SetViewport was called.
 	if r.hasClip && m.Bounds.Min.X <= m.Bounds.Max.X {
@@ -124,12 +139,7 @@ func (r *Renderer) Submit(
 						lz = bMax.Z
 					}
 					lz *= sz
-					wx, wz := lx, lz
-					if hasYaw {
-						wx = lx*cosY + lz*sinY
-						wz = -lx*sinY + lz*cosY
-					}
-					px, py, _ := cam.Project(math3d.Vec3{X: wx + px0, Y: ly + py0, Z: wz + pz0}, offsetX, offsetY)
+					px, py, _ := cam.Project(rotate(lx, ly, lz).Add(tr.Pos), offsetX, offsetY)
 					if px < sMinX {
 						sMinX = px
 					}
@@ -160,14 +170,7 @@ func (r *Renderer) Submit(
 		if cnt < 3 {
 			continue
 		}
-		wn := f.Normal
-		if hasYaw {
-			wn = math3d.Vec3{
-				X: wn.X*cosY + wn.Z*sinY,
-				Y: wn.Y,
-				Z: -wn.X*sinY + wn.Z*cosY,
-			}
-		}
+		wn := rotate(f.Normal.X, f.Normal.Y, f.Normal.Z)
 		if !f.TwoSided && wn.Dot(viewDir) <= -0.02 {
 			continue
 		}
@@ -179,12 +182,7 @@ func (r *Renderer) Submit(
 		for k := range cnt {
 			v := f.V[k]
 			lx, ly, lz := v.X*sx, v.Y*sy, v.Z*sz
-			wx, wz := lx, lz
-			if hasYaw {
-				wx = lx*cosY + lz*sinY
-				wz = -lx*sinY + lz*cosY
-			}
-			wp := math3d.Vec3{X: wx + px0, Y: ly + py0, Z: wz + pz0}
+			wp := rotate(lx, ly, lz).Add(tr.Pos)
 			cx += wp.X
 			cy += wp.Y
 			cz += wp.Z

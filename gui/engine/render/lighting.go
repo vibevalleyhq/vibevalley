@@ -16,6 +16,7 @@ type Mood struct {
 	GroundAmb   math3d.ColorRGB // Hemisphere ground bounce (-Y)
 	WaterDeep   math3d.ColorRGB
 	WaterCrest  math3d.ColorRGB
+	Haze        float32 // Atmospheric scattering over the outer riverbanks
 	NightGlow   float32 // Boost factor for lantern/screen emissive faces [0..1]
 }
 
@@ -77,13 +78,13 @@ func MoodFor(name string) Mood {
 			Name:        "noon",
 			SkyTop:      math3d.HexRGB(0xBDDFE3),
 			SkyBottom:   math3d.HexRGB(0xFAEFDC),
-			SunDir:      math3d.V3(0.70, 0.84, 0.06).Normalize(),
-			SunColor:    math3d.HexRGB(0xFFF3D8),
+			SunDir:      math3d.V3(0.69, 0.95, -0.30).Normalize(),
+			SunColor:    math3d.HexRGB(0xFFF1CC),
 			SunStrength: 0.74,
-			SkyAmbient:  math3d.HexRGB(0xA6BED4),
-			GroundAmb:   math3d.HexRGB(0xA18D82),
-			WaterDeep:   math3d.HexRGB(0x177385),
-			WaterCrest:  math3d.HexRGB(0x63C6AC),
+			SkyAmbient:  math3d.HexRGB(0xACC3DC),
+			GroundAmb:   math3d.HexRGB(0xA59C96),
+			WaterDeep:   math3d.HexRGB(0x126680),
+			WaterCrest:  math3d.HexRGB(0x6FDAB5),
 			NightGlow:   0.18,
 		}
 	}
@@ -94,7 +95,10 @@ func MoodFor(name string) Mood {
 func ShadeFlat(albedo math3d.ColorRGB, normal, worldPos math3d.Vec3, emissive float32, mood Mood, lights []PointLight) math3d.ColorRGB {
 	// Hemisphere ambient based on normal.Y in [-1, 1] -> [0, 1]
 	hemiT := math3d.Clamp01(normal.Y*0.5 + 0.5)
-	ambient := mood.GroundAmb.Mix(mood.SkyAmbient, hemiT).Mul(0.68)
+	// Ground contact receives less sky bounce than the eaves. Keep
+	// emissive windows and the direct sun outside that attenuation.
+	occlusion := (1 - math3d.Clamp01(worldPos.Y*1.6)) * (1 - math3d.Clamp01(normal.Y))
+	ambient := mood.GroundAmb.Mix(mood.SkyAmbient, hemiT).Mul(.72 - .21*occlusion)
 
 	// Directional Lambert diffuse
 	ndotl := normal.Dot(mood.SunDir)
@@ -138,6 +142,13 @@ func ShadeFlat(albedo math3d.ColorRGB, normal, worldPos math3d.Vec3, emissive fl
 	if emissive > 0 {
 		boost := emissive * (0.55 + 0.65*mood.NightGlow)
 		lit = lit.Mix(albedo.Mul(1.15), math3d.Clamp01(boost))
+	}
+	if mood.Haze > 0 {
+		// Fog collects along the waterline. Use world coordinates so
+		// changing camera presets does not shift the depth bands.
+		low := 1 - math3d.Clamp01(worldPos.Y*.43)
+		air := mood.SkyTop.Mix(mood.SkyBottom, .34).Mix(mood.WaterCrest, .19)
+		lit = lit.Mix(air, mood.Haze*(.57+.43*low))
 	}
 	return math3d.ColorRGB{
 		R: math3d.Clamp01(lit.R),

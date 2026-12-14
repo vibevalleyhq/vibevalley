@@ -98,16 +98,23 @@ func bridgeStair(m *Mesh, i int, a, b float32) {
 }
 
 // BuildStoneArchBridge spans the canal along X with a stepped walking
-// line and continuous coping above the two open balustrades.
+// line below the two open balustrades.
 func BuildStoneArchBridge() *Mesh {
 	m := New("stone_arch_bridge")
-	stone := math3d.HexRGB(0xB4A895)
-	trim := math3d.HexRGB(0xD8CEB8)
 	bridgeVault(m)
 	for i := range bridgeTreads {
 		a, b := float32(i)*treadWidth-bridgeHalfSpan, float32(i+1)*treadWidth-bridgeHalfSpan
 		bridgeStair(m, i, a, b)
 	}
+	return m
+}
+
+// Sort the two parapets together with the walkers so that feet stay
+// behind the near rail and remain visible through the balusters.
+func buildBridgeRails() *Mesh {
+	m := New("bridge_rails")
+	stone := math3d.HexRGB(0xB4A895)
+	trim := math3d.HexRGB(0xD8CEB8)
 	v := math3d.V3
 	posts := [...]float32{-1.69, -.85, 0, .85, 1.69}
 	for _, z := range []float32{-.81, .81} {

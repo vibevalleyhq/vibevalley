@@ -12,7 +12,7 @@ const soilHeight = float32(0.34)
 func BuildPlotServerBase() *Mesh {
 	m := New("plot_server_base")
 	v, rgb := math3d.V3, math3d.HexRGB
-	iron, inset, steel := rgb(0x505969), rgb(0x0D1625), rgb(0x909EAA)
+	iron, inset, steel := rgb(0x415061), rgb(0x0D1625), rgb(0xA2B0B2)
 	// The rolled rim slopes down into the soil. Break it at the same
 	// intervals as the bays so sorting keeps both lips in front of the tray.
 	for side := range 4 {
@@ -36,6 +36,11 @@ func BuildPlotServerBase() *Mesh {
 		for _, x := range [...]float32{-.48, 0, .48} {
 			strip(x, .24, .315, .892, .384, .84, steel, 0)
 			strip(x, .24, .384, .84, .384, .748, iron, 0)
+			// Short recessed light pipes inside the brass corner guards.
+			if x != 0 {
+				// Center the inlay on the rail so its higher face sorts last.
+				strip(x, .162, .387, .811, .387, .777, rgb(0x60DACA), .72)
+			}
 			if side >= 2 {
 				strip(x, .24, .384, .748, soilHeight, .74, inset, 0)
 				continue
@@ -104,6 +109,10 @@ func BuildPlotServerBase() *Mesh {
 			m.AddQuad(c, d, s, r, trim)
 			m.AddQuad(d, a, p, s, trim)
 			m.AddQuad(p, q, r, s, rgb(0xFFE19C))
+			// Diamond recess in each cap.
+			hole := v(x, .423, z)
+			dx, dz := v(.04, 0, 0), v(0, 0, .04)
+			m.AddQuad(hole.Sub(dx), hole.Add(dz), hole.Add(dx), hole.Sub(dz), rgb(0x97663B))
 		}
 	}
 	return m
@@ -113,10 +122,13 @@ func BuildPlotServerBase() *Mesh {
 func BuildPlotSoil(col math3d.ColorRGB) *Mesh {
 	m := New("plot_soil")
 	addBedSurface(m, soilHeight, col)
-	// Break up the bare ground with a few shallow, angular soil clumps.
-	for i, p := range [][2]float32{{-.5, .018}, {-.386, -.05}, {-.07, -.49}, {.48, .54}, {.562, .49}, {.003, .1}, {.561, -.145}} {
-		r := .046 + .017*float32(i%3)
-		AddPyramid(m, p[0], soilHeight, p[1], r, r*.76, .029, col.Mul(1.137))
+	// Loose clods and flakes of straw gather along the two planting rows.
+	for i, p := range [][2]float32{
+		{-.5, .018}, {-.386, -.05}, {-.07, -.49}, {.48, .54}, {.562, .49}, {.003, .1}, {.561, -.145},
+		{-.604, -.461}, {-.256, .568}, {-.051, .477}, {.143, -.398}, {.48, -.603}, {.622, .076},
+	} {
+		r := .038 + .018*float32(i%3)
+		AddPyramid(m, p[0], soilHeight, p[1], r, r*.76, .024, col.Mul(1.17+.27*float32(i%3)))
 	}
 	return m
 }
@@ -142,13 +154,15 @@ func BuildCropMesh(stage, species string) *Mesh {
 		bloom := stage == "flowering"
 		switch species {
 		case "go":
-			addBeanTrellis(m, bloom)
+			addBeanVines(m, bloom)
 		case "python":
 			addRice(m, bloom)
 		case "js":
 			addLotus(m, bloom)
+		case "rust":
+			addKumquat(m, bloom)
 		default:
-			addGreens(m, bloom, species == "rust")
+			addCamellias(m, bloom)
 		}
 	case "seeding":
 		for i, p := range [][2]float32{{-.38, -.36}, {.32, -.38}, {-.30, .32}, {.34, .36}} {
@@ -189,18 +203,43 @@ func BuildCropMesh(stage, species string) *Mesh {
 	case "weedy":
 		for i := range 9 {
 			root := v(.38*float32(i%3-1), soilHeight, .38*float32(i/3-1))
+			rootShadow(m, root, .234)
 			for j := range 4 {
-				leaf(m, root, float32(i+j)*1.57, .35, .25, .42+.11*float32((i+j)%4), .075, rgb(0x758633))
+				yaw := float32(i)*.837 + float32(j)*1.57
+				h := .36 + .123*float32((i+j)%4)
+				leaf(m, root, yaw, .34, h*.47, h, .075, rgb(0x687634).Mul(.79+.14*float32(j)))
+			}
+			if i%2 == 0 {
+				// Thorny purple brambles rise above the coarse grass.
+				tip := root.Add(v(.099, .774+.065*float32(i%3), -.053))
+				at := root
+				for j := range 5 {
+					end := root.Lerp(tip, .2*float32(j+1))
+					end.X += .089 * float32(1-2*(j%2))
+					w := v(.023, 0, -.023)
+					m.AddQuadEx(at.Sub(w), at.Add(w), end.Add(w), end.Sub(w), rgb(0x794554), 1, .12, true)
+					spur := end.Add(v(.138*float32(1-2*(j%2)), .095, 0))
+					m.AddTriEx(at.Lerp(end, .48), end, spur, rgb(0xE58395), 1, .27, true)
+					at = end
+				}
 			}
 		}
 	case "broken":
-		for _, p := range [][2]float32{{-.32, -.35}, {.32, .36}, {.36, -.32}, {-.33, .34}} {
+		// Burnt stalks split at the tips to reveal the glowing core.
+		for i, p := range [][2]float32{{-.32, -.35}, {.32, .36}, {.36, -.32}, {-.33, .34}} {
+			h := .435 + .109*float32(i%3)
 			x, z := p[0], p[1]
-			AddCylinder(m, x, soilHeight, z, .09, .035, .33, 4, rgb(0x764331), rgb(0x3B3432))
-			for _, s := range []float32{-1, 1} {
-				AddOctahedron(m, x+.08*s, .69, z, .095, .14, .19, rgb(0xF84432))
+			rootShadow(m, v(x, soilHeight, z), .278)
+			AddCylinder(m, x, soilHeight, z, .09, .066, h, 5, rgb(0xEF592F), rgb(0x482B29))
+			bud := v(x, soilHeight+h, z)
+			for j := range 4 {
+				yaw := .3*float32(i) + float32(j)*1.57
+				leaf(m, bud.Sub(v(0, .123, 0)), yaw, .256, .07, -.256, .081, rgb(0x953F34))
+				point := bud.Add(v(.117, .147+.096*float32(j%2), 0).RotateY(yaw))
+				side := v(0, 0, .069).RotateY(yaw)
+				m.AddTriEx(bud.Sub(side), bud.Add(side), point, rgb(0xFC4123), 1, .77, true)
 			}
-			AddOctahedron(m, x, .69, z+.16, .095, .085, .095, rgb(0x251F27))
+			AddBoxEx(m, x-.038, bud.Y, z-.038, x+.038, bud.Y+.126, z+.038, rgb(0xFFDEA2), rgb(0xFF9A30), 1, .88)
 		}
 	case "harvested":
 		addSheaves(m)
@@ -216,7 +255,15 @@ func addSheaves(m *Mesh) {
 		x, z := p[0], p[1]
 		rootShadow(m, v(x, soilHeight, z), .293)
 		offset := .29 * float32(j)
-		h := .962 + .037*float32(j%3)
+		h := .92 + .069*float32((j+2)%3)
+		// A knotted scarlet binding and two loose ribbon tails.
+		knot := v(x+.09, .65, z+.09)
+		for _, side := range []float32{-1, 1} {
+			tail := knot.Add(v(.089+.098*side, -.184+.035*side, .089-.098*side))
+			w := v(.03, 0, -.03)
+			m.AddQuadEx(knot.Sub(w), knot.Add(w), tail.Add(w), tail.Sub(w), rgb(0xF1401F), 1, .28, true)
+		}
+		AddOctahedron(m, knot.X, knot.Y, knot.Z, .061, .056, .061, rgb(0xFF5F2D))
 		axis := func(i int) math3d.Vec3 {
 			return v(1, 0, 0).RotateY(offset + float32(i)*math.Pi/4)
 		}
@@ -274,27 +321,9 @@ func rootShadow(m *Mesh, root math3d.Vec3, radius float32) {
 	m.AddQuadEx(b, v(x+r, y, z-r), v(x-r, y, z-r), a, color, .32, 0, false)
 }
 
-func addGreens(m *Mesh, bloom, rust bool) {
-	v, rgb := math3d.V3, math3d.HexRGB
-	leafCol, flower := rgb(0x67A660), rgb(0xFAF3C9)
-	if rust {
-		leafCol, flower = rgb(0x93BF3E), rgb(0xFF7841)
-	}
-	for i, p := range [][2]float32{{-.37, -.34}, {.34, -.33}, {-.33, .36}, {.35, .35}} {
-		root := v(p[0], soilHeight, p[1])
-		rootShadow(m, root, .24)
-		for j := range 6 {
-			h := .29 + .124*float32(j%3)
-			leaf(m, root, .54*float32(i)+float32(j)*2.4, .36, h*.88, h, .16, leafCol)
-		}
-		if bloom {
-			AddOctahedron(m, root.X, .90, root.Z, .14, .15, .14, flower)
-		}
-	}
-}
-
-// Three A-frames support a ridge pole, crossbars and hanging bean pods.
-func addBeanTrellis(m *Mesh, bloom bool) {
+// BuildBeanTrellis builds the shared rigid frame. Only the vines move in wind.
+func BuildBeanTrellis() *Mesh {
+	m := New("bean_trellis")
 	v, rgb := math3d.V3, math3d.HexRGB
 	cane, shadow := rgb(0xE1AC61), rgb(0xAF6F37)
 	AddBox(m, -.71, 1.29, -.038, .71, 1.37, .038, cane, shadow)
@@ -305,6 +334,19 @@ func addBeanTrellis(m *Mesh, bloom bool) {
 			rootShadow(m, v(x, soilHeight, end), .15)
 			m.AddQuad(v(x-.037, soilHeight, end+.032), v(x+.037, soilHeight, end+.032), v(x+.037, 1.39, z+.032), v(x-.037, 1.39, z+.032), cane)
 			m.AddQuad(v(x+.037, soilHeight, end-.032), v(x+.037, 1.39, z-.032), v(x+.037, 1.39, z+.032), v(x+.037, soilHeight, end+.032), shadow)
+		}
+	}
+	for _, z := range []float32{-.23, .23} {
+		AddBox(m, -.63, .87, z-.023, .63, .92, z+.023, cane, shadow)
+	}
+	return m
+}
+
+func addBeanVines(m *Mesh, bloom bool) {
+	v, rgb := math3d.V3, math3d.HexRGB
+	for _, x := range []float32{-.52, 0, .52} {
+		for _, s := range []float32{-1, 1} {
+			end := .54 * s
 			// The climbing stem wraps each pole. Leaves alternate on
 			// the exposed nodes instead of forming identical rows.
 			prev := v(x, soilHeight, end)
@@ -328,13 +370,10 @@ func addBeanTrellis(m *Mesh, bloom bool) {
 					m.AddTriEx(node, mid.Add(w), mid.Sub(w), rgb(0x719B37), 1, 0, true)
 					m.AddTriEx(mid.Add(w), node.Add(v(.258, .067, 0).RotateY(yaw)), mid.Sub(w), rgb(0x82B341), 1, 0, true)
 				} else {
-					leaf(m, node, yaw, .251, .16, .028, .136, rgb(0x91C941).Mul(.85+.028*float32(j)))
+					leaf(m, node, yaw, .251, .16, .028, .136, rgb(0x469947).Mix(rgb(0xA6DA56), float32(j)*.12))
 				}
 			}
 		}
-	}
-	for _, z := range []float32{-.23, .23} {
-		AddBox(m, -.63, .87, z-.023, .63, .92, z+.023, cane, shadow)
 	}
 	// Hang pairs of curved pods off the front vines with a brighter
 	// seam down their length. The tips bend back towards one another.
@@ -346,8 +385,13 @@ func addBeanTrellis(m *Mesh, bloom bool) {
 			m.AddQuadEx(join.Sub(w), join.Add(w), branch.Add(w), branch.Sub(w), rgb(0x669630), 1, .06, true)
 			leaf(m, branch, -1.57+dir*.88, .202, .128, .123, .112, rgb(0x5E993D))
 		}
-		if bloom {
-			AddOctahedron(m, x, 1.17, .38, .106, .09, .106, rgb(0xFFF1CB))
+		if !bloom {
+			continue
+		}
+		for j, bud := range []math3d.Vec3{branch.Add(v(.06, .06, .038)), branch.Add(v(-.081, -.023, .133))} {
+			w := v(.016, 0, -.016)
+			m.AddQuadEx(branch.Sub(w), branch.Add(w), bud.Add(w), bud.Sub(w), rgb(0x659029), 1, .08, true)
+			blossom(m, bud, .211-.051*float32(j), x+.56*float32(j), rgb(0xBD76E5))
 		}
 		for _, s := range []float32{-1, 1} {
 			base := branch
@@ -375,7 +419,10 @@ func addRice(m *Mesh, bloom bool) {
 			mid := root.Add(d.Mul(.44))
 			mid.Y += .17
 			s := v(-d.Z, 0, d.X).Mul(.276)
-			c := rgb(0xAEC132).Mul(.78 + .09*float32(j))
+			c := rgb(0x519841).Mix(rgb(0xBFDF41), float32(j)*.28)
+			if bloom {
+				c = c.Mix(rgb(0xEFB524), .49)
+			}
 			m.AddTriEx(root, mid.Add(s), mid.Sub(s), c, 1, 0, true)
 			m.AddTriEx(mid.Sub(s), mid.Add(s), root.Add(d), c, 1, 0, true)
 		}
@@ -416,7 +463,8 @@ func addLotus(m *Mesh, bloom bool) {
 		m.AddQuadEx(center.Sub(a), center.Add(b), center.Add(a), center.Sub(b), rgb(0xB8F7E1), .57, .26, false)
 	}
 	for i, p := range [][2]float32{{-.39, -.29}, {-.36, .33}, {.34, -.32}, {.37, .38}, {.015, .05}} {
-		root := v(p[0], .443+.067*float32(i%3), p[1])
+		root := v(p[0], .448+.081*float32(i%3), p[1])
+		rootShadow(m, v(p[0], .365, p[1]), .309)
 		stalk(m, p[0], p[1], .36, root.Y, .019, rgb(0x698627))
 		// Leave the characteristic notch between the first and last facets.
 		ang := .4*float32(i) - 1.65
@@ -424,7 +472,7 @@ func addLotus(m *Mesh, bloom bool) {
 			return root.Add(v(.318, .046+.027*float32(k%2), 0).RotateY(ang + .585*float32(k)))
 		}
 		for j := range 10 {
-			col := rgb(0x51AA51).Mul(.89 + .12*float32((j+i)%3))
+			col := rgb(0x229467).Mix(rgb(0x9DD250), .163*float32((j+i)%4)+.075*float32(i))
 			a, b := edge(j), edge(j+1)
 			m.AddTri(root, a, b, col)
 			if j%2 == 0 {
@@ -440,8 +488,15 @@ func addLotus(m *Mesh, bloom bool) {
 		stalk(m, p[0], p[1], .36, h, .02, rgb(0x91AD36))
 		root := v(p[0], h, p[1])
 		if i == 1 {
-			AddOctahedron(m, p[0], h+.14, p[1], .111, .181, .111, rgb(0xFF879F))
-			AddOctahedron(m, p[0], h+.034, p[1], .103, .088, .103, rgb(0x80AD2E))
+			top := root.Add(v(0, .322, 0))
+			for j := range 6 {
+				angle := float32(j) * math.Pi / 3
+				a := root.Add(v(.115, .132, 0).RotateY(angle))
+				b := root.Add(v(.115, .132, 0).RotateY(angle + math.Pi/3))
+				m.AddTriEx(root, b, a, rgb(0xEA577A), 1, .42, false)
+				m.AddTriEx(top, a, b, rgb(0xFFA7C3), 1, .5, false)
+				leaf(m, root, angle, .132, .057, .135, .055, rgb(0x8CB450))
+			}
 			continue
 		}
 		// Overlapping tiers of cupped petals shading from blush to carmine.

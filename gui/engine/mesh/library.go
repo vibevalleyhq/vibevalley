@@ -11,17 +11,22 @@ import (
 type Library struct {
 	mu sync.RWMutex
 
-	StudyBuilding     *Mesh
-	WorkshopBuilding  *Mesh
-	ArchBridge        *Mesh
-	Well, ProduceCart *Mesh
-	PlotServerBase    *Mesh
-	PlotSoilHealthy   *Mesh
-	PlotSoilDry       *Mesh
-	PlotSoilBroken    *Mesh
-	Decorations       map[string]*Mesh
-	Crops             map[string]*Mesh
-	helpers           map[helperPartKey]*HelperMeshParts
+	StudyBuilding           *Mesh
+	WorkshopBuilding        *Mesh
+	ArchBridge, BridgeRails *Mesh
+	Well, ProduceCart       *Mesh
+	Parcel, Book            *Mesh
+	Terminal                *Mesh
+	WateringCan             *Mesh
+	Teacup                  *Mesh
+	BeanTrellis             *Mesh
+	PlotServerBase          *Mesh
+	PlotSoilHealthy         *Mesh
+	PlotSoilDry             *Mesh
+	PlotSoilBroken          *Mesh
+	Decorations             map[string]*Mesh
+	Crops                   map[string]*Mesh
+	helpers                 map[helperPartKey]*HelperMeshParts
 }
 
 type helperPartKey struct {
@@ -31,13 +36,10 @@ type helperPartKey struct {
 	hasHat bool
 }
 
-// HelperMeshParts holds cached static torso/head and swing-paired limb meshes so
-// frames animate chibi helpers via transforms with 0 heap allocations.
+// HelperMeshParts holds immutable rigid meshes in the helper's bind pose.
 type HelperMeshParts struct {
-	Body    *Mesh
-	Parcel  *Mesh
-	LimbPos *Mesh // left leg + right arm (+swing Z)
-	LimbNeg *Mesh // right leg + left arm (-swing Z)
+	Body, Head, Eyes        *Mesh
+	Sleeve, Cuff, Leg, Boot *Mesh
 }
 
 // HelperParts returns cached reusable mesh parts for a chibi helper color scheme.
@@ -78,8 +80,15 @@ func buildDefaultLibrary() *Library {
 		StudyBuilding:    BuildMatouStudy(),
 		WorkshopBuilding: BuildTimberWorkshop(),
 		ArchBridge:       BuildStoneArchBridge(),
+		BridgeRails:      buildBridgeRails(),
 		Well:             BuildWell(),
 		ProduceCart:      BuildProduceCart(),
+		Parcel:           buildParcel(),
+		Book:             buildBook(),
+		Terminal:         buildTerminal(),
+		WateringCan:      buildWateringCan(),
+		Teacup:           buildTeacup(),
+		BeanTrellis:      BuildBeanTrellis(),
 		PlotServerBase:   BuildPlotServerBase(),
 		PlotSoilHealthy:  BuildPlotSoil(math3d.HexRGB(0x70533C)),
 		PlotSoilDry:      BuildPlotSoil(math3d.HexRGB(0xB8985C)),

@@ -415,15 +415,7 @@ func (pg *Page) renderBody(s *shell.Shell) {
 			pg.syncLiveSlicesLocked(s, shopOpen)
 			tod := pg.world.TimeOfDay
 			focus := pg.focus
-			active := pg.world.HasActiveMotion()
-			if !paused && !design.MotionDisabled() && s.DioramaClockMS == nil {
-				dt := float32(1.0 / 30.0)
-				if !active {
-					dt = float32(1.0 / 6.0)
-				}
-				pg.world.Update(dt)
-			}
-			pg.surface.Draw(painter, bounds, pg.world)
+			pg.surface.DrawLive(painter, bounds, pg.world, !paused && !design.MotionDisabled() && s.DioramaClockMS == nil)
 			hp := p
 			if tod == engine.TimeNight {
 				hp = design.DarkPalette
@@ -433,13 +425,6 @@ func (pg *Page) renderBody(s *shell.Shell) {
 				pg.callout = plotCallout(painter, bounds, pg.surface.PlotAnchor(focus), hp, p.Wheat, focus.Title)
 			}
 			pg.mu.Unlock()
-			if !paused && !design.MotionDisabled() && s.DioramaClockMS == nil {
-				if active {
-					painter.AnimationFrameRate(30)
-				} else {
-					painter.AnimationFrameRate(6)
-				}
-			}
 		})
 	size, window := stage.Size(), myui.Current().Size()
 	// An element reports its measured size after layout. Estimate the first frame

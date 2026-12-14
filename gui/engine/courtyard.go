@@ -187,13 +187,13 @@ func buildFixtures() *mesh.Mesh {
 			box(x, .126, z, .097, .15, .15, brass)
 		}
 	}
-	const mainX = (10.8 + 13.05) / 2
+	const mainX = (eastRackX + middleRackX) / 2
 	for i := range 7 {
 		z := 4.3 + float32(i)
 		box(mainX, .05, z, .13, .12, 1, copper)
 		box(mainX, .04, z+.45, .18, .16, .11, brass)
 	}
-	for _, z := range []float32{6, 8.5, 10.5} {
+	for _, z := range []float32{6, eastRow2, eastRow3} {
 		box(mainX, .06, z, .51, .12, .12, copper)
 		box(mainX, .04, z, .19, .17, .18, brass)
 	}
@@ -248,6 +248,9 @@ func (s *Surface) paintLanternGlow(p *myui.Painter, world *World, ox, oy float32
 		}, 0)
 	}
 	if s.valley != nil {
+		for _, tr := range moorings {
+			halo(tr.Apply(math3d.V3(-.205, .69, .83)), .72)
+		}
 		for _, pos := range bankLamps {
 			halo(pos, .79)
 		}
@@ -259,6 +262,9 @@ func (s *Surface) paintLanternGlow(p *myui.Painter, world *World, ox, oy float32
 		if d.floating() {
 			halo(d.transform(world.Water.HeightAt(d.X, d.Z)).Apply(math3d.V3(-.205, .69, .83)), .68*d.Scale)
 		}
+	}
+	for _, pos := range [...]math3d.Vec3{math3d.V3(2.392, 1.31, 4.24), math3d.V3(3.808, 1.31, 4.24), math3d.V3(13.96, 1.57, 3.75), math3d.V3(11.87, 1.56, 3.555)} {
+		halo(pos, .61)
 	}
 	if cartSite.vacant(world) {
 		halo(cartLamp(), .69)
