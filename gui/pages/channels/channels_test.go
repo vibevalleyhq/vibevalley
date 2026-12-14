@@ -518,3 +518,55 @@ func TestInlineIssueChipCallbackAndAll24RPCsWired(t *testing.T) {
 		protocol.EndpointSessionStop,
 	)
 }
+
+func TestChannelsSidebarRecencyOrphanFilterAndMembers(t *testing.T) {
+	agents := []protocol.Agent{
+		{Id: "coder", Name: "Coder Bot", Enabled: true},
+		{Id: "reviewer", Name: "Reviewer Bot", Enabled: true},
+	}
+
+	peer := "agent:coder"
+	dmResolved := protocol.Channel{
+		Id:    "01a2405a-5e3a-77bc-a0b1-f28638000001",
+		Type:  protocol.ChannelTypeDirect,
+		Title: "01a2405a-5e3a-77bc-a0b1-f28638000001",
+		Peer:  &peer,
+	}
+	if got := channelDisplayNameWithAgents(dmResolved, agents); got != "Coder Bot" {
+		t.Fatalf("expected direct channel name resolved to Coder Bot, got %q", got)
+	}
+	if isOrphanRawUUIDDirect(dmResolved, "Coder Bot", "general") {
+		t.Fatalf("resolved direct channel must not be filtered as orphan")
+	}
+
+	orphanDM := protocol.Channel{
+		Id:    "01a2405a-5e3a-77bc-a0b1-f28638000002",
+		Type:  protocol.ChannelTypeDirect,
+		Title: "01a2405a-5e3a-77bc-a0b1-f28638000002",
+	}
+	if !isOrphanRawUUIDDirect(orphanDM, channelDisplayNameWithAgents(orphanDM, agents), "general") {
+		t.Fatalf("expected empty raw-UUID direct channel to be filtered as orphan")
+	}
+
+	older := protocol.Channel{Id: "ch-old", At: 1000, Last: &protocol.ChannelLast{At: 2000}}
+	newer := protocol.Channel{Id: "ch-new", At: 500, Last: &protocol.ChannelLast{At: 5000}}
+	if channelSortTime(newer) <= channelSortTime(older) {
+		t.Fatalf("expected newer Last.At (%d) > older (%d)", channelSortTime(newer), channelSortTime(older))
+	}
+
+	pg, sh, stub := newSeededChannelsHarness(t)
+	if err := pg.CreateChannelWithMembers(sh, "design-sync", "Multi-agent room", "", []string{"coder", "reviewer"}); err != nil {
+		t.Fatalf("CreateChannelWithMembers: %v", err)
+	}
+	if err := pg.AddChannelMember(sh, "general", "agent:coder"); err != nil {
+		t.Fatalf("AddChannelMember: %v", err)
+	}
+	if err := pg.RemoveChannelMember(sh, "general", "agent:coder"); err != nil {
+		t.Fatalf("RemoveChannelMember: %v", err)
+	}
+	assertOpsContain(t, stub.CallOps(),
+		protocol.EndpointChannelCreate,
+		protocol.EndpointChannelMemberAdd,
+		protocol.EndpointChannelMemberRemove,
+	)
+}

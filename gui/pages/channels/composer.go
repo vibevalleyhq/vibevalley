@@ -41,11 +41,10 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 			style.PaddingBottom(18),
 			style.PaddingX(func() float32 {
 				if composerPanelSig != nil && composerPanelSig.Get() {
-					return 6
+					return 12
 				}
-				return 16
+				return 20
 			}),
-			style.Align(style.Center),
 			style.Background(p.Page),
 		).
 		Children(func() {
@@ -67,7 +66,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 				Label("channel-composer-card").
 				Style(
 					style.Width(style.Percent(100)),
-					style.MaxWidth(channelContentWidth),
+					style.MinWidth(0),
 					style.Radius(13),
 					style.Background(p.Elevated),
 					style.Shadow(style.BoxShadow{Y: 2, Blur: 10, Color: p.Raise}),
@@ -562,7 +561,7 @@ func (pg *Page) RenderComposerAutocomplete(s *shell.Shell, p design.Palette) {
 			Label("channel-composer-autocomplete").
 			Style(
 				style.Width(style.Percent(100)),
-				style.MaxWidth(channelContentWidth),
+				style.MinWidth(0),
 				style.Padding(6),
 				style.Gap(2),
 				style.Radius(design.DefaultRadii.MD),
@@ -620,7 +619,7 @@ func RenderChannelPresenceStrip(p design.Palette, sessions []protocol.SessionVie
 	}
 	myui.Row().
 		Label("channel-presence-strip").
-		Style(style.Width(style.Percent(100)), style.MaxWidth(channelContentWidth), style.PaddingBottom(4), style.Gap(8), style.Align(style.Center)).
+		Style(style.Width(style.Percent(100)), style.MinWidth(0), style.PaddingBottom(4), style.Gap(8), style.Align(style.Center)).
 		Children(func() {
 			for _, pr := range presences {
 				dot := p.Leaf
@@ -650,7 +649,6 @@ func (pg *Page) RenderChannelReplyingBanner(s *shell.Shell, p design.Palette) {
 		Label("channel-replying-banner").
 		Style(
 			style.Width(style.Percent(100)),
-			style.MaxWidth(channelContentWidth),
 			style.MinWidth(0),
 			style.MarginBottom(6),
 			style.Padding(5, 8, 5, 10),
