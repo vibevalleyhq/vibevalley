@@ -87,6 +87,7 @@ func (s *Surface) paintEstuary(p *myui.Painter, b myui.Rect, ox, oy float32, moo
 		{Color: top.ToStyleColor(1)}, {At: .36, Color: mood.WaterCrest.Mix(mood.SkyTop, .24).ToStyleColor(1)},
 		{At: .72, Color: mood.WaterCrest.Mix(deep, .43).ToStyleColor(1)}, {At: 1, Color: bottom.ToStyleColor(1)}}, Angle: 180, Oklab: true}, 0)
 	scale := s.Camera.TileScale * s.Camera.Zoom
+	s.paintRiverLight(p, ox, oy, mood)
 	s.paintReflections(p, b, ox, oy, mood)
 	// Group highlights into short, staggered runs on the water.
 	var seed uint32 = 5767

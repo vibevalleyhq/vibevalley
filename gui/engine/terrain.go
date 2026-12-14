@@ -18,14 +18,13 @@ func (s *Surface) submitCourtyardGround(world *World, ox, oy float32, mood rende
 		}
 		for tz := range world.Size {
 			x, z := float32(tx), float32(tz)
-			t := float32(math.Sin(float64(.8*x+.46*z))*.13 + math.Cos(float64(.73*z-.42*x))*.24 + .45)
-			t += float32((tx*11+tz*7+tx*tz)%9) * .019
-			c := rgb(0x73A860).Mix(rgb(0xB9CF67), t)
+			t := float32(math.Sin(float64(.76*x+.46*z))*.18 + math.Cos(float64(.58*z-.32*x))*.19 + .43)
+			c := rgb(0x85A844).Mix(rgb(0xABBC46), t)
 			switch {
 			case tx == CanalMinX-1 || tx == CanalMaxX:
-				c = rgb(0x98A486)
+				c = rgb(0x738159)
 			case tz <= 4 && ((tx > 0 && tx < 6) || (tx >= 10 && tx < 15)):
-				c = rgb(0x9B9780)
+				c = rgb(0x827B68)
 			}
 			s.Renderer.SubmitQuadUp(v(x, 0, z), v(x, 0, z+1), v(x+1, 0, z+1), v(x+1, 0, z), c, 1, 0, render.LayerGround, s.Camera, ox, oy, mood)
 		}
@@ -54,6 +53,37 @@ func flagstone(m *mesh.Mesh, x, z, rx, rz, y, chamfer, yaw float32, c math3d.Col
 	}
 }
 
+// The forward edges of each paving stone slope into the mortar.
+// Two narrow facets catch different amounts of the side light.
+func slate(m *mesh.Mesh, x0, z0, x1, z1, h float32, tone math3d.ColorRGB) {
+	v := math3d.V3
+	const lip = .025
+	a, b := v(x0, h, z0), v(x0, h, z1-lip)
+	c, d := v(x1-lip, h, z1-lip), v(x1-lip, h, z0)
+	e, f, g := v(x0, h-.022, z1), v(x1, h-.022, z1), v(x1, h-.022, z0)
+	m.AddQuad(a, b, c, d, tone)
+	m.AddQuad(b, e, f, c, tone.Mul(1.2))
+	m.AddQuad(c, f, g, d, tone.Mul(1.08))
+	if h < .05 {
+		shadow := tone.Mul(.70)
+		m.AddQuad(e, v(e.X, 0, e.Z), v(f.X, 0, f.Z), f, shadow)
+		m.AddQuad(f, v(f.X, 0, f.Z), v(g.X, 0, g.Z), g, shadow)
+	}
+}
+
+func addSedge(m *mesh.Mesh, x, z, y float32) {
+	v := math3d.V3
+	root := v(x, y, z)
+	moss := math3d.HexRGB(0x83A337)
+	m.AddQuad(root.Add(v(-.012, 0, -.13)), root.Add(v(-.02, 0, .1)), root.Add(v(.016, 0, .16)), root.Add(v(.011, 0, -.09)), moss)
+	for i := range 4 {
+		yaw := float32(i)*2.4 + x
+		w := v(.02, 0, 0).RotateY(yaw)
+		tip := root.Add(v(0, .045+.022*float32(i), .095).RotateY(yaw))
+		m.AddTriEx(root.Add(w), root.Sub(w), tip, moss.Mul(1+.13*float32(i)), 1, .4, true)
+	}
+}
+
 func buildPaving() *mesh.Mesh {
 	m := mesh.New("quay")
 	rgb := math3d.HexRGB
@@ -62,21 +92,25 @@ func buildPaving() *mesh.Mesh {
 			z := float32(i)
 			color := rgb(0xC0BCAC).Mul(1 - .034*float32(i%3))
 			mesh.AddBox(m, x-.218, -.18, z+.01, x+.218, .066, z+.99, color, color.Mul(.76))
-			mesh.AddBox(m, x-.208, .066, z+.019, x+.208, .09, z+.981, color.Mul(1.065), color)
+			slate(m, x-.215, z+.012, x+.215, z+.988, .09, color.Mul(1.07))
 			inner := x - .48
 			if x > 8 {
 				inner = x + .48
 			}
 			for j := range 2 {
 				fz := z + .5*float32(j)
-				tone := rgb(0xA3AE9F).Mul(1 - .05*float32((i+j)%3))
-				mesh.AddBox(m, inner-.23, .002, fz+.012, inner+.23, .029, fz+.49, tone, tone.Mul(.79))
+				tone := rgb(0xA09B91).Mul(.91 + .035*float32((i+j)%4))
+				slate(m, inner-.229, fz+.012, inner+.229, fz+.49, .029, tone)
 			}
 		}
 	}
 	// Broken joints in the slate terraces under the study and workshop.
 	for _, left := range []float32{1, 10} {
-		for j := range 8 {
+		rows := 8
+		if left == 10 {
+			rows = 19
+		}
+		for j := range rows {
 			z := .5 + .61*float32(j)
 			for k := range 6 {
 				x := float32(k) - float32(j%2)*.5
@@ -84,8 +118,22 @@ func buildPaving() *mesh.Mesh {
 				if a >= b {
 					continue
 				}
-				c := rgb(0xD4CFBA).Mul(.92 + .021*float32((j*7+k*3)%6))
-				mesh.AddBox(m, left+a+.012, 0, z+.01, left+b-.012, .036, z+.598, c, c.Mul(.84))
+				// Skip slabs completely covered by the building plinths.
+				if j >= 2 && j < 5 && a >= 1.1 && b <= 3.8 {
+					continue
+				}
+				t := float32((j*7+k*3+j*k)%11) / 10
+				c := rgb(0xA09C96).Mix(rgb(0xC8B9A5), t)
+				if j >= 8 && (b > 4 || j > 16) {
+					c = c.Mix(rgb(0x9AAC61), .18+.3*t)
+				}
+				slate(m, left+a+.01, z+.01, left+b-.01, z+.60, .036, c)
+				if (j*11+k*7)%5 == 2 {
+					addSedge(m, left+a, z, .044)
+				}
+				if j >= 8 && (b == 5 || j == rows-1) {
+					addSedge(m, left+b, z+.45, .038)
+				}
 			}
 		}
 	}
@@ -100,8 +148,11 @@ func buildPaving() *mesh.Mesh {
 		if small {
 			rx, rz = .302, .264
 		}
-		tone := rgb(0xC6C5B4).Mul(1 - .038*float32((i*13)%5))
+		tone := rgb(0xBFB4A2).Mul(1 - .044*float32((i*13)%5))
 		flagstone(m, c[0], c[1], rx, rz, .055+.009*float32(i%3), .06+.024*float32(i%4), .052*float32((i*7)%5-2), tone)
+		if i%3 == 2 {
+			addSedge(m, c[0]-.21, c[1]+rz, .032)
+		}
 		if small || i < 5 {
 			side := float32(1 - 2*(i%2))
 			flagstone(m, c[0]+side*(rx+.126), c[1]+.11, .092, .14, .037, .044, .26*side, tone.Mul(.86))

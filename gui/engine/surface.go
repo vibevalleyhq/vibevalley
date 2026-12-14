@@ -261,6 +261,11 @@ func (s *Surface) drawDynamicLayers(p *myui.Painter, bounds myui.Rect, world *Wo
 
 	// The mill and water move independently of the fixed terraces.
 	world.Water.Submit(s.Renderer, s.Camera, ox, oy, mood)
+	s.Renderer.Flush(p)
+	s.paintCaustics(p, world.Water, ox, oy, mood)
+	s.Renderer.Reset()
+	s.Renderer.SetViewport(bounds)
+	s.registerLights(world)
 
 	s.submitSpray(world, ox, oy, mood)
 	s.turnWheel(world.SimTime)

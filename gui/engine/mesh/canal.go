@@ -11,15 +11,16 @@ import (
 func BuildStoneLantern() *Mesh {
 	m := New("stone_lantern")
 	v, rgb := math3d.V3, math3d.HexRGB
-	stone, dark, paper := rgb(0xCFC8B5), rgb(0x8D8981), rgb(0xFFCE62)
+	stone, dark, paper := rgb(0xDED0B9), rgb(0xA28D7B), rgb(0xFFE58A)
+	bronze, honey := rgb(0xB87236), rgb(0xFFB432)
 	type tier struct {
 		r, y  float32
 		color math3d.ColorRGB
 	}
 	profile := [...]tier{
-		{.244, 0, dark}, {.244, .082, dark}, {.177, .156, stone},
-		{.138, .156, stone}, {.138, .20, dark}, {.111, .23, stone},
-		{.096, .585, dark.Mul(1.17)}, {.154, .629, stone},
+		{.256, 0, dark}, {.256, .088, dark}, {.213, .129, stone},
+		{.177, .129, stone}, {.177, .158, dark}, {.138, .20, stone},
+		{.119, .226, dark}, {.104, .585, stone}, {.154, .629, dark},
 	}
 	for i := range 8 {
 		a := v(1, 0, 0).RotateY((float32(i) + .5) * math.Pi / 4)
@@ -30,32 +31,44 @@ func BuildStoneLantern() *Mesh {
 			m.AddQuad(lo.Add(a.Mul(u.r)), lo.Add(b.Mul(u.r)), hi.Add(b.Mul(t.r)), hi.Add(a.Mul(t.r)), t.color)
 		}
 	}
-	AddBox(m, -.2, .695, -.2, .2, .773, .2, stone, dark)
+	AddBox(m, -.213, .695, -.213, .213, .773, .213, stone, dark)
 	for i := range 4 {
 		turn := func(x, y, z float32) math3d.Vec3 { return v(x, y, z).RotateY(float32(i) * math.Pi / 2) }
+		// Carved lozenge on every other face of the octagonal foot.
+		base := turn(0, .062, .272)
+		l, r := turn(-.052, .062, .251), turn(.052, .062, .251)
+		lo, hi := turn(0, .017, .237), turn(0, .107, .237)
+		m.AddTri(l, lo, base, dark)
+		m.AddTri(lo, r, base, bronze)
+		m.AddTri(r, hi, base, stone)
+		m.AddTri(hi, l, base, dark)
 		// Flared shoulder beneath the bowl.
 		m.AddQuad(turn(-.132, .62, .132), turn(.132, .62, .132), turn(.193, .695, .193), turn(-.193, .695, .193), stone.Mul(.86))
 		// Split each window at the mullion so the lit panes never sort
 		// in front of a post on the far side.
-		panel := func(a, b float32, c math3d.ColorRGB, e float32) {
-			m.AddQuadEx(turn(a, .773, .158), turn(b, .773, .158), turn(b, 1.027, .158), turn(a, 1.027, .158), c, 1, e, false)
+		panel := func(a, b, bottom, top float32, c math3d.ColorRGB, e float32) {
+			m.AddQuadEx(turn(a, bottom, .158), turn(b, bottom, .158), turn(b, top, .158), turn(a, top, .158), c, 1, e, false)
 		}
-		panel(-.158, -.12, dark, 0)
-		panel(-.12, -.012, paper, .94)
-		panel(-.012, .012, dark, 0)
-		panel(.012, .12, paper, .94)
-		panel(.12, .158, dark, 0)
+		panel(-.158, -.13, .773, 1.027, bronze, 0)
+		panel(-.13, .13, .773, .81, honey, .76)
+		panel(-.13, -.009, .81, .969, paper, 1)
+		panel(.009, .13, .81, .969, paper, 1)
+		panel(-.13, .13, .969, 1.027, honey, .67)
+		panel(-.009, .009, .81, .969, bronze, .3)
+		panel(.13, .158, .773, 1.027, bronze, 0)
 		// Each corner sweeps up out of the eave's curved stone lip.
-		edge := func(x float32) math3d.Vec3 { return turn(.27*x, 1.046+.061*x*x, .27) }
-		for _, a := range []float32{-1, 0} {
-			left, right := edge(a), edge(a+1)
-			m.AddQuad(left.Sub(v(0, .053, 0)), right.Sub(v(0, .053, 0)), right, left, dark)
-			p, q := turn(.149*a, 1.105, .149), turn(.149*(a+1), 1.105, .149)
-			m.AddQuad(left, right, q, p, stone)
-			m.AddQuad(p, q, turn(.062*(a+1), 1.193, .062), turn(.062*a, 1.193, .062), stone.Mul(.94))
+		edge := func(x float32) math3d.Vec3 { return turn(.284*x, 1.047+.07*x*x, .284) }
+		for j := range 4 {
+			a := float32(j)*.5 - 1
+			left, right := edge(a), edge(a+.5)
+			m.AddQuad(left.Sub(v(0, .045, 0)), right.Sub(v(0, .045, 0)), right, left, dark)
+			p, q := turn(.16*a, 1.108, .16), turn(.16*(a+.5), 1.108, .16)
+			m.AddQuad(left, right, q, p, stone.Mul(.88+.105*float32(j%2)))
+			m.AddQuad(p, q, turn(.082*(a+.5), 1.209, .082), turn(.082*a, 1.209, .082), stone)
 		}
 	}
-	AddPyramid(m, 0, 1.193, 0, .062, .062, .127, dark)
+	AddBox(m, -.099, 1.209, -.099, .099, 1.244, .099, stone, dark)
+	AddPyramid(m, 0, 1.244, 0, .078, .078, .128, stone)
 	return m
 }
 
@@ -64,8 +77,8 @@ func BuildStoneLantern() *Mesh {
 func BuildWupengBoat() *Mesh {
 	m := New("wupeng_boat")
 	v, rgb := math3d.V3, math3d.HexRGB
-	hull, wood, canvas := rgb(0x85502C), rgb(0xBD8447), rgb(0x313848)
-	brass, rope := rgb(0xE6AC4A), rgb(0xEDC180)
+	hull, wood, canvas := rgb(0x914D29), rgb(0xC58440), rgb(0x2C3B58)
+	brass, rope := rgb(0xF3B64B), rgb(0xEDC180)
 	type section struct{ z, width, height float32 }
 	stations := []section{{-.96, .19, .31}, {-.61, .39, .24}, {.10, .39, .24}, {.46, .39, .255}, {.73, .297, .28}, {.92, .22, .31}, {1.05, .12, .34}}
 	for i, a := range stations[1:] {
@@ -78,7 +91,10 @@ func BuildWupengBoat() *Mesh {
 			joint0, joint1 := keel0.Lerp(p, .46), keel1.Lerp(q, .46)
 			rim := v(side*.058, 0, 0)
 			m.AddQuadEx(keel0, joint0, joint1, keel1, hull.Mul(.64), 1, 0, true)
-			m.AddQuadEx(joint0, p, q, joint1, hull, 1, 0, true)
+			// A narrow rubbing strip runs just below the rail.
+			t0, t1 := p.Lerp(joint0, .24), q.Lerp(joint1, .24)
+			m.AddQuadEx(joint0, t0, t1, joint1, hull, 1, 0, true)
+			m.AddQuadEx(t0, p, q, t1, wood, 1, 0, true)
 			m.AddQuadEx(p.Sub(rim), q.Sub(rim), q, p, wood.Mul(1.17), 1, 0, true)
 			m.AddQuadEx(p.Sub(rim), p.Sub(v(rim.X, .047, 0)), q.Sub(v(rim.X, .047, 0)), q.Sub(rim), hull.Mul(.82), 1, 0, true)
 		}
@@ -101,11 +117,12 @@ func BuildWupengBoat() *Mesh {
 		}
 		for j := range 3 {
 			z := float32(j)*.41 - .69
-			cover(z, z+.047, .405, wood)
+			cover(z, z+.047, .405, brass)
 			lip := z + .047
-			m.AddQuad(point(i, lip, .405), point(i+1, lip, .405), point(i+1, lip, .359), point(i, lip, .359), wood.Mul(1.15))
+			m.AddQuad(point(i, lip, .405), point(i+1, lip, .405), point(i+1, lip, .359), point(i, lip, .359), brass.Mul(1.2))
 			if j < 2 {
-				cover(lip, z+.41, .388, canvas.Mul(.94+.065*float32(i%3)))
+				cover(lip, lip+.032, .388, canvas.Mul(.64))
+				cover(lip+.032, z+.41, .388, canvas.Mul(.87+.096*float32(i%3)))
 			}
 		}
 		m.AddTri(v(0, .245, -.29), point(i, -.29, .38), point(i+1, -.29, .38), canvas.Mul(.53))
@@ -128,7 +145,7 @@ func BuildWupengBoat() *Mesh {
 	handle, neck, tip := v(-.16, .50, -.63), v(.57, .19, -1.20), v(.84, -.02, -1.53)
 	rim := v(.019, 0, .025)
 	top := v(0, .036, 0)
-	m.AddQuadEx(handle.Sub(rim), handle.Add(rim), neck.Add(rim), neck.Sub(rim), wood, 1, 0, true)
+	m.AddQuadEx(handle.Sub(rim), handle.Add(rim), neck.Add(rim), neck.Sub(rim), wood.Mul(1.18), 1, 0, true)
 	m.AddQuadEx(handle.Add(rim), handle.Add(rim).Sub(top), neck.Add(rim).Sub(top), neck.Add(rim), hull, 1, 0, true)
 	blade := tip.Add(v(0, .016, 0))
 	m.AddQuadEx(neck.Add(rim), neck.Add(rim).Sub(top), tip.Add(rim.Mul(3)), blade.Add(rim.Mul(3)), hull, 1, 0, true)

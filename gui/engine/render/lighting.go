@@ -83,8 +83,8 @@ func MoodFor(name string) Mood {
 			SunStrength: 0.74,
 			SkyAmbient:  math3d.HexRGB(0xACC3DC),
 			GroundAmb:   math3d.HexRGB(0xA59C96),
-			WaterDeep:   math3d.HexRGB(0x126680),
-			WaterCrest:  math3d.HexRGB(0x6FDAB5),
+			WaterDeep:   math3d.HexRGB(0x075769),
+			WaterCrest:  math3d.HexRGB(0x24C6AB),
 			NightGlow:   0.18,
 		}
 	}
