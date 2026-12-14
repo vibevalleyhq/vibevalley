@@ -108,16 +108,6 @@ func (q *Queries) ChannelParticipantListActiveByParticipant(ctx context.Context,
 	return items, nil
 }
 
-const channelPolicyDelete = `-- name: ChannelPolicyDelete :exec
-DELETE FROM channel_policy
-WHERE channel_id = ?
-`
-
-func (q *Queries) ChannelPolicyDelete(ctx context.Context, channelID string) error {
-	_, err := q.db.ExecContext(ctx, channelPolicyDelete, channelID)
-	return err
-}
-
 const channelPolicyGet = `-- name: ChannelPolicyGet :one
 SELECT channel_id, visibility, created_by, created_at, updated_at
 FROM channel_policy
@@ -222,19 +212,6 @@ func (q *Queries) UserConsumeInvite(ctx context.Context, arg UserConsumeInvitePa
 	return result.RowsAffected()
 }
 
-const userCountActiveOwners = `-- name: UserCountActiveOwners :one
-SELECT COUNT(*)
-FROM app_user
-WHERE role = 'owner' AND status = 'active'
-`
-
-func (q *Queries) UserCountActiveOwners(ctx context.Context) (int64, error) {
-	row := q.db.QueryRowContext(ctx, userCountActiveOwners)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const userCountActiveTeamOwners = `-- name: UserCountActiveTeamOwners :one
 SELECT COUNT(*)
 FROM app_user
@@ -246,24 +223,6 @@ func (q *Queries) UserCountActiveTeamOwners(ctx context.Context) (int64, error) 
 	var count int64
 	err := row.Scan(&count)
 	return count, err
-}
-
-const userDeleteIdentity = `-- name: UserDeleteIdentity :execrows
-DELETE FROM user_identity
-WHERE provider = ? AND subject = ?
-`
-
-type UserDeleteIdentityParams struct {
-	Provider string
-	Subject  string
-}
-
-func (q *Queries) UserDeleteIdentity(ctx context.Context, arg UserDeleteIdentityParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, userDeleteIdentity, arg.Provider, arg.Subject)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
 }
 
 const userEnsureSelf = `-- name: UserEnsureSelf :exec
@@ -280,30 +239,6 @@ type UserEnsureSelfParams struct {
 func (q *Queries) UserEnsureSelf(ctx context.Context, arg UserEnsureSelfParams) error {
 	_, err := q.db.ExecContext(ctx, userEnsureSelf, arg.CreatedAt, arg.UpdatedAt)
 	return err
-}
-
-const userGetByEmail = `-- name: UserGetByEmail :one
-SELECT id, handle, display_name, email, avatar_url, password_hash, role, status, created_at, updated_at
-FROM app_user
-WHERE email IS NOT NULL AND LOWER(email) = LOWER(?)
-`
-
-func (q *Queries) UserGetByEmail(ctx context.Context, lower string) (AppUser, error) {
-	row := q.db.QueryRowContext(ctx, userGetByEmail, lower)
-	var i AppUser
-	err := row.Scan(
-		&i.ID,
-		&i.Handle,
-		&i.DisplayName,
-		&i.Email,
-		&i.AvatarUrl,
-		&i.PasswordHash,
-		&i.Role,
-		&i.Status,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
 }
 
 const userGetByHandle = `-- name: UserGetByHandle :one
@@ -376,31 +311,6 @@ func (q *Queries) UserGetByID(ctx context.Context, id string) (AppUser, error) {
 		&i.Status,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const userGetIdentity = `-- name: UserGetIdentity :one
-SELECT provider, subject, user_id, email, profile_json, created_at
-FROM user_identity
-WHERE provider = ? AND subject = ?
-`
-
-type UserGetIdentityParams struct {
-	Provider string
-	Subject  string
-}
-
-func (q *Queries) UserGetIdentity(ctx context.Context, arg UserGetIdentityParams) (UserIdentity, error) {
-	row := q.db.QueryRowContext(ctx, userGetIdentity, arg.Provider, arg.Subject)
-	var i UserIdentity
-	err := row.Scan(
-		&i.Provider,
-		&i.Subject,
-		&i.UserID,
-		&i.Email,
-		&i.ProfileJson,
-		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -559,7 +469,6 @@ func (q *Queries) UserInsertInvite(ctx context.Context, arg UserInsertInvitePara
 }
 
 const userInsertToken = `-- name: UserInsertToken :exec
-
 INSERT INTO user_token (id, user_id, kind, name, platform, token_hash, token_prefix, scope, created_at, last_used_at, expires_at, revoked_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
@@ -579,7 +488,6 @@ type UserInsertTokenParams struct {
 	RevokedAt   sql.NullInt64
 }
 
-// Bearer tokens (sessions + PATs)
 func (q *Queries) UserInsertToken(ctx context.Context, arg UserInsertTokenParams) error {
 	_, err := q.db.ExecContext(ctx, userInsertToken,
 		arg.ID,
@@ -624,43 +532,6 @@ func (q *Queries) UserListAll(ctx context.Context) ([]AppUser, error) {
 			&i.Status,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const userListIdentitiesByUser = `-- name: UserListIdentitiesByUser :many
-SELECT provider, subject, user_id, email, profile_json, created_at
-FROM user_identity
-WHERE user_id = ?
-ORDER BY created_at ASC
-`
-
-func (q *Queries) UserListIdentitiesByUser(ctx context.Context, userID string) ([]UserIdentity, error) {
-	rows, err := q.db.QueryContext(ctx, userListIdentitiesByUser, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []UserIdentity{}
-	for rows.Next() {
-		var i UserIdentity
-		if err := rows.Scan(
-			&i.Provider,
-			&i.Subject,
-			&i.UserID,
-			&i.Email,
-			&i.ProfileJson,
-			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}

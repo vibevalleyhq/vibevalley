@@ -17,11 +17,6 @@ SELECT id, handle, display_name, email, avatar_url, password_hash, role, status,
 FROM app_user
 WHERE LOWER(handle) = LOWER(?);
 
--- name: UserGetByEmail :one
-SELECT id, handle, display_name, email, avatar_url, password_hash, role, status, created_at, updated_at
-FROM app_user
-WHERE email IS NOT NULL AND LOWER(email) = LOWER(?);
-
 -- name: UserGetByHandleOrEmail :one
 SELECT id, handle, display_name, email, avatar_url, password_hash, role, status, created_at, updated_at
 FROM app_user
@@ -38,11 +33,6 @@ ORDER BY created_at ASC, id ASC;
 SELECT COUNT(*)
 FROM app_user
 WHERE role = 'owner' AND status = 'active' AND id <> 'self';
-
--- name: UserCountActiveOwners :one
-SELECT COUNT(*)
-FROM app_user
-WHERE role = 'owner' AND status = 'active';
 
 -- name: UserUpdateProfile :execrows
 UPDATE app_user
@@ -68,23 +58,6 @@ ON CONFLICT (provider, subject) DO UPDATE SET
     user_id = EXCLUDED.user_id,
     email = EXCLUDED.email,
     profile_json = EXCLUDED.profile_json;
-
--- name: UserGetIdentity :one
-SELECT provider, subject, user_id, email, profile_json, created_at
-FROM user_identity
-WHERE provider = ? AND subject = ?;
-
--- name: UserListIdentitiesByUser :many
-SELECT provider, subject, user_id, email, profile_json, created_at
-FROM user_identity
-WHERE user_id = ?
-ORDER BY created_at ASC;
-
--- name: UserDeleteIdentity :execrows
-DELETE FROM user_identity
-WHERE provider = ? AND subject = ?;
-
--- Bearer tokens (sessions + PATs)
 
 -- name: UserInsertToken :exec
 INSERT INTO user_token (id, user_id, kind, name, platform, token_hash, token_prefix, scope, created_at, last_used_at, expires_at, revoked_at)
@@ -190,10 +163,6 @@ WHERE channel_id = ?;
 -- name: ChannelPolicyListAll :many
 SELECT channel_id, visibility, created_by, created_at, updated_at
 FROM channel_policy;
-
--- name: ChannelPolicyDelete :exec
-DELETE FROM channel_policy
-WHERE channel_id = ?;
 
 -- name: ChannelParticipantIsActive :one
 SELECT 1
