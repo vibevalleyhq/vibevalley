@@ -260,12 +260,18 @@ func MilestonesOf(
 			}
 		}
 		runID := r.Id
+		var runSessionID *string
+		if sid := strings.TrimSpace(r.Session); sid != "" {
+			runSessionID = &sid
+		}
 		out = append(out, protocol.Milestone{
-			At:   r.StartedAt,
-			Kind: protocol.MilestoneKindStarted,
-			Who:  cloneStrPtr(who),
-			Text: startWords(r.TriggeredBy, first),
-			Run:  &runID,
+			At:          r.StartedAt,
+			Kind:        protocol.MilestoneKindStarted,
+			Who:         cloneStrPtr(who),
+			Text:        startWords(r.TriggeredBy, first),
+			Run:         &runID,
+			SessionId:   cloneStrPtr(runSessionID),
+			SessionName: cloneStrPtr(who),
 		})
 		if r.EndedAt == nil || r.Outcome == nil {
 			continue
@@ -309,13 +315,15 @@ func MilestonesOf(
 		}
 		runID2 := r.Id
 		out = append(out, protocol.Milestone{
-			At:   *r.EndedAt,
-			Kind: kind,
-			Who:  who,
-			Text: text,
-			Said: said,
-			Run:  &runID2,
-			Fix:  fix,
+			At:          *r.EndedAt,
+			Kind:        kind,
+			Who:         who,
+			Text:        text,
+			Said:        said,
+			Run:         &runID2,
+			SessionId:   cloneStrPtr(runSessionID),
+			SessionName: cloneStrPtr(who),
+			Fix:         fix,
 		})
 	}
 
@@ -356,6 +364,10 @@ func MilestonesOf(
 
 	hasClosedActivityAtClose := false
 	for _, act := range activities {
+		var actSessionName *string
+		if act.SessionId != nil && strings.TrimSpace(*act.SessionId) != "" && sessionName != nil {
+			actSessionName = sessionName(strings.TrimSpace(*act.SessionId))
+		}
 		if act.Payload.Kind == protocol.IssueActivityPayloadKindStatusChanged &&
 			act.Payload.StatusChanged != nil &&
 			act.Payload.StatusChanged.To.IsClosed() &&
@@ -363,10 +375,12 @@ func MilestonesOf(
 			*issue.ClosedAt == act.CreatedAt {
 			hasClosedActivityAtClose = true
 			out = append(out, protocol.Milestone{
-				At:   act.CreatedAt,
-				Kind: protocol.MilestoneKindClosed,
-				Who:  actorDisplay(act.Actor, agentName),
-				Text: ClosedText(issue),
+				At:          act.CreatedAt,
+				Kind:        protocol.MilestoneKindClosed,
+				Who:         actorDisplay(act.Actor, agentName),
+				Text:        ClosedText(issue),
+				SessionId:   cloneStrPtr(act.SessionId),
+				SessionName: cloneStrPtr(actSessionName),
 			})
 			continue
 		}
@@ -375,10 +389,12 @@ func MilestonesOf(
 			continue
 		}
 		out = append(out, protocol.Milestone{
-			At:   act.CreatedAt,
-			Kind: act.Payload.MilestoneKind(),
-			Who:  actorDisplay(act.Actor, agentName),
-			Text: text,
+			At:          act.CreatedAt,
+			Kind:        act.Payload.MilestoneKind(),
+			Who:         actorDisplay(act.Actor, agentName),
+			Text:        text,
+			SessionId:   cloneStrPtr(act.SessionId),
+			SessionName: cloneStrPtr(actSessionName),
 		})
 	}
 

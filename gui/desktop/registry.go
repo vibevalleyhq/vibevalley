@@ -194,7 +194,22 @@ func NewWorkbench() *Workbench {
 	}
 
 	w.Board.OnOpenMarkdownLink = openMarkdownLink
+	w.Board.OnOpenSession = func(s *shell.Shell, sessionID string) {
+		sid := strings.TrimSpace(sessionID)
+		if sid == "" {
+			return
+		}
+		if w.Projects.FocusExistingSession(s, sid) {
+			return
+		}
+		s.OpenTarget(shell.RouteSessions, sid)
+	}
 	w.Board.OnStartIssueInProjects = func(s *shell.Shell, iss protocol.Issue) {
+		if sid := w.Board.ActiveSessionIDForIssue(s, iss.Id); sid != "" {
+			if w.Projects.FocusExistingSession(s, sid) {
+				return
+			}
+		}
 		var repo string
 		if iss.Repo != nil {
 			repo = *iss.Repo

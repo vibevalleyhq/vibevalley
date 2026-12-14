@@ -65,6 +65,7 @@ type UnifiedActivityProps struct {
 	OnSubmitComment  func(text string)
 	OnDeleteComment  func(commentID string)
 	OnOpenRun        func(sessionID, runID string)
+	OnOpenSession    func(sessionID string)
 	OnPickBeforeShot func(attachmentID string)
 	OnOpenFix        func(fix protocol.Missing)
 }
@@ -270,6 +271,46 @@ func uaMomentText(props UnifiedActivityProps, at int64, p design.Palette) {
 	)
 }
 
+func uaSessionChip(p design.Palette, props UnifiedActivityProps, m protocol.Milestone) {
+	if m.SessionId == nil || strings.TrimSpace(*m.SessionId) == "" {
+		return
+	}
+	sid := strings.TrimSpace(*m.SessionId)
+	label := sid
+	if m.SessionName != nil && strings.TrimSpace(*m.SessionName) != "" {
+		label = strings.TrimSpace(*m.SessionName)
+	} else if len(label) > 10 {
+		label = label[:10]
+	}
+	runes := []rune(label)
+	if len(runes) > 22 {
+		label = string(runes[:21]) + "…"
+	}
+	chipStyle := []style.Attr{
+		style.Align(style.Center), style.Gap(4), style.Padding(1, 6, 1, 6),
+		style.Radius(design.DefaultRadii.SM), style.Background(p.Side),
+		style.BorderWidth(1), style.BorderColor(p.Line), style.NoShrink(true),
+	}
+	if props.OnOpenSession != nil {
+		myui.ButtonBase().
+			Label("issue-activity-session-" + sid).
+			Style(append(chipStyle, style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover)))...).
+			OnClick(func() { props.OnOpenSession(sid) }).
+			Children(func() {
+				design.Icon("terminal", 10, p.Muted)
+				myui.Text(label).Style(uaTxt(p.Muted, 10, 500), style.NoShrink(true))
+			})
+		return
+	}
+	myui.Row().
+		Label("issue-activity-session-" + sid).
+		Style(chipStyle...).
+		Children(func() {
+			design.Icon("terminal", 10, p.Muted)
+			myui.Text(label).Style(uaTxt(p.Muted, 10, 500), style.NoShrink(true))
+		})
+}
+
 func uaQuietRow(p design.Palette, props UnifiedActivityProps, item UnifiedActivityItem, hasNext bool) {
 	m := item.Milestone
 	myui.Row().
@@ -285,6 +326,7 @@ func uaQuietRow(p design.Palette, props UnifiedActivityProps, item UnifiedActivi
 					myui.Text(*m.Who).Style(uaTxt(p.Ink, 12, 500), style.NoShrink(true))
 				}
 				myui.Text(m.Text).Style(uaTxt(p.Muted, 12, 400), style.Grow(1), style.MinWidth(0))
+				uaSessionChip(p, props, m)
 				uaMomentText(props, m.At, p)
 			})
 		})
@@ -329,6 +371,8 @@ func uaMilestoneRow(p design.Palette, props UnifiedActivityProps, item UnifiedAc
 						design.ActionButton(locales.BoardActivityOpenRun(), design.ButtonGhost, p).
 							Label("issue-activity-open-run-" + runID).
 							OnClick(func() { props.OnOpenRun(session, runID) })
+					} else {
+						uaSessionChip(p, props, m)
 					}
 					uaMomentText(props, m.At, p)
 				})
@@ -375,7 +419,9 @@ func uaSaid(p design.Palette, props UnifiedActivityProps, m protocol.Milestone) 
 					Label("activity-error-settings").
 					Style(style.Cursor(style.CursorPointer), style.AlignSelf(style.Start)).
 					OnClick(func() { props.OnOpenFix(fix) }).
-					Children(func() { myui.Text(locales.BoardActivityGoToSettings()).Style(uaTxt(p.Link, 12, design.FontWeightMedium)) })
+					Children(func() {
+						myui.Text(locales.BoardActivityGoToSettings()).Style(uaTxt(p.Link, 12, design.FontWeightMedium))
+					})
 			}
 		})
 }
@@ -468,7 +514,7 @@ func uaAttachments(p design.Palette, props UnifiedActivityProps, c protocol.Issu
 				if isImage && props.AttachmentDir != "" {
 					candPath := filepath.Join(props.AttachmentDir, att.Id, att.Name)
 					thumb := myui.ButtonBase().
-						Label("issue-attachment-thumb-" + att.Id).
+						Label("issue-attachment-thumb-"+att.Id).
 						Style(style.Cursor(style.CursorPointer), style.AlignSelf(style.Start))
 					if props.OnPreviewImage != nil {
 						thumb.OnClick(func() { props.OnPreviewImage(candPath, att.Name) })

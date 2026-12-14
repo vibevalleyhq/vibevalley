@@ -484,3 +484,40 @@ func TestUnifiedComposerMentionPickAndSubmit(t *testing.T) {
 	}
 	uaClean(t, tt)
 }
+
+func TestUnifiedActivitySessionProvenanceChipClick(t *testing.T) {
+	sid := "sess-42"
+	sname := "DSH Fix"
+	who := "DSH Fix"
+	var opened string
+	tt := myui.NewTester(func() {
+		myui.Column().Style().Children(func() {
+			bizboard.UnifiedIssueActivity(design.LightPalette, bizboard.UnifiedActivityProps{
+				Timeline: &protocol.IssueTimeline{
+					Milestones: []protocol.Milestone{
+						{
+							At:          1_700_000_000_000,
+							Kind:        protocol.MilestoneKindStatusChanged,
+							Who:         &who,
+							Text:        "Todo → In Progress",
+							SessionId:   &sid,
+							SessionName: &sname,
+						},
+					},
+				},
+				NowMs: 1_700_000_010_000,
+				OnOpenSession: func(sessionID string) {
+					opened = sessionID
+				},
+			})
+		})
+	}, 640, 480)
+	tt.Frame()
+	if err := tt.Click("issue-activity-session-" + sid); err != nil {
+		t.Fatalf("click provenance chip: %v", err)
+	}
+	if opened != sid {
+		t.Fatalf("expected OnOpenSession(%q), got %q", sid, opened)
+	}
+	uaClean(t, tt)
+}

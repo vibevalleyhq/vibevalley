@@ -87,12 +87,31 @@ func (s *Service) Timeline(ctx context.Context, id string) (protocol.IssueTimeli
 	}
 	acts, _ := s.issueRepo.ListActivities(ctx, iss.Id)
 	runs, sessions := s.runsAndSessionsForIssue(ctx, iss)
-	sessNames := make(map[string]string, len(sessions))
+	sessNames := make(map[string]string, len(sessions)+len(acts))
 	for _, sess := range sessions {
 		if strings.TrimSpace(sess.Name) != "" {
 			sessNames[sess.Id] = sess.Name
 		} else {
 			sessNames[sess.Id] = sess.Runtime
+		}
+	}
+	for _, act := range acts {
+		if act.SessionId == nil {
+			continue
+		}
+		sid := strings.TrimSpace(*act.SessionId)
+		if sid == "" {
+			continue
+		}
+		if _, ok := sessNames[sid]; ok {
+			continue
+		}
+		if sess, err := s.sessionRepo.Get(ctx, sid); err == nil && sess != nil {
+			if strings.TrimSpace(sess.Name) != "" {
+				sessNames[sid] = strings.TrimSpace(sess.Name)
+			} else if strings.TrimSpace(sess.Runtime) != "" {
+				sessNames[sid] = strings.TrimSpace(sess.Runtime)
+			}
 		}
 	}
 	allIssues, _ := s.issueRepo.All(ctx)
@@ -271,11 +290,18 @@ func (s *Service) TriageDismiss(_ context.Context, id string) *protocol.ApiError
 }
 
 func (s *Service) recordActivities(ctx context.Context, was, now protocol.Issue) {
-	acts := core.DiffIssueActivities(was, now, actor.From(ctx).ActorRef(), s.nowMS(), func() string {
+	actCtx := actor.From(ctx)
+	acts := core.DiffIssueActivities(was, now, actCtx.ActorRef(), s.nowMS(), func() string {
 		return kitcore.PrefixedID("act")
 	})
 	if len(acts) == 0 {
 		return
+	}
+	if sid := actCtx.SessionIDPtr(); sid != nil {
+		for i := range acts {
+			cp := *sid
+			acts[i].SessionId = &cp
+		}
 	}
 	_ = s.issueRepo.AppendActivities(ctx, acts)
 }

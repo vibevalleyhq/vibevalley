@@ -128,7 +128,7 @@ func (pg *Page) renderIssueTopBarParity(
 			if sess := pg.activeSessionForIssue(s, curID); sess != nil {
 				sid := string(sess.Id)
 				onOpenTraj = func() {
-					s.OpenTarget(shell.RouteSessions, sid)
+					pg.openSession(s, sid)
 				}
 			}
 
@@ -562,7 +562,7 @@ func (pg *Page) renderIssueActLinesOnly(s *shell.Shell, p design.Palette, ex *bo
 			bizboard.ActLines(p, bizboard.ActLinesProps{
 				Runs: actRuns,
 				OnOpenSession: func(sessionID string) {
-					s.OpenTarget(shell.RouteSessions, sessionID)
+					pg.openSession(s, sessionID)
 				},
 				OnOpenChannel: func(channelID string) {
 					s.OpenTarget(shell.RouteChannels, channelID)

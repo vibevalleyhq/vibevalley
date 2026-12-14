@@ -20,6 +20,8 @@ const (
 	HeaderMCPCaller = "x-vibevalley-caller"
 	// HeaderMCPSessionID isolates per-session schema disclosure tracking across concurrent MCP clients.
 	HeaderMCPSessionID = "x-vibevalley-session-id"
+	// HeaderMCPAgentID optionally identifies the acting agent for activity attribution.
+	HeaderMCPAgentID = "x-vibevalley-agent"
 )
 
 type mcpRequestMeta struct {
@@ -77,17 +79,21 @@ func parseMcpRequestMeta(headers map[string]string) mcpRequestMeta {
 	}
 
 	caller := resolveMcpCaller(get(HeaderMCPCaller))
-	sessionKey := get(HeaderMCPSessionID)
+	rawSessionID := get(HeaderMCPSessionID)
+	sessionKey := rawSessionID
 	if sessionKey == "" {
 		sessionKey = get("mcp-session-id")
 	}
 	if sessionKey == "" {
 		sessionKey = "caller:" + string(caller.Caller)
 	}
+	act := actor.SoloOwner()
+	act.SessionID = rawSessionID
+	act.AgentID = get(HeaderMCPAgentID)
 	return mcpRequestMeta{
 		sessionKey: sessionKey,
 		caller:     caller,
-		actor:      actor.SoloOwner(),
+		actor:      act,
 	}
 }
 
@@ -132,39 +138,39 @@ func buildMcpToolPolicies() map[string]mcpToolPolicy {
 		}
 	}
 	return map[string]mcpToolPolicy{
-		"issue_list":           fromEndpoint("issue", protocol.EndpointIssueList),
-		"issue_get":            fromEndpoint("issue", protocol.EndpointIssueGet),
-		"issue_create":         fromEndpoint("issue", protocol.EndpointIssueCreate),
-		"issue_update":         fromEndpoint("issue", protocol.EndpointIssueUpdate),
-		"issue_status":         fromEndpoint("issue", protocol.EndpointIssueStatusUpdate),
-		"issue_delete":         fromEndpoint("issue", protocol.EndpointIssueDelete),
-		"issue_comment":        fromEndpoint("issue", protocol.EndpointIssueCommentCreate),
-		"issue_comments_list":  fromEndpoint("issue", protocol.EndpointIssueCommentList),
-		"issue_review":         fromEndpoint("issue", protocol.EndpointIssueReview),
-		"issue_split":          fromEndpoint("issue", protocol.EndpointIssueSplit),
-		"issue_timeline":       fromEndpoint("issue", protocol.EndpointIssueTimelineGet),
-		"issue_diff":           fromEndpoint("issue", protocol.EndpointIssueDiffGet),
-		"issue_digest":         fromEndpoint("issue", protocol.EndpointIssueDigestGet),
-		"issue_triage_list":    fromEndpoint("issue", protocol.EndpointIssueTriageList),
-		"issue_triage_suggest": fromEndpoint("issue", protocol.EndpointIssueTriageSuggest),
-		"issue_triage_confirm": fromEndpoint("issue", protocol.EndpointIssueTriageConfirm),
-		"issue_triage_dismiss": fromEndpoint("issue", protocol.EndpointIssueTriageDismiss),
-		"note_list":            fromEndpoint("note", protocol.EndpointNoteList),
-		"note_get":             fromEndpoint("note", protocol.EndpointNoteGet),
-		"note_create":          fromEndpoint("note", protocol.EndpointNoteCreate),
-		"note_update":          fromEndpoint("note", protocol.EndpointNoteUpdate),
-		"note_delete":          fromEndpoint("note", protocol.EndpointNoteDelete),
-		"note_read":            fromEndpoint("note", protocol.EndpointNoteContentGet),
-		"note_doc_view":        fromEndpoint("note", protocol.EndpointNoteDocView),
+		"issue_list":            fromEndpoint("issue", protocol.EndpointIssueList),
+		"issue_get":             fromEndpoint("issue", protocol.EndpointIssueGet),
+		"issue_create":          fromEndpoint("issue", protocol.EndpointIssueCreate),
+		"issue_update":          fromEndpoint("issue", protocol.EndpointIssueUpdate),
+		"issue_status":          fromEndpoint("issue", protocol.EndpointIssueStatusUpdate),
+		"issue_delete":          fromEndpoint("issue", protocol.EndpointIssueDelete),
+		"issue_comment":         fromEndpoint("issue", protocol.EndpointIssueCommentCreate),
+		"issue_comments_list":   fromEndpoint("issue", protocol.EndpointIssueCommentList),
+		"issue_review":          fromEndpoint("issue", protocol.EndpointIssueReview),
+		"issue_split":           fromEndpoint("issue", protocol.EndpointIssueSplit),
+		"issue_timeline":        fromEndpoint("issue", protocol.EndpointIssueTimelineGet),
+		"issue_diff":            fromEndpoint("issue", protocol.EndpointIssueDiffGet),
+		"issue_digest":          fromEndpoint("issue", protocol.EndpointIssueDigestGet),
+		"issue_triage_list":     fromEndpoint("issue", protocol.EndpointIssueTriageList),
+		"issue_triage_suggest":  fromEndpoint("issue", protocol.EndpointIssueTriageSuggest),
+		"issue_triage_confirm":  fromEndpoint("issue", protocol.EndpointIssueTriageConfirm),
+		"issue_triage_dismiss":  fromEndpoint("issue", protocol.EndpointIssueTriageDismiss),
+		"note_list":             fromEndpoint("note", protocol.EndpointNoteList),
+		"note_get":              fromEndpoint("note", protocol.EndpointNoteGet),
+		"note_create":           fromEndpoint("note", protocol.EndpointNoteCreate),
+		"note_update":           fromEndpoint("note", protocol.EndpointNoteUpdate),
+		"note_delete":           fromEndpoint("note", protocol.EndpointNoteDelete),
+		"note_read":             fromEndpoint("note", protocol.EndpointNoteContentGet),
+		"note_doc_view":         fromEndpoint("note", protocol.EndpointNoteDocView),
 		"note_doc_append_block": fromEndpoint("note", protocol.EndpointNoteDocAppendBlock),
-		"note_file_list":       fromEndpoint("note", protocol.EndpointNoteFileList),
-		"note_file_read":       fromEndpoint("note", protocol.EndpointNoteFileGet),
-		"note_file_write":      fromEndpoint("note", protocol.EndpointNoteFileWrite),
-		"channel_list":         fromEndpoint("channel", protocol.EndpointChannelList),
-		"channel_messages":     fromEndpoint("channel", protocol.EndpointChannelMessageList),
-		"channel_send":         fromEndpoint("channel", protocol.EndpointChannelMessageSend),
-		"agent_list":           fromEndpoint("agent", protocol.EndpointAgentList),
-		"session_list":         fromEndpoint("agent", protocol.EndpointSessionList),
+		"note_file_list":        fromEndpoint("note", protocol.EndpointNoteFileList),
+		"note_file_read":        fromEndpoint("note", protocol.EndpointNoteFileGet),
+		"note_file_write":       fromEndpoint("note", protocol.EndpointNoteFileWrite),
+		"channel_list":          fromEndpoint("channel", protocol.EndpointChannelList),
+		"channel_messages":      fromEndpoint("channel", protocol.EndpointChannelMessageList),
+		"channel_send":          fromEndpoint("channel", protocol.EndpointChannelMessageSend),
+		"agent_list":            fromEndpoint("agent", protocol.EndpointAgentList),
+		"session_list":          fromEndpoint("agent", protocol.EndpointSessionList),
 		"resource_read": {
 			namespace: "resource",
 			op:        "mcp.resource.read",
@@ -343,6 +349,23 @@ func (m *McpService) NativeGatewaySource() vivianplugin.GatewaySource {
 	return vivianplugin.GatewaySourceFunc(m.builtinGatewayTools)
 }
 
+func (m *McpService) resolveSessionActorName(ctx context.Context, sessionID string) string {
+	if m == nil || m.agents == nil || strings.TrimSpace(sessionID) == "" {
+		return ""
+	}
+	sess, apiErr := m.agents.SessionGet(ctx, strings.TrimSpace(sessionID))
+	if apiErr != nil {
+		return ""
+	}
+	if sess.Profile != nil && strings.TrimSpace(*sess.Profile) != "" {
+		return strings.TrimSpace(*sess.Profile)
+	}
+	if strings.TrimSpace(sess.Name) != "" {
+		return strings.TrimSpace(sess.Name)
+	}
+	return strings.TrimSpace(sess.Runtime)
+}
+
 func (m *McpService) pluginGatewayTools(ctx context.Context) []vivianplugin.GatewayToolEntry {
 	mgr := m.PluginManager()
 	if mgr == nil {
@@ -374,7 +397,17 @@ func (m *McpService) builtinGatewayTools(ctx context.Context) []vivianplugin.Gat
 			ReplaySafe:  readOnly,
 			ReadOnly:    readOnly,
 			Destructive: destructive,
-			Execute: func(execCtx context.Context, args json.RawMessage, _ *core.ToolContext) core.ToolOutput {
+			Execute: func(execCtx context.Context, args json.RawMessage, toolCtx *core.ToolContext) core.ToolOutput {
+				if toolCtx != nil && strings.TrimSpace(toolCtx.ConversationID) != "" {
+					cur := actor.From(execCtx)
+					if cur.SessionID == "" {
+						cur.SessionID = strings.TrimSpace(toolCtx.ConversationID)
+						if cur.AgentID == "" {
+							cur.AgentID = m.resolveSessionActorName(execCtx, cur.SessionID)
+						}
+						execCtx = actor.With(execCtx, cur)
+					}
+				}
 				res, rpcErr := m.dispatchTool(execCtx, mcpReqCtxFromContext(execCtx), toolName, args)
 				if rpcErr != nil {
 					return core.ToolOutputError(rpcErr.Message)

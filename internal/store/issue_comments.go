@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -239,6 +240,10 @@ func (s *IssueService) CountComments(ctx context.Context, issueID string) (int64
 
 // --- Activities ---
 
+type storedActivityMeta struct {
+	SessionId *string `json:"sessionId,omitempty"`
+}
+
 func (s *IssueService) ListActivities(ctx context.Context, issueID string) ([]protocol.IssueActivityRecord, error) {
 	exec := s.db.reader()
 	var rows []sqlitegen.IssueListActivitiesRow
@@ -257,11 +262,13 @@ func (s *IssueService) ListActivities(ctx context.Context, issueID string) ([]pr
 		if err != nil {
 			return nil, errCustom("corrupt issue_activity.payload JSON: " + err.Error())
 		}
+		meta, _ := db.DecodeJSON[storedActivityMeta](r.Payload)
 		out = append(out, protocol.IssueActivityRecord{
 			Id:        r.ID,
 			IssueId:   r.IssueID,
 			Actor:     actor,
 			Payload:   payload,
+			SessionId: meta.SessionId,
 			CreatedAt: r.CreatedAt,
 		})
 	}
@@ -281,6 +288,15 @@ func (s *IssueService) AppendActivities(ctx context.Context, records []protocol.
 			payloadJSON, err := db.EncodeJSON(rec.Payload)
 			if err != nil {
 				return struct{}{}, wrapErr("issue.append_activities", err)
+			}
+			if rec.SessionId != nil && strings.TrimSpace(*rec.SessionId) != "" {
+				sidJSON, err := json.Marshal(strings.TrimSpace(*rec.SessionId))
+				if err != nil {
+					return struct{}{}, wrapErr("issue.append_activities", err)
+				}
+				if strings.HasSuffix(payloadJSON, "}") {
+					payloadJSON = payloadJSON[:len(payloadJSON)-1] + `,"sessionId":` + string(sidJSON) + "}"
+				}
 			}
 			p := sqlitegen.IssueInsertActivityParams{
 				ID:        rec.Id,
