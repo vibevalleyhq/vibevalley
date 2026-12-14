@@ -21,14 +21,9 @@
 | `agent.validate` | The issues of each profile as it would be dispatched now; a draft not saved yet too. | `/api/v1/agent/validate` | ✓ | ✓ |   |   |
 | `agent.create` | Create allocates an identity; callers with an existing identity use save. | `/api/v1/agent/create` | ✓ |   |   |   |
 | `agent.update` | 更新 agent | `/api/v1/agent/update` | ✓ |   |   |   |
-| `agent.register` | Idempotently register or update an external coding agent teammate with a W-XX code. | `/api/v1/agent/register` | ✓ | ✓ |   |   |
 | `agent.delete` | 删除 agent | `/api/v1/agent/delete` | ✓ |   |   |   |
-| `agent.previewDelete` | What delete would do, refused as it would be; nothing changes. | `/api/v1/agent/previewDelete` | ✓ |   |   |   |
 | `agent.template.list` | The templates a profile can be installed from: the built-in ones, then those added on this machine. | `/api/v1/agent/template/list` | ✓ | ✓ |   |   |
 | `agent.template.install` | A new profile from a template; installing one again makes another. | `/api/v1/agent/template/install` | ✓ |   |   |   |
-| `agent.template.update` | A profile made again from its template's version now. | `/api/v1/agent/template/update` | ✓ |   |   |   |
-| `agent.template.add` | A template folder on this machine copied in beside the built-in ones; nothing is installed. | `/api/v1/agent/template/add` | ✓ |   |   |   |
-| `agent.template.delete` | An added template gone; the profiles installed from it stay. | `/api/v1/agent/template/delete` | ✓ |   |   |   |
 | `skill.list` | 列出 skill 列表 | `/api/v1/skill/list` | ✓ | ✓ |   |   |
 | `skill.create` | Create allocates an identity; callers with an existing identity use save. | `/api/v1/skill/create` | ✓ |   |   |   |
 | `skill.update` | 更新 skill | `/api/v1/skill/update` | ✓ |   |   |   |
@@ -70,7 +65,6 @@
 
 | 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
 |---|---|---|---|---|---|---|
-| `repo.pr.submit` | 执行 repo.pr.submit 操作 | `/api/v1/repo/pr/submit` | ✓ |   |   |   |
 | `github.get` | 获取单个 github 详情 | `/api/v1/github/get` | ✓ | ✓ |   |   |
 | `github.refresh` | 执行 github.refresh 操作 | `/api/v1/github/refresh` | ✓ | ✓ |   |   |
 | `repo.list` | 列出 repo 列表 | `/api/v1/repo/list` | ✓ | ✓ | ✓ |   |
@@ -78,9 +72,7 @@
 | `repo.create` | 创建 repo | `/api/v1/repo/create` | ✓ | ✓ |   |   |
 | `repo.mount` | 执行 repo.mount 操作 | `/api/v1/repo/mount` | ✓ |   |   |   |
 | `repo.unmount` | 执行 repo.unmount 操作 | `/api/v1/repo/unmount` | ✓ | ✓ |   |   |
-| `repo.language.list` | 列出 repo.language 列表 | `/api/v1/repo/language/list` | ✓ | ✓ |   |   |
 | `repo.template.list` | 列出 repo.template 列表 | `/api/v1/repo/template/list` | ✓ | ✓ |   |   |
-| `repo.activity.get` | 获取单个 repo.activity 详情 | `/api/v1/repo/activity/get` | ✓ | ✓ |   |   |
 
 ## session
 
@@ -100,7 +92,6 @@
 | `session.setConfig` | 执行 session.setConfig 操作 | `/api/v1/session/setConfig` | ✓ | ✓ |   |   |
 | `session.childTranscript` | 执行 session.childTranscript 操作 | `/api/v1/session/childTranscript` | ✓ | ✓ |   |   |
 | `session.compact` | Manually triggers context compaction for a durable or runtime session. | `/api/v1/session/compact` | ✓ | ✓ |   |   |
-| `session.runCode` | Executes a durable CodeMode JavaScript script in the session's tool context. | `/api/v1/session/runCode` | ✓ | ✓ |   |   |
 | `session.eval.create` | Saves the turn begun at a step of a session's log as an eval case with expected behavior. | `/api/v1/session/eval/create` | ✓ | ✓ |   |   |
 | `session.approval.list` | Lists pending durable tool approvals for a session. | `/api/v1/session/approval/list` | ✓ |   |   |   |
 | `session.approval.resolve` | Approves or rejects a pending durable tool approval for a session. | `/api/v1/session/approval/resolve` | ✓ |   |   |   |
@@ -111,8 +102,6 @@
 
 | 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
 |---|---|---|---|---|---|---|
-| `issue.conversation.get` | 获取单个 issue.conversation 详情 | `/api/v1/issue/conversation/get` | ✓ | ✓ |   |   |
-| `issue.github.list` | The GitHub pull requests and issues an issue delivered or mentions, as cards; fields GitHub could not answer stay empty. | `/api/v1/issue/github/list` | ✓ | ✓ |   |   |
 | `issue.comment.list` | Lists standalone comments attached directly to an issue, oldest first. | `/api/v1/issue/comment/list` | ✓ | ✓ | ✓ | ✓ |
 | `issue.comment.create` | To the issue's newest session, as the user: a comment is on the issue, not on one step. A closed issue is refused: reopen it. | `/api/v1/issue/comment/create` | ✓ | ✓ | ✓ |   |
 | `issue.comment.delete` | Deletes a standalone comment belonging to an issue. | `/api/v1/issue/comment/delete` | ✓ | ✓ | ✓ |   |
@@ -120,18 +109,14 @@
 | `issue.history.list` | One joined read of issues and their real sessions, including explicit missing records. | `/api/v1/issue/history/list` | ✓ | ✓ |   |   |
 | `issue.list` | The open issues by default, the newest first; the filter narrows them. | `/api/v1/issue/list` | ✓ | ✓ | ✓ |   |
 | `issue.review` | A verdict on what was handed back; a pass only makes it ready, completing it is issue.status.update to done. | `/api/v1/issue/review` | ✓ | ✓ | ✓ |   |
-| `issue.split` | The issue becomes a parent issue and the split's issues its children, started at once. | `/api/v1/issue/split` | ✓ | ✓ |   | ✓ |
 | `issue.get` | 获取单个 issue 详情 | `/api/v1/issue/get` | ✓ | ✓ | ✓ |   |
-| `issue.run.list` | 列出 issue.run 列表 | `/api/v1/issue/run/list` | ✓ | ✓ |   |   |
 | `issue.timeline.get` | The issue's milestones, newest first, and what all its runs cost. | `/api/v1/issue/timeline/get` | ✓ | ✓ |   |   |
 | `issue.create` | 创建 issue | `/api/v1/issue/create` | ✓ | ✓ | ✓ |   |
 | `issue.update` | 更新 issue | `/api/v1/issue/update` | ✓ | ✓ | ✓ |   |
-| `issue.evidence.attach` | An image on the before or after side of a compare pair in one acceptance table row; returns the row's pairs. | `/api/v1/issue/evidence/attach` | ✓ | ✓ | ✓ | ✓ |
 | `issue.delete` | 删除 issue | `/api/v1/issue/delete` | ✓ | ✓ |   |   |
 | `issue.previewDelete` | What issue.delete would do, refused as it would be; nothing changes. | `/api/v1/issue/previewDelete` | ✓ | ✓ |   |   |
 | `issue.status.update` | Moving an issue is what it does, by where it stands: todo sends it out (or waits for room), or back from review is another round (the words are the findings. | `/api/v1/issue/status/update` | ✓ | ✓ | ✓ |   |
 | `issue.status.previewUpdate` | What issue.status.update would do with the same body, refused as it would be; nothing changes. | `/api/v1/issue/status/previewUpdate` | ✓ | ✓ | ✓ |   |
-| `issue.refine` | A session reads the code and writes the backlog issue to the issue's format (title, description, acceptance standards), then leaves. | `/api/v1/issue/refine` | ✓ | ✓ | ✓ |   |
 | `issue.retro.get` | Deterministic issue cycle-time and retro analytics for a time window. | `/api/v1/issue/retro/get` | ✓ | ✓ | ✓ |   |
 | `issue.digest.get` | Three-part morning digest combining overnight progress, repo health, and confirmable backlog triage. | `/api/v1/issue/digest/get` | ✓ | ✓ | ✓ |   |
 | `issue.triage.list` | Pending backlog triage suggestions awaiting explicit user confirmation. | `/api/v1/issue/triage/list` | ✓ | ✓ | ✓ |   |
@@ -149,7 +134,6 @@
 | `cron.list` | 列出 cron 列表 | `/api/v1/cron/list` | ✓ | ✓ | ✓ |   |
 | `cron.update` | Only what the body gives changes. | `/api/v1/cron/update` | ✓ | ✓ |   |   |
 | `cron.delete` | 删除 cron | `/api/v1/cron/delete` | ✓ | ✓ | ✓ |   |
-| `cron.previewDelete` | What delete would do, refused as it would be; nothing changes. | `/api/v1/cron/previewDelete` | ✓ | ✓ | ✓ |   |
 
 ## channel
 
@@ -164,7 +148,6 @@
 | `channel.markRead` | 执行 channel.markRead 操作 | `/api/v1/channel/markRead` | ✓ | ✓ |   |   |
 | `channel.message.update` | The user's own words, changed; nobody is told again. | `/api/v1/channel/message/update` | ✓ | ✓ |   |   |
 | `channel.message.delete` | Any message: its words go, its number stays, and what it still had to hand is dropped. | `/api/v1/channel/message/delete` | ✓ | ✓ |   |   |
-| `channel.message.previewDelete` | What channel.message.delete would do, refused as it would be; nothing changes. | `/api/v1/channel/message/previewDelete` | ✓ | ✓ |   |   |
 | `channel.message.search` | 执行 channel.message.search 操作 | `/api/v1/channel/message/search` | ✓ | ✓ |   |   |
 | `channel.reaction.set` | The user's reaction on or off; as it already is, nothing changes. | `/api/v1/channel/reaction/set` | ✓ | ✓ |   |   |
 | `channel.pin.set` | The message pinned or not; as it already is, nothing changes. | `/api/v1/channel/pin/set` | ✓ | ✓ |   |   |
@@ -210,7 +193,6 @@
 | `media.input.adopt` | A kept attachment (a library item) taken as an input, checked as an upload is. | `/api/v1/media/input/adopt` | ✓ |   |   |   |
 | `media.input.list` | 列出 media.input 列表 | `/api/v1/media/input/list` | ✓ |   |   |   |
 | `media.input.delete` | 删除 media.input | `/api/v1/media/input/delete` | ✓ |   |   |   |
-| `media.input.previewDelete` | 执行 media.input.previewDelete 操作 | `/api/v1/media/input/previewDelete` | ✓ |   |   |   |
 | `media.image.create` | 创建 media.image | `/api/v1/media/image/create` | ✓ |   | ✓ | ✓ |
 | `media.understanding.create` | 创建 media.understanding | `/api/v1/media/understanding/create` | ✓ |   |   |   |
 | `media.understanding.authorize` | 执行 media.understanding.authorize 操作 | `/api/v1/media/understanding/authorize` | ✓ |   |   |   |
@@ -227,7 +209,6 @@
 | `library.item.list` | Newest first. | `/api/v1/library/item/list` | ✓ | ✓ | ✓ | ✓ |
 | `library.item.add` | 执行 library.item.add 操作 | `/api/v1/library/item/add` | ✓ | ✓ | ✓ | ✓ |
 | `library.item.delete` | Only the item goes: a message that has the file still opens it. | `/api/v1/library/item/delete` | ✓ | ✓ |   |   |
-| `library.item.previewDelete` | 执行 library.item.previewDelete 操作 | `/api/v1/library/item/previewDelete` | ✓ | ✓ |   |   |
 
 ## voice
 
@@ -255,32 +236,14 @@
 | `note.version.create` | Cuts a new immutable directory snapshot version over the latest state. | `/api/v1/note/version/create` | ✓ | ✓ | ✓ | ✓ |
 | `note.update` | Updates a note's title, parent, sort order, or linked issue. | `/api/v1/note/update` | ✓ | ✓ |   |   |
 | `note.delete` | 删除 note | `/api/v1/note/delete` | ✓ | ✓ |   |   |
-| `note.previewDelete` | 执行 note.previewDelete 操作 | `/api/v1/note/previewDelete` | ✓ | ✓ |   |   |
 | `note.tree.move` | Moves a note within the page tree hierarchy (enforcing cycle protection). | `/api/v1/note/tree/move` | ✓ | ✓ | ✓ | ✓ |
 | `note.link.list` | Lists outgoing `[[note:...]]`/`[[issue:...]]` links and backlinks for an entity. | `/api/v1/note/link/list` | ✓ | ✓ | ✓ | ✓ |
-| `entity.link.list` | Lists outgoing and incoming canonical `entity_link` edges for any entity. | `/api/v1/entity/link/list` | ✓ | ✓ | ✓ | ✓ |
-| `entity.link.upsert` | Explicitly creates or updates a canonical cross-system link edge. | `/api/v1/entity/link/upsert` | ✓ | ✓ | ✓ | ✓ |
-| `entity.link.delete` | Deletes a cross-system link edge (normalizing symmetric kinds automatically). | `/api/v1/entity/link/delete` | ✓ | ✓ | ✓ | ✓ |
 | `note.doc.view` | Projects a `doc` note's blocks, slide count, word count, and extracted links. | `/api/v1/note/doc/view` | ✓ | ✓ | ✓ | ✓ |
 | `note.doc.appendBlock` | Appends a DocBlock to a `doc` note cleanly via Loro CRDT. | `/api/v1/note/doc/appendBlock` | ✓ | ✓ | ✓ | ✓ |
 | `note.doc.applyOps` | Applies incremental `DocMutationOp`s to a `doc` note cleanly via Loro CRDT. | `/api/v1/note/doc/applyOps` | ✓ | ✓ | ✓ | ✓ |
-| `note.canvas.allocateFrame` | Allocates a non-overlapping Frame (`container`) region on a `canvas` whiteboard and broadcasts live agent presence. | `/api/v1/note/canvas/allocateFrame` | ✓ | ✓ | ✓ | ✓ |
-| `note.canvas.drawFlowchart` | Draws an auto-laid-out flowchart (nodes + labeled arrows) inside a target Frame in one atomic CRDT commit. | `/api/v1/note/canvas/drawFlowchart` | ✓ | ✓ | ✓ | ✓ |
-| `note.canvas.addSticky` | Posts a categorized sticky note (`topic`, `decision`, `risk`, `todo`) into a Frame or next to a target element. | `/api/v1/note/canvas/addSticky` | ✓ | ✓ | ✓ | ✓ |
-| `note.canvas.pinImage` | Pins a generated or local image card into a Frame or next to a target element on a `canvas` whiteboard. | `/api/v1/note/canvas/pinImage` | ✓ | ✓ | ✓ | ✓ |
 | `note.canvas.applyTemplate` | Applies a curated 4-zone meeting template (`apply`) or reorganizes existing board elements into it (`organize`). | `/api/v1/note/canvas/applyTemplate` | ✓ | ✓ | ✓ | ✓ |
-| `note.canvas.meetingWrapUp` | Archives a collaborative whiteboard into a structured meeting minutes Doc and optionally batch-creates Issues from `todo` stickies. | `/api/v1/note/canvas/meetingWrapUp` | ✓ | ✓ | ✓ | ✓ |
-| `note.canvas.patch` | Applies element-level Loro CRDT patches (upsert/delete elements or update meta) to a `canvas` whiteboard without clobbering concurrent peers. | `/api/v1/note/canvas/patch` | ✓ | ✓ | ✓ | ✓ |
 | `note.base.view` | Projects a filtered, sorted, grouped, and summarized Multi-Dimensional Base sheet. | `/api/v1/note/base/view` | ✓ | ✓ | ✓ | ✓ |
-| `note.base.upsertRow` | Inserts or updates a row in a `base` note sheet. | `/api/v1/note/base/upsertRow` | ✓ | ✓ | ✓ | ✓ |
-| `note.base.create` | Creates a Base note with template, decoration, sheets, and backing row pages. | `/api/v1/note/base/create` | ✓ | ✓ | ✓ | ✓ |
-| `note.base.mutateColumn` | Mutates Base sheet columns and schema constraints atomically. | `/api/v1/note/base/mutateColumn` | ✓ | ✓ | ✓ | ✓ |
-| `note.base.mutateView` | Mutates Base sheet views, filters, sorts, gallery config, or decoration. | `/api/v1/note/base/mutateView` | ✓ | ✓ | ✓ | ✓ |
-| `note.base.mutateRow` | Mutates Base rows (upsert, delete, reorder) with schema validation and Row=Page lifecycle. | `/api/v1/note/base/mutateRow` | ✓ | ✓ | ✓ | ✓ |
-| `note.base.runAgentColumn` | Runs an Agent Action column across selected or pending rows of a `base` note sheet. | `/api/v1/note/base/runAgentColumn` | ✓ | ✓ | ✓ |   |
 | `note.annotation.upsert` | Upserts a non-destructive `MediaAnnotation` on a `doc` media/compare block or `media` note and optionally syncs its linked `base` row. | `/api/v1/note/annotation/upsert` | ✓ | ✓ | ✓ | ✓ |
-| `note.annotation.delete` | Deletes a non-destructive `MediaAnnotation` from a `doc` media/compare block or `media` note. | `/api/v1/note/annotation/delete` | ✓ | ✓ | ✓ | ✓ |
-| `note.base.syncReview` | Bidirectionally syncs `MediaAnnotation` pins in a `doc` note with an embedded `base` review checklist (creating one when absent). | `/api/v1/note/base/syncReview` | ✓ | ✓ | ✓ | ✓ |
 | `note.type.list` | All 4 consolidated note primitives (`doc`, `base`, `canvas`, `media`). | `/api/v1/note/type/list` | ✓ | ✓ | ✓ | ✓ |
 | `note.type.read` | A note primitive's SKILL.md guide or one of its named reference chapters. | `/api/v1/note/type/read` | ✓ | ✓ | ✓ | ✓ |
 | `note.file.list` | Lists files (`manifest.json`, `structure/*`, `asset/*`) inside a note directory. | `/api/v1/note/file/list` | ✓ | ✓ | ✓ | ✓ |
@@ -298,8 +261,6 @@
 | `note.history.fork` | Fork a new note starting from the snapshot at the requested Loro frontiers. | `/api/v1/note/history/fork` | ✓ | ✓ |   |   |
 | `note.history.undoOrigin` | Selectively undo commits matching one origin while preserving concurrent edits from other actors. | `/api/v1/note/history/undoOrigin` | ✓ | ✓ |   |   |
 | `note.history.compact` | Compact old operation history into a shallow snapshot while keeping current state intact. | `/api/v1/note/history/compact` | ✓ | ✓ |   |   |
-| `note.collab.export` | Export incremental Loro CRDT updates (or full snapshot) relative to a client VersionVector. | `/api/v1/note/collab/export` | ✓ | ✓ | ✓ | ✓ |
-| `note.collab.import` | Import incremental Loro CRDT updates (or snapshot) into a note and optionally return missing server updates. | `/api/v1/note/collab/import` | ✓ | ✓ |   |   |
 | `note.cover.set` | Saves or clears a note cover image (`asset/cover.<hash>.<ext>` or derived capture). | `/api/v1/note/cover/set` | ✓ | ✓ | ✓ | ✓ |
 | `note.asset.import` | Imports an image into `asset/` from local path, attachment, media job, or safe URL. | `/api/v1/note/asset/import` | ✓ | ✓ | ✓ | ✓ |
 | `note.export.html` | Exports a `doc` note to one self-contained, print-ready HTML file; printing it from a browser makes the PDF. | `/api/v1/note/export/html` | ✓ | ✓ | ✓ | ✓ |
@@ -354,8 +315,6 @@
 | 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
 |---|---|---|---|---|---|---|
 | `debug.snapshot` | 执行 debug.snapshot 操作 | `/api/v1/debug/snapshot` | ✓ |   |   |   |
-| `debug.timeline.list` | 列出 debug.timeline 列表 | `/api/v1/debug/timeline/list` | ✓ |   |   |   |
-| `debug.timeline.clear` | 清空 debug.timeline | `/api/v1/debug/timeline/clear` | ✓ |   |   |   |
 | `debug.trajectory.list` | 列出 debug.trajectory 列表 | `/api/v1/debug/trajectory/list` | ✓ |   |   |   |
 | `debug.trajectory.get` | 获取单个 debug.trajectory 详情 | `/api/v1/debug/trajectory/get` | ✓ |   |   |   |
 | `debug.trajectory.export` | 导出 debug.trajectory | `/api/v1/debug/trajectory/export` | ✓ |   |   |   |

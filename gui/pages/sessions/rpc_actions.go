@@ -250,35 +250,6 @@ func (pg *Page) compactSessionRPC(s *shell.Shell, sid string) {
 	})
 }
 
-func (pg *Page) runCodeSessionRPC(s *shell.Shell, sid, script string) {
-	if pg == nil || s == nil || s.Bridge == nil || sid == "" || strings.TrimSpace(script) == "" {
-		return
-	}
-	pg.mu.Lock()
-	if pg.RunCodeBusy[sid] {
-		pg.mu.Unlock()
-		return
-	}
-	pg.RunCodeBusy[sid] = true
-	pg.mu.Unlock()
-	s.Bump()
-
-	req := protocol.SessionRunCodeInput{Id: sid, Script: script}
-	shell.CallRPCAsync(s, "session-run-code-"+sid, 30*time.Second, protocol.EndpointSessionRunCode, req, func(res protocol.SessionRunCodeResult, err error) {
-		pg.mu.Lock()
-		delete(pg.RunCodeBusy, sid)
-		if err == nil {
-			r := res
-			pg.RunCodeResult[sid] = &r
-		}
-		pg.mu.Unlock()
-		if err != nil {
-			s.NotifyError("Run code failed", err)
-		}
-		s.Bump()
-	})
-}
-
 func (pg *Page) rerunSessionRPC(s *shell.Shell, sid string, target biztrajectory.RerunTarget, label, note string) {
 	if pg == nil || s == nil || s.Bridge == nil || sid == "" {
 		return

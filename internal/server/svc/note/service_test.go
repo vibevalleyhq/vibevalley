@@ -69,9 +69,6 @@ func TestNoteServiceIsolatedDocHistoryAndExport(t *testing.T) {
 	if linkedIssueID != issueID || linkedNoteID != string(created.ID) {
 		t.Fatalf("expected issue body note link (%s -> %s), got (%s -> %s)", issueID, created.ID, linkedIssueID, linkedNoteID)
 	}
-	if _, apiErr := svc.CollabExport(ctx, protocol.NoteCollabExportRequest{ID: created.ID}); apiErr != nil {
-		t.Fatalf("collab export: %v", apiErr)
-	}
 	if hist, apiErr := svc.HistoryList(ctx, protocol.NoteHistoryListRequest{ID: created.ID}); apiErr != nil || len(hist) == 0 {
 		t.Fatalf("history list: len=%d err=%v", len(hist), apiErr)
 	}

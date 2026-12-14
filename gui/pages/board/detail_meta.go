@@ -428,55 +428,6 @@ func (pg *Page) renderIssueActivityFeedPanel(
 	})
 }
 
-func (pg *Page) renderManualEvidenceAttachRow(
-	s *shell.Shell,
-	p design.Palette,
-	ex *boardExtraState,
-	iss protocol.Issue,
-) {
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
-	rowDraft := ext.evidenceRowDraft
-	pathDraft := ext.evidencePathDraft
-	side := ext.evidenceSide
-	pg.extraMu.Unlock()
-
-	myui.Row().Label("issue-evidence-attach-form").Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
-		rIn := myui.TextInput(rowDraft)
-		rIn.Label("issue-evidence-row-input")
-		rIn.Placeholder(uxText(s, "验收行 ID", "Row ID"))
-		rIn.Style(style.Width(96), style.Height(26), style.FontSize(11))
-
-		pIn := myui.TextInput(pathDraft)
-		pIn.Label("issue-evidence-path-input")
-		pIn.Placeholder(uxText(s, "证据路径或附件 ID", "Evidence path / att"))
-		pIn.Style(style.Grow(1), style.MinWidth(120), style.Height(26), style.FontSize(11))
-
-		sideLbl := string(side)
-		design.ActionButton(sideLbl, design.ButtonGhost, p).Label("issue-evidence-side-toggle").OnClick(func() {
-			pg.extraMu.Lock()
-			e := ensureBoardExtLocked(ex)
-			if e.evidenceSide == protocol.EvidenceSideBefore {
-				e.evidenceSide = protocol.EvidenceSideAfter
-			} else {
-				e.evidenceSide = protocol.EvidenceSideBefore
-			}
-			pg.extraMu.Unlock()
-			ex.bumpModalMeta(s)
-		})
-		design.ActionButtonWithIcon("attach", uxText(s, "附加证据", "Attach Evidence"), design.ButtonSecondary, p).
-			Label("issue-evidence-attach-btn").
-			OnClick(func() {
-				rowID := strings.TrimSpace(rowDraft.Peek())
-				if rowID == "" {
-					rowID = "row-1"
-				}
-				src := strings.TrimSpace(pathDraft.Peek())
-				_ = pg.AttachIssueEvidence(s, iss.Id, rowID, side, "", src, "")
-			})
-	})
-}
-
 func (pg *Page) renderIssueLightboxOverlay(s *shell.Shell, p design.Palette, ex *boardExtraState) {
 	pg.extraMu.Lock()
 	lb := ensureBoardExtLocked(ex).lightbox

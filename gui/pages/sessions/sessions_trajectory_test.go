@@ -321,14 +321,6 @@ func TestSessionsCompactRunCodeRerunMarkWrongAndApprovals(t *testing.T) {
 				Compacted: true,
 				Summary:   &compactSummary,
 			})}, nil
-		case protocol.EndpointSessionRunCode.Op():
-			return bridge.CallReply{Payload: mustJSON(t, protocol.SessionRunCodeResult{
-				Id:            "sess-2",
-				TaskId:        "task-code",
-				OutputJson:    `{"ok":true}`,
-				ExecutedSteps: 3,
-				ReplayedCalls: 1,
-			})}, nil
 		case protocol.EndpointSessionEvalCreate.Op():
 			return bridge.CallReply{Payload: mustJSON(t, protocol.SessionEval{
 				Id:   "eval-1",
@@ -365,25 +357,6 @@ func TestSessionsCompactRunCodeRerunMarkWrongAndApprovals(t *testing.T) {
 	if !hasEl(tt, "compact-result") {
 		t.Fatal("expected compact-result banner to render")
 	}
-
-	// Run Code dialog -> submit script -> shows output.
-	if err := tt.Click("sessions-action-run-code"); err != nil {
-		t.Fatalf("click run-code: %v", err)
-	}
-	pg.CodeModeScript.Set("return { ok: true }")
-	tt.Frame()
-	if err := tt.Click("run-codemode-submit"); err != nil {
-		t.Fatalf("click run-codemode-submit: %v", err)
-	}
-	tt.Frame()
-	if calls := stub.callsFor(protocol.EndpointSessionRunCode.Op()); len(calls) != 1 {
-		t.Fatalf("expected 1 session.runCode call, got %d", len(calls))
-	}
-	if !hasEl(tt, "run-codemode-output") {
-		t.Fatal("expected run-codemode-output to render")
-	}
-	pg.CodeModeOpen.Set(false)
-	tt.Frame()
 
 	// Rerun dialog -> submit -> emits session.send.
 	if err := tt.Click("sessions-action-rerun"); err != nil {

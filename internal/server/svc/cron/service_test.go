@@ -60,10 +60,7 @@ func TestCronServiceLifecycleIsolated(t *testing.T) {
 		t.Fatalf("expected disabled cron, got %+v", list)
 	}
 
-	// PreviewDelete & View projection helper.
-	if prev, apiErr := svc.PreviewDelete(ctx, created.Id); apiErr != nil || len(prev.Does) == 0 {
-		t.Fatalf("preview delete: prev=%+v err=%v", prev, apiErr)
-	}
+	// View projection helper.
 	v := View(created, 1_735_000_000_000)
 	if v.Id != created.Id || v.WhenText == "" {
 		t.Fatalf("unexpected CronView: %+v", v)

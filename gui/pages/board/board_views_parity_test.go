@@ -123,12 +123,6 @@ func TestBoardThreeDetailModesActiveTodoAndOrchestrator(t *testing.T) {
 
 	tr.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
 		switch op {
-		case protocol.EndpointIssueRunList.Op():
-			raw, _ := json.Marshal([]protocol.Run{
-				{Id: "run-old", Session: "sess-orch", StartedAt: nowMs - 200_000, Summary: "Earlier run"},
-				{Id: "run-new", Session: "sess-orch", StartedAt: nowMs - 50_000, Summary: "Latest run"},
-			})
-			return bridge.CallReply{Payload: raw}, nil
 		case protocol.EndpointChannelMessageList.Op():
 			raw, _ := json.Marshal([]protocol.ChatMessage{{
 				Id: "m-1", Channel: "issue-iss-1", Name: "Orchestrator", Text: "Ready to help", At: nowMs - 10_000,
@@ -200,7 +194,7 @@ func TestBoardThreeDetailModesActiveTodoAndOrchestrator(t *testing.T) {
 	pg.LoadIssueExtra(s, "iss-orch")
 	pg.ExpandIssueToFullPage(s, "iss-orch")
 	tt.Frame()
-	for _, want := range []string{"orchestrator-issue-detail", "orchestrator-cron-strip", "delivery-receipt", "orchestrator-runs-list", "orchestrator-run-run-new"} {
+	for _, want := range []string{"orchestrator-issue-detail", "orchestrator-cron-strip", "delivery-receipt"} {
 		if _, ok := tt.Find(want); !ok {
 			t.Fatalf("orchestrator mode: expected %q to render", want)
 		}

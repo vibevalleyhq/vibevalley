@@ -371,20 +371,9 @@ func renderCompanionGitDiff(
 		},
 		OnCreatePR: func() {
 			notice := fmt.Sprintf("PR %s -> main", repo.Branch)
-			if s != nil && s.Bridge != nil {
-				ctx, cancel := rpcTimeoutCtx()
-				defer cancel()
-				dry := true
-				if _, err := s.Bridge.Call(ctx, protocol.EndpointRepoPrSubmit.Op(), protocol.SubmitBranch{
-					Cwd:    wt,
-					Branch: repo.Branch,
-					Base:   "main",
-					Title:  "feat(" + repo.Name + "): workspace updates",
-					DryRun: &dry,
-				}); err != nil {
-					notice = err.Error()
-				}
-			}
+			prompt := fmt.Sprintf("Create a pull request from branch `%s` to `main` for `%s` following repository PR guidelines.", repo.Branch, repo.Name)
+			pg.jumpChatFeedToLatest()
+			pg.sendSessionPromptRPC(s, repo, prompt)
 			pg.mu.Lock()
 			pg.PRNotice = notice
 			pg.mu.Unlock()

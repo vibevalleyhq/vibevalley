@@ -129,20 +129,11 @@ func (r *Router) registerEndpoints() {
 	bindInOut(r, protocol.EndpointAgentValidate, r.d.agent.Validate)
 	bindInOutErr(r, protocol.EndpointAgentCreate, r.d.agent.Create)
 	bindInOutErr(r, protocol.EndpointAgentUpdate, r.d.agent.Update)
-	bindInOutErr(r, protocol.EndpointAgentRegister, r.d.agent.Register)
 	bindInVoidErr(r, protocol.EndpointAgentDelete, func(ctx context.Context, req protocol.AgentDeleteInput) *protocol.ApiError {
 		return r.d.agent.Delete(ctx, req.Id)
 	})
-	bindInOutErr(r, protocol.EndpointAgentPreviewDelete, func(ctx context.Context, req protocol.AgentDeleteInput) (protocol.Preview, *protocol.ApiError) {
-		return r.d.agent.PreviewDelete(ctx, req.Id)
-	})
 	bindOut(r, protocol.EndpointAgentTemplateList, r.d.agent.TemplateList)
 	bindInOutErr(r, protocol.EndpointAgentTemplateInstall, r.d.agent.TemplateInstall)
-	bindInOutErr(r, protocol.EndpointAgentTemplateUpdate, r.d.agent.TemplateUpdate)
-	bindInOutErr(r, protocol.EndpointAgentTemplateAdd, r.d.agent.TemplateAdd)
-	bindInVoidErr(r, protocol.EndpointAgentTemplateDelete, func(ctx context.Context, req protocol.AgentDeleteInput) *protocol.ApiError {
-		return r.d.agent.TemplateDelete(ctx, req.Id)
-	})
 	bindOut(r, protocol.EndpointSkillList, r.d.agent.SkillList)
 	bindInOutErr(r, protocol.EndpointSkillCreate, r.d.agent.SkillCreate)
 	bindInOutErr(r, protocol.EndpointSkillUpdate, r.d.agent.SkillUpdate)
@@ -170,7 +161,6 @@ func (r *Router) registerEndpoints() {
 	bindOut(r, protocol.EndpointMachineList, r.d.agent.MachineList)
 
 	// ── Repo / GitHub / Project ──────────────────────────────────────────────
-	bindInOutErr(r, protocol.EndpointRepoPrSubmit, r.d.repo.SubmitPR)
 	bindOut(r, protocol.EndpointGithubGet, func(context.Context) protocol.GitHubStatus { return r.d.repo.GitHubGet() })
 	bindOut(r, protocol.EndpointGithubRefresh, r.d.repo.GitHubRefresh)
 	bindOut(r, protocol.EndpointRepoList, r.d.repo.List)
@@ -182,14 +172,8 @@ func (r *Router) registerEndpoints() {
 	bindInVoidErr(r, protocol.EndpointRepoUnmount, func(ctx context.Context, req protocol.RepoUnmountInput) *protocol.ApiError {
 		return r.d.repo.Unmount(ctx, req.Id)
 	})
-	bindInOutErr(r, protocol.EndpointRepoLanguageList, func(ctx context.Context, req protocol.RepoLanguageListInput) (protocol.RepoLanguages, *protocol.ApiError) {
-		return r.d.repo.Languages(ctx, req.Id)
-	})
 	bindInOutErr(r, protocol.EndpointRepoTemplateList, func(ctx context.Context, req protocol.RepoTemplateListInput) (protocol.RepoTemplates, *protocol.ApiError) {
 		return r.d.repo.Templates(ctx, req.Id)
-	})
-	bindInOutErr(r, protocol.EndpointRepoActivityGet, func(ctx context.Context, req protocol.RepoActivityGetInput) (protocol.RepoActivity, *protocol.ApiError) {
-		return r.d.repo.Activity(ctx, req.Id)
 	})
 	bindOut(r, protocol.EndpointProjectList, r.d.project.List)
 	bindInOutErr(r, protocol.EndpointProjectCreate, r.d.project.Create)
@@ -234,24 +218,11 @@ func (r *Router) registerEndpoints() {
 	bindInOutErr(r, protocol.EndpointSessionCompact, func(ctx context.Context, req protocol.SessionCompactInput) (protocol.SessionCompactResult, *protocol.ApiError) {
 		return r.d.agent.SessionCompact(ctx, req.Id)
 	})
-	bindInOutErr(r, protocol.EndpointSessionRunCode, r.d.agent.SessionRunCode)
 	bindInOutErr(r, protocol.EndpointSessionEvalCreate, r.d.agent.SessionEvalCreate)
 	bindInOut(r, protocol.EndpointSessionApprovalList, r.d.agent.SessionApprovalList)
 	bindInVoidErr(r, protocol.EndpointSessionApprovalResolve, r.d.agent.SessionApprovalResolve)
 
 	// ── Issues ───────────────────────────────────────────────────────────────
-	bindInOutErr(r, protocol.EndpointIssueConversationGet, func(ctx context.Context, req protocol.IssueConversationGetInput) (*string, *protocol.ApiError) {
-		if _, err := r.d.issue.Get(ctx, req.Id); err != nil {
-			return nil, err
-		}
-		return nil, nil
-	})
-	bindInOutErr(r, protocol.EndpointIssueGithubList, func(ctx context.Context, req protocol.IssueGithubListInput) ([]protocol.GitHubRef, *protocol.ApiError) {
-		if _, err := r.d.issue.Get(ctx, req.Id); err != nil {
-			return nil, err
-		}
-		return []protocol.GitHubRef{}, nil
-	})
 	bindInOutErr(r, protocol.EndpointIssueCommentList, func(ctx context.Context, req protocol.IssueCommentListInput) ([]protocol.IssueComment, *protocol.ApiError) {
 		return r.d.issue.CommentList(ctx, req.Id)
 	})
@@ -265,27 +236,14 @@ func (r *Router) registerEndpoints() {
 	bindOut(r, protocol.EndpointIssueHistoryList, r.d.issue.HistoryList)
 	bindInOut(r, protocol.EndpointIssueList, r.d.issue.List)
 	bindInOutErr(r, protocol.EndpointIssueReview, r.d.issue.Review)
-	bindInOutErr(r, protocol.EndpointIssueSplit, r.d.issue.Split)
 	bindInOutErr(r, protocol.EndpointIssueGet, func(ctx context.Context, req protocol.IssueGetInput) (protocol.Issue, *protocol.ApiError) {
 		return r.d.issue.Get(ctx, req.Id)
-	})
-	bindInOutErr(r, protocol.EndpointIssueRunList, func(ctx context.Context, req protocol.IssueRunListInput) ([]protocol.Run, *protocol.ApiError) {
-		if _, err := r.d.issue.Get(ctx, req.Id); err != nil {
-			return nil, err
-		}
-		return []protocol.Run{}, nil
 	})
 	bindInOutErr(r, protocol.EndpointIssueTimelineGet, func(ctx context.Context, req protocol.IssueTimelineGetInput) (protocol.IssueTimeline, *protocol.ApiError) {
 		return r.d.issue.Timeline(ctx, req.Id)
 	})
 	bindInOutErr(r, protocol.EndpointIssueCreate, r.d.issue.Create)
 	bindInOutErr(r, protocol.EndpointIssueUpdate, r.d.issue.Update)
-	bindInOutErr(r, protocol.EndpointIssueEvidenceAttach, func(ctx context.Context, req protocol.IssueEvidenceInput) ([]protocol.ComparePair, *protocol.ApiError) {
-		if _, err := r.d.issue.Get(ctx, req.Id); err != nil {
-			return nil, err
-		}
-		return []protocol.ComparePair{}, nil
-	})
 	bindInVoidErr(r, protocol.EndpointIssueDelete, func(ctx context.Context, req protocol.IssueDeleteInput) *protocol.ApiError {
 		return r.d.issue.Delete(ctx, req.Id)
 	})
@@ -294,7 +252,6 @@ func (r *Router) registerEndpoints() {
 	})
 	bindInOutErr(r, protocol.EndpointIssueStatusUpdate, r.d.issue.UpdateStatus)
 	bindInOutErr(r, protocol.EndpointIssueStatusPreviewUpdate, r.d.issue.PreviewStatusUpdate)
-	bindInOutErr(r, protocol.EndpointIssueRefine, r.d.issue.Refine)
 	bindInOut(r, protocol.EndpointIssueRetroGet, func(ctx context.Context, req protocol.IssueRetroGetInput) protocol.IssueRetroReport {
 		win := protocol.RetroWindowDays7
 		if req.Window != nil {
@@ -319,9 +276,6 @@ func (r *Router) registerEndpoints() {
 	bindInVoidErr(r, protocol.EndpointCronDelete, func(ctx context.Context, req protocol.CronDeleteInput) *protocol.ApiError {
 		return r.d.cron.Delete(ctx, req.Id)
 	})
-	bindInOutErr(r, protocol.EndpointCronPreviewDelete, func(ctx context.Context, req protocol.CronDeleteInput) (protocol.Preview, *protocol.ApiError) {
-		return r.d.cron.PreviewDelete(ctx, req.Id)
-	})
 	bindInVoidErr(r, protocol.EndpointChannelMessageSend, func(ctx context.Context, req protocol.SayRequest) *protocol.ApiError {
 		_, err := r.d.channel.Send(ctx, req)
 		return err
@@ -333,9 +287,6 @@ func (r *Router) registerEndpoints() {
 	bindInOutErr(r, protocol.EndpointChannelMessageUpdate, r.d.channel.MessageUpdate)
 	bindInVoidErr(r, protocol.EndpointChannelMessageDelete, func(ctx context.Context, req protocol.ChannelMessageDeleteInput) *protocol.ApiError {
 		return r.d.channel.MessageDelete(ctx, req.Id)
-	})
-	bindInOutErr(r, protocol.EndpointChannelMessagePreviewDelete, func(ctx context.Context, req protocol.ChannelMessageDeleteInput) (protocol.Preview, *protocol.ApiError) {
-		return r.d.channel.MessagePreviewDelete(ctx, req.Id)
 	})
 	bindInOut(r, protocol.EndpointChannelMessageSearch, r.d.channel.MessageSearch)
 	bindInOutErr(r, protocol.EndpointChannelReactionSet, r.d.channel.ReactionSet)
@@ -386,9 +337,6 @@ func (r *Router) registerEndpoints() {
 	bindInVoidErr(r, protocol.EndpointMediaInputDelete, func(ctx context.Context, req protocol.MediaJobRequest) *protocol.ApiError {
 		return r.d.media.InputDelete(ctx, req.Id)
 	})
-	bindInOutErr(r, protocol.EndpointMediaInputPreviewDelete, func(ctx context.Context, req protocol.MediaJobRequest) (protocol.Preview, *protocol.ApiError) {
-		return r.d.media.InputPreviewDelete(ctx, req.Id)
-	})
 	bindCallerInOutErr(r, protocol.EndpointMediaImageCreate, func(ctx context.Context, caller gateway.CallerContext, req protocol.MediaImageRequest) (protocol.MediaImageJob, *protocol.ApiError) {
 		return r.d.media.ImageCreateWithSource(ctx, req, r.mediaSourceFromCaller(ctx, caller))
 	})
@@ -429,9 +377,6 @@ func (r *Router) registerEndpoints() {
 	bindInVoidErr(r, protocol.EndpointLibraryItemDelete, func(ctx context.Context, req protocol.LibraryItemDeleteInput) *protocol.ApiError {
 		return r.d.media.LibraryDelete(ctx, req.Id)
 	})
-	bindInOutErr(r, protocol.EndpointLibraryItemPreviewDelete, func(ctx context.Context, req protocol.LibraryItemDeleteInput) (protocol.Preview, *protocol.ApiError) {
-		return r.d.media.LibraryPreviewDelete(ctx, req.Id)
-	})
 	bindInOutErr(r, protocol.EndpointAttachmentCreate, r.d.media.AttachmentCreate)
 	bindInOutErr(r, protocol.EndpointAttachmentImportPath, r.d.media.AttachmentImportPath)
 	bindOutErr(r, protocol.EndpointVoiceMossVerify, r.d.voice.VerifyMoss)
@@ -455,34 +400,14 @@ func (r *Router) registerEndpoints() {
 	bindInVoidErr(r, protocol.EndpointNoteDelete, func(ctx context.Context, req protocol.NoteDeleteInput) *protocol.ApiError {
 		return r.d.note.Delete(ctx, req.ID)
 	})
-	bindInOutErr(r, protocol.EndpointNotePreviewDelete, func(ctx context.Context, req protocol.NoteDeleteInput) (protocol.Preview, *protocol.ApiError) {
-		return r.d.note.PreviewDelete(ctx, req.ID)
-	})
 	bindInOutErr(r, protocol.EndpointNoteTreeMove, r.d.note.TreeMove)
 	bindInOutErr(r, protocol.EndpointNoteLinkList, r.d.note.EntityLinkList)
-	bindInOutErr(r, protocol.EndpointEntityLinkList, r.d.note.EntityLinkList)
-	bindInOutErr(r, protocol.EndpointEntityLinkUpsert, r.d.note.EntityLinkUpsert)
-	bindInVoidErr(r, protocol.EndpointEntityLinkDelete, r.d.note.EntityLinkDelete)
 	bindInOutErr(r, protocol.EndpointNoteDocView, r.d.note.DocView)
 	bindInOutErr(r, protocol.EndpointNoteDocAppendBlock, r.d.note.DocAppendBlock)
 	bindInOutErr(r, protocol.EndpointNoteDocApplyOps, r.d.note.DocApplyOps)
-	bindInOutErr(r, protocol.EndpointNoteCanvasAllocateFrame, r.d.note.CanvasAllocateFrame)
-	bindInOutErr(r, protocol.EndpointNoteCanvasDrawFlowchart, r.d.note.CanvasDrawFlowchart)
-	bindInOutErr(r, protocol.EndpointNoteCanvasAddSticky, r.d.note.CanvasAddSticky)
-	bindInOutErr(r, protocol.EndpointNoteCanvasPinImage, r.d.note.CanvasPinImage)
 	bindInOutErr(r, protocol.EndpointNoteCanvasApplyTemplate, r.d.note.CanvasApplyTemplate)
-	bindInOutErr(r, protocol.EndpointNoteCanvasMeetingWrapUp, r.d.note.CanvasMeetingWrapUp)
-	bindInOutErr(r, protocol.EndpointNoteCanvasPatch, r.d.note.CanvasPatch)
 	bindInOutErr(r, protocol.EndpointNoteBaseView, r.d.note.BaseView)
-	bindInOutErr(r, protocol.EndpointNoteBaseUpsertRow, r.d.note.BaseUpsertRow)
-	bindInOutErr(r, protocol.EndpointNoteBaseCreate, r.d.note.BaseCreate)
-	bindInOutErr(r, protocol.EndpointNoteBaseColumnMutate, r.d.note.BaseColumnMutate)
-	bindInOutErr(r, protocol.EndpointNoteBaseViewMutate, r.d.note.BaseViewMutate)
-	bindInOutErr(r, protocol.EndpointNoteBaseRowMutate, r.d.note.BaseRowMutate)
-	bindInOutErr(r, protocol.EndpointNoteBaseRunAgentColumn, r.d.note.BaseRunAgentColumn)
 	bindInOutErr(r, protocol.EndpointNoteAnnotationUpsert, r.d.note.AnnotationUpsert)
-	bindInOutErr(r, protocol.EndpointNoteAnnotationDelete, r.d.note.AnnotationDelete)
-	bindInOutErr(r, protocol.EndpointNoteBaseSyncReview, r.d.note.BaseSyncReview)
 	bindOut(r, protocol.EndpointNoteTypeList, r.d.note.TypeList)
 	bindInOutErr(r, protocol.EndpointNoteTypeRead, r.d.note.TypeRead)
 	bindInOutErr(r, protocol.EndpointNoteFileList, r.d.note.FileList)
@@ -508,8 +433,6 @@ func (r *Router) registerEndpoints() {
 	bindInOutErr(r, protocol.EndpointNoteHistoryFork, r.d.note.HistoryFork)
 	bindInOutErr(r, protocol.EndpointNoteHistoryUndoOrigin, r.d.note.HistoryUndoOrigin)
 	bindInOutErr(r, protocol.EndpointNoteHistoryCompact, r.d.note.HistoryCompact)
-	bindInOutErr(r, protocol.EndpointNoteCollabExport, r.d.note.CollabExport)
-	bindInOutErr(r, protocol.EndpointNoteCollabImport, r.d.note.CollabImport)
 	bindInOutErr(r, protocol.EndpointNoteCoverSet, r.d.note.CoverSet)
 	bindInOutErr(r, protocol.EndpointNoteAssetImport, r.d.note.AssetImport)
 	bindInOutErr(r, protocol.EndpointNoteExportHtml, r.d.note.ExportHtml)
@@ -537,12 +460,6 @@ func (r *Router) registerEndpoints() {
 		return protocol.Health{Ok: true, Version: r.d.store.Version}
 	})
 	bindOutErr(r, protocol.EndpointDebugSnapshot, r.d.debug.Snapshot)
-	bindInOutErr(r, protocol.EndpointDebugTimelineList, func(_ context.Context, req debugproto.DebugTimelineQuery) (debugproto.DebugTimelinePage, *protocol.ApiError) {
-		return r.d.debug.TimelineList(req)
-	})
-	bindVoidErr(r, protocol.EndpointDebugTimelineClear, func(context.Context) *protocol.ApiError {
-		return r.d.debug.TimelineClear()
-	})
 	bindOutErr(r, protocol.EndpointDebugTrajectoryList, r.d.debug.TrajectoryList)
 	bindInOutErr(r, protocol.EndpointDebugTrajectoryGet, r.d.debug.TrajectoryGet)
 	bindInOutErr(r, protocol.EndpointDebugTrajectoryExport, r.d.debug.TrajectoryExport)

@@ -601,15 +601,6 @@ func (c *Service) MessageDelete(ctx context.Context, id string) *protocol.ApiErr
 	return nil
 }
 
-// MessagePreviewDelete returns a dry-run preview for deleting a message.
-func (c *Service) MessagePreviewDelete(ctx context.Context, id string) (protocol.Preview, *protocol.ApiError) {
-	row, apiErr := c.requireMessageAccess(ctx, id)
-	if apiErr != nil {
-		return protocol.Preview{}, apiErr
-	}
-	return protocol.Preview{Does: []string{fmt.Sprintf("Clear message #%d in %s", row.Number, row.ChannelID)}}, nil
-}
-
 // MessageSearch searches messages via store.ChannelService (FTS5/SQL).
 func (c *Service) MessageSearch(ctx context.Context, req protocol.MessageSearch) []protocol.MessageHit {
 	q := strings.TrimSpace(req.Text)

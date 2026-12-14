@@ -2,7 +2,6 @@ package board
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"time"
 
@@ -78,9 +77,6 @@ type boardExtState struct {
 	acceptanceRows    map[protocol.NoteId][]bizboard.AcceptanceRow
 	acceptanceFilter  string
 	acceptanceDocRaw  map[protocol.NoteId]note.BaseDocument
-	evidenceRowDraft  *myui.Signal[string]
-	evidenceSide      protocol.EvidenceSide
-	evidencePathDraft *myui.Signal[string]
 
 	// I3: Extra backend endpoints data per issue.
 	githubByIssue       map[protocol.IssueId][]protocol.GitHubRef
@@ -123,9 +119,6 @@ func ensureBoardExtLocked(ex *boardExtraState) *boardExtState {
 			acceptanceRows:      make(map[protocol.NoteId][]bizboard.AcceptanceRow),
 			acceptanceFilter:    "all",
 			acceptanceDocRaw:    make(map[protocol.NoteId]note.BaseDocument),
-			evidenceRowDraft:    myui.NewSignal(""),
-			evidenceSide:        protocol.EvidenceSideAfter,
-			evidencePathDraft:   myui.NewSignal(""),
 			githubByIssue:       make(map[protocol.IssueId][]protocol.GitHubRef),
 			historyByIssue:      make(map[protocol.IssueId]*protocol.IssueHistory),
 			runsByIssue:         make(map[protocol.IssueId][]protocol.Run),
@@ -332,11 +325,6 @@ func (pg *Page) LoadIssueExtra(s *shell.Shell, issueID protocol.IssueId) {
 func (pg *Page) fetchIssueExtra(s *shell.Shell, issueID protocol.IssueId) {
 	ex := pg.ensureExtra()
 
-	var ghRefs []protocol.GitHubRef
-	if raw, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueGithubList.Op(), protocol.IssueGithubListInput{Id: string(issueID)}); err == nil && len(raw.Payload) > 0 {
-		_ = json.Unmarshal(raw.Payload, &ghRefs)
-	}
-
 	var matchedHistory *protocol.IssueHistory
 	if list, err := shell.CallRPC[[]protocol.IssueHistory](context.Background(), s, protocol.EndpointIssueHistoryList, struct{}{}); err == nil {
 		for i := range list {
@@ -348,26 +336,13 @@ func (pg *Page) fetchIssueExtra(s *shell.Shell, issueID protocol.IssueId) {
 		}
 	}
 
-	var runs []protocol.Run
-	if raw, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueRunList.Op(), protocol.IssueRunListInput{Id: string(issueID)}); err == nil && len(raw.Payload) > 0 {
-		_ = json.Unmarshal(raw.Payload, &runs)
-	}
-
-	var convID string
-	if opt, err := shell.CallRPC[*string](context.Background(), s, protocol.EndpointIssueConversationGet, protocol.IssueConversationGetInput{Id: string(issueID)}); err == nil && opt != nil {
-		convID = strings.TrimSpace(*opt)
-	}
-
 	rawComments, _ := shell.CallRPC[[]protocol.IssueComment](context.Background(), s, protocol.EndpointIssueCommentList, protocol.IssueCommentListInput{Id: string(issueID)})
 
 	pg.extraMu.Lock()
 	ext := ensureBoardExtLocked(ex)
-	ext.githubByIssue[issueID] = ghRefs
 	if matchedHistory != nil {
 		ext.historyByIssue[issueID] = matchedHistory
 	}
-	ext.runsByIssue[issueID] = runs
-	ext.conversationByIssue[issueID] = convID
 	if len(rawComments) > 0 {
 		ext.rawCommentsByIssue[issueID] = rawComments
 	}

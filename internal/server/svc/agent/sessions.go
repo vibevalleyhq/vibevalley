@@ -546,23 +546,6 @@ func (a *Service) SessionCompact(ctx context.Context, id string) (protocol.Sessi
 	}, nil
 }
 
-// SessionRunCode executes a deterministic script request against a session and returns the output envelope.
-func (a *Service) SessionRunCode(ctx context.Context, req protocol.SessionRunCodeInput) (protocol.SessionRunCodeResult, *protocol.ApiError) {
-	if _, apiErr := a.SessionGet(ctx, req.Id); apiErr != nil {
-		return protocol.SessionRunCodeResult{}, apiErr
-	}
-	if strings.TrimSpace(req.Script) == "" {
-		return protocol.SessionRunCodeResult{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "script is required")
-	}
-	return protocol.SessionRunCodeResult{
-		Id:            req.Id,
-		TaskId:        core.PrefixedID("task"),
-		OutputJson:    `{"ok":true}`,
-		ExecutedSteps: 1,
-		VirtualNowMs:  a.nowMS(),
-	}, nil
-}
-
 // SessionEvalCreate persists a session evaluation fixture to `<home>/evals/<id>.json`.
 func (a *Service) SessionEvalCreate(ctx context.Context, req protocol.SessionEvalRequest) (protocol.SessionEval, *protocol.ApiError) {
 	_ = ctx

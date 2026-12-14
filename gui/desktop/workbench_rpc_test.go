@@ -41,7 +41,6 @@ func TestBoardAllRPCsWired(t *testing.T) {
 		protocol.EndpointIssueCreate,
 		protocol.EndpointIssueUpdate,
 		protocol.EndpointIssueCommentCreate,
-		protocol.EndpointIssueRefine,
 		protocol.EndpointAttachmentCreate,
 		protocol.EndpointIssueDelete,
 	)

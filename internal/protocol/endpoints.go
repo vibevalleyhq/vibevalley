@@ -13,14 +13,9 @@ const (
 	EndpointAgentValidate
 	EndpointAgentCreate
 	EndpointAgentUpdate
-	EndpointAgentRegister
 	EndpointAgentDelete
-	EndpointAgentPreviewDelete
 	EndpointAgentTemplateList
 	EndpointAgentTemplateInstall
-	EndpointAgentTemplateUpdate
-	EndpointAgentTemplateAdd
-	EndpointAgentTemplateDelete
 	EndpointSkillList
 	EndpointSkillCreate
 	EndpointSkillUpdate
@@ -41,7 +36,6 @@ const (
 	EndpointMemorySearch
 	EndpointMemoryDelete
 	EndpointMemoryPreviewDelete
-	EndpointRepoPrSubmit
 	EndpointGithubGet
 	EndpointGithubRefresh
 	EndpointRepoList
@@ -49,9 +43,7 @@ const (
 	EndpointRepoCreate
 	EndpointRepoMount
 	EndpointRepoUnmount
-	EndpointRepoLanguageList
 	EndpointRepoTemplateList
-	EndpointRepoActivityGet
 	EndpointSessionStop
 	EndpointSessionList
 	EndpointSessionGet
@@ -64,12 +56,9 @@ const (
 	EndpointSessionSetConfig
 	EndpointSessionChildTranscript
 	EndpointSessionCompact
-	EndpointSessionRunCode
 	EndpointSessionEvalCreate
 	EndpointSessionApprovalList
 	EndpointSessionApprovalResolve
-	EndpointIssueConversationGet
-	EndpointIssueGithubList
 	EndpointIssueCommentList
 	EndpointIssueCommentCreate
 	EndpointIssueCommentDelete
@@ -77,18 +66,14 @@ const (
 	EndpointIssueHistoryList
 	EndpointIssueList
 	EndpointIssueReview
-	EndpointIssueSplit
 	EndpointIssueGet
-	EndpointIssueRunList
 	EndpointIssueTimelineGet
 	EndpointIssueCreate
 	EndpointIssueUpdate
-	EndpointIssueEvidenceAttach
 	EndpointIssueDelete
 	EndpointIssuePreviewDelete
 	EndpointIssueStatusUpdate
 	EndpointIssueStatusPreviewUpdate
-	EndpointIssueRefine
 	EndpointIssueRetroGet
 	EndpointIssueDigestGet
 	EndpointIssueTriageList
@@ -99,7 +84,6 @@ const (
 	EndpointCronList
 	EndpointCronUpdate
 	EndpointCronDelete
-	EndpointCronPreviewDelete
 	EndpointChannelMessageSend
 	EndpointChannelCreate
 	EndpointChannelUpdate
@@ -107,7 +91,6 @@ const (
 	EndpointChannelMarkRead
 	EndpointChannelMessageUpdate
 	EndpointChannelMessageDelete
-	EndpointChannelMessagePreviewDelete
 	EndpointChannelMessageSearch
 	EndpointChannelReactionSet
 	EndpointChannelPinSet
@@ -137,7 +120,6 @@ const (
 	EndpointMediaInputAdopt
 	EndpointMediaInputList
 	EndpointMediaInputDelete
-	EndpointMediaInputPreviewDelete
 	EndpointMediaImageCreate
 	EndpointMediaUnderstandingCreate
 	EndpointMediaUnderstandingAuthorize
@@ -154,7 +136,6 @@ const (
 	EndpointLibraryItemList
 	EndpointLibraryItemAdd
 	EndpointLibraryItemDelete
-	EndpointLibraryItemPreviewDelete
 	EndpointVoiceMossVerify
 	EndpointNoteList
 	EndpointNoteGet
@@ -163,32 +144,14 @@ const (
 	EndpointNoteVersionCreate
 	EndpointNoteUpdate
 	EndpointNoteDelete
-	EndpointNotePreviewDelete
 	EndpointNoteTreeMove
 	EndpointNoteLinkList
-	EndpointEntityLinkList
-	EndpointEntityLinkUpsert
-	EndpointEntityLinkDelete
 	EndpointNoteDocView
 	EndpointNoteDocAppendBlock
 	EndpointNoteDocApplyOps
-	EndpointNoteCanvasAllocateFrame
-	EndpointNoteCanvasDrawFlowchart
-	EndpointNoteCanvasAddSticky
-	EndpointNoteCanvasPinImage
 	EndpointNoteCanvasApplyTemplate
-	EndpointNoteCanvasMeetingWrapUp
-	EndpointNoteCanvasPatch
 	EndpointNoteBaseView
-	EndpointNoteBaseUpsertRow
-	EndpointNoteBaseCreate
-	EndpointNoteBaseColumnMutate
-	EndpointNoteBaseViewMutate
-	EndpointNoteBaseRowMutate
-	EndpointNoteBaseRunAgentColumn
 	EndpointNoteAnnotationUpsert
-	EndpointNoteAnnotationDelete
-	EndpointNoteBaseSyncReview
 	EndpointNoteTypeList
 	EndpointNoteTypeRead
 	EndpointNoteFileList
@@ -206,8 +169,6 @@ const (
 	EndpointNoteHistoryFork
 	EndpointNoteHistoryUndoOrigin
 	EndpointNoteHistoryCompact
-	EndpointNoteCollabExport
-	EndpointNoteCollabImport
 	EndpointNoteCoverSet
 	EndpointNoteAssetImport
 	EndpointNoteExportHtml
@@ -223,8 +184,6 @@ const (
 	EndpointAttachmentImportPath
 	EndpointServerHealthGet
 	EndpointDebugSnapshot
-	EndpointDebugTimelineList
-	EndpointDebugTimelineClear
 	EndpointDebugTrajectoryList
 	EndpointDebugTrajectoryGet
 	EndpointDebugTrajectoryExport
@@ -309,14 +268,9 @@ var endpointDefs = [...]endpointDef{
 	EndpointAgentValidate:               epOut[[]AgentValidation](Endpoint{Op: "agent.validate", Doc: " The issues of each profile as it would be dispatched now; a draft not saved yet too.", Module: "agent", Can: []Caller{CallerUser, CallerRemote}, Input: "AgentValidateRequest", Result: "Vec<AgentValidation>"}),
 	EndpointAgentCreate:                 epOut[Agent](Endpoint{Op: "agent.create", Doc: " Create allocates an identity; callers with an existing identity use save.", Module: "agent", Can: []Caller{CallerUser}, Input: "Agent", Result: "Agent"}),
 	EndpointAgentUpdate:                 epOut[Agent](Endpoint{Op: "agent.update", Module: "agent", About: []string{"id"}, Can: []Caller{CallerUser}, Input: "Agent", Result: "Agent"}),
-	EndpointAgentRegister:               epOut[Agent](Endpoint{Op: "agent.register", Doc: " Idempotently register or update an external coding agent teammate with a W-XX code.", Module: "agent", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "AgentRegisterInput", Result: "Agent"}),
 	EndpointAgentDelete:                 epVoid(Endpoint{Op: "agent.delete", Module: "agent", About: []string{"id"}, Can: []Caller{CallerUser}, DryRun: "agent.previewDelete", Input: "AgentDeleteInput"}),
-	EndpointAgentPreviewDelete:          epOut[Preview](Endpoint{Op: "agent.previewDelete", Doc: " What delete would do, refused as it would be; nothing changes.", Module: "agent", About: []string{"id"}, Can: []Caller{CallerUser}, Input: "AgentDeleteInput", Result: "Preview"}),
 	EndpointAgentTemplateList:           epOut[[]AgentTemplate](Endpoint{Op: "agent.template.list", Doc: " The templates a profile can be installed from: the built-in ones, then those added on this machine.", Module: "agent", Can: []Caller{CallerUser, CallerRemote}, Result: "Vec<AgentTemplate>"}),
 	EndpointAgentTemplateInstall:        epOut[Agent](Endpoint{Op: "agent.template.install", Doc: " A new profile from a template; installing one again makes another.", Module: "agent", About: []string{"id"}, Can: []Caller{CallerUser}, Input: "AgentTemplateInstallInput", Result: "Agent"}),
-	EndpointAgentTemplateUpdate:         epOut[Agent](Endpoint{Op: "agent.template.update", Doc: " A profile made again from its template's version now.", Module: "agent", About: []string{"agent"}, Can: []Caller{CallerUser}, Input: "AgentTemplateUpdateInput", Result: "Agent"}),
-	EndpointAgentTemplateAdd:            epOut[AgentTemplate](Endpoint{Op: "agent.template.add", Doc: " A template folder on this machine copied in beside the built-in ones; nothing is installed.", Module: "agent", About: []string{"path"}, Can: []Caller{CallerUser}, Input: "AgentTemplateAddInput", Result: "AgentTemplate"}),
-	EndpointAgentTemplateDelete:         epVoid(Endpoint{Op: "agent.template.delete", Doc: " An added template gone; the profiles installed from it stay.", Module: "agent", About: []string{"id"}, Can: []Caller{CallerUser}, Input: "AgentDeleteInput"}),
 	EndpointSkillList:                   epOut[[]Skill](Endpoint{Op: "skill.list", Module: "agent", Can: []Caller{CallerUser, CallerRemote}, Result: "Vec<Skill>"}),
 	EndpointSkillCreate:                 epOut[Skill](Endpoint{Op: "skill.create", Doc: " Create allocates an identity; callers with an existing identity use save.", Module: "agent", Can: []Caller{CallerUser}, Input: "Skill", Result: "Skill"}),
 	EndpointSkillUpdate:                 epOut[Skill](Endpoint{Op: "skill.update", Module: "agent", About: []string{"id"}, Can: []Caller{CallerUser}, Input: "Skill", Result: "Skill"}),
@@ -337,7 +291,6 @@ var endpointDefs = [...]endpointDef{
 	EndpointMemorySearch:                epOut[MemorySearch](Endpoint{Op: "memory.search", Doc: " Memories whose words match, from every source the agent has; none named is every profile's.", Module: "memory", Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "MemorySearchInput", Result: "MemorySearch"}),
 	EndpointMemoryDelete:                epVoid(Endpoint{Op: "memory.delete", Module: "memory", About: []string{"agent", "memory"}, Can: []Caller{CallerUser, CallerRemote}, DryRun: "memory.previewDelete", Input: "MemoryDeleteInput"}),
 	EndpointMemoryPreviewDelete:         epOut[Preview](Endpoint{Op: "memory.previewDelete", Doc: " What delete would do, refused as it would be; nothing changes.", Module: "memory", About: []string{"agent", "memory"}, Can: []Caller{CallerUser, CallerRemote}, Input: "MemoryDeleteInput", Result: "Preview"}),
-	EndpointRepoPrSubmit:                epOut[BranchPublication](Endpoint{Op: "repo.pr.submit", Module: "repo", Can: []Caller{CallerUser}, Input: "SubmitBranch", Result: "BranchPublication"}),
 	EndpointGithubGet:                   epOut[GitHubStatus](Endpoint{Op: "github.get", Module: "repo", Can: []Caller{CallerUser, CallerRemote}, Result: "GitHubStatus"}),
 	EndpointGithubRefresh:               epOut[GitHubStatus](Endpoint{Op: "github.refresh", Module: "repo", Can: []Caller{CallerUser, CallerRemote}, Result: "GitHubStatus"}),
 	EndpointRepoList:                    epOut[[]RepoSummary](Endpoint{Op: "repo.list", Module: "repo", Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator}, Result: "Vec<RepoSummary>"}),
@@ -345,9 +298,7 @@ var endpointDefs = [...]endpointDef{
 	EndpointRepoCreate:                  epOut[RepoSummary](Endpoint{Op: "repo.create", Module: "repo", Can: []Caller{CallerUser, CallerRemote}, Input: "NewRepo", Result: "RepoSummary"}),
 	EndpointRepoMount:                   epOut[RepoSummary](Endpoint{Op: "repo.mount", Module: "repo", Can: []Caller{CallerUser}, Input: "MountRepo", Result: "RepoSummary"}),
 	EndpointRepoUnmount:                 epVoid(Endpoint{Op: "repo.unmount", Module: "repo", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "RepoUnmountInput"}),
-	EndpointRepoLanguageList:            epOut[RepoLanguages](Endpoint{Op: "repo.language.list", Module: "repo", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "RepoLanguageListInput", Result: "RepoLanguages"}),
 	EndpointRepoTemplateList:            epOut[RepoTemplates](Endpoint{Op: "repo.template.list", Module: "repo", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "RepoTemplateListInput", Result: "RepoTemplates"}),
-	EndpointRepoActivityGet:             epOut[RepoActivity](Endpoint{Op: "repo.activity.get", Module: "repo", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "RepoActivityGetInput", Result: "RepoActivity"}),
 	EndpointSessionStop:                 epVoid(Endpoint{Op: "session.stop", Doc: " Stops a session's turn; it stays, and a comment starts the next.", Module: "session", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator}, Input: "SessionStopInput"}),
 	EndpointSessionList:                 epOut[[]Session](Endpoint{Op: "session.list", Module: "session", Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "SessionListInput", Result: "Vec<Session>"}),
 	EndpointSessionGet:                  epOut[Session](Endpoint{Op: "session.get", Module: "session", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "SessionGetInput", Result: "Session"}),
@@ -360,12 +311,9 @@ var endpointDefs = [...]endpointDef{
 	EndpointSessionSetConfig:            epOut[SessionWorkspace](Endpoint{Op: "session.setConfig", Module: "session", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "SessionSetConfigInput", Result: "SessionWorkspace"}),
 	EndpointSessionChildTranscript:      epOut[SessionChildTranscript](Endpoint{Op: "session.childTranscript", Module: "session", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "SessionChildTranscriptInput", Result: "SessionChildTranscript"}),
 	EndpointSessionCompact:              epOut[SessionCompactResult](Endpoint{Op: "session.compact", Doc: " Manually triggers context compaction for a durable or runtime session.", Module: "session", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "SessionCompactInput", Result: "SessionCompactResult"}),
-	EndpointSessionRunCode:              epOut[SessionRunCodeResult](Endpoint{Op: "session.runCode", Doc: " Executes a durable CodeMode JavaScript script in the session's tool context.", Module: "session", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "SessionRunCodeInput", Result: "SessionRunCodeResult"}),
 	EndpointSessionEvalCreate:           epOut[SessionEval](Endpoint{Op: "session.eval.create", Doc: " Saves the turn begun at a step of a session's log as an eval case with expected behavior.", Module: "session", Can: []Caller{CallerUser, CallerRemote}, Input: "SessionEvalRequest", Result: "SessionEval"}),
 	EndpointSessionApprovalList:         epOut[[]SessionApproval](Endpoint{Op: "session.approval.list", Doc: " Lists pending durable tool approvals for a session.", Module: "session", About: []string{"id"}, Can: []Caller{CallerUser}, Input: "SessionApprovalListInput", Result: "Vec<SessionApproval>"}),
 	EndpointSessionApprovalResolve:      epVoid(Endpoint{Op: "session.approval.resolve", Doc: " Approves or rejects a pending durable tool approval for a session.", Module: "session", About: []string{"id", "taskId", "toolCallId"}, Can: []Caller{CallerUser}, Input: "SessionApprovalResolveInput"}),
-	EndpointIssueConversationGet:        epOut[*string](Endpoint{Op: "issue.conversation.get", Module: "issue", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "IssueConversationGetInput", Result: "Option<String>"}),
-	EndpointIssueGithubList:             epOut[[]GitHubRef](Endpoint{Op: "issue.github.list", Doc: " The GitHub pull requests and issues an issue delivered or mentions, as cards; fields GitHub could not answer stay empty.", Module: "issue", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "IssueGithubListInput", Result: "Vec<GitHubRef>"}),
 	EndpointIssueCommentList:            epOut[[]IssueComment](Endpoint{Op: "issue.comment.list", Doc: " Lists standalone comments attached directly to an issue, oldest first.", Module: "issue", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "IssueCommentListInput", Result: "Vec<IssueComment>"}),
 	EndpointIssueCommentCreate:          epOut[Applied](Endpoint{Op: "issue.comment.create", Doc: " To the issue's newest session, as the user: a comment is on the issue, not on one step. A closed issue is refused: reopen it.", Module: "issue", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator}, Input: "IssueCommentCreateInput", Result: "Applied"}),
 	EndpointIssueCommentDelete:          epVoid(Endpoint{Op: "issue.comment.delete", Doc: " Deletes a standalone comment belonging to an issue.", Module: "issue", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator}, Input: "IssueCommentDeleteInput"}),
@@ -373,18 +321,14 @@ var endpointDefs = [...]endpointDef{
 	EndpointIssueHistoryList:            epOut[[]IssueHistory](Endpoint{Op: "issue.history.list", Doc: " One joined read of issues and their real sessions, including explicit missing records.", Module: "issue", Can: []Caller{CallerUser, CallerRemote}, Result: "Vec<IssueHistory>"}),
 	EndpointIssueList:                   epOut[[]Issue](Endpoint{Op: "issue.list", Doc: " The open issues by default, the newest first; the filter narrows them.", Module: "issue", Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator}, Input: "IssueFilter", Result: "Vec<Issue>"}),
 	EndpointIssueReview:                 epOut[Issue](Endpoint{Op: "issue.review", Doc: " A verdict on what was handed back; a pass only makes it ready, completing it is issue.status.update to done.", Module: "issue", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator}, Input: "IssueReviewInput", Result: "Issue"}),
-	EndpointIssueSplit:                  epOut[string](Endpoint{Op: "issue.split", Doc: " The issue becomes a parent issue and the split's issues its children, started at once.", Module: "issue", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerSession}, Input: "IssueSplitInput", Result: "String"}),
 	EndpointIssueGet:                    epOut[Issue](Endpoint{Op: "issue.get", Module: "issue", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator}, Input: "IssueGetInput", Result: "Issue"}),
-	EndpointIssueRunList:                epOut[[]Run](Endpoint{Op: "issue.run.list", Module: "issue", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "IssueRunListInput", Result: "Vec<Run>"}),
 	EndpointIssueTimelineGet:            epOut[IssueTimeline](Endpoint{Op: "issue.timeline.get", Doc: " The issue's milestones, newest first, and what all its runs cost.", Module: "issue", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "IssueTimelineGetInput", Result: "IssueTimeline"}),
 	EndpointIssueCreate:                 epOut[AppliedIssue](Endpoint{Op: "issue.create", Module: "issue", Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator}, Input: "IssueRequest", Result: "AppliedIssue"}),
 	EndpointIssueUpdate:                 epOut[AppliedIssue](Endpoint{Op: "issue.update", Module: "issue", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator}, Input: "IssueUpdateInput", Result: "AppliedIssue"}),
-	EndpointIssueEvidenceAttach:         epOut[[]ComparePair](Endpoint{Op: "issue.evidence.attach", Doc: " An image on the before or after side of a compare pair in one acceptance table row; returns the row's pairs.", Module: "issue", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "IssueEvidenceInput", Result: "Vec<ComparePair>"}),
 	EndpointIssueDelete:                 epVoid(Endpoint{Op: "issue.delete", Module: "issue", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, DryRun: "issue.previewDelete", Input: "IssueDeleteInput"}),
 	EndpointIssuePreviewDelete:          epOut[Preview](Endpoint{Op: "issue.previewDelete", Doc: " What issue.delete would do, refused as it would be; nothing changes.", Module: "issue", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "IssueDeleteInput", Result: "Preview"}),
 	EndpointIssueStatusUpdate:           epOut[AppliedIssue](Endpoint{Op: "issue.status.update", Doc: " Moving an issue is what it does, by where it stands: todo sends it out (or waits for room), or back from review is another round (the words are the findings.", Module: "issue", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator}, DryRun: "issue.status.previewUpdate", Input: "IssueStatusUpdateInput", Result: "AppliedIssue"}),
 	EndpointIssueStatusPreviewUpdate:    epOut[Preview](Endpoint{Op: "issue.status.previewUpdate", Doc: " What issue.status.update would do with the same body, refused as it would be; nothing changes.", Module: "issue", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator}, Input: "IssueStatusUpdateInput", Result: "Preview"}),
-	EndpointIssueRefine:                 epOut[Issue](Endpoint{Op: "issue.refine", Doc: " A session reads the code and writes the backlog issue to the issue's format (title, description, acceptance standards), then leaves.", Module: "issue", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator}, Input: "IssueRefineInput", Result: "Issue"}),
 	EndpointIssueRetroGet:               epOut[IssueRetroReport](Endpoint{Op: "issue.retro.get", Doc: " Deterministic issue cycle-time and retro analytics for a time window.", Module: "issue", Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator}, Input: "IssueRetroGetInput", Result: "IssueRetroReport"}),
 	EndpointIssueDigestGet:              epOut[MorningDigest](Endpoint{Op: "issue.digest.get", Doc: " Three-part morning digest combining overnight progress, repo health, and confirmable backlog triage.", Module: "issue", Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator}, Input: "IssueDigestGetInput", Result: "MorningDigest"}),
 	EndpointIssueTriageList:             epOut[[]BacklogTriageSuggestion](Endpoint{Op: "issue.triage.list", Doc: " Pending backlog triage suggestions awaiting explicit user confirmation.", Module: "issue", Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator}, Result: "Vec<BacklogTriageSuggestion>"}),
@@ -395,7 +339,6 @@ var endpointDefs = [...]endpointDef{
 	EndpointCronList:                    epOut[[]Cron](Endpoint{Op: "cron.list", Module: "cron", Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator}, Result: "Vec<Cron>"}),
 	EndpointCronUpdate:                  epVoid(Endpoint{Op: "cron.update", Doc: " Only what the body gives changes.", Module: "cron", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "CronUpdateInput"}),
 	EndpointCronDelete:                  epVoid(Endpoint{Op: "cron.delete", Module: "cron", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator}, DryRun: "cron.previewDelete", Input: "CronDeleteInput"}),
-	EndpointCronPreviewDelete:           epOut[Preview](Endpoint{Op: "cron.previewDelete", Doc: " What delete would do, refused as it would be; nothing changes.", Module: "cron", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator}, Input: "CronDeleteInput", Result: "Preview"}),
 	EndpointChannelMessageSend:          epVoid(Endpoint{Op: "channel.message.send", Module: "channel", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerSession}, Input: "SayRequest"}),
 	EndpointChannelCreate:               epOut[string](Endpoint{Op: "channel.create", Module: "channel", Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator}, Input: "ChannelRequest", Result: "String"}),
 	EndpointChannelUpdate:               epVoid(Endpoint{Op: "channel.update", Module: "channel", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator}, Input: "ChannelUpdateInput"}),
@@ -403,7 +346,6 @@ var endpointDefs = [...]endpointDef{
 	EndpointChannelMarkRead:             epVoid(Endpoint{Op: "channel.markRead", Module: "channel", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "ChannelMarkReadInput"}),
 	EndpointChannelMessageUpdate:        epOut[ChatMessage](Endpoint{Op: "channel.message.update", Doc: " The user's own words, changed; nobody is told again.", Module: "channel", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "MessageEdit", Result: "ChatMessage"}),
 	EndpointChannelMessageDelete:        epVoid(Endpoint{Op: "channel.message.delete", Doc: " Any message: its words go, its number stays, and what it still had to hand is dropped.", Module: "channel", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, DryRun: "channel.message.previewDelete", Input: "ChannelMessageDeleteInput"}),
-	EndpointChannelMessagePreviewDelete: epOut[Preview](Endpoint{Op: "channel.message.previewDelete", Doc: " What channel.message.delete would do, refused as it would be; nothing changes.", Module: "channel", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "ChannelMessageDeleteInput", Result: "Preview"}),
 	EndpointChannelMessageSearch:        epOut[[]MessageHit](Endpoint{Op: "channel.message.search", Module: "channel", Can: []Caller{CallerUser, CallerRemote}, Input: "MessageSearch", Result: "Vec<MessageHit>"}),
 	EndpointChannelReactionSet:          epOut[ChatMessage](Endpoint{Op: "channel.reaction.set", Doc: " The user's reaction on or off; as it already is, nothing changes.", Module: "channel", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "ReactionSet", Result: "ChatMessage"}),
 	EndpointChannelPinSet:               epOut[ChatMessage](Endpoint{Op: "channel.pin.set", Doc: " The message pinned or not; as it already is, nothing changes.", Module: "channel", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "ChannelPinSetInput", Result: "ChatMessage"}),
@@ -433,7 +375,6 @@ var endpointDefs = [...]endpointDef{
 	EndpointMediaInputAdopt:             epOut[MediaInput](Endpoint{Op: "media.input.adopt", Doc: " A kept attachment (a library item) taken as an input, checked as an upload is.", Module: "media", Can: []Caller{CallerUser}, Input: "MediaInputAdoptInput", Result: "MediaInput"}),
 	EndpointMediaInputList:              epOut[[]MediaInput](Endpoint{Op: "media.input.list", Module: "media", Can: []Caller{CallerUser}, Result: "Vec<MediaInput>"}),
 	EndpointMediaInputDelete:            epVoid(Endpoint{Op: "media.input.delete", Module: "media", About: []string{"id"}, Can: []Caller{CallerUser}, DryRun: "media.input.previewDelete", Input: "MediaJobRequest"}),
-	EndpointMediaInputPreviewDelete:     epOut[Preview](Endpoint{Op: "media.input.previewDelete", Module: "media", About: []string{"id"}, Can: []Caller{CallerUser}, Input: "MediaJobRequest", Result: "Preview"}),
 	EndpointMediaImageCreate:            epOut[MediaImageJob](Endpoint{Op: "media.image.create", Module: "media", Can: []Caller{CallerUser, CallerOrchestrator, CallerSession}, Input: "MediaImageRequest", Result: "MediaImageJob"}),
 	EndpointMediaUnderstandingCreate:    epOut[MediaUnderstandingJob](Endpoint{Op: "media.understanding.create", Module: "media", Can: []Caller{CallerUser}, Input: "MediaUnderstandingRequest", Result: "MediaUnderstandingJob"}),
 	EndpointMediaUnderstandingAuthorize: epOut[MediaUnderstandingJob](Endpoint{Op: "media.understanding.authorize", Module: "media", About: []string{"id"}, Can: []Caller{CallerUser}, Input: "MediaUnderstandingAuthorizationRequest", Result: "MediaUnderstandingJob"}),
@@ -450,7 +391,6 @@ var endpointDefs = [...]endpointDef{
 	EndpointLibraryItemList:             epOut[LibraryItems](Endpoint{Op: "library.item.list", Doc: " Newest first.", Module: "media", Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "LibraryListRequest", Result: "LibraryItems"}),
 	EndpointLibraryItemAdd:              epOut[LibraryItem](Endpoint{Op: "library.item.add", Module: "media", Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "LibraryAddRequest", Result: "LibraryItem"}),
 	EndpointLibraryItemDelete:           epVoid(Endpoint{Op: "library.item.delete", Doc: " Only the item goes: a message that has the file still opens it.", Module: "media", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, DryRun: "library.item.previewDelete", Input: "LibraryItemDeleteInput"}),
-	EndpointLibraryItemPreviewDelete:    epOut[Preview](Endpoint{Op: "library.item.previewDelete", Module: "media", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "LibraryItemDeleteInput", Result: "Preview"}),
 	EndpointVoiceMossVerify:             epOut[Validation](Endpoint{Op: "voice.moss.verify", Doc: " Whether MOSS Live takes the key: a session is attached and closed again, nothing is said.", Module: "voice", Can: []Caller{CallerUser}, Result: "Validation"}),
 	EndpointNoteList:                    epOut[[]Note](Endpoint{Op: "note.list", Doc: " Notes filtered by channel, issue, noteType, or parentId, newest first.", Module: "note", Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "NoteListRequest", Result: "Vec<Note>"}),
 	EndpointNoteGet:                     epOut[Note](Endpoint{Op: "note.get", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "NoteGetInput", Result: "Note"}),
@@ -459,32 +399,14 @@ var endpointDefs = [...]endpointDef{
 	EndpointNoteVersionCreate:           epOut[Note](Endpoint{Op: "note.version.create", Doc: " Cuts a new immutable directory snapshot version over the latest state.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "NoteVersionRequest", Result: "Note"}),
 	EndpointNoteUpdate:                  epOut[Note](Endpoint{Op: "note.update", Doc: " Updates a note's title, parent, sort order, or linked issue.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "NoteUpdateRequest", Result: "Note"}),
 	EndpointNoteDelete:                  epVoid(Endpoint{Op: "note.delete", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, DryRun: "note.previewDelete", Input: "NoteDeleteInput"}),
-	EndpointNotePreviewDelete:           epOut[Preview](Endpoint{Op: "note.previewDelete", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "NoteDeleteInput", Result: "Preview"}),
 	EndpointNoteTreeMove:                epOut[Note](Endpoint{Op: "note.tree.move", Doc: " Moves a note within the page tree hierarchy (enforcing cycle protection).", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "NoteTreeMoveRequest", Result: "Note"}),
 	EndpointNoteLinkList:                epOut[EntityLinkListResult](Endpoint{Op: "note.link.list", Doc: " Lists outgoing `[[note:...]]`/`[[issue:...]]` links and backlinks for an entity.", Module: "note", About: []string{"entityId"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "EntityLinkListRequest", Result: "EntityLinkListResult"}),
-	EndpointEntityLinkList:              epOut[EntityLinkListResult](Endpoint{Op: "entity.link.list", Doc: " Lists outgoing and incoming canonical `entity_link` edges for any entity.", Module: "note", About: []string{"entityId"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "EntityLinkListRequest", Result: "EntityLinkListResult"}),
-	EndpointEntityLinkUpsert:            epOut[EntityLink](Endpoint{Op: "entity.link.upsert", Doc: " Explicitly creates or updates a canonical cross-system link edge.", Module: "note", About: []string{"source", "target"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "EntityLinkUpsertRequest", Result: "EntityLink"}),
-	EndpointEntityLinkDelete:            epVoid(Endpoint{Op: "entity.link.delete", Doc: " Deletes a cross-system link edge (normalizing symmetric kinds automatically).", Module: "note", About: []string{"source", "target"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "EntityLinkDeleteRequest"}),
 	EndpointNoteDocView:                 epOut[DocView](Endpoint{Op: "note.doc.view", Doc: " Projects a `doc` note's blocks, slide count, word count, and extracted links.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "NoteDocViewRequest", Result: "DocView"}),
 	EndpointNoteDocAppendBlock:          epOut[DocView](Endpoint{Op: "note.doc.appendBlock", Doc: " Appends a DocBlock to a `doc` note cleanly via Loro CRDT.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "NoteDocAppendBlockRequest", Result: "DocView"}),
 	EndpointNoteDocApplyOps:             epOut[DocView](Endpoint{Op: "note.doc.applyOps", Doc: " Applies incremental `DocMutationOp`s to a `doc` note cleanly via Loro CRDT.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "NoteDocApplyOpsRequest", Result: "DocView"}),
-	EndpointNoteCanvasAllocateFrame:     epOut[NoteCanvasFrameResult](Endpoint{Op: "note.canvas.allocateFrame", Doc: " Allocates a non-overlapping Frame (`container`) region on a `canvas` whiteboard and broadcasts live agent presence.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "NoteCanvasAllocateFrameRequest", Result: "NoteCanvasFrameResult"}),
-	EndpointNoteCanvasDrawFlowchart:     epOut[NoteCanvasMutationResult](Endpoint{Op: "note.canvas.drawFlowchart", Doc: " Draws an auto-laid-out flowchart (nodes + labeled arrows) inside a target Frame in one atomic CRDT commit.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "NoteCanvasDrawFlowchartRequest", Result: "NoteCanvasMutationResult"}),
-	EndpointNoteCanvasAddSticky:         epOut[NoteCanvasMutationResult](Endpoint{Op: "note.canvas.addSticky", Doc: " Posts a categorized sticky note (`topic`, `decision`, `risk`, `todo`) into a Frame or next to a target element.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "NoteCanvasAddStickyRequest", Result: "NoteCanvasMutationResult"}),
-	EndpointNoteCanvasPinImage:          epOut[NoteCanvasMutationResult](Endpoint{Op: "note.canvas.pinImage", Doc: " Pins a generated or local image card into a Frame or next to a target element on a `canvas` whiteboard.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "NoteCanvasPinImageRequest", Result: "NoteCanvasMutationResult"}),
 	EndpointNoteCanvasApplyTemplate:     epOut[NoteCanvasApplyTemplateResult](Endpoint{Op: "note.canvas.applyTemplate", Doc: " Applies a curated 4-zone meeting template (`apply`) or reorganizes existing board elements into it (`organize`).", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "NoteCanvasApplyTemplateRequest", Result: "NoteCanvasApplyTemplateResult"}),
-	EndpointNoteCanvasMeetingWrapUp:     epOut[NoteCanvasMeetingWrapUpResult](Endpoint{Op: "note.canvas.meetingWrapUp", Doc: " Archives a collaborative whiteboard into a structured meeting minutes Doc and optionally batch-creates Issues from `todo` stickies.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "NoteCanvasMeetingWrapUpRequest", Result: "NoteCanvasMeetingWrapUpResult"}),
-	EndpointNoteCanvasPatch:             epOut[NoteCanvasMutationResult](Endpoint{Op: "note.canvas.patch", Doc: " Applies element-level Loro CRDT patches (upsert/delete elements or update meta) to a `canvas` whiteboard without clobbering concurrent peers.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "NoteCanvasPatchRequest", Result: "NoteCanvasMutationResult"}),
 	EndpointNoteBaseView:                epOut[BaseViewSnapshot](Endpoint{Op: "note.base.view", Doc: " Projects a filtered, sorted, grouped, and summarized Multi-Dimensional Base sheet.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "BaseViewRequest", Result: "BaseViewSnapshot"}),
-	EndpointNoteBaseUpsertRow:           epOut[BaseViewSnapshot](Endpoint{Op: "note.base.upsertRow", Doc: " Inserts or updates a row in a `base` note sheet.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "BaseUpsertRowRequest", Result: "BaseViewSnapshot"}),
-	EndpointNoteBaseCreate:              epOut[BaseCreateResult](Endpoint{Op: "note.base.create", Doc: " Creates a Base note with template, decoration, sheets, and backing row pages.", Module: "note", Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "BaseCreateRequest", Result: "BaseCreateResult"}),
-	EndpointNoteBaseColumnMutate:        epOut[BaseViewSnapshot](Endpoint{Op: "note.base.mutateColumn", Doc: " Mutates Base sheet columns and schema constraints atomically.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "BaseColumnMutateRequest", Result: "BaseViewSnapshot"}),
-	EndpointNoteBaseViewMutate:          epOut[BaseViewSnapshot](Endpoint{Op: "note.base.mutateView", Doc: " Mutates Base sheet views, filters, sorts, gallery config, or decoration.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "BaseViewMutateRequest", Result: "BaseViewSnapshot"}),
-	EndpointNoteBaseRowMutate:           epOut[BaseViewSnapshot](Endpoint{Op: "note.base.mutateRow", Doc: " Mutates Base rows (upsert, delete, reorder) with schema validation and Row=Page lifecycle.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "BaseRowMutateRequest", Result: "BaseViewSnapshot"}),
-	EndpointNoteBaseRunAgentColumn:      epOut[BaseRunAgentColumnResult](Endpoint{Op: "note.base.runAgentColumn", Doc: " Runs an Agent Action column across selected or pending rows of a `base` note sheet.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator}, Input: "BaseRunAgentColumnRequest", Result: "BaseRunAgentColumnResult"}),
 	EndpointNoteAnnotationUpsert:        epOut[NoteAnnotationMutationResult](Endpoint{Op: "note.annotation.upsert", Doc: " Upserts a non-destructive `MediaAnnotation` on a `doc` media/compare block or `media` note and optionally syncs its linked `base` row.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "NoteAnnotationUpsertRequest", Result: "NoteAnnotationMutationResult"}),
-	EndpointNoteAnnotationDelete:        epOut[NoteAnnotationMutationResult](Endpoint{Op: "note.annotation.delete", Doc: " Deletes a non-destructive `MediaAnnotation` from a `doc` media/compare block or `media` note.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "NoteAnnotationDeleteRequest", Result: "NoteAnnotationMutationResult"}),
-	EndpointNoteBaseSyncReview:          epOut[NoteReviewSyncResult](Endpoint{Op: "note.base.syncReview", Doc: " Bidirectionally syncs `MediaAnnotation` pins in a `doc` note with an embedded `base` review checklist (creating one when absent).", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "NoteReviewSyncRequest", Result: "NoteReviewSyncResult"}),
 	EndpointNoteTypeList:                epOut[[]NoteTypeInfo](Endpoint{Op: "note.type.list", Doc: " All 4 consolidated note primitives (`doc`, `base`, `canvas`, `media`).", Module: "note", Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Result: "Vec<NoteTypeInfo>"}),
 	EndpointNoteTypeRead:                epOut[NoteTypeGuide](Endpoint{Op: "note.type.read", Doc: " A note primitive's SKILL.md guide or one of its named reference chapters.", Module: "note", Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "NoteTypeReadRequest", Result: "NoteTypeGuide"}),
 	EndpointNoteFileList:                epOut[NoteFileListResult](Endpoint{Op: "note.file.list", Doc: " Lists files (`manifest.json`, `structure/*`, `asset/*`) inside a note directory.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "NoteFileListRequest", Result: "NoteFileListResult"}),
@@ -502,8 +424,6 @@ var endpointDefs = [...]endpointDef{
 	EndpointNoteHistoryFork:             epOut[Note](Endpoint{Op: "note.history.fork", Doc: " Fork a new note starting from the snapshot at the requested Loro frontiers.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "NoteHistoryForkRequest", Result: "Note"}),
 	EndpointNoteHistoryUndoOrigin:       epOut[Note](Endpoint{Op: "note.history.undoOrigin", Doc: " Selectively undo commits matching one origin while preserving concurrent edits from other actors.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "NoteHistoryUndoOriginRequest", Result: "Note"}),
 	EndpointNoteHistoryCompact:          epOut[Note](Endpoint{Op: "note.history.compact", Doc: " Compact old operation history into a shallow snapshot while keeping current state intact.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "NoteHistoryCompactRequest", Result: "Note"}),
-	EndpointNoteCollabExport:            epOut[NoteCollabExportResult](Endpoint{Op: "note.collab.export", Doc: " Export incremental Loro CRDT updates (or full snapshot) relative to a client VersionVector.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "NoteCollabExportRequest", Result: "NoteCollabExportResult"}),
-	EndpointNoteCollabImport:            epOut[NoteCollabImportResult](Endpoint{Op: "note.collab.import", Doc: " Import incremental Loro CRDT updates (or snapshot) into a note and optionally return missing server updates.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "NoteCollabImportRequest", Result: "NoteCollabImportResult"}),
 	EndpointNoteCoverSet:                epOut[*NoteCover](Endpoint{Op: "note.cover.set", Doc: " Saves or clears a note cover image (`asset/cover.<hash>.<ext>` or derived capture).", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "NoteCoverSetRequest", Result: "Option<NoteCover>"}),
 	EndpointNoteAssetImport:             epOut[NoteAssetImportResult](Endpoint{Op: "note.asset.import", Doc: " Imports an image into `asset/` from local path, attachment, media job, or safe URL.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "NoteAssetImportRequest", Result: "NoteAssetImportResult"}),
 	EndpointNoteExportHtml:              epOut[NoteExportHtmlResult](Endpoint{Op: "note.export.html", Doc: " Exports a `doc` note to one self-contained, print-ready HTML file; printing it from a browser makes the PDF.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "NoteExportHtmlRequest", Result: "NoteExportHtmlResult"}),
@@ -519,8 +439,6 @@ var endpointDefs = [...]endpointDef{
 	EndpointAttachmentImportPath:        epOut[Attachment](Endpoint{Op: "attachment.importPath", Doc: " Local regular file imported directly into CAS without base64 framing (`Caller::User` only).", Module: "attachment", Can: []Caller{CallerUser}, Input: "AttachmentImportPathInput", Result: "Attachment"}),
 	EndpointServerHealthGet:             epOut[Health](Endpoint{Op: "server.health.get", Module: "core", Can: []Caller{CallerUser, CallerRemote}, Result: "Health"}),
 	EndpointDebugSnapshot:               epExternal(Endpoint{Op: "debug.snapshot", Module: "debug", Can: []Caller{CallerUser}, Result: "DebugSnapshot"}),
-	EndpointDebugTimelineList:           epExternal(Endpoint{Op: "debug.timeline.list", Module: "debug", Can: []Caller{CallerUser}, Input: "DebugTimelineQuery", Result: "DebugTimelinePage"}),
-	EndpointDebugTimelineClear:          epVoid(Endpoint{Op: "debug.timeline.clear", Module: "debug", Can: []Caller{CallerUser}}),
 	EndpointDebugTrajectoryList:         epExternal(Endpoint{Op: "debug.trajectory.list", Module: "debug", Can: []Caller{CallerUser}, Result: "Vec<DebugTrajectorySummary>"}),
 	EndpointDebugTrajectoryGet:          epExternal(Endpoint{Op: "debug.trajectory.get", Module: "debug", About: []string{"id"}, Can: []Caller{CallerUser}, Input: "DebugTrajectoryGetRequest", Result: "DebugTrajectoryDetail"}),
 	EndpointDebugTrajectoryExport:       epExternal(Endpoint{Op: "debug.trajectory.export", Module: "debug", About: []string{"id"}, Can: []Caller{CallerUser}, Input: "DebugTrajectoryExportRequest", Result: "DebugTrajectoryExportResult"}),

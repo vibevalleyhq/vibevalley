@@ -342,7 +342,6 @@ func TestIssueCommentReviewDiffTimelineEvidenceAndTriage(t *testing.T) {
 		{[]string{"issue", "review", "#3", "approve", "--summary", "clean"}, "/api/v1/issue/review"},
 		{[]string{"issue", "diff", "#3"}, "/api/v1/issue/diff/get"},
 		{[]string{"issue", "timeline", "#3"}, "/api/v1/issue/timeline/get"},
-		{[]string{"issue", "evidence", "#3", "--label", "test", "--content", "passed"}, "/api/v1/issue/evidence/attach"},
 		{[]string{"issue", "digest"}, "/api/v1/issue/digest/get"},
 		{[]string{"issue", "triage", "list"}, "/api/v1/issue/triage/list"},
 		{[]string{"issue", "triage", "confirm", "tri_1"}, "/api/v1/issue/triage/confirm"},
@@ -490,7 +489,6 @@ func TestRepoCreateMountUnmountListAndPrSubmit(t *testing.T) {
 		{[]string{"repo", "list"}, "/api/v1/repo/list"},
 		{[]string{"repo", "create", "demo", "--path", "/tmp/demo"}, "/api/v1/repo/create"},
 		{[]string{"repo", "mount", "/tmp/ext", "--name", "ext"}, "/api/v1/repo/mount"},
-		{[]string{"repo", "pr", "submit", "#5", "--title", "Ship feature"}, "/api/v1/repo/pr/submit"},
 		{[]string{"repo", "unmount", "ext"}, "/api/v1/repo/unmount"},
 	}
 	for _, tc := range cases {

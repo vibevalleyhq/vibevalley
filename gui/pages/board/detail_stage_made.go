@@ -415,9 +415,6 @@ func (pg *Page) renderActiveMadeAndActivity(
 		OnOpenSession: func(sessionID string) {
 			pg.openSession(s, sessionID)
 		},
-		OnPickBeforeShot: func(attachmentID string) {
-			_ = pg.AttachIssueEvidence(s, iss.Id, "row-1", protocol.EvidenceSideBefore, "before shot", "", attachmentID)
-		},
 	})
 }
 

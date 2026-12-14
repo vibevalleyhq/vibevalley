@@ -4,10 +4,8 @@
 package repo
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,7 +15,6 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/pkg/core"
-	"vibevalley.dev/vibevalley/pkg/vfs"
 )
 
 // Deps declares the explicit, immutable dependencies of the Repo service.
@@ -324,71 +321,6 @@ func (r *Service) Unmount(_ context.Context, id string) *protocol.ApiError {
 	return nil
 }
 
-// Languages computes simple file extension language counts for a repo.
-func (r *Service) Languages(_ context.Context, id string) (protocol.RepoLanguages, *protocol.ApiError) {
-	path, apiErr := r.resolvePath(id)
-	if apiErr != nil {
-		return protocol.RepoLanguages{}, apiErr
-	}
-	counts := map[string]*protocol.LanguageCount{}
-	scannedFiles := 0
-	var readBuf [64 * 1024]byte
-	_ = vfs.Walk(path, vfs.WalkOptions{
-		ExcludeDirs: []string{".git", "node_modules", "vendor", "dist", "build", "target", ".venv", "venv", "__pycache__", ".next", ".build", "Pods"},
-	}, func(entry vfs.WalkEntry) bool {
-		if entry.Kind != vfs.EntryFile {
-			return true
-		}
-		scannedFiles++
-		if scannedFiles > maxLanguageFiles {
-			return false
-		}
-		lang := langForExt(filepath.Ext(entry.Path))
-		if lang == "" {
-			return true
-		}
-		fullPath := entry.Path
-		if !filepath.IsAbs(fullPath) {
-			fullPath = filepath.Join(path, filepath.FromSlash(fullPath))
-		}
-		info, infoErr := os.Stat(fullPath)
-		if infoErr != nil || !info.Mode().IsRegular() || info.Size() > maxLanguageFileBytes {
-			return true
-		}
-		lc := counts[lang]
-		if lc == nil {
-			lc = &protocol.LanguageCount{Name: lang}
-			counts[lang] = lc
-		}
-		lc.Files++
-		f, openErr := os.Open(fullPath)
-		if openErr == nil {
-			var lines int64
-			var total int64
-			for total < maxLanguageFileBytes {
-				n, rerr := f.Read(readBuf[:])
-				if n > 0 {
-					lines += int64(bytes.Count(readBuf[:n], []byte{'\n'}))
-					total += int64(n)
-				}
-				if rerr == io.EOF || rerr != nil {
-					break
-				}
-			}
-			_ = f.Close()
-			if total > 0 {
-				lc.Code += lines + 1
-			}
-		}
-		return true
-	})
-	langs := make([]protocol.LanguageCount, 0, len(counts))
-	for _, lc := range counts {
-		langs = append(langs, *lc)
-	}
-	return protocol.RepoLanguages{Repo: id, At: r.nowMS(), Languages: langs}, nil
-}
-
 // Templates returns detected stack & issue templates for a repo.
 func (r *Service) Templates(_ context.Context, id string) (protocol.RepoTemplates, *protocol.ApiError) {
 	path, apiErr := r.resolvePath(id)
@@ -417,37 +349,6 @@ func (r *Service) Templates(_ context.Context, id string) (protocol.RepoTemplate
 				},
 			},
 		},
-	}, nil
-}
-
-// Activity returns commit activity statistics for a repository.
-func (r *Service) Activity(_ context.Context, id string) (protocol.RepoActivity, *protocol.ApiError) {
-	if _, apiErr := r.resolvePath(id); apiErr != nil {
-		return protocol.RepoActivity{}, apiErr
-	}
-	return protocol.RepoActivity{Repo: id, At: r.nowMS()}, nil
-}
-
-// SubmitPR previews or publishes a branch PR.
-func (r *Service) SubmitPR(_ context.Context, req protocol.SubmitBranch) (protocol.BranchPublication, *protocol.ApiError) {
-	if strings.TrimSpace(req.Branch) == "" {
-		return protocol.BranchPublication{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "branch is required")
-	}
-	dryRun := req.DryRun != nil && *req.DryRun
-	check := protocol.BranchCheckNotRun
-	if dryRun {
-		check = protocol.BranchCheckPreview
-	}
-	st := protocol.BranchPublicationStateOpen
-	return protocol.BranchPublication{
-		Platform:   protocol.PublishPlatformGithub,
-		Repository: filepath.Base(req.Cwd),
-		Branch:     req.Branch,
-		Sha:        req.Sha,
-		Base:       req.Base,
-		Check:      check,
-		Pushed:     !dryRun,
-		State:      &st,
 	}, nil
 }
 
@@ -510,25 +411,6 @@ func (r *Service) summarize(name, path string, external bool, maxSessions int64)
 		PullRequest: protocol.PullRequestCapability{
 			Available: isGit && r.effectiveGitHubToken() != "",
 		},
-	}
-}
-
-func langForExt(ext string) string {
-	switch strings.ToLower(ext) {
-	case ".go":
-		return "Go"
-	case ".rs":
-		return "Rust"
-	case ".ts", ".tsx":
-		return "TypeScript"
-	case ".js", ".jsx":
-		return "JavaScript"
-	case ".py":
-		return "Python"
-	case ".md":
-		return "Markdown"
-	default:
-		return ""
 	}
 }
 

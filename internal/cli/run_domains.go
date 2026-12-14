@@ -137,16 +137,6 @@ func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *
 		return callRawPrint(ctx, client, "issue.timeline.get", struct {
 			ID string `json:"id"`
 		}{ID: IssueRef(root.Issue.Timeline.ID)})
-	case "issue evidence":
-		body, fail := ReadTextInput(root.Issue.Evidence.Content, client.Stdin)
-		if fail != nil {
-			return fail
-		}
-		return mutateRawPrint(ctx, client, "issue evidence", "issue.evidence.attach", "", struct {
-			IssueID string `json:"issueId"`
-			Label   string `json:"label,omitempty"`
-			Content string `json:"content"`
-		}{IssueID: IssueRef(root.Issue.Evidence.ID), Label: root.Issue.Evidence.Label, Content: body})
 	case "issue delete":
 		return mutateRawPrint(ctx, client, "issue delete", "issue.delete", "issue.delete.preview", struct {
 			ID string `json:"id"`
@@ -219,11 +209,6 @@ func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *
 		return mutateRawPrint(ctx, client, "repo unmount", "repo.unmount", "", struct {
 			ID string `json:"id"`
 		}{ID: root.Repo.Unmount.ID})
-	case "repo pr submit":
-		return mutateRawPrint(ctx, client, "repo pr submit", "repo.pr.submit", "", struct {
-			IssueID string `json:"issueId"`
-			Title   string `json:"title,omitempty"`
-		}{IssueID: IssueRef(root.Repo.Pr.Submit.IssueID), Title: root.Repo.Pr.Submit.Title})
 
 	case "cron list":
 		return callRawPrint(ctx, client, "cron.list", nil)

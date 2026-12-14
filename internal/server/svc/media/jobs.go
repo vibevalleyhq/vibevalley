@@ -266,16 +266,3 @@ func (m *Service) LibraryDelete(ctx context.Context, id string) *protocol.ApiErr
 	return nil
 }
 
-// LibraryPreviewDelete previews deleting a library item.
-func (m *Service) LibraryPreviewDelete(ctx context.Context, id string) (protocol.Preview, *protocol.ApiError) {
-	existing, err := m.mediaRepo.FindLibraryItem(ctx, id)
-	if err != nil {
-		return protocol.Preview{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	if existing == nil {
-		return protocol.Preview{}, protocol.NewApiError(protocol.BizCodeMediaNotFound, "library item not found")
-	}
-	return protocol.Preview{
-		Does: []string{fmt.Sprintf("Remove %q from media library", existing.Attachment.Name)},
-	}, nil
-}

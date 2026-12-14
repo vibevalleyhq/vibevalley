@@ -147,7 +147,6 @@ func buildMcpToolPolicies() map[string]mcpToolPolicy {
 		"issue_comment":         fromEndpoint("issue", protocol.EndpointIssueCommentCreate),
 		"issue_comments_list":   fromEndpoint("issue", protocol.EndpointIssueCommentList),
 		"issue_review":          fromEndpoint("issue", protocol.EndpointIssueReview),
-		"issue_split":           fromEndpoint("issue", protocol.EndpointIssueSplit),
 		"issue_timeline":        fromEndpoint("issue", protocol.EndpointIssueTimelineGet),
 		"issue_diff":            fromEndpoint("issue", protocol.EndpointIssueDiffGet),
 		"issue_digest":          fromEndpoint("issue", protocol.EndpointIssueDigestGet),

@@ -448,7 +448,7 @@ func TestBoardReviewSplitBodyNoteTimelineDiffAndFocusPreservation(t *testing.T) 
 	assertOpsContain(t, stub.CallOps(),
 		protocol.EndpointIssueTimelineGet,
 		protocol.EndpointIssueDiffGet,
-		protocol.EndpointIssueSplit,
+		protocol.EndpointIssueCreate,
 		protocol.EndpointIssueReview,
 		protocol.EndpointNoteCreate,
 		protocol.EndpointIssueTriageList,
