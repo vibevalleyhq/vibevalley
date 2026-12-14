@@ -90,6 +90,10 @@ func ParseWireEnum[E ~string](s string, allowed []E) (E, bool) {
 	return "", false
 }
 
+func parseEnum[E ~string](s string, allowed ...E) (E, bool) {
+	return ParseWireEnum(s, allowed)
+}
+
 // UnmarshalWireEnum decodes a JSON string and validates it through parse.
 func UnmarshalWireEnum[T ~string](data []byte, typeName string, parse func(string) (T, bool), dst *T) error {
 	var raw string
@@ -262,3 +266,100 @@ func MergeJSONObjects(a, b []byte) ([]byte, error) {
 func unmarshalStrictObject(data []byte, dst any) error { return UnmarshalStrictObject(data, dst) }
 func isEmptyOrNullJSONObject(raw []byte) bool          { return IsEmptyOrNullJSONObject(raw) }
 func mergeJSONObjects(a, b []byte) ([]byte, error)     { return MergeJSONObjects(a, b) }
+
+// Generic tagged-union JSON helpers (replaces per-variant anonymous struct switches).
+
+func MarshalTagOnly[Tag ~string](tagKey string, tag Tag) ([]byte, error) {
+	k, err := json.Marshal(tagKey)
+	if err != nil {
+		return nil, err
+	}
+	v, err := json.Marshal(tag)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]byte, 0, len(k)+len(v)+3)
+	out = append(out, '{')
+	out = append(out, k...)
+	out = append(out, ':')
+	out = append(out, v...)
+	out = append(out, '}')
+	return out, nil
+}
+
+func MarshalTaggedValue[Tag ~string](tagKey string, tag Tag, payload any) ([]byte, error) {
+	head, err := MarshalTagOnly(tagKey, tag)
+	if err != nil {
+		return nil, err
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	return MergeJSONObjects(head, body)
+}
+
+func MarshalTagged[Tag ~string, P any](owner, tagKey string, tag Tag, payload *P) ([]byte, error) {
+	if payload == nil {
+		return nil, fmt.Errorf("%s(%s): nil payload", owner, tag)
+	}
+	return MarshalTaggedValue(tagKey, tag, payload)
+}
+
+func MarshalTaggedOpt[Tag ~string, P any](tagKey string, tag Tag, payload *P) ([]byte, error) {
+	if payload == nil {
+		return MarshalTagOnly(tagKey, tag)
+	}
+	return MarshalTaggedValue(tagKey, tag, payload)
+}
+
+func UnmarshalTagged[P any](data []byte, dst **P) error {
+	var v P
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	*dst = &v
+	return nil
+}
+
+func UnmarshalTypeTag[T ~string](data []byte) (T, error) {
+	var h struct {
+		Type T `json:"type"`
+	}
+	return h.Type, json.Unmarshal(data, &h)
+}
+
+func UnmarshalKindTag[T ~string](data []byte) (T, error) {
+	var h struct {
+		Kind T `json:"kind"`
+	}
+	return h.Kind, json.Unmarshal(data, &h)
+}
+
+func UnmarshalStatusTag[T ~string](data []byte) (T, error) {
+	var h struct {
+		Status T `json:"status"`
+	}
+	return h.Status, json.Unmarshal(data, &h)
+}
+
+func UnmarshalOpTag[T ~string](data []byte) (T, error) {
+	var h struct {
+		Op T `json:"op"`
+	}
+	return h.Op, json.Unmarshal(data, &h)
+}
+
+func UnmarshalTagKey[T ~string](data []byte) (T, error) {
+	var h struct {
+		Tag T `json:"tag"`
+	}
+	return h.Tag, json.Unmarshal(data, &h)
+}
+
+func UnmarshalUnderscoreTag[T ~string](data []byte) (T, error) {
+	var h struct {
+		Tag T `json:"_tag"`
+	}
+	return h.Tag, json.Unmarshal(data, &h)
+}

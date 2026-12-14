@@ -68,12 +68,7 @@ const (
 )
 
 func ParsePhaseTone(s string) (PhaseTone, bool) {
-	switch PhaseTone(s) {
-	case PhaseToneWater, PhaseToneWheat, PhaseToneLeaf, PhaseToneBerry, PhaseToneMuted:
-		return PhaseTone(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, PhaseToneWater, PhaseToneWheat, PhaseToneLeaf, PhaseToneBerry, PhaseToneMuted)
 }
 
 func (t *PhaseTone) UnmarshalJSON(data []byte) error {
@@ -157,12 +152,7 @@ const (
 )
 
 func ParseSessionClose(s string) (SessionClose, bool) {
-	switch SessionClose(s) {
-	case SessionCloseMerged, SessionCloseCompleted, SessionCloseDismissed, SessionCloseLost:
-		return SessionClose(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, SessionCloseMerged, SessionCloseCompleted, SessionCloseDismissed, SessionCloseLost)
 }
 
 func (c *SessionClose) UnmarshalJSON(data []byte) error {
@@ -205,45 +195,25 @@ func (p Phase) IsWorking() bool { return p.Tag == PhaseKindWorking }
 func (p Phase) MarshalJSON() ([]byte, error) {
 	switch p.Tag {
 	case PhaseKindWorking:
-		if p.Working == nil {
-			return nil, fmt.Errorf("Phase(working): nil payload")
-		}
-		return json.Marshal(struct {
-			Tag PhaseKind `json:"_tag"`
-			*PhaseWorking
-		}{p.Tag, p.Working})
+		return MarshalTagged("Phase", "_tag", p.Tag, p.Working)
 	case PhaseKindDone, PhaseKindFailed, PhaseKindResting:
-		return json.Marshal(struct {
-			Tag PhaseKind `json:"_tag"`
-		}{p.Tag})
+		return MarshalTagOnly("_tag", p.Tag)
 	case PhaseKindClosed:
-		if p.Closed == nil {
-			return nil, fmt.Errorf("Phase(closed): nil payload")
-		}
-		return json.Marshal(struct {
-			Tag PhaseKind `json:"_tag"`
-			*PhaseClosed
-		}{p.Tag, p.Closed})
+		return MarshalTagged("Phase", "_tag", p.Tag, p.Closed)
 	default:
 		return nil, fmt.Errorf("Phase: invalid _tag %q", p.Tag)
 	}
 }
 
 func (p *Phase) UnmarshalJSON(data []byte) error {
-	var tag struct {
-		Tag PhaseKind `json:"_tag"`
-	}
-	if err := json.Unmarshal(data, &tag); err != nil {
+	t, err := UnmarshalUnderscoreTag[PhaseKind](data)
+	if err != nil {
 		return err
 	}
-	*p = Phase{Tag: tag.Tag}
-	switch tag.Tag {
+	*p = Phase{Tag: t}
+	switch t {
 	case PhaseKindWorking:
-		var v PhaseWorking
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		p.Working = &v
+		return UnmarshalTagged(data, &p.Working)
 	case PhaseKindDone:
 		p.Done = &PhaseDone{}
 	case PhaseKindFailed:
@@ -251,13 +221,9 @@ func (p *Phase) UnmarshalJSON(data []byte) error {
 	case PhaseKindResting:
 		p.Resting = &PhaseResting{}
 	case PhaseKindClosed:
-		var v PhaseClosed
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		p.Closed = &v
+		return UnmarshalTagged(data, &p.Closed)
 	default:
-		return fmt.Errorf("Phase: invalid _tag %q", tag.Tag)
+		return fmt.Errorf("Phase: invalid _tag %q", t)
 	}
 	return nil
 }
@@ -274,45 +240,25 @@ type PhaseView struct {
 func (p PhaseView) MarshalJSON() ([]byte, error) {
 	switch p.Tag {
 	case PhaseKindWorking:
-		if p.Working == nil {
-			return nil, fmt.Errorf("PhaseView(working): nil payload")
-		}
-		return json.Marshal(struct {
-			Tag PhaseKind `json:"_tag"`
-			*PhaseWorkingView
-		}{p.Tag, p.Working})
+		return MarshalTagged("PhaseView", "_tag", p.Tag, p.Working)
 	case PhaseKindDone, PhaseKindFailed, PhaseKindResting:
-		return json.Marshal(struct {
-			Tag PhaseKind `json:"_tag"`
-		}{p.Tag})
+		return MarshalTagOnly("_tag", p.Tag)
 	case PhaseKindClosed:
-		if p.Closed == nil {
-			return nil, fmt.Errorf("PhaseView(closed): nil payload")
-		}
-		return json.Marshal(struct {
-			Tag PhaseKind `json:"_tag"`
-			*PhaseClosed
-		}{p.Tag, p.Closed})
+		return MarshalTagged("PhaseView", "_tag", p.Tag, p.Closed)
 	default:
 		return nil, fmt.Errorf("PhaseView: invalid _tag %q", p.Tag)
 	}
 }
 
 func (p *PhaseView) UnmarshalJSON(data []byte) error {
-	var tag struct {
-		Tag PhaseKind `json:"_tag"`
-	}
-	if err := json.Unmarshal(data, &tag); err != nil {
+	t, err := UnmarshalUnderscoreTag[PhaseKind](data)
+	if err != nil {
 		return err
 	}
-	*p = PhaseView{Tag: tag.Tag}
-	switch tag.Tag {
+	*p = PhaseView{Tag: t}
+	switch t {
 	case PhaseKindWorking:
-		var v PhaseWorkingView
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		p.Working = &v
+		return UnmarshalTagged(data, &p.Working)
 	case PhaseKindDone:
 		p.Done = &PhaseDone{}
 	case PhaseKindFailed:
@@ -320,13 +266,9 @@ func (p *PhaseView) UnmarshalJSON(data []byte) error {
 	case PhaseKindResting:
 		p.Resting = &PhaseResting{}
 	case PhaseKindClosed:
-		var v PhaseClosed
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		p.Closed = &v
+		return UnmarshalTagged(data, &p.Closed)
 	default:
-		return fmt.Errorf("PhaseView: invalid _tag %q", tag.Tag)
+		return fmt.Errorf("PhaseView: invalid _tag %q", t)
 	}
 	return nil
 }
@@ -386,12 +328,7 @@ const (
 )
 
 func ParseSessionController(s string) (SessionController, bool) {
-	switch SessionController(s) {
-	case SessionControllerUser, SessionControllerIssueBoard, SessionControllerChannel, SessionControllerDaemon:
-		return SessionController(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, SessionControllerUser, SessionControllerIssueBoard, SessionControllerChannel, SessionControllerDaemon)
 }
 
 func (c *SessionController) UnmarshalJSON(data []byte) error {
@@ -410,12 +347,7 @@ const (
 )
 
 func ParseSessionMode(s string) (SessionMode, bool) {
-	switch SessionMode(s) {
-	case SessionModeInteractive, SessionModeExecute, SessionModeDraft, SessionModeReview, SessionModeCollaborate, SessionModeDaemon:
-		return SessionMode(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, SessionModeInteractive, SessionModeExecute, SessionModeDraft, SessionModeReview, SessionModeCollaborate, SessionModeDaemon)
 }
 
 func (m *SessionMode) UnmarshalJSON(data []byte) error {
@@ -455,32 +387,25 @@ func SessionSubjectOrchestrator(agentId string) SessionSubject {
 func (s SessionSubject) MarshalJSON() ([]byte, error) {
 	switch s.Kind {
 	case SessionSubjectKindIssue, SessionSubjectKindChannel, SessionSubjectKindProject:
-		return json.Marshal(struct {
-			Kind SessionSubjectKind `json:"kind"`
-			Id   string             `json:"id"`
-		}{s.Kind, s.Id})
+		return MarshalTaggedValue("kind", s.Kind, struct {
+			Id string `json:"id"`
+		}{s.Id})
 	case SessionSubjectKindWorkspace:
-		return json.Marshal(struct {
-			Kind SessionSubjectKind `json:"kind"`
-			Repo string             `json:"repo"`
-		}{s.Kind, s.Repo})
+		return MarshalTaggedValue("kind", s.Kind, struct {
+			Repo string `json:"repo"`
+		}{s.Repo})
 	case SessionSubjectKindOrchestrator:
-		return json.Marshal(struct {
-			Kind    SessionSubjectKind `json:"kind"`
-			AgentId string             `json:"agentId"`
-		}{s.Kind, s.AgentId})
+		return MarshalTaggedValue("kind", s.Kind, struct {
+			AgentId string `json:"agentId"`
+		}{s.AgentId})
 	default:
 		return nil, fmt.Errorf("SessionSubject: invalid kind %q", s.Kind)
 	}
 }
 
 func (s *SessionSubject) UnmarshalJSON(data []byte) error {
-	var raw struct {
-		Kind    SessionSubjectKind `json:"kind"`
-		Id      string             `json:"id"`
-		Repo    string             `json:"repo"`
-		AgentId string             `json:"agentId"`
-	}
+	type alias SessionSubject
+	var raw alias
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
@@ -521,41 +446,30 @@ func ExecutionPolicySandboxDir() ExecutionPolicy {
 func (p ExecutionPolicy) MarshalJSON() ([]byte, error) {
 	switch p.Kind {
 	case ExecutionPolicyKindDirectCwd:
-		return json.Marshal(struct {
-			Kind           ExecutionPolicyKind   `json:"kind"`
+		return MarshalTaggedValue("kind", p.Kind, struct {
 			Repo           *string               `json:"repo,omitempty"`
 			PermissionMode SessionPermissionMode `json:"permissionMode"`
-		}{p.Kind, p.Repo, p.PermissionMode})
+		}{p.Repo, p.PermissionMode})
 	case ExecutionPolicyKindSandboxDir:
-		return json.Marshal(struct {
-			Kind ExecutionPolicyKind `json:"kind"`
-		}{p.Kind})
+		return MarshalTagOnly("kind", p.Kind)
 	default:
 		return nil, fmt.Errorf("ExecutionPolicy: invalid kind %q", p.Kind)
 	}
 }
 
 func (p *ExecutionPolicy) UnmarshalJSON(data []byte) error {
-	var tag struct {
-		Kind ExecutionPolicyKind `json:"kind"`
-	}
-	if err := json.Unmarshal(data, &tag); err != nil {
+	type alias ExecutionPolicy
+	var raw alias
+	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
-	switch tag.Kind {
+	switch raw.Kind {
 	case ExecutionPolicyKindDirectCwd:
-		var v struct {
-			Repo           *string               `json:"repo,omitempty"`
-			PermissionMode SessionPermissionMode `json:"permissionMode"`
-		}
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		*p = ExecutionPolicy{Kind: tag.Kind, Repo: v.Repo, PermissionMode: v.PermissionMode}
+		*p = ExecutionPolicy(raw)
 	case ExecutionPolicyKindSandboxDir:
-		*p = ExecutionPolicy{Kind: tag.Kind}
+		*p = ExecutionPolicy{Kind: raw.Kind}
 	default:
-		return fmt.Errorf("ExecutionPolicy: invalid kind %q", tag.Kind)
+		return fmt.Errorf("ExecutionPolicy: invalid kind %q", raw.Kind)
 	}
 	return nil
 }

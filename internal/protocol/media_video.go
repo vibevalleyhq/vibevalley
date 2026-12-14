@@ -320,62 +320,40 @@ func NewMediaSpeechEventFailed() MediaSpeechEvent {
 func (e MediaSpeechEvent) MarshalJSON() ([]byte, error) {
 	switch e.Type {
 	case MediaSpeechEventTypeFormat:
-		return json.Marshal(struct {
-			Type       MediaSpeechEventType `json:"type"`
-			SampleRate int64                `json:"sampleRate"`
-			Channels   int64                `json:"channels"`
-			BitDepth   int64                `json:"bitDepth"`
-		}{e.Type, e.SampleRate, e.Channels, e.BitDepth})
+		return MarshalTaggedValue("type", e.Type, struct {
+			SampleRate int64 `json:"sampleRate"`
+			Channels   int64 `json:"channels"`
+			BitDepth   int64 `json:"bitDepth"`
+		}{e.SampleRate, e.Channels, e.BitDepth})
 	case MediaSpeechEventTypeAudio:
-		return json.Marshal(struct {
-			Type     MediaSpeechEventType `json:"type"`
-			Sequence int64                `json:"sequence"`
-			Audio    string               `json:"audio"`
-		}{e.Type, e.Sequence, e.Audio})
+		return MarshalTaggedValue("type", e.Type, struct {
+			Sequence int64  `json:"sequence"`
+			Audio    string `json:"audio"`
+		}{e.Sequence, e.Audio})
 	case MediaSpeechEventTypeDone, MediaSpeechEventTypeFailed:
-		return json.Marshal(struct {
-			Type MediaSpeechEventType `json:"type"`
-		}{e.Type})
+		return MarshalTagOnly("type", e.Type)
 	default:
 		return nil, fmt.Errorf("MediaSpeechEvent: unknown type %q", e.Type)
 	}
 }
 
 func (e *MediaSpeechEvent) UnmarshalJSON(data []byte) error {
-	var tag struct {
-		Type MediaSpeechEventType `json:"type"`
-	}
-	if err := json.Unmarshal(data, &tag); err != nil {
+	type alias MediaSpeechEvent
+	var raw alias
+	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
-	switch tag.Type {
+	switch raw.Type {
 	case MediaSpeechEventTypeFormat:
-		var v struct {
-			SampleRate int64 `json:"sampleRate"`
-			Channels   int64 `json:"channels"`
-			BitDepth   int64 `json:"bitDepth"`
-		}
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		*e = MediaSpeechEvent{Type: tag.Type, SampleRate: v.SampleRate, Channels: v.Channels, BitDepth: v.BitDepth}
-		return nil
+		*e = MediaSpeechEvent{Type: raw.Type, SampleRate: raw.SampleRate, Channels: raw.Channels, BitDepth: raw.BitDepth}
 	case MediaSpeechEventTypeAudio:
-		var v struct {
-			Sequence int64  `json:"sequence"`
-			Audio    string `json:"audio"`
-		}
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		*e = MediaSpeechEvent{Type: tag.Type, Sequence: v.Sequence, Audio: v.Audio}
-		return nil
+		*e = MediaSpeechEvent{Type: raw.Type, Sequence: raw.Sequence, Audio: raw.Audio}
 	case MediaSpeechEventTypeDone, MediaSpeechEventTypeFailed:
-		*e = MediaSpeechEvent{Type: tag.Type}
-		return nil
+		*e = MediaSpeechEvent{Type: raw.Type}
 	default:
-		return fmt.Errorf("MediaSpeechEvent: unknown type %q", tag.Type)
+		return fmt.Errorf("MediaSpeechEvent: unknown type %q", raw.Type)
 	}
+	return nil
 }
 
 type MediaSpeechRequest struct {

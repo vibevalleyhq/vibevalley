@@ -15,12 +15,7 @@ const (
 )
 
 func ParseIssueRelationKind(s string) (IssueRelationKind, bool) {
-	switch IssueRelationKind(s) {
-	case IssueRelationKindDuplicate, IssueRelationKindRelated:
-		return IssueRelationKind(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, IssueRelationKindDuplicate, IssueRelationKindRelated)
 }
 
 func (k *IssueRelationKind) UnmarshalJSON(data []byte) error {
@@ -40,12 +35,7 @@ const (
 )
 
 func ParseActorRefKind(s string) (ActorRefKind, bool) {
-	switch ActorRefKind(s) {
-	case ActorRefKindUser, ActorRefKindAgent:
-		return ActorRefKind(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, ActorRefKindUser, ActorRefKindAgent)
 }
 
 func (k *ActorRefKind) UnmarshalJSON(data []byte) error {
@@ -124,67 +114,36 @@ type DeliveryReceipt struct {
 func (r DeliveryReceipt) MarshalJSON() ([]byte, error) {
 	switch r.Kind {
 	case DeliveryReceiptKindPullRequest:
-		return json.Marshal(struct {
-			Kind DeliveryReceiptKind `json:"kind"`
-			*DeliveryReceiptPullRequest
-		}{r.Kind, r.PullRequest})
+		return MarshalTaggedOpt("kind", r.Kind, r.PullRequest)
 	case DeliveryReceiptKindCommit:
-		return json.Marshal(struct {
-			Kind DeliveryReceiptKind `json:"kind"`
-			*DeliveryReceiptCommit
-		}{r.Kind, r.Commit})
+		return MarshalTaggedOpt("kind", r.Kind, r.Commit)
 	case DeliveryReceiptKindNote:
-		return json.Marshal(struct {
-			Kind DeliveryReceiptKind `json:"kind"`
-			*DeliveryReceiptNote
-		}{r.Kind, r.Note})
+		return MarshalTaggedOpt("kind", r.Kind, r.Note)
 	case DeliveryReceiptKindAnswer:
-		return json.Marshal(struct {
-			Kind DeliveryReceiptKind `json:"kind"`
-			*DeliveryReceiptAnswer
-		}{r.Kind, r.Answer})
+		return MarshalTaggedOpt("kind", r.Kind, r.Answer)
 	default:
 		return nil, fmt.Errorf("DeliveryReceipt: unknown kind %q", r.Kind)
 	}
 }
 
 func (r *DeliveryReceipt) UnmarshalJSON(data []byte) error {
-	var tag struct {
-		Kind DeliveryReceiptKind `json:"kind"`
-	}
-	if err := json.Unmarshal(data, &tag); err != nil {
+	t, err := UnmarshalKindTag[DeliveryReceiptKind](data)
+	if err != nil {
 		return err
 	}
-	*r = DeliveryReceipt{Kind: tag.Kind}
-	switch tag.Kind {
+	*r = DeliveryReceipt{Kind: t}
+	switch t {
 	case DeliveryReceiptKindPullRequest:
-		var v DeliveryReceiptPullRequest
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		r.PullRequest = &v
+		return UnmarshalTagged(data, &r.PullRequest)
 	case DeliveryReceiptKindCommit:
-		var v DeliveryReceiptCommit
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		r.Commit = &v
+		return UnmarshalTagged(data, &r.Commit)
 	case DeliveryReceiptKindNote:
-		var v DeliveryReceiptNote
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		r.Note = &v
+		return UnmarshalTagged(data, &r.Note)
 	case DeliveryReceiptKindAnswer:
-		var v DeliveryReceiptAnswer
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		r.Answer = &v
+		return UnmarshalTagged(data, &r.Answer)
 	default:
-		return fmt.Errorf("DeliveryReceipt: unknown kind %q", tag.Kind)
+		return fmt.Errorf("DeliveryReceipt: unknown kind %q", t)
 	}
-	return nil
 }
 
 type IssueCanceled string
@@ -195,12 +154,7 @@ const (
 )
 
 func ParseIssueCanceled(s string) (IssueCanceled, bool) {
-	switch IssueCanceled(s) {
-	case IssueCanceledDismissed, IssueCanceledLost:
-		return IssueCanceled(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, IssueCanceledDismissed, IssueCanceledLost)
 }
 
 func (c *IssueCanceled) UnmarshalJSON(data []byte) error {
@@ -273,13 +227,7 @@ const (
 )
 
 func ParseIssueMove(s string) (IssueMove, bool) {
-	switch IssueMove(s) {
-	case IssueMoveStart, IssueMoveUnqueue, IssueMoveRound, IssueMoveReopen,
-		IssueMoveRevive, IssueMoveTrack, IssueMoveComplete, IssueMoveCancel, IssueMoveDrop:
-		return IssueMove(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, IssueMoveStart, IssueMoveUnqueue, IssueMoveRound, IssueMoveReopen, IssueMoveRevive, IssueMoveTrack, IssueMoveComplete, IssueMoveCancel, IssueMoveDrop)
 }
 
 func (m *IssueMove) UnmarshalJSON(data []byte) error {
@@ -332,12 +280,7 @@ const (
 )
 
 func ParsePullRequestState(s string) (PullRequestState, bool) {
-	switch PullRequestState(s) {
-	case PullRequestStateOpen, PullRequestStateMerged, PullRequestStateClosed:
-		return PullRequestState(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, PullRequestStateOpen, PullRequestStateMerged, PullRequestStateClosed)
 }
 
 func (s *PullRequestState) UnmarshalJSON(data []byte) error {
@@ -358,12 +301,7 @@ const (
 )
 
 func ParseGitHubRefKind(s string) (GitHubRefKind, bool) {
-	switch GitHubRefKind(s) {
-	case GitHubRefKindPullRequest, GitHubRefKindIssue:
-		return GitHubRefKind(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, GitHubRefKindPullRequest, GitHubRefKindIssue)
 }
 
 func (k *GitHubRefKind) UnmarshalJSON(data []byte) error {
@@ -381,12 +319,7 @@ const (
 )
 
 func ParseGitHubRefState(s string) (GitHubRefState, bool) {
-	switch GitHubRefState(s) {
-	case GitHubRefStateDraft, GitHubRefStateOpen, GitHubRefStateMerged, GitHubRefStateCompleted, GitHubRefStateClosed:
-		return GitHubRefState(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, GitHubRefStateDraft, GitHubRefStateOpen, GitHubRefStateMerged, GitHubRefStateCompleted, GitHubRefStateClosed)
 }
 
 func (s *GitHubRefState) UnmarshalJSON(data []byte) error {
@@ -401,12 +334,7 @@ const (
 )
 
 func ParseGitHubRefOrigin(s string) (GitHubRefOrigin, bool) {
-	switch GitHubRefOrigin(s) {
-	case GitHubRefOriginDelivery, GitHubRefOriginMention:
-		return GitHubRefOrigin(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, GitHubRefOriginDelivery, GitHubRefOriginMention)
 }
 
 func (o *GitHubRefOrigin) UnmarshalJSON(data []byte) error {
@@ -505,12 +433,7 @@ const (
 )
 
 func ParseAcceptancePreset(s string) (AcceptancePreset, bool) {
-	switch AcceptancePreset(s) {
-	case AcceptancePresetGeneral, AcceptancePresetUiReview:
-		return AcceptancePreset(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, AcceptancePresetGeneral, AcceptancePresetUiReview)
 }
 
 func (p *AcceptancePreset) UnmarshalJSON(data []byte) error {
@@ -525,12 +448,7 @@ const (
 )
 
 func ParseEvidenceSide(s string) (EvidenceSide, bool) {
-	switch EvidenceSide(s) {
-	case EvidenceSideBefore, EvidenceSideAfter:
-		return EvidenceSide(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, EvidenceSideBefore, EvidenceSideAfter)
 }
 
 func (e *EvidenceSide) UnmarshalJSON(data []byte) error {
@@ -592,12 +510,7 @@ const (
 )
 
 func ParseStuckReason(s string) (StuckReason, bool) {
-	switch StuckReason(s) {
-	case StuckReasonFailed, StuckReasonConflict, StuckReasonInterrupted, StuckReasonQuiet:
-		return StuckReason(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, StuckReasonFailed, StuckReasonConflict, StuckReasonInterrupted, StuckReasonQuiet)
 }
 
 func (r *StuckReason) UnmarshalJSON(data []byte) error {
@@ -622,13 +535,7 @@ const (
 )
 
 func ParseIssueAct(s string) (IssueAct, bool) {
-	switch IssueAct(s) {
-	case IssueActStart, IssueActAnswer, IssueActReject, IssueActComplete, IssueActAcknowledge,
-		IssueActResolve, IssueActResume, IssueActCure, IssueActTell, IssueActStop, IssueActClose, IssueActReopen:
-		return IssueAct(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, IssueActStart, IssueActAnswer, IssueActReject, IssueActComplete, IssueActAcknowledge, IssueActResolve, IssueActResume, IssueActCure, IssueActTell, IssueActStop, IssueActClose, IssueActReopen)
 }
 
 func (a *IssueAct) UnmarshalJSON(data []byte) error {
@@ -644,12 +551,7 @@ const (
 )
 
 func ParseActWords(s string) (ActWords, bool) {
-	switch ActWords(s) {
-	case ActWordsNone, ActWordsOptional, ActWordsRequired:
-		return ActWords(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, ActWordsNone, ActWordsOptional, ActWordsRequired)
 }
 
 func (w *ActWords) UnmarshalJSON(data []byte) error {

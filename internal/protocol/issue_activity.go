@@ -33,34 +33,23 @@ func IssueActionStop(act IssueAct) IssueAction {
 }
 
 func (a IssueAction) MarshalJSON() ([]byte, error) {
+	type alias IssueAction
 	switch a.Does {
 	case IssueActionDoesMove:
 		if a.Status == nil || a.Words == nil {
 			return nil, fmt.Errorf("IssueAction(move): missing status or words")
 		}
-		return json.Marshal(struct {
-			Does   IssueActionDoes `json:"does"`
-			Act    IssueAct        `json:"act"`
-			Status IssueStatus     `json:"status"`
-			Words  ActWords        `json:"words"`
-		}{a.Does, a.Act, *a.Status, *a.Words})
+		return json.Marshal(alias(a))
 	case IssueActionDoesSay, IssueActionDoesStop:
-		return json.Marshal(struct {
-			Does IssueActionDoes `json:"does"`
-			Act  IssueAct        `json:"act"`
-		}{a.Does, a.Act})
+		return json.Marshal(alias{Does: a.Does, Act: a.Act})
 	default:
 		return nil, fmt.Errorf("IssueAction: invalid does %q", a.Does)
 	}
 }
 
 func (a *IssueAction) UnmarshalJSON(data []byte) error {
-	var raw struct {
-		Does   IssueActionDoes `json:"does"`
-		Act    IssueAct        `json:"act"`
-		Status *IssueStatus    `json:"status,omitempty"`
-		Words  *ActWords       `json:"words,omitempty"`
-	}
+	type alias IssueAction
+	var raw alias
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
@@ -69,14 +58,13 @@ func (a *IssueAction) UnmarshalJSON(data []byte) error {
 		if raw.Status == nil || raw.Words == nil {
 			return fmt.Errorf("IssueAction(move): missing status or words")
 		}
-		*a = IssueAction{Does: raw.Does, Act: raw.Act, Status: raw.Status, Words: raw.Words}
-		return nil
+		*a = IssueAction(raw)
 	case IssueActionDoesSay, IssueActionDoesStop:
 		*a = IssueAction{Does: raw.Does, Act: raw.Act}
-		return nil
 	default:
 		return fmt.Errorf("IssueAction: invalid does %q", raw.Does)
 	}
+	return nil
 }
 
 type IssueStage struct {
@@ -131,17 +119,7 @@ const (
 )
 
 func ParseMilestoneKind(s string) (MilestoneKind, bool) {
-	switch MilestoneKind(s) {
-	case MilestoneKindOpened, MilestoneKindRefined, MilestoneKindStarted, MilestoneKindReported,
-		MilestoneKindAsked, MilestoneKindFailed, MilestoneKindStopped, MilestoneKindRejected,
-		MilestoneKindAccepted, MilestoneKindClosed, MilestoneKindStatusChanged, MilestoneKindDatesChanged,
-		MilestoneKindAssigneeChanged, MilestoneKindOwnerChanged, MilestoneKindPriorityChanged,
-		MilestoneKindTagsChanged, MilestoneKindParentChanged, MilestoneKindDependenciesChanged,
-		MilestoneKindRelationsChanged, MilestoneKindTitleChanged, MilestoneKindRepoChanged, MilestoneKindMentionDispatched:
-		return MilestoneKind(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, MilestoneKindOpened, MilestoneKindRefined, MilestoneKindStarted, MilestoneKindReported, MilestoneKindAsked, MilestoneKindFailed, MilestoneKindStopped, MilestoneKindRejected, MilestoneKindAccepted, MilestoneKindClosed, MilestoneKindStatusChanged, MilestoneKindDatesChanged, MilestoneKindAssigneeChanged, MilestoneKindOwnerChanged, MilestoneKindPriorityChanged, MilestoneKindTagsChanged, MilestoneKindParentChanged, MilestoneKindDependenciesChanged, MilestoneKindRelationsChanged, MilestoneKindTitleChanged, MilestoneKindRepoChanged, MilestoneKindMentionDispatched)
 }
 
 func (k *MilestoneKind) UnmarshalJSON(data []byte) error {
@@ -255,178 +233,84 @@ func (p IssueActivityPayload) MilestoneKind() MilestoneKind {
 func (p IssueActivityPayload) MarshalJSON() ([]byte, error) {
 	switch p.Kind {
 	case IssueActivityPayloadKindStatusChanged:
-		return json.Marshal(struct {
-			Kind IssueActivityPayloadKind `json:"kind"`
-			*IssueActivityStatusChanged
-		}{p.Kind, p.StatusChanged})
+		return MarshalTaggedOpt("kind", p.Kind, p.StatusChanged)
 	case IssueActivityPayloadKindStartAtChanged:
-		return json.Marshal(struct {
-			Kind IssueActivityPayloadKind `json:"kind"`
-			*IssueActivityTimestampChanged
-		}{p.Kind, p.StartAtChanged})
+		return MarshalTaggedOpt("kind", p.Kind, p.StartAtChanged)
 	case IssueActivityPayloadKindDueAtChanged:
-		return json.Marshal(struct {
-			Kind IssueActivityPayloadKind `json:"kind"`
-			*IssueActivityTimestampChanged
-		}{p.Kind, p.DueAtChanged})
+		return MarshalTaggedOpt("kind", p.Kind, p.DueAtChanged)
 	case IssueActivityPayloadKindAssigneeChanged:
-		return json.Marshal(struct {
-			Kind IssueActivityPayloadKind `json:"kind"`
-			*IssueActivityOptStringChanged
-		}{p.Kind, p.AssigneeChanged})
+		return MarshalTaggedOpt("kind", p.Kind, p.AssigneeChanged)
 	case IssueActivityPayloadKindOwnerChanged:
-		return json.Marshal(struct {
-			Kind IssueActivityPayloadKind `json:"kind"`
-			*IssueActivityOwnerChanged
-		}{p.Kind, p.OwnerChanged})
+		return MarshalTaggedOpt("kind", p.Kind, p.OwnerChanged)
 	case IssueActivityPayloadKindPriorityChanged:
-		return json.Marshal(struct {
-			Kind IssueActivityPayloadKind `json:"kind"`
-			*IssueActivityPriorityChanged
-		}{p.Kind, p.PriorityChanged})
+		return MarshalTaggedOpt("kind", p.Kind, p.PriorityChanged)
 	case IssueActivityPayloadKindTagsChanged:
 		if p.TagsChanged == nil {
 			return nil, fmt.Errorf("IssueActivityPayload(tags_changed): nil")
 		}
-		return json.Marshal(struct {
-			Kind    IssueActivityPayloadKind `json:"kind"`
-			Added   []string                 `json:"added"`
-			Removed []string                 `json:"removed"`
-		}{p.Kind, NonNilSlice(p.TagsChanged.Added), NonNilSlice(p.TagsChanged.Removed)})
+		cp := IssueActivityStringListChanged{Added: NonNilSlice(p.TagsChanged.Added), Removed: NonNilSlice(p.TagsChanged.Removed)}
+		return MarshalTaggedValue("kind", p.Kind, cp)
 	case IssueActivityPayloadKindParentChanged:
-		return json.Marshal(struct {
-			Kind IssueActivityPayloadKind `json:"kind"`
-			*IssueActivityOptStringChanged
-		}{p.Kind, p.ParentChanged})
+		return MarshalTaggedOpt("kind", p.Kind, p.ParentChanged)
 	case IssueActivityPayloadKindDependenciesChanged:
 		if p.DependenciesChanged == nil {
 			return nil, fmt.Errorf("IssueActivityPayload(dependencies_changed): nil")
 		}
-		return json.Marshal(struct {
-			Kind    IssueActivityPayloadKind `json:"kind"`
-			Added   []string                 `json:"added"`
-			Removed []string                 `json:"removed"`
-		}{p.Kind, NonNilSlice(p.DependenciesChanged.Added), NonNilSlice(p.DependenciesChanged.Removed)})
+		cp := IssueActivityStringListChanged{Added: NonNilSlice(p.DependenciesChanged.Added), Removed: NonNilSlice(p.DependenciesChanged.Removed)}
+		return MarshalTaggedValue("kind", p.Kind, cp)
 	case IssueActivityPayloadKindRelationsChanged:
 		if p.RelationsChanged == nil {
 			return nil, fmt.Errorf("IssueActivityPayload(relations_changed): nil")
 		}
-		return json.Marshal(struct {
-			Kind    IssueActivityPayloadKind `json:"kind"`
-			Added   []IssueRelation          `json:"added"`
-			Removed []IssueRelation          `json:"removed"`
-		}{p.Kind, NonNilSlice(p.RelationsChanged.Added), NonNilSlice(p.RelationsChanged.Removed)})
+		cp := IssueActivityRelationsChanged{Added: NonNilSlice(p.RelationsChanged.Added), Removed: NonNilSlice(p.RelationsChanged.Removed)}
+		return MarshalTaggedValue("kind", p.Kind, cp)
 	case IssueActivityPayloadKindTitleChanged:
-		return json.Marshal(struct {
-			Kind IssueActivityPayloadKind `json:"kind"`
-			*IssueActivityTitleChanged
-		}{p.Kind, p.TitleChanged})
+		return MarshalTaggedOpt("kind", p.Kind, p.TitleChanged)
 	case IssueActivityPayloadKindRepoChanged:
-		return json.Marshal(struct {
-			Kind IssueActivityPayloadKind `json:"kind"`
-			*IssueActivityOptStringChanged
-		}{p.Kind, p.RepoChanged})
+		return MarshalTaggedOpt("kind", p.Kind, p.RepoChanged)
 	case IssueActivityPayloadKindMentionDispatched:
-		return json.Marshal(struct {
-			Kind IssueActivityPayloadKind `json:"kind"`
-			*IssueActivityMentionDispatched
-		}{p.Kind, p.MentionDispatched})
+		return MarshalTaggedOpt("kind", p.Kind, p.MentionDispatched)
 	default:
 		return nil, fmt.Errorf("IssueActivityPayload: unknown kind %q", p.Kind)
 	}
 }
 
 func (p *IssueActivityPayload) UnmarshalJSON(data []byte) error {
-	var tag struct {
-		Kind IssueActivityPayloadKind `json:"kind"`
-	}
-	if err := json.Unmarshal(data, &tag); err != nil {
+	t, err := UnmarshalKindTag[IssueActivityPayloadKind](data)
+	if err != nil {
 		return err
 	}
-	*p = IssueActivityPayload{Kind: tag.Kind}
-	switch tag.Kind {
+	*p = IssueActivityPayload{Kind: t}
+	switch t {
 	case IssueActivityPayloadKindStatusChanged:
-		var v IssueActivityStatusChanged
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		p.StatusChanged = &v
+		return UnmarshalTagged(data, &p.StatusChanged)
 	case IssueActivityPayloadKindStartAtChanged:
-		var v IssueActivityTimestampChanged
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		p.StartAtChanged = &v
+		return UnmarshalTagged(data, &p.StartAtChanged)
 	case IssueActivityPayloadKindDueAtChanged:
-		var v IssueActivityTimestampChanged
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		p.DueAtChanged = &v
+		return UnmarshalTagged(data, &p.DueAtChanged)
 	case IssueActivityPayloadKindAssigneeChanged:
-		var v IssueActivityOptStringChanged
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		p.AssigneeChanged = &v
+		return UnmarshalTagged(data, &p.AssigneeChanged)
 	case IssueActivityPayloadKindOwnerChanged:
-		var v IssueActivityOwnerChanged
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		p.OwnerChanged = &v
+		return UnmarshalTagged(data, &p.OwnerChanged)
 	case IssueActivityPayloadKindPriorityChanged:
-		var v IssueActivityPriorityChanged
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		p.PriorityChanged = &v
+		return UnmarshalTagged(data, &p.PriorityChanged)
 	case IssueActivityPayloadKindTagsChanged:
-		var v IssueActivityStringListChanged
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		p.TagsChanged = &v
+		return UnmarshalTagged(data, &p.TagsChanged)
 	case IssueActivityPayloadKindParentChanged:
-		var v IssueActivityOptStringChanged
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		p.ParentChanged = &v
+		return UnmarshalTagged(data, &p.ParentChanged)
 	case IssueActivityPayloadKindDependenciesChanged:
-		var v IssueActivityStringListChanged
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		p.DependenciesChanged = &v
+		return UnmarshalTagged(data, &p.DependenciesChanged)
 	case IssueActivityPayloadKindRelationsChanged:
-		var v IssueActivityRelationsChanged
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		p.RelationsChanged = &v
+		return UnmarshalTagged(data, &p.RelationsChanged)
 	case IssueActivityPayloadKindTitleChanged:
-		var v IssueActivityTitleChanged
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		p.TitleChanged = &v
+		return UnmarshalTagged(data, &p.TitleChanged)
 	case IssueActivityPayloadKindRepoChanged:
-		var v IssueActivityOptStringChanged
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		p.RepoChanged = &v
+		return UnmarshalTagged(data, &p.RepoChanged)
 	case IssueActivityPayloadKindMentionDispatched:
-		var v IssueActivityMentionDispatched
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		p.MentionDispatched = &v
+		return UnmarshalTagged(data, &p.MentionDispatched)
 	default:
-		return fmt.Errorf("IssueActivityPayload: unknown kind %q", tag.Kind)
+		return fmt.Errorf("IssueActivityPayload: unknown kind %q", t)
 	}
-	return nil
 }
 
 type IssueActivityRecord struct {
@@ -489,12 +373,7 @@ const (
 )
 
 func ParseExecutionKind(s string) (ExecutionKind, bool) {
-	switch ExecutionKind(s) {
-	case ExecutionKindWorker, ExecutionKindOrchestrator:
-		return ExecutionKind(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, ExecutionKindWorker, ExecutionKindOrchestrator)
 }
 
 func (k *ExecutionKind) UnmarshalJSON(data []byte) error {
@@ -531,12 +410,7 @@ const (
 )
 
 func ParseMandateStrength(s string) (MandateStrength, bool) {
-	switch MandateStrength(s) {
-	case MandateStrengthExplicit, MandateStrengthInferred:
-		return MandateStrength(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, MandateStrengthExplicit, MandateStrengthInferred)
 }
 
 func (m *MandateStrength) UnmarshalJSON(data []byte) error {
@@ -551,12 +425,7 @@ const (
 )
 
 func ParseHumanPauseSource(s string) (HumanPauseSource, bool) {
-	switch HumanPauseSource(s) {
-	case HumanPauseSourceUserStop, HumanPauseSourceUserChat:
-		return HumanPauseSource(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, HumanPauseSourceUserStop, HumanPauseSourceUserChat)
 }
 
 func (s *HumanPauseSource) UnmarshalJSON(data []byte) error {
@@ -570,12 +439,7 @@ const (
 )
 
 func ParseResumeCondition(s string) (ResumeCondition, bool) {
-	switch ResumeCondition(s) {
-	case ResumeConditionExplicitUserResume:
-		return ResumeCondition(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, ResumeConditionExplicitUserResume)
 }
 
 func (c *ResumeCondition) UnmarshalJSON(data []byte) error {
@@ -627,12 +491,7 @@ const (
 )
 
 func ParseIssueReportMemoryScope(s string) (IssueReportMemoryScope, bool) {
-	switch IssueReportMemoryScope(s) {
-	case IssueReportMemoryScopeRepo, IssueReportMemoryScopeAll:
-		return IssueReportMemoryScope(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, IssueReportMemoryScopeRepo, IssueReportMemoryScopeAll)
 }
 
 func (s *IssueReportMemoryScope) UnmarshalJSON(data []byte) error {
@@ -696,12 +555,7 @@ const (
 )
 
 func ParseProjectCheckStatus(s string) (ProjectCheckStatus, bool) {
-	switch ProjectCheckStatus(s) {
-	case ProjectCheckStatusPassed, ProjectCheckStatusFailed, ProjectCheckStatusNotConfigured:
-		return ProjectCheckStatus(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, ProjectCheckStatusPassed, ProjectCheckStatusFailed, ProjectCheckStatusNotConfigured)
 }
 
 func (s *ProjectCheckStatus) UnmarshalJSON(data []byte) error {

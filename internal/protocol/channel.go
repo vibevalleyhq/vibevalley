@@ -249,58 +249,42 @@ func (e ChannelEvent) MarshalJSON() ([]byte, error) {
 		if e.Message == nil {
 			return nil, fmt.Errorf("ChannelEvent(Message): nil message")
 		}
-		return json.Marshal(struct {
-			Tag     ChannelEventTag `json:"_tag"`
-			Message ChatMessage     `json:"message"`
-		}{e.Tag, *e.Message})
+		return MarshalTaggedValue("_tag", e.Tag, struct {
+			Message ChatMessage `json:"message"`
+		}{*e.Message})
 	case ChannelEventTagDelta:
-		return json.Marshal(struct {
-			Tag       ChannelEventTag `json:"_tag"`
-			MessageId string          `json:"messageId"`
-			Chunk     string          `json:"chunk"`
-		}{e.Tag, e.MessageId, e.Chunk})
+		return MarshalTaggedValue("_tag", e.Tag, struct {
+			MessageId string `json:"messageId"`
+			Chunk     string `json:"chunk"`
+		}{e.MessageId, e.Chunk})
 	case ChannelEventTagReset:
-		return json.Marshal(struct {
-			Tag ChannelEventTag `json:"_tag"`
-		}{e.Tag})
+		return MarshalTagOnly("_tag", e.Tag)
 	default:
 		return nil, fmt.Errorf("ChannelEvent: unknown _tag %q", e.Tag)
 	}
 }
 
 func (e *ChannelEvent) UnmarshalJSON(data []byte) error {
-	var tag struct {
-		Tag ChannelEventTag `json:"_tag"`
-	}
-	if err := json.Unmarshal(data, &tag); err != nil {
+	type alias ChannelEvent
+	var raw alias
+	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
-	switch tag.Tag {
+	switch raw.Tag {
 	case ChannelEventTagMessage:
-		var v struct {
-			Message ChatMessage `json:"message"`
+		msg := ChatMessage{}
+		if raw.Message != nil {
+			msg = *raw.Message
 		}
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		*e = ChannelEvent{Tag: tag.Tag, Message: &v.Message}
-		return nil
+		*e = ChannelEvent{Tag: raw.Tag, Message: &msg}
 	case ChannelEventTagDelta:
-		var v struct {
-			MessageId string `json:"messageId"`
-			Chunk     string `json:"chunk"`
-		}
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		*e = ChannelEvent{Tag: tag.Tag, MessageId: v.MessageId, Chunk: v.Chunk}
-		return nil
+		*e = ChannelEvent{Tag: raw.Tag, MessageId: raw.MessageId, Chunk: raw.Chunk}
 	case ChannelEventTagReset:
-		*e = ChannelEvent{Tag: tag.Tag}
-		return nil
+		*e = ChannelEvent{Tag: raw.Tag}
 	default:
-		return fmt.Errorf("ChannelEvent: unknown _tag %q", tag.Tag)
+		return fmt.Errorf("ChannelEvent: unknown _tag %q", raw.Tag)
 	}
+	return nil
 }
 
 // ChannelCommand is a structured slash-command invocation sent with a channel message.

@@ -163,67 +163,28 @@ func NewMCPServerHTTP(h MCPServerHTTP) MCPServer {
 func (m MCPServer) MarshalJSON() ([]byte, error) {
 	switch m.Type {
 	case MCPServerTypeStdio:
-		if m.Stdio == nil {
-			return nil, fmt.Errorf("MCPServer(stdio): nil payload")
-		}
-		return json.Marshal(struct {
-			Type    MCPServerType     `json:"type"`
-			Name    string            `json:"name"`
-			Command string            `json:"command"`
-			Args    []string          `json:"args"`
-			Env     map[string]string `json:"env"`
-		}{
-			Type:    m.Type,
-			Name:    m.Stdio.Name,
-			Command: m.Stdio.Command,
-			Args:    NonNilSlice(m.Stdio.Args),
-			Env:     NonNilMap(m.Stdio.Env),
-		})
+		return MarshalTagged("MCPServer", "type", m.Type, m.Stdio)
 	case MCPServerTypeHttp:
-		if m.Http == nil {
-			return nil, fmt.Errorf("MCPServer(http): nil payload")
-		}
-		return json.Marshal(struct {
-			Type    MCPServerType     `json:"type"`
-			Name    string            `json:"name"`
-			Url     string            `json:"url"`
-			Headers map[string]string `json:"headers"`
-		}{
-			Type:    m.Type,
-			Name:    m.Http.Name,
-			Url:     m.Http.Url,
-			Headers: NonNilMap(m.Http.Headers),
-		})
+		return MarshalTagged("MCPServer", "type", m.Type, m.Http)
 	default:
 		return nil, fmt.Errorf("MCPServer: unknown type %q", m.Type)
 	}
 }
 
 func (m *MCPServer) UnmarshalJSON(data []byte) error {
-	var tag struct {
-		Type MCPServerType `json:"type"`
-	}
-	if err := json.Unmarshal(data, &tag); err != nil {
+	t, err := UnmarshalTypeTag[MCPServerType](data)
+	if err != nil {
 		return err
 	}
-	*m = MCPServer{Type: tag.Type}
-	switch tag.Type {
+	*m = MCPServer{Type: t}
+	switch t {
 	case MCPServerTypeStdio:
-		var v MCPServerStdio
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		m.Stdio = &v
+		return UnmarshalTagged(data, &m.Stdio)
 	case MCPServerTypeHttp:
-		var v MCPServerHTTP
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		m.Http = &v
+		return UnmarshalTagged(data, &m.Http)
 	default:
-		return fmt.Errorf("MCPServer: unknown type %q", tag.Type)
+		return fmt.Errorf("MCPServer: unknown type %q", t)
 	}
-	return nil
 }
 
 type Species string

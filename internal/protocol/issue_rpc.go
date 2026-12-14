@@ -280,92 +280,56 @@ type IssueWatch struct {
 	Missing *IssueWatchMissing `json:"-"`
 }
 
+func (h IssueWatchHistory) MarshalJSON() ([]byte, error) {
+	type alias IssueWatchHistory
+	h.Events = NonNilSlice(h.Events)
+	return json.Marshal(alias(h))
+}
+
+func (s IssueWatchState) MarshalJSON() ([]byte, error) {
+	type alias IssueWatchState
+	s.Sessions = NonNilSlice(s.Sessions)
+	s.SessionIds = NonNilSlice(s.SessionIds)
+	return json.Marshal(alias(s))
+}
+
 func (w IssueWatch) MarshalJSON() ([]byte, error) {
 	switch w.Kind {
 	case IssueWatchKindHistory:
-		if w.History == nil {
-			return nil, fmt.Errorf("IssueWatch(history): nil")
-		}
-		return json.Marshal(struct {
-			Kind    IssueWatchKind `json:"kind"`
-			Session SessionId      `json:"session"`
-			Events  []SessionEvent `json:"events"`
-		}{w.Kind, w.History.Session, NonNilSlice(w.History.Events)})
+		return MarshalTagged("IssueWatch", "kind", w.Kind, w.History)
 	case IssueWatchKindState:
-		if w.State == nil {
-			return nil, fmt.Errorf("IssueWatch(state): nil")
-		}
-		return json.Marshal(struct {
-			Kind            IssueWatchKind `json:"kind"`
-			Issue           Issue          `json:"issue"`
-			Sessions        []Session      `json:"sessions"`
-			SessionIds      []SessionId    `json:"sessionIds"`
-			Settled         bool           `json:"settled"`
-			OmittedSessions int64          `json:"omittedSessions"`
-		}{w.Kind, w.State.Issue, NonNilSlice(w.State.Sessions), NonNilSlice(w.State.SessionIds), w.State.Settled, w.State.OmittedSessions})
+		return MarshalTagged("IssueWatch", "kind", w.Kind, w.State)
 	case IssueWatchKindEvent:
-		return json.Marshal(struct {
-			Kind IssueWatchKind `json:"kind"`
-			*IssueWatchEvent
-		}{w.Kind, w.Event})
+		return MarshalTaggedOpt("kind", w.Kind, w.Event)
 	case IssueWatchKindGap:
-		return json.Marshal(struct {
-			Kind IssueWatchKind `json:"kind"`
-			*IssueWatchGap
-		}{w.Kind, w.Gap})
+		return MarshalTaggedOpt("kind", w.Kind, w.Gap)
 	case IssueWatchKindMissing:
-		return json.Marshal(struct {
-			Kind IssueWatchKind `json:"kind"`
-			*IssueWatchMissing
-		}{w.Kind, w.Missing})
+		return MarshalTaggedOpt("kind", w.Kind, w.Missing)
 	default:
 		return nil, fmt.Errorf("IssueWatch: unknown kind %q", w.Kind)
 	}
 }
 
 func (w *IssueWatch) UnmarshalJSON(data []byte) error {
-	var tag struct {
-		Kind IssueWatchKind `json:"kind"`
-	}
-	if err := json.Unmarshal(data, &tag); err != nil {
+	kind, err := UnmarshalKindTag[IssueWatchKind](data)
+	if err != nil {
 		return err
 	}
-	*w = IssueWatch{Kind: tag.Kind}
-	switch tag.Kind {
+	*w = IssueWatch{Kind: kind}
+	switch kind {
 	case IssueWatchKindHistory:
-		var v IssueWatchHistory
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		w.History = &v
+		return UnmarshalTagged(data, &w.History)
 	case IssueWatchKindState:
-		var v IssueWatchState
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		w.State = &v
+		return UnmarshalTagged(data, &w.State)
 	case IssueWatchKindEvent:
-		var v IssueWatchEvent
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		w.Event = &v
+		return UnmarshalTagged(data, &w.Event)
 	case IssueWatchKindGap:
-		var v IssueWatchGap
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		w.Gap = &v
+		return UnmarshalTagged(data, &w.Gap)
 	case IssueWatchKindMissing:
-		var v IssueWatchMissing
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		w.Missing = &v
+		return UnmarshalTagged(data, &w.Missing)
 	default:
-		return fmt.Errorf("IssueWatch: unknown kind %q", tag.Kind)
+		return fmt.Errorf("IssueWatch: unknown kind %q", kind)
 	}
-	return nil
 }
 
 type IssueConversationGetInput struct {
@@ -507,12 +471,7 @@ const (
 )
 
 func ParseIssueLane(s string) (IssueLane, bool) {
-	switch IssueLane(s) {
-	case IssueLaneBacklog, IssueLaneTodo, IssueLaneInProgress, IssueLaneInReview, IssueLaneDone, IssueLaneCanceled:
-		return IssueLane(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, IssueLaneBacklog, IssueLaneTodo, IssueLaneInProgress, IssueLaneInReview, IssueLaneDone, IssueLaneCanceled)
 }
 
 func (l *IssueLane) UnmarshalJSON(data []byte) error {
@@ -529,12 +488,7 @@ const (
 )
 
 func ParseIssueCardKind(s string) (IssueCardKind, bool) {
-	switch IssueCardKind(s) {
-	case IssueCardKindTodo, IssueCardKindIssue, IssueCardKindFamily, IssueCardKindOrchestrator:
-		return IssueCardKind(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, IssueCardKindTodo, IssueCardKindIssue, IssueCardKindFamily, IssueCardKindOrchestrator)
 }
 
 func (k *IssueCardKind) UnmarshalJSON(data []byte) error {
@@ -557,15 +511,7 @@ const (
 )
 
 func ParseIssuePromptKind(s string) (IssuePromptKind, bool) {
-	switch IssuePromptKind(s) {
-	case IssuePromptKindAsking, IssuePromptKindReviewAfterFailedCheck, IssuePromptKindReviewed,
-		IssuePromptKindHandedBack, IssuePromptKindStuckConflict, IssuePromptKindStuckFailed,
-		IssuePromptKindStuckInterrupted, IssuePromptKindStuckQuiet, IssuePromptKindStuckUnknown,
-		IssuePromptKindCanceledReopenable:
-		return IssuePromptKind(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, IssuePromptKindAsking, IssuePromptKindReviewAfterFailedCheck, IssuePromptKindReviewed, IssuePromptKindHandedBack, IssuePromptKindStuckConflict, IssuePromptKindStuckFailed, IssuePromptKindStuckInterrupted, IssuePromptKindStuckQuiet, IssuePromptKindStuckUnknown, IssuePromptKindCanceledReopenable)
 }
 
 func (p *IssuePromptKind) UnmarshalJSON(data []byte) error {

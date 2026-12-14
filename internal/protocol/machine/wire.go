@@ -31,17 +31,7 @@ var AllMachineInputKinds = []MachineInputKind{
 }
 
 func ParseMachineInputKind(s string) (MachineInputKind, bool) {
-	switch MachineInputKind(s) {
-	case MachineInputKindPrompt,
-		MachineInputKindSteer,
-		MachineInputKindQueue,
-		MachineInputKindAbort,
-		MachineInputKindSetConfig,
-		MachineInputKindDispose:
-		return MachineInputKind(s), true
-	default:
-		return "", false
-	}
+	return protocol.ParseWireEnum(s, AllMachineInputKinds)
 }
 
 func (k *MachineInputKind) UnmarshalJSON(data []byte) error {
@@ -190,86 +180,51 @@ func (p MachineRespondPayload) MarshalJSON() ([]byte, error) {
 	case MachineRespondPayloadKindPermissionAllowOnce,
 		MachineRespondPayloadKindPermissionAllowAlways,
 		MachineRespondPayloadKindInteractionCancel:
-		return json.Marshal(struct {
-			Kind MachineRespondPayloadKind `json:"kind"`
-		}{p.Kind})
+		return protocol.MarshalTagOnly("kind", p.Kind)
 	case MachineRespondPayloadKindPermissionDeny:
-		return json.Marshal(struct {
-			Kind    MachineRespondPayloadKind `json:"kind"`
-			Message *string                   `json:"message,omitempty"`
-		}{p.Kind, p.Message})
+		return protocol.MarshalTaggedValue("kind", p.Kind, struct {
+			Message *string `json:"message,omitempty"`
+		}{p.Message})
 	case MachineRespondPayloadKindInteractionSelect:
-		return json.Marshal(struct {
-			Kind     MachineRespondPayloadKind `json:"kind"`
-			OptionId string                    `json:"option_id"`
-		}{p.Kind, p.OptionId})
+		return protocol.MarshalTaggedValue("kind", p.Kind, struct {
+			OptionId string `json:"option_id"`
+		}{p.OptionId})
 	case MachineRespondPayloadKindInteractionSelectMany:
-		return json.Marshal(struct {
-			Kind      MachineRespondPayloadKind `json:"kind"`
-			OptionIds []string                  `json:"option_ids"`
-		}{p.Kind, protocol.NonNilSlice(p.OptionIds)})
+		return protocol.MarshalTaggedValue("kind", p.Kind, struct {
+			OptionIds []string `json:"option_ids"`
+		}{protocol.NonNilSlice(p.OptionIds)})
 	case MachineRespondPayloadKindInteractionCustom:
-		return json.Marshal(struct {
-			Kind MachineRespondPayloadKind `json:"kind"`
-			Text string                    `json:"text"`
-		}{p.Kind, p.Text})
+		return protocol.MarshalTaggedValue("kind", p.Kind, struct {
+			Text string `json:"text"`
+		}{p.Text})
 	default:
 		return nil, fmt.Errorf("MachineRespondPayload: unknown kind %q", p.Kind)
 	}
 }
 
 func (p *MachineRespondPayload) UnmarshalJSON(data []byte) error {
-	var tag struct {
-		Kind MachineRespondPayloadKind `json:"kind"`
-	}
-	if err := json.Unmarshal(data, &tag); err != nil {
+	type alias MachineRespondPayload
+	var raw alias
+	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
-	switch tag.Kind {
+	switch raw.Kind {
 	case MachineRespondPayloadKindPermissionAllowOnce,
 		MachineRespondPayloadKindPermissionAllowAlways,
 		MachineRespondPayloadKindInteractionCancel:
-		*p = MachineRespondPayload{Kind: tag.Kind}
-		return nil
+		*p = MachineRespondPayload{Kind: raw.Kind}
 	case MachineRespondPayloadKindPermissionDeny:
-		var v struct {
-			Message *string `json:"message,omitempty"`
-		}
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		*p = MachineRespondPayload{Kind: tag.Kind, Message: v.Message}
-		return nil
+		*p = MachineRespondPayload{Kind: raw.Kind, Message: raw.Message}
 	case MachineRespondPayloadKindInteractionSelect:
-		var v struct {
-			OptionId string `json:"option_id"`
-		}
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		*p = MachineRespondPayload{Kind: tag.Kind, OptionId: v.OptionId}
-		return nil
+		*p = MachineRespondPayload{Kind: raw.Kind, OptionId: raw.OptionId}
 	case MachineRespondPayloadKindInteractionSelectMany:
-		var v struct {
-			OptionIds []string `json:"option_ids"`
-		}
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		*p = MachineRespondPayload{Kind: tag.Kind, OptionIds: v.OptionIds}
-		return nil
+		*p = MachineRespondPayload{Kind: raw.Kind, OptionIds: raw.OptionIds}
 	case MachineRespondPayloadKindInteractionCustom:
-		var v struct {
-			Text string `json:"text"`
-		}
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		*p = MachineRespondPayload{Kind: tag.Kind, Text: v.Text}
-		return nil
+		*p = MachineRespondPayload{Kind: raw.Kind, Text: raw.Text}
 	default:
-		return fmt.Errorf("MachineRespondPayload: unknown kind %q", tag.Kind)
+		return fmt.Errorf("MachineRespondPayload: unknown kind %q", raw.Kind)
 	}
+	return nil
 }
 
 type MachineSessionRespond struct {
@@ -383,282 +338,90 @@ type MachineWireFrame struct {
 func (f MachineWireFrame) MarshalJSON() ([]byte, error) {
 	switch f.Type {
 	case MachineWireFrameTypeMachineHello:
-		if f.MachineHello == nil {
-			return nil, fmt.Errorf("MachineWireFrame(machine.hello): nil payload")
-		}
-		type raw MachineHello
-		cp := raw(*f.MachineHello)
-		cp.Runtimes = protocol.NonNilSlice(cp.Runtimes)
-		return json.Marshal(struct {
-			Type MachineWireFrameType `json:"type"`
-			raw
-		}{f.Type, cp})
+		return protocol.MarshalTagged("MachineWireFrame", "type", f.Type, f.MachineHello)
 	case MachineWireFrameTypeMachineHelloAck:
-		if f.MachineHelloAck == nil {
-			return nil, fmt.Errorf("MachineWireFrame(machine.helloAck): nil payload")
-		}
-		return json.Marshal(struct {
-			Type MachineWireFrameType `json:"type"`
-			*MachineHelloAck
-		}{f.Type, f.MachineHelloAck})
+		return protocol.MarshalTagged("MachineWireFrame", "type", f.Type, f.MachineHelloAck)
 	case MachineWireFrameTypeMachineInventory:
-		if f.MachineInventory == nil {
-			return nil, fmt.Errorf("MachineWireFrame(machine.inventory): nil payload")
-		}
-		type raw MachineInventory
-		cp := raw(*f.MachineInventory)
-		cp.Runtimes = protocol.NonNilSlice(cp.Runtimes)
-		return json.Marshal(struct {
-			Type MachineWireFrameType `json:"type"`
-			raw
-		}{f.Type, cp})
+		return protocol.MarshalTagged("MachineWireFrame", "type", f.Type, f.MachineInventory)
 	case MachineWireFrameTypeMachinePing:
-		if f.MachinePing == nil {
-			return nil, fmt.Errorf("MachineWireFrame(machine.ping): nil payload")
-		}
-		return json.Marshal(struct {
-			Type MachineWireFrameType `json:"type"`
-			*MachinePing
-		}{f.Type, f.MachinePing})
+		return protocol.MarshalTagged("MachineWireFrame", "type", f.Type, f.MachinePing)
 	case MachineWireFrameTypeMachinePong:
-		if f.MachinePong == nil {
-			return nil, fmt.Errorf("MachineWireFrame(machine.pong): nil payload")
-		}
-		return json.Marshal(struct {
-			Type MachineWireFrameType `json:"type"`
-			*MachinePong
-		}{f.Type, f.MachinePong})
+		return protocol.MarshalTagged("MachineWireFrame", "type", f.Type, f.MachinePong)
 	case MachineWireFrameTypeMachineSessionOpen:
-		if f.MachineSessionOpen == nil {
-			return nil, fmt.Errorf("MachineWireFrame(session.open): nil payload")
-		}
-		type raw MachineSessionOpen
-		cp := raw(*f.MachineSessionOpen)
-		cp.Env = protocol.NonNilMap(cp.Env)
-		return json.Marshal(struct {
-			Type MachineWireFrameType `json:"type"`
-			raw
-		}{f.Type, cp})
+		return protocol.MarshalTagged("MachineWireFrame", "type", f.Type, f.MachineSessionOpen)
 	case MachineWireFrameTypeMachineSessionOpened:
-		if f.MachineSessionOpened == nil {
-			return nil, fmt.Errorf("MachineWireFrame(session.opened): nil payload")
-		}
-		return json.Marshal(struct {
-			Type MachineWireFrameType `json:"type"`
-			*MachineSessionOpened
-		}{f.Type, f.MachineSessionOpened})
+		return protocol.MarshalTagged("MachineWireFrame", "type", f.Type, f.MachineSessionOpened)
 	case MachineWireFrameTypeMachineSessionInput:
-		if f.MachineSessionInput == nil {
-			return nil, fmt.Errorf("MachineWireFrame(session.input): nil payload")
-		}
-		return json.Marshal(struct {
-			Type MachineWireFrameType `json:"type"`
-			*MachineSessionInput
-		}{f.Type, f.MachineSessionInput})
+		return protocol.MarshalTagged("MachineWireFrame", "type", f.Type, f.MachineSessionInput)
 	case MachineWireFrameTypeMachineSessionAck:
-		if f.MachineSessionAck == nil {
-			return nil, fmt.Errorf("MachineWireFrame(session.ack): nil payload")
-		}
-		return json.Marshal(struct {
-			Type MachineWireFrameType `json:"type"`
-			*MachineSessionAck
-		}{f.Type, f.MachineSessionAck})
+		return protocol.MarshalTagged("MachineWireFrame", "type", f.Type, f.MachineSessionAck)
 	case MachineWireFrameTypeMachineSessionRespond:
-		if f.MachineSessionRespond == nil {
-			return nil, fmt.Errorf("MachineWireFrame(session.respond): nil payload")
-		}
-		return json.Marshal(struct {
-			Type MachineWireFrameType `json:"type"`
-			*MachineSessionRespond
-		}{f.Type, f.MachineSessionRespond})
+		return protocol.MarshalTagged("MachineWireFrame", "type", f.Type, f.MachineSessionRespond)
 	case MachineWireFrameTypeMachineSessionAttach:
-		if f.MachineSessionAttach == nil {
-			return nil, fmt.Errorf("MachineWireFrame(session.attach): nil payload")
-		}
-		return json.Marshal(struct {
-			Type MachineWireFrameType `json:"type"`
-			*MachineSessionAttach
-		}{f.Type, f.MachineSessionAttach})
+		return protocol.MarshalTagged("MachineWireFrame", "type", f.Type, f.MachineSessionAttach)
 	case MachineWireFrameTypeMachineSessionEvent:
-		if f.MachineSessionEvent == nil {
-			return nil, fmt.Errorf("MachineWireFrame(session.event): nil payload")
-		}
-		return json.Marshal(struct {
-			Type MachineWireFrameType `json:"type"`
-			*MachineSessionEvent
-		}{f.Type, f.MachineSessionEvent})
+		return protocol.MarshalTagged("MachineWireFrame", "type", f.Type, f.MachineSessionEvent)
 	case MachineWireFrameTypeMachineSessionRecord:
-		if f.MachineSessionRecord == nil {
-			return nil, fmt.Errorf("MachineWireFrame(session.record): nil payload")
-		}
-		return json.Marshal(struct {
-			Type MachineWireFrameType `json:"type"`
-			*MachineSessionRecord
-		}{f.Type, f.MachineSessionRecord})
+		return protocol.MarshalTagged("MachineWireFrame", "type", f.Type, f.MachineSessionRecord)
 	case MachineWireFrameTypeMachineMcpRequest:
-		if f.MachineMcpRequest == nil {
-			return nil, fmt.Errorf("MachineWireFrame(mcp.request): nil payload")
-		}
-		return json.Marshal(struct {
-			Type MachineWireFrameType `json:"type"`
-			*MachineMcpRequest
-		}{f.Type, f.MachineMcpRequest})
+		return protocol.MarshalTagged("MachineWireFrame", "type", f.Type, f.MachineMcpRequest)
 	case MachineWireFrameTypeMachineMcpResponse:
-		if f.MachineMcpResponse == nil {
-			return nil, fmt.Errorf("MachineWireFrame(mcp.response): nil payload")
-		}
-		return json.Marshal(struct {
-			Type MachineWireFrameType `json:"type"`
-			*MachineMcpResponse
-		}{f.Type, f.MachineMcpResponse})
+		return protocol.MarshalTagged("MachineWireFrame", "type", f.Type, f.MachineMcpResponse)
 	case MachineWireFrameTypeMachineAttachmentFetch:
-		if f.MachineAttachmentFetch == nil {
-			return nil, fmt.Errorf("MachineWireFrame(attachment.fetch): nil payload")
-		}
-		return json.Marshal(struct {
-			Type MachineWireFrameType `json:"type"`
-			*MachineAttachmentFetch
-		}{f.Type, f.MachineAttachmentFetch})
+		return protocol.MarshalTagged("MachineWireFrame", "type", f.Type, f.MachineAttachmentFetch)
 	case MachineWireFrameTypeMachineAttachmentData:
-		if f.MachineAttachmentData == nil {
-			return nil, fmt.Errorf("MachineWireFrame(attachment.data): nil payload")
-		}
-		return json.Marshal(struct {
-			Type MachineWireFrameType `json:"type"`
-			*MachineAttachmentData
-		}{f.Type, f.MachineAttachmentData})
+		return protocol.MarshalTagged("MachineWireFrame", "type", f.Type, f.MachineAttachmentData)
 	case MachineWireFrameTypeMachineWireError:
-		if f.MachineWireError == nil {
-			return nil, fmt.Errorf("MachineWireFrame(error): nil payload")
-		}
-		return json.Marshal(struct {
-			Type MachineWireFrameType `json:"type"`
-			*MachineWireError
-		}{f.Type, f.MachineWireError})
+		return protocol.MarshalTagged("MachineWireFrame", "type", f.Type, f.MachineWireError)
 	default:
 		return nil, fmt.Errorf("MachineWireFrame: unknown type %q", f.Type)
 	}
 }
 
 func (f *MachineWireFrame) UnmarshalJSON(data []byte) error {
-	var tag struct {
-		Type MachineWireFrameType `json:"type"`
-	}
-	if err := json.Unmarshal(data, &tag); err != nil {
+	t, err := protocol.UnmarshalTypeTag[MachineWireFrameType](data)
+	if err != nil {
 		return err
 	}
-	*f = MachineWireFrame{Type: tag.Type}
-	switch tag.Type {
+	*f = MachineWireFrame{Type: t}
+	switch t {
 	case MachineWireFrameTypeMachineHello:
-		var v MachineHello
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.MachineHello = &v
+		return protocol.UnmarshalTagged(data, &f.MachineHello)
 	case MachineWireFrameTypeMachineHelloAck:
-		var v MachineHelloAck
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.MachineHelloAck = &v
+		return protocol.UnmarshalTagged(data, &f.MachineHelloAck)
 	case MachineWireFrameTypeMachineInventory:
-		var v MachineInventory
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.MachineInventory = &v
+		return protocol.UnmarshalTagged(data, &f.MachineInventory)
 	case MachineWireFrameTypeMachinePing:
-		var v MachinePing
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.MachinePing = &v
+		return protocol.UnmarshalTagged(data, &f.MachinePing)
 	case MachineWireFrameTypeMachinePong:
-		var v MachinePong
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.MachinePong = &v
+		return protocol.UnmarshalTagged(data, &f.MachinePong)
 	case MachineWireFrameTypeMachineSessionOpen:
-		var v MachineSessionOpen
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.MachineSessionOpen = &v
+		return protocol.UnmarshalTagged(data, &f.MachineSessionOpen)
 	case MachineWireFrameTypeMachineSessionOpened:
-		var v MachineSessionOpened
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.MachineSessionOpened = &v
+		return protocol.UnmarshalTagged(data, &f.MachineSessionOpened)
 	case MachineWireFrameTypeMachineSessionInput:
-		var v MachineSessionInput
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.MachineSessionInput = &v
+		return protocol.UnmarshalTagged(data, &f.MachineSessionInput)
 	case MachineWireFrameTypeMachineSessionAck:
-		var v MachineSessionAck
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.MachineSessionAck = &v
+		return protocol.UnmarshalTagged(data, &f.MachineSessionAck)
 	case MachineWireFrameTypeMachineSessionRespond:
-		var v MachineSessionRespond
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.MachineSessionRespond = &v
+		return protocol.UnmarshalTagged(data, &f.MachineSessionRespond)
 	case MachineWireFrameTypeMachineSessionAttach:
-		var v MachineSessionAttach
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.MachineSessionAttach = &v
+		return protocol.UnmarshalTagged(data, &f.MachineSessionAttach)
 	case MachineWireFrameTypeMachineSessionEvent:
-		var v MachineSessionEvent
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.MachineSessionEvent = &v
+		return protocol.UnmarshalTagged(data, &f.MachineSessionEvent)
 	case MachineWireFrameTypeMachineSessionRecord:
-		var v MachineSessionRecord
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.MachineSessionRecord = &v
+		return protocol.UnmarshalTagged(data, &f.MachineSessionRecord)
 	case MachineWireFrameTypeMachineMcpRequest:
-		var v MachineMcpRequest
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.MachineMcpRequest = &v
+		return protocol.UnmarshalTagged(data, &f.MachineMcpRequest)
 	case MachineWireFrameTypeMachineMcpResponse:
-		var v MachineMcpResponse
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.MachineMcpResponse = &v
+		return protocol.UnmarshalTagged(data, &f.MachineMcpResponse)
 	case MachineWireFrameTypeMachineAttachmentFetch:
-		var v MachineAttachmentFetch
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.MachineAttachmentFetch = &v
+		return protocol.UnmarshalTagged(data, &f.MachineAttachmentFetch)
 	case MachineWireFrameTypeMachineAttachmentData:
-		var v MachineAttachmentData
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.MachineAttachmentData = &v
+		return protocol.UnmarshalTagged(data, &f.MachineAttachmentData)
 	case MachineWireFrameTypeMachineWireError:
-		var v MachineWireError
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.MachineWireError = &v
+		return protocol.UnmarshalTagged(data, &f.MachineWireError)
 	default:
-		return fmt.Errorf("MachineWireFrame: unknown type %q", tag.Type)
+		return fmt.Errorf("MachineWireFrame: unknown type %q", t)
 	}
-	return nil
 }

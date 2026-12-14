@@ -78,47 +78,29 @@ func NewInboxFromRuntime() InboxFrom {
 func (f InboxFrom) MarshalJSON() ([]byte, error) {
 	switch f.Kind {
 	case InboxFromKindSession:
-		if f.Session == nil {
-			return nil, fmt.Errorf("InboxFrom(session): nil payload")
-		}
-		return json.Marshal(struct {
-			Kind InboxFromKind `json:"kind"`
-			*InboxFromSession
-		}{f.Kind, f.Session})
-	case InboxFromKindOrchestrator:
-		return json.Marshal(struct {
-			Kind InboxFromKind `json:"kind"`
-		}{f.Kind})
-	case InboxFromKindRuntime:
-		return json.Marshal(struct {
-			Kind InboxFromKind `json:"kind"`
-		}{f.Kind})
+		return MarshalTagged("InboxFrom", "kind", f.Kind, f.Session)
+	case InboxFromKindOrchestrator, InboxFromKindRuntime:
+		return MarshalTagOnly("kind", f.Kind)
 	default:
 		return nil, fmt.Errorf("InboxFrom: unknown kind %q", f.Kind)
 	}
 }
 
 func (f *InboxFrom) UnmarshalJSON(data []byte) error {
-	var tag struct {
-		Kind InboxFromKind `json:"kind"`
-	}
-	if err := json.Unmarshal(data, &tag); err != nil {
+	t, err := UnmarshalKindTag[InboxFromKind](data)
+	if err != nil {
 		return err
 	}
-	*f = InboxFrom{Kind: tag.Kind}
-	switch tag.Kind {
+	*f = InboxFrom{Kind: t}
+	switch t {
 	case InboxFromKindSession:
-		var v InboxFromSession
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		f.Session = &v
+		return UnmarshalTagged(data, &f.Session)
 	case InboxFromKindOrchestrator:
 		f.Orchestrator = &InboxFromOrchestrator{}
 	case InboxFromKindRuntime:
 		f.Runtime = &InboxFromRuntime{}
 	default:
-		return fmt.Errorf("InboxFrom: unknown kind %q", tag.Kind)
+		return fmt.Errorf("InboxFrom: unknown kind %q", t)
 	}
 	return nil
 }
@@ -176,67 +158,36 @@ func NewInboxTargetRuntime(taskId string, sessionId *SessionId) InboxTarget {
 func (t InboxTarget) MarshalJSON() ([]byte, error) {
 	switch t.Kind {
 	case InboxTargetKindSession:
-		return json.Marshal(struct {
-			Kind InboxTargetKind `json:"kind"`
-			*InboxTargetSession
-		}{t.Kind, t.Session})
+		return MarshalTaggedOpt("kind", t.Kind, t.Session)
 	case InboxTargetKindIssue:
-		return json.Marshal(struct {
-			Kind InboxTargetKind `json:"kind"`
-			*InboxTargetIssue
-		}{t.Kind, t.Issue})
+		return MarshalTaggedOpt("kind", t.Kind, t.Issue)
 	case InboxTargetKindChat:
-		return json.Marshal(struct {
-			Kind InboxTargetKind `json:"kind"`
-			*InboxTargetChat
-		}{t.Kind, t.Chat})
+		return MarshalTaggedOpt("kind", t.Kind, t.Chat)
 	case InboxTargetKindRuntime:
-		return json.Marshal(struct {
-			Kind InboxTargetKind `json:"kind"`
-			*InboxTargetRuntime
-		}{t.Kind, t.Runtime})
+		return MarshalTaggedOpt("kind", t.Kind, t.Runtime)
 	default:
 		return nil, fmt.Errorf("InboxTarget: unknown kind %q", t.Kind)
 	}
 }
 
 func (t *InboxTarget) UnmarshalJSON(data []byte) error {
-	var tag struct {
-		Kind InboxTargetKind `json:"kind"`
-	}
-	if err := json.Unmarshal(data, &tag); err != nil {
+	k, err := UnmarshalKindTag[InboxTargetKind](data)
+	if err != nil {
 		return err
 	}
-	*t = InboxTarget{Kind: tag.Kind}
-	switch tag.Kind {
+	*t = InboxTarget{Kind: k}
+	switch k {
 	case InboxTargetKindSession:
-		var v InboxTargetSession
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		t.Session = &v
+		return UnmarshalTagged(data, &t.Session)
 	case InboxTargetKindIssue:
-		var v InboxTargetIssue
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		t.Issue = &v
+		return UnmarshalTagged(data, &t.Issue)
 	case InboxTargetKindChat:
-		var v InboxTargetChat
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		t.Chat = &v
+		return UnmarshalTagged(data, &t.Chat)
 	case InboxTargetKindRuntime:
-		var v InboxTargetRuntime
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		t.Runtime = &v
+		return UnmarshalTagged(data, &t.Runtime)
 	default:
-		return fmt.Errorf("InboxTarget: unknown kind %q", tag.Kind)
+		return fmt.Errorf("InboxTarget: unknown kind %q", k)
 	}
-	return nil
 }
 
 type InboxWords struct {

@@ -150,59 +150,38 @@ func ActorSystem(id string, name *string) Actor {
 }
 
 func (a Actor) MarshalJSON() ([]byte, error) {
+	type alias Actor
 	switch a.Kind {
-	case ActorKindUser:
-		return json.Marshal(struct {
-			Kind ActorKind `json:"kind"`
-			ID   string    `json:"id"`
-			Name *string   `json:"name,omitempty"`
-		}{Kind: a.Kind, ID: a.ID, Name: a.Name})
+	case ActorKindUser, ActorKindSystem:
+		return json.Marshal(alias{Kind: a.Kind, ID: a.ID, Name: a.Name})
 	case ActorKindAgent:
 		if a.Role == nil {
 			return nil, fmt.Errorf("Actor(agent): missing role")
 		}
-		return json.Marshal(struct {
-			Kind    ActorKind `json:"kind"`
-			ID      string    `json:"id"`
-			Role    AgentRole `json:"role"`
-			Name    *string   `json:"name,omitempty"`
-			ForUser *bool     `json:"forUser,omitempty"`
-		}{Kind: a.Kind, ID: a.ID, Role: *a.Role, Name: a.Name, ForUser: a.ForUser})
-	case ActorKindSystem:
-		return json.Marshal(struct {
-			Kind ActorKind `json:"kind"`
-			ID   string    `json:"id"`
-			Name *string   `json:"name,omitempty"`
-		}{Kind: a.Kind, ID: a.ID, Name: a.Name})
+		return json.Marshal(alias(a))
 	default:
 		return nil, fmt.Errorf("Actor: invalid kind %q", a.Kind)
 	}
 }
 
 func (a *Actor) UnmarshalJSON(data []byte) error {
-	var raw struct {
-		Kind    ActorKind  `json:"kind"`
-		ID      string     `json:"id"`
-		Role    *AgentRole `json:"role,omitempty"`
-		Name    *string    `json:"name,omitempty"`
-		ForUser *bool      `json:"forUser,omitempty"`
-	}
+	type alias Actor
+	var raw alias
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
 	switch raw.Kind {
 	case ActorKindUser, ActorKindSystem:
 		*a = Actor{Kind: raw.Kind, ID: raw.ID, Name: raw.Name}
-		return nil
 	case ActorKindAgent:
 		if raw.Role == nil {
 			return fmt.Errorf("Actor(agent): missing role")
 		}
-		*a = Actor{Kind: raw.Kind, ID: raw.ID, Role: raw.Role, Name: raw.Name, ForUser: raw.ForUser}
-		return nil
+		*a = Actor(raw)
 	default:
 		return fmt.Errorf("Actor: invalid kind %q", raw.Kind)
 	}
+	return nil
 }
 
 type Outcome string

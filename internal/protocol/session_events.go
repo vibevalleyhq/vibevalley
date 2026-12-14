@@ -17,12 +17,7 @@ const (
 )
 
 func ParseToolConnectionStatus(s string) (ToolConnectionStatus, bool) {
-	switch ToolConnectionStatus(s) {
-	case ToolConnectionStatusUnknown, ToolConnectionStatusStarting, ToolConnectionStatusReady, ToolConnectionStatusFailed, ToolConnectionStatusCancelled:
-		return ToolConnectionStatus(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, ToolConnectionStatusUnknown, ToolConnectionStatusStarting, ToolConnectionStatusReady, ToolConnectionStatusFailed, ToolConnectionStatusCancelled)
 }
 
 func (s *ToolConnectionStatus) UnmarshalJSON(data []byte) error {
@@ -48,13 +43,7 @@ const (
 )
 
 func ParseSubagentStatus(s string) (SubagentStatus, bool) {
-	switch SubagentStatus(s) {
-	case SubagentStatusPendingInit, SubagentStatusRunning, SubagentStatusInterrupted,
-		SubagentStatusCompleted, SubagentStatusErrored, SubagentStatusShutdown, SubagentStatusNotFound:
-		return SubagentStatus(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, SubagentStatusPendingInit, SubagentStatusRunning, SubagentStatusInterrupted, SubagentStatusCompleted, SubagentStatusErrored, SubagentStatusShutdown, SubagentStatusNotFound)
 }
 
 func (s *SubagentStatus) UnmarshalJSON(data []byte) error {
@@ -70,12 +59,7 @@ const (
 )
 
 func ParseSubagentStepStatus(s string) (SubagentStepStatus, bool) {
-	switch SubagentStepStatus(s) {
-	case SubagentStepStatusPending, SubagentStepStatusInProgress, SubagentStepStatusCompleted:
-		return SubagentStepStatus(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, SubagentStepStatusPending, SubagentStepStatusInProgress, SubagentStepStatusCompleted)
 }
 
 func (s *SubagentStepStatus) UnmarshalJSON(data []byte) error {
@@ -152,17 +136,7 @@ const (
 )
 
 func ParseSessionEventType(s string) (SessionEventType, bool) {
-	switch SessionEventType(s) {
-	case SessionEventTypeRunStart, SessionEventTypeUserMessage, SessionEventTypeMemoryRecalled,
-		SessionEventTypeAssistantThinking, SessionEventTypeAssistantMessage, SessionEventTypeToolCall,
-		SessionEventTypeToolResult, SessionEventTypePermissionRequest, SessionEventTypePermissionResolved,
-		SessionEventTypeInteractionRequest, SessionEventTypeInteractionResolved, SessionEventTypeLlmRetry,
-		SessionEventTypeLlmUsage, SessionEventTypeRunError, SessionEventTypeRunEnd,
-		SessionEventTypeContextCompacted, SessionEventTypeHookNotice:
-		return SessionEventType(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, SessionEventTypeRunStart, SessionEventTypeUserMessage, SessionEventTypeMemoryRecalled, SessionEventTypeAssistantThinking, SessionEventTypeAssistantMessage, SessionEventTypeToolCall, SessionEventTypeToolResult, SessionEventTypePermissionRequest, SessionEventTypePermissionResolved, SessionEventTypeInteractionRequest, SessionEventTypeInteractionResolved, SessionEventTypeLlmRetry, SessionEventTypeLlmUsage, SessionEventTypeRunError, SessionEventTypeRunEnd, SessionEventTypeContextCompacted, SessionEventTypeHookNotice)
 }
 
 func (t *SessionEventType) UnmarshalJSON(data []byte) error {
@@ -232,12 +206,7 @@ const (
 )
 
 func ParseSessionPermissionMode(s string) (SessionPermissionMode, bool) {
-	switch SessionPermissionMode(s) {
-	case SessionPermissionModeAsk, SessionPermissionModeAcceptEdits, SessionPermissionModeBypass, SessionPermissionModeReadOnly, SessionPermissionModePlan:
-		return SessionPermissionMode(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, SessionPermissionModeAsk, SessionPermissionModeAcceptEdits, SessionPermissionModeBypass, SessionPermissionModeReadOnly, SessionPermissionModePlan)
 }
 
 func (m *SessionPermissionMode) UnmarshalJSON(data []byte) error {
@@ -253,12 +222,7 @@ const (
 )
 
 func ParseSessionPermissionDecision(s string) (SessionPermissionDecision, bool) {
-	switch SessionPermissionDecision(s) {
-	case SessionPermissionDecisionAllowOnce, SessionPermissionDecisionAllowAlways, SessionPermissionDecisionDeny:
-		return SessionPermissionDecision(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, SessionPermissionDecisionAllowOnce, SessionPermissionDecisionAllowAlways, SessionPermissionDecisionDeny)
 }
 
 func (d *SessionPermissionDecision) UnmarshalJSON(data []byte) error {
@@ -363,153 +327,73 @@ func (e SessionEvent) Summary() string {
 }
 
 func (e *SessionEvent) RedactStrings(f func(string) string) {
+	redactPtr := func(p **string) {
+		if *p != nil {
+			v := f(**p)
+			*p = &v
+		}
+	}
 	e.Text = f(e.Text)
 	switch e.Type {
 	case SessionEventTypeToolCall:
-		if e.Input != nil {
-			v := f(*e.Input)
-			e.Input = &v
-		}
-		if e.Output != nil {
-			v := f(*e.Output)
-			e.Output = &v
-		}
+		redactPtr(&e.Input)
+		redactPtr(&e.Output)
 	case SessionEventTypeToolResult:
-		if e.Output != nil {
-			v := f(*e.Output)
-			e.Output = &v
-		}
-	case SessionEventTypePermissionRequest:
-		if e.Input != nil {
-			v := f(*e.Input)
-			e.Input = &v
+		redactPtr(&e.Output)
+	case SessionEventTypePermissionRequest, SessionEventTypePermissionResolved:
+		if e.Type == SessionEventTypePermissionRequest {
+			redactPtr(&e.Input)
 		}
 		if e.Permission != nil {
 			e.Permission.Summary = f(e.Permission.Summary)
-			if e.Permission.Input != nil {
-				v := f(*e.Permission.Input)
-				e.Permission.Input = &v
-			}
-		}
-	case SessionEventTypePermissionResolved:
-		if e.Permission != nil {
-			e.Permission.Summary = f(e.Permission.Summary)
-			if e.Permission.Input != nil {
-				v := f(*e.Permission.Input)
-				e.Permission.Input = &v
-			}
+			redactPtr(&e.Permission.Input)
 		}
 	case SessionEventTypeInteractionRequest:
 		if e.Interaction != nil {
 			e.Interaction.Question = f(e.Interaction.Question)
 			for i := range e.Interaction.Options {
 				e.Interaction.Options[i].Label = f(e.Interaction.Options[i].Label)
-				if e.Interaction.Options[i].Description != nil {
-					v := f(*e.Interaction.Options[i].Description)
-					e.Interaction.Options[i].Description = &v
-				}
+				redactPtr(&e.Interaction.Options[i].Description)
 			}
 		}
 	case SessionEventTypeInteractionResolved:
-		if e.InteractionResolution != nil && e.InteractionResolution.Choice != nil {
-			v := f(*e.InteractionResolution.Choice)
-			e.InteractionResolution.Choice = &v
+		if e.InteractionResolution != nil {
+			redactPtr(&e.InteractionResolution.Choice)
 		}
 	}
 }
 
 func (e SessionEvent) MarshalJSON() ([]byte, error) {
-	type base struct {
-		Seq      int64            `json:"seq"`
-		Revision int64            `json:"revision"`
-		Time     int64            `json:"time"`
-		Run      *string          `json:"run,omitempty"`
-		Under    *int64           `json:"under,omitempty"`
-		ThreadId *string          `json:"threadId,omitempty"`
-		Type     SessionEventType `json:"type"`
-		Text     string           `json:"text"`
-	}
-	b := base{Seq: e.Seq, Revision: e.Revision, Time: e.Time, Run: e.Run, Under: e.Under, ThreadId: e.ThreadId, Type: e.Type, Text: e.Text}
+	type alias SessionEvent
+	cp := alias{Seq: e.Seq, Revision: e.Revision, Time: e.Time, Run: e.Run, Under: e.Under, ThreadId: e.ThreadId, Type: e.Type, Text: e.Text}
 	switch e.Type {
 	case SessionEventTypeRunStart, SessionEventTypeMemoryRecalled, SessionEventTypeAssistantThinking, SessionEventTypeAssistantMessage, SessionEventTypeLlmRetry:
-		return json.Marshal(b)
 	case SessionEventTypeUserMessage:
-		return json.Marshal(struct {
-			base
-			Attachments *[]string `json:"attachments,omitempty"`
-			SendKey     *string   `json:"sendKey,omitempty"`
-		}{b, e.Attachments, e.SendKey})
+		cp.Attachments, cp.SendKey = e.Attachments, e.SendKey
 	case SessionEventTypeToolCall:
-		return json.Marshal(struct {
-			base
-			Action      *ToolAction     `json:"action,omitempty"`
-			ActionText  *string         `json:"actionText,omitempty"`
-			Tool        *string         `json:"tool,omitempty"`
-			Input       *string         `json:"input,omitempty"`
-			Output      *string         `json:"output,omitempty"`
-			Ok          *bool           `json:"ok,omitempty"`
-			Attachments *[]string       `json:"attachments,omitempty"`
-			Connection  *ToolConnection `json:"connection,omitempty"`
-		}{b, e.Action, e.ActionText, e.Tool, e.Input, e.Output, e.Ok, e.Attachments, e.Connection})
+		cp.Action, cp.ActionText, cp.Tool, cp.Input, cp.Output, cp.Ok, cp.Attachments, cp.Connection = e.Action, e.ActionText, e.Tool, e.Input, e.Output, e.Ok, e.Attachments, e.Connection
 	case SessionEventTypeToolResult:
-		return json.Marshal(struct {
-			base
-			Call        *int64    `json:"call,omitempty"`
-			Output      *string   `json:"output,omitempty"`
-			Ok          *bool     `json:"ok,omitempty"`
-			Attachments *[]string `json:"attachments,omitempty"`
-		}{b, e.Call, e.Output, e.Ok, e.Attachments})
+		cp.Call, cp.Output, cp.Ok, cp.Attachments = e.Call, e.Output, e.Ok, e.Attachments
 	case SessionEventTypePermissionRequest:
-		return json.Marshal(struct {
-			base
-			Tool       *string                   `json:"tool,omitempty"`
-			Input      *string                   `json:"input,omitempty"`
-			Permission *SessionPermissionRequest `json:"permission,omitempty"`
-		}{b, e.Tool, e.Input, e.Permission})
+		cp.Tool, cp.Input, cp.Permission = e.Tool, e.Input, e.Permission
 	case SessionEventTypePermissionResolved:
-		return json.Marshal(struct {
-			base
-			Ok         *bool                     `json:"ok,omitempty"`
-			Input      *string                   `json:"input,omitempty"`
-			Output     *string                   `json:"output,omitempty"`
-			Permission *SessionPermissionRequest `json:"permission,omitempty"`
-		}{b, e.Ok, e.Input, e.Output, e.Permission})
+		cp.Ok, cp.Input, cp.Output, cp.Permission = e.Ok, e.Input, e.Output, e.Permission
 	case SessionEventTypeInteractionRequest:
-		return json.Marshal(struct {
-			base
-			Interaction *SessionInteractionRequest `json:"interaction,omitempty"`
-		}{b, e.Interaction})
+		cp.Interaction = e.Interaction
 	case SessionEventTypeInteractionResolved:
-		return json.Marshal(struct {
-			base
-			Ok                    *bool                         `json:"ok,omitempty"`
-			InteractionResolution *SessionInteractionResolution `json:"interactionResolution,omitempty"`
-		}{b, e.Ok, e.InteractionResolution})
+		cp.Ok, cp.InteractionResolution = e.Ok, e.InteractionResolution
 	case SessionEventTypeLlmUsage, SessionEventTypeContextCompacted:
-		return json.Marshal(struct {
-			base
-			Tokens *EventTokens `json:"tokens,omitempty"`
-		}{b, e.Tokens})
+		cp.Tokens = e.Tokens
 	case SessionEventTypeRunError:
-		return json.Marshal(struct {
-			base
-			Connection *ToolConnection `json:"connection,omitempty"`
-			Fix        *Missing        `json:"fix,omitempty"`
-		}{b, e.Connection, e.Fix})
+		cp.Connection, cp.Fix = e.Connection, e.Fix
 	case SessionEventTypeRunEnd:
-		return json.Marshal(struct {
-			base
-			Outcome *Outcome `json:"outcome,omitempty"`
-		}{b, e.Outcome})
+		cp.Outcome = e.Outcome
 	case SessionEventTypeHookNotice:
-		return json.Marshal(struct {
-			base
-			Tool *string `json:"tool,omitempty"`
-			Ok   *bool   `json:"ok,omitempty"`
-		}{b, e.Tool, e.Ok})
+		cp.Tool, cp.Ok = e.Tool, e.Ok
 	default:
 		return nil, fmt.Errorf("SessionEvent: invalid type %q", e.Type)
 	}
+	return json.Marshal(cp)
 }
 
 func (e *SessionEvent) UnmarshalJSON(data []byte) error {
@@ -536,12 +420,7 @@ const (
 )
 
 func ParseRunTriggerKind(s string) (RunTriggerKind, bool) {
-	switch RunTriggerKind(s) {
-	case RunTriggerKindIssue, RunTriggerKindComment, RunTriggerKindCron, RunTriggerKindRefine, RunTriggerKindRuntime:
-		return RunTriggerKind(s), true
-	default:
-		return "", false
-	}
+	return parseEnum(s, RunTriggerKindIssue, RunTriggerKindComment, RunTriggerKindCron, RunTriggerKindRefine, RunTriggerKindRuntime)
 }
 
 func (k *RunTriggerKind) UnmarshalJSON(data []byte) error {

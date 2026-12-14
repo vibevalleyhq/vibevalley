@@ -307,122 +307,54 @@ func (p NotePreview) MarshalJSON() ([]byte, error) {
 		if p.Doc == nil {
 			return nil, fmt.Errorf("NotePreview(doc): nil payload")
 		}
-		return json.Marshal(struct {
-			Tag        NotePreviewTag           `json:"_tag"`
-			Heading    *string                  `json:"heading,omitempty"`
-			Excerpt    string                   `json:"excerpt"`
-			BlockCount uint32                   `json:"blockCount"`
-			SlideCount uint32                   `json:"slideCount"`
-			Outline    []NotePreviewOutlineItem `json:"outline"`
-		}{
-			Tag:        p.Tag,
-			Heading:    p.Doc.Heading,
-			Excerpt:    p.Doc.Excerpt,
-			BlockCount: p.Doc.BlockCount,
-			SlideCount: p.Doc.SlideCount,
-			Outline:    NonNilSlice(p.Doc.Outline),
-		})
+		cp := *p.Doc
+		cp.Outline = NonNilSlice(cp.Outline)
+		return MarshalTaggedValue("_tag", p.Tag, cp)
 	case NotePreviewTagBase:
 		if p.Base == nil {
 			return nil, fmt.Errorf("NotePreview(base): nil payload")
 		}
-		rows := NonNilSlice(p.Base.Rows)
-		normRows := make([][]string, len(rows))
+		cp := *p.Base
+		cp.Columns = NonNilSlice(cp.Columns)
+		rows := NonNilSlice(cp.Rows)
+		cp.Rows = make([][]string, len(rows))
 		for i, r := range rows {
-			normRows[i] = NonNilSlice(r)
+			cp.Rows[i] = NonNilSlice(r)
 		}
-		return json.Marshal(struct {
-			Tag       NotePreviewTag `json:"_tag"`
-			SheetName *string        `json:"sheetName,omitempty"`
-			Columns   []string       `json:"columns"`
-			Rows      [][]string     `json:"rows"`
-			TotalRows uint32         `json:"totalRows"`
-			TotalCols uint32         `json:"totalCols"`
-		}{
-			Tag:       p.Tag,
-			SheetName: p.Base.SheetName,
-			Columns:   NonNilSlice(p.Base.Columns),
-			Rows:      normRows,
-			TotalRows: p.Base.TotalRows,
-			TotalCols: p.Base.TotalCols,
-		})
+		return MarshalTaggedValue("_tag", p.Tag, cp)
 	case NotePreviewTagCanvas:
 		if p.Canvas == nil {
 			return nil, fmt.Errorf("NotePreview(canvas): nil payload")
 		}
-		return json.Marshal(struct {
-			Tag       NotePreviewTag            `json:"_tag"`
-			Shapes    []NotePreviewMinimapShape `json:"shapes"`
-			NodeCount uint32                    `json:"nodeCount"`
-			Theme     *string                   `json:"theme,omitempty"`
-		}{
-			Tag:       p.Tag,
-			Shapes:    NonNilSlice(p.Canvas.Shapes),
-			NodeCount: p.Canvas.NodeCount,
-			Theme:     p.Canvas.Theme,
-		})
+		cp := *p.Canvas
+		cp.Shapes = NonNilSlice(cp.Shapes)
+		return MarshalTaggedValue("_tag", p.Tag, cp)
 	case NotePreviewTagMedia:
-		if p.Media == nil {
-			return nil, fmt.Errorf("NotePreview(media): nil payload")
-		}
-		return json.Marshal(struct {
-			Tag         NotePreviewTag `json:"_tag"`
-			MediaKind   string         `json:"mediaKind"`
-			Caption     *string        `json:"caption,omitempty"`
-			DurationSec *JsNumber      `json:"durationSec,omitempty"`
-			FrameAsset  *string        `json:"frameAsset,omitempty"`
-			FramePath   *string        `json:"framePath,omitempty"`
-		}{
-			Tag:         p.Tag,
-			MediaKind:   p.Media.MediaKind,
-			Caption:     p.Media.Caption,
-			DurationSec: p.Media.DurationSec,
-			FrameAsset:  p.Media.FrameAsset,
-			FramePath:   p.Media.FramePath,
-		})
+		return MarshalTagged("NotePreview", "_tag", p.Tag, p.Media)
 	default:
 		return nil, fmt.Errorf("NotePreview: invalid _tag %q", p.Tag)
 	}
 }
 
 func (p *NotePreview) UnmarshalJSON(data []byte) error {
-	var tag struct {
+	var hdr struct {
 		Tag NotePreviewTag `json:"_tag"`
 	}
-	if err := json.Unmarshal(data, &tag); err != nil {
+	if err := json.Unmarshal(data, &hdr); err != nil {
 		return err
 	}
-	switch tag.Tag {
+	*p = NotePreview{Tag: hdr.Tag}
+	switch hdr.Tag {
 	case NotePreviewTagDoc:
-		var v NotePreviewDoc
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		*p = NotePreview{Tag: tag.Tag, Doc: &v}
-		return nil
+		return UnmarshalTagged(data, &p.Doc)
 	case NotePreviewTagBase:
-		var v NotePreviewBase
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		*p = NotePreview{Tag: tag.Tag, Base: &v}
-		return nil
+		return UnmarshalTagged(data, &p.Base)
 	case NotePreviewTagCanvas:
-		var v NotePreviewCanvas
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		*p = NotePreview{Tag: tag.Tag, Canvas: &v}
-		return nil
+		return UnmarshalTagged(data, &p.Canvas)
 	case NotePreviewTagMedia:
-		var v NotePreviewMedia
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		*p = NotePreview{Tag: tag.Tag, Media: &v}
-		return nil
+		return UnmarshalTagged(data, &p.Media)
 	default:
-		return fmt.Errorf("NotePreview: invalid _tag %q", tag.Tag)
+		return fmt.Errorf("NotePreview: invalid _tag %q", hdr.Tag)
 	}
 }
 
