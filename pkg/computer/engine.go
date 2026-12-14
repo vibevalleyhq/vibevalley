@@ -156,6 +156,28 @@ func (e *Engine) checkActionGates(ctx context.Context, requireKeyboard bool, act
 		return fmt.Errorf("%w (%s)", ErrKillSwitchTripped, reason)
 	}
 	pol := e.Policy()
+	if pol.BeforeActionGate != nil {
+		if err := pol.BeforeActionGate(ctx, actionDesc); err != nil {
+			return err
+		}
+		if tripped, reason := e.kill.Status(); tripped {
+			return fmt.Errorf("%w (%s)", ErrKillSwitchTripped, reason)
+		}
+	}
+	if pol.YieldOnPhysicalInput {
+		if det, ok := e.driver.(PhysicalInputDetector); ok {
+			win := pol.PhysicalYieldWindow
+			if win <= 0 {
+				win = 350 * 1e6 // 350ms in time.Duration
+			}
+			if intervened, reason := det.RecentPhysicalInput(win.Seconds()); intervened {
+				if pol.OnPhysicalYield != nil {
+					pol.OnPhysicalYield(reason)
+				}
+				return fmt.Errorf("%w (%s)", ErrUserInputYield, reason)
+			}
+		}
+	}
 	if pol.RequirePermissions {
 		st := e.driver.Permissions()
 		if !st.Accessibility {
@@ -178,6 +200,42 @@ func (e *Engine) checkActionGates(ctx context.Context, requireKeyboard bool, act
 		pol.OnTakeover(true, actionDesc)
 	}
 	return nil
+}
+
+// FocusApplication brings a running desktop application matching query (localized name or bundle ID)
+// to the foreground after verifying safety gates.
+func (e *Engine) FocusApplication(ctx context.Context, query string) (string, error) {
+	trimmed := strings.TrimSpace(query)
+	if trimmed == "" {
+		return "", fmt.Errorf("%w: empty application query", ErrApplicationNotFound)
+	}
+	if ctx != nil && ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	if tripped, reason := e.kill.Status(); tripped {
+		return "", fmt.Errorf("%w (%s)", ErrKillSwitchTripped, reason)
+	}
+	pol := e.Policy()
+	if pol.BeforeActionGate != nil {
+		if err := pol.BeforeActionGate(ctx, "focus:"+trimmed); err != nil {
+			return "", err
+		}
+		if tripped, reason := e.kill.Status(); tripped {
+			return "", fmt.Errorf("%w (%s)", ErrKillSwitchTripped, reason)
+		}
+	}
+	focuser, ok := e.driver.(AppFocuser)
+	if !ok {
+		return "", ErrUnsupportedPlatform
+	}
+	activated, err := focuser.FocusApp(trimmed)
+	if err != nil {
+		return "", err
+	}
+	if pol.OnTakeover != nil {
+		pol.OnTakeover(true, "focus:"+activated)
+	}
+	return activated, nil
 }
 
 func (e *Engine) resolveCoord(coord NormalizedCoord) (DisplayInfo, float64, float64, error) {

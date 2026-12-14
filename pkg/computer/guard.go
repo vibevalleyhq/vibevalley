@@ -1,10 +1,12 @@
 package computer
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // TakeoverObserver receives notifications when active desktop takeover starts,
@@ -58,6 +60,15 @@ type Policy struct {
 	RequirePermissions bool
 	// MaxScreenshotEdge caps the longest image edge (pixels) returned by Screenshot (default 1280).
 	MaxScreenshotEdge int
+	// BeforeActionGate optionally holds mutating input actions (e.g. while user barge-in voice speech is active)
+	// and aborts if ctx is cancelled or returns an error.
+	BeforeActionGate func(ctx context.Context, action string) error
+	// YieldOnPhysicalInput pauses synthetic input when physical human mouse movement or hardware Escape is detected.
+	YieldOnPhysicalInput bool
+	// PhysicalYieldWindow sets the physical HID detection window (defaults to 350ms when YieldOnPhysicalInput is true).
+	PhysicalYieldWindow time.Duration
+	// OnPhysicalYield optionally notifies observers (e.g. MOSS Live voice commentary) when yielding to human input.
+	OnPhysicalYield func(reason string)
 	// OnTakeover optionally notifies UI shells (such as apps/island) of takeover state changes.
 	OnTakeover TakeoverObserver
 }

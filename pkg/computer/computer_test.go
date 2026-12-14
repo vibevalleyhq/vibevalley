@@ -15,9 +15,12 @@ type fakeDriver struct {
 	displays    []DisplayInfo
 	frontmost   string
 	secureInput bool
-	clicks      [][2]float64
-	typed       []string
-	keys        []string
+	clicks        [][2]float64
+	typed         []string
+	keys          []string
+	physicalInput bool
+	physicalWhy   string
+	focusedApp    string
 }
 
 func newFakeDriver() *fakeDriver {
@@ -117,6 +120,23 @@ func (f *fakeDriver) KeyTap(key string, _ []string) error {
 	defer f.mu.Unlock()
 	f.keys = append(f.keys, key)
 	return nil
+}
+
+func (f *fakeDriver) RecentPhysicalInput(_ float64) (bool, string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.physicalInput, f.physicalWhy
+}
+
+func (f *fakeDriver) FocusApp(query string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if query == "NonExistentApp" {
+		return "", ErrApplicationNotFound
+	}
+	f.focusedApp = query
+	f.frontmost = query
+	return query, nil
 }
 
 func TestEngine_NormalizedCoordsMultiDisplayAndFourSafetyGates(t *testing.T) {
@@ -224,5 +244,67 @@ func TestEngine_NormalizedCoordsMultiDisplayAndFourSafetyGates(t *testing.T) {
 	}
 	if len(takeoverEvents) == 0 {
 		t.Fatalf("expected OnTakeover observer events")
+	}
+}
+
+func TestVoiceBargeInGatePhysicalYieldAndFocusApp(t *testing.T) {
+	drv := newFakeDriver()
+	holdCh := make(chan struct{})
+	var yieldedReason string
+
+	eng := NewEngine(Options{
+		Driver: drv,
+		Policy: Policy{
+			RequirePermissions:   true,
+			YieldOnPhysicalInput: true,
+			BeforeActionGate: func(ctx context.Context, _ string) error {
+				select {
+				case <-holdCh:
+					return nil
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			},
+			OnPhysicalYield: func(reason string) {
+				yieldedReason = reason
+			},
+		},
+	})
+
+	// 1. Barge-in speech hold gate: user starts speaking while Click is about to fire, then trips KillSwitch.
+	errCh := make(chan error, 1)
+	go func() {
+		_, _, err := eng.Click(context.Background(), NormalizedCoord{X: 300, Y: 300}, "left", 1)
+		errCh <- err
+	}()
+	eng.TripKillSwitch("voice barge-in stop")
+	close(holdCh)
+	if err := <-errCh; !errors.Is(err, ErrKillSwitchTripped) {
+		t.Fatalf("expected Click held by speech gate to abort with ErrKillSwitchTripped, got %v", err)
+	}
+	if len(drv.clicks) != 0 {
+		t.Fatalf("expected zero OS clicks when KillSwitch tripped during speech hold, got %d", len(drv.clicks))
+	}
+	eng.ResetKillSwitch()
+
+	// 2. Physical HID yield: user moves physical mouse -> synthetic click yields cleanly.
+	drv.mu.Lock()
+	drv.physicalInput = true
+	drv.physicalWhy = "physical mouse movement"
+	drv.mu.Unlock()
+	if _, _, err := eng.Click(context.Background(), NormalizedCoord{X: 300, Y: 300}, "left", 1); !errors.Is(err, ErrUserInputYield) {
+		t.Fatalf("expected ErrUserInputYield, got %v", err)
+	}
+	if yieldedReason != "physical mouse movement" {
+		t.Fatalf("unexpected OnPhysicalYield reason %q", yieldedReason)
+	}
+	drv.mu.Lock()
+	drv.physicalInput = false
+	drv.mu.Unlock()
+
+	// 3. FocusApplication brings running app forward across full desktop (empty AllowedApps).
+	focused, err := eng.FocusApplication(context.Background(), "Safari")
+	if err != nil || focused != "Safari" {
+		t.Fatalf("FocusApplication(Safari) = (%q, %v)", focused, err)
 	}
 }
