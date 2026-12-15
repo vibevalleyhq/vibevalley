@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"os"
 	"strconv"
-	"strings"
 
 	"github.com/egoist/mygo"
 	myui "github.com/egoist/mygo/ui"
@@ -17,17 +16,21 @@ import (
 	"vibevalley.dev/vibevalley/gui/mobile"
 	"vibevalley.dev/vibevalley/gui/shell/mobile"
 	"vibevalley.dev/vibevalley/internal/client/vdp"
+	"vibevalley.dev/vibevalley/internal/env"
 	_ "vibevalley.dev/vibevalley/locales"
 )
 
 func main() {
+	pairURL, _ := env.VarTrimmed("VIBEVALLEY_PAIR_URL")
+	remoteURL, _ := env.VarTrimmed("VIBEVALLEY_REMOTE_URL")
+	remoteToken, _ := env.VarTrimmed("VIBEVALLEY_REMOTE_TOKEN")
 	app := mobile.NewApp(shell.Options{
 		ConfigDir:   device.ConfigDir(),
 		AppVersion:  "0.9.0",
-		Dark:        os.Getenv("VIBEVALLEY_DARK") == "1",
-		PairURL:     os.Getenv("VIBEVALLEY_PAIR_URL"),
-		RemoteURL:   os.Getenv("VIBEVALLEY_REMOTE_URL"),
-		RemoteToken: os.Getenv("VIBEVALLEY_REMOTE_TOKEN"),
+		Dark:        env.VarFlag("VIBEVALLEY_DARK"),
+		PairURL:     pairURL,
+		RemoteURL:   remoteURL,
+		RemoteToken: remoteToken,
 	})
 	defer app.Close()
 
@@ -36,10 +39,10 @@ func main() {
 	})
 
 	var vdpGate *vdp.Gate
-	if rawPort, ok := os.LookupEnv("VIBEVALLEY_DEBUG_PORT"); ok {
-		port, err := strconv.Atoi(strings.TrimSpace(rawPort))
+	if rawPort, ok := env.VarTrimmed("VIBEVALLEY_DEBUG_PORT"); ok {
+		port, err := strconv.Atoi(rawPort)
 		if err == nil && port >= 0 {
-			vdpHome := strings.TrimSpace(os.Getenv("VIBEVALLEY_MOBILE_HOME"))
+			vdpHome, _ := env.VarTrimmed("VIBEVALLEY_MOBILE_HOME")
 			if vdpHome == "" {
 				vdpHome = device.ConfigDir()
 			}

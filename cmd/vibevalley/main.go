@@ -369,10 +369,10 @@ func parseDesktopFlags(args []string) (DesktopOptions, error) {
 		opts.HomeDir = env.Home()
 	}
 	if opts.RemoteURL == "" {
-		opts.RemoteURL = strings.TrimSpace(os.Getenv("VIBEVALLEY_SERVER"))
+		opts.RemoteURL, _ = env.VarTrimmed("VIBEVALLEY_SERVER")
 	}
 	if opts.RemoteToken == "" {
-		opts.RemoteToken = strings.TrimSpace(os.Getenv("VIBEVALLEY_REMOTE_TOKEN"))
+		opts.RemoteToken, _ = env.VarTrimmed("VIBEVALLEY_REMOTE_TOKEN")
 	}
 	if serverPortStr != "" {
 		p, err := strconv.Atoi(serverPortStr)
@@ -383,7 +383,7 @@ func parseDesktopFlags(args []string) (DesktopOptions, error) {
 		opts.ServerPortSet = true
 	}
 	if vdpPortStr == "" {
-		vdpPortStr = strings.TrimSpace(os.Getenv("VIBEVALLEY_DEBUG_PORT"))
+		vdpPortStr, _ = env.VarTrimmed("VIBEVALLEY_DEBUG_PORT")
 	}
 	if vdpPortStr != "" {
 		p, err := strconv.Atoi(vdpPortStr)

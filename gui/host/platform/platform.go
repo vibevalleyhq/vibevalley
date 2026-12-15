@@ -111,7 +111,7 @@ func DetectCapabilities() HostCapabilities {
 		GOARCH:          runtime.GOARCH,
 		StateDBPath:     StateDBPath(),
 		HomeDir:         env.Home(),
-		AnimationSilent: os.Getenv("VIBEVALLEY_NO_ANIMATION") == "1",
+		AnimationSilent: env.VarFlag("VIBEVALLEY_NO_ANIMATION"),
 	}
 	if IsAppRunning() {
 		caps.Notifications = mygo.NotificationsSupported()

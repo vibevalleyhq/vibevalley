@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/alecthomas/kong"
+	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/pkg/core"
 )
 
@@ -86,10 +87,10 @@ func Run(ctx context.Context, args []string, opts RunOptions) int {
 	out := NewOutput(root.JSON, opts.Out, opts.Err)
 	var client *Client
 	if opts.Home != "" {
-		envServer := os.Getenv("VIBEVALLEY_SERVER")
-		envTok := strings.TrimSpace(os.Getenv("VIBEVALLEY_REMOTE_TOKEN"))
+		envServer, _ := env.Var("VIBEVALLEY_SERVER")
+		envTok, _ := env.VarTrimmed("VIBEVALLEY_REMOTE_TOKEN")
 		if envTok == "" {
-			envTok = strings.TrimSpace(os.Getenv("VIBEVALLEY_TOKEN"))
+			envTok, _ = env.VarTrimmed("VIBEVALLEY_TOKEN")
 		}
 		stored, _ := LoadAuth(opts.Home)
 		announced := LoadAnnouncedServer(opts.Home)

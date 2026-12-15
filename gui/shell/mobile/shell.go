@@ -5,7 +5,6 @@ package shell
 import (
 	"context"
 	"log/slog"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -18,6 +17,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/device"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
+	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 
@@ -149,7 +149,7 @@ func (s *Shell) BindWindow(win *mygo.Window) {
 func (s *Shell) Bootstrap() {
 	pairLink := strings.TrimSpace(s.bootOpts.PairURL)
 	if pairLink == "" {
-		pairLink = strings.TrimSpace(os.Getenv("VIBEVALLEY_PAIR_URL"))
+		pairLink, _ = env.VarTrimmed("VIBEVALLEY_PAIR_URL")
 	}
 	if pairLink != "" {
 		s.HandleOpenURL(pairLink)
@@ -158,11 +158,11 @@ func (s *Shell) Bootstrap() {
 
 	remURL := strings.TrimSpace(s.bootOpts.RemoteURL)
 	if remURL == "" {
-		remURL = strings.TrimSpace(os.Getenv("VIBEVALLEY_REMOTE_URL"))
+		remURL, _ = env.VarTrimmed("VIBEVALLEY_REMOTE_URL")
 	}
 	remTok := strings.TrimSpace(s.bootOpts.RemoteToken)
 	if remTok == "" {
-		remTok = strings.TrimSpace(os.Getenv("VIBEVALLEY_REMOTE_TOKEN"))
+		remTok, _ = env.VarTrimmed("VIBEVALLEY_REMOTE_TOKEN")
 	}
 	if remURL != "" && remTok != "" {
 		s.ConnectWithTokenAsync(remURL, remTok, "")

@@ -629,7 +629,8 @@ func checkRetiredUIPathComments(pkg *packages.Package, file *ast.File, rp, rel s
 func isKnownAllowTag(tag string) bool {
 	switch tag {
 	case "map-any", "bare-go", "fmt-print", "time-now", "font-weight", "sync-io", "off-thread-signal", "ui-io", "raw-font-size", "ui-glyph",
-		"dynamic-in-design", "textinput-in-dynamic", "scroll-in-dynamic", "dynamic-style-of", "hover-signal", "menu-trigger-scope", "row-base-style-direction":
+		"dynamic-in-design", "textinput-in-dynamic", "scroll-in-dynamic", "dynamic-style-of", "hover-signal", "menu-trigger-scope",
+		"row-base-style-direction", "raw-vibevalley-env", "raw-settings-secret":
 		return true
 	default:
 		return false

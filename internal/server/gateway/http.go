@@ -12,7 +12,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,6 +20,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/core"
 )
@@ -36,11 +36,6 @@ const (
 )
 
 var sseHeartbeatInterval = 20 * time.Second
-
-func isEnvFlag(name string) bool {
-	v := strings.TrimSpace(strings.ToLower(os.Getenv(name)))
-	return v == "1" || v == "true" || v == "yes" || v == "on"
-}
 
 // IsAllowedRemoteIP reports whether ip is permitted for the remote listener:
 // loopback (127.0.0.0/8, ::1) and Tailscale CGNAT (100.64.0.0/10) are allowed by default;
@@ -165,8 +160,8 @@ func ServeRemote(server Server, ports GatewayPorts, addr string, allowLAN bool) 
 	if err != nil {
 		return nil, err
 	}
-	lanEnabled := allowLAN || isEnvFlag("VIBEVALLEY_REMOTE_ALLOW_LAN")
-	if !isEnvFlag("VIBEVALLEY_REMOTE_ALLOW_ALL") && !IsAllowedRemoteIP(ip, lanEnabled) {
+	lanEnabled := allowLAN || env.VarFlag("VIBEVALLEY_REMOTE_ALLOW_LAN")
+	if !env.VarFlag("VIBEVALLEY_REMOTE_ALLOW_ALL") && !IsAllowedRemoteIP(ip, lanEnabled) {
 		return nil, errors.New("remote listener allows loopback or Tailscale addresses only (enable allowLan or VIBEVALLEY_REMOTE_ALLOW_LAN=1 for plaintext LAN)")
 	}
 	return bindAndServe(server, ports, addr, true, "")

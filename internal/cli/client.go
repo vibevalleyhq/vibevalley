@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/pkg/core"
 	kitnet "vibevalley.dev/vibevalley/pkg/net"
 )
@@ -195,10 +196,10 @@ type Client struct {
 // NewClient constructs a Client reading environment variables, auth.json, and server.json.
 func NewClient(flagServer, flagToken string, dryRun bool, out Output, stdin io.Reader) *Client {
 	home := HomeDir()
-	envServer := os.Getenv("VIBEVALLEY_SERVER")
-	envTok := strings.TrimSpace(os.Getenv("VIBEVALLEY_REMOTE_TOKEN"))
+	envServer, _ := env.Var("VIBEVALLEY_SERVER")
+	envTok, _ := env.VarTrimmed("VIBEVALLEY_REMOTE_TOKEN")
 	if envTok == "" {
-		envTok = strings.TrimSpace(os.Getenv("VIBEVALLEY_TOKEN"))
+		envTok, _ = env.VarTrimmed("VIBEVALLEY_TOKEN")
 	}
 	stored, _ := LoadAuth(home)
 	announced := LoadAnnouncedServer(home)
@@ -305,9 +306,9 @@ func (c *Client) attachHeaders(req *http.Request) {
 	if c.hasToken {
 		req.Header.Set("Authorization", "Bearer "+c.token.Expose())
 	}
-	if agent := strings.TrimSpace(os.Getenv("VIBEVALLEY_AGENT")); agent != "" {
+	if agent, ok := env.VarTrimmed("VIBEVALLEY_AGENT"); ok {
 		req.Header.Set("X-Vibevalley-Agent", agent)
-	} else if rt := strings.TrimSpace(os.Getenv("VIBEVALLEY_RUNTIME")); rt != "" {
+	} else if rt, ok := env.VarTrimmed("VIBEVALLEY_RUNTIME"); ok {
 		req.Header.Set("X-Vibevalley-Runtime", rt)
 	} else if rt := detectTerminalRuntime(); rt != "" {
 		req.Header.Set("X-Vibevalley-Runtime", rt)

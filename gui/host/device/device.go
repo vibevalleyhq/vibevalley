@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -34,7 +35,7 @@ func CurrentPlatform() protocol.RemotePlatform {
 
 // DefaultDeviceName returns a human-readable default device name for pairing exchange.
 func DefaultDeviceName() string {
-	if v := strings.TrimSpace(os.Getenv("VIBEVALLEY_DEVICE_NAME")); v != "" {
+	if v, ok := env.VarTrimmed("VIBEVALLEY_DEVICE_NAME"); ok {
 		return v
 	}
 	if host, err := os.Hostname(); err == nil && strings.TrimSpace(host) != "" {
@@ -48,7 +49,7 @@ func DefaultDeviceName() string {
 
 // ConfigDir resolves the mobile client's local configuration directory.
 func ConfigDir() string {
-	if custom := strings.TrimSpace(os.Getenv("VIBEVALLEY_MOBILE_HOME")); custom != "" {
+	if custom, ok := env.VarTrimmed("VIBEVALLEY_MOBILE_HOME"); ok {
 		return custom
 	}
 	if dir, err := os.UserConfigDir(); err == nil && dir != "" {

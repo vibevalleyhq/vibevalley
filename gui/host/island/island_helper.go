@@ -34,7 +34,7 @@ func DiscoverIslandHelperBinary() string {
 		return ""
 	}
 	var candidates []string
-	if envBin := strings.TrimSpace(os.Getenv("VIBEVALLEY_ISLAND")); envBin != "" {
+	if envBin, ok := env.VarTrimmed("VIBEVALLEY_ISLAND"); ok {
 		candidates = append(candidates, envBin)
 	}
 	if exe, err := os.Executable(); err == nil {
