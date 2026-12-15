@@ -39,12 +39,23 @@ func DefaultRegistry() *oar.Registry {
 	return reg
 }
 
+// ChatRouting supplies live multi-provider routing, available models, and default model
+// resolution from VibeValley's ProviderService into Vivian.
+type ChatRouting struct {
+	Resolve      func(model string) ai.RoutedPlan
+	ListModels   func() []oarcore.ModelInfo
+	DefaultModel func() string
+	HasReadyKey  func() bool
+	DeepSeekBase func() string
+}
+
 // VibeValleyRuntime implements oar.Runtime for the built-in durable `vivian` agent.
 type VibeValleyRuntime struct {
-	key    KeySource
-	dir    string
-	client ai.ModelClient
-	search tools.SearchResolver
+	key     KeySource
+	dir     string
+	client  ai.ModelClient
+	routing *ChatRouting
+	search  tools.SearchResolver
 
 	execMu    sync.Mutex
 	execution *harness.SharedExecution
@@ -113,9 +124,18 @@ func (r *VibeValleyRuntime) WithClient(client ai.ModelClient) *VibeValleyRuntime
 	return r
 }
 
+// WithChatRouting binds live multi-provider routing and model discovery from ProviderService.
+func (r *VibeValleyRuntime) WithChatRouting(routing *ChatRouting) *VibeValleyRuntime {
+	r.routing = routing
+	return r
+}
+
 func (r *VibeValleyRuntime) resolveClient() ai.ModelClient {
 	if r.client != nil {
 		return r.client
+	}
+	if r.routing != nil && r.routing.Resolve != nil {
+		return ai.NewRoutedModelClient(r.routing.Resolve)
 	}
 	key := r.key
 	return ai.NewDeepSeekClient(func() string { return key() })
@@ -207,7 +227,11 @@ func (r *VibeValleyRuntime) RefusedOptions() []oarcore.RefusableOption {
 func (r *VibeValleyRuntime) ProbesStartAgent() bool { return false }
 
 func (r *VibeValleyRuntime) Installation(_ context.Context) oarcore.Installation {
-	if r.client != nil || strings.TrimSpace(r.key()) != "" {
+	ready := r.client != nil || strings.TrimSpace(r.key()) != ""
+	if !ready && r.routing != nil && r.routing.HasReadyKey != nil {
+		ready = r.routing.HasReadyKey()
+	}
+	if ready {
 		ver := "0.1.0"
 		return oarcore.Installation{
 			Kind:    oarcore.InstallAvailable,
@@ -219,6 +243,11 @@ func (r *VibeValleyRuntime) Installation(_ context.Context) oarcore.Installation
 }
 
 func (r *VibeValleyRuntime) ListModels(_ context.Context) ([]oarcore.ModelInfo, error) {
+	if r.routing != nil && r.routing.ListModels != nil {
+		if routed := r.routing.ListModels(); len(routed) > 0 {
+			return routed, nil
+		}
+	}
 	cat := ai.Catalog()
 	models := make([]oarcore.ModelInfo, 0, len(cat))
 	for _, spec := range cat {
@@ -241,12 +270,26 @@ func (r *VibeValleyRuntime) AccountUsage(ctx context.Context) (oarcore.AccountUs
 	}
 	key := strings.TrimSpace(r.key())
 	if key == "" {
+		if r.routing != nil && r.routing.HasReadyKey != nil && r.routing.HasReadyKey() {
+			return oarcore.AccountUsage{
+				Kind:   oarcore.AccountUsageUnsupported,
+				Reason: "capability_unavailable",
+			}, nil
+		}
 		return oarcore.AccountUsage{
 			Kind:   oarcore.AccountUsageReauthRequired,
 			Reason: "credentials_missing",
 		}, nil
 	}
-	client := ai.NewDeepSeekClient(func() string { return key })
+	var client *ai.OpenAiClient
+	if r.routing != nil && r.routing.DeepSeekBase != nil {
+		if base := strings.TrimSpace(r.routing.DeepSeekBase()); base != "" {
+			client = ai.NewOpenAiClient(base, func() string { return key })
+		}
+	}
+	if client == nil {
+		client = ai.NewDeepSeekClient(func() string { return key })
+	}
 	balance, err := client.FetchBalance(ctx)
 	if err != nil {
 		return oarcore.AccountUsage{
@@ -296,10 +339,17 @@ func (r *VibeValleyRuntime) Open(ctx context.Context, opts oarcore.SessionOption
 	var model string
 	switch {
 	case requestedRaw == "":
-		if spec, ok := ai.FindModel(ai.DefaultModel); ok {
-			model = spec.ID
-		} else {
-			model = ai.DefaultModel
+		if r.routing != nil && r.routing.DefaultModel != nil {
+			if m := strings.TrimSpace(r.routing.DefaultModel()); m != "" {
+				model = m
+			}
+		}
+		if model == "" {
+			if spec, ok := ai.FindModel(ai.DefaultModel); ok {
+				model = spec.ID
+			} else {
+				model = ai.DefaultModel
+			}
 		}
 	case strings.HasPrefix(requestedRaw, "deepseek-official/"):
 		stripped := strings.TrimPrefix(requestedRaw, "deepseek-official/")

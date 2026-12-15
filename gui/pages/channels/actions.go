@@ -554,13 +554,30 @@ func (pg *Page) SpeakChannelMessage(s *shell.Shell, msgID, text string) error {
 	if msgID == "" {
 		msgID = "speech-channel"
 	}
+	conn := "moss"
+	rev := int64(1)
+	if ps, err := shell.CallRPC[protocol.ProviderStatus](context.Background(), s, protocol.EndpointProviderGet, nil); err == nil {
+		if ps.Revision > 0 {
+			rev = ps.Revision
+		}
+		if ps.Speech != nil && strings.TrimSpace(ps.Speech.Connection) != "" {
+			conn = strings.TrimSpace(ps.Speech.Connection)
+		} else {
+			for _, c := range ps.Connections {
+				if c.Adapter == protocol.ProviderConnectionAdapterMoss && c.Enabled {
+					conn = c.Id
+					break
+				}
+			}
+		}
+	}
 	_, err := s.Bridge.Call(context.Background(), protocol.EndpointMediaSpeechCreate.Op(), protocol.MediaSpeechRequest{
 		Id:         msgID,
 		Text:       strings.TrimSpace(text),
-		Voice:      "alloy",
+		Voice:      "6c3152b1-1d4f-4e49-ade3-09f447712fec",
 		Format:     protocol.MediaAudioFormatMp3,
-		Connection: "default",
-		Revision:   1,
+		Connection: conn,
+		Revision:   rev,
 	})
 	pg.setChannelNotice(s, err, locales.ChannelsNoticeSpeechQueued())
 	return err

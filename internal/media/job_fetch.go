@@ -31,8 +31,8 @@ func (m *Media) failed(ctx context.Context, id string, outcome Outcome) {
 	})
 }
 
-func (m *Media) follow(ctx context.Context, id, key, path string, body MossBody, stop *Stop) {
-	taskID, verr := m.moss.Submit(ctx, key, path, body, stop)
+func (m *Media) follow(ctx context.Context, id string, account Account, path string, body MossBody, stop *Stop) {
+	taskID, verr := m.moss.forAccount(account).Submit(ctx, account.Key, path, body, stop)
 	if verr != nil {
 		if !stop.Aborted() {
 			m.failed(ctx, id, verr.Outcome)
@@ -76,7 +76,7 @@ func (m *Media) poll(ctx context.Context, id string, stop *Stop) {
 		if aerr != nil {
 			break
 		}
-		task, verr := m.moss.Task(ctx, account.Key, *r.RemoteTask, stop)
+		task, verr := m.moss.forAccount(account).Task(ctx, account.Key, *r.RemoteTask, stop)
 		if verr != nil {
 			if !verr.Retryable() {
 				break

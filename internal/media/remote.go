@@ -89,7 +89,7 @@ func (m *Media) upload(ctx context.Context, id string, input protocol.MediaInput
 		return "", OutcomeNotSubmitted
 	}
 
-	remoteID, uploaded, verr := m.moss.Upload(ctx, account.Key, rc, input.Size, filename, string(input.Kind), stop)
+	remoteID, uploaded, verr := m.moss.forAccount(account).Upload(ctx, account.Key, rc, input.Size, filename, string(input.Kind), stop)
 	var (
 		state    RemoteState
 		storedID *string
@@ -158,7 +158,7 @@ func (m *Media) removeRemote(ctx context.Context, id string) error {
 	}
 	for _, file := range left {
 		if account != nil && file.kept() && file.RemoteID != nil {
-			if verr := m.moss.DeleteFile(ctx, account.Key, *file.RemoteID); verr != nil {
+			if verr := m.moss.forAccount(*account).DeleteFile(ctx, account.Key, *file.RemoteID); verr != nil {
 				return refusedErr("remoteCleanupFailed")
 			}
 		}

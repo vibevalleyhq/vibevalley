@@ -103,7 +103,7 @@ func (m Moss) send(ctx context.Context, req vendorCall, accept string) (*HTTPRes
 	}
 	resp, err := m.Fetch.Fetch(ctx, HTTPRequest{
 		Method:  req.method,
-		URL:     protocol.MossBaseURL + req.path,
+		URL:     m.baseURL() + req.path,
 		Headers: headers,
 		Body:    req.body,
 		Timeout: req.timeout,

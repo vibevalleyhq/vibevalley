@@ -104,6 +104,7 @@ type Account struct {
 	Connection  string
 	Revision    int64
 	Model       string
+	BaseURL     string
 	Fingerprint string
 	Key         string
 }
@@ -119,6 +120,7 @@ func keyedAccount(a protocol.SceneAccount) Account {
 		Connection:  a.Connection,
 		Revision:    a.Revision,
 		Model:       a.Model,
+		BaseURL:     strings.TrimRight(strings.TrimSpace(a.BaseURL), "/"),
 		Fingerprint: Fingerprint(rawKey),
 		Key:         rawKey,
 	}
@@ -222,7 +224,22 @@ type MultipartPart struct {
 
 // Moss is the MOSS multimodal API client routed through Fetcher.
 type Moss struct {
-	Fetch Fetcher
+	Fetch   Fetcher
+	BaseURL string
+}
+
+func (m Moss) baseURL() string {
+	if u := strings.TrimRight(strings.TrimSpace(m.BaseURL), "/"); u != "" {
+		return u
+	}
+	return protocol.MossBaseURL
+}
+
+func (m Moss) forAccount(a Account) Moss {
+	if u := strings.TrimRight(strings.TrimSpace(a.BaseURL), "/"); u != "" {
+		m.BaseURL = u
+	}
+	return m
 }
 
 var (

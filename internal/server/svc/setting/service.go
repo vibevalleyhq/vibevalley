@@ -17,14 +17,15 @@ import (
 
 // Deps declares the explicit, immutable dependencies of the Setting service.
 type Deps struct {
-	Home             string
-	WorkRoot         string
-	Version          string
-	Clock            core.Clock
-	EnvDeepSeekKey   string
-	EnvMossKey       string
-	EnvGitHubToken   string
-	StorageBackendID string
+	Home               string
+	WorkRoot           string
+	Version            string
+	Clock              core.Clock
+	EnvDeepSeekKey     string
+	EnvDeepSeekBaseURL string
+	EnvMossKey         string
+	EnvGitHubToken     string
+	StorageBackendID   string
 }
 
 type persistedMemorySource struct {
@@ -56,12 +57,13 @@ type Service struct {
 	workRoot         string
 	version          string
 	clock            core.Clock
-	filePath         string
-	envDeepSeekKey   string
-	envMossKey       string
-	envGitHubToken   string
-	storageBackendID string
-	data             persistedSettings
+	filePath           string
+	envDeepSeekKey     string
+	envDeepSeekBaseURL string
+	envMossKey         string
+	envGitHubToken     string
+	storageBackendID   string
+	data               persistedSettings
 }
 
 // Open loads (or initializes) settings.json under deps.Home.
@@ -71,14 +73,15 @@ func Open(_ context.Context, deps Deps) *Service {
 		clk = core.SystemClock{}
 	}
 	svc := &Service{
-		home:             deps.Home,
-		workRoot:         deps.WorkRoot,
-		version:          deps.Version,
-		clock:            clk,
-		filePath:         filepath.Join(deps.Home, env.SettingsFile),
-		envDeepSeekKey:   strings.TrimSpace(deps.EnvDeepSeekKey),
-		envMossKey:       strings.TrimSpace(deps.EnvMossKey),
-		envGitHubToken:   strings.TrimSpace(deps.EnvGitHubToken),
+		home:               deps.Home,
+		workRoot:           deps.WorkRoot,
+		version:            deps.Version,
+		clock:              clk,
+		filePath:           filepath.Join(deps.Home, env.SettingsFile),
+		envDeepSeekKey:     strings.TrimSpace(deps.EnvDeepSeekKey),
+		envDeepSeekBaseURL: strings.TrimRight(strings.TrimSpace(deps.EnvDeepSeekBaseURL), "/"),
+		envMossKey:         strings.TrimSpace(deps.EnvMossKey),
+		envGitHubToken:     strings.TrimSpace(deps.EnvGitHubToken),
 		storageBackendID: deps.StorageBackendID,
 		data: persistedSettings{
 			Locale:          protocol.LocaleZh,
@@ -307,6 +310,81 @@ func (s *Service) EffectiveDeepSeekKey() string {
 		return k
 	}
 	return s.envDeepSeekKey
+}
+
+func (s *Service) effectiveDeepSeekBaseURLLocked() string {
+	if s.data.Providers != nil {
+		if b := s.data.Providers.Orchestrator; b != nil && strings.TrimSpace(b.Connection) != "" {
+			for _, c := range s.data.Providers.Connections {
+				if c.ID == b.Connection && c.Enabled && c.Adapter == protocol.ProviderConnectionAdapterDeepSeek && c.BaseURL != nil {
+					if u := strings.TrimRight(strings.TrimSpace(*c.BaseURL), "/"); u != "" {
+						return u
+					}
+				}
+			}
+		}
+		for _, c := range s.data.Providers.Connections {
+			if c.Enabled && c.Adapter == protocol.ProviderConnectionAdapterDeepSeek && c.BaseURL != nil {
+				if u := strings.TrimRight(strings.TrimSpace(*c.BaseURL), "/"); u != "" {
+					return u
+				}
+			}
+		}
+	}
+	if s.envDeepSeekBaseURL != "" {
+		return s.envDeepSeekBaseURL
+	}
+	return protocol.ProviderConnectionAdapterDeepSeek.DefaultBaseURL()
+}
+
+// EffectiveDeepSeekBaseURL returns the configured DeepSeek base URL (provider connection > env > default).
+func (s *Service) EffectiveDeepSeekBaseURL() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.effectiveDeepSeekBaseURLLocked()
+}
+
+// HasChatKey reports whether at least one chat-capable AI provider has an active API key.
+func (s *Service) HasChatKey() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.hasChatKeyLocked()
+}
+
+// ActiveSecrets returns all non-empty persisted and environment API keys/tokens for output scrubbing.
+func (s *Service) ActiveSecrets() []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	seen := make(map[string]struct{}, 8)
+	var out []string
+	add := func(raw string) {
+		k := strings.TrimSpace(raw)
+		if k == "" {
+			return
+		}
+		if _, dup := seen[k]; dup {
+			return
+		}
+		seen[k] = struct{}{}
+		out = append(out, k)
+	}
+	add(s.data.DeepSeekAPIKey)
+	add(s.envDeepSeekKey)
+	add(s.envMossKey)
+	add(s.data.GitHubToken)
+	add(s.envGitHubToken)
+	if s.data.Providers != nil {
+		for _, c := range s.data.Providers.Connections {
+			add(c.Key)
+		}
+		if s.data.Providers.WebSearch != nil {
+			add(s.data.Providers.WebSearch.Key)
+		}
+	}
+	for _, m := range s.data.MemorySources {
+		add(m.Key)
+	}
+	return out
 }
 
 // ConnectorOutboxSettings returns the active connector outbox auto-cleanup settings.

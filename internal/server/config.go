@@ -20,6 +20,7 @@ type Config struct {
 	Version             string
 	Channel             string
 	DeepSeekAPIKey      protocol.Secret
+	DeepSeekBaseURL     string
 	MossAPIKey          protocol.Secret
 	GitHubToken         *protocol.Secret
 	Starters            []string
@@ -78,6 +79,9 @@ func ConfigFromEnv(home, version string) (Config, error) {
 	cfg.WorkRoot = env.WorkRootFrom(envWorkRoot, userHome)
 	cfg.Version = version
 	cfg.DeepSeekAPIKey = parsed.DeepSeekAPIKey
+	if parsed.DeepSeekBaseURL != nil {
+		cfg.DeepSeekBaseURL = strings.TrimSpace(*parsed.DeepSeekBaseURL)
+	}
 	if mossKey, ok := env.VarTrimmed("MOSS_API_KEY"); ok {
 		cfg.MossAPIKey = protocol.NewSecret(mossKey)
 	}

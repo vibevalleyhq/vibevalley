@@ -22,9 +22,9 @@ func (pg *Page) UpdateProviderConfig(s *shell.Shell, prov ProviderConfig, apiKey
 		return nil
 	}
 	pg.extraMu.Lock()
-	rev := pg.extra.providerRevision
-	if rev <= 0 {
-		rev = 1
+	upd := pg.buildProviderUpdateLocked()
+	if upd.Revision <= 0 {
+		upd.Revision = 1
 	}
 	pg.extraMu.Unlock()
 
@@ -38,11 +38,19 @@ func (pg *Page) UpdateProviderConfig(s *shell.Shell, prov ProviderConfig, apiKey
 	if k := strings.TrimSpace(apiKey); k != "" {
 		conn.Key = protocol.SetString(k)
 	}
+	replaced := false
+	for i := range upd.Connections {
+		if upd.Connections[i].Id == conn.Id {
+			upd.Connections[i] = conn
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		upd.Connections = append(upd.Connections, conn)
+	}
 	var retErr error
-	shell.CallRPCAsync(s, "provider-update-"+prov.ID, 10*time.Second, protocol.EndpointProviderUpdate, protocol.ProviderUpdate{
-		Revision:    rev,
-		Connections: []protocol.ProviderConnectionUpdate{conn},
-	}, func(ps protocol.ProviderStatus, err error) {
+	shell.CallRPCAsync(s, "provider-update-"+prov.ID, 10*time.Second, protocol.EndpointProviderUpdate, upd, func(ps protocol.ProviderStatus, err error) {
 		retErr = err
 		pg.mu.Lock()
 		pg.SelectedProviderID = prov.ID
@@ -328,6 +336,9 @@ func (pg *Page) saveProviderDraft(s *shell.Shell, enableID string, onSaved func(
 		}
 		pg.extraMu.Unlock()
 		flushWrites(writes)
+		if err == nil {
+			pg.refreshAfterProviderMutation(s)
+		}
 		s.Bump()
 		if err == nil && onSaved != nil {
 			onSaved()
@@ -378,6 +389,9 @@ func (pg *Page) verifyProviderConn(s *shell.Shell, id string) {
 		}
 		pg.extraMu.Unlock()
 		flushWrites(writes)
+		if err == nil {
+			pg.refreshAfterProviderMutation(s)
+		}
 		if picker != "" && s.Route == shell.RouteSettings && s.SubRoute == "/providers" {
 			pg.fieldSig(picker).Set("")
 			pg.flagSig(picker).Set(true)
@@ -524,7 +538,9 @@ func (pg *Page) markProviderSourceSettings(providerID string) {
 	ux := pg.ux
 	pg.uxMu.Lock()
 	ux.providerSources[providerID] = "settings"
-	ux.providerChatReady = true
+	if providerID != string(protocol.ProviderConnectionAdapterMoss) {
+		ux.providerChatReady = true
+	}
 	pg.uxMu.Unlock()
 }
 

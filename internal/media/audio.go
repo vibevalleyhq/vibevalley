@@ -219,14 +219,14 @@ func (m *Media) generateAudio(ctx context.Context, r *Record, account Account, s
 			m.failed(ctx, id, verr.Outcome)
 			return
 		}
-		m.follow(ctx, id, account.Key, "/audio/speech/speakers", body, stop)
+		m.follow(ctx, id, account, "/audio/speech/speakers", body, stop)
 	case "voiceDesign":
 		body, verr := PrepareDesign(account.Model, r.Ask.VoiceDesign.Text, r.Ask.VoiceDesign.Instruction, string(r.Ask.VoiceDesign.Format))
 		if verr != nil {
 			m.failed(ctx, id, verr.Outcome)
 			return
 		}
-		m.follow(ctx, id, account.Key, "/audio/voice/generations", body, stop)
+		m.follow(ctx, id, account, "/audio/voice/generations", body, stop)
 	case "clone":
 		if r.Input == nil {
 			m.failed(ctx, id, OutcomeNotSubmitted)
@@ -237,7 +237,7 @@ func (m *Media) generateAudio(ctx context.Context, r *Record, account Account, s
 			m.failed(ctx, id, OutcomeNotSubmitted)
 			return
 		}
-		voice, verr := m.moss.CloneVoice(ctx, account.Key, data, name, r.Ask.Clone.Name, stop)
+		voice, verr := m.moss.forAccount(account).CloneVoice(ctx, account.Key, data, name, r.Ask.Clone.Name, stop)
 		if verr != nil {
 			if !stop.Aborted() {
 				m.failed(ctx, id, verr.Outcome)
@@ -272,7 +272,7 @@ func (m *Media) generateAudio(ctx context.Context, r *Record, account Account, s
 		if r.Ask.Transcription.Streaming != nil && *r.Ask.Transcription.Streaming {
 			m.receiveTranscript(ctx, id, account, body, stop)
 		} else {
-			m.follow(ctx, id, account.Key, "/audio/transcriptions", body, stop)
+			m.follow(ctx, id, account, "/audio/transcriptions", body, stop)
 		}
 	default:
 		m.failed(ctx, id, OutcomeUnknown)
@@ -288,7 +288,7 @@ func (m *Media) receiveTranscript(ctx context.Context, id string, account Accoun
 		savedAt  time.Time
 		dirty    bool
 	)
-	serr := m.moss.TranscriptionStream(ctx, account.Key, body, stop, func(ev TranscriptionVendorEvent) error {
+	serr := m.moss.forAccount(account).TranscriptionStream(ctx, account.Key, body, stop, func(ev TranscriptionVendorEvent) error {
 		switch ev.Kind {
 		case "task_created":
 			m.recordRemoteTask(ctx, id, ev.TaskID)

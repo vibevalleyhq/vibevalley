@@ -256,7 +256,7 @@ func (m *Media) understand(ctx context.Context, r *Record, req *protocol.MediaUn
 		m.failed(ctx, id, verr.Outcome)
 		return
 	}
-	result, verr := m.moss.Understand(ctx, account.Key, body, stop)
+	result, verr := m.moss.forAccount(account).Understand(ctx, account.Key, body, stop)
 	if stop.Aborted() {
 		return
 	}

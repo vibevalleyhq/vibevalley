@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -105,7 +104,7 @@ func (b *Bridge) resolveSessionEnvAndPromptFallback(
 ) (envVars []oarcore.EnvVar, appendSys *string, inlineSysPrefix string) {
 	envMap := make(map[string]string, len(req.Env)+1)
 	maps.Copy(envMap, req.Env)
-	if normRT == "dsh" && strings.TrimSpace(envMap["DEEPSEEK_API_KEY"]) == "" && strings.TrimSpace(os.Getenv("DEEPSEEK_API_KEY")) == "" && b.keySource != nil {
+	if normRT == "dsh" && strings.TrimSpace(envMap["DEEPSEEK_API_KEY"]) == "" && b.keySource != nil {
 		if k := strings.TrimSpace(b.keySource()); k != "" {
 			envMap["DEEPSEEK_API_KEY"] = k
 		}

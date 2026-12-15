@@ -10,6 +10,7 @@ import (
 
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -37,6 +38,17 @@ func (pg *Page) ensureSettingsStatusLoaded(s *shell.Shell) {
 		flushWrites(writes)
 		s.Bump()
 	})
+}
+
+func (pg *Page) refreshAfterProviderMutation(s *shell.Shell) {
+	pg.extraMu.Lock()
+	pg.extra.settingsLoaded = false
+	pg.extra.voiceCatalogLoaded = false
+	pg.extraMu.Unlock()
+	if s != nil && s.Store != nil && s.Store.Catalog != nil {
+		s.Store.Catalog.Invalidate(state.CatalogRuntimes)
+	}
+	pg.ensureSettingsStatusLoaded(s)
 }
 
 func (pg *Page) applySettingsStatusLocked(st *protocol.SettingsStatus, force bool) []func() {

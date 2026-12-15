@@ -174,7 +174,7 @@ func (m *Media) receiveSpeech(ctx context.Context, id string, account Account, b
 		duration *float64
 		complete bool
 	)
-	serr := m.moss.SpeechStream(ctx, account.Key, body, stop, func(ev SpeechVendorEvent) error {
+	serr := m.moss.forAccount(account).SpeechStream(ctx, account.Key, body, stop, func(ev SpeechVendorEvent) error {
 		switch ev.Kind {
 		case "task_created":
 			m.recordRemoteTask(ctx, id, ev.TaskID)

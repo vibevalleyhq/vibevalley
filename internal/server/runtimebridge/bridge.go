@@ -27,6 +27,7 @@ import (
 	"vibevalley.dev/vibevalley/pkg/agent/extensions/vivianplugin"
 	"vibevalley.dev/vibevalley/pkg/agent/harness"
 	agentruntime "vibevalley.dev/vibevalley/pkg/agent/runtime"
+	"vibevalley.dev/vibevalley/pkg/agent/tools"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	kitnet "vibevalley.dev/vibevalley/pkg/net"
 	"vibevalley.dev/vibevalley/pkg/oar"
@@ -61,6 +62,10 @@ type Options struct {
 	ScriptedScript *oar.Script
 	// KeySource supplies an API key for the built-in Vivian (kit/agent/runtime) runtime.
 	KeySource agentruntime.KeySource
+	// ChatRouting optionally supplies live multi-provider routing and model discovery for Vivian.
+	ChatRouting *agentruntime.ChatRouting
+	// SearchResolver optionally overrides Vivian's web search settings resolver (settings > env).
+	SearchResolver tools.SearchResolver
 	// Locale controls localized preset/support text in ProbeRuntimes (default "zh").
 	Locale string
 	// AttachmentReader optionally serves MachineAttachmentFetch requests over Machine WS.
@@ -244,6 +249,12 @@ func OpenBridge(ctx context.Context, opts Options) (*Bridge, error) {
 		keySrc = func() string { return "" }
 	}
 	vivian := agentruntime.NewVibeValleyRuntime(keySrc, opts.Home).WithExecution(exec)
+	if opts.ChatRouting != nil {
+		vivian.WithChatRouting(opts.ChatRouting)
+	}
+	if opts.SearchResolver != nil {
+		vivian.WithSearch(opts.SearchResolver)
+	}
 	if opts.Gateway != nil {
 		vivian.WithGateway(opts.Gateway)
 	}
