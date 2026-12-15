@@ -441,7 +441,7 @@ func (r *Router) registerEndpoints() {
 	bindInOutErr(r, protocol.EndpointProviderUpdate, func(_ context.Context, req protocol.ProviderUpdate) (protocol.ProviderStatus, *protocol.ApiError) {
 		res, apiErr := r.d.provider.Update(req)
 		if apiErr == nil && r.d.agent != nil {
-			r.d.agent.RefreshVivianStatus(r.d.setting.EffectiveDeepSeekKey() != "")
+			r.d.agent.RefreshVivianStatus(r.d.setting.HasChatKey())
 		}
 		return res, apiErr
 	})
@@ -455,7 +455,7 @@ func (r *Router) registerEndpoints() {
 		res, apiErr := r.d.setting.Update(req)
 		if apiErr == nil {
 			if req.DeepseekApiKey != nil && r.d.agent != nil {
-				r.d.agent.RefreshVivianStatus(r.d.setting.EffectiveDeepSeekKey() != "")
+				r.d.agent.RefreshVivianStatus(r.d.setting.HasChatKey())
 			}
 			if req.ConnectorOutbox != nil && req.ConnectorOutbox.AutoDropExcess && r.d.connector != nil {
 				r.d.connector.EnforceOutboxPolicyAll(ctx)

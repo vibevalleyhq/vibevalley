@@ -593,7 +593,7 @@ func (m *Media) generate(ctx context.Context, r Record, stop *Stop) {
 		if req.Streaming != nil && *req.Streaming {
 			m.receiveSpeech(ctx, id, held.account, *held.body, stop)
 		} else if req.Asynchronous != nil && *req.Asynchronous {
-			taskID, verr := m.moss.SpeechTask(ctx, held.account.Key, *held.body, stop)
+			taskID, verr := m.moss.forAccount(held.account).SpeechTask(ctx, held.account.Key, *held.body, stop)
 			if verr != nil {
 				if !stop.Aborted() {
 					m.failed(ctx, id, verr.Outcome)
@@ -605,7 +605,7 @@ func (m *Media) generate(ctx context.Context, r Record, stop *Stop) {
 			})
 			m.poll(ctx, id, stop)
 		} else {
-			g, verr := m.moss.SpeechGenerate(ctx, held.account.Key, *held.body, stop)
+			g, verr := m.moss.forAccount(held.account).SpeechGenerate(ctx, held.account.Key, *held.body, stop)
 			if verr != nil {
 				if !stop.Aborted() {
 					m.failed(ctx, id, verr.Outcome)
@@ -622,7 +622,7 @@ func (m *Media) generate(ctx context.Context, r Record, stop *Stop) {
 }
 
 func (m *Media) generateImage(ctx context.Context, id string, width, height int64, account Account, body MossBody, stop *Stop) {
-	rawURL, usage, verr := m.moss.Image(ctx, account.Key, body, width, height, stop)
+	rawURL, usage, verr := m.moss.forAccount(account).Image(ctx, account.Key, body, width, height, stop)
 	if stop.Aborted() {
 		return
 	}

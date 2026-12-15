@@ -151,6 +151,123 @@ func TestDeepSeekKeyResolvedFromProviderConnectionsAndExcludesMoss(t *testing.T)
 	}
 }
 
+func TestProviderRoutingMultiVendorBaseURLWebSearchAndSceneFallback(t *testing.T) {
+	t.Setenv("DEEPSEEK_API_KEY", "")
+	t.Setenv("MOSS_API_KEY", "")
+	t.Setenv("TAVILY_API_KEY", "")
+	t.Setenv("VIBEVALLEY_SEARCH_API_KEY", "")
+
+	home := t.TempDir()
+	svc := Open(context.Background(), Deps{
+		Home:       home,
+		WorkRoot:   filepath.Join(home, "work"),
+		Version:    "0.9.0-test",
+		Clock:      kitcore.NewManualClock(1_735_000_000_000),
+		EnvMossKey: "sk-moss-env-9999",
+	})
+	prov := NewProvider(svc)
+
+	// 1. Verify MOSS with env key succeeds and MOSS SceneAccount falls back to canonical valid models.
+	ps, apiErr := prov.Verify(context.Background(), protocol.ProviderVerifyRequest{Connection: "moss"})
+	if apiErr != nil {
+		t.Fatalf("verify moss env: %v", apiErr)
+	}
+	if acc, ok := prov.SceneAccount(protocol.ProviderSceneImage); !ok || acc.Model != protocol.ImageModels[0] {
+		t.Fatalf("expected MOSS image fallback account with %q, got ok=%v acc=%+v", protocol.ImageModels[0], ok, acc)
+	}
+	if acc, ok := prov.SceneAccount(protocol.ProviderSceneSpeech); !ok || acc.Model != protocol.SpeechModels[0] {
+		t.Fatalf("expected MOSS speech fallback account with %q, got ok=%v acc=%+v", protocol.SpeechModels[0], ok, acc)
+	}
+
+	// 2. Configure custom-BaseURL OpenAI + Anthropic + disabled DeepSeek + custom MOSS BaseURL + WebSearch.
+	dsKey := "sk-ds-old-1111"
+	_, apiErr = svc.Update(protocol.SettingsUpdate{DeepseekApiKey: &dsKey})
+	if apiErr != nil {
+		t.Fatalf("legacy deepseek update: %v", apiErr)
+	}
+	openaiKey := "sk-openai-live-2222"
+	openaiBase := "https://proxy.example.com/v1"
+	anthKey := "sk-anth-live-3333"
+	mossBase := "https://moss-proxy.example.com/v1"
+	wsKey := "tvly-secret-4444"
+	ps, apiErr = prov.Update(protocol.ProviderUpdate{
+		Revision: ps.Revision,
+		Connections: []protocol.ProviderConnectionUpdate{
+			{Id: "deepseek", Name: "DeepSeek", Adapter: protocol.ProviderConnectionAdapterDeepSeek, Enabled: false},
+			{Id: "openai", Name: "OpenAI", Adapter: protocol.ProviderConnectionAdapterOpenAi, Enabled: true, Key: protocol.SetString(openaiKey), BaseUrl: protocol.SetString(openaiBase)},
+			{Id: "anthropic", Name: "Anthropic", Adapter: protocol.ProviderConnectionAdapterAnthropic, Enabled: true, Key: protocol.SetString(anthKey)},
+			{Id: "moss", Name: "MOSS", Adapter: protocol.ProviderConnectionAdapterMoss, Enabled: true, BaseUrl: protocol.SetString(mossBase)},
+		},
+		Orchestrator: &protocol.ProviderBinding{Connection: "openai", Model: "gpt-4.1"},
+		ScenePolicies: []protocol.ProviderScenePolicy{
+			{
+				Scene:     protocol.ProviderSceneOrchestrator,
+				WebSearch: new(true),
+				Fallbacks: []protocol.ProviderBinding{{Connection: "anthropic", Model: "claude-sonnet-4-20250514"}},
+			},
+		},
+		WebSearch: &protocol.WebSearchUpdate{
+			Engine: protocol.WebSearchEngineTavily,
+			Key:    protocol.SetString(wsKey),
+		},
+	})
+	if apiErr != nil {
+		t.Fatalf("provider update multi-vendor: %v", apiErr)
+	}
+
+	// Disabling DeepSeek must clear legacy DeepSeekAPIKey.
+	if got := svc.EffectiveDeepSeekKey(); got != "" {
+		t.Fatalf("expected disabled deepseek to clear EffectiveDeepSeekKey, got %q", got)
+	}
+	if !svc.HasChatKey() {
+		t.Fatalf("expected HasChatKey true with OpenAI/Anthropic enabled")
+	}
+
+	// Multi-vendor chat routing honors Orchestrator binding, custom BaseURL, failover, and WebSearch policy.
+	plan := prov.ResolveChatPlan("")
+	if !plan.WebSearch {
+		t.Fatalf("expected plan.WebSearch=true from ScenePolicies")
+	}
+	if len(plan.Targets) < 2 {
+		t.Fatalf("expected primary + fallback targets, got %+v", plan.Targets)
+	}
+	if plan.Targets[0].Endpoint.BaseURL != openaiBase || plan.Targets[0].Model != "gpt-4.1" {
+		t.Fatalf("unexpected primary target: %+v", plan.Targets[0])
+	}
+	if plan.Targets[1].Model != "claude-sonnet-4-20250514" {
+		t.Fatalf("unexpected fallback target: %+v", plan.Targets[1])
+	}
+	if def := prov.DefaultChatModel(); def != "gpt-4.1" {
+		t.Fatalf("DefaultChatModel = %q, want gpt-4.1", def)
+	}
+
+	// MOSS SceneAccount propagates custom BaseURL.
+	if acc, ok := prov.SceneAccount(protocol.ProviderSceneImage); !ok || acc.BaseURL != mossBase {
+		t.Fatalf("expected MOSS SceneAccount BaseURL=%q, got ok=%v acc=%+v", mossBase, ok, acc)
+	}
+
+	// WebSearch settings read from ProviderService.
+	ws := prov.EffectiveWebSearch()
+	if ws.Engine != "tavily" || ws.APIKey != wsKey {
+		t.Fatalf("unexpected EffectiveWebSearch: %+v", ws)
+	}
+
+	// ActiveSecrets includes all provider + websearch + env MOSS keys for MCP scrubbing.
+	secrets := svc.ActiveSecrets()
+	for _, want := range []string{openaiKey, anthKey, wsKey, "sk-moss-env-9999"} {
+		found := false
+		for _, got := range secrets {
+			if got == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("expected ActiveSecrets to contain %q, got %v", want, secrets)
+		}
+	}
+}
+
 func TestProviderVerificationFollowsCredentials(t *testing.T) {
 	home := t.TempDir()
 	svc := Open(context.Background(), Deps{Home: home, WorkRoot: filepath.Join(home, "work"), Version: "test"})

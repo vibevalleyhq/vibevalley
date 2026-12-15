@@ -34,7 +34,7 @@ var (
 		"moss-image-base-1.0-2026-10-09",
 		"moss-image-sft-1.0-2026-10-09",
 	}
-	LiveModels     = []string{"moss-live-1.0", "moss-live-1.0-2026-11-02"}
+	LiveModels     = []string{"moss-live-1.1", "moss-live-1.0", "moss-live-1.0-2026-11-02"}
 	SpeakersModels = []string{"moss-ttsd-1.0", "moss-ttsd-1.0-2026-03-20"}
 	SpeechModels   = []string{
 		"moss-tts-2.0-flash-preview",
@@ -559,6 +559,7 @@ type SceneAccount struct {
 	Connection string
 	Revision   int64
 	Model      string
+	BaseURL    string
 	Key        Secret
 }
 

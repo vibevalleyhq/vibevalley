@@ -60,7 +60,15 @@ func (l *mossLiveLine) nextEventID(prefix string) string {
 	return fmt.Sprintf("%s-%d", prefix, l.evSeq.Add(1))
 }
 
-func (l *mossLiveLine) OnReady() {}
+func (l *mossLiveLine) OnReady() {
+	if g := strings.TrimSpace(l.greeting); g != "" {
+		l.enqueue(mediavoice.LiveVoiceOutbound{
+			Kind:    mediavoice.LiveVoiceOutboundSpeech,
+			EventID: l.nextEventID("greeting"),
+			Content: g,
+		})
+	}
+}
 
 func (l *mossLiveLine) OnToolCancelled(callID string) {
 	l.mu.Lock()

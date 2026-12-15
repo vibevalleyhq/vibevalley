@@ -140,12 +140,7 @@ func (m *McpService) secretValues(reqCtx *oarmcp.RequestContext) []string {
 	}
 	st := m.setting
 	if st != nil {
-		if k := strings.TrimSpace(st.EffectiveDeepSeekKey()); k != "" {
-			out = append(out, k)
-		}
-		if gh := strings.TrimSpace(st.EffectiveGitHubToken()); gh != "" {
-			out = append(out, gh)
-		}
+		out = append(out, st.ActiveSecrets()...)
 	}
 	return out
 }

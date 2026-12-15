@@ -70,7 +70,7 @@ func New() *Page {
 		Filter:      FilterAll,
 		Search:      myui.NewSignal(""),
 		PromptInput: myui.NewSignal(""),
-		VoiceInput:  myui.NewSignal("alloy"),
+		VoiceInput:  myui.NewSignal("6c3152b1-1d4f-4e49-ade3-09f447712fec"),
 		PathInput:   myui.NewSignal(""),
 	}
 }

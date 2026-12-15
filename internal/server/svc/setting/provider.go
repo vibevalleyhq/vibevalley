@@ -61,20 +61,14 @@ func (p *ProviderService) ensureProvidersLocked() *persistedProviders {
 					Name:    "DeepSeek",
 					Adapter: protocol.ProviderConnectionAdapterDeepSeek,
 					Enabled: true,
-					Models: []protocol.ProviderModel{
-						{Id: "deepseek-chat", Owner: "deepseek", Capabilities: []protocol.ModelCapability{protocol.ModelCapabilityChat}},
-						{Id: "deepseek-reasoner", Owner: "deepseek", Capabilities: []protocol.ModelCapability{protocol.ModelCapabilityChat}},
-					},
+					Models:  defaultModelsForAdapter(protocol.ProviderConnectionAdapterDeepSeek),
 				},
 				{
 					ID:      "moss",
 					Name:    "MOSS",
 					Adapter: protocol.ProviderConnectionAdapterMoss,
 					Enabled: true,
-					Models: []protocol.ProviderModel{
-						{Id: "moss-live-1.1", Owner: "moss", Capabilities: []protocol.ModelCapability{protocol.ModelCapabilityRealtime, protocol.ModelCapabilityAsr, protocol.ModelCapabilityTts}},
-						{Id: "moss-ttsd-v0.5", Owner: "moss", Capabilities: []protocol.ModelCapability{protocol.ModelCapabilityTts, protocol.ModelCapabilityRealtime, protocol.ModelCapabilityAsr}},
-					},
+					Models:  defaultModelsForAdapter(protocol.ProviderConnectionAdapterMoss),
 				},
 			},
 		}
@@ -117,10 +111,28 @@ func (p *ProviderService) SceneAccount(scene protocol.ProviderScene) (*protocol.
 	case protocol.ProviderSceneSpeech:
 		binding = prov.Speech
 	}
-	if binding == nil || strings.TrimSpace(binding.Connection) == "" || strings.TrimSpace(binding.Model) == "" {
-		return nil, false
+	if binding != nil && strings.TrimSpace(binding.Connection) != "" && strings.TrimSpace(binding.Model) != "" {
+		return p.connectionAccountLocked(prov, binding.Connection, binding.Model)
 	}
-	return p.connectionAccountLocked(prov, binding.Connection, binding.Model)
+	if defModel, ok := defaultMossModelForScene(scene); ok {
+		for _, c := range prov.Connections {
+			if c.Adapter == protocol.ProviderConnectionAdapterMoss && c.Enabled {
+				if acc, ok := p.connectionAccountLocked(prov, c.ID, defModel); ok {
+					return acc, true
+				}
+			}
+		}
+		if p.setting.envMossKey != "" {
+			return &protocol.SceneAccount{
+				Connection: "moss",
+				Revision:   prov.Revision,
+				Model:      defModel,
+				BaseURL:    protocol.MossBaseURL,
+				Key:        protocol.NewSecret(p.setting.envMossKey),
+			}, true
+		}
+	}
+	return nil, false
 }
 
 // ConnectionAccount resolves an enabled provider connection's credentials and revision by connection ID.
@@ -150,6 +162,7 @@ func (p *ProviderService) connectionAccountLocked(prov *persistedProviders, conn
 			Connection: c.ID,
 			Revision:   prov.Revision,
 			Model:      model,
+			BaseURL:    p.effectiveBaseURLLocked(c),
 			Key:        protocol.NewSecret(key),
 		}, true
 	}
@@ -198,8 +211,9 @@ func (p *ProviderService) Update(upd protocol.ProviderUpdate) (protocol.Provider
 		if key != prev.Key || c.Adapter != prev.Adapter || baseURLChanged {
 			verification = nil
 		}
-		if c.Adapter == protocol.ProviderConnectionAdapterDeepSeek && c.Key.Set {
-			p.setting.data.DeepSeekAPIKey = key
+		models := prev.Models
+		if len(models) == 0 || c.Adapter != prev.Adapter {
+			models = defaultModelsForAdapter(c.Adapter)
 		}
 		nextConns = append(nextConns, persistedConnection{
 			ID:           strings.TrimSpace(c.Id),
@@ -208,12 +222,24 @@ func (p *ProviderService) Update(upd protocol.ProviderUpdate) (protocol.Provider
 			Enabled:      c.Enabled,
 			Key:          key,
 			BaseURL:      baseURL,
-			Models:       prev.Models,
+			Models:       models,
 			Verification: verification,
 		})
 	}
 	if len(upd.Connections) > 0 {
 		prov.Connections = nextConns
+		// Keep legacy DeepSeekAPIKey strictly aligned with enabled DeepSeek connections
+		// so disabling or deleting the DeepSeek connection cannot resurrect a stale key.
+		syncedDSKey := ""
+		for _, c := range prov.Connections {
+			if c.Adapter == protocol.ProviderConnectionAdapterDeepSeek && c.Enabled {
+				if k := strings.TrimSpace(c.Key); k != "" {
+					syncedDSKey = k
+					break
+				}
+			}
+		}
+		p.setting.data.DeepSeekAPIKey = syncedDSKey
 	}
 	prov.Orchestrator = upd.Orchestrator
 	prov.Polish = upd.Polish
@@ -269,7 +295,11 @@ func (p *ProviderService) Verify(_ context.Context, req protocol.ProviderVerifyR
 		if prov.Connections[i].ID == req.Connection {
 			found = true
 			hasKey := strings.TrimSpace(prov.Connections[i].Key) != "" ||
-				(prov.Connections[i].Adapter == protocol.ProviderConnectionAdapterDeepSeek && p.setting.envDeepSeekKey != "")
+				(prov.Connections[i].Adapter == protocol.ProviderConnectionAdapterDeepSeek && p.setting.envDeepSeekKey != "") ||
+				(prov.Connections[i].Adapter == protocol.ProviderConnectionAdapterMoss && p.setting.envMossKey != "")
+			if len(prov.Connections[i].Models) == 0 {
+				prov.Connections[i].Models = defaultModelsForAdapter(prov.Connections[i].Adapter)
+			}
 			if hasKey {
 				prov.Connections[i].Verification = &protocol.ProviderVerification{
 					Status:    protocol.ProviderVerificationStatusVerified,

@@ -264,14 +264,15 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		ghTok = cfg.GitHubToken.Expose()
 	}
 	settingSvc := svcsetting.Open(ctx, svcsetting.Deps{
-		Home:             cfg.Home,
-		WorkRoot:         cfg.WorkRoot,
-		Version:          cfg.Version,
-		Clock:            clock,
-		EnvDeepSeekKey:   cfg.DeepSeekAPIKey.Expose(),
-		EnvMossKey:       cfg.MossAPIKey.Expose(),
-		EnvGitHubToken:   ghTok,
-		StorageBackendID: string(backend.Kind()),
+		Home:               cfg.Home,
+		WorkRoot:           cfg.WorkRoot,
+		Version:            cfg.Version,
+		Clock:              clock,
+		EnvDeepSeekKey:     cfg.DeepSeekAPIKey.Expose(),
+		EnvDeepSeekBaseURL: cfg.DeepSeekBaseURL,
+		EnvMossKey:         cfg.MossAPIKey.Expose(),
+		EnvGitHubToken:     ghTok,
+		StorageBackendID:   string(backend.Kind()),
 	})
 	providerSvc := svcsetting.NewProvider(settingSvc)
 	repoSvc := svcrepo.Open(ctx, svcrepo.Deps{
@@ -503,6 +504,8 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		ServerVersion:    cfg.Version,
 		FakeMode:         cfg.FakeMode,
 		KeySource:        settingSvc.EffectiveDeepSeekKey,
+		ChatRouting:      providerSvc.EffectiveChatRouting(),
+		SearchResolver:   providerSvc.EffectiveWebSearch,
 		AttachmentReader: mediaSvc.AttachmentReadBytes,
 		Gateway:          gatewayExt,
 		MCPServerProvider: func(sessionID, _ string) *oarcore.McpServer {
