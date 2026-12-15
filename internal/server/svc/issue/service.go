@@ -83,19 +83,6 @@ func Open(ctx context.Context, deps Deps) *Service {
 	return svc
 }
 
-// SetSyncBodyNote wires the Note-backed body synchronization callback after NoteService is opened.
-func (s *Service) SetSyncBodyNote(fn func(ctx context.Context, issueID, title, existingBodyNoteID, markdown string) (string, error)) {
-	s.mu.Lock()
-	s.syncBodyNote = fn
-	s.mu.Unlock()
-}
-
-func (s *Service) getSyncBodyNote() func(ctx context.Context, issueID, title, existingBodyNoteID, markdown string) (string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.syncBodyNote
-}
-
 func (s *Service) nowMS() int64 {
 	return s.clock.Now().UnixMilli()
 }
@@ -230,7 +217,7 @@ func (s *Service) Create(ctx context.Context, req protocol.IssueRequest) (protoc
 		}
 	}
 	if req.BodyNoteId == nil {
-		if syncBody := s.getSyncBodyNote(); syncBody != nil {
+		if syncBody := s.syncBodyNote; syncBody != nil {
 			if noteID, err := syncBody(ctx, iss.Id, iss.Title, iss.BodyNoteId, desc); err == nil && noteID != "" {
 				iss.BodyNoteId = noteID
 				_ = s.issueRepo.Put(ctx, &iss)
@@ -301,7 +288,7 @@ func (s *Service) Update(ctx context.Context, req protocol.IssueUpdateInput) (pr
 		}
 	}
 	if req.Description != nil {
-		if syncBody := s.getSyncBodyNote(); syncBody != nil {
+		if syncBody := s.syncBodyNote; syncBody != nil {
 			if noteID, err := syncBody(ctx, iss.Id, iss.Title, iss.BodyNoteId, *req.Description); err != nil {
 				return protocol.AppliedIssue{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 			} else if noteID != "" {
@@ -425,7 +412,7 @@ func (s *Service) UpdateStatus(ctx context.Context, req protocol.IssueStatusUpda
 		}
 	}
 	if editDesc != nil {
-		if syncBody := s.getSyncBodyNote(); syncBody != nil {
+		if syncBody := s.syncBodyNote; syncBody != nil {
 			if noteID, err := syncBody(ctx, iss.Id, iss.Title, iss.BodyNoteId, *editDesc); err != nil {
 				return protocol.AppliedIssue{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 			} else if noteID != "" {

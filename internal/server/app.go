@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -310,6 +309,8 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		Clock:      clock,
 		SyncSlices: store.SyncSlices,
 	})
+	svcs := &serverServices{}
+	coord := newDomainCoordinator(svcs)
 	issueSvc := svcissue.Open(ctx, svcissue.Deps{
 		IssueRepo:         sqlSvc.Issue,
 		LinkRepo:          sqlSvc.Link,
@@ -319,12 +320,12 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		Clock:             clock,
 		WorkRoot:          cfg.WorkRoot,
 		ListRepos:         repoSvc.List,
-		OnDone: func(c context.Context, _ string) {
-			gameSvc.AwardCoins(c, 25, 30, "issues_done")
-		},
-		NextSeq:    store.NextSeq,
-		SyncSlices: store.SyncSlices,
+		OnDone:            coord.OnIssueDone,
+		SyncBodyNote:      coord.SyncIssueBodyNote,
+		NextSeq:           store.NextSeq,
+		SyncSlices:        store.SyncSlices,
 	})
+	svcs.issue = issueSvc
 	channelSvc := svcchannel.Open(ctx, svcchannel.Deps{
 		ChannelRepo:   sqlSvc.Channel,
 		UserRepo:      sqlSvc.User,
@@ -377,31 +378,19 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	})
 
 	noteSvc := svcnote.Open(ctx, svcnote.Deps{
-		SQL:     sqlSvc,
-		Storage: backend,
-		Clock:   clock,
-		Home:    cfg.Home,
-		Tasks:   tasks,
-		Feed:    stateFeed,
-		IssueBodyNoteID: func(c context.Context, issueRef string) (string, string, bool) {
-			iss, apiErr := issueSvc.Get(c, issueRef)
-			if apiErr != nil {
-				return "", "", false
-			}
-			return iss.Id, iss.BodyNoteId, true
-		},
-		CreateWrapUpIssue: func(c context.Context, title string, repo *string) (string, int64, bool) {
-			applied, apiErr := issueSvc.Create(c, protocol.IssueRequest{Title: title, Repo: repo})
-			if apiErr != nil {
-				return "", 0, false
-			}
-			return applied.Issue.Id, applied.Issue.Number, true
-		},
-		SetIssueBodyNote: func(c context.Context, issueID, noteID string) {
-			_, _ = issueSvc.SetBodyNote(c, issueID, noteID)
-		},
+		SQL:               sqlSvc,
+		Storage:           backend,
+		Clock:             clock,
+		Home:              cfg.Home,
+		Tasks:             tasks,
+		Feed:              stateFeed,
+		IssueBodyNoteID:   coord.IssueBodyNoteID,
+		CreateWrapUpIssue: coord.CreateWrapUpIssue,
+		SetIssueBodyNote:  coord.SetIssueBodyNote,
 	})
-	issueSvc.SetSyncBodyNote(noteSvc.SyncIssueBodyNote)
+	svcs.note = noteSvc
+	svcs.channel = channelSvc
+	svcs.game = gameSvc
 	mediaHTTP := overrides.MediaHTTP
 	if mediaHTTP == nil && cfg.FakeMode {
 		mediaHTTP = offlineFakeMediaFetcher()
@@ -417,18 +406,10 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		Clock:             clock,
 		Home:              cfg.Home,
 		SyncSlices:        store.SyncSlices,
-		SceneAccount:      providerSvc.SceneAccount,
-		ConnectionAccount: providerSvc.ConnectionAccount,
-		ResolveChannelAgent: func(c context.Context, channelID string) string {
-			row, rerr := channelSvc.GetChannelRow(c, channelID)
-			if rerr == nil && row != nil && row.Orchestrator != nil {
-				if ag := strings.TrimSpace(*row.Orchestrator); ag != "" {
-					return ag
-				}
-			}
-			return protocol.DefaultOrchestrator
-		},
-		HTTPFetcher:     mediaHTTP,
+		SceneAccount:        providerSvc.SceneAccount,
+		ConnectionAccount:   providerSvc.ConnectionAccount,
+		ResolveChannelAgent: coord.ResolveChannelAgent,
+		HTTPFetcher:         mediaHTTP,
 		DownloadFetcher: mediaDownload,
 	})
 	if err != nil {
@@ -567,23 +548,17 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		SyncSlices: store.SyncSlices,
 	})
 
-	svcs := &serverServices{
-		setting:   settingSvc,
-		provider:  providerSvc,
-		repo:      repoSvc,
-		project:   projectSvc,
-		user:      userSvc,
-		game:      gameSvc,
-		issue:     issueSvc,
-		channel:   channelSvc,
-		connector: connectorSvc,
-		cron:      cronSvc,
-		voice:     voiceSvc,
-		note:      noteSvc,
-		media:     mediaSvc,
-		agent:     agentSvc,
-		computer:  computerTracker,
-	}
+	svcs.setting = settingSvc
+	svcs.provider = providerSvc
+	svcs.repo = repoSvc
+	svcs.project = projectSvc
+	svcs.user = userSvc
+	svcs.connector = connectorSvc
+	svcs.cron = cronSvc
+	svcs.voice = voiceSvc
+	svcs.media = mediaSvc
+	svcs.agent = agentSvc
+	svcs.computer = computerTracker
 
 	mcpSvc := NewMcpService(McpDeps{
 		Version:     cfg.Version,
@@ -656,6 +631,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 
 	router := newRouter(routerDeps{
 		serverServices: svcs,
+		coord:          coord,
 		store:          store,
 		meta:           meta,
 		debug:          debugSvc,
