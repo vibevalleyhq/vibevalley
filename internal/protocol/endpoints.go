@@ -236,6 +236,10 @@ const (
 	EndpointVoiceCallMute
 	EndpointVoiceCallSay
 	EndpointVoiceCallState
+	EndpointRuntimeInstall
+	EndpointRuntimeUpgrade
+	EndpointRuntimeAuthLogin
+	EndpointRuntimeAuthLogout
 )
 
 type endpointDef struct {
@@ -277,6 +281,10 @@ var endpointDefs = [...]endpointDef{
 	EndpointSkillDelete:                 epVoid(Endpoint{Op: "skill.delete", Module: "agent", About: []string{"id"}, Can: []Caller{CallerUser}, Input: "SkillDeleteInput"}),
 	EndpointRuntimeList:                 epOut[[]RuntimeInfo](Endpoint{Op: "runtime.list", Module: "runtime", Can: []Caller{CallerUser, CallerRemote}, Result: "Vec<RuntimeInfo>"}),
 	EndpointRuntimeRefresh:              epOut[RuntimeInfo](Endpoint{Op: "runtime.refresh", Module: "runtime", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "RuntimeRefreshInput", Result: "RuntimeInfo"}),
+	EndpointRuntimeInstall:              epOut[RuntimeInstallResult](Endpoint{Op: "runtime.install", Module: "runtime", About: []string{"id"}, Can: []Caller{CallerUser}, Input: "RuntimeLifecycleInput", Result: "RuntimeInstallResult"}),
+	EndpointRuntimeUpgrade:              epOut[RuntimeUpgradeResult](Endpoint{Op: "runtime.upgrade", Module: "runtime", About: []string{"id"}, Can: []Caller{CallerUser}, Input: "RuntimeLifecycleInput", Result: "RuntimeUpgradeResult"}),
+	EndpointRuntimeAuthLogin:            epOut[RuntimeAuthLoginResult](Endpoint{Op: "runtime.auth.login", Module: "runtime", About: []string{"id"}, Can: []Caller{CallerUser}, Input: "RuntimeAuthLoginInput", Result: "RuntimeAuthLoginResult"}),
+	EndpointRuntimeAuthLogout:           epOut[RuntimeAuthLogoutResult](Endpoint{Op: "runtime.auth.logout", Module: "runtime", About: []string{"id"}, Can: []Caller{CallerUser}, Input: "RuntimeLifecycleInput", Result: "RuntimeAuthLogoutResult"}),
 	EndpointRuntimeSettingUpdate:        epOut[RuntimeInfo](Endpoint{Op: "runtime.setting.update", Module: "runtime", About: []string{"id"}, Can: []Caller{CallerUser}, Input: "RuntimeSettingUpdateInput", Result: "RuntimeInfo"}),
 	EndpointRuntimeMcpList:              epOut[McpListResult](Endpoint{Op: "runtime.mcp.list", Module: "runtime", Can: []Caller{CallerUser, CallerRemote}, Input: "McpListInput", Result: "McpListResult"}),
 	EndpointRuntimeMcpInstall:           epOut[McpHostInfo](Endpoint{Op: "runtime.mcp.install", Module: "runtime", About: []string{"host"}, Can: []Caller{CallerUser}, Input: "McpInstallInput", Result: "McpHostInfo"}),

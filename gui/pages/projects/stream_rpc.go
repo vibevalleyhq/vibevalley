@@ -431,26 +431,30 @@ func (pg *Page) refreshRuntimesRPC(s *shell.Shell) {
 	activeRT := strings.TrimSpace(pg.ActiveRuntime)
 	pg.mu.Unlock()
 
-	ctx, cancel := rpcTimeoutCtx()
-	defer cancel()
-	var refreshedActive *protocol.RuntimeInfo
-	if activeRT != "" {
-		if s.Store != nil && s.Store.Catalog != nil {
-			if info, err := s.Store.Catalog.RefreshRuntime(ctx, activeRT); err == nil {
+	s.RunAsync("projects-refresh-runtimes", func(parentCtx context.Context) {
+		ctx, cancel := context.WithTimeout(parentCtx, 35*time.Second)
+		defer cancel()
+
+		var refreshedActive *protocol.RuntimeInfo
+		if activeRT != "" {
+			if s.Store != nil && s.Store.Catalog != nil {
+				if info, err := s.Store.Catalog.RefreshRuntime(ctx, activeRT); err == nil {
+					refreshedActive = &info
+				}
+			} else if info, err := shell.CallRPC[protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeRefresh, protocol.RuntimeRefreshInput{Id: activeRT}); err == nil {
 				refreshedActive = &info
 			}
-		} else if info, err := shell.CallRPC[protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeRefresh, protocol.RuntimeRefreshInput{Id: activeRT}); err == nil {
-			refreshedActive = &info
 		}
-	}
-	var runtimes []protocol.RuntimeInfo
-	var err error
-	if s.Store != nil && s.Store.Catalog != nil {
-		runtimes, err = s.Store.Catalog.RefreshRuntimes(ctx)
-	} else {
-		runtimes, err = shell.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
-	}
-	if err == nil {
+		var runtimes []protocol.RuntimeInfo
+		var err error
+		if s.Store != nil && s.Store.Catalog != nil {
+			runtimes, err = s.Store.Catalog.RefreshRuntimes(ctx)
+		} else {
+			runtimes, err = shell.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
+		}
+		if err != nil {
+			return
+		}
 		if refreshedActive != nil {
 			for i := range runtimes {
 				if sameRuntimeID(runtimes[i].Id, refreshedActive.Id) {
@@ -475,6 +479,46 @@ func (pg *Page) refreshRuntimesRPC(s *shell.Shell) {
 		}
 		pg.SessionStatusNotice = fmt.Sprintf("%s (%d)", locales.ProjectsRefreshedRuntimes(), len(runtimes))
 		pg.mu.Unlock()
+		s.UpdateOnMain(func() {
+			pg.bumpDomains(s, DomainComposer|DomainFeed)
+		})
+	})
+}
+
+func (pg *Page) refreshActiveRuntimeQuotaRPC(s *shell.Shell, runtimeID string) {
+	rtID := strings.TrimSpace(runtimeID)
+	if s == nil || s.Bridge == nil || rtID == "" {
+		return
 	}
-	pg.bump(s)
+	s.RunAsync("projects-refresh-quota-"+rtID, func(parentCtx context.Context) {
+		ctx, cancel := context.WithTimeout(parentCtx, 35*time.Second)
+		defer cancel()
+
+		var info protocol.RuntimeInfo
+		var err error
+		if s.Store != nil && s.Store.Catalog != nil {
+			info, err = s.Store.Catalog.RefreshRuntime(ctx, rtID)
+		} else {
+			info, err = shell.CallRPC[protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeRefresh, protocol.RuntimeRefreshInput{Id: rtID})
+		}
+		if err != nil || info.Id == "" {
+			return
+		}
+		pg.mu.Lock()
+		replaced := false
+		for i := range pg.Runtimes {
+			if sameRuntimeID(pg.Runtimes[i].Id, info.Id) {
+				pg.Runtimes[i] = info
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			pg.Runtimes = append(pg.Runtimes, info)
+		}
+		pg.mu.Unlock()
+		s.UpdateOnMain(func() {
+			pg.bumpDomains(s, DomainComposer)
+		})
+	})
 }

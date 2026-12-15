@@ -138,8 +138,8 @@ func TestResultCard(props TestResultCardProps, p design.Palette) myui.Element {
 				design.Tag(props.Framework, design.TagToneNeutral, p)
 			}
 			agentSpacer()
-			if props.Duration > 0 {
-				agentCaption(agentFmtDuration(props.Duration), p.Faint)
+			if dur := agentFmtDuration(props.Duration); dur != "" {
+				agentCaption(dur, p.Faint)
 			}
 		})
 		myui.Box().BaseStyle(agentCodingBar).Draw(func(pt *myui.Painter, r myui.Rect) {
@@ -691,8 +691,10 @@ func agentCodingStepRow(s TaskStep, last bool, p design.Palette) {
 				design.EllipsisText(label, agentLabelAttrs, agentCodingFlexText, style.TextColor(p.Faint))
 			}
 			agentSpacer()
-			if s.Duration > 0 && (s.State == AgentStepDone || s.State == AgentStepFailed) {
-				agentCaption(agentFmtDuration(s.Duration), p.Faint)
+			if s.State == AgentStepDone || s.State == AgentStepFailed {
+				if dur := agentFmtDuration(s.Duration); dur != "" {
+					agentCaption(dur, p.Faint)
+				}
 			}
 		})
 		if s.Detail != "" {

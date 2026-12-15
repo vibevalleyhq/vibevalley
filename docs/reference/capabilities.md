@@ -45,6 +45,10 @@
 | `runtime.mcpServer.save` | 保存 runtime.mcpServer 配置 | `/api/v1/runtime/mcpServer/save` | ✓ |   |   |   |
 | `runtime.mcpServer.toggle` | 切换 runtime.mcpServer 启用状态 | `/api/v1/runtime/mcpServer/toggle` | ✓ |   |   |   |
 | `runtime.mcpServer.remove` | 删除 runtime.mcpServer | `/api/v1/runtime/mcpServer/remove` | ✓ |   |   |   |
+| `runtime.install` | 安装 runtime | `/api/v1/runtime/install` | ✓ |   |   |   |
+| `runtime.upgrade` | 执行 runtime.upgrade 操作 | `/api/v1/runtime/upgrade` | ✓ |   |   |   |
+| `runtime.auth.login` | 执行 runtime.auth.login 操作 | `/api/v1/runtime/auth/login` | ✓ |   |   |   |
+| `runtime.auth.logout` | 执行 runtime.auth.logout 操作 | `/api/v1/runtime/auth/logout` | ✓ |   |   |   |
 
 ## memory
 

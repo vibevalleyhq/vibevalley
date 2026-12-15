@@ -216,9 +216,12 @@ func ReasoningBlock(props ReasoningBlockProps, p design.Palette) myui.Element {
 	}
 	title := props.Title
 	if title == "" {
-		title = "Thought for " + agentFmtDuration(props.Duration)
 		if props.Streaming {
 			title = "Thinking…"
+		} else if dur := agentFmtDuration(props.Duration); dur != "" {
+			title = "Thought for " + dur
+		} else {
+			title = "Thought"
 		}
 	}
 	toggle := "reasoning-toggle"

@@ -18,6 +18,7 @@ import (
 func (st *Page) Render(s *shell.Shell) {
 	p := s.Env.Palette
 	snapSelected := func() ([]protocol.RuntimeInfo, string, *protocol.RuntimeInfo, bool, bool, bool) {
+		syncRuntimesFromCatalog(s, st)
 		ensureRuntimesLoaded(s, st, false)
 		st.mu.Lock()
 		defer st.mu.Unlock()
@@ -347,7 +348,12 @@ func renderRuntimesDetailTopBar(s *shell.Shell, p design.Palette, st *Page, sele
 			})
 
 			myui.Row().Style(style.NoShrink(true), style.Gap(4), style.Align(style.Center)).Children(func() {
-				design.IconButton("refresh", locales.RuntimesRecheckRuntime(), false, p).OnClick(func() {
+				refreshing := selected != nil && s != nil && s.Store != nil && s.Store.Catalog != nil && s.Store.Catalog.IsRuntimeRefreshing(selected.Id)
+				refreshBtn := design.IconButton("refresh", locales.RuntimesRecheckRuntime(), refreshing, p)
+				if refreshing {
+					refreshBtn.Disabled(true)
+				}
+				refreshBtn.OnClick(func() {
 					if selected != nil {
 						refreshSingleRuntime(s, st, selected.Id)
 					} else {

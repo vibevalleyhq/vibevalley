@@ -144,6 +144,16 @@ func (r *Router) registerEndpoints() {
 	bindInOutErr(r, protocol.EndpointRuntimeRefresh, func(ctx context.Context, req protocol.RuntimeRefreshInput) (protocol.RuntimeInfo, *protocol.ApiError) {
 		return r.d.agent.RuntimeRefresh(ctx, req.Id)
 	})
+	bindInOutErr(r, protocol.EndpointRuntimeInstall, func(ctx context.Context, req protocol.RuntimeLifecycleInput) (protocol.RuntimeInstallResult, *protocol.ApiError) {
+		return r.d.agent.RuntimeInstall(ctx, req.Id)
+	})
+	bindInOutErr(r, protocol.EndpointRuntimeUpgrade, func(ctx context.Context, req protocol.RuntimeLifecycleInput) (protocol.RuntimeUpgradeResult, *protocol.ApiError) {
+		return r.d.agent.RuntimeUpgrade(ctx, req.Id)
+	})
+	bindInOutErr(r, protocol.EndpointRuntimeAuthLogin, r.d.agent.RuntimeAuthLogin)
+	bindInOutErr(r, protocol.EndpointRuntimeAuthLogout, func(ctx context.Context, req protocol.RuntimeLifecycleInput) (protocol.RuntimeAuthLogoutResult, *protocol.ApiError) {
+		return r.d.agent.RuntimeAuthLogout(ctx, req.Id)
+	})
 	bindInOutErr(r, protocol.EndpointRuntimeSettingUpdate, r.d.agent.RuntimeSettingUpdate)
 	bindInOut(r, protocol.EndpointRuntimeMcpList, r.d.agent.McpList)
 	bindInOutErr(r, protocol.EndpointRuntimeMcpInstall, r.d.agent.McpInstall)

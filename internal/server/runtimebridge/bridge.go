@@ -158,6 +158,8 @@ type Bridge struct {
 
 	liveMu         sync.Mutex
 	liveSessions   map[string]*managedLiveSession
+	loginMu        sync.Mutex
+	loginFlows     map[string]*runtimeLoginFlow
 	registryMu     sync.RWMutex
 	probeMu        sync.RWMutex
 	modelsCache    map[string][]protocol.ModelEntry

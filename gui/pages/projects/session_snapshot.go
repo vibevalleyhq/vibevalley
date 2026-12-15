@@ -188,6 +188,7 @@ func (pg *Page) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
 	swarm := pg.SessionSwarms[activeSessionID]
 	swarmOpen := pg.SwarmOpen
 	telemetryOpen := pg.TelemetryOpenSig != nil && pg.TelemetryOpenSig.Peek()
+	quotaOpen := pg.QuotaOpenSig != nil && pg.QuotaOpenSig.Peek()
 	modelMenuOpen := pg.ModelMenuSig != nil && pg.ModelMenuSig.Peek()
 	modeMenuOpen := pg.ModeMenuSig != nil && pg.ModeMenuSig.Peek()
 	composerFocused := pg.ComposerFocusedSig != nil && pg.ComposerFocusedSig.Peek()
@@ -270,6 +271,7 @@ func (pg *Page) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
 		Telemetry:             telemetry,
 		LastTurnMs:            lastTurnMs,
 		TelemetryOpen:         telemetryOpen,
+		QuotaOpen:             quotaOpen,
 		ModelMenuOpen:         modelMenuOpen,
 		ModeMenuOpen:          modeMenuOpen,
 		ComposerFocused:       composerFocused,

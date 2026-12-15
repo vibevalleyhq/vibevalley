@@ -584,16 +584,15 @@ func SubagentCrewCard(p design.Palette, props SubagentCrewCardProps) {
 									style.Gap(4),
 								).
 								Children(func() {
-									if strings.TrimSpace(m.Model) != "" || m.DurationMs > 0 {
-										meta := strings.TrimSpace(m.Model)
-										if m.DurationMs > 0 {
-											dur := fmt.Sprintf("%.1fs", float64(m.DurationMs)/1000.0)
-											if meta != "" {
-												meta += " · " + dur
-											} else {
-												meta = dur
-											}
+									meta := strings.TrimSpace(m.Model)
+									if dur := FormatDuration(m.DurationMs); dur != "" {
+										if meta != "" {
+											meta += " · " + dur
+										} else {
+											meta = dur
 										}
+									}
+									if meta != "" {
 										design.Text(meta, design.RoleCode, p, style.TextColor(p.Muted), style.SingleLine(true))
 									}
 									if sum := strings.TrimSpace(m.Summary); sum != "" {

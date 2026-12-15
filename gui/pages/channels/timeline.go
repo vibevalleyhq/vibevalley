@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/blocks"
+	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -211,7 +212,6 @@ func (pg *Page) renderChannelTimelinePane(s *shell.Shell, p design.Palette) {
 	if ex.scrollState == nil {
 		ex.scrollState = myui.NewScrollState()
 	}
-	const awayThresholdPx float32 = 48
 
 	myui.Column().
 		Label("channel-timeline-pane").
@@ -468,54 +468,20 @@ func (pg *Page) renderChannelTimelinePane(s *shell.Shell, p design.Palette) {
 								pg.expandEarlierChannelTimeline(s, ex, list, rowsMemo, r)
 							})
 
-							// Floating bottom-right jump-to-latest pill when scrolled up (zero rebuilds per scroll pixel).
-							myui.Show(func() bool {
-								maxY := ex.scrollState.MaxY()
-								curY := ex.scrollState.Y()
-								return maxY > awayThresholdPx && (maxY-curY) > awayThresholdPx
-							}, func() {
-								lbl := "Jump to latest"
-								if s != nil && s.Locale == protocol.LocaleZh {
-									lbl = "回到底部"
+							// Subtle floating bottom-right jump-to-latest button (only after meaningful upward scroll).
+							chat.JumpToLatestButton(p, "channel-jump-latest", func() bool {
+								if !list.Valid() || list.AtEnd() {
+									return false
 								}
-								myui.Box().
-									Style(
-										style.Position(style.Absolute),
-										style.Right(16),
-										style.Bottom(12),
-										style.ZIndex(15),
-									).
-									Children(func() {
-										myui.ButtonBase().
-											Label("channel-jump-latest").
-											Style(
-												style.Direction(style.Horizontal),
-												style.Height(28),
-												style.PaddingX(10),
-												style.Gap(5),
-												style.Align(style.Center),
-												style.Radius(99),
-												style.Background(p.Elevated),
-												style.BorderWidth(1),
-												style.BorderColor(p.LineStrong),
-												style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 14, Color: p.Float}),
-												style.Cursor(style.CursorPointer),
-												style.Hover(style.Background(p.Hover)),
-											).
-											OnClick(func() {
-												pg.extraMu.Lock()
-												clearChannelScrollAnchorLocked(ex)
-												ux := getChannelUXLocked(ex)
-												ux.pendingAnchorKey = ""
-												ux.pendingAnchorChannel = ""
-												pg.extraMu.Unlock()
-												list.ScrollToEnd()
-											}).
-											Children(func() {
-												design.Text(lbl, design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
-												design.Icon("moveDown", 11, p.Muted)
-											})
-									})
+								return chat.ShouldShowJumpToLatest(ex.scrollState.MaxY(), ex.scrollState.Y())
+							}, s != nil && s.Locale == protocol.LocaleZh, func() {
+								pg.extraMu.Lock()
+								clearChannelScrollAnchorLocked(ex)
+								ux := getChannelUXLocked(ex)
+								ux.pendingAnchorKey = ""
+								ux.pendingAnchorChannel = ""
+								pg.extraMu.Unlock()
+								list.ScrollToEnd()
 							})
 						})
 

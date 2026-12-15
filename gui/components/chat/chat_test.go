@@ -110,8 +110,8 @@ func TestThinkingBlockAndToolCallRowStayCalmCollapsedUntilClicked(t *testing.T) 
 	// Transition streaming -> settled: still calm single-line, zero layout oscillation.
 	streaming.Set(false)
 	tester.Frame()
-	if !tester.HasText("已深度思考（3.2s）") {
-		t.Fatalf("expected settled heading '已深度思考（3.2s）', got %v", tester.Texts())
+	if !tester.HasText("已深度思考（3s）") {
+		t.Fatalf("expected settled heading '已深度思考（3s）', got %v", tester.Texts())
 	}
 
 	// Explicit user clicks expand ThinkingBlock and ToolCallRow.

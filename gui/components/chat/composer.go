@@ -36,6 +36,8 @@ type ComposerSnapshot struct {
 	Telemetry             TelemetrySummary
 	LastTurnMs            int64
 	TelemetryOpen         bool
+	QuotaOpen             bool
+	Quota                 RuntimeQuotaSummary
 	ModelMenuOpen         bool
 	ModeMenuOpen          bool
 	SwarmOpen             bool
@@ -65,6 +67,8 @@ type PromptInputProps struct {
 	FocusedSig           *myui.Signal[bool]
 	ModelMenuSig         *myui.Signal[bool]
 	ModeMenuSig          *myui.Signal[bool]
+	TelemetryOpenSig     *myui.Signal[bool]
+	QuotaOpenSig         *myui.Signal[bool]
 	ModelSearchSig       *myui.Signal[string]
 	ReadSnapshot         func() ComposerSnapshot
 	PeekSnapshot         func() ComposerSnapshot
@@ -106,6 +110,10 @@ type PromptInputProps struct {
 	OnStop               func()
 	OnToggleVerbose      func()
 	OnToggleTelemetry    func()
+	OnTelemetryMenuWatch func(open bool)
+	OnToggleQuota        func()
+	OnQuotaMenuWatch     func(open bool)
+	OnRefreshQuota       func()
 	OnCompactContext     func()
 	OnToggleShortcutHint func()
 	OnClosePopovers      func() bool
@@ -309,28 +317,7 @@ func PromptInput(p design.Palette, props PromptInputProps) {
 						})
 				})
 
-				watchMenu := func(sig *myui.Signal[bool], fn func(bool)) {
-					if sig == nil || fn == nil {
-						return
-					}
-					first := true
-					myui.Watch(sig.Get, func(open, _ bool) {
-						if first {
-							first = false
-							return
-						}
-						fn(open)
-					})
-				}
-				watchMenu(props.ModelMenuSig, props.OnModelMenuWatch)
-				watchMenu(props.ModeMenuSig, props.OnModeMenuWatch)
-
-				myui.Dynamic(func() {
-					snap := readSnap()
-					if snap.TelemetryOpen {
-						TelemetryDrawer(p, snap.Telemetry, snap.LastTurnMs, snap.Zh, snap.SessionID != "", props.OnCompactContext)
-					}
-				})
+				watchComposerMenus(props)
 
 				// 3. Unified elevated floating composer card
 				myui.Column().

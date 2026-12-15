@@ -32,6 +32,7 @@ type ChatComposerOptions struct {
 	Telemetry             ChatTelemetrySummary
 	LastTurnMs            int64
 	TelemetryOpen         bool
+	QuotaOpen             bool
 	ModelMenuOpen         bool
 	ModeMenuOpen          bool
 	ComposerFocused       bool
@@ -233,27 +234,7 @@ func buildAgentOptions(opts ChatComposerOptions) []chat.AgentOption {
 }
 
 func (pg *Page) syncComposerMenuSignals(s *shell.Shell) {
-	modelOpen := pg.ModelMenuSig != nil && pg.ModelMenuSig.Peek()
-	modeOpen := pg.ModeMenuSig != nil && pg.ModeMenuSig.Peek()
-	telOpen := pg.TelemetryOpenSig != nil && pg.TelemetryOpenSig.Peek()
-	syncComposerPopoverLayer(s, "chat-model-popover", modelOpen, func() {
-		if pg.ModelMenuSig != nil && pg.ModelMenuSig.Peek() {
-			pg.ModelMenuSig.Set(false)
-			pg.bumpDomains(s, DomainComposer)
-		}
-	})
-	syncComposerPopoverLayer(s, "chat-permission-popover", modeOpen, func() {
-		if pg.ModeMenuSig != nil && pg.ModeMenuSig.Peek() {
-			pg.ModeMenuSig.Set(false)
-			pg.bumpDomains(s, DomainComposer)
-		}
-	})
-	syncComposerPopoverLayer(s, "chat-telemetry-popover", telOpen, func() {
-		if pg.TelemetryOpenSig != nil && pg.TelemetryOpenSig.Peek() {
-			pg.TelemetryOpenSig.Set(false)
-			pg.bumpDomains(s, DomainComposer)
-		}
-	})
+	syncAllComposerPopoverLayers(s, pg)
 }
 
 func syncComposerPopoverLayer(s *shell.Shell, id string, open bool, onClose func()) {
@@ -404,6 +385,8 @@ func buildComposerSnapshot(s *shell.Shell, pg *Page, opts ChatComposerOptions) c
 		Telemetry:             opts.Telemetry,
 		LastTurnMs:            opts.LastTurnMs,
 		TelemetryOpen:         opts.TelemetryOpen,
+		QuotaOpen:             opts.QuotaOpen,
+		Quota:                 buildRuntimeQuotaSummary(s, opts, zh),
 		ModelMenuOpen:         opts.ModelMenuOpen,
 		ModeMenuOpen:          opts.ModeMenuOpen,
 		SwarmOpen:             opts.SwarmOpen,
@@ -434,6 +417,11 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 		if s != nil && s.Rev != nil {
 			_ = s.Rev.Get()
 		}
+		if s != nil && s.Store != nil && s.Store.Catalog != nil {
+			if rev := s.Store.Catalog.RuntimesRev(); rev != nil {
+				_ = rev.Get()
+			}
+		}
 		if pg.domains != nil {
 			if pg.domains.ComposerRev != nil {
 				_ = pg.domains.ComposerRev.Get()
@@ -446,11 +434,13 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 	}
 
 	chat.PromptInput(p, chat.PromptInputProps{
-		DraftSig:       pg.ChatDraft,
-		FocusedSig:     pg.ComposerFocusedSig,
-		ModelMenuSig:   pg.ModelMenuSig,
-		ModeMenuSig:    pg.ModeMenuSig,
-		ModelSearchSig: pg.ModelSearch,
+		DraftSig:         pg.ChatDraft,
+		FocusedSig:       pg.ComposerFocusedSig,
+		ModelMenuSig:     pg.ModelMenuSig,
+		ModeMenuSig:      pg.ModeMenuSig,
+		TelemetryOpenSig: pg.TelemetryOpenSig,
+		QuotaOpenSig:     pg.QuotaOpenSig,
+		ModelSearchSig:   pg.ModelSearch,
 		ReadSnapshot: func() chat.ComposerSnapshot {
 			return buildComposerSnapshot(s, pg, readOpts())
 		},
@@ -599,6 +589,9 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 			if pg.TelemetryOpenSig != nil {
 				pg.TelemetryOpenSig.Set(false)
 			}
+			if pg.QuotaOpenSig != nil {
+				pg.QuotaOpenSig.Set(false)
+			}
 			pg.mu.Lock()
 			needInitialLoad := opening && len(pg.Runtimes) == 0
 			pg.mu.Unlock()
@@ -620,6 +613,9 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 			}
 			if pg.TelemetryOpenSig != nil {
 				pg.TelemetryOpenSig.Set(false)
+			}
+			if pg.QuotaOpenSig != nil {
+				pg.QuotaOpenSig.Set(false)
 			}
 			pg.bumpDomains(s, DomainComposer)
 		},
@@ -680,10 +676,45 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 			if pg.ModeMenuSig != nil {
 				pg.ModeMenuSig.Set(false)
 			}
+			if pg.QuotaOpenSig != nil {
+				pg.QuotaOpenSig.Set(false)
+			}
 			if pg.TelemetryOpenSig != nil {
 				pg.TelemetryOpenSig.Set(!pg.TelemetryOpenSig.Peek())
 			}
 			pg.bumpDomains(s, DomainComposer)
+		},
+		OnTelemetryMenuWatch: func(_ bool) {
+			pg.bumpDomains(s, DomainComposer)
+		},
+		OnToggleQuota: func() {
+			if pg.ModelMenuSig != nil {
+				pg.ModelMenuSig.Set(false)
+			}
+			if pg.ModeMenuSig != nil {
+				pg.ModeMenuSig.Set(false)
+			}
+			if pg.TelemetryOpenSig != nil {
+				pg.TelemetryOpenSig.Set(false)
+			}
+			opening := pg.QuotaOpenSig != nil && !pg.QuotaOpenSig.Peek()
+			if pg.QuotaOpenSig != nil {
+				pg.QuotaOpenSig.Set(opening)
+			}
+			pg.mu.Lock()
+			needLoad := opening && len(pg.Runtimes) == 0
+			pg.mu.Unlock()
+			if needLoad {
+				pg.scheduleRuntimesSync(s, true)
+			}
+			pg.bumpDomains(s, DomainComposer)
+		},
+		OnQuotaMenuWatch: func(_ bool) {
+			pg.bumpDomains(s, DomainComposer)
+		},
+		OnRefreshQuota: func() {
+			opts := pg.snapshotComposerOptions(s)
+			pg.refreshActiveRuntimeQuotaRPC(s, opts.ActiveRuntime)
 		},
 		OnCompactContext: func() {
 			opts := pg.snapshotComposerOptions(s)
@@ -711,8 +742,12 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 			if telWas {
 				pg.TelemetryOpenSig.Set(false)
 			}
+			quotaWas := pg.QuotaOpenSig != nil && pg.QuotaOpenSig.Peek()
+			if quotaWas {
+				pg.QuotaOpenSig.Set(false)
+			}
 			pg.mu.Lock()
-			closed := modelWas || modeWas || telWas || pg.TaskHudOpen
+			closed := modelWas || modeWas || telWas || quotaWas || pg.TaskHudOpen
 			pg.TaskHudOpen = false
 			pg.mu.Unlock()
 			if closed {

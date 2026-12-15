@@ -1,7 +1,6 @@
 package chat
 
 import (
-	"fmt"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -75,23 +74,24 @@ func WorkingIndicator(p design.Palette, startedAtMs int64) {
 				Label("chat-working-live-meta").
 				Style(style.Grow(1), style.MinWidth(80), style.Height(18), style.Overflow(style.Clip)).
 				Draw(func(pt *myui.Painter, r myui.Rect) {
-					elapsedSec := int64(0)
-					if d := (time.Now().UnixMilli() - startedAtMs) / 1000; d > 0 {
-						elapsedSec = d
-					}
-					clockStr := fmt.Sprintf("%ds", elapsedSec)
+					elapsedMs := max(int64(0), time.Now().UnixMilli()-startedAtMs)
+					elapsedSec := elapsedMs / 1000
+					clockStr := FormatDuration(elapsedMs)
 					poem := ThinkingPoemFor(startedAtMs, elapsedSec)
 
 					clockStyle := style.Of(append(design.TextAttrs(design.RoleCode, p), style.FontSize(11), style.FontFeatures("tnum"))...)
 					clockLayout := pt.ShapeText(clockStr, clockStyle, 0)
-					cy := r.Y + (r.H-clockLayout.Height)*0.5
+					clockW := float32(0)
+					if clockStr != "" {
+						clockW = clockLayout.Width + 10
+					}
 
 					clockX := r.X
 					if poem != "" {
 						poemStyle := style.Of(append(design.TextAttrs(design.RoleCaption, p), style.FontSize(12))...)
 						poemLayout := pt.ShapeText(poem, poemStyle, 0)
 						py := r.Y + (r.H-poemLayout.Height)*0.5
-						maxPoemW := r.W - clockLayout.Width - 10
+						maxPoemW := r.W - clockW
 						if maxPoemW > 20 {
 							drawW := min(poemLayout.Width, maxPoemW)
 							pt.Clip(myui.Rect{X: r.X, Y: r.Y, W: drawW, H: r.H}, 0, func() {
@@ -100,7 +100,10 @@ func WorkingIndicator(p design.Palette, startedAtMs int64) {
 							clockX = r.X + drawW + 8
 						}
 					}
-					pt.Text(clockLayout, clockX, cy, p.Faint)
+					if clockStr != "" {
+						cy := r.Y + (r.H-clockLayout.Height)*0.5
+						pt.Text(clockLayout, clockX, cy, p.Faint)
+					}
 
 					if !design.MotionDisabled() {
 						pt.RepaintAfter(time.Second)

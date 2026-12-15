@@ -752,13 +752,13 @@ func TestChatToolPreviewClassificationMatrix(t *testing.T) {
 	if chat.FormatUSD(5_000) != "$0.0050" || chat.FormatUSD(125_000) != "$0.12" {
 		t.Fatalf("unexpected FormatUSD formatting: %s / %s", chat.FormatUSD(5_000), chat.FormatUSD(125_000))
 	}
-	if chat.FormatDuration(0) != "" || chat.FormatDuration(800) != "" || chat.FormatDuration(999) != "" {
-		t.Fatalf("expected sub-second durations to be hidden, got %q / %q", chat.FormatDuration(800), chat.FormatDuration(999))
+	if chat.FormatDuration(0) != "" || chat.FormatDuration(400) != "" || chat.FormatDuration(800) != "" || chat.FormatDuration(999) != "" {
+		t.Fatalf("expected sub-second durations to be hidden, got %q / %q", chat.FormatDuration(400), chat.FormatDuration(999))
 	}
-	if chat.FormatDuration(1_000) != "1s" || chat.FormatDuration(3_500) != "3s" || chat.FormatDuration(125_000) != "2m05s" || chat.FormatDuration(120_000) != "2m" {
-		t.Fatalf("unexpected FormatDuration formatting: %q / %q / %q", chat.FormatDuration(3_500), chat.FormatDuration(125_000), chat.FormatDuration(120_000))
+	if chat.FormatDuration(1_000) != "1s" || chat.FormatDuration(3_500) != "3s" || chat.FormatDuration(125_000) != "2m 5s" || chat.FormatDuration(120_000) != "2m" || chat.FormatDuration(783_000) != "13m 3s" || chat.FormatDuration(3_661_000) != "1h 1m 1s" || chat.FormatDuration(3_600_000) != "1h" {
+		t.Fatalf("unexpected FormatDuration formatting: 3.5s=%q 125s=%q 120s=%q 783s=%q 3661s=%q", chat.FormatDuration(3_500), chat.FormatDuration(125_000), chat.FormatDuration(120_000), chat.FormatDuration(783_000), chat.FormatDuration(3_661_000))
 	}
-	if chat.FormatDurationLocale(800, true) != "" || chat.FormatDurationLocale(12_800, true) != "12 秒" || chat.FormatDurationLocale(125_000, true) != "2 分 5 秒" {
+	if chat.FormatDurationLocale(800, true) != "" || chat.FormatDurationLocale(12_800, true) != "12s" || chat.FormatDurationLocale(125_000, true) != "2m 5s" {
 		t.Fatalf("unexpected FormatDurationLocale(zh): %q / %q", chat.FormatDurationLocale(12_800, true), chat.FormatDurationLocale(125_000, true))
 	}
 
@@ -1174,7 +1174,7 @@ func TestChatTurnProcessVerboseAndTurnNavigator(t *testing.T) {
 	activeLabel := pagesprojects.SummarizeActiveWork([]protocol.SessionEvent{
 		{Seq: 1, Time: 10_000, Type: protocol.SessionEventTypeToolCall, Tool: new("Bash"), Input: new(`{"command":"go test ./..."}`)},
 	}, true, 14_500)
-	if !strings.Contains(activeLabel, "go test") || !strings.Contains(activeLabel, "4 秒") {
+	if !strings.Contains(activeLabel, "go test") || !strings.Contains(activeLabel, "4s") {
 		t.Fatalf("unexpected SummarizeActiveWork label: %q", activeLabel)
 	}
 
@@ -1749,8 +1749,11 @@ func TestChatUXPolishModelHelpers(t *testing.T) {
 		t.Fatalf("expected 删 + clean path, got verb=%q head=%q", dv, dh)
 	}
 
-	if d := chat.FormatThinkingDuration(6300, true); d != "6.3s" {
-		t.Fatalf("expected 6.3s, got %q", d)
+	if d := chat.FormatThinkingDuration(400, false); d != "" {
+		t.Fatalf("expected sub-second thinking duration hidden, got %q", d)
+	}
+	if d := chat.FormatThinkingDuration(6300, true); d != "6s" {
+		t.Fatalf("expected 6s, got %q", d)
 	}
 
 	// #074 Safe text wrapping helper.

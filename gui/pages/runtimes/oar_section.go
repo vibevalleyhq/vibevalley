@@ -260,6 +260,12 @@ func renderRuntimeOarSections(s *shell.Shell, p design.Palette, st *Page, rt pro
 		}
 	}
 
+	life := snapshotOarLifecycle(st, rt.Id)
+	if life.pendingAuth {
+		authStatus = "pending_login"
+	}
+	pasteSig := oarAuthCodeSignalForRuntime(st, rt.Id)
+
 	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
 		design.Text(design.PickLocale(zh, "OAR 生命周期与版本基线", "OAR Lifecycle & Version Floor"), design.RoleMuted, p, style.PaddingX(2))
 		chat.RuntimeLifecycleCard(p, chat.RuntimeLifecycleCardProps{
@@ -279,7 +285,43 @@ func renderRuntimeOarSections(s *shell.Shell, p design.Palette, st *Page, rt pro
 			UnsupportedDetail: plan.Detail,
 			UpgradeCommand:    upgradeCmd,
 			AuthStatus:        authStatus,
+			LoginURL:          life.loginURL,
+			DeviceCode:        life.deviceCode,
+			ShowPasteCode:     life.needsCode && life.pendingAuth,
+			PasteCodeSig:      pasteSig,
+			BusyAction:        life.busyAction,
+			ActionMessage:     life.message,
+			ActionIsError:     life.isError,
 			Zh:                zh,
+			OnInstall: func() {
+				runOarInstallAsync(s, st, rt.Id, zh)
+			},
+			OnUpgrade: func() {
+				runOarUpgradeAsync(s, st, rt.Id, zh)
+			},
+			OnLogin: func() {
+				startOarLoginAsync(s, st, rt.Id, zh)
+			},
+			OnCancelLogin: func() {
+				cancelOarLoginAsync(s, st, rt.Id, zh)
+			},
+			OnLogout: func() {
+				runOarLogoutAsync(s, st, rt.Id, zh)
+			},
+			OnOpenLoginURL: func(url string) {
+				if c := myui.Current(); c != nil {
+					c.OpenURL(url)
+				}
+			},
+			OnCopyDeviceCode: func(code string) {
+				platform.ClipboardWrite(code)
+				if s != nil {
+					s.NotifyInfo(design.PickLocale(zh, "已复制设备码", "Copied device code"), code)
+				}
+			},
+			OnSubmitAuthCode: func(code string) {
+				submitOarLoginCodeAsync(s, st, rt.Id, code, zh)
+			},
 			OnCopyCommand: func(cmd string) {
 				platform.ClipboardWrite(cmd)
 				if s != nil {

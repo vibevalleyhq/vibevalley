@@ -23,6 +23,7 @@ func (st *Page) Render(s *shell.Shell) {
 		Children(func() {
 			myui.Dynamic(func() {
 				s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskBoard)
+				syncAgentsFromCatalog(s, st)
 				ensureAgentsLoaded(s, st, false)
 				st.mu.Lock()
 				allAgents := slices.Clone(st.agents)
@@ -52,6 +53,7 @@ func (st *Page) Render(s *shell.Shell) {
 }
 
 func renderAgentsScrollBody(s *shell.Shell, p design.Palette, st *Page) {
+	syncAgentsFromCatalog(s, st)
 	ensureAgentsLoaded(s, st, false)
 
 	st.mu.Lock()

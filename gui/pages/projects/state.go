@@ -280,7 +280,7 @@ type Page struct {
 	ComposerFocusedSig                                                        *myui.Signal[bool]
 	lastFeedScrollSession, lastFeedScrollSig                                  string
 	RightPaneWidth, SidebarWidth, ChangesListWidth, FilesTreeWidth            *myui.Signal[float32]
-	ModelMenuSig, ModeMenuSig, TelemetryOpenSig, FilesTreeVisible             *myui.Signal[bool]
+	ModelMenuSig, ModeMenuSig, TelemetryOpenSig, QuotaOpenSig, FilesTreeVisible *myui.Signal[bool]
 	TaskHudOpen, TaskHudPinned, SwarmOpen, SwarmBoardReversed, VoiceRecording bool
 	SwarmTab, SwarmSelectedMember, SwarmAgentFilter                           string
 	pendingRightPaneWidth                                                     float32
@@ -339,6 +339,7 @@ func New() *Page {
 		ModelMenuSig:          myui.NewSignal(false),
 		ModeMenuSig:           myui.NewSignal(false),
 		TelemetryOpenSig:      myui.NewSignal(false),
+		QuotaOpenSig:          myui.NewSignal(false),
 		ActiveRightTab:        RightTabFiles,
 		ExpandedRepos:         make(map[string]bool),
 		ExpandedTreeDirs:      make(map[string]bool),

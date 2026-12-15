@@ -83,6 +83,10 @@ type LiveRuntimePort interface {
 	SetConfig(ctx context.Context, sessionID string, model, effort *string, mode *protocol.SessionPermissionMode, userQuestions *bool) error
 	CompactSession(ctx context.Context, sessionID string) (string, error)
 	ReadChildTranscript(sessionID, conversationID string, limit int) []protocol.SessionChildStep
+	InstallRuntime(ctx context.Context, id string, settings protocol.RuntimeSettings) protocol.RuntimeInstallResult
+	UpgradeRuntime(ctx context.Context, id string, settings protocol.RuntimeSettings) protocol.RuntimeUpgradeResult
+	AuthLoginRuntime(ctx context.Context, req protocol.RuntimeAuthLoginInput, settings protocol.RuntimeSettings, onSettled func(normID string, loggedIn bool)) protocol.RuntimeAuthLoginResult
+	AuthLogoutRuntime(ctx context.Context, id string, settings protocol.RuntimeSettings) protocol.RuntimeAuthLogoutResult
 }
 
 // NormalizeRuntimeAlias canonicalizes CLI aliases such as "agy" and "acp:antigravity"

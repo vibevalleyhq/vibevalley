@@ -17,6 +17,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/state"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -32,6 +33,7 @@ type Page struct {
 	loadStatus            state.AsyncStatus
 	hasProbedModels       bool
 	lastSessionsSeq       int64
+	lastCatalogRev        uint64
 	runtimes              []protocol.RuntimeInfo
 	selectedID            string
 	sidebarOpen           bool
@@ -50,6 +52,8 @@ type Page struct {
 	envReveal             map[string]bool
 	oarInventory          map[string]runtimeOarInventory
 	oarTabSigs            map[string]*myui.Signal[string]
+	oarLifecycle          map[string]runtimeOarLifecycle
+	oarAuthCodeSigs       map[string]*myui.Signal[string]
 }
 
 // New constructs a Runtimes page with initialized editor signals.
@@ -69,6 +73,8 @@ func New() *Page {
 		envReveal:       make(map[string]bool),
 		oarInventory:    make(map[string]runtimeOarInventory),
 		oarTabSigs:      make(map[string]*myui.Signal[string]),
+		oarLifecycle:    make(map[string]runtimeOarLifecycle),
+		oarAuthCodeSigs: make(map[string]*myui.Signal[string]),
 	}
 }
 
@@ -145,8 +151,13 @@ func saveRuntimeMcpServer(s *shell.Shell, st *Page, runtimeID string, host proto
 			}
 		}
 	}
-	if s.Bridge != nil {
-		_, _ = s.Bridge.Call(context.Background(), protocol.EndpointRuntimeMcpServerSave.Op(), req)
+	if s != nil && s.Bridge != nil {
+		s.RunRPCAsync("runtime-mcp-save-"+name, 10*time.Second, protocol.EndpointRuntimeMcpServerSave.Op(), req, func(_ bridge.CallReply, err error) {
+			if err != nil {
+				s.NotifyError(locales.ChannelsError(), err)
+			}
+			s.Bump()
+		})
 	}
 	st.mu.Lock()
 	for i := range st.runtimes {
@@ -175,11 +186,16 @@ func saveRuntimeMcpServer(s *shell.Shell, st *Page, runtimeID string, host proto
 }
 
 func toggleRuntimeMcpServer(s *shell.Shell, st *Page, runtimeID string, host protocol.McpHostId, name string, enabled bool) {
-	if s.Bridge != nil {
-		_, _ = s.Bridge.Call(context.Background(), protocol.EndpointRuntimeMcpServerToggle.Op(), protocol.McpServerToggleInput{
+	if s != nil && s.Bridge != nil {
+		s.RunRPCAsync("runtime-mcp-toggle-"+name, 10*time.Second, protocol.EndpointRuntimeMcpServerToggle.Op(), protocol.McpServerToggleInput{
 			Host:    host,
 			Name:    name,
 			Enabled: enabled,
+		}, func(_ bridge.CallReply, err error) {
+			if err != nil {
+				s.NotifyError(locales.ChannelsError(), err)
+			}
+			s.Bump()
 		})
 	}
 	st.mu.Lock()
@@ -199,10 +215,15 @@ func toggleRuntimeMcpServer(s *shell.Shell, st *Page, runtimeID string, host pro
 }
 
 func removeRuntimeMcpServer(s *shell.Shell, st *Page, runtimeID string, host protocol.McpHostId, name string) {
-	if s.Bridge != nil {
-		_, _ = s.Bridge.Call(context.Background(), protocol.EndpointRuntimeMcpServerRemove.Op(), protocol.McpServerRemoveInput{
+	if s != nil && s.Bridge != nil {
+		s.RunRPCAsync("runtime-mcp-remove-"+name, 10*time.Second, protocol.EndpointRuntimeMcpServerRemove.Op(), protocol.McpServerRemoveInput{
 			Host: host,
 			Name: name,
+		}, func(_ bridge.CallReply, err error) {
+			if err != nil {
+				s.NotifyError(locales.ChannelsError(), err)
+			}
+			s.Bump()
 		})
 	}
 	st.mu.Lock()
@@ -257,8 +278,8 @@ func ensureRuntimesLoaded(s *shell.Shell, st *Page, force bool) {
 	st.lastSessionsSeq = sessSeq
 	st.mu.Unlock()
 
-	work := func(_ context.Context) {
-		fetchRuntimesSync(s, st, force)
+	work := func(ctx context.Context) {
+		fetchRuntimesSync(ctx, s, st, force)
 	}
 	if s != nil {
 		s.RunAsync("runtimes-load", work)
@@ -267,16 +288,19 @@ func ensureRuntimesLoaded(s *shell.Shell, st *Page, force bool) {
 	}
 }
 
-func fetchRuntimesSync(s *shell.Shell, st *Page, force bool) {
+func fetchRuntimesSync(parentCtx context.Context, s *shell.Shell, st *Page, force bool) {
+	ctx, cancel := context.WithTimeout(parentCtx, 30*time.Second)
+	defer cancel()
+
 	var loaded []protocol.RuntimeInfo
 	if s != nil && s.Store != nil && s.Store.Catalog != nil {
 		if force {
-			loaded, _ = s.Store.Catalog.RefreshRuntimes(context.Background())
+			loaded, _ = s.Store.Catalog.RefreshRuntimes(ctx)
 		} else {
-			loaded, _ = s.Store.Catalog.LoadRuntimes(context.Background())
+			loaded, _ = s.Store.Catalog.LoadRuntimes(ctx)
 		}
 	} else {
-		loaded, _ = shell.CallRPC[[]protocol.RuntimeInfo](context.Background(), s, protocol.EndpointRuntimeList, nil)
+		loaded, _ = shell.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
 	}
 
 	st.mu.Lock()
@@ -326,24 +350,90 @@ func fetchRuntimesSync(s *shell.Shell, st *Page, force bool) {
 	}
 }
 
-func refreshSingleRuntime(s *shell.Shell, st *Page, id string) {
-	if updated, err := shell.CallRPC[protocol.RuntimeInfo](context.Background(), s, protocol.EndpointRuntimeRefresh, protocol.RuntimeRefreshInput{Id: id}); err == nil && updated.Id != "" {
-		st.mu.Lock()
-		for i := range st.runtimes {
-			if st.runtimes[i].Id == updated.Id {
-				st.runtimes[i] = updated
-				break
-			}
-		}
-		st.refreshCount++
-		delete(st.failedSettings, id)
-		st.mu.Unlock()
-		if s.Store != nil && s.Store.Catalog != nil {
-			s.Store.Catalog.UpsertRuntime(updated)
-		}
+func syncRuntimesFromCatalog(s *shell.Shell, st *Page) {
+	if s == nil || s.Store == nil || s.Store.Catalog == nil {
 		return
 	}
-	ensureRuntimesLoaded(s, st, true)
+	var rev uint64
+	if r := s.Store.Catalog.RuntimesRev(); r != nil {
+		rev = r.Get()
+	}
+	if rev == 0 {
+		return
+	}
+	st.mu.Lock()
+	if st.lastCatalogRev == rev {
+		st.mu.Unlock()
+		return
+	}
+	st.lastCatalogRev = rev
+	st.mu.Unlock()
+
+	if cached, ok := s.Store.Catalog.Runtimes(); ok && len(cached) > 0 {
+		st.mu.Lock()
+		if len(st.runtimes) == 0 || len(cached) >= len(st.runtimes) {
+			st.runtimes = cached
+		} else {
+			for _, item := range cached {
+				replaced := false
+				for i := range st.runtimes {
+					if strings.EqualFold(st.runtimes[i].Id, item.Id) {
+						st.runtimes[i] = item
+						replaced = true
+						break
+					}
+				}
+				if !replaced {
+					st.runtimes = append(st.runtimes, item)
+				}
+			}
+		}
+		st.hasProbedModels = state.RuntimesHaveLiveModels(st.runtimes)
+		st.mu.Unlock()
+	}
+}
+
+func refreshSingleRuntime(s *shell.Shell, st *Page, id string) {
+	rtID := strings.TrimSpace(id)
+	if rtID == "" {
+		return
+	}
+	if s == nil || s.Bridge == nil {
+		ensureRuntimesLoaded(s, st, true)
+		return
+	}
+	s.RunAsync("runtime-refresh-"+rtID, func(parentCtx context.Context) {
+		ctx, cancel := context.WithTimeout(parentCtx, 35*time.Second)
+		defer cancel()
+
+		var updated protocol.RuntimeInfo
+		var err error
+		if s.Store != nil && s.Store.Catalog != nil {
+			updated, err = s.Store.Catalog.RefreshRuntime(ctx, rtID)
+		} else {
+			updated, err = shell.CallRPC[protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeRefresh, protocol.RuntimeRefreshInput{Id: rtID})
+		}
+		if err == nil && updated.Id != "" {
+			st.mu.Lock()
+			replaced := false
+			for i := range st.runtimes {
+				if strings.EqualFold(st.runtimes[i].Id, updated.Id) {
+					st.runtimes[i] = updated
+					replaced = true
+					break
+				}
+			}
+			if !replaced {
+				st.runtimes = append(st.runtimes, updated)
+			}
+			st.refreshCount++
+			delete(st.failedSettings, rtID)
+			st.mu.Unlock()
+			s.UpdateOnMain(func() { s.Bump() })
+			return
+		}
+		ensureRuntimesLoaded(s, st, true)
+	})
 }
 
 func saveRuntimeSettings(s *shell.Shell, st *Page, id string, next protocol.RuntimeSettings) {

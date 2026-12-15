@@ -15,6 +15,7 @@ import (
 //  1. no-raw-vibevalley-env: forbid os.Getenv/os.LookupEnv("VIBEVALLEY_*"|"DEEPSEEK_*") outside internal/env, pkg/*, and gui/design.
 //  2. no-raw-settings-secret: forbid reading protocol.Settings.DeepseekApiKey or ProviderConnection/MediaAccount.ApiKey outside svc/setting and protocol.
 //  3. no-assigned-agent-ui: forbid reading or writing protocol.Issue.AssignedAgent inside gui/* and internal/server/svc/* (Owner-only model).
+//  4. no-sync-ui-rpc: forbid synchronous Bridge.Call(...) and unbounded CallRPC(context.Background(), ...) in migrated UI packages (agents/runtimes) and OnClick closures in gui/components.
 func checkSSOTInvariants(pkg *packages.Package, file *ast.File, rp, rel string, importAliases map[string]string, allowLines allowSet, report *GuardReport) {
 	if isPkgOrSub(rp, "cmd/ward") {
 		return
@@ -22,10 +23,14 @@ func checkSSOTInvariants(pkg *packages.Package, file *ast.File, rp, rel string, 
 	checkEnv := !isPkgOrSub(rp, "internal/env") && !isPkgOrSub(rp, "pkg") && !isPkgOrSub(rp, "gui/design")
 	checkSecret := !isPkgOrSub(rp, "internal/server/svc/setting") && !isPkgOrSub(rp, "internal/protocol")
 	checkAssignedAgent := isPkgOrSub(rp, "gui") || isPkgOrSub(rp, "internal/server/svc")
+	checkSyncRPC := isPkgOrSub(rp, "gui/pages/agents") || isPkgOrSub(rp, "gui/pages/runtimes") || isPkgOrSub(rp, "gui/components")
 
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch node := n.(type) {
 		case *ast.CallExpr:
+			if checkSyncRPC {
+				checkNoSyncUIRPCCall(pkg, node, rel, allowLines, report)
+			}
 			if !checkEnv || len(node.Args) != 1 {
 				return true
 			}
@@ -114,5 +119,50 @@ func checkSSOTInvariants(pkg *packages.Package, file *ast.File, rp, rel string, 
 			}
 		}
 		return true
+	})
+}
+
+func checkNoSyncUIRPCCall(pkg *packages.Package, call *ast.CallExpr, rel string, allowLines allowSet, report *GuardReport) {
+	line := pkg.Fset.Position(call.Pos()).Line
+	if allowLines.allows(line, "sync-ui-rpc") {
+		return
+	}
+	if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Call" && isBridgeType(typeStringOf(pkg, sel.X)) {
+		report.Violations = append(report.Violations, Violation{
+			Rule:    "no-sync-ui-rpc",
+			Package: pkg.PkgPath,
+			File:    rel,
+			Line:    line,
+			Message: "synchronous Bridge.Call blocks the MyGo UI thread",
+			Fix:     "Use shell.CallRPCAsync, s.RunRPCAsync, s.RunAsync with a timeout context, or gui/state.CatalogStore SWR queries.",
+		})
+		return
+	}
+	var baseFun ast.Expr = call.Fun
+	switch idx := call.Fun.(type) {
+	case *ast.IndexExpr:
+		baseFun = idx.X
+	case *ast.IndexListExpr:
+		baseFun = idx.X
+	}
+	sel, ok := baseFun.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "CallRPC" || len(call.Args) == 0 {
+		return
+	}
+	argCall, ok := call.Args[0].(*ast.CallExpr)
+	if !ok {
+		return
+	}
+	argSel, ok := argCall.Fun.(*ast.SelectorExpr)
+	if !ok || (argSel.Sel.Name != "Background" && argSel.Sel.Name != "TODO") {
+		return
+	}
+	report.Violations = append(report.Violations, Violation{
+		Rule:    "no-sync-ui-rpc",
+		Package: pkg.PkgPath,
+		File:    rel,
+		Line:    line,
+		Message: fmt.Sprintf("unbounded synchronous shell.CallRPC(context.%s(), ...) risks freezing the UI thread", argSel.Sel.Name),
+		Fix:     "Use shell.CallRPCAsync on UI handlers, or pass a timeout-bounded context inside s.RunAsync.",
 	})
 }

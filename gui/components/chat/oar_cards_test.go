@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
@@ -258,4 +259,59 @@ func TestOarObservabilityAndRuntimeCards(t *testing.T) {
 	}
 
 	assertCleanTester(t, tt)
+}
+
+func TestRuntimeLifecycleCardActionButtons(t *testing.T) {
+	p := design.NewEnvironment(false).Palette
+	var installed, upgraded, loggedIn, loggedOut bool
+
+	view := func() {
+		myui.Column().Style(style.Width(760), style.Padding(16), style.Gap(12)).Children(func() {
+			chat.RuntimeLifecycleCard(p, chat.RuntimeLifecycleCardProps{
+				RuntimeID:      "codex",
+				RuntimeLabel:   "Codex",
+				Installed:      false,
+				InstallKind:    "plan",
+				InstallCommand: "npm install -g @openai/codex",
+				Zh:             true,
+				OnInstall:      func() { installed = true },
+			})
+			chat.RuntimeLifecycleCard(p, chat.RuntimeLifecycleCardProps{
+				RuntimeID:      "claude",
+				RuntimeLabel:   "Claude Code",
+				Installed:      true,
+				UpgradeCommand: "claude update",
+				AuthStatus:     "unauthenticated",
+				Zh:             true,
+				OnUpgrade:      func() { upgraded = true },
+				OnLogin:        func() { loggedIn = true },
+			})
+			chat.RuntimeLifecycleCard(p, chat.RuntimeLifecycleCardProps{
+				RuntimeID:      "kimi",
+				RuntimeLabel:   "Kimi",
+				Installed:      true,
+				UpgradeCommand: "kimi upgrade -y",
+				AuthStatus:     "authenticated",
+				Zh:             true,
+				OnLogout:       func() { loggedOut = true },
+			})
+		})
+	}
+
+	tt := myui.NewTester(view, 760, 720)
+	defer tt.Close()
+	tt.Frame()
+
+	if err := tt.Click("oar-lifecycle-install-codex"); err != nil || !installed {
+		t.Fatalf("install click: err=%v installed=%v", err, installed)
+	}
+	if err := tt.Click("oar-lifecycle-upgrade-claude"); err != nil || !upgraded {
+		t.Fatalf("upgrade click: err=%v upgraded=%v", err, upgraded)
+	}
+	if err := tt.Click("oar-lifecycle-login-btn-claude"); err != nil || !loggedIn {
+		t.Fatalf("login click: err=%v loggedIn=%v", err, loggedIn)
+	}
+	if err := tt.Click("oar-lifecycle-logout-kimi"); err != nil || !loggedOut {
+		t.Fatalf("logout click: err=%v loggedOut=%v", err, loggedOut)
+	}
 }

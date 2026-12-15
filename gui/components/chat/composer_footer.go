@@ -10,6 +10,26 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
+func watchComposerMenus(props PromptInputProps) {
+	watchMenu := func(sig *myui.Signal[bool], fn func(bool)) {
+		if sig == nil || fn == nil {
+			return
+		}
+		first := true
+		myui.Watch(sig.Get, func(open, _ bool) {
+			if first {
+				first = false
+				return
+			}
+			fn(open)
+		})
+	}
+	watchMenu(props.ModelMenuSig, props.OnModelMenuWatch)
+	watchMenu(props.ModeMenuSig, props.OnModeMenuWatch)
+	watchMenu(props.TelemetryOpenSig, props.OnTelemetryMenuWatch)
+	watchMenu(props.QuotaOpenSig, props.OnQuotaMenuWatch)
+}
+
 func renderComposerFooter(
 	p design.Palette,
 	props ComposerProps,
@@ -89,6 +109,50 @@ func renderComposerFooter(
 								})
 							})
 
+						quotaBg := style.Transparent
+						if snap.QuotaOpen {
+							quotaBg = p.Selected
+						}
+						quotaCol := QuotaToneColor(snap.Quota, p)
+						quotaText := QuotaTriggerText(snap.Quota, snap.Zh, tier() >= 3)
+						quotaBtn := myui.ButtonBase().
+							Label("chat-quota-toggle").
+							Tooltip(design.PickLocale(snap.Zh, "当前额度", "Current Quota")).
+							Style(
+								style.Direction(style.Horizontal),
+								style.Height(24),
+								style.PaddingX(6),
+								style.Gap(4),
+								style.Align(style.Center),
+								style.Justify(style.Center),
+								style.Radius(12),
+								style.Background(quotaBg),
+								style.Cursor(style.CursorPointer),
+								style.NoShrink(true),
+								style.Hover(style.Background(p.Hover)),
+							).
+							OnClick(func() {
+								if props.OnToggleQuota != nil {
+									props.OnToggleQuota()
+								}
+							}).
+							Children(func() {
+								design.Icon("bolt", 11.5, quotaCol)
+								if quotaText != "" {
+									myui.Text(quotaText).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(quotaCol), style.SingleLine(true))
+								}
+							})
+						if props.QuotaOpenSig != nil {
+							design.Popover(quotaBtn, props.QuotaOpenSig, design.PopoverOptions{
+								Placement: &myui.Placement{Side: myui.SideTop, Align: style.End, Offset: 8},
+							}, func() {
+								myui.Dynamic(func() {
+									cur := readSnap()
+									QuotaPopover(p, cur.Quota, cur.Zh, props.OnRefreshQuota)
+								})
+							}, p)
+						}
+
 						pct := snap.Telemetry.ContextPct
 						ringBg, ringCol := style.Transparent, p.Muted
 						if snap.TelemetryOpen {
@@ -102,7 +166,7 @@ func renderComposerFooter(
 						hasUsage := snap.Telemetry.Turns > 0 || snap.Telemetry.ContextUsed > 0
 						cacheHitPct := snap.Telemetry.CacheHitPct
 						zh := snap.Zh
-						myui.ButtonBase().
+						telBtn := myui.ButtonBase().
 							Label("chat-telemetry-toggle").
 							Tooltip(locales.ChatContextWindow()).
 							Style(
@@ -154,6 +218,16 @@ func renderComposerFooter(
 									}).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(ringCol), style.SingleLine(true))
 								}
 							})
+						if props.TelemetryOpenSig != nil {
+							design.Popover(telBtn, props.TelemetryOpenSig, design.PopoverOptions{
+								Placement: &myui.Placement{Side: myui.SideTop, Align: style.End, Offset: 8},
+							}, func() {
+								myui.Dynamic(func() {
+									cur := readSnap()
+									TelemetryPopoverContent(p, cur.Telemetry, cur.LastTurnMs, cur.Zh, cur.SessionID != "", props.OnCompactContext)
+								})
+							}, p)
+						}
 					})
 			})
 	})

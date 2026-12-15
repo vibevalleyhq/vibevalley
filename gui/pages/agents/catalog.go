@@ -453,6 +453,9 @@ func (st *Page) adoptTemplateOptimistic(s *shell.Shell, tpl protocol.AgentTempla
 		st.adoptedCount++
 		st.highlightedAgentID = final.Id
 		st.mu.Unlock()
+		if s != nil && s.Store != nil && s.Store.Catalog != nil {
+			s.Store.Catalog.UpsertAgent(final)
+		}
 	}
 	if platform.IsAppRunning() && s != nil {
 		s.Bump()
@@ -480,25 +483,35 @@ func restoreDeletedAgentFromJSON(s *shell.Shell, st *Page, cachedJSON []byte) {
 	if err := json.Unmarshal(cachedJSON, &ag); err != nil || ag.Id == "" {
 		return
 	}
-	if got, err := shell.CallRPC[protocol.Agent](context.Background(), s, protocol.EndpointAgentCreate, ag); err == nil && got.Id != "" {
-		ag = got
-	}
-	st.mu.Lock()
-	exists := false
-	for i := range st.agents {
-		if st.agents[i].Id == ag.Id {
-			st.agents[i], exists = ag, true
-			break
+	applyRestore := func(restored protocol.Agent) {
+		st.mu.Lock()
+		exists := false
+		for i := range st.agents {
+			if st.agents[i].Id == restored.Id {
+				st.agents[i], exists = restored, true
+				break
+			}
+		}
+		if !exists {
+			st.agents = append(st.agents, restored)
+		}
+		st.highlightedAgentID = restored.Id
+		st.mu.Unlock()
+		if s != nil && s.Store != nil && s.Store.Catalog != nil {
+			s.Store.Catalog.UpsertAgent(restored)
+		}
+		if s != nil {
+			s.Bump()
 		}
 	}
-	if !exists {
-		st.agents = append(st.agents, ag)
+	if s == nil || s.Bridge == nil {
+		applyRestore(ag)
+		return
 	}
-	st.mu.Unlock()
-	st.mu.Lock()
-	st.highlightedAgentID = ag.Id
-	st.mu.Unlock()
-	if s != nil {
-		s.Bump()
-	}
+	shell.CallRPCAsync(s, "agent-restore-"+ag.Id, 10*time.Second, protocol.EndpointAgentCreate, ag, func(got protocol.Agent, err error) {
+		if err == nil && got.Id != "" {
+			ag = got
+		}
+		applyRestore(ag)
+	})
 }
