@@ -121,6 +121,29 @@ func (r *VibeValleyRuntime) resolveClient() ai.ModelClient {
 	return ai.NewDeepSeekClient(func() string { return key() })
 }
 
+// NewSharedExecution builds Vivian's durable worker harness over store, registers
+// its standard built-in extensions (plus any extra extensions), and calls Recover
+// so the durable scheduler is active before the first turn is submitted.
+func NewSharedExecution(ctx context.Context, store *durable.Store, extra ...core.Extension) (*harness.SharedExecution, error) {
+	h := harness.FromStore(store, harness.WorkersOnly{})
+	h.RegisterExtension(extensions.DefaultGovernanceExtension())
+	h.RegisterExtension(extensions.NewBudgetExtension())
+	h.RegisterExtension(extensions.DefaultGraderExtension())
+	h.RegisterExtension(extensions.DefaultTodoExtension().WithoutGlobalTools())
+	h.RegisterExtension(extensions.NewSubagentExtension("VibeValley").WithoutGlobalTools())
+	h.RegisterExtension(extensions.NewCodeModeExtension())
+	for _, ext := range extra {
+		if ext != nil {
+			h.RegisterExtension(ext)
+		}
+	}
+	if err := h.Recover(ctx); err != nil {
+		h.Close(ctx)
+		return nil, err
+	}
+	return harness.NewSharedExecution(h), nil
+}
+
 func (r *VibeValleyRuntime) ensureExecution(ctx context.Context) (*harness.SharedExecution, error) {
 	r.execMu.Lock()
 	defer r.execMu.Unlock()
@@ -134,22 +157,16 @@ func (r *VibeValleyRuntime) ensureExecution(ctx context.Context) (*harness.Share
 	if err != nil {
 		return nil, oarcore.IoError(err.Error())
 	}
-	h := harness.FromStore(store, harness.WorkersOnly{})
-	h.RegisterExtension(extensions.DefaultGovernanceExtension())
-	h.RegisterExtension(extensions.NewBudgetExtension())
-	h.RegisterExtension(extensions.DefaultGraderExtension())
-	h.RegisterExtension(extensions.DefaultTodoExtension().WithoutGlobalTools())
-	h.RegisterExtension(extensions.NewSubagentExtension("VibeValley").WithoutGlobalTools())
-	h.RegisterExtension(extensions.NewCodeModeExtension())
+	var extra []core.Extension
 	if r.gateway != nil {
-		h.RegisterExtension(r.gateway)
+		extra = append(extra, r.gateway)
 	}
-	if err := h.Recover(ctx); err != nil {
-		h.Close(ctx)
+	exec, err := NewSharedExecution(ctx, store, extra...)
+	if err != nil {
 		_ = store.Close(ctx)
 		return nil, oarcore.IoError(err.Error())
 	}
-	r.execution = harness.NewSharedExecution(h)
+	r.execution = exec
 	return r.execution, nil
 }
 

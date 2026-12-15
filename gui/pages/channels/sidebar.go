@@ -227,7 +227,7 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 						if isOrphanRawUUIDDirect(ch, dispName, activeID) {
 							continue
 						}
-						if ch.Type == protocol.ChannelTypeDirect {
+						if isOrchestratorDirectChannel(ch) {
 							hasDirectOrch = true
 						}
 						if chFilter == "channel" && ch.Type == protocol.ChannelTypeDirect {
@@ -421,7 +421,7 @@ func (pg *Page) renderOrchestratorSidebarRow(s *shell.Shell, p design.Palette, s
 			style.Cursor(style.CursorPointer),
 		).
 		OnClick(func() {
-			pg.switchSelectedChannel(s, "orchestrator")
+			pg.OpenDirectChannel(s, "orchestrator")
 		}).
 		Children(func() {
 			design.AgentAvatar(locales.ChannelsOrchestrator(), "orchestrator", 32, p)

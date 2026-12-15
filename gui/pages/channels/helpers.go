@@ -10,6 +10,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 func trackChannelTimeline(s *shell.Shell, local *myui.Signal[int]) {
@@ -100,6 +101,9 @@ func channelDisplayNameWithAgents(ch protocol.Channel, agents []protocol.Agent) 
 					return strings.TrimSpace(ag.Name)
 				}
 			}
+			if strings.EqualFold(id, "orchestrator") {
+				return locales.ChannelsOrchestrator()
+			}
 			if !looksLikeRawUUID(id) {
 				return id
 			}
@@ -111,6 +115,9 @@ func channelDisplayNameWithAgents(ch protocol.Channel, agents []protocol.Agent) 
 		if name := lookup(ch.Orchestrator); name != "" {
 			return name
 		}
+		if strings.EqualFold(ch.Id, "dm_orchestrator") {
+			return locales.ChannelsOrchestrator()
+		}
 	}
 	if ch.Title != "" {
 		return ch.Title
@@ -119,6 +126,23 @@ func channelDisplayNameWithAgents(ch protocol.Channel, agents []protocol.Agent) 
 		return *ch.Name
 	}
 	return ch.Id
+}
+
+func isOrchestratorDirectChannel(ch protocol.Channel) bool {
+	if ch.Type != protocol.ChannelTypeDirect {
+		return false
+	}
+	if strings.EqualFold(ch.Id, "dm_orchestrator") || strings.HasSuffix(strings.ToLower(ch.Id), "__a_orchestrator") {
+		return true
+	}
+	match := func(raw *string) bool {
+		if raw == nil {
+			return false
+		}
+		id := strings.TrimPrefix(strings.TrimSpace(*raw), "agent:")
+		return strings.EqualFold(id, "orchestrator")
+	}
+	return match(ch.Orchestrator) || match(ch.Peer)
 }
 
 func channelSortTime(ch protocol.Channel) int64 {

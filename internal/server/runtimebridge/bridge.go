@@ -22,6 +22,7 @@ import (
 	machineproto "vibevalley.dev/vibevalley/internal/protocol/machine"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/internal/store"
+	agentcore "vibevalley.dev/vibevalley/pkg/agent/core"
 	"vibevalley.dev/vibevalley/pkg/agent/durable"
 	"vibevalley.dev/vibevalley/pkg/agent/extensions/vivianplugin"
 	"vibevalley.dev/vibevalley/pkg/agent/harness"
@@ -222,7 +223,16 @@ func OpenBridge(ctx context.Context, opts Options) (*Bridge, error) {
 		cleanupOnErr()
 		return nil, fmt.Errorf("runtimebridge: init durable store: %w", err)
 	}
-	exec := harness.NewSharedExecution(harness.WorkersOnlyHarness(durStore))
+	var extraExts []agentcore.Extension
+	if opts.Gateway != nil {
+		extraExts = append(extraExts, opts.Gateway)
+	}
+	exec, err := agentruntime.NewSharedExecution(ctx, durStore, extraExts...)
+	if err != nil {
+		_ = durStore.Close(ctx)
+		cleanupOnErr()
+		return nil, fmt.Errorf("runtimebridge: init vivian harness: %w", err)
+	}
 
 	// Ensure standard user tool directories (~/.local/bin, /opt/homebrew/bin, etc.) are on PATH.
 	EnsureUserToolPath()

@@ -24,7 +24,7 @@ type ChannelResidentSessionSpec struct {
 func (a *Service) defaultChannelRuntime() string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	for _, cand := range []string{"claude", "codex", "antigravity"} {
+	for _, cand := range []string{"claude", "codex", "antigravity", "vivian"} {
 		if info, ok := a.probeCache[cand]; ok && info.Installation.Status == protocol.InstallationStatusAvailable {
 			return cand
 		}

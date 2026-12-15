@@ -193,6 +193,14 @@ func (p *ProviderService) Update(upd protocol.ProviderUpdate) (protocol.Provider
 				baseURL = &v
 			}
 		}
+		verification := prev.Verification
+		baseURLChanged := (prev.BaseURL == nil) != (baseURL == nil) || (prev.BaseURL != nil && baseURL != nil && *prev.BaseURL != *baseURL)
+		if key != prev.Key || baseURLChanged {
+			verification = nil
+		}
+		if c.Adapter == protocol.ProviderConnectionAdapterDeepSeek && c.Key.Set {
+			p.setting.data.DeepSeekAPIKey = key
+		}
 		nextConns = append(nextConns, persistedConnection{
 			ID:           strings.TrimSpace(c.Id),
 			Name:         strings.TrimSpace(c.Name),
@@ -201,7 +209,7 @@ func (p *ProviderService) Update(upd protocol.ProviderUpdate) (protocol.Provider
 			Key:          key,
 			BaseURL:      baseURL,
 			Models:       prev.Models,
-			Verification: prev.Verification,
+			Verification: verification,
 		})
 	}
 	if len(upd.Connections) > 0 {
