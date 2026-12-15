@@ -438,3 +438,56 @@ func (i RuntimeSettingUpdateInput) MarshalJSON() ([]byte, error) {
 	cp.Env = NonNilMap(cp.Env)
 	return json.Marshal(cp)
 }
+
+type RuntimeLifecycleInput struct {
+	Id string `json:"id"`
+}
+
+type RuntimeInstallResult struct {
+	Kind       string       `json:"kind"` // "installed" | "already_installed" | "failed" | "unsupported"
+	Output     string       `json:"output,omitempty"`
+	ExitCode   *int         `json:"exitCode,omitempty"`
+	FailReason string       `json:"failReason,omitempty"`
+	Reason     string       `json:"reason,omitempty"`
+	Detail     string       `json:"detail,omitempty"`
+	Runtime    *RuntimeInfo `json:"runtime,omitempty"`
+}
+
+type RuntimeUpgradeResult struct {
+	Kind     string       `json:"kind"` // "upgraded" | "current" | "unchanged" | "failed" | "unsupported"
+	From     string       `json:"from,omitempty"`
+	To       string       `json:"to,omitempty"`
+	Version  string       `json:"version,omitempty"`
+	Output   string       `json:"output,omitempty"`
+	ExitCode *int         `json:"exitCode,omitempty"`
+	Reason   string       `json:"reason,omitempty"`
+	Detail   string       `json:"detail,omitempty"`
+	Runtime  *RuntimeInfo `json:"runtime,omitempty"`
+}
+
+type RuntimeAuthLoginInput struct {
+	Id          string `json:"id"`
+	Action      string `json:"action,omitempty"` // "" | "start" | "status" | "submit_code" | "cancel"
+	Code        string `json:"code,omitempty"`
+	OpenBrowser *bool  `json:"openBrowser,omitempty"`
+	Region      string `json:"region,omitempty"`
+}
+
+type RuntimeAuthLoginResult struct {
+	Kind       string       `json:"kind"` // "pending" | "logged_in" | "failed" | "cancelled" | "unsupported" | "idle"
+	LoginURL   string       `json:"loginUrl,omitempty"`
+	DeviceCode string       `json:"deviceCode,omitempty"`
+	NeedsCode  bool         `json:"needsCode,omitempty"`
+	Account    string       `json:"account,omitempty"`
+	Plan       string       `json:"plan,omitempty"`
+	Reason     string       `json:"reason,omitempty"`
+	Detail     string       `json:"detail,omitempty"`
+	Runtime    *RuntimeInfo `json:"runtime,omitempty"`
+}
+
+type RuntimeAuthLogoutResult struct {
+	Kind    string       `json:"kind"` // "logged_out" | "failed" | "unsupported"
+	Reason  string       `json:"reason,omitempty"`
+	Detail  string       `json:"detail,omitempty"`
+	Runtime *RuntimeInfo `json:"runtime,omitempty"`
+}

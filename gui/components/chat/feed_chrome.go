@@ -140,31 +140,47 @@ func TurnNavigator(p design.Palette, turns []TurnAnchor, totalEntries int, hasTa
 	})
 }
 
-// JumpToLatestPill renders the floating bottom-right "Jump to latest" pill when shouldShow returns true.
+// JumpToLatestThresholdPx is the minimum scrollable overflow and upward scroll distance
+// required before the subtle Jump-to-Latest affordance appears.
+const JumpToLatestThresholdPx float32 = 220
+
+// ShouldShowJumpToLatest reports whether a scrollable feed has meaningful overflow and
+// is scrolled sufficiently far away from the latest message.
+func ShouldShowJumpToLatest(maxY, curY float32) bool {
+	return maxY > JumpToLatestThresholdPx && (maxY-curY) >= JumpToLatestThresholdPx
+}
+
+// JumpToLatestPill renders a subtle floating bottom-right circular icon button to jump back to latest.
 func JumpToLatestPill(p design.Palette, shouldShow func() bool, zh bool, onJump func()) {
+	JumpToLatestButton(p, "chat-jump-latest", shouldShow, zh, onJump)
+}
+
+// JumpToLatestButton renders the subtle circular icon-only "Jump to latest" affordance with a custom accessibility label.
+func JumpToLatestButton(p design.Palette, label string, shouldShow func() bool, zh bool, onJump func()) {
 	if shouldShow == nil {
 		return
 	}
 	myui.Show(shouldShow, func() {
 		lbl := design.PickLocale(zh, "回到底部", "Jump to latest")
 		myui.Box().
-			Style(style.Position(style.Absolute), style.Right(16), style.Bottom(12), style.ZIndex(15)).
+			Style(style.Position(style.Absolute), style.Right(18), style.Bottom(14), style.ZIndex(15)).
 			Children(func() {
 				myui.ButtonBase().
-					Label("chat-jump-latest").
+					Label(label).
+					Tooltip(lbl).
 					Style(
 						style.Direction(style.Horizontal),
+						style.Width(28),
 						style.Height(28),
-						style.PaddingX(10),
-						style.Gap(5),
 						style.Align(style.Center),
-						style.Radius(99),
-						style.Background(p.Elevated),
+						style.Justify(style.Center),
+						style.Radius(999),
+						style.Background(p.Side),
 						style.BorderWidth(1),
-						style.BorderColor(p.LineStrong),
-						style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 14, Color: p.Float}),
+						style.BorderColor(p.Line),
+						style.Shadow(style.BoxShadow{X: 0, Y: 2, Blur: 8, Color: p.Raise}),
 						style.Cursor(style.CursorPointer),
-						style.Hover(style.Background(p.Hover)),
+						style.Hover(style.Background(p.Elevated)),
 					).
 					OnClick(func() {
 						if onJump != nil {
@@ -172,8 +188,7 @@ func JumpToLatestPill(p design.Palette, shouldShow func() bool, zh bool, onJump 
 						}
 					}).
 					Children(func() {
-						design.Text(lbl, design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
-						design.Icon("moveDown", 11, p.Muted)
+						design.Icon("moveDown", 12, p.Muted)
 					})
 			})
 	})

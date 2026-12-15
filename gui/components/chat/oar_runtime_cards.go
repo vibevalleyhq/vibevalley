@@ -31,7 +31,15 @@ type RuntimeLifecycleCardProps struct {
 	DeviceCode        string
 	ShowPasteCode     bool
 	PasteCodeSig      *myui.Signal[string]
+	BusyAction        string // "" | "install" | "upgrade" | "login" | "logout"
+	ActionMessage     string
+	ActionIsError     bool
 	Zh                bool
+	OnInstall         func()
+	OnUpgrade         func()
+	OnLogin           func()
+	OnCancelLogin     func()
+	OnLogout          func()
 	OnCopyCommand     func(cmd string)
 	OnOpenSource      func(url string)
 	OnOpenLoginURL    func(url string)
@@ -179,6 +187,36 @@ func RuntimeLifecycleCard(p design.Palette, props RuntimeLifecycleCardProps) {
 								Style(style.Height(28), style.NoShrink(true)).
 								OnClick(func() { props.OnCopyCommand(cmdCopy) })
 						}
+						isBusy := strings.TrimSpace(props.BusyAction) != ""
+						if !props.Installed && props.InstallKind == "plan" && props.OnInstall != nil {
+							lbl := design.PickLocale(props.Zh, "一键安装", "Install")
+							if props.BusyAction == "install" {
+								lbl = design.PickLocale(props.Zh, "安装中…", "Installing…")
+							}
+							btn := design.ActionButtonWithIcon("download", lbl, design.ButtonPrimary, p).
+								Label("oar-lifecycle-install-"+rtID).
+								Style(style.Height(28), style.NoShrink(true))
+							if isBusy {
+								btn.Disabled(true)
+							}
+							btn.OnClick(props.OnInstall)
+						} else if props.Installed && strings.TrimSpace(props.UpgradeCommand) != "" && props.OnUpgrade != nil {
+							lbl := design.PickLocale(props.Zh, "升级", "Upgrade")
+							if props.BusyAction == "upgrade" {
+								lbl = design.PickLocale(props.Zh, "升级中…", "Upgrading…")
+							}
+							variant := design.ButtonSecondary
+							if props.UpgradeSuggested {
+								variant = design.ButtonPrimary
+							}
+							btn := design.ActionButtonWithIcon("update", lbl, variant, p).
+								Label("oar-lifecycle-upgrade-"+rtID).
+								Style(style.Height(28), style.NoShrink(true))
+							if isBusy {
+								btn.Disabled(true)
+							}
+							btn.OnClick(props.OnUpgrade)
+						}
 					})
 				})
 			} else if props.InstallKind == "unsupported" && strings.TrimSpace(props.UnsupportedDetail) != "" {
@@ -188,6 +226,56 @@ func RuntimeLifecycleCard(p design.Palette, props RuntimeLifecycleCardProps) {
 						design.Icon("info", 12.5, p.Muted)
 						design.Text(TruncateRunes(props.UnsupportedDetail, 220), design.RoleCaption, p, style.TextColor(p.Muted), style.Grow(1), style.MinWidth(0), style.Wrap(true))
 					})
+			}
+
+			// Auth lifecycle controls (Sign in / Cancel / Sign out) + status feedback
+			if props.Installed && (props.OnLogin != nil || props.OnLogout != nil || props.OnCancelLogin != nil) {
+				isBusy := strings.TrimSpace(props.BusyAction) != ""
+				myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Wrap(true), style.Gap(8)).Children(func() {
+					if props.AuthStatus == "pending_login" && props.OnCancelLogin != nil {
+						design.ActionButtonWithIcon("close", design.PickLocale(props.Zh, "取消登录", "Cancel Sign-in"), design.ButtonGhost, p).
+							Label("oar-lifecycle-cancel-login-"+rtID).
+							Style(style.Height(26)).
+							OnClick(props.OnCancelLogin)
+					} else if props.AuthStatus == "authenticated" && props.OnLogout != nil {
+						lbl := design.PickLocale(props.Zh, "退出登录", "Sign out")
+						if props.BusyAction == "logout" {
+							lbl = design.PickLocale(props.Zh, "退出中…", "Signing out…")
+						}
+						btn := design.ActionButtonWithIcon("lock", lbl, design.ButtonGhost, p).
+							Label("oar-lifecycle-logout-"+rtID).
+							Style(style.Height(26))
+						if isBusy {
+							btn.Disabled(true)
+						}
+						btn.OnClick(props.OnLogout)
+					} else if props.OnLogin != nil {
+						lbl := design.PickLocale(props.Zh, "登录账号", "Sign in")
+						if props.BusyAction == "login" {
+							lbl = design.PickLocale(props.Zh, "拉起登录中…", "Starting sign-in…")
+						}
+						btn := design.ActionButtonWithIcon("key", lbl, design.ButtonSecondary, p).
+							Label("oar-lifecycle-login-btn-"+rtID).
+							Style(style.Height(26))
+						if isBusy {
+							btn.Disabled(true)
+						}
+						btn.OnClick(props.OnLogin)
+					}
+					if msg := strings.TrimSpace(props.ActionMessage); msg != "" {
+						col := p.OkInk
+						if props.ActionIsError {
+							col = p.Berry
+						}
+						design.Text(TruncateRunes(msg, 160), design.RoleCaption, p, style.TextColor(col), style.Grow(1), style.MinWidth(0), style.Wrap(true))
+					}
+				})
+			} else if msg := strings.TrimSpace(props.ActionMessage); msg != "" {
+				col := p.OkInk
+				if props.ActionIsError {
+					col = p.Berry
+				}
+				design.Text(TruncateRunes(msg, 180), design.RoleCaption, p, style.TextColor(col), style.Width(style.Percent(100)), style.Wrap(true))
 			}
 
 			// Headless OAuth / Device-Code Login Challenge section

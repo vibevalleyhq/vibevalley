@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 
@@ -22,126 +23,44 @@ const (
 	CatalogAll = CatalogRuntimes | CatalogAgents | CatalogRepos | CatalogNotes
 )
 
-type catalogSlot[T any] struct {
-	mu     sync.Mutex
-	items  []T
-	loaded bool
-	dirty  bool
-	wait   chan struct{}
-	rev    *myui.Signal[uint64]
+func newSliceQuery[T any](postUI func(func())) *Query[[]T] {
+	return NewQuery(postUI, QueryOptions[[]T]{
+		Clone: func(s []T) []T { return slices.Clone(s) },
+	})
 }
 
-func newCatalogSlot[T any]() *catalogSlot[T] {
-	return &catalogSlot[T]{
-		rev: myui.NewSignal[uint64](0),
-	}
+type runtimeRefreshFlight struct {
+	done chan struct{}
+	info protocol.RuntimeInfo
+	err  error
 }
 
-func (c *catalogSlot[T]) peek() ([]T, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !c.loaded {
-		return nil, false
-	}
-	return append([]T(nil), c.items...), true
-}
-
-func (c *catalogSlot[T]) invalidate() {
-	c.mu.Lock()
-	c.dirty = true
-	c.mu.Unlock()
-}
-
-func (c *catalogSlot[T]) set(items []T, post func(func())) {
-	cp := append([]T(nil), items...)
-	c.mu.Lock()
-	c.items = cp
-	c.loaded = true
-	c.dirty = false
-	revSig := c.rev
-	c.mu.Unlock()
-	bumpRev(revSig, post)
-}
-
-func (c *catalogSlot[T]) load(ctx context.Context, force bool, fetch func(context.Context) ([]T, error), post func(func())) ([]T, error) {
-	for {
-		c.mu.Lock()
-		if !force && c.loaded && !c.dirty {
-			out := append([]T(nil), c.items...)
-			c.mu.Unlock()
-			return out, nil
-		}
-		if c.wait != nil {
-			ch := c.wait
-			c.mu.Unlock()
-			select {
-			case <-ch:
-				// The in-flight fetch just completed; re-check cache unless caller forced a fresh pass.
-				force = false
-				continue
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			}
-		}
-		ch := make(chan struct{})
-		c.wait = ch
-		c.mu.Unlock()
-
-		items, err := fetch(ctx)
-
-		c.mu.Lock()
-		if err == nil {
-			c.items = append([]T(nil), items...)
-			c.loaded = true
-			c.dirty = false
-		}
-		out := append([]T(nil), c.items...)
-		revSig := c.rev
-		c.wait = nil
-		close(ch)
-		c.mu.Unlock()
-
-		if err != nil {
-			return nil, err
-		}
-		bumpRev(revSig, post)
-		return out, nil
-	}
-}
-
-func bumpRev(sig *myui.Signal[uint64], post func(func())) {
-	if sig == nil {
-		return
-	}
-	if post != nil {
-		post(func() { sig.Set(sig.Peek() + 1) })
-		return
-	}
-	sig.Set(sig.Peek() + 1)
-}
-
-// CatalogStore is the single-source, single-flight reactive cache for cross-page
+// CatalogStore is the single-source, single-flight SWR reactive cache for cross-page
 // global catalogs (Runtimes, Agents, Repos, Notes). Pages read cached snapshots
-// without firing redundant RPCs and invalidate the shared store after mutations.
+// immediately without blocking the UI thread and invalidate/mutate through the shared store.
 type CatalogStore struct {
 	bridge *bridge.Bridge
 	post   func(func())
 
-	runtimes *catalogSlot[protocol.RuntimeInfo]
-	agents   *catalogSlot[protocol.Agent]
-	repos    *catalogSlot[protocol.RepoSummary]
-	notes    *catalogSlot[protocol.Note]
+	runtimes *Query[[]protocol.RuntimeInfo]
+	agents   *Query[[]protocol.Agent]
+	repos    *Query[[]protocol.RepoSummary]
+	notes    *Query[[]protocol.Note]
+
+	refreshMu         sync.Mutex
+	refreshingRuntime map[string]*runtimeRefreshFlight
 }
 
 // NewCatalogStore constructs a CatalogStore backed by b.
 func NewCatalogStore(b *bridge.Bridge, postUI func(func())) *CatalogStore {
 	return &CatalogStore{
-		bridge:   b,
-		post:     postUI,
-		runtimes: newCatalogSlot[protocol.RuntimeInfo](),
-		agents:   newCatalogSlot[protocol.Agent](),
-		repos:    newCatalogSlot[protocol.RepoSummary](),
-		notes:    newCatalogSlot[protocol.Note](),
+		bridge:            b,
+		post:              postUI,
+		runtimes:          newSliceQuery[protocol.RuntimeInfo](postUI),
+		agents:            newSliceQuery[protocol.Agent](postUI),
+		repos:             newSliceQuery[protocol.RepoSummary](postUI),
+		notes:             newSliceQuery[protocol.Note](postUI),
+		refreshingRuntime: make(map[string]*runtimeRefreshFlight),
 	}
 }
 
@@ -150,36 +69,78 @@ func (c *CatalogStore) setPostUI(fn func(func())) {
 		return
 	}
 	c.post = fn
+	c.runtimes.setPostUI(fn)
+	c.agents.setPostUI(fn)
+	c.repos.setPostUI(fn)
+	c.notes.setPostUI(fn)
+}
+
+// RuntimesQuery returns the underlying SWR Query for Runtimes.
+func (c *CatalogStore) RuntimesQuery() *Query[[]protocol.RuntimeInfo] {
+	if c == nil {
+		return nil
+	}
+	return c.runtimes
+}
+
+// AgentsQuery returns the underlying SWR Query for Agents.
+func (c *CatalogStore) AgentsQuery() *Query[[]protocol.Agent] {
+	if c == nil {
+		return nil
+	}
+	return c.agents
+}
+
+// ReposQuery returns the underlying SWR Query for Repos.
+func (c *CatalogStore) ReposQuery() *Query[[]protocol.RepoSummary] {
+	if c == nil {
+		return nil
+	}
+	return c.repos
+}
+
+// NotesQuery returns the underlying SWR Query for Notes.
+func (c *CatalogStore) NotesQuery() *Query[[]protocol.Note] {
+	if c == nil {
+		return nil
+	}
+	return c.notes
 }
 
 // RuntimesRev returns the reactive revision signal for the shared Runtimes catalog.
-func (c *CatalogStore) RuntimesRev() *myui.Signal[uint64] { return c.runtimes.rev }
+func (c *CatalogStore) RuntimesRev() *myui.Signal[uint64] { return c.runtimes.Rev() }
+
+// RuntimesFetching returns the reactive fetching signal for the shared Runtimes catalog.
+func (c *CatalogStore) RuntimesFetching() *myui.Signal[bool] { return c.runtimes.FetchingSig() }
 
 // AgentsRev returns the reactive revision signal for the shared Agents catalog.
-func (c *CatalogStore) AgentsRev() *myui.Signal[uint64] { return c.agents.rev }
+func (c *CatalogStore) AgentsRev() *myui.Signal[uint64] { return c.agents.Rev() }
+
+// AgentsFetching returns the reactive fetching signal for the shared Agents catalog.
+func (c *CatalogStore) AgentsFetching() *myui.Signal[bool] { return c.agents.FetchingSig() }
 
 // ReposRev returns the reactive revision signal for the shared Repos catalog.
-func (c *CatalogStore) ReposRev() *myui.Signal[uint64] { return c.repos.rev }
+func (c *CatalogStore) ReposRev() *myui.Signal[uint64] { return c.repos.Rev() }
 
 // NotesRev returns the reactive revision signal for the shared Notes catalog.
-func (c *CatalogStore) NotesRev() *myui.Signal[uint64] { return c.notes.rev }
+func (c *CatalogStore) NotesRev() *myui.Signal[uint64] { return c.notes.Rev() }
 
-// Invalidate marks the selected catalogs stale so the next reader fetches fresh data.
+// Invalidate marks the selected catalogs stale while preserving cached snapshots (SWR).
 func (c *CatalogStore) Invalidate(mask CatalogKind) {
 	if c == nil {
 		return
 	}
 	if mask&CatalogRuntimes != 0 {
-		c.runtimes.invalidate()
+		c.runtimes.Invalidate()
 	}
 	if mask&CatalogAgents != 0 {
-		c.agents.invalidate()
+		c.agents.Invalidate()
 	}
 	if mask&CatalogRepos != 0 {
-		c.repos.invalidate()
+		c.repos.Invalidate()
 	}
 	if mask&CatalogNotes != 0 {
-		c.notes.invalidate()
+		c.notes.Invalidate()
 	}
 }
 
@@ -188,7 +149,40 @@ func (c *CatalogStore) Runtimes() ([]protocol.RuntimeInfo, bool) {
 	if c == nil {
 		return nil, false
 	}
-	return c.runtimes.peek()
+	return c.runtimes.Peek()
+}
+
+// RuntimeByID returns a single cached RuntimeInfo by ID (case-insensitive) without I/O.
+func (c *CatalogStore) RuntimeByID(id string) (protocol.RuntimeInfo, bool) {
+	id = strings.TrimSpace(id)
+	if c == nil || id == "" {
+		return protocol.RuntimeInfo{}, false
+	}
+	list, ok := c.runtimes.Peek()
+	if !ok {
+		return protocol.RuntimeInfo{}, false
+	}
+	for _, rt := range list {
+		if strings.EqualFold(rt.Id, id) {
+			return rt, true
+		}
+	}
+	return protocol.RuntimeInfo{}, false
+}
+
+// IsRuntimeRefreshing reports whether a single-runtime refresh for id is currently in flight.
+func (c *CatalogStore) IsRuntimeRefreshing(id string) bool {
+	if c == nil {
+		return false
+	}
+	key := strings.ToLower(strings.TrimSpace(id))
+	if key == "" {
+		return false
+	}
+	c.refreshMu.Lock()
+	_, active := c.refreshingRuntime[key]
+	c.refreshMu.Unlock()
+	return active
 }
 
 // LoadRuntimes returns cached runtimes or performs a single-flight runtime.list RPC.
@@ -196,9 +190,9 @@ func (c *CatalogStore) LoadRuntimes(ctx context.Context) ([]protocol.RuntimeInfo
 	if c == nil || c.bridge == nil {
 		return nil, nil
 	}
-	return c.runtimes.load(ctx, false, func(callCtx context.Context) ([]protocol.RuntimeInfo, error) {
+	return c.runtimes.Load(ctx, false, func(callCtx context.Context) ([]protocol.RuntimeInfo, error) {
 		return bridge.CallEndpoint[[]protocol.RuntimeInfo](callCtx, c.bridge, protocol.EndpointRuntimeList, nil)
-	}, c.post)
+	})
 }
 
 // RefreshRuntimes forces a fresh single-flight runtime.list RPC and updates the shared cache.
@@ -206,19 +200,47 @@ func (c *CatalogStore) RefreshRuntimes(ctx context.Context) ([]protocol.RuntimeI
 	if c == nil || c.bridge == nil {
 		return nil, nil
 	}
-	return c.runtimes.load(ctx, true, func(callCtx context.Context) ([]protocol.RuntimeInfo, error) {
+	return c.runtimes.Load(ctx, true, func(callCtx context.Context) ([]protocol.RuntimeInfo, error) {
 		return bridge.CallEndpoint[[]protocol.RuntimeInfo](callCtx, c.bridge, protocol.EndpointRuntimeList, nil)
-	}, c.post)
+	})
 }
 
-// RefreshRuntime invokes runtime.refresh for id, upserts the refreshed entry into the shared
-// cache, and returns the updated RuntimeInfo.
+// RefreshRuntime invokes a single-flight runtime.refresh for id, upserts the refreshed entry
+// into the shared cache, and bumps RuntimesRev on both start and completion.
 func (c *CatalogStore) RefreshRuntime(ctx context.Context, id string) (protocol.RuntimeInfo, error) {
-	if c == nil || c.bridge == nil || strings.TrimSpace(id) == "" {
+	trimmed := strings.TrimSpace(id)
+	if c == nil || c.bridge == nil || trimmed == "" {
 		return protocol.RuntimeInfo{}, nil
 	}
-	info, err := bridge.CallEndpoint[protocol.RuntimeInfo](ctx, c.bridge, protocol.EndpointRuntimeRefresh, protocol.RuntimeRefreshInput{Id: strings.TrimSpace(id)})
+	key := strings.ToLower(trimmed)
+
+	c.refreshMu.Lock()
+	if existing, ok := c.refreshingRuntime[key]; ok {
+		c.refreshMu.Unlock()
+		select {
+		case <-existing.done:
+			return existing.info, existing.err
+		case <-ctx.Done():
+			return protocol.RuntimeInfo{}, ctx.Err()
+		}
+	}
+	flight := &runtimeRefreshFlight{done: make(chan struct{})}
+	c.refreshingRuntime[key] = flight
+	c.refreshMu.Unlock()
+
+	c.runtimes.notify(c.post, nil)
+
+	info, err := bridge.CallEndpoint[protocol.RuntimeInfo](ctx, c.bridge, protocol.EndpointRuntimeRefresh, protocol.RuntimeRefreshInput{Id: trimmed})
+
+	c.refreshMu.Lock()
+	flight.info = info
+	flight.err = err
+	delete(c.refreshingRuntime, key)
+	close(flight.done)
+	c.refreshMu.Unlock()
+
 	if err != nil {
+		c.runtimes.notify(c.post, nil)
 		return protocol.RuntimeInfo{}, err
 	}
 	c.UpsertRuntime(info)
@@ -230,25 +252,20 @@ func (c *CatalogStore) UpsertRuntime(info protocol.RuntimeInfo) {
 	if c == nil || strings.TrimSpace(info.Id) == "" {
 		return
 	}
-	c.runtimes.mu.Lock()
-	replaced := false
-	next := make([]protocol.RuntimeInfo, len(c.runtimes.items))
-	copy(next, c.runtimes.items)
-	for i := range next {
-		if strings.EqualFold(next[i].Id, info.Id) {
-			next[i] = info
-			replaced = true
-			break
+	c.runtimes.UpdateData(func(cur []protocol.RuntimeInfo, _ bool) ([]protocol.RuntimeInfo, bool) {
+		replaced := false
+		for i := range cur {
+			if strings.EqualFold(cur[i].Id, info.Id) {
+				cur[i] = info
+				replaced = true
+				break
+			}
 		}
-	}
-	if !replaced {
-		next = append(next, info)
-	}
-	c.runtimes.items = next
-	c.runtimes.loaded = true
-	revSig := c.runtimes.rev
-	c.runtimes.mu.Unlock()
-	bumpRev(revSig, c.post)
+		if !replaced {
+			cur = append(cur, info)
+		}
+		return cur, true
+	})
 }
 
 // Agents returns the cached agents snapshot without triggering an RPC.
@@ -256,7 +273,7 @@ func (c *CatalogStore) Agents() ([]protocol.Agent, bool) {
 	if c == nil {
 		return nil, false
 	}
-	return c.agents.peek()
+	return c.agents.Peek()
 }
 
 // LoadAgents returns cached agents or performs a single-flight agent.list RPC.
@@ -264,9 +281,9 @@ func (c *CatalogStore) LoadAgents(ctx context.Context) ([]protocol.Agent, error)
 	if c == nil || c.bridge == nil {
 		return nil, nil
 	}
-	return c.agents.load(ctx, false, func(callCtx context.Context) ([]protocol.Agent, error) {
+	return c.agents.Load(ctx, false, func(callCtx context.Context) ([]protocol.Agent, error) {
 		return bridge.CallEndpoint[[]protocol.Agent](callCtx, c.bridge, protocol.EndpointAgentList, nil)
-	}, c.post)
+	})
 }
 
 // RefreshAgents forces a fresh single-flight agent.list RPC.
@@ -274,9 +291,9 @@ func (c *CatalogStore) RefreshAgents(ctx context.Context) ([]protocol.Agent, err
 	if c == nil || c.bridge == nil {
 		return nil, nil
 	}
-	return c.agents.load(ctx, true, func(callCtx context.Context) ([]protocol.Agent, error) {
+	return c.agents.Load(ctx, true, func(callCtx context.Context) ([]protocol.Agent, error) {
 		return bridge.CallEndpoint[[]protocol.Agent](callCtx, c.bridge, protocol.EndpointAgentList, nil)
-	}, c.post)
+	})
 }
 
 // SetAgents replaces the cached agents snapshot and bumps AgentsRev.
@@ -284,7 +301,51 @@ func (c *CatalogStore) SetAgents(items []protocol.Agent) {
 	if c == nil {
 		return
 	}
-	c.agents.set(items, c.post)
+	c.agents.SetData(items)
+}
+
+// UpsertAgent merges one updated Agent into the shared cache and bumps AgentsRev.
+func (c *CatalogStore) UpsertAgent(ag protocol.Agent) {
+	if c == nil || strings.TrimSpace(ag.Id) == "" {
+		return
+	}
+	c.agents.UpdateData(func(cur []protocol.Agent, _ bool) ([]protocol.Agent, bool) {
+		replaced := false
+		for i := range cur {
+			if cur[i].Id == ag.Id {
+				cur[i] = ag
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			cur = append(cur, ag)
+		}
+		return cur, true
+	})
+}
+
+// RemoveAgent deletes an Agent by ID from the shared cache and bumps AgentsRev.
+func (c *CatalogStore) RemoveAgent(id string) {
+	id = strings.TrimSpace(id)
+	if c == nil || id == "" {
+		return
+	}
+	c.agents.UpdateData(func(cur []protocol.Agent, has bool) ([]protocol.Agent, bool) {
+		if !has {
+			return cur, false
+		}
+		out := make([]protocol.Agent, 0, len(cur))
+		removed := false
+		for _, ag := range cur {
+			if ag.Id == id {
+				removed = true
+				continue
+			}
+			out = append(out, ag)
+		}
+		return out, removed
+	})
 }
 
 // Repos returns the cached repos snapshot without triggering an RPC.
@@ -292,7 +353,7 @@ func (c *CatalogStore) Repos() ([]protocol.RepoSummary, bool) {
 	if c == nil {
 		return nil, false
 	}
-	return c.repos.peek()
+	return c.repos.Peek()
 }
 
 // LoadRepos returns cached repos or performs a single-flight repo.list RPC.
@@ -300,9 +361,9 @@ func (c *CatalogStore) LoadRepos(ctx context.Context) ([]protocol.RepoSummary, e
 	if c == nil || c.bridge == nil {
 		return nil, nil
 	}
-	return c.repos.load(ctx, false, func(callCtx context.Context) ([]protocol.RepoSummary, error) {
+	return c.repos.Load(ctx, false, func(callCtx context.Context) ([]protocol.RepoSummary, error) {
 		return bridge.CallEndpoint[[]protocol.RepoSummary](callCtx, c.bridge, protocol.EndpointRepoList, nil)
-	}, c.post)
+	})
 }
 
 // RefreshRepos forces a fresh single-flight repo.list RPC.
@@ -310,9 +371,9 @@ func (c *CatalogStore) RefreshRepos(ctx context.Context) ([]protocol.RepoSummary
 	if c == nil || c.bridge == nil {
 		return nil, nil
 	}
-	return c.repos.load(ctx, true, func(callCtx context.Context) ([]protocol.RepoSummary, error) {
+	return c.repos.Load(ctx, true, func(callCtx context.Context) ([]protocol.RepoSummary, error) {
 		return bridge.CallEndpoint[[]protocol.RepoSummary](callCtx, c.bridge, protocol.EndpointRepoList, nil)
-	}, c.post)
+	})
 }
 
 // SetRepos replaces the cached repos snapshot and bumps ReposRev.
@@ -320,7 +381,7 @@ func (c *CatalogStore) SetRepos(items []protocol.RepoSummary) {
 	if c == nil {
 		return
 	}
-	c.repos.set(items, c.post)
+	c.repos.SetData(items)
 }
 
 // Notes returns the cached notes index without triggering an RPC.
@@ -328,7 +389,7 @@ func (c *CatalogStore) Notes() ([]protocol.Note, bool) {
 	if c == nil {
 		return nil, false
 	}
-	return c.notes.peek()
+	return c.notes.Peek()
 }
 
 // LoadNotes returns cached notes or performs a single-flight note.list RPC.
@@ -336,9 +397,9 @@ func (c *CatalogStore) LoadNotes(ctx context.Context) ([]protocol.Note, error) {
 	if c == nil || c.bridge == nil {
 		return nil, nil
 	}
-	return c.notes.load(ctx, false, func(callCtx context.Context) ([]protocol.Note, error) {
+	return c.notes.Load(ctx, false, func(callCtx context.Context) ([]protocol.Note, error) {
 		return bridge.CallEndpoint[[]protocol.Note](callCtx, c.bridge, protocol.EndpointNoteList, protocol.NoteListRequest{})
-	}, c.post)
+	})
 }
 
 // RefreshNotes forces a fresh single-flight note.list RPC.
@@ -346,9 +407,9 @@ func (c *CatalogStore) RefreshNotes(ctx context.Context) ([]protocol.Note, error
 	if c == nil || c.bridge == nil {
 		return nil, nil
 	}
-	return c.notes.load(ctx, true, func(callCtx context.Context) ([]protocol.Note, error) {
+	return c.notes.Load(ctx, true, func(callCtx context.Context) ([]protocol.Note, error) {
 		return bridge.CallEndpoint[[]protocol.Note](callCtx, c.bridge, protocol.EndpointNoteList, protocol.NoteListRequest{})
-	}, c.post)
+	})
 }
 
 // SetNotes replaces the cached notes index and bumps NotesRev.
@@ -356,5 +417,5 @@ func (c *CatalogStore) SetNotes(items []protocol.Note) {
 	if c == nil {
 		return
 	}
-	c.notes.set(items, c.post)
+	c.notes.SetData(items)
 }

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/assets"
@@ -25,6 +26,8 @@ type Page struct {
 	loadStatus           state.AsyncStatus
 	hasProbedModels      bool
 	lastSessionsSeq      int64
+	lastCatalogAgentsRev uint64
+	lastCatalogRtRev     uint64
 	agents               []protocol.Agent
 	templates            []protocol.AgentTemplate
 	runtimes             []protocol.RuntimeInfo
@@ -190,8 +193,8 @@ func ensureAgentsLoaded(s *shell.Shell, st *Page, force bool) {
 	}
 	st.mu.Unlock()
 
-	work := func(_ context.Context) {
-		fetchAgentsSync(s, st)
+	work := func(ctx context.Context) {
+		fetchAgentsSync(ctx, s, st, force)
 	}
 	if s != nil {
 		s.RunAsync("agents-load", work)
@@ -200,17 +203,99 @@ func ensureAgentsLoaded(s *shell.Shell, st *Page, force bool) {
 	}
 }
 
-func fetchAgentsSync(s *shell.Shell, st *Page) {
+func syncAgentsFromCatalog(s *shell.Shell, st *Page) {
+	if s == nil || s.Store == nil || s.Store.Catalog == nil {
+		return
+	}
+	var agRev, rtRev uint64
+	if r := s.Store.Catalog.AgentsRev(); r != nil {
+		agRev = r.Get()
+	}
+	if r := s.Store.Catalog.RuntimesRev(); r != nil {
+		rtRev = r.Get()
+	}
+
+	st.mu.Lock()
+	syncAg := agRev > 0 && st.lastCatalogAgentsRev != agRev
+	syncRt := rtRev > 0 && st.lastCatalogRtRev != rtRev
+	if syncAg {
+		st.lastCatalogAgentsRev = agRev
+	}
+	if syncRt {
+		st.lastCatalogRtRev = rtRev
+	}
+	st.mu.Unlock()
+
+	if syncAg {
+		if cachedAgents, hasAgents := s.Store.Catalog.Agents(); hasAgents && len(cachedAgents) > 0 {
+			st.mu.Lock()
+			if len(st.installingAgentIDs) == 0 {
+				if len(st.agents) == 0 || len(cachedAgents) >= len(st.agents) {
+					st.agents = cachedAgents
+				} else {
+					for _, ag := range cachedAgents {
+						replaced := false
+						for i := range st.agents {
+							if st.agents[i].Id == ag.Id {
+								st.agents[i] = ag
+								replaced = true
+								break
+							}
+						}
+						if !replaced {
+							st.agents = append(st.agents, ag)
+						}
+					}
+				}
+			}
+			st.mu.Unlock()
+		}
+	}
+	if syncRt {
+		if cachedRuntimes, hasRuntimes := s.Store.Catalog.Runtimes(); hasRuntimes && len(cachedRuntimes) > 0 {
+			st.mu.Lock()
+			if len(st.runtimes) == 0 || len(cachedRuntimes) >= len(st.runtimes) {
+				st.runtimes = cachedRuntimes
+			} else {
+				for _, rt := range cachedRuntimes {
+					replaced := false
+					for i := range st.runtimes {
+						if strings.EqualFold(st.runtimes[i].Id, rt.Id) {
+							st.runtimes[i] = rt
+							replaced = true
+							break
+						}
+					}
+					if !replaced {
+						st.runtimes = append(st.runtimes, rt)
+					}
+				}
+			}
+			st.hasProbedModels = state.RuntimesHaveLiveModels(st.runtimes)
+			st.mu.Unlock()
+		}
+	}
+}
+
+func fetchAgentsSync(parentCtx context.Context, s *shell.Shell, st *Page, force bool) {
+	ctx, cancel := context.WithTimeout(parentCtx, 30*time.Second)
+	defer cancel()
+
 	var loadedAgents []protocol.Agent
 	var loadedRuntimes []protocol.RuntimeInfo
 	if s != nil && s.Store != nil && s.Store.Catalog != nil {
-		loadedAgents, _ = s.Store.Catalog.LoadAgents(context.Background())
-		loadedRuntimes, _ = s.Store.Catalog.LoadRuntimes(context.Background())
+		if force {
+			loadedAgents, _ = s.Store.Catalog.RefreshAgents(ctx)
+			loadedRuntimes, _ = s.Store.Catalog.RefreshRuntimes(ctx)
+		} else {
+			loadedAgents, _ = s.Store.Catalog.LoadAgents(ctx)
+			loadedRuntimes, _ = s.Store.Catalog.LoadRuntimes(ctx)
+		}
 	} else {
-		loadedAgents, _ = shell.CallRPC[[]protocol.Agent](context.Background(), s, protocol.EndpointAgentList, nil)
-		loadedRuntimes, _ = shell.CallRPC[[]protocol.RuntimeInfo](context.Background(), s, protocol.EndpointRuntimeList, nil)
+		loadedAgents, _ = shell.CallRPC[[]protocol.Agent](ctx, s, protocol.EndpointAgentList, nil)
+		loadedRuntimes, _ = shell.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
 	}
-	loadedTemplates, _ := shell.CallRPC[[]protocol.AgentTemplate](context.Background(), s, protocol.EndpointAgentTemplateList, nil)
+	loadedTemplates, _ := shell.CallRPC[[]protocol.AgentTemplate](ctx, s, protocol.EndpointAgentTemplateList, nil)
 
 	if len(loadedRuntimes) == 0 {
 		loadedRuntimes = state.DefaultLocalRuntimes()
@@ -249,7 +334,13 @@ func toggleAgentEnabled(s *shell.Shell, st *Page, id string) {
 	st.agents[idx] = updated
 	st.mu.Unlock()
 
-	if got, err := shell.CallRPC[protocol.Agent](context.Background(), s, protocol.EndpointAgentUpdate, updated); err == nil && got.Id != "" {
+	if s == nil || s.Bridge == nil {
+		return
+	}
+	shell.CallRPCAsync(s, "agent-toggle-"+id, 10*time.Second, protocol.EndpointAgentUpdate, updated, func(got protocol.Agent, err error) {
+		if err != nil || got.Id == "" {
+			return
+		}
 		st.mu.Lock()
 		for i := range st.agents {
 			if st.agents[i].Id == got.Id {
@@ -258,7 +349,11 @@ func toggleAgentEnabled(s *shell.Shell, st *Page, id string) {
 			}
 		}
 		st.mu.Unlock()
-	}
+		if s.Store != nil && s.Store.Catalog != nil {
+			s.Store.Catalog.UpsertAgent(got)
+		}
+		s.Bump()
+	})
 }
 
 func createNewAgent(s *shell.Shell, st *Page, roleStr, name, duty, runtimeID string) {
@@ -284,18 +379,26 @@ func createNewAgent(s *shell.Shell, st *Page, roleStr, name, duty, runtimeID str
 		Runtime:     runtimeID,
 	}
 
-	got, err := shell.CallRPC[protocol.Agent](context.Background(), s, protocol.EndpointAgentCreate, draft)
-	if err != nil || got.Id == "" {
-		s.NotifyError(locales.AgentsCreateFailed(), err)
+	if s == nil || s.Bridge == nil {
 		return
 	}
-	st.mu.Lock()
-	st.agents = append(st.agents, got)
-	st.highlightedAgentID = got.Id
-	st.createRole = ""
-	st.mu.Unlock()
-	st.createName.Set("")
-	st.createDuty.Set("")
+	shell.CallRPCAsync(s, "agent-create-"+name, 10*time.Second, protocol.EndpointAgentCreate, draft, func(got protocol.Agent, err error) {
+		if err != nil || got.Id == "" {
+			s.NotifyError(locales.AgentsCreateFailed(), err)
+			return
+		}
+		st.mu.Lock()
+		st.agents = append(st.agents, got)
+		st.highlightedAgentID = got.Id
+		st.createRole = ""
+		st.mu.Unlock()
+		if s.Store != nil && s.Store.Catalog != nil {
+			s.Store.Catalog.UpsertAgent(got)
+		}
+		st.createName.Set("")
+		st.createDuty.Set("")
+		s.Bump()
+	})
 }
 
 func adoptAgentTemplate(s *shell.Shell, st *Page, tpl protocol.AgentTemplate, runtimeID string) {

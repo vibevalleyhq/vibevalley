@@ -145,6 +145,8 @@ func ChatFeed(p design.Palette, s *shell.Shell, pg *Page) {
 							style.Padding(16, 0, 20, 0),
 							style.Gap(0),
 						)
+					feedScroll := myui.NewScrollState()
+					list.Element.TrackScroll(feedScroll)
 					setChatFeedList(pg, list)
 					myui.OnCleanup(func() {
 						clearChatFeedList(pg, list)
@@ -155,7 +157,10 @@ func ChatFeed(p design.Palette, s *shell.Shell, pg *Page) {
 					})
 
 					chat.JumpToLatestPill(p, func() bool {
-						return list.Valid() && !list.AtEnd()
+						if !list.Valid() || list.AtEnd() {
+							return false
+						}
+						return chat.ShouldShowJumpToLatest(feedScroll.MaxY(), feedScroll.Y())
 					}, s != nil && s.Locale == protocol.LocaleZh, func() {
 						pg.jumpChatFeedToLatest()
 					})
