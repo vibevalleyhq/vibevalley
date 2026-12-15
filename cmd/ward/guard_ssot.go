@@ -14,12 +14,14 @@ import (
 // checkSSOTInvariants enforces repository-wide SSOT boundaries across non-test Go files:
 //  1. no-raw-vibevalley-env: forbid os.Getenv/os.LookupEnv("VIBEVALLEY_*"|"DEEPSEEK_*") outside internal/env, pkg/*, and gui/design.
 //  2. no-raw-settings-secret: forbid reading protocol.Settings.DeepseekApiKey or ProviderConnection/MediaAccount.ApiKey outside svc/setting and protocol.
+//  3. no-assigned-agent-ui: forbid reading or writing protocol.Issue.AssignedAgent inside gui/* and internal/server/svc/* (Owner-only model).
 func checkSSOTInvariants(pkg *packages.Package, file *ast.File, rp, rel string, importAliases map[string]string, allowLines allowSet, report *GuardReport) {
 	if isPkgOrSub(rp, "cmd/ward") {
 		return
 	}
 	checkEnv := !isPkgOrSub(rp, "internal/env") && !isPkgOrSub(rp, "pkg") && !isPkgOrSub(rp, "gui/design")
 	checkSecret := !isPkgOrSub(rp, "internal/server/svc/setting") && !isPkgOrSub(rp, "internal/protocol")
+	checkAssignedAgent := isPkgOrSub(rp, "gui") || isPkgOrSub(rp, "internal/server/svc")
 
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch node := n.(type) {
@@ -58,11 +60,11 @@ func checkSSOTInvariants(pkg *packages.Package, file *ast.File, rp, rel string, 
 			}
 
 		case *ast.SelectorExpr:
-			if !checkSecret || pkg.TypesInfo == nil {
+			if (!checkSecret && !checkAssignedAgent) || pkg.TypesInfo == nil {
 				return true
 			}
 			field := node.Sel.Name
-			if field != "DeepseekApiKey" && field != "ApiKey" {
+			if field != "DeepseekApiKey" && field != "ApiKey" && field != "AssignedAgent" {
 				return true
 			}
 			typ := pkg.TypesInfo.TypeOf(node.X)
@@ -80,18 +82,33 @@ func checkSSOTInvariants(pkg *packages.Package, file *ast.File, rp, rel string, 
 				return true
 			}
 			typeName := named.Obj().Name()
-			isSecretField := (typeName == "Settings" && field == "DeepseekApiKey") ||
-				((typeName == "ProviderConnection" || typeName == "MediaAccount") && field == "ApiKey")
-			if isSecretField {
+			if checkSecret {
+				isSecretField := (typeName == "Settings" && field == "DeepseekApiKey") ||
+					((typeName == "ProviderConnection" || typeName == "MediaAccount") && field == "ApiKey")
+				if isSecretField {
+					line := pkg.Fset.Position(node.Pos()).Line
+					if !allowLines.allows(line, "raw-settings-secret") {
+						report.Violations = append(report.Violations, Violation{
+							Rule:    "no-raw-settings-secret",
+							Package: pkg.PkgPath,
+							File:    rel,
+							Line:    line,
+							Message: fmt.Sprintf("direct access to protocol.%s.%s bypasses svc/setting capability resolver", typeName, field),
+							Fix:     "Resolve credentials and vendor routing through internal/server/svc/setting instead of reading raw Settings secrets.",
+						})
+					}
+				}
+			}
+			if checkAssignedAgent && typeName == "Issue" && field == "AssignedAgent" {
 				line := pkg.Fset.Position(node.Pos()).Line
-				if !allowLines.allows(line, "raw-settings-secret") {
+				if !allowLines.allows(line, "assigned-agent-ui") {
 					report.Violations = append(report.Violations, Violation{
-						Rule:    "no-raw-settings-secret",
+						Rule:    "no-assigned-agent-ui",
 						Package: pkg.PkgPath,
 						File:    rel,
 						Line:    line,
-						Message: fmt.Sprintf("direct access to protocol.%s.%s bypasses svc/setting capability resolver", typeName, field),
-						Fix:     "Resolve credentials and vendor routing through internal/server/svc/setting instead of reading raw Settings secrets.",
+						Message: "direct access to protocol.Issue.AssignedAgent violates Owner-only issue ownership",
+						Fix:     "Use Issue.Owner for ownership and live Session state for active agent execution.",
 					})
 				}
 			}

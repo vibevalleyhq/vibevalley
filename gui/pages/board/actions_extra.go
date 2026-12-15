@@ -215,7 +215,7 @@ func (pg *Page) UpdateAcceptanceRowResult(s *shell.Shell, iss protocol.Issue, ro
 	return nil
 }
 
-// UpdateIssueOwner updates Owner (and AssignedAgent when agent) via issue.update.
+// UpdateIssueOwner updates Owner via issue.update (Owner-only model).
 func (pg *Page) UpdateIssueOwner(s *shell.Shell, id protocol.IssueId, owner *protocol.ActorRef) error {
 	if s == nil || s.Bridge == nil || id == "" {
 		return nil

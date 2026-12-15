@@ -11,6 +11,7 @@ func TestGuardSSOTEnvAndSecretRules(t *testing.T) {
 type Settings struct { DeepseekApiKey *string }
 type ProviderConnection struct { ApiKey *string }
 type MediaAccount struct { ApiKey *string }
+type Issue struct { AssignedAgent *string }
 `)
 	writeTestFile(t, dir, "internal/env/env.go", `package env
 import "os"
@@ -28,7 +29,7 @@ import (
 	"os"
 	"example.com/ssot/internal/protocol"
 )
-func Bad(s protocol.Settings, c protocol.ProviderConnection, m protocol.MediaAccount) string {
+func Bad(s protocol.Settings, c protocol.ProviderConnection, m protocol.MediaAccount, iss protocol.Issue) string {
 	_ = os.Getenv("VIBEVALLEY_DEBUG")
 	_ = os.Getenv("DEEPSEEK_API_KEY")
 	_, _ = os.LookupEnv("VIBEVALLEY_PORT")
@@ -36,6 +37,7 @@ func Bad(s protocol.Settings, c protocol.ProviderConnection, m protocol.MediaAcc
 	_ = s.DeepseekApiKey
 	_ = c.ApiKey
 	_ = m.ApiKey
+	_ = iss.AssignedAgent
 	return ""
 }
 `)
@@ -47,13 +49,15 @@ func Bad(s protocol.Settings, c protocol.ProviderConnection, m protocol.MediaAcc
 		t.Fatalf("RunGuard failed: %v", err)
 	}
 
-	var envCount, secretCount int
+	var envCount, secretCount, assignedCount int
 	for _, v := range report.Violations {
 		switch v.Rule {
 		case "no-raw-vibevalley-env":
 			envCount++
 		case "no-raw-settings-secret":
 			secretCount++
+		case "no-assigned-agent-ui":
+			assignedCount++
 		default:
 			t.Errorf("unexpected violation: %+v", v)
 		}
@@ -63,5 +67,8 @@ func Bad(s protocol.Settings, c protocol.ProviderConnection, m protocol.MediaAcc
 	}
 	if secretCount != 3 {
 		t.Errorf("expected 3 no-raw-settings-secret violations, got %d (%+v)", secretCount, report.Violations)
+	}
+	if assignedCount != 1 {
+		t.Errorf("expected 1 no-assigned-agent-ui violation, got %d (%+v)", assignedCount, report.Violations)
 	}
 }

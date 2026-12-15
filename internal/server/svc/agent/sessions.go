@@ -575,12 +575,6 @@ func (a *Service) SessionSetConfig(ctx context.Context, req protocol.SessionSetC
 	if err := a.sessionRepo.PutConfig(ctx, req.Id, next); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	if req.PermissionMode != nil {
-		if sess, getErr := a.sessionRepo.Get(ctx, req.Id); getErr == nil && sess != nil {
-			sess.Policy.PermissionMode = *req.PermissionMode
-			_ = a.sessionRepo.Put(ctx, sess, false)
-		}
-	}
 	a.notifySlices(ctx, protocol.SliceMaskSessions)
 	return nil
 }

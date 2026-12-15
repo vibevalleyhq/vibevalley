@@ -69,9 +69,7 @@ func (pg *Page) renderIssueInspectorExtendedFacts(
 
 			// 3. Helper + Model (agent readiness).
 			helperName := ""
-			if iss.AssignedAgent != nil && strings.TrimSpace(*iss.AssignedAgent) != "" {
-				helperName = strings.TrimSpace(*iss.AssignedAgent)
-			} else if sess != nil {
+			if sess != nil {
 				helperName = sess.Name
 			}
 			modelName := ""

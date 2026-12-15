@@ -311,8 +311,12 @@ func (pg *Page) renderBoardListPersistent(s *shell.Shell, p design.Palette, ex *
 								style.SingleLine(true),
 							)
 						}
-						if r.look.Fields.Shown("agent") && iss.AssignedAgent != nil && *iss.AssignedAgent != "" {
-							design.AgentAvatar(*iss.AssignedAgent, "worker", 20, p)
+						if r.look.Fields.Shown("agent") && iss.Owner != nil && iss.Owner.Id != "" {
+							role := "worker"
+							if iss.Owner.Kind == protocol.ActorRefKindUser {
+								role = "user"
+							}
+							design.AgentAvatar(iss.Owner.Id, role, 20, p)
 						}
 					})
 			})

@@ -140,8 +140,8 @@ func BuildGlanceAndTargetsFromSlices(
 				title = fmt.Sprintf("Issue #%d", iss.Number)
 			}
 			var agentID, agentName *string
-			if iss.AssignedAgent != nil && strings.TrimSpace(*iss.AssignedAgent) != "" {
-				v := strings.TrimSpace(*iss.AssignedAgent)
+			if iss.Owner != nil && iss.Owner.Kind == protocol.ActorRefKindAgent && strings.TrimSpace(iss.Owner.Id) != "" {
+				v := strings.TrimSpace(iss.Owner.Id)
 				agentID = &v
 				agentName = &v
 			}

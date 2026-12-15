@@ -105,8 +105,6 @@ func (pg *Page) renderActiveLiveAndStage(
 		sessionID = string(sess.Id)
 		agentName = sess.Name
 		doing = sess.PhaseText
-	} else if iss.AssignedAgent != nil {
-		agentName = *iss.AssignedAgent
 	}
 	var sinceMs int64
 	if iss.Stage.Since != nil {
@@ -556,8 +554,8 @@ func (pg *Page) collectMentionActors(s *shell.Shell, board *protocol.BoardSlice)
 	}
 	if board != nil {
 		for _, iss := range board.Issues {
-			if iss.AssignedAgent != nil {
-				add(*iss.AssignedAgent, *iss.AssignedAgent, "agent")
+			if iss.Owner != nil && iss.Owner.Kind == protocol.ActorRefKindAgent && iss.Owner.Id != "" {
+				add(iss.Owner.Id, iss.Owner.Id, "agent")
 			}
 		}
 	}

@@ -87,9 +87,6 @@ func buildIssueRowSig(
 			sig.blockerLabel = string(bid)
 		}
 	}
-	if iss.AssignedAgent != nil {
-		sig.assignedAgent = *iss.AssignedAgent
-	}
 	if iss.Owner != nil {
 		sig.ownerID = iss.Owner.Id
 		sig.ownerKind = string(iss.Owner.Kind)
