@@ -151,6 +151,9 @@ func TestNarrowProjectToolsRetainComposerOnResize(t *testing.T) {
 		tester.Frame()
 		_, drawer := tester.Find("project-drawer")
 		_, tools := tester.Find("projects-companion-pane")
+		if _, collapse := tester.Find("collapse-right-pane"); collapse == drawer {
+			t.Fatalf("width %.0f: drawer=%t inner close=%t", w, drawer, collapse)
+		}
 		if drawer != (w < 1100) || !tools || pg.ChatDraft.Peek() != "unsent" || sh.Env.Layers.Contains("project-drawer") != drawer {
 			t.Fatalf("width=%.0f drawer=%v tools=%v layers=%d draft=%q", w, drawer, tools, sh.Env.Layers.Len(), pg.ChatDraft.Peek())
 		}

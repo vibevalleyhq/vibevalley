@@ -264,7 +264,7 @@ func TestVV073ChannelCronDeleteTwoStepAndErrorPreservesList(t *testing.T) {
 		return bridge.CallReply{}, nil
 	}
 
-	wb.Channels.SetCrons([]protocol.Cron{{Id: "cron-1", Name: "Nightly Audit", Channel: "eng", Enabled: true}})
+	sh.Bridge.ApplyBundle(protocol.SliceMaskOps, protocol.SliceBundle{Ops: protocol.OpsSlice{Crons: []protocol.CronView{{Id: "cron-1", Name: "Nightly Audit", Channel: "general", Enabled: true}}}})
 
 	sh.Navigate(string(shell.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
@@ -289,10 +289,10 @@ func TestVV073ChannelCronDeleteTwoStepAndErrorPreservesList(t *testing.T) {
 	}
 	tester.Frame()
 
-	remaining := len(wb.Channels.Crons())
+	_, restored := tester.Find("cron-delete-cron-1")
 	_, isErr := wb.Channels.StatusNotice()
-	if remaining != 1 {
-		t.Fatalf("expected cron preserved on delete error, got %d", remaining)
+	if !restored {
+		t.Fatal("expected server task after failure")
 	}
 	if !isErr {
 		t.Fatalf("expected statusNoticeIsErr=true on cron delete error")

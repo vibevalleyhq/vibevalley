@@ -2,12 +2,14 @@ package board
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -24,6 +26,7 @@ import (
 
 // RichIssueDraft holds all fields supported by the upgraded NewIssue composer (I2).
 type RichIssueDraft struct {
+	RequestKey       string
 	Title            string
 	Description      string
 	Priority         protocol.Priority
@@ -61,8 +64,10 @@ func (pg *Page) CreateRichBoardIssue(s *shell.Shell, draft RichIssueDraft) error
 	if prio == "" {
 		prio = protocol.PriorityMedium
 	}
-	seq := pg.nextSeq()
-	reqKey := fmt.Sprintf("board:create:%d", seq)
+	reqKey := draft.RequestKey
+	if reqKey == "" {
+		reqKey = "board:create:" + rand.Text()
+	}
 	req := protocol.IssueRequest{
 		Title:      title,
 		Priority:   &prio,
@@ -130,7 +135,7 @@ func (pg *Page) CreateRichBoardIssue(s *shell.Shell, draft RichIssueDraft) error
 		}
 	}
 	pg.extraMu.Unlock()
-	if err != nil {
+	if err != nil && !ex.createOpenSig.Peek() {
 		s.NotifyError(locales.BoardCreateFailed(), err)
 	}
 	if err == nil {
@@ -200,6 +205,9 @@ func (pg *Page) renderRichNewIssueComposer(s *shell.Shell, p design.Palette, rep
 		escape()
 		return true
 	}
+	problem := myui.NewSignal("")
+	var lastAttempt RichIssueDraft
+	var requestKey string
 	submitCreate := func() {
 		pg.extraMu.Lock()
 		cur := ensureBoardExtLocked(ex).richCreate
@@ -212,7 +220,7 @@ func (pg *Page) renderRichNewIssueComposer(s *shell.Shell, p design.Palette, rep
 		if repo == "" {
 			repo = repoFilter
 		}
-		_ = pg.CreateRichBoardIssue(s, RichIssueDraft{
+		draft := RichIssueDraft{
 			Title:            ex.createTitle.Peek(),
 			Description:      ex.createDesc.Peek(),
 			Priority:         cur.Priority,
@@ -220,12 +228,21 @@ func (pg *Page) renderRichNewIssueComposer(s *shell.Shell, p design.Palette, rep
 			Repo:             repo,
 			Owner:            cur.Owner,
 			Parent:           cur.Parent,
-			Tags:             cur.Tags,
+			Tags:             slices.Clone(cur.Tags),
 			StartAt:          cur.StartAt,
 			DueAt:            cur.DueAt,
 			AcceptancePreset: cur.AcceptancePreset,
-			AttachmentIDs:    cur.AttachmentIDs,
-		})
+			AttachmentIDs:    slices.Clone(cur.AttachmentIDs),
+		}
+		// A timeout can arrive after the server accepted the original request.
+		if requestKey == "" || !reflect.DeepEqual(lastAttempt, draft) {
+			lastAttempt = draft
+			requestKey = "board:create:" + rand.Text()
+		}
+		draft.RequestKey = requestKey
+		if err := pg.CreateRichBoardIssue(s, draft); err != nil {
+			problem.Set(locales.BoardCreateFailed() + err.Error())
+		}
 	}
 
 	design.OnKeyOutsideText(myui.Column(), 0, myui.KeyEscape, escape).
@@ -241,45 +258,59 @@ func (pg *Page) renderRichNewIssueComposer(s *shell.Shell, p design.Palette, rep
 			style.BorderColor(p.Line),
 		).
 		Children(func() {
-			myui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
-				title := design.TextField(ex.createTitle, locales.BoardNewIssueTitle(), p)
-				title.Label(locales.BoardNewIssueTitle()).Key("board-create-title")
-				title.Style(style.Width(210), style.MinWidth(96))
-				title.AutoFocus(myui.FocusOptions{PreventScroll: true})
-				title.OnTextKey(onTextKey)
-				title.OnSubmit(func() {
-					if !title.Composing() {
-						submitCreate()
-					}
-				})
-				desc := design.TextField(ex.createDesc, locales.BoardOptionalDescription(), p)
-				desc.Label(locales.BoardOptionalDescription()).Key("board-create-desc")
-				desc.Style(style.Grow(1), style.MinWidth(80))
-				desc.OnTextKey(onTextKey)
-				desc.OnSubmit(func() {
-					if !desc.Composing() {
-						submitCreate()
-					}
-				})
-				myui.Dynamic(func() {
-					_ = ex.chromeRev.Get()
-					pg.extraMu.Lock()
-					expanded := ensureBoardExtLocked(ex).richCreate.Expanded
-					pg.extraMu.Unlock()
-					label := locales.BoardMoreProperties()
-					if expanded {
-						label = locales.BoardFewerProperties()
-					}
-					design.ActionButton(label, design.ButtonGhost, p).Key("board-create-more-toggle").OnClick(func() {
-						pg.extraMu.Lock()
-						ensureBoardExtLocked(ex).richCreate.Expanded = !expanded
-						pg.extraMu.Unlock()
-						ex.bumpChrome(s)
+			// Keep the title and input focus mounted when the action group wraps.
+			myui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+				myui.Row().Style(style.Basis(375), style.Wrap(true), style.Grow(1), style.MinWidth(0), style.MaxWidth(style.Fill), style.Gap(8)).Children(func() {
+					title := design.TextField(ex.createTitle, locales.BoardNewIssueTitle(), p)
+					title.Label(locales.BoardNewIssueTitle()).Key("board-create-title")
+					title.Style(style.Basis(210), style.Grow(1), style.MinWidth(96))
+					title.AutoFocus(myui.FocusOptions{PreventScroll: true})
+					title.OnTextKey(onTextKey)
+					title.OnSubmit(func() {
+						if !title.Composing() {
+							submitCreate()
+						}
+					})
+					desc := design.TextField(ex.createDesc, locales.BoardOptionalDescription(), p)
+					desc.Label(locales.BoardOptionalDescription()).Key("board-create-desc")
+					desc.Style(style.Basis(152), style.Grow(1), style.MinWidth(80))
+					desc.OnTextKey(onTextKey)
+					desc.OnSubmit(func() {
+						if !desc.Composing() {
+							submitCreate()
+						}
 					})
 				})
-				design.ActionButton(locales.BoardCreate(), design.ButtonPrimary, p).Key("board-create-submit").
-					Disabled(func() bool { return strings.TrimSpace(ex.createTitle.Get()) == "" }).OnClick(submitCreate)
-				design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).OnClick(cancelCreate)
+				myui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true), style.MaxWidth(style.Fill)).Children(func() {
+					myui.Dynamic(func() {
+						_ = ex.chromeRev.Get()
+						pg.extraMu.Lock()
+						expanded := ensureBoardExtLocked(ex).richCreate.Expanded
+						pg.extraMu.Unlock()
+						label := locales.BoardMoreProperties()
+						if expanded {
+							label = locales.BoardFewerProperties()
+						}
+						design.ActionButton(label, design.ButtonGhost, p).Key("board-create-more-toggle").OnClick(func() {
+							pg.extraMu.Lock()
+							ensureBoardExtLocked(ex).richCreate.Expanded = !expanded
+							pg.extraMu.Unlock()
+							ex.bumpChrome(s)
+						})
+					})
+					design.ActionButton(locales.BoardCreate(), design.ButtonPrimary, p).Key("board-create-submit").
+						Disabled(func() bool { return strings.TrimSpace(ex.createTitle.Get()) == "" }).OnClick(submitCreate)
+					design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).OnClick(cancelCreate)
+				})
+			})
+			myui.DynamicOn(problem.Get, func(message string) {
+				if message == "" {
+					return
+				}
+				myui.Row().Label("board-create-error").Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.End), style.Gap(8), style.PaddingX(4), style.Background(p.BadSoft), style.Radius(design.DefaultRadii.MD)).Children(func() {
+					design.Text(message, design.RoleBody, p, style.TextColor(p.Berry), style.MinWidth(0)).Role(myui.RoleAlert)
+					design.ActionButton(locales.ChatRetry(), design.ButtonSecondary, p).Label("board-create-retry").Disabled(func() bool { return strings.TrimSpace(ex.createTitle.Get()) == "" }).OnClick(submitCreate)
+				})
 			})
 			properties := func() boardRichCreateState {
 				_ = ex.chromeRev.Get()
@@ -288,6 +319,9 @@ func (pg *Page) renderRichNewIssueComposer(s *shell.Shell, p design.Palette, rep
 				pg.extraMu.Unlock()
 				if rc.Repo == "" {
 					rc.Repo = repoFilter
+				}
+				if rc.Priority == "" {
+					rc.Priority = protocol.PriorityMedium
 				}
 				if rc.Status == "" {
 					rc.Status = pg.currentCreateStatus()
@@ -311,88 +345,69 @@ func (pg *Page) renderRichNewIssueComposer(s *shell.Shell, p design.Palette, rep
 						board := s.Bridge.Board()
 						allIssues := pg.effectiveBoardIssues(board)
 						repos := collectBoardRepos(allIssues)
-						// Quick property chips row: Priority, Status, Repo, Template
-						myui.Row().Label("board-create-props-row").Style(style.Width(style.Percent(100)), style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
-							// Priority selector
-							for _, prOpt := range []protocol.Priority{protocol.PriorityUrgent, protocol.PriorityHigh, protocol.PriorityMedium, protocol.PriorityLow} {
-								prVal := prOpt
-								variant := design.ButtonGhost
-								if rc.Priority == prVal {
-									variant = design.ButtonSecondary
+						group := func(title string, body func()) {
+							myui.Row().Style(style.MaxWidth(style.Percent(100)), style.Gap(3), style.Wrap(true), style.Padding(3, 6), style.Align(style.Center), style.Background(p.Page), style.Radius(design.DefaultRadii.MD)).Children(func() {
+								design.Text(title, design.RoleCaption, p, style.PaddingX(3), style.TextColor(p.Muted))
+								body()
+							})
+						}
+						option := func(key, label string, selected bool, update func(*boardRichCreateState)) {
+							icon := ""
+							if selected {
+								icon = "check"
+							}
+							design.Button(label, design.ButtonOptions{Size: design.ControlSizeSM, Tone: design.ButtonGhost, Active: selected, LeadingIcon: icon}, p).Key(key).OnClick(func() {
+								pg.extraMu.Lock()
+								update(&ensureBoardExtLocked(ex).richCreate)
+								pg.extraMu.Unlock()
+								ex.bumpChrome(s)
+							})
+						}
+						myui.Row().Label("board-create-props-row").Style(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
+							group(locales.BoardPriority(), func() {
+								for _, pr := range []protocol.Priority{protocol.PriorityUrgent, protocol.PriorityHigh, protocol.PriorityMedium, protocol.PriorityLow} {
+									option("create-prio-"+string(pr), prioLabel(pr), rc.Priority == pr, func(next *boardRichCreateState) { next.Priority = pr })
 								}
-								design.ActionButton(prioLabel(prVal), variant, p).
-									Key("create-prio-" + string(prVal)).
-									OnClick(func() {
-										pg.extraMu.Lock()
-										ensureBoardExtLocked(ex).richCreate.Priority = prVal
-										pg.extraMu.Unlock()
-										ex.bumpChrome(s)
+							})
+							group(locales.BoardLookStatus(), func() {
+								for _, st := range []protocol.IssueStatus{protocol.IssueStatusBacklog, protocol.IssueStatusTodo, protocol.IssueStatusInProgress, protocol.IssueStatusInReview} {
+									option("create-status-"+string(st), issueStatusLabel(s, st), rc.Status == st, func(next *boardRichCreateState) { next.Status = st })
+								}
+							})
+							group(locales.BoardLookRepo(), func() {
+								if repoFilter == "" {
+									option("create-repo-none", locales.DashboardNoRepo(), rc.Repo == "", func(next *boardRichCreateState) { next.Repo = "" })
+								} else if !slices.Contains(repos, repoFilter) {
+									repos = append(repos, repoFilter)
+								}
+								for _, repo := range repos {
+									option("create-repo-"+repo, repo, rc.Repo == repo, func(next *boardRichCreateState) {
+										if next.Repo == repo {
+											next.Repo = ""
+										} else {
+											next.Repo = repo
+										}
 									})
-							}
-
-							// Status selector
-							for _, stOpt := range []protocol.IssueStatus{protocol.IssueStatusBacklog, protocol.IssueStatusTodo, protocol.IssueStatusInProgress, protocol.IssueStatusInReview} {
-								stVal := stOpt
-								variant := design.ButtonGhost
-								if rc.Status == stVal {
-									variant = design.ButtonSecondary
 								}
-								design.ActionButton(issueStatusLabel(s, stVal), variant, p).
-									Key("create-status-" + string(stVal)).
-									OnClick(func() {
-										pg.extraMu.Lock()
-										ensureBoardExtLocked(ex).richCreate.Status = stVal
-										pg.extraMu.Unlock()
-										ex.bumpChrome(s)
+							})
+							group(locales.BoardAcceptanceTemplate(), func() {
+								for _, preset := range []protocol.AcceptancePreset{"", protocol.AcceptancePresetGeneral, protocol.AcceptancePresetUiReview} {
+									label := uxText(s, "不使用", "None")
+									if preset == protocol.AcceptancePresetGeneral {
+										label = locales.BoardTemplateGeneral()
+									}
+									if preset == protocol.AcceptancePresetUiReview {
+										label = locales.BoardTemplateUI()
+									}
+									option("create-template-"+string(preset), label, rc.AcceptancePreset == preset, func(next *boardRichCreateState) {
+										if next.AcceptancePreset == preset {
+											next.AcceptancePreset = ""
+										} else {
+											next.AcceptancePreset = preset
+										}
 									})
-							}
-
-							// Repo pills
-							for _, rName := range repos {
-								rn := rName
-								variant := design.ButtonGhost
-								if rc.Repo == rn {
-									variant = design.ButtonSecondary
 								}
-								design.ActionButton(rn, variant, p).Key("create-repo-" + rn).OnClick(func() {
-									pg.extraMu.Lock()
-									e := ensureBoardExtLocked(ex)
-									if e.richCreate.Repo == rn {
-										e.richCreate.Repo = ""
-									} else {
-										e.richCreate.Repo = rn
-									}
-									pg.extraMu.Unlock()
-									ex.bumpChrome(s)
-								})
-							}
-
-							// Acceptance preset template selector
-							for _, preset := range []protocol.AcceptancePreset{
-								protocol.AcceptancePresetGeneral,
-								protocol.AcceptancePresetUiReview,
-							} {
-								pr := preset
-								variant := design.ButtonGhost
-								if rc.AcceptancePreset == pr {
-									variant = design.ButtonSecondary
-								}
-								label := locales.BoardTemplateGeneral()
-								if pr == protocol.AcceptancePresetUiReview {
-									label = locales.BoardTemplateUI()
-								}
-								design.ActionButton(label, variant, p).Key("create-template-" + string(pr)).OnClick(func() {
-									pg.extraMu.Lock()
-									e := ensureBoardExtLocked(ex)
-									if e.richCreate.AcceptancePreset == pr {
-										e.richCreate.AcceptancePreset = ""
-									} else {
-										e.richCreate.AcceptancePreset = pr
-									}
-									pg.extraMu.Unlock()
-									ex.bumpChrome(s)
-								})
-							}
+							})
 						})
 
 						pg.renderRichNewIssueExpanded(s, p, ex, board, allIssues, rc)
@@ -410,7 +425,6 @@ func (pg *Page) renderRichNewIssueExpanded(
 	allIssues []protocol.Issue,
 	rc boardRichCreateState,
 ) {
-	nowMs := time.Now().UnixMilli()
 	myui.Row().Label("board-create-expanded").Style(style.Width(style.Percent(100)), style.Gap(12), style.Wrap(true), style.Align(style.Start)).Children(func() {
 		myui.Box().Style(style.Width(210)).Children(func() {
 			bizboard.OwnerPicker(p, bizboard.OwnerPickerProps{
@@ -462,7 +476,6 @@ func (pg *Page) renderRichNewIssueExpanded(
 			bizboard.DatePropertyEditor(p, bizboard.DatePropertyEditorProps{
 				Label:        uxText(s, "开始日期", "Start Date"),
 				Value:        rc.StartAt,
-				NowMs:        nowMs,
 				TestIDPrefix: "create-start",
 				OnChange: func(next *int64) {
 					pg.extraMu.Lock()
@@ -477,7 +490,6 @@ func (pg *Page) renderRichNewIssueExpanded(
 			bizboard.DatePropertyEditor(p, bizboard.DatePropertyEditorProps{
 				Label:        uxText(s, "截止日期", "Due Date"),
 				Value:        rc.DueAt,
-				NowMs:        nowMs,
 				TestIDPrefix: "create-due",
 				OnChange: func(next *int64) {
 					pg.extraMu.Lock()

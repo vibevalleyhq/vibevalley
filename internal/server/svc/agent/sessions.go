@@ -359,6 +359,16 @@ func (a *Service) SessionRespondPermission(ctx context.Context, req protocol.Ses
 	if _, apiErr := a.SessionGet(ctx, req.Id); apiErr != nil {
 		return apiErr
 	}
+	// A runtime can reject an unsupported decision while keeping the request
+	// pending. Do not record it as resolved or remove its approval card.
+	a.mu.Lock()
+	live, fake := a.liveRuntime, a.fakeRuntime
+	a.mu.Unlock()
+	if live != nil && fake == nil {
+		if err := live.RespondPermission(ctx, req.Id, req.RequestId, req.Decision, req.Message); err != nil {
+			return protocol.NewApiError(protocol.BizCodeInvalidInput, err.Error())
+		}
+	}
 	maxSeq, err := a.sessionRepo.MaxEventSeq(ctx, req.Id)
 	if err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
@@ -387,13 +397,6 @@ func (a *Service) SessionRespondPermission(ctx context.Context, req protocol.Ses
 		Events:    []protocol.SessionEvent{ev},
 	}}); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	a.mu.Lock()
-	live := a.liveRuntime
-	fake := a.fakeRuntime
-	a.mu.Unlock()
-	if live != nil && fake == nil {
-		_ = live.RespondPermission(ctx, req.Id, req.RequestId, req.Decision, req.Message)
 	}
 	a.notifySlices(ctx, protocol.SliceMaskSessions)
 	return nil

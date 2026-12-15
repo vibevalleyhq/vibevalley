@@ -173,6 +173,8 @@ func NewWorkbench() *Workbench {
 	}
 
 	w.Sessions.OnOpenMarkdownLink = openMarkdownLink
+	w.Runtimes.OnStartChat = w.Projects.OpenRuntimeChat
+	w.Runtimes.HasConfiguredProvider = hasProvider
 	w.Runtimes.OnOpenDashboardTab = func(tab string) {
 		w.Dashboard.SetTab(tab)
 	}
@@ -194,6 +196,7 @@ func NewWorkbench() *Workbench {
 	}
 
 	w.Board.OnOpenMarkdownLink = openMarkdownLink
+	w.Board.OnOpenProject = w.Projects.OpenLocalProject
 	w.Board.OnOpenSession = func(s *shell.Shell, sessionID string) {
 		sid := strings.TrimSpace(sessionID)
 		if sid == "" {

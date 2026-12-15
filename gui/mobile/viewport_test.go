@@ -53,7 +53,7 @@ func TestMobileCompactScreens(t *testing.T) {
 			r := h.next(t, protocol.EndpointChannelMessageList)
 			r.reply <- outcome{value: bridge.CallReply{Payload: json.RawMessage(`[{"id":"m1","name":"阿禾","channel":"general","text":"**工单 #42** 已交付，详情页和列表都可以查看验收结果。","attachments":[{"name":"验收清单.md"}]},{"id":"m2","name":"小溪","channel":"general","text":"图标和标签一起保留吗？希望在窄屏下也能快速识别入口。"}]`)}}
 			h.wait(t, "验收清单.md")
-			h.click(t, locales.MobileChatPlaceholder())
+			h.click(t, locales.MobilePostTo("#"+channelName))
 			h.Type("保留标签，方便阅读。")
 			h.Frame()
 			capture(t, h.Tester, fmt.Sprintf("chat-%.0f", width))
@@ -89,6 +89,9 @@ func TestUnpairedFormIsTheOnlyScreen(t *testing.T) {
 	defer tt.Close()
 	tt.Frame()
 	capture(t, tt, "pairing-320")
+	if s.PairServerURL.Peek() != "" || !tt.HasText(locales.MobilePairInstructions()) {
+		t.Fatalf("fresh phone lacks desktop pairing guidance: %v", tt.Texts())
+	}
 	tt.UseScreenReader()
 	s.DirectToken.Set("sample-input")
 	for _, dark := range []bool{false, true} {

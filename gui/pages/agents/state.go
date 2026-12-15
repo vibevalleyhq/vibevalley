@@ -273,22 +273,25 @@ func createNewAgent(s *shell.Shell, st *Page, roleStr, name, duty, runtimeID str
 	st.mu.Unlock()
 
 	draft := protocol.Agent{
-		Id:      fmt.Sprintf("%s-%02d", strings.ToLower(codePrefix), nextNum),
-		Code:    fmt.Sprintf("%s-%02d", codePrefix, nextNum),
-		Name:    name,
-		Role:    role,
-		Mode:    protocol.AgentExecutionModeManaged,
-		Duty:    duty,
-		Enabled: true,
-		Runtime: runtimeID,
+		Code:        fmt.Sprintf("%s-%02d", codePrefix, nextNum),
+		PersonaMode: protocol.PersonaModeAppend,
+		Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
+		Name:        name,
+		Role:        role,
+		Mode:        protocol.AgentExecutionModeManaged,
+		Duty:        duty,
+		Enabled:     true,
+		Runtime:     runtimeID,
 	}
 
-	if got, err := shell.CallRPC[protocol.Agent](context.Background(), s, protocol.EndpointAgentCreate, draft); err == nil && got.Id != "" {
-		draft = got
+	got, err := shell.CallRPC[protocol.Agent](context.Background(), s, protocol.EndpointAgentCreate, draft)
+	if err != nil || got.Id == "" {
+		s.NotifyError(locales.AgentsCreateFailed(), err)
+		return
 	}
-
 	st.mu.Lock()
-	st.agents = append(st.agents, draft)
+	st.agents = append(st.agents, got)
+	st.highlightedAgentID = got.Id
 	st.createRole = ""
 	st.mu.Unlock()
 	st.createName.Set("")
@@ -408,7 +411,7 @@ func isAgentRuntimeReady(ag protocol.Agent, runtimes map[string]protocol.Runtime
 	if !ok {
 		return false
 	}
-	return rt.Installation.Status == protocol.InstallationStatusAvailable
+	return rt.Settings.Enabled && rt.Installation.Status == protocol.InstallationStatusAvailable
 }
 
 func loadEmbeddedAgentTemplates() []protocol.AgentTemplate {

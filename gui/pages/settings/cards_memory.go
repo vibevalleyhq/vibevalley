@@ -249,7 +249,14 @@ func GitHubTokenPanel(p design.Palette, props GitHubTokenPanelProps) {
 						vmsChip(p, "warn", tr(zh, "Not connected", "未连接"), design.TagToneWait, "github-mode-none")
 					}
 				})
-				Row(p, tr(zh, "GitHub CLI", "GitHub 命令行"), locales.SettingsRefreshLocalGhAuthentication(), true, func() {
+				hint := locales.SettingsRefreshLocalGhAuthentication()
+				if !props.GhAuthed {
+					hint = tr(zh, "In Terminal, run gh auth login to sign in for PR delivery. Then refresh here.", "在终端运行 gh auth login，按提示登录后点刷新，即可用命令行交付 PR。")
+					if !props.GhInstalled {
+						hint = tr(zh, "Install GitHub CLI first. ", "请先安装 GitHub CLI。") + hint
+					}
+				}
+				Row(p, tr(zh, "GitHub CLI", "GitHub 命令行"), hint, true, func() {
 					vmsControls(func() {
 						switch {
 						case !props.GhInstalled:

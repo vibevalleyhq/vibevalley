@@ -44,6 +44,7 @@ var (
 
 // PromptDockProps configures the docked Plan, Permission, and Ask-User Interaction area above Composer.
 type PromptDockProps struct {
+	Runtime               string
 	Prompts               []PendingPrompt
 	NonPlanPermCount      int
 	SafePermCount         int
@@ -412,6 +413,7 @@ func PlanCard(p design.Palette, req PermissionPrompt, props PromptDockProps) {
 
 // ToolApprovalCardProps configures the risk-graded ToolApprovalCard (both inside PromptDock and standalone).
 type ToolApprovalCardProps struct {
+	Runtime        string
 	RequestID      string
 	Tool           string
 	Summary        string
@@ -530,6 +532,18 @@ func ToolApprovalCard(p design.Palette, props ToolApprovalCardProps) {
 			if props.Error != "" {
 				renderPromptError(p, props.Error)
 			}
+			runtime := strings.TrimSpace(props.Runtime)
+			if runtime == "" {
+				runtime = locales.ChatAgent()
+			}
+			hint := fmt.Sprintf(locales.ChatPermissionAgentScope(), runtime, props.Tool)
+			switch strings.ToLower(runtime) {
+			case "codex":
+				hint = fmt.Sprintf(locales.ChatPermissionSessionScope(), props.Tool)
+			case "pi":
+				hint = fmt.Sprintf(locales.ChatPermissionOnceScope(), props.Tool)
+			}
+			design.Text(hint, design.RoleCaption, p, style.Width(style.Percent(100)), style.TextColor(p.Muted)).Label("chat-perm-scope-" + reqID)
 			myui.Row().Style(style.Align(style.Center), style.Gap(6), style.Width(style.Percent(100))).Children(func() {
 				design.ActionButton(locales.ChatAllowOnce(), allowTone, p).
 					Label("chat-perm-allow-once-" + reqID).
@@ -578,6 +592,7 @@ func PermissionCard(p design.Palette, req PermissionPrompt, props PromptDockProp
 		onCopy = func(detail string) { props.OnCopyDetail(req.RequestID, detail) }
 	}
 	ToolApprovalCard(p, ToolApprovalCardProps{
+		Runtime:        props.Runtime,
 		RequestID:      req.RequestID,
 		Tool:           req.Tool,
 		Summary:        req.Summary,

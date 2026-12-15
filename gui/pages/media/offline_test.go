@@ -65,7 +65,7 @@ func TestCachedMediaConnectionChanges(t *testing.T) {
 	defer b.Close()
 	b.SetStatus(bridge.ConnReady, "")
 	jobs := []protocol.MediaJob{protocol.NewMediaJobImage(protocol.MediaImageJob{
-		Kind: protocol.MediaImageJobKindImage, Id: "image", Prompt: "Landscape", Phase: protocol.MediaPhaseReady,
+		Kind: protocol.MediaImageJobKindImage, Id: "image", Prompt: "Landscape", Attachment: &protocol.Attachment{Id: "image-file", Name: "landscape.png"}, Phase: protocol.MediaPhaseReady,
 	})}
 	b.ApplyBundle(protocol.SliceMaskOps, protocol.SliceBundle{Ops: protocol.OpsSlice{Seq: 1, Media: &jobs}})
 	sh := shell.NewShell(b, platform.NewHost(), false)
@@ -76,7 +76,7 @@ func TestCachedMediaConnectionChanges(t *testing.T) {
 	tt.Frame()
 	sh.ConnSig.Set(bridge.ConnReconnecting)
 	tt.Frame()
-	if !tt.HasText(locales.ContentMediaOffline()) || !tt.HasText("Landscape") || tt.HasText(locales.MediaDownload()) || tt.HasText(locales.MediaDeleteItem()) {
+	if !tt.HasText(locales.ContentMediaOffline()) || !tt.HasText("Landscape") || tt.HasText(locales.MediaLocalFile()) || tt.HasText(locales.MediaRemoveTitle()) {
 		t.Fatalf("cached media should be read-only: %v", tt.Texts())
 	}
 	pg.Search.Set("no-match")
@@ -93,7 +93,7 @@ func TestCachedMediaConnectionChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("Landscape") || !tt.HasText(locales.MediaDownload()) {
+	if !tt.HasText("Landscape") || !tt.HasText(locales.MediaLocalFile()) {
 		t.Fatal("actions did not recover")
 	}
 }

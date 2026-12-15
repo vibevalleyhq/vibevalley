@@ -116,21 +116,21 @@ func renderRuntimeSettingsCard(s *shell.Shell, p design.Palette, st *Page, rt pr
 							saveRuntimeSettings(s, st, rt.Id, next)
 							s.Bump()
 						})
-						limit := min(len(models), 8)
-						for i := range limit {
-							m := models[i]
-							lbl := m.Id
-							if m.Name != "" && m.Name != m.Id {
-								lbl = m.Name
+						design.ScrollContainer(p, func() {
+							for _, m := range models {
+								lbl := m.Id
+								if m.Name != "" && m.Name != m.Id {
+									lbl = m.Name
+								}
+								menu.Item("", lbl, "", false, func() {
+									next := rt.Settings
+									next.DefaultModel = m.Id
+									next.DefaultEffort = ""
+									saveRuntimeSettings(s, st, rt.Id, next)
+									s.Bump()
+								})
 							}
-							menu.Item("", lbl, "", false, func() {
-								next := rt.Settings
-								next.DefaultModel = m.Id
-								next.DefaultEffort = ""
-								saveRuntimeSettings(s, st, rt.Id, next)
-								s.Bump()
-							})
-						}
+						}).Label("runtime-model-list").Style(style.Width(style.Percent(100)), style.Height(min(264, len(models)*32)))
 					})
 				}
 			},

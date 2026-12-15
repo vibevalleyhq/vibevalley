@@ -22,17 +22,18 @@ func (st *Page) Render(s *shell.Shell) {
 	st.ensureSignalsInitialized()
 	st.scheduleNotesBootstrap(s)
 
-	myui.Row().
+	workbench := myui.Row()
+	panels := st.notesPanels(workbench.Size())
+	workbench.
 		Label("notes-workbench").
-		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
+		Style(style.Grow(1), style.MinWidth(0), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
-			// Column 1: Left 240px warm Papertrails sidebar (mounted once so SearchField survives chromeRev refreshes!)
-			renderNotesSidebar(p, s, st)
+			renderNotesNavigation(p, s, st, panels)
 
 			// Columns 2 + 3: Top 44px document bar + content canvas & optional drawers/popovers
 			myui.Column().
 				Label("notes-main-pane").
-				Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
+				Style(style.Grow(1), style.MinWidth(0), style.Height(style.Percent(100)), style.Background(p.Page)).
 				Children(func() {
 					// Top bar + popovers subscribe to chromeRev only.
 					myui.Dynamic(func() {
@@ -49,7 +50,7 @@ func (st *Page) Render(s *shell.Shell) {
 						case notesTabMedia:
 							renderNotesMediaTopBar(p, s, st, snap.activeEntry, snap.activeVersion)
 						default:
-							renderNotesTopBar(p, s, st, snap.activeEntry, snap.activeTab, snap.activeVersion, len(snap.pendingSugs))
+							renderNotesTopBar(p, s, st, snap.activeEntry, snap.activeTab, snap.activeVersion, len(snap.pendingSugs), panels.Get().drawerReplacesRail)
 						}
 						st.mu.Lock()
 						inlineSlash := st.EditingBlockID != "" && snap.activeTab == notesTabEditor
@@ -63,12 +64,13 @@ func (st *Page) Render(s *shell.Shell) {
 						if snap.assetPanelOpen {
 							renderNotesAssetDrawer(p, s, st, snap.activeEntry)
 						}
+						st.renderNotice(p, s, snap.activeEntry.ID)
 					})
 
 					// Main body + optional right drawer (Revisions History / Directory Files)
 					myui.Row().Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100))).Children(func() {
 						myui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Height(style.Percent(100))).Children(func() {
-							renderNotesTabBody(p, s, st)
+							renderNotesTabBody(p, s, st, panels)
 						})
 
 						myui.Dynamic(func() {
@@ -104,7 +106,7 @@ func renderNotesBasePersistent(p design.Palette, s *shell.Shell, st *Page) {
 	})
 }
 
-func renderNotesTabBody(p design.Palette, s *shell.Shell, st *Page) {
+func renderNotesTabBody(p design.Palette, s *shell.Shell, st *Page, panels myui.Reader[notesPanelLayout]) {
 	myui.DynamicOn(func() notesTab {
 		if st.docRev != nil {
 			_ = st.docRev.Get()
@@ -147,12 +149,78 @@ func renderNotesTabBody(p design.Palette, s *shell.Shell, st *Page) {
 				}
 			})
 		default:
-			renderNotesDocWithOutline(p, s, st)
+			renderNotesDocWithOutline(p, s, st, panels)
 		}
 	})
 }
 
-func renderNotesSidebar(p design.Palette, s *shell.Shell, st *Page) {
+const (
+	notesTreeWidth      = 240
+	notesTreeStripWidth = 40
+	notesCommentWidth   = 300
+	notesHistoryWidth   = 300
+	notesFilesWidth     = 320
+)
+
+type notesPanelLayout struct {
+	collapseTree, drawerReplacesRail bool
+}
+
+// Preserve the reader before showing a second or third side panel. Derive
+// visibility from the workbench, so resizing never rewrites the user's rail tab.
+func (st *Page) notesPanels(size myui.Reader[myui.Size]) myui.Reader[notesPanelLayout] {
+	window := myui.Current().Size()
+	return myui.NewMemo(func() notesPanelLayout {
+		w := size.Get().Width
+		if w == 0 {
+			w = window.Get().Width
+		}
+		_ = st.chromeRev.Get()
+		_ = st.outlineRev.Get()
+		_ = st.docRev.Get()
+		st.mu.Lock()
+		defer st.mu.Unlock()
+		var drawer float32
+		if st.FilesDrawerOpen {
+			drawer = notesFilesWidth
+		} else if st.HistoryOpen {
+			drawer = notesHistoryWidth
+		}
+		const reader = 440
+		right := drawer
+		replace := drawer > 0 && w < notesTreeStripWidth+reader+notesCommentWidth+drawer
+		if !replace && st.ActiveTab == notesTabEditor && !st.uxLocked().OutlineHidden {
+			right += notesCommentWidth
+		}
+		return notesPanelLayout{collapseTree: right > 0 && w < notesTreeWidth+reader+right, drawerReplacesRail: replace}
+	})
+}
+
+func renderNotesNavigation(p design.Palette, s *shell.Shell, st *Page, panels myui.Reader[notesPanelLayout]) {
+	collapsed := myui.NewSignal(false)
+	myui.Show(func() bool { return collapsed.Get() || panels.Get().collapseTree }, func() {
+		myui.Column().Style(
+			style.Width(notesTreeStripWidth), style.Height(style.Percent(100)), style.NoShrink(true),
+			style.PaddingY(8), style.Align(style.Center), style.Background(p.Side),
+			style.BorderWidth(0, 1, 0, 0), style.BorderColor(p.Line),
+		).Children(func() {
+			design.IconButton("sidebar", locales.NotesPageTree(), false, p).Label("notes-expand-sidebar").OnClick(func() {
+				if panels.Peek().collapseTree {
+					st.mu.Lock()
+					st.dismissNoteDrawersLocked()
+					st.uxLocked().OutlineHidden = true
+					st.mu.Unlock()
+					st.bump(s)
+				}
+				collapsed.Set(false)
+			})
+		})
+	}, func() {
+		renderNotesSidebar(p, s, st, func() { collapsed.Set(true) })
+	})
+}
+
+func renderNotesSidebar(p design.Palette, s *shell.Shell, st *Page, collapse func()) {
 	trackChrome := func() {
 		if st.chromeRev != nil {
 			_ = st.chromeRev.Get()
@@ -165,7 +233,7 @@ func renderNotesSidebar(p design.Palette, s *shell.Shell, st *Page) {
 	myui.Column().
 		Label("notes-pagetree-sidebar").
 		Style(
-			style.Width(240),
+			style.Width(notesTreeWidth),
 			style.NoShrink(true),
 			style.Height(style.Percent(100)),
 			style.Background(p.Side),
@@ -173,14 +241,12 @@ func renderNotesSidebar(p design.Palette, s *shell.Shell, st *Page) {
 			style.BorderColor(p.Line),
 		).
 		Children(func() {
-			// Top header row (44px, windowDrag) + new menu + "全部最近" row
+			// Top header row (44px, windowDrag) + new menu
 			myui.Dynamic(func() {
 				trackChrome()
 				st.scheduleNotesBootstrap(s)
 				snap := st.snapshotNotesChrome()
 				selectedID := snap.activeEntry.ID
-				activeTab := snap.activeTab
-				favOnly := snap.favOnly
 				searchOpen := snap.searchOpen
 
 				myui.Row().
@@ -196,7 +262,7 @@ func renderNotesSidebar(p design.Palette, s *shell.Shell, st *Page) {
 					).
 					Children(func() {
 						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-							design.IconButton("sidebar", locales.NotesToggleSidebar(), false, p)
+							design.IconButton("sidebar", locales.NotesToggleSidebar(), false, p).OnClick(collapse)
 							design.Text(locales.NotesNotes(), design.RoleHeading, p, style.SingleLine(true))
 						})
 						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
@@ -260,7 +326,16 @@ func renderNotesSidebar(p design.Palette, s *shell.Shell, st *Page) {
 						})
 					})
 
-				// "全部最近" row + divider
+			})
+			// Saving a draft on blur refreshes chrome between pointer down and up.
+			// Preserve these targets unless the filter or active view actually changed.
+			type filters struct{ library, favorites bool }
+			myui.DynamicOn(func() filters {
+				trackChrome()
+				st.mu.Lock()
+				defer st.mu.Unlock()
+				return filters{st.ActiveTab == notesTabLibrary, st.FavoritesOnly}
+			}, func(selected filters) {
 				myui.Column().
 					Style(
 						style.Padding(8, 8, 4, 8),
@@ -268,46 +343,25 @@ func renderNotesSidebar(p design.Palette, s *shell.Shell, st *Page) {
 						style.NoShrink(true),
 					).
 					Children(func() {
-						rowBg := style.Transparent
-						if favOnly || activeTab == notesTabLibrary {
-							rowBg = p.Selected
-						}
-						myui.ButtonBase().
-							Label("notes-filter-favorites").
-							Style(
-								style.Direction(style.Horizontal),
-								style.Width(style.Percent(100)),
-								style.Height(32),
-								style.PaddingX(8),
-								style.Gap(8),
-								style.Align(style.Center),
-								style.Justify(style.SpaceBetween),
-								style.Radius(design.DefaultRadii.MD),
-								style.Background(rowBg),
-								style.Hover(style.Background(p.Hover)),
-								style.Cursor(style.CursorPointer),
-							).
-							OnClick(func() {
+						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+							rowBg := style.Transparent
+							if selected.library {
+								rowBg = p.Selected
+							}
+							myui.ButtonBase().Label("notes-all-recent").
+								Style(style.Direction(style.Horizontal), style.Grow(1), style.Height(32), style.PaddingX(8), style.Gap(8), style.Align(style.Center), style.Radius(design.DefaultRadii.MD), style.Background(rowBg), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
+								OnClick(func() { st.OpenLibrary(s) }).
+								Children(func() {
+									design.Icon("catalog", 14, p.Muted)
+									design.Text(locales.NotesAllRecent(), design.RoleBody, p, style.SingleLine(true))
+								})
+							design.IconButton("star", locales.NotesStarred(), selected.favorites, p).Label("notes-filter-favorites").OnClick(func() {
 								st.mu.Lock()
 								st.FavoritesOnly = !st.FavoritesOnly
-								if st.ActiveTab == notesTabLibrary {
-									st.ActiveTab = notesTabEditor
-								} else {
-									st.ActiveTab = notesTabLibrary
-								}
 								st.mu.Unlock()
 								st.bump(s)
-							}).
-							Children(func() {
-								myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-									design.Icon("catalog", 14, p.Muted)
-									lbl := locales.NotesAllRecent()
-									if favOnly && activeTab != notesTabLibrary {
-										lbl = locales.NotesStarred()
-									}
-									design.Text(lbl, design.RoleBody, p, style.TextColor(p.Muted), style.SingleLine(true))
-								})
 							})
+						})
 						myui.Box().Style(style.Width(style.Percent(100)), style.Height(1), style.Background(p.Line))
 					})
 			})
@@ -500,16 +554,29 @@ func renderNoteTreeRow(p design.Palette, s *shell.Shell, st *Page, entry noteEnt
 	}
 }
 
-func renderNotesTopBar(p design.Palette, s *shell.Shell, st *Page, activeEntry noteEntry, activeTab notesTab, activeVersion int64, pendingCount int) {
+func renderNotesTopBar(p design.Palette, s *shell.Shell, st *Page, activeEntry noteEntry, activeTab notesTab, activeVersion int64, pendingCount int, drawerReplacesRail bool) {
 	st.mu.Lock()
 	ux := st.uxLocked()
-	outlineHidden := ux.OutlineHidden
+	outlineHidden := ux.OutlineHidden || drawerReplacesRail
 	railTab := ux.RailTab
 	openComments := st.openCommentCountLocked(activeEntry.ID)
-	peers := st.mergedBlockPresencesLocked(s, activeEntry.ID, st.DocBlocks)
+	peers := st.documentPresencesLocked(activeEntry.ID, st.DocBlocks)
 	saveErr, savedSeq, isDirty, saving := st.docSave.LastErr, st.docSave.SavedSeq, st.docSave.Dirty(), st.docSave.Saving()
 	st.mu.Unlock()
 	backlinks := st.resolveNoteBacklinks(s, activeEntry.ID, activeEntry.Title)
+
+	setRail := func(tab bizblock.CommentRailTab, hide bool) {
+		st.mu.Lock()
+		if drawerReplacesRail {
+			st.dismissNoteDrawersLocked()
+		}
+		ux := st.uxLocked()
+		ux.OutlineHidden, ux.RailTab = hide, tab
+		st.mu.Unlock()
+		bumpSignal(st.outlineRev)
+		bumpSignal(st.overlayRev)
+		st.bumpChrome(s)
+	}
 
 	myui.Row().Label("notes-doc-topbar").DragWindow().Style(style.Width(style.Percent(100)), style.Height(44), style.PaddingX(16), style.Gap(8), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Background(p.Page), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line), style.NoShrink(true)).Children(func() {
 		// #018 High-frequency items 1 & 2: Title + Save Status (with version history trigger)
@@ -577,15 +644,7 @@ func renderNotesTopBar(p design.Palette, s *shell.Shell, st *Page, activeEntry n
 			if pendingCount > 0 && activeTab != notesTabWhiteboard {
 				myui.ButtonBase().Label("notes-suggestion-pill").
 					Style(style.Direction(style.Horizontal), style.Height(24), style.PaddingX(8), style.Gap(5), style.Align(style.Center), style.Radius(design.DefaultRadii.MD), style.Background(p.WarnSoft), style.BorderWidth(1), style.BorderColor(p.Wheat.Alpha(0.45)), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer), style.NoShrink(true)).
-					OnClick(func() {
-						st.mu.Lock()
-						st.uxLocked().OutlineHidden = false
-						st.uxLocked().RailTab = bizblock.CommentRailTabSuggestions
-						st.mu.Unlock()
-						bumpSignal(st.outlineRev)
-						bumpSignal(st.overlayRev)
-						st.bumpChrome(s)
-					}).
+					OnClick(func() { setRail(bizblock.CommentRailTabSuggestions, false) }).
 					Children(func() {
 						design.Icon("edit", 11.5, p.WarnInk)
 						myui.Textf("%s (%d)", locales.NotesSuggestions(), pendingCount).Style(design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.WarnInk), style.SingleLine(true), style.FontFeatures("tnum"))
@@ -593,45 +652,21 @@ func renderNotesTopBar(p design.Palette, s *shell.Shell, st *Page, activeEntry n
 			}
 			if activeTab == notesTabEditor {
 				commentActive := !outlineHidden && railTab == bizblock.CommentRailTabComments
+				toggleComments := func() { setRail(bizblock.CommentRailTabComments, commentActive) }
 				if openComments > 0 {
 					myui.ButtonBase().Label("notes-comments-toggle").
 						Tooltip(locales.NotesComments()).
 						Style(style.Direction(style.Horizontal), style.Height(24), style.PaddingX(7), style.Gap(4), style.Align(style.Center), style.Radius(design.DefaultRadii.MD), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer), style.NoShrink(true)).
-						OnClick(func() {
-							st.mu.Lock()
-							u := st.uxLocked()
-							if !u.OutlineHidden && u.RailTab == bizblock.CommentRailTabComments {
-								u.OutlineHidden = true
-							} else {
-								u.OutlineHidden = false
-								u.RailTab = bizblock.CommentRailTabComments
-							}
-							st.mu.Unlock()
-							st.bump(s)
-						}).
+						OnClick(toggleComments).
 						Children(func() {
 							design.Icon("chat", 12, p.Ink)
 							design.Text(fmt.Sprintf("%d", openComments), design.RoleCaption, p, style.TextColor(p.Ink), style.FontFeatures("tnum"))
 						})
 				} else {
-					design.IconButton("chat", locales.NotesComments(), commentActive, p).Label("notes-comments-toggle").OnClick(func() {
-						st.mu.Lock()
-						u := st.uxLocked()
-						if !u.OutlineHidden && u.RailTab == bizblock.CommentRailTabComments {
-							u.OutlineHidden = true
-						} else {
-							u.OutlineHidden = false
-							u.RailTab = bizblock.CommentRailTabComments
-						}
-						st.mu.Unlock()
-						st.bump(s)
-					})
+					design.IconButton("chat", locales.NotesComments(), commentActive, p).Label("notes-comments-toggle").OnClick(toggleComments)
 				}
 				design.IconButton("indent", locales.NotesOutline(), !outlineHidden, p).Label("notes-outline-toggle").OnClick(func() {
-					st.mu.Lock()
-					st.uxLocked().OutlineHidden = !st.uxLocked().OutlineHidden
-					st.mu.Unlock()
-					st.bump(s)
+					setRail(railTab, !outlineHidden)
 				})
 			}
 			shareTip := "生成分享卡片"
@@ -663,7 +698,7 @@ func renderNotesSuggestionCard(
 	st *Page,
 	sug noteSuggestionItem,
 ) {
-	// Quiet floating suggestion review card at bottom of doc.
+	// Keep review controls beside the label or wrap them together on narrow documents.
 	myui.Column().
 		Label("note-suggestion-"+sug.ID).
 		Style(
@@ -677,7 +712,7 @@ func renderNotesSuggestionCard(
 			style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 16, Color: p.Float}),
 		).
 		Children(func() {
-			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Wrap(true), style.Gap(6)).Children(func() {
 				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 					design.Icon("diff", 13, p.Muted)
 					design.Text(locales.NotesYourSuggestion(), design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))

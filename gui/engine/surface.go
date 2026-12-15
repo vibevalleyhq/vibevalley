@@ -96,19 +96,11 @@ func (s *Surface) Click(x, y float32, world *World) InteractionOutcome {
 	if world == nil {
 		return InteractionOutcome{Kind: InteractNone}
 	}
-	return world.HandlePick(s.pick(x, y, world))
+	return world.HandlePick(s.HitAt(x, y, world))
 }
 
-// PlotAt shares the actual click silhouette, including moving leaves.
-func (s *Surface) PlotAt(x, y float32, world *World) string {
-	hit := s.pick(x, y, world)
-	if hit.Kind == input.TargetPlot && hit.Index >= 0 && hit.Index < len(world.Plots) {
-		return world.Plots[hit.Index].IssueID
-	}
-	return ""
-}
-
-func (s *Surface) pick(x, y float32, world *World) input.PickResult {
+// HitAt previews the exact click target, including moving leaves, without changing the scene.
+func (s *Surface) HitAt(x, y float32, world *World) input.PickResult {
 	if world == nil || s.lastBounds.W <= 0 || s.lastBounds.H <= 0 {
 		return input.PickResult{}
 	}
@@ -118,7 +110,7 @@ func (s *Surface) pick(x, y float32, world *World) input.PickResult {
 	hit := s.Picker.Pick(x, y, s.Camera, ox, oy, world.PickTargets())
 	if hit.Kind != input.TargetHelper {
 		if plot := s.pickCrop(world, hit.WorldX, hit.WorldZ); plot != nil {
-			hit.Kind, hit.Index = input.TargetPlot, plot.Index
+			hit.Kind, hit.Index, hit.ID, hit.Label = input.TargetPlot, plot.Index, plot.IssueID, plot.Title
 		}
 	}
 	return hit

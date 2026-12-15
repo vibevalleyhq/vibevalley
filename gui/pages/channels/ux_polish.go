@@ -557,12 +557,12 @@ func (pg *Page) renderChannelConnectorBacklogBanner(s *shell.Shell, p design.Pal
 }
 
 // #062: render pending undo-delete notice rows inside Crons tab so users can undo or flush immediately.
-func (pg *Page) renderPendingCronUndoStrip(s *shell.Shell, p design.Palette, ex *channelComposerExtra) {
+func (pg *Page) renderPendingCronUndoStrip(s *shell.Shell, p design.Palette, ex *channelComposerExtra, channelID string) {
 	pg.extraMu.Lock()
 	ux := getChannelUXLocked(ex)
-	var pending []protocol.Cron
+	var pending []protocol.CronView
 	for _, tok := range ux.pendingDeleteCrons {
-		if !tok.cancelled {
+		if !tok.cancelled && tok.cron.Channel == channelID {
 			pending = append(pending, tok.cron)
 		}
 	}
@@ -570,7 +570,7 @@ func (pg *Page) renderPendingCronUndoStrip(s *shell.Shell, p design.Palette, ex 
 	if len(pending) == 0 {
 		return
 	}
-	slices.SortStableFunc(pending, func(a, b protocol.Cron) int {
+	slices.SortStableFunc(pending, func(a, b protocol.CronView) int {
 		return strings.Compare(a.Id, b.Id)
 	})
 	zh := isChannelZh(s)
@@ -602,7 +602,7 @@ func (pg *Page) renderPendingCronUndoStrip(s *shell.Shell, p design.Palette, ex 
 }
 
 // #062: single-click cron soft-delete with 5-second Undo Toast preserving full Cron params.
-func (pg *Page) softDeleteChannelCron(s *shell.Shell, cur protocol.Cron) {
+func (pg *Page) softDeleteChannelCron(s *shell.Shell, cur protocol.CronView) {
 	if cur.Id == "" {
 		return
 	}
@@ -613,15 +613,7 @@ func (pg *Page) softDeleteChannelCron(s *shell.Shell, cur protocol.Cron) {
 		old.cancelled = true
 		old.cancel()
 	}
-	idx, fromSlice := -1, false
-	for i, item := range ex.crons {
-		if item.Id == cur.Id {
-			idx, fromSlice = i, true
-			ex.crons = append(ex.crons[:i], ex.crons[i+1:]...)
-			break
-		}
-	}
-	token := &pendingUndoCron{cron: cur, index: idx, fromSlice: fromSlice}
+	token := &pendingUndoCron{cron: cur}
 	ux.pendingDeleteCrons[cur.Id] = token
 	ex.confirmDeleteCronID = ""
 	pg.extraMu.Unlock()
@@ -657,7 +649,6 @@ func (pg *Page) undoPendingCronDelete(s *shell.Shell, cronID string) {
 	token.cancelled = true
 	cancelFn := token.cancel
 	delete(ux.pendingDeleteCrons, cronID)
-	restoreCronLocked(ex, token)
 	pg.extraMu.Unlock()
 	if cancelFn != nil {
 		cancelFn()
@@ -683,31 +674,5 @@ func (pg *Page) commitPendingCronDelete(s *shell.Shell, cronID string) {
 	if cancelFn != nil {
 		cancelFn()
 	}
-	if err := pg.DeleteChannelCron(s, cronID); err != nil {
-		pg.extraMu.Lock()
-		restoreCronLocked(ex, token)
-		pg.extraMu.Unlock()
-		if s != nil {
-			pg.bump(s)
-		}
-	}
-}
-
-func restoreCronLocked(ex *channelComposerExtra, token *pendingUndoCron) {
-	if token == nil || !token.fromSlice {
-		return
-	}
-	for _, existing := range ex.crons {
-		if existing.Id == token.cron.Id {
-			return
-		}
-	}
-	idx := token.index
-	if idx < 0 || idx > len(ex.crons) {
-		ex.crons = append(ex.crons, token.cron)
-		return
-	}
-	ex.crons = append(ex.crons, protocol.Cron{})
-	copy(ex.crons[idx+1:], ex.crons[idx:])
-	ex.crons[idx] = token.cron
+	_ = pg.DeleteChannelCron(s, cronID)
 }

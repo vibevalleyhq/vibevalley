@@ -421,6 +421,13 @@ func (s *Shell) ToggleShortcutsModal() {
 	}
 }
 
+// SetReconnectHook allows the desktop host to retry startup until a transport exists.
+func (s *Shell) SetReconnectHook(fn func()) {
+	s.mu.Lock()
+	s.OnReconnect = fn
+	s.mu.Unlock()
+}
+
 // Reconnect attempts to recover a failed Bridge connection, invoking OnReconnect if set.
 func (s *Shell) Reconnect() {
 	if s == nil {

@@ -139,7 +139,7 @@ func TestGitHubCardStatesAndOpenURL(t *testing.T) {
 }
 
 func TestMetaControlsPickersAndAttachments(t *testing.T) {
-	nowMs := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC).UnixMilli()
+	now := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
 	initialDue := time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC).UnixMilli()
 
 	var pickedOwner *protocol.ActorRef
@@ -150,7 +150,7 @@ func TestMetaControlsPickersAndAttachments(t *testing.T) {
 	var previewedImg, removedAtt string
 	attachClicked := false
 
-	tt := myui.NewTester(func() {
+	tt := myui.NewTesterWith(func() {
 		myui.Column().Children(func() {
 			bizboard.OwnerPicker(design.LightPalette, bizboard.OwnerPickerProps{
 				Current: &protocol.ActorRef{Kind: protocol.ActorRefKindUser, Id: "alice"},
@@ -168,7 +168,6 @@ func TestMetaControlsPickersAndAttachments(t *testing.T) {
 			bizboard.DatePropertyEditor(design.LightPalette, bizboard.DatePropertyEditorProps{
 				Label:        "Due date",
 				Value:        &initialDue,
-				NowMs:        nowMs,
 				TestIDPrefix: "due-date",
 				OnChange: func(next *int64) {
 					changedDate = next
@@ -206,7 +205,7 @@ func TestMetaControlsPickersAndAttachments(t *testing.T) {
 				OnAttach:       func() { attachClicked = true },
 			})
 		})
-	}, 960, 820)
+	}, 960, 820, myui.TesterOptions{Now: now})
 	defer tt.Close()
 	tt.Frame()
 

@@ -480,6 +480,24 @@ func (pg *Page) selectRepo(s *shell.Shell, repo *RepoEntry) {
 	pg.activateSession(s, repo, sessionKey, sid, cwd, rt, true)
 }
 
+// An attached project may display its project name instead of its repository
+// name. Pathless projects must still be able to acquire their first directory.
+func (pg *Page) loadedMountTargetLocked(path, name string) (existing *RepoEntry, nameTaken bool) {
+	dir := normalizeWorktreeComparePath(path)
+	for _, repo := range pg.Repos {
+		if repo.Path == "" {
+			continue
+		}
+		if normalizeWorktreeComparePath(repo.Path) == dir {
+			return repo, false
+		}
+		if (repo.ProjectID == "" && repo.Name == name) || slices.Contains(repo.Repositories, name) {
+			nameTaken = true
+		}
+	}
+	return nil, nameTaken
+}
+
 func (pg *Page) mountRepoPath(s *shell.Shell, rawPath string) {
 	clean := strings.TrimSpace(rawPath)
 	if clean == "" {
@@ -504,6 +522,27 @@ func (pg *Page) mountRepoPath(s *shell.Shell, rawPath string) {
 	}
 
 	name := filepath.Base(clean)
+	pg.mu.Lock()
+	existing, nameTaken := pg.loadedMountTargetLocked(clean, name)
+	if existing != nil {
+		active := pg.ActiveRepoID == existing.ID
+		pg.ExpandedRepos[existing.ID] = true
+		pg.MountError = ""
+		pg.mu.Unlock()
+		if !active {
+			pg.selectRepo(s, existing)
+		}
+		pg.finishMount(s)
+		return
+	}
+	if nameTaken {
+		pg.MountError = locales.ProjectsRepoNameInUse()
+		pg.mu.Unlock()
+		pg.bump(s)
+		return
+	}
+	pg.mu.Unlock()
+
 	if s != nil && s.Bridge != nil {
 		ctx, cancel := rpcTimeoutCtx()
 		defer cancel()
@@ -542,11 +581,15 @@ func (pg *Page) mountRepoPath(s *shell.Shell, rawPath string) {
 	pg.MountError = ""
 	pendingDiff := pg.syncActiveRepoSelectionLocked(entry)
 	pg.mu.Unlock()
+	pg.applyPendingDiffLoad(pendingDiff)
+	pg.focusWorkspaceRepo(s, entry)
+	pg.finishMount(s)
+}
+
+func (pg *Page) finishMount(s *shell.Shell) {
 	if pg.MountOpenSig != nil {
 		pg.MountOpenSig.Set(false)
 	}
-	pg.applyPendingDiffLoad(pendingDiff)
-	pg.focusWorkspaceRepo(s, entry)
 	pg.MountPathInput.Set("")
 	pg.bump(s)
 }

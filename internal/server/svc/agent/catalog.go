@@ -390,11 +390,13 @@ func (a *Service) RuntimeSettingUpdate(ctx context.Context, req protocol.Runtime
 		DailyBudget:   req.DailyBudget,
 		MaxWorking:    req.MaxWorking,
 	}
-	a.runtimeSettings[normID] = nextSettings
-	if err := a.saveRuntimeSettingsLocked(); err != nil {
+	snapshot := a.snapshotRuntimeSettingsLocked()
+	snapshot[normID] = nextSettings
+	if err := a.saveRuntimeSettingsLocked(snapshot); err != nil {
 		a.mu.Unlock()
 		return protocol.RuntimeInfo{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
+	a.runtimeSettings = snapshot
 	delete(a.probeCache, normID)
 	live := a.liveRuntime
 	fake := a.fakeRuntime

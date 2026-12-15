@@ -15,6 +15,8 @@ type WelcomePromptsProps struct {
 	RepoName     string
 	Branch       string
 	RuntimeLabel string
+	RuntimeReady bool
+	NoRepository bool
 	StarterCards []StarterCard
 	OnPickCard   func(prompt string)
 	RenderExtra  func()
@@ -29,12 +31,8 @@ func EmptyState(p design.Palette, props EmptyStateProps) {
 }
 
 // WelcomePrompts renders the empty conversation landing stage with workspace/branch/model
-// readiness chips and tactile 2-column starter prompt cards.
+// readiness chips and starter cards that wrap to fit the conversation pane.
 func WelcomePrompts(p design.Palette, props WelcomePromptsProps) {
-	rtLabel := props.RuntimeLabel
-	if rtLabel == "" {
-		rtLabel = "Claude"
-	}
 	myui.Column().
 		Label("chat-empty").
 		BaseStyle(welcomeRootStyle).
@@ -46,7 +44,11 @@ func WelcomePrompts(p design.Palette, props WelcomePromptsProps) {
 				})
 			myui.Column().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
 				design.Text(locales.ChatStartANewConversation(), design.RoleHeading, p)
-				design.Text(locales.ChatAskTheWorkspaceAssistant(), design.RoleMuted, p)
+				subtitle := locales.ChatAskTheWorkspaceAssistant()
+				if props.NoRepository {
+					subtitle = locales.ProjectsStartWithoutRepo()
+				}
+				design.Text(subtitle, design.RoleMuted, p)
 			})
 			myui.Row().
 				Label("chat-empty-context").
@@ -58,29 +60,26 @@ func WelcomePrompts(p design.Palette, props WelcomePromptsProps) {
 					if props.Branch != "" {
 						renderContextChip(p, "branch", props.Branch, true)
 					}
+					if !props.RuntimeReady {
+						if props.RuntimeLabel != "" {
+							renderContextChip(p, "terminal", props.RuntimeLabel, false)
+						}
+						return
+					}
 					myui.Row().
 						BaseStyle(welcomeChipBase, style.Background(p.Side), style.BorderColor(p.Line)).
 						Children(func() {
 							design.StatusDot(6, p.Leaf)
-							myui.Textf("%s · %s", rtLabel, locales.CommonReady()).Style(design.FontSans(), style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
+							myui.Textf("%s · %s", props.RuntimeLabel, locales.CommonReady()).Style(design.FontSans(), style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
 						})
 				})
 			if len(props.StarterCards) > 0 {
-				myui.Column().
+				myui.Row().
 					Label("chat-empty-examples").
-					BaseStyle(welcomeGridCol).
+					BaseStyle(welcomeGrid).
 					Children(func() {
-						for i := 0; i < len(props.StarterCards); i += 2 {
-							idx0, c0 := i, props.StarterCards[i]
-							hasSecond := i+1 < len(props.StarterCards)
-							myui.Row().BaseStyle(welcomeGridRow).Children(func() {
-								renderStarterPromptCard(p, idx0, c0, props.OnPickCard)
-								if hasSecond {
-									renderStarterPromptCard(p, i+1, props.StarterCards[i+1], props.OnPickCard)
-								} else if len(props.StarterCards) > 1 {
-									myui.Box().Style(style.Grow(1), style.Basis(0), style.MinWidth(0))
-								}
-							})
+						for i, card := range props.StarterCards {
+							renderStarterPromptCard(p, i, card, props.OnPickCard)
 						}
 					})
 			}

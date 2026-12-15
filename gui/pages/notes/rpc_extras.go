@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/engine"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/internal/note/exporthtml"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -90,6 +92,7 @@ func (st *Page) loadHistoryRPC(s *shell.Shell, noteID string) {
 		}
 	}
 	st.HistoryEntries = entries
+	st.dismissNoteDrawersLocked()
 	st.HistoryOpen = true
 	st.mu.Unlock()
 	if st.moreMenuSig != nil {
@@ -147,30 +150,43 @@ func (st *Page) restoreHistoryRPC(s *shell.Shell, noteID, frontiers string) {
 }
 
 func (st *Page) exportHTMLRPC(s *shell.Shell, noteID string) {
-	preset := protocol.NoteExportPresetDoc
-	res, _ := shell.CallRPC[protocol.NoteExportHtmlResult](context.Background(), s, protocol.EndpointNoteExportHtml, protocol.NoteExportHtmlRequest{
-		ID:     protocol.NoteId(noteID),
-		Preset: &preset,
-	})
-	if res.Filename == "" {
-		res.Filename = noteID + ".html"
-	}
-	if res.Path == "" {
-		res.Path = filepath.Join(".exports", res.Filename)
-	}
-
-	if s != nil {
-		_, _ = s.SaveExportFile(res.Path, res.Filename)
-	}
-
-	st.mu.Lock()
-	st.ExportResult = &res
-	st.LastStatusMsg = fmt.Sprintf("已导出 HTML: %s (%d B)", res.Filename, res.Bytes)
-	st.mu.Unlock()
 	if st.moreMenuSig != nil {
 		st.moreMenuSig.Set(false)
 	}
-	st.bump(s)
+	st.mu.Lock()
+	st.ExportResult = nil
+	st.mu.Unlock()
+	preset := protocol.NoteExportPresetDoc
+	res, err := shell.CallRPC[protocol.NoteExportHtmlResult](context.Background(), s, protocol.EndpointNoteExportHtml, protocol.NoteExportHtmlRequest{ID: protocol.NoteId(noteID), Preset: &preset})
+	if err != nil || res.Path == "" || res.Bytes == 0 {
+		st.showNotice(s, noteID, locales.NotesExportFailure(), func() { st.exportHTMLRPC(s, noteID) })
+		return
+	}
+	dest, err := s.SaveExportFile(res.Path, res.Filename)
+	st.finishExport(s, noteID, res, dest, err)
+}
+
+// The native dialog returns a destination only. Copy the server export
+// atomically before reporting a successful save to the user.
+func (st *Page) finishExport(s *shell.Shell, noteID string, res protocol.NoteExportHtmlResult, dest string, err error) {
+	if err == nil && dest == "" {
+		st.showNotice(s, noteID, locales.NotesExportCancelled(), nil)
+		return
+	}
+	if err == nil {
+		data, readErr := os.ReadFile(res.Path)
+		if readErr == nil && len(data) > 0 && uint64(len(data)) == res.Bytes {
+			saved, writeErr := exporthtml.WriteExportHTMLAtomic(dest, string(data))
+			if writeErr == nil {
+				st.mu.Lock()
+				st.ExportResult = &saved
+				st.mu.Unlock()
+				st.showNotice(s, noteID, locales.NotesExportSaved(saved.Path), nil)
+				return
+			}
+		}
+	}
+	st.showNotice(s, noteID, locales.NotesExportFailure(), func() { st.exportHTMLRPC(s, noteID) })
 }
 
 func (st *Page) emitPresenceAsync(s *shell.Shell, noteID, blockID, status string) {
@@ -251,52 +267,25 @@ func (st *Page) unfurlURLRPC(s *shell.Shell, noteID, rawURL string) {
 	st.bump(s)
 }
 
-// tiny1x1PNG is a valid 1x1 warm paper PNG used as fallback when importing an attachment in headless tests.
-var tiny1x1PNG = []byte{
-	0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
-	0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
-	0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
-	0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53,
-	0xde, 0x00, 0x00, 0x00, 0x0c, 0x49, 0x44, 0x41,
-	0x54, 0x08, 0xd7, 0x63, 0xf8, 0xf7, 0xef, 0x00,
-	0x00, 0x03, 0x01, 0x01, 0x00, 0x18, 0xdd, 0x8d,
-	0xb0, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e,
-	0x44, 0xae, 0x42, 0x60, 0x82,
-}
-
 func (st *Page) uploadAndImportAttachmentRPC(s *shell.Shell, noteID, sourcePath string, setAsCover bool) {
 	p := strings.TrimSpace(sourcePath)
-	name := "note-image.png"
-	mime := "image/png"
-	data := tiny1x1PNG
-	if p != "" {
-		if b, err := os.ReadFile(p); err == nil && len(b) > 0 {
-			data = b
-			name = filepath.Base(p)
-			if strings.HasSuffix(strings.ToLower(name), ".jpg") || strings.HasSuffix(strings.ToLower(name), ".jpeg") {
-				mime = "image/jpeg"
-			} else if strings.HasSuffix(strings.ToLower(name), ".webp") {
-				mime = "image/webp"
-			}
-		} else {
-			name = filepath.Base(p)
-		}
+	info, err := os.Stat(p)
+	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+		st.showNotice(s, noteID, locales.NotesAssetInvalid(), nil)
+		return
 	}
-
-	// 1. attachment.create
-	decoded, attErr := shell.CallRPC[protocol.Attachment](context.Background(), s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
-		Name: name,
-		Type: mime,
-		Data: base64.StdEncoding.EncodeToString(data),
+	data, err := os.ReadFile(p)
+	if err != nil || len(data) == 0 {
+		st.showNotice(s, noteID, locales.NotesAssetInvalid(), nil)
+		return
+	}
+	retry := func() { st.uploadAndImportAttachmentRPC(s, noteID, p, setAsCover) }
+	att, err := shell.CallRPC[protocol.Attachment](context.Background(), s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
+		Name: filepath.Base(p), Type: http.DetectContentType(data), Data: base64.StdEncoding.EncodeToString(data),
 	})
-	att := protocol.Attachment{
-		Id:   fmt.Sprintf("att-local-%d", time.Now().UnixNano()),
-		Name: name,
-		Type: mime,
-		Size: int64(len(data)),
-	}
-	if attErr == nil && decoded.Id != "" {
-		att = decoded
+	if err != nil || att.Id == "" {
+		st.showNotice(s, noteID, locales.NotesAssetFailed(), retry)
+		return
 	}
 
 	// 2. attachment.file (NativeEndpointAttachmentFile)
@@ -314,16 +303,14 @@ func (st *Page) uploadAndImportAttachmentRPC(s *shell.Shell, noteID, sourcePath 
 		SetAsCover:       &setAsCover,
 		Origin:           &origin,
 	}
-	if p != "" && attErr != nil {
-		impReq.AttachmentId = nil
-		impReq.SourcePath = &p
+	impRes, err := shell.CallRPC[protocol.NoteAssetImportResult](context.Background(), s, protocol.EndpointNoteAssetImport, impReq)
+	if err != nil || impRes.AssetPath == "" {
+		st.showNotice(s, noteID, locales.NotesAssetFailed(), retry)
+		return
 	}
-	assetPath := "asset/" + att.Name
-	if impRes, impErr := shell.CallRPC[protocol.NoteAssetImportResult](context.Background(), s, protocol.EndpointNoteAssetImport, impReq); impErr == nil && impRes.AssetPath != "" {
-		assetPath = impRes.AssetPath
-	}
-
+	assetPath := impRes.AssetPath
 	st.mu.Lock()
+	st.notice = noteNotice{}
 	st.Attachments = append(st.Attachments, noteAttachmentItem{
 		ID:        att.Id,
 		Name:      att.Name,
@@ -333,12 +320,23 @@ func (st *Page) uploadAndImportAttachmentRPC(s *shell.Shell, noteID, sourcePath 
 		AssetPath: assetPath,
 	})
 	st.NextBlockSeq++
+	blockID := fmt.Sprintf("blk_media_%d", st.NextBlockSeq)
+	if impRes.AppendedBlockId != nil && *impRes.AppendedBlockId != "" {
+		blockID = *impRes.AppendedBlockId
+	}
+	kind := protocol.MediaKindImage
+	if strings.HasPrefix(att.Type, "video/") {
+		kind = protocol.MediaKindVideo
+	}
+	if strings.HasPrefix(att.Type, "audio/") {
+		kind = protocol.MediaKindAudio
+	}
 	mediaBlock := protocol.DocBlock{
-		ID: fmt.Sprintf("blk_media_%d", st.NextBlockSeq),
+		ID: blockID,
 		Kind: protocol.BlockKind{
 			Type: protocol.BlockKindTypeMedia,
 			Media: &protocol.BlockMedia{
-				MediaKind: protocol.MediaKindImage,
+				MediaKind: kind,
 				Src:       assetPath,
 				Caption:   &att.Name,
 			},
@@ -368,6 +366,7 @@ func (st *Page) listNoteFilesRPC(s *shell.Shell, noteID string) {
 		}
 	}
 	st.NoteFiles = files
+	st.HistoryOpen = false
 	st.FilesDrawerOpen = true
 	st.mu.Unlock()
 	if st.moreMenuSig != nil {
@@ -479,7 +478,20 @@ func (st *Page) deleteNoteFileRPC(s *shell.Shell, noteID, path string) {
 }
 
 func (st *Page) resolveSuggestionRPC(s *shell.Shell, noteID, sugID string, accept bool) {
+	op := protocol.EndpointNoteSuggestionReject.Op()
+	if accept {
+		op = protocol.EndpointNoteSuggestionAccept.Op()
+	}
+	if _, err := st.callNoteRPC(s, op, protocol.NoteSuggestionAcceptInput{
+		ID:         protocol.NoteId(noteID),
+		Suggestion: protocol.SuggestionId(sugID),
+	}); err != nil {
+		st.showNotice(s, noteID, locales.NotesSuggestionUnsynced(), func() { st.resolveSuggestionRPC(s, noteID, sugID, accept) })
+		return
+	}
+
 	st.mu.Lock()
+	st.notice = noteNotice{}
 	st.applySuggestionLocked(sugID, accept)
 	if sugs, ok := st.uxLocked().ServerSuggestions[noteID]; ok {
 		for i := range sugs {
@@ -496,14 +508,7 @@ func (st *Page) resolveSuggestionRPC(s *shell.Shell, noteID, sugID string, accep
 	entry := st.selectedEntryLocked()
 	st.mu.Unlock()
 
-	op := protocol.EndpointNoteSuggestionReject.Op()
-	if accept {
-		op = protocol.EndpointNoteSuggestionAccept.Op()
-	}
-	if _, err := st.callNoteRPC(s, op, protocol.NoteSuggestionAcceptInput{
-		ID:         protocol.NoteId(noteID),
-		Suggestion: protocol.SuggestionId(sugID),
-	}); err == nil && accept && entry.ID == noteID {
+	if accept && entry.ID == noteID {
 		st.fetchNoteDetailAndContent(s, entry, nil)
 	}
 	st.bump(s)

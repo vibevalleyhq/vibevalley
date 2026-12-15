@@ -15,6 +15,11 @@ import (
 // Render mounts the Media Library route view inside the desktop Shell.
 func (pg *Page) Render(s *shell.Shell) {
 	p := s.Env.Palette
+	myui.Watch(func() bool { return !s.Disconnected() }, func(online, _ bool) {
+		if online {
+			pg.loadLibrary(s)
+		}
+	})
 	myui.Column().
 		Label("media-library-view").
 		Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
@@ -39,7 +44,7 @@ func (pg *Page) Render(s *shell.Shell) {
 					s.TrackSlices(protocol.SliceMaskOps)
 					_ = pg.rev.Get()
 					_, _, selectedRow := pg.snapshotRows(s)
-					if selectedRow != nil {
+					if selectedRow != nil && !pg.studioVisible() {
 						pg.renderInspector(p, s, selectedRow)
 					}
 				})
@@ -49,7 +54,19 @@ func (pg *Page) Render(s *shell.Shell) {
 
 func (pg *Page) renderScrollBody(p design.Palette, s *shell.Shell) {
 	mode, filtered, selectedRow := pg.snapshotRows(s)
+	pg.mu.Lock()
+	unavailable, studio := pg.libraryFailed, pg.StudioOpen
+	pg.mu.Unlock()
+	if unavailable && !s.Disconnected() {
+		design.NoticeStrip("warn", locales.MediaLibraryUnavailable(), locales.ChatRetry(), design.TagToneWait, func() { pg.loadLibrary(s) }, p)
+	}
+	if studio && !s.Disconnected() {
+		pg.renderCreateStudio(p, s)
+	}
 	if len(filtered) == 0 {
+		if studio && !s.Disconnected() {
+			return
+		}
 		if s.Disconnected() {
 			design.Text(locales.ContentMediaOffline(), design.RoleMuted, p)
 			return
@@ -67,6 +84,10 @@ func (pg *Page) renderScrollBody(p design.Palette, s *shell.Shell) {
 					design.ActionButton(locales.ContentClear(), design.ButtonSecondary, p).OnClick(func() { pg.mu.Lock(); pg.Filter = FilterAll; pg.mu.Unlock(); pg.Search.Set(""); pg.bump(s) })
 				} else {
 					design.Text(locales.ContentMediaEmpty(), design.RoleBody, p, style.TextColor(p.Muted))
+					myui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
+						design.ActionButton(locales.MediaGenerateImage(), design.ButtonPrimary, p).Label("media-empty-image").OnClick(func() { pg.openStudio(s, "image") })
+						design.ActionButton(locales.MediaImportExisting(), design.ButtonSecondary, p).Label("media-empty-import").OnClick(func() { pg.openStudio(s, "import") })
+					})
 				}
 			})
 		return
@@ -111,7 +132,8 @@ func (pg *Page) renderHeaderAndBanners(p design.Palette, s *shell.Shell) {
 	mode := pg.Mode
 	filter := pg.Filter
 	studioOpen := pg.StudioOpen
-	lastStatus := pg.LastStatus
+	hasJobs = hasJobs || len(pg.library) > 0
+	lastStatus, failed, removed := pg.LastStatus, pg.failed, pg.removed
 	pg.mu.Unlock()
 
 	myui.Row().
@@ -152,8 +174,12 @@ func (pg *Page) renderHeaderAndBanners(p design.Palette, s *shell.Shell) {
 				})
 			})
 
-			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-				design.ActionButtonWithIcon("add", locales.MediaCreateMedia(), design.ButtonPrimary, p).OnClick(func() {
+			myui.Row().Style(style.Gap(8), style.Wrap(true), style.MaxWidth(style.Fill), style.Align(style.Center)).Children(func() {
+				createLabel := locales.MediaCreateMedia()
+				if studioOpen {
+					createLabel = locales.CommonClose()
+				}
+				design.ActionButtonWithIcon("add", createLabel, design.ButtonPrimary, p).OnClick(func() {
 					pg.mu.Lock()
 					pg.StudioOpen = !studioOpen
 					pg.mu.Unlock()
@@ -183,11 +209,15 @@ func (pg *Page) renderHeaderAndBanners(p design.Palette, s *shell.Shell) {
 			})
 		})
 
-	if studioOpen {
-		pg.renderCreateStudio(p, s)
+	if removed != nil {
+		design.NoticeStrip("info", removed.Name+" · "+locales.MediaDeletedFromLibrary(), locales.NotesUndo(), design.TagToneInfo, func() { pg.restoreItem(s, *removed) }, p)
 	}
 	if lastStatus != "" {
-		design.NoticeStrip("info", lastStatus, locales.CommonDismiss(), design.TagToneInfo, func() {
+		tone := design.TagToneInfo
+		if failed {
+			tone = design.TagToneBad
+		}
+		design.NoticeStrip("info", lastStatus, locales.CommonDismiss(), tone, func() {
 			pg.mu.Lock()
 			pg.LastStatus = ""
 			pg.mu.Unlock()
@@ -305,155 +335,6 @@ func (pg *Page) renderList(p design.Palette, s *shell.Shell, rows []jobViewRow, 
 	})
 }
 
-func (pg *Page) renderCreateStudio(p design.Palette, s *shell.Shell) {
-	myui.Column().
-		Label("media-create-studio").
-		Style(
-			style.Width(style.Percent(100)),
-			style.Padding(12, 16, 12, 16),
-			style.Gap(10),
-			style.Background(p.Side),
-			style.BorderWidth(0, 0, 1, 0),
-			style.BorderColor(p.Line),
-			style.NoShrink(true),
-		).
-		Children(func() {
-			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center)).Children(func() {
-				pInp := design.TextField(pg.PromptInput, locales.MediaPromptSpeechScriptOr(), p)
-				pInp.Style(style.Grow(1), style.MinWidth(0), style.Height(30))
-				vInp := design.TextField(pg.VoiceInput, locales.MediaVoiceId(), p)
-				vInp.Style(style.Width(116), style.Height(30))
-				fInp := design.TextField(pg.PathInput, locales.MediaFilePathOrAttachment(), p)
-				fInp.Style(style.Width(210), style.Height(30))
-			})
-			myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
-				promptOf := func(fallback string) string {
-					if v := strings.TrimSpace(pg.PromptInput.Get()); v != "" {
-						return v
-					}
-					return fallback
-				}
-				voiceOf := func() string {
-					if v := strings.TrimSpace(pg.VoiceInput.Get()); v != "" {
-						return v
-					}
-					return "alloy"
-				}
-				pathOf := func() string {
-					if v := strings.TrimSpace(pg.PathInput.Get()); v != "" {
-						return v
-					}
-					return "sample-input"
-				}
-
-				design.ActionButtonWithIcon("image", locales.MediaGenerateImage(), design.ButtonPrimary, p).OnClick(func() {
-					req := protocol.MediaImageRequest{
-						Id:     pg.nextID("img"),
-						Prompt: promptOf("Papertrails workshop illustration"),
-						Format: protocol.MediaImageFormatText,
-						Width:  1024,
-						Height: 1024,
-					}
-					pg.callOp(s, protocol.EndpointMediaImageCreate.Op(), req, locales.MediaImageJobSubmitted())
-				})
-
-				design.ActionButtonWithIcon("call", locales.MediaGenerateSpeech(), design.ButtonSecondary, p).OnClick(func() {
-					req := protocol.MediaSpeechRequest{
-						Id:         pg.nextID("tts"),
-						Text:       promptOf("Hello from VibeValley"),
-						Voice:      voiceOf(),
-						Format:     protocol.MediaAudioFormatMp3,
-						Connection: "default",
-						Revision:   1,
-					}
-					pg.callOp(s, protocol.EndpointMediaSpeechCreate.Op(), req, locales.MediaSpeechJobSubmitted())
-				})
-
-				design.ActionButtonWithIcon("audio", locales.MediaDialogue(), design.ButtonSecondary, p).OnClick(func() {
-					req := protocol.MediaSpeakersRequest{
-						Id:         pg.nextID("dlg"),
-						Connection: "default",
-						Revision:   1,
-						Speakers:   []protocol.MediaSpeakersRequestSpeakers{{Id: "s1", Voice: voiceOf()}},
-						Segments:   []protocol.MediaSpeakersRequestSegments{{Speaker: "s1", Text: promptOf("Welcome to VibeValley")}},
-						Format:     protocol.MediaAudioFormatMp3,
-					}
-					pg.callOp(s, protocol.EndpointMediaDialogueCreate.Op(), req, locales.MediaDialogueJobSubmitted())
-				})
-
-				design.ActionButton(locales.MediaDesignVoice(), design.ButtonSecondary, p).OnClick(func() {
-					req := protocol.MediaVoiceDesignRequest{
-						Id:          pg.nextID("vd"),
-						Connection:  "default",
-						Revision:    1,
-						Text:        promptOf("Warm studio narrator"),
-						Instruction: promptOf("Calm clear timber"),
-						Format:      protocol.MediaAudioFormatWav,
-					}
-					pg.callOp(s, protocol.EndpointMediaVoiceDesignCreate.Op(), req, locales.MediaVoiceDesignJobSubmitted())
-				})
-
-				design.ActionButton(locales.MediaCloneVoice(), design.ButtonSecondary, p).OnClick(func() {
-					name := voiceOf()
-					req := protocol.MediaCloneRequest{
-						Id:         pg.nextID("clone"),
-						Connection: "default",
-						Revision:   1,
-						Input:      pathOf(),
-						Name:       &name,
-					}
-					pg.callOp(s, protocol.EndpointMediaCloneCreate.Op(), req, locales.MediaVoiceCloneJobSubmitted())
-				})
-
-				design.ActionButton(locales.MediaTranscribe(), design.ButtonSecondary, p).OnClick(func() {
-					req := protocol.MediaTranscriptionRequest{
-						Id:         pg.nextID("asr"),
-						Connection: "default",
-						Revision:   1,
-						Input:      pathOf(),
-					}
-					pg.callOp(s, protocol.EndpointMediaTranscriptionCreate.Op(), req, locales.MediaTranscriptionJobSubmitted())
-				})
-
-				design.ActionButtonWithIcon("understand", locales.MediaUnderstand(), design.ButtonSecondary, p).OnClick(func() {
-					req := protocol.MediaUnderstandingRequest{
-						Id:              pg.nextID("und"),
-						Prompt:          promptOf("Summarize key frames"),
-						Inputs:          []string{pathOf()},
-						Connection:      "default",
-						Revision:        1,
-						MaxOutputTokens: 1024,
-					}
-					pg.callOp(s, protocol.EndpointMediaUnderstandingCreate.Op(), req, locales.MediaUnderstandingJobSubmitted())
-				})
-
-				design.ActionButton(locales.MediaAuthorizeUpload(), design.ButtonSecondary, p).OnClick(func() {
-					req := protocol.MediaUnderstandingAuthorizationRequest{
-						Id:              pg.nextID("und-auth"),
-						Prompt:          promptOf("Analyze uploaded media"),
-						Inputs:          []string{pathOf()},
-						Connection:      "default",
-						Revision:        1,
-						MaxOutputTokens: 1024,
-						Channel:         "general",
-					}
-					pg.callOp(s, protocol.EndpointMediaUnderstandingAuthorize.Op(), req, locales.MediaUnderstandingUploadAuthorized())
-				})
-
-				design.ActionButton(locales.MediaAddToLibrary(), design.ButtonSecondary, p).OnClick(func() {
-					pth := pathOf()
-					req := protocol.LibraryAddRequest{Path: &pth}
-					pg.callOp(s, protocol.EndpointLibraryItemAdd.Op(), req, locales.MediaAddedToLibrary())
-				})
-
-				design.ActionButton(locales.MediaAdoptInput(), design.ButtonGhost, p).OnClick(func() {
-					req := protocol.MediaInputAdoptInput{Attachment: pathOf()}
-					pg.callOp(s, protocol.EndpointMediaInputAdopt.Op(), req, locales.MediaAttachmentAdoptedAsMedia())
-				})
-			})
-		})
-}
-
 func (pg *Page) renderInspector(p design.Palette, s *shell.Shell, selected *jobViewRow) {
 	myui.Column().
 		Label("media-inspector").
@@ -508,64 +389,7 @@ func (pg *Page) renderInspector(p design.Palette, s *shell.Shell, selected *jobV
 			if s.Disconnected() {
 				return
 			}
-			jobID := selected.ID
-			jobPrompt := selected.Prompt
-			if jobPrompt == "" {
-				jobPrompt = jobID
-			}
-			myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(6)).Children(func() {
-				design.ActionButton(locales.MediaDownload(), design.ButtonSecondary, p).OnClick(func() {
-					pg.callOp(s, protocol.EndpointMediaJobDownload.Op(), protocol.MediaJobRequest{Id: jobID}, locales.MediaDownloadTriggered())
-				})
-				design.ActionButton(locales.MediaCancelJob(), design.ButtonSecondary, p).OnClick(func() {
-					pg.callOp(s, protocol.EndpointMediaJobCancel.Op(), protocol.MediaJobRequest{Id: jobID}, locales.MediaJobCanceled())
-				})
-				design.ActionButton(locales.MediaPreviewRelease(), design.ButtonGhost, p).OnClick(func() {
-					pg.callOp(s, protocol.EndpointMediaJobPreviewRelease.Op(), protocol.MediaJobRequest{Id: jobID}, locales.MediaReleasePreviewReady())
-				})
-				design.ActionButton(locales.MediaRelease(), design.ButtonSecondary, p).OnClick(func() {
-					pg.callOp(s, protocol.EndpointMediaJobRelease.Op(), protocol.MediaJobRequest{Id: jobID}, locales.MediaJobReleased())
-				})
-				design.ActionButton(locales.MediaResumeAudio(), design.ButtonGhost, p).OnClick(func() {
-					pg.callOp(s, protocol.EndpointMediaAudioResume.Op(), protocol.MediaJobRequest{Id: jobID}, locales.MediaAudioJobResumed())
-				})
-				design.ActionButton(locales.MediaPreviewAudioCleanup(), design.ButtonGhost, p).OnClick(func() {
-					pg.callOp(s, protocol.EndpointMediaAudioPreviewCleanup.Op(), protocol.MediaJobRequest{Id: jobID}, locales.MediaAudioCleanupPreviewReady())
-				})
-				design.ActionButton(locales.MediaCleanupAudio(), design.ButtonGhost, p).OnClick(func() {
-					pg.callOp(s, protocol.EndpointMediaAudioCleanup.Op(), protocol.MediaJobRequest{Id: jobID}, locales.MediaAudioCleanedUp())
-				})
-				design.ActionButton(locales.MediaResumeSpeech(), design.ButtonGhost, p).OnClick(func() {
-					pg.callOp(s, protocol.EndpointMediaSpeechResume.Op(), protocol.MediaJobRequest{Id: jobID}, locales.MediaSpeechResumed())
-				})
-				design.ActionButton(locales.MediaCleanupUnderstanding(), design.ButtonGhost, p).OnClick(func() {
-					pg.callOp(s, protocol.EndpointMediaUnderstandingCleanup.Op(), protocol.MediaJobRequest{Id: jobID}, locales.MediaUnderstandingCleanedUp())
-				})
-				design.ActionButtonWithIcon("chat", locales.MediaShareToChannel(), design.ButtonSecondary, p).OnClick(func() {
-					pg.callOp(s, protocol.EndpointChannelMessageSend.Op(), protocol.SayRequest{
-						Id:   "general",
-						Text: fmt.Sprintf("分享媒体素材 %s：%s", jobID, jobPrompt),
-					}, locales.MediaSharedToGeneral())
-				})
-				design.ActionButtonWithIcon("notes", locales.MediaSaveNote(), design.ButtonSecondary, p).OnClick(func() {
-					md := fmt.Sprintf("# %s\n\n- Job: `%s`\n- Summary: %s\n", jobPrompt, jobID, selected.DetailSummary)
-					pg.callOp(s, protocol.EndpointNoteCreate.Op(), protocol.NoteRequest{
-						Title:    jobPrompt,
-						NoteType: protocol.NoteTypeMedia,
-						Markdown: &md,
-					}, locales.MediaSavedAsMediaNote())
-				})
-				design.ActionButton(locales.MediaDeleteItem(), design.ButtonDanger, p).OnClick(func() {
-					pg.callOp(s, protocol.EndpointLibraryItemDelete.Op(), protocol.LibraryItemDeleteInput{Id: jobID}, locales.MediaDeletedFromLibrary())
-				})
-			})
-
-			if selected.Problem != "" {
-				myui.Column().Style(style.Gap(4), style.Padding(10), style.Background(p.BadSoft), style.Radius(design.DefaultRadii.MD)).Children(func() {
-					myui.Text(locales.MediaProblem()).Style(style.FontSize(design.DefaultTypography.SizeXS.Size), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Berry))
-					myui.Text(selected.Problem).Style(style.FontSize(design.DefaultTypography.SizeXS.Size), style.TextColor(p.Ink))
-				})
-			}
+			pg.renderJobActions(s, p, *selected)
 		})
 }
 

@@ -11,6 +11,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 type recordedCall struct {
@@ -450,4 +451,26 @@ func TestSessionsSidebarScopesSortGroupingAndOlderToggle(t *testing.T) {
 	tt.Frame()
 
 	assertCleanSignals(t, tt)
+}
+
+func TestSessionWorkingScopeExcludesRestingDeepLink(t *testing.T) {
+	list := []protocol.SessionView{{Id: "idle", Name: "Idle", Phase: protocol.PhaseView{Tag: protocol.PhaseKindResting}}}
+	pg, s, _, tt := newSeededSessionsHarness(t, list, nil)
+	s.Navigate("/sessions/idle")
+	tt.Frame()
+	if err := tt.Click(locales.CommonActive()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	snap := pg.snapshotSessions(s)
+	if snap.ActiveCount != 0 || snap.RestingCount != 1 || snap.Selected != nil || len(snap.Sessions) != 0 || hasEl(tt, "session-idle") || !hasEl(tt, "sessions-empty") {
+		t.Fatalf("idle session in running filter %+v", snap)
+	}
+	if err := tt.Click(locales.SessionsResting()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !hasEl(tt, "session-idle") {
+		t.Fatal("resting filter omitted idle session")
+	}
 }

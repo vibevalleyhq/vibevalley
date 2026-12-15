@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
@@ -99,6 +100,7 @@ func (st *Page) createNoteLocked(title string, ty protocol.NoteType) noteEntry {
 		icon = "idea"
 	}
 	entry := noteEntry{
+		Updated:  time.Now().UnixMilli(),
 		ID:       id,
 		Title:    title,
 		NoteType: ty,
@@ -495,6 +497,10 @@ func (st *Page) fetchNoteDetailAndContent(s *shell.Shell, entry noteEntry, verif
 		for i := range st.Entries {
 			if st.Entries[i].ID == entry.ID {
 				st.Entries[i].Title = verified.Title
+				st.Entries[i].Updated = max(verified.Updated, verified.At, st.Entries[i].Updated)
+				if verified.Preview != nil {
+					st.Entries[i].Preview = verified.Preview
+				}
 				break
 			}
 		}
@@ -574,6 +580,12 @@ func (st *Page) applyDocOpsSeqRPC(s *shell.Shell, noteID string, ops []protocol.
 		return err
 	}
 	st.docSave.FinishSave(seq, trackedInFlight, "")
+	for i := range st.Entries {
+		if st.Entries[i].ID == noteID {
+			st.Entries[i].Updated = time.Now().UnixMilli()
+			break
+		}
+	}
 	if seq == 0 || st.docSave.LocalRev == seq {
 		st.lastPersistedBlocks = cloneDocBlocksSlice(st.DocBlocks)
 	}

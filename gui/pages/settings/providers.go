@@ -276,9 +276,18 @@ func (pg *Page) undoProviders(s *shell.Shell) {
 }
 
 func (pg *Page) saveProviders(s *shell.Shell, onSaved func()) {
+	pg.saveProviderDraft(s, "", onSaved)
+}
+
+func (pg *Page) saveProviderDraft(s *shell.Shell, enableID string, onSaved func()) {
 	pg.extraMu.Lock()
 	ex := pg.extra
 	upd := pg.buildProviderUpdateLocked()
+	for i, c := range upd.Connections {
+		if c.Id == enableID {
+			upd.Connections[i].Enabled = true
+		}
+	}
 	ex.providerBusy = true
 	ex.providerErr = ""
 	ex.providerNotice = ""
@@ -337,6 +346,9 @@ func (pg *Page) verifyProviderConn(s *shell.Shell, id string) {
 		rev = 1
 	}
 	ex.providerVerifyingID = id
+	ex.providerFailedID = ""
+	ex.providerNotice = ""
+	ex.autosaveMsg = ""
 	ex.providerErr = ""
 	pg.extraMu.Unlock()
 	s.Bump()
@@ -348,13 +360,29 @@ func (pg *Page) verifyProviderConn(s *shell.Shell, id string) {
 		var writes []func()
 		pg.extraMu.Lock()
 		ex.providerVerifyingID = ""
-		if err != nil {
-			ex.providerErr = err.Error()
-		} else if ps.Revision != 0 || len(ps.Connections) > 0 {
+		verified := false
+		if err == nil && (ps.Revision != 0 || len(ps.Connections) > 0) {
 			writes = pg.applyProviderStatusLocked(&ps, true)
+			verified = slices.ContainsFunc(ps.Connections, func(c protocol.ProviderConnection) bool { return c.Id == id && pmConnActive(c) })
+		}
+		picker := ""
+		if !verified {
+			ex.providerFailedID = id
+		} else {
+			ex.providerNotice = locales.SetupLocalValidation()
+			if ex.providerReturnID == id {
+				picker = ex.providerReturnPicker
+				ex.providerReturnPicker = ""
+				ex.providerReturnID = ""
+			}
 		}
 		pg.extraMu.Unlock()
 		flushWrites(writes)
+		if picker != "" && s.Route == shell.RouteSettings && s.SubRoute == "/providers" {
+			pg.fieldSig(picker).Set("")
+			pg.flagSig(picker).Set(true)
+			pg.requestSelectTab(s, "models")
+		}
 		s.Bump()
 	})
 }
@@ -378,6 +406,7 @@ func (pg *Page) addProviderConnection(s *shell.Shell, adapter protocol.ProviderC
 		Enabled: true,
 	}
 	ex.providerConns = append(ex.providerConns, c)
+	ex.providerFocusID = id
 	writes := pg.ensureConnDraftSignalsLocked(c)
 	ex.providerNotice = ""
 	pg.extraMu.Unlock()
@@ -437,6 +466,8 @@ func (pg *Page) renderProvidersPanel(s *shell.Shell, p design.Palette) {
 		ExpandedID:    ex.expandedProviderID,
 		RemovingKeys:  removing,
 		VerifyingID:   ex.providerVerifyingID,
+		FocusID:       ex.providerFocusID,
+		FailedID:      ex.providerFailedID,
 		Dirty:         dirty,
 		Busy:          ex.providerBusy,
 		Error:         ex.providerErr,
@@ -461,11 +492,8 @@ func (pg *Page) renderProvidersPanel(s *shell.Shell, p design.Palette) {
 			pg.saveProviders(s, func() { pg.flashAutosave(s, "") })
 		},
 		OnVerify: func(id string) {
-			if pg.isTabDirty("providers") {
-				pg.saveProviders(s, func() {
-					pg.verifyProviderConn(s, id)
-					pg.flashAutosave(s, "")
-				})
+			if pg.isTabDirty("providers") || !pg.flagSig("prov:en:"+id).Peek() {
+				pg.saveProviderDraft(s, id, func() { pg.verifyProviderConn(s, id) })
 				return
 			}
 			pg.verifyProviderConn(s, id)
@@ -474,6 +502,7 @@ func (pg *Page) renderProvidersPanel(s *shell.Shell, p design.Palette) {
 		OnUndo: func() { pg.undoProviders(s) },
 		OnFix:  func(tab string, _ protocol.Missing) { pg.requestSelectTab(s, tab) },
 	}
+	ex.providerFocusID = ""
 	pg.extraMu.Unlock()
 
 	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(14)).Children(func() {
@@ -530,10 +559,13 @@ func (pg *Page) HasConfiguredAIProvider(s *shell.Shell) bool {
 	}
 	ux := pg.ux
 	pg.uxMu.Lock()
-	loaded, chatReady, hasSrc := ux.providerLoaded, ux.providerChatReady, len(ux.providerSources) > 0
+	loaded, chatReady := ux.providerLoaded, ux.providerChatReady
 	pg.uxMu.Unlock()
-	if loaded && (chatReady || hasSrc) {
-		return true
+	if loaded {
+		return chatReady
+	}
+	if s != nil && s.Bridge != nil {
+		return false
 	}
 	pg.mu.RLock()
 	defer pg.mu.RUnlock()
@@ -548,11 +580,35 @@ func (pg *Page) HasConfiguredAIProvider(s *shell.Shell) bool {
 	return false
 }
 
+func (pg *Page) openProviderKey(s *shell.Shell, id, picker string) {
+	pg.extraMu.Lock()
+	ex := pg.extra
+	ex.providerChoosing = false
+	ex.providerFocusID = id
+	ex.providerReturnPicker = picker
+	ex.providerReturnID = id
+	pg.extraMu.Unlock()
+	ex.expandedProviderID.Set(id)
+	pg.mu.Lock()
+	pg.Tab = "providers"
+	pg.mu.Unlock()
+	s.Navigate("/settings/providers")
+	s.Bump()
+}
+
 // RenderNoProviderOnboardingBanner renders a 1-step setup card when no AI provider is configured (#082).
 func (pg *Page) RenderNoProviderOnboardingBanner(s *shell.Shell, p design.Palette) {
-	if pg == nil || s == nil || pg.HasConfiguredAIProvider(s) {
+	if pg == nil || s == nil {
 		return
 	}
+	pg.ensureProviderStatusLoaded(s)
+	if pg.HasConfiguredAIProvider(s) {
+		return
+	}
+	pg.extraMu.Lock()
+	choices := slices.Clone(pg.extra.providerConns)
+	choosing := pg.extra.providerChoosing
+	pg.extraMu.Unlock()
 	zh := isZhLocale(s)
 	myui.Column().Label("no-provider-onboarding-banner").
 		Style(style.Width(style.Percent(100)), style.Padding(14, 16, 14, 16), style.Gap(10),
@@ -560,17 +616,35 @@ func (pg *Page) RenderNoProviderOnboardingBanner(s *shell.Shell, p design.Palett
 		Children(func() {
 			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 				design.Icon("key", 14, p.WarnInk)
-				design.Text(design.PickLocale(zh, "尚未配置 AI 模型供应商", "No AI Provider Configured Yet"), design.RoleHeading, p)
+				design.Text(design.PickLocale(zh, "尚无可用于对话的模型服务", "No chat provider is ready"), design.RoleHeading, p)
 			})
-			design.Text(design.PickLocale(zh, "一步完成配置：填入 API Key，或启用本机已安装的 CLI 运行时（Claude Code / Codex 等）即可开始对话。", "Add an API key or enable a local CLI runtime (Claude Code / Codex) to start chatting immediately."), design.RoleMuted, p)
+			design.Text(design.PickLocale(zh, "选择服务商，填写 API Key 并检查配置。也可以使用本机已安装的 Claude Code 或 Codex。", "Choose a provider and check its API key, or use a locally installed CLI such as Claude Code or Codex."), design.RoleMuted, p)
 			myui.Row().Style(style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
 				design.ActionButtonWithIcon("key", design.PickLocale(zh, "配置 API Key", "Configure API Key"), design.ButtonPrimary, p).Label("onboarding-go-providers").OnClick(func() {
-					pg.mu.Lock()
-					pg.Tab = "providers"
-					pg.mu.Unlock()
-					s.Navigate("/settings/providers")
+					if len(choices) == 0 {
+						pg.extra.providerAddOpen.Set(true)
+						s.Navigate("/settings/providers")
+						s.Bump()
+						return
+					}
+					if len(choices) == 1 {
+						pg.openProviderKey(s, choices[0].Id, "")
+						return
+					}
+					pg.extraMu.Lock()
+					pg.extra.providerChoosing = !choosing
+					pg.extraMu.Unlock()
+					s.Bump()
 				})
-				design.ActionButtonWithIcon("terminal", design.PickLocale(zh, "启用本地 CLI", "Enable Local CLI"), design.ButtonSecondary, p).Label("onboarding-go-runtimes").OnClick(func() { s.Navigate("/runtimes") })
+				design.ActionButtonWithIcon("terminal", locales.SetupChooseRuntime(), design.ButtonSecondary, p).Label("onboarding-go-runtimes").OnClick(func() { s.Navigate("/runtimes") })
 			})
+			if choosing {
+				myui.Row().Style(style.Width(style.Percent(100)), style.Gap(6), style.Align(style.Center), style.Wrap(true)).Children(func() {
+					design.Text(locales.SetupChooseProvider(), design.RoleBody, p)
+					for _, c := range choices {
+						design.ActionButton(pmConnTitle(c), design.ButtonSecondary, p).Label("onboarding-provider-" + c.Id).OnClick(func() { pg.openProviderKey(s, c.Id, "") })
+					}
+				})
+			}
 		})
 }

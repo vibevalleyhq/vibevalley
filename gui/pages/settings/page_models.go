@@ -8,6 +8,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 func (pg *Page) applyProviderStatusLocked(ps *protocol.ProviderStatus, force bool) []func() {
@@ -59,7 +60,8 @@ func (pg *Page) applyProviderStatusLocked(ps *protocol.ProviderStatus, force boo
 	}
 
 	pg.uxMu.Lock()
-	pg.ux.providerChatReady = ps.Chat.Ready
+	pg.ux.providerChatReady = len(pmModelsFor(ps.Connections, protocol.ProviderSceneOrchestrator)) > 0
+	clear(pg.ux.providerSources)
 	for _, conn := range ps.Connections {
 		if conn.Key.Source == nil {
 			continue
@@ -321,6 +323,40 @@ func (pg *Page) ensureScenePolicyIndexLocked(scene protocol.ProviderScene) int {
 	return len(ex.providerPolicies) - 1
 }
 
+// switchModel changes just this scene. Undo submits the previous binding (or clears
+// the first assignment), preserving unrelated policies from the latest status.
+func (pg *Page) switchModel(s *shell.Shell, scene protocol.ProviderScene, b protocol.ProviderBinding, undo bool) {
+	pg.extraMu.Lock()
+	ex := pg.extra
+	previous := ex.providerBindings[scene]
+	if ex.modelsBusy || previous == b {
+		pg.extraMu.Unlock()
+		return
+	}
+	if b.Connection == "" {
+		delete(ex.providerBindings, scene)
+	} else {
+		ex.providerBindings[scene] = b
+	}
+	ex.modelsUndoScene = ""
+	pg.extraMu.Unlock()
+	ex.modelsDirtySig.Set(true)
+	pg.saveModels(s, func() {
+		pg.extraMu.Lock()
+		if !undo && ex.providerBindings[scene] == b {
+			ex.modelsUndoScene = scene
+			ex.modelsUndoBinding = previous
+			ex.modelsNotice = ""
+		}
+		pg.extraMu.Unlock()
+		if undo {
+			pg.flashAutosave(s, locales.NotesSaved())
+		} else {
+			s.Bump()
+		}
+	})
+}
+
 func (pg *Page) renderModelsPanel(s *shell.Shell, p design.Palette) {
 	pg.ensureProviderStatusLoaded(s)
 	pg.ensureSettingsStatusLoaded(s)
@@ -366,23 +402,18 @@ func (pg *Page) renderModelsPanel(s *shell.Shell, p design.Palette) {
 		Busy:               ex.modelsBusy,
 		Error:              ex.modelsErr,
 		Notice:             ex.modelsNotice,
-		OnBind: func(scene protocol.ProviderScene, b protocol.ProviderBinding) {
+		OnVerifyProvider:   func(id, picker string) { pg.openProviderKey(s, id, picker) },
+		UndoScene:          ex.modelsUndoScene,
+		OnUndoSwitch: func() {
 			pg.extraMu.Lock()
-			if ex.providerBindings == nil {
-				ex.providerBindings = make(map[protocol.ProviderScene]protocol.ProviderBinding)
+			sc, prev := ex.modelsUndoScene, ex.modelsUndoBinding
+			pg.extraMu.Unlock()
+			if sc != "" {
+				pg.switchModel(s, sc, prev, true)
 			}
-			ex.providerBindings[scene] = b
-			ex.modelsNotice = ""
-			pg.extraMu.Unlock()
-			pg.saveModels(s, func() { pg.flashAutosave(s, "") })
 		},
-		OnClearBinding: func(scene protocol.ProviderScene) {
-			pg.extraMu.Lock()
-			delete(ex.providerBindings, scene)
-			ex.modelsNotice = ""
-			pg.extraMu.Unlock()
-			pg.saveModels(s, func() { pg.flashAutosave(s, "") })
-		},
+		OnBind:         func(scene protocol.ProviderScene, b protocol.ProviderBinding) { pg.switchModel(s, scene, b, false) },
+		OnClearBinding: func(scene protocol.ProviderScene) { pg.switchModel(s, scene, protocol.ProviderBinding{}, false) },
 		OnFallbackAdd: func(scene protocol.ProviderScene, b protocol.ProviderBinding) {
 			pg.extraMu.Lock()
 			idx := pg.ensureScenePolicyIndexLocked(scene)

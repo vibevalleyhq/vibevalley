@@ -19,6 +19,7 @@ func renderNotesDocWithOutline(
 	p design.Palette,
 	s *shell.Shell,
 	st *Page,
+	panels myui.Reader[notesPanelLayout],
 ) {
 	resolveOutline := func(activeEntry noteEntry, loadedCustomDoc, serverSynced bool, docBlocks []protocol.DocBlock) []noteOutlineItem {
 		if loadedCustomDoc || serverSynced {
@@ -135,22 +136,24 @@ func renderNotesDocWithOutline(
 		Label("notes-editor-pane").
 		Style(style.Grow(1), style.MinWidth(0), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
-			myui.Box().
+			myui.Column().
 				Style(style.Grow(1), style.MinWidth(0), style.Height(style.Percent(100)), style.Position(style.Relative)).
 				Children(func() {
-					scrollCol := myui.Column().
-						Style(
-							style.Width(style.Percent(100)),
-							style.Height(style.Percent(100)),
-							style.Overflow(style.Scroll),
-							style.Align(style.Center),
-							style.Padding(40, 44, 110, 44),
-						)
+					scrollCol := myui.Column().Label("notes-reading-viewport")
+					size := scrollCol.Size()
+					inset := func() float32 {
+						return max(16, min(44, (size.Get().Width-400)/2))
+					}
+					scrollCol.Style(
+						style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100)),
+						style.Overflow(style.Scroll), style.Align(style.Center),
+						style.PaddingTop(40), style.PaddingBottom(24), style.PaddingX(inset),
+					)
 					if st.docScroll != nil {
 						scrollCol = scrollCol.TrackScroll(st.docScroll)
 					}
 					scrollCol.Children(func() {
-						myui.Column().
+						myui.Column().Label("notes-doc-body").
 							Style(style.Width(style.Percent(100)), style.MaxWidth(680), style.Gap(15)).
 							Children(func() {
 								// Cover banner subscribes ONLY to coverRev (never rebuilt on block edits or checkbox clicks).
@@ -188,6 +191,10 @@ func renderNotesDocWithOutline(
 										myui.Dynamic(func() {
 											if st.docRev != nil {
 												_ = st.docRev.Get()
+											}
+											// The demo renders its three editable blocks together, outside the keyed tree.
+											for _, id := range st.BlockKeys {
+												_ = st.blockRevSignal(id).Get()
 											}
 											snap := st.snapshotNotesDoc()
 											st.mu.Lock()
@@ -241,10 +248,11 @@ func renderNotesDocWithOutline(
 							_ = st.overlayRev.Get()
 						}
 						snap := st.snapshotNotesDoc()
+						drawerReplacesRail := panels.Get().drawerReplacesRail
 						st.mu.Lock()
 						editingBlockID := st.EditingBlockID
 						docBlocks := append([]protocol.DocBlock(nil), st.DocBlocks...)
-						railShowsSugs := !st.uxLocked().OutlineHidden && st.uxLocked().RailTab == bizblock.CommentRailTabSuggestions
+						railShowsSugs := !drawerReplacesRail && !st.uxLocked().OutlineHidden && st.uxLocked().RailTab == bizblock.CommentRailTabSuggestions
 						st.mu.Unlock()
 
 						beginEditBlock := makeBeginEdit(snap.activeEntry)
@@ -257,11 +265,11 @@ func renderNotesDocWithOutline(
 						if len(snap.pendingSugs) > 0 && !railShowsSugs {
 							myui.Column().
 								Style(
-									style.Position(style.Absolute),
-									style.Left(0),
-									style.Right(0),
-									style.Bottom(24),
-									style.PaddingX(44),
+									style.Width(style.Percent(100)),
+									style.NoShrink(true),
+									style.PaddingTop(8),
+									style.PaddingBottom(12),
+									style.PaddingX(inset),
 									style.Align(style.Center),
 								).
 								Children(func() {
@@ -275,6 +283,9 @@ func renderNotesDocWithOutline(
 
 			// Column 3: Non-overlapping right collaborative Comment / Suggestion / Outline rail.
 			myui.Dynamic(func() {
+				if panels.Get().drawerReplacesRail {
+					return
+				}
 				if st.outlineRev != nil {
 					_ = st.outlineRev.Get()
 				}

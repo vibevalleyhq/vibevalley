@@ -547,7 +547,7 @@ func repoHealthDetailText(s *shell.Shell, rh protocol.RepoHealth, nowMs int64) s
 		return strings.Join(parts, "、")
 	}
 	if rh.LastCommitAt != nil && *rh.LastCommitAt > 0 {
-		return locales.DashboardLastCommit() + relativeAgoText(s, *rh.LastCommitAt, nowMs)
+		return locales.DashboardLastCommit() + design.RelativeAgo(*rh.LastCommitAt, nowMs)
 	}
 	return fmt.Sprintf(locales.DashboardDActiveDIn(), rh.InProgressIssues, rh.InReviewIssues)
 }
@@ -571,23 +571,6 @@ func repoHealthReasonLabel(s *shell.Shell, r protocol.RepoHealthReason) string {
 	default:
 		return locales.DashboardOnTrack()
 	}
-}
-
-func relativeAgoText(s *shell.Shell, tsMs, nowMs int64) string {
-	diff := nowMs - tsMs
-	if diff < 60_000 {
-		return locales.DashboardJustNow()
-	}
-	mins := diff / 60_000
-	if mins < 60 {
-		return locales.DashboardDmAgo(int(mins))
-	}
-	hours := mins / 60
-	if hours < 24 {
-		return locales.DashboardDhAgo(int(hours))
-	}
-	days := hours / 24
-	return locales.DashboardDdAgo(int(days))
 }
 
 func formatDurationCompact(ms int64, s *shell.Shell) string {

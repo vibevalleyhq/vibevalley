@@ -241,3 +241,49 @@ func TestChangesPanePreservesListScrollOnFileClickAndFlushDiffGeometry(t *testin
 		t.Fatalf("expected changes file list scroll Y=%v to stay stable on click, got %v", scrolledY, afterY)
 	}
 }
+
+func TestCommitRequiresStagedFileAndNonBlankMessage(t *testing.T) {
+	staged := myui.NewSignal(false)
+	message := myui.NewSignal("ready")
+	var calls int
+	tt := myui.NewTester(func() {
+		myui.Dynamic(func() {
+			bizgit.ChangesPane(design.LightPalette, bizgit.ChangesPaneProps{
+				CommitMsg: message,
+				Changes:   []bizgit.ChangeItem{{Path: "file.txt", Status: "M", Staged: staged.Get()}},
+				OnCommit: func(msg string, n int) {
+					if msg != "ready" || n != 1 {
+						t.Errorf("invalid commit %q/%d", msg, n)
+					}
+					calls++
+				},
+			})
+		})
+	}, 800, 560)
+	defer tt.Close()
+	check := func(want int) {
+		t.Helper()
+		tt.Frame()
+		if _, ok := tt.Find("projects-git-commit"); !ok {
+			t.Fatal("missing commit button")
+		}
+		err := tt.Click("projects-git-commit")
+		if calls != want {
+			t.Fatalf("got %d commits, want %d: %v", calls, want, err)
+		}
+	}
+	check(0)
+	staged.Set(true)
+	message.Set("   ")
+	check(0)
+	message.Set("  ready  ")
+	check(1)
+	message.Set("")
+	check(1)
+	staged.Set(false)
+	message.Set("ready")
+	check(1)
+	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
+		t.Fatalf("read %v, effects %v", tt.Untracked(), tt.StaticEffects())
+	}
+}

@@ -330,7 +330,6 @@ func TagEditor(p design.Palette, props TagEditorProps) {
 type DatePropertyEditorProps struct {
 	Label        string
 	Value        *int64
-	NowMs        int64
 	TestIDPrefix string
 	OnChange     func(next *int64)
 }
@@ -356,16 +355,9 @@ func DatePropertyEditor(p design.Palette, props DatePropertyEditorProps) {
 	if prefix == "" {
 		prefix = "date-editor"
 	}
-	nowMs := props.NowMs
-	if nowMs <= 0 {
-		nowMs = time.Now().UTC().UnixMilli()
-	}
-	todayUTC := time.UnixMilli(nowMs).UTC()
-	todayMidnight := time.Date(todayUTC.Year(), todayUTC.Month(), todayUTC.Day(), 0, 0, 0, 0, time.UTC)
-
 	open := myui.NewSignal(false)
 	initial := ""
-	calInit := todayMidnight
+	calInit := myui.Current().Now()
 	if props.Value != nil {
 		initial = FormatISODate(*props.Value)
 		calInit = time.UnixMilli(*props.Value).UTC()
@@ -404,7 +396,12 @@ func DatePropertyEditor(p design.Palette, props DatePropertyEditorProps) {
 			trigger := myui.ButtonBase().
 				Label(prefix).
 				Style(quietTriggerStyle(p)...).
-				OnClick(func() { open.Set(!open.Peek()) }).
+				OnClick(func() {
+					if !open.Peek() && props.Value == nil {
+						calSig.Set(myui.Current().Now())
+					}
+					open.Set(!open.Peek())
+				}).
 				Children(func() {
 					if props.Value != nil {
 						display := time.UnixMilli(*props.Value).UTC().Format(locales.BoardDateFormat())
@@ -433,7 +430,9 @@ func DatePropertyEditor(p design.Palette, props DatePropertyEditorProps) {
 								Label(prefix+"-"+item.key).
 								Style(style.Height(24), style.PaddingX(8)).
 								OnClick(func() {
-									applyMs(todayMidnight.AddDate(0, 0, item.days).UnixMilli())
+									// The popover may stay open past local midnight.
+									today := CalendarDayMs(myui.Current().Now())
+									applyMs(today + int64(item.days)*dayMillis)
 								})
 						}
 						if props.Value != nil {
@@ -452,8 +451,7 @@ func DatePropertyEditor(p design.Palette, props DatePropertyEditorProps) {
 
 					myui.Calendar(calSig).
 						OnChoose(func(day time.Time) {
-							utcDay := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, time.UTC)
-							applyMs(utcDay.UnixMilli())
+							applyMs(CalendarDayMs(day))
 						}).
 						Label(prefix + "-calendar")
 

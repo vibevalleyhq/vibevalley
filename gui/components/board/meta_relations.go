@@ -341,14 +341,18 @@ type AttachmentStripProps struct {
 // AttachmentStrip renders compact vertical attachment rows with file-kind icons, human byte size,
 // image lightbox preview callback, remove button, and pending upload indicators.
 func AttachmentStrip(p design.Palette, props AttachmentStripProps) {
+	prefix := ""
+	if props.OnAttach == nil {
+		prefix = "body-"
+	}
 	myui.Column().
-		Label("issue-attachment-strip").
+		Label(prefix+"issue-attachment-strip").
 		Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Gap(4)).
 		Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-				design.Text(locales.BoardAttachFiles(), design.RoleCaption, p, style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
+				design.Text(locales.WebBaseRichAttachmentLabel(), design.RoleCaption, p, style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
 				if props.OnAttach != nil {
-					design.ActionButtonWithIcon("attach", locales.BoardAttach(), design.ButtonGhost, p).
+					design.ActionButtonWithIcon("attach", locales.BoardAddIssueFiles(), design.ButtonGhost, p).
 						Label("attachment-add").
 						Style(style.Height(24), style.PaddingX(6)).
 						OnClick(props.OnAttach)
@@ -364,7 +368,7 @@ func AttachmentStrip(p design.Palette, props AttachmentStripProps) {
 					att := f
 					isImage := strings.HasPrefix(strings.ToLower(att.Type), "image/")
 					myui.Row().
-						Label("attachment-tile-"+att.Id).
+						Label(prefix+"attachment-tile-"+att.Id).
 						Style(
 							style.Width(style.Percent(100)),
 							style.MinWidth(0),
@@ -379,7 +383,7 @@ func AttachmentStrip(p design.Palette, props AttachmentStripProps) {
 						).
 						Children(func() {
 							myui.ButtonBase().
-								Label("attachment-open-"+att.Id).
+								Label(prefix+"attachment-open-"+att.Id).
 								Style(
 									style.Direction(style.Horizontal),
 									style.Grow(1),

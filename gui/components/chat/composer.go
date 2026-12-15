@@ -2,7 +2,9 @@ package chat
 
 import (
 	"fmt"
+	"math"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -52,6 +54,7 @@ type ComposerSnapshot struct {
 	BranchRemoved         int
 	SentCount             int
 	ShortcutHintOpen      bool
+	Compacted             bool
 	Zh                    bool
 }
 
@@ -67,7 +70,7 @@ type PromptInputProps struct {
 	QuoteText            string
 	QuoteSource          string
 	OnClearQuote         func()
-	OnBindInput          func(el myui.Element)
+	OnBindInput          func(el *myui.TextAreaElement)
 	OnFocusInput         func()
 	IsInputFocused       func() bool
 	OnFocusChange        func(focused bool)
@@ -122,6 +125,7 @@ func Composer(p design.Palette, props ComposerProps) {
 // PromptInput renders the unified rounded-xl floating prompt composer card + footer row.
 // TextAreaBase stays mounted outside Dynamic blocks so typing, caret, undo, and IME survive updates.
 func PromptInput(p design.Palette, props PromptInputProps) {
+	var input *myui.TextAreaElement
 	readSnap := props.ReadSnapshot
 	peekSnap := props.PeekSnapshot
 	if peekSnap == nil {
@@ -219,6 +223,9 @@ func PromptInput(p design.Palette, props PromptInputProps) {
 				myui.Dynamic(func() {
 					snap := readSnap()
 					draft := props.DraftSig.Get()
+					if snap.Compacted && draft == "" {
+						design.Text(locales.ChatCompactDone(), design.RoleCaption, p, style.TextColor(p.Leaf)).Label("chat-compact-result")
+					}
 					if snap.AutocompleteDismissed != "" && snap.AutocompleteDismissed == draft {
 						return
 					}
@@ -230,14 +237,14 @@ func PromptInput(p design.Palette, props PromptInputProps) {
 						})
 					} else if mq, ok := MentionQuery(draft); ok {
 						MentionMenu(p, FilterMentionFiles(snap.MentionFiles, mq, 8), snap.MentionGitStatus, snap.AutocompleteIdx, func(item MentionFileItem) {
-							props.DraftSig.Set(ApplyMention(props.DraftSig.Get(), item.Path))
+							SetComposerText(input, ApplyMention(props.DraftSig.Peek(), item.Path))
 							if props.OnResetAutocomplete != nil {
 								props.OnResetAutocomplete()
 							}
 						})
 					} else if hq, ok := HashQuery(draft); ok {
 						HashRefMenu(p, FilterHashRefs(snap.HashRefs, hq, 8), snap.AutocompleteIdx, func(item HashRefItem) {
-							props.DraftSig.Set(ApplyHashReference(props.DraftSig.Get(), item.Token))
+							SetComposerText(input, ApplyHashReference(props.DraftSig.Peek(), item.Token))
 							if props.OnResetAutocomplete != nil {
 								props.OnResetAutocomplete()
 							}
@@ -409,8 +416,9 @@ func PromptInput(p design.Palette, props PromptInputProps) {
 
 						// Persistent multi-line TextAreaBase
 						inp := myui.TextAreaBase(props.DraftSig)
+						input = inp
 						if props.OnBindInput != nil {
-							props.OnBindInput(inp.Element)
+							props.OnBindInput(inp)
 						}
 						inp.Lines(1, 6)
 						if props.OnPaste != nil {
@@ -526,14 +534,14 @@ func handleComposerTextKey(inp *myui.TextAreaElement, ev myui.TextKey, props Com
 		} else if mq, ok := MentionQuery(draft); ok {
 			filtered := FilterMentionFiles(snap.MentionFiles, mq, 8)
 			if stepMenu(len(filtered), func(idx int) {
-				props.DraftSig.Set(ApplyMention(draft, filtered[idx].Path))
+				SetComposerText(inp, ApplyMention(draft, filtered[idx].Path))
 			}) {
 				return true
 			}
 		} else if hq, ok := HashQuery(draft); ok {
 			items := FilterHashRefs(snap.HashRefs, hq, 8)
 			if stepMenu(len(items), func(idx int) {
-				props.DraftSig.Set(ApplyHashReference(draft, items[idx].Token))
+				SetComposerText(inp, ApplyHashReference(draft, items[idx].Token))
 			}) {
 				return true
 			}
@@ -561,6 +569,7 @@ func handleComposerTextKey(inp *myui.TextAreaElement, ev myui.TextKey, props Com
 }
 
 func renderComposerToolbar(p design.Palette, props ComposerProps, readSnap func() ComposerSnapshot, readTier func() uint8) {
+	var initialPermission string
 	tier := func() uint8 {
 		if readTier == nil {
 			return 0
@@ -597,6 +606,9 @@ func renderComposerToolbar(p design.Palette, props ComposerProps, readSnap func(
 						Style(style.Direction(style.Horizontal), style.Height(28), style.PaddingX(8), style.Gap(6), style.Align(style.Center), style.Radius(6), style.Background(modelBg), style.Cursor(style.CursorPointer), style.Shrink(1), style.MinWidth(0), style.Overflow(style.Clip), style.Hover(style.Background(p.Hover))).
 						OnClick(func() {
 							if props.OnToggleModelMenu != nil {
+								if !snap.ModelMenuOpen {
+									initialPermission = snap.PermissionMode
+								}
 								props.OnToggleModelMenu()
 							}
 						}).
@@ -618,20 +630,22 @@ func renderComposerToolbar(p design.Palette, props ComposerProps, readSnap func(
 							myui.Dynamic(func() {
 								cur := readSnap()
 								ModelPopover(p, ModelPopoverProps{
-									Agents:          cur.Agents,
-									Models:          cur.Models,
-									EffortLevels:    cur.EffortLevels,
-									ActiveAgentID:   cur.ActiveAgentID,
-									ActiveRuntime:   cur.ActiveRuntime,
-									ActiveModel:     cur.ActiveModel,
-									ActiveEffort:    cur.ActiveEffort,
-									SearchSig:       props.ModelSearchSig,
-									ListScroll:      modelListScroll,
-									Zh:              cur.Zh,
-									OnRefreshAgents: props.OnRefreshAgents,
-									OnSelectAgent:   props.OnSelectAgent,
-									OnSelectModel:   props.OnSelectModel,
-									OnSelectEffort:  props.OnSelectEffort,
+									PermissionMode:    cur.PermissionMode,
+									PermissionChanged: initialPermission != "" && cur.PermissionMode != initialPermission,
+									Agents:            cur.Agents,
+									Models:            cur.Models,
+									EffortLevels:      cur.EffortLevels,
+									ActiveAgentID:     cur.ActiveAgentID,
+									ActiveRuntime:     cur.ActiveRuntime,
+									ActiveModel:       cur.ActiveModel,
+									ActiveEffort:      cur.ActiveEffort,
+									SearchSig:         props.ModelSearchSig,
+									ListScroll:        modelListScroll,
+									Zh:                cur.Zh,
+									OnRefreshAgents:   props.OnRefreshAgents,
+									OnSelectAgent:     props.OnSelectAgent,
+									OnSelectModel:     props.OnSelectModel,
+									OnSelectEffort:    props.OnSelectEffort,
 								})
 							})
 						}, p)
@@ -769,4 +783,16 @@ func renderComposerToolbar(p design.Palette, props ComposerProps, readSnap func(
 				})
 			})
 		})
+}
+
+// SetComposerText keeps the editor buffer, undo history and caret in sync when
+// a menu or an earlier message hands control back to the composer.
+func SetComposerText(input *myui.TextAreaElement, text string) {
+	if input == nil || !input.Valid() {
+		return
+	}
+	input.ReplaceText(0, math.MaxInt, text)
+	pos := utf8.RuneCountInString(text)
+	input.Focus()
+	input.SetTextSelection(pos, pos)
 }

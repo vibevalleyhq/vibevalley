@@ -5,6 +5,7 @@ package board
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -155,7 +156,22 @@ func (sc *Screen) Render(s *shell.Shell) {
 								})
 						}).TrackScroll(s.ScrollState("mobile:board:lane:" + string(laneStatus)))
 					}, func() {
-						shell.EmptyState("issues", locales.BoardLaneEmpty(blocks.IssueStatusLabel(laneStatus)), p)
+						myui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Width(style.Fill)).Children(func() {
+							shell.EmptyState("issues", locales.BoardLaneEmpty(blocks.IssueStatusLabel(laneStatus)), p).Style(style.Grow(0), style.Padding(12))
+							if laneStatus == protocol.IssueStatusTodo {
+								myui.Dynamic(func() {
+									_ = s.Store.BoardSeq.Get()
+									if b := s.Store.Bridge.Board(); b != nil {
+										if n := countByStatus(b.Issues, protocol.IssueStatusInReview); n > 0 {
+											shell.ActionButton(locales.MobileViewReview(fmt.Sprint(n)), design.ButtonSecondary, p).OnClick(func() {
+												sc.lanePage.Set(slices.Index(boardLanes, protocol.IssueStatusInReview))
+												device.HapticSelection()
+											})
+										}
+									}
+								})
+							}
+						})
 					})
 				}).Style(style.Grow(1), style.Width(style.Fill))
 
@@ -197,7 +213,7 @@ func (sc *Screen) renderIssueCard(s *shell.Shell, iss protocol.Issue, p design.P
 }
 
 func (sc *Screen) renderIssueDetail(s *shell.Shell, p design.Palette) {
-	shell.ActionButton(locales.MobileBack(), design.ButtonGhost, p).Key("mobile-issue-back").OnClick(s.CloseIssue)
+	shell.ActionButton(s.IssueBackLabel(), design.ButtonGhost, p).Key("mobile-issue-back").Style(style.AlignSelf(style.Start)).OnClick(s.CloseIssue)
 	design.ScrollContainer(p, func() {
 		myui.Dynamic(func() {
 			_ = s.Store.BoardSeq.Get()

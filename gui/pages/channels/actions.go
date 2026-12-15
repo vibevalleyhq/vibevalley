@@ -317,7 +317,14 @@ func (pg *Page) SetChannelNotify(s *shell.Shell, channelID string, notify protoc
 		return nil
 	}
 	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelNotifySet.Op(), protocol.NotifyRequest{Id: channelID, Notify: notify})
-	pg.setChannelNotice(s, err, locales.ChannelsNoticeNotifyLevel()+string(notify))
+	level := locales.ChannelsAll()
+	switch notify {
+	case protocol.NotifyMentions:
+		level = locales.ChannelsMentions()
+	case protocol.NotifyNone:
+		level = locales.CommonMute()
+	}
+	pg.setChannelNotice(s, err, locales.ChannelsNoticeNotifyLevel()+level)
 	return err
 }
 
@@ -602,6 +609,7 @@ func (pg *Page) OpenQuickSwitcher(s *shell.Shell, open bool) {
 func (pg *Page) OpenChannelPanel(s *shell.Shell, kind ChannelPanelKind, threadRoot *protocol.ChatMessage) {
 	ex := pg.getExtra()
 	pg.extraMu.Lock()
+	ex.statusNotice, ex.statusNoticeIsErr = "", false
 	if ex.rightPanel == kind && threadRoot == nil {
 		ex.rightPanel = ChannelPanelNone
 	} else {

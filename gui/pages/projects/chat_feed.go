@@ -209,10 +209,22 @@ func (pg *Page) cachedChatFeedEntries(opts ChatFeedOptions) []ChatFeedEntry {
 	return entries
 }
 
+func usableProjectRuntime(runtimes []protocol.RuntimeInfo, active string, hasProvider bool) bool {
+	for _, rt := range runtimes {
+		if !sameRuntimeID(rt.Id, active) || !rt.Settings.Enabled || rt.Installation.Status != protocol.InstallationStatusAvailable || rt.Stop != "" {
+			continue
+		}
+		available := rt.Installation.Available
+		return hasProvider || (available != nil && available.Via == protocol.ViaExecutable)
+	}
+	return false
+}
+
 func renderChatFeedEmptyState(p design.Palette, s *shell.Shell, pg *Page, repo *RepoEntry, activeRuntime string) {
 	zh := s != nil && s.Locale == protocol.LocaleZh
 	pg.mu.Lock()
 	issues := append([]protocol.Issue(nil), pg.RepoIssues...)
+	runtimes := pg.Runtimes
 	pg.mu.Unlock()
 	if len(issues) == 0 && s != nil && s.Bridge != nil {
 		issues = append(issues, s.Bridge.Board().Issues...)
@@ -222,18 +234,22 @@ func renderChatFeedEmptyState(p design.Palette, s *shell.Shell, pg *Page, repo *
 		repoName = repo.Name
 		branch = repo.Branch
 	}
+	hasProvider := pg.HasConfiguredProvider != nil && pg.HasConfiguredProvider(s)
+	ready := usableProjectRuntime(runtimes, activeRuntime, hasProvider)
 	starters := BuildContextStarterPrompts(repo, issues, zh)
 	chat.WelcomePrompts(p, chat.WelcomePromptsProps{
 		RepoName:     repoName,
 		Branch:       branch,
-		RuntimeLabel: activeRuntime,
+		RuntimeLabel: RuntimeDisplayName(runtimes, activeRuntime),
+		RuntimeReady: ready,
+		NoRepository: hasNoRepository(repo),
 		StarterCards: starters[:min(2, len(starters))],
 		OnPickCard: func(prompt string) {
 			pg.appendDraft(prompt)
 			pg.bumpDomains(s, DomainComposer)
 		},
 		RenderExtra: func() {
-			if pg != nil && pg.RenderNoProviderBanner != nil {
+			if !ready && !hasProvider && pg.RenderNoProviderBanner != nil {
 				pg.RenderNoProviderBanner(s, p)
 			}
 		},
@@ -394,9 +410,10 @@ func renderChatUserBubble(p design.Palette, s *shell.Shell, pg *Page, opts ChatF
 		OnEdit: func() {
 			pg.mu.Lock()
 			pg.EditingSeq = ev.Seq
+			input := pg.ux.ComposerInputRef
 			pg.EditingPreview = design.TruncateRunes(strings.ReplaceAll(strings.TrimSpace(ev.Text), "\n", " "), 56)
 			pg.mu.Unlock()
-			pg.ChatDraft.Set(ev.Text)
+			chat.SetComposerText(input, ev.Text)
 			pg.bumpDomains(s, DomainComposer)
 		},
 	})

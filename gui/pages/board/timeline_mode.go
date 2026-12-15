@@ -2,7 +2,6 @@ package board
 
 import (
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -21,8 +20,8 @@ func (pg *Page) renderBoardTimelineGantt(
 ) {
 	ex := pg.ensureExtra()
 	issues, byID := pg.effectiveBoardSnap(s, board)
-	nowMs := time.Now().UnixMilli()
-	todayMs := core.UtcDayStart(nowMs)
+	now := myui.Current().Now()
+	todayMs := bizboard.CalendarDayMs(now)
 
 	pg.extraMu.Lock()
 	ext := ensureBoardExtLocked(ex)
@@ -41,7 +40,7 @@ func (pg *Page) renderBoardTimelineGantt(
 	}
 	pg.extraMu.Unlock()
 
-	issues = applyDisplayFilters(issues, cfg, pulse, nowMs)
+	issues = applyDisplayFilters(issues, cfg, pulse, now.UnixMilli())
 	issues = applyBoardLookFiltersAndOrder(issues, look)
 	rows, unscheduled := buildTimelineRowsAndUnscheduled(board, issues, byID, todayMs)
 

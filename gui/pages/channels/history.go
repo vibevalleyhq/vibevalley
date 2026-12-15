@@ -99,17 +99,20 @@ func (pg *Page) ensureChannelMessagesLoaded(s *shell.Shell, activeID string, act
 		pg.extraMu.Unlock()
 
 		if len(fetched) > 0 {
-			bodySet := make(map[string]bool, len(fetched))
+			// Display text may change when names expand into wire mentions.
+			// Match the idempotency key, never another user's identical message.
+			delivered := make(map[string]bool)
 			for _, m := range fetched {
-				if trimmed := strings.TrimSpace(m.Text); trimmed != "" {
-					bodySet[trimmed] = true
+				if m.Channel == activeID && m.Actor.Kind == protocol.ActorKindUser && m.SendKey != nil && *m.SendKey != "" {
+					delivered[*m.SendKey] = true
 				}
 			}
+			pg.confirmDelivery(s, activeID, delivered)
 			pg.mu.Lock()
 			if locals := pg.LocalMessages[activeID]; len(locals) > 0 {
 				kept := locals[:0]
 				for _, lm := range locals {
-					if lm.Optimistic && bodySet[strings.TrimSpace(lm.Body)] {
+					if lm.Optimistic && delivered[lm.ID] {
 						changed = true
 						continue
 					}

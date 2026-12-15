@@ -2,8 +2,11 @@ package settings
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -16,85 +19,190 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func (pg *Page) RefreshRemoteStatus(s *shell.Shell) error {
+type remoteAccess struct {
+	status      protocol.RemoteStatus
+	pair        protocol.RemotePairCode
+	busy        bool
+	notice      string
+	failed      bool
+	retryToggle bool
+}
+
+// Serialize refresh, pairing and revoke so a late reply cannot overwrite a newer choice.
+func (pg *Page) beginRemote(s *shell.Shell) bool {
 	if s == nil || s.Bridge == nil {
-		return nil
+		return false
 	}
-	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointRemoteStatus.Op(), nil)
-	ex := pg.extra
-	pg.extraMu.Lock()
+	pg.mu.Lock()
+	defer pg.mu.Unlock()
+	if pg.remote.busy {
+		return false
+	}
+	pg.remote.busy = true
+	pg.remote.retryToggle = false
+	pg.remote.notice = ""
+	return true
+}
+
+func (pg *Page) finishRemote(s *shell.Shell, err error, update func(*remoteAccess), msg string) {
+	pg.mu.Lock()
+	r := &pg.remote
+	r.busy = false
+	r.failed = err != nil
 	if err != nil {
-		ex.remoteStatusText = "状态刷新失败: " + err.Error()
-	} else if len(raw.Payload) > 0 {
-		ex.remoteStatusText = "远程状态正常"
+		r.notice = tr(isZhLocale(s), "Request failed. Check the connection and retry.", "操作未确认，请检查连接后重试。")
+	} else {
+		update(r)
+		r.notice = msg
 	}
-	ex.statusNotice = ex.remoteStatusText
-	pg.extraMu.Unlock()
+	pg.mu.Unlock()
 	s.Bump()
-	return err
 }
 
-// EnableRemotePairing dispatches remote.enable and updates TailscaleEnabled.
-func (pg *Page) EnableRemotePairing(s *shell.Shell, allowLAN bool) error {
-	if s == nil || s.Bridge == nil {
-		return nil
+func (pg *Page) requestRemoteStatus(s *shell.Shell, op protocol.EndpointId, req any) {
+	if !pg.beginRemote(s) {
+		return
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointRemoteEnable.Op(), protocol.RemoteEnableRequest{
-		AllowLan: &allowLAN,
+	shell.CallRPCAsync(s, "remote-status", 10*time.Second, op, req, func(status *protocol.RemoteStatus, err error) {
+		if status == nil || (op == protocol.EndpointRemoteEnable && !status.Enabled) || (op == protocol.EndpointRemoteDisable && status.Enabled) {
+			err = errors.New("remote state unconfirmed")
+		}
+		if err != nil && (op == protocol.EndpointRemoteEnable || op == protocol.EndpointRemoteDisable) {
+			pg.mu.Lock()
+			pg.remote.retryToggle = true
+			pg.mu.Unlock()
+		}
+		pg.finishRemote(s, err, func(r *remoteAccess) {
+			r.status = *status
+			if !status.Enabled {
+				r.pair = protocol.RemotePairCode{}
+			}
+		}, "")
 	})
-	pg.mu.Lock()
-	pg.TailscaleEnabled = true
-	pg.PairingCode = "VV-7429-TS"
-	pg.mu.Unlock()
-	pg.setSettingsNotice(s, err, "已启用远程访问")
-	return err
 }
 
-// DisableRemotePairing dispatches remote.disable and resets TailscaleEnabled.
-func (pg *Page) DisableRemotePairing(s *shell.Shell) error {
-	if s == nil || s.Bridge == nil {
-		return nil
-	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointRemoteDisable.Op(), nil)
-	pg.mu.Lock()
-	pg.TailscaleEnabled = false
-	pg.PairingCode = "VV-7429-LAN"
-	pg.mu.Unlock()
-	pg.setSettingsNotice(s, err, "已关闭远程访问")
-	return err
+func (pg *Page) RefreshRemoteStatus(s *shell.Shell) {
+	pg.requestRemoteStatus(s, protocol.EndpointRemoteStatus, nil)
 }
 
-// CreateRemotePairCode dispatches remote.pair.create to mint a fresh one-time pairing code.
-func (pg *Page) CreateRemotePairCode(s *shell.Shell) error {
-	if s == nil || s.Bridge == nil {
-		return nil
-	}
-	type pairResp struct {
-		Code string `json:"code"`
-	}
-	resp, err := shell.CallRPC[pairResp](context.Background(), s, protocol.EndpointRemotePairCreate, nil)
-	if err == nil && resp.Code != "" {
-		pg.mu.Lock()
-		pg.PairingCode = resp.Code
-		pg.mu.Unlock()
-	}
-	pg.setSettingsNotice(s, err, "已签发新配对码")
-	return err
+func (pg *Page) EnableRemotePairing(s *shell.Shell, allowLAN bool) {
+	pg.requestRemoteStatus(s, protocol.EndpointRemoteEnable, protocol.RemoteEnableRequest{AllowLan: &allowLAN})
 }
 
-// RevokeRemoteDevice dispatches remote.device.revoke to revoke a paired device token.
-func (pg *Page) RevokeRemoteDevice(s *shell.Shell, deviceID string) error {
-	if s == nil || s.Bridge == nil || strings.TrimSpace(deviceID) == "" {
-		return nil
+func (pg *Page) DisableRemotePairing(s *shell.Shell) {
+	pg.requestRemoteStatus(s, protocol.EndpointRemoteDisable, nil)
+}
+
+func (pg *Page) CreateRemotePairCode(s *shell.Shell) {
+	if !pg.beginRemote(s) {
+		return
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointRemoteDeviceRevoke.Op(), protocol.RemoteDeviceRevokeRequest{
-		Id: strings.TrimSpace(deviceID),
+	shell.CallRPCAsync(s, "remote-pair", 10*time.Second, protocol.EndpointRemotePairCreate, nil, func(code protocol.RemotePairCode, err error) {
+		if strings.TrimSpace(code.Code) == "" || code.ExpiresAt <= time.Now().UnixMilli() {
+			err = errors.New("invalid pairing code")
+		}
+		pg.finishRemote(s, err, func(r *remoteAccess) { r.pair = code }, "")
 	})
-	pg.setSettingsNotice(s, err, "已吊销设备 "+strings.TrimSpace(deviceID))
-	return err
 }
 
-func (pg *Page) renderRemotePairingPanel(s *shell.Shell, p design.Palette, tailscale bool, pairCode string) {
+func (pg *Page) RevokeRemoteDevice(s *shell.Shell, deviceID string) {
+	if strings.TrimSpace(deviceID) == "" || !pg.beginRemote(s) {
+		return
+	}
+	s.RunRPCAsync("remote-revoke", 10*time.Second, protocol.EndpointRemoteDeviceRevoke.Op(), protocol.RemoteDeviceRevokeRequest{Id: deviceID}, func(_ bridge.CallReply, err error) {
+		pg.finishRemote(s, err, func(r *remoteAccess) {
+			r.status.Devices = slices.DeleteFunc(r.status.Devices, func(device protocol.RemoteDeviceSummary) bool { return device.Id == deviceID })
+		}, tr(isZhLocale(s), "Device revoked.", "已吊销设备。"))
+	})
+}
+
+func remoteTokenField(p design.Palette, zh bool, token *myui.Signal[string]) {
+	show := myui.NewSignal(false)
+	myui.Row().Style(style.Align(style.Center), style.Gap(8)).OnFocusLeave(func() { show.Set(false) }).Children(func() {
+		in := design.TextField(token, "vv_...", p).Password(func() bool { return !show.Get() })
+		in.Label("remote-token").Style(style.MinWidth(0), style.Grow(1), style.Basis(0))
+		myui.Dynamic(func() {
+			label := tr(zh, "Show", "查看")
+			if show.Get() {
+				label = tr(zh, "Hide", "隐藏")
+			}
+			design.ActionButton(label, design.ButtonSecondary, p).Label("remote-reveal").OnClick(func() {
+				show.Set(!show.Peek())
+				in.Focus()
+			})
+		})
+	})
+}
+
+func (pg *Page) renderRemoteAccess(s *shell.Shell, p design.Palette) {
+	pg.mu.RLock()
+	r := pg.remote
+	pg.mu.RUnlock()
+	zh := isZhLocale(s)
+	now := time.Now()
+	myui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Wrap(true)).Children(func() {
+		btn := tr(zh, "Enable remote access", "启用远程访问")
+		if r.status.Enabled {
+			btn = tr(zh, "Disable remote access", "关闭远程访问")
+		}
+		if r.retryToggle {
+			if r.status.Enabled {
+				btn = tr(zh, "Retry disabling access", "重试关闭远程访问")
+			} else {
+				btn = tr(zh, "Retry enabling access", "重试启用远程访问")
+			}
+		}
+		design.ActionButton(btn, design.ButtonSecondary, p).Label("remote-toggle").Disabled(r.busy).OnClick(func() {
+			if r.status.Enabled {
+				pg.DisableRemotePairing(s)
+			} else {
+				pg.EnableRemotePairing(s, true)
+			}
+		})
+		design.ActionButton(locales.SettingsRefreshStatus(), design.ButtonGhost, p).Label("remote-refresh-status").Disabled(r.busy).OnClick(func() { pg.RefreshRemoteStatus(s) })
+		if r.busy {
+			design.Spinner(14, p.Muted)
+		}
+	})
+	if r.status.Enabled && r.status.Url != nil {
+		design.Text(*r.status.Url, design.RoleCode, p)
+	}
+	myui.Row().Style(style.Padding(12), style.Gap(12), style.Radius(design.DefaultRadii.LG), style.Background(p.Side), style.Wrap(true), style.Align(style.Center)).Children(func() {
+		code := tr(zh, "Not generated yet", "尚未生成")
+		if r.pair.Code != "" && r.pair.ExpiresAt > now.UnixMilli() {
+			exp := time.UnixMilli(r.pair.ExpiresAt)
+			code = r.pair.Code + tr(zh, " · Expires ", " · 有效期至 ") + exp.Format("01-02 15:04:05")
+			myui.OnCleanup(myui.Current().After(exp.Sub(now), func() {
+				pg.mu.Lock()
+				if pg.remote.pair.Code == r.pair.Code && pg.remote.pair.ExpiresAt == r.pair.ExpiresAt {
+					pg.remote.pair = protocol.RemotePairCode{}
+				}
+				pg.mu.Unlock()
+				s.Bump()
+			}))
+		}
+		design.Text(locales.SettingsPairingCode()+code, design.RoleCode, p, style.Grow(1), style.MinWidth(0))
+		design.ActionButton(locales.SettingsNewPairCode(), design.ButtonSecondary, p).Label("remote-create-pair").Disabled(r.busy || !r.status.Enabled).OnClick(func() { pg.CreateRemotePairCode(s) })
+	})
+	for _, dev := range r.status.Devices {
+		if dev.Id == "" || dev.RevokedAt != nil || (dev.ExpiresAt != nil && *dev.ExpiresAt <= now.UnixMilli()) {
+			continue
+		}
+		myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+			design.Text(dev.Name+" · "+dev.Id, design.RoleBody, p, style.Grow(1), style.MinWidth(0))
+			design.ActionButton(locales.SettingsRevokeDevice(), design.ButtonGhost, p).Label("remote-revoke-" + dev.Id).Disabled(r.busy).OnClick(func() { pg.RevokeRemoteDevice(s, dev.Id) })
+		})
+	}
+	if r.notice != "" {
+		color := p.Accent
+		if r.failed {
+			color = p.Berry
+		}
+		design.Text(r.notice, design.RoleCaption, p, style.TextColor(color))
+	}
+}
+
+func (pg *Page) renderRemotePairingPanel(s *shell.Shell, p design.Palette) {
 	status, errMsg := s.Bridge.Status()
 	myui.Column().
 		Label("settings-remote").
@@ -114,65 +222,15 @@ func (pg *Page) renderRemotePairingPanel(s *shell.Shell, p design.Palette, tails
 						design.Text(locales.SettingsLastError()+errMsg, design.RoleMuted, p, style.TextColor(p.Berry))
 					}
 
-					myui.Row().
-						Style(
-							style.Padding(12),
-							style.Radius(design.DefaultRadii.LG),
-							style.Background(p.Side),
-							style.BorderWidth(1),
-							style.BorderColor(p.Line),
-							style.Align(style.Center),
-							style.Justify(style.SpaceBetween),
-						).
-						Children(func() {
-							design.Text(locales.SettingsPairingCode()+pairCode, design.RoleCode, p, style.TextColor(p.Accent))
-							tsText := locales.SettingsEnableTailscale()
-							if tailscale {
-								tsText = locales.SettingsTailscaleActive()
-							}
-							if tailscale {
-								design.ActionButton(tsText, design.ButtonPrimary, p).Label("Enable Tailscale").OnClick(func() {
-									_ = pg.DisableRemotePairing(s)
-								})
-							} else {
-								design.ActionButton(tsText, design.ButtonSecondary, p).
-									Label("Enable Tailscale").
-									OnClick(func() {
-										_ = pg.EnableRemotePairing(s, true)
-									})
-							}
-						})
-
-					ex := pg.extra
-					pg.extraMu.Lock()
-					remoteStatusText := ex.remoteStatusText
-					pg.extraMu.Unlock()
-					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-						design.ActionButton(locales.SettingsRefreshStatus(), design.ButtonSecondary, p).Label("remote-refresh-status").OnClick(func() {
-							_ = pg.RefreshRemoteStatus(s)
-						})
-						design.ActionButton(locales.SettingsNewPairCode(), design.ButtonSecondary, p).Label("remote-create-pair").OnClick(func() {
-							_ = pg.CreateRemotePairCode(s)
-						})
-						devIn := myui.TextInput(ex.remoteDeviceID)
-						devIn.Placeholder("device-id")
-						devIn.Style(style.Width(140), style.Height(28), style.FontSize(12))
-						design.ActionButton(locales.SettingsRevokeDevice(), design.ButtonGhost, p).Label("remote-revoke-device").OnClick(func() {
-							_ = pg.RevokeRemoteDevice(s, ex.remoteDeviceID.Get())
-						})
-					})
-					if remoteStatusText != "" {
-						design.Text(remoteStatusText, design.RoleCaption, p, style.TextColor(p.Accent))
-					}
-
+					pg.renderRemoteAccess(s, p)
 					myui.Column().Style(style.Gap(5)).Children(func() {
 						design.Text(locales.SettingsRemoteGatewayUrl(), design.RoleMuted, p)
-						design.TextField(pg.RemoteURLInput, "http://127.0.0.1:4193", p)
+						design.TextField(pg.RemoteURLInput, "http://127.0.0.1:4193", p).Label("remote-url")
 					})
 
 					myui.Column().Style(style.Gap(5)).Children(func() {
 						design.Text(locales.SettingsBearerToken(), design.RoleMuted, p)
-						design.TextField(pg.RemoteTokenInput, "vv_...", p)
+						remoteTokenField(p, isZhLocale(s), pg.RemoteTokenInput)
 					})
 
 					myui.Row().Style(style.Gap(8)).Children(func() {

@@ -101,7 +101,6 @@ type boardExtState struct {
 
 func ensureBoardExtLocked(ex *boardExtraState) *boardExtState {
 	if ex.ext == nil {
-		now := time.Now().UTC()
 		ex.ext = &boardExtState{
 			bodyDocBlocks:       make(map[protocol.NoteId][]protocol.DocBlock),
 			bodyDocHash:         make(map[protocol.NoteId]string),
@@ -131,9 +130,7 @@ func ensureBoardExtLocked(ex *boardExtraState) *boardExtState {
 				Hierarchy:  "all",
 				ShowClosed: true,
 			},
-			pulseFilter:   bizboard.PulseAll,
-			calendarYear:  now.Year(),
-			calendarMonth: now.Month(),
+			pulseFilter: bizboard.PulseAll,
 			richCreate: boardRichCreateState{
 				Priority: protocol.PriorityMedium,
 				Status:   protocol.IssueStatusTodo,

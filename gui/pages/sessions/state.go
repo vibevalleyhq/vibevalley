@@ -41,7 +41,7 @@ type Page struct {
 
 	SelectedSessionID  string
 	SessionTab         string // "trajectory" | "terminal" | "files" | "diff"
-	SessionScope       string // "all" | "active" | "attention"
+	SessionScope       string // "all" | "active" | "resting" | "attention"
 	SessionSort        string // "recent" | "duration" | "cost"
 	SessionSearch      *myui.Signal[string]
 	CollapsedProjects  map[string]bool
@@ -78,9 +78,9 @@ type Page struct {
 	TrajStates        map[string]*biztrajectory.ViewState
 
 	// Modal dialog signals (owned by Page so dialogs stay mounted across s.Bump ticks).
-	RerunOpen      *myui.Signal[bool]
-	RerunTarget    *myui.Signal[string]
-	RerunNote      *myui.Signal[string]
+	RerunOpen   *myui.Signal[bool]
+	RerunTarget *myui.Signal[string]
+	RerunNote   *myui.Signal[string]
 
 	// Cross-page callback wired by Workbench.
 	OnOpenMarkdownLink func(s *shell.Shell, url string)

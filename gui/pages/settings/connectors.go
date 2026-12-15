@@ -2,8 +2,8 @@ package settings
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
+	"errors"
+
 	"strings"
 	"time"
 
@@ -16,6 +16,26 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
+type botInputs struct {
+	appID, secret, code, channel *myui.Signal[string]
+}
+
+func newBotInputs() botInputs {
+	return botInputs{appID: myui.NewSignal(""), secret: myui.NewSignal(""), code: myui.NewSignal(""), channel: myui.NewSignal("general")}
+}
+
+func (pg *Page) setConnectorNotice(s *shell.Shell, err error, okMsg string) {
+	pg.extraMu.Lock()
+	pg.extra.connectorNotice = okMsg
+	if err != nil {
+		pg.extra.connectorNotice = tr(isZhLocale(s), "Connector request failed. Try again.", "渠道操作失败，请重试。")
+	}
+	pg.extraMu.Unlock()
+	if s != nil {
+		s.Bump()
+	}
+}
+
 func (pg *Page) callConnectorRPC(s *shell.Shell, connectorID, op string, req any, okMsg string) error {
 	if s == nil || s.Bridge == nil || connectorID == "" {
 		return nil
@@ -25,7 +45,7 @@ func (pg *Page) callConnectorRPC(s *shell.Shell, connectorID, op string, req any
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		_, err := s.Bridge.Call(ctx, op, req)
-		pg.setSettingsNotice(s, err, okMsg)
+		pg.setConnectorNotice(s, err, okMsg)
 		return err
 	}
 
@@ -46,16 +66,16 @@ func (pg *Page) callConnectorRPC(s *shell.Shell, connectorID, op string, req any
 				pg.extraMu.Lock()
 				delete(ex.busyConnector, connectorID)
 				pg.extraMu.Unlock()
-				pg.setSettingsNotice(s, err, okMsg)
+				pg.setConnectorNotice(s, err, okMsg)
 			})
 			return
 		}
 		pg.extraMu.Lock()
 		delete(ex.busyConnector, connectorID)
 		if err != nil {
-			ex.statusNotice = "操作失败: " + err.Error()
+			ex.connectorNotice = tr(isZhLocale(s), "Connector request failed. Try again.", "渠道操作失败，请重试。")
 		} else {
-			ex.statusNotice = okMsg
+			ex.connectorNotice = okMsg
 		}
 		pg.extraMu.Unlock()
 		s.WakeFromBackground()
@@ -72,6 +92,9 @@ func (pg *Page) ConnectorLogin(s *shell.Shell, connectorID, appID, secret string
 func (pg *Page) ConnectorLoginWithForce(s *shell.Shell, connectorID, appID, secret string, force bool) error {
 	if s == nil || s.Bridge == nil || connectorID == "" {
 		return nil
+	}
+	if _, bot := pg.extra.bots[protocol.ConnectorID(connectorID)]; bot && (strings.TrimSpace(appID) == "" || strings.TrimSpace(secret) == "") {
+		return errors.New("incomplete bot credentials")
 	}
 	req := protocol.ConnectorLoginInput{Id: connectorID}
 	if force {
@@ -120,35 +143,6 @@ func (pg *Page) ConnectorSetChannel(s *shell.Shell, connectorID, channelID strin
 	}, "已绑定频道 #"+ch)
 }
 
-// RefreshGitHubStatus dispatches github.refresh to sync GitHub CLI/token state.
-func (pg *Page) RefreshGitHubStatus(s *shell.Shell) error {
-	if s == nil || s.Bridge == nil {
-		return nil
-	}
-	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointGithubRefresh.Op(), nil)
-	ex := pg.extra
-	pg.extraMu.Lock()
-	if err != nil {
-		ex.githubSummary = "刷新失败: " + err.Error()
-		ex.statusNotice = ex.githubSummary
-	} else {
-		ex.githubSummary = "GitHub 状态已同步 (" + fmt.Sprintf("%dB", len(raw.Payload)) + ")"
-		ex.statusNotice = ex.githubSummary
-		if len(raw.Payload) > 0 {
-			var gs protocol.GitHubStatus
-			if json.Unmarshal(raw.Payload, &gs) == nil {
-				ex.ghStatus = &gs
-				ex.ghLoaded = true
-			}
-		}
-	}
-	pg.extraMu.Unlock()
-	s.Bump()
-	return err
-}
-
-// RefreshRemoteStatus dispatches remote.status to inspect LAN/Tailscale pairing daemon state.
-
 func connectorStateTag(st protocol.ConnectorState) (string, design.TagTone) {
 	switch st {
 	case protocol.ConnectorStateConnected:
@@ -171,7 +165,7 @@ func connectorStateTag(st protocol.ConnectorState) (string, design.TagTone) {
 func (pg *Page) renderConnectorsSettingsPanel(s *shell.Shell, p design.Palette) {
 	ex := pg.extra
 	pg.extraMu.Lock()
-	notice := ex.statusNotice
+	notice := ex.connectorNotice
 	pg.extraMu.Unlock()
 
 	statusByID := make(map[protocol.ConnectorID]protocol.ConnectorStatus, len(protocol.AllConnectorIDs))
@@ -263,7 +257,7 @@ func (pg *Page) renderConnectorsSettingsPanel(s *shell.Shell, p design.Palette) 
 										Label("connector-copy-qr-weixin").
 										OnClick(func() {
 											platform.ClipboardWrite(qrText)
-											pg.setSettingsNotice(s, nil, locales.SettingsWeixinCopyLink())
+											pg.setConnectorNotice(s, nil, locales.SettingsWeixinCopyLink())
 										})
 								}
 								design.ActionButtonWithIcon("refresh", locales.SettingsWeixinRefreshQr(), design.ButtonSecondary, p).

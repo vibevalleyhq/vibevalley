@@ -388,6 +388,7 @@ func (st *Page) applyInlineFormat(s *shell.Shell, blockID, format string) {
 		sugID := fmt.Sprintf("sug-inline-%d", st.NextBlockSeq)
 		st.Suggestions = append([]noteSuggestionItem{{
 			ID:         sugID,
+			NoteID:     st.SelectedNoteID.Peek(),
 			Origin:     "human:" + sugID,
 			Author:     "user",
 			Path:       "structure/doc.json",

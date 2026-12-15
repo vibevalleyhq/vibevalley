@@ -335,6 +335,16 @@ func renderBaseTableView(
 	noteID string,
 	selected *myui.Signal[string],
 ) {
+	// Keep one horizontal viewport across edits and selection changes.
+	myui.Row().Label("base-table-view").
+		TrackScroll(s.ScrollState("notes:base:columns:"+noteID)).
+		Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Align(style.Stretch), style.Overflow(style.ScrollX),
+			style.Radius(design.DefaultRadii.LG), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).
+		Children(func() { renderBaseTableGrid(p, s, st, noteID, selected) })
+}
+
+// The header and virtualized rows must use identical column widths and gaps.
+func renderBaseTableGrid(p design.Palette, s *shell.Shell, st *Page, noteID string, selected *myui.Signal[string]) {
 	myui.DynamicOn(func() string {
 		var docRev uint64
 		if st.docRev != nil {
@@ -363,23 +373,32 @@ func renderBaseTableView(
 			selID = selected.Peek()
 		}
 
-		myui.Column().
-			Label("base-table-view").
-			Style(
-				style.Grow(1),
-				style.Radius(design.DefaultRadii.LG),
-				style.Background(p.Page),
-				style.BorderWidth(1),
-				style.BorderColor(p.Line),
-				style.Overflow(style.Clip),
-			).
+		const padding, gap = 14, 12
+		gridWidth := float32(2*padding + max(0, len(columns)-1)*gap)
+		cells := make([][]style.Attr, len(columns))
+		for i, col := range columns {
+			width := float32(115)
+			configured := col.Width != nil && *col.Width > 0
+			if configured {
+				width = float32(*col.Width)
+			}
+			if i == 0 {
+				width = max(width, 220)
+			}
+			gridWidth += width
+			cells[i] = []style.Attr{style.Width(width), style.NoShrink(true), style.Align(style.Center), style.Overflow(style.Clip)}
+			if i == 0 && !configured {
+				cells[i] = append(cells[i], style.Grow(1))
+			}
+		}
+		myui.Column().Style(style.Grow(1), style.Width(gridWidth), style.NoShrink(true), style.MinHeight(0)).
 			Children(func() {
 				// Warm #F6F4EE table header
 				myui.Row().
 					Style(
 						style.Height(36),
-						style.PaddingX(14),
-						style.Gap(12),
+						style.PaddingX(padding),
+						style.Gap(gap),
 						style.Align(style.Center),
 						style.Background(p.Side),
 						style.BorderWidth(0, 0, 1, 0),
@@ -388,24 +407,20 @@ func renderBaseTableView(
 					).
 					Children(func() {
 						for i, col := range columns {
-							w := float32(115)
-							if i == 0 {
-								w = 0
-							}
-							attrs := []style.Attr{style.Align(style.Center)}
-							if w == 0 {
-								attrs = append(attrs, style.Grow(1))
-							} else {
-								attrs = append(attrs, style.Width(w), style.NoShrink(true))
-							}
-							myui.Row().Style(attrs...).Children(func() {
+							myui.Row().Label("base-header-" + col.ID).Style(cells[i]...).Children(func() {
 								design.Text(col.Name, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
 							})
 						}
 					})
 
-				// Clean white table rows with hairline dividers & real inline cell editing
-				myui.Column().TrackScroll(s.ScrollState("notes:base:table:"+noteID)).Style(style.Grow(1), style.Overflow(style.Scroll)).Children(func() {
+				// Give the virtual list a bounded viewport. A second vertical scroller
+				// would measure it at full content height and mount every record.
+				virtual := len(rows) > 24
+				body := myui.Column().Style(style.Grow(1), style.MinHeight(0))
+				if !virtual {
+					body.TrackScroll(s.ScrollState("notes:base:table:" + noteID)).Style(style.Overflow(style.Scroll))
+				}
+				body.Children(func() {
 					if len(rows) == 0 {
 						myui.Box().Style(style.Padding(24), style.Align(style.Center)).Children(func() {
 							design.Text(locales.NotesNoBaseRows(), design.RoleMuted, p, style.TextColor(p.Faint))
@@ -422,8 +437,8 @@ func renderBaseTableView(
 							Style(
 								style.Width(style.Percent(100)),
 								style.Height(40),
-								style.PaddingX(14),
-								style.Gap(12),
+								style.PaddingX(padding),
+								style.Gap(gap),
 								style.Align(style.Center),
 								style.Background(rowBg),
 								style.BorderWidth(0, 0, 1, 0),
@@ -440,15 +455,9 @@ func renderBaseTableView(
 								for i, col := range columns {
 									colCur := col
 									txt := note.CellAsText(cur.Cells[colCur.ID])
-									attrs := []style.Attr{style.Align(style.Center), style.Overflow(style.Clip)}
-									if i == 0 {
-										attrs = append(attrs, style.Grow(1))
-									} else {
-										attrs = append(attrs, style.Width(115), style.NoShrink(true))
-									}
 									isEditing := editRowID == cur.ID && editColID == colCur.ID
 
-									myui.Row().Style(attrs...).Children(func() {
+									myui.Row().Style(cells[i]...).Children(func() {
 										if isEditing && colCur.Kind != protocol.BaseColumnKindFormula {
 											inp := myui.TextInput(st.BaseEditDraft)
 											inp.Style(
@@ -523,7 +532,7 @@ func renderBaseTableView(
 								}
 							})
 					}
-					if len(rows) > 24 {
+					if virtual {
 						baseList := myui.List(
 							rows,
 							func(r protocol.BaseRow) string { return r.ID },

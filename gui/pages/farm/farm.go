@@ -2,7 +2,9 @@
 package farm
 
 import (
+	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -11,6 +13,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/blocks"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/engine"
+	"vibevalley.dev/vibevalley/gui/engine/input"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -154,31 +157,20 @@ func (pg *Page) BuyShopItem(s *shell.Shell, itemID string) bool {
 	})
 }
 
-// ShareUpdateToChannel starts a live harvest update via channel.message.send.
-func (pg *Page) ShareUpdateToChannel(s *shell.Shell, channelID, text string) bool {
-	if pg == nil || s == nil || s.Bridge == nil {
-		return false
+// ShareUpdateToChannel sends exactly the text and destination confirmed in the preview.
+func (pg *Page) ShareUpdateToChannel(s *shell.Shell, req protocol.SayRequest, done func(error)) {
+	if s == nil || s.Bridge == nil || strings.TrimSpace(req.Id) == "" || strings.TrimSpace(req.Text) == "" || req.SendKey == nil || *req.SendKey == "" {
+		done(errors.New("missing channel, report or send key"))
+		return
 	}
-	if channelID == "" {
-		if collab := s.Bridge.Collab(); collab != nil && collab.Chat != nil && len(collab.Chat.Channels) > 0 {
-			channelID = collab.Chat.Channels[0].Id
-		} else {
-			channelID = "general"
+	shell.CallRPCAsync(s, "farm-share", 10*time.Second, protocol.EndpointChannelMessageSend, req, func(_ struct{}, err error) {
+		done(err)
+		if err == nil {
+			pg.mu.Lock()
+			pg.lastMsg = locales.FarmSharedToChannel(req.Id)
+			pg.mu.Unlock()
+			s.BumpLocal(pg.hudRev)
 		}
-	}
-	if text == "" {
-		f := s.Bridge.Farm()
-		if f == nil || f.Progress == nil {
-			return false
-		}
-		text = fmt.Sprintf("江南农场战报：%d 金币 · 累计完成 %d 个工单", f.Progress.Coins, f.Progress.Counts["issues_done"])
-	}
-	req := protocol.SayRequest{Id: channelID, Text: text}
-	return runShopAction(pg, s, protocol.EndpointChannelMessageSend, req, func(_ struct{}, err error) string {
-		if err != nil {
-			return locales.FarmShareFailed() + err.Error()
-		}
-		return locales.FarmSharedToChannel(channelID)
 	})
 }
 
@@ -187,26 +179,13 @@ func (pg *Page) LoadRepoTemplates(s *shell.Shell, repoID string) bool {
 	if pg == nil || s == nil || s.Bridge == nil {
 		return false
 	}
-	if repoID == "" {
-		if b := s.Bridge.Board(); b != nil {
-			for i := range b.Issues {
-				if id := b.Issues[i].Repo; id != nil && *id != "" {
-					repoID = *id
-					break
-				}
-			}
-			if repoID == "" && len(b.RepoHealth) > 0 {
-				repoID = b.RepoHealth[0].Repo
-			}
-		}
-		if repoID == "" {
-			pg.mu.Lock()
-			pg.repoTemplates = nil
-			pg.lastMsg = locales.ChannelsNoRepo()
-			pg.mu.Unlock()
-			s.BumpLocal(pg.hudRev)
-			return false
-		}
+	if strings.TrimSpace(repoID) == "" {
+		pg.mu.Lock()
+		pg.repoTemplates = nil
+		pg.lastMsg = locales.FarmAttachRepo()
+		pg.mu.Unlock()
+		s.BumpLocal(pg.hudRev)
+		return false
 	}
 	req := protocol.RepoTemplateListInput{Id: repoID}
 	return runShopAction(pg, s, protocol.EndpointRepoTemplateList, req, func(templates protocol.RepoTemplates, err error) string {
@@ -247,7 +226,7 @@ func farmIssueCalloutChip(hp design.Palette, dotColor style.Color, label string,
 			style.Radius(8),
 			style.Background(hp.Elevated),
 			style.BorderWidth(1),
-			style.BorderColor(hp.Line),
+			style.BorderColor(plotOutline(hp)),
 			style.Cursor(style.CursorPointer),
 			style.NoShrink(true),
 		)
@@ -316,7 +295,14 @@ func liveIssue(board *protocol.BoardSlice, id protocol.IssueId) bool {
 	return false
 }
 
-var plotCalloutStyle = style.Of(design.FontSans(), style.FontSize(12), style.SingleLine(true))
+func plotOutline(p design.Palette) style.Color {
+	if p.Dark {
+		return p.Ink.Alpha(.8)
+	}
+	return p.LineStrong
+}
+
+var plotCalloutStyle = style.Of(design.FontSans(), style.FontSize(13), style.FontWeight(design.FontWeightMedium), style.SingleLine(true))
 
 // Keep the label attached to its bed at every camera preset. The page owns
 // the workbench route, while the engine only supplies the projected point.
@@ -337,10 +323,11 @@ func plotCallout(p *myui.Painter, b myui.Rect, anchor myui.Point, hp design.Pale
 	if box.X < b.X || box.Y < b.Y+60 || box.Y+box.H > b.Y+b.H {
 		return myui.Rect{}
 	}
-	p.Line(anchor.X, anchor.Y, end, box.Y+box.H/2, 1.5, hp.Muted)
+	p.Line(anchor.X, anchor.Y, end, box.Y+box.H/2, 2, hp.Ink)
+	p.Fill(myui.Rect{X: anchor.X - 5, Y: anchor.Y - 5, W: 10, H: 10}, hp.Elevated, 5)
 	p.Fill(myui.Rect{X: anchor.X - 3, Y: anchor.Y - 3, W: 6, H: 6}, dot, 3)
 	p.Fill(box, hp.Elevated, 8)
-	p.Border(box, hp.Line, 1, 8)
+	p.Border(box, plotOutline(hp), 1.5, 8)
 	p.Text(l, box.X+14, box.Y+6, hp.Ink)
 	// Match the element-local coordinates delivered by OnPointer.
 	box.X -= b.X
@@ -385,14 +372,19 @@ func (pg *Page) syncLiveSlicesLocked(s *shell.Shell, shopOpen bool) (*protocol.F
 	pg.focus = engine.Plot{}
 	pg.focusIssueID = ""
 	if !shopOpen {
-		pg.focus, pg.focusIssueID = farmFocus(pg.world.Plots, frame, board, pg.hover)
+		target := pg.hover
+		if i := pg.world.SelectedPlot; target == "" && i >= 0 && i < len(pg.world.Plots) {
+			target = pg.world.Plots[i].IssueID
+		}
+		pg.focus, pg.focusIssueID = farmFocus(pg.world.Plots, frame, board, target)
 	}
 	return frame, board
 }
 
 func (pg *Page) renderBody(s *shell.Shell) {
 	cursor := myui.NewSignal(style.CursorDefault)
-	stage := myui.Box().
+	hint := myui.NewSignal("")
+	stage := myui.Box().Group().
 		Label("farm-view").
 		Ref(&pg.stageEl).
 		Style(
@@ -404,23 +396,19 @@ func (pg *Page) renderBody(s *shell.Shell) {
 			style.Overflow(style.Clip),
 		).
 		OnPointerMove(func(x, y float32) {
-			if pg.ShopOpen.Peek() {
-				return
+			prompt, actionable := "", false
+			if !pg.ShopOpen.Peek() {
+				pg.mu.Lock()
+				previous := pg.hover
+				prompt, actionable = pg.describeHit(s, x, y)
+				moved := previous != pg.hover
+				pg.mu.Unlock()
+				if moved {
+					pg.repaintStage()
+				}
 			}
-			pg.mu.Lock()
-			onCallout := pg.focus.Title != "" && pg.callout.Contains(myui.Point{X: x, Y: y})
-			camPreset := pg.world.CamPreset
-			district, hit := pg.surface.DistrictAt(x, y, pg.world)
-			previous := pg.hover
-			if !onCallout {
-				pg.hover = pg.surface.PlotAt(x, y, pg.world)
-			}
-			next := pg.hover
-			pg.mu.Unlock()
-			if previous != next {
-				pg.repaintStage()
-			}
-			if onCallout || next != "" || (hit && district != camPreset) {
+			hint.Set(prompt)
+			if actionable {
 				cursor.Set(style.CursorPointer)
 			} else {
 				cursor.Set(style.CursorDefault)
@@ -510,6 +498,13 @@ func (pg *Page) renderBody(s *shell.Shell) {
 		}
 	})
 	stage.Children(func() {
+		preview := shell.ShareToChannel(s.Env.Palette, locales.FarmShareToChannel(), func() []protocol.Channel {
+			if collab := s.Bridge.Collab(); collab != nil && collab.Chat != nil {
+				return collab.Chat.Channels
+			}
+			return nil
+		}, func(req protocol.SayRequest, done func(error)) { pg.ShareUpdateToChannel(s, req, done) })
+		chooseRepo := pg.templatePicker(s, s.Env.Palette)
 		myui.Dynamic(func() {
 			s.TrackSlices(protocol.SliceMaskFarm | protocol.SliceMaskBoard)
 			shell.TrackLocal(pg.hudRev)
@@ -552,10 +547,13 @@ func (pg *Page) renderBody(s *shell.Shell) {
 					hudSide(style.End, func() { pg.weather(s, hp, tod, rain, curLayout) })
 				})
 				if shopOpen {
-					pg.shop(s, hp, shopItems, tpls, lastMsg, busy)
+					// Reserve the space above the scene tools without stretching a short catalog.
+					myui.Column().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+						pg.shop(s, hp, shopItems, tpls, lastMsg, busy, preview, chooseRepo)
+					})
 				} else {
 					myui.Box().Style(style.Grow(1))
-					sceneReadout(s, hp, frame, board, focusID, selectedWorker)
+					pg.sceneReadout(s, hp, frame, board, focusID, selectedWorker, camPreset, hint)
 				}
 				myui.Row().Style(
 					style.Width(style.Percent(100)), style.NoShrink(true), style.Align(style.Center),
@@ -569,4 +567,37 @@ func (pg *Page) renderBody(s *shell.Shell) {
 			})
 		})
 	})
+}
+
+// describeHit mirrors the click priority: floating issue, camera target, then courtyard object.
+// The caller holds pg.mu so picking and the hover label refer to one frame.
+func (pg *Page) describeHit(s *shell.Shell, x, y float32) (string, bool) {
+	if pg.lastFrame != nil && pg.focusIssueID != "" && pg.callout.Contains(myui.Point{X: x, Y: y}) {
+		if pv, ok := pg.lastFrame.View.Plots[pg.focusIssueID]; ok {
+			return locales.FarmOpenIssue(fmt.Sprint(pv.Number)), true
+		}
+	}
+	pg.hover = ""
+	if district, hit := pg.surface.DistrictAt(x, y, pg.world); hit {
+		label := cameraTitle(district)
+		if district == pg.world.CamPreset {
+			return locales.FarmScenicView(label), false
+		}
+		return locales.FarmSwitchView(label), true
+	}
+	hit := pg.surface.HitAt(x, y, pg.world)
+	switch hit.Kind {
+	case input.TargetPlot:
+		if pg.lastFrame != nil && liveIssue(s.Bridge.Board(), hit.ID) {
+			if pv, ok := pg.lastFrame.View.Plots[hit.ID]; ok {
+				pg.hover = hit.ID
+				return locales.FarmOpenIssue(fmt.Sprint(pv.Number)), true
+			}
+		}
+	case input.TargetBuilding:
+		return locales.FarmFocusBuilding() + " · " + hit.Label, true
+	case input.TargetHelper:
+		return locales.FarmFocusHelper() + " · " + hit.Label, true
+	}
+	return "", false
 }

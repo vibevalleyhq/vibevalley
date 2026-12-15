@@ -64,7 +64,11 @@ func TestFarmAllRPCsWired(t *testing.T) {
 		}
 	}
 	_ = wb.Farm.BuyShopItem(sh, "lantern-stone")
-	_ = wb.Farm.ShareUpdateToChannel(sh, "general", "Harvest complete!")
+	wb.Farm.ShareUpdateToChannel(sh, protocol.SayRequest{Id: "general", Text: "Harvest complete!", SendKey: new("farm-report")}, func(err error) {
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
 	_ = wb.Farm.LoadRepoTemplates(sh, "core-gateway")
 	tester.Frame()
 
@@ -89,12 +93,12 @@ func TestSettingsAllRPCsWired(t *testing.T) {
 	_ = wb.Settings.ConnectorVerify(sh, "feishu", "123456")
 	_ = wb.Settings.ConnectorSetChannel(sh, "feishu", "general")
 	_ = wb.Settings.ConnectorLogout(sh, "feishu")
-	_ = wb.Settings.RefreshGitHubStatus(sh)
-	_ = wb.Settings.RefreshRemoteStatus(sh)
-	_ = wb.Settings.EnableRemotePairing(sh, true)
-	_ = wb.Settings.CreateRemotePairCode(sh)
-	_ = wb.Settings.RevokeRemoteDevice(sh, "dev-mobile-1")
-	_ = wb.Settings.DisableRemotePairing(sh)
+	wb.Settings.RefreshGitHubStatus(sh)
+	wb.Settings.RefreshRemoteStatus(sh)
+	wb.Settings.EnableRemotePairing(sh, true)
+	wb.Settings.CreateRemotePairCode(sh)
+	wb.Settings.RevokeRemoteDevice(sh, "dev-mobile-1")
+	wb.Settings.DisableRemotePairing(sh)
 	_ = wb.Settings.UninstallMcpHost(sh, protocol.McpHostIdClaude)
 	tester.Frame()
 

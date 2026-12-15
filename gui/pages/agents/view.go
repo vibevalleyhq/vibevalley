@@ -175,65 +175,40 @@ func renderAgentsScrollBody(s *shell.Shell, p design.Palette, st *Page) {
 						})
 					}
 
-					// 2. 执行角色 Section (Ready Workers)
-					if len(readyWorkers) > 0 {
-						renderAgentsGroupSection(locales.AgentsWorkers(), len(readyWorkers), nil, p, func() {
+					// Keep both counts visible above the fold, even with a long roster.
+					if len(visibleWorkers) > 0 {
+						ready := len(readyWorkers) > 0 && (!showUnavailable || len(unavailableWorkers) == 0)
+						list := readyWorkers
+						if !ready {
+							list = unavailableWorkers
+						}
+						switchGroup := func() {
+							myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+								group := func(text, label string, count int, isReady bool) {
+									variant := design.ButtonSecondary
+									if ready == isReady {
+										variant = design.ButtonPrimary
+									}
+									design.ActionButton(text+" "+strconv.Itoa(count), variant, p).Label(label).Disabled(count == 0).OnClick(func() {
+										st.mu.Lock()
+										st.showUnavailable = !isReady
+										st.mu.Unlock()
+										s.Bump()
+									})
+								}
+								group(locales.AgentsWorkersReady(), "Show Ready Runtimes", len(readyWorkers), true)
+								group(locales.AgentsWorkersUnavailable(), "Toggle Unavailable Runtimes", len(unavailableWorkers), false)
+							})
+						}
+						renderAgentsGroupSection(locales.AgentsWorkers(), len(visibleWorkers), switchGroup, p, func() {
 							renderAgentListCard(p, func() {
-								for i, ag := range readyWorkers {
+								for i, ag := range list {
 									if i > 0 {
 										design.Divider(p)
 									}
-									renderWorkerRow(s, p, st, ag, runtimeByID[ag.Runtime], true)
+									renderWorkerRow(s, p, st, ag, runtimeByID[ag.Runtime], ready)
 								}
 							})
-						})
-					}
-
-					// 3. Collapsible 未就绪环境 Section
-					if len(unavailableWorkers) > 0 {
-						expanded := showUnavailable || len(readyWorkers) == 0 || needle != ""
-						toggleLabel := locales.AgentsShow()
-						toggleIcon := "next"
-						if expanded {
-							toggleLabel = locales.AgentsHide()
-							toggleIcon = "collapse"
-						}
-						toggleBtn := func() {
-							myui.ButtonBase().
-								Label("Toggle Unavailable Runtimes").
-								Style(
-									style.Direction(style.Horizontal),
-									style.Height(24),
-									style.PaddingX(8),
-									style.Gap(4),
-									style.Align(style.Center),
-									style.Radius(design.DefaultRadii.MD),
-									style.Hover(style.Background(p.Hover)),
-									style.Cursor(style.CursorPointer),
-								).
-								OnClick(func() {
-									st.mu.Lock()
-									st.showUnavailable = !st.showUnavailable
-									st.mu.Unlock()
-									s.Bump()
-								}).
-								Children(func() {
-									design.Icon(toggleIcon, 11.5, p.Muted)
-									design.Text(toggleLabel, design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
-								})
-						}
-
-						renderAgentsGroupSection(locales.AgentsUnavailableRuntimes(), len(unavailableWorkers), toggleBtn, p, func() {
-							if expanded {
-								renderAgentListCard(p, func() {
-									for i, ag := range unavailableWorkers {
-										if i > 0 {
-											design.Divider(p)
-										}
-										renderWorkerRow(s, p, st, ag, runtimeByID[ag.Runtime], false)
-									}
-								})
-							}
 						})
 					}
 
@@ -273,6 +248,7 @@ func renderAgentsToolbar(s *shell.Shell, p design.Palette, st *Page, roleFilter 
 				}, roleFilter, func(next string) {
 					st.mu.Lock()
 					st.roleFilter = next
+					st.showUnavailable = false
 					st.mu.Unlock()
 					s.Bump()
 				}, p)
@@ -510,8 +486,8 @@ func renderWorkerRow(s *shell.Shell, p design.Palette, st *Page, ag protocol.Age
 					})
 				})
 
-			// Runtime pill column (136px width matching agents-light.png)
-			myui.Row().Style(style.Width(136), style.NoShrink(true), style.Align(style.Center)).Children(func() {
+			// Keep short runtime labels aligned while allowing longer names to use spare row space.
+			myui.Row().Style(style.MinWidth(144), style.MaxWidth(184), style.NoShrink(true), style.Align(style.Center)).Children(func() {
 				if ag.Mode != protocol.AgentExecutionModeExternal {
 					myui.Row().Style(
 						style.Height(24),
@@ -524,7 +500,7 @@ func renderWorkerRow(s *shell.Shell, p design.Palette, st *Page, ag protocol.Age
 						style.BorderColor(p.Line),
 					).Children(func() {
 						design.StatusDot(6, dotCol)
-						design.Text(rtLabel, design.RoleMuted, p, style.SingleLine(true))
+						design.Text(rtLabel, design.RoleMuted, p, style.SingleLine(true)).Tooltip(rtLabel)
 					})
 				}
 			})

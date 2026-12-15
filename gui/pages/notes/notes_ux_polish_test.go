@@ -518,3 +518,30 @@ func TestNotesUX107ParagraphDispatchToProjectAgentAndShareCard(t *testing.T) {
 		t.Fatalf("expected OnDispatchToProjectAgent prefilled with note paragraph, got %q", dispatchedPrompt)
 	}
 }
+
+func TestNotesShareCardUsesOnlyCurrentNote(t *testing.T) {
+	st, sh, _ := newTestNotesShell(t)
+	st.ServerSynced = true
+	var shared string
+	st.OnOpenShareCard = func(_ *shell.Shell, _, body string) { shared = body }
+	for _, tc := range []struct {
+		kind   protocol.NoteType
+		blocks []protocol.DocBlock
+		want   string
+	}{
+		{protocol.NoteTypeBase, nil, "Current"},
+		{protocol.NoteTypeBase, starterDocBlocksForCreatedNote("Previous"), "Current"},
+		{protocol.NoteTypeCanvas, starterDocBlocksForCreatedNote("Previous"), "Current"},
+		{protocol.NoteTypeDoc, nil, "Current"},
+		{protocol.NoteTypeDoc, starterDocBlocksForCreatedNote("Paragraph"), "Paragraph"},
+	} {
+		st.Entries = []noteEntry{{ID: "current", Title: "Current", NoteType: tc.kind}}
+		st.SelectedNoteID.Set("current")
+		st.DocBlocks = tc.blocks
+		shared = ""
+		st.openNotesShareCardStudio(sh, "Current", st.activeNoteExcerpt())
+		if shared != tc.want {
+			t.Errorf("share %s with %d blocks: got %q, want %q", tc.kind, len(tc.blocks), shared, tc.want)
+		}
+	}
+}

@@ -14,10 +14,10 @@ import (
 
 // The catalog can be taller than the scene. Keep its controls on screen and
 // preserve the browsing position when a purchase updates the farm snapshot.
-func (pg *Page) shop(s *shell.Shell, p design.Palette, items []protocol.ShopItem, templates []string, msg string, busy bool) {
+func (pg *Page) shop(s *shell.Shell, p design.Palette, items []protocol.ShopItem, templates []string, msg string, busy bool, preview func(string), chooseRepo func()) {
 	hudSurface(myui.Column(), p).Label("farm-shop-overlay").Style(
 		style.Width(364), style.MaxWidth(style.Percent(100)),
-		style.Grow(1), style.MinHeight(0), style.Overflow(style.Clip),
+		style.MinHeight(0), style.Overflow(style.Clip),
 	).Children(func() {
 		myui.Row().Style(
 			style.Align(style.Center), style.Gap(5), style.Padding(9, 9, 9, 16),
@@ -49,11 +49,16 @@ func (pg *Page) shop(s *shell.Shell, p design.Palette, items []protocol.ShopItem
 		).Children(func() {
 			myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				hudButton(p, "farm-share-channel", locales.FarmShareToChannel(), "chat", false, func() {
-					pg.ShareUpdateToChannel(s, "", "")
+					if f := s.Bridge.Farm(); f != nil && f.Progress != nil {
+						preview(locales.FarmShareReport(fmt.Sprint(f.Progress.Coins), fmt.Sprint(f.Progress.Counts["issues_done"])))
+					} else {
+						pg.mu.Lock()
+						pg.lastMsg = locales.MobileTargetUnavailable()
+						pg.mu.Unlock()
+						s.BumpLocal(pg.hudRev)
+					}
 				}).Disabled(busy).Style(style.Disabled(style.Opacity(.5)))
-				hudButton(p, "farm-repo-templates", locales.FarmRepoTemplates(), "repos", false, func() {
-					pg.LoadRepoTemplates(s, "")
-				}).Disabled(busy).Style(style.Disabled(style.Opacity(.5)))
+				hudButton(p, "farm-repo-templates", locales.FarmRepoTemplates(), "repos", false, chooseRepo).Disabled(busy).Style(style.Disabled(style.Opacity(.5)))
 			})
 			if msg != "" {
 				design.Ellipsis(msg, design.RoleMuted, p, style.PaddingX(6)).TooltipTruncated()

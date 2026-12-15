@@ -448,8 +448,8 @@ func TestSettingsMigrationSearchKeyboardAndAll13Sections(t *testing.T) {
 	tt.Frame()
 	tt.Key(0, myui.KeyEnter)
 	tt.Frame()
-	if pg.Tab != matches[1].Tab {
-		t.Fatalf("expected Down+Enter to activate 2nd match tab %q, got %q", matches[1].Tab, pg.Tab)
+	if pg.Tab != matches[1].Tab || pg.ux.searchIdx.Peek() != 1 {
+		t.Fatalf("expected Down+Enter to activate 2nd match tab %q, got %q index %d", matches[1].Tab, pg.Tab, pg.ux.searchIdx.Peek())
 	}
 
 	assertNoReactiveIssues(t, tt)

@@ -7,7 +7,6 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/widgets"
 
@@ -59,6 +58,8 @@ func (pg *Page) Render(s *shell.Shell) {
 		return activeRepo
 	}
 
+	// A late layout restore must not hide the mount form's sidebar anchor.
+	showSidebar := func() bool { return pg.domains.SidebarVisible.Get() || pg.MountOpenSig.Get() }
 	renderMainStage := func() {
 		myui.Column().
 			Label("projects-main-stage").
@@ -70,20 +71,17 @@ func (pg *Page) Render(s *shell.Shell) {
 						if pg.domains.ActiveSession != nil {
 							_ = pg.domains.ActiveSession.Get()
 						}
-						if pg.domains.SidebarVisible != nil {
-							_ = pg.domains.SidebarVisible.Get()
-						}
 						if pg.domains.RightPaneOpen != nil {
 							_ = pg.domains.RightPaneOpen.Get()
 						}
 					}
 					pg.mu.Lock()
-					sidebarVisible, rightPaneOpen := pg.SidebarVisible, pg.RightPaneOpen
+					rightPaneOpen := pg.RightPaneOpen
 					pg.mu.Unlock()
 					if narrow() {
 						rightPaneOpen = drawer.Get()
 					}
-					renderProjectsTopBar(p, s, pg, activeRepo, sidebarVisible, rightPaneOpen, drawer)
+					renderProjectsTopBar(p, s, pg, activeRepo, showSidebar(), rightPaneOpen, drawer)
 				})
 				pg.renderTransfer(p, s)
 				myui.DynamicOn(func() bool { return syncAndHydrate() != nil }, func(hasRepo bool) {
@@ -105,13 +103,7 @@ func (pg *Page) Render(s *shell.Shell) {
 			if s.Disconnected() && syncAndHydrate() == nil {
 				return false
 			}
-			if pg.domains != nil && pg.domains.SidebarVisible != nil {
-				return pg.domains.SidebarVisible.Get()
-			}
-			pg.mu.Lock()
-			vis := pg.SidebarVisible
-			pg.mu.Unlock()
-			return vis
+			return showSidebar()
 		},
 		RightPaneVisible: func() bool {
 			activeRepo := syncAndHydrate()
@@ -125,12 +117,12 @@ func (pg *Page) Render(s *shell.Shell) {
 		},
 		RenderMainStage: renderMainStage,
 		RenderRightPane: func() {
-			renderRightHubPane(p, s, pg)
+			renderRightHubPane(p, s, pg, false)
 		},
 	})
 	widgets.Drawer(p, s.Env.Layers, drawer, widgets.DrawerOptions{
 		ID: "project-drawer", Title: locales.ProjectTools(), CloseLabel: locales.CommonClose(),
-		Body: func() { renderRightHubPane(p, s, pg) },
+		Body: func() { renderRightHubPane(p, s, pg, true) },
 	}).Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Top(0), style.Bottom(0), style.ZIndex(1050), style.Dynamic(func() style.Attr {
 		if drawer.Get() {
 			return style.Width(style.Fill)
@@ -308,26 +300,9 @@ func renderProjectsEmptyState(p design.Palette, s *shell.Shell, pg *Page) {
 		}
 		design.Icon("folder", 24, p.Muted)
 		design.Text(locales.ProjectsNoProjectOpenYet(), design.RoleBody, p, style.TextColor(p.Muted))
-		design.ActionButton(locales.ProjectOpenFolder(), design.ButtonPrimary, p).Key("open-local-project").OnClick(func() {
-			if s.Host != nil && s.Host.MainWindow() != nil {
-				path, err := platform.PickFolder(locales.ProjectsSelectLocalGitRepository())
-				if err != nil {
-					s.NotifyError(locales.ProjectOpenFolder(), err)
-					return
-				}
-				if path == "" {
-					return
-				}
-				pg.MountPathInput.Set(path)
-			}
-			pg.mu.Lock()
-			pg.SidebarVisible = true
-			pg.MountError = ""
-			pg.mu.Unlock()
-			if pg.MountOpenSig != nil {
-				pg.MountOpenSig.Set(true)
-			}
-			pg.bumpDomains(s, DomainNav)
-		})
+		design.ActionButton(locales.ProjectOpenFolder(), design.ButtonPrimary, p).
+			Key("open-local-project").OnClick(func() { pg.OpenLocalProject(s) })
+		design.ActionButton(locales.ProjectsNewBlankProject(), design.ButtonSecondary, p).
+			Label("projects-new-blank").OnClick(func() { pg.showMountForm(s) })
 	})
 }

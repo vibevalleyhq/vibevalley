@@ -48,12 +48,33 @@ func (pg *Page) activeSessionForIssue(s *shell.Shell, issueID protocol.IssueId) 
 	return fallback
 }
 
+func hasDeliveryRecord(d *protocol.DeliveryEvidence) bool {
+	return d != nil && (d.Check != nil || len(d.Reviews) > 0 || d.MergedCommit != nil && *d.MergedCommit != "")
+}
+
 func stageToneAndCopy(s *shell.Shell, iss protocol.Issue) (tone, head, line string) {
 	switch iss.Stage.State {
 	case protocol.IssueStageKindAsking:
 		return "wheat", locales.MobileAwaitingReply(), uxText(s, "回复后助手将继续处理工单。", "Reply below so the agent can keep going.")
 	case protocol.IssueStageKindReviewing:
-		return "wheat", locales.SharedStatusInReview(), locales.BoardDeliveryEvidence()
+		progress := uxText(s, "未设置验收项", "No acceptance criteria")
+		if a := iss.Acceptance; a != nil && a.Total > 0 {
+			progress = fmt.Sprintf(uxText(s, "已通过 %d/%d", "Passed %d/%d"), a.Passed, a.Total)
+		}
+		evidence := uxText(s, "未附交付记录", "No delivery evidence attached")
+		switch d := iss.DeliveryEvidence; {
+		case iss.PullRequest != nil:
+			evidence = fmt.Sprintf("PR #%d", iss.PullRequest.Number)
+		case d != nil && d.Check != nil:
+			evidence = uxText(s, "检查结果 ", "Checks ") + string(d.Check.Status)
+		case d != nil && d.MergedCommit != nil && *d.MergedCommit != "":
+			evidence = uxText(s, "合并提交 ", "Merged commit ") + bizboard.DeliveryShortSha(*d.MergedCommit)
+		case d != nil && len(d.Reviews) > 0:
+			evidence = fmt.Sprintf(uxText(s, "%d 条代码评审", "Code reviews: %d"), len(d.Reviews))
+		case len(iss.Attachments) > 0:
+			evidence = fmt.Sprintf(uxText(s, "%d 个工单附件", "Issue attachments: %d"), len(iss.Attachments))
+		}
+		return "wheat", locales.SharedStatusInReview(), progress + " · " + evidence
 	case protocol.IssueStageKindStuck:
 		msg := uxText(s, "助手遇到问题，等待处理。", "The agent hit a blocker.")
 		if iss.Stage.Stuck != nil && strings.TrimSpace(string(*iss.Stage.Stuck)) != "" {
@@ -164,6 +185,11 @@ func (pg *Page) renderActiveLiveAndStage(
 		len(iss.Stage.Acts) > 0)
 	if showAsk && head != "" {
 		bizboard.IssueAskCard(p, bizboard.IssueAskCardProps{
+			RenderEvidence: func() {
+				if iss.Stage.State == protocol.IssueStageKindReviewing {
+					pg.renderIssueEvidenceCollapsible(s, p, &iss)
+				}
+			},
 			Stage:     iss.Stage,
 			Tone:      tone,
 			Head:      head,

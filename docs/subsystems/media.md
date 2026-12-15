@@ -1,7 +1,5 @@
 # 媒体、动效与实时语音
 
-媒体子系统收敛附件存储、统一媒体任务机、媒体库、`pkg/motion` 视频引擎与 MOSS Live 实时语音。
-
 ## 管什么，不管什么
 
 | 管 | 不管（谁管） |
@@ -36,8 +34,10 @@ flowchart LR
 
 ## 模型和不变量
 
+- **桌面素材库**　读取失败可重试。按任务展示必填项，图片须有提示词。转写校验输入类型与音频 MIME，更换文件重置上传授权。操作随任务能力显示，重试下载沿用原任务。按附件 ID 移除并允许撤销，保留原文件及引用。
+
 - **SHA-256 寻址与 `Range` 读回**：附件 ID 为 `<sha256>[.<ext>]`（魔数 → MIME → 后缀归一），同字节存一份并留首次元数据。本地经临时文件原子 `rename` 只增不删，S3 凭据走环境变量 `Secret` 并带读穿缓存。附件限 50 MB，暂存限 512 MB（上限 256 个、4 GiB，24 小时回收）；读回带 `Accept-Ranges: bytes`、`nosniff` 与 `Content-Security-Policy: sandbox`。
-- **单源任务生命周期与单事务落盘**：每类媒体任务仅经 `Router → svc/media → internal/media → internal/store` 一条链路读写 `media_job`（持久化单一 `media.Record`）。`AdmitJob` 在同一 SQLite 事务内完成同 ID 幂等去重（同 ID 同参同源直接返回既有任务且 0 额外外呼；同 ID 异参拒收 `MediaRefused`）、全局在途上限 `8`（`queued`/`generating`/`downloading`/`authorized`/`uploading`，其中 `image` 并发 worker 上限 `1`）、任务入库与输入加钉，提交后才调度后台执行；`MutateJob` 在同一事务内原子推进状态、释放输入钉、登记生成物 `media_library_item` 并入队 `media.announcement` 事务 Outbox（由 `Orchestration` 按 `SendKey` 幂等投递至频道），同时标脏 `OpsSlice`。`media_library_item` 以哈希为主键，移出媒体库不删底层字节。
+- **任务与事务**　`Router → svc/media → internal/media → internal/store` 独占 `media_job`。同 ID 同参同源复用任务，异参返回 `MediaRefused`。`AdmitJob` 在同一事务内去重、校验在途上限 8（queued、generating、downloading、authorized、uploading）、入库并固定输入。提交后才调度，图片 worker 上限 1。`MutateJob` 同事务推进状态、释放输入、按哈希登记 `media_library_item` 并写 `media.announcement` Outbox，标脏 `OpsSlice`。编排按 `SendKey` 幂等投递。
 - **防重计费、取消与重启恢复（`pickUp`）**：计费 `POST` 请求绝不自动重发；仅幂等 `GET` 资源下载与 `DELETE /files/{id}` 远端清理在瞬时断连或 5xx 时自动重试 1 次。取消后迟到的上游响应或下载结果一律丢弃（不写媒体库、不发通知并清理暂存输入）；流式语音准入失败不泄漏流槽位，客户端断连异步取消。进程重启时：未外发的 `queued`/`authorized` 转 `canceled` 并释放输入钉；无 `remoteTask` 的在途 `generating`/`uploading` 转 `unknown`（严禁重发计费 `POST`）；已持有结果 URL 的 `downloading` 与非流式带 `remoteTask` 的异步音频任务原地续跑至收敛。
 - **下载 SSRF 护栏**：公网拉取仅走 HTTPS 443，不带认证头、不跟重定向。`pkg/net/ssrf.go` 统一校验域名与全部 DNS IP，拒内网、链路本地、云元数据与 `198.18.0.0/15`（无域名例外），成片入库后立即擦除签名 URL。
 - **无打包器 TSX 动效与 `AVFoundation` 硬解（`pkg/motion`）**：内嵌 `1 Core (vv:motion) + 1 Kit (vv:motion/kit)`，经 `moejs` 内存转译与零拷贝 `TypedArray` 链接 `project.tsx`（1:1 保行号，零 Node/esbuild/ffmpeg）。任意时刻 `t` 并行确定性求值，组合驻留 GPU FBO 2D 图层、单遍 Kage 滤镜、`pkg/shiki` 高亮、`pkg/motion/world3d` Metal PBR 3D、`purego` `AVAssetReader` 硬件视频解码与 VideoToolbox 直出 1080p/4K 视频。实时播放与拖拽经 `PaintPlayback` 常驻后台泵超前求值并预解视频 RGBA，主线程超预算即回退已就绪帧并插入自适应调度空隙防阻塞输入；缩略图走隔离 `thumbMotion` 且播放期让路。
@@ -48,7 +48,7 @@ flowchart LR
 
 ## 为什么这样
 
-- **一类任务一个写入者**：准入、限流、防重计费、媒体库登记与 Outbox 全部收敛在同一事务边界，杜绝双写漂移与重启重复扣费。
+- **附件上传**　CLI 自动发现本机服务和令牌时按路径导入。显式地址发送文件内容，JSON 请求限 16 MiB。
 - **CAS 与媒体库分离**：消息、笔记、生图与视频零拷贝共享对象层，删条目不坏历史引用。
 - **直跑 TSX 加单 WS 双通道语音**：免构建链即可随机跳帧预览，语音兼顾快工具低延迟与主助手编排。
 

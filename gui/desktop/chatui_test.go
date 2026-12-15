@@ -427,6 +427,15 @@ func TestChatUIPlanCardAndPromptCardsRPCs(t *testing.T) {
 		t.Fatalf("approve plan card: %v", err)
 	}
 	tester.Frame()
+	tester.Resize(940, 640)
+	tester.Frame()
+	hint, ok := tester.Find("chat-perm-scope-perm-req-2")
+	button, bok := tester.Find("chat-perm-allow-always-perm-req-2")
+	if !ok || !bok || hint.Empty() || hint.X+hint.W > 940 || hint.Y < 0 || hint.Y+hint.H > button.Y || button.Y+button.H > 640 {
+		t.Fatalf("scope %+v missing above approval %+v", hint, button)
+	}
+	tester.Resize(1440, 900)
+	tester.Frame()
 	if err := tester.Click("chat-perm-allow-once-perm-req-2"); err != nil {
 		t.Fatalf("allow permission card: %v", err)
 	}
@@ -471,6 +480,9 @@ func TestChatUISlashMentionHashMenusAndAttachments(t *testing.T) {
 	}
 	tester.Type("/comp")
 	tester.Frame()
+	if _, ok := tester.Find("chat-slash-execute-compact"); !ok {
+		t.Fatal("no run action in compact suggestion")
+	}
 	if err := tester.Click("chat-slash-item-compact"); err != nil {
 		t.Fatalf("click /compact in SlashMenu: %v", err)
 	}
@@ -479,7 +491,10 @@ func TestChatUISlashMentionHashMenusAndAttachments(t *testing.T) {
 	tr.mu.Lock()
 	compactCalls := tr.ops[protocol.EndpointSessionCompact.Op()]
 	tr.mu.Unlock()
-	if compactCalls == 0 {
+	if _, ok := tester.Find("chat-compact-result"); !ok {
+		t.Fatal("no feedback after compacting")
+	}
+	if compactCalls != 1 {
 		t.Fatalf("expected /compact menu item to call session.compact")
 	}
 
@@ -1069,17 +1084,44 @@ func TestChatUIAssistantRetryLongFoldAndErrorRetry(t *testing.T) {
 		t.Fatalf("click user edit: %v", err)
 	}
 	tester.Frame()
+	tester.Type("补充")
+	if got := wb.Projects.SnapshotChatUI().Draft; got != longPrompt+"补充" {
+		t.Fatalf("edit lost focus or moved cursor: %q", got)
+	}
 	if err := tester.Click("chat-editing-cancel"); err != nil {
 		t.Fatalf("dismiss editing banner: %v", err)
 	}
 	tester.Frame()
 
+	// The deadline includes time spent editing and survives composer refreshes.
+	if err := tester.Click("chat-error-retry-3"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Advance(3 * time.Second)
+	if err := tester.Click("chat-error-retry-3"); err != nil {
+		t.Fatal(err)
+	}
+	tr.mu.Lock()
+	early := tr.ops[protocol.EndpointSessionSend.Op()]
+	tr.mu.Unlock()
+	if early != 0 {
+		t.Fatalf("sent %d requests during cooldown", early)
+	}
+	tester.Advance(2 * time.Second)
+	tester.Frame()
 	// 3. Error banner retry button sends the preceding user prompt.
 	if err := tester.Click("chat-error-retry-3"); err != nil {
 		t.Fatalf("click error banner retry: %v", err)
 	}
 	tester.Frame()
 
+	tr.mu.Lock()
+	count, raw := tr.ops[protocol.EndpointSessionSend.Op()], tr.lastPayloads[protocol.EndpointSessionSend.Op()]
+	tr.mu.Unlock()
+	var delivered protocol.SessionSendInput
+	if count != 1 || json.Unmarshal(raw, &delivered) != nil || delivered.Text != longPrompt {
+		t.Fatalf("retry count %d payload %s", count, raw)
+	}
 	// Re-inject settled events after transport reloaded its mock list, then verify assistant retry.
 	wb.Projects.InjectChatStateForTest(sh, "sess-retry-2", []protocol.SessionEvent{
 		{Seq: 1, Type: protocol.SessionEventTypeUserMessage, Text: longPrompt},
@@ -2170,5 +2212,49 @@ func TestChatFeedProcessSpineAndConsecutiveEditGroup(t *testing.T) {
 	snap := wb.Projects.SnapshotChatUI()
 	if !snap.ExpandedKeys["tool:10"] {
 		t.Fatalf("expected tool:10 expanded in ChatUI state, got %v", snap.ExpandedKeys)
+	}
+}
+
+func TestProjectComposerSelectionContinuity(t *testing.T) {
+	for _, keyboard := range []bool{false, true} {
+		t.Run(fmt.Sprintf("keyboard=%v", keyboard), func(t *testing.T) {
+			sh, wb, tt, _ := newProjectsVideoWorkbench(t, false)
+			defer tt.Close()
+			sh.Navigate("/projects")
+			tt.Frame()
+			click := func(label string) {
+				t.Helper()
+				if err := tt.Click(label); err != nil {
+					t.Fatal(err)
+				}
+				tt.Frame()
+			}
+			click("chat-composer-input")
+			tt.Type("@")
+			if keyboard {
+				tt.Key(0, myui.KeyEnter)
+				tt.Frame()
+			} else {
+				click("chat-mention-item-0")
+			}
+			before := wb.Projects.SnapshotChatUI().Draft
+			tt.Type("请审查")
+			if got := wb.Projects.SnapshotChatUI().Draft; !strings.HasPrefix(before, "@") || len(before) < 2 || got != before+"请审查" {
+				t.Fatalf("selection %q, draft %q", before, got)
+			}
+			click("chat-model-select")
+			click("chat-agent-option-claude")
+			if _, ok := tt.Find("chat-model-permission-change"); !ok || wb.Projects.SnapshotChatUI().Draft != before+"请审查" {
+				t.Fatal("missing changed permission hint or lost draft")
+			}
+			click("chat-model-option-claude-opus-4-6")
+			const prompt = "请审查（重点看 @internal/api/http.go），指出潜在风险并运行相关测试。"
+			wb.Projects.ChatDraft.Set(prompt)
+			tt.Frame()
+			click("chat-remove-part-file:internal/api/http.go")
+			if got := wb.Projects.SnapshotChatUI().Draft; got != strings.Replace(prompt, "@internal/api/http.go", "", 1) {
+				t.Fatalf("lost instruction %q", got)
+			}
+		})
 	}
 }

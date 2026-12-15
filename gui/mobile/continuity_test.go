@@ -167,7 +167,7 @@ func TestInboxGestureOpensOnlyAndReviewRetainsFindings(t *testing.T) {
 	}
 	retry.reply <- outcome{err: context.DeadlineExceeded}
 	h.wait(t, locales.BoardResultUnknown())
-	h.click(t, locales.MobileBack())
+	h.click(t, locales.MobileReturnTo(locales.MobileTabInbox()))
 	if h.s.ActiveTab.Peek() != shell.TabInbox || h.s.IssueDetailOpen.Peek() {
 		t.Fatal("back did not restore inbox")
 	}
@@ -193,7 +193,7 @@ func TestLateChannelReadAndSendStayWithTheirComposer(t *testing.T) {
 	h.s.OpenChannel("A")
 	h.Frame()
 	a := h.next(t, protocol.EndpointChannelMessageList)
-	h.click(t, locales.MobileChatPlaceholder())
+	h.click(t, locales.MobilePostTo("#A"))
 	h.Type("draft A")
 	h.Frame()
 	h.click(t, locales.MobileSendAction())
@@ -203,7 +203,7 @@ func TestLateChannelReadAndSendStayWithTheirComposer(t *testing.T) {
 	b := h.next(t, protocol.EndpointChannelMessageList)
 	b.reply <- outcome{value: bridge.CallReply{Payload: json.RawMessage(`[{"id":"b1","channel":"B","name":"Bob","text":"from B","attachments":[{"name":"B.txt"}]}]`)}}
 	h.wait(t, "B.txt")
-	h.click(t, locales.MobileChatPlaceholder())
+	h.click(t, locales.MobilePostTo("#B"))
 	h.Type("draft B")
 	h.Frame()
 	a.reply <- outcome{value: bridge.CallReply{Payload: json.RawMessage(`[{"id":"a1","channel":"A","name":"Alice","text":"from A","attachments":[{"name":"A.txt"}]}]`)}}

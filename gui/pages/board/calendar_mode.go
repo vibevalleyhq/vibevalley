@@ -45,10 +45,6 @@ func filterIssuesByPulse(issues []protocol.Issue, pulse bizboard.PulseFilter, no
 	for _, iss := range issues {
 		st := normalizeBoardStatus(iss.Status)
 		switch pulse {
-		case bizboard.PulseActive:
-			if st == protocol.IssueStatusTodo || st == protocol.IssueStatusInProgress || st == protocol.IssueStatusInReview {
-				out = append(out, iss)
-			}
 		case bizboard.PulseBlocked:
 			if len(iss.BlockedBy) > 0 || iss.Stage.State == protocol.IssueStageKindStuck {
 				out = append(out, iss)
@@ -59,10 +55,6 @@ func filterIssuesByPulse(issues []protocol.Issue, pulse bizboard.PulseFilter, no
 			}
 		case bizboard.PulseOverdue:
 			if iss.DueAt != nil && int64(*iss.DueAt) > 0 && int64(*iss.DueAt) < nowMs && !isClosedIssueStatus(st) {
-				out = append(out, iss)
-			}
-		case bizboard.PulseTriage:
-			if st == protocol.IssueStatusBacklog {
 				out = append(out, iss)
 			}
 		default:
@@ -186,21 +178,19 @@ func (pg *Page) renderBoardCalendarGrid(
 	selectedID protocol.IssueId,
 ) {
 	issues, _ = pg.effectiveBoardSnap(s, board)
+	now := myui.Current().Now()
 	pg.extraMu.Lock()
 	ext := ensureBoardExtLocked(ex)
+	if ext.calendarYear == 0 || ext.calendarMonth == 0 {
+		ext.calendarYear, ext.calendarMonth = now.Year(), now.Month()
+	}
 	year := ext.calendarYear
 	month := ext.calendarMonth
 	cfg := ext.displayConfig
 	pulse := ext.pulseFilter
 	pg.extraMu.Unlock()
 
-	nowMs := time.Now().UnixMilli()
-	if year == 0 || month == 0 {
-		now := time.Now().UTC()
-		year = now.Year()
-		month = now.Month()
-	}
-	issues = applyDisplayFilters(issues, cfg, pulse, nowMs)
+	issues = applyDisplayFilters(issues, cfg, pulse, now.UnixMilli())
 
 	calIssues := make([]bizboard.CalendarIssue, 0, len(issues))
 	for _, iss := range issues {
@@ -239,18 +229,17 @@ func (pg *Page) renderBoardCalendarGrid(
 	bizboard.IssueCalendarGrid(p, bizboard.IssueCalendarGridProps{
 		Year:       year,
 		Month:      month,
-		TodayMs:    nowMs,
+		TodayMs:    bizboard.CalendarDayMs(now),
 		Issues:     calIssues,
 		SelectedID: string(selectedID),
 		OnPrevMonth: func() {
 			pg.shiftCalendarMonth(s, -1)
 		},
 		OnToday: func() {
-			now := time.Now().UTC()
+			today := myui.Current().Now()
 			pg.extraMu.Lock()
 			e := ensureBoardExtLocked(ex)
-			e.calendarYear = now.Year()
-			e.calendarMonth = now.Month()
+			e.calendarYear, e.calendarMonth = today.Year(), today.Month()
 			pg.extraMu.Unlock()
 			ex.bumpChrome(s)
 		},
@@ -268,7 +257,7 @@ func (pg *Page) shiftCalendarMonth(s *shell.Shell, delta int) {
 	pg.extraMu.Lock()
 	e := ensureBoardExtLocked(ex)
 	if e.calendarYear == 0 || e.calendarMonth == 0 {
-		now := time.Now().UTC()
+		now := time.Now()
 		e.calendarYear = now.Year()
 		e.calendarMonth = now.Month()
 	}

@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -14,6 +15,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
 type recordedCall struct {
@@ -620,13 +623,24 @@ func TestAttachmentUploadDownloadToFileAndStdout(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, _, errOut := runCLIWith(home, "", "--server", m.srv.URL, "attachment", "upload", srcFile, "--json")
-	if code != ExitOK || m.lastCall().Method != http.MethodPut || m.lastCall().Body != "hello upload" {
-		t.Fatalf("attachment upload failed (%d): err=%s call=%+v", code, errOut, m.lastCall())
+	m.handle("/api/v1/attachment/create", func(w http.ResponseWriter, r *http.Request, body []byte) {
+		var req protocol.AttachmentUpload
+		if err := json.Unmarshal(body, &req); err != nil || req.Name != "sample.txt" || req.Type != "text/plain" || req.Data != base64.StdEncoding.EncodeToString([]byte("hello upload")) || bytes.Contains(body, []byte(home)) {
+			t.Errorf("unexpected attachment request %s: %v", body, err)
+		}
+		if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" || r.Header.Get("Authorization") != "Bearer remote-test" {
+			t.Errorf("incorrect attachment request headers or method")
+		}
+		_, _ = w.Write([]byte(`{"bizCode":0,"data":{"id":"att_bin","type":"text/plain","name":"sample.txt","size":12}}`))
+	})
+	code, out, errOut := runCLIWith(home, "", "--server", m.srv.URL, "--token", "remote-test", "attachment", "upload", srcFile, "--content-type", "text/plain", "--json")
+	var att protocol.Attachment
+	if code != ExitOK || json.Unmarshal([]byte(out), &att) != nil || att.Id != "att_bin" || att.Name != "sample.txt" || att.Size != 12 {
+		t.Fatalf("attachment upload failed (%d): err=%s out=%s", code, errOut, out)
 	}
 
 	// Download to stdout
-	code, out, errOut := runCLIWith(home, "", "--server", m.srv.URL, "attachment", "get", "att_bin")
+	code, out, errOut = runCLIWith(home, "", "--server", m.srv.URL, "attachment", "get", "att_bin")
 	if code != ExitOK || out != "BINARY_PAYLOAD" {
 		t.Fatalf("attachment get stdout failed (%d): out=%q err=%s", code, out, errOut)
 	}

@@ -2,10 +2,12 @@ package channels
 
 import (
 	"fmt"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -60,6 +62,37 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 					}
 				}
 				pg.RenderChannelReplyingBanner(s, p)
+				pg.extraMu.Lock()
+				notice := ex.deliveryError
+				pg.extraMu.Unlock()
+				if notice != "" {
+					myui.Row().Label("channel-delivery-error").Style(style.Width(style.Percent(100)), style.Gap(6), style.Align(style.Center), style.Padding(6), style.Background(p.BadSoft)).Children(func() {
+						design.Text(notice, design.RoleMuted, p, style.Grow(1), style.MinWidth(0), style.TextColor(p.Berry))
+						design.ActionButton(locales.CommonRefresh(), design.ButtonSecondary, p).Label("channel-delivery-refresh").OnClick(func() {
+							tl := pg.snapshotChannelTimeline(s)
+							if tl.ActiveCh == nil || tl.Collab == nil {
+								return
+							}
+							latest := *tl.ActiveCh
+							latest.LastNumber = nil
+							pg.extraMu.Lock()
+							delete(ex.channelMessagesFetched, tl.ActiveID)
+							pg.extraMu.Unlock()
+							pg.ensureChannelMessagesLoaded(s, tl.ActiveID, &latest, tl.Collab.Seq)
+						})
+						design.ActionButton(locales.ChatRetry(), design.ButtonSecondary, p).Label("channel-delivery-retry").Disabled(func() bool {
+							body := pg.ChannelDraft.Get()
+							pg.extraMu.Lock()
+							defer pg.extraMu.Unlock()
+							return ex.sending || ex.uploading || ex.intent(body, ex.pendingNoteCardID) != ex.retry
+						}).OnClick(func() {
+							tl := pg.snapshotChannelTimeline(s)
+							if ready(tl) {
+								pg.SendChannelMessage(s, tl.ActiveID, pg.ChannelDraft.Peek(), tl.PendingNote)
+							}
+						})
+					})
+				}
 			})
 
 			myui.Column().
@@ -208,6 +241,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 
 					myui.Box().Style(style.Width(style.Percent(100)), style.Padding(12, 14, 4, 14)).Children(func() {
 						inp := myui.TextAreaBase(pg.ChannelDraft)
+						ex.composerInput = inp
 						inp.Lines(1, 6)
 						inp.Label("channel-composer-input")
 						inp.OnPaste(func(pastedText string) bool {
@@ -225,10 +259,8 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 						})
 						inp.OnChange(func() {
 							draft := pg.ChannelDraft.Peek()
-							_, caret := inp.TextSelection()
-							if caret < 0 || caret > len(draft) {
-								caret = len(draft)
-							}
+							_, end := inp.TextSelection()
+							caret := channelCaretBytes(draft, end)
 							pg.extraMu.Lock()
 							ex.composerCaret = caret
 							if ex.autocompleteDismissed != "" && ex.autocompleteDismissed != draft {
@@ -253,7 +285,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 							}
 							draft := pg.ChannelDraft.Peek()
 							startSel, endSel := inp.TextSelection()
-							caret := endSel
+							caret := channelCaretBytes(draft, endSel)
 							pg.extraMu.Lock()
 							savedCaret := ex.composerCaret
 							dismissed := ex.autocompleteDismissed
@@ -334,12 +366,11 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 								if tl.ActiveCh == nil || tl.ActiveCh.Type != protocol.ChannelTypeDirect {
 									design.IconButton("mention", locales.ChannelsMention(), false, p).Label("channel-composer-mention").OnClick(func() {
 										if pg.ChannelDraft != nil {
-											cur := pg.ChannelDraft.Get()
-											if cur == "" || strings.HasSuffix(cur, " ") || strings.HasSuffix(cur, "\n") {
-												pg.ChannelDraft.Set(cur + "@")
-											} else {
-												pg.ChannelDraft.Set(cur + " @")
+											cur := pg.ChannelDraft.Peek()
+											if cur != "" && !strings.HasSuffix(cur, " ") && !strings.HasSuffix(cur, "\n") {
+												cur += " "
 											}
+											pg.setChannelComposerText(cur+"@", len(cur)+1)
 										}
 										pg.bump(s)
 									})
@@ -503,20 +534,43 @@ func (pg *Page) channelAutocompleteCandidates(s *shell.Shell, match ChannelTrigg
 	return FilterChannelNameables(BuildChannelHashRefCandidates(issues), match.Query)
 }
 
+// TextSelection uses rune offsets. Trigger parsing and replacement slice UTF-8 bytes.
+func channelCaretBytes(text string, pos int) int {
+	for i := range text {
+		if pos == 0 {
+			return i
+		}
+		pos--
+	}
+	return len(text)
+}
+
+func (pg *Page) setChannelComposerText(text string, caret int) {
+	ex := pg.getExtra()
+	pg.extraMu.Lock()
+	ex.autocompleteIdx = 0
+	ex.autocompleteDismissed = ""
+	ex.composerCaret = caret
+	pg.extraMu.Unlock()
+	if in := ex.composerInput; in != nil && in.Valid() {
+		in.ReplaceText(0, math.MaxInt, text)
+		pos := utf8.RuneCountInString(text[:caret])
+		in.Focus()
+		in.SetTextSelection(pos, pos)
+	} else {
+		pg.ChannelDraft.Set(text)
+	}
+}
+
 func (pg *Page) applyChannelAutocompleteCandidate(s *shell.Shell, draft string, caret, matchStart int, cur ChannelNameable) {
 	insertTok := cur.Token
 	if cur.Shown != "" {
 		insertTok = cur.Shown
 	}
 	nextText, nextCaret := InsertChannelToken(draft, caret, matchStart, insertTok)
-	if pg.ChannelDraft != nil {
-		pg.ChannelDraft.Set(nextText)
-	}
+	pg.setChannelComposerText(nextText, nextCaret)
 	ex := pg.getExtra()
 	pg.extraMu.Lock()
-	ex.autocompleteIdx = 0
-	ex.autocompleteDismissed = ""
-	ex.composerCaret = nextCaret
 	if cur.Shown != "" && cur.Shown != cur.Token {
 		ex.pickedNames = append(ex.pickedNames, PickedChannelName{Shown: cur.Shown, Token: cur.Token})
 	}

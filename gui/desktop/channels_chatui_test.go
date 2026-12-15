@@ -810,7 +810,7 @@ func TestChannelUXLoadEarlierPreservesScrollAnchor(t *testing.T) {
 
 func TestChannelUXCronSoftDeleteUndoAndAutoCommit(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	wb.Channels.SetCrons([]protocol.Cron{{Id: "cron-undo-1", Name: "Morning Digest", Channel: "general", Enabled: true}})
+	sh.Bridge.ApplyBundle(protocol.SliceMaskOps, protocol.SliceBundle{Ops: protocol.OpsSlice{Crons: []protocol.CronView{{Id: "cron-undo-1", Name: "Morning Digest", Channel: "general", Enabled: true}}}})
 
 	sh.Navigate(string(shell.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
@@ -825,7 +825,7 @@ func TestChannelUXCronSoftDeleteUndoAndAutoCommit(t *testing.T) {
 		t.Fatalf("click cron-delete-cron-undo-1: %v", err)
 	}
 	tester.Frame()
-	if len(wb.Channels.Crons()) != 0 {
+	if _, visible := tester.Find("cron-delete-cron-undo-1"); visible {
 		t.Fatalf("expected cron removed immediately from active list (#062)")
 	}
 	if slices.Contains(stub.CallOps(), protocol.EndpointCronDelete.Op()) {
@@ -837,9 +837,8 @@ func TestChannelUXCronSoftDeleteUndoAndAutoCommit(t *testing.T) {
 		t.Fatalf("click cron-delete-undo: %v", err)
 	}
 	tester.Frame()
-	crons := wb.Channels.Crons()
-	if len(crons) != 1 || crons[0].Name != "Morning Digest" || !crons[0].Enabled {
-		t.Fatalf("expected cron restored with original params, got %+v", crons)
+	if _, visible := tester.Find("cron-toggle-cron-undo-1"); !visible || !tester.HasText("Morning Digest") {
+		t.Fatal("undo did not restore the server task")
 	}
 
 	// Delete again and let 5s timer expire -> auto-commits cron.delete.

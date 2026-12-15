@@ -102,7 +102,7 @@ func TestProjectsPageLayoutPreservesMainStageAcrossPaneToggles(t *testing.T) {
 							return bizchat.ComposerSnapshot{SessionID: dom.ActiveSession.Peek(), RuntimeDisplayName: "Antigravity"}
 						},
 						IsInputFocused: func() bool { return focused.Peek() },
-						OnBindInput:    func(el myui.Element) { inputEl = el },
+						OnBindInput:    func(el *myui.TextAreaElement) { inputEl = el.Element },
 					})
 				})
 			},

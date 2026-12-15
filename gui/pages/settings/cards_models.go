@@ -2,12 +2,14 @@ package settings
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 // modelsPickerLimit caps how many matching models a scene picker lists at once.
@@ -53,6 +55,9 @@ type ModelsPolicyPanelProps struct {
 	Error  string
 	Notice string
 
+	OnVerifyProvider  func(id, picker string)
+	UndoScene         protocol.ProviderScene
+	OnUndoSwitch      func()
 	OnBind            func(scene protocol.ProviderScene, b protocol.ProviderBinding)
 	OnClearBinding    func(scene protocol.ProviderScene)
 	OnFallbackAdd     func(scene protocol.ProviderScene, b protocol.ProviderBinding)
@@ -325,6 +330,13 @@ func modelsSceneRow(p design.Palette, props ModelsPolicyPanelProps, scene protoc
 			}
 		})
 
+		if props.UndoScene == scene && !props.Dirty && props.OnUndoSwitch != nil {
+			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(10), style.Justify(style.End)).Children(func() {
+				design.Text(locales.NotesSaved(), design.RoleMuted, p, style.TextColor(p.OkInk)).Label("models-switch-saved")
+				design.ActionButton(locales.SetupUndoModel(), design.ButtonSecondary, p).Label("models-undo-switch").Disabled(props.Busy).OnClick(props.OnUndoSwitch)
+			})
+		}
+
 		if scene == protocol.ProviderSceneOrchestrator && props.WebSearchOn != nil {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center)).Children(func() {
 				myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
@@ -405,6 +417,32 @@ func modelsTogglePicker(src BoolSource, key string) {
 
 // modelsPicker renders the searchable (connection, model) option list inside an anchored Popover.
 // Options are the models whose capabilities include the scene's required capability.
+// Prefer a saved but unverified key, then a provider with the requested capability.
+func modelsSetupTarget(conns []protocol.ProviderConnection, scene protocol.ProviderScene) (protocol.ProviderConnection, bool) {
+	var best protocol.ProviderConnection
+	bestScore := -1
+	for _, c := range conns {
+		if pmConnActive(c) {
+			continue
+		}
+		score := 0
+		for _, m := range c.Models {
+			if slices.Contains(m.Capabilities, scene.RequiredCapability()) {
+				score = 2
+				break
+			}
+		}
+		if c.Key.Source != nil {
+			score++
+		}
+		if score > bestScore {
+			best = c
+			bestScore = score
+		}
+	}
+	return best, bestScore >= 0
+}
+
 func modelsPicker(anchor myui.Element, p design.Palette, props ModelsPolicyPanelProps, scene protocol.ProviderScene, mode, labelPrefix string, pick func(protocol.ProviderBinding)) {
 	key := string(scene) + ":" + mode
 	open := props.PickerOpen.Bind(key)
@@ -419,10 +457,31 @@ func modelsPicker(anchor myui.Element, p design.Palette, props ModelsPolicyPanel
 			Label("models-picker-"+key).
 			Style(style.Width(style.Percent(100)), style.Padding(2), style.Gap(6)).
 			Children(func() {
+				cursor := myui.NewSignal(0)
+				var visible []protocol.ProviderBinding
 				if query != nil {
-					design.TextField(query, tr(props.Zh, "Filter models…", "筛选模型…"), p).
-						Label("models-filter-" + key).
-						Style(style.Width(style.Percent(100)))
+					filter := design.TextField(query, tr(props.Zh, "Filter models…", "筛选模型…"), p)
+					filter.Label("models-filter-" + key).Style(style.Width(style.Percent(100))).AutoFocus()
+					filter.OnTextKey(func(k myui.TextKey) bool {
+						if len(visible) == 0 {
+							return false
+						}
+						idx := min(cursor.Peek(), len(visible)-1)
+						switch k.Key {
+						case myui.KeyUp:
+							cursor.Set((idx + len(visible) - 1) % len(visible))
+						case myui.KeyDown:
+							cursor.Set((idx + 1) % len(visible))
+						case myui.KeyEnter:
+							b := visible[idx]
+							open.Set(false)
+							pick(b)
+						default:
+							return false
+						}
+						return true
+					})
+					myui.Watch(func() string { return query.Get() }, func(_, _ string) { cursor.Set(0) })
 				}
 				myui.Dynamic(func() {
 					q := ""
@@ -435,7 +494,18 @@ func modelsPicker(anchor myui.Element, p design.Palette, props ModelsPolicyPanel
 							matches = append(matches, b)
 						}
 					}
+					visible = nil
 					if len(matches) == 0 {
+						if len(all) > 0 {
+							caption(p, locales.SetupNoFilterMatches(), 12, 400, p.Muted).Label("models-empty-" + key)
+							return
+						}
+						if target, ok := modelsSetupTarget(props.Connections, scene); ok && props.OnVerifyProvider != nil {
+							design.ActionButton(locales.SetupVerifyProvider(pmConnTitle(target)), design.ButtonPrimary, p).Label("models-verify-" + target.Id).OnClick(func() {
+								open.Set(false)
+								props.OnVerifyProvider(target.Id, key)
+							})
+						}
 						caption(p, tr(props.Zh, "No matching models. Verify a provider first.", "没有匹配的模型，请先验证服务商。"), 12, 400, p.Muted).Label("models-empty-" + key)
 						return
 					}
@@ -443,11 +513,16 @@ func modelsPicker(anchor myui.Element, p design.Palette, props ModelsPolicyPanel
 					if len(shown) > modelsPickerLimit {
 						shown = shown[:modelsPickerLimit]
 					}
+					visible = shown
+					idx := min(cursor.Get(), len(shown)-1)
 					myui.Column().Style(style.Width(style.Percent(100)), style.Gap(2)).Children(func() {
-						for _, m := range shown {
-							b := m
+						for i, b := range shown {
+							bg := style.Transparent
+							if idx == i {
+								bg = p.Hover
+							}
 							myui.ButtonBase().
-								Label(labelPrefix + string(scene) + "-" + b.Connection + "-" + b.Model).
+								Label(labelPrefix+string(scene)+"-"+b.Connection+"-"+b.Model).
 								Style(
 									style.Direction(style.Horizontal),
 									style.Width(style.Percent(100)),
@@ -456,7 +531,7 @@ func modelsPicker(anchor myui.Element, p design.Palette, props ModelsPolicyPanel
 									style.Gap(8),
 									style.Align(style.Center),
 									style.Radius(design.DefaultRadii.MD),
-									style.Background(style.Transparent),
+									style.Background(bg),
 									style.Hover(style.Background(p.Hover)),
 									style.Cursor(style.CursorPointer),
 								).
@@ -465,8 +540,14 @@ func modelsPicker(anchor myui.Element, p design.Palette, props ModelsPolicyPanel
 									pick(b)
 								}).
 								Children(func() {
+									if idx == i {
+										design.Icon("next", 12, p.Accent).Label("models-cursor-" + b.Connection + "-" + b.Model)
+									}
 									design.ProviderLogo(modelsBindingAdapter(props.Connections, b), 16, p)
 									design.Ellipsis(modelsBindingText(props.Connections, b), design.RoleBody, p, style.Grow(1), style.MinWidth(0))
+									if mode == "bind" && props.Bindings[scene] == b {
+										design.TagWithIcon("check", locales.SetupCurrentModel(), design.TagToneOk, p).Label("models-current-" + b.Connection + "-" + b.Model)
+									}
 								})
 						}
 						if extra := len(matches) - len(shown); extra > 0 {

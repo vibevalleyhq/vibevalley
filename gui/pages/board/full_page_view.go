@@ -2,6 +2,7 @@ package board
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -21,6 +22,8 @@ func (pg *Page) buildIssueLookup(s *shell.Shell, currentIssID func() protocol.Is
 		}
 		effectiveAll := pg.effectiveBoardIssues(board)
 		filtered, _ := pg.effectiveBoardSnap(s, board)
+		filtered = applyDisplayFilters(filtered, pg.DisplayConfig(), pg.PulseFilter(), time.Now().UnixMilli())
+		filtered = applyBoardLookFiltersAndOrder(filtered, pg.BoardLook())
 		iss := FindIssueByID(effectiveAll, issID)
 		posIdx := -1
 		for i := range filtered {
@@ -116,6 +119,9 @@ func (pg *Page) renderIssueTopBarParity(
 				posText = fmt.Sprintf("%d / %d", posIdx+1, len(filtered))
 				hasPrev = posIdx > 0
 				hasNext = posIdx+1 < len(filtered)
+				if !hasNext && pg.PulseFilter() == bizboard.PulseInReview {
+					posText += " · " + locales.DashboardReviewEnd()
+				}
 			}
 
 			curID := iss.Id
@@ -458,19 +464,8 @@ func (pg *Page) renderIssueSheetMain(
 			design.ActionButtonWithIcon("generate", locales.BoardRefine(), design.ButtonGhost, p).Label("issue-refine").OnClick(func() {
 				_ = pg.RefineBoardIssue(s, currentIssID(), ex.editDesc.Peek())
 			})
-			design.ActionButtonWithIcon("attach", locales.BoardAttach(), design.ButtonGhost, p).Label("issue-attach").OnClick(func() {
-				curID := currentIssID()
-				if s.PickFilesAsync(locales.BoardAttachFiles(), true, func(paths []string) {
-					pg.attachPickedIssueFiles(s, curID, paths)
-				}) {
-					return
-				}
-				var issNum int64
-				if curIss, _, _, _ := lookupIssue(); curIss != nil {
-					issNum = curIss.Number
-				}
-				noteBody := fmt.Sprintf("# Issue #%d\n%s\n", issNum, ex.editTitle.Peek())
-				_ = pg.AttachIssueFile(s, curID, fmt.Sprintf("issue-%d-note.md", issNum), "text/markdown", []byte(noteBody))
+			design.ActionButtonWithIcon("attach", locales.BoardAddIssueFiles(), design.ButtonGhost, p).Label("issue-attach").OnClick(func() {
+				pg.pickIssueFiles(s, currentIssID())
 			})
 			design.ActionButtonWithIcon("add", locales.BoardSplitSubIssues(), design.ButtonGhost, p).Label("issue-split-toggle").OnClick(func() {
 				ex.splitOpenSig.Set(!ex.splitOpenSig.Peek())
@@ -491,6 +486,21 @@ func (pg *Page) renderIssueSheetMain(
 					ex.bumpModalMeta(s)
 				})
 			})
+		})
+
+		// Both entry points show the same pending and server-confirmed files.
+		myui.Dynamic(func() {
+			shell.TrackSeqSig(s.BoardSeq)
+			s.TrackRev()
+			_ = ex.modalMetaRev.Get()
+			if iss, _, _, _ := lookupIssue(); iss != nil {
+				attachments := pg.issueAttachmentProps(s, ex, *iss)
+				if len(attachments.Files) > 0 {
+					attachments.OnAttach = nil
+					attachments.OnRemove = nil
+					bizboard.AttachmentStrip(p, attachments)
+				}
+			}
 		})
 
 		// 3. Acceptance / Findings / Evidence block.

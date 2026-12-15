@@ -63,7 +63,7 @@ func TestShopPurchaseIsSingleFlightAndRetriesAfterFailure(t *testing.T) {
 	}
 }
 
-func TestShopTemplatesUseBoardRepositoryAndGroupedResponse(t *testing.T) {
+func TestShopTemplatesRequireExplicitRepositoryAndGroupedResponse(t *testing.T) {
 	b := bridge.NewBridge(nil)
 	defer b.Close()
 	s := &shell.Shell{Bridge: b}
@@ -86,7 +86,7 @@ func TestShopTemplatesUseBoardRepositoryAndGroupedResponse(t *testing.T) {
 	b.ApplyBundle(protocol.SliceMaskBoard, protocol.SliceBundle{Board: protocol.BoardSlice{
 		RepoHealth: []protocol.RepoHealth{{Repo: "riverbank"}},
 	}})
-	if !pg.LoadRepoTemplates(s, "") || pg.shopBusy || !slices.Equal(pg.repoTemplates, []string{"First", "Second"}) {
+	if !pg.LoadRepoTemplates(s, "riverbank") || pg.shopBusy || !slices.Equal(pg.repoTemplates, []string{"First", "Second"}) {
 		t.Fatalf("templates missing after load: %v, %s", pg.repoTemplates, pg.lastMsg)
 	}
 }
@@ -96,7 +96,7 @@ func TestPendingShopActionKeepsCloseAvailable(t *testing.T) {
 	defer pg.Close()
 	pg.ShopOpen.Set(true)
 	tt := myui.NewTester(func() {
-		pg.shop(&shell.Shell{}, design.LightPalette, []protocol.ShopItem{{Id: "well", Title: "Well"}}, nil, "", true)
+		pg.shop(&shell.Shell{}, design.LightPalette, []protocol.ShopItem{{Id: "well", Title: "Well"}}, nil, "", true, func(string) {}, func() {})
 	}, 400, 500)
 	defer tt.Close()
 	for _, label := range []string{"farm-shop-buy-well", "farm-shop-refresh", "farm-share-channel", "farm-repo-templates"} {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"io"
+	"sync/atomic"
 	"testing"
 
 	"vibevalley.dev/vibevalley/internal/core"
@@ -25,7 +26,7 @@ func TestMediaServiceIsolatedCASInputsJobsAndLibrary(t *testing.T) {
 	t.Cleanup(func() { _ = sqlSvc.Close() })
 
 	clk := kitcore.NewManualClock(1_735_000_000_000)
-	var synced protocol.SliceMask
+	var opsSynced atomic.Bool
 	holdWorker := make(chan struct{})
 	svc := New(Deps{
 		MediaRepo:   sqlSvc.Media,
@@ -34,7 +35,9 @@ func TestMediaServiceIsolatedCASInputsJobsAndLibrary(t *testing.T) {
 		Clock:       clk,
 		Home:        home,
 		SyncSlices: func(_ context.Context, mask protocol.SliceMask) {
-			synced |= mask
+			if mask&protocol.SliceMaskOps != 0 {
+				opsSynced.Store(true)
+			}
 		},
 		SceneAccount: func(scene protocol.ProviderScene) (*protocol.SceneAccount, bool) {
 			if scene == protocol.ProviderSceneSpeech {
@@ -108,7 +111,7 @@ func TestMediaServiceIsolatedCASInputsJobsAndLibrary(t *testing.T) {
 	if _, apiErr := svc.UploadMediaInput(ctx, inp.Id, "audio/wav", bytes.NewReader(wavBytes)); apiErr != nil {
 		t.Fatalf("upload input: %v", apiErr)
 	}
-	synced = 0
+	opsSynced.Store(false)
 	job, apiErr := svc.SpeechCreate(ctx, protocol.MediaSpeechRequest{
 		Text:       "Good morning!",
 		Voice:      "narrator",
@@ -119,7 +122,7 @@ func TestMediaServiceIsolatedCASInputsJobsAndLibrary(t *testing.T) {
 	if apiErr != nil {
 		t.Fatalf("speech create: %v", apiErr)
 	}
-	if synced&protocol.SliceMaskOps == 0 {
+	if !opsSynced.Load() {
 		t.Fatalf("expected SpeechCreate to sync SliceMaskOps")
 	}
 	if summary := core.ProjectOpsMediaSummary(svc.JobList(ctx)); summary.ActiveCount < 1 {
@@ -134,7 +137,12 @@ func TestMediaServiceIsolatedCASInputsJobsAndLibrary(t *testing.T) {
 	if _, apiErr := svc.LibraryAdd(ctx, protocol.LibraryAddRequest{Attachment: &att1.Id}); apiErr != nil {
 		t.Fatalf("library add: %v", apiErr)
 	}
-	if len(svc.LibraryList(ctx, protocol.LibraryListRequest{})) != 1 {
-		t.Fatalf("expected 1 library item")
+	if items, e := svc.LibraryList(ctx, protocol.LibraryListRequest{}); e != nil || len(items) != 1 {
+		t.Fatalf("expected 1 library item, got %d (%v)", len(items), e)
+	}
+	closed, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, e := svc.LibraryList(closed, protocol.LibraryListRequest{}); e == nil {
+		t.Fatal("a failed library read must not be reported as an empty library")
 	}
 }

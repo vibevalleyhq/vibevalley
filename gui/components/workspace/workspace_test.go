@@ -6,6 +6,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/workspace"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 func TestSidebarKeyedReuseAndMenuZeroListRebuild(t *testing.T) {
@@ -215,6 +216,16 @@ func TestFilesPaneTreeAndOpenFileTabs(t *testing.T) {
 	defer tester.Close()
 	tester.Frame()
 
+	checkTreeHeader := func() {
+		t.Helper()
+		button, ok := tester.Find("right-files-collapse-all")
+		first, found := tester.Find("tree-node-src")
+		if !ok || !found || button.Y+button.H > first.Y {
+			t.Fatalf("toolbar overlaps first file status: button=%+v first=%+v", button, first)
+		}
+	}
+	checkTreeHeader()
+
 	for _, lbl := range []string{"tree-node-src", "tree-node-src-main-go", "right-files-collapse-all"} {
 		if err := tester.Click(lbl); err != nil {
 			t.Fatalf("click %s: %v", lbl, err)
@@ -226,6 +237,7 @@ func TestFilesPaneTreeAndOpenFileTabs(t *testing.T) {
 
 	activeFile.Set("src/main.go")
 	tester.Frame()
+	checkTreeHeader()
 	if _, ok := tester.Find("projects-files-split"); !ok {
 		t.Fatalf("expected Left|Right projects-files-split when open file is active")
 	}
@@ -335,7 +347,7 @@ func TestSidebarFloatingMountPopoverAndSessionMenuZeroLayoutShift(t *testing.T) 
 		t.Fatalf("expected Mount Local Repo popover not to shift repo list Y (%v -> %v)", repoBefore.Y, repoDuringMount.Y)
 	}
 	mountPath.Set("/Users/demo/repo")
-	if err := tester.Click("projects-mount-confirm"); err != nil {
+	if err := tester.Click(locales.ProjectsMount()); err != nil {
 		t.Fatalf("click projects-mount-confirm: %v", err)
 	}
 	tester.Frame()
@@ -427,5 +439,36 @@ func TestFilesPanePreservesTreeScrollOnFileClick(t *testing.T) {
 	}
 	if afterY := treeScroll.Y(); afterY != scrolledY {
 		t.Fatalf("expected files tree scroll Y=%v to stay stable on click, got %v", scrolledY, afterY)
+	}
+}
+
+func TestBlankProjectHintRemainsVisibleWhileNaming(t *testing.T) {
+	var created string
+	tt := myui.NewTester(func() {
+		workspace.Sidebar(design.LightPalette, workspace.SidebarProps{
+			ProjectNameSig:  myui.NewSignal(""),
+			OnCreateProject: func(name string) { created = name },
+		})
+	}, 280, 640)
+	defer tt.Close()
+	tt.Frame()
+	for _, label := range []string{"sidebar-add-repo", "projects-create-name-input"} {
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	tt.Type("demo")
+	tt.Frame()
+	hint, visible := tt.Find(locales.ProjectsNoRepositoryRequired())
+	field, editable := tt.Find("projects-create-name-input")
+	if !visible || !editable || hint.Y+hint.H > field.Y || hint.X+hint.W > 280 {
+		t.Fatalf("expected the hint above the name field: hint=%+v field=%+v", hint, field)
+	}
+	if err := tt.Click("projects-create-confirm"); err != nil || created != "demo" {
+		t.Fatalf("create project returned %q, err=%v", created, err)
+	}
+	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
+		t.Fatalf("untracked=%v static=%v", tt.Untracked(), tt.StaticEffects())
 	}
 }

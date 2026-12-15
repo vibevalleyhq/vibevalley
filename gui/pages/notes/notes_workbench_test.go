@@ -252,7 +252,10 @@ func newTestNotesShell(t *testing.T) (*Page, *shell.Shell, *bridge.Bridge) {
 }
 
 func TestNotesWorkbenchCRDTAndSuggestionsAndUndo(t *testing.T) {
-	st, sh, _ := newTestNotesShell(t)
+	st, sh, b := newTestNotesShell(t)
+	if err := b.AttachEmbedded(&failingNotesOpTransport{failOps: map[string]error{protocol.EndpointNoteContentGet.Op(): context.Canceled}}); err != nil {
+		t.Fatal(err)
+	}
 
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
@@ -262,11 +265,9 @@ func TestNotesWorkbenchCRDTAndSuggestionsAndUndo(t *testing.T) {
 	}, 1280, 800)
 	tester.Frame()
 
-	// Verify live CRDT peer cursors are initialized and initial suggestion is pending.
 	st.mu.Lock()
-	if len(st.Peers) < 2 {
-		st.mu.Unlock()
-		t.Fatalf("expected live CRDT peers, got %d", len(st.Peers))
+	if peers := st.documentPresencesLocked("note-arch", st.DocBlocks); len(peers) != 0 {
+		t.Fatalf("unexpected peers: %v", peers)
 	}
 	if len(st.Suggestions) != 1 || st.Suggestions[0].Status != "pending" {
 		st.mu.Unlock()
