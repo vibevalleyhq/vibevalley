@@ -144,6 +144,7 @@ var (
 		style.Gap(4),
 	)
 	agentLoadingRow = style.Of(
+		style.Direction(style.Horizontal),
 		style.Gap(8),
 		style.Align(style.Center),
 		style.MinWidth(0),

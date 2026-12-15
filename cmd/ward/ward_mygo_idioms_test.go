@@ -12,6 +12,9 @@ type Attr struct{}
 func Of(attrs ...Attr) Attr { return Attr{} }
 func Padding(_ float32) Attr { return Attr{} }
 func Opacity(_ float32) Attr { return Attr{} }
+type Dir int
+const Horizontal Dir = 1
+func Direction(_ Dir) Attr { return Attr{} }
 `)
 	writeTestFile(t, dir, "fake/ui/ui.go", `package ui
 type Signal[T any] struct{ v T }
@@ -19,6 +22,7 @@ func (s *Signal[T]) Set(v T) { s.v = v }
 func (s *Signal[T]) Get() T { return s.v }
 type ScrollState struct{}
 type Elem struct{}
+func (e Elem) BaseStyle(_ ...any) Elem { return e }
 func (e Elem) Children(fn func()) Elem { return e }
 func (e Elem) Label(_ string) Elem { return e }
 func (e Elem) OnClick(fn func()) Elem { return e }
@@ -71,6 +75,8 @@ import (
 	"example.com/mygoi/gui/design"
 )
 var okBundle = style.Of(style.Padding(8))
+var okRowBundle = style.Of(style.Direction(style.Horizontal), style.Padding(4))
+var badRowBundle = style.Of(style.Padding(4))
 func Render(q *myui.Signal[string], hovered *myui.Signal[bool], open func() bool) {
 	_ = okBundle
 	// Bad: local const style.Of
@@ -112,6 +118,10 @@ func Render(q *myui.Signal[string], hovered *myui.Signal[bool], open func() bool
 		okMenu = design.Menu(hovered)
 		okMenu.Trigger.Label("ok")
 	})
+	// Bad: myui.Row().BaseStyle without style.Direction(style.Horizontal)
+	myui.Row().Label("bad-row").BaseStyle(badRowBundle)
+	// Clean: myui.Row().BaseStyle with style.Direction(style.Horizontal)
+	myui.Row().Label("ok-row").BaseStyle(okRowBundle)
 	_ = okMenu
 }
 `)
@@ -130,6 +140,7 @@ func Render(q *myui.Signal[string], hovered *myui.Signal[bool], open func() bool
 		"no-local-const-style-of",
 		"no-hover-signal-write",
 		"no-menu-trigger-scope-mismatch",
+		"row-base-style-direction",
 		"no-retired-ui-path",
 	}
 	for _, r := range wantRules {

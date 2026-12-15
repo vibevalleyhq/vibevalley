@@ -237,6 +237,7 @@ var (
 		style.BorderWidth(1),
 	)
 	contextUsageBannerOuterStyle = style.Of(
+		style.Direction(style.Horizontal),
 		style.Width(style.Percent(100)),
 		style.Padding(3, 14, 3, 14),
 		style.Align(style.Center),
@@ -244,6 +245,7 @@ var (
 		style.NoShrink(true),
 	)
 	contextUsageBannerInnerStyle = style.Of(
+		style.Direction(style.Horizontal),
 		style.Width(style.Percent(100)),
 		style.MaxWidth(800),
 		style.Padding(4, 10, 4, 10),

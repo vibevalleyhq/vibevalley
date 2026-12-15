@@ -44,6 +44,7 @@ var (
 		style.Overflow(style.Clip),
 	)
 	teamPanelHeaderStyle = style.Of(
+		style.Direction(style.Horizontal),
 		style.NoShrink(true),
 		style.Height(34),
 		style.PaddingX(12),
