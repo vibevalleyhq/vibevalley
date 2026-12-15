@@ -5,7 +5,7 @@ package platform
 import (
 	"sync"
 
-	"github.com/ebitengine/purego"
+	"vibevalley.dev/vibevalley/pkg/nativeabi"
 )
 
 // macOS os_log_type_t constants matching <os/log.h>.
@@ -19,20 +19,31 @@ const (
 
 var (
 	osLogInitOnce sync.Once
+	osLogLib      *nativeabi.Library
 	osLogCreateFn func(subsystem, category string) uintptr
 	osLogEnableFn func(log uintptr, logType uint8) bool
 	osLogReady    bool
 )
 
+func init() {
+	nativeabi.RegisterProbe("host.platform", func() nativeabi.ProbeReport {
+		initFoundationABI()
+		initProcRusage()
+		initOSLog()
+		return nativeabi.Summarize("host.platform", foundationLib, procRusageLib, osLogLib)
+	})
+}
+
 func initOSLog() {
 	osLogInitOnce.Do(func() {
-		lib, err := purego.Dlopen("/usr/lib/libSystem.B.dylib", purego.RTLD_LAZY|purego.RTLD_GLOBAL)
+		lib, err := nativeabi.Open("/usr/lib/libSystem.B.dylib")
 		if err != nil {
 			return
 		}
-		purego.RegisterLibFunc(&osLogCreateFn, lib, "os_log_create")
-		purego.RegisterLibFunc(&osLogEnableFn, lib, "os_log_type_enabled")
-		osLogReady = osLogCreateFn != nil && osLogEnableFn != nil
+		lib.Bind(&osLogCreateFn, "os_log_create")
+		lib.Bind(&osLogEnableFn, "os_log_type_enabled")
+		osLogLib = lib
+		osLogReady = lib.OK() && osLogCreateFn != nil && osLogEnableFn != nil
 	})
 }
 

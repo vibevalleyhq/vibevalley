@@ -2,7 +2,6 @@ package chat_test
 
 import (
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -49,7 +48,7 @@ func contextSegments(items int) []chat.AgentContextSegment {
 	}
 }
 
-func TestAgentThinkingAndLimits(t *testing.T) {
+func TestAgentLoadingContextUsageSearchAndWorkspace(t *testing.T) {
 	for _, th := range agentThemes() {
 		for _, motionOff := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s/motionOff=%v", th.name, motionOff), func(t *testing.T) {
@@ -57,48 +56,65 @@ func TestAgentThinkingAndLimits(t *testing.T) {
 				design.SetMotionDisabled(motionOff)
 				t.Cleanup(design.ResetMotionOverride)
 				expanded := myui.NewSignal("")
-				reasoning := myui.NewSignal(false)
-				upgraded := 0
+				wsTab := myui.NewSignal(chat.WorkspaceTabFiles)
+				compacted := 0
+				openedURL := ""
 				tt := myui.NewTester(func() {
 					design.ApplyTheme(p)
-					myui.Column().Style(style.Padding(12), style.Gap(10), style.Width(560), style.Height(1100)).Children(func() {
-						for _, m := range []chat.ThinkingMode{chat.ThinkingWave, chat.ThinkingSpin, chat.ThinkingStars, chat.ThinkingInfinity, chat.ThinkingTimer} {
-							chat.AgentThinking(chat.AgentThinkingProps{Mode: m, Label: "Planning the migration", Detail: "3 files", ElapsedSec: 14, Active: true}, p)
-							chat.AgentThinking(chat.AgentThinkingProps{Mode: m, Active: false}, p)
+					myui.Column().Style(style.Padding(12), style.Gap(10), style.Width(640), style.Height(1600)).Children(func() {
+						for _, m := range []chat.AgentLoadingMode{chat.AgentLoadingWave, chat.AgentLoadingSpin, chat.AgentLoadingStars, chat.AgentLoadingInfinity, chat.AgentLoadingTimer} {
+							chat.AgentLoading(chat.AgentLoadingProps{Mode: m, Label: "Planning the migration", Stage: "Step 1", Detail: "3 files", ElapsedSec: 14, Active: true}, p)
+							chat.AgentLoading(chat.AgentLoadingProps{Mode: m, Active: false}, p)
 						}
-						chat.ReasoningBlock(chat.ReasoningBlockProps{Streaming: true, Text: "Weighing two options…"}, p)
-						chat.ReasoningBlock(chat.ReasoningBlockProps{ID: "settled", Duration: 8400 * time.Millisecond, Text: "Settled reasoning body", Expanded: reasoning}, p)
-						chat.AgentLimitsCard(chat.AgentLimitsProps{
-							Title: "Usage", PlanLabel: "Max", OnUpgrade: func() { upgraded++ },
-							ContextLimit: 200_000, ContextSegments: contextSegments(6), Expanded: expanded,
+						chat.ContextUsageBar(p, chat.ContextUsageBarProps{
+							Mode: chat.ContextUsageFull,
+							Telemetry: chat.TelemetrySummary{
+								ContextUsed:   170_000,
+								ContextWindow: 200_000,
+								ContextPct:    85,
+								CacheHitPct:   62,
+							},
+							Segments: contextSegments(6),
+							Expanded: expanded,
 							Quotas: []chat.AgentQuota{
 								{Label: "5-hour", Ratio: 0.42, ValueLabel: "42%", ResetLabel: "Resets in 2h 14m"},
 								{Label: "Weekly", Ratio: 0.93, ValueLabel: "93%", ResetLabel: "Resets Mon 09:00"},
 							},
-							Items: []chat.AgentLimitItem{{Label: "Requests", Used: 80, Limit: 100}},
+							CanCompact: true,
+							OnCompact:  func() { compacted++ },
+						})
+						chat.SearchSourceList(chat.SearchSourceListProps{
+							Query: "mygo run-once signals",
+							Sources: []chat.SearchSourceItem{
+								{Title: "MyGo UI Guide", Domain: "mygo.dev", Snippet: "Run-once reactive primitives.", URL: "https://mygo.dev/ui"},
+							},
+							OnOpenURL: func(u string) { openedURL = u },
 						}, p)
-						chat.AgentLimitsCard(chat.AgentLimitsProps{}, p)
-						chat.AgentLimitsCard(chat.AgentLimitsProps{ContextSegments: []chat.AgentContextSegment{{Label: strings.Repeat("Long ", 30), Tokens: 0}}}, p)
+						chat.ThoughtChain(p, chat.ThoughtChainProps{
+							Items: []chat.ThoughtChainItem{
+								{Kind: chat.ThoughtChainThinking, Thinking: &chat.ThinkingBlockProps{Seq: 1, Text: "Checking layout", DurationMs: 1200}},
+								{Kind: chat.ThoughtChainTool, Tool: &chat.ToolUseBarProps{Seq: 2, Preview: chat.ToolPreviewData{Kind: chat.ToolPreviewRead, ToolName: "Read", Title: "Read", FilePath: "a.go"}}},
+							},
+						})
+						myui.Dynamic(func() {
+							chat.AgentWorkspace(p, chat.AgentWorkspaceProps{
+								ActiveTab:    wsTab.Get(),
+								ChangesCount: 3,
+								ActivePath:   "gui/components/chat/composer.go",
+								OnSelectTab:  func(next chat.WorkspaceTab) { wsTab.Set(next) },
+								Body: func() {
+									design.Text("workspace body", design.RoleMuted, p)
+								},
+							})
+						})
 					})
-				}, 560, 1100)
+				}, 640, 1600)
 				tt.Frame()
-				if motionOff == false {
+				if !motionOff {
 					tt.Advance(300 * time.Millisecond)
 				}
 				if !tt.HasText("0:14") || !tt.HasText("Thinking…") {
-					t.Fatalf("missing timer or shimmer label; texts=%v", tt.Texts())
-				}
-				if tt.HasText("Settled reasoning body") {
-					t.Fatalf("settled reasoning must start collapsed")
-				}
-				if !tt.HasText("Thought for 8s") {
-					t.Fatalf("settled title missing")
-				}
-				if err := tt.Click("reasoning-toggle-settled"); err != nil {
-					t.Fatalf("click reasoning-toggle-settled: %v", err)
-				}
-				if !reasoning.Peek() {
-					t.Fatalf("reasoning did not expand")
+					t.Fatalf("missing timer or loading label; texts=%v", tt.Texts())
 				}
 				if err := tt.Click("limits-seg-messages"); err != nil {
 					t.Fatalf("click limits-seg-messages: %v", err)
@@ -115,94 +131,11 @@ func TestAgentThinkingAndLimits(t *testing.T) {
 				if err := tt.Click("limits-seg-system"); err != nil || expanded.Peek() != "" {
 					t.Fatalf("second click should collapse: err=%v expanded=%q", err, expanded.Peek())
 				}
-				if err := tt.Click("agent-limits-upgrade"); err != nil || upgraded != 1 {
-					t.Fatalf("upgrade click err=%v n=%d", err, upgraded)
+				if err := tt.Click("chat-context-compact-now"); err != nil || compacted != 1 {
+					t.Fatalf("compact click err=%v n=%d", err, compacted)
 				}
-				assertAgentClean(t, tt)
-			})
-		}
-	}
-}
-
-func TestComposerSuite(t *testing.T) {
-	for _, th := range agentThemes() {
-		for _, motionOff := range []bool{true, false} {
-			t.Run(fmt.Sprintf("%s/motionOff=%v", th.name, motionOff), func(t *testing.T) {
-				p := th.p
-				design.SetMotionDisabled(motionOff)
-				t.Cleanup(design.ResetMotionOverride)
-				draft := myui.NewSignal("")
-				running := myui.NewSignal(false)
-				var perm chat.PermissionMode
-				var sent, stopped, attach, mic, model, steered, dismissed, pillRemoved, cancelled int
-				var effort int
-				var steerID string
-				tt := myui.NewTester(func() {
-					design.ApplyTheme(p)
-					myui.Column().Style(style.Padding(12), style.Gap(14), style.Width(720), style.Height(1300)).Children(func() {
-						chat.ComposerLoader(chat.ComposerLoaderProps{Label: "Building", Stage: "2/4", Progress: 0.5, OnCancel: func() { cancelled++ }}, p)
-						chat.ComposerLoader(chat.ComposerLoaderProps{Active: true, Body: func() {
-							myui.Box().Style(style.Width(style.Percent(100)), style.Height(60), style.Radius(16), style.Background(p.Elevated))
-						}}, p)
-						chat.ComposerLoader(chat.ComposerLoaderProps{Active: false, Radius: 4, Body: func() {
-							myui.Box().Style(style.Width(style.Percent(100)), style.Height(20))
-						}}, p)
-						chat.ComposerAttachments(chat.ComposerAttachmentsProps{Items: []chat.ComposerAttachment{
-							{ID: "a", Name: "screenshot.png", Meta: "PNG · 1.2 MB", Kind: chat.AttachImage},
-							{ID: "b", Name: "spec", Meta: "PDF", Kind: chat.AttachDocument, Uploading: true, Progress: 0.4},
-							{ID: "c", Name: "budget.xlsx", Kind: chat.AttachSpreadsheet, Uploading: true, Progress: 0},
-							{ID: "d", Name: "deck.pptx", Kind: chat.AttachPresentation, Uploading: true, Progress: 1},
-							{ID: "e", Name: "main.go", Kind: chat.AttachCode},
-							{ID: "f", Name: strings.Repeat("very-long-clip-name-", 8) + ".mp4", Kind: chat.AttachVideo},
-						}, OnDismiss: func(string) { dismissed++ }, OnOpen: func(string) {}}, p)
-						chat.ContextPills(chat.ContextPillsProps{Items: []chat.ContextPill{
-							{ID: "pf", Kind: chat.PillFile, Label: "@gui/design/tokens.go"},
-							{ID: "pc", Kind: chat.PillCommand, Label: "/review"},
-							{ID: "pi", Kind: chat.PillIssue, Label: "#4821"},
-							{ID: "pg", Kind: chat.PillGitRef, Label: "feat/agent-suite"},
-						}, OnRemove: func(string) { pillRemoved++ }}, p)
-						chat.QueuedPromptsBar(chat.QueuedPromptsBarProps{Items: []chat.QueuedPrompt{
-							{ID: "q1", Text: "Then run the whole test suite"}, {ID: "q2", Text: strings.Repeat("and clean up ", 20)},
-						}, OnSteer: func(id string) { steered++; steerID = id }, OnRemove: func(string) {}, OnClear: func() {}}, p)
-						chat.ComposerPanel(chat.ComposerPanelProps{
-							Draft: draft, RunningSig: running,
-							Attachments: chat.ComposerAttachmentsProps{Items: []chat.ComposerAttachment{{ID: "z", Name: "x.png", Kind: chat.AttachImage}}},
-							Pills:       chat.ContextPillsProps{Items: []chat.ContextPill{{ID: "zp", Kind: chat.PillFile, Label: "@a.go"}}},
-							Queue:       &chat.QueuedPromptsBarProps{Items: []chat.QueuedPrompt{{ID: "pq", Text: "next"}}},
-							Status:      &chat.ComposerStatusTabProps{Branch: "feat/x", Added: 120, Removed: 8, Project: "vibevalley", ContextPct: 42, OnBranch: func() {}},
-							Permission:  chat.PermissionAuto, OnPermission: func(m chat.PermissionMode) { perm = m },
-							Model: "Claude Opus", Engine: "claude", Effort: 2, OnEffort: func(n int) { effort = n }, OnModel: func() { model++ },
-							OnAttach: func() { attach++ }, OnMic: func() { mic++ },
-							OnSend: func() { sent++ }, OnStop: func() { stopped++ },
-						}, p)
-						chat.ComposerStatusTab(chat.ComposerStatusTabProps{Branch: strings.Repeat("branch", 30), Project: "p", ContextPct: 150}, p)
-					})
-				}, 720, 1300)
-				tt.Frame()
-				tt.Advance(120 * time.Millisecond)
-				for _, label := range []string{"composer-loader-cancel", "attachment-dismiss-a", "pill-remove-pc", "queued-steer-q1",
-					"composer-permission", "composer-effort", "composer-model", "composer-attach", "composer-mic", "composer-send", "composer-stop"} {
-					if label == "composer-stop" {
-						running.Set(true)
-						tt.Frame()
-					}
-					if err := tt.Click(label); err != nil {
-						t.Fatalf("click %s: %v", label, err)
-					}
-				}
-				running.Set(false)
-				tt.Frame()
-				if err := tt.Focus("composer-input"); err != nil {
-					t.Fatalf("focus input: %v", err)
-				}
-				tt.Type("ship it")
-				if draft.Peek() != "ship it" {
-					t.Fatalf("draft = %q", draft.Peek())
-				}
-				if cancelled != 1 || dismissed != 1 || pillRemoved != 1 || steered != 1 || steerID != "q1" || perm != chat.PermissionPlan ||
-					effort != 3 || model != 1 || attach != 1 || mic != 1 || sent != 1 || stopped != 1 {
-					t.Fatalf("callbacks cancel=%d dismiss=%d pill=%d steer=%d/%s perm=%q effort=%d model=%d attach=%d mic=%d sent=%d stop=%d",
-						cancelled, dismissed, pillRemoved, steered, steerID, perm, effort, model, attach, mic, sent, stopped)
+				if err := tt.Click("search-source-item-0"); err != nil || openedURL != "https://mygo.dev/ui" {
+					t.Fatalf("search source click err=%v url=%q", err, openedURL)
 				}
 				assertAgentClean(t, tt)
 			})

@@ -52,7 +52,7 @@ func renderNotesBaseEmbedDocBlock(p design.Palette, s *shell.Shell, st *Page, cu
 				design.Text(locales.NotesEmbeddedBase()+targetID, design.RoleMuted, p, style.TextColor(p.Ink))
 			})
 			myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-				fIn := myui.TextInput(st.BaseEmbedFilter)
+				fIn := design.BareInput(st.BaseEmbedFilter, p)
 				fIn.Placeholder(locales.NotesFilterRows2())
 				fIn.Style(style.Width(130), style.Height(24), style.PaddingX(6), style.Radius(design.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.FontSize(11), style.TextColor(p.Ink))
 				fIn.Label("notes-base-embed-filter-" + cur.ID)

@@ -10,10 +10,10 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// PlanApprovalCard
+// Plan steps & Risk levels (shared with PlanReviewCard & ToolApprovalCard)
 // ---------------------------------------------------------------------------
 
-// PlanStep is one line of the pre-execution checklist inside PlanApprovalCard.
+// PlanStep is one line of the pre-execution checklist inside PlanReviewCard.
 type PlanStep struct {
 	Title  string
 	Detail string
@@ -21,29 +21,18 @@ type PlanStep struct {
 	Files  []string
 }
 
-// PlanApprovalCardProps configures the R2 PlanApprovalCard: a step checklist the user approves before the agent runs.
-type PlanApprovalCardProps struct {
-	// Title replaces the default "Plan" header word.
-	Title string
-	Steps []PlanStep
-	// Approved settles the card: the action row is replaced by an "Approved" chip.
-	Approved     bool
-	ApproveLabel string
-	ReviseLabel  string
-	OnApprove    func()
-	OnRevise     func()
-}
+// RiskLevel grades how dangerous a confirmed tool action is.
+type RiskLevel string
+
+const (
+	RiskLow    RiskLevel = "low"
+	RiskMedium RiskLevel = "medium"
+	RiskHigh   RiskLevel = "high"
+)
 
 var (
 	agentFlowHeaderRow = agentFullRow
-	agentFlowActionRow = style.Of(
-		style.Direction(style.Horizontal),
-		style.Width(style.Percent(100)),
-		style.Align(style.Center),
-		style.Gap(8),
-		style.PaddingTop(2),
-	)
-	agentFlowFileChip = style.Of(
+	agentFlowFileChip  = style.Of(
 		style.Direction(style.Horizontal),
 		style.Align(style.Center),
 		style.Gap(4),
@@ -52,21 +41,6 @@ var (
 		style.PaddingX(6),
 		style.PaddingY(2),
 		style.Radius(design.DefaultRadii.SM),
-	)
-	agentFlowCmdBlock = style.Of(
-		style.Direction(style.Horizontal),
-		style.Width(style.Percent(100)),
-		style.MinWidth(0),
-		style.Padding(8, 10),
-		style.Gap(6),
-		style.Radius(design.DefaultRadii.MD),
-		style.BorderWidth(1),
-	)
-	agentFlowCmdText = style.Of(
-		design.FontMono(),
-		style.FontSize(design.DefaultTypography.SizeXS.Size),
-		style.LineHeight(design.DefaultTypography.SizeXS.LineHeight),
-		style.MaxLines(6),
 	)
 	agentFlowGlyphBtn = style.Of(
 		style.Width(26),
@@ -85,62 +59,6 @@ var (
 		style.TextAlign(style.Center),
 	)
 )
-
-// PlanApprovalCard renders an agent plan as a vertical checklist with "Approve & Execute" and "Revise" actions.
-func PlanApprovalCard(props PlanApprovalCardProps, p design.Palette) myui.Element {
-	title := props.Title
-	if title == "" {
-		title = "Plan"
-	}
-	approveLbl := props.ApproveLabel
-	if approveLbl == "" {
-		approveLbl = "Approve & Execute"
-	}
-	reviseLbl := props.ReviseLabel
-	if reviseLbl == "" {
-		reviseLbl = "Revise"
-	}
-	done := 0
-	for _, s := range props.Steps {
-		if s.State == AgentStepDone {
-			done++
-		}
-	}
-	noun := "steps"
-	if len(props.Steps) == 1 {
-		noun = "step"
-	}
-	return agentCard("plan-card", p, func() {
-		myui.Row().BaseStyle(agentFlowHeaderRow).Children(func() {
-			design.Icon("idea", design.IconSizeSM, p.Accent)
-			myui.Text(fmt.Sprintf("%s · %d %s", title, len(props.Steps), noun)).Style(agentTitleAttrs, style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0))
-			if props.Approved {
-				design.TagWithIcon("check", "Approved", design.TagToneOk, p).Label("plan-approved")
-			} else if done > 0 {
-				agentCaption(fmt.Sprintf("%d/%d done", done, len(props.Steps)), p.Faint)
-			}
-		})
-		myui.Column().Style(style.Width(style.Percent(100)), style.MinWidth(0)).Children(func() {
-			for i, st := range props.Steps {
-				agentFlowPlanRow(i, st, i == len(props.Steps)-1, p)
-			}
-		})
-		if props.Approved {
-			return
-		}
-		myui.Row().BaseStyle(agentFlowActionRow).Children(func() {
-			agentSpacer()
-			revise := design.Button(reviseLbl, design.ButtonOptions{Tone: design.ButtonSecondary, Size: design.ControlSizeSM}, p).Label("plan-revise")
-			if props.OnRevise != nil {
-				revise.OnClick(props.OnRevise)
-			}
-			approve := design.Button(approveLbl, design.ButtonOptions{Tone: design.ButtonPrimary, Size: design.ControlSizeSM, LeadingIcon: "play"}, p).Label("plan-approve")
-			if props.OnApprove != nil {
-				approve.OnClick(props.OnApprove)
-			}
-		})
-	})
-}
 
 func agentFlowPlanRow(i int, st PlanStep, last bool, p design.Palette) {
 	ink := p.Ink
@@ -166,106 +84,10 @@ func agentFlowPlanRow(i int, st PlanStep, last bool, p design.Palette) {
 }
 
 // ---------------------------------------------------------------------------
-// ConfirmationCard
+// CheckpointBar
 // ---------------------------------------------------------------------------
 
-// RiskLevel grades how dangerous the confirmed action is.
-type RiskLevel string
-
-const (
-	RiskLow    RiskLevel = "low"
-	RiskMedium RiskLevel = "medium"
-	RiskHigh   RiskLevel = "high"
-)
-
-// ConfirmationCardProps configures the R2 ConfirmationCard permission prompt.
-type ConfirmationCardProps struct {
-	Title       string
-	Description string
-	// Command is shown in a monospace block; empty hides the block.
-	Command string
-	Risk    RiskLevel
-	// Reason explains the risk badge in one line.
-	Reason      string
-	OnAllowOnce func()
-	OnAlways    func()
-	OnDeny      func()
-}
-
-// ConfirmationCard asks the user to allow a tool action once, always, or deny it; RiskHigh turns the card danger-toned.
-func ConfirmationCard(props ConfirmationCardProps, p design.Palette) myui.Element {
-	risk := props.Risk
-	if risk == "" {
-		risk = RiskLow
-	}
-	tone, icon, riskText, ink := design.TagToneOk, "check", "Low risk", p.OkInk
-	switch risk {
-	case RiskMedium:
-		tone, icon, riskText, ink = design.TagToneWait, "warn", "Medium risk", p.WarnInk
-	case RiskHigh:
-		tone, icon, riskText, ink = design.TagToneBad, "warn", "High risk", p.Berry
-	}
-	bg, border := p.Elevated, p.Line
-	if risk == RiskHigh {
-		bg, border = p.BadSoft, p.Berry.Alpha(0.55)
-	}
-	title := props.Title
-	if title == "" {
-		title = "Allow this action?"
-	}
-	return myui.Column().Label("confirmation-card").BaseStyle(
-		agentBlockCardBase,
-		style.Background(bg),
-		style.BorderColor(border),
-	).Children(func() {
-		myui.Row().BaseStyle(agentFlowHeaderRow).Children(func() {
-			iconName := "key"
-			if risk == RiskHigh {
-				iconName = "lock"
-			}
-			design.Icon(iconName, design.IconSizeSM, ink)
-			myui.Text(title).Style(agentTitleAttrs, style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0))
-			design.TagWithIcon(icon, riskText, tone, p).Label("confirmation-risk")
-		})
-		if props.Description != "" {
-			agentBody(props.Description, p.Muted, 3)
-		}
-		if props.Command != "" {
-			myui.Row().BaseStyle(agentFlowCmdBlock, style.Background(p.CodeBg), style.BorderColor(border)).Label("confirmation-command").Children(func() {
-				myui.Text("$").Style(agentFlowCmdText, style.TextColor(p.Faint), style.NoShrink(true))
-				myui.Text(props.Command).Style(agentFlowCmdText, style.TextColor(p.CodeInk), style.Grow(1), style.MinWidth(0))
-			})
-		}
-		if props.Reason != "" {
-			agentCaption(props.Reason, ink)
-		}
-		myui.Row().BaseStyle(agentFlowActionRow).Children(func() {
-			deny := design.Button("Deny", design.ButtonOptions{Tone: design.ButtonGhost, Size: design.ControlSizeSM}, p).Label("confirmation-deny")
-			if props.OnDeny != nil {
-				deny.OnClick(props.OnDeny)
-			}
-			agentSpacer()
-			always := design.Button("Always allow", design.ButtonOptions{Tone: design.ButtonSecondary, Size: design.ControlSizeSM}, p).Label("confirmation-always")
-			if props.OnAlways != nil {
-				always.OnClick(props.OnAlways)
-			}
-			onceTone := design.ButtonPrimary
-			if risk == RiskHigh {
-				onceTone = design.ButtonDanger
-			}
-			once := design.Button("Allow once", design.ButtonOptions{Tone: onceTone, Size: design.ControlSizeSM}, p).Label("confirmation-allow-once")
-			if props.OnAllowOnce != nil {
-				once.OnClick(props.OnAllowOnce)
-			}
-		})
-	})
-}
-
-// ---------------------------------------------------------------------------
-// CheckpointBar + CheckpointMarker
-// ---------------------------------------------------------------------------
-
-// CheckpointScope selects what CheckpointBar / CheckpointMarker restores.
+// CheckpointScope selects what CheckpointBar restores.
 type CheckpointScope string
 
 const (
@@ -283,7 +105,7 @@ const (
 )
 
 // CheckpointBarProps configures CheckpointBar: a horizontal timeline checkpoint & context-compaction
-// divider with icon, summary/saved-tokens pill, timestamp, and hover-revealed Restore action(s).
+// divider with icon, summary/saved-tokens pill, timestamp, and hover-revealed Restore action.
 type CheckpointBarProps struct {
 	Kind         CheckpointBarKind
 	Title        string
@@ -291,27 +113,11 @@ type CheckpointBarProps struct {
 	Time         string
 	RestoreLabel string
 	OnRestore    func(CheckpointScope)
-	// ShowScopeActions renders all three Restore code / chat / both buttons (used by CheckpointMarker).
-	ShowScopeActions bool
 	// TestLabel overrides the default "checkpoint-bar" element label.
 	TestLabel string
 }
 
-// CheckpointMarkerProps configures the legacy CheckpointMarker timeline rule (forwarded to CheckpointBar).
-type CheckpointMarkerProps struct {
-	// Title replaces the default "Checkpoint" word.
-	Title string
-	// Time is a preformatted clock string such as "14:02".
-	Time      string
-	OnRestore func(CheckpointScope)
-}
-
 var (
-	agentFlowRestoreActions = [...]struct {
-		scope CheckpointScope
-		label string
-	}{{CheckpointCode, "Restore code"}, {CheckpointChat, "Restore chat"}, {CheckpointBoth, "Restore both"}}
-
 	checkpointBarRow = style.Of(
 		style.Direction(style.Horizontal),
 		style.Width(style.Percent(100)),
@@ -337,7 +143,7 @@ var (
 )
 
 // CheckpointBar renders a horizontal timeline checkpoint or context-compaction divider with icon,
-// optional summary/saved-tokens pill, timestamp, and hover-revealed Restore button(s).
+// optional summary/saved-tokens pill, timestamp, and hover-revealed Restore button.
 func CheckpointBar(props CheckpointBarProps, p design.Palette) myui.Element {
 	title := props.Title
 	if title == "" {
@@ -370,17 +176,7 @@ func CheckpointBar(props CheckpointBarProps, p design.Palette) myui.Element {
 				myui.Text(props.Summary).Style(agentCaptionAttrs, style.TextColor(p.Faint))
 			})
 		}
-		if props.ShowScopeActions {
-			myui.Row().BaseStyle(checkpointBarActions).Children(func() {
-				for _, a := range agentFlowRestoreActions {
-					sc := a.scope
-					b := design.Button(a.label, design.ButtonOptions{Tone: design.ButtonGhost, Size: design.ControlSizeSM}, p).Label("checkpoint-restore-" + string(sc))
-					if props.OnRestore != nil {
-						b.OnClick(func() { props.OnRestore(sc) })
-					}
-				}
-			})
-		} else if props.OnRestore != nil {
+		if props.OnRestore != nil {
 			restoreLbl := props.RestoreLabel
 			if restoreLbl == "" {
 				restoreLbl = "Restore"
@@ -393,19 +189,6 @@ func CheckpointBar(props CheckpointBarProps, p design.Palette) myui.Element {
 		}
 		rule()
 	})
-}
-
-// CheckpointMarker forwards to CheckpointBar while preserving the legacy "checkpoint-marker" label
-// and three-scope restore buttons.
-func CheckpointMarker(props CheckpointMarkerProps, p design.Palette) myui.Element {
-	return CheckpointBar(CheckpointBarProps{
-		Kind:             CheckpointBarCheckpoint,
-		Title:            props.Title,
-		Time:             props.Time,
-		OnRestore:        props.OnRestore,
-		ShowScopeActions: true,
-		TestLabel:        "checkpoint-marker",
-	}, p)
 }
 
 // ---------------------------------------------------------------------------

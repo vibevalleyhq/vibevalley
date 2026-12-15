@@ -13,9 +13,9 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/pkg/nativeabi"
 )
 
 const (
@@ -263,10 +263,45 @@ type s3dMetalEngine struct {
 }
 
 var (
+	s3dABIOnce     sync.Once
+	s3dMetalLib    *nativeabi.Library
+	s3dCreateDevFn func() objc.ID
+	s3dMetalABIErr error
+
 	s3dEngineOnce sync.Once
 	s3dEngineInst *s3dMetalEngine
 	s3dEngineErr  error
 )
+
+func init() {
+	nativeabi.RegisterProbe("motion.world3d", func() nativeabi.ProbeReport {
+		_ = initS3DMetalABI()
+		if s3dMetalLib == nil {
+			rep := nativeabi.ProbeReport{Subsystem: "motion.world3d", Available: false, Degraded: true}
+			if s3dMetalABIErr != nil {
+				rep.Detail = s3dMetalABIErr.Error()
+			}
+			return rep
+		}
+		return nativeabi.Summarize("motion.world3d", s3dMetalLib)
+	})
+}
+
+func initS3DMetalABI() error {
+	s3dABIOnce.Do(func() {
+		lib, err := nativeabi.Open("/System/Library/Frameworks/Metal.framework/Metal")
+		if err != nil {
+			s3dMetalABIErr = err
+			return
+		}
+		lib.Bind(&s3dCreateDevFn, "MTLCreateSystemDefaultDevice")
+		s3dMetalLib = lib
+		if !lib.OK() {
+			s3dMetalABIErr = lib.Err()
+		}
+	})
+	return s3dMetalABIErr
+}
 
 func getS3DMetalEngine() (*s3dMetalEngine, error) {
 	s3dEngineOnce.Do(func() {
@@ -276,13 +311,10 @@ func getS3DMetalEngine() (*s3dMetalEngine, error) {
 }
 
 func initS3DMetalEngine() (*s3dMetalEngine, error) {
-	mtlLib, err := purego.Dlopen("/System/Library/Frameworks/Metal.framework/Metal", purego.RTLD_LAZY|purego.RTLD_GLOBAL)
-	if err != nil {
+	if err := initS3DMetalABI(); err != nil {
 		return nil, err
 	}
-	var createDev func() objc.ID
-	purego.RegisterLibFunc(&createDev, mtlLib, "MTLCreateSystemDefaultDevice")
-	dev := createDev()
+	dev := s3dCreateDevFn()
 	if dev == 0 {
 		return nil, fmt.Errorf("no Metal device")
 	}

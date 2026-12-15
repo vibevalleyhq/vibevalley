@@ -9,8 +9,8 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	"vibevalley.dev/vibevalley/pkg/nativeabi"
 )
 
 // Linux PipeWire / PulseAudio simple purego backend (CGO_ENABLED=0).
@@ -31,9 +31,12 @@ type paSampleSpec struct {
 }
 
 var (
-	linuxAudioOnce sync.Once
-	linuxHasPW     bool
-	linuxHasPulse  bool
+	linuxAudioOnce   sync.Once
+	linuxAudioErr    error
+	linuxPulseLib    *nativeabi.Library
+	linuxPulseErrLib *nativeabi.Library
+	linuxHasPW       bool
+	linuxHasPulse    bool
 
 	paSimpleNew   func(server, name *byte, dir int32, dev, stream *byte, spec *paSampleSpec, chmap, attr unsafe.Pointer, err *int32) uintptr
 	paSimpleWrite func(s uintptr, data unsafe.Pointer, bytes uintptr, err *int32) int32
@@ -42,21 +45,53 @@ var (
 	paStrerror    func(err int32) string
 )
 
+func init() {
+	nativeabi.RegisterProbe("voiceio", func() nativeabi.ProbeReport {
+		loadLinuxAudio()
+		if linuxPulseLib == nil {
+			rep := nativeabi.ProbeReport{Subsystem: "voiceio", Available: false, Degraded: true}
+			if linuxAudioErr != nil {
+				rep.Detail = linuxAudioErr.Error()
+			}
+			return rep
+		}
+		libs := []*nativeabi.Library{linuxPulseLib}
+		if linuxPulseErrLib != nil {
+			libs = append(libs, linuxPulseErrLib)
+		}
+		rep := nativeabi.Summarize("voiceio", libs...)
+		if !linuxHasPW {
+			rep.Degraded = true
+			if rep.Detail == "" {
+				rep.Detail = "libpipewire-0.3.so.0 unavailable; PulseAudio/PTT fallback active"
+			}
+		}
+		return rep
+	})
+}
+
 func loadLinuxAudio() {
 	linuxAudioOnce.Do(func() {
-		if pw, err := purego.Dlopen("libpipewire-0.3.so.0", purego.RTLD_LAZY); err == nil && pw != 0 {
+		if pw, err := nativeabi.Open("libpipewire-0.3.so.0"); err == nil && pw.OK() {
 			linuxHasPW = true
 		}
-		lib, err := purego.Dlopen("libpulse-simple.so.0", purego.RTLD_LAZY|purego.RTLD_GLOBAL)
-		if err != nil || lib == 0 {
+		lib, err := nativeabi.Open("libpulse-simple.so.0")
+		if err != nil {
+			linuxAudioErr = err
 			return
 		}
-		purego.RegisterLibFunc(&paSimpleNew, lib, "pa_simple_new")
-		purego.RegisterLibFunc(&paSimpleWrite, lib, "pa_simple_write")
-		purego.RegisterLibFunc(&paSimpleRead, lib, "pa_simple_read")
-		purego.RegisterLibFunc(&paSimpleFree, lib, "pa_simple_free")
-		if pLib, perr := purego.Dlopen("libpulse.so.0", purego.RTLD_LAZY); perr == nil && pLib != 0 {
-			purego.RegisterLibFunc(&paStrerror, pLib, "pa_strerror")
+		lib.Bind(&paSimpleNew, "pa_simple_new")
+		lib.Bind(&paSimpleWrite, "pa_simple_write")
+		lib.Bind(&paSimpleRead, "pa_simple_read")
+		lib.Bind(&paSimpleFree, "pa_simple_free")
+		linuxPulseLib = lib
+		if !lib.OK() {
+			linuxAudioErr = lib.Err()
+			return
+		}
+		if pLib, perr := nativeabi.Open("libpulse.so.0"); perr == nil {
+			pLib.BindOptional(&paStrerror, "pa_strerror")
+			linuxPulseErrLib = pLib
 		}
 		linuxHasPulse = true
 	})

@@ -384,7 +384,7 @@ func renderPendingCommentDraftCard(
 						design.Text(truncateQuoteRunes(draft.Quote, 80), design.RoleCaption, p, style.TextColor(p.Ink))
 					})
 			}
-			ta := myui.TextAreaBase(draftSig)
+			ta := design.BareTextArea(draftSig, p)
 			ta.Label("comment-draft-input")
 			ta.Placeholder(locales.NotesCommentDraftPlaceholder()).
 				Lines(2, 6).
@@ -404,6 +404,7 @@ func renderPendingCommentDraftCard(
 				})
 			ta.Style(
 				style.Width(style.Percent(100)),
+				style.MinWidth(0),
 				style.MinHeight(52),
 				style.Padding(6, 8),
 				style.Radius(design.DefaultRadii.SM),
@@ -583,7 +584,7 @@ func renderCommentRailThreads(
 				myui.Row().
 					Style(style.Width(style.Percent(100)), style.Gap(4), style.Align(style.Center), style.PaddingTop(4)).
 					Children(func() {
-						inp := myui.TextInput(replySig)
+						inp := design.BareInput(replySig, p)
 						inp.Label("comment-reply-input-" + cid)
 						inp.Placeholder(locales.NotesCommentReplyPlaceholder())
 						inp.OnSubmit(sendReply)

@@ -38,9 +38,6 @@ type AgentTaskListProps struct {
 	OnCompactContext func()
 }
 
-// TaskHudProps is a forwarding alias for AgentTaskListProps until callers switch directly.
-type TaskHudProps = AgentTaskListProps
-
 var (
 	taskHudFloatAnchorStyle = style.Of(
 		style.Position(style.Absolute),
@@ -155,11 +152,6 @@ func todoStatusToStepState(status string) AgentStepState {
 	default:
 		return AgentStepPending
 	}
-}
-
-// FloatingTaskHud forwards to AgentTaskList until callers switch directly.
-func FloatingTaskHud(p design.Palette, props TaskHudProps) {
-	AgentTaskList(p, props)
 }
 
 // AgentTaskList renders the collapsible task progress card (floating top-right HUD or inline card)
@@ -377,7 +369,7 @@ func AgentTaskList(p design.Palette, props AgentTaskListProps) {
 		})
 }
 
-func renderTaskHudBody(p design.Palette, props TaskHudProps) {
+func renderTaskHudBody(p design.Palette, props AgentTaskListProps) {
 	myui.Column().Style(style.Padding(10), style.Gap(10), style.Width(style.Percent(100))).Children(func() {
 		if len(props.Issues) > 0 {
 			myui.Column().Label("chat-task-hud-issues").Style(style.Gap(4)).Children(func() {

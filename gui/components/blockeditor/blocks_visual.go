@@ -118,7 +118,7 @@ func renderChartBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 
 			myui.Show(showSpec, func() {
 				myui.Box().Style(style.Width(style.Percent(100)), style.Padding(8)).Children(func() {
-					inp := myui.TextAreaBase(specDraft)
+					inp := design.HeadlessTextArea(specDraft)
 					inp.Label("chart-spec-editor-" + blk.ID)
 					inp.Lines(4, 12)
 					inp.Style(
@@ -208,7 +208,7 @@ func renderDiagramBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock
 			}
 
 			myui.Show(editing, func() {
-				inp := myui.TextAreaBase(draft)
+				inp := design.HeadlessTextArea(draft)
 				inp.Label("diagram-source-input-" + blk.ID)
 				inp.Lines(3, 12)
 				inp.Style(
@@ -287,7 +287,7 @@ func renderMathBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) {
 				})
 
 			myui.Show(editing, func() {
-				inp := myui.TextAreaBase(draft)
+				inp := design.HeadlessTextArea(draft)
 				inp.Label("math-input-" + blk.ID)
 				inp.Lines(2, 6)
 				inp.Style(

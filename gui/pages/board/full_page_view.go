@@ -333,7 +333,7 @@ func (pg *Page) renderIssueSheetHeading(
 
 	myui.Column().Label("issue-edit-form").Style(style.Gap(6), style.Width(style.Percent(100)), style.MinWidth(0)).Children(func() {
 		myui.Show(editing.Get, func() {
-			titleIn := myui.TextAreaBase(ex.editTitle)
+			titleIn := design.HeadlessTextArea(ex.editTitle)
 			titleIn.Label("issue-edit-title")
 			titleIn.Lines(1, 5)
 			titleIn.Placeholder(locales.BoardIssueTitle())
@@ -537,7 +537,7 @@ func (pg *Page) renderIssueSplitForm(s *shell.Shell, p design.Palette, ex *board
 	).Children(func() {
 		myui.Text(locales.BoardSplitSubIssues()).Style(
 			design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
-		splitIn := myui.TextAreaBase(ex.splitDraft)
+		splitIn := design.HeadlessTextArea(ex.splitDraft)
 		splitIn.Label("issue-split-input")
 		splitIn.Lines(3, 8)
 		splitIn.Placeholder(locales.BoardSplitTasksPlaceholder())

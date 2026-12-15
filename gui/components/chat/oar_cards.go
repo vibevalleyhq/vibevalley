@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 // FailureRecoveryBannerProps configures OAR's structured FailureDetail + FailureAdvice recovery card.
@@ -160,23 +161,10 @@ func FailureRecoveryBanner(p design.Palette, props FailureRecoveryBannerProps) {
 		})
 }
 
-// ContextCategoryItem represents one category slice in OAR's ReadContextBreakdown.
-type ContextCategoryItem struct {
-	ID     string
-	Label  string
-	Tokens int64
-}
-
-// AgentUsageSlice summarizes per-agent token & cost attribution from OAR's FoldSessionUsage.
-type AgentUsageSlice struct {
-	AgentName    string
-	Runtime      string
-	InputTokens  int64
-	CachedTokens int64
-	OutputTokens int64
-	CostMicros   int64
-	Unattributed bool
-}
+type (
+	ContextCategoryItem = sessionmodel.ContextCategoryItem
+	AgentUsageSlice     = sessionmodel.AgentUsageSlice
+)
 
 // ContextBreakdownCardProps configures OAR's context breakdown, per-agent attribution, and OS process-tree resources card.
 type ContextBreakdownCardProps struct {
@@ -358,20 +346,8 @@ func ContextBreakdownCard(p design.Palette, props ContextBreakdownCardProps) {
 		})
 }
 
-// CrewMemberItem describes one subagent node in OAR's heterogeneous Crew / SessionGraph.
-type CrewMemberItem struct {
-	ID          string
-	Name        string
-	Role        string
-	Runtime     string
-	Model       string
-	Attribution string // "nested", "attributed", "opaque", "none"
-	Status      string // "running", "queued", "completed", "failed", "cancelled"
-	Depth       int
-	Tokens      int64
-	DurationMs  int64
-	Summary     string
-}
+// CrewMemberItem aliases sessionmodel.CrewMemberItem across OAR and UI layers.
+type CrewMemberItem = sessionmodel.CrewMemberItem
 
 // SubagentCrewCardProps configures OAR's heterogeneous multi-runtime Crew & SessionGraph card.
 type SubagentCrewCardProps struct {

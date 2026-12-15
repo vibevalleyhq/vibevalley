@@ -43,7 +43,7 @@ func vmsTextArea(p design.Palette, value *myui.Signal[string], placeholder, labe
 	if value == nil {
 		return
 	}
-	ta := myui.TextAreaBase(value)
+	ta := design.HeadlessTextArea(value)
 	ta.Lines(minLines, maxLines)
 	if placeholder != "" {
 		ta.Placeholder(placeholder)

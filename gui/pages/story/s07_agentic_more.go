@@ -149,52 +149,6 @@ func stories07AgenticMore() []StorySpec {
 				})
 			},
 		},
-		// 17. AskUserCard
-		{
-			ID: "ask-user-card", Title: "Ask User Card", Group: GroupAgentic, Ring: 2,
-			GoPath: "gui/components/chat.AskUserCard",
-			Status: StatusReady, Summary: "Interactive clarification card with 1-9 key badges, single/multi-select options, custom answer input, and Submit/Skip actions.",
-			Keywords: []string{"提问", "澄清", "问卷", "ask", "user", "card", "interaction", "options"},
-			Snippet:  "chat.AskUserCard(p, chat.AskUserCardProps{RequestID: \"ask-1\", Header: \"Storage\", Question: q, Options: opts, OnSubmit: submit})",
-			Knobs: func(k *Knobs) {
-				k.Bool("multi", "Multi Select", false)
-				k.Bool("zh", "Chinese UI", false)
-			},
-			Render: func(p design.Palette, k *Knobs, d Dataset) {
-				multiSig := k.Bool("multi", "Multi Select", false)
-				zhSig := k.Bool("zh", "Chinese UI", false)
-				customSig := myui.NewSignal("")
-				pickedSig := myui.NewSignal("sqlite")
-				last := myui.NewSignal("")
-				myui.Column().Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
-					myui.Dynamic(func() {
-						picked := map[string]bool{pickedSig.Get(): true}
-						chat.AskUserCard(p, chat.AskUserCardProps{
-							RequestID:      "ask-story-1",
-							Header:         "Storage Backend",
-							Question:       FixtureTitle(d),
-							MultiSelect:    multiSig.Get(),
-							AllowCustom:    true,
-							Picked:         picked,
-							CustomInputSig: customSig,
-							Zh:             zhSig.Get(),
-							Options: []chat.PromptOption{
-								{ID: "sqlite", Label: "Embedded SQLite", Description: "Zero-CGo local persistence"},
-								{ID: "postgres", Label: "PostgreSQL", Description: "Multi-writer server backend"},
-								{ID: "memory", Label: "In-memory", Description: "Ephemeral test fixture store", Warning: "Data is cleared on exit"},
-							},
-							OnToggleOption: func(optID string) { pickedSig.Set(optID) },
-							OnSubmit: func(_ map[string]bool, custom string) bool {
-								last.Set("submitted: " + pickedSig.Peek() + " " + custom)
-								return true
-							},
-							OnSkip: func() bool { last.Set("skipped"); return true },
-						})
-					})
-					lastDecision(last)
-				})
-			},
-		},
 		// 18. AgentWorkspace
 		{
 			ID: "agent-workspace", Title: "Agent Workspace", Group: GroupAgentic, Ring: 2,

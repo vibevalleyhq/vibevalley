@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 type ToolConnectionStatus string
@@ -245,27 +247,10 @@ type SessionInteractionOption struct {
 	Warning     *string `json:"warning,omitempty"`
 }
 
-type SessionQuestionItem struct {
-	Id          string                     `json:"id"`
-	Question    string                     `json:"question"`
-	Header      *string                    `json:"header,omitempty"`
-	Options     []SessionInteractionOption `json:"options"`
-	MultiSelect bool                       `json:"multiSelect"`
-	AllowOther  bool                       `json:"allowOther,omitempty"`
-	Secret      bool                       `json:"secret,omitempty"`
-}
-
-func (q SessionQuestionItem) MarshalJSON() ([]byte, error) {
-	type alias SessionQuestionItem
-	cp := alias(q)
-	cp.Options = NonNilSlice(cp.Options)
-	return json.Marshal(cp)
-}
-
-type SessionQuestionItemAnswer struct {
-	Selected []string `json:"selected,omitempty"`
-	Text     *string  `json:"text,omitempty"`
-}
+type (
+	SessionQuestionItem       = sessionmodel.QuestionItem
+	SessionQuestionItemAnswer = sessionmodel.QuestionItemAnswer
+)
 
 type SessionInteractionRequest struct {
 	RequestId   string                     `json:"requestId"`

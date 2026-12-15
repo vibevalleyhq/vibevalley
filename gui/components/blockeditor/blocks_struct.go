@@ -195,7 +195,7 @@ func renderTableBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 										editingCellSig.Set("")
 										mutateTable("setHeader", int32(ci), 0, &val)
 									}
-									inp := myui.TextInput(cellDraftSig)
+									inp := design.BareInput(cellDraftSig, p)
 									inp.OnSubmit(commitHdr)
 									inp.AutoFocus().
 										OnFocusLeave(commitHdr).
@@ -316,7 +316,7 @@ func renderTableBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 													editingCellSig.Set("")
 													mutateTable("setCell", int32(ri), int32(ci), &val)
 												}
-												inp := myui.TextInput(cellDraftSig)
+												inp := design.BareInput(cellDraftSig, p)
 												inp.OnSubmit(commitCell)
 												inp.AutoFocus().
 													OnFocusLeave(commitCell).

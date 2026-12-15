@@ -499,8 +499,8 @@ func (a *Service) SessionRespondInteraction(ctx context.Context, req protocol.Se
 		for _, ans := range req.Answers {
 			if len(ans.Selected) > 0 {
 				parts = append(parts, strings.Join(ans.Selected, ", "))
-			} else if ans.Text != nil && strings.TrimSpace(*ans.Text) != "" {
-				parts = append(parts, strings.TrimSpace(*ans.Text))
+			} else if strings.TrimSpace(ans.Text) != "" {
+				parts = append(parts, strings.TrimSpace(ans.Text))
 			}
 		}
 		if len(parts) > 0 {

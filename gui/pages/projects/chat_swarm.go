@@ -9,6 +9,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 func toChatSwarmView(swarm *SessionSwarmState) *chat.SwarmView {
@@ -285,20 +286,7 @@ func (pg *Page) submitMultiQuestionResponse(
 			}
 		}
 	}
-	wireAnswers := make(map[string]protocol.SessionQuestionItemAnswer, len(answers))
-	for qid, ans := range answers {
-		var txtPtr *string
-		if trimmed := strings.TrimSpace(ans.Text); trimmed != "" {
-			txtPtr = &trimmed
-		}
-		if len(ans.Selected) == 0 && txtPtr == nil {
-			continue
-		}
-		wireAnswers[qid] = protocol.SessionQuestionItemAnswer{
-			Selected: append([]string(nil), ans.Selected...),
-			Text:     txtPtr,
-		}
-	}
+	wireAnswers := sessionmodel.CleanQuestionAnswers(answers)
 	if len(wireAnswers) == 0 {
 		return false
 	}

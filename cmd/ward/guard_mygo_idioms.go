@@ -93,14 +93,14 @@ func checkMyGoIdioms(pkg *packages.Package, file *ast.File, rp, rel string, impo
 			}
 			if isDesignPkg(id) {
 				switch name {
-				case "TextField", "SearchField", "SearchFieldWithHint", "SearchFieldWithOptions":
+				case "TextField", "Input", "Textarea", "BareInput", "BareTextArea", "HeadlessInput", "HeadlessTextArea", "SearchField", "SearchFieldWithHint", "SearchFieldWithOptions":
 					return id.Name + "." + name, true
 				}
 			}
 		case *ast.Ident:
 			if isDesign {
 				switch fun.Name {
-				case "TextField", "SearchField", "SearchFieldWithHint", "SearchFieldWithOptions":
+				case "TextField", "Input", "Textarea", "BareInput", "BareTextArea", "HeadlessInput", "HeadlessTextArea", "SearchField", "SearchFieldWithHint", "SearchFieldWithOptions":
 					return fun.Name, true
 				}
 			}
@@ -359,6 +359,27 @@ func checkMyGoIdioms(pkg *packages.Package, file *ast.File, rp, rel string, impo
 							Message: msg,
 							Fix:     "Hoist static style.Of(...) bundles to package-level vars (interned 4-byte ID), return single style.Attr directly, or use style.Of(attrs...) for runtime token runs.",
 						})
+					}
+				}
+			}
+
+			// 5b. no-raw-myui-control: gui/pages/* and gui/components/* must route input/form controls through gui/design.
+			if isPkgOrSub(rp, "gui/pages") || isPkgOrSub(rp, "gui/components") {
+				if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
+					if id, ok := sel.X.(*ast.Ident); ok && isMyUI(id) {
+						switch sel.Sel.Name {
+						case "TextInput", "TextInputBase", "TextArea", "TextAreaBase", "Switch", "Checkbox", "Slider", "Select":
+							if !allowLines.allows(line, "raw-myui-control") {
+								report.Violations = append(report.Violations, Violation{
+									Rule:    "no-raw-myui-control",
+									Package: pkg.PkgPath,
+									File:    rel,
+									Line:    line,
+									Message: fmt.Sprintf("raw %s.%s call bypasses gui/design framework buffer", id.Name, sel.Sel.Name),
+									Fix:     "Use gui/design controls (TextField, BareInput, Textarea, BareTextArea, ToggleSwitch, SwitchControl) so future mygo widget changes stay isolated to gui/design.",
+								})
+							}
+						}
 					}
 				}
 			}
@@ -630,7 +651,7 @@ func isKnownAllowTag(tag string) bool {
 	switch tag {
 	case "map-any", "bare-go", "fmt-print", "time-now", "font-weight", "sync-io", "off-thread-signal", "ui-io", "raw-font-size", "ui-glyph",
 		"dynamic-in-design", "textinput-in-dynamic", "scroll-in-dynamic", "dynamic-style-of", "hover-signal", "menu-trigger-scope",
-		"row-base-style-direction", "raw-vibevalley-env", "raw-settings-secret", "assigned-agent-ui", "sync-ui-rpc":
+		"row-base-style-direction", "raw-vibevalley-env", "raw-settings-secret", "assigned-agent-ui", "sync-ui-rpc", "raw-myui-control":
 		return true
 	default:
 		return false

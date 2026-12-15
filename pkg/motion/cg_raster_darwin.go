@@ -11,7 +11,7 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
+	"vibevalley.dev/vibevalley/pkg/nativeabi"
 )
 
 type cgPoint struct {
@@ -21,6 +21,7 @@ type cgPoint struct {
 type cgRasterAPI struct {
 	once sync.Once
 	ok   bool
+	lib  *nativeabi.Library
 
 	saveGState         func(ctx uintptr)
 	restoreGState      func(ctx uintptr)
@@ -55,35 +56,36 @@ func (a *cgRasterAPI) init() bool {
 		if !ctHost.init() {
 			return
 		}
-		cg, err := purego.Dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", purego.RTLD_LAZY|purego.RTLD_GLOBAL)
+		cg, err := nativeabi.Open("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
 		if err != nil {
 			return
 		}
-		purego.RegisterLibFunc(&a.saveGState, cg, "CGContextSaveGState")
-		purego.RegisterLibFunc(&a.restoreGState, cg, "CGContextRestoreGState")
-		purego.RegisterLibFunc(&a.translateCTM, cg, "CGContextTranslateCTM")
-		purego.RegisterLibFunc(&a.scaleCTM, cg, "CGContextScaleCTM")
-		purego.RegisterLibFunc(&a.rotateCTM, cg, "CGContextRotateCTM")
-		purego.RegisterLibFunc(&a.concatCTM, cg, "CGContextConcatCTM")
-		purego.RegisterLibFunc(&a.setTextMatrix, cg, "CGContextSetTextMatrix")
-		purego.RegisterLibFunc(&a.setAlpha, cg, "CGContextSetAlpha")
-		purego.RegisterLibFunc(&a.setLineCap, cg, "CGContextSetLineCap")
-		purego.RegisterLibFunc(&a.setLineDash, cg, "CGContextSetLineDash")
-		purego.RegisterLibFunc(&a.beginPath, cg, "CGContextBeginPath")
-		purego.RegisterLibFunc(&a.moveTo, cg, "CGContextMoveToPoint")
-		purego.RegisterLibFunc(&a.lineTo, cg, "CGContextAddLineToPoint")
-		purego.RegisterLibFunc(&a.quadTo, cg, "CGContextAddQuadCurveToPoint")
-		purego.RegisterLibFunc(&a.curveTo, cg, "CGContextAddCurveToPoint")
-		purego.RegisterLibFunc(&a.closePath, cg, "CGContextClosePath")
-		purego.RegisterLibFunc(&a.fillPath, cg, "CGContextFillPath")
-		purego.RegisterLibFunc(&a.eoFillPath, cg, "CGContextEOFillPath")
-		purego.RegisterLibFunc(&a.strokePath, cg, "CGContextStrokePath")
-		purego.RegisterLibFunc(&a.clip, cg, "CGContextClip")
-		purego.RegisterLibFunc(&a.gradCreate, cg, "CGGradientCreateWithColorComponents")
-		purego.RegisterLibFunc(&a.gradRelease, cg, "CGGradientRelease")
-		purego.RegisterLibFunc(&a.drawLinearGrad, cg, "CGContextDrawLinearGradient")
-		purego.RegisterLibFunc(&a.drawRadialGrad, cg, "CGContextDrawRadialGradient")
-		a.ok = true
+		cg.Bind(&a.saveGState, "CGContextSaveGState")
+		cg.Bind(&a.restoreGState, "CGContextRestoreGState")
+		cg.Bind(&a.translateCTM, "CGContextTranslateCTM")
+		cg.Bind(&a.scaleCTM, "CGContextScaleCTM")
+		cg.Bind(&a.rotateCTM, "CGContextRotateCTM")
+		cg.Bind(&a.concatCTM, "CGContextConcatCTM")
+		cg.Bind(&a.setTextMatrix, "CGContextSetTextMatrix")
+		cg.Bind(&a.setAlpha, "CGContextSetAlpha")
+		cg.Bind(&a.setLineCap, "CGContextSetLineCap")
+		cg.Bind(&a.setLineDash, "CGContextSetLineDash")
+		cg.Bind(&a.beginPath, "CGContextBeginPath")
+		cg.Bind(&a.moveTo, "CGContextMoveToPoint")
+		cg.Bind(&a.lineTo, "CGContextAddLineToPoint")
+		cg.Bind(&a.quadTo, "CGContextAddQuadCurveToPoint")
+		cg.Bind(&a.curveTo, "CGContextAddCurveToPoint")
+		cg.Bind(&a.closePath, "CGContextClosePath")
+		cg.Bind(&a.fillPath, "CGContextFillPath")
+		cg.Bind(&a.eoFillPath, "CGContextEOFillPath")
+		cg.Bind(&a.strokePath, "CGContextStrokePath")
+		cg.Bind(&a.clip, "CGContextClip")
+		cg.Bind(&a.gradCreate, "CGGradientCreateWithColorComponents")
+		cg.Bind(&a.gradRelease, "CGGradientRelease")
+		cg.Bind(&a.drawLinearGrad, "CGContextDrawLinearGradient")
+		cg.Bind(&a.drawRadialGrad, "CGContextDrawRadialGradient")
+		a.lib = cg
+		a.ok = cg.OK()
 	})
 	return a.ok
 }

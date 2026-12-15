@@ -218,7 +218,7 @@ func renderNotesBaseView(p design.Palette, s *shell.Shell, st *Page, noteID stri
 				Label("base-filter-sort-bar").
 				Style(style.Gap(8), style.Wrap(true), style.Align(style.Center), style.NoShrink(true)).
 				Children(func() {
-					fIn := myui.TextInput(st.BaseFilterQuery)
+					fIn := design.BareInput(st.BaseFilterQuery, p)
 					fIn.Placeholder(locales.NotesFilterRows())
 					fIn.Style(style.Width(170), style.Height(26), style.PaddingX(8), style.Radius(design.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.FontSize(12), style.TextColor(p.Ink))
 					fIn.Label("base-filter-input")
@@ -459,7 +459,7 @@ func renderBaseTableGrid(p design.Palette, s *shell.Shell, st *Page, noteID stri
 
 									myui.Row().Style(cells[i]...).Children(func() {
 										if isEditing && colCur.Kind != protocol.BaseColumnKindFormula {
-											inp := myui.TextInput(st.BaseEditDraft)
+											inp := design.BareInput(st.BaseEditDraft, p)
 											inp.Style(
 												style.Grow(1),
 												style.Height(26),
@@ -556,7 +556,7 @@ func renderBaseAddColPopoverBody(p design.Palette, s *shell.Shell, st *Page, not
 		Label("base-add-col-bar").
 		Style(style.Width(style.Percent(100)), style.Padding(4), style.Gap(8)).
 		Children(func() {
-			inp := myui.TextInput(st.BaseNewColName)
+			inp := design.BareInput(st.BaseNewColName, p)
 			inp.Placeholder(locales.NotesColumnName())
 			inp.Style(style.Width(style.Percent(100)), style.Height(28), style.PaddingX(8), style.Radius(design.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.FontSize(12), style.TextColor(p.Ink))
 			inp.Label("base-new-col-name")

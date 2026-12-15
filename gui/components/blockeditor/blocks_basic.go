@@ -452,7 +452,7 @@ func renderCodeBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) {
 			}
 
 			myui.Show(editing, func() {
-				inp := myui.TextAreaBase(codeDraft)
+				inp := design.HeadlessTextArea(codeDraft)
 				inp.Label("code-textarea-" + blk.ID)
 				inp.Lines(3, 16)
 				inp.Placeholder(locales.NotesCodePlaceholder())

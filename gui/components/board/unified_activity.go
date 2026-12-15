@@ -670,7 +670,7 @@ func uaComposer(p design.Palette, props UnifiedActivityProps) {
 					style.BorderWidth(1), style.BorderColor(p.Line), style.Overflow(style.Clip),
 				).
 				Children(func() {
-					ta = myui.TextAreaBase(draft)
+					ta = design.HeadlessTextArea(draft)
 					ta.Placeholder(placeholder).
 						ReadOnly(locked).
 						Lines(3, 8).

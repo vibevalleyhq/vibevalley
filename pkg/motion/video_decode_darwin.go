@@ -11,9 +11,9 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"vibevalley.dev/vibevalley/pkg/core"
+	"vibevalley.dev/vibevalley/pkg/nativeabi"
 )
 
 type avCMTime struct {
@@ -52,6 +52,7 @@ type avDecHostAPI struct {
 	once       sync.Once
 	vtWarmOnce sync.Once
 	ok         bool
+	libs       []*nativeabi.Library
 
 	poolPush func() uintptr
 	poolPop  func(uintptr)
@@ -129,81 +130,108 @@ func avNativePtr(a uintptr) unsafe.Pointer {
 
 func (a *avDecHostAPI) init() bool {
 	a.once.Do(func() {
-		defer func() {
-			if recover() != nil {
-				a.ok = false
-			}
-		}()
-		open := func(p string) uintptr {
-			h, err := purego.Dlopen(p, purego.RTLD_GLOBAL|purego.RTLD_NOW)
-			if err != nil || h == 0 {
-				panic("dlopen " + p)
-			}
-			return h
+		objcLib, err := nativeabi.Open("/usr/lib/libobjc.A.dylib")
+		if err != nil {
+			return
 		}
-		objcLib := open("/usr/lib/libobjc.A.dylib")
-		open("/System/Library/Frameworks/Foundation.framework/Foundation")
-		avLib := open("/System/Library/Frameworks/AVFoundation.framework/AVFoundation")
-		cmLib := open("/System/Library/Frameworks/CoreMedia.framework/CoreMedia")
-		cvLib := open("/System/Library/Frameworks/CoreVideo.framework/CoreVideo")
-		cfLib := open("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
-		accLib := open("/System/Library/Frameworks/Accelerate.framework/Accelerate")
+		foundLib, err := nativeabi.Open("/System/Library/Frameworks/Foundation.framework/Foundation")
+		if err != nil {
+			return
+		}
+		avLib, err := nativeabi.Open("/System/Library/Frameworks/AVFoundation.framework/AVFoundation")
+		if err != nil {
+			return
+		}
+		cmLib, err := nativeabi.Open("/System/Library/Frameworks/CoreMedia.framework/CoreMedia")
+		if err != nil {
+			return
+		}
+		cvLib, err := nativeabi.Open("/System/Library/Frameworks/CoreVideo.framework/CoreVideo")
+		if err != nil {
+			return
+		}
+		cfLib, err := nativeabi.Open("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+		if err != nil {
+			return
+		}
+		accLib, err := nativeabi.Open("/System/Library/Frameworks/Accelerate.framework/Accelerate")
+		if err != nil {
+			return
+		}
+		a.libs = []*nativeabi.Library{objcLib, foundLib, avLib, cmLib, cvLib, cfLib, accLib}
 
-		msgSend, err := purego.Dlsym(objcLib, "objc_msgSend")
-		if err != nil || msgSend == 0 {
+		msgSend, ok := objcLib.Sym("objc_msgSend")
+		if !ok {
 			return
 		}
 		stretSend := msgSend
 		if runtime.GOARCH == "amd64" {
-			if s, sErr := purego.Dlsym(objcLib, "objc_msgSend_stret"); sErr == nil && s != 0 {
+			if s, sOK := objcLib.Sym("objc_msgSend_stret"); sOK {
 				stretSend = s
 			}
 		}
 
-		purego.RegisterFunc(&a.msgBool, msgSend)
-		purego.RegisterFunc(&a.msgBoolObj, msgSend)
-		purego.RegisterFunc(&a.msgSetBool, msgSend)
-		purego.RegisterFunc(&a.msgInt, msgSend)
-		purego.RegisterFunc(&a.msgFloat32, msgSend)
-		purego.RegisterFunc(&a.msgSize, msgSend)
-		purego.RegisterFunc(&a.msgSetTimeRange, msgSend)
-		purego.RegisterFunc(&a.msgCMTime, stretSend)
-		purego.RegisterFunc(&a.msgTransform, stretSend)
+		if !nativeabi.RegisterAddr(&a.msgBool, msgSend) ||
+			!nativeabi.RegisterAddr(&a.msgBoolObj, msgSend) ||
+			!nativeabi.RegisterAddr(&a.msgSetBool, msgSend) ||
+			!nativeabi.RegisterAddr(&a.msgInt, msgSend) ||
+			!nativeabi.RegisterAddr(&a.msgFloat32, msgSend) ||
+			!nativeabi.RegisterAddr(&a.msgSize, msgSend) ||
+			!nativeabi.RegisterAddr(&a.msgSetTimeRange, msgSend) ||
+			!nativeabi.RegisterAddr(&a.msgCMTime, stretSend) ||
+			!nativeabi.RegisterAddr(&a.msgTransform, stretSend) {
+			return
+		}
 
-		purego.RegisterLibFunc(&a.poolPush, objcLib, "objc_autoreleasePoolPush")
-		purego.RegisterLibFunc(&a.poolPop, objcLib, "objc_autoreleasePoolPop")
-		purego.RegisterLibFunc(&a.cfRel, cfLib, "CFRelease")
+		objcLib.Bind(&a.poolPush, "objc_autoreleasePoolPush")
+		objcLib.Bind(&a.poolPop, "objc_autoreleasePoolPop")
+		cfLib.Bind(&a.cfRel, "CFRelease")
 
-		purego.RegisterLibFunc(&a.cmMakeSeconds, cmLib, "CMTimeMakeWithSeconds")
-		purego.RegisterLibFunc(&a.cmGetSeconds, cmLib, "CMTimeGetSeconds")
-		purego.RegisterLibFunc(&a.cmGetImageBuf, cmLib, "CMSampleBufferGetImageBuffer")
-		purego.RegisterLibFunc(&a.cmGetPTS, cmLib, "CMSampleBufferGetPresentationTimeStamp")
-		if infSym, iErr := purego.Dlsym(cmLib, "kCMTimePositiveInfinity"); iErr == nil && infSym != 0 {
+		cmLib.Bind(&a.cmMakeSeconds, "CMTimeMakeWithSeconds")
+		cmLib.Bind(&a.cmGetSeconds, "CMTimeGetSeconds")
+		cmLib.Bind(&a.cmGetImageBuf, "CMSampleBufferGetImageBuffer")
+		cmLib.Bind(&a.cmGetPTS, "CMSampleBufferGetPresentationTimeStamp")
+		if infSym, iOK := cmLib.Sym("kCMTimePositiveInfinity"); iOK {
 			a.posInf = *(*avCMTime)(avNativePtr(infSym))
 		} else {
 			a.posInf = avCMTime{Flags: 1 | 4}
 		}
 
-		purego.RegisterLibFunc(&a.cvLock, cvLib, "CVPixelBufferLockBaseAddress")
-		purego.RegisterLibFunc(&a.cvUnlock, cvLib, "CVPixelBufferUnlockBaseAddress")
-		purego.RegisterLibFunc(&a.cvBase, cvLib, "CVPixelBufferGetBaseAddress")
-		purego.RegisterLibFunc(&a.cvStride, cvLib, "CVPixelBufferGetBytesPerRow")
-		purego.RegisterLibFunc(&a.cvWidth, cvLib, "CVPixelBufferGetWidth")
-		purego.RegisterLibFunc(&a.cvHeight, cvLib, "CVPixelBufferGetHeight")
+		cvLib.Bind(&a.cvLock, "CVPixelBufferLockBaseAddress")
+		cvLib.Bind(&a.cvUnlock, "CVPixelBufferUnlockBaseAddress")
+		cvLib.Bind(&a.cvBase, "CVPixelBufferGetBaseAddress")
+		cvLib.Bind(&a.cvStride, "CVPixelBufferGetBytesPerRow")
+		cvLib.Bind(&a.cvWidth, "CVPixelBufferGetWidth")
+		cvLib.Bind(&a.cvHeight, "CVPixelBufferGetHeight")
 
-		purego.RegisterLibFunc(&a.vImagePermute, accLib, "vImagePermuteChannels_ARGB8888")
+		accLib.Bind(&a.vImagePermute, "vImagePermuteChannels_ARGB8888")
 
-		loadKey := func(lib uintptr, sym string) objc.ID {
-			p, kErr := purego.Dlsym(lib, sym)
-			if kErr != nil || p == 0 {
-				panic("missing key " + sym)
+		for _, lib := range a.libs {
+			if !lib.OK() {
+				return
 			}
-			return *(*objc.ID)(avNativePtr(p))
 		}
-		a.keyMediaTypeVideo = loadKey(avLib, "AVMediaTypeVideo")
-		a.keyPixelFormatType = loadKey(cvLib, "kCVPixelBufferPixelFormatTypeKey")
-		a.keyPixelBufWidth = loadKey(cvLib, "kCVPixelBufferWidthKey")
-		a.keyPixelBufHeight = loadKey(cvLib, "kCVPixelBufferHeightKey")
+
+		loadKey := func(lib *nativeabi.Library, sym string) (objc.ID, bool) {
+			p, kOK := lib.Sym(sym)
+			if !kOK {
+				return 0, false
+			}
+			return *(*objc.ID)(avNativePtr(p)), true
+		}
+		var kOK bool
+		if a.keyMediaTypeVideo, kOK = loadKey(avLib, "AVMediaTypeVideo"); !kOK {
+			return
+		}
+		if a.keyPixelFormatType, kOK = loadKey(cvLib, "kCVPixelBufferPixelFormatTypeKey"); !kOK {
+			return
+		}
+		if a.keyPixelBufWidth, kOK = loadKey(cvLib, "kCVPixelBufferWidthKey"); !kOK {
+			return
+		}
+		if a.keyPixelBufHeight, kOK = loadKey(cvLib, "kCVPixelBufferHeightKey"); !kOK {
+			return
+		}
 
 		a.clsNSURL = objc.ID(objc.GetClass("NSURL"))
 		a.clsNSString = objc.ID(objc.GetClass("NSString"))
@@ -212,7 +240,8 @@ func (a *avDecHostAPI) init() bool {
 		a.clsAVURLAsset = objc.ID(objc.GetClass("AVURLAsset"))
 		a.clsAVAssetReader = objc.ID(objc.GetClass("AVAssetReader"))
 		a.clsAVTrackOutput = objc.ID(objc.GetClass("AVAssetReaderTrackOutput"))
-		if a.clsAVURLAsset == 0 || a.clsAVAssetReader == 0 || a.clsAVTrackOutput == 0 {
+		if a.clsNSURL == 0 || a.clsNSString == 0 || a.clsNSNumber == 0 || a.clsNSDictionary == 0 ||
+			a.clsAVURLAsset == 0 || a.clsAVAssetReader == 0 || a.clsAVTrackOutput == 0 {
 			return
 		}
 

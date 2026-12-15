@@ -145,7 +145,7 @@ func renderNotesCoverPicker(p design.Palette, s *shell.Shell, st *Page, activeEn
 				}
 			})
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(6), style.Align(style.Center)).Children(func() {
-				inp := myui.TextInput(st.CoverCustomInput)
+				inp := design.BareInput(st.CoverCustomInput, p)
 				inp.Placeholder(locales.NotesAssetCustomPng())
 				inp.Style(style.Grow(1), style.MinWidth(0), style.Height(26), style.PaddingX(8), style.Radius(design.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.FontSize(11), style.TextColor(p.Ink))
 				inp.Label("notes-cover-custom-input")
@@ -261,7 +261,7 @@ func renderNotesUnfurlBar(p design.Palette, s *shell.Shell, st *Page, activeEntr
 		).
 		Children(func() {
 			design.Text(locales.NotesUnfurlUrl2(), design.RoleMuted, p, style.TextColor(p.Ink))
-			inp := myui.TextInput(st.UnfurlURL)
+			inp := design.BareInput(st.UnfurlURL, p)
 			inp.Placeholder("https://github.com/...")
 			inp.Style(style.Grow(1), style.Height(28), style.PaddingX(8), style.Radius(design.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.FontSize(12), style.TextColor(p.Ink))
 			inp.Label("notes-unfurl-input")
@@ -303,7 +303,7 @@ func renderNotesAssetDrawer(p design.Palette, s *shell.Shell, st *Page, activeEn
 		Children(func() {
 			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 				design.Text(locales.NotesImportImageAttachment(), design.RoleMuted, p, style.TextColor(p.Ink))
-				inp := myui.TextInput(st.AssetPathInput)
+				inp := design.BareInput(st.AssetPathInput, p)
 				inp.Placeholder(locales.NotesAssetPath())
 				inp.Style(style.Grow(1), style.Height(28), style.PaddingX(8), style.Radius(design.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.FontSize(12), style.TextColor(p.Ink))
 				inp.Label("notes-asset-path-input")
@@ -502,7 +502,7 @@ func renderNotesFilesDrawer(p design.Palette, s *shell.Shell, st *Page, activeEn
 					})
 			}
 			myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-				inp := myui.TextInput(st.NewFilePathInput)
+				inp := design.BareInput(st.NewFilePathInput, p)
 				inp.Placeholder("structure/notes.md")
 				inp.Style(style.Grow(1), style.Height(26), style.PaddingX(8), style.Radius(design.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.FontSize(11), style.TextColor(p.Ink))
 				inp.Label("notes-file-new-path")
@@ -571,7 +571,7 @@ func renderNotesFilesDrawer(p design.Palette, s *shell.Shell, st *Page, activeEn
 			if selectedPath != "" {
 				myui.Column().Style(style.Grow(1), style.Gap(6)).Children(func() {
 					design.Text(selectedPath, design.RoleCode, p, style.TextColor(p.Accent))
-					ed := myui.TextInput(st.FileEditorDraft).Label("notes-file-editor-input")
+					ed := design.BareInput(st.FileEditorDraft, p).Label("notes-file-editor-input")
 					ed.Style(style.Grow(1), style.Height(140), style.Padding(8), style.Radius(design.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), design.FontMono(), style.FontSize(11), style.TextColor(p.Ink))
 					design.ActionButton(locales.NotesSaveFile(), design.ButtonPrimary, p).Label("notes-file-save").OnClick(func() {
 						st.writeNoteFileRPC(s, activeEntry.ID, selectedPath, st.FileEditorDraft.Get(), "update "+selectedPath)

@@ -93,129 +93,11 @@ type vendorInstallSpec struct {
 }
 
 func lookupVendorInstallSpec(runtimeID string) (*vendorInstallSpec, bool) {
-	bare := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(runtimeID)), "acp:")
-	switch bare {
-	case "antigravity":
-		return &vendorInstallSpec{
-			kind:          "script",
-			source:        "https://antigravity.google/docs/cli",
-			scriptURL:     "https://antigravity.google/cli/install.sh",
-			shell:         "bash",
-			display:       "curl -fsSL https://antigravity.google/cli/install.sh | bash",
-			tools:         []string{"curl", "bash"},
-			writeDirs:     func(h string) []string { return []string{filepath.Join(h, ".local", "bin"), filepath.Join(h, ".cache", "antigravity")} },
-			windowsDetail: "Google documents, in PowerShell: irm https://antigravity.google/cli/install.ps1 | iex",
-		}, true
-	case "claude":
-		return &vendorInstallSpec{
-			kind:          "script",
-			source:        "https://code.claude.com/docs/en/setup",
-			scriptURL:     "https://claude.ai/install.sh",
-			shell:         "bash",
-			display:       "curl -fsSL https://claude.ai/install.sh | bash",
-			tools:         []string{"curl", "bash"},
-			writeDirs:     func(h string) []string { return []string{filepath.Join(h, ".local", "bin"), filepath.Join(h, ".local", "share", "claude")} },
-			windowsDetail: "Anthropic documents, in PowerShell: irm https://claude.ai/install.ps1 | iex",
-		}, true
-	case "codex":
-		return &vendorInstallSpec{
-			kind:          "script",
-			source:        "https://github.com/openai/codex#installing-and-running-codex-cli",
-			scriptURL:     "https://chatgpt.com/codex/install.sh",
-			shell:         "sh",
-			shellEnv:      []string{"CODEX_NON_INTERACTIVE=1"},
-			display:       "curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh",
-			tools:         []string{"curl", "sh"},
-			writeDirs:     func(h string) []string { return []string{filepath.Join(h, ".local", "bin"), filepath.Join(h, ".codex")} },
-			windowsDetail: `OpenAI documents: powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"`,
-		}, true
-	case "opencode":
-		return &vendorInstallSpec{
-			kind:          "script",
-			source:        "https://opencode.ai/v2/docs/",
-			scriptURL:     "https://opencode.ai/v2/install",
-			shell:         "bash",
-			display:       "curl -fsSL https://opencode.ai/v2/install | bash",
-			tools:         []string{"curl", "bash"},
-			writeDirs:     func(h string) []string { return []string{filepath.Join(h, ".opencode", "bin")} },
-			windowsDetail: "OpenCode 2 packages (npm install -g @opencode/cli) are documented on https://opencode.ai/v2/docs/",
-		}, true
-	case "kimi":
-		return &vendorInstallSpec{
-			kind:          "script",
-			source:        "https://github.com/MoonshotAI/kimi-code#install",
-			scriptURL:     "https://code.kimi.com/kimi-code/install.sh",
-			shell:         "bash",
-			display:       "curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash",
-			tools:         []string{"curl", "bash"},
-			writeDirs:     func(h string) []string { return []string{filepath.Join(h, ".kimi-code")} },
-			windowsDetail: "Moonshot documents, in PowerShell: irm https://code.kimi.com/kimi-code/install.ps1 | iex",
-		}, true
-	case "grok":
-		return &vendorInstallSpec{
-			kind:          "script",
-			source:        "https://docs.x.ai/build/overview",
-			scriptURL:     "https://x.ai/cli/install.sh",
-			shell:         "bash",
-			display:       "curl -fsSL https://x.ai/cli/install.sh | bash",
-			tools:         []string{"curl", "bash"},
-			writeDirs:     func(h string) []string { return []string{filepath.Join(h, ".grok", "bin"), filepath.Join(h, ".grok")} },
-			windowsDetail: "xAI documents, in PowerShell: irm https://x.ai/cli/install.ps1 | iex",
-		}, true
-	case "qwen":
-		return &vendorInstallSpec{
-			kind:          "script",
-			source:        "https://qwenlm.github.io/qwen-code-docs/en/users/quickstart/",
-			scriptURL:     "https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh",
-			shell:         "bash",
-			shellArgs:     []string{"-s", "--", "--method", "standalone", "--no-modify-path"},
-			display:       "curl -fsSL https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh | bash -s -- --method standalone --no-modify-path",
-			tools:         []string{"curl", "bash"},
-			writeDirs:     func(h string) []string { return []string{filepath.Join(h, ".local", "bin"), filepath.Join(h, ".qwen")} },
-			windowsDetail: "Follow the official PowerShell installer at https://qwenlm.github.io/qwen-code-docs/en/users/quickstart/",
-		}, true
-	case "qoder":
-		return &vendorInstallSpec{
-			kind:          "script",
-			source:        "https://docs.qoder.com/cli/troubleshoot-install",
-			scriptURL:     "https://qoder.com/install",
-			shell:         "bash",
-			shellArgs:     []string{"-s", "--", "--skip-path"},
-			display:       "curl -fsSL https://qoder.com/install | bash -s -- --skip-path",
-			tools:         []string{"curl", "bash"},
-			writeDirs:     func(h string) []string { return []string{filepath.Join(h, ".local", "bin"), filepath.Join(h, ".qoder")} },
-			windowsDetail: "Follow Qoder's official Windows installation instructions at https://docs.qoder.com/cli/troubleshoot-install",
-		}, true
-	case "pi":
-		return &vendorInstallSpec{
-			kind:          "npm",
-			source:        "https://github.com/earendil-works/pi#getting-started",
-			npmPackage:    "@earendil-works/pi-coding-agent",
-			ignoreScripts: true,
-		}, true
-	case "dsh":
-		return &vendorInstallSpec{
-			kind:       "npm",
-			source:     "https://www.npmjs.com/package/@deepseek-ai/dsh",
-			npmPackage: "@deepseek-ai/dsh",
-		}, true
-	case "codebuddy":
-		return &vendorInstallSpec{
-			kind:       "npm",
-			source:     "https://www.codebuddy.ai/docs/cli/installation",
-			npmPackage: "@tencent-ai/codebuddy-code",
-		}, true
-	case "minimax-code":
-		return &vendorInstallSpec{
-			kind:       "npm",
-			source:     "https://agent.minimax.io/docs/cli/quick-start",
-			npmPackage: "@minimax-ai/code",
-		}, true
-	case "vivian", "scripted":
-		return &vendorInstallSpec{kind: "bundled"}, true
-	default:
+	desc, ok := LookupRuntimeDescriptor(runtimeID)
+	if !ok || desc.Install == nil {
 		return nil, false
 	}
+	return desc.Install, true
 }
 
 func resolveLeafInstallSpec(runtimeID string) (*vendorInstallSpec, *InstallPlan) {
@@ -557,22 +439,16 @@ func CheckRuntimeUpdate(ctx context.Context, rt core.Runtime, opts UpgradeOption
 }
 
 func nativeUpgradeCommand(runtimeID string, inst core.Installation) ([]string, string) {
-	bare := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(runtimeID)), "acp:")
-	switch bare {
-	case "claude", "codex", "antigravity", "grok":
-		return []string{inst.Path, "update"}, ""
-	case "kimi":
-		return []string{inst.Path, "upgrade", "-y"}, ""
-	case "opencode":
-		return []string{inst.Path, "upgrade"}, ""
-	case "pi", "dsh", "codebuddy", "minimax-code":
-		leaf, _ := resolveLeafInstallSpec(bare)
-		if leaf != nil && leaf.kind == "npm" {
+	if desc, ok := LookupRuntimeDescriptor(runtimeID); ok {
+		if len(desc.UpgradeSubcmd) > 0 {
+			return append([]string{inst.Path}, desc.UpgradeSubcmd...), ""
+		}
+		if desc.Install != nil && desc.Install.kind == "npm" {
 			cmd := []string{"npm", "install", "-g"}
-			if leaf.ignoreScripts {
+			if desc.Install.ignoreScripts {
 				cmd = append(cmd, "--ignore-scripts")
 			}
-			cmd = append(cmd, leaf.npmPackage+"@latest")
+			cmd = append(cmd, desc.Install.npmPackage+"@latest")
 			return cmd, ""
 		}
 	}

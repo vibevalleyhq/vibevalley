@@ -77,7 +77,7 @@ func WikilinkMenu(p design.Palette, props WikilinkMenuProps) {
 						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(p.Ink),
 					)
-					inp := myui.TextInput(querySig)
+					inp := design.BareInput(querySig, p)
 					inp.Placeholder("Search notes & issues...")
 					inp.Label("wikilink-search").
 						Style(
@@ -335,7 +335,7 @@ func VisualReviewLightbox(p design.Palette, props LightboxProps) {
 					lbl := fmt.Sprintf("(%.0f%%, %.0f%%)", pendingX.Get()*100, pendingY.Get()*100)
 					design.Tag(lbl, design.TagToneInfo, p)
 				})
-				cinp := myui.TextInput(commentSig)
+				cinp := design.BareInput(commentSig, p)
 				cinp.Placeholder("Add review note...")
 				cinp.Label("lightbox-pin-comment").
 					Style(
@@ -425,7 +425,7 @@ func AiImageCard(p design.Palette, props AiImageCardProps) {
 				)
 			})
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(6)).Children(func() {
-				pinp := myui.TextInput(promptSig)
+				pinp := design.BareInput(promptSig, p)
 				pinp.Placeholder("Describe the image to generate...")
 				pinp.Label("ai-image-prompt-"+props.BlockID).
 					Style(

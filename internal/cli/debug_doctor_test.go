@@ -13,6 +13,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/env"
 	vdpproto "vibevalley.dev/vibevalley/internal/protocol/vdp"
+	"vibevalley.dev/vibevalley/pkg/nativeabi"
 	kitnet "vibevalley.dev/vibevalley/pkg/net"
 )
 
@@ -110,7 +111,7 @@ func TestDoctorUnavailableRuntimeAndMetricsFlag(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &checks); err != nil {
 		t.Fatalf("parse doctor --metrics JSON: %v (out=%s)", err, out)
 	}
-	var metricsCheck *doctorCheck
+	var metricsCheck, abiCheck *doctorCheck
 	rtCheck = nil
 	for i := range checks {
 		switch checks[i].Check {
@@ -118,6 +119,8 @@ func TestDoctorUnavailableRuntimeAndMetricsFlag(t *testing.T) {
 			rtCheck = &checks[i]
 		case "metrics":
 			metricsCheck = &checks[i]
+		case "native_abi":
+			abiCheck = &checks[i]
 		}
 	}
 	if rtCheck == nil || !rtCheck.OK || len(rtCheck.Installed) != 1 || rtCheck.Installed[0] != "claude" {
@@ -125,6 +128,28 @@ func TestDoctorUnavailableRuntimeAndMetricsFlag(t *testing.T) {
 	}
 	if metricsCheck == nil || !metricsCheck.OK || !strings.Contains(string(metricsCheck.Metrics), `"uptimeMs":1234`) {
 		t.Fatalf("unexpected metrics check: %+v", metricsCheck)
+	}
+	if abiCheck == nil || !abiCheck.OK {
+		t.Fatalf("expected native_abi check present and OK=true, got %+v", abiCheck)
+	}
+}
+
+func TestEvaluateNativeABIReports(t *testing.T) {
+	// Optional subsystem degradation stays OK=true with Why listing degraded symbol.
+	degraded := evaluateNativeABIReports([]nativeabi.ProbeReport{
+		{Subsystem: "os.core", Available: true, Bound: 5, Total: 5},
+		{Subsystem: "voiceio", Available: true, Degraded: true, Bound: 4, Total: 5, Detail: "optional symbols unavailable: pa_strerror"},
+	})
+	if !degraded.OK || !strings.Contains(degraded.Why, "pa_strerror") {
+		t.Fatalf("expected OK=true with degraded optional symbol in Why, got %+v", degraded)
+	}
+
+	// Missing required core OS library fails native_abi check with OK=false.
+	failedCore := evaluateNativeABIReports([]nativeabi.ProbeReport{
+		{Subsystem: "os.core", Available: false, Bound: 0, Total: 1, Missing: []string{"getpid"}},
+	})
+	if failedCore.OK || !strings.Contains(failedCore.Why, "getpid") {
+		t.Fatalf("expected OK=false when os.core fails, got %+v", failedCore)
 	}
 }
 

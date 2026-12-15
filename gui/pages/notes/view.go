@@ -462,7 +462,7 @@ func renderNoteTreeRow(p design.Palette, s *shell.Shell, st *Page, entry noteEnt
 	padLeft := float32(11 + depth*12)
 	if isRenaming {
 		myui.Row().Label("note-tree-rename-row-"+entry.ID).Style(style.Width(style.Percent(100)), style.Height(28), style.PaddingLeft(padLeft), style.PaddingRight(6), style.Gap(4), style.Align(style.Center)).Children(func() {
-			inp := myui.TextInput(renameDraft)
+			inp := design.BareInput(renameDraft, p)
 			inp.Label("note-tree-rename-input-" + entry.ID)
 			inp.Style(style.Grow(1), style.Height(24), style.PaddingX(6), style.Radius(design.DefaultRadii.SM), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Accent), style.FontSize(12), style.TextColor(p.Ink)).AutoFocus(myui.FocusOptions{PreventScroll: true})
 			inp.OnSubmit(func() { st.optimisticRenameNoteRPC(s, entry.ID, renameDraft.Get()) })

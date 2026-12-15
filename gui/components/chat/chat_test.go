@@ -18,7 +18,7 @@ func TestAssistantMessageRendersFullContentWithoutShowAll(t *testing.T) {
 		fmt.Fprintf(&body, "Full assistant paragraph line %02d\n", i)
 	}
 	tester := myui.NewTester(func() {
-		chat.AssistantMessage(design.LightPalette, chat.AssistantMessageProps{
+		chat.StreamingReply(design.LightPalette, chat.StreamingReplyProps{
 			Seq:            42,
 			TimeMs:         1_700_000_000_000,
 			Text:           body.String(),
@@ -73,7 +73,7 @@ func TestThinkingBlockAndToolCallRowStayCalmCollapsedUntilClicked(t *testing.T) 
 				Zh:         true,
 				OnToggle:   func() { thinkOpen.Set(!thinkOpen.Peek()) },
 			})
-			chat.ToolCallRow(design.LightPalette, chat.ToolCallRowProps{
+			chat.ToolUseBar(design.LightPalette, chat.ToolUseBarProps{
 				Seq:      3,
 				Preview:  pv,
 				Open:     toolOpen.Get(),
@@ -162,7 +162,7 @@ func TestComposerFocusSurvivalHudPromptDockAndSwarmPanel(t *testing.T) {
 					BoardQuerySig: boardQuery,
 					Zh:            true,
 				})
-				chat.FloatingTaskHud(design.LightPalette, chat.TaskHudProps{
+				chat.AgentTaskList(design.LightPalette, chat.AgentTaskListProps{
 					SessionID: "sess-1",
 					Summary: chat.TaskHudSummary{
 						HasContent:    true,
@@ -355,7 +355,7 @@ func TestPrepareSafeDisplayTextAndAssistantMessagePreserveChineseAndFileLinks(t 
 	// AssistantMessage passes raw Markdown verbatim to RenderMarkdown without mutating it.
 	var renderedSource string
 	tester := myui.NewTester(func() {
-		chat.AssistantMessage(design.LightPalette, chat.AssistantMessageProps{
+		chat.StreamingReply(design.LightPalette, chat.StreamingReplyProps{
 			Seq:  11,
 			Text: src,
 			RenderMarkdown: func(source string, _ bool) {
@@ -387,7 +387,7 @@ func TestBashToolCallRowExpandsIntoSingleCardWithoutExitZeroOrLangHeader(t *test
 
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
-			chat.ToolCallRow(design.LightPalette, chat.ToolCallRowProps{
+			chat.ToolUseBar(design.LightPalette, chat.ToolUseBarProps{
 				Seq:          9,
 				Preview:      pv,
 				Open:         open.Get(),
@@ -626,10 +626,10 @@ func TestProcessSpineAndToolEditGroupTree(t *testing.T) {
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
 			curOpen := openItemSeq.Get()
-			items := make([]chat.ToolEditGroupItem, len(previews))
+			items := make([]chat.FileChangeTreeItem, len(previews))
 			for i, pv := range previews {
 				seq := int64(10 + i)
-				items[i] = chat.ToolEditGroupItem{
+				items[i] = chat.FileChangeTreeItem{
 					Seq:     seq,
 					Preview: pv,
 					Open:    curOpen == seq,
@@ -642,7 +642,7 @@ func TestProcessSpineAndToolEditGroupTree(t *testing.T) {
 					DurationMs: 63000,
 					Spine:      chat.TreeSpineProps{Enabled: true, ConnectBelow: true},
 				})
-				chat.ToolEditGroup(design.LightPalette, chat.ToolEditGroupProps{
+				chat.FileChangeTree(design.LightPalette, chat.FileChangeTreeProps{
 					FirstSeq:      10,
 					Items:         items,
 					WorkspaceRoot: ws,
@@ -662,7 +662,7 @@ func TestProcessSpineAndToolEditGroupTree(t *testing.T) {
 					OnOpenFile: func(string) {},
 					OnOpenDiff: func(string) {},
 				})
-				chat.ToolCallRow(design.LightPalette, chat.ToolCallRowProps{
+				chat.ToolUseBar(design.LightPalette, chat.ToolUseBarProps{
 					Seq:           30,
 					WorkspaceRoot: ws,
 					HasWorkspace:  true,

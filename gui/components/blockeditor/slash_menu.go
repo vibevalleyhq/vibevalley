@@ -168,7 +168,7 @@ func SlashMenu(p design.Palette, props SlashMenuProps) {
 						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(p.Ink),
 					)
-					inp := myui.TextInput(querySig)
+					inp := design.BareInput(querySig, p)
 					inp.Placeholder(locales.NotesSlashFilter())
 					inp.OnChange(func() { activeIdx.Set(0) })
 					inp.Label("notes-slash-search").

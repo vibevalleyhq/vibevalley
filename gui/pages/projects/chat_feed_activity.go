@@ -200,33 +200,7 @@ func toChatInteractionPrompt(req protocol.SessionInteractionRequest) chat.Intera
 		}
 		out.Options = append(out.Options, po)
 	}
-	if len(req.Questions) > 0 {
-		out.Questions = make([]chat.PromptQuestionItem, 0, len(req.Questions))
-		for _, qi := range req.Questions {
-			item := chat.PromptQuestionItem{
-				ID:          qi.Id,
-				Question:    qi.Question,
-				MultiSelect: qi.MultiSelect,
-				AllowOther:  qi.AllowOther,
-				Secret:      qi.Secret,
-				Options:     make([]chat.PromptOption, 0, len(qi.Options)),
-			}
-			if qi.Header != nil {
-				item.Header = *qi.Header
-			}
-			for _, qo := range qi.Options {
-				po := chat.PromptOption{ID: qo.Id, Label: qo.Label}
-				if qo.Description != nil {
-					po.Description = *qo.Description
-				}
-				if qo.Warning != nil {
-					po.Warning = *qo.Warning
-				}
-				item.Options = append(item.Options, po)
-			}
-			out.Questions = append(out.Questions, item)
-		}
-	}
+	out.Questions = chat.PromptQuestionsFromModel(req.Questions)
 	return out
 }
 

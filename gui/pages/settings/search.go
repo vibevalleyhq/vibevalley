@@ -139,7 +139,7 @@ func (pg *Page) renderSettingsSearchBox(s *shell.Shell, p design.Palette) {
 			style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).
 		Children(func() {
 			design.Icon("search", 13.5, p.Faint)
-			inp := myui.TextInput(ux.settingsSearch)
+			inp := design.BareInput(ux.settingsSearch, p)
 			inp.Label("settings-search-input")
 			inp.Placeholder(locales.SettingsSearchSettings())
 			inp.Style(style.Grow(1), style.MinWidth(0), style.Height(24), design.FontSans(),

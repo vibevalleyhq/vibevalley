@@ -11,6 +11,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
+	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 func copyOptString(s *string) *string {
@@ -393,19 +394,8 @@ func (b *Bridge) RespondInteraction(ctx context.Context, sessionID, requestID st
 	if cancelled {
 		return ms.sess.AnswerQuestion(ctx, requestID, oarcore.UserQuestionAnswer{Declined: true})
 	}
-	if len(answers) > 0 {
-		ansMap := make(map[string]oarcore.QuestionItemAnswer, len(answers))
-		for k, v := range answers {
-			var txt string
-			if v.Text != nil {
-				txt = *v.Text
-			}
-			ansMap[k] = oarcore.QuestionItemAnswer{
-				Selected: append([]string(nil), v.Selected...),
-				Text:     txt,
-			}
-		}
-		return ms.sess.AnswerQuestion(ctx, requestID, oarcore.UserQuestionAnswer{Answers: ansMap})
+	if cleaned := sessionmodel.CleanQuestionAnswers(answers); len(cleaned) > 0 {
+		return ms.sess.AnswerQuestion(ctx, requestID, oarcore.UserQuestionAnswer{Answers: cleaned})
 	}
 	var dec oarcore.InteractionDecision
 	switch {

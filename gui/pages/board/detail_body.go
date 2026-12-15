@@ -474,7 +474,7 @@ func (pg *Page) renderUnmaterializedBodyEditor(
 				})
 			})
 		}, func() {
-			descIn := myui.TextAreaBase(ex.editDesc)
+			descIn := design.HeadlessTextArea(ex.editDesc)
 			descIn.Label("issue-edit-desc")
 			descIn.Lines(3, 14)
 			descIn.Placeholder(locales.BoardMarkdownBodySupportsChecklists())

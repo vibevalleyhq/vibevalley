@@ -349,7 +349,7 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p design.Palette) {
 
 				myui.Row().Style(style.Gap(8), style.Width(style.Percent(100)), style.Align(style.Center)).Children(func() {
 					design.Text(locales.SettingsMcpRepoScope(), design.RoleMuted, p)
-					repoIn := myui.TextInput(ex.mcpRepoPath)
+					repoIn := design.BareInput(ex.mcpRepoPath, p)
 					repoIn.Label("settings-mcp-repo-input")
 					repoIn.Placeholder("/path/to/repo")
 					repoIn.Style(style.Grow(1), style.Height(30), style.FontSize(12))
@@ -520,23 +520,23 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p design.Palette) {
 								})
 						})
 
-						nameIn := myui.TextInput(ex.mcpServerName)
+						nameIn := design.BareInput(ex.mcpServerName, p)
 						nameIn.Label("settings-mcp-server-name")
 						nameIn.Placeholder(locales.SettingsMcpServerNamePlaceholder())
 						nameIn.Style(style.Width(style.Percent(100)), style.Height(30), style.FontSize(12))
 
 						if transport == protocol.McpServerTransportKindStdio {
-							cmdIn := myui.TextInput(ex.mcpServerCommand)
+							cmdIn := design.BareInput(ex.mcpServerCommand, p)
 							cmdIn.Label("settings-mcp-server-cmd")
 							cmdIn.Placeholder(locales.SettingsMcpServerCmdPlaceholder())
 							cmdIn.Style(style.Width(style.Percent(100)), style.Height(30), style.FontSize(12))
 
-							argsIn := myui.TextInput(ex.mcpServerArgs)
+							argsIn := design.BareInput(ex.mcpServerArgs, p)
 							argsIn.Label("settings-mcp-server-args")
 							argsIn.Placeholder(locales.SettingsMcpServerArgsPlaceholder())
 							argsIn.Style(style.Width(style.Percent(100)), style.Height(30), style.FontSize(12))
 						} else {
-							urlIn := myui.TextInput(ex.mcpServerURL)
+							urlIn := design.BareInput(ex.mcpServerURL, p)
 							urlIn.Label("settings-mcp-server-url")
 							urlIn.Placeholder(locales.SettingsMcpServerUrlPlaceholder())
 							urlIn.Style(style.Width(style.Percent(100)), style.Height(30), style.FontSize(12))

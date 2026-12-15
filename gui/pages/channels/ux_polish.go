@@ -330,7 +330,7 @@ func (pg *Page) renderChannelPromoteIssueDialog(s *shell.Shell, p design.Palette
 						style.Width(style.Percent(100)), style.Padding(8), style.Radius(design.DefaultRadii.MD),
 						style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line),
 					).Children(func() {
-						dIn := myui.TextAreaBase(ux.promoteIssueDesc)
+						dIn := design.HeadlessTextArea(ux.promoteIssueDesc)
 						dIn.Lines(4, 8)
 						dIn.Label("channel-promote-issue-desc")
 						dIn.Style(

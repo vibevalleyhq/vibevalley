@@ -7,6 +7,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 // NativePermissionsPolicy leaves a runtime's own permission and sandbox configuration in charge
@@ -25,41 +27,22 @@ const (
 	UserQuestionsHost UserQuestionsPolicy = "host"
 )
 
-// UserQuestionOption is one selectable choice in a UserQuestionItem.
-type UserQuestionOption struct {
-	ID          string  `json:"id"`
-	Label       string  `json:"label"`
-	Description *string `json:"description,omitempty"`
+type (
+	UserQuestionOption = sessionmodel.QuestionOption
+	UserQuestionItem   = sessionmodel.QuestionItem
+	UserQuestionPrompt = sessionmodel.QuestionPrompt
+	QuestionItemAnswer = sessionmodel.QuestionItemAnswer
+	UserQuestionAnswer = sessionmodel.QuestionAnswer
+)
+
+// CloneQuestionPrompt returns a deep copy of prompt.
+func CloneQuestionPrompt(p UserQuestionPrompt) UserQuestionPrompt {
+	return sessionmodel.CloneQuestionPrompt(p)
 }
 
-// UserQuestionItem is one question within a single- or multi-question UserQuestionPrompt.
-type UserQuestionItem struct {
-	ID          string               `json:"id"`
-	Question    string               `json:"question"`
-	Header      *string              `json:"header,omitempty"`
-	Options     []UserQuestionOption `json:"options,omitempty"`
-	MultiSelect bool                 `json:"multiSelect,omitempty"`
-	AllowOther  bool                 `json:"allowOther,omitempty"`
-	Secret      bool                 `json:"secret,omitempty"`
-}
-
-// UserQuestionPrompt carries one or more interactive questions asked by a runtime under one RequestID.
-type UserQuestionPrompt struct {
-	RequestID string             `json:"requestId"`
-	Questions []UserQuestionItem `json:"questions"`
-}
-
-// QuestionItemAnswer carries the user's selected option IDs and/or free-text input for one UserQuestionItem.
-type QuestionItemAnswer struct {
-	Selected []string `json:"selected,omitempty"`
-	Text     string   `json:"text,omitempty"`
-}
-
-// UserQuestionAnswer answers or declines a pending UserQuestionPrompt.
-type UserQuestionAnswer struct {
-	Declined bool                          `json:"declined,omitempty"`
-	Reason   string                        `json:"reason,omitempty"`
-	Answers  map[string]QuestionItemAnswer `json:"answers,omitempty"`
+// RedactQuestionAnswer returns a copy of ans with any Secret question's free-text value replaced by "[REDACTED]".
+func RedactQuestionAnswer(prompt *UserQuestionPrompt, ans UserQuestionAnswer) UserQuestionAnswer {
+	return sessionmodel.RedactQuestionAnswer(prompt, ans)
 }
 
 // AnswerQuestion forwards an answer for a pending UserQuestionPrompt on sess.
@@ -91,95 +74,12 @@ func NewQuestionRequestedEvent(prompt UserQuestionPrompt) EventKind {
 				ID:          o.ID,
 				Label:       o.Label,
 				Description: o.Description,
+				Warning:     o.Warning,
 			})
 		}
 		ev.Options = opts
 	}
 	return ev
-}
-
-// CloneQuestionPrompt returns a deep copy of prompt.
-func CloneQuestionPrompt(p UserQuestionPrompt) UserQuestionPrompt {
-	out := UserQuestionPrompt{
-		RequestID: p.RequestID,
-		Questions: make([]UserQuestionItem, len(p.Questions)),
-	}
-	for i, q := range p.Questions {
-		item := q
-		if q.Header != nil {
-			h := *q.Header
-			item.Header = &h
-		}
-		if len(q.Options) > 0 {
-			item.Options = make([]UserQuestionOption, len(q.Options))
-			for j, o := range q.Options {
-				opt := o
-				if o.Description != nil {
-					d := *o.Description
-					opt.Description = &d
-				}
-				item.Options[j] = opt
-			}
-		}
-		out.Questions[i] = item
-	}
-	return out
-}
-
-// RedactQuestionAnswer returns a copy of ans with any Secret question's free-text value replaced by "[REDACTED]".
-func RedactQuestionAnswer(prompt *UserQuestionPrompt, ans UserQuestionAnswer) UserQuestionAnswer {
-	out := UserQuestionAnswer{
-		Declined: ans.Declined,
-		Reason:   ans.Reason,
-	}
-	if len(ans.Answers) == 0 {
-		return out
-	}
-	out.Answers = make(map[string]QuestionItemAnswer, len(ans.Answers))
-	for k, v := range ans.Answers {
-		out.Answers[k] = QuestionItemAnswer{
-			Selected: slices.Clone(v.Selected),
-			Text:     v.Text,
-		}
-	}
-	if prompt == nil {
-		return out
-	}
-	allSecret := len(prompt.Questions) == 1 && prompt.Questions[0].Secret
-	for _, q := range prompt.Questions {
-		if !q.Secret {
-			continue
-		}
-		if item, ok := out.Answers[q.ID]; ok && item.Text != "" {
-			item.Text = "[REDACTED]"
-			out.Answers[q.ID] = item
-		}
-	}
-	if allSecret {
-		if item, ok := out.Answers[""]; ok && item.Text != "" {
-			item.Text = "[REDACTED]"
-			out.Answers[""] = item
-		}
-	}
-	return out
-}
-
-// LookupItemAnswer locates the QuestionItemAnswer for q in ans, supporting "" fallback on 1-question prompts.
-func (p UserQuestionPrompt) LookupItemAnswer(q UserQuestionItem) func(UserQuestionAnswer) (QuestionItemAnswer, bool) {
-	return func(ans UserQuestionAnswer) (QuestionItemAnswer, bool) {
-		if len(ans.Answers) == 0 {
-			return QuestionItemAnswer{}, false
-		}
-		if v, ok := ans.Answers[q.ID]; ok {
-			return v, true
-		}
-		if len(p.Questions) == 1 {
-			if v, ok := ans.Answers[""]; ok {
-				return v, true
-			}
-		}
-		return QuestionItemAnswer{}, false
-	}
 }
 
 // FormatQuestionItemValues validates selected option IDs against q.Options and returns resolved option labels + custom text.

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -403,26 +404,7 @@ func (b *Bridge) pumpLiveSession(ms *managedLiveSession, rx <-chan oarcore.Event
 				firstSecret := false
 				if k.QuestionPrompt != nil && len(k.QuestionPrompt.Questions) > 0 {
 					firstSecret = k.QuestionPrompt.Questions[0].Secret
-					qItems = make([]protocol.SessionQuestionItem, 0, len(k.QuestionPrompt.Questions))
-					for _, qi := range k.QuestionPrompt.Questions {
-						qiOpts := make([]protocol.SessionInteractionOption, 0, len(qi.Options))
-						for _, qo := range qi.Options {
-							qiOpts = append(qiOpts, protocol.SessionInteractionOption{
-								Id:          qo.ID,
-								Label:       qo.Label,
-								Description: qo.Description,
-							})
-						}
-						qItems = append(qItems, protocol.SessionQuestionItem{
-							Id:          qi.ID,
-							Question:    qi.Question,
-							Header:      qi.Header,
-							Options:     qiOpts,
-							MultiSelect: qi.MultiSelect,
-							AllowOther:  qi.AllowOther,
-							Secret:      qi.Secret,
-						})
-					}
+					qItems = slices.Clone(k.QuestionPrompt.Questions)
 				}
 				sink.OnInteractionRequest(protocol.SessionInteractionRequest{
 					RequestId:   k.RequestID,
@@ -614,7 +596,7 @@ func (b *Bridge) SendTurn(ctx context.Context, req svcagent.LiveTurnRequest, sin
 		if att.Path == "" {
 			continue
 		}
-		if strings.HasPrefix(strings.ToLower(att.MimeType), "image/") {
+		if _, ok := oarcore.DetectImageMime(nil, att.Path); ok || isOARRasterImageMime(att.MimeType) {
 			blocks = append(blocks, oarcore.ImageBlock(att.Path))
 		} else {
 			blocks = append(blocks, oarcore.FileBlock(att.Path, nil))
@@ -687,5 +669,14 @@ func (b *Bridge) closeAllLiveSessions(ctx context.Context) {
 		closeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		ms.sess.Dispose(closeCtx)
 		cancel()
+	}
+}
+
+func isOARRasterImageMime(mimeType string) bool {
+	switch strings.ToLower(strings.TrimSpace(mimeType)) {
+	case "image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp":
+		return true
+	default:
+		return false
 	}
 }

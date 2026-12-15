@@ -240,7 +240,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 					}
 
 					myui.Box().Style(style.Width(style.Percent(100)), style.Padding(12, 14, 4, 14)).Children(func() {
-						inp := myui.TextAreaBase(pg.ChannelDraft)
+						inp := design.HeadlessTextArea(pg.ChannelDraft)
 						ex.composerInput = inp
 						inp.Lines(1, 6)
 						inp.Label("channel-composer-input")
