@@ -135,10 +135,11 @@ const (
 	SessionEventTypeRunEnd              SessionEventType = "run/end"
 	SessionEventTypeContextCompacted    SessionEventType = "context/compacted"
 	SessionEventTypeHookNotice          SessionEventType = "hook/notice"
+	SessionEventTypeSubagentReport      SessionEventType = "subagent/report"
 )
 
 func ParseSessionEventType(s string) (SessionEventType, bool) {
-	return parseEnum(s, SessionEventTypeRunStart, SessionEventTypeUserMessage, SessionEventTypeMemoryRecalled, SessionEventTypeAssistantThinking, SessionEventTypeAssistantMessage, SessionEventTypeToolCall, SessionEventTypeToolResult, SessionEventTypePermissionRequest, SessionEventTypePermissionResolved, SessionEventTypeInteractionRequest, SessionEventTypeInteractionResolved, SessionEventTypeLlmRetry, SessionEventTypeLlmUsage, SessionEventTypeRunError, SessionEventTypeRunEnd, SessionEventTypeContextCompacted, SessionEventTypeHookNotice)
+	return parseEnum(s, SessionEventTypeRunStart, SessionEventTypeUserMessage, SessionEventTypeMemoryRecalled, SessionEventTypeAssistantThinking, SessionEventTypeAssistantMessage, SessionEventTypeToolCall, SessionEventTypeToolResult, SessionEventTypePermissionRequest, SessionEventTypePermissionResolved, SessionEventTypeInteractionRequest, SessionEventTypeInteractionResolved, SessionEventTypeLlmRetry, SessionEventTypeLlmUsage, SessionEventTypeRunError, SessionEventTypeRunEnd, SessionEventTypeContextCompacted, SessionEventTypeHookNotice, SessionEventTypeSubagentReport)
 }
 
 func (t *SessionEventType) UnmarshalJSON(data []byte) error {
@@ -203,13 +204,11 @@ const (
 	SessionPermissionModeAsk         SessionPermissionMode = "ask"
 	SessionPermissionModeAcceptEdits SessionPermissionMode = "acceptEdits"
 	SessionPermissionModeBypass      SessionPermissionMode = "bypass"
-	SessionPermissionModeReadOnly    SessionPermissionMode = "readOnly"
 	SessionPermissionModePlan        SessionPermissionMode = "plan"
-	SessionPermissionModeInherit     SessionPermissionMode = "inherit"
 )
 
 func ParseSessionPermissionMode(s string) (SessionPermissionMode, bool) {
-	return parseEnum(s, SessionPermissionModeAsk, SessionPermissionModeAcceptEdits, SessionPermissionModeBypass, SessionPermissionModeReadOnly, SessionPermissionModePlan, SessionPermissionModeInherit)
+	return parseEnum(s, SessionPermissionModeAsk, SessionPermissionModeAcceptEdits, SessionPermissionModeBypass, SessionPermissionModePlan)
 }
 
 func (m *SessionPermissionMode) UnmarshalJSON(data []byte) error {
@@ -240,33 +239,21 @@ type SessionPermissionRequest struct {
 	Plan      *string `json:"plan,omitempty"`
 }
 
-type SessionInteractionOption struct {
-	Id          string  `json:"id"`
-	Label       string  `json:"label"`
-	Description *string `json:"description,omitempty"`
-	Warning     *string `json:"warning,omitempty"`
-}
-
 type (
 	SessionQuestionItem       = sessionmodel.QuestionItem
 	SessionQuestionItemAnswer = sessionmodel.QuestionItemAnswer
+	SessionInteractionOption  = sessionmodel.QuestionOption
 )
 
 type SessionInteractionRequest struct {
-	RequestId   string                     `json:"requestId"`
-	Question    string                     `json:"question"`
-	Options     []SessionInteractionOption `json:"options"`
-	AllowCustom bool                       `json:"allowCustom"`
-	Header      *string                    `json:"header,omitempty"`
-	MultiSelect bool                       `json:"multiSelect"`
-	Secret      bool                       `json:"secret,omitempty"`
-	Questions   []SessionQuestionItem      `json:"questions,omitempty"`
+	RequestId string                `json:"requestId"`
+	Questions []SessionQuestionItem `json:"questions"`
 }
 
 func (r SessionInteractionRequest) MarshalJSON() ([]byte, error) {
 	type alias SessionInteractionRequest
 	cp := alias(r)
-	cp.Options = NonNilSlice(cp.Options)
+	cp.Questions = NonNilSlice(cp.Questions)
 	return json.Marshal(cp)
 }
 
@@ -304,6 +291,7 @@ type SessionEvent struct {
 	Tokens                *EventTokens                  `json:"tokens,omitempty"`
 	Fix                   *Missing                      `json:"fix,omitempty"`
 	Outcome               *Outcome                      `json:"outcome,omitempty"`
+	SubagentReport        *sessionmodel.SubagentReport  `json:"subagentReport,omitempty"`
 }
 
 func NewSessionEvent(seq, revision, time int64, evType SessionEventType, text string) SessionEvent {
@@ -360,15 +348,23 @@ func (e *SessionEvent) RedactStrings(f func(string) string) {
 		}
 	case SessionEventTypeInteractionRequest:
 		if e.Interaction != nil {
-			e.Interaction.Question = f(e.Interaction.Question)
-			for i := range e.Interaction.Options {
-				e.Interaction.Options[i].Label = f(e.Interaction.Options[i].Label)
-				redactPtr(&e.Interaction.Options[i].Description)
+			for i := range e.Interaction.Questions {
+				e.Interaction.Questions[i].Question = f(e.Interaction.Questions[i].Question)
+				redactPtr(&e.Interaction.Questions[i].Header)
+				for j := range e.Interaction.Questions[i].Options {
+					e.Interaction.Questions[i].Options[j].Label = f(e.Interaction.Questions[i].Options[j].Label)
+					redactPtr(&e.Interaction.Questions[i].Options[j].Description)
+				}
 			}
 		}
 	case SessionEventTypeInteractionResolved:
 		if e.InteractionResolution != nil {
 			redactPtr(&e.InteractionResolution.Choice)
+		}
+	case SessionEventTypeSubagentReport:
+		if e.SubagentReport != nil {
+			e.SubagentReport.Body = f(e.SubagentReport.Body)
+			redactPtr(&e.SubagentReport.Reason)
 		}
 	}
 }
@@ -400,6 +396,8 @@ func (e SessionEvent) MarshalJSON() ([]byte, error) {
 		cp.Outcome = e.Outcome
 	case SessionEventTypeHookNotice:
 		cp.Tool, cp.Ok = e.Tool, e.Ok
+	case SessionEventTypeSubagentReport:
+		cp.SubagentReport = e.SubagentReport
 	default:
 		return nil, fmt.Errorf("SessionEvent: invalid type %q", e.Type)
 	}

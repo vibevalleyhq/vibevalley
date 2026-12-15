@@ -623,14 +623,10 @@ func fromProtocolPermissionDecision(d protocol.SessionPermissionDecision) chat.P
 
 func toProtocolPermissionMode(m chat.SessionPermMode) protocol.SessionPermissionMode {
 	switch m {
-	case chat.SessionPermModeInherit:
-		return protocol.SessionPermissionModeInherit
 	case chat.SessionPermModeAcceptEdits:
 		return protocol.SessionPermissionModeAcceptEdits
 	case chat.SessionPermModePlan:
 		return protocol.SessionPermissionModePlan
-	case chat.SessionPermModeReadOnly:
-		return protocol.SessionPermissionModeReadOnly
 	case chat.SessionPermModeAsk:
 		return protocol.SessionPermissionModeAsk
 	default:

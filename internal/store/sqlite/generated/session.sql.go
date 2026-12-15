@@ -291,7 +291,7 @@ SELECT id, controller, role, name, profile, runtime, brief, cwd,
        policy, bindings, hired_at, runs, last_run, spent,
        tool_connections, machine, phase, departed,
        title, model, effort, agent_session, run,
-       mode, owner_type, owner_id, permission_mode, user_questions
+       mode, owner_type, owner_id, user_questions, permission_mode, crew_state
 FROM session
 WHERE departed = ? AND id = ?
 LIMIT 1
@@ -332,8 +332,9 @@ func (q *Queries) SessionGetByDeparted(ctx context.Context, arg SessionGetByDepa
 		&i.Mode,
 		&i.OwnerType,
 		&i.OwnerID,
-		&i.PermissionMode,
 		&i.UserQuestions,
+		&i.PermissionMode,
+		&i.CrewState,
 	)
 	return i, err
 }
@@ -364,6 +365,20 @@ func (q *Queries) SessionGetConfig(ctx context.Context, id string) (SessionGetCo
 		&i.UserQuestions,
 	)
 	return i, err
+}
+
+const sessionGetCrewState = `-- name: SessionGetCrewState :one
+SELECT crew_state
+FROM session
+WHERE id = ?
+LIMIT 1
+`
+
+func (q *Queries) SessionGetCrewState(ctx context.Context, id string) (sql.NullString, error) {
+	row := q.db.QueryRowContext(ctx, sessionGetCrewState, id)
+	var crew_state sql.NullString
+	err := row.Scan(&crew_state)
+	return crew_state, err
 }
 
 const sessionGetExtra = `-- name: SessionGetExtra :one
@@ -422,7 +437,7 @@ SELECT id, controller, role, name, profile, runtime, brief, cwd,
        policy, bindings, hired_at, runs, last_run, spent,
        tool_connections, machine, phase, departed,
        title, model, effort, agent_session, run,
-       mode, owner_type, owner_id, permission_mode, user_questions
+       mode, owner_type, owner_id, user_questions, permission_mode, crew_state
 FROM session
 WHERE departed = ?1
   AND id IN (/*SLICE:ids*/?)
@@ -480,8 +495,9 @@ func (q *Queries) SessionGetManyByDeparted(ctx context.Context, arg SessionGetMa
 			&i.Mode,
 			&i.OwnerType,
 			&i.OwnerID,
-			&i.PermissionMode,
 			&i.UserQuestions,
+			&i.PermissionMode,
+			&i.CrewState,
 		); err != nil {
 			return nil, err
 		}
@@ -776,7 +792,7 @@ SELECT id, controller, role, name, profile, runtime, brief, cwd,
        policy, bindings, hired_at, runs, last_run, spent,
        tool_connections, machine, phase, departed,
        title, model, effort, agent_session, run,
-       mode, owner_type, owner_id, permission_mode, user_questions
+       mode, owner_type, owner_id, user_questions, permission_mode, crew_state
 FROM session
 WHERE departed = FALSE
 ORDER BY hired_at ASC, id ASC
@@ -819,8 +835,9 @@ func (q *Queries) SessionListActive(ctx context.Context) ([]Session, error) {
 			&i.Mode,
 			&i.OwnerType,
 			&i.OwnerID,
-			&i.PermissionMode,
 			&i.UserQuestions,
+			&i.PermissionMode,
+			&i.CrewState,
 		); err != nil {
 			return nil, err
 		}
@@ -937,7 +954,7 @@ SELECT id, controller, role, name, profile, runtime, brief, cwd,
        policy, bindings, hired_at, runs, last_run, spent,
        tool_connections, machine, phase, departed,
        title, model, effort, agent_session, run,
-       mode, owner_type, owner_id, permission_mode, user_questions
+       mode, owner_type, owner_id, user_questions, permission_mode, crew_state
 FROM session
 WHERE owner_type = ? AND owner_id = ? AND departed = FALSE
 ORDER BY hired_at DESC
@@ -984,8 +1001,9 @@ func (q *Queries) SessionListByOwner(ctx context.Context, arg SessionListByOwner
 			&i.Mode,
 			&i.OwnerType,
 			&i.OwnerID,
-			&i.PermissionMode,
 			&i.UserQuestions,
+			&i.PermissionMode,
+			&i.CrewState,
 		); err != nil {
 			return nil, err
 		}
@@ -1941,6 +1959,22 @@ func (q *Queries) SessionPutConfig(ctx context.Context, arg SessionPutConfigPara
 		arg.UserQuestions,
 		arg.ID,
 	)
+	return err
+}
+
+const sessionPutCrewState = `-- name: SessionPutCrewState :exec
+UPDATE session
+SET crew_state = ?
+WHERE id = ?
+`
+
+type SessionPutCrewStateParams struct {
+	CrewState sql.NullString
+	ID        string
+}
+
+func (q *Queries) SessionPutCrewState(ctx context.Context, arg SessionPutCrewStateParams) error {
+	_, err := q.db.ExecContext(ctx, sessionPutCrewState, arg.CrewState, arg.ID)
 	return err
 }
 

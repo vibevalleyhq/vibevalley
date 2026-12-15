@@ -212,12 +212,11 @@ func (m *managedLiveSession) reconcileConfig(ctx context.Context, req svcagent.L
 	needModel := wantModel != nil && !sameOptString(m.appliedModel, wantModel)
 	needEffort := wantEffort != nil && !sameOptString(m.appliedEffort, wantEffort)
 	needPerm := wantPerm != "" && m.appliedPerm != wantPerm
-	involvesInherit := m.appliedPerm == protocol.SessionPermissionModeInherit || wantPerm == protocol.SessionPermissionModeInherit
 	needQuestions := m.appliedQuestions != wantQuestions
 	busy := m.active != nil
 	m.mu.Unlock()
 
-	if (needQuestions || (needPerm && involvesInherit)) && !busy {
+	if needQuestions && !busy {
 		return false
 	}
 	if !needModel && !needEffort && !needPerm {
@@ -287,13 +286,11 @@ func (b *Bridge) SetConfig(ctx context.Context, sessionID string, model, effort 
 		return nil
 	}
 	ms.mu.Lock()
-	curPerm := ms.appliedPerm
 	curQuestions := ms.appliedQuestions
 	ms.mu.Unlock()
 
-	involvesInherit := mode != nil && (*mode == protocol.SessionPermissionModeInherit || curPerm == protocol.SessionPermissionModeInherit) && *mode != curPerm
 	questionsChanged := userQuestions != nil && *userQuestions != curQuestions
-	if involvesInherit || questionsChanged {
+	if questionsChanged {
 		// The next turn reconciles persisted launch options. Never mark them
 		// applied to an active process that still has its original options.
 		if !ms.hasActiveTurn() {
@@ -302,7 +299,7 @@ func (b *Bridge) SetConfig(ctx context.Context, sessionID string, model, effort 
 		return nil
 	}
 	var pm *oarcore.PermissionMode
-	if mode != nil && *mode != protocol.SessionPermissionModeInherit {
+	if mode != nil {
 		v := toOARPermissionMode(*mode)
 		pm = &v
 	}
@@ -383,8 +380,8 @@ func (b *Bridge) RespondPermission(ctx context.Context, sessionID, requestID str
 	return err
 }
 
-// RespondInteraction forwards a user question reply to the live OAR session via AnswerQuestion.
-func (b *Bridge) RespondInteraction(ctx context.Context, sessionID, requestID string, optionID *string, optionIDs []string, text *string, cancelled bool, answers map[string]protocol.SessionQuestionItemAnswer) error {
+// RespondInteraction forwards structured user question answers to the live OAR session via AnswerQuestion.
+func (b *Bridge) RespondInteraction(ctx context.Context, sessionID, requestID string, cancelled bool, answers map[string]protocol.SessionQuestionItemAnswer) error {
 	b.liveMu.Lock()
 	ms := b.liveSessions[sessionID]
 	b.liveMu.Unlock()
@@ -394,21 +391,11 @@ func (b *Bridge) RespondInteraction(ctx context.Context, sessionID, requestID st
 	if cancelled {
 		return ms.sess.AnswerQuestion(ctx, requestID, oarcore.UserQuestionAnswer{Declined: true})
 	}
-	if cleaned := sessionmodel.CleanQuestionAnswers(answers); len(cleaned) > 0 {
-		return ms.sess.AnswerQuestion(ctx, requestID, oarcore.UserQuestionAnswer{Answers: cleaned})
+	cleaned := sessionmodel.CleanQuestionAnswers(answers)
+	if len(cleaned) == 0 {
+		return ms.sess.AnswerQuestion(ctx, requestID, oarcore.UserQuestionAnswer{Declined: true})
 	}
-	var dec oarcore.InteractionDecision
-	switch {
-	case len(optionIDs) > 0:
-		dec = oarcore.InteractionDecision{Kind: oarcore.InteractionSelectMany, OptionIDs: append([]string(nil), optionIDs...)}
-	case optionID != nil && *optionID != "":
-		dec = oarcore.InteractionDecision{Kind: oarcore.InteractionSelect, OptionID: *optionID}
-	case text != nil && strings.TrimSpace(*text) != "":
-		dec = oarcore.InteractionDecision{Kind: oarcore.InteractionCustom, Text: *text}
-	default:
-		dec = oarcore.InteractionDecision{Kind: oarcore.InteractionCancel}
-	}
-	return ms.sess.RespondInteraction(ctx, requestID, dec)
+	return ms.sess.AnswerQuestion(ctx, requestID, oarcore.UserQuestionAnswer{Answers: cleaned})
 }
 
 // CompactSession requests context compaction on the live OAR session.

@@ -179,7 +179,7 @@ func TestProjectorProductionProjectionContractsAndSSEOnce(t *testing.T) {
 		Name:       "Multi-Repo Worker",
 		Runtime:    "codex",
 		Brief:      "Verify projection",
-		Policy:     protocol.ExecutionPolicyDirectCwd(nil, protocol.SessionPermissionModeReadOnly),
+		Policy:     protocol.ExecutionPolicyDirectCwd(nil, protocol.SessionPermissionModePlan),
 		Bindings: []protocol.ContextRef{
 			protocol.ContextRefProject("proj-alpha"),
 			protocol.ContextRefRepository("repo-primary"),

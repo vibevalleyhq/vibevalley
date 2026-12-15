@@ -37,7 +37,7 @@ func (r *ssotCaptureRuntime) RespondPermission(_ context.Context, _, requestID s
 	return nil
 }
 
-func (r *ssotCaptureRuntime) RespondInteraction(_ context.Context, _, requestID string, _ *string, _ []string, _ *string, _ bool, _ map[string]protocol.SessionQuestionItemAnswer) error {
+func (r *ssotCaptureRuntime) RespondInteraction(_ context.Context, _, requestID string, _ bool, _ map[string]protocol.SessionQuestionItemAnswer) error {
 	r.lastInteractionID = requestID
 	return r.interactionErr
 }
@@ -93,7 +93,7 @@ func TestWorkspaceRestoresNativePermissionsAndQuestionPolicy(t *testing.T) {
 	if ws.PermissionMode != protocol.SessionPermissionModeBypass || ws.UserQuestions == nil || !*ws.UserQuestions {
 		t.Fatal("expected bypass with host questions")
 	}
-	mode := protocol.SessionPermissionModeInherit
+	mode := protocol.SessionPermissionModePlan
 	enabled := false
 	if err := svc.SessionSetConfig(ctx, protocol.SessionSetConfigInput{Id: ws.Id, PermissionMode: &mode, UserQuestions: &enabled}); err != nil {
 		t.Fatal(err)
@@ -115,8 +115,11 @@ func TestUnmatchedQuestionDoesNotPersistPlaintext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := "private answer"
-	if err := svc.SessionRespondInteraction(ctx, protocol.SessionRespondInteractionInput{Id: ws.Id, RequestId: "outside-window", Text: &text}); err != nil {
+	if err := svc.SessionRespondInteraction(ctx, protocol.SessionRespondInteractionInput{
+		Id:        ws.Id,
+		RequestId: "outside-window",
+		Answers:   map[string]protocol.SessionQuestionItemAnswer{"q1": {Text: "private answer"}},
+	}); err != nil {
 		t.Fatal(err)
 	}
 	events, e := db.Session.ListEventsTail(ctx, ws.Id, "", 1)
@@ -196,7 +199,7 @@ func TestSessionRespondInteractionResolvesAskAndPropagatesError(t *testing.T) {
 	ev := protocol.NewSessionEvent(1, 1, svc.nowMS(), protocol.SessionEventTypeInteractionRequest, "choose target")
 	ev.Interaction = &protocol.SessionInteractionRequest{
 		RequestId: "ask-real-42",
-		Question:  "choose target",
+		Questions: []protocol.SessionQuestionItem{{ID: "q1", Question: "choose target"}},
 	}
 	if err := db.Session.UpsertEventsBatch(ctx, []store.SessionEventBatch{{
 		SessionID: ws.Id,
@@ -205,11 +208,11 @@ func TestSessionRespondInteractionResolvesAskAndPropagatesError(t *testing.T) {
 		t.Fatalf("seed interaction request: %v", err)
 	}
 
-	opt := "opt-a"
+	ans := map[string]protocol.SessionQuestionItemAnswer{"q1": {Selected: []string{"opt-a"}}}
 	apiErr = svc.SessionRespondInteraction(ctx, protocol.SessionRespondInteractionInput{
 		Id:        ws.Id,
 		RequestId: "ask",
-		OptionId:  &opt,
+		Answers:   ans,
 	})
 	if apiErr == nil {
 		t.Fatal("expected live RespondInteraction error to propagate")
@@ -222,7 +225,7 @@ func TestSessionRespondInteractionResolvesAskAndPropagatesError(t *testing.T) {
 	if apiErr := svc.SessionRespondInteraction(ctx, protocol.SessionRespondInteractionInput{
 		Id:        ws.Id,
 		RequestId: "ask",
-		OptionId:  &opt,
+		Answers:   ans,
 	}); apiErr != nil {
 		t.Fatalf("SessionRespondInteraction retry: %v", apiErr)
 	}
@@ -297,15 +300,15 @@ func TestSessionSendLoadsProfileAndSetConfigSyncsPolicy(t *testing.T) {
 		t.Fatal("timed out waiting for live SendTurn")
 	}
 
-	ro := protocol.SessionPermissionModeReadOnly
+	planMode := protocol.SessionPermissionModePlan
 	if apiErr := svc.SessionSetConfig(ctx, protocol.SessionSetConfigInput{
 		Id:             ws.Id,
-		PermissionMode: &ro,
+		PermissionMode: &planMode,
 	}); apiErr != nil {
 		t.Fatalf("SessionSetConfig: %v", apiErr)
 	}
 	updated, err := db.Session.Get(ctx, ws.Id)
-	if err != nil || updated == nil || updated.Policy.PermissionMode != ro {
-		t.Fatalf("expected Session.Policy.PermissionMode=%q after SessionSetConfig, got %+v (err=%v)", ro, updated, err)
+	if err != nil || updated == nil || updated.Policy.PermissionMode != planMode {
+		t.Fatalf("expected Session.Policy.PermissionMode=%q after SessionSetConfig, got %+v (err=%v)", planMode, updated, err)
 	}
 }

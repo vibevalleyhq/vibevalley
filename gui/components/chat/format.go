@@ -559,11 +559,6 @@ func PermissionModeDisplay(mode string, zh bool) (icon, label, hint string) {
 			return "bolt", "YOLO 全放行", "工具与命令默认全自动放行，仅交互提问等待回答"
 		}
 		return "bolt", "YOLO", "Auto-approve tools & commands by default; only questions wait"
-	case "inherit":
-		if zh {
-			return "lock", "原生权限", "继承 CLI 原生权限与沙箱配置 (nativePermissions: inherit)"
-		}
-		return "lock", "Native", "Leave CLI's native permission & sandbox config in charge (inherit)"
 	case "acceptEdits":
 		if zh {
 			return "edit", "自动改文件", "仅自动读写工作区内文件，执行命令仍需确认"
@@ -574,11 +569,6 @@ func PermissionModeDisplay(mode string, zh bool) (icon, label, hint string) {
 			return "log", "先给方案", "仅只读分析并输出方案，批准后再修改文件"
 		}
 		return "log", "Plan", "Analyze and propose a plan first; edit only after approval"
-	case "readOnly":
-		if zh {
-			return "show", "只读模式", "仅允许读取与检索，禁止修改工作区或执行写命令"
-		}
-		return "show", "Read-only", "Inspect and search only; block workspace edits and writes"
 	default:
 		if zh {
 			return "lock", "询问权限", "写入文件与执行命令需逐次确认"

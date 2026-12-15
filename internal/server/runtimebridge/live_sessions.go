@@ -174,13 +174,11 @@ func convertModelEntries(models []oarcore.ModelInfo) []protocol.ModelEntry {
 
 func toOARPermissionMode(mode protocol.SessionPermissionMode) oarcore.PermissionMode {
 	switch mode {
-	case protocol.SessionPermissionModeInherit:
-		return ""
 	case protocol.SessionPermissionModeAsk:
 		return oarcore.PermissionAsk
 	case protocol.SessionPermissionModeAcceptEdits:
 		return oarcore.PermissionAcceptEdits
-	case protocol.SessionPermissionModePlan, protocol.SessionPermissionModeReadOnly:
+	case protocol.SessionPermissionModePlan:
 		return oarcore.PermissionPlan
 	default:
 		return oarcore.PermissionBypass
@@ -265,9 +263,6 @@ func (b *Bridge) getOrOpenManagedSession(ctx context.Context, req svcagent.LiveS
 		Resume:                resumeOpt,
 		AppendSystemPrompt:    appendSys,
 		AdditionalDirectories: append([]string(nil), req.AdditionalDirectories...),
-	}
-	if req.PermissionMode == protocol.SessionPermissionModeInherit {
-		opts.NativePermissions = oarcore.NativePermissionsInherit
 	}
 	if hostQuestions {
 		opts.UserQuestions = oarcore.UserQuestionsHost
@@ -391,30 +386,31 @@ func (b *Bridge) pumpLiveSession(ms *managedLiveSession, rx <-chan oarcore.Event
 			}
 		case oarcore.EventInteractionRequested:
 			if sink.OnInteractionRequest != nil {
-				opts := make([]protocol.SessionInteractionOption, 0, len(k.Options))
-				for _, o := range k.Options {
-					opts = append(opts, protocol.SessionInteractionOption{
-						Id:          o.ID,
-						Label:       o.Label,
-						Description: o.Description,
-						Warning:     o.Warning,
-					})
-				}
 				var qItems []protocol.SessionQuestionItem
-				firstSecret := false
 				if k.QuestionPrompt != nil && len(k.QuestionPrompt.Questions) > 0 {
-					firstSecret = k.QuestionPrompt.Questions[0].Secret
 					qItems = slices.Clone(k.QuestionPrompt.Questions)
+				} else {
+					opts := make([]protocol.SessionInteractionOption, 0, len(k.Options))
+					for _, o := range k.Options {
+						opts = append(opts, protocol.SessionInteractionOption{
+							ID:          o.ID,
+							Label:       o.Label,
+							Description: o.Description,
+							Warning:     o.Warning,
+						})
+					}
+					qItems = []protocol.SessionQuestionItem{{
+						ID:          "q1",
+						Question:    k.QuestionText,
+						Header:      k.Header,
+						Options:     opts,
+						MultiSelect: k.MultiSelect,
+						AllowOther:  k.AllowCustom,
+					}}
 				}
 				sink.OnInteractionRequest(protocol.SessionInteractionRequest{
-					RequestId:   k.RequestID,
-					Question:    k.QuestionText,
-					Options:     opts,
-					AllowCustom: k.AllowCustom,
-					Header:      k.Header,
-					MultiSelect: k.MultiSelect,
-					Secret:      firstSecret,
-					Questions:   qItems,
+					RequestId: k.RequestID,
+					Questions: qItems,
 				})
 			}
 		case oarcore.EventContextCompacted:

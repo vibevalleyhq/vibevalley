@@ -59,18 +59,12 @@ type wardGraphCmd struct {
 	wardCommonFlags
 }
 
-type wardWireCmd struct {
-	wardCommonFlags
-	WriteLock bool `name:"write-lock" help:"Write current /api/v1 wire schema snapshot to internal/protocol/v1_wire.lock."`
-}
-
 type wardCLI struct {
 	Guard     wardGuardCmd     `cmd:"" aliases:"check" help:"Run architecture and lint guard rules (default when no subcommand is given)."`
 	All       wardAllCmd       `cmd:"" help:"Run guard, modernize, docs, and doctor in one pass."`
 	Doctor    wardDoctorCmd    `cmd:"" help:"Report Go file hotspots and enforce ward.lock ratchet."`
 	Modernize wardModernizeCmd `cmd:"" help:"Run Go modernizer and deprecated API analyzers."`
 	Docs      wardDocsCmd      `cmd:"" help:"Validate markdown links, anchors, AGENTS.md dirs, skill budgets, and legacy tokens."`
-	Wire      wardWireCmd      `cmd:"" help:"Check or snapshot external /api/v1 wire schema compatibility."`
 	Rules     wardRulesCmd     `cmd:"" help:"List all guard rules."`
 	Graph     wardGraphCmd     `cmd:"" help:"Print local package dependency graph."`
 	Pkg       wardPkgCmd       `cmd:"" help:"Packaging and release helper subcommands."`
@@ -192,8 +186,6 @@ func runCLI(args []string) int {
 		common = cli.Modernize.wardCommonFlags
 	case "docs":
 		common = cli.Docs.wardCommonFlags
-	case "wire":
-		common = cli.Wire.wardCommonFlags
 	case "rules":
 		common = cli.Rules.wardCommonFlags
 	case "graph":
@@ -224,8 +216,6 @@ func runCLI(args []string) int {
 		return runModernizeCommand(common.Root, patterns, common.JSON)
 	case "docs":
 		return runDocsCommand(common.Root, common.JSON)
-	case "wire":
-		return runWireCommand(common.Root, patterns, cfg, common.JSON, cli.Wire.WriteLock)
 	case "rules":
 		return runRulesCommand(cfg, common.JSON)
 	case "graph":

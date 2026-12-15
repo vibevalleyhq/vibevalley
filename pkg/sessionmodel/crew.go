@@ -1,24 +1,108 @@
 package sessionmodel
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 )
 
-// SubagentReportEnvelope holds the structured fields decoded from a canonical OAR `[subagent ...]` report header.
-type SubagentReportEnvelope struct {
-	ID        string
-	Name      string
-	Runtime   string
-	Turn      int
-	Outcome   string // "completed" | "aborted" | "failed"
-	Reason    string
-	SessionID string
-	Body      string
+// SubagentOutcome discriminates the terminal disposition of a subagent turn.
+type SubagentOutcome string
+
+const (
+	SubagentOutcomeCompleted SubagentOutcome = "completed"
+	SubagentOutcomeAborted   SubagentOutcome = "aborted"
+	SubagentOutcomeFailed    SubagentOutcome = "failed"
+)
+
+func ParseSubagentOutcome(s string) (SubagentOutcome, bool) {
+	switch SubagentOutcome(strings.TrimSpace(s)) {
+	case SubagentOutcomeCompleted, SubagentOutcomeAborted, SubagentOutcomeFailed:
+		return SubagentOutcome(strings.TrimSpace(s)), true
+	default:
+		return "", false
+	}
 }
 
-// ParseSubagentReportEnvelope parses a canonical OAR subagent report (`[subagent <id>; runtime <rt>; turn <n>; <outcome>; session <sid>]\n<body>`).
-func ParseSubagentReportEnvelope(text string) (*SubagentReportEnvelope, bool) {
+func (o *SubagentOutcome) UnmarshalJSON(data []byte) error {
+	var raw string
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	v, ok := ParseSubagentOutcome(raw)
+	if !ok {
+		return fmt.Errorf("invalid SubagentOutcome %q", raw)
+	}
+	*o = v
+	return nil
+}
+
+// CrewDeliveryMode specifies how a message is delivered to a Crew subagent.
+type CrewDeliveryMode string
+
+const (
+	CrewDeliverySteer    CrewDeliveryMode = "steer"
+	CrewDeliveryQueue    CrewDeliveryMode = "queue"
+	CrewDeliveryFollowup CrewDeliveryMode = "followup"
+)
+
+func ParseCrewDeliveryMode(s string) (CrewDeliveryMode, bool) {
+	switch CrewDeliveryMode(strings.TrimSpace(s)) {
+	case CrewDeliverySteer, CrewDeliveryQueue, CrewDeliveryFollowup:
+		return CrewDeliveryMode(strings.TrimSpace(s)), true
+	default:
+		return "", false
+	}
+}
+
+func (m *CrewDeliveryMode) UnmarshalJSON(data []byte) error {
+	var raw string
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	v, ok := ParseCrewDeliveryMode(raw)
+	if !ok {
+		return fmt.Errorf("invalid CrewDeliveryMode %q", raw)
+	}
+	*m = v
+	return nil
+}
+
+// SubagentReport is the strongly-typed session event payload for a finished OAR Crew subagent turn.
+type SubagentReport struct {
+	MemberID       string          `json:"memberId"`
+	Name           string          `json:"name,omitempty"`
+	Runtime        string          `json:"runtime"`
+	ChildSessionID string          `json:"childSessionId"`
+	Turn           int             `json:"turn"`
+	Outcome        SubagentOutcome `json:"outcome"`
+	Reason         *string         `json:"reason,omitempty"`
+	Body           string          `json:"body"`
+	InputTokens    *int64          `json:"inputTokens,omitempty"`
+	OutputTokens   *int64          `json:"outputTokens,omitempty"`
+}
+
+// FormatWakeupPrompt renders the canonical 1-line header + body prompt delivered into the parent LLM context window.
+func (r SubagentReport) FormatWakeupPrompt() string {
+	ident := r.MemberID
+	if r.Name != "" && r.Name != r.MemberID {
+		ident = fmt.Sprintf("%s (%s)", r.MemberID, r.Name)
+	}
+	outcomeStr := string(r.Outcome)
+	if r.Outcome == SubagentOutcomeFailed && r.Reason != nil && strings.TrimSpace(*r.Reason) != "" {
+		outcomeStr = "failed: " + strings.ReplaceAll(strings.TrimSpace(*r.Reason), "\n", " ")
+	}
+	header := fmt.Sprintf("[subagent %s; runtime %s; turn %d; %s; session %s]",
+		ident, r.Runtime, r.Turn, outcomeStr, r.ChildSessionID)
+	if r.Body == "" {
+		return header
+	}
+	return header + "\n" + r.Body
+}
+
+// ParseSubagentReportPrompt parses an OAR subagent wakeup text block (`[subagent <id>; runtime <rt>; turn <n>; <outcome>; session <sid>]\n<body>`)
+// into a typed SubagentReport (used by OAR report round-trip tests and SQLite data upgrade).
+func ParseSubagentReportPrompt(text string) (*SubagentReport, bool) {
 	if !strings.HasPrefix(text, "[subagent ") {
 		return nil, false
 	}
@@ -61,29 +145,31 @@ func ParseSubagentReportEnvelope(text string) (*SubagentReportEnvelope, bool) {
 	}
 
 	outcomeRaw := strings.TrimSpace(parts[3])
-	var outcome, reason string
+	var outcome SubagentOutcome
+	var reasonPtr *string
 	switch {
 	case outcomeRaw == "completed":
-		outcome = "completed"
+		outcome = SubagentOutcomeCompleted
 	case outcomeRaw == "aborted":
-		outcome = "aborted"
+		outcome = SubagentOutcomeAborted
 	case outcomeRaw == "failed":
-		outcome = "failed"
+		outcome = SubagentOutcomeFailed
 	case strings.HasPrefix(outcomeRaw, "failed: "):
-		outcome = "failed"
-		reason = strings.TrimPrefix(outcomeRaw, "failed: ")
+		outcome = SubagentOutcomeFailed
+		r := strings.TrimPrefix(outcomeRaw, "failed: ")
+		reasonPtr = &r
 	default:
 		return nil, false
 	}
 
-	return &SubagentReportEnvelope{
-		ID:        id,
-		Name:      name,
-		Runtime:   strings.TrimSpace(runtimePart),
-		Turn:      turnNum,
-		Outcome:   outcome,
-		Reason:    reason,
-		SessionID: sessionID,
-		Body:      body,
+	return &SubagentReport{
+		MemberID:       id,
+		Name:           name,
+		Runtime:        strings.TrimSpace(runtimePart),
+		ChildSessionID: sessionID,
+		Turn:           turnNum,
+		Outcome:        outcome,
+		Reason:         reasonPtr,
+		Body:           body,
 	}, true
 }

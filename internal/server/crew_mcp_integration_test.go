@@ -10,6 +10,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/oar"
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
+	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 func TestMcpCrewHeterogeneousOrchestrationAndV1CrewEndpoints(t *testing.T) {
@@ -165,8 +166,8 @@ func TestMcpCrewHeterogeneousOrchestrationAndV1CrewEndpoints(t *testing.T) {
 		t.Fatalf("expected >= 3 recorded steps (user, tool, assistant) for Builder, got %d: %+v", len(tr.Steps), tr.Steps)
 	}
 
-	// 7. Human sends follow-up via `/api/v1` `session.crew.send` to `VisualPolisher` (codex), triggering Turn 2 + automatic idle parent wakeup!
-	followupMode := "followup"
+	// 7. Human sends follow-up via `/api/v1` `session.crew.send` to `VisualPolisher` (codex), triggering Turn 2 + automatic typed subagent/report wakeup!
+	followupMode := sessionmodel.CrewDeliveryFollowup
 	sendRes, apiErr := app.router.d.agent.SessionCrewSend(ctx, protocol.SessionCrewSendInput{
 		Id:       parentSID,
 		MemberId: polisherID,
@@ -177,30 +178,35 @@ func TestMcpCrewHeterogeneousOrchestrationAndV1CrewEndpoints(t *testing.T) {
 		t.Fatalf("SessionCrewSend failed: err=%v res=%+v", apiErr, sendRes)
 	}
 
-	// Wait briefly for Turn 2 + 60ms idle report drain to deliver `[subagent ...]` envelope to idle parent session.
+	// Wait briefly for Turn 2 + 60ms idle report drain to deliver strongly-typed `subagent/report` event to idle parent session.
 	deadline := time.Now().Add(2 * time.Second)
-	foundEnvelope := false
+	foundReport := false
 	for time.Now().Before(deadline) {
 		p, err := app.router.d.agent.SessionEventList(ctx, protocol.SessionEventListInput{Id: parentSID})
 		if err == nil {
 			for _, ev := range p.Events {
-				if ev.Type == protocol.SessionEventTypeUserMessage && strings.HasPrefix(ev.Text, "[subagent ") && strings.Contains(ev.Text, "Follow-up applied: dark surface border softened.") {
-					foundEnvelope = true
+				if ev.Type == protocol.SessionEventTypeSubagentReport &&
+					ev.SubagentReport != nil &&
+					ev.SubagentReport.MemberID == polisherID &&
+					ev.SubagentReport.Runtime == "codex" &&
+					ev.SubagentReport.Outcome == sessionmodel.SubagentOutcomeCompleted &&
+					strings.Contains(ev.SubagentReport.Body, "Follow-up applied: dark surface border softened.") {
+					foundReport = true
 					break
 				}
 			}
 		}
-		if foundEnvelope {
+		if foundReport {
 			break
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
-	if !foundEnvelope {
+	if !foundReport {
 		p, _ := app.router.d.agent.SessionEventList(ctx, protocol.SessionEventListInput{Id: parentSID})
-		t.Fatalf("expected idle parent session to receive canonical `[subagent ...]` report envelope, events=%+v", p.Events)
+		t.Fatalf("expected idle parent session to receive typed `subagent/report` event, events=%+v", p.Events)
 	}
 
-	// 8. Close member via `session.crew.stop` (`Close: true`).
+	// 8. Close member via `session.crew.stop` (`Close: true`), then close parent live session and verify Crew roster survives via SQLite `session.crew_state`!
 	closeFlag := true
 	stopRes, apiErr := app.router.d.agent.SessionCrewStop(ctx, protocol.SessionCrewStopInput{
 		Id:       parentSID,
@@ -209,5 +215,12 @@ func TestMcpCrewHeterogeneousOrchestrationAndV1CrewEndpoints(t *testing.T) {
 	})
 	if apiErr != nil || !stopRes.Stopped {
 		t.Fatalf("SessionCrewStop failed: err=%v res=%+v", apiErr, stopRes)
+	}
+	if err := app.runtimeBridge.CloseSession(ctx, parentSID); err != nil {
+		t.Fatalf("runtimeBridge.CloseSession: %v", err)
+	}
+	persistedCrew, apiErr := app.router.d.agent.SessionCrew(ctx, protocol.SessionCrewInput{Id: parentSID})
+	if apiErr != nil || len(persistedCrew.Members) != 2 {
+		t.Fatalf("expected persisted Crew roster (2 members) after closing live session, got err=%v crew=%+v", apiErr, persistedCrew)
 	}
 }

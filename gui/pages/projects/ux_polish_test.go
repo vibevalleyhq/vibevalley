@@ -23,9 +23,9 @@ func TestProjectsUXPermissionAndThoughtCopy(t *testing.T) {
 	// #001: Permission mode tooltip & subtitles explain file-edit vs command scope
 	for _, mode := range []protocol.SessionPermissionMode{
 		protocol.SessionPermissionModeBypass,
-		protocol.SessionPermissionModeInherit,
+		protocol.SessionPermissionModeAcceptEdits,
+		protocol.SessionPermissionModeAsk,
 		protocol.SessionPermissionModePlan,
-		protocol.SessionPermissionModeReadOnly,
 	} {
 		tipZh := chatPermissionTriggerTooltip(mode, true)
 		tipEn := chatPermissionTriggerTooltip(mode, false)

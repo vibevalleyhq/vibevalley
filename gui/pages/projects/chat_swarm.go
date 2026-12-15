@@ -223,46 +223,25 @@ func (pg *Page) submitInteractionResponse(
 		return pg.respondInteractionRPC(s, sessionID, req.RequestId, custom, false)
 	}
 	var chosenIDs []string
-	for _, opt := range req.Options {
-		if picked[opt.Id] {
-			chosenIDs = append(chosenIDs, opt.Id)
+	var opts []protocol.SessionInteractionOption
+	qID := "q1"
+	if len(req.Questions) > 0 {
+		if req.Questions[0].ID != "" {
+			qID = req.Questions[0].ID
+		}
+		opts = req.Questions[0].Options
+	}
+	for _, opt := range opts {
+		if picked[opt.ID] {
+			chosenIDs = append(chosenIDs, opt.ID)
 		}
 	}
 	if len(chosenIDs) == 0 {
 		return false
 	}
-	if s != nil && s.Bridge != nil && sessionID != "" && req.RequestId != "" {
-		ctx, cancel := rpcTimeoutCtx()
-		defer cancel()
-		payload := protocol.SessionRespondInteractionInput{
-			Id:        sessionID,
-			RequestId: req.RequestId,
-			Cancelled: new(false),
-		}
-		if req.MultiSelect {
-			payload.OptionIds = &chosenIDs
-		} else {
-			payload.OptionId = new(chosenIDs[0])
-		}
-		if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionRespondInteraction.Op(), payload); err != nil {
-			pg.mu.Lock()
-			if pg.PromptErrors == nil {
-				pg.PromptErrors = make(map[string]string)
-			}
-			pg.PromptErrors[req.RequestId] = err.Error()
-			pg.mu.Unlock()
-			pg.bump(s)
-			return false
-		}
-	}
-	pg.mu.Lock()
-	pg.ResolvedRequests[req.RequestId] = true
-	pg.clearPromptStateLocked(req.RequestId)
-	pg.mu.Unlock()
-	pg.InteractionReplyInput.Set("")
-	pg.loadSessionEventsRPC(s, sessionID)
-	pg.bump(s)
-	return true
+	return pg.submitMultiQuestionResponse(s, sessionID, req, map[string]chat.PromptItemAnswer{
+		qID: {Selected: chosenIDs},
+	})
 }
 
 func (pg *Page) submitMultiQuestionResponse(
@@ -271,21 +250,6 @@ func (pg *Page) submitMultiQuestionResponse(
 	req protocol.SessionInteractionRequest,
 	answers map[string]chat.PromptItemAnswer,
 ) bool {
-	if len(req.Questions) <= 1 {
-		// Single-question fast path preserves legacy OptionId/OptionIds/Text fields alongside Answers.
-		for _, item := range answers {
-			if strings.TrimSpace(item.Text) != "" && !req.MultiSelect {
-				return pg.respondInteractionRPC(s, sessionID, req.RequestId, strings.TrimSpace(item.Text), false)
-			}
-			picked := make(map[string]bool, len(item.Selected))
-			for _, sel := range item.Selected {
-				picked[sel] = true
-			}
-			if len(picked) > 0 {
-				return pg.submitInteractionResponse(s, sessionID, req, picked)
-			}
-		}
-	}
 	wireAnswers := sessionmodel.CleanQuestionAnswers(answers)
 	if len(wireAnswers) == 0 {
 		return false

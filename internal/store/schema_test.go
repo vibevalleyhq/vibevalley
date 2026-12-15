@@ -95,15 +95,20 @@ func TestFreshMigrationsMatchRustSchemaManifestExactly(t *testing.T) {
 		}
 		gotCols := actualCols[tblName]
 		totalCols += len(gotCols)
-		// Migration 0012 rebuilds permission_mode at the end and appends user_questions.
+		// Migrations 0012 + 0013 rebuild permission_mode and append user_questions + crew_state.
 		if tblName == "session" {
-			cols := make([]manifestColumn, 0, len(mt.Columns)+1)
+			cols := make([]manifestColumn, 0, len(mt.Columns)+2)
 			for _, col := range mt.Columns {
 				if col.Name != "permission_mode" {
 					cols = append(cols, col)
 				}
 			}
-			mt.Columns = append(cols, manifestColumn{Name: "permission_mode"}, manifestColumn{Name: "user_questions"})
+			mt.Columns = append(
+				cols,
+				manifestColumn{Name: "user_questions"},
+				manifestColumn{Name: "permission_mode"},
+				manifestColumn{Name: "crew_state"},
+			)
 		}
 		if len(gotCols) != len(mt.Columns) {
 			t.Errorf("table %q column count mismatch: Go=%d Rust=%d", tblName, len(gotCols), len(mt.Columns))
@@ -115,8 +120,8 @@ func TestFreshMigrationsMatchRustSchemaManifestExactly(t *testing.T) {
 			}
 		}
 	}
-	if totalCols != manifest.TotalColumns+1 {
-		t.Errorf("total column count mismatch: Go=%d expected Rust=%d + 1", totalCols, manifest.TotalColumns)
+	if totalCols != manifest.TotalColumns+2 {
+		t.Errorf("total column count mismatch: Go=%d expected Rust=%d + 2", totalCols, manifest.TotalColumns)
 	}
 
 	// Verify every named index in Rust's manifest exists in Go-migrated DB.
@@ -319,7 +324,11 @@ func TestAlpha18PreSpineUpgradeAndVacuumBackupRotation(t *testing.T) {
 		PRAGMA foreign_keys = OFF;
 		DROP TABLE session_inbox;
 		DROP INDEX session_owner;
+		ALTER TABLE session DROP COLUMN crew_state;
 		ALTER TABLE session DROP COLUMN user_questions;
+		ALTER TABLE session RENAME COLUMN permission_mode TO pm_0013;
+		ALTER TABLE session ADD COLUMN permission_mode TEXT CHECK (permission_mode IS NULL OR permission_mode IN ('ask', 'acceptEdits', 'bypass', 'readOnly', 'plan'));
+		ALTER TABLE session DROP COLUMN pm_0013;
 		ALTER TABLE session DROP COLUMN owner_type;
 		ALTER TABLE session DROP COLUMN owner_id;
 		ALTER TABLE session DROP COLUMN mode;
@@ -415,8 +424,8 @@ func TestAlpha18PreSpineUpgradeAndVacuumBackupRotation(t *testing.T) {
 	defer func() { _ = upgraded.Close() }()
 
 	var policy string
-	if err := upgraded.Pool().Reader().QueryRowVal(ctx, `SELECT permission_mode FROM session WHERE id = 'w1'`).Scan(&policy); err != nil || policy != "readOnly" {
-		t.Fatalf("lost permission on upgrade: %q (%v)", policy, err)
+	if err := upgraded.Pool().Reader().QueryRowVal(ctx, `SELECT permission_mode FROM session WHERE id = 'w1'`).Scan(&policy); err != nil || policy != "plan" {
+		t.Fatalf("expected legacy readOnly permission upgraded to 'plan', got %q (%v)", policy, err)
 	}
 	// Verify all migrated rows.
 	var inboxCount int64
@@ -616,5 +625,82 @@ func TestSqlcSchemaMatchesLiveMigratedDB(t *testing.T) {
 				t.Errorf("table %q col[%d] drift: migrated=%+v schema.sql=%+v", tbl, i, mc[i], sc[i])
 			}
 		}
+	}
+}
+
+func TestMigration0013UpgradesPermissionsInteractionsSubagentReportsAndCrewState(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "upgrade0013.db")
+
+	initSvc, err := store.OpenServiceAt(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("initial OpenServiceAt: %v", err)
+	}
+	_ = initSvc.Close()
+
+	raw, err := db.OpenConfig(ctx, db.DatabaseConfig{Backend: db.BackendSQLite, Path: dbPath})
+	if err != nil {
+		t.Fatalf("OpenConfig: %v", err)
+	}
+	seed0012 := `
+		ALTER TABLE session DROP COLUMN crew_state;
+		ALTER TABLE session RENAME COLUMN permission_mode TO pm_0013;
+		ALTER TABLE session ADD COLUMN permission_mode TEXT CHECK (permission_mode IS NULL OR permission_mode IN ('ask', 'acceptEdits', 'bypass', 'readOnly', 'plan', 'inherit'));
+		ALTER TABLE session DROP COLUMN pm_0013;
+		DELETE FROM seaql_server_migrations WHERE version = 'm20261216_000001_structured_session_upgrade';
+
+		INSERT INTO session (id, controller, name, runtime, brief, policy, bindings, hired_at, runs, phase, permission_mode)
+		VALUES
+			('s-ro', 'user', 'Reviewer', 'codex', '', '{"kind":"directCwd","permissionMode":"readOnly"}', '[]', 1000, 1, '{"_tag":"resting"}', 'readOnly'),
+			('s-inh', 'user', 'Builder', 'antigravity', '', '{"kind":"directCwd","permissionMode":"inherit"}', '[]', 1001, 1, '{"_tag":"resting"}', 'inherit');
+
+		INSERT INTO session_event (session_id, seq, event_type, payload)
+		VALUES
+			('s-ro', 1, 'interaction/request', '{"seq":1,"revision":1,"time":1000,"type":"interaction/request","text":"Pick DB?","interaction":{"requestId":"req-1","question":"Pick DB?","header":"Storage","options":[{"id":"sqlite","label":"SQLite"}],"allowCustom":true,"multiSelect":false,"secret":false}}'),
+			('s-inh', 2, 'user/message', '{"seq":2,"revision":1,"time":2000,"type":"user/message","text":"[subagent Builder (CodeGen); runtime minimax-code; turn 2; completed; session child-99]\nRefactored store layer cleanly."}');
+	`
+	if err := raw.ExecScript(ctx, seed0012); err != nil {
+		t.Fatalf("seed 0012 legacy data: %v", err)
+	}
+	_ = raw.Close()
+
+	svc, err := store.OpenServiceAt(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("OpenServiceAt (runs 0013): %v", err)
+	}
+	defer func() { _ = svc.Close() }()
+
+	sRO, err := svc.Session.Get(ctx, "s-ro")
+	if err != nil || sRO == nil || sRO.Policy.PermissionMode != "plan" {
+		t.Fatalf("expected s-ro upgraded to 'plan', got %+v (err=%v)", sRO, err)
+	}
+	cfgRO, err := svc.Session.Config(ctx, "s-ro")
+	if err != nil || cfgRO == nil || cfgRO.PermissionMode == nil || *cfgRO.PermissionMode != "plan" {
+		t.Fatalf("expected s-ro config upgraded to 'plan', got %+v (err=%v)", cfgRO, err)
+	}
+
+	sInh, err := svc.Session.Get(ctx, "s-inh")
+	if err != nil || sInh == nil || sInh.Policy.PermissionMode != "bypass" {
+		t.Fatalf("expected s-inh upgraded to 'bypass', got %+v (err=%v)", sInh, err)
+	}
+
+	// Verify legacy flat interaction/request upgraded to structured Questions.
+	evsRO, err := svc.Session.ListEventsTail(ctx, "s-ro", "", 10)
+	if err != nil || len(evsRO) != 1 || evsRO[0].Interaction == nil || len(evsRO[0].Interaction.Questions) != 1 {
+		t.Fatalf("expected s-ro interaction upgraded to Questions[1], got %+v (err=%v)", evsRO, err)
+	}
+	q := evsRO[0].Interaction.Questions[0]
+	if q.Question != "Pick DB?" || !q.AllowOther || len(q.Options) != 1 || q.Options[0].ID != "sqlite" {
+		t.Fatalf("unexpected upgraded question item: %+v", q)
+	}
+
+	// Verify legacy [subagent ...] user/message upgraded to typed subagent/report event.
+	evsInh, err := svc.Session.ListEventsTail(ctx, "s-inh", "", 10)
+	if err != nil || len(evsInh) != 1 || evsInh[0].Type != "subagent/report" || evsInh[0].SubagentReport == nil {
+		t.Fatalf("expected s-inh [subagent ...] upgraded to subagent/report, got %+v (err=%v)", evsInh, err)
+	}
+	rep := evsInh[0].SubagentReport
+	if rep.MemberID != "Builder" || rep.Name != "CodeGen" || rep.Runtime != "minimax-code" || rep.Turn != 2 || rep.ChildSessionID != "child-99" || rep.Body != "Refactored store layer cleanly." {
+		t.Fatalf("unexpected upgraded SubagentReport: %+v", rep)
 	}
 }

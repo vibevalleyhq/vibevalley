@@ -3,10 +3,13 @@ package store
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
+	"vibevalley.dev/vibevalley/internal/protocol"
 	sqlitedb "vibevalley.dev/vibevalley/internal/store/sqlite"
 	"vibevalley.dev/vibevalley/pkg/db"
+	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 const (
@@ -20,6 +23,7 @@ const (
 	migIssueCommentMentions     = "m20261207_000001_issue_comment_mentions"
 	migSecondaryIndexesDomainKV = "m20261208_000001_secondary_indexes_and_domain_kv"
 	migPerfPartialIndexes       = "m20261209_000001_perf_partial_indexes"
+	migStructuredSessionUpgrade = "m20261216_000001_structured_session_upgrade"
 	migCreateDurableTables      = "m20261124_000001_create_durable_tables"
 )
 
@@ -178,6 +182,11 @@ func MigrationUp(ctx context.Context, pool *db.SqlPool) ([]string, error) {
 		return applied, wrapErr("run forward server migrations", err)
 	}
 	applied = append(applied, more...)
+	if slices.Contains(more, migStructuredSessionUpgrade) {
+		if err := upgradeLegacySubagentReportEvents(ctx, pool); err != nil {
+			return applied, wrapErr("upgrade legacy subagent report events", err)
+		}
+	}
 
 	// 2. Apply durable agent migrations (6 tables).
 	durableApplied, err := db.RunMigrations(ctx, pool, DurableMigrationsTable, DurableMigrations, nowSec)
@@ -187,4 +196,68 @@ func MigrationUp(ctx context.Context, pool *db.SqlPool) ([]string, error) {
 	applied = append(applied, durableApplied...)
 
 	return applied, nil
+}
+
+func upgradeLegacySubagentReportEvents(ctx context.Context, pool *db.SqlPool) error {
+	rows, err := pool.Writer().QueryVal(
+		ctx,
+		`SELECT session_id, seq, payload FROM session_event WHERE event_type = 'user/message' AND payload LIKE '%[subagent %'`,
+	)
+	if err != nil {
+		return err
+	}
+	type pendingUpgrade struct {
+		sessionID string
+		seq       int64
+		payload   string
+	}
+	var updates []pendingUpgrade
+	for rows.Next() {
+		var sid, payload string
+		var seq int64
+		if err := rows.Scan(&sid, &seq, &payload); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		ev, err := db.DecodeJSON[protocol.SessionEvent](payload)
+		if err != nil {
+			continue
+		}
+		rep, ok := sessionmodel.ParseSubagentReportPrompt(ev.Text)
+		if !ok {
+			continue
+		}
+		ev.Type = protocol.SessionEventTypeSubagentReport
+		ev.Text = rep.Body
+		ev.SubagentReport = rep
+		ev.Attachments = nil
+		ev.SendKey = nil
+		encoded, err := encodeJSONString(ev)
+		if err != nil {
+			_ = rows.Close()
+			return err
+		}
+		updates = append(updates, pendingUpgrade{sessionID: sid, seq: seq, payload: encoded})
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
+	_ = rows.Close()
+	if len(updates) == 0 {
+		return nil
+	}
+	_, _, err = db.RunTx(ctx, pool, func(tx *db.Tx) (struct{}, error) {
+		for _, u := range updates {
+			if _, err := tx.ExecVal(
+				ctx,
+				`UPDATE session_event SET event_type = 'subagent/report', payload = ?1 WHERE session_id = ?2 AND seq = ?3`,
+				db.TextVal(u.payload), db.TextVal(u.sessionID), db.IntVal(u.seq),
+			); err != nil {
+				return struct{}{}, err
+			}
+		}
+		return struct{}{}, nil
+	})
+	return err
 }

@@ -556,8 +556,9 @@ type Session struct {
 	Mode            sql.NullString
 	OwnerType       sql.NullString
 	OwnerID         sql.NullString
-	PermissionMode  sql.NullString
 	UserQuestions   sql.NullBool
+	PermissionMode  sql.NullString
+	CrewState       sql.NullString
 }
 
 type SessionEvent struct {

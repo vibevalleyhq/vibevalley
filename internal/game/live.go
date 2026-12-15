@@ -143,7 +143,7 @@ func liveWorker(s *protocol.SessionView, id protocol.IssueId) (protocol.FarmWork
 	case protocol.SessionControllerIssueBoard:
 		name = cmp.Or(s.Name, s.Runtime)
 	case protocol.SessionControllerUser:
-		if id == "" || s.Policy.PermissionMode == protocol.SessionPermissionModeReadOnly {
+		if id == "" || s.Policy.PermissionMode == protocol.SessionPermissionModePlan {
 			return protocol.FarmWorker{}, false
 		}
 	case protocol.SessionControllerChannel:

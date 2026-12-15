@@ -29,7 +29,7 @@ func TestChatUIHeterogeneousCrewCardSteerStopInspectAndReportReceipt(t *testing.
 				t.Fatalf("unmarshal SessionCrewSendInput: %v", err)
 			}
 			sentCrewReq = &in
-			landed := "steered"
+			landed := sessionmodel.CrewDeliverySteer
 			raw, _ := json.Marshal(protocol.SessionCrewSendResult{Accepted: true, Landed: &landed})
 			return bridge.CallReply{Payload: raw}, nil
 		case protocol.EndpointSessionCrewStop.Op():
@@ -107,8 +107,17 @@ func TestChatUIHeterogeneousCrewCardSteerStopInspectAndReportReceipt(t *testing.
 		},
 		{
 			Seq:  2,
-			Type: protocol.SessionEventTypeUserMessage,
-			Text: "[subagent mcode-1 (Builder); runtime minimax-code; turn 1; completed; session child-mcode-99]\ncard.go implemented and verified.",
+			Type: protocol.SessionEventTypeSubagentReport,
+			Text: "card.go implemented and verified.",
+			SubagentReport: &sessionmodel.SubagentReport{
+				MemberID:       "mcode-1",
+				Name:           "Builder",
+				Runtime:        "minimax-code",
+				ChildSessionID: "child-mcode-99",
+				Turn:           1,
+				Outcome:        sessionmodel.SubagentOutcomeCompleted,
+				Body:           "card.go implemented and verified.",
+			},
 			Time: 1730000010000,
 		},
 		{
@@ -191,7 +200,7 @@ func TestChatUIHeterogeneousCrewCardSteerStopInspectAndReportReceipt(t *testing.
 	pg.ChatDraft.Set("Keep locked copy untouched, only adjust contrast tokens")
 	tt.Key(0, myui.KeyEnter)
 	tt.Frame()
-	if sentCrewReq == nil || sentCrewReq.MemberId != "codex-1" || sentCrewReq.Mode == nil || *sentCrewReq.Mode != "steer" {
+	if sentCrewReq == nil || sentCrewReq.MemberId != "codex-1" || sentCrewReq.Mode == nil || *sentCrewReq.Mode != sessionmodel.CrewDeliverySteer {
 		t.Fatalf("expected session.crew.send steer call for codex-1, got %+v", sentCrewReq)
 	}
 	if !strings.Contains(sentCrewReq.Message, "Keep locked copy untouched") {

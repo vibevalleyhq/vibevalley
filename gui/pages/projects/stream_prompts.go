@@ -379,7 +379,9 @@ func (pg *Page) respondInteractionRPC(s *shell.Shell, sessionID, requestID, text
 		Cancelled: new(cancelled),
 	}
 	if !cancelled && strings.TrimSpace(text) != "" {
-		req.Text = new(strings.TrimSpace(text))
+		req.Answers = map[string]protocol.SessionQuestionItemAnswer{
+			"q1": {Text: strings.TrimSpace(text)},
+		}
 	}
 	if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionRespondInteraction.Op(), req); err != nil {
 		pg.mu.Lock()

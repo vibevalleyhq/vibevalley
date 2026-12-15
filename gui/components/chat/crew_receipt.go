@@ -11,39 +11,38 @@ import (
 	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
-// SubagentReportReceiptProps configures the feed receipt card rendered when an OAR Crew
-// subagent finishes a background turn and delivers `[subagent ...]` into the parent session.
+// SubagentReportReceiptProps configures the feed receipt card rendered for a strongly-typed
+// `subagent/report` session event produced by an OAR Crew subagent.
 type SubagentReportReceiptProps struct {
 	Seq      int64
-	Envelope sessionmodel.SubagentReportEnvelope
+	Report   sessionmodel.SubagentReport
 	Expanded bool
 	Zh       bool
 	OnToggle func()
 }
 
-// SubagentReportReceipt renders a calm left-aligned subagent turn handoff receipt card
-// instead of mimicking a right-aligned human user bubble.
+// SubagentReportReceipt renders a calm left-aligned subagent turn handoff receipt card.
 func SubagentReportReceipt(p design.Palette, props SubagentReportReceiptProps) myui.Element {
-	env := props.Envelope
-	title := strings.TrimSpace(env.Name)
+	rep := props.Report
+	title := strings.TrimSpace(rep.Name)
 	if title == "" {
-		title = env.ID
-	} else if env.ID != "" && env.ID != title {
-		title = fmt.Sprintf("%s (%s)", title, env.ID)
+		title = rep.MemberID
+	} else if rep.MemberID != "" && rep.MemberID != title {
+		title = fmt.Sprintf("%s (%s)", title, rep.MemberID)
 	}
 	outcomeTone := design.TagToneOk
 	outcomeLbl := design.PickLocale(props.Zh, "已完成", "completed")
-	switch env.Outcome {
-	case "failed":
+	switch rep.Outcome {
+	case sessionmodel.SubagentOutcomeFailed:
 		outcomeTone = design.TagToneBad
 		outcomeLbl = design.PickLocale(props.Zh, "失败", "failed")
-	case "aborted":
+	case sessionmodel.SubagentOutcomeAborted:
 		outcomeTone = design.TagToneNeutral
 		outcomeLbl = design.PickLocale(props.Zh, "已中断", "aborted")
 	}
-	body := strings.TrimSpace(env.Body)
-	if body == "" && env.Reason != "" {
-		body = strings.TrimSpace(env.Reason)
+	body := strings.TrimSpace(rep.Body)
+	if body == "" && rep.Reason != nil {
+		body = strings.TrimSpace(*rep.Reason)
 	}
 
 	return myui.Row().
@@ -73,14 +72,14 @@ func SubagentReportReceipt(p design.Palette, props SubagentReportReceiptProps) m
 							OnClick(props.OnToggle)
 					}
 					hdr.Children(func() {
-						design.EngineLogo(env.Runtime, 15, p)
+						design.EngineLogo(rep.Runtime, 15, p)
 						badgeText := design.PickLocale(props.Zh, "队友交卷回执", "Subagent report")
 						design.Text(badgeText+" · "+title, design.RoleBody, p, style.FontWeight(design.FontWeightMedium), style.SingleLine(true))
-						if env.Runtime != "" {
-							design.Tag(env.Runtime, design.TagToneNeutral, p)
+						if rep.Runtime != "" {
+							design.Tag(rep.Runtime, design.TagToneNeutral, p)
 						}
-						if env.Turn > 0 {
-							design.Tag(fmt.Sprintf("Turn %d", env.Turn), design.TagToneNeutral, p)
+						if rep.Turn > 0 {
+							design.Tag(fmt.Sprintf("Turn %d", rep.Turn), design.TagToneNeutral, p)
 						}
 						design.Tag(outcomeLbl, outcomeTone, p)
 						myui.Box().Style(style.Grow(1))

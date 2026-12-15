@@ -510,9 +510,9 @@ func PermissionPolicyMenu(
 ) {
 	modes := []SessionPermMode{
 		SessionPermModeBypass,
-		SessionPermModeInherit,
+		SessionPermModeAcceptEdits,
+		SessionPermModeAsk,
 		SessionPermModePlan,
-		SessionPermModeReadOnly,
 	}
 	myui.Column().
 		Label("chat-permission-menu").

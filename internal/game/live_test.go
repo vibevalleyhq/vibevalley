@@ -102,7 +102,7 @@ func TestLiveFarmWorkerIdentityAndPrivacy(t *testing.T) {
 	closedSubject.Subject = &stale
 	reviewer := live("reviewer", protocol.SessionControllerUser)
 	reviewer.Subject = &subject
-	reviewer.Policy = protocol.ExecutionPolicyDirectCwd(nil, protocol.SessionPermissionModeReadOnly)
+	reviewer.Policy = protocol.ExecutionPolicyDirectCwd(nil, protocol.SessionPermissionModePlan)
 	wait := live("wait", protocol.SessionControllerChannel)
 	wait.Phase.Working = &protocol.PhaseWorkingView{Retry: &protocol.Retry{}, Doing: working.Doing}
 	sessions := &protocol.SessionsSlice{Sessions: []protocol.SessionView{

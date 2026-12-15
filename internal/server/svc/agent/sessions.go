@@ -113,7 +113,7 @@ func (a *Service) SessionEventList(ctx context.Context, req protocol.SessionEven
 	page := protocol.SessionEventPage{
 		Events:  protocol.NonNilSlice(events),
 		HasMore: hasMore,
-		Crew:    a.liveCrewSnapshot(req.Id),
+		Crew:    a.resolveCrewSnapshot(ctx, req.Id),
 	}
 	if len(events) > 0 {
 		oldest := events[0].Seq
@@ -307,95 +307,108 @@ func (a *Service) SessionSend(ctx context.Context, req protocol.SessionSendInput
 	a.notifySlices(ctx, protocol.SliceMaskSessions)
 
 	if live != nil && fake == nil {
-		rtID := NormalizeRuntimeAlias(s.Runtime)
-		a.mu.Lock()
-		rtSettings := a.runtimeSettings[rtID]
-		var prof *protocol.Agent
-		if s.Profile != nil && strings.TrimSpace(*s.Profile) != "" {
-			if p, ok := a.getAgentLocked(strings.TrimSpace(*s.Profile)); ok {
-				prof = p
-			}
-		}
-		a.mu.Unlock()
-		extra, _ := a.sessionRepo.Extra(ctx, req.Id)
-		var resumeID *string
-		if extra != nil && extra.AgentSession != nil && strings.TrimSpace(*extra.AgentSession) != "" {
-			rid := strings.TrimSpace(*extra.AgentSession)
-			resumeID = &rid
-		}
-		cwd := ""
-		if s.Cwd != nil {
-			cwd = *s.Cwd
-		}
-		if cwd == "" && prof != nil && strings.TrimSpace(prof.Workdir) != "" {
-			cwd = strings.TrimSpace(prof.Workdir)
-		}
-		var binPath *string
-		if strings.TrimSpace(rtSettings.BinPath) != "" {
-			bp := strings.TrimSpace(rtSettings.BinPath)
-			binPath = &bp
-		}
-		envVars := make(map[string]string, len(rtSettings.Env))
-		maps.Copy(envVars, rtSettings.Env)
-		if prof != nil {
-			maps.Copy(envVars, prof.Env)
-		}
-		var appendSys *string
-		if prof != nil {
-			if p := strings.TrimSpace(prof.Persona); p != "" {
-				appendSys = &p
-			}
-		}
-		openReq := LiveSessionOpen{
-			SessionID:          req.Id,
-			RuntimeID:          rtID,
-			Cwd:                cwd,
-			PermissionMode:     protocol.SessionPermissionModeBypass,
-			BinPath:            binPath,
-			Env:                envVars,
-			Resume:             resumeID,
-			AppendSystemPrompt: appendSys,
-		}
-		if cfg != nil {
-			openReq.UserQuestions = cfg.UserQuestions
-			openReq.Model = cfg.Model
-			openReq.Effort = cfg.Effort
-			if cfg.PermissionMode != nil && *cfg.PermissionMode != "" {
-				openReq.PermissionMode = *cfg.PermissionMode
-			}
-		}
-		if openReq.Model == nil && prof != nil && strings.TrimSpace(prof.Model) != "" {
-			m := strings.TrimSpace(prof.Model)
-			openReq.Model = &m
-		}
-		if openReq.Effort == nil && prof != nil && strings.TrimSpace(prof.Effort) != "" {
-			e := strings.TrimSpace(prof.Effort)
-			openReq.Effort = &e
-		}
-		if openReq.Model == nil && strings.TrimSpace(rtSettings.DefaultModel) != "" {
-			dm := strings.TrimSpace(rtSettings.DefaultModel)
-			openReq.Model = &dm
-		}
-		if openReq.Effort == nil && strings.TrimSpace(rtSettings.DefaultEffort) != "" {
-			de := strings.TrimSpace(rtSettings.DefaultEffort)
-			openReq.Effort = &de
-		}
-		writer := newSessionStreamWriter(a, req.Id, runID, nextSeq)
-		var liveAtts []LiveAttachment
-		if hasAttachments {
-			liveAtts = a.resolveLiveAttachments(ctx, *req.Attachments)
-		}
-		turnReq := LiveTurnRequest{
-			Open:        openReq,
-			RunID:       runID,
-			Prompt:      req.Text,
-			Attachments: liveAtts,
-		}
-		a.tasks.Go("session-turn-"+req.Id+"-"+runID, func(taskCtx context.Context) {
-			_ = live.SendTurn(taskCtx, turnReq, writer.sink())
-		})
+		a.startLiveTurn(ctx, live, s, cfg, runID, nextSeq, req.Text, req.Attachments)
 	}
 	return nil
+}
+
+func (a *Service) startLiveTurn(
+	ctx context.Context,
+	live LiveRuntimePort,
+	s *protocol.Session,
+	cfg *store.SessionConfig,
+	runID string,
+	startSeq int64,
+	prompt string,
+	attachments *[]string,
+) {
+	rtID := NormalizeRuntimeAlias(s.Runtime)
+	a.mu.Lock()
+	rtSettings := a.runtimeSettings[rtID]
+	var prof *protocol.Agent
+	if s.Profile != nil && strings.TrimSpace(*s.Profile) != "" {
+		if p, ok := a.getAgentLocked(strings.TrimSpace(*s.Profile)); ok {
+			prof = p
+		}
+	}
+	a.mu.Unlock()
+	extra, _ := a.sessionRepo.Extra(ctx, s.Id)
+	var resumeID *string
+	if extra != nil && extra.AgentSession != nil && strings.TrimSpace(*extra.AgentSession) != "" {
+		rid := strings.TrimSpace(*extra.AgentSession)
+		resumeID = &rid
+	}
+	cwd := ""
+	if s.Cwd != nil {
+		cwd = *s.Cwd
+	}
+	if cwd == "" && prof != nil && strings.TrimSpace(prof.Workdir) != "" {
+		cwd = strings.TrimSpace(prof.Workdir)
+	}
+	var binPath *string
+	if strings.TrimSpace(rtSettings.BinPath) != "" {
+		bp := strings.TrimSpace(rtSettings.BinPath)
+		binPath = &bp
+	}
+	envVars := make(map[string]string, len(rtSettings.Env))
+	maps.Copy(envVars, rtSettings.Env)
+	if prof != nil {
+		maps.Copy(envVars, prof.Env)
+	}
+	var appendSys *string
+	if prof != nil {
+		if p := strings.TrimSpace(prof.Persona); p != "" {
+			appendSys = &p
+		}
+	}
+	openReq := LiveSessionOpen{
+		SessionID:          s.Id,
+		RuntimeID:          rtID,
+		Cwd:                cwd,
+		PermissionMode:     protocol.SessionPermissionModeBypass,
+		BinPath:            binPath,
+		Env:                envVars,
+		Resume:             resumeID,
+		AppendSystemPrompt: appendSys,
+	}
+	if cfg != nil {
+		openReq.UserQuestions = cfg.UserQuestions
+		openReq.Model = cfg.Model
+		openReq.Effort = cfg.Effort
+		if cfg.PermissionMode != nil && *cfg.PermissionMode != "" {
+			openReq.PermissionMode = *cfg.PermissionMode
+		}
+	}
+	if openReq.Model == nil && prof != nil && strings.TrimSpace(prof.Model) != "" {
+		m := strings.TrimSpace(prof.Model)
+		openReq.Model = &m
+	}
+	if openReq.Effort == nil && prof != nil && strings.TrimSpace(prof.Effort) != "" {
+		e := strings.TrimSpace(prof.Effort)
+		openReq.Effort = &e
+	}
+	if openReq.Model == nil && strings.TrimSpace(rtSettings.DefaultModel) != "" {
+		dm := strings.TrimSpace(rtSettings.DefaultModel)
+		openReq.Model = &dm
+	}
+	if openReq.Effort == nil && strings.TrimSpace(rtSettings.DefaultEffort) != "" {
+		de := strings.TrimSpace(rtSettings.DefaultEffort)
+		openReq.Effort = &de
+	}
+	writer := newSessionStreamWriter(a, s.Id, runID, startSeq)
+	var liveAtts []LiveAttachment
+	if attachments != nil && len(*attachments) > 0 {
+		liveAtts = a.resolveLiveAttachments(ctx, *attachments)
+	}
+	turnReq := LiveTurnRequest{
+		Open:        openReq,
+		RunID:       runID,
+		Prompt:      prompt,
+		Attachments: liveAtts,
+	}
+	a.tasks.Go("session-turn-"+s.Id+"-"+runID, func(taskCtx context.Context) {
+		_ = live.SendTurn(taskCtx, turnReq, writer.sink())
+	})
 }
 
 // SessionRespondPermission records a permission resolution event on a session.
@@ -456,14 +469,6 @@ func (a *Service) SessionRespondInteraction(ctx context.Context, req protocol.Se
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	accepted := req.Cancelled == nil || !*req.Cancelled
-	var optionIDs []string
-	if req.OptionIds != nil {
-		for _, id := range *req.OptionIds {
-			if trimmed := strings.TrimSpace(id); trimmed != "" {
-				optionIDs = append(optionIDs, trimmed)
-			}
-		}
-	}
 	requestID := strings.TrimSpace(req.RequestId)
 	if requestID == "" || requestID == "ask" {
 		if resolved := a.latestPendingInteractionRequestID(ctx, req.Id); resolved != "" {
@@ -475,7 +480,7 @@ func (a *Service) SessionRespondInteraction(ctx context.Context, req protocol.Se
 	if tail, tailErr := a.sessionRepo.ListEventsTail(ctx, req.Id, "", 60); tailErr == nil {
 		for _, tev := range slices.Backward(tail) {
 			if tev.Type == protocol.SessionEventTypeInteractionRequest && tev.Interaction != nil && tev.Interaction.RequestId == requestID {
-				hasSecret = tev.Interaction.Secret
+				hasSecret = false
 				for _, qi := range tev.Interaction.Questions {
 					if qi.Secret {
 						hasSecret = true
@@ -486,16 +491,8 @@ func (a *Service) SessionRespondInteraction(ctx context.Context, req protocol.Se
 			}
 		}
 	}
-	choice := req.OptionId
-	if (choice == nil || strings.TrimSpace(*choice) == "") && len(optionIDs) > 0 {
-		joined := strings.Join(optionIDs, ", ")
-		choice = &joined
-	}
-	if (choice == nil || strings.TrimSpace(*choice) == "") && req.Text != nil && strings.TrimSpace(*req.Text) != "" {
-		trimmed := strings.TrimSpace(*req.Text)
-		choice = &trimmed
-	}
-	if (choice == nil || strings.TrimSpace(*choice) == "") && len(req.Answers) > 0 {
+	var choice *string
+	if len(req.Answers) > 0 {
 		var parts []string
 		for _, ans := range req.Answers {
 			if len(ans.Selected) > 0 {
@@ -518,7 +515,7 @@ func (a *Service) SessionRespondInteraction(ctx context.Context, req protocol.Se
 	fake := a.fakeRuntime
 	a.mu.Unlock()
 	if live != nil && fake == nil && live.HasActiveTurn(req.Id) {
-		if err := live.RespondInteraction(ctx, req.Id, requestID, req.OptionId, optionIDs, req.Text, !accepted, req.Answers); err != nil {
+		if err := live.RespondInteraction(ctx, req.Id, requestID, !accepted, req.Answers); err != nil {
 			return protocol.NewApiError(protocol.BizCodeSessionRefused, err.Error())
 		}
 	}

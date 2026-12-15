@@ -155,27 +155,27 @@ func (a *ManagedSubagent) recordTurnReportLocked(rep SubagentReport, thinking st
 func (a *ManagedSubagent) memberSnapshot() sessionmodel.CrewMemberItem {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	status := "running"
+	status := sessionmodel.CrewStatusRunning
 	switch a.state {
 	case SubagentStateRunning:
-		status = "running"
+		status = sessionmodel.CrewStatusRunning
 	case SubagentStateIdle:
 		switch a.obs.lastOutcome {
 		case OutcomeFailed:
-			status = "failed"
+			status = sessionmodel.CrewStatusFailed
 		case OutcomeAborted:
-			status = "stopped"
+			status = sessionmodel.CrewStatusStopped
 		default:
-			status = "done"
+			status = sessionmodel.CrewStatusDone
 		}
 	case SubagentStateClosed:
 		switch a.obs.lastOutcome {
 		case OutcomeFailed:
-			status = "failed"
+			status = sessionmodel.CrewStatusFailed
 		case OutcomeCompleted:
-			status = "done"
+			status = sessionmodel.CrewStatusDone
 		default:
-			status = "stopped"
+			status = sessionmodel.CrewStatusStopped
 		}
 	}
 	var durMs int64
@@ -196,13 +196,18 @@ func (a *ManagedSubagent) memberSnapshot() sessionmodel.CrewMemberItem {
 	if summary == "" {
 		summary = a.obs.task
 	}
+	childSID := ""
+	if a.session != nil {
+		childSID = a.session.ID()
+	}
 	return sessionmodel.CrewMemberItem{
 		ID:          a.id,
+		SessionID:   childSID,
 		Name:        displayName,
 		Role:        a.obs.task,
 		Runtime:     a.runtimeID,
 		Model:       a.obs.model,
-		Attribution: string(a.obs.attribution),
+		Attribution: a.obs.attribution,
 		Status:      status,
 		Depth:       a.obs.depth,
 		Tokens:      a.obs.totalTokens,

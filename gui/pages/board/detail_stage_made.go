@@ -628,11 +628,10 @@ func (pg *Page) SubmitIssueStageSay(s *shell.Shell, iss protocol.Issue, act prot
 	switch act {
 	case protocol.IssueActAnswer:
 		if sess != nil {
-			txt := words
 			_, err = s.Bridge.Call(context.Background(), protocol.EndpointSessionRespondInteraction.Op(), protocol.SessionRespondInteractionInput{
 				Id:        string(sess.Id),
 				RequestId: "ask",
-				Text:      &txt,
+				Answers:   map[string]protocol.SessionQuestionItemAnswer{"q1": {Text: words}},
 			})
 		} else {
 			err = pg.CommentOnBoardIssue(s, iss.Id, words)

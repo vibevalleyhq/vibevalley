@@ -40,8 +40,7 @@ func crewHasRunningMembers(crew *protocol.SessionCrewSnapshot) bool {
 		return false
 	}
 	for _, m := range crew.Members {
-		st := strings.ToLower(strings.TrimSpace(m.Status))
-		if st == "running" || st == "working" || st == "queued" || st == "pending" {
+		if m.Status == sessionmodel.CrewStatusRunning || m.Status == sessionmodel.CrewStatusQueued {
 			return true
 		}
 	}
@@ -65,10 +64,10 @@ func mergeCrewIntoHudSubagents(base []HudSubagentItem, crew *protocol.SessionCre
 		}
 		seen[m.ID] = true
 		status := "done"
-		switch strings.ToLower(strings.TrimSpace(m.Status)) {
-		case "running", "working", "queued", "pending":
+		switch m.Status {
+		case sessionmodel.CrewStatusRunning, sessionmodel.CrewStatusQueued:
 			status = "running"
-		case "failed", "error":
+		case sessionmodel.CrewStatusFailed:
 			status = "failed"
 		}
 		title := strings.TrimSpace(m.Name)
@@ -137,8 +136,7 @@ func (pg *Page) crewSteerSnapshotLocked(sessionID string) (memberID, label, runt
 			if m.Runtime != "" {
 				label = fmt.Sprintf("%s (%s)", name, m.Runtime)
 			}
-			st := strings.ToLower(strings.TrimSpace(m.Status))
-			running = st == "running" || st == "working"
+			running = m.Status == sessionmodel.CrewStatusRunning
 			return memberID, label, m.Runtime, running
 		}
 	}
@@ -190,9 +188,9 @@ func (pg *Page) trySubmitCrewSteer(s *shell.Shell, sessionID, draft string) bool
 	}
 	pg.recordActiveDraftChanged(s, "")
 
-	mode := "followup"
+	mode := sessionmodel.CrewDeliveryFollowup
 	if running {
-		mode = "steer"
+		mode = sessionmodel.CrewDeliverySteer
 	}
 	zh := s != nil && s.Locale == protocol.LocaleZh
 	if s == nil || s.Bridge == nil {
@@ -419,10 +417,10 @@ func renderSessionCrewDock(p design.Palette, s *shell.Shell, pg *Page) {
 						if collapsed {
 							runningCount, doneCount := 0, 0
 							for _, m := range crew.Members {
-								switch strings.ToLower(m.Status) {
-								case "running", "working":
+								switch m.Status {
+								case sessionmodel.CrewStatusRunning:
 									runningCount++
-								case "done", "completed":
+								case sessionmodel.CrewStatusDone:
 									doneCount++
 								}
 							}

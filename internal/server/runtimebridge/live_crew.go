@@ -13,6 +13,7 @@ import (
 	"vibevalley.dev/vibevalley/pkg/oar"
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 	oarmcp "vibevalley.dev/vibevalley/pkg/oar/mcp"
+	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 var (
@@ -33,8 +34,8 @@ func (b *Bridge) CrewMcpToolDefs() []oarmcp.ToolDef {
 	return out
 }
 
-// SetCrewHooks registers callbacks invoked when a session's Crew state changes or produces an idle background report.
-func (b *Bridge) SetCrewHooks(onCrewChange func(sessionID string), onIdleReport func(sessionID, reportText string)) {
+// SetCrewHooks registers callbacks invoked when a session's Crew state changes or produces typed idle background reports.
+func (b *Bridge) SetCrewHooks(onCrewChange func(sessionID string), onIdleReport func(sessionID string, reports []sessionmodel.SubagentReport)) {
 	b.crewMu.Lock()
 	b.onCrewChange = onCrewChange
 	b.onIdleCrewReport = onIdleReport
@@ -161,11 +162,11 @@ func (b *Bridge) maybeDrainIdleCrewReports(ctx context.Context, sessionID string
 	if err != nil || len(reports) == 0 {
 		return
 	}
-	formatted := make([]string, 0, len(reports))
+	typed := make([]sessionmodel.SubagentReport, 0, len(reports))
 	for _, rep := range reports {
-		formatted = append(formatted, oar.FormatReport(rep))
+		typed = append(typed, rep.ToSessionModel())
 	}
-	deliverFn(sessionID, strings.Join(formatted, "\n\n"))
+	deliverFn(sessionID, typed)
 }
 
 // CallCrewMcpTool executes one of the 8 official `oar mcp` Crew delegation tools on behalf of sessionID.
@@ -218,7 +219,7 @@ func (b *Bridge) CrewSnapshot(sessionID string) *protocol.SessionCrewSnapshot {
 }
 
 // CrewSend delivers a mid-turn steer, follow-up, or queued message to a spawned Crew subagent.
-func (b *Bridge) CrewSend(ctx context.Context, sessionID, memberID, message, mode string) (protocol.SessionCrewSendResult, error) {
+func (b *Bridge) CrewSend(ctx context.Context, sessionID, memberID, message string, mode *sessionmodel.CrewDeliveryMode) (protocol.SessionCrewSendResult, error) {
 	h := b.peekCrewHandler(sessionID)
 	if h == nil {
 		code := "not_found"
@@ -231,23 +232,25 @@ func (b *Bridge) CrewSend(ctx context.Context, sessionID, memberID, message, mod
 		reason := fmt.Sprintf("unknown crew member %q", memberID)
 		return protocol.SessionCrewSendResult{Accepted: false, Code: &code, Reason: &reason}, nil
 	}
-	sendMode := oar.SendMode(strings.TrimSpace(mode))
-	if sendMode == "" {
-		if ag.Info().State == oar.SubagentStateRunning {
-			sendMode = oar.SendSteer
-		} else {
-			sendMode = oar.SendFollowup
-		}
+	var sendMode oar.SendMode
+	if mode != nil && *mode != "" {
+		sendMode = oar.SendMode(*mode)
+	} else if ag.Info().State == oar.SubagentStateRunning {
+		sendMode = oar.SendSteer
+	} else {
+		sendMode = oar.SendFollowup
 	}
 	res, err := ag.Send(ctx, message, nil, sendMode)
 	if err != nil {
 		return protocol.SessionCrewSendResult{}, err
 	}
-	var landed, code, reason *string
+	var landed *sessionmodel.CrewDeliveryMode
 	if res.Landed != "" {
-		v := string(res.Landed)
-		landed = &v
+		if m, ok := sessionmodel.ParseCrewDeliveryMode(string(res.Landed)); ok {
+			landed = &m
+		}
 	}
+	var code, reason *string
 	if res.Code != "" {
 		v := res.Code
 		code = &v

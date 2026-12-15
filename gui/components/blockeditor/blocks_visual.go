@@ -36,13 +36,21 @@ func buildChartSpecJSON(c *protocol.BlockChart) string {
 	if kind == "" {
 		kind = "bar"
 	}
-	payload := map[string]any{
-		"type":       kind,
-		"categories": c.Labels,
-		"series":     series,
+	type chartSpecDTO struct {
+		Type       string      `json:"type"`
+		Title      string      `json:"title,omitempty"`
+		Categories []string    `json:"categories"`
+		Series     []seriesDTO `json:"series"`
 	}
-	if c.Title != nil && strings.TrimSpace(*c.Title) != "" {
-		payload["title"] = *c.Title
+	title := ""
+	if c.Title != nil {
+		title = strings.TrimSpace(*c.Title)
+	}
+	payload := chartSpecDTO{
+		Type:       kind,
+		Title:      title,
+		Categories: c.Labels,
+		Series:     series,
 	}
 	b, _ := json.MarshalIndent(payload, "", "  ")
 	return string(b)

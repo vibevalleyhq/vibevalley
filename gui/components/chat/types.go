@@ -349,11 +349,9 @@ type SessionPermMode string
 
 const (
 	SessionPermModeBypass      SessionPermMode = "bypass"
-	SessionPermModeInherit     SessionPermMode = "inherit"
-	SessionPermModePlan        SessionPermMode = "plan"
-	SessionPermModeReadOnly    SessionPermMode = "readOnly"
 	SessionPermModeAcceptEdits SessionPermMode = "acceptEdits"
 	SessionPermModeAsk         SessionPermMode = "ask"
+	SessionPermModePlan        SessionPermMode = "plan"
 )
 
 // OptimisticPermNotice is a transient status row shown while a permission decision settles.

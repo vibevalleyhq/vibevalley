@@ -5,7 +5,7 @@ SELECT id, controller, role, name, profile, runtime, brief, cwd,
        policy, bindings, hired_at, runs, last_run, spent,
        tool_connections, machine, phase, departed,
        title, model, effort, agent_session, run,
-       mode, owner_type, owner_id, permission_mode, user_questions
+       mode, owner_type, owner_id, user_questions, permission_mode, crew_state
 FROM session
 WHERE departed = FALSE
 ORDER BY hired_at ASC, id ASC;
@@ -15,7 +15,7 @@ SELECT id, controller, role, name, profile, runtime, brief, cwd,
        policy, bindings, hired_at, runs, last_run, spent,
        tool_connections, machine, phase, departed,
        title, model, effort, agent_session, run,
-       mode, owner_type, owner_id, permission_mode, user_questions
+       mode, owner_type, owner_id, user_questions, permission_mode, crew_state
 FROM session
 WHERE departed = ? AND id = ?
 LIMIT 1;
@@ -25,7 +25,7 @@ SELECT id, controller, role, name, profile, runtime, brief, cwd,
        policy, bindings, hired_at, runs, last_run, spent,
        tool_connections, machine, phase, departed,
        title, model, effort, agent_session, run,
-       mode, owner_type, owner_id, permission_mode, user_questions
+       mode, owner_type, owner_id, user_questions, permission_mode, crew_state
 FROM session
 WHERE departed = sqlc.arg('departed')
   AND id IN (sqlc.slice('ids'));
@@ -129,10 +129,21 @@ SELECT id, controller, role, name, profile, runtime, brief, cwd,
        policy, bindings, hired_at, runs, last_run, spent,
        tool_connections, machine, phase, departed,
        title, model, effort, agent_session, run,
-       mode, owner_type, owner_id, permission_mode, user_questions
+       mode, owner_type, owner_id, user_questions, permission_mode, crew_state
 FROM session
 WHERE owner_type = ? AND owner_id = ? AND departed = FALSE
 ORDER BY hired_at DESC;
+
+-- name: SessionGetCrewState :one
+SELECT crew_state
+FROM session
+WHERE id = ?
+LIMIT 1;
+
+-- name: SessionPutCrewState :exec
+UPDATE session
+SET crew_state = ?
+WHERE id = ?;
 
 -- name: SessionGetConfig :one
 SELECT title, model, effort, permission_mode, user_questions

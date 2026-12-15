@@ -33,6 +33,7 @@ import (
 	kitnet "vibevalley.dev/vibevalley/pkg/net"
 	"vibevalley.dev/vibevalley/pkg/oar"
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
+	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 const (
@@ -160,9 +161,9 @@ type Bridge struct {
 	liveSessions   map[string]*managedLiveSession
 	crewMu         sync.Mutex
 	sessionCrews   map[string]*oar.OarMcpHandler
-	onCrewChange   func(sessionID string)
-	onIdleCrewReport func(sessionID, reportText string)
-	homeDir        string
+	onCrewChange     func(sessionID string)
+	onIdleCrewReport func(sessionID string, reports []sessionmodel.SubagentReport)
+	homeDir          string
 	loginMu        sync.Mutex
 	loginFlows     map[string]*runtimeLoginFlow
 	registryMu     sync.RWMutex

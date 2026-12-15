@@ -379,7 +379,7 @@ var (
 			"policy", "bindings", "hired_at", "runs", "last_run", "spent",
 			"tool_connections", "machine", "phase", "departed", "title", "model",
 			"effort", "agent_session", "run", "mode",
-			"owner_type", "owner_id", "permission_mode", "user_questions",
+			"owner_type", "owner_id", "user_questions", "permission_mode", "crew_state",
 		},
 	}
 	tblSessionEvent = db.ExpectedTable{

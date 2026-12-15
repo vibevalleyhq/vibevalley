@@ -318,9 +318,9 @@ func (pg *Page) handleComposerEscapeStop(s *shell.Shell) bool {
 func (pg *Page) cyclePermissionModeUX(s *shell.Shell) {
 	modes := []protocol.SessionPermissionMode{
 		protocol.SessionPermissionModeBypass,
-		protocol.SessionPermissionModeInherit,
+		protocol.SessionPermissionModeAcceptEdits,
+		protocol.SessionPermissionModeAsk,
 		protocol.SessionPermissionModePlan,
-		protocol.SessionPermissionModeReadOnly,
 	}
 	opts := pg.snapshotComposerOptions(s)
 	nextIdx := 0

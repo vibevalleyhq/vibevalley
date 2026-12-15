@@ -155,17 +155,17 @@ type SessionCrewInput struct {
 }
 
 type SessionCrewSendInput struct {
-	Id       string  `json:"id"`
-	MemberId string  `json:"memberId"`
-	Message  string  `json:"message"`
-	Mode     *string `json:"mode,omitempty"`
+	Id       string                         `json:"id"`
+	MemberId string                         `json:"memberId"`
+	Message  string                         `json:"message"`
+	Mode     *sessionmodel.CrewDeliveryMode `json:"mode,omitempty"`
 }
 
 type SessionCrewSendResult struct {
-	Accepted bool    `json:"accepted"`
-	Landed   *string `json:"landed,omitempty"`
-	Code     *string `json:"code,omitempty"`
-	Reason   *string `json:"reason,omitempty"`
+	Accepted bool                           `json:"accepted"`
+	Landed   *sessionmodel.CrewDeliveryMode `json:"landed,omitempty"`
+	Code     *string                        `json:"code,omitempty"`
+	Reason   *string                        `json:"reason,omitempty"`
 }
 
 type SessionCrewStopInput struct {
@@ -249,9 +249,6 @@ type SessionRespondPermissionInput struct {
 type SessionRespondInteractionInput struct {
 	Id        string                               `json:"id"`
 	RequestId string                               `json:"requestId"`
-	OptionId  *string                              `json:"optionId,omitempty"`
-	OptionIds *[]string                            `json:"optionIds,omitempty"`
-	Text      *string                              `json:"text,omitempty"`
 	Cancelled *bool                                `json:"cancelled,omitempty"`
 	Answers   map[string]SessionQuestionItemAnswer `json:"answers,omitempty"`
 }

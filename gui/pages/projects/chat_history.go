@@ -80,6 +80,8 @@ func isRenderableChatFeedStep(ev protocol.SessionEvent) bool {
 		protocol.SessionEventTypePermissionResolved,
 		protocol.SessionEventTypeInteractionResolved:
 		return true
+	case protocol.SessionEventTypeSubagentReport:
+		return ev.SubagentReport != nil
 	case protocol.SessionEventTypeRunEnd:
 		return ev.IsFailure()
 	default:
@@ -105,7 +107,7 @@ func BuildChatFeedEntries(events []protocol.SessionEvent) []ChatFeedEntry {
 	turnHasError := false
 	for _, ev := range normalized {
 		switch ev.Type {
-		case protocol.SessionEventTypeUserMessage, protocol.SessionEventTypeRunStart:
+		case protocol.SessionEventTypeUserMessage, protocol.SessionEventTypeSubagentReport, protocol.SessionEventTypeRunStart:
 			turnHasError = false
 		case protocol.SessionEventTypeRunError:
 			turnHasError = true

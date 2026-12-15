@@ -180,27 +180,18 @@ func toChatPermissionPrompt(req protocol.SessionPermissionRequest, fallbackText 
 
 func toChatInteractionPrompt(req protocol.SessionInteractionRequest) chat.InteractionPrompt {
 	out := chat.InteractionPrompt{
-		RequestID:   req.RequestId,
-		Question:    req.Question,
-		MultiSelect: req.MultiSelect,
-		AllowCustom: req.AllowCustom,
-		Secret:      req.Secret,
-		Options:     make([]chat.PromptOption, 0, len(req.Options)),
+		RequestID: req.RequestId,
+		Questions: chat.PromptQuestionsFromModel(req.Questions),
 	}
-	if req.Header != nil {
-		out.Header = *req.Header
+	if len(out.Questions) > 0 {
+		q0 := out.Questions[0]
+		out.Question = q0.Question
+		out.Header = q0.Header
+		out.MultiSelect = q0.MultiSelect
+		out.AllowCustom = q0.AllowOther
+		out.Secret = q0.Secret
+		out.Options = q0.Options
 	}
-	for _, opt := range req.Options {
-		po := chat.PromptOption{ID: opt.Id, Label: opt.Label}
-		if opt.Description != nil {
-			po.Description = *opt.Description
-		}
-		if opt.Warning != nil {
-			po.Warning = *opt.Warning
-		}
-		out.Options = append(out.Options, po)
-	}
-	out.Questions = chat.PromptQuestionsFromModel(req.Questions)
 	return out
 }
 

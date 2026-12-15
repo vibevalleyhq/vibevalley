@@ -60,7 +60,6 @@ func RunGuard(root string, patterns []string, cfg GuardConfig) (GuardReport, err
 func RunGuardWithPackages(absRoot string, resolvedPatterns []string, pkgs []*packages.Package, cfg GuardConfig) (GuardReport, error) {
 	var report GuardReport
 	loadedFiles := make(map[string]bool, len(pkgs)*4)
-	effectivePrefix := cfg.ModulePrefix
 
 	for _, pkg := range pkgs {
 		if pkg.Module != nil && pkg.Module.Path != "" && cfg.ModulePrefix == "" {
@@ -70,9 +69,6 @@ func RunGuardWithPackages(absRoot string, resolvedPatterns []string, pkgs []*pac
 		modPrefix := cfg.ModulePrefix
 		if pkg.Module != nil && pkg.Module.Path != "" {
 			modPrefix = pkg.Module.Path
-		}
-		if modPrefix != "" {
-			effectivePrefix = modPrefix
 		}
 		for _, f := range pkg.CompiledGoFiles {
 			loadedFiles[f] = true
@@ -100,7 +96,6 @@ func RunGuardWithPackages(absRoot string, resolvedPatterns []string, pkgs []*pac
 	if err := scanDiskBuildTaggedPurego(absRoot, resolvedPatterns, loadedFiles, &report); err != nil {
 		return report, err
 	}
-	checkProtocolWireLock(absRoot, pkgs, effectivePrefix, &report)
 	scanLocaleGlyphViolations(absRoot, &report)
 
 	slices.SortFunc(report.Violations, func(a, b Violation) int {

@@ -363,33 +363,33 @@ type SubagentCrewCardProps struct {
 	OnCollapse    func()
 }
 
-func crewAttributionBadge(tier string) (string, design.TagTone) {
-	switch strings.ToLower(strings.TrimSpace(tier)) {
-	case "nested":
+func crewAttributionBadge(tier sessionmodel.AttributionTier) (string, design.TagTone) {
+	switch tier {
+	case sessionmodel.AttributionNested:
 		return "nested", design.TagToneOk
-	case "attributed":
+	case sessionmodel.AttributionAttributed:
 		return "attributed", design.TagToneInfo
-	case "opaque":
+	case sessionmodel.AttributionOpaque:
 		return "opaque", design.TagToneNeutral
 	default:
 		return "root", design.TagToneNeutral
 	}
 }
 
-func crewStatusVisual(p design.Palette, status string, zh bool) (dot style.Color, label string) {
-	switch strings.ToLower(strings.TrimSpace(status)) {
-	case "running", "working":
+func crewStatusVisual(p design.Palette, status sessionmodel.CrewMemberStatus, zh bool) (dot style.Color, label string) {
+	switch status {
+	case sessionmodel.CrewStatusRunning:
 		return p.Water, design.PickLocale(zh, "运行中", "running")
-	case "queued", "pending":
+	case sessionmodel.CrewStatusQueued:
 		return p.Wheat, design.PickLocale(zh, "排队中", "queued")
-	case "completed", "done":
+	case sessionmodel.CrewStatusDone:
 		return p.Leaf, design.PickLocale(zh, "已完成", "done")
-	case "failed", "error":
+	case sessionmodel.CrewStatusFailed:
 		return p.Berry, design.PickLocale(zh, "失败", "failed")
-	case "cancelled", "stopped":
+	case sessionmodel.CrewStatusStopped:
 		return p.Faint, design.PickLocale(zh, "已停止", "stopped")
 	default:
-		return p.Muted, status
+		return p.Muted, string(status)
 	}
 }
 
@@ -414,10 +414,10 @@ func SubagentCrewCard(p design.Palette, props SubagentCrewCardProps) {
 
 	runningCount, doneCount := 0, 0
 	for _, m := range props.Members {
-		switch strings.ToLower(m.Status) {
-		case "running", "working":
+		switch m.Status {
+		case sessionmodel.CrewStatusRunning:
 			runningCount++
-		case "completed", "done":
+		case sessionmodel.CrewStatusDone:
 			doneCount++
 		}
 	}
@@ -483,7 +483,7 @@ func SubagentCrewCard(p design.Palette, props SubagentCrewCardProps) {
 					isExpanded := expandedID == memberID
 					dotCol, statusLbl := crewStatusVisual(p, m.Status, props.Zh)
 					tierLbl, tierTone := crewAttributionBadge(m.Attribution)
-					isRunning := strings.EqualFold(m.Status, "running") || strings.EqualFold(m.Status, "working")
+					isRunning := m.Status == sessionmodel.CrewStatusRunning
 
 					if idx > 0 {
 						design.Divider(p)
@@ -545,7 +545,7 @@ func SubagentCrewCard(p design.Palette, props SubagentCrewCardProps) {
 									design.Text(statusLbl, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
 								})
 
-								canMessage := !strings.EqualFold(m.Status, "stopped") && !strings.EqualFold(m.Status, "cancelled")
+								canMessage := m.Status != sessionmodel.CrewStatusStopped
 								if canMessage && props.OnSteer != nil {
 									steerTip := design.PickLocale(props.Zh, "继续追问该队友 (Follow-up)", "Send follow-up to subagent")
 									if isRunning {

@@ -165,7 +165,7 @@ func (a *Service) EnsureChannelResidentSession(ctx context.Context, spec Channel
 		cCopy := cwd
 		cwdPtr = &cCopy
 	}
-	permMode := protocol.SessionPermissionModeReadOnly
+	permMode := protocol.SessionPermissionModePlan
 	title := spec.Agent.Name
 	if strings.TrimSpace(spec.ChannelTitle) != "" {
 		title = spec.Agent.Name + " · #" + strings.TrimSpace(spec.ChannelTitle)
@@ -332,7 +332,7 @@ func (a *Service) RunChannelTurnSync(
 		SessionID:          sessionID,
 		RuntimeID:          rtID,
 		Cwd:                cwd,
-		PermissionMode:     protocol.SessionPermissionModeReadOnly,
+		PermissionMode:     protocol.SessionPermissionModePlan,
 		BinPath:            binPath,
 		Env:                envMap,
 		Resume:             resumeID,
