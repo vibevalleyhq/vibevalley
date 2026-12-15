@@ -23,7 +23,7 @@ func TestMobileBoardInspectorSheetMetadataAndAcceptance(t *testing.T) {
 	iss := protocol.NewIssue("iss-m1", 201, "Polish mobile board inspector", 1_700_000_000_000)
 	iss.Status = protocol.IssueStatusInProgress
 	iss.Repo = &repo
-	iss.AssignedAgent = &agent
+	iss.Owner = &protocol.ActorRef{Kind: protocol.ActorRefKindAgent, Id: agent}
 	iss.Tags = []string{"mobile", "board"}
 	iss.StartAt = &start
 	iss.DueAt = &due

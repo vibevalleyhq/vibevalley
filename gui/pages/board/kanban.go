@@ -572,12 +572,8 @@ func (pg *Page) renderBoardIssueCard(
 	if iss.Repo != nil {
 		repoName = *iss.Repo
 	}
-	var assignedAgent string
-	if iss.AssignedAgent != nil {
-		assignedAgent = *iss.AssignedAgent
-	}
 	var ownerID, ownerKind string
-	if iss.Owner != nil && iss.Owner.Id != "" && (assignedAgent == "" || iss.Owner.Id != assignedAgent) {
+	if iss.Owner != nil && iss.Owner.Id != "" {
 		ownerID = iss.Owner.Id
 		ownerKind = string(iss.Owner.Kind)
 	}
@@ -614,9 +610,6 @@ func (pg *Page) renderBoardIssueCard(
 	if !look.Fields.Shown("owner") {
 		ownerID, ownerKind = "", ""
 	}
-	if !look.Fields.Shown("agent") {
-		assignedAgent = ""
-	}
 	cardTags := iss.Tags
 	if !look.Fields.Shown("tags") {
 		cardTags = nil
@@ -652,7 +645,6 @@ func (pg *Page) renderBoardIssueCard(
 		StartLabel:          projectActionLabel(iss),
 		OwnerID:             ownerID,
 		OwnerKind:           ownerKind,
-		AssignedAgent:       assignedAgent,
 		PreviewLabel:        previewLabel,
 		OnClick: func() {
 			pg.SelectIssue(s, issID)

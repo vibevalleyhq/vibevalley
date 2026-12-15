@@ -309,8 +309,8 @@ func (sc *Screen) renderIssueStageAndHero(iss protocol.Issue, p design.Palette) 
 		sinceMs = iss.LastRun.StartedAt
 	}
 	agentName := ""
-	if iss.AssignedAgent != nil {
-		agentName = *iss.AssignedAgent
+	if iss.Owner != nil && iss.Owner.Kind == protocol.ActorRefKindAgent {
+		agentName = strings.TrimSpace(iss.Owner.Id)
 	}
 	var mergedPRNum int64
 	var mergedPRURL string
@@ -355,8 +355,6 @@ func (sc *Screen) renderIssueMetaChips(iss protocol.Issue, p design.Palette) {
 	assignee := ""
 	if iss.Owner != nil && strings.TrimSpace(iss.Owner.Id) != "" {
 		assignee = strings.TrimSpace(iss.Owner.Id)
-	} else if iss.AssignedAgent != nil && strings.TrimSpace(*iss.AssignedAgent) != "" {
-		assignee = strings.TrimSpace(*iss.AssignedAgent)
 	}
 	var startStr, dueStr string
 	if iss.StartAt != nil && int64(*iss.StartAt) > 0 {

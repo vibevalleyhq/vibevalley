@@ -595,7 +595,7 @@ func filterBoardIssuesScoped(issues []protocol.Issue, query, scope, repoFilter s
 				strings.Contains(strings.ToLower(iss.Id), query) ||
 				strings.Contains(fmt.Sprintf("#%d", iss.Number), query) ||
 				(iss.Repo != nil && strings.Contains(strings.ToLower(*iss.Repo), query)) ||
-				(iss.AssignedAgent != nil && strings.Contains(strings.ToLower(*iss.AssignedAgent), query))
+				(iss.Owner != nil && strings.Contains(strings.ToLower(iss.Owner.Id), query))
 			if !matches {
 				for _, tg := range iss.Tags {
 					if strings.Contains(strings.ToLower(tg), query) {

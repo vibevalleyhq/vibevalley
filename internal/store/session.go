@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"math"
+	"strings"
 	"sync"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -128,6 +129,11 @@ func sessionRowToProtocol(r sqlitegen.Session, subagents *protocol.SessionSubage
 	policy, err := db.DecodeJSON[protocol.ExecutionPolicy](r.Policy)
 	if err != nil {
 		return protocol.Session{}, errCustom("corrupt session.policy JSON: " + err.Error())
+	}
+	if r.PermissionMode.Valid && strings.TrimSpace(r.PermissionMode.String) != "" {
+		if pm, ok := protocol.ParseSessionPermissionMode(r.PermissionMode.String); ok {
+			policy.PermissionMode = pm
+		}
 	}
 	bindings, err := db.DecodeJSON[[]protocol.ContextRef](r.Bindings)
 	if err != nil {

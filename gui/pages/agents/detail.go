@@ -150,9 +150,9 @@ func renderAgentSessionAndIssueOps(s *shell.Shell, p design.Palette, st *Page, a
 	targetIssueID := ""
 	if s.Bridge != nil && s.Bridge.Board() != nil {
 		for _, iss := range s.Bridge.Board().Issues {
-			if (iss.AssignedAgent != nil && *iss.AssignedAgent == ag.Id) || targetIssueID == "" {
+			if (iss.Owner != nil && iss.Owner.Id == ag.Id) || targetIssueID == "" {
 				targetIssueID = iss.Id
-				if iss.AssignedAgent != nil && *iss.AssignedAgent == ag.Id {
+				if iss.Owner != nil && iss.Owner.Id == ag.Id {
 					break
 				}
 			}
