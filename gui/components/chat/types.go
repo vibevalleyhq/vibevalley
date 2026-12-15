@@ -103,6 +103,7 @@ type DraftInlinePart struct {
 	Label   string
 	Path    string
 	IsImage bool
+	IsDir   bool
 }
 
 // PastedSnippet represents a smart-pasted code block, stack trace, or PR/Issue link chip.
@@ -310,13 +311,16 @@ type ChildStep struct {
 	OutputTokens int64
 }
 
-// AttachmentView represents an image or file attachment rendered in a user bubble or composer.
+// AttachmentView represents an image, document, or file attachment rendered in a user bubble or composer.
 type AttachmentView struct {
-	ID       string
-	Name     string
-	Image    myui.ImageSource
-	RawBytes []byte
-	Copied   bool
+	ID         string
+	Name       string
+	Mime       string
+	Size       int64
+	IsDocument bool
+	Image      myui.ImageSource
+	RawBytes   []byte
+	Copied     bool
 }
 
 // OptimisticMessage is an in-flight or failed optimistic user message bubble.

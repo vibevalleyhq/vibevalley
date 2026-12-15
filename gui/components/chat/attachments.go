@@ -9,6 +9,17 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
+// QueuedPrompt is one prompt waiting in a session's pending queue.
+// When Paused is true (e.g. restored across app restart), it will not auto-drain until manually triggered.
+type QueuedPrompt struct {
+	SendKey     string   `json:"sendKey,omitempty"`
+	ID          string   `json:"id,omitempty"`
+	Text        string   `json:"text,omitempty"`
+	Attachments []string `json:"attachments,omitempty"`
+	AttachNames []string `json:"attachNames,omitempty"`
+	Paused      bool     `json:"paused,omitempty"`
+}
+
 func renderMessageAttachments(p design.Palette, props MessageBubbleProps) {
 	if len(props.Attachments) == 0 {
 		return
@@ -49,11 +60,27 @@ func renderMessageAttachments(p design.Palette, props MessageBubbleProps) {
 				}
 				continue
 			}
+			displayName := cur.Name
+			if displayName == "" {
+				displayName = TruncateRunes(cur.ID, 18)
+			} else {
+				displayName = TruncateRunes(displayName, 30)
+			}
+			isDoc := cur.IsDocument || IsDocumentFilename(cur.Name)
 			rowEl := myui.Row().
-				Style(style.Height(24), style.Padding(0, 8, 0, 8), style.Gap(5), style.Align(style.Center), style.Radius(6), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).
+				Label(fmt.Sprintf("chat-user-att-file-%d-%d", props.Seq, idx)).
+				Tooltip(cur.Name).
+				Style(style.Height(26), style.Padding(0, 8, 0, 8), style.Gap(6), style.Align(style.Center), style.Radius(6), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).
 				Children(func() {
-					design.Icon("media", 12, p.Muted)
-					myui.Text(TruncateRunes(cur.ID, 18)).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Muted), style.SingleLine(true))
+					if cur.Name != "" {
+						design.FileIcon(cur.Name, false, false, 12.5, p)
+					} else {
+						design.Icon("media", 12, p.Muted)
+					}
+					myui.Text(displayName).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Ink), style.SingleLine(true))
+					if isDoc {
+						myui.Text(DocumentExtBadge(cur.Name, cur.Size)).Style(design.FontSans(), style.FontSize(9.5), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Accent), style.SingleLine(true))
+					}
 				})
 			if props.OnOpenAttachment != nil {
 				rowEl.Style(style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).OnClick(func() {
@@ -71,8 +98,11 @@ func renderMessageInlineParts(p design.Palette, parts []DraftInlinePart, onOpenF
 	myui.Row().Style(style.Wrap(true), style.Gap(4), style.Align(style.Center)).Children(func() {
 		for _, part := range parts {
 			pt := part
-			if pt.Kind == "file" && onOpenFile != nil {
-				target := pt.Label
+			if pt.Kind == "file" && !pt.IsDir && onOpenFile != nil {
+				target := pt.Path
+				if target == "" {
+					target = pt.Label
+				}
 				myui.ButtonBase().
 					Style(style.Cursor(style.CursorPointer), style.Radius(6)).
 					OnClick(func() { onOpenFile(target) }).

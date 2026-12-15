@@ -160,6 +160,7 @@ func FilesPane(p design.Palette, props FilesPaneProps) {
 									Children(func() {
 										myui.ButtonBase().
 											Label("open-file-tab-"+of.Slug).
+											Drag(design.PathDrag{Path: of.Path}).
 											Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(5), style.Cursor(style.CursorPointer)).
 											OnClick(func() {
 												if props.OnSelectOpenFile != nil {
@@ -314,6 +315,7 @@ func renderFileTreeNodes(
 
 		myui.ButtonBase().
 			Label("tree-node-"+node.Slug).
+			Drag(design.PathDrag{Path: node.ID, IsDir: isDir}).
 			Style(
 				style.Direction(style.Horizontal),
 				style.Width(style.Percent(100)),

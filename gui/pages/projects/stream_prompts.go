@@ -11,6 +11,7 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
@@ -30,27 +31,43 @@ func (pg *Page) cachedAttachmentImage(id string) *cachedAttachmentImage {
 }
 
 func (pg *Page) cacheAttachmentImageLocked(id, name, mimeType string, raw []byte) {
-	if id == "" || len(raw) == 0 || !strings.HasPrefix(strings.ToLower(mimeType), "image/") {
-		return
-	}
-	imgSrc, err := myui.DecodeImage(raw)
-	if err != nil || imgSrc == nil {
+	if id == "" || len(raw) == 0 {
 		return
 	}
 	if pg.AttachmentCache == nil {
 		pg.AttachmentCache = make(map[string]*cachedAttachmentImage)
 	}
-	if len(pg.AttachmentCache) >= 48 {
+	if len(pg.AttachmentCache) >= 64 {
 		for k := range pg.AttachmentCache {
 			delete(pg.AttachmentCache, k)
 			break
 		}
+	}
+	isImg := strings.HasPrefix(strings.ToLower(mimeType), "image/")
+	if !isImg {
+		pg.AttachmentCache[id] = &cachedAttachmentImage{
+			Name:  name,
+			Mime:  mimeType,
+			Size:  int64(len(raw)),
+			IsDoc: chat.IsDocumentFilename(name),
+		}
+		return
+	}
+	imgSrc, err := myui.DecodeImage(raw)
+	if err != nil || imgSrc == nil {
+		pg.AttachmentCache[id] = &cachedAttachmentImage{
+			Name: name,
+			Mime: mimeType,
+			Size: int64(len(raw)),
+		}
+		return
 	}
 	copied := make([]byte, len(raw))
 	copy(copied, raw)
 	pg.AttachmentCache[id] = &cachedAttachmentImage{
 		Name:   name,
 		Mime:   mimeType,
+		Size:   int64(len(raw)),
 		Raw:    copied,
 		Source: imgSrc,
 	}

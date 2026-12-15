@@ -348,10 +348,21 @@ func buildComposerSnapshot(s *shell.Shell, pg *Page, opts ChatComposerOptions) c
 		if idx < len(opts.PendingAttachIDs) {
 			attID = opts.PendingAttachIDs[idx]
 		}
-		av := chat.AttachmentView{ID: attID, Name: name}
-		if cached := pg.cachedAttachmentImage(attID); cached != nil && cached.Source != nil {
-			av.Image = cached.Source
-			av.RawBytes = cached.Raw
+		av := chat.AttachmentView{
+			ID:         attID,
+			Name:       name,
+			IsDocument: chat.IsDocumentFilename(name),
+		}
+		if cached := pg.cachedAttachmentImage(attID); cached != nil {
+			av.Mime = cached.Mime
+			av.Size = cached.Size
+			if cached.IsDoc {
+				av.IsDocument = true
+			}
+			if cached.Source != nil {
+				av.Image = cached.Source
+				av.RawBytes = cached.Raw
+			}
 		}
 		attachments = append(attachments, av)
 	}
@@ -577,6 +588,9 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 		OnAttachFile: func() {
 			opts := pg.snapshotComposerOptions(s)
 			pg.attachCurrentFileRPC(s, opts.Repo)
+		},
+		OnDropPaths: func(paths []string) {
+			pg.HandleChatDroppedPaths(s, paths)
 		},
 		OnToggleModelMenu: func() {
 			opening := pg.ModelMenuSig != nil && !pg.ModelMenuSig.Peek()

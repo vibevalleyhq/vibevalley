@@ -364,10 +364,17 @@ func renderChatUserBubble(p design.Palette, s *shell.Shell, pg *Page, opts ChatF
 				Name:   attID,
 				Copied: opts.CopiedKeys[fmt.Sprintf("att-copy:%d:%d", ev.Seq, aIdx)],
 			}
-			if cached := pg.cachedAttachmentImage(attID); cached != nil && cached.Source != nil {
-				av.Name = cached.Name
-				av.Image = cached.Source
-				av.RawBytes = cached.Raw
+			if cached := pg.cachedAttachmentImage(attID); cached != nil {
+				if cached.Name != "" {
+					av.Name = cached.Name
+				}
+				av.Mime = cached.Mime
+				av.Size = cached.Size
+				av.IsDocument = cached.IsDoc || chat.IsDocumentFilename(av.Name)
+				if cached.Source != nil {
+					av.Image = cached.Source
+					av.RawBytes = cached.Raw
+				}
 			}
 			attViews = append(attViews, av)
 		}

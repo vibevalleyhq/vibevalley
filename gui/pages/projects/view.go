@@ -6,9 +6,11 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/widgets"
+	"vibevalley.dev/vibevalley/internal/protocol"
 
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -234,9 +236,14 @@ func renderProjectsTopBar(
 }
 
 func renderProjectSessionPane(p design.Palette, s *shell.Shell, pg *Page) {
-	myui.Column().
+	sessionDropOver := myui.NewSignal(false)
+	zh := s != nil && s.Locale == protocol.LocaleZh
+	paneCol := myui.Column().
 		Label("projects-session-pane").
-		Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100)), style.Background(p.Page), style.Overflow(style.Clip)).
+		Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100)), style.Background(p.Page), style.Overflow(style.Clip))
+	chat.BindPathDropTarget(paneCol, sessionDropOver, func(paths []string) {
+		pg.HandleChatDroppedPaths(s, paths)
+	}).
 		Children(func() {
 			// Real ChatPane.tsx has NO sub-toolbar above ChatFeed — feed sits directly under the primary tab strip.
 			myui.Dynamic(func() {
@@ -284,6 +291,8 @@ func renderProjectSessionPane(p design.Palette, s *shell.Shell, pg *Page) {
 						snap := pg.snapshotSessionPane(s)
 						FloatingTaskHud(p, s, pg, snap.ComposerOpts)
 					})
+
+					chat.SessionDropOverlay(p, sessionDropOver.Get, zh)
 				})
 
 			renderChatContextTelemetryDock(p, s, pg)
@@ -293,7 +302,13 @@ func renderProjectSessionPane(p design.Palette, s *shell.Shell, pg *Page) {
 }
 
 func renderProjectsEmptyState(p design.Palette, s *shell.Shell, pg *Page) {
-	myui.Column().Label("projects-empty-state").Style(style.Grow(1), style.Width(style.Fill), style.Gap(12), style.Align(style.Center), style.Justify(style.Center), style.Padding(24)).Children(func() {
+	emptyCol := myui.Column().
+		Label("projects-empty-state").
+		Style(style.Grow(1), style.Width(style.Fill), style.Gap(12), style.Align(style.Center), style.Justify(style.Center), style.Padding(24)).
+		OnFileDrop(func(files []string) {
+			pg.handleEmptyStateDroppedPaths(s, files)
+		})
+	emptyCol.Children(func() {
 		if s.Disconnected() {
 			design.Text(locales.ProjectOffline(), design.RoleMuted, p)
 			return

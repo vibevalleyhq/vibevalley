@@ -102,6 +102,8 @@ type RepoEntry struct {
 type cachedAttachmentImage struct {
 	Name   string
 	Mime   string
+	Size   int64
+	IsDoc  bool
 	Raw    []byte
 	Source myui.ImageSource
 }

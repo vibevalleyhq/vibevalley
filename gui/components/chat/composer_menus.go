@@ -194,7 +194,30 @@ func AttachmentStrip(p design.Palette, attachments []AttachmentView, draft strin
 						})
 					continue
 				}
+				if cur.IsDocument || IsDocumentFilename(cur.Name) {
+					badge := DocumentExtBadge(cur.Name, cur.Size)
+					myui.Row().
+						Label(fmt.Sprintf("chat-att-doc-%d", i)).
+						Tooltip(cur.Name).
+						Style(style.Height(28), style.Padding(0, 6, 0, 8), style.Gap(6), style.Align(style.Center), style.Radius(7), style.Background(p.Selected), style.BorderWidth(1), style.BorderColor(p.LineStrong)).
+						Children(func() {
+							design.FileIcon(cur.Name, false, false, 13, p)
+							myui.Text(TruncateRunes(cur.Name, 28)).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Ink), style.SingleLine(true))
+							myui.Text(badge).Style(design.FontSans(), style.FontSize(9.5), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Accent), style.SingleLine(true))
+							myui.ButtonBase().
+								Label(fmt.Sprintf("chat-remove-att-%d", i)).
+								Style(style.Cursor(style.CursorPointer), style.Padding(2), style.Radius(3), style.Hover(style.Background(p.Hover))).
+								OnClick(func() {
+									if onRemoveAttachment != nil {
+										onRemoveAttachment(i)
+									}
+								}).
+								Children(func() { design.Icon("close", 10, p.Muted) })
+						})
+					continue
+				}
 				myui.Row().
+					Label(fmt.Sprintf("chat-att-file-%d", i)).
 					Style(style.Height(24), style.Padding(0, 6, 0, 8), style.Gap(5), style.Align(style.Center), style.Radius(6), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).
 					Children(func() {
 						design.FileIcon(cur.Name, false, false, 12.5, p)
@@ -293,62 +316,6 @@ func BranchChip(p design.Palette, branch string, added, removed int) {
 		})
 }
 
-// TelemetryDrawer renders the context-window usage & cost breakdown drawer above Composer.
-func TelemetryDrawer(p design.Palette, tel TelemetrySummary, lastTurnMs int64, zh bool, canCompact bool, onCompact func()) {
-	fillCol := p.Accent
-	if tel.ContextPct >= 90 {
-		fillCol = p.Berry
-	} else if tel.ContextPct >= 75 {
-		fillCol = p.Wheat
-	}
-	myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.End)).Children(func() {
-		myui.Column().
-			Label("chat-telemetry-drawer").
-			Style(style.Width(320), style.NoShrink(true), style.Padding(10, 12, 10, 12), style.Gap(8), style.Radius(12), style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Line), style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: 18, Color: p.Float})).
-			Children(func() {
-				myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-					design.Text(locales.ChatContextWindow(), design.RoleMuted, p)
-					myui.Textf("%d%% · %s / %s", tel.ContextPct, design.FormatCompactTokens(tel.ContextUsed), design.FormatCompactTokens(tel.ContextWindow)).Style(design.FontMono(), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
-				})
-				myui.Box().Style(style.Width(style.Percent(100)), style.Height(4), style.Radius(2), style.Background(p.Selected), style.Overflow(style.Clip)).Children(func() {
-					pct := max(2, min(100, tel.ContextPct))
-					myui.Box().Style(style.Width(style.Percent(float32(pct))), style.Height(4), style.Radius(2), style.Background(fillCol))
-				})
-				myui.Row().Style(style.Wrap(true), style.Gap(12), style.Align(style.Center)).Children(func() {
-					renderTelemetryMetric(p, locales.ChatInput(), design.FormatCompactTokens(tel.UncachedInput))
-					renderTelemetryMetric(p, locales.ChatCached(), design.FormatCompactTokens(tel.CachedRead))
-					if tel.CacheHitPct > 0 {
-						renderTelemetryMetric(p, design.PickLocale(zh, "缓存命中", "Cache hit"), fmt.Sprintf("%d%%", tel.CacheHitPct))
-					}
-					renderTelemetryMetric(p, locales.ChatOutput(), design.FormatCompactTokens(tel.Output))
-					if tel.Reasoning > 0 {
-						renderTelemetryMetric(p, locales.ChatReasoning(), design.FormatCompactTokens(tel.Reasoning))
-					}
-					if tel.TotalCostMicro > 0 {
-						renderTelemetryMetric(p, locales.ChatCost(), FormatUSD(tel.TotalCostMicro))
-					}
-					if tel.LastCostMicro > 0 && tel.LastCostMicro != tel.TotalCostMicro {
-						renderTelemetryMetric(p, design.PickLocale(zh, "本轮", "Last"), FormatUSD(tel.LastCostMicro))
-					}
-					if d := FormatDuration(lastTurnMs); d != "" {
-						renderTelemetryMetric(p, locales.ChatTurn(), d)
-					}
-				})
-				myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line), style.Padding(6, 0, 0, 0)).Children(func() {
-					myui.Textf("%d %s", tel.Turns, locales.ChatTurns()).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Faint))
-					cBtn := design.ActionButtonWithIcon("collapse", locales.ChatCompactCompact(), design.ButtonSecondary, p).
-						Label("chat-telemetry-compact").
-						Style(style.Height(24), style.PaddingX(8))
-					if !canCompact || onCompact == nil {
-						cBtn.AccessDisabled(true).Style(style.Cursor(style.CursorDefault), style.TextColor(p.Faint))
-					} else {
-						cBtn.OnClick(onCompact)
-					}
-				})
-			})
-	})
-}
-
 func renderTelemetryMetric(p design.Palette, label, val string) {
 	myui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
 		design.Text(label, design.RoleCaption, p)
@@ -430,9 +397,9 @@ func ModelPopover(p design.Palette, props ModelPopoverProps) {
 					Style(style.Height(26), style.PaddingX(8), style.Gap(6), style.Align(style.Center), style.Radius(6), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).
 					Children(func() {
 						design.Icon("search", 12, p.Faint)
-						inp := myui.TextInputBase(searchSig)
+						inp := design.BareInput(searchSig, p)
 						inp.Placeholder(locales.ChatSearchModels())
-						inp.Label("chat-model-search").Style(style.Grow(1), style.MinWidth(0), style.Height(22), design.FontSans(), style.FontSize(11.5), style.TextColor(p.Ink), style.Background(style.Transparent))
+						inp.Label("chat-model-search").Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Height(22), style.Padding(0), style.BorderWidth(0), design.FontSans(), style.FontSize(11.5), style.TextColor(p.Ink), style.Background(style.Transparent))
 					})
 
 				if props.PermissionChanged {
@@ -529,11 +496,6 @@ func ModelPopover(p design.Palette, props ModelPopoverProps) {
 				})
 			})
 		})
-}
-
-// PermissionModeMenu renders the OAR permission & user-question policy menu with host questions enabled.
-func PermissionModeMenu(p design.Palette, activeMode string, zh bool, onSelect func(SessionPermMode)) {
-	PermissionPolicyMenu(p, activeMode, true, zh, onSelect, nil)
 }
 
 // PermissionPolicyMenu renders the OAR execution policy selector (YOLO default + Native inherit + Plan/Read-only)
