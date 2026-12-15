@@ -16,50 +16,50 @@ import (
 func DefaultSlashCommands() []SlashCommand {
 	return []SlashCommand{
 		// Basic (7)
-		{ID: "prose", Label: locales.NotesParagraph(), Subtitle: "Plain text paragraph", Group: SlashGroupBasic, Kind: protocol.BlockKindTypeProse, Keywords: []string{"text", "paragraph", "duanluo", "段落", "正文"}},
-		{ID: "h1", Label: "H1 " + locales.NotesHeading(), Subtitle: "Large section heading", Group: SlashGroupBasic, Kind: protocol.BlockKindTypeHeading, HeadingLevel: 1, Keywords: []string{"heading", "title", "biaoti", "标题", "一级标题"}},
-		{ID: "h2", Label: "H2 " + locales.NotesHeading(), Subtitle: "Medium section heading", Group: SlashGroupBasic, Kind: protocol.BlockKindTypeHeading, HeadingLevel: 2, Keywords: []string{"heading", "biaoti", "标题", "二级标题"}},
-		{ID: "h3", Label: "H3 " + locales.NotesHeading(), Subtitle: "Small section heading", Group: SlashGroupBasic, Kind: protocol.BlockKindTypeHeading, HeadingLevel: 3, Keywords: []string{"heading", "biaoti", "标题", "三级标题"}},
-		{ID: "callout", Label: locales.NotesCallout2(), Subtitle: "Highlighted info/ok/wait/bad box", Group: SlashGroupBasic, Kind: protocol.BlockKindTypeCallout, Keywords: []string{"callout", "notice", "tishi", "提示", "标注"}},
-		{ID: "quote", Label: locales.NotesQuote(), Subtitle: "Quoted text with attribution", Group: SlashGroupBasic, Kind: protocol.BlockKindTypeQuote, Keywords: []string{"quote", "blockquote", "yinyong", "引用"}},
-		{ID: "code", Label: locales.NotesCode(), Subtitle: "Syntax-highlighted code snippet", Group: SlashGroupBasic, Kind: protocol.BlockKindTypeCode, Keywords: []string{"code", "snippet", "daima", "代码"}},
+		{ID: "prose", Label: locales.NotesSlashParagraph(), Subtitle: locales.NotesSlashHintProse(), Group: SlashGroupBasic, Kind: protocol.BlockKindTypeProse, Keywords: []string{"text", "paragraph", "duanluo", "段落", "正文"}},
+		{ID: "h1", Label: "H1 " + locales.NotesHeading(), Subtitle: locales.NotesSlashHintH1(), Group: SlashGroupBasic, Kind: protocol.BlockKindTypeHeading, HeadingLevel: 1, Keywords: []string{"heading", "title", "biaoti", "标题", "一级标题"}},
+		{ID: "h2", Label: "H2 " + locales.NotesHeading(), Subtitle: locales.NotesSlashHintH2(), Group: SlashGroupBasic, Kind: protocol.BlockKindTypeHeading, HeadingLevel: 2, Keywords: []string{"heading", "biaoti", "标题", "二级标题"}},
+		{ID: "h3", Label: "H3 " + locales.NotesHeading(), Subtitle: locales.NotesSlashHintH3(), Group: SlashGroupBasic, Kind: protocol.BlockKindTypeHeading, HeadingLevel: 3, Keywords: []string{"heading", "biaoti", "标题", "三级标题"}},
+		{ID: "callout", Label: locales.NotesSlashCallout(), Subtitle: locales.NotesSlashHintCallout(), Group: SlashGroupBasic, Kind: protocol.BlockKindTypeCallout, Keywords: []string{"callout", "notice", "tishi", "提示", "标注"}},
+		{ID: "quote", Label: locales.NotesSlashQuote(), Subtitle: locales.NotesSlashHintQuote(), Group: SlashGroupBasic, Kind: protocol.BlockKindTypeQuote, Keywords: []string{"quote", "blockquote", "yinyong", "引用"}},
+		{ID: "code", Label: locales.NotesSlashCode(), Subtitle: locales.NotesSlashHintCode(), Group: SlashGroupBasic, Kind: protocol.BlockKindTypeCode, Keywords: []string{"code", "snippet", "daima", "代码"}},
 
 		// Lists (4)
-		{ID: "bulleted", Label: "• " + locales.NotesBulletedItemPlaceholder(), Subtitle: "Unordered bullet list", Group: SlashGroupLists, Kind: protocol.BlockKindTypeBulleted, Keywords: []string{"bullet", "list", "wuxuliebiao", "无序列表"}},
-		{ID: "numbered", Label: "1. " + locales.NotesNumberedItemPlaceholder(), Subtitle: "Ordered numbered list", Group: SlashGroupLists, Kind: protocol.BlockKindTypeNumbered, Keywords: []string{"number", "ordered", "youxuliebiao", "有序列表"}},
-		{ID: "todo", Label: locales.NotesTodo(), Subtitle: "Checkable task item", Group: SlashGroupLists, Kind: protocol.BlockKindTypeTodo, Keywords: []string{"todo", "task", "checkbox", "daiban", "待办"}},
-		{ID: "toggle", Label: locales.NotesToggle(), Subtitle: "Collapsible nested container", Group: SlashGroupLists, Kind: protocol.BlockKindTypeToggle, Keywords: []string{"toggle", "collapse", "zhedie", "折叠"}},
+		{ID: "bulleted", Label: "• " + locales.NotesBulletedItemPlaceholder(), Subtitle: locales.NotesSlashHintBulleted(), Group: SlashGroupLists, Kind: protocol.BlockKindTypeBulleted, Keywords: []string{"bullet", "list", "wuxuliebiao", "无序列表"}},
+		{ID: "numbered", Label: "1. " + locales.NotesNumberedItemPlaceholder(), Subtitle: locales.NotesSlashHintNumbered(), Group: SlashGroupLists, Kind: protocol.BlockKindTypeNumbered, Keywords: []string{"number", "ordered", "youxuliebiao", "有序列表"}},
+		{ID: "todo", Label: locales.NotesSlashTodo(), Subtitle: locales.NotesSlashHintTodo(), Group: SlashGroupLists, Kind: protocol.BlockKindTypeTodo, Keywords: []string{"todo", "task", "checkbox", "daiban", "待办"}},
+		{ID: "toggle", Label: locales.NotesSlashToggle(), Subtitle: locales.NotesSlashHintToggle(), Group: SlashGroupLists, Kind: protocol.BlockKindTypeToggle, Keywords: []string{"toggle", "collapse", "zhedie", "折叠"}},
 
 		// Structure (6)
-		{ID: "columns", Label: "Columns", Subtitle: "Side-by-side multi-column layout", Group: SlashGroupStructure, Kind: protocol.BlockKindTypeColumns, Keywords: []string{"columns", "layout", "fenlan", "分栏"}},
-		{ID: "table", Label: locales.NotesTable(), Subtitle: "Sortable data table", Group: SlashGroupStructure, Kind: protocol.BlockKindTypeTable, Keywords: []string{"table", "grid", "biaoge", "表格"}},
-		{ID: "divider", Label: "---", Subtitle: "Horizontal rule divider", Group: SlashGroupStructure, Kind: protocol.BlockKindTypeDivider, Keywords: []string{"divider", "hr", "fengexian", "分割线"}},
-		{ID: "toc", Label: "Table of Contents", Subtitle: "Live heading outline", Group: SlashGroupStructure, Kind: protocol.BlockKindTypeToc, Keywords: []string{"toc", "outline", "mulu", "目录"}},
-		{ID: "pageBreak", Label: "Page / Slide Break", Subtitle: "Presentation slide divider", Group: SlashGroupStructure, Kind: protocol.BlockKindTypePageBreak, Keywords: []string{"slide", "break", "fenye", "分页", "幻灯片"}},
-		{ID: "bookmark", Label: locales.NotesLink(), Subtitle: "Rich URL bookmark card", Group: SlashGroupStructure, Kind: protocol.BlockKindTypeBookmark, Keywords: []string{"bookmark", "link", "shuqian", "链接", "书签"}},
+		{ID: "columns", Label: locales.NotesSlashColumns(), Subtitle: locales.NotesSlashHintColumns(), Group: SlashGroupStructure, Kind: protocol.BlockKindTypeColumns, Keywords: []string{"columns", "layout", "fenlan", "分栏"}},
+		{ID: "table", Label: locales.NotesTable(), Subtitle: locales.NotesSlashHintTable(), Group: SlashGroupStructure, Kind: protocol.BlockKindTypeTable, Keywords: []string{"table", "grid", "biaoge", "表格"}},
+		{ID: "divider", Label: locales.NotesSlashDivider(), Subtitle: locales.NotesSlashHintDivider(), Group: SlashGroupStructure, Kind: protocol.BlockKindTypeDivider, Keywords: []string{"divider", "hr", "fengexian", "分割线"}},
+		{ID: "toc", Label: locales.NotesTableOfContents(), Subtitle: locales.NotesSlashHintToc(), Group: SlashGroupStructure, Kind: protocol.BlockKindTypeToc, Keywords: []string{"toc", "outline", "mulu", "目录"}},
+		{ID: "pageBreak", Label: locales.NotesSlashBreak(), Subtitle: locales.NotesSlashHintPageBreak(), Group: SlashGroupStructure, Kind: protocol.BlockKindTypePageBreak, Keywords: []string{"slide", "break", "fenye", "分页", "幻灯片"}},
+		{ID: "bookmark", Label: locales.NotesLink(), Subtitle: locales.NotesSlashHintBookmark(), Group: SlashGroupStructure, Kind: protocol.BlockKindTypeBookmark, Keywords: []string{"bookmark", "link", "shuqian", "链接", "书签"}},
 
 		// Visual (7)
-		{ID: "chart", Label: locales.NotesChart(), Subtitle: "Bar, line, or area chart", Group: SlashGroupVisual, Kind: protocol.BlockKindTypeChart, Keywords: []string{"chart", "graph", "tubiao", "图表"}},
-		{ID: "diagram", Label: "Diagram", Subtitle: "Mermaid / Pele diagram", Group: SlashGroupVisual, Kind: protocol.BlockKindTypeDiagram, Keywords: []string{"diagram", "mermaid", "liuchengtu", "流程图"}},
-		{ID: "math", Label: "Math (LaTeX)", Subtitle: "Display or inline math formula", Group: SlashGroupVisual, Kind: protocol.BlockKindTypeMath, Keywords: []string{"math", "latex", "gongshi", "公式"}},
-		{ID: "kpi", Label: "KPI Metrics", Subtitle: "Key metric cards with trend", Group: SlashGroupVisual, Kind: protocol.BlockKindTypeKpi, Keywords: []string{"kpi", "metric", "zhibiao", "指标"}},
-		{ID: "compare", Label: "Before / After", Subtitle: "Side-by-side visual compare", Group: SlashGroupVisual, Kind: protocol.BlockKindTypeCompare, Keywords: []string{"compare", "diff", "duibi", "对比"}},
-		{ID: "svg", Label: "SVG Artifact", Subtitle: "Interactive vector graphic", Group: SlashGroupVisual, Kind: protocol.BlockKindTypeSvgArtifact, Keywords: []string{"svg", "vector", "shiliangtu", "矢量图"}},
-		{ID: "motion", Label: locales.NotesMotionEmbed(), Subtitle: "2D scripted motion scene", Group: SlashGroupVisual, Kind: protocol.BlockKindTypeMotionScene, Keywords: []string{"motion", "motion", "animation", "donghua", "动画"}},
+		{ID: "chart", Label: locales.NotesChart(), Subtitle: locales.NotesSlashHintChart(), Group: SlashGroupVisual, Kind: protocol.BlockKindTypeChart, Keywords: []string{"chart", "graph", "tubiao", "图表"}},
+		{ID: "diagram", Label: locales.NotesSlashDiagram(), Subtitle: locales.NotesSlashHintDiagram(), Group: SlashGroupVisual, Kind: protocol.BlockKindTypeDiagram, Keywords: []string{"diagram", "mermaid", "liuchengtu", "流程图"}},
+		{ID: "math", Label: locales.NotesSlashMath(), Subtitle: locales.NotesSlashHintMath(), Group: SlashGroupVisual, Kind: protocol.BlockKindTypeMath, Keywords: []string{"math", "latex", "gongshi", "公式"}},
+		{ID: "kpi", Label: locales.NotesSlashKpi(), Subtitle: locales.NotesSlashHintKpi(), Group: SlashGroupVisual, Kind: protocol.BlockKindTypeKpi, Keywords: []string{"kpi", "metric", "zhibiao", "指标"}},
+		{ID: "compare", Label: locales.NotesSlashCompare(), Subtitle: locales.NotesSlashHintCompare(), Group: SlashGroupVisual, Kind: protocol.BlockKindTypeCompare, Keywords: []string{"compare", "diff", "duibi", "对比"}},
+		{ID: "svg", Label: locales.NotesSlashVector(), Subtitle: locales.NotesSlashHintSvg(), Group: SlashGroupVisual, Kind: protocol.BlockKindTypeSvgArtifact, Keywords: []string{"svg", "vector", "shiliangtu", "矢量图"}},
+		{ID: "motion", Label: locales.NotesMotionEmbed(), Subtitle: locales.NotesSlashHintMotion(), Group: SlashGroupVisual, Kind: protocol.BlockKindTypeMotionScene, Keywords: []string{"motion", "motion", "animation", "donghua", "动画"}},
 
 		// Embeds (7)
-		{ID: "image", Label: "Image", Subtitle: "Image with visual review pins", Group: SlashGroupEmbeds, Kind: protocol.BlockKindTypeMedia, Keywords: []string{"image", "photo", "media", "tupian", "图片"}},
-		{ID: "video", Label: "Video", Subtitle: "Video media block", Group: SlashGroupEmbeds, Kind: protocol.BlockKindTypeMedia, Keywords: []string{"video", "shipin", "视频"}},
-		{ID: "audio", Label: "Audio", Subtitle: "Audio media block", Group: SlashGroupEmbeds, Kind: protocol.BlockKindTypeMedia, Keywords: []string{"audio", "yinpin", "音频"}},
-		{ID: "embed", Label: "Web Embed", Subtitle: "YouTube, Bilibili, GitHub, Figma", Group: SlashGroupEmbeds, Kind: protocol.BlockKindTypeEmbed, Keywords: []string{"embed", "url", "qianru", "嵌入"}},
-		{ID: "preview", Label: "Live Preview", Subtitle: "Embedded HTML/app preview", Group: SlashGroupEmbeds, Kind: protocol.BlockKindTypePreview, Keywords: []string{"preview", "yulan", "预览"}},
-		{ID: "widget", Label: "Interactive Widget", Subtitle: "Sandboxed JS widget", Group: SlashGroupEmbeds, Kind: protocol.BlockKindTypeWidget, Keywords: []string{"widget", "zujian", "组件"}},
-		{ID: "base", Label: locales.NotesBaseembed(), Subtitle: "Embedded Base database view", Group: SlashGroupEmbeds, Kind: protocol.BlockKindTypeBaseEmbed, Keywords: []string{"base", "database", "shujuku", "数据库"}},
-		{ID: "issueCard", Label: "Issue Card", Subtitle: "Live linked issue card", Group: SlashGroupEmbeds, Kind: protocol.BlockKindTypeIssueCard, Keywords: []string{"issue", "card", "wenti", "任务卡片"}},
-		{ID: "issueList", Label: "Issue List", Subtitle: "Filtered live issue list", Group: SlashGroupEmbeds, Kind: protocol.BlockKindTypeIssueList, Keywords: []string{"issues", "list", "renwuliebiao", "任务列表"}},
+		{ID: "image", Label: locales.NotesSlashImage(), Subtitle: locales.NotesSlashHintImage(), Group: SlashGroupEmbeds, Kind: protocol.BlockKindTypeMedia, Keywords: []string{"image", "photo", "media", "tupian", "图片"}},
+		{ID: "video", Label: locales.NotesSlashVideo(), Subtitle: locales.NotesSlashHintVideo(), Group: SlashGroupEmbeds, Kind: protocol.BlockKindTypeMedia, Keywords: []string{"video", "shipin", "视频"}},
+		{ID: "audio", Label: locales.NotesSlashAudio(), Subtitle: locales.NotesSlashHintAudio(), Group: SlashGroupEmbeds, Kind: protocol.BlockKindTypeMedia, Keywords: []string{"audio", "yinpin", "音频"}},
+		{ID: "embed", Label: locales.NotesSlashWeb(), Subtitle: locales.NotesSlashHintEmbed(), Group: SlashGroupEmbeds, Kind: protocol.BlockKindTypeEmbed, Keywords: []string{"embed", "url", "qianru", "嵌入"}},
+		{ID: "preview", Label: locales.NotesSlashPreview(), Subtitle: locales.NotesSlashHintPreview(), Group: SlashGroupEmbeds, Kind: protocol.BlockKindTypePreview, Keywords: []string{"preview", "yulan", "预览"}},
+		{ID: "widget", Label: locales.NotesSlashWidget(), Subtitle: locales.NotesSlashHintWidget(), Group: SlashGroupEmbeds, Kind: protocol.BlockKindTypeWidget, Keywords: []string{"widget", "zujian", "组件"}},
+		{ID: "base", Label: locales.NotesSlashBase(), Subtitle: locales.NotesSlashHintBase(), Group: SlashGroupEmbeds, Kind: protocol.BlockKindTypeBaseEmbed, Keywords: []string{"base", "database", "shujuku", "数据库"}},
+		{ID: "issueCard", Label: locales.NotesSlashIssue(), Subtitle: locales.NotesSlashHintIssueCard(), Group: SlashGroupEmbeds, Kind: protocol.BlockKindTypeIssueCard, Keywords: []string{"issue", "card", "wenti", "任务卡片"}},
+		{ID: "issueList", Label: locales.NotesSlashIssues(), Subtitle: locales.NotesSlashHintIssueList(), Group: SlashGroupEmbeds, Kind: protocol.BlockKindTypeIssueList, Keywords: []string{"issues", "list", "renwuliebiao", "任务列表"}},
 
 		// AI (1)
-		{ID: "ai-image", Label: "AI Image (/image)", Subtitle: "Generate image from prompt", Group: SlashGroupAI, Kind: protocol.BlockKindTypeMedia, Keywords: []string{"ai", "image", "generate", "shengtu", "生图"}, IsAI: true},
+		{ID: "ai-image", Label: locales.NotesSlashGenerate(), Subtitle: locales.NotesSlashHintAiImage(), Group: SlashGroupAI, Kind: protocol.BlockKindTypeMedia, Keywords: []string{"ai", "image", "generate", "shengtu", "生图"}, IsAI: true},
 	}
 }
 
@@ -76,19 +76,19 @@ type SlashMenuProps struct {
 func slashGroupLabel(g SlashCommandGroup) string {
 	switch g {
 	case SlashGroupBasic:
-		return "Basic"
+		return locales.NotesSlashGroupBasic()
 	case SlashGroupLists:
-		return "Lists"
+		return locales.NotesSlashGroupLists()
 	case SlashGroupStructure:
-		return "Structure"
+		return locales.NotesSlashGroupStructure()
 	case SlashGroupVisual:
-		return "Visual"
+		return locales.NotesSlashGroupVisual()
 	case SlashGroupEmbeds:
-		return "Embeds"
+		return locales.NotesSlashGroupEmbeds()
 	case SlashGroupAI:
-		return "AI"
+		return locales.NotesSlashGroupAI()
 	default:
-		return "Blocks"
+		return locales.NotesSlashGroupBlocks()
 	}
 }
 
@@ -158,9 +158,9 @@ func SlashMenu(p design.Palette, props SlashMenuProps) {
 			myui.Row().
 				Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).
 				Children(func() {
-					title := locales.NotesInsertBlock()
+					title := locales.NotesSlashInsert()
 					if props.TurnIntoMode {
-						title = "Turn into"
+						title = locales.NotesSlashConvert()
 					}
 					myui.Text(title).Style(
 						design.FontSans(),
@@ -169,7 +169,7 @@ func SlashMenu(p design.Palette, props SlashMenuProps) {
 						style.TextColor(p.Ink),
 					)
 					inp := myui.TextInput(querySig)
-					inp.Placeholder("Filter blocks (English / Pinyin)...")
+					inp.Placeholder(locales.NotesSlashFilter())
 					inp.OnChange(func() { activeIdx.Set(0) })
 					inp.Label("notes-slash-search").
 						Style(
@@ -200,7 +200,7 @@ func SlashMenu(p design.Palette, props SlashMenuProps) {
 				filtered := FilterSlashCommands(baseItems, q)
 				sel := activeIdx.Get()
 				if len(filtered) == 0 {
-					myui.Text("No matching blocks").Style(
+					myui.Text(locales.NotesSlashEmpty()).Style(
 						design.FontSans(),
 						style.FontSize(12),
 						style.TextColor(p.Faint),

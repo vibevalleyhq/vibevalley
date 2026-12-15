@@ -167,10 +167,9 @@ func (s OptionSet) Pick(decision core.PermissionDecision) (*string, error) {
 		if id, ok := s.ofKind("allow_once"); ok {
 			return &id, nil
 		}
-		if id, ok := s.ofKind("allow_always"); ok {
-			return &id, nil
-		}
-		return nil, core.UnsupportedError("AllowOnce", "the agent offered no allow option for this request")
+		// The same path handles automatic approvals. Never widen a single
+		// request to a persistent grant, even if that is the only option.
+		return nil, core.UnsupportedError("AllowOnce", "the agent did not offer single-use approval for this request; deny it or review the scope of Always allow")
 	case core.DecisionAllowAlways:
 		if id, ok := s.ofKind("allow_always"); ok {
 			return &id, nil

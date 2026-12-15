@@ -334,23 +334,8 @@ func dispatchCollabCommand(ctx context.Context, client *Client, cmdPath string, 
 		}{ID: root.Media.Input.Delete.ID}), true
 
 	case "attachment upload":
-		if client.DryRun {
-			return NoDryRun("attachment upload"), true
-		}
-		data, err := os.ReadFile(root.Attachment.Upload.Path)
-		if err != nil {
-			return NewFailure(ExitOther, "File", fmt.Sprintf("failed to read %s: %v", root.Attachment.Upload.Path, err)), true
-		}
-		ct := root.Attachment.Upload.ContentType
-		if ct == "" {
-			ct = "application/octet-stream"
-		}
-		var resp json.RawMessage
-		if fail := client.PutBytes(ctx, "/api/v1/attachment/"+URLSegment(filepath.Base(root.Attachment.Upload.Path)), ct, data, &resp); fail != nil {
-			return fail, true
-		}
-		client.Output.Show(resp, nil)
-		return nil, true
+		upload := root.Attachment.Upload
+		return uploadAttachment(ctx, client, upload.Path, upload.ContentType), true
 	case "attachment get":
 		if client.Output.JSON && root.Attachment.Get.Output == "" {
 			return UsageFailure("BinaryOutputRequiresFile", "attachment get with --json requires -o <path>"), true

@@ -47,7 +47,8 @@ func pmConnections() []protocol.ProviderConnection {
 		},
 		{
 			Id: "openai-2", Name: "OpenAI #2", Adapter: protocol.ProviderConnectionAdapterOpenAi, Enabled: true,
-			Key: pmKey(protocol.KeySourceSettings, "…q7q7"), BaseUrl: pmStr("https://proxy.example/v1"),
+			Verification: &protocol.ProviderVerification{Status: protocol.ProviderVerificationStatusVerified},
+			Key:          pmKey(protocol.KeySourceSettings, "…q7q7"), BaseUrl: pmStr("https://proxy.example/v1"),
 			Models: []protocol.ProviderModel{
 				pmModel("gpt-5", 400_000, protocol.ModelCapabilityChat, protocol.ModelCapabilityVision),
 				pmModel("gpt-image-1", 0, protocol.ModelCapabilityImage),

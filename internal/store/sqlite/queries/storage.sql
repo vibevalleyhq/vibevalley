@@ -134,6 +134,11 @@ SELECT meta, body
 FROM channel_message
 WHERE deleted_at IS NULL;
 
+-- name: StorageDeleteRemovedLibraryImports :exec
+DELETE FROM media_library_item
+WHERE removed_at IS NOT NULL AND source_job_id IS NULL
+  AND attachment_id IN (sqlc.slice('ids'));
+
 -- name: StorageDeleteAttachmentsByIDs :execrows
 DELETE FROM attachment
 WHERE id IN (sqlc.slice('ids'));

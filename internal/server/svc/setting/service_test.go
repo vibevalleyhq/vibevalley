@@ -150,3 +150,43 @@ func TestDeepSeekKeyResolvedFromProviderConnectionsAndExcludesMoss(t *testing.T)
 		t.Fatalf("expected chat unready and empty key after clear, got ready=%v key=%q", ps.Chat.Ready, svc.EffectiveDeepSeekKey())
 	}
 }
+
+func TestProviderVerificationFollowsCredentials(t *testing.T) {
+	home := t.TempDir()
+	svc := Open(context.Background(), Deps{Home: home, WorkRoot: filepath.Join(home, "work"), Version: "test"})
+	p := NewProvider(svc)
+	conn := protocol.ProviderConnectionUpdate{Id: "deepseek", Name: "DeepSeek", Adapter: protocol.ProviderConnectionAdapterDeepSeek, Enabled: true, Key: protocol.SetString("fixture-value")}
+	update := func(verified bool) {
+		t.Helper()
+		result, err := p.Update(protocol.ProviderUpdate{Connections: []protocol.ProviderConnectionUpdate{conn}})
+		if err != nil || len(result.Connections) != 1 {
+			t.Fatal("provider update did not return one connection")
+		}
+		if (result.Connections[0].Verification != nil) != verified {
+			t.Fatalf("verification retained, want %t", verified)
+		}
+	}
+	verify := func() {
+		t.Helper()
+		if _, err := p.Verify(context.Background(), protocol.ProviderVerifyRequest{Connection: conn.Id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	update(false)
+	verify()
+	conn.Name = "Display name"
+	update(true)
+	conn.Key = protocol.SetString("replacement")
+	update(false)
+	verify()
+	conn.Key = protocol.KeepString()
+	conn.BaseUrl = protocol.SetString("https://example.invalid")
+	update(false)
+	verify()
+	conn.BaseUrl = protocol.KeepString()
+	conn.Adapter = protocol.ProviderConnectionAdapterOpenAi
+	update(false)
+	verify()
+	conn.Key = protocol.ClearString()
+	update(false)
+}

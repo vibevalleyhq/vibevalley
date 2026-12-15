@@ -19,6 +19,7 @@ func renderRightHubPane(
 	p design.Palette,
 	s *shell.Shell,
 	pg *Page,
+	drawer bool,
 ) {
 	myui.Column().
 		Label("projects-companion-pane").
@@ -58,7 +59,7 @@ func renderRightHubPane(
 				if repo == nil {
 					return
 				}
-				renderRightHubTabBar(p, s, pg, repo, activeTab, changedCount)
+				renderRightHubTabBar(p, s, pg, repo, activeTab, changedCount, drawer)
 			})
 
 			myui.DynamicOn(func() RightHubTab {
@@ -172,6 +173,7 @@ func renderRightHubTabBar(
 	repo *RepoEntry,
 	activeTab RightHubTab,
 	changedCount int,
+	drawer bool,
 ) {
 	tabIDs := []RightHubTab{
 		RightTabFiles, RightTabChanges, RightTabTerminal,
@@ -228,6 +230,9 @@ func renderRightHubTabBar(
 		).
 		Children(func() {
 			design.Tabs(tabSig, items, design.TabVariantPill, p)
+			if drawer {
+				return // The drawer title bar owns dismissal at compact widths.
+			}
 
 			myui.Box().Style(style.Grow(1))
 

@@ -135,25 +135,36 @@ func (pg *Page) wallet(s *shell.Shell, p design.Palette, coins, daily string, op
 	})
 }
 
-func (pg *Page) cameraControls(s *shell.Shell, p design.Palette, preset engine.CameraPreset, layout hudLayout) {
-	tea, workshop, harbor := "茶山", "工坊", "河埠"
-	if s.LocaleCode() == "en" {
-		tea, workshop, harbor = "Tea hills", "Workshop", "Harbor"
+func cameraTitle(preset engine.CameraPreset) string {
+	switch preset {
+	case engine.CameraTea:
+		return locales.FarmTeaHills()
+	case engine.CameraVillage:
+		return locales.FarmVillage()
+	case engine.CameraTown:
+		return locales.FarmWorkshop()
+	case engine.CameraHarbor:
+		return locales.FarmHarbor()
+	default:
+		return locales.FarmOverview()
 	}
+}
+
+func (pg *Page) cameraControls(s *shell.Shell, p design.Palette, preset engine.CameraPreset, layout hudLayout) {
 	hudBar(p, func() {
 		// After the overview, list districts in their left-to-right map order.
 		for _, opt := range []struct {
-			preset             engine.CameraPreset
-			label, title, icon string
+			preset      engine.CameraPreset
+			label, icon string
 		}{
-			{engine.CameraOverview, "farm-view-full", locales.FarmOverview(), "map"},
-			{engine.CameraTea, "farm-view-tea", tea, "tea"},
-			{engine.CameraVillage, "farm-view-village", locales.FarmVillage(), "village"},
-			{engine.CameraTown, "farm-view-town", workshop, "workshop"},
-			{engine.CameraHarbor, "farm-view-harbor", harbor, "harbor"},
+			{engine.CameraOverview, "farm-view-full", "map"},
+			{engine.CameraTea, "farm-view-tea", "tea"},
+			{engine.CameraVillage, "farm-view-village", "village"},
+			{engine.CameraTown, "farm-view-town", "workshop"},
+			{engine.CameraHarbor, "farm-view-harbor", "harbor"},
 		} {
 			active := preset == opt.preset
-			title, icon := opt.title, opt.icon
+			title, icon := cameraTitle(opt.preset), opt.icon
 			if layout == hudCompact && !active {
 				title = ""
 			} else if layout == hudTwoRows {
@@ -164,7 +175,7 @@ func (pg *Page) cameraControls(s *shell.Shell, p design.Palette, preset engine.C
 				pg.world.SetCameraPreset(opt.preset)
 				pg.mu.Unlock()
 				pg.bumpHUD(s)
-			}).Tooltip(opt.title)
+			}).Tooltip(locales.FarmScenicView(cameraTitle(opt.preset)))
 		}
 		hudDivider(p)
 		hudButton(p, "farm-reset-camera", "", "wbFit", false, func() {

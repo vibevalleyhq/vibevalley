@@ -370,9 +370,7 @@ func (r *Router) registerEndpoints() {
 		return r.d.media.JobDownload(ctx, req.Id)
 	})
 	bindOut(r, protocol.EndpointMediaJobList, r.d.media.JobList)
-	bindInOut(r, protocol.EndpointLibraryItemList, func(ctx context.Context, req protocol.LibraryListRequest) protocol.LibraryItems {
-		return protocol.LibraryItems(r.d.media.LibraryList(ctx, req))
-	})
+	bindInOutErr(r, protocol.EndpointLibraryItemList, r.d.media.LibraryList)
 	bindInOutErr(r, protocol.EndpointLibraryItemAdd, r.d.media.LibraryAdd)
 	bindInVoidErr(r, protocol.EndpointLibraryItemDelete, func(ctx context.Context, req protocol.LibraryItemDeleteInput) *protocol.ApiError {
 		return r.d.media.LibraryDelete(ctx, req.Id)

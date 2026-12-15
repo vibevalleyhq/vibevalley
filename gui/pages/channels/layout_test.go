@@ -103,3 +103,48 @@ func TestChannelContextUsesLocalCalendarAndAvailableMessages(t *testing.T) {
 		t.Fatalf("quote %q", got)
 	}
 }
+
+func TestChannelFirstMessageToolbarFitsViewport(t *testing.T) {
+	_, sh, stub := newSeededChannelsHarness(t)
+	// With no day heading the first row has no space above it for a floating toolbar.
+	stub.bundle.Collab.Chat.UserMentions[0].Message.At = 0
+	if err := sh.Bridge.AttachEmbedded(stub); err != nil {
+		t.Fatal(err)
+	}
+	sh.Navigate(string(shell.RouteChannels))
+	tt := myui.NewTester(sh.View, 1440, 900)
+	defer tt.Close()
+	tt.Frame()
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	check := func() {
+		t.Helper()
+		if err := tt.Hover("channel-msg-row-msg-1"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		list, ok := tt.Find("channel-messages")
+		tools, shown := tt.Find("message-tools-msg-1")
+		if !ok || !shown || tools.Empty() || list.Intersect(tools) != tools {
+			t.Errorf("first message toolbar %+v clipped by viewport %+v", tools, list)
+		}
+	}
+	check()
+	click("channel-search-toggle")
+	check()
+	tt.Resize(920, 645)
+	tt.Frame()
+	check()
+	click("msg-more-msg-1")
+	if _, ok := tt.Find("msg-reply-msg-1"); !ok {
+		t.Error("message menu did not open")
+	}
+	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
+		t.Errorf("untracked %v, static effects %v", tt.Untracked(), tt.StaticEffects())
+	}
+}

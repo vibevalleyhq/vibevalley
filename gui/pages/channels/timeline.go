@@ -235,7 +235,7 @@ func (pg *Page) renderChannelTimelinePane(s *shell.Shell, p design.Palette) {
 						if chTab == "issues" {
 							pg.renderChannelIssuesTab(s, p, tl.RepoName)
 						} else {
-							pg.renderChannelCronsTab(s, p, tl.DisplayName)
+							pg.renderChannelCronsTab(s, p, tl.ActiveID)
 						}
 					})
 					return
@@ -373,12 +373,19 @@ func (pg *Page) renderChannelTimelinePane(s *shell.Shell, p design.Palette) {
 							var list *myui.ListElement[chanTimelineRow, string]
 							list = myui.List(rowsMemo, func(r chanTimelineRow) string {
 								return r.key
-							}, func(r chanTimelineRow, _ myui.ListRow) {
+							}, func(r chanTimelineRow, row myui.ListRow) {
 								myui.Column().
 									Style(
 										style.Width(style.Percent(100)),
 										style.MinWidth(0),
-										style.PaddingY(3),
+										style.PaddingBottom(3),
+										style.PaddingTop(func() float32 {
+											// The list clips its first toolbar unless a divider already leaves room.
+											if r.msg != nil && r.msg.ID != "" && !r.firstUnread && r.day == "" && row.Index() == 0 {
+												return 3 + messageToolbarOverhang
+											}
+											return 3
+										}),
 										style.PaddingX(func() float32 {
 											if panelOpenSig != nil && panelOpenSig.Get() {
 												return 12

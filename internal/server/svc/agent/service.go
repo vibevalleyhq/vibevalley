@@ -269,11 +269,11 @@ func (a *Service) loadRuntimeSettings() {
 	}
 }
 
-func (a *Service) saveRuntimeSettingsLocked() error {
+func (a *Service) saveRuntimeSettingsLocked(snapshot map[string]protocol.RuntimeSettings) error {
 	if a.kvRepo == nil {
 		return nil
 	}
-	b, err := json.Marshal(a.runtimeSettings)
+	b, err := json.Marshal(snapshot)
 	if err != nil {
 		return err
 	}

@@ -3,7 +3,6 @@
 package media
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"sync"
@@ -38,24 +37,35 @@ const (
 
 // Page owns UI state for the Media Library route.
 type Page struct {
-	mu            sync.Mutex
-	rev           *myui.Signal[uint64]
-	Mode          ViewMode
-	Filter        FilterKind
-	Search        *myui.Signal[string]
-	SelectedJobID string
-	StudioOpen    bool
-	PromptInput   *myui.Signal[string]
-	VoiceInput    *myui.Signal[string]
-	PathInput     *myui.Signal[string]
-	LastStatus    string
-	LastJobSeq    int64
+	mu             sync.Mutex
+	rev            *myui.Signal[uint64]
+	Mode           ViewMode
+	Filter         FilterKind
+	Search         *myui.Signal[string]
+	SelectedJobID  string
+	StudioOpen     bool
+	studioKind     *myui.Signal[string]
+	instruction    *myui.Signal[string]
+	busy           *myui.Signal[bool]
+	library        []protocol.LibraryItem
+	libraryRequest int
+	libraryFailed  bool
+	removed        *protocol.Attachment
+	failed         bool
+	PromptInput    *myui.Signal[string]
+	VoiceInput     *myui.Signal[string]
+	PathInput      *myui.Signal[string]
+	LastStatus     string
+	LastJobSeq     int64
 }
 
 // New constructs a Media Library page with default grid view and empty filters.
 func New() *Page {
 	return &Page{
 		rev:         myui.NewSignal(uint64(0)),
+		studioKind:  myui.NewSignal("image"),
+		instruction: myui.NewSignal(""),
+		busy:        myui.NewSignal(false),
 		Mode:        ViewGrid,
 		Filter:      FilterAll,
 		Search:      myui.NewSignal(""),
@@ -67,7 +77,7 @@ func New() *Page {
 
 func (pg *Page) bump(s *shell.Shell) {
 	if pg.rev != nil {
-		pg.rev.Set(pg.rev.Get() + 1)
+		pg.rev.Set(pg.rev.Peek() + 1)
 	}
 	if s != nil {
 		s.Bump()
@@ -82,51 +92,41 @@ func (pg *Page) nextID(prefix string) string {
 	return fmt.Sprintf("%s-%d-%d", prefix, time.Now().UnixMilli(), seq)
 }
 
-func (pg *Page) callOp(s *shell.Shell, op string, payload any, okMsg string) {
-	status := okMsg
-	if s != nil && s.Bridge != nil {
-		if _, err := s.Bridge.Call(context.Background(), op, payload); err != nil {
-			status = op + ": " + err.Error()
-		}
-	}
-	pg.mu.Lock()
-	pg.LastStatus = status
-	pg.mu.Unlock()
-	pg.bump(s)
-}
-
 // jobViewRow normalizes all 4 MediaJob union variants into a flat UI view model.
 type jobViewRow struct {
-	ID               string
-	Category         FilterKind
-	KindLabel        string
-	KindIcon         string
-	Prompt           string
-	Model            string
-	Connection       string
-	Phase            string
-	PhaseText        string
-	Problem          string
-	Source           string
-	DetailSummary    string
-	CanCancel        bool
-	CanRetryDownload bool
-	CreatedAt        int64
-	UpdatedAt        int64
+	ID                                string
+	Category                          FilterKind
+	KindLabel                         string
+	KindIcon                          string
+	Prompt                            string
+	Model                             string
+	Connection                        string
+	Phase                             string
+	PhaseText                         string
+	Problem                           string
+	Source                            string
+	DetailSummary                     string
+	Attachment                        *protocol.Attachment
+	InLibrary                         bool
+	CanRelease, CanResume, CanCleanup bool
+	CanCancel                         bool
+	CanRetryDownload                  bool
+	CreatedAt                         int64
+	UpdatedAt                         int64
 }
 
 func flattenJob(job protocol.MediaJob) (jobViewRow, bool) {
 	switch {
 	case job.Image != nil:
 		j := job.Image
-		detail := "图像素材"
+		detail := locales.MediaImage()
 		if j.Attachment != nil && j.Attachment.Name != "" {
 			detail = j.Attachment.Name
 		}
 		return jobViewRow{
 			ID:               j.Id,
 			Category:         FilterImage,
-			KindLabel:        "图像",
+			KindLabel:        locales.MediaImage(),
 			KindIcon:         "image",
 			Prompt:           j.Prompt,
 			Model:            j.Model,
@@ -136,6 +136,7 @@ func flattenJob(job protocol.MediaJob) (jobViewRow, bool) {
 			Problem:          j.Problem,
 			Source:           string(j.Source.Kind),
 			DetailSummary:    detail,
+			Attachment:       j.Attachment,
 			CanCancel:        j.CanCancel,
 			CanRetryDownload: j.CanRetryDownload,
 			CreatedAt:        j.CreatedAt,
@@ -143,7 +144,7 @@ func flattenJob(job protocol.MediaJob) (jobViewRow, bool) {
 		}, true
 	case job.Audio != nil:
 		j := job.Audio
-		detail := "音频 (" + string(j.Kind) + ")"
+		detail := locales.MediaAudio() + " (" + string(j.Kind) + ")"
 		if j.Format != nil {
 			detail += " · " + string(*j.Format)
 		}
@@ -153,7 +154,7 @@ func flattenJob(job protocol.MediaJob) (jobViewRow, bool) {
 		return jobViewRow{
 			ID:               j.Id,
 			Category:         FilterAudio,
-			KindLabel:        "音频",
+			KindLabel:        locales.MediaAudio(),
 			KindIcon:         "audio",
 			Prompt:           j.Prompt,
 			Model:            j.Model,
@@ -163,6 +164,10 @@ func flattenJob(job protocol.MediaJob) (jobViewRow, bool) {
 			Problem:          j.Problem,
 			Source:           string(j.Source.Kind),
 			DetailSummary:    detail,
+			Attachment:       j.Attachment,
+			CanRelease:       j.CanRelease,
+			CanResume:        j.CanResume,
+			CanCleanup:       j.CanCleanup,
 			CanCancel:        j.CanCancel,
 			CanRetryDownload: j.CanRetryDownload,
 			CreatedAt:        j.CreatedAt,
@@ -170,11 +175,11 @@ func flattenJob(job protocol.MediaJob) (jobViewRow, bool) {
 		}, true
 	case job.Speech != nil:
 		j := job.Speech
-		detail := fmt.Sprintf("音色 %s · %s", j.Voice, j.Format)
+		detail := locales.MediaVoiceFormat(j.Voice, string(j.Format))
 		return jobViewRow{
 			ID:               j.Id,
 			Category:         FilterSpeech,
-			KindLabel:        "语音",
+			KindLabel:        locales.MediaSpeech(),
 			KindIcon:         "call",
 			Prompt:           j.Prompt,
 			Model:            j.Model,
@@ -184,6 +189,9 @@ func flattenJob(job protocol.MediaJob) (jobViewRow, bool) {
 			Problem:          j.Problem,
 			Source:           string(j.Source.Kind),
 			DetailSummary:    detail,
+			Attachment:       j.Attachment,
+			CanRelease:       j.CanRelease,
+			CanResume:        j.CanResume != nil && *j.CanResume,
 			CanCancel:        j.CanCancel,
 			CanRetryDownload: j.CanRetryDownload,
 			CreatedAt:        j.CreatedAt,
@@ -191,14 +199,14 @@ func flattenJob(job protocol.MediaJob) (jobViewRow, bool) {
 		}, true
 	case job.Understanding != nil:
 		j := job.Understanding
-		detail := fmt.Sprintf("%d 项输入 · 清理 %s", len(j.Inputs), j.Cleanup)
+		detail := locales.MediaInputCleanup(fmt.Sprint(len(j.Inputs)), string(j.Cleanup))
 		if j.Result != nil && j.Result.Text != "" {
 			detail = j.Result.Text
 		}
 		return jobViewRow{
 			ID:               j.Id,
 			Category:         FilterUnderstanding,
-			KindLabel:        "多模态理解",
+			KindLabel:        locales.MediaUnderstand(),
 			KindIcon:         "understand",
 			Prompt:           j.Prompt,
 			Model:            j.Model,
@@ -208,6 +216,7 @@ func flattenJob(job protocol.MediaJob) (jobViewRow, bool) {
 			Problem:          j.Problem,
 			Source:           string(j.Source.Kind),
 			DetailSummary:    detail,
+			CanCleanup:       j.CanCleanup,
 			CanCancel:        j.CanCancel,
 			CanRetryDownload: false,
 			CreatedAt:        j.CreatedAt,
@@ -231,6 +240,7 @@ func (pg *Page) snapshotRows(s *shell.Shell) (ViewMode, []jobViewRow, *jobViewRo
 		}
 	}
 	pg.mu.Lock()
+	allRows = includeLibrary(allRows, pg.library)
 	mode := pg.Mode
 	filter := pg.Filter
 	query := strings.ToLower(strings.TrimSpace(pg.Search.Get()))

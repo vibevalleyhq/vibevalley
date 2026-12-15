@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -12,8 +13,8 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/locales"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 const shareCardModalLayerID = "global-share-card-studio-modal"
@@ -364,9 +365,9 @@ func (st *Studio) RenderModal(p design.Palette) {
 					}).
 					Style(
 						style.Width(960),
-						style.MaxWidth(960),
+						style.MaxWidth(style.Percent(100)),
 						style.Height(660),
-						style.MaxHeight(680),
+						style.MaxHeight(style.Percent(100)),
 						style.Radius(14),
 						style.Background(p.Elevated),
 						style.BorderWidth(1),
@@ -408,35 +409,33 @@ func (st *Studio) RenderModal(p design.Palette) {
 
 						// Body: Left preview stage + Right control panel
 						myui.Row().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100))).Children(func() {
-							// Left live preview stage
-							myui.Box().
-								Label("share-card-preview-stage").
-								Style(
-									style.Grow(1),
-									style.MinWidth(0),
-									style.Height(style.Percent(100)),
-									style.Background(p.Side),
-								).
-								Children(func() {
-									design.ScrollContainer(p, func() {
-										myui.Column().
-											Style(
-												style.Width(style.Percent(100)),
-												style.Padding(24),
-												style.Align(style.Center),
-												style.Justify(style.Center),
-											).
-											Children(func() {
-												myui.Dynamic(func() {
-													_ = st.rev.Get()
-													curText := st.textSig.Get()
-													curCaption := st.captionSig.Get()
-													cfg, imgBmp, imgW, imgH := st.previewSnapshot(curText, curCaption)
-													RenderShareCardView(cfg, imgBmp, imgW, imgH)
-												})
-											})
+							// Scale only the painted preview. Keep line breaks and the export canvas identical.
+							stage := myui.Box().Label("share-card-preview-stage").Style(
+								style.Grow(1), style.MinWidth(0), style.Height(style.Percent(100)),
+								style.Position(style.Relative), style.Overflow(style.Clip), style.Background(p.Side),
+							)
+							size := stage.Size()
+							stage.Children(func() {
+								myui.Dynamic(func() {
+									_ = st.rev.Get()
+									cfg, bmp, iw, ih := st.previewSnapshot(st.textSig.Get(), st.captionSig.Get())
+									w, h := shareCardCanvasSize(cfg, iw, ih)
+									var body cardBodyMetrics
+									myui.Box().Label("share-card-preview-canvas").Style(
+										style.Position(style.Absolute), style.Width(w), style.Height(h),
+										style.Top(style.Percent(50)), style.Left(style.Percent(50)), style.TranslatePercent(-50, -50), style.MarginTop(-16),
+										style.Scale(func() float32 {
+											area := size.Get()
+											return max(0, min(1, (area.Width-32)/float32(w), (area.Height-64)/float32(h)))
+										}),
+									).Children(func() {
+										renderShareCard(cfg, bmp, iw, ih, &body)
 									})
+									if body.size != nil {
+										renderShareOverflow(p, cfg.Text, body)
+									}
 								})
+							})
 							myui.Box().Style(style.Width(1), style.Height(style.Percent(100)), style.Background(p.Line))
 
 							// Right controls panel
@@ -455,5 +454,33 @@ func (st *Studio) RenderModal(p design.Palette) {
 						})
 					})
 			})
+	})
+}
+
+// Expansion shows the unabridged input without changing the exported card.
+func renderShareOverflow(p design.Palette, text string, body cardBodyMetrics) {
+	expanded := myui.NewSignal(false)
+	myui.Dynamic(func() {
+		n := body.hiddenLines(text)
+		if n <= 0 {
+			return
+		}
+		label := locales.NotesShareExpand()
+		if expanded.Get() {
+			label = locales.NotesShareCollapse()
+			renderShareOriginal(p, text)
+		}
+
+		myui.Row().Label("share-card-overflow").Style(style.Position(style.Absolute), style.Left(0), style.Bottom(8), style.Width(style.Percent(100)), style.Justify(style.Center), style.Align(style.Center), style.Gap(8)).Children(func() {
+			design.Text(locales.NotesShareHidden(strconv.Itoa(n)), design.RoleCaption, p)
+			design.ActionButton(label, design.ButtonSecondary, p).Label("share-card-expand").OnClick(func() { expanded.Set(!expanded.Peek()) })
+		})
+	})
+}
+
+func renderShareOriginal(p design.Palette, text string) {
+	myui.Column().Label("share-card-full-text").Style(style.Position(style.Absolute), style.Top(12), style.Left(12), style.Right(12), style.Bottom(48), style.Padding(18), style.Overflow(style.Scroll), style.Background(p.Page), style.Radius(10)).Children(func() {
+		design.Text(locales.NotesShareOriginal(), design.RoleHeading, p)
+		design.Text(text, design.RoleBody, p, style.LineHeight(1.5), style.NoShrink(true))
 	})
 }

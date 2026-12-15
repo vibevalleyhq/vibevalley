@@ -5,8 +5,8 @@
 ## 开始之前
 
 1. 启动 MyGo 原生桌面端（内置服务端，[客户端](subsystems/app.md)、[开发](development.md)），或改用命令行（[命令行快速用法](development.md#命令行快速用法)）。
-2. 在「设置」填入供应商密钥（如 `DEEPSEEK_API_KEY`）供主助手与内置 `vivian` 环境使用；也可在「环境」页启用本机已登录环境（Claude Code、Codex、ACP 等）。
-3. 将仓库放入空间（默认 `~/vibevalley-dev`，`VIBEVALLEY_WORK_ROOT`）的 `repos/` 下，缺失时主助手会新建。
+2. 进入「工单」的「看板」视图。空看板可以[直接写第一张工单或打开本地项目](../README.md#首次启动)。已有工单时点「新工单」，需要添加仓库时到「项目」页操作。
+3. 交给 AI 执行前，在「环境」页启用已登录的本机工具（Claude Code、Codex、ACP 等），或在「设置」配置内置 Vivian 使用的模型供应商和密钥。
 
 ## 工单全流程
 

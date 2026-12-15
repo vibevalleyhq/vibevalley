@@ -20,9 +20,11 @@ func TestThreadReplyUsesServerTargetAndNeverConsumesComposer(t *testing.T) {
 	ex.draftForThread("message-b").text.Set("B")
 	var keys []string
 	failOpen := true
+	opened := 0
 	stub.callFn = func(op string, b json.RawMessage) (bridge.CallReply, error) {
 		switch op {
 		case protocol.EndpointChannelThreadCreate.Op():
+			opened++
 			if failOpen {
 				return bridge.CallReply{}, nil
 			}
@@ -49,6 +51,9 @@ func TestThreadReplyUsesServerTargetAndNeverConsumesComposer(t *testing.T) {
 		t.Fatal("acknowledged timeout")
 	}
 	pg.replyInThread(s, "message-a", root, d)
+	if opened != 2 {
+		t.Fatalf("reopened thread for retry: %d", opened)
+	}
 	if len(keys) != 2 || keys[0] != keys[1] || len(ex.threadReplies["message-a"]) != 1 || d.text.Peek() != "" {
 		t.Fatalf("incorrect retry %v", keys)
 	}

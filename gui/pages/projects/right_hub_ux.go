@@ -18,6 +18,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 // ── #045, #056, #066: Keyboard Session Switching, Optimistic New, Archive Undo
@@ -42,7 +43,24 @@ func (pg *Page) cycleActiveRepoSession(s *shell.Shell, delta int) bool {
 	return true
 }
 
+// OpenRuntimeChat starts a new conversation without changing the previous session's runtime.
+func (pg *Page) OpenRuntimeChat(s *shell.Shell, runtimeID string) {
+	s.Navigate(string(shell.RouteProjects))
+	pg.mu.Lock()
+	repo := pg.activeRepoLocked()
+	pg.mu.Unlock()
+	if repo == nil {
+		s.NotifyInfo(locales.SetupChooseProject(runtimeID), "")
+		return
+	}
+	pg.openSessionWithRuntime(s, repo, runtimeID)
+}
+
 func (pg *Page) openNewSessionOptimistic(s *shell.Shell, repo *RepoEntry) string {
+	return pg.openSessionWithRuntime(s, repo, "")
+}
+
+func (pg *Page) openSessionWithRuntime(s *shell.Shell, repo *RepoEntry, runtimeID string) string {
 	if repo == nil {
 		pg.mu.Lock()
 		repo = pg.activeRepoLocked()
@@ -63,7 +81,10 @@ func (pg *Page) openNewSessionOptimistic(s *shell.Shell, repo *RepoEntry) string
 	pg.saveActiveSessionUILocked(curDraft)
 	pg.ActiveRepoID = repo.ID
 	pg.ExpandedRepos[repo.ID] = true
-	rt := pg.ActiveRuntime
+	rt := runtimeID
+	if rt == "" {
+		rt = pg.ActiveRuntime
+	}
 	if rt == "" {
 		rt, _ = PickPreferredRuntime(pg.Runtimes, "", false)
 	}
@@ -75,6 +96,12 @@ func (pg *Page) openNewSessionOptimistic(s *shell.Shell, repo *RepoEntry) string
 	repo.Layout.OpenChatSession("", rt, wt, &tCopy)
 	newKey := pg.sessionKeyForRepoSessionLocked(repo, "")
 	nextDraft, nextFile := pg.restoreSessionUILocked(newKey, rt)
+	if runtimeID != "" {
+		pg.UserPickedRuntime = true
+		if ui := pg.SessionUI[newKey]; ui != nil {
+			ui.UserPickedRuntime = true
+		}
+	}
 	tg := pg.ensureTasksLocked()
 	pg.mu.Unlock()
 

@@ -338,7 +338,7 @@ func TestNotesDeepSlashInsertMotionSceneAppearsInDocBlocks(t *testing.T) {
 	}
 }
 
-func TestNotesLibraryGalleryCategoriesRepoFilterAndCardNavigation(t *testing.T) {
+func TestNotesLibraryGalleryCategoriesFavoritesAndCardNavigation(t *testing.T) {
 	st, sh, _ := newTestNotesShell(t)
 	st.OpenLibrary(sh)
 
@@ -365,15 +365,18 @@ func TestNotesLibraryGalleryCategoriesRepoFilterAndCardNavigation(t *testing.T) 
 		}
 	}
 
-	// Toggle repo filter chip
-	if err := tester.Click("notes-lib-repo-filter"); err != nil {
-		t.Fatalf("click repo filter: %v", err)
+	// Favorites filter is independent of the library route.
+	if err := tester.Click("notes-filter-favorites"); err != nil {
+		t.Fatal(err)
 	}
 	tester.Frame()
-	if st.LibraryRepoFilter == "" {
-		t.Fatalf("expected LibraryRepoFilter set after click")
+	if !st.FavoritesOnly || st.ActiveTab != notesTabLibrary {
+		t.Fatal("favorites switched away from library")
 	}
-
+	if err := tester.Click("notes-filter-favorites"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
 	// Click card 0 -> opens the underlying note cleanly
 	if err := tester.Click("notes-lib-card-0"); err != nil {
 		t.Fatalf("click library card 0: %v", err)
@@ -400,22 +403,15 @@ func TestNotesMediaRecordViewPlaybackSubTabsAndAnnotations(t *testing.T) {
 		t.Fatalf("expected media view on note-weekly-rec, got tab=%q id=%q", st.ActiveTab, st.SelectedNoteID.Get())
 	}
 
-	// Toggle video & audio playback buttons
-	if err := tester.Click("media-video-play"); err != nil {
-		t.Fatalf("click media-video-play: %v", err)
+	// A transcript alone cannot play media.
+	for _, button := range []string{"media-video-play", "media-audio-play"} {
+		noteBounds(t, tester, button)
+		_ = tester.Click(button)
+		tester.Frame()
+		if st.recording.player != nil {
+			t.Fatal("no source should start a player")
+		}
 	}
-	tester.Frame()
-	if !st.MediaVideoPlaying {
-		t.Fatalf("expected MediaVideoPlaying=true")
-	}
-	if err := tester.Click("media-audio-play"); err != nil {
-		t.Fatalf("click media-audio-play: %v", err)
-	}
-	tester.Frame()
-	if !st.MediaAudioPlaying {
-		t.Fatalf("expected MediaAudioPlaying=true")
-	}
-
 	// Toggle annotation filters
 	if err := tester.Click("media-ann-box"); err != nil {
 		t.Fatalf("click media-ann-box: %v", err)

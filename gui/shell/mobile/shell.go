@@ -91,9 +91,6 @@ func New(opts Options) *Shell {
 	}
 	st := state.NewStore(opts.Dark, opts.PostUI)
 	defaultURL := strings.TrimSpace(opts.RemoteURL)
-	if defaultURL == "" {
-		defaultURL = "http://127.0.0.1:7533"
-	}
 	sh := &Shell{
 		Store:            st,
 		Tasks:            kitcore.NewTaskGroup(context.Background()),
@@ -378,6 +375,9 @@ func (s *Shell) OpenIssue(issueID string) {
 	s.IssueDetailOpen.Set(true)
 	device.HapticSelection()
 }
+
+// IssueBackLabel names the page restored by CloseIssue.
+func (s *Shell) IssueBackLabel() string { return locales.MobileReturnTo(s.tabTitle(s.issueSource)) }
 
 // CloseIssue restores the originating list, including the active Board lane.
 func (s *Shell) CloseIssue() {

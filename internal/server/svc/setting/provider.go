@@ -195,7 +195,7 @@ func (p *ProviderService) Update(upd protocol.ProviderUpdate) (protocol.Provider
 		}
 		verification := prev.Verification
 		baseURLChanged := (prev.BaseURL == nil) != (baseURL == nil) || (prev.BaseURL != nil && baseURL != nil && *prev.BaseURL != *baseURL)
-		if key != prev.Key || baseURLChanged {
+		if key != prev.Key || c.Adapter != prev.Adapter || baseURLChanged {
 			verification = nil
 		}
 		if c.Adapter == protocol.ProviderConnectionAdapterDeepSeek && c.Key.Set {

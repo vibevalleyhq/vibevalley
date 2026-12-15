@@ -10,6 +10,8 @@ import (
 )
 
 var (
+	// A Chinese punctuation mark terminates a file mention even without whitespace.
+	reFilePart   = regexp.MustCompile(`(?:^|[[:space:]（「【])(@[^[:space:]（），。！？；：、【】「」《》]+)`)
 	reSlashWhole = regexp.MustCompile(`^/(\S*)$`)
 	reMentionEnd = regexp.MustCompile(`(^|\s)@([^\s@]*)$`)
 	reHashEnd    = regexp.MustCompile(`(^|\s)#([^\s#]*)$`)
@@ -351,23 +353,22 @@ func ExtractDraftParts(draft string) []DraftInlinePart {
 		seen[key] = true
 		parts = append(parts, DraftInlinePart{Key: key, Kind: "skill", Token: tok, Label: tok})
 	}
+	for _, bounds := range reFilePart.FindAllStringSubmatchIndex(draft, -1) {
+		token := draft[bounds[2]:bounds[3]]
+		path := token[1:]
+		if strings.Contains(path, "@") {
+			continue
+		}
+		key := "file:" + path
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		label := filepath.Base(path)
+		parts = append(parts, DraftInlinePart{Key: key, Kind: "file", Token: token, Label: label, Path: path, IsImage: reImageExt.MatchString(label)})
+	}
 	for field := range strings.FieldsSeq(draft) {
-		if strings.HasPrefix(field, "@") && len(field) > 1 && !strings.Contains(field[1:], "@") {
-			p := field[1:]
-			key := "file:" + p
-			if !seen[key] {
-				seen[key] = true
-				label := filepath.Base(p)
-				parts = append(parts, DraftInlinePart{
-					Key:     key,
-					Kind:    "file",
-					Token:   field,
-					Label:   label,
-					Path:    p,
-					IsImage: reImageExt.MatchString(label),
-				})
-			}
-		} else if len(field) > 1 && field[0] == '#' {
+		if len(field) > 1 && field[0] == '#' {
 			allDigits := true
 			for _, r := range field[1:] {
 				if r < '0' || r > '9' {
@@ -416,6 +417,18 @@ func ExtractDraftParts(draft string) []DraftInlinePart {
 
 // RemoveDraftPart removes one inline token from draft cleanly without destroying multiline indentation.
 func RemoveDraftPart(draft, token string) string {
+	if strings.HasPrefix(token, "@") {
+		var out strings.Builder
+		start := 0
+		for _, bounds := range reFilePart.FindAllStringSubmatchIndex(draft, -1) {
+			if draft[bounds[2]:bounds[3]] == token {
+				out.WriteString(draft[start:bounds[2]])
+				start = bounds[3]
+			}
+		}
+		out.WriteString(draft[start:])
+		return out.String()
+	}
 	re := regexp.MustCompile(`(^|[ \t\n])` + regexp.QuoteMeta(token) + `(?:\s|$)`)
 	replaced := re.ReplaceAllStringFunc(draft, func(match string) string {
 		if strings.HasPrefix(match, "\n") {

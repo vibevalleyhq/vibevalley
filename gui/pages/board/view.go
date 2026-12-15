@@ -133,6 +133,19 @@ func (pg *Page) Render(s *shell.Shell) {
 	})
 }
 
+var boardToolbarGroup = style.Of(style.MaxWidth(style.Fill), style.Wrap(true), style.Align(style.Center))
+
+// Wrap whole control groups before individual buttons so resizing keeps
+// the search input and popover anchors mounted and the view switcher intact.
+func boardToolbar(p design.Palette, search, actions func()) {
+	design.Toolbar(p, func() {
+		myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Wrap(true), style.Gap(8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+			myui.Row().Style(boardToolbarGroup, style.Gap(8)).Children(search)
+			myui.Row().Style(boardToolbarGroup, style.Gap(6)).Children(actions)
+		})
+	}, nil).Style(style.Height(style.Auto), style.MinHeight(44), style.PaddingY(6))
+}
+
 func (pg *Page) renderBoardMainContent(
 	s *shell.Shell,
 	p design.Palette,
@@ -195,9 +208,9 @@ func (pg *Page) renderBoardMainContent(
 				return false
 			})
 
-			// Single clean 44px Papertrails toolbar: SearchField & Popover triggers stay mounted permanently across ticks.
-			design.Toolbar(p, func() {
-				myui.Box().Style(style.Width(216), style.MinWidth(76)).Children(func() {
+			mode := myui.NewMemo(func() boardMode { return pg.currentBoardMode(s, ex) })
+			boardToolbar(p, func() {
+				myui.Box().Label("board-search").Style(style.Width(216), style.MinWidth(140)).Children(func() {
 					design.SearchField(pg.Filter, locales.BoardFilterIssues(), p)
 				})
 
@@ -290,7 +303,8 @@ func (pg *Page) renderBoardMainContent(
 							board = &protocol.BoardSlice{}
 						}
 						allIssues := pg.effectiveBoardIssues(board)
-						counts := computePulseCounts(allIssues, time.Now().UnixMilli())
+						scoped := filterBoardIssuesScoped(allIssues, strings.ToLower(strings.TrimSpace(pg.Filter.Get())), scope, repoFilter)
+						counts := computePulseCounts(scoped, time.Now().UnixMilli())
 						hasActive := scope != "all" || repoFilter != "" || (activePulse != "" && activePulse != bizboard.PulseAll)
 						bizboard.FilterPanel(p, bizboard.FilterPanelProps{
 							Scope:       scope,
@@ -515,13 +529,41 @@ func (pg *Page) renderBoardMainContent(
 					})
 				})
 
-				myui.Show(func() bool { return !createBarMemo.Get() }, func() {
+				myui.Show(func() bool { return !createBarMemo.Get() && mode.Get().name != "start" }, func() {
 					design.ActionButtonWithIcon("add", locales.BoardNewIssue(), design.ButtonPrimary, p).OnClick(func() {
 						pg.triggerNewIssue(s)
 					})
 				})
 			})
 
+			filters := myui.NewMemo(func() boardFilterSummary {
+				shell.TrackSeqSig(s.BoardSeq)
+				s.TrackRev()
+				_ = ex.chromeRev.Get()
+				_ = pg.Filter.Get()
+				tags := pg.activeBoardFilterTags(s)
+				if len(tags) == 0 {
+					return boardFilterSummary{}
+				}
+				filtered, all := pg.effectiveBoardSnap(s, s.Bridge.Board())
+				filtered = applyDisplayFilters(filtered, pg.DisplayConfig(), pg.PulseFilter(), time.Now().UnixMilli())
+				look := pg.BoardLook()
+				if look.Hierarchy == "top_level" || look.Hierarchy == "parents_only" {
+					look.Ordering = "" // Only the count matters here.
+					filtered = applyBoardLookFiltersAndOrder(filtered, look)
+				}
+				return boardFilterSummary{label: strings.Join(tags, " · "), matches: len(filtered), total: len(all)}
+			})
+			myui.DynamicOn(filters.Get, func(summary boardFilterSummary) {
+				if summary.label == "" || summary.empty() {
+					return
+				}
+				myui.Row().Label("board-applied-filters").Style(style.Width(style.Fill), style.Align(style.Center), style.PaddingX(boardPadX), style.Gap(8), style.NoShrink(true)).Children(func() {
+					design.Ellipsis(summary.label, design.RoleBody, p, style.MinWidth(0), style.TextColor(p.Accent))
+					design.Text(uxText(s, fmt.Sprintf("匹配 %d 张", summary.matches), fmt.Sprintf("Matches: %d", summary.matches)), design.RoleMuted, p, style.NoShrink(true))
+					design.ActionButtonWithIcon("close", locales.BoardFilterReset(), design.ButtonGhost, p).Label("board-clear-applied").OnClick(func() { pg.ClearBoardFilters(s) })
+				})
+			})
 			myui.Show(createBarMemo, func() {
 				pg.mu.RLock()
 				repoFilter := pg.RepoFilter
@@ -530,7 +572,13 @@ func (pg *Page) renderBoardMainContent(
 			})
 
 			pg.renderBoardPriorityMenuBanner(s, p, ex)
-			pg.renderBoardModesWithEmptyGuard(s, p, ex)
+			myui.DynamicOn(func() bool { return filters.Get().empty() }, func(empty bool) {
+				if empty {
+					myui.Dynamic(func() { pg.renderBoardFilteredEmptyState(s, p, filters.Get().total, pg.activeBoardFilterTags(s)) })
+					return
+				}
+				pg.renderBoardModesPersistent(s, p, ex, mode)
+			})
 
 			// Centered Issue Detail Modal overlay (keyed on modalOpenMemo so Prev/Next keeps frame mounted & resets scroll).
 			myui.Show(modalOpenMemo, func() {
@@ -629,23 +677,12 @@ func (pg *Page) renderBoardPriorityMenuBanner(s *shell.Shell, p design.Palette, 
 	})
 }
 
-func (pg *Page) renderBoardModesWithEmptyGuard(s *shell.Shell, p design.Palette, ex *boardExtraState) {
-	myui.DynamicOn(func() bool {
-		snap := pg.snapshotBoardRender(s, ex)
-		effectiveAll := pg.effectiveBoardIssues(snap.board)
-		filtered, _ := pg.effectiveBoardSnap(s, snap.board)
-		return len(effectiveAll) > 0 && len(filtered) == 0 && len(pg.activeBoardFilterTags(s)) > 0
-	}, func(isFilteredEmpty bool) {
-		if isFilteredEmpty {
-			myui.Dynamic(func() {
-				snap := pg.snapshotBoardRender(s, ex)
-				pg.renderBoardFilteredEmptyState(s, p, len(pg.effectiveBoardIssues(snap.board)), pg.activeBoardFilterTags(s))
-			})
-			return
-		}
-		pg.renderBoardModesPersistent(s, p, ex)
-	})
+type boardFilterSummary struct {
+	label          string
+	matches, total int
 }
+
+func (f boardFilterSummary) empty() bool { return f.total > 0 && f.matches == 0 }
 
 func (pg *Page) renderBoardFilteredEmptyState(s *shell.Shell, p design.Palette, totalIssues int, tags []string) {
 	myui.Column().
@@ -677,7 +714,32 @@ func (pg *Page) renderBoardFilteredEmptyState(s *shell.Shell, p design.Palette, 
 		})
 }
 
-func (pg *Page) renderBoardModesPersistent(s *shell.Shell, p design.Palette, ex *boardExtraState) {
+type boardMode struct {
+	name, groupBy string
+	hideClosed    bool
+}
+
+func (pg *Page) currentBoardMode(s *shell.Shell, ex *boardExtraState) boardMode {
+	shell.TrackSeqSig(s.BoardSeq)
+	s.TrackRev()
+	_ = ex.chromeRev.Get()
+	pg.mu.RLock()
+	view := boardMode{name: pg.Mode, hideClosed: pg.HideClosed}
+	pg.mu.RUnlock()
+	if view.name == "" {
+		view.name = "kanban"
+	}
+	if view.name == "kanban" && pg.showBoardStart(s, ex) {
+		return boardMode{name: "start"}
+	}
+	view.groupBy = pg.DisplayConfig().GroupBy
+	if view.groupBy == "" {
+		view.groupBy = "status"
+	}
+	return view
+}
+
+func (pg *Page) renderBoardModesPersistent(s *shell.Shell, p design.Palette, ex *boardExtraState, mode *myui.Memo[boardMode]) {
 	myui.Dynamic(func() {
 		snap := pg.snapshotBoardRender(s, ex)
 		if snap.drag.Phase != DragIdle {
@@ -688,33 +750,10 @@ func (pg *Page) renderBoardModesPersistent(s *shell.Shell, p design.Palette, ex 
 	myui.Row().
 		Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).
 		Children(func() {
-			myui.DynamicOn(func() string {
-				shell.TrackSeqSig(s.BoardSeq)
-				s.TrackRev()
-				_ = ex.chromeRev.Get()
-				pg.mu.RLock()
-				mode := pg.Mode
-				hideClosed := pg.HideClosed
-				pg.mu.RUnlock()
-				pg.extraMu.Lock()
-				groupBy := ensureBoardExtLocked(ex).displayConfig.GroupBy
-				pg.extraMu.Unlock()
-				if mode == "" {
-					mode = "kanban"
-				}
-				if groupBy == "" {
-					groupBy = "status"
-				}
-				return mode + "|" + strconv.FormatBool(hideClosed) + "|" + groupBy
-			}, func(modeKey string) {
-				parts := strings.Split(modeKey, "|")
-				mode := parts[0]
-				hideClosed := len(parts) > 1 && parts[1] == "true"
-				groupBy := "status"
-				if len(parts) > 2 && parts[2] != "" {
-					groupBy = parts[2]
-				}
-				switch mode {
+			myui.DynamicOn(mode.Get, func(view boardMode) {
+				switch view.name {
+				case "start":
+					pg.renderBoardStart(s, p)
 				case "list":
 					myui.Column().Label("board-list").Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.MinWidth(0), style.Padding(16), style.Gap(12)).Children(func() {
 						pg.renderBoardListPersistent(s, p, ex)
@@ -734,10 +773,10 @@ func (pg *Page) renderBoardModesPersistent(s *shell.Shell, p design.Palette, ex 
 						})
 					})
 				default:
-					if groupBy != "status" {
-						pg.renderBoardKanbanGrouped(s, p, ex, groupBy)
+					if view.groupBy != "status" {
+						pg.renderBoardKanbanGrouped(s, p, ex, view.groupBy)
 					} else {
-						pg.renderBoardKanbanPersistent(s, p, ex, hideClosed)
+						pg.renderBoardKanbanPersistent(s, p, ex, view.hideClosed)
 					}
 				}
 			})

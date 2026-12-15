@@ -263,13 +263,14 @@ func saTextArea(p design.Palette, value *myui.Signal[string], testID, placeholde
 
 // IssueAskCardProps configures the "yours" card: what the stage asks of the user.
 type IssueAskCardProps struct {
-	Stage     protocol.IssueStage
-	Tone      string // "leaf" | "berry" | "wheat" | "water" | other
-	Head      string
-	Line      string
-	SessionID string
-	Questions []protocol.Question
-	Busy      bool
+	RenderEvidence func()
+	Stage          protocol.IssueStage
+	Tone           string // "leaf" | "berry" | "wheat" | "water" | other
+	Head           string
+	Line           string
+	SessionID      string
+	Questions      []protocol.Question
+	Busy           bool
 	// Box is the open free-text box: "" | "tell" | "reject".
 	Box string
 	// Text is the reply buffer; a private one is made when nil.
@@ -390,6 +391,9 @@ func IssueAskCard(p design.Palette, props IssueAskCardProps) {
 			})
 			if props.Line != "" {
 				myui.Text(props.Line).Label("issue-ask-line").Style(style.Width(style.Percent(100)), design.FontSans(), style.FontSize(13), style.LineHeight(1.5), style.TextColor(p.Ink), style.MaxLines(4))
+			}
+			if props.RenderEvidence != nil {
+				props.RenderEvidence()
 			}
 			if asking {
 				for _, q := range props.Questions {

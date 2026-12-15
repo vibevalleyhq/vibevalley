@@ -124,9 +124,25 @@ func TestFarmHUD(t *testing.T) {
 	tt.Resize(1080, 680)
 	tt.Frame()
 	snap("night")
+	before, _ := tt.Find("farm-phone")
 	click(locales.FarmShop())
 	if !pg.ShopOpen.Peek() || len(pg.shopView.Items) != 0 || pg.lastMsg == "" {
 		t.Fatal("an offline shop should display a sync error without offering sample purchases")
+	}
+	// A short catalog should not push the footer down to the bottom of the scene.
+	pg.shopView.Items = []protocol.ShopItem{
+		{Id: "lantern", Title: "Lantern"}, {Id: "bench", Title: "Bench"}, {Id: "pavilion", Title: "Pavilion"},
+	}
+	s.Bump()
+	tt.Frame()
+	last, itemOK := tt.Find("farm-shop-buy-pavilion")
+	footer, footerOK := tt.Find("farm-share-channel")
+	tools, toolsOK := tt.Find("farm-phone")
+	if gap := footer.Y - (last.Y + last.H); !itemOK || !footerOK || gap < 0 || gap > 52 || pg.shopScroll.MaxY() > 0 {
+		t.Errorf("short catalog should fit above its footer: item=%v footer=%v scroll=%v", last, footer, pg.shopScroll.MaxY())
+	}
+	if !toolsOK || tools != before {
+		t.Errorf("scene tools moved with the shop footer: %v to %v", before, tools)
 	}
 	pg.shopView.Items = game.ShopItemsView([]string{"deco_stone_lantern"}, nil)
 	pg.lastMsg = ""

@@ -60,12 +60,15 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 		activeChange = &props.Changes[0]
 	}
 
+	commitBlocked := func() bool {
+		return stagedCount == 0 || props.CommitMsg == nil || strings.TrimSpace(props.CommitMsg.Get()) == ""
+	}
 	renderCommitStrip := func() {
 		myui.Column().
 			Style(
 				style.NoShrink(true),
-				style.Padding(10, 10, 10, 10),
-				style.Gap(8),
+				style.Padding(4, 10),
+				style.Gap(4),
 				style.Background(p.Side),
 				style.BorderWidth(0, 0, 1, 0),
 				style.BorderColor(p.Line),
@@ -90,16 +93,20 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 				myui.Row().Style(style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
 					design.ActionButtonWithIcon("check", fmt.Sprintf("%s (%d)", locales.ProjectsCommit(), stagedCount), design.ButtonPrimary, p).
 						Label("projects-git-commit").
-						Style(style.Height(26)).
+						Disabled(commitBlocked).
+						Style(style.Height(26), style.Dynamic(func() style.Attr {
+							if commitBlocked() {
+								return style.Opacity(0.45)
+							}
+							return style.Opacity(1)
+						})).
 						OnClick(func() {
-							if props.OnCommit == nil {
+							if props.OnCommit == nil || stagedCount == 0 || props.CommitMsg == nil {
 								return
 							}
-							var msg string
-							if props.CommitMsg != nil {
-								msg = strings.TrimSpace(props.CommitMsg.Peek())
+							if msg := strings.TrimSpace(props.CommitMsg.Peek()); msg != "" {
+								props.OnCommit(msg, stagedCount)
 							}
-							props.OnCommit(msg, stagedCount)
 						})
 
 					design.ActionButton(locales.ProjectsStageAll(), design.ButtonSecondary, p).
@@ -143,6 +150,15 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 							}
 						})
 				})
+				if stagedCount == 0 {
+					design.Text(locales.ProjectsStageAtLeastOne(), design.RoleCaption, p, style.TextColor(p.Muted))
+				} else {
+					myui.DynamicOn(commitBlocked, func(blocked bool) {
+						if blocked {
+							design.Text(locales.ProjectsEnterACommitMessage(), design.RoleCaption, p, style.TextColor(p.Muted))
+						}
+					})
+				}
 				if props.CommitNotice != "" {
 					design.Text(props.CommitNotice, design.RoleCaption, p, style.TextColor(p.OkInk))
 				}
@@ -449,6 +465,7 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 								Title:        activeChange.Path,
 								StateKey:     fmt.Sprintf("changes-diff:%s:%t", activeChange.Path, activeChange.Staged),
 								Mode:         props.DiffMode,
+								Wrap:         props.DiffMode == widgets.DiffSplit,
 								Lines:        lines,
 								ContextLines: 3,
 								Flush:        true,

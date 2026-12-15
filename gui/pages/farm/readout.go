@@ -5,7 +5,9 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/blocks"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/gui/engine"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/game"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -26,21 +28,7 @@ func farmColor(stage protocol.IssueStageKind, p design.Palette) style.Color {
 }
 
 func farmIssueLabel(pv protocol.PlotView) string {
-	var state string
-	switch pv.Stage {
-	case protocol.IssueStageKindAsking:
-		state = locales.SharedStageAsking()
-	case protocol.IssueStageKindReviewing:
-		state = locales.SharedStatusInReview()
-	case protocol.IssueStageKindWorking:
-		state = locales.SharedStatusInProgress()
-	case protocol.IssueStageKindQueued:
-		state = locales.SharedStatusTodo()
-	case protocol.IssueStageKindStuck:
-		state = locales.BoardStuck()
-	default:
-		state = locales.SharedStatusBacklog()
-	}
+	state := blocks.FarmPlotStatus(pv.Stage)
 	return fmt.Sprintf("#%d %s · %s", pv.Number, state, shortLabel(pv.Title))
 }
 
@@ -52,9 +40,30 @@ func shortLabel(text string) string {
 	return text
 }
 
-func sceneReadout(s *shell.Shell, p design.Palette, frame *protocol.FarmFrame, board *protocol.BoardSlice, focus, selected string) {
+func (pg *Page) sceneReadout(s *shell.Shell, p design.Palette, frame *protocol.FarmFrame, board *protocol.BoardSlice, focus, selected string, preset engine.CameraPreset, hint *myui.Signal[string]) {
 	view := &frame.View
 	myui.Column().Style(style.Gap(6), style.Align(style.Start)).Children(func() {
+		myui.Dynamic(func() {
+			prompt := hint.Get()
+			activeTarget := prompt != ""
+			if !activeTarget {
+				switch preset {
+				case engine.CameraTown:
+					if len(view.Plots) > 0 {
+						prompt = locales.FarmPlotHint()
+					}
+				case engine.CameraTea, engine.CameraHarbor:
+					prompt = locales.FarmScenicView(cameraTitle(preset))
+				}
+			}
+			if prompt != "" {
+				attrs := []style.Attr{style.Padding(8), style.Background(p.Elevated), style.Radius(8), style.MaxWidth(330), style.BorderColor(plotOutline(p)), style.BorderWidth(1)}
+				if activeTarget {
+					attrs = append(attrs, style.Opacity(0), style.GroupHover(style.Opacity(1)))
+				}
+				design.Text(prompt, design.RoleBody, p, attrs...)
+			}
+		})
 		if len(view.Workers) > 0 {
 			w := view.Workers[0]
 			for _, candidate := range view.Workers {
@@ -99,6 +108,38 @@ func sceneReadout(s *shell.Shell, p design.Palette, frame *protocol.FarmFrame, b
 			issues = fmt.Sprintf("%d/%d", len(view.Plots), view.OpenIssues)
 		}
 		counts := locales.FarmSceneCounts(issues, fmt.Sprint(len(view.Workers)))
-		farmIssueCalloutChip(p, p.Leaf, counts, func() { s.NavigateFrom(string(shell.RouteBoard)) })
+		myui.Row().Style(style.Align(style.Center), style.Gap(6), style.Wrap(true)).Children(func() {
+			farmIssueCalloutChip(p, p.Leaf, counts, func() { s.NavigateFrom(string(shell.RouteBoard)) })
+			if board == nil {
+				return
+			}
+			var options []design.SelectOption
+			for _, issue := range board.Issues {
+				if _, ok := view.Plots[issue.Id]; ok && issue.Id != "" && !issue.Status.IsClosed() {
+					options = append(options, design.SelectOption{Value: issue.Id, Label: fmt.Sprintf("#%d %s", issue.Number, shortLabel(issue.Title))})
+				}
+			}
+			if len(options) == 0 {
+				return
+			}
+			choice := myui.NewSignal("")
+			design.Select(choice, nil, options, locales.FarmLocateIssue(), p).Style(style.Width(212))
+			myui.Watch(func() string { return choice.Get() }, func(id, _ string) {
+				if id == "" || !liveIssue(s.Bridge.Board(), id) {
+					return
+				}
+				pg.mu.Lock()
+				for i, plot := range pg.world.Plots {
+					if plot.IssueID == id {
+						pg.world.SelectedPlot = i
+						pg.hover = ""
+						pg.world.SetCameraPreset(engine.CameraTown)
+						break
+					}
+				}
+				pg.mu.Unlock()
+				pg.bumpHUD(s)
+			})
+		})
 	})
 }

@@ -128,7 +128,7 @@ func (pg *Page) RefreshMcpSettings(s *shell.Shell, repoPath string) error {
 		}
 	}
 	pg.extraMu.Unlock()
-	pg.setSettingsNotice(s, err, locales.SettingsMcpRefreshedMsg())
+	pg.setMcpNotice(s, err, locales.SettingsMcpRefreshedMsg())
 	return err
 }
 
@@ -155,7 +155,7 @@ func (pg *Page) InstallMcpHost(s *shell.Shell, host protocol.McpHostId, repoPath
 			pg.extraMu.Unlock()
 		}
 	}
-	pg.setSettingsNotice(s, err, locales.SettingsMcpInstalledMsg())
+	pg.setMcpNotice(s, err, locales.SettingsMcpInstalledMsg())
 	return err
 }
 
@@ -182,7 +182,7 @@ func (pg *Page) UninstallMcpHost(s *shell.Shell, host protocol.McpHostId) error 
 			pg.extraMu.Unlock()
 		}
 	}
-	pg.setSettingsNotice(s, err, "已卸载 MCP 宿主 "+string(host))
+	pg.setMcpNotice(s, err, "已卸载 MCP 宿主 "+string(host))
 	return err
 }
 
@@ -259,7 +259,7 @@ func (pg *Page) SaveHostMcpServer(s *shell.Shell, host protocol.McpHostId) error
 		ex.mcpServerArgs.Set("")
 		ex.mcpServerURL.Set("")
 	}
-	pg.setSettingsNotice(s, err, locales.SettingsMcpSavedServerMsg())
+	pg.setMcpNotice(s, err, locales.SettingsMcpSavedServerMsg())
 	return err
 }
 
@@ -279,7 +279,7 @@ func (pg *Page) ToggleHostMcpServer(s *shell.Shell, host protocol.McpHostId, nam
 		ex.mcpServers[host] = res.Servers
 		pg.extraMu.Unlock()
 	}
-	pg.setSettingsNotice(s, err, locales.SettingsMcpToggledServerMsg())
+	pg.setMcpNotice(s, err, locales.SettingsMcpToggledServerMsg())
 	return err
 }
 
@@ -302,7 +302,7 @@ func (pg *Page) RemoveHostMcpServer(s *shell.Shell, host protocol.McpHostId, nam
 	if err == nil && hadRemoved {
 		pg.notifyMcpServerRemovedUndo(s, host, removed)
 	}
-	pg.setSettingsNotice(s, err, locales.SettingsMcpRemovedServerMsg())
+	pg.setMcpNotice(s, err, locales.SettingsMcpRemovedServerMsg())
 	return err
 }
 
@@ -310,7 +310,7 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p design.Palette) {
 	pg.scheduleMcpSettingsLoad(s)
 	ex := pg.extra
 	pg.extraMu.Lock()
-	notice := ex.statusNotice
+	notice := ex.mcpNotice
 	mcpList := ex.mcpList
 	selHost := ex.mcpSelectedHost
 	if selHost == "" {
@@ -683,6 +683,6 @@ func (pg *Page) restoreHostMcpServer(s *shell.Shell, host protocol.McpHostId, en
 		}
 		pg.extraMu.Unlock()
 	}
-	pg.setSettingsNotice(s, err, design.PickLocale(isZhLocale(s), "已恢复 MCP 服务器 ", "Restored MCP server ")+entry.Name)
+	pg.setMcpNotice(s, err, design.PickLocale(isZhLocale(s), "已恢复 MCP 服务器 ", "Restored MCP server ")+entry.Name)
 	return err
 }

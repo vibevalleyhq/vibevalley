@@ -126,9 +126,7 @@ type pendingUndoDelete struct {
 }
 
 type pendingUndoCron struct {
-	cron      protocol.Cron
-	index     int
-	fromSlice bool
+	cron      protocol.CronView
 	cancelled bool
 	cancel    func()
 }
@@ -191,7 +189,6 @@ type channelComposerExtra struct {
 	editMsgDraft      *myui.Signal[string]
 	previewDeleteInfo string
 	issueTitleDraft   *myui.Signal[string]
-	crons             []protocol.Cron
 
 	confirmDeleteMsgID  protocol.MessageId
 	confirmDeleteCronID string
@@ -218,6 +215,7 @@ type channelComposerExtra struct {
 	moreMenuMsgID         protocol.MessageId
 
 	composerFocusedSig    *myui.Signal[bool]
+	composerInput         *myui.TextAreaElement
 	scrollState           *myui.ScrollState
 	lastScrollChannel     string
 	lastScrollSig         string
@@ -534,22 +532,6 @@ func (pg *Page) ThreadReplyDraft() *myui.Signal[string] {
 		id = string(ex.threadRootMsg.Id)
 	}
 	return ex.draftForThread(id).text
-}
-
-// SetCrons replaces the cached crons list for the Crons tab.
-func (pg *Page) SetCrons(crons []protocol.Cron) {
-	ex := pg.getExtra()
-	pg.extraMu.Lock()
-	ex.crons = append([]protocol.Cron(nil), crons...)
-	pg.extraMu.Unlock()
-}
-
-// Crons returns a snapshot copy of the Crons tab list.
-func (pg *Page) Crons() []protocol.Cron {
-	ex := pg.getExtra()
-	pg.extraMu.Lock()
-	defer pg.extraMu.Unlock()
-	return append([]protocol.Cron(nil), ex.crons...)
 }
 
 // StatusNotice returns the latest channel status notice text and whether it is an error.

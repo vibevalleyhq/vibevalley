@@ -57,7 +57,7 @@ func (pg *Page) renderIssueInspectorSide(
 
 			// Section 3: Relations & Attachments (vertical zero-overlap lists).
 			pg.renderIssueRelationPicker(s, p, board, issCopy)
-			pg.renderIssueAttachmentStrip(s, p, ex, issCopy)
+			bizboard.AttachmentStrip(p, pg.issueAttachmentProps(s, ex, issCopy))
 
 			// Secondary facts (Deliverable, Projects, Helper, Discusses, Lifecycle, Terminal, Delete) folded in More.
 			pg.renderIssueInspectorExtendedFacts(s, p, ex, issCopy, closeModal)
@@ -205,7 +205,26 @@ func (pg *Page) renderInspectorStatusProperty(
 			statusPlace := myui.Placement{Side: myui.SideBottom, Align: style.End}
 			design.Popover(trigger, ex.statusMenuOpenSig, design.PopoverOptions{Width: 224, Placement: &statusPlace}, func() {
 				offered := OfferedStatusMoves(iss)
-				myui.Column().Label("todo-status-search").Style(style.Width(style.Percent(100)), style.Gap(3)).Children(func() {
+				selectStatus := func(target protocol.IssueStatus) {
+					if !ex.statusMenuOpenSig.Peek() {
+						return
+					}
+					pg.extraMu.Lock()
+					ex.kb.StatusMenuOpen = false
+					pg.extraMu.Unlock()
+					ex.statusMenuOpenSig.Set(false)
+					pg.RequestMoveIssueStatus(s, iss, target)
+				}
+				// The popover is mounted outside the board's keyboard event subtree.
+				myui.Column().Label("todo-status-search").Focusable().AutoFocus(myui.FocusOptions{PreventScroll: true}).
+					OnKey(func(ev myui.KeyEvent) bool {
+						key := mapBoardKeyEvent(ev)
+						if ev.Mods != 0 || len(key) != 1 || key[0] < '1' || int(key[0]-'1') >= len(offered) {
+							return false
+						}
+						selectStatus(offered[key[0]-'1'])
+						return true
+					}).Style(style.Width(style.Percent(100)), style.Gap(3)).Children(func() {
 					design.Text(locales.BoardPickTargetStatus1(), design.RoleCaption, p, style.PaddingX(6), style.PaddingBottom(2))
 					for idx, stOpt := range offered {
 						target := stOpt
@@ -224,13 +243,7 @@ func (pg *Page) renderInspectorStatusProperty(
 								style.Cursor(style.CursorPointer),
 								style.Hover(style.Background(p.Hover)),
 							).
-							OnClick(func() {
-								pg.extraMu.Lock()
-								ex.kb.StatusMenuOpen = false
-								pg.extraMu.Unlock()
-								ex.statusMenuOpenSig.Set(false)
-								pg.RequestMoveIssueStatus(s, iss, target)
-							}).
+							OnClick(func() { selectStatus(target) }).
 							Children(func() {
 								bizboard.StatusMark(string(normalizeBoardStatus(target)), 13, p)
 								design.Ellipsis(issueStatusLabel(s, target), design.RoleBody, p, style.Grow(1), style.MinWidth(0), style.FontSize(12))
@@ -323,7 +336,7 @@ func (pg *Page) renderInspectorPriorityProperty(
 
 // #016: Collapsible disclosure sections in Issue Detail Modal for Evidence, Dependencies, and Activity.
 func (pg *Page) renderIssueEvidenceCollapsible(s *shell.Shell, p design.Palette, iss *protocol.Issue) {
-	if iss == nil || (iss.DeliveryEvidence == nil && iss.PullRequest == nil) {
+	if iss == nil || (iss.PullRequest == nil && !hasDeliveryRecord(iss.DeliveryEvidence)) {
 		return
 	}
 	ux := pg.getUX()
@@ -340,9 +353,18 @@ func (pg *Page) renderIssueEvidenceCollapsible(s *shell.Shell, p design.Palette,
 			myui.Column().Style(style.Gap(8), style.Width(style.Percent(100))).Children(func() {
 				myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
 					if iss.PullRequest != nil {
-						design.Tag(fmt.Sprintf("PR #%d (%s)", iss.PullRequest.Number, iss.PullRequest.State), design.TagToneNeutral, p)
+						pr := iss.PullRequest
+						title := fmt.Sprintf("PR #%d (%s)", pr.Number, pr.State)
+						if pr.Url != "" && pg.OnOpenMarkdownLink != nil {
+							design.ActionButtonWithIcon("link", title, design.ButtonSecondary, p).Label("issue-open-evidence-pr").OnClick(func() { pg.OnOpenMarkdownLink(s, pr.Url) })
+						} else {
+							design.Tag(title, design.TagToneNeutral, p)
+						}
 					}
 					if iss.DeliveryEvidence != nil {
+						for _, review := range iss.DeliveryEvidence.Reviews {
+							design.Tag(uxText(s, "评审 ", "Review ")+bizboard.DeliveryShortSha(review.Revision.Tree), design.TagToneNeutral, p)
+						}
 						if iss.DeliveryEvidence.MergedCommit != nil && *iss.DeliveryEvidence.MergedCommit != "" {
 							design.Tag("commit "+*iss.DeliveryEvidence.MergedCommit, design.TagToneNeutral, p)
 						}

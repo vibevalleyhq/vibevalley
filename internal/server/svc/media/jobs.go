@@ -164,12 +164,12 @@ func (m *Service) JobList(ctx context.Context) []protocol.MediaJob {
 // --- Media Library (SQL-backed via store.SQL.Media) ---
 
 // LibraryList lists kept media library items with optional filtering and sorting.
-func (m *Service) LibraryList(ctx context.Context, req protocol.LibraryListRequest) []protocol.LibraryItem {
+func (m *Service) LibraryList(ctx context.Context, req protocol.LibraryListRequest) (protocol.LibraryItems, *protocol.ApiError) {
 	items, err := m.mediaRepo.ListLibraryItems(ctx, req, 200)
 	if err != nil {
-		return []protocol.LibraryItem{}
+		return nil, protocol.NewApiError(protocol.BizCodeInternalError, "failed to load media library")
 	}
-	return protocol.NonNilSlice(items)
+	return protocol.NonNilSlice(items), nil
 }
 
 // LibraryAdd adds an existing attachment, local file path, or SSRF-guarded HTTPS URL to the media library.
@@ -265,4 +265,3 @@ func (m *Service) LibraryDelete(ctx context.Context, id string) *protocol.ApiErr
 	}
 	return nil
 }
-

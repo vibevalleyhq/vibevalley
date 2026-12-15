@@ -143,6 +143,9 @@ func SaveBar(p design.Palette, props SaveBarProps) {
 					caption(p, tr(props.Zh, "Unsaved changes", "有未保存的更改"), 12, 400, p.Muted)
 				}
 			})
+			if !props.Dirty {
+				return
+			}
 			myui.Row().Style(style.Gap(8), style.NoShrink(true)).Children(func() {
 				design.ActionButton(tr(props.Zh, "Undo", "撤销"), design.ButtonSecondary, p).
 					Label(id + "-undo").
@@ -168,6 +171,7 @@ func SaveBar(p design.Palette, props SaveBarProps) {
 
 // KeyRowProps configures one secret-key field (provider key, GitHub token, memory key ...).
 type KeyRowProps struct {
+	AutoFocus   bool
 	Zh          bool
 	Title       string
 	Hint        string
@@ -214,10 +218,13 @@ func KeyRow(p design.Palette, props KeyRowProps) {
 		}
 		myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center)).Children(func() {
 			if props.Draft != nil {
-				design.TextField(props.Draft, props.Placeholder, p).
+				inp := design.TextField(props.Draft, props.Placeholder, p).
 					Password(true).
 					Label(id).
 					Style(style.Grow(1), style.MinWidth(0), design.FontMono())
+				if props.AutoFocus {
+					inp.AutoFocus()
+				}
 			}
 			if has && props.OnRemove != nil {
 				txt := tr(props.Zh, "Remove", "移除")

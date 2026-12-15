@@ -25,7 +25,7 @@ type projectSessionGroup struct {
 }
 
 func isSessionActive(sess protocol.SessionView) bool {
-	return sess.Phase.Tag == protocol.PhaseKindWorking || sess.Phase.Tag == protocol.PhaseKindResting
+	return sess.Phase.Tag == protocol.PhaseKindWorking
 }
 
 func (pg *Page) isSessionAttention(sess protocol.SessionView) bool {
@@ -206,7 +206,8 @@ func (pg *Page) renderRunsSidebar(p design.Palette, s *shell.Shell, snapFn func(
 				design.SegmentedControlBlock([]design.SegmentedOption{
 					{ID: "all", Label: locales.CommonAll(), Count: len(snap.AllSessions)},
 					{ID: "active", Label: locales.CommonActive(), Count: snap.ActiveCount},
-					{ID: "attention", Label: "Attention", Count: snap.AttentionCount},
+					{ID: "resting", Label: locales.SessionsResting(), Count: snap.RestingCount},
+					{ID: "attention", Label: locales.SessionsNeedsAction(), Count: snap.AttentionCount},
 				}, snap.Scope, func(next string) {
 					pg.mu.Lock()
 					pg.SessionScope = next
@@ -268,7 +269,11 @@ func (pg *Page) renderRunsSidebar(p design.Palette, s *shell.Shell, snapFn func(
 
 				myui.Column().Style(style.Gap(6), style.Width(style.Percent(100))).Children(func() {
 					if len(snap.Sessions) == 0 {
-						design.Text(locales.SessionsNoActiveAgentSessions(), design.RoleMuted, p, style.TextColor(p.Faint), style.Padding(8))
+						msg := locales.SessionsNoActiveAgentSessions()
+						if snap.Scope == "resting" {
+							msg = locales.SessionsNoResting()
+						}
+						design.Text(msg, design.RoleMuted, p, style.TextColor(p.Faint), style.Padding(8)).Label("sessions-empty")
 					}
 					for _, grp := range groups {
 						gKey := grp.Key

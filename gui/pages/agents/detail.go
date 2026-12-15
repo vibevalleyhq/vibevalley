@@ -98,6 +98,9 @@ func renderAgentQuickDetailCard(s *shell.Shell, p design.Palette, st *Page, ag p
 					})
 				})
 			})
+			if confirmDel {
+				design.Text(locales.AgentsDeleteImpact(ag.Name), design.RoleBody, p, style.TextColor(p.WarnInk), style.Width(style.Percent(100))).Label("agent-delete-impact")
+			}
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center)).Children(func() {
 				nInp := design.TextField(st.editName, locales.AgentsName(), p)
 				nInp.Style(style.Width(200), style.Height(30))

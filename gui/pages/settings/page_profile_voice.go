@@ -170,6 +170,10 @@ func (pg *Page) undoProfile(s *shell.Shell) {
 func (pg *Page) saveProfile(s *shell.Shell, onSaved func()) {
 	pg.extraMu.Lock()
 	ex := pg.extra
+	if ex.profileBusy || !pg.isProfileDirtyLocked(false) {
+		pg.extraMu.Unlock()
+		return
+	}
 	name := strings.TrimSpace(ex.profileDisplayName.Peek())
 	tagline := strings.TrimSpace(ex.profileTagline.Peek())
 	preset := strings.TrimSpace(ex.profileAvatarPreset)
@@ -189,20 +193,18 @@ func (pg *Page) saveProfile(s *shell.Shell, onSaved func()) {
 		AvatarAttachmentId: &attachID,
 	}
 	pg.validateAndUpdateSettings(s, "profile-save", protocol.SettingsUpdate{Profile: prof}, func(st *protocol.SettingsStatus) {
-		var writes []func()
 		pg.extraMu.Lock()
 		ex.profileBusy = false
+		// Only acknowledge the submitted values. A later edit may already be in the field.
 		if st != nil {
-			writes = pg.applySettingsStatusLocked(st, true)
-		} else {
-			ex.profileSavedDisplayName = name
-			ex.profileSavedTagline = tagline
-			ex.profileSavedPreset = preset
-			ex.profileSavedAttachID = attachID
+			ex.settingsStatus = st
 		}
+		ex.profileSavedDisplayName = name
+		ex.profileSavedTagline = tagline
+		ex.profileSavedPreset = preset
+		ex.profileSavedAttachID = attachID
 		ex.profileNotice = tr(isZhLocale(s), "Profile saved", "个人资料已保存")
 		pg.extraMu.Unlock()
-		flushWrites(writes)
 		if s != nil {
 			s.Bump()
 		}

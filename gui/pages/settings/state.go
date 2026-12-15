@@ -29,14 +29,11 @@ type ProviderConfig struct {
 
 type settingsExtraState struct {
 	providerKeyInput    *myui.Signal[string]
-	connectorAppID      *myui.Signal[string]
-	connectorSecret     *myui.Signal[string]
+	bots                map[protocol.ConnectorID]botInputs
 	connectorVerifyCode *myui.Signal[string]
 	connectorChannelID  *myui.Signal[string]
-	remoteDeviceID      *myui.Signal[string]
-	statusNotice        string
-	githubSummary       string
-	remoteStatusText    string
+	connectorNotice     string
+	mcpNotice           string
 	tasks               *kitcore.TaskGroup
 	busyConnector       map[string]bool
 	qrCacheText         string
@@ -113,14 +110,14 @@ type settingsExtraState struct {
 	voiceSavedPersona     string
 	voiceSavedGreeting    string
 	voiceSavedActionModel string
-	voiceBusy           bool
-	voiceErr            string
-	voiceNotice         string
-	voiceCallBusy       bool
-	voiceMoss           MossVerifyState
-	voiceCatalog        []string
-	voiceCatalogLoaded  bool
-	voiceCatalogLoading bool
+	voiceBusy             bool
+	voiceErr              string
+	voiceNotice           string
+	voiceCallBusy         bool
+	voiceMoss             MossVerifyState
+	voiceCatalog          []string
+	voiceCatalogLoaded    bool
+	voiceCatalogLoading   bool
 
 	// Memory drafts & state (fields/flags live in strFields/boolFlags).
 	memorySaved  map[protocol.MemorySourceKind]*protocol.MemorySource
@@ -153,6 +150,13 @@ type settingsExtraState struct {
 	providerAddOpen            *myui.Signal[bool]
 	providerRemovingKeys       map[string]bool
 	providerVerifyingID        string
+	providerChoosing           bool
+	providerFocusID            string
+	providerReturnPicker       string
+	providerReturnID           string
+	providerFailedID           string
+	modelsUndoScene            protocol.ProviderScene
+	modelsUndoBinding          protocol.ProviderBinding
 	providerDirtySig           *myui.Signal[bool]
 	modelsDirtySig             *myui.Signal[bool]
 	providerBusy               bool
@@ -225,8 +229,7 @@ type Page struct {
 	Tab                string // one of the 13 settings section IDs
 	RemoteURLInput     *myui.Signal[string]
 	RemoteTokenInput   *myui.Signal[string]
-	TailscaleEnabled   bool
-	PairingCode        string
+	remote             remoteAccess
 	ProviderConfigs    []ProviderConfig
 	SelectedProviderID string
 
@@ -252,35 +255,37 @@ func New() *Page {
 		selID = provs[0].ID
 	}
 	return &Page{
-		Tab:                "general",
-		RemoteURLInput:     myui.NewSignal("http://127.0.0.1:4193"),
-		RemoteTokenInput:   myui.NewSignal(""),
-		PairingCode:        "VV-7429-LAN",
+		Tab:              "general",
+		RemoteURLInput:   myui.NewSignal("http://127.0.0.1:4193"),
+		RemoteTokenInput: myui.NewSignal(""),
+
 		ProviderConfigs:    provs,
 		SelectedProviderID: selID,
 		extra: &settingsExtraState{
-			providerKeyInput:    myui.NewSignal(""),
-			connectorAppID:      myui.NewSignal(""),
-			connectorSecret:     myui.NewSignal(""),
+			providerKeyInput: myui.NewSignal(""),
+			bots: map[protocol.ConnectorID]botInputs{
+				protocol.ConnectorIDFeishu: newBotInputs(),
+				protocol.ConnectorIDQq:     newBotInputs(),
+			},
 			connectorVerifyCode: myui.NewSignal(""),
 			connectorChannelID:  myui.NewSignal("general"),
-			remoteDeviceID:      myui.NewSignal("dev-mobile-1"),
-			busyConnector:       make(map[string]bool),
-			mcpSelectedHost:     protocol.McpHostIdClaude,
-			mcpRepoPath:         myui.NewSignal(""),
-			mcpServers:          make(map[protocol.McpHostId][]protocol.McpServerEntry),
-			mcpConfigPath:       make(map[protocol.McpHostId]string),
-			mcpServerName:       myui.NewSignal(""),
-			mcpServerTransport:  protocol.McpServerTransportKindStdio,
-			mcpServerCommand:    myui.NewSignal(""),
-			mcpServerArgs:       myui.NewSignal(""),
-			mcpServerURL:        myui.NewSignal(""),
-			startupLanding:      "workbench",
-			islandEnabled:       myui.NewSignal(true),
-			islandTriggerMode:   "active",
-			islandCompactStyle:  "full",
-			islandHidePaths:     myui.NewSignal(false),
-			islandAgents:        defaultIslandAgents(),
+
+			busyConnector:      make(map[string]bool),
+			mcpSelectedHost:    protocol.McpHostIdClaude,
+			mcpRepoPath:        myui.NewSignal(""),
+			mcpServers:         make(map[protocol.McpHostId][]protocol.McpServerEntry),
+			mcpConfigPath:      make(map[protocol.McpHostId]string),
+			mcpServerName:      myui.NewSignal(""),
+			mcpServerTransport: protocol.McpServerTransportKindStdio,
+			mcpServerCommand:   myui.NewSignal(""),
+			mcpServerArgs:      myui.NewSignal(""),
+			mcpServerURL:       myui.NewSignal(""),
+			startupLanding:     "workbench",
+			islandEnabled:      myui.NewSignal(true),
+			islandTriggerMode:  "active",
+			islandCompactStyle: "full",
+			islandHidePaths:    myui.NewSignal(false),
+			islandAgents:       defaultIslandAgents(),
 			islandAgentPolicies: map[string]IslandAgentPolicy{
 				"O-01": {Visibility: "normal", RingTone: "auto", ShowRuntimeBadge: true},
 				"W-01": {Visibility: "normal", RingTone: "auto", ShowRuntimeBadge: true},
@@ -473,13 +478,13 @@ func providerBrandIcon(providerID string) myui.ImageSource {
 
 // UpdateProviderConfig dispatches provider.update with API key/base URL for a provider connection.
 
-func (pg *Page) setSettingsNotice(s *shell.Shell, err error, okMsg string) {
+func (pg *Page) setMcpNotice(s *shell.Shell, err error, okMsg string) {
 	ex := pg.extra
 	pg.extraMu.Lock()
 	if err != nil {
-		ex.statusNotice = "操作失败: " + err.Error()
+		ex.mcpNotice = "操作失败: " + err.Error()
 	} else {
-		ex.statusNotice = okMsg
+		ex.mcpNotice = okMsg
 	}
 	pg.extraMu.Unlock()
 	if s != nil {
@@ -497,8 +502,8 @@ func DefaultProviderConfigs() []ProviderConfig {
 		{ID: "qwen", Name: "Qwen (阿里云百炼)", Family: "openai", BaseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1", Model: "qwen3-coder-plus"},
 		{ID: "zhipu", Name: "Zhipu GLM", Family: "openai", BaseURL: "https://open.bigmodel.cn/api/paas/v4", Model: "glm-4.5"},
 		{ID: "volcengine", Name: "Doubao (火山方舟)", Family: "openai", BaseURL: "https://ark.cn-beijing.volces.com/api/v3", Model: "doubao-seed-code"},
-		{ID: "openai", Name: "OpenAI", Family: "openai", BaseURL: "https://api.openai.com/v1", Model: "gpt-5", Configured: true},
-		{ID: "anthropic", Name: "Anthropic Claude", Family: "anthropic", BaseURL: "https://api.anthropic.com", Model: "claude-sonnet-4-5", Configured: true},
+		{ID: "openai", Name: "OpenAI", Family: "openai", BaseURL: "https://api.openai.com/v1", Model: "gpt-5"},
+		{ID: "anthropic", Name: "Anthropic Claude", Family: "anthropic", BaseURL: "https://api.anthropic.com", Model: "claude-sonnet-4-5"},
 		{ID: "gemini", Name: "Google Gemini", Family: "gemini", BaseURL: "https://generativelanguage.googleapis.com", Model: "gemini-2.5-pro"},
 		{ID: "xai", Name: "xAI Grok", Family: "openai", BaseURL: "https://api.x.ai/v1", Model: "grok-3"},
 		{ID: "ollama", Name: "Ollama (本机)", Family: "openai", BaseURL: "http://127.0.0.1:11434/v1", Model: "qwen3:32b"},

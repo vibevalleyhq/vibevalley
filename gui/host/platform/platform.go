@@ -643,10 +643,20 @@ func PickFiles(title string, multiple bool) ([]string, error) {
 
 // PickFolder opens a native directory picker dialog when the GUI loop is active.
 func PickFolder(title string) (string, error) {
+	return pickFolder(nil, title)
+}
+
+// PickFolder presents a window-owned directory picker. Call it off the UI thread.
+func (h *Host) PickFolder(title string) (string, error) {
+	return pickFolder(h.MainWindow(), title)
+}
+
+func pickFolder(parent *mygo.Window, title string) (string, error) {
 	if !IsAppRunning() {
 		return "", nil
 	}
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+		Parent:    parent,
 		Title:     title,
 		Directory: true,
 	})

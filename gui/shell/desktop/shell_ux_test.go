@@ -576,3 +576,65 @@ func TestRailPinsAndExactActivity(t *testing.T) {
 		}
 	}
 }
+
+func TestMoreRailStacksActiveTitleBelowIcon(t *testing.T) {
+	sh := NewShellWithOptions(nil, nil, false, Options{PrefsDir: t.TempDir()})
+	defer sh.Close()
+	sh.SetLocale(protocol.LocaleZh)
+	sh.Navigate(string(RouteSessions))
+	tt := myui.NewTester(func() { sh.renderMore(false, sh.Env.Palette) }, 390, 580)
+	defer tt.Close()
+	tt.Frame()
+	slot, ok := tt.Find(locales.RailMore())
+	label, shown := tt.Find(locales.DashboardRuns())
+	if !ok || !shown || label.Empty() || label.Y < slot.Center().Y || label.Y+label.H > slot.Y+slot.H || label.X < slot.X || label.X+label.W > slot.X+slot.W {
+		t.Errorf("active title %+v must fit below the icon in rail slot %+v", label, slot)
+	}
+	if err := tt.Click(locales.RailMore()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find(locales.MediaMediaLibrary()); !ok {
+		t.Fatal("More menu did not open")
+	}
+	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
+		t.Errorf("untracked %v, static effects %v", tt.Untracked(), tt.StaticEffects())
+	}
+}
+
+func TestOpeningServiceStepAndDisconnectedDiagnostics(t *testing.T) {
+	b := bridge.NewBridge(nil)
+	defer b.Close()
+	sh := NewShell(b, nil, false)
+	defer sh.Close()
+	tt := myui.NewTester(sh.View, 1100, 720)
+	defer tt.Close()
+	tt.Frame()
+	tt.Advance(3 * time.Second)
+	if !tt.HasText(locales.ShellConnectingService()) {
+		t.Fatalf("missing boot step: %v", tt.Texts())
+	}
+	for _, step := range []func() string{locales.ShellBootOpeningData, locales.ShellBootStartingListener} {
+		sh.SetOpeningStep(step)
+		sh.FlushPendingWake()
+		tt.Frame()
+		if !tt.HasText(step()) {
+			t.Fatalf("missing boot step %s", step())
+		}
+	}
+	b.SetStatus(bridge.ConnFailed, "connection refused")
+	sh.Bump()
+	tt.Frame()
+	if err := tt.Click("reconnect-diagnostics"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText(locales.ShellServiceDiagnostics()) || !tt.HasText(formatConnLostMessage(sh.Locale, "connection refused")) {
+		t.Fatalf("missing diagnostic detail: %v", tt.Texts())
+	}
+	retry := false
+	sh.OnReconnect = func() { retry = true }
+	if err := tt.Click("reconnect-retry-now"); err != nil || !retry {
+		t.Fatalf("retry was not dispatched: %v", err)
+	}
+}

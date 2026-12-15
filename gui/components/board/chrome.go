@@ -93,6 +93,19 @@ func TriagePanel(p design.Palette, props TriagePanelProps) {
 		})
 }
 
+func PulseLabel(pulse PulseFilter) string {
+	switch pulse {
+	case PulseBlocked:
+		return locales.BoardFilterBlocked()
+	case PulseInReview:
+		return locales.SharedStatusInReview()
+	case PulseOverdue:
+		return locales.BoardFilterOverdue()
+	default:
+		return locales.BoardFilterAny()
+	}
+}
+
 // FilterPanel renders the unified Board Scope, Pulse, and Repository filter controls inside a Popover.
 func FilterPanel(p design.Palette, props FilterPanelProps) {
 	activePulse := props.Pulse
@@ -101,16 +114,13 @@ func FilterPanel(p design.Palette, props FilterPanelProps) {
 	}
 	pills := []struct {
 		id    PulseFilter
-		label string
 		count int
 		warn  bool
 	}{
-		{PulseAll, locales.CommonAll(), props.PulseCounts.All, false},
-		{PulseActive, locales.BoardActive(), props.PulseCounts.Active, false},
-		{PulseBlocked, "Blocked", props.PulseCounts.Blocked, true},
-		{PulseInReview, "In Review", props.PulseCounts.InReview, false},
-		{PulseOverdue, "Overdue", props.PulseCounts.Overdue, true},
-		{PulseTriage, "Triage", props.PulseCounts.Triage, false},
+		{PulseAll, props.PulseCounts.All, false},
+		{PulseBlocked, props.PulseCounts.Blocked, true},
+		{PulseInReview, props.PulseCounts.InReview, false},
+		{PulseOverdue, props.PulseCounts.Overdue, true},
 	}
 
 	myui.Column().
@@ -125,14 +135,14 @@ func FilterPanel(p design.Palette, props FilterPanelProps) {
 					style.TextColor(p.Ink),
 				)
 				if props.HasActive && props.OnClear != nil {
-					design.ActionButton("Clear", design.ButtonGhost, p).
+					design.ActionButton(locales.BoardFilterReset(), design.ButtonGhost, p).
 						Label("board-filter-clear").
 						OnClick(props.OnClear)
 				}
 			})
 
 			myui.Column().Style(style.Width(style.Percent(100)), style.Gap(5)).Children(func() {
-				myui.Text("Scope").Style(
+				myui.Text(locales.BoardFilterScope()).Style(
 					design.FontSans(),
 					style.FontSize(11),
 					style.TextColor(p.Muted),
@@ -150,7 +160,7 @@ func FilterPanel(p design.Palette, props FilterPanelProps) {
 			})
 
 			myui.Column().Style(style.Width(style.Percent(100)), style.Gap(5)).Children(func() {
-				myui.Text("Status").Style(
+				myui.Text(locales.BoardFilterCondition()).Style(
 					design.FontSans(),
 					style.FontSize(11),
 					style.TextColor(p.Muted),
@@ -185,7 +195,7 @@ func FilterPanel(p design.Palette, props FilterPanelProps) {
 								}
 							}).
 							Children(func() {
-								myui.Text(item.label).Style(
+								myui.Text(PulseLabel(item.id)).Style(
 									design.FontSans(),
 									style.FontSize(11),
 									style.FontWeight(design.FontWeightRegular),
@@ -200,7 +210,7 @@ func FilterPanel(p design.Palette, props FilterPanelProps) {
 
 			if len(props.Repos) > 0 {
 				myui.Column().Style(style.Width(style.Percent(100)), style.Gap(5)).Children(func() {
-					myui.Text("Repository").Style(
+					myui.Text(locales.BoardLookRepo()).Style(
 						design.FontSans(),
 						style.FontSize(11),
 						style.TextColor(p.Muted),

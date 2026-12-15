@@ -96,24 +96,14 @@ func (q *Queries) MediaFindLibraryItem(ctx context.Context, attachmentID string)
 	return i, err
 }
 
-const mediaHardDeleteLibraryItem = `-- name: MediaHardDeleteLibraryItem :exec
-DELETE FROM media_library_item
-WHERE attachment_id = ? AND source_job_id IS NULL
-`
-
-func (q *Queries) MediaHardDeleteLibraryItem(ctx context.Context, attachmentID string) error {
-	_, err := q.db.ExecContext(ctx, mediaHardDeleteLibraryItem, attachmentID)
-	return err
-}
-
 const mediaKeepLibraryItem = `-- name: MediaKeepLibraryItem :exec
 INSERT INTO media_library_item (
     attachment_id, kind, origin, added_at, last_at, source_job_id, removed_at
 )
 VALUES (?, ?, ?, ?, ?, NULL, NULL)
 ON CONFLICT (attachment_id) DO UPDATE SET
-    kind = CASE WHEN media_library_item.removed_at IS NOT NULL THEN EXCLUDED.kind ELSE media_library_item.kind END,
-    origin = CASE WHEN media_library_item.removed_at IS NOT NULL THEN EXCLUDED.origin ELSE media_library_item.origin END,
+    kind = CASE WHEN media_library_item.removed_at IS NOT NULL AND EXCLUDED.kind <> 'uploaded' THEN EXCLUDED.kind ELSE media_library_item.kind END,
+    origin = CASE WHEN media_library_item.removed_at IS NOT NULL AND EXCLUDED.kind <> 'uploaded' THEN EXCLUDED.origin ELSE media_library_item.origin END,
     last_at = CASE WHEN media_library_item.last_at >= EXCLUDED.last_at THEN media_library_item.last_at ELSE EXCLUDED.last_at END,
     removed_at = NULL
 `
@@ -851,7 +841,14 @@ INSERT INTO media_library_item (
     attachment_id, kind, origin, added_at, last_at, source_job_id, removed_at
 )
 VALUES (?, ?, ?, ?, ?, ?, NULL)
-ON CONFLICT DO NOTHING
+ON CONFLICT DO UPDATE SET
+    kind = EXCLUDED.kind,
+    origin = EXCLUDED.origin,
+    added_at = EXCLUDED.added_at,
+    last_at = EXCLUDED.last_at,
+    source_job_id = EXCLUDED.source_job_id,
+    removed_at = NULL
+WHERE media_library_item.removed_at IS NOT NULL AND media_library_item.source_job_id IS NULL
 `
 
 type MediaRecordGeneratedLibraryItemParams struct {
@@ -908,7 +905,7 @@ func (q *Queries) MediaSaveJob(ctx context.Context, arg MediaSaveJobParams) erro
 const mediaSoftRemoveLibraryItem = `-- name: MediaSoftRemoveLibraryItem :exec
 UPDATE media_library_item
 SET removed_at = ?
-WHERE attachment_id = ? AND source_job_id IS NOT NULL
+WHERE attachment_id = ? AND removed_at IS NULL
 `
 
 type MediaSoftRemoveLibraryItemParams struct {

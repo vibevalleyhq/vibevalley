@@ -83,11 +83,13 @@ func (pg *Page) renderIssueMetaBlock(
 		notice := ex.statusNotice
 		pg.extraMu.Unlock()
 
+		showEvidence := (iss.PullRequest != nil || hasDeliveryRecord(iss.DeliveryEvidence)) &&
+			(iss.Stage.State != protocol.IssueStageKindReviewing || resolveIssueDetailMode(*iss) != detailModeActive)
 		hasMeta := notice != "" ||
 			(iss.Acceptance != nil && iss.Acceptance.Total > 0) ||
 			(iss.AcceptanceNoteId != nil && *iss.AcceptanceNoteId != "") ||
 			len(iss.Findings) > 0 ||
-			iss.DeliveryEvidence != nil || iss.PullRequest != nil
+			showEvidence
 		if !hasMeta {
 			return
 		}
@@ -101,7 +103,9 @@ func (pg *Page) renderIssueMetaBlock(
 				)
 			}
 
-			pg.renderIssueEvidenceCollapsible(s, p, iss)
+			if showEvidence {
+				pg.renderIssueEvidenceCollapsible(s, p, iss)
+			}
 
 			pg.renderIssueAcceptanceCard(s, p, ex, *iss, "")
 

@@ -51,7 +51,8 @@ func noteEntryFromProtocol(n protocol.Note) noteEntry {
 		parentID = string(*n.ParentId)
 	}
 	return noteEntry{
-		ID:       string(n.ID),
+		ID:      string(n.ID),
+		Updated: max(n.At, n.Updated), Preview: n.Preview,
 		ParentID: parentID,
 		Title:    n.Title,
 		NoteType: n.NoteType,
@@ -130,8 +131,8 @@ type notesDocSnap struct {
 	mdSource       string
 	chartSpec      chart.ChartSpec
 	motionProject  *motion.Project
-	motionTime      float64
-	motionPlaying   bool
+	motionTime     float64
+	motionPlaying  bool
 	pendingSugs    []noteSuggestionItem
 }
 
@@ -142,7 +143,7 @@ func (st *Page) snapshotNotesChrome() notesChromeSnap {
 	maps.Copy(collapsed, st.TreeCollapsed)
 	var pending []noteSuggestionItem
 	for _, sug := range st.Suggestions {
-		if st.ServerSynced && sug.ID == "sug-1" {
+		if sug.NoteID != st.SelectedNoteID.Peek() || st.ServerSynced && sug.ID == "sug-1" {
 			continue
 		}
 		if sug.Status == "pending" {
@@ -178,7 +179,7 @@ func (st *Page) snapshotNotesDoc() notesDocSnap {
 	b2Text, _ := st.CRDT.TextGet("b2")
 	var pending []noteSuggestionItem
 	for _, sug := range st.Suggestions {
-		if st.ServerSynced && sug.ID == "sug-1" {
+		if sug.NoteID != st.SelectedNoteID.Peek() || st.ServerSynced && sug.ID == "sug-1" {
 			continue
 		}
 		if sug.Status == "pending" {
@@ -199,8 +200,8 @@ func (st *Page) snapshotNotesDoc() notesDocSnap {
 		mdSource:       st.currentMarkdownLocked(),
 		chartSpec:      st.ChartSpec,
 		motionProject:  st.MotionProject,
-		motionTime:      st.MotionTimeSecs,
-		motionPlaying:   st.MotionPlaying,
+		motionTime:     st.MotionTimeSecs,
+		motionPlaying:  st.MotionPlaying,
 		pendingSugs:    pending,
 	}
 }
@@ -240,17 +241,22 @@ func defaultNotesChartSpec() chart.ChartSpec {
 	}
 }
 
-const defaultNotesMotionTSX = `import { defineMotion, scene, Box, Text } from "vv:motion"
+const defaultNotesMotionTSX = `import { defineMotion, scene, Box, Text, ref } from "vv:motion"
 
-const preview = scene("preview", { duration: 2.0 }, () => (
+const preview = scene("preview", { duration: 2.0 }, ({ tl }) => {
+  const orb = ref()
+  tl.to(orb, { y: -14, opacity: 1 }, { dur: 1 })
+    .to(orb, { y: 14, opacity: 0.56 }, { dur: 1 })
+  return (
   <Box id="card" dir="row" w={440} h={148} pad={24} gap={18} radius={14} fill="#FFFFFF" stroke="#4D7A2A" lineWidth={2} align="center">
-    <Box id="orb" w={52} h={52} radius={26} fill="#4D7A2A" />
-    <Box dir="col" gap={6}>
+    <Box id="orb" ref={orb} y={14} opacity={0.56} w={52} h={52} radius={26} fill="#4D7A2A" />
+    <Box dir="col" w={322} gap={6}>
       <Text id="headline" size={18} color="#1E201E">VibeValley Motion Stage</Text>
-      <Text id="subline" size={12} color="#646964">Declarative TSX motion preview mounted in MotionHost</Text>
+      <Text id="subline" w={268} h={36} wrap={true} size={12} color="#646964">Declarative TSX motion preview mounted in MotionHost</Text>
     </Box>
   </Box>
-))
+  )
+})
 
 export default defineMotion({
   title: "Notes Motion Preview",

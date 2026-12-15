@@ -275,6 +275,8 @@ func floatingToolbarIconBtn(label, tooltip, icon string, iconSize float32, color
 		})
 }
 
+const messageToolbarOverhang = 12
+
 // RenderFloatingMessageToolbar renders the progressive-disclosure hover pill (#019):
 // 4 primary icons (React, Thread, Share Card, More) with Pin/Edit/Quote/Promote/Delete tucked in More (#061/#099).
 func (pg *Page) RenderFloatingMessageToolbar(s *shell.Shell, p design.Palette, msg MessageView) {
@@ -299,7 +301,7 @@ func (pg *Page) RenderFloatingMessageToolbar(s *shell.Shell, p design.Palette, m
 
 	toolbarAttrs := []style.Attr{
 		style.Position(style.Absolute),
-		style.Top(-12),
+		style.Top(-messageToolbarOverhang),
 		style.Right(8),
 		style.ZIndex(20),
 		style.Align(style.End),
@@ -361,7 +363,7 @@ func (pg *Page) RenderFloatingMessageToolbar(s *shell.Shell, p design.Palette, m
 				bumpChannelUI(s, ex)
 			})
 			floatingToolbarIconBtn("msg-thread-"+string(msg.ID), locales.ChannelsReplyInThread(), "thread", 15, p.Ink, p.Hover, func() {
-				_ = pg.CreateMessageThread(s, msg.ID)
+
 				root := protocol.ChatMessage{Id: msg.ID, Channel: msg.ChannelID, Name: msg.Author, Text: msg.Text, At: msg.At}
 				pg.OpenChannelPanel(s, ChannelPanelThread, &root)
 			})

@@ -13,6 +13,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -187,6 +188,7 @@ type Page struct {
 	extra     *boardExtraState
 
 	// Cross-page callbacks wired by Workbench.
+	OnOpenProject          func(*shell.Shell)
 	OnStartIssueInProjects func(s *shell.Shell, iss protocol.Issue)
 	OnOpenSession          func(s *shell.Shell, sessionID string)
 	OnOpenMarkdownLink     func(s *shell.Shell, url string)
@@ -346,9 +348,19 @@ func (pg *Page) SetRepoFilter(repo string) {
 	pg.mu.Unlock()
 }
 
-// SetScope updates the active issue scope filter ("all" | "active" | "backlog" | "closed").
+// SetScope opens a dashboard queue independently of earlier board filters.
 func (pg *Page) SetScope(scope string) {
 	if pg == nil {
+		return
+	}
+	pg.ClearBoardFilters(nil)
+	if scope == "review" {
+		// Match the KPI count even if the board previously hid child issues.
+		if look := pg.BoardLook(); look.Hierarchy != "all" || pg.DisplayConfig().Hierarchy == "root" {
+			look.Hierarchy = "all"
+			pg.SetBoardLook(nil, look)
+		}
+		pg.SetPulseFilter(nil, bizboard.PulseInReview)
 		return
 	}
 	pg.mu.Lock()

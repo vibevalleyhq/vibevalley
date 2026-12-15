@@ -16,6 +16,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 )
 
 // ShareCardStyle selects the visual theme of a VibeValley Share Card.
@@ -137,6 +138,77 @@ func auroraBackdropBitmap() *myui.Bitmap {
 	return auroraBackdropBmp
 }
 
+func shareCardLineHeight(theme ShareCardStyle) int {
+	switch theme {
+	case ShareCardStyleCamera:
+		return 22
+	case ShareCardStyleObsidian, ShareCardStyleAurora:
+		return 24
+	default:
+		return 25
+	}
+}
+
+// Frame includes the theme's insets, header and text padding.
+// Watermark includes the gap before the optional footer.
+func shareCardTextRoom(cfg ShareCardConfig, height, frame, watermark int) int {
+	if cfg.ShowWatermarkBar {
+		return height - frame - watermark
+	}
+	return height - frame
+}
+
+var (
+	cardPaperFont  = style.Of(design.FontSans(), style.FontSize(15), style.FixedLineHeight(shareCardLineHeight(ShareCardStylePaper)))
+	cardCameraFont = style.Of(design.FontSans(), style.FontSize(13.5), style.FixedLineHeight(shareCardLineHeight(ShareCardStyleCamera)))
+	cardDarkFont   = style.Of(design.FontSans(), style.FontSize(14.5), style.FixedLineHeight(shareCardLineHeight(ShareCardStyleAurora)))
+)
+
+// The studio measures line wrapping at the actual unscaled body width.
+// The exporter uses the identical view with no reactive size observer.
+type cardBodyMetrics struct {
+	size  myui.Reader[myui.Size]
+	font  style.Attr
+	text  string
+	lines int
+}
+
+func (m *cardBodyMetrics) mount(cfg ShareCardConfig, limit, room int) myui.Element {
+	line := shareCardLineHeight(cfg.Style)
+	text := shareCardTrimText(cfg.Text, shareCardMaxTextRunes(cfg, limit))
+	lines := max(1, room/line)
+	font := cardPaperFont
+	switch cfg.Style {
+	case ShareCardStyleCamera:
+		font = cardCameraFont
+	case ShareCardStyleAurora, ShareCardStyleObsidian:
+		font = cardDarkFont
+	}
+	body := myui.Text(text).Style(font, style.MaxLines(lines))
+	if m != nil {
+		*m = cardBodyMetrics{size: body.Size(), font: font, text: text, lines: lines}
+	}
+	return body
+}
+
+func (m cardBodyMetrics) hiddenLines(original string) int {
+	if m.size == nil {
+		return 0
+	}
+	w := m.size.Get().Width
+	if w <= 0 {
+		return 0
+	}
+	full := strings.TrimSpace(original)
+	lines := len(myui.ShapeText(full, m.font, w).Lines)
+	visible := m.lines
+	if m.text != full {
+		visible = min(visible, len(myui.ShapeText(m.text, m.font, w).Lines))
+		return max(1, lines-visible)
+	}
+	return max(0, lines-visible)
+}
+
 func shareCardCanvasSize(cfg ShareCardConfig, imgW, imgH int) (int, int) {
 	switch cfg.Aspect {
 	case ShareCardAspectPortrait:
@@ -167,8 +239,7 @@ func shareCardCanvasSize(cfg ShareCardConfig, imgW, imgH int) (int, int) {
 				rc := utf8.RuneCountInString(para)
 				lines += max(1, (rc+25)/26)
 			}
-			textH := min(lines*24+40, 440)
-			h += textH
+			h += lines*shareCardLineHeight(cfg.Style) + 40
 		}
 		if h < 320 {
 			h = 320
@@ -203,17 +274,21 @@ func shareCardImageBoxSize(cfg ShareCardConfig, maxW, maxH float32, imgW, imgH i
 // RenderShareCardView renders the declarative VibeValley Share Card used by both
 // the live Studio preview and the 2x Retina offscreen PNG exporter.
 func RenderShareCardView(cfg ShareCardConfig, imgBmp *myui.Bitmap, imgW, imgH int) {
+	renderShareCard(cfg, imgBmp, imgW, imgH, nil)
+}
+
+func renderShareCard(cfg ShareCardConfig, imgBmp *myui.Bitmap, imgW, imgH int, body *cardBodyMetrics) {
 	cfg = normalizeShareCardConfig(cfg)
 	cw, ch := shareCardCanvasSize(cfg, imgW, imgH)
 	switch cfg.Style {
 	case ShareCardStyleCamera:
-		renderShareCardCamera(cfg, cw, ch, imgBmp, imgW, imgH)
+		renderShareCardCamera(cfg, cw, ch, imgBmp, imgW, imgH, body)
 	case ShareCardStyleAurora:
-		renderShareCardAurora(cfg, cw, ch, imgBmp, imgW, imgH)
+		renderShareCardAurora(cfg, cw, ch, imgBmp, imgW, imgH, body)
 	case ShareCardStyleObsidian:
-		renderShareCardObsidian(cfg, cw, ch, imgBmp, imgW, imgH)
+		renderShareCardObsidian(cfg, cw, ch, imgBmp, imgW, imgH, body)
 	default:
-		renderShareCardPaper(cfg, cw, ch, imgBmp, imgW, imgH)
+		renderShareCardPaper(cfg, cw, ch, imgBmp, imgW, imgH, body)
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 func TestAssistantMessageRendersFullContentWithoutShowAll(t *testing.T) {
@@ -216,7 +217,7 @@ func TestComposerFocusSurvivalHudPromptDockAndSwarmPanel(t *testing.T) {
 						Zh:                 true,
 					}
 				},
-				OnBindInput: func(el myui.Element) { inputEl = el },
+				OnBindInput: func(el *myui.TextAreaElement) { inputEl = el.Element },
 			})
 		})
 	}, 1024, 800)
@@ -788,5 +789,39 @@ func TestAgenticUISuiteContextQuoteSessionHistoryTestParserAndFileTree(t *testin
 	}
 	if staticFx := tester.StaticEffects(); len(staticFx) > 0 {
 		t.Fatalf("expected 0 static effects, got %+v", staticFx)
+	}
+}
+
+func TestRemoveFileMentionKeepsChinesePunctuation(t *testing.T) {
+	for _, s := range []string{"），指出潜在风险并运行相关测试。", "，保留我的说明", "。", "；补充说明"} {
+		draft := "请审查（重点看 @internal/api/http.go" + s + "\n  缩进不动"
+		parts := chat.ExtractDraftParts(draft)
+		if len(parts) != 1 || parts[0].Path != "internal/api/http.go" {
+			t.Fatalf("parts=%+v", parts)
+		}
+		if got := chat.RemoveDraftPart(draft, parts[0].Token); got != "请审查（重点看 "+s+"\n  缩进不动" {
+			t.Fatalf("lost suffix: %q", got)
+		}
+	}
+}
+
+func TestToolApprovalShowsRuntimeScope(t *testing.T) {
+	for _, tc := range []struct{ runtime, expected string }{
+		{"codex", fmt.Sprintf(locales.ChatPermissionSessionScope(), "Bash")},
+		{"pi", fmt.Sprintf(locales.ChatPermissionOnceScope(), "Bash")},
+		{"antigravity", fmt.Sprintf(locales.ChatPermissionAgentScope(), "antigravity", "Bash")},
+	} {
+		t.Run(tc.runtime, func(t *testing.T) {
+			tt := myui.NewTester(func() {
+				chat.ToolApprovalCard(design.LightPalette, chat.ToolApprovalCardProps{Runtime: tc.runtime, Tool: "Bash", Summary: "go test ./..."})
+			}, 578, 380)
+			defer tt.Close()
+			tt.Frame()
+			hint, visible := tt.Find("chat-perm-scope-standalone")
+			action, actionVisible := tt.Find("chat-perm-allow-always-standalone")
+			if !visible || !actionVisible || hint.Y+hint.H > action.Y || action.Y+action.H > 380 || !tt.HasText(tc.expected) {
+				t.Fatalf("incorrect permission scope for %s: %v", tc.runtime, tt.Texts())
+			}
+		})
 	}
 }

@@ -3,8 +3,12 @@ package blocks
 import (
 	"testing"
 
+	"github.com/egoist/mygo/style"
+	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/engine"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 func TestSceneTracksIdentityAndClearsMissingRows(t *testing.T) {
@@ -87,6 +91,40 @@ func TestWorkerActionsDriveDifferentStations(t *testing.T) {
 	} {
 		if got := workerState(tc.action, 0); got != tc.want {
 			t.Errorf("%s: got %s want %s", tc.action, got, tc.want)
+		}
+	}
+}
+
+func TestFarmTimeButtonStaysReadableAtDusk(t *testing.T) {
+	for _, p := range []design.Palette{design.LightPalette, design.DarkPalette} {
+		stage := NewFarmStage()
+		stage.Paused = true
+		stage.CycleTimeOfDay()
+		tt := myui.NewTester(func() {
+			stage.Render(nil, p, func() { stage.CycleTimeOfDay() }, func() {}, func() {})
+		}, 320, 640)
+		defer tt.Close()
+		tt.Frame()
+		r, ok := tt.Find(locales.MobileFarmChangeTime())
+		if !ok || stage.world.TimeOfDay != engine.TimeDusk {
+			t.Fatalf("missing time button at dusk: %v", r)
+		}
+		for i, want := range []style.Color{p.Elevated, p.Hover.Over(p.Elevated)} {
+			if i == 1 {
+				tt.MoveTo(r.Center())
+				tt.Frame()
+			}
+			// Sample inside the button, clear of its centered icon and border.
+			px := tt.Image().RGBAAt(int(r.X+4), int(r.Y+r.H/2))
+			if px.R != want.R || px.G != want.G || px.B != want.B {
+				t.Errorf("dark=%t hover=%t: got %v, want opaque %v", p.Dark, i == 1, px, want)
+			}
+		}
+		if err := tt.Click(locales.MobileFarmChangeTime()); err != nil || stage.world.TimeOfDay != engine.TimeNight {
+			t.Fatalf("dusk did not advance to night: %v", err)
+		}
+		if u, st := tt.Untracked(), tt.StaticEffects(); len(u)+len(st) != 0 {
+			t.Errorf("untracked %v, static %v", u, st)
 		}
 	}
 }

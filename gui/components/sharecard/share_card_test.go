@@ -395,3 +395,127 @@ func TestLightboxOpenRenderAndClose(t *testing.T) {
 		t.Fatalf("expected lightbox closed after CloseModal")
 	}
 }
+
+func TestShareCardBodyLineHeight(t *testing.T) {
+	const body = "Preview\n正文与署名\nEnd"
+	for theme, line := range map[ShareCardStyle]float32{
+		ShareCardStylePaper: 25, ShareCardStyleCamera: 22,
+		ShareCardStyleAurora: 24, ShareCardStyleObsidian: 24,
+	} {
+		t.Run(string(theme), func(t *testing.T) {
+			cfg := ShareCardConfig{Text: body, Style: theme, ShowText: true, ShowWatermarkBar: true}
+			w, h := shareCardCanvasSize(cfg, 0, 0)
+			tt := myui.NewTester(func() { RenderShareCardView(cfg, nil, 0, 0) }, float32(w), float32(h))
+			defer tt.Close()
+			tt.Frame()
+			r, ok := tt.Find(body)
+			if !ok || r.H < line*3-1 || r.H > line*3+1 || r.Y < 0 || r.Y+r.H > float32(h) {
+				t.Fatalf("three lines at %v DIP should fit on the card, got %+v (found=%v)", line, r, ok)
+			}
+		})
+	}
+}
+
+func TestShareCardPreviewFitsStage(t *testing.T) {
+	st := NewStudio(HostHooks{})
+	defer st.Close()
+	st.Open(ShareCardConfig{Text: strings.Repeat("多行正文和署名\n", 18)})
+	tt := myui.NewTester(func() { st.RenderModal(design.LightPalette) }, 1440, 900)
+	defer tt.Close()
+	for _, size := range [][2]float32{{1440, 900}, {860, 620}} {
+		tt.Resize(size[0], size[1])
+		for _, aspect := range []string{"auto", "wide", "portrait", "square"} {
+			tt.Frame()
+			if err := tt.Click("share-aspect-" + aspect); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			tt.Frame()
+			stage, ok := tt.Find("share-card-preview-stage")
+			card, found := tt.Find("share-card-preview-canvas")
+			if !ok || !found || card.W <= 0 || card.H <= 0 || card.X < stage.X || card.Y < stage.Y || card.X+card.W > stage.X+stage.W || card.Y+card.H > stage.Y+stage.H {
+				t.Fatalf("%v %s: canvas %+v must fit stage %+v", size, aspect, card, stage)
+			}
+		}
+	}
+	if len(tt.Untracked()) > 0 || len(tt.StaticEffects()) > 0 {
+		t.Fatalf("untracked %v, static effects %v", tt.Untracked(), tt.StaticEffects())
+	}
+}
+
+func TestShareCardLongTextClearsFooter(t *testing.T) {
+	photo := makeSyntheticPhotoPNG(t, 120, 160)
+	bmp, iw, ih := decodeShareCardImage(photo)
+	body := strings.TrimSpace(strings.Repeat("长文\n", 40))
+	for _, theme := range []ShareCardStyle{ShareCardStylePaper, ShareCardStyleCamera, ShareCardStyleAurora, ShareCardStyleObsidian} {
+		for _, aspect := range []ShareCardAspect{ShareCardAspectAuto, ShareCardAspectPortrait, ShareCardAspectSquare, ShareCardAspectWide} {
+			for _, withPhoto := range []bool{false, true} {
+				cfg := ShareCardConfig{Style: theme, Aspect: aspect, Text: body, ShowText: true, ShowWatermarkBar: true, CustomCaption: "Photo"}
+				if withPhoto {
+					cfg.ImageRaw, cfg.ShowImage = photo, true
+				}
+				w, h := shareCardCanvasSize(cfg, iw, ih)
+				tt := myui.NewTester(func() { RenderShareCardView(cfg, bmp, iw, ih) }, float32(w), float32(h))
+				tt.Frame()
+				r, ok := tt.Find(body)
+				footer, found := tt.Find("VibeValley")
+				tt.Close()
+				if !ok || !found || r.H <= 0 || r.Y < 0 || r.Y+r.H+10 > footer.Y || footer.Y+footer.H > float32(h) {
+					t.Errorf("%s %s photo=%v: text %+v must clear footer %+v on height %d", theme, aspect, withPhoto, r, footer, h)
+				}
+			}
+		}
+	}
+}
+
+func TestShareCardFooterKeepsBrandSeparateFromLongSource(t *testing.T) {
+	for _, theme := range []ShareCardStyle{ShareCardStylePaper, ShareCardStyleAurora, ShareCardStyleObsidian} {
+		cfg := ShareCardConfig{Style: theme, ShowWatermarkBar: true, ShowMeta: true, SourceLabel: strings.Repeat("较长的标题", 14), Timestamp: "2026.12.15"}
+		w, h := shareCardCanvasSize(cfg, 0, 0)
+		tt := myui.NewTester(func() { RenderShareCardView(cfg, nil, 0, 0) }, float32(w), float32(h))
+		tt.Frame()
+		brand, ok := tt.Find("VibeValley")
+		meta, found := tt.Find(shareCardMetaLine(cfg))
+		tt.Close()
+		if !ok || !found || brand.W < 55 || brand.X+brand.W+12 > meta.X || meta.X+meta.W > float32(w) {
+			t.Errorf("%s: brand %+v too close to metadata %+v", theme, brand, meta)
+		}
+	}
+}
+
+func TestShareCardOverflowPreviewMatchesExport(t *testing.T) {
+	st := NewStudio(HostHooks{})
+	defer st.Close()
+	body := strings.TrimSpace(strings.Repeat("原文预览\n", 50))
+	cfg := ShareCardConfig{Text: body, Style: ShareCardStylePaper, Aspect: ShareCardAspectWide, ShowText: true, ShowWatermarkBar: true, SourceLabel: "文档标题"}
+	st.Open(cfg)
+	tt := myui.NewTester(func() { st.RenderModal(design.LightPalette) }, 1440, 900)
+	defer tt.Close()
+	settle := func() { tt.Frame(); tt.Frame(); tt.Frame() }
+	settle()
+	if !tt.HasText("42") {
+		t.Fatalf("expected 50 - 8 = 42 hidden lines, got %v", tt.Texts())
+	}
+	before, _, _, _ := st.previewSnapshot(st.textSig.Peek(), st.captionSig.Peek())
+	if err := tt.Click("share-card-expand"); err != nil {
+		t.Fatal(err)
+	}
+	settle()
+	if _, ok := tt.Find("share-card-full-text"); !ok {
+		t.Fatal("missing scrollable original text")
+	}
+	after, _, _, _ := st.previewSnapshot(st.textSig.Peek(), st.captionSig.Peek())
+	if before.Text != after.Text || before.SourceLabel != after.SourceLabel || before.Aspect != after.Aspect {
+		t.Fatal("expanded preview changed exported content")
+	}
+	if err := tt.Click("share-card-expand"); err != nil {
+		t.Fatal(err)
+	}
+	settle()
+	if _, ok := tt.Find("share-card-full-text"); ok {
+		t.Fatal("preview failed to collapse")
+	}
+	if len(tt.Untracked())+len(tt.StaticEffects()) > 0 {
+		t.Fatalf("untracked=%v static=%v", tt.Untracked(), tt.StaticEffects())
+	}
+}

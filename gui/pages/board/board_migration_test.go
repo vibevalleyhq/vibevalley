@@ -331,13 +331,13 @@ func TestI4PulseDisplayCalendarReopenAndPreviewGuards(t *testing.T) {
 	if _, ok := tt.Find("board-filter-panel"); !ok {
 		t.Fatal("expected board-filter-panel inside Filter popover")
 	}
-	if err := tt.Click("pulse-pill-triage"); err != nil {
-		t.Fatalf("click pulse-pill-triage: %v", err)
+	if err := tt.Click("Scope Backlog"); err != nil {
+		t.Fatalf("click Scope Backlog: %v", err)
 	}
 	if err := pg.SuggestBoardTriage(s, "iss-3"); err != nil {
 		t.Fatalf("SuggestBoardTriage: %v", err)
 	}
-	pg.SetPulseFilter(s, bizboard.PulseAll)
+	pg.ClearBoardFilters(s)
 	tt.Frame()
 	if err := tt.Click(locales.BoardTriageSuggestions()); err != nil {
 		t.Fatalf("click board-triage-trigger: %v", err)

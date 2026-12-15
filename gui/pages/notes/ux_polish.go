@@ -13,6 +13,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 // --- #033: Per-Note Scroll Position Persistence ---
@@ -66,6 +67,8 @@ func allNotesSlashCommands(s *shell.Shell) []notesSlashCommand {
 		{ID: "todo", Command: "/todo", Aliases: []string{"todo", "task", "待办", "任务"}, Label: lbl("任务清单", "Task checklist"), Icon: "check", Kind: protocol.BlockKindTypeTodo},
 		{ID: "quote", Command: "/quote", Aliases: []string{"quote", "yy", "引用"}, Label: lbl("引用块", "Quote"), Icon: "thread", Kind: protocol.BlockKindTypeQuote},
 		{ID: "image", Command: "/image", Aliases: []string{"image", "img", "pic", "图片"}, Label: lbl("嵌入图片", "Embed image"), Icon: "image", Kind: protocol.BlockKindTypeMedia, Action: "image"},
+		{ID: "video", Command: "/video", Aliases: []string{"video", "shipin", "视频"}, Label: locales.NotesSlashVideo(), Icon: "video", Kind: protocol.BlockKindTypeMedia, Action: "video"},
+		{ID: "audio", Command: "/audio", Aliases: []string{"audio", "yinpin", "音频"}, Label: locales.NotesSlashAudio(), Icon: "audio", Kind: protocol.BlockKindTypeMedia, Action: "audio"},
 		{ID: "share", Command: "/share", Aliases: []string{"share", "card", "分享", "卡片"}, Label: lbl("生成分享卡片", "Share card"), Icon: "open", Action: "share"},
 		{ID: "h2", Command: "/h2", Aliases: []string{"h2", "heading", "标题"}, Label: lbl("二级标题", "Heading 2"), Icon: "notes", Kind: protocol.BlockKindTypeHeading},
 		{ID: "bulleted", Command: "/bullet", Aliases: []string{"bullet", "ul", "list", "列表"}, Label: lbl("无序列表", "Bulleted list"), Icon: "indent", Kind: protocol.BlockKindTypeBulleted},
@@ -143,7 +146,7 @@ func (st *Page) executeSlashCommand(s *shell.Shell, noteID, blockID string, cmd 
 		}
 		st.bumpOverlay(s)
 		st.openNotesShareCardStudio(s, title, clean)
-	case "image":
+	case "image", "video", "audio":
 		st.mu.Lock()
 		st.SlashMenuOpen, st.SlashMenuIdx, st.AssetPanelOpen = false, 0, true
 		st.uxLocked().SlashQuery = ""
@@ -152,11 +155,20 @@ func (st *Page) executeSlashCommand(s *shell.Shell, noteID, blockID string, cmd 
 		if notesIsEn(s) {
 			capTxt = "Image caption"
 		}
+		kind := protocol.MediaKindImage
+		if cmd.Action == "video" {
+			kind = protocol.MediaKindVideo
+			capTxt = locales.NotesSlashVideo()
+		}
+		if cmd.Action == "audio" {
+			kind = protocol.MediaKindAudio
+			capTxt = locales.NotesSlashAudio()
+		}
 		mediaBlk := protocol.DocBlock{
 			ID: fmt.Sprintf("blk_media_%d", st.NextBlockSeq),
 			Kind: protocol.BlockKind{
 				Type:  protocol.BlockKindTypeMedia,
-				Media: &protocol.BlockMedia{MediaKind: protocol.MediaKindImage, Src: "", Caption: &capTxt},
+				Media: &protocol.BlockMedia{MediaKind: kind, Src: "", Caption: &capTxt},
 			},
 		}
 		var ops []protocol.DocMutationOp
@@ -174,9 +186,9 @@ func (st *Page) executeSlashCommand(s *shell.Shell, noteID, blockID string, cmd 
 			st.DocBlocks = note.InsertBlockAfter(st.DocBlocks, afterPtr, mediaBlk)
 			ops = []protocol.DocMutationOp{{Op: protocol.DocMutationOpInsertBlock, InsertBlock: &protocol.DocMutationInsertBlock{Block: mediaBlk, AfterBlockId: afterPtr}}}
 		}
-		st.LastStatusMsg = "已插入图片块，请选择图片文件"
+		st.LastStatusMsg = locales.NotesPickFile()
 		st.mu.Unlock()
-		_ = st.applyDocOpsRPC(s, noteID, ops, "insert image block")
+		_ = st.applyDocOpsRPC(s, noteID, ops, "insert "+cmd.Action+" block")
 		st.bump(s)
 	default:
 		st.insertSlashBlockRPC(s, noteID, cmd.Kind)

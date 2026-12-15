@@ -445,21 +445,26 @@ func renderNotesBacklinksPopoverItems(p design.Palette, s *shell.Shell, st *Page
 func (st *Page) activeNoteExcerpt() string {
 	st.mu.Lock()
 	defer st.mu.Unlock()
+	// Other note types can retain blocks from the previously opened document.
+	entry := st.selectedEntryLocked()
+	if entry.NoteType != protocol.NoteTypeDoc {
+		return ""
+	}
 	if len(st.DocBlocks) > 0 {
 		var parts []string
 		for _, b := range st.DocBlocks {
 			if t := strings.TrimSpace(docBlockPlainText(b)); t != "" {
 				parts = append(parts, t)
 			}
-			if len(parts) >= 3 {
-				break
-			}
 		}
 		if len(parts) > 0 {
 			return strings.Join(parts, "\n\n")
 		}
 	}
-	return strings.TrimSpace(st.currentMarkdownLocked())
+	if !st.ServerSynced && !st.LoadedCustomDoc && entry.ID == "note-arch" {
+		return strings.TrimSpace(st.currentMarkdownLocked())
+	}
+	return ""
 }
 
 func (st *Page) openNotesShareCardStudio(s *shell.Shell, noteTitle, text string) {

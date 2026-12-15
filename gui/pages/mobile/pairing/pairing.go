@@ -63,10 +63,10 @@ func Render(s *shell.Shell) {
 
 				shell.Card("mobile-pair-form-card", p, func() {
 					design.Text(locales.MobilePairTitle(), design.RoleTitle, p)
-					design.Text(locales.MobilePairSubtitle(), design.RoleBody, p, style.TextColor(p.Muted))
+					design.Text(locales.MobilePairInstructions(), design.RoleBody, p, style.TextColor(p.Muted))
 
 					fieldLabel(locales.MobilePairServerUrl(), p)
-					shell.TextField(s.PairServerURL, "http://127.0.0.1:7533", p).
+					shell.TextField(s.PairServerURL, locales.MobilePairAddressHint(), p).
 						Keyboard(myui.KeyboardURL).
 						Capitalize(myui.CapitalizeNone).
 						Autocorrect(false).

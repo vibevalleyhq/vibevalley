@@ -17,6 +17,7 @@ type threadDraft struct {
 	text               *myui.Signal[string]
 	sending            *myui.Signal[bool]
 	submitted, sendKey string
+	threadID           string
 }
 
 func (ex *channelComposerExtra) draftForThread(key string) *threadDraft {
@@ -43,12 +44,7 @@ func (pg *Page) replyInThread(s *shell.Shell, key string, root *protocol.ChatMes
 		d.submitted, d.sendKey = body, rand.Text()
 	}
 	sendKey := d.sendKey
-	shell.CallRPCAsync[string](s, "open-thread-"+key, 10*time.Second, protocol.EndpointChannelThreadCreate, protocol.ChannelThreadCreateInput{Id: root.Id}, func(id string, err error) {
-		if err != nil || strings.TrimSpace(id) == "" {
-			d.sending.Set(false)
-			s.NotifyError(locales.ChannelThreadNotReady(), err)
-			return
-		}
+	send := func(id string) {
 		req := protocol.SayRequest{Id: id, Text: body, SendKey: &sendKey}
 		s.RunRPCAsync("reply-in-thread-"+key, 10*time.Second, protocol.EndpointChannelMessageSend.Op(), req, func(_ bridge.CallReply, err error) {
 			d.sending.Set(false)
@@ -66,5 +62,18 @@ func (pg *Page) replyInThread(s *shell.Shell, key string, root *protocol.ChatMes
 			pg.extraMu.Unlock()
 			pg.bump(s)
 		})
+	}
+	if d.threadID != "" {
+		send(d.threadID)
+		return
+	}
+	shell.CallRPCAsync[string](s, "open-thread-"+key, 10*time.Second, protocol.EndpointChannelThreadCreate, protocol.ChannelThreadCreateInput{Id: root.Id}, func(id string, err error) {
+		if err != nil || strings.TrimSpace(id) == "" {
+			d.sending.Set(false)
+			s.NotifyError(locales.ChannelThreadNotReady(), err)
+			return
+		}
+		d.threadID = id
+		send(id)
 	})
 }

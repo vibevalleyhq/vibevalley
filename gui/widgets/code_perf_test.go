@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 	"vibevalley.dev/vibevalley/gui/design"
 )
 
@@ -188,5 +189,37 @@ func BenchmarkCodeBlockHashNoByteCopy(b *testing.B) {
 	b.ResetTimer()
 	for range b.N {
 		_ = hashCodeBlockOptions(opts)
+	}
+}
+
+func TestDiffViewSplitWrapKeepsFollowingLinesAligned(t *testing.T) {
+	tail := strings.Repeat("next()\n", 40)
+	opts := DiffViewOptions{
+		Title: "http.go", StateKey: t.Name(), Mode: DiffSplit, Wrap: true, Flush: true,
+		Lines: ComputeLineDiff("func Serve() string { return \"ok\" }\n"+tail, "func Serve() string { return \"v2-streaming\" }\n"+tail),
+	}
+	tt := myui.NewTester(func() {
+		DiffView(design.LightPalette, opts)
+	}, 440, 240)
+	defer tt.Close()
+	tt.Frame()
+	ds := persistentDiffViewState(opts, opts.Lines)
+	check := func() {
+		t.Helper()
+		a, b := ds.LineTop(editor.DiffOld, 1), ds.LineTop(editor.DiffNew, 1)
+		row := ds.LineTop(editor.DiffNew, 2) - b
+		if a != b || row <= 0 || b-ds.LineTop(editor.DiffNew, 0) < 2*row {
+			t.Fatalf("split wrap misaligned: old=%v new=%v line height=%v", a, b, row)
+		}
+	}
+	check()
+	ds.SetScrollY(90)
+	tt.Frame()
+	if ds.ScrollY() <= 0 {
+		t.Fatal("wrapped diff should scroll")
+	}
+	check()
+	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
+		t.Fatalf("untracked=%v static=%v", tt.Untracked(), tt.StaticEffects())
 	}
 }

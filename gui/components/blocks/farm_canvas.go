@@ -161,11 +161,12 @@ func (f *FarmStage) ToggleRain() bool {
 }
 
 // Render draws the full-bleed Pixelcore Jiangnan courtyard with compact Paper HUD pills.
-func (f *FarmStage) Render(frame *protocol.FarmFrame, p design.Palette, onToggleWeather func(), onOpenShop func()) {
+func (f *FarmStage) Render(frame *protocol.FarmFrame, p design.Palette, onChangeTime, onOpenShop, onShowPlots func()) {
 	coins := int64(0)
 	level := int64(1)
 	plotCount := 0
 	f.mu.Lock()
+	tod := f.world.TimeOfDay
 	if frame != f.lastFrame {
 		f.lastFrame = frame
 		SyncFarmFrame(frame, f.world)
@@ -212,39 +213,68 @@ func (f *FarmStage) Render(frame *protocol.FarmFrame, p design.Palette, onToggle
 				Style(
 					style.Width(style.Fill),
 					style.Padding(12),
+					style.Wrap(true),
 					style.Gap(8),
 					style.Align(style.Center),
 					style.Justify(style.SpaceBetween),
 				).
 				Children(func() {
-					myui.Row().
-						Style(
-							style.PaddingX(10),
-							style.PaddingY(6),
-							style.Gap(8),
-							style.Align(style.Center),
-							style.Radius(10),
-							style.Background(p.Elevated.Alpha(0.92)),
-							style.BorderWidth(1),
-							style.BorderColor(p.Line),
-						).
-						Children(func() {
+					plotLabel := locales.MobileFarmPlotCount(fmt.Sprint(plotCount))
+					myui.ButtonBase().Label(plotLabel).Disabled(plotCount == 0).OnClick(onShowPlots).Style(
+						style.Direction(style.Vertical), style.PaddingX(10), style.PaddingY(6), style.MinHeight(48), style.Gap(2), style.Align(style.Start), style.Justify(style.Center),
+						style.Background(p.Elevated), style.Radius(10), style.BorderWidth(1), style.BorderColor(p.Line),
+					).Children(func() {
+						design.Text(fmt.Sprintf("%s · %d %s", locales.MobileFarmLevel(fmt.Sprint(level)), coins, locales.FarmCoins()), design.RoleHeading, p)
+						myui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
 							design.Icon("farm", 14, p.Leaf)
-							design.Text(fmt.Sprintf("Lv.%d · %d · %d", level, coins, plotCount), design.RoleHeading, p, style.SingleLine(true))
+							design.Text(plotLabel, design.RoleHeading, p)
+							if plotCount > 0 {
+								design.Icon("choose", 12, p.Muted)
+							}
 						})
-
+					})
 					myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-						if onToggleWeather != nil {
-							design.IconButton("refresh", locales.CommonRefresh(), false, p).
-								Label("farm-weather-toggle").
-								OnClick(onToggleWeather)
+						if onChangeTime != nil {
+							icon, period := "themeLight", locales.MobileFarmNoon()
+							switch tod {
+							case engine.TimeDawn:
+								period = locales.MobileFarmDawn()
+							case engine.TimeDusk:
+								icon, period = "themeDark", locales.MobileFarmDusk()
+							case engine.TimeNight:
+								icon, period = "themeDark", locales.MobileFarmNight()
+							}
+							design.ActionButtonWithIcon(icon, period, design.ButtonSecondary, p).
+								Key("farm-weather-toggle").Label(locales.MobileFarmChangeTime()).
+								Style(style.Height(48), style.Background(p.Elevated), style.BorderColor(p.Line), style.Hover(style.Background(p.Hover.Over(p.Elevated)))).
+								OnClick(onChangeTime)
 						}
 						if onOpenShop != nil {
-							design.ActionButton(locales.FarmShop(), design.ButtonSecondary, p).
-								Label("farm-open-shop").
-								OnClick(onOpenShop)
+							design.ActionButton(locales.FarmShop(), design.ButtonSecondary, p).Key("farm-open-shop").Label(locales.FarmShop()).Style(style.Height(48)).OnClick(onOpenShop)
 						}
 					})
 				})
 		})
+}
+
+// FarmPlotStatus labels the same projected issue state in both courtyards.
+func FarmPlotStatus(stage protocol.IssueStageKind) string {
+	switch stage {
+	case protocol.IssueStageKindAsking:
+		return locales.SharedStageAsking()
+	case protocol.IssueStageKindReviewing:
+		return locales.SharedStatusInReview()
+	case protocol.IssueStageKindWorking:
+		return locales.SharedStatusInProgress()
+	case protocol.IssueStageKindQueued:
+		return locales.SharedStatusTodo()
+	case protocol.IssueStageKindStuck:
+		return locales.BoardStuck()
+	case protocol.IssueStageKindDone:
+		return locales.SharedStatusDone()
+	case protocol.IssueStageKindCanceled:
+		return locales.SharedStatusCanceled()
+	default:
+		return locales.SharedStatusBacklog()
+	}
 }

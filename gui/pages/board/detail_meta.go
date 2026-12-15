@@ -91,8 +91,6 @@ func (pg *Page) renderIssueRightRailDateAndTagProperties(
 	p design.Palette,
 	iss protocol.Issue,
 ) {
-	nowMs := time.Now().UnixMilli()
-
 	// DatePropertyEditor (StartAt & DueAt)
 	var startPtr, duePtr *int64
 	if iss.StartAt != nil && int64(*iss.StartAt) > 0 {
@@ -106,7 +104,6 @@ func (pg *Page) renderIssueRightRailDateAndTagProperties(
 	bizboard.DatePropertyEditor(p, bizboard.DatePropertyEditorProps{
 		Label:        uxText(s, "开始日期", "Start"),
 		Value:        startPtr,
-		NowMs:        nowMs,
 		TestIDPrefix: "issue-start",
 		OnChange: func(next *int64) {
 			_ = pg.UpdateIssueDates(s, iss.Id, next, nil, true, false)
@@ -115,7 +112,6 @@ func (pg *Page) renderIssueRightRailDateAndTagProperties(
 	bizboard.DatePropertyEditor(p, bizboard.DatePropertyEditorProps{
 		Label:        uxText(s, "截止日期", "Due"),
 		Value:        duePtr,
-		NowMs:        nowMs,
 		TestIDPrefix: "issue-due",
 		OnChange: func(next *int64) {
 			_ = pg.UpdateIssueDates(s, iss.Id, nil, next, false, true)
@@ -207,12 +203,16 @@ func (pg *Page) renderIssueRelationPicker(
 	})
 }
 
-func (pg *Page) renderIssueAttachmentStrip(
-	s *shell.Shell,
-	p design.Palette,
-	ex *boardExtraState,
-	iss protocol.Issue,
-) {
+func (pg *Page) pickIssueFiles(s *shell.Shell, id protocol.IssueId) {
+	if id == "" {
+		return
+	}
+	if !s.PickFilesAsync(locales.BoardAttachFiles(), true, func(paths []string) { pg.attachPickedIssueFiles(s, id, paths) }) {
+		s.NotifyError(uxText(s, "无法打开文件选择器", "Unable to open the file picker"), nil)
+	}
+}
+
+func (pg *Page) issueAttachmentProps(s *shell.Shell, ex *boardExtraState, iss protocol.Issue) bizboard.AttachmentStripProps {
 	pg.extraMu.Lock()
 	locals := append([]boardAttachmentItem(nil), ex.localAttachments[iss.Id]...)
 	pg.extraMu.Unlock()
@@ -232,7 +232,7 @@ func (pg *Page) renderIssueAttachmentStrip(
 			Type: la.Mime,
 		})
 	}
-	bizboard.AttachmentStrip(p, bizboard.AttachmentStripProps{
+	return bizboard.AttachmentStripProps{
 		Files: files,
 		OnPreviewImage: func(att protocol.Attachment) {
 			pg.extraMu.Lock()
@@ -253,16 +253,8 @@ func (pg *Page) renderIssueAttachmentStrip(
 		OnRemove: func(attID string) {
 			_ = pg.RemoveIssueAttachment(s, iss, attID)
 		},
-		OnAttach: func() {
-			if s.PickFilesAsync(locales.BoardAttachFiles(), true, func(paths []string) {
-				pg.attachPickedIssueFiles(s, iss.Id, paths)
-			}) {
-				return
-			}
-			noteBody := fmt.Sprintf("# Issue #%d\n%s\n", iss.Number, iss.Title)
-			_ = pg.AttachIssueFile(s, iss.Id, fmt.Sprintf("issue-%d-note.md", iss.Number), "text/markdown", []byte(noteBody))
-		},
-	})
+		OnAttach: func() { pg.pickIssueFiles(s, iss.Id) },
+	}
 }
 
 func (pg *Page) renderIssueGitHubAndRunsSection(

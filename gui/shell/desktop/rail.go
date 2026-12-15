@@ -58,7 +58,9 @@ func (s *Shell) renderMore(compact bool, p design.Palette) {
 		w, h = 40, 40
 	}
 	menu.Trigger.Label(locales.RailMore()).Key("more-tools").Tooltip(title).Style(
-		style.Width(w), style.Height(h), style.NoShrink(true), style.Background(bg), style.Hover(style.Background(p.Hover)), style.Radius(design.DefaultRadii.LG), style.Align(style.Center), style.Justify(style.Center), style.Gap(2), style.Cursor(style.CursorPointer),
+		style.Direction(style.Vertical), style.Width(w), style.Height(h), style.PaddingX(2), style.NoShrink(true),
+		style.Background(bg), style.Hover(style.Background(p.Hover)), style.Radius(design.DefaultRadii.LG),
+		style.Align(style.Center), style.Justify(style.Center), style.Gap(2), style.Cursor(style.CursorPointer),
 	).Children(func() {
 		design.Icon("more", 20, fg)
 		if !compact {

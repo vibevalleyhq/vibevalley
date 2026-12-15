@@ -185,8 +185,11 @@ func (s *Shell) View() {
 								Label("shell-split-pane")
 						})
 					})
-					myui.Dynamic(func() {
-						s.renderReconnectBanner(p)
+					myui.DynamicOn(s.Disconnected, func(disconnected bool) {
+						if disconnected {
+							details := myui.NewSignal(false)
+							myui.Dynamic(func() { s.renderReconnectBanner(p, details) })
+						}
 					})
 				})
 
@@ -221,6 +224,15 @@ func (s *Shell) View() {
 	})
 }
 
+// SetOpeningStep updates the pending boot stage without touching UI signals
+// on the server goroutine. The locale is resolved at render time.
+func (s *Shell) SetOpeningStep(label func() string) {
+	s.mu.Lock()
+	s.openingStep = label
+	s.mu.Unlock()
+	s.WakeFromBackground()
+}
+
 func (s *Shell) renderOpeningView(p design.Palette) {
 	myui.Column().
 		Label("opening-view").
@@ -241,11 +253,20 @@ func (s *Shell) renderOpeningView(p design.Palette) {
 				style.FontWeight(design.FontWeightMedium),
 				style.TextColor(p.Ink),
 			)
-			myui.Text(locales.ShellStartingNativeWorkspace()).Style(
-				design.FontSans(),
-				style.FontSize(design.DefaultTypography.SizeSM.Size),
-				style.TextColor(p.Muted),
-			)
+			myui.Dynamic(func() {
+				_ = s.ChromeRev.Get()
+				s.mu.RLock()
+				step := s.openingStep
+				s.mu.RUnlock()
+				if step == nil {
+					step = locales.ShellConnectingService
+				}
+				myui.Text(step()).Label("opening-service-step").Style(
+					design.FontSans(),
+					style.FontSize(design.DefaultTypography.SizeSM.Size),
+					style.TextColor(p.Muted),
+				)
+			})
 		})
 }
 

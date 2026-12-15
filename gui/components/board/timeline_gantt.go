@@ -3,7 +3,6 @@ package board
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -19,7 +18,7 @@ type TimelineProps struct {
 	// Rows are the scheduled issues, depth-first with Depth/IsParent set.
 	Rows        []TimelineRow
 	Unscheduled []TimelineUnscheduledItem
-	// TodayMs is the UTC day start of today; zero falls back to the current UTC day.
+	// TodayMs is the board day for today. Zero uses the local calendar date.
 	TodayMs int64
 	Scale   TimelineScale
 	// ShowUnscheduled opens the bottom drawer (it is always open while nothing is scheduled).
@@ -58,15 +57,13 @@ type tgMetrics struct {
 	axis              core.TimelineAxisData
 }
 
-var tgWeekdays = [7]string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
-
 // IssueTimelineView renders the timeline header, the issue tree column, the time axis with Gantt
 // bars (move / resize-start / resize-end by pointer drag) and the bottom unscheduled drawer.
 func IssueTimelineView(p design.Palette, props TimelineProps) {
 	props.Scale = NormalizeTimelineScale(props.Scale)
 	today := core.UtcDayStart(props.TodayMs)
 	if props.TodayMs <= 0 {
-		today = core.UtcDayStart(time.Now().UnixMilli())
+		today = CalendarDayMs(myui.Current().Now())
 	}
 	c := &tgCtx{p: p, props: props, today: today, rows: TimelineVisibleRows(props.Rows, props.Collapsed)}
 	c.m = tgBuildMetrics(props, today)
@@ -159,7 +156,14 @@ func (c *tgCtx) header() {
 	scaleOpts := make([]design.SegmentedOption, 0, len(TimelineScales))
 	for _, s := range TimelineScales {
 		name := string(s)
-		scaleOpts = append(scaleOpts, design.SegmentedOption{ID: name, Label: strings.ToUpper(name[:1]) + name[1:], TestLabel: "timeline-scale-" + name})
+		label := locales.BoardTimelineMonth()
+		switch s {
+		case TimelineScaleWeek:
+			label = locales.BoardTimelineWeek()
+		case TimelineScaleQuarter:
+			label = locales.BoardTimelineQuarter()
+		}
+		scaleOpts = append(scaleOpts, design.SegmentedOption{ID: name, Label: label, TestLabel: "timeline-scale-" + name})
 	}
 	myui.Row().Label("timeline-header").
 		Style(style.Width(style.Percent(100)), style.Height(h), style.NoShrink(true), style.PaddingX(16), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8),
@@ -182,7 +186,7 @@ func (c *tgCtx) header() {
 				active = "unscheduled"
 			}
 			design.SegmentedControl([]design.SegmentedOption{
-				{ID: "scheduled", Label: "Scheduled", TestLabel: "timeline-filter-scheduled", Count: len(props.Rows)},
+				{ID: "scheduled", Label: locales.BoardScheduled(), TestLabel: "timeline-filter-scheduled", Count: len(props.Rows)},
 				{ID: "unscheduled", Label: locales.BoardUnscheduled(), TestLabel: "timeline-filter-unscheduled", Count: len(props.Unscheduled)},
 			}, active, func(id string) {
 				if props.OnChangeFilter != nil {
@@ -224,7 +228,7 @@ func (c *tgCtx) treeColumn() {
 				Style(style.Width(style.Percent(100)), style.Height(tgHeaderHeight), style.PaddingX(12), style.Align(style.Center), style.Justify(style.SpaceBetween),
 					style.Background(p.Side), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line)).
 				Children(func() {
-					tgText("Issues", 11, 600, p.Muted, false)
+					tgText(locales.ChannelsIssues(), 11, 600, p.Muted, false)
 					design.CountPill(fmt.Sprintf("%d", len(c.props.Rows)), false, p)
 				})
 			for _, r := range c.rows {
@@ -269,13 +273,15 @@ func (c *tgCtx) treeRow(r TimelineRow) {
 				c.blockerLock(r)
 			}
 			if r.Span.Overdue {
-				design.StatusDot(6, p.Berry).Label("timeline-overdue-" + r.ID)
+				design.StatusDot(6, p.Berry).Label("timeline-overdue-" + r.ID).Tooltip(locales.BoardFilterOverdue())
 			}
-			switch r.Priority {
-			case "urgent":
-				tgText("!!", 11, 700, p.Berry, true).Style(style.NoShrink(true))
-			case "high":
-				tgText("!", 11, 700, p.Wheat, true).Style(style.NoShrink(true))
+			if r.Priority == "urgent" || r.Priority == "high" {
+				label, color := locales.BoardPriorityHigh(), p.WarnInk
+				if r.Priority == "urgent" {
+					label, color = locales.SharedPriorityUrgent(), p.Berry
+				}
+				tgText(label, 11, design.FontWeightMedium, color, false).Label("timeline-priority-" + r.ID).
+					Tooltip(locales.BoardPriority() + " · " + label).Focusable().Style(style.NoShrink(true))
 			}
 			if r.OwnerName != "" {
 				design.AgentAvatar(r.OwnerName, r.OwnerKind, 14, p)
@@ -329,7 +335,7 @@ func (c *tgCtx) axisHeader() {
 					}
 					label, col := fmt.Sprintf("%d", t.DayOfMonth), p.Muted
 					if c.props.Scale == TimelineScaleWeek {
-						label = fmt.Sprintf("%s %d", tgWeekdays[t.WeekdayIndex%7], t.DayOfMonth)
+						label = fmt.Sprintf("%s %d", calendarWeekdays[t.WeekdayIndex%7](), t.DayOfMonth)
 					}
 					if t.IsWeekend {
 						col = p.Faint
@@ -393,7 +399,7 @@ func tgDateSpan(startMs, endMs int64) string {
 func tgTooltip(r TimelineRow) string {
 	parts := []string{fmt.Sprintf("#%d %s", r.Number, r.Title), r.Status + " · " + tgDateSpan(r.Span.StartMs, r.Span.EndMs)}
 	if r.Span.Overdue {
-		parts = append(parts, "Overdue")
+		parts = append(parts, locales.BoardFilterOverdue())
 	}
 	if r.Span.RolledUp {
 		parts = append(parts, "Dates roll up from sub-issues")

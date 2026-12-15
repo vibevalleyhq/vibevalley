@@ -330,14 +330,25 @@ func SuggestNextStepActions(entries []ChatFeedEntry, lastAssistant protocol.Sess
 // ContextStarterCard is one context-aware empty-conversation starter card.
 type ContextStarterCard = chat.StarterCard
 
+func hasNoRepository(repo *RepoEntry) bool {
+	return repo == nil || (repo.IsLogical && repo.Path == "" && len(repo.Repositories) == 0)
+}
+
 // BuildContextStarterPrompts generates 3 workspace-aware starter intent cards.
 func BuildContextStarterPrompts(repo *RepoEntry, issues []protocol.Issue, zh bool) []ContextStarterCard {
+	if hasNoRepository(repo) {
+		return []ContextStarterCard{
+			{Icon: "issues", Title: locales.ProjectsOrganizeRequirements(), Prompt: locales.ProjectsOrganizeRequirementsPrompt()},
+			{Icon: "check", Title: locales.ProjectsPlanWork(), Prompt: locales.ProjectsPlanWorkPrompt()},
+			{Icon: "chat", Title: locales.ProjectsListQuestions(), Prompt: locales.ProjectsListQuestionsPrompt()},
+		}
+	}
 	var cards []ContextStarterCard
 	if repo != nil && len(repo.Changes) > 0 {
 		top := filepath.Base(repo.Changes[0].Path)
 		cards = append(cards, ContextStarterCard{
 			Icon:   "diff",
-			Title:  design.PickLocale(zh, fmt.Sprintf("审查 %d 个改动（%s）", len(repo.Changes), design.TruncateRunes(top, 18)), fmt.Sprintf("Review %d changes (%s)", len(repo.Changes), design.TruncateRunes(top, 18))),
+			Title:  design.PickLocale(zh, fmt.Sprintf("审查 %d 个改动（%s）", len(repo.Changes), top), fmt.Sprintf("Review %d changes (%s)", len(repo.Changes), top)),
 			Prompt: design.PickLocale(zh, fmt.Sprintf("请审查当前工作区 %d 个未提交改动（重点看 @%s），指出潜在风险并运行相关测试。", len(repo.Changes), repo.Changes[0].Path), fmt.Sprintf("Review the %d uncommitted changes (starting with @%s) and flag any risks.", len(repo.Changes), repo.Changes[0].Path)),
 		})
 	}
@@ -347,7 +358,7 @@ func BuildContextStarterPrompts(repo *RepoEntry, issues []protocol.Issue, zh boo
 		}
 		cards = append(cards, ContextStarterCard{
 			Icon:   "issues",
-			Title:  design.PickLocale(zh, fmt.Sprintf("推进 #%d %s", iss.Number, design.TruncateRunes(iss.Title, 18)), fmt.Sprintf("Work on #%d %s", iss.Number, design.TruncateRunes(iss.Title, 18))),
+			Title:  design.PickLocale(zh, fmt.Sprintf("推进 #%d %s", iss.Number, iss.Title), fmt.Sprintf("Work on #%d %s", iss.Number, iss.Title)),
 			Prompt: design.PickLocale(zh, fmt.Sprintf("请结合当前仓库代码分析工单 #%d（%s），给出实现方案并开工。", iss.Number, iss.Title), fmt.Sprintf("Analyze issue #%d (%s) against the codebase and propose a plan.", iss.Number, iss.Title)),
 		})
 		break
@@ -356,7 +367,7 @@ func BuildContextStarterPrompts(repo *RepoEntry, issues []protocol.Issue, zh boo
 		subj := strings.TrimSpace(repo.CommitsList[0].Subject)
 		cards = append(cards, ContextStarterCard{
 			Icon:   "branch",
-			Title:  design.PickLocale(zh, "跟进提交："+design.TruncateRunes(subj, 18), "Follow up: "+design.TruncateRunes(subj, 18)),
+			Title:  design.PickLocale(zh, "跟进提交："+subj, "Follow up: "+subj),
 			Prompt: design.PickLocale(zh, fmt.Sprintf("基于最近提交「%s」，检查是否还有遗漏的测试、文档或边界问题。", subj), fmt.Sprintf("Check the latest commit (%q) for missing tests or edge cases.", subj)),
 		})
 	}

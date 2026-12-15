@@ -14,6 +14,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 func (pg *Page) scheduleBootstrap(s *shell.Shell) {
@@ -512,7 +513,7 @@ func (pg *Page) createLogicalProject(s *shell.Shell, rawName string) {
 	name := strings.TrimSpace(rawName)
 	if name == "" {
 		pg.mu.Lock()
-		pg.MountError = "Please enter a project name"
+		pg.MountError = locales.ProjectsNameRequired()
 		pg.mu.Unlock()
 		pg.bumpDomains(s, DomainNav)
 		return

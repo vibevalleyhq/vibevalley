@@ -26,6 +26,7 @@ type sessionsSnapshot struct {
 	Scope          string
 	Sort           string
 	ActiveCount    int
+	RestingCount   int
 	AttentionCount int
 	Files          []widgets.TreeItemNode
 	FilePath       string
@@ -60,7 +61,7 @@ func (pg *Page) snapshotSessions(s *shell.Shell) sessionsSnapshot {
 	if pg.SessionSearch != nil {
 		query = strings.TrimSpace(strings.ToLower(pg.SessionSearch.Get()))
 	}
-	activeCount := 0
+	activeCount, restingCount := 0, 0
 	attentionCount := 0
 	sessions := make([]protocol.SessionView, 0, len(allSessions))
 	for _, sess := range allSessions {
@@ -69,8 +70,15 @@ func (pg *Page) snapshotSessions(s *shell.Shell) sessionsSnapshot {
 		if isActive {
 			activeCount++
 		}
+		resting := sess.Phase.Tag == protocol.PhaseKindResting
+		if resting {
+			restingCount++
+		}
 		if isAttention {
 			attentionCount++
+		}
+		if scope == "resting" && !resting {
+			continue
 		}
 		if scope == "active" && !isActive {
 			continue
@@ -95,16 +103,10 @@ func (pg *Page) snapshotSessions(s *shell.Shell) sessionsSnapshot {
 			break
 		}
 	}
-	if selected == nil && s.SubRoute != "" {
-		for i := range allSessions {
-			if string(allSessions[i].Id) == selID {
-				selected = &allSessions[i]
-				sessions = append([]protocol.SessionView{*selected}, sessions...)
-				break
-			}
-		}
+	if selected == nil && (scope != "all" || query != "") {
+		selID = ""
 	}
-	if selected == nil && len(sessions) > 0 && s.SubRoute == "" {
+	if selected == nil && len(sessions) > 0 && (s.SubRoute == "" || scope != "all" || query != "") {
 		selected = &sessions[0]
 		selID = string(selected.Id)
 	}
@@ -118,6 +120,7 @@ func (pg *Page) snapshotSessions(s *shell.Shell) sessionsSnapshot {
 		Scope:          scope,
 		Sort:           sortMode,
 		ActiveCount:    activeCount,
+		RestingCount:   restingCount,
 		AttentionCount: attentionCount,
 		Files:          files,
 		FilePath:       filePath,
@@ -149,9 +152,11 @@ func (pg *Page) Render(s *shell.Shell) {
 				design.Toolbar(p, func() {
 					design.Text(locales.SessionsSessions(), design.RoleHeading, p, style.SingleLine(true))
 					design.CountPill(fmt.Sprintf("%d", len(snap.Sessions)), false, p)
+					tone := design.TagToneNeutral
 					if snap.ActiveCount > 0 {
-						design.Tag(fmt.Sprintf("%d %s", snap.ActiveCount, locales.SessionsActive()), design.TagToneOk, p)
+						tone = design.TagToneOk
 					}
+					design.Tag(fmt.Sprintf("%d %s", snap.ActiveCount, locales.SessionsActive()), tone, p)
 				}, func() {
 					// Preserve exact TestLabels ("Trajectory", "Terminal", "Files", "Diff Review")
 					// so views_test.go passes seamlessly in both Chinese and English locales.

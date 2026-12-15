@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -423,4 +425,47 @@ func TestAsyncBootReturnsImmediatelyInConnBootingThenTransitionsReady(t *testing
 	}
 	st, _ := app.Bridge.Status()
 	t.Fatalf("timed out waiting for async boot to reach ConnReady (status=%s)", st)
+}
+
+func TestAsyncBootRetryReopensWorkspaceAfterFailure(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "workspace")
+	if err := os.WriteFile(home, []byte("obstruct directory"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := server.ConfigForTest(home)
+	ctx := context.Background()
+	app, err := bootDesktopApp(ctx, DesktopOptions{HomeDir: home, FakeMode: true, AsyncBoot: true, ServerPortSet: true, EmbeddedConfig: &cfg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close(ctx)
+	waitBoot := func(want bridge.ConnectionStatus) {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for app.bootTasks.TaskCount() != 0 && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if got, detail := app.Bridge.Status(); got != want {
+			t.Fatalf("boot status %s, expected %s (%s)", got, want, detail)
+		}
+	}
+	waitBoot(bridge.ConnFailed)
+	if err := os.Remove(home); err != nil {
+		t.Fatal(err)
+	}
+	tt := myui.NewTester(app.Shell.View, 1280, 760)
+	defer tt.Close()
+	tt.Frame()
+	if err := tt.Click("reconnect-retry-now"); err != nil {
+		t.Fatal(err)
+	}
+	waitBoot(bridge.ConnReady)
+	app.Shell.FlushPendingWake()
+	tt.Frame()
+	if _, found := tt.Find("connection-lost-banner"); found || app.Shell.OpeningVisible {
+		t.Fatal("workspace did not recover after retry")
+	}
+	if _, err := app.Bridge.Call(ctx, protocol.EndpointProviderGet.Op(), nil); err != nil {
+		t.Fatalf("restored workspace unavailable: %v", err)
+	}
 }
