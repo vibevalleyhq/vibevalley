@@ -293,6 +293,10 @@ func assertSQLiteSchemaParity(t *testing.T, db *sql.DB, want SchemaManifest) {
 		}
 		_ = cRows.Close()
 
+		// Migration 0012 adds a nullable per-session question preference to the frozen Rust schema.
+		if tbl == "session" {
+			wantTbl.Columns = append(wantTbl.Columns, ColumnSchema{Name: "user_questions", Type: "BOOLEAN"})
+		}
 		if len(gotCols) != len(wantTbl.Columns) {
 			t.Errorf("table %s: column count got %d, want %d", tbl, len(gotCols), len(wantTbl.Columns))
 		}

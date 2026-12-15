@@ -320,7 +320,7 @@ func TestAlpha18PreSpineUpgradeAndVacuumBackupRotation(t *testing.T) {
 		DROP TABLE session_inbox;
 		DROP INDEX session_owner;
 		ALTER TABLE session DROP COLUMN user_questions;
-  ALTER TABLE session DROP COLUMN owner_type;
+		ALTER TABLE session DROP COLUMN owner_type;
 		ALTER TABLE session DROP COLUMN owner_id;
 		ALTER TABLE session DROP COLUMN mode;
 		ALTER TABLE session ADD COLUMN base TEXT;
