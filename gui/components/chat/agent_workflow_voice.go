@@ -313,6 +313,7 @@ var (
 	}{{CheckpointCode, "Restore code"}, {CheckpointChat, "Restore chat"}, {CheckpointBoth, "Restore both"}}
 
 	checkpointBarRow = style.Of(
+		style.Direction(style.Horizontal),
 		style.Width(style.Percent(100)),
 		style.MinWidth(0),
 		style.Align(style.Center),
@@ -320,6 +321,7 @@ var (
 		style.PaddingY(4),
 	)
 	checkpointBarActions = style.Of(
+		style.Direction(style.Horizontal),
 		style.Gap(2),
 		style.NoShrink(true),
 		style.Opacity(0.4),

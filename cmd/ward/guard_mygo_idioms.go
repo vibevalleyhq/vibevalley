@@ -26,6 +26,7 @@ var retiredUIPathTokens = []string{
 //  4. no-local-const-style-of: style.Of(...) inside functions must not bundle static/single attrs (hoist to pkg var).
 //  5. no-hover-signal-write: .OnHover callbacks must not mutate signals or call Bump (use style.Hover/GroupHover).
 //  6. no-menu-trigger-scope-mismatch: Menu/MenuBase/SelectBase/DisclosureBase Trigger must be configured in the same closure where mounted.
+//  7. row-base-style-direction: myui.Row()...BaseStyle(...) must include style.Direction(style.Horizontal) because BaseStyle replaces Row's default direction.
 func checkMyGoIdioms(pkg *packages.Package, file *ast.File, rp, rel string, importAliases map[string]string, allowLines allowSet, report *GuardReport) {
 	if !isPkgOrSub(rp, "gui") {
 		return
@@ -455,6 +456,136 @@ func checkMyGoIdioms(pkg *packages.Package, file *ast.File, rp, rel string, impo
 		}
 		walkTriggerScopes(fnDecl.Body, fnDecl)
 	}
+
+	// Rule 7: myui.Row()...BaseStyle(...) replaces Row's default Horizontal direction with Vertical
+	// unless an arg sets style.Direction(...) directly or via a package-level style.Of(...) var.
+	checkRowBaseStyleDirection(pkg, file, rel, isMyUI, isStylePkg, allowLines, report)
+}
+
+func checkRowBaseStyleDirection(
+	pkg *packages.Package,
+	file *ast.File,
+	rel string,
+	isMyUI func(*ast.Ident) bool,
+	isStylePkg func(*ast.Ident) bool,
+	allowLines allowSet,
+	report *GuardReport,
+) {
+	varDecls := make(map[string]ast.Expr)
+	for _, f := range pkg.Syntax {
+		for _, decl := range f.Decls {
+			gd, ok := decl.(*ast.GenDecl)
+			if !ok || gd.Tok != token.VAR {
+				continue
+			}
+			for _, spec := range gd.Specs {
+				vs, ok := spec.(*ast.ValueSpec)
+				if !ok {
+					continue
+				}
+				for i, name := range vs.Names {
+					if i < len(vs.Values) {
+						varDecls[name.Name] = vs.Values[i]
+					}
+				}
+			}
+		}
+	}
+
+	var exprSetsDirection func(expr ast.Expr, seen map[string]bool) bool
+	exprSetsDirection = func(expr ast.Expr, seen map[string]bool) bool {
+		switch e := expr.(type) {
+		case *ast.CallExpr:
+			if sel, ok := e.Fun.(*ast.SelectorExpr); ok {
+				if id, ok := sel.X.(*ast.Ident); ok && isStylePkg(id) {
+					if sel.Sel.Name == "Direction" {
+						return true
+					}
+					if sel.Sel.Name == "Of" {
+						for _, a := range e.Args {
+							if exprSetsDirection(a, seen) {
+								return true
+							}
+						}
+					}
+				}
+			}
+			// Function call returning a style (e.g., design.RowStyle(...)): assume safe unless known local var.
+			if _, ok := e.Fun.(*ast.Ident); ok {
+				return true
+			}
+			if sel, ok := e.Fun.(*ast.SelectorExpr); ok {
+				if id, ok := sel.X.(*ast.Ident); ok && !isStylePkg(id) {
+					return true
+				}
+			}
+		case *ast.Ident:
+			if seen[e.Name] {
+				return false
+			}
+			val, ok := varDecls[e.Name]
+			if !ok {
+				// Local variable or parameter — cannot prove missing without flow analysis; skip to avoid false positives.
+				return true
+			}
+			seen[e.Name] = true
+			return exprSetsDirection(val, seen)
+		}
+		return false
+	}
+
+	isRowRoot := func(expr ast.Expr) bool {
+		cur := expr
+		for {
+			ce, ok := cur.(*ast.CallExpr)
+			if !ok {
+				return false
+			}
+			sel, ok := ce.Fun.(*ast.SelectorExpr)
+			if !ok {
+				return false
+			}
+			if id, ok := sel.X.(*ast.Ident); ok && isMyUI(id) && sel.Sel.Name == "Row" {
+				return true
+			}
+			cur = sel.X
+		}
+	}
+
+	ast.Inspect(file, func(n ast.Node) bool {
+		ce, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		sel, ok := ce.Fun.(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != "BaseStyle" {
+			return true
+		}
+		if !isRowRoot(sel.X) {
+			return true
+		}
+		hasDir := false
+		for _, arg := range ce.Args {
+			if exprSetsDirection(arg, map[string]bool{}) {
+				hasDir = true
+				break
+			}
+		}
+		if !hasDir {
+			line := pkg.Fset.Position(ce.Pos()).Line
+			if !allowLines.allows(line, "row-base-style-direction") {
+				report.Violations = append(report.Violations, Violation{
+					Rule:    "row-base-style-direction",
+					Package: pkg.PkgPath,
+					File:    rel,
+					Line:    line,
+					Message: "myui.Row().BaseStyle(...) omits style.Direction(style.Horizontal) and will silently lay out vertically",
+					Fix:     "Include style.Direction(style.Horizontal) in the BaseStyle definition (or use .Style(...) instead of .BaseStyle(...)).",
+				})
+			}
+		}
+		return true
+	})
 }
 
 func isDeferredEventCall(name string) bool {
@@ -498,7 +629,7 @@ func checkRetiredUIPathComments(pkg *packages.Package, file *ast.File, rp, rel s
 func isKnownAllowTag(tag string) bool {
 	switch tag {
 	case "map-any", "bare-go", "fmt-print", "time-now", "font-weight", "sync-io", "off-thread-signal", "ui-io", "raw-font-size", "ui-glyph",
-		"dynamic-in-design", "textinput-in-dynamic", "scroll-in-dynamic", "dynamic-style-of", "hover-signal", "menu-trigger-scope":
+		"dynamic-in-design", "textinput-in-dynamic", "scroll-in-dynamic", "dynamic-style-of", "hover-signal", "menu-trigger-scope", "row-base-style-direction":
 		return true
 	default:
 		return false

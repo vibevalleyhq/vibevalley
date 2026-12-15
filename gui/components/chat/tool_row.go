@@ -531,53 +531,33 @@ func renderToolOutputBox(p design.Palette, props ToolCallRowProps, rawOutput str
 	if failed {
 		bg, fg = p.BadSoft, p.Berry
 	}
-	boxStyle := []style.Attr{style.Width(style.Percent(100)), style.Padding(8, 10, 8, 10), style.Gap(6), style.Radius(6), style.Background(bg), style.BorderWidth(1), style.BorderColor(p.Line)}
-	if props.OutputExpanded {
-		boxStyle = append(boxStyle, style.MaxHeight(320), style.Overflow(style.Scroll))
+	onCopy := props.OnCopyOutput
+	if onCopy == nil {
+		onCopy = props.OnCopyText
 	}
-	myui.Column().Style(boxStyle...).Children(func() {
-		renderToolOutputContent(p, props, cleaned, fg, previewLimit)
+	renderFloatingOutputPane(p, floatingOutputPaneProps{
+		wrapAttrs: []style.Attr{
+			commandRunOutWrap,
+			style.Radius(6),
+			style.Background(bg),
+			style.BorderWidth(1),
+			style.BorderColor(p.Line),
+			style.Overflow(style.Clip),
+		},
+		cleaned:        cleaned,
+		fg:             fg,
+		previewLimit:   previewLimit,
+		locsSeq:        props.Seq,
+		hasWorkspace:   props.HasWorkspace,
+		outputExpanded: props.OutputExpanded,
+		outputCopied:   props.OutputCopied,
+		zh:             props.Zh,
+		copyLabel:      fmt.Sprintf("chat-tool-out-copy-%d", props.Seq),
+		expandLabel:    fmt.Sprintf("chat-tool-out-expand-%d", props.Seq),
+		onCopy:         onCopy,
+		onToggle:       props.OnToggleOutput,
+		onOpenFile:     props.OnOpenFile,
 	})
-}
-
-func renderToolOutputContent(p design.Palette, props ToolCallRowProps, cleaned string, fg style.Color, previewLimit int) {
-	isLong := len([]rune(cleaned)) > previewLimit
-	shown := cleaned
-	if isLong && !props.OutputExpanded {
-		shown = TruncateRunes(cleaned, previewLimit)
-	}
-	if props.HasWorkspace && props.OnOpenFile != nil {
-		renderOutputLocationChips(p, props.Seq, cleaned, props.OnOpenFile)
-	}
-	myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Start), style.Gap(6)).Children(func() {
-		design.Text(shown, design.RoleCode, p, style.TextColor(fg), style.Grow(1), style.MinWidth(0), style.FixedLineHeight(17)).Selectable()
-		copyIcon, copyTone := "copy", design.CompactToneDefault
-		if props.OutputCopied {
-			copyIcon, copyTone = "check", design.CompactToneAccent
-		}
-		design.CompactIconButton(copyIcon, locales.ChatCopy(), copyTone, p).
-			Label(fmt.Sprintf("chat-tool-out-copy-%d", props.Seq)).
-			OnClick(func() {
-				if props.OnCopyOutput != nil {
-					props.OnCopyOutput(cleaned)
-				} else if props.OnCopyText != nil {
-					props.OnCopyText(cleaned)
-				}
-			})
-	})
-	if isLong && props.OnToggleOutput != nil {
-		lbl := design.PickLocale(props.Zh, "展开全部输出", "Show full output")
-		if props.OutputExpanded {
-			lbl = design.PickLocale(props.Zh, "收起", "Show less")
-		}
-		myui.ButtonBase().
-			Label(fmt.Sprintf("chat-tool-out-expand-%d", props.Seq)).
-			Style(style.Padding(2, 4, 0, 0), style.Cursor(style.CursorPointer), style.Align(style.Start)).
-			OnClick(props.OnToggleOutput).
-			Children(func() {
-				design.Text(lbl, design.RoleCaption, p, style.TextColor(p.Accent))
-			})
-	}
 }
 
 func renderOutputLocationChips(p design.Palette, seq int64, cleaned string, onOpenFile func(string)) {

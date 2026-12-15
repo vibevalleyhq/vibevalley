@@ -111,6 +111,7 @@ var (
 		style.Gap(6),
 	)
 	searchMetaChipRowStyle = style.Of(
+		style.Direction(style.Horizontal),
 		style.Wrap(true),
 		style.Align(style.Center),
 		style.Gap(6),
@@ -137,6 +138,7 @@ var (
 		style.BorderWidth(1, 0, 0, 0),
 	)
 	searchCodeMatchRow = style.Of(
+		style.Direction(style.Horizontal),
 		style.Gap(8),
 		style.Align(style.Start),
 		style.Width(style.Percent(100)),

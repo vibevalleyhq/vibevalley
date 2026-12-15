@@ -411,7 +411,8 @@ func TestBashToolCallRowExpandsIntoSingleCardWithoutExitZeroOrLangHeader(t *test
 	}
 	tester.Frame()
 
-	if _, found := tester.Find("chat-tool-bash-9"); !found {
+	cardRect, found := tester.Find("chat-tool-bash-9")
+	if !found {
 		t.Fatalf("expected unified single bash card chat-tool-bash-9 after expand")
 	}
 	for _, txt := range tester.Texts() {
@@ -421,6 +422,21 @@ func TestBashToolCallRowExpandsIntoSingleCardWithoutExitZeroOrLangHeader(t *test
 	}
 	if !tester.HasText("ClassifyError") || !tester.HasText("gui/components/biz/chat/format.go") {
 		t.Fatalf("expected both command and output visible inside single bash card, got %v", tester.Texts())
+	}
+
+	cmdCopyRect, ok := tester.Find("chat-tool-cmd-copy-9")
+	if !ok {
+		t.Fatalf("expected chat-tool-cmd-copy-9")
+	}
+	if cmdCopyRect.X < cardRect.X+cardRect.W*0.5 || cmdCopyRect.Y > cardRect.Y+20 {
+		t.Fatalf("expected command copy button floating at top-right of card %+v, got %+v", cardRect, cmdCopyRect)
+	}
+	outCopyRect, ok := tester.Find("chat-tool-out-copy-9")
+	if !ok {
+		t.Fatalf("expected chat-tool-out-copy-9")
+	}
+	if outCopyRect.X < cardRect.X+cardRect.W*0.5 {
+		t.Fatalf("expected output copy button floating at top-right of card %+v, got %+v", cardRect, outCopyRect)
 	}
 
 	if err := tester.Click("chat-tool-cmd-copy-9"); err != nil {

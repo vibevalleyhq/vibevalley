@@ -71,23 +71,29 @@ var (
 		style.Overflow(style.Clip),
 	)
 	commandRunCmdPane = style.Of(
+		style.Position(style.Relative),
 		style.Width(style.Percent(100)),
-		style.Padding(8, 10, 8, 12),
+		style.Padding(8, 38, 8, 12),
 		style.Gap(4),
+	)
+	commandRunOutWrap = style.Of(
+		style.Position(style.Relative),
+		style.Width(style.Percent(100)),
 	)
 	commandRunOutPane = style.Of(
 		style.Width(style.Percent(100)),
-		style.Padding(8, 10, 8, 12),
+		style.Padding(8, 38, 8, 12),
 		style.Gap(6),
 	)
 	commandRunCwdText = style.Of(
 		agentMonoAttrs,
 		style.FontSize(10.5),
 	)
-	commandRunLineRow = style.Of(
-		style.Width(style.Percent(100)),
-		style.Align(style.Start),
-		style.Gap(8),
+	floatingCopyCorner = style.Of(
+		style.Position(style.Absolute),
+		style.Top(6),
+		style.Right(6),
+		style.ZIndex(5),
 	)
 )
 
@@ -158,19 +164,17 @@ func CommandRunCard(props CommandRunCardProps, p design.Palette) myui.Element {
 						if props.Cwd != "" {
 							myui.Text(props.Cwd).Style(commandRunCwdText, style.TextColor(p.Faint))
 						}
-						myui.Row().BaseStyle(commandRunLineRow).Children(func() {
-							myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(0)).Children(func() {
-								for _, l := range lines {
-									renderHighlightedCodeLine(p, l)
-								}
-							})
-							if props.OnCopyCommand != nil {
-								cmd := rawCmd
-								design.CompactIconButton("copy", locales.ChatCopy(), design.CompactToneDefault, p).
-									Label(cmdCopyLabel).
-									OnClick(func() { props.OnCopyCommand(cmd) })
+						myui.Column().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Gap(0)).Children(func() {
+							for _, l := range lines {
+								renderHighlightedCodeLine(p, l)
 							}
 						})
+						if props.OnCopyCommand != nil {
+							cmd := rawCmd
+							renderFloatingCopyCorner(p, "copy", design.CompactToneDefault, cmdCopyLabel, func() {
+								props.OnCopyCommand(cmd)
+							})
+						}
 					})
 			}
 
@@ -179,66 +183,99 @@ func CommandRunCard(props CommandRunCardProps, p design.Palette) myui.Element {
 				if props.Failed {
 					bg, fg = p.BadSoft, p.Berry
 				}
-				outAttrs := []style.Attr{commandRunOutPane, style.Background(bg)}
+				wrapAttrs := []style.Attr{commandRunOutWrap, style.Background(bg)}
 				if rawCmd != "" {
-					outAttrs = append(outAttrs, style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line))
+					wrapAttrs = append(wrapAttrs, style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line))
 				}
-				if props.OutputExpanded {
-					outAttrs = append(outAttrs, style.MaxHeight(320), style.Overflow(style.Scroll))
+				onCopy := props.OnCopyOutput
+				if onCopy == nil {
+					onCopy = props.OnCopyCommand
 				}
-				myui.Column().Style(outAttrs...).Children(func() {
-					renderCommandOutputContent(p, props, cleanedOut, fg, limit, outCopyLabel, outExpandLabel)
+				renderFloatingOutputPane(p, floatingOutputPaneProps{
+					wrapAttrs:      wrapAttrs,
+					cleaned:        cleanedOut,
+					fg:             fg,
+					previewLimit:   limit,
+					locsSeq:        props.LocsSeq,
+					hasWorkspace:   props.HasWorkspace,
+					outputExpanded: props.OutputExpanded,
+					outputCopied:   props.OutputCopied,
+					zh:             props.Zh,
+					copyLabel:      outCopyLabel,
+					expandLabel:    outExpandLabel,
+					onCopy:         onCopy,
+					onToggle:       props.OnToggleOutput,
+					onOpenFile:     props.OnOpenFile,
 				})
 			}
 		})
 }
 
-func renderCommandOutputContent(
-	p design.Palette,
-	props CommandRunCardProps,
-	cleaned string,
-	fg style.Color,
-	previewLimit int,
-	outCopyLabel string,
-	outExpandLabel string,
-) {
-	isLong := len([]rune(cleaned)) > previewLimit
-	shown := cleaned
-	if isLong && !props.OutputExpanded {
-		shown = TruncateRunes(cleaned, previewLimit)
+type floatingOutputPaneProps struct {
+	wrapAttrs      []style.Attr
+	cleaned        string
+	fg             style.Color
+	previewLimit   int
+	locsSeq        int64
+	hasWorkspace   bool
+	outputExpanded bool
+	outputCopied   bool
+	zh             bool
+	copyLabel      string
+	expandLabel    string
+	onCopy         func(string)
+	onToggle       func()
+	onOpenFile     func(string)
+}
+
+func renderFloatingCopyCorner(p design.Palette, icon string, tone design.CompactIconTone, label string, onClick func()) {
+	myui.Box().BaseStyle(floatingCopyCorner).Children(func() {
+		design.CompactIconButton(icon, locales.ChatCopy(), tone, p).
+			Label(label).
+			OnClick(onClick)
+	})
+}
+
+func renderFloatingOutputPane(p design.Palette, cfg floatingOutputPaneProps) {
+	isLong := len([]rune(cfg.cleaned)) > cfg.previewLimit
+	shown := cfg.cleaned
+	if isLong && !cfg.outputExpanded {
+		shown = TruncateRunes(cfg.cleaned, cfg.previewLimit)
 	}
-	if props.HasWorkspace && props.OnOpenFile != nil {
-		renderOutputLocationChips(p, props.LocsSeq, cleaned, props.OnOpenFile)
+	contentAttrs := []style.Attr{commandRunOutPane}
+	if cfg.outputExpanded {
+		contentAttrs = append(contentAttrs, style.MaxHeight(320), style.Overflow(style.Scroll))
 	}
-	myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Start), style.Gap(6)).Children(func() {
-		design.Text(shown, design.RoleCode, p, style.TextColor(fg), style.Grow(1), style.MinWidth(0), style.FixedLineHeight(17)).Selectable()
+	myui.Box().Style(cfg.wrapAttrs...).Children(func() {
+		myui.Column().Style(contentAttrs...).Children(func() {
+			if cfg.hasWorkspace && cfg.onOpenFile != nil {
+				renderOutputLocationChips(p, cfg.locsSeq, cfg.cleaned, cfg.onOpenFile)
+			}
+			design.Text(shown, design.RoleCode, p, style.TextColor(cfg.fg), style.Width(style.Percent(100)), style.MinWidth(0), style.FixedLineHeight(17)).Selectable()
+			if isLong && cfg.onToggle != nil {
+				lbl := design.PickLocale(cfg.zh, "展开全部输出", "Show full output")
+				if cfg.outputExpanded {
+					lbl = design.PickLocale(cfg.zh, "收起", "Show less")
+				}
+				myui.ButtonBase().
+					Label(cfg.expandLabel).
+					Style(style.Padding(2, 4, 0, 0), style.Cursor(style.CursorPointer), style.Align(style.Start)).
+					OnClick(cfg.onToggle).
+					Children(func() {
+						design.Text(lbl, design.RoleCaption, p, style.TextColor(p.Accent))
+					})
+			}
+		})
 		copyIcon, copyTone := "copy", design.CompactToneDefault
-		if props.OutputCopied {
+		if cfg.outputCopied {
 			copyIcon, copyTone = "check", design.CompactToneAccent
 		}
-		design.CompactIconButton(copyIcon, locales.ChatCopy(), copyTone, p).
-			Label(outCopyLabel).
-			OnClick(func() {
-				if props.OnCopyOutput != nil {
-					props.OnCopyOutput(cleaned)
-				} else if props.OnCopyCommand != nil {
-					props.OnCopyCommand(cleaned)
-				}
-			})
+		renderFloatingCopyCorner(p, copyIcon, copyTone, cfg.copyLabel, func() {
+			if cfg.onCopy != nil {
+				cfg.onCopy(cfg.cleaned)
+			}
+		})
 	})
-	if isLong && props.OnToggleOutput != nil {
-		lbl := design.PickLocale(props.Zh, "展开全部输出", "Show full output")
-		if props.OutputExpanded {
-			lbl = design.PickLocale(props.Zh, "收起", "Show less")
-		}
-		myui.ButtonBase().
-			Label(outExpandLabel).
-			Style(style.Padding(2, 4, 0, 0), style.Cursor(style.CursorPointer), style.Align(style.Start)).
-			OnClick(props.OnToggleOutput).
-			Children(func() {
-				design.Text(lbl, design.RoleCaption, p, style.TextColor(p.Accent))
-			})
-	}
 }
 
 // DiffLineKind classifies one preview line of a file edit.
