@@ -156,5 +156,5 @@ func TestCompatServerBootsOnRustSeededDBAndServesWireProtocol(t *testing.T) {
 		t.Fatalf("app.Close before schema check: %v", err)
 	}
 	checkDB := openSQLiteForCompat(t, dbPath)
-	assertSQLiteSchemaParity(t, checkDB, manifest)
+	assertMigratedSessionSchema(t, checkDB, manifest)
 }

@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -180,6 +182,16 @@ func isFTSAuxTable(name string, prefixes []string) bool {
 	return false
 }
 
+// Only databases opened through the Go store have migration 0012.
+func assertMigratedSessionSchema(t *testing.T, db *sql.DB, want SchemaManifest) {
+	t.Helper()
+	want.Tables = maps.Clone(want.Tables)
+	session := want.Tables["session"]
+	session.Columns = append(slices.Clone(session.Columns), ColumnSchema{Name: "user_questions", Type: "BOOLEAN"})
+	want.Tables["session"] = session
+	assertSQLiteSchemaParity(t, db, want)
+}
+
 // assertSQLiteSchemaParity verifies a SQLite DB against the frozen 37-table Rust schema manifest.
 func assertSQLiteSchemaParity(t *testing.T, db *sql.DB, want SchemaManifest) {
 	t.Helper()
@@ -293,10 +305,6 @@ func assertSQLiteSchemaParity(t *testing.T, db *sql.DB, want SchemaManifest) {
 		}
 		_ = cRows.Close()
 
-		// Migration 0012 adds a nullable per-session question preference to the frozen Rust schema.
-		if tbl == "session" {
-			wantTbl.Columns = append(wantTbl.Columns, ColumnSchema{Name: "user_questions", Type: "BOOLEAN"})
-		}
 		if len(gotCols) != len(wantTbl.Columns) {
 			t.Errorf("table %s: column count got %d, want %d", tbl, len(gotCols), len(wantTbl.Columns))
 		}
