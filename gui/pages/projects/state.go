@@ -12,6 +12,7 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
@@ -36,13 +37,21 @@ const (
 
 // RightOpenFile represents one open source or image file tab inside the right Files pane.
 type RightOpenFile struct {
-	Path    string
-	AbsPath string
-	Title   string
-	Content string
-	Lang    string
-	ErrMsg  string
-	IsImage bool
+	Path         string
+	AbsPath      string
+	AttachmentID string
+	Title        string
+	Content      string
+	Lang         string
+	ErrMsg       string
+	IsImage      bool
+}
+
+func (f RightOpenFile) ImageKey() ImageSourceKey {
+	if f.AttachmentID != "" {
+		return AttachmentImageKey(f.AttachmentID)
+	}
+	return FileImageKey(f.Path)
 }
 
 // RightTerminalTab represents one live terminal tab inside the right Terminal pane.
@@ -194,8 +203,8 @@ type Page struct {
 	ExpandedTreeDirs      map[string]bool
 	OpenFiles             []RightOpenFile
 	ActiveOpenFile        string
-	imagePreviewCache     map[string]*rightImageCacheEntry
-	imageZoom             map[string]float32
+	imagePreviewCache     map[ImageSourceKey]*rightImageCacheEntry
+	imageZoom             map[ImageSourceKey]float32
 	RightTerminals        []RightTerminalTab
 	ActiveRightTermID     string
 	NextTabSeq            int
@@ -232,12 +241,13 @@ type Page struct {
 	ActiveEffort                                                              string
 	ActivePermissionMode                                                      protocol.SessionPermissionMode
 	DisableUserQuestions                                                      bool
-	ActiveSessionUIKey                                                        string
-	SessionUI                                                                 map[string]*SessionUIState
+	ActiveSessionUIKey                                                        SessionUIKey
+	SessionUI                                                                 map[SessionUIKey]*SessionUIState
 	knownBridgeSessions                                                       map[string]bool
 	cachedPaneHas                                                             bool
 	cachedPaneFeedRev, cachedPaneComposerRev, cachedShellRev                  uint64
-	cachedPaneSessionID, cachedPaneKey, cachedFeedSig                         string
+	cachedPaneKey                                                             SessionUIKey
+	cachedPaneSessionID, cachedFeedSig                                        string
 	cachedPaneSnap                                                            projectSessionPaneSnapshot
 	cachedFeedEntries                                                         []ChatFeedEntry
 	composerCache                                                             composerMemoCache
@@ -246,7 +256,7 @@ type Page struct {
 	StreamSessionID                                                           string
 	StreamCancel                                                              context.CancelFunc
 	StreamPollInterval                                                        time.Duration
-	TurnFacts                                                                 map[string]SessionTurnFacts
+	TurnFacts                                                                 map[SessionUIKey]SessionTurnFacts
 	RepoIssues                                                                []protocol.Issue
 	RepoNotes                                                                 []protocol.Note
 	PendingAttachments, PendingAttachNames                                    []string
@@ -268,7 +278,7 @@ type Page struct {
 	CrewSteerMember                                                           map[string]string
 	ActiveChildConvID                                                         string
 	ResolvedRequests                                                          map[string]bool
-	PromptInputs                                                              map[string]*myui.Signal[string]
+	PromptInputs                                                              map[chat.PromptSignalKey]*myui.Signal[string]
 	PromptErrors                                                              map[string]string
 	ActivePromptIndex                                                         int
 	CopiedKeys                                                                map[string]bool
@@ -277,8 +287,8 @@ type Page struct {
 	VerboseProcess                                                            bool
 	AutocompleteIdx                                                           int
 	AutocompleteDismissed, HistoryRecalled, HistorySavedDraft                 string
-	DraftBySessionID                                                          map[string]string
-	lastDraftSessionKey                                                       string
+	DraftBySessionID                                                          map[RepoSessionKey]string
+	lastDraftSessionKey                                                       RepoSessionKey
 	HistoryIdx                                                                int
 	ChatExpandedKeys                                                          map[string]bool
 	InteractionChoices                                                        map[string]map[string]bool
@@ -359,11 +369,11 @@ func New() *Page {
 		ActiveModel:           "",
 		ActiveEffort:          "medium",
 		ActivePermissionMode:  defaultPermissionModeForRuntime("antigravity"),
-		SessionUI:             make(map[string]*SessionUIState),
+		SessionUI:             make(map[SessionUIKey]*SessionUIState),
 		knownBridgeSessions:   make(map[string]bool),
 		StreamTasks:           kitcore.NewTaskGroup(context.Background()),
 		StreamPollInterval:    200 * time.Millisecond,
-		TurnFacts:             make(map[string]SessionTurnFacts),
+		TurnFacts:             make(map[SessionUIKey]SessionTurnFacts),
 		SessionEvents:         make(map[string][]protocol.SessionEvent),
 		SessionDerived:        make(map[string]*sessionDerivedSnapshot),
 		SessionEventsLoaded:   make(map[string]bool),
@@ -380,11 +390,11 @@ func New() *Page {
 		CrewSteerMember:       make(map[string]string),
 		AttachmentCache:       make(map[string]*cachedAttachmentImage),
 		ResolvedRequests:      make(map[string]bool),
-		PromptInputs:          make(map[string]*myui.Signal[string]),
+		PromptInputs:          make(map[chat.PromptSignalKey]*myui.Signal[string]),
 		PromptErrors:          make(map[string]string),
 		CopiedKeys:            make(map[string]bool),
 		ChatExpandedKeys:      make(map[string]bool),
-		DraftBySessionID:      make(map[string]string),
+		DraftBySessionID:      make(map[RepoSessionKey]string),
 		InteractionChoices:    make(map[string]map[string]bool),
 		ChatFollowTail:        true,
 		ChatScroll:            myui.NewScrollState(),
@@ -417,7 +427,7 @@ func (pg *Page) activeSessionTarget() (*RepoEntry, string) {
 
 func (pg *Page) ensureSessionUIMapLocked() {
 	if pg.SessionUI == nil {
-		pg.SessionUI = make(map[string]*SessionUIState)
+		pg.SessionUI = make(map[SessionUIKey]*SessionUIState)
 	}
 }
 
@@ -427,20 +437,20 @@ func (pg *Page) notifySelectSession(sid string) {
 	}
 }
 
-func (pg *Page) sessionKeyForRepoSessionLocked(repo *RepoEntry, sid string) string {
+func (pg *Page) sessionKeyForRepoSessionLocked(repo *RepoEntry, sid string) SessionUIKey {
 	if sid != "" {
-		return "sess:" + sid
+		return SessionKey(sid)
 	}
 	if repo == nil {
-		return ""
+		return SessionUIKey{}
 	}
 	if sw := repo.Layout.ActiveSessionPtr(); sw != nil && sw.Key() != "" {
-		return "repo:" + repo.ID + ":draft:" + sw.Key()
+		return RepoDraftKey(repo.ID, sw.Key())
 	}
-	return "repo:" + repo.ID
+	return RepoRootKey(repo.ID)
 }
 
-func (pg *Page) activeSessionKeyLocked() string {
+func (pg *Page) activeSessionKeyLocked() SessionUIKey {
 	repo := pg.activeRepoLocked()
 	var sid string
 	if repo != nil {

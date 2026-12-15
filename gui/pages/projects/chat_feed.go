@@ -315,6 +315,11 @@ func renderChatFeedStep(
 	case protocol.SessionEventTypeHookNotice:
 		chat.NoticeRow(p, firstNonEmpty(ev.Text, locales.ChatHookNotice()))
 
+	case protocol.SessionEventTypeSubagentActivity:
+		if ev.SubagentActivity != nil {
+			chat.NoticeRow(p, ev.SubagentActivity.Summary())
+		}
+
 	case protocol.SessionEventTypeLlmRetry:
 		chat.NoticeRow(p, firstNonEmpty(ev.Text, locales.ChatLlmRetry()))
 

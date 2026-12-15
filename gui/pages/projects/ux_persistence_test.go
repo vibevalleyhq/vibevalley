@@ -41,7 +41,7 @@ func TestPerSessionLayoutComposerDraftIsolationAndPersistence(t *testing.T) {
 	pg.ActiveRepoID = repo.ID
 	tabA, _ := repo.Layout.FindChatBySessionID("sess-a")
 	repo.Layout.Activate(tabA)
-	pg.restoreSessionUILocked("sess:sess-a", "antigravity")
+	pg.restoreSessionUILocked(SessionKey("sess-a"), "antigravity")
 	pg.mu.Unlock()
 
 	// Configure Session A layout + composer draft.

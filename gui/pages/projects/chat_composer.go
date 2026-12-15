@@ -535,7 +535,7 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 				}
 			}
 			key := pg.sessionKeyForRepoSessionLocked(repo, sid)
-			if key == "" {
+			if key.IsEmpty() {
 				key = pg.ActiveSessionUIKey
 			}
 			effs := pg.stepTurnLocked(key, TurnEvent{Kind: TurnEvTriggerQueued, QueueIndex: i})
@@ -552,7 +552,7 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 				}
 			}
 			key := pg.sessionKeyForRepoSessionLocked(repo, sid)
-			if key == "" {
+			if key.IsEmpty() {
 				key = pg.ActiveSessionUIKey
 			}
 			effs := pg.stepTurnLocked(key, TurnEvent{Kind: TurnEvRemoveQueued, QueueIndex: i})

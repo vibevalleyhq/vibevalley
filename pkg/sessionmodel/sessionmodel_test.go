@@ -61,3 +61,99 @@ func TestParseFailureAndAdvice(t *testing.T) {
 		t.Fatalf("unexpected FailureAdvice: %+v", adv)
 	}
 }
+
+func TestExtractToolMetaStrongClassification(t *testing.T) {
+	okTrue := true
+	okFalse := false
+
+	readMeta := ExtractToolMeta(
+		"read_file",
+		"read_file",
+		"",
+		`{"Path":"pkg/sessionmodel/tool_meta.go","StartLine":12,"EndLine":48,"toolSummary":"Read ToolMeta types"}`,
+		"Showing lines 12-48 of 340",
+		&okTrue,
+	)
+	if readMeta == nil || readMeta.Kind != ToolMetaFile || readMeta.FileOp != FileOpRead ||
+		readMeta.FilePath != "pkg/sessionmodel/tool_meta.go" || readMeta.Summary != "Read ToolMeta types" ||
+		readMeta.StartLine == nil || *readMeta.StartLine != 12 || readMeta.EndLine == nil || *readMeta.EndLine != 48 {
+		t.Fatalf("unexpected read ToolMeta: %+v", readMeta)
+	}
+
+	editMeta := ExtractToolMeta(
+		"edit_file",
+		"edit_file",
+		"",
+		`{"Path":"gui/pages/projects/keys.go","OldString":"old1\nold2","NewString":"new1\nnew2\nnew3"}`,
+		"Applied 1 edit (+3/-2 lines).",
+		&okTrue,
+	)
+	if editMeta == nil || editMeta.Kind != ToolMetaFile || editMeta.FileOp != FileOpEdit ||
+		editMeta.Additions == nil || *editMeta.Additions != 3 || editMeta.Deletions == nil || *editMeta.Deletions != 2 {
+		t.Fatalf("unexpected edit ToolMeta: %+v", editMeta)
+	}
+
+	cmdMeta := ExtractToolMeta(
+		"run_command",
+		"run_command",
+		"",
+		`{"CommandLine":"go test ./...","cwd":"/workspace","toolSummary":"Run unit tests"}`,
+		"Command exited with code 2.\nFAIL",
+		&okFalse,
+	)
+	if cmdMeta == nil || cmdMeta.Kind != ToolMetaCommand || cmdMeta.Command != "go test ./..." ||
+		cmdMeta.Cwd != "/workspace" || cmdMeta.ExitCode == nil || *cmdMeta.ExitCode != 2 {
+		t.Fatalf("unexpected command ToolMeta: %+v", cmdMeta)
+	}
+
+	mcpMeta := ExtractToolMeta(
+		"vv_call_tool",
+		"mcp",
+		"",
+		`{"namespace":"crew","tool":"spawn"}`,
+		`{"memberId":"m-1"}`,
+		&okTrue,
+	)
+	if mcpMeta == nil || mcpMeta.Kind != ToolMetaMcp || mcpMeta.Namespace != "crew" || mcpMeta.McpTool != "spawn" {
+		t.Fatalf("unexpected MCP ToolMeta: %+v", mcpMeta)
+	}
+}
+
+func TestSubagentActivityAndChildStepEnums(t *testing.T) {
+	act := SubagentActivity{
+		ThreadID:  "th-7",
+		AgentName: "Code Reviewer",
+		Phase:     SubagentPhaseCompleted,
+		Targets:   []string{"th-7"},
+		Detail:    "0 issues found",
+	}
+	if act.Summary() != "Code Reviewer · completed — 0 issues found" {
+		t.Fatalf("unexpected SubagentActivity summary: %q", act.Summary())
+	}
+	raw, err := json.Marshal(act)
+	if err != nil {
+		t.Fatalf("marshal SubagentActivity: %v", err)
+	}
+	var decoded SubagentActivity
+	if err := json.Unmarshal(raw, &decoded); err != nil || decoded.ThreadID != act.ThreadID || decoded.Phase != act.Phase || len(decoded.Targets) != 1 {
+		t.Fatalf("round-trip SubagentActivity mismatch: got %+v err=%v", decoded, err)
+	}
+	var badPhase SubagentActivityPhase
+	if err := json.Unmarshal([]byte(`"unknown_phase"`), &badPhase); err == nil {
+		t.Fatalf("expected invalid SubagentActivityPhase rejected")
+	}
+
+	if src := NormalizeChildStepSource("TOOL_RESULT"); src != ChildStepSourceTool {
+		t.Fatalf("NormalizeChildStepSource = %q, want tool", src)
+	}
+	if kind := NormalizeChildStepKind("thought"); kind != ChildStepKindThinking {
+		t.Fatalf("NormalizeChildStepKind(thought) = %q, want thinking", kind)
+	}
+	if st := NormalizeChildStepStatus("completed"); st == nil || *st != ChildStepStatusDone {
+		t.Fatalf("NormalizeChildStepStatus(completed) = %v, want done", st)
+	}
+	var badKind ChildStepKind
+	if err := json.Unmarshal([]byte(`"bogus_kind"`), &badKind); err == nil {
+		t.Fatalf("expected invalid ChildStepKind rejected")
+	}
+}

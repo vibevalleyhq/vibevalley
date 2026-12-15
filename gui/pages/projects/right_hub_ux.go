@@ -157,7 +157,7 @@ func (pg *Page) archiveSessionWithUndo(s *shell.Shell, repo *RepoEntry, sessionK
 				Runtime: sw.Runtime, CWD: sw.CWD(), Title: title,
 				Events: append([]protocol.SessionEvent(nil), pg.SessionEvents[sw.SessionID()]...),
 			}
-			if ui := pg.SessionUI["sess:"+sw.SessionID()]; ui != nil {
+			if ui := pg.SessionUI[SessionKey(sw.SessionID())]; ui != nil {
 				copyUI := *ui
 				snap.UI = &copyUI
 			}
@@ -253,7 +253,7 @@ func (pg *Page) restoreArchivedSession(s *shell.Shell, snap archivedSessionSnaps
 	if snap.SessionID != "" {
 		if snap.UI != nil {
 			pg.ensureSessionUIMapLocked()
-			pg.SessionUI["sess:"+snap.SessionID] = snap.UI
+			pg.SessionUI[SessionKey(snap.SessionID)] = snap.UI
 		}
 		if len(snap.Events) > 0 {
 			pg.SessionEvents[snap.SessionID] = snap.Events

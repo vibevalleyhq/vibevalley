@@ -480,23 +480,6 @@ func (s *NoteService) Delete(ctx context.Context, id string) error {
 	return err
 }
 
-func (s *NoteService) PendingLegacyMarkdownSeeds(ctx context.Context) ([]LegacyMarkdownSeed, error) {
-	exec := s.db.reader()
-	rows, err := sqliteQ(exec).NoteListPendingLegacyMarkdownSeeds(ctx)
-	if err != nil {
-		return nil, wrapErr("note.pending_legacy_markdown_seeds", err)
-	}
-	var out []LegacyMarkdownSeed
-	for _, r := range rows {
-		out = append(out, LegacyMarkdownSeed{NoteID: r.NoteID, Payload: r.Payload})
-	}
-	return out, nil
-}
-
-func (s *NoteService) ClearLegacyMarkdownSeedInTx(ctx context.Context, tx *db.Tx, noteID string) error {
-	return wrapErr("note.clear_legacy_markdown_seed", sqliteQ(tx).NoteClearLegacyMarkdownSeed(ctx, noteID))
-}
-
 func (s *NoteService) ListAllNoteIDs(ctx context.Context) (map[string]struct{}, error) {
 	exec := s.db.reader()
 	var (

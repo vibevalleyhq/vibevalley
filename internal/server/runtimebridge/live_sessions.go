@@ -14,8 +14,8 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
 	agentruntime "vibevalley.dev/vibevalley/pkg/agent/runtime"
-
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
+	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 var _ svcagent.LiveRuntimePort = (*Bridge)(nil)
@@ -419,15 +419,19 @@ func (b *Bridge) pumpLiveSession(ms *managedLiveSession, rx <-chan oarcore.Event
 			}
 		case oarcore.EventSubagentSpawned:
 			if sink.OnSubagentActivity != nil {
-				name := ""
+				name, detail := "", ""
 				if k.AgentName != nil {
 					name = *k.AgentName
 				}
-				detail := ""
 				if k.Task != nil {
 					detail = *k.Task
 				}
-				sink.OnSubagentActivity(k.ThreadID, name, "spawned", detail)
+				sink.OnSubagentActivity(sessionmodel.SubagentActivity{
+					ThreadID:  k.ThreadID,
+					AgentName: name,
+					Phase:     sessionmodel.SubagentPhaseSpawned,
+					Detail:    detail,
+				})
 			}
 		case oarcore.EventSubagentStatusChanged:
 			if sink.OnSubagentActivity != nil {
@@ -435,19 +439,31 @@ func (b *Bridge) pumpLiveSession(ms *managedLiveSession, rx <-chan oarcore.Event
 				if k.MessageOpt != nil {
 					detail = *k.MessageOpt
 				}
-				sink.OnSubagentActivity(k.ThreadID, "", string(k.Status), detail)
+				sink.OnSubagentActivity(sessionmodel.SubagentActivity{
+					ThreadID: k.ThreadID,
+					Phase:    sessionmodel.NormalizeSubagentActivityPhase(string(k.Status)),
+					Detail:   detail,
+				})
 			}
 		case oarcore.EventSubagentWait:
 			if sink.OnSubagentActivity != nil {
-				st := "resumed"
+				phase := sessionmodel.SubagentPhaseResumed
 				if k.Waiting {
-					st = "waiting"
+					phase = sessionmodel.SubagentPhaseWaiting
 				}
-				sink.OnSubagentActivity(k.ThreadID, "", st, strings.Join(k.Targets, ", "))
+				sink.OnSubagentActivity(sessionmodel.SubagentActivity{
+					ThreadID: k.ThreadID,
+					Phase:    phase,
+					Targets:  slices.Clone(k.Targets),
+				})
 			}
 		case oarcore.EventSubagentMessage:
 			if sink.OnSubagentActivity != nil {
-				sink.OnSubagentActivity(k.ThreadID, "", "message", k.Text)
+				sink.OnSubagentActivity(sessionmodel.SubagentActivity{
+					ThreadID: k.ThreadID,
+					Phase:    sessionmodel.SubagentPhaseRunning,
+					Detail:   k.Text,
+				})
 			}
 		case oarcore.EventError:
 			if sink.OnError != nil {

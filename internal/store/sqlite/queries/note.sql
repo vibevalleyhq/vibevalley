@@ -194,15 +194,6 @@ WHERE parent_id = ?;
 DELETE FROM note
 WHERE id = ?;
 
--- name: NoteListPendingLegacyMarkdownSeeds :many
-SELECT note_id, payload
-FROM note_change
-WHERE seq = 0 AND kind = 'files' AND actor = 'migration';
-
--- name: NoteClearLegacyMarkdownSeed :exec
-DELETE FROM note_change
-WHERE note_id = ? AND seq = 0 AND kind = 'files' AND actor = 'migration';
-
 -- name: NoteListAllIDs :many
 SELECT id
 FROM note;

@@ -136,10 +136,11 @@ const (
 	SessionEventTypeContextCompacted    SessionEventType = "context/compacted"
 	SessionEventTypeHookNotice          SessionEventType = "hook/notice"
 	SessionEventTypeSubagentReport      SessionEventType = "subagent/report"
+	SessionEventTypeSubagentActivity    SessionEventType = "subagent/activity"
 )
 
 func ParseSessionEventType(s string) (SessionEventType, bool) {
-	return parseEnum(s, SessionEventTypeRunStart, SessionEventTypeUserMessage, SessionEventTypeMemoryRecalled, SessionEventTypeAssistantThinking, SessionEventTypeAssistantMessage, SessionEventTypeToolCall, SessionEventTypeToolResult, SessionEventTypePermissionRequest, SessionEventTypePermissionResolved, SessionEventTypeInteractionRequest, SessionEventTypeInteractionResolved, SessionEventTypeLlmRetry, SessionEventTypeLlmUsage, SessionEventTypeRunError, SessionEventTypeRunEnd, SessionEventTypeContextCompacted, SessionEventTypeHookNotice, SessionEventTypeSubagentReport)
+	return parseEnum(s, SessionEventTypeRunStart, SessionEventTypeUserMessage, SessionEventTypeMemoryRecalled, SessionEventTypeAssistantThinking, SessionEventTypeAssistantMessage, SessionEventTypeToolCall, SessionEventTypeToolResult, SessionEventTypePermissionRequest, SessionEventTypePermissionResolved, SessionEventTypeInteractionRequest, SessionEventTypeInteractionResolved, SessionEventTypeLlmRetry, SessionEventTypeLlmUsage, SessionEventTypeRunError, SessionEventTypeRunEnd, SessionEventTypeContextCompacted, SessionEventTypeHookNotice, SessionEventTypeSubagentReport, SessionEventTypeSubagentActivity)
 }
 
 func (t *SessionEventType) UnmarshalJSON(data []byte) error {
@@ -288,10 +289,12 @@ type SessionEvent struct {
 	Permission            *SessionPermissionRequest     `json:"permission,omitempty"`
 	Interaction           *SessionInteractionRequest    `json:"interaction,omitempty"`
 	InteractionResolution *SessionInteractionResolution `json:"interactionResolution,omitempty"`
-	Tokens                *EventTokens                  `json:"tokens,omitempty"`
-	Fix                   *Missing                      `json:"fix,omitempty"`
-	Outcome               *Outcome                      `json:"outcome,omitempty"`
-	SubagentReport        *sessionmodel.SubagentReport  `json:"subagentReport,omitempty"`
+	Tokens                *EventTokens                   `json:"tokens,omitempty"`
+	Fix                   *Missing                       `json:"fix,omitempty"`
+	Outcome               *Outcome                       `json:"outcome,omitempty"`
+	ToolMeta              *sessionmodel.ToolMeta         `json:"toolMeta,omitempty"`
+	SubagentReport        *sessionmodel.SubagentReport   `json:"subagentReport,omitempty"`
+	SubagentActivity      *sessionmodel.SubagentActivity `json:"subagentActivity,omitempty"`
 }
 
 func NewSessionEvent(seq, revision, time int64, evType SessionEventType, text string) SessionEvent {
@@ -336,6 +339,12 @@ func (e *SessionEvent) RedactStrings(f func(string) string) {
 	case SessionEventTypeToolCall:
 		redactPtr(&e.Input)
 		redactPtr(&e.Output)
+		if e.ToolMeta != nil {
+			e.ToolMeta.Command = f(e.ToolMeta.Command)
+			e.ToolMeta.Query = f(e.ToolMeta.Query)
+			e.ToolMeta.URL = f(e.ToolMeta.URL)
+			e.ToolMeta.Summary = f(e.ToolMeta.Summary)
+		}
 	case SessionEventTypeToolResult:
 		redactPtr(&e.Output)
 	case SessionEventTypePermissionRequest, SessionEventTypePermissionResolved:
@@ -366,6 +375,10 @@ func (e *SessionEvent) RedactStrings(f func(string) string) {
 			e.SubagentReport.Body = f(e.SubagentReport.Body)
 			redactPtr(&e.SubagentReport.Reason)
 		}
+	case SessionEventTypeSubagentActivity:
+		if e.SubagentActivity != nil {
+			e.SubagentActivity.Detail = f(e.SubagentActivity.Detail)
+		}
 	}
 }
 
@@ -377,7 +390,7 @@ func (e SessionEvent) MarshalJSON() ([]byte, error) {
 	case SessionEventTypeUserMessage:
 		cp.Attachments, cp.SendKey = e.Attachments, e.SendKey
 	case SessionEventTypeToolCall:
-		cp.Action, cp.ActionText, cp.Tool, cp.Input, cp.Output, cp.Ok, cp.Attachments, cp.Connection = e.Action, e.ActionText, e.Tool, e.Input, e.Output, e.Ok, e.Attachments, e.Connection
+		cp.Action, cp.ActionText, cp.Tool, cp.Input, cp.Output, cp.Ok, cp.Attachments, cp.Connection, cp.ToolMeta = e.Action, e.ActionText, e.Tool, e.Input, e.Output, e.Ok, e.Attachments, e.Connection, e.ToolMeta
 	case SessionEventTypeToolResult:
 		cp.Call, cp.Output, cp.Ok, cp.Attachments = e.Call, e.Output, e.Ok, e.Attachments
 	case SessionEventTypePermissionRequest:
@@ -398,6 +411,8 @@ func (e SessionEvent) MarshalJSON() ([]byte, error) {
 		cp.Tool, cp.Ok = e.Tool, e.Ok
 	case SessionEventTypeSubagentReport:
 		cp.SubagentReport = e.SubagentReport
+	case SessionEventTypeSubagentActivity:
+		cp.SubagentActivity = e.SubagentActivity
 	default:
 		return nil, fmt.Errorf("SessionEvent: invalid type %q", e.Type)
 	}

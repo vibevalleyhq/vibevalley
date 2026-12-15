@@ -9,6 +9,7 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/widgets"
+	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 // ErrorKind categorizes agent runtime failures for retry UX.
@@ -299,6 +300,7 @@ type ToolStepInput struct {
 	ThreadID   string
 	Server     string
 	Ok         *bool
+	Meta       *sessionmodel.ToolMeta
 }
 
 // ChildStep represents one subagent or swarm member transcript step.
@@ -359,6 +361,23 @@ type OptimisticPermNotice struct {
 	RequestID string
 	Tool      string
 	Decision  PermissionDecision
+}
+
+// PromptSignalKind discriminates pending prompt input signals without magic string concatenation.
+type PromptSignalKind uint8
+
+const (
+	PromptSigPlan PromptSignalKind = iota + 1
+	PromptSigPermDeny
+	PromptSigInteraction
+	PromptSigInteractionQuestion
+)
+
+// PromptSignalKey uniquely identifies a pending prompt input signal as a comparable value-object struct.
+type PromptSignalKey struct {
+	Kind       PromptSignalKind
+	RequestID  string
+	QuestionID string
 }
 
 // PromptOption is one selectable option inside an InteractionCard.

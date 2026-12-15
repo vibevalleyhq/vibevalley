@@ -253,7 +253,7 @@ func detectDroppedMimeType(name string, raw []byte) string {
 	return "application/octet-stream"
 }
 
-func (pg *Page) activeDropWorkspaceTargetLocked() (workspaceRoot, targetKey string) {
+func (pg *Page) activeDropWorkspaceTargetLocked() (workspaceRoot string, targetKey SessionUIKey) {
 	repo := pg.activeRepoLocked()
 	var sid string
 	if repo != nil {
@@ -269,7 +269,7 @@ func (pg *Page) activeDropWorkspaceTargetLocked() (workspaceRoot, targetKey stri
 		}
 	}
 	targetKey = pg.ActiveSessionUIKey
-	if targetKey == "" {
+	if targetKey.IsEmpty() {
 		targetKey = pg.sessionKeyForRepoSessionLocked(repo, sid)
 	}
 	return workspaceRoot, targetKey
@@ -403,7 +403,7 @@ func (pg *Page) HandleChatDroppedPaths(s *shell.Shell, paths []string) {
 
 func (pg *Page) applyDroppedResultsOnMain(
 	s *shell.Shell,
-	targetKey string,
+	targetKey SessionUIKey,
 	tokens []string,
 	uploaded []uploadedDropAttachment,
 	largeNames []string,
@@ -416,10 +416,10 @@ func (pg *Page) applyDroppedResultsOnMain(
 
 	pg.mu.Lock()
 	activeKey := pg.ActiveSessionUIKey
-	if activeKey == "" {
+	if activeKey.IsEmpty() {
 		activeKey = pg.activeSessionKeyLocked()
 	}
-	isCurrentTarget := targetKey == "" || activeKey == "" || activeKey == targetKey
+	isCurrentTarget := targetKey.IsEmpty() || activeKey.IsEmpty() || activeKey == targetKey
 	pg.ensureSessionUIMapLocked()
 
 	for _, up := range uploaded {
@@ -427,7 +427,7 @@ func (pg *Page) applyDroppedResultsOnMain(
 			pg.PendingAttachments = append(pg.PendingAttachments, up.id)
 			pg.PendingAttachNames = append(pg.PendingAttachNames, up.name)
 		}
-		if targetKey != "" {
+		if !targetKey.IsEmpty() {
 			ui := pg.SessionUI[targetKey]
 			if ui == nil {
 				ui = pg.defaultSessionUILocked("")
@@ -440,7 +440,7 @@ func (pg *Page) applyDroppedResultsOnMain(
 	}
 
 	var inputEl = pg.ux.ComposerInputRef
-	if !isCurrentTarget && len(tokens) > 0 && targetKey != "" {
+	if !isCurrentTarget && len(tokens) > 0 && !targetKey.IsEmpty() {
 		ui := pg.SessionUI[targetKey]
 		if ui == nil {
 			ui = pg.defaultSessionUILocked("")

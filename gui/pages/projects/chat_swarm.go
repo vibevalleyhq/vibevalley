@@ -204,7 +204,7 @@ func (pg *Page) toggleInteractionOption(s *shell.Shell, requestID, optID string,
 		}
 	}
 	pg.InteractionChoices[requestID] = cur
-	if sig, ok := pg.PromptInputs["interaction:"+requestID]; ok && strings.TrimSpace(sig.Peek()) != "" {
+	if sig, ok := pg.PromptInputs[chat.PromptSignalKey{Kind: chat.PromptSigInteraction, RequestID: requestID}]; ok && strings.TrimSpace(sig.Peek()) != "" {
 		sig.Set("")
 	}
 	pg.mu.Unlock()
@@ -217,7 +217,7 @@ func (pg *Page) submitInteractionResponse(
 	req protocol.SessionInteractionRequest,
 	picked map[string]bool,
 ) bool {
-	replySig := pg.promptInputSignal("interaction", req.RequestId)
+	replySig := pg.promptInputSignal(chat.PromptSignalKey{Kind: chat.PromptSigInteraction, RequestID: req.RequestId})
 	custom := strings.TrimSpace(replySig.Get())
 	if custom != "" {
 		return pg.respondInteractionRPC(s, sessionID, req.RequestId, custom, false)
@@ -293,7 +293,7 @@ func (pg *Page) removePendingAttachment(s *shell.Shell, idx int) {
 		pg.PendingAttachNames = append(pg.PendingAttachNames[:idx], pg.PendingAttachNames[idx+1:]...)
 	}
 	activeKey := pg.ActiveSessionUIKey
-	if activeKey == "" {
+	if activeKey.IsEmpty() {
 		activeKey = pg.activeSessionKeyLocked()
 	}
 	if ui := pg.SessionUI[activeKey]; ui != nil {
@@ -320,7 +320,7 @@ func (pg *Page) executeSlashItem(s *shell.Shell, repo *RepoEntry, sessionID stri
 		pg.EditingSeq = 0
 		pg.EditingPreview = ""
 		activeKey := pg.ActiveSessionUIKey
-		if activeKey == "" {
+		if activeKey.IsEmpty() {
 			activeKey = pg.activeSessionKeyLocked()
 		}
 		_ = pg.stepTurnLocked(activeKey, TurnEvent{Kind: TurnEvClearQueue})
@@ -356,7 +356,7 @@ func (pg *Page) executeSlashItem(s *shell.Shell, repo *RepoEntry, sessionID stri
 		}
 		mode := pg.ActivePermissionMode
 		activeKey := pg.ActiveSessionUIKey
-		if activeKey == "" {
+		if activeKey.IsEmpty() {
 			activeKey = pg.activeSessionKeyLocked()
 		}
 		if ui := pg.SessionUI[activeKey]; ui != nil {

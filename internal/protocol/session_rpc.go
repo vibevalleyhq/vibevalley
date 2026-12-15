@@ -267,19 +267,19 @@ type SessionChildToolCall struct {
 }
 
 type SessionChildStep struct {
-	StepIndex       int64                  `json:"stepIndex"`
-	Source          string                 `json:"source"`
-	Kind            string                 `json:"kind"`
-	Status          *string                `json:"status,omitempty"`
-	CreatedAt       *string                `json:"createdAt,omitempty"`
-	Model           *string                `json:"model,omitempty"`
-	Thinking        *string                `json:"thinking,omitempty"`
-	Content         *string                `json:"content,omitempty"`
-	Error           *string                `json:"error,omitempty"`
-	ToolCalls       []SessionChildToolCall `json:"toolCalls"`
-	InputTokens     *int64                 `json:"inputTokens,omitempty"`
-	CacheReadTokens *int64                 `json:"cacheReadTokens,omitempty"`
-	OutputTokens    *int64                 `json:"outputTokens,omitempty"`
+	StepIndex       int64                         `json:"stepIndex"`
+	Source          sessionmodel.ChildStepSource  `json:"source"`
+	Kind            sessionmodel.ChildStepKind    `json:"kind"`
+	Status          *sessionmodel.ChildStepStatus `json:"status,omitempty"`
+	CreatedAt       *string                       `json:"createdAt,omitempty"`
+	Model           *string                       `json:"model,omitempty"`
+	Thinking        *string                       `json:"thinking,omitempty"`
+	Content         *string                       `json:"content,omitempty"`
+	Error           *string                       `json:"error,omitempty"`
+	ToolCalls       []SessionChildToolCall        `json:"toolCalls"`
+	InputTokens     *int64                        `json:"inputTokens,omitempty"`
+	CacheReadTokens *int64                        `json:"cacheReadTokens,omitempty"`
+	OutputTokens    *int64                        `json:"outputTokens,omitempty"`
 }
 
 func (s SessionChildStep) MarshalJSON() ([]byte, error) {

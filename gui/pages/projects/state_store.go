@@ -51,10 +51,10 @@ type persistedSessionSnapshot struct {
 }
 
 type persistedProjectsStateEnvelope struct {
-	ActiveRepoPath string                              `json:"activeRepoPath,omitempty"`
-	SidebarVisible *bool                               `json:"sidebarVisible,omitempty"`
-	SidebarWidth   float32                             `json:"sidebarWidth,omitempty"`
-	Sessions       map[string]persistedSessionSnapshot `json:"sessions,omitempty"`
+	ActiveRepoPath string                                    `json:"activeRepoPath,omitempty"`
+	SidebarVisible *bool                                     `json:"sidebarVisible,omitempty"`
+	SidebarWidth   float32                                   `json:"sidebarWidth,omitempty"`
+	Sessions       map[SessionUIKey]persistedSessionSnapshot `json:"sessions,omitempty"`
 }
 
 // AttachPersistence binds a workspace.Persistence store (such as workspace.OpenInMemoryStore
@@ -167,14 +167,14 @@ func (pg *Page) FlushPersistedState(ctx context.Context) error {
 	var layoutWrites []repoLayoutWrite
 
 	pg.mu.Lock()
-	if pg.ActiveSessionUIKey != "" {
+	if !pg.ActiveSessionUIKey.IsEmpty() {
 		pg.saveActiveSessionUILocked(curDraft)
 	}
 	vis := pg.SidebarVisible
 	envSnap := persistedProjectsStateEnvelope{
 		SidebarVisible: &vis,
 		SidebarWidth:   sideW,
-		Sessions:       make(map[string]persistedSessionSnapshot, len(pg.SessionUI)),
+		Sessions:       make(map[SessionUIKey]persistedSessionSnapshot, len(pg.SessionUI)),
 	}
 	if active := pg.activeRepoLocked(); active != nil {
 		envSnap.ActiveRepoPath = active.Path
@@ -188,7 +188,7 @@ func (pg *Page) FlushPersistedState(ctx context.Context) error {
 		}
 	}
 	for k, ui := range pg.SessionUI {
-		if ui == nil || k == "" {
+		if ui == nil || k.IsEmpty() {
 			continue
 		}
 		openItems := make([]persistedOpenFileItem, 0, len(ui.OpenFiles))
@@ -230,7 +230,7 @@ func (pg *Page) FlushPersistedState(ctx context.Context) error {
 		}
 	}
 	for k, facts := range pg.TurnFacts {
-		if k == "" || len(facts.Queue) == 0 {
+		if k.IsEmpty() || len(facts.Queue) == 0 {
 			continue
 		}
 		if _, exists := envSnap.Sessions[k]; !exists {
@@ -416,7 +416,7 @@ func (pg *Page) loadPersistedProjectsState(ctx context.Context, s *shell.Shell) 
 		}
 		restoredSID = sid
 		key := pg.sessionKeyForRepoSessionLocked(active, sid)
-		if key != "" {
+		if !key.IsEmpty() {
 			nextDraft, nextFile = pg.restoreSessionUILocked(key, rt)
 			hasRestore = true
 		}
@@ -436,7 +436,7 @@ func (pg *Page) loadPersistedProjectsState(ctx context.Context, s *shell.Shell) 
 
 // Apply database and RPC results on the owning window. Loading can finish
 // after the user changes sessions or starts typing in an empty conversation.
-func (pg *Page) restoreOnUI(s *shell.Shell, key string, apply func()) {
+func (pg *Page) restoreOnUI(s *shell.Shell, key SessionUIKey, apply func()) {
 	if s == nil || s.Host == nil || s.Host.MainWindow() == nil {
 		apply()
 		return

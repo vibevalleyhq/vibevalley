@@ -15,18 +15,18 @@ import (
 
 func (pg *Page) ensureTurnFactsMapLocked() {
 	if pg.TurnFacts == nil {
-		pg.TurnFacts = make(map[string]SessionTurnFacts)
+		pg.TurnFacts = make(map[SessionUIKey]SessionTurnFacts)
 	}
 }
 
-func (pg *Page) turnFactsLocked(key string) SessionTurnFacts {
-	if pg == nil || key == "" || pg.TurnFacts == nil {
+func (pg *Page) turnFactsLocked(key SessionUIKey) SessionTurnFacts {
+	if pg == nil || key.IsEmpty() || pg.TurnFacts == nil {
 		return SessionTurnFacts{}
 	}
 	return pg.TurnFacts[key]
 }
 
-func (pg *Page) turnStateForKeyLocked(key string) SessionTurnState {
+func (pg *Page) turnStateForKeyLocked(key SessionUIKey) SessionTurnState {
 	return DeriveTurnState(pg.turnFactsLocked(key))
 }
 
@@ -34,25 +34,25 @@ func (pg *Page) isSessionBusyLocked(sessionID string) bool {
 	if sessionID == "" {
 		return false
 	}
-	return pg.turnStateForKeyLocked("sess:" + sessionID).Phase.IsBusy()
+	return pg.turnStateForKeyLocked(SessionKey(sessionID)).Phase.IsBusy()
 }
 
 func (pg *Page) busySessionMapLocked() map[string]bool {
 	out := make(map[string]bool, len(pg.TurnFacts))
 	for k, facts := range pg.TurnFacts {
-		if sid, ok := strings.CutPrefix(k, "sess:"); ok && sid != "" && DeriveTurnState(facts).Phase.IsBusy() {
+		if sid, ok := k.SessionID(); ok && DeriveTurnState(facts).Phase.IsBusy() {
 			out[sid] = true
 		}
 	}
 	return out
 }
 
-func (pg *Page) queuedPromptsForKeyLocked(key string) []chat.QueuedPrompt {
+func (pg *Page) queuedPromptsForKeyLocked(key SessionUIKey) []chat.QueuedPrompt {
 	return cloneQueuedPromptSlice(pg.turnFactsLocked(key).Queue)
 }
 
-func (pg *Page) stepTurnLocked(key string, ev TurnEvent) []TurnEffect {
-	if key == "" {
+func (pg *Page) stepTurnLocked(key SessionUIKey, ev TurnEvent) []TurnEffect {
+	if key.IsEmpty() {
 		return nil
 	}
 	pg.ensureTurnFactsMapLocked()
@@ -64,11 +64,11 @@ func (pg *Page) stepTurnLocked(key string, ev TurnEvent) []TurnEffect {
 // SetActiveQueuedPromptsLocked replaces the active session's pending queue while pg.mu is held.
 func (pg *Page) SetActiveQueuedPromptsLocked(items []chat.QueuedPrompt) {
 	key := pg.ActiveSessionUIKey
-	if key == "" {
+	if key.IsEmpty() {
 		key = pg.activeSessionKeyLocked()
 	}
-	if key == "" {
-		key = "active"
+	if key.IsEmpty() {
+		key = DefaultSessionKey()
 	}
 	pg.ensureTurnFactsMapLocked()
 	f := pg.TurnFacts[key]
@@ -76,8 +76,8 @@ func (pg *Page) SetActiveQueuedPromptsLocked(items []chat.QueuedPrompt) {
 	pg.TurnFacts[key] = f
 }
 
-func (pg *Page) migrateTurnFactsLocked(oldKey, newSessionID string) {
-	if oldKey == "" || newSessionID == "" || strings.HasPrefix(oldKey, "sess:") || pg.TurnFacts == nil {
+func (pg *Page) migrateTurnFactsLocked(oldKey SessionUIKey, newSessionID string) {
+	if oldKey.IsEmpty() || newSessionID == "" || oldKey.IsSession() || pg.TurnFacts == nil {
 		return
 	}
 	oldFacts, ok := pg.TurnFacts[oldKey]
@@ -85,7 +85,7 @@ func (pg *Page) migrateTurnFactsLocked(oldKey, newSessionID string) {
 		return
 	}
 	delete(pg.TurnFacts, oldKey)
-	newKey := "sess:" + newSessionID
+	newKey := SessionKey(newSessionID)
 	cur, exists := pg.TurnFacts[newKey]
 	if !exists {
 		pg.TurnFacts[newKey] = oldFacts
@@ -102,9 +102,9 @@ func (pg *Page) migrateTurnFactsLocked(oldKey, newSessionID string) {
 	pg.TurnFacts[newKey] = cur
 }
 
-func (pg *Page) readComposerAttachmentsForKeyLocked(targetKey string) (ids, names []string) {
+func (pg *Page) readComposerAttachmentsForKeyLocked(targetKey SessionUIKey) (ids, names []string) {
 	srcA, srcN := pg.PendingAttachments, pg.PendingAttachNames
-	if pg.ActiveSessionUIKey != "" && targetKey != "" && pg.ActiveSessionUIKey != targetKey {
+	if !pg.ActiveSessionUIKey.IsEmpty() && !targetKey.IsEmpty() && pg.ActiveSessionUIKey != targetKey {
 		if ui := pg.SessionUI[targetKey]; ui != nil {
 			srcA, srcN = ui.PendingAttachments, ui.PendingAttachNames
 		} else {
@@ -118,7 +118,7 @@ func (pg *Page) runTurnEffects(
 	s *shell.Shell,
 	repo *RepoEntry,
 	sessionID string,
-	targetKey string,
+	targetKey SessionUIKey,
 	effs []TurnEffect,
 	asyncSend bool,
 ) {
@@ -127,7 +127,7 @@ func (pg *Page) runTurnEffects(
 		case TurnEffClearComposer:
 			pg.mu.Lock()
 			pg.clearComposerForTargetLocked(repo, sessionID, targetKey)
-			stillActive := pg.ActiveSessionUIKey == "" || pg.ActiveSessionUIKey == targetKey
+			stillActive := pg.ActiveSessionUIKey.IsEmpty() || pg.ActiveSessionUIKey == targetKey
 			pg.mu.Unlock()
 			if stillActive && pg.ChatDraft != nil {
 				pg.ChatDraft.Set("")
@@ -188,12 +188,12 @@ func (pg *Page) execSendPromptRPC(
 	s *shell.Shell,
 	repo *RepoEntry,
 	targetSID string,
-	targetKey string,
+	targetKey SessionUIKey,
 	prompt chat.QueuedPrompt,
 ) {
 	clean := strings.TrimSpace(prompt.Text)
 	if repo == nil || (clean == "" && len(prompt.Attachments) == 0) {
-		if targetKey != "" {
+		if !targetKey.IsEmpty() {
 			pg.mu.Lock()
 			f := pg.TurnFacts[targetKey]
 			if f.InFlight == InFlightSending {
@@ -217,10 +217,10 @@ func (pg *Page) execSendPromptRPC(
 			pg.restoreUnsent(s, targetKey, prompt)
 			return
 		}
-		targetKey = "sess:" + sid
+		targetKey = SessionKey(sid)
 	}
-	if targetKey == "" && sid != "" {
-		targetKey = "sess:" + sid
+	if targetKey.IsEmpty() && sid != "" {
+		targetKey = SessionKey(sid)
 	}
 
 	if s == nil || s.Bridge == nil {
@@ -290,7 +290,7 @@ func (pg *Page) execStopSessionRPC(s *shell.Shell, sessionID string) {
 	if sessionID == "" {
 		return
 	}
-	sessKey := "sess:" + sessionID
+	sessKey := SessionKey(sessionID)
 	if s == nil || s.Bridge == nil {
 		pg.mu.Lock()
 		targetRepo := pg.repoForSessionLocked(sessionID)
@@ -328,13 +328,13 @@ func (pg *Page) execStopSessionRPC(s *shell.Shell, sessionID string) {
 // rebindSessionForRuntimeMismatch checks at Send time whether the user selected a different
 // runtime than sid's server-bound runtime. Unused empty tabs are replaced in-place; tabs
 // with existing history remain intact on their original runtime while a fresh tab opens for the new runtime.
-func (pg *Page) rebindSessionForRuntimeMismatch(s *shell.Shell, repo *RepoEntry, sid, targetKey string) (string, string) {
+func (pg *Page) rebindSessionForRuntimeMismatch(s *shell.Shell, repo *RepoEntry, sid string, targetKey SessionUIKey) (string, SessionUIKey) {
 	if repo == nil || strings.TrimSpace(sid) == "" {
 		return sid, targetKey
 	}
 	pg.mu.Lock()
 	desiredRT := strings.TrimSpace(pg.ActiveRuntime)
-	if targetKey != "" && pg.SessionUI[targetKey] != nil && strings.TrimSpace(pg.SessionUI[targetKey].ActiveRuntime) != "" {
+	if !targetKey.IsEmpty() && pg.SessionUI[targetKey] != nil && strings.TrimSpace(pg.SessionUI[targetKey].ActiveRuntime) != "" {
 		desiredRT = strings.TrimSpace(pg.SessionUI[targetKey].ActiveRuntime)
 	}
 	var (
@@ -384,14 +384,14 @@ func (pg *Page) rebindSessionForRuntimeMismatch(s *shell.Shell, repo *RepoEntry,
 
 	if oldEmpty {
 		repo.Layout.CloseSession(sid)
-		delete(pg.SessionUI, "sess:"+sid)
+		delete(pg.SessionUI, SessionKey(sid))
 		delete(pg.TurnFacts, targetKey)
 		closeUnusedSID = sid
 		if s != nil && s.Bridge != nil {
 			tg = pg.ensureTasksLocked()
 		}
 	} else {
-		if oldUI := pg.SessionUI["sess:"+sid]; oldUI != nil {
+		if oldUI := pg.SessionUI[SessionKey(sid)]; oldUI != nil {
 			oldUI.ActiveRuntime = boundRT
 		}
 		cleared := inFlightFacts

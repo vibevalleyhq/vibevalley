@@ -10,6 +10,7 @@ import (
 
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 var reIssueMentionRef = regexp.MustCompile(`(?:^|[\s(\x{FF08}[\x{3010}\x{300C}\x{300E}"'` + "`" + `,:;\x{FF0C}\x{3002}\x{3001}/#])#(\d{1,6})(?:$|[\s)\x{FF09}\]\x{3011}\x{300D}\x{300F}"'` + "`" + `,:;\x{FF0C}\x{3002}\x{3001}.!?\x{FF01}\x{FF1F}/])`)
@@ -377,13 +378,57 @@ func ExtractHudSubagents(steps []protocol.SessionEvent, working bool) []HudSubag
 		}
 	}
 	var out []HudSubagentItem
+	seenConv := make(map[string]bool)
 	for _, ev := range slices.Backward(steps) {
+		if ev.Type == protocol.SessionEventTypeSubagentActivity && ev.SubagentActivity != nil {
+			act := ev.SubagentActivity
+			if act.ThreadID == "" || seenConv[act.ThreadID] {
+				continue
+			}
+			seenConv[act.ThreadID] = true
+			status := "done"
+			switch act.Phase {
+			case sessionmodel.SubagentPhaseSpawned, sessionmodel.SubagentPhaseRunning,
+				sessionmodel.SubagentPhaseWaiting, sessionmodel.SubagentPhaseResumed:
+				if working {
+					status = "running"
+				}
+			case sessionmodel.SubagentPhaseFailed:
+				status = "failed"
+			}
+			title := strings.TrimSpace(act.AgentName)
+			if title == "" {
+				title = act.ThreadID
+			}
+			if d := strings.TrimSpace(act.Detail); d != "" && d != title {
+				title += " · " + d
+			}
+			out = append(out, HudSubagentItem{
+				Seq:            ev.Seq,
+				Title:          title,
+				Agent:          act.AgentName,
+				ConversationID: act.ThreadID,
+				Status:         status,
+				StartedAt:      ev.Time,
+			})
+			continue
+		}
 		if ev.Type != protocol.SessionEventTypeToolCall {
 			continue
 		}
 		pv := BuildToolPreview(ev)
 		if pv.Kind != ToolPreviewSubagent {
 			continue
+		}
+		convID := ""
+		if ev.ThreadId != nil {
+			convID = *ev.ThreadId
+		}
+		if convID != "" && seenConv[convID] {
+			continue
+		}
+		if convID != "" {
+			seenConv[convID] = true
 		}
 		status := "done"
 		if ev.Ok != nil && !*ev.Ok {
@@ -394,10 +439,6 @@ func ExtractHudSubagents(steps []protocol.SessionEvent, working bool) []HudSubag
 		title := pv.Title
 		if title == "" {
 			title = "Subagent"
-		}
-		convID := ""
-		if ev.ThreadId != nil {
-			convID = *ev.ThreadId
 		}
 		out = append(out, HudSubagentItem{
 			Seq:            ev.Seq,

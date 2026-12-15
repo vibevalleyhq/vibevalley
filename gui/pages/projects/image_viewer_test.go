@@ -84,10 +84,11 @@ func TestOpenImageInRightCompanionPaneFromTerminalAndMemoryAttachment(t *testing
 	pg.mu.Lock()
 	memActive := pg.ActiveOpenFile
 	pg.mu.Unlock()
-	if memActive != "attachment://att-42" {
-		t.Fatalf("expected ActiveOpenFile=attachment://att-42, got %q", memActive)
+	imgKey := AttachmentImageKey("att-42")
+	if memActive != imgKey.TabID() {
+		t.Fatalf("expected ActiveOpenFile=%s, got %q", imgKey.TabID(), memActive)
 	}
-	cached := pg.loadOrGetRightImage(s, memActive, "")
+	cached := pg.loadOrGetRightImage(s, imgKey, "")
 	if cached.errMsg != "" || cached.src == nil || !cached.hasDims || cached.width != 96 || cached.height != 64 {
 		t.Fatalf("unexpected cached memory image: %+v", cached)
 	}

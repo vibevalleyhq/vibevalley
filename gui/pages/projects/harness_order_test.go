@@ -105,8 +105,8 @@ func TestSelectChatAgentClearsCrossRuntimeModelAndRebindsSession(t *testing.T) {
 	if len(repo.Layout.Sessions) != 1 || repo.Layout.Sessions[0].SessionID() != "sess-empty-agy" {
 		t.Fatalf("expected popover runtime browse not to spawn tabs yet, got %+v", repo.Layout.Sessions)
 	}
-	reboundSID, reboundKey := pg.rebindSessionForRuntimeMismatch(nil, repo, "sess-empty-agy", "sess:sess-empty-agy")
-	if reboundSID != "" || reboundKey == "" {
+	reboundSID, reboundKey := pg.rebindSessionForRuntimeMismatch(nil, repo, "sess-empty-agy", SessionKey("sess-empty-agy"))
+	if reboundSID != "" || reboundKey.IsEmpty() {
 		t.Fatalf("expected empty Antigravity session unbound at Send time, got sid=%q key=%q", reboundSID, reboundKey)
 	}
 	sw := repo.Layout.ActiveSessionPtr()
@@ -130,8 +130,8 @@ func TestSelectChatAgentClearsCrossRuntimeModelAndRebindsSession(t *testing.T) {
 	if pg.ActiveModel != "gpt-6.3-astra" {
 		t.Fatalf("ActiveModel = %q, want gpt-6.3-astra", pg.ActiveModel)
 	}
-	forkSID, forkKey := pg.rebindSessionForRuntimeMismatch(nil, repo, "sess-agy-history", "sess:sess-agy-history")
-	if forkSID != "" || forkKey == "" {
+	forkSID, forkKey := pg.rebindSessionForRuntimeMismatch(nil, repo, "sess-agy-history", SessionKey("sess-agy-history"))
+	if forkSID != "" || forkKey.IsEmpty() {
 		t.Fatalf("expected history session forked to pending Codex tab at Send time, got sid=%q key=%q", forkSID, forkKey)
 	}
 	if len(repo.Layout.Sessions) != 2 {

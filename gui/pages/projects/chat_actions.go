@@ -99,10 +99,10 @@ func (pg *Page) selectChatAgent(s *shell.Shell, agentID, runtimeID string) {
 	}
 
 	activeKey := pg.ActiveSessionUIKey
-	if activeKey == "" {
+	if activeKey.IsEmpty() {
 		activeKey = pg.activeSessionKeyLocked()
 	}
-	if activeKey != "" {
+	if !activeKey.IsEmpty() {
 		pg.ensureSessionUIMapLocked()
 		ui := pg.SessionUI[activeKey]
 		if ui == nil {
@@ -163,10 +163,10 @@ func (pg *Page) ensureRuntimeModelsAsync(s *shell.Shell, tg *kitcore.TaskGroup, 
 				pg.ActiveEffort = defEffort
 			}
 			activeKey := pg.ActiveSessionUIKey
-			if activeKey == "" {
+			if activeKey.IsEmpty() {
 				activeKey = pg.activeSessionKeyLocked()
 			}
-			if activeKey != "" && pg.SessionUI[activeKey] != nil {
+			if !activeKey.IsEmpty() && pg.SessionUI[activeKey] != nil {
 				pg.SessionUI[activeKey].ActiveModel = dm
 				if defEffort != "" {
 					pg.SessionUI[activeKey].ActiveEffort = defEffort
@@ -200,16 +200,16 @@ func (pg *Page) selectChatModelRPC(s *shell.Shell, sessionID, modelID string) {
 	pg.mu.Lock()
 	prevModel := pg.ActiveModel
 	pg.ActiveModel = modelID
-	targetKey := "sess:" + sessionID
+	targetKey := SessionKey(sessionID)
 	if sessionID == "" {
 		targetKey = pg.ActiveSessionUIKey
-		if targetKey == "" {
+		if targetKey.IsEmpty() {
 			targetKey = pg.activeSessionKeyLocked()
 		}
 	}
 	var prevUIModel string
 	var hasUI bool
-	if targetKey != "" {
+	if !targetKey.IsEmpty() {
 		pg.ensureSessionUIMapLocked()
 		if ui := pg.SessionUI[targetKey]; ui != nil {
 			prevUIModel = ui.ActiveModel
@@ -247,16 +247,16 @@ func (pg *Page) selectChatEffortRPC(s *shell.Shell, sessionID, effort string) {
 	pg.mu.Lock()
 	prevEffort := pg.ActiveEffort
 	pg.ActiveEffort = effort
-	targetKey := "sess:" + sessionID
+	targetKey := SessionKey(sessionID)
 	if sessionID == "" {
 		targetKey = pg.ActiveSessionUIKey
-		if targetKey == "" {
+		if targetKey.IsEmpty() {
 			targetKey = pg.activeSessionKeyLocked()
 		}
 	}
 	var prevUIEffort string
 	var hasUI bool
-	if targetKey != "" {
+	if !targetKey.IsEmpty() {
 		pg.ensureSessionUIMapLocked()
 		if ui := pg.SessionUI[targetKey]; ui != nil {
 			prevUIEffort = ui.ActiveEffort
@@ -294,16 +294,16 @@ func (pg *Page) selectPermissionModeRPC(s *shell.Shell, sessionID string, mode p
 	pg.mu.Lock()
 	prevMode := pg.ActivePermissionMode
 	pg.ActivePermissionMode = mode
-	targetKey := "sess:" + sessionID
+	targetKey := SessionKey(sessionID)
 	if sessionID == "" {
 		targetKey = pg.ActiveSessionUIKey
-		if targetKey == "" {
+		if targetKey.IsEmpty() {
 			targetKey = pg.activeSessionKeyLocked()
 		}
 	}
 	var prevUIMode protocol.SessionPermissionMode
 	var hasUI bool
-	if targetKey != "" {
+	if !targetKey.IsEmpty() {
 		pg.ensureSessionUIMapLocked()
 		if ui := pg.SessionUI[targetKey]; ui != nil {
 			prevUIMode = ui.ActivePermissionMode
@@ -339,16 +339,16 @@ func (pg *Page) toggleUserQuestionsRPC(s *shell.Shell, sessionID string) {
 	prevOff := pg.DisableUserQuestions
 	nextOff := !prevOff
 	pg.DisableUserQuestions = nextOff
-	targetKey := "sess:" + sessionID
+	targetKey := SessionKey(sessionID)
 	if sessionID == "" {
 		targetKey = pg.ActiveSessionUIKey
-		if targetKey == "" {
+		if targetKey.IsEmpty() {
 			targetKey = pg.activeSessionKeyLocked()
 		}
 	}
 	var prevUIOff bool
 	var hasUI bool
-	if targetKey != "" {
+	if !targetKey.IsEmpty() {
 		pg.ensureSessionUIMapLocked()
 		if ui := pg.SessionUI[targetKey]; ui != nil {
 			prevUIOff = ui.DisableUserQuestions

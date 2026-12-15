@@ -88,7 +88,7 @@ func (pg *Page) attachBytesRPC(s *shell.Shell, name, mimeType string, raw []byte
 	}
 	pg.mu.Lock()
 	targetKey := pg.ActiveSessionUIKey
-	if targetKey == "" {
+	if targetKey.IsEmpty() {
 		targetKey = pg.activeSessionKeyLocked()
 	}
 	pg.mu.Unlock()
@@ -108,11 +108,11 @@ func (pg *Page) attachBytesRPC(s *shell.Shell, name, mimeType string, raw []byte
 	} else {
 		if att.ID != "" {
 			pg.ensureSessionUIMapLocked()
-			if pg.ActiveSessionUIKey == "" || pg.ActiveSessionUIKey == targetKey {
+			if pg.ActiveSessionUIKey.IsEmpty() || pg.ActiveSessionUIKey == targetKey {
 				pg.PendingAttachments = append(pg.PendingAttachments, att.ID)
 				pg.PendingAttachNames = append(pg.PendingAttachNames, name)
 			}
-			if targetKey != "" {
+			if !targetKey.IsEmpty() {
 				ui := pg.SessionUI[targetKey]
 				if ui == nil {
 					ui = pg.defaultSessionUILocked("")
@@ -162,7 +162,7 @@ func (pg *Page) attachCurrentFileRPC(s *shell.Shell, repo *RepoEntry) {
 	}
 	pg.mu.Lock()
 	targetKey := pg.ActiveSessionUIKey
-	if targetKey == "" {
+	if targetKey.IsEmpty() {
 		targetKey = pg.activeSessionKeyLocked()
 	}
 	fp := pg.SelectedFilePath
@@ -192,11 +192,11 @@ func (pg *Page) attachCurrentFileRPC(s *shell.Shell, repo *RepoEntry) {
 	} else {
 		if att.ID != "" {
 			pg.ensureSessionUIMapLocked()
-			if pg.ActiveSessionUIKey == "" || pg.ActiveSessionUIKey == targetKey {
+			if pg.ActiveSessionUIKey.IsEmpty() || pg.ActiveSessionUIKey == targetKey {
 				pg.PendingAttachments = append(pg.PendingAttachments, att.ID)
 				pg.PendingAttachNames = append(pg.PendingAttachNames, name)
 			}
-			if targetKey != "" {
+			if !targetKey.IsEmpty() {
 				ui := pg.SessionUI[targetKey]
 				if ui == nil {
 					ui = pg.defaultSessionUILocked("")
@@ -227,12 +227,12 @@ func (pg *Page) loadChildTranscriptRPC(s *shell.Shell, sessionID, convID string)
 		pg.mu.Lock()
 		pg.SessionChildSteps[convID] = tr.Steps
 		pg.ensureSessionUIMapLocked()
-		sessKey := "sess:" + sessionID
+		sessKey := SessionKey(sessionID)
 		if ui := pg.SessionUI[sessKey]; ui != nil {
 			ui.ActiveChildConvID = convID
 		}
 		activeKey := pg.ActiveSessionUIKey
-		if activeKey == "" {
+		if activeKey.IsEmpty() {
 			activeKey = pg.activeSessionKeyLocked()
 		}
 		if activeKey == sessKey {
@@ -243,12 +243,11 @@ func (pg *Page) loadChildTranscriptRPC(s *shell.Shell, sessionID, convID string)
 	}
 }
 
-func (pg *Page) promptInputSignal(kind, requestID string) *myui.Signal[string] {
-	key := kind + ":" + requestID
+func (pg *Page) promptInputSignal(key chat.PromptSignalKey) *myui.Signal[string] {
 	pg.mu.Lock()
 	defer pg.mu.Unlock()
 	if pg.PromptInputs == nil {
-		pg.PromptInputs = make(map[string]*myui.Signal[string])
+		pg.PromptInputs = make(map[chat.PromptSignalKey]*myui.Signal[string])
 	}
 	if sig, ok := pg.PromptInputs[key]; ok {
 		return sig
@@ -261,9 +260,11 @@ func (pg *Page) promptInputSignal(kind, requestID string) *myui.Signal[string] {
 func (pg *Page) clearPromptStateLocked(requestID string) {
 	delete(pg.PromptErrors, requestID)
 	delete(pg.InteractionChoices, requestID)
-	delete(pg.PromptInputs, "interaction:"+requestID)
-	delete(pg.PromptInputs, "plan:"+requestID)
-	delete(pg.PromptInputs, "perm_deny:"+requestID)
+	for k := range pg.PromptInputs {
+		if k.RequestID == requestID {
+			delete(pg.PromptInputs, k)
+		}
+	}
 }
 
 func (pg *Page) runBackgroundTask(name string, fn func(context.Context)) {

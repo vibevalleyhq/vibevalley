@@ -453,11 +453,15 @@ func (b *Bridge) ReadChildTranscript(sessionID, conversationID string, limit int
 			v := int64(*st.OutputTokens)
 			outTok = &v
 		}
+		var normStatus *sessionmodel.ChildStepStatus
+		if st.Status != nil {
+			normStatus = sessionmodel.NormalizeChildStepStatus(*st.Status)
+		}
 		out = append(out, protocol.SessionChildStep{
 			StepIndex:       int64(st.StepIndex),
-			Source:          st.Source,
-			Kind:            st.Kind,
-			Status:          st.Status,
+			Source:          sessionmodel.NormalizeChildStepSource(st.Source),
+			Kind:            sessionmodel.NormalizeChildStepKind(st.Kind),
+			Status:          normStatus,
 			CreatedAt:       st.CreatedAt,
 			Model:           st.Model,
 			Thinking:        st.Thinking,

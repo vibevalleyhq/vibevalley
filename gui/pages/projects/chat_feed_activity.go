@@ -21,7 +21,7 @@ func toChatChildSteps(steps []protocol.SessionChildStep) []chat.ChildStep {
 	for _, cs := range steps {
 		item := chat.ChildStep{
 			StepIndex: cs.StepIndex,
-			Kind:      cs.Kind,
+			Kind:      string(cs.Kind),
 			HasTokens: cs.InputTokens != nil || cs.OutputTokens != nil,
 		}
 		if cs.Content != nil {
@@ -151,7 +151,7 @@ func renderSubagentTranscriptCard(
 		OnClose: func() {
 			pg.mu.Lock()
 			pg.ActiveChildConvID = ""
-			if activeKey := pg.ActiveSessionUIKey; activeKey != "" {
+			if activeKey := pg.ActiveSessionUIKey; !activeKey.IsEmpty() {
 				if ui := pg.SessionUI[activeKey]; ui != nil {
 					ui.ActiveChildConvID = ""
 				}
@@ -256,8 +256,8 @@ func ChatPromptDock(p design.Palette, s *shell.Shell, pg *Page) {
 			OnDenyAllBatch: func() {
 				pg.respondPermissionBatchAsync(s, opts.SessionID, nonPlanPerms, protocol.SessionPermissionDecisionDeny)
 			},
-			PromptInputSignal: func(kind, requestID string) *myui.Signal[string] {
-				return pg.promptInputSignal(kind, requestID)
+			PromptInputSignal: func(key chat.PromptSignalKey) *myui.Signal[string] {
+				return pg.promptInputSignal(key)
 			},
 			PromptError: func(requestID string) string {
 				pg.mu.Lock()

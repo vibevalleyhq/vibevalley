@@ -54,7 +54,7 @@ type PromptDockProps struct {
 	OnSetActiveIndex      func(int)
 	OnAllowSafeBatch      func()
 	OnDenyAllBatch        func()
-	PromptInputSignal     func(kind, requestID string) *myui.Signal[string]
+	PromptInputSignal     func(key PromptSignalKey) *myui.Signal[string]
 	PromptError           func(requestID string) string
 	IsDetailExpanded      func(requestID string) bool
 	IsDetailCopied        func(requestID string) bool
@@ -184,7 +184,7 @@ func PromptDock(p design.Palette, props PromptDockProps) {
 									myui.Shortcut(0, myui.KeyN, func() {
 										reason := ""
 										if props.PromptInputSignal != nil {
-											reason = strings.TrimSpace(props.PromptInputSignal("perm_deny", req.RequestID).Peek())
+											reason = strings.TrimSpace(props.PromptInputSignal(PromptSignalKey{Kind: PromptSigPermDeny, RequestID: req.RequestID}).Peek())
 										}
 										props.OnRespondPermission(req, PermissionDeny, reason)
 									})
@@ -251,11 +251,11 @@ func handlePromptDockKey(ev myui.KeyEvent, idx int, active PendingPrompt, props 
 		if ev.Key == myui.KeyEscape || (!active.IsPlan() && ev.Key == myui.KeyN) {
 			reason := ""
 			if props.PromptInputSignal != nil {
-				kind := "perm_deny"
+				kind := PromptSigPermDeny
 				if active.IsPlan() {
-					kind = "plan"
+					kind = PromptSigPlan
 				}
-				reason = strings.TrimSpace(props.PromptInputSignal(kind, req.RequestID).Peek())
+				reason = strings.TrimSpace(props.PromptInputSignal(PromptSignalKey{Kind: kind, RequestID: req.RequestID}).Peek())
 			}
 			if active.IsPlan() && props.OnRespondPlan != nil {
 				return props.OnRespondPlan(req, false, reason)
@@ -383,7 +383,7 @@ func PlanReviewCard(p design.Palette, props PlanReviewCardProps) {
 func PlanCard(p design.Palette, req PermissionPrompt, props PromptDockProps) {
 	var planSig *myui.Signal[string]
 	if props.PromptInputSignal != nil {
-		planSig = props.PromptInputSignal("plan", req.RequestID)
+		planSig = props.PromptInputSignal(PromptSignalKey{Kind: PromptSigPlan, RequestID: req.RequestID})
 	}
 	errText := ""
 	if props.PromptError != nil {
@@ -578,7 +578,7 @@ func ToolApprovalCard(p design.Palette, props ToolApprovalCardProps) {
 func PermissionCard(p design.Palette, req PermissionPrompt, props PromptDockProps) {
 	var denySig *myui.Signal[string]
 	if props.PromptInputSignal != nil {
-		denySig = props.PromptInputSignal("perm_deny", req.RequestID)
+		denySig = props.PromptInputSignal(PromptSignalKey{Kind: PromptSigPermDeny, RequestID: req.RequestID})
 	}
 	errText := ""
 	if props.PromptError != nil {
@@ -620,9 +620,13 @@ func InteractionCard(p design.Palette, req InteractionPrompt, props PromptDockPr
 	var replySig *myui.Signal[string]
 	var itemSigFn func(questionID string) *myui.Signal[string]
 	if props.PromptInputSignal != nil {
-		replySig = props.PromptInputSignal("interaction", req.RequestID)
+		replySig = props.PromptInputSignal(PromptSignalKey{Kind: PromptSigInteraction, RequestID: req.RequestID})
 		itemSigFn = func(questionID string) *myui.Signal[string] {
-			return props.PromptInputSignal("interaction_q:"+questionID, req.RequestID)
+			return props.PromptInputSignal(PromptSignalKey{
+				Kind:       PromptSigInteractionQuestion,
+				RequestID:  req.RequestID,
+				QuestionID: questionID,
+			})
 		}
 	}
 	var rawChoices map[string]bool

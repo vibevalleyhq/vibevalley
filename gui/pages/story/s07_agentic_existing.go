@@ -272,7 +272,7 @@ func agentPromptDockStory() StorySpec {
 			declare(k)
 			kind, zh, opt := k.Enum("kind", "Prompt Kind", "permission", kinds...), k.Bool("zh", "Chinese UI", true), k.Bool("optimistic", "Optimistic Notice", false)
 			active, rev, last := myui.NewSignal(0), myui.NewSignal(0), myui.NewSignal("")
-			inputs := map[string]*myui.Signal[string]{}
+			inputs := map[chat.PromptSignalKey]*myui.Signal[string]{}
 			picked := map[string]map[string]bool{}
 			bump := func() { rev.Update(func(v int) int { return v + 1 }) }
 			myui.Column().Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
@@ -285,8 +285,7 @@ func agentPromptDockStory() StorySpec {
 						OnSetActiveIndex: func(i int) { active.Set(i) },
 						OnAllowSafeBatch: func() { last.Set("allow safe batch") },
 						OnDenyAllBatch:   func() { last.Set("deny all batch") },
-						PromptInputSignal: func(kind, id string) *myui.Signal[string] {
-							key := kind + "/" + id
+						PromptInputSignal: func(key chat.PromptSignalKey) *myui.Signal[string] {
 							if inputs[key] == nil {
 								inputs[key] = myui.NewSignal("")
 							}

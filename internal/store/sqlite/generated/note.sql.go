@@ -11,16 +11,6 @@ import (
 	"strings"
 )
 
-const noteClearLegacyMarkdownSeed = `-- name: NoteClearLegacyMarkdownSeed :exec
-DELETE FROM note_change
-WHERE note_id = ? AND seq = 0 AND kind = 'files' AND actor = 'migration'
-`
-
-func (q *Queries) NoteClearLegacyMarkdownSeed(ctx context.Context, noteID string) error {
-	_, err := q.db.ExecContext(ctx, noteClearLegacyMarkdownSeed, noteID)
-	return err
-}
-
 const noteDelete = `-- name: NoteDelete :exec
 DELETE FROM note
 WHERE id = ?
@@ -878,40 +868,6 @@ func (q *Queries) NoteListLinkedIDs(ctx context.Context, arg NoteListLinkedIDsPa
 			return nil, err
 		}
 		items = append(items, target_id)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const noteListPendingLegacyMarkdownSeeds = `-- name: NoteListPendingLegacyMarkdownSeeds :many
-SELECT note_id, payload
-FROM note_change
-WHERE seq = 0 AND kind = 'files' AND actor = 'migration'
-`
-
-type NoteListPendingLegacyMarkdownSeedsRow struct {
-	NoteID  string
-	Payload string
-}
-
-func (q *Queries) NoteListPendingLegacyMarkdownSeeds(ctx context.Context) ([]NoteListPendingLegacyMarkdownSeedsRow, error) {
-	rows, err := q.db.QueryContext(ctx, noteListPendingLegacyMarkdownSeeds)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []NoteListPendingLegacyMarkdownSeedsRow{}
-	for rows.Next() {
-		var i NoteListPendingLegacyMarkdownSeedsRow
-		if err := rows.Scan(&i.NoteID, &i.Payload); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

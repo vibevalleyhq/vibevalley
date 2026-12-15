@@ -62,7 +62,7 @@ type LiveTurnSink struct {
 	OnInteractionRequest func(req protocol.SessionInteractionRequest)
 	OnPlanProposed       func(requestID, plan string)
 	OnContextCompacted   func(summary string)
-	OnSubagentActivity   func(threadID, agentName, status, detail string)
+	OnSubagentActivity   func(act sessionmodel.SubagentActivity)
 	OnUsage              func(tokens protocol.EventTokens)
 	OnError              func(message string)
 	OnTurnFinished       func(outcome protocol.Outcome, reason string)
@@ -409,10 +409,12 @@ func (w *sessionStreamWriter) onToolCallStart(callID, name string, input json.Ra
 	ev.Run = &run
 	toolName := name
 	ev.Tool = &toolName
+	inStr := ""
 	if len(input) > 0 {
-		inStr := string(input)
+		inStr = string(input)
 		ev.Input = &inStr
 	}
+	ev.ToolMeta = sessionmodel.ExtractToolMeta(name, string(action), "", inStr, "", nil)
 	w.mu.Unlock()
 
 	w.upsertBatch(append(pending, ev))
@@ -451,24 +453,20 @@ func (w *sessionStreamWriter) onToolCallEnd(callID, name string, ok bool, output
 	w.agent.notifySlices(context.Background(), protocol.SliceMaskSessions)
 }
 
-func (w *sessionStreamWriter) onSubagentActivity(threadID, agentName, status, detail string) {
-	label := strings.TrimSpace(agentName)
-	if label == "" {
-		label = strings.TrimSpace(threadID)
-	}
-	if label == "" {
-		label = "subagent"
-	}
-	text := label + ": " + status
-	if d := strings.TrimSpace(detail); d != "" {
-		text += " — " + d
-	}
+func (w *sessionStreamWriter) onSubagentActivity(act sessionmodel.SubagentActivity) {
+	cp := act
+	summary := cp.Summary()
 	w.mu.Lock()
 	w.nextSeq++
 	seq := w.nextSeq
-	ev := protocol.NewSessionEvent(seq, 1, w.agent.nowMS(), protocol.SessionEventTypeHookNotice, text)
+	ev := protocol.NewSessionEvent(seq, 1, w.agent.nowMS(), protocol.SessionEventTypeSubagentActivity, summary)
 	run := w.runID
 	ev.Run = &run
+	ev.SubagentActivity = &cp
+	if cp.ThreadID != "" {
+		tid := cp.ThreadID
+		ev.ThreadId = &tid
+	}
 	w.mu.Unlock()
 	w.upsert(ev)
 	w.agent.notifySessionEvent(w.sessionID)

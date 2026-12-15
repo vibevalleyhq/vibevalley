@@ -118,7 +118,7 @@ func TestChatUIDropFilesFoldersDocumentsImagesAndLargeFiles(t *testing.T) {
 	pg.ActiveRightTab = RightTabFiles
 	pg.ExpandedTreeDirs["pkg"] = true
 	pg.SessionEventsLoaded["sess-drop"] = true
-	pg.restoreSessionUILocked("sess:sess-drop", "antigravity")
+	pg.restoreSessionUILocked(SessionKey("sess-drop"), "antigravity")
 	pg.mu.Unlock()
 
 	tt := myui.NewTester(func() {

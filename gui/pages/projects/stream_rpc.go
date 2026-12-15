@@ -71,7 +71,7 @@ func (pg *Page) stopSessionRPC(s *shell.Shell, sessionID string) {
 	if sessionID == "" {
 		return
 	}
-	sessKey := "sess:" + sessionID
+	sessKey := SessionKey(sessionID)
 	pg.mu.Lock()
 	targetRepo := pg.repoForSessionLocked(sessionID)
 	effs := pg.stepTurnLocked(sessKey, TurnEvent{Kind: TurnEvRequestStop})
@@ -169,7 +169,7 @@ func (pg *Page) fetchSessionEventsAndWake(s *shell.Shell, sessionID string) (end
 	pg.mu.Lock()
 	firstLoad := pg.markSessionEventsLoadedLocked(sessionID)
 	crewChanged := pg.updateSessionCrewLocked(sessionID, page.Crew)
-	sessKey := "sess:" + sessionID
+	sessKey := SessionKey(sessionID)
 	wasWorking := pg.isSessionBusyLocked(sessionID)
 	existing := pg.SessionEvents[sessionID]
 	prevSig := sessionEventsSignature(existing)
@@ -331,11 +331,12 @@ func (pg *Page) ensureStreamPoller(s *shell.Shell, sessionID string) {
 				consecutiveErrors++
 				if consecutiveErrors >= 5 {
 					pg.mu.Lock()
-					f := pg.turnFactsLocked("sess:" + sessionID)
+					sessKey := SessionKey(sessionID)
+					f := pg.turnFactsLocked(sessKey)
 					f.LiveActive = false
 					f.EventWorking = false
 					pg.ensureTurnFactsMapLocked()
-					pg.TurnFacts["sess:"+sessionID] = f
+					pg.TurnFacts[sessKey] = f
 					pg.mu.Unlock()
 					pg.wakeDomainsFromBackground(s, DomainFeed|DomainNav)
 					return true
@@ -349,11 +350,12 @@ func (pg *Page) ensureStreamPoller(s *shell.Shell, sessionID string) {
 				for _, sv := range sessSlice.Sessions {
 					if sv.Id == sessionID && sv.Phase.Tag != protocol.PhaseKindWorking {
 						_, _ = pg.fetchSessionEventsAndWake(s, sessionID)
+						sessKey := SessionKey(sessionID)
 						pg.mu.Lock()
 						tRepo := pg.repoForSessionLocked(sessionID)
-						sEffs := pg.stepTurnLocked("sess:"+sessionID, TurnEvent{Kind: TurnEvTurnSettled})
+						sEffs := pg.stepTurnLocked(sessKey, TurnEvent{Kind: TurnEvTurnSettled})
 						pg.mu.Unlock()
-						pg.runTurnEffects(s, tRepo, sessionID, "sess:"+sessionID, sEffs, true)
+						pg.runTurnEffects(s, tRepo, sessionID, sessKey, sEffs, true)
 						return true
 					}
 				}

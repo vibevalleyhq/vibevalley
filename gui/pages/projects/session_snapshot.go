@@ -18,14 +18,6 @@ type projectSessionPaneSnapshot struct {
 	ComposerOpts    ChatComposerOptions
 }
 
-func sessionDraftKey(repo *RepoEntry, sessionID string) string {
-	repoID := ""
-	if repo != nil {
-		repoID = repo.ID
-	}
-	return repoID + ":" + sessionID
-}
-
 func (pg *Page) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
 	curFeedRev := uint64(0)
 	curComposerRev := uint64(0)
@@ -54,8 +46,8 @@ func (pg *Page) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
 	paneKey := pg.sessionKeyForRepoSessionLocked(repo, activeSessionID)
 	var restoredDraft, restoredFile string
 	shouldApplyRestored := false
-	if paneKey != "" && pg.ActiveSessionUIKey != paneKey {
-		if pg.ActiveSessionUIKey == "" && pg.SessionUI[paneKey] == nil {
+	if !paneKey.IsEmpty() && pg.ActiveSessionUIKey != paneKey {
+		if pg.ActiveSessionUIKey.IsEmpty() && pg.SessionUI[paneKey] == nil {
 			pg.ActiveSessionUIKey = paneKey
 			curDraft := ""
 			if pg.ChatDraft != nil {
@@ -63,7 +55,7 @@ func (pg *Page) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
 			}
 			pg.saveActiveSessionUILocked(curDraft)
 		} else {
-			if pg.ActiveSessionUIKey != "" && pg.ChatDraft != nil {
+			if !pg.ActiveSessionUIKey.IsEmpty() && pg.ChatDraft != nil {
 				pg.saveActiveSessionUILocked(pg.ChatDraft.Peek())
 			}
 			restoredDraft, restoredFile = pg.restoreSessionUILocked(paneKey, tabRuntime)
@@ -89,7 +81,7 @@ func (pg *Page) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
 	}
 
 	var ui *SessionUIState
-	useAltUI := paneKey != "" && pg.ActiveSessionUIKey != "" && paneKey != pg.ActiveSessionUIKey
+	useAltUI := !paneKey.IsEmpty() && !pg.ActiveSessionUIKey.IsEmpty() && paneKey != pg.ActiveSessionUIKey
 	if useAltUI {
 		ui = pg.SessionUI[paneKey]
 	}
@@ -108,7 +100,7 @@ func (pg *Page) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
 	editingSeq := pg.EditingSeq
 	editingPreview := pg.EditingPreview
 	queueKey := paneKey
-	if queueKey == "" {
+	if queueKey.IsEmpty() {
 		queueKey = pg.ActiveSessionUIKey
 	}
 	queuedPrompts := pg.queuedPromptsForKeyLocked(queueKey)
@@ -231,7 +223,7 @@ func (pg *Page) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
 	pg.mu.Lock()
 	syncKey := queueKey
 	if activeSessionID != "" {
-		syncKey = "sess:" + activeSessionID
+		syncKey = SessionKey(activeSessionID)
 	}
 	_ = pg.stepTurnLocked(syncKey, TurnEvent{
 		Kind:        TurnEvSyncServerFacts,
@@ -241,7 +233,7 @@ func (pg *Page) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
 		GatePending: pendingPromptCount > 0,
 	})
 	turnState := pg.turnStateForKeyLocked(syncKey)
-	if syncKey != "" && syncKey != queueKey {
+	if !syncKey.IsEmpty() && syncKey != queueKey {
 		queuedPrompts = pg.queuedPromptsForKeyLocked(syncKey)
 	}
 	pg.mu.Unlock()

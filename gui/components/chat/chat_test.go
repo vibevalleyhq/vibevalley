@@ -196,7 +196,7 @@ func TestComposerFocusSurvivalHudPromptDockAndSwarmPanel(t *testing.T) {
 					NonPlanPermCount:  1,
 					SafePermCount:     1,
 					Zh:                true,
-					PromptInputSignal: func(_, _ string) *myui.Signal[string] { return myui.NewSignal("") },
+					PromptInputSignal: func(_ chat.PromptSignalKey) *myui.Signal[string] { return myui.NewSignal("") },
 				})
 			})
 			chat.Composer(design.LightPalette, chat.ComposerProps{
