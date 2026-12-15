@@ -23,7 +23,7 @@ func TestCompatStoreSQLFreshSchemaMatchesFrozen37TableManifest(t *testing.T) {
 	}
 
 	raw := openSQLiteForCompat(t, dbPath)
-	assertSQLiteSchemaParity(t, raw, manifest)
+	assertMigratedSessionSchema(t, raw, manifest)
 }
 
 func TestCompatStoreSQLMountsSeededRustReferenceServerDB(t *testing.T) {

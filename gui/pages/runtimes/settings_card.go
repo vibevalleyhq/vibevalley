@@ -16,8 +16,9 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/oar"
+	"vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
 func renderRuntimeSettingsCard(s *shell.Shell, p design.Palette, st *Page, rt protocol.RuntimeInfo, modelPickerOpen bool) {
@@ -268,34 +269,39 @@ func renderRuntimeModelsCard(s *shell.Shell, p design.Palette, rt protocol.Runti
 	})
 }
 
-// runtimeInstallDiagnostic resolves missing binary name, install command, and PATH summary (#008).
+// runtimeInstallDiagnostic resolves missing binary name, official OAR install command, and PATH summary (#008).
 func runtimeInstallDiagnostic(rt protocol.RuntimeInfo) (binName, installCmd, pathSummary string) {
 	if rt.Installation.Unsupported != nil && rt.Installation.Unsupported.SignInCommand != nil {
 		installCmd = strings.TrimSpace(*rt.Installation.Unsupported.SignInCommand)
 	}
+	if spec, ok := core.LookupRuntimeSpec(rt.Id); ok && spec.Binary != "" {
+		binName = spec.Binary
+	}
+	if installCmd == "" {
+		plan := oar.PlanRuntimeInstall(rt.Id, oar.InstallOptions{})
+		if len(plan.Steps) > 0 && strings.TrimSpace(plan.Steps[0].Display) != "" {
+			installCmd = strings.TrimSpace(plan.Steps[0].Display)
+		}
+	}
 	defaults := map[string][2]string{
-		"claude":      {"claude", "npm install -g @anthropic-ai/claude-code"},
-		"codex":       {"codex", "npm install -g @openai/codex"},
-		"dsh":         {"dsh", "npm install -g @deepseek-ai/dsh"},
-		"opencode":    {"opencode", "brew install anomalyco/tap/opencode"},
-		"gemini-cli":  {"gemini", "npm install -g @google/gemini-cli"},
-		"qwen-code":   {"qwen", "npm install -g @qwen-code/qwen-code"},
-		"aider":       {"aider", "pip install aider-chat"},
-		"grok":        {"grok", "npm install -g @xai/grok-cli"},
-		"kimi":        {"kimi", "pip install kimi-cli"},
-		"cursor":      {"cursor-agent", "curl https://cursor.com/install -fsSL | bash"},
-		"antigravity": {"agy", "brew install antigravity"},
+		"gemini-cli": {"gemini", "npm install -g @google/gemini-cli"},
+		"qwen-code":  {"qwen", "curl -fsSL https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh | bash -s -- --method standalone --no-modify-path"},
+		"aider":      {"aider", "pip install aider-chat"},
+		"cursor":     {"cursor-agent", "curl https://cursor.com/install -fsSL | bash"},
 	}
 	if pair, ok := defaults[rt.Id]; ok {
-		binName = pair[0]
+		if binName == "" {
+			binName = pair[0]
+		}
 		if installCmd == "" {
 			installCmd = pair[1]
 		}
-	} else {
+	}
+	if binName == "" {
 		binName = rt.Id
-		if installCmd == "" {
-			installCmd = "which " + rt.Id
-		}
+	}
+	if installCmd == "" {
+		installCmd = "which " + binName
 	}
 	rawPath := os.Getenv("PATH")
 	parts := strings.Split(rawPath, string(os.PathListSeparator))

@@ -2242,10 +2242,14 @@ func TestProjectComposerSelectionContinuity(t *testing.T) {
 			if got := wb.Projects.SnapshotChatUI().Draft; !strings.HasPrefix(before, "@") || len(before) < 2 || got != before+"请审查" {
 				t.Fatalf("selection %q, draft %q", before, got)
 			}
+			// Both runtimes default to bypass. Start with a distinct explicit policy.
+			click("chat-permission-mode")
+			click("chat-permission-mode-readOnly")
 			click("chat-model-select")
 			click("chat-agent-option-claude")
-			if _, ok := tt.Find("chat-model-permission-change"); !ok || wb.Projects.SnapshotChatUI().Draft != before+"请审查" {
-				t.Fatal("missing changed permission hint or lost draft")
+			snapshot := wb.Projects.SnapshotChatUI()
+			if _, changed := tt.Find("chat-model-permission-change"); changed || snapshot.PermissionMode != protocol.SessionPermissionModeReadOnly || snapshot.Draft != before+"请审查" {
+				t.Fatalf("switching runtime changed the explicit read-only policy or draft: hint=%v mode=%s draft=%q", changed, snapshot.PermissionMode, snapshot.Draft)
 			}
 			click("chat-model-option-claude-opus-4-6")
 			const prompt = "请审查（重点看 @internal/api/http.go），指出潜在风险并运行相关测试。"

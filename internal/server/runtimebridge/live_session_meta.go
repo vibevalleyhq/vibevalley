@@ -200,7 +200,7 @@ func (m *managedLiveSession) recordAppliedConfig(model, effort *string, mode *pr
 
 // reconcileConfig ensures a reused live session matches req's model, effort, and permissionMode.
 // Returns false when the session is idle and must be reopened to apply launch-only configuration.
-func (m *managedLiveSession) reconcileConfig(ctx context.Context, req svcagent.LiveSessionOpen) bool {
+func (m *managedLiveSession) reconcileConfig(ctx context.Context, req svcagent.LiveSessionOpen, wantQuestions bool) bool {
 	if m == nil || m.sess == nil {
 		return false
 	}
@@ -212,9 +212,14 @@ func (m *managedLiveSession) reconcileConfig(ctx context.Context, req svcagent.L
 	needModel := wantModel != nil && !sameOptString(m.appliedModel, wantModel)
 	needEffort := wantEffort != nil && !sameOptString(m.appliedEffort, wantEffort)
 	needPerm := wantPerm != "" && m.appliedPerm != wantPerm
+	involvesInherit := m.appliedPerm == protocol.SessionPermissionModeInherit || wantPerm == protocol.SessionPermissionModeInherit
+	needQuestions := m.appliedQuestions != wantQuestions
 	busy := m.active != nil
 	m.mu.Unlock()
 
+	if (needQuestions || (needPerm && involvesInherit)) && !busy {
+		return false
+	}
 	if !needModel && !needEffort && !needPerm {
 		return true
 	}
@@ -273,18 +278,37 @@ func (b *Bridge) evictIdleSession(ms *managedLiveSession) {
 	}
 }
 
-// SetConfig forwards model/effort/permissionMode updates to the live OAR session.
-func (b *Bridge) SetConfig(ctx context.Context, sessionID string, model, effort *string, mode *protocol.SessionPermissionMode) error {
+// SetConfig forwards model/effort/permissionMode/userQuestions updates to the live OAR session.
+func (b *Bridge) SetConfig(ctx context.Context, sessionID string, model, effort *string, mode *protocol.SessionPermissionMode, userQuestions *bool) error {
 	b.liveMu.Lock()
 	ms := b.liveSessions[sessionID]
 	b.liveMu.Unlock()
 	if ms == nil || ms.sess == nil || ms.isDead() {
 		return nil
 	}
+	ms.mu.Lock()
+	curPerm := ms.appliedPerm
+	curQuestions := ms.appliedQuestions
+	ms.mu.Unlock()
+
+	involvesInherit := mode != nil && (*mode == protocol.SessionPermissionModeInherit || curPerm == protocol.SessionPermissionModeInherit) && *mode != curPerm
+	questionsChanged := userQuestions != nil && *userQuestions != curQuestions
+	if involvesInherit || questionsChanged {
+		// The next turn reconciles persisted launch options. Never mark them
+		// applied to an active process that still has its original options.
+		if !ms.hasActiveTurn() {
+			b.evictIdleSession(ms)
+		}
+		return nil
+	}
 	var pm *oarcore.PermissionMode
-	if mode != nil {
+	if mode != nil && *mode != protocol.SessionPermissionModeInherit {
 		v := toOARPermissionMode(*mode)
 		pm = &v
+	}
+	if model == nil && effort == nil && pm == nil {
+		ms.recordAppliedConfig(model, effort, mode)
+		return nil
 	}
 	if err := ms.sess.SetConfig(ctx, model, effort, pm); err != nil {
 		if isUnsupportedAgentError(err) && !ms.hasActiveTurn() {
@@ -342,4 +366,129 @@ func (b *Bridge) schedulePostTurnTitleWatch(ms *managedLiveSession) {
 			}
 		}
 	})
+}
+
+// RespondPermission forwards a user permission decision to the live OAR session.
+func (b *Bridge) RespondPermission(ctx context.Context, sessionID, requestID string, decision protocol.SessionPermissionDecision, message *string) error {
+	b.liveMu.Lock()
+	ms := b.liveSessions[sessionID]
+	b.liveMu.Unlock()
+	if ms == nil || ms.sess == nil {
+		return nil
+	}
+	err := ms.sess.RespondPermission(ctx, requestID, toOARPermissionDecision(decision, message))
+	if err != nil && decision == protocol.SessionPermissionDecisionAllowAlways && isUnsupportedAgentError(err) {
+		return ms.sess.RespondPermission(ctx, requestID, oarcore.AllowOnce())
+	}
+	return err
+}
+
+// RespondInteraction forwards a user question reply to the live OAR session via AnswerQuestion.
+func (b *Bridge) RespondInteraction(ctx context.Context, sessionID, requestID string, optionID *string, optionIDs []string, text *string, cancelled bool, answers map[string]protocol.SessionQuestionItemAnswer) error {
+	b.liveMu.Lock()
+	ms := b.liveSessions[sessionID]
+	b.liveMu.Unlock()
+	if ms == nil || ms.sess == nil {
+		return nil
+	}
+	if cancelled {
+		return ms.sess.AnswerQuestion(ctx, requestID, oarcore.UserQuestionAnswer{Declined: true})
+	}
+	if len(answers) > 0 {
+		ansMap := make(map[string]oarcore.QuestionItemAnswer, len(answers))
+		for k, v := range answers {
+			var txt string
+			if v.Text != nil {
+				txt = *v.Text
+			}
+			ansMap[k] = oarcore.QuestionItemAnswer{
+				Selected: append([]string(nil), v.Selected...),
+				Text:     txt,
+			}
+		}
+		return ms.sess.AnswerQuestion(ctx, requestID, oarcore.UserQuestionAnswer{Answers: ansMap})
+	}
+	var dec oarcore.InteractionDecision
+	switch {
+	case len(optionIDs) > 0:
+		dec = oarcore.InteractionDecision{Kind: oarcore.InteractionSelectMany, OptionIDs: append([]string(nil), optionIDs...)}
+	case optionID != nil && *optionID != "":
+		dec = oarcore.InteractionDecision{Kind: oarcore.InteractionSelect, OptionID: *optionID}
+	case text != nil && strings.TrimSpace(*text) != "":
+		dec = oarcore.InteractionDecision{Kind: oarcore.InteractionCustom, Text: *text}
+	default:
+		dec = oarcore.InteractionDecision{Kind: oarcore.InteractionCancel}
+	}
+	return ms.sess.RespondInteraction(ctx, requestID, dec)
+}
+
+// CompactSession requests context compaction on the live OAR session.
+func (b *Bridge) CompactSession(ctx context.Context, sessionID string) (string, error) {
+	b.liveMu.Lock()
+	ms := b.liveSessions[sessionID]
+	b.liveMu.Unlock()
+	if ms == nil || ms.sess == nil {
+		return "compacted session history", nil
+	}
+	res, err := ms.sess.Control(ctx, oarcore.ActionCompact, "", "", "")
+	if err != nil {
+		return "", err
+	}
+	if res.Reason != "" {
+		return res.Reason, nil
+	}
+	return "compacted session history", nil
+}
+
+// ReadChildTranscript reads Antigravity / subagent child steps from the live OAR session.
+func (b *Bridge) ReadChildTranscript(sessionID, conversationID string, limit int) []protocol.SessionChildStep {
+	b.liveMu.Lock()
+	ms := b.liveSessions[sessionID]
+	b.liveMu.Unlock()
+	if ms == nil || ms.sess == nil {
+		return []protocol.SessionChildStep{}
+	}
+	if limit <= 0 {
+		limit = 50
+	}
+	raw := ms.sess.ReadChildTranscript(conversationID, limit)
+	out := make([]protocol.SessionChildStep, 0, len(raw))
+	for _, st := range raw {
+		calls := make([]protocol.SessionChildToolCall, 0, len(st.ToolCalls))
+		for _, tc := range st.ToolCalls {
+			calls = append(calls, protocol.SessionChildToolCall{
+				Name: tc.Name,
+				Args: tc.Summary,
+			})
+		}
+		var inTok, cacheTok, outTok *int64
+		if st.InputTokens != nil {
+			v := int64(*st.InputTokens)
+			inTok = &v
+		}
+		if st.CacheReadTokens != nil {
+			v := int64(*st.CacheReadTokens)
+			cacheTok = &v
+		}
+		if st.OutputTokens != nil {
+			v := int64(*st.OutputTokens)
+			outTok = &v
+		}
+		out = append(out, protocol.SessionChildStep{
+			StepIndex:       int64(st.StepIndex),
+			Source:          st.Source,
+			Kind:            st.Kind,
+			Status:          st.Status,
+			CreatedAt:       st.CreatedAt,
+			Model:           st.Model,
+			Thinking:        st.Thinking,
+			Content:         st.Content,
+			Error:           st.Error,
+			ToolCalls:       calls,
+			InputTokens:     inTok,
+			CacheReadTokens: cacheTok,
+			OutputTokens:    outTok,
+		})
+	}
+	return out
 }

@@ -215,6 +215,7 @@ type CodexServerRequest struct {
 	Input     json.RawMessage
 	Summary   string
 	Text      string
+	Questions []core.UserQuestionItem
 }
 
 type codexItemKey struct {
@@ -674,20 +675,68 @@ func (p *CodexProjector) ServerRequest(method string, params json.RawMessage) Co
 	case "item/tool/requestUserInput":
 		var parsed struct {
 			Questions []struct {
-				Question string `json:"question"`
+				ID          string `json:"id"`
+				Header      string `json:"header"`
+				Question    string `json:"question"`
+				MultiSelect bool   `json:"multiSelect"`
+				IsOther     bool   `json:"isOther"`
+				IsSecret    bool   `json:"isSecret"`
+				Options     []struct {
+					ID          string `json:"id"`
+					Label       string `json:"label"`
+					Description string `json:"description"`
+				} `json:"options"`
 			} `json:"questions"`
 		}
 		_ = json.Unmarshal(params, &parsed)
 		var qs []string
-		for _, q := range parsed.Questions {
-			if q.Question != "" {
-				qs = append(qs, q.Question)
+		var items []core.UserQuestionItem
+		for qi, q := range parsed.Questions {
+			if strings.TrimSpace(q.Question) == "" {
+				continue
 			}
+			qs = append(qs, q.Question)
+			qid := strings.TrimSpace(q.ID)
+			if qid == "" {
+				qid = fmt.Sprintf("q%d", qi)
+			}
+			var hdr *string
+			if strings.TrimSpace(q.Header) != "" {
+				h := strings.TrimSpace(q.Header)
+				hdr = &h
+			}
+			opts := make([]core.UserQuestionOption, 0, len(q.Options))
+			for oi, o := range q.Options {
+				oid := strings.TrimSpace(o.ID)
+				if oid == "" {
+					oid = fmt.Sprintf("o%d", oi)
+				}
+				var desc *string
+				if o.Description != "" {
+					d := o.Description
+					desc = &d
+				}
+				opts = append(opts, core.UserQuestionOption{
+					ID:          oid,
+					Label:       o.Label,
+					Description: desc,
+				})
+			}
+			items = append(items, core.UserQuestionItem{
+				ID:          qid,
+				Question:    q.Question,
+				Header:      hdr,
+				Options:     opts,
+				MultiSelect: q.MultiSelect,
+				AllowOther:  q.IsOther || len(opts) == 0,
+				Secret:      q.IsSecret,
+			})
 		}
 		return CodexServerRequest{
 			Kind:      CodexReqQuestion,
 			AgentPath: agentPath,
 			Text:      strings.Join(qs, "\n"),
+			Questions: items,
 		}
 	default:
 		return CodexServerRequest{Kind: CodexReqUnsupported}

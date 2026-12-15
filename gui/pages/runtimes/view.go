@@ -139,6 +139,7 @@ func renderRuntimesMainBody(s *shell.Shell, p design.Palette, st *Page, selected
 					renderRuntimeRunStatsCard(s, p, st, *selected)
 					renderRuntimeSettingsCard(s, p, st, *selected, modelPickerOpen)
 					renderRuntimeModelsCard(s, p, *selected)
+					renderRuntimeOarSections(s, p, st, *selected)
 				})
 		})
 }

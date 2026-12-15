@@ -22,6 +22,7 @@ type ComposerSnapshot struct {
 	ActiveModel           string
 	ActiveEffort          string
 	PermissionMode        string
+	UserQuestionsOff      bool
 	Agents                []AgentOption
 	Models                []ModelOption
 	EffortLevels          []string
@@ -96,9 +97,10 @@ type PromptInputProps struct {
 	OnRefreshAgents      func()
 	OnSelectAgent        func(agentID, runtimeID string)
 	OnSelectModel        func(modelID string)
-	OnSelectEffort       func(effort string)
-	OnSelectPermMode     func(mode SessionPermMode)
-	OnClearDraft         func()
+	OnSelectEffort        func(effort string)
+	OnSelectPermMode      func(mode SessionPermMode)
+	OnToggleUserQuestions func()
+	OnClearDraft          func()
 	OnToggleSwarm        func()
 	OnToggleVoice        func()
 	OnStop               func()
@@ -696,7 +698,7 @@ func renderComposerToolbar(p design.Palette, props ComposerProps, readSnap func(
 						}, func() {
 							myui.Dynamic(func() {
 								cur := readSnap()
-								PermissionModeMenu(p, cur.PermissionMode, cur.Zh, props.OnSelectPermMode)
+								PermissionPolicyMenu(p, cur.PermissionMode, !cur.UserQuestionsOff, cur.Zh, props.OnSelectPermMode, props.OnToggleUserQuestions)
 							})
 						}, p)
 					}

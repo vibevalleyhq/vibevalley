@@ -203,10 +203,11 @@ const (
 	SessionPermissionModeBypass      SessionPermissionMode = "bypass"
 	SessionPermissionModeReadOnly    SessionPermissionMode = "readOnly"
 	SessionPermissionModePlan        SessionPermissionMode = "plan"
+	SessionPermissionModeInherit     SessionPermissionMode = "inherit"
 )
 
 func ParseSessionPermissionMode(s string) (SessionPermissionMode, bool) {
-	return parseEnum(s, SessionPermissionModeAsk, SessionPermissionModeAcceptEdits, SessionPermissionModeBypass, SessionPermissionModeReadOnly, SessionPermissionModePlan)
+	return parseEnum(s, SessionPermissionModeAsk, SessionPermissionModeAcceptEdits, SessionPermissionModeBypass, SessionPermissionModeReadOnly, SessionPermissionModePlan, SessionPermissionModeInherit)
 }
 
 func (m *SessionPermissionMode) UnmarshalJSON(data []byte) error {
@@ -244,6 +245,28 @@ type SessionInteractionOption struct {
 	Warning     *string `json:"warning,omitempty"`
 }
 
+type SessionQuestionItem struct {
+	Id          string                     `json:"id"`
+	Question    string                     `json:"question"`
+	Header      *string                    `json:"header,omitempty"`
+	Options     []SessionInteractionOption `json:"options"`
+	MultiSelect bool                       `json:"multiSelect"`
+	AllowOther  bool                       `json:"allowOther,omitempty"`
+	Secret      bool                       `json:"secret,omitempty"`
+}
+
+func (q SessionQuestionItem) MarshalJSON() ([]byte, error) {
+	type alias SessionQuestionItem
+	cp := alias(q)
+	cp.Options = NonNilSlice(cp.Options)
+	return json.Marshal(cp)
+}
+
+type SessionQuestionItemAnswer struct {
+	Selected []string `json:"selected,omitempty"`
+	Text     *string  `json:"text,omitempty"`
+}
+
 type SessionInteractionRequest struct {
 	RequestId   string                     `json:"requestId"`
 	Question    string                     `json:"question"`
@@ -251,6 +274,8 @@ type SessionInteractionRequest struct {
 	AllowCustom bool                       `json:"allowCustom"`
 	Header      *string                    `json:"header,omitempty"`
 	MultiSelect bool                       `json:"multiSelect"`
+	Secret      bool                       `json:"secret,omitempty"`
+	Questions   []SessionQuestionItem      `json:"questions,omitempty"`
 }
 
 func (r SessionInteractionRequest) MarshalJSON() ([]byte, error) {

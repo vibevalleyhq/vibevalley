@@ -148,7 +148,10 @@ func TestPiRuntimeEndToEndRPCAndExtensionUI(t *testing.T) {
 	}
 
 	// 3. Open + streaming turn + tool_execution + FileChanged + Usage + extension UI title/notify.
-	sess, err := rt.Open(ctx, core.SessionOptions{Cwd: dir})
+	sess, err := rt.Open(ctx, core.SessionOptions{
+		Cwd:           dir,
+		UserQuestions: core.UserQuestionsHost,
+	})
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

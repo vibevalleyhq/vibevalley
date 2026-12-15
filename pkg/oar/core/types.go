@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"strings"
 	"time"
 
@@ -202,23 +201,30 @@ const (
 
 // Capabilities describes what a runtime supports.
 type Capabilities struct {
-	Resume             bool `json:"resume"`
-	Steer              bool `json:"steer"`
-	Queue              bool `json:"queue"`
-	PermissionRequests bool `json:"permission_requests"`
-	ModelSelection     bool `json:"model_selection"`
-	Subagents          bool `json:"subagents"`
-	Usage              bool `json:"usage"`
-	ConfigOptions      bool `json:"config_options"`
+	Resume             bool            `json:"resume"`
+	Steer              bool            `json:"steer"`
+	Queue              bool            `json:"queue"`
+	QueueDurable       bool            `json:"queue_durable,omitempty"`
+	PermissionRequests bool            `json:"permission_requests"`
+	ModelSelection     bool            `json:"model_selection"`
+	Subagents          bool            `json:"subagents"`
+	Attribution        AttributionTier `json:"attribution,omitempty"`
+	Images             bool            `json:"images,omitempty"`
+	FileChanges        bool            `json:"file_changes,omitempty"`
+	Usage              bool            `json:"usage"`
+	ConfigOptions      bool            `json:"config_options"`
 }
 
 // ModelInfo describes one selectable model exposed by a runtime.
 type ModelInfo struct {
-	ID            string   `json:"id"`
-	DisplayName   string   `json:"display_name"`
-	EffortLevels  []string `json:"effort_levels"`
-	DefaultEffort *string  `json:"default_effort"`
-	IsDefault     bool     `json:"is_default"`
+	ID                 string   `json:"id"`
+	DisplayName        string   `json:"display_name"`
+	EffortLevels       []string `json:"effort_levels"`
+	DefaultEffort      *string  `json:"default_effort"`
+	ServiceTiers       []string `json:"service_tiers,omitempty"`
+	DefaultServiceTier *string  `json:"default_service_tier,omitempty"`
+	DisabledReason     *string  `json:"disabled_reason,omitempty"`
+	IsDefault          bool     `json:"is_default"`
 }
 
 func NewModelInfo(id, displayName string) ModelInfo {
@@ -239,44 +245,12 @@ const (
 	PermissionPlan        PermissionMode = "Plan"
 )
 
-// Effective returns PermissionAsk when m is empty.
+// Effective returns PermissionBypass (YOLO) when m is empty.
 func (m PermissionMode) Effective() PermissionMode {
 	if m == "" {
-		return PermissionAsk
+		return PermissionBypass
 	}
 	return m
-}
-
-// RemoteDispatchMeta carries structured metadata for remote machine dispatch.
-type RemoteDispatchMeta struct {
-	SessionID       *string
-	RepoRef         *string
-	Branch          *string
-	BaseRef         *string
-	McpSessionToken *string
-}
-
-func (m RemoteDispatchMeta) String() string {
-	tok := "<nil>"
-	if m.McpSessionToken != nil {
-		tok = "[REDACTED]"
-	}
-	return fmt.Sprintf("RemoteDispatchMeta{SessionID:%v RepoRef:%v Branch:%v BaseRef:%v McpSessionToken:%s}",
-		m.SessionID, m.RepoRef, m.Branch, m.BaseRef, tok)
-}
-
-func (m RemoteDispatchMeta) LogValue() slog.Value {
-	tok := ""
-	if m.McpSessionToken != nil {
-		tok = "[REDACTED]"
-	}
-	return slog.GroupValue(
-		slog.String("session_id", derefStr(m.SessionID)),
-		slog.String("repo_ref", derefStr(m.RepoRef)),
-		slog.String("branch", derefStr(m.Branch)),
-		slog.String("base_ref", derefStr(m.BaseRef)),
-		slog.String("mcp_session_token", tok),
-	)
 }
 
 // EnvVar is a key-value environment pair preserving order.
@@ -287,52 +261,74 @@ type EnvVar struct {
 
 // SessionOptions configures Runtime.Open.
 type SessionOptions struct {
-	BaselineTimeout       *time.Duration
-	RequestTimeout        *time.Duration
-	BinPath               string
-	BaseEnv               []EnvVar
-	HasBaseEnv            bool
-	UnsetEnv              []string
-	Name                  *string
-	ServiceTier           *string
-	AdditionalDirectories []string
-	OutputSchema          json.RawMessage
-	LaunchArgs            []string
-	AllowedTools          []string
-	Cwd                   string
-	Model                 *string
-	Resume                *string
-	PermissionMode        PermissionMode
-	AppendSystemPrompt    *string
-	Env                   []EnvVar
-	RecordTo              string
-	Effort                *string
-	McpServers            []McpServer
-	DisallowedTools       []string
-	SystemPrompt          *string
-	RemoteDispatch        *RemoteDispatchMeta
-	TraceID               *string
+	BaselineTimeout         *time.Duration
+	RequestTimeout          *time.Duration
+	BinPath                 string
+	BaseEnv                 []EnvVar
+	HasBaseEnv              bool
+	UnsetEnv                []string
+	Name                    *string
+	ServiceTier             *string
+	AdditionalDirectories   []string
+	OutputSchema            json.RawMessage
+	LaunchArgs              []string
+	AllowedTools            []string
+	Cwd                     string
+	Model                   *string
+	Resume                  *string
+	Fork                    *SessionFork
+	Ephemeral               bool
+	UserConfiguration       UserConfigPolicy
+	EndTurnProcessesOnAbort bool
+	RetainedBytes           uint64
+	PermissionMode          PermissionMode
+	NativePermissions       NativePermissionsPolicy
+	UserQuestions           UserQuestionsPolicy
+	AppendSystemPrompt      *string
+	Env                     []EnvVar
+	RecordTo                string
+	Effort                  *string
+	McpServers              []McpServer
+	DisallowedTools         []string
+	SystemPrompt            *string
+	RemoteDispatch          *RemoteDispatchMeta
+	TraceID                 *string
+}
+
+// InheritsNativePermissions reports whether opts leaves native runtime permission/sandbox config in charge.
+func (o *SessionOptions) InheritsNativePermissions() bool {
+	return o != nil && o.NativePermissions == NativePermissionsInherit && o.PermissionMode == ""
+}
+
+// HostsUserQuestions reports whether opts routes runtime questions to AnswerQuestion (`userQuestions: "host"`).
+func (o *SessionOptions) HostsUserQuestions() bool {
+	return o != nil && o.UserQuestions == UserQuestionsHost
 }
 
 // TurnOptions carries per-turn metadata.
 type TurnOptions struct {
 	TraceID *string
+	Origin  *InputOrigin
 }
 
 // RefusableOption identifies an option a runtime may explicitly refuse.
 type RefusableOption string
 
 const (
-	OptSystemPrompt          RefusableOption = "systemPrompt"
-	OptAppendSystemPrompt    RefusableOption = "appendSystemPrompt"
-	OptEffort                RefusableOption = "effort"
-	OptDisallowedTools       RefusableOption = "disallowedTools"
-	OptAllowedTools          RefusableOption = "allowedTools"
-	OptName                  RefusableOption = "name"
-	OptServiceTier           RefusableOption = "serviceTier"
-	OptAdditionalDirectories RefusableOption = "additionalDirectories"
-	OptOutputSchema          RefusableOption = "outputSchema"
-	OptLaunchArgs            RefusableOption = "launchArgs"
+	OptSystemPrompt            RefusableOption = "systemPrompt"
+	OptAppendSystemPrompt      RefusableOption = "appendSystemPrompt"
+	OptEffort                  RefusableOption = "effort"
+	OptDisallowedTools         RefusableOption = "disallowedTools"
+	OptAllowedTools            RefusableOption = "allowedTools"
+	OptName                    RefusableOption = "name"
+	OptServiceTier             RefusableOption = "serviceTier"
+	OptAdditionalDirectories   RefusableOption = "additionalDirectories"
+	OptOutputSchema            RefusableOption = "outputSchema"
+	OptLaunchArgs              RefusableOption = "launchArgs"
+	OptFork                    RefusableOption = "fork"
+	OptEphemeral               RefusableOption = "ephemeral"
+	OptUserConfiguration       RefusableOption = "userConfiguration"
+	OptEndTurnProcessesOnAbort RefusableOption = "endTurnProcessesOnAbort"
 )
 
 func (o RefusableOption) SnakeName() string {
@@ -357,6 +353,14 @@ func (o RefusableOption) SnakeName() string {
 		return "output_schema"
 	case OptLaunchArgs:
 		return "launch_args"
+	case OptFork:
+		return "fork"
+	case OptEphemeral:
+		return "ephemeral"
+	case OptUserConfiguration:
+		return "user_configuration"
+	case OptEndTurnProcessesOnAbort:
+		return "end_turn_processes_on_abort"
 	default:
 		return string(o)
 	}
@@ -392,6 +396,14 @@ func (o RefusableOption) Supplied(opts *SessionOptions) bool {
 		return len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null"))
 	case OptLaunchArgs:
 		return len(opts.LaunchArgs) > 0
+	case OptFork:
+		return opts.Fork != nil && strings.TrimSpace(opts.Fork.SessionID) != ""
+	case OptEphemeral:
+		return opts.Ephemeral
+	case OptUserConfiguration:
+		return opts.UserConfiguration == UserConfigExclude
+	case OptEndTurnProcessesOnAbort:
+		return opts.EndTurnProcessesOnAbort
 	default:
 		return false
 	}

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"vibevalley.dev/vibevalley/pkg/oar/core"
 )
@@ -29,66 +28,29 @@ const (
 	ClaudeOutPermissionCancelled
 )
 
-// AskQuestion is one question of an AskUserQuestion tool call.
-type AskQuestion struct {
-	Question    string
-	Header      *string
-	MultiSelect bool
-	Options     []core.InteractionOption
-}
-
-func (q *AskQuestion) labelOf(optionID string) (string, bool) {
-	for _, o := range q.Options {
-		if o.ID == optionID {
-			return o.Label, true
-		}
-	}
-	return "", false
-}
-
-// Answer maps an InteractionDecision into Claude's expected answer string.
-// Returns (text, answered, valid): answered==false means Cancel; valid==false means unknown option.
-func (q *AskQuestion) Answer(decision core.InteractionDecision) (string, bool, bool) {
-	switch decision.Kind {
-	case core.InteractionCancel:
-		return "", false, true
-	case core.InteractionSelect:
-		label, ok := q.labelOf(decision.OptionID)
-		if !ok {
-			return "", false, false
-		}
-		return label, true, true
-	case core.InteractionSelectMany:
-		labels := make([]string, 0, len(decision.OptionIDs))
-		for _, id := range decision.OptionIDs {
-			label, ok := q.labelOf(id)
-			if !ok {
-				return "", false, false
-			}
-			labels = append(labels, label)
-		}
-		return strings.Join(labels, ", "), true, true
-	case core.InteractionCustom:
-		return decision.Text, true, true
-	default:
-		return "", false, false
-	}
-}
-
-// ClaudeAnsweredInput injects the "answers" object into an AskUserQuestion input JSON.
-func ClaudeAnsweredInput(input json.RawMessage, questions []AskQuestion, answers []string) json.RawMessage {
+// ClaudeAnsweredInput validates answer against prompt and injects the "answers" object into an AskUserQuestion input JSON.
+func ClaudeAnsweredInput(input json.RawMessage, prompt core.UserQuestionPrompt, answer core.UserQuestionAnswer) (json.RawMessage, error) {
 	obj := map[string]json.RawMessage{}
 	if len(input) > 0 {
 		_ = json.Unmarshal(input, &obj)
 	}
-	ansMap := make(map[string]string, len(questions))
-	for i := 0; i < len(questions) && i < len(answers); i++ {
-		ansMap[questions[i].Question] = answers[i]
+	ansMap := make(map[string]string, len(prompt.Questions))
+	for _, q := range prompt.Questions {
+		itemAns, ok := prompt.LookupItemAnswer(q)(answer)
+		if !ok {
+			ansMap[q.Question] = ""
+			continue
+		}
+		formatted, err := core.FormatQuestionItemText(q, itemAns)
+		if err != nil {
+			return nil, err
+		}
+		ansMap[q.Question] = formatted
 	}
 	ansBytes, _ := json.Marshal(ansMap)
 	obj["answers"] = ansBytes
 	out, _ := json.Marshal(obj)
-	return out
+	return out, nil
 }
 
 // ClaudeOut is one projected item emitted by ClaudeProjector.Feed.
@@ -102,7 +64,7 @@ type ClaudeOut struct {
 	Input         json.RawMessage
 	Summary       string
 	Suggestions   json.RawMessage
-	Questions     []AskQuestion
+	Questions     []core.UserQuestionItem
 	Plan          string
 }
 
@@ -115,6 +77,8 @@ type claudeToolInfo struct {
 // ClaudeProjector folds Claude stream-json stdout lines into OAR events.
 type ClaudeProjector struct {
 	streamedMessages map[string]struct{}
+	streamTools      map[string]string
+	startedTools     map[string]struct{}
 	tools            map[string]claudeToolInfo
 	lastTotalCost    float64
 	AbortRequested   bool
@@ -123,6 +87,8 @@ type ClaudeProjector struct {
 func NewClaudeProjector() *ClaudeProjector {
 	return &ClaudeProjector{
 		streamedMessages: make(map[string]struct{}),
+		streamTools:      make(map[string]string),
+		startedTools:     make(map[string]struct{}),
 		tools:            make(map[string]claudeToolInfo),
 	}
 }
@@ -140,23 +106,7 @@ func (p *ClaudeProjector) agentPath(parentToolUseID *string) []string {
 	return path
 }
 
-func claudeAskPartID(requestID string, index int) string {
-	return fmt.Sprintf("%s#%d", requestID, index)
-}
-
-func claudeAskPartOf(id string) (string, int, bool) {
-	before, after, ok := strings.CutLast(id, "#")
-	if !ok {
-		return "", 0, false
-	}
-	n, err := strconv.Atoi(after)
-	if err != nil || n < 0 {
-		return "", 0, false
-	}
-	return before, n, true
-}
-
-func claudeAskQuestions(input json.RawMessage) []AskQuestion {
+func claudeAskQuestions(input json.RawMessage) []core.UserQuestionItem {
 	var parsed struct {
 		Questions []struct {
 			Question    string `json:"question"`
@@ -171,19 +121,19 @@ func claudeAskQuestions(input json.RawMessage) []AskQuestion {
 	if json.Unmarshal(input, &parsed) != nil {
 		return nil
 	}
-	var out []AskQuestion
-	for _, q := range parsed.Questions {
+	var out []core.UserQuestionItem
+	for qi, q := range parsed.Questions {
 		if strings.TrimSpace(q.Question) == "" {
 			continue
 		}
-		opts := make([]core.InteractionOption, 0, len(q.Options))
+		opts := make([]core.UserQuestionOption, 0, len(q.Options))
 		for i, o := range q.Options {
 			var desc *string
 			if o.Description != "" {
 				d := o.Description
 				desc = &d
 			}
-			opts = append(opts, core.InteractionOption{
+			opts = append(opts, core.UserQuestionOption{
 				ID:          fmt.Sprintf("o%d", i),
 				Label:       o.Label,
 				Description: desc,
@@ -194,10 +144,12 @@ func claudeAskQuestions(input json.RawMessage) []AskQuestion {
 			h := q.Header
 			hdr = &h
 		}
-		out = append(out, AskQuestion{
+		out = append(out, core.UserQuestionItem{
+			ID:          fmt.Sprintf("q%d", qi),
 			Question:    q.Question,
 			Header:      hdr,
 			MultiSelect: q.MultiSelect,
+			AllowOther:  true,
 			Options:     opts,
 		})
 	}
@@ -298,14 +250,19 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 		var msg struct {
 			ParentToolUseID *string `json:"parent_tool_use_id"`
 			Event           *struct {
-				Type    string `json:"type"`
-				Message *struct {
-					ID string `json:"id"`
-				} `json:"message"`
+				Type         string `json:"type"`
+				Index        *int   `json:"index"`
+				Message      *struct{ ID string `json:"id"` } `json:"message"`
+				ContentBlock *struct {
+					Type string `json:"type"`
+					ID   string `json:"id"`
+					Name string `json:"name"`
+				} `json:"content_block"`
 				Delta *struct {
-					Type     string `json:"type"`
-					Text     string `json:"text"`
-					Thinking string `json:"thinking"`
+					Type        string `json:"type"`
+					Text        string `json:"text"`
+					Thinking    string `json:"thinking"`
+					PartialJSON string `json:"partial_json"`
 				} `json:"delta"`
 			} `json:"event"`
 		}
@@ -313,13 +270,33 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 			return nil
 		}
 		path := p.agentPath(msg.ParentToolUseID)
+		lane := strings.Join(path, "\x00")
 		switch msg.Event.Type {
 		case "message_start":
+			for k := range p.streamTools {
+				if strings.HasPrefix(k, lane+"#") {
+					delete(p.streamTools, k)
+				}
+			}
 			if msg.Event.Message != nil && msg.Event.Message.ID != "" {
 				p.streamedMessages[msg.Event.Message.ID] = struct{}{}
 			}
 			if len(path) == 0 {
 				out = append(out, ClaudeOut{Kind: ClaudeOutRootActivity})
+			}
+		case "content_block_start":
+			cb := msg.Event.ContentBlock
+			if cb != nil && cb.Type == "tool_use" && cb.ID != "" && cb.Name != "" && msg.Event.Index != nil {
+				p.streamTools[fmt.Sprintf("%s#%d", lane, *msg.Event.Index)] = cb.ID
+				p.tools[cb.ID] = claudeToolInfo{name: cb.Name, input: json.RawMessage("null"), agentPath: append([]string(nil), path...)}
+				if _, seen := p.startedTools[cb.ID]; !seen {
+					p.startedTools[cb.ID] = struct{}{}
+					out = append(out, ClaudeOut{
+						Kind:      ClaudeOutEvent,
+						AgentPath: append([]string(nil), path...),
+						Event:     core.EventKind{Type: core.EventToolCallStarted, ID: cb.ID, Name: cb.Name, Input: json.RawMessage("null")},
+					})
+				}
 			}
 		case "content_block_delta":
 			if msg.Event.Delta != nil {
@@ -339,6 +316,16 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 							AgentPath: path,
 							Event:     core.EventKind{Type: core.EventThinkingDelta, Text: msg.Event.Delta.Thinking},
 						})
+					}
+				case "input_json_delta":
+					if msg.Event.Index != nil && msg.Event.Delta.PartialJSON != "" {
+						if callID, ok := p.streamTools[fmt.Sprintf("%s#%d", lane, *msg.Event.Index)]; ok && callID != "" {
+							out = append(out, ClaudeOut{
+								Kind:      ClaudeOutEvent,
+								AgentPath: append([]string(nil), path...),
+								Event:     core.EventKind{Type: core.EventToolCallInputDelta, ID: callID, Delta: msg.Event.Delta.PartialJSON},
+							})
+						}
 					}
 				}
 			}
@@ -398,16 +385,19 @@ func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
 					input:     in,
 					agentPath: append([]string(nil), path...),
 				}
-				out = append(out, ClaudeOut{
-					Kind:      ClaudeOutEvent,
-					AgentPath: append([]string(nil), path...),
-					Event: core.EventKind{
-						Type:  core.EventToolCallStarted,
-						ID:    blk.ID,
-						Name:  blk.Name,
-						Input: in,
-					},
-				})
+				if _, alreadyStarted := p.startedTools[blk.ID]; alreadyStarted {
+					out = append(out, ClaudeOut{
+						Kind:      ClaudeOutEvent,
+						AgentPath: append([]string(nil), path...),
+						Event:     core.EventKind{Type: core.EventToolCallInput, ID: blk.ID, Input: in},
+					})
+				} else {
+					out = append(out, ClaudeOut{
+						Kind:      ClaudeOutEvent,
+						AgentPath: append([]string(nil), path...),
+						Event:     core.EventKind{Type: core.EventToolCallStarted, ID: blk.ID, Name: blk.Name, Input: in},
+					})
+				}
 			}
 		}
 

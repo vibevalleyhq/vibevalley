@@ -45,6 +45,7 @@ type persistedSessionSnapshot struct {
 	ActiveAgentID        string                         `json:"activeAgentId,omitempty"`
 	ActiveModel          string                         `json:"activeModel,omitempty"`
 	ActiveEffort         string                         `json:"activeEffort,omitempty"`
+	DisableUserQuestions bool                           `json:"disableUserQuestions,omitempty"`
 	ActivePermissionMode protocol.SessionPermissionMode `json:"activePermissionMode,omitempty"`
 	UserPickedRuntime    bool                           `json:"userPickedRuntime,omitempty"`
 }
@@ -224,6 +225,7 @@ func (pg *Page) FlushPersistedState(ctx context.Context) error {
 			ActiveModel:          ui.ActiveModel,
 			ActiveEffort:         ui.ActiveEffort,
 			ActivePermissionMode: ui.ActivePermissionMode,
+			DisableUserQuestions: ui.DisableUserQuestions,
 			UserPickedRuntime:    ui.UserPickedRuntime,
 		}
 	}
@@ -382,6 +384,7 @@ func (pg *Page) loadPersistedProjectsState(ctx context.Context, s *shell.Shell) 
 				ActiveModel:          snap.ActiveModel,
 				ActiveEffort:         firstNonEmpty(snap.ActiveEffort, "medium"),
 				ActivePermissionMode: perm,
+				DisableUserQuestions: snap.DisableUserQuestions,
 				UserPickedRuntime:    snap.UserPickedRuntime,
 				CopiedKeys:           make(map[string]bool),
 				ChatExpandedKeys:     make(map[string]bool),

@@ -306,7 +306,11 @@ const (
 	EventTextDelta             EventType = "text_delta"
 	EventThinkingDelta         EventType = "thinking_delta"
 	EventToolCallStarted       EventType = "tool_call_started"
+	EventToolCallInput         EventType = "tool_call_input"
+	EventToolCallInputDelta    EventType = "tool_call_input_delta"
 	EventToolCallFinished      EventType = "tool_call_finished"
+	EventInputDropped          EventType = "input_dropped"
+	EventInputHandled          EventType = "input_handled"
 	EventSubagentSpawned       EventType = "subagent_spawned"
 	EventSubagentWait          EventType = "subagent_wait"
 	EventSubagentMessage       EventType = "subagent_message"
@@ -335,6 +339,7 @@ type Event struct {
 	AgentPath []string  `json:"agent_path"`
 	AtMs      uint64    `json:"at_ms"`
 	Kind      EventKind `json:"kind"`
+	Elided    bool      `json:"elided,omitempty"`
 }
 
 // EventKind is a tagged union matching Rust's `#[serde(tag = "type", rename_all = "snake_case")] EventKind`.
@@ -346,11 +351,13 @@ type EventKind struct {
 	Prompt    string  `json:"prompt,omitempty"`
 	Text      string  `json:"text,omitempty"`
 
-	ID     string          `json:"id,omitempty"`
-	Name   string          `json:"name,omitempty"`
-	Input  json.RawMessage `json:"input,omitempty"`
-	OK     bool            `json:"ok,omitempty"`
-	Output string          `json:"output,omitempty"`
+	ID      string          `json:"id,omitempty"`
+	Name    string          `json:"name,omitempty"`
+	Input   json.RawMessage `json:"input,omitempty"`
+	Delta   string          `json:"delta,omitempty"`
+	OK      bool            `json:"ok,omitempty"`
+	Output  string          `json:"output,omitempty"`
+	InputID string          `json:"input_id,omitempty"`
 
 	ParentThreadID string             `json:"parent_thread_id,omitempty"`
 	ThreadID       string             `json:"thread_id,omitempty"`
@@ -377,6 +384,8 @@ type EventKind struct {
 	AllowCustom         bool                 `json:"allow_custom,omitempty"`
 	Header              *string              `json:"header,omitempty"`
 	MultiSelect         bool                 `json:"multi_select,omitempty"`
+	QuestionPrompt      *UserQuestionPrompt  `json:"question_prompt,omitempty"`
+	QuestionAnswer      *UserQuestionAnswer  `json:"question_answer,omitempty"`
 	InteractionDecision *InteractionDecision `json:"-"`
 	Plan                string               `json:"plan,omitempty"`
 
@@ -390,6 +399,7 @@ type EventKind struct {
 	TokensAfter  *uint64        `json:"tokens_after,omitempty"`
 	Reason       StopReason     `json:"reason,omitempty"`
 	Usage        Usage          `json:"-"`
+	Failure      *FailureDetail `json:"failure,omitempty"`
 	Message      string         `json:"message,omitempty"`
 	Code         *ErrorCode     `json:"code,omitempty"`
 }
@@ -433,6 +443,18 @@ func (k EventKind) MarshalJSON() ([]byte, error) {
 			Name  string          `json:"name"`
 			Input json.RawMessage `json:"input"`
 		}{k.Type, k.ID, k.Name, nonEmptyJSON(k.Input)})
+	case EventToolCallInput:
+		return json.Marshal(struct {
+			Type  EventType       `json:"type"`
+			ID    string          `json:"id"`
+			Input json.RawMessage `json:"input"`
+		}{k.Type, k.ID, nonEmptyJSON(k.Input)})
+	case EventToolCallInputDelta:
+		return json.Marshal(struct {
+			Type  EventType `json:"type"`
+			ID    string    `json:"id"`
+			Delta string    `json:"delta"`
+		}{k.Type, k.ID, k.Delta})
 	case EventToolCallFinished:
 		return json.Marshal(struct {
 			Type   EventType `json:"type"`
@@ -440,6 +462,18 @@ func (k EventKind) MarshalJSON() ([]byte, error) {
 			OK     bool      `json:"ok"`
 			Output string    `json:"output"`
 		}{k.Type, k.ID, k.OK, k.Output})
+	case EventInputDropped:
+		return json.Marshal(struct {
+			Type    EventType `json:"type"`
+			InputID string    `json:"input_id"`
+			Message string    `json:"message"`
+		}{k.Type, k.InputID, k.Message})
+	case EventInputHandled:
+		return json.Marshal(struct {
+			Type      EventType `json:"type"`
+			RequestID string    `json:"request_id"`
+			InputID   string    `json:"input_id,omitempty"`
+		}{k.Type, k.RequestID, k.InputID})
 	case EventSubagentSpawned:
 		return json.Marshal(struct {
 			Type           EventType `json:"type"`
@@ -504,24 +538,26 @@ func (k EventKind) MarshalJSON() ([]byte, error) {
 		}{k.Type, k.RequestID, dec})
 	case EventInteractionRequested:
 		return json.Marshal(struct {
-			Type        EventType           `json:"type"`
-			RequestID   string              `json:"request_id"`
-			Question    string              `json:"question"`
-			Options     []InteractionOption `json:"options"`
-			AllowCustom bool                `json:"allow_custom"`
-			Header      *string             `json:"header,omitempty"`
-			MultiSelect bool                `json:"multi_select"`
-		}{k.Type, k.RequestID, k.QuestionText, nonNilSlice(k.Options), k.AllowCustom, k.Header, k.MultiSelect})
+			Type           EventType           `json:"type"`
+			RequestID      string              `json:"request_id"`
+			Question       string              `json:"question"`
+			Options        []InteractionOption `json:"options"`
+			AllowCustom    bool                `json:"allow_custom"`
+			Header         *string             `json:"header,omitempty"`
+			MultiSelect    bool                `json:"multi_select"`
+			QuestionPrompt *UserQuestionPrompt `json:"question_prompt,omitempty"`
+		}{k.Type, k.RequestID, k.QuestionText, nonNilSlice(k.Options), k.AllowCustom, k.Header, k.MultiSelect, k.QuestionPrompt})
 	case EventInteractionResolved:
 		dec := InteractionDecision{Kind: InteractionCancel}
 		if k.InteractionDecision != nil {
 			dec = *k.InteractionDecision
 		}
 		return json.Marshal(struct {
-			Type      EventType           `json:"type"`
-			RequestID string              `json:"request_id"`
-			Decision  InteractionDecision `json:"decision"`
-		}{k.Type, k.RequestID, dec})
+			Type           EventType           `json:"type"`
+			RequestID      string              `json:"request_id"`
+			Decision       InteractionDecision `json:"decision"`
+			QuestionAnswer *UserQuestionAnswer `json:"question_answer,omitempty"`
+		}{k.Type, k.RequestID, dec, k.QuestionAnswer})
 	case EventPlanProposed:
 		return json.Marshal(struct {
 			Type      EventType `json:"type"`
@@ -560,16 +596,18 @@ func (k EventKind) MarshalJSON() ([]byte, error) {
 		}{k.Type, k.Trigger, k.TokensBefore, k.TokensAfter})
 	case EventTurnFinished:
 		return json.Marshal(struct {
-			Type   EventType  `json:"type"`
-			Reason StopReason `json:"reason"`
-			Usage  Usage      `json:"usage"`
-		}{k.Type, k.Reason, k.Usage})
+			Type    EventType      `json:"type"`
+			Reason  StopReason     `json:"reason"`
+			Usage   Usage          `json:"usage"`
+			Failure *FailureDetail `json:"failure,omitempty"`
+		}{k.Type, k.Reason, k.Usage, k.Failure})
 	case EventError:
 		return json.Marshal(struct {
-			Type    EventType  `json:"type"`
-			Message string     `json:"message"`
-			Code    *ErrorCode `json:"code,omitempty"`
-		}{k.Type, k.Message, k.Code})
+			Type    EventType      `json:"type"`
+			Message string         `json:"message"`
+			Code    *ErrorCode     `json:"code,omitempty"`
+			Failure *FailureDetail `json:"failure,omitempty"`
+		}{k.Type, k.Message, k.Code, k.Failure})
 	case EventSessionEnded:
 		return json.Marshal(struct {
 			Type EventType `json:"type"`
@@ -594,11 +632,14 @@ func (k *EventKind) UnmarshalJSON(data []byte) error {
 	out := EventKind(wire.alias)
 	switch out.Type {
 	case EventSessionStarted, EventTurnStarted, EventTextDelta, EventThinkingDelta, EventQuestion,
-		EventToolCallStarted, EventToolCallFinished, EventSubagentSpawned, EventSubagentWait,
+		EventToolCallStarted, EventToolCallInput, EventToolCallInputDelta, EventToolCallFinished,
+		EventInputHandled, EventSubagentSpawned, EventSubagentWait,
 		EventFileChanged, EventPermissionRequested, EventInteractionRequested, EventPlanProposed,
 		EventPermissionModeChanged, EventCommandsAvailable, EventToolImages, EventContextCompacted,
 		EventSessionEnded:
 		// All fields decoded directly into alias
+	case EventInputDropped:
+		out.Message = derefStr(wire.Message)
 	case EventSubagentMessage, EventSubagentPlanUpdated:
 		out.TurnID = derefStr(wire.TurnID)
 	case EventSubagentStatusChanged:

@@ -188,10 +188,10 @@ func (r *PiRuntime) ListModels(ctx context.Context) ([]core.ModelInfo, error) {
 
 // Open starts a long-lived `pi --mode rpc` session wrapped in core.CoreSession.
 func (r *PiRuntime) Open(ctx context.Context, opts core.SessionOptions) (core.Session, error) {
-	if err := core.CheckCwd(opts.Cwd); err != nil {
+	if err := opts.Prepare(piRuntimeID); err != nil {
 		return nil, err
 	}
-	bin, err := core.RequireBinary(piRuntimeID)
+	bin, err := opts.ResolveBinary(piRuntimeID)
 	if err != nil {
 		return nil, err
 	}
@@ -208,10 +208,14 @@ func (r *PiRuntime) Open(ctx context.Context, opts core.SessionOptions) (core.Se
 	if opts.TraceID != nil {
 		sc.SetSessionTraceID(opts.TraceID)
 	}
+	if opts.Ephemeral {
+		sc.MarkUnresumable()
+	}
 
 	drv := &piDriver{
 		core:          sc,
 		cwd:           opts.Cwd,
+		hostQuestions: opts.HostsUserQuestions(),
 		pendingRPC:    make(map[string]chan piRPCResp),
 		pendingUI:     make(map[string]piPendingUI),
 		toolFilePaths: make(map[string]string),
@@ -254,15 +258,32 @@ func (r *PiRuntime) Open(ctx context.Context, opts core.SessionOptions) (core.Se
 			}
 		}
 	}
+	var catalogIDs []string
 	if resp, err := drv.callSimple(openCtx, "get_available_models"); err == nil && resp.success {
 		var md piAvailableModelsData
 		if json.Unmarshal(resp.data, &md) == nil {
 			drv.mu.Lock()
 			for _, m := range md.Models {
+				qid := m.qualifiedID()
+				if qid != "" {
+					catalogIDs = append(catalogIDs, qid)
+				}
 				drv.modelByBareID[strings.ToLower(m.ID)] = m
-				drv.modelByBareID[strings.ToLower(m.qualifiedID())] = m
+				drv.modelByBareID[strings.ToLower(qid)] = m
 			}
 			drv.mu.Unlock()
+		}
+	}
+
+	if opts.Model != nil && strings.TrimSpace(*opts.Model) != "" {
+		reqModel := strings.TrimSpace(*opts.Model)
+		if !piModelMatchesConfirmation(reqModel, initModel) {
+			child.Kill(context.Background())
+			return nil, &core.ModelConfirmationError{
+				Requested:          reqModel,
+				Reported:           initModel,
+				CatalogSelectorIDs: catalogIDs,
+			}
 		}
 	}
 
@@ -272,12 +293,16 @@ func (r *PiRuntime) Open(ctx context.Context, opts core.SessionOptions) (core.Se
 		Model:     initModel,
 	})
 
-	return core.NewCoreSession(sc, drv, r.Capabilities()), nil
+	cs := core.NewCoreSession(sc, drv, r.Capabilities())
+	cs.ApplySessionOptions(&opts)
+	return cs, nil
 }
 
 func buildPiSpawnArgs(opts core.SessionOptions) []string {
 	args := []string{"--mode", "rpc"}
-	if opts.Resume != nil && strings.TrimSpace(*opts.Resume) != "" {
+	if opts.Ephemeral {
+		args = append(args, "--no-session")
+	} else if opts.Resume != nil && strings.TrimSpace(*opts.Resume) != "" {
 		args = append(args, "--session", strings.TrimSpace(*opts.Resume))
 	}
 	if opts.Model != nil && strings.TrimSpace(*opts.Model) != "" {
@@ -327,9 +352,10 @@ func normalizePiThinkingLevel(raw string) string {
 type piDriver struct {
 	core.BaseDriver
 
-	core  *core.SessionCore
-	cwd   string
-	child *core.LineChild
+	core          *core.SessionCore
+	cwd           string
+	hostQuestions bool
+	child         *core.LineChild
 
 	reqSeq atomic.Uint64
 
@@ -501,9 +527,32 @@ func (d *piDriver) StartTurn(ctx context.Context, content []core.ContentBlock) e
 	}
 	var disp piPromptDisposition
 	if json.Unmarshal(resp.data, &disp) == nil && disp.Disposition == "handled" {
+		d.core.EmitRoot(core.EventKind{
+			Type:      core.EventInputHandled,
+			RequestID: id,
+			InputID:   d.core.InputID(),
+		})
 		d.core.EmitRoot(core.EventKind{Type: core.EventTurnFinished, Reason: core.StopCompleted})
 	}
 	return nil
+}
+
+func piModelMatchesConfirmation(requested string, reported *string) bool {
+	if reported == nil || strings.TrimSpace(*reported) == "" {
+		return false
+	}
+	reqLower := strings.ToLower(strings.TrimSpace(requested))
+	repLower := strings.ToLower(strings.TrimSpace(*reported))
+	if reqLower == repLower {
+		return true
+	}
+	if _, bareRep, ok := strings.Cut(repLower, "/"); ok && reqLower == bareRep {
+		return true
+	}
+	if _, bareReq, ok := strings.Cut(reqLower, "/"); ok && bareReq == repLower {
+		return true
+	}
+	return false
 }
 
 func (d *piDriver) Steer(ctx context.Context, content []core.ContentBlock) error {
@@ -523,6 +572,14 @@ func (d *piDriver) Steer(ctx context.Context, content []core.ContentBlock) error
 	}
 	if !resp.success {
 		return core.ProtocolError("pi steer rejected: " + resp.errMsg)
+	}
+	var disp piPromptDisposition
+	if json.Unmarshal(resp.data, &disp) == nil && disp.Disposition == "handled" {
+		d.core.EmitRoot(core.EventKind{
+			Type:      core.EventInputHandled,
+			RequestID: id,
+			InputID:   d.core.InputID(),
+		})
 	}
 	return nil
 }
@@ -605,23 +662,27 @@ func (d *piDriver) resolveModelTarget(raw string) (provider, modelID string) {
 }
 
 func (d *piDriver) RespondPermission(ctx context.Context, requestID string, decision core.PermissionDecision) error {
-	var id core.InteractionDecision
+	var ans core.UserQuestionAnswer
 	if decision.Kind == core.DecisionAllowOnce || decision.Kind == core.DecisionAllowAlways {
-		id = core.InteractionDecision{Kind: core.InteractionSelect, OptionID: "confirm"}
+		ans = core.UserQuestionAnswer{
+			Answers: map[string]core.QuestionItemAnswer{"": {Selected: []string{"confirm"}}},
+		}
 	} else {
-		id = core.InteractionDecision{Kind: core.InteractionCancel}
+		ans = core.UserQuestionAnswer{Declined: true}
 	}
-	return d.RespondInteraction(ctx, requestID, id)
+	_, err := d.AnswerQuestion(ctx, requestID, ans)
+	return err
 }
 
-func (d *piDriver) RespondInteraction(_ context.Context, requestID string, decision core.InteractionDecision) error {
+func (d *piDriver) AnswerQuestion(_ context.Context, requestID string, answer core.UserQuestionAnswer) (*core.UserQuestionPrompt, error) {
 	d.mu.Lock()
 	req, ok := d.pendingUI[requestID]
 	delete(d.pendingUI, requestID)
 	d.mu.Unlock()
 	if !ok {
-		return core.ProtocolError(fmt.Sprintf("unknown pi extension_ui_request %q", requestID))
+		return nil, core.ProtocolError(fmt.Sprintf("unknown pi extension_ui_request %q", requestID))
 	}
+	promptCopy := core.CloneQuestionPrompt(req.prompt)
 
 	type uiResp struct {
 		Type      string `json:"type"`
@@ -632,33 +693,39 @@ func (d *piDriver) RespondInteraction(_ context.Context, requestID string, decis
 	}
 
 	out := uiResp{Type: "extension_ui_response", ID: requestID}
-	switch decision.Kind {
-	case core.InteractionCancel:
+	if answer.Declined {
 		out.Cancelled = true
-	case core.InteractionSelect:
+		return &promptCopy, d.child.WriteJSON(out)
+	}
+	var q0 core.UserQuestionItem
+	if len(req.prompt.Questions) > 0 {
+		q0 = req.prompt.Questions[0]
+	}
+	itemAns, hasAns := req.prompt.LookupItemAnswer(q0)(answer)
+	if !hasAns {
+		out.Cancelled = true
+		return &promptCopy, d.child.WriteJSON(out)
+	}
+	switch {
+	case len(itemAns.Selected) > 0:
+		sel := itemAns.Selected[0]
 		if req.method == "confirm" {
-			v := decision.OptionID == "confirm" || strings.EqualFold(decision.OptionID, "yes") || strings.EqualFold(decision.OptionID, "allow")
+			v := sel == "confirm" || strings.EqualFold(sel, "yes") || strings.EqualFold(sel, "allow")
 			out.Confirmed = &v
 		} else {
-			out.Value = resolvePiOptionValue(req.options, decision.OptionID)
+			out.Value = resolvePiOptionValue(req.options, sel)
 		}
-	case core.InteractionCustom:
+	case itemAns.Text != "":
 		if req.method == "confirm" {
-			v := strings.EqualFold(strings.TrimSpace(decision.Text), "yes") || strings.EqualFold(strings.TrimSpace(decision.Text), "true")
+			v := strings.EqualFold(strings.TrimSpace(itemAns.Text), "yes") || strings.EqualFold(strings.TrimSpace(itemAns.Text), "true")
 			out.Confirmed = &v
 		} else {
-			out.Value = decision.Text
-		}
-	case core.InteractionSelectMany:
-		if len(decision.OptionIDs) > 0 {
-			out.Value = resolvePiOptionValue(req.options, decision.OptionIDs[0])
-		} else {
-			out.Cancelled = true
+			out.Value = itemAns.Text
 		}
 	default:
 		out.Cancelled = true
 	}
-	return d.child.WriteJSON(out)
+	return &promptCopy, d.child.WriteJSON(out)
 }
 
 func resolvePiOptionValue(options []string, optionID string) string {

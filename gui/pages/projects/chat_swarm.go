@@ -264,6 +264,74 @@ func (pg *Page) submitInteractionResponse(
 	return true
 }
 
+func (pg *Page) submitMultiQuestionResponse(
+	s *shell.Shell,
+	sessionID string,
+	req protocol.SessionInteractionRequest,
+	answers map[string]chat.PromptItemAnswer,
+) bool {
+	if len(req.Questions) <= 1 {
+		// Single-question fast path preserves legacy OptionId/OptionIds/Text fields alongside Answers.
+		for _, item := range answers {
+			if strings.TrimSpace(item.Text) != "" && !req.MultiSelect {
+				return pg.respondInteractionRPC(s, sessionID, req.RequestId, strings.TrimSpace(item.Text), false)
+			}
+			picked := make(map[string]bool, len(item.Selected))
+			for _, sel := range item.Selected {
+				picked[sel] = true
+			}
+			if len(picked) > 0 {
+				return pg.submitInteractionResponse(s, sessionID, req, picked)
+			}
+		}
+	}
+	wireAnswers := make(map[string]protocol.SessionQuestionItemAnswer, len(answers))
+	for qid, ans := range answers {
+		var txtPtr *string
+		if trimmed := strings.TrimSpace(ans.Text); trimmed != "" {
+			txtPtr = &trimmed
+		}
+		if len(ans.Selected) == 0 && txtPtr == nil {
+			continue
+		}
+		wireAnswers[qid] = protocol.SessionQuestionItemAnswer{
+			Selected: append([]string(nil), ans.Selected...),
+			Text:     txtPtr,
+		}
+	}
+	if len(wireAnswers) == 0 {
+		return false
+	}
+	if s != nil && s.Bridge != nil && sessionID != "" && req.RequestId != "" {
+		ctx, cancel := rpcTimeoutCtx()
+		defer cancel()
+		payload := protocol.SessionRespondInteractionInput{
+			Id:        sessionID,
+			RequestId: req.RequestId,
+			Cancelled: new(false),
+			Answers:   wireAnswers,
+		}
+		if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionRespondInteraction.Op(), payload); err != nil {
+			pg.mu.Lock()
+			if pg.PromptErrors == nil {
+				pg.PromptErrors = make(map[string]string)
+			}
+			pg.PromptErrors[req.RequestId] = err.Error()
+			pg.mu.Unlock()
+			pg.bump(s)
+			return false
+		}
+	}
+	pg.mu.Lock()
+	pg.ResolvedRequests[req.RequestId] = true
+	pg.clearPromptStateLocked(req.RequestId)
+	pg.mu.Unlock()
+	pg.InteractionReplyInput.Set("")
+	pg.loadSessionEventsRPC(s, sessionID)
+	pg.bump(s)
+	return true
+}
+
 func (pg *Page) removePendingAttachment(s *shell.Shell, idx int) {
 	pg.mu.Lock()
 	if idx >= 0 && idx < len(pg.PendingAttachments) {

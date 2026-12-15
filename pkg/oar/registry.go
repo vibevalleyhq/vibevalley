@@ -89,6 +89,8 @@ func DefaultRuntimes() *Registry {
 			reg.Register(acp.NewAcpRuntime(spec))
 		}
 	}
+	reg.Register(NewKimiRuntime())
+	reg.Register(NewMiniMaxCodeRuntime())
 	reg.Register(SdkQwen)
 	reg.Register(SdkQoder)
 	reg.Register(DemoScriptedRuntime())

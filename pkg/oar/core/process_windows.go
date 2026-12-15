@@ -45,6 +45,14 @@ func signalProcessGroupKill(pid int) {
 	signalProcessGroupTerm(pid)
 }
 
+func signalSingleProcessTerm(pid int) error {
+	return cancelProcessGroup(pid)
+}
+
+func signalSingleProcessKill(pid int) error {
+	return cancelProcessGroup(pid)
+}
+
 func cancelProcessGroup(pid int) error {
 	if pid <= 0 {
 		return os.ErrProcessDone

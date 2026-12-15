@@ -21,6 +21,7 @@ type ChatComposerOptions struct {
 	ActiveModel           string
 	ActiveEffort          string
 	PermissionMode        protocol.SessionPermissionMode
+	UserQuestionsOff      bool
 	Runtimes              []protocol.RuntimeInfo
 	Agents                []protocol.Agent
 	SlashCommands         []SessionSlashCommand
@@ -389,6 +390,7 @@ func buildComposerSnapshot(s *shell.Shell, pg *Page, opts ChatComposerOptions) c
 		ActiveModel:           opts.ActiveModel,
 		ActiveEffort:          opts.ActiveEffort,
 		PermissionMode:        string(opts.PermissionMode),
+		UserQuestionsOff:      opts.UserQuestionsOff,
 		Agents:                buildAgentOptions(opts),
 		Models:                models,
 		EffortLevels:          efforts,
@@ -641,6 +643,10 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 		OnSelectPermMode: func(mode chat.SessionPermMode) {
 			opts := pg.snapshotComposerOptions(s)
 			pg.selectPermissionModeRPC(s, opts.SessionID, toProtocolPermissionMode(mode))
+		},
+		OnToggleUserQuestions: func() {
+			opts := pg.snapshotComposerOptions(s)
+			pg.toggleUserQuestionsRPC(s, opts.SessionID)
 		},
 		OnClearDraft: func() {
 			opts := pg.snapshotComposerOptions(s)

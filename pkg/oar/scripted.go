@@ -205,6 +205,9 @@ func (r *ScriptedRuntime) AccountUsage(_ context.Context) (core.AccountUsage, er
 }
 
 func (r *ScriptedRuntime) Open(_ context.Context, opts core.SessionOptions) (core.Session, error) {
+	if err := opts.ValidateFor(r.id); err != nil {
+		return nil, err
+	}
 	if err := core.RefuseByCapabilities(r.id, r.capabilities, &opts); err != nil {
 		return nil, err
 	}
@@ -233,6 +236,9 @@ func (r *ScriptedRuntime) Open(_ context.Context, opts core.SessionOptions) (cor
 	if err != nil {
 		return nil, err
 	}
+	if opts.Ephemeral {
+		sc.MarkUnresumable()
+	}
 	sc.EmitRoot(core.EventKind{Type: core.EventSessionStarted, SessionID: sessionID, Model: opts.Model})
 	sessCtx, sessCancel := context.WithCancel(context.Background())
 	drv := &scriptedDriver{
@@ -245,7 +251,9 @@ func (r *ScriptedRuntime) Open(_ context.Context, opts core.SessionOptions) (cor
 		sessionCancel:      sessCancel,
 		answers:            make(chan core.PermissionDecision, 64),
 	}
-	return core.NewCoreSession(sc, drv, r.capabilities), nil
+	cs := core.NewCoreSession(sc, drv, r.capabilities)
+	cs.ApplySessionOptions(&opts)
+	return cs, nil
 }
 
 type scriptedFlow uint8

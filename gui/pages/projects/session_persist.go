@@ -114,6 +114,7 @@ func (pg *Page) saveActiveSessionUILocked(draft string) {
 		ActiveModel:          pg.ActiveModel,
 		ActiveEffort:         pg.ActiveEffort,
 		ActivePermissionMode: pg.ActivePermissionMode,
+		DisableUserQuestions: pg.DisableUserQuestions,
 		UserPickedRuntime:    pg.UserPickedRuntime,
 		ActiveChildConvID:    pg.ActiveChildConvID,
 		CopiedKeys:           cloneBoolMap(pg.CopiedKeys),
@@ -198,6 +199,7 @@ func (pg *Page) restoreSessionUILocked(key, fallbackRuntime string) (string, str
 	pg.ActiveAgentID = ui.ActiveAgentID
 	pg.ActiveModel = ui.ActiveModel
 	pg.ActiveEffort = ui.ActiveEffort
+	pg.DisableUserQuestions = ui.DisableUserQuestions
 	if ui.ActivePermissionMode != "" {
 		pg.ActivePermissionMode = ui.ActivePermissionMode
 	} else {

@@ -27,6 +27,11 @@ type codexPendingApproval struct {
 	params   json.RawMessage
 }
 
+type codexPendingQuestion struct {
+	nativeID json.RawMessage
+	prompt   core.UserQuestionPrompt
+}
+
 type codexEarlyNotification struct {
 	method string
 	params json.RawMessage
@@ -44,11 +49,15 @@ type codexSessionState struct {
 	turnID             *string
 	abortWanted        atomic.Bool
 	approvals          *core.PendingTable[codexPendingApproval]
+	questions          *core.PendingTable[codexPendingQuestion]
+	inheritPermissions bool
+	hostQuestions      bool
 	cwd                string
 	outputSchema       json.RawMessage
 	cfgMu              sync.Mutex
 	model              *string
 	effort             *string
+	serviceTier        *string
 	permissionOverride *core.PermissionMode
 }
 
@@ -61,6 +70,7 @@ type codexTurnStartWire struct {
 	Input          []json.RawMessage   `json:"input"`
 	Model          *string             `json:"model,omitempty"`
 	Effort         *string             `json:"effort,omitempty"`
+	ServiceTier    *string             `json:"serviceTier,omitempty"`
 	ApprovalPolicy *string             `json:"approvalPolicy,omitempty"`
 	SandboxPolicy  *codexSandboxPolicy `json:"sandboxPolicy,omitempty"`
 	OutputSchema   json.RawMessage     `json:"outputSchema,omitempty"`
@@ -70,6 +80,7 @@ func (s *codexSessionState) buildTurnStartWire(input []json.RawMessage) codexTur
 	s.cfgMu.Lock()
 	curModel := copyStringPtr(s.model)
 	curEffort := copyStringPtr(s.effort)
+	curTier := copyStringPtr(s.serviceTier)
 	var curPerm *core.PermissionMode
 	if s.permissionOverride != nil {
 		pm := *s.permissionOverride
@@ -78,10 +89,11 @@ func (s *codexSessionState) buildTurnStartWire(input []json.RawMessage) codexTur
 	s.cfgMu.Unlock()
 
 	params := codexTurnStartWire{
-		ThreadID: s.threadID,
-		Input:    input,
-		Model:    curModel,
-		Effort:   curEffort,
+		ThreadID:    s.threadID,
+		Input:       input,
+		Model:       curModel,
+		Effort:      curEffort,
+		ServiceTier: curTier,
 	}
 	if curPerm != nil {
 		approval, sandboxType := CodexTurnPolicy(*curPerm)
@@ -350,6 +362,7 @@ func (s *codexShared) onNotification(sess *codexSessionState, method string, par
 			sess.abortWanted.Store(false)
 			s.proc.OnTurnFinished()
 			sess.approvals.Clear()
+			sess.questions.Clear()
 		}
 		guard.Emit(ev.Path, ev.Kind)
 	}
@@ -381,6 +394,10 @@ func (s *codexShared) onServerRequest(method string, id json.RawMessage, params 
 	sess.projMu.Unlock()
 	switch req.Kind {
 	case CodexReqPermission:
+		if sess.inheritPermissions {
+			s.replyOK(id, CodexDecisionReply(method, params, core.Deny(nil)))
+			return
+		}
 		reqID := jsonIDToString(id)
 		sess.approvals.Insert(reqID, codexPendingApproval{
 			nativeID: append(json.RawMessage(nil), id...),
@@ -395,10 +412,25 @@ func (s *codexShared) onServerRequest(method string, id json.RawMessage, params 
 			Summary:   req.Summary,
 		})
 	case CodexReqQuestion:
-		sess.core.Emit(req.AgentPath, core.EventKind{Type: core.EventQuestion, Text: req.Text})
-		s.replyOK(id, struct {
-			Answers map[string]string `json:"answers"`
-		}{Answers: map[string]string{}})
+		if len(req.Questions) == 0 || !sess.hostQuestions {
+			type emptyAnswerItem struct {
+				Answers []string `json:"answers"`
+			}
+			s.replyOK(id, struct {
+				Answers map[string]emptyAnswerItem `json:"answers"`
+			}{Answers: map[string]emptyAnswerItem{}})
+			return
+		}
+		reqID := jsonIDToString(id)
+		prompt := core.UserQuestionPrompt{
+			RequestID: reqID,
+			Questions: req.Questions,
+		}
+		sess.questions.Insert(reqID, codexPendingQuestion{
+			nativeID: append(json.RawMessage(nil), id...),
+			prompt:   core.CloneQuestionPrompt(prompt),
+		})
+		sess.core.Emit(req.AgentPath, core.NewQuestionRequestedEvent(prompt))
 	default:
 		s.replyErr(id, -32601, "method not found")
 	}
@@ -574,6 +606,46 @@ func (d *codexDriver) RespondPermission(_ context.Context, requestID string, dec
 	}
 	d.shared.replyOK(pending.nativeID, CodexDecisionReply(pending.method, pending.params, decision))
 	return nil
+}
+
+func (d *codexDriver) AnswerQuestion(_ context.Context, requestID string, answer core.UserQuestionAnswer) (*core.UserQuestionPrompt, error) {
+	sess := d.sess()
+	var pending codexPendingQuestion
+	type wireItem struct {
+		Answers []string `json:"answers"`
+	}
+	answersMap := make(map[string]wireItem)
+
+	err := sess.questions.WithLock(func(entries map[string]codexPendingQuestion) error {
+		cur, ok := entries[requestID]
+		if !ok {
+			return core.Rejected(core.RejectionUnknownRequest, fmt.Sprintf("codex question `%s` is no longer waiting", requestID))
+		}
+		if !answer.Declined {
+			for _, q := range cur.prompt.Questions {
+				itemAns, hasAns := cur.prompt.LookupItemAnswer(q)(answer)
+				if !hasAns {
+					continue
+				}
+				vals, vErr := core.FormatQuestionItemValues(q, itemAns)
+				if vErr != nil {
+					return vErr
+				}
+				answersMap[q.ID] = wireItem{Answers: vals}
+			}
+		}
+		delete(entries, requestID)
+		pending = cur
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	promptCopy := core.CloneQuestionPrompt(pending.prompt)
+	d.shared.replyOK(pending.nativeID, struct {
+		Answers map[string]wireItem `json:"answers"`
+	}{Answers: answersMap})
+	return &promptCopy, nil
 }
 
 func (d *codexDriver) Compact(ctx context.Context) error {

@@ -90,6 +90,7 @@ type VoyageRecord struct {
 	Control      json.RawMessage   `json:"control,omitempty"`
 	Marker       json.RawMessage   `json:"marker,omitempty"`
 	NativeEvents []Event           `json:"nativeEvents,omitempty"`
+	Elided       bool              `json:"elided,omitempty"`
 }
 
 func (r VoyageRecord) MarshalJSON() ([]byte, error) {
@@ -116,6 +117,7 @@ func (r VoyageRecord) MarshalJSON() ([]byte, error) {
 		Control      json.RawMessage   `json:"control,omitempty"`
 		Marker       json.RawMessage   `json:"marker,omitempty"`
 		NativeEvents []Event           `json:"nativeEvents,omitempty"`
+		Elided       bool              `json:"elided,omitempty"`
 	}
 	var ctrl, mark json.RawMessage
 	if !isJSONNull(r.Control) {
@@ -138,6 +140,7 @@ func (r VoyageRecord) MarshalJSON() ([]byte, error) {
 		Control:      ctrl,
 		Marker:       mark,
 		NativeEvents: r.NativeEvents,
+		Elided:       r.Elided,
 	})
 }
 
@@ -156,6 +159,7 @@ func (r *VoyageRecord) UnmarshalJSON(data []byte) error {
 		Control      json.RawMessage   `json:"control"`
 		Marker       json.RawMessage   `json:"marker"`
 		NativeEvents []Event           `json:"nativeEvents"`
+		Elided       bool              `json:"elided"`
 	}
 	if err := json.Unmarshal(data, &wire); err != nil {
 		return err
@@ -208,6 +212,7 @@ func (r *VoyageRecord) UnmarshalJSON(data []byte) error {
 		Control:      ctrl,
 		Marker:       mark,
 		NativeEvents: wire.NativeEvents,
+		Elided:       wire.Elided,
 	}
 	return nil
 }
@@ -310,6 +315,34 @@ func VoyageRecordFromEvent(sessionID string, event *Event) VoyageRecord {
 			Tool   string `json:"tool"`
 			Input  string `json:"input"`
 		}{Kind: "tool_call_started", CallID: k.ID, Tool: k.Name, Input: inStr}))
+	case EventToolCallInput:
+		inStr := "null"
+		if len(bytes.TrimSpace(k.Input)) > 0 {
+			inStr = compactJSON(k.Input)
+		}
+		rec.Events = append(rec.Events, mustJSON(struct {
+			Kind   string `json:"kind"`
+			CallID string `json:"callId"`
+			Input  string `json:"input"`
+		}{Kind: "tool_call_input", CallID: k.ID, Input: inStr}))
+	case EventToolCallInputDelta:
+		rec.Events = append(rec.Events, mustJSON(struct {
+			Kind   string `json:"kind"`
+			CallID string `json:"callId"`
+			Delta  string `json:"delta"`
+		}{Kind: "tool_call_input_delta", CallID: k.ID, Delta: k.Delta}))
+	case EventInputDropped:
+		rec.Events = append(rec.Events, mustJSON(struct {
+			Kind    string `json:"kind"`
+			InputID string `json:"inputId"`
+			Reason  string `json:"reason"`
+		}{Kind: "input_dropped", InputID: k.InputID, Reason: k.Message}))
+	case EventInputHandled:
+		rec.Events = append(rec.Events, mustJSON(struct {
+			Kind      string `json:"kind"`
+			RequestID string `json:"requestId"`
+			InputID   string `json:"inputId,omitempty"`
+		}{Kind: "input_handled", RequestID: k.RequestID, InputID: k.InputID}))
 	case EventToolCallFinished:
 		res := "failed"
 		if k.OK {

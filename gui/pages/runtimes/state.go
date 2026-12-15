@@ -48,6 +48,8 @@ type Page struct {
 	refreshCount          int
 	envExpanded           map[string]bool
 	envReveal             map[string]bool
+	oarInventory          map[string]runtimeOarInventory
+	oarTabSigs            map[string]*myui.Signal[string]
 }
 
 // New constructs a Runtimes page with initialized editor signals.
@@ -65,6 +67,8 @@ func New() *Page {
 		MCPCmdInput:     myui.NewSignal(""),
 		envExpanded:     make(map[string]bool),
 		envReveal:       make(map[string]bool),
+		oarInventory:    make(map[string]runtimeOarInventory),
+		oarTabSigs:      make(map[string]*myui.Signal[string]),
 	}
 }
 

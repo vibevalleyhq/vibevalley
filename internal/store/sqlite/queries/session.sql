@@ -4,8 +4,8 @@
 SELECT id, controller, role, name, profile, runtime, brief, cwd,
        policy, bindings, hired_at, runs, last_run, spent,
        tool_connections, machine, phase, departed,
-       title, model, effort, permission_mode, agent_session, run,
-       mode, owner_type, owner_id
+       title, model, effort, agent_session, run,
+       mode, owner_type, owner_id, permission_mode, user_questions
 FROM session
 WHERE departed = FALSE
 ORDER BY hired_at ASC, id ASC;
@@ -14,8 +14,8 @@ ORDER BY hired_at ASC, id ASC;
 SELECT id, controller, role, name, profile, runtime, brief, cwd,
        policy, bindings, hired_at, runs, last_run, spent,
        tool_connections, machine, phase, departed,
-       title, model, effort, permission_mode, agent_session, run,
-       mode, owner_type, owner_id
+       title, model, effort, agent_session, run,
+       mode, owner_type, owner_id, permission_mode, user_questions
 FROM session
 WHERE departed = ? AND id = ?
 LIMIT 1;
@@ -24,8 +24,8 @@ LIMIT 1;
 SELECT id, controller, role, name, profile, runtime, brief, cwd,
        policy, bindings, hired_at, runs, last_run, spent,
        tool_connections, machine, phase, departed,
-       title, model, effort, permission_mode, agent_session, run,
-       mode, owner_type, owner_id
+       title, model, effort, agent_session, run,
+       mode, owner_type, owner_id, permission_mode, user_questions
 FROM session
 WHERE departed = sqlc.arg('departed')
   AND id IN (sqlc.slice('ids'));
@@ -128,25 +128,25 @@ WHERE owner_type = 'issue'
 SELECT id, controller, role, name, profile, runtime, brief, cwd,
        policy, bindings, hired_at, runs, last_run, spent,
        tool_connections, machine, phase, departed,
-       title, model, effort, permission_mode, agent_session, run,
-       mode, owner_type, owner_id
+       title, model, effort, agent_session, run,
+       mode, owner_type, owner_id, permission_mode, user_questions
 FROM session
 WHERE owner_type = ? AND owner_id = ? AND departed = FALSE
 ORDER BY hired_at DESC;
 
 -- name: SessionGetConfig :one
-SELECT title, model, effort, permission_mode
+SELECT title, model, effort, permission_mode, user_questions
 FROM session
 WHERE id = ?
 LIMIT 1;
 
 -- name: SessionListConfigs :many
-SELECT id, title, model, effort, permission_mode
+SELECT id, title, model, effort, permission_mode, user_questions
 FROM session;
 
 -- name: SessionPutConfig :exec
 UPDATE session
-SET title = ?, model = ?, effort = ?, permission_mode = ?
+SET title = ?, model = ?, effort = ?, permission_mode = ?, user_questions = ?
 WHERE id = ?;
 
 -- name: SessionListExtras :many

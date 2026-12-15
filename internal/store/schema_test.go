@@ -95,6 +95,16 @@ func TestFreshMigrationsMatchRustSchemaManifestExactly(t *testing.T) {
 		}
 		gotCols := actualCols[tblName]
 		totalCols += len(gotCols)
+		// Migration 0012 rebuilds permission_mode at the end and appends user_questions.
+		if tblName == "session" {
+			cols := make([]manifestColumn, 0, len(mt.Columns)+1)
+			for _, col := range mt.Columns {
+				if col.Name != "permission_mode" {
+					cols = append(cols, col)
+				}
+			}
+			mt.Columns = append(cols, manifestColumn{Name: "permission_mode"}, manifestColumn{Name: "user_questions"})
+		}
 		if len(gotCols) != len(mt.Columns) {
 			t.Errorf("table %q column count mismatch: Go=%d Rust=%d", tblName, len(gotCols), len(mt.Columns))
 			continue
@@ -105,8 +115,8 @@ func TestFreshMigrationsMatchRustSchemaManifestExactly(t *testing.T) {
 			}
 		}
 	}
-	if totalCols != manifest.TotalColumns {
-		t.Errorf("total column count mismatch: Go=%d Rust=%d", totalCols, manifest.TotalColumns)
+	if totalCols != manifest.TotalColumns+1 {
+		t.Errorf("total column count mismatch: Go=%d expected Rust=%d + 1", totalCols, manifest.TotalColumns)
 	}
 
 	// Verify every named index in Rust's manifest exists in Go-migrated DB.
@@ -309,6 +319,7 @@ func TestAlpha18PreSpineUpgradeAndVacuumBackupRotation(t *testing.T) {
 		PRAGMA foreign_keys = OFF;
 		DROP TABLE session_inbox;
 		DROP INDEX session_owner;
+		ALTER TABLE session DROP COLUMN user_questions;
 		ALTER TABLE session DROP COLUMN owner_type;
 		ALTER TABLE session DROP COLUMN owner_id;
 		ALTER TABLE session DROP COLUMN mode;
@@ -379,6 +390,7 @@ func TestAlpha18PreSpineUpgradeAndVacuumBackupRotation(t *testing.T) {
 			('orchestrator', 'mb-key-2', 'channel_orchestrator', 'm4', '{"text":"ping"}', 'pending', 4000, 4000, NULL, NULL);
 		INSERT INTO connector_outbox (connector, message_id, body, state, created_at)
 		VALUES ('feishu', 'm1', 'hello', 'sent', 1000);
+		UPDATE session SET permission_mode = 'readOnly' WHERE id = 'w1';
 		DELETE FROM seaql_server_migrations WHERE version <> 'm20261203_000001_baseline';
 		PRAGMA foreign_keys = ON;
 	`
@@ -402,6 +414,10 @@ func TestAlpha18PreSpineUpgradeAndVacuumBackupRotation(t *testing.T) {
 	}
 	defer func() { _ = upgraded.Close() }()
 
+	var policy string
+	if err := upgraded.Pool().Reader().QueryRowVal(ctx, `SELECT permission_mode FROM session WHERE id = 'w1'`).Scan(&policy); err != nil || policy != "readOnly" {
+		t.Fatalf("lost permission on upgrade: %q (%v)", policy, err)
+	}
 	// Verify all migrated rows.
 	var inboxCount int64
 	_ = upgraded.Pool().Reader().QueryRowVal(ctx, `SELECT COUNT(*) FROM session_inbox`).Scan(&inboxCount)

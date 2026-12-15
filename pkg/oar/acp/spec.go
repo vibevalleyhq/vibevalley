@@ -121,9 +121,9 @@ func BuiltinAgents() []AcpAgentSpec {
 		NewAcpAgentSpec("antigravity", "Antigravity CLI", "agy", "acp"),
 		NewAcpAgentSpec("dsh", "DeepSeek Harness", "dsh", "--profile", "acp"),
 		NewAcpAgentSpec("grok", "Grok CLI", "grok", "agent", "stdio"),
-		NewAcpAgentSpec("kimi", "Kimi CLI", "kimi", "acp"),
 		NewAcpAgentSpec("codebuddy", "CodeBuddy CLI", "codebuddy", "--acp"),
 		NewAcpAgentSpec("opencode", "OpenCode (ACP)", "opencode", "acp"),
+		NewAcpAgentSpec("minimax-code", "MiniMax Code", "mcode", "acp"),
 	}
 }
 
@@ -309,10 +309,60 @@ func ExtractEffortConfig(configOptions []json.RawMessage) ([]string, *string) {
 // ModelsOf extracts advertised models from an ACP `session/new` / `session/resume` / `session/load` reply.
 func ModelsOf(session json.RawMessage) []core.ModelInfo {
 	cur, hasCur := currentModel(session)
+	configOpts, _ := sessionConfigOptions(session)
+	sessionEfforts, sessionDefEffort := ExtractEffortConfig(configOpts)
 	var models []core.ModelInfo
 	if opt, ok := configOption(session, "model"); ok {
-		for _, vn := range selectValues(opt) {
-			models = append(models, core.NewModelInfo(vn.value, vn.name))
+		optObj := decodeJSONObj(opt)
+		var rawItems []json.RawMessage
+		if optObj != nil {
+			for _, entry := range decodeJSONArray(optObj["options"]) {
+				eObj := decodeJSONObj(entry)
+				if eObj == nil {
+					continue
+				}
+				if sub := decodeJSONArray(eObj["options"]); sub != nil {
+					rawItems = append(rawItems, sub...)
+				} else {
+					rawItems = append(rawItems, entry)
+				}
+			}
+		}
+		for _, item := range rawItems {
+			val, okVal := strOf(item, "value")
+			if !okVal || strings.TrimSpace(val) == "" {
+				continue
+			}
+			name, hasName := strOf(item, "name")
+			if !hasName || strings.TrimSpace(name) == "" {
+				name = val
+			}
+			mi := core.NewModelInfo(val, name)
+			inEffect := hasCur && val == cur
+			if thinkingRaw, hasThinking := jsonPointer(item, "/_meta/minimax-code~1model/thinking"); hasThinking && !isJSONNull(thinkingRaw) {
+				tObj := decodeJSONObj(thinkingRaw)
+				var ownEfforts []string
+				if tObj != nil {
+					for _, eo := range decodeJSONArray(tObj["effortOptions"]) {
+						if s, okS := decodeJSONString(eo); okS && strings.TrimSpace(s) != "" {
+							ownEfforts = append(ownEfforts, strings.TrimSpace(s))
+						}
+					}
+				}
+				if len(ownEfforts) > 0 {
+					mi.EffortLevels = ownEfforts
+				} else if inEffect && len(sessionEfforts) > 0 {
+					mi.EffortLevels = append([]string(nil), sessionEfforts...)
+				}
+				if def, okDef := strOf(thinkingRaw, "defaultEffort"); okDef && slices.Contains(mi.EffortLevels, def) {
+					d := def
+					mi.DefaultEffort = &d
+				} else if inEffect && sessionDefEffort != nil && slices.Contains(mi.EffortLevels, *sessionDefEffort) {
+					d := *sessionDefEffort
+					mi.DefaultEffort = &d
+				}
+			}
+			models = append(models, mi)
 		}
 	} else if availRaw, ok := jsonPointer(session, "/models/availableModels"); ok {
 		for _, m := range decodeJSONArray(availRaw) {

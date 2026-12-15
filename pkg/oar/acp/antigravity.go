@@ -130,7 +130,7 @@ func CheckAntigravityInstallation(path string, version *string) core.Installatio
 func antigravitySpawnArgs(baseArgs []string, opts *core.SessionOptions) []string {
 	args := make([]string, len(baseArgs))
 	copy(args, baseArgs)
-	if opts.PermissionMode.Effective() == core.PermissionBypass && !slices.Contains(args, "--dangerously-skip-permissions") {
+	if !opts.InheritsNativePermissions() && opts.PermissionMode.Effective() == core.PermissionBypass && !slices.Contains(args, "--dangerously-skip-permissions") {
 		args = append(args, "--dangerously-skip-permissions")
 	}
 	for _, dir := range opts.AdditionalDirectories {
@@ -243,6 +243,7 @@ type agyInitFS struct {
 type agyInitClientCaps struct {
 	FS       agyInitFS `json:"fs"`
 	Terminal bool      `json:"terminal"`
+	Meta     jsonObj   `json:"_meta,omitempty"`
 }
 
 type acpClientInfo struct {

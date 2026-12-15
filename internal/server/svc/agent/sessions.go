@@ -128,9 +128,13 @@ func (a *Service) SessionOpenWorkspace(ctx context.Context, req protocol.Session
 	if rt == "" {
 		rt = "antigravity"
 	}
-	permMode := protocol.SessionPermissionModeAsk
+	permMode := protocol.SessionPermissionModeBypass
 	if req.PermissionMode != nil && *req.PermissionMode != "" {
 		permMode = *req.PermissionMode
+	}
+	hostQuestions := true
+	if req.UserQuestions != nil {
+		hostQuestions = *req.UserQuestions
 	}
 	if req.SessionId != nil && strings.TrimSpace(*req.SessionId) != "" {
 		existing, err := a.sessionRepo.Get(ctx, strings.TrimSpace(*req.SessionId))
@@ -143,8 +147,12 @@ func (a *Service) SessionOpenWorkspace(ctx context.Context, req protocol.Session
 				Id:             existing.Id,
 				Session:        *existing,
 				PermissionMode: permMode,
+				UserQuestions:  &hostQuestions,
 			}
 			if cfg != nil {
+				if cfg.UserQuestions != nil {
+					ws.UserQuestions = cfg.UserQuestions
+				}
 				ws.Title = cfg.Title
 				ws.Model = cfg.Model
 				ws.Effort = cfg.Effort
@@ -189,12 +197,15 @@ func (a *Service) SessionOpenWorkspace(ctx context.Context, req protocol.Session
 	if err := a.sessionRepo.Put(ctx, &sess, false); err != nil {
 		return protocol.SessionWorkspace{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	_ = a.sessionRepo.PutConfig(ctx, id, store.SessionConfig{
+	if err := a.sessionRepo.PutConfig(ctx, id, store.SessionConfig{
+		UserQuestions:  &hostQuestions,
 		Title:          req.Title,
 		Model:          req.Model,
 		Effort:         req.Effort,
 		PermissionMode: &permMode,
-	})
+	}); err != nil {
+		return protocol.SessionWorkspace{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
 	a.notifySlices(ctx, protocol.SliceMaskSessions)
 	return protocol.SessionWorkspace{
 		Id:             id,
@@ -203,6 +214,7 @@ func (a *Service) SessionOpenWorkspace(ctx context.Context, req protocol.Session
 		Model:          req.Model,
 		Effort:         req.Effort,
 		PermissionMode: permMode,
+		UserQuestions:  &hostQuestions,
 	}, nil
 }
 
@@ -316,12 +328,13 @@ func (a *Service) SessionSend(ctx context.Context, req protocol.SessionSendInput
 			SessionID:      req.Id,
 			RuntimeID:      rtID,
 			Cwd:            cwd,
-			PermissionMode: protocol.SessionPermissionModeAsk,
+			PermissionMode: protocol.SessionPermissionModeBypass,
 			BinPath:        binPath,
 			Env:            rtSettings.Env,
 			Resume:         resumeID,
 		}
 		if cfg != nil {
+			openReq.UserQuestions = cfg.UserQuestions
 			openReq.Model = cfg.Model
 			openReq.Effort = cfg.Effort
 			if cfg.PermissionMode != nil && *cfg.PermissionMode != "" {
@@ -420,6 +433,22 @@ func (a *Service) SessionRespondInteraction(ctx context.Context, req protocol.Se
 			}
 		}
 	}
+	// If the request is outside the event window or unreadable, never store the answer in plaintext.
+	hasSecret := true
+	if tail, tailErr := a.sessionRepo.ListEventsTail(ctx, req.Id, "", 60); tailErr == nil {
+		for _, tev := range slices.Backward(tail) {
+			if tev.Type == protocol.SessionEventTypeInteractionRequest && tev.Interaction != nil && tev.Interaction.RequestId == req.RequestId {
+				hasSecret = tev.Interaction.Secret
+				for _, qi := range tev.Interaction.Questions {
+					if qi.Secret {
+						hasSecret = true
+						break
+					}
+				}
+				break
+			}
+		}
+	}
 	choice := req.OptionId
 	if (choice == nil || strings.TrimSpace(*choice) == "") && len(optionIDs) > 0 {
 		joined := strings.Join(optionIDs, ", ")
@@ -428,6 +457,24 @@ func (a *Service) SessionRespondInteraction(ctx context.Context, req protocol.Se
 	if (choice == nil || strings.TrimSpace(*choice) == "") && req.Text != nil && strings.TrimSpace(*req.Text) != "" {
 		trimmed := strings.TrimSpace(*req.Text)
 		choice = &trimmed
+	}
+	if (choice == nil || strings.TrimSpace(*choice) == "") && len(req.Answers) > 0 {
+		var parts []string
+		for _, ans := range req.Answers {
+			if len(ans.Selected) > 0 {
+				parts = append(parts, strings.Join(ans.Selected, ", "))
+			} else if ans.Text != nil && strings.TrimSpace(*ans.Text) != "" {
+				parts = append(parts, strings.TrimSpace(*ans.Text))
+			}
+		}
+		if len(parts) > 0 {
+			joined := strings.Join(parts, " · ")
+			choice = &joined
+		}
+	}
+	if hasSecret && choice != nil && *choice != "" {
+		redacted := "[REDACTED]"
+		choice = &redacted
 	}
 	ev := protocol.NewSessionEvent(maxSeq+1, 1, a.nowMS(), protocol.SessionEventTypeInteractionResolved, req.RequestId)
 	ev.Ok = &accepted
@@ -447,7 +494,7 @@ func (a *Service) SessionRespondInteraction(ctx context.Context, req protocol.Se
 	fake := a.fakeRuntime
 	a.mu.Unlock()
 	if live != nil && fake == nil {
-		_ = live.RespondInteraction(ctx, req.Id, req.RequestId, req.OptionId, optionIDs, req.Text, !accepted)
+		_ = live.RespondInteraction(ctx, req.Id, req.RequestId, req.OptionId, optionIDs, req.Text, !accepted, req.Answers)
 	}
 	a.notifySlices(ctx, protocol.SliceMaskSessions)
 	return nil
@@ -475,12 +522,15 @@ func (a *Service) SessionSetConfig(ctx context.Context, req protocol.SessionSetC
 	if req.PermissionMode != nil {
 		next.PermissionMode = req.PermissionMode
 	}
+	if req.UserQuestions != nil {
+		next.UserQuestions = req.UserQuestions
+	}
 	a.mu.Lock()
 	live := a.liveRuntime
 	fake := a.fakeRuntime
 	a.mu.Unlock()
 	if live != nil && fake == nil {
-		if err := live.SetConfig(ctx, req.Id, req.Model, req.Effort, req.PermissionMode); err != nil {
+		if err := live.SetConfig(ctx, req.Id, req.Model, req.Effort, req.PermissionMode, req.UserQuestions); err != nil {
 			return protocol.NewApiError(protocol.BizCodeInvalidInput, err.Error())
 		}
 	}

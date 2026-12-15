@@ -254,6 +254,8 @@ func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *
 		return callRawPrint(ctx, client, "runtime.list", nil)
 	case "runtime refresh":
 		return mutateRawPrint(ctx, client, "runtime refresh", "runtime.refresh", "", nil)
+	case "runtime mcp":
+		return runRuntimeMcp(ctx, client, root.Runtime.Mcp)
 
 	case "memory list":
 		return callRawPrint(ctx, client, "memory.list", nil)

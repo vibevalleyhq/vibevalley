@@ -23,7 +23,7 @@ type Driver interface {
 	Compact(ctx context.Context) error
 	StopTask(ctx context.Context, id string) error
 	RespondPermission(ctx context.Context, requestID string, decision PermissionDecision) error
-	RespondInteraction(ctx context.Context, requestID string, decision InteractionDecision) error
+	AnswerQuestion(ctx context.Context, requestID string, answer UserQuestionAnswer) (*UserQuestionPrompt, error)
 	SetConfig(ctx context.Context, model *string, effort *string, permissionMode *PermissionMode) error
 	Dispose(ctx context.Context)
 	SignalDispose()
@@ -46,8 +46,8 @@ func (BaseDriver) Compact(_ context.Context) error {
 func (BaseDriver) StopTask(_ context.Context, _ string) error {
 	return UnsupportedError("stop_task", "runtime cannot stop individual tasks")
 }
-func (BaseDriver) RespondInteraction(_ context.Context, _ string, _ InteractionDecision) error {
-	return UnsupportedError("respond_interaction", "runtime has no interactive question channel")
+func (BaseDriver) AnswerQuestion(_ context.Context, _ string, _ UserQuestionAnswer) (*UserQuestionPrompt, error) {
+	return nil, UnsupportedError("answer_question", "runtime has no interactive question channel")
 }
 func (BaseDriver) SetConfig(_ context.Context, _ *string, _ *string, _ *PermissionMode) error {
 	return UnsupportedError("set_config", "runtime does not support live config updates")
@@ -59,6 +59,8 @@ type CoreSession struct {
 	core         *SessionCore
 	driver       Driver
 	capabilities Capabilities
+	turnProcs    *TurnProcessGuard
+	onDispose    []func()
 }
 
 func NewCoreSession(core *SessionCore, driver Driver, caps Capabilities) *CoreSession {
@@ -68,12 +70,31 @@ func NewCoreSession(core *SessionCore, driver Driver, caps Capabilities) *CoreSe
 		capabilities: caps,
 	}
 	core.afterTurnMu.Lock()
-	core.afterTurn = func() { s.drainQueue() }
+	core.afterTurn = func(reason StopReason) {
+		if s.turnProcs.Enabled() {
+			s.turnProcs.OnTurnEnded(context.Background(), s.core, reason)
+		}
+		s.drainQueue()
+	}
 	core.afterTurnMu.Unlock()
 	return s
 }
 
+// ApplySessionOptions configures cross-runtime kernel options (RetainedBytes, EndTurnProcessesOnAbort).
+func (s *CoreSession) ApplySessionOptions(opts *SessionOptions) {
+	if s == nil || opts == nil {
+		return
+	}
+	if opts.RetainedBytes > 0 {
+		s.core.SetRetainedBytes(opts.RetainedBytes)
+	}
+	if opts.EndTurnProcessesOnAbort {
+		s.turnProcs = NewTurnProcessGuard(true)
+	}
+}
+
 func (s *CoreSession) Core() *SessionCore { return s.core }
+func (s *CoreSession) Driver() Driver     { return s.driver }
 
 func (s *CoreSession) drainQueue() {
 	if content, ok := s.core.nextQueued(); ok {
@@ -84,7 +105,13 @@ func (s *CoreSession) drainQueue() {
 }
 
 func (s *CoreSession) runTurn(ctx context.Context, content []ContentBlock) error {
+	if s.turnProcs.Enabled() {
+		s.turnProcs.BeforeTurn(ctx, s.driver.ProcessGroupID())
+	}
 	if err := s.driver.StartTurn(ctx, content); err != nil {
+		if s.turnProcs.Enabled() {
+			s.turnProcs.ClearTurn()
+		}
 		s.core.EmitRoot(EventKind{Type: EventError, Message: err.Error()})
 		s.core.EmitRoot(EventKind{Type: EventTurnFinished, Reason: StopError})
 		return err
@@ -129,8 +156,21 @@ func (s *CoreSession) abortInput(ctx context.Context) error {
 		s.core.mu.Unlock()
 		return Rejected(RejectionNoActiveTurn, "nothing is running")
 	}
+	dropped := s.core.state.Queue
 	s.core.state.Queue = nil
 	s.core.mu.Unlock()
+	for _, q := range dropped {
+		if q.id != "" {
+			s.core.EmitRoot(EventKind{
+				Type:    EventInputDropped,
+				InputID: q.id,
+				Message: "turn_interrupted",
+			})
+		}
+	}
+	if s.turnProcs.Enabled() {
+		s.turnProcs.BeforeAbort(ctx, s.driver.ProcessGroupID())
+	}
 	return s.driver.Abort(ctx)
 }
 
@@ -279,8 +319,9 @@ func (s *CoreSession) dispatch(ctx context.Context, action ControlAction, conten
 		Outcome ControlOutcome `json:"outcome"`
 		InputID string         `json:"inputId,omitempty"`
 		TaskID  string         `json:"taskId,omitempty"`
+		Origin  *InputOrigin   `json:"origin,omitempty"`
 	}
-	cw := ctrlWire{Action: action, Outcome: outcome, InputID: outcome.InputID}
+	cw := ctrlWire{Action: action, Outcome: outcome, InputID: outcome.InputID, Origin: opts.Origin}
 	if action == ActionStopTask {
 		cw.TaskID = arg
 	}
@@ -481,6 +522,10 @@ func (s *CoreSession) RespondPermission(ctx context.Context, requestID string, d
 }
 
 func (s *CoreSession) RespondInteraction(ctx context.Context, requestID string, decision InteractionDecision) error {
+	return s.AnswerQuestion(ctx, requestID, InteractionDecisionToQuestionAnswer(decision))
+}
+
+func (s *CoreSession) AnswerQuestion(ctx context.Context, requestID string, answer UserQuestionAnswer) error {
 	s.core.mu.Lock()
 	if err := s.core.state.Lifecycle.Rejection(); err != nil {
 		s.core.mu.Unlock()
@@ -491,14 +536,17 @@ func (s *CoreSession) RespondInteraction(ctx context.Context, requestID string, 
 	if !ok {
 		return Rejected(RejectionUnknownRequest, fmt.Sprintf("no interaction request `%s` is waiting", requestID))
 	}
-	if err := s.driver.RespondInteraction(ctx, requestID, decision); err != nil {
+	prompt, err := s.driver.AnswerQuestion(ctx, requestID, answer)
+	if err != nil {
 		return err
 	}
-	d := decision
+	redacted := RedactQuestionAnswer(prompt, answer)
+	dec := QuestionAnswerToInteractionDecision(prompt, redacted)
 	s.core.Emit(path, EventKind{
 		Type:                EventInteractionResolved,
 		RequestID:           requestID,
-		InteractionDecision: &d,
+		InteractionDecision: &dec,
+		QuestionAnswer:      &redacted,
 	})
 	return nil
 }
@@ -513,6 +561,32 @@ func (s *CoreSession) SetConfig(ctx context.Context, model *string, effort *stri
 	return s.driver.SetConfig(ctx, model, effort, permissionMode)
 }
 
+// OnDispose registers a cleanup callback invoked once when the session is disposed.
+func (s *CoreSession) OnDispose(fn func()) {
+	if s == nil || fn == nil {
+		return
+	}
+	s.core.mu.Lock()
+	ended := s.core.state.Lifecycle.Disposed
+	if !ended {
+		s.onDispose = append(s.onDispose, fn)
+	}
+	s.core.mu.Unlock()
+	if ended {
+		fn()
+	}
+}
+
+func (s *CoreSession) runDisposeHooks() {
+	s.core.mu.Lock()
+	hooks := s.onDispose
+	s.onDispose = nil
+	s.core.mu.Unlock()
+	for _, fn := range hooks {
+		fn()
+	}
+}
+
 func (s *CoreSession) Dispose(ctx context.Context) {
 	s.core.mu.Lock()
 	first := s.core.state.Lifecycle.MarkDisposed()
@@ -523,6 +597,7 @@ func (s *CoreSession) Dispose(ctx context.Context) {
 	s.driver.Dispose(ctx)
 	s.core.Finish(nil)
 	s.core.WaitTasks(2 * time.Second)
+	s.runDisposeHooks()
 }
 
 func (s *CoreSession) SignalDispose() {
@@ -534,6 +609,7 @@ func (s *CoreSession) SignalDispose() {
 	}
 	s.driver.SignalDispose()
 	s.core.Finish(nil)
+	s.runDisposeHooks()
 }
 
 // RenderText formats prompt ContentBlocks into a single string.
