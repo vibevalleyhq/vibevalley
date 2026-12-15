@@ -170,6 +170,7 @@ func (a *Service) RefreshVivianStatus(hasKey bool) {
 	a.mu.Unlock()
 
 	if live == nil || fake != nil || a.tasks == nil {
+		a.notifySlices(context.Background(), protocol.SliceMaskSessions)
 		return
 	}
 	a.tasks.Go("runtime-refresh-vivian", func(bgCtx context.Context) {

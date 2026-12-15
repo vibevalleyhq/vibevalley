@@ -291,11 +291,15 @@ func (a *Service) runtimeInfoLocked(id string) protocol.RuntimeInfo {
 	inst := protocol.NewInstallationNotFound()
 	var models *[]protocol.ModelEntry
 	var usage *protocol.AccountUsage
+	var quota *protocol.RuntimeQuota
+	var stop string
 	checkedAt := a.nowMS()
 	if probed, ok := a.probeCache[id]; ok && a.fakeRuntime == nil {
 		inst = probed.Installation
 		models = probed.Models
 		usage = probed.Usage
+		quota = probed.Quota
+		stop = probed.Stop
 		if probed.CheckedAt > 0 {
 			checkedAt = probed.CheckedAt
 		}
@@ -316,6 +320,8 @@ func (a *Service) runtimeInfoLocked(id string) protocol.RuntimeInfo {
 		Installation: inst,
 		Models:       models,
 		Usage:        usage,
+		Quota:        quota,
+		Stop:         stop,
 		Settings:     settings,
 		CheckedAt:    checkedAt,
 	}
@@ -403,13 +409,14 @@ func (a *Service) RuntimeSettingUpdate(ctx context.Context, req protocol.Runtime
 	a.mu.Unlock()
 
 	if live != nil && fake == nil {
-		if info, ok := live.ProbeRuntime(ctx, normID, nextSettings, false); ok {
+		if info, ok := live.ProbeRuntime(ctx, normID, nextSettings, true); ok {
 			a.mu.Lock()
 			a.probeCache[normID] = info
 			a.mu.Unlock()
 		}
 	}
 
+	a.notifySlices(ctx, protocol.SliceMaskSessions)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.runtimeInfoLocked(normID), nil

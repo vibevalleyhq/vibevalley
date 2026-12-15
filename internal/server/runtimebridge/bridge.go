@@ -159,7 +159,6 @@ type Bridge struct {
 	liveSessions   map[string]*managedLiveSession
 	registryMu     sync.RWMutex
 	probeMu        sync.RWMutex
-	probeCache     map[string]protocol.RuntimeInfo
 	modelsCache    map[string][]protocol.ModelEntry
 	diskProbeCache map[string]persistedRuntimeProbe
 
@@ -296,7 +295,6 @@ func OpenBridge(ctx context.Context, opts Options) (*Bridge, error) {
 		fakeMode:          opts.FakeMode,
 		locale:            locale,
 		liveSessions:      make(map[string]*managedLiveSession),
-		probeCache:        make(map[string]protocol.RuntimeInfo),
 		modelsCache:       make(map[string][]protocol.ModelEntry),
 		diskProbeCache:    make(map[string]persistedRuntimeProbe),
 	}

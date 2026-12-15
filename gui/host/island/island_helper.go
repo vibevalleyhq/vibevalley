@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"vibevalley.dev/vibevalley/internal/env"
 	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
@@ -26,7 +27,7 @@ const IslandHelperBinaryName = "VibeValleyIsland"
 // apps/mac/src/platform/island.rs 1:1 (respecting VIBEVALLEY_NO_ISLAND and VIBEVALLEY_ISLAND).
 // Returns "" on non-darwin platforms or when the companion binary is not present.
 func DiscoverIslandHelperBinary() string {
-	if strings.TrimSpace(os.Getenv("VIBEVALLEY_NO_ISLAND")) != "" {
+	if env.VarFlag("VIBEVALLEY_NO_ISLAND") {
 		return ""
 	}
 	if runtime.GOOS != "darwin" {

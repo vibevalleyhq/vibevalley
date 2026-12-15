@@ -189,6 +189,21 @@ func (b *Bridge) savePersistedRuntimeProbe(ctx context.Context, norm string, inf
 		return
 	}
 	if info.Installation.Status != protocol.InstallationStatusAvailable || info.Installation.Available == nil {
+		b.probeMu.Lock()
+		_, hadDisk := b.diskProbeCache[norm]
+		delete(b.diskProbeCache, norm)
+		delete(b.modelsCache, norm)
+		var snapshot map[string]persistedRuntimeProbe
+		if hadDisk {
+			snapshot = make(map[string]persistedRuntimeProbe, len(b.diskProbeCache))
+			maps.Copy(snapshot, b.diskProbeCache)
+		}
+		b.probeMu.Unlock()
+		if hadDisk {
+			if raw, err := json.Marshal(snapshot); err == nil {
+				_ = b.Store.KV.Put(ctx, probeCacheKVNamespace, probeCacheKVKey, string(raw), b.clock.Now().UnixMilli())
+			}
+		}
 		return
 	}
 	binPath := strings.TrimSpace(info.Installation.Available.Command)

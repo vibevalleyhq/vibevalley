@@ -13,7 +13,7 @@ import (
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
-const OrchestratorRuntimeID = "vibevalley"
+const OrchestratorRuntimeID = "vivian"
 
 // PresetSupport holds localized prose and capability overrides from presets.json.
 type PresetSupport struct {

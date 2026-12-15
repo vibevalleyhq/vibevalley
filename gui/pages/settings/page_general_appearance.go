@@ -7,7 +7,6 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/island"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
@@ -183,12 +182,7 @@ func (pg *Page) pushIslandPatch(s *shell.Shell, patch hostproto.HostIslandPayloa
 	if s == nil || s.Island == nil {
 		return
 	}
-	st := s.Island.UpdateSettings(&patch)
-	if !st.IslandEnabled {
-		s.IslandMode = island.IslandHidden
-	} else if s.IslandMode == island.IslandHidden {
-		s.IslandMode = island.IslandCompact
-	}
+	s.Island.UpdateSettings(&patch)
 	s.SyncIsland()
 }
 

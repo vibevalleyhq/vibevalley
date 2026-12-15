@@ -144,9 +144,6 @@ func (b *Bridge) resolveRuntime(id string) oarcore.Runtime {
 }
 
 func applyBinPathOverride(runtimeID string, binPath string) {
-	if strings.TrimSpace(binPath) == "" {
-		return
-	}
 	if spec, ok := oarcore.LookupRuntimeSpec(runtimeID); ok && spec.Binary != "" {
 		oarcore.SetBinary(spec.Binary, strings.TrimSpace(binPath))
 	}
