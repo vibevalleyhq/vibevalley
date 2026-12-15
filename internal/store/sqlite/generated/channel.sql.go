@@ -2526,7 +2526,7 @@ INSERT INTO channel_agent_binding (channel_id, agent_id, resident_session_id, up
 VALUES (?, ?, ?, ?)
 ON CONFLICT (channel_id) DO UPDATE SET
     agent_id = excluded.agent_id,
-    resident_session_id = excluded.resident_session_id,
+    resident_session_id = COALESCE(excluded.resident_session_id, channel_agent_binding.resident_session_id),
     updated_at = excluded.updated_at
 `
 

@@ -240,8 +240,5 @@ func timelineOwnerOf(iss protocol.Issue) (string, string) {
 	if iss.Owner != nil && strings.TrimSpace(iss.Owner.Id) != "" {
 		return strings.TrimSpace(iss.Owner.Id), string(iss.Owner.Kind)
 	}
-	if iss.AssignedAgent != nil && strings.TrimSpace(*iss.AssignedAgent) != "" {
-		return strings.TrimSpace(*iss.AssignedAgent), "agent"
-	}
 	return "", ""
 }

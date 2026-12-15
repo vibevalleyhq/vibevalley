@@ -19,6 +19,9 @@ func (c *Service) ReactionSet(ctx context.Context, req protocol.ReactionSet) (pr
 	if row == nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeNotFound, "message not found")
 	}
+	if _, apiErr := c.requireChannelAccess(ctx, row.ChannelID); apiErr != nil {
+		return protocol.ChatMessage{}, apiErr
+	}
 	msg := msgRowToChatMessage(*row)
 	who := actor.From(ctx).ParticipantString()
 	if req.From != nil {
@@ -68,6 +71,7 @@ func (c *Service) ReactionSet(ctx context.Context, req protocol.ReactionSet) (pr
 	if _, err := tx.Commit(); err != nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
+	c.notifySlices(ctx, protocol.SliceMaskCollab)
 	return msg, nil
 }
 
@@ -79,6 +83,9 @@ func (c *Service) PinSet(ctx context.Context, req protocol.ChannelPinSetInput) (
 	}
 	if row == nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeNotFound, "message not found")
+	}
+	if _, apiErr := c.requireChannelAccess(ctx, row.ChannelID); apiErr != nil {
+		return protocol.ChatMessage{}, apiErr
 	}
 	var pinAt *int64
 	if req.On {
@@ -101,6 +108,7 @@ func (c *Service) PinSet(ctx context.Context, req protocol.ChannelPinSetInput) (
 	if updated == nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeNotFound, "message not found")
 	}
+	c.notifySlices(ctx, protocol.SliceMaskCollab)
 	return msgRowToChatMessage(*updated), nil
 }
 

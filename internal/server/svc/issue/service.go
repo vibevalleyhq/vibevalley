@@ -22,6 +22,7 @@ import (
 // Deps declares the explicit, immutable dependencies of the Issue service.
 type Deps struct {
 	IssueRepo         *store.IssueService
+	LinkRepo          *store.EntityLinkService
 	SessionRepo       *store.SessionService
 	Pool              *db.SqlPool
 	SessionsForIssues func(ctx context.Context, hintIDs, issueIDs []string) ([]protocol.Session, error)
@@ -29,6 +30,7 @@ type Deps struct {
 	WorkRoot          string
 	ListRepos         func(ctx context.Context) []protocol.RepoSummary
 	OnDone            func(ctx context.Context, issueID string)
+	SyncBodyNote      func(ctx context.Context, issueID, title, existingBodyNoteID, markdown string) (string, error)
 	NextSeq           func(ctx context.Context) int64
 	SyncSlices        feed.SyncFunc
 }
@@ -38,6 +40,7 @@ type Deps struct {
 type Service struct {
 	mu                sync.Mutex
 	issueRepo         *store.IssueService
+	linkRepo          *store.EntityLinkService
 	sessionRepo       *store.SessionService
 	pool              *db.SqlPool
 	sessionsForIssues func(ctx context.Context, hintIDs, issueIDs []string) ([]protocol.Session, error)
@@ -45,6 +48,7 @@ type Service struct {
 	workRoot          string
 	listRepos         func(ctx context.Context) []protocol.RepoSummary
 	onDone            func(ctx context.Context, issueID string)
+	syncBodyNote      func(ctx context.Context, issueID, title, existingBodyNoteID, markdown string) (string, error)
 	nextSeqFn         func(ctx context.Context) int64
 	syncSlices        feed.SyncFunc
 	nextNum           atomic.Int64
@@ -60,6 +64,7 @@ func Open(ctx context.Context, deps Deps) *Service {
 	}
 	svc := &Service{
 		issueRepo:         deps.IssueRepo,
+		linkRepo:          deps.LinkRepo,
 		sessionRepo:       deps.SessionRepo,
 		pool:              deps.Pool,
 		sessionsForIssues: deps.SessionsForIssues,
@@ -67,6 +72,7 @@ func Open(ctx context.Context, deps Deps) *Service {
 		workRoot:          deps.WorkRoot,
 		listRepos:         deps.ListRepos,
 		onDone:            deps.OnDone,
+		syncBodyNote:      deps.SyncBodyNote,
 		nextSeqFn:         deps.NextSeq,
 		syncSlices:        deps.SyncSlices,
 		triage:            make(map[string]protocol.BacklogTriageSuggestion),
@@ -75,6 +81,19 @@ func Open(ctx context.Context, deps Deps) *Service {
 	maxN, _ := deps.IssueRepo.MaxNumber(ctx)
 	svc.nextNum.Store(maxN)
 	return svc
+}
+
+// SetSyncBodyNote wires the Note-backed body synchronization callback after NoteService is opened.
+func (s *Service) SetSyncBodyNote(fn func(ctx context.Context, issueID, title, existingBodyNoteID, markdown string) (string, error)) {
+	s.mu.Lock()
+	s.syncBodyNote = fn
+	s.mu.Unlock()
+}
+
+func (s *Service) getSyncBodyNote() func(ctx context.Context, issueID, title, existingBodyNoteID, markdown string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.syncBodyNote
 }
 
 func (s *Service) nowMS() int64 {
@@ -94,7 +113,8 @@ func (s *Service) notifySlices(ctx context.Context, mask protocol.SliceMask) {
 
 // List returns issues filtered by IssueFilter, newest first.
 func (s *Service) List(ctx context.Context, filter protocol.IssueFilter) []protocol.Issue {
-	includeClosed := filter.Closed != nil && *filter.Closed
+	includeClosed := (filter.Closed != nil && *filter.Closed) ||
+		(filter.Status != nil && (*filter.Status == protocol.IssueStatusDone || *filter.Status == protocol.IssueStatusCanceled))
 	var all []protocol.Issue
 	var err error
 	if includeClosed {
@@ -173,25 +193,24 @@ func (s *Service) Create(ctx context.Context, req protocol.IssueRequest) (protoc
 	}
 	autoPR := req.AutoSubmitPr != nil && *req.AutoSubmitPr
 	iss := protocol.Issue{
-		Id:            id,
-		Number:        num,
-		Title:         title,
-		Description:   desc,
-		Mandate:       protocol.IssueMandate{Strength: protocol.MandateStrengthExplicit, MaxBotReviewRounds: 2, AutoSubmitPr: autoPR},
-		Repo:          req.Repo,
-		MachineId:     req.MachineId,
-		AssignedAgent: req.Agent,
-		Priority:      prio,
-		CreatedAt:     now,
-		Parent:        req.Parent,
-		Status:        protocol.IssueStatusBacklog,
-		Deliver:       deliver,
-		Stage:         protocol.IssueStage{State: protocol.IssueStageKindDraft, Since: &now},
-		StartAt:       req.StartAt,
-		DueAt:         req.DueAt,
-		Owner:         req.Owner,
-		BodyNoteId:    bodyNote,
-		Constraints:   req.Constraints,
+		Id:          id,
+		Number:      num,
+		Title:       title,
+		Description: desc,
+		Mandate:     protocol.IssueMandate{Strength: protocol.MandateStrengthExplicit, MaxBotReviewRounds: 2, AutoSubmitPr: autoPR},
+		Repo:        req.Repo,
+		MachineId:   req.MachineId,
+		Priority:    prio,
+		CreatedAt:   now,
+		Parent:      req.Parent,
+		Status:      protocol.IssueStatusBacklog,
+		Deliver:     deliver,
+		Stage:       protocol.IssueStage{State: protocol.IssueStageKindDraft, Since: &now},
+		StartAt:     req.StartAt,
+		DueAt:       req.DueAt,
+		Owner:       req.Owner,
+		BodyNoteId:  bodyNote,
+		Constraints: req.Constraints,
 	}
 	if req.BlockedBy != nil {
 		iss.BlockedBy = *req.BlockedBy
@@ -204,6 +223,19 @@ func (s *Service) Create(ctx context.Context, req protocol.IssueRequest) (protoc
 	}
 	if err := s.issueRepo.Put(ctx, &iss); err != nil {
 		return protocol.AppliedIssue{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	if req.Relations != nil && s.linkRepo != nil {
+		if err := s.linkRepo.ReplaceIssueRelations(ctx, iss.Id, iss.Relations, actor.From(ctx).ParticipantString(), now); err != nil {
+			return protocol.AppliedIssue{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+		}
+	}
+	if req.BodyNoteId == nil {
+		if syncBody := s.getSyncBodyNote(); syncBody != nil {
+			if noteID, err := syncBody(ctx, iss.Id, iss.Title, iss.BodyNoteId, desc); err == nil && noteID != "" {
+				iss.BodyNoteId = noteID
+				_ = s.issueRepo.Put(ctx, &iss)
+			}
+		}
 	}
 	seq := s.nextSeq(ctx)
 	s.notifySlices(ctx, protocol.SliceMaskBoard)
@@ -229,9 +261,6 @@ func (s *Service) Update(ctx context.Context, req protocol.IssueUpdateInput) (pr
 	}
 	if req.Repo != nil {
 		iss.Repo = req.Repo
-	}
-	if req.Agent != nil {
-		iss.AssignedAgent = req.Agent
 	}
 	if req.MachineId != nil {
 		iss.MachineId = req.MachineId
@@ -271,8 +300,22 @@ func (s *Service) Update(ctx context.Context, req protocol.IssueUpdateInput) (pr
 			return protocol.AppliedIssue{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
 	}
+	if req.Description != nil {
+		if syncBody := s.getSyncBodyNote(); syncBody != nil {
+			if noteID, err := syncBody(ctx, iss.Id, iss.Title, iss.BodyNoteId, *req.Description); err != nil {
+				return protocol.AppliedIssue{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+			} else if noteID != "" {
+				iss.BodyNoteId = noteID
+			}
+		}
+	}
 	if err := s.issueRepo.Put(ctx, &iss); err != nil {
 		return protocol.AppliedIssue{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	if req.Relations != nil && s.linkRepo != nil {
+		if err := s.linkRepo.ReplaceIssueRelations(ctx, iss.Id, iss.Relations, actor.From(ctx).ParticipantString(), s.nowMS()); err != nil {
+			return protocol.AppliedIssue{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+		}
 	}
 	s.recordActivities(ctx, was, iss)
 	seq := s.nextSeq(ctx)
@@ -293,12 +336,11 @@ func (s *Service) UpdateStatus(ctx context.Context, req protocol.IssueStatusUpda
 	prev := iss.Status
 	now := s.nowMS()
 	iss.Status = req.Status
-	if req.Agent != nil {
-		iss.AssignedAgent = req.Agent
-	}
 	if req.DeliveryReceipt != nil {
 		iss.DeliveryReceipt = req.DeliveryReceipt
 	}
+	var editDesc *string
+	var editRelations bool
 	if req.Edit != nil {
 		if req.Edit.Title != nil {
 			if t := strings.TrimSpace(*req.Edit.Title); t != "" {
@@ -307,12 +349,10 @@ func (s *Service) UpdateStatus(ctx context.Context, req protocol.IssueStatusUpda
 		}
 		if req.Edit.Description != nil {
 			iss.Description = *req.Edit.Description
+			editDesc = req.Edit.Description
 		}
 		if req.Edit.Repo != nil {
 			iss.Repo = req.Edit.Repo
-		}
-		if req.Edit.Agent != nil {
-			iss.AssignedAgent = req.Edit.Agent
 		}
 		if req.Edit.MachineId != nil {
 			iss.MachineId = req.Edit.MachineId
@@ -343,6 +383,7 @@ func (s *Service) UpdateStatus(ctx context.Context, req protocol.IssueStatusUpda
 		}
 		if req.Edit.Relations != nil {
 			iss.Relations = *req.Edit.Relations
+			editRelations = true
 		}
 		if req.Edit.DeliveryReceipt != nil {
 			iss.DeliveryReceipt = req.Edit.DeliveryReceipt
@@ -383,8 +424,22 @@ func (s *Service) UpdateStatus(ctx context.Context, req protocol.IssueStatusUpda
 			return protocol.AppliedIssue{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
 	}
+	if editDesc != nil {
+		if syncBody := s.getSyncBodyNote(); syncBody != nil {
+			if noteID, err := syncBody(ctx, iss.Id, iss.Title, iss.BodyNoteId, *editDesc); err != nil {
+				return protocol.AppliedIssue{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+			} else if noteID != "" {
+				iss.BodyNoteId = noteID
+			}
+		}
+	}
 	if err := s.issueRepo.Put(ctx, &iss); err != nil {
 		return protocol.AppliedIssue{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	if editRelations && s.linkRepo != nil {
+		if err := s.linkRepo.ReplaceIssueRelations(ctx, iss.Id, iss.Relations, actor.From(ctx).ParticipantString(), s.nowMS()); err != nil {
+			return protocol.AppliedIssue{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+		}
 	}
 	s.recordActivities(ctx, was, iss)
 	seq := s.nextSeq(ctx)

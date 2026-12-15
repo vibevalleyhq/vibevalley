@@ -299,6 +299,7 @@ func putIssueImpl(ctx context.Context, exec db.Executor, t *protocol.Issue) erro
 	if err := sqliteQ(exec).IssueUpsert(ctx, params); err != nil {
 		return wrapErr("issue.put", err)
 	}
+	t.BodyNoteId = cp.BodyNoteId
 	return syncIssueSessionOwnersImpl(ctx, exec, &cp)
 }
 
@@ -325,6 +326,7 @@ func putIssueCheckedImpl(ctx context.Context, exec db.Executor, t *protocol.Issu
 	if err := syncIssueSessionOwnersImpl(ctx, exec, &cp); err != nil {
 		return 0, err
 	}
+	t.BodyNoteId = cp.BodyNoteId
 	return nextRev, nil
 }
 

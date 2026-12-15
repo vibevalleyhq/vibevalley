@@ -136,8 +136,6 @@ func groupBoardIssues(s *shell.Shell, issues []protocol.Issue, groupBy string) [
 			ak := uxText(s, "未分配", "Unassigned")
 			if iss.Owner != nil && strings.TrimSpace(iss.Owner.Id) != "" {
 				ak = strings.TrimSpace(iss.Owner.Id)
-			} else if iss.AssignedAgent != nil && strings.TrimSpace(*iss.AssignedAgent) != "" {
-				ak = strings.TrimSpace(*iss.AssignedAgent)
 			}
 			if _, ok := byKey[ak]; !ok {
 				keys = append(keys, ak)

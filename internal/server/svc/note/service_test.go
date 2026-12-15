@@ -35,8 +35,8 @@ func TestNoteServiceIsolatedDocHistoryAndExport(t *testing.T) {
 		Home:    home,
 		Tasks:   tasks,
 		Feed:    stateFeed,
-		IssueBodyNoteID: func(_ context.Context, _ string) (string, bool) {
-			return "", true
+		IssueBodyNoteID: func(_ context.Context, ref string) (string, string, bool) {
+			return ref, "", true
 		},
 		SetIssueBodyNote: func(_ context.Context, id, noteID string) {
 			linkedIssueID = id

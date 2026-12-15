@@ -48,9 +48,6 @@ func (pg *Page) collectOwnerOptions(s *shell.Shell, board *protocol.BoardSlice) 
 
 	if board != nil {
 		for _, iss := range board.Issues {
-			if iss.AssignedAgent != nil {
-				addAgent(*iss.AssignedAgent, true, "agent")
-			}
 			if iss.Owner != nil && iss.Owner.Kind == protocol.ActorRefKindAgent {
 				addAgent(iss.Owner.Id, true, "agent")
 			}
@@ -73,12 +70,8 @@ func (pg *Page) renderIssueRightRailCoreProperties(
 	iss protocol.Issue,
 ) {
 	// OwnerPicker
-	curOwner := iss.Owner
-	if curOwner == nil && iss.AssignedAgent != nil && *iss.AssignedAgent != "" {
-		curOwner = &protocol.ActorRef{Kind: protocol.ActorRefKindAgent, Id: *iss.AssignedAgent}
-	}
 	bizboard.OwnerPicker(p, bizboard.OwnerPickerProps{
-		Current: curOwner,
+		Current: iss.Owner,
 		Options: pg.collectOwnerOptions(s, board),
 		OnSelect: func(next *protocol.ActorRef) {
 			_ = pg.UpdateIssueOwner(s, iss.Id, next)
