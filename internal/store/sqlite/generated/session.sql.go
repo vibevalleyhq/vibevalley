@@ -290,8 +290,8 @@ const sessionGetByDeparted = `-- name: SessionGetByDeparted :one
 SELECT id, controller, role, name, profile, runtime, brief, cwd,
        policy, bindings, hired_at, runs, last_run, spent,
        tool_connections, machine, phase, departed,
-       title, model, effort, permission_mode, agent_session, run,
-       mode, owner_type, owner_id
+       title, model, effort, agent_session, run,
+       mode, owner_type, owner_id, permission_mode, user_questions
 FROM session
 WHERE departed = ? AND id = ?
 LIMIT 1
@@ -327,18 +327,19 @@ func (q *Queries) SessionGetByDeparted(ctx context.Context, arg SessionGetByDepa
 		&i.Title,
 		&i.Model,
 		&i.Effort,
-		&i.PermissionMode,
 		&i.AgentSession,
 		&i.Run,
 		&i.Mode,
 		&i.OwnerType,
 		&i.OwnerID,
+		&i.PermissionMode,
+		&i.UserQuestions,
 	)
 	return i, err
 }
 
 const sessionGetConfig = `-- name: SessionGetConfig :one
-SELECT title, model, effort, permission_mode
+SELECT title, model, effort, permission_mode, user_questions
 FROM session
 WHERE id = ?
 LIMIT 1
@@ -349,6 +350,7 @@ type SessionGetConfigRow struct {
 	Model          sql.NullString
 	Effort         sql.NullString
 	PermissionMode sql.NullString
+	UserQuestions  sql.NullBool
 }
 
 func (q *Queries) SessionGetConfig(ctx context.Context, id string) (SessionGetConfigRow, error) {
@@ -359,6 +361,7 @@ func (q *Queries) SessionGetConfig(ctx context.Context, id string) (SessionGetCo
 		&i.Model,
 		&i.Effort,
 		&i.PermissionMode,
+		&i.UserQuestions,
 	)
 	return i, err
 }
@@ -418,8 +421,8 @@ const sessionGetManyByDeparted = `-- name: SessionGetManyByDeparted :many
 SELECT id, controller, role, name, profile, runtime, brief, cwd,
        policy, bindings, hired_at, runs, last_run, spent,
        tool_connections, machine, phase, departed,
-       title, model, effort, permission_mode, agent_session, run,
-       mode, owner_type, owner_id
+       title, model, effort, agent_session, run,
+       mode, owner_type, owner_id, permission_mode, user_questions
 FROM session
 WHERE departed = ?1
   AND id IN (/*SLICE:ids*/?)
@@ -472,12 +475,13 @@ func (q *Queries) SessionGetManyByDeparted(ctx context.Context, arg SessionGetMa
 			&i.Title,
 			&i.Model,
 			&i.Effort,
-			&i.PermissionMode,
 			&i.AgentSession,
 			&i.Run,
 			&i.Mode,
 			&i.OwnerType,
 			&i.OwnerID,
+			&i.PermissionMode,
+			&i.UserQuestions,
 		); err != nil {
 			return nil, err
 		}
@@ -771,8 +775,8 @@ const sessionListActive = `-- name: SessionListActive :many
 SELECT id, controller, role, name, profile, runtime, brief, cwd,
        policy, bindings, hired_at, runs, last_run, spent,
        tool_connections, machine, phase, departed,
-       title, model, effort, permission_mode, agent_session, run,
-       mode, owner_type, owner_id
+       title, model, effort, agent_session, run,
+       mode, owner_type, owner_id, permission_mode, user_questions
 FROM session
 WHERE departed = FALSE
 ORDER BY hired_at ASC, id ASC
@@ -810,12 +814,13 @@ func (q *Queries) SessionListActive(ctx context.Context) ([]Session, error) {
 			&i.Title,
 			&i.Model,
 			&i.Effort,
-			&i.PermissionMode,
 			&i.AgentSession,
 			&i.Run,
 			&i.Mode,
 			&i.OwnerType,
 			&i.OwnerID,
+			&i.PermissionMode,
+			&i.UserQuestions,
 		); err != nil {
 			return nil, err
 		}
@@ -931,8 +936,8 @@ const sessionListByOwner = `-- name: SessionListByOwner :many
 SELECT id, controller, role, name, profile, runtime, brief, cwd,
        policy, bindings, hired_at, runs, last_run, spent,
        tool_connections, machine, phase, departed,
-       title, model, effort, permission_mode, agent_session, run,
-       mode, owner_type, owner_id
+       title, model, effort, agent_session, run,
+       mode, owner_type, owner_id, permission_mode, user_questions
 FROM session
 WHERE owner_type = ? AND owner_id = ? AND departed = FALSE
 ORDER BY hired_at DESC
@@ -974,12 +979,13 @@ func (q *Queries) SessionListByOwner(ctx context.Context, arg SessionListByOwner
 			&i.Title,
 			&i.Model,
 			&i.Effort,
-			&i.PermissionMode,
 			&i.AgentSession,
 			&i.Run,
 			&i.Mode,
 			&i.OwnerType,
 			&i.OwnerID,
+			&i.PermissionMode,
+			&i.UserQuestions,
 		); err != nil {
 			return nil, err
 		}
@@ -995,7 +1001,7 @@ func (q *Queries) SessionListByOwner(ctx context.Context, arg SessionListByOwner
 }
 
 const sessionListConfigs = `-- name: SessionListConfigs :many
-SELECT id, title, model, effort, permission_mode
+SELECT id, title, model, effort, permission_mode, user_questions
 FROM session
 `
 
@@ -1005,6 +1011,7 @@ type SessionListConfigsRow struct {
 	Model          sql.NullString
 	Effort         sql.NullString
 	PermissionMode sql.NullString
+	UserQuestions  sql.NullBool
 }
 
 func (q *Queries) SessionListConfigs(ctx context.Context) ([]SessionListConfigsRow, error) {
@@ -1022,6 +1029,7 @@ func (q *Queries) SessionListConfigs(ctx context.Context) ([]SessionListConfigsR
 			&i.Model,
 			&i.Effort,
 			&i.PermissionMode,
+			&i.UserQuestions,
 		); err != nil {
 			return nil, err
 		}
@@ -1911,7 +1919,7 @@ func (q *Queries) SessionMaxEventSeq(ctx context.Context, sessionID string) (int
 
 const sessionPutConfig = `-- name: SessionPutConfig :exec
 UPDATE session
-SET title = ?, model = ?, effort = ?, permission_mode = ?
+SET title = ?, model = ?, effort = ?, permission_mode = ?, user_questions = ?
 WHERE id = ?
 `
 
@@ -1920,6 +1928,7 @@ type SessionPutConfigParams struct {
 	Model          sql.NullString
 	Effort         sql.NullString
 	PermissionMode sql.NullString
+	UserQuestions  sql.NullBool
 	ID             string
 }
 
@@ -1929,6 +1938,7 @@ func (q *Queries) SessionPutConfig(ctx context.Context, arg SessionPutConfigPara
 		arg.Model,
 		arg.Effort,
 		arg.PermissionMode,
+		arg.UserQuestions,
 		arg.ID,
 	)
 	return err

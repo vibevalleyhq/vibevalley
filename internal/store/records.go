@@ -19,6 +19,7 @@ type NewMemory struct {
 
 // SessionConfig holds per-session model/title/effort/permission preferences stored on `session`.
 type SessionConfig struct {
+	UserQuestions  *bool                           `json:"userQuestions,omitempty"`
 	Title          *string                         `json:"title,omitempty"`
 	Model          *string                         `json:"model,omitempty"`
 	Effort         *string                         `json:"effort,omitempty"`

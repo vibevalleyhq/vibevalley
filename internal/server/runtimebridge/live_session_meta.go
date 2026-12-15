@@ -293,14 +293,13 @@ func (b *Bridge) SetConfig(ctx context.Context, sessionID string, model, effort 
 
 	involvesInherit := mode != nil && (*mode == protocol.SessionPermissionModeInherit || curPerm == protocol.SessionPermissionModeInherit) && *mode != curPerm
 	questionsChanged := userQuestions != nil && *userQuestions != curQuestions
-	if (involvesInherit || questionsChanged) && !ms.hasActiveTurn() {
-		b.evictIdleSession(ms)
+	if involvesInherit || questionsChanged {
+		// The next turn reconciles persisted launch options. Never mark them
+		// applied to an active process that still has its original options.
+		if !ms.hasActiveTurn() {
+			b.evictIdleSession(ms)
+		}
 		return nil
-	}
-	if userQuestions != nil {
-		ms.mu.Lock()
-		ms.appliedQuestions = *userQuestions
-		ms.mu.Unlock()
 	}
 	var pm *oarcore.PermissionMode
 	if mode != nil && *mode != protocol.SessionPermissionModeInherit {

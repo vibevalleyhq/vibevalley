@@ -613,6 +613,7 @@ func (pg *Page) openWorkspaceSessionRPC(s *shell.Shell, repo *RepoEntry, expecte
 	model := pg.ActiveModel
 	effort := pg.ActiveEffort
 	permMode := pg.ActivePermissionMode
+	questions := !pg.DisableUserQuestions
 	if pendingKey != "" {
 		if pui := pg.SessionUI[pendingKey]; pui != nil {
 			if pui.ActiveRuntime != "" {
@@ -624,6 +625,7 @@ func (pg *Page) openWorkspaceSessionRPC(s *shell.Shell, repo *RepoEntry, expecte
 			if pui.ActiveEffort != "" {
 				effort = pui.ActiveEffort
 			}
+			questions = !pui.DisableUserQuestions
 			if pui.ActivePermissionMode != "" {
 				permMode = pui.ActivePermissionMode
 			}
@@ -653,6 +655,7 @@ func (pg *Page) openWorkspaceSessionRPC(s *shell.Shell, repo *RepoEntry, expecte
 	req := protocol.SessionOpenWorkspaceInput{
 		Runtime:        rt,
 		PermissionMode: new(permMode),
+		UserQuestions:  &questions,
 	}
 	if projID != "" {
 		req.ProjectId = new(projID)
@@ -745,6 +748,9 @@ func (pg *Page) openWorkspaceSessionRPC(s *shell.Shell, repo *RepoEntry, expecte
 	}
 	if openedSW.Effort != nil && *openedSW.Effort != "" {
 		ui.ActiveEffort = *openedSW.Effort
+	}
+	if openedSW.UserQuestions != nil {
+		ui.DisableUserQuestions = !*openedSW.UserQuestions
 	}
 	if openedSW.PermissionMode != "" {
 		ui.ActivePermissionMode = openedSW.PermissionMode

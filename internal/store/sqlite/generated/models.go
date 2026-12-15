@@ -551,12 +551,13 @@ type Session struct {
 	Title           sql.NullString
 	Model           sql.NullString
 	Effort          sql.NullString
-	PermissionMode  sql.NullString
 	AgentSession    sql.NullString
 	Run             sql.NullString
 	Mode            sql.NullString
 	OwnerType       sql.NullString
 	OwnerID         sql.NullString
+	PermissionMode  sql.NullString
+	UserQuestions   sql.NullBool
 }
 
 type SessionEvent struct {

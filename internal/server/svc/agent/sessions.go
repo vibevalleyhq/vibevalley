@@ -150,6 +150,9 @@ func (a *Service) SessionOpenWorkspace(ctx context.Context, req protocol.Session
 				UserQuestions:  &hostQuestions,
 			}
 			if cfg != nil {
+				if cfg.UserQuestions != nil {
+					ws.UserQuestions = cfg.UserQuestions
+				}
 				ws.Title = cfg.Title
 				ws.Model = cfg.Model
 				ws.Effort = cfg.Effort
@@ -194,12 +197,15 @@ func (a *Service) SessionOpenWorkspace(ctx context.Context, req protocol.Session
 	if err := a.sessionRepo.Put(ctx, &sess, false); err != nil {
 		return protocol.SessionWorkspace{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	_ = a.sessionRepo.PutConfig(ctx, id, store.SessionConfig{
+	if err := a.sessionRepo.PutConfig(ctx, id, store.SessionConfig{
+		UserQuestions:  &hostQuestions,
 		Title:          req.Title,
 		Model:          req.Model,
 		Effort:         req.Effort,
 		PermissionMode: &permMode,
-	})
+	}); err != nil {
+		return protocol.SessionWorkspace{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
 	a.notifySlices(ctx, protocol.SliceMaskSessions)
 	return protocol.SessionWorkspace{
 		Id:             id,
@@ -328,6 +334,7 @@ func (a *Service) SessionSend(ctx context.Context, req protocol.SessionSendInput
 			Resume:         resumeID,
 		}
 		if cfg != nil {
+			openReq.UserQuestions = cfg.UserQuestions
 			openReq.Model = cfg.Model
 			openReq.Effort = cfg.Effort
 			if cfg.PermissionMode != nil && *cfg.PermissionMode != "" {
@@ -426,13 +433,12 @@ func (a *Service) SessionRespondInteraction(ctx context.Context, req protocol.Se
 			}
 		}
 	}
-	hasSecret := false
+	// If the request is outside the event window or unreadable, never store the answer in plaintext.
+	hasSecret := true
 	if tail, tailErr := a.sessionRepo.ListEventsTail(ctx, req.Id, "", 60); tailErr == nil {
 		for _, tev := range slices.Backward(tail) {
 			if tev.Type == protocol.SessionEventTypeInteractionRequest && tev.Interaction != nil && tev.Interaction.RequestId == req.RequestId {
-				if tev.Interaction.Secret {
-					hasSecret = true
-				}
+				hasSecret = tev.Interaction.Secret
 				for _, qi := range tev.Interaction.Questions {
 					if qi.Secret {
 						hasSecret = true
@@ -515,6 +521,9 @@ func (a *Service) SessionSetConfig(ctx context.Context, req protocol.SessionSetC
 	}
 	if req.PermissionMode != nil {
 		next.PermissionMode = req.PermissionMode
+	}
+	if req.UserQuestions != nil {
+		next.UserQuestions = req.UserQuestions
 	}
 	a.mu.Lock()
 	live := a.liveRuntime

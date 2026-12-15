@@ -432,7 +432,11 @@ func (s *SessionService) PutSubagentsInTx(ctx context.Context, tx *db.Tx, summar
 	return wrapErr("session.put_subagents", err)
 }
 
-func decodeSessionConfig(title, model, effort, permStr sql.NullString) (SessionConfig, error) {
+func decodeSessionConfig(title, model, effort, permStr sql.NullString, questions sql.NullBool) (SessionConfig, error) {
+	var enabled *bool
+	if questions.Valid {
+		enabled = &questions.Bool
+	}
 	var pm *protocol.SessionPermissionMode
 	if permStr.Valid {
 		v, err := parseEnum("session.permission_mode", permStr.String, protocol.ParseSessionPermissionMode)
@@ -443,7 +447,7 @@ func decodeSessionConfig(title, model, effort, permStr sql.NullString) (SessionC
 	}
 	return SessionConfig{
 		Title: optStringPtr(title), Model: optStringPtr(model),
-		Effort: optStringPtr(effort), PermissionMode: pm,
+		Effort: optStringPtr(effort), PermissionMode: pm, UserQuestions: enabled,
 	}, nil
 }
 
@@ -455,7 +459,7 @@ func (s *SessionService) Config(ctx context.Context, id string) (*SessionConfig,
 	if err != nil {
 		return nil, wrapErr("session.config", err)
 	}
-	cfg, err := decodeSessionConfig(r.Title, r.Model, r.Effort, r.PermissionMode)
+	cfg, err := decodeSessionConfig(r.Title, r.Model, r.Effort, r.PermissionMode, r.UserQuestions)
 	if err != nil {
 		return nil, err
 	}
@@ -469,8 +473,8 @@ func (s *SessionService) Configs(ctx context.Context) (map[string]SessionConfig,
 	}
 	out := make(map[string]SessionConfig)
 	for _, r := range rows {
-		if r.Title.Valid || r.Model.Valid || r.Effort.Valid || r.PermissionMode.Valid {
-			cfg, err := decodeSessionConfig(r.Title, r.Model, r.Effort, r.PermissionMode)
+		if r.Title.Valid || r.Model.Valid || r.Effort.Valid || r.PermissionMode.Valid || r.UserQuestions.Valid {
+			cfg, err := decodeSessionConfig(r.Title, r.Model, r.Effort, r.PermissionMode, r.UserQuestions)
 			if err != nil {
 				return nil, err
 			}
@@ -488,7 +492,7 @@ func (s *SessionService) PutConfig(ctx context.Context, id string, cfg SessionCo
 	}
 	err := sqliteQ(s.db.writer()).SessionPutConfig(ctx, sqlitegen.SessionPutConfigParams{
 		Title: nullString(cfg.Title), Model: nullString(cfg.Model),
-		Effort: nullString(cfg.Effort), PermissionMode: nullString(pmStr), ID: id,
+		Effort: nullString(cfg.Effort), PermissionMode: nullString(pmStr), UserQuestions: nullBool(cfg.UserQuestions), ID: id,
 	})
 	return wrapErr("session.put_config", err)
 }

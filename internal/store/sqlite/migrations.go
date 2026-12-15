@@ -33,6 +33,7 @@ var serverMigrationSpecs = []struct {
 	{"m20261210_000001_users_and_team_auth", "0009_users_and_team_auth.up.sql"},
 	{"m20261212_000001_note_comments", "0010_note_comments.up.sql"},
 	{"m20261212_000002_channel_resident_agent", "0011_channel_resident_agent.up.sql"},
+	{"m20261215_000001_session_questions", "0012_session_questions.up.sql"},
 }
 
 var durableMigrationSpecs = []struct {
