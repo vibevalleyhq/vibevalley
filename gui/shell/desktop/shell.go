@@ -146,7 +146,6 @@ type Shell struct {
 	pendingWakeMask     atomic.Uint32
 	pendingWakeFull     atomic.Bool
 	computer            computerPanel
-	IslandMode          island.IslandMode
 	DebugEnabled        bool
 	PaletteState        *widgets.CommandPaletteState
 	outbox              outboxConfirmation
@@ -255,7 +254,6 @@ func NewShellWithOptions(b *bridge.Bridge, host *platform.Host, dark bool, opts 
 		SplitPaneOpen:   splitPaneOpen,
 		SplitRatio:      splitRatio,
 		OpeningVisible:  true,
-		IslandMode:      island.IslandHidden,
 		DebugEnabled:    os.Getenv("VIBEVALLEY_DEBUG") == "1",
 		PaletteState:    widgets.NewCommandPaletteState(),
 		outbox:          outboxConfirmation{open: myui.NewSignal(false)},

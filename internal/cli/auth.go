@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/pkg/core"
 )
 
@@ -59,21 +60,14 @@ type ParsedPairURL struct {
 	Scope  string
 }
 
-// CurrentChannel returns the active release channel ("prod" or "dev").
+// CurrentChannel returns the active release channel ("release", "beta", "alpha", or "dev").
 func CurrentChannel() string {
-	ch := strings.ToLower(strings.TrimSpace(os.Getenv("VIBEVALLEY_CHANNEL")))
-	if ch == "dev" {
-		return "dev"
-	}
-	return "prod"
+	return env.CurrentChannel().AsStr()
 }
 
-// DefaultPort returns the default loopback server port for the active channel (8790 prod, 8791 dev).
+// DefaultPort returns the default loopback server port for the active channel.
 func DefaultPort() int {
-	if CurrentChannel() == "dev" {
-		return 8791
-	}
-	return 8790
+	return int(env.DefaultPort())
 }
 
 // FallbackServerURL returns http://127.0.0.1:<DefaultPort>.
@@ -81,19 +75,9 @@ func FallbackServerURL() string {
 	return fmt.Sprintf("http://127.0.0.1:%d", DefaultPort())
 }
 
-// HomeDir resolves $VIBEVALLEY_HOME, defaulting to ~/.vibevalley (or ~/.vibevalley-dev in dev channel).
+// HomeDir resolves $VIBEVALLEY_HOME, defaulting to the active channel's data directory under $HOME.
 func HomeDir() string {
-	if envHome := strings.TrimSpace(os.Getenv("VIBEVALLEY_HOME")); envHome != "" {
-		return envHome
-	}
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		home = "."
-	}
-	if CurrentChannel() == "dev" {
-		return filepath.Join(home, ".vibevalley-dev")
-	}
-	return filepath.Join(home, ".vibevalley")
+	return env.Home()
 }
 
 // AuthPath returns <home>/auth.json.

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/env"
@@ -17,16 +16,7 @@ import (
 const mcpServerName = "vibevalley"
 
 func defaultServerMCPPort() uint16 {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("VIBEVALLEY_CHANNEL"))) {
-	case "beta":
-		return 8788
-	case "alpha":
-		return 8789
-	case "dev":
-		return 8790
-	default:
-		return 8787
-	}
+	return uint16(env.DefaultPort())
 }
 
 func toOarMcpHostID(id protocol.McpHostId) oar.McpHostId {

@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -308,6 +309,12 @@ func (a *Service) SessionSend(ctx context.Context, req protocol.SessionSendInput
 		rtID := NormalizeRuntimeAlias(s.Runtime)
 		a.mu.Lock()
 		rtSettings := a.runtimeSettings[rtID]
+		var prof *protocol.Agent
+		if s.Profile != nil && strings.TrimSpace(*s.Profile) != "" {
+			if p, ok := a.getAgentLocked(strings.TrimSpace(*s.Profile)); ok {
+				prof = p
+			}
+		}
 		a.mu.Unlock()
 		extra, _ := a.sessionRepo.Extra(ctx, req.Id)
 		var resumeID *string
@@ -319,19 +326,34 @@ func (a *Service) SessionSend(ctx context.Context, req protocol.SessionSendInput
 		if s.Cwd != nil {
 			cwd = *s.Cwd
 		}
+		if cwd == "" && prof != nil && strings.TrimSpace(prof.Workdir) != "" {
+			cwd = strings.TrimSpace(prof.Workdir)
+		}
 		var binPath *string
 		if strings.TrimSpace(rtSettings.BinPath) != "" {
 			bp := strings.TrimSpace(rtSettings.BinPath)
 			binPath = &bp
 		}
+		envVars := make(map[string]string, len(rtSettings.Env))
+		maps.Copy(envVars, rtSettings.Env)
+		if prof != nil {
+			maps.Copy(envVars, prof.Env)
+		}
+		var appendSys *string
+		if prof != nil {
+			if p := strings.TrimSpace(prof.Persona); p != "" {
+				appendSys = &p
+			}
+		}
 		openReq := LiveSessionOpen{
-			SessionID:      req.Id,
-			RuntimeID:      rtID,
-			Cwd:            cwd,
-			PermissionMode: protocol.SessionPermissionModeBypass,
-			BinPath:        binPath,
-			Env:            rtSettings.Env,
-			Resume:         resumeID,
+			SessionID:          req.Id,
+			RuntimeID:          rtID,
+			Cwd:                cwd,
+			PermissionMode:     protocol.SessionPermissionModeBypass,
+			BinPath:            binPath,
+			Env:                envVars,
+			Resume:             resumeID,
+			AppendSystemPrompt: appendSys,
 		}
 		if cfg != nil {
 			openReq.UserQuestions = cfg.UserQuestions
@@ -340,6 +362,14 @@ func (a *Service) SessionSend(ctx context.Context, req protocol.SessionSendInput
 			if cfg.PermissionMode != nil && *cfg.PermissionMode != "" {
 				openReq.PermissionMode = *cfg.PermissionMode
 			}
+		}
+		if openReq.Model == nil && prof != nil && strings.TrimSpace(prof.Model) != "" {
+			m := strings.TrimSpace(prof.Model)
+			openReq.Model = &m
+		}
+		if openReq.Effort == nil && prof != nil && strings.TrimSpace(prof.Effort) != "" {
+			e := strings.TrimSpace(prof.Effort)
+			openReq.Effort = &e
 		}
 		if openReq.Model == nil && strings.TrimSpace(rtSettings.DefaultModel) != "" {
 			dm := strings.TrimSpace(rtSettings.DefaultModel)
@@ -433,11 +463,17 @@ func (a *Service) SessionRespondInteraction(ctx context.Context, req protocol.Se
 			}
 		}
 	}
+	requestID := strings.TrimSpace(req.RequestId)
+	if requestID == "" || requestID == "ask" {
+		if resolved := a.latestPendingInteractionRequestID(ctx, req.Id); resolved != "" {
+			requestID = resolved
+		}
+	}
 	// If the request is outside the event window or unreadable, never store the answer in plaintext.
 	hasSecret := true
 	if tail, tailErr := a.sessionRepo.ListEventsTail(ctx, req.Id, "", 60); tailErr == nil {
 		for _, tev := range slices.Backward(tail) {
-			if tev.Type == protocol.SessionEventTypeInteractionRequest && tev.Interaction != nil && tev.Interaction.RequestId == req.RequestId {
+			if tev.Type == protocol.SessionEventTypeInteractionRequest && tev.Interaction != nil && tev.Interaction.RequestId == requestID {
 				hasSecret = tev.Interaction.Secret
 				for _, qi := range tev.Interaction.Questions {
 					if qi.Secret {
@@ -476,10 +512,19 @@ func (a *Service) SessionRespondInteraction(ctx context.Context, req protocol.Se
 		redacted := "[REDACTED]"
 		choice = &redacted
 	}
-	ev := protocol.NewSessionEvent(maxSeq+1, 1, a.nowMS(), protocol.SessionEventTypeInteractionResolved, req.RequestId)
+	a.mu.Lock()
+	live := a.liveRuntime
+	fake := a.fakeRuntime
+	a.mu.Unlock()
+	if live != nil && fake == nil && live.HasActiveTurn(req.Id) {
+		if err := live.RespondInteraction(ctx, req.Id, requestID, req.OptionId, optionIDs, req.Text, !accepted, req.Answers); err != nil {
+			return protocol.NewApiError(protocol.BizCodeSessionRefused, err.Error())
+		}
+	}
+	ev := protocol.NewSessionEvent(maxSeq+1, 1, a.nowMS(), protocol.SessionEventTypeInteractionResolved, requestID)
 	ev.Ok = &accepted
 	ev.InteractionResolution = &protocol.SessionInteractionResolution{
-		RequestId: req.RequestId,
+		RequestId: requestID,
 		Accepted:  accepted,
 		Choice:    choice,
 	}
@@ -488,13 +533,6 @@ func (a *Service) SessionRespondInteraction(ctx context.Context, req protocol.Se
 		Events:    []protocol.SessionEvent{ev},
 	}}); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	a.mu.Lock()
-	live := a.liveRuntime
-	fake := a.fakeRuntime
-	a.mu.Unlock()
-	if live != nil && fake == nil {
-		_ = live.RespondInteraction(ctx, req.Id, req.RequestId, req.OptionId, optionIDs, req.Text, !accepted, req.Answers)
 	}
 	a.notifySlices(ctx, protocol.SliceMaskSessions)
 	return nil
@@ -537,6 +575,13 @@ func (a *Service) SessionSetConfig(ctx context.Context, req protocol.SessionSetC
 	if err := a.sessionRepo.PutConfig(ctx, req.Id, next); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
+	if req.PermissionMode != nil {
+		if sess, getErr := a.sessionRepo.Get(ctx, req.Id); getErr == nil && sess != nil {
+			sess.Policy.PermissionMode = *req.PermissionMode
+			_ = a.sessionRepo.Put(ctx, sess, false)
+		}
+	}
+	a.notifySlices(ctx, protocol.SliceMaskSessions)
 	return nil
 }
 
@@ -621,49 +666,6 @@ func (a *Service) SessionEvalCreate(ctx context.Context, req protocol.SessionEva
 		return protocol.SessionEval{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	return protocol.SessionEval{Id: id, File: path}, nil
-}
-
-// SessionApprovalList lists pending tool approvals, optionally filtered by session id.
-func (a *Service) SessionApprovalList(ctx context.Context, req protocol.SessionApprovalListInput) []protocol.SessionApproval {
-	_ = ctx
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	out := make([]protocol.SessionApproval, 0, len(a.approvals))
-	for _, ap := range a.approvals {
-		if req.Id != nil && *req.Id != "" && ap.Id != *req.Id {
-			continue
-		}
-		out = append(out, ap)
-	}
-	return out
-}
-
-// SessionApprovalResolve resolves and removes a pending tool approval.
-func (a *Service) SessionApprovalResolve(ctx context.Context, req protocol.SessionApprovalResolveInput) *protocol.ApiError {
-	_ = ctx
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	next := make([]protocol.SessionApproval, 0, len(a.approvals))
-	found := false
-	for _, ap := range a.approvals {
-		if ap.Id == req.Id && ap.TaskId == req.TaskId && ap.ToolCallId == req.ToolCallId {
-			found = true
-			continue
-		}
-		next = append(next, ap)
-	}
-	if !found {
-		return protocol.NewApiError(protocol.BizCodeNotFound, "approval request not found")
-	}
-	a.approvals = next
-	return nil
-}
-
-// EnqueueApproval adds a pending tool approval (used by runtime orchestration & tests).
-func (a *Service) EnqueueApproval(ap protocol.SessionApproval) {
-	a.mu.Lock()
-	a.approvals = append(a.approvals, ap)
-	a.mu.Unlock()
 }
 
 // MachineList returns the local execution machine and any connected remote machines.

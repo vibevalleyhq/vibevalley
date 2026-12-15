@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/pkg/core"
 	kitnet "vibevalley.dev/vibevalley/pkg/net"
 )
@@ -325,5 +326,26 @@ func TestEndToEndCLICommandsAndSSE(t *testing.T) {
 	ann := LoadAnnouncedServer(home)
 	if ann == nil || ann.URL != srv.URL || ann.Token.Expose() != "vv_local_tok" {
 		t.Fatalf("LoadAnnouncedServer failed: %+v", ann)
+	}
+}
+
+func TestChannelPortAndHomeMatchEnvSSOT(t *testing.T) {
+	t.Setenv("VIBEVALLEY_HOME", "")
+	for _, ch := range []env.ReleaseChannel{
+		env.ReleaseChannelRelease,
+		env.ReleaseChannelBeta,
+		env.ReleaseChannelAlpha,
+		env.ReleaseChannelDev,
+	} {
+		t.Setenv("VIBEVALLEY_CHANNEL", ch.AsStr())
+		if got := CurrentChannel(); got != ch.AsStr() {
+			t.Fatalf("channel %s: CurrentChannel() = %q, want %q", ch, got, ch.AsStr())
+		}
+		if got := DefaultPort(); got != int(ch.DefaultPort()) {
+			t.Fatalf("channel %s: DefaultPort() = %d, want %d", ch, got, ch.DefaultPort())
+		}
+		if got, want := HomeDir(), env.Home(); got != want {
+			t.Fatalf("channel %s: HomeDir() = %q, want %q", ch, got, want)
+		}
 	}
 }

@@ -433,15 +433,20 @@ func (m *McpService) builtinGatewayTools(ctx context.Context) []vivianplugin.Gat
 			ReadOnly:    readOnly,
 			Destructive: destructive,
 			Execute: func(execCtx context.Context, args json.RawMessage, toolCtx *core.ToolContext) core.ToolOutput {
-				if toolCtx != nil && strings.TrimSpace(toolCtx.ConversationID) != "" {
-					cur := actor.From(execCtx)
-					if cur.SessionID == "" {
-						cur.SessionID = strings.TrimSpace(toolCtx.ConversationID)
-						if cur.AgentID == "" {
-							cur.AgentID = m.resolveSessionActorName(execCtx, cur.SessionID)
-						}
-						execCtx = actor.With(execCtx, cur)
+				cur := actor.From(execCtx)
+				changed := false
+				if cur.SessionID == "" && toolCtx != nil && strings.TrimSpace(toolCtx.ConversationID) != "" {
+					cur.SessionID = strings.TrimSpace(toolCtx.ConversationID)
+					changed = true
+				}
+				if cur.AgentID == "" && cur.SessionID != "" {
+					if resolved := m.resolveSessionActorName(execCtx, cur.SessionID); resolved != "" {
+						cur.AgentID = resolved
+						changed = true
 					}
+				}
+				if changed {
+					execCtx = actor.With(execCtx, cur)
 				}
 				res, rpcErr := m.dispatchTool(execCtx, mcpReqCtxFromContext(execCtx), toolName, args)
 				if rpcErr != nil {

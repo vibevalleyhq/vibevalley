@@ -21,7 +21,6 @@ import (
 	"github.com/egoist/mygo"
 	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/gui/desktop"
-	"vibevalley.dev/vibevalley/gui/host/island"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/updater"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
@@ -31,6 +30,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/env"
 	mediavoice "vibevalley.dev/vibevalley/internal/media/voice"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
 	"vibevalley.dev/vibevalley/internal/server"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/internal/server/runtimebridge"
@@ -220,7 +220,7 @@ func run(ctx context.Context, args []string, cliOpts cli.RunOptions) int {
 			slog.Warn("setup brand tray failed", "channel", ch, "err", trayErr)
 		}
 
-		if os.Getenv("VIBEVALLEY_NO_ISLAND") != "1" && app.Shell.Island != nil {
+		if !env.VarFlag("VIBEVALLEY_NO_ISLAND") && app.Shell.Island != nil {
 			app.Host.ConfigureIslandFlyout(func() {
 				nowMs := time.Now().UnixMilli()
 				app.Shell.Island.RenderMyGoFlyout(nowMs, float64(nowMs)/1000.0)
@@ -515,10 +515,10 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 		OnCommandPalette: func() { sh.ToggleCommandPalette() },
 		OnToggleSidebar:  func() { sh.SidebarOpen = !sh.SidebarOpen; sh.BumpChrome() },
 		OnToggleIsland: func() {
-			if sh.IslandMode == island.IslandHidden {
-				sh.IslandMode = island.IslandCompact
-			} else {
-				sh.IslandMode = island.IslandHidden
+			if sh.Island != nil {
+				next := !sh.Island.Settings().IslandEnabled
+				sh.Island.UpdateSettings(&hostproto.HostIslandPayload{Enabled: &next})
+				sh.SyncIsland()
 			}
 			sh.BumpChrome()
 		},

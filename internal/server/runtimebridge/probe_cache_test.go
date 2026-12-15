@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
 func TestRuntimeProbeCacheHitAndMtimeInvalidation(t *testing.T) {
@@ -107,5 +108,56 @@ func TestRuntimeProbeCacheHitAndMtimeInvalidation(t *testing.T) {
 	b3.probeMu.RUnlock()
 	if hydratedStaleModels {
 		t.Fatal("expected cold-boot loadPersistedProbeCache NOT to hydrate stale modelsCache after binary upgrade")
+	}
+}
+
+func TestSavePersistedProbeEvictsOnUnavailableAndReadOnlyMapsToPlan(t *testing.T) {
+	if got := toOARPermissionMode(protocol.SessionPermissionModeReadOnly); got != oarcore.PermissionPlan {
+		t.Fatalf("toOARPermissionMode(read_only) = %q, want %q", got, oarcore.PermissionPlan)
+	}
+
+	ctx := context.Background()
+	home := t.TempDir()
+	b, err := OpenBridge(ctx, Options{Home: home, FakeMode: true})
+	if err != nil {
+		t.Fatalf("OpenBridge: %v", err)
+	}
+	defer func() { _ = b.Close(ctx) }()
+
+	binPath := filepath.Join(t.TempDir(), "fake-cli")
+	if err := os.WriteFile(binPath, []byte("#!/bin/sh\necho 1.0.0\n"), 0o755); err != nil {
+		t.Fatalf("write fake binary: %v", err)
+	}
+	models := []protocol.ModelEntry{{Id: "m1", Name: "M1"}}
+	b.savePersistedRuntimeProbe(ctx, "claude", protocol.RuntimeInfo{
+		Id: "claude",
+		Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{
+			Via:     protocol.ViaExecutable,
+			Command: binPath,
+		}),
+		Models:    &models,
+		CheckedAt: b.clock.Now().UnixMilli(),
+	})
+	if _, hit := b.tryCachedRuntimeProbe("claude", protocol.RuntimeSettings{}); !hit {
+		t.Fatal("expected initial probe cache hit")
+	}
+
+	// Saving an unavailable/not-found probe must evict both in-memory and persisted cache entries.
+	b.savePersistedRuntimeProbe(ctx, "claude", protocol.RuntimeInfo{
+		Id:           "claude",
+		Installation: protocol.NewInstallationNotFound(),
+		CheckedAt:    b.clock.Now().UnixMilli(),
+	})
+	if _, hit := b.tryCachedRuntimeProbe("claude", protocol.RuntimeSettings{}); hit {
+		t.Fatal("expected unavailable probe to evict in-memory diskProbeCache")
+	}
+
+	b2, err := OpenBridge(ctx, Options{Home: home, FakeMode: true})
+	if err != nil {
+		t.Fatalf("OpenBridge 2: %v", err)
+	}
+	defer func() { _ = b2.Close(ctx) }()
+	if _, hit := b2.tryCachedRuntimeProbe("claude", protocol.RuntimeSettings{}); hit {
+		t.Fatal("expected unavailable probe eviction to persist to domain_kv")
 	}
 }
