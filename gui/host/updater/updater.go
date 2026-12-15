@@ -274,15 +274,9 @@ func NewUpdaterFromEnv(homeDir string) *Updater {
 		ver = v
 	}
 	plistFeed, _ := env.PlistString(plistXML, "VibeValleyUpdateFeed")
-	envFeed := strings.TrimSpace(os.Getenv("VIBEVALLEY_UPDATE_FEED"))
+	envFeed, _ := env.VarTrimmed("VIBEVALLEY_UPDATE_FEED")
 	feed := ResolveFeedURL(envFeed, plistFeed, packaged, ver)
-
-	allowAdhoc := false
-	if raw := strings.TrimSpace(os.Getenv("VIBEVALLEY_UPDATE_ALLOW_ADHOC")); raw != "" {
-		if b, err := env.ParseBool("VIBEVALLEY_UPDATE_ALLOW_ADHOC", raw); err == nil {
-			allowAdhoc = b
-		}
-	}
+	allowAdhoc := env.VarFlag("VIBEVALLEY_UPDATE_ALLOW_ADHOC")
 
 	if strings.TrimSpace(homeDir) == "" {
 		homeDir = env.Home()

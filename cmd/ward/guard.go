@@ -450,6 +450,9 @@ func checkPackageAST(pkg *packages.Package, root, modPrefix string, report *Guar
 			importAliases[alias] = impPath
 		}
 
+		// SSOT env & secret boundary checks across non-test Go files.
+		checkSSOTInvariants(pkg, file, rp, rel, importAliases, allowLines, report)
+
 		ast.Inspect(file, func(n ast.Node) bool {
 			if n == nil {
 				return false

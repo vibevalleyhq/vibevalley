@@ -6,7 +6,6 @@ package shell
 
 import (
 	"context"
-	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -254,7 +253,7 @@ func NewShellWithOptions(b *bridge.Bridge, host *platform.Host, dark bool, opts 
 		SplitPaneOpen:   splitPaneOpen,
 		SplitRatio:      splitRatio,
 		OpeningVisible:  true,
-		DebugEnabled:    os.Getenv("VIBEVALLEY_DEBUG") == "1",
+		DebugEnabled:    env.VarFlag("VIBEVALLEY_DEBUG"),
 		PaletteState:    widgets.NewCommandPaletteState(),
 		outbox:          outboxConfirmation{open: myui.NewSignal(false)},
 	}

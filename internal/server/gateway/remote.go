@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 
+	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/core"
 )
@@ -160,12 +161,12 @@ func (m *RemoteManager) Enable(ctx context.Context, caller CallerContext, req pr
 	defer m.lifecycleMu.Unlock()
 
 	stored, _ := m.store.GetConfig(ctx)
-	allowLAN := (req.AllowLan != nil && *req.AllowLan) || isEnvFlag("VIBEVALLEY_REMOTE_ALLOW_LAN")
+	allowLAN := (req.AllowLan != nil && *req.AllowLan) || env.VarFlag("VIBEVALLEY_REMOTE_ALLOW_LAN")
 
 	var rawBind string
 	if req.BindAddr != nil && strings.TrimSpace(*req.BindAddr) != "" {
 		rawBind = strings.TrimSpace(*req.BindAddr)
-	} else if envBind := strings.TrimSpace(os.Getenv("VIBEVALLEY_REMOTE_BIND")); envBind != "" {
+	} else if envBind, ok := env.VarTrimmed("VIBEVALLEY_REMOTE_BIND"); ok {
 		rawBind = envBind
 	}
 
@@ -190,7 +191,7 @@ func (m *RemoteManager) Enable(ctx context.Context, caller CallerContext, req pr
 		}
 	}
 
-	if !isEnvFlag("VIBEVALLEY_REMOTE_ALLOW_ALL") && !IsAllowedRemoteIP(ip, allowLAN) {
+	if !env.VarFlag("VIBEVALLEY_REMOTE_ALLOW_ALL") && !IsAllowedRemoteIP(ip, allowLAN) {
 		return m.Status(ctx), protocol.NewApiError(protocol.BizCodeRefused, "address must be loopback or Tailscale (set allowLan or VIBEVALLEY_REMOTE_ALLOW_LAN=1 for plaintext LAN)")
 	}
 

@@ -1,0 +1,101 @@
+package main
+
+import (
+	"fmt"
+	"go/ast"
+	"go/token"
+	"go/types"
+	"strconv"
+	"strings"
+
+	"golang.org/x/tools/go/packages"
+)
+
+// checkSSOTInvariants enforces repository-wide SSOT boundaries across non-test Go files:
+//  1. no-raw-vibevalley-env: forbid os.Getenv/os.LookupEnv("VIBEVALLEY_*"|"DEEPSEEK_*") outside internal/env, pkg/*, and gui/design.
+//  2. no-raw-settings-secret: forbid reading protocol.Settings.DeepseekApiKey or ProviderConnection/MediaAccount.ApiKey outside svc/setting and protocol.
+func checkSSOTInvariants(pkg *packages.Package, file *ast.File, rp, rel string, importAliases map[string]string, allowLines allowSet, report *GuardReport) {
+	if isPkgOrSub(rp, "cmd/ward") {
+		return
+	}
+	checkEnv := !isPkgOrSub(rp, "internal/env") && !isPkgOrSub(rp, "pkg") && !isPkgOrSub(rp, "gui/design")
+	checkSecret := !isPkgOrSub(rp, "internal/server/svc/setting") && !isPkgOrSub(rp, "internal/protocol")
+
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch node := n.(type) {
+		case *ast.CallExpr:
+			if !checkEnv || len(node.Args) != 1 {
+				return true
+			}
+			sel, ok := node.Fun.(*ast.SelectorExpr)
+			if !ok || (sel.Sel.Name != "Getenv" && sel.Sel.Name != "LookupEnv") {
+				return true
+			}
+			id, ok := sel.X.(*ast.Ident)
+			if !ok || importAliases[id.Name] != "os" {
+				return true
+			}
+			lit, ok := node.Args[0].(*ast.BasicLit)
+			if !ok || lit.Kind != token.STRING {
+				return true
+			}
+			envName, err := strconv.Unquote(lit.Value)
+			if err != nil {
+				return true
+			}
+			if strings.HasPrefix(envName, "VIBEVALLEY_") || strings.HasPrefix(envName, "DEEPSEEK_") {
+				line := pkg.Fset.Position(node.Pos()).Line
+				if !allowLines.allows(line, "raw-vibevalley-env") {
+					report.Violations = append(report.Violations, Violation{
+						Rule:    "no-raw-vibevalley-env",
+						Package: pkg.PkgPath,
+						File:    rel,
+						Line:    line,
+						Message: fmt.Sprintf("raw os.%s(%q) bypasses internal/env single source of truth", sel.Sel.Name, envName),
+						Fix:     "Read VibeValley/DeepSeek env vars via internal/env (env.VarTrimmed, env.VarFlag, env.Var, env.Home, env.DefaultPort).",
+					})
+				}
+			}
+
+		case *ast.SelectorExpr:
+			if !checkSecret || pkg.TypesInfo == nil {
+				return true
+			}
+			field := node.Sel.Name
+			if field != "DeepseekApiKey" && field != "ApiKey" {
+				return true
+			}
+			typ := pkg.TypesInfo.TypeOf(node.X)
+			if typ == nil {
+				return true
+			}
+			if ptr, ok := typ.(*types.Pointer); ok {
+				typ = ptr.Elem()
+			}
+			named, ok := typ.(*types.Named)
+			if !ok || named.Obj() == nil || named.Obj().Pkg() == nil {
+				return true
+			}
+			if !strings.HasSuffix(named.Obj().Pkg().Path(), "/internal/protocol") {
+				return true
+			}
+			typeName := named.Obj().Name()
+			isSecretField := (typeName == "Settings" && field == "DeepseekApiKey") ||
+				((typeName == "ProviderConnection" || typeName == "MediaAccount") && field == "ApiKey")
+			if isSecretField {
+				line := pkg.Fset.Position(node.Pos()).Line
+				if !allowLines.allows(line, "raw-settings-secret") {
+					report.Violations = append(report.Violations, Violation{
+						Rule:    "no-raw-settings-secret",
+						Package: pkg.PkgPath,
+						File:    rel,
+						Line:    line,
+						Message: fmt.Sprintf("direct access to protocol.%s.%s bypasses svc/setting capability resolver", typeName, field),
+						Fix:     "Resolve credentials and vendor routing through internal/server/svc/setting instead of reading raw Settings secrets.",
+					})
+				}
+			}
+		}
+		return true
+	})
+}

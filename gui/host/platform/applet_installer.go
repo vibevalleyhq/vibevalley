@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"vibevalley.dev/vibevalley/internal/env"
 )
 
 // AppletAppsDirName is the user Applications subfolder where installed note applets reside.
@@ -36,7 +38,7 @@ type InstalledApplet struct {
 // AppletAppsDir resolves the installed note applets folder (`$VIBEVALLEY_APPS_DIR` or
 // `~/Applications/VibeValley Apps`).
 func AppletAppsDir() string {
-	if envDir := strings.TrimSpace(os.Getenv("VIBEVALLEY_APPS_DIR")); envDir != "" {
+	if envDir, ok := env.VarTrimmed("VIBEVALLEY_APPS_DIR"); ok {
 		return envDir
 	}
 	home, err := os.UserHomeDir()
