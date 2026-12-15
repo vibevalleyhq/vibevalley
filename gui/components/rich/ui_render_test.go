@@ -296,10 +296,7 @@ func TestFileLinkImageHoverPreviewCardAndClick(t *testing.T) {
 	if err := tt.Hover("iphone-duo-farm.png"); err != nil {
 		t.Fatalf("hover image link: %v", err)
 	}
-	tt.Advance(300 * time.Millisecond)
-	waitFileHoverLoadsForTest()
-	tt.Advance(32 * time.Millisecond)
-	tt.Frame()
+	awaitFilePreview(t, tt, "file-hover-image-open")
 
 	if !tt.HasText("IMG") {
 		t.Fatalf("expected hover preview card to display IMG badge, got texts=%v", tt.Texts())
@@ -413,10 +410,7 @@ func TestFileLinkCodeHoverPreviewCardClipsLongLinesInsideBounds(t *testing.T) {
 		if err := tt.Hover("service.go"); err != nil {
 			t.Fatalf("dark=%v hover service.go: %v", dark, err)
 		}
-		tt.Advance(300 * time.Millisecond)
-		waitFileHoverLoadsForTest()
-		tt.Advance(32 * time.Millisecond)
-		tt.Frame()
+		awaitFilePreview(t, tt, "file-hover-code")
 
 		cardRect, ok := tt.Find("file-hover-card")
 		if !ok {
@@ -457,5 +451,24 @@ func TestFileLinkCodeHoverPreviewCardClipsLongLinesInsideBounds(t *testing.T) {
 				t.Fatalf("dark=%v file-hover-dir right %.1f escaped card right %.1f", dark, dirRect.X+dirRect.W, cardRight)
 			}
 		}
+	}
+}
+
+// Worker completion precedes delivery to the UI. Pump frames until the
+// requested preview is visible without advancing the hover clock again.
+func awaitFilePreview(t *testing.T, tt *myui.Tester, label string) {
+	t.Helper()
+	tt.Advance(300 * time.Millisecond)
+	tt.Advance(32 * time.Millisecond)
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		tt.Frame()
+		if _, ok := tt.Find(label); ok {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("preview %q did not render: %v", label, tt.Texts())
+		}
+		time.Sleep(time.Millisecond)
 	}
 }

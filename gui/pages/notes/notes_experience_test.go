@@ -314,10 +314,18 @@ func TestNotesMeetingFrameAndTranscript(t *testing.T) {
 		t.Fatal("video did not start")
 	}
 	tt.Advance(25 * time.Second)
-	tt.Frame()
-	tt.Frame()
-	if pixel(frame).G != 255 || player.Position() < 24*time.Second || bg() == inactive {
-		t.Fatalf("second frame or highlight not advanced: %v at %v, bg %v vs %v", pixel(frame), player.Position(), bg(), inactive)
+	// The decoder runs independently of the test clock. Keep the playhead
+	// fixed while the decoded frame and transcript reach the rendered view.
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		tt.Frame()
+		if pixel(frame).G == 255 && player.Position() >= 24*time.Second && bg() != inactive {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("second frame or highlight not advanced: %v at %v, bg %v vs %v", pixel(frame), player.Position(), bg(), inactive)
+		}
+		time.Sleep(time.Millisecond)
 	}
 	clickNoteControl(t, tt, "media-video-play")
 	if player.Playing() {
