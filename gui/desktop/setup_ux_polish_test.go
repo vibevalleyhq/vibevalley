@@ -8,6 +8,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	pagesagents "vibevalley.dev/vibevalley/gui/pages/agents"
 	pagesruntimes "vibevalley.dev/vibevalley/gui/pages/runtimes"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -26,6 +27,7 @@ func TestSetupUXRuntimesDiagnosticMaskingAndEnvUndo(t *testing.T) {
 			},
 		},
 	}, "aider")
+	seedSetupRuntimes(t, wb, stub)
 
 	// #021 mask helper check
 	if got := pagesruntimes.MaskEnvValue("sk-123456789f2a"); got != "sk-••••9f2a" {
@@ -91,6 +93,15 @@ func TestSetupUXAgentsCapabilitiesOptimisticAdoptAndDeleteUndo(t *testing.T) {
 	wb, sh, stub := newDashboardFixtureWorkbench(t, false)
 	sh.Locale = protocol.LocaleZh
 	st := wb.Agents
+	stub.callFn = func(op string, raw json.RawMessage) (bridge.CallReply, error) {
+		if op == protocol.EndpointAgentTemplateInstall.Op() {
+			return setupReply(t, protocol.Agent{Id: "qa-pro", PersonaMode: protocol.PersonaModeAppend, Look: protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded}, Name: "测试专家", Role: protocol.AgentRoleWorker, Runtime: "claude", Enabled: true})
+		}
+		if op == protocol.EndpointAgentCreate.Op() {
+			return bridge.CallReply{Payload: raw}, nil
+		}
+		return bridge.CallReply{}, nil
+	}
 
 	// #011: Natural-language capability tags
 	reviewCaps := pagesagents.CapabilityLabels(true, protocol.Agent{

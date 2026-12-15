@@ -60,6 +60,7 @@ func (s *Surface) castShadow(p *myui.Painter, path *myui.Path, m *mesh.Mesh, tr 
 // Project compact ground silhouettes before drawing the raised geometry.
 // These stay in the terrace cache and don't require an off-screen shadow map.
 func (s *Surface) paintShadows(p *myui.Painter, w *World, ox, oy float32) {
+	s.paintGroundDetail(p, w, ox, oy)
 	var path myui.Path
 	shadow := func(x, z, rx, rz, r, alpha float32) {
 		path.Reset()
@@ -83,10 +84,6 @@ func (s *Surface) paintShadows(p *myui.Painter, w *World, ox, oy float32) {
 		}
 		shadow(b.X, b.Z, b.HalfX+.04, b.HalfZ+.08, .15, .23)
 	}
-	for _, pl := range w.Plots {
-		shadow(pl.X-.09, pl.Z-.04, 1.07, 1.02, .12, .2)
-		shadow(pl.X, pl.Z, .96, .96, .04, .27)
-	}
 	for _, x := range []float32{.56, 12.71} {
 		shadow(x+1.23, 15.55, 1.48, .17, .075, .23)
 	}
@@ -109,46 +106,52 @@ func (s *Surface) paintShadows(p *myui.Painter, w *World, ox, oy float32) {
 	shadow(1.08, 4.75, .68, .67, .39, .23)
 }
 
+var meadowSites = [...][2]float32{
+	{.78, 5.6}, {1.6, 4.98}, {1.3, 6.47}, {.62, 11.46}, {1.08, 12.1},
+	{1.79, 14.6}, {2.41, 14.74}, {3.96, 14.25}, {4.93, 14.64}, {5.84, 13.8},
+	{5.47, 11.38}, {5.89, 10.82}, {4.48, 9.15}, {2.13, 9.33}, {2.23, 10.25},
+	{5.43, 5.15}, {5.8, 5.33}, {9.79, 12.62}, {10.14, 13.07}, {10.1, 14.94},
+	{11.29, 14.12}, {11.67, 14.39}, {14.45, 11.6}, {15.04, 10.27}, {14.8, 7.56}, {15.3, 3.43},
+	{.51, 14.65}, {.74, 15.15}, {3.12, 15.31}, {3.63, 15.28}, {4.78, 14.97},
+	{15.12, 14.71}, {15.46, 14.33}, {14.87, 15.27}, {14.86, 5.01}, {14.49, 5.22},
+	{5.11, .73}, {5.58, .41}, {11.37, 12.18}, {11.9, 12.09}, {14.71, 12.12},
+}
+
 // Group the meadow into small drifts, leaving the paths and work areas open.
 // These low plants are painted below the beds so adding plots covers them.
 func buildMeadow() *mesh.Mesh {
 	m := mesh.New("meadow")
 	v, rgb := math3d.V3, math3d.HexRGB
-	greens := [...]uint32{0x8CAB4C, 0x9ABB4D, 0xABC957, 0x7CA64C}
-	petals := [...]uint32{0xFFF3CF, 0xF4AD40, 0xFFA9A4}
-	for i, c := range [...][2]float32{
-		{.78, 5.6}, {1.6, 4.98}, {1.3, 6.47}, {.62, 11.46}, {1.08, 12.1},
-		{1.79, 14.6}, {2.41, 14.74}, {3.96, 14.25}, {4.93, 14.64}, {5.84, 13.8},
-		{5.47, 11.38}, {5.89, 10.82}, {4.48, 9.15}, {2.13, 9.33}, {2.23, 10.25},
-		{5.43, 5.15}, {5.8, 5.33}, {9.79, 12.62}, {10.14, 13.07}, {10.1, 14.94},
-		{11.29, 14.12}, {11.67, 14.39}, {14.45, 11.6}, {15.04, 10.27}, {14.8, 7.56}, {15.3, 3.43},
-		{.51, 14.65}, {.74, 15.15}, {3.12, 15.31}, {3.63, 15.28}, {4.78, 14.97},
-		{15.12, 14.71}, {15.46, 14.33}, {14.87, 15.27}, {14.86, 5.01}, {14.49, 5.22},
-		{5.11, .73}, {5.58, .41}, {11.37, 12.18}, {11.9, 12.09}, {14.71, 12.12},
-	} {
-		for j := range 5 {
-			x := c[0] + .11*float32(j-2)
-			z := c[1] + .095*float32((i+j*3)%5-2)
+	greens := [...]uint32{0x8EAC32, 0x709C27, 0xADC532, 0x618424}
+	petals := [...]uint32{0xFFF2DC, 0xFFB82D, 0xFF9486}
+	for i, c := range meadowSites {
+		for j := range 4 {
+			x := c[0] + .145*float32(j) - .217
+			z := c[1] + .086*float32((i+j*3)%5-2)
 			a := float32((i*7+j*5)%11) * .56
-			h := .105 + .038*float32((i+j*3)%5)
-			stem := v(x, .008, z)
+			h := .15 + .032*float32((i+j*3)%5)
+			stem := v(x, .026, z)
 			leaf := rgb(greens[(i+j)%len(greens)])
 			for k := range 3 {
 				yaw := a + float32(k)*2.4
-				span := v(.065, 0, 0).RotateY(yaw)
-				tip := stem.Add(v(.04, h, .13).RotateY(yaw))
-				m.AddTriEx(stem.Add(span), stem.Sub(span), tip, leaf, 1, 0, true)
+				span := v(.047, 0, 0).RotateY(yaw)
+				bend := stem.Add(v(0, .57*h, .056).RotateY(yaw))
+				tip := stem.Add(v(.04, h, .17).RotateY(yaw))
+				m.AddQuadEx(stem, bend.Sub(span), tip, bend.Add(span), leaf, 1, .3, true)
 			}
-			if i%3 != 1 && j%2 == 0 {
+			if i%3 != 1 && j != 1 {
 				color := rgb(petals[(i/2)%len(petals)])
-				mid := v(x, h+.02, z)
+				mid := v(x, h+.057, z)
+				stalk := v(.011, 0, -.011)
+				m.AddQuadEx(stem.Sub(stalk), stem.Add(stalk), mid.Add(stalk), mid.Sub(stalk), leaf, 1, 0, true)
 				for k := range 5 {
 					angle := a + float32(k)*2*math.Pi/5
-					tip := mid.Add(v(.113, .06, 0).RotateY(angle))
-					w := v(0, 0, .066).RotateY(angle)
-					m.AddTriEx(mid, tip.Add(w), tip.Sub(w), color, 1, .23, true)
+					tip := mid.Add(v(.115, .057, 0).RotateY(angle))
+					w := v(0, 0, .055).RotateY(angle)
+					shoulder := mid.Add(v(.074, .036, 0).RotateY(angle))
+					m.AddQuadEx(mid, shoulder.Add(w), tip, shoulder.Sub(w), color, 1, .36, true)
 				}
-				mesh.AddOctahedron(m, x, h+.073, z, .045, .04, .045, rgb(0xFFAC32))
+				mesh.AddPyramid(m, x, h+.076, z, .037, .037, .036, rgb(0xFD9921))
 			}
 		}
 	}
@@ -187,13 +190,13 @@ func buildFixtures() *mesh.Mesh {
 			box(x, .126, z, .097, .15, .15, brass)
 		}
 	}
-	const mainX = (10.8 + 13.05) / 2
+	const mainX = (eastRackX + middleRackX) / 2
 	for i := range 7 {
 		z := 4.3 + float32(i)
 		box(mainX, .05, z, .13, .12, 1, copper)
 		box(mainX, .04, z+.45, .18, .16, .11, brass)
 	}
-	for _, z := range []float32{6, 8.5, 10.5} {
+	for _, z := range []float32{6, eastRow2, eastRow3} {
 		box(mainX, .06, z, .51, .12, .12, copper)
 		box(mainX, .04, z, .19, .17, .18, brass)
 	}
@@ -248,6 +251,9 @@ func (s *Surface) paintLanternGlow(p *myui.Painter, world *World, ox, oy float32
 		}, 0)
 	}
 	if s.valley != nil {
+		for _, tr := range moorings {
+			halo(tr.Apply(math3d.V3(-.205, .69, .83)), .72)
+		}
 		for _, pos := range bankLamps {
 			halo(pos, .79)
 		}
@@ -259,6 +265,9 @@ func (s *Surface) paintLanternGlow(p *myui.Painter, world *World, ox, oy float32
 		if d.floating() {
 			halo(d.transform(world.Water.HeightAt(d.X, d.Z)).Apply(math3d.V3(-.205, .69, .83)), .68*d.Scale)
 		}
+	}
+	for _, pos := range [...]math3d.Vec3{math3d.V3(2.392, 1.31, 4.24), math3d.V3(3.808, 1.31, 4.24), math3d.V3(13.96, 1.57, 3.75), math3d.V3(11.87, 1.56, 3.555)} {
+		halo(pos, .61)
 	}
 	if cartSite.vacant(world) {
 		halo(cartLamp(), .69)

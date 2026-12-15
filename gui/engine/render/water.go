@@ -3,8 +3,6 @@ package render
 import (
 	"math"
 
-	"github.com/egoist/mygo/style"
-	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/engine/math3d"
 )
 
@@ -64,6 +62,10 @@ func (w *WaterMesh) ContainsTile(tx, tz int) bool {
 
 // AddRipple spawns a new expanding wave at world (wx, wz).
 func (w *WaterMesh) AddRipple(wx, wz float32) {
+	if len(w.Ripples) == 12 {
+		copy(w.Ripples, w.Ripples[1:])
+		w.Ripples = w.Ripples[:len(w.Ripples)-1]
+	}
 	w.Ripples = append(w.Ripples, WaterRipple{
 		X:      wx,
 		Z:      wz,
@@ -71,31 +73,6 @@ func (w *WaterMesh) AddRipple(wx, wz float32) {
 		MaxAge: 1.6,
 		MaxRad: 1.85,
 	})
-	if len(w.Ripples) > 12 {
-		w.Ripples = w.Ripples[len(w.Ripples)-12:]
-	}
-}
-
-// DisperseKoi startles koi near (wx, wz) so they dart outward along the canal.
-func (w *WaterMesh) DisperseKoi(wx, wz float32) int {
-	dispersed := 0
-	for i := range w.Koi {
-		k := &w.Koi[i]
-		dx := k.X - wx
-		dz := k.Z - wz
-		dist := float32(math.Sqrt(float64(dx*dx + dz*dz)))
-		if dist < 4.5 {
-			if dist < 0.05 {
-				dx, dz, dist = 0.2, 1.0, 1.02
-			}
-			speed := float32(1.9)
-			k.VX = (dx / dist) * speed
-			k.VZ = (dz / dist) * speed
-			k.Startled = 1.4
-			dispersed++
-		}
-	}
-	return dispersed
 }
 
 // Update advances sine waves, ripples, and koi motion by dt seconds.
@@ -117,50 +94,11 @@ func (w *WaterMesh) Update(dt float32) {
 	}
 	w.Ripples = alive
 
-	// Update koi fish inside canal bounds
-	pad := float32(0.39)
-	minX := float32(w.MinX) + pad
-	maxX := float32(w.MaxX) - pad
-	minZ := float32(w.MinZ) + pad
-	maxZ := float32(w.MaxZ) - pad
-	for i := range w.Koi {
-		k := &w.Koi[i]
-		k.Phase += dt * 4.5
-		if k.Startled > 0 {
-			k.Startled -= dt
-			if k.Startled < 0 {
-				k.Startled = 0
-			}
-			// Dampen back to leisurely cruise speed
-			k.VX *= 1.0 - math3d.Clamp01(dt*1.2)
-			k.VZ *= 1.0 - math3d.Clamp01(dt*0.8)
-		} else {
-			// Ensure minimum cruising drift along canal
-			if math.Abs(float64(k.VZ)) < 0.22 {
-				if k.VZ >= 0 {
-					k.VZ = 0.34
-				} else {
-					k.VZ = -0.34
-				}
-			}
-		}
-		k.X += k.VX * dt
-		k.Z += k.VZ * dt
-		if k.X < minX {
-			k.X = minX
-			k.VX = float32(math.Abs(float64(k.VX)))
-		} else if k.X > maxX {
-			k.X = maxX
-			k.VX = -float32(math.Abs(float64(k.VX)))
-		}
-		if k.Z < minZ {
-			k.Z = minZ
-			k.VZ = float32(math.Abs(float64(k.VZ)))
-		} else if k.Z > maxZ {
-			k.Z = maxZ
-			k.VZ = -float32(math.Abs(float64(k.VZ)))
-		}
-	}
+	w.swim(dt)
+}
+
+func (rp WaterRipple) radius() float32 {
+	return .12 + rp.Age/rp.MaxAge*rp.MaxRad
 }
 
 // HeightAt computes the animated Low-Poly water height at world (x, z).
@@ -169,19 +107,19 @@ func (w *WaterMesh) HeightAt(x, z float32) float32 {
 	h := w.BaseY +
 		0.032*float32(math.Sin(float64(x)*1.9+t*2.2)) +
 		0.026*float32(math.Cos(float64(z)*1.5-t*1.8))
-	for i := range w.Ripples {
-		rp := w.Ripples[i]
-		dx := x - rp.X
-		dz := z - rp.Z
+	// A compact crest and trough preserve the surrounding waterline.
+	// Limit the combined displacement even when taps coincide.
+	var displacement float32
+	for _, rp := range w.Ripples {
+		dx, dz := x-rp.X, z-rp.Z
 		dist := float32(math.Sqrt(float64(dx*dx + dz*dz)))
-		ringR := (rp.Age / rp.MaxAge) * rp.MaxRad
-		delta := float32(math.Abs(float64(dist - ringR)))
-		if delta < 0.45 {
-			fade := 1.0 - (rp.Age / rp.MaxAge)
-			h += 0.09 * fade * float32(math.Cos(float64(delta/0.45)*math.Pi*0.5))
+		u := (dist - rp.radius()) / .58
+		if u*u < 1 {
+			window := 1 - u*u
+			displacement += .072 * (1 - rp.Age/rp.MaxAge) * window * window * (1 - 5*u*u)
 		}
 	}
-	return h
+	return h + math3d.Clamp(displacement, -.045, .07)
 }
 
 // Submit queues animated Low-Poly water quads and articulated koi into r.
@@ -245,62 +183,52 @@ func (w *WaterMesh) Submit(r *Renderer, cam *math3d.IsoCamera, offsetX, offsetY 
 		}
 	}
 
-	// Render low-poly koi silhouettes gliding just beneath the surface.
-	for i := range w.Koi {
-		k := w.Koi[i]
-		pos := math3d.V3(k.X, w.HeightAt(k.X, k.Z)-.018, k.Z)
-		fwd := math3d.V3(k.VX, 0, k.VZ).Normalize()
-		side := math3d.V3(fwd.Z, 0, -fwd.X)
-		stroke := float32(math.Sin(float64(k.Phase)))
-		point := func(z, x float32) math3d.Vec3 { return pos.Add(fwd.Mul(z)).Add(side.Mul(x)) }
-		// Keep the white band separate from the head so it cannot sort
-		// underneath the fish as it changes direction.
-		pearl := math3d.HexRGB(0xFAE8CA)
-		if i == 1 {
-			pearl = math3d.HexRGB(0xF48449)
-		}
-		patch := func(z0, w0, z1, w1 float32, col math3d.ColorRGB) {
-			r.SubmitQuadUp(point(z0, -w0), point(z0, w0), point(z1, w1), point(z1, -w1), col, .95, .48, LayerGlint, cam, offsetX, offsetY, mood)
-		}
-		patch(.22, .036, .108, .094, k.Color)
-		patch(.108, .094, .032, .10, pearl)
-		patch(.032, .10, -.18, .033, k.Color)
-		for _, sign := range []float32{-1, 1} {
-			r.SubmitQuadUp(point(-.148, 0), point(-.17, .04*sign), point(-.334, .1*sign+.075*stroke), point(-.258, .046*stroke), pearl, .82, .35, LayerGlint, cam, offsetX, offsetY, mood)
-			r.SubmitQuadUp(point(.07, .085*sign), point(.01, .14*sign), point(-.055, .148*sign), point(-.025, .08*sign), k.Color, .82, .38, LayerGlint, cam, offsetX, offsetY, mood)
-		}
-	}
+	w.submitKoi(r, cam, offsetX, offsetY, mood)
+	w.submitRipples(r, cam, offsetX, offsetY, mood)
 }
 
-// PaintRipples draws crisp projected concentric ripple ellipses over the water surface.
-func (w *WaterMesh) PaintRipples(p *myui.Painter, cam *math3d.IsoCamera, offsetX, offsetY float32) {
-	if p == nil || cam == nil || len(w.Ripples) == 0 {
-		return
+var waveRing = func() [24]math3d.Vec3 {
+	var ring [24]math3d.Vec3
+	for i := range ring {
+		s, c := math.Sincos(float64(i) * 2 * math.Pi / float64(len(ring)))
+		ring[i] = math3d.V3(float32(c), 0, float32(s))
 	}
-	var ring myui.Path
-	for i := range w.Ripples {
-		rp := w.Ripples[i]
-		t := rp.Age / rp.MaxAge
-		rad := 0.16 + t*rp.MaxRad
-		alpha := math3d.Clamp01(1.0-t) * 0.82
-		if alpha <= 0.01 {
-			continue
-		}
-		col := style.RGBA(232, 248, 252, alpha)
-		ring.Reset()
-		const segs = 16
-		for s := 0; s <= segs; s++ {
-			a := float64(s) * (2.0 * math.Pi / segs)
-			wx := rp.X + rad*float32(math.Cos(a))
-			wz := rp.Z + rad*float32(math.Sin(a))
-			sx, sy, _ := cam.Project(math3d.V3(wx, w.BaseY+0.05, wz), offsetX, offsetY)
-			if s == 0 {
-				ring.MoveTo(sx, sy)
-			} else {
-				ring.LineTo(sx, sy)
+	return ring
+}()
+
+// Submit the crests as broken ribbons on the water layer. The bridge,
+// wheel and boat then occlude them without a separate screen-space mask.
+func (w *WaterMesh) submitRipples(r *Renderer, cam *math3d.IsoCamera, ox, oy float32, mood Mood) {
+	for _, rp := range w.Ripples {
+		fade := 1 - rp.Age/rp.MaxAge
+		origin := math3d.V3(rp.X, 0, rp.Z)
+		radius := rp.radius()
+		for j := range 2 {
+			rad := radius - .45*float32(j)
+			if rad <= .09 {
+				continue
+			}
+			width, alpha := .024+.04*fade, .87*fade
+			if j == 1 {
+				width *= .66
+				alpha *= .58 * math3d.Clamp01((rad-.09)*6)
+			}
+			var prev, inner math3d.Vec3
+			visible := false
+			for i := 0; i <= len(waveRing); i++ {
+				v := waveRing[i%len(waveRing)]
+				p := origin.Add(v.Mul(rad))
+				if p.X < float32(w.MinX) || p.X > float32(w.MaxX) || p.Z < float32(w.MinZ) || p.Z > float32(w.MaxZ) {
+					visible = false
+					continue
+				}
+				p.Y = w.HeightAt(p.X, p.Z)
+				q := p.Sub(v.Mul(width))
+				if visible {
+					r.SubmitQuadUp(prev, p, q, inner, math3d.HexRGB(0xDBFFFF), alpha, .83, LayerGlint, cam, ox, oy, mood)
+				}
+				prev, inner, visible = p, q, true
 			}
 		}
-		ring.Close()
-		p.StrokePath(&ring, 1.6*(1.0-t*0.5), col)
 	}
 }

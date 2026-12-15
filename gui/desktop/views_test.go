@@ -112,11 +112,12 @@ func TestSessionsFarmSettingsDevToolsAndSplitPane(t *testing.T) {
 	}
 	sh.Navigate("/settings/remote")
 	tester.Frame()
-	if err := tester.Click("Enable Tailscale"); err != nil {
-		t.Fatalf("click Enable Tailscale: %v", err)
+	if err := tester.Click("remote-toggle"); err != nil {
+		t.Fatalf("click remote-toggle: %v", err)
 	}
-	if !wb.Settings.TailscaleEnabled {
-		t.Fatalf("expected TailscaleEnabled=true")
+	tester.Frame()
+	if tester.HasText("关闭远程访问") || tester.HasText("Disable remote access") {
+		t.Fatal("a disconnected desktop must not report remote access as enabled")
 	}
 
 	// 4. DevTools: all 5 inspector tabs

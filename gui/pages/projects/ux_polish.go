@@ -42,12 +42,13 @@ type discardFileSnapshot struct {
 type projectsUXState struct {
 	SentMessageCount    int
 	ShortcutHintOpen    bool
+	CompactedSessionID  string
 	ChangeGroupExpanded map[string]bool
 	FileFocusPath       string
 	FileFocusLine       int
 	RightHubScrolls     map[string]*myui.ScrollState
 	LocalPromptHistory  map[string][]string
-	ComposerInputRef    myui.Element
+	ComposerInputRef    *myui.TextAreaElement
 	EscStopArmedUntil   time.Time
 	LastNonSlashDraft   string
 	LastClearedDraft    *clearedDraftSnapshot
@@ -257,7 +258,7 @@ func (pg *Page) focusComposerInput() {
 	pg.mu.Lock()
 	el := pg.ux.ComposerInputRef
 	pg.mu.Unlock()
-	if el.Valid() {
+	if el != nil && el.Valid() {
 		el.Focus()
 	}
 }

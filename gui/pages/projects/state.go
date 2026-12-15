@@ -168,6 +168,7 @@ type Page struct {
 
 	rev                   *myui.Signal[uint64]
 	domains               *DomainSignals
+	pickingFolder         bool
 	MountOpenSig          *myui.Signal[bool]
 	MountPathInput        *myui.Signal[string]
 	NewProjectNameInput   *myui.Signal[string]

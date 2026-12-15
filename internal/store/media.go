@@ -100,7 +100,8 @@ func (s *MediaService) FindLibraryItem(ctx context.Context, attachmentID string)
 	return &item, nil
 }
 
-// KeepLibraryItem inserts or updates a library item; a later arrival on an active item only advances last_at.
+// KeepLibraryItem advances last_at. Adding an existing attachment back to the
+// library restores its original provenance, including job and channel references.
 func (s *MediaService) KeepLibraryItem(ctx context.Context, attachmentID string, origin protocol.LibraryOrigin, at int64) error {
 	originJSON, err := db.EncodeJSON(origin)
 	if err != nil {
@@ -258,23 +259,14 @@ func (s *MediaService) ListLibraryItems(ctx context.Context, req protocol.Librar
 	return out, nil
 }
 
-// RemoveLibraryItem soft-removes generated items (source_job_id IS NOT NULL) so they are not re-recorded,
-// and hard-deletes uploaded/fetched items.
+// RemoveLibraryItem hides the item without discarding the origin needed by undo.
+// Removed entries do not count as references during attachment garbage collection.
 func (s *MediaService) RemoveLibraryItem(ctx context.Context, attachmentID string, at int64) error {
-	_, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (struct{}, error) {
-		removedAt := sql.NullInt64{Int64: at, Valid: true}
-		var err error
-		err = sqliteQ(tx).MediaSoftRemoveLibraryItem(ctx, sqlitegen.MediaSoftRemoveLibraryItemParams{
-			RemovedAt:    removedAt,
-			AttachmentID: attachmentID,
-		})
-		if err != nil {
-			return struct{}{}, wrapErr("media.remove_library_item.soft", err)
-		}
-		err = sqliteQ(tx).MediaHardDeleteLibraryItem(ctx, attachmentID)
-		return struct{}{}, wrapErr("media.remove_library_item.hard", err)
+	err := sqliteQ(s.db.writer()).MediaSoftRemoveLibraryItem(ctx, sqlitegen.MediaSoftRemoveLibraryItemParams{
+		RemovedAt:    sql.NullInt64{Int64: at, Valid: true},
+		AttachmentID: attachmentID,
 	})
-	return err
+	return wrapErr("media.remove_library_item", err)
 }
 
 func (s *MediaService) FindJob(ctx context.Context, id string) (*protocol.MediaJobRow, error) {

@@ -435,41 +435,6 @@ func (pg *Page) DeleteIssueComment(s *shell.Shell, issueID protocol.IssueId, com
 	return err
 }
 
-// AttachIssueEvidence attaches before/after visual evidence to an acceptance row via issue.evidence.attach.
-func (pg *Page) AttachIssueEvidence(s *shell.Shell, issueID protocol.IssueId, rowID string, side protocol.EvidenceSide, label, sourcePath, attachmentID string) error {
-	if s == nil || s.Bridge == nil || issueID == "" || strings.TrimSpace(rowID) == "" {
-		return nil
-	}
-	if side == "" {
-		side = protocol.EvidenceSideAfter
-	}
-	req := protocol.IssueEvidenceInput{
-		Id:   string(issueID),
-		Row:  strings.TrimSpace(rowID),
-		Side: side,
-	}
-	if lbl := strings.TrimSpace(label); lbl != "" {
-		req.Label = &lbl
-	}
-	if sp := strings.TrimSpace(sourcePath); sp != "" {
-		req.SourcePath = &sp
-	}
-	if aid := strings.TrimSpace(attachmentID); aid != "" {
-		req.AttachmentId = &aid
-	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueEvidenceAttach.Op(), req)
-	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	if err != nil {
-		ex.statusNotice = locales.BoardUploadFailed() + err.Error()
-	} else {
-		ex.statusNotice = uxText(s, "已附加验收证据", "Evidence attached")
-	}
-	pg.extraMu.Unlock()
-	ex.bumpModalMeta(s)
-	return err
-}
-
 // SuggestBoardTriage invokes issue.triage.suggest for a backlog issue and appends the suggestion to the banner.
 func (pg *Page) SuggestBoardTriage(s *shell.Shell, issueID protocol.IssueId) error {
 	if s == nil || s.Bridge == nil {

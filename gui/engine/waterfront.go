@@ -104,58 +104,81 @@ func buildWaterfront() *mesh.Mesh {
 	return m
 }
 
-// A chain of wooded islets closes the head of the canal. Each hill narrows
-// into a crag with its own outline, canopy and exposed blue-grey rock face.
+// Karst outcrops rise in overlapping groups. Offset each summit from
+// its foot and split it into unequal spurs along a common fault line.
 func buildFoothills() *mesh.Mesh {
 	m := mesh.New("wooded_ridge")
 	c, v := math3d.HexRGB, math3d.V3
-	for i, site := range [][4]float32{{-6, 2.4, 2.4, 2.15}, {-3.6, 1.1, 2.3, 2.5}, {-1.3, -1.3, 2.65, 3.45}, {.88, -3.9, 2.2, 1.75}, {3.2, -5.8, 1.76, 1.22}, {-11, 7.2, 2.1, 1.65}, {7.1, -11.2, 2.25, 1.8}} {
+	for i, site := range [][4]float32{
+		{-11, 7.2, 2.1, 2.05}, {-8.4, 4, 1.25, 1.2}, {-6, 2.4, 2.3, 2.38},
+		{-3.6, 1.1, 1.7, 1.44}, {-1.35, -1.3, 2.44, 2.51}, {1.04, -3.7, 2, 3.24},
+		{3.4, -5.5, 1.92, 1.37}, {5.83, -8.55, 1.45, 1.9}, {7.1, -11.2, 2.3, 1.96},
+	} {
 		x, z, r, h := site[0], site[1], site[2], site[3]
-		color := c(0x648986).Mix(c(0x89aea6), float32(i%3)*.24)
-		// Shallow shelves and loose rock soften the contour at the waterline.
-		mesh.AddCylinder(m, x, -.25, z, r*1.14, r*1.09, .09, 11, c(0x6fbcb2), c(0x519b94))
-		for k := range 12 {
-			sn, cs := math.Sincos(float64(k)*.25 - .48)
-			px, pz := x+float32(cs)*r*.93, z+float32(sn)*r*.97
-			s := .095 + .06*float32((i+k*7)%5)
-			mesh.AddOctahedron(m, px, -.14, pz, s*1.48, s*1.12, s, c(0x96b1a3).Mul(.85+.05*float32(k%5)))
-		}
-		var ring [9]math3d.Vec3
-		for j, fac := range []float32{1, .86, .54, .27} {
-			var pts [9]math3d.Vec3
-			for k := range pts {
-				sn, cs := math.Sincos(float64(k)*2*math.Pi/9 + .17*float64(j))
-				d := r * fac * (.9 + .045*float32((k*7+j)%4))
-				y := h * []float32{0, .27, .72, .96}[j] * (.94 + .038*float32(k%3))
-				pts[k] = v(x+float32(cs)*d-.17*float32(j), y-.17, z+float32(sn)*d)
+		mesh.AddCylinder(m, x, -.25, z, r*1.1, r*1.09, .09, 13, c(0x66ab9c), c(0x47867e))
+		for j, spur := range [...][4]float32{{-.42, .18, .55, .72}, {.32, -.28, .58, .63}, {0, 0, .69, 1}, {.43, .22, .39, .42}} {
+			base := v(x+spur[0]*r, -.17, z+spur[1]*r)
+			height := h * spur[3]
+			radius := r * spur[2]
+			offset := v(-.18*radius, height, .08*radius)
+			if i%2 == 0 {
+				offset.X, offset.Z = -offset.Z, offset.X
 			}
-			if j != 0 {
-				for k, a := range ring {
-					next := (k + 1) % len(pts)
-					col := color.Mul(.85 + .095*float32(k%4))
-					if j == 3 {
-						col = col.Mix(c(0x77ae71), .44)
+			var prev [8]math3d.Vec3
+			for tier, profile := range [...][2]float32{{0, 1}, {.28, .76}, {.79, .48}, {.96, .35}} {
+				var ring [8]math3d.Vec3
+				for k := range ring {
+					a := float32(k)*math.Pi/4 + .19*float32(i+j)
+					t := profile[0] + .024*float32((k*7+j)%4)
+					d := radius * profile[1] * (.8 + .078*float32((k*5+i+j)%5))
+					ring[k] = base.Add(offset.Mul(t)).Add(v(d, 0, 0).RotateY(a))
+					if tier == 0 {
+						ring[k].Y = -.17
 					}
-					m.AddTriEx(a, pts[k], ring[next], col, 1, 0, true)
-					m.AddTriEx(pts[k], pts[next], ring[next], col.Mul(1.08), 1, 0, true)
 				}
+				if tier > 0 {
+					for k, a := range prev {
+						n := (k + 1) % len(ring)
+						rock := c(0x436f77).Mix(c(0x89a697), .106*float32((k*5+i*3+j)%7))
+						if tier == 3 || (k+j)%5 == 0 {
+							rock = rock.Mix(c(0x619261), .72)
+						}
+						m.AddTri(a, prev[n], ring[n], rock)
+						m.AddTri(a, ring[n], ring[k], rock.Mul(1.07))
+					}
+				}
+				prev = ring
 			}
-			ring = pts
+			top := base.Add(offset.Mul(1.064))
+			for k, a := range prev {
+				m.AddTri(a, prev[(k+1)%len(prev)], top, c(0x8ca657))
+			}
+			if j == 0 || j == 2 && i%2 == 0 {
+				ridgePine(m, top, .38*radius, i+j)
+			}
 		}
-		for k, a := range ring {
-			m.AddTriEx(a, v(x-.47, h-.1, z), ring[(k+1)%9], c(0x779f59), 1, 0, true)
-		}
-		for j := range 7 {
-			sn, cs := math.Sincos(float64(j)*.47 + .06)
-			px, pz := x+float32(cs)*r*.72, z+float32(sn)*r*.7
-			s := .36 + .11*float32((j+i)%4)
-			foliage := c(0x488476).Mix(c(0x94bf72), .115*float32((j*7+i)%6))
-			mesh.AddCylinder(m, px, 0, pz, .063, .043, s+.36, 5, c(0x674434), c(0x574032))
-			for k := range 3 {
-				y := .15 + s*(.35+.42*float32(k))
-				mesh.AddCylinder(m, px, y, pz, s*(.73-.127*float32(k)), .025, s*.88, 6, foliage, foliage.Mul(.8+.15*float32(k)))
+		for k := range 16 {
+			sn, cs := math.Sincos(float64(k)*.215 - .7)
+			shore := v(x+float32(cs)*r*.83, -.135, z+float32(sn)*r*.83)
+			size := .14 + .083*float32((i+k*7)%5)
+			mesh.AddOctahedron(m, shore.X, shore.Y, shore.Z, size*1.49, size, size, c(0x79958f))
+			if k%3 == 0 {
+				ridgePine(m, shore.Add(v(0, size*.62, 0)), .39+size, i+k)
 			}
 		}
 	}
 	return m
+}
+
+// Cluster flattened fans of needles along the trunk, with the highest
+// branch projecting toward the river.
+func ridgePine(m *mesh.Mesh, base math3d.Vec3, size float32, seed int) {
+	c := math3d.HexRGB
+	mesh.AddCylinder(m, base.X, base.Y-.07, base.Z, .056*size, .029*size, size*.89, 5, c(0x645448), c(0x564644))
+	for i := range 4 {
+		d := size * (.31 - .095*float32(i))
+		p := base.Add(math3d.V3(d, size*(.38+.162*float32(i)), 0).RotateY(float32(seed) + float32(i)*2.42))
+		tone := c(0x266353).Mix(c(0x84ab63), .158*float32(i+seed%3))
+		mesh.AddCylinder(m, p.X, p.Y, p.Z, .37*size, .18*size, .19*size, 6, tone, tone.Mul(.94))
+	}
 }

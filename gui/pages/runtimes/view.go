@@ -133,6 +133,7 @@ func renderRuntimesMainBody(s *shell.Shell, p design.Palette, st *Page, selected
 				Style(style.Width(style.Percent(100)), style.MaxWidth(780), style.Gap(24)).
 				Children(func() {
 					renderRuntimeHero(s, p, st, *selected)
+					renderRuntimeSetup(s, p, st, *selected)
 					renderRuntimeUnavailableDiagnostic(s, p, *selected)
 					renderRuntimeAccountCard(s, p, *selected)
 					renderRuntimeRunStatsCard(s, p, st, *selected)
@@ -419,6 +420,46 @@ func renderRuntimeHero(s *shell.Shell, p design.Palette, st *Page, rt protocol.R
 				}, p)
 			})
 		})
+}
+
+func renderRuntimeSetup(s *shell.Shell, p design.Palette, st *Page, rt protocol.RuntimeInfo) {
+	st.mu.Lock()
+	next, failed := st.failedSettings[rt.Id]
+	busy := st.pendingSettings[rt.Id]
+	st.mu.Unlock()
+	if busy {
+		design.Text(locales.SetupRuntimeSaving(), design.RoleMuted, p)
+		return
+	}
+	if failed {
+		msg := locales.SetupRuntimeSaveFailed(rt.Preset.Label)
+		if rt.Settings.Enabled && !next.Enabled {
+			msg = locales.SetupRuntimeDisableFailed(rt.Preset.Label)
+		}
+		myui.Row().Style(style.Align(style.Center), style.Gap(10)).Children(func() {
+			design.Text(msg, design.RoleBody, p, style.TextColor(p.Berry)).Label("runtime-save-error-" + rt.Id)
+			design.ActionButton(locales.ChatRetry(), design.ButtonSecondary, p).Label("runtime-save-retry-" + rt.Id).OnClick(func() {
+				saveRuntimeSettings(s, st, rt.Id, next)
+				s.Bump()
+			})
+		})
+	}
+	if rt.Installation.Status != protocol.InstallationStatusAvailable {
+		return
+	}
+	if !rt.Settings.Enabled {
+		design.Text(locales.SetupEnableRuntime(), design.RoleMuted, p).Label("runtime-enable-hint-" + rt.Id)
+		return
+	}
+	if (rt.Installation.Available == nil || rt.Installation.Available.Via != protocol.ViaExecutable) && (st.HasConfiguredProvider == nil || !st.HasConfiguredProvider(s)) {
+		design.ActionButton(locales.SetupRuntimeNeedsKey(), design.ButtonSecondary, p).Label("runtime-needs-key-" + rt.Id).OnClick(func() { s.Navigate("/settings/providers") })
+		return
+	}
+	if st.OnStartChat != nil {
+		myui.Row().Children(func() {
+			design.ActionButtonWithIcon("chat", locales.SetupStartChat(), design.ButtonPrimary, p).Label("runtime-start-chat-" + rt.Id).OnClick(func() { st.OnStartChat(s, rt.Id) })
+		})
+	}
 }
 
 func renderRuntimeAccountCard(s *shell.Shell, p design.Palette, rt protocol.RuntimeInfo) {

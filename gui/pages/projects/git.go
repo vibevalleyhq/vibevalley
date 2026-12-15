@@ -27,11 +27,11 @@ type GitBranch struct {
 
 // GitCommit describes one commit entry in the Git log.
 type GitCommit struct {
-	Hash      string
-	ShortHash string
-	Subject   string
-	Author    string
-	RelTime   string
+	Hash          string
+	ShortHash     string
+	Subject       string
+	Author        string
+	CommittedAtMs int64
 }
 
 type projectGitSnapshot struct {
@@ -592,7 +592,7 @@ func parseRealGitCommits(repoPath string, limit int) []GitCommit {
 	if limit <= 0 {
 		limit = 30
 	}
-	out, err := runGitCommand(repoPath, "log", "-n", strconv.Itoa(limit), "--format=%H\x1f%h\x1f%s\x1f%an\x1f%cr")
+	out, err := runGitCommand(repoPath, "log", "-n", strconv.Itoa(limit), "--format=%H\x1f%h\x1f%s\x1f%an\x1f%ct")
 	if err != nil || strings.TrimSpace(out) == "" {
 		return nil
 	}
@@ -602,12 +602,16 @@ func parseRealGitCommits(repoPath string, limit int) []GitCommit {
 		if len(parts) < 5 {
 			continue
 		}
+		seconds, err := strconv.ParseInt(strings.TrimSpace(parts[4]), 10, 64)
+		if err != nil {
+			continue
+		}
 		commits = append(commits, GitCommit{
-			Hash:      strings.TrimSpace(parts[0]),
-			ShortHash: strings.TrimSpace(parts[1]),
-			Subject:   strings.TrimSpace(parts[2]),
-			Author:    strings.TrimSpace(parts[3]),
-			RelTime:   strings.TrimSpace(parts[4]),
+			Hash:          strings.TrimSpace(parts[0]),
+			ShortHash:     strings.TrimSpace(parts[1]),
+			Subject:       strings.TrimSpace(parts[2]),
+			Author:        strings.TrimSpace(parts[3]),
+			CommittedAtMs: time.Unix(seconds, 0).UnixMilli(),
 		})
 	}
 	return commits
@@ -638,36 +642,36 @@ func gitCreateBranch(repoPath, name string) error {
 	return err
 }
 
-// computeGitTreeStatus maps each changed file path and every ancestor directory
-// to "M" (modified/deleted — warm amber) or "A" (untracked/added — leaf green).
-func computeGitTreeStatus(changes []GitChange) map[string]string {
+type gitTreeMark struct {
+	code  string
+	count int
+}
+
+// computeGitTreeStatus counts each path once even when it has both staged
+// and unstaged edits. Ancestor counts include directories not yet expanded.
+func computeGitTreeStatus(changes []GitChange) map[string]gitTreeMark {
 	if len(changes) == 0 {
 		return nil
 	}
-	status := make(map[string]string, len(changes)*3)
-	mark := func(key, st string) {
-		if key == "" || key == "." {
-			return
-		}
-		// Modified/deleted ("M") takes precedence over added ("A") on ancestor folders.
-		if prev, ok := status[key]; ok && prev == "M" {
-			return
-		}
-		status[key] = st
-	}
+	marks := make(map[string]gitTreeMark, len(changes)*2)
 	for _, ch := range changes {
 		rel := filepath.ToSlash(filepath.Clean(ch.Path))
-		if rel == "" || rel == "." {
+		if rel == "." || rel == "/" {
 			continue
 		}
-		code := "M"
-		if ch.Status == "A" {
-			code = "A"
+		mark := marks[rel]
+		seen := mark.code != ""
+		if mark.code != "A" {
+			mark.code = ch.Status
 		}
-		mark(rel, code)
-		dir := filepath.ToSlash(filepath.Dir(rel))
-		for dir != "" && dir != "." && dir != "/" {
-			mark(dir, code)
+		marks[rel] = mark
+		if seen {
+			continue
+		}
+		for dir := filepath.ToSlash(filepath.Dir(rel)); dir != "." && dir != "/"; {
+			parent := marks[dir]
+			parent.count++
+			marks[dir] = parent
 			next := filepath.ToSlash(filepath.Dir(dir))
 			if next == dir {
 				break
@@ -675,5 +679,5 @@ func computeGitTreeStatus(changes []GitChange) map[string]string {
 			dir = next
 		}
 	}
-	return status
+	return marks
 }

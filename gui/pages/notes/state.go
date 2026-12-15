@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
 	"vibevalley.dev/vibevalley/gui/engine"
@@ -38,19 +37,9 @@ const (
 	notesTabMedia      notesTab = "media"
 )
 
-// notePeerCursor represents one live collaborator presence on a note.
-type notePeerCursor struct {
-	ActorID    string
-	Name       string
-	Initials   string
-	BlockIndex int
-	Offset     int
-	Color      style.Color
-	Active     bool
-}
-
 // noteSuggestionItem represents a pending agent/user note_suggestion review banner.
 type noteSuggestionItem struct {
+	NoteID      string
 	ID          string
 	Origin      string
 	Author      string
@@ -65,6 +54,8 @@ type noteSuggestionItem struct {
 
 // noteEntry represents one item in the Notes workbench PageTree.
 type noteEntry struct {
+	Updated  int64
+	Preview  *protocol.NotePreview
 	Example  bool
 	ID       string
 	ParentID string
@@ -291,7 +282,7 @@ type Page struct {
 	// Collaborative CRDT document
 	CRDT          *crdt.Doc
 	BlockKeys     []string
-	Peers         []notePeerCursor
+	notice        noteNotice
 	Suggestions   []noteSuggestionItem
 	LastAgentOrig string
 	LastUndoCount int
@@ -333,9 +324,8 @@ type Page struct {
 
 	// Notes Library Gallery ("全部最近") & Media-Note ("媒体记录") state
 	LibraryCategory                                               string
-	LibraryRepoFilter                                             string
 	MediaSubTab                                                   string
-	MediaVideoPlaying, MediaAudioPlaying                          bool
+	recording                                                     meetingRecording
 	MediaHideAnnotations, MediaUnresolvedOnly, MediaBoxSelectMode bool
 	MediaSelectedPin                                              int
 	ux                                                            *notesUXState
@@ -424,14 +414,10 @@ func New() *Page {
 		NextNoteSeq: 1,
 		CRDT:        doc,
 		BlockKeys:   []string{"b0", "b1", "b2"},
-		Peers: []notePeerCursor{
-			{ActorID: "human-1", Name: "你", Initials: "你", BlockIndex: 0, Offset: 10, Color: style.RGB(0x4D, 0x7A, 0x2A), Active: true},
-			{ActorID: "agent-codex", Name: "沈括", Initials: "沈", BlockIndex: 2, Offset: 12, Color: style.RGB(0xD9, 0x6B, 0x27), Active: true},
-			{ActorID: "agent-reviewer", Name: "苏晴", Initials: "苏", BlockIndex: 1, Offset: 4, Color: style.RGB(0x2C, 0x6A, 0xA3), Active: true},
-		},
 		Suggestions: []noteSuggestionItem{
 			{
 				ID:          "sug-1",
+				NoteID:      "note-arch",
 				Origin:      "agent:suggestion-1",
 				Author:      "user",
 				Path:        "structure/doc.json",
@@ -482,6 +468,10 @@ func (st *Page) Close() {
 		st.CoverSurface.Release()
 		st.CoverSurface = nil
 	}
+	if st.recording.player != nil {
+		st.recording.player.Close()
+		st.recording = meetingRecording{}
+	}
 	if st.MotionProject != nil {
 		st.MotionProject.Close()
 		st.MotionProject = nil
@@ -499,9 +489,8 @@ func (st *Page) OpenLibrary(s *shell.Shell) {
 	}
 	st.mu.Lock()
 	st.ActiveTab = notesTabLibrary
-	if st.LibraryCategory == "" {
-		st.LibraryCategory = "all"
-	}
+	st.LibraryCategory = "all"
+	st.FavoritesOnly = false
 	st.mu.Unlock()
 	st.bump(s)
 }
@@ -529,12 +518,19 @@ func (st *Page) BumpDoc(s *shell.Shell) {
 	st.bumpDoc(s)
 }
 
+func (st *Page) dismissNoteDrawersLocked() {
+	st.FilesDrawerOpen = false
+	st.HistoryOpen = false
+	st.ConfirmDeleteFilePath = ""
+}
+
 // OpenFilesDrawer seeds and opens the note files drawer (used by integration tests and external callers).
 func (st *Page) OpenFilesDrawer(files []protocol.NoteFileMeta, selectedPath, draft string) {
 	if st == nil {
 		return
 	}
 	st.mu.Lock()
+	st.HistoryOpen = false
 	st.FilesDrawerOpen = true
 	st.NoteFiles = append([]protocol.NoteFileMeta(nil), files...)
 	st.SelectedFilePath = selectedPath

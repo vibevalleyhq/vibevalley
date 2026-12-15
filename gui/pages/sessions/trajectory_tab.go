@@ -179,11 +179,6 @@ func (pg *Page) renderRunHeaderCard(
 						OnClick(func() {
 							pg.compactSessionRPC(s, sid)
 						})
-					design.ActionButtonWithIcon("bolt", "Run Code", design.ButtonSecondary, p).
-						Label("sessions-action-run-code").
-						OnClick(func() {
-							pg.CodeModeOpen.Set(true)
-						})
 					design.ActionButtonWithIcon("shuffle", "Rerun", design.ButtonSecondary, p).
 						Label("sessions-action-rerun").
 						OnClick(func() {
@@ -379,38 +374,6 @@ func (pg *Page) renderSubagentsSection(
 }
 
 func (pg *Page) renderSessionDialogs(p design.Palette, s *shell.Shell, snapFn func() sessionsSnapshot) {
-	design.Dialog(pg.CodeModeOpen, design.DialogOptions{
-		ID:         "sessions-codemode-dialog",
-		Title:      "Run Code",
-		CloseLabel: "Close",
-		Width:      540,
-		Body: func() {
-			myui.Dynamic(func() {
-				s.TrackSlices(protocol.SliceMaskSessions)
-				snap := snapFn()
-				sid := snap.SelectedID
-				pg.mu.RLock()
-				res := pg.RunCodeResult[sid]
-				busy := pg.RunCodeBusy[sid]
-				pg.mu.RUnlock()
-				biztrajectory.CodeModeDialogBody(p, biztrajectory.CodeModeDialogBodyProps{
-					Script:  pg.CodeModeScript,
-					Result:  res,
-					Running: busy,
-					OnRun: func(script string) {
-						pg.runCodeSessionRPC(s, sid, script)
-					},
-					OnClose: func() {
-						pg.CodeModeOpen.Set(false)
-					},
-					OnCopy: func(text string) {
-						platform.ClipboardWrite(text)
-					},
-				})
-			})
-		},
-	}, p)
-
 	design.Dialog(pg.RerunOpen, design.DialogOptions{
 		ID:         "sessions-rerun-dialog",
 		Title:      "Rerun Session",

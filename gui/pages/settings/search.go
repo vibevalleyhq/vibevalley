@@ -86,7 +86,12 @@ func (pg *Page) activateSettingsSearchEntry(s *shell.Shell, entry settingsSearch
 	pg.uxMu.Lock()
 	ux.highlightSection, ux.highlightTitle = entry.ID, design.PickLocale(isZhLocale(s), entry.TitleZh, entry.TitleEn)
 	pg.uxMu.Unlock()
-	ux.searchIdx.Set(0)
+	for i, match := range matchSettingsSearch(ux.settingsSearch.Peek()) {
+		if match.ID == entry.ID {
+			ux.searchIdx.Set(i)
+			break
+		}
+	}
 	if entry.Action == "shortcuts" {
 		if s != nil {
 			s.OpenShortcutsModal()

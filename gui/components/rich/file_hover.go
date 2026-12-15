@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -76,11 +75,8 @@ const (
 )
 
 var (
-	fileHoverCacheMu    sync.RWMutex
-	fileHoverCache      = cache.NewSyncByteWeightedLRU[string, FileHoverSnapshot](defaultFileHoverCacheEntries, defaultFileHoverCacheBytes)
-	fileHoverInFlight   atomic.Int32
-	fileHoverInflightMu sync.Mutex
-	fileHoverDoneCond   = sync.NewCond(&fileHoverInflightMu)
+	fileHoverCacheMu sync.RWMutex
+	fileHoverCache   = cache.NewSyncByteWeightedLRU[string, FileHoverSnapshot](defaultFileHoverCacheEntries, defaultFileHoverCacheBytes)
 )
 
 func fileHoverCacheKey(parsed ParsedFileURL) string {
@@ -133,17 +129,6 @@ func loadFileHoverOffThread(parsed ParsedFileURL) fileHoverLoadResult {
 	}
 }
 
-func waitFileHoverLoadsForTest() {
-	fileHoverInflightMu.Lock()
-	for fileHoverInFlight.Load() > 0 {
-		fileHoverDoneCond.Wait()
-	}
-	fileHoverInflightMu.Unlock()
-	// Yield briefly so NewAsync's c.Post enqueues before the caller invokes tt.Frame().
-	time.Sleep(2 * time.Millisecond)
-	waitLocalImageLoadsForTest()
-}
-
 func attachFileLinkPreviewCard(
 	trigger myui.Element,
 	p design.Palette,
@@ -163,13 +148,6 @@ func attachFileLinkPreviewCard(
 		loader := myui.NewAsync(func() string {
 			return snapKey
 		}, func(_ context.Context, _ string) (fileHoverLoadResult, error) {
-			fileHoverInFlight.Add(1)
-			defer func() {
-				fileHoverInFlight.Add(-1)
-				fileHoverInflightMu.Lock()
-				fileHoverDoneCond.Broadcast()
-				fileHoverInflightMu.Unlock()
-			}()
 			return loadFileHoverOffThread(parsed), nil
 		})
 

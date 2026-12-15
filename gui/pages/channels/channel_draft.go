@@ -34,6 +34,7 @@ type channelDraft struct {
 	retry             channelIntent
 	sendKey           string
 	sending           bool
+	deliveryError     string
 }
 
 // draftFor is called with extraMu held, including when a file picker returns late.
@@ -94,6 +95,7 @@ func (pg *Page) SendChannelMessage(s *shell.Shell, channelID, body, noteCardID s
 	}
 	key := d.sendKey
 	d.sending = true
+	d.deliveryError = ""
 	d.statusNotice, d.statusNoticeIsErr = locales.ChannelsSending(), false
 	if fromComposer {
 		clearChannelScrollAnchorLocked(ex)
@@ -133,28 +135,12 @@ func (pg *Page) SendChannelMessage(s *shell.Shell, channelID, body, noteCardID s
 		if err != nil {
 			d.statusNotice, d.statusNoticeIsErr = locales.MobileMessageFailed(), true
 			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-				d.statusNotice = locales.BoardResultUnknown()
+				d.statusNotice = locales.ChannelsCheckDelivery()
 			}
+			d.deliveryError = d.statusNotice
 		} else {
 			d.statusNotice, d.statusNoticeIsErr = "", false
-			d.retry, d.sendKey = channelIntent{}, ""
-			// Settle the pieces that were sent without discarding newer edits
-			// or carrying an already-sent attachment into the next message.
-			current := d.intent(d.text, d.pendingNoteCardID)
-			if d.text == body && current.wireText == intent.wireText {
-				d.text, d.pickedNames = "", nil
-				d.composerCaret = 0
-				clearText = activeNow
-			}
-			if current.noteID == intent.noteID {
-				d.pendingNoteCardID = ""
-			}
-			if current.attachmentID == intent.attachmentID {
-				d.pendingAttachment, d.pendingAttachID, d.pendingAttachImg = "", "", nil
-			}
-			if current.reply == intent.reply {
-				d.replyingMsg = nil
-			}
+			clearText = d.acknowledge(body) && activeNow
 		}
 		message := d.statusNotice
 		ex.timelineCacheValid = false
@@ -168,4 +154,59 @@ func (pg *Page) SendChannelMessage(s *shell.Shell, channelID, body, noteCardID s
 		bumpIntSignal(ex.timelineRev)
 		pg.bump(s)
 	})
+}
+
+// acknowledge settles the originally submitted intent. Later edits belong to a new message.
+func (d *channelDraft) acknowledge(body string) bool {
+	intent := d.retry
+	clearText := false
+	d.deliveryError = ""
+	d.retry, d.sendKey = channelIntent{}, ""
+	// Settle the pieces that were sent without discarding newer edits
+	// or carrying an already-sent attachment into the next message.
+	current := d.intent(d.text, d.pendingNoteCardID)
+	if d.text == body && current.wireText == intent.wireText {
+		d.text, d.pickedNames = "", nil
+		d.composerCaret = 0
+		clearText = true
+	}
+	if current.noteID == intent.noteID {
+		d.pendingNoteCardID = ""
+	}
+	if current.attachmentID == intent.attachmentID {
+		d.pendingAttachment, d.pendingAttachID, d.pendingAttachImg = "", "", nil
+	}
+	if current.reply == intent.reply {
+		d.replyingMsg = nil
+	}
+	return clearText
+}
+
+func (pg *Page) confirmDelivery(s *shell.Shell, channelID string, delivered map[string]bool) {
+	if len(delivered) == 0 {
+		return
+	}
+	ex := pg.getExtra()
+	selected := pg.SelectedChannel()
+	pg.extraMu.Lock()
+	d := ex.channelDraft
+	if selected != channelID {
+		d = ex.draftByChannel[channelID]
+	}
+	if d == nil || d.deliveryError == "" || !delivered[d.sendKey] {
+		pg.extraMu.Unlock()
+		return
+	}
+	if selected == channelID {
+		d.text = pg.ChannelDraft.Peek()
+	}
+	if d.statusNotice == d.deliveryError {
+		d.statusNotice, d.statusNoticeIsErr = "", false
+	}
+	clearText := d.acknowledge(d.text) && selected == channelID
+	pg.extraMu.Unlock()
+	if clearText {
+		pg.ChannelDraft.Set("")
+	}
+	pg.bump(s)
 }

@@ -46,81 +46,91 @@ func renderBaseBoardView(
 		grouped[bucket] = append(grouped[bucket], r)
 	}
 
-	myui.Row().Label("base-board-view").Style(style.Grow(1), style.Gap(12)).Children(func() {
-		for _, bucket := range order {
-			items := grouped[bucket]
-			myui.Column().
-				Label("base-board-col-"+strings.ToLower(bucket)).
-				Style(
-					style.Width(230),
-					style.Padding(12),
-					style.Gap(8),
-					style.Background(p.Side),
-					style.Radius(design.DefaultRadii.XL),
-				).
-				Children(func() {
-					myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-						design.Tag(baseStatusDisplay(bucket), baseSelectTone(bucket), p)
-						design.Tag(formatCount(len(items)), design.TagToneNeutral, p)
-					})
-					for _, row := range items {
-						curRow := row
-						title := curRow.ID
-						if titleCol != nil {
-							if t := note.CellAsText(curRow.Cells[titleCol.ID]); t != "" {
-								title = t
-							}
-						}
-						myui.Column().
-							Label("base-board-card-"+curRow.ID).
-							Style(
-								style.Padding(11),
-								style.Gap(5),
-								style.Background(p.Page),
-								style.BorderWidth(1),
-								style.BorderColor(p.Line),
-								style.Radius(design.DefaultRadii.LG),
-								style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise}),
-								style.Cursor(style.CursorPointer),
-							).
-							OnClick(func() {
-								if groupCol != nil {
-									curVal := note.CellAsText(curRow.Cells[groupCol.ID])
-									nextVal := nextBaseSelectOption(*groupCol, curVal)
-									st.updateBaseCellRPC(s, noteID, curRow.ID, groupCol.ID, groupCol.Kind, nextVal)
-								}
-							}).
-							Children(func() {
-								design.Text(title, design.RoleMuted, p, style.TextColor(p.Ink))
-								for _, col := range columns {
-									if col.Kind == protocol.BaseColumnKindFormula || col.Kind == protocol.BaseColumnKindDate {
-										if txt := note.CellAsText(curRow.Cells[col.ID]); txt != "" {
-											design.Text(col.Name+": "+txt, design.RoleCode, p, style.TextColor(p.Muted))
-										}
+	boardKey := "notes:base:board:" + noteID
+	myui.Row().
+		Label("base-board-view").
+		TrackScroll(s.ScrollState(boardKey)).
+		Style(
+			style.Grow(1), style.MinHeight(0), style.MinWidth(0),
+			style.Overflow(style.ScrollX), style.Align(style.Stretch), style.Gap(12),
+		).
+		Children(func() {
+			for _, bucket := range order {
+				items := grouped[bucket]
+				myui.Column().
+					Label("base-board-col-"+strings.ToLower(bucket)).
+					Style(
+						style.Width(230), style.NoShrink(true), style.MinHeight(0),
+						style.Padding(12), style.Gap(8),
+						style.Background(p.Side), style.Radius(design.DefaultRadii.XL),
+					).
+					Children(func() {
+						myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center), style.NoShrink(true), style.Gap(6)).Children(func() {
+							design.Tag(baseStatusDisplay(bucket), baseSelectTone(bucket), p).Style(style.NoShrink(false))
+							design.Tag(formatCount(len(items)), design.TagToneNeutral, p)
+						})
+						design.ScrollContainer(p, func() {
+							for _, row := range items {
+								renderBaseBoardCard(p, columns, row, baseCardTitle(row, titleCol), func() {
+									if groupCol != nil {
+										curVal := note.CellAsText(row.Cells[groupCol.ID])
+										nextVal := nextBaseSelectOption(*groupCol, curVal)
+										st.updateBaseCellRPC(s, noteID, row.ID, groupCol.ID, groupCol.Kind, nextVal)
 									}
-								}
-							})
-					}
-				})
+								})
+							}
+						}).Style(style.Gap(8)).TrackScroll(s.ScrollState(boardKey + ":" + bucket))
+					})
+			}
+		})
+}
+
+func baseCardTitle(row protocol.BaseRow, titleCol *protocol.BaseColumn) string {
+	if titleCol != nil {
+		if title := note.CellAsText(row.Cells[titleCol.ID]); title != "" {
+			return title
 		}
-	})
+	}
+	return row.ID
+}
+
+func renderBaseBoardCard(p design.Palette, columns []protocol.BaseColumn, row protocol.BaseRow, title string, onClick func()) {
+	myui.Column().
+		Label("base-board-card-"+row.ID).
+		Style(
+			style.NoShrink(true),
+			style.Padding(11),
+			style.Gap(5),
+			style.Background(p.Page),
+			style.BorderWidth(1),
+			style.BorderColor(p.Line),
+			style.Radius(design.DefaultRadii.LG),
+			style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise}),
+			style.Cursor(style.CursorPointer),
+		).
+		OnClick(onClick).
+		Children(func() {
+			design.Text(title, design.RoleMuted, p, style.TextColor(p.Ink))
+			for _, col := range columns {
+				if col.Kind == protocol.BaseColumnKindFormula || col.Kind == protocol.BaseColumnKindDate {
+					if txt := note.CellAsText(row.Cells[col.ID]); txt != "" {
+						design.Text(col.Name+": "+txt, design.RoleCode, p, style.TextColor(p.Muted))
+					}
+				}
+			}
+		})
 }
 
 func renderBaseGalleryView(p design.Palette, s *shell.Shell, columns []protocol.BaseColumn, rows []protocol.BaseRow) {
 	titleCol := firstTitleColumn(columns)
 	design.ScrollContainer(p, func() {
-		myui.Row().Label("base-gallery-view").Style(style.Gap(12), style.Wrap(true)).Children(func() {
+		myui.Row().Label("base-gallery-view").Style(style.Gap(12), style.Wrap(true), style.Align(style.Stretch)).Children(func() {
 			for _, row := range rows {
-				title := row.ID
-				if titleCol != nil {
-					if t := note.CellAsText(row.Cells[titleCol.ID]); t != "" {
-						title = t
-					}
-				}
+				title := baseCardTitle(row, titleCol)
 				myui.Column().
 					Label("base-gallery-card-"+row.ID).
 					Style(
-						style.Width(228),
+						style.Width(256),
 						style.Background(p.Page),
 						style.BorderWidth(1),
 						style.BorderColor(p.Line),
@@ -140,20 +150,31 @@ func renderBaseGalleryView(p design.Palette, s *shell.Shell, columns []protocol.
 								if txt == "" {
 									continue
 								}
-								myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-									myui.Text(col.Name).Style(style.FontSize(11), style.TextColor(p.Faint))
-									if col.Kind == protocol.BaseColumnKindSelect {
-										design.Tag(baseStatusDisplay(txt), baseSelectTone(txt), p)
-									} else {
-										myui.Text(txt).Style(style.FontSize(11), style.TextColor(p.Muted))
-									}
-								})
+								renderBaseGalleryField(p, col, txt)
 							}
 						})
 					})
 			}
 		})
 	}).TrackScroll(s.ScrollState("notes:base:gallery")).Style(style.Grow(1), style.MinHeight(0))
+}
+
+func renderBaseGalleryField(p design.Palette, col protocol.BaseColumn, value string) {
+	align := style.Start
+	if col.Kind == protocol.BaseColumnKindSelect {
+		align = style.Center
+	}
+	myui.Row().Style(style.Gap(6), style.Align(align)).Children(func() {
+		myui.Text(col.Name).Tooltip(col.Name).Style(
+			style.FontSize(11), style.TextColor(p.Faint), style.SingleLine(true),
+			style.MinWidth(44), style.MaxWidth(76), style.NoShrink(true),
+		)
+		if col.Kind == protocol.BaseColumnKindSelect {
+			design.Tag(baseStatusDisplay(value), baseSelectTone(value), p).Style(style.NoShrink(false))
+			return
+		}
+		myui.Text(value).Style(style.FontSize(11), style.TextColor(p.Muted), style.Grow(1), style.MinWidth(0))
+	})
 }
 
 func renderBaseCalendarView(p design.Palette, s *shell.Shell, st *Page, noteID string, columns []protocol.BaseColumn, rows []protocol.BaseRow, isAcceptance bool) {

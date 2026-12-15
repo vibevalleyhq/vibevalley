@@ -25,6 +25,11 @@ func settingsGutter() style.Attr {
 
 // Render mounts the Settings page with the 5-domain × 2-level indented sidebar and breadcrumb pane.
 func (pg *Page) Render(s *shell.Shell) {
+	myui.Watch(func() string { return pg.ux.settingsSearch.Get() }, func(query, prev string) {
+		if prev != query {
+			pg.ux.searchIdx.Set(0)
+		}
+	})
 	p := s.Env.Palette
 	myui.Row().
 		Label("settings-view").
@@ -32,7 +37,7 @@ func (pg *Page) Render(s *shell.Shell) {
 		Children(func() {
 			myui.Dynamic(func() {
 				trackSignals(s)
-				tab, _, _, _, _, _ := pg.snapshotSettingsTab(s)
+				tab, _, _ := pg.snapshotSettingsTab(s)
 				pg.renderSettingsSidebar(s, p, tab)
 			})
 			myui.Column().
@@ -40,7 +45,7 @@ func (pg *Page) Render(s *shell.Shell) {
 				Children(func() {
 					myui.Dynamic(func() {
 						trackSignals(s)
-						tab, leafTitle, _, _, _, _ := pg.snapshotSettingsTab(s)
+						tab, leafTitle, _ := pg.snapshotSettingsTab(s)
 						zh := isZhLocale(s)
 						domainTitle := settingsDomainTitleForTab(tab, zh)
 						pg.extraMu.Lock()
@@ -79,10 +84,13 @@ func (pg *Page) Render(s *shell.Shell) {
 					myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
 						myui.DynamicOn(func() string {
 							trackSignals(s)
-							tab, _, _, _, _, _ := pg.snapshotSettingsTab(s)
+							tab, _, _ := pg.snapshotSettingsTab(s)
 							return tab
 						}, func(tab string) {
 							pg.mountTabWatchers(s, tab)
+							if tab == "remote" {
+								pg.RefreshRemoteStatus(s)
+							}
 							s.PersistentScroll(p, "settings:"+tab, func() {
 								trackSignals(s)
 								pg.renderSettingsPageBody(s, p)
@@ -205,7 +213,7 @@ func (pg *Page) requestSelectTab(s *shell.Shell, targetID string) {
 	if targetID == "profile" {
 		targetID = "general"
 	}
-	activeTab, _, _, _, _, _ := pg.snapshotSettingsTab(s)
+	activeTab, _, _ := pg.snapshotSettingsTab(s)
 	if targetID == activeTab {
 		return
 	}
@@ -331,7 +339,7 @@ func settingsTabDesc(tab string, zh bool) string {
 	}
 }
 
-func (pg *Page) snapshotSettingsTab(s *shell.Shell) (string, string, string, []ProviderConfig, string, bool) {
+func (pg *Page) snapshotSettingsTab(s *shell.Shell) (string, string, string) {
 	pg.mu.RLock()
 	tab := pg.Tab
 	if s != nil {
@@ -342,22 +350,16 @@ func (pg *Page) snapshotSettingsTab(s *shell.Shell) (string, string, string, []P
 	if tab == "" || tab == "profile" {
 		tab = "general"
 	}
-	providers := append([]ProviderConfig(nil), pg.ProviderConfigs...)
-	selProvID := pg.SelectedProviderID
-	tailscale := pg.TailscaleEnabled
 	pg.mu.RUnlock()
 
 	zh := isZhLocale(s)
 	pageTitle := settingsTabTitleLocale(tab, zh)
 	pageDesc := settingsTabDesc(tab, zh)
-	return tab, pageTitle, pageDesc, providers, selProvID, tailscale
+	return tab, pageTitle, pageDesc
 }
 
 func (pg *Page) renderSettingsPageBody(s *shell.Shell, p design.Palette) {
-	tab, _, pageDesc, _, _, tailscale := pg.snapshotSettingsTab(s)
-	pg.mu.RLock()
-	pairCode := pg.PairingCode
-	pg.mu.RUnlock()
+	tab, _, pageDesc := pg.snapshotSettingsTab(s)
 
 	myui.Column().
 		Style(style.Width(style.Percent(100)), style.Align(style.Start), style.PaddingTop(20), style.PaddingBottom(36), settingsGutter(), style.Background(p.Page)).
@@ -391,7 +393,7 @@ func (pg *Page) renderSettingsPageBody(s *shell.Shell, p design.Palette) {
 					case "connectors":
 						pg.renderConnectorsSettingsPanel(s, p)
 					case "remote":
-						pg.renderRemotePairingPanel(s, p, tailscale, pairCode)
+						pg.renderRemotePairingPanel(s, p)
 					case "updates":
 						pg.renderUpdatesPanel(s, p)
 					case "storage":
@@ -413,15 +415,6 @@ func (pg *Page) readyProviderCountBadge() string {
 		}
 	}
 	pg.extraMu.Unlock()
-	if n == 0 {
-		pg.mu.RLock()
-		for _, cfg := range pg.ProviderConfigs {
-			if cfg.Configured {
-				n++
-			}
-		}
-		pg.mu.RUnlock()
-	}
 	if n <= 0 {
 		return ""
 	}

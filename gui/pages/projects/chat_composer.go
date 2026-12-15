@@ -377,6 +377,7 @@ func buildComposerSnapshot(s *shell.Shell, pg *Page, opts ChatComposerOptions) c
 
 	pg.mu.Lock()
 	hintOpen := pg.ux.ShortcutHintOpen
+	compacted := opts.SessionID != "" && opts.SessionID == pg.ux.CompactedSessionID
 	pg.mu.Unlock()
 	quoteText, quoteSource := getComposerQuote(pg, opts.SessionID)
 
@@ -422,6 +423,7 @@ func buildComposerSnapshot(s *shell.Shell, pg *Page, opts ChatComposerOptions) c
 		BranchRemoved:         branchRemoved,
 		SentCount:             pg.composerSentCount(opts),
 		ShortcutHintOpen:      hintOpen,
+		Compacted:             compacted,
 		Zh:                    zh,
 	}
 }
@@ -459,7 +461,7 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 			clearComposerQuote(pg)
 			pg.bumpDomains(s, DomainComposer)
 		},
-		OnBindInput: func(el myui.Element) {
+		OnBindInput: func(el *myui.TextAreaElement) {
 			pg.mu.Lock()
 			pg.ux.ComposerInputRef = el
 			pg.mu.Unlock()
@@ -472,6 +474,11 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 			}
 		},
 		OnDraftChange: func(draft string) {
+			if draft != "" {
+				pg.mu.Lock()
+				pg.ux.CompactedSessionID = ""
+				pg.mu.Unlock()
+			}
 			pg.recordActiveDraftChanged(s, draft)
 		},
 		OnPaste: func(pastedText string) bool {

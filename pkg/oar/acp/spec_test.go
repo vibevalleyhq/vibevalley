@@ -96,6 +96,25 @@ func TestOptionSetAndMatchingMode(t *testing.T) {
 	}
 }
 
+func TestAllowOnceNeverSelectsPersistentGrant(t *testing.T) {
+	opts := OptionSetFromJSON(json.RawMessage(`[{"kind":"allow_always","optionId":"persistent"},{"kind":"reject_once","optionId":"reject"}]`))
+	if id, err := opts.Pick(core.AllowOnce()); err == nil || id != nil {
+		t.Fatalf("allow_once without an exact choice: id=%v error=%v", id, err)
+	}
+	if id, err := opts.Pick(core.AllowAlways()); err != nil || id == nil || *id != "persistent" {
+		t.Fatalf("explicit persistent grant: id=%v error=%v", id, err)
+	}
+	// A failed single-use choice must leave the live request available to deny.
+	d := AcpDriver{shared: &acpShared{pending: core.NewPendingTable[*pendingPermission]()}}
+	d.shared.pending.Insert("req", &pendingPermission{options: opts})
+	if err := d.RespondPermission(t.Context(), "req", core.AllowOnce()); err == nil {
+		t.Fatal("accepted an unsupported one-time grant")
+	}
+	if err := d.RespondPermission(t.Context(), "req", core.Deny(nil)); err != nil {
+		t.Fatalf("cannot deny the pending request after an unsupported grant: %v", err)
+	}
+}
+
 func TestAcpSessionNewFromOpencodeFixtureListsModels(t *testing.T) {
 	fixturePath := filepath.Join("..", "testdata", "fixtures", "acp-opencode-error.jsonl")
 	raw, err := os.ReadFile(fixturePath)

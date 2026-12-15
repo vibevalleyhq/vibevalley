@@ -34,6 +34,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/server"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/internal/server/runtimebridge"
+	"vibevalley.dev/vibevalley/locales"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
@@ -478,39 +479,12 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 	switch {
 	case opts.InProc != nil:
 		_ = b.AttachEmbedded(NewGatewayAdapter(opts.InProc))
-	case opts.RemoteURL != "":
-		if opts.AsyncBoot {
-			app.bootTasks = kitcore.NewTaskGroup(ctx)
-			app.bootTasks.Go("desktop-remote-boot", func(bootCtx context.Context) {
-				if err := b.AttachRemote(bootCtx, opts.RemoteURL, opts.RemoteToken); err != nil && bootCtx.Err() == nil {
-					slog.Warn("remote bridge connect deferred", "url", opts.RemoteURL, "err", err)
-				}
-			})
-		} else if err := b.AttachRemote(ctx, opts.RemoteURL, opts.RemoteToken); err != nil {
-			slog.Warn("remote bridge connect deferred", "url", opts.RemoteURL, "err", err)
-		}
 	case opts.AsyncBoot:
-		// Keep Bridge in ConnBooting so mygo.App.Run() renders OpeningView immediately (<100ms)
-		// while the embedded server initializes in the background and transitions to ConnReady.
-		app.bootTasks = kitcore.NewTaskGroup(ctx)
-		app.bootTasks.Go("desktop-embedded-boot", func(bootCtx context.Context) {
-			bootStart := time.Now()
-			if err := bootEmbeddedServer(bootCtx, app, opts); err != nil {
-				if bootCtx.Err() != nil {
-					return
-				}
-				slog.Error("embedded server async boot failed", "err", err)
-				b.SetStatus(bridge.ConnFailed, err.Error())
-				return
-			}
-			app.bootMu.Lock()
-			srvURL := app.ServerURL
-			app.bootMu.Unlock()
-			slog.Info("vibevalley.desktop.server_ready",
-				"server_boot_ms", time.Since(bootStart).Milliseconds(),
-				"server_url", srvURL,
-			)
-		})
+		app.startAsync(ctx, opts)
+	case opts.RemoteURL != "":
+		if err := b.AttachRemote(ctx, opts.RemoteURL, opts.RemoteToken); err != nil {
+			slog.Warn("remote bridge connect deferred", "err", err)
+		}
 	default:
 		if err := bootEmbeddedServer(ctx, app, opts); err != nil {
 			app.Close(ctx)
@@ -572,6 +546,47 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 	return app, nil
 }
 
+// Retry the original bootstrap until a transport is attached. The normal
+// reconnect probe can only run after the first successful attachment.
+func (app *DesktopApp) startAsync(ctx context.Context, opts DesktopOptions) {
+	app.bootTasks = kitcore.NewTaskGroup(ctx)
+	var running atomic.Bool
+	start := func() {
+		if !running.CompareAndSwap(false, true) {
+			return
+		}
+		if status, _ := app.Bridge.Status(); status == bridge.ConnReady {
+			running.Store(false)
+			return
+		}
+		app.Bridge.SetStatus(bridge.ConnBooting, "")
+		app.bootTasks.Go("desktop-boot", func(bootCtx context.Context) {
+			defer running.Store(false)
+			started := time.Now()
+			var err error
+			if opts.RemoteURL != "" {
+				err = app.Bridge.AttachRemote(bootCtx, opts.RemoteURL, opts.RemoteToken)
+			} else {
+				err = bootEmbeddedServer(bootCtx, app, opts)
+			}
+			if err != nil {
+				if bootCtx.Err() == nil {
+					slog.Warn("desktop connection deferred", "err", err)
+					app.Bridge.SetStatus(bridge.ConnFailed, err.Error())
+				}
+				return
+			}
+			app.Shell.SetReconnectHook(nil)
+			app.bootMu.Lock()
+			srvURL := app.ServerURL
+			app.bootMu.Unlock()
+			slog.Info("vibevalley.desktop.server_ready", "server_boot_ms", time.Since(started).Milliseconds(), "server_url", srvURL)
+		})
+	}
+	app.Shell.SetReconnectHook(start)
+	start()
+}
+
 func bootEmbeddedServer(ctx context.Context, app *DesktopApp, opts DesktopOptions) error {
 	var cfg server.Config
 	if opts.EmbeddedConfig != nil {
@@ -590,6 +605,7 @@ func bootEmbeddedServer(ctx context.Context, app *DesktopApp, opts DesktopOption
 		cfg.FakeMode = true
 	}
 
+	app.Shell.SetOpeningStep(locales.ShellBootOpeningData)
 	srvApp, err := server.CreateApp(ctx, cfg)
 	if err != nil {
 		var startErr *server.StartError
@@ -602,39 +618,55 @@ func bootEmbeddedServer(ctx context.Context, app *DesktopApp, opts DesktopOption
 				app.bootMu.Lock()
 				app.ServerURL = info.Url
 				app.bootMu.Unlock()
+				app.Shell.SetOpeningStep(locales.ShellConnectingService)
 				return app.Bridge.AttachRemote(ctx, info.Url, tok)
 			}
 		}
 		return fmt.Errorf("embedded server boot: %w", err)
 	}
-	app.bootMu.Lock()
-	app.ServerApp = srvApp
-	app.bootMu.Unlock()
-
+	// Keep a failed attempt from holding the home lock or listener on retry.
+	var listener *gateway.Listener
+	var announced *env.Announced
+	defer func() {
+		if err == nil {
+			return
+		}
+		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if listener != nil {
+			_ = listener.Shutdown(cleanup)
+		}
+		_ = srvApp.Close(cleanup)
+		if announced != nil {
+			_ = announced.Close()
+		}
+	}()
+	app.Shell.SetOpeningStep(locales.ShellBootStartingListener)
 	port := opts.ServerPort
 	if !opts.ServerPortSet {
 		port = env.DefaultPort()
 	}
-	listener, err := srvApp.ServeLoopback(fmt.Sprintf("127.0.0.1:%d", port))
+	listener, err = srvApp.ServeLoopback(fmt.Sprintf("127.0.0.1:%d", port))
 	if err != nil && port != 0 {
 		listener, err = srvApp.ServeLoopback("127.0.0.1:0")
 	}
 	if err != nil {
 		return fmt.Errorf("embedded server listen: %w", err)
 	}
-	app.bootMu.Lock()
-	app.Listener = listener
-	app.ServerURL = listener.URL()
-	app.bootMu.Unlock()
-
-	announced, err := env.Announce(opts.HomeDir, listener.URL(), listener.LocalToken())
+	announced, err = env.Announce(opts.HomeDir, listener.URL(), listener.LocalToken())
 	if err != nil {
 		return fmt.Errorf("announce server.json: %w", err)
 	}
+	app.Shell.SetOpeningStep(locales.ShellConnectingService)
+	inproc := gateway.NewInProcBridge(srvApp.Router())
+	if err = app.Bridge.AttachEmbedded(NewGatewayAdapter(inproc)); err != nil {
+		return err
+	}
 	app.bootMu.Lock()
+	app.ServerApp = srvApp
+	app.Listener = listener
+	app.ServerURL = listener.URL()
 	app.Announced = announced
 	app.bootMu.Unlock()
-
-	inproc := gateway.NewInProcBridge(srvApp.Router())
-	return app.Bridge.AttachEmbedded(NewGatewayAdapter(inproc))
+	return nil
 }

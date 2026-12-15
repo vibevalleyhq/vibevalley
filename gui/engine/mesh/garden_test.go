@@ -9,7 +9,7 @@ import (
 func TestCourtyardMeshes(t *testing.T) {
 	lib := DefaultLibrary()
 	parts := lib.HelperParts(math3d.HexRGB(0x2C4278), math3d.HexRGB(0xF2C258), math3d.HexRGB(0x18151D), true)
-	models := []*Mesh{BuildGardenWall(), lib.Well, lib.ProduceCart, parts.Body, parts.LimbPos, parts.LimbNeg, parts.Parcel}
+	models := []*Mesh{BuildGardenWall(), lib.Well, lib.ProduceCart, parts.Body, parts.Head, parts.Eyes, parts.Sleeve, parts.Cuff, parts.Leg, parts.Boot, lib.Parcel, lib.Book, lib.Terminal, lib.WateringCan, lib.Teacup}
 	for _, asset := range []string{"bench", "willow", "bamboo", "boat", "lantern", "rockery"} {
 		m := lib.Decoration(asset)
 		if asset != "lantern" && m == lib.Decoration("lantern") {

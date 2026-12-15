@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -22,35 +23,41 @@ import (
 
 // Page owns UI state and env/MCP editors for the `/runtimes` route.
 type Page struct {
-	mu                 sync.Mutex
-	OnOpenDashboardTab func(tab string)
-	loadStatus         state.AsyncStatus
-	hasProbedModels    bool
-	lastSessionsSeq    int64
-	runtimes           []protocol.RuntimeInfo
-	selectedID         string
-	sidebarOpen        bool
-	inspectorOpen      bool
-	modelPickerOpen    bool
-	modelPickerSig     *myui.Signal[bool]
-	syncedSelectedID   string
-	binPathInput       *myui.Signal[string]
-	maxWorkingInput    *myui.Signal[string]
-	EnvKeyInput        *myui.Signal[string]
-	EnvValInput        *myui.Signal[string]
-	MCPNameInput       *myui.Signal[string]
-	MCPCmdInput        *myui.Signal[string]
-	refreshCount       int
-	envExpanded        map[string]bool
-	envReveal          map[string]bool
-	oarInventory       map[string]runtimeOarInventory
-	oarTabSigs         map[string]*myui.Signal[string]
+	mu                    sync.Mutex
+	OnOpenDashboardTab    func(tab string)
+	OnStartChat           func(*shell.Shell, string)
+	HasConfiguredProvider func(*shell.Shell) bool
+	pendingSettings       map[string]bool
+	failedSettings        map[string]protocol.RuntimeSettings
+	loadStatus            state.AsyncStatus
+	hasProbedModels       bool
+	lastSessionsSeq       int64
+	runtimes              []protocol.RuntimeInfo
+	selectedID            string
+	sidebarOpen           bool
+	inspectorOpen         bool
+	modelPickerOpen       bool
+	modelPickerSig        *myui.Signal[bool]
+	syncedSelectedID      string
+	binPathInput          *myui.Signal[string]
+	maxWorkingInput       *myui.Signal[string]
+	EnvKeyInput           *myui.Signal[string]
+	EnvValInput           *myui.Signal[string]
+	MCPNameInput          *myui.Signal[string]
+	MCPCmdInput           *myui.Signal[string]
+	refreshCount          int
+	envExpanded           map[string]bool
+	envReveal             map[string]bool
+	oarInventory          map[string]runtimeOarInventory
+	oarTabSigs            map[string]*myui.Signal[string]
 }
 
 // New constructs a Runtimes page with initialized editor signals.
 func New() *Page {
 	return &Page{
 		sidebarOpen:     true,
+		pendingSettings: make(map[string]bool),
+		failedSettings:  make(map[string]protocol.RuntimeSettings),
 		modelPickerSig:  myui.NewSignal(false),
 		binPathInput:    myui.NewSignal(""),
 		maxWorkingInput: myui.NewSignal(""),
@@ -248,12 +255,6 @@ func ensureRuntimesLoaded(s *shell.Shell, st *Page, force bool) {
 		return
 	}
 	st.lastSessionsSeq = sessSeq
-	if platform.IsAppRunning() && len(st.runtimes) == 0 {
-		st.runtimes = state.DefaultLocalRuntimes()
-		if st.selectedID == "" && len(st.runtimes) > 0 {
-			st.selectedID = st.runtimes[0].Id
-		}
-	}
 	st.mu.Unlock()
 
 	work := func(_ context.Context) {
@@ -277,15 +278,13 @@ func fetchRuntimesSync(s *shell.Shell, st *Page, force bool) {
 	} else {
 		loaded, _ = shell.CallRPC[[]protocol.RuntimeInfo](context.Background(), s, protocol.EndpointRuntimeList, nil)
 	}
-	if len(loaded) == 0 {
-		loaded = state.DefaultLocalRuntimes()
-	}
 
 	st.mu.Lock()
 	st.runtimes = loaded
 	st.loadStatus.Succeed("")
 	st.hasProbedModels = state.RuntimesHaveLiveModels(loaded)
 	if force {
+		clear(st.failedSettings)
 		st.refreshCount++
 	}
 	var toSync *protocol.RuntimeInfo
@@ -337,7 +336,11 @@ func refreshSingleRuntime(s *shell.Shell, st *Page, id string) {
 			}
 		}
 		st.refreshCount++
+		delete(st.failedSettings, id)
 		st.mu.Unlock()
+		if s.Store != nil && s.Store.Catalog != nil {
+			s.Store.Catalog.UpsertRuntime(updated)
+		}
 		return
 	}
 	ensureRuntimesLoaded(s, st, true)
@@ -347,8 +350,20 @@ func saveRuntimeSettings(s *shell.Shell, st *Page, id string, next protocol.Runt
 	if next.Env == nil {
 		next.Env = map[string]string{}
 	}
-	var updated *protocol.RuntimeInfo
-	if got, err := shell.CallRPC[protocol.RuntimeInfo](context.Background(), s, protocol.EndpointRuntimeSettingUpdate, protocol.RuntimeSettingUpdateInput{
+	st.mu.Lock()
+	if st.pendingSettings[id] {
+		st.mu.Unlock()
+		return
+	}
+	if s == nil || s.Bridge == nil {
+		st.failedSettings[id] = next
+		st.mu.Unlock()
+		return
+	}
+	st.pendingSettings[id] = true
+	delete(st.failedSettings, id)
+	st.mu.Unlock()
+	shell.CallRPCAsync(s, "save-runtime-"+id, 10*time.Second, protocol.EndpointRuntimeSettingUpdate, protocol.RuntimeSettingUpdateInput{
 		Id:            id,
 		Enabled:       next.Enabled,
 		BinPath:       next.BinPath,
@@ -357,21 +372,26 @@ func saveRuntimeSettings(s *shell.Shell, st *Page, id string, next protocol.Runt
 		Env:           next.Env,
 		DailyBudget:   next.DailyBudget,
 		MaxWorking:    next.MaxWorking,
-	}); err == nil && got.Id != "" {
-		updated = &got
-	}
-	st.mu.Lock()
-	for i := range st.runtimes {
-		if st.runtimes[i].Id == id {
-			if updated != nil {
-				st.runtimes[i] = *updated
-			} else {
-				st.runtimes[i].Settings = next
+	}, func(got protocol.RuntimeInfo, err error) {
+		st.mu.Lock()
+		delete(st.pendingSettings, id)
+		confirmed := err == nil && got.Id == id && got.Settings.Enabled == next.Enabled
+		if !confirmed {
+			st.failedSettings[id] = next
+		} else {
+			for i, rt := range st.runtimes {
+				if rt.Id == id {
+					st.runtimes[i] = got
+					break
+				}
 			}
-			break
 		}
-	}
-	st.mu.Unlock()
+		st.mu.Unlock()
+		if confirmed && s.Store != nil && s.Store.Catalog != nil {
+			s.Store.Catalog.UpsertRuntime(got)
+		}
+		s.Bump()
+	})
 }
 
 func runtimeVersionString(rt protocol.RuntimeInfo) string {

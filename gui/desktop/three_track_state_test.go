@@ -86,7 +86,13 @@ func TestThreeTrackAllSevenWorkTrunksNeverPolluteShellRev(t *testing.T) {
 	// 5. /notes: Single-source Track 1 popovers + Track 2 block/doc bumps.
 	sh.Navigate(string(shell.RouteNotes))
 	tester.Frame()
+	tester.Frame() // Apply the sidebar layout selected from the measured split width.
 	assertNoShellRevPollution("notes", func() {
+		// Split view leaves space for just one side panel. Reveal the page tree first.
+		if err := tester.Click("notes-expand-sidebar"); err != nil {
+			t.Fatalf("expand page tree in split view: %v", err)
+		}
+		tester.Frame()
 		if err := tester.Click("notes-new-note"); err != nil {
 			t.Fatalf("click notes-new-note: %v", err)
 		}

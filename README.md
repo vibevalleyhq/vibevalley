@@ -1,24 +1,33 @@
 # VibeValley · 码农场物语
 
 > **写代码，如收菜 · Coding, like harvest time.**
->
-> **给本地 AI 编码小队配上共同大脑与 3 分钟可视化收成台 —— 别的工具帮你生成得更快，VibeValley 帮你在 AI 狂飙时不把项目改烂。**
->
-> *A shared brain and a 3-minute visual harvest bench for your local AI coding squad — other tools help you generate faster; VibeValley keeps AI from breaking your codebase at full speed.*
 
-组合 `Cursor`、`Obsidian`、`Linear` 或多终端 CLI 时，常遇到两道断层：切换 `Claude Code`、`Codex`、`Antigravity` 就丢失共享背景；任务跑完只甩回几千行裸 Diff。**VibeValley** 把**共同大脑**、**3 分钟可视化收成台**与**渐进秩序**收进纯 Go 1.27 + [MyGo](https://github.com/egoist/mygo)（`CGO_ENABLED=0`）原生工作台；同时在江南农场与 macOS Swift 灵动岛上平静呈现真实进度（[概念](docs/concepts.md)）。
+VibeValley 是一款本地 AI 编码工作台。你可以先在看板上记下需求，再把工单交给 Claude Code、Codex 或内置助手 Vivian。执行记录、代码差异和验收结果都能从同一张工单查看。
+
+[从源码运行](#从源码运行) · [首次启动](#首次启动) · [使用指南](docs/guide.md) · [架构总览](docs/architecture.md)
 
 ![纸雕农场：仓库化作江南院落，真实执行进度长成庄稼](docs/images/farm.png)
 
-## 核心卖点 · 三大支柱（3-Minute Wedge）
+## 首次启动
 
-| 支柱 | 在 VibeValley 里 |
+在左侧选「工单」，切到「看板」。还没有工单时，中央有两个入口。**记录需求只需要一个标题，无需先关联仓库或配置 API 密钥。**
+
+| 你想做什么 | 从看板开始 |
 |---|---|
-| **1. 共同大脑（Living Context）** | **3+1 规范原语 `Note`**（结构化文档 `doc`、四视图多维表 `base`、原生白板画布 `canvas`、多媒体工程 `media`）按目录持久化，基于 `pkg/crdt` 支持多人多 Agent 实时共编、按 `origin` 审计历史与双向图谱；经本机 **两工具渐进网关 `/mcp`**（`vv_list_tools` + `vv_call_tool`）直接连通已登录的 `Claude Code`、`Codex`、`Antigravity`（`agy` / ACP）与内置 `Vivian` 运行时——**中途无损换环境也不丢上下文**。 |
-| **2. 3 分钟可视化收成台（Visual Harvest）** | 每个并发分支完成时不再甩回几千行裸 Diff，而是自动回写图文并茂的**可视化收成单**（`DeliveryReceipt`）：**KPI 指标卡**、**Before/After 对比滑杆**、**SVG 架构/流程图**与**干净提交链**（分支、Diff 与冲突预检）。让你在 **3 分钟内看清改了什么、靠什么证伪**，敢拍板合入 `main` 或提 PR。 |
-| **3. 渐进不改烂（Progressive Control）** | **BYO 零抽成 · 分田隔离 · 秩序守门**：纯 Go + MyGo 原生渲染、本机 `127.0.0.1` 数据主权，零云端加价直接驱使你本机已有订阅；每个任务独占分支与 `git worktree`（最多 6 路并发，每仓默认 3 路），配合环境额度与每日预算护栏、窄切片验收标准与随时打回机制，在 AI 狂飙时不把项目改烂。 |
+| 打开已有代码 | 点「打开项目」，在系统窗口选择本地 Git 仓库。核对「项目」页预填的路径，点「挂载」确认。取消选择会留在看板。 |
+| 先记一条需求 | 点「先写工单」，输入标题，点「创建工单」。第一张卡片出现在「待办」列，之后可用右上角的「新工单」继续添加。 |
 
-配套表面保持克制：`cmd/vibevalley` 内建 `libghostty-vt.dylib` 原生终端、频道话题、持久记忆与 `gui/engine` 3D 江南农场，由 `apps/island` 提供 macOS 灵动岛；接入微信、飞书、QQ 远程派活；`cmd/vibevalley-server` 可独立部署并按需开启 Bearer 令牌保护的 Tailscale/局域网远程门，配纯 Go CLI `cmd/vibevalley-cli`（[架构总览](docs/architecture.md)）。
+![空看板中央的「打开项目」和「先写工单」两个入口](docs/images/board-start.png)
+
+想先整理资料，可以在「项目」页选「新建空白项目」。准备让 AI 开工时，在「环境」里启用已登录的本机编码工具，或在「设置」里为内置助手配置模型供应商和密钥。详见[工单全流程](docs/guide.md#工单全流程)。
+
+## 从需求到验收
+
+| 阶段 | 工作台里的操作 |
+|---|---|
+| 整理上下文 | 在「笔记」里用文档、多维表格、白板或多媒体工程整理资料。编码环境通过本机 [MCP 网关](docs/architecture.md) 读取项目上下文。 |
+| 并行开发 | 在「频道」说明目标和验收标准。并行任务可以使用独立的 Git worktree 和分支。通过工单、江南农场或 macOS 灵动岛跟进执行进度。 |
+| 验收改动 | 打开工单核对提交、代码差异和验证结果。需要返工时在工单话题里补充要求，通过后合入主分支或提交 PR。 |
 
 > [!WARNING]
 > **版本稳定性与风险提示（Use at your own risk）**：
@@ -26,6 +35,35 @@
 > - **无沙箱、无逐条权限确认**：编码 Agent 会话在本机直接执行命令与修改文件；请仅挂载信任的代码仓库。本机 HTTP 门仅监听 `127.0.0.1`，切勿直接暴露到公网；如需跨设备访问，请使用内置的受认证远程访问门并配合 Tailscale。
 
 ![全局地图：每个仓库一座岛，清晰呈现并发上限与在办任务](docs/images/map.png)
+
+## 快速开始
+
+### 环境要求
+
+- 桌面端使用 Apple Silicon Mac，运行 macOS 14 或更高版本。独立服务端和命令行支持跨平台编译。
+- 从源码构建需要 Go `1.27.3`（见 [go.mod](go.mod)）、GNU Make 和 Git。构建 macOS 灵动岛还需要 Xcode 和 Swift 6。
+- 可选的本机编码环境包括 [Claude Code](https://docs.anthropic.com/en/docs/claude-code)、[Codex](https://github.com/openai/codex)、Antigravity（`agy`）和其他 ACP 环境。
+
+### 从源码运行
+
+```bash
+git clone https://github.com/vibevalleyhq/vibevalley.git && cd vibevalley
+make check                          # lint（go vet + mygo i18n/vet + ward all）+ go test ./...
+make build                          # 编译全部纯 Go 二进制（CGO_ENABLED=0）
+make dev                            # 启动 MyGo 原生桌面端（内嵌服务端）
+```
+
+> [!NOTE]
+> 端口与数据目录按发布通道隔离：`dev` 默认 `127.0.0.1:8790` / `~/.vibevalley-dev`，`release` 默认 `127.0.0.1:8787` / `~/.vibevalley`（`alpha 8789`、`beta 8788`，均可用 `VIBEVALLEY_HOME` / `VIBEVALLEY_PORT` / `VIBEVALLEY_CHANNEL` / `VIBEVALLEY_DATABASE_URL` 覆盖，见 [核心状态](docs/subsystems/core.md)）。
+
+独立运行服务端、命令行与 macOS 灵动岛测试：
+
+```bash
+make dev-server                                      # 独立服务端（dev 默认 127.0.0.1:8790）
+go run ./cmd/vibevalley-cli doctor                   # 检查服务端、切片流、环境与密钥
+go run ./cmd/vibevalley-cli --json issue list        # 以原始 JSON 列出工单
+make island-test                                     # 运行 macOS Swift 灵动岛单元测试
+```
 
 ## 架构一眼看懂
 
@@ -50,44 +88,6 @@ flowchart LR
 - **纯规则与投影内核**（`internal/core`）：统一承担任务状态机、轨迹折叠、定时任务计算，以及 6 路域切片（`board`、`sessions`、`collab`、`inbox`、`ops`、`farm`）纯投影。
 - **强类型协议单源**（`internal/protocol`）：Go 结构体与端点表统一声明全部 `/api/v1`、SSE、VDP 与宿主契约，进门一次解码。详见 [docs/architecture.md](docs/architecture.md)。
 - **原生客户端与 CLI**（`cmd/vibevalley`、`cmd/vibevalley-cli`、`apps/island`）：桌面端、CLI 与独立服务端共用同一套强类型契约与 6 路切片流。
-
-## 快速开始
-
-### 环境要求
-
-- **系统**：macOS（Apple Silicon，macOS 14 或更高版本，含 Swift 6 用于 `apps/island`）；独立服务端与命令行可跨平台编译运行纯 Go 二进制（`CGO_ENABLED=0`）。
-- **工具链**：Go `1.27.3`（照 `go.mod`）、GNU `make`（系统自带）、Xcode / Swift 6（构建 macOS 刘海灵动岛）。
-- **编码环境与密钥**：至少一个已登录本机环境——[Claude Code](https://docs.anthropic.com/en/docs/claude-code)、[Codex](https://github.com/openai/codex)、Antigravity（`agy`）或其他 ACP 环境（或仅用内置运行时）；另需一把 [DeepSeek](https://platform.deepseek.com/) API 密钥供主助手与内置运行时使用。
-
-### 从源码运行
-
-```bash
-git clone https://github.com/vibevalleyhq/vibevalley.git && cd vibevalley
-make check                          # lint（go vet + mygo i18n/vet + ward all）+ go test ./...
-make build                          # 编译全部纯 Go 二进制（CGO_ENABLED=0）
-make dev                            # 启动 MyGo 原生桌面端（内嵌服务端）
-```
-
-> [!NOTE]
-> 端口与数据目录按发布通道隔离：`dev` 默认 `127.0.0.1:8790` / `~/.vibevalley-dev`，`release` 默认 `127.0.0.1:8787` / `~/.vibevalley`（`alpha 8789`、`beta 8788`，均可用 `VIBEVALLEY_HOME` / `VIBEVALLEY_PORT` / `VIBEVALLEY_CHANNEL` / `VIBEVALLEY_DATABASE_URL` 覆盖，见 [核心状态](docs/subsystems/core.md)）。
-
-独立运行服务端、命令行与 macOS 灵动岛测试：
-
-```bash
-make dev-server                                      # 独立服务端（dev 默认 127.0.0.1:8790）
-go run ./cmd/vibevalley-cli doctor                   # 检查服务端、切片流、环境与密钥
-go run ./cmd/vibevalley-cli --json issue list        # 以原始 JSON 列出工单
-make island-test                                     # 运行 macOS Swift 灵动岛单元测试
-```
-
-### 首次启动
-
-1. 在「设置」填入 DeepSeek API 密钥（保存于 `$VIBEVALLEY_HOME/settings.json`）。
-2. 在「环境」启用本机已安装的编码环境（Claude Code、Codex、Antigravity 等）。
-3. 在「工作区」添加、克隆或新建本地仓库。
-4. 在「内容」写需求笔记，或在「频道」向主助手派单并验收收成单。
-
-更多日常用法见 [使用指南](docs/guide.md)。
 
 ## 如何贡献
 

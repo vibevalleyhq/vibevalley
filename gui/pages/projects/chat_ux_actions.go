@@ -1,7 +1,6 @@
 package projects
 
 import (
-	"context"
 	"fmt"
 	"math"
 	"strings"
@@ -115,55 +114,45 @@ func renderChatSelectionToolbar(p design.Palette, s *shell.Shell, pg *Page) {
 	}, clearSel)
 }
 
-func ensureRateLimitCountdown(s *shell.Shell, pg *Page, seq int64, secs int) int {
+type retryKey struct {
+	sessionID string
+	seq       int64
+}
+
+// Keep the deadline across virtual list remounts. Only mounted rows need a timer.
+func rateLimitCountdown(pg *Page, key retryKey, secs int) *myui.Signal[int] {
+	c := myui.Current()
 	ux := chatUXFor(pg)
 	ux.mu.Lock()
-	deadline, ok := ux.retryDeadlines[seq]
+	deadline, ok := ux.retryDeadlines[key]
 	if !ok {
-		deadline = time.Now().Add(time.Duration(secs) * time.Second)
-		ux.retryDeadlines[seq] = deadline
-	}
-	rem := max(0, int(math.Ceil(time.Until(deadline).Seconds())))
-	shouldStart := rem > 0 && !ux.retryTicking[seq] && platform.IsAppRunning()
-	if shouldStart {
-		ux.retryTicking[seq] = true
+		deadline = c.Now().Add(time.Duration(secs) * time.Second)
+		ux.retryDeadlines[key] = deadline
 	}
 	ux.mu.Unlock()
-	if shouldStart {
-		pg.runBackgroundTask(fmt.Sprintf("chat-429-countdown-%d", seq), func(ctx context.Context) {
-			ticker := time.NewTicker(time.Second)
-			defer ticker.Stop()
-			defer func() {
-				ux.mu.Lock()
-				delete(ux.retryTicking, seq)
-				ux.mu.Unlock()
-			}()
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case <-ticker.C:
-					pg.wakeDomainsFromBackground(s, DomainFeed)
-					if time.Now().After(deadline) {
-						return
-					}
-				}
-			}
-		})
+	remaining := func() int { return max(0, int(math.Ceil(deadline.Sub(c.Now()).Seconds()))) }
+	sig := myui.NewSignal(remaining())
+	var cancel func()
+	var tick func()
+	tick = func() {
+		sig.Set(remaining())
+		if sig.Peek() > 0 {
+			cancel = c.After(min(time.Second, deadline.Sub(c.Now())), tick)
+		}
 	}
-	return rem
+	if sig.Peek() > 0 {
+		cancel = c.After(min(time.Second, deadline.Sub(c.Now())), tick)
+		myui.OnCleanup(func() { cancel() })
+	}
+	return sig
 }
 
 func renderEnhancedChatErrorBanner(p design.Palette, s *shell.Shell, pg *Page, repo *RepoEntry, sessionID string, ev protocol.SessionEvent, lastUserEv *protocol.SessionEvent) {
 	zh := s != nil && s.Locale == protocol.LocaleZh
 	kind := chat.ClassifyError(ev.Text)
-	retryRem := 0
-	if retrySecs, ok := chat.ParseRetryAfterSeconds(ev.Text); ok {
-		if kind == chat.ErrorRateLimit {
-			retryRem = ensureRateLimitCountdown(s, pg, ev.Seq, retrySecs)
-		} else {
-			retryRem = retrySecs
-		}
+	var cooldown *myui.Signal[int]
+	if secs, ok := chat.ParseRetryAfterSeconds(ev.Text); ok {
+		cooldown = rateLimitCountdown(pg, retryKey{sessionID, ev.Seq}, secs)
 	}
 	connText := ""
 	if ev.Connection != nil && ev.Connection.Server != "" {
@@ -201,7 +190,7 @@ func renderEnhancedChatErrorBanner(p design.Palette, s *shell.Shell, pg *Page, r
 		Summary:        summary,
 		Detail:         rawDetail,
 		ConnectionInfo: connText,
-		RetryAfterSec:  retryRem,
+		RetryAfterSig:  cooldown,
 		DetailOpen:     detailOpen,
 		OnToggleDetail: func() {
 			pg.toggleChatExpandedKey(s, detailKey)

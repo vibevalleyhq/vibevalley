@@ -1,0 +1,393 @@
+package desktop
+
+import (
+	"encoding/json"
+	"errors"
+	"reflect"
+	"slices"
+	"testing"
+	"time"
+
+	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/pages/projects"
+	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
+	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
+)
+
+func setupReply(t *testing.T, v any) (bridge.CallReply, error) {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bridge.CallReply{Payload: b}, nil
+}
+
+type setupTester struct {
+	*myui.Tester
+	t *testing.T
+}
+
+func startSetup(t *testing.T, sh *shell.Shell, route string) setupTester {
+	sh.SetLocale(protocol.LocaleZh)
+	sh.Navigate(route)
+	tc := setupTester{myui.NewTester(sh.View, 1440, 900), t}
+	tc.settle()
+	return tc
+}
+func (tc setupTester) settle() {
+	tc.Frame()
+	tc.Advance(180 * time.Millisecond)
+	tc.Frame()
+}
+func (tc setupTester) click(label string) {
+	tc.t.Helper()
+	if err := tc.Click(label); err != nil {
+		tc.t.Fatalf("click %s: %v", label, err)
+	}
+	tc.settle()
+}
+func (tc setupTester) expect(label string, want bool) {
+	tc.t.Helper()
+	if _, ok := tc.Find(label); ok != want {
+		tc.t.Fatalf("expected %q present=%t", label, want)
+	}
+}
+
+func TestSettingsFirstProviderFlow(t *testing.T) {
+	wb, sh, stub := newDashboardFixtureWorkbench(t, false)
+	defer wb.Close()
+	defer sh.Close()
+	ps := protocol.ProviderStatus{Revision: 1, Connections: []protocol.ProviderConnection{
+		{Id: "deepseek", Name: "DeepSeek", Adapter: protocol.ProviderConnectionAdapterDeepSeek},
+		{Id: "openai", Name: "OpenAI", Adapter: protocol.ProviderConnectionAdapterOpenAi},
+	}}
+	attempts, updates := 0, 0
+	stub.callFn = func(op string, raw json.RawMessage) (bridge.CallReply, error) {
+		switch op {
+		case protocol.EndpointProviderGet.Op():
+			return setupReply(t, ps)
+		case protocol.EndpointProviderUpdate.Op():
+			var u protocol.ProviderUpdate
+			if err := json.Unmarshal(raw, &u); err != nil {
+				t.Fatal(err)
+			}
+			updates++
+			if u.Revision != ps.Revision || !u.Connections[0].Enabled {
+				t.Fatal("stale or disabled provider update")
+			}
+			if updates == 1 {
+				if u.Connections[0].Key.Value == nil || *u.Connections[0].Key.Value != "演示文字" {
+					t.Fatal("first save lost the draft")
+				}
+				ps.Connections[0].Enabled = true
+				ps.Connections[0].Key.Source = new(protocol.KeySourceSettings)
+			} else if u.Connections[0].Key.Set {
+				t.Fatal("model switch resent a key")
+			}
+			ps.Revision++
+			ps.Orchestrator = u.Orchestrator
+			ps.ScenePolicies = u.ScenePolicies
+			return setupReply(t, ps)
+		case protocol.EndpointProviderVerify.Op():
+			var req protocol.ProviderVerifyRequest
+			if err := json.Unmarshal(raw, &req); err != nil || req.Connection != "deepseek" || req.Revision != ps.Revision {
+				t.Fatal("wrong verification target or revision")
+			}
+			attempts++
+			c := &ps.Connections[0]
+			// A stale catalog and a coarse Chat.Ready flag cannot override a failed check.
+			c.Models = []protocol.ProviderModel{
+				{Id: "deepseek-chat", Owner: c.Id, Capabilities: []protocol.ModelCapability{protocol.ModelCapabilityChat}},
+				{Id: "deepseek-reasoner", Owner: c.Id, Capabilities: []protocol.ModelCapability{protocol.ModelCapabilityChat}},
+			}
+			ps.Chat = protocol.ReadinessReady()
+			c.Verification = &protocol.ProviderVerification{Status: protocol.ProviderVerificationStatusFailed, Error: new("401 Unauthorized")}
+			if attempts > 1 {
+				c.Verification = &protocol.ProviderVerification{Status: protocol.ProviderVerificationStatusVerified}
+				ps.Orchestrator = &protocol.ProviderBinding{Connection: c.Id, Model: c.Models[0].Id}
+			}
+			ps.Revision++
+			return setupReply(t, ps)
+		}
+		return bridge.CallReply{}, nil
+	}
+	tc := startSetup(t, sh, "/settings/providers")
+	defer tc.Close()
+	tc.click("onboarding-go-providers")
+	tc.expect("onboarding-provider-openai", true)
+	tc.click("onboarding-provider-deepseek")
+	if !tc.Focused("provider-key-deepseek") {
+		t.Fatal("API key did not receive focus")
+	}
+	tc.Type("演示文字")
+	tc.settle()
+	tc.click("provider-verify-deepseek")
+	tc.expect("provider-retry-deepseek", true)
+	tc.expect("settings-autosave-pill", false)
+	if !tc.HasText("401 Unauthorized") || wb.Settings.HasConfiguredAIProvider(sh) || attempts != 1 || updates != 1 {
+		t.Fatalf("failed verification accepted or duplicated: %d saves, %d checks", updates, attempts)
+	}
+	tc.click("settings-models")
+	tc.click("models-pick-orchestrator")
+	tc.expect("models-option-orchestrator-deepseek-deepseek-chat", false)
+	tc.click("models-verify-deepseek")
+	tc.click("provider-retry-deepseek")
+	tc.expect("models-picker-orchestrator:bind", true)
+	if !wb.Settings.HasConfiguredAIProvider(sh) || updates != 1 || attempts != 2 {
+		t.Fatalf("retry did not refresh models: %d saves, %d checks", updates, attempts)
+	}
+	tc.click("models-filter-orchestrator:bind")
+	tc.Type("deepseek")
+	tc.settle()
+	tc.Key(0, myui.KeyDown)
+	tc.settle()
+	tc.expect("models-current-deepseek-deepseek-chat", true)
+	tc.expect("models-cursor-deepseek-deepseek-reasoner", true)
+	tc.Key(0, myui.KeyEnter)
+	tc.settle()
+	tc.expect("models-switch-saved", true)
+	tc.expect("models-save", false)
+	if updates != 2 || ps.Orchestrator == nil || ps.Orchestrator.Model != "deepseek-reasoner" {
+		t.Fatalf("expected one model switch, got %d total saves", updates)
+	}
+	tc.click("models-undo-switch")
+	if updates != 3 || ps.Orchestrator == nil || ps.Orchestrator.Model != "deepseek-chat" {
+		t.Fatal("undo did not restore the previous model")
+	}
+	tc.expect("models-undo-switch", false)
+}
+
+func TestSettingsSingleProviderSkipsChoice(t *testing.T) {
+	wb, sh, stub := newDashboardFixtureWorkbench(t, false)
+	defer wb.Close()
+	defer sh.Close()
+	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
+		if op == protocol.EndpointProviderGet.Op() {
+			return setupReply(t, protocol.ProviderStatus{Revision: 1, Connections: []protocol.ProviderConnection{{Id: "deepseek", Name: "DeepSeek", Adapter: protocol.ProviderConnectionAdapterDeepSeek}}})
+		}
+		return bridge.CallReply{}, nil
+	}
+	tc := startSetup(t, sh, "/settings/providers")
+	defer tc.Close()
+	tc.click("onboarding-go-providers")
+	if !tc.Focused("provider-key-deepseek") {
+		t.Fatal("single connection should focus immediately")
+	}
+}
+
+func setupRuntimeReply(t *testing.T, rts []protocol.RuntimeInfo, raw json.RawMessage) (bridge.CallReply, error) {
+	var u protocol.RuntimeSettingUpdateInput
+	if err := json.Unmarshal(raw, &u); err != nil {
+		t.Fatal(err)
+	}
+	for i, r := range rts {
+		if r.Id == u.Id {
+			r.Settings = protocol.RuntimeSettings{Enabled: u.Enabled, BinPath: u.BinPath, DefaultModel: u.DefaultModel, DefaultEffort: u.DefaultEffort, Env: u.Env, MaxWorking: u.MaxWorking, DailyBudget: u.DailyBudget}
+			r.Preset.Look = protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded}
+			rts[i] = r
+			return setupReply(t, r)
+		}
+	}
+	return bridge.CallReply{}, errors.New("unknown test runtime")
+}
+
+func seedSetupRuntimes(t *testing.T, wb *Workbench, stub *stubInProc) {
+	rts := wb.Runtimes.Runtimes()
+	if len(rts) == 0 {
+		rts = state.DefaultLocalRuntimes()
+		wb.Runtimes.SeedRuntimes(rts, rts[0].Id)
+	}
+	stub.callFn = func(op string, raw json.RawMessage) (bridge.CallReply, error) {
+		if op == protocol.EndpointRuntimeSettingUpdate.Op() {
+			return setupRuntimeReply(t, rts, raw)
+		}
+		return bridge.CallReply{}, nil
+	}
+}
+
+func TestRuntimeSetupActions(t *testing.T) {
+	wb, sh, stub := newDashboardFixtureWorkbench(t, false)
+	defer wb.Close()
+	defer sh.Close()
+	rts := append(state.DefaultLocalRuntimes(), protocol.RuntimeInfo{Id: "aider", Preset: protocol.RuntimePreset{Id: "aider", Label: "Aider"}, Installation: protocol.NewInstallationNotFound()})
+	wb.Runtimes.SeedRuntimes(rts, "codex")
+	var opened protocol.SessionOpenWorkspaceInput
+	reject := false
+	stub.callFn = func(op string, raw json.RawMessage) (bridge.CallReply, error) {
+		switch op {
+		case protocol.EndpointRuntimeSettingUpdate.Op():
+			if reject {
+				return bridge.CallReply{}, errors.New("write failed")
+			}
+			return setupRuntimeReply(t, rts, raw)
+		case protocol.EndpointSessionOpenWorkspace.Op():
+			if err := json.Unmarshal(raw, &opened); err != nil {
+				t.Fatal(err)
+			}
+			return bridge.CallReply{Payload: json.RawMessage(`{"id":"setup-session"}`)}, nil
+		}
+		return bridge.CallReply{}, nil
+	}
+	tc := startSetup(t, sh, "/settings/providers")
+	defer tc.Close()
+	tc.click("onboarding-go-runtimes")
+	tc.expect("runtime-start-chat-codex", true)
+	tc.click("Runtime Aider")
+	tc.expect("runtime-missing-diagnostic-aider", true)
+	tc.expect("runtime-start-chat-aider", false)
+	tc.click("Runtime Claude Code")
+	tc.click("Default Model Selector")
+	if len(*rts[0].Models) != 14 {
+		t.Fatal("expected 14 model choices")
+	}
+	box, ok := tc.Find("runtime-model-list")
+	if !ok {
+		t.Fatal("model list missing")
+	}
+	tc.Scroll(myui.Point{X: box.X + 12, Y: box.Y + 24}, 0, 650)
+	tc.settle()
+	tc.click("Claude Opus 4.0")
+	tc.click("Default Model Selector")
+	if wb.Runtimes.Runtimes()[0].Settings.DefaultModel != "claude-opus-4-0" {
+		t.Fatal("14th model not retained")
+	}
+	tc.Key(0, myui.KeyEscape)
+	tc.settle()
+	tc.click("Runtime Codex")
+	reject = true
+	tc.click("Toggle Runtime codex")
+	tc.expect("runtime-save-error-codex", true)
+	if !wb.Runtimes.Runtimes()[1].Settings.Enabled || !tc.HasText("未能停用 Codex") {
+		t.Fatal("failed disable changed runtime")
+	}
+	reject = false
+	tc.click("runtime-save-retry-codex")
+	tc.expect("runtime-save-error-codex", false)
+	tc.expect("runtime-enable-hint-codex", true)
+	if wb.Runtimes.Runtimes()[1].Settings.Enabled {
+		t.Fatal("retry was not committed")
+	}
+	tc.click("Toggle Runtime codex")
+	wb.Projects.Repos = []*projects.RepoEntry{{ID: "sandbox", Name: "fixture", Path: t.TempDir()}}
+	wb.Projects.ActiveRepoID = "sandbox"
+	tc.click("runtime-start-chat-codex")
+	if sh.Route != shell.RouteProjects || opened.Runtime != "codex" || opened.Cwd == nil || *opened.Cwd == "" {
+		t.Fatalf("did not open Codex in workspace: %q %q", sh.Route, opened.Runtime)
+	}
+}
+
+func TestTeammateSetupActions(t *testing.T) {
+	wb, sh, stub := newDashboardFixtureWorkbench(t, false)
+	defer wb.Close()
+	defer sh.Close()
+	var created protocol.Agent
+	stub.callFn = func(op string, raw json.RawMessage) (bridge.CallReply, error) {
+		switch op {
+		case protocol.EndpointAgentCreate.Op():
+			if err := json.Unmarshal(raw, &created); err != nil {
+				t.Fatal(err)
+			}
+			created.Id = "created-agent"
+			return setupReply(t, created)
+		case protocol.EndpointAgentTemplateInstall.Op():
+			return setupReply(t, protocol.Agent{Id: "installed-architect", PersonaMode: protocol.PersonaModeAppend, Look: protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded}, Name: "系统架构师", Role: protocol.AgentRoleWorker, Runtime: "claude", Enabled: true})
+		}
+		return bridge.CallReply{}, nil
+	}
+	tc := startSetup(t, sh, "/agents")
+	defer tc.Close()
+	all := wb.Agents.Agents()
+	tc.click("Toggle Unavailable Runtimes")
+	shown := 0
+	for _, ag := range all {
+		if ag.Role == protocol.AgentRoleWorker {
+			if _, ok := tc.Find("Select Agent " + ag.Id); ok {
+				shown++
+			}
+		}
+	}
+	if shown != 4 || len(all) != 14 {
+		t.Fatalf("worker filter showed %d of %d", shown, len(all)-1)
+	}
+	tc.click("Show Ready Runtimes")
+	tc.click("Select Agent worker-claude")
+	tc.click("agent-delete")
+	tc.expect("agent-delete-impact", true)
+	if !tc.HasText("Claude Code") || !tc.HasText("工单保留") {
+		t.Fatal("missing target or deletion scope")
+	}
+	tc.click("agent-delete-cancel")
+	if wb.Agents.SelectedAgentID() != "worker-claude" || !reflect.DeepEqual(all, wb.Agents.Agents()) || slices.Contains(stub.CallOps(), protocol.EndpointAgentDelete.Op()) {
+		t.Fatal("cancel changed roster")
+	}
+	tc.click(locales.AgentsCloseDetail())
+	tc.click(locales.RosterAdd())
+	tc.click(locales.AgentsNewWorker())
+	tc.click("agent-create-name")
+	tc.Type("   ")
+	tc.settle()
+	tc.expect("agent-create-required", true)
+	_ = tc.Click(locales.AgentsCreateTeammate())
+	tc.settle()
+	if slices.Contains(stub.CallOps(), protocol.EndpointAgentCreate.Op()) {
+		t.Fatal("submitted whitespace name")
+	}
+	tc.click("agent-create-name")
+	tc.Type("交互设计师")
+	tc.settle()
+	tc.expect("agent-create-required", false)
+	wb.Agents.Search.Set("系统架构师")
+	sh.Bump()
+	tc.settle()
+	tc.click("Adopt Template architect")
+	if len(wb.Agents.Agents()) != len(all)+1 || wb.Agents.HighlightedAgentID() != "installed-architect" {
+		t.Fatal("no newly installed teammate")
+	}
+	tc.click(locales.AgentsCreateTeammate())
+	if created.Name != "交互设计师" || len(wb.Agents.Agents()) != len(all)+2 {
+		t.Fatal("adoption overwrote the draft")
+	}
+}
+
+func TestProfileBlurFailureRetry(t *testing.T) {
+	wb, sh, stub := newDashboardFixtureWorkbench(t, false)
+	defer wb.Close()
+	defer sh.Close()
+	calls := 0
+	stub.callFn = func(op string, raw json.RawMessage) (bridge.CallReply, error) {
+		if op == protocol.EndpointSettingUpdate.Op() {
+			var u protocol.SettingsUpdate
+			if err := json.Unmarshal(raw, &u); err != nil {
+				t.Fatal(err)
+			}
+			if u.Profile == nil || u.Profile.DisplayName == nil || *u.Profile.DisplayName != "林澈" {
+				t.Fatal("profile draft lost")
+			}
+			calls++
+			if calls == 1 {
+				return bridge.CallReply{}, errors.New("offline")
+			}
+			return setupReply(t, protocol.SettingsStatus{Locale: protocol.LocaleZh, Profile: u.Profile})
+		}
+		return bridge.CallReply{}, nil
+	}
+	tc := startSetup(t, sh, "/settings/general")
+	defer tc.Close()
+	tc.click("profile-display-name")
+	tc.Type("林澈")
+	tc.settle()
+	if calls != 0 {
+		t.Fatal("saved while typing")
+	}
+	tc.click("profile-tagline")
+	tc.expect("profile-save-retry", true)
+	tc.click("profile-save-retry")
+	tc.expect("profile-save-error", false)
+	if calls != 2 {
+		t.Fatalf("wanted failed blur save and one retry, got %d", calls)
+	}
+}

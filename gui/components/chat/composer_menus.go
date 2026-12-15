@@ -43,7 +43,11 @@ func SlashMenu(p design.Palette, items []SlashItem, activeIdx int, onSelect func
 								myui.Text(item.ArgumentHint).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Faint))
 							}
 						})
-						design.Text(TruncateRunes(item.Description, 44), design.RoleMuted, p)
+						if item.Action == SlashActionCompact {
+							design.Text(locales.ChatCompactNow(), design.RoleMuted, p, style.TextColor(p.Accent)).Label("chat-slash-execute-compact")
+						} else {
+							design.Text(TruncateRunes(item.Description, 44), design.RoleMuted, p)
+						}
 					})
 			}
 		})
@@ -354,20 +358,22 @@ func renderTelemetryMetric(p design.Palette, label, val string) {
 
 // ModelPopoverProps configures the 2-column Agent/Runtime + Model + Thought-Level popover.
 type ModelPopoverProps struct {
-	Agents          []AgentOption
-	Models          []ModelOption
-	EffortLevels    []string
-	ActiveAgentID   string
-	ActiveRuntime   string
-	ActiveModel     string
-	ActiveEffort    string
-	SearchSig       *myui.Signal[string]
-	ListScroll      *myui.ScrollState
-	Zh              bool
-	OnRefreshAgents func()
-	OnSelectAgent   func(agentID, runtimeID string)
-	OnSelectModel   func(modelID string)
-	OnSelectEffort  func(effort string)
+	PermissionMode    string
+	PermissionChanged bool
+	Agents            []AgentOption
+	Models            []ModelOption
+	EffortLevels      []string
+	ActiveAgentID     string
+	ActiveRuntime     string
+	ActiveModel       string
+	ActiveEffort      string
+	SearchSig         *myui.Signal[string]
+	ListScroll        *myui.ScrollState
+	Zh                bool
+	OnRefreshAgents   func()
+	OnSelectAgent     func(agentID, runtimeID string)
+	OnSelectModel     func(modelID string)
+	OnSelectEffort    func(effort string)
 }
 
 // ModelPopover renders the 2-column Agent/Runtime + Model + Thought-Level picker.
@@ -429,6 +435,16 @@ func ModelPopover(p design.Palette, props ModelPopoverProps) {
 						inp.Label("chat-model-search").Style(style.Grow(1), style.MinWidth(0), style.Height(22), design.FontSans(), style.FontSize(11.5), style.TextColor(p.Ink), style.Background(style.Transparent))
 					})
 
+				if props.PermissionChanged {
+					icon, label, hint := PermissionModeDisplay(props.PermissionMode, props.Zh)
+					myui.Column().Label("chat-model-permission-change").Style(style.Width(style.Percent(100)), style.Gap(2), style.Background(p.Selected), style.Padding(6), style.Radius(6)).Children(func() {
+						myui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
+							design.Icon(icon, 12, p.Accent)
+							design.Text(locales.ChatNewPermissions()+" · "+label, design.RoleCaption, p, style.TextColor(p.Accent))
+						})
+						design.Text(hint, design.RoleCaption, p, style.Width(style.Percent(100)))
+					})
+				}
 				modelCol := myui.Column()
 				if props.ListScroll != nil {
 					modelCol = modelCol.TrackScroll(props.ListScroll)

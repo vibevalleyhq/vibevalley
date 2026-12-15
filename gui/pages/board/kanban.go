@@ -21,6 +21,7 @@ type boardLaneRowKind uint8
 const (
 	boardLaneRowEmptyPrimary boardLaneRowKind = iota
 	boardLaneRowEmptyMinimal
+	boardLaneRowFiltered
 	boardLaneRowDropGhost
 	boardLaneRowIssue
 	boardLaneRowOlderLink
@@ -151,9 +152,10 @@ func (pg *Page) renderBoardKanbanPersistent(s *shell.Shell, p design.Palette, ex
 		}
 	}
 	laneWidth := boardLaneWidth(availW, len(visibleCols))
+	scroll := s.ScrollState("board:kanban:x")
 	myui.Column().Style(style.Grow(1), style.Height(style.Fill), style.MinHeight(0), style.MinWidth(0)).Children(func() {
 		myui.Box().Label("board-kanban").
-			TrackScroll(s.ScrollState("board:kanban:x")).
+			TrackScroll(scroll).
 			Style(
 				style.Grow(1),
 				style.MinHeight(0),
@@ -206,6 +208,26 @@ func (pg *Page) renderBoardKanbanPersistent(s *shell.Shell, p design.Palette, ex
 						}
 					})
 			})
+		// Keep paging controls outside the scroll viewport so the last cards remain clickable.
+		myui.Show(func() bool { return scroll.MaxX() > 0 }, func() {
+			myui.Row().Style(style.Width(style.Fill), style.NoShrink(true), style.PaddingX(boardPadX), style.PaddingBottom(6), style.Align(style.Center)).Children(func() {
+				myui.Show(func() bool { return scroll.X() > 0 }, func() {
+					design.ActionButton(uxText(s, "← 返回首列", "← First column"), design.ButtonSecondary, p).Label("board-first-column").OnClick(func() { scroll.ScrollTo(0, 0) })
+				})
+				myui.Box().Style(style.Grow(1))
+				myui.DynamicOn(func() int { return int(math.Ceil(float64((scroll.MaxX() - scroll.X()) / (laneWidth + boardLaneGap)))) }, func(count int) {
+					if count <= 0 {
+						return
+					}
+					label := uxText(s, fmt.Sprintf("右侧还有 %d 列 →", count), fmt.Sprintf("More columns (%d) →", count))
+					design.ActionButton(label, design.ButtonSecondary, p).Label("board-more-columns").OnClick(func() {
+						// Advance one viewport at a time on narrow windows.
+						step := max(laneWidth+boardLaneGap, float32(math.Floor(float64((availW+boardLaneGap)/(laneWidth+boardLaneGap))))*(laneWidth+boardLaneGap))
+						scroll.ScrollTo(min(scroll.MaxX(), scroll.X()+step), 0)
+					})
+				})
+			})
+		})
 	})
 }
 
@@ -333,13 +355,21 @@ func (pg *Page) buildBoardKanbanLaneRows(
 	}
 	rows := make([]boardLaneRow, 0, len(colIssues)+3)
 	if len(colIssues) == 0 && !showLaneEndGhost {
-		if colStatus == primaryEmpty {
-			k := "empty-primary:" + string(colStatus)
-			rows = append(rows, boardLaneRow{key: k, kind: boardLaneRowEmptyPrimary, sig: boardLaneRowSig{key: k, kind: boardLaneRowEmptyPrimary}})
-		} else {
-			k := "empty-min:" + string(colStatus)
-			rows = append(rows, boardLaneRow{key: k, kind: boardLaneRowEmptyMinimal, sig: boardLaneRowSig{key: k, kind: boardLaneRowEmptyMinimal}})
+		kind := boardLaneRowEmptyMinimal
+		hidden := 0
+		for _, issue := range effectiveByID {
+			if normalizeBoardStatus(issue.Status) == colStatus {
+				hidden++
+			}
 		}
+		switch {
+		case hidden > 0:
+			kind = boardLaneRowFiltered
+		case len(effectiveByID) > 0 && colStatus == primaryEmpty && !isClosedIssueStatus(colStatus):
+			kind = boardLaneRowEmptyPrimary
+		}
+		k := fmt.Sprintf("empty:%s:%d:%d", colStatus, kind, hidden)
+		rows = append(rows, boardLaneRow{key: k, kind: kind, hidden: hidden, sig: boardLaneRowSig{key: k, kind: kind, hidden: hidden}})
 	}
 	renderedBeforeGhost := false
 	byIDPtr := &effectiveByID
@@ -437,10 +467,12 @@ func (pg *Page) renderBoardKanbanLaneList(
 	}, func(r boardLaneRow, _ myui.ListRow) {
 		myui.Box().Style(style.Width(style.Percent(100)), style.PaddingBottom(r.cardGap)).Children(func() {
 			switch r.kind {
+			case boardLaneRowFiltered:
+				design.Text(uxText(s, fmt.Sprintf("本列无匹配，已隐藏 %d 张", r.hidden), fmt.Sprintf("No matches · %d hidden", r.hidden)), design.RoleMuted, p, style.PaddingY(16), style.PaddingX(8)).Label("board-filtered-" + string(colStatus))
 			case boardLaneRowEmptyPrimary:
 				design.EmptyCard(
 					locales.BoardLaneEmpty(boardColumnTitle(s, col)),
-					locales.BoardPickARepoAnd(),
+					locales.BoardEmptyLaneHint(),
 					"", "", nil,
 					p,
 				)

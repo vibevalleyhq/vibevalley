@@ -17,6 +17,7 @@ import (
 
 func TestPaperStage3RuntimesModelMenu(t *testing.T) {
 	wb, sh, stub := newDashboardFixtureWorkbench(t, false)
+	seedSetupRuntimes(t, wb, stub)
 	sh.Navigate(string(shell.RouteRuntimes))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	tester.Frame()

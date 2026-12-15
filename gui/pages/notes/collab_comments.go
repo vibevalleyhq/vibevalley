@@ -33,6 +33,8 @@ func (st *Page) fetchNoteCollabData(s *shell.Shell, noteID string) {
 	}
 	if pErr == nil {
 		ux.RemotePresences[noteID] = presences
+	} else {
+		delete(ux.RemotePresences, noteID)
 	}
 	if sErr == nil {
 		ux.ServerSuggestions[noteID] = sugs
@@ -68,7 +70,7 @@ func (st *Page) activeProtocolSuggestionsLocked(noteID string) []protocol.Sugges
 		}
 	}
 	for _, local := range st.Suggestions {
-		if st.ServerSynced && local.ID == "sug-1" {
+		if local.NoteID != noteID || st.ServerSynced && local.ID == "sug-1" {
 			continue
 		}
 		if local.Status != "pending" || seen[local.ID] {
@@ -93,7 +95,7 @@ func (st *Page) activeProtocolSuggestionsLocked(noteID string) []protocol.Sugges
 	return out
 }
 
-func (st *Page) mergedBlockPresencesLocked(s *shell.Shell, noteID string, blocks []protocol.DocBlock) []bizblock.BlockPresence {
+func (st *Page) documentPresencesLocked(noteID string, blocks []protocol.DocBlock) []bizblock.BlockPresence {
 	if len(blocks) == 0 {
 		return nil
 	}
@@ -101,11 +103,15 @@ func (st *Page) mergedBlockPresencesLocked(s *shell.Shell, noteID string, blocks
 	seen := make(map[string]bool)
 	ux := st.uxLocked()
 
+	now := time.Now().UnixMilli()
 	for _, pr := range ux.RemotePresences[noteID] {
+		if pr.UpdatedAt <= 0 || now-pr.UpdatedAt > note.DefaultPresenceTTLMS {
+			continue
+		}
 		if pr.ID == "" || pr.ID == "human-1" || seen[pr.ID] {
 			continue
 		}
-		blockID := blocks[0].ID
+		var blockID string
 		if pr.NodeId != nil && strings.TrimSpace(*pr.NodeId) != "" && note.FindBlock(blocks, *pr.NodeId) != nil {
 			blockID = strings.TrimSpace(*pr.NodeId)
 		}
@@ -125,13 +131,6 @@ func (st *Page) mergedBlockPresencesLocked(s *shell.Shell, noteID string, blocks
 		})
 	}
 
-	for _, bp := range st.buildBlockPresencesLocked(s, blocks) {
-		if bp.ActorID == "" || bp.ActorID == "human-1" || seen[bp.ActorID] {
-			continue
-		}
-		seen[bp.ActorID] = true
-		out = append(out, bp)
-	}
 	return out
 }
 
@@ -139,6 +138,7 @@ func (st *Page) beginInlineCommentDraft(s *shell.Shell, noteID, blockID string, 
 	_ = noteID
 	st.mu.Lock()
 	ux := st.uxLocked()
+	st.dismissNoteDrawersLocked()
 	ux.CommentDraft = &bizblock.PendingCommentDraft{
 		BlockID:     blockID,
 		StartOffset: startOffset,
@@ -337,6 +337,8 @@ func (st *Page) deleteInlineCommentRPC(s *shell.Shell, noteID, commentID string)
 func (st *Page) selectInlineComment(s *shell.Shell, noteID, commentID string) {
 	st.mu.Lock()
 	ux := st.uxLocked()
+	hadDrawer := st.HistoryOpen || st.FilesDrawerOpen
+	st.dismissNoteDrawersLocked()
 	prevID := ux.ActiveCommentID
 	ux.ActiveCommentID = commentID
 	ux.OutlineHidden = false
@@ -361,6 +363,9 @@ func (st *Page) selectInlineComment(s *shell.Shell, noteID, commentID string) {
 	}
 	st.bumpBlock(s, prevBlock, nextBlock)
 	bumpSignal(st.outlineRev)
+	if hadDrawer {
+		st.bumpChrome(s)
+	}
 }
 
 func (st *Page) handleEditorSelectionChange(s *shell.Shell, noteID, blockID string, startOffset, endOffset uint32) {
@@ -472,7 +477,7 @@ func (st *Page) renderNotesCollabRail(
 	tab := ux.RailTab
 	comments := st.commentsForNoteLocked(activeEntry.ID)
 	sugs := st.activeProtocolSuggestionsLocked(activeEntry.ID)
-	peers := st.mergedBlockPresencesLocked(s, activeEntry.ID, docBlocks)
+	peers := st.documentPresencesLocked(activeEntry.ID, docBlocks)
 	activeCommentID := ux.ActiveCommentID
 	activeSugID := ux.ActiveSuggestionID
 	var draftCopy *bizblock.PendingCommentDraft
@@ -500,7 +505,7 @@ func (st *Page) renderNotesCollabRail(
 	bizblock.CommentRail(p, bizblock.CommentRailProps{
 		ActiveTab:          tab,
 		ShowOutlineTab:     true,
-		Width:              300,
+		Width:              notesCommentWidth,
 		Peers:              peers,
 		Comments:           comments,
 		ActiveCommentID:    activeCommentID,

@@ -6,6 +6,7 @@ import (
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -64,21 +65,42 @@ func (pg *Page) renderChannelIssuesTab(s *shell.Shell, p design.Palette, repoNam
 	})
 }
 
-func (pg *Page) renderChannelCronsTab(s *shell.Shell, p design.Palette, channelName string) {
+func (pg *Page) renderChannelCronsTab(s *shell.Shell, p design.Palette, channelID string) {
+	s.TrackSlices(protocol.SliceMaskOps)
+	status, _ := s.Bridge.Status()
+	ops := s.Bridge.Ops()
 	ex := pg.getExtra()
 	pg.extraMu.Lock()
-	crons := append([]protocol.Cron(nil), ex.crons...)
-	pendingCount := len(getChannelUXLocked(ex).pendingDeleteCrons)
-	notice := ex.statusNotice
-	noticeIsErr := ex.statusNoticeIsErr
-	pg.extraMu.Unlock()
-	if len(crons) == 0 && pendingCount == 0 {
-		crons = []protocol.Cron{
-			{Id: "cron-digest-" + channelName, Name: locales.ChannelsDailyEngineeringDigest(), Channel: channelName, Enabled: true},
+	pending := getChannelUXLocked(ex).pendingDeleteCrons
+	notice, noticeIsErr := ex.statusNotice, ex.statusNoticeIsErr
+	var crons []protocol.CronView
+	hasPending := false
+	if ops != nil {
+		for _, cron := range ops.Crons {
+			if cron.Channel != channelID || cron.Id == "" {
+				continue
+			}
+			if pending[cron.Id] != nil {
+				hasPending = true
+				continue
+			}
+			crons = append(crons, cron)
 		}
 	}
+	pg.extraMu.Unlock()
 	myui.Column().Label("channel-crons-tab").Style(style.Grow(1), style.Padding(20), style.Gap(10)).Children(func() {
-		pg.renderPendingCronUndoStrip(s, p, ex)
+		if status == bridge.ConnFailed || status == bridge.ConnReconnecting {
+			design.Text(locales.ChannelsTasksUnavailable(), design.RoleMuted, p, style.TextColor(p.Berry)).Label("channel-crons-unavailable")
+			return
+		}
+		if status == bridge.ConnBooting || ops == nil {
+			design.Text(locales.MobileLoading(), design.RoleMuted, p).Label("channel-crons-loading")
+			return
+		}
+		pg.renderPendingCronUndoStrip(s, p, ex, channelID)
+		if len(crons) == 0 && !hasPending {
+			design.Text(locales.ChannelsNoTasks(), design.RoleMuted, p).Label("channel-crons-empty")
+		}
 		if notice != "" && noticeIsErr {
 			myui.Row().
 				Label("channel-cron-error").

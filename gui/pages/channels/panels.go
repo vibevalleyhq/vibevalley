@@ -287,7 +287,7 @@ func (pg *Page) RenderChannelPanels(
 	searchHits := append([]protocol.ChatMessage(nil), ex.searchResults...)
 	pinnedList := append([]protocol.ChatMessage(nil), ex.pinnedMessages...)
 	previewDelInfo := ex.previewDeleteInfo
-	statusNotice := ex.statusNotice
+	statusNotice, noticeErr := ex.statusNotice, ex.statusNoticeIsErr
 	pg.extraMu.Unlock()
 
 	if kind == ChannelPanelNone {
@@ -332,6 +332,13 @@ func (pg *Page) RenderChannelPanels(
 				})
 			})
 
+			if statusNotice != "" {
+				tone := p.Accent
+				if noticeErr {
+					tone = p.Berry
+				}
+				design.Text(statusNotice, design.RoleMuted, p, style.TextColor(tone), style.Padding(6, 12, 0, 12), style.NoShrink(true)).Label("channel-panel-notice")
+			}
 			myui.Column().TrackScroll(s.ScrollState("channels:panel:"+string(kind)+":"+activeID)).Style(style.Grow(1), style.Padding(12), style.Gap(10), style.Overflow(style.Scroll)).Children(func() {
 				switch kind {
 				case ChannelPanelThread:
@@ -439,9 +446,21 @@ func (pg *Page) RenderChannelPanels(
 					design.TextField(ex.editChName, locales.ChannelsChannelName2(), p).Style(style.Width(style.Percent(100)))
 					design.Text(locales.ChannelsDescription(), design.RoleMuted, p)
 					design.TextField(ex.editChDesc, locales.ChannelsDescriptionOptional(), p).Style(style.Width(style.Percent(100)))
-					design.ActionButton(locales.ChannelsSaveSettings(), design.ButtonPrimary, p).Label("channel-panel-save").OnClick(func() {
+					design.ActionButton(locales.ChannelsNameAndDescription(), design.ButtonPrimary, p).Label("channel-panel-save").OnClick(func() {
 						_ = pg.UpdateChannel(s, activeID, ex.editChName.Get(), ex.editChDesc.Get())
 					})
+					design.Divider(p)
+					notify := protocol.NotifyAll
+					if activeCh != nil && activeCh.Notify != "" {
+						notify = activeCh.Notify
+					}
+					design.SegmentedControlBlock([]design.SegmentedOption{
+						{ID: string(protocol.NotifyAll), Label: locales.ChannelsAll(), TestLabel: "panel-notify-all"},
+						{ID: string(protocol.NotifyMentions), Label: locales.ChannelsMentions(), TestLabel: "panel-notify-mentions"},
+						{ID: string(protocol.NotifyNone), Label: locales.CommonMute(), TestLabel: "panel-notify-none"},
+					}, string(notify), func(next string) {
+						_ = pg.SetChannelNotify(s, activeID, protocol.Notify(next))
+					}, p)
 					design.Divider(p)
 					pg.renderChannelResidentBindingMenu(s, p, ex, activeCh, activeID, nil)
 					if activeCh != nil && activeCh.Type == protocol.ChannelTypeChannel {
@@ -490,18 +509,7 @@ func (pg *Page) RenderChannelPanels(
 						}
 					}
 					design.Divider(p)
-					notify := protocol.NotifyAll
-					if activeCh != nil && activeCh.Notify != "" {
-						notify = activeCh.Notify
-					}
-					design.SegmentedControlBlock([]design.SegmentedOption{
-						{ID: string(protocol.NotifyAll), Label: locales.ChannelsAll(), TestLabel: "panel-notify-all"},
-						{ID: string(protocol.NotifyMentions), Label: locales.ChannelsMentions(), TestLabel: "panel-notify-mentions"},
-						{ID: string(protocol.NotifyNone), Label: locales.CommonMute(), TestLabel: "panel-notify-none"},
-					}, string(notify), func(next string) {
-						_ = pg.SetChannelNotify(s, activeID, protocol.Notify(next))
-					}, p)
-					design.Divider(p)
+
 					myui.Row().Style(style.Gap(6), style.Wrap(true)).Children(func() {
 						archLbl := locales.ChannelsArchive2()
 						if archived {
@@ -523,9 +531,7 @@ func (pg *Page) RenderChannelPanels(
 						myui.Text(previewDelInfo).Style(style.FontSize(11.5), style.TextColor(p.Berry))
 					}
 				}
-				if statusNotice != "" {
-					design.Text(statusNotice, design.RoleMuted, p, style.TextColor(p.Accent))
-				}
+
 			})
 		})
 }

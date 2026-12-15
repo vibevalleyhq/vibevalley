@@ -11,6 +11,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
@@ -369,11 +370,16 @@ func (pg *Page) activeBoardFilterTags(s *shell.Shell) []string {
 	pg.mu.RLock()
 	scope, repo := pg.Scope, pg.RepoFilter
 	pg.mu.RUnlock()
-	if scope != "" && scope != "all" {
-		tags = append(tags, uxText(s, "范围: "+scope, "Scope: "+scope))
+	switch scope {
+	case "active":
+		tags = append(tags, locales.BoardActive())
+	case "backlog":
+		tags = append(tags, locales.BoardBacklog())
+	case "closed":
+		tags = append(tags, locales.BoardClosed())
 	}
 	if pulse := pg.PulseFilter(); pulse != "" && pulse != bizboard.PulseAll {
-		tags = append(tags, uxText(s, "状态: "+string(pulse), "Pulse: "+string(pulse)))
+		tags = append(tags, bizboard.PulseLabel(pulse))
 	}
 	if repo != "" {
 		tags = append(tags, uxText(s, "仓库: "+repo, "Repo: "+repo))

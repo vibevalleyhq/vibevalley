@@ -63,7 +63,7 @@ func TestInteractPlotAndApplySync(t *testing.T) {
 			{Index: 0, IssueID: "iss-1024", Stage: StageFlowering, Species: SpeciesPython, Title: "feat: login #1024"},
 		},
 		Helpers: []HelperSync{
-			{ID: "sess-1", Name: "小青", Role: "Agent", HomePlot: 0, Action: "run_command"},
+			{ID: "sess-1", Name: "小青", HomePlot: 0, State: HelperStateTesting},
 		},
 		Decorations: []DecorationSync{
 			{ID: "shop-pavilion", Asset: "tea-pavilion", X: 4.0, Z: 13.0, Scale: 1.0},
@@ -84,8 +84,8 @@ func TestInteractPlotAndApplySync(t *testing.T) {
 	if err != nil {
 		t.Fatalf("InteractPlot failed: %v", err)
 	}
-	if out.NextStage != StageHarvested || out.HarvestDelta != 1 || w.TotalHarvests != 1 {
-		t.Fatalf("expected harvest transition, got %+v (total=%d)", out, w.TotalHarvests)
+	if out.ID != "iss-1024" || out.NextStage != StageFlowering || w.Plots[0].Stage != StageFlowering || out.HarvestDelta != 0 || w.TotalHarvests != 0 {
+		t.Fatalf("click altered a live plot, got %+v (total=%d)", out, w.TotalHarvests)
 	}
 }
 

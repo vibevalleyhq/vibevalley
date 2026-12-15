@@ -46,9 +46,13 @@ func renderAgentCreateCard(s *shell.Shell, p design.Palette, st *Page, role stri
 			})
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(10)).Children(func() {
 				nameInp := design.TextField(st.createName, locales.AgentsTeammateName(), p)
-				nameInp.Style(style.Width(220), style.Height(30))
+				nameInp.Label("agent-create-name").Style(style.Width(220), style.Height(30))
 				dutyInp := design.TextField(st.createDuty, locales.AgentsDutyDescription(), p)
-				dutyInp.Style(style.Grow(1), style.MinWidth(0), style.Height(30))
+				dutyInp.Label("agent-create-duty").Style(style.Grow(1), style.MinWidth(0), style.Height(30))
+			})
+			missingName := func() bool { return strings.TrimSpace(st.createName.Get()) == "" }
+			myui.Show(missingName, func() {
+				design.Text(locales.AgentsNameRequired(), design.RoleMuted, p, style.TextColor(p.WarnInk)).Label("agent-create-required")
 			})
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				if role == "worker" && len(runtimes) > 0 {
@@ -66,12 +70,12 @@ func renderAgentCreateCard(s *shell.Shell, p design.Palette, st *Page, role stri
 				} else {
 					myui.Box()
 				}
-				design.ActionButton(locales.AgentsCreateTeammate(), design.ButtonPrimary, p).OnClick(func() {
-					name := strings.TrimSpace(st.createName.Get())
+				design.ActionButton(locales.AgentsCreateTeammate(), design.ButtonPrimary, p).Disabled(missingName).OnClick(func() {
+					name := strings.TrimSpace(st.createName.Peek())
 					if name == "" {
 						return
 					}
-					duty := strings.TrimSpace(st.createDuty.Get())
+					duty := strings.TrimSpace(st.createDuty.Peek())
 					createNewAgent(s, st, role, name, duty, chosenRuntime)
 					s.Bump()
 				})
@@ -255,7 +259,7 @@ func renderTemplateCard(s *shell.Shell, p design.Palette, st *Page, tpl protocol
 						s.Bump()
 					}).
 					Children(func() {
-						design.Text(locales.AgentsAdopt(), design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
+						design.Text(locales.AgentsCreateDirect(), design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
 					})
 			})
 		})
@@ -399,6 +403,10 @@ func renderAgentStatusTag(s *shell.Shell, p design.Palette, st *Page, agentID st
 
 func (st *Page) adoptTemplateOptimistic(s *shell.Shell, tpl protocol.AgentTemplate, runtimeID string) {
 	st.mu.Lock()
+	if st.installingTemplates[tpl.Id] {
+		st.mu.Unlock()
+		return
+	}
 	n := len(st.agents) + 1
 	code := fmt.Sprintf("W-%02d", n)
 	if tpl.Role == protocol.AgentRoleOrchestrator {
@@ -418,13 +426,20 @@ func (st *Page) adoptTemplateOptimistic(s *shell.Shell, tpl protocol.AgentTempla
 		rtCopy := runtimeID
 		req.Runtime = &rtCopy
 	}
-	complete := func(_ context.Context) {
-		final := placeholder
-		final.Id = fmt.Sprintf("%s-%d", tpl.Id, n)
-		if got, err := shell.CallRPC[protocol.Agent](context.Background(), s, protocol.EndpointAgentTemplateInstall, req); err == nil && got.Id != "" {
-			final = got
-		}
+	complete := func(ctx context.Context) {
+		final, err := shell.CallRPC[protocol.Agent](ctx, s, protocol.EndpointAgentTemplateInstall, req)
 		st.mu.Lock()
+		delete(st.installingAgentIDs, tempID)
+		delete(st.installingTemplates, tpl.Id)
+		if err != nil || final.Id == "" {
+			st.agents = slices.DeleteFunc(st.agents, func(ag protocol.Agent) bool { return ag.Id == tempID })
+			if st.highlightedAgentID == tempID {
+				st.highlightedAgentID = ""
+			}
+			st.mu.Unlock()
+			s.UpdateOnMain(func() { s.NotifyError(locales.AgentsCreateFailed(), err) })
+			return
+		}
 		replaced := false
 		for i := range st.agents {
 			if st.agents[i].Id == tempID {
@@ -436,8 +451,6 @@ func (st *Page) adoptTemplateOptimistic(s *shell.Shell, tpl protocol.AgentTempla
 			st.agents = append(st.agents, final)
 		}
 		st.adoptedCount++
-		delete(st.installingAgentIDs, tempID)
-		delete(st.installingTemplates, tpl.Id)
 		st.highlightedAgentID = final.Id
 		st.mu.Unlock()
 	}

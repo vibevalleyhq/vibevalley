@@ -44,6 +44,27 @@ func (q *Queries) StorageDeleteMediaInput(ctx context.Context, id string) error 
 	return err
 }
 
+const storageDeleteRemovedLibraryImports = `-- name: StorageDeleteRemovedLibraryImports :exec
+DELETE FROM media_library_item
+WHERE removed_at IS NOT NULL AND source_job_id IS NULL
+  AND attachment_id IN (/*SLICE:ids*/?)
+`
+
+func (q *Queries) StorageDeleteRemovedLibraryImports(ctx context.Context, ids []string) error {
+	query := storageDeleteRemovedLibraryImports
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	_, err := q.db.ExecContext(ctx, query, queryParams...)
+	return err
+}
+
 const storageFailUploadingMediaInputs = `-- name: StorageFailUploadingMediaInputs :execrows
 UPDATE media_input
 SET phase = 'failed'

@@ -2,8 +2,12 @@ package server
 
 import (
 	"context"
+	"maps"
+	"slices"
+	"sync"
 
 	"vibevalley.dev/vibevalley/internal/core"
+	"vibevalley.dev/vibevalley/internal/game"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/actor"
 	svccron "vibevalley.dev/vibevalley/internal/server/svc/cron"
@@ -13,17 +17,17 @@ import (
 // All 13 L3 services remain horizontally isolated and invoke SyncSlices(ctx, mask), which
 // dispatches synchronously into Projector.Flush.
 type Projector struct {
-	env  *serverEnv
-	svcs *serverServices
+	env    *serverEnv
+	svcs   *serverServices
+	farmMu sync.Mutex
 }
 
 func newProjector(env *serverEnv, svcs *serverServices) *Projector {
 	return &Projector{env: env, svcs: svcs}
 }
 
-// Flush synchronously projects and publishes every slice bit set in mask.
-// When both Board and Sessions are requested together, issues and sessions are loaded once
-// via core.PrepareSharedContextOwned to avoid duplicate SQLite reads.
+// Flush publishes the requested slices and derives the farm from the latest
+// board and sessions whenever either changes.
 func (p *Projector) Flush(ctx context.Context, mask protocol.SliceMask) {
 	if p == nil || p.env == nil || p.env.SQL == nil || p.env.Feed == nil || p.svcs == nil || mask.IsEmpty() {
 		return
@@ -32,45 +36,7 @@ func (p *Projector) Flush(ctx context.Context, mask protocol.SliceMask) {
 	wantBoard := mask&protocol.SliceMaskBoard != 0 && p.svcs.issue != nil
 	wantSessions := mask&protocol.SliceMaskSessions != 0 && p.svcs.agent != nil
 	if wantBoard || wantSessions {
-		rawSessions, _ := p.env.SQL.Session.All(ctx)
-		if wantBoard {
-			rawIssues, _ := p.env.SQL.Issue.ListBoardWindow(ctx, core.BoardKeepClosedIssues, nil)
-			dbCounts, _, countErr := p.env.SQL.Issue.CountByEffectiveStatus(ctx)
-			shared := core.PrepareSharedContextOwned(rawIssues, rawSessions, nil)
-
-			var channels []protocol.Channel
-			if p.svcs.channel != nil {
-				channels = p.svcs.channel.List(ctx)
-			}
-			now := p.env.NowMS()
-			slice := core.ProjectBoardSharedOwned(
-				&shared,
-				channels,
-				nil,
-				p.repoHealthInputs(ctx),
-				&now,
-				p.env.NextSliceSeq(),
-			)
-			if countErr == nil {
-				slice.TotalByStatus, slice.TotalIssues = mergeBoardStatusTotals(slice.Issues, dbCounts)
-			}
-			p.env.Feed.PublishBoard(slice)
-			rawSessions = shared.OverlaidSessions
-		}
-
-		if wantSessions {
-			views := core.ProjectLiveSessionViews(rawSessions)
-			var projects []protocol.Project
-			if p.svcs.project != nil {
-				projects = p.svcs.project.List(ctx)
-			}
-			p.env.Feed.PublishSessions(protocol.SessionsSlice{
-				Seq:      p.env.NextSliceSeq(),
-				Sessions: views,
-				Machines: p.svcs.agent.MachineList(ctx),
-				Projects: projects,
-			})
-		}
+		p.publishBoardAndSessions(ctx, wantBoard, wantSessions)
 	}
 
 	if mask&(protocol.SliceMaskCollab|protocol.SliceMaskInbox) != 0 && p.svcs.channel != nil {
@@ -96,11 +62,90 @@ func (p *Projector) Flush(ctx context.Context, mask protocol.SliceMask) {
 		p.publishOps(ctx)
 	}
 
-	if mask&protocol.SliceMaskFarm != 0 && p.svcs.game != nil {
-		frame := p.svcs.game.SnapshotFrame()
-		frame.Seq = p.env.NextSliceSeq()
-		p.env.Feed.PublishFarm(frame)
+	ledgerChanged := mask&protocol.SliceMaskFarm != 0
+	if p.svcs.game != nil && (wantBoard || wantSessions || ledgerChanged) {
+		p.publishFarm(ledgerChanged)
 	}
+}
+
+// Reserve sequences before reading. A slower flush must never overwrite a
+// newer snapshot and a failed read must not look like an empty workspace.
+func (p *Projector) publishBoardAndSessions(ctx context.Context, board, sessions bool) {
+	var boardSeq, sessionsSeq int64
+	if board {
+		boardSeq = p.env.NextSliceSeq()
+	}
+	if sessions {
+		sessionsSeq = p.env.NextSliceSeq()
+	}
+	var rows []protocol.Session
+	if board {
+		work, err := p.env.SQL.Issue.BoardProjectionSnapshot(ctx, p.env.SQL.Session, core.BoardKeepClosedIssues)
+		if err != nil {
+			return
+		}
+		dbCounts, _, countErr := p.env.SQL.Issue.CountByEffectiveStatus(ctx)
+		shared := core.PrepareSharedContextOwned(work.Issues, work.Sessions, nil)
+		var channels []protocol.Channel
+		if p.svcs.channel != nil {
+			channels = p.svcs.channel.List(ctx)
+		}
+		now := p.env.NowMS()
+		slice := core.ProjectBoardSharedOwned(&shared, channels, nil, p.repoHealthInputs(ctx), &now, boardSeq)
+		if countErr == nil {
+			slice.TotalByStatus, slice.TotalIssues = mergeBoardStatusTotals(slice.Issues, dbCounts)
+		}
+		p.env.Feed.PublishBoard(slice)
+		rows = shared.OverlaidSessions
+	} else {
+		var err error
+		rows, err = p.env.SQL.Session.All(ctx)
+		if err != nil {
+			return
+		}
+	}
+	if sessions {
+		var projects []protocol.Project
+		if p.svcs.project != nil {
+			projects = p.svcs.project.List(ctx)
+		}
+		p.env.Feed.PublishSessions(protocol.SessionsSlice{
+			Seq:      sessionsSeq,
+			Sessions: core.ProjectLiveSessionViews(rows),
+			Machines: p.svcs.agent.MachineList(ctx),
+			Projects: projects,
+		})
+	}
+}
+
+func (p *Projector) publishFarm(ledgerChanged bool) {
+	// Serialize the read/compare/publish step only. Concurrent board,
+	// session and shop flushes must compose the latest immutable inputs.
+	p.farmMu.Lock()
+	defer p.farmMu.Unlock()
+
+	f := p.env.Feed
+	var scene protocol.FarmView
+	game.ProjectLiveFarm(&scene, &f.Board().Load().Data, &f.Sessions().Load().Data)
+	if !ledgerChanged {
+		prev := &f.Farm().Load().Data.View
+		if prev.OpenIssues == scene.OpenIssues && slices.Equal(prev.Workers, scene.Workers) &&
+			maps.EqualFunc(prev.Plots, scene.Plots, equalPlot) {
+			return
+		}
+	}
+	frame := p.svcs.game.SnapshotFrame()
+	frame.Seq = p.env.NextSliceSeq()
+	frame.View.OpenIssues = scene.OpenIssues
+	frame.View.Plots, frame.View.Workers = scene.Plots, scene.Workers
+	f.PublishFarm(frame)
+}
+
+func equalPlot(a, b protocol.PlotView) bool {
+	if a.Badge != nil && b.Badge != nil && *a.Badge == *b.Badge {
+		a.Badge = b.Badge
+	}
+	return a == b
 }
 
 // BuildCollabSliceForActor projects a CollabSlice tailored to caller's visible channels,

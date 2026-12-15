@@ -2,12 +2,14 @@ package board_test
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/core"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 const tgDay int64 = 86_400_000
@@ -212,6 +214,18 @@ func TestTimelineAxisTicksAndTone(t *testing.T) {
 	s, d := bizboard.TimelineScheduleTodaySpan(tgToday)
 	if s != tgToday || d != tgToday+2*tgDay {
 		t.Fatalf("schedule today span")
+	}
+}
+
+func TestTimelinePriorityIsReadableOnFocus(t *testing.T) {
+	tt := tgTester(bizboard.TimelineProps{Rows: tgRows()})
+	defer tt.Close()
+	if err := tt.Focus("timeline-priority-o1"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !slices.Contains(tt.Texts(), locales.SharedPriorityUrgent()) || !slices.Contains(tt.Texts(), locales.BoardPriorityHigh()) {
+		t.Fatal("priority names missing")
 	}
 }
 

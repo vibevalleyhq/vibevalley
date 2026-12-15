@@ -108,8 +108,7 @@ type chatUXState struct {
 	payload            *chatFeedPayloadCache
 	optimisticMsgs     map[string][]optimisticUserMsg
 	optimisticPerms    map[string]optimisticPermNotice
-	retryDeadlines     map[int64]time.Time
-	retryTicking       map[int64]bool
+	retryDeadlines     map[retryKey]time.Time
 	selectionText      string
 	selectionSource    string
 	selectionSessionID string
@@ -124,8 +123,7 @@ func newChatUXState() *chatUXState {
 		scrollBySession: make(map[string]sessionScrollMemo),
 		optimisticMsgs:  make(map[string][]optimisticUserMsg),
 		optimisticPerms: make(map[string]optimisticPermNotice),
-		retryDeadlines:  make(map[int64]time.Time),
-		retryTicking:    make(map[int64]bool),
+		retryDeadlines:  make(map[retryKey]time.Time),
 	}
 }
 

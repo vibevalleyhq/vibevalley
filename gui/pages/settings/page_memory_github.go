@@ -334,6 +334,35 @@ func (pg *Page) saveGitHub(s *shell.Shell, onSaved func()) {
 	})
 }
 
+func (pg *Page) RefreshGitHubStatus(s *shell.Shell) {
+	if s == nil || s.Bridge == nil {
+		return
+	}
+	pg.extraMu.Lock()
+	ex := pg.extra
+	if ex.ghRefreshing || ex.ghLoading {
+		pg.extraMu.Unlock()
+		return
+	}
+	ex.ghRefreshing = true
+	ex.ghErr, ex.ghNotice = "", ""
+	pg.extraMu.Unlock()
+	s.Bump()
+	shell.CallRPCAsync(s, "github-refresh", 10*time.Second, protocol.EndpointGithubRefresh, nil, func(gs protocol.GitHubStatus, err error) {
+		pg.extraMu.Lock()
+		ex.ghRefreshing = false
+		if err != nil {
+			ex.ghErr = tr(isZhLocale(s), "Refresh failed. Try again.", "刷新失败，请重试。")
+		} else {
+			ex.ghStatus = &gs
+			ex.ghLoaded = true
+			ex.ghNotice = tr(isZhLocale(s), "GitHub status refreshed.", "GitHub 状态已刷新。")
+		}
+		pg.extraMu.Unlock()
+		s.Bump()
+	})
+}
+
 func (pg *Page) renderGitHubSettingsPanel(s *shell.Shell, p design.Palette) {
 	pg.ensureSettingsStatusLoaded(s)
 	pg.ensureGitHubLoaded(s)
@@ -344,7 +373,7 @@ func (pg *Page) renderGitHubSettingsPanel(s *shell.Shell, p design.Palette) {
 		Zh:         zh,
 		Refreshing: ex.ghRefreshing,
 		OnRefresh: func() {
-			_ = pg.RefreshGitHubStatus(s)
+			pg.RefreshGitHubStatus(s)
 		},
 		TokenDraft: ex.ghTokenDraft,
 		Removing:   ex.ghTokenRemoving,

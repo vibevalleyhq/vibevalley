@@ -18,11 +18,9 @@ type PulseFilter string
 
 const (
 	PulseAll      PulseFilter = "all"
-	PulseActive   PulseFilter = "active"
 	PulseBlocked  PulseFilter = "blocked"
 	PulseInReview PulseFilter = "in_review"
 	PulseOverdue  PulseFilter = "overdue"
-	PulseTriage   PulseFilter = "triage"
 )
 
 // PulseCounts holds issue counts for each Pulse filter pill.
@@ -96,9 +94,15 @@ type CalendarMonthGrid struct {
 
 const dayMillis int64 = 24 * 60 * 60 * 1000
 
+// CalendarDayMs encodes the date shown in t's time zone as a board day.
+// Issue dates are stored at UTC midnight, even when today is a local date.
+func CalendarDayMs(t time.Time) int64 {
+	year, month, day := t.Date()
+	return time.Date(year, month, day, 0, 0, 0, 0, time.UTC).UnixMilli()
+}
+
 func utcDayStartMs(ms int64) int64 {
-	t := time.UnixMilli(ms).UTC()
-	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC).UnixMilli()
+	return CalendarDayMs(time.UnixMilli(ms).UTC())
 }
 
 // ComputeCalendarMonthGrid builds a pure 7-column Mon–Sun month calendar grid,
@@ -238,14 +242,14 @@ type IssueCalendarGridProps struct {
 	OnOpenIssue func(id string)
 }
 
-var calendarWeekdays = [7]string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
+var calendarWeekdays = [7]func() string{locales.BoardWeekMon, locales.BoardWeekTue, locales.BoardWeekWed, locales.BoardWeekThu, locales.BoardWeekFri, locales.BoardWeekSat, locales.BoardWeekSun}
 
 // IssueCalendarGrid renders the 7-column Mon–Sun issue calendar with month navigation,
 // Today highlight, multi-day spanning issue bars, and an unscheduled issues tray.
 func IssueCalendarGrid(p design.Palette, props IssueCalendarGridProps) {
 	todayMs := props.TodayMs
 	if todayMs <= 0 {
-		todayMs = time.Now().UTC().UnixMilli()
+		todayMs = CalendarDayMs(myui.Current().Now())
 	}
 	grid := ComputeCalendarMonthGrid(props.Year, props.Month, todayMs, props.Issues)
 
@@ -297,19 +301,23 @@ func renderCalendarHeader(p design.Palette, grid CalendarMonthGrid, props IssueC
 		})
 }
 
+// The date labels and every event lane share column edges, including empty days.
+var calendarColumns = style.Of(style.Width(style.Percent(100)), style.Columns(style.Repeat(7, style.Fr(1))), style.GapX(2))
+
 func renderCalendarWeekdays(p design.Palette) {
 	myui.Row().Label("calendar-weekdays").
-		Style(style.Width(style.Percent(100)), style.Height(28), style.Background(p.Side), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line)).
+		Style(calendarColumns, style.Height(28), style.Background(p.Side), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line)).
 		Children(func() {
 			for col, wd := range calendarWeekdays {
 				borderLeft := float32(0)
 				if col > 0 {
 					borderLeft = 1
 				}
-				myui.Row().Label("calendar-wd-"+strings.ToLower(wd)).
-					Style(style.Grow(1), style.MinWidth(0), style.PaddingX(6), style.Align(style.Center), style.BorderWidth(0, 0, 0, borderLeft), style.BorderColor(p.Line)).
+				day := time.Weekday((col + 1) % 7)
+				myui.Row().Label("calendar-wd-"+strings.ToLower(day.String()[:3])).
+					Style(style.MinWidth(0), style.PaddingX(6), style.Align(style.Center), style.BorderWidth(0, 0, 0, borderLeft), style.BorderColor(p.Line)).
 					Children(func() {
-						myui.Text(wd).Style(design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
+						myui.Text(wd()).Style(design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
 					})
 			}
 		})
@@ -319,7 +327,7 @@ func renderCalendarWeekRow(p design.Palette, wIdx int, week CalendarWeekRow, sel
 	myui.Column().Label(fmt.Sprintf("calendar-week-%d", wIdx)).
 		Style(style.Width(style.Percent(100)), style.MinHeight(72), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line), style.Padding(4, 0, 6, 0), style.Gap(4)).
 		Children(func() {
-			myui.Row().Style(style.Width(style.Percent(100))).Children(func() {
+			myui.Row().Style(calendarColumns).Children(func() {
 				for col, c := range week.Days {
 					borderLeft := float32(0)
 					if col > 0 {
@@ -330,7 +338,7 @@ func renderCalendarWeekRow(p design.Palette, wIdx int, week CalendarWeekRow, sel
 						dayFg = p.Faint
 					}
 					myui.Row().Label("calendar-day-"+c.DateKey).
-						Style(style.Grow(1), style.MinWidth(0), style.PaddingX(6), style.Align(style.Center), style.BorderWidth(0, 0, 0, borderLeft), style.BorderColor(p.Line)).
+						Style(style.MinWidth(0), style.PaddingX(6), style.Align(style.Center), style.BorderWidth(0, 0, 0, borderLeft), style.BorderColor(p.Line)).
 						Children(func() {
 							if c.IsToday {
 								myui.Row().Label("calendar-today-badge").
@@ -346,12 +354,8 @@ func renderCalendarWeekRow(p design.Palette, wIdx int, week CalendarWeekRow, sel
 			})
 
 			for _, ln := range week.Lanes {
-				myui.Row().Style(style.Width(style.Percent(100)), style.Gap(2), style.PaddingX(2)).Children(func() {
-					cursor := 0
+				myui.Row().Style(calendarColumns).Children(func() {
 					for _, b := range ln.Bars {
-						if b.StartCol > cursor {
-							myui.Box().Style(style.Grow(float32(b.StartCol-cursor)), style.MinWidth(0))
-						}
 						bg, border, fg := p.Side, p.Line, p.Ink
 						switch {
 						case selectedID == b.Issue.ID:
@@ -364,7 +368,8 @@ func renderCalendarWeekRow(p design.Palette, wIdx int, week CalendarWeekRow, sel
 						issueID := b.Issue.ID
 						myui.ButtonBase().Label("calendar-issue-"+issueID).
 							Style(
-								style.Direction(style.Horizontal), style.Grow(float32(b.SpanCols)), style.MinWidth(0),
+								style.ColumnStart(b.StartCol+1), style.ColumnSpan(b.SpanCols),
+								style.Direction(style.Horizontal), style.MinWidth(0),
 								style.Height(22), style.PaddingX(6), style.Gap(4), style.Align(style.Center),
 								style.Radius(design.DefaultRadii.SM), style.Background(bg),
 								style.BorderWidth(1), style.BorderColor(border), style.Overflow(style.Clip), style.Cursor(style.CursorPointer),
@@ -380,10 +385,6 @@ func renderCalendarWeekRow(p design.Palette, wIdx int, week CalendarWeekRow, sel
 									style.Grow(1), style.MinWidth(0), design.FontSans(),
 									style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(fg))
 							})
-						cursor = b.EndCol + 1
-					}
-					if cursor < 7 {
-						myui.Box().Style(style.Grow(float32(7-cursor)), style.MinWidth(0))
 					}
 				})
 			}

@@ -8,7 +8,6 @@ import (
 
 func init() {
 	protocol.RegisterResultChecker(protocol.EndpointDebugSnapshot, protocol.DecodeRelayPayload[DebugSnapshot])
-	protocol.RegisterResultChecker(protocol.EndpointDebugTimelineList, protocol.DecodeRelayPayload[DebugTimelinePage])
 	protocol.RegisterResultChecker(protocol.EndpointDebugTrajectoryList, protocol.DecodeRelayPayload[[]DebugTrajectorySummary])
 	protocol.RegisterResultChecker(protocol.EndpointDebugTrajectoryGet, protocol.DecodeRelayPayload[DebugTrajectoryDetail])
 	protocol.RegisterResultChecker(protocol.EndpointDebugTrajectoryExport, protocol.DecodeRelayPayload[DebugTrajectoryExportResult])

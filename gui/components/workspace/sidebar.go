@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -197,13 +198,17 @@ func renderSidebarHeader(p design.Palette, props SidebarProps) {
 					// 1. Create a lightweight logical Project (0 Repositories required).
 					if props.ProjectNameSig != nil && props.OnCreateProject != nil {
 						myui.Column().Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
-							design.Text("New Logical Project", design.RoleHeading, p)
+							design.Text(locales.ProjectsNewBlankProject(), design.RoleHeading, p)
+							design.Text(locales.ProjectsNoRepositoryRequired(), design.RoleMuted, p)
 							myui.Row().Style(style.Width(style.Percent(100)), style.Gap(6), style.Align(style.Center)).Children(func() {
-								inp := design.TextField(props.ProjectNameSig, "Project name (no repository required)", p)
+								inp := design.TextField(props.ProjectNameSig, locales.ProjectsProjectName(), p)
 								inp.Label("projects-create-name-input")
+								if props.MountPathSig == nil || strings.TrimSpace(props.MountPathSig.Peek()) == "" {
+									inp.AutoFocus()
+								}
 								inp.Style(style.Grow(1), style.MinWidth(0))
 								inp.OnSubmit(confirmCreateProject)
-								design.ActionButton("Create", design.ButtonSecondary, p).
+								design.ActionButton(locales.ProjectsConfirmCreation(), design.ButtonSecondary, p).
 									Label("projects-create-confirm").
 									OnClick(confirmCreateProject)
 							})
@@ -226,6 +231,9 @@ func renderSidebarHeader(p design.Palette, props SidebarProps) {
 						if props.MountPathSig != nil {
 							inp := design.TextField(props.MountPathSig, locales.ProjectsAbsolutePathToRepo(), p)
 							inp.Style(style.Width(style.Percent(100)))
+							if strings.TrimSpace(props.MountPathSig.Peek()) != "" {
+								inp.AutoFocus()
+							}
 							inp.OnSubmit(confirmMount)
 						}
 						myui.Dynamic(func() {
@@ -237,7 +245,15 @@ func renderSidebarHeader(p design.Palette, props SidebarProps) {
 								design.Text(hdr.MountError, design.RoleCaption, p, style.TextColor(p.Berry))
 							}
 						})
-						myui.Row().Style(style.Width(style.Percent(100)), style.Gap(6), style.Justify(style.End)).Children(func() {
+						myui.Row().Style(style.Width(style.Percent(100)), style.Gap(6), style.Align(style.Center), style.Justify(style.End)).Children(func() {
+							// Keep the selected folder identifiable when the path exceeds the input width.
+							if props.MountPathSig != nil {
+								myui.DynamicOn(props.MountPathSig.Get, func(path string) {
+									if path = strings.TrimSpace(path); path != "" {
+										design.Ellipsis(filepath.Base(path), design.RoleMuted, p, style.Grow(1), style.MinWidth(0))
+									}
+								})
+							}
 							design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).OnClick(func() {
 								mountOpen.Set(false)
 								if props.OnCancelMount != nil {
@@ -245,7 +261,7 @@ func renderSidebarHeader(p design.Palette, props SidebarProps) {
 								}
 							})
 							design.ActionButton(locales.ProjectsMount(), design.ButtonPrimary, p).
-								Label("projects-mount-confirm").
+								Key("projects-mount-confirm").
 								OnClick(confirmMount)
 						})
 					})

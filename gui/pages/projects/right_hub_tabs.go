@@ -86,19 +86,21 @@ func renderRightFilesTab(p design.Palette, s *shell.Shell, pg *Page, repo *RepoE
 	})
 }
 
-func mapFileTreeNodes(nodes []widgets.TreeItemNode, gitStatus map[string]string) []bizworkspace.FileTreeNode {
+func mapFileTreeNodes(nodes []widgets.TreeItemNode, gitStatus map[string]gitTreeMark) []bizworkspace.FileTreeNode {
 	if len(nodes) == 0 {
 		return nil
 	}
 	out := make([]bizworkspace.FileTreeNode, 0, len(nodes))
 	for _, n := range nodes {
+		mark := gitStatus[filepath.ToSlash(n.ID)]
 		out = append(out, bizworkspace.FileTreeNode{
-			ID:        n.ID,
-			Slug:      sanitizeProjectSlug(n.ID),
-			Label:     n.Label,
-			IsDir:     n.Icon == "folder" || len(n.Children) > 0,
-			GitStatus: gitStatus[filepath.ToSlash(n.ID)],
-			Children:  mapFileTreeNodes(n.Children, gitStatus),
+			ID:           n.ID,
+			Slug:         sanitizeProjectSlug(n.ID),
+			Label:        n.Label,
+			IsDir:        n.Icon == "folder" || len(n.Children) > 0,
+			GitStatus:    mark.code,
+			ChangedFiles: mark.count,
+			Children:     mapFileTreeNodes(n.Children, gitStatus),
 		})
 	}
 	return out
@@ -196,6 +198,7 @@ func renderRightCommitsTab(p design.Palette, s *shell.Shell, pg *Page, repo *Rep
 		return
 	}
 
+	nowMs := time.Now().UnixMilli()
 	commitItems := make([]bizgit.CommitItem, len(commits))
 	for i, c := range commits {
 		commitItems[i] = bizgit.CommitItem{
@@ -203,7 +206,7 @@ func renderRightCommitsTab(p design.Palette, s *shell.Shell, pg *Page, repo *Rep
 			ShortHash: c.ShortHash,
 			Subject:   c.Subject,
 			Author:    c.Author,
-			RelTime:   c.RelTime,
+			RelTime:   design.RelativeAgo(c.CommittedAtMs, nowMs),
 		}
 	}
 
@@ -371,20 +374,9 @@ func renderCompanionGitDiff(
 		},
 		OnCreatePR: func() {
 			notice := fmt.Sprintf("PR %s -> main", repo.Branch)
-			if s != nil && s.Bridge != nil {
-				ctx, cancel := rpcTimeoutCtx()
-				defer cancel()
-				dry := true
-				if _, err := s.Bridge.Call(ctx, protocol.EndpointRepoPrSubmit.Op(), protocol.SubmitBranch{
-					Cwd:    wt,
-					Branch: repo.Branch,
-					Base:   "main",
-					Title:  "feat(" + repo.Name + "): workspace updates",
-					DryRun: &dry,
-				}); err != nil {
-					notice = err.Error()
-				}
-			}
+			prompt := fmt.Sprintf("Create a pull request from branch `%s` to `main` for `%s` following repository PR guidelines.", repo.Branch, repo.Name)
+			pg.jumpChatFeedToLatest()
+			pg.sendSessionPromptRPC(s, repo, prompt)
 			pg.mu.Lock()
 			pg.PRNotice = notice
 			pg.mu.Unlock()

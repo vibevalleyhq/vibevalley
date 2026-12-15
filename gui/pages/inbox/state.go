@@ -110,24 +110,39 @@ func (pg *Page) isItemRead(id string) bool {
 
 func uxText(s *shell.Shell, zh, en string) string { return s.Text(zh, en) }
 
-// MarkAllRead changes only the local triage state.
-func (pg *Page) MarkAllRead(s *shell.Shell) {
-	if s == nil || s.Bridge == nil {
-		return
-	}
-	inbox := s.Bridge.Inbox()
-	if inbox == nil {
-		return
-	}
+// Batch actions use the same filtered snapshot and count the toolbar displays.
+func (pg *Page) markRead(s *shell.Shell, items []protocol.InboxItem) {
 	pg.mu.Lock()
 	pg.ensureMapsLocked()
-	for _, item := range inbox.Items {
-		if !pg.Archived[item.Id] {
+	var changed []string
+	for _, item := range items {
+		if item.Id != "" && !pg.Archived[item.Id] && !pg.readSet[item.Id] {
 			pg.readSet[item.Id] = true
+			changed = append(changed, item.Id)
 		}
 	}
 	pg.mu.Unlock()
+	if len(changed) == 0 {
+		return
+	}
+	title := fmt.Sprintf(uxText(s, "已将 %d 条通知标为已读", "Marked %d notifications as read"), len(changed))
+	s.NotifyUndo(title, "", "", 6*time.Second, func() {
+		pg.mu.Lock()
+		for _, id := range changed {
+			if !pg.Archived[id] {
+				delete(pg.readSet, id)
+			}
+		}
+		pg.mu.Unlock()
+		pg.bumpLocalAndBadge(s)
+	})
 	pg.bumpLocalAndBadge(s)
+}
+
+func (pg *Page) MarkAllRead(s *shell.Shell) {
+	if s != nil && s.Bridge != nil {
+		pg.markRead(s, pg.queue(s).items)
+	}
 }
 
 func (pg *Page) navigateTarget(s *shell.Shell, item protocol.InboxItem) {
@@ -178,9 +193,7 @@ func (pg *Page) ArchiveAll(s *shell.Shell) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	if inbox := s.Bridge.Inbox(); inbox != nil {
-		pg.archive(s, inbox.Items, "", true)
-	}
+	pg.archive(s, pg.queue(s).items, "", true)
 }
 
 // Undo restores only the local flags. A later server update must never be
@@ -220,7 +233,7 @@ func (pg *Page) archive(s *shell.Shell, items []protocol.InboxItem, nextFocus st
 	if all {
 		timeout = 6 * time.Second
 		title = uxText(s, fmt.Sprintf("已归档 %d 条通知", len(prevRead)), fmt.Sprintf("Archived %d notifications", len(prevRead)))
-		detail = uxText(s, "点击撤销可恢复全部通知", "Click Undo to restore all notifications")
+		detail = uxText(s, "撤销可恢复本次归档的通知", "Undo to restore these notifications")
 	}
 	s.NotifyUndo(title, detail, "", timeout, func() {
 		pg.mu.Lock()
@@ -421,10 +434,10 @@ func (pg *Page) SendInlineReply(s *shell.Shell, item protocol.InboxItem, text st
 }
 
 type inboxQueue struct {
-	inbox            *protocol.InboxSlice
-	filter           string
-	unread, mentions int
-	items            []protocol.InboxItem
+	inbox                           *protocol.InboxSlice
+	filter                          string
+	unread, mentions, visibleUnread int
+	items                           []protocol.InboxItem
 }
 
 func (pg *Page) queue(s *shell.Shell) *inboxQueue {
@@ -457,6 +470,9 @@ func (pg *Page) queue(s *shell.Shell) *inboxQueue {
 		}
 		if (q.filter == "unread" && read) || (q.filter == "mentions" && !isMention) {
 			continue
+		}
+		if !read {
+			q.visibleUnread++
 		}
 		q.items = append(q.items, item)
 	}

@@ -243,7 +243,7 @@ func TestLoadEarlierPreservesScrollAnchorAndHistoryPagination(t *testing.T) {
 
 func TestCronSoftDeleteUndoAutoCommitAndErrorPreservesList(t *testing.T) {
 	pg, sh, stub := newSeededChannelsHarness(t)
-	pg.SetCrons([]protocol.Cron{{Id: "cron-undo-1", Name: "Morning Digest", Channel: "general", Enabled: true}})
+	sh.Bridge.ApplyBundle(protocol.SliceMaskOps, protocol.SliceBundle{Ops: protocol.OpsSlice{Crons: []protocol.CronView{{Id: "cron-undo-1", Name: "Morning Digest", Channel: "general", Enabled: true}}}})
 	pg.SetTab("crons")
 
 	sh.Navigate(string(shell.RouteChannels))
@@ -254,7 +254,7 @@ func TestCronSoftDeleteUndoAutoCommitAndErrorPreservesList(t *testing.T) {
 		t.Fatalf("click cron-delete-cron-undo-1: %v", err)
 	}
 	tester.Frame()
-	if len(pg.Crons()) != 0 {
+	if _, visible := tester.Find("cron-delete-cron-undo-1"); visible {
 		t.Fatalf("expected cron removed immediately from active list")
 	}
 	if slices.Contains(stub.CallOps(), protocol.EndpointCronDelete.Op()) {
@@ -265,8 +265,8 @@ func TestCronSoftDeleteUndoAutoCommitAndErrorPreservesList(t *testing.T) {
 		t.Fatalf("click cron-delete-undo: %v", err)
 	}
 	tester.Frame()
-	if crons := pg.Crons(); len(crons) != 1 || crons[0].Name != "Morning Digest" {
-		t.Fatalf("expected cron restored with original params, got %+v", crons)
+	if _, visible := tester.Find("cron-toggle-cron-undo-1"); !visible || !tester.HasText("Morning Digest") {
+		t.Fatal("undo did not restore the server task")
 	}
 
 	// Delete failure preserves cron and sets error notice.
@@ -287,8 +287,8 @@ func TestCronSoftDeleteUndoAutoCommitAndErrorPreservesList(t *testing.T) {
 		t.Fatalf("click cron-delete-confirm: %v", err)
 	}
 	tester.Frame()
-	if len(pg.Crons()) != 1 {
-		t.Fatalf("expected cron preserved on delete error, got %d", len(pg.Crons()))
+	if _, ok := tester.Find("cron-delete-cron-undo-1"); !ok {
+		t.Fatal("task missing after delete error")
 	}
 	if _, isErr := pg.StatusNotice(); !isErr {
 		t.Fatalf("expected error status notice on cron delete error")

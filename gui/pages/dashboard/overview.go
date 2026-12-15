@@ -336,17 +336,21 @@ func renderDashboardOverviewUX(s *shell.Shell, p design.Palette, st *Page) {
 			st.OnNewIssue(s, protocol.IssueStatusTodo)
 		}
 	}
-	if len(decisions) > 0 {
+	firstRun := len(decisions) == 0 && len(board.Issues) == 0 && board.TotalIssues == 0 && len(board.RepoHealth) == 0 &&
+		len(sessionsSlice.Projects) == 0 && len(sessionsSlice.Sessions) == 0
+	if firstRun {
+		ctaHeadline = locales.DashboardEmptyStart()
+	} else if len(decisions) > 0 {
 		top := decisions[0]
 		switch top.Category {
 		case "failed":
 			ctaHeadline = top.Item.Title
 			ctaLabel, ctaIcon = uxText(s, "查看原因", "View cause"), "warn"
-			ctaAction = func() { st.openDecisionTarget(s, top.Item) }
+			ctaAction = func() { st.openOverviewDecision(s, top) }
 		case "approval":
 			ctaHeadline = top.Item.Title
 			ctaLabel, ctaIcon = uxText(s, "查看问题", "View question"), "open"
-			ctaAction = func() { st.openDecisionTarget(s, top.Item) }
+			ctaAction = func() { st.openOverviewDecision(s, top) }
 		case "mention":
 			ctaHeadline = uxText(s, fmt.Sprintf("收件箱有 %d 条待处理提及与通知。", len(decisions)), fmt.Sprintf("%d unread mention(s) waiting in Inbox.", len(decisions)))
 			ctaLabel, ctaIcon = uxText(s, "回复 @提及", "Reply Mentions"), "mention"
@@ -354,11 +358,11 @@ func renderDashboardOverviewUX(s *shell.Shell, p design.Palette, st *Page) {
 		case "review":
 			ctaHeadline = uxText(s, fmt.Sprintf("有 %d 条工单等待验收，点击即可进入审阅。", reviewIssues), fmt.Sprintf("%d issue(s) waiting for your review.", reviewIssues))
 			ctaLabel, ctaIcon = uxText(s, "审阅变更", "Review changes"), "check"
-			ctaAction = func() { st.openDecisionTarget(s, top.Item) }
+			ctaAction = func() { st.openOverviewDecision(s, top) }
 		default:
 			ctaHeadline = uxText(s, fmt.Sprintf("共有 %d 条高优待办，可一键开工。", len(decisions)), fmt.Sprintf("%d high-priority issue(s) ready to start.", len(decisions)))
 			ctaLabel, ctaIcon = uxText(s, "打开看板", "Open Board"), "issues"
-			ctaAction = func() { st.openDecisionTarget(s, top.Item) }
+			ctaAction = func() { st.openOverviewDecision(s, top) }
 		}
 	} else if len(working) > 0 {
 		ctaHeadline = uxText(s, fmt.Sprintf("当前有 %d 个 Agent 会话正在执行中。", len(working)), fmt.Sprintf("%d active agent session(s) running.", len(working)))
@@ -405,6 +409,10 @@ func renderDashboardOverviewUX(s *shell.Shell, p design.Palette, st *Page) {
 							design.Text(ctaHeadline, design.RoleMuted, p, style.SingleLine(true))
 						})
 					})
+					if firstRun {
+						design.ActionButtonWithIcon("folder", locales.DashboardOpenFirstProject(), design.ButtonSecondary, p).
+							Label("dashboard-open-project").OnClick(func() { s.Navigate("/projects") })
+					}
 					design.ActionButtonWithIcon(ctaIcon, ctaLabel, design.ButtonPrimary, p).
 						Label("dashboard-hero-cta").OnClick(ctaAction)
 				})
@@ -413,7 +421,7 @@ func renderDashboardOverviewUX(s *shell.Shell, p design.Palette, st *Page) {
 				switch section {
 				case "decisions":
 					if len(decisions) > 0 {
-						renderDashboardDecisionCard(s, p, st, decisions)
+						renderDashboardDecisionCard(s, p, st, decisions, reviewIssues)
 					}
 				case "secondary":
 					renderDashboardSecondaryCollapsible(s, p, st, ux, working, board, waitingCount, openIssues, reviewIssues)
@@ -427,7 +435,21 @@ func renderDashboardOverviewUX(s *shell.Shell, p design.Palette, st *Page) {
 	})
 }
 
-func renderDashboardDecisionCard(s *shell.Shell, p design.Palette, st *Page, items []DecisionItem) {
+func (st *Page) openOverviewDecision(s *shell.Shell, decision DecisionItem) {
+	if decision.Category == "review" && decision.Item.TargetKind == "issue" && st.OnSetBoardScope != nil {
+		st.OnSetBoardScope("review")
+	}
+	st.openDecisionTarget(s, decision.Item)
+}
+
+func (st *Page) openReviews(s *shell.Shell) {
+	if st.OnSetBoardScope != nil {
+		st.OnSetBoardScope("review")
+	}
+	s.Navigate("/board")
+}
+
+func renderDashboardDecisionCard(s *shell.Shell, p design.Palette, st *Page, items []DecisionItem, reviewIssues int) {
 	borderCol := p.Line
 	if len(items) > 0 && items[0].Category == "failed" {
 		borderCol = p.Berry.Alpha(0.42)
@@ -445,13 +467,19 @@ func renderDashboardDecisionCard(s *shell.Shell, p design.Palette, st *Page, ite
 						design.CountPill(fmt.Sprintf("%d", len(items)), false, p)
 					}
 				})
-				if len(items) > 0 {
-					myui.ButtonBase().Label("Open Inbox From Decision").Style(style.Cursor(style.CursorPointer)).OnClick(func() {
-						s.Navigate("/inbox")
-					}).Children(func() {
-						design.Text(locales.InboxInbox(), design.RoleMuted, p)
-					})
-				}
+				myui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
+					if reviewIssues > 3 {
+						design.ActionButton(locales.DashboardViewReviews(reviewIssues), design.ButtonSecondary, p).
+							Label("dashboard-view-reviews").OnClick(func() { st.openReviews(s) })
+					}
+					if len(items) > 0 {
+						myui.ButtonBase().Label("Open Inbox From Decision").Style(style.Cursor(style.CursorPointer)).OnClick(func() {
+							s.Navigate("/inbox")
+						}).Children(func() {
+							design.Text(locales.InboxInbox(), design.RoleMuted, p)
+						})
+					}
+				})
 			})
 			for i, it := range items[:min(len(items), 3)] {
 				cur := it
@@ -469,7 +497,7 @@ func renderDashboardDecisionCard(s *shell.Shell, p design.Palette, st *Page, ite
 					Label("Attention "+cur.Item.Title).
 					Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Padding(10, 16, 10, 16),
 						style.Gap(10), style.Align(style.Center), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
-					OnClick(func() { st.openDecisionTarget(s, cur.Item) }).
+					OnClick(func() { st.openOverviewDecision(s, cur) }).
 					Children(func() {
 						design.StatusDot(7, dotColor)
 						design.Tag(catLabel, catTone, p)
@@ -548,12 +576,7 @@ func renderDashboardSecondaryCollapsible(
 			if reviewIssues > 0 {
 				reviewTone = "warn"
 			}
-			renderDashboardKpiCard("dashboard-kpi-review", "check", locales.DashboardInReview(), fmt.Sprintf("%d", reviewIssues), reviewTone, false, func() {
-				if st.OnSetBoardScope != nil {
-					st.OnSetBoardScope("active")
-				}
-				s.Navigate("/board")
-			}, p)
+			renderDashboardKpiCard("dashboard-kpi-review", "check", locales.DashboardInReview(), fmt.Sprintf("%d", reviewIssues), reviewTone, false, func() { st.openReviews(s) }, p)
 		})
 		renderDashboardPulseCard(st, s, p, working, board)
 	})

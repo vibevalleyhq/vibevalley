@@ -19,6 +19,7 @@ type surfaceBaseKey struct {
 	scale      float32
 	panX, panY float32
 	timeDay    TimeOfDay
+	rain       bool
 	preset     CameraPreset
 	size       int
 	props      uint64
@@ -31,7 +32,7 @@ type surfaceFullKey struct {
 	plotCount   int
 	helperCount int
 	decCount    int
-	rippleCount int
+	ripples     uint64
 
 	helperDigest uint64
 	cropDigest   uint64
@@ -59,6 +60,7 @@ func computeFullKey(bounds myui.Rect, world *World) surfaceFullKey {
 		w:       w,
 		h:       h,
 		timeDay: world.TimeOfDay,
+		rain:    world.RainEnabled,
 		preset:  world.CamPreset,
 		size:    world.Size,
 	}
@@ -67,10 +69,10 @@ func computeFullKey(bounds myui.Rect, world *World) surfaceFullKey {
 	for i := range world.Plots {
 		pl := &world.Plots[i]
 		pd = fnvMix(pd, uint64(math.Float32bits(pl.X))<<32|uint64(math.Float32bits(pl.Z)))
-		if !pl.sways() {
-			pd = mixString(mixString(pd, string(pl.Stage)), string(pl.Species))
-		}
 		crops = mixString(mixString(crops, string(pl.Stage)), string(pl.Species))
+		if pl.IssueID != "" {
+			crops = fnvMix(crops, 1)
+		}
 	}
 	base.beds = pd
 	var hd uint64 = 14695981039346656037
@@ -80,6 +82,18 @@ func computeFullKey(bounds myui.Rect, world *World) surfaceFullKey {
 		hd = fnvMix(hd, uint64(math.Float32bits(hp.Z)))
 		hd = fnvMix(hd, uint64(math.Float32bits(hp.Phase)))
 		hd = fnvMix(hd, uint64(math.Float32bits(hp.Yaw)))
+		hd = fnvMix(hd, uint64(math.Float32bits(hp.Stride)))
+		hd = mixString(hd, hp.ID)
+		hd = mixString(hd, string(hp.State))
+		hd = mixString(hd, string(hp.poseState(world)))
+		hd = fnvMix(hd, uint64(math.Float32bits(hp.WaitTimer))<<32|uint64(uint32(hp.HomePlot)))
+		for _, color := range [...]math3d.ColorRGB{hp.Colors.Coat, hp.Colors.Hair, hp.Colors.Accent} {
+			hd = fnvMix(hd, uint64(math.Float32bits(color.R))<<32|uint64(math.Float32bits(color.G)))
+			hd = fnvMix(hd, uint64(math.Float32bits(color.B)))
+		}
+		if hp.HasHat {
+			hd = fnvMix(hd, 2)
+		}
 		if hp.carryingParcel() {
 			hd = fnvMix(hd, 1)
 		}
@@ -93,9 +107,12 @@ func computeFullKey(bounds myui.Rect, world *World) surfaceFullKey {
 		dd = mixString(dd, d.Asset)
 	}
 	base.props = dd
-	ripples := 0
+	var ripples uint64
 	if world.Water != nil {
-		ripples = len(world.Water.Ripples)
+		for _, r := range world.Water.Ripples {
+			ripples = fnvMix(ripples, uint64(math.Float32bits(r.X))<<32|uint64(math.Float32bits(r.Z)))
+			ripples = fnvMix(ripples, uint64(math.Float32bits(r.Age)))
+		}
 	}
 	return surfaceFullKey{
 		base:        base,
@@ -103,7 +120,7 @@ func computeFullKey(bounds myui.Rect, world *World) surfaceFullKey {
 		plotCount:   len(world.Plots),
 		helperCount: len(world.Helpers),
 		decCount:    len(world.Decorations),
-		rippleCount: ripples,
+		ripples:     ripples,
 
 		helperDigest: hd,
 		cropDigest:   crops,
@@ -190,17 +207,7 @@ func (s *Surface) drawBaseLayerToCanvas(p *myui.Painter, key surfaceBaseKey, wor
 			}
 			s.Renderer.Submit(s.Lib.PlotServerBase, tr, render.LayerScene, s.Camera, ox, oy, mood)
 
-			soil := s.Lib.PlotSoilHealthy
-			switch pl.Stage {
-			case StageWaiting:
-				soil = s.Lib.PlotSoilDry
-			case StageBroken:
-				soil = s.Lib.PlotSoilBroken
-			}
-			s.Renderer.Submit(soil, tr, render.LayerScene, s.Camera, ox, oy, mood)
-			if !pl.sways() && pl.Stage != StageEmpty && pl.Stage != StageLocked {
-				s.Renderer.Submit(s.Lib.Crop(string(pl.Stage), string(pl.Species)), tr, render.LayerScene, s.Camera, ox, oy, mood)
-			}
+			s.Renderer.Submit(s.Lib.PlotSoilHealthy, tr, render.LayerScene, s.Camera, ox, oy, mood)
 		}
 		var outline myui.Path
 		shadow := func(m *mesh.Mesh, tr math3d.Transform) {

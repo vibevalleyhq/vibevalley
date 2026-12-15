@@ -190,8 +190,8 @@ func renderNotesCoverPicker(p design.Palette, s *shell.Shell, st *Page, activeEn
 func renderNotesSlashMenu(p design.Palette, s *shell.Shell, st *Page, activeEntry noteEntry) {
 	items := append(bizblock.DefaultSlashCommands(), bizblock.SlashCommand{
 		ID:       "present",
-		Label:    "Present (/present)",
-		Subtitle: "Slide presentation split by pageBreak",
+		Label:    locales.NotesSlashPresent(),
+		Subtitle: locales.NotesSlashPresentHint(),
 		Group:    bizblock.SlashGroupStructure,
 		Kind:     protocol.BlockKindTypePageBreak,
 		Keywords: []string{"present", "slides", "deck", "yanshi", "演示"},
@@ -222,6 +222,10 @@ func renderNotesSlashMenu(p design.Palette, s *shell.Shell, st *Page, activeEntr
 				st.bumpChrome(s)
 				return
 			}
+			if cmd.ID == "video" || cmd.ID == "audio" {
+				st.executeSlashCommand(s, activeEntry.ID, st.SlashAfterBlockID, notesSlashCommand{Action: cmd.ID})
+				return
+			}
 			blk := st.insertSlashBlockRPC(s, activeEntry.ID, cmd.Kind)
 			if cmd.Kind == protocol.BlockKindTypeHeading && cmd.HeadingLevel > 0 && blk.Kind.Heading != nil {
 				blk.Kind.Heading.Level = cmd.HeadingLevel
@@ -231,8 +235,13 @@ func renderNotesSlashMenu(p design.Palette, s *shell.Shell, st *Page, activeEntr
 		OnClose: func() {
 			st.mu.Lock()
 			st.SlashMenuOpen = false
+			inline := st.EditingBlockID != ""
 			st.mu.Unlock()
-			st.bumpChrome(s)
+			if inline {
+				st.bumpOverlay(s)
+			} else {
+				st.bumpChrome(s)
+			}
 		},
 	})
 }
@@ -295,7 +304,7 @@ func renderNotesAssetDrawer(p design.Palette, s *shell.Shell, st *Page, activeEn
 			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 				design.Text(locales.NotesImportImageAttachment(), design.RoleMuted, p, style.TextColor(p.Ink))
 				inp := myui.TextInput(st.AssetPathInput)
-				inp.Placeholder(locales.NotesLocalFilePathOptional())
+				inp.Placeholder(locales.NotesAssetPath())
 				inp.Style(style.Grow(1), style.Height(28), style.PaddingX(8), style.Radius(design.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.FontSize(12), style.TextColor(p.Ink))
 				inp.Label("notes-asset-path-input")
 				design.ActionButton(locales.NotesPickFile(), design.ButtonSecondary, p).
@@ -361,7 +370,7 @@ func renderNotesHistoryDrawer(p design.Palette, s *shell.Shell, st *Page, active
 	myui.Column().
 		Label("notes-history-drawer").
 		Style(
-			style.Width(300),
+			style.Width(notesHistoryWidth),
 			style.NoShrink(true),
 			style.Height(style.Percent(100)),
 			style.Padding(12),
@@ -447,7 +456,7 @@ func renderNotesFilesDrawer(p design.Palette, s *shell.Shell, st *Page, activeEn
 	myui.Column().
 		Label("notes-files-drawer").
 		Style(
-			style.Width(320),
+			style.Width(notesFilesWidth),
 			style.NoShrink(true),
 			style.Height(style.Percent(100)),
 			style.Padding(12),

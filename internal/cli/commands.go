@@ -232,7 +232,6 @@ type IssueCmd struct {
 	Review   IssueReviewCmd   `cmd:"" help:"Submit a review decision on an issue."`
 	Diff     IssueDiffCmd     `cmd:"" help:"Show git diff for an issue."`
 	Timeline IssueTimelineCmd `cmd:"" help:"Show issue execution timeline."`
-	Evidence IssueEvidenceCmd `cmd:"" help:"Attach evidence to an issue."`
 	Delete   IssueDeleteCmd   `cmd:"" help:"Delete an issue."`
 	Digest   IssueDigestCmd   `cmd:"" help:"Show morning issue digest."`
 	Triage   IssueTriageCmd   `cmd:"" help:"List, confirm, or dismiss backlog triage proposals."`
@@ -293,11 +292,6 @@ type IssueDiffCmd struct {
 type IssueTimelineCmd struct {
 	ID string `arg:"" help:"Issue number or id."`
 }
-type IssueEvidenceCmd struct {
-	ID      string `arg:"" help:"Issue number or id."`
-	Label   string `name:"label" help:"Evidence label."`
-	Content string `name:"content" help:"Evidence body (inline, '-', or '@file')."`
-}
 type IssueDeleteCmd struct {
 	ID string `arg:"" help:"Issue number or id."`
 }
@@ -354,7 +348,6 @@ type RepoCmd struct {
 	Create  RepoCreateCmd  `cmd:"" help:"Register a repository."`
 	Mount   RepoMountCmd   `cmd:"" help:"Mount a local directory as a repository."`
 	Unmount RepoUnmountCmd `cmd:"" help:"Unmount a repository."`
-	Pr      RepoPrCmd      `cmd:"" help:"Pull request operations."`
 }
 type RepoCreateCmd struct {
 	Name string `arg:"" help:"Repository name."`
@@ -366,12 +359,6 @@ type RepoMountCmd struct {
 }
 type RepoUnmountCmd struct {
 	ID string `arg:"" help:"Repository id."`
-}
-type RepoPrCmd struct {
-	Submit struct {
-		IssueID string `arg:"" help:"Issue number or id."`
-		Title   string `name:"title" help:"Optional PR title."`
-	} `cmd:"" help:"Submit a pull request for an issue."`
 }
 
 type CronCmd struct {

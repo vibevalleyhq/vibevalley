@@ -169,6 +169,7 @@ func TestDashboardViewTabsAndIssueJump(t *testing.T) {
 
 func TestRuntimesViewSelectionToggleAndEnvAdd(t *testing.T) {
 	wb, sh, stub := newDashboardFixtureWorkbench(t, false)
+	seedSetupRuntimes(t, wb, stub)
 	sh.Route = shell.RouteID("/runtimes")
 
 	tester := myui.NewTester(sh.View, 1440, 900)
@@ -240,6 +241,9 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 	wb, sh, stub := newDashboardFixtureWorkbench(t, false)
 	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
 		switch op {
+		case protocol.EndpointProviderGet.Op():
+			raw, _ := json.Marshal(protocol.ProviderStatus{Chat: protocol.ReadinessReady(), Revision: 1, Speech: &protocol.ProviderBinding{Connection: "local", Model: "test"}})
+			return bridge.CallReply{Payload: raw}, nil
 		case protocol.EndpointSessionOpenWorkspace.Op():
 			raw, _ := json.Marshal(protocol.SessionWorkspace{
 				Id: "sess-worker-1",
@@ -297,12 +301,29 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 	sh.Route = shell.RouteMedia
 	sh.Bump()
 	tester.Frame()
-	for _, btn := range []string{"新建素材", "校验语音", "生成图像", "合成语音", "入库素材"} {
+	clickMedia := func(btn string) {
+		t.Helper()
 		if err := tester.Click(btn); err != nil {
 			t.Fatalf("media click %q: %v", btn, err)
 		}
+		tester.Advance(250 * time.Millisecond)
 		tester.Frame()
 	}
+	clickMedia("新建素材")
+	clickMedia("校验语音")
+	clickMedia("media-prompt")
+	tester.Type("Evening in the valley")
+	clickMedia("media-submit")
+	clickMedia("任务类型")
+	clickMedia("合成语音")
+	clickMedia("media-voice")
+	tester.Type("test-voice")
+	clickMedia("media-submit")
+	clickMedia("任务类型")
+	clickMedia("导入已有素材")
+	clickMedia("media-input-path")
+	tester.Type("/tmp/test.png")
+	clickMedia("media-submit")
 	ops = stub.CallOps()
 	for _, want := range []string{
 		protocol.EndpointVoiceMossVerify.Op(),

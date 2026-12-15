@@ -681,7 +681,7 @@ func (s *Shell) Disconnected() bool {
 	return status == bridge.ConnFailed || status == bridge.ConnReconnecting
 }
 
-func (s *Shell) renderReconnectBanner(p design.Palette) {
+func (s *Shell) renderReconnectBanner(p design.Palette, details *myui.Signal[bool]) {
 	connStatus := s.ConnSig.Get()
 	if connStatus != bridge.ConnFailed && connStatus != bridge.ConnReconnecting {
 		return
@@ -701,6 +701,16 @@ func (s *Shell) renderReconnectBanner(p design.Palette) {
 		bg, fg, iconName = p.WarnSoft, p.WarnInk, "refresh"
 	}
 
+	detailLabel := locales.ShellShowDiagnostics()
+	if details.Get() {
+		detailLabel = locales.CommonClose()
+		myui.Column().Label("reconnect-details").Style(
+			style.Width(style.Fill), style.NoShrink(true), style.Gap(4), style.Padding(10, 14), style.Background(bg),
+		).Children(func() {
+			design.Text(locales.ShellServiceDiagnostics(), design.RoleHeading, p)
+			design.Text(formatConnLostMessage(s.Locale, connErr), design.RoleBody, p, style.Width(style.Fill), style.TextColor(fg))
+		})
+	}
 	myui.Row().Label("connection-lost-banner").Style(
 		style.Width(style.Percent(100)), style.MinWidth(0), style.NoShrink(true),
 		style.Align(style.Center), style.Gap(10), style.Padding(8, 14),
@@ -717,6 +727,8 @@ func (s *Shell) renderReconnectBanner(p design.Palette) {
 		)
 		design.ActionButtonWithIcon("retry", retryNowLabel, design.ButtonSecondary, p).
 			Label("reconnect-retry-now").OnClick(func() { s.Reconnect() })
+		design.ActionButton(detailLabel, design.ButtonGhost, p).
+			Label("reconnect-diagnostics").OnClick(func() { details.Set(!details.Peek()) })
 		design.ActionButton(locales.WebBasePlaceSettingsLabel(), design.ButtonGhost, p).
 			OnClick(func() { s.Navigate(string(RouteSettings) + "/remote") })
 	})

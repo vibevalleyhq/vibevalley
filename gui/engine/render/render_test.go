@@ -4,6 +4,8 @@ import (
 	"math"
 	"testing"
 
+	myui "github.com/egoist/mygo/ui"
+
 	"vibevalley.dev/vibevalley/gui/engine/math3d"
 	"vibevalley.dev/vibevalley/gui/engine/mesh"
 )
@@ -55,5 +57,40 @@ func TestWaterMeshRippleAndKoiDispersal(t *testing.T) {
 	w.Update(2.0)
 	if len(w.Ripples) != 0 {
 		t.Fatalf("expired ripple should be pruned, got %d", len(w.Ripples))
+	}
+}
+
+func TestPitchBeforeYaw(t *testing.T) {
+	// A +Y-facing square becomes a +X-facing wall. Its new position must
+	// survive culling even when the unpitched bounds are outside the viewport.
+	cam, r := math3d.NewIsoCamera(0), NewRenderer()
+	cam.Target = math3d.Vec3{}
+	v := math3d.V3
+	tr := math3d.Transform{Pos: v(1, 0, 0), Pitch: math.Pi / 2, Yaw: math.Pi / 2}
+	if got := tr.Apply(v(0, 2, 0)); got.Sub(v(3, 0, 0)).LenSq() > 1e-8 {
+		t.Fatalf("joint endpoint %+v", got)
+	}
+	n := tr.ApplyNormal(v(0, 1, 0))
+	if n.Sub(v(1, 0, 0)).LenSq() > 1e-8 {
+		t.Fatalf("face normal %+v", n)
+	}
+	m := mesh.New("joint")
+	m.AddQuad(v(0, 2, 0), v(0, 2, .5), v(.5, 2, .5), v(.5, 2, 0), math3d.HexRGB(0xe0c38b))
+	x, y, _ := cam.Project(v(3, 0, 0), 0, 0)
+	r.SetViewport(myui.Rect{X: x - 1, Y: y - 1, W: 2, H: 2})
+	mood := MoodFor("noon")
+	r.Submit(m, tr, LayerScene, cam, 0, 0, mood)
+	if r.QueueLen() != 1 {
+		t.Fatal("rotated face culled")
+	}
+	if got := r.queue[0].Color; got != ShadeFlat(m.Faces[0].Color, n, v(3, -.25, -.25), 0, mood, nil).ToStyleColor(1) {
+		t.Fatalf("wrong lighting %+v", got)
+	}
+	for j := range 4 {
+		px, py, _ := cam.Project(tr.Apply(m.Faces[0].V[j]), 0, 0)
+		got := r.queue[0].Pts[j]
+		if math.Abs(float64(px-got.X))+math.Abs(float64(py-got.Y)) > .001 {
+			t.Errorf("joint vertex %d = %+v, want (%v,%v)", j, got, px, py)
+		}
 	}
 }

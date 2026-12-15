@@ -5,7 +5,6 @@ package agent
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io/fs"
 	"maps"
 	"os"
@@ -139,6 +138,52 @@ func (a *Service) triggerRuntimeProbe() {
 	})
 }
 
+// RefreshVivianStatus immediately updates Vivian's cached installation status after a
+// provider or setting key change, then refreshes balance/models asynchronously.
+func (a *Service) RefreshVivianStatus(hasKey bool) {
+	a.mu.Lock()
+	live := a.liveRuntime
+	fake := a.fakeRuntime
+	settings := a.presets.DefaultSettings
+	if saved, ok := a.runtimeSettings["vivian"]; ok {
+		settings = saved
+	}
+	info := a.runtimeInfoLocked("vivian")
+	if hasKey {
+		ver := a.version
+		info.Installation = protocol.NewInstallationAvailable(protocol.InstallationAvailable{
+			Via:     protocol.ViaBundled,
+			Command: "(built in)",
+			Version: &ver,
+		})
+	} else {
+		fix := protocol.MissingDeepseekKey
+		info.Installation = protocol.NewInstallationUnsupported(protocol.InstallationUnsupported{
+			Reason: "API key not configured",
+			Fix:    &fix,
+		})
+		info.Models = nil
+		info.Usage = nil
+	}
+	info.CheckedAt = a.nowMS()
+	a.probeCache["vivian"] = info
+	a.mu.Unlock()
+
+	if live == nil || fake != nil || a.tasks == nil {
+		return
+	}
+	a.tasks.Go("runtime-refresh-vivian", func(bgCtx context.Context) {
+		probeCtx, cancel := context.WithTimeout(bgCtx, 35*time.Second)
+		defer cancel()
+		if probed, ok := live.ProbeRuntime(probeCtx, "vivian", settings, true); ok {
+			a.mu.Lock()
+			a.probeCache["vivian"] = probed
+			a.mu.Unlock()
+		}
+		a.notifySlices(bgCtx, protocol.SliceMaskSessions)
+	})
+}
+
 // Open initializes Agent Service, loads embedded presets/templates/skills, and reconciles SQL sessions.
 func Open(ctx context.Context, deps Deps) *Service {
 	clk := deps.Clock
@@ -224,11 +269,11 @@ func (a *Service) loadRuntimeSettings() {
 	}
 }
 
-func (a *Service) saveRuntimeSettingsLocked() error {
+func (a *Service) saveRuntimeSettingsLocked(snapshot map[string]protocol.RuntimeSettings) error {
 	if a.kvRepo == nil {
 		return nil
 	}
-	b, err := json.Marshal(a.runtimeSettings)
+	b, err := json.Marshal(snapshot)
 	if err != nil {
 		return err
 	}
@@ -461,58 +506,6 @@ func (a *Service) Update(ctx context.Context, req protocol.Agent) (protocol.Agen
 	return req, nil
 }
 
-// Register creates or updates an external agent profile.
-func (a *Service) Register(ctx context.Context, req protocol.AgentRegisterInput) (protocol.Agent, *protocol.ApiError) {
-	_ = ctx
-	name := strings.TrimSpace(req.Name)
-	if name == "" {
-		return protocol.Agent{}, protocol.NewApiError(protocol.BizCodeAgentRefused, "agent name is required")
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	id := core.PrefixedID("ext")
-	if req.Id != nil && strings.TrimSpace(*req.Id) != "" {
-		id = strings.TrimSpace(*req.Id)
-	}
-	if !safeAgentFileID(id) {
-		return protocol.Agent{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "invalid agent id")
-	}
-	ag := protocol.Agent{
-		Id:      id,
-		Code:    id,
-		Name:    name,
-		Role:    protocol.AgentRoleWorker,
-		Mode:    protocol.AgentExecutionModeExternal,
-		Enabled: true,
-		Runtime: "external",
-	}
-	if existing, ok := a.getAgentLocked(id); ok {
-		ag = *existing
-		ag.Name = name
-		ag.Mode = protocol.AgentExecutionModeExternal
-	}
-	if req.Runtime != nil && strings.TrimSpace(*req.Runtime) != "" {
-		ag.Runtime = strings.TrimSpace(*req.Runtime)
-	}
-	if req.Duty != nil {
-		ag.Duty = *req.Duty
-	}
-	if req.Avatar != nil {
-		ag.Look.Avatar = req.Avatar
-	}
-	if req.Code != nil && strings.TrimSpace(*req.Code) != "" {
-		ag.Code = strings.TrimSpace(*req.Code)
-	}
-	if req.Tags != nil {
-		ag.Tags = append([]string(nil), (*req.Tags)...)
-	}
-	normalizeAgentDefaults(&ag)
-	if err := a.saveAgentLocked(ag); err != nil {
-		return protocol.Agent{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	return ag, nil
-}
-
 // Delete removes an agent profile.
 func (a *Service) Delete(ctx context.Context, id string) *protocol.ApiError {
 	_ = ctx
@@ -530,20 +523,6 @@ func (a *Service) Delete(ctx context.Context, id string) *protocol.ApiError {
 		}
 	}
 	return nil
-}
-
-// PreviewDelete describes what deleting an agent will do.
-func (a *Service) PreviewDelete(ctx context.Context, id string) (protocol.Preview, *protocol.ApiError) {
-	_ = ctx
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	ag, ok := a.getAgentLocked(id)
-	if !ok {
-		return protocol.Preview{}, protocol.NewApiError(protocol.BizCodeAgentNotFound, "agent not found")
-	}
-	return protocol.Preview{
-		Does: []string{fmt.Sprintf("Delete agent profile %q (%s)", ag.Name, ag.Id)},
-	}, nil
 }
 
 // --- Templates ---

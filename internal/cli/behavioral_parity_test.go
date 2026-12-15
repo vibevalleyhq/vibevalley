@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -14,6 +15,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
 type recordedCall struct {
@@ -342,7 +345,6 @@ func TestIssueCommentReviewDiffTimelineEvidenceAndTriage(t *testing.T) {
 		{[]string{"issue", "review", "#3", "approve", "--summary", "clean"}, "/api/v1/issue/review"},
 		{[]string{"issue", "diff", "#3"}, "/api/v1/issue/diff/get"},
 		{[]string{"issue", "timeline", "#3"}, "/api/v1/issue/timeline/get"},
-		{[]string{"issue", "evidence", "#3", "--label", "test", "--content", "passed"}, "/api/v1/issue/evidence/attach"},
 		{[]string{"issue", "digest"}, "/api/v1/issue/digest/get"},
 		{[]string{"issue", "triage", "list"}, "/api/v1/issue/triage/list"},
 		{[]string{"issue", "triage", "confirm", "tri_1"}, "/api/v1/issue/triage/confirm"},
@@ -490,7 +492,6 @@ func TestRepoCreateMountUnmountListAndPrSubmit(t *testing.T) {
 		{[]string{"repo", "list"}, "/api/v1/repo/list"},
 		{[]string{"repo", "create", "demo", "--path", "/tmp/demo"}, "/api/v1/repo/create"},
 		{[]string{"repo", "mount", "/tmp/ext", "--name", "ext"}, "/api/v1/repo/mount"},
-		{[]string{"repo", "pr", "submit", "#5", "--title", "Ship feature"}, "/api/v1/repo/pr/submit"},
 		{[]string{"repo", "unmount", "ext"}, "/api/v1/repo/unmount"},
 	}
 	for _, tc := range cases {
@@ -622,13 +623,24 @@ func TestAttachmentUploadDownloadToFileAndStdout(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, _, errOut := runCLIWith(home, "", "--server", m.srv.URL, "attachment", "upload", srcFile, "--json")
-	if code != ExitOK || m.lastCall().Method != http.MethodPut || m.lastCall().Body != "hello upload" {
-		t.Fatalf("attachment upload failed (%d): err=%s call=%+v", code, errOut, m.lastCall())
+	m.handle("/api/v1/attachment/create", func(w http.ResponseWriter, r *http.Request, body []byte) {
+		var req protocol.AttachmentUpload
+		if err := json.Unmarshal(body, &req); err != nil || req.Name != "sample.txt" || req.Type != "text/plain" || req.Data != base64.StdEncoding.EncodeToString([]byte("hello upload")) || bytes.Contains(body, []byte(home)) {
+			t.Errorf("unexpected attachment request %s: %v", body, err)
+		}
+		if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" || r.Header.Get("Authorization") != "Bearer remote-test" {
+			t.Errorf("incorrect attachment request headers or method")
+		}
+		_, _ = w.Write([]byte(`{"bizCode":0,"data":{"id":"att_bin","type":"text/plain","name":"sample.txt","size":12}}`))
+	})
+	code, out, errOut := runCLIWith(home, "", "--server", m.srv.URL, "--token", "remote-test", "attachment", "upload", srcFile, "--content-type", "text/plain", "--json")
+	var att protocol.Attachment
+	if code != ExitOK || json.Unmarshal([]byte(out), &att) != nil || att.Id != "att_bin" || att.Name != "sample.txt" || att.Size != 12 {
+		t.Fatalf("attachment upload failed (%d): err=%s out=%s", code, errOut, out)
 	}
 
 	// Download to stdout
-	code, out, errOut := runCLIWith(home, "", "--server", m.srv.URL, "attachment", "get", "att_bin")
+	code, out, errOut = runCLIWith(home, "", "--server", m.srv.URL, "attachment", "get", "att_bin")
 	if code != ExitOK || out != "BINARY_PAYLOAD" {
 		t.Fatalf("attachment get stdout failed (%d): out=%q err=%s", code, out, errOut)
 	}

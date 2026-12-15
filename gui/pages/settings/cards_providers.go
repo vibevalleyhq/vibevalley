@@ -40,6 +40,8 @@ type ModelProvidersPanelProps struct {
 	// ExpandedID.Get() expands its inline key/URL editor drawer (nil renders all cards open).
 	ExpandedID *myui.Signal[string]
 
+	FocusID      string
+	FailedID     string
 	RemovingKeys map[string]bool // connection ID -> saved key staged for removal
 	VerifyingID  string          // connection currently being verified ("" = none)
 
@@ -143,7 +145,7 @@ func pmContextWindow(tokens int64) string {
 
 // pmConnActive reports whether a connection belongs in the "Active" group.
 func pmConnActive(c protocol.ProviderConnection) bool {
-	return c.Enabled || c.Key.Source != nil
+	return c.Enabled && c.Key.Source != nil && c.Verification != nil && c.Verification.Status == protocol.ProviderVerificationStatusVerified
 }
 
 func pmConnTitle(c protocol.ProviderConnection) string {
@@ -159,7 +161,10 @@ func pmVerifyTag(zh bool, c protocol.ProviderConnection) (string, design.TagTone
 	case c.Key.Source == nil:
 		return tr(zh, "Not configured", "未配置"), design.TagToneNeutral
 	case c.Verification != nil && c.Verification.Status == protocol.ProviderVerificationStatusVerified:
-		return tr(zh, fmt.Sprintf("Verified · %d models", len(c.Models)), fmt.Sprintf("就绪 · %d 模型", len(c.Models))), design.TagToneOk
+		if !c.Enabled {
+			return locales.CommonDisabled(), design.TagToneNeutral
+		}
+		return locales.SetupLocalVerified(), design.TagToneOk
 	case c.Verification != nil && c.Verification.Status == protocol.ProviderVerificationStatusFailed:
 		return tr(zh, "Verification failed", "验证失败"), design.TagToneBad
 	case *c.Key.Source == protocol.KeySourceConfig:
@@ -228,14 +233,14 @@ func ModelProvidersPanel(p design.Palette, props ModelProvidersPanelProps) {
 				pmConnectionCard(p, props, c, last, firstOfAdapter[c.Id], perAdapter[c.Adapter])
 			}
 			if len(active) > 0 {
-				Group(p, tr(props.Zh, "Enabled", "已启用"), tr(props.Zh, fmt.Sprintf("%d ready", len(active)), fmt.Sprintf("%d 个连接", len(active))), func() {
+				Group(p, locales.SetupLocalVerified(), locales.SetupVerifiedCount(fmt.Sprint(len(active))), func() {
 					for i, c := range active {
 						card(c, i == len(active)-1)
 					}
 				})
 			}
 			if len(idle) > 0 {
-				Group(p, tr(props.Zh, "Unconfigured", "未配置"), tr(props.Zh, "Click any row to add an API key", "点击任意行展开配置"), func() {
+				Group(p, locales.SetupUnverified(), tr(props.Zh, "Click any row to add an API key", "点击任意行展开配置"), func() {
 					for i, c := range idle {
 						card(c, i == len(idle)-1)
 					}
@@ -262,7 +267,7 @@ func pmAddProvider(p design.Palette, props ModelProvidersPanelProps) {
 				for _, a := range protocol.AllProviderConnectionAdapters {
 					adapter := a
 					myui.ButtonBase().
-						Label("provider-add-" + string(adapter)).
+						Label("provider-add-"+string(adapter)).
 						Style(
 							style.Direction(style.Horizontal),
 							style.Width(style.Percent(100)),
@@ -334,7 +339,7 @@ func pmConnectionCard(p design.Palette, props ModelProvidersPanelProps, c protoc
 			).
 			Children(func() {
 				clickHeader := myui.Row().
-					Label("provider-summary-" + id).
+					Label("provider-summary-"+id).
 					Style(
 						style.Grow(1),
 						style.MinWidth(0),
@@ -404,10 +409,11 @@ func pmConnectionCard(p design.Palette, props ModelProvidersPanelProps, c protoc
 				}
 			})
 
-		if c.Verification != nil && c.Verification.Status == protocol.ProviderVerificationStatusFailed {
-			msg := tr(props.Zh, "Verification failed", "验证失败")
-			if c.Verification.Error != nil && *c.Verification.Error != "" {
-				msg = *c.Verification.Error
+		failed := c.Verification != nil && c.Verification.Status == protocol.ProviderVerificationStatusFailed
+		if failed || props.FailedID == id {
+			msg := locales.SetupVerifyInterrupted()
+			if failed {
+				msg = locales.SetupKeySavedFailed()
 			}
 			myui.Row().
 				Label("provider-verify-error-"+id).
@@ -417,7 +423,17 @@ func pmConnectionCard(p design.Palette, props ModelProvidersPanelProps, c protoc
 				).
 				Children(func() {
 					design.Icon("warn", 14, p.Berry)
-					caption(p, msg, 12, 400, p.Berry)
+					myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
+						caption(p, msg, 12, 400, p.Berry)
+						if failed && c.Verification.Error != nil {
+							design.Ellipsis(*c.Verification.Error, design.RoleCaption, p, style.TextColor(p.Berry), style.Width(style.Percent(100)))
+						}
+					})
+					design.ActionButton(locales.ChatRetry(), design.ButtonSecondary, p).Label("provider-retry-" + id).Disabled(props.Busy || props.VerifyingID != "").OnClick(func() {
+						if props.OnVerify != nil {
+							props.OnVerify(id)
+						}
+					})
 				})
 		}
 
@@ -435,6 +451,7 @@ func pmConnectionCard(p design.Palette, props ModelProvidersPanelProps, c protoc
 					InputRow(p, tr(props.Zh, "Name", "连接名称"), "", ProviderAdapterName(c.Adapter), "provider-name-"+id, sig, false)
 				}
 				KeyRow(p, KeyRowProps{
+					AutoFocus:   props.FocusID == id,
 					Zh:          props.Zh,
 					Title:       tr(props.Zh, "API key", "API 密钥"),
 					Status:      c.Key,
@@ -453,7 +470,12 @@ func pmConnectionCard(p design.Palette, props ModelProvidersPanelProps, c protoc
 				}
 
 				myui.Row().Style(style.Width(style.Percent(100)), style.Padding(10, 16, 10, 16), style.Gap(8), style.Align(style.Center)).Children(func() {
-					verifyLabel := tr(props.Zh, "Verify", "保存验证")
+					verifyLabel := tr(props.Zh, "Save and verify", "保存并验证")
+					if !c.Enabled {
+						verifyLabel = locales.SetupEnableAndCheck()
+					} else if failed {
+						verifyLabel = locales.SetupVerifyAgain()
+					}
 					if !accordion {
 						verifyLabel = locales.SettingsVerify()
 					}
@@ -466,7 +488,7 @@ func pmConnectionCard(p design.Palette, props ModelProvidersPanelProps, c protoc
 						btnKind = design.ButtonPrimary
 					}
 					design.ActionButton(verifyLabel, btnKind, p).
-						Label("provider-verify-" + id).
+						Label("provider-verify-" + id).Disabled(props.VerifyingID != "" || props.Busy).
 						OnClick(func() {
 							if props.OnVerify != nil && !verifying && !props.Busy {
 								props.OnVerify(id)
@@ -493,6 +515,9 @@ func pmConnectionCard(p design.Palette, props ModelProvidersPanelProps, c protoc
 					}
 				})
 
+				myui.Box().Style(style.Padding(0, 16, 10, 16)).Children(func() {
+					caption(p, locales.SetupLocalValidation(), 12, 400, p.Muted)
+				})
 				pmModelChips(p, props.Zh, c)
 			})
 		}

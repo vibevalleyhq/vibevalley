@@ -2,15 +2,18 @@
 package farm
 
 import (
-	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/blocks"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/engine"
+	"vibevalley.dev/vibevalley/gui/engine/input"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -21,33 +24,35 @@ import (
 //   - Track 2 (page-scoped `hudRev` via `Shell.BumpLocal`): shop catalog, repo templates, and sky/HUD notices.
 //   - Track 3 (retained `stageEl` + `world`/`surface` under `mu`): 30Hz/6Hz 3D diorama never wrapped in Dynamic.
 type Page struct {
-	mu           sync.Mutex
-	hudRev       *myui.Signal[uint64]
-	ShopOpen     *myui.Signal[bool]
-	Paused       bool
-	AudioEnabled bool
-	SelectedPlot string
+	mu             sync.Mutex
+	hudRev         *myui.Signal[uint64]
+	ShopOpen       *myui.Signal[bool]
+	Paused         bool
+	AudioEnabled   bool
+	selectedWorker string
 
 	stageEl       myui.Element
 	world         *engine.World
 	surface       *engine.Surface
-	lastSeq       int64
+	lastFrame     *protocol.FarmFrame
+	hover         string
 	focus         engine.Plot
 	focusIssueID  protocol.IssueId
 	callout       myui.Rect
 	lastMsg       string
 	shopScroll    *myui.ScrollState
 	shopView      protocol.FarmShopView
+	shopBusy      bool
 	repoTemplates []string
 }
 
-// New constructs a Farm page initialized with the demo Jiangnan courtyard world and GPU surface.
+// New constructs a Farm page initialized with an empty courtyard and GPU surface.
 func New() *Page {
 	return &Page{
 		hudRev:       myui.NewSignal(uint64(0)),
 		ShopOpen:     myui.NewSignal(false),
 		AudioEnabled: true,
-		world:        engine.NewDemoWorld(),
+		world:        engine.NewWorld(),
 		shopScroll:   myui.NewScrollState(),
 		surface:      engine.NewValleySurface(),
 	}
@@ -94,115 +99,107 @@ func (pg *Page) Close() {
 	}
 }
 
-// LoadShop fetches the live shop catalog via game.shop.list.
-func (pg *Page) LoadShop(s *shell.Shell) error {
+// Only one shop action owns the catalog and notice at a time. A late
+// refresh cannot undo a purchase, and repeated clicks cannot spend twice.
+// The shell dispatches the result back onto the UI thread.
+func runShopAction[T any](pg *Page, s *shell.Shell, ep protocol.EndpointId, req any, apply func(T, error) string) bool {
 	if pg == nil || s == nil || s.Bridge == nil {
-		return nil
+		return false
 	}
-	view, err := shell.CallRPC[protocol.FarmShopView](context.Background(), s, protocol.EndpointGameShopList, nil)
 	pg.mu.Lock()
-	if err != nil {
-		pg.lastMsg = locales.FarmShopSyncFailed() + err.Error()
-	} else {
-		pg.shopView = view
-		pg.lastMsg = ""
-	}
-	pg.mu.Unlock()
-	pg.bumpHUD(s)
-	return err
-}
-
-// BuyShopItem purchases a shop catalog item via game.shop.buy.
-func (pg *Page) BuyShopItem(s *shell.Shell, itemID string) error {
-	if pg == nil || s == nil || s.Bridge == nil || itemID == "" {
-		return nil
-	}
-	view, err := shell.CallRPC[protocol.FarmShopView](context.Background(), s, protocol.EndpointGameShopBuy, protocol.ShopPurchaseRequest{Id: itemID})
-	pg.mu.Lock()
-	if err != nil {
-		pg.lastMsg = locales.FarmPurchaseFailed() + err.Error()
-	} else {
-		if view.Coins != 0 || len(view.Items) > 0 {
-			pg.shopView = view
-		}
-		name := itemID
-		for _, item := range pg.shopView.Items {
-			if item.Id == itemID {
-				name = item.Title
-				break
-			}
-		}
-		pg.lastMsg = locales.FarmPurchasedItem(name)
-	}
-	pg.mu.Unlock()
-	pg.bumpHUD(s)
-	return err
-}
-
-// ShareUpdateToChannel posts a live farm harvest update via channel.message.send.
-func (pg *Page) ShareUpdateToChannel(s *shell.Shell, channelID, text string) error {
-	if pg == nil || s == nil || s.Bridge == nil {
-		return nil
-	}
-	if channelID == "" {
-		if collab := s.Bridge.Collab(); collab != nil && collab.Chat != nil && len(collab.Chat.Channels) > 0 {
-			channelID = collab.Chat.Channels[0].Id
-		} else {
-			channelID = "general"
-		}
-	}
-	if text == "" {
-		pg.mu.Lock()
-		text = fmt.Sprintf("江南农场战报：%d 金币 · 累计收获 %d 次", pg.shopView.Coins, pg.world.TotalHarvests)
+	if pg.shopBusy {
 		pg.mu.Unlock()
+		return false
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelMessageSend.Op(), protocol.SayRequest{
-		Id:   channelID,
-		Text: text,
-	})
-	pg.mu.Lock()
-	if err != nil {
-		pg.lastMsg = locales.FarmShareFailed() + err.Error()
-	} else {
-		pg.lastMsg = locales.FarmSharedToChannel(channelID)
-	}
+	pg.shopBusy = true
+	pg.lastMsg = ""
 	pg.mu.Unlock()
-	pg.bumpHUD(s)
-	return err
+	s.BumpLocal(pg.hudRev)
+
+	shell.CallRPCAsync(s, ep.Op(), 10*time.Second, ep, req, func(reply T, err error) {
+		pg.mu.Lock()
+		pg.shopBusy = false
+		pg.lastMsg = apply(reply, err)
+		pg.mu.Unlock()
+		s.BumpLocal(pg.hudRev)
+	})
+	return true
 }
 
-// LoadRepoTemplates fetches issue templates for the active repo via repo.template.list.
-func (pg *Page) LoadRepoTemplates(s *shell.Shell, repoID string) error {
-	if pg == nil || s == nil || s.Bridge == nil {
-		return nil
+// LoadShop starts a catalog refresh if the shop is free.
+func (pg *Page) LoadShop(s *shell.Shell) bool {
+	return runShopAction(pg, s, protocol.EndpointGameShopList, nil, func(view protocol.FarmShopView, err error) string {
+		if err != nil {
+			return locales.FarmShopSyncFailed() + err.Error()
+		}
+		pg.shopView = view
+		return ""
+	})
+}
+
+// BuyShopItem reports whether a purchase request was started.
+func (pg *Page) BuyShopItem(s *shell.Shell, itemID string) bool {
+	if itemID == "" {
+		return false
 	}
-	if repoID == "" {
-		if b := s.Bridge.Board(); b != nil {
-			for _, iss := range b.Issues {
-				if iss.Repo != nil && *iss.Repo != "" {
-					repoID = *iss.Repo
-					break
-				}
+	req := protocol.ShopPurchaseRequest{Id: itemID}
+	return runShopAction(pg, s, protocol.EndpointGameShopBuy, req, func(view protocol.FarmShopView, err error) string {
+		if err != nil {
+			return locales.FarmPurchaseFailed() + err.Error()
+		}
+		pg.shopView = view
+		for _, item := range view.Items {
+			if item.Id == itemID {
+				return locales.FarmPurchasedItem(item.Title)
 			}
 		}
-		if repoID == "" {
-			repoID = "core-gateway"
-		}
+		return locales.FarmPurchasedItem(itemID)
+	})
+}
+
+// ShareUpdateToChannel sends exactly the text and destination confirmed in the preview.
+func (pg *Page) ShareUpdateToChannel(s *shell.Shell, req protocol.SayRequest, done func(error)) {
+	if s == nil || s.Bridge == nil || strings.TrimSpace(req.Id) == "" || strings.TrimSpace(req.Text) == "" || req.SendKey == nil || *req.SendKey == "" {
+		done(errors.New("missing channel, report or send key"))
+		return
 	}
-	templates, err := shell.CallRPC[[]protocol.IssueTemplate](context.Background(), s, protocol.EndpointRepoTemplateList, protocol.RepoTemplateListInput{Id: repoID})
-	pg.mu.Lock()
-	if err != nil {
-		pg.lastMsg = locales.FarmTemplateFetchFailed() + err.Error()
-	} else {
-		pg.repoTemplates = make([]string, 0, len(templates))
-		for _, t := range templates {
-			pg.repoTemplates = append(pg.repoTemplates, t.Title)
+	shell.CallRPCAsync(s, "farm-share", 10*time.Second, protocol.EndpointChannelMessageSend, req, func(_ struct{}, err error) {
+		done(err)
+		if err == nil {
+			pg.mu.Lock()
+			pg.lastMsg = locales.FarmSharedToChannel(req.Id)
+			pg.mu.Unlock()
+			s.BumpLocal(pg.hudRev)
 		}
-		pg.lastMsg = fmt.Sprintf("%s (%d)", locales.FarmSyncedTemplates(), len(pg.repoTemplates))
+	})
+}
+
+// LoadRepoTemplates requests the templates grouped by the repository service.
+func (pg *Page) LoadRepoTemplates(s *shell.Shell, repoID string) bool {
+	if pg == nil || s == nil || s.Bridge == nil {
+		return false
 	}
-	pg.mu.Unlock()
-	pg.bumpHUD(s)
-	return err
+	if strings.TrimSpace(repoID) == "" {
+		pg.mu.Lock()
+		pg.repoTemplates = nil
+		pg.lastMsg = locales.FarmAttachRepo()
+		pg.mu.Unlock()
+		s.BumpLocal(pg.hudRev)
+		return false
+	}
+	req := protocol.RepoTemplateListInput{Id: repoID}
+	return runShopAction(pg, s, protocol.EndpointRepoTemplateList, req, func(templates protocol.RepoTemplates, err error) string {
+		if err != nil {
+			return locales.FarmTemplateFetchFailed() + err.Error()
+		}
+		pg.repoTemplates = nil
+		for _, kind := range templates.Kinds {
+			for _, t := range kind.Templates {
+				pg.repoTemplates = append(pg.repoTemplates, t.Title)
+			}
+		}
+		return fmt.Sprintf("%s (%d)", locales.FarmSyncedTemplates(), len(pg.repoTemplates))
+	})
 }
 
 // Render mounts the retained 3D Farm stage once and scopes reactive updates strictly to the HUD overlay.
@@ -229,7 +226,7 @@ func farmIssueCalloutChip(hp design.Palette, dotColor style.Color, label string,
 			style.Radius(8),
 			style.Background(hp.Elevated),
 			style.BorderWidth(1),
-			style.BorderColor(hp.Line),
+			style.BorderColor(plotOutline(hp)),
 			style.Cursor(style.CursorPointer),
 			style.NoShrink(true),
 		)
@@ -248,31 +245,64 @@ func farmIssueCalloutChip(hp design.Palette, dotColor style.Color, label string,
 	})
 }
 
-// Only a plot present in both live slices may open an issue. The sample
-// courtyard still gets a selectable marker when no live plots are available.
-func waitingPlot(plots []engine.Plot, frame *protocol.FarmFrame, board *protocol.BoardSlice) (engine.Plot, protocol.IssueId) {
+// farmFocus chooses a single visible marker. Hovering a bed takes priority
+// over the default attention order. Only board-backed IDs can open a detail.
+func farmFocus(plots []engine.Plot, frame *protocol.FarmFrame, board *protocol.BoardSlice, hover string) (engine.Plot, protocol.IssueId) {
+	if board == nil || frame == nil || len(frame.View.Plots) == 0 {
+		return engine.Plot{}, ""
+	}
+	var best engine.Plot
+	rank := 9
 	for _, plot := range plots {
-		if plot.Stage != engine.StageWaiting {
+		pv, ok := frame.View.Plots[plot.IssueID]
+		if !ok || plot.IssueID == "" {
 			continue
 		}
-		if len(frame.View.Plots) == 0 {
-			return plot, ""
+		r := 6
+		switch pv.Stage {
+		case protocol.IssueStageKindAsking:
+			r = 1
+		case protocol.IssueStageKindStuck:
+			r = 2
+		case protocol.IssueStageKindReviewing:
+			r = 3
+		case protocol.IssueStageKindWorking:
+			r = 4
+		case protocol.IssueStageKindQueued:
+			r = 5
 		}
-		if _, live := frame.View.Plots[plot.IssueID]; !live || plot.IssueID == "" || board == nil {
-			continue
+		if plot.IssueID == hover {
+			r = 0
 		}
-		for i := range board.Issues {
-			issue := &board.Issues[i]
-			if issue.Id == plot.IssueID {
-				plot.Title = fmt.Sprintf("#%d %s", issue.Number, issue.Title)
-				return plot, issue.Id
-			}
+		if r < rank {
+			best, rank = plot, r
 		}
+	}
+	if best.IssueID != "" && liveIssue(board, best.IssueID) {
+		return best, best.IssueID
 	}
 	return engine.Plot{}, ""
 }
 
-var plotCalloutStyle = style.Of(design.FontSans(), style.FontSize(12), style.SingleLine(true))
+func liveIssue(board *protocol.BoardSlice, id protocol.IssueId) bool {
+	if board != nil && id != "" {
+		for i := range board.Issues {
+			if issue := &board.Issues[i]; issue.Id == id {
+				return !issue.Status.IsClosed()
+			}
+		}
+	}
+	return false
+}
+
+func plotOutline(p design.Palette) style.Color {
+	if p.Dark {
+		return p.Ink.Alpha(.8)
+	}
+	return p.LineStrong
+}
+
+var plotCalloutStyle = style.Of(design.FontSans(), style.FontSize(13), style.FontWeight(design.FontWeightMedium), style.SingleLine(true))
 
 // Keep the label attached to its bed at every camera preset. The page owns
 // the workbench route, while the engine only supplies the projected point.
@@ -293,10 +323,11 @@ func plotCallout(p *myui.Painter, b myui.Rect, anchor myui.Point, hp design.Pale
 	if box.X < b.X || box.Y < b.Y+60 || box.Y+box.H > b.Y+b.H {
 		return myui.Rect{}
 	}
-	p.Line(anchor.X, anchor.Y, end, box.Y+box.H/2, 1.5, hp.Muted)
+	p.Line(anchor.X, anchor.Y, end, box.Y+box.H/2, 2, hp.Ink)
+	p.Fill(myui.Rect{X: anchor.X - 5, Y: anchor.Y - 5, W: 10, H: 10}, hp.Elevated, 5)
 	p.Fill(myui.Rect{X: anchor.X - 3, Y: anchor.Y - 3, W: 6, H: 6}, dot, 3)
 	p.Fill(box, hp.Elevated, 8)
-	p.Border(box, hp.Line, 1, 8)
+	p.Border(box, plotOutline(hp), 1.5, 8)
 	p.Text(l, box.X+14, box.Y+6, hp.Ink)
 	// Match the element-local coordinates delivered by OnPointer.
 	box.X -= b.X
@@ -328,27 +359,32 @@ func (pg *Page) syncLiveSlicesLocked(s *shell.Shell, shopOpen bool) (*protocol.F
 		frame = s.Bridge.Farm()
 		board = s.Bridge.Board()
 	}
-	if frame == nil {
-		frame = &protocol.FarmFrame{}
-	}
 	if s != nil && s.DioramaClockMS != nil {
 		pg.world.SimTime = float32(*s.DioramaClockMS) / 1000.0
 	}
-	if frame.Seq != pg.lastSeq {
-		pg.lastSeq = frame.Seq
+	if frame != pg.lastFrame {
+		pg.lastFrame = frame
 		blocks.SyncFarmFrame(frame, pg.world)
+	}
+	if frame == nil {
+		frame = &protocol.FarmFrame{}
 	}
 	pg.focus = engine.Plot{}
 	pg.focusIssueID = ""
 	if !shopOpen {
-		pg.focus, pg.focusIssueID = waitingPlot(pg.world.Plots, frame, board)
+		target := pg.hover
+		if i := pg.world.SelectedPlot; target == "" && i >= 0 && i < len(pg.world.Plots) {
+			target = pg.world.Plots[i].IssueID
+		}
+		pg.focus, pg.focusIssueID = farmFocus(pg.world.Plots, frame, board, target)
 	}
 	return frame, board
 }
 
 func (pg *Page) renderBody(s *shell.Shell) {
 	cursor := myui.NewSignal(style.CursorDefault)
-	stage := myui.Box().
+	hint := myui.NewSignal("")
+	stage := myui.Box().Group().
 		Label("farm-view").
 		Ref(&pg.stageEl).
 		Style(
@@ -360,15 +396,19 @@ func (pg *Page) renderBody(s *shell.Shell) {
 			style.Overflow(style.Clip),
 		).
 		OnPointerMove(func(x, y float32) {
-			if pg.ShopOpen.Peek() {
-				return
+			prompt, actionable := "", false
+			if !pg.ShopOpen.Peek() {
+				pg.mu.Lock()
+				previous := pg.hover
+				prompt, actionable = pg.describeHit(s, x, y)
+				moved := previous != pg.hover
+				pg.mu.Unlock()
+				if moved {
+					pg.repaintStage()
+				}
 			}
-			pg.mu.Lock()
-			onCallout := pg.focus.Title != "" && pg.callout.Contains(myui.Point{X: x, Y: y})
-			camPreset := pg.world.CamPreset
-			district, hit := pg.surface.DistrictAt(x, y, pg.world)
-			pg.mu.Unlock()
-			if onCallout || (hit && district != camPreset) {
+			hint.Set(prompt)
+			if actionable {
 				cursor.Set(style.CursorPointer)
 			} else {
 				cursor.Set(style.CursorDefault)
@@ -385,10 +425,8 @@ func (pg *Page) renderBody(s *shell.Shell) {
 			if focus.Title != "" && pg.callout.Contains(myui.Point{X: ev.X, Y: ev.Y}) {
 				pg.world.SelectedPlot = focus.Index
 				pg.mu.Unlock()
-				if issueID != "" {
+				if s.Bridge != nil && liveIssue(s.Bridge.Board(), issueID) {
 					s.OpenTarget(shell.RouteBoard, issueID)
-				} else {
-					pg.bumpHUD(s)
 				}
 				return
 			}
@@ -399,10 +437,14 @@ func (pg *Page) renderBody(s *shell.Shell) {
 				return
 			}
 			out := pg.surface.Click(ev.X, ev.Y, pg.world)
-			if out.Summary != "" {
-				pg.lastMsg = out.Summary
+			if out.Kind == engine.InteractHelper {
+				pg.selectedWorker = out.ID
 			}
 			pg.mu.Unlock()
+			if out.Kind == engine.InteractPlot && s.Bridge != nil && liveIssue(s.Bridge.Board(), out.ID) {
+				s.OpenTarget(shell.RouteBoard, out.ID)
+				return
+			}
 			if out.Kind != engine.InteractNone {
 				pg.bumpHUD(s)
 			}
@@ -412,34 +454,21 @@ func (pg *Page) renderBody(s *shell.Shell) {
 			p := s.Env.Palette
 			pg.mu.Lock()
 			paused := pg.Paused
-			pg.syncLiveSlicesLocked(s, shopOpen)
+			frame, _ := pg.syncLiveSlicesLocked(s, shopOpen)
 			tod := pg.world.TimeOfDay
 			focus := pg.focus
-			active := pg.world.HasActiveMotion()
-			if !paused && !design.MotionDisabled() && s.DioramaClockMS == nil {
-				dt := float32(1.0 / 30.0)
-				if !active {
-					dt = float32(1.0 / 6.0)
-				}
-				pg.world.Update(dt)
-			}
-			pg.surface.Draw(painter, bounds, pg.world)
+			pg.surface.DrawLive(painter, bounds, pg.world, !paused && !design.MotionDisabled() && s.DioramaClockMS == nil)
 			hp := p
 			if tod == engine.TimeNight {
 				hp = design.DarkPalette
 			}
 			pg.callout = myui.Rect{}
 			if focus.Title != "" {
-				pg.callout = plotCallout(painter, bounds, pg.surface.PlotAnchor(focus), hp, p.Wheat, focus.Title)
+				pv := frame.View.Plots[focus.IssueID]
+				text := farmIssueLabel(pv)
+				pg.callout = plotCallout(painter, bounds, pg.surface.PlotAnchor(focus), hp, farmColor(pv.Stage, hp), text)
 			}
 			pg.mu.Unlock()
-			if !paused && !design.MotionDisabled() && s.DioramaClockMS == nil {
-				if active {
-					painter.AnimationFrameRate(30)
-				} else {
-					painter.AnimationFrameRate(6)
-				}
-			}
 		})
 	size, window := stage.Size(), myui.Current().Size()
 	// An element reports its measured size after layout. Estimate the first frame
@@ -469,6 +498,13 @@ func (pg *Page) renderBody(s *shell.Shell) {
 		}
 	})
 	stage.Children(func() {
+		preview := shell.ShareToChannel(s.Env.Palette, locales.FarmShareToChannel(), func() []protocol.Channel {
+			if collab := s.Bridge.Collab(); collab != nil && collab.Chat != nil {
+				return collab.Chat.Channels
+			}
+			return nil
+		}, func(req protocol.SayRequest, done func(error)) { pg.ShareUpdateToChannel(s, req, done) })
+		chooseRepo := pg.templatePicker(s, s.Env.Palette)
 		myui.Dynamic(func() {
 			s.TrackSlices(protocol.SliceMaskFarm | protocol.SliceMaskBoard)
 			shell.TrackLocal(pg.hudRev)
@@ -483,8 +519,8 @@ func (pg *Page) renderBody(s *shell.Shell) {
 			rain := pg.world.RainEnabled
 			shopItems := append([]protocol.ShopItem(nil), pg.shopView.Items...)
 			tpls := append([]string(nil), pg.repoTemplates...)
-			lastMsg := pg.lastMsg
-			issueID := pg.focusIssueID
+			lastMsg, busy := pg.lastMsg, pg.shopBusy
+			selectedWorker, focusID := pg.selectedWorker, pg.focusIssueID
 			pg.mu.Unlock()
 
 			coins, daily := farmProgressLabels(frame.Progress)
@@ -511,46 +547,13 @@ func (pg *Page) renderBody(s *shell.Shell) {
 					hudSide(style.End, func() { pg.weather(s, hp, tod, rain, curLayout) })
 				})
 				if shopOpen {
-					pg.shop(s, hp, shopItems, tpls, lastMsg)
+					// Reserve the space above the scene tools without stretching a short catalog.
+					myui.Column().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+						pg.shop(s, hp, shopItems, tpls, lastMsg, busy, preview, chooseRepo)
+					})
 				} else {
 					myui.Box().Style(style.Grow(1))
-					if board != nil {
-						myui.Column().Style(style.Gap(8), style.Align(style.Start)).Children(func() {
-							// Reserve one of the two issue slots for the projected live marker.
-							shown := 0
-							if issueID != "" {
-								shown++
-							}
-							for i := range board.Issues {
-								issue := &board.Issues[i]
-								if issue.Id == "" || issue.Id == issueID {
-									continue
-								}
-								var color style.Color
-								switch issue.Stage.State {
-								case protocol.IssueStageKindWorking:
-									color = p.Water
-								case protocol.IssueStageKindReviewing, protocol.IssueStageKindAsking:
-									color = p.Wheat
-								case protocol.IssueStageKindStuck:
-									color = p.Berry
-								default:
-									continue
-								}
-								title := []rune(issue.Title)
-								if len(title) > 24 {
-									title = append(title[:23], '…')
-								}
-								farmIssueCalloutChip(hp, color, fmt.Sprintf("#%d %s", issue.Number, string(title)), func() {
-									s.OpenTarget(shell.RouteBoard, issue.Id)
-								})
-								shown++
-								if shown == 2 {
-									break
-								}
-							}
-						})
-					}
+					pg.sceneReadout(s, hp, frame, board, focusID, selectedWorker, camPreset, hint)
 				}
 				myui.Row().Style(
 					style.Width(style.Percent(100)), style.NoShrink(true), style.Align(style.Center),
@@ -564,4 +567,37 @@ func (pg *Page) renderBody(s *shell.Shell) {
 			})
 		})
 	})
+}
+
+// describeHit mirrors the click priority: floating issue, camera target, then courtyard object.
+// The caller holds pg.mu so picking and the hover label refer to one frame.
+func (pg *Page) describeHit(s *shell.Shell, x, y float32) (string, bool) {
+	if pg.lastFrame != nil && pg.focusIssueID != "" && pg.callout.Contains(myui.Point{X: x, Y: y}) {
+		if pv, ok := pg.lastFrame.View.Plots[pg.focusIssueID]; ok {
+			return locales.FarmOpenIssue(fmt.Sprint(pv.Number)), true
+		}
+	}
+	pg.hover = ""
+	if district, hit := pg.surface.DistrictAt(x, y, pg.world); hit {
+		label := cameraTitle(district)
+		if district == pg.world.CamPreset {
+			return locales.FarmScenicView(label), false
+		}
+		return locales.FarmSwitchView(label), true
+	}
+	hit := pg.surface.HitAt(x, y, pg.world)
+	switch hit.Kind {
+	case input.TargetPlot:
+		if pg.lastFrame != nil && liveIssue(s.Bridge.Board(), hit.ID) {
+			if pv, ok := pg.lastFrame.View.Plots[hit.ID]; ok {
+				pg.hover = hit.ID
+				return locales.FarmOpenIssue(fmt.Sprint(pv.Number)), true
+			}
+		}
+	case input.TargetBuilding:
+		return locales.FarmFocusBuilding() + " · " + hit.Label, true
+	case input.TargetHelper:
+		return locales.FarmFocusHelper() + " · " + hit.Label, true
+	}
+	return "", false
 }

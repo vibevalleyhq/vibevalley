@@ -25,6 +25,55 @@ func (pg *Page) repoByID(repoID string) *RepoEntry {
 	return nil
 }
 
+// OpenLocalProject keeps the originating page visible until a folder is chosen.
+// Headless hosts can still enter the path manually in the same confirmation form.
+func (pg *Page) OpenLocalProject(s *shell.Shell) {
+	if s.Host == nil || s.Host.MainWindow() == nil {
+		pg.showMountForm(s)
+		return
+	}
+	pg.pickLocalProject(s, s.Host.PickFolder)
+}
+
+func (pg *Page) pickLocalProject(s *shell.Shell, pick func(string) (string, error)) {
+	if pg.pickingFolder {
+		return
+	}
+	pg.pickingFolder = true
+	title := locales.ProjectsSelectLocalGitRepository()
+	current := s.BeginTarget()
+	fromForm := pg.MountOpenSig.Peek()
+	s.RunAsync("pick-project-folder", func(ctx context.Context) {
+		path, err := pick(title)
+		s.UpdateOnMain(func() {
+			pg.pickingFolder = false
+			if ctx.Err() != nil || !current() || (fromForm && !pg.MountOpenSig.Peek()) {
+				return
+			}
+			if err != nil {
+				s.NotifyError(locales.ProjectOpenFolder(), err)
+				return
+			}
+			if path != "" {
+				pg.MountPathInput.Set(path)
+				pg.showMountForm(s)
+			}
+		})
+	})
+}
+
+func (pg *Page) showMountForm(s *shell.Shell) {
+	pg.mu.Lock()
+	pg.SidebarVisible = true
+	pg.MountError = ""
+	pg.mu.Unlock()
+	if s.CurrentRoute() != shell.RouteProjects {
+		s.Navigate(string(shell.RouteProjects))
+	}
+	pg.MountOpenSig.Set(true)
+	pg.bumpDomains(s, DomainNav)
+}
+
 func renderProjectsSidebar(
 	p design.Palette,
 	s *shell.Shell,
@@ -197,14 +246,7 @@ func renderProjectsSidebar(
 				pg.bumpDomains(s, DomainNav)
 			}
 		},
-		OnPickMountFolder: func() {
-			if s != nil && s.Host != nil && s.Host.MainWindow() != nil {
-				if picked, err := platform.PickFolder(locales.ProjectsSelectLocalGitRepository()); err == nil && picked != "" {
-					pg.MountPathInput.Set(picked)
-					pg.bumpDomains(s, DomainNav)
-				}
-			}
-		},
+		OnPickMountFolder: func() { pg.OpenLocalProject(s) },
 		OnCancelMount: func() {
 			pg.mu.Lock()
 			pg.MountError = ""

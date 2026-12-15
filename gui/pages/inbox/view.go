@@ -1,6 +1,7 @@
 package inbox
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -57,7 +58,7 @@ func (pg *Page) Render(s *shell.Shell) {
 		switch {
 		case width < 530:
 			return stacked
-		case width < 730:
+		case width < 860:
 			return compact
 		default:
 			return wide
@@ -131,14 +132,20 @@ func (pg *Page) renderToolbar(s *shell.Shell, p design.Palette, q *inboxQueue, l
 		}
 	}, func() {
 		if len(q.items) > 0 {
-			var mark myui.Element
-			if layout != wide {
-				mark = design.IconButton("check", locales.InboxMarkAllRead(), false, p)
-			} else {
-				mark = design.ActionButtonWithIcon("check", locales.InboxMarkAllRead(), design.ButtonGhost, p)
+			scope := uxText(s, "本页", "shown")
+			if q.filter == "all" {
+				scope = uxText(s, "全部", "all")
 			}
-			mark.Label("Mark All Read").Disabled(q.unread == 0).Style(style.Disabled(style.Opacity(.42))).OnClick(func() { pg.MarkAllRead(s) })
-			design.IconButton("archive", locales.InboxArchiveAll(), false, p).Label("Archive All").OnClick(func() { pg.ArchiveAll(s) })
+			markLabel := uxText(s, fmt.Sprintf("标记%s %d 条已读", scope, q.visibleUnread), fmt.Sprintf("Mark %s read (%d)", scope, q.visibleUnread))
+			archiveLabel := uxText(s, fmt.Sprintf("归档%s %d 条", scope, len(q.items)), fmt.Sprintf("Archive %s (%d)", scope, len(q.items)))
+			batch := func(icon, text string) myui.Element {
+				if layout != wide {
+					return design.IconButton(icon, text, false, p)
+				}
+				return design.ActionButtonWithIcon(icon, text, design.ButtonGhost, p)
+			}
+			batch("check", markLabel).Label("Mark All Read").Disabled(q.visibleUnread == 0).Style(style.Disabled(style.Opacity(.42))).OnClick(func() { pg.markRead(s, q.items) })
+			batch("archive", archiveLabel).Label("Archive All").OnClick(func() { pg.archive(s, q.items, "", true) })
 			if idle {
 				myui.Box().Style(style.Height(18), style.Width(1), style.Background(p.LineStrong))
 			}
@@ -490,6 +497,22 @@ func (pg *Page) renderInlineReplyBar(s *shell.Shell, p design.Palette, item prot
 	draft, busy, problem := reply.draft, reply.sending, reply.problem
 	pg.mu.RUnlock()
 	label := uxText(s, "发送", "Send")
+	if item.Target.Kind == protocol.InboxTargetKindIssue && item.Target.Issue != nil {
+		label = uxText(s, "发评论", "Comment")
+		myui.Dynamic(func() {
+			shell.TrackSeqSig(s.BoardSeq)
+			target := uxText(s, "回复至工单", "Reply to issue")
+			if board := s.Bridge.Board(); board != nil {
+				for _, iss := range board.Issues {
+					if iss.Id == item.Target.Issue.Id {
+						target = fmt.Sprintf("%s #%d", target, iss.Number)
+						break
+					}
+				}
+			}
+			design.Text(target, design.RoleCaption, p, style.Padding(0, 12, 4, 79)).Label("inbox-reply-target-" + item.Id)
+		})
+	}
 	if busy {
 		label = uxText(s, "发送中…", "Sending…")
 	} else if problem != "" {

@@ -219,7 +219,9 @@ func RunStatusAlert(p design.Palette, props RunStatusAlertProps) myui.Element {
 				myui.Box().Style(style.Width(3), style.Height(16), style.Radius(1.5), style.Background(accent), style.NoShrink(true))
 				design.Icon("warn", 13, accent)
 				design.Text(badge, design.RoleMuted, p, style.TextColor(accent), style.FontWeight(design.FontWeightMedium), style.SingleLine(true), style.NoShrink(true))
-				renderRunAlertCountdown(p, props, accent, accent.Alpha(0.35))
+				if !props.CanRetry || props.OnRetry == nil || props.RetryAfterSig == nil {
+					renderRunAlertCountdown(p, props, accent, accent.Alpha(0.35))
+				}
 				design.Text(summary, design.RoleMuted, p, style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0))
 
 				if rawDetail != "" && (props.OnToggleDetail != nil || detailSig != nil) {
@@ -277,10 +279,22 @@ func RunStatusAlert(p design.Palette, props RunStatusAlertProps) myui.Element {
 						OnClick(props.OnOpenSettings)
 				}
 				if props.CanRetry && props.OnRetry != nil {
-					design.ActionButtonWithIcon("retry", retryLabel, design.ButtonSecondary, p).
-						Label(fmt.Sprintf("chat-error-retry-%d", props.Seq)).
-						Style(style.Height(24), style.PaddingX(8)).
-						OnClick(props.OnRetry)
+					myui.Dynamic(func() {
+						label := retryLabel
+						waiting := props.RetryAfterSig != nil && props.RetryAfterSig.Get() > 0
+						if waiting {
+							label = fmt.Sprintf(locales.ChatRetryCountdown(), props.RetryAfterSig.Get())
+						}
+						design.ActionButtonWithIcon("retry", label, design.ButtonSecondary, p).
+							Label(fmt.Sprintf("chat-error-retry-%d", props.Seq)).
+							Style(style.Height(24), style.NoShrink(true), style.PaddingX(8)).
+							Disabled(waiting).
+							OnClick(func() {
+								if props.RetryAfterSig == nil || props.RetryAfterSig.Peek() <= 0 {
+									props.OnRetry()
+								}
+							})
+					})
 				}
 				if props.OnDismiss != nil {
 					design.CompactIconButton("close", locales.CommonDismiss(), design.CompactToneDefault, p).

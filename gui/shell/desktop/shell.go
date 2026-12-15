@@ -142,6 +142,7 @@ type Shell struct {
 	reconnectNextAt     time.Time
 	reconnectLoopActive bool
 	OpeningVisible      bool
+	openingStep         func() string
 	pendingWakeMask     atomic.Uint32
 	pendingWakeFull     atomic.Bool
 	computer            computerPanel

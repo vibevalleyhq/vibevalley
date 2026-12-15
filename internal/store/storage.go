@@ -510,6 +510,11 @@ func (s *StorageService) DeleteAttachmentsBatch(ctx context.Context, ids []strin
 		var total int64
 		for start := 0; start < len(ids); start += defaultInChunkSize {
 			end := min(start+defaultInChunkSize, len(ids))
+			// Once the bytes expire, an old import path must not follow a future upload
+			// of identical bytes. Generated rows still prevent jobs from being recorded twice.
+			if err := sqliteQ(tx).StorageDeleteRemovedLibraryImports(ctx, ids[start:end]); err != nil {
+				return total, wrapErr("storage.delete_removed_library_imports", err)
+			}
 			n, err := sqliteQ(tx).StorageDeleteAttachmentsByIDs(ctx, ids[start:end])
 			if err != nil {
 				return total, wrapErr("delete chunked attachment", err)

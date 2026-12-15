@@ -43,7 +43,7 @@ func (st *Page) buildDocContext(
 			Kind:     "note",
 		})
 	}
-	presences := st.mergedBlockPresencesLocked(s, noteID, blocks)
+	presences := st.documentPresencesLocked(noteID, blocks)
 	comments := st.commentsForNoteLocked(noteID)
 	activeCommentID := ux.ActiveCommentID
 	suggestions := st.activeProtocolSuggestionsLocked(noteID)
@@ -356,64 +356,6 @@ func (st *Page) buildDocContext(
 			st.dispatchNoteParagraphToProjectAgent(s, title, txt)
 		},
 	}
-}
-
-func (st *Page) buildBlockPresencesLocked(s *shell.Shell, blocks []protocol.DocBlock) []bizblock.BlockPresence {
-	if len(blocks) == 0 {
-		return nil
-	}
-	var out []bizblock.BlockPresence
-	if !st.ServerSynced {
-		for _, peer := range st.Peers {
-			if !peer.Active {
-				continue
-			}
-			idx := peer.BlockIndex
-			if idx < 0 || idx >= len(blocks) {
-				idx = 0
-			}
-			var offPtr *uint32
-			if peer.Offset >= 0 {
-				off := uint32(peer.Offset)
-				offPtr = &off
-			}
-			out = append(out, bizblock.BlockPresence{
-				BlockID: blocks[idx].ID,
-				ActorID: peer.ActorID,
-				Name:    peer.Name,
-				IsAgent: strings.HasPrefix(peer.ActorID, "agent"),
-				Offset:  offPtr,
-			})
-		}
-	}
-	// Also project active CollabSlice chat presence onto the active/first block when present.
-	if s != nil && s.Bridge != nil {
-		if collab := s.Bridge.Collab(); collab != nil && collab.Chat != nil {
-			targetBlockID := st.LastPresenceBlock
-			if targetBlockID == "" || note.FindBlock(blocks, targetBlockID) == nil {
-				targetBlockID = blocks[0].ID
-			}
-			for _, m := range collab.Chat.UserMentions {
-				name := strings.TrimSpace(m.Message.Name)
-				if name == "" {
-					name = strings.TrimSpace(m.Message.From)
-				}
-				if name == "" {
-					continue
-				}
-				out = append(out, bizblock.BlockPresence{
-					BlockID: targetBlockID,
-					ActorID: "collab-" + name,
-					Name:    name,
-					IsAgent: m.Message.Agent != nil && *m.Message.Agent != "",
-				})
-				if len(out) >= 6 {
-					break
-				}
-			}
-		}
-	}
-	return out
 }
 
 func (st *Page) updateDocBlockRPC(s *shell.Shell, noteID string, updated protocol.DocBlock) {

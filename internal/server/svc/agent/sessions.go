@@ -365,6 +365,16 @@ func (a *Service) SessionRespondPermission(ctx context.Context, req protocol.Ses
 	if _, apiErr := a.SessionGet(ctx, req.Id); apiErr != nil {
 		return apiErr
 	}
+	// A runtime can reject an unsupported decision while keeping the request
+	// pending. Do not record it as resolved or remove its approval card.
+	a.mu.Lock()
+	live, fake := a.liveRuntime, a.fakeRuntime
+	a.mu.Unlock()
+	if live != nil && fake == nil {
+		if err := live.RespondPermission(ctx, req.Id, req.RequestId, req.Decision, req.Message); err != nil {
+			return protocol.NewApiError(protocol.BizCodeInvalidInput, err.Error())
+		}
+	}
 	maxSeq, err := a.sessionRepo.MaxEventSeq(ctx, req.Id)
 	if err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
@@ -393,13 +403,6 @@ func (a *Service) SessionRespondPermission(ctx context.Context, req protocol.Ses
 		Events:    []protocol.SessionEvent{ev},
 	}}); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	a.mu.Lock()
-	live := a.liveRuntime
-	fake := a.fakeRuntime
-	a.mu.Unlock()
-	if live != nil && fake == nil {
-		_ = live.RespondPermission(ctx, req.Id, req.RequestId, req.Decision, req.Message)
 	}
 	a.notifySlices(ctx, protocol.SliceMaskSessions)
 	return nil
@@ -584,23 +587,6 @@ func (a *Service) SessionCompact(ctx context.Context, id string) (protocol.Sessi
 		Id:        id,
 		Compacted: true,
 		Summary:   &summary,
-	}, nil
-}
-
-// SessionRunCode executes a deterministic script request against a session and returns the output envelope.
-func (a *Service) SessionRunCode(ctx context.Context, req protocol.SessionRunCodeInput) (protocol.SessionRunCodeResult, *protocol.ApiError) {
-	if _, apiErr := a.SessionGet(ctx, req.Id); apiErr != nil {
-		return protocol.SessionRunCodeResult{}, apiErr
-	}
-	if strings.TrimSpace(req.Script) == "" {
-		return protocol.SessionRunCodeResult{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "script is required")
-	}
-	return protocol.SessionRunCodeResult{
-		Id:            req.Id,
-		TaskId:        core.PrefixedID("task"),
-		OutputJson:    `{"ok":true}`,
-		ExecutedSteps: 1,
-		VirtualNowMs:  a.nowMS(),
 	}, nil
 }
 

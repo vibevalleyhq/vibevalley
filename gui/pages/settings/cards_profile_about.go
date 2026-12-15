@@ -73,8 +73,8 @@ func profileAvatar(p design.Palette, props ProfilePanelProps, name string, size 
 // CompactProfileCard renders a single-card inline profile bar for the converged `通用偏好` pane:
 // clickable avatar (with preset popover), Display Name, and Tagline.
 func CompactProfileCard(p design.Palette, props ProfilePanelProps, avatarOpen *myui.Signal[bool]) {
-	Group(p, tr(props.Zh, "Profile", "个人资料"), tr(props.Zh, "Auto-saved", "自动保存"), func() {
-		if props.Error != "" {
+	Group(p, tr(props.Zh, "Profile", "个人资料"), locales.ProfileSaveHint(), func() {
+		if props.Error != "" && !props.Dirty {
 			Row(p, props.Error, "", false, nil)
 		}
 		myui.Row().
@@ -145,25 +145,30 @@ func CompactProfileCard(p design.Palette, props ProfilePanelProps, avatarOpen *m
 				}
 
 				myui.Row().Style(style.Grow(1), style.MinWidth(240), style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
+					save := func() {
+						if props.OnSave != nil && !props.Busy {
+							props.OnSave()
+						}
+					}
+					onFocus := func(focused bool) {
+						if !focused {
+							save()
+						}
+					}
 					if props.DisplayName != nil {
 						inp := design.TextField(props.DisplayName, tr(props.Zh, "Display name", "显示名称"), p)
 						inp.Label("profile-display-name").Style(style.Width(156))
-						inp.OnSubmit(func() {
-							if props.OnSave != nil {
-								props.OnSave()
-							}
-						})
+						inp.OnSubmit(save).OnFocus(onFocus)
 					}
 					if props.Tagline != nil {
 						inp := design.TextField(props.Tagline, tr(props.Zh, "Optional tagline", "状态签名（可选）"), p)
 						inp.Label("profile-tagline").Style(style.Grow(1), style.MinWidth(180))
-						inp.OnSubmit(func() {
-							if props.OnSave != nil {
-								props.OnSave()
-							}
-						})
+						inp.OnSubmit(save).OnFocus(onFocus)
 					}
-					if props.Dirty {
+					if props.Error != "" && props.Dirty {
+						design.Text(locales.ProfileSaveFailed(), design.RoleMuted, p, style.TextColor(p.Berry)).Label("profile-save-error")
+						design.ActionButton(locales.ChatRetry(), design.ButtonPrimary, p).Label("profile-save-retry").OnClick(save)
+					} else if props.Dirty {
 						design.ActionButton(tr(props.Zh, "Save", "保存"), design.ButtonPrimary, p).
 							Label("profile-save").
 							OnClick(func() {
@@ -217,6 +222,7 @@ func VersionCLIPanel(p design.Palette, props DataAboutExtrasProps) {
 			})
 		})
 }
+
 // inputs and an avatar grid (monogram, 15 presets, upload tile, clear-custom action).
 func ProfilePanel(p design.Palette, props ProfilePanelProps) {
 	myui.Column().

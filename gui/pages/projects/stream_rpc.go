@@ -411,7 +411,14 @@ func (pg *Page) compactSessionRPC(s *shell.Shell, sessionID string) {
 	} else {
 		pg.SessionStatusNotice = locales.ProjectsSessionContextCompacted()
 	}
+	pg.ux.CompactedSessionID = ""
+	if err == nil {
+		pg.ux.CompactedSessionID = sessionID
+	}
 	pg.mu.Unlock()
+	if err != nil {
+		s.NotifyError(locales.ChatCompactNow(), err)
+	}
 	pg.loadSessionEventsRPC(s, sessionID)
 	pg.bumpDomains(s, DomainFeed|DomainComposer)
 }

@@ -14,6 +14,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 type stubTransport struct {
@@ -569,4 +570,20 @@ func TestChannelsSidebarRecencyOrphanFilterAndMembers(t *testing.T) {
 		protocol.EndpointChannelMemberAdd,
 		protocol.EndpointChannelMemberRemove,
 	)
+
+	orchID := "orchestrator"
+	orchDM := protocol.Channel{
+		Id:           "dm_orchestrator",
+		Type:         protocol.ChannelTypeDirect,
+		Orchestrator: &orchID,
+	}
+	if !isOrchestratorDirectChannel(orchDM) {
+		t.Fatalf("expected dm_orchestrator recognized as orchestrator direct channel")
+	}
+	if isOrchestratorDirectChannel(dmResolved) {
+		t.Fatalf("coder DM must not be treated as orchestrator direct channel")
+	}
+	if got := channelDisplayNameWithAgents(orchDM, nil); got != locales.ChannelsOrchestrator() {
+		t.Fatalf("dm_orchestrator display name = %q, want %q", got, locales.ChannelsOrchestrator())
+	}
 }

@@ -98,22 +98,19 @@ var (
 		style.Radius(design.DefaultRadii.Full),
 		style.BorderWidth(1),
 	)
-	welcomeGridCol = style.Of(
+	welcomeGrid = style.Of(
+		style.Direction(style.Horizontal),
+		style.Wrap(true),
 		style.Width(style.Percent(100)),
 		style.MaxWidth(560),
 		style.Gap(8),
 		style.Padding(4, 0, 0, 0),
-	)
-	welcomeGridRow = style.Of(
-		style.Direction(style.Horizontal),
-		style.Width(style.Percent(100)),
-		style.Gap(8),
 		style.Align(style.Stretch),
 	)
 	welcomeCardBase = style.Of(
 		style.Direction(style.Horizontal),
 		style.Grow(1),
-		style.Basis(0),
+		style.Basis(240),
 		style.MinWidth(0),
 		style.Padding(10, 12, 10, 12),
 		style.Gap(10),
@@ -270,7 +267,7 @@ func renderStarterPromptCard(p design.Palette, idx int, card StarterCard, onPick
 			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 				design.Ellipsis(card.Title, design.RoleMuted, p, style.TextColor(p.Ink), style.FontWeight(design.FontWeightMedium))
 				if preview != "" && preview != card.Title {
-					myui.Text(TruncateRunes(preview, 84)).Style(agentBodyAttrs, style.TextColor(p.Muted), style.MaxLines(2))
+					myui.Text(preview).Style(agentBodyAttrs, style.TextColor(p.Muted), style.MaxLines(3)).TooltipTruncated()
 				}
 			})
 		})

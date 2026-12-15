@@ -2,6 +2,7 @@ package channels
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -89,7 +90,19 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 				).Children(func() {
 					design.Text(locales.ChannelsNewChannel(), design.RoleHeading, p)
 					nIn := design.TextField(ex.createName, locales.ChannelsChannelName3(), p)
+					nIn.Label("channel-create-name")
 					nIn.Style(style.Width(style.Percent(100)), style.Height(28), style.FontSize(12))
+					selectedMembers := func() []string {
+						pg.track(s)
+						pg.extraMu.Lock()
+						defer pg.extraMu.Unlock()
+						return slices.Clone(getChannelUXLocked(ex).createMembers)
+					}
+					myui.Dynamic(func() {
+						if len(selectedMembers()) > 1 && strings.TrimSpace(ex.createName.Get()) == "" {
+							design.Text(locales.ChannelsNameGroupHint(), design.RoleCaption, p, style.TextColor(p.WarnInk)).Label("channel-group-name-hint")
+						}
+					})
 					dIn := design.TextField(ex.createDesc, locales.ChannelsDescriptionOptional(), p)
 					dIn.Style(style.Width(style.Percent(100)), style.Height(28), style.FontSize(12))
 					myui.Dynamic(func() {
@@ -150,17 +163,22 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 					nIn.OnSubmit(create)
 					dIn.OnSubmit(create)
 					myui.Row().Style(style.Gap(6)).Children(func() {
-						design.ActionButton(locales.ChannelsCreate(), design.ButtonPrimary, p).Label("channel-create-submit").
-							Disabled(func() bool {
-								if strings.TrimSpace(ex.createName.Get()) != "" {
-									return false
+						myui.Dynamic(func() {
+							members := selectedMembers()
+							unnamed := strings.TrimSpace(ex.createName.Get()) == ""
+							title := locales.ChannelsCreate()
+							if unnamed && len(members) == 1 {
+								name := members[0]
+								for _, ag := range pg.availableChannelAgents(ex) {
+									if ag.Id == name {
+										name = cmp.Or(strings.TrimSpace(ag.Name), name)
+										break
+									}
 								}
-								pg.track(s)
-								pg.extraMu.Lock()
-								n := len(getChannelUXLocked(ex).createMembers)
-								pg.extraMu.Unlock()
-								return n != 1
-							}).OnClick(create)
+								title = fmt.Sprintf(locales.ChannelsChatPrivatelyWith(), name)
+							}
+							design.ActionButton(title, design.ButtonPrimary, p).Label("channel-create-submit").Disabled(unnamed && len(members) != 1).OnClick(create)
+						})
 						design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).OnClick(func() {
 							ex.createOpenSig.Set(false)
 							pg.extraMu.Lock()
@@ -227,7 +245,7 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 						if isOrphanRawUUIDDirect(ch, dispName, activeID) {
 							continue
 						}
-						if ch.Type == protocol.ChannelTypeDirect {
+						if isOrchestratorDirectChannel(ch) {
 							hasDirectOrch = true
 						}
 						if chFilter == "channel" && ch.Type == protocol.ChannelTypeDirect {
@@ -421,7 +439,7 @@ func (pg *Page) renderOrchestratorSidebarRow(s *shell.Shell, p design.Palette, s
 			style.Cursor(style.CursorPointer),
 		).
 		OnClick(func() {
-			pg.switchSelectedChannel(s, "orchestrator")
+			pg.OpenDirectChannel(s, "orchestrator")
 		}).
 		Children(func() {
 			design.AgentAvatar(locales.ChannelsOrchestrator(), "orchestrator", 32, p)

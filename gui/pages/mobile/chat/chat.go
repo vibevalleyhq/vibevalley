@@ -94,17 +94,32 @@ func (sc *Screen) Render(s *shell.Shell) {
 		})
 		// Mount a fresh read when the identity changes. NewAsync drops responses from
 		// disposed owners, including a late A response after A → B → A.
-		myui.DynamicOn(func() destination {
+		type channelView struct {
+			dest      destination
+			recipient string
+		}
+		myui.DynamicOn(func() channelView {
 			_ = s.Store.CollabSeq.Get()
-			id, _ := resolveActiveChannel(s, s.SelectedChannel.Get())
-			return destination{s.Store.Bridge.RemoteURL(), id}
-		}, func(dest destination) {
+			id, channels := resolveActiveChannel(s, s.SelectedChannel.Get())
+			view := channelView{dest: destination{s.Store.Bridge.RemoteURL(), id}}
+			for _, ch := range channels {
+				if ch.Id == id {
+					view.recipient = channelTitle(ch)
+					if ch.Type != protocol.ChannelTypeDirect {
+						view.recipient = "#" + strings.TrimPrefix(view.recipient, "#")
+					}
+					break
+				}
+			}
+			return view
+		}, func(view channelView) {
+			dest := view.dest
 			if dest.channel == "" {
 				shell.EmptyState("chat", locales.MobileNoChannel(), p)
 				return
 			}
 			d := sc.composer(dest)
-			d.render(s, dest, p)
+			d.render(s, dest, p, view.recipient)
 		})
 	})
 }
@@ -128,7 +143,7 @@ func messages(ctx context.Context, b *bridge.Bridge, dest destination) ([]protoc
 	return bridge.CallEndpoint[[]protocol.ChatMessage](ctx, b, protocol.EndpointChannelMessageList, protocol.ChannelMessageListInput{Id: dest.channel})
 }
 
-func (d *composer) render(s *shell.Shell, dest destination, p design.Palette) {
+func (d *composer) render(s *shell.Shell, dest destination, p design.Palette, recipient string) {
 	data := myui.NewAsync(func() listKey { return listKey{s.Store.CollabSeq.Get(), d.reload.Get()} }, func(ctx context.Context, _ listKey) ([]protocol.ChatMessage, error) {
 		return messages(ctx, s.Store.Bridge, dest)
 	})
@@ -161,7 +176,7 @@ func (d *composer) render(s *shell.Shell, dest destination, p design.Palette) {
 	}).TrackScroll(s.ScrollState("mobile:chat:msgs:" + dest.channel))
 	shell.Notice(d.notice, p)
 	myui.Row().Label("mobile-chat-composer").Style(style.Width(style.Fill), style.Padding(10), style.Gap(8), style.Align(style.Center), style.Background(p.Elevated), style.NoShrink(true)).Children(func() {
-		input := shell.TextField(d.draft, locales.MobileChatPlaceholder(), p)
+		input := shell.TextField(d.draft, locales.MobilePostTo(recipient), p)
 		input.ReturnKey(myui.ReturnSend).OnSubmit(func() {
 			if !input.Composing() {
 				d.send(s, dest)

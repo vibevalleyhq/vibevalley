@@ -5,7 +5,6 @@ package cron
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/core"
@@ -152,18 +151,6 @@ func (s *Service) Delete(ctx context.Context, id string) *protocol.ApiError {
 	}
 	s.notifyOps(ctx)
 	return nil
-}
-
-// PreviewDelete describes what deleting a cron will do.
-func (s *Service) PreviewDelete(ctx context.Context, id string) (protocol.Preview, *protocol.ApiError) {
-	cron, _, err := s.repo.GetWithRevision(ctx, id)
-	if err != nil {
-		return protocol.Preview{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	if cron == nil {
-		return protocol.Preview{}, protocol.NewApiError(protocol.BizCodeCronNotFound, "cron not found")
-	}
-	return protocol.Preview{Does: []string{fmt.Sprintf("Delete scheduled task %q", cron.Name)}}, nil
 }
 
 // View projects a protocol.Cron into an OpsSlice CronView.

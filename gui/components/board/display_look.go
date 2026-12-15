@@ -116,41 +116,47 @@ type BoardLookMenuProps struct {
 	OnChange func(next BoardLook)
 }
 
-type lookOpt struct{ id, label string }
+type lookOpt struct {
+	id    string
+	label func() string
+}
 
 var (
 	lookGroupBys = []lookOpt{
-		{"none", "None"}, {"repo", "Repo"}, {"owner", "Owner"}, {"agent", "Agent"}, {"priority", "Priority"}, {"parent", "Parent"},
+		{"none", locales.BoardLookNone}, {"repo", locales.BoardLookRepo}, {"owner", locales.BoardAssignee}, {"agent", locales.ChatAgent}, {"priority", locales.BoardPriority}, {"parent", locales.BoardParentIssue},
 	}
-	lookGroupings = []lookOpt{{"status", "Status"}, {"repo", "Repo"}, {"agent", "Agent"}, {"none", "None"}}
-	lookHierarchy = []lookOpt{{"all", "All"}, {"top_level", "Top level"}, {"parents_only", "Parents only"}}
-	lookOrdering  = []lookOpt{{"manual", "Manual"}, {"priority", "Priority"}, {"updated", "Updated"}, {"created", "Created"}}
-	lookDensity   = []lookOpt{{"comfortable", "Comfortable"}, {"compact", "Compact"}}
-	lookKeys      = []struct{ say, caps string }{
-		{"New issue", "C"}, {"Move", "J K"}, {"Peek", "↵"}, {"Open", "E"}, {"All shortcuts", "?"},
+	lookGroupings = []lookOpt{{"status", locales.BoardLookStatus}, {"repo", locales.BoardLookRepo}, {"agent", locales.ChatAgent}, {"none", locales.BoardLookNone}}
+	lookHierarchy = []lookOpt{{"all", locales.CommonAll}, {"top_level", locales.BoardLookTopLevel}, {"parents_only", locales.BoardLookParentsOnly}}
+	lookOrdering  = []lookOpt{{"manual", locales.BoardLookManual}, {"priority", locales.BoardPriority}, {"updated", locales.BoardLookUpdated}, {"created", locales.BoardLookCreated}}
+	lookDensity   = []lookOpt{{"comfortable", locales.BoardLookComfortable}, {"compact", locales.BoardLookCompact}}
+	lookKeys      = []struct {
+		say  func() string
+		caps string
+	}{
+		{locales.BoardNewIssue, "C"}, {locales.BoardLookMove, "J K"}, {locales.BoardLookPeek, "↵"}, {locales.BoardLookOpen, "E"}, {locales.BoardLookShortcuts, "?"},
 	}
 )
 
 func lookFieldLabel(k IssueFieldKey) string {
 	switch k {
 	case "number":
-		return "Number"
+		return locales.BoardLookNumber()
 	case "priority":
-		return "Priority"
+		return locales.BoardPriority()
 	case "repo":
-		return "Repo"
+		return locales.BoardLookRepo()
 	case "owner":
-		return "Owner"
+		return locales.BoardAssignee()
 	case "agent":
-		return "Agent"
+		return locales.ChatAgent()
 	case "tags":
-		return "Tags"
+		return locales.BoardTags()
 	case "dates":
-		return "Dates"
+		return locales.BoardLookDates()
 	case "progress":
-		return "Progress"
+		return locales.BoardLookProgress()
 	default:
-		return "Preview"
+		return locales.BoardPreview()
 	}
 }
 
@@ -158,13 +164,13 @@ func lookFieldLabel(k IssueFieldKey) string {
 func lookNotes(l BoardLook) []string {
 	var notes []string
 	if l.View == "board" && l.GroupBy == "none" {
-		notes = append(notes, "The board keeps its status lanes; a drag between lanes moves status.")
+		notes = append(notes, locales.BoardLookLanes())
 	}
 	if l.Ordering != "manual" {
-		notes = append(notes, "Ordered automatically: drag to reorder is off.")
+		notes = append(notes, locales.BoardLookAutoOrder())
 	}
 	if l.View != "board" && l.Ordering == "manual" {
-		notes = append(notes, "Rows keep the order they came in.")
+		notes = append(notes, locales.BoardLookKeepOrder())
 	}
 	return notes
 }
@@ -179,13 +185,12 @@ func lookRowLabel(p design.Palette, text string) {
 func lookSegmentRow(p design.Palette, title, testPrefix string, opts []lookOpt, active string, pick func(id string)) {
 	segs := make([]design.SegmentedOption, len(opts))
 	for i, o := range opts {
-		segs[i] = design.SegmentedOption{ID: o.id, Label: o.label, TestLabel: testPrefix + o.id}
+		segs[i] = design.SegmentedOption{ID: o.id, Label: o.label(), TestLabel: testPrefix + o.id}
 	}
-	myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(10)).Children(func() {
+	// Keep the radio group intact when its translated labels need the full row.
+	myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Align(style.Center), style.GapX(10), style.GapY(4)).Children(func() {
 		lookRowLabel(p, title)
-		myui.Row().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
-			design.SegmentedControl(segs, active, pick, p)
-		})
+		design.SegmentedControl(segs, active, pick, p)
 	})
 }
 
@@ -234,11 +239,11 @@ func BoardLookPanel(p design.Palette, props BoardLookMenuProps) {
 		Children(func() {
 			if listing {
 				myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Start), style.Gap(10)).Children(func() {
-					lookRowLabel(p, "Group by")
+					lookRowLabel(p, locales.BoardLookGroupBy())
 					myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Wrap(true), style.Gap(4)).Children(func() {
 						for _, o := range lookGroupBys {
 							opt := o
-							lookChip(p, "look-groupby-"+opt.id, opt.label, look.GroupBy == opt.id, func() {
+							lookChip(p, "look-groupby-"+opt.id, opt.label(), look.GroupBy == opt.id, func() {
 								next := look
 								next.GroupBy = opt.id
 								emit(next)
@@ -248,32 +253,32 @@ func BoardLookPanel(p design.Palette, props BoardLookMenuProps) {
 				})
 			}
 			if look.View == "list" && look.GroupBy == "none" {
-				lookSegmentRow(p, "Grouping", "look-grouping-", lookGroupings, look.Grouping, func(id string) {
+				lookSegmentRow(p, locales.BoardLookGrouping(), "look-grouping-", lookGroupings, look.Grouping, func(id string) {
 					next := look
 					next.Grouping = id
 					emit(next)
 				})
 			}
-			lookSegmentRow(p, "Hierarchy", "look-hierarchy-", lookHierarchy, look.Hierarchy, func(id string) {
+			lookSegmentRow(p, locales.BoardLookHierarchy(), "look-hierarchy-", lookHierarchy, look.Hierarchy, func(id string) {
 				next := look
 				next.Hierarchy = id
 				emit(next)
 			})
 			if listing {
-				lookSegmentRow(p, "Order", "look-ordering-", lookOrdering, look.Ordering, func(id string) {
+				lookSegmentRow(p, locales.BoardLookOrder(), "look-ordering-", lookOrdering, look.Ordering, func(id string) {
 					next := look
 					next.Ordering = id
 					emit(next)
 				})
 			}
-			lookSegmentRow(p, "Density", "look-density-", lookDensity, look.Density, func(id string) {
+			lookSegmentRow(p, locales.BoardLookDensity(), "look-density-", lookDensity, look.Density, func(id string) {
 				next := look
 				next.Density = id
 				emit(next)
 			})
 
 			sectionRule()
-			myui.Text("Fields").Style(design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
+			myui.Text(locales.BoardLookFields()).Style(design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
 			myui.Row().Label("look-fields").Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(6)).Children(func() {
 				for _, k := range IssueFieldKeys {
 					key := k
@@ -284,13 +289,13 @@ func BoardLookPanel(p design.Palette, props BoardLookMenuProps) {
 			})
 
 			sectionRule()
-			myui.Text("Keys").Style(design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
+			myui.Text(locales.BoardLookKeys()).Style(design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
 			myui.Row().Label("look-keys").Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(12), style.Align(style.Center)).Children(func() {
 				for _, k := range lookKeys {
 					hint := k
 					myui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
 						design.KeyCap(hint.caps, p)
-						myui.Text(hint.say).Style(design.FontSans(), style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
+						myui.Text(hint.say()).Style(design.FontSans(), style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
 					})
 				}
 			})
@@ -304,7 +309,7 @@ func BoardLookPanel(p design.Palette, props BoardLookMenuProps) {
 				})
 			}
 			if IsLookCustomized(look) {
-				design.ActionButton("Reset", design.ButtonGhost, p).
+				design.ActionButton(locales.BoardLookReset(), design.ButtonGhost, p).
 					Label("look-reset").
 					OnClick(func() { emit(ResetBoardLook(look)) })
 			}

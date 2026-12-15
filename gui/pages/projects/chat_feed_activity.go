@@ -271,6 +271,7 @@ func ChatPromptDock(p design.Palette, s *shell.Shell, pg *Page) {
 		pg.mu.Unlock()
 
 		chat.PromptDock(p, chat.PromptDockProps{
+			Runtime:               opts.ActiveRuntime,
 			Prompts:               prompts,
 			NonPlanPermCount:      len(nonPlanPerms),
 			SafePermCount:         len(safePerms),

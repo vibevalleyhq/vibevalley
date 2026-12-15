@@ -451,6 +451,7 @@ type DiffViewOptions struct {
 	Title          string
 	StateKey       string
 	Mode           DiffMode
+	Wrap           bool
 	Lines          []DiffLine
 	ContextLines   int // >0 collapses long unchanged runs to ±ContextLines around edits
 	Flush          bool
@@ -627,6 +628,7 @@ func DiffView(p design.Palette, opts DiffViewOptions) myui.Element {
 
 		diffState := persistentDiffViewState(opts, lines)
 		diffState.Layout = layout
+		diffState.Wrap = opts.Wrap
 		diffState.Indicators = editor.DiffClassic
 		diffState.ExpandUnchanged = opts.ContextLines <= 0
 		diffState.FitContent = fitContent

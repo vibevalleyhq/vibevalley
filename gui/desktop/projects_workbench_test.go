@@ -470,7 +470,7 @@ func TestProjectsViewWorkspaceInteractions(t *testing.T) {
 		protocol.EndpointSessionCompact.Op(),
 		protocol.EndpointAttachmentCreate.Op(),
 		protocol.EndpointSessionOpenWorkspace.Op(),
-		protocol.EndpointRepoPrSubmit.Op(),
+		protocol.EndpointSessionSend.Op(),
 	} {
 		if tr.ops[wantOp] == 0 {
 			t.Errorf("expected real RPC %q to be invoked, got 0 calls", wantOp)

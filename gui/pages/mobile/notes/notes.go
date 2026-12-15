@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -106,9 +107,10 @@ func (sc *Screen) Render(s *shell.Shell) {
 		Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0)).
 		Children(func() {
 			myui.Show(sc.detailOpen, func() {
-				shell.ActionButton(locales.MobileBack(), design.ButtonGhost, p).OnClick(func() { sc.detailOpen.Set(false); sc.selectedNote.Set(noteDetailKey{}) })
-				design.ScrollContainer(p, func() {
-					shell.AsyncContent(p, detailAsync, func(detail noteDetailData) {
+				shell.ActionButton(locales.MobileBack(), design.ButtonGhost, p).OnClick(func() { sc.notice.Set(""); sc.detailOpen.Set(false); sc.selectedNote.Set(noteDetailKey{}) })
+				shell.Notice(sc.notice, p)
+				shell.AsyncContent(p, detailAsync, func(detail noteDetailData) {
+					design.ScrollContainer(p, func() {
 						if detail.ID != sc.selectedNote.Get().ID {
 							design.Text(locales.MobileLoading(), design.RoleMuted, p)
 							return
@@ -121,30 +123,44 @@ func (sc *Screen) Render(s *shell.Shell) {
 								issues = brd.Issues
 							}
 						}
+						openIssue := func(number uint32) {
+							if board := s.Store.Bridge.Board(); board != nil {
+								for _, issue := range board.Issues {
+									if issue.Number == int64(number) && issue.Id != "" {
+										sc.notice.Set("")
+										s.OpenIssue(issue.Id)
+										return
+									}
+								}
+							}
+							sc.notice.Set(locales.MobileTargetUnavailable())
+						}
 						myui.Column().
 							Style(style.Width(style.Fill), style.Padding(16), style.Gap(12)).
 							Children(func() {
 								design.Text(title, design.RoleTitle, p)
 								if len(detail.Blocks) > 0 {
 									bizblock.RenderBlockTree(p, &bizblock.DocContext{
-										NoteID:   detail.ID,
-										DocTitle: title,
-										Blocks:   detail.Blocks,
-										Issues:   issues,
-										ReadOnly: true,
-										Compact:  true,
+										NoteID:          detail.ID,
+										DocTitle:        title,
+										Blocks:          detail.Blocks,
+										Issues:          issues,
+										OnNavigateIssue: openIssue,
+										ReadOnly:        true,
+										Compact:         true,
 									})
 								} else if strings.TrimSpace(detail.Body) != "" {
 									rich.RenderMarkdown(p, rich.VvMarkdownProps{
-										Source:    detail.Body,
-										Width:     bodyWidth,
-										Cache:     s.Store.Env.LayoutCache,
-										Highlight: widgets.ShikiHighlight,
+										Source:       detail.Body,
+										OnIssuePress: func(e rich.VvIssuePressEvent) { openIssue(e.Number) },
+										Width:        bodyWidth,
+										Cache:        s.Store.Env.LayoutCache,
+										Highlight:    widgets.ShikiHighlight,
 									})
 								}
 							})
-					})
-				}).TrackScroll(s.ScrollState("mobile:notes:detail:" + sc.selectedNote.Peek().ID))
+					}).TrackScroll(s.ScrollState("mobile:notes:detail:" + detail.ID))
+				})
 			}, func() {
 				myui.Row().
 					Label("mobile-notes-creator").
@@ -191,7 +207,13 @@ func (sc *Screen) Render(s *shell.Shell) {
 						}
 						myui.Column().Label("mobile-notes-list").Style(style.Width(style.Fill), style.Padding(12), style.Gap(10)).Children(func() {
 							for _, n := range notes {
-								shell.TapCard("mobile-note-"+string(n.ID), p, func() { design.Text(n.Title, design.RoleHeading, p) }).Label(n.Title).OnClick(func() { sc.openNote(s, n) })
+								summary := noteSummary(n)
+								shell.TapCard("mobile-note-"+string(n.ID), p, func() {
+									design.Text(n.Title, design.RoleHeading, p)
+									if summary != "" {
+										design.Ellipsis(summary, design.RoleMuted, p, style.Width(style.Fill))
+									}
+								}).Label(n.Title).OnClick(func() { sc.openNote(s, n) })
 							}
 						})
 					})
@@ -246,7 +268,21 @@ func parseMobileDocBlocks(raw string) []protocol.DocBlock {
 	return payload.Blocks
 }
 
+func noteSummary(n protocol.Note) string {
+	var parts []string
+	if updated := max(n.Updated, n.At); updated > 0 {
+		parts = append(parts, locales.MobileNoteUpdated(time.UnixMilli(updated).Local().Format("2006-01-02 15:04")))
+	}
+	if n.Preview != nil && n.Preview.Doc != nil {
+		if text := strings.Join(strings.Fields(n.Preview.Doc.Excerpt), " "); text != "" {
+			parts = append(parts, text)
+		}
+	}
+	return strings.Join(parts, " · ")
+}
+
 func (sc *Screen) openNote(_ *shell.Shell, n protocol.Note) {
+	sc.notice.Set("")
 	sc.selectedTitle.Set(n.Title)
 	sc.selectedNote.Set(noteDetailKey{ID: n.ID, NoteType: n.NoteType})
 	sc.detailOpen.Set(true)

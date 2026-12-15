@@ -1,10 +1,11 @@
 package workspace
 
 import (
+	"strconv"
+
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -17,12 +18,13 @@ type OpenFileTab struct {
 
 // FileTreeNode is a pure view-model node for the companion workspace file tree.
 type FileTreeNode struct {
-	ID        string
-	Slug      string
-	Label     string
-	IsDir     bool
-	GitStatus string // "M", "A", or ""
-	Children  []FileTreeNode
+	ID           string
+	Slug         string
+	Label        string
+	IsDir        bool
+	GitStatus    string // Git status code for files.
+	ChangedFiles int    // Unique changed descendants for folders.
+	Children     []FileTreeNode
 }
 
 // FilesPaneProps configures the pure business workspace FilesPane component.
@@ -203,7 +205,6 @@ func renderTreeColumn(p design.Palette, props FilesPaneProps, showResume bool, b
 	myui.Column().
 		Label("projects-companion-files").
 		Style(
-			style.Position(style.Relative),
 			style.Grow(1),
 			style.MinWidth(0),
 			style.MinHeight(0),
@@ -217,6 +218,40 @@ func renderTreeColumn(p design.Palette, props FilesPaneProps, showResume bool, b
 				return
 			}
 
+			// Keep the controls outside the scrolling rows, including when the first
+			// visible file has a Git status indicator at the trailing edge.
+			myui.Row().
+				Style(style.Width(style.Percent(100)), style.Height(32), style.NoShrink(true),
+					style.Align(style.Center), style.PaddingX(8), style.Gap(4),
+					style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line)).
+				Children(func() {
+					if showResume && len(props.OpenFiles) > 0 {
+						lastOpen := props.OpenFiles[len(props.OpenFiles)-1]
+						myui.ButtonBase().
+							Label("right-files-resume-open").
+							Style(style.Grow(1), style.MinWidth(0), style.Height(22), style.PaddingX(6),
+								style.Justify(style.Center), style.Radius(5), style.Cursor(style.CursorPointer),
+								style.Hover(style.Background(p.Hover))).
+							OnClick(func() {
+								if props.OnSelectOpenFile != nil {
+									props.OnSelectOpenFile(lastOpen.Path)
+								}
+							}).
+							Children(func() {
+								design.Ellipsis(lastOpen.Title, design.RoleCode, p, style.TextColor(p.Accent))
+							})
+					} else {
+						design.Ellipsis(props.RepoName, design.RoleMuted, p, style.Grow(1), style.MinWidth(0))
+					}
+					design.CompactIconButton("collapseAll", locales.ProjectsCollapseAllFolders(), design.CompactToneDefault, p).
+						Label("right-files-collapse-all").
+						OnClick(func() {
+							if props.OnCollapseAll != nil {
+								props.OnCollapseAll()
+							}
+						})
+				})
+
 			treeScroll := design.ScrollContainer(p, func() {
 				myui.Column().
 					Style(style.Padding(6, 8, 12, 8), style.Gap(1), style.Width(style.Percent(100))).
@@ -228,61 +263,6 @@ func renderTreeColumn(p design.Palette, props FilesPaneProps, showResume bool, b
 				treeScroll.TrackScroll(props.TreeScroll)
 			}
 			treeScroll.Style(style.Grow(1), style.MinHeight(0))
-
-			myui.Row().
-				Style(
-					style.Position(style.Absolute),
-					style.Top(6),
-					style.Right(8),
-					style.ZIndex(4),
-					style.Align(style.Center),
-					style.Gap(2),
-				).
-				Children(func() {
-					if showResume && len(props.OpenFiles) > 0 {
-						lastOpen := props.OpenFiles[len(props.OpenFiles)-1]
-						myui.ButtonBase().
-							Label("right-files-resume-open").
-							Style(
-								style.Height(22),
-								style.PaddingX(6),
-								style.Align(style.Center),
-								style.Radius(5),
-								style.Background(bg.Alpha(0.92)),
-								style.Cursor(style.CursorPointer),
-								style.Hover(style.Background(p.Hover)),
-							).
-							OnClick(func() {
-								if props.OnSelectOpenFile != nil {
-									props.OnSelectOpenFile(lastOpen.Path)
-								}
-							}).
-							Children(func() {
-								design.Text(lastOpen.Title, design.RoleCode, p, style.FontSize(10.5), style.TextColor(p.Accent), style.SingleLine(true))
-							})
-					}
-					myui.ButtonBase().
-						Label("right-files-collapse-all").
-						Tooltip(locales.ProjectsCollapseAllFolders()).
-						Style(
-							style.Width(22),
-							style.Height(22),
-							style.Align(style.Center),
-							style.Justify(style.Center),
-							style.Radius(5),
-							style.Background(bg.Alpha(0.92)),
-							style.Cursor(style.CursorPointer),
-							style.Hover(style.Background(p.Hover)),
-						).
-						OnClick(func() {
-							if props.OnCollapseAll != nil {
-								props.OnCollapseAll()
-							}
-						}).
-						Children(func() {
-							design.Icon("collapseAll", 12, p.Faint)
-						})
-				})
 		})
 }
 
@@ -307,19 +287,26 @@ func renderFileTreeNodes(
 		}
 
 		textCol := p.Ink
-		var dotCol style.Color
-		hasDot := false
-		switch node.GitStatus {
-		case "M":
-			textCol = p.WarnInk
-			dotCol = p.WarnInk
-			hasDot = true
-		case "A":
-			textCol = p.Leaf
-			dotCol = p.Leaf
-			hasDot = true
+		badge, tip := node.GitStatus, ""
+		if isDir {
+			badge = ""
+			if node.ChangedFiles > 0 {
+				badge = strconv.Itoa(node.ChangedFiles)
+				tip = locales.ProjectsGitChangedFiles(node.ChangedFiles)
+				textCol = p.WarnInk
+			}
+		} else {
+			switch badge {
+			case "A":
+				tip, textCol = locales.ProjectsGitFileAdded(), p.Leaf
+			case "M":
+				tip, textCol = locales.ProjectsGitFileModified(), p.WarnInk
+			case "D":
+				tip, textCol = locales.ProjectsGitFileDeleted(), p.Berry
+			case "R":
+				tip, textCol = locales.ProjectsGitFileRenamed(), p.WarnInk
+			}
 		}
-
 		indent := float32(depth * 14)
 		if !isDir {
 			indent += 14
@@ -361,8 +348,8 @@ func renderFileTreeNodes(
 					design.FileIcon(node.Label, false, false, 13, p)
 				}
 				design.Text(node.Label, design.RoleBody, p, style.TextColor(textCol), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Overflow(style.Clip))
-				if hasDot {
-					design.StatusDot(6, dotCol)
+				if badge != "" {
+					myui.Text(badge).Label("tree-change-"+node.Slug).Tooltip(tip).Style(design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightMedium), style.NoShrink(true), style.TextColor(textCol))
 				}
 			})
 

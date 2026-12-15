@@ -1,10 +1,12 @@
 package projects
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -81,5 +83,44 @@ func TestNarrowChatFeedNoMessageOverlapAndNoDraftBadges(t *testing.T) {
 	}
 	if _, hasOtherDrafts := tester.Find("chat-other-drafts-badge"); hasOtherDrafts {
 		t.Fatalf("expected chat-other-drafts-badge not to be rendered")
+	}
+}
+
+func TestWelcomePromptsWrapWithinConversation(t *testing.T) {
+	const title = "Implement Refresh Token rotation"
+	repo := &RepoEntry{Changes: []GitChange{{Path: "internal/api/http.go"}}}
+	cards := BuildContextStarterPrompts(repo, []protocol.Issue{{Number: 5, Title: title}}, false)[:2]
+	if !strings.Contains(cards[1].Title, title) {
+		t.Fatalf("starter title was truncated before layout: %q", cards[1].Title)
+	}
+	var picked string
+	tt := myui.NewTester(func() {
+		chat.WelcomePrompts(design.LightPalette, chat.WelcomePromptsProps{
+			StarterCards: cards,
+			OnPickCard:   func(prompt string) { picked = prompt },
+		})
+	}, 760, 640)
+	defer tt.Close()
+	for _, width := range []int{760, 426, 760} {
+		tt.Resize(float32(width), 640)
+		tt.Frame()
+		a, okA := tt.Find("chat-empty-example-0")
+		b, okB := tt.Find("chat-empty-example-1")
+		if !okA || !okB || a.W < 240 || b.W < 240 {
+			t.Fatalf("width %d: starter cards unexpectedly narrow: %+v, %+v", width, a, b)
+		}
+		if width == 426 {
+			if b.Y < a.Y+a.H || a.X != b.X || b.X+b.W > float32(width) {
+				t.Fatalf("narrow conversation should stack cards: %+v, %+v", a, b)
+			}
+			if err := tt.Click("chat-empty-example-1"); err != nil || picked != cards[1].Prompt {
+				t.Fatalf("picking stacked suggestion: %q err=%v", picked, err)
+			}
+		} else if a.Y != b.Y || a.X+a.W > b.X {
+			t.Fatalf("wide conversation should fit both cards: %+v, %+v", a, b)
+		}
+	}
+	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
+		t.Fatalf("untracked=%v static=%v", tt.Untracked(), tt.StaticEffects())
 	}
 }

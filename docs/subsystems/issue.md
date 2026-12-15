@@ -6,10 +6,10 @@
 
 | 管 | 不管（谁管） |
 |---|---|
-| 状态流转、泳道排位、`issue.split`、`blockedBy` 与 `triage` | 执行会话调度、并发上限与轨迹（[session.md](session.md)） |
-| `issue.refine`、验收表行锁、`issue.review` 与早报回溯（`digest`/`retro`） | 逻辑项目、仓库挂载与 `git worktree`（[repo.md](repo.md)） |
+| 状态流转、泳道排位、`parent`/`blockedBy` 与 `triage` | 执行会话调度、并发上限与轨迹（[session.md](session.md)） |
+| 验收表行锁、`issue.review` 与早报回溯（`digest`/`retro`） | 逻辑项目、仓库挂载与 `git worktree`（[repo.md](repo.md)） |
 | `internal/server/svc/cron` 时区校验、CAS 启停与开机补跑 | `Base` 存储与公式投影内核（[note.md](note.md)） |
-| `DeliveryReceipt`、`repo.pr.submit`、`pull` 表与 PR/MR 状态/CI/评审轮询 | 频道受众与刹车（[channel.md](channel.md)）、6 路切片（[core.md](core.md)） |
+| `DeliveryReceipt`、`pull` 表与 PR/MR 关联投影 | 频道受众与刹车（[channel.md](channel.md)）、6 路切片（[core.md](core.md)） |
 
 ## 在哪
 
@@ -24,23 +24,25 @@
 
 ```mermaid
 flowchart LR
-  Trig["User / Cron / issue.split"] --> Lane["backlog / todo (intent + lane rank)"]
+  Trig["User / Cron / issue.create"] --> Lane["backlog / todo (intent + lane rank)"]
   Lane -->|"explicit start / human @agent"| Work["in_progress (Session + Acceptance Base)"]
   Work -->|"issue_report (no open questions)"| Rev["in_review (issue.review / reviewer)"]
   Rev -->|"findings (reject)"| Work
-  Rev -->|"repo.pr.submit"| PR["pull table (GitHub PR / GitLab MR poll)"]
   Rev -->|"pass + DeliveryReceipt"| Done["done (settled)"]
-  PR -->|"merged / closed"| Done
 ```
 
 ## 模型和不变量
 
-- **存意图、拖卡不派活**：库表存意图（`backlog`/`todo`/`done`/`canceled` 与打回态），`internal/core` 纯函数结合活跃会话与 `lastRun` 算阶段 `stage` 与动作。`backlog -> todo` 仅改排队，不隐式拉起会话。泳道拖拽按步长 `1000` 取中点，碰撞时单事务重排；末轮 `failed` 不可直接完成。
+- **空看板**　连接就绪且首个看板切片已到达时，若工单列表、全量计数、各状态计数和列摘要都为空，未筛选的看板在中央显示「打开项目」和「先写工单」。后者聚焦标题，允许无仓库创建待办。创建表单打开时隐藏引导，首张工单到达后恢复分列和工具栏新建按钮。
+- **决策与筛选**　总览可进入完整待验收列表，连续审阅只前进到下一张待验收工单。清除筛选恢复全量。看板区分空列与查询无结果，日历按本机日期分组。新建失败保留草稿，原请求重试复用创建键。
+
+- 显示菜单的排序和字段选项随宽度换行。月历日期与工单条共用七列网格，日历和时间线按本地年月日定位今天，仍以 UTC 零点编码日期。
+- **存意图、拖卡不派活**：库表存意图（`backlog`/`todo`/`done`/`canceled` 与打回态），`internal/core` 纯函数结合活跃会话与 `lastRun` 算阶段 `stage` 与动作。`backlog -> todo` 仅改排队，不隐式拉起会话。排队时间只在待办态参与判定，进入执行和复核后保留供回顾统计。退回草稿清空，重新排队时刷新。泳道拖拽按步长 `1000` 取中点，碰撞时单事务重排；末轮 `failed` 不可直接完成。
 - **解耦与评论防环**：`svc/issue` 与 `svc/cron` 不导入 `agent` 或 `runtime`，跨层唤醒经 `Outbox` 与 `internal/server/orchestration.go` 编排。仅人类评论 `@mention` 触发派活，Agent 评论 `@mention` 只记审计不唤起。工单已有在途主执行会话时，`@<other_agent>` 以只读协作者加入。
-- **父子拆单与 DAG**：`issue.split` 在同一 `issue` 表生成继承 `repo` 并挂 `parent` 的子工单，按 `blockedBy` 阻塞未完前置项。`triage` 结果在用户确认前仅暂存，不改原单。
-- **隐藏 `Base` 验收表**：每单挂隐藏 `Base` 验收表（`acceptanceNoteId`）与可选正文笔记（`bodyNoteId`）。`refine` 写回正文与标准，派活后锁标准行，轮次按行 ID 回写进度。仅有效 `issue_report` 且无待答问题才进待审；`issue.review` 通过归档 `done`，打回记 `Finding` 退回重做。
+- **父子拆单与 DAG**：通过 `issue.create` 指定 `parent` 与 `blockedBy` 在同一 `issue` 表生成继承 `repo` 的子工单，按 `blockedBy` 阻塞未完前置项。`triage` 结果在用户确认前仅暂存，不改原单。
+- **隐藏 `Base` 验收表**：每单挂隐藏 `Base` 验收表（`acceptanceNoteId`）与可选正文笔记（`bodyNoteId`）。`issue.update` 更新正文与元数据，派活后锁标准行，轮次按行 ID 回写进度。仅有效 `issue_report` 且无待答问题才进待审；`issue.review` 通过归档 `done`，打回记 `Finding` 退回重做。
 - **定时与审批**：`Cron` 接受 `once`/`every`/`daily`/`weekly` 与五段表达式，拒 8 年内无触发点的规则。开机合并补跑一次，启停经 `MutateCAS` 原子更新；主助手无当轮用户原话建的定时任务置 `pending` 待审。
-- **PR/MR 发布与轮询去重**：`repo.pr.submit` 仅向本机 `user` 开放（拒 Bearer 与 Agent）。接口串行预检干净树、`merge-tree` 无冲突、非默认分支与单远端，再按 `<SHA>:refs/heads/<branch>` 推送并建或复用 PR/MR（不强推、不代提、不切分支）。`pull` 表按 `(repo, number)` 唯一投影，更新 `issue` 不应用 `INSERT OR REPLACE` 防清空 `pull.issue_id`。轮询分页失败整次丢弃，机器人评审按 `bot_round_key` 去重，PR/MR 合并或关闭后自动完成工单。
+- **PR/MR 关联投影**：`pull` 表按 `(repo, number)` 唯一投影，更新 `issue` 不应用 `INSERT OR REPLACE` 防清空 `pull.issue_id`。PR 创建由执行会话按仓库约定通过 `gh` 执行并在 `DeliveryReceipt` 中回写。
 
 ## 为什么这样
 
