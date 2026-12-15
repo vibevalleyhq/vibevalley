@@ -16,6 +16,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 // ChatFeedOptions configures the ChatFeed view assembly.
@@ -351,9 +352,19 @@ func renderChatFeedStep(
 }
 
 func renderChatUserBubble(p design.Palette, s *shell.Shell, pg *Page, opts ChatFeedOptions, ev protocol.SessionEvent) {
-	repo := opts.Repo
 	zh := s != nil && s.Locale == protocol.LocaleZh
 	foldKey := fmt.Sprintf("user-fold:%d", ev.Seq)
+	if env, ok := sessionmodel.ParseSubagentReportEnvelope(ev.Text); ok {
+		chat.SubagentReportReceipt(p, chat.SubagentReportReceiptProps{
+			Seq:      ev.Seq,
+			Envelope: *env,
+			Expanded: opts.ExpandedKeys[foldKey],
+			Zh:       zh,
+			OnToggle: func() { pg.toggleChatExpandedKey(s, foldKey) },
+		})
+		return
+	}
+	repo := opts.Repo
 	copyKey := fmt.Sprintf("msg-copy:%d", ev.Seq)
 
 	var attViews []chat.AttachmentView

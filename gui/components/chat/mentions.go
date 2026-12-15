@@ -30,6 +30,7 @@ var builtInSlashItems = []SlashItem{
 	{Name: "stop", Description: "停止当前正在执行的轮次", Action: SlashActionStop},
 	{Name: "effort", Description: "切换推理强度 (low/medium/high)", Action: SlashActionEffort},
 	{Name: "review", Description: "审查当前工作区 Git 变更", Action: SlashActionReview},
+	{Name: "crew", Description: "跨引擎异构混编（协同 Codex / Claude / MiniMax / Pi 等队友）", Action: SlashActionCrew},
 }
 
 // SlashQuery reads a lone `/word` token when the composer holds only a slash command query.
@@ -100,7 +101,7 @@ func SkillIconFor(rawName string) string {
 		return "media"
 	case strings.Contains(name, "voice") || strings.Contains(name, "audio"):
 		return "record"
-	case strings.Contains(name, "swarm") || strings.Contains(name, "team"):
+	case strings.Contains(name, "swarm") || strings.Contains(name, "team") || strings.Contains(name, "crew"):
 		return "agents"
 	case strings.Contains(name, "term") || strings.Contains(name, "shell"):
 		return "terminal"

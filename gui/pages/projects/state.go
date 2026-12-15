@@ -261,6 +261,11 @@ type Page struct {
 	SessionOldestSeq                                                          map[string]int64
 	SessionChildSteps                                                         map[string][]protocol.SessionChildStep
 	SessionSwarms                                                             map[string]*SessionSwarmState
+	SessionCrews                                                              map[string]*protocol.SessionCrewSnapshot
+	CrewCollapsed                                                             map[string]bool
+	CrewExpandedSigs                                                          map[string]*myui.Signal[string]
+	CrewInspectMember                                                         map[string]string
+	CrewSteerMember                                                           map[string]string
 	ActiveChildConvID                                                         string
 	ResolvedRequests                                                          map[string]bool
 	PromptInputs                                                              map[string]*myui.Signal[string]
@@ -368,6 +373,11 @@ func New() *Page {
 		SessionOldestSeq:      make(map[string]int64),
 		SessionChildSteps:     make(map[string][]protocol.SessionChildStep),
 		SessionSwarms:         make(map[string]*SessionSwarmState),
+		SessionCrews:          make(map[string]*protocol.SessionCrewSnapshot),
+		CrewCollapsed:         make(map[string]bool),
+		CrewExpandedSigs:      make(map[string]*myui.Signal[string]),
+		CrewInspectMember:     make(map[string]string),
+		CrewSteerMember:       make(map[string]string),
 		AttachmentCache:       make(map[string]*cachedAttachmentImage),
 		ResolvedRequests:      make(map[string]bool),
 		PromptInputs:          make(map[string]*myui.Signal[string]),

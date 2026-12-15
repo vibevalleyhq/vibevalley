@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/pkg/oar/core"
+	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 // SubagentState describes the live execution state of a ManagedSubagent.
@@ -96,72 +97,24 @@ func FormatReport(r SubagentReport) string {
 
 // ParseReport parses a string produced by FormatReport back into its structured components.
 func ParseReport(text string) (*ParsedReport, bool) {
-	if !strings.HasPrefix(text, "[subagent ") {
+	env, ok := sessionmodel.ParseSubagentReportEnvelope(text)
+	if !ok {
 		return nil, false
 	}
-	headerLine, body, _ := strings.Cut(text, "\n")
-	if !strings.HasSuffix(headerLine, "]") {
-		return nil, false
+	outcome := TurnOutcome{Kind: TurnOutcomeKind(env.Outcome)}
+	if env.Outcome == string(OutcomeFailed) && env.Reason != "" {
+		fd := core.ParseFailure(env.Reason)
+		outcome.Reason = env.Reason
+		outcome.Failure = &fd
 	}
-	inner := strings.TrimSuffix(strings.TrimPrefix(headerLine, "[subagent "), "]")
-
-	const sessMarker = "; session "
-	rest, rawSessID, okSess := strings.CutLast(inner, sessMarker)
-	if !okSess {
-		return nil, false
-	}
-	sessionID := strings.TrimSpace(rawSessID)
-	if sessionID == "" || strings.ContainsAny(sessionID, " \t]") {
-		return nil, false
-	}
-
-	parts := strings.SplitN(rest, "; ", 4)
-	if len(parts) != 4 {
-		return nil, false
-	}
-	identPart := strings.TrimSpace(parts[0])
-	runtimePart, okRT := strings.CutPrefix(strings.TrimSpace(parts[1]), "runtime ")
-	turnPart, okTurn := strings.CutPrefix(strings.TrimSpace(parts[2]), "turn ")
-	if !okRT || !okTurn || strings.TrimSpace(runtimePart) == "" {
-		return nil, false
-	}
-	var turnNum int
-	if _, err := fmt.Sscanf(strings.TrimSpace(turnPart), "%d", &turnNum); err != nil || turnNum <= 0 {
-		return nil, false
-	}
-
-	id := identPart
-	name := ""
-	if openIdx := strings.Index(identPart, " ("); openIdx > 0 && strings.HasSuffix(identPart, ")") {
-		id = identPart[:openIdx]
-		name = identPart[openIdx+2 : len(identPart)-1]
-	}
-
-	outcomeRaw := strings.TrimSpace(parts[3])
-	var outcome TurnOutcome
-	switch {
-	case outcomeRaw == "completed":
-		outcome = TurnOutcome{Kind: OutcomeCompleted}
-	case outcomeRaw == "aborted":
-		outcome = TurnOutcome{Kind: OutcomeAborted}
-	case outcomeRaw == "failed":
-		outcome = TurnOutcome{Kind: OutcomeFailed}
-	case strings.HasPrefix(outcomeRaw, "failed: "):
-		reason := strings.TrimPrefix(outcomeRaw, "failed: ")
-		fd := core.ParseFailure(reason)
-		outcome = TurnOutcome{Kind: OutcomeFailed, Reason: reason, Failure: &fd}
-	default:
-		return nil, false
-	}
-
 	return &ParsedReport{
-		ID:        id,
-		Name:      name,
-		Runtime:   strings.TrimSpace(runtimePart),
-		Turn:      turnNum,
+		ID:        env.ID,
+		Name:      env.Name,
+		Runtime:   env.Runtime,
+		Turn:      env.Turn,
 		Outcome:   outcome,
-		SessionID: sessionID,
-		Body:      body,
+		SessionID: env.SessionID,
+		Body:      env.Body,
 	}, true
 }
 

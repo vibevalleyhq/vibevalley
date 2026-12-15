@@ -157,15 +157,18 @@ func (pg *Page) fetchSessionEventsAndWake(s *shell.Shell, sessionID string) (end
 	if len(page.Events) == 0 {
 		pg.mu.Lock()
 		firstLoad := pg.markSessionEventsLoadedLocked(sessionID)
+		crewChanged := pg.updateSessionCrewLocked(sessionID, page.Crew)
+		crewActive := crewHasRunningMembers(page.Crew)
 		pg.mu.Unlock()
-		if firstLoad {
-			pg.wakeDomainsFromBackground(s, DomainFeed)
+		if firstLoad || crewChanged {
+			pg.wakeDomainsFromBackground(s, DomainFeed|DomainComposer)
 		}
-		return false, false
+		return !crewActive && false, false
 	}
-	ended = sessionEndedByEvents(page.Events)
+	ended = sessionEndedByEvents(page.Events) && !crewHasRunningMembers(page.Crew)
 	pg.mu.Lock()
 	firstLoad := pg.markSessionEventsLoadedLocked(sessionID)
+	crewChanged := pg.updateSessionCrewLocked(sessionID, page.Crew)
 	sessKey := "sess:" + sessionID
 	wasWorking := pg.isSessionBusyLocked(sessionID)
 	existing := pg.SessionEvents[sessionID]
@@ -243,8 +246,11 @@ func (pg *Page) fetchSessionEventsAndWake(s *shell.Shell, sessionID string) (end
 		}
 		pg.runTurnEffects(s, targetRepo, sessionID, sessKey, settleEffs, true)
 	}
-	if changed || justSettled || firstLoad {
+	if changed || crewChanged || justSettled || firstLoad {
 		mask := DomainFeed
+		if crewChanged {
+			mask |= DomainComposer
+		}
 		if ended && wasWorking {
 			mask |= DomainNav
 		}

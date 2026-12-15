@@ -429,18 +429,21 @@ func (b *Bridge) CompactSession(ctx context.Context, sessionID string) (string, 
 	return "compacted session history", nil
 }
 
-// ReadChildTranscript reads Antigravity / subagent child steps from the live OAR session.
+// ReadChildTranscript reads OAR Crew or Antigravity subagent child steps from the live session.
 func (b *Bridge) ReadChildTranscript(sessionID, conversationID string, limit int) []protocol.SessionChildStep {
-	b.liveMu.Lock()
-	ms := b.liveSessions[sessionID]
-	b.liveMu.Unlock()
-	if ms == nil || ms.sess == nil {
-		return []protocol.SessionChildStep{}
-	}
 	if limit <= 0 {
 		limit = 50
 	}
-	raw := ms.sess.ReadChildTranscript(conversationID, limit)
+	raw := b.readCrewChildSteps(sessionID, conversationID, limit)
+	if len(raw) == 0 {
+		b.liveMu.Lock()
+		ms := b.liveSessions[sessionID]
+		b.liveMu.Unlock()
+		if ms == nil || ms.sess == nil {
+			return []protocol.SessionChildStep{}
+		}
+		raw = ms.sess.ReadChildTranscript(conversationID, limit)
+	}
 	out := make([]protocol.SessionChildStep, 0, len(raw))
 	for _, st := range raw {
 		calls := make([]protocol.SessionChildToolCall, 0, len(st.ToolCalls))

@@ -158,6 +158,11 @@ type Bridge struct {
 
 	liveMu         sync.Mutex
 	liveSessions   map[string]*managedLiveSession
+	crewMu         sync.Mutex
+	sessionCrews   map[string]*oar.OarMcpHandler
+	onCrewChange   func(sessionID string)
+	onIdleCrewReport func(sessionID, reportText string)
+	homeDir        string
 	loginMu        sync.Mutex
 	loginFlows     map[string]*runtimeLoginFlow
 	registryMu     sync.RWMutex
@@ -298,7 +303,9 @@ func OpenBridge(ctx context.Context, opts Options) (*Bridge, error) {
 		ownsStore:         ownsStore,
 		fakeMode:          opts.FakeMode,
 		locale:            locale,
+		homeDir:           strings.TrimSpace(opts.Home),
 		liveSessions:      make(map[string]*managedLiveSession),
+		sessionCrews:      make(map[string]*oar.OarMcpHandler),
 		modelsCache:       make(map[string][]protocol.ModelEntry),
 		diskProbeCache:    make(map[string]persistedRuntimeProbe),
 	}

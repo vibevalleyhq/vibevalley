@@ -956,6 +956,21 @@
       "input": "struct:SessionCompactInput",
       "result": "struct:SessionCompactResult"
     },
+    "session.crew": {
+      "module": "session",
+      "input": "struct:SessionCrewInput",
+      "result": "struct:SessionCrewSnapshot"
+    },
+    "session.crew.send": {
+      "module": "session",
+      "input": "struct:SessionCrewSendInput",
+      "result": "struct:SessionCrewSendResult"
+    },
+    "session.crew.stop": {
+      "module": "session",
+      "input": "struct:SessionCrewStopInput",
+      "result": "struct:SessionCrewStopResult"
+    },
     "session.eval.create": {
       "module": "session",
       "input": "struct:SessionEvalRequest",
@@ -9626,6 +9641,72 @@
         "optional": true
       }
     },
+    "SessionCrewInput": {
+      "id": {
+        "type": "string"
+      }
+    },
+    "SessionCrewSendInput": {
+      "id": {
+        "type": "string"
+      },
+      "memberId": {
+        "type": "string"
+      },
+      "message": {
+        "type": "string"
+      },
+      "mode": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "SessionCrewSendResult": {
+      "accepted": {
+        "type": "bool"
+      },
+      "code": {
+        "type": "string",
+        "optional": true
+      },
+      "landed": {
+        "type": "string",
+        "optional": true
+      },
+      "reason": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "SessionCrewSnapshot": {
+      "maxConcurrent": {
+        "type": "number"
+      },
+      "members": {
+        "type": "[]struct:pkg/sessionmodel.CrewMemberItem"
+      }
+    },
+    "SessionCrewStopInput": {
+      "close": {
+        "type": "bool",
+        "optional": true
+      },
+      "id": {
+        "type": "string"
+      },
+      "memberId": {
+        "type": "string"
+      }
+    },
+    "SessionCrewStopResult": {
+      "reason": {
+        "type": "string",
+        "optional": true
+      },
+      "stopped": {
+        "type": "bool"
+      }
+    },
     "SessionEval": {
       "file": {
         "type": "string"
@@ -9765,6 +9846,10 @@
       }
     },
     "SessionEventPage": {
+      "crew": {
+        "type": "struct:SessionCrewSnapshot",
+        "optional": true
+      },
       "events": {
         "type": "[]struct:SessionEvent"
       },
@@ -11187,6 +11272,50 @@
       },
       "z": {
         "type": "number"
+      }
+    },
+    "pkg/sessionmodel.CrewMemberItem": {
+      "attribution": {
+        "type": "string",
+        "optional": true
+      },
+      "depth": {
+        "type": "number",
+        "optional": true
+      },
+      "durationMs": {
+        "type": "number",
+        "optional": true
+      },
+      "id": {
+        "type": "string"
+      },
+      "model": {
+        "type": "string",
+        "optional": true
+      },
+      "name": {
+        "type": "string",
+        "optional": true
+      },
+      "role": {
+        "type": "string",
+        "optional": true
+      },
+      "runtime": {
+        "type": "string",
+        "optional": true
+      },
+      "status": {
+        "type": "string"
+      },
+      "summary": {
+        "type": "string",
+        "optional": true
+      },
+      "tokens": {
+        "type": "number",
+        "optional": true
       }
     },
     "pkg/sessionmodel.QuestionItem": {

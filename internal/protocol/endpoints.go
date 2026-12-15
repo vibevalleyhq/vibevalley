@@ -240,6 +240,9 @@ const (
 	EndpointRuntimeUpgrade
 	EndpointRuntimeAuthLogin
 	EndpointRuntimeAuthLogout
+	EndpointSessionCrew
+	EndpointSessionCrewSend
+	EndpointSessionCrewStop
 )
 
 type endpointDef struct {
@@ -322,6 +325,9 @@ var endpointDefs = [...]endpointDef{
 	EndpointSessionEvalCreate:           epOut[SessionEval](Endpoint{Op: "session.eval.create", Doc: " Saves the turn begun at a step of a session's log as an eval case with expected behavior.", Module: "session", Can: []Caller{CallerUser, CallerRemote}, Input: "SessionEvalRequest", Result: "SessionEval"}),
 	EndpointSessionApprovalList:         epOut[[]SessionApproval](Endpoint{Op: "session.approval.list", Doc: " Lists pending durable tool approvals for a session.", Module: "session", About: []string{"id"}, Can: []Caller{CallerUser}, Input: "SessionApprovalListInput", Result: "Vec<SessionApproval>"}),
 	EndpointSessionApprovalResolve:      epVoid(Endpoint{Op: "session.approval.resolve", Doc: " Approves or rejects a pending durable tool approval for a session.", Module: "session", About: []string{"id", "taskId", "toolCallId"}, Can: []Caller{CallerUser}, Input: "SessionApprovalResolveInput"}),
+	EndpointSessionCrew:                 epOut[SessionCrewSnapshot](Endpoint{Op: "session.crew", Doc: " Live heterogeneous OAR Crew roster for a parent session.", Module: "session", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "SessionCrewInput", Result: "SessionCrewSnapshot"}),
+	EndpointSessionCrewSend:             epOut[SessionCrewSendResult](Endpoint{Op: "session.crew.send", Doc: " Sends a mid-turn steer, follow-up, or queued message to a spawned OAR Crew subagent.", Module: "session", About: []string{"id", "memberId"}, Can: []Caller{CallerUser, CallerRemote}, Input: "SessionCrewSendInput", Result: "SessionCrewSendResult"}),
+	EndpointSessionCrewStop:             epOut[SessionCrewStopResult](Endpoint{Op: "session.crew.stop", Doc: " Interrupts or closes a spawned OAR Crew subagent without halting sibling workers.", Module: "session", About: []string{"id", "memberId"}, Can: []Caller{CallerUser, CallerRemote}, Input: "SessionCrewStopInput", Result: "SessionCrewStopResult"}),
 	EndpointIssueCommentList:            epOut[[]IssueComment](Endpoint{Op: "issue.comment.list", Doc: " Lists standalone comments attached directly to an issue, oldest first.", Module: "issue", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "IssueCommentListInput", Result: "Vec<IssueComment>"}),
 	EndpointIssueCommentCreate:          epOut[Applied](Endpoint{Op: "issue.comment.create", Doc: " To the issue's newest session, as the user: a comment is on the issue, not on one step. A closed issue is refused: reopen it.", Module: "issue", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator}, Input: "IssueCommentCreateInput", Result: "Applied"}),
 	EndpointIssueCommentDelete:          epVoid(Endpoint{Op: "issue.comment.delete", Doc: " Deletes a standalone comment belonging to an issue.", Module: "issue", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator}, Input: "IssueCommentDeleteInput"}),

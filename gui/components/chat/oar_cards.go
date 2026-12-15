@@ -360,6 +360,7 @@ type SubagentCrewCardProps struct {
 	OnInspect     func(memberID string)
 	OnSteer       func(memberID string)
 	OnStop        func(memberID string)
+	OnCollapse    func()
 }
 
 func crewAttributionBadge(tier string) (string, design.TagTone) {
@@ -457,6 +458,11 @@ func SubagentCrewCard(p design.Palette, props SubagentCrewCardProps) {
 					if props.MaxConcurrent > 0 {
 						design.Tag(fmt.Sprintf("max %d", props.MaxConcurrent), design.TagToneNeutral, p)
 					}
+					if props.OnCollapse != nil {
+						design.CompactIconButton("collapse", design.PickLocale(props.Zh, "收起编队面板", "Collapse crew panel"), design.CompactToneDefault, p).
+							Label("oar-crew-collapse-" + id).
+							OnClick(props.OnCollapse)
+					}
 				})
 
 			if len(props.Members) == 0 {
@@ -539,8 +545,13 @@ func SubagentCrewCard(p design.Palette, props SubagentCrewCardProps) {
 									design.Text(statusLbl, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
 								})
 
-								if isRunning && props.OnSteer != nil {
-									design.CompactIconButton("send", design.PickLocale(props.Zh, "追加引导 (Steer)", "Steer subagent"), design.CompactToneDefault, p).
+								canMessage := !strings.EqualFold(m.Status, "stopped") && !strings.EqualFold(m.Status, "cancelled")
+								if canMessage && props.OnSteer != nil {
+									steerTip := design.PickLocale(props.Zh, "继续追问该队友 (Follow-up)", "Send follow-up to subagent")
+									if isRunning {
+										steerTip = design.PickLocale(props.Zh, "追加引导 (Steer)", "Steer subagent")
+									}
+									design.CompactIconButton("send", steerTip, design.CompactToneDefault, p).
 										Label("oar-crew-steer-" + memberID).
 										OnClick(func() { props.OnSteer(memberID) })
 								}

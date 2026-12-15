@@ -345,6 +345,9 @@ func (pg *Page) submitComposerWithUX(s *shell.Shell, repo *RepoEntry, sessionID 
 			return
 		}
 	}
+	if pg.trySubmitCrewSteer(s, sessionID, rawDraft) {
+		return
+	}
 	pg.mu.Lock()
 	key := pg.activeSnippetKeyLocked()
 	snips := append([]pastedSnippetItem(nil), pg.ux.PastedSnippets[key]...)

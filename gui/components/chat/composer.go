@@ -56,6 +56,9 @@ type ComposerSnapshot struct {
 	SentCount             int
 	ShortcutHintOpen      bool
 	Compacted             bool
+	SteerMemberLabel      string
+	SteerMemberRuntime    string
+	SteerMemberRunning    bool
 	Zh                    bool
 }
 
@@ -88,6 +91,7 @@ type PromptInputProps struct {
 	OnTriggerQueued      func(idx int)
 	OnRemoveQueued       func(idx int)
 	OnCancelEditing      func()
+	OnCancelSteer        func()
 	OnRemoveAttachment   func(idx int)
 	OnToggleSnippet      func(idx int)
 	OnRemoveSnippet      func(idx int)
@@ -325,9 +329,12 @@ func PromptInput(p design.Palette, props PromptInputProps) {
 							})
 						})
 
-						// Editing message banner
+						// Editing message or targeted Crew Steer banner
 						myui.Dynamic(func() {
 							snap := readSnap()
+							if snap.SteerMemberLabel != "" {
+								CrewSteerBanner(p, snap.SteerMemberLabel, snap.SteerMemberRuntime, snap.SteerMemberRunning, snap.Zh, props.OnCancelSteer)
+							}
 							if snap.EditingSeq <= 0 {
 								return
 							}

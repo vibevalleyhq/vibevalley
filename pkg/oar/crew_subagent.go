@@ -23,6 +23,7 @@ type ManagedSubagent struct {
 	turns     int
 	disposed  bool
 	observers []chan *SubagentReport
+	obs       subagentObserveState
 }
 
 func newManagedSubagent(crew *Crew, id, name, runtimeID, logPath string, sess core.Session) *ManagedSubagent {
@@ -154,12 +155,16 @@ func (a *ManagedSubagent) Send(ctx context.Context, message string, images []str
 		}
 		return SendResult{Accepted: false, Code: code, Reason: reason}, nil
 	}
+	a.recordPrompt(message)
+	a.crew.notifyChange()
 	return SendResult{Accepted: true, Landed: res.Landed}, nil
 }
 
 // Interrupt aborts the subagent's active turn.
 func (a *ManagedSubagent) Interrupt(ctx context.Context) (core.ControlOutcome, error) {
-	return a.session.Control(ctx, core.ActionAbort, "", "", "")
+	out, err := a.session.Control(ctx, core.ActionAbort, "", "", "")
+	a.crew.notifyChange()
+	return out, err
 }
 
 // Close disposes the subagent session and transitions it to SubagentStateClosed.
@@ -168,6 +173,7 @@ func (a *ManagedSubagent) Close(ctx context.Context) error {
 	a.disposed = true
 	a.mu.Unlock()
 	a.session.Dispose(ctx)
+	a.crew.notifyChange()
 	return nil
 }
 
@@ -179,9 +185,10 @@ func (a *ManagedSubagent) publishTurnLocked(_ SubagentReport) []chan *SubagentRe
 
 func (a *ManagedSubagent) watchEvents(rx <-chan core.Event) {
 	var (
-		turnOpen bool
-		textBuf  strings.Builder
-		lastErr  string
+		turnOpen    bool
+		textBuf     strings.Builder
+		thinkingBuf strings.Builder
+		lastErr     string
 	)
 
 	emitReport := func(outcome TurnOutcome, usage core.Usage) {
@@ -203,10 +210,12 @@ func (a *ManagedSubagent) watchEvents(rx <-chan core.Event) {
 			Log:       a.logPath,
 			EndedAt:   core.NowMs(),
 		}
+		a.recordTurnReportLocked(rep, thinkingBuf.String())
 		obs := a.publishTurnLocked(rep)
 		a.mu.Unlock()
 
 		textBuf.Reset()
+		thinkingBuf.Reset()
 		lastErr = ""
 		turnOpen = false
 
@@ -216,6 +225,7 @@ func (a *ManagedSubagent) watchEvents(rx <-chan core.Event) {
 			close(ch)
 		}
 		a.crew.receiveReport(rep)
+		a.crew.notifyChange()
 	}
 
 	for ev := range rx {
@@ -223,15 +233,27 @@ func (a *ManagedSubagent) watchEvents(rx <-chan core.Event) {
 			continue
 		}
 		switch ev.Kind.Type {
+		case core.EventSessionStarted:
+			if ev.Kind.Model != nil && strings.TrimSpace(*ev.Kind.Model) != "" {
+				a.mu.Lock()
+				a.obs.model = strings.TrimSpace(*ev.Kind.Model)
+				a.mu.Unlock()
+			}
 		case core.EventTurnStarted:
 			turnOpen = true
 			textBuf.Reset()
+			thinkingBuf.Reset()
 			lastErr = ""
 			a.mu.Lock()
 			if a.state != SubagentStateClosed {
 				a.state = SubagentStateRunning
 			}
 			a.mu.Unlock()
+			a.crew.notifyChange()
+		case core.EventThinkingDelta:
+			thinkingBuf.WriteString(ev.Kind.Text)
+		case core.EventToolCallStarted:
+			a.recordToolCallStart(ev.Kind.Name, ev.Kind.Input)
 		case core.EventTextDelta:
 			if !turnOpen {
 				turnOpen = true
@@ -309,4 +331,5 @@ func (a *ManagedSubagent) watchEvents(rx <-chan core.Event) {
 	a.crew.mu.Lock()
 	a.crew.wakeLocked()
 	a.crew.mu.Unlock()
+	a.crew.notifyChange()
 }

@@ -249,6 +249,7 @@ var mcpGatewayToolDefs = []oarmcp.ToolDef{
 func (m *McpService) initGateway() {
 	m.gateway = vivianplugin.NewGateway(
 		vivianplugin.GatewaySourceFunc(m.builtinGatewayTools),
+		vivianplugin.GatewaySourceFunc(m.crewGatewayTools),
 		vivianplugin.GatewaySourceFunc(m.browserGatewayTools),
 		vivianplugin.GatewaySourceFunc(m.computerGatewayTools),
 		vivianplugin.GatewaySourceFunc(m.pluginGatewayTools),
@@ -356,6 +357,9 @@ func (m *McpService) ResolveInstructions(ctx context.Context, _ *oarmcp.RequestC
 		fmt.Fprintf(&b, "- `%s`: %s\n", ns, strings.Join(names, ", "))
 	}
 	if meta.caller.Caller != protocol.CallerRemote {
+		if m.agents != nil && len(m.agents.CrewMcpToolDefs()) > 0 {
+			b.WriteString("- `crew`: runtimes, run, spawn, send, wait, list, interrupt, close (delegate tasks across heterogeneous local coding agents)\n")
+		}
 		if m.browser != nil {
 			b.WriteString("- `browser`: browser_navigate, browser_snapshot, browser_click, browser_type, browser_select, browser_scroll, browser_press, browser_wait, browser_screenshot, browser_tabs, browser_tab_open, browser_tab_switch, browser_tab_close, browser_console, browser_network\n")
 		}
@@ -501,10 +505,10 @@ func (m *McpService) callToolWithGateway(ctx context.Context, reqCtx *oarmcp.Req
 
 	case vivianplugin.GatewayToolCallName:
 		if ns, targetTool, _, ok := vivianplugin.ResolveCallIdentity(arguments); ok {
-			if (ns == "browser" || ns == "computer") && meta.caller.Caller == protocol.CallerRemote {
-				return oarmcp.ErrorToolResult("forbidden: local browser and computer automation is not available to remote callers"), nil
+			if (ns == "browser" || ns == "computer" || ns == "crew") && meta.caller.Caller == protocol.CallerRemote {
+				return oarmcp.ErrorToolResult("forbidden: local browser, computer, and crew execution is not available to remote callers"), nil
 			}
-			if !strings.HasPrefix(ns, "plugin:") && ns != "browser" && ns != "computer" {
+			if !strings.HasPrefix(ns, "plugin:") && ns != "browser" && ns != "computer" && ns != "crew" {
 				if apiErr := authorizeMcpTool(meta.caller, targetTool); apiErr != nil {
 					return oarmcp.ErrorToolResult(fmt.Sprintf("forbidden: %s", apiErr.Message)), nil
 				}

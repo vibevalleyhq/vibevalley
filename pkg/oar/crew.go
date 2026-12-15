@@ -134,6 +134,10 @@ type Crew struct {
 	nextReaderID   uint64
 	reportHandlers map[uint64]func(SubagentReport)
 	nextHandlerID  uint64
+	changeHandlers map[uint64]func()
+	nextChangeID   uint64
+	unreadHandlers map[uint64]func()
+	nextUnreadID   uint64
 }
 
 // NewCrew creates a Crew with safe defaults (DefaultRuntimes, MaxRunning 4, MaxDepth 1, Bypass permissions).
@@ -264,7 +268,7 @@ func sanitizeLogComponent(s string) string {
 
 // Spawn launches an asynchronous child session on opts.Runtime and dispatches its initial task turn.
 func (c *Crew) Spawn(ctx context.Context, opts SpawnOptions) SpawnResult {
-	rt := c.registry.Get(opts.Runtime)
+	rt := resolveCrewRuntime(c.registry, opts.Runtime)
 	if rt == nil {
 		return SpawnResult{Refused: &SpawnRefusal{
 			Code:   RefusedUnknownRuntime,
@@ -403,6 +407,18 @@ func (c *Crew) Spawn(ctx context.Context, opts SpawnOptions) SpawnResult {
 	}
 	id := c.allocateIDLocked(opts.Name, rt.ID())
 	agent := newManagedSubagent(c, id, strings.TrimSpace(opts.Name), rt.ID(), logPath, sess)
+	modelID := ""
+	if opts.Model != nil {
+		modelID = strings.TrimSpace(*opts.Model)
+	}
+	agent.obs = subagentObserveState{
+		model:       modelID,
+		task:        strings.TrimSpace(opts.Task),
+		attribution: rt.Capabilities().Attribution,
+		depth:       depth + 1,
+		startedAtMs: core.NowMs(),
+	}
+	agent.recordPrompt(opts.Task)
 	c.agents[id] = agent
 	c.order = append(c.order, id)
 	c.starting--
@@ -426,6 +442,7 @@ func (c *Crew) Spawn(ctx context.Context, opts SpawnOptions) SpawnResult {
 			Reason: err.Error(),
 		}}
 	}
+	c.notifyChange()
 	return SpawnResult{Agent: agent}
 }
 
@@ -485,6 +502,9 @@ func (c *Crew) receiveReport(rep SubagentReport) {
 	c.unread = append(c.unread, rep)
 	c.wakeLocked()
 	c.mu.Unlock()
+	if !isReserved {
+		c.notifyUnread()
+	}
 }
 
 // Get looks up a spawned subagent by ID.

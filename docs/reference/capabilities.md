@@ -99,6 +99,9 @@
 | `session.eval.create` | Saves the turn begun at a step of a session's log as an eval case with expected behavior. | `/api/v1/session/eval/create` | ✓ | ✓ |   |   |
 | `session.approval.list` | Lists pending durable tool approvals for a session. | `/api/v1/session/approval/list` | ✓ |   |   |   |
 | `session.approval.resolve` | Approves or rejects a pending durable tool approval for a session. | `/api/v1/session/approval/resolve` | ✓ |   |   |   |
+| `session.crew` | Live heterogeneous OAR Crew roster for a parent session. | `/api/v1/session/crew` | ✓ | ✓ |   |   |
+| `session.crew.send` | Sends a mid-turn steer, follow-up, or queued message to a spawned OAR Crew subagent. | `/api/v1/session/crew/send` | ✓ | ✓ |   |   |
+| `session.crew.stop` | Interrupts or closes a spawned OAR Crew subagent without halting sibling workers. | `/api/v1/session/crew/stop` | ✓ | ✓ |   |   |
 
 ## issue
 

@@ -34,6 +34,7 @@ const (
 	SlashActionStop    SlashAction = "stop"
 	SlashActionEffort  SlashAction = "effort"
 	SlashActionReview  SlashAction = "review"
+	SlashActionCrew    SlashAction = "crew"
 )
 
 // SlashCommandInput is an external session-provided slash command descriptor.

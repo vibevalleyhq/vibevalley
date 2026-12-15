@@ -113,6 +113,7 @@ func (a *Service) SessionEventList(ctx context.Context, req protocol.SessionEven
 	page := protocol.SessionEventPage{
 		Events:  protocol.NonNilSlice(events),
 		HasMore: hasMore,
+		Crew:    a.liveCrewSnapshot(req.Id),
 	}
 	if len(events) > 0 {
 		oldest := events[0].Seq
@@ -587,9 +588,8 @@ func (a *Service) SessionChildTranscript(ctx context.Context, req protocol.Sessi
 	steps := []protocol.SessionChildStep{}
 	a.mu.Lock()
 	live := a.liveRuntime
-	fake := a.fakeRuntime
 	a.mu.Unlock()
-	if live != nil && fake == nil {
+	if live != nil {
 		limit := 50
 		if req.Limit != nil && *req.Limit > 0 {
 			limit = int(*req.Limit)

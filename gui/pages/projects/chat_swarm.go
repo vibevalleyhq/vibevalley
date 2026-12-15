@@ -342,6 +342,9 @@ func (pg *Page) removePendingAttachment(s *shell.Shell, idx int) {
 
 func (pg *Page) executeSlashItem(s *shell.Shell, repo *RepoEntry, sessionID string, item SlashItem) {
 	switch item.Action {
+	case chat.SlashActionCrew:
+		pg.executeSlashCrew(s, sessionID)
+		return
 	case SlashActionCompact:
 		pg.ChatDraft.Set("")
 		pg.compactSessionRPC(s, sessionID)

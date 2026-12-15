@@ -3,6 +3,8 @@ package protocol
 import (
 	"encoding/json"
 	"fmt"
+
+	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 type SessionStopInput struct {
@@ -136,12 +138,54 @@ type ToolTarget struct {
 	CanDiff bool   `json:"canDiff"`
 }
 
+type SessionCrewSnapshot struct {
+	MaxConcurrent int                           `json:"maxConcurrent"`
+	Members       []sessionmodel.CrewMemberItem `json:"members"`
+}
+
+func (s SessionCrewSnapshot) MarshalJSON() ([]byte, error) {
+	type alias SessionCrewSnapshot
+	cp := alias(s)
+	cp.Members = NonNilSlice(cp.Members)
+	return json.Marshal(cp)
+}
+
+type SessionCrewInput struct {
+	Id string `json:"id"`
+}
+
+type SessionCrewSendInput struct {
+	Id       string  `json:"id"`
+	MemberId string  `json:"memberId"`
+	Message  string  `json:"message"`
+	Mode     *string `json:"mode,omitempty"`
+}
+
+type SessionCrewSendResult struct {
+	Accepted bool    `json:"accepted"`
+	Landed   *string `json:"landed,omitempty"`
+	Code     *string `json:"code,omitempty"`
+	Reason   *string `json:"reason,omitempty"`
+}
+
+type SessionCrewStopInput struct {
+	Id       string `json:"id"`
+	MemberId string `json:"memberId"`
+	Close    *bool  `json:"close,omitempty"`
+}
+
+type SessionCrewStopResult struct {
+	Stopped bool    `json:"stopped"`
+	Reason  *string `json:"reason,omitempty"`
+}
+
 type SessionEventPage struct {
 	Events     []SessionEvent              `json:"events"`
 	HasMore    bool                        `json:"hasMore"`
 	OldestSeq  *int64                      `json:"oldestSeq,omitempty"`
 	NewestSeq  *int64                      `json:"newestSeq,omitempty"`
 	Trajectory SessionTrajectoryProjection `json:"trajectory"`
+	Crew       *SessionCrewSnapshot        `json:"crew,omitempty"`
 }
 
 func (p SessionEventPage) MarshalJSON() ([]byte, error) {

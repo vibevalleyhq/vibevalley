@@ -296,6 +296,7 @@ func renderProjectSessionPane(p design.Palette, s *shell.Shell, pg *Page) {
 				})
 
 			renderChatContextTelemetryDock(p, s, pg)
+			renderSessionCrewDock(p, s, pg)
 			ChatPromptDock(p, s, pg)
 			ChatComposer(p, s, pg)
 		})

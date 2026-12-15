@@ -370,6 +370,7 @@ func buildComposerSnapshot(s *shell.Shell, pg *Page, opts ChatComposerOptions) c
 	pg.mu.Lock()
 	hintOpen := pg.ux.ShortcutHintOpen
 	compacted := opts.SessionID != "" && opts.SessionID == pg.ux.CompactedSessionID
+	_, steerLabel, steerRT, steerRunning := pg.crewSteerSnapshotLocked(opts.SessionID)
 	pg.mu.Unlock()
 	quoteText, quoteSource := getComposerQuote(pg, opts.SessionID)
 
@@ -418,6 +419,9 @@ func buildComposerSnapshot(s *shell.Shell, pg *Page, opts ChatComposerOptions) c
 		SentCount:             pg.composerSentCount(opts),
 		ShortcutHintOpen:      hintOpen,
 		Compacted:             compacted,
+		SteerMemberLabel:      steerLabel,
+		SteerMemberRuntime:    steerRT,
+		SteerMemberRunning:    steerRunning,
 		Zh:                    zh,
 	}
 }
@@ -562,6 +566,10 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 			pg.mu.Unlock()
 			pg.ChatDraft.Set("")
 			pg.bumpDomains(s, DomainComposer)
+		},
+		OnCancelSteer: func() {
+			_, sid := pg.activeSessionTarget()
+			pg.clearCrewSteerTarget(s, sid)
 		},
 		OnRemoveAttachment: func(idx int) {
 			pg.removePendingAttachment(s, idx)

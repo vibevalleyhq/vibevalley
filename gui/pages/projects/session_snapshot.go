@@ -13,6 +13,7 @@ type projectSessionPaneSnapshot struct {
 	SwarmOpen       bool
 	ActiveSessionID string
 	Swarm           *SessionSwarmState
+	Crew            *protocol.SessionCrewSnapshot
 	FeedOpts        ChatFeedOptions
 	ComposerOpts    ChatComposerOptions
 }
@@ -186,6 +187,7 @@ func (pg *Page) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
 	maps.Copy(resolved, pg.ResolvedRequests)
 	childSteps := append([]protocol.SessionChildStep(nil), pg.SessionChildSteps[activeChildID]...)
 	swarm := pg.SessionSwarms[activeSessionID]
+	crew := cloneSessionCrewSnapshot(pg.SessionCrews[activeSessionID])
 	swarmOpen := pg.SwarmOpen
 	telemetryOpen := pg.TelemetryOpenSig != nil && pg.TelemetryOpenSig.Peek()
 	quotaOpen := pg.QuotaOpenSig != nil && pg.QuotaOpenSig.Peek()
@@ -246,7 +248,7 @@ func (pg *Page) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
 	working := turnState.Phase.IsBusy()
 
 	todos := derived.todos
-	subagents := ExtractHudSubagents(mergedEvents, working)
+	subagents := mergeCrewIntoHudSubagents(ExtractHudSubagents(mergedEvents, working), crew)
 	editedFiles := derived.editedFiles
 	mentionedIssues := ExtractMentionedIssueNumbers(mergedEvents, pg.ChatDraft.Peek(), 4)
 	hudIssues := ResolveHudIssues(issues, activeSessionID, mentionedIssues, 4)
@@ -324,6 +326,7 @@ func (pg *Page) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
 		SwarmOpen:       swarmOpen,
 		ActiveSessionID: activeSessionID,
 		Swarm:           swarm,
+		Crew:            crew,
 		FeedOpts:        feedOpts,
 		ComposerOpts:    composerOpts,
 	}

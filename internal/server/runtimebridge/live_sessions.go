@@ -582,6 +582,7 @@ func (b *Bridge) SendTurn(ctx context.Context, req svcagent.LiveTurnRequest, sin
 	defer func() {
 		clearActive()
 		turn.finish()
+		b.scheduleIdleCrewReportDrain(req.Open.SessionID)
 	}()
 
 	promptText := req.Prompt
@@ -635,8 +636,12 @@ func (b *Bridge) StopSession(ctx context.Context, sessionID string) error {
 	return ms.sess.Abort(ctx)
 }
 
-// CloseSession disposes and removes a persistent live OAR session.
+// CloseSession disposes and removes a persistent live OAR session and any spawned Crew subagents.
 func (b *Bridge) CloseSession(ctx context.Context, sessionID string) error {
+	closeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	b.closeCrewForSession(closeCtx, sessionID)
+
 	b.liveMu.Lock()
 	ms := b.liveSessions[sessionID]
 	delete(b.liveSessions, sessionID)
@@ -648,13 +653,12 @@ func (b *Bridge) CloseSession(ctx context.Context, sessionID string) error {
 	ms.disposed = true
 	ms.stopTitleWatchLocked()
 	ms.mu.Unlock()
-	closeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
 	ms.sess.Dispose(closeCtx)
 	return nil
 }
 
 func (b *Bridge) closeAllLiveSessions(ctx context.Context) {
+	b.closeAllSessionCrews(ctx)
 	b.liveMu.Lock()
 	all := make([]*managedLiveSession, 0, len(b.liveSessions))
 	for id, ms := range b.liveSessions {

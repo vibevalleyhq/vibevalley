@@ -14,6 +14,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/server/storage"
 	"vibevalley.dev/vibevalley/internal/store"
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
+	oarmcp "vibevalley.dev/vibevalley/pkg/oar/mcp"
 )
 
 const streamFlushInterval = 2500 * time.Millisecond
@@ -87,6 +88,12 @@ type LiveRuntimePort interface {
 	UpgradeRuntime(ctx context.Context, id string, settings protocol.RuntimeSettings) protocol.RuntimeUpgradeResult
 	AuthLoginRuntime(ctx context.Context, req protocol.RuntimeAuthLoginInput, settings protocol.RuntimeSettings, onSettled func(normID string, loggedIn bool)) protocol.RuntimeAuthLoginResult
 	AuthLogoutRuntime(ctx context.Context, id string, settings protocol.RuntimeSettings) protocol.RuntimeAuthLogoutResult
+	SetCrewHooks(onCrewChange func(sessionID string), onIdleReport func(sessionID, reportText string))
+	CrewMcpToolDefs() []oarmcp.ToolDef
+	CallCrewMcpTool(ctx context.Context, sessionID, fallbackCwd, toolName string, args json.RawMessage) (oarmcp.ToolCallResult, *oarmcp.RpcError)
+	CrewSnapshot(sessionID string) *protocol.SessionCrewSnapshot
+	CrewSend(ctx context.Context, sessionID, memberID, message, mode string) (protocol.SessionCrewSendResult, error)
+	CrewStop(ctx context.Context, sessionID, memberID string, closeMember bool) (protocol.SessionCrewStopResult, error)
 }
 
 // NormalizeRuntimeAlias canonicalizes CLI aliases such as "agy" and "acp:antigravity"
