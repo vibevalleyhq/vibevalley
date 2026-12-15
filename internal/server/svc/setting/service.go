@@ -192,7 +192,19 @@ func (s *Service) Update(upd protocol.SettingsUpdate) (protocol.SettingsStatus, 
 		s.data.Locale = *upd.Locale
 	}
 	if upd.DeepseekApiKey != nil {
-		s.data.DeepSeekAPIKey = strings.TrimSpace(*upd.DeepseekApiKey)
+		key := strings.TrimSpace(*upd.DeepseekApiKey)
+		s.data.DeepSeekAPIKey = key
+		if s.data.Providers != nil {
+			for i := range s.data.Providers.Connections {
+				if s.data.Providers.Connections[i].Adapter == protocol.ProviderConnectionAdapterDeepSeek {
+					if s.data.Providers.Connections[i].Key != key {
+						s.data.Providers.Connections[i].Key = key
+						s.data.Providers.Connections[i].Verification = nil
+					}
+					break
+				}
+			}
+		}
 	}
 	if upd.GithubToken != nil {
 		s.data.GitHubToken = strings.TrimSpace(*upd.GithubToken)
@@ -265,12 +277,34 @@ func (s *Service) EffectiveGitHubToken() string {
 	return s.envGitHubToken
 }
 
-// EffectiveDeepSeekKey returns the active DeepSeek key (settings > env).
+func (s *Service) effectiveDeepSeekSettingsKeyLocked() string {
+	if s.data.Providers != nil {
+		if b := s.data.Providers.Orchestrator; b != nil && strings.TrimSpace(b.Connection) != "" {
+			for _, c := range s.data.Providers.Connections {
+				if c.ID == b.Connection && c.Enabled && c.Adapter == protocol.ProviderConnectionAdapterDeepSeek {
+					if k := strings.TrimSpace(c.Key); k != "" {
+						return k
+					}
+				}
+			}
+		}
+		for _, c := range s.data.Providers.Connections {
+			if c.Enabled && c.Adapter == protocol.ProviderConnectionAdapterDeepSeek {
+				if k := strings.TrimSpace(c.Key); k != "" {
+					return k
+				}
+			}
+		}
+	}
+	return strings.TrimSpace(s.data.DeepSeekAPIKey)
+}
+
+// EffectiveDeepSeekKey returns the active DeepSeek key (provider connection > legacy settings > env).
 func (s *Service) EffectiveDeepSeekKey() string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if s.data.DeepSeekAPIKey != "" {
-		return s.data.DeepSeekAPIKey
+	if k := s.effectiveDeepSeekSettingsKeyLocked(); k != "" {
+		return k
 	}
 	return s.envDeepSeekKey
 }
@@ -283,11 +317,14 @@ func (s *Service) ConnectorOutboxSettings() protocol.ConnectorOutboxSettings {
 }
 
 func (s *Service) hasChatKeyLocked() bool {
-	if s.data.DeepSeekAPIKey != "" || s.envDeepSeekKey != "" {
+	if strings.TrimSpace(s.data.DeepSeekAPIKey) != "" || s.envDeepSeekKey != "" {
 		return true
 	}
 	if s.data.Providers != nil {
 		for _, c := range s.data.Providers.Connections {
+			if c.Adapter == protocol.ProviderConnectionAdapterMoss {
+				continue
+			}
 			if c.Enabled && strings.TrimSpace(c.Key) != "" {
 				return true
 			}
@@ -358,7 +395,7 @@ func (s *Service) statusLocked() protocol.SettingsStatus {
 		Paths:           protocol.SpacePaths{Repos: filepath.Join(s.workRoot, "repos")},
 		Version:         s.version,
 		Locale:          s.data.Locale,
-		DeepseekApiKey:  KeyStatusFor(s.data.DeepSeekAPIKey, s.envDeepSeekKey),
+		DeepseekApiKey:  KeyStatusFor(s.effectiveDeepSeekSettingsKeyLocked(), s.envDeepSeekKey),
 		GithubToken:     KeyStatusFor(s.data.GitHubToken, s.envGitHubToken),
 		Voice:           s.data.Voice,
 		VoiceDefaults:   defaultVoiceSettings(),

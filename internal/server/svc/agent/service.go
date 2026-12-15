@@ -138,6 +138,52 @@ func (a *Service) triggerRuntimeProbe() {
 	})
 }
 
+// RefreshVivianStatus immediately updates Vivian's cached installation status after a
+// provider or setting key change, then refreshes balance/models asynchronously.
+func (a *Service) RefreshVivianStatus(hasKey bool) {
+	a.mu.Lock()
+	live := a.liveRuntime
+	fake := a.fakeRuntime
+	settings := a.presets.DefaultSettings
+	if saved, ok := a.runtimeSettings["vivian"]; ok {
+		settings = saved
+	}
+	info := a.runtimeInfoLocked("vivian")
+	if hasKey {
+		ver := a.version
+		info.Installation = protocol.NewInstallationAvailable(protocol.InstallationAvailable{
+			Via:     protocol.ViaBundled,
+			Command: "(built in)",
+			Version: &ver,
+		})
+	} else {
+		fix := protocol.MissingDeepseekKey
+		info.Installation = protocol.NewInstallationUnsupported(protocol.InstallationUnsupported{
+			Reason: "API key not configured",
+			Fix:    &fix,
+		})
+		info.Models = nil
+		info.Usage = nil
+	}
+	info.CheckedAt = a.nowMS()
+	a.probeCache["vivian"] = info
+	a.mu.Unlock()
+
+	if live == nil || fake != nil || a.tasks == nil {
+		return
+	}
+	a.tasks.Go("runtime-refresh-vivian", func(bgCtx context.Context) {
+		probeCtx, cancel := context.WithTimeout(bgCtx, 35*time.Second)
+		defer cancel()
+		if probed, ok := live.ProbeRuntime(probeCtx, "vivian", settings, true); ok {
+			a.mu.Lock()
+			a.probeCache["vivian"] = probed
+			a.mu.Unlock()
+		}
+		a.notifySlices(bgCtx, protocol.SliceMaskSessions)
+	})
+}
+
 // Open initializes Agent Service, loads embedded presets/templates/skills, and reconciles SQL sessions.
 func Open(ctx context.Context, deps Deps) *Service {
 	clk := deps.Clock

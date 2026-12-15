@@ -441,7 +441,11 @@ func (r *Router) registerEndpoints() {
 	// ── Provider / Setting / Health / Debug / Remote / Game / Auth / User ───
 	bindOut(r, protocol.EndpointProviderGet, func(context.Context) protocol.ProviderStatus { return r.d.provider.Get() })
 	bindInOutErr(r, protocol.EndpointProviderUpdate, func(_ context.Context, req protocol.ProviderUpdate) (protocol.ProviderStatus, *protocol.ApiError) {
-		return r.d.provider.Update(req)
+		res, apiErr := r.d.provider.Update(req)
+		if apiErr == nil && r.d.agent != nil {
+			r.d.agent.RefreshVivianStatus(r.d.setting.EffectiveDeepSeekKey() != "")
+		}
+		return res, apiErr
 	})
 	bindInOutErr(r, protocol.EndpointProviderVerify, r.d.provider.Verify)
 	bindInOutErr(r, protocol.EndpointProviderVoiceList, r.d.provider.ListVoices)
@@ -451,8 +455,13 @@ func (r *Router) registerEndpoints() {
 	})
 	bindInOutErr(r, protocol.EndpointSettingUpdate, func(ctx context.Context, req protocol.SettingsUpdate) (protocol.SettingsStatus, *protocol.ApiError) {
 		res, apiErr := r.d.setting.Update(req)
-		if apiErr == nil && req.ConnectorOutbox != nil && req.ConnectorOutbox.AutoDropExcess && r.d.connector != nil {
-			r.d.connector.EnforceOutboxPolicyAll(ctx)
+		if apiErr == nil {
+			if req.DeepseekApiKey != nil && r.d.agent != nil {
+				r.d.agent.RefreshVivianStatus(r.d.setting.EffectiveDeepSeekKey() != "")
+			}
+			if req.ConnectorOutbox != nil && req.ConnectorOutbox.AutoDropExcess && r.d.connector != nil {
+				r.d.connector.EnforceOutboxPolicyAll(ctx)
+			}
 		}
 		return res, apiErr
 	})

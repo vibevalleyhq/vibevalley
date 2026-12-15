@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -15,6 +16,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/internal/server/runtimebridge"
 	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
+	"vibevalley.dev/vibevalley/pkg/agent/ai"
 	"vibevalley.dev/vibevalley/pkg/oar"
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
@@ -658,5 +660,150 @@ func TestLiveSessionPersistsResumeIDAndTitleAcrossServerRestart(t *testing.T) {
 	extra3, err := app3.SQL().Session.Extra(ctx, ws.Id)
 	if err != nil || extra3 == nil || extra3.AgentSession == nil || *extra3.AgentSession != "conv-upstream-2" {
 		t.Fatalf("expected updated agent_session conv-upstream-2 after fallback, got %+v (err=%v)", extra3, err)
+	}
+}
+
+type stubVivianClient struct {
+	reply string
+}
+
+func (c stubVivianClient) Complete(_ context.Context, _ *ai.ChatRequest, on func(ai.Delta)) (*ai.Completion, error) {
+	if on != nil {
+		on(ai.Delta{Kind: ai.DeltaText, Text: c.reply})
+	}
+	return &ai.Completion{
+		Message: ai.AssistantMessage(c.reply),
+		Finish:  ai.FinishReason{Kind: ai.FinishStop},
+		Usage:   ai.Usage{Input: 12, Output: 6},
+	}, nil
+}
+
+func TestBridgeVivianDurableSchedulerExecutesTurnsAndFailsFastWithoutKey(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	// 1. Real OpenBridge must start Vivian's durable scheduler (via Recover) and
+	//    register its standard extensions so turns complete instead of hanging in prepare.
+	home1 := t.TempDir()
+	b1, err := runtimebridge.OpenBridge(ctx, runtimebridge.Options{
+		Home: home1,
+	})
+	if err != nil {
+		t.Fatalf("OpenBridge #1: %v", err)
+	}
+	defer func() { _ = b1.Close(context.Background()) }()
+
+	exts := b1.Execution.Harness.ExtensionNames()
+	for _, want := range []string{"governance", "budget", "todo", "codemode"} {
+		if !slices.Contains(exts, want) {
+			t.Fatalf("expected standard Vivian extension %q registered on bridge harness, got %v", want, exts)
+		}
+	}
+
+	b1.Vivian().WithClient(stubVivianClient{reply: "你好，我是 Vivian！"})
+	var gotText strings.Builder
+	var gotOutcome protocol.Outcome
+	var gotErr string
+	if err := b1.SendTurn(ctx, svcagent.LiveTurnRequest{
+		Open: svcagent.LiveSessionOpen{
+			SessionID: "sess-vivian-ok",
+			RuntimeID: "vivian",
+			Cwd:       home1,
+		},
+		RunID:  "run-vivian-ok",
+		Prompt: "你好",
+	}, svcagent.LiveTurnSink{
+		OnTextDelta:    func(d string) { gotText.WriteString(d) },
+		OnError:        func(msg string) { gotErr = msg },
+		OnTurnFinished: func(o protocol.Outcome, _ string) { gotOutcome = o },
+	}); err != nil {
+		t.Fatalf("SendTurn vivian ok failed: %v", err)
+	}
+	if gotOutcome != protocol.OutcomeCompleted || gotErr != "" || !strings.Contains(gotText.String(), "你好，我是 Vivian") {
+		t.Fatalf("unexpected vivian turn result: outcome=%q err=%q text=%q", gotOutcome, gotErr, gotText.String())
+	}
+
+	// 2. Without an API key, Vivian must fail fast (not hang forever in prepare).
+	home2 := t.TempDir()
+	b2, err := runtimebridge.OpenBridge(ctx, runtimebridge.Options{
+		Home:      home2,
+		KeySource: func() string { return "" },
+	})
+	if err != nil {
+		t.Fatalf("OpenBridge #2: %v", err)
+	}
+	defer func() { _ = b2.Close(context.Background()) }()
+
+	var noKeyOutcome protocol.Outcome
+	var noKeyErr string
+	if err := b2.SendTurn(ctx, svcagent.LiveTurnRequest{
+		Open: svcagent.LiveSessionOpen{
+			SessionID: "sess-vivian-nokey",
+			RuntimeID: "vivian",
+			Cwd:       home2,
+		},
+		RunID:  "run-vivian-nokey",
+		Prompt: "hello without key",
+	}, svcagent.LiveTurnSink{
+		OnError:        func(msg string) { noKeyErr = msg },
+		OnTurnFinished: func(o protocol.Outcome, _ string) { noKeyOutcome = o },
+	}); err != nil {
+		t.Fatalf("SendTurn vivian nokey returned transport error: %v", err)
+	}
+	if noKeyOutcome != protocol.OutcomeFailed || noKeyErr == "" {
+		t.Fatalf("expected fast OutcomeFailed + error when key is missing, got outcome=%q err=%q", noKeyOutcome, noKeyErr)
+	}
+}
+
+func TestProviderUpdateDeepSeekKeyRefreshesVivianRuntimeAvailability(t *testing.T) {
+	t.Setenv("DEEPSEEK_API_KEY", "")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	home := t.TempDir()
+	app, err := server.CreateAppWithOverrides(ctx, server.Config{
+		Home:      home,
+		WorkRoot:  home,
+		Version:   "0.1.0-test",
+		FakeMode:  false,
+		TickCrons: false,
+	}, server.TestOverrides{SkipHomeLock: true})
+	if err != nil {
+		t.Fatalf("CreateAppWithOverrides: %v", err)
+	}
+	defer func() { _ = app.Close(context.Background()) }()
+
+	findVivian := func() protocol.RuntimeInfo {
+		t.Helper()
+		list := invokeRPC[[]protocol.RuntimeInfo](t, ctx, app.InProc(), protocol.EndpointRuntimeList.Op(), nil)
+		for _, rt := range list {
+			if rt.Id == "vivian" {
+				return rt
+			}
+		}
+		t.Fatalf("vivian runtime not found in runtime.list")
+		return protocol.RuntimeInfo{}
+	}
+
+	// Probe vivian with no DeepSeek key configured -> unsupported.
+	refreshed := invokeRPC[protocol.RuntimeInfo](t, ctx, app.InProc(), protocol.EndpointRuntimeRefresh.Op(), protocol.RuntimeRefreshInput{Id: "vivian"})
+	if refreshed.Installation.Status != protocol.InstallationStatusUnsupported {
+		t.Fatalf("expected initial vivian status unsupported, got %q", refreshed.Installation.Status)
+	}
+	if st := findVivian().Installation.Status; st != protocol.InstallationStatusUnsupported {
+		t.Fatalf("expected cached vivian status unsupported, got %q", st)
+	}
+
+	// Updating DeepSeek connection via provider.update must immediately flip vivian to available.
+	ps := invokeRPC[protocol.ProviderStatus](t, ctx, app.InProc(), protocol.EndpointProviderGet.Op(), nil)
+	dsKey := "sk-deepseek-from-provider-ui-7890"
+	_ = invokeRPC[protocol.ProviderStatus](t, ctx, app.InProc(), protocol.EndpointProviderUpdate.Op(), protocol.ProviderUpdate{
+		Revision: ps.Revision,
+		Connections: []protocol.ProviderConnectionUpdate{
+			{Id: "deepseek", Name: "DeepSeek", Adapter: protocol.ProviderConnectionAdapterDeepSeek, Enabled: true, Key: protocol.OptionalNullableString{Set: true, Value: &dsKey}},
+		},
+	})
+	if st := findVivian().Installation.Status; st != protocol.InstallationStatusAvailable {
+		t.Fatalf("expected vivian status available immediately after provider.update, got %q", st)
 	}
 }
