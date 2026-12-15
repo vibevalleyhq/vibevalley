@@ -446,11 +446,19 @@ func (s *NoteService) SetSeqInTx(ctx context.Context, tx *db.Tx, id string, seq,
 }
 
 func (s *NoteService) RenameInTx(ctx context.Context, tx *db.Tx, id, title string, at int64) error {
-	return setNoteTitleExec(ctx, tx, id, title, at)
+	if err := setNoteTitleExec(ctx, tx, id, title, at); err != nil {
+		return err
+	}
+	s.db.markTxDirty(tx, protocol.SliceMaskCollab)
+	return nil
 }
 
 func (s *NoteService) SetPreviewInTx(ctx context.Context, tx *db.Tx, id string, preview *protocol.NotePreview, at int64) error {
-	return setNotePreviewExec(ctx, tx, id, preview, at)
+	if err := setNotePreviewExec(ctx, tx, id, preview, at); err != nil {
+		return err
+	}
+	s.db.markTxDirty(tx, protocol.SliceMaskCollab)
+	return nil
 }
 
 // Delete re-parents direct children to root, removes all entity links touching id, and deletes the note.
@@ -463,7 +471,11 @@ func (s *NoteService) Delete(ctx context.Context, id string) error {
 		if err := deleteForEntityExec(ctx, tx, protocol.EntityKindNote, id); err != nil {
 			return struct{}{}, err
 		}
-		return struct{}{}, wrapErr("note.delete", sqliteQ(tx).NoteDelete(ctx, id))
+		if err := sqliteQ(tx).NoteDelete(ctx, id); err != nil {
+			return struct{}{}, wrapErr("note.delete", err)
+		}
+		s.db.markTxDirty(tx, protocol.SliceMaskCollab)
+		return struct{}{}, nil
 	})
 	return err
 }

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/agent/machine"
@@ -161,6 +162,7 @@ type Bridge struct {
 	probeMu        sync.RWMutex
 	modelsCache    map[string][]protocol.ModelEntry
 	diskProbeCache map[string]persistedRuntimeProbe
+	credentialGen  atomic.Uint64
 
 	egressMu            sync.Mutex
 	egressCheckedAt     time.Time

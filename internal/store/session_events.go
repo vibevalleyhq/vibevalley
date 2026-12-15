@@ -186,6 +186,7 @@ func (s *SessionService) UpsertEventsBatch(ctx context.Context, writes []Session
 	if err != nil {
 		return err
 	}
+	s.db.notifyDirty(protocol.SliceMaskSessions)
 	if telDirty := telemetryDirtySessionIDs(writes); len(telDirty) > 0 {
 		s.telemetryCache.invalidateMany(telDirty)
 	}

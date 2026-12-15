@@ -142,6 +142,26 @@ func TestSavePersistedProbeEvictsOnUnavailableAndReadOnlyMapsToPlan(t *testing.T
 		t.Fatal("expected initial probe cache hit")
 	}
 
+	// Bumping credential generation must immediately invalidate cached probes.
+	b.BumpCredentialGen()
+	if _, hit := b.tryCachedRuntimeProbe("claude", protocol.RuntimeSettings{}); hit {
+		t.Fatal("expected BumpCredentialGen to invalidate cached runtime probe")
+	}
+
+	// Re-save under the new credential generation, then verify unavailable probe evicts disk cache.
+	b.savePersistedRuntimeProbe(ctx, "claude", protocol.RuntimeInfo{
+		Id: "claude",
+		Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{
+			Via:     protocol.ViaExecutable,
+			Command: binPath,
+		}),
+		Models:    &models,
+		CheckedAt: b.clock.Now().UnixMilli(),
+	})
+	if _, hit := b.tryCachedRuntimeProbe("claude", protocol.RuntimeSettings{}); !hit {
+		t.Fatal("expected probe cache hit after re-saving under bumped credential generation")
+	}
+
 	// Saving an unavailable/not-found probe must evict both in-memory and persisted cache entries.
 	b.savePersistedRuntimeProbe(ctx, "claude", protocol.RuntimeInfo{
 		Id:           "claude",

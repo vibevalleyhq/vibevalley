@@ -275,16 +275,28 @@ func (s *CronService) CronByIssueMap(ctx context.Context) (map[string]string, er
 }
 
 func (s *CronService) Upsert(ctx context.Context, c *protocol.Cron, issueID *string) error {
-	return cronUpsertImpl(ctx, s.db.writer(), c, issueID)
+	if err := cronUpsertImpl(ctx, s.db.writer(), c, issueID); err != nil {
+		return err
+	}
+	s.db.notifyDirty(protocol.SliceMaskOps)
+	return nil
 }
 
 func (s *CronService) UpsertInTx(ctx context.Context, tx *db.Tx, c *protocol.Cron, issueID *string) error {
-	return cronUpsertImpl(ctx, tx, c, issueID)
+	if err := cronUpsertImpl(ctx, tx, c, issueID); err != nil {
+		return err
+	}
+	s.db.markTxDirty(tx, protocol.SliceMaskOps)
+	return nil
 }
 
 func (s *CronService) UpsertChecked(ctx context.Context, c *protocol.Cron, issueID *string, expectedRevision *int64) (int64, error) {
 	rev, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (int64, error) {
-		return cronUpsertCheckedImpl(ctx, tx, c, issueID, expectedRevision)
+		r, err := cronUpsertCheckedImpl(ctx, tx, c, issueID, expectedRevision)
+		if err == nil {
+			s.db.markTxDirty(tx, protocol.SliceMaskOps)
+		}
+		return r, err
 	})
 	return rev, err
 }
@@ -313,6 +325,7 @@ func (s *CronService) MutateCAS(ctx context.Context, id string, mutate func(*pro
 		if _, err := cronUpsertCheckedImpl(ctx, tx, &c, optStringPtr(r.issueID), &rev); err != nil {
 			return nil, err
 		}
+		s.db.markTxDirty(tx, protocol.SliceMaskOps)
 		return &c, nil
 	})
 	return res, err
@@ -335,6 +348,9 @@ func (s *CronService) SetIssue(ctx context.Context, id string, issueID *string) 
 			IssueID: nullString(issueID),
 			ID:      id,
 		})
+		if err == nil {
+			s.db.markTxDirty(tx, protocol.SliceMaskOps)
+		}
 		return struct{}{}, wrapErr("update cron.issue_id", err)
 	})
 	return err
@@ -342,7 +358,9 @@ func (s *CronService) SetIssue(ctx context.Context, id string, issueID *string) 
 
 func (s *CronService) Remove(ctx context.Context, id string) error {
 	exec := s.db.writer()
-	var err error
-	err = sqliteQ(exec).CronDelete(ctx, id)
-	return wrapErr("delete cron", err)
+	if err := sqliteQ(exec).CronDelete(ctx, id); err != nil {
+		return wrapErr("delete cron", err)
+	}
+	s.db.notifyDirty(protocol.SliceMaskOps)
+	return nil
 }
