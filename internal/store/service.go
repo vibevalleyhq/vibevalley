@@ -89,7 +89,8 @@ func OpenServiceConfig(ctx context.Context, cfg db.DatabaseConfig) (*Service, er
 	return newServiceFromDB(d), nil
 }
 
-func (s *Service) Close() error              { return s.Database.Close() }
+func (s *Service) Close() error                               { return s.Database.Close() }
+func (s *Service) SetOnDirty(fn func(protocol.SliceMask))     { s.Database.SetOnDirty(fn) }
 func (s *Service) Pool() *db.SqlPool         { return s.Database.Pool() }
 func (s *Service) Backend() db.Backend       { return s.Database.Backend() }
 func (s *Service) Path() string              { return s.Database.Path() }
@@ -176,6 +177,7 @@ func (s *Service) CreateNoteCommit(ctx context.Context, commit NoteCreateCommit)
 		if _, err := s.syncNoteLinksInTx(ctx, tx, noteID, ty, commit.ParsedLinks, commit.SyncPreview, nil, commit.Actor, commit.At); err != nil {
 			return struct{}{}, err
 		}
+		s.Database.markTxDirty(tx, protocol.SliceMaskCollab)
 		return struct{}{}, nil
 	})
 	return err

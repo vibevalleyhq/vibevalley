@@ -29,6 +29,21 @@ type persistedRuntimeProbe struct {
 	Models          []protocol.ModelEntry  `json:"models,omitempty"`
 	Usage           *protocol.AccountUsage `json:"usage,omitempty"`
 	CapturedAtMS    int64                  `json:"capturedAtMs"`
+	CredentialGen   uint64                 `json:"-"`
+}
+
+// BumpCredentialGen advances the in-process credential generation and clears cached
+// probe/model entries so any provider/API-key change takes effect immediately.
+func (b *Bridge) BumpCredentialGen() uint64 {
+	if b == nil {
+		return 0
+	}
+	next := b.credentialGen.Add(1)
+	b.probeMu.Lock()
+	clear(b.diskProbeCache)
+	clear(b.modelsCache)
+	b.probeMu.Unlock()
+	return next
 }
 
 func runtimeProbeAuxFingerprint(norm string) string {
@@ -144,7 +159,8 @@ func (b *Bridge) tryCachedRuntimeProbe(norm string, settings protocol.RuntimeSet
 		return protocol.RuntimeInfo{}, false
 	}
 	now := b.clock.Now().UnixMilli()
-	if !isPersistedProbeFresh(norm, entry, strings.TrimSpace(settings.BinPath), now) {
+	curGen := b.credentialGen.Load()
+	if entry.CredentialGen != curGen || !isPersistedProbeFresh(norm, entry, strings.TrimSpace(settings.BinPath), now) {
 		b.probeMu.Lock()
 		delete(b.diskProbeCache, norm)
 		delete(b.modelsCache, norm)
@@ -223,6 +239,7 @@ func (b *Bridge) savePersistedRuntimeProbe(ctx context.Context, norm string, inf
 		Via:             info.Installation.Available.Via,
 		Version:         info.Installation.Available.Version,
 		CapturedAtMS:    info.CheckedAt,
+		CredentialGen:   b.credentialGen.Load(),
 	}
 	if info.Models != nil && len(*info.Models) > 0 {
 		entry.Models = append([]protocol.ModelEntry(nil), (*info.Models)...)

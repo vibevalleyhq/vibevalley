@@ -188,6 +188,7 @@ func (s *ChannelService) InsertMessageInTx(ctx context.Context, tx *db.Tx, msg N
 	if err != nil {
 		return 0, wrapErr("channel.insert_message", err)
 	}
+	s.db.markTxDirty(tx, protocol.SliceMaskCollab)
 	return num, nil
 }
 
@@ -217,7 +218,11 @@ func (s *ChannelService) EditMessageInTx(ctx context.Context, tx *db.Tx, id, bod
 		Revision: revision,
 		ID:       id,
 	})
-	return wrapErr("channel.edit_message", err)
+	if err != nil {
+		return wrapErr("channel.edit_message", err)
+	}
+	s.db.markTxDirty(tx, protocol.SliceMaskCollab)
+	return nil
 }
 
 func (s *ChannelService) DeleteMessageInTx(ctx context.Context, tx *db.Tx, id string, at, revision int64) error {
@@ -242,6 +247,7 @@ func (s *ChannelService) DeleteMessageInTx(ctx context.Context, tx *db.Tx, id st
 			return wrapErr("channel.delete_message.dec_reply", err)
 		}
 	}
+	s.db.markTxDirty(tx, protocol.SliceMaskCollab)
 	return nil
 }
 
@@ -251,7 +257,11 @@ func (s *ChannelService) SetReactionsInTx(ctx context.Context, tx *db.Tx, id str
 		Revision:  revision,
 		ID:        id,
 	})
-	return wrapErr("channel.set_reactions", err)
+	if err != nil {
+		return wrapErr("channel.set_reactions", err)
+	}
+	s.db.markTxDirty(tx, protocol.SliceMaskCollab)
+	return nil
 }
 
 func (s *ChannelService) SetPinnedInTx(ctx context.Context, tx *db.Tx, id string, at *int64, revision int64) error {
@@ -260,7 +270,11 @@ func (s *ChannelService) SetPinnedInTx(ctx context.Context, tx *db.Tx, id string
 		Revision: revision,
 		ID:       id,
 	})
-	return wrapErr("channel.set_pinned", err)
+	if err != nil {
+		return wrapErr("channel.set_pinned", err)
+	}
+	s.db.markTxDirty(tx, protocol.SliceMaskCollab)
+	return nil
 }
 
 func (s *ChannelService) SetMetaInTx(ctx context.Context, tx *db.Tx, id string, meta *string, revision int64) error {
@@ -272,7 +286,11 @@ func (s *ChannelService) SetMetaInTx(ctx context.Context, tx *db.Tx, id string, 
 		Revision: revision,
 		ID:       id,
 	})
-	return wrapErr("channel.set_meta", err)
+	if err != nil {
+		return wrapErr("channel.set_meta", err)
+	}
+	s.db.markTxDirty(tx, protocol.SliceMaskCollab)
+	return nil
 }
 
 func (s *ChannelService) MessageByID(ctx context.Context, id string) (*MsgRow, error) {

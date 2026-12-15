@@ -98,7 +98,6 @@ type Service struct {
 	probedAll       bool
 	probingAll      bool
 	mcpState        persistedMcpHostState
-	approvals       []protocol.SessionApproval
 	addedTemplates  map[string]protocol.AgentTemplate
 	remoteMachines  func() []protocol.Machine
 	liveStreams     liveStreamRegistry
@@ -168,6 +167,10 @@ func (a *Service) RefreshVivianStatus(hasKey bool) {
 	info.CheckedAt = a.nowMS()
 	a.probeCache["vivian"] = info
 	a.mu.Unlock()
+
+	if bumper, ok := live.(interface{ BumpCredentialGen() uint64 }); ok {
+		bumper.BumpCredentialGen()
+	}
 
 	if live == nil || fake != nil || a.tasks == nil {
 		a.notifySlices(context.Background(), protocol.SliceMaskSessions)

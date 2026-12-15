@@ -256,6 +256,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	}
 
 	stateFeed := feed.NewStateFeed()
+	sqlSvc.SetOnDirty(stateFeed.MarkDirty)
 	tasks := core.NewTaskGroup(context.Background())
 	store := newServerEnv(sqlSvc, clock, cfg.Home, cfg.WorkRoot, cfg.Version, stateFeed, backend, tasks)
 

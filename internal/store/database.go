@@ -9,8 +9,10 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/pkg/db"
 )
@@ -33,6 +35,7 @@ type Database struct {
 	outbox    *db.SqlOutbox
 	durable   *DurableStore
 	tasks     *core.TaskGroup
+	onDirty   atomic.Pointer[func(protocol.SliceMask)]
 	closeOnce sync.Once
 }
 
@@ -281,6 +284,31 @@ func (d *Database) Durable() *DurableStore    { return d.durable }
 
 func (d *Database) writer() db.Executor { return d.pool.Writer() }
 func (d *Database) reader() db.Executor { return d.pool.Reader() }
+
+// SetOnDirty registers a post-commit callback fired whenever a repository writes domain state.
+func (d *Database) SetOnDirty(fn func(protocol.SliceMask)) {
+	if fn == nil {
+		d.onDirty.Store(nil)
+		return
+	}
+	d.onDirty.Store(&fn)
+}
+
+func (d *Database) notifyDirty(mask protocol.SliceMask) {
+	if mask == 0 {
+		return
+	}
+	if fn := d.onDirty.Load(); fn != nil && *fn != nil {
+		(*fn)(mask)
+	}
+}
+
+func (d *Database) markTxDirty(tx *db.Tx, mask protocol.SliceMask) {
+	if tx == nil || mask == 0 {
+		return
+	}
+	tx.OnCommit(func() { d.notifyDirty(mask) })
+}
 
 // BeginTx starts an explicit write transaction (`BEGIN IMMEDIATE` on SQLite).
 func (d *Database) BeginTx(ctx context.Context) (*db.Tx, error) {

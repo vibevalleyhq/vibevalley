@@ -339,26 +339,42 @@ func (s *IssueService) SetAcceptanceProgressInTx(ctx context.Context, tx *db.Tx,
 		Acceptance:       sql.NullString{String: raw, Valid: true},
 		AcceptanceNoteID: sql.NullString{String: noteID, Valid: true},
 	})
+	if err == nil && n > 0 {
+		s.db.markTxDirty(tx, protocol.SliceMaskBoard)
+	}
 	return n > 0, wrapErr("issue.set_acceptance_progress", err)
 }
 
 func (s *IssueService) Put(ctx context.Context, iss *protocol.Issue) error {
-	return putIssueImpl(ctx, s.db.writer(), iss)
+	if err := putIssueImpl(ctx, s.db.writer(), iss); err != nil {
+		return err
+	}
+	s.db.notifyDirty(protocol.SliceMaskBoard)
+	return nil
 }
 
 func (s *IssueService) PutInTx(ctx context.Context, tx *db.Tx, iss *protocol.Issue) error {
-	return putIssueImpl(ctx, tx, iss)
+	if err := putIssueImpl(ctx, tx, iss); err != nil {
+		return err
+	}
+	s.db.markTxDirty(tx, protocol.SliceMaskBoard)
+	return nil
 }
 
 func (s *IssueService) PutChecked(ctx context.Context, iss *protocol.Issue, expectedRevision int64) (int64, error) {
 	rev, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (int64, error) {
-		return putIssueCheckedImpl(ctx, tx, iss, expectedRevision)
+		return s.PutCheckedInTx(ctx, tx, iss, expectedRevision)
 	})
 	return rev, err
 }
 
 func (s *IssueService) PutCheckedInTx(ctx context.Context, tx *db.Tx, iss *protocol.Issue, expectedRevision int64) (int64, error) {
-	return putIssueCheckedImpl(ctx, tx, iss, expectedRevision)
+	rev, err := putIssueCheckedImpl(ctx, tx, iss, expectedRevision)
+	if err != nil {
+		return 0, err
+	}
+	s.db.markTxDirty(tx, protocol.SliceMaskBoard)
+	return rev, nil
 }
 
 func (s *IssueService) PutBatch(ctx context.Context, issues []protocol.Issue) error {
@@ -391,13 +407,18 @@ func (s *IssueService) PutBatch(ctx context.Context, issues []protocol.Issue) er
 				return struct{}{}, wrapErr("issue.put_batch", err)
 			}
 		}
+		s.db.markTxDirty(tx, protocol.SliceMaskBoard)
 		return struct{}{}, nil
 	})
 	return err
 }
 
 func (s *IssueService) Remove(ctx context.Context, id string) error {
-	return wrapErr("delete issue", sqliteQ(s.db.writer()).IssueDelete(ctx, id))
+	if err := wrapErr("delete issue", sqliteQ(s.db.writer()).IssueDelete(ctx, id)); err != nil {
+		return err
+	}
+	s.db.notifyDirty(protocol.SliceMaskBoard)
+	return nil
 }
 
 func (s *IssueService) GetAutoReview(ctx context.Context, issueID string) (*IssueAutoReviewState, error) {
@@ -427,5 +448,9 @@ func (s *IssueService) SetAutoReview(ctx context.Context, issueID string, state 
 		AutoReview: raw,
 		ID:         issueID,
 	})
-	return wrapErr("update issue.auto_review", err)
+	if err != nil {
+		return wrapErr("update issue.auto_review", err)
+	}
+	s.db.notifyDirty(protocol.SliceMaskBoard)
+	return nil
 }

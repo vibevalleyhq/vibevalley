@@ -45,7 +45,7 @@ func (a *Service) pendingPermissionApprovals(ctx context.Context, filterSessionI
 			}
 		}
 	}
-	var out []protocol.SessionApproval
+	out := make([]protocol.SessionApproval, 0)
 	for _, sid := range sessionIDs {
 		events, err := a.sessionRepo.ListEventsTail(ctx, sid, "", 200)
 		if err != nil {
@@ -83,53 +83,17 @@ func (a *Service) pendingPermissionApprovals(ctx context.Context, filterSessionI
 	return out
 }
 
-// SessionApprovalList lists pending tool approvals (unified from live permission events + any explicit queue), optionally filtered by session id.
+// SessionApprovalList lists pending tool approvals strictly derived from live session permission events.
 func (a *Service) SessionApprovalList(ctx context.Context, req protocol.SessionApprovalListInput) []protocol.SessionApproval {
 	filterID := ""
 	if req.Id != nil {
 		filterID = strings.TrimSpace(*req.Id)
 	}
-	a.mu.Lock()
-	out := make([]protocol.SessionApproval, 0, len(a.approvals))
-	seen := make(map[string]bool, len(a.approvals))
-	for _, ap := range a.approvals {
-		if filterID != "" && ap.Id != filterID {
-			continue
-		}
-		seen[ap.Id+"|"+ap.ToolCallId] = true
-		out = append(out, ap)
-	}
-	a.mu.Unlock()
-
-	for _, ap := range a.pendingPermissionApprovals(ctx, filterID) {
-		key := ap.Id + "|" + ap.ToolCallId
-		if !seen[key] {
-			seen[key] = true
-			out = append(out, ap)
-		}
-	}
-	return out
+	return a.pendingPermissionApprovals(ctx, filterID)
 }
 
-// SessionApprovalResolve resolves a pending tool approval (delegating live OAR/Vivian requests to SessionRespondPermission).
+// SessionApprovalResolve resolves a pending tool approval by delegating directly to SessionRespondPermission.
 func (a *Service) SessionApprovalResolve(ctx context.Context, req protocol.SessionApprovalResolveInput) *protocol.ApiError {
-	a.mu.Lock()
-	next := make([]protocol.SessionApproval, 0, len(a.approvals))
-	found := false
-	for _, ap := range a.approvals {
-		if ap.Id == req.Id && ap.TaskId == req.TaskId && ap.ToolCallId == req.ToolCallId {
-			found = true
-			continue
-		}
-		next = append(next, ap)
-	}
-	if found {
-		a.approvals = next
-		a.mu.Unlock()
-		return nil
-	}
-	a.mu.Unlock()
-
 	for _, ap := range a.pendingPermissionApprovals(ctx, req.Id) {
 		if ap.ToolCallId == req.ToolCallId {
 			decision := protocol.SessionPermissionDecisionDeny
@@ -145,11 +109,4 @@ func (a *Service) SessionApprovalResolve(ctx context.Context, req protocol.Sessi
 		}
 	}
 	return protocol.NewApiError(protocol.BizCodeNotFound, "approval request not found")
-}
-
-// EnqueueApproval adds a pending tool approval (used by runtime orchestration & tests).
-func (a *Service) EnqueueApproval(ap protocol.SessionApproval) {
-	a.mu.Lock()
-	a.approvals = append(a.approvals, ap)
-	a.mu.Unlock()
 }

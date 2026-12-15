@@ -182,6 +182,7 @@ func (s *PullService) Upsert(ctx context.Context, input UpsertPullInput) (PullRe
 	if err != nil {
 		return PullRecord{}, wrapErr("pull.upsert", err)
 	}
+	s.db.notifyDirty(protocol.SliceMaskBoard)
 	return row.toRecord()
 }
 
@@ -206,6 +207,7 @@ func (s *PullService) SetState(ctx context.Context, id string, state protocol.Pu
 	if err != nil {
 		return PullRecord{}, wrapErr("pull.set_state", err)
 	}
+	s.db.notifyDirty(protocol.SliceMaskBoard)
 	return row.toRecord()
 }
 

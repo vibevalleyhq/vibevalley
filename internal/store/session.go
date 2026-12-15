@@ -345,11 +345,19 @@ func (s *SessionService) PastMany(ctx context.Context, ids []string) ([]protocol
 }
 
 func (s *SessionService) Put(ctx context.Context, sess *protocol.Session, departed bool) error {
-	return putSessionImpl(ctx, s.db.writer(), sess, departed)
+	if err := putSessionImpl(ctx, s.db.writer(), sess, departed); err != nil {
+		return err
+	}
+	s.db.notifyDirty(protocol.SliceMaskSessions)
+	return nil
 }
 
 func (s *SessionService) PutInTx(ctx context.Context, tx *db.Tx, sess *protocol.Session, departed bool) error {
-	return putSessionImpl(ctx, tx, sess, departed)
+	if err := putSessionImpl(ctx, tx, sess, departed); err != nil {
+		return err
+	}
+	s.db.markTxDirty(tx, protocol.SliceMaskSessions)
+	return nil
 }
 
 func (s *SessionService) SetOwner(ctx context.Context, sessionID, ownerType, ownerID string) error {
@@ -494,7 +502,11 @@ func (s *SessionService) PutConfig(ctx context.Context, id string, cfg SessionCo
 		Title: nullString(cfg.Title), Model: nullString(cfg.Model),
 		Effort: nullString(cfg.Effort), PermissionMode: nullString(pmStr), UserQuestions: nullBool(cfg.UserQuestions), ID: id,
 	})
-	return wrapErr("session.put_config", err)
+	if err != nil {
+		return wrapErr("session.put_config", err)
+	}
+	s.db.notifyDirty(protocol.SliceMaskSessions)
+	return nil
 }
 
 func extrasImpl(ctx context.Context, exec db.Executor) (map[string]SessionExtra, error) {
