@@ -231,14 +231,7 @@ func agentFmtTokens(n int) string {
 	}
 }
 
-// agentFmtDuration formats elapsed time compactly: 340ms, 8.4s, 1m 12s.
+// agentFmtDuration formats elapsed time as compact h / m / s (<1s returns "").
 func agentFmtDuration(d time.Duration) string {
-	switch {
-	case d < time.Second:
-		return fmt.Sprintf("%dms", d.Milliseconds())
-	case d < time.Minute:
-		return fmt.Sprintf("%.1fs", d.Seconds())
-	default:
-		return fmt.Sprintf("%dm %02ds", int(d.Minutes()), int(d.Seconds())%60)
-	}
+	return FormatDuration(d.Milliseconds())
 }

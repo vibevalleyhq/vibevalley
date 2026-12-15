@@ -176,46 +176,43 @@ func FormatUSD(micros int64) string {
 	return fmt.Sprintf("$%.2f", usd)
 }
 
-// FormatDuration formats milliseconds into an English integer-second duration (<1s returns "").
+// FormatDuration formats milliseconds as compact h / m / s duration text (<1s returns "").
+// Examples: 400ms -> "", 3500ms -> "3s", 125000ms -> "2m 5s", 783000ms -> "13m 3s", 3661000ms -> "1h 1m 1s".
 func FormatDuration(ms int64) string {
-	return FormatDurationLocale(ms, false)
-}
-
-// FormatDurationLocale formats milliseconds into localized integer-second duration text (<1s returns "").
-func FormatDurationLocale(ms int64, zh bool) string {
 	if ms < 1000 {
 		return ""
 	}
-	secs := int(ms / 1000)
-	if secs < 60 {
-		if zh {
-			return fmt.Sprintf("%d 秒", secs)
+	totalSecs := ms / 1000
+	hours := totalSecs / 3600
+	mins := (totalSecs % 3600) / 60
+	secs := totalSecs % 60
+	switch {
+	case hours > 0:
+		if mins == 0 && secs == 0 {
+			return fmt.Sprintf("%dh", hours)
 		}
+		if secs == 0 {
+			return fmt.Sprintf("%dh %dm", hours, mins)
+		}
+		return fmt.Sprintf("%dh %dm %ds", hours, mins, secs)
+	case mins > 0:
+		if secs == 0 {
+			return fmt.Sprintf("%dm", mins)
+		}
+		return fmt.Sprintf("%dm %ds", mins, secs)
+	default:
 		return fmt.Sprintf("%ds", secs)
 	}
-	mins := secs / 60
-	rem := secs % 60
-	if zh {
-		if rem == 0 {
-			return fmt.Sprintf("%d 分", mins)
-		}
-		return fmt.Sprintf("%d 分 %d 秒", mins, rem)
-	}
-	if rem == 0 {
-		return fmt.Sprintf("%dm", mins)
-	}
-	return fmt.Sprintf("%dm%02ds", mins, rem)
 }
 
-// FormatThinkingDuration formats reasoning duration with decimal seconds for settled pills.
-func FormatThinkingDuration(ms int64, zh bool) string {
-	if ms < 100 {
-		return ""
-	}
-	if ms < 60_000 {
-		return fmt.Sprintf("%.1fs", float64(ms)/1000.0)
-	}
-	return FormatDurationLocale(ms, zh)
+// FormatDurationLocale formats milliseconds as compact h / m / s duration text (<1s returns "").
+func FormatDurationLocale(ms int64, _ bool) string {
+	return FormatDuration(ms)
+}
+
+// FormatThinkingDuration formats reasoning duration as compact h / m / s text (<1s returns "").
+func FormatThinkingDuration(ms int64, _ bool) string {
+	return FormatDuration(ms)
 }
 
 // FormatByteSize formats a positive byte count compactly (`512 B`, `3.2 KB`, `1.4 MB`), returning "" for <= 0.

@@ -91,7 +91,7 @@ func TestAgentThinkingAndLimits(t *testing.T) {
 				if tt.HasText("Settled reasoning body") {
 					t.Fatalf("settled reasoning must start collapsed")
 				}
-				if !tt.HasText("Thought for 8.4s") {
+				if !tt.HasText("Thought for 8s") {
 					t.Fatalf("settled title missing")
 				}
 				if err := tt.Click("reasoning-toggle-settled"); err != nil {

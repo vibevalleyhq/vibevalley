@@ -495,8 +495,8 @@ func agentCodingExitBadge(code int, d time.Duration, p design.Palette) {
 	}
 	myui.Row().BaseStyle(agentCodingBadgeBase).Children(func() {
 		design.TagWithIcon(icon, fmt.Sprintf("exit %d", code), tone, p)
-		if d > 0 {
-			agentCaption(agentFmtDuration(d), p.Faint)
+		if dur := agentFmtDuration(d); dur != "" {
+			agentCaption(dur, p.Faint)
 		}
 	})
 }
