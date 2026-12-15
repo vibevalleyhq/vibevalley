@@ -40,7 +40,7 @@ flowchart LR
 - **存意图、拖卡不派活**：库表存意图（`backlog`/`todo`/`done`/`canceled` 与打回态），`internal/core` 纯函数结合活跃会话与 `lastRun` 算阶段 `stage` 与动作。`backlog -> todo` 仅改排队，不隐式拉起会话。排队时间只在待办态参与判定，进入执行和复核后保留供回顾统计。退回草稿清空，重新排队时刷新。泳道拖拽按步长 `1000` 取中点，碰撞时单事务重排；末轮 `failed` 不可直接完成。
 - **解耦与评论防环**：`svc/issue` 与 `svc/cron` 不导入 `agent` 或 `runtime`，跨层唤醒经 `Outbox` 与 `internal/server/orchestration.go` 编排。仅人类评论 `@mention` 触发派活，Agent 评论 `@mention` 只记审计不唤起。工单已有在途主执行会话时，`@<other_agent>` 以只读协作者加入。
 - **父子拆单与 DAG**：通过 `issue.create` 指定 `parent` 与 `blockedBy` 在同一 `issue` 表生成继承 `repo` 的子工单，按 `blockedBy` 阻塞未完前置项。`triage` 结果在用户确认前仅暂存，不改原单。
-- **隐藏 `Base` 验收表**：每单挂隐藏 `Base` 验收表（`acceptanceNoteId`）与可选正文笔记（`bodyNoteId`）。`issue.update` 更新正文与元数据，派活后锁标准行，轮次按行 ID 回写进度。仅有效 `issue_report` 且无待答问题才进待审；`issue.review` 通过归档 `done`，打回记 `Finding` 退回重做。
+- **唯一拥有者与正文真源**：工单只维护 `Owner`（拥有者），派活执行统一由 `@mention` 触发的 `Session` 表达，不再写入独立的 `AssignedAgent` 派生归属。每张工单创建即挂真实正文文档笔记（`bodyNoteId` → `structure/doc.json`），`description` 仅作只读摘要与外部写入转写入口，避免 140 字截断或双源漂移。每单另挂隐藏 `Base` 验收表（`acceptanceNoteId`），派活后锁标准行，轮次按行 ID 回写进度。仅有效 `issue_report` 且无待答问题才进待审；`issue.review` 通过归档 `done`，打回记 `Finding` 退回重做。
 - **定时与审批**：`Cron` 接受 `once`/`every`/`daily`/`weekly` 与五段表达式，拒 8 年内无触发点的规则。开机合并补跑一次，启停经 `MutateCAS` 原子更新；主助手无当轮用户原话建的定时任务置 `pending` 待审。
 - **PR/MR 关联投影**：`pull` 表按 `(repo, number)` 唯一投影，更新 `issue` 不应用 `INSERT OR REPLACE` 防清空 `pull.issue_id`。PR 创建由执行会话按仓库约定通过 `gh` 执行并在 `DeliveryReceipt` 中回写。
 

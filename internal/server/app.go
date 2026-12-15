@@ -311,6 +311,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	})
 	issueSvc := svcissue.Open(ctx, svcissue.Deps{
 		IssueRepo:         sqlSvc.Issue,
+		LinkRepo:          sqlSvc.Link,
 		SessionRepo:       sqlSvc.Session,
 		Pool:              sqlSvc.Pool(),
 		SessionsForIssues: sqlSvc.SessionsForIssues,
@@ -381,12 +382,12 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		Home:    cfg.Home,
 		Tasks:   tasks,
 		Feed:    stateFeed,
-		IssueBodyNoteID: func(c context.Context, issueID string) (string, bool) {
-			iss, apiErr := issueSvc.Get(c, issueID)
+		IssueBodyNoteID: func(c context.Context, issueRef string) (string, string, bool) {
+			iss, apiErr := issueSvc.Get(c, issueRef)
 			if apiErr != nil {
-				return "", false
+				return "", "", false
 			}
-			return iss.BodyNoteId, true
+			return iss.Id, iss.BodyNoteId, true
 		},
 		CreateWrapUpIssue: func(c context.Context, title string, repo *string) (string, int64, bool) {
 			applied, apiErr := issueSvc.Create(c, protocol.IssueRequest{Title: title, Repo: repo})
@@ -399,6 +400,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 			_, _ = issueSvc.SetBodyNote(c, issueID, noteID)
 		},
 	})
+	issueSvc.SetSyncBodyNote(noteSvc.SyncIssueBodyNote)
 	mediaHTTP := overrides.MediaHTTP
 	if mediaHTTP == nil && cfg.FakeMode {
 		mediaHTTP = offlineFakeMediaFetcher()

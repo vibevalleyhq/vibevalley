@@ -526,3 +526,92 @@ func TestChannelNewMessageHookFiresOnSend(t *testing.T) {
 		t.Fatalf("expected OnNewMessage hook called once, got %+v", hooked)
 	}
 }
+
+func TestIssueBodyNoteOwnerRelationsDoneListAndChannelResidentPreserved(t *testing.T) {
+	env := newTestEnv(t)
+
+	// 1. Long initial markdown (>140 chars) is persisted verbatim into a real BodyNoteId (no 140-char truncation),
+	//    and Agent field on IssueRequest does not fabricate AssignedAgent (Owner is the sole owner).
+	longBody := strings.Repeat("Architecture detail line for note body persistence. ", 8)
+	owner := &protocol.ActorRef{Kind: protocol.ActorRefKindUser, Id: "lucas"}
+	ghostAgent := "worker-legacy"
+	target, err := env.issue.Create(env.ctx, protocol.IssueRequest{Title: "Related target"})
+	if err != nil {
+		t.Fatalf("create target: %v", err)
+	}
+	rels := []protocol.IssueRelation{{Kind: protocol.IssueRelationKindRelated, Issue: target.Issue.Id}}
+	created, err := env.issue.Create(env.ctx, protocol.IssueRequest{
+		Title:       "BodyNote & Relations SSOT",
+		Description: &longBody,
+		Owner:       owner,
+		Agent:       &ghostAgent,
+		Relations:   &rels,
+	})
+	if err != nil {
+		t.Fatalf("create issue: %v", err)
+	}
+	if created.Issue.BodyNoteId == "" || strings.HasPrefix(string(created.Issue.BodyNoteId), "issue-") {
+		t.Fatalf("expected real non-synthetic BodyNoteId on create, got %q", created.Issue.BodyNoteId)
+	}
+	if created.Issue.AssignedAgent != nil {
+		t.Fatalf("expected AssignedAgent nil (Owner-only model), got %+v", created.Issue.AssignedAgent)
+	}
+	if created.Issue.Owner == nil || created.Issue.Owner.Id != "lucas" {
+		t.Fatalf("expected Owner=lucas, got %+v", created.Issue.Owner)
+	}
+
+	// Verify full >140-char markdown is in the backing Note doc, and survives reload + issue.update.
+	content, nErr := env.note.ContentGet(env.ctx, protocol.NoteReadRequest{ID: created.Issue.BodyNoteId})
+	if nErr != nil || !strings.Contains(content.Content, "Architecture detail line") || len(content.Content) < 350 {
+		t.Fatalf("expected full body persisted in Note doc, got len=%d err=%v", len(content.Content), nErr)
+	}
+	updatedBody := "Updated full specification after note already materialized: " + strings.Repeat("Z", 220)
+	if _, uErr := env.issue.Update(env.ctx, protocol.IssueUpdateInput{
+		Id:          created.Issue.Id,
+		Description: &updatedBody,
+	}); uErr != nil {
+		t.Fatalf("issue.Update description: %v", uErr)
+	}
+	contentAfter, nErr := env.note.ContentGet(env.ctx, protocol.NoteReadRequest{ID: created.Issue.BodyNoteId})
+	if nErr != nil || !strings.Contains(contentAfter.Content, strings.Repeat("Z", 220)) {
+		t.Fatalf("expected issue.Update description synced into real Note doc, got content=%q err=%v", contentAfter.Content, nErr)
+	}
+
+	// Verify Relations survived SQLite reload.
+	reloaded, gErr := env.issue.Get(env.ctx, created.Issue.Id)
+	if gErr != nil || len(reloaded.Relations) != 1 || reloaded.Relations[0].Issue != target.Issue.Id {
+		t.Fatalf("expected Relations persisted in entity_link, got %+v err=%v", reloaded.Relations, gErr)
+	}
+
+	// 2. issue.list({status: done}) returns done issues even when Closed is omitted.
+	if _, sErr := env.issue.UpdateStatus(env.ctx, protocol.IssueStatusUpdateInput{
+		Id:     created.Issue.Id,
+		Status: protocol.IssueStatusDone,
+	}); sErr != nil {
+		t.Fatalf("UpdateStatus done: %v", sErr)
+	}
+	doneStatus := protocol.IssueStatusDone
+	doneList := env.issue.List(env.ctx, protocol.IssueFilter{Status: &doneStatus})
+	if len(doneList) != 1 || doneList[0].Id != created.Issue.Id {
+		t.Fatalf("expected issue.list(status=done) to return closed done issue, got %+v", doneList)
+	}
+
+	// 3. channel.update editing description only must NOT wipe resident_session_id.
+	orch := "orchestrator"
+	chID, cErr := env.channel.Create(env.ctx, protocol.ChannelRequest{Name: "ops-room", Orchestrator: &orch})
+	if cErr != nil {
+		t.Fatalf("channel create: %v", cErr)
+	}
+	sessID := "sess_resident_keep_1"
+	if err := env.channel.SetResidentSession(env.ctx, chID, &sessID); err != nil {
+		t.Fatalf("SetResidentSession: %v", err)
+	}
+	newChDesc := "Updated room description"
+	if uErr := env.channel.Update(env.ctx, protocol.ChannelUpdateInput{Id: chID, Description: &newChDesc}); uErr != nil {
+		t.Fatalf("channel.Update description: %v", uErr)
+	}
+	row, rErr := env.channel.GetChannelRow(env.ctx, chID)
+	if rErr != nil || row == nil || row.ResidentSessionID == nil || *row.ResidentSessionID != sessID {
+		t.Fatalf("expected resident_session_id %q preserved on description edit, got %+v err=%v", sessID, row, rErr)
+	}
+}

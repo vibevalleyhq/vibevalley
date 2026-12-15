@@ -200,6 +200,7 @@ func (p *Projector) inboxSlice(chat *protocol.Chat, seq int64) protocol.InboxSli
 }
 
 func (p *Projector) publishOps(ctx context.Context) {
+	opsSeq := p.env.NextSliceSeq()
 	var views []protocol.CronView
 	if p.svcs.cron != nil {
 		items := p.svcs.cron.List(ctx)
@@ -219,7 +220,7 @@ func (p *Projector) publishOps(ctx context.Context) {
 		summary = core.ProjectOpsMediaSummary(j)
 	}
 	p.env.Feed.PublishOps(protocol.OpsSlice{
-		Seq:          p.env.NextSliceSeq(),
+		Seq:          opsSeq,
 		Crons:        views,
 		Media:        jobs,
 		MediaSummary: summary,

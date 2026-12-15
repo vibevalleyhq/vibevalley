@@ -163,7 +163,7 @@ func NewIssue(id IssueId, number int64, title string, createdAt Millis) Issue {
 		Findings:    []Finding{},
 		Questions:   []Question{},
 		Stage:       IssueStageDraft(createdAt),
-		BodyNoteId:  "note_iss_" + id,
+		BodyNoteId:  "issue-" + id,
 	}
 }
 
