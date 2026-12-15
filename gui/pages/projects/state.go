@@ -132,6 +132,7 @@ type SessionUIState struct {
 	ActiveModel          string
 	ActiveEffort         string
 	ActivePermissionMode protocol.SessionPermissionMode
+	DisableUserQuestions bool
 	UserPickedRuntime    bool
 	ActiveChildConvID    string
 	CopiedKeys           map[string]bool
@@ -227,6 +228,7 @@ type Page struct {
 	ActiveModel                                                               string
 	ActiveEffort                                                              string
 	ActivePermissionMode                                                      protocol.SessionPermissionMode
+	DisableUserQuestions                                                      bool
 	ActiveSessionUIKey                                                        string
 	SessionUI                                                                 map[string]*SessionUIState
 	knownBridgeSessions                                                       map[string]bool

@@ -32,6 +32,7 @@ type Session interface {
 	Abort(ctx context.Context) error
 	RespondPermission(ctx context.Context, requestID string, decision PermissionDecision) error
 	RespondInteraction(ctx context.Context, requestID string, decision InteractionDecision) error
+	AnswerQuestion(ctx context.Context, requestID string, answer UserQuestionAnswer) error
 	SetConfig(ctx context.Context, model *string, effort *string, permissionMode *PermissionMode) error
 	Dispose(ctx context.Context)
 	SignalDispose()

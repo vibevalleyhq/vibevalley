@@ -135,6 +135,7 @@ func initRegistry() {
 			stories07AgenticExisting(),
 			stories07AgenticMore(),
 			stories07AgenticGallery(),
+			stories07OarComponents(),
 			stories08Artifacts(),
 		}
 		total := 0

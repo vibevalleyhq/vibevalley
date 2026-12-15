@@ -169,6 +169,7 @@ type SessionOpenWorkspaceInput struct {
 	Model          *string                `json:"model,omitempty"`
 	Effort         *string                `json:"effort,omitempty"`
 	PermissionMode *SessionPermissionMode `json:"permissionMode,omitempty"`
+	UserQuestions  *bool                  `json:"userQuestions,omitempty"`
 	Title          *string                `json:"title,omitempty"`
 }
 
@@ -183,6 +184,7 @@ type SessionWorkspace struct {
 	Model          *string               `json:"model,omitempty"`
 	Effort         *string               `json:"effort,omitempty"`
 	PermissionMode SessionPermissionMode `json:"permissionMode"`
+	UserQuestions  *bool                 `json:"userQuestions,omitempty"`
 }
 
 type SessionSendInput struct {
@@ -201,12 +203,13 @@ type SessionRespondPermissionInput struct {
 }
 
 type SessionRespondInteractionInput struct {
-	Id        string    `json:"id"`
-	RequestId string    `json:"requestId"`
-	OptionId  *string   `json:"optionId,omitempty"`
-	OptionIds *[]string `json:"optionIds,omitempty"`
-	Text      *string   `json:"text,omitempty"`
-	Cancelled *bool     `json:"cancelled,omitempty"`
+	Id        string                               `json:"id"`
+	RequestId string                               `json:"requestId"`
+	OptionId  *string                              `json:"optionId,omitempty"`
+	OptionIds *[]string                            `json:"optionIds,omitempty"`
+	Text      *string                              `json:"text,omitempty"`
+	Cancelled *bool                                `json:"cancelled,omitempty"`
+	Answers   map[string]SessionQuestionItemAnswer `json:"answers,omitempty"`
 }
 
 type SessionSetConfigInput struct {
@@ -214,6 +217,7 @@ type SessionSetConfigInput struct {
 	Model          *string                `json:"model,omitempty"`
 	Effort         *string                `json:"effort,omitempty"`
 	PermissionMode *SessionPermissionMode `json:"permissionMode,omitempty"`
+	UserQuestions  *bool                  `json:"userQuestions,omitempty"`
 }
 
 type SessionChildToolCall struct {

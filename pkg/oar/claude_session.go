@@ -24,8 +24,7 @@ type claudePendingPermission struct {
 
 type claudePendingAsk struct {
 	input     json.RawMessage
-	questions []AskQuestion
-	answers   []*string
+	prompt    core.UserQuestionPrompt
 	agentPath []string
 }
 
@@ -58,9 +57,11 @@ type claudeShared struct {
 	pending    *core.PendingTable[claudePendingPermission]
 	asksMu     sync.Mutex
 	asks       map[string]*claudePendingAsk
-	modesMu    sync.Mutex
-	modes      claudeModes
-	control    *core.PendingRPCCalls[string, ClaudeControlResult]
+	modesMu            sync.Mutex
+	modes              claudeModes
+	inheritPermissions bool
+	hostQuestions      bool
+	control            *core.PendingRPCCalls[string, ClaudeControlResult]
 	steersMu   sync.Mutex
 	steers     []string
 	opened     atomic.Bool
@@ -177,6 +178,7 @@ func (s *claudeShared) onLine(line string) {
 	}
 	guard := s.core.RecordRaw(kind, path, line, raw)
 	var declinedAsks []string
+	var declinedPerms []string
 
 	s.projMu.Lock()
 	outs := s.projector.Feed(raw)
@@ -200,6 +202,9 @@ func (s *claudeShared) onLine(line string) {
 				clear(s.asks)
 				s.asksMu.Unlock()
 				s.proc.OnTurnFinished()
+				if s.core.RuntimeID() == "qwen" {
+					s.core.Spawn(func() { s.readbackQwenContextUsage() })
+				}
 			}
 			if item.Event.Type == core.EventPermissionModeChanged {
 				s.modesMu.Lock()
@@ -210,6 +215,10 @@ func (s *claudeShared) onLine(line string) {
 		case ClaudeOutControlResponse:
 			s.control.Resolve(item.RequestID, item.ControlResult)
 		case ClaudeOutPermission:
+			if s.inheritPermissions {
+				declinedPerms = append(declinedPerms, item.RequestID)
+				continue
+			}
 			s.pending.Insert(item.RequestID, claudePendingPermission{
 				tool:        item.Tool,
 				input:       item.Input,
@@ -224,29 +233,22 @@ func (s *claudeShared) onLine(line string) {
 				Summary:   item.Summary,
 			})
 		case ClaudeOutAsk:
-			if len(item.Questions) == 0 {
+			if len(item.Questions) == 0 || !s.hostQuestions {
 				declinedAsks = append(declinedAsks, item.RequestID)
 				continue
+			}
+			prompt := core.UserQuestionPrompt{
+				RequestID: item.RequestID,
+				Questions: item.Questions,
 			}
 			s.asksMu.Lock()
 			s.asks[item.RequestID] = &claudePendingAsk{
 				input:     item.Input,
-				questions: item.Questions,
-				answers:   make([]*string, len(item.Questions)),
+				prompt:    core.CloneQuestionPrompt(prompt),
 				agentPath: append([]string(nil), item.AgentPath...),
 			}
 			s.asksMu.Unlock()
-			for i, q := range item.Questions {
-				guard.Emit(append([]string(nil), item.AgentPath...), core.EventKind{
-					Type:         core.EventInteractionRequested,
-					RequestID:    claudeAskPartID(item.RequestID, i),
-					QuestionText: q.Question,
-					Options:      q.Options,
-					AllowCustom:  true,
-					Header:       q.Header,
-					MultiSelect:  q.MultiSelect,
-				})
-			}
+			guard.Emit(append([]string(nil), item.AgentPath...), core.NewQuestionRequestedEvent(prompt))
 		case ClaudeOutPlan:
 			s.pending.Insert(item.RequestID, claudePendingPermission{
 				tool:      claudeExitPlan,
@@ -266,11 +268,21 @@ func (s *claudeShared) onLine(line string) {
 	}
 	guard.Close()
 
+	for _, reqID := range declinedPerms {
+		_ = s.answer(reqID, struct {
+			Behavior string `json:"behavior"`
+			Message  string `json:"message"`
+		}{Behavior: "deny", Message: "Tool approval was auto-declined under nativePermissions=inherit."})
+	}
 	for _, reqID := range declinedAsks {
+		msg := "The question had nothing to ask."
+		if !s.hostQuestions {
+			msg = "User questions are disabled for this unattended session."
+		}
 		err := s.answer(reqID, struct {
 			Behavior string `json:"behavior"`
 			Message  string `json:"message"`
-		}{Behavior: "deny", Message: "The question had nothing to ask."})
+		}{Behavior: "deny", Message: msg})
 		if err != nil {
 			slog.Warn("claude failed to write question control response",
 				"runtime", s.core.RuntimeID(), "request_id", reqID, "error", err)
@@ -399,6 +411,13 @@ func (d *claudeDriver) sendUser(content []core.ContentBlock) error {
 func (d *claudeDriver) ProcessGroupID() *uint32 { return d.shared.proc.PID() }
 
 func (d *claudeDriver) CheckContent(content []core.ContentBlock) error {
+	if d.shared.core.RuntimeID() == "qwen" {
+		for _, b := range content {
+			if b.Kind == core.ContentImage {
+				return core.Rejected(core.RejectionUnsupported, "qwen SDK channel does not accept image input")
+			}
+		}
+	}
 	_, err := ClaudeUserContent(d.shared.cwd, content)
 	return err
 }
@@ -508,89 +527,38 @@ func (d *claudeDriver) RespondPermission(_ context.Context, requestID string, de
 	return d.shared.answer(requestID, resp)
 }
 
-func (d *claudeDriver) RespondInteraction(_ context.Context, requestID string, decision core.InteractionDecision) error {
-	unknownErr := func() error {
-		return core.Rejected(core.RejectionUnknownRequest, fmt.Sprintf("no question `%s` is waiting", requestID))
-	}
-	askID, index, ok := claudeAskPartOf(requestID)
-	if !ok {
-		return unknownErr()
-	}
-
-	var (
-		allowInput    json.RawMessage
-		declineOthers []string
-		declinePath   []string
-		doAllow       bool
-		doDecline     bool
-	)
-
+func (d *claudeDriver) AnswerQuestion(_ context.Context, requestID string, answer core.UserQuestionAnswer) (*core.UserQuestionPrompt, error) {
 	d.shared.asksMu.Lock()
-	ask, exists := d.shared.asks[askID]
-	if !exists || index >= len(ask.questions) {
+	ask, exists := d.shared.asks[requestID]
+	if !exists {
 		d.shared.asksMu.Unlock()
-		return unknownErr()
+		return nil, core.Rejected(core.RejectionUnknownRequest, fmt.Sprintf("no question `%s` is waiting", requestID))
 	}
-	text, answered, valid := ask.questions[index].Answer(decision)
-	if !valid {
+	promptCopy := core.CloneQuestionPrompt(ask.prompt)
+	if answer.Declined {
+		delete(d.shared.asks, requestID)
 		d.shared.asksMu.Unlock()
-		return core.Rejected(core.RejectionUnsupported, fmt.Sprintf("`%s` has no such option", requestID))
-	}
-	if !answered {
-		delete(d.shared.asks, askID)
-		for i := range ask.questions {
-			if i != index && ask.answers[i] == nil {
-				declineOthers = append(declineOthers, claudeAskPartID(askID, i))
-			}
+		msg := strings.TrimSpace(answer.Reason)
+		if msg == "" {
+			msg = "The user declined to answer."
 		}
-		declinePath = append([]string(nil), ask.agentPath...)
-		doDecline = true
-	} else {
-		ans := text
-		ask.answers[index] = &ans
-		allAnswered := true
-		for _, a := range ask.answers {
-			if a == nil {
-				allAnswered = false
-				break
-			}
-		}
-		if allAnswered {
-			delete(d.shared.asks, askID)
-			flat := make([]string, len(ask.answers))
-			for i, a := range ask.answers {
-				if a != nil {
-					flat[i] = *a
-				}
-			}
-			allowInput = ClaudeAnsweredInput(ask.input, ask.questions, flat)
-			doAllow = true
-		}
-	}
-	d.shared.asksMu.Unlock()
-
-	if doAllow {
-		return d.shared.answer(askID, struct {
-			Behavior     string          `json:"behavior"`
-			UpdatedInput json.RawMessage `json:"updatedInput"`
-		}{Behavior: "allow", UpdatedInput: allowInput})
-	}
-	if doDecline {
-		cancelDec := core.InteractionDecision{Kind: core.InteractionCancel}
-		for _, other := range declineOthers {
-			dec := cancelDec
-			d.shared.core.Emit(append([]string(nil), declinePath...), core.EventKind{
-				Type:                core.EventInteractionResolved,
-				RequestID:           other,
-				InteractionDecision: &dec,
-			})
-		}
-		return d.shared.answer(askID, struct {
+		return &promptCopy, d.shared.answer(requestID, struct {
 			Behavior string `json:"behavior"`
 			Message  string `json:"message"`
-		}{Behavior: "deny", Message: "The user declined to answer."})
+		}{Behavior: "deny", Message: msg})
 	}
-	return nil
+	allowInput, err := ClaudeAnsweredInput(ask.input, ask.prompt, answer)
+	if err != nil {
+		d.shared.asksMu.Unlock()
+		return nil, err
+	}
+	delete(d.shared.asks, requestID)
+	d.shared.asksMu.Unlock()
+
+	return &promptCopy, d.shared.answer(requestID, struct {
+		Behavior     string          `json:"behavior"`
+		UpdatedInput json.RawMessage `json:"updatedInput"`
+	}{Behavior: "allow", UpdatedInput: allowInput})
 }
 
 func (d *claudeDriver) SetConfig(ctx context.Context, model *string, effort *string, permissionMode *core.PermissionMode) error {

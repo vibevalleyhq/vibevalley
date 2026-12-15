@@ -275,7 +275,7 @@ func fallbackEngineEmblem(id string, size float32, p Palette) myui.Element {
 			fin.LineTo(cx+rad*0.08, cy-rad*0.34)
 			fin.LineTo(cx+rad*0.38, cy+rad*0.18)
 			pt.StrokePath(&fin, max(1.3, size*0.10), ocean)
-		case id == "pi" || id == "pi-agent" || id == "pi-coding-agent":
+		case id == "pi" || id == "pi-agent" || id == "pi-coding-agent" || id == "pi-durable":
 			terra := style.RGB(0xc4, 0x5a, 0x47)
 			var piPath myui.Path
 			piPath.MoveTo(cx-rad*0.56, cy-rad*0.36)
@@ -285,6 +285,47 @@ func fallbackEngineEmblem(id string, size float32, p Palette) myui.Element {
 			piPath.MoveTo(cx+rad*0.26, cy-rad*0.36)
 			piPath.LineTo(cx+rad*0.26, cy+rad*0.50)
 			pt.StrokePath(&piPath, max(1.4, size*0.11), terra)
+		case strings.Contains(id, "minimax"):
+			cyan := style.RGB(0x00, 0xa8, 0xff)
+			var mPath myui.Path
+			mPath.MoveTo(cx-rad*0.56, cy+rad*0.44)
+			mPath.LineTo(cx-rad*0.32, cy-rad*0.42)
+			mPath.LineTo(cx, cy+rad*0.18)
+			mPath.LineTo(cx+rad*0.32, cy-rad*0.42)
+			mPath.LineTo(cx+rad*0.56, cy+rad*0.44)
+			pt.StrokePath(&mPath, max(1.4, size*0.11), cyan)
+		case strings.Contains(id, "qwen"):
+			indigo := style.RGB(0x63, 0x66, 0xf1)
+			var hex myui.Path
+			for i := range 6 {
+				ang := float64(i)*math.Pi/3.0 - math.Pi/6.0
+				px, py := cx+rad*0.74*float32(math.Cos(ang)), cy+rad*0.74*float32(math.Sin(ang))
+				if i == 0 {
+					hex.MoveTo(px, py)
+				} else {
+					hex.LineTo(px, py)
+				}
+			}
+			hex.Close()
+			pt.StrokePath(&hex, max(1.3, size*0.10), indigo)
+		case strings.Contains(id, "qoder"):
+			var qRing myui.Path
+			qRing.Circle(cx, cy-rad*0.06, rad*0.64)
+			pt.StrokePath(&qRing, max(1.3, size*0.10), p.Ink)
+			var tail myui.Path
+			tail.MoveTo(cx+rad*0.18, cy+rad*0.22)
+			tail.LineTo(cx+rad*0.58, cy+rad*0.60)
+			pt.StrokePath(&tail, max(1.4, size*0.11), p.Accent)
+		case strings.Contains(id, "codebuddy"):
+			emerald := style.RGB(0x10, 0xb9, 0x81)
+			var cb myui.Path
+			cb.MoveTo(cx-rad*0.20, cy-rad*0.50)
+			cb.LineTo(cx-rad*0.58, cy)
+			cb.LineTo(cx-rad*0.20, cy+rad*0.50)
+			cb.MoveTo(cx+rad*0.20, cy-rad*0.50)
+			cb.LineTo(cx+rad*0.58, cy)
+			cb.LineTo(cx+rad*0.20, cy+rad*0.50)
+			pt.StrokePath(&cb, max(1.4, size*0.11), emerald)
 		default:
 			DrawIcon(pt, "runtimes", myui.Rect{X: cx - rad, Y: cy - rad, W: rad * 2, H: rad * 2}, p.Muted)
 		}

@@ -177,6 +177,7 @@ type piImagePayload struct {
 type piPendingUI struct {
 	method  string
 	options []string
+	prompt  core.UserQuestionPrompt
 }
 
 type piRPCResp struct {
@@ -382,9 +383,14 @@ func (d *piDriver) handleExtensionUIRequest(req piExtensionUIRequest) {
 	case "setTitle":
 		d.setTitle(req.Title)
 	case "confirm":
-		d.mu.Lock()
-		d.pendingUI[req.ID] = piPendingUI{method: "confirm"}
-		d.mu.Unlock()
+		if !d.hostQuestions {
+			_ = d.child.WriteJSON(struct {
+				Type      string `json:"type"`
+				ID        string `json:"id"`
+				Cancelled bool   `json:"cancelled"`
+			}{Type: "extension_ui_response", ID: req.ID, Cancelled: true})
+			return
+		}
 		question := strings.TrimSpace(req.Message)
 		if question == "" {
 			question = strings.TrimSpace(req.Title)
@@ -393,49 +399,75 @@ func (d *piDriver) handleExtensionUIRequest(req piExtensionUIRequest) {
 		if t := strings.TrimSpace(req.Title); t != "" && t != question {
 			header = &t
 		}
-		d.core.EmitRoot(core.EventKind{
-			Type:         core.EventInteractionRequested,
-			RequestID:    req.ID,
-			Header:       header,
-			QuestionText: question,
-			Options: []core.InteractionOption{
-				{ID: "confirm", Label: "Confirm"},
-				{ID: "decline", Label: "Cancel"},
-			},
-			AllowCustom: false,
-		})
-	case "select":
+		prompt := core.UserQuestionPrompt{
+			RequestID: req.ID,
+			Questions: []core.UserQuestionItem{{
+				ID:       "q0",
+				Question: question,
+				Header:   header,
+				Options: []core.UserQuestionOption{
+					{ID: "confirm", Label: "Confirm"},
+					{ID: "decline", Label: "Cancel"},
+				},
+			}},
+		}
 		d.mu.Lock()
-		d.pendingUI[req.ID] = piPendingUI{method: "select", options: append([]string(nil), req.Options...)}
+		d.pendingUI[req.ID] = piPendingUI{method: "confirm", prompt: core.CloneQuestionPrompt(prompt)}
 		d.mu.Unlock()
-		opts := make([]core.InteractionOption, 0, len(req.Options))
+		d.core.EmitRoot(core.NewQuestionRequestedEvent(prompt))
+	case "select":
+		if !d.hostQuestions {
+			_ = d.child.WriteJSON(struct {
+				Type      string `json:"type"`
+				ID        string `json:"id"`
+				Cancelled bool   `json:"cancelled"`
+			}{Type: "extension_ui_response", ID: req.ID, Cancelled: true})
+			return
+		}
+		opts := make([]core.UserQuestionOption, 0, len(req.Options))
 		for i, label := range req.Options {
-			opts = append(opts, core.InteractionOption{
+			opts = append(opts, core.UserQuestionOption{
 				ID:    fmt.Sprintf("opt-%d", i),
 				Label: label,
 			})
 		}
-		d.core.EmitRoot(core.EventKind{
-			Type:         core.EventInteractionRequested,
-			RequestID:    req.ID,
-			QuestionText: strings.TrimSpace(req.Title),
-			Options:      opts,
-			AllowCustom:  false,
-		})
-	case "input", "editor":
+		prompt := core.UserQuestionPrompt{
+			RequestID: req.ID,
+			Questions: []core.UserQuestionItem{{
+				ID:       "q0",
+				Question: strings.TrimSpace(req.Title),
+				Options:  opts,
+			}},
+		}
 		d.mu.Lock()
-		d.pendingUI[req.ID] = piPendingUI{method: req.Method}
+		d.pendingUI[req.ID] = piPendingUI{method: "select", options: append([]string(nil), req.Options...), prompt: core.CloneQuestionPrompt(prompt)}
 		d.mu.Unlock()
+		d.core.EmitRoot(core.NewQuestionRequestedEvent(prompt))
+	case "input", "editor":
+		if !d.hostQuestions {
+			_ = d.child.WriteJSON(struct {
+				Type      string `json:"type"`
+				ID        string `json:"id"`
+				Cancelled bool   `json:"cancelled"`
+			}{Type: "extension_ui_response", ID: req.ID, Cancelled: true})
+			return
+		}
 		question := strings.TrimSpace(req.Title)
 		if req.Placeholder != "" {
 			question = question + " (" + req.Placeholder + ")"
 		}
-		d.core.EmitRoot(core.EventKind{
-			Type:         core.EventInteractionRequested,
-			RequestID:    req.ID,
-			QuestionText: question,
-			AllowCustom:  true,
-		})
+		prompt := core.UserQuestionPrompt{
+			RequestID: req.ID,
+			Questions: []core.UserQuestionItem{{
+				ID:         "q0",
+				Question:   question,
+				AllowOther: true,
+			}},
+		}
+		d.mu.Lock()
+		d.pendingUI[req.ID] = piPendingUI{method: req.Method, prompt: core.CloneQuestionPrompt(prompt)}
+		d.mu.Unlock()
+		d.core.EmitRoot(core.NewQuestionRequestedEvent(prompt))
 	}
 }
 

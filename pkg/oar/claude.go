@@ -114,14 +114,28 @@ func ClaudeLaunchArgs(sessionID string, opts *core.SessionOptions) []string {
 		"--verbose",
 		"--include-partial-messages",
 		"--permission-prompt-tool", "stdio",
-		"--permission-mode", claudePermissionModeFlag(opts.PermissionMode),
-		"--allow-dangerously-skip-permissions",
-		"--include-hook-events",
 	}
-	if opts.Resume != nil {
-		args = append(args, "--resume", sessionID)
+	if opts.InheritsNativePermissions() {
+		args = append(args, "--permission-mode", "default")
 	} else {
+		args = append(args,
+			"--permission-mode", claudePermissionModeFlag(opts.PermissionMode),
+			"--allow-dangerously-skip-permissions",
+		)
+	}
+	args = append(args, "--include-hook-events")
+	if opts.Fork != nil && strings.TrimSpace(opts.Fork.SessionID) != "" {
+		args = append(args, "--resume", strings.TrimSpace(opts.Fork.SessionID), "--fork-session")
+	} else if opts.Resume != nil {
+		args = append(args, "--resume", sessionID)
+	} else if !opts.Ephemeral {
 		args = append(args, "--session-id", sessionID)
+	}
+	if opts.Ephemeral {
+		args = append(args, "--no-session-persistence")
+	}
+	if opts.UserConfiguration == core.UserConfigExclude {
+		args = append(args, "--setting-sources", "project,local")
 	}
 	if opts.Model != nil {
 		args = append(args, "--model", *opts.Model)
@@ -194,16 +208,18 @@ func startClaudeStream(ctx context.Context, binary string, opts *core.SessionOpt
 		timeout = *opts.RequestTimeout
 	}
 	shared := &claudeShared{
-		core:       sc,
-		proc:       core.NewChildProcess(),
-		projector:  NewClaudeProjector(),
-		pending:    core.NewPendingTable[claudePendingPermission](),
-		asks:       make(map[string]*claudePendingAsk),
-		modes:      newClaudeModes(opts.PermissionMode),
-		control:    core.NewPendingRPCCalls[string, ClaudeControlResult](),
-		cwd:        opts.Cwd,
-		timeout:    timeout,
-		secretsDir: launch.secretsDir,
+		core:               sc,
+		proc:               core.NewChildProcess(),
+		projector:          NewClaudeProjector(),
+		pending:            core.NewPendingTable[claudePendingPermission](),
+		asks:               make(map[string]*claudePendingAsk),
+		modes:              newClaudeModes(opts.PermissionMode),
+		inheritPermissions: opts.InheritsNativePermissions(),
+		hostQuestions:      opts.HostsUserQuestions(),
+		control:            core.NewPendingRPCCalls[string, ClaudeControlResult](),
+		cwd:                opts.Cwd,
+		timeout:            timeout,
+		secretsDir:         launch.secretsDir,
 	}
 	var envRemove []string
 	if launch.runtime == claudeID {
@@ -398,19 +414,41 @@ func finishClaudeOpen(started *claudeStarted, opts *core.SessionOptions, caps co
 	if msg, ok := shared.proc.ExitMessage(); ok {
 		shared.proc.FinishExit(shared.core, msg)
 	}
-	return core.NewCoreSession(shared.core, &claudeDriver{shared: shared}, caps)
+	cs := core.NewCoreSession(shared.core, &claudeDriver{shared: shared}, caps)
+	cs.ApplySessionOptions(opts)
+	return cs
 }
 
 func (r *ClaudeRuntime) Installation(ctx context.Context) core.Installation {
 	return core.ProbeInstallationWith(ctx, claudeID, claudeLoginCheck)
 }
 
+func validateClaudeServiceTier(tier *string) (string, error) {
+	if tier == nil || strings.TrimSpace(*tier) == "" {
+		return "", nil
+	}
+	v := strings.ToLower(strings.TrimSpace(*tier))
+	switch v {
+	case "fast", "default":
+		return v, nil
+	default:
+		return "", core.UnsupportedError("service_tier", fmt.Sprintf("claude supports service_tier `fast` or `default`, got %q", *tier))
+	}
+}
+
 func (r *ClaudeRuntime) Open(ctx context.Context, opts core.SessionOptions) (core.Session, error) {
 	if err := opts.Prepare(claudeID); err != nil {
 		return nil, err
 	}
+	serviceTier, err := validateClaudeServiceTier(opts.ServiceTier)
+	if err != nil {
+		return nil, err
+	}
 	if opts.Resume != nil && strings.TrimSpace(*opts.Resume) == "" {
 		return nil, core.UnsupportedError("resume", fmt.Sprintf("invalid empty Claude session id: %q", *opts.Resume))
+	}
+	if opts.Fork != nil && strings.TrimSpace(opts.Fork.SessionID) == "" {
+		return nil, core.UnsupportedError("fork", "invalid empty Claude fork session id")
 	}
 	binary, err := opts.ResolveBinary(claudeID)
 	if err != nil {
@@ -424,6 +462,9 @@ func (r *ClaudeRuntime) Open(ctx context.Context, opts core.SessionOptions) (cor
 	if err != nil {
 		return nil, err
 	}
+	if opts.Ephemeral {
+		sc.MarkUnresumable()
+	}
 	launch, err := buildClaudeLaunch(sessionID, &opts)
 	if err != nil {
 		return nil, err
@@ -431,6 +472,20 @@ func (r *ClaudeRuntime) Open(ctx context.Context, opts core.SessionOptions) (cor
 	started, err := startClaudeStream(ctx, binary, &opts, sc, launch)
 	if err != nil {
 		return nil, err
+	}
+	if serviceTier != "" {
+		fastOn := serviceTier == "fast"
+		_, _ = started.shared.call(ctx, "set_service_tier_failed", struct {
+			Subtype  string `json:"subtype"`
+			Settings struct {
+				FastMode bool `json:"fastMode"`
+			} `json:"settings"`
+		}{
+			Subtype: "apply_flag_settings",
+			Settings: struct {
+				FastMode bool `json:"fastMode"`
+			}{FastMode: fastOn},
+		})
 	}
 	return finishClaudeOpen(started, &opts, r.Capabilities()), nil
 }

@@ -326,8 +326,11 @@ func (c *jsonRPCConn) dispatchLine(ctx context.Context, shared *acpShared, line 
 	}
 	switch {
 	case env.IsNotification():
-		if env.Method == "session/update" {
+		switch env.Method {
+		case "session/update":
 			shared.onUpdate(ctx, line, env.Params)
+		case OpencodeChildUpdateMethod:
+			shared.onOpencodeChildUpdate(ctx, line, env.Params)
 		}
 	case env.IsRequest():
 		if env.Method == "session/request_permission" {
@@ -537,11 +540,19 @@ func runConnection(
 						break serveLoop
 					}
 				case cmdSteer:
-					switch shared.flavor {
-					case FlavorAntigravity:
+					switch {
+					case shared.flavor == FlavorAntigravity:
 						if err := dispatchPrompt(connCtx, conn, shared, sessionID, cmd.blocks); err != nil {
 							connErr = err
 							break serveLoop
+						}
+					case shared.opencodeV2Steer.Load():
+						outcome := dispatchOpencodeV2Steer(connCtx, conn, sessionID, cmd.blocks)
+						if cmd.reply != nil {
+							select {
+							case cmd.reply <- outcome:
+							default:
+							}
 						}
 					default:
 						params := mustMarshalJSON(struct {

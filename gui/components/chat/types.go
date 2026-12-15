@@ -343,11 +343,12 @@ const (
 type SessionPermMode string
 
 const (
-	SessionPermModeAsk         SessionPermMode = "ask"
-	SessionPermModeAcceptEdits SessionPermMode = "acceptEdits"
 	SessionPermModeBypass      SessionPermMode = "bypass"
+	SessionPermModeInherit     SessionPermMode = "inherit"
 	SessionPermModePlan        SessionPermMode = "plan"
 	SessionPermModeReadOnly    SessionPermMode = "readOnly"
+	SessionPermModeAcceptEdits SessionPermMode = "acceptEdits"
+	SessionPermModeAsk         SessionPermMode = "ask"
 )
 
 // OptimisticPermNotice is a transient status row shown while a permission decision settles.
@@ -375,14 +376,16 @@ type PermissionPrompt struct {
 	FallbackText string
 }
 
-// InteractionPrompt describes a pending ask-user question card.
+// InteractionPrompt describes a pending ask-user question card (`userQuestions: "host"`).
 type InteractionPrompt struct {
 	RequestID   string
 	Header      string
 	Question    string
 	MultiSelect bool
 	AllowCustom bool
+	Secret      bool
 	Options     []PromptOption
+	Questions   []PromptQuestionItem
 }
 
 // PendingPrompt is one queued prompt in PromptDock.

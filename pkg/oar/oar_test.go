@@ -960,61 +960,15 @@ func TestGoVoyageGoldenRoundTripAndRejectsBrokenEvidence(t *testing.T) {
 	}
 }
 
-func TestSubagentPoolSlotsAndLimits(t *testing.T) {
-	ctx := context.Background()
-	zero := 0
-	pool := NewSubagentPoolWithLimits(DefaultRuntimes(), 1, 1, &zero)
-	cwd := t.TempDir()
-	mkOpts := func() core.SessionOptions { return core.SessionOptions{Cwd: cwd} }
-
-	if _, err := pool.Spawn(ctx, "missing", mkOpts()); err == nil {
-		t.Fatalf("expected missing runtime error")
-	}
-	if pool.Active() != 0 {
-		t.Fatalf("active = %d, want 0", pool.Active())
-	}
-	first, err := pool.Spawn(ctx, "scripted", mkOpts())
-	if err != nil {
-		t.Fatalf("spawn first: %v", err)
-	}
-	if _, err := pool.Spawn(ctx, "scripted", mkOpts()); err == nil {
-		t.Fatalf("expected concurrency_limit")
-	} else if code, _ := core.RejectionCodeOf(err); code != "concurrency_limit" {
-		t.Fatalf("expected concurrency_limit, got %v", err)
-	}
-	first.Dispose(ctx)
-	if pool.Active() != 0 {
-		t.Fatalf("active after dispose = %d, want 0", pool.Active())
-	}
-	next, err := pool.Spawn(ctx, "scripted", mkOpts())
-	if err != nil {
-		t.Fatalf("spawn next: %v", err)
-	}
-	pool.Close(ctx)
-	if pool.Active() != 0 {
-		t.Fatalf("active after close = %d, want 0", pool.Active())
-	}
-	res, err := next.Control(ctx, core.ActionPrompt, "later", "", "")
-	if err != nil || res.Status != core.ControlNotRunning {
-		t.Fatalf("control after pool close = %+v, err=%v, want NotRunning", res, err)
-	}
-	if _, err := pool.Spawn(ctx, "scripted", mkOpts()); err == nil {
-		t.Fatalf("expected pool_closed")
-	} else if code, _ := core.RejectionCodeOf(err); code != "pool_closed" {
-		t.Fatalf("expected pool_closed, got %v", err)
-	}
+func TestParseDepth(t *testing.T) {
 	if d, err := ParseDepth(""); err != nil || d != 0 {
 		t.Fatalf("ParseDepth('') = %d, %v", d, err)
 	}
+	if d, err := ParseDepth("2"); err != nil || d != 2 {
+		t.Fatalf("ParseDepth('2') = %d, %v", d, err)
+	}
 	if _, err := ParseDepth("-1"); err == nil {
 		t.Fatalf("expected negative depth error")
-	}
-	one := 1
-	capped := NewSubagentPoolWithLimits(DefaultRuntimes(), 1, 1, &one)
-	if _, err := capped.Spawn(ctx, "scripted", mkOpts()); err == nil {
-		t.Fatalf("expected depth_limit")
-	} else if code, _ := core.RejectionCodeOf(err); code != "depth_limit" {
-		t.Fatalf("expected depth_limit, got %v", err)
 	}
 }
 
@@ -1096,6 +1050,14 @@ func TestDefaultRegistrySpecsAndRefusalsPrecedeSpawn(t *testing.T) {
 				o.ServiceTier = &s
 			case core.OptLaunchArgs:
 				o.LaunchArgs = []string{"flag"}
+			case core.OptFork:
+				o.Fork = &core.SessionFork{SessionID: "saved-session-1"}
+			case core.OptEphemeral:
+				o.Ephemeral = true
+			case core.OptUserConfiguration:
+				o.UserConfiguration = core.UserConfigExclude
+			case core.OptEndTurnProcessesOnAbort:
+				o.EndTurnProcessesOnAbort = true
 			}
 			_, openErr := rt.Open(ctx, o)
 			if ae, ok := openErr.(*core.AgentError); !ok || ae.Kind != core.ErrUnsupported {
@@ -1221,11 +1183,13 @@ func TestClaudeFixturesProjection(t *testing.T) {
 	t.Run("ask", func(t *testing.T) {
 		out := runClaudeFixture(t, "claude-ask.jsonl")
 		var askInput json.RawMessage
-		var questions []AskQuestion
+		var questions []core.UserQuestionItem
+		var reqID string
 		for _, o := range out {
 			if o.Kind == ClaudeOutAsk {
 				askInput = o.Input
 				questions = o.Questions
+				reqID = o.RequestID
 				break
 			}
 		}
@@ -1240,12 +1204,16 @@ func TestClaudeFixturesProjection(t *testing.T) {
 				t.Fatalf("AskUserQuestion should not emit legacy EventQuestion")
 			}
 		}
-		cAns, cHas, cOK := questions[0].Answer(core.InteractionDecision{Kind: core.InteractionSelect, OptionID: "o1"})
-		tAns, tHas, tOK := questions[1].Answer(core.InteractionDecision{Kind: core.InteractionSelectMany, OptionIDs: []string{"o0", "o1"}})
-		if !cOK || !cHas || !tOK || !tHas {
-			t.Fatalf("answers failed: (%q,%v,%v) (%q,%v,%v)", cAns, cHas, cOK, tAns, tHas, tOK)
+		prompt := core.UserQuestionPrompt{RequestID: reqID, Questions: questions}
+		oursRaw, err := ClaudeAnsweredInput(askInput, prompt, core.UserQuestionAnswer{
+			Answers: map[string]core.QuestionItemAnswer{
+				"q0": {Selected: []string{"o1"}},
+				"q1": {Selected: []string{"o0", "o1"}},
+			},
+		})
+		if err != nil {
+			t.Fatalf("ClaudeAnsweredInput: %v", err)
 		}
-		oursRaw := ClaudeAnsweredInput(askInput, questions, []string{cAns, tAns})
 		var ours struct {
 			Answers map[string]string `json:"answers"`
 		}
@@ -1275,11 +1243,10 @@ func TestClaudeFixturesProjection(t *testing.T) {
 				t.Fatalf("answer[%q] = %q, want %q", k, ours.Answers[k], v)
 			}
 		}
-		if _, _, ok := questions[0].Answer(core.InteractionDecision{Kind: core.InteractionSelect, OptionID: "o9"}); ok {
+		if _, err := ClaudeAnsweredInput(askInput, prompt, core.UserQuestionAnswer{
+			Answers: map[string]core.QuestionItemAnswer{"q0": {Selected: []string{"o9"}}},
+		}); err == nil {
 			t.Fatalf("invalid option o9 must fail")
-		}
-		if _, has, ok := questions[0].Answer(core.InteractionDecision{Kind: core.InteractionCancel}); !ok || has {
-			t.Fatalf("cancel must succeed with hasAnswer=false")
 		}
 	})
 

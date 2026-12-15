@@ -537,9 +537,10 @@ type ServerDiscoverResult struct {
 
 // ToolDef is an MCP tool definition returned by `tools/list`.
 type ToolDef struct {
-	Name        string          `json:"name"`
-	Description string          `json:"description"`
-	InputSchema json.RawMessage `json:"inputSchema"`
+	Name         string          `json:"name"`
+	Description  string          `json:"description"`
+	InputSchema  json.RawMessage `json:"inputSchema"`
+	OutputSchema json.RawMessage `json:"outputSchema,omitempty"`
 }
 
 // ToolCallParams carries parameters for `tools/call`.
@@ -691,13 +692,15 @@ func (b *ContentBlock) UnmarshalJSON(data []byte) error {
 
 // ToolCallResult is the result payload returned by `tools/call`.
 type ToolCallResult struct {
-	Content []ContentBlock `json:"content"`
-	IsError bool           `json:"isError"`
+	Content           []ContentBlock  `json:"content"`
+	StructuredContent json.RawMessage `json:"structuredContent,omitempty"`
+	IsError           bool            `json:"isError"`
 }
 
 type toolCallResultWire struct {
-	Content []ContentBlock `json:"content"`
-	IsError bool           `json:"isError"`
+	Content           []ContentBlock  `json:"content"`
+	StructuredContent json.RawMessage `json:"structuredContent,omitempty"`
+	IsError           bool            `json:"isError"`
 }
 
 // MarshalJSON ensures empty Content serializes as `[]` rather than `null`.
@@ -706,10 +709,28 @@ func (r ToolCallResult) MarshalJSON() ([]byte, error) {
 	if content == nil {
 		content = []ContentBlock{}
 	}
+	var sc json.RawMessage
+	if len(bytes.TrimSpace(r.StructuredContent)) > 0 && !bytes.Equal(bytes.TrimSpace(r.StructuredContent), []byte("null")) {
+		sc = r.StructuredContent
+	}
 	return json.Marshal(toolCallResultWire{
-		Content: content,
-		IsError: r.IsError,
+		Content:           content,
+		StructuredContent: sc,
+		IsError:           r.IsError,
 	})
+}
+
+// StructuredToolResult serializes value into both StructuredContent and a JSON TextBlock.
+func StructuredToolResult(value any, isError bool) ToolCallResult {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return ErrorToolResult(fmt.Sprintf("failed to serialize structured result: %v", err))
+	}
+	return ToolCallResult{
+		Content:           []ContentBlock{TextBlock(string(raw))},
+		StructuredContent: raw,
+		IsError:           isError,
+	}
 }
 
 // TextToolResult constructs a successful single-text ToolCallResult.

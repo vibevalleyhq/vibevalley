@@ -38,7 +38,7 @@ func TestAcpAgentSpecFromCommandLineAndBuiltins(t *testing.T) {
 	for i, b := range builtins {
 		ids[i] = b.ID
 	}
-	wantIDs := []string{"antigravity", "dsh", "grok", "kimi", "codebuddy", "opencode"}
+	wantIDs := []string{"antigravity", "dsh", "grok", "codebuddy", "opencode", "minimax-code"}
 	if !slices.Equal(ids, wantIDs) {
 		t.Fatalf("builtin ids mismatch: got %q, want %q", ids, wantIDs)
 	}

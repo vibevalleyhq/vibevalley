@@ -285,6 +285,7 @@ type RecordState struct {
 	RecordPath        string
 	RecordBase        uint64
 	NextRecordSeq     uint64
+	RetainedBytes     uint64
 	RecordHub         ringBuffer[VoyageRecord]
 	Frames            map[uint64]*VoyageRecord
 	RecordSubscribers []chan VoyageRecord

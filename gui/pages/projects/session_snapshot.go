@@ -99,6 +99,7 @@ func (pg *Page) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
 	activeModel := pg.ActiveModel
 	activeEffort := pg.ActiveEffort
 	permMode := pg.ActivePermissionMode
+	userQuestionsOff := pg.DisableUserQuestions
 	pendingAttIDs := append([]string(nil), pg.PendingAttachments...)
 	pendingAttNames := append([]string(nil), pg.PendingAttachNames...)
 	expanded := cloneBoolMap(pg.ChatExpandedKeys)
@@ -120,6 +121,7 @@ func (pg *Page) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
 			activeModel = ui.ActiveModel
 			activeEffort = ui.ActiveEffort
 			permMode = ui.ActivePermissionMode
+			userQuestionsOff = ui.DisableUserQuestions
 			pendingAttIDs = append([]string(nil), ui.PendingAttachments...)
 			pendingAttNames = append([]string(nil), ui.PendingAttachNames...)
 			expanded = cloneBoolMap(ui.ChatExpandedKeys)
@@ -257,6 +259,7 @@ func (pg *Page) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
 		ActiveModel:           activeModel,
 		ActiveEffort:          activeEffort,
 		PermissionMode:        permMode,
+		UserQuestionsOff:      userQuestionsOff,
 		Runtimes:              runtimes,
 		Agents:                agents,
 		SlashCommands:         slashCmds,

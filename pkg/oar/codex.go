@@ -92,16 +92,41 @@ func trimNonEmptyPtr(s *string) *string {
 	return &trimmed
 }
 
-// CodexOpenRequest builds the initial `thread/start` or `thread/resume` JSON-RPC method and params.
+func validateCodexServiceTier(tier *string) (string, error) {
+	if tier == nil || strings.TrimSpace(*tier) == "" {
+		return "", nil
+	}
+	v := strings.ToLower(strings.TrimSpace(*tier))
+	switch v {
+	case "priority", "flex", "default":
+		return v, nil
+	default:
+		return "", core.UnsupportedError("service_tier", fmt.Sprintf("codex supports service_tier `priority`, `flex`, or `default`, got %q", *tier))
+	}
+}
+
+// CodexOpenRequest builds the initial `thread/start`, `thread/resume`, or `thread/fork` JSON-RPC method and params.
 func CodexOpenRequest(opts *core.SessionOptions) (string, json.RawMessage) {
-	approval, sandbox := CodexPolicy(opts.PermissionMode)
 	fields := map[string]json.RawMessage{
-		"cwd":            mustMarshalRaw(opts.Cwd),
-		"approvalPolicy": mustMarshalRaw(approval),
-		"sandbox":        mustMarshalRaw(sandbox),
+		"cwd": mustMarshalRaw(opts.Cwd),
+	}
+	if !opts.InheritsNativePermissions() {
+		approval, sandbox := CodexPolicy(opts.PermissionMode)
+		fields["approvalPolicy"] = mustMarshalRaw(approval)
+		fields["sandbox"] = mustMarshalRaw(sandbox)
+	}
+	if opts.Ephemeral {
+		fields["ephemeral"] = mustMarshalRaw(true)
 	}
 	if m := trimNonEmptyPtr(opts.Model); m != nil {
 		fields["model"] = mustMarshalRaw(*m)
+	}
+	if st, err := validateCodexServiceTier(opts.ServiceTier); err == nil && st != "" {
+		if st == "default" {
+			fields["serviceTier"] = json.RawMessage("null")
+		} else {
+			fields["serviceTier"] = mustMarshalRaw(st)
+		}
 	}
 	if opts.SystemPrompt != nil {
 		fields["baseInstructions"] = mustMarshalRaw(*opts.SystemPrompt)
@@ -149,6 +174,10 @@ func CodexOpenRequest(opts *core.SessionOptions) (string, json.RawMessage) {
 	}
 	if len(cfg) > 0 {
 		fields["config"] = mustMarshalRaw(cfg)
+	}
+	if opts.Fork != nil && strings.TrimSpace(opts.Fork.SessionID) != "" {
+		fields["threadId"] = mustMarshalRaw(strings.TrimSpace(opts.Fork.SessionID))
+		return "thread/fork", mustMarshalRaw(fields)
 	}
 	if opts.Resume != nil {
 		fields["threadId"] = mustMarshalRaw(*opts.Resume)
@@ -356,6 +385,10 @@ func (r *CodexRuntime) Open(ctx context.Context, opts core.SessionOptions) (core
 	if err := opts.Prepare(codexID); err != nil {
 		return nil, err
 	}
+	serviceTier, err := validateCodexServiceTier(opts.ServiceTier)
+	if err != nil {
+		return nil, err
+	}
 	binary, err := opts.ResolveBinary(codexID)
 	if err != nil {
 		return nil, err
@@ -398,24 +431,35 @@ func (r *CodexRuntime) Open(ctx context.Context, opts core.SessionOptions) (core
 		shared.proc.KillChild(ctx)
 		return nil, err
 	}
-	if opts.Resume != nil {
+	if opts.Resume != nil || opts.Fork != nil {
 		sc.ResumeMeter(reply, "missing_codex_resume_baseline")
+	}
+	if opts.Ephemeral {
+		sc.MarkUnresumable()
 	}
 	sc.EmitRoot(core.EventKind{Type: core.EventSessionStarted, SessionID: threadID, Model: opened.Model})
 	var initialTitle *string
 	if trimmed := strings.TrimSpace(opened.Thread.Name); trimmed != "" {
 		initialTitle = &trimmed
 	}
+	var tierPtr *string
+	if serviceTier != "" && serviceTier != "default" {
+		tierPtr = &serviceTier
+	}
 	sess := &codexSessionState{
-		core:         sc,
-		projector:    NewCodexProjector(threadID),
-		threadID:     threadID,
-		sessionTitle: initialTitle,
-		approvals:    core.NewPendingTable[codexPendingApproval](),
-		cwd:          opts.Cwd,
-		outputSchema: opts.OutputSchema,
-		model:        reqModel,
-		effort:       trimNonEmptyPtr(opts.Effort),
+		core:               sc,
+		projector:          NewCodexProjector(threadID),
+		threadID:           threadID,
+		sessionTitle:       initialTitle,
+		approvals:          core.NewPendingTable[codexPendingApproval](),
+		questions:          core.NewPendingTable[codexPendingQuestion](),
+		inheritPermissions: opts.InheritsNativePermissions(),
+		hostQuestions:      opts.HostsUserQuestions(),
+		cwd:                opts.Cwd,
+		outputSchema:       opts.OutputSchema,
+		model:              reqModel,
+		effort:             trimNonEmptyPtr(opts.Effort),
+		serviceTier:        tierPtr,
 	}
 	shared.sessionMu.Lock()
 	shared.session = sess
@@ -429,7 +473,9 @@ func (r *CodexRuntime) Open(ctx context.Context, opts core.SessionOptions) (core
 	if msg, ok := shared.proc.ExitMessage(); ok {
 		shared.proc.FinishExit(sess.core, msg)
 	}
-	return core.NewCoreSession(sc, &codexDriver{shared: shared}, r.Capabilities()), nil
+	cs := core.NewCoreSession(sc, &codexDriver{shared: shared}, r.Capabilities())
+	cs.ApplySessionOptions(&opts)
+	return cs, nil
 }
 
 func codexWindowLabel(minutes *float64) string {

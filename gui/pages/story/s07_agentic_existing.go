@@ -58,7 +58,8 @@ func agentComposerStory() StorySpec {
 	declare := func(k *Knobs) {
 		k.Bool("working", "Agent Working", false)
 		k.Bool("zh", "Chinese UI", true)
-		k.Enum("mode", "Permission Mode", "ask", "ask", "acceptEdits", "plan", "readOnly", "bypass")
+		k.Enum("mode", "Permission Mode", "bypass", "bypass", "inherit", "plan", "readOnly", "acceptEdits", "ask")
+		k.Bool("user_questions", "UserQuestions (host)", true)
 		k.Bool("telemetry", "Telemetry Drawer", false)
 		k.Bool("queued", "Queued Prompts", false)
 		k.Bool("quote", "Context Quote", true)
@@ -74,7 +75,8 @@ func agentComposerStory() StorySpec {
 		Render: func(p design.Palette, k *Knobs, d Dataset) {
 			declare(k)
 			working, zh := k.Bool("working", "Agent Working", false), k.Bool("zh", "Chinese UI", true)
-			mode := k.Enum("mode", "Permission Mode", "ask", "ask", "acceptEdits", "plan", "readOnly", "bypass")
+			mode := k.Enum("mode", "Permission Mode", "bypass", "bypass", "inherit", "plan", "readOnly", "acceptEdits", "ask")
+			uq := k.Bool("user_questions", "UserQuestions (host)", true)
 			telemetry, queued, quoteOn, swarmChip := k.Bool("telemetry", "Telemetry Drawer", false), k.Bool("queued", "Queued Prompts", false), k.Bool("quote", "Context Quote", true), k.Bool("swarm", "Swarm Chip", true)
 
 			draftInit := "请把 #128 的限流改造拆成两步，先看 @internal/server/gateway/limiter.go 再补测试"
@@ -124,7 +126,7 @@ func agentComposerStory() StorySpec {
 				snap := chat.ComposerSnapshot{
 					SessionID: "sess_demo", RuntimeDisplayName: "Antigravity",
 					ModelTriggerLabel: modelLabel(s(model)), ActiveAgentID: s(agent), ActiveRuntime: "antigravity", ActiveModel: s(model), ActiveEffort: s(effort),
-					PermissionMode: s(mode), Agents: []chat.AgentOption{{ID: "antigravity", Name: "Antigravity", Runtime: "antigravity"}, {ID: "claude", Name: "Claude Code", Runtime: "claude"}},
+					PermissionMode: s(mode), UserQuestionsOff: !b(uq), Agents: []chat.AgentOption{{ID: "antigravity", Name: "Antigravity", Runtime: "antigravity"}, {ID: "claude", Name: "Claude Code", Runtime: "claude"}},
 					Models: models, EffortLevels: []string{"low", "medium", "high"},
 					SlashCommands: []chat.SlashCommandInput{{Name: "compact", Description: "Compact context"}, {Name: "review", Description: "Review staged diff", ArgumentHint: "[path]"}, {Name: "plan", Description: "Propose a plan first"}},
 					MentionFiles:  []chat.MentionFileItem{{Path: "internal/server/gateway/limiter.go", Name: "limiter.go", Badge: chat.MentionBadgeModified, Kind: "file"}, {Path: "gui/pages/story/registry.go", Name: "registry.go", Badge: chat.MentionBadgeOpen, Kind: "file"}},
@@ -175,9 +177,10 @@ func agentComposerStory() StorySpec {
 					OnSelectModel:    func(id string) { model.Set(id); modelMenu.Set(false) },
 					OnSelectEffort:   func(e string) { effort.Set(e) },
 					OnSelectAgent:    func(id, _ string) { agent.Set(id) },
-					OnSelectPermMode: func(m chat.SessionPermMode) { mode.Set(string(m)); modeMenu.Set(false) },
+					OnSelectPermMode:    func(m chat.SessionPermMode) { mode.Set(string(m)); modeMenu.Set(false) },
+					OnToggleUserQuestions: func() { uq.Set(!uq.Peek()); last.Set(fmt.Sprintf("userQuestions=%v", uq.Peek())) },
 					OnCyclePermMode: func() {
-						mode.Set(map[string]string{"ask": "acceptEdits", "acceptEdits": "plan", "plan": "readOnly", "readOnly": "bypass"}[mode.Peek()])
+						mode.Set(map[string]string{"bypass": "inherit", "inherit": "plan", "plan": "readOnly", "readOnly": "bypass"}[mode.Peek()])
 					},
 					OnExecuteSlash: func(it chat.SlashItem) { last.Set("slash: /" + it.Name); draft.Set("") },
 					OnStepAutocomplete: func(delta, total int) {

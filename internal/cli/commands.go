@@ -418,8 +418,18 @@ type AgentDeleteCmd struct {
 }
 
 type RuntimeCmd struct {
-	List    struct{} `cmd:"" help:"List detected coding runtimes."`
-	Refresh struct{} `cmd:"" help:"Re-probe installed coding runtimes."`
+	List    struct{}      `cmd:"" help:"List detected coding runtimes."`
+	Refresh struct{}      `cmd:"" help:"Re-probe installed coding runtimes."`
+	Mcp     RuntimeMcpCmd `cmd:"" help:"Serve the OAR heterogeneous subagent MCP server over stdio."`
+}
+
+type RuntimeMcpCmd struct {
+	Runtimes       []string `name:"runtime" sep:"," help:"Optional comma-separated or repeated list of allowed runtime IDs."`
+	MaxRunning     int      `name:"max-running" default:"0" help:"Max concurrently running subagents (default 4)."`
+	MaxDepth       int      `name:"max-depth" default:"0" help:"Max nested subagent delegation depth (default 1)."`
+	RecordDir      string   `name:"record-dir" help:"Optional directory for subagent voyage JSONL recordings."`
+	Cwd            string   `name:"cwd" help:"Optional default working directory for spawned subagents."`
+	PermissionMode string   `name:"permission-mode" enum:",Ask,AcceptEdits,Bypass,Plan" default:"" help:"Permission policy for spawned subagents (default Bypass)."`
 }
 
 type MemoryCmd struct {

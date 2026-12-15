@@ -601,6 +601,10 @@ func (s *RemoteSession) RespondInteraction(ctx context.Context, requestID string
 	return s.sendRespond(ctx, requestID, payload)
 }
 
+func (s *RemoteSession) AnswerQuestion(ctx context.Context, requestID string, answer oarcore.UserQuestionAnswer) error {
+	return s.RespondInteraction(ctx, requestID, oarcore.QuestionAnswerToInteractionDecision(nil, answer))
+}
+
 func (s *RemoteSession) sendRespond(ctx context.Context, targetID string, payload machineproto.MachineRespondPayload) error {
 	reqID := "resp_" + strings.ReplaceAll(uuid.New().String(), "-", "")
 	frame := machineproto.MachineWireFrame{

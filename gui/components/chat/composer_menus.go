@@ -515,24 +515,38 @@ func ModelPopover(p design.Palette, props ModelPopoverProps) {
 		})
 }
 
-// PermissionModeMenu renders the 5-mode Permission Mode menu.
+// PermissionModeMenu renders the OAR permission & user-question policy menu with host questions enabled.
 func PermissionModeMenu(p design.Palette, activeMode string, zh bool, onSelect func(SessionPermMode)) {
+	PermissionPolicyMenu(p, activeMode, true, zh, onSelect, nil)
+}
+
+// PermissionPolicyMenu renders the OAR execution policy selector (YOLO default + Native inherit + Plan/Read-only)
+// and the dedicated `userQuestions: "host"` (`AnswerQuestion`) interactive toggle.
+func PermissionPolicyMenu(
+	p design.Palette,
+	activeMode string,
+	userQuestionsOn bool,
+	zh bool,
+	onSelect func(SessionPermMode),
+	onToggleUserQuestions func(),
+) {
 	modes := []SessionPermMode{
-		SessionPermModeAsk,
-		SessionPermModeAcceptEdits,
 		SessionPermModeBypass,
+		SessionPermModeInherit,
 		SessionPermModePlan,
 		SessionPermModeReadOnly,
 	}
 	myui.Column().
 		Label("chat-permission-menu").
-		Style(style.Width(260), style.NoShrink(true), style.Gap(2)).
+		Style(style.Width(288), style.NoShrink(true), style.Gap(2)).
 		Children(func() {
+			secHdr := design.PickLocale(zh, "OAR 执行权限策略", "OAR Execution Policy")
+			design.Text(secHdr, design.RoleCaption, p, style.Padding(2, 8, 2, 8))
 			for _, m := range modes {
 				cur := m
 				curStr := string(cur)
 				icon, label, hint := PermissionModeDisplay(curStr, zh)
-				active := activeMode == curStr || (activeMode == "" && cur == SessionPermModeAsk)
+				active := activeMode == curStr || (activeMode == "" && cur == SessionPermModeBypass)
 				bg := style.Transparent
 				if active {
 					bg = p.Selected
@@ -540,16 +554,36 @@ func PermissionModeMenu(p design.Palette, activeMode string, zh bool, onSelect f
 				myui.ButtonBase().
 					Label("chat-permission-mode-"+curStr).
 					Tooltip(label+" — "+hint).
-					Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Padding(6, 8, 6, 8), style.Gap(8), style.Align(style.Start), style.Radius(6), style.Background(bg), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
+					Style(
+						style.Direction(style.Horizontal),
+						style.Width(style.Percent(100)),
+						style.Padding(6, 8, 6, 8),
+						style.Gap(8),
+						style.Align(style.Start),
+						style.Radius(6),
+						style.Background(bg),
+						style.Cursor(style.CursorPointer),
+						style.Hover(style.Background(p.Hover)),
+						style.Pressed(style.Opacity(0.88)),
+					).
 					OnClick(func() {
 						if onSelect != nil {
 							onSelect(cur)
 						}
 					}).
 					Children(func() {
-						design.Icon(icon, 12.5, p.Muted)
+						iconCol := p.Muted
+						if active {
+							iconCol = p.Accent
+						}
+						design.Icon(icon, 12.5, iconCol)
 						myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-							design.Text(label, design.RoleMuted, p, style.TextColor(p.Ink))
+							myui.Row().Style(style.Align(style.Center), style.Gap(5)).Children(func() {
+								design.Text(label, design.RoleMuted, p, style.TextColor(p.Ink))
+								if cur == SessionPermModeBypass {
+									design.Tag(design.PickLocale(zh, "默认", "Default"), design.TagToneOk, p)
+								}
+							})
 							design.Text(hint, design.RoleCaption, p, style.TextColor(p.Muted))
 						})
 						if active {
@@ -557,6 +591,47 @@ func PermissionModeMenu(p design.Palette, activeMode string, zh bool, onSelect f
 						}
 					})
 			}
+
+			myui.Box().Style(style.Width(style.Percent(100)), style.Height(1), style.Background(p.Line), style.Margin(4, 0, 4, 0))
+
+			qTitle := design.PickLocale(zh, "允许向我提问 (host)", "Allow agent questions (host)")
+			qHint := design.PickLocale(zh, "仅交互式提问等待 AnswerQuestion；关闭后无人值守自动跳过", "Wait for AnswerQuestion on prompts; auto-decline when off")
+			myui.ButtonBase().
+				Label("chat-user-questions-toggle").
+				Tooltip(qTitle+" — "+qHint).
+				Style(
+					style.Direction(style.Horizontal),
+					style.Width(style.Percent(100)),
+					style.Padding(6, 8, 6, 8),
+					style.Gap(8),
+					style.Align(style.Center),
+					style.Justify(style.SpaceBetween),
+					style.Radius(6),
+					style.Cursor(style.CursorPointer),
+					style.Hover(style.Background(p.Hover)),
+					style.Pressed(style.Opacity(0.88)),
+				).
+				OnClick(func() {
+					if onToggleUserQuestions != nil {
+						onToggleUserQuestions()
+					}
+				}).
+				Children(func() {
+					design.Icon("chat", 12.5, p.Water)
+					myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+						design.Text(qTitle, design.RoleMuted, p, style.TextColor(p.Ink))
+						design.Text(qHint, design.RoleCaption, p, style.TextColor(p.Muted))
+					})
+					pillBg, pillFg, pillTxt := p.Selected, p.Muted, "OFF"
+					if userQuestionsOn {
+						pillBg, pillFg, pillTxt = p.OkSoft, p.OkInk, "ON"
+					}
+					myui.Box().
+						Style(style.Padding(2, 7, 2, 7), style.Radius(999), style.Background(pillBg), style.NoShrink(true)).
+						Children(func() {
+							myui.Text(pillTxt).Style(design.FontMono(), style.FontSize(10), style.FontWeight(design.FontWeightMedium), style.TextColor(pillFg), style.SingleLine(true))
+						})
+				})
 		})
 }
 

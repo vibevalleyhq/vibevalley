@@ -94,6 +94,10 @@ func handshake(ctx context.Context, conn *jsonRPCConn, shared *acpShared, opts *
 		}
 		initReply = res
 	default:
+		var initMeta jsonObj
+		if IsOpencodeRuntime(shared.runtimeID) {
+			initMeta = jsonObj{OpencodeChildUpdatesCap: mustMarshalJSON(true)}
+		}
 		params := mustMarshalJSON(acpGenericInitParams{
 			ProtocolVersion: 1,
 			ClientCapabilities: agyInitClientCaps{
@@ -102,6 +106,7 @@ func handshake(ctx context.Context, conn *jsonRPCConn, shared *acpShared, opts *
 					WriteTextFile: false,
 				},
 				Terminal: false,
+				Meta:     initMeta,
 			},
 			ClientInfo: acpClientInfo{
 				Name:    "vibevalley",
@@ -117,6 +122,15 @@ func handshake(ctx context.Context, conn *jsonRPCConn, shared *acpShared, opts *
 			return nil, core.ProtocolError(acpError("initialize", rErr))
 		}
 		initReply = res
+	}
+
+	var steerSupportedOverride *bool
+	var attributionOverride core.AttributionTier
+	if IsOpencodeRuntime(shared.runtimeID) {
+		adv := OpencodeSteeringAdvertised(initReply)
+		shared.opencodeV2Steer.Store(adv)
+		steerSupportedOverride = &adv
+		attributionOverride = core.AttributionNested
 	}
 
 	authError := func(contextStr string, rErr *core.JSONRPCError) error {
@@ -261,6 +275,31 @@ func handshake(ctx context.Context, conn *jsonRPCConn, shared *acpShared, opts *
 	var sessionID string
 	var sessionReply json.RawMessage
 	switch {
+	case opts.Fork != nil && strings.TrimSpace(opts.Fork.SessionID) != "":
+		if opts.Fork.Through != nil && strings.TrimSpace(*opts.Fork.Through) != "" {
+			return nil, core.UnsupportedError("fork", fmt.Sprintf("%s supports whole-session fork only (fork.through is unsupported)", name))
+		}
+		if !sessionCapability("fork") {
+			return nil, core.UnsupportedError("fork", fmt.Sprintf("%s does not advertise session/fork", name))
+		}
+		forkParams := mustMarshalJSON(acpResumeOrLoadParams{
+			SessionID:    strings.TrimSpace(opts.Fork.SessionID),
+			Cwd:          opts.Cwd,
+			McpServers:   mcpServers,
+			SystemPrompt: systemPrompt,
+			Meta:         meta,
+		})
+		res, rErr, ioErr := conn.sendRequest(ctx, "session/fork", forkParams)
+		if ioErr != nil || rErr != nil {
+			return nil, openError("session/fork", rErr, ioErr)
+		}
+		sid, ok := strOf(res, "sessionId")
+		if !ok || sid == "" {
+			return nil, core.ProtocolError("session/fork returned no sessionId")
+		}
+		sessionID = sid
+		sessionReply = res
+
 	case opts.Resume == nil:
 		params := mustMarshalJSON(acpNewSessionParams{
 			Cwd:          opts.Cwd,
@@ -452,48 +491,50 @@ func handshake(ctx context.Context, conn *jsonRPCConn, shared *acpShared, opts *
 		availableModes = optionModes
 	}
 
-	effMode := opts.PermissionMode.Effective()
-	switch shared.flavor {
-	case FlavorAntigravity:
-		wireMode, err := wireModeForAntigravity(effMode, availableModes, false)
-		if err != nil {
-			return nil, core.UnsupportedError("permission_mode", err.Error())
-		}
-		if wireMode != nil {
-			if err := applyWireMode(ctx, conn, sessionID, modes, modeOption, hasModeOption, *wireMode); err != nil {
-				return nil, err
+	if !opts.InheritsNativePermissions() {
+		effMode := opts.PermissionMode.Effective()
+		switch shared.flavor {
+		case FlavorAntigravity:
+			wireMode, err := wireModeForAntigravity(effMode, availableModes, false)
+			if err != nil {
+				return nil, core.UnsupportedError("permission_mode", err.Error())
 			}
-		}
-	default:
-		if effMode != core.PermissionAsk {
-			var setErr error
-			attempted := false
-			if matched, ok := MatchingMode(effMode, modes); ok {
-				attempted = true
-				rErr, ioErr := sendSetMode(ctx, conn, sessionID, matched)
-				if ioErr != nil {
-					setErr = core.UnsupportedError("permission_mode", ioErr.Error())
-				} else if rErr != nil {
-					setErr = core.UnsupportedError("permission_mode", acpError("the agent refused the mode", rErr))
+			if wireMode != nil {
+				if err := applyWireMode(ctx, conn, sessionID, modes, modeOption, hasModeOption, *wireMode); err != nil {
+					return nil, err
 				}
-			} else if matched, ok := MatchingMode(effMode, optionModes); ok && hasModeOption {
-				if configID, okID := strOf(modeOption, "id"); okID {
+			}
+		default:
+			if effMode != core.PermissionAsk {
+				var setErr error
+				attempted := false
+				if matched, ok := MatchingMode(effMode, modes); ok {
 					attempted = true
-					_, rErr, ioErr := sendSetConfigOption(ctx, conn, sessionID, configID, matched)
+					rErr, ioErr := sendSetMode(ctx, conn, sessionID, matched)
 					if ioErr != nil {
 						setErr = core.UnsupportedError("permission_mode", ioErr.Error())
 					} else if rErr != nil {
 						setErr = core.UnsupportedError("permission_mode", acpError("the agent refused the mode", rErr))
 					}
+				} else if matched, ok := MatchingMode(effMode, optionModes); ok && hasModeOption {
+					if configID, okID := strOf(modeOption, "id"); okID {
+						attempted = true
+						_, rErr, ioErr := sendSetConfigOption(ctx, conn, sessionID, configID, matched)
+						if ioErr != nil {
+							setErr = core.UnsupportedError("permission_mode", ioErr.Error())
+						} else if rErr != nil {
+							setErr = core.UnsupportedError("permission_mode", acpError("the agent refused the mode", rErr))
+						}
+					}
 				}
-			}
-			if attempted {
-				if setErr != nil {
-					return nil, setErr
+				if attempted {
+					if setErr != nil {
+						return nil, setErr
+					}
+				} else if effMode != core.PermissionAcceptEdits && effMode != core.PermissionBypass && !IsDSHRuntime(shared.runtimeID) {
+					known := append(append([]string(nil), modes...), optionModes...)
+					return nil, core.UnsupportedError("permission_mode", fmt.Sprintf("%s has no plan mode (its modes: %q)", name, known))
 				}
-			} else if effMode != core.PermissionAcceptEdits && effMode != core.PermissionBypass && !IsDSHRuntime(shared.runtimeID) {
-				known := append(append([]string(nil), modes...), optionModes...)
-				return nil, core.UnsupportedError("permission_mode", fmt.Sprintf("%s has no plan mode (its modes: %q)", name, known))
 			}
 		}
 	}
@@ -506,15 +547,17 @@ func handshake(ctx context.Context, conn *jsonRPCConn, shared *acpShared, opts *
 	}
 
 	return &openedSession{
-		sessionID:      sessionID,
-		model:          modelPtr,
-		title:          title,
-		imageInput:     imageInput,
-		session:        sessionReply,
-		probedModels:   probedModels,
-		hasProbed:      hasProbed,
-		availableModes: availableModes,
-		configOptions:  configOptions,
+		sessionID:       sessionID,
+		model:           modelPtr,
+		title:           title,
+		imageInput:      imageInput,
+		session:         sessionReply,
+		probedModels:    probedModels,
+		hasProbed:       hasProbed,
+		availableModes:  availableModes,
+		configOptions:   configOptions,
+		steerSupported:  steerSupportedOverride,
+		attributionTier: attributionOverride,
 	}, nil
 }
 

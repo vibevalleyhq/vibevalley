@@ -46,23 +46,22 @@ func TestChatHarnessPriorityAntigravityFirstPiSecond(t *testing.T) {
 		t.Fatalf("unexpected fallback harness order: %+v", fallback)
 	}
 
-	// Case 5: Antigravity defaults to Auto (bypass) permission mode; other runtimes default to Ask.
+	// Case 5: All runtimes default to OAR YOLO (bypass) permission mode with host userQuestions enabled.
 	pg := New()
 	if pg.ActivePermissionMode != protocol.SessionPermissionModeBypass {
 		t.Fatalf("default Page.ActivePermissionMode = %q, want %q", pg.ActivePermissionMode, protocol.SessionPermissionModeBypass)
 	}
-	if got := defaultPermissionModeForRuntime("antigravity"); got != protocol.SessionPermissionModeBypass {
-		t.Fatalf("defaultPermissionModeForRuntime(antigravity) = %q, want %q", got, protocol.SessionPermissionModeBypass)
+	if pg.DisableUserQuestions {
+		t.Fatalf("expected userQuestions: host enabled by default on Page")
 	}
-	if got := defaultPermissionModeForRuntime("agy"); got != protocol.SessionPermissionModeBypass {
-		t.Fatalf("defaultPermissionModeForRuntime(agy) = %q, want %q", got, protocol.SessionPermissionModeBypass)
-	}
-	if got := defaultPermissionModeForRuntime("claude"); got != protocol.SessionPermissionModeAsk {
-		t.Fatalf("defaultPermissionModeForRuntime(claude) = %q, want %q", got, protocol.SessionPermissionModeAsk)
+	for _, rtID := range []string{"antigravity", "agy", "claude", "codex", "kimi", "minimax-code", "opencode"} {
+		if got := defaultPermissionModeForRuntime(rtID); got != protocol.SessionPermissionModeBypass {
+			t.Fatalf("defaultPermissionModeForRuntime(%s) = %q, want %q", rtID, got, protocol.SessionPermissionModeBypass)
+		}
 	}
 	pg.selectChatAgent(nil, "claude", "claude")
-	if pg.ActivePermissionMode != protocol.SessionPermissionModeAsk {
-		t.Fatalf("after switching to claude, ActivePermissionMode = %q, want %q", pg.ActivePermissionMode, protocol.SessionPermissionModeAsk)
+	if pg.ActivePermissionMode != protocol.SessionPermissionModeBypass {
+		t.Fatalf("after switching to claude, ActivePermissionMode = %q, want %q", pg.ActivePermissionMode, protocol.SessionPermissionModeBypass)
 	}
 	pg.selectChatAgent(nil, "antigravity", "antigravity")
 	if pg.ActivePermissionMode != protocol.SessionPermissionModeBypass {

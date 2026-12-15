@@ -44,7 +44,7 @@ type SessionCore struct {
 	mu             sync.Mutex
 	state          CoreState
 	afterTurnMu    sync.Mutex
-	afterTurn      func()
+	afterTurn      func(StopReason)
 	nextFrameToken atomic.Uint64
 	tasks          *kitcore.TaskGroup
 }
@@ -113,7 +113,7 @@ func (c *SessionCore) MarkUnresumable() {
 
 func (c *SessionCore) external() bool {
 	switch c.runtimeID {
-	case "claude", "codex", "antigravity", "pi", "dsh", "qwen", "qoder", "kimi", "grok", "opencode", "codebuddy":
+	case "claude", "codex", "antigravity", "pi", "dsh", "qwen", "qoder", "kimi", "grok", "opencode", "codebuddy", "minimax-code":
 		return true
 	}
 	return strings.HasPrefix(c.runtimeID, "acp:")
@@ -265,7 +265,7 @@ func (c *SessionCore) recordLocked(rec VoyageRecord) {
 		fanoutRecords(&c.state.Recording.RecordSubscribers, rec, c.SessionID())
 	}
 	if c.state.Recording.RecordPath == "" {
-		c.state.Recording.RecordHub.push(rec)
+		c.state.Recording.pushRetainedRecord(rec)
 	}
 }
 
@@ -466,6 +466,18 @@ func (c *SessionCore) emitLocked(frameToken uint64, agentPath []string, kind Eve
 	if agentPath == nil {
 		agentPath = []string{}
 	}
+	if len(agentPath) == 0 && kind.Type == EventError && kind.Failure == nil && strings.TrimSpace(kind.Message) != "" {
+		fd := ParseFailure(kind.Message)
+		kind.Failure = &fd
+	}
+	if len(agentPath) == 0 && kind.Type == EventTurnFinished && kind.Reason == StopError && kind.Failure == nil {
+		reason := "runtime failed"
+		if c.state.Lifecycle.LastError != nil && strings.TrimSpace(*c.state.Lifecycle.LastError) != "" {
+			reason = *c.state.Lifecycle.LastError
+		}
+		fd := ParseFailure(reason)
+		kind.Failure = &fd
+	}
 	ev := Event{
 		Seq:       c.state.EventHub.total,
 		AgentPath: agentPath,
@@ -517,8 +529,13 @@ func (c *SessionCore) emitLocked(frameToken uint64, agentPath []string, kind Eve
 					if c.state.Lifecycle.LastError != nil {
 						reason = *c.state.Lifecycle.LastError
 					}
+					fd := ParseFailure(reason)
+					if ev.Kind.Failure != nil {
+						fd = *ev.Kind.Failure
+					}
 					outObj["reason"] = mustJSON(reason)
-					outObj["failure"] = mustJSON(ClassifyFailure(reason))
+					outObj["failure"] = mustJSON(string(fd.Class))
+					outObj["failureDetail"] = mustJSON(fd)
 					evObj["outcome"] = mustJSON(outObj)
 					envelope.Events[i] = mustJSON(evObj)
 					break
@@ -582,7 +599,7 @@ func (c *SessionCore) emitLocked(frameToken uint64, agentPath []string, kind Eve
 		}
 		c.state.Subscribers = nil
 	}
-	c.state.EventHub.push(ev)
+	c.pushRetainedEventLocked(ev)
 	return sid, observed
 }
 
@@ -599,7 +616,7 @@ func (c *SessionCore) emitWithToken(token uint64, agentPath []string, kind Event
 		hook := c.afterTurn
 		c.afterTurnMu.Unlock()
 		if hook != nil {
-			hook()
+			hook(kind.Reason)
 		}
 	}
 }

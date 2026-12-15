@@ -61,10 +61,11 @@ type PromptDockProps struct {
 	OnCopyDetail          func(requestID, detail string)
 	OnRespondPermission   func(req PermissionPrompt, decision PermissionDecision, reason string) bool
 	OnRespondPlan         func(req PermissionPrompt, approve bool, revision string) bool
-	InteractionChoices    func(requestID string) map[string]bool
-	OnToggleOption        func(req InteractionPrompt, optionID string)
-	OnSubmitInteraction   func(req InteractionPrompt, picked map[string]bool) bool
-	OnCancelInteraction   func(req InteractionPrompt) bool
+	InteractionChoices      func(requestID string) map[string]bool
+	OnToggleOption          func(req InteractionPrompt, optionID string)
+	OnSubmitInteraction     func(req InteractionPrompt, picked map[string]bool) bool
+	OnSubmitQuestionAnswers func(req InteractionPrompt, answers map[string]PromptItemAnswer) bool
+	OnCancelInteraction     func(req InteractionPrompt) bool
 	RenderPlanMarkdown    func(requestID, markdown string)
 	RegisterPermShortcuts bool
 }
@@ -599,11 +600,15 @@ func PermissionCard(p design.Palette, req PermissionPrompt, props PromptDockProp
 	})
 }
 
-// InteractionCard renders an interactive single/multi-select question card inside PromptDock by forwarding to AskUserCard.
+// InteractionCard renders an OAR multi-question, secret-aware UserQuestionCard inside PromptDock.
 func InteractionCard(p design.Palette, req InteractionPrompt, props PromptDockProps) {
 	var replySig *myui.Signal[string]
+	var itemSigFn func(questionID string) *myui.Signal[string]
 	if props.PromptInputSignal != nil {
 		replySig = props.PromptInputSignal("interaction", req.RequestID)
+		itemSigFn = func(questionID string) *myui.Signal[string] {
+			return props.PromptInputSignal("interaction_q:"+questionID, req.RequestID)
+		}
 	}
 	var rawChoices map[string]bool
 	if props.InteractionChoices != nil {
@@ -613,17 +618,26 @@ func InteractionCard(p design.Palette, req InteractionPrompt, props PromptDockPr
 	if props.PromptError != nil {
 		errText = props.PromptError(req.RequestID)
 	}
-	AskUserCard(p, AskUserCardProps{
-		RequestID:      req.RequestID,
-		Header:         req.Header,
-		Question:       req.Question,
-		MultiSelect:    req.MultiSelect,
-		AllowCustom:    req.AllowCustom,
-		Options:        req.Options,
-		Picked:         rawChoices,
-		CustomInputSig: replySig,
-		Error:          errText,
-		Zh:             props.Zh,
+	var submitAnswers func(map[string]PromptItemAnswer) bool
+	if props.OnSubmitQuestionAnswers != nil {
+		submitAnswers = func(answers map[string]PromptItemAnswer) bool {
+			return props.OnSubmitQuestionAnswers(req, answers)
+		}
+	}
+	UserQuestionCard(p, UserQuestionCardProps{
+		RequestID:       req.RequestID,
+		Header:          req.Header,
+		Question:        req.Question,
+		MultiSelect:     req.MultiSelect,
+		AllowCustom:     req.AllowCustom,
+		Secret:          req.Secret,
+		Options:         req.Options,
+		Questions:       req.Questions,
+		Picked:          rawChoices,
+		CustomInputSig:  replySig,
+		ItemInputSignal: itemSigFn,
+		Error:           errText,
+		Zh:              props.Zh,
 		OnToggleOption: func(optionID string) {
 			if props.OnToggleOption != nil {
 				props.OnToggleOption(req, optionID)
@@ -635,7 +649,8 @@ func InteractionCard(p design.Palette, req InteractionPrompt, props PromptDockPr
 			}
 			return false
 		},
-		OnSkip: func() bool {
+		OnSubmitAnswers: submitAnswers,
+		OnDecline: func() bool {
 			if props.OnCancelInteraction != nil {
 				return props.OnCancelInteraction(req)
 			}

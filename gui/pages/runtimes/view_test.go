@@ -38,3 +38,34 @@ func TestRuntimeSidebarPreservesNameAndVersion(t *testing.T) {
 		}
 	}
 }
+
+func TestRuntimeOarLifecycleAndInventorySections(t *testing.T) {
+	item := protocol.RuntimeInfo{
+		Id:           "kimi",
+		Preset:       protocol.RuntimePreset{Id: "kimi", Label: "Kimi Code"},
+		Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{Command: "/usr/local/bin/kimi", Version: new("2.7.5")}),
+		Settings:     protocol.RuntimeSettings{Enabled: true},
+	}
+	st := New()
+	st.SeedRuntimes([]protocol.RuntimeInfo{item}, "kimi")
+	tt := myui.NewTester(func() {
+		myui.Column().Style(style.Width(760)).Children(func() {
+			renderRuntimeOarSections(nil, design.LightPalette, st, item)
+		})
+	}, 760, 720)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+
+	if _, ok := tt.Find("oar-lifecycle-card-kimi"); !ok {
+		t.Fatalf("expected oar-lifecycle-card-kimi to mount")
+	}
+	if _, ok := tt.Find("oar-inventory-card-kimi"); !ok {
+		t.Fatalf("expected oar-inventory-card-kimi to mount")
+	}
+	if err := tt.Click("oar-inventory-tab-kimi-mcp"); err != nil {
+		t.Fatalf("switch inventory tab to mcp: %v", err)
+	}
+	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
+		t.Fatalf("untracked %v static %v", tt.Untracked(), tt.StaticEffects())
+	}
+}

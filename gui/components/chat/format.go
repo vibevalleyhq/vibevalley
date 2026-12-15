@@ -557,16 +557,21 @@ func ExtractOutputFileLocations(output string, limit int) []OutputFileLocation {
 // PermissionModeDisplay returns the icon, label, and hint for a permission mode string.
 func PermissionModeDisplay(mode string, zh bool) (icon, label, hint string) {
 	switch mode {
+	case "", "bypass":
+		if zh {
+			return "bolt", "YOLO 全放行", "工具与命令默认全自动放行，仅交互提问等待回答"
+		}
+		return "bolt", "YOLO", "Auto-approve tools & commands by default; only questions wait"
+	case "inherit":
+		if zh {
+			return "lock", "原生权限", "继承 CLI 原生权限与沙箱配置 (nativePermissions: inherit)"
+		}
+		return "lock", "Native", "Leave CLI's native permission & sandbox config in charge (inherit)"
 	case "acceptEdits":
 		if zh {
 			return "edit", "自动改文件", "仅自动读写工作区内文件，执行命令仍需确认"
 		}
 		return "edit", "Accept edits", "Auto-edit workspace files only; ask before running commands"
-	case "bypass":
-		if zh {
-			return "bolt", "自动放行", "自动批准常规命令与文件修改，无需逐次确认"
-		}
-		return "bolt", "Auto", "Auto-approve routine commands & file edits without prompting"
 	case "plan":
 		if zh {
 			return "log", "先给方案", "仅只读分析并输出方案，批准后再修改文件"

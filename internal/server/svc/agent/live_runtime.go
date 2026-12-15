@@ -31,6 +31,7 @@ type LiveSessionOpen struct {
 	Model                 *string
 	Effort                *string
 	PermissionMode        protocol.SessionPermissionMode
+	UserQuestions         *bool
 	BinPath               *string
 	Env                   map[string]string
 	Resume                *string
@@ -77,8 +78,8 @@ type LiveRuntimePort interface {
 	StopSession(ctx context.Context, sessionID string) error
 	CloseSession(ctx context.Context, sessionID string) error
 	RespondPermission(ctx context.Context, sessionID, requestID string, decision protocol.SessionPermissionDecision, message *string) error
-	RespondInteraction(ctx context.Context, sessionID, requestID string, optionID *string, optionIDs []string, text *string, cancelled bool) error
-	SetConfig(ctx context.Context, sessionID string, model, effort *string, mode *protocol.SessionPermissionMode) error
+	RespondInteraction(ctx context.Context, sessionID, requestID string, optionID *string, optionIDs []string, text *string, cancelled bool, answers map[string]protocol.SessionQuestionItemAnswer) error
+	SetConfig(ctx context.Context, sessionID string, model, effort *string, mode *protocol.SessionPermissionMode, userQuestions *bool) error
 	CompactSession(ctx context.Context, sessionID string) (string, error)
 	ReadChildTranscript(sessionID, conversationID string, limit int) []protocol.SessionChildStep
 }

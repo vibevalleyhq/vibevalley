@@ -22,9 +22,8 @@ func newUXTestShellAndPage(t *testing.T) (*shell.Shell, *Page) {
 func TestProjectsUXPermissionAndThoughtCopy(t *testing.T) {
 	// #001: Permission mode tooltip & subtitles explain file-edit vs command scope
 	for _, mode := range []protocol.SessionPermissionMode{
-		protocol.SessionPermissionModeAsk,
-		protocol.SessionPermissionModeAcceptEdits,
 		protocol.SessionPermissionModeBypass,
+		protocol.SessionPermissionModeInherit,
 		protocol.SessionPermissionModePlan,
 		protocol.SessionPermissionModeReadOnly,
 	} {

@@ -79,6 +79,7 @@ type managedLiveSession struct {
 	appliedModel        *string
 	appliedEffort       *string
 	appliedPerm         protocol.SessionPermissionMode
+	appliedQuestions    bool
 	lastTitle           string
 	lastResumeID        *string
 	resumeSynced        bool
@@ -175,14 +176,16 @@ func convertModelEntries(models []oarcore.ModelInfo) []protocol.ModelEntry {
 
 func toOARPermissionMode(mode protocol.SessionPermissionMode) oarcore.PermissionMode {
 	switch mode {
-	case protocol.SessionPermissionModeBypass:
-		return oarcore.PermissionBypass
+	case protocol.SessionPermissionModeInherit:
+		return ""
+	case protocol.SessionPermissionModeAsk:
+		return oarcore.PermissionAsk
 	case protocol.SessionPermissionModeAcceptEdits:
 		return oarcore.PermissionAcceptEdits
-	case protocol.SessionPermissionModePlan:
+	case protocol.SessionPermissionModePlan, protocol.SessionPermissionModeReadOnly:
 		return oarcore.PermissionPlan
 	default:
-		return oarcore.PermissionAsk
+		return oarcore.PermissionBypass
 	}
 }
 
@@ -219,11 +222,20 @@ func (b *Bridge) OpenSession(ctx context.Context, req svcagent.LiveSessionOpen) 
 func (b *Bridge) getOrOpenManagedSession(ctx context.Context, req svcagent.LiveSessionOpen) (*managedLiveSession, error) {
 	EnsureUserToolPath()
 	normRT := b.NormalizeRuntimeID(req.RuntimeID)
+	hostQuestions := true
+	if req.UserQuestions != nil {
+		hostQuestions = *req.UserQuestions
+	}
 	b.liveMu.Lock()
 	existing := b.liveSessions[req.SessionID]
+	if existing != nil && req.UserQuestions == nil {
+		existing.mu.Lock()
+		hostQuestions = existing.appliedQuestions
+		existing.mu.Unlock()
+	}
 	b.liveMu.Unlock()
 	if existing != nil && !existing.isDead() {
-		if existing.runtimeID == normRT && existing.reconcileConfig(ctx, req) {
+		if existing.runtimeID == normRT && existing.reconcileConfig(ctx, req, hostQuestions) {
 			return existing, nil
 		}
 		if req.Resume == nil {
@@ -255,6 +267,12 @@ func (b *Bridge) getOrOpenManagedSession(ctx context.Context, req svcagent.LiveS
 		Resume:                resumeOpt,
 		AppendSystemPrompt:    appendSys,
 		AdditionalDirectories: append([]string(nil), req.AdditionalDirectories...),
+	}
+	if req.PermissionMode == protocol.SessionPermissionModeInherit {
+		opts.NativePermissions = oarcore.NativePermissionsInherit
+	}
+	if hostQuestions {
+		opts.UserQuestions = oarcore.UserQuestionsHost
 	}
 	if req.BinPath != nil && strings.TrimSpace(*req.BinPath) != "" {
 		opts.BinPath = strings.TrimSpace(*req.BinPath)
@@ -291,6 +309,7 @@ func (b *Bridge) getOrOpenManagedSession(ctx context.Context, req svcagent.LiveS
 		appliedModel:        copyOptString(req.Model),
 		appliedEffort:       copyOptString(req.Effort),
 		appliedPerm:         req.PermissionMode,
+		appliedQuestions:    hostQuestions,
 		pendingSystemPrefix: inlineSysPrefix,
 	}
 
@@ -383,6 +402,31 @@ func (b *Bridge) pumpLiveSession(ms *managedLiveSession, rx <-chan oarcore.Event
 						Warning:     o.Warning,
 					})
 				}
+				var qItems []protocol.SessionQuestionItem
+				firstSecret := false
+				if k.QuestionPrompt != nil && len(k.QuestionPrompt.Questions) > 0 {
+					firstSecret = k.QuestionPrompt.Questions[0].Secret
+					qItems = make([]protocol.SessionQuestionItem, 0, len(k.QuestionPrompt.Questions))
+					for _, qi := range k.QuestionPrompt.Questions {
+						qiOpts := make([]protocol.SessionInteractionOption, 0, len(qi.Options))
+						for _, qo := range qi.Options {
+							qiOpts = append(qiOpts, protocol.SessionInteractionOption{
+								Id:          qo.ID,
+								Label:       qo.Label,
+								Description: qo.Description,
+							})
+						}
+						qItems = append(qItems, protocol.SessionQuestionItem{
+							Id:          qi.ID,
+							Question:    qi.Question,
+							Header:      qi.Header,
+							Options:     qiOpts,
+							MultiSelect: qi.MultiSelect,
+							AllowOther:  qi.AllowOther,
+							Secret:      qi.Secret,
+						})
+					}
+				}
 				sink.OnInteractionRequest(protocol.SessionInteractionRequest{
 					RequestId:   k.RequestID,
 					Question:    k.QuestionText,
@@ -390,6 +434,8 @@ func (b *Bridge) pumpLiveSession(ms *managedLiveSession, rx <-chan oarcore.Event
 					AllowCustom: k.AllowCustom,
 					Header:      k.Header,
 					MultiSelect: k.MultiSelect,
+					Secret:      firstSecret,
+					Questions:   qItems,
 				})
 			}
 		case oarcore.EventContextCompacted:
@@ -627,116 +673,6 @@ func (b *Bridge) CloseSession(ctx context.Context, sessionID string) error {
 	defer cancel()
 	ms.sess.Dispose(closeCtx)
 	return nil
-}
-
-// RespondPermission forwards a user permission decision to the live OAR session.
-func (b *Bridge) RespondPermission(ctx context.Context, sessionID, requestID string, decision protocol.SessionPermissionDecision, message *string) error {
-	b.liveMu.Lock()
-	ms := b.liveSessions[sessionID]
-	b.liveMu.Unlock()
-	if ms == nil || ms.sess == nil {
-		return nil
-	}
-	err := ms.sess.RespondPermission(ctx, requestID, toOARPermissionDecision(decision, message))
-	if err != nil && decision == protocol.SessionPermissionDecisionAllowAlways && isUnsupportedAgentError(err) {
-		return ms.sess.RespondPermission(ctx, requestID, oarcore.AllowOnce())
-	}
-	return err
-}
-
-// RespondInteraction forwards a user interaction reply to the live OAR session.
-func (b *Bridge) RespondInteraction(ctx context.Context, sessionID, requestID string, optionID *string, optionIDs []string, text *string, cancelled bool) error {
-	b.liveMu.Lock()
-	ms := b.liveSessions[sessionID]
-	b.liveMu.Unlock()
-	if ms == nil || ms.sess == nil {
-		return nil
-	}
-	var dec oarcore.InteractionDecision
-	switch {
-	case cancelled:
-		dec = oarcore.InteractionDecision{Kind: oarcore.InteractionCancel}
-	case len(optionIDs) > 0:
-		dec = oarcore.InteractionDecision{Kind: oarcore.InteractionSelectMany, OptionIDs: append([]string(nil), optionIDs...)}
-	case optionID != nil && *optionID != "":
-		dec = oarcore.InteractionDecision{Kind: oarcore.InteractionSelect, OptionID: *optionID}
-	case text != nil && strings.TrimSpace(*text) != "":
-		dec = oarcore.InteractionDecision{Kind: oarcore.InteractionCustom, Text: *text}
-	default:
-		dec = oarcore.InteractionDecision{Kind: oarcore.InteractionCancel}
-	}
-	return ms.sess.RespondInteraction(ctx, requestID, dec)
-}
-
-// CompactSession requests context compaction on the live OAR session.
-func (b *Bridge) CompactSession(ctx context.Context, sessionID string) (string, error) {
-	b.liveMu.Lock()
-	ms := b.liveSessions[sessionID]
-	b.liveMu.Unlock()
-	if ms == nil || ms.sess == nil {
-		return "compacted session history", nil
-	}
-	res, err := ms.sess.Control(ctx, oarcore.ActionCompact, "", "", "")
-	if err != nil {
-		return "", err
-	}
-	if res.Reason != "" {
-		return res.Reason, nil
-	}
-	return "compacted session history", nil
-}
-
-// ReadChildTranscript reads Antigravity / subagent child steps from the live OAR session.
-func (b *Bridge) ReadChildTranscript(sessionID, conversationID string, limit int) []protocol.SessionChildStep {
-	b.liveMu.Lock()
-	ms := b.liveSessions[sessionID]
-	b.liveMu.Unlock()
-	if ms == nil || ms.sess == nil {
-		return []protocol.SessionChildStep{}
-	}
-	if limit <= 0 {
-		limit = 50
-	}
-	raw := ms.sess.ReadChildTranscript(conversationID, limit)
-	out := make([]protocol.SessionChildStep, 0, len(raw))
-	for _, st := range raw {
-		calls := make([]protocol.SessionChildToolCall, 0, len(st.ToolCalls))
-		for _, tc := range st.ToolCalls {
-			calls = append(calls, protocol.SessionChildToolCall{
-				Name: tc.Name,
-				Args: tc.Summary,
-			})
-		}
-		var inTok, cacheTok, outTok *int64
-		if st.InputTokens != nil {
-			v := int64(*st.InputTokens)
-			inTok = &v
-		}
-		if st.CacheReadTokens != nil {
-			v := int64(*st.CacheReadTokens)
-			cacheTok = &v
-		}
-		if st.OutputTokens != nil {
-			v := int64(*st.OutputTokens)
-			outTok = &v
-		}
-		out = append(out, protocol.SessionChildStep{
-			StepIndex:       int64(st.StepIndex),
-			Source:          st.Source,
-			Kind:            st.Kind,
-			Status:          st.Status,
-			CreatedAt:       st.CreatedAt,
-			Model:           st.Model,
-			Thinking:        st.Thinking,
-			Content:         st.Content,
-			Error:           st.Error,
-			ToolCalls:       calls,
-			InputTokens:     inTok,
-			CacheReadTokens: cacheTok,
-			OutputTokens:    outTok,
-		})
-	}
-	return out
 }
 
 func (b *Bridge) closeAllLiveSessions(ctx context.Context) {

@@ -18,7 +18,7 @@
 | `internal/server/svc/agent/`、`internal/server/runtimebridge/` | 队友/模板/技能/记忆/会话服务，`LiveRuntimePort` 桥 |
 | `internal/server/mcp_gateway.go`、`internal/server/orchestration.go` | `/mcp` 网关与现状拼装 |
 | `internal/agent/profile/`、`internal/agent/machine/`、`internal/agent/memory/` | 运行环境预设/额度规则、无锁 `pool` 与 `gse` 分词/脱敏纯函数 |
-| `pkg/oar/`（`pkg/oar/acp`、`pkg/oar/mcp`） | 多环境驱动（`vivian`、Claude Code、Codex、Antigravity ACP、DeepSeek Harness ACP、OpenCode/Cursor/Kimi/Grok/Qwen/Qoder/CodeBuddy、`scripted`） |
+| `pkg/oar/`（`pkg/oar/acp`、`pkg/oar/mcp`） | 多环境驱动（`vivian`、Claude Code、Codex、Antigravity ACP、DeepSeek Harness ACP、Pi、OpenCode v2 `>= 2.3.0`、Kimi KAP `>= 2.7.3`、MiniMax Code、Grok/Qwen/Qoder/CodeBuddy、`scripted`）、`Crew` 子编队信箱与 `vibevalley runtime mcp`、智能投递 `Deliver`、错误分类 `FailureClass`、四大原生资产盘点 `Inventories`、本机安装/登录生命周期与 `forms`/`brands` |
 | `internal/store/{session,memory}.go`、`internal/core/` | 落盘与 `ChatWatch` 轨迹折叠、预览 |
 
 ## 执行与网关主线
@@ -42,6 +42,7 @@ flowchart LR
 - **统一持久化与挑人**：队友档案、自定义模板、技能与环境配置经 `svc/agent` 落盘 `server.db`（KV 与 `memory`/`session*` 表）；内置技能只读，`agent.template.update` 仅改职责、标签与人设，留名、外观与模型。派活按「点名 → 指定环境首个可用 → 界面选定 → `tags` 最高分」挑人。
 - **主助手门禁**：拒绝删改默认 `orchestrator`；首轮或压缩后发全量现状，其余发增量（非用户频道超 800 字截断，用户原话不截）。仅含用户原话时放行生图音频并启用 `cron`（否则置 `pending`）；高危调用挂起至 `session.approval.{list,resolve}` 单事务唤醒。
 - **双工具 `/mcp`**：仅暴露 `vv_list_tools` 与 `vv_call_tool`，按 `x-vibevalley-caller`（`user`/`orchestrator`/`session`/`remote`）裁权（`remote` 禁 `browser`/`computer`），按 `x-vibevalley-session-id` 先查 `inputSchema` 再调；`session` 的 `resource_read` 限自身、父工单、`blockedBy` 与频道。
+- **OAR 权限与多题脱敏提问**：会话默认按 YOLO（`Bypass`）全放行，可选 `NativePermissions: "inherit"` 交由运行时原生权限/沙箱裁决（未处理工具审批自动拒绝不挂起）；交互提问仅走 `UserQuestions: "host"` 与 `AnswerQuestion`（支持单次 `1..N` 多题、单选/多选、`allowOther` 自定义文本与无人值守自动跳过），标记 `secret: true` 的敏感回答直传运行时并在事件流与落盘轨迹中自动脱敏为 `[REDACTED]`。
 - **探测与运行机墙**：`RuntimeFleet` 单调代数防倒退；`probe_cache_v1` 同时校验 TTL、二进制 `mtime/size` 与环境配置文件指纹（如 `$CODEX_HOME/{config.toml,models_cache.json}`），失效即同步清空内存模型缓存；在线会话 `SetConfig` 实时下发（仅启动期生效的驱动在空闲时自动回收重建），Codex 通过 `config/read` 对齐默认模型并在 `turn/start` 透传模型与权限。启动注册 `LocalMachine`（`"local"`）；`/api/v1/machine/ws` 无或吊销令牌返 `401`，非 `SCOPE_REMOTE_MACHINE` 返 `403`。`vibevalley-cli machine up` 按 `seq`/`afterSeq` 续传并在 `127.0.0.1:0` 代理 `/mcp`（`--ephemeral` 不落盘且退出清 worktree）；`SandboxMachine` 退出毁容器。
 - **记忆与召回**：同队友共享 `memory` 表（≤ 300 字/条、上限 300 条，超限同事务汰最久未召回）；跳过相似度 ≥ 0.8，出站经 `rules.go` 脱敏，Agent 不改 `author: "user"`。开工前 `gse` 做 FTS 纯函数召回（排自写与已召回，≤ 8 条、≤ 1,600 字）。
 

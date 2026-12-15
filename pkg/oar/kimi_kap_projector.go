@@ -1,0 +1,661 @@
+package oar
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"vibevalley.dev/vibevalley/pkg/oar/core"
+)
+
+type kapPendingInteraction struct {
+	kind   string // "approval" or "question"
+	prompt core.UserQuestionPrompt
+}
+
+// KapProjector folds Kimi Agent Protocol (KAP) WebSocket frames into OAR events and subagent subscriptions.
+type KapProjector struct {
+	AbortRequested bool
+
+	agentPaths         map[string][]string
+	subscribedAgents   map[string]bool
+	taskAgentByID      map[string]string
+	seenInitialTurns   map[string]bool
+	historicalTurnIDs  map[string]bool
+	systemTurnIDs      map[string]bool
+	startedTurnIDs     map[string]bool
+	endedTurnIDs       map[string]bool
+	startedTaskIDs     map[string]bool
+	endedTaskIDs       map[string]bool
+	emittedTextLen     map[string]int
+	itemTypes          map[string]string
+	startedTools       map[string]bool
+	endedTools         map[string]bool
+	completeToolInputs map[string]string
+	seenInteractions   map[string]bool
+}
+
+// KapProjectedResult holds the folded output of one KAP WebSocket frame.
+type KapProjectedResult struct {
+	FrameType             string
+	AgentPath             []string
+	Events                []core.EventKind
+	SubscribeAgents       []string
+	ContextWindow         *[2]uint64
+	AutoApproveID         string
+	AutoDenyID            string
+	AutoDismissQuestionID string
+	PendingInteractionID  string
+	PendingInteraction    kapPendingInteraction
+}
+
+// NewKapProjector constructs a fresh KapProjector.
+func NewKapProjector() *KapProjector {
+	return &KapProjector{
+		agentPaths:         make(map[string][]string),
+		subscribedAgents:   map[string]bool{"main": true},
+		taskAgentByID:      make(map[string]string),
+		seenInitialTurns:   make(map[string]bool),
+		historicalTurnIDs:  make(map[string]bool),
+		systemTurnIDs:      make(map[string]bool),
+		startedTurnIDs:     make(map[string]bool),
+		endedTurnIDs:       make(map[string]bool),
+		startedTaskIDs:     make(map[string]bool),
+		endedTaskIDs:       make(map[string]bool),
+		emittedTextLen:     make(map[string]int),
+		itemTypes:          make(map[string]string),
+		startedTools:       make(map[string]bool),
+		endedTools:         make(map[string]bool),
+		completeToolInputs: make(map[string]string),
+		seenInteractions:   make(map[string]bool),
+	}
+}
+
+// TaskAgent returns the owning agent_id for taskID (defaulting to "main").
+func (p *KapProjector) TaskAgent(taskID string) string {
+	if ag, ok := p.taskAgentByID[taskID]; ok && ag != "" {
+		return ag
+	}
+	return "main"
+}
+
+func (p *KapProjector) recordChildAgent(parentPath []string, callID, childAgentID string, subs *[]string) {
+	if childAgentID == "" || childAgentID == "main" {
+		return
+	}
+	if _, ok := p.agentPaths[childAgentID]; !ok {
+		path := append(append([]string(nil), parentPath...), callID)
+		p.agentPaths[childAgentID] = path
+	}
+	if !p.subscribedAgents[childAgentID] {
+		p.subscribedAgents[childAgentID] = true
+		*subs = append(*subs, childAgentID)
+	}
+}
+
+// Feed projects one decoded KAP WebSocket JSON object into KapProjectedResult.
+func (p *KapProjector) Feed(frame map[string]json.RawMessage, mode core.PermissionMode) KapProjectedResult {
+	return p.FeedWithPolicy(frame, mode, false, true)
+}
+
+// FeedWithPolicy projects one decoded KAP WebSocket JSON object under explicit permission and question policies.
+func (p *KapProjector) FeedWithPolicy(frame map[string]json.RawMessage, mode core.PermissionMode, inheritPermissions, hostQuestions bool) KapProjectedResult {
+	frameType, _ := kapStr(frame["type"])
+	if frameType == "" {
+		frameType = "unknown"
+	}
+	agentID, _ := kapStr(frame["agent_id"])
+	if agentID == "" {
+		agentID = "main"
+	}
+	var agentPath []string
+	if agentID != "main" {
+		if known, ok := p.agentPaths[agentID]; ok {
+			agentPath = append([]string(nil), known...)
+		} else {
+			agentPath = []string{agentID}
+		}
+	}
+	out := KapProjectedResult{
+		FrameType: frameType,
+		AgentPath: agentPath,
+	}
+
+	switch frameType {
+	case "context":
+		var ctxWire struct {
+			UsedTokens        *uint64 `json:"used_tokens"`
+			Tokens            *uint64 `json:"tokens"`
+			ContextWindow     *uint64 `json:"context_window"`
+			ContextWindowSize *uint64 `json:"context_window_size"`
+		}
+		_ = json.Unmarshal(mustMarshalRaw(frame), &ctxWire)
+		used := ctxWire.UsedTokens
+		if used == nil {
+			used = ctxWire.Tokens
+		}
+		win := ctxWire.ContextWindow
+		if win == nil {
+			win = ctxWire.ContextWindowSize
+		}
+		if used != nil && win != nil && *win > 0 {
+			pair := [2]uint64{*used, *win}
+			out.ContextWindow = &pair
+		}
+
+	case "task":
+		p.projectTask(agentID, agentPath, frame, &out)
+
+	case "task.list":
+		var list struct {
+			Tasks []map[string]json.RawMessage `json:"tasks"`
+		}
+		if json.Unmarshal(mustMarshalRaw(frame), &list) == nil {
+			for _, t := range list.Tasks {
+				taskID, _ := kapStr(t["task_id"])
+				if taskID == "" {
+					continue
+				}
+				p.taskAgentByID[taskID] = agentID
+				childID, _ := kapStr(t["child_agent_id"])
+				callID, _ := kapStr(t["parent_tool_call_id"])
+				if callID == "" {
+					callID = taskID
+				}
+				p.recordChildAgent(agentPath, callID, childID, &out.SubscribeAgents)
+			}
+		}
+
+	case "interaction":
+		interID, _ := kapStr(frame["interaction_id"])
+		status, _ := kapStr(frame["status"])
+		kind, _ := kapStr(frame["kind"])
+		if interID != "" && status == "pending" && !p.seenInteractions[interID] {
+			p.seenInteractions[interID] = true
+			if kind == "question" {
+				if !hostQuestions {
+					out.AutoDismissQuestionID = interID
+				} else {
+					questionText, _ := kapStr(frame["question"])
+					if questionText == "" {
+						questionText, _ = kapStr(frame["description"])
+					}
+					var hdr *string
+					if h, okH := kapStr(frame["header"]); okH && strings.TrimSpace(h) != "" {
+						hs := strings.TrimSpace(h)
+						hdr = &hs
+					}
+					var rawOpts []struct {
+						ID          string `json:"id"`
+						Label       string `json:"label"`
+						Description string `json:"description"`
+					}
+					_ = json.Unmarshal(frame["options"], &rawOpts)
+					opts := make([]core.UserQuestionOption, 0, len(rawOpts))
+					for i, ro := range rawOpts {
+						oid := strings.TrimSpace(ro.ID)
+						if oid == "" {
+							oid = fmt.Sprintf("o%d", i)
+						}
+						lbl := strings.TrimSpace(ro.Label)
+						if lbl == "" {
+							lbl = oid
+						}
+						var desc *string
+						if ro.Description != "" {
+							d := ro.Description
+							desc = &d
+						}
+						opts = append(opts, core.UserQuestionOption{ID: oid, Label: lbl, Description: desc})
+					}
+					var flags struct {
+						MultiSelect bool `json:"multi_select"`
+						AllowOther  bool `json:"allow_other"`
+						Secret      bool `json:"secret"`
+					}
+					_ = json.Unmarshal(mustMarshalRaw(frame), &flags)
+					prompt := core.UserQuestionPrompt{
+						RequestID: interID,
+						Questions: []core.UserQuestionItem{{
+							ID:          "q0",
+							Question:    questionText,
+							Header:      hdr,
+							Options:     opts,
+							MultiSelect: flags.MultiSelect,
+							AllowOther:  flags.AllowOther || len(opts) == 0,
+							Secret:      flags.Secret,
+						}},
+					}
+					out.PendingInteractionID = interID
+					out.PendingInteraction = kapPendingInteraction{kind: "question", prompt: prompt}
+					out.Events = append(out.Events, core.NewQuestionRequestedEvent(prompt))
+				}
+			} else if inheritPermissions {
+				out.AutoDenyID = interID
+			} else if mode.Effective() == core.PermissionBypass {
+				out.AutoApproveID = interID
+			} else {
+				toolName, _ := kapStr(frame["tool_name"])
+				if toolName == "" {
+					toolName = "tool"
+				}
+				desc, _ := kapStr(frame["description"])
+				if desc == "" {
+					desc = toolName
+				}
+				inRaw := frame["input"]
+				if len(bytes.TrimSpace(inRaw)) == 0 {
+					inRaw = json.RawMessage("null")
+				}
+				out.PendingInteractionID = interID
+				out.PendingInteraction = kapPendingInteraction{kind: "approval"}
+				out.Events = append(out.Events, core.EventKind{
+					Type:      core.EventPermissionRequested,
+					RequestID: interID,
+					Tool:      toolName,
+					Input:     inRaw,
+					Summary:   desc,
+				})
+			}
+		}
+
+	case "turns":
+		var snap struct {
+			Turns []map[string]json.RawMessage `json:"turns"`
+		}
+		if json.Unmarshal(mustMarshalRaw(frame), &snap) == nil {
+			first := !p.seenInitialTurns[agentID]
+			p.seenInitialTurns[agentID] = true
+			if agentID == "main" && first {
+				for _, t := range snap.Turns {
+					tid, _ := kapStr(t["turn_id"])
+					st, _ := kapStr(t["status"])
+					if tid != "" && st == "ended" && !p.startedTurnIDs[tid] {
+						p.historicalTurnIDs[tid] = true
+						if tk, _ := kapStr(t["kind"]); tk == "system" {
+							p.systemTurnIDs[tid] = true
+						}
+					}
+				}
+			}
+			for _, t := range snap.Turns {
+				tid, _ := kapStr(t["turn_id"])
+				if tid != "" && p.historicalTurnIDs[tid] {
+					continue
+				}
+				p.projectTurnStart(agentID, t)
+				var itemsHolder struct {
+					Items []map[string]json.RawMessage `json:"items"`
+				}
+				if json.Unmarshal(mustMarshalRaw(t), &itemsHolder) == nil {
+					for _, item := range itemsHolder.Items {
+						ist, _ := kapStr(item["status"])
+						evType := "item.ended"
+						if ist == "running" {
+							evType = "item.started"
+						}
+						p.projectItem(evType, agentPath, tid, item, &out)
+					}
+				}
+				if st, _ := kapStr(t["status"]); st == "ended" {
+					p.projectTurnEnd(agentID, t, &out)
+				}
+			}
+		}
+
+	case "turn.started":
+		var holder struct {
+			Turn map[string]json.RawMessage `json:"turn"`
+		}
+		if json.Unmarshal(mustMarshalRaw(frame), &holder) == nil && holder.Turn != nil {
+			p.projectTurnStart(agentID, holder.Turn)
+		}
+
+	case "turn.ended":
+		var holder struct {
+			Turn map[string]json.RawMessage `json:"turn"`
+		}
+		if json.Unmarshal(mustMarshalRaw(frame), &holder) == nil && holder.Turn != nil {
+			p.projectTurnEnd(agentID, holder.Turn, &out)
+		}
+
+	case "item.started", "item.ended":
+		turnID, _ := kapStr(frame["turn_id"])
+		var holder struct {
+			Item map[string]json.RawMessage `json:"item"`
+		}
+		if json.Unmarshal(mustMarshalRaw(frame), &holder) == nil && holder.Item != nil {
+			p.projectItem(frameType, agentPath, turnID, holder.Item, &out)
+		}
+
+	case "item.updated":
+		turnID, _ := kapStr(frame["turn_id"])
+		itemID, _ := kapStr(frame["item_id"])
+		if itemID != "" && !p.historicalTurnIDs[turnID] {
+			var holder struct {
+				Set map[string]json.RawMessage `json:"set"`
+			}
+			if json.Unmarshal(mustMarshalRaw(frame), &holder) == nil && holder.Set != nil {
+				p.registerRefs(agentPath, itemID, holder.Set["agent_refs"], &out.SubscribeAgents)
+				if inRaw := holder.Set["input"]; len(bytes.TrimSpace(inRaw)) > 0 && string(inRaw) != "null" {
+					p.completeToolInputs[itemID] = string(inRaw)
+					out.Events = append(out.Events, core.EventKind{
+						Type:  core.EventToolCallInput,
+						ID:    itemID,
+						Input: inRaw,
+					})
+				}
+			}
+		}
+
+	case "item.delta":
+		turnID, _ := kapStr(frame["turn_id"])
+		itemID, _ := kapStr(frame["item_id"])
+		field, _ := kapStr(frame["field"])
+		delta, _ := kapStr(frame["delta"])
+		if itemID != "" && delta != "" && !p.historicalTurnIDs[turnID] {
+			switch field {
+			case "text":
+				p.emittedTextLen[itemID] += len(delta)
+				if p.itemTypes[itemID] == "reasoning" {
+					out.Events = append(out.Events, core.EventKind{Type: core.EventThinkingDelta, Text: delta})
+				} else {
+					out.Events = append(out.Events, core.EventKind{Type: core.EventTextDelta, Text: delta})
+				}
+			case "input_text":
+				out.Events = append(out.Events, core.EventKind{Type: core.EventToolCallInputDelta, ID: itemID, Delta: delta})
+			}
+		}
+	}
+	return out
+}
+
+func (p *KapProjector) projectTask(agentID string, agentPath []string, frame map[string]json.RawMessage, out *KapProjectedResult) {
+	taskID, _ := kapStr(frame["task_id"])
+	if taskID == "" {
+		return
+	}
+	p.taskAgentByID[taskID] = agentID
+	childID, _ := kapStr(frame["child_agent_id"])
+	callID, _ := kapStr(frame["parent_tool_call_id"])
+	if callID == "" {
+		callID = taskID
+	}
+	p.recordChildAgent(agentPath, callID, childID, &out.SubscribeAgents)
+	status, _ := kapStr(frame["status"])
+	desc, _ := kapStr(frame["description"])
+	if !p.startedTaskIDs[taskID] {
+		p.startedTaskIDs[taskID] = true
+		var taskPtr *string
+		if desc != "" {
+			d := desc
+			taskPtr = &d
+		}
+		out.Events = append(out.Events, core.EventKind{
+			Type:           core.EventSubagentSpawned,
+			ParentThreadID: agentID,
+			ThreadID:       taskID,
+			Task:           taskPtr,
+		})
+	}
+	if status == "ended" && !p.endedTaskIDs[taskID] {
+		p.endedTaskIDs[taskID] = true
+		outcome, _ := kapStr(frame["outcome"])
+		st := core.SubagentErrored
+		if outcome == "completed" {
+			st = core.SubagentCompleted
+		} else if outcome == "killed" {
+			st = core.SubagentInterrupted
+		}
+		out.Events = append(out.Events, core.EventKind{
+			Type:     core.EventSubagentStatusChanged,
+			ThreadID: taskID,
+			Status:   st,
+		})
+	}
+}
+
+func (p *KapProjector) registerRefs(parentPath []string, callID string, raw json.RawMessage, subs *[]string) {
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return
+	}
+	var refs []struct {
+		AgentID string `json:"agent_id"`
+	}
+	if json.Unmarshal(raw, &refs) == nil {
+		for _, r := range refs {
+			p.recordChildAgent(parentPath, callID, r.AgentID, subs)
+		}
+	}
+}
+
+func (p *KapProjector) projectTurnStart(agentID string, turn map[string]json.RawMessage) {
+	turnID, _ := kapStr(turn["turn_id"])
+	if turnID == "" {
+		return
+	}
+	if tk, _ := kapStr(turn["kind"]); tk == "system" {
+		p.systemTurnIDs[turnID] = true
+		return
+	}
+	if p.historicalTurnIDs[turnID] || p.startedTurnIDs[turnID] {
+		return
+	}
+	p.startedTurnIDs[turnID] = true
+	_ = agentID
+}
+
+func (p *KapProjector) projectTurnEnd(agentID string, turn map[string]json.RawMessage, out *KapProjectedResult) {
+	turnID, _ := kapStr(turn["turn_id"])
+	if turnID == "" {
+		return
+	}
+	if tk, _ := kapStr(turn["kind"]); tk == "system" || p.systemTurnIDs[turnID] {
+		p.systemTurnIDs[turnID] = true
+		return
+	}
+	if p.historicalTurnIDs[turnID] || p.endedTurnIDs[turnID] {
+		return
+	}
+	p.endedTurnIDs[turnID] = true
+	if agentID != "main" {
+		return
+	}
+	aborted := p.AbortRequested
+	p.AbortRequested = false
+
+	rawOutcome, _ := kapStr(turn["outcome"])
+	endReason, _ := kapStr(turn["end_reason"])
+	var reason core.StopReason
+	switch {
+	case rawOutcome == "completed":
+		reason = core.StopCompleted
+	case aborted || rawOutcome == "interrupted" || endReason == "user_cancelled" || endReason == "aborted":
+		reason = core.StopAborted
+	default:
+		reason = core.StopError
+	}
+
+	if reason == core.StopError {
+		errText := endReason
+		if rawErr := turn["error"]; len(bytes.TrimSpace(rawErr)) > 0 && string(rawErr) != "null" {
+			if s, ok := kapStr(rawErr); ok && s != "" {
+				errText = s
+			} else {
+				var errObj struct {
+					Message string `json:"message"`
+					Msg     string `json:"msg"`
+				}
+				if json.Unmarshal(rawErr, &errObj) == nil {
+					if errObj.Message != "" {
+						errText = errObj.Message
+					} else if errObj.Msg != "" {
+						errText = errObj.Msg
+					}
+				}
+			}
+		}
+		if errText == "" {
+			errText = "Kimi KAP turn failed"
+		}
+		fd := core.ParseFailure(errText)
+		out.Events = append(out.Events, core.EventKind{
+			Type:    core.EventError,
+			Message: errText,
+			Failure: &fd,
+		})
+	}
+
+	var u core.Usage
+	if uRaw := turn["usage"]; len(bytes.TrimSpace(uRaw)) > 0 && string(uRaw) != "null" {
+		var uw struct {
+			InputTokens  *uint64 `json:"input_tokens"`
+			OutputTokens *uint64 `json:"output_tokens"`
+			CacheRead    *uint64 `json:"cache_read_tokens"`
+			CacheWrite   *uint64 `json:"cache_write_tokens"`
+			Reasoning    *uint64 `json:"reasoning_tokens"`
+		}
+		if json.Unmarshal(uRaw, &uw) == nil {
+			u.InputTokens = uw.InputTokens
+			u.OutputTokens = uw.OutputTokens
+			u.CacheReadTokens = uw.CacheRead
+			u.CacheWriteTokens = uw.CacheWrite
+			u.ReasoningTokens = uw.Reasoning
+		}
+	}
+	out.Events = append(out.Events, core.EventKind{
+		Type:   core.EventTurnFinished,
+		Reason: reason,
+		Usage:  u,
+	})
+}
+
+func (p *KapProjector) projectItem(evType string, parentPath []string, turnID string, item map[string]json.RawMessage, out *KapProjectedResult) {
+	itemID, _ := kapStr(item["item_id"])
+	itemType, _ := kapStr(item["type"])
+	if itemID == "" || itemType == "" {
+		return
+	}
+	if turnID != "" && (p.historicalTurnIDs[turnID] || p.systemTurnIDs[turnID]) && itemType != "system" {
+		return
+	}
+	p.itemTypes[itemID] = itemType
+
+	switch itemType {
+	case "assistant_message":
+		txt, _ := kapStr(item["text"])
+		prev := p.emittedTextLen[itemID]
+		if len(txt) > prev {
+			p.emittedTextLen[itemID] = len(txt)
+			out.Events = append(out.Events, core.EventKind{
+				Type: core.EventTextDelta,
+				Text: txt[prev:],
+			})
+		}
+	case "reasoning":
+		txt, _ := kapStr(item["text"])
+		prev := p.emittedTextLen[itemID]
+		if len(txt) > prev {
+			p.emittedTextLen[itemID] = len(txt)
+			out.Events = append(out.Events, core.EventKind{
+				Type: core.EventThinkingDelta,
+				Text: txt[prev:],
+			})
+		}
+	case "tool_call":
+		toolName, _ := kapStr(item["name"])
+		if toolName == "" {
+			toolName = "unknown"
+		}
+		p.registerRefs(parentPath, itemID, item["agent_refs"], &out.SubscribeAgents)
+		inRaw := item["input"]
+		hasComplete := len(bytes.TrimSpace(inRaw)) > 0 && string(inRaw) != "null"
+		if !hasComplete {
+			inRaw = json.RawMessage("null")
+		}
+		wasStarted := p.startedTools[itemID]
+		if !wasStarted {
+			p.startedTools[itemID] = true
+			if hasComplete {
+				p.completeToolInputs[itemID] = string(inRaw)
+			}
+			out.Events = append(out.Events, core.EventKind{
+				Type:  core.EventToolCallStarted,
+				ID:    itemID,
+				Name:  toolName,
+				Input: inRaw,
+			})
+			if !hasComplete {
+				if partial, ok := kapStr(item["input_text"]); ok && partial != "" {
+					out.Events = append(out.Events, core.EventKind{
+						Type:  core.EventToolCallInputDelta,
+						ID:    itemID,
+						Delta: partial,
+					})
+				}
+			}
+		}
+		if evType == "item.started" {
+			return
+		}
+		if p.endedTools[itemID] {
+			return
+		}
+		p.endedTools[itemID] = true
+		if wasStarted && hasComplete && p.completeToolInputs[itemID] != string(inRaw) {
+			p.completeToolInputs[itemID] = string(inRaw)
+			out.Events = append(out.Events, core.EventKind{
+				Type:  core.EventToolCallInput,
+				ID:    itemID,
+				Input: inRaw,
+			})
+		}
+		errStr, hasErr := kapStr(item["error"])
+		outcome, _ := kapStr(item["outcome"])
+		ok := !hasErr && errStr == "" && outcome != "failed"
+		output := kapOutputString(item["output"])
+		if output == "" && errStr != "" {
+			output = errStr
+		}
+		out.Events = append(out.Events, core.EventKind{
+			Type:   core.EventToolCallFinished,
+			ID:     itemID,
+			OK:     ok,
+			Output: output,
+		})
+	case "system":
+		if kind, _ := kapStr(item["kind"]); kind == "compaction" && evType == "item.ended" {
+			trig, _ := kapStr(item["trigger"])
+			if trig == "" {
+				trig = "auto"
+			}
+			out.Events = append(out.Events, core.EventKind{
+				Type:    core.EventContextCompacted,
+				Trigger: trig,
+			})
+		}
+	}
+}
+
+func kapStr(raw json.RawMessage) (string, bool) {
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return "", false
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s, true
+	}
+	return "", false
+}
+
+func kapOutputString(raw json.RawMessage) string {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return ""
+	}
+	if s, ok := kapStr(trimmed); ok {
+		return s
+	}
+	return string(trimmed)
+}

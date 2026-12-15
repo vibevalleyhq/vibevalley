@@ -28,6 +28,7 @@ type pendingInteraction struct {
 	responder   *permissionResponder
 	options     []core.InteractionOption
 	allowCustom bool
+	prompt      core.UserQuestionPrompt
 }
 
 type commandKind uint8
@@ -50,15 +51,17 @@ type command struct {
 }
 
 type openedSession struct {
-	sessionID      string
-	model          *string
-	title          *string
-	imageInput     bool
-	session        json.RawMessage
-	probedModels   []core.ModelInfo
-	hasProbed      bool
-	availableModes []string
-	configOptions  []json.RawMessage
+	sessionID        string
+	model            *string
+	title            *string
+	imageInput       bool
+	session          json.RawMessage
+	probedModels     []core.ModelInfo
+	hasProbed        bool
+	availableModes   []string
+	configOptions    []json.RawMessage
+	steerSupported   *bool
+	attributionTier  core.AttributionTier
 }
 
 type openResult struct {
@@ -98,8 +101,10 @@ type acpShared struct {
 	pendingInteractions *core.PendingTable[*pendingInteraction]
 	nextPermission      atomic.Uint64
 
-	permissionModeMu sync.Mutex
-	permissionMode   core.PermissionMode
+	permissionModeMu   sync.Mutex
+	permissionMode     core.PermissionMode
+	inheritPermissions bool
+	hostQuestions      bool
 
 	availableModesMu sync.Mutex
 	availableModes   []string
@@ -125,6 +130,8 @@ type acpShared struct {
 
 	childrenMu sync.Mutex
 	children   map[string][]string
+
+	opencodeV2Steer atomic.Bool
 
 	commands   chan command
 	connDone   chan struct{}
@@ -241,10 +248,11 @@ func (s *acpShared) agentPath(params json.RawMessage) []string {
 		if child != "" && child != root {
 			parent := id
 			if metaObj := decodeJSONObj(meta); metaObj != nil {
-				if p, ok := getObjString(metaObj, "parentSessionId"); ok {
-					parent = p
-				} else if p, ok := getObjString(metaObj, "parentId"); ok {
-					parent = p
+				for _, pk := range []string{"parentSessionId", "parentID", "parentId"} {
+					if p, ok := getObjString(metaObj, pk); ok && p != "" {
+						parent = p
+						break
+					}
 				}
 			}
 			var parentPath []string
@@ -267,7 +275,14 @@ func (s *acpShared) agentPath(params json.RawMessage) []string {
 		return append([]string(nil), known...)
 	}
 	if id != root && id != "" {
-		return []string{id}
+		childPath := []string{id}
+		if root != "" {
+			s.children[id] = childPath
+			if sc := s.corePtr.Load(); sc != nil {
+				sc.ChildSession(root, id, childPath)
+			}
+		}
+		return childPath
 	}
 	return nil
 }
@@ -306,6 +321,7 @@ func (s *acpShared) onUpdate(ctx context.Context, rawLine string, params json.Ra
 		return
 	}
 	path := s.agentPath(params)
+	s.linkOpencodeSpawnedChild(update)
 	updateKind, _ := strOf(update, "sessionUpdate")
 	var childEvents []core.EventKind
 	if s.flavor == FlavorAntigravity && len(path) == 0 && (updateKind == "tool_call" || updateKind == "tool_call_update") {
@@ -415,25 +431,40 @@ func (s *acpShared) onPermission(request json.RawMessage, responder *permissionR
 	}
 	path := s.agentPath(request)
 
-	// `interaction_*` questions are routed to the dedicated interaction channel
+	// `interaction_*` questions are routed to the dedicated question channel
 	// and MUST NEVER be auto-approved, even under PermissionBypass.
 	if s.flavor == FlavorAntigravity && isInteractionRequest(toolCall) {
+		if !s.hostQuestions {
+			_ = responder.respond(cancelledPermissionResponse())
+			return
+		}
 		question, options, allowCustom := parseInteraction(toolCall, optionsVal)
 		seq := s.nextPermission.Add(1)
 		requestID := fmt.Sprintf("int-%d", seq)
+		qOpts := make([]core.UserQuestionOption, 0, len(options))
+		for _, o := range options {
+			qOpts = append(qOpts, core.UserQuestionOption{
+				ID:          o.ID,
+				Label:       o.Label,
+				Description: o.Description,
+			})
+		}
+		prompt := core.UserQuestionPrompt{
+			RequestID: requestID,
+			Questions: []core.UserQuestionItem{{
+				ID:         "q0",
+				Question:   question,
+				Options:    qOpts,
+				AllowOther: allowCustom,
+			}},
+		}
 		s.pendingInteractions.Insert(requestID, &pendingInteraction{
 			responder:   responder,
 			options:     options,
 			allowCustom: allowCustom,
+			prompt:      core.CloneQuestionPrompt(prompt),
 		})
-		sc.Emit(path, core.EventKind{
-			Type:         core.EventInteractionRequested,
-			RequestID:    requestID,
-			QuestionText: question,
-			Options:      options,
-			AllowCustom:  allowCustom,
-			MultiSelect:  false,
-		})
+		sc.Emit(path, core.NewQuestionRequestedEvent(prompt))
 		return
 	}
 
@@ -443,6 +474,14 @@ func (s *acpShared) onPermission(request json.RawMessage, responder *permissionR
 	s.projectorMu.Unlock()
 	for _, kind := range toolEvents {
 		sc.Emit(path, kind)
+	}
+	if s.inheritPermissions {
+		if picked, err := options.Pick(core.Deny(nil)); err == nil && picked != nil {
+			_ = responder.respond(selectedPermissionResponse(*picked, nil))
+		} else {
+			_ = responder.respond(cancelledPermissionResponse())
+		}
+		return
 	}
 	toolKind, _ := strOf(toolCall, "kind")
 	if s.autoAllow(toolKind) {

@@ -184,6 +184,7 @@ func toChatInteractionPrompt(req protocol.SessionInteractionRequest) chat.Intera
 		Question:    req.Question,
 		MultiSelect: req.MultiSelect,
 		AllowCustom: req.AllowCustom,
+		Secret:      req.Secret,
 		Options:     make([]chat.PromptOption, 0, len(req.Options)),
 	}
 	if req.Header != nil {
@@ -198,6 +199,33 @@ func toChatInteractionPrompt(req protocol.SessionInteractionRequest) chat.Intera
 			po.Warning = *opt.Warning
 		}
 		out.Options = append(out.Options, po)
+	}
+	if len(req.Questions) > 0 {
+		out.Questions = make([]chat.PromptQuestionItem, 0, len(req.Questions))
+		for _, qi := range req.Questions {
+			item := chat.PromptQuestionItem{
+				ID:          qi.Id,
+				Question:    qi.Question,
+				MultiSelect: qi.MultiSelect,
+				AllowOther:  qi.AllowOther,
+				Secret:      qi.Secret,
+				Options:     make([]chat.PromptOption, 0, len(qi.Options)),
+			}
+			if qi.Header != nil {
+				item.Header = *qi.Header
+			}
+			for _, qo := range qi.Options {
+				po := chat.PromptOption{ID: qo.Id, Label: qo.Label}
+				if qo.Description != nil {
+					po.Description = *qo.Description
+				}
+				if qo.Warning != nil {
+					po.Warning = *qo.Warning
+				}
+				item.Options = append(item.Options, po)
+			}
+			out.Questions = append(out.Questions, item)
+		}
 	}
 	return out
 }
@@ -321,6 +349,12 @@ func ChatPromptDock(p design.Palette, s *shell.Shell, pg *Page) {
 			OnSubmitInteraction: func(req chat.InteractionPrompt, picked map[string]bool) bool {
 				if rawReq, ok := interByID[req.RequestID]; ok {
 					return pg.submitInteractionResponse(s, opts.SessionID, rawReq, picked)
+				}
+				return false
+			},
+			OnSubmitQuestionAnswers: func(req chat.InteractionPrompt, answers map[string]chat.PromptItemAnswer) bool {
+				if rawReq, ok := interByID[req.RequestID]; ok {
+					return pg.submitMultiQuestionResponse(s, opts.SessionID, rawReq, answers)
 				}
 				return false
 			},

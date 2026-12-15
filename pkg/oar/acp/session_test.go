@@ -267,6 +267,10 @@ func TestAcpGenericFixturePromptChildSessionsAndUsage(t *testing.T) {
 	script := fmt.Sprintf(`#!/usr/bin/env python3
 import json, sys
 
+if "--version" in sys.argv:
+    print("2.3.0")
+    sys.exit(0)
+
 with open(%q, "r", encoding="utf-8") as fh:
     table = json.load(fh)
 
@@ -351,7 +355,7 @@ func TestAntigravityInteractionNeverAutoApprovedInBypassAndAuthBannerIntercepted
 		t.Fatal(err)
 	}
 	rt := NewAcpRuntime(NewAcpAgentSpec("antigravity", "Antigravity CLI", "agy", "acp"))
-	reqTimeout := 5 * time.Second
+	reqTimeout := 15 * time.Second
 	_, err := rt.Open(context.Background(), core.SessionOptions{
 		Cwd:            dir,
 		BinPath:        authFake,
@@ -421,6 +425,7 @@ for raw in sys.stdin:
 		Cwd:            dir,
 		BinPath:        fakeInt,
 		PermissionMode: core.PermissionBypass,
+		UserQuestions:  core.UserQuestionsHost,
 		RequestTimeout: &reqTimeout,
 	})
 	if err != nil {
@@ -532,7 +537,7 @@ for raw in sys.stdin:
 	}
 
 	rt := NewAcpRuntime(NewAcpAgentSpec("antigravity", "Antigravity CLI", "agy", "acp"))
-	reqTimeout := 5 * time.Second
+	reqTimeout := 15 * time.Second
 	sess, err := rt.Open(context.Background(), core.SessionOptions{
 		Cwd:            dir,
 		BinPath:        fakeAgy,

@@ -334,6 +334,52 @@ func (pg *Page) selectPermissionModeRPC(s *shell.Shell, sessionID string, mode p
 	pg.bump(s)
 }
 
+func (pg *Page) toggleUserQuestionsRPC(s *shell.Shell, sessionID string) {
+	pg.mu.Lock()
+	prevOff := pg.DisableUserQuestions
+	nextOff := !prevOff
+	pg.DisableUserQuestions = nextOff
+	targetKey := "sess:" + sessionID
+	if sessionID == "" {
+		targetKey = pg.ActiveSessionUIKey
+		if targetKey == "" {
+			targetKey = pg.activeSessionKeyLocked()
+		}
+	}
+	var prevUIOff bool
+	var hasUI bool
+	if targetKey != "" {
+		pg.ensureSessionUIMapLocked()
+		if ui := pg.SessionUI[targetKey]; ui != nil {
+			prevUIOff = ui.DisableUserQuestions
+			hasUI = true
+			ui.DisableUserQuestions = nextOff
+		}
+	}
+	pg.mu.Unlock()
+
+	if s != nil && s.Bridge != nil && sessionID != "" {
+		ctx, cancel := rpcTimeoutCtx()
+		defer cancel()
+		nextOn := !nextOff
+		if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
+			Id:            sessionID,
+			UserQuestions: &nextOn,
+		}); err != nil {
+			pg.mu.Lock()
+			pg.DisableUserQuestions = prevOff
+			if hasUI && pg.SessionUI[targetKey] != nil {
+				pg.SessionUI[targetKey].DisableUserQuestions = prevUIOff
+			}
+			pg.mu.Unlock()
+			s.NotifyError(locales.ChannelsError(), err)
+			pg.bump(s)
+			return
+		}
+	}
+	pg.bump(s)
+}
+
 func (pg *Page) forwardAssistantMessageRPC(s *shell.Shell, text string) {
 	clean := strings.TrimSpace(text)
 	if clean == "" || s == nil || s.Bridge == nil {

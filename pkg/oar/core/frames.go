@@ -133,8 +133,17 @@ func (f *Frames) Extras(kind string, path []string, raw json.RawMessage) []json.
 		case "content_block_delta":
 			if st, ok := f.partialInputs[key]; ok {
 				if delta := decodeJSONObj(ev["delta"]); delta != nil {
-					if chunk, ok := getStringField(delta, "partial_json"); ok {
+					if chunk, ok := getStringField(delta, "partial_json"); ok && chunk != "" {
 						st.content.WriteString(chunk)
+						events = append(events, mustJSON(struct {
+							Kind   string `json:"kind"`
+							CallID string `json:"callId"`
+							Delta  string `json:"delta"`
+						}{
+							Kind:   "tool_call_input_delta",
+							CallID: st.id,
+							Delta:  chunk,
+						}))
 					}
 				}
 			}
@@ -160,30 +169,7 @@ func (f *Frames) Extras(kind string, path []string, raw json.RawMessage) []json.
 
 // ClassifyFailure maps an error/failure reason string into a coarse failure class.
 func ClassifyFailure(reason string) string {
-	s := strings.ToLower(reason)
-	classes := []struct {
-		class string
-		terms []string
-	}{
-		{"auth", []string{"unauthorized", "invalid api key", "reauth", "authentication"}},
-		{"billing", []string{"insufficient balance", "billing", "payment"}},
-		{"quota", []string{"quota", "usage limit"}},
-		{"rate_limit", []string{"rate limit", "429"}},
-		{"overloaded", []string{"overloaded", "capacity"}},
-		{"context_length", []string{"context length", "too many tokens", "maximum context"}},
-		{"model_unavailable", []string{"model not found", "model_unavailable"}},
-		{"timeout", []string{"timeout", "timed out"}},
-		{"cancelled", []string{"cancel", "abort", "interrupt"}},
-		{"network", []string{"network", "connection"}},
-	}
-	for _, entry := range classes {
-		for _, term := range entry.terms {
-			if strings.Contains(s, term) {
-				return entry.class
-			}
-		}
-	}
-	return "unknown"
+	return string(ParseFailure(reason).Class)
 }
 
 func mustJSON(v any) json.RawMessage {

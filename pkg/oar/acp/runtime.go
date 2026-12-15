@@ -87,10 +87,24 @@ func (d *AcpDriver) StartTurn(_ context.Context, content []core.ContentBlock) er
 	return d.send(command{kind: cmdPrompt, blocks: blocks})
 }
 
-func (d *AcpDriver) Steer(_ context.Context, content []core.ContentBlock) error {
+func (d *AcpDriver) Steer(ctx context.Context, content []core.ContentBlock) error {
 	blocks, err := d.blocks(content)
 	if err != nil {
 		return err
+	}
+	if d.shared.opencodeV2Steer.Load() {
+		reply := make(chan error, 1)
+		if err := d.send(command{kind: cmdSteer, blocks: blocks, reply: reply}); err != nil {
+			return err
+		}
+		select {
+		case err := <-reply:
+			return err
+		case <-d.shared.connDone:
+			return core.IoError("the ACP connection is closed")
+		case <-ctx.Done():
+			return core.IoError(ctx.Err().Error())
+		}
 	}
 	return d.send(command{kind: cmdSteer, blocks: blocks})
 }
@@ -139,8 +153,8 @@ func (d *AcpDriver) RespondPermission(_ context.Context, requestID string, decis
 	return nil
 }
 
-// RespondInteraction answers a pending Antigravity `interaction_*` question.
-func (d *AcpDriver) RespondInteraction(_ context.Context, requestID string, decision core.InteractionDecision) error {
+// AnswerQuestion answers a pending Antigravity `interaction_*` question.
+func (d *AcpDriver) AnswerQuestion(_ context.Context, requestID string, answer core.UserQuestionAnswer) (*core.UserQuestionPrompt, error) {
 	var entry *pendingInteraction
 	var resp permissionResponseWire
 	err := d.shared.pendingInteractions.WithLock(func(entries map[string]*pendingInteraction) error {
@@ -148,72 +162,82 @@ func (d *AcpDriver) RespondInteraction(_ context.Context, requestID string, deci
 		if !ok {
 			return core.Rejected(core.RejectionUnknownRequest, fmt.Sprintf("the agent no longer waits on interaction `%s`", requestID))
 		}
-		switch decision.Kind {
-		case core.InteractionSelect:
-			if len(cur.options) > 0 {
-				found := false
-				for _, o := range cur.options {
-					if o.ID == decision.OptionID {
-						found = true
-						break
+		if answer.Declined {
+			resp = cancelledPermissionResponse()
+		} else {
+			var q0 core.UserQuestionItem
+			if len(cur.prompt.Questions) > 0 {
+				q0 = cur.prompt.Questions[0]
+			}
+			itemAns, hasAns := cur.prompt.LookupItemAnswer(q0)(answer)
+			if !hasAns {
+				resp = cancelledPermissionResponse()
+			} else if len(itemAns.Selected) > 1 {
+				return core.Rejected(core.RejectionUnsupported, "this interaction takes one option")
+			} else if len(itemAns.Selected) == 1 && itemAns.Text == "" {
+				sel := itemAns.Selected[0]
+				if len(cur.options) > 0 {
+					found := false
+					for _, o := range cur.options {
+						if o.ID == sel {
+							found = true
+							break
+						}
+					}
+					if !found {
+						return core.Rejected(core.RejectionUnsupported, fmt.Sprintf("unknown interaction option `%s`", sel))
 					}
 				}
-				if !found {
-					return core.Rejected(core.RejectionUnsupported, fmt.Sprintf("unknown interaction option `%s`", decision.OptionID))
+				resp = selectedPermissionResponse(sel, nil)
+			} else if itemAns.Text != "" {
+				if !cur.allowCustom {
+					return core.Rejected(core.RejectionUnsupported, "this interaction does not accept custom free-text replies")
 				}
-			}
-			resp = selectedPermissionResponse(decision.OptionID, nil)
-		case core.InteractionCustom:
-			if !cur.allowCustom {
-				return core.Rejected(core.RejectionUnsupported, "this interaction does not accept custom free-text replies")
-			}
-			customID := ""
-			for _, o := range cur.options {
-				lowID := strings.ToLower(o.ID)
-				if lowID == "custom" || lowID == "other" || lowID == "freeform" {
-					customID = o.ID
-					break
-				}
-				if o.Kind != nil {
-					lowK := strings.ToLower(*o.Kind)
-					if lowK == "custom" || lowK == "other" || lowK == "freeform" {
+				customID := ""
+				for _, o := range cur.options {
+					lowID := strings.ToLower(o.ID)
+					if lowID == "custom" || lowID == "other" || lowID == "freeform" {
 						customID = o.ID
 						break
 					}
+					if o.Kind != nil {
+						lowK := strings.ToLower(*o.Kind)
+						if lowK == "custom" || lowK == "other" || lowK == "freeform" {
+							customID = o.ID
+							break
+						}
+					}
 				}
-			}
-			if customID == "" {
-				if len(cur.options) > 0 {
-					customID = cur.options[0].ID
-				} else {
-					customID = "custom"
+				if customID == "" {
+					if len(cur.options) > 0 {
+						customID = cur.options[0].ID
+					} else {
+						customID = "custom"
+					}
 				}
+				txtJSON := mustMarshalJSON(itemAns.Text)
+				meta := jsonObj{
+					"customText": txtJSON,
+					"text":       txtJSON,
+					"answer":     txtJSON,
+				}
+				resp = selectedPermissionResponse(customID, meta)
+			} else {
+				resp = cancelledPermissionResponse()
 			}
-			txtJSON := mustMarshalJSON(decision.Text)
-			meta := jsonObj{
-				"customText": txtJSON,
-				"text":       txtJSON,
-				"answer":     txtJSON,
-			}
-			resp = selectedPermissionResponse(customID, meta)
-		case core.InteractionSelectMany:
-			return core.Rejected(core.RejectionUnsupported, "this interaction takes one option")
-		case core.InteractionCancel:
-			resp = cancelledPermissionResponse()
-		default:
-			resp = cancelledPermissionResponse()
 		}
 		delete(entries, requestID)
 		entry = cur
 		return nil
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := entry.responder.respond(resp); err != nil {
-		return core.IoError(fmt.Sprintf("interaction answer: %v", err))
+		return nil, core.IoError(fmt.Sprintf("interaction answer: %v", err))
 	}
-	return nil
+	promptCopy := core.CloneQuestionPrompt(entry.prompt)
+	return &promptCopy, nil
 }
 
 func (d *AcpDriver) SetConfig(ctx context.Context, model *string, effort *string, permissionMode *core.PermissionMode) error {
@@ -279,6 +303,9 @@ func (r *AcpRuntime) flavor() AcpFlavor {
 
 func dshSpawnEnv(opts *core.SessionOptions) []core.EnvVar {
 	out := append([]core.EnvVar(nil), opts.Env...)
+	if opts.InheritsNativePermissions() {
+		return out
+	}
 	for _, ev := range out {
 		if ev.Key == "DSH_PERMISSION_MODE" && strings.TrimSpace(ev.Value) != "" {
 			return out
@@ -316,6 +343,13 @@ func (r *AcpRuntime) connect(ctx context.Context, opts *core.SessionOptions, pro
 		spawnEnv = dshSpawnEnv(opts)
 	}
 
+	if IsOpencodeRuntime(r.spec.ID) {
+		ocRelease := probeOpencodeRelease(ctx, binary)
+		if !HasOpencodeBackgroundChildUpdates(ocRelease) {
+			return nil, core.NotAvailableError("requires opencode >= 2.3.0")
+		}
+	}
+
 	shared := &acpShared{
 		runtimeID:           r.spec.ID,
 		flavor:              flavor,
@@ -326,6 +360,8 @@ func (r *AcpRuntime) connect(ctx context.Context, opts *core.SessionOptions, pro
 		pending:             core.NewPendingTable[*pendingPermission](),
 		pendingInteractions: core.NewPendingTable[*pendingInteraction](),
 		permissionMode:      opts.PermissionMode.Effective(),
+		inheritPermissions:  opts.InheritsNativePermissions(),
+		hostQuestions:       opts.HostsUserQuestions(),
 		turn:                NewTurnMachine(),
 		children:            make(map[string][]string),
 		commands:            make(chan command, acpCommandChannelCapacity),
@@ -478,6 +514,20 @@ func (r *AcpRuntime) Installation(ctx context.Context) core.Installation {
 	case FlavorAntigravity:
 		return CheckAntigravityInstallation(path, version)
 	default:
+		if IsOpencodeRuntime(r.spec.ID) {
+			var rel *OpencodeRelease
+			if version != nil {
+				rel, _ = ParseOpencodeRelease(*version)
+			}
+			if !HasOpencodeBackgroundChildUpdates(rel) {
+				return core.Installation{
+					Kind:    core.InstallUnusable,
+					Version: version,
+					Path:    path,
+					Reason:  "requires opencode >= 2.3.0",
+				}
+			}
+		}
 		return core.Installation{
 			Kind:    core.InstallAvailable,
 			Version: version,
@@ -552,5 +602,15 @@ func (r *AcpRuntime) Open(ctx context.Context, opts core.SessionOptions) (core.S
 		msg := fmt.Sprintf("%s closed the connection", r.spec.ID)
 		sc.Finish(&msg)
 	}
-	return core.NewCoreSession(sc, &AcpDriver{shared: conn.shared}, r.Capabilities()), nil
+	caps := r.Capabilities()
+	if conn.opened.steerSupported != nil {
+		caps.Steer = *conn.opened.steerSupported
+	}
+	if conn.opened.attributionTier != "" {
+		caps.Attribution = conn.opened.attributionTier
+		caps.Subagents = conn.opened.attributionTier == core.AttributionAttributed || conn.opened.attributionTier == core.AttributionNested
+	}
+	cs := core.NewCoreSession(sc, &AcpDriver{shared: conn.shared}, caps)
+	cs.ApplySessionOptions(&opts)
+	return cs, nil
 }
