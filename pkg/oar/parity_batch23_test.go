@@ -303,6 +303,7 @@ func TestEndTurnProcessesOnAbort(t *testing.T) {
 
 	// Persistent agent shell reading commands from pipe stdin.
 	agentCmd := exec.Command("sh")
+	agentCmd.Dir = tmp
 	agentCmd.Stdin = rIn
 	if err := agentCmd.Start(); err != nil {
 		t.Fatalf("start agent sh: %v", err)
@@ -337,7 +338,11 @@ func TestEndTurnProcessesOnAbort(t *testing.T) {
 	untilEvent(t, rx, func(k *core.EventKind) bool { return k.Type == core.EventTurnStarted })
 
 	// Spawn a background child under agentCmd's process tree after pre-turn baseline was captured!
-	_, _ = fmt.Fprintf(wIn, "sleep 30 &\necho $! > %s\n", pidFile)
+	// A shell blocked reading stdin may leave a terminated child as a zombie.
+	// Reap it explicitly before returning to the command loop.
+	if _, err := wIn.WriteString("sleep 30 &\nchild=$!\necho $child > child.pid\nwait $child\n"); err != nil {
+		t.Fatal(err)
+	}
 
 	var childPID int
 	deadline := time.Now().Add(3 * time.Second)
