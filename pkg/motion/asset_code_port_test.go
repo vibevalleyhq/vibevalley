@@ -10,6 +10,7 @@ import (
 )
 
 func TestAssetCodeFullPortAll13Scenes(t *testing.T) {
+	requireMotionHardwareTest(t)
 	home, _ := os.UserHomeDir()
 	dir := os.Getenv("VIBEVALLEY_ASSET_CODE_DIR")
 	if dir == "" {
@@ -135,6 +136,7 @@ func TestAssetCodeFullPortAll13Scenes(t *testing.T) {
 }
 
 func TestBenchmarkAssetCodePreviewSpeed(t *testing.T) {
+	requireMotionHardwareTest(t)
 	home, _ := os.UserHomeDir()
 	dir := os.Getenv("VIBEVALLEY_ASSET_CODE_DIR")
 	if dir == "" {

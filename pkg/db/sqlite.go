@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"flag"
 	"fmt"
 	"net/url"
 	"os"
@@ -20,6 +21,10 @@ func DefaultSQLiteReaderConns() int {
 		return 4
 	}
 	return n
+}
+
+func isGoTestBinary() bool {
+	return flag.Lookup("test.v") != nil
 }
 
 // buildSQLiteDSN builds a modernc.org/sqlite DSN with explicit _txlock and _pragma query params.
@@ -59,9 +64,13 @@ func buildSQLiteDSN(cfg SQLiteConfig) string {
 			}
 		}
 		if cfg.WALMode && cfg.Path != "" {
+			syncPragma := "_pragma=synchronous(NORMAL)"
+			if isGoTestBinary() {
+				syncPragma = "_pragma=synchronous(OFF)"
+			}
 			params = append(params,
 				"_pragma=journal_mode(WAL)",
-				"_pragma=synchronous(NORMAL)",
+				syncPragma,
 				fmt.Sprintf("_pragma=journal_size_limit(%s)", DefaultSQLiteJournalSizeLimitBytes),
 			)
 		}

@@ -58,6 +58,7 @@ func TestMotionRejectsLegacyAndInternalImports(t *testing.T) {
 }
 
 func TestMotionCoreComposablePrimitives(t *testing.T) {
+	requireMotionHardwareTest(t)
 	src := `
 import {
   defineMotion, scene, val, at, springAt, ease,
@@ -224,6 +225,7 @@ export default story({
 }
 
 func TestShowcaseProjectsInMoviesVibeValley(t *testing.T) {
+	requireMotionHardwareTest(t)
 	home, err := os.UserHomeDir()
 	if err != nil {
 		t.Skip("no home dir")

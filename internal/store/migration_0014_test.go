@@ -13,6 +13,7 @@ import (
 )
 
 func TestMigration0014UpgradesEntityLinksNoteSeedsToolMetaAndSubagentActivity(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "upgrade0014.db")
 

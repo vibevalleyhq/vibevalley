@@ -77,7 +77,12 @@ lint-ui: $(WARD_BIN) mygo-vet ## Fast UI & architecture lint (ward all --strict 
 test: ## Run Go unit tests (pass ARGS=...)
 	go test $(ARGS) ./...
 
-race: ## Run Go tests with race detector (CGO_ENABLED=1, pass ARGS=...)
+RACE_PKGS ?= ./internal/... ./pkg/oar/... ./pkg/agent/... ./pkg/db/... ./pkg/crdt/... ./pkg/cache/... ./pkg/net/... ./gui/state/... ./gui/host/...
+
+race: ## Run Go race detector on concurrency & storage packages (CGO_ENABLED=1, pass ARGS=... or RACE_PKGS=...)
+	CGO_ENABLED=1 go test -race $(ARGS) $(RACE_PKGS)
+
+race-all: ## Run Go race detector across every package (CGO_ENABLED=1, pass ARGS=...)
 	CGO_ENABLED=1 go test -race $(ARGS) ./...
 
 ward: $(WARD_BIN) ## Run cmd/ward with arbitrary arguments (pass ARGS=...)

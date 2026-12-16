@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"log/slog"
 	"os"
@@ -211,11 +212,51 @@ func OpenURL(ctx context.Context, rawURL string) (*Database, error) {
 	return OpenConfig(ctx, cfg)
 }
 
+var (
+	testTemplateOnce  sync.Once
+	testTemplateBytes []byte
+)
+
+func isGoTestBinary() bool {
+	return flag.Lookup("test.v") != nil
+}
+
+func loadTestTemplateBytes() []byte {
+	testTemplateOnce.Do(func() {
+		tmpDir, err := os.MkdirTemp("", "vv-store-tpl-*")
+		if err != nil {
+			return
+		}
+		defer os.RemoveAll(tmpDir)
+		tplPath := filepath.Join(tmpDir, "template.db")
+		wCfg := db.WriterSQLiteConfig(tplPath).WithServerPragmas()
+		rCfg := db.ReaderSQLiteConfig(tplPath, 1).WithServerPragmas()
+		bg := context.Background()
+		pool, err := db.OpenSQLiteSplit(bg, tplPath, wCfg, rCfg)
+		if err != nil {
+			return
+		}
+		if err := runMigrationsAndVerify(bg, pool, tplPath); err != nil {
+			_ = pool.Close()
+			return
+		}
+		_ = pool.ExecScript(bg, "PRAGMA wal_checkpoint(TRUNCATE);")
+		if err := pool.Close(); err != nil {
+			return
+		}
+		if raw, err := os.ReadFile(tplPath); err == nil && len(raw) > 0 {
+			testTemplateBytes = raw
+		}
+	})
+	return testTemplateBytes
+}
+
 // OpenConfig opens a SQLite (split pools) database, runs all migrations, and verifies all 38 tables.
 func OpenConfig(ctx context.Context, cfg db.DatabaseConfig) (*Database, error) {
 	var pool *db.SqlPool
 	var err error
 	var dbPath string
+	seededFromTemplate := false
 
 	switch cfg.Backend {
 	case db.BackendSQLite:
@@ -233,23 +274,38 @@ func OpenConfig(ctx context.Context, cfg db.DatabaseConfig) (*Database, error) {
 			// Open writer first, migrate + verify + PRAGMA optimize(0x10002), then attach read pool.
 			wCfg := db.WriterSQLiteConfig(dbPath).WithServerPragmas()
 			rCfg := db.ReaderSQLiteConfig(dbPath, readPoolMaxConnections).WithServerPragmas()
+			if isGoTestBinary() {
+				if _, statErr := os.Stat(dbPath); os.IsNotExist(statErr) {
+					if tpl := loadTestTemplateBytes(); len(tpl) > 0 {
+						if mkErr := os.MkdirAll(filepath.Dir(dbPath), 0o755); mkErr == nil {
+							if wErr := os.WriteFile(dbPath, tpl, 0o600); wErr == nil {
+								seededFromTemplate = true
+							}
+						}
+					}
+				}
+			}
 			pool, err = db.OpenSQLiteSplit(ctx, dbPath, wCfg, rCfg)
 			if err != nil {
 				return nil, wrapErr("open split sqlite pools", err)
 			}
-			if err := runMigrationsAndVerify(ctx, pool, dbPath); err != nil {
-				_ = pool.Close()
-				return nil, err
+			if !seededFromTemplate {
+				if err := runMigrationsAndVerify(ctx, pool, dbPath); err != nil {
+					_ = pool.Close()
+					return nil, err
+				}
 			}
 		}
 	default:
 		return nil, errCustom(fmt.Sprintf("unsupported database backend: %v", cfg.Backend))
 	}
 
-	if repaired, err := sqliteQ(pool.Writer()).IssueRepairDriftedStatus(ctx); err != nil {
-		slog.Warn("repair drifted issue statuses failed", slog.Any("error", err))
-	} else if repaired > 0 {
-		slog.Info("repaired drifted closed issue statuses on open", slog.Int64("rows", repaired))
+	if !seededFromTemplate {
+		if repaired, err := sqliteQ(pool.Writer()).IssueRepairDriftedStatus(ctx); err != nil {
+			slog.Warn("repair drifted issue statuses failed", slog.Any("error", err))
+		} else if repaired > 0 {
+			slog.Info("repaired drifted closed issue statuses on open", slog.Int64("rows", repaired))
+		}
 	}
 
 	d := &Database{
@@ -261,7 +317,7 @@ func OpenConfig(ctx context.Context, cfg db.DatabaseConfig) (*Database, error) {
 		tasks:   core.NewTaskGroup(context.Background()),
 	}
 
-	if cfg.Backend == db.BackendSQLite && dbPath != "" {
+	if cfg.Backend == db.BackendSQLite && dbPath != "" && !isGoTestBinary() {
 		d.tasks.Every("sqlite-pragma-optimize", sqliteOptimizeInterval, func(tCtx context.Context) bool {
 			pCtx, cancel := context.WithTimeout(tCtx, 10*time.Second)
 			defer cancel()

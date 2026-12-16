@@ -66,6 +66,7 @@ func makeTestSession(id string, controller protocol.SessionController, role *pro
 }
 
 func TestBatchChunkingExceedsSQLBindParamLimit(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	svc := openTestService(t)
 
@@ -211,6 +212,7 @@ func TestBatchChunkingExceedsSQLBindParamLimit(t *testing.T) {
 }
 
 func TestOptimisticLockingCASAndHooksRollback(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	svc := openTestService(t)
 
@@ -306,6 +308,7 @@ func TestOptimisticLockingCASAndHooksRollback(t *testing.T) {
 }
 
 func TestCorruptCheckAndJSONFailLoudly(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	svc := openTestService(t)
 
@@ -326,6 +329,7 @@ func TestCorruptCheckAndJSONFailLoudly(t *testing.T) {
 }
 
 func TestIssueCommentsActivitiesAndSessionOwnerSpine(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	svc := openTestService(t)
 
@@ -468,6 +472,7 @@ func TestIssueCommentsActivitiesAndSessionOwnerSpine(t *testing.T) {
 }
 
 func TestChannelFTSDeliveriesAndNoteLifecycle(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	svc := openTestService(t)
 
@@ -562,6 +567,7 @@ func TestChannelFTSDeliveriesAndNoteLifecycle(t *testing.T) {
 }
 
 func TestDomainsRemotePullMediaStorageMemoryOutboxMailbox(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	svc := openTestService(t)
 
@@ -682,6 +688,7 @@ func TestDomainsRemotePullMediaStorageMemoryOutboxMailbox(t *testing.T) {
 }
 
 func TestServiceReadsFrozenRustSeededDatabase(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	fixtureDir := filepath.Join("..", "..", "tests", "compat", "fixtures")
 	schemaBytes, err := os.ReadFile(filepath.Join(fixtureDir, "server_schema.sql"))

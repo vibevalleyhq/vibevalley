@@ -35,6 +35,7 @@ func frameDiffL1(a, b *image.RGBA) float64 {
 }
 
 func TestGPUShadersLiveFXGlassMaskBlendAnd25DPerspective(t *testing.T) {
+	requireMotionHardwareTest(t)
 	src := `
 import { defineMotion, scene, Box, Text, Vector, fx, grad, at } from "vv:motion";
 
@@ -105,6 +106,7 @@ export default defineMotion({ width: 960, height: 540, fps: 30, scenes: [s] });
 }
 
 func TestDesignComposerPrimitivesAndProceduralSFXParallelExport(t *testing.T) {
+	requireMotionHardwareTest(t)
 	src := `
 import { defineMotion, scene, Box, Text, grad } from "vv:motion";
 import { StageCamera, SplitText, CodeMorph, MorphSurface, CursorRig } from "vv:motion/kit";

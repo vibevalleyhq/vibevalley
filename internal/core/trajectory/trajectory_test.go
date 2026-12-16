@@ -807,7 +807,12 @@ func watchArrivingWithSubagents(rng *testLCG, nextSeq *int64, kept []protocol.Se
 }
 
 func TestChatWatchFoldMatchesFullProjection(t *testing.T) {
-	for seed := range uint64(200) {
+	t.Parallel()
+	seeds := uint64(40)
+	if os.Getenv("VV_TEST_STRESS") == "1" {
+		seeds = 200
+	}
+	for seed := range seeds {
 		rng := testLCG{state: seed}
 		limit := 8 + int(rng.below(30))
 		nextSeq := int64(1)
@@ -844,7 +849,12 @@ func TestChatWatchFoldMatchesFullProjection(t *testing.T) {
 }
 
 func TestChatWatchFoldWithSubagentGroups(t *testing.T) {
-	for seed := range uint64(1500) {
+	t.Parallel()
+	seeds := uint64(100)
+	if os.Getenv("VV_TEST_STRESS") == "1" {
+		seeds = 1500
+	}
+	for seed := range seeds {
 		rng := testLCG{state: seed}
 		limit := 8 + int(rng.below(30))
 		nextSeq := int64(1)
