@@ -127,8 +127,6 @@ func (pg *Page) snapshotChannelTimeline(s *shell.Shell) TimelineSnapshot {
 	activeID := snap.ActiveID
 	activeCh := snap.ActiveCh
 
-	pg.ensureChannelMessagesLoaded(s, activeID, activeCh, collabSeq)
-
 	pg.mu.RLock()
 	localMsgs := append([]LocalChatMessage(nil), pg.LocalMessages[activeID]...)
 	pg.mu.RUnlock()

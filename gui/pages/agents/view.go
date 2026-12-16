@@ -17,6 +17,12 @@ import (
 // Render mounts the AI Teammates management route inside the desktop Shell.
 func (st *Page) Render(s *shell.Shell) {
 	p := s.Env.Palette
+	myui.Watch(func() uint64 {
+		s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskBoard)
+		return s.Rev.Get()
+	}, func(_, _ uint64) {
+		ensureAgentsLoaded(s, st, false)
+	})
 	myui.Column().
 		Label("agents-view").
 		Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
@@ -24,7 +30,6 @@ func (st *Page) Render(s *shell.Shell) {
 			myui.Dynamic(func() {
 				s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskBoard)
 				syncAgentsFromCatalog(s, st)
-				ensureAgentsLoaded(s, st, false)
 				st.mu.Lock()
 				allAgents := slices.Clone(st.agents)
 				roleFilter := st.roleFilter
@@ -54,7 +59,6 @@ func (st *Page) Render(s *shell.Shell) {
 
 func renderAgentsScrollBody(s *shell.Shell, p design.Palette, st *Page) {
 	syncAgentsFromCatalog(s, st)
-	ensureAgentsLoaded(s, st, false)
 
 	st.mu.Lock()
 	allAgents := slices.Clone(st.agents)

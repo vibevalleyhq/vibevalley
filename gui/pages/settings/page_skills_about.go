@@ -225,7 +225,6 @@ func (pg *Page) deleteSkill(s *shell.Shell, id string) {
 }
 
 func (pg *Page) renderSkillsPanel(s *shell.Shell, p design.Palette) {
-	pg.ensureSkillsLoaded(s)
 	zh := isZhLocale(s)
 	pg.extraMu.Lock()
 	ex := pg.extra
@@ -391,7 +390,6 @@ func (pg *Page) removeCLIShim(s *shell.Shell) {
 }
 
 func (pg *Page) buildDataAboutProps(s *shell.Shell) DataAboutExtrasProps {
-	pg.ensureSettingsStatusLoaded(s)
 	zh := isZhLocale(s)
 
 	pg.extraMu.Lock()

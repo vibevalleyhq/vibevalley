@@ -15,6 +15,21 @@ func (pg *Page) Render(s *shell.Shell) {
 	p := s.Env.Palette
 
 	// Mounted once per visit so the composer TextArea and timeline ScrollView survive s.Bump() refreshes.
+	ex := pg.getExtra()
+	type channelLoadKey struct {
+		activeID  string
+		collabSeq int64
+	}
+	myui.Watch(func() channelLoadKey {
+		pg.track(s)
+		trackChannelTimeline(s, ex.timelineRev)
+		snap := pg.snapshotChannelView(s)
+		return channelLoadKey{activeID: snap.ActiveID, collabSeq: snap.Collab.Seq}
+	}, func(k, _ channelLoadKey) {
+		snap := pg.snapshotChannelView(s)
+		pg.ensureChannelBindingMetaLoaded(s, ex)
+		pg.ensureChannelMessagesLoaded(s, snap.ActiveID, snap.ActiveCh, k.collabSeq)
+	})
 	open := pg.RightPanelOpenSig()
 	window := myui.Current().Size()
 	myui.Box().

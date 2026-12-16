@@ -41,8 +41,10 @@ func (pg *Page) Render(s *shell.Shell) {
 	})
 	myui.OnCleanup(func() { s.Env.Layers.Remove("project-drawer") })
 
-	pg.scheduleBootstrap(s)
-	pg.scheduleRuntimesSync(s, false)
+	myui.Watch(s.SessionsSeq.Get, func(_, _ int64) {
+		pg.scheduleBootstrap(s)
+		pg.scheduleRuntimesSync(s, false)
+	})
 
 	syncAndHydrate := func() *RepoEntry {
 		shell.TrackSeqSig(s.SessionsSeq)

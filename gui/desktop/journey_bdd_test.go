@@ -188,16 +188,18 @@ func TestJourneyLeftRailCollapseRestoreAndRestart(t *testing.T) {
 }
 
 func TestJourneyRailNavigationAcrossCoreRoutes(t *testing.T) {
-	// TODO: tighten AllowOwnedWrites once pre-existing signal writes in
-	// gui/state/query.go:295, gui/pages/channels/helpers.go:27, and
-	// gui/pages/settings/{state,page_profile_voice,page_memory_github}.go are refactored.
-	d := newTesterDesktopDriver(t, 1440, 900, testkit.HygieneOptions{AllowOwnedWrites: true})
+	d := newTesterDesktopDriver(t, 1440, 900)
 
 	routes := []shell.RouteID{
 		shell.RouteBoard,
 		shell.RouteChannels,
 		shell.RouteProjects,
+		shell.RouteSessions,
 		shell.RouteNotes,
+		shell.RouteMedia,
+		shell.RouteFarm,
+		shell.RouteRuntimes,
+		shell.RouteAgents,
 		shell.RouteSettings,
 	}
 	for _, route := range routes {

@@ -134,11 +134,12 @@ func (pg *Page) Render(s *shell.Shell) {
 	p := s.Env.Palette
 	snapFn := func() sessionsSnapshot { return pg.snapshotSessions(s) }
 
-	myui.Effect(func() {
+	myui.Watch(func() string {
 		s.TrackSlices(protocol.SliceMaskSessions)
-		snap := snapFn()
-		if snap.SelectedID != "" {
-			pg.ensureSessionLoaded(s, snap.SelectedID)
+		return snapFn().SelectedID
+	}, func(sid, _ string) {
+		if sid != "" {
+			pg.ensureSessionLoaded(s, sid)
 		}
 	})
 

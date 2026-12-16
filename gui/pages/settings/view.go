@@ -30,6 +30,13 @@ func (pg *Page) Render(s *shell.Shell) {
 			pg.ux.searchIdx.Set(0)
 		}
 	})
+	myui.Watch(func() string {
+		trackSignals(s)
+		tab, _, _ := pg.snapshotSettingsTab(s)
+		return tab
+	}, func(tab, _ string) {
+		pg.ensureTabDataLoaded(s, tab)
+	})
 	p := s.Env.Palette
 	myui.Row().
 		Label("settings-view").
@@ -88,9 +95,6 @@ func (pg *Page) Render(s *shell.Shell) {
 							return tab
 						}, func(tab string) {
 							pg.mountTabWatchers(s, tab)
-							if tab == "remote" {
-								pg.RefreshRemoteStatus(s)
-							}
 							s.PersistentScroll(p, "settings:"+tab, func() {
 								trackSignals(s)
 								pg.renderSettingsPageBody(s, p)
@@ -99,6 +103,34 @@ func (pg *Page) Render(s *shell.Shell) {
 					})
 				})
 		})
+}
+
+func (pg *Page) ensureTabDataLoaded(s *shell.Shell, tab string) {
+	switch tab {
+	case "providers", "models":
+		pg.ensureProviderStatusLoaded(s)
+		pg.ensureSettingsStatusLoaded(s)
+	case "voice":
+		pg.ensureSettingsStatusLoaded(s)
+		pg.ensureProviderStatusLoaded(s)
+		pg.ensureVoiceCatalogLoaded(s)
+	case "memory", "updates", "storage", "connectors":
+		pg.ensureSettingsStatusLoaded(s)
+	case "github":
+		pg.ensureSettingsStatusLoaded(s)
+		pg.ensureGitHubLoaded(s)
+	case "skills":
+		pg.ensureSkillsLoaded(s)
+	case "mcp":
+		pg.scheduleMcpSettingsLoad(s)
+	case "remote":
+		pg.RefreshRemoteStatus(s)
+	case "island", "island-agents":
+		pg.ensureAgentsLoaded(s)
+		pg.ensureSettingsStatusLoaded(s)
+	default:
+		pg.ensureSettingsStatusLoaded(s)
+	}
 }
 
 func (pg *Page) flashAutosave(s *shell.Shell, msg string) {

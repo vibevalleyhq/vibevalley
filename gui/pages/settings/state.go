@@ -614,19 +614,19 @@ func (pg *Page) ensureConnDraftSignalsLocked(c protocol.ProviderConnection) []fu
 	}
 	if sig, ok := pg.extra.strFields["prov:url:"+c.Id]; !ok {
 		pg.extra.strFields["prov:url:"+c.Id] = myui.NewSignal(baseURL)
-	} else if !pg.extra.providerDirtySig.Peek() {
+	} else if !pg.extra.providerDirtySig.Peek() && sig.Peek() != baseURL {
 		s, v := sig, baseURL
 		writes = append(writes, func() { s.Set(v) })
 	}
 	if sig, ok := pg.extra.strFields["prov:name:"+c.Id]; !ok {
 		pg.extra.strFields["prov:name:"+c.Id] = myui.NewSignal(c.Name)
-	} else if !pg.extra.providerDirtySig.Peek() {
+	} else if !pg.extra.providerDirtySig.Peek() && sig.Peek() != c.Name {
 		s, v := sig, c.Name
 		writes = append(writes, func() { s.Set(v) })
 	}
 	if sig, ok := pg.extra.boolFlags["prov:en:"+c.Id]; !ok {
 		pg.extra.boolFlags["prov:en:"+c.Id] = myui.NewSignal(c.Enabled)
-	} else if !pg.extra.providerDirtySig.Peek() {
+	} else if !pg.extra.providerDirtySig.Peek() && sig.Peek() != c.Enabled {
 		s, v := sig, c.Enabled
 		writes = append(writes, func() { s.Set(v) })
 	}
