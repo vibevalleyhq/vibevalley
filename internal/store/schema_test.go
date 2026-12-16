@@ -48,6 +48,7 @@ type schemaManifest struct {
 }
 
 func TestFreshMigrationsMatchRustSchemaManifestExactly(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
 
@@ -202,6 +203,7 @@ func TestFreshMigrationsMatchRustSchemaManifestExactly(t *testing.T) {
 }
 
 func TestMountFrozenRustSeededDatabaseZeroDrift(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "server.db")
@@ -246,6 +248,7 @@ func TestMountFrozenRustSeededDatabaseZeroDrift(t *testing.T) {
 }
 
 func TestVerifySchemaRejectsDriftedColumnAndMissingTable(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	// 1. Missing column.
@@ -305,6 +308,7 @@ func TestVerifySchemaRejectsDriftedColumnAndMissingTable(t *testing.T) {
 }
 
 func TestAlpha18PreSpineUpgradeAndVacuumBackupRotation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "server.db")
@@ -457,6 +461,7 @@ func TestAlpha18PreSpineUpgradeAndVacuumBackupRotation(t *testing.T) {
 }
 
 func TestDatabaseWALConcurrencyAndDurableStore(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
 	database, err := store.Open(ctx, dir)
@@ -561,6 +566,7 @@ func TestDatabaseWALConcurrencyAndDurableStore(t *testing.T) {
 }
 
 func TestSqlcSchemaMatchesLiveMigratedDB(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	// 1. Live migrated SQLite DB.
@@ -629,6 +635,7 @@ func TestSqlcSchemaMatchesLiveMigratedDB(t *testing.T) {
 }
 
 func TestMigration0013UpgradesPermissionsInteractionsSubagentReportsAndCrewState(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "upgrade0013.db")
 

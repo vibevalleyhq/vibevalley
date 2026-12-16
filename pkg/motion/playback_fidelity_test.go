@@ -140,6 +140,7 @@ export default defineMotion({
 }
 
 func TestHeavyCharts3DAndTypedArrayMeshExceed100FPS(t *testing.T) {
+	requireMotionHardwareTest(t)
 	if runtime.GOOS != "darwin" {
 		t.Skip("Metal GPU 100+ FPS benchmark requires darwin")
 	}
@@ -311,6 +312,7 @@ export default defineMotion({
 }
 
 func TestNativeAVAssetReaderZeroFFmpegAndMultiStream100FPS(t *testing.T) {
+	requireMotionHardwareTest(t)
 	if runtime.GOOS != "darwin" {
 		t.Skip("AVAssetReader hardware video decoder test requires macOS")
 	}

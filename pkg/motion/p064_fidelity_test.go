@@ -9,6 +9,7 @@ import (
 )
 
 func TestP064FidelityFontsItalicAudioAndPoster(t *testing.T) {
+	requireMotionHardwareTest(t)
 	registerMotionBuiltinFonts()
 	home, _ := os.UserHomeDir()
 	fontsDir := filepath.Join(home, "Movies", "VibeValley", "_fonts")

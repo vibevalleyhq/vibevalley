@@ -10,6 +10,7 @@ import (
 )
 
 func TestUserCryptoPBKDF2AndTokens(t *testing.T) {
+	t.Parallel()
 	if _, err := store.HashPassword("short"); err == nil {
 		t.Fatalf("expected error for short password")
 	}
@@ -37,6 +38,7 @@ func TestUserCryptoPBKDF2AndTokens(t *testing.T) {
 }
 
 func TestUserServiceBootstrapInvitesTokensAndChannelPolicy(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	svc, err := store.OpenService(ctx, t.TempDir())
 	if err != nil {
