@@ -113,18 +113,7 @@ func ThreePane(p Palette, props ThreePaneProps) {
 				Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Width(style.Percent(100)), style.Height(style.Percent(100)), style.Overflow(style.Clip)).
 				Children(func() {
 					myui.Show(func() bool {
-						if props.SidebarVisible == nil || !props.SidebarVisible() {
-							return false
-						}
-						if props.MainMinW <= 0 || props.RightPaneVisible == nil || !props.RightPaneVisible() {
-							return true
-						}
-						w := rootSize.Get().Width
-						side := sideReset
-						if props.SidebarWidth != nil {
-							side = ClampFloat32(props.SidebarWidth.Get(), sideMin, sideMax)
-						}
-						return w == 0 || w >= side+props.MainMinW+rightReset+12
+						return props.SidebarVisible != nil && props.SidebarVisible()
 					}, func() {
 						myui.Box().
 							Style(
@@ -133,7 +122,13 @@ func ThreePane(p Palette, props ThreePaneProps) {
 									if props.SidebarWidth != nil {
 										w = props.SidebarWidth.Get()
 									}
-									return style.Px(ClampFloat32(w, sideMin, sideMax))
+									limit := sideMax
+									if props.MainMinW > 0 && props.RightPaneVisible != nil && props.RightPaneVisible() {
+										if rw := rootSize.Get().Width; rw > 0 {
+											limit = min(limit, max(sideMin, rw-props.MainMinW-rightMin-12))
+										}
+									}
+									return style.Px(ClampFloat32(w, sideMin, limit))
 								}),
 								style.Height(style.Percent(100)),
 								style.MinHeight(0),
