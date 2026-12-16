@@ -807,3 +807,110 @@ func TestProviderUpdateDeepSeekKeyRefreshesVivianRuntimeAvailability(t *testing.
 		t.Fatalf("expected vivian status available immediately after provider.update, got %q", st)
 	}
 }
+
+func TestBridgeSteerSessionSupportedAndUnsupported(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	bridge, err := runtimebridge.OpenBridge(ctx, runtimebridge.Options{
+		Home:     t.TempDir(),
+		FakeMode: true,
+	})
+	if err != nil {
+		t.Fatalf("OpenBridge: %v", err)
+	}
+	defer func() { _ = bridge.Close(context.Background()) }()
+
+	// 1. Unknown session returns (false, nil).
+	if ok, steerErr := bridge.SteerSession(ctx, "missing-sess", "hello"); steerErr != nil || ok {
+		t.Fatalf("expected (false, nil) for unknown session, got (%v, %v)", ok, steerErr)
+	}
+
+	// 2. Active session on a Steer-capable runtime steers live mid-turn.
+	slowScript := oar.NewScript().Turn([]oar.Step{
+		oar.StepThinking("working"),
+		oar.StepSleepMs(180),
+		oar.StepText("done"),
+	})
+	bridge.Registry.Register(oar.NewScriptedRuntime("steer-rt", slowScript).WithCapabilities(oarcore.Capabilities{Steer: true}))
+
+	turnStarted := make(chan struct{})
+	turnDone := make(chan error, 1)
+	go func() {
+		turnDone <- bridge.SendTurn(ctx, svcagent.LiveTurnRequest{
+			Open: svcagent.LiveSessionOpen{
+				SessionID: "sess-steer-1",
+				RuntimeID: "steer-rt",
+				Cwd:       t.TempDir(),
+			},
+			RunID:  "run-steer-1",
+			Prompt: "start long task",
+		}, svcagent.LiveTurnSink{
+			OnThinkingDelta: func(_ string) {
+				select {
+				case <-turnStarted:
+				default:
+					close(turnStarted)
+				}
+			},
+		})
+	}()
+
+	select {
+	case <-turnStarted:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for scripted turn to start")
+	}
+
+	steered, steerErr := bridge.SteerSession(ctx, "sess-steer-1", "pivot to plan B")
+	if steerErr != nil || !steered {
+		t.Fatalf("expected active steer-capable session SteerSession=(true, nil), got (%v, %v)", steered, steerErr)
+	}
+
+	if err := <-turnDone; err != nil {
+		t.Fatalf("SendTurn failed: %v", err)
+	}
+
+	// 3. Once idle after turn completion, SteerSession returns (false, nil).
+	steeredAfter, steerErrAfter := bridge.SteerSession(ctx, "sess-steer-1", "late message")
+	if steerErrAfter != nil || steeredAfter {
+		t.Fatalf("expected idle session SteerSession=(false, nil), got (%v, %v)", steeredAfter, steerErrAfter)
+	}
+
+	// 4. Runtime without Steer capability returns (false, nil) even during an active turn.
+	bridge.Registry.Register(oar.NewScriptedRuntime("nosteer-rt", slowScript).WithCapabilities(oarcore.Capabilities{Steer: false}))
+
+	noSteerStarted := make(chan struct{})
+	noSteerDone := make(chan error, 1)
+	go func() {
+		noSteerDone <- bridge.SendTurn(ctx, svcagent.LiveTurnRequest{
+			Open: svcagent.LiveSessionOpen{
+				SessionID: "sess-nosteer-1",
+				RuntimeID: "nosteer-rt",
+				Cwd:       t.TempDir(),
+			},
+			RunID:  "run-nosteer-1",
+			Prompt: "start task",
+		}, svcagent.LiveTurnSink{
+			OnThinkingDelta: func(_ string) {
+				select {
+				case <-noSteerStarted:
+				default:
+					close(noSteerStarted)
+				}
+			},
+		})
+	}()
+	select {
+	case <-noSteerStarted:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for nosteer turn to start")
+	}
+	okNoSteer, errNoSteer := bridge.SteerSession(ctx, "sess-nosteer-1", "try steer")
+	if errNoSteer != nil || okNoSteer {
+		t.Fatalf("expected Steer:false runtime to return (false, nil), got (%v, %v)", okNoSteer, errNoSteer)
+	}
+	if err := <-noSteerDone; err != nil {
+		t.Fatalf("noSteer SendTurn failed: %v", err)
+	}
+}

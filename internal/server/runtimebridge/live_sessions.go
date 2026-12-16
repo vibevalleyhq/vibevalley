@@ -637,6 +637,40 @@ func (b *Bridge) SendTurn(ctx context.Context, req svcagent.LiveTurnRequest, sin
 	}
 }
 
+// SteerSession injects mid-turn user input into an active OAR session when its
+// runtime advertises Steer capability. Returns (false, nil) when the session is
+// idle, closed, or does not support mid-turn steering so callers can fall back to queuing.
+func (b *Bridge) SteerSession(ctx context.Context, sessionID, text string) (bool, error) {
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" {
+		return false, nil
+	}
+	b.liveMu.Lock()
+	ms := b.liveSessions[sessionID]
+	b.liveMu.Unlock()
+	if ms == nil || ms.isDead() {
+		return false, nil
+	}
+	ms.mu.Lock()
+	active := ms.active != nil
+	sess := ms.sess
+	rtID := ms.runtimeID
+	ms.mu.Unlock()
+	if !active || sess == nil {
+		return false, nil
+	}
+	if rt := b.resolveRuntime(rtID); rt != nil && !rt.Capabilities().Steer {
+		return false, nil
+	}
+	res, err := oarcore.Deliver(ctx, sess, []oarcore.ContentBlock{oarcore.TextBlock(trimmed)}, oarcore.DeliverOptions{
+		When: oarcore.DeliverSteer,
+	})
+	if err != nil {
+		return false, err
+	}
+	return res.Accepted && res.Landed == oarcore.LandedSteered, nil
+}
+
 // StopSession aborts the active turn on a live OAR session.
 func (b *Bridge) StopSession(ctx context.Context, sessionID string) error {
 	b.liveMu.Lock()

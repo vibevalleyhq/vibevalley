@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -284,5 +285,51 @@ func TestSessionTitleDerivationAndBootReconciliation(t *testing.T) {
 	}
 	if got3.Name != "历史会话首条提问" {
 		t.Fatalf("expected legacy default-named session backfilled on boot, got %q", got3.Name)
+	}
+}
+
+func TestSessionStreamWriterPreservesSinceAndRichToolLabel(t *testing.T) {
+	ctx := context.Background()
+	clk := kitcore.NewManualClock(1700000000000)
+	home := t.TempDir()
+	sqlSvc, err := store.OpenService(ctx, home)
+	if err != nil {
+		t.Fatalf("store.OpenService: %v", err)
+	}
+	t.Cleanup(func() { _ = sqlSvc.Close() })
+
+	stateFeed := feed.NewStateFeed()
+	svc := Open(ctx, Deps{
+		SessionRepo: sqlSvc.Session,
+		MemoryRepo:  sqlSvc.Memory,
+		KVRepo:      sqlSvc.KV,
+		StorageRepo: sqlSvc.Storage,
+		Storage:     storage.NewMemoryBackend(clk),
+		Clock:       clk,
+		Home:        home,
+		Version:     "0.9.0-test",
+		Feed:        stateFeed,
+	})
+
+	ws, apiErr := svc.SessionOpenWorkspace(ctx, protocol.SessionOpenWorkspaceInput{Runtime: "codex"})
+	if apiErr != nil {
+		t.Fatalf("SessionOpenWorkspace: %v", apiErr)
+	}
+	w := newSessionStreamWriter(svc, ws.Id, "run-1", 1)
+	startMS := clk.Now().UnixMilli()
+	w.setWorkingAction(protocol.SessionActionThinking, "thinking")
+
+	clk.Advance(5 * time.Second)
+	w.onToolCallStart("call-1", "Bash", json.RawMessage(`{"command":"go test ./internal/server"}`))
+
+	sess, err := sqlSvc.Session.Get(ctx, ws.Id)
+	if err != nil || sess == nil || sess.Phase.Working == nil {
+		t.Fatalf("expected working session phase, got %+v err=%v", sess, err)
+	}
+	if sess.Phase.Working.Since != startMS {
+		t.Fatalf("expected Working.Since preserved at %d across tool calls, got %d", startMS, sess.Phase.Working.Since)
+	}
+	if !strings.Contains(sess.Phase.Working.Doing.Label, "go test ./internal/server") {
+		t.Fatalf("expected rich tool label containing command, got %q", sess.Phase.Working.Doing.Label)
 	}
 }

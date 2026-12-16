@@ -209,6 +209,11 @@ func (c *Service) SetResidentSession(ctx context.Context, id string, sessionID *
 	return c.chRepo.SetResidentSession(ctx, id, sessionID, c.nowMS())
 }
 
+// UpsertResidentSession creates or updates the channel_agent_binding row with the resident session ID.
+func (c *Service) UpsertResidentSession(ctx context.Context, channelID, agentID, sessionID string) error {
+	return c.chRepo.UpsertResidentSession(ctx, channelID, agentID, sessionID, c.nowMS())
+}
+
 func normalizeOptionalTrimmed(p *string) *string {
 	if p == nil {
 		return nil
@@ -401,7 +406,8 @@ func (c *Service) Send(ctx context.Context, req protocol.SayRequest) (protocol.C
 		return protocol.ChatMessage{}, apiErr
 	}
 	text := strings.TrimSpace(req.Text)
-	if text == "" {
+	hasAttachments := req.Attachments != nil && len(*req.Attachments) > 0
+	if text == "" && !hasAttachments {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "message text is required")
 	}
 	meta, apiErr := c.messageMeta(ctx, req)

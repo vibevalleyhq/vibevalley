@@ -78,6 +78,7 @@ type LiveRuntimePort interface {
 	OpenSession(ctx context.Context, req LiveSessionOpen) error
 	HasActiveTurn(sessionID string) bool
 	SendTurn(ctx context.Context, req LiveTurnRequest, sink LiveTurnSink) error
+	SteerSession(ctx context.Context, sessionID, text string) (bool, error)
 	StopSession(ctx context.Context, sessionID string) error
 	CloseSession(ctx context.Context, sessionID string) error
 	RespondPermission(ctx context.Context, sessionID, requestID string, decision protocol.SessionPermissionDecision, message *string) error
@@ -122,22 +123,24 @@ type sessionStreamWriter struct {
 
 	flushMu        sync.Mutex // serializes SQLite upserts so coalesced flushes never reorder events
 	onBatchWritten func()     // optional test hook counting UpsertEventsBatch writes
+	onPermNotify   func(protocol.SessionPermissionRequest)
 
-	mu             sync.Mutex
-	nextSeq        int64
-	thinkingSeq    int64
-	thinkingRev    int64
-	thinkingBuf    strings.Builder
-	thinkingDirty  bool
-	textSeq        int64
-	textRev        int64
-	textBuf        strings.Builder
-	textDirty      bool
-	flushTimer     *time.Timer
-	flushScheduled bool
-	toolSeqByCall  map[string]int64
-	finished       bool
-	lastError      string
+	mu                sync.Mutex
+	nextSeq           int64
+	thinkingSeq       int64
+	thinkingRev       int64
+	thinkingBuf       strings.Builder
+	thinkingDirty     bool
+	textSeq           int64
+	textRev           int64
+	textBuf           strings.Builder
+	textDirty         bool
+	flushTimer        *time.Timer
+	flushScheduled    bool
+	toolSeqByCall     map[string]int64
+	lastWorkingTextAt time.Time
+	finished          bool
+	lastError         string
 }
 
 func newSessionStreamWriter(a *Service, sessionID, runID string, startSeq int64) *sessionStreamWriter {
@@ -291,7 +294,11 @@ func (w *sessionStreamWriter) setWorkingAction(action protocol.SessionAction, su
 	if s.Phase.Tag == protocol.PhaseKindClosed {
 		return
 	}
-	s.Phase = protocol.NewPhaseWorking(w.agent.nowMS(), action, summary)
+	since := w.agent.nowMS()
+	if s.Phase.Tag == protocol.PhaseKindWorking && s.Phase.Working != nil && s.Phase.Working.Since > 0 {
+		since = s.Phase.Working.Since
+	}
+	s.Phase = protocol.NewPhaseWorking(since, action, summary)
 	_ = w.agent.sessionRepo.Put(ctx, s, false)
 	if w.agent.feed != nil {
 		w.agent.feed.MarkDirty(protocol.SliceMaskSessions)
@@ -349,7 +356,13 @@ func (w *sessionStreamWriter) onTextDelta(delta string) {
 	}
 	w.textBuf.WriteString(delta)
 	w.textDirty = true
-	isFirst := w.textRev == 1
+	nowWall := time.Now()
+	updateWorking := w.textRev == 1 || nowWall.Sub(w.lastWorkingTextAt) >= 1200*time.Millisecond
+	var preview string
+	if updateWorking {
+		w.lastWorkingTextAt = nowWall
+		preview = liveWorkingPreview(w.textBuf.String(), 96)
+	}
 	liveEv := protocol.NewSessionEvent(w.textSeq, w.textRev, w.agent.nowMS(), protocol.SessionEventTypeAssistantMessage, w.textBuf.String())
 	run := w.runID
 	liveEv.Run = &run
@@ -357,8 +370,11 @@ func (w *sessionStreamWriter) onTextDelta(delta string) {
 	w.mu.Unlock()
 
 	w.agent.updateLiveStreamEvent(w.sessionID, liveEv)
-	if isFirst {
-		w.setWorkingAction(protocol.SessionActionSpeakingText, "responding")
+	if updateWorking {
+		if preview == "" {
+			preview = "responding"
+		}
+		w.setWorkingAction(protocol.SessionActionSpeakingText, preview)
 	}
 }
 
@@ -421,7 +437,7 @@ func (w *sessionStreamWriter) onToolCallStart(callID, name string, input json.Ra
 	w.agent.clearLiveStream(w.sessionID)
 	w.flushMu.Unlock()
 	w.agent.notifySessionEvent(w.sessionID)
-	w.setWorkingAction(action.SessionAction(), name)
+	w.setWorkingAction(action.SessionAction(), liveToolWorkingLabel(name, ev.ToolMeta))
 }
 
 func (w *sessionStreamWriter) onToolCallEnd(callID, name string, ok bool, output string) {
@@ -487,6 +503,9 @@ func (w *sessionStreamWriter) onPermissionRequest(req protocol.SessionPermission
 	w.upsert(ev)
 	w.agent.notifySessionEvent(w.sessionID)
 	w.setWorkingAction(protocol.SessionActionWait, req.Summary)
+	if w.onPermNotify != nil {
+		w.onPermNotify(req)
+	}
 }
 
 func (w *sessionStreamWriter) onInteractionRequest(req protocol.SessionInteractionRequest) {

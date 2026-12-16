@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -15,6 +16,8 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/internal/server/servertest"
+	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
+	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 func callServerTyped[Out any](t *testing.T, app *App, op protocol.EndpointId, in any) Out {
@@ -229,5 +232,450 @@ func TestChannelBoundResidentAgentChatResearchIssueLinkageAndMentionOverride(t *
 	chRow4, _ := app.SQL().Channel.GetChannel(context.Background(), channelID)
 	if chRow4 == nil || chRow4.Orchestrator == nil || *chRow4.Orchestrator != reviewer.Id || chRow4.ResidentSessionID != nil {
 		t.Fatalf("expected rebinding orchestrator to %q to reset resident_session_id to nil, got %+v", reviewer.Id, chRow4)
+	}
+}
+
+func TestChannelBotDebounceCoalescesRapidBurst(t *testing.T) {
+	dir := t.TempDir()
+	fakeRT := servertest.NewFakeRuntime()
+	cfg := ConfigForTest(dir)
+	cfg.FakeMode = true
+	app, err := CreateAppWithOverrides(context.Background(), cfg, TestOverrides{FakeRuntime: fakeRT})
+	if err != nil {
+		t.Fatalf("CreateAppWithOverrides: %v", err)
+	}
+	t.Cleanup(func() { _ = app.Close(context.Background()) })
+
+	app.orch.SetChannelDebounce(45 * time.Millisecond)
+
+	coder := callServerTyped[protocol.Agent](t, app, protocol.EndpointAgentCreate, protocol.Agent{
+		Name:        "小码",
+		Code:        "coder",
+		Role:        protocol.AgentRoleWorker,
+		Mode:        protocol.AgentExecutionModeManaged,
+		PersonaMode: protocol.PersonaModeAppend,
+		Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
+		Enabled:     true,
+		Runtime:     "codex",
+	})
+	var turns atomic.Int32
+	fakeRT.OnPrompt = func(prompt string) string {
+		turns.Add(1)
+		return "合批处理完成：" + prompt
+	}
+
+	chID := callServerTyped[string](t, app, protocol.EndpointChannelCreate, protocol.ChannelRequest{
+		Name:         "burst-room",
+		Orchestrator: &coder.Id,
+	})
+
+	for _, text := range []string{"第一条：先看日志", "第二条：重点查超时", "第三条：顺便补个单测"} {
+		_ = callServerTyped[protocol.ChatMessage](t, app, protocol.EndpointChannelMessageSend, protocol.SayRequest{
+			Id:   chID,
+			Text: text,
+		})
+	}
+
+	msgs := waitForChannelMessages(t, app, chID, 4)
+	time.Sleep(80 * time.Millisecond)
+	if got := turns.Load(); got != 1 {
+		t.Fatalf("expected 3 rapid burst messages to coalesce into 1 OAR turn, got %d turns", got)
+	}
+	reply := msgs[len(msgs)-1].Text
+	for _, want := range []string{"第一条", "第二条", "第三条"} {
+		if !strings.Contains(reply, want) {
+			t.Fatalf("expected coalesced prompt reply to contain %q, got %q", want, reply)
+		}
+	}
+}
+
+func TestChannelBotControlledAgentHandoffAndAntiLoop(t *testing.T) {
+	dir := t.TempDir()
+	fakeRT := servertest.NewFakeRuntime()
+	cfg := ConfigForTest(dir)
+	cfg.FakeMode = true
+	app, err := CreateAppWithOverrides(context.Background(), cfg, TestOverrides{FakeRuntime: fakeRT})
+	if err != nil {
+		t.Fatalf("CreateAppWithOverrides: %v", err)
+	}
+	t.Cleanup(func() { _ = app.Close(context.Background()) })
+
+	coder := callServerTyped[protocol.Agent](t, app, protocol.EndpointAgentCreate, protocol.Agent{
+		Name:        "开发助手",
+		Code:        "coder",
+		Role:        protocol.AgentRoleWorker,
+		Mode:        protocol.AgentExecutionModeManaged,
+		PersonaMode: protocol.PersonaModeAppend,
+		Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
+		Enabled:     true,
+		Runtime:     "codex",
+	})
+	reviewer := callServerTyped[protocol.Agent](t, app, protocol.EndpointAgentCreate, protocol.Agent{
+		Name:        "审查助手",
+		Code:        "reviewer",
+		Role:        protocol.AgentRoleWorker,
+		Mode:        protocol.AgentExecutionModeManaged,
+		PersonaMode: protocol.PersonaModeAppend,
+		Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
+		Enabled:     true,
+		Runtime:     "claude",
+	})
+
+	var turns atomic.Int32
+	fakeRT.OnPrompt = func(prompt string) string {
+		n := turns.Add(1)
+		switch n {
+		case 1:
+			// Hop 1: coder finishes and hands off to @reviewer (also self-mentions @coder which must be ignored).
+			return "代码已改完，顺便记一下 @coder 自己不重入；@reviewer 请帮我审查。"
+		case 2:
+			// Hop 2: reviewer replies and hands back to @coder.
+			return "@coder 有一处边界条件需要补强。"
+		default:
+			// Hop 3: coder tries to @reviewer again — must be hard-stopped by maxAgentHandoffHops=2!
+			return "@reviewer 已补强，请再看一次。"
+		}
+	}
+
+	chID := callServerTyped[string](t, app, protocol.EndpointChannelCreate, protocol.ChannelRequest{
+		Name:         "handoff-room",
+		Orchestrator: &coder.Id,
+	})
+
+	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.EndpointChannelMessageSend, protocol.SayRequest{
+		Id:   chID,
+		Text: "开始修复登录超时并走公开评审",
+	})
+
+	// Expect: 1 user msg + turn1 (coder) + turn2 (reviewer, hop 1) + turn3 (coder, hop 2) = 4 messages total.
+	msgs := waitForChannelMessages(t, app, chID, 4)
+	time.Sleep(100 * time.Millisecond)
+
+	if got := turns.Load(); got != 3 {
+		t.Fatalf("expected exactly 3 turns (initial + 2 bounded handoff hops), got %d (msgs=%d)", got, len(msgs))
+	}
+	if msgs[1].From != "agent:"+coder.Id || msgs[2].From != "agent:"+reviewer.Id || msgs[3].From != "agent:"+coder.Id {
+		t.Fatalf("unexpected handoff sequence: %q -> %q -> %q", msgs[1].From, msgs[2].From, msgs[3].From)
+	}
+}
+
+func TestChannelBotSlashCommandsAndPermissionMode(t *testing.T) {
+	dir := t.TempDir()
+	repoDir := filepath.Join(dir, "bot-repo")
+	if err := os.MkdirAll(repoDir, 0o755); err != nil {
+		t.Fatalf("mkdir repoDir: %v", err)
+	}
+	fakeRT := servertest.NewFakeRuntime()
+	cfg := ConfigForTest(dir)
+	cfg.FakeMode = true
+	app, err := CreateAppWithOverrides(context.Background(), cfg, TestOverrides{FakeRuntime: fakeRT})
+	if err != nil {
+		t.Fatalf("CreateAppWithOverrides: %v", err)
+	}
+	t.Cleanup(func() { _ = app.Close(context.Background()) })
+
+	repoName := "bot-repo"
+	_ = callServerTyped[protocol.RepoSummary](t, app, protocol.EndpointRepoMount, protocol.MountRepo{
+		Path: repoDir,
+		Name: &repoName,
+	})
+	coder := callServerTyped[protocol.Agent](t, app, protocol.EndpointAgentCreate, protocol.Agent{
+		Name:        "编码机器人",
+		Code:        "bot",
+		Role:        protocol.AgentRoleWorker,
+		Mode:        protocol.AgentExecutionModeManaged,
+		PersonaMode: protocol.PersonaModeAppend,
+		Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
+		Enabled:     true,
+		Runtime:     "codex",
+	})
+	var turns atomic.Int32
+	fakeRT.OnPrompt = func(_ string) string {
+		turns.Add(1)
+		return "收到"
+	}
+
+	// 1. Repo-bound channel defaults to acceptEdits; /status consumes 0 LLM turns.
+	chID := callServerTyped[string](t, app, protocol.EndpointChannelCreate, protocol.ChannelRequest{
+		Name:         "repo-bot",
+		Repo:         &repoName,
+		Orchestrator: &coder.Id,
+	})
+	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.EndpointChannelMessageSend, protocol.SayRequest{
+		Id:   chID,
+		Text: "/status",
+	})
+	msgs := waitForChannelMessages(t, app, chID, 2)
+	if !strings.Contains(msgs[1].Text, "acceptEdits") || !strings.Contains(msgs[1].Text, "bot-repo") {
+		t.Fatalf("expected /status to report default acceptEdits + repo, got %q", msgs[1].Text)
+	}
+	if turns.Load() != 0 {
+		t.Fatalf("expected /status to use 0 LLM turns, got %d", turns.Load())
+	}
+
+	// 2. /mode bypass persists session permission mode on resident session.
+	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.EndpointChannelMessageSend, protocol.SayRequest{
+		Id:   chID,
+		Text: "/mode bypass",
+	})
+	msgs = waitForChannelMessages(t, app, chID, 4)
+	if !strings.Contains(msgs[3].Text, "bypass") {
+		t.Fatalf("expected /mode bypass ack, got %q", msgs[3].Text)
+	}
+	chRow, _ := app.SQL().Channel.GetChannel(context.Background(), chID)
+	if chRow == nil || chRow.ResidentSessionID == nil || *chRow.ResidentSessionID == "" {
+		t.Fatalf("expected /mode to initialize resident_session_id, got %+v", chRow)
+	}
+	if got := app.router.d.agent.ChannelSessionPermissionMode(context.Background(), *chRow.ResidentSessionID, repoDir); got != protocol.SessionPermissionModeBypass {
+		t.Fatalf("expected persisted permission mode bypass, got %q", got)
+	}
+
+	// 3. /reset clears resident_session_id without invoking LLM.
+	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.EndpointChannelMessageSend, protocol.SayRequest{
+		Id:   chID,
+		Text: "/reset",
+	})
+	msgs = waitForChannelMessages(t, app, chID, 6)
+	if !strings.Contains(msgs[5].Text, "已重置") {
+		t.Fatalf("expected /reset ack, got %q", msgs[5].Text)
+	}
+	chRowAfter, _ := app.SQL().Channel.GetChannel(context.Background(), chID)
+	if chRowAfter == nil || chRowAfter.ResidentSessionID != nil {
+		t.Fatalf("expected /reset to clear resident_session_id, got %+v", chRowAfter)
+	}
+	if turns.Load() != 0 {
+		t.Fatalf("expected slash commands to consume 0 LLM turns, got %d", turns.Load())
+	}
+}
+
+type stubChannelLiveRuntime struct {
+	svcagent.LiveRuntimePort
+	mu              sync.Mutex
+	turnStarted     chan struct{}
+	releaseTurn     chan struct{}
+	sendCalls       int
+	steeredPrompts  []string
+	permDecisions   []protocol.SessionPermissionDecision
+	permRequestIDs  []string
+	emitPermOnStart bool
+}
+
+func (s *stubChannelLiveRuntime) NormalizeRuntimeID(id string) string { return id }
+func (s *stubChannelLiveRuntime) HasActiveTurn(_ string) bool         { return false }
+func (s *stubChannelLiveRuntime) ProbeAllRuntimes(_ context.Context, _ map[string]protocol.RuntimeSettings) map[string]protocol.RuntimeInfo {
+	return nil
+}
+func (s *stubChannelLiveRuntime) SetCrewHooks(_ func(string), _ func(string, []sessionmodel.SubagentReport)) {
+}
+func (s *stubChannelLiveRuntime) StopSession(_ context.Context, _ string) error {
+	return nil
+}
+func (s *stubChannelLiveRuntime) CloseSession(_ context.Context, _ string) error {
+	return nil
+}
+func (s *stubChannelLiveRuntime) SetConfig(_ context.Context, _ string, _, _ *string, _ *protocol.SessionPermissionMode, _ *bool) error {
+	return nil
+}
+
+func (s *stubChannelLiveRuntime) SendTurn(ctx context.Context, _ svcagent.LiveTurnRequest, sink svcagent.LiveTurnSink) error {
+	s.mu.Lock()
+	s.sendCalls++
+	emitPerm := s.emitPermOnStart
+	started := s.turnStarted
+	release := s.releaseTurn
+	s.mu.Unlock()
+
+	if emitPerm && sink.OnPermissionRequest != nil {
+		sink.OnPermissionRequest(protocol.SessionPermissionRequest{
+			RequestId: "perm-bash-1",
+			Tool:      "bash",
+			Summary:   "go test ./...",
+		})
+	}
+	select {
+	case <-started:
+	default:
+		close(started)
+	}
+	select {
+	case <-release:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if sink.OnTextDelta != nil {
+		sink.OnTextDelta("已按实时纠偏与审批完成任务。")
+	}
+	if sink.OnTurnFinished != nil {
+		sink.OnTurnFinished(protocol.OutcomeCompleted, "")
+	}
+	return nil
+}
+
+func (s *stubChannelLiveRuntime) SteerSession(_ context.Context, _ string, text string) (bool, error) {
+	s.mu.Lock()
+	s.steeredPrompts = append(s.steeredPrompts, text)
+	s.mu.Unlock()
+	return true, nil
+}
+
+func (s *stubChannelLiveRuntime) RespondPermission(_ context.Context, _, requestID string, decision protocol.SessionPermissionDecision, _ *string) error {
+	s.mu.Lock()
+	s.permRequestIDs = append(s.permRequestIDs, requestID)
+	s.permDecisions = append(s.permDecisions, decision)
+	release := s.releaseTurn
+	s.mu.Unlock()
+	select {
+	case <-release:
+	default:
+		close(release)
+	}
+	return nil
+}
+
+func TestChannelBotMidTurnSteerAndRemoteApproval(t *testing.T) {
+	dir := t.TempDir()
+	stub := &stubChannelLiveRuntime{
+		turnStarted:     make(chan struct{}),
+		releaseTurn:     make(chan struct{}),
+		emitPermOnStart: true,
+	}
+	cfg := ConfigForTest(dir)
+	cfg.FakeMode = false
+	app, err := CreateAppWithOverrides(context.Background(), cfg, TestOverrides{
+		LiveRuntime:  stub,
+		SkipHomeLock: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateAppWithOverrides: %v", err)
+	}
+	t.Cleanup(func() { _ = app.Close(context.Background()) })
+	app.orch.SetChannelDebounce(0)
+
+	coder := callServerTyped[protocol.Agent](t, app, protocol.EndpointAgentCreate, protocol.Agent{
+		Name:        "实机编码员",
+		Code:        "livecoder",
+		Role:        protocol.AgentRoleWorker,
+		Mode:        protocol.AgentExecutionModeManaged,
+		PersonaMode: protocol.PersonaModeAppend,
+		Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
+		Enabled:     true,
+		Runtime:     "codex",
+	})
+	chID := callServerTyped[string](t, app, protocol.EndpointChannelCreate, protocol.ChannelRequest{
+		Name:         "live-steer-room",
+		Orchestrator: &coder.Id,
+	})
+
+	// 1. Trigger Turn 1 -> blocks waiting on permission & release.
+	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.EndpointChannelMessageSend, protocol.SayRequest{
+		Id:   chID,
+		Text: "帮我跑一下全量测试",
+	})
+	select {
+	case <-stub.turnStarted:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for live turn to start")
+	}
+
+	// Wait until the permission notice appears in channel.
+	msgs := waitForChannelMessages(t, app, chID, 2)
+	if !strings.Contains(msgs[1].Text, "需要审批工具") || !strings.Contains(msgs[1].Text, "/approve") {
+		t.Fatalf("expected permission prompt notice in channel, got %q", msgs[1].Text)
+	}
+
+	// 2. While Turn 1 is still active, send a human follow-up -> must steer live, NOT start a 2nd turn!
+	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.EndpointChannelMessageSend, protocol.SayRequest{
+		Id:   chID,
+		Text: "顺便加上 -race 参数",
+	})
+	time.Sleep(40 * time.Millisecond)
+	stub.mu.Lock()
+	steered := slices.Clone(stub.steeredPrompts)
+	stub.mu.Unlock()
+	if len(steered) != 1 || steered[0] != "顺便加上 -race 参数" {
+		t.Fatalf("expected mid-turn human message to steer active OAR session, got %v", steered)
+	}
+
+	// 3. Approve remotely via /approve -> resolves RespondPermission and unblocks Turn 1 to completion!
+	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.EndpointChannelMessageSend, protocol.SayRequest{
+		Id:   chID,
+		Text: "/approve",
+	})
+	// Messages: user1, permNotice, userSteer, /approve, approveAck, finalReply = 6.
+	finalMsgs := waitForChannelMessages(t, app, chID, 6)
+	stub.mu.Lock()
+	calls := stub.sendCalls
+	permIDs := slices.Clone(stub.permRequestIDs)
+	permDecs := slices.Clone(stub.permDecisions)
+	stub.mu.Unlock()
+	if calls != 1 {
+		t.Fatalf("expected exactly 1 SendTurn call (mid-turn message steered live), got %d", calls)
+	}
+	if len(permIDs) != 1 || permIDs[0] != "perm-bash-1" || permDecs[0] != protocol.SessionPermissionDecisionAllowOnce {
+		t.Fatalf("expected /approve to resolve perm-bash-1 with allow_once, got ids=%v decs=%v", permIDs, permDecs)
+	}
+	foundFinal := false
+	for _, m := range finalMsgs {
+		if strings.Contains(m.Text, "已按实时纠偏与审批完成任务") {
+			foundFinal = true
+			break
+		}
+	}
+	if !foundFinal {
+		t.Fatalf("expected final turn reply after remote /approve, got %+v", finalMsgs)
+	}
+}
+
+func TestMcpChannelSendStampsSessionAgentIdentity(t *testing.T) {
+	dir := t.TempDir()
+	fakeRT := servertest.NewFakeRuntime()
+	cfg := ConfigForTest(dir)
+	cfg.FakeMode = true
+	app, err := CreateAppWithOverrides(context.Background(), cfg, TestOverrides{FakeRuntime: fakeRT})
+	if err != nil {
+		t.Fatalf("CreateAppWithOverrides: %v", err)
+	}
+	t.Cleanup(func() { _ = app.Close(context.Background()) })
+
+	coder := callServerTyped[protocol.Agent](t, app, protocol.EndpointAgentCreate, protocol.Agent{
+		Name:        "发信助手",
+		Code:        "senderbot",
+		Role:        protocol.AgentRoleWorker,
+		Mode:        protocol.AgentExecutionModeManaged,
+		PersonaMode: protocol.PersonaModeAppend,
+		Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
+		Enabled:     true,
+		Runtime:     "codex",
+	})
+	chID := callServerTyped[string](t, app, protocol.EndpointChannelCreate, protocol.ChannelRequest{
+		Name:         "mcp-stamp-room",
+		Orchestrator: &coder.Id,
+	})
+	sessID, apiErr := app.router.d.agent.EnsureChannelResidentSession(context.Background(), svcagent.ChannelResidentSessionSpec{
+		ChannelID:    chID,
+		ChannelTitle: "mcp-stamp-room",
+		Agent:        coder,
+	})
+	if apiErr != nil || sessID == "" {
+		t.Fatalf("EnsureChannelResidentSession failed: %v", apiErr)
+	}
+
+	mcp := app.Ports().MCP.(*McpService)
+	headers := map[string]string{
+		HeaderMCPCaller:    string(protocol.CallerSession),
+		HeaderMCPSessionID: sessID,
+	}
+	// 1. Inspect channel_send schema per 2-tool progressive gateway contract.
+	_ = mcp.HandleHTTP(context.Background(), headers, "", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"vv_list_tools","arguments":{"namespace":"channel","tool":"channel_send"}}}`)
+	// 2. Call channel_send WITHOUT specifying `from` -> must be stamped as agent:<coder.Id>.
+	body := fmt.Sprintf(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"channel","tool":"channel_send","args":{"id":%q,"text":"进度更新：已定位根因"}}}}`, chID)
+	resp := mcp.HandleHTTP(context.Background(), headers, "", body)
+	if resp.Status != 200 || strings.Contains(resp.Body, `"isError":true`) {
+		t.Fatalf("MCP channel_send failed: %+v", resp)
+	}
+
+	msgs := waitForChannelMessages(t, app, chID, 1)
+	if msgs[0].Actor.Kind != protocol.ActorKindAgent || msgs[0].From != "agent:"+coder.Id {
+		t.Fatalf("expected MCP channel_send to stamp agent identity agent:%s, got kind=%s from=%q", coder.Id, msgs[0].Actor.Kind, msgs[0].From)
 	}
 }

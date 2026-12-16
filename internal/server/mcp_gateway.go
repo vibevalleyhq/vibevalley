@@ -68,6 +68,45 @@ func mcpMetaFromContext(ctx context.Context) mcpRequestMeta {
 	}
 }
 
+// stampMcpChannelSender attributes MCP channel_send calls coming from an OAR session
+// or orchestrator to their true agent:<id> identity so bots never spoof human users or echo-loop.
+func (m *McpService) stampMcpChannelSender(ctx context.Context, in protocol.SayRequest) protocol.SayRequest {
+	meta := mcpMetaFromContext(ctx)
+	isAgentCaller := meta.caller.Caller == protocol.CallerSession ||
+		meta.caller.Caller == protocol.CallerOrchestrator ||
+		meta.actor.SessionID != "" ||
+		meta.actor.AgentID != ""
+	if !isAgentCaller {
+		return in
+	}
+	agentID := strings.TrimSpace(meta.actor.AgentID)
+	if agentID == "" && meta.actor.SessionID != "" && m.agents != nil {
+		if sess, apiErr := m.agents.SessionGet(ctx, meta.actor.SessionID); apiErr == nil && sess.Profile != nil {
+			agentID = strings.TrimSpace(*sess.Profile)
+		}
+	}
+	if agentID == "" && meta.caller.Caller == protocol.CallerOrchestrator {
+		agentID = protocol.DefaultOrchestrator
+	}
+	if agentID == "" {
+		return in
+	}
+	from := protocol.ParticipantAgent(agentID)
+	in.From = &from
+	idCopy := agentID
+	in.Agent = &idCopy
+	if in.FromName == nil || strings.TrimSpace(*in.FromName) == "" {
+		name := agentID
+		if m.agents != nil {
+			if ag, ok := m.agents.ResolveChannelAgent(ctx, agentID); ok && strings.TrimSpace(ag.Name) != "" {
+				name = strings.TrimSpace(ag.Name)
+			}
+		}
+		in.FromName = &name
+	}
+	return in
+}
+
 func parseMcpRequestMeta(headers map[string]string) mcpRequestMeta {
 	get := func(want string) string {
 		for k, v := range headers {

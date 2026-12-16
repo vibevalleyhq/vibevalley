@@ -171,6 +171,16 @@ func (s *ChannelService) SetResidentSession(ctx context.Context, id string, sess
 	return wrapErr("channel.set_resident_session", err)
 }
 
+func (s *ChannelService) UpsertResidentSession(ctx context.Context, channelID, agentID, sessionID string, at int64) error {
+	err := sqliteQ(s.db.writer()).ChannelUpsertAgentBinding(ctx, sqlitegen.ChannelUpsertAgentBindingParams{
+		ChannelID:         channelID,
+		AgentID:           strings.TrimSpace(agentID),
+		ResidentSessionID: sql.NullString{String: strings.TrimSpace(sessionID), Valid: strings.TrimSpace(sessionID) != ""},
+		UpdatedAt:         at,
+	})
+	return wrapErr("channel.upsert_resident_session", err)
+}
+
 func (s *ChannelService) SetResidentSessionInTx(ctx context.Context, tx *db.Tx, id string, sessionID *string, at int64) error {
 	err := sqliteQ(tx).ChannelSetResidentSession(ctx, sqlitegen.ChannelSetResidentSessionParams{
 		ResidentSessionID: nullString(sessionID),
