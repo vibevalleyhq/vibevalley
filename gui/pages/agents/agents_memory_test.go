@@ -256,6 +256,7 @@ func TestAgentMemoryListScopeFilterSearchRecallCreateDelete(t *testing.T) {
 	})
 
 	tt := myui.NewTester(sh.View, 1440, 1200)
+	defer tt.Close()
 	tt.Frame()
 
 	// 1. Initial memory.list loaded all 3 memories
@@ -388,6 +389,7 @@ func TestAgentMemoryErrorAndRetry(t *testing.T) {
 	})
 
 	tt := myui.NewTester(sh.View, 1440, 1200)
+	defer tt.Close()
 	tt.Frame()
 
 	if _, ok := tt.Find("memory-error"); !ok {

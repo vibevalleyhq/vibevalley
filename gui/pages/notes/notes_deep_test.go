@@ -112,6 +112,7 @@ func TestNotesDeepEmbeddedBaseTableFilterAndMotionMotionPlayToggle(t *testing.T)
 			st.Render(sh)
 		})
 	}, 1440, 1200)
+	defer tester.Close()
 	tester.Frame()
 
 	// Filter embedded Base mini-table and verify rendering stays panic-free.
@@ -151,6 +152,7 @@ func TestNotesDeepBaseSortFilterGroupRowPickerAndTimelineShift(t *testing.T) {
 			st.Render(sh)
 		})
 	}, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	for _, direction := range []string{"asc", "desc"} {
@@ -285,6 +287,7 @@ func TestNotesDeepBaseAllFourViewsRenderCleanly(t *testing.T) {
 			st.Render(sh)
 		})
 	}, 1440, 900)
+	defer tester.Close()
 	for _, vk := range []protocol.BaseViewKind{
 		protocol.BaseViewKindTable,
 		protocol.BaseViewKindBoard,
@@ -320,6 +323,7 @@ func TestNotesLibraryGalleryCategoriesFavoritesAndCardNavigation(t *testing.T) {
 			st.Render(sh)
 		})
 	}, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	if st.ActiveTab != notesTabLibrary {
@@ -369,6 +373,7 @@ func TestNotesMediaRecordViewPlaybackSubTabsAndAnnotations(t *testing.T) {
 			st.Render(sh)
 		})
 	}, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	if st.ActiveTab != notesTabMedia || st.SelectedNoteID.Get() != "note-weekly-rec" {

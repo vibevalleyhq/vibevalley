@@ -24,6 +24,7 @@ func TestBoardAllRPCsWired(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
 	sh.Navigate(string(shell.RouteBoard))
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	// Exercise all 6+1 board RPCs through Workbench actions and verify real Endpoint op strings.
@@ -50,6 +51,7 @@ func TestFarmAllRPCsWired(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
 	sh.Navigate(string(shell.RouteFarm))
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	// Click 小摊 ("Farm shop") -> triggers game.shop.list and opens stall overlay.
@@ -84,6 +86,7 @@ func TestSettingsAllRPCsWired(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
 	sh.Navigate(string(shell.RouteSettings))
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	prov := wb.Settings.ProviderConfigs[0]
@@ -123,6 +126,7 @@ func TestChannelsAllRPCsWired(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
 	sh.Navigate(string(shell.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	_ = wb.Channels.CreateChannel(sh, "release-ops", "Release coordination", "core-gateway")

@@ -36,6 +36,7 @@ func TestSetupUXRuntimesDiagnosticMaskingAndEnvUndo(t *testing.T) {
 
 	sh.Navigate("/runtimes")
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	// #008: Unavailable runtime diagnostic card + copy install command button
@@ -130,6 +131,7 @@ func TestSetupUXAgentsCapabilitiesOptimisticAdoptAndDeleteUndo(t *testing.T) {
 
 	sh.Navigate("/agents")
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	// #058: Adopting template highlights newly added agent

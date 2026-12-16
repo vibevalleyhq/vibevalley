@@ -132,6 +132,7 @@ func TestNotesEditorClickFocusTypingAndBumpPreservation(t *testing.T) {
 	st.selectAndLoadNoteRPC(sh, noteEntry{ID: "note-oauth", Title: "OAuth Design", NoteType: protocol.NoteTypeDoc})
 
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	// Click rendered prose block -> mounts isomorphic blockeditor InlineEditor with focus.
@@ -181,6 +182,7 @@ func TestNotesEditorEnterSplitBackspaceMergeAndMarkdownInputRule(t *testing.T) {
 	st.selectAndLoadNoteRPC(sh, noteEntry{ID: "note-oauth", Title: "OAuth Design", NoteType: protocol.NoteTypeDoc})
 
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	// Click b2 ("hello world") -> position caret at 5 -> press Enter -> splits into 2 blocks ("hello" and " world").
@@ -256,6 +258,7 @@ func TestNotesEditorEmptyDocAndTailClickToWrite(t *testing.T) {
 	st.selectAndLoadNoteRPC(sh, noteEntry{ID: "note-empty", Title: "Empty Doc", NoteType: protocol.NoteTypeDoc})
 
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	if err := tester.Click("notes-empty-doc-start"); err != nil {
@@ -318,6 +321,7 @@ func TestNotesEditorZeroBoxShiftAndFlushLeftAlignment(t *testing.T) {
 	st.selectAndLoadNoteRPC(sh, noteEntry{ID: "note-oauth", Title: "日常使用体验小问题记录", NoteType: protocol.NoteTypeDoc})
 
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	coverRect, ok := tester.Find("notes-doc-cover")

@@ -40,6 +40,7 @@ func TestNotesUX018TopBarProgressiveDisclosureAndOutlineToggle(t *testing.T) {
 			st.Render(sh)
 		})
 	}, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	// Outline toggle collapses and restores outline panel.
@@ -104,6 +105,7 @@ func TestNotesUX033PerNoteIndependentScrollRestoration(t *testing.T) {
 			st.Render(sh)
 		})
 	}, 1440, 600)
+	defer tester.Close()
 	tester.Frame()
 
 	// Scroll note-arch to Y=320 and render a frame so ScrollState applies it.
@@ -183,6 +185,7 @@ func TestNotesUX046SlashCommandFilteringAndKeyboardInsert(t *testing.T) {
 	}
 
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	// Edit b2 -> type "/todo" -> press Enter -> converts b2 to Todo block purely via keyboard.
@@ -384,6 +387,7 @@ func TestNotesUX083BrokenLocalImagePlaceholderReselectAndReveal(t *testing.T) {
 			st.Render(sh)
 		})
 	}, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	// Clicking "Reveal in Finder" resolves nearest existing parent folder safely.
@@ -437,6 +441,7 @@ func TestNotesUX095BacklinksPillAndDirectNavigation(t *testing.T) {
 			st.Render(sh)
 		})
 	}, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	// Multiple references -> clicking pill opens popover -> clicking item jumps to /board with issue selected.
@@ -479,6 +484,7 @@ func TestNotesUX107ParagraphDispatchToProjectAgentAndShareCard(t *testing.T) {
 			st.Render(sh)
 		})
 	}, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	// 1. Open block handle menu -> click Share Card intent button -> invokes OnOpenShareCard with paragraph text.

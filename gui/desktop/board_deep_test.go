@@ -145,6 +145,7 @@ func TestBoardKeyboardShortcutsStatusMenuEscapeReopenAndLaneMove(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
 	sh.Navigate(string(shell.RouteBoard))
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	// j navigates to first issue, Space opens Quick-Peek modal, Esc closes it.
@@ -242,6 +243,7 @@ func TestBoardIssueDetailDrawerSubIssuesDependenciesTrajectoryAndAttachments(t *
 	wb.Board.SetSelectedIssue("iss-1")
 
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	// Toggle body Markdown preview mode and trigger voice dictation hook.
@@ -376,6 +378,7 @@ func TestBoardDependencyNavigationUpdatesSelectedIssue(t *testing.T) {
 		board.Issues[0].BlockedBy = []protocol.IssueId{board.Issues[1].Id}
 		wb.Board.SetSelectedIssue(board.Issues[0].Id)
 		tester := myui.NewTester(sh.View, 1440, 900)
+		defer tester.Close()
 		tester.Frame()
 		if err := tester.Click("relation-blockedby-" + string(board.Issues[1].Id) + "-open"); err != nil {
 			t.Fatalf("click dependency link: %v", err)
@@ -394,6 +397,7 @@ func TestBoardReviewSplitBodyNoteTimelineDiffAndFocusPreservation(t *testing.T) 
 	wb.Board.LoadIssueDetails(sh, "iss-1")
 
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	// Verify multiline TextAreaBase body editor & body-note create button render cleanly and keep focus on sh.Bump().

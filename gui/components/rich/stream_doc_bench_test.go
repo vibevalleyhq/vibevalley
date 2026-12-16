@@ -173,6 +173,7 @@ func BenchmarkVvMarkdownStreamWithFrozenBlocks(b *testing.B) {
 				})
 			})
 		}, 960, 720)
+		defer tester.Close()
 		tester.Frame()
 
 		b.ResetTimer()
@@ -196,6 +197,7 @@ func BenchmarkVvMarkdownStreamWithFrozenBlocks(b *testing.B) {
 				StreamEngine: eng,
 			})
 		}, 960, 720)
+		defer tester.Close()
 		tester.Frame()
 
 		b.ResetTimer()

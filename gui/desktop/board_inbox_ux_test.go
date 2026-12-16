@@ -25,6 +25,7 @@ func TestBoardUX007LaneBlockedBadgeAndTooltip(t *testing.T) {
 	sh.Navigate(string(shell.RouteBoard))
 
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	total, blocked := pagesboard.LaneStats(board.Issues, protocol.IssueStatusTodo)
@@ -53,6 +54,7 @@ func TestBoardUX016ModalCollapsibleAccordions(t *testing.T) {
 	wb.Board.SelectIssue(sh, "iss-1")
 
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	if wb.Board.EvidenceOpen() || wb.Board.ActivityOpen() || wb.Board.DepsOpen("iss-1", false) {
@@ -75,6 +77,7 @@ func TestBoardUX028ModeSwitchPreservesSelectionAndScroll(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
 	sh.Navigate(string(shell.RouteBoard))
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	wb.Board.HandleBoardKeyInput(sh, "j")
@@ -99,6 +102,7 @@ func TestBoardUX035ModalPrevNextScrollResetAndPosition(t *testing.T) {
 	wb.Board.SelectIssue(sh, "iss-1")
 
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	sh.ScrollState("board:modal:left").ScrollTo(0, 240)
@@ -122,6 +126,7 @@ func TestBoardUX041KeyboardNavigationColumnsEnterAndPriority(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
 	sh.Navigate(string(shell.RouteBoard))
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	// j focuses iss-1 (todo); l switches focus right to iss-2 (in_progress); h switches back to iss-1.
@@ -168,6 +173,7 @@ func TestBoardUX052OptimisticDragAndConflictRollback(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
 	sh.Navigate(string(shell.RouteBoard))
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	// Move iss-1 from todo -> in_review: effective projection updates immediately.
@@ -255,6 +261,7 @@ func TestBoardUX079FilteredZeroResultsAndClearButton(t *testing.T) {
 	wb.Board.Filter.Set("nonexistent-xyz-token")
 
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	if _, ok := tester.Find("board-filtered-empty"); !ok {
@@ -321,6 +328,7 @@ func TestBoardUX102StartIssueInProjects(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
 	sh.Navigate(string(shell.RouteBoard))
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	label := locales.BoardBringToProjectChat()
@@ -357,6 +365,7 @@ func TestInboxUX034_042_054_063_106(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
 	sh.Navigate(string(shell.RouteInbox))
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	// #042: J moves focus to inb-1; U toggles read/unread.
@@ -443,6 +452,7 @@ func TestDashboardUX022_094ProgressiveDisclosureAndWorkStatePriority(t *testing.
 	sh.Route = shell.RouteID("/dashboard")
 
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	// #094: Time-of-day greeting varies by hour.

@@ -339,6 +339,7 @@ func TestIslandVisualsShaderAllStylesClickAndHeadlessSnapshot(t *testing.T) {
 		tester := myui.NewTester(func() {
 			ctrl.RenderMyGoFlyout(1700000060000, 1.0)
 		}, 460, 260)
+		defer tester.Close()
 		tester.Frame()
 		if cs == hostproto.HostIslandCompactStyleAvatarsAndAction {
 			if err := tester.Click("island-row-iss-42"); err != nil {
@@ -361,6 +362,7 @@ func TestIslandVisualsShaderAllStylesClickAndHeadlessSnapshot(t *testing.T) {
 	zenTester := myui.NewTester(func() {
 		ctrl.RenderMyGoFlyout(1700000060000, 1.0)
 	}, 460, 120)
+	defer zenTester.Close()
 	zenTester.Frame()
 
 	// 4. SnapshotIsland headless export (closed.png, open.png, frames.txt).
@@ -479,6 +481,7 @@ func TestIslandLocalizedCTAOverflowAndInboxClick(t *testing.T) {
 	tester := myui.NewTester(func() {
 		ctrl.RenderMyGoFlyout(1700000060000, 1.0)
 	}, 460, 420)
+	defer tester.Close()
 	tester.Frame()
 	if err := tester.Click("island-overflow-footer"); err != nil {
 		t.Fatalf("click island-overflow-footer: %v", err)

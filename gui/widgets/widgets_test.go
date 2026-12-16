@@ -61,6 +61,7 @@ func TestDataTableAndTreeView(t *testing.T) {
 			})
 		})
 	}, 600, 300)
+	defer tester.Close()
 
 	tester.Frame()
 	if err := tester.Click("kit"); err != nil {
@@ -100,6 +101,7 @@ func TestCodeBlockAndDiffView(t *testing.T) {
 			})
 		})
 	}, 580, 520)
+	defer tester.Close()
 
 	tester.Frame()
 	if err := tester.Click("Copy code"); err != nil {
@@ -187,6 +189,7 @@ func TestToastModalAndCommandPalette(t *testing.T) {
 			toasts.Render(p)
 		})
 	}, 640, 480)
+	defer tester.Close()
 
 	tester.Frame()
 	if stack.Len() != 2 || !stack.IsTop("command-palette") {

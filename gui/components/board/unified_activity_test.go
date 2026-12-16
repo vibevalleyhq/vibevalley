@@ -525,6 +525,7 @@ func TestUnifiedActivitySessionProvenanceChipClick(t *testing.T) {
 			})
 		})
 	}, 640, 480)
+	defer tt.Close()
 	tt.Frame()
 	if err := tt.Click("issue-activity-session-" + sid); err != nil {
 		t.Fatalf("click provenance chip: %v", err)

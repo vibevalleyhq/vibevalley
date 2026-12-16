@@ -46,6 +46,7 @@ func TestVvGenUiStreamingInteractiveAndFallback(t *testing.T) {
 			},
 		})
 	}, 640, 960)
+	defer tester.Close()
 
 	if !tester.HasText("Budget Planner") || !tester.HasText("100") {
 		t.Fatalf("expected title 'Budget Planner' and metric '100', got texts=%v", tester.Texts())
@@ -86,6 +87,7 @@ func TestVvGenUiStreamingInteractiveAndFallback(t *testing.T) {
 			Width:     480,
 		})
 	}, 520, 300)
+	defer errTester.Close()
 	if !errTester.HasText("line 1:") {
 		t.Fatalf("expected GenUI error readout, got texts=%v", errTester.Texts())
 	}

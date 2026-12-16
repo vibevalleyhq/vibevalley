@@ -80,6 +80,7 @@ func TestI1BodyEditorSuggestionsAcceptanceAndUnmaterialized(t *testing.T) {
 	pg.LoadIssueBodyDoc(s, iss1)
 
 	tt := myui.NewTester(func() { pg.Render(s) }, 1400, 900)
+	defer tt.Close()
 	tt.Frame()
 	if _, ok := tt.Find("issue-body-block-editor"); !ok {
 		t.Fatal("expected materialized blockeditor to render")
@@ -192,6 +193,7 @@ func TestI2MetaControlsAndRichNewIssue(t *testing.T) {
 	ex.bumpChrome(s)
 
 	tt := myui.NewTester(func() { pg.Render(s) }, 1400, 900)
+	defer tt.Close()
 	tt.Frame()
 	if _, ok := tt.Find("board-create-bar"); !ok {
 		t.Fatal("expected board-create-bar")
@@ -266,6 +268,7 @@ func TestI3IssueHistoryAndCommentEndpoints(t *testing.T) {
 	pg.getUX().activityOpen.Set(true)
 
 	tt := myui.NewTester(func() { pg.Render(s) }, 1400, 900)
+	defer tt.Close()
 	tt.Frame()
 
 	if err := pg.DeleteIssueComment(s, "iss-1", "cmt-1"); err != nil {
@@ -321,6 +324,7 @@ func TestI4PulseDisplayCalendarReopenAndPreviewGuards(t *testing.T) {
 	}
 
 	tt := myui.NewTester(func() { pg.Render(s) }, 1400, 900)
+	defer tt.Close()
 	tt.Frame()
 
 	// 1. Filter Popover (Pulse) & Triage Suggest Popover

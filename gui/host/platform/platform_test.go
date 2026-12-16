@@ -80,6 +80,7 @@ func TestDynamicIslandCompactAndExpandedRender(t *testing.T) {
 			})
 		})
 	}, 360, 180)
+	defer tester.Close()
 
 	tester.Frame()
 	if err := tester.Click("Expand island"); err != nil {

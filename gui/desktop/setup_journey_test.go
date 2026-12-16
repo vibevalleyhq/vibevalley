@@ -35,6 +35,7 @@ func startSetup(t *testing.T, sh *shell.Shell, route string) setupTester {
 	sh.SetLocale(protocol.LocaleZh)
 	sh.Navigate(route)
 	tc := setupTester{myui.NewTester(sh.View, 1440, 900), t}
+	t.Cleanup(tc.Close)
 	tc.settle()
 	return tc
 }

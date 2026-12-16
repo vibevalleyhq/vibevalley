@@ -94,6 +94,7 @@ func TestUnifiedControls(t *testing.T) {
 			design.TagGroup(nil, nil, nil, "No tags yet", p)
 		})
 	}, 720, 900)
+	defer tt.Close()
 
 	tt.Frame()
 
@@ -195,6 +196,7 @@ func TestUnifiedDisplay(t *testing.T) {
 			}, p)
 		})
 	}, 640, 640)
+	defer tt.Close()
 
 	tt.Frame()
 
@@ -237,6 +239,7 @@ func TestProgressDial(t *testing.T) {
 			design.ProgressDial(7, 0, p.Accent)
 		})
 	}, 200, 60)
+	defer tt.Close()
 	tt.Frame()
 	if got := tt.Untracked(); len(got) != 0 {
 		t.Fatalf("unexpected Untracked reads: %v", got)

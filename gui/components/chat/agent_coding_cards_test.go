@@ -89,6 +89,7 @@ func TestAgentCodingCards(t *testing.T) {
 							codingCards(p, h, worst)
 						})
 					}, 640, 6000)
+					defer tt.Close()
 					tt.Frame()
 					if worst {
 						assertClean(t, tt)

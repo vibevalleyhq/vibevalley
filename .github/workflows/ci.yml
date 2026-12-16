@@ -37,18 +37,20 @@ jobs:
       - name: mygo i18n check & vet
         run: |
           MYGO_VER="$(go list -m -f '{{.Version}}' github.com/egoist/mygo)"
-          go run "github.com/egoist/mygo/cmd/mygo@${MYGO_VER}" i18n check -generated .
-          go run "github.com/egoist/mygo/cmd/mygo@${MYGO_VER}" vet .
+          mkdir -p /tmp/vv-ci-tools
+          GOBIN=/tmp/vv-ci-tools go install "github.com/egoist/mygo/cmd/mygo@${MYGO_VER}"
+          /tmp/vv-ci-tools/mygo i18n check -generated .
+          /tmp/vv-ci-tools/mygo vet .
+          /tmp/vv-ci-tools/mygo vet cmd/vibevalley-mobile
 
       - name: ward guard, modernize, docs & doctor
         run: |
-          go run ./cmd/ward guard
-          go run ./cmd/ward modernize
-          go run ./cmd/ward docs
-          go run ./cmd/ward doctor --strict
+          mkdir -p /tmp/vv-ci-tools
+          go build -o /tmp/vv-ci-tools/ward ./cmd/ward
+          /tmp/vv-ci-tools/ward all --strict
 
       - name: go build
         run: go build ./cmd/...
 
       - name: go test
-        run: go list ./... | grep -Ev '/(pkg/motion|gui/pages/video)(/|$)' | xargs go test
+        run: go list ./... | grep -Ev '/(pkg/motion|gui/pages/video)(/|$)' | xargs go test -vet=off

@@ -74,6 +74,7 @@ func TestAllStoriesContract(t *testing.T) {
 							}
 						}
 					}, 960, 720)
+					defer tt.Close()
 					tt.Frame()
 
 					if untracked := tt.Untracked(); len(untracked) > 0 {
@@ -100,6 +101,7 @@ func TestStoryPageSidebarSearchThemeAndDataset(t *testing.T) {
 	tt := myui.NewTester(func() {
 		pg.Render(sh)
 	}, 1440, 900)
+	defer tt.Close()
 	tt.Frame()
 
 	// Verify 3-pane landmarks exist.

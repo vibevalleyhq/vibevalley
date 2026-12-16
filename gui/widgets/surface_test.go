@@ -27,6 +27,7 @@ func TestViewerSurfaceModes(t *testing.T) {
 			})
 		})
 	}, 640, 400)
+	defer tester.Close()
 
 	tester.Frame()
 	if err := tester.Click("Diff view"); err != nil {
@@ -90,6 +91,7 @@ func TestHostSurfacesCameraAndPixelShader(t *testing.T) {
 			})
 		})
 	}, 400, 200)
+	defer tester.Close()
 
 	tester.Frame()
 	if !drewWB || !drewPixel {

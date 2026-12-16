@@ -185,6 +185,7 @@ func TestMyGoUISmokeIME_Canvas_Shader_RetainedText(t *testing.T) {
 	}
 
 	tester := myui.NewTester(view, 400, 300)
+	defer tester.Close()
 	tester.Frame()
 
 	if err := tester.Click("custom-ime"); err != nil {

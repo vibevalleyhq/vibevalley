@@ -50,6 +50,7 @@ func TestChannelResidentAgentAndRepoBindingPopover(t *testing.T) {
 	pg.SetSelectedChannel("release-ops")
 	sh.Navigate(string(shell.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	// 1. Open resident agent binding menu on unbound channel #release-ops.

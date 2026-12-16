@@ -83,6 +83,7 @@ func TestMediaLibraryViewsFiltersAnd11StatusBadges(t *testing.T) {
 			pg.Render(sh)
 		})
 	}, 1280, 800)
+	defer tester.Close()
 	tester.Frame()
 
 	if err := tester.Click("media-card-job-spc-1"); err != nil {

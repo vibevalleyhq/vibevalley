@@ -130,6 +130,7 @@ func TestNotesBlockEditorAll30KindsAndPresenceAndBaseEmbed(t *testing.T) {
 			st.Render(sh)
 		})
 	}, 1440, 1200)
+	defer tt.Close()
 	tt.Frame()
 
 	if len(tt.Untracked()) != 0 {
@@ -219,6 +220,7 @@ func TestNotesBlockEditorRecursiveToggleIndentTableAndColumns(t *testing.T) {
 			st.Render(sh)
 		})
 	}, 1440, 1000)
+	defer tt.Close()
 	tt.Frame()
 	if err := tt.Click("toggle-chevron-tog-1"); err != nil {
 		t.Fatalf("click toggle-chevron-tog-1: %v", err)
@@ -264,6 +266,7 @@ func TestNotesBlockEditorOverlaysWikilinkLightboxAIImageCoverFocalAndPresent(t *
 			st.Render(sh)
 		})
 	}, 1440, 1200)
+	defer tt.Close()
 	tt.Frame()
 
 	// 1. VisualReviewLightbox add pin -> persists via EndpointNoteAnnotationUpsert.

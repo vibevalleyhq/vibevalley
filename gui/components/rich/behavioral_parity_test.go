@@ -575,6 +575,7 @@ func TestMarkdownGitHubAlertsHeadlessRender(t *testing.T) {
 			Width:  560,
 		})
 	}, 600, 400)
+	defer tester.Close()
 	if !tester.HasText("Database schema will be migrated.") || !tester.HasText("Run") {
 		t.Fatalf("expected GitHub alert content rendered, got texts=%v", tester.Texts())
 	}

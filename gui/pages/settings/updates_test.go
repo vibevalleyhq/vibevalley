@@ -81,6 +81,7 @@ func TestSettingsUpdatesPanelCheckAndRestart(t *testing.T) {
 	sh.Navigate("/settings/updates")
 
 	tt := myui.NewTester(sh.View, 1280, 800)
+	defer tt.Close()
 	tt.Frame()
 	if err := tt.Click("Check for Updates"); err != nil {
 		t.Fatalf("click Check for Updates: %v", err)
