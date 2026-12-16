@@ -2,6 +2,8 @@
 
 纯 Go + MyGo（`CGO_ENABLED=0`）GPU 客户端含 `internal/client`、`gui/`、桌面 `cmd/vibevalley`、移动 `cmd/vibevalley-mobile` 与 Swift 岛 `apps/island`，无 Web/Electron 壳。
 
+MyGo 主题与公共滚动容器共用 4 pt 宽、2 pt 圆角的滑块，拖动热区沿用默认轨道宽度。工作区侧栏的 12 pt `add` 矢量图标使用 1 pt 描边。
+
 ## 管什么，不管什么
 
 | 管 | 不管（谁管） |
