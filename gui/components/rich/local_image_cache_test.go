@@ -53,6 +53,7 @@ func TestLocalMarkdownImageAsyncDecodeAndByteWeightedLRU(t *testing.T) {
 			BaseDir: dir,
 		})
 	}, 400, 240)
+	defer tester.Close()
 
 	waitLocalImageLoadsForTest()
 	tester.Frame()

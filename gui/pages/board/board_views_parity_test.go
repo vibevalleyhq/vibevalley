@@ -17,6 +17,7 @@ func TestBoardFullPageIssueViewExpandAndBack(t *testing.T) {
 
 	pg.SelectIssue(s, "iss-1")
 	tt := myui.NewTester(func() { pg.Render(s) }, 1440, 900)
+	defer tt.Close()
 	tt.Frame()
 
 	if _, ok := tt.Find("issue-peek-expand"); !ok {
@@ -136,6 +137,7 @@ func TestBoardThreeDetailModesActiveTodoAndOrchestrator(t *testing.T) {
 	s.OnOpenTerminal = func(cwd string) { openedTermCwd = cwd }
 
 	tt := myui.NewTester(func() { pg.Render(s) }, 1440, 900)
+	defer tt.Close()
 
 	// Verify Active mode: LiveHeroBanner, IssueAskCard, DeliveryReceiptCard, AnswerView, UnifiedIssueActivity.
 	pg.ExpandIssueToFullPage(s, "iss-1")
@@ -228,6 +230,7 @@ func TestBoardTimelineGanttAndBoardLookToggles(t *testing.T) {
 	s.Bridge.ApplyBundle(protocol.SliceMaskAll, tr.SnapshotBundle())
 
 	tt := myui.NewTester(func() { pg.Render(s) }, 1440, 900)
+	defer tt.Close()
 	tt.Frame()
 
 	// Verify OlderLink renders in Kanban done lane when > 5 closed issues exist.
@@ -307,6 +310,7 @@ func TestBoardRealStatusTotalsHintAndStableLaneRows(t *testing.T) {
 	s.Bridge.ApplyBundle(protocol.SliceMaskAll, tr.SnapshotBundle())
 
 	tt := myui.NewTester(func() { pg.Render(s) }, 1440, 900)
+	defer tt.Close()
 	tt.Frame()
 
 	// Both OlderLink and real-total window hint must render when DB total > retained window.

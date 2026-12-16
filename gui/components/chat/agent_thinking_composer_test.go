@@ -109,6 +109,7 @@ func TestAgentLoadingContextUsageSearchAndWorkspace(t *testing.T) {
 						})
 					})
 				}, 640, 1600)
+				defer tt.Close()
 				tt.Frame()
 				if !motionOff {
 					tt.Advance(300 * time.Millisecond)

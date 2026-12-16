@@ -178,6 +178,7 @@ func BenchmarkDiffView2000Lines(b *testing.B) {
 				Lines: diffLines,
 			})
 		}, 720, 640)
+		defer t.Close()
 		_ = t
 	}
 }

@@ -49,6 +49,7 @@ func TestMobileBoardInspectorSheetMetadataAndAcceptance(t *testing.T) {
 
 	sc := New()
 	tt := myui.NewTester(func() { sc.Render(s) }, 390, 844)
+	defer tt.Close()
 	tt.Frame()
 
 	s.OpenIssue(iss.Id)

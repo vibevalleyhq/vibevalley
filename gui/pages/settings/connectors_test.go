@@ -92,6 +92,7 @@ func TestSettingsConnectorsWeixinQRAndCanonicalIDs(t *testing.T) {
 	sh.Navigate("/settings/connectors")
 
 	tester := myui.NewTester(sh.View, 1280, 800)
+	defer tester.Close()
 	tester.Frame()
 
 	// Canonical IDs render; legacy "wechat" / "slack" IDs must be gone.
@@ -241,6 +242,7 @@ func TestSettingsConnectorOutboxClearAndAutoDropToggle(t *testing.T) {
 	sh.Navigate(string(shell.RouteSettings))
 
 	tester := myui.NewTester(sh.View, 1280, 960)
+	defer tester.Close()
 	tester.Frame()
 
 	if err := tester.Click("connector-clear-outbox-weixin"); err != nil {

@@ -218,6 +218,7 @@ func TestBoardKanbanDragFSMScheduleAndDetail(t *testing.T) {
 	sh.Navigate(string(shell.RouteBoard))
 
 	tester := myui.NewTester(sh.View, 1280, 800)
+	defer tester.Close()
 	tester.Frame()
 
 	// Verify all 6 status columns are visible by default with identical fixed lane width.
@@ -319,6 +320,7 @@ func TestChannelsComposerOptimisticSendAndNoteCardNav(t *testing.T) {
 	sh.Navigate(string(shell.RouteChannels))
 
 	tester := myui.NewTester(sh.View, 1280, 800)
+	defer tester.Close()
 	tester.Frame()
 
 	// Set draft + attach a NoteCard, then click Send.
@@ -355,6 +357,7 @@ func TestInboxFiltersBatchActionsVoiceBarAndNavigation(t *testing.T) {
 	sh.Navigate(string(shell.RouteInbox))
 
 	tester := myui.NewTester(sh.View, 1280, 800)
+	defer tester.Close()
 	tester.Frame()
 
 	// Filter tabs: Mentions -> All
@@ -555,6 +558,7 @@ func TestBoardAllModesAndChannelsRichTimelineVisualParity(t *testing.T) {
 	wb.Bind(sh)
 
 	tester := myui.NewTester(sh.View, 1280, 760)
+	defer tester.Close()
 
 	// Exercise all 4 Board modes (kanban, list, schedule, calendar) + filter bar + dark mode.
 	sh.Navigate(string(shell.RouteBoard))

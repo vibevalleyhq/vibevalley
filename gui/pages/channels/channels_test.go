@@ -260,6 +260,7 @@ func TestEmojiPickerPopoverUIAndRPC(t *testing.T) {
 	pg, sh, stub := newSeededChannelsHarness(t)
 	sh.Navigate(string(shell.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	pg.OpenEmojiPicker(sh, "msg-1")
@@ -303,6 +304,7 @@ func TestQuickSwitcherFuzzyJumpRankingAndLayerStack(t *testing.T) {
 	pg, sh, stub := newSeededChannelsHarness(t)
 	sh.Navigate(string(shell.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	sh.TriggerQuickSwitcher()
@@ -343,6 +345,7 @@ func TestRightPanelsComposerAutocompleteAndShikiCard(t *testing.T) {
 	pg, sh, stub := newSeededChannelsHarness(t)
 	sh.Navigate(string(shell.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	// 1. Thread, Pins, Search, Info drawers.
@@ -433,6 +436,7 @@ func TestRightPanelsComposerAutocompleteAndShikiCard(t *testing.T) {
 			pg.RenderShikiCodeCard(sh, sh.Env.Palette, "blk-1", "go", "package main\nfunc main() {}")
 		})
 	}, 800, 300)
+	defer shikiTester.Close()
 	shikiTester.Frame()
 	if err := shikiTester.Click("code-wrap-blk-1"); err != nil {
 		t.Fatalf("click code-wrap-blk-1: %v", err)
@@ -458,6 +462,7 @@ func TestInlineIssueChipCallbackAndAll24RPCsWired(t *testing.T) {
 			pg.RenderMessageInlineTokens(sh, sh.Env.Palette, "请查看 #1 与 @沈括 的评审意见")
 		})
 	}, 800, 120)
+	defer chipTester.Close()
 	chipTester.Frame()
 	if err := chipTester.Click("channel-issue-chip-#1"); err != nil {
 		t.Fatalf("click channel-issue-chip-#1: %v", err)

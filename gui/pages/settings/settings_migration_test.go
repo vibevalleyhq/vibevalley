@@ -300,6 +300,7 @@ func TestSettingsMigrationAll13TabsAndAliases(t *testing.T) {
 	pg, sh, _ := newMigrationHarness(t)
 	sh.Navigate("/settings/general")
 	tt := myui.NewTester(sh.View, 1280, 900)
+	defer tt.Close()
 	tt.Frame()
 
 	tabExpect := map[string]string{
@@ -369,6 +370,7 @@ func TestSettingsMigrationAutoSaveAndProviderAccordionLogos(t *testing.T) {
 	pg, sh, tr := newMigrationHarness(t)
 	sh.Navigate("/settings/general")
 	tt := myui.NewTester(sh.View, 1280, 900)
+	defer tt.Close()
 	tt.Frame()
 
 	// Edit profile display name on General -> inline Save button appears.
@@ -418,6 +420,7 @@ func TestSettingsMigrationSearchKeyboardAndAll13Sections(t *testing.T) {
 	pg, sh, _ := newMigrationHarness(t)
 	sh.Navigate("/settings/general")
 	tt := myui.NewTester(sh.View, 1280, 900)
+	defer tt.Close()
 	tt.Frame()
 
 	// Every one of the 13 nav IDs must appear in settingsSearchIndex.
@@ -459,6 +462,7 @@ func TestSettingsMigrationRPCRoundTrips(t *testing.T) {
 	pg, sh, tr := newMigrationHarness(t)
 	sh.Navigate("/settings/general")
 	tt := myui.NewTester(sh.View, 1280, 3200)
+	defer tt.Close()
 	tt.Frame()
 
 	// 1. General: locale switch sends setting.update; island trigger mode updates shell.Island.

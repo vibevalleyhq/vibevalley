@@ -48,6 +48,7 @@ func TestCourtyardInitialFrameIncludesGround(t *testing.T) {
 			s.Draw(p, b, w)
 		})
 	}, 960, 640)
+	defer tester.Close()
 	// Inspect a bare grass tile before a second paint can repair a missing base canvas.
 	ox, oy := s.viewportCenter(s.lastBounds)
 	x, y, _ := s.Camera.Project(math3d.V3(3.5, 0, 10.5), ox, oy)

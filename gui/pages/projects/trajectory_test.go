@@ -60,6 +60,7 @@ func TestProjectsCompanionTrajectoryWaterfallSubagentsAndInspector(t *testing.T)
 	s.Bump()
 
 	tt := myui.NewTester(s.View, 1280, 820)
+	defer tt.Close()
 	tt.Frame()
 
 	has := func(label string) bool {

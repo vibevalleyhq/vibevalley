@@ -186,6 +186,7 @@ func TestOverlayAndDragFSMAndLaneWidth(t *testing.T) {
 func TestKanbanModesDragAndFilteredEmpty(t *testing.T) {
 	pg, sh, stub := newTestBoardHarness(t)
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	for _, col := range []string{"board-col-backlog", "board-col-todo", "board-col-in_progress", "board-col-in_review", "board-col-done", "board-col-canceled"} {
@@ -242,6 +243,7 @@ func TestKeyboardOptimisticUndoAndDetailModal(t *testing.T) {
 	board.Issues[1].Parent = new(protocol.IssueId("iss-1"))
 
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	// Keyboard focus + priority menu + Enter opens detail modal

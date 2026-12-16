@@ -20,6 +20,7 @@ func TestPaperStage3RuntimesModelMenu(t *testing.T) {
 	seedSetupRuntimes(t, wb, stub)
 	sh.Navigate(string(shell.RouteRuntimes))
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	st := wb.Runtimes
@@ -51,6 +52,7 @@ func TestPaperStage3BoardShortcutsDialog(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
 	sh.Navigate(string(shell.RouteBoard))
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	wb.Board.SetHelpOpen(true)
@@ -108,6 +110,7 @@ func TestPaperStage3ChannelsEllipsisAndQuickSwitcherDialog(t *testing.T) {
 
 	sh.Navigate(string(shell.RouteChannels))
 	tester := myui.NewTester(sh.View, 1280, 800)
+	defer tester.Close()
 	tester.Frame()
 
 	if !tester.HasExactText(longDesc) {
@@ -157,6 +160,7 @@ func TestPaperStage3ChatComposerAnchoredPopover(t *testing.T) {
 	st.Bump(sh)
 
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	if err := tester.Click("chat-model-select"); err != nil {

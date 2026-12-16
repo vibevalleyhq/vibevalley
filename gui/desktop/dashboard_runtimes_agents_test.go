@@ -116,6 +116,7 @@ func TestDashboardViewTabsAndIssueJump(t *testing.T) {
 	sh.Route = shell.RouteID("/dashboard")
 
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	// Refresh morning digest -> invokes issue.digest.get RPC.
@@ -173,6 +174,7 @@ func TestRuntimesViewSelectionToggleAndEnvAdd(t *testing.T) {
 	sh.Route = shell.RouteID("/runtimes")
 
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	st := wb.Runtimes
@@ -268,6 +270,7 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 		return bridge.CallReply{}, nil
 	}
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 
 	// 1. Agents detail panel RPCs: runtime.refresh, session.openWorkspace, session.stop, session.approval.resolve, session.eval.create
 	sh.Route = shell.RouteID("/agents")
@@ -374,6 +377,7 @@ func TestAgentsViewFilterToggleAndTemplateExpand(t *testing.T) {
 	sh.Route = shell.RouteID("/agents")
 
 	tester := myui.NewTester(sh.View, 1440, 1080)
+	defer tester.Close()
 	tester.Frame()
 
 	st := wb.Agents
@@ -441,6 +445,7 @@ func TestRenderDashboardRuntimesAgentsShots1440x900(t *testing.T) {
 	outDir := os.Getenv("VV_ACCEPT_SHOTS_DIR")
 	wb, sh, _ := newDashboardFixtureWorkbench(t, false)
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 
 	pages := []struct {
 		route shell.RouteID

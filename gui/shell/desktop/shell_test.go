@@ -32,6 +32,7 @@ func TestShellOpeningToWorkbenchNavigationAndShortcuts(t *testing.T) {
 	sh := shell.NewShell(b, platform.NewHost(), true)
 
 	tester := myui.NewTester(sh.View, 1280, 760)
+	defer tester.Close()
 	tester.Frame()
 	if !sh.OpeningVisible {
 		t.Fatalf("expected OpeningVisible=true while booting")
@@ -77,6 +78,7 @@ func TestShellOpeningExitsWhenBridgeReadyBeforeMainWindow(t *testing.T) {
 
 	// Mounting Shell.View() must replay latched wakeups and exit OpeningView on the first frame.
 	tester := myui.NewTester(sh.View, 1280, 760)
+	defer tester.Close()
 	tester.Frame()
 	if sh.OpeningVisible {
 		t.Fatalf("expected OpeningVisible=false when Bridge reached ConnReady before MainWindow")
@@ -108,6 +110,7 @@ func TestShellFineGrainedSliceSignalsDoNotRebuildUnrelatedViews(t *testing.T) {
 	}
 
 	tester := myui.NewTester(sh.View, 1280, 760)
+	defer tester.Close()
 	tester.Frame()
 	if got := projectsRenders.Load(); got != 1 {
 		t.Fatalf("expected 1 initial projects render, got %d", got)
@@ -201,6 +204,7 @@ func TestPapertrailsDefaultLightShellAndRailNavigation(t *testing.T) {
 	}
 
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	for _, tc := range []struct {

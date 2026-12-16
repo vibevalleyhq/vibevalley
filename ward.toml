@@ -69,6 +69,7 @@ l3_clients = ["internal/client", "internal/cli", "gui/"]
 "gui/pages" = "docs/subsystems/app.md"
 "gui/desktop" = "docs/subsystems/app.md"
 "gui/mobile" = "docs/subsystems/app.md"
+"gui/testkit" = "docs/subsystems/app.md"
 "cmd/vibevalley" = "docs/subsystems/app.md"
 "cmd/vibevalley-mobile" = "docs/subsystems/app.md"
 "cmd/vibevalley-cli" = "docs/subsystems/app.md"

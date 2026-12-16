@@ -65,6 +65,7 @@ flowchart LR
 - **桌面外观**　界面缩放用 MyGo `SetZoom` 同步放大当前窗口的文字与控件。自绘动效默认跟随系统的减少动态设置与 `VIBEVALLEY_NO_ANIMATION`。代码字体和字号只影响设置页的预览。
 - **灵动岛与急停**：`gui/host/island/` 以 JSONL 驱 `apps/island` 同步执行会话、语音与审批。主窗与岛共享 [桌面操控](computer.md) 状态，单击急停，人工确认解除。终端由 `purego` 载 `libghostty-vt.dylib`。
 - **VDP 与剥离**：UI 巡检走 `plugins/automation`（Release 加 `-tags mygo_noinspector` 剥离）；设 `VIBEVALLEY_DEBUG_PORT` 时写 `0600` 令牌开 11 门。
+- **测试体系与卫生守卫**：`gui/testkit` 提供 MyGo 信号卫生断言（`Untracked`/`StaticEffects`/`OwnedWrites`/`StoreWrites`/`DisposedMemos`/`Remakes`/`Stats`）、视口边界校验与 `plugins/automation` 纯 Go Socket 客户端；`ward guard` 的 `[no-leaked-tester]` 拦截未关闭的 `myui.NewTester`；桌面核心旅程采用双驱动轻量 BDD（`gui/desktop/journey_bdd_test.go` + `tests/compat/automation_smoke_test.go`），Shell 布局与 6 路 `StateFeed` 切片采用 `rapid` 状态机属性测试（`shell_rapid_test.go`、`store_rapid_test.go`）。
 
 ## 为什么这样
 
@@ -79,4 +80,4 @@ flowchart LR
 ## 怎么验证
 
 - `go test ./internal/client/... ./gui/...`
-- `make check`、`make build`、`make mobile-build-sim`、`make island-test`
+- `make check`、`make build`、`make mobile-build-sim`、`make island-test`、`make smoke-alpha`

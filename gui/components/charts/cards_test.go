@@ -88,6 +88,7 @@ func TestChartCards(t *testing.T) {
 			}, p)
 		})
 	}, 820, 1600)
+	defer tt.Close()
 
 	tt.Frame()
 

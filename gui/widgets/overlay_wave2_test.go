@@ -28,6 +28,7 @@ func TestToastStackReactiveDismissAndAutoExpiry(t *testing.T) {
 	tester := myui.NewTester(func() {
 		ts.Render(design.LightPalette)
 	}, 640, 400)
+	defer tester.Close()
 	tester.Frame()
 
 	// Dismissing via button must immediately remove the toast and bump Rev.
@@ -124,6 +125,7 @@ func TestCommandPaletteLayerStackIntegration(t *testing.T) {
 			ClearLabel:  "清空",
 		})
 	}, 800, 600)
+	defer cpTester.Close()
 	cpTester.Frame()
 	if !stack.Contains("command-palette") {
 		t.Fatalf("expected CommandPalette to register in LayerStack")

@@ -96,6 +96,9 @@ func RunGuardWithPackages(absRoot string, resolvedPatterns []string, pkgs []*pac
 	if err := scanDiskBuildTaggedPurego(absRoot, resolvedPatterns, loadedFiles, &report); err != nil {
 		return report, err
 	}
+	if err := scanLeakedMyGoTesters(absRoot, resolvedPatterns, &report); err != nil {
+		return report, err
+	}
 	scanLocaleGlyphViolations(absRoot, &report)
 
 	slices.SortFunc(report.Violations, func(a, b Violation) int {

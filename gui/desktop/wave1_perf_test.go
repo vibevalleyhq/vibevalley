@@ -14,6 +14,7 @@ func TestVV010FineGrainedSliceAndViewBumpIsolation(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
 	sh.Navigate(string(shell.RouteProjects))
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	revBefore := sh.Rev.Get()
@@ -72,6 +73,7 @@ func TestVV015ViewportWindowAnd500ItemBoundedMount(t *testing.T) {
 
 	sh.Navigate(string(shell.RouteBoard))
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	mountedCards := 0

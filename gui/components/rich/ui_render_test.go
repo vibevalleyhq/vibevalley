@@ -94,6 +94,7 @@ func TestVvMarkdownHeadlessRenderAndInteractions(t *testing.T) {
 			},
 		})
 	}, 680, 900)
+	defer tester.Close()
 
 	if !tester.HasText("Sprint Report") {
 		t.Fatalf("expected heading text 'Sprint Report', got texts=%v", tester.Texts())
@@ -162,6 +163,7 @@ func TestVvMarkdownHeadlessRenderAndInteractions(t *testing.T) {
 	cardTester := myui.NewTester(func() {
 		RenderFileHoverCard(p, parsed, snap)
 	}, 360, 240)
+	defer cardTester.Close()
 	if !cardTester.HasText("sample.go") || !cardTester.HasText("package demo") {
 		t.Fatalf("expected file hover card to render snippet, got texts=%v", cardTester.Texts())
 	}
@@ -203,6 +205,7 @@ func TestVvMarkdownCalibratedTypographyAlertsAndCodeFold(t *testing.T) {
 			Selectable: true,
 		})
 	}, 680, 900)
+	defer tester.Close()
 
 	if !tester.HasText("IMPORTANT") || !tester.HasText("inline_code") || !tester.HasText("Plain muted blockquote.") {
 		t.Fatalf("expected formatted alert and blockquote rendered, got texts=%v", tester.Texts())
@@ -245,6 +248,7 @@ func TestVvMarkdownCalibratedTypographyAlertsAndCodeFold(t *testing.T) {
 			},
 		})
 	}, 520, 320)
+	defer imgTester.Close()
 	waitLocalImageLoadsForTest()
 	imgTester.Frame()
 	if err := imgTester.Click("md-image-copy"); err != nil {
@@ -286,6 +290,7 @@ func TestFileLinkImageHoverPreviewCardAndClick(t *testing.T) {
 			},
 		})
 	}, 720, 480)
+	defer tt.Close()
 	tt.Frame()
 
 	if !tt.HasText("iphone-duo-farm.png") {

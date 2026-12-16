@@ -263,6 +263,7 @@ func TestNotesWorkbenchCRDTAndSuggestionsAndUndo(t *testing.T) {
 			st.Render(sh)
 		})
 	}, 1280, 800)
+	defer tester.Close()
 	tester.Frame()
 
 	st.mu.Lock()
@@ -393,6 +394,7 @@ func TestNotesBaseAllFourViewsAndAcceptanceLock(t *testing.T) {
 			st.Render(sh)
 		})
 	}, 1280, 800)
+	defer tester.Close()
 	tester.Frame()
 
 	// Cycle all 4 Base views: Table -> Board -> Gallery -> Calendar.
@@ -448,6 +450,7 @@ func TestNotesWhiteboardAndCanvasGuidance(t *testing.T) {
 			st.Render(sh)
 		})
 	}, 1280, 800)
+	defer tester.Close()
 	tester.Frame()
 
 	// Switch whiteboard tool via floating tool pill.

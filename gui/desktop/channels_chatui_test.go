@@ -88,6 +88,7 @@ func TestChannelChatUIEmojiPickerPopoverUIAndRPC(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
 	sh.Navigate(string(shell.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	// Open EmojiPicker for message msg-1 and pick first emoji -> dispatches channel.reaction.set.
@@ -116,6 +117,7 @@ func TestChannelChatUIQuickSwitcherFuzzyJumpAndDirectCreate(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
 	sh.Navigate(string(shell.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	wb.OpenQuickSwitcher(sh, true)
@@ -150,6 +152,7 @@ func TestChannelChatUIRightPanelsThreadPinsSearchAndInfo(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
 	sh.Navigate(string(shell.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	// 1. Thread panel -> send reply dispatches channel.thread.create + channel.message.send.
@@ -223,6 +226,7 @@ func TestChannelChatUIComposerAutocompleteMentionAndHashRef(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
 	sh.Navigate(string(shell.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 
 	// Type @ -> autocomplete menu renders and inserts picked mention.
 	wb.Channels.ChannelDraft.Set("请 @")
@@ -257,6 +261,7 @@ func TestChannelChatUIShikiCodeCardWrapAndCopy(t *testing.T) {
 			wb.Channels.RenderShikiCodeCard(sh, sh.Env.Palette, "blk-1", "go", "package main\nfunc main() {}")
 		})
 	}, 800, 300)
+	defer tester.Close()
 	tester.Frame()
 
 	if err := tester.Click("code-wrap-blk-1"); err != nil {
@@ -296,6 +301,7 @@ func TestChannelChatUIInlineIssueChipNavigation(t *testing.T) {
 			wb.Channels.RenderMessageInlineTokens(sh, sh.Env.Palette, "请查看 #101 与 @沈括 的评审意见")
 		})
 	}, 800, 120)
+	defer tester.Close()
 	tester.Frame()
 
 	if err := tester.Click("channel-issue-chip-#101"); err != nil {
@@ -341,6 +347,7 @@ func TestChannelChatUIFloatingHoverToolbarActionsAndInlineEdit(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
 	sh.Navigate(string(shell.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	// Locate a seeded message ID from collab user mentions.
@@ -508,6 +515,7 @@ func TestChannelChatUIComposerUnifiedToolbarButtons(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
 	sh.Navigate(string(shell.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	if err := tester.Click("channel-composer-mention"); err != nil {
@@ -591,6 +599,7 @@ func TestChannelsLoadEarlierWithoutWhiteSpacerAndPersistHistory(t *testing.T) {
 
 	sh.Navigate(string(shell.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	assertOpsContain(t, stub.CallOps(), protocol.EndpointChannelMessageList)
@@ -634,6 +643,7 @@ func TestChatFeedLoadingStateBeforeEventsLoaded(t *testing.T) {
 	tester := myui.NewTester(func() {
 		st.RenderChatFeed(design.LightPalette, sh)
 	}, 960, 640)
+	defer tester.Close()
 	tester.Frame()
 
 	if _, ok := tester.Find("chat-loading"); !ok {
@@ -794,6 +804,7 @@ func TestChannelUXLoadEarlierPreservesScrollAnchor(t *testing.T) {
 	}
 	sh.Navigate(string(shell.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 720)
+	defer tester.Close()
 	tester.Frame()
 
 	scroll := wb.Channels.ScrollState()
@@ -819,6 +830,7 @@ func TestChannelUXCronSoftDeleteUndoAndAutoCommit(t *testing.T) {
 
 	sh.Navigate(string(shell.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	wb.Channels.SetTab("crons")
@@ -874,6 +886,7 @@ func TestChannelUXInitialLoadingSkeletonAndEmptyStates(t *testing.T) {
 
 	sh.Navigate(string(shell.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 	if _, ok := tester.Find("channel-loading"); !ok {
 		t.Fatalf("expected channel-loading skeleton while initial fetch is in progress (#075)")
@@ -961,6 +974,7 @@ func TestChannelUXContextPlaceholderPromoteAndBacklogBanner(t *testing.T) {
 	}
 	sh.Navigate(string(shell.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	if _, ok := tester.Find("channel-connector-backlog-banner"); !ok {

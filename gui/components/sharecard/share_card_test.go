@@ -177,6 +177,7 @@ func TestShareCardStudioModalInteractiveAndExport(t *testing.T) {
 			st.RenderModal(p)
 		})
 	}, 1280, 860)
+	defer tester.Close()
 	tester.Frame()
 
 	if _, ok := tester.Find("share-card-studio-modal"); !ok {
@@ -272,6 +273,7 @@ func TestShareCardUXSwatchesPresetsCollapsibleShortcutsUndoAndContext(t *testing
 			st.RenderModal(p)
 		})
 	}, 1280, 860)
+	defer tester.Close()
 	tester.Frame()
 
 	// #012 Dual-color swatches present.
@@ -384,6 +386,7 @@ func TestLightboxOpenRenderAndClose(t *testing.T) {
 			lb.RenderModal(p)
 		})
 	}, 1280, 860)
+	defer tester.Close()
 	tester.Frame()
 
 	if _, ok := tester.Find("image-lightbox-stage"); !ok {

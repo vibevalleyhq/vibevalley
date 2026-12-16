@@ -22,6 +22,7 @@ func TestFloatingToolbarInlineEditAndSoftDeleteUndo(t *testing.T) {
 
 	sh.Navigate(string(shell.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	msgID := protocol.MessageId("msg-1")
@@ -213,6 +214,7 @@ func TestLoadEarlierPreservesScrollAnchorAndHistoryPagination(t *testing.T) {
 	}
 	sh.Navigate(string(shell.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 720)
+	defer tester.Close()
 	tester.Frame()
 
 	assertOpsContain(t, stub.CallOps(), protocol.EndpointChannelMessageList)
@@ -248,6 +250,7 @@ func TestCronSoftDeleteUndoAutoCommitAndErrorPreservesList(t *testing.T) {
 
 	sh.Navigate(string(shell.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	if err := tester.Click("cron-delete-cron-undo-1"); err != nil {
@@ -319,6 +322,7 @@ func TestSkeletonEmptyStatesPromoteToProjectsAndBacklogBanner(t *testing.T) {
 
 	sh.Navigate(string(shell.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 	if _, ok := tester.Find("channel-loading"); !ok {
 		t.Fatalf("expected channel-loading skeleton")

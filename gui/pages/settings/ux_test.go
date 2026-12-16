@@ -64,6 +64,7 @@ func TestSetupUXProviderSourceAndOnboarding(t *testing.T) {
 
 	sh.Navigate("/settings/providers")
 	tester := myui.NewTester(sh.View, 1280, 900)
+	defer tester.Close()
 	tester.Frame()
 	if _, ok := tester.Find("no-provider-onboarding-banner"); !ok {
 		t.Fatalf("expected no-provider-onboarding-banner when no provider configured")
@@ -99,6 +100,7 @@ func TestSetupUXConnectorPendingReasonProgressiveAndOptimisticClear(t *testing.T
 	sh.Navigate("/settings/connectors")
 
 	tester := myui.NewTester(sh.View, 1280, 960)
+	defer tester.Close()
 	tester.Frame()
 
 	if _, ok := tester.Find("connector-pending-reason-weixin"); !ok {
@@ -144,6 +146,7 @@ func TestSetupUXSettingsSearchAndMcpUndoAndUpdatesEnv(t *testing.T) {
 	sh.Navigate("/settings")
 
 	tester := myui.NewTester(sh.View, 1280, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	pg.ux.settingsSearch.Set("未投递清理")

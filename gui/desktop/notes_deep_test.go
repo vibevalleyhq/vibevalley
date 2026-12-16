@@ -10,6 +10,7 @@ import (
 func TestBoardAndNotesDeepShellRoutesStayPanicFree(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	for _, route := range []shell.RouteID{shell.RouteBoard, shell.RouteNotes} {
 		sh.Navigate(string(route))
 		tester.Frame()

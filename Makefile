@@ -19,7 +19,7 @@ UPDATE_FEED ?=
 ARGS ?=
 
 .PHONY: help lint check setup doctor i18n-gen i18n-check mygo-vet lint-ui \
-        test race ward sqlc fmt fmt-check clean-tools \
+        test race race-changed race-all smoke-alpha ward sqlc fmt fmt-check clean-tools \
         build dev dev-server \
         mobile-build-sim mobile-dev \
         island-build island-test \
@@ -95,6 +95,14 @@ race-changed: ## Run Go race detector only on packages changed vs origin/main
 
 race-all: ## Run Go race detector across every package (CGO_ENABLED=1, pass ARGS=...)
 	GORACE="$(GORACE)" CGO_ENABLED=1 go test -race $(ARGS) ./...
+
+smoke-alpha: ## Run real-app automation smoke test against dist/VibeValley-Alpha.app
+	@bin="$$(pwd)/dist/VibeValley-Alpha.app/Contents/MacOS/vibevalley"; \
+	if [ ! -x "$$bin" ]; then \
+		echo "Missing $$bin — run 'make alpha' first."; \
+		exit 1; \
+	fi; \
+	VV_AUTOMATION_APP="$$bin" go test -v -count=1 -run TestAutomationAlphaSmoke ./tests/compat/...
 
 ward: $(WARD_BIN) ## Run cmd/ward with arbitrary arguments (pass ARGS=...)
 	$(WARD_BIN) $(ARGS)

@@ -42,6 +42,7 @@ func TestDrawerLayerStackEscape(t *testing.T) {
 			})
 		})
 	}, 640, 480)
+	defer tt.Close()
 
 	tt.Frame()
 	if !stack.Contains("inspector-drawer") {
@@ -89,6 +90,7 @@ func TestDateColorAndFileUpload(t *testing.T) {
 			})
 		})
 	}, 900, 560)
+	defer tt.Close()
 
 	tt.Frame()
 

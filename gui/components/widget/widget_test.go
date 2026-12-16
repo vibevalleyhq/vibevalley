@@ -73,6 +73,7 @@ export function render(state, ctx) {
 			},
 		})
 	}, 520, 400)
+	defer tester.Close()
 
 	if !tester.HasText("Counter") || !tester.HasText("10") {
 		t.Fatalf("expected Counter and initial 10, got texts=%v", tester.Texts())
@@ -126,6 +127,7 @@ export function render(state, ctx) {
 			},
 		})
 	}, 480, 260)
+	defer faultTester.Close()
 	faultTester.SetLocale("en")
 	if !faultTester.HasText("RuntimeError") {
 		t.Fatalf("expected RuntimeError badge on fault card, got texts=%v", faultTester.Texts())

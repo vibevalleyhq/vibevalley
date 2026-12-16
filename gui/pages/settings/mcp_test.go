@@ -189,6 +189,7 @@ func TestSettingsMcpPanelHostInstallAndCustomServers(t *testing.T) {
 	sh.Navigate("/settings/mcp")
 
 	tester := myui.NewTester(sh.View, 1280, 1400)
+	defer tester.Close()
 	tester.Frame()
 
 	for _, lbl := range []string{

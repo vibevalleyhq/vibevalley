@@ -38,6 +38,7 @@ func TestAll114IconsCompileAndDraw(t *testing.T) {
 			}
 		})
 	}, 320, 48)
+	defer tester.Close()
 	tester.Frame()
 	img := tester.Image()
 	if img == nil || img.Bounds().Dx() != 320 {
@@ -200,6 +201,7 @@ func TestPrimitivesRenderAndInteract(t *testing.T) {
 			})
 		})
 	}, 360, 260)
+	defer tester.Close()
 
 	tester.Frame()
 	if err := tester.Click("Save"); err != nil {
@@ -314,6 +316,7 @@ func TestPapertrailsComponentsAndAvatars(t *testing.T) {
 			})
 		})
 	}, 720, 520)
+	defer tester.Close()
 
 	tester.Frame()
 	if err := tester.Click("列表"); err != nil {
@@ -406,6 +409,7 @@ func TestScrollContainerBoundsAndSingleLineEllipsis(t *testing.T) {
 			})
 		})
 	}, 240, 200)
+	defer tester.Close()
 
 	tester.Frame()
 

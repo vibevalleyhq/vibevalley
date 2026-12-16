@@ -35,6 +35,7 @@ func TestNotesAll18ServerRPCsWired(t *testing.T) {
 			st.Render(sh)
 		})
 	}, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	// 1. note.create (+ 新建 menu -> Doc / Sub-page)
@@ -251,6 +252,7 @@ func TestNotesBaseInteractiveCellEditAddRowAddCol(t *testing.T) {
 			st.Render(sh)
 		})
 	}, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	// Add Row -> persists via note.file.write
@@ -366,6 +368,7 @@ func TestNotesWhiteboardInteractiveShapesConnectMoveTemplatesUndoRedo(t *testing
 			st.Render(sh)
 		})
 	}, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	st.mu.Lock()

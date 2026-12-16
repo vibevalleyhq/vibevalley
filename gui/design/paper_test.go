@@ -62,6 +62,7 @@ func TestPaperSegmentedTabsSwitchAndCheckbox(t *testing.T) {
 			design.MiddlePathText("/Users/example/workspace/vibevalley/internal/desktop/views/projects_stream.go", style.Width(160), style.TextColor(p.Muted))
 		})
 	}, 520, 360)
+	defer tester.Close()
 
 	tester.Frame()
 
@@ -202,6 +203,7 @@ func TestPaperDialogPopoverMenuComboboxAndDisclosure(t *testing.T) {
 			}, p)
 		})
 	}, 640, 480)
+	defer tester.Close()
 
 	tester.Frame()
 

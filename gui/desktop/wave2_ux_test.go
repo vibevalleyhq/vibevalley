@@ -14,6 +14,7 @@ func TestVV065AndVV066QuickSwitcherAndComposerLayerStack(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
 	sh.Navigate(string(shell.RouteBoard))
 	tester := myui.NewTester(sh.View, 1280, 800)
+	defer tester.Close()
 	tester.Frame()
 
 	// 1. Cmd+J / TriggerQuickSwitcher preserves the current page and opens QuickSwitcher in LayerStack.
@@ -64,6 +65,7 @@ func TestVV070ChannelAutocompleteEnterInsertsInsteadOfSending(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
 	sh.Navigate(string(shell.RouteChannels))
 	tester := myui.NewTester(sh.View, 1280, 800)
+	defer tester.Close()
 	tester.Frame()
 
 	// Type "@" in channel composer; pressing Enter must complete the mention instead of calling channel.message.send.
@@ -100,6 +102,7 @@ func TestVV075CompactWindowAutoCollapsesRightPane(t *testing.T) {
 	sh.Navigate(string(shell.RouteProjects))
 	// At 1024x768 (< 1100px), secondary right hub pane auto-collapses.
 	tester := myui.NewTester(sh.View, 1024, 768)
+	defer tester.Close()
 	tester.Frame()
 	if _, ok := tester.Find("projects-right-hub"); ok {
 		t.Fatalf("expected projects-right-hub to auto-collapse on 1024x768 compact window")
@@ -147,6 +150,7 @@ func TestDynamicIslandClickRoutingAcrossAllTargets(t *testing.T) {
 
 	sh.Navigate(string(shell.RouteBoard))
 	tester := myui.NewTester(sh.View, 1280, 800)
+	defer tester.Close()
 	tester.Frame()
 
 	// 1. Clicking an issue on the Dynamic Island while already on /board must open its detail modal.

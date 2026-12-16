@@ -72,6 +72,7 @@ func BenchmarkFarmEngineDraw24Plots(b *testing.B) {
 				})
 		})
 	}, 1280, 800)
+	defer tester.Close()
 
 	tester.Frame()
 	frameSig.Set(1)
@@ -106,6 +107,7 @@ func BenchmarkNotesCoverStaticDraw(b *testing.B) {
 				})
 		})
 	}, 960, 160)
+	defer tester.Close()
 
 	tester.Frame()
 	frameSig.Set(1)

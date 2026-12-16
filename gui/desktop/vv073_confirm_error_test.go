@@ -46,6 +46,7 @@ func TestVV073AgentsDeleteTwoStepAndRPCErrorHandling(t *testing.T) {
 	}
 
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	sh.Route = shell.RouteID("/agents")
 	sh.Bump()
 	tester.Frame()
@@ -179,6 +180,7 @@ func TestVV073AgentsApproveToolResolvesRealPendingApproval(t *testing.T) {
 	}
 
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	sh.Route = shell.RouteID("/agents")
 	sh.Bump()
 	tester.Frame()
@@ -220,6 +222,7 @@ func TestVV073NotesFileDeleteTwoStepAndErrorPreservesDraft(t *testing.T) {
 
 	sh.Navigate(string(shell.RouteNotes))
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	// 1. First click only arms confirmation.
@@ -268,6 +271,7 @@ func TestVV073ChannelCronDeleteTwoStepAndErrorPreservesList(t *testing.T) {
 
 	sh.Navigate(string(shell.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
 	tester.Frame()
 
 	wb.Channels.SetTab("crons")
