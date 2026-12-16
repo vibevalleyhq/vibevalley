@@ -223,7 +223,6 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 			sidebarScroll := design.ScrollContainer(p, func() {
 				myui.Dynamic(func() {
 					pg.track(s)
-					pg.ensureChannelBindingMetaLoaded(s, ex)
 					snap := pg.snapshotChannelView(s)
 					channels := snap.Channels
 					summary := snap.Collab.ChannelSummary

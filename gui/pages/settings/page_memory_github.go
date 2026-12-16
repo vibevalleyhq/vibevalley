@@ -212,7 +212,6 @@ func (pg *Page) saveMemory(s *shell.Shell, onSaved func()) {
 }
 
 func (pg *Page) renderMemoryPanel(s *shell.Shell, p design.Palette) {
-	pg.ensureSettingsStatusLoaded(s)
 	zh := isZhLocale(s)
 	pg.extraMu.Lock()
 	ex := pg.extra
@@ -364,8 +363,6 @@ func (pg *Page) RefreshGitHubStatus(s *shell.Shell) {
 }
 
 func (pg *Page) renderGitHubSettingsPanel(s *shell.Shell, p design.Palette) {
-	pg.ensureSettingsStatusLoaded(s)
-	pg.ensureGitHubLoaded(s)
 	zh := isZhLocale(s)
 	pg.extraMu.Lock()
 	ex := pg.extra

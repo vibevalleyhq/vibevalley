@@ -307,7 +307,6 @@ func (pg *Page) RemoveHostMcpServer(s *shell.Shell, host protocol.McpHostId, nam
 }
 
 func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p design.Palette) {
-	pg.scheduleMcpSettingsLoad(s)
 	ex := pg.extra
 	pg.extraMu.Lock()
 	notice := ex.mcpNotice

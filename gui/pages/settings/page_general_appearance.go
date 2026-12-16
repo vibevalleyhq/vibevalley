@@ -210,7 +210,6 @@ func (pg *Page) pushIslandAgentPolicies(s *shell.Shell) {
 }
 
 func (pg *Page) renderGeneralSettingsPanel(s *shell.Shell, p design.Palette) {
-	pg.ensureSettingsStatusLoaded(s)
 	ex := pg.extra
 	pg.extraMu.Lock()
 	startup := ex.startupLanding
@@ -253,7 +252,6 @@ func (pg *Page) renderGeneralSettingsPanel(s *shell.Shell, p design.Palette) {
 }
 
 func (pg *Page) buildIslandPanelProps(s *shell.Shell, omitAgents bool) IslandPanelProps {
-	pg.ensureAgentsLoaded(s)
 	ex := pg.extra
 	pg.extraMu.Lock()
 	writes := pg.syncFromIslandLocked(s)

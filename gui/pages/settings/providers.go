@@ -454,8 +454,6 @@ func (pg *Page) removeProviderConnection(s *shell.Shell, id string) {
 }
 
 func (pg *Page) renderProvidersPanel(s *shell.Shell, p design.Palette) {
-	pg.ensureProviderStatusLoaded(s)
-	pg.ensureSettingsStatusLoaded(s)
 	zh := isZhLocale(s)
 
 	pg.extraMu.Lock()
@@ -617,7 +615,9 @@ func (pg *Page) RenderNoProviderOnboardingBanner(s *shell.Shell, p design.Palett
 	if pg == nil || s == nil {
 		return
 	}
-	pg.ensureProviderStatusLoaded(s)
+	myui.Watch(s.OpsSeq.Get, func(_, _ int64) {
+		pg.ensureProviderStatusLoaded(s)
+	})
 	if pg.HasConfiguredAIProvider(s) {
 		return
 	}

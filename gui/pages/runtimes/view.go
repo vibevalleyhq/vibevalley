@@ -17,9 +17,14 @@ import (
 // Render mounts the Runtimes management route inside the desktop Shell.
 func (st *Page) Render(s *shell.Shell) {
 	p := s.Env.Palette
+	myui.Watch(func() uint64 {
+		s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskOps)
+		return s.Rev.Get()
+	}, func(_, _ uint64) {
+		ensureRuntimesLoaded(s, st, false)
+	})
 	snapSelected := func() ([]protocol.RuntimeInfo, string, *protocol.RuntimeInfo, bool, bool, bool) {
 		syncRuntimesFromCatalog(s, st)
-		ensureRuntimesLoaded(s, st, false)
 		st.mu.Lock()
 		defer st.mu.Unlock()
 		list := slices.Clone(st.runtimes)

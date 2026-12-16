@@ -289,7 +289,6 @@ func (pg *Page) uploadProfileAvatarBytes(s *shell.Shell, name, mimeType string, 
 }
 
 func (pg *Page) buildProfilePanelProps(s *shell.Shell) ProfilePanelProps {
-	pg.ensureSettingsStatusLoaded(s)
 	zh := isZhLocale(s)
 	pg.extraMu.Lock()
 	ex := pg.extra
@@ -512,9 +511,6 @@ func (pg *Page) verifyVoiceCall(s *shell.Shell) {
 }
 
 func (pg *Page) renderVoicePanel(s *shell.Shell, p design.Palette) {
-	pg.ensureSettingsStatusLoaded(s)
-	pg.ensureProviderStatusLoaded(s)
-	pg.ensureVoiceCatalogLoaded(s)
 	zh := isZhLocale(s)
 
 	callState := protocol.CallStateIdle

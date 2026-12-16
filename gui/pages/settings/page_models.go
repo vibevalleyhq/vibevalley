@@ -358,8 +358,6 @@ func (pg *Page) switchModel(s *shell.Shell, scene protocol.ProviderScene, b prot
 }
 
 func (pg *Page) renderModelsPanel(s *shell.Shell, p design.Palette) {
-	pg.ensureProviderStatusLoaded(s)
-	pg.ensureSettingsStatusLoaded(s)
 	zh := isZhLocale(s)
 
 	pg.extraMu.Lock()
