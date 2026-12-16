@@ -33,7 +33,7 @@ func (pg *Page) fetchSessionEventsDeltaAndWake(s *shell.Shell, sessionID string,
 	}
 	ended := sessionEndedByEvents(page.Events)
 	pg.mu.Lock()
-	sessKey := "sess:" + sessionID
+	sessKey := SessionKey(sessionID)
 	wasWorking := pg.isSessionBusyLocked(sessionID)
 	existing := pg.SessionEvents[sessionID]
 	var lastSeq int64
@@ -120,7 +120,7 @@ func (pg *Page) syncLiveSessionStreaming(s *shell.Shell, sessionID string) bool 
 	}
 
 	pg.mu.Lock()
-	sessKey := "sess:" + sessionID
+	sessKey := SessionKey(sessionID)
 	wasWorking := pg.isSessionBusyLocked(sessionID)
 	seqChanged := sessSlice.Seq != pg.LastSessionsSeq
 	var settleEffs []TurnEffect

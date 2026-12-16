@@ -398,7 +398,7 @@ func childStepsToEvents(steps []protocol.SessionChildStep) []protocol.SessionEve
 			if st.Content != nil {
 				ev.Text = *st.Content
 			} else {
-				ev.Text = st.Kind
+				ev.Text = string(st.Kind)
 			}
 		}
 		if st.InputTokens != nil || st.OutputTokens != nil {

@@ -14,6 +14,8 @@ import (
 	"vibevalley.dev/vibevalley/internal/server/storage"
 	"vibevalley.dev/vibevalley/internal/store"
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
+	oarmcp "vibevalley.dev/vibevalley/pkg/oar/mcp"
+	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 const streamFlushInterval = 2500 * time.Millisecond
@@ -60,7 +62,7 @@ type LiveTurnSink struct {
 	OnInteractionRequest func(req protocol.SessionInteractionRequest)
 	OnPlanProposed       func(requestID, plan string)
 	OnContextCompacted   func(summary string)
-	OnSubagentActivity   func(threadID, agentName, status, detail string)
+	OnSubagentActivity   func(act sessionmodel.SubagentActivity)
 	OnUsage              func(tokens protocol.EventTokens)
 	OnError              func(message string)
 	OnTurnFinished       func(outcome protocol.Outcome, reason string)
@@ -79,7 +81,7 @@ type LiveRuntimePort interface {
 	StopSession(ctx context.Context, sessionID string) error
 	CloseSession(ctx context.Context, sessionID string) error
 	RespondPermission(ctx context.Context, sessionID, requestID string, decision protocol.SessionPermissionDecision, message *string) error
-	RespondInteraction(ctx context.Context, sessionID, requestID string, optionID *string, optionIDs []string, text *string, cancelled bool, answers map[string]protocol.SessionQuestionItemAnswer) error
+	RespondInteraction(ctx context.Context, sessionID, requestID string, cancelled bool, answers map[string]protocol.SessionQuestionItemAnswer) error
 	SetConfig(ctx context.Context, sessionID string, model, effort *string, mode *protocol.SessionPermissionMode, userQuestions *bool) error
 	CompactSession(ctx context.Context, sessionID string) (string, error)
 	ReadChildTranscript(sessionID, conversationID string, limit int) []protocol.SessionChildStep
@@ -87,6 +89,12 @@ type LiveRuntimePort interface {
 	UpgradeRuntime(ctx context.Context, id string, settings protocol.RuntimeSettings) protocol.RuntimeUpgradeResult
 	AuthLoginRuntime(ctx context.Context, req protocol.RuntimeAuthLoginInput, settings protocol.RuntimeSettings, onSettled func(normID string, loggedIn bool)) protocol.RuntimeAuthLoginResult
 	AuthLogoutRuntime(ctx context.Context, id string, settings protocol.RuntimeSettings) protocol.RuntimeAuthLogoutResult
+	SetCrewHooks(onCrewChange func(sessionID string), onIdleReport func(sessionID string, reports []sessionmodel.SubagentReport))
+	CrewMcpToolDefs() []oarmcp.ToolDef
+	CallCrewMcpTool(ctx context.Context, sessionID, fallbackCwd, toolName string, args json.RawMessage) (oarmcp.ToolCallResult, *oarmcp.RpcError)
+	CrewSnapshot(sessionID string) *protocol.SessionCrewSnapshot
+	CrewSend(ctx context.Context, sessionID, memberID, message string, mode *sessionmodel.CrewDeliveryMode) (protocol.SessionCrewSendResult, error)
+	CrewStop(ctx context.Context, sessionID, memberID string, closeMember bool) (protocol.SessionCrewStopResult, error)
 }
 
 // NormalizeRuntimeAlias canonicalizes CLI aliases such as "agy" and "acp:antigravity"
@@ -401,10 +409,12 @@ func (w *sessionStreamWriter) onToolCallStart(callID, name string, input json.Ra
 	ev.Run = &run
 	toolName := name
 	ev.Tool = &toolName
+	inStr := ""
 	if len(input) > 0 {
-		inStr := string(input)
+		inStr = string(input)
 		ev.Input = &inStr
 	}
+	ev.ToolMeta = sessionmodel.ExtractToolMeta(name, string(action), "", inStr, "", nil)
 	w.mu.Unlock()
 
 	w.upsertBatch(append(pending, ev))
@@ -443,24 +453,20 @@ func (w *sessionStreamWriter) onToolCallEnd(callID, name string, ok bool, output
 	w.agent.notifySlices(context.Background(), protocol.SliceMaskSessions)
 }
 
-func (w *sessionStreamWriter) onSubagentActivity(threadID, agentName, status, detail string) {
-	label := strings.TrimSpace(agentName)
-	if label == "" {
-		label = strings.TrimSpace(threadID)
-	}
-	if label == "" {
-		label = "subagent"
-	}
-	text := label + ": " + status
-	if d := strings.TrimSpace(detail); d != "" {
-		text += " — " + d
-	}
+func (w *sessionStreamWriter) onSubagentActivity(act sessionmodel.SubagentActivity) {
+	cp := act
+	summary := cp.Summary()
 	w.mu.Lock()
 	w.nextSeq++
 	seq := w.nextSeq
-	ev := protocol.NewSessionEvent(seq, 1, w.agent.nowMS(), protocol.SessionEventTypeHookNotice, text)
+	ev := protocol.NewSessionEvent(seq, 1, w.agent.nowMS(), protocol.SessionEventTypeSubagentActivity, summary)
 	run := w.runID
 	ev.Run = &run
+	ev.SubagentActivity = &cp
+	if cp.ThreadID != "" {
+		tid := cp.ThreadID
+		ev.ThreadId = &tid
+	}
 	w.mu.Unlock()
 	w.upsert(ev)
 	w.agent.notifySessionEvent(w.sessionID)
@@ -484,10 +490,14 @@ func (w *sessionStreamWriter) onPermissionRequest(req protocol.SessionPermission
 }
 
 func (w *sessionStreamWriter) onInteractionRequest(req protocol.SessionInteractionRequest) {
+	summary := "awaiting user input"
+	if len(req.Questions) > 0 && strings.TrimSpace(req.Questions[0].Question) != "" {
+		summary = strings.TrimSpace(req.Questions[0].Question)
+	}
 	w.mu.Lock()
 	w.nextSeq++
 	seq := w.nextSeq
-	ev := protocol.NewSessionEvent(seq, 1, w.agent.nowMS(), protocol.SessionEventTypeInteractionRequest, req.Question)
+	ev := protocol.NewSessionEvent(seq, 1, w.agent.nowMS(), protocol.SessionEventTypeInteractionRequest, summary)
 	run := w.runID
 	ev.Run = &run
 	cp := req
@@ -496,7 +506,7 @@ func (w *sessionStreamWriter) onInteractionRequest(req protocol.SessionInteracti
 
 	w.upsert(ev)
 	w.agent.notifySessionEvent(w.sessionID)
-	w.setWorkingAction(protocol.SessionActionWait, req.Question)
+	w.setWorkingAction(protocol.SessionActionWait, summary)
 }
 
 func (w *sessionStreamWriter) onPlanProposed(requestID, plan string) {

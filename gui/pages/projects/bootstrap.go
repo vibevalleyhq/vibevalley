@@ -110,13 +110,13 @@ func (pg *Page) fetchRepoListRPC(s *shell.Shell) {
 	var nextDraft, nextFile string
 	hasInitialRestore := false
 	if active := pg.activeRepoLocked(); active != nil {
-		if pg.ActiveSessionUIKey == "" {
+		if pg.ActiveSessionUIKey.IsEmpty() {
 			var sid, rt string
 			if sw := active.Layout.ActiveSessionPtr(); sw != nil {
 				sid = sw.SessionID()
 				rt = sw.Runtime
 			}
-			if key := pg.sessionKeyForRepoSessionLocked(active, sid); key != "" {
+			if key := pg.sessionKeyForRepoSessionLocked(active, sid); !key.IsEmpty() {
 				if pg.SessionUI[key] != nil {
 					nextDraft, nextFile = pg.restoreSessionUILocked(key, rt)
 					hasInitialRestore = true
@@ -414,12 +414,13 @@ func (pg *Page) syncReposFromBridgeLocked(s *shell.Shell) *pendingDiffLoad {
 			if sid != "" && pg.knownBridgeSessions[sid] && !liveIDs[sid] {
 				r.Layout.CloseSession(sid)
 				if pg.SessionUI != nil {
-					if ui := pg.SessionUI["sess:"+sid]; ui != nil {
+					sessKey := SessionKey(sid)
+					if ui := pg.SessionUI[sessKey]; ui != nil {
 						for _, rt := range ui.RightTerminals {
 							pg.closePTYLocked(rt.TermID)
 						}
 					}
-					delete(pg.SessionUI, "sess:"+sid)
+					delete(pg.SessionUI, sessKey)
 				}
 			}
 		}

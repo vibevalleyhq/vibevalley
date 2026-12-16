@@ -8,16 +8,18 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 // AttributionTier declares how sub-agent work appears in a runtime's event stream.
-type AttributionTier string
+type AttributionTier = sessionmodel.AttributionTier
 
 const (
-	AttributionNone       AttributionTier = "none"
-	AttributionOpaque     AttributionTier = "opaque"
-	AttributionAttributed AttributionTier = "attributed"
-	AttributionNested     AttributionTier = "nested"
+	AttributionNone       = sessionmodel.AttributionNone
+	AttributionOpaque     = sessionmodel.AttributionOpaque
+	AttributionAttributed = sessionmodel.AttributionAttributed
+	AttributionNested     = sessionmodel.AttributionNested
 )
 
 // CompositeCallKey builds an attribution-safe key `(agentPath, callID)` preventing

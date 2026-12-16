@@ -2,14 +2,13 @@ package chat
 
 import (
 	"fmt"
-	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 )
 
-// ThinkingMode selects the visual indicator style for AgentLoading / AgentThinking.
+// ThinkingMode selects the visual indicator style for AgentLoading.
 type ThinkingMode string
 
 // AgentLoadingMode is the canonical alias for ThinkingMode.
@@ -29,8 +28,7 @@ const (
 	AgentLoadingTimer    AgentLoadingMode = ThinkingTimer
 )
 
-// AgentLoadingProps configures the canonical AgentLoading live indicator, converging
-// AgentThinking, ComposerLoader strip, and feed working indicator.
+// AgentLoadingProps configures the canonical AgentLoading live indicator.
 type AgentLoadingProps struct {
 	Mode       AgentLoadingMode
 	Label      string
@@ -41,30 +39,6 @@ type AgentLoadingProps struct {
 	// TestLabel overrides the default "agent-loading-<mode>" label (e.g. "chat-working-indicator").
 	TestLabel string
 	OnCancel  func()
-}
-
-// AgentThinkingProps configures the frameless AgentThinking status line (forwarded to AgentLoading).
-type AgentThinkingProps struct {
-	Mode       ThinkingMode
-	Label      string
-	Detail     string
-	ElapsedSec int
-	Active     bool
-}
-
-// ReasoningBlockProps configures ReasoningBlock: open with a shimmering header while Streaming,
-// collapsed to "Thought for 8.4s" once settled.
-type ReasoningBlockProps struct {
-	// ID suffixes the toggle label (reasoning-toggle-<ID>) when several blocks share a screen.
-	ID        string
-	Streaming bool
-	Duration  time.Duration
-	Title     string
-	// Text is a plain-text fallback body; Body is the markdown slot and wins when set.
-	Text string
-	Body func()
-	// Expanded is caller-owned; nil makes a local signal that starts open while Streaming.
-	Expanded *myui.Signal[bool]
 }
 
 // AgentContextItem is one entry inside a context segment's token breakdown.
@@ -92,32 +66,6 @@ type AgentQuota struct {
 	ValueLabel string
 	ResetLabel string
 	Tone       design.TagTone
-}
-
-// AgentLimitItem describes one quota/usage meter inside AgentLimitsCard.
-type AgentLimitItem struct {
-	Label      string
-	UsedLabel  string
-	ResetLabel string
-	Used       float32
-	Limit      float32
-	Tone       design.TagTone
-}
-
-// AgentLimitsProps configures the R2 AgentLimitsCard usage summary. Items keeps the original
-// meter list; ContextSegments and Quotas add the stacked context bar and quota meters.
-type AgentLimitsProps struct {
-	Title     string
-	PlanLabel string
-	Items     []AgentLimitItem
-	OnUpgrade func()
-
-	ContextTitle    string
-	ContextLimit    int
-	ContextSegments []AgentContextSegment
-	// Expanded is caller-owned: the ID of the segment whose breakdown is open ("" for none).
-	Expanded *myui.Signal[string]
-	Quotas   []AgentQuota
 }
 
 var (
@@ -191,80 +139,6 @@ func AgentLoading(props AgentLoadingProps, p design.Palette) myui.Element {
 	})
 }
 
-// AgentThinking forwards to AgentLoading while preserving the legacy "agent-thinking-<mode>" label.
-func AgentThinking(props AgentThinkingProps, p design.Palette) myui.Element {
-	mode := props.Mode
-	if mode == "" {
-		mode = ThinkingWave
-	}
-	return AgentLoading(AgentLoadingProps{
-		Mode:       mode,
-		Label:      props.Label,
-		Detail:     props.Detail,
-		ElapsedSec: props.ElapsedSec,
-		Active:     props.Active,
-		TestLabel:  "agent-thinking-" + string(mode),
-	}, p)
-}
-
-// ReasoningBlock renders the model's reasoning: open with a shimmering "Thinking…" header while
-// streaming, collapsed to a "Thought for 8.4s" disclosure when settled. Body is the markdown slot.
-func ReasoningBlock(props ReasoningBlockProps, p design.Palette) myui.Element {
-	exp := props.Expanded
-	if exp == nil {
-		exp = myui.NewSignal(props.Streaming)
-	}
-	title := props.Title
-	if title == "" {
-		if props.Streaming {
-			title = "Thinking…"
-		} else if dur := agentFmtDuration(props.Duration); dur != "" {
-			title = "Thought for " + dur
-		} else {
-			title = "Thought"
-		}
-	}
-	toggle := "reasoning-toggle"
-	if props.ID != "" {
-		toggle += "-" + props.ID
-	}
-	return myui.Column().Label("reasoning-block").Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Gap(4), style.Align(style.Start)).Children(func() {
-		myui.ButtonBase().Label(toggle).Role(myui.RoleDisclosure).Style(
-			agentGroupBtnBase, style.Padding(2, 2), style.Hover(style.Background(p.Hover)),
-			style.FocusVisible(style.BorderColor(p.Focus)),
-		).OnClick(func() { exp.Set(!exp.Peek()) }).Children(func() {
-			design.IconReactive(func() string {
-				if exp.Get() {
-					return "moveDown"
-				}
-				return "next"
-			}, design.IconSizeXS, func() style.Color { return p.Faint })
-			if props.Streaming {
-				agentShimmerText(title, agentLabelAttrs, p.Muted, p.Ink, true)
-			} else {
-				agentLabel(title, p.Muted)
-			}
-		})
-		myui.Show(exp, func() {
-			ruleCol := p.Line
-			if props.Streaming {
-				ruleCol = p.Water.Alpha(0.55)
-			}
-			myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Gap(10)).Children(func() {
-				myui.Box().Style(style.Width(2), style.NoShrink(true), style.Background(ruleCol), style.Radius(1))
-				myui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
-					switch {
-					case props.Body != nil:
-						props.Body()
-					case props.Text != "":
-						agentBody(props.Text, p.Muted, 0)
-					}
-				})
-			})
-		})
-	})
-}
-
 func agentSegmentColor(i int, seg AgentContextSegment, p design.Palette) style.Color {
 	if seg.Color.IsSet() {
 		return seg.Color
@@ -324,9 +198,9 @@ func agentContextBar(segs []AgentContextSegment, limit int, p design.Palette) my
 		})
 }
 
-func agentContextLegend(props AgentLimitsProps, exp *myui.Signal[string], p design.Palette) {
+func agentContextLegend(segs []AgentContextSegment, limit int, exp *myui.Signal[string], p design.Palette) {
 	myui.Row().Style(agentLegendRow).Children(func() {
-		for i, seg := range props.ContextSegments {
+		for i, seg := range segs {
 			id := agentSegmentID(seg)
 			col := agentSegmentColor(i, seg, p)
 			myui.ButtonBase().Label("limits-seg-"+id).Role(myui.RoleDisclosure).Style(
@@ -358,10 +232,10 @@ func agentContextLegend(props AgentLimitsProps, exp *myui.Signal[string], p desi
 			})
 		}
 	})
-	for _, seg := range props.ContextSegments {
+	for _, seg := range segs {
 		id := agentSegmentID(seg)
 		myui.Show(func() bool { return exp.Get() == id }, func() {
-			agentContextBreakdown(seg, id, props.ContextLimit, p)
+			agentContextBreakdown(seg, id, limit, p)
 		})
 	}
 }
@@ -407,98 +281,6 @@ func agentQuotaMeter(q AgentQuota, p design.Palette) {
 		})
 		if q.ResetLabel != "" {
 			agentCaption(q.ResetLabel, p.Faint)
-		}
-	})
-}
-
-func agentLimitItemMeter(it AgentLimitItem, p design.Palette) {
-	tone := it.Tone
-	if tone == "" {
-		ratio := float32(0)
-		if it.Limit > 0 {
-			ratio = it.Used / it.Limit
-		}
-		switch {
-		case ratio >= 0.9:
-			tone = design.TagToneBad
-		case ratio >= 0.75:
-			tone = design.TagToneWait
-		default:
-			tone = design.TagToneOk
-		}
-	}
-	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(3)).Children(func() {
-		design.Meter(it.Used, it.Limit, it.Label, tone, p)
-		if it.UsedLabel != "" || it.ResetLabel != "" {
-			myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Gap(8)).Children(func() {
-				agentCaption(it.UsedLabel, p.Muted)
-				if it.ResetLabel != "" {
-					agentCaption(it.ResetLabel, p.Faint)
-				}
-			})
-		}
-	})
-}
-
-func agentContextSummary(props AgentLimitsProps, p design.Palette) {
-	used := 0
-	for _, s := range props.ContextSegments {
-		if !s.Hatched {
-			used += s.Tokens
-		}
-	}
-	heading := props.ContextTitle
-	if heading == "" {
-		heading = "Context window"
-	}
-	summary := agentFmtTokens(used)
-	if props.ContextLimit > 0 {
-		summary = fmt.Sprintf("%s / %s · %d%%", summary, agentFmtTokens(props.ContextLimit), 100*used/props.ContextLimit)
-	}
-	myui.Row().BaseStyle(agentFullRow).Children(func() {
-		agentLabel(heading, p.Ink).Style(style.Grow(1))
-		agentCaption(summary, p.Muted)
-	})
-}
-
-// AgentLimitsCard renders the usage overview: a stacked context-window bar (Messages, System,
-// MCP, Skills, hatched Deferred) with a click-to-expand token breakdown per group, rolling
-// 5-hour and weekly quota meters with reset text, and the original Items meter list.
-func AgentLimitsCard(props AgentLimitsProps, p design.Palette) myui.Element {
-	title := props.Title
-	if title == "" {
-		title = "Usage & Limits"
-	}
-	exp := props.Expanded
-	if exp == nil {
-		exp = myui.NewSignal("")
-	}
-	return agentCard("agent-limits-card", p, func() {
-		myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).Children(func() {
-			myui.Row().Style(style.Gap(8), style.Align(style.Center), style.MinWidth(0)).Children(func() {
-				agentTitle(title, p.Ink)
-				if props.PlanLabel != "" {
-					design.Tag(props.PlanLabel, design.TagToneInfo, p)
-				}
-			})
-			if props.OnUpgrade != nil {
-				design.LinkButton("Manage", design.LinkButtonOptions{TrailingIcon: "next"}, p).
-					Label("agent-limits-upgrade").
-					OnClick(props.OnUpgrade)
-			}
-		})
-		if len(props.ContextSegments) > 0 {
-			myui.Column().Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
-				agentContextSummary(props, p)
-				agentContextBar(props.ContextSegments, props.ContextLimit, p)
-				agentContextLegend(props, exp, p)
-			})
-		}
-		for _, q := range props.Quotas {
-			agentQuotaMeter(q, p)
-		}
-		for _, item := range props.Items {
-			agentLimitItemMeter(item, p)
 		}
 	})
 }

@@ -284,7 +284,7 @@ func (st *Studio) renderRightControls(
 						})
 				})
 			})
-			in := myui.TextInput(st.textSig)
+			in := design.BareInput(st.textSig, p)
 			in.Label("share-card-text-input")
 			in.Placeholder(t("输入或编辑要分享的文字…", "Edit share text…"))
 			in.Style(style.Width(style.Percent(100)), style.Height(58), style.FontSize(12))
@@ -515,7 +515,7 @@ func (st *Studio) renderRightControls(
 								}
 							})
 						})
-						capIn := myui.TextInput(st.captionSig)
+						capIn := design.BareInput(st.captionSig, p)
 						capIn.Label("share-card-caption-input")
 						capIn.Placeholder(t("自定义水印副标题（可选）", "Custom watermark subtitle (optional)"))
 						capIn.Style(style.Width(style.Percent(100)), style.Height(28), style.FontSize(11.5))

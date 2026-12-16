@@ -242,7 +242,7 @@ func ComposeAnswerLine(current, question, option string) string {
 
 // saTextArea is the shared multiline reply box with Return-to-submit.
 func saTextArea(p design.Palette, value *myui.Signal[string], testID, placeholder string, lines int, submit func()) {
-	inp := myui.TextAreaBase(value)
+	inp := design.HeadlessTextArea(value)
 	inp.Lines(lines, lines+4)
 	inp.Placeholder(placeholder)
 	if submit != nil {

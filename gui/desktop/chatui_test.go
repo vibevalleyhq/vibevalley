@@ -410,13 +410,16 @@ func TestChatUIPlanCardAndPromptCardsRPCs(t *testing.T) {
 		{
 			Seq: 3, Type: protocol.SessionEventTypeInteractionRequest,
 			Interaction: &protocol.SessionInteractionRequest{
-				RequestId:   "ask-req-3",
-				Question:    "Pick target rollout?",
-				AllowCustom: true,
-				Options: []protocol.SessionInteractionOption{
-					{Id: "opt-a", Label: "Canary first"},
-					{Id: "opt-b", Label: "Full rollout"},
-				},
+				RequestId: "ask-req-3",
+				Questions: []protocol.SessionQuestionItem{{
+					ID:         "q1",
+					Question:   "Pick target rollout?",
+					AllowOther: true,
+					Options: []protocol.SessionInteractionOption{
+						{ID: "opt-a", Label: "Canary first"},
+						{ID: "opt-b", Label: "Full rollout"},
+					},
+				}},
 			},
 		},
 	}
@@ -940,13 +943,16 @@ func TestChatUIMultiSelectInteractionAndStopButton(t *testing.T) {
 		{
 			Seq: 2, Type: protocol.SessionEventTypeInteractionRequest,
 			Interaction: &protocol.SessionInteractionRequest{
-				RequestId:   "multi-1",
-				Question:    "Select checks to run",
-				MultiSelect: true,
-				Options: []protocol.SessionInteractionOption{
-					{Id: "race", Label: "go test -race"},
-					{Id: "ward", Label: "ward guard"},
-				},
+				RequestId: "multi-1",
+				Questions: []protocol.SessionQuestionItem{{
+					ID:          "q1",
+					Question:    "Select checks to run",
+					MultiSelect: true,
+					Options: []protocol.SessionInteractionOption{
+						{ID: "race", Label: "go test -race"},
+						{ID: "ward", Label: "ward guard"},
+					},
+				}},
 			},
 		},
 	}, nil, nil)
@@ -984,9 +990,9 @@ func TestChatPromptDockPagerKeyboardAndReconciliation(t *testing.T) {
 	resolved := pagesprojects.CollectResolvedRequestIDs([]protocol.SessionEvent{
 		{Seq: 1, Type: protocol.SessionEventTypePermissionRequest, Permission: &protocol.SessionPermissionRequest{RequestId: "p1", Tool: "Bash"}},
 		{Seq: 2, Type: protocol.SessionEventTypePermissionResolved, Ok: new(true), Permission: &protocol.SessionPermissionRequest{RequestId: "p1", Tool: "Bash"}},
-		{Seq: 3, Type: protocol.SessionEventTypeInteractionRequest, Interaction: &protocol.SessionInteractionRequest{RequestId: "i1", Question: "Q1"}},
+		{Seq: 3, Type: protocol.SessionEventTypeInteractionRequest, Interaction: &protocol.SessionInteractionRequest{RequestId: "i1", Questions: []protocol.SessionQuestionItem{{ID: "q1", Question: "Q1"}}}},
 		{Seq: 4, Type: protocol.SessionEventTypeInteractionResolved, Ok: new(true), InteractionResolution: &protocol.SessionInteractionResolution{RequestId: "i1", Accepted: true}},
-		{Seq: 5, Type: protocol.SessionEventTypeInteractionRequest, Interaction: &protocol.SessionInteractionRequest{RequestId: "i2", Question: "Q2"}},
+		{Seq: 5, Type: protocol.SessionEventTypeInteractionRequest, Interaction: &protocol.SessionInteractionRequest{RequestId: "i2", Questions: []protocol.SessionQuestionItem{{ID: "q1", Question: "Q2"}}}},
 	}, nil)
 	if !resolved["p1"] || !resolved["i1"] || resolved["i2"] {
 		t.Fatalf("unexpected resolved map: %+v", resolved)
@@ -1001,13 +1007,16 @@ func TestChatPromptDockPagerKeyboardAndReconciliation(t *testing.T) {
 		{
 			Seq: 1, Type: protocol.SessionEventTypeInteractionRequest,
 			Interaction: &protocol.SessionInteractionRequest{
-				RequestId:   "ask-multi-empty",
-				Question:    "Pick checks",
-				MultiSelect: true,
-				Options: []protocol.SessionInteractionOption{
-					{Id: "o1", Label: "Unit tests", Warning: new("May take 30s")},
-					{Id: "o2", Label: "Lint"},
-				},
+				RequestId: "ask-multi-empty",
+				Questions: []protocol.SessionQuestionItem{{
+					ID:          "q1",
+					Question:    "Pick checks",
+					MultiSelect: true,
+					Options: []protocol.SessionInteractionOption{
+						{ID: "o1", Label: "Unit tests", Warning: new("May take 30s")},
+						{ID: "o2", Label: "Lint"},
+					},
+				}},
 			},
 		},
 		{
@@ -1046,17 +1055,17 @@ func TestChatPromptDockPagerKeyboardAndReconciliation(t *testing.T) {
 	}
 	tester.Frame()
 
-	// Verify 5-mode permission menu includes readOnly and acceptEdits.
+	// Verify canonical 4-mode permission menu includes acceptEdits and plan.
 	if err := tester.Click("chat-permission-mode"); err != nil {
 		t.Fatalf("open permission mode menu: %v", err)
 	}
 	tester.Frame()
-	if err := tester.Click("chat-permission-mode-readOnly"); err != nil {
-		t.Fatalf("select readOnly permission mode: %v", err)
+	if err := tester.Click("chat-permission-mode-acceptEdits"); err != nil {
+		t.Fatalf("select acceptEdits permission mode: %v", err)
 	}
 	tester.Frame()
-	if got := wb.Projects.SnapshotChatUI().PermissionMode; got != protocol.SessionPermissionModeReadOnly {
-		t.Fatalf("expected readOnly mode, got %q", got)
+	if got := wb.Projects.SnapshotChatUI().PermissionMode; got != protocol.SessionPermissionModeAcceptEdits {
+		t.Fatalf("expected acceptEdits mode, got %q", got)
 	}
 }
 
@@ -2247,12 +2256,12 @@ func TestProjectComposerSelectionContinuity(t *testing.T) {
 			}
 			// Both runtimes default to bypass. Start with a distinct explicit policy.
 			click("chat-permission-mode")
-			click("chat-permission-mode-readOnly")
+			click("chat-permission-mode-plan")
 			click("chat-model-select")
 			click("chat-agent-option-claude")
 			snapshot := wb.Projects.SnapshotChatUI()
-			if _, changed := tt.Find("chat-model-permission-change"); changed || snapshot.PermissionMode != protocol.SessionPermissionModeReadOnly || snapshot.Draft != before+"请审查" {
-				t.Fatalf("switching runtime changed the explicit read-only policy or draft: hint=%v mode=%s draft=%q", changed, snapshot.PermissionMode, snapshot.Draft)
+			if _, changed := tt.Find("chat-model-permission-change"); changed || snapshot.PermissionMode != protocol.SessionPermissionModePlan || snapshot.Draft != before+"请审查" {
+				t.Fatalf("switching runtime changed the explicit plan policy or draft: hint=%v mode=%s draft=%q", changed, snapshot.PermissionMode, snapshot.Draft)
 			}
 			click("chat-model-option-claude-opus-4-6")
 			const prompt = "请审查（重点看 @internal/api/http.go），指出潜在风险并运行相关测试。"

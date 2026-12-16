@@ -99,45 +99,10 @@ type scopedDir struct {
 }
 
 func runtimeSkillDirs(runtimeID, cwd, home string) ([]scopedDir, bool) {
-	bare := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(runtimeID)), "acp:")
-	var relProject, relUser []string
-	switch bare {
-	case "antigravity":
-		relProject = []string{".agents/skills", ".gemini/skills"}
-		relUser = []string{".gemini/config/skills", ".gemini/antigravity-cli/builtin/skills"}
-	case "claude":
-		relProject = []string{".claude/skills", ".agents/skills"}
-		relUser = []string{".claude/skills"}
-	case "codex":
-		relProject = []string{".codex/skills", ".agents/skills"}
-		relUser = []string{".codex/skills"}
-	case "pi":
-		relProject = []string{".pi/skills", ".agents/skills"}
-		relUser = []string{".pi/agent/skills", ".pi/skills"}
-	case "opencode":
-		relProject = []string{".opencode/skills", ".agents/skills"}
-		relUser = []string{".config/opencode/skills", ".opencode/skills"}
-	case "grok":
-		relProject = []string{".grok/skills", ".agents/skills"}
-		relUser = []string{".grok/skills"}
-	case "kimi":
-		relProject = []string{".kimi/skills", ".agents/skills"}
-		relUser = []string{".kimi/skills"}
-	case "dsh":
-		relProject = []string{".dsh/skills", ".agents/skills"}
-		relUser = []string{".dsh/skills"}
-	case "qwen":
-		relProject = []string{".qwen/skills", ".agents/skills"}
-		relUser = []string{".qwen/skills"}
-	case "minimax-code":
-		relProject = []string{".minimax/skills", ".agents/skills"}
-		relUser = []string{".minimax/skills"}
-	case "vivian":
-		relProject = []string{".agents/skills"}
-	default:
+	desc, ok := LookupRuntimeDescriptor(runtimeID)
+	if !ok || !desc.HasSkillCatalog {
 		return nil, false
 	}
-
 	var dirs []scopedDir
 	seen := map[string]bool{}
 	add := func(base, rel, scope string) {
@@ -150,10 +115,10 @@ func runtimeSkillDirs(runtimeID, cwd, home string) ([]scopedDir, bool) {
 			dirs = append(dirs, scopedDir{path: full, scope: scope})
 		}
 	}
-	for _, r := range relProject {
+	for _, r := range desc.ProjectSkillDirs {
 		add(cwd, r, "project")
 	}
-	for _, r := range relUser {
+	for _, r := range desc.UserSkillDirs {
 		add(home, r, "user")
 	}
 	return dirs, true
@@ -271,29 +236,17 @@ func DiscoverSkills(_ context.Context, runtimeID string, opts InventoryOptions) 
 }
 
 func runtimeCommandDirs(runtimeID, cwd, home string) ([]scopedDir, bool) {
-	bare := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(runtimeID)), "acp:")
-	var relProject, relUser []string
-	switch bare {
-	case "claude":
-		relProject = []string{".claude/commands"}
-		relUser = []string{".claude/commands"}
-	case "pi":
-		relProject = []string{".pi/prompts"}
-		relUser = []string{".pi/agent/prompts", ".pi/prompts"}
-	case "opencode":
-		relProject = []string{".opencode/commands"}
-		relUser = []string{".config/opencode/commands", ".opencode/commands"}
-	default:
+	desc, ok := LookupRuntimeDescriptor(runtimeID)
+	if !ok || !desc.HasCommandCatalog {
 		return nil, false
 	}
-
 	var dirs []scopedDir
-	for _, r := range relProject {
+	for _, r := range desc.ProjectCommandDirs {
 		if cwd != "" {
 			dirs = append(dirs, scopedDir{path: filepath.Join(cwd, filepath.FromSlash(r)), scope: "project"})
 		}
 	}
-	for _, r := range relUser {
+	for _, r := range desc.UserCommandDirs {
 		if home != "" {
 			dirs = append(dirs, scopedDir{path: filepath.Join(home, filepath.FromSlash(r)), scope: "user"})
 		}

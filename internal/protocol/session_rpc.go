@@ -3,6 +3,8 @@ package protocol
 import (
 	"encoding/json"
 	"fmt"
+
+	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 type SessionStopInput struct {
@@ -136,12 +138,54 @@ type ToolTarget struct {
 	CanDiff bool   `json:"canDiff"`
 }
 
+type SessionCrewSnapshot struct {
+	MaxConcurrent int                           `json:"maxConcurrent"`
+	Members       []sessionmodel.CrewMemberItem `json:"members"`
+}
+
+func (s SessionCrewSnapshot) MarshalJSON() ([]byte, error) {
+	type alias SessionCrewSnapshot
+	cp := alias(s)
+	cp.Members = NonNilSlice(cp.Members)
+	return json.Marshal(cp)
+}
+
+type SessionCrewInput struct {
+	Id string `json:"id"`
+}
+
+type SessionCrewSendInput struct {
+	Id       string                         `json:"id"`
+	MemberId string                         `json:"memberId"`
+	Message  string                         `json:"message"`
+	Mode     *sessionmodel.CrewDeliveryMode `json:"mode,omitempty"`
+}
+
+type SessionCrewSendResult struct {
+	Accepted bool                           `json:"accepted"`
+	Landed   *sessionmodel.CrewDeliveryMode `json:"landed,omitempty"`
+	Code     *string                        `json:"code,omitempty"`
+	Reason   *string                        `json:"reason,omitempty"`
+}
+
+type SessionCrewStopInput struct {
+	Id       string `json:"id"`
+	MemberId string `json:"memberId"`
+	Close    *bool  `json:"close,omitempty"`
+}
+
+type SessionCrewStopResult struct {
+	Stopped bool    `json:"stopped"`
+	Reason  *string `json:"reason,omitempty"`
+}
+
 type SessionEventPage struct {
 	Events     []SessionEvent              `json:"events"`
 	HasMore    bool                        `json:"hasMore"`
 	OldestSeq  *int64                      `json:"oldestSeq,omitempty"`
 	NewestSeq  *int64                      `json:"newestSeq,omitempty"`
 	Trajectory SessionTrajectoryProjection `json:"trajectory"`
+	Crew       *SessionCrewSnapshot        `json:"crew,omitempty"`
 }
 
 func (p SessionEventPage) MarshalJSON() ([]byte, error) {
@@ -205,9 +249,6 @@ type SessionRespondPermissionInput struct {
 type SessionRespondInteractionInput struct {
 	Id        string                               `json:"id"`
 	RequestId string                               `json:"requestId"`
-	OptionId  *string                              `json:"optionId,omitempty"`
-	OptionIds *[]string                            `json:"optionIds,omitempty"`
-	Text      *string                              `json:"text,omitempty"`
 	Cancelled *bool                                `json:"cancelled,omitempty"`
 	Answers   map[string]SessionQuestionItemAnswer `json:"answers,omitempty"`
 }
@@ -226,19 +267,19 @@ type SessionChildToolCall struct {
 }
 
 type SessionChildStep struct {
-	StepIndex       int64                  `json:"stepIndex"`
-	Source          string                 `json:"source"`
-	Kind            string                 `json:"kind"`
-	Status          *string                `json:"status,omitempty"`
-	CreatedAt       *string                `json:"createdAt,omitempty"`
-	Model           *string                `json:"model,omitempty"`
-	Thinking        *string                `json:"thinking,omitempty"`
-	Content         *string                `json:"content,omitempty"`
-	Error           *string                `json:"error,omitempty"`
-	ToolCalls       []SessionChildToolCall `json:"toolCalls"`
-	InputTokens     *int64                 `json:"inputTokens,omitempty"`
-	CacheReadTokens *int64                 `json:"cacheReadTokens,omitempty"`
-	OutputTokens    *int64                 `json:"outputTokens,omitempty"`
+	StepIndex       int64                         `json:"stepIndex"`
+	Source          sessionmodel.ChildStepSource  `json:"source"`
+	Kind            sessionmodel.ChildStepKind    `json:"kind"`
+	Status          *sessionmodel.ChildStepStatus `json:"status,omitempty"`
+	CreatedAt       *string                       `json:"createdAt,omitempty"`
+	Model           *string                       `json:"model,omitempty"`
+	Thinking        *string                       `json:"thinking,omitempty"`
+	Content         *string                       `json:"content,omitempty"`
+	Error           *string                       `json:"error,omitempty"`
+	ToolCalls       []SessionChildToolCall        `json:"toolCalls"`
+	InputTokens     *int64                        `json:"inputTokens,omitempty"`
+	CacheReadTokens *int64                        `json:"cacheReadTokens,omitempty"`
+	OutputTokens    *int64                        `json:"outputTokens,omitempty"`
 }
 
 func (s SessionChildStep) MarshalJSON() ([]byte, error) {

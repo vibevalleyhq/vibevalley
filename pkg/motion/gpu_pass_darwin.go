@@ -13,9 +13,9 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/pkg/nativeabi"
 )
 
 const (
@@ -152,6 +152,7 @@ type motionGPUHost struct {
 
 var (
 	motionMTLOnce     sync.Once
+	motionMTLLib      *nativeabi.Library
 	motionMTLCreateFn func() objc.ID
 	motionMTLErr      error
 
@@ -188,12 +189,16 @@ func (g *motionGPUHost) compileCachedLibraryLocked(fullMSL string, opts objc.ID)
 
 func initMotionMetalFramework() error {
 	motionMTLOnce.Do(func() {
-		h, err := purego.Dlopen("/System/Library/Frameworks/Metal.framework/Metal", purego.RTLD_LAZY|purego.RTLD_GLOBAL)
+		lib, err := nativeabi.Open("/System/Library/Frameworks/Metal.framework/Metal")
 		if err != nil {
 			motionMTLErr = err
 			return
 		}
-		purego.RegisterLibFunc(&motionMTLCreateFn, h, "MTLCreateSystemDefaultDevice")
+		lib.Bind(&motionMTLCreateFn, "MTLCreateSystemDefaultDevice")
+		motionMTLLib = lib
+		if !lib.OK() {
+			motionMTLErr = lib.Err()
+		}
 	})
 	return motionMTLErr
 }

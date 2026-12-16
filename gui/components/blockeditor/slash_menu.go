@@ -173,7 +173,7 @@ func SlashMenu(p design.Palette, props SlashMenuProps) {
 						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(p.Ink),
 					)
-					inp := myui.TextInput(querySig)
+					inp := design.BareInput(querySig, p)
 					composing = inp.Composing
 					if props.AutoFocus {
 						inp.AutoFocus(myui.FocusOptions{})

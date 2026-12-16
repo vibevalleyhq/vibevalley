@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 // FailureRecoveryBannerProps configures OAR's structured FailureDetail + FailureAdvice recovery card.
@@ -160,23 +161,10 @@ func FailureRecoveryBanner(p design.Palette, props FailureRecoveryBannerProps) {
 		})
 }
 
-// ContextCategoryItem represents one category slice in OAR's ReadContextBreakdown.
-type ContextCategoryItem struct {
-	ID     string
-	Label  string
-	Tokens int64
-}
-
-// AgentUsageSlice summarizes per-agent token & cost attribution from OAR's FoldSessionUsage.
-type AgentUsageSlice struct {
-	AgentName    string
-	Runtime      string
-	InputTokens  int64
-	CachedTokens int64
-	OutputTokens int64
-	CostMicros   int64
-	Unattributed bool
-}
+type (
+	ContextCategoryItem = sessionmodel.ContextCategoryItem
+	AgentUsageSlice     = sessionmodel.AgentUsageSlice
+)
 
 // ContextBreakdownCardProps configures OAR's context breakdown, per-agent attribution, and OS process-tree resources card.
 type ContextBreakdownCardProps struct {
@@ -358,20 +346,8 @@ func ContextBreakdownCard(p design.Palette, props ContextBreakdownCardProps) {
 		})
 }
 
-// CrewMemberItem describes one subagent node in OAR's heterogeneous Crew / SessionGraph.
-type CrewMemberItem struct {
-	ID          string
-	Name        string
-	Role        string
-	Runtime     string
-	Model       string
-	Attribution string // "nested", "attributed", "opaque", "none"
-	Status      string // "running", "queued", "completed", "failed", "cancelled"
-	Depth       int
-	Tokens      int64
-	DurationMs  int64
-	Summary     string
-}
+// CrewMemberItem aliases sessionmodel.CrewMemberItem across OAR and UI layers.
+type CrewMemberItem = sessionmodel.CrewMemberItem
 
 // SubagentCrewCardProps configures OAR's heterogeneous multi-runtime Crew & SessionGraph card.
 type SubagentCrewCardProps struct {
@@ -384,35 +360,36 @@ type SubagentCrewCardProps struct {
 	OnInspect     func(memberID string)
 	OnSteer       func(memberID string)
 	OnStop        func(memberID string)
+	OnCollapse    func()
 }
 
-func crewAttributionBadge(tier string) (string, design.TagTone) {
-	switch strings.ToLower(strings.TrimSpace(tier)) {
-	case "nested":
+func crewAttributionBadge(tier sessionmodel.AttributionTier) (string, design.TagTone) {
+	switch tier {
+	case sessionmodel.AttributionNested:
 		return "nested", design.TagToneOk
-	case "attributed":
+	case sessionmodel.AttributionAttributed:
 		return "attributed", design.TagToneInfo
-	case "opaque":
+	case sessionmodel.AttributionOpaque:
 		return "opaque", design.TagToneNeutral
 	default:
 		return "root", design.TagToneNeutral
 	}
 }
 
-func crewStatusVisual(p design.Palette, status string, zh bool) (dot style.Color, label string) {
-	switch strings.ToLower(strings.TrimSpace(status)) {
-	case "running", "working":
+func crewStatusVisual(p design.Palette, status sessionmodel.CrewMemberStatus, zh bool) (dot style.Color, label string) {
+	switch status {
+	case sessionmodel.CrewStatusRunning:
 		return p.Water, design.PickLocale(zh, "运行中", "running")
-	case "queued", "pending":
+	case sessionmodel.CrewStatusQueued:
 		return p.Wheat, design.PickLocale(zh, "排队中", "queued")
-	case "completed", "done":
+	case sessionmodel.CrewStatusDone:
 		return p.Leaf, design.PickLocale(zh, "已完成", "done")
-	case "failed", "error":
+	case sessionmodel.CrewStatusFailed:
 		return p.Berry, design.PickLocale(zh, "失败", "failed")
-	case "cancelled", "stopped":
+	case sessionmodel.CrewStatusStopped:
 		return p.Faint, design.PickLocale(zh, "已停止", "stopped")
 	default:
-		return p.Muted, status
+		return p.Muted, string(status)
 	}
 }
 
@@ -437,10 +414,10 @@ func SubagentCrewCard(p design.Palette, props SubagentCrewCardProps) {
 
 	runningCount, doneCount := 0, 0
 	for _, m := range props.Members {
-		switch strings.ToLower(m.Status) {
-		case "running", "working":
+		switch m.Status {
+		case sessionmodel.CrewStatusRunning:
 			runningCount++
-		case "completed", "done":
+		case sessionmodel.CrewStatusDone:
 			doneCount++
 		}
 	}
@@ -481,6 +458,11 @@ func SubagentCrewCard(p design.Palette, props SubagentCrewCardProps) {
 					if props.MaxConcurrent > 0 {
 						design.Tag(fmt.Sprintf("max %d", props.MaxConcurrent), design.TagToneNeutral, p)
 					}
+					if props.OnCollapse != nil {
+						design.CompactIconButton("collapse", design.PickLocale(props.Zh, "收起编队面板", "Collapse crew panel"), design.CompactToneDefault, p).
+							Label("oar-crew-collapse-" + id).
+							OnClick(props.OnCollapse)
+					}
 				})
 
 			if len(props.Members) == 0 {
@@ -501,7 +483,7 @@ func SubagentCrewCard(p design.Palette, props SubagentCrewCardProps) {
 					isExpanded := expandedID == memberID
 					dotCol, statusLbl := crewStatusVisual(p, m.Status, props.Zh)
 					tierLbl, tierTone := crewAttributionBadge(m.Attribution)
-					isRunning := strings.EqualFold(m.Status, "running") || strings.EqualFold(m.Status, "working")
+					isRunning := m.Status == sessionmodel.CrewStatusRunning
 
 					if idx > 0 {
 						design.Divider(p)
@@ -563,8 +545,13 @@ func SubagentCrewCard(p design.Palette, props SubagentCrewCardProps) {
 									design.Text(statusLbl, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
 								})
 
-								if isRunning && props.OnSteer != nil {
-									design.CompactIconButton("send", design.PickLocale(props.Zh, "追加引导 (Steer)", "Steer subagent"), design.CompactToneDefault, p).
+								canMessage := m.Status != sessionmodel.CrewStatusStopped
+								if canMessage && props.OnSteer != nil {
+									steerTip := design.PickLocale(props.Zh, "继续追问该队友 (Follow-up)", "Send follow-up to subagent")
+									if isRunning {
+										steerTip = design.PickLocale(props.Zh, "追加引导 (Steer)", "Steer subagent")
+									}
+									design.CompactIconButton("send", steerTip, design.CompactToneDefault, p).
 										Label("oar-crew-steer-" + memberID).
 										OnClick(func() { props.OnSteer(memberID) })
 								}

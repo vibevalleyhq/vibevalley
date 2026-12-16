@@ -65,7 +65,10 @@ var (
 		agentLabelAttrs,
 		style.Grow(1),
 		style.MinWidth(0),
+		style.MinHeight(0),
 		style.Height(22),
+		style.Padding(0),
+		style.BorderWidth(0),
 		style.Background(style.Transparent),
 	)
 	sessionGroupHeader = style.Of(
@@ -142,7 +145,7 @@ func SessionHistory(p design.Palette, props SessionHistoryProps) myui.Element {
 					BaseStyle(sessionSearchBox, style.Background(p.Page), style.BorderColor(p.Line), style.FocusWithin(style.BorderColor(p.Focus))).
 					Children(func() {
 						design.Icon("search", 12, p.Faint)
-						inp := myui.TextInputBase(searchSig)
+						inp := design.BareInput(searchSig, p)
 						inp.Placeholder(design.PickLocale(props.Zh, "搜索会话…", "Search sessions…"))
 						inp.Label("chat-session-search").Style(sessionSearchInput, style.TextColor(p.Ink))
 						myui.Show(func() bool { return strings.TrimSpace(searchSig.Get()) != "" }, func() {

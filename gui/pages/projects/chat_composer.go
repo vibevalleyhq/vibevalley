@@ -348,10 +348,21 @@ func buildComposerSnapshot(s *shell.Shell, pg *Page, opts ChatComposerOptions) c
 		if idx < len(opts.PendingAttachIDs) {
 			attID = opts.PendingAttachIDs[idx]
 		}
-		av := chat.AttachmentView{ID: attID, Name: name}
-		if cached := pg.cachedAttachmentImage(attID); cached != nil && cached.Source != nil {
-			av.Image = cached.Source
-			av.RawBytes = cached.Raw
+		av := chat.AttachmentView{
+			ID:         attID,
+			Name:       name,
+			IsDocument: chat.IsDocumentFilename(name),
+		}
+		if cached := pg.cachedAttachmentImage(attID); cached != nil {
+			av.Mime = cached.Mime
+			av.Size = cached.Size
+			if cached.IsDoc {
+				av.IsDocument = true
+			}
+			if cached.Source != nil {
+				av.Image = cached.Source
+				av.RawBytes = cached.Raw
+			}
 		}
 		attachments = append(attachments, av)
 	}
@@ -359,6 +370,7 @@ func buildComposerSnapshot(s *shell.Shell, pg *Page, opts ChatComposerOptions) c
 	pg.mu.Lock()
 	hintOpen := pg.ux.ShortcutHintOpen
 	compacted := opts.SessionID != "" && opts.SessionID == pg.ux.CompactedSessionID
+	_, steerLabel, steerRT, steerRunning := pg.crewSteerSnapshotLocked(opts.SessionID)
 	pg.mu.Unlock()
 	quoteText, quoteSource := getComposerQuote(pg, opts.SessionID)
 
@@ -407,6 +419,9 @@ func buildComposerSnapshot(s *shell.Shell, pg *Page, opts ChatComposerOptions) c
 		SentCount:             pg.composerSentCount(opts),
 		ShortcutHintOpen:      hintOpen,
 		Compacted:             compacted,
+		SteerMemberLabel:      steerLabel,
+		SteerMemberRuntime:    steerRT,
+		SteerMemberRunning:    steerRunning,
 		Zh:                    zh,
 	}
 }
@@ -520,7 +535,7 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 				}
 			}
 			key := pg.sessionKeyForRepoSessionLocked(repo, sid)
-			if key == "" {
+			if key.IsEmpty() {
 				key = pg.ActiveSessionUIKey
 			}
 			effs := pg.stepTurnLocked(key, TurnEvent{Kind: TurnEvTriggerQueued, QueueIndex: i})
@@ -537,7 +552,7 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 				}
 			}
 			key := pg.sessionKeyForRepoSessionLocked(repo, sid)
-			if key == "" {
+			if key.IsEmpty() {
 				key = pg.ActiveSessionUIKey
 			}
 			effs := pg.stepTurnLocked(key, TurnEvent{Kind: TurnEvRemoveQueued, QueueIndex: i})
@@ -551,6 +566,10 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 			pg.mu.Unlock()
 			pg.ChatDraft.Set("")
 			pg.bumpDomains(s, DomainComposer)
+		},
+		OnCancelSteer: func() {
+			_, sid := pg.activeSessionTarget()
+			pg.clearCrewSteerTarget(s, sid)
 		},
 		OnRemoveAttachment: func(idx int) {
 			pg.removePendingAttachment(s, idx)
@@ -577,6 +596,9 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 		OnAttachFile: func() {
 			opts := pg.snapshotComposerOptions(s)
 			pg.attachCurrentFileRPC(s, opts.Repo)
+		},
+		OnDropPaths: func(paths []string) {
+			pg.HandleChatDroppedPaths(s, paths)
 		},
 		OnToggleModelMenu: func() {
 			opening := pg.ModelMenuSig != nil && !pg.ModelMenuSig.Peek()

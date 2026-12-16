@@ -75,7 +75,7 @@ func dialogActions(p design.Palette, cancelID, cancelText string, onCancel func(
 }
 
 func areaField(p design.Palette, sig *myui.Signal[string], id, placeholder string, h float32, mono bool) {
-	ta := myui.TextArea(sig)
+	ta := design.BareTextArea(sig, p)
 	ta.Placeholder(placeholder)
 	ta.Label(id)
 	font := design.DefaultTypography.Sans

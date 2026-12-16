@@ -515,6 +515,41 @@ func (s *SessionService) PutConfig(ctx context.Context, id string, cfg SessionCo
 	return nil
 }
 
+// GetCrew returns the persisted OAR Crew snapshot for session id, or nil when none is stored.
+func (s *SessionService) GetCrew(ctx context.Context, id string) (*protocol.SessionCrewSnapshot, error) {
+	raw, err := sqliteQ(s.db.reader()).SessionGetCrewState(ctx, id)
+	if db.IsNotFound(err) || !raw.Valid || strings.TrimSpace(raw.String) == "" {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, wrapErr("session.get_crew", err)
+	}
+	snap, err := db.DecodeJSON[protocol.SessionCrewSnapshot](raw.String)
+	if err != nil {
+		return nil, errCustom("corrupt session.crew_state JSON: " + err.Error())
+	}
+	return &snap, nil
+}
+
+// PutCrew persists the heterogeneous OAR Crew snapshot onto session.crew_state.
+func (s *SessionService) PutCrew(ctx context.Context, id string, snap *protocol.SessionCrewSnapshot) error {
+	var raw sql.NullString
+	if snap != nil && len(snap.Members) > 0 {
+		encoded, err := encodeJSONString(*snap)
+		if err != nil {
+			return wrapErr("session.put_crew.encode", err)
+		}
+		raw = sql.NullString{String: encoded, Valid: true}
+	}
+	if err := sqliteQ(s.db.writer()).SessionPutCrewState(ctx, sqlitegen.SessionPutCrewStateParams{
+		CrewState: raw,
+		ID:        id,
+	}); err != nil {
+		return wrapErr("session.put_crew", err)
+	}
+	return nil
+}
+
 func extrasImpl(ctx context.Context, exec db.Executor) (map[string]SessionExtra, error) {
 	rows, err := sqliteQ(exec).SessionListExtras(ctx)
 	if err != nil {

@@ -23,9 +23,9 @@ func TestProjectsUXPermissionAndThoughtCopy(t *testing.T) {
 	// #001: Permission mode tooltip & subtitles explain file-edit vs command scope
 	for _, mode := range []protocol.SessionPermissionMode{
 		protocol.SessionPermissionModeBypass,
-		protocol.SessionPermissionModeInherit,
+		protocol.SessionPermissionModeAcceptEdits,
+		protocol.SessionPermissionModeAsk,
 		protocol.SessionPermissionModePlan,
-		protocol.SessionPermissionModeReadOnly,
 	} {
 		tipZh := chatPermissionTriggerTooltip(mode, true)
 		tipEn := chatPermissionTriggerTooltip(mode, false)
@@ -154,7 +154,7 @@ func TestProjectsUXHistoryRecallAndDoubleEscStop(t *testing.T) {
 	// #039: Double-Esc arming & stop while working
 	pg.mu.Lock()
 	repo.Layout.OpenChatSession("s-1", "antigravity", repo.Path, new("Work"))
-	_ = pg.stepTurnLocked("sess:s-1", TurnEvent{Kind: TurnEvSyncServerFacts, EventWork: true, LiveActive: true, HasEvents: true})
+	_ = pg.stepTurnLocked(SessionKey("s-1"), TurnEvent{Kind: TurnEvSyncServerFacts, EventWork: true, LiveActive: true, HasEvents: true})
 	pg.mu.Unlock()
 	if !pg.handleComposerEscapeStop(s) {
 		t.Fatalf("first Esc while working should arm stop confirmation")

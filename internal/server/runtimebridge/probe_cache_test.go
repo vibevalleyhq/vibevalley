@@ -111,9 +111,9 @@ func TestRuntimeProbeCacheHitAndMtimeInvalidation(t *testing.T) {
 	}
 }
 
-func TestSavePersistedProbeEvictsOnUnavailableAndReadOnlyMapsToPlan(t *testing.T) {
-	if got := toOARPermissionMode(protocol.SessionPermissionModeReadOnly); got != oarcore.PermissionPlan {
-		t.Fatalf("toOARPermissionMode(read_only) = %q, want %q", got, oarcore.PermissionPlan)
+func TestSavePersistedProbeEvictsOnUnavailableAndFourCanonicalModesMap(t *testing.T) {
+	if got := toOARPermissionMode(protocol.SessionPermissionModePlan); got != oarcore.PermissionPlan {
+		t.Fatalf("toOARPermissionMode(plan) = %q, want %q", got, oarcore.PermissionPlan)
 	}
 
 	ctx := context.Background()

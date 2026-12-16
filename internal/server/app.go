@@ -574,6 +574,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		ArtifactDir: artifactDir,
 	})
 	gatewayExt.Gateway().AddSource(mcpSvc.NativeGatewaySource())
+	gatewayExt.Gateway().AddSource(mcpSvc.CrewGatewaySource())
 
 	projector := newProjector(store, svcs)
 	stateFeed.BindFlusher(projector.Flush)

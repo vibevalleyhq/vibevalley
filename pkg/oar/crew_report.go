@@ -2,10 +2,10 @@ package oar
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	"vibevalley.dev/vibevalley/pkg/oar/core"
+	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 // SubagentState describes the live execution state of a ManagedSubagent.
@@ -75,93 +75,68 @@ type ParsedReport struct {
 	Body      string
 }
 
+// ToSessionModel converts an OAR SubagentReport into the strongly-typed sessionmodel.SubagentReport struct.
+func (r SubagentReport) ToSessionModel() sessionmodel.SubagentReport {
+	outcome := sessionmodel.SubagentOutcomeCompleted
+	switch r.Outcome.Kind {
+	case OutcomeAborted:
+		outcome = sessionmodel.SubagentOutcomeAborted
+	case OutcomeFailed:
+		outcome = sessionmodel.SubagentOutcomeFailed
+	}
+	var reasonPtr *string
+	if s := strings.TrimSpace(r.Outcome.Reason); s != "" {
+		reasonPtr = &s
+	}
+	var inTok, outTok *int64
+	if r.Usage.InputTokens != nil {
+		v := int64(*r.Usage.InputTokens)
+		inTok = &v
+	}
+	if r.Usage.OutputTokens != nil {
+		v := int64(*r.Usage.OutputTokens)
+		outTok = &v
+	}
+	return sessionmodel.SubagentReport{
+		MemberID:       r.ID,
+		Name:           r.Name,
+		Runtime:        r.Runtime,
+		ChildSessionID: r.SessionID,
+		Turn:           r.Turn,
+		Outcome:        outcome,
+		Reason:         reasonPtr,
+		Body:           r.Text,
+		InputTokens:    inTok,
+		OutputTokens:   outTok,
+	}
+}
+
 // FormatReport renders a SubagentReport into the canonical 1-line header + body handoff format
 // suitable for delivering straight into a parent session.
 func FormatReport(r SubagentReport) string {
-	ident := r.ID
-	if r.Name != "" && r.Name != r.ID {
-		ident = fmt.Sprintf("%s (%s)", r.ID, r.Name)
-	}
-	outcomeStr := string(r.Outcome.Kind)
-	if r.Outcome.Kind == OutcomeFailed && strings.TrimSpace(r.Outcome.Reason) != "" {
-		outcomeStr = "failed: " + strings.ReplaceAll(strings.TrimSpace(r.Outcome.Reason), "\n", " ")
-	}
-	header := fmt.Sprintf("[subagent %s; runtime %s; turn %d; %s; session %s]",
-		ident, r.Runtime, r.Turn, outcomeStr, r.SessionID)
-	if r.Text == "" {
-		return header
-	}
-	return header + "\n" + r.Text
+	return r.ToSessionModel().FormatWakeupPrompt()
 }
 
 // ParseReport parses a string produced by FormatReport back into its structured components.
 func ParseReport(text string) (*ParsedReport, bool) {
-	if !strings.HasPrefix(text, "[subagent ") {
+	rep, ok := sessionmodel.ParseSubagentReportPrompt(text)
+	if !ok {
 		return nil, false
 	}
-	headerLine, body, _ := strings.Cut(text, "\n")
-	if !strings.HasSuffix(headerLine, "]") {
-		return nil, false
+	outcome := TurnOutcome{Kind: TurnOutcomeKind(rep.Outcome)}
+	if rep.Outcome == sessionmodel.SubagentOutcomeFailed && rep.Reason != nil && *rep.Reason != "" {
+		fd := core.ParseFailure(*rep.Reason)
+		outcome.Reason = *rep.Reason
+		outcome.Failure = &fd
 	}
-	inner := strings.TrimSuffix(strings.TrimPrefix(headerLine, "[subagent "), "]")
-
-	const sessMarker = "; session "
-	rest, rawSessID, okSess := strings.CutLast(inner, sessMarker)
-	if !okSess {
-		return nil, false
-	}
-	sessionID := strings.TrimSpace(rawSessID)
-	if sessionID == "" || strings.ContainsAny(sessionID, " \t]") {
-		return nil, false
-	}
-
-	parts := strings.SplitN(rest, "; ", 4)
-	if len(parts) != 4 {
-		return nil, false
-	}
-	identPart := strings.TrimSpace(parts[0])
-	runtimePart, okRT := strings.CutPrefix(strings.TrimSpace(parts[1]), "runtime ")
-	turnPart, okTurn := strings.CutPrefix(strings.TrimSpace(parts[2]), "turn ")
-	if !okRT || !okTurn || strings.TrimSpace(runtimePart) == "" {
-		return nil, false
-	}
-	var turnNum int
-	if _, err := fmt.Sscanf(strings.TrimSpace(turnPart), "%d", &turnNum); err != nil || turnNum <= 0 {
-		return nil, false
-	}
-
-	id := identPart
-	name := ""
-	if openIdx := strings.Index(identPart, " ("); openIdx > 0 && strings.HasSuffix(identPart, ")") {
-		id = identPart[:openIdx]
-		name = identPart[openIdx+2 : len(identPart)-1]
-	}
-
-	outcomeRaw := strings.TrimSpace(parts[3])
-	var outcome TurnOutcome
-	switch {
-	case outcomeRaw == "completed":
-		outcome = TurnOutcome{Kind: OutcomeCompleted}
-	case outcomeRaw == "aborted":
-		outcome = TurnOutcome{Kind: OutcomeAborted}
-	case outcomeRaw == "failed":
-		outcome = TurnOutcome{Kind: OutcomeFailed}
-	case strings.HasPrefix(outcomeRaw, "failed: "):
-		reason := strings.TrimPrefix(outcomeRaw, "failed: ")
-		fd := core.ParseFailure(reason)
-		outcome = TurnOutcome{Kind: OutcomeFailed, Reason: reason, Failure: &fd}
-	default:
-		return nil, false
-	}
-
 	return &ParsedReport{
-		ID:        id,
-		Name:      name,
-		Runtime:   strings.TrimSpace(runtimePart),
-		Turn:      turnNum,
+		ID:        rep.MemberID,
+		Name:      rep.Name,
+		Runtime:   rep.Runtime,
+		Turn:      rep.Turn,
 		Outcome:   outcome,
-		SessionID: sessionID,
-		Body:      body,
+		SessionID: rep.ChildSessionID,
+		Body:      rep.Body,
 	}, true
 }
 

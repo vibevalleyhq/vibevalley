@@ -56,11 +56,8 @@ type FileChangeTreeItem struct {
 	Status     FileEditStatus
 }
 
-// ToolEditGroupItem is a compatibility alias for FileChangeTreeItem.
-type ToolEditGroupItem = FileChangeTreeItem
-
 // FileChangeTreeProps configures a 2-level consecutive file-edit branch group in ChatFeed
-// (canonical name for ToolEditGroup, converging FileEditCard).
+// (converging FileEditCard).
 type FileChangeTreeProps struct {
 	FirstSeq      int64
 	Items         []FileChangeTreeItem
@@ -79,9 +76,6 @@ type FileChangeTreeProps struct {
 	OnAcceptItem  func(seq int64)
 	OnRejectItem  func(seq int64)
 }
-
-// ToolEditGroupProps is a compatibility alias for FileChangeTreeProps.
-type ToolEditGroupProps = FileChangeTreeProps
 
 func renderThinkingHeaderGutter(p design.Palette, spine TreeSpineProps, streaming, bodyOpen bool) {
 	iconCol := p.Muted
@@ -339,11 +333,6 @@ func renderToolSubagentAction(
 	}
 }
 
-// ToolEditGroup forwards to FileChangeTree until callers switch to the canonical name.
-func ToolEditGroup(p design.Palette, props ToolEditGroupProps) {
-	FileChangeTree(p, props)
-}
-
 // FileChangeTree renders a consecutive batch of file-edit tool calls as a 2-level tree branch.
 // Preserves chat-edit-group-%d, chat-edit-group-toggle-%d, chat-edit-group-more-%d, chat-tool-%d,
 // and chat-tool-toggle-%d labels.
@@ -489,12 +478,12 @@ func FileChangeTree(p design.Palette, props FileChangeTreeProps) {
 		})
 }
 
-func partitionEditGroupItems(items []ToolEditGroupItem, showAll bool) (visible, hidden []ToolEditGroupItem) {
+func partitionEditGroupItems(items []FileChangeTreeItem, showAll bool) (visible, hidden []FileChangeTreeItem) {
 	if showAll || len(items) <= 5 {
 		return items, nil
 	}
-	visible = make([]ToolEditGroupItem, 0, 5)
-	hidden = make([]ToolEditGroupItem, 0, len(items)-4)
+	visible = make([]FileChangeTreeItem, 0, 5)
+	hidden = make([]FileChangeTreeItem, 0, len(items)-4)
 	for i, it := range items {
 		if i < 4 || it.Running || it.Open {
 			visible = append(visible, it)
@@ -505,7 +494,7 @@ func partitionEditGroupItems(items []ToolEditGroupItem, showAll bool) (visible, 
 	return visible, hidden
 }
 
-func renderEditGroupSubRow(p design.Palette, props ToolEditGroupProps, it ToolEditGroupItem, connectBelow bool) {
+func renderEditGroupSubRow(p design.Palette, props FileChangeTreeProps, it FileChangeTreeItem, connectBelow bool) {
 	pv := it.Preview
 	rawPath := pv.FilePath
 	if rawPath == "" {
@@ -580,7 +569,7 @@ func renderEditGroupSubRow(p design.Palette, props ToolEditGroupProps, it ToolEd
 						})
 
 					if it.Open {
-						ToolPreviewBody(p, ToolCallRowProps{
+						ToolPreviewBody(p, ToolUseBarProps{
 							Seq:          it.Seq,
 							ActionText:   it.ActionText,
 							Preview:      pv,
@@ -599,7 +588,7 @@ func renderEditGroupSubRow(p design.Palette, props ToolEditGroupProps, it ToolEd
 		})
 }
 
-func renderEditGroupMoreRow(p design.Palette, props ToolEditGroupProps, hidden []ToolEditGroupItem) {
+func renderEditGroupMoreRow(p design.Palette, props FileChangeTreeProps, hidden []FileChangeTreeItem) {
 	var label string
 	if len(hidden) > 0 {
 		hints := make([]string, 0, 2)

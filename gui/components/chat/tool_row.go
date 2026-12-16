@@ -48,14 +48,6 @@ type ToolUseBarProps struct {
 	RenderChildToolRows func()
 }
 
-// ToolCallRowProps is a compatibility alias for ToolUseBarProps.
-type ToolCallRowProps = ToolUseBarProps
-
-// ToolCallRow forwards to ToolUseBar until callers switch to the canonical name.
-func ToolCallRow(p design.Palette, props ToolCallRowProps) {
-	ToolUseBar(p, props)
-}
-
 // ToolUseBar renders a calm parameter-aware single-line tool call with curved branch gutter,
 // pulsing p.Water active node, hover-revealed actions, and click-to-expand preview.
 func ToolUseBar(p design.Palette, props ToolUseBarProps) {
@@ -299,8 +291,8 @@ func RenderToolHeaderChips(p design.Palette, pv ToolPreviewData, zh bool) {
 	}
 }
 
-// ToolPreviewBody renders the expanded parameter-aware body of a ToolCallRow.
-func ToolPreviewBody(p design.Palette, props ToolCallRowProps) {
+// ToolPreviewBody renders the expanded parameter-aware body of a ToolUseBar.
+func ToolPreviewBody(p design.Palette, props ToolUseBarProps) {
 	pv := props.Preview
 	copyFn := func(text string) {
 		if props.OnCopyText != nil {
@@ -522,7 +514,7 @@ func renderHighlightedCodeLine(p design.Palette, l widgets.CodeLine) {
 	).PreserveSpaces().Selectable()
 }
 
-func renderToolOutputBox(p design.Palette, props ToolCallRowProps, rawOutput string, failed bool, previewLimit int) {
+func renderToolOutputBox(p design.Palette, props ToolUseBarProps, rawOutput string, failed bool, previewLimit int) {
 	cleaned := strings.TrimRight(StripANSI(rawOutput), "\n")
 	if cleaned == "" {
 		return
@@ -643,7 +635,7 @@ func renderTodoPendingRing(col style.Color) {
 		})
 }
 
-func renderStructuredToolParams(p design.Palette, props ToolCallRowProps, params []ToolParamKV) {
+func renderStructuredToolParams(p design.Palette, props ToolUseBarProps, params []ToolParamKV) {
 	if len(params) == 0 {
 		return
 	}

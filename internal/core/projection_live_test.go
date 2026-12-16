@@ -16,7 +16,7 @@ func TestProjectLiveSessionViewVsSessionViewOfContracts(t *testing.T) {
 		Subject:    &subj,
 		Name:       "Live Worker",
 		Runtime:    "codex",
-		Policy:     protocol.ExecutionPolicyDirectCwd(nil, protocol.SessionPermissionModeReadOnly),
+		Policy:     protocol.ExecutionPolicyDirectCwd(nil, protocol.SessionPermissionModePlan),
 		Bindings: []protocol.ContextRef{
 			protocol.ContextRefProject("proj-1"),
 			protocol.ContextRefRepository("repo-a"),

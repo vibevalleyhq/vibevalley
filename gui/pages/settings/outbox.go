@@ -438,7 +438,7 @@ func (pg *Page) renderExternalConnectorsCard(
 					switch st.State {
 					case protocol.ConnectorStateWaiting, protocol.ConnectorStateScanned, protocol.ConnectorStateVerify, protocol.ConnectorStatePairing:
 						myui.Row().Label("connector-stage-verify-"+cid).Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-							codeIn := myui.TextInput(fields.code)
+							codeIn := design.BareInput(fields.code, p)
 							codeIn.Label("connector-code-" + cid)
 							codeIn.Placeholder(locales.SettingsCode())
 							codeIn.Style(style.Width(140), style.Height(28), style.FontSize(12))
@@ -460,7 +460,7 @@ func (pg *Page) renderExternalConnectorsCard(
 						}
 						design.Text(hint, design.RoleMuted, p)
 						myui.Row().Label("connector-stage-connected-"+cid).Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-							chIn := myui.TextInput(fields.channel)
+							chIn := design.BareInput(fields.channel, p)
 							chIn.Label("connector-channel-input-" + cid)
 							chIn.Placeholder("general")
 							chIn.Style(style.Width(140), style.Height(28), style.FontSize(12))
@@ -473,11 +473,11 @@ func (pg *Page) renderExternalConnectorsCard(
 						})
 					default:
 						myui.Row().Label("connector-stage-login-"+cid).Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-							appIn := myui.TextInput(fields.appID)
+							appIn := design.BareInput(fields.appID, p)
 							appIn.Label("connector-appid-" + cid)
 							appIn.Placeholder("App ID")
 							appIn.Style(style.Grow(1), style.Height(28), style.FontSize(12))
-							secIn := myui.TextInput(fields.secret).Password(true)
+							secIn := design.BareInput(fields.secret, p).Password(true)
 							secIn.Label("connector-secret-" + cid)
 							secIn.Placeholder("Secret")
 							secIn.Style(style.Grow(1), style.Height(28), style.FontSize(12))

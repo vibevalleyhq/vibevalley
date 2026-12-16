@@ -13,8 +13,8 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-// stories07AgenticExisting mounts VibeValley's heavyweight Agent surfaces (Composer, PromptDock,
-// ToolCallRow, trajectory waterfall + step inspector, SwarmPanel) as live, interactive stories.
+// stories07AgenticExisting mounts VibeValley's heavyweight Agent surfaces (PromptInput, PromptDock,
+// ToolUseBar, trajectory waterfall + step inspector, AgentTeamPanel) as live, interactive stories.
 func stories07AgenticExisting() []StorySpec {
 	return []StorySpec{
 		agentComposerStory(),
@@ -272,7 +272,7 @@ func agentPromptDockStory() StorySpec {
 			declare(k)
 			kind, zh, opt := k.Enum("kind", "Prompt Kind", "permission", kinds...), k.Bool("zh", "Chinese UI", true), k.Bool("optimistic", "Optimistic Notice", false)
 			active, rev, last := myui.NewSignal(0), myui.NewSignal(0), myui.NewSignal("")
-			inputs := map[string]*myui.Signal[string]{}
+			inputs := map[chat.PromptSignalKey]*myui.Signal[string]{}
 			picked := map[string]map[string]bool{}
 			bump := func() { rev.Update(func(v int) int { return v + 1 }) }
 			myui.Column().Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
@@ -285,8 +285,7 @@ func agentPromptDockStory() StorySpec {
 						OnSetActiveIndex: func(i int) { active.Set(i) },
 						OnAllowSafeBatch: func() { last.Set("allow safe batch") },
 						OnDenyAllBatch:   func() { last.Set("deny all batch") },
-						PromptInputSignal: func(kind, id string) *myui.Signal[string] {
-							key := kind + "/" + id
+						PromptInputSignal: func(key chat.PromptSignalKey) *myui.Signal[string] {
 							if inputs[key] == nil {
 								inputs[key] = myui.NewSignal("")
 							}
@@ -465,12 +464,12 @@ func agentToolCallRowStory() StorySpec {
 			isGroupOpen := groupOpen.Get()
 			isShowAll := showAll.Get()
 			curOpenSeq := openSeq.Get()
-			items := make([]chat.ToolEditGroupItem, 0, len(editFiles))
+			items := make([]chat.FileChangeTreeItem, 0, len(editFiles))
 			for idx, f := range editFiles {
 				seq := int64(310 + idx)
 				pv := agentToolPreview("edit", d)
 				pv.FilePath, pv.Added, pv.Removed = f.path, f.add, f.del
-				items = append(items, chat.ToolEditGroupItem{
+				items = append(items, chat.FileChangeTreeItem{
 					Seq: seq, Preview: pv, Open: curOpenSeq == seq,
 				})
 			}
@@ -480,7 +479,7 @@ func agentToolCallRowStory() StorySpec {
 					Open: isThinkOpen, Spine: chat.TreeSpineProps{Enabled: true, ConnectBelow: true},
 					OnToggle: func() { thinkOpen.Set(!thinkOpen.Peek()) },
 				})
-				chat.ToolEditGroup(p, chat.ToolEditGroupProps{
+				chat.FileChangeTree(p, chat.FileChangeTreeProps{
 					FirstSeq: 310, Items: items, WorkspaceRoot: ws, HasWorkspace: true,
 					Spine:         chat.TreeSpineProps{Enabled: true, ConnectAbove: true, ConnectBelow: true},
 					Open:          isGroupOpen,
@@ -496,7 +495,7 @@ func agentToolCallRowStory() StorySpec {
 					},
 					OnOpenFile: func(string) {}, OnOpenDiff: func(string) {}, OnCopyText: func(string) {},
 				})
-				chat.ToolCallRow(p, chat.ToolCallRowProps{
+				chat.ToolUseBar(p, chat.ToolUseBarProps{
 					Seq: 320, DurationMs: 34000, Running: true, HasWorkspace: true, WorkspaceRoot: ws,
 					Preview: chat.ToolPreviewData{
 						Kind: chat.ToolPreviewBash, ToolName: "Bash", Title: "Bash",

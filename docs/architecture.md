@@ -28,7 +28,7 @@ flowchart LR
 
 | 层 / 包 | 职责与边界 |
 |---|---|
-| `pkg/*`（零业务基础库） | 100% 零 `internal/` 依赖：`core`（`TaskGroup`、`Secret`、`RootedPath`、`PrefixedID` 与工具）、`db`（`modernc.org/sqlite` 零 CGO 底座）、`net`（HTTP、SSE、WS、SSRF 安全客户端与 S3）、`cache`、`vfs`、`crdt`、`oar`（外部 Agent 驱动 + MCP 协议栈）、`agent`（Vivian 自研 Durable Agent 与 `vivianplugin` 渐进插件网关，[Vivian](subsystems/vivian.md)、[插件](subsystems/plugin.md)）、`browser`（纯 Go CDP 浏览器操控，[浏览器操控](subsystems/browser.md)）、`computer`（纯 Go `purego` 桌面操控，[桌面操控](subsystems/computer.md)）、`motion`（纯 Go TSX 动效与视频导出）、`chart`、`canvas`（统一无限白板与 JSON Canvas 无头引擎，GPU 渲染在 `canvas/paint`）、`genui`、`markdown`、`pele`（Mermaid 渲染）、`pinyin`（拼音检索）、`shiki`（高亮）、`audio`、`gfx`、`js`、`telemetry`、`voiceio`。 |
+| `pkg/*`（零业务基础库） | 100% 零 `internal/` 依赖：`core`（`TaskGroup`、`Secret`、`RootedPath`、`PrefixedID` 与工具）、`sessionmodel`（跨层共享零 IO 会话值对象契约）、`nativeabi`（零崩溃 `purego` 系统动态库符号探测与降级隔离舱）、`db`（`modernc.org/sqlite` 零 CGO 底座）、`net`（HTTP、SSE、WS、SSRF 安全客户端与 S3）、`cache`、`vfs`、`crdt`、`oar`（外部 Agent 驱动 + 单一 `RuntimeDescriptor` 表 + MCP 协议栈）、`agent`（Vivian 自研 Durable Agent 与 `vivianplugin` 渐进插件网关，[Vivian](subsystems/vivian.md)、[插件](subsystems/plugin.md)）、`browser`（纯 Go CDP 浏览器操控，[浏览器操控](subsystems/browser.md)）、`computer`（纯 Go `purego` 桌面操控，[桌面操控](subsystems/computer.md)）、`motion`（纯 Go TSX 动效与视频导出）、`chart`、`canvas`（统一无限白板与 JSON Canvas 无头引擎，GPU 渲染在 `canvas/paint`）、`genui`、`markdown`、`pele`（Mermaid 渲染）、`pinyin`（拼音检索）、`shiki`（高亮）、`audio`、`gfx`、`js`、`telemetry`、`voiceio`。 |
 | `internal/protocol` & `internal/env` | 强类型协议与契约单源（零 IO）：6 路切片、存储契约 `store_records.go`、端点注册表 `endpoints.go`、`vdp/`（调试协议）、`host/`（仅桌面宿主操作）、`machine/`（运行机线协议）与错误码；`internal/env` 负责家目录、发布通道、`server.json` 与 `debug.json` 发现。 |
 | `internal/game` & `internal/core` | 纯同步确定性规则（零文件/网络 IO）：`internal/game` 承载账本折叠、小摊、每日任务与 `FarmFrame` 派生；`internal/core`（含 `trajectory/`）承载状态折叠、工单状态机、轨迹折叠、定时规则与 6 路切片投影。 |
 | `internal/note` · `media` · `agent` | 无 DB 独立领域引擎：`note`（3+1 原语 `doc/base/canvas/media`、URL Unfurl、目录化存储及 `exporthtml/` 独立导出，供桌面端与服务端共享）；`media`（媒体校验与语音/MOSS 管线）；`agent`（档案、记忆与运行机池）。 |
@@ -39,7 +39,7 @@ flowchart LR
 | `cmd/vibevalley` & `cmd/vibevalley-mobile` | MyGo 原生桌面端与移动端（iOS / iPadOS / Android）二进制入口：桌面端装配 `gui/shell/desktop`、`gui/desktop`、`gui/host/{platform,island,updater}` 与内嵌服务端；移动端装配 `gui/mobile`、`gui/shell/mobile`、`gui/host/device`（由 `cmd/ward` 静态强拦零桌面/服务端/PTY/DB/自更新依赖）。 |
 | `internal/cli` & `cmd/vibevalley-cli` | 基于 `kong` 的纯 Go HTTP/SSE/VDP 命令行工具（`--json`、`--dry-run`、`doctor`、`debug` 等 21 个命令域）。 |
 | `apps/island` | macOS Swift 6 刘海灵动岛伴生进程（`IslandCore` 可测逻辑 + `VibeValleyIsland` SwiftUI 渲染），由桌面端经 stdin/stdout JSON 协议驱动。 |
-| `cmd/ward` & `locales/` | `cmd/ward` 负责架构门禁（`guard`）、现代化检查（`modernize`）、热点体检（`doctor`）与文档/Skill 门禁（`docs`）；`locales/` 存放中英文词典及 `mygo i18n` 生成的 `catalog_gen.go`。 |
+| `cmd/ward` & `locales/` | `cmd/ward` 负责架构门禁（`guard`）、对外 `/api/v1` 线协议兼容快照门禁（`wire` + `internal/protocol/v1_wire.lock`）、现代化检查（`modernize`）、热点体检（`doctor`）与文档/Skill 门禁（`docs`）；`locales/` 存放中英文词典及 `mygo i18n` 生成的 `catalog_gen.go`。 |
 
 ## 核心状态
 

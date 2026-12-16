@@ -9,8 +9,8 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
 	"github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/pkg/nativeabi"
 )
 
 const (
@@ -28,6 +28,7 @@ const (
 type coreTextAPI struct {
 	once sync.Once
 	ok   bool
+	libs []*nativeabi.Library
 
 	// CoreFoundation
 	cfStringCreateWithCString func(alloc uintptr, cstr *byte, enc uint32) uintptr
@@ -78,9 +79,32 @@ type coreTextAPI struct {
 
 var ctHost coreTextAPI
 
-func loadCFConstPtr(handle uintptr, sym string) uintptr {
-	addr, err := purego.Dlsym(handle, sym)
-	if err != nil || addr == 0 {
+func init() {
+	nativeabi.RegisterProbe("motion", func() nativeabi.ProbeReport {
+		_ = ctHost.init()
+		_ = cgAPI.init()
+		_ = initMotionMetalFramework()
+		_ = avDec.init()
+		var libs []*nativeabi.Library
+		libs = append(libs, ctHost.libs...)
+		if cgAPI.lib != nil {
+			libs = append(libs, cgAPI.lib)
+		}
+		if motionMTLLib != nil {
+			libs = append(libs, motionMTLLib)
+		}
+		libs = append(libs, avDec.libs...)
+		rep := nativeabi.Summarize("motion", libs...)
+		if !ctHost.ok || !cgAPI.ok || motionMTLErr != nil || !avDec.ok {
+			rep.Degraded = true
+		}
+		return rep
+	})
+}
+
+func loadCFConstPtr(lib *nativeabi.Library, sym string) uintptr {
+	addr, ok := lib.Sym(sym)
+	if !ok {
 		return 0
 	}
 	return **(**uintptr)(unsafe.Pointer(&addr))
@@ -88,39 +112,39 @@ func loadCFConstPtr(handle uintptr, sym string) uintptr {
 
 func (c *coreTextAPI) init() bool {
 	c.once.Do(func() {
-		cf, err := purego.Dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", purego.RTLD_LAZY|purego.RTLD_GLOBAL)
+		cf, err := nativeabi.Open("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
 		if err != nil {
 			return
 		}
-		ct, err := purego.Dlopen("/System/Library/Frameworks/CoreText.framework/CoreText", purego.RTLD_LAZY|purego.RTLD_GLOBAL)
+		ct, err := nativeabi.Open("/System/Library/Frameworks/CoreText.framework/CoreText")
 		if err != nil {
 			return
 		}
-		cg, err := purego.Dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", purego.RTLD_LAZY|purego.RTLD_GLOBAL)
+		cg, err := nativeabi.Open("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
 		if err != nil {
 			return
 		}
-		purego.RegisterLibFunc(&c.cfStringCreateWithCString, cf, "CFStringCreateWithCString")
-		purego.RegisterLibFunc(&c.cfURLCreateFromFSRep, cf, "CFURLCreateFromFileSystemRepresentation")
-		purego.RegisterLibFunc(&c.cfNumberCreate, cf, "CFNumberCreate")
-		purego.RegisterLibFunc(&c.cfDictCreateMutable, cf, "CFDictionaryCreateMutable")
-		purego.RegisterLibFunc(&c.cfDictSetValue, cf, "CFDictionarySetValue")
-		purego.RegisterLibFunc(&c.cfAttrStrCreate, cf, "CFAttributedStringCreate")
-		purego.RegisterLibFunc(&c.cfRelease, cf, "CFRelease")
-		c.cfTypeDictKeyCB, _ = purego.Dlsym(cf, "kCFTypeDictionaryKeyCallBacks")
-		c.cfTypeDictValCB, _ = purego.Dlsym(cf, "kCFTypeDictionaryValueCallBacks")
+		cf.Bind(&c.cfStringCreateWithCString, "CFStringCreateWithCString")
+		cf.Bind(&c.cfURLCreateFromFSRep, "CFURLCreateFromFileSystemRepresentation")
+		cf.Bind(&c.cfNumberCreate, "CFNumberCreate")
+		cf.Bind(&c.cfDictCreateMutable, "CFDictionaryCreateMutable")
+		cf.Bind(&c.cfDictSetValue, "CFDictionarySetValue")
+		cf.Bind(&c.cfAttrStrCreate, "CFAttributedStringCreate")
+		cf.Bind(&c.cfRelease, "CFRelease")
+		c.cfTypeDictKeyCB, _ = cf.Sym("kCFTypeDictionaryKeyCallBacks")
+		c.cfTypeDictValCB, _ = cf.Sym("kCFTypeDictionaryValueCallBacks")
 		c.cfBooleanTrue = loadCFConstPtr(cf, "kCFBooleanTrue")
 
-		purego.RegisterLibFunc(&c.ctFontMgrRegisterURL, ct, "CTFontManagerRegisterFontsForURL")
-		purego.RegisterLibFunc(&c.ctFontDescCreate, ct, "CTFontDescriptorCreateWithAttributes")
-		purego.RegisterLibFunc(&c.ctFontCreateWithDesc, ct, "CTFontCreateWithFontDescriptor")
-		purego.RegisterLibFunc(&c.ctFontCreateWithName, ct, "CTFontCreateWithName")
-		purego.RegisterLibFunc(&c.ctFontCreateCopyWithSymTraits, ct, "CTFontCreateCopyWithSymbolicTraits")
-		purego.RegisterLibFunc(&c.ctFontGetAscent, ct, "CTFontGetAscent")
-		purego.RegisterLibFunc(&c.ctFontGetDescent, ct, "CTFontGetDescent")
-		purego.RegisterLibFunc(&c.ctLineCreate, ct, "CTLineCreateWithAttributedString")
-		purego.RegisterLibFunc(&c.ctLineGetTypoBounds, ct, "CTLineGetTypographicBounds")
-		purego.RegisterLibFunc(&c.ctLineDraw, ct, "CTLineDraw")
+		ct.Bind(&c.ctFontMgrRegisterURL, "CTFontManagerRegisterFontsForURL")
+		ct.Bind(&c.ctFontDescCreate, "CTFontDescriptorCreateWithAttributes")
+		ct.Bind(&c.ctFontCreateWithDesc, "CTFontCreateWithFontDescriptor")
+		ct.Bind(&c.ctFontCreateWithName, "CTFontCreateWithName")
+		ct.Bind(&c.ctFontCreateCopyWithSymTraits, "CTFontCreateCopyWithSymbolicTraits")
+		ct.Bind(&c.ctFontGetAscent, "CTFontGetAscent")
+		ct.Bind(&c.ctFontGetDescent, "CTFontGetDescent")
+		ct.Bind(&c.ctLineCreate, "CTLineCreateWithAttributedString")
+		ct.Bind(&c.ctLineGetTypoBounds, "CTLineGetTypographicBounds")
+		ct.Bind(&c.ctLineDraw, "CTLineDraw")
 		c.kCTFontAttr = loadCFConstPtr(ct, "kCTFontAttributeName")
 		c.kCTFGColorFromCtxAttr = loadCFConstPtr(ct, "kCTForegroundColorFromContextAttributeName")
 		c.kCTTrackingAttr = loadCFConstPtr(ct, "kCTTrackingAttributeName")
@@ -129,18 +153,22 @@ func (c *coreTextAPI) init() bool {
 		c.kCTFontWeightTrait = loadCFConstPtr(ct, "kCTFontWeightTrait")
 		c.kCTFontVariationAttr = loadCFConstPtr(ct, "kCTFontVariationAttribute")
 
-		purego.RegisterLibFunc(&c.cgColorSpaceCreateRGB, cg, "CGColorSpaceCreateDeviceRGB")
-		purego.RegisterLibFunc(&c.cgColorSpaceRelease, cg, "CGColorSpaceRelease")
-		purego.RegisterLibFunc(&c.cgBitmapCtxCreate, cg, "CGBitmapContextCreate")
-		purego.RegisterLibFunc(&c.cgCtxRelease, cg, "CGContextRelease")
-		purego.RegisterLibFunc(&c.cgCtxSetRGBFillColor, cg, "CGContextSetRGBFillColor")
-		purego.RegisterLibFunc(&c.cgCtxSetRGBStrokeColor, cg, "CGContextSetRGBStrokeColor")
-		purego.RegisterLibFunc(&c.cgCtxSetLineWidth, cg, "CGContextSetLineWidth")
-		purego.RegisterLibFunc(&c.cgCtxSetLineJoin, cg, "CGContextSetLineJoin")
-		purego.RegisterLibFunc(&c.cgCtxSetTextDrawingMode, cg, "CGContextSetTextDrawingMode")
-		purego.RegisterLibFunc(&c.cgCtxSetTextPosition, cg, "CGContextSetTextPosition")
-		purego.RegisterLibFunc(&c.cgCtxSetShouldAA, cg, "CGContextSetShouldAntialias")
-		purego.RegisterLibFunc(&c.cgCtxSetShouldSmooth, cg, "CGContextSetShouldSmoothFonts")
+		cg.Bind(&c.cgColorSpaceCreateRGB, "CGColorSpaceCreateDeviceRGB")
+		cg.Bind(&c.cgColorSpaceRelease, "CGColorSpaceRelease")
+		cg.Bind(&c.cgBitmapCtxCreate, "CGBitmapContextCreate")
+		cg.Bind(&c.cgCtxRelease, "CGContextRelease")
+		cg.Bind(&c.cgCtxSetRGBFillColor, "CGContextSetRGBFillColor")
+		cg.Bind(&c.cgCtxSetRGBStrokeColor, "CGContextSetRGBStrokeColor")
+		cg.Bind(&c.cgCtxSetLineWidth, "CGContextSetLineWidth")
+		cg.Bind(&c.cgCtxSetLineJoin, "CGContextSetLineJoin")
+		cg.Bind(&c.cgCtxSetTextDrawingMode, "CGContextSetTextDrawingMode")
+		cg.Bind(&c.cgCtxSetTextPosition, "CGContextSetTextPosition")
+		cg.Bind(&c.cgCtxSetShouldAA, "CGContextSetShouldAntialias")
+		cg.Bind(&c.cgCtxSetShouldSmooth, "CGContextSetShouldSmoothFonts")
+		c.libs = []*nativeabi.Library{cf, ct, cg}
+		if !cf.OK() || !ct.OK() || !cg.OK() {
+			return
+		}
 		c.cgColorSpace = c.cgColorSpaceCreateRGB()
 		c.ok = c.cgColorSpace != 0 && c.kCTFontAttr != 0 && c.cfBooleanTrue != 0
 	})

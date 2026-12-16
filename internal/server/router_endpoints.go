@@ -231,6 +231,9 @@ func (r *Router) registerEndpoints() {
 	bindInOutErr(r, protocol.EndpointSessionEvalCreate, r.d.agent.SessionEvalCreate)
 	bindInOut(r, protocol.EndpointSessionApprovalList, r.d.agent.SessionApprovalList)
 	bindInVoidErr(r, protocol.EndpointSessionApprovalResolve, r.d.agent.SessionApprovalResolve)
+	bindInOutErr(r, protocol.EndpointSessionCrew, r.d.agent.SessionCrew)
+	bindInOutErr(r, protocol.EndpointSessionCrewSend, r.d.agent.SessionCrewSend)
+	bindInOutErr(r, protocol.EndpointSessionCrewStop, r.d.agent.SessionCrewStop)
 
 	// ── Issues ───────────────────────────────────────────────────────────────
 	bindInOutErr(r, protocol.EndpointIssueCommentList, func(ctx context.Context, req protocol.IssueCommentListInput) ([]protocol.IssueComment, *protocol.ApiError) {

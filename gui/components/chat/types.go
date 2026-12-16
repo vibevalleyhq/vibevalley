@@ -9,6 +9,7 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/widgets"
+	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 // ErrorKind categorizes agent runtime failures for retry UX.
@@ -34,6 +35,7 @@ const (
 	SlashActionStop    SlashAction = "stop"
 	SlashActionEffort  SlashAction = "effort"
 	SlashActionReview  SlashAction = "review"
+	SlashActionCrew    SlashAction = "crew"
 )
 
 // SlashCommandInput is an external session-provided slash command descriptor.
@@ -103,6 +105,7 @@ type DraftInlinePart struct {
 	Label   string
 	Path    string
 	IsImage bool
+	IsDir   bool
 }
 
 // PastedSnippet represents a smart-pasted code block, stack trace, or PR/Issue link chip.
@@ -297,6 +300,7 @@ type ToolStepInput struct {
 	ThreadID   string
 	Server     string
 	Ok         *bool
+	Meta       *sessionmodel.ToolMeta
 }
 
 // ChildStep represents one subagent or swarm member transcript step.
@@ -310,13 +314,16 @@ type ChildStep struct {
 	OutputTokens int64
 }
 
-// AttachmentView represents an image or file attachment rendered in a user bubble or composer.
+// AttachmentView represents an image, document, or file attachment rendered in a user bubble or composer.
 type AttachmentView struct {
-	ID       string
-	Name     string
-	Image    myui.ImageSource
-	RawBytes []byte
-	Copied   bool
+	ID         string
+	Name       string
+	Mime       string
+	Size       int64
+	IsDocument bool
+	Image      myui.ImageSource
+	RawBytes   []byte
+	Copied     bool
 }
 
 // OptimisticMessage is an in-flight or failed optimistic user message bubble.
@@ -344,11 +351,9 @@ type SessionPermMode string
 
 const (
 	SessionPermModeBypass      SessionPermMode = "bypass"
-	SessionPermModeInherit     SessionPermMode = "inherit"
-	SessionPermModePlan        SessionPermMode = "plan"
-	SessionPermModeReadOnly    SessionPermMode = "readOnly"
 	SessionPermModeAcceptEdits SessionPermMode = "acceptEdits"
 	SessionPermModeAsk         SessionPermMode = "ask"
+	SessionPermModePlan        SessionPermMode = "plan"
 )
 
 // OptimisticPermNotice is a transient status row shown while a permission decision settles.
@@ -356,6 +361,23 @@ type OptimisticPermNotice struct {
 	RequestID string
 	Tool      string
 	Decision  PermissionDecision
+}
+
+// PromptSignalKind discriminates pending prompt input signals without magic string concatenation.
+type PromptSignalKind uint8
+
+const (
+	PromptSigPlan PromptSignalKind = iota + 1
+	PromptSigPermDeny
+	PromptSigInteraction
+	PromptSigInteractionQuestion
+)
+
+// PromptSignalKey uniquely identifies a pending prompt input signal as a comparable value-object struct.
+type PromptSignalKey struct {
+	Kind       PromptSignalKind
+	RequestID  string
+	QuestionID string
 }
 
 // PromptOption is one selectable option inside an InteractionCard.

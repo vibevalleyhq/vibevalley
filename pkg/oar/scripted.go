@@ -236,6 +236,7 @@ func (r *ScriptedRuntime) Open(_ context.Context, opts core.SessionOptions) (cor
 	if err != nil {
 		return nil, err
 	}
+	sc.MarkSynthetic()
 	if opts.Ephemeral {
 		sc.MarkUnresumable()
 	}

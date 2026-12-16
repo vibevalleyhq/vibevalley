@@ -109,8 +109,8 @@ func (s *SessionService) AppendTurn(ctx context.Context, id, sendKey string, pre
 		if err != nil {
 			return nil, err
 		}
-		if len(events) == 0 || events[0].Type != protocol.SessionEventTypeUserMessage {
-			return nil, errCustom("session turn requires a user message")
+		if len(events) == 0 || (events[0].Type != protocol.SessionEventTypeUserMessage && events[0].Type != protocol.SessionEventTypeSubagentReport) {
+			return nil, errCustom("session turn requires a user message or subagent report")
 		}
 		if sendKey != "" {
 			events[0].SendKey = &sendKey

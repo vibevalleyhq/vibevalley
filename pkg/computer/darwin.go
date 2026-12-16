@@ -14,8 +14,8 @@ import (
 	"time"
 	"unicode/utf16"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+	"vibevalley.dev/vibevalley/pkg/nativeabi"
 )
 
 const (
@@ -49,8 +49,9 @@ const (
 var lastSyntheticMousePostNs atomic.Int64
 
 type darwinBindings struct {
-	once sync.Once
-	err  error
+	once   sync.Once
+	err    error
+	report nativeabi.ProbeReport
 
 	cfRelease         func(cf uintptr)
 	cfGetTypeID       func(cf uintptr) uintptr
@@ -108,98 +109,100 @@ type darwinBindings struct {
 
 var macAPI darwinBindings
 
-func (b *darwinBindings) init() error {
-	b.once.Do(func() {
-		cf, err := purego.Dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", purego.RTLD_LAZY|purego.RTLD_GLOBAL)
-		if err != nil {
-			b.err = fmt.Errorf("computer: dlopen CoreFoundation: %w", err)
-			return
-		}
-		cg, err := purego.Dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", purego.RTLD_LAZY|purego.RTLD_GLOBAL)
-		if err != nil {
-			b.err = fmt.Errorf("computer: dlopen CoreGraphics: %w", err)
-			return
-		}
-		appSvc, err := purego.Dlopen("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", purego.RTLD_LAZY|purego.RTLD_GLOBAL)
-		if err != nil {
-			b.err = fmt.Errorf("computer: dlopen ApplicationServices: %w", err)
-			return
-		}
-		carbon, _ := purego.Dlopen("/System/Library/Frameworks/Carbon.framework/Carbon", purego.RTLD_LAZY|purego.RTLD_GLOBAL)
-
-		purego.RegisterLibFunc(&b.cfRelease, cf, "CFRelease")
-		purego.RegisterLibFunc(&b.cfGetTypeID, cf, "CFGetTypeID")
-		purego.RegisterLibFunc(&b.cfStringGetTypeID, cf, "CFStringGetTypeID")
-		purego.RegisterLibFunc(&b.cfArrayGetTypeID, cf, "CFArrayGetTypeID")
-		purego.RegisterLibFunc(&b.cfArrayGetCount, cf, "CFArrayGetCount")
-		purego.RegisterLibFunc(&b.cfArrayGetValAt, cf, "CFArrayGetValueAtIndex")
-		purego.RegisterLibFunc(&b.cfDictGetValue, cf, "CFDictionaryGetValue")
-		purego.RegisterLibFunc(&b.cfNumberGetFloat, cf, "CFNumberGetValue")
-		purego.RegisterLibFunc(&b.cfNumberGetInt64, cf, "CFNumberGetValue")
-		purego.RegisterLibFunc(&b.cfStrCreateCStr, cf, "CFStringCreateWithCString")
-		purego.RegisterLibFunc(&b.cfDataGetLength, cf, "CFDataGetLength")
-		purego.RegisterLibFunc(&b.cfDataGetBytes, cf, "CFDataGetBytes")
-		purego.RegisterLibFunc(&b.cfStringGetCStr, cf, "CFStringGetCString")
-		purego.RegisterLibFunc(&b.cgWindowListCopyInfo, cg, "CGWindowListCopyWindowInfo")
-
-		if sym, sErr := purego.Dlsym(cg, "CGPreflightScreenCaptureAccess"); sErr == nil && sym != 0 {
-			purego.RegisterFunc(&b.cgPreflightScreenCapture, sym)
-		}
-		purego.RegisterLibFunc(&b.cgMainDisplayID, cg, "CGMainDisplayID")
-		purego.RegisterLibFunc(&b.cgGetActiveDisplayList, cg, "CGGetActiveDisplayList")
-		purego.RegisterLibFunc(&b.cgDisplayPixelsWide, cg, "CGDisplayPixelsWide")
-		purego.RegisterLibFunc(&b.cgDisplayPixelsHigh, cg, "CGDisplayPixelsHigh")
-		purego.RegisterLibFunc(&b.cgDisplayCopyMode, cg, "CGDisplayCopyDisplayMode")
-		purego.RegisterLibFunc(&b.cgDisplayModeGetWidth, cg, "CGDisplayModeGetWidth")
-		purego.RegisterLibFunc(&b.cgDisplayModeGetHeight, cg, "CGDisplayModeGetHeight")
-		purego.RegisterLibFunc(&b.cgDisplayModeGetPixWidth, cg, "CGDisplayModeGetPixelWidth")
-		purego.RegisterLibFunc(&b.cgDisplayModeRelease, cg, "CGDisplayModeRelease")
-
-		purego.RegisterLibFunc(&b.cgDisplayCreateImage, cg, "CGDisplayCreateImage")
-		purego.RegisterLibFunc(&b.cgImageRelease, cg, "CGImageRelease")
-		purego.RegisterLibFunc(&b.cgImageGetWidth, cg, "CGImageGetWidth")
-		purego.RegisterLibFunc(&b.cgImageGetHeight, cg, "CGImageGetHeight")
-		purego.RegisterLibFunc(&b.cgImageGetBytesPerRow, cg, "CGImageGetBytesPerRow")
-		purego.RegisterLibFunc(&b.cgImageGetBitsPerPixel, cg, "CGImageGetBitsPerPixel")
-		purego.RegisterLibFunc(&b.cgImageGetDataProvider, cg, "CGImageGetDataProvider")
-		purego.RegisterLibFunc(&b.cgDataProviderCopyData, cg, "CGDataProviderCopyData")
-
-		purego.RegisterLibFunc(&b.cgEventCreateMouse, cg, "CGEventCreateMouseEvent")
-		purego.RegisterLibFunc(&b.cgEventSetIntField, cg, "CGEventSetIntegerValueField")
-		purego.RegisterLibFunc(&b.cgEventCreateScroll2, cg, "CGEventCreateScrollWheelEvent2")
-		purego.RegisterLibFunc(&b.cgEventCreateKeyboard, cg, "CGEventCreateKeyboardEvent")
-		purego.RegisterLibFunc(&b.cgEventSetUnicodeString, cg, "CGEventKeyboardSetUnicodeString")
-		purego.RegisterLibFunc(&b.cgEventSetFlags, cg, "CGEventSetFlags")
-		purego.RegisterLibFunc(&b.cgEventPost, cg, "CGEventPost")
-		if sym, sErr := purego.Dlsym(cg, "CGEventSourceCreate"); sErr == nil && sym != 0 {
-			purego.RegisterFunc(&b.cgEventSourceCreate, sym)
-		}
-		if sym, sErr := purego.Dlsym(cg, "CGEventSourceSecondsSinceLastEventType"); sErr == nil && sym != 0 {
-			purego.RegisterFunc(&b.cgEventSourceSecSince, sym)
-		}
-		if sym, sErr := purego.Dlsym(cg, "CGEventSourceKeyState"); sErr == nil && sym != 0 {
-			purego.RegisterFunc(&b.cgEventSourceKeyState, sym)
-		}
-
-		if sym, sErr := purego.Dlsym(appSvc, "AXIsProcessTrusted"); sErr == nil && sym != 0 {
-			purego.RegisterFunc(&b.axIsProcessTrusted, sym)
-		}
-		if sym, sErr := purego.Dlsym(appSvc, "AXUIElementCreateApplication"); sErr == nil && sym != 0 {
-			purego.RegisterFunc(&b.axCreateApp, sym)
-		}
-		if sym, sErr := purego.Dlsym(appSvc, "AXUIElementCopyAttributeValue"); sErr == nil && sym != 0 {
-			purego.RegisterFunc(&b.axCopyAttrValue, sym)
-		}
-		if sym, sErr := purego.Dlsym(appSvc, "AXValueGetValue"); sErr == nil && sym != 0 {
-			purego.RegisterFunc(&b.axValueGetPointOrSize, sym)
-		}
-		if carbon != 0 {
-			if sym, sErr := purego.Dlsym(carbon, "IsSecureEventInputEnabled"); sErr == nil && sym != 0 {
-				purego.RegisterFunc(&b.isSecureEventInput, sym)
-			}
-		}
+func init() {
+	nativeabi.RegisterProbe("computer", func() nativeabi.ProbeReport {
+		_ = macAPI.init()
+		return macAPI.report
 	})
+}
+
+func (b *darwinBindings) init() error {
+	b.once.Do(b.loadDarwinBindings)
 	return b.err
+}
+
+func (b *darwinBindings) loadDarwinBindings() {
+	cf, err := nativeabi.Open("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+	if err != nil {
+		b.err = fmt.Errorf("computer: dlopen CoreFoundation: %w", err)
+		b.report = nativeabi.ProbeReport{Subsystem: "computer", Available: false, Detail: b.err.Error()}
+		return
+	}
+	cg, err := nativeabi.Open("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+	if err != nil {
+		b.err = fmt.Errorf("computer: dlopen CoreGraphics: %w", err)
+		b.report = nativeabi.ProbeReport{Subsystem: "computer", Available: false, Detail: b.err.Error()}
+		return
+	}
+	appSvc, err := nativeabi.Open("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")
+	if err != nil {
+		b.err = fmt.Errorf("computer: dlopen ApplicationServices: %w", err)
+		b.report = nativeabi.ProbeReport{Subsystem: "computer", Available: false, Detail: b.err.Error()}
+		return
+	}
+	carbon, _ := nativeabi.Open("/System/Library/Frameworks/Carbon.framework/Carbon")
+
+	cf.Bind(&b.cfRelease, "CFRelease")
+	cf.Bind(&b.cfGetTypeID, "CFGetTypeID")
+	cf.Bind(&b.cfStringGetTypeID, "CFStringGetTypeID")
+	cf.Bind(&b.cfArrayGetTypeID, "CFArrayGetTypeID")
+	cf.Bind(&b.cfArrayGetCount, "CFArrayGetCount")
+	cf.Bind(&b.cfArrayGetValAt, "CFArrayGetValueAtIndex")
+	cf.Bind(&b.cfDictGetValue, "CFDictionaryGetValue")
+	cf.Bind(&b.cfNumberGetFloat, "CFNumberGetValue")
+	cf.Bind(&b.cfNumberGetInt64, "CFNumberGetValue")
+	cf.Bind(&b.cfStrCreateCStr, "CFStringCreateWithCString")
+	cf.Bind(&b.cfDataGetLength, "CFDataGetLength")
+	cf.Bind(&b.cfDataGetBytes, "CFDataGetBytes")
+	cf.Bind(&b.cfStringGetCStr, "CFStringGetCString")
+	cg.Bind(&b.cgWindowListCopyInfo, "CGWindowListCopyWindowInfo")
+
+	cg.BindOptional(&b.cgPreflightScreenCapture, "CGPreflightScreenCaptureAccess")
+	cg.Bind(&b.cgMainDisplayID, "CGMainDisplayID")
+	cg.Bind(&b.cgGetActiveDisplayList, "CGGetActiveDisplayList")
+	cg.Bind(&b.cgDisplayPixelsWide, "CGDisplayPixelsWide")
+	cg.Bind(&b.cgDisplayPixelsHigh, "CGDisplayPixelsHigh")
+	cg.Bind(&b.cgDisplayCopyMode, "CGDisplayCopyDisplayMode")
+	cg.Bind(&b.cgDisplayModeGetWidth, "CGDisplayModeGetWidth")
+	cg.Bind(&b.cgDisplayModeGetHeight, "CGDisplayModeGetHeight")
+	cg.Bind(&b.cgDisplayModeGetPixWidth, "CGDisplayModeGetPixelWidth")
+	cg.Bind(&b.cgDisplayModeRelease, "CGDisplayModeRelease")
+
+	cg.Bind(&b.cgDisplayCreateImage, "CGDisplayCreateImage")
+	cg.Bind(&b.cgImageRelease, "CGImageRelease")
+	cg.Bind(&b.cgImageGetWidth, "CGImageGetWidth")
+	cg.Bind(&b.cgImageGetHeight, "CGImageGetHeight")
+	cg.Bind(&b.cgImageGetBytesPerRow, "CGImageGetBytesPerRow")
+	cg.Bind(&b.cgImageGetBitsPerPixel, "CGImageGetBitsPerPixel")
+	cg.Bind(&b.cgImageGetDataProvider, "CGImageGetDataProvider")
+	cg.Bind(&b.cgDataProviderCopyData, "CGDataProviderCopyData")
+
+	cg.Bind(&b.cgEventCreateMouse, "CGEventCreateMouseEvent")
+	cg.Bind(&b.cgEventSetIntField, "CGEventSetIntegerValueField")
+	cg.Bind(&b.cgEventCreateScroll2, "CGEventCreateScrollWheelEvent2")
+	cg.Bind(&b.cgEventCreateKeyboard, "CGEventCreateKeyboardEvent")
+	cg.Bind(&b.cgEventSetUnicodeString, "CGEventKeyboardSetUnicodeString")
+	cg.Bind(&b.cgEventSetFlags, "CGEventSetFlags")
+	cg.Bind(&b.cgEventPost, "CGEventPost")
+	cg.BindOptional(&b.cgEventSourceCreate, "CGEventSourceCreate")
+	cg.BindOptional(&b.cgEventSourceSecSince, "CGEventSourceSecondsSinceLastEventType")
+	cg.BindOptional(&b.cgEventSourceKeyState, "CGEventSourceKeyState")
+
+	appSvc.BindOptional(&b.axIsProcessTrusted, "AXIsProcessTrusted")
+	appSvc.BindOptional(&b.axCreateApp, "AXUIElementCreateApplication")
+	appSvc.BindOptional(&b.axCopyAttrValue, "AXUIElementCopyAttributeValue")
+	appSvc.BindOptional(&b.axValueGetPointOrSize, "AXValueGetValue")
+	libs := []*nativeabi.Library{cf, cg, appSvc}
+	if carbon != nil {
+		carbon.BindOptional(&b.isSecureEventInput, "IsSecureEventInputEnabled")
+		libs = append(libs, carbon)
+	}
+
+	b.report = nativeabi.Summarize("computer", libs...)
+	if carbon == nil {
+		b.report.Degraded = true
+	}
+	b.err = errors.Join(cf.Err(), cg.Err(), appSvc.Err())
 }
 
 type darwinDriver struct{}

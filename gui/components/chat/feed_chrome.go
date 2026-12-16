@@ -419,10 +419,7 @@ func renderContextUsageFull(p design.Palette, props ContextUsageBarProps) {
 			if len(segs) > 0 {
 				agentContextBar(segs, limit, p)
 				if len(props.Segments) > 0 {
-					agentContextLegend(AgentLimitsProps{
-						ContextLimit:    limit,
-						ContextSegments: props.Segments,
-					}, exp, p)
+					agentContextLegend(props.Segments, limit, exp, p)
 				}
 			}
 
@@ -500,25 +497,4 @@ func renderContextUsagePill(p design.Palette, props ContextUsageBarProps) {
 			}
 			myui.Textf("%d%%", pct).Style(design.FontMono(), style.FontSize(10.5), style.FontWeight(design.FontWeightRegular), style.TextColor(fg), style.SingleLine(true))
 		})
-}
-
-// ContextTelemetryBanner renders the >=80% context-window amber warning strip with one-click /compact.
-func ContextTelemetryBanner(p design.Palette, tel TelemetrySummary, zh bool, canCompact bool, onCompact func()) {
-	ContextUsageBar(p, ContextUsageBarProps{
-		Mode:       ContextUsageBanner,
-		Telemetry:  tel,
-		Zh:         zh,
-		CanCompact: canCompact,
-		OnCompact:  onCompact,
-	})
-}
-
-// ContextPctPill renders the top-bar context usage percentage pill.
-func ContextPctPill(p design.Palette, tel TelemetrySummary, zh bool, onToggle func()) {
-	ContextUsageBar(p, ContextUsageBarProps{
-		Mode:      ContextUsagePill,
-		Telemetry: tel,
-		Zh:        zh,
-		OnToggle:  onToggle,
-	})
 }

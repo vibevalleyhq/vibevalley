@@ -30,7 +30,7 @@ func (pg *Page) RenderEmojiPicker(s *shell.Shell, p design.Palette) {
 					pg.bump(s)
 				})
 			})
-			inp := myui.TextInput(ex.emojiSearchQuery)
+			inp := design.BareInput(ex.emojiSearchQuery, p)
 			inp.Placeholder(locales.ChannelsSearchEmojiGroups())
 			inp.Style(style.Width(style.Percent(100)), style.Height(26), style.FontSize(12))
 			inp.Label("emoji-picker-search")
@@ -155,7 +155,7 @@ func (pg *Page) RenderQuickSwitcher(s *shell.Shell, p design.Palette, channels [
 				Children(func() {
 					selected := myui.NewSignal(0)
 					myui.Watch(ex.quickSwitchQuery.Get, func(_, _ string) { selected.Set(0) })
-					inp := myui.TextInput(ex.quickSwitchQuery)
+					inp := design.BareInput(ex.quickSwitchQuery, p)
 					inp.Placeholder(locales.ChannelsTypeAChannelThread())
 					inp.AutoFocus()
 					inp.OnTextKey(func(ev myui.TextKey) bool {
@@ -395,7 +395,7 @@ func (pg *Page) RenderChannelPanels(
 
 				case ChannelPanelSearch:
 					myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-						sIn := myui.TextInput(ex.searchQuery)
+						sIn := design.BareInput(ex.searchQuery, p)
 						sIn.Placeholder(locales.ChannelsSearchMessages2())
 						sIn.Style(style.Grow(1), style.Height(28), style.FontSize(12))
 						sIn.Label("channel-search-panel-input")

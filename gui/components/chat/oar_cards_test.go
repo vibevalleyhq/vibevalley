@@ -183,7 +183,7 @@ func TestOarObservabilityAndRuntimeCards(t *testing.T) {
 			MaxConcurrent: 3,
 			Members: []chat.CrewMemberItem{
 				{ID: "m1", Name: "builder", Runtime: "codex", Attribution: "nested", Status: "running", Tokens: 12_400, Summary: "Editing files"},
-				{ID: "m2", Name: "polisher", Runtime: "minimax-code", Attribution: "opaque", Status: "completed", Tokens: 8_100},
+				{ID: "m2", Name: "polisher", Runtime: "minimax-code", Attribution: "opaque", Status: "done", Tokens: 8_100},
 			},
 			OnSteer: func(id string) { steeredID = id },
 			OnStop:  func(id string) { stoppedID = id },

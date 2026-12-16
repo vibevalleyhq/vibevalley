@@ -19,7 +19,8 @@ import (
 type pastedSnippetItem = chat.PastedSnippet
 
 type clearedDraftSnapshot struct {
-	SessionKey, Draft      string
+	SessionKey             SessionUIKey
+	Draft                  string
 	AttachIDs, AttachNames []string
 	Queued                 []chat.QueuedPrompt
 	Snippets               []pastedSnippetItem
@@ -47,14 +48,14 @@ type projectsUXState struct {
 	FileFocusPath       string
 	FileFocusLine       int
 	RightHubScrolls     map[string]*myui.ScrollState
-	LocalPromptHistory  map[string][]string
+	LocalPromptHistory  map[RepoSessionKey][]string
 	ComposerInputRef    *myui.TextAreaElement
 	EscStopArmedUntil   time.Time
 	LastNonSlashDraft   string
 	LastClearedDraft    *clearedDraftSnapshot
 	LastArchivedSession *archivedSessionSnapshot
 	DiscardUndoStack    []discardFileSnapshot
-	PastedSnippets      map[string][]pastedSnippetItem
+	PastedSnippets      map[SessionUIKey][]pastedSnippetItem
 	NextSnippetSeq      int
 }
 
@@ -111,19 +112,19 @@ func rankMentionFilesGitFirst(treeFiles []MentionFileItem, openTabs []MentionTab
 	return chat.RankMentionFilesGitFirst(treeFiles, openTabs, gitChanges, agentNames)
 }
 
-func (pg *Page) activeSnippetKeyLocked() string {
-	if pg.ActiveSessionUIKey != "" {
+func (pg *Page) activeSnippetKeyLocked() SessionUIKey {
+	if !pg.ActiveSessionUIKey.IsEmpty() {
 		return pg.ActiveSessionUIKey
 	}
-	if key := pg.activeSessionKeyLocked(); key != "" {
+	if key := pg.activeSessionKeyLocked(); !key.IsEmpty() {
 		return key
 	}
-	return "default"
+	return DefaultSessionKey()
 }
 
 func (pg *Page) appendSnippetLocked(item pastedSnippetItem) {
 	if pg.ux.PastedSnippets == nil {
-		pg.ux.PastedSnippets = make(map[string][]pastedSnippetItem)
+		pg.ux.PastedSnippets = make(map[SessionUIKey][]pastedSnippetItem)
 	}
 	pg.ux.NextSnippetSeq++
 	item.ID = fmt.Sprintf("snip-%d", pg.ux.NextSnippetSeq)
@@ -174,7 +175,7 @@ func (pg *Page) recordLocalPromptHistoryLocked(repo *RepoEntry, sid, text string
 	}
 	key := sessionDraftKey(repo, sid)
 	if pg.ux.LocalPromptHistory == nil {
-		pg.ux.LocalPromptHistory = make(map[string][]string)
+		pg.ux.LocalPromptHistory = make(map[RepoSessionKey][]string)
 	}
 	list := pg.ux.LocalPromptHistory[key]
 	if len(list) == 0 || list[len(list)-1] != clean {
@@ -243,7 +244,7 @@ func (pg *Page) handleComposerHistoryKey(inp *myui.TextAreaElement, ev myui.Text
 	}
 	if changed {
 		if pg.DraftBySessionID == nil {
-			pg.DraftBySessionID = make(map[string]string)
+			pg.DraftBySessionID = make(map[RepoSessionKey]string)
 		}
 		pg.DraftBySessionID[sessionDraftKey(opts.Repo, opts.SessionID)] = val
 		pg.mu.Unlock()
@@ -318,9 +319,9 @@ func (pg *Page) handleComposerEscapeStop(s *shell.Shell) bool {
 func (pg *Page) cyclePermissionModeUX(s *shell.Shell) {
 	modes := []protocol.SessionPermissionMode{
 		protocol.SessionPermissionModeBypass,
-		protocol.SessionPermissionModeInherit,
+		protocol.SessionPermissionModeAcceptEdits,
+		protocol.SessionPermissionModeAsk,
 		protocol.SessionPermissionModePlan,
-		protocol.SessionPermissionModeReadOnly,
 	}
 	opts := pg.snapshotComposerOptions(s)
 	nextIdx := 0
@@ -344,6 +345,9 @@ func (pg *Page) submitComposerWithUX(s *shell.Shell, repo *RepoEntry, sessionID 
 			pg.executeSlashItemWithUX(s, repo, sessionID, matches[0])
 			return
 		}
+	}
+	if pg.trySubmitCrewSteer(s, sessionID, rawDraft) {
+		return
 	}
 	pg.mu.Lock()
 	key := pg.activeSnippetKeyLocked()
@@ -459,7 +463,7 @@ func (pg *Page) restoreClearedDraft(s *shell.Shell, snap clearedDraftSnapshot) {
 	pg.mu.Lock()
 	pg.PendingAttachments = append([]string(nil), snap.AttachIDs...)
 	pg.PendingAttachNames = append([]string(nil), snap.AttachNames...)
-	if snap.SessionKey != "" {
+	if !snap.SessionKey.IsEmpty() {
 		pg.ensureTurnFactsMapLocked()
 		f := pg.TurnFacts[snap.SessionKey]
 		f.Queue = cloneQueuedPromptSlice(snap.Queued)
@@ -467,7 +471,7 @@ func (pg *Page) restoreClearedDraft(s *shell.Shell, snap clearedDraftSnapshot) {
 	}
 	if len(snap.Snippets) > 0 {
 		if pg.ux.PastedSnippets == nil {
-			pg.ux.PastedSnippets = make(map[string][]pastedSnippetItem)
+			pg.ux.PastedSnippets = make(map[SessionUIKey][]pastedSnippetItem)
 		}
 		pg.ux.PastedSnippets[snap.SessionKey] = append([]pastedSnippetItem(nil), snap.Snippets...)
 	}

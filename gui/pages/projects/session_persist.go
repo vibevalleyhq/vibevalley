@@ -47,7 +47,7 @@ func (pg *Page) syncDraftIndexLocked(repo *RepoEntry, sid, draft string) {
 		return
 	}
 	if pg.DraftBySessionID == nil {
-		pg.DraftBySessionID = make(map[string]string)
+		pg.DraftBySessionID = make(map[RepoSessionKey]string)
 	}
 	dk := sessionDraftKey(repo, sid)
 	if strings.TrimSpace(draft) == "" {
@@ -59,10 +59,10 @@ func (pg *Page) syncDraftIndexLocked(repo *RepoEntry, sid, draft string) {
 
 func (pg *Page) saveActiveSessionUILocked(draft string) {
 	key := pg.ActiveSessionUIKey
-	if key == "" {
+	if key.IsEmpty() {
 		key = pg.activeSessionKeyLocked()
 	}
-	if key == "" {
+	if key.IsEmpty() {
 		return
 	}
 	pg.ensureSessionUIMapLocked()
@@ -137,12 +137,12 @@ func (pg *Page) saveActiveSessionUILocked(draft string) {
 	pg.markProjectsPersistDirtyLocked()
 }
 
-func (pg *Page) restoreSessionUILocked(key, fallbackRuntime string) (string, string) {
+func (pg *Page) restoreSessionUILocked(key SessionUIKey, fallbackRuntime string) (string, string) {
 	pg.ensureSessionUIMapLocked()
 	ui, ok := pg.SessionUI[key]
 	if !ok || ui == nil {
 		ui = pg.defaultSessionUILocked(fallbackRuntime)
-		if key != "" {
+		if !key.IsEmpty() {
 			pg.SessionUI[key] = ui
 		}
 	}
@@ -253,12 +253,12 @@ func (pg *Page) applyRestoredSessionSignals(nextDraft, nextFile string) {
 	}
 }
 
-func (pg *Page) migratePendingSessionUILocked(oldKey, newSessionID string) {
-	if oldKey == "" || newSessionID == "" || strings.HasPrefix(oldKey, "sess:") {
+func (pg *Page) migratePendingSessionUILocked(oldKey SessionUIKey, newSessionID string) {
+	if oldKey.IsEmpty() || newSessionID == "" || oldKey.IsSession() {
 		return
 	}
 	pg.ensureSessionUIMapLocked()
-	newKey := "sess:" + newSessionID
+	newKey := SessionKey(newSessionID)
 	if ui, ok := pg.SessionUI[oldKey]; ok && ui != nil {
 		if _, exists := pg.SessionUI[newKey]; !exists {
 			pg.SessionUI[newKey] = ui
@@ -513,12 +513,12 @@ func (pg *Page) recordActiveDraftChanged(s *shell.Shell, val string) {
 		}
 	}
 	activeKey := pg.ActiveSessionUIKey
-	if activeKey == "" {
+	if activeKey.IsEmpty() {
 		activeKey = pg.sessionKeyForRepoSessionLocked(repo, sid)
 		pg.ActiveSessionUIKey = activeKey
 	}
 	pg.ensureSessionUIMapLocked()
-	if activeKey != "" {
+	if !activeKey.IsEmpty() {
 		ui := pg.SessionUI[activeKey]
 		if ui == nil {
 			ui = pg.defaultSessionUILocked(pg.ActiveRuntime)
@@ -540,11 +540,11 @@ func (pg *Page) recordActiveDraftChanged(s *shell.Shell, val string) {
 	pg.schedulePersistProjectsState(s)
 }
 
-func (pg *Page) clearComposerForTargetLocked(repo *RepoEntry, sid, targetKey string) {
+func (pg *Page) clearComposerForTargetLocked(repo *RepoEntry, sid string, targetKey SessionUIKey) {
 	if ui := pg.SessionUI[targetKey]; ui != nil {
 		ui.PendingAttachments, ui.PendingAttachNames, ui.EditingSeq, ui.EditingPreview, ui.Draft = nil, nil, 0, "", ""
 	}
-	if pg.ActiveSessionUIKey == "" || pg.ActiveSessionUIKey == targetKey {
+	if pg.ActiveSessionUIKey.IsEmpty() || pg.ActiveSessionUIKey == targetKey {
 		pg.PendingAttachments, pg.PendingAttachNames, pg.EditingSeq, pg.EditingPreview = nil, nil, 0, ""
 	}
 	pg.syncDraftIndexLocked(repo, sid, "")

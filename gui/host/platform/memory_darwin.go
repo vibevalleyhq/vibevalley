@@ -8,7 +8,7 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
+	"vibevalley.dev/vibevalley/pkg/nativeabi"
 )
 
 // ProcessMemorySnapshot reports live OS resident memory and physical footprint
@@ -65,16 +65,18 @@ type rusageInfoV4 struct {
 
 var (
 	procRusageOnce sync.Once
+	procRusageLib  *nativeabi.Library
 	procPIDRusage  func(pid int32, flavor int32, buffer uintptr) int32
 )
 
 func initProcRusage() {
 	procRusageOnce.Do(func() {
-		lib, err := purego.Dlopen("/usr/lib/libSystem.B.dylib", purego.RTLD_LAZY|purego.RTLD_GLOBAL)
+		lib, err := nativeabi.Open("/usr/lib/libSystem.B.dylib")
 		if err != nil {
 			return
 		}
-		purego.RegisterLibFunc(&procPIDRusage, lib, "proc_pid_rusage")
+		lib.Bind(&procPIDRusage, "proc_pid_rusage")
+		procRusageLib = lib
 	})
 }
 
@@ -90,7 +92,7 @@ func CurrentProcessMemory() ProcessMemorySnapshot {
 	}
 
 	initProcRusage()
-	if procPIDRusage != nil {
+	if procRusageLib != nil && procRusageLib.OK() && procPIDRusage != nil {
 		var info rusageInfoV4
 		if rc := procPIDRusage(int32(os.Getpid()), rusageInfoV4Flavor, uintptr(unsafe.Pointer(&info))); rc == 0 {
 			snap.RSSBytes = info.ResidentSize

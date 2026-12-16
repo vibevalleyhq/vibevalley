@@ -60,6 +60,7 @@ var pkgBundle = style.Of(style.Padding(4), style.Opacity(1))
 type PaperMenu struct { Trigger myui.Elem }
 func Menu(open *myui.Signal[bool]) *PaperMenu { return &PaperMenu{Trigger: myui.MenuBase(open).Trigger} }
 func ScrollContainer(body func()) myui.Elem { return myui.ScrollView().Children(body) }
+func TextField(q *myui.Signal[string]) myui.Elem { return myui.TextInput(q) }
 func PersistentScroll(body func()) { myui.Dynamic(body) }
 func BadDesignDynamic() {
 	myui.Dynamic(func() { _ = pkgBundle })
@@ -97,9 +98,9 @@ func Render(q *myui.Signal[string], hovered *myui.Signal[bool], open func() bool
 		lv.Element.TrackScroll(st)
 	}
 	myui.Dynamic(renderTracked)
-	// Clean: TextInput + ScrollView inside Show
+	// Clean: TextField + ScrollView inside Show
 	myui.Show(open, func() {
-		myui.TextInput(q)
+		design.TextField(q)
 		myui.ScrollView()
 	})
 	// Bad: OnHover writing signal
@@ -141,6 +142,7 @@ func Render(q *myui.Signal[string], hovered *myui.Signal[bool], open func() bool
 		"no-hover-signal-write",
 		"no-menu-trigger-scope-mismatch",
 		"row-base-style-direction",
+		"no-raw-myui-control",
 		"no-retired-ui-path",
 	}
 	for _, r := range wantRules {

@@ -205,13 +205,14 @@ func TestPersistedQueueRestoresPausedAcrossRestart(t *testing.T) {
 	pg1.mu.Lock()
 	pg1.Repos = []*RepoEntry{repo1}
 	pg1.ActiveRepoID = repo1.ID
-	pg1.ActiveSessionUIKey = "sess:sess-persist-1"
-	_ = pg1.stepTurnLocked("sess:sess-persist-1", TurnEvent{
+	persistKey := SessionKey("sess-persist-1")
+	pg1.ActiveSessionUIKey = persistKey
+	_ = pg1.stepTurnLocked(persistKey, TurnEvent{
 		Kind:      TurnEvSyncServerFacts,
 		EventWork: true,
 		HasEvents: true,
 	})
-	_ = pg1.stepTurnLocked("sess:sess-persist-1", TurnEvent{
+	_ = pg1.stepTurnLocked(persistKey, TurnEvent{
 		Kind: TurnEvSubmitPrompt,
 		Prompt: chat.QueuedPrompt{
 			ID:          "qp-disk-1",
@@ -237,8 +238,8 @@ func TestPersistedQueueRestoresPausedAcrossRestart(t *testing.T) {
 	pg2.AttachPersistence(ctx, store)
 
 	pg2.mu.Lock()
-	restored := pg2.queuedPromptsForKeyLocked("sess:sess-persist-1")
-	st := pg2.turnStateForKeyLocked("sess:sess-persist-1")
+	restored := pg2.queuedPromptsForKeyLocked(persistKey)
+	st := pg2.turnStateForKeyLocked(persistKey)
 	pg2.mu.Unlock()
 
 	if len(restored) != 1 {

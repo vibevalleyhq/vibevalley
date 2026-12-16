@@ -10,14 +10,16 @@ import (
 )
 
 var (
-	// A Chinese punctuation mark terminates a file mention even without whitespace.
-	reFilePart   = regexp.MustCompile(`(?:^|[[:space:]（「【])(@[^[:space:]（），。！？；：、【】「」《》]+)`)
+	// A Chinese punctuation mark terminates an unquoted file mention even without whitespace;
+	// paths containing spaces or punctuation may be wrapped as @"path with spaces".
+	reFilePart   = regexp.MustCompile(`(?:^|[[:space:]（「【])(@(?:"[^"\r\n]+"|[^[:space:]"（），。！？；：、【】「」《》]+))`)
 	reSlashWhole = regexp.MustCompile(`^/(\S*)$`)
 	reMentionEnd = regexp.MustCompile(`(^|\s)@([^\s@]*)$`)
 	reHashEnd    = regexp.MustCompile(`(^|\s)#([^\s#]*)$`)
 	reSkillLead  = regexp.MustCompile(`^/([a-zA-Z0-9._:-]+)(?:\s|$)`)
 	reNotePart   = regexp.MustCompile(`\[\[([^\[\]]+)\]\]`)
-	reImageExt   = regexp.MustCompile(`(?i)\.(?:png|jpe?g|gif|webp|svg|avif|bmp|ico)$`)
+	reImageExt   = regexp.MustCompile(`(?i)\.(?:png|jpe?g|gif|webp|svg|avif|bmp|ico|tiff?|heic)$`)
+	reDocExt     = regexp.MustCompile(`(?i)\.(?:pdf|docx?|xlsx?|pptx?|odt|ods|odp|rtf|epub|csv|tsv|md|markdown|txt)$`)
 )
 
 var builtInSlashItems = []SlashItem{
@@ -28,6 +30,7 @@ var builtInSlashItems = []SlashItem{
 	{Name: "stop", Description: "停止当前正在执行的轮次", Action: SlashActionStop},
 	{Name: "effort", Description: "切换推理强度 (low/medium/high)", Action: SlashActionEffort},
 	{Name: "review", Description: "审查当前工作区 Git 变更", Action: SlashActionReview},
+	{Name: "crew", Description: "跨引擎异构混编（协同 Codex / Claude / MiniMax / Pi 等队友）", Action: SlashActionCrew},
 }
 
 // SlashQuery reads a lone `/word` token when the composer holds only a slash command query.
@@ -98,7 +101,7 @@ func SkillIconFor(rawName string) string {
 		return "media"
 	case strings.Contains(name, "voice") || strings.Contains(name, "audio"):
 		return "record"
-	case strings.Contains(name, "swarm") || strings.Contains(name, "team"):
+	case strings.Contains(name, "swarm") || strings.Contains(name, "team") || strings.Contains(name, "crew"):
 		return "agents"
 	case strings.Contains(name, "term") || strings.Contains(name, "shell"):
 		return "terminal"
@@ -371,16 +374,38 @@ func ExtractDraftParts(draft string) []DraftInlinePart {
 	for _, bounds := range reFilePart.FindAllStringSubmatchIndex(draft, -1) {
 		token := draft[bounds[2]:bounds[3]]
 		path := token[1:]
-		if strings.Contains(path, "@") {
+		quoted := len(path) >= 2 && strings.HasPrefix(path, `"`) && strings.HasSuffix(path, `"`)
+		if quoted {
+			path = path[1 : len(path)-1]
+		} else if strings.Contains(path, "@") {
 			continue
 		}
+		if path == "" {
+			continue
+		}
+		isDir := strings.HasSuffix(path, "/") && path != "/"
 		key := "file:" + path
 		if seen[key] {
 			continue
 		}
 		seen[key] = true
-		label := filepath.Base(path)
-		parts = append(parts, DraftInlinePart{Key: key, Kind: "file", Token: token, Label: label, Path: path, IsImage: reImageExt.MatchString(label)})
+		cleanBase := filepath.Base(strings.TrimRight(path, "/"))
+		if cleanBase == "." || cleanBase == "" {
+			cleanBase = path
+		}
+		label := cleanBase
+		if isDir && !strings.HasSuffix(label, "/") {
+			label += "/"
+		}
+		parts = append(parts, DraftInlinePart{
+			Key:     key,
+			Kind:    "file",
+			Token:   token,
+			Label:   label,
+			Path:    path,
+			IsImage: !isDir && reImageExt.MatchString(cleanBase),
+			IsDir:   isDir,
+		})
 	}
 	for field := range strings.FieldsSeq(draft) {
 		if len(field) > 1 && field[0] == '#' {

@@ -182,12 +182,16 @@ func isFTSAuxTable(name string, prefixes []string) bool {
 	return false
 }
 
-// Only databases opened through the Go store have migration 0012.
+// Only databases opened through the Go store have migrations 0012 + 0013.
 func assertMigratedSessionSchema(t *testing.T, db *sql.DB, want SchemaManifest) {
 	t.Helper()
 	want.Tables = maps.Clone(want.Tables)
 	session := want.Tables["session"]
-	session.Columns = append(slices.Clone(session.Columns), ColumnSchema{Name: "user_questions", Type: "BOOLEAN"})
+	session.Columns = append(
+		slices.Clone(session.Columns),
+		ColumnSchema{Name: "user_questions", Type: "BOOLEAN"},
+		ColumnSchema{Name: "crew_state", Type: "TEXT"},
+	)
 	want.Tables["session"] = session
 	assertSQLiteSchemaParity(t, db, want)
 }

@@ -225,7 +225,7 @@ func (pg *Page) RenderChannelEditBox(s *shell.Shell, p design.Palette, msg Messa
 				style.BorderWidth(1),
 				style.BorderColor(p.Focus),
 			).Children(func() {
-				eIn := myui.TextInputBase(ex.editMsgDraft)
+				eIn := design.HeadlessInput(ex.editMsgDraft)
 				eIn.OnSubmit(saveEdit)
 				eIn.OnKey(func(ev myui.KeyEvent) bool {
 					if ev.Key == myui.KeyEscape {

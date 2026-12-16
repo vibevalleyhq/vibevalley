@@ -30,7 +30,7 @@ func TestDraftPreviewOnlyAppendsAfterConfirmation(t *testing.T) {
 	repo.Layout.OpenChatSession("A", "antigravity", repo.Path, new("Alpha"))
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
-	pg.restoreSessionUILocked("sess:A", "antigravity")
+	pg.restoreSessionUILocked(SessionKey("A"), "antigravity")
 	pg.ChatDraft.Set("A  ")
 	tester := myui.NewTester(func() { pg.renderTransfer(s.Env.Palette, s) }, 860, 580)
 	defer tester.Close()
@@ -85,7 +85,7 @@ func TestSendTimeoutChecksEventsAndReusesKey(t *testing.T) {
 		repo.Layout.OpenChatSession("A", "antigravity", repo.Path, new("Alpha"))
 		pg.Repos = []*RepoEntry{repo}
 		pg.ActiveRepoID = repo.ID
-		pg.restoreSessionUILocked("sess:A", "antigravity")
+		pg.restoreSessionUILocked(SessionKey("A"), "antigravity")
 		var keys []string
 		stub.callFn = func(op string, body json.RawMessage) (bridge.CallReply, error) {
 			switch op {

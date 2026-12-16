@@ -21,7 +21,7 @@ func toChatChildSteps(steps []protocol.SessionChildStep) []chat.ChildStep {
 	for _, cs := range steps {
 		item := chat.ChildStep{
 			StepIndex: cs.StepIndex,
-			Kind:      cs.Kind,
+			Kind:      string(cs.Kind),
 			HasTokens: cs.InputTokens != nil || cs.OutputTokens != nil,
 		}
 		if cs.Content != nil {
@@ -151,7 +151,7 @@ func renderSubagentTranscriptCard(
 		OnClose: func() {
 			pg.mu.Lock()
 			pg.ActiveChildConvID = ""
-			if activeKey := pg.ActiveSessionUIKey; activeKey != "" {
+			if activeKey := pg.ActiveSessionUIKey; !activeKey.IsEmpty() {
 				if ui := pg.SessionUI[activeKey]; ui != nil {
 					ui.ActiveChildConvID = ""
 				}
@@ -180,52 +180,17 @@ func toChatPermissionPrompt(req protocol.SessionPermissionRequest, fallbackText 
 
 func toChatInteractionPrompt(req protocol.SessionInteractionRequest) chat.InteractionPrompt {
 	out := chat.InteractionPrompt{
-		RequestID:   req.RequestId,
-		Question:    req.Question,
-		MultiSelect: req.MultiSelect,
-		AllowCustom: req.AllowCustom,
-		Secret:      req.Secret,
-		Options:     make([]chat.PromptOption, 0, len(req.Options)),
+		RequestID: req.RequestId,
+		Questions: chat.PromptQuestionsFromModel(req.Questions),
 	}
-	if req.Header != nil {
-		out.Header = *req.Header
-	}
-	for _, opt := range req.Options {
-		po := chat.PromptOption{ID: opt.Id, Label: opt.Label}
-		if opt.Description != nil {
-			po.Description = *opt.Description
-		}
-		if opt.Warning != nil {
-			po.Warning = *opt.Warning
-		}
-		out.Options = append(out.Options, po)
-	}
-	if len(req.Questions) > 0 {
-		out.Questions = make([]chat.PromptQuestionItem, 0, len(req.Questions))
-		for _, qi := range req.Questions {
-			item := chat.PromptQuestionItem{
-				ID:          qi.Id,
-				Question:    qi.Question,
-				MultiSelect: qi.MultiSelect,
-				AllowOther:  qi.AllowOther,
-				Secret:      qi.Secret,
-				Options:     make([]chat.PromptOption, 0, len(qi.Options)),
-			}
-			if qi.Header != nil {
-				item.Header = *qi.Header
-			}
-			for _, qo := range qi.Options {
-				po := chat.PromptOption{ID: qo.Id, Label: qo.Label}
-				if qo.Description != nil {
-					po.Description = *qo.Description
-				}
-				if qo.Warning != nil {
-					po.Warning = *qo.Warning
-				}
-				item.Options = append(item.Options, po)
-			}
-			out.Questions = append(out.Questions, item)
-		}
+	if len(out.Questions) > 0 {
+		q0 := out.Questions[0]
+		out.Question = q0.Question
+		out.Header = q0.Header
+		out.MultiSelect = q0.MultiSelect
+		out.AllowCustom = q0.AllowOther
+		out.Secret = q0.Secret
+		out.Options = q0.Options
 	}
 	return out
 }
@@ -291,8 +256,8 @@ func ChatPromptDock(p design.Palette, s *shell.Shell, pg *Page) {
 			OnDenyAllBatch: func() {
 				pg.respondPermissionBatchAsync(s, opts.SessionID, nonPlanPerms, protocol.SessionPermissionDecisionDeny)
 			},
-			PromptInputSignal: func(kind, requestID string) *myui.Signal[string] {
-				return pg.promptInputSignal(kind, requestID)
+			PromptInputSignal: func(key chat.PromptSignalKey) *myui.Signal[string] {
+				return pg.promptInputSignal(key)
 			},
 			PromptError: func(requestID string) string {
 				pg.mu.Lock()

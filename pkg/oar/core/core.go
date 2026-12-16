@@ -39,6 +39,7 @@ type CoreState struct {
 // record writer, billing, and control rules every driver obeys.
 type SessionCore struct {
 	runtimeID      string
+	synthetic      bool
 	sessionIDMu    sync.Mutex
 	sessionID      string
 	mu             sync.Mutex
@@ -111,7 +112,12 @@ func (c *SessionCore) MarkUnresumable() {
 	c.mu.Unlock()
 }
 
+func (c *SessionCore) MarkSynthetic() { c.synthetic = true }
+
 func (c *SessionCore) external() bool {
+	if c.synthetic {
+		return false
+	}
 	switch c.runtimeID {
 	case "claude", "codex", "antigravity", "pi", "dsh", "qwen", "qoder", "kimi", "grok", "opencode", "codebuddy", "minimax-code":
 		return true

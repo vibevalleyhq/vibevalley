@@ -245,7 +245,7 @@ func buildChatFeedRows(
 		h = fnvMix64(h, uint64(len(opts.ChildSteps)))
 		for _, cs := range opts.ChildSteps {
 			h = fnvMix64(h, uint64(cs.StepIndex))
-			h = fnvMixStr(h, cs.Kind)
+			h = fnvMixStr(h, string(cs.Kind))
 			h = fnvMix64(h, uint64(len(cs.ToolCalls)))
 			if cs.Content != nil {
 				h = fnvMixStr(h, *cs.Content)

@@ -59,22 +59,7 @@ var (
 		style.Cursor(style.CursorPointer),
 		style.Pressed(style.Opacity(0.86)),
 	)
-	agentCodingBar     = style.Of(style.Width(style.Percent(100)), style.Height(6), style.NoShrink(true))
-	agentCodingWrapRow = style.Of(
-		style.Direction(style.Horizontal),
-		style.Width(style.Percent(100)),
-		style.Wrap(true),
-		style.Gap(4),
-	)
-	agentCodingFileChip = style.Of(
-		style.Direction(style.Horizontal),
-		style.MinWidth(0),
-		style.Padding(2, 6),
-		style.Gap(4),
-		style.Align(style.Center),
-		style.Radius(design.DefaultRadii.SM),
-		style.BorderWidth(1),
-	)
+	agentCodingBar      = style.Of(style.Width(style.Percent(100)), style.Height(6), style.NoShrink(true))
 	agentCodingFlexText = style.Of(style.Grow(1), style.MinWidth(0))
 )
 
@@ -85,7 +70,7 @@ type FailedTest struct {
 	File    string
 }
 
-// TestResultCardProps configures TestResultCard (converging TestResultsCard + optional StackTrace frames).
+// TestResultCardProps configures TestResultCard.
 // MaxFailures <= 0 means 5; MaxFrames <= 0 means 6.
 type TestResultCardProps struct {
 	Framework   string
@@ -99,14 +84,6 @@ type TestResultCardProps struct {
 	MaxFrames   int
 	OnOpenTest  func(FailedTest)
 	OnOpenFrame func(StackFrame)
-}
-
-// TestResultsCardProps is a compatibility alias for TestResultCardProps.
-type TestResultsCardProps = TestResultCardProps
-
-// TestResultsCard forwards to TestResultCard.
-func TestResultsCard(props TestResultsCardProps, p design.Palette) myui.Element {
-	return TestResultCard(props, p)
 }
 
 // TestResultCard shows pass/fail/skip totals, a stacked mini bar, failing tests, and optional stack frames.
@@ -605,113 +582,4 @@ func agentCodingRelTime(t, now time.Time) string {
 	default:
 		return t.Format("Jan 2, 2006")
 	}
-}
-
-// TaskStep is one step of an AgentTaskStream. DoneTitle (past tense) replaces Title once Done.
-type TaskStep struct {
-	Title     string
-	DoneTitle string
-	State     AgentStepState
-	Detail    string
-	Files     []string
-	Duration  time.Duration
-}
-
-// AgentTaskStreamProps configures AgentTaskStream. The caller owns Collapsed; OnToggle (optional)
-// makes the header a button.
-type AgentTaskStreamProps struct {
-	Title     string
-	Steps     []TaskStep
-	Collapsed bool
-	OnToggle  func()
-}
-
-// AgentTaskStream renders a vertical spine of task steps under an "N/M steps" header.
-// Labels: task-stream, task-stream-toggle.
-func AgentTaskStream(props AgentTaskStreamProps, p design.Palette) myui.Element {
-	title := props.Title
-	if title == "" {
-		title = "Task"
-	}
-	done, active := 0, -1
-	for i, s := range props.Steps {
-		switch s.State {
-		case AgentStepDone:
-			done++
-		case AgentStepRunning:
-			if active < 0 {
-				active = i
-			}
-		}
-	}
-	return agentCard("task-stream", p, func() {
-		header := myui.ButtonBase().Label("task-stream-toggle").BaseStyle(agentCodingTitleButton, style.FocusVisible(style.BorderColor(p.Focus)))
-		if props.OnToggle != nil {
-			header = header.OnClick(props.OnToggle)
-		}
-		header.Children(func() {
-			myui.Row().BaseStyle(agentCodingHeaderRow).Children(func() {
-				icon := "collapse"
-				if props.Collapsed {
-					icon = "expand"
-				}
-				design.Icon(icon, 12, p.Muted)
-				agentTitle(title, p.Ink)
-				if props.Collapsed && active >= 0 {
-					agentShimmerText(props.Steps[active].Title, agentLabelAttrs, p.Muted, p.Ink, true)
-				}
-				agentSpacer()
-				agentCaption(fmt.Sprintf("%d/%d steps", done, len(props.Steps)), p.Muted)
-			})
-		})
-		if props.Collapsed {
-			return
-		}
-		for i, s := range props.Steps {
-			agentCodingStepRow(s, i == len(props.Steps)-1, p)
-		}
-	})
-}
-
-func agentCodingStepRow(s TaskStep, last bool, p design.Palette) {
-	agentSpineRow(s.State, last, p, func() {
-		myui.Row().BaseStyle(agentCodingHeaderRow).Children(func() {
-			label := s.Title
-			switch s.State {
-			case AgentStepRunning:
-				agentShimmerText(label, agentLabelAttrs, p.Muted, p.Ink, true)
-			case AgentStepDone:
-				if s.DoneTitle != "" {
-					label = s.DoneTitle
-				}
-				design.EllipsisText(label, agentLabelAttrs, agentCodingFlexText, style.TextColor(p.Ink))
-			case AgentStepFailed:
-				design.EllipsisText(label, agentLabelAttrs, agentCodingFlexText, style.TextColor(p.Berry))
-			default:
-				design.EllipsisText(label, agentLabelAttrs, agentCodingFlexText, style.TextColor(p.Faint))
-			}
-			agentSpacer()
-			if s.State == AgentStepDone || s.State == AgentStepFailed {
-				if dur := agentFmtDuration(s.Duration); dur != "" {
-					agentCaption(dur, p.Faint)
-				}
-			}
-		})
-		if s.Detail != "" {
-			agentBody(s.Detail, p.Muted, 3)
-		}
-		if len(s.Files) > 0 {
-			myui.Row().BaseStyle(agentCodingWrapRow).Children(func() {
-				for _, f := range s.Files[:min(len(s.Files), 4)] {
-					myui.Row().BaseStyle(agentCodingFileChip, style.Background(p.Well), style.BorderColor(p.Line)).Children(func() {
-						design.FileIcon(f, false, false, 12, p)
-						design.EllipsisText(agentCodingBaseName(f), agentMonoAttrs, style.MaxWidth(180), style.TextColor(p.Muted))
-					})
-				}
-				if extra := len(s.Files) - 4; extra > 0 {
-					agentCaption(fmt.Sprintf("+%d", extra), p.Faint)
-				}
-			})
-		}
-	})
 }

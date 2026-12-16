@@ -76,7 +76,7 @@ func renderBaseInput(p design.Palette, s *shell.Shell, st *Page, noteID string, 
 		st.mu.Unlock()
 		return active && st.SelectedNoteID.Peek() == noteID && st.finishBaseEdit(s, noteID)
 	}
-	inp := myui.TextInput(st.BaseEditDraft)
+	inp := design.BareInput(st.BaseEditDraft, p)
 	inp.Label("base-cell-input")
 	inp.Style(style.Grow(1), style.MinWidth(0), style.Height(28), style.PaddingX(5), style.Radius(5), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Accent), style.FontSize(12), style.TextColor(p.Ink))
 	if col.Kind == protocol.BaseColumnKindDate {

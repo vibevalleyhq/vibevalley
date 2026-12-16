@@ -266,6 +266,7 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 								myui.ButtonBase().
 									Label("diff-file-"+baseName).
 									Tooltip(cur.Path).
+									Drag(design.PathDrag{Path: cur.Path}).
 									Style(
 										style.Direction(style.Horizontal),
 										style.Grow(1),

@@ -33,6 +33,7 @@ import (
 	kitnet "vibevalley.dev/vibevalley/pkg/net"
 	"vibevalley.dev/vibevalley/pkg/oar"
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
+	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 const (
@@ -158,6 +159,11 @@ type Bridge struct {
 
 	liveMu         sync.Mutex
 	liveSessions   map[string]*managedLiveSession
+	crewMu         sync.Mutex
+	sessionCrews   map[string]*oar.OarMcpHandler
+	onCrewChange     func(sessionID string)
+	onIdleCrewReport func(sessionID string, reports []sessionmodel.SubagentReport)
+	homeDir          string
 	loginMu        sync.Mutex
 	loginFlows     map[string]*runtimeLoginFlow
 	registryMu     sync.RWMutex
@@ -298,7 +304,9 @@ func OpenBridge(ctx context.Context, opts Options) (*Bridge, error) {
 		ownsStore:         ownsStore,
 		fakeMode:          opts.FakeMode,
 		locale:            locale,
+		homeDir:           strings.TrimSpace(opts.Home),
 		liveSessions:      make(map[string]*managedLiveSession),
+		sessionCrews:      make(map[string]*oar.OarMcpHandler),
 		modelsCache:       make(map[string][]protocol.ModelEntry),
 		diskProbeCache:    make(map[string]persistedRuntimeProbe),
 	}

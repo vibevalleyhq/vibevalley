@@ -9,6 +9,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 func toChatSwarmView(swarm *SessionSwarmState) *chat.SwarmView {
@@ -203,7 +204,7 @@ func (pg *Page) toggleInteractionOption(s *shell.Shell, requestID, optID string,
 		}
 	}
 	pg.InteractionChoices[requestID] = cur
-	if sig, ok := pg.PromptInputs["interaction:"+requestID]; ok && strings.TrimSpace(sig.Peek()) != "" {
+	if sig, ok := pg.PromptInputs[chat.PromptSignalKey{Kind: chat.PromptSigInteraction, RequestID: requestID}]; ok && strings.TrimSpace(sig.Peek()) != "" {
 		sig.Set("")
 	}
 	pg.mu.Unlock()
@@ -216,52 +217,31 @@ func (pg *Page) submitInteractionResponse(
 	req protocol.SessionInteractionRequest,
 	picked map[string]bool,
 ) bool {
-	replySig := pg.promptInputSignal("interaction", req.RequestId)
+	replySig := pg.promptInputSignal(chat.PromptSignalKey{Kind: chat.PromptSigInteraction, RequestID: req.RequestId})
 	custom := strings.TrimSpace(replySig.Get())
 	if custom != "" {
 		return pg.respondInteractionRPC(s, sessionID, req.RequestId, custom, false)
 	}
 	var chosenIDs []string
-	for _, opt := range req.Options {
-		if picked[opt.Id] {
-			chosenIDs = append(chosenIDs, opt.Id)
+	var opts []protocol.SessionInteractionOption
+	qID := "q1"
+	if len(req.Questions) > 0 {
+		if req.Questions[0].ID != "" {
+			qID = req.Questions[0].ID
+		}
+		opts = req.Questions[0].Options
+	}
+	for _, opt := range opts {
+		if picked[opt.ID] {
+			chosenIDs = append(chosenIDs, opt.ID)
 		}
 	}
 	if len(chosenIDs) == 0 {
 		return false
 	}
-	if s != nil && s.Bridge != nil && sessionID != "" && req.RequestId != "" {
-		ctx, cancel := rpcTimeoutCtx()
-		defer cancel()
-		payload := protocol.SessionRespondInteractionInput{
-			Id:        sessionID,
-			RequestId: req.RequestId,
-			Cancelled: new(false),
-		}
-		if req.MultiSelect {
-			payload.OptionIds = &chosenIDs
-		} else {
-			payload.OptionId = new(chosenIDs[0])
-		}
-		if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionRespondInteraction.Op(), payload); err != nil {
-			pg.mu.Lock()
-			if pg.PromptErrors == nil {
-				pg.PromptErrors = make(map[string]string)
-			}
-			pg.PromptErrors[req.RequestId] = err.Error()
-			pg.mu.Unlock()
-			pg.bump(s)
-			return false
-		}
-	}
-	pg.mu.Lock()
-	pg.ResolvedRequests[req.RequestId] = true
-	pg.clearPromptStateLocked(req.RequestId)
-	pg.mu.Unlock()
-	pg.InteractionReplyInput.Set("")
-	pg.loadSessionEventsRPC(s, sessionID)
-	pg.bump(s)
-	return true
+	return pg.submitMultiQuestionResponse(s, sessionID, req, map[string]chat.PromptItemAnswer{
+		qID: {Selected: chosenIDs},
+	})
 }
 
 func (pg *Page) submitMultiQuestionResponse(
@@ -270,35 +250,7 @@ func (pg *Page) submitMultiQuestionResponse(
 	req protocol.SessionInteractionRequest,
 	answers map[string]chat.PromptItemAnswer,
 ) bool {
-	if len(req.Questions) <= 1 {
-		// Single-question fast path preserves legacy OptionId/OptionIds/Text fields alongside Answers.
-		for _, item := range answers {
-			if strings.TrimSpace(item.Text) != "" && !req.MultiSelect {
-				return pg.respondInteractionRPC(s, sessionID, req.RequestId, strings.TrimSpace(item.Text), false)
-			}
-			picked := make(map[string]bool, len(item.Selected))
-			for _, sel := range item.Selected {
-				picked[sel] = true
-			}
-			if len(picked) > 0 {
-				return pg.submitInteractionResponse(s, sessionID, req, picked)
-			}
-		}
-	}
-	wireAnswers := make(map[string]protocol.SessionQuestionItemAnswer, len(answers))
-	for qid, ans := range answers {
-		var txtPtr *string
-		if trimmed := strings.TrimSpace(ans.Text); trimmed != "" {
-			txtPtr = &trimmed
-		}
-		if len(ans.Selected) == 0 && txtPtr == nil {
-			continue
-		}
-		wireAnswers[qid] = protocol.SessionQuestionItemAnswer{
-			Selected: append([]string(nil), ans.Selected...),
-			Text:     txtPtr,
-		}
-	}
+	wireAnswers := sessionmodel.CleanQuestionAnswers(answers)
 	if len(wireAnswers) == 0 {
 		return false
 	}
@@ -341,7 +293,7 @@ func (pg *Page) removePendingAttachment(s *shell.Shell, idx int) {
 		pg.PendingAttachNames = append(pg.PendingAttachNames[:idx], pg.PendingAttachNames[idx+1:]...)
 	}
 	activeKey := pg.ActiveSessionUIKey
-	if activeKey == "" {
+	if activeKey.IsEmpty() {
 		activeKey = pg.activeSessionKeyLocked()
 	}
 	if ui := pg.SessionUI[activeKey]; ui != nil {
@@ -354,6 +306,9 @@ func (pg *Page) removePendingAttachment(s *shell.Shell, idx int) {
 
 func (pg *Page) executeSlashItem(s *shell.Shell, repo *RepoEntry, sessionID string, item SlashItem) {
 	switch item.Action {
+	case chat.SlashActionCrew:
+		pg.executeSlashCrew(s, sessionID)
+		return
 	case SlashActionCompact:
 		pg.ChatDraft.Set("")
 		pg.compactSessionRPC(s, sessionID)
@@ -365,7 +320,7 @@ func (pg *Page) executeSlashItem(s *shell.Shell, repo *RepoEntry, sessionID stri
 		pg.EditingSeq = 0
 		pg.EditingPreview = ""
 		activeKey := pg.ActiveSessionUIKey
-		if activeKey == "" {
+		if activeKey.IsEmpty() {
 			activeKey = pg.activeSessionKeyLocked()
 		}
 		_ = pg.stepTurnLocked(activeKey, TurnEvent{Kind: TurnEvClearQueue})
@@ -401,7 +356,7 @@ func (pg *Page) executeSlashItem(s *shell.Shell, repo *RepoEntry, sessionID stri
 		}
 		mode := pg.ActivePermissionMode
 		activeKey := pg.ActiveSessionUIKey
-		if activeKey == "" {
+		if activeKey.IsEmpty() {
 			activeKey = pg.activeSessionKeyLocked()
 		}
 		if ui := pg.SessionUI[activeKey]; ui != nil {

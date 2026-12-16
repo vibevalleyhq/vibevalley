@@ -130,7 +130,7 @@ func renderProjectTerminalPane(
 						style.NoShrink(true),
 					).
 					Children(func() {
-						inp := myui.TextInput(searchSig)
+						inp := design.BareInput(searchSig, p)
 						inp.Placeholder(locales.ProjectsSearchTerminal())
 						inp.Label("projects-term-search-input")
 						inp.Style(style.Grow(1), style.MinWidth(0), style.Height(22), style.FontSize(11.5))

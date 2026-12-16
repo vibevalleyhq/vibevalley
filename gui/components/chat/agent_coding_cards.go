@@ -3,7 +3,6 @@ package chat
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -58,11 +57,6 @@ var (
 		style.Align(style.Center),
 		style.Gap(4),
 		style.NoShrink(true),
-	)
-	agentCodingLinePad = style.Of(
-		style.PaddingX(8),
-		style.Width(style.Percent(100)),
-		style.MinWidth(0),
 	)
 	commandRunCardRoot = style.Of(
 		style.Width(style.Percent(100)),
@@ -403,109 +397,4 @@ func agentCodingDiffRow(l DiffLine, p design.Palette) {
 		myui.Text(mark).Style(agentMonoAttrs, agentCodingMark, style.TextColor(markColor))
 		myui.Text(l.Text).Style(agentMonoAttrs, agentCodingLineText, style.TextColor(p.Ink))
 	})
-}
-
-// TerminalLine is one output line; Stderr lines render in the error color.
-type TerminalLine struct {
-	Text   string
-	Stderr bool
-}
-
-// TerminalCardProps configures TerminalCard. MaxLines <= 0 means 12. By default the first
-// MaxLines lines show with a trailing "… N more lines"; Tail shows the last ones with the
-// marker on top instead. ExitCode and Duration apply once Running is false.
-type TerminalCardProps struct {
-	Command  string
-	Cwd      string
-	Lines    []TerminalLine
-	MaxLines int
-	Tail     bool
-	Running  bool
-	ExitCode int
-	Duration time.Duration
-	OnStop   func()
-	OnCopy   func()
-}
-
-// TerminalCard renders a command run: "$ command", cwd, output, and exit-code/duration or a
-// shimmering "Running…" with stop. Labels: terminal-card, terminal-stop, terminal-copy.
-func TerminalCard(props TerminalCardProps, p design.Palette) myui.Element {
-	limit := props.MaxLines
-	if limit <= 0 {
-		limit = 12
-	}
-	n := len(props.Lines)
-	shown, hidden := props.Lines[:min(n, limit)], max(0, n-limit)
-	if props.Tail {
-		shown = props.Lines[hidden:]
-	}
-	moreRow := func() {
-		myui.Text(fmt.Sprintf("… %d more lines", hidden)).Style(agentCaptionAttrs, agentCodingLinePad, style.TextColor(p.Terminal.Foreground.Alpha(0.55)))
-	}
-	return agentCard("terminal-card", p, func() {
-		myui.Row().BaseStyle(agentCodingHeaderRow).Children(func() {
-			design.Icon("terminal", 14, p.Muted)
-			myui.Text("$").Style(agentMonoAttrs, agentCodingMark, style.TextColor(p.Accent), style.FontWeight(design.FontWeightMedium))
-			design.EllipsisText(props.Command, agentMonoAttrs, style.Grow(1), style.MinWidth(0), style.TextColor(p.Ink))
-			if props.Running {
-				design.Spinner(14, p.Accent)
-				agentShimmerText("Running…", agentLabelAttrs, p.Muted, p.Ink, true)
-				if props.OnStop != nil {
-					design.Button("Stop", design.ButtonOptions{Tone: design.ButtonSecondary, Size: design.ControlSizeSM, LeadingIcon: "stop"}, p).
-						Label("terminal-stop").OnClick(props.OnStop)
-				}
-			} else {
-				agentCodingExitBadge(props.ExitCode, props.Duration, p)
-			}
-			if props.OnCopy != nil {
-				design.IconButton("copy", "Copy output", false, p).Label("terminal-copy").OnClick(props.OnCopy)
-			}
-		})
-		if props.Cwd != "" {
-			myui.Row().BaseStyle(agentCodingHeaderRow, style.Gap(4)).Children(func() {
-				design.Icon("folder", 12, p.Faint)
-				design.MiddlePathText(props.Cwd, agentCaptionAttrs, style.Grow(1), style.MinWidth(0), style.TextColor(p.Faint))
-			})
-		}
-		if len(shown) == 0 {
-			return
-		}
-		myui.Column().BaseStyle(agentCodingBlockBase, style.Background(p.Terminal.Background), style.BorderColor(p.Line)).Children(func() {
-			if hidden > 0 && props.Tail {
-				moreRow()
-			}
-			for _, l := range shown {
-				c := p.Terminal.Foreground
-				if l.Stderr {
-					c = p.Berry
-				}
-				myui.Text(l.Text).Style(agentMonoAttrs, agentCodingLinePad, style.TextColor(c))
-			}
-			if hidden > 0 && !props.Tail {
-				moreRow()
-			}
-		})
-	})
-}
-
-func agentCodingExitBadge(code int, d time.Duration, p design.Palette) {
-	tone, icon := design.TagToneOk, "check"
-	if code != 0 {
-		tone, icon = design.TagToneBad, "cross"
-	}
-	myui.Row().BaseStyle(agentCodingBadgeBase).Children(func() {
-		design.TagWithIcon(icon, fmt.Sprintf("exit %d", code), tone, p)
-		if dur := agentFmtDuration(d); dur != "" {
-			agentCaption(dur, p.Faint)
-		}
-	})
-}
-
-// agentCodingBaseName returns the last path segment, trimming trailing slashes.
-func agentCodingBaseName(path string) string {
-	path = strings.TrimRight(path, "/")
-	if i := strings.LastIndexByte(path, '/'); i >= 0 {
-		return path[i+1:]
-	}
-	return path
 }

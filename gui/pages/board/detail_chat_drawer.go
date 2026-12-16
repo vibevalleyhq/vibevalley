@@ -171,7 +171,7 @@ func (pg *Page) renderIssueChatDrawer(s *shell.Shell, p design.Palette, ex *boar
 				style.Align(style.Center), style.Background(p.Side),
 				style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line),
 			).Children(func() {
-				inp := myui.TextInput(draft)
+				inp := design.BareInput(draft, p)
 				inp.Label("issue-chat-input")
 				inp.Placeholder(uxText(s, "发送消息给编排器…", "Message orchestrator…"))
 				inp.Style(style.Grow(1), style.Height(30), style.FontSize(12))

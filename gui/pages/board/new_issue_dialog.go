@@ -280,7 +280,7 @@ func (pg *Page) renderRichNewIssueComposer(s *shell.Shell, p design.Palette, rep
 			title.Label(locales.BoardNewIssueTitle()).Key("board-create-title")
 			title.Style(style.Width(style.Fill), style.MinWidth(0), style.Height(38), style.BorderWidth(0), style.Background(p.Page), style.FontSize(19), style.FontWeight(design.FontWeightSemibold), style.PaddingX(8))
 			title.AutoFocus(myui.FocusOptions{PreventScroll: true})
-			desc := myui.TextAreaBase(ex.createDesc)
+			desc := design.HeadlessTextArea(ex.createDesc)
 			desc.Placeholder(locales.BoardOptionalDescription())
 			desc.Label(locales.BoardOptionalDescription()).Key("board-create-desc")
 			desc.Lines(2, 7)

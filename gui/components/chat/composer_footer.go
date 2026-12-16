@@ -3,6 +3,8 @@ package chat
 import (
 	"fmt"
 	"math"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -231,4 +233,72 @@ func renderComposerFooter(
 					})
 			})
 	})
+}
+
+func renderComposerQueuedPrompts(p design.Palette, props PromptInputProps, readSnap func() ComposerSnapshot) {
+	myui.Dynamic(func() {
+		snap := readSnap()
+		if len(snap.QueuedPrompts) == 0 {
+			return
+		}
+		myui.Column().
+			Label("chat-queued-prompts").
+			Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Padding(6, 10, 6, 10), style.Gap(4), style.Radius(10), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).
+			Children(func() {
+				for qIdx, qItem := range snap.QueuedPrompts {
+					i := qIdx
+					it := qItem
+					txt := strings.TrimSpace(strings.ReplaceAll(it.Text, "\n", " "))
+					if txt == "" && len(it.AttachNames) > 0 {
+						txt = it.AttachNames[0]
+					}
+					if txt == "" && len(it.Attachments) > 0 {
+						txt = design.PickLocale(snap.Zh, fmt.Sprintf("%d 个附件", len(it.Attachments)), fmt.Sprintf("%d attachments", len(it.Attachments)))
+					}
+					clockCol := p.Muted
+					sendTone := design.CompactToneDefault
+					sendTip := design.PickLocale(snap.Zh, "立即发送", "Send now")
+					if it.Paused {
+						clockCol = p.WarnInk
+						sendTone = design.CompactToneAccent
+						sendTip = design.PickLocale(snap.Zh, "点击手动发送（重启恢复项默认不自动发）", "Click to send manually")
+					} else if snap.Working {
+						sendTip = design.PickLocale(snap.Zh, "中断当前轮并立即发送", "Interrupt current turn & send now")
+					}
+					myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Align(style.Center), style.Gap(6)).Children(func() {
+						design.Icon("clock", 11, clockCol)
+						if len(it.Attachments) > 0 {
+							design.Icon("attach", 11, p.Muted)
+						}
+						design.Ellipsis(txt, design.RoleMuted, p, style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0))
+						if props.OnTriggerQueued != nil {
+							design.CompactIconButton("send", sendTip, sendTone, p).
+								Label(fmt.Sprintf("chat-queue-send-%d", i)).
+								OnClick(func() {
+									props.OnTriggerQueued(i)
+								})
+						}
+						design.CompactIconButton("close", locales.CommonCancel(), design.CompactToneDefault, p).
+							Label(fmt.Sprintf("chat-queue-remove-%d", i)).
+							OnClick(func() {
+								if props.OnRemoveQueued != nil {
+									props.OnRemoveQueued(i)
+								}
+							})
+					})
+				}
+			})
+	})
+}
+
+// SetComposerText keeps the editor buffer, undo history and caret in sync when
+// a menu or an earlier message hands control back to the composer.
+func SetComposerText(input *myui.TextAreaElement, text string) {
+	if input == nil || !input.Valid() {
+		return
+	}
+	input.ReplaceText(0, math.MaxInt, text)
+	pos := utf8.RuneCountInString(text)
+	input.Focus()
+	input.SetTextSelection(pos, pos)
 }

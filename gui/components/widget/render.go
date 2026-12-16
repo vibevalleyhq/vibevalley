@@ -362,7 +362,7 @@ func renderNode(
 
 	case "switch":
 		sig := myui.NewSignal(node.Checked)
-		sw := myui.Switch(sig, node.Label)
+		sw := design.SwitchControl(sig, node.Label)
 		if node.OnChange != "" {
 			hid := node.OnChange
 			sw.OnChange(func() {

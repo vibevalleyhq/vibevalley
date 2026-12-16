@@ -434,7 +434,7 @@ func (c *viewCtl) renderSearch() {
 		style.Radius(design.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line),
 	).Children(func() {
 		design.Icon("search", 14, p.Muted)
-		in := myui.TextInputBase(q)
+		in := design.HeadlessInput(q)
 		in.Placeholder("Search steps")
 		in.Label("trajectory-search")
 		in.Style(

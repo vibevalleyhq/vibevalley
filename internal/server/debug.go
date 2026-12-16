@@ -99,6 +99,11 @@ func (d *DebugService) OnCallEnd(caller gateway.CallerContext, op string, bizCod
 	}
 	dur := int64(durationUS)
 	slow := durationUS > 100_000
+	status := "ok"
+	if bizCode != 0 {
+		status = "error"
+	}
+	codeCopy := bizCode
 	ev := debugproto.DebugTimelineEvent{
 		Id:         d.nextEventID.Add(1),
 		Time:       d.store.NowMS(),
@@ -107,6 +112,7 @@ func (d *DebugService) OnCallEnd(caller gateway.CallerContext, op string, bizCod
 		TraceId:    optionalStr(caller.TraceID),
 		DurationUs: &dur,
 		Summary:    fmt.Sprintf("%s -> bizCode=%d (%dus)", op, bizCode, durationUS),
+		Detail:     &debugproto.DebugTimelineDetail{Status: status, BizCode: &codeCopy},
 		Slow:       &slow,
 	}
 	d.mu.Lock()

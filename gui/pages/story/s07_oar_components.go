@@ -240,7 +240,7 @@ func stories07OarComponents() []StorySpec {
 								{
 									ID: "sub-agy", Name: "planner", Role: "Task Decomposition",
 									Runtime: "antigravity", Model: "gemini-3.1-pro", Attribution: "attributed",
-									Status: "completed", Depth: 1, Tokens: 28_400, DurationMs: 9_200,
+									Status: "done", Depth: 1, Tokens: 28_400, DurationMs: 9_200,
 									Summary: "Produced typed OAR workflow specification and verification rubric.",
 								},
 								{

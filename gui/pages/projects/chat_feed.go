@@ -277,6 +277,18 @@ func renderChatFeedStep(
 	case protocol.SessionEventTypeUserMessage:
 		renderChatUserBubble(p, s, pg, opts, ev)
 
+	case protocol.SessionEventTypeSubagentReport:
+		if ev.SubagentReport != nil {
+			foldKey := fmt.Sprintf("subagent-report:%d", ev.Seq)
+			chat.SubagentReportReceipt(p, chat.SubagentReportReceiptProps{
+				Seq:      ev.Seq,
+				Report:   *ev.SubagentReport,
+				Expanded: opts.ExpandedKeys[foldKey],
+				Zh:       zh,
+				OnToggle: func() { pg.toggleChatExpandedKey(s, foldKey) },
+			})
+		}
+
 	case protocol.SessionEventTypeAssistantMessage:
 		renderChatAssistantMessage(p, s, pg, opts, ev, lastUserEv, turnDurationMs, trailing && opts.Working)
 
@@ -302,6 +314,11 @@ func renderChatFeedStep(
 
 	case protocol.SessionEventTypeHookNotice:
 		chat.NoticeRow(p, firstNonEmpty(ev.Text, locales.ChatHookNotice()))
+
+	case protocol.SessionEventTypeSubagentActivity:
+		if ev.SubagentActivity != nil {
+			chat.NoticeRow(p, ev.SubagentActivity.Summary())
+		}
 
 	case protocol.SessionEventTypeLlmRetry:
 		chat.NoticeRow(p, firstNonEmpty(ev.Text, locales.ChatLlmRetry()))
@@ -351,9 +368,9 @@ func renderChatFeedStep(
 }
 
 func renderChatUserBubble(p design.Palette, s *shell.Shell, pg *Page, opts ChatFeedOptions, ev protocol.SessionEvent) {
-	repo := opts.Repo
 	zh := s != nil && s.Locale == protocol.LocaleZh
 	foldKey := fmt.Sprintf("user-fold:%d", ev.Seq)
+	repo := opts.Repo
 	copyKey := fmt.Sprintf("msg-copy:%d", ev.Seq)
 
 	var attViews []chat.AttachmentView
@@ -364,10 +381,17 @@ func renderChatUserBubble(p design.Palette, s *shell.Shell, pg *Page, opts ChatF
 				Name:   attID,
 				Copied: opts.CopiedKeys[fmt.Sprintf("att-copy:%d:%d", ev.Seq, aIdx)],
 			}
-			if cached := pg.cachedAttachmentImage(attID); cached != nil && cached.Source != nil {
-				av.Name = cached.Name
-				av.Image = cached.Source
-				av.RawBytes = cached.Raw
+			if cached := pg.cachedAttachmentImage(attID); cached != nil {
+				if cached.Name != "" {
+					av.Name = cached.Name
+				}
+				av.Mime = cached.Mime
+				av.Size = cached.Size
+				av.IsDocument = cached.IsDoc || chat.IsDocumentFilename(av.Name)
+				if cached.Source != nil {
+					av.Image = cached.Source
+					av.RawBytes = cached.Raw
+				}
 			}
 			attViews = append(attViews, av)
 		}

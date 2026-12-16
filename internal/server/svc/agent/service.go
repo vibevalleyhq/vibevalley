@@ -225,6 +225,7 @@ func Open(ctx context.Context, deps Deps) *Service {
 	svc.loadAddedTemplates()
 	svc.reconcileSessionsOnBoot(ctx)
 	if svc.liveRuntime != nil {
+		svc.bindCrewHooks()
 		svc.triggerRuntimeProbe()
 	}
 	return svc

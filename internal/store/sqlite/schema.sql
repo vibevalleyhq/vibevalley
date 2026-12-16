@@ -278,8 +278,9 @@ CREATE TABLE IF NOT EXISTS session (
     mode TEXT CHECK (mode IS NULL OR mode IN ('interactive', 'execute', 'draft', 'review', 'collaborate', 'daemon')),
     owner_type TEXT CHECK (owner_type IS NULL OR owner_type IN ('issue', 'channel', 'workspace', 'orchestrator')),
     owner_id TEXT,
-    permission_mode TEXT CHECK (permission_mode IS NULL OR permission_mode IN ('ask', 'acceptEdits', 'bypass', 'readOnly', 'plan', 'inherit')),
-    user_questions BOOLEAN
+    user_questions BOOLEAN,
+    permission_mode TEXT CHECK (permission_mode IS NULL OR permission_mode IN ('ask', 'acceptEdits', 'bypass', 'plan')),
+    crew_state TEXT
 );
 CREATE INDEX IF NOT EXISTS session_departed_hired_id ON session (departed, hired_at, id);
 CREATE INDEX IF NOT EXISTS session_owner ON session (owner_type, owner_id, departed, hired_at DESC);

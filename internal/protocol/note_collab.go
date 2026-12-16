@@ -3,7 +3,6 @@ package protocol
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 )
 
 type CanvasGuidanceKind string
@@ -274,28 +273,6 @@ var AllEntityKinds = []EntityKind{
 
 func ParseEntityKind(s string) (EntityKind, bool) {
 	return ParseWireEnum(s, AllEntityKinds)
-}
-
-// ParseEntityKindAlias parses canonical names and legacy aliases ("talk" -> channel, "repo" -> project).
-func ParseEntityKindAlias(raw string) (EntityKind, bool) {
-	switch strings.TrimSpace(raw) {
-	case "channel", "talk":
-		return EntityKindChannel, true
-	case "message":
-		return EntityKindMessage, true
-	case "issue":
-		return EntityKindIssue, true
-	case "project", "repo":
-		return EntityKindProject, true
-	case "note":
-		return EntityKindNote, true
-	case "session":
-		return EntityKindSession, true
-	case "pull":
-		return EntityKindPull, true
-	default:
-		return "", false
-	}
 }
 
 func (k *EntityKind) UnmarshalJSON(data []byte) error {

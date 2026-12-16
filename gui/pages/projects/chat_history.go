@@ -12,6 +12,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 // MergeSessionToolResults merges separate persisted `tool/result` events back onto their matching
@@ -62,6 +63,25 @@ func MergeSessionToolResults(events []protocol.SessionEvent) []protocol.SessionE
 				ev.Output = &v
 			}
 		}
+		if ev.ToolMeta == nil || (ev.ToolMeta.ExitCode == nil && ev.Output != nil) {
+			toolName, act, actText, inStr, outStr := "", "", "", "", ""
+			if ev.Tool != nil {
+				toolName = *ev.Tool
+			}
+			if ev.Action != nil {
+				act = string(*ev.Action)
+			}
+			if ev.ActionText != nil {
+				actText = *ev.ActionText
+			}
+			if ev.Input != nil {
+				inStr = *ev.Input
+			}
+			if ev.Output != nil {
+				outStr = *ev.Output
+			}
+			ev.ToolMeta = sessionmodel.ExtractToolMeta(toolName, act, actText, inStr, outStr, ev.Ok)
+		}
 	}
 	return out
 }
@@ -80,6 +100,10 @@ func isRenderableChatFeedStep(ev protocol.SessionEvent) bool {
 		protocol.SessionEventTypePermissionResolved,
 		protocol.SessionEventTypeInteractionResolved:
 		return true
+	case protocol.SessionEventTypeSubagentReport:
+		return ev.SubagentReport != nil
+	case protocol.SessionEventTypeSubagentActivity:
+		return ev.SubagentActivity != nil
 	case protocol.SessionEventTypeRunEnd:
 		return ev.IsFailure()
 	default:
@@ -105,7 +129,7 @@ func BuildChatFeedEntries(events []protocol.SessionEvent) []ChatFeedEntry {
 	turnHasError := false
 	for _, ev := range normalized {
 		switch ev.Type {
-		case protocol.SessionEventTypeUserMessage, protocol.SessionEventTypeRunStart:
+		case protocol.SessionEventTypeUserMessage, protocol.SessionEventTypeSubagentReport, protocol.SessionEventTypeRunStart:
 			turnHasError = false
 		case protocol.SessionEventTypeRunError:
 			turnHasError = true

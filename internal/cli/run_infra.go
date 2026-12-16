@@ -16,6 +16,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	vdpproto "vibevalley.dev/vibevalley/internal/protocol/vdp"
+	"vibevalley.dev/vibevalley/pkg/nativeabi"
 )
 
 func runSchema(client *Client, cmd SchemaCmd) *Failure {
@@ -158,6 +159,11 @@ func (d doctorCheck) textLine() string {
 			return Line("metrics", status, "snapshot collected")
 		}
 		return Line("metrics", status, d.Why)
+	case "native_abi":
+		if d.Count != nil && d.Why == "" {
+			return Line("native_abi", status, fmt.Sprintf("%d symbols bound", *d.Count))
+		}
+		return Line("native_abi", status, d.Why)
 	default:
 		return Line(d.Check, status, d.Why)
 	}
@@ -179,6 +185,7 @@ func runDoctor(ctx context.Context, client *Client, cmd DoctorCmd) *Failure {
 		},
 		doctorLogsCheck(client.Home),
 		doctorCrashesCheck(client.Home),
+		doctorNativeABICheck(),
 	}
 
 	health, fail := client.ProbeHealth(ctx)
@@ -312,6 +319,59 @@ func doctorCrashesCheck(home string) doctorCheck {
 		latest = reports[n-1]
 	}
 	return doctorCheck{Check: "crashes", OK: true, Count: &n, Latest: latest}
+}
+
+func doctorNativeABICheck() doctorCheck {
+	return evaluateNativeABIReports(nativeabi.RunProbes())
+}
+
+func evaluateNativeABIReports(reports []nativeabi.ProbeReport) doctorCheck {
+	ok := true
+	totalBound := 0
+	var coreFailures []string
+	var degradedNotes []string
+
+	for _, rep := range reports {
+		totalBound += rep.Bound
+		if rep.Subsystem == "os.core" {
+			if !rep.Available || len(rep.Missing) > 0 {
+				ok = false
+				switch {
+				case len(rep.Missing) > 0:
+					coreFailures = append(coreFailures, fmt.Sprintf("%s missing %s", rep.Subsystem, strings.Join(rep.Missing, ", ")))
+				case rep.Detail != "":
+					coreFailures = append(coreFailures, fmt.Sprintf("%s: %s", rep.Subsystem, rep.Detail))
+				default:
+					coreFailures = append(coreFailures, rep.Subsystem+" unavailable")
+				}
+			} else if rep.Degraded && rep.Detail != "" {
+				degradedNotes = append(degradedNotes, fmt.Sprintf("%s (%s)", rep.Subsystem, rep.Detail))
+			}
+			continue
+		}
+
+		if !rep.Available || rep.Degraded || len(rep.Missing) > 0 {
+			switch {
+			case len(rep.Missing) > 0:
+				degradedNotes = append(degradedNotes, fmt.Sprintf("%s degraded (missing: %s)", rep.Subsystem, strings.Join(rep.Missing, ", ")))
+			case rep.Detail != "":
+				degradedNotes = append(degradedNotes, fmt.Sprintf("%s degraded (%s)", rep.Subsystem, rep.Detail))
+			default:
+				degradedNotes = append(degradedNotes, rep.Subsystem+" degraded")
+			}
+		}
+	}
+
+	whyParts := make([]string, 0, len(coreFailures)+len(degradedNotes))
+	whyParts = append(whyParts, coreFailures...)
+	whyParts = append(whyParts, degradedNotes...)
+
+	return doctorCheck{
+		Check: "native_abi",
+		OK:    ok,
+		Count: &totalBound,
+		Why:   strings.Join(whyParts, "; "),
+	}
 }
 
 // ── Setting & VDP Debug commands ─────────────────────────────────────────────

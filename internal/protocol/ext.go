@@ -241,7 +241,7 @@ func (s *Session) IsReadonlyIssueHelper() bool {
 	}
 	return s.Controller == SessionControllerIssueBoard &&
 		s.Policy.Kind == ExecutionPolicyKindDirectCwd &&
-		s.Policy.PermissionMode == SessionPermissionModeReadOnly
+		s.Policy.PermissionMode == SessionPermissionModePlan
 }
 
 func (s *Session) IsBoardWorker() bool {
@@ -326,7 +326,7 @@ func (s *SessionView) IsReadonlyIssueHelper() bool {
 	}
 	return s.Controller == SessionControllerIssueBoard &&
 		s.Policy.Kind == ExecutionPolicyKindDirectCwd &&
-		s.Policy.PermissionMode == SessionPermissionModeReadOnly
+		s.Policy.PermissionMode == SessionPermissionModePlan
 }
 func (s *SessionView) IsBoardWorker() bool {
 	return s.Controller == SessionControllerIssueBoard && !s.IsReadonlyIssueHelper()

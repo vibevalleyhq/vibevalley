@@ -35,6 +35,8 @@ func BuildRulesReport(cfg GuardConfig) RulesReport {
 			{ID: "no-map-any", Scope: "internal/, pkg/", Description: "Forbids map[string]any / map[string]interface{} unless explicitly justified with //ward:allow map-any."},
 			{ID: "no-bare-go", Scope: "internal/, pkg/", Description: "Requires pkg/core.TaskGroup.Go instead of bare go statements."},
 			{ID: "no-bare-print", Scope: "internal/, pkg/ (non-CLI)", Description: "Requires structured slog via pkg/telemetry instead of fmt.Print*/log.Print*."},
+			{ID: "no-unguarded-purego-register", Scope: "all packages (except pkg/nativeabi)", Description: "Forbids panicking purego.RegisterLibFunc calls outside pkg/nativeabi safe symbol probing."},
+			{ID: "no-raw-myui-control", Scope: "gui/pages/*, gui/components/*", Description: "Routes form/input controls through gui/design to buffer UI code from mygo widget API changes."},
 			{ID: "unknown-allow-tag", Scope: "all packages", Description: "Rejects unrecognized //ward:allow <tag> directives."},
 			{ID: "doctor-ratchet", Scope: "ward doctor --strict", Description: "Enforces ward.lock high-water marks: existing hotspots cannot grow and new files cannot exceed max_file_lines."},
 			{ID: "docs", Scope: "ward docs", Description: "Checks local Markdown links, #anchors, AGENTS.md directory accuracy, skill byte budgets, and legacy stack tokens."},

@@ -11,6 +11,7 @@ import (
 
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/widgets"
+	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 type toolEditPair struct {
@@ -297,11 +298,16 @@ func BuildToolPreview(in ToolStepInput) ToolPreviewData {
 		outLines = strings.Count(strings.TrimRight(outText, "\n"), "\n") + 1
 	}
 	failed := in.Ok != nil && !*in.Ok
+	meta := in.Meta
+	desc := firstNonEmpty(payload.ToolSummary, payload.Description)
+	if meta != nil && meta.Summary != "" {
+		desc = meta.Summary
+	}
 	pv := ToolPreviewData{
 		Kind:        ToolPreviewOther,
 		ToolName:    toolName,
 		Title:       toolName,
-		Description: firstNonEmpty(payload.ToolSummary, payload.Description),
+		Description: desc,
 		Output:      outText,
 		OutputLines: outLines,
 		Failed:      failed,
@@ -314,8 +320,24 @@ func BuildToolPreview(in ToolStepInput) ToolPreviewData {
 	if cleanFP != "" {
 		fp = cleanFP
 	}
+	if meta != nil {
+		if meta.FilePath != "" {
+			fp = meta.FilePath
+		}
+		if meta.FileOp != "" {
+			fileOp = string(meta.FileOp)
+		}
+	}
 	cmd := firstNonEmpty(payload.Command, payload.CommandLine, payload.Cmd)
 	cwd := firstNonEmpty(payload.Cwd, payload.WorkDir, payload.WorkDirCap)
+	if meta != nil {
+		if meta.Command != "" {
+			cmd = meta.Command
+		}
+		if meta.Cwd != "" {
+			cwd = meta.Cwd
+		}
+	}
 	oldStr := firstNonEmpty(payload.OldString, payload.OldText, payload.Target, payload.TargetContent)
 	newStr := firstNonEmpty(payload.NewString, payload.NewText, payload.Replacement, payload.ReplacementContent)
 	writeContent := firstNonEmpty(payload.Content, payload.ContentCap, payload.CodeContent)
@@ -353,10 +375,18 @@ func BuildToolPreview(in ToolStepInput) ToolPreviewData {
 		}
 		pv.Title = pv.TodoActiveTitle
 
-	case in.ThreadID != "" || strings.Contains(low, "subagent") || low == "task" || low == "agent":
+	case (meta != nil && meta.Kind == sessionmodel.ToolMetaSubagent) || in.ThreadID != "" || strings.Contains(low, "subagent") || low == "task" || low == "agent":
 		pv.Kind = ToolPreviewSubagent
 		pv.SubagentRole = firstNonEmpty(payload.Role, payload.RoleLower, payload.Agent, payload.Subagent, payload.TypeName)
 		pv.SubagentModel = firstNonEmpty(payload.Model, payload.ModelLower)
+		if meta != nil {
+			if meta.SubagentRole != "" {
+				pv.SubagentRole = meta.SubagentRole
+			}
+			if meta.SubagentModel != "" {
+				pv.SubagentModel = meta.SubagentModel
+			}
+		}
 		pv.SubagentPrompt = firstNonEmpty(payload.Prompt, payload.PromptCap)
 		if payload.Description != "" {
 			pv.Title = payload.Description
@@ -365,11 +395,16 @@ func BuildToolPreview(in ToolStepInput) ToolPreviewData {
 		}
 		pv.Subtitle = pv.SubagentRole
 
-	case in.Action == "run_command" || low == "bash" || low == "run_command" || low == "shell" || low == "exec" || strings.Contains(low, "command") || (cmd != "" && fileOp == ""):
+	case (meta != nil && meta.Kind == sessionmodel.ToolMetaCommand) || in.Action == "run_command" || low == "bash" || low == "run_command" || low == "shell" || low == "exec" || strings.Contains(low, "command") || (cmd != "" && fileOp == ""):
 		pv.Kind = ToolPreviewBash
 		pv.Command = firstNonEmpty(cmd, in.Text)
 		pv.Cwd = cwd
-		pv.ExitCode = parseExitCodeFromOutput(outText, failed)
+		if meta != nil && meta.ExitCode != nil {
+			code := *meta.ExitCode
+			pv.ExitCode = &code
+		} else {
+			pv.ExitCode = parseExitCodeFromOutput(outText, failed)
+		}
 		if pv.Description != "" {
 			pv.Title = pv.Description
 		} else {
@@ -433,6 +468,14 @@ func BuildToolPreview(in ToolStepInput) ToolPreviewData {
 				pv.Added = strings.Count(strings.TrimRight(writeContent, "\n"), "\n") + 1
 			}
 		}
+		if meta != nil && pv.Added == 0 && pv.Removed == 0 {
+			if meta.Additions != nil && *meta.Additions > 0 {
+				pv.Added = *meta.Additions
+			}
+			if meta.Deletions != nil && *meta.Deletions > 0 {
+				pv.Removed = *meta.Deletions
+			}
+		}
 
 	case fileOp == "read" || in.Action == "read_file":
 		pv.Kind = ToolPreviewRead
@@ -447,6 +490,14 @@ func BuildToolPreview(in ToolStepInput) ToolPreviewData {
 			base := max(1, startLine)
 			endLine = base + payload.Limit - 1
 		}
+		if meta != nil {
+			if meta.StartLine != nil && *meta.StartLine > 0 {
+				startLine = *meta.StartLine
+			}
+			if meta.EndLine != nil && *meta.EndLine > 0 {
+				endLine = *meta.EndLine
+			}
+		}
 		pv.StartLine = startLine
 		pv.EndLine = endLine
 		switch {
@@ -458,27 +509,46 @@ func BuildToolPreview(in ToolStepInput) ToolPreviewData {
 			pv.LineRange = fmt.Sprintf("L1–%d", endLine)
 		}
 
-	case in.Action == "web" || strings.Contains(low, "web") || strings.Contains(low, "fetch"):
+	case (meta != nil && meta.Kind == sessionmodel.ToolMetaWeb) || in.Action == "web" || strings.Contains(low, "web") || strings.Contains(low, "fetch"):
 		pv.Kind = ToolPreviewWeb
 		pv.WebURL = firstNonEmpty(payload.URL, payload.URLCap)
 		pv.WebDomain = firstNonEmpty(payload.Domain, extractURLDomain(pv.WebURL))
+		if meta != nil {
+			if meta.URL != "" {
+				pv.WebURL = meta.URL
+			}
+			if meta.Domain != "" {
+				pv.WebDomain = meta.Domain
+			}
+		}
 		pv.Subtitle = firstNonEmpty(payload.Query, payload.QueryCap, pv.WebURL, in.Text)
+		if meta != nil && meta.Query != "" {
+			pv.Subtitle = meta.Query
+		}
 		if pv.Subtitle != "" {
 			pv.Title = pv.Subtitle
 		}
 		pv.WebSources = parseWebSourcesFromOutput(outText, pv.WebURL)
 
-	case in.Action == "search" || low == "grep" || low == "glob" || low == "rg" || low == "ripgrep" || low == "list_dir" || strings.Contains(low, "search") || strings.Contains(low, "find"):
+	case (meta != nil && meta.Kind == sessionmodel.ToolMetaSearch) || in.Action == "search" || low == "grep" || low == "glob" || low == "rg" || low == "ripgrep" || low == "list_dir" || strings.Contains(low, "search") || strings.Contains(low, "find"):
 		pv.Kind = ToolPreviewSearch
 		pv.Subtitle = firstNonEmpty(payload.Pattern, payload.PatternCap, payload.Query, payload.QueryCap, in.Text)
 		pv.SearchDir = firstNonEmpty(payload.SearchPath, payload.SearchDirectory, payload.Directory, payload.DirectoryPath, payload.Path, payload.PathCap)
+		if meta != nil {
+			if meta.Query != "" {
+				pv.Subtitle = meta.Query
+			}
+			if meta.Directory != "" {
+				pv.SearchDir = meta.Directory
+			}
+		}
 		pv.SearchGlob = firstNonEmpty(payload.Glob, payload.Include)
 		if pv.Subtitle != "" {
 			pv.Title = pv.Subtitle
 		}
 		pv.SearchGroups, pv.SearchMatchCount = parseSearchMatchGroups(outText, 12, 4)
 
-	case in.Action == "mcp" || strings.HasPrefix(low, "mcp_") || strings.Contains(low, "mcp"):
+	case (meta != nil && meta.Kind == sessionmodel.ToolMetaMcp) || in.Action == "mcp" || strings.HasPrefix(low, "mcp_") || strings.Contains(low, "mcp"):
 		pv.Kind = ToolPreviewMCP
 		if in.Server != "" {
 			pv.Subtitle = in.Server

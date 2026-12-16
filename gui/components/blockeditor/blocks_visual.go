@@ -36,13 +36,21 @@ func buildChartSpecJSON(c *protocol.BlockChart) string {
 	if kind == "" {
 		kind = "bar"
 	}
-	payload := map[string]any{
-		"type":       kind,
-		"categories": c.Labels,
-		"series":     series,
+	type chartSpecDTO struct {
+		Type       string      `json:"type"`
+		Title      string      `json:"title,omitempty"`
+		Categories []string    `json:"categories"`
+		Series     []seriesDTO `json:"series"`
 	}
-	if c.Title != nil && strings.TrimSpace(*c.Title) != "" {
-		payload["title"] = *c.Title
+	title := ""
+	if c.Title != nil {
+		title = strings.TrimSpace(*c.Title)
+	}
+	payload := chartSpecDTO{
+		Type:       kind,
+		Title:      title,
+		Categories: c.Labels,
+		Series:     series,
 	}
 	b, _ := json.MarshalIndent(payload, "", "  ")
 	return string(b)
@@ -118,7 +126,7 @@ func renderChartBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 
 			myui.Show(showSpec, func() {
 				myui.Box().Style(style.Width(style.Percent(100)), style.Padding(8)).Children(func() {
-					inp := myui.TextAreaBase(specDraft)
+					inp := design.HeadlessTextArea(specDraft)
 					inp.Label("chart-spec-editor-" + blk.ID)
 					inp.Lines(4, 12)
 					inp.Style(
@@ -208,7 +216,7 @@ func renderDiagramBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock
 			}
 
 			myui.Show(editing, func() {
-				inp := myui.TextAreaBase(draft)
+				inp := design.HeadlessTextArea(draft)
 				inp.Label("diagram-source-input-" + blk.ID)
 				inp.Lines(3, 12)
 				inp.Style(
@@ -287,7 +295,7 @@ func renderMathBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) {
 				})
 
 			myui.Show(editing, func() {
-				inp := myui.TextAreaBase(draft)
+				inp := design.HeadlessTextArea(draft)
 				inp.Label("math-input-" + blk.ID)
 				inp.Lines(2, 6)
 				inp.Style(

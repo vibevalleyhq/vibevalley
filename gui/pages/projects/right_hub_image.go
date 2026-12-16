@@ -16,10 +16,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 )
 
-const (
-	rightImageSyncDecodeLimit = 2 << 20 // 2 MiB: decode synchronously for zero flicker
-	rightImageAttachmentPref  = "attachment://"
-)
+const rightImageSyncDecodeLimit = 2 << 20 // 2 MiB: decode synchronously for zero flicker
 
 type rightImageCacheEntry struct {
 	src         myui.ImageSource
@@ -33,14 +30,11 @@ type rightImageCacheEntry struct {
 	errMsg      string
 }
 
-// IsImageFilePath reports whether raw refers to an image file or in-memory image attachment.
+// IsImageFilePath reports whether raw refers to an image file.
 func IsImageFilePath(raw string) bool {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return false
-	}
-	if strings.HasPrefix(trimmed, rightImageAttachmentPref) {
-		return true
 	}
 	parsed, _ := chat.ParseFileLineURL(trimmed)
 	ext := strings.ToLower(filepath.Ext(parsed))
@@ -54,9 +48,6 @@ func IsImageFilePath(raw string) bool {
 
 func resolveRightFileDiskPath(wt, repoPath, rawTarget string) (displayPath, absPath string, focusLine int) {
 	trimmed := strings.TrimSpace(rawTarget)
-	if strings.HasPrefix(trimmed, rightImageAttachmentPref) {
-		return trimmed, "", 0
-	}
 	parsedPath, line := chat.ParseFileLineURL(trimmed)
 	if parsedPath == "" {
 		parsedPath = trimmed
@@ -119,13 +110,13 @@ func rightImageDims(src myui.ImageSource) (float32, float32, bool) {
 	return 0, 0, false
 }
 
-func (pg *Page) loadOrGetRightImage(s *shell.Shell, cacheKey, absPath string) rightImageCacheEntry {
+func (pg *Page) loadOrGetRightImage(s *shell.Shell, cacheKey ImageSourceKey, absPath string) rightImageCacheEntry {
 	pg.mu.Lock()
 	if pg.imagePreviewCache == nil {
-		pg.imagePreviewCache = make(map[string]*rightImageCacheEntry)
+		pg.imagePreviewCache = make(map[ImageSourceKey]*rightImageCacheEntry)
 	}
 	existing := pg.imagePreviewCache[cacheKey]
-	if strings.HasPrefix(cacheKey, rightImageAttachmentPref) {
+	if cacheKey.IsAttachment() {
 		var out rightImageCacheEntry
 		if existing != nil {
 			out = *existing
@@ -187,7 +178,7 @@ func (pg *Page) loadOrGetRightImage(s *shell.Shell, cacheKey, absPath string) ri
 		entry := decodeSync()
 		pg.mu.Lock()
 		if pg.imagePreviewCache == nil {
-			pg.imagePreviewCache = make(map[string]*rightImageCacheEntry)
+			pg.imagePreviewCache = make(map[ImageSourceKey]*rightImageCacheEntry)
 		}
 		cp := entry
 		pg.imagePreviewCache[cacheKey] = &cp
@@ -198,17 +189,17 @@ func (pg *Page) loadOrGetRightImage(s *shell.Shell, cacheKey, absPath string) ri
 	pending := rightImageCacheEntry{byteSize: sz, modUnixNano: modNano, loading: true}
 	pg.mu.Lock()
 	if pg.imagePreviewCache == nil {
-		pg.imagePreviewCache = make(map[string]*rightImageCacheEntry)
+		pg.imagePreviewCache = make(map[ImageSourceKey]*rightImageCacheEntry)
 	}
 	cp := pending
 	pg.imagePreviewCache[cacheKey] = &cp
 	pg.mu.Unlock()
 
-	pg.runBackgroundTask("right-image-decode-"+cacheKey, func(_ context.Context) {
+	pg.runBackgroundTask("right-image-decode-"+cacheKey.TabID(), func(_ context.Context) {
 		decoded := decodeSync()
 		pg.mu.Lock()
 		if pg.imagePreviewCache == nil {
-			pg.imagePreviewCache = make(map[string]*rightImageCacheEntry)
+			pg.imagePreviewCache = make(map[ImageSourceKey]*rightImageCacheEntry)
 		}
 		dcp := decoded
 		pg.imagePreviewCache[cacheKey] = &dcp
@@ -238,7 +229,8 @@ func (pg *Page) openMemoryImageInPrimarySource(s *shell.Shell, repo *RepoEntry, 
 	if cleanTitle == "" {
 		cleanTitle = cleanID
 	}
-	key := rightImageAttachmentPref + cleanID
+	imgKey := AttachmentImageKey(cleanID)
+	tabPath := imgKey.TabID()
 	src, err := myui.DecodeImage(rawBytes)
 	entryCache := rightImageCacheEntry{
 		rawBytes: append([]byte(nil), rawBytes...),
@@ -256,30 +248,31 @@ func (pg *Page) openMemoryImageInPrimarySource(s *shell.Shell, repo *RepoEntry, 
 	}
 
 	openEntry := RightOpenFile{
-		Path:    key,
-		Title:   cleanTitle,
-		Lang:    "image",
-		ErrMsg:  entryCache.errMsg,
-		IsImage: true,
+		Path:         tabPath,
+		AttachmentID: cleanID,
+		Title:        cleanTitle,
+		Lang:         "image",
+		ErrMsg:       entryCache.errMsg,
+		IsImage:      true,
 	}
 
 	pg.mu.Lock()
 	if pg.imagePreviewCache == nil {
-		pg.imagePreviewCache = make(map[string]*rightImageCacheEntry)
+		pg.imagePreviewCache = make(map[ImageSourceKey]*rightImageCacheEntry)
 	}
 	cp := entryCache
-	pg.imagePreviewCache[key] = &cp
-	pg.SelectedFilePath = key
+	pg.imagePreviewCache[imgKey] = &cp
+	pg.SelectedFilePath = tabPath
 	pg.SelectedFileLang = "image"
 	pg.SelectedFileContent = ""
 	pg.SelectedFileError = openEntry.ErrMsg
 	pg.RightPaneOpen = true
 	pg.ActiveRightTab = RightTabFiles
-	pg.ActiveOpenFile = key
+	pg.ActiveOpenFile = tabPath
 
 	found := false
 	for i := range pg.OpenFiles {
-		if pg.OpenFiles[i].Path == key {
+		if pg.OpenFiles[i].Path == tabPath {
 			pg.OpenFiles[i] = openEntry
 			found = true
 			break
@@ -292,15 +285,15 @@ func (pg *Page) openMemoryImageInPrimarySource(s *shell.Shell, repo *RepoEntry, 
 	pg.mu.Unlock()
 
 	pg.ensureRightPaneWideForSplit(720)
-	pg.SelectedFileID.Set(key)
+	pg.SelectedFileID.Set(tabPath)
 	pg.schedulePersistProjectsState(s)
 	pg.bumpDomains(s, DomainRightHub)
 }
 
-func (pg *Page) setRightImageZoom(s *shell.Shell, key string, zoom float32) {
+func (pg *Page) setRightImageZoom(s *shell.Shell, key ImageSourceKey, zoom float32) {
 	pg.mu.Lock()
 	if pg.imageZoom == nil {
-		pg.imageZoom = make(map[string]float32)
+		pg.imageZoom = make(map[ImageSourceKey]float32)
 	}
 	if zoom <= 0 {
 		delete(pg.imageZoom, key)
@@ -311,7 +304,7 @@ func (pg *Page) setRightImageZoom(s *shell.Shell, key string, zoom float32) {
 	pg.bumpDomains(s, DomainRightHub)
 }
 
-func (pg *Page) getRightImageZoom(key string) float32 {
+func (pg *Page) getRightImageZoom(key ImageSourceKey) float32 {
 	pg.mu.Lock()
 	z := pg.imageZoom[key]
 	pg.mu.Unlock()
@@ -333,8 +326,9 @@ func renderProjectImagePane(p design.Palette, s *shell.Shell, pg *Page, open *Ri
 	if open == nil {
 		return
 	}
+	cacheKey := open.ImageKey()
 	absPath := open.AbsPath
-	if absPath == "" && !strings.HasPrefix(open.Path, rightImageAttachmentPref) {
+	if absPath == "" && !cacheKey.IsAttachment() {
 		pg.mu.Lock()
 		repo := pg.activeRepoLocked()
 		wt, repoPath := "", ""
@@ -345,7 +339,6 @@ func renderProjectImagePane(p design.Palette, s *shell.Shell, pg *Page, open *Ri
 		pg.mu.Unlock()
 		_, absPath, _ = resolveRightFileDiskPath(wt, repoPath, open.Path)
 	}
-	cacheKey := open.Path
 	entry := pg.loadOrGetRightImage(s, cacheKey, absPath)
 	zoom := pg.getRightImageZoom(cacheKey)
 	fmtLabel := rightImageFormatLabel(open.Title)

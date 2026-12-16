@@ -503,10 +503,38 @@ type IssueReportMemory struct {
 	Scope IssueReportMemoryScope `json:"scope"`
 }
 
+type IssueCheckResult string
+
+const (
+	IssueCheckResultPass IssueCheckResult = "pass"
+	IssueCheckResultFail IssueCheckResult = "fail"
+)
+
+func ParseIssueCheckResult(s string) (IssueCheckResult, bool) {
+	return parseEnum(s, IssueCheckResultPass, IssueCheckResultFail)
+}
+
+func (r *IssueCheckResult) UnmarshalJSON(data []byte) error {
+	return unmarshalWireEnum(data, "IssueCheckResult", ParseIssueCheckResult, r)
+}
+
+type IssueCheckCompare struct {
+	After  string `json:"after"`
+	Before string `json:"before"`
+	Label  string `json:"label"`
+}
+
+type IssueReportCheck struct {
+	Compare []IssueCheckCompare `json:"compare,omitempty"`
+	Proof   string              `json:"proof"`
+	Result  IssueCheckResult    `json:"result"`
+	Row     string              `json:"row"`
+}
+
 type IssueReport struct {
 	Summary         string              `json:"summary"`
 	Questions       []Question          `json:"questions"`
-	Checks          []json.RawMessage   `json:"checks"`
+	Checks          []IssueReportCheck  `json:"checks"`
 	Remember        []IssueReportMemory `json:"remember"`
 	PrSubmit        bool                `json:"prSubmit"`
 	Answer          *IssueAnswer        `json:"answer,omitempty"`

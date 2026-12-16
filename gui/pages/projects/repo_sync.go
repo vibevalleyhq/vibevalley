@@ -594,7 +594,7 @@ func (pg *Page) finishMount(s *shell.Shell) {
 	pg.bump(s)
 }
 
-func (pg *Page) openWorkspaceSessionRPC(s *shell.Shell, repo *RepoEntry, expectedKey string) string {
+func (pg *Page) openWorkspaceSessionRPC(s *shell.Shell, repo *RepoEntry, expectedKey SessionUIKey) string {
 	if repo == nil {
 		return ""
 	}
@@ -614,7 +614,7 @@ func (pg *Page) openWorkspaceSessionRPC(s *shell.Shell, repo *RepoEntry, expecte
 	effort := pg.ActiveEffort
 	permMode := pg.ActivePermissionMode
 	questions := !pg.DisableUserQuestions
-	if pendingKey != "" {
+	if !pendingKey.IsEmpty() {
 		if pui := pg.SessionUI[pendingKey]; pui != nil {
 			if pui.ActiveRuntime != "" {
 				rt = pui.ActiveRuntime
@@ -725,16 +725,14 @@ func (pg *Page) openWorkspaceSessionRPC(s *shell.Shell, repo *RepoEntry, expecte
 		rt = openedSW.Session.Runtime
 	}
 	var pendingDraftKey string
-	if pendingKey != "" {
+	if !pendingKey.IsEmpty() {
 		pg.migratePendingSessionUILocked(pendingKey, openedID)
-		if _, after, ok := strings.Cut(pendingKey, ":draft:"); ok {
-			pendingDraftKey = after
-		}
+		pendingDraftKey = pendingKey.Draft
 	}
 	tCopy := openedTitle
 	repo.Layout.BindDraftSession(pendingDraftKey, openedID, rt, wt, &tCopy)
 	pg.ensureSessionUIMapLocked()
-	sessKey := "sess:" + openedID
+	sessKey := SessionKey(openedID)
 	ui := pg.SessionUI[sessKey]
 	if ui == nil {
 		ui = pg.defaultSessionUILocked(rt)

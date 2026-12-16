@@ -7,7 +7,7 @@ import (
 )
 
 // A failed workspace open never creates a local session ID or a message.
-func (pg *Page) restoreUnsent(s *shell.Shell, key string, prompt chat.QueuedPrompt) {
+func (pg *Page) restoreUnsent(s *shell.Shell, key SessionUIKey, prompt chat.QueuedPrompt) {
 	pg.mu.Lock()
 	pg.stepTurnLocked(key, TurnEvent{Kind: TurnEvSendFailed, ErrText: locales.ProjectSessionNotOpened()})
 	active := pg.activeSessionKeyLocked() == key
@@ -47,7 +47,7 @@ func (pg *Page) retryDelivery(s *shell.Shell, repo *RepoEntry, m optimisticUserM
 	if repo == nil || m.sessionID == "" || m.sendKey == "" {
 		return
 	}
-	key := "sess:" + m.sessionID
+	key := SessionKey(m.sessionID)
 	ux := chatUXFor(pg)
 	ux.mu.Lock()
 	found := false

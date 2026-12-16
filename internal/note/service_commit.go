@@ -127,6 +127,35 @@ func ingestFilesIntoDoc(doc *CollabDoc, files map[string][]byte, existingPaths m
 	return nil
 }
 
+// SnapshotFromMarkdownSeed materializes a canonical CRDT CollabDoc snapshot from a legacy migration markdown seed payload.
+func SnapshotFromMarkdownSeed(noteType protocol.NoteType, title, rawPayload string, at int64) ([]byte, error) {
+	md := rawPayload
+	if trimmed := strings.TrimSpace(rawPayload); strings.HasPrefix(trimmed, "{") {
+		var envelope struct {
+			Markdown string `json:"markdown"`
+			Content  string `json:"content"`
+		}
+		if err := json.Unmarshal([]byte(trimmed), &envelope); err == nil {
+			if envelope.Markdown != "" {
+				md = envelope.Markdown
+			} else if envelope.Content != "" {
+				md = envelope.Content
+			}
+		}
+	}
+	entryPath := protocol.TypeSpec(noteType).EntryPath
+	content := MarkdownEntryContent(noteType, title, md)
+	doc := NewCollabDoc()
+	if err := ingestFilesIntoDoc(doc, map[string][]byte{entryPath: []byte(content)}, nil); err != nil {
+		return nil, err
+	}
+	summary := "Upgrade markdown seed"
+	if err := doc.Commit(crdt.CommitMeta{Author: "system", Origin: "migration_0014", Summary: &summary, At: at}); err != nil {
+		return nil, err
+	}
+	return doc.ExportSnapshot()
+}
+
 // loadOrBootstrapDoc loads the hot CollabDoc from LRU cache or SQLite snapshot.
 // If SQLite has no snapshot or holds a legacy Rust Loro binary blob that kit/crdt cannot decode,
 // it seamlessly cold-boot seeds a fresh kit/crdt CollabDoc from the on-disk directory files!

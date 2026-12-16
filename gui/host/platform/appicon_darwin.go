@@ -6,14 +6,25 @@ import (
 	"runtime"
 	"sync"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/egoist/mygo"
+	"vibevalley.dev/vibevalley/pkg/nativeabi"
 )
 
 const appleFontSmoothingKey = "AppleFontSmoothing"
 
-var fontSmoothingOnce sync.Once
+var (
+	fontSmoothingOnce sync.Once
+	foundationOnce    sync.Once
+	foundationLib     *nativeabi.Library
+)
+
+func initFoundationABI() *nativeabi.Library {
+	foundationOnce.Do(func() {
+		foundationLib, _ = nativeabi.Open("/System/Library/Frameworks/Foundation.framework/Foundation")
+	})
+	return foundationLib
+}
 
 func init() {
 	DisableDefaultFontSmoothing()
@@ -41,7 +52,7 @@ func nsStringUTF8(s string) objc.ID {
 }
 
 func disableDefaultFontSmoothingFor(key string) {
-	if _, err := purego.Dlopen("/System/Library/Frameworks/Foundation.framework/Foundation", purego.RTLD_LAZY|purego.RTLD_GLOBAL); err != nil {
+	if lib := initFoundationABI(); lib == nil || !lib.OK() {
 		return
 	}
 	clsDefaults := objc.GetClass("NSUserDefaults")

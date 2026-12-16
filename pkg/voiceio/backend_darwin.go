@@ -11,6 +11,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"vibevalley.dev/vibevalley/pkg/nativeabi"
 )
 
 // CoreAudio / AudioToolbox constants for kAudioUnitSubType_VoiceProcessingIO (VPIO).
@@ -77,6 +78,7 @@ type auRenderCallbackStruct struct {
 
 var (
 	darwinAudioOnce sync.Once
+	darwinAudioLib  *nativeabi.Library
 	darwinAudioErr  error
 
 	auComponentFindNext        func(comp uintptr, desc *audioComponentDescription) uintptr
@@ -100,24 +102,42 @@ var (
 	darwinCBOnce   sync.Once
 )
 
-// LoadAudioToolbox dynamically resolves AudioToolbox VPIO symbols via purego (CGO_ENABLED=0).
+func init() {
+	nativeabi.RegisterProbe("voiceio", func() nativeabi.ProbeReport {
+		_ = LoadAudioToolbox()
+		if darwinAudioLib == nil {
+			rep := nativeabi.ProbeReport{Subsystem: "voiceio", Available: false, Degraded: true}
+			if darwinAudioErr != nil {
+				rep.Detail = darwinAudioErr.Error()
+			}
+			return rep
+		}
+		return nativeabi.Summarize("voiceio", darwinAudioLib)
+	})
+}
+
+// LoadAudioToolbox dynamically resolves AudioToolbox VPIO symbols via nativeabi (CGO_ENABLED=0).
 func LoadAudioToolbox() error {
 	darwinAudioOnce.Do(func() {
-		lib, err := purego.Dlopen("/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox", purego.RTLD_LAZY|purego.RTLD_GLOBAL)
+		lib, err := nativeabi.Open("/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox")
 		if err != nil {
 			darwinAudioErr = &DeviceError{Op: "dlopen", Message: "AudioToolbox.framework unavailable", Err: err}
 			return
 		}
-		purego.RegisterLibFunc(&auComponentFindNext, lib, "AudioComponentFindNext")
-		purego.RegisterLibFunc(&auComponentInstanceNew, lib, "AudioComponentInstanceNew")
-		purego.RegisterLibFunc(&auComponentInstanceDispose, lib, "AudioComponentInstanceDispose")
-		purego.RegisterLibFunc(&auUnitSetProperty, lib, "AudioUnitSetProperty")
-		purego.RegisterLibFunc(&auUnitGetProperty, lib, "AudioUnitGetProperty")
-		purego.RegisterLibFunc(&auUnitInitialize, lib, "AudioUnitInitialize")
-		purego.RegisterLibFunc(&auUnitUninitialize, lib, "AudioUnitUninitialize")
-		purego.RegisterLibFunc(&auOutputUnitStart, lib, "AudioOutputUnitStart")
-		purego.RegisterLibFunc(&auOutputUnitStop, lib, "AudioOutputUnitStop")
-		purego.RegisterLibFunc(&auUnitRender, lib, "AudioUnitRender")
+		lib.Bind(&auComponentFindNext, "AudioComponentFindNext")
+		lib.Bind(&auComponentInstanceNew, "AudioComponentInstanceNew")
+		lib.Bind(&auComponentInstanceDispose, "AudioComponentInstanceDispose")
+		lib.Bind(&auUnitSetProperty, "AudioUnitSetProperty")
+		lib.Bind(&auUnitGetProperty, "AudioUnitGetProperty")
+		lib.Bind(&auUnitInitialize, "AudioUnitInitialize")
+		lib.Bind(&auUnitUninitialize, "AudioUnitUninitialize")
+		lib.Bind(&auOutputUnitStart, "AudioOutputUnitStart")
+		lib.Bind(&auOutputUnitStop, "AudioOutputUnitStop")
+		lib.Bind(&auUnitRender, "AudioUnitRender")
+		darwinAudioLib = lib
+		if !lib.OK() {
+			darwinAudioErr = lib.Err()
+		}
 	})
 	return darwinAudioErr
 }

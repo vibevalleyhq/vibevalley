@@ -68,10 +68,12 @@ func (s *Shell) View() {
 			OnShortcut(myui.Cmd, myui.Key1, func() { s.Navigate(string(RouteChannels)) }).
 			OnShortcut(myui.Cmd, myui.Key2, func() { s.Navigate(string(RouteBoard)) }).
 			OnShortcut(myui.Cmd, myui.Key3, func() { s.Navigate(string(RouteProjects)) }).
-			OnShortcut(myui.Cmd, myui.Key4, func() { s.Navigate(string(RouteNotes)) }).
-			OnShortcut(myui.Cmd, myui.Key5, func() { s.Navigate(string(RouteFarm)) }).
-			OnShortcut(myui.Cmd, myui.Key6, func() { s.Navigate(string(RouteRuntimes)) }).
-			OnShortcut(myui.Cmd, myui.Key7, func() { s.Navigate(string(RouteAgents)) }).
+			OnShortcut(myui.Cmd, myui.Key4, func() { s.Navigate(string(RouteSessions)) }).
+			OnShortcut(myui.Cmd, myui.Key5, func() { s.Navigate(string(RouteNotes)) }).
+			OnShortcut(myui.Cmd, myui.Key6, func() { s.Navigate(string(RouteMedia)) }).
+			OnShortcut(myui.Cmd, myui.Key7, func() { s.Navigate(string(RouteFarm)) }).
+			OnShortcut(myui.Cmd, myui.Key8, func() { s.Navigate(string(RouteRuntimes)) }).
+			OnShortcut(myui.Cmd, myui.Key9, func() { s.Navigate(string(RouteAgents)) }).
 			OnShortcut(myui.Cmd|myui.Shift, myui.KeyV, func() { s.ToggleVoiceCall(string(s.Route)) }).
 			OnShortcut(myui.Cmd|myui.Shift, myui.KeyM, func() { s.ToggleVoiceMute() }).
 			OnShortcut(myui.Cmd|myui.Shift, myui.KeyPeriod, func() { s.EmergencyStopComputerAndVoiceTask() }).
@@ -365,13 +367,12 @@ func (s *Shell) renderRail(p design.Palette, connStatus bridge.ConnectionStatus,
 				s.renderRailDivider(p, 4, 4, compact)
 
 				for _, item := range DefaultNavItems {
-					if (item.Group != "setup" && item.Group != "more" && item.Group != "debug") || !s.railVisible(item) {
+					if (item.Group != "setup" && item.Group != "debug") || !s.railVisible(item) {
 						continue
 					}
 					s.renderRailNavSlot(item, navBadgeInfo{}, compact, p)
 				}
 
-				s.renderMore(compact, p)
 				if s.DebugEnabled {
 					s.renderRailNavSlot(NavItem{
 						Route: RouteDevTools, Path: string(RouteDevTools), Icon: "bug", Label: "DevTools",

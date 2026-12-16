@@ -84,12 +84,6 @@ type FileChangeRow struct {
 	Deleted   []string
 }
 
-// LegacyMarkdownSeed holds a pending (NoteID, Payload) seed from `note_change`.
-type LegacyMarkdownSeed struct {
-	NoteID  string
-	Payload string
-}
-
 // NoteCreateCommit carries all inputs for atomically creating a note, its initial version,
 // collab snapshot, file change log, and entity links.
 type NoteCreateCommit struct {

@@ -11,6 +11,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 // PromptQuestionItem describes one question in a single- or multi-question OAR UserQuestionPrompt.
@@ -24,10 +25,36 @@ type PromptQuestionItem struct {
 	Secret      bool
 }
 
-// PromptItemAnswer holds the selected option IDs and/or custom text for one PromptQuestionItem.
-type PromptItemAnswer struct {
-	Selected []string
-	Text     string
+// PromptItemAnswer aliases sessionmodel.QuestionItemAnswer so UI, protocol, and OAR share one answer value shape.
+type PromptItemAnswer = sessionmodel.QuestionItemAnswer
+
+// PromptQuestionsFromModel projects wire/OAR QuestionItems into UI PromptQuestionItems.
+func PromptQuestionsFromModel(items []sessionmodel.QuestionItem) []PromptQuestionItem {
+	if len(items) == 0 {
+		return nil
+	}
+	out := make([]PromptQuestionItem, 0, len(items))
+	for _, qi := range items {
+		opts := make([]PromptOption, 0, len(qi.Options))
+		for _, qo := range qi.Options {
+			opts = append(opts, PromptOption{
+				ID:          qo.ID,
+				Label:       qo.Label,
+				Description: qo.DescriptionText(),
+				Warning:     qo.WarningText(),
+			})
+		}
+		out = append(out, PromptQuestionItem{
+			ID:          qi.ID,
+			Header:      qi.HeaderText(),
+			Question:    qi.Question,
+			Options:     opts,
+			MultiSelect: qi.MultiSelect,
+			AllowOther:  qi.AllowOther,
+			Secret:      qi.Secret,
+		})
+	}
+	return out
 }
 
 // UserQuestionCardProps configures OAR's multi-question, secret-aware UserQuestionCard.

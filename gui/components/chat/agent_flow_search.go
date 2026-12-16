@@ -32,7 +32,7 @@ type SearchSourceListProps struct {
 	LabelPrefix string
 }
 
-// WebSearchSource describes one retrieved source in WebSearchTrail and InlineCitation.
+// WebSearchSource describes one retrieved source in SearchSourceList and InlineCitation.
 type WebSearchSource struct {
 	Title   string
 	Domain  string
@@ -40,49 +40,7 @@ type WebSearchSource struct {
 	URL     string
 }
 
-// SearchKind is the type of one research step in WebSearchTrail.
-type SearchKind string
-
-const (
-	SearchKindSearch SearchKind = "search"
-	SearchKindRead   SearchKind = "read"
-	SearchKindReason SearchKind = "reason"
-)
-
-// SearchStep is one row of the multi-step research spine.
-type SearchStep struct {
-	Kind    SearchKind
-	Title   string
-	Query   string
-	State   AgentStepState
-	Sources []WebSearchSource
-}
-
-// WebSearchTrailProps configures the R2 WebSearchTrail search progress and source list.
-//
-// With Steps empty it shows the single Query header plus a Sources card list; with Steps set it renders the
-// research spine (Query/Searching still drive the header).
-type WebSearchTrailProps struct {
-	Query     string
-	Searching bool
-	Sources   []WebSearchSource
-	OnOpen    func(WebSearchSource)
-	// Steps enables the multi-step research spine.
-	Steps []SearchStep
-}
-
 var (
-	agentFlowSourceChip = style.Of(
-		style.Direction(style.Horizontal),
-		style.Align(style.Center),
-		style.Gap(5),
-		style.MinWidth(0),
-		style.MaxWidth(190),
-		style.Padding(3, 8, 3, 4),
-		style.Radius(design.DefaultRadii.Full),
-		style.BorderWidth(1),
-		style.Cursor(style.CursorPointer),
-	)
 	agentFlowSourceCard = style.Of(
 		style.Direction(style.Vertical),
 		style.Width(style.Percent(100)),
@@ -92,14 +50,6 @@ var (
 		style.Radius(design.DefaultRadii.MD),
 		style.BorderWidth(1),
 		style.Cursor(style.CursorPointer),
-	)
-	agentFlowQueryChip = style.Of(
-		style.Direction(style.Horizontal),
-		style.Align(style.Center),
-		style.MinWidth(0),
-		style.MaxWidth(320),
-		style.Padding(2, 7),
-		style.Radius(design.DefaultRadii.SM),
 	)
 	agentFlowBadgeLetter = style.Of(
 		agentCaptionAttrs,
@@ -290,132 +240,6 @@ func agentFlowSiteBadge(domain string, size float32, p design.Palette) myui.Elem
 		pt.Fill(r, bg, min(r.W, r.H)*0.28)
 		lay := pt.ShapeText(letter, agentFlowBadgeLetter, 0)
 		pt.Text(lay, r.X+(r.W-lay.Width)*0.5, r.Y+(r.H-lay.Height)*0.5, p.OnAccent)
-	})
-}
-
-func agentFlowKindIcon(k SearchKind) string {
-	switch k {
-	case SearchKindRead:
-		return "file"
-	case SearchKindReason:
-		return "idea"
-	}
-	return "search"
-}
-
-// WebSearchTrail renders an agent web-search status header with clickable source cards or a research spine.
-func WebSearchTrail(props WebSearchTrailProps, p design.Palette) myui.Element {
-	total := len(props.Sources)
-	running := props.Searching
-	for _, st := range props.Steps {
-		total += len(st.Sources)
-		running = running || st.State == AgentStepRunning
-	}
-	title := props.Query
-	if title == "" && len(props.Steps) > 0 {
-		title = "Research"
-		if running {
-			title = "Researching…"
-		}
-	}
-	return agentCard("web-search-trail", p, func() {
-		myui.Row().BaseStyle(agentFlowHeaderRow).Style(style.Justify(style.SpaceBetween)).Children(func() {
-			myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.Align(style.Center)).Children(func() {
-				if running {
-					design.Spinner(13, p.Accent)
-				} else {
-					design.Icon("web", design.IconSizeSM, p.Accent)
-				}
-				agentShimmerText(title, agentTitleAttrs, p.Ink, p.Accent, running && len(props.Steps) > 0).Style(style.Grow(1))
-			})
-			design.CountPill(strconv.Itoa(total), !running, p)
-		})
-		if len(props.Steps) > 0 {
-			myui.Column().Style(style.Width(style.Percent(100)), style.MinWidth(0)).Children(func() {
-				for i, st := range props.Steps {
-					agentFlowSearchRow(i, st, i == len(props.Steps)-1, props.OnOpen, p)
-				}
-			})
-		}
-		if len(props.Sources) > 0 {
-			myui.Column().Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
-				for idx, src := range props.Sources {
-					agentFlowSourceRow(idx, src, props.OnOpen, p)
-				}
-			})
-		}
-	})
-}
-
-func agentFlowSourceRow(idx int, s WebSearchSource, onOpen func(WebSearchSource), p design.Palette) {
-	row := myui.ButtonBase().Label(fmt.Sprintf("web-search-source-%d", idx)).BaseStyle(
-		agentFlowSourceCard,
-		style.Background(p.Side),
-		style.BorderColor(p.Line),
-		style.Hover(style.BorderColor(p.LineStrong)),
-		style.FocusVisible(style.BorderColor(p.Focus)),
-	)
-	if onOpen != nil {
-		row.OnClick(func() { onOpen(s) })
-	}
-	row.Children(func() {
-		myui.Row().BaseStyle(agentFlowHeaderRow).Style(style.Gap(6)).Children(func() {
-			if s.Domain != "" {
-				agentFlowSiteBadge(s.Domain, 16, p)
-			}
-			myui.Text(s.Title).Style(agentLabelAttrs, style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0))
-			if s.Domain != "" {
-				myui.Text(s.Domain).Style(agentMonoAttrs, style.TextColor(p.Faint), style.NoShrink(true))
-			}
-		})
-		if s.Snippet != "" {
-			agentBody(s.Snippet, p.Muted, 2)
-		}
-	})
-}
-
-func agentFlowSearchRow(i int, st SearchStep, last bool, onOpen func(WebSearchSource), p design.Palette) {
-	ink := p.Ink
-	if st.State == AgentStepPending || st.State == "" {
-		ink = p.Muted
-	}
-	agentSpineRow(st.State, last, p, func() {
-		myui.Row().BaseStyle(agentFlowHeaderRow).Style(style.Gap(6)).Children(func() {
-			design.Icon(agentFlowKindIcon(st.Kind), design.IconSizeXS, p.Faint)
-			agentShimmerText(st.Title, agentLabelAttrs, ink, p.Accent, st.State == AgentStepRunning).Style(style.Grow(1))
-			if n := len(st.Sources); n > 0 {
-				agentCaption(strconv.Itoa(n)+" results", p.Faint)
-			}
-		})
-		if st.Query != "" {
-			myui.Row().BaseStyle(agentFlowQueryChip, style.Background(p.Hover)).Children(func() {
-				myui.Text("“"+st.Query+"”").Style(agentMonoAttrs, style.TextColor(p.Muted), style.MinWidth(0))
-			})
-		}
-		if len(st.Sources) > 0 {
-			myui.Row().Style(style.Wrap(true), style.Gap(4), style.Width(style.Percent(100)), style.PaddingTop(2)).Children(func() {
-				for j, src := range st.Sources {
-					chip := myui.ButtonBase().Label(fmt.Sprintf("web-search-step-%d-source-%d", i, j)).BaseStyle(
-						agentFlowSourceChip,
-						style.Background(p.Side),
-						style.BorderColor(p.Line),
-						style.Hover(style.BorderColor(p.LineStrong)),
-						style.FocusVisible(style.BorderColor(p.Focus)),
-					)
-					if onOpen != nil {
-						chip.OnClick(func() { onOpen(src) })
-					}
-					chip.Children(func() {
-						agentFlowSiteBadge(src.Domain, 14, p)
-						label := src.Domain
-						if label == "" {
-							label = src.Title
-						}
-						myui.Text(label).Style(agentMonoAttrs, style.TextColor(p.Muted), style.MinWidth(0))
-					})
-				}
-			})
-		}
 	})
 }
 

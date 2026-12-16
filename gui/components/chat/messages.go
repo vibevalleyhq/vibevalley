@@ -22,14 +22,6 @@ type WelcomePromptsProps struct {
 	RenderExtra  func()
 }
 
-// EmptyStateProps is a backward-compatible alias for WelcomePromptsProps.
-type EmptyStateProps = WelcomePromptsProps
-
-// EmptyState forwards to WelcomePrompts for existing callers.
-func EmptyState(p design.Palette, props EmptyStateProps) {
-	WelcomePrompts(p, props)
-}
-
 // WelcomePrompts renders the empty conversation landing stage with workspace/branch/model
 // readiness chips and starter cards that wrap to fit the conversation pane.
 func WelcomePrompts(p design.Palette, props WelcomePromptsProps) {
@@ -136,14 +128,6 @@ type MessageBubbleProps struct {
 	OnOpenFile        func(path string)
 	OnRetry           func()
 	OnEdit            func()
-}
-
-// UserBubbleProps is a backward-compatible alias for MessageBubbleProps.
-type UserBubbleProps = MessageBubbleProps
-
-// UserBubble forwards to MessageBubble for existing callers.
-func UserBubble(p design.Palette, props UserBubbleProps) myui.Element {
-	return MessageBubble(p, props)
 }
 
 // MessageBubble renders a refined user prompt bubble with crisp 1px p.Line border, inline chips,
@@ -253,14 +237,6 @@ type StreamingReplyProps struct {
 	OnRunShellCode func(code string)
 	OnCompareDiff  func()
 	OnOpenFile     func(path string)
-}
-
-// AssistantMessageProps is a backward-compatible alias for StreamingReplyProps.
-type AssistantMessageProps = StreamingReplyProps
-
-// AssistantMessage forwards to StreamingReply for existing callers.
-func AssistantMessage(p design.Palette, props AssistantMessageProps) myui.Element {
-	return StreamingReply(p, props)
 }
 
 // StreamingReply renders borderless Markdown directly on p.Page with code-block action pills
@@ -466,81 +442,6 @@ func OptimisticUserBubbles(p design.Palette, msgs []OptimisticMessage, zh bool, 
 	}
 }
 
-// ErrorBannerProps configures a runtime error banner with rate-limit/quota guidance and retry action.
-type ErrorBannerProps struct {
-	Seq            int64
-	Kind           ErrorKind
-	Badge          string
-	Summary        string
-	ConnectionInfo string
-	ShowSettings   bool
-	SettingsLabel  string
-	CanRetry       bool
-	RetryLabel     string
-	Zh             bool
-	OnOpenSettings func()
-	OnRetry        func()
-}
-
-// ErrorBanner renders an inline run-error card in the conversation timeline.
-func ErrorBanner(p design.Palette, props ErrorBannerProps) {
-	myui.Column().
-		Label(fmt.Sprintf("chat-error-%d", props.Seq)).
-		Style(style.Width(style.Percent(100)), style.Padding(9, 12, 9, 12), style.Gap(6), style.Radius(8), style.Background(p.BadSoft), style.BorderWidth(1), style.BorderColor(p.Berry)).
-		Children(func() {
-			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(8)).Children(func() {
-				design.Tag(props.Badge, design.TagToneBad, p)
-				design.Text(props.Summary, design.RoleMuted, p, style.TextColor(p.Berry), style.Grow(1), style.MinWidth(0))
-				if props.ShowSettings && props.OnOpenSettings != nil {
-					design.ActionButtonWithIcon("settings", props.SettingsLabel, design.ButtonSecondary, p).
-						Label(fmt.Sprintf("chat-error-fix-%d", props.Seq)).
-						Style(style.Height(24), style.PaddingX(8)).
-						OnClick(props.OnOpenSettings)
-				}
-				if props.CanRetry && props.OnRetry != nil {
-					design.ActionButtonWithIcon("retry", props.RetryLabel, design.ButtonSecondary, p).
-						Label(fmt.Sprintf("chat-error-retry-%d", props.Seq)).
-						Style(style.Height(24), style.PaddingX(8)).
-						OnClick(props.OnRetry)
-				}
-			})
-			var guidance string
-			switch props.Kind {
-			case ErrorRateLimit:
-				guidance = design.PickLocale(props.Zh, "请求触发频率限制（429），等待倒计时结束或点击按钮立即重试。", "Rate limited (429). Wait for countdown or retry now.")
-			case ErrorQuota:
-				guidance = design.PickLocale(props.Zh, "当前模型额度不足或配额已用尽，请前往 Settings 检查 Provider 账单或切换模型。", "Quota or billing limit reached. Open Provider Settings to check key or switch model.")
-			case ErrorNetwork:
-				guidance = design.PickLocale(props.Zh, "网络连接中断或超时，请确认网络与代理正常后点击重试。", "Network connection interrupted or timed out. Check network/proxy and retry.")
-			}
-			if guidance != "" {
-				design.Text(guidance, design.RoleCaption, p, style.TextColor(p.Muted))
-			}
-			if props.ConnectionInfo != "" {
-				design.Text(props.ConnectionInfo, design.RoleCode, p, style.TextColor(p.Muted))
-			}
-		})
-}
-
-// CompactedMarker renders the horizontal context-compaction divider in the feed.
-func CompactedMarker(p design.Palette, detail string) {
-	label := locales.ChatContextCompactedAuto()
-	if strings.TrimSpace(detail) != "" {
-		label = locales.ChatContextCompacted() + TruncateRunes(strings.TrimSpace(detail), 48)
-	}
-	myui.Row().
-		Label("chat-compacted-marker").
-		Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(8), style.Padding(4, 0, 4, 0)).
-		Children(func() {
-			myui.Box().Style(style.Grow(1), style.Height(1), style.Background(p.Line))
-			myui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
-				design.Icon("collapse", 11, p.Faint)
-				design.Text(label, design.RoleCaption, p, style.SingleLine(true))
-			})
-			myui.Box().Style(style.Grow(1), style.Height(1), style.Background(p.Line))
-		})
-}
-
 // NoticeRow renders a quiet single-line memory/hook/retry notice in the feed.
 func NoticeRow(p design.Palette, detail string) {
 	label := locales.ChatMemoryRecalled()
@@ -607,39 +508,11 @@ func ChildStepRow(p design.Palette, step ChildStep) {
 		})
 }
 
-// SubagentTranscriptCard renders an inline child-conversation transcript viewer card.
-func SubagentTranscriptCard(p design.Palette, convID string, steps []ChildStep, onClose func()) {
-	myui.Column().
-		Label("chat-subagent-transcript").
-		Style(style.Width(style.Percent(100)), style.Padding(12), style.Gap(8), style.Radius(10), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).
-		Children(func() {
-			myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-					design.Icon("agents", 13, p.Accent)
-					design.Text(locales.ChatSubagentTranscript2()+convID, design.RoleCode, p)
-				})
-				if onClose != nil {
-					design.CompactIconButton("close", locales.CommonClose(), design.CompactToneDefault, p).
-						Label("chat-subagent-close").
-						OnClick(onClose)
-				}
-			})
-			for _, step := range steps {
-				ChildStepRow(p, step)
-			}
-		})
-}
-
 // FollowUpListProps configures post-reply follow-up suggestion pills/cards.
 type FollowUpListProps struct {
 	Items    []NextStepSuggestion
 	OnSelect func(NextStepSuggestion)
 	Zh       bool
-}
-
-// NextStepPills forwards to FollowUpList for existing callers.
-func NextStepPills(p design.Palette, chips []NextStepSuggestion, onSelect func(NextStepSuggestion)) {
-	FollowUpList(p, FollowUpListProps{Items: chips, OnSelect: onSelect})
 }
 
 // FollowUpList renders contextual follow-up suggestion pills with intent icons and refined hover borders.
@@ -682,7 +555,7 @@ func FollowUpList(p design.Palette, props FollowUpListProps) {
 		})
 }
 
-// InlinePartChip renders a `/skill`, `@file`, `#issue`, or `[[note]]` chip.
+// InlinePartChip renders a `/skill`, `@file` (including `@folder/`), `#issue`, or `[[note]]` chip.
 func InlinePartChip(p design.Palette, part DraftInlinePart, onRemove func()) {
 	icon, bg, fg := "file", p.Side, p.Ink
 	switch part.Kind {
@@ -697,17 +570,24 @@ func InlinePartChip(p design.Palette, part DraftInlinePart, onRemove func()) {
 			icon = "media"
 		}
 	}
-	myui.Row().
-		Style(style.Height(24), style.Padding(0, 6, 0, 8), style.Gap(5), style.Align(style.Center), style.Radius(6), style.Background(bg), style.BorderWidth(1), style.BorderColor(p.Line)).
-		Children(func() {
+	chip := myui.Row().
+		Style(style.Height(24), style.Padding(0, 6, 0, 8), style.Gap(5), style.Align(style.Center), style.Radius(6), style.Background(bg), style.BorderWidth(1), style.BorderColor(p.Line))
+	if part.Path != "" {
+		chip.Tooltip(part.Path)
+	}
+	chip.Children(func() {
+		if part.Kind == "file" && !part.IsImage {
+			design.FileIcon(strings.TrimRight(part.Label, "/"), part.IsDir, false, 12.5, p)
+		} else {
 			design.Icon(icon, 12, fg)
-			myui.Text(part.Label).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(fg), style.SingleLine(true))
-			if onRemove != nil {
-				myui.ButtonBase().
-					Label("chat-remove-part-"+part.Key).
-					Style(style.Cursor(style.CursorPointer), style.Padding(2), style.Radius(3), style.Hover(style.Background(p.Hover))).
-					OnClick(onRemove).
-					Children(func() { design.Icon("close", 10, p.Muted) })
-			}
-		})
+		}
+		myui.Text(part.Label).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(fg), style.SingleLine(true))
+		if onRemove != nil {
+			myui.ButtonBase().
+				Label("chat-remove-part-"+part.Key).
+				Style(style.Cursor(style.CursorPointer), style.Padding(2), style.Radius(3), style.Hover(style.Background(p.Hover))).
+				OnClick(onRemove).
+				Children(func() { design.Icon("close", 10, p.Muted) })
+		}
+	})
 }

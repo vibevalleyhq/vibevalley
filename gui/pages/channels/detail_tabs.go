@@ -24,7 +24,7 @@ func (pg *Page) renderChannelIssuesTab(s *shell.Shell, p design.Palette, repoNam
 	ex := pg.getExtra()
 	myui.Column().Style(style.Grow(1), style.Padding(20), style.Gap(10)).Children(func() {
 		myui.Row().Label("channel-issue-quick-create").Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-			tIn := myui.TextInput(ex.issueTitleDraft)
+			tIn := design.BareInput(ex.issueTitleDraft, p)
 			tIn.Placeholder(locales.ChannelsQuickCreateLinkedIssue())
 			tIn.Style(style.Grow(1), style.Height(28), style.FontSize(12))
 			design.ActionButton(locales.ChannelsCreateIssue(), design.ButtonPrimary, p).Label("channel-issue-create").OnClick(func() {

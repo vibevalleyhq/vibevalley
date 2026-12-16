@@ -58,15 +58,15 @@ type NavItem struct {
 	Group   string        // "work" | "setup" | "bottom"
 }
 
-// DefaultNavItems lists VibeValley's primary workbench destinations matching apps/mac/ui/app/places.ts.
+// DefaultNavItems lists VibeValley's primary workbench destinations in top-to-bottom rail order.
 var DefaultNavItems = []NavItem{
 	{Route: RouteInbox, Path: "/inbox", Icon: "inbox", Label: "Inbox", LabelFn: locales.InboxInbox, Group: "work"},
-	{Route: RouteSessions, Path: "/sessions", Icon: "clock", Label: "Sessions", LabelFn: locales.DashboardRuns, Group: "more"},
-	{Route: RouteMedia, Path: "/media", Icon: "media", Label: "Media", LabelFn: locales.MediaMediaLibrary, Group: "more"},
 	{Route: RouteChannels, Path: "/channels", Icon: "chat", Label: "Channels", LabelFn: locales.WebBasePlaceChatLabel, Group: "work"},
 	{Route: RouteBoard, Path: "/board", Icon: "issues", Label: "Board", LabelFn: locales.WebBasePlaceIssuesLabel, Group: "work"},
 	{Route: RouteProjects, Path: "/projects", Icon: "terminal", Label: "Projects", LabelFn: locales.WebBasePlaceWorkspaceName, Group: "work"},
-	{Route: RouteNotes, Path: "/notes", Icon: "media", Label: "Notes", LabelFn: locales.WebBasePlaceContentLabel, Group: "work"},
+	{Route: RouteSessions, Path: "/sessions", Icon: "clock", Label: "Sessions", LabelFn: locales.WebBasePlaceRunsLabel, Group: "work"},
+	{Route: RouteNotes, Path: "/notes", Icon: "notes", Label: "Notes", LabelFn: locales.WebBasePlaceContentLabel, Group: "work"},
+	{Route: RouteMedia, Path: "/media", Icon: "media", Label: "Media", LabelFn: locales.WebBasePlaceMediaLabel, Group: "work"},
 	{Route: RouteFarm, Path: "/farm", Icon: "farm", Label: "Farm", LabelFn: locales.WebBasePlaceFarmLabel, Group: "work"},
 	{Route: RouteRuntimes, Path: "/runtimes", Icon: "runtimes", Label: "Runtimes", LabelFn: locales.RuntimesRuntimes, Group: "setup"},
 	{Route: RouteAgents, Path: "/agents", Icon: "agents", Label: "Teammates", LabelFn: locales.WebBasePlaceTeamLabel, Group: "setup"},
@@ -76,7 +76,6 @@ var DefaultNavItems = []NavItem{
 
 // Shell owns reactive window-level workbench state without importing gui/desktop.
 type Shell struct {
-	railPins    map[RouteID]bool
 	InboxUnread func() int
 
 	mu sync.RWMutex
@@ -220,7 +219,6 @@ func NewShellWithOptions(b *bridge.Bridge, host *platform.Host, dark bool, opts 
 		fn()
 	})
 	sh := &Shell{
-		railPins:        loadedPrefs.RailPins,
 		Store:           st,
 		Bridge:          b,
 		Host:            host,

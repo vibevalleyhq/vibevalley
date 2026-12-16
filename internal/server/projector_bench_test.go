@@ -32,7 +32,7 @@ func BenchmarkProjectorFlushSessionsAndInbox(b *testing.B) {
 			Name:       fmt.Sprintf("Worker %d", i+1),
 			Profile:    &profile,
 			Runtime:    "claude",
-			Policy:     protocol.ExecutionPolicyDirectCwd(nil, protocol.SessionPermissionModeReadOnly),
+			Policy:     protocol.ExecutionPolicyDirectCwd(nil, protocol.SessionPermissionModePlan),
 			Bindings: []protocol.ContextRef{
 				protocol.ContextRefRepository(fmt.Sprintf("repo-%d", i%4)),
 			},

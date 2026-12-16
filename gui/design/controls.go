@@ -447,3 +447,61 @@ func Textarea(value *myui.Signal[string], opts TextareaOptions, p Palette) *myui
 	}
 	return ta
 }
+
+// BareInput renders a single-line text input pre-styled with Papertrails Sans font and Ink color,
+// preserving full TextInputElement chaining (.Placeholder, .Label, .Password, .OnSubmit, .Style).
+func BareInput(value *myui.Signal[string], p Palette) *myui.TextInputElement {
+	if value == nil {
+		value = myui.NewSignal("")
+	}
+	inp := myui.TextInput(value)
+	inp.Style(
+		style.TextColor(p.Ink),
+		style.Font(DefaultTypography.Sans),
+	)
+	return inp
+}
+
+// BareTextArea renders a multi-line text area pre-styled with Papertrails Sans font and Ink color,
+// preserving full TextAreaElement chaining (.Lines, .Placeholder, .Label, .OnTextKey, .Style).
+func BareTextArea(value *myui.Signal[string], p Palette) *myui.TextAreaElement {
+	if value == nil {
+		value = myui.NewSignal("")
+	}
+	ta := myui.TextArea(value)
+	ta.Style(
+		style.TextColor(p.Ink),
+		style.Font(DefaultTypography.Sans),
+	)
+	return ta
+}
+
+// SwitchControl wraps myui.Switch so callers do not depend directly on raw myui switch constructors.
+func SwitchControl(checked *myui.Signal[bool], label string) myui.Element {
+	if checked == nil {
+		checked = myui.NewSignal(false)
+	}
+	return myui.Switch(checked, label)
+}
+
+// HeadlessInput wraps myui.TextInputBase for custom-chromed inline search or edit containers.
+func HeadlessInput(value *myui.Signal[string]) *myui.TextInputElement {
+	if value == nil {
+		value = myui.NewSignal("")
+	}
+	return myui.TextInputBase(value)
+}
+
+// HeadlessTextArea wraps myui.TextAreaBase for custom-chromed multi-line composer or code boxes.
+func HeadlessTextArea(value *myui.Signal[string]) *myui.TextAreaElement {
+	if value == nil {
+		value = myui.NewSignal("")
+	}
+	return myui.TextAreaBase(value)
+}
+
+// PathDrag carries a workspace or filesystem file/directory path dragged across panes into drop zones (e.g. ChatUI).
+type PathDrag struct {
+	Path  string
+	IsDir bool
+}

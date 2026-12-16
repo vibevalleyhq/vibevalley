@@ -228,6 +228,7 @@ func sessionEventToToolStepInput(ev protocol.SessionEvent) chat.ToolStepInput {
 		Revision: ev.Revision,
 		Text:     ev.Text,
 		Ok:       ev.Ok,
+		Meta:     ev.ToolMeta,
 	}
 	if ev.Tool != nil {
 		in.Tool = *ev.Tool

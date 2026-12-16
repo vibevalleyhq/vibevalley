@@ -469,7 +469,7 @@ func renderCodeBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) {
 			}
 
 			myui.Show(editing, func() {
-				inp := myui.TextAreaBase(codeDraft)
+				inp := design.HeadlessTextArea(codeDraft)
 				inp.AutoFocus(myui.FocusOptions{})
 				inp.Label("code-textarea-" + blk.ID)
 				if ctx.isEditing(blk.ID) && ctx.OnDraftChange != nil {

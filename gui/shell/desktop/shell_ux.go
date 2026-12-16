@@ -187,12 +187,11 @@ func splitPaneWidthForWindow(windowW float32, ratio float32, sidebarOpen bool) f
 }
 
 type shellLayoutPrefs struct {
-	RailPins       map[RouteID]bool `json:"railPins,omitempty"`
-	SidebarOpen    bool             `json:"sidebarOpen"`
-	SplitPaneOpen  bool             `json:"splitPaneOpen"`
-	SplitRatio     float32          `json:"splitRatio"`
-	SidebarWidth   float32          `json:"sidebarWidth,omitempty"`
-	RightPaneWidth float32          `json:"rightPaneWidth,omitempty"`
+	SidebarOpen    bool    `json:"sidebarOpen"`
+	SplitPaneOpen  bool    `json:"splitPaneOpen"`
+	SplitRatio     float32 `json:"splitRatio"`
+	SidebarWidth   float32 `json:"sidebarWidth,omitempty"`
+	RightPaneWidth float32 `json:"rightPaneWidth,omitempty"`
 }
 
 func loadShellLayoutPrefs(dir string) (shellLayoutPrefs, bool) {
@@ -223,7 +222,6 @@ func (s *Shell) saveLayoutPrefs() {
 	s.mu.RLock()
 	dir := s.prefsDir
 	prefs := shellLayoutPrefs{
-		RailPins:       s.railPins,
 		SidebarOpen:    s.SidebarOpen,
 		SplitPaneOpen:  s.SplitPaneOpen,
 		SplitRatio:     clampSplitRatio(s.SplitRatio),
@@ -500,10 +498,12 @@ func (s *Shell) shortcutCatalog() []shortcutDocRow {
 		{Label: locales.WebBasePlaceChatLabel(), Shortcut: FormatShortcut("Cmd+1")},
 		{Label: locales.WebBasePlaceIssuesLabel(), Shortcut: FormatShortcut("Cmd+2")},
 		{Label: locales.WebBasePlaceWorkspaceName(), Shortcut: FormatShortcut("Cmd+3")},
-		{Label: locales.WebBasePlaceContentLabel(), Shortcut: FormatShortcut("Cmd+4")},
-		{Label: locales.WebBasePlaceFarmLabel(), Shortcut: FormatShortcut("Cmd+5")},
-		{Label: locales.WebBasePlaceRuntimesLabel(), Shortcut: FormatShortcut("Cmd+6")},
-		{Label: locales.WebBasePlaceTeamLabel(), Shortcut: FormatShortcut("Cmd+7")},
+		{Label: locales.WebBasePlaceRunsLabel(), Shortcut: FormatShortcut("Cmd+4")},
+		{Label: locales.WebBasePlaceContentLabel(), Shortcut: FormatShortcut("Cmd+5")},
+		{Label: locales.WebBasePlaceMediaLabel(), Shortcut: FormatShortcut("Cmd+6")},
+		{Label: locales.WebBasePlaceFarmLabel(), Shortcut: FormatShortcut("Cmd+7")},
+		{Label: locales.WebBasePlaceRuntimesLabel(), Shortcut: FormatShortcut("Cmd+8")},
+		{Label: locales.WebBasePlaceTeamLabel(), Shortcut: FormatShortcut("Cmd+9")},
 		{Label: inboxLabel, Shortcut: FormatShortcut("Cmd+I")},
 		{Label: locales.WebBasePlaceSettingsLabel(), Shortcut: FormatShortcut("Cmd+,")},
 		{Label: sidebarLabel, Shortcut: FormatShortcut("Cmd+B")},

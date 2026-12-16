@@ -178,6 +178,8 @@ func StepIcon(ev protocol.SessionEvent) string {
 		return "log"
 	case protocol.SessionEventTypeHookNotice:
 		return "warn"
+	case protocol.SessionEventTypeSubagentReport, protocol.SessionEventTypeSubagentActivity:
+		return "agents"
 	}
 	return "bolt"
 }
@@ -228,8 +230,11 @@ func StepToneOf(ev protocol.SessionEvent) StepTone {
 	case protocol.SessionEventTypeAssistantMessage:
 		return ToneLeaf
 	case protocol.SessionEventTypeLlmRetry, protocol.SessionEventTypePermissionRequest,
-		protocol.SessionEventTypeInteractionRequest, protocol.SessionEventTypeHookNotice:
+		protocol.SessionEventTypeInteractionRequest, protocol.SessionEventTypeHookNotice,
+		protocol.SessionEventTypeSubagentActivity:
 		return ToneWheat
+	case protocol.SessionEventTypeSubagentReport:
+		return ToneWater
 	case protocol.SessionEventTypeRunError:
 		return ToneBerry
 	}

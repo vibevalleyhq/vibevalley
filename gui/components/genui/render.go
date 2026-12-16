@@ -323,7 +323,7 @@ func renderNode(
 	case genuikit.KindSwitch:
 		sig := myui.NewSignal(k.Checked)
 		bindKey := k.Bind
-		myui.Switch(sig, k.Label).OnChange(func() {
+		design.SwitchControl(sig, k.Label).OnChange(func() {
 			updater(bindKey, genuikit.BoolValue(sig.Get()))
 		})
 

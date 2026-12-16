@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -13,8 +14,8 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
 	agentruntime "vibevalley.dev/vibevalley/pkg/agent/runtime"
-
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
+	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 var _ svcagent.LiveRuntimePort = (*Bridge)(nil)
@@ -173,13 +174,11 @@ func convertModelEntries(models []oarcore.ModelInfo) []protocol.ModelEntry {
 
 func toOARPermissionMode(mode protocol.SessionPermissionMode) oarcore.PermissionMode {
 	switch mode {
-	case protocol.SessionPermissionModeInherit:
-		return ""
 	case protocol.SessionPermissionModeAsk:
 		return oarcore.PermissionAsk
 	case protocol.SessionPermissionModeAcceptEdits:
 		return oarcore.PermissionAcceptEdits
-	case protocol.SessionPermissionModePlan, protocol.SessionPermissionModeReadOnly:
+	case protocol.SessionPermissionModePlan:
 		return oarcore.PermissionPlan
 	default:
 		return oarcore.PermissionBypass
@@ -264,9 +263,6 @@ func (b *Bridge) getOrOpenManagedSession(ctx context.Context, req svcagent.LiveS
 		Resume:                resumeOpt,
 		AppendSystemPrompt:    appendSys,
 		AdditionalDirectories: append([]string(nil), req.AdditionalDirectories...),
-	}
-	if req.PermissionMode == protocol.SessionPermissionModeInherit {
-		opts.NativePermissions = oarcore.NativePermissionsInherit
 	}
 	if hostQuestions {
 		opts.UserQuestions = oarcore.UserQuestionsHost
@@ -390,49 +386,31 @@ func (b *Bridge) pumpLiveSession(ms *managedLiveSession, rx <-chan oarcore.Event
 			}
 		case oarcore.EventInteractionRequested:
 			if sink.OnInteractionRequest != nil {
-				opts := make([]protocol.SessionInteractionOption, 0, len(k.Options))
-				for _, o := range k.Options {
-					opts = append(opts, protocol.SessionInteractionOption{
-						Id:          o.ID,
-						Label:       o.Label,
-						Description: o.Description,
-						Warning:     o.Warning,
-					})
-				}
 				var qItems []protocol.SessionQuestionItem
-				firstSecret := false
 				if k.QuestionPrompt != nil && len(k.QuestionPrompt.Questions) > 0 {
-					firstSecret = k.QuestionPrompt.Questions[0].Secret
-					qItems = make([]protocol.SessionQuestionItem, 0, len(k.QuestionPrompt.Questions))
-					for _, qi := range k.QuestionPrompt.Questions {
-						qiOpts := make([]protocol.SessionInteractionOption, 0, len(qi.Options))
-						for _, qo := range qi.Options {
-							qiOpts = append(qiOpts, protocol.SessionInteractionOption{
-								Id:          qo.ID,
-								Label:       qo.Label,
-								Description: qo.Description,
-							})
-						}
-						qItems = append(qItems, protocol.SessionQuestionItem{
-							Id:          qi.ID,
-							Question:    qi.Question,
-							Header:      qi.Header,
-							Options:     qiOpts,
-							MultiSelect: qi.MultiSelect,
-							AllowOther:  qi.AllowOther,
-							Secret:      qi.Secret,
+					qItems = slices.Clone(k.QuestionPrompt.Questions)
+				} else {
+					opts := make([]protocol.SessionInteractionOption, 0, len(k.Options))
+					for _, o := range k.Options {
+						opts = append(opts, protocol.SessionInteractionOption{
+							ID:          o.ID,
+							Label:       o.Label,
+							Description: o.Description,
+							Warning:     o.Warning,
 						})
 					}
+					qItems = []protocol.SessionQuestionItem{{
+						ID:          "q1",
+						Question:    k.QuestionText,
+						Header:      k.Header,
+						Options:     opts,
+						MultiSelect: k.MultiSelect,
+						AllowOther:  k.AllowCustom,
+					}}
 				}
 				sink.OnInteractionRequest(protocol.SessionInteractionRequest{
-					RequestId:   k.RequestID,
-					Question:    k.QuestionText,
-					Options:     opts,
-					AllowCustom: k.AllowCustom,
-					Header:      k.Header,
-					MultiSelect: k.MultiSelect,
-					Secret:      firstSecret,
-					Questions:   qItems,
+					RequestId: k.RequestID,
+					Questions: qItems,
 				})
 			}
 		case oarcore.EventContextCompacted:
@@ -441,15 +419,19 @@ func (b *Bridge) pumpLiveSession(ms *managedLiveSession, rx <-chan oarcore.Event
 			}
 		case oarcore.EventSubagentSpawned:
 			if sink.OnSubagentActivity != nil {
-				name := ""
+				name, detail := "", ""
 				if k.AgentName != nil {
 					name = *k.AgentName
 				}
-				detail := ""
 				if k.Task != nil {
 					detail = *k.Task
 				}
-				sink.OnSubagentActivity(k.ThreadID, name, "spawned", detail)
+				sink.OnSubagentActivity(sessionmodel.SubagentActivity{
+					ThreadID:  k.ThreadID,
+					AgentName: name,
+					Phase:     sessionmodel.SubagentPhaseSpawned,
+					Detail:    detail,
+				})
 			}
 		case oarcore.EventSubagentStatusChanged:
 			if sink.OnSubagentActivity != nil {
@@ -457,19 +439,31 @@ func (b *Bridge) pumpLiveSession(ms *managedLiveSession, rx <-chan oarcore.Event
 				if k.MessageOpt != nil {
 					detail = *k.MessageOpt
 				}
-				sink.OnSubagentActivity(k.ThreadID, "", string(k.Status), detail)
+				sink.OnSubagentActivity(sessionmodel.SubagentActivity{
+					ThreadID: k.ThreadID,
+					Phase:    sessionmodel.NormalizeSubagentActivityPhase(string(k.Status)),
+					Detail:   detail,
+				})
 			}
 		case oarcore.EventSubagentWait:
 			if sink.OnSubagentActivity != nil {
-				st := "resumed"
+				phase := sessionmodel.SubagentPhaseResumed
 				if k.Waiting {
-					st = "waiting"
+					phase = sessionmodel.SubagentPhaseWaiting
 				}
-				sink.OnSubagentActivity(k.ThreadID, "", st, strings.Join(k.Targets, ", "))
+				sink.OnSubagentActivity(sessionmodel.SubagentActivity{
+					ThreadID: k.ThreadID,
+					Phase:    phase,
+					Targets:  slices.Clone(k.Targets),
+				})
 			}
 		case oarcore.EventSubagentMessage:
 			if sink.OnSubagentActivity != nil {
-				sink.OnSubagentActivity(k.ThreadID, "", "message", k.Text)
+				sink.OnSubagentActivity(sessionmodel.SubagentActivity{
+					ThreadID: k.ThreadID,
+					Phase:    sessionmodel.SubagentPhaseRunning,
+					Detail:   k.Text,
+				})
 			}
 		case oarcore.EventError:
 			if sink.OnError != nil {
@@ -600,6 +594,7 @@ func (b *Bridge) SendTurn(ctx context.Context, req svcagent.LiveTurnRequest, sin
 	defer func() {
 		clearActive()
 		turn.finish()
+		b.scheduleIdleCrewReportDrain(req.Open.SessionID)
 	}()
 
 	promptText := req.Prompt
@@ -614,7 +609,7 @@ func (b *Bridge) SendTurn(ctx context.Context, req svcagent.LiveTurnRequest, sin
 		if att.Path == "" {
 			continue
 		}
-		if strings.HasPrefix(strings.ToLower(att.MimeType), "image/") {
+		if _, ok := oarcore.DetectImageMime(nil, att.Path); ok || isOARRasterImageMime(att.MimeType) {
 			blocks = append(blocks, oarcore.ImageBlock(att.Path))
 		} else {
 			blocks = append(blocks, oarcore.FileBlock(att.Path, nil))
@@ -653,8 +648,12 @@ func (b *Bridge) StopSession(ctx context.Context, sessionID string) error {
 	return ms.sess.Abort(ctx)
 }
 
-// CloseSession disposes and removes a persistent live OAR session.
+// CloseSession disposes and removes a persistent live OAR session and any spawned Crew subagents.
 func (b *Bridge) CloseSession(ctx context.Context, sessionID string) error {
+	closeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	b.closeCrewForSession(closeCtx, sessionID)
+
 	b.liveMu.Lock()
 	ms := b.liveSessions[sessionID]
 	delete(b.liveSessions, sessionID)
@@ -666,13 +665,12 @@ func (b *Bridge) CloseSession(ctx context.Context, sessionID string) error {
 	ms.disposed = true
 	ms.stopTitleWatchLocked()
 	ms.mu.Unlock()
-	closeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
 	ms.sess.Dispose(closeCtx)
 	return nil
 }
 
 func (b *Bridge) closeAllLiveSessions(ctx context.Context) {
+	b.closeAllSessionCrews(ctx)
 	b.liveMu.Lock()
 	all := make([]*managedLiveSession, 0, len(b.liveSessions))
 	for id, ms := range b.liveSessions {
@@ -687,5 +685,14 @@ func (b *Bridge) closeAllLiveSessions(ctx context.Context) {
 		closeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		ms.sess.Dispose(closeCtx)
 		cancel()
+	}
+}
+
+func isOARRasterImageMime(mimeType string) bool {
+	switch strings.ToLower(strings.TrimSpace(mimeType)) {
+	case "image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp":
+		return true
+	default:
+		return false
 	}
 }

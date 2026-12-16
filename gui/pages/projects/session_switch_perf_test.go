@@ -127,19 +127,19 @@ func TestProjectsSessionSwitchNoRedundantRebuildOrGitStorm(t *testing.T) {
 	pg.SessionEventsLoaded["sess-1"] = true
 	pg.SessionEventsLoaded["sess-2"] = true
 	// Configure different RightPaneOpen values per session to verify main stage is NOT torn down.
-	pg.SessionUI["sess:sess-1"] = &SessionUIState{
+	pg.SessionUI[SessionKey("sess-1")] = &SessionUIState{
 		LayoutInitialized: true,
 		RightPaneOpen:     true,
 		ActiveRightTab:    RightTabFiles,
 		RightPaneWidth:    376,
 	}
-	pg.SessionUI["sess:sess-2"] = &SessionUIState{
+	pg.SessionUI[SessionKey("sess-2")] = &SessionUIState{
 		LayoutInitialized: true,
 		RightPaneOpen:     false,
 		ActiveRightTab:    RightTabFiles,
 		RightPaneWidth:    376,
 	}
-	pg.ActiveSessionUIKey = "sess:sess-1"
+	pg.ActiveSessionUIKey = SessionKey("sess-1")
 	pg.mu.Unlock()
 
 	sh.Navigate(string(shell.RouteProjects))

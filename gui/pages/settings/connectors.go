@@ -238,7 +238,7 @@ func (pg *Page) renderConnectorsSettingsPanel(s *shell.Shell, p design.Palette) 
 
 							if wxStatus.State == protocol.ConnectorStateVerify {
 								myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-									codeIn := myui.TextInput(ex.connectorVerifyCode)
+									codeIn := design.BareInput(ex.connectorVerifyCode, p)
 									codeIn.Placeholder(locales.SettingsCode())
 									codeIn.Style(style.Width(120), style.Height(28), style.FontSize(12))
 									design.ActionButton(locales.SettingsVerify(), design.ButtonPrimary, p).
@@ -303,7 +303,7 @@ func (pg *Page) renderConnectorsSettingsPanel(s *shell.Shell, p design.Palette) 
 						})
 
 					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-						chIn := myui.TextInput(ex.connectorChannelID)
+						chIn := design.BareInput(ex.connectorChannelID, p)
 						chIn.Placeholder("general")
 						chIn.Style(style.Width(140), style.Height(28), style.FontSize(12))
 						design.ActionButton(locales.SettingsBindChannel(), design.ButtonSecondary, p).

@@ -39,16 +39,22 @@ func (l *DebugTimelineLane) UnmarshalJSON(data []byte) error {
 	return protocol.UnmarshalWireEnum(data, "DebugTimelineLane", ParseDebugTimelineLane, l)
 }
 
+type DebugTimelineDetail struct {
+	Status  string  `json:"status,omitempty"`
+	BizCode *uint32 `json:"bizCode,omitempty"`
+	Message *string `json:"message,omitempty"`
+}
+
 type DebugTimelineEvent struct {
-	Id         int64             `json:"id"`
-	Time       int64             `json:"time"`
-	Lane       DebugTimelineLane `json:"lane"`
-	Kind       string            `json:"kind"`
-	TraceId    *string           `json:"traceId,omitempty"`
-	DurationUs *int64            `json:"durationUs,omitempty"`
-	Summary    string            `json:"summary"`
-	Detail     json.RawMessage   `json:"detail,omitempty"`
-	Slow       *bool             `json:"slow,omitempty"`
+	Id         int64                `json:"id"`
+	Time       int64                `json:"time"`
+	Lane       DebugTimelineLane    `json:"lane"`
+	Kind       string               `json:"kind"`
+	TraceId    *string              `json:"traceId,omitempty"`
+	DurationUs *int64               `json:"durationUs,omitempty"`
+	Summary    string               `json:"summary"`
+	Detail     *DebugTimelineDetail `json:"detail,omitempty"`
+	Slow       *bool                `json:"slow,omitempty"`
 }
 
 type DebugTimelineQuery struct {
