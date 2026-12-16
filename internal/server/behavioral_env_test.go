@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -38,11 +39,22 @@ type testEnv struct {
 	note      *svcnote.Service
 }
 
+func TestMain(m *testing.M) {
+	sharedHome, err := os.MkdirTemp("", "vv-server-test-home-*")
+	if err == nil {
+		_ = os.Setenv("HOME", sharedHome)
+	}
+	code := m.Run()
+	if sharedHome != "" {
+		_ = os.RemoveAll(sharedHome)
+	}
+	os.Exit(code)
+}
+
 func newTestEnv(t *testing.T) *testEnv {
 	t.Helper()
 	ctx := context.Background()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
 	workRoot := filepath.Join(home, "work")
 
 	wxMock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

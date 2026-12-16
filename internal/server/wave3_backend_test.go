@@ -15,6 +15,7 @@ import (
 )
 
 func TestVV007WatchTopicMonotonicPublishRejectsStaleSeq(t *testing.T) {
+	t.Parallel()
 	topic := feed.NewWatchTopic("v0", 0)
 	s5 := topic.Publish(5, "v5")
 	if s5.Seq != 5 || s5.Data != "v5" {
@@ -33,6 +34,7 @@ func TestVV007WatchTopicMonotonicPublishRejectsStaleSeq(t *testing.T) {
 }
 
 func TestVV004VV033VV037VV038BackendContractsAndStreaming(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	home := t.TempDir()
 	app, err := CreateAppWithOverrides(ctx, Config{

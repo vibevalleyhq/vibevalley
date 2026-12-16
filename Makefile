@@ -78,12 +78,23 @@ test: ## Run Go unit tests (pass ARGS=...)
 	go test $(ARGS) ./...
 
 RACE_PKGS ?= ./internal/... ./pkg/oar/... ./pkg/agent/... ./pkg/db/... ./pkg/crdt/... ./pkg/cache/... ./pkg/net/... ./gui/state/... ./gui/host/...
+GORACE ?= atexit_sleep_ms=0
 
 race: ## Run Go race detector on concurrency & storage packages (CGO_ENABLED=1, pass ARGS=... or RACE_PKGS=...)
-	CGO_ENABLED=1 go test -race $(ARGS) $(RACE_PKGS)
+	GORACE="$(GORACE)" CGO_ENABLED=1 go test -race $(ARGS) $(RACE_PKGS)
+
+race-changed: ## Run Go race detector only on packages changed vs origin/main
+	@set -euo pipefail; \
+	pkgs="$$(git diff --name-only origin/main...HEAD -- '*.go' | awk -F/ 'NF>1{sub(/\/[^\/]+$$/, ""); print "./"$$0} NF==1{print "."}' | sort -u | tr '\n' ' ')"; \
+	if [ -z "$${pkgs// }" ]; then \
+		echo "No Go packages changed vs origin/main"; \
+	else \
+		echo "GORACE=$(GORACE) CGO_ENABLED=1 go test -race $(ARGS) $$pkgs"; \
+		GORACE="$(GORACE)" CGO_ENABLED=1 go test -race $(ARGS) $$pkgs; \
+	fi
 
 race-all: ## Run Go race detector across every package (CGO_ENABLED=1, pass ARGS=...)
-	CGO_ENABLED=1 go test -race $(ARGS) ./...
+	GORACE="$(GORACE)" CGO_ENABLED=1 go test -race $(ARGS) ./...
 
 ward: $(WARD_BIN) ## Run cmd/ward with arbitrary arguments (pass ARGS=...)
 	$(WARD_BIN) $(ARGS)

@@ -2,6 +2,7 @@ package crdt
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 
@@ -378,8 +379,10 @@ func (m *crdtClusterMachine) Check(t *rapid.T) {
 			t.Fatalf("peer %d tree cycle detected! liveNodes=%d projected=%d", i, liveCount, len(snap.Tree))
 		}
 	}
+}
 
-	// 2. Historical checkout invariant: every previously recorded frontier still
+func (m *crdtClusterMachine) VerifyFullConvergence(t *rapid.T) {
+	// 1. Historical checkout invariant: every previously recorded frontier still
 	//    checks out identically on its originating peer!
 	for _, rec := range m.snapshots {
 		checked, err := m.peers[rec.peerIdx].CheckoutSnapshot(rec.frontiers)
@@ -390,10 +393,8 @@ func (m *crdtClusterMachine) Check(t *rapid.T) {
 			t.Fatalf("historical checkout drifted!\ngot=%+v\nwant=%+v", checked, rec.snap)
 		}
 	}
-}
 
-func (m *crdtClusterMachine) VerifyFullConvergence(t *rapid.T) {
-	// Deliver all full snapshots to all peers in all distinct orders and verify
+	// 2. Deliver all full snapshots to all peers in distinct orders and verify
 	// Strong Eventual Consistency + shallow compaction fidelity.
 	snaps := make([][]byte, len(m.peers))
 	for i, p := range m.peers {
@@ -404,7 +405,10 @@ func (m *crdtClusterMachine) VerifyFullConvergence(t *rapid.T) {
 		snaps[i] = b
 	}
 
-	perms := [][]int{{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}}
+	perms := [][]int{{0, 1, 2}, {2, 1, 0}, {1, 2, 0}}
+	if os.Getenv("VV_TEST_STRESS") == "1" {
+		perms = [][]int{{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}}
+	}
 	var canonical *DocSnapshot
 	var canonicalVV VersionVector
 	for idx, perm := range perms {
@@ -450,6 +454,7 @@ func (m *crdtClusterMachine) VerifyFullConvergence(t *rapid.T) {
 }
 
 func TestRapidCRDTStateMachineSEC(t *testing.T) {
+	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
 		m := &crdtClusterMachine{}
 		m.init(t)

@@ -22,7 +22,6 @@ func newTestDebugApp(t *testing.T) *App {
 	t.Helper()
 	ctx := context.Background()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
 	app, err := CreateAppWithOverrides(ctx, Config{
 		Home:         home,
 		WorkRoot:     filepath.Join(home, "work"),
@@ -39,6 +38,7 @@ func newTestDebugApp(t *testing.T) *App {
 }
 
 func TestMCPBatchSizeCapped(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	app := newTestDebugApp(t)
 	mcp := app.Ports().MCP.(*McpService)
@@ -70,6 +70,7 @@ func TestMCPBatchSizeCapped(t *testing.T) {
 }
 
 func TestMcpService(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	app := newTestDebugApp(t)
 	mcp := app.Ports().MCP.(*McpService)
@@ -235,6 +236,7 @@ func TestMcpService(t *testing.T) {
 }
 
 func TestDebugBundleAndSQLRemoteStore(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	app := newTestDebugApp(t)
 
@@ -299,6 +301,7 @@ func TestDebugBundleAndSQLRemoteStore(t *testing.T) {
 }
 
 func TestDebugSnapshotTimelineOverrideAndTrajectoryExport(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	app := newTestDebugApp(t)
 	dbg := app.router.d.debug

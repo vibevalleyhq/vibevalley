@@ -115,6 +115,7 @@ func waitImagePhase(t *testing.T, app *App, jobID string, want protocol.MediaPha
 // from Router.Call through svc/media, internal/media, atomic store transactions, CAS library,
 // transactional outbox channel announcements, and restart recovery.
 func TestM0MediaImageLifecycleFromRouterEntrypoint(t *testing.T) {
+	t.Parallel()
 	png256 := makeServerTestPNG(t, 256, 256)
 	baseReq := func(id, prompt string) protocol.MediaImageRequest {
 		return protocol.MediaImageRequest{

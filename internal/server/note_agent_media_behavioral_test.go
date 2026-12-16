@@ -14,6 +14,7 @@ import (
 )
 
 func TestNoteDocAppendBlockAndReadContent(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	md := "# Design\n\nInitial paragraph.\n"
 	created, err := env.note.Create(env.ctx, protocol.NoteRequest{
@@ -44,6 +45,7 @@ func TestNoteDocAppendBlockAndReadContent(t *testing.T) {
 }
 
 func TestNoteCoverPresetAndAssetImport(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	created, err := env.note.Create(env.ctx, protocol.NoteRequest{
 		Title:    "Cover Note",
@@ -87,6 +89,7 @@ func TestNoteCoverPresetAndAssetImport(t *testing.T) {
 }
 
 func TestNoteHistoryPreviewRestoreForkAndCompact(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	md1 := "# V1\n\nFirst draft."
 	created, err := env.note.Create(env.ctx, protocol.NoteRequest{
@@ -134,6 +137,7 @@ func TestNoteHistoryPreviewRestoreForkAndCompact(t *testing.T) {
 }
 
 func TestNotePresenceUpdateAndCollabImportExport(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	created, _ := env.note.Create(env.ctx, protocol.NoteRequest{Title: "Collab Note", NoteType: protocol.NoteTypeDoc})
 	peer := "peer_1"
@@ -152,6 +156,7 @@ func TestNotePresenceUpdateAndCollabImportExport(t *testing.T) {
 }
 
 func TestNoteFilesWriteReadListAndDelete(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	created, _ := env.note.Create(env.ctx, protocol.NoteRequest{Title: "File Note", NoteType: protocol.NoteTypeDoc})
 
@@ -184,6 +189,7 @@ func TestNoteFilesWriteReadListAndDelete(t *testing.T) {
 }
 
 func TestNoteSuggestionsCreateListAcceptAndReject(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	md := "# Spec\n\nOriginal line.\n"
 	created, _ := env.note.Create(env.ctx, protocol.NoteRequest{
@@ -224,6 +230,7 @@ func TestNoteSuggestionsCreateListAcceptAndReject(t *testing.T) {
 }
 
 func TestNoteCanvasFlowchartTemplateAndPatch(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	canvas, _ := env.note.Create(env.ctx, protocol.NoteRequest{Title: "Flow Canvas", NoteType: protocol.NoteTypeCanvas})
 	if _, err := env.note.CanvasApplyTemplate(env.ctx, protocol.NoteCanvasApplyTemplateRequest{
@@ -235,6 +242,7 @@ func TestNoteCanvasFlowchartTemplateAndPatch(t *testing.T) {
 }
 
 func TestNoteUpdateAndDelete(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	created, _ := env.note.Create(env.ctx, protocol.NoteRequest{Title: "Draft", NoteType: protocol.NoteTypeDoc})
 	renamed := "Published"
@@ -251,6 +259,7 @@ func TestNoteUpdateAndDelete(t *testing.T) {
 }
 
 func TestNoteEmbedUnfurlFallback(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	meta, err := env.note.EmbedUnfurl(env.ctx, protocol.NoteEmbedUnfurlRequest{Url: "https://vibevalley.dev/docs"})
 	if err != nil || meta.CanonicalUrl == "" {
@@ -259,6 +268,7 @@ func TestNoteEmbedUnfurlFallback(t *testing.T) {
 }
 
 func TestAgentUpdateAndDeleteRejectMissing(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	created, err := env.agent.Create(env.ctx, protocol.Agent{
 		Name:    "Rust Porter",
@@ -279,6 +289,7 @@ func TestAgentUpdateAndDeleteRejectMissing(t *testing.T) {
 }
 
 func TestAgentSessionStopAndConfigUpdate(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	ws, err := env.agent.SessionOpenWorkspace(env.ctx, protocol.SessionOpenWorkspaceInput{
 		Runtime: "vivian",
@@ -303,6 +314,7 @@ func TestAgentSessionStopAndConfigUpdate(t *testing.T) {
 }
 
 func TestAgentMemoryPreviewDeleteAndRecallLimit(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	tpls := env.agent.TemplateList(env.ctx)
 	installed, _ := env.agent.TemplateInstall(env.ctx, protocol.AgentTemplateInstallInput{Id: tpls[0].Id})
@@ -329,6 +341,7 @@ func TestAgentMemoryPreviewDeleteAndRecallLimit(t *testing.T) {
 }
 
 func TestAgentRuntimeRefreshAndMcpUninstall(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	info, err := env.agent.RuntimeRefresh(env.ctx, "claude")
 	if err != nil || info.Id != "claude" {
@@ -347,6 +360,7 @@ func TestAgentRuntimeRefreshAndMcpUninstall(t *testing.T) {
 }
 
 func TestRepoValidateRejectsInvalidNameAndDuplicateCreate(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	if v := env.repo.Validate(protocol.NewRepo{Name: "../escape"}); v.Problem == "" {
 		t.Fatalf("expected validation problem for traversal repo name")
@@ -360,6 +374,7 @@ func TestRepoValidateRejectsInvalidNameAndDuplicateCreate(t *testing.T) {
 }
 
 func TestConnectorVerifyAndListStatuses(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	list := env.connector.Statuses(env.ctx)
 	if len(list) == 0 {
@@ -377,6 +392,7 @@ func TestConnectorVerifyAndListStatuses(t *testing.T) {
 }
 
 func TestMediaDialogueVoiceDesignCloneTranscriptionUnderstanding(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	prov := bindOfflineMossProviderScenes(t, env.app)
 
@@ -474,6 +490,7 @@ func TestMediaDialogueVoiceDesignCloneTranscriptionUnderstanding(t *testing.T) {
 }
 
 func TestMediaJobPreviewReleaseAndAttachmentImportPath(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	prov := bindOfflineMossProviderScenes(t, env.app)
 	tmpFile := filepath.Join(t.TempDir(), "import.txt")

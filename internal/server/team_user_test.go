@@ -89,6 +89,7 @@ func decodeEnvData[T any](t *testing.T, env protocol.Envelope) T {
 }
 
 func TestSoloModeZeroFrictionOutOfTheBox(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cfg := server.ConfigForTest(t.TempDir())
 	if cfg.TeamMode {
@@ -142,6 +143,7 @@ func TestSoloModeZeroFrictionOutOfTheBox(t *testing.T) {
 }
 
 func TestTeamModeUsersRBACPrivateChannelsDMsAndPerUserCollab(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cfg := server.ConfigForTest(t.TempDir())
 	cfg.TeamMode = true

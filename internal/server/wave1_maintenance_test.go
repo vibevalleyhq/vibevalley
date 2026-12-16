@@ -15,6 +15,7 @@ import (
 )
 
 func TestOrchestrationMaintenanceAndDebouncedFeedFlusher(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	home := t.TempDir()
 	now := int64(2_000_000_000_000)
