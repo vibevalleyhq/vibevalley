@@ -66,12 +66,24 @@ func TestShellCommandsLocalizedAndDynamicEntities(t *testing.T) {
 		return false, "", ""
 	}
 
-	// Verify monotonic Cmd+1..8 matching DefaultNavItems visual order + dedicated Inbox shortcut.
+	// Verify monotonic Cmd+1..9 matching DefaultNavItems visual order + dedicated Inbox shortcut.
 	if ok, _, sc := findCmd("nav-channels"); !ok || sc != FormatShortcut("Cmd+1") {
 		t.Fatalf("nav-channels shortcut = %q (ok=%v), want %q", sc, ok, FormatShortcut("Cmd+1"))
 	}
 	if ok, _, sc := findCmd("nav-board"); !ok || sc != FormatShortcut("Cmd+2") {
 		t.Fatalf("nav-board shortcut = %q (ok=%v), want %q", sc, ok, FormatShortcut("Cmd+2"))
+	}
+	if ok, _, sc := findCmd("nav-sessions"); !ok || sc != FormatShortcut("Cmd+4") {
+		t.Fatalf("nav-sessions shortcut = %q (ok=%v), want %q", sc, ok, FormatShortcut("Cmd+4"))
+	}
+	if ok, _, sc := findCmd("nav-notes"); !ok || sc != FormatShortcut("Cmd+5") {
+		t.Fatalf("nav-notes shortcut = %q (ok=%v), want %q", sc, ok, FormatShortcut("Cmd+5"))
+	}
+	if ok, _, sc := findCmd("nav-media"); !ok || sc != FormatShortcut("Cmd+6") {
+		t.Fatalf("nav-media shortcut = %q (ok=%v), want %q", sc, ok, FormatShortcut("Cmd+6"))
+	}
+	if ok, _, sc := findCmd("nav-agents"); !ok || sc != FormatShortcut("Cmd+9") {
+		t.Fatalf("nav-agents shortcut = %q (ok=%v), want %q", sc, ok, FormatShortcut("Cmd+9"))
 	}
 	if ok, _, sc := findCmd("nav-inbox"); !ok || sc != FormatShortcut("Cmd+I") {
 		t.Fatalf("nav-inbox shortcut = %q (ok=%v), want %q", sc, ok, FormatShortcut("Cmd+I"))
@@ -551,51 +563,41 @@ func TestShellDoesNotSwallowQuestionMarkWhileEditingText(t *testing.T) {
 	}
 }
 
-func TestRailPinsAndExactActivity(t *testing.T) {
-	opts := Options{PrefsDir: t.TempDir()}
-	s := NewShellWithOptions(nil, nil, false, opts)
-	s.setRailPin(RouteMedia, true)
-	s.setRailPin(RouteRuntimes, false)
-	s.Close()
-	next := NewShellWithOptions(nil, nil, false, opts)
-	defer next.Close()
-	next.Navigate(string(RouteMedia))
-	for _, it := range DefaultNavItems {
-		if next.navItemActive(it) != (it.Route == RouteMedia) {
-			t.Fatalf("media wrongly activates %s", it.Route)
-		}
-		switch it.Route {
-		case RouteInbox, RouteMedia:
-			if !next.railVisible(it) {
-				t.Fatalf("missing %s", it.Route)
-			}
-		case RouteRuntimes, RouteStory:
-			if next.railVisible(it) {
-				t.Fatalf("unexpected %s", it.Route)
-			}
-		}
-	}
-}
-
-func TestMoreRailStacksActiveTitleBelowIcon(t *testing.T) {
+func TestRailDirectRunsAndMediaWithoutMoreMenu(t *testing.T) {
 	sh := NewShellWithOptions(nil, nil, false, Options{PrefsDir: t.TempDir()})
 	defer sh.Close()
+	sh.OpeningVisible = false
 	sh.SetLocale(protocol.LocaleZh)
-	sh.Navigate(string(RouteSessions))
-	tt := myui.NewTester(func() { sh.renderMore(false, sh.Env.Palette) }, 390, 580)
+	sh.Navigate(string(RouteMedia))
+
+	for _, it := range DefaultNavItems {
+		if sh.navItemActive(it) != (it.Route == RouteMedia) {
+			t.Fatalf("media wrongly activates %s", it.Route)
+		}
+		wantVisible := it.Route != RouteStory
+		if sh.railVisible(it) != wantVisible {
+			t.Fatalf("railVisible(%s) = %v, want %v", it.Route, sh.railVisible(it), wantVisible)
+		}
+	}
+
+	tt := myui.NewTester(sh.View, 1280, 820)
 	defer tt.Close()
 	tt.Frame()
-	slot, ok := tt.Find(locales.RailMore())
-	label, shown := tt.Find(locales.DashboardRuns())
-	if !ok || !shown || label.Empty() || label.Y < slot.Center().Y || label.Y+label.H > slot.Y+slot.H || label.X < slot.X || label.X+label.W > slot.X+slot.W {
-		t.Errorf("active title %+v must fit below the icon in rail slot %+v", label, slot)
+
+	if _, ok := tt.Find(locales.RailMore()); ok {
+		t.Fatal("expected More button removed from left rail")
 	}
-	if err := tt.Click(locales.RailMore()); err != nil {
-		t.Fatal(err)
+	runsSlot, okRuns := tt.Find(locales.WebBasePlaceRunsLabel())
+	mediaSlot, okMedia := tt.Find(locales.WebBasePlaceMediaLabel())
+	if !okRuns || runsSlot.Empty() || !okMedia || mediaSlot.Empty() {
+		t.Fatalf("expected Runs and Media directly visible in left rail, got runs=%+v (%v) media=%+v (%v)", runsSlot, okRuns, mediaSlot, okMedia)
+	}
+	if err := tt.Click(locales.WebBasePlaceRunsLabel()); err != nil {
+		t.Fatalf("click Runs rail button: %v", err)
 	}
 	tt.Frame()
-	if _, ok := tt.Find(locales.MediaMediaLibrary()); !ok {
-		t.Fatal("More menu did not open")
+	if sh.Route != RouteSessions {
+		t.Fatalf("expected RouteSessions after clicking Runs, got %s", sh.Route)
 	}
 	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
 		t.Errorf("untracked %v, static effects %v", tt.Untracked(), tt.StaticEffects())

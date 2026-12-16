@@ -12646,30 +12646,6 @@ func (msgs Messages) RailMore() string {
 	return Catalog.Format(msgs.locale, "railMore", nil)
 }
 
-// RailPin says "Pin to sidebar"
-// in the language the app shows.
-func RailPin() string {
-	return i18n.Say(func(l string) string { return In(l).RailPin() })
-}
-
-// RailPin says "Pin to sidebar"
-// in the language of msgs.
-func (msgs Messages) RailPin() string {
-	return Catalog.Format(msgs.locale, "railPin", nil)
-}
-
-// RailUnpin says "Unpin from sidebar"
-// in the language the app shows.
-func RailUnpin() string {
-	return i18n.Say(func(l string) string { return In(l).RailUnpin() })
-}
-
-// RailUnpin says "Unpin from sidebar"
-// in the language of msgs.
-func (msgs Messages) RailUnpin() string {
-	return Catalog.Format(msgs.locale, "railUnpin", nil)
-}
-
 // RosterAdd says "Add teammate"
 // in the language the app shows.
 func RosterAdd() string {
@@ -18776,6 +18752,30 @@ func WebBasePlaceIssuesLabel() string {
 // in the language of msgs.
 func (msgs Messages) WebBasePlaceIssuesLabel() string {
 	return Catalog.Format(msgs.locale, "webBasePlaceIssuesLabel", nil)
+}
+
+// WebBasePlaceMediaLabel says "Media"
+// in the language the app shows.
+func WebBasePlaceMediaLabel() string {
+	return i18n.Say(func(l string) string { return In(l).WebBasePlaceMediaLabel() })
+}
+
+// WebBasePlaceMediaLabel says "Media"
+// in the language of msgs.
+func (msgs Messages) WebBasePlaceMediaLabel() string {
+	return Catalog.Format(msgs.locale, "webBasePlaceMediaLabel", nil)
+}
+
+// WebBasePlaceRunsLabel says "Runs"
+// in the language the app shows.
+func WebBasePlaceRunsLabel() string {
+	return i18n.Say(func(l string) string { return In(l).WebBasePlaceRunsLabel() })
+}
+
+// WebBasePlaceRunsLabel says "Runs"
+// in the language of msgs.
+func (msgs Messages) WebBasePlaceRunsLabel() string {
+	return Catalog.Format(msgs.locale, "webBasePlaceRunsLabel", nil)
 }
 
 // WebBasePlaceRuntimesLabel says "Environments"
