@@ -293,7 +293,7 @@ func DrawFileIcon(pt *myui.Painter, kind FileIconKind, r myui.Rect, color style.
 				pt.FillPath(sh.Path, c)
 			}
 			if sh.Stroke > 0 {
-				pt.StrokePath(sh.Path, effectiveIconStroke(sh.Stroke, scale), c)
+				pt.StrokePath(sh.Path, effectiveIconStroke(sh.Stroke, scale, minIconScreenStroke), c)
 			}
 		}
 	})

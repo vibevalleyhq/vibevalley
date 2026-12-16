@@ -233,7 +233,7 @@ func BatchBar(p design.Palette, props BatchBarProps) {
 					OnClick(props.OnDelete)
 			}
 			if props.OnClear != nil {
-				design.ActionButton(locales.NotesClear(), design.ButtonGhost, p).
+				design.ActionButton(locales.NotesClearSelection(), design.ButtonGhost, p).
 					Label("batch-clear").
 					Style(style.Height(24), style.PaddingX(8)).
 					OnClick(props.OnClear)

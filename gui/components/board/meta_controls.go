@@ -1,6 +1,7 @@
 package board
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -68,9 +69,7 @@ func OwnerPicker(p design.Palette, props OwnerPickerProps) {
 		Inset: true,
 		Value: func() {
 			trigger := myui.ButtonBase().
-				Label("owner-picker").
-				Style(quietTriggerStyle(p)...).
-				OnClick(func() { open.Set(!open.Peek()) }).
+				Label("owner-picker").Style(quietTriggerStyle(p)...).OnClick(func() { query.Set(""); open.Set(!open.Peek()) }).
 				Children(func() {
 					if props.Current == nil || props.Current.Id == "" {
 						design.Ellipsis(locales.DashboardUnassigned(), design.RoleMuted, p, style.Grow(1), style.MinWidth(0), style.TextColor(p.Faint))
@@ -102,17 +101,19 @@ func OwnerPicker(p design.Palette, props OwnerPickerProps) {
 				myui.Column().Label("owner-picker-popover").Style(style.Width(style.Percent(100)), style.Gap(4)).Children(func() {
 					if len(props.Options) > 4 {
 						design.TextField(query, locales.SharedActionSearch(), p).
-							Label("owner-search-input").
+							AutoFocus().Label("owner-search-input").
 							Style(style.Width(style.Percent(100)))
 					}
 					myui.Dynamic(func() {
 						q := strings.ToLower(strings.TrimSpace(query.Get()))
+						matches := 0
 						unassignedActive := props.Current == nil || props.Current.Id == ""
-						myui.Column().Style(style.Width(style.Percent(100)), style.Gap(2)).Children(func() {
+						myui.Column().Style(style.Width(style.Percent(100)), style.MaxHeight(292), style.Overflow(style.Scroll), style.Gap(2)).Children(func() {
 							if q == "" || strings.Contains(strings.ToLower(locales.DashboardUnassigned()), q) {
+								matches++
 								ownerPopoverRow(p, "owner-option-none", locales.DashboardUnassigned(), "", "", false, false, unassignedActive, func() {
 									open.Set(false)
-									if props.OnSelect != nil {
+									if props.OnSelect != nil && !unassignedActive {
 										props.OnSelect(nil)
 									}
 								})
@@ -123,18 +124,22 @@ func OwnerPicker(p design.Palette, props OwnerPickerProps) {
 								if displayName == "" {
 									displayName = o.Ref.Id
 								}
-								if q != "" && !strings.Contains(strings.ToLower(displayName+" "+o.RuntimeLabel), q) {
+								if q != "" && !strings.Contains(strings.ToLower(displayName+" "+o.RuntimeLabel+" "+o.Ref.Id), q) {
 									continue
 								}
 								active := props.Current != nil && props.Current.Kind == o.Ref.Kind && props.Current.Id == o.Ref.Id
 								showReady := o.Ref.Kind == protocol.ActorRefKindAgent
+								matches++
 								ownerPopoverRow(p, "owner-option-"+o.Ref.Id, displayName, string(o.Ref.Kind), o.RuntimeLabel, showReady, o.Ready, active, func() {
 									open.Set(false)
-									if props.OnSelect != nil {
+									if props.OnSelect != nil && !active {
 										ref := o.Ref
 										props.OnSelect(&ref)
 									}
 								})
+							}
+							if matches == 0 {
+								design.Text(locales.BoardNoOwners(), design.RoleMuted, p, style.Padding(8)).Label("owner-empty")
 							}
 						})
 					})
@@ -215,7 +220,7 @@ func TagEditor(p design.Palette, props TagEditorProps) {
 	}
 	submit := func() {
 		v := strings.TrimSpace(draft.Peek())
-		if v == "" {
+		if v == "" || slices.Contains(props.Tags, v) {
 			return
 		}
 		draft.Set("")
@@ -268,7 +273,7 @@ func TagEditor(p design.Palette, props TagEditorProps) {
 								style.BorderColor(p.Line),
 							).
 							Children(func() {
-								design.Text(tag, design.RoleCaption, p, style.TextColor(p.Ink), style.SingleLine(true))
+								design.Ellipsis(tag, design.RoleCaption, p, style.TextColor(p.Ink), style.MinWidth(0), style.MaxWidth(168))
 							})
 					}
 					myui.Row().
@@ -282,11 +287,17 @@ func TagEditor(p design.Palette, props TagEditorProps) {
 			design.Popover(trigger, open, design.PopoverOptions{Width: 252, Placement: &place}, func() {
 				myui.Column().Label("tag-editor-popover").Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
 					myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(6)).Children(func() {
-						design.TextField(draft, placeholder, p).
-							OnSubmit(submit).
-							Label("tag-add-input").
-							Style(style.Grow(1), style.MinWidth(0))
-						design.ActionButton(locales.RuntimesAdd(), design.ButtonSecondary, p).
+						input := design.TextField(draft, placeholder, p)
+						input.AutoFocus().Label("tag-add-input").Style(style.Grow(1), style.MinWidth(0))
+						input.OnSubmit(func() {
+							if !input.Composing() {
+								submit()
+							}
+						})
+						design.ActionButton(locales.RuntimesAdd(), design.ButtonSecondary, p).Disabled(func() bool {
+							tag := strings.TrimSpace(draft.Get())
+							return tag == "" || slices.Contains(props.Tags, tag)
+						}).
 							Label("tag-add-submit").
 							OnClick(submit)
 					})
@@ -296,8 +307,7 @@ func TagEditor(p design.Palette, props TagEditorProps) {
 								tag := t
 								myui.Row().
 									Style(
-										style.Height(22),
-										style.PaddingX(6),
+										style.Height(26), style.MaxWidth(style.Fill), style.PaddingX(6),
 										style.Gap(4),
 										style.Align(style.Center),
 										style.Radius(design.DefaultRadii.SM),
@@ -306,11 +316,11 @@ func TagEditor(p design.Palette, props TagEditorProps) {
 										style.BorderColor(p.Line),
 									).
 									Children(func() {
-										design.Text(tag, design.RoleCaption, p, style.TextColor(p.Ink), style.SingleLine(true))
+										design.Ellipsis(tag, design.RoleCaption, p, style.TextColor(p.Ink), style.MinWidth(0), style.MaxWidth(168))
 										if props.OnRemove != nil {
 											myui.ButtonBase().
 												Label("tag-remove-"+tag).
-												Style(style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).
+												Style(style.Width(22), style.Height(22), style.Radius(6), style.Hover(style.Background(p.BadSoft)), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).
 												OnClick(func() { props.OnRemove(tag) }).
 												Children(func() {
 													design.Icon("close", 10, p.Muted)
@@ -328,10 +338,11 @@ func TagEditor(p design.Palette, props TagEditorProps) {
 
 // DatePropertyEditorProps configures the interactive StartAt/DueAt date property editor.
 type DatePropertyEditorProps struct {
-	Label        string
-	Value        *int64
-	TestIDPrefix string
-	OnChange     func(next *int64)
+	Label          string
+	Value          *int64
+	TestIDPrefix   string
+	MinDay, MaxDay *int64
+	OnChange       func(next *int64)
 }
 
 // FormatISODate formats a Unix-ms timestamp as YYYY-MM-DD in UTC.
@@ -365,7 +376,13 @@ func DatePropertyEditor(p design.Palette, props DatePropertyEditorProps) {
 	dateInput := myui.NewSignal(initial)
 	calSig := myui.NewSignal(calInit)
 
+	problem := myui.NewSignal("")
 	applyMs := func(ms int64) {
+		if (props.MinDay != nil && ms < *props.MinDay) || (props.MaxDay != nil && ms > *props.MaxDay) {
+			problem.Set(locales.BoardInvalidRange())
+			return
+		}
+		problem.Set("")
 		dateInput.Set(FormatISODate(ms))
 		calSig.Set(time.UnixMilli(ms).UTC())
 		open.Set(false)
@@ -378,6 +395,7 @@ func DatePropertyEditor(p design.Palette, props DatePropertyEditorProps) {
 	applyInput := func() {
 		ms, ok := ParseISODate(dateInput.Peek())
 		if !ok {
+			problem.Set(locales.NotesInvalidDate())
 			return
 		}
 		applyMs(ms)
@@ -397,6 +415,9 @@ func DatePropertyEditor(p design.Palette, props DatePropertyEditorProps) {
 				Label(prefix).
 				Style(quietTriggerStyle(p)...).
 				OnClick(func() {
+					problem.Set("")
+					dateInput.Set(initial)
+					calSig.Set(calInit)
 					if !open.Peek() && props.Value == nil {
 						calSig.Set(myui.Current().Now())
 					}
@@ -404,7 +425,11 @@ func DatePropertyEditor(p design.Palette, props DatePropertyEditorProps) {
 				}).
 				Children(func() {
 					if props.Value != nil {
-						display := time.UnixMilli(*props.Value).UTC().Format(locales.BoardDateFormat())
+						day := time.UnixMilli(*props.Value).UTC()
+						display := day.Format(locales.BoardDateFormat())
+						if day.Year() != myui.Current().Now().Year() {
+							display = FormatISODate(*props.Value)
+						}
 						design.Ellipsis(display, design.RoleBody, p, style.Grow(1), style.MinWidth(0), style.FontSize(12))
 					} else {
 						design.Ellipsis(locales.BoardSetDate(), design.RoleMuted, p, style.Grow(1), style.MinWidth(0), style.TextColor(p.Faint))
@@ -456,13 +481,22 @@ func DatePropertyEditor(p design.Palette, props DatePropertyEditorProps) {
 						Label(prefix + "-calendar")
 
 					myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(6)).Children(func() {
-						design.TextField(dateInput, "YYYY-MM-DD", p).
-							OnSubmit(applyInput).
-							Label(prefix+"-input").
-							Style(style.Grow(1), style.MinWidth(0))
+						input := design.TextField(dateInput, "YYYY-MM-DD", p)
+						input.Label(prefix+"-input").Style(style.Grow(1), style.MinWidth(0))
+						input.OnChange(func() { problem.Set("") })
+						input.OnSubmit(func() {
+							if !input.Composing() {
+								applyInput()
+							}
+						})
 						design.ActionButton(locales.BoardApplyDate(), design.ButtonSecondary, p).
 							Label(prefix + "-apply").
 							OnClick(applyInput)
+					})
+					myui.DynamicOn(problem.Get, func(msg string) {
+						if msg != "" {
+							design.Text(msg, design.RoleCaption, p, style.TextColor(p.Berry)).Role(myui.RoleAlert).Label(prefix + "-invalid")
+						}
 					})
 				})
 			}, p)

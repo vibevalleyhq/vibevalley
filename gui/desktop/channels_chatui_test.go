@@ -525,9 +525,14 @@ func TestChannelChatUIComposerUnifiedToolbarButtons(t *testing.T) {
 		t.Fatalf("click channel-composer-command: %v", err)
 	}
 	tester.Frame()
-	if wb.Channels.ChannelDraft.Get() != "/help" {
-		t.Fatalf("expected /help after clicking command button, got %q", wb.Channels.ChannelDraft.Get())
+	if wb.Channels.ChannelDraft.Get() != "help" {
+		t.Fatal("command menu modified the draft")
 	}
+	if _, ok := tester.Find(locales.ChannelsPinnedMessages()); !ok {
+		t.Fatal("missing pinned messages action")
+	}
+	tester.Click("channel-composer-command")
+	tester.Frame()
 
 	wb.Channels.SetPendingChannelNoteCard(sh, "note-arch")
 	tester.Frame()
@@ -535,7 +540,7 @@ func TestChannelChatUIComposerUnifiedToolbarButtons(t *testing.T) {
 		t.Fatalf("remove attached note card: %v", err)
 	}
 	tester.Frame()
-	if wb.Channels.PendingNoteCardID() != "" || wb.Channels.ChannelDraft.Peek() != "/help" {
+	if wb.Channels.PendingNoteCardID() != "" || wb.Channels.ChannelDraft.Peek() != "help" {
 		t.Fatal("removing the note card should preserve the message text")
 	}
 }

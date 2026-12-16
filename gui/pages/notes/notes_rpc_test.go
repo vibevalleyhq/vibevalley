@@ -148,15 +148,17 @@ func TestNotesAll18ServerRPCsWired(t *testing.T) {
 		t.Fatal(err)
 	}
 	st.AssetPathInput.Set(imagePath)
+	beforeImport := tr.opCount(protocol.EndpointNoteDocApplyOps.Op())
 	if err := tester.Click("notes-asset-import-submit"); err != nil {
 		t.Fatalf("click notes-asset-import-submit: %v", err)
 	}
 	tester.Frame()
-	if err := tester.Click("notes-asset-close"); err != nil {
-		t.Fatalf("click notes-asset-close: %v", err)
+	if _, open := tester.Find("notes-asset-panel"); open || st.AssetPathInput.Peek() != "" {
+		t.Fatal("import retained the file draft")
 	}
-	tester.Frame()
-
+	if tr.opCount(protocol.EndpointNoteDocApplyOps.Op()) != beforeImport+1 {
+		t.Fatal("import must also persist a single document block")
+	}
 	// 13, 14, 15, 16. note.file.list + note.file.get + note.file.write + note.file.delete
 	if err := tester.Click("notes-more-menu"); err != nil {
 		t.Fatalf("click notes-more-menu for files: %v", err)
@@ -269,6 +271,7 @@ func TestNotesBaseInteractiveCellEditAddRowAddCol(t *testing.T) {
 	}
 	tester.Frame()
 	st.BaseNewColName.Set("负责人")
+	tester.Frame()
 	if err := tester.Click("base-add-col-confirm"); err != nil {
 		t.Fatalf("click base-add-col-confirm: %v", err)
 	}
@@ -280,9 +283,16 @@ func TestNotesBaseInteractiveCellEditAddRowAddCol(t *testing.T) {
 	}
 	st.mu.Unlock()
 
-	// Inline Select cell toggle: r2 status Doing -> Done doubles weighted points (5 * 2 = 10)
+	// Explicit Select choice: r2 status Doing -> Done doubles weighted points (5 * 2 = 10)
 	if err := tester.Click("base-cell-r2-status"); err != nil {
 		t.Fatalf("click base-cell-r2-status: %v", err)
+	}
+	tester.Frame()
+	if got := note.CellAsText(st.BaseDocs["note-tracker"].Sheets[0].Rows[1].Cells["status"]); got != "Doing" {
+		t.Fatal("opening the menu changed status")
+	}
+	if err := tester.Click("base-choice-Done"); err != nil {
+		t.Fatal(err)
 	}
 	tester.Frame()
 	st.mu.Lock()
@@ -296,15 +306,37 @@ func TestNotesBaseInteractiveCellEditAddRowAddCol(t *testing.T) {
 		t.Fatalf("expected r2 formula weighted=10 after status=Done, got %q", got)
 	}
 
+	// Switching cells must commit once, then Escape must discard only the new draft.
+	if err := tester.Click("base-cell-r2-title"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	st.BaseEditDraft.Set("saved on blur")
+	writes := tr.opCount(protocol.EndpointNoteFileWrite.Op())
+	if err := tester.Click("base-cell-r1-title"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if tr.opCount(protocol.EndpointNoteFileWrite.Op()) != writes+1 || st.BaseEditRowID != "r1" {
+		t.Fatal("cell switch did not save once and transfer focus")
+	}
+	st.BaseEditDraft.Set("discard this")
+	tester.Key(0, myui.KeyEscape)
+	tester.Frame()
+	if tr.opCount(protocol.EndpointNoteFileWrite.Op()) != writes+1 || st.BaseEditRowID != "" {
+		t.Fatal("Escape did not discard the draft")
+	}
+
 	// Inline Text cell edit on r1 title
 	if err := tester.Click("base-cell-r1-title"); err != nil {
 		t.Fatalf("click base-cell-r1-title: %v", err)
 	}
 	tester.Frame()
 	st.BaseEditDraft.Set("网关 OAuth2 令牌轮换（已验收）")
-	if err := tester.Click("base-cell-save"); err != nil {
-		t.Fatalf("click base-cell-save: %v", err)
+	if _, ok := tester.Find("base-cell-save"); ok {
+		t.Fatal("editing should not reserve space for a confirm icon")
 	}
+	tester.Key(0, myui.KeyEnter)
 	tester.Frame()
 	st.mu.Lock()
 	gotTitle := note.CellAsText(st.BaseDocs["note-tracker"].Sheets[0].Rows[0].Cells["title"])

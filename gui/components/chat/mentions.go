@@ -206,6 +206,21 @@ func PrioritizeMentionFiles(treeFiles []MentionFileItem, openTabs []MentionTabHi
 		}
 		byPath[f.Path] = f
 	}
+	for _, tab := range openTabs {
+		if tab.Kind != "file" || tab.Title == "" {
+			continue
+		}
+		path := tab.Title
+		if _, exists := byPath[path]; exists {
+			continue
+		}
+		badge := MentionBadgeOpen
+		if tab.Active {
+			badge = MentionBadgeActive
+		}
+		order = append(order, path)
+		byPath[path] = MentionFileItem{Path: path, Name: filepath.Base(path), Kind: "file", Badge: badge}
+	}
 	for _, gf := range gitFiles {
 		if _, exists := byPath[gf]; exists {
 			continue
@@ -492,4 +507,19 @@ func ClassifyPastedCodeOrStack(raw string) (kind string, lineCount int, preview 
 		}
 	}
 	return kind, lineCount, strings.Join(prevLines, "\n"), true
+}
+
+func composerCommands(snap ComposerSnapshot, query string) []SlashItem {
+	items := SlashItems(snap.SlashCommands, query)
+	if query != "" || snap.SentCount > 0 {
+		return items
+	}
+	out := items[:0]
+	for _, item := range items {
+		if item.Action == SlashActionClear || item.Action == SlashActionCompact || item.Action == SlashActionStop {
+			continue
+		}
+		out = append(out, item)
+	}
+	return out
 }

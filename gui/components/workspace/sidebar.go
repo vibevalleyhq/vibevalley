@@ -113,7 +113,7 @@ func renderSidebarHeader(p design.Palette, props SidebarProps) {
 						})
 				}
 			})
-			design.IconToggleButton("repos", 13, locales.ProjectsManageRefreshRepos(), false, p).
+			design.IconToggleButton("refresh", 13, locales.ProjectsManageRefreshRepos(), false, p).
 				Label("sidebar-manage-repos").
 				OnClick(func() {
 					if props.OnRefreshRepos != nil {
@@ -156,7 +156,7 @@ func renderSidebarHeader(p design.Palette, props SidebarProps) {
 						if mountOpen.Get() {
 							col = p.Ink
 						}
-						design.Icon("folder", 13, col)
+						design.Icon("add", 14, col)
 					})
 				})
 		})

@@ -250,7 +250,7 @@ type Page struct {
 	moreMenuSig           *myui.Signal[bool]
 	backlinksSig          *myui.Signal[bool]
 	coverPickerSig        *myui.Signal[bool]
-	rowPickerSig          *myui.Signal[bool]
+	baseSortOpen          *myui.Signal[bool]
 	baseAddColSig         *myui.Signal[bool]
 	wbTemplateSig         *myui.Signal[bool]
 	CoverCustomInput      *myui.Signal[string]
@@ -265,6 +265,7 @@ type Page struct {
 	UnfurlURL             *myui.Signal[string]
 	UnfurlResults         []protocol.EmbedMeta
 	AssetPanelOpen        bool
+	assetAnchor           string
 	AssetPathInput        *myui.Signal[string]
 	AssetSetAsCover       bool
 	Attachments           []noteAttachmentItem
@@ -280,32 +281,32 @@ type Page struct {
 	PresenceUpdates       int
 
 	// Collaborative CRDT document
-	CRDT          *crdt.Doc
-	BlockKeys     []string
-	notice        noteNotice
-	Suggestions   []noteSuggestionItem
-	LastAgentOrig string
-	LastUndoCount int
-	LastStatusMsg string
-	LogicalClock  int64
+	CRDT                     *crdt.Doc
+	BlockKeys                []string
+	notice                   noteNotice
+	Suggestions              []noteSuggestionItem
+	LastAgentOrig            string
+	embedSource, embedTarget string
+	LastUndoCount            int
+	LastStatusMsg            string
+	LogicalClock             int64
 
 	// Base 4-view state
-	BaseDocs                 map[string]*note.BaseDocument
-	BaseViewKind             protocol.BaseViewKind
-	BaseSelectedID           *myui.Signal[string]
-	BaseEditRowID            string
-	BaseEditColID            string
-	BaseEditDraft            *myui.Signal[string]
-	BaseNewColName           *myui.Signal[string]
-	BaseNewColKind           protocol.BaseColumnKind
-	BaseNextRowSeq           int
-	BaseNextColSeq           int
-	BaseFilterQuery          *myui.Signal[string]
-	BaseSortColID            string
-	BaseSortDesc             bool
-	BaseGroupByCol           string
-	BaseRowPickerTargetRowID string
-	BaseRowPickerTargetColID string
+	BaseDocs         map[string]*note.BaseDocument
+	BaseViewKind     protocol.BaseViewKind
+	BaseSelectedID   *myui.Signal[string]
+	BaseOptions      *myui.Signal[string]
+	BaseError        *myui.Signal[string]
+	baseFocusPending bool
+	BaseEditRowID    string
+	BaseEditColID    string
+	BaseEditDraft    *myui.Signal[string]
+	BaseNewColName   *myui.Signal[string]
+	BaseNewColKind   protocol.BaseColumnKind
+	BaseFilterQuery  *myui.Signal[string]
+	BaseSortColID    string
+	BaseSortDesc     bool
+	BaseGroupByCol   string
 
 	// Embedded whiteboard state
 	WBCtrl           *wb.WhiteboardController
@@ -429,16 +430,14 @@ func New() *Page {
 				AnchorRange: anchorPtr,
 			},
 		},
-		LastAgentOrig:    "agent:turn-42",
-		LogicalClock:     1700000003000,
-		BaseDocs:         defaultBaseDocuments(),
-		BaseViewKind:     protocol.BaseViewKindTable,
-		BaseSelectedID:   myui.NewSignal(""),
-		BaseEditDraft:    myui.NewSignal(""),
+		LastAgentOrig:  "agent:turn-42",
+		LogicalClock:   1700000003000,
+		BaseDocs:       defaultBaseDocuments(),
+		BaseViewKind:   protocol.BaseViewKindTable,
+		BaseSelectedID: myui.NewSignal(""),
+		BaseError:      myui.NewSignal(""), BaseOptions: myui.NewSignal(""), BaseEditDraft: myui.NewSignal(""),
 		BaseNewColName:   myui.NewSignal(""),
 		BaseNewColKind:   protocol.BaseColumnKindText,
-		BaseNextRowSeq:   5,
-		BaseNextColSeq:   1,
 		BaseFilterQuery:  myui.NewSignal(""),
 		WBCtrl:           newDefaultWhiteboardController(),
 		WBCamera:         widgets.DefaultCameraState(),
@@ -589,8 +588,8 @@ func (st *Page) ensureSignalsInitialized() {
 	if st.coverPickerSig == nil {
 		st.coverPickerSig = myui.NewSignal(false)
 	}
-	if st.rowPickerSig == nil {
-		st.rowPickerSig = myui.NewSignal(false)
+	if st.baseSortOpen == nil {
+		st.baseSortOpen = myui.NewSignal(false)
 	}
 	if st.baseAddColSig == nil {
 		st.baseAddColSig = myui.NewSignal(false)
@@ -604,6 +603,7 @@ func (st *Page) ensureSignalsInitialized() {
 func (st *Page) uxLocked() *notesUXState {
 	if st.ux == nil {
 		st.ux = &notesUXState{
+			CoverFocalY:        0.5,
 			ScrollByNoteID:     make(map[string]float32),
 			RenameDraft:        myui.NewSignal(""),
 			PendingTrashNotes:  make(map[string]*softDeletedNote),

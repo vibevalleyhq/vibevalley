@@ -117,7 +117,7 @@ func renderComposerFooter(
 						quotaText := QuotaTriggerText(snap.Quota, snap.Zh, tier() >= 3)
 						quotaBtn := myui.ButtonBase().
 							Label("chat-quota-toggle").
-							Tooltip(design.PickLocale(snap.Zh, "当前额度", "Current Quota")).
+							Tooltip(design.PickLocale(snap.Zh, "最低剩余额度 ", "Lowest remaining quota ")+snap.Quota.PrimaryWindow+" "+quotaText).
 							Style(
 								style.Direction(style.Horizontal),
 								style.Height(24),

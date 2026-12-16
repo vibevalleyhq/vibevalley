@@ -67,6 +67,7 @@ func buildRuntimeQuotaSummary(s *shell.Shell, opts ChatComposerOptions, zh bool)
 						ResetsAt: resets,
 					})
 					if summary.PrimaryLeft < 0 || left < summary.PrimaryLeft {
+						summary.PrimaryWindow = w.Label
 						summary.PrimaryLeft = left
 					}
 				}

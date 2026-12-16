@@ -270,7 +270,14 @@ func (pg *Page) switchRightHubTab(s *shell.Shell, tab RightHubTab, toggleIfSame 
 		pg.ActiveRightTab = tab
 	}
 	pg.markProjectsPersistDirtyLocked()
+	var hydrate *RepoEntry
+	if pg.RightPaneOpen && tab == RightTabChanges {
+		hydrate = pg.activeRepoLocked()
+	}
 	pg.mu.Unlock()
+	if hydrate != nil {
+		pg.hydrateRestoredSessionFilesAsync(s, hydrate)
+	}
 	pg.schedulePersistProjectsState(s)
 	pg.bumpDomains(s, DomainRightHub)
 }

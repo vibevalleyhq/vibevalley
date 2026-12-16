@@ -99,7 +99,9 @@ func renderMorningDigestCard(s *shell.Shell, p design.Palette, st *Page, digest 
 					if prog.TokensSpent > 0 {
 						runsSummary += fmt.Sprintf(" · %s tok", design.FormatCompactTokens(prog.TokensSpent))
 					}
-					design.Text(runsSummary, design.RoleMuted, p)
+					if prog.RunsTotal > 0 || prog.TokensSpent > 0 {
+						design.Text(runsSummary, design.RoleMuted, p)
+					}
 
 					if len(prog.CompletedRecent) > 0 {
 						// Wrapping green-check pill chips matching dashboard-light.png (3 per row).

@@ -310,12 +310,15 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 		tester.Frame()
 	}
 	clickMedia("新建素材")
-	clickMedia("校验语音")
+	if _, ok := tester.Find("校验语音"); ok {
+		t.Fatal("voice verification in image form")
+	}
 	clickMedia("media-prompt")
 	tester.Type("Evening in the valley")
 	clickMedia("media-submit")
 	clickMedia("任务类型")
 	clickMedia("合成语音")
+	clickMedia("校验语音")
 	clickMedia("media-voice")
 	tester.Type("test-voice")
 	clickMedia("media-submit")

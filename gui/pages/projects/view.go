@@ -175,7 +175,9 @@ func renderProjectsTopBar(
 		pg.mu.Lock()
 		sessionTitle = activeRepo.Name
 		if sess := activeRepo.Layout.ActiveSessionPtr(); sess != nil && sess.Title != nil && *sess.Title != "" {
-			sessionTitle = *sess.Title
+			if activeRepo.Name != *sess.Title {
+				sessionTitle = activeRepo.Name + " / " + *sess.Title
+			}
 		}
 		pg.mu.Unlock()
 	}
@@ -208,7 +210,7 @@ func renderProjectsTopBar(
 							pg.bumpDomains(s, DomainNav)
 						})
 				}
-				design.Text(sessionTitle, design.RoleHeading, p, style.SingleLine(true))
+				design.Ellipsis(sessionTitle, design.RoleHeading, p, style.Grow(1), style.MinWidth(0)).Tooltip(sessionTitle)
 			})
 
 			if activeRepo != nil {
@@ -302,7 +304,25 @@ func renderProjectsEmptyState(p design.Palette, s *shell.Shell, pg *Page) {
 		design.Text(locales.ProjectsNoProjectOpenYet(), design.RoleBody, p, style.TextColor(p.Muted))
 		design.ActionButton(locales.ProjectOpenFolder(), design.ButtonPrimary, p).
 			Key("open-local-project").OnClick(func() { pg.OpenLocalProject(s) })
-		design.ActionButton(locales.ProjectsNewBlankProject(), design.ButtonSecondary, p).
-			Label("projects-new-blank").OnClick(func() { pg.showMountForm(s) })
+		open := myui.NewSignal(false)
+		btn := design.ActionButton(locales.ProjectsNewBlankProject(), design.ButtonSecondary, p).Label("projects-new-blank").OnClick(func() { open.Set(!open.Peek()) })
+		design.Popover(btn, open, design.PopoverOptions{Width: 300}, func() {
+			create := func() { pg.createLogicalProject(s, pg.NewProjectNameInput.Peek()) }
+			design.Text(locales.ProjectsNoRepositoryRequired(), design.RoleMuted, p)
+			inp := design.TextField(pg.NewProjectNameInput, locales.ProjectsProjectName(), p)
+			inp.Label("projects-create-name-input")
+			inp.AutoFocus()
+			inp.OnSubmit(create)
+			design.ActionButton(locales.ProjectsConfirmCreation(), design.ButtonPrimary, p).Label("projects-create-confirm").Disabled(func() bool { return strings.TrimSpace(pg.NewProjectNameInput.Get()) == "" }).OnClick(create)
+			myui.Dynamic(func() {
+				_ = pg.domains.ActiveSession.Get()
+				pg.mu.Lock()
+				err := pg.MountError
+				pg.mu.Unlock()
+				if err != "" {
+					design.Text(err, design.RoleMuted, p, style.TextColor(p.Berry))
+				}
+			})
+		}, p)
 	})
 }

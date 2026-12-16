@@ -45,11 +45,11 @@ func (s *Shell) setRailPin(route RouteID, pin bool) {
 
 func (s *Shell) renderMore(compact bool, p design.Palette) {
 	menu := design.Menu(myui.NewSignal(false), p)
-	title := locales.RailMore()
+	title, icon := locales.RailMore(), "more"
 	fg, bg := p.Muted, style.Transparent
 	for _, it := range DefaultNavItems {
 		if it.pinnable() && !s.railVisible(it) && s.navItemActive(it) {
-			title = s.navItemTitle(it)
+			title, icon = s.navItemTitle(it), it.Icon
 			fg, bg = p.OnRail, p.RailActive
 		}
 	}
@@ -62,19 +62,12 @@ func (s *Shell) renderMore(compact bool, p design.Palette) {
 		style.Background(bg), style.Hover(style.Background(p.Hover)), style.Radius(design.DefaultRadii.LG),
 		style.Align(style.Center), style.Justify(style.Center), style.Gap(2), style.Cursor(style.CursorPointer),
 	).Children(func() {
-		design.Icon("more", 20, fg)
+		design.Icon(icon, 20, fg)
 		if !compact {
 			design.EllipsisText(title, design.FontSans(), style.FontSize(design.DefaultTypography.Size2XS.Size), style.TextColor(fg), style.MaxWidth(60))
 		}
 	})
-	menu.Popup(244, func() {
-		for _, it := range DefaultNavItems {
-			if !it.pinnable() {
-				continue
-			}
-			menu.Item(it.Icon, s.navItemTitle(it), "", false, func() { s.Navigate(string(it.Route)) })
-		}
-		menu.Separator()
+	menu.Popup(254, func() {
 		for _, it := range DefaultNavItems {
 			if !it.pinnable() {
 				continue
@@ -84,7 +77,10 @@ func (s *Shell) renderMore(compact bool, p design.Palette) {
 			if pinned {
 				action = locales.RailUnpin()
 			}
-			menu.Item("", action+" · "+s.navItemTitle(it), "", false, func() { s.setRailPin(it.Route, !pinned) })
+			myui.Row().Style(style.Align(style.Center), style.Width(style.Fill)).Children(func() {
+				menu.Item(it.Icon, s.navItemTitle(it), "", false, func() { s.Navigate(string(it.Route)) }).Style(style.Grow(1))
+				design.ActionButton(action, design.ButtonGhost, p).Label(action + " · " + s.navItemTitle(it)).OnClick(func() { s.setRailPin(it.Route, !pinned); menu.Close() })
+			})
 		}
 	})
 }

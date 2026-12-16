@@ -140,7 +140,7 @@ func (pg *Page) renderRemove(s *shell.Shell, p design.Palette, a protocol.Attach
 			})
 		},
 	}, p)
-	design.ActionButton(locales.MediaRemoveTitle(), design.ButtonDanger, p).Disabled(pg.busy).OnClick(func() { open.Set(true) })
+	design.ActionButton(locales.MediaRemoveTitle(), design.ButtonGhost, p).Disabled(pg.busy).OnClick(func() { open.Set(true) })
 }
 
 func (pg *Page) renderJobActions(s *shell.Shell, p design.Palette, j jobViewRow) {

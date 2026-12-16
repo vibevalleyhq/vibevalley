@@ -627,3 +627,40 @@ func RenderBlockImagePreview(p design.Palette, rawURL, alt, baseDir string, maxW
 	})
 	return true
 }
+
+// LocalThumbnail fits a native attachment inside a fixed frame using the same bounded decoder as Markdown.
+func LocalThumbnail(path string, w, h float32, fallback func()) {
+	renderAttachmentImage(path, fallback, func(e cachedLocalImage) {
+		scale := min(w/e.w, h/e.h)
+		myui.Image(func() myui.ImageSource { return e.src }).Label("attachment-thumbnail").Style(style.Width(e.w*scale), style.Height(e.h*scale))
+	})
+}
+
+// LocalCover crops a decoded attachment inside the parent's clipped viewport.
+func LocalCover(path string, focalY float32, fallback func()) {
+	renderAttachmentImage(path, fallback, func(e cachedLocalImage) {
+		myui.Box().Style(style.Width(style.Percent(100)), style.Height(style.Percent(100))).Draw(func(p *myui.Painter, bounds myui.Rect) {
+			scale := max(bounds.W/e.w, bounds.H/e.h)
+			w, h := e.w*scale, e.h*scale
+			p.Image(e.src, myui.Rect{X: bounds.X + (bounds.W-w)/2, Y: bounds.Y + (bounds.H-h)*focalY, W: w, H: h}, myui.FillBox)
+		})
+	})
+}
+
+func renderAttachmentImage(path string, fallback func(), render func(cachedLocalImage)) {
+	key := localImgCacheKey{rawSrc: path}
+	ready := myui.NewSignal(false)
+	if _, ok := getLocalImgCache().Get(key); !ok {
+		ctx := myui.Current()
+		enqueueLocalImageLoad(key, func() { ctx.Post(func() { ready.Set(true) }) })
+	}
+	myui.Dynamic(func() {
+		_ = ready.Get()
+		e, ok := getLocalImgCache().Get(key)
+		if !ok || e.status != localImgReady || e.src == nil || e.w <= 0 || e.h <= 0 {
+			fallback()
+			return
+		}
+		render(e)
+	})
+}

@@ -2,6 +2,7 @@ package board
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"fmt"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -60,6 +62,7 @@ func (pg *Page) HandleBoardKeyInput(s *shell.Shell, key string) BoardKeyResult {
 	}
 
 	if clearSelected {
+		pg.leaveBody(s)
 		pg.mu.Lock()
 		if pg.SelectedIssueID != "" {
 			pg.SelectedIssueID = ""
@@ -91,6 +94,9 @@ func (pg *Page) HandleBoardKeyInput(s *shell.Shell, key string) BoardKeyResult {
 
 // ToggleIssueChecklistItem flips the idx-th markdown checkbox in the selected issue's description and persists via issue.update.
 func (pg *Page) ToggleIssueChecklistItem(s *shell.Shell, iss protocol.Issue, idx int) bool {
+	if !isSyntheticBodyNoteID(iss.Id, iss.BodyNoteId) {
+		return false
+	}
 	ex := pg.ensureExtra()
 	curBody := ex.editDesc.Peek()
 	pg.extraMu.Lock()
@@ -106,8 +112,7 @@ func (pg *Page) ToggleIssueChecklistItem(s *shell.Shell, iss protocol.Issue, idx
 		return false
 	}
 	ex.editDesc.Set(updated)
-	_ = pg.updateBoardIssueOptimistic(s, iss.Id, iss.Title, updated, iss.Priority)
-	return true
+	return pg.UpdateBoardIssue(s, protocol.IssueUpdateInput{Id: iss.Id, Description: &updated}) == nil
 }
 
 // DispatchIssueToAgent moves a backlog/todo issue into in_progress with an agent assignment hint.
@@ -124,10 +129,14 @@ func (pg *Page) SelectIssue(s *shell.Shell, issID protocol.IssueId) {
 	prevID := pg.SelectedIssueID
 	pg.SelectedIssueID = issID
 	pg.mu.Unlock()
+	if prevID != issID {
+		pg.leaveBody(s)
+	}
 	s.RecordSelection(shell.RouteBoard, string(issID))
 	ex := pg.ensureExtra()
 	pg.extraMu.Lock()
 	ux := ensureBoardUXLocked(ex)
+	ex.statusNotice = ""
 	if issID != "" {
 		ex.kb.FocusedID = issID
 		ux.lastActiveIssueID = issID
@@ -146,9 +155,9 @@ func (pg *Page) SelectIssue(s *shell.Shell, issID protocol.IssueId) {
 				if cand.Id == issID {
 					syncDrafts := false
 					pg.extraMu.Lock()
-					if ex.editIssueID != cand.Id {
+					if ex.editIssueID != cand.Id || prevID != issID {
 						ex.editIssueID = cand.Id
-						ex.editPriority = cand.Priority
+						ex.bodyPreviewMode = false
 						ex.confirmDeleteID = ""
 						syncDrafts = true
 					}
@@ -184,15 +193,12 @@ func (pg *Page) CreateBoardIssueWithContext(s *shell.Shell, title, desc, repo st
 	return pg.CreateRichBoardIssue(s, RichIssueDraft{Title: title, Description: desc, Repo: repo, Status: status, Priority: prio})
 }
 
-// UpdateBoardIssue dispatches issue.update with edited title, description, and priority.
-func (pg *Page) UpdateBoardIssue(s *shell.Shell, id protocol.IssueId, title, desc string, prio protocol.Priority) error {
-	return pg.updateBoardIssueOptimistic(s, id, title, desc, prio)
-}
-
 // DeleteBoardIssue dispatches issue.delete with Undo toast and clears drawer selection on success.
 func (pg *Page) DeleteBoardIssue(s *shell.Shell, id protocol.IssueId) error {
 	return pg.deleteBoardIssueWithUndo(s, id)
 }
+
+type pendingComment struct{ text, key string }
 
 // CommentOnBoardIssue dispatches issue.comment.create for the selected issue.
 func (pg *Page) CommentOnBoardIssue(s *shell.Shell, id protocol.IssueId, text string) error {
@@ -203,53 +209,69 @@ func (pg *Page) CommentOnBoardIssue(s *shell.Shell, id protocol.IssueId, text st
 	if text == "" {
 		return nil
 	}
-	seq := pg.nextSeq()
-	sendKey := fmt.Sprintf("board:comment:%s:%d", id, seq)
+	ex := pg.ensureExtra()
+	pg.extraMu.Lock()
+	pending := ex.commentPending[id]
+	if pending.text != text {
+		pending = pendingComment{text, "board:comment:" + rand.Text()}
+		ex.commentPending[id] = pending
+	}
+	pg.extraMu.Unlock()
+	sendKey := pending.key
 	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueCommentCreate.Op(), protocol.IssueCommentCreateInput{
 		Id:      string(id),
 		Text:    text,
 		SendKey: &sendKey,
 	})
-	ex := pg.ensureExtra()
 	pg.extraMu.Lock()
 	if err != nil {
 		ex.statusNotice = locales.BoardCommentFailed() + err.Error()
 	} else {
+		delete(ex.commentPending, id)
 		ex.localComments[id] = append(ex.localComments[id], boardCommentItem{
 			Author: locales.CommonYou(),
 			Text:   text,
 			At:     time.Now(),
 		})
-		ex.statusNotice = locales.BoardCommentPosted()
+		ex.statusNotice = ""
 	}
 	pg.extraMu.Unlock()
-	if err == nil {
-		ex.commentDraft.Set("")
+	if err != nil {
+		s.NotifyError(locales.BoardCommentFailed(), err)
 	}
 	ex.bumpAll(s)
 	return err
 }
 
-// RefineBoardIssue updates an issue's description via issue.update.
-func (pg *Page) RefineBoardIssue(s *shell.Shell, id protocol.IssueId, hint string) error {
-	if s == nil || s.Bridge == nil || id == "" {
+// AppendIssueContext adds a clarification without replacing the original description.
+func (pg *Page) AppendIssueContext(s *shell.Shell, iss protocol.Issue, words string) error {
+	words = strings.TrimSpace(words)
+	if words == "" {
 		return nil
 	}
-	req := protocol.IssueUpdateInput{Id: string(id)}
-	if h := strings.TrimSpace(hint); h != "" {
-		req.Description = &h
-	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueUpdate.Op(), req)
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	if err != nil {
-		ex.statusNotice = locales.BoardRefineFailed() + err.Error()
-	} else {
-		ex.statusNotice = locales.BoardIssueRefined()
+	if !isSyntheticBodyNoteID(iss.Id, iss.BodyNoteId) {
+		pg.flushBody(s, ex, true)
+		pg.extraMu.Lock()
+		ready := ensureBoardExtLocked(ex).bodyDocLoaded[iss.BodyNoteId]
+		pg.extraMu.Unlock()
+		if !ready {
+			return fmt.Errorf("description unavailable")
+		}
+		blocks := pg.bodyBlocks(ex, iss.BodyNoteId)
+		b := note.WithPrimaryText(newBodyBlock(protocol.BlockKindTypeProse, 0), words)
+		return pg.SaveIssueBodyBlocks(s, iss.BodyNoteId, note.InsertBlockAfter(blocks, nil, b))
 	}
-	pg.extraMu.Unlock()
-	ex.bumpAll(s)
-	return err
+	desc := strings.TrimSpace(ex.editDesc.Peek())
+	if desc != "" {
+		desc += "\n\n"
+	}
+	desc += words
+	if err := pg.UpdateBoardIssue(s, protocol.IssueUpdateInput{Id: iss.Id, Description: &desc}); err != nil {
+		return err
+	}
+	ex.editDesc.Set(desc)
+	return nil
 }
 
 // AttachIssueFile uploads an attachment via attachment.create and appends it to the issue via issue.update.

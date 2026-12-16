@@ -351,6 +351,14 @@ func TestUnifiedIssueActivityRendersStreamAndCallbacks(t *testing.T) {
 			}
 		},
 		"issue-comment-delete-c1": func() {
+			tt.Frame()
+			if gotDeleted != "" {
+				t.Fatal("single click deleted a comment")
+			}
+			if err := tt.Click("issue-comment-confirm-c1"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
 			if gotDeleted != "c1" {
 				t.Fatalf("delete: %q", gotDeleted)
 			}
@@ -430,7 +438,7 @@ func TestUnifiedIssueActivityFilterEmptyAndClosed(t *testing.T) {
 func TestUnifiedComposerMentionPickAndSubmit(t *testing.T) {
 	var sent []string
 	props := uaProps()
-	props.OnSubmitComment = func(text string) { sent = append(sent, text) }
+	props.OnSubmitComment = func(text string) bool { sent = append(sent, text); return true }
 	tt := uaRender(props)
 	defer tt.Close()
 	tt.Frame()
@@ -463,7 +471,7 @@ func TestUnifiedComposerMentionPickAndSubmit(t *testing.T) {
 		t.Fatalf("expected canonical mention in submit, got %q", sent)
 	}
 
-	// Enter submits; Enter with the menu open picks instead.
+	// An open mention menu consumes Enter. Otherwise Enter adds a line.
 	if err := tt.Click("issue-comment-input"); err != nil {
 		t.Fatalf("refocus: %v", err)
 	}
@@ -475,6 +483,11 @@ func TestUnifiedComposerMentionPickAndSubmit(t *testing.T) {
 	}
 	tt.Type("go")
 	tt.Key(0, myui.KeyEnter)
+	tt.Frame()
+	if len(sent) != 1 {
+		t.Fatal("plain Enter posted a comment")
+	}
+	tt.Key(myui.Cmd, myui.KeyEnter)
 	tt.Frame()
 	if len(sent) != 2 || sent[1] != "@Ops go" && sent[1] != "@agent:ops go" {
 		t.Fatalf("Enter submit: %q", sent)
@@ -520,4 +533,35 @@ func TestUnifiedActivitySessionProvenanceChipClick(t *testing.T) {
 		t.Fatalf("expected OnOpenSession(%q), got %q", sid, opened)
 	}
 	uaClean(t, tt)
+}
+
+func TestCommentFailedRetryKeepsMultilineDraft(t *testing.T) {
+	props := uaProps()
+	props.Draft = bizboard.NewCommentDraft()
+	props.Draft.Text.Set("first")
+	attempts := 0
+	props.OnSubmitComment = func(text string) bool { attempts++; return attempts == 2 }
+	tt := uaRender(props)
+	defer tt.Close()
+	tt.Frame()
+	if err := tt.Click("issue-comment-input"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, myui.KeyEnter)
+	tt.Type("second")
+	tt.Frame()
+	before := props.Draft.Text.Peek()
+	if !strings.Contains(before, "\n") || attempts != 0 {
+		t.Fatalf("draft=%q, attempts=%d", before, attempts)
+	}
+	tt.Key(myui.Ctrl, myui.KeyEnter)
+	tt.Frame()
+	if attempts != 1 || props.Draft.Text.Peek() != before {
+		t.Fatal("lost draft after failure")
+	}
+	tt.Key(myui.Cmd, myui.KeyEnter)
+	tt.Frame()
+	if attempts != 2 || props.Draft.Text.Peek() != "" {
+		t.Fatal("successful retry did not clear draft")
+	}
 }

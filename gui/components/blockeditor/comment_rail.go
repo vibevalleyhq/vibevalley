@@ -41,6 +41,7 @@ type CommentOutlineItem struct {
 // CommentRailProps configures the pure right-side collaborative review, inline comment,
 // suggestion diff, and outline rail shared by /notes and materialized Issue bodies.
 type CommentRailProps struct {
+	OnCommentSelection func()
 	ActiveTab          CommentRailTab
 	ShowOutlineTab     bool
 	Width              float32
@@ -154,7 +155,7 @@ func formatCommentMoment(atMs, nowMs int64) string {
 		diff := (nowMs - atMs) / 1000
 		switch {
 		case diff < 60:
-			return "1m"
+			return locales.NotesNow()
 		case diff < 3600:
 			return strconv.FormatInt(diff/60, 10) + "m"
 		case diff < 86400:
@@ -389,6 +390,9 @@ func renderPendingCommentDraftCard(
 			ta.Placeholder(locales.NotesCommentDraftPlaceholder()).
 				Lines(2, 6).
 				OnTextKey(func(k myui.TextKey) bool {
+					if ta.Composing() {
+						return false
+					}
 					if k.Key == myui.KeyEscape {
 						draftSig.Set("")
 						if props.OnCancelDraft != nil {
@@ -454,7 +458,15 @@ func renderCommentRailThreads(
 			).
 			Children(func() {
 				design.Icon("chat", 15, p.Faint)
-				design.Text(locales.NotesCommentEmpty(), design.RoleMuted, p, style.LineHeight(1.48))
+				if props.OnCommentSelection != nil && !resolvedView {
+					design.ActionButton(locales.NotesCommentSelection(), design.ButtonSecondary, p).Label("notes-comment-selection").OnClick(props.OnCommentSelection)
+					return
+				}
+				msg := locales.NotesCommentEmpty()
+				if resolvedView {
+					msg = locales.NotesUndoSelect()
+				}
+				design.Text(msg, design.RoleMuted, p, style.LineHeight(1.48))
 			})
 		return
 	}
@@ -586,7 +598,11 @@ func renderCommentRailThreads(
 						inp := myui.TextInput(replySig)
 						inp.Label("comment-reply-input-" + cid)
 						inp.Placeholder(locales.NotesCommentReplyPlaceholder())
-						inp.OnSubmit(sendReply)
+						inp.OnSubmit(func() {
+							if !inp.Composing() {
+								sendReply()
+							}
+						})
 						inp.Style(
 							style.Grow(1),
 							style.MinWidth(0),

@@ -403,42 +403,22 @@ func renderCompanionGitDiff(
 		OnSelectFile: func(it bizgit.ChangeItem) {
 			cur := toProjectChange(it)
 			pg.mu.Lock()
-			if pg.SelectedDiffPath == cur.Path && pg.SelectedDiffStaged == cur.Staged {
+			if pg.SelectedDiffPath == cur.Path && pg.SelectedDiffStaged == cur.Staged && (pg.DiffOldText != "" || pg.DiffNewText != "") {
 				pg.mu.Unlock()
 				return
 			}
+			pg.DiffOldText, pg.DiffNewText = "", ""
 			pg.SelectedDiffPath = cur.Path
 			pg.SelectedDiffStaged = cur.Staged
 			repoID := repo.ID
 			pg.mu.Unlock()
 			pending := &pendingDiffLoad{repoID: repoID, wt: wt, change: cur}
 			if platform.IsAppRunning() {
-				done := make(chan struct{})
+				pg.bumpDomains(s, DomainRightHub)
 				pg.runBackgroundTask("git-diff-"+cur.Path, func(context.Context) {
 					pg.applyPendingDiffLoad(pending)
-					close(done)
+					pg.wakeDomainsFromBackground(s, DomainRightHub)
 				})
-				timer := time.NewTimer(24 * time.Millisecond)
-				defer timer.Stop()
-				select {
-				case <-done:
-					pg.bumpDomains(s, DomainRightHub)
-				case <-timer.C:
-					pg.mu.Lock()
-					if pg.ActiveRepoID == repoID && pg.SelectedDiffPath == cur.Path && pg.SelectedDiffStaged == cur.Staged {
-						pg.DiffOldText = ""
-						pg.DiffNewText = ""
-					}
-					pg.mu.Unlock()
-					pg.bumpDomains(s, DomainRightHub)
-					pg.runBackgroundTask("git-diff-wake-"+cur.Path, func(ctx context.Context) {
-						select {
-						case <-ctx.Done():
-						case <-done:
-							pg.wakeDomainsFromBackground(s, DomainRightHub)
-						}
-					})
-				}
 				return
 			}
 			pg.applyPendingDiffLoad(pending)

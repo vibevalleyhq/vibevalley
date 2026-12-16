@@ -153,56 +153,28 @@ func TestNotesDeepBaseSortFilterGroupRowPickerAndTimelineShift(t *testing.T) {
 	}, 1440, 900)
 	tester.Frame()
 
-	// Sort cycle: asc -> desc -> next col
-	if err := tester.Click("base-sort-cycle"); err != nil {
-		t.Fatalf("click base-sort-cycle: %v", err)
+	for _, direction := range []string{"asc", "desc"} {
+		if err := tester.Click("base-sort-cycle"); err != nil {
+			t.Fatal(err)
+		}
+		tester.Frame()
+		if err := tester.Click("base-sort-" + direction + "-title"); err != nil {
+			t.Fatal(err)
+		}
+		tester.Frame()
+		if st.BaseSortColID != "title" || st.BaseSortDesc != (direction == "desc") {
+			t.Fatal("sort not applied")
+		}
 	}
-	tester.Frame()
-	if st.BaseSortColID == "" || st.BaseSortDesc {
-		t.Fatalf("expected ascending sort on first column, got col=%q desc=%v", st.BaseSortColID, st.BaseSortDesc)
-	}
-	if err := tester.Click("base-sort-cycle"); err != nil {
-		t.Fatalf("click base-sort-cycle 2nd: %v", err)
-	}
-	tester.Frame()
-	if !st.BaseSortDesc {
-		t.Fatalf("expected descending sort on 2nd click")
-	}
-
-	// Group cycle
-	if err := tester.Click("base-group-cycle"); err != nil {
-		t.Fatalf("click base-group-cycle: %v", err)
-	}
-	tester.Frame()
-	if st.BaseGroupByCol == "" {
-		t.Fatalf("expected BaseGroupByCol populated after cycle")
-	}
-
-	// Filter query narrows rendered rows cleanly
 	st.BaseFilterQuery.Set("OAuth2")
-	st.bump(sh)
 	tester.Frame()
+	if len(st.computeBaseViewSnapshot(sh, "note-tracker", false).rows) != 1 {
+		t.Fatal("filtered rows")
+	}
 	st.BaseFilterQuery.Set("")
-	st.bump(sh)
-	tester.Frame()
-
-	// BaseRowPicker opens and writes picked agent/relation value into target row/col
-	if err := tester.Click("base-row-picker-open"); err != nil {
-		t.Fatalf("click base-row-picker-open: %v", err)
+	if _, ok := tester.Find("base-row-picker-open"); ok {
+		t.Fatal("sample picker must not overwrite a title")
 	}
-	tester.Frame()
-	if err := tester.Click("base-pick-agent-shenkuo"); err != nil {
-		t.Fatalf("click base-pick-agent-shenkuo: %v", err)
-	}
-	tester.Frame()
-	st.mu.Lock()
-	doc := st.activeBaseDocLocked("note-tracker")
-	gotVal := note.CellAsText(doc.Sheets[0].Rows[0].Cells["title"])
-	st.mu.Unlock()
-	if gotVal != "沈括" {
-		t.Fatalf("expected BaseRowPicker to update cell to 沈括, got %q", gotVal)
-	}
-
 	// Timeline view date drag-shift (-1 / +1 day)
 	st.mu.Lock()
 	st.BaseViewKind = protocol.BaseViewKindTimeline

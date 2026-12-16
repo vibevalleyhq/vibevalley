@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"strings"
+	"vibevalley.dev/vibevalley/internal/note"
 
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/engine"
@@ -71,10 +72,16 @@ func (st *Page) selectedEntryLocked() noteEntry {
 	if len(st.Entries) > 0 {
 		return st.Entries[0]
 	}
+	if st.ServerSynced {
+		return noteEntry{Default: notesTabEditor}
+	}
 	return noteEntry{ID: "note-arch", Title: "研发与人事协同总纲：网关高可用与 Q4 入职", NoteType: protocol.NoteTypeDoc, Icon: "notes", Default: notesTabEditor}
 }
 
 func (st *Page) currentMarkdownLocked() string {
+	if st.LoadedCustomDoc || st.ServerSynced {
+		return note.BlocksToMarkdown(st.DocBlocks)
+	}
 	var b strings.Builder
 	for idx, key := range st.BlockKeys {
 		txt, ok := st.CRDT.TextGet(key)
@@ -186,6 +193,10 @@ func (st *Page) snapshotNotesDoc() notesDocSnap {
 			pending = append(pending, sug)
 		}
 	}
+	md := ""
+	if st.ActiveTab == notesTabMarkdown {
+		md = st.currentMarkdownLocked()
+	}
 	return notesDocSnap{
 		activeEntry:    st.selectedEntryLocked(),
 		activeTab:      st.ActiveTab,
@@ -197,7 +208,7 @@ func (st *Page) snapshotNotesDoc() notesDocSnap {
 		b0Text:         b0Text,
 		b1Text:         b1Text,
 		b2Text:         b2Text,
-		mdSource:       st.currentMarkdownLocked(),
+		mdSource:       md,
 		chartSpec:      st.ChartSpec,
 		motionProject:  st.MotionProject,
 		motionTime:     st.MotionTimeSecs,

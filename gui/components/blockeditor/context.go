@@ -83,6 +83,7 @@ type DocContext struct {
 	Suggestions        []protocol.Suggestion
 	ActiveSuggestionID string
 	MediaPins          map[string][]MediaPin
+	RenderAfterBlock   func(blockID string)
 	RenderBaseEmbed    func(noteID, blockID string) bool
 	RenderCustomMedia  func(block protocol.DocBlock) bool
 	ResolveMediaPath   func(src string) string
@@ -130,6 +131,7 @@ type DocContext struct {
 	OnClearSelection    func()
 
 	// Menus, navigation, media lightbox, AI image & clipboard callbacks.
+	OnInsertMenu       func(blockID string)
 	OnOpenSlashMenu    func(blockID, query string)
 	OnOpenWikilinkMenu func(blockID, query string)
 	OnNavigateNote     func(noteID string)

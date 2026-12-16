@@ -220,6 +220,10 @@ func (st *Page) refreshNoteTreeFromServer(s *shell.Shell, subRouteID string) (no
 	}
 	st.Entries = entries
 	st.ServerSynced = true
+	st.CoverCleared = true
+	st.uxLocked().OutlineHidden = true
+	st.LastAgentOrig = ""
+	st.Attachments = nil
 	if len(entries) == 0 {
 		st.DocBlocks = nil
 		st.lastPersistedBlocks = nil
@@ -291,6 +295,9 @@ func (st *Page) refreshNoteTreeRPC(s *shell.Shell) {
 
 func (st *Page) createNoteRPC(s *shell.Shell, title string, ty protocol.NoteType, parentID string) noteEntry {
 	prevNoteID := st.SelectedNoteID.Peek()
+	if !st.finishBaseEdit(s, prevNoteID) {
+		return noteEntry{}
+	}
 	st.mu.Lock()
 	if strings.TrimSpace(title) == "" {
 		switch ty {
@@ -361,6 +368,19 @@ func (st *Page) createNoteRPC(s *shell.Shell, title string, ty protocol.NoteType
 		st.noteLoadID = createdEntry.ID
 		st.ActiveVersion = max(created.Version, 1)
 		st.ActiveTab = createdEntry.Default
+		st.Attachments = nil
+		st.AssetPanelOpen = false
+		st.CoverCleared = true
+		st.LastAgentOrig = ""
+		st.uxLocked().OutlineHidden = true
+		st.uxLocked().RailTab = ""
+		st.uxLocked().SelectedBlockIDs = nil
+		st.uxLocked().LastSelBlockID = ""
+		st.uxLocked().ActiveCommentID = ""
+		st.uxLocked().CommentDraft = nil
+		st.docUndoStack, st.docRedoStack = nil, nil
+		st.uxLocked().PresentMode = false
+		st.dismissNoteDrawersLocked()
 		st.LoadedCustomDoc = ty == protocol.NoteTypeDoc
 		st.ServerSynced = true
 		if ty == protocol.NoteTypeDoc {
@@ -385,6 +405,7 @@ func (st *Page) createNoteRPC(s *shell.Shell, title string, ty protocol.NoteType
 		}
 		st.saveAndRestoreNoteScroll(prevNoteID, createdEntry.ID)
 		s.RecordSelection(shell.RouteNotes, createdEntry.ID)
+		st.resetBaseView()
 		st.SelectedNoteID.Set(createdEntry.ID)
 		if platform.IsAppRunning() {
 			tg.Go("notes-post-create-"+createdEntry.ID, func(_ context.Context) {
@@ -421,6 +442,7 @@ func (st *Page) createNoteRPC(s *shell.Shell, title string, ty protocol.NoteType
 	st.EditDraft.Set("")
 	st.saveAndRestoreNoteScroll(prevNoteID, createdEntry.ID)
 	s.RecordSelection(shell.RouteNotes, createdEntry.ID)
+	st.resetBaseView()
 	st.SelectedNoteID.Set(createdEntry.ID)
 	st.emitPresenceRPC(s, createdEntry.ID, "b2", "editing")
 	st.bump(s)
@@ -433,14 +455,30 @@ func (st *Page) selectAndLoadNoteRPC(s *shell.Shell, entry noteEntry) {
 
 func (st *Page) selectAndLoadNote(s *shell.Shell, entry noteEntry, verified *protocol.Note) {
 	prevNoteID := st.SelectedNoteID.Peek()
+	if !st.finishBaseEdit(s, prevNoteID) {
+		return
+	}
 	st.commitEditDraftIfDirty(s, prevNoteID, true)
 	st.saveAndRestoreNoteScroll(prevNoteID, entry.ID)
 	s.RecordSelection(shell.RouteNotes, entry.ID)
+	if prevNoteID != entry.ID {
+		st.resetBaseView()
+	}
 	st.SelectedNoteID.Set(entry.ID)
 	st.scheduleNoteBacklinksLoad(s, entry.ID)
 	st.mu.Lock()
 	st.lastSubRoute = entry.ID
 	st.noteLoadID = entry.ID
+	if entry.ID != st.embedTarget {
+		st.embedSource, st.embedTarget = "", ""
+	}
+	if st.ServerSynced {
+		st.Attachments = nil
+		st.AssetPanelOpen = false
+		st.uxLocked().OutlineHidden = true
+		st.LastAgentOrig = ""
+		st.CoverCleared = true
+	}
 	st.ActiveTab = entry.Default
 	st.EditingBlockID, st.editingTableCell, st.pendingCaret = "", "", -1
 	st.docSave.FenceClean(false)
@@ -452,6 +490,22 @@ func (st *Page) selectAndLoadNote(s *shell.Shell, entry noteEntry, verified *pro
 		st.moreMenuSig.Set(false)
 	}
 	st.HistoryPreview = nil
+	st.HistorySelected = ""
+	st.dismissNoteDrawersLocked()
+	st.uxLocked().RailTab = ""
+	st.uxLocked().SelectedBlockIDs = nil
+	st.uxLocked().LastSelBlockID = ""
+	st.uxLocked().ActiveCommentID = ""
+	st.uxLocked().CommentDraft = nil
+	st.docUndoStack, st.docRedoStack = nil, nil
+	st.uxLocked().PresentMode = false
+	st.uxLocked().SlashQuery = ""
+	if st.ServerSynced {
+		st.DocBlocks = nil
+		st.lastPersistedBlocks = nil
+		st.LoadedCustomDoc = entry.NoteType == protocol.NoteTypeDoc
+	}
+
 	st.LastStatusMsg = "已打开 " + entry.Title
 	if entry.ID == "note-arch" && !st.ServerSynced {
 		st.LoadedCustomDoc = false
@@ -548,6 +602,9 @@ func (st *Page) fetchNoteDetailAndContent(s *shell.Shell, entry noteEntry, verif
 		st.mu.Unlock()
 	}
 
+	if entry.NoteType == protocol.NoteTypeDoc {
+		st.resolveNoteImages(s, entry.ID)
+	}
 	// 3. note.comment.list + note.presence.list + note.suggestion.list
 	st.fetchNoteCollabData(s, entry.ID)
 }

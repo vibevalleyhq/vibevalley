@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
+	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
@@ -320,6 +321,10 @@ func renderNotesKeyedDocBlocks(
 				}
 				st.mu.Lock()
 				ux := st.uxLocked()
+				if ux.ActiveCommentID != "" && len(ux.SelectedBlockIDs) == 0 {
+					st.mu.Unlock()
+					return false
+				}
 				if ux.SelectedBlockIDs == nil {
 					ux.SelectedBlockIDs = make(map[string]bool, len(st.DocBlocks))
 				}
@@ -419,8 +424,14 @@ func renderNotesKeyedDocBlocks(
 func renderNotesDocCoverBanner(p design.Palette, s *shell.Shell, st *Page, coverPreset string, coverCleared bool, coverCustom string) {
 	st.mu.Lock()
 	focalY := st.uxLocked().CoverFocalY
-	if focalY == 0 {
-		focalY = 0.5
+	var coverPath string
+	if coverCustom != "" {
+		for _, a := range st.Attachments {
+			if a.AssetPath == coverCustom && strings.HasPrefix(a.Mime, "image/") {
+				coverPath = a.LocalPath
+				break
+			}
+		}
 	}
 	st.mu.Unlock()
 	if coverCleared || st.CoverWorld == nil || st.CoverSurface == nil {
@@ -451,7 +462,14 @@ func renderNotesDocCoverBanner(p design.Palette, s *shell.Shell, st *Page, cover
 	} else if coverCustom != "" {
 		coverBox.Style(style.Background(p.WarnSoft), style.BorderWidth(1), style.BorderColor(p.Line), style.Align(style.Center), style.Justify(style.Center)).
 			Children(func() {
-				design.Text(locales.NotesCustomCover()+coverCustom, design.RoleMuted, p, style.TextColor(p.Ink))
+				fallback := func() {
+					design.Text(locales.NotesCustomCover()+coverCustom, design.RoleMuted, p, style.TextColor(p.Ink))
+				}
+				if coverPath == "" {
+					fallback()
+					return
+				}
+				rich.LocalCover(coverPath, focalY, fallback)
 			})
 	} else {
 		coverBox.Draw(func(painter *myui.Painter, bounds myui.Rect) {

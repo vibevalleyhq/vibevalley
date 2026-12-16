@@ -49,6 +49,7 @@ type Page struct {
 	busy           *myui.Signal[bool]
 	library        []protocol.LibraryItem
 	libraryRequest int
+	previewPaths   map[string]*myui.Signal[string]
 	libraryFailed  bool
 	removed        *protocol.Attachment
 	failed         bool
@@ -248,7 +249,7 @@ func (pg *Page) snapshotRows(s *shell.Shell) (ViewMode, []jobViewRow, *jobViewRo
 	pg.mu.Unlock()
 	filtered := make([]jobViewRow, 0, len(allRows))
 	for _, r := range allRows {
-		if filter != FilterAll && r.Category != filter {
+		if filter != FilterAll && r.Category != filter && !(filter == FilterAudio && r.Attachment != nil && strings.HasPrefix(r.Attachment.Type, "audio/")) {
 			continue
 		}
 		if query != "" {

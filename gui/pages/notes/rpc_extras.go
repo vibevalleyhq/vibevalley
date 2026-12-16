@@ -81,16 +81,8 @@ func (st *Page) loadHistoryRPC(s *shell.Shell, noteID string) {
 		Limit: new(int64(30)),
 	})
 	st.mu.Lock()
-	if len(entries) == 0 {
-		// Provide local CRDT commit snapshots when offline so history drawer always shows revisions.
-		summary1 := "初始化文档结构与核心排期"
-		summary2 := "补充新人社保公积金转移时间与补充医保说明"
-		agentName := "codex-agent"
-		entries = []protocol.NoteHistoryEntry{
-			{Frontiers: "local:v2", Author: "agent", Agent: &agentName, Origin: st.LastAgentOrig, Summary: &summary2, At: 1700000002000},
-			{Frontiers: "local:v1", Author: "human", Origin: "human:initial", Summary: &summary1, At: 1700000001000},
-		}
-	}
+	st.HistoryPreview = nil
+	st.HistorySelected = ""
 	st.HistoryEntries = entries
 	st.dismissNoteDrawersLocked()
 	st.HistoryOpen = true
@@ -116,37 +108,25 @@ func (st *Page) previewHistoryRPC(s *shell.Shell, noteID, frontiers string) {
 	}
 	st.mu.Lock()
 	st.HistorySelected = frontiers
-	st.HistoryPreview = &protocol.NoteHistoryPreviewResult{
-		NoteId:    protocol.NoteId(noteID),
-		NoteType:  protocol.NoteTypeDoc,
-		Frontiers: frontiers,
-		Files: []protocol.NoteFileContent{
-			{
-				NoteId:   protocol.NoteId(noteID),
-				Path:     "structure/doc.json",
-				Mime:     "application/json",
-				Encoding: protocol.NoteFileEncodingUtf8,
-				Content:  st.currentMarkdownLocked(),
-			},
-		},
-	}
-	st.LastStatusMsg = "正在预览修订 " + nfTruncateRunes(frontiers, 16)
+	st.HistoryPreview = nil
 	st.mu.Unlock()
 	st.bump(s)
 }
 
 func (st *Page) restoreHistoryRPC(s *shell.Shell, noteID, frontiers string) {
-	noteMsg := "Restore revision " + frontiers
-	_, _ = st.callNoteRPC(s, protocol.EndpointNoteHistoryRestore.Op(), protocol.NoteHistoryRestoreRequest{
-		ID:        protocol.NoteId(noteID),
-		Frontiers: frontiers,
-		Note:      &noteMsg,
-	})
 	st.mu.Lock()
-	st.HistoryOpen = false
-	st.LastStatusMsg = "已恢复修订 " + nfTruncateRunes(frontiers, 16)
+	active := st.selectedEntryLocked()
+	valid := active.ID == noteID && st.HistorySelected == frontiers && revisionText(st.HistoryPreview, noteID, frontiers) != ""
 	st.mu.Unlock()
-	st.bump(s)
+	if !valid {
+		return
+	}
+	_, err := st.callNoteRPC(s, protocol.EndpointNoteHistoryRestore.Op(), protocol.NoteHistoryRestoreRequest{ID: noteID, Frontiers: frontiers})
+	if err != nil {
+		s.NotifyError(locales.NotesRestore(), err)
+		return
+	}
+	st.selectAndLoadNoteRPC(s, active)
 }
 
 func (st *Page) exportHTMLRPC(s *shell.Shell, noteID string) {
@@ -288,7 +268,10 @@ func (st *Page) uploadAndImportAttachmentRPC(s *shell.Shell, noteID, sourcePath 
 		return
 	}
 
-	// 2. attachment.file (NativeEndpointAttachmentFile)
+	st.importAttachmentRPC(s, noteID, att, setAsCover, retry)
+}
+func (st *Page) importAttachmentRPC(s *shell.Shell, noteID string, att protocol.Attachment, setAsCover bool, retry func()) {
+	// Resolve the attachment locally for the editor preview.
 	localPath := ""
 	if af, fileErr := shell.CallRPC[protocol.AttachmentFile](context.Background(), s, protocol.NativeEndpointAttachmentFile, protocol.AttachmentFileInput{Id: att.Id}); fileErr == nil {
 		localPath = af.Path
@@ -297,11 +280,11 @@ func (st *Page) uploadAndImportAttachmentRPC(s *shell.Shell, noteID, sourcePath 
 	// 3. note.asset.import
 	origin := "human:desktop"
 	impReq := protocol.NoteAssetImportRequest{
-		ID:               protocol.NoteId(noteID),
-		AttachmentId:     &att.Id,
-		AppendMediaBlock: new(true),
-		SetAsCover:       &setAsCover,
-		Origin:           &origin,
+		ID:           protocol.NoteId(noteID),
+		AttachmentId: &att.Id,
+
+		SetAsCover: &setAsCover,
+		Origin:     &origin,
 	}
 	impRes, err := shell.CallRPC[protocol.NoteAssetImportResult](context.Background(), s, protocol.EndpointNoteAssetImport, impReq)
 	if err != nil || impRes.AssetPath == "" {
@@ -311,6 +294,7 @@ func (st *Page) uploadAndImportAttachmentRPC(s *shell.Shell, noteID, sourcePath 
 	assetPath := impRes.AssetPath
 	st.mu.Lock()
 	st.notice = noteNotice{}
+	st.AssetPanelOpen = false
 	st.Attachments = append(st.Attachments, noteAttachmentItem{
 		ID:        att.Id,
 		Name:      att.Name,
@@ -319,11 +303,8 @@ func (st *Page) uploadAndImportAttachmentRPC(s *shell.Shell, noteID, sourcePath 
 		LocalPath: localPath,
 		AssetPath: assetPath,
 	})
-	st.NextBlockSeq++
-	blockID := fmt.Sprintf("blk_media_%d", st.NextBlockSeq)
-	if impRes.AppendedBlockId != nil && *impRes.AppendedBlockId != "" {
-		blockID = *impRes.AppendedBlockId
-	}
+	anchor := st.assetAnchor
+	st.assetAnchor = ""
 	kind := protocol.MediaKindImage
 	if strings.HasPrefix(att.Type, "video/") {
 		kind = protocol.MediaKindVideo
@@ -332,7 +313,6 @@ func (st *Page) uploadAndImportAttachmentRPC(s *shell.Shell, noteID, sourcePath 
 		kind = protocol.MediaKindAudio
 	}
 	mediaBlock := protocol.DocBlock{
-		ID: blockID,
 		Kind: protocol.BlockKind{
 			Type: protocol.BlockKindTypeMedia,
 			Media: &protocol.BlockMedia{
@@ -342,12 +322,16 @@ func (st *Page) uploadAndImportAttachmentRPC(s *shell.Shell, noteID, sourcePath 
 			},
 		},
 	}
-	st.DocBlocks = append(st.DocBlocks, mediaBlock)
 	if setAsCover {
 		st.applyCoverPresetLocked(assetPath)
 	}
 	st.LastStatusMsg = "已导入附件: " + assetPath
 	st.mu.Unlock()
+	// AssetImport writes the binary. The document needs its own undoable insertion.
+	if !setAsCover && impRes.Note.NoteType == protocol.NoteTypeDoc {
+		st.insertDocBlockAtRPC(s, noteID, anchor, mediaBlock, true)
+	}
+	st.AssetPathInput.Set("")
 	st.bump(s)
 }
 
@@ -394,10 +378,10 @@ func (st *Page) getNoteFileRPC(s *shell.Shell, noteID, path string) {
 	st.bump(s)
 }
 
-func (st *Page) writeNoteFileRPC(s *shell.Shell, noteID, path, content, summary string) {
+func (st *Page) writeNoteFileRPC(s *shell.Shell, noteID, path, content, summary string) bool {
 	p := strings.TrimSpace(path)
 	if p == "" {
-		return
+		return false
 	}
 	enc := protocol.NoteFileEncodingUtf8
 	origin := "human:desktop"
@@ -418,7 +402,7 @@ func (st *Page) writeNoteFileRPC(s *shell.Shell, noteID, path, content, summary 
 		st.LastStatusMsg = st.FileOpError
 		st.mu.Unlock()
 		st.bump(s)
-		return
+		return false
 	}
 	st.FileOpError = ""
 	if len(wr.Files) > 0 {
@@ -440,6 +424,7 @@ func (st *Page) writeNoteFileRPC(s *shell.Shell, noteID, path, content, summary 
 	st.LastStatusMsg = locales.NotesSaveFile() + " " + p
 	st.mu.Unlock()
 	st.bump(s)
+	return true
 }
 
 func (st *Page) deleteNoteFileRPC(s *shell.Shell, noteID, path string) {

@@ -207,7 +207,6 @@ func (st *Page) updateLocalBlockDraftAndScheduleSave(s *shell.Shell, noteID, blo
 	inDoc := note.FindBlock(st.DocBlocks, blockID) != nil
 	if inDoc {
 		_, _ = st.applyEditToDocBlocksLocked(blockID, text)
-		st.syncPrimaryHeadingTitleLocked(noteID, st.DocBlocks)
 	} else {
 		_ = st.CRDT.TextUpdateDiff(blockID, text)
 	}

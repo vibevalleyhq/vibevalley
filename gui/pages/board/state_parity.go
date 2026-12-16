@@ -37,10 +37,8 @@ type boardParityState struct {
 	pendingWords []bizboard.PendingWord
 
 	// Draft/Backlog TodoTalk & SaveBar state.
-	refineOpen    bool
-	refineText    *myui.Signal[string]
-	todoSaveState bizboard.SaveState
-	todoEdited    bool
+	refineOpen bool
+	refineText *myui.Signal[string]
 
 	// UnifiedIssueActivity filter & per-run steps cache.
 	activityFilter string
@@ -71,7 +69,6 @@ func newBoardParityState() *boardParityState {
 		timelineScroll:    myui.NewScrollState(),
 		askText:           myui.NewSignal(""),
 		refineText:        myui.NewSignal(""),
-		todoSaveState:     bizboard.SaveIdle,
 		activityFilter:    bizboard.UnifiedFilterAll,
 		runEventsByKey:    make(map[string][]protocol.SessionEvent),
 		subagentOpened:    make(map[string]bool),
@@ -124,6 +121,7 @@ func (pg *Page) ExitFullPageIssue(s *shell.Shell) {
 	if pg == nil {
 		return
 	}
+	pg.leaveBody(s)
 	ex := pg.ensureExtra()
 	pg.extraMu.Lock()
 	ps := ensureBoardParityLocked(ex)

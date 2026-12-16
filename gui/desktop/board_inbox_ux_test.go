@@ -65,12 +65,8 @@ func TestBoardUX016ModalCollapsibleAccordions(t *testing.T) {
 	if !wb.Board.EvidenceOpen() {
 		t.Fatalf("expected evidence accordion to expand on click")
 	}
-	if err := tester.Click("issue-section-activity"); err != nil {
-		t.Fatalf("click issue-section-activity: %v", err)
-	}
-	tester.Frame()
-	if !wb.Board.ActivityOpen() {
-		t.Fatalf("expected activity accordion to expand on click")
+	if _, ok := tester.Find("issue-section-activity"); ok {
+		t.Fatal("empty changed-file disclosure duplicates activity")
 	}
 }
 

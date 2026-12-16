@@ -213,6 +213,9 @@ func renderBlockNode(p design.Palette, ctx *DocContext, blk protocol.DocBlock, d
 	}
 	BlockFrame(p, ctx, blk, depth, ordinal, func() {
 		RenderBlockBody(p, ctx, blk, depth, ordinal)
+		if ctx.RenderAfterBlock != nil {
+			ctx.RenderAfterBlock(blk.ID)
+		}
 		// Render recursive children for block kinds that don't manage their own children layout.
 		if blk.Children != nil && len(*blk.Children) > 0 &&
 			blk.Kind.Type != protocol.BlockKindTypeColumns &&
@@ -447,11 +450,10 @@ func renderBlockGutter(
 					style.Hover(style.Background(p.Hover)),
 				).
 				OnClick(func() {
-					if ctx.OnInsertBlockAfter != nil {
+					if ctx.OnInsertMenu != nil {
+						ctx.OnInsertMenu(bid)
+					} else if ctx.OnInsertBlockAfter != nil {
 						ctx.OnInsertBlockAfter(bid, DefaultBlockForKind(protocol.BlockKindTypeProse))
-					}
-					if ctx.OnOpenSlashMenu != nil {
-						ctx.OnOpenSlashMenu(bid, "")
 					}
 				}).
 				Children(func() {
@@ -492,8 +494,9 @@ func renderBlockActionMenu(p design.Palette, ctx *DocContext, blk protocol.DocBl
 		Label("block-menu-"+bid).
 		Style(style.Width(style.Percent(100)), style.Gap(4)).
 		Children(func() {
-			design.Text(locales.NotesParagraph(), design.RoleCaption, p, style.PaddingX(6))
+
 			myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(3)).Children(func() {
+				design.Text(locales.NotesSlashConvert(), design.RoleCaption, p)
 				turnTargets := []struct {
 					id    string
 					label string
@@ -501,8 +504,8 @@ func renderBlockActionMenu(p design.Palette, ctx *DocContext, blk protocol.DocBl
 					level uint8
 				}{
 					{"prose", locales.NotesParagraph(), protocol.BlockKindTypeProse, 0},
-					{"h2", "H2", protocol.BlockKindTypeHeading, 2},
-					{"bulleted", "• List", protocol.BlockKindTypeBulleted, 0},
+					{"h1", "H1", protocol.BlockKindTypeHeading, 1}, {"h2", "H2", protocol.BlockKindTypeHeading, 2}, {"h3", "H3", protocol.BlockKindTypeHeading, 3},
+					{"bulleted", locales.NotesListBlock(), protocol.BlockKindTypeBulleted, 0},
 					{"todo", locales.NotesTodo(), protocol.BlockKindTypeTodo, 0},
 					{"quote", locales.NotesQuote(), protocol.BlockKindTypeQuote, 0},
 					{"callout", locales.NotesCallout2(), protocol.BlockKindTypeCallout, 0},
@@ -524,11 +527,11 @@ func renderBlockActionMenu(p design.Palette, ctx *DocContext, blk protocol.DocBl
 			design.Divider(p)
 
 			menuRow := func(labelID, text string, danger bool, onClick func()) {
-				variant := design.ButtonGhost
+				button := design.ActionButton(text, design.ButtonGhost, p)
 				if danger {
-					variant = design.ButtonDanger
+					button.Style(style.Hover(style.Background(p.RemovedBg)))
 				}
-				design.ActionButton(text, variant, p).
+				button.
 					Label(labelID).
 					Style(style.Width(style.Percent(100)), style.Height(26), style.Justify(style.Start)).
 					OnClick(func() {
@@ -542,13 +545,13 @@ func renderBlockActionMenu(p design.Palette, ctx *DocContext, blk protocol.DocBl
 					ctx.OnDuplicateBlock(bid)
 				}
 			})
-			menuRow("block-copymd-"+bid, "Copy Markdown", false, func() {
+			menuRow("block-copymd-"+bid, locales.NotesCopyMD(), false, func() {
 				if ctx.OnCopyMarkdown != nil {
 					ctx.OnCopyMarkdown(BlocksToMarkdown([]protocol.DocBlock{blk}))
 				}
 			})
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(4)).Children(func() {
-				design.ActionButton("Up", design.ButtonGhost, p).
+				design.ActionButton(locales.NotesMoveUp(), design.ButtonGhost, p).
 					Label("block-up-"+bid).
 					Style(style.Grow(1), style.Height(24)).
 					OnClick(func() {
@@ -557,7 +560,7 @@ func renderBlockActionMenu(p design.Palette, ctx *DocContext, blk protocol.DocBl
 							ctx.OnMoveBlock(bid, true)
 						}
 					})
-				design.ActionButton("Down", design.ButtonGhost, p).
+				design.ActionButton(locales.NotesMoveDown(), design.ButtonGhost, p).
 					Label("block-down-"+bid).
 					Style(style.Grow(1), style.Height(24)).
 					OnClick(func() {
@@ -567,13 +570,14 @@ func renderBlockActionMenu(p design.Palette, ctx *DocContext, blk protocol.DocBl
 						}
 					})
 			})
+			design.Divider(p)
 			if ctx.OnToggleSelectBlock != nil {
-				menuRow("block-select-"+bid, "Select", false, func() {
+				menuRow("block-select-"+bid, locales.NotesPickBlock(), false, func() {
 					ctx.OnToggleSelectBlock(bid)
 				})
 			}
 			if ctx.OnShareBlockCard != nil {
-				menuRow("notes-block-share-card-"+bid, "Share Card", false, func() {
+				menuRow("notes-block-share-card-"+bid, locales.NotesShareBlock(), false, func() {
 					ctx.OnShareBlockCard(bid)
 				})
 			}

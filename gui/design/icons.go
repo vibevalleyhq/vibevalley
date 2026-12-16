@@ -29,14 +29,12 @@ const (
 	minIconScreenStroke float32 = 1.25
 )
 
-// effectiveIconStroke returns the viewBox-space stroke width that guarantees at least
-// minIconScreenStroke DIPs on screen at the given viewBox-to-screen scale factor.
-func effectiveIconStroke(baseStroke, scale float32) float32 {
+func effectiveIconStroke(baseStroke, scale, minimum float32) float32 {
 	if baseStroke <= 0 || scale <= 0 {
 		return baseStroke
 	}
-	if baseStroke*scale < minIconScreenStroke {
-		return minIconScreenStroke / scale
+	if baseStroke*scale < minimum {
+		return minimum / scale
 	}
 	return baseStroke
 }
@@ -214,6 +212,10 @@ func DrawIcon(p *myui.Painter, name string, r myui.Rect, color style.Color) bool
 	}
 	offsetX := r.X + (r.W-IconViewBox*scale)*0.5
 	offsetY := r.Y + (r.H-IconViewBox*scale)*0.5
+	minimum := minIconScreenStroke
+	if name == "add" {
+		minimum = 1
+	}
 
 	xf := myui.Scaling(scale, scale).Then(myui.Translation(offsetX, offsetY))
 	p.Transform(xf, func() {
@@ -226,7 +228,7 @@ func DrawIcon(p *myui.Painter, name string, r myui.Rect, color style.Color) bool
 				p.FillPath(sh.Path, c)
 			}
 			if sh.Stroke > 0 {
-				p.StrokePath(sh.Path, effectiveIconStroke(sh.Stroke, scale), c)
+				p.StrokePath(sh.Path, effectiveIconStroke(sh.Stroke, scale, minimum), c)
 			}
 		}
 	})

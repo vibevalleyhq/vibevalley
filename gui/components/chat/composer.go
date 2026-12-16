@@ -63,65 +63,65 @@ type ComposerSnapshot struct {
 
 // PromptInputProps configures the persistent multi-line ChatUI prompt entry card and footer.
 type PromptInputProps struct {
-	DraftSig             *myui.Signal[string]
-	FocusedSig           *myui.Signal[bool]
-	ModelMenuSig         *myui.Signal[bool]
-	ModeMenuSig          *myui.Signal[bool]
-	TelemetryOpenSig     *myui.Signal[bool]
-	QuotaOpenSig         *myui.Signal[bool]
-	ModelSearchSig       *myui.Signal[string]
-	ReadSnapshot         func() ComposerSnapshot
-	PeekSnapshot         func() ComposerSnapshot
-	QuoteText            string
-	QuoteSource          string
-	OnClearQuote         func()
-	OnBindInput          func(el *myui.TextAreaElement)
-	OnFocusInput         func()
-	IsInputFocused       func() bool
-	OnFocusChange        func(focused bool)
-	OnDraftChange        func(draft string)
-	OnPaste              func(pastedText string) bool
-	OnHistoryKey         func(inp *myui.TextAreaElement, ev myui.TextKey, draft string) bool
-	OnSubmit             func()
-	OnExecuteSlash       func(SlashItem)
-	OnStepAutocomplete   func(delta, total int)
-	OnResetAutocomplete  func()
-	OnDismissMenu        func(draft string)
-	OnTriggerQueued      func(idx int)
-	OnRemoveQueued       func(idx int)
-	OnCancelEditing      func()
-	OnRemoveAttachment   func(idx int)
-	OnToggleSnippet      func(idx int)
-	OnRemoveSnippet      func(idx int)
-	OnAttachFile         func()
-	OnToggleModelMenu    func()
-	OnModelMenuWatch     func(open bool)
-	OnToggleModeMenu     func()
-	OnModeMenuWatch      func(open bool)
-	OnRefreshAgents      func()
-	OnSelectAgent        func(agentID, runtimeID string)
-	OnSelectModel        func(modelID string)
+	DraftSig              *myui.Signal[string]
+	FocusedSig            *myui.Signal[bool]
+	ModelMenuSig          *myui.Signal[bool]
+	ModeMenuSig           *myui.Signal[bool]
+	TelemetryOpenSig      *myui.Signal[bool]
+	QuotaOpenSig          *myui.Signal[bool]
+	ModelSearchSig        *myui.Signal[string]
+	ReadSnapshot          func() ComposerSnapshot
+	PeekSnapshot          func() ComposerSnapshot
+	QuoteText             string
+	QuoteSource           string
+	OnClearQuote          func()
+	OnBindInput           func(el *myui.TextAreaElement)
+	OnFocusInput          func()
+	IsInputFocused        func() bool
+	OnFocusChange         func(focused bool)
+	OnDraftChange         func(draft string)
+	OnPaste               func(pastedText string) bool
+	OnHistoryKey          func(inp *myui.TextAreaElement, ev myui.TextKey, draft string) bool
+	OnSubmit              func()
+	OnExecuteSlash        func(SlashItem)
+	OnStepAutocomplete    func(delta, total int)
+	OnResetAutocomplete   func()
+	OnDismissMenu         func(draft string)
+	OnTriggerQueued       func(idx int)
+	OnRemoveQueued        func(idx int)
+	OnCancelEditing       func()
+	OnRemoveAttachment    func(idx int)
+	OnToggleSnippet       func(idx int)
+	OnRemoveSnippet       func(idx int)
+	OnAttachFile          func()
+	OnToggleModelMenu     func()
+	OnModelMenuWatch      func(open bool)
+	OnToggleModeMenu      func()
+	OnModeMenuWatch       func(open bool)
+	OnRefreshAgents       func()
+	OnSelectAgent         func(agentID, runtimeID string)
+	OnSelectModel         func(modelID string)
 	OnSelectEffort        func(effort string)
 	OnSelectPermMode      func(mode SessionPermMode)
 	OnToggleUserQuestions func()
 	OnClearDraft          func()
-	OnToggleSwarm        func()
-	OnToggleVoice        func()
-	OnStop               func()
-	OnToggleVerbose      func()
-	OnToggleTelemetry    func()
-	OnTelemetryMenuWatch func(open bool)
-	OnToggleQuota        func()
-	OnQuotaMenuWatch     func(open bool)
-	OnRefreshQuota       func()
-	OnCompactContext     func()
-	OnToggleShortcutHint func()
-	OnClosePopovers      func() bool
-	OnEscapeStop         func() bool
-	OnCyclePermMode      func()
-	OnCycleSession       func(delta int)
-	OnNewSession         func()
-	OnArchiveSession     func()
+	OnToggleSwarm         func()
+	OnToggleVoice         func()
+	OnStop                func()
+	OnToggleVerbose       func()
+	OnToggleTelemetry     func()
+	OnTelemetryMenuWatch  func(open bool)
+	OnToggleQuota         func()
+	OnQuotaMenuWatch      func(open bool)
+	OnRefreshQuota        func()
+	OnCompactContext      func()
+	OnToggleShortcutHint  func()
+	OnClosePopovers       func() bool
+	OnEscapeStop          func() bool
+	OnCyclePermMode       func()
+	OnCycleSession        func(delta int)
+	OnNewSession          func()
+	OnArchiveSession      func()
 }
 
 // ComposerProps is a backward-compatible alias for PromptInputProps.
@@ -240,7 +240,7 @@ func PromptInput(p design.Palette, props PromptInputProps) {
 						return
 					}
 					if sq, ok := SlashQuery(draft); ok {
-						SlashMenu(p, SlashItems(snap.SlashCommands, sq), snap.AutocompleteIdx, func(item SlashItem) {
+						SlashMenu(p, composerCommands(snap, sq), snap.AutocompleteIdx, func(item SlashItem) {
 							if props.OnExecuteSlash != nil {
 								props.OnExecuteSlash(item)
 							}
@@ -511,7 +511,7 @@ func handleComposerTextKey(inp *myui.TextAreaElement, ev myui.TextKey, props Com
 
 	if !menuDismissed {
 		if sq, ok := SlashQuery(draft); ok {
-			items := SlashItems(snap.SlashCommands, sq)
+			items := composerCommands(snap, sq)
 			limit := min(8, len(items))
 			if stepMenu(limit, func(idx int) {
 				if props.OnExecuteSlash != nil {
@@ -640,7 +640,11 @@ func renderComposerToolbar(p design.Palette, props ComposerProps, readSnap func(
 						}, p)
 					}
 
-					modeBg := style.Transparent
+					modeBg, modeInk := style.Transparent, p.Faint
+					if snap.PermissionMode == "" || snap.PermissionMode == "bypass" {
+						modeLabel = design.PickLocale(snap.Zh, "全放行", "Auto-approve")
+						modeInk = p.WarnInk
+					}
 					if snap.ModeMenuOpen {
 						modeBg = p.Selected
 					}
@@ -673,9 +677,9 @@ func renderComposerToolbar(p design.Palette, props ComposerProps, readSnap func(
 							}
 						}).
 						Children(func() {
-							design.Icon(modeIcon, 12.5, p.Faint)
+							design.Icon(modeIcon, 12.5, modeInk)
 							myui.Show(func() bool { return tier() < 3 }, func() {
-								design.Ellipsis(modeLabel, design.RoleMuted, p, style.Shrink(1), style.MinWidth(0))
+								design.Ellipsis(modeLabel, design.RoleMuted, p, style.Shrink(1), style.MinWidth(0), style.TextColor(modeInk))
 								design.Icon("expand", 9, p.Faint)
 							})
 						})
