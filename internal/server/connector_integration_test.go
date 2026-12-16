@@ -18,6 +18,7 @@ import (
 )
 
 func TestWeixinConnectorServerIntegration(t *testing.T) {
+	t.Parallel()
 	var (
 		mu          sync.Mutex
 		updateCalls int
@@ -197,6 +198,7 @@ func TestWeixinConnectorServerIntegration(t *testing.T) {
 }
 
 func TestConnectorOutboxClearAndAutoDropSetting(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	app, err := CreateAppWithOverrides(ctx, ConfigForTest(t.TempDir()), TestOverrides{})
 	if err != nil {

@@ -12,6 +12,7 @@ import (
 )
 
 func TestIssueCreateValidationAndSequentialNumbers(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	if _, err := env.issue.Create(env.ctx, protocol.IssueRequest{Title: "   "}); err == nil || err.BizCode != protocol.BizCodeInvalidInput {
 		t.Fatalf("expected BizCodeInvalidInput for blank title, got %v", err)
@@ -30,6 +31,7 @@ func TestIssueCreateValidationAndSequentialNumbers(t *testing.T) {
 }
 
 func TestIssueFilterByStatusAssigneeAndRepo(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	repoA := "repo-alpha"
 	repoB := "repo-beta"
@@ -50,6 +52,7 @@ func TestIssueFilterByStatusAssigneeAndRepo(t *testing.T) {
 }
 
 func TestIssueUpdateFieldsAndRejectBlankTitle(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	created, _ := env.issue.Create(env.ctx, protocol.IssueRequest{Title: "Original"})
 	blank := "   "
@@ -69,6 +72,7 @@ func TestIssueUpdateFieldsAndRejectBlankTitle(t *testing.T) {
 }
 
 func TestIssueStatusTransitionsPreviewAndHistory(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	created, _ := env.issue.Create(env.ctx, protocol.IssueRequest{Title: "Lifecycle"})
 	prev, err := env.issue.PreviewStatusUpdate(env.ctx, protocol.IssueStatusUpdateInput{
@@ -104,6 +108,7 @@ func TestIssueStatusTransitionsPreviewAndHistory(t *testing.T) {
 }
 
 func TestIssueReviewRecordsFindingsAndTimestamp(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	created, _ := env.issue.Create(env.ctx, protocol.IssueRequest{Title: "Review me"})
 	findings := []string{"Missing edge case check", "Add race test"}
@@ -120,6 +125,7 @@ func TestIssueReviewRecordsFindingsAndTimestamp(t *testing.T) {
 }
 
 func TestIssueCommentsCreateListAndDelete(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	created, _ := env.issue.Create(env.ctx, protocol.IssueRequest{Title: "Comment thread"})
 	if _, err := env.issue.CommentCreate(env.ctx, protocol.IssueCommentCreateInput{
@@ -142,6 +148,7 @@ func TestIssueCommentsCreateListAndDelete(t *testing.T) {
 }
 
 func TestIssueDeletePreviewAndActualRemoval(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	created, _ := env.issue.Create(env.ctx, protocol.IssueRequest{Title: "Temp issue"})
 	prev, err := env.issue.PreviewDelete(env.ctx, created.Issue.Id)
@@ -157,6 +164,7 @@ func TestIssueDeletePreviewAndActualRemoval(t *testing.T) {
 }
 
 func TestIssueTimelineAndDiffQueries(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	created, _ := env.issue.Create(env.ctx, protocol.IssueRequest{Title: "Inspect timeline"})
 	tl, err := env.issue.Timeline(env.ctx, created.Issue.Id)
@@ -173,6 +181,7 @@ func TestIssueTimelineAndDiffQueries(t *testing.T) {
 }
 
 func TestIssueReviewPassDoneGitDiffAndBodyNoteLink(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 
 	// Prepare real git repo with an initial commit, one modified tracked file, and one untracked file.
@@ -254,6 +263,7 @@ func TestIssueReviewPassDoneGitDiffAndBodyNoteLink(t *testing.T) {
 }
 
 func TestIssueDigestAndRetroReports(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	i1, _ := env.issue.Create(env.ctx, protocol.IssueRequest{Title: "Shipped item"})
 	_, _ = env.issue.UpdateStatus(env.ctx, protocol.IssueStatusUpdateInput{Id: i1.Issue.Id, Status: protocol.IssueStatusDone})
@@ -270,6 +280,7 @@ func TestIssueDigestAndRetroReports(t *testing.T) {
 }
 
 func TestIssueBacklogTriageSuggestConfirmAndDismiss(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	i1, _ := env.issue.Create(env.ctx, protocol.IssueRequest{Title: "Needs triage 1"})
 	i2, _ := env.issue.Create(env.ctx, protocol.IssueRequest{Title: "Needs triage 2"})
@@ -307,6 +318,7 @@ func TestIssueBacklogTriageSuggestConfirmAndDismiss(t *testing.T) {
 }
 
 func TestChannelCreateUpdateAndRejectEmptyName(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	if _, err := env.channel.Create(env.ctx, protocol.ChannelRequest{Name: "   "}); err == nil {
 		t.Fatalf("blank channel name must fail")
@@ -333,6 +345,7 @@ func TestChannelCreateUpdateAndRejectEmptyName(t *testing.T) {
 }
 
 func TestChannelDirectCreateIsIdempotent(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	if _, err := env.channel.DirectCreate(env.ctx, protocol.ChannelDirectCreateInput{Agent: "  "}); err == nil {
 		t.Fatalf("empty agent id must fail DirectCreate")
@@ -348,6 +361,7 @@ func TestChannelDirectCreateIsIdempotent(t *testing.T) {
 }
 
 func TestChannelThreadCreateIsIdempotentAndLinked(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	msg, err := env.channel.Send(env.ctx, protocol.SayRequest{Id: "general", Text: "Root topic"})
 	if err != nil {
@@ -368,6 +382,7 @@ func TestChannelThreadCreateIsIdempotentAndLinked(t *testing.T) {
 }
 
 func TestChannelMessageUpdateDeleteAndPreviewDelete(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	msg, _ := env.channel.Send(env.ctx, protocol.SayRequest{Id: "general", Text: "Initial text"})
 	edited, err := env.channel.MessageUpdate(env.ctx, protocol.MessageEdit{Id: msg.Id, Text: "Edited text"})
@@ -393,6 +408,7 @@ func TestChannelMessageUpdateDeleteAndPreviewDelete(t *testing.T) {
 }
 
 func TestChannelMessageSearchFiltersByChannelAndQuery(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	ch2, _ := env.channel.Create(env.ctx, protocol.ChannelRequest{Name: "design"})
 	_, _ = env.channel.Send(env.ctx, protocol.SayRequest{Id: "general", Text: "Deploy PostgreSQL cluster"})
@@ -409,6 +425,7 @@ func TestChannelMessageSearchFiltersByChannelAndQuery(t *testing.T) {
 }
 
 func TestChannelReactionsToggleOnAndOff(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	msg, _ := env.channel.Send(env.ctx, protocol.SayRequest{Id: "general", Text: "Ship it!"})
 	added, err := env.channel.ReactionSet(env.ctx, protocol.ReactionSet{Id: msg.Id, Emoji: "rocket", On: true})
@@ -422,6 +439,7 @@ func TestChannelReactionsToggleOnAndOff(t *testing.T) {
 }
 
 func TestChannelPinAndUnpinLifecycle(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	msg, _ := env.channel.Send(env.ctx, protocol.SayRequest{Id: "general", Text: "Important SOP"})
 	if _, err := env.channel.PinSet(env.ctx, protocol.ChannelPinSetInput{Id: msg.Id, On: true}); err != nil {
@@ -439,6 +457,7 @@ func TestChannelPinAndUnpinLifecycle(t *testing.T) {
 }
 
 func TestChannelArchiveAndUnarchiveState(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	id, _ := env.channel.Create(env.ctx, protocol.ChannelRequest{Name: "old-proj"})
 	if err := env.channel.ArchiveSet(env.ctx, protocol.OnSet{Id: id, On: true}); err != nil {
@@ -459,6 +478,7 @@ func TestChannelArchiveAndUnarchiveState(t *testing.T) {
 }
 
 func TestChannelNotifyLevelUpdate(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	id, _ := env.channel.Create(env.ctx, protocol.ChannelRequest{Name: "alerts"})
 	mute, _ := protocol.ParseNotify("muted")
@@ -476,6 +496,7 @@ func TestChannelNotifyLevelUpdate(t *testing.T) {
 }
 
 func TestChannelMarkReadMarkUnreadAndUnreadList(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	id, _ := env.channel.Create(env.ctx, protocol.ChannelRequest{Name: "updates"})
 	msg, _ := env.channel.Send(env.ctx, protocol.SayRequest{Id: id, Text: "Release 1.0"})
@@ -498,6 +519,7 @@ func TestChannelMarkReadMarkUnreadAndUnreadList(t *testing.T) {
 }
 
 func TestChannelDeletePreviewAndRejectGeneralDelete(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	if err := env.channel.Delete(env.ctx, "general"); err == nil {
 		t.Fatalf("deleting default general channel must be rejected")
@@ -513,6 +535,7 @@ func TestChannelDeletePreviewAndRejectGeneralDelete(t *testing.T) {
 }
 
 func TestChannelNewMessageHookFiresOnSend(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	var hooked []protocol.ChatMessage
 	env.channel.SetOnNewMessage(func(_ context.Context, msg protocol.ChatMessage) {
@@ -528,6 +551,7 @@ func TestChannelNewMessageHookFiresOnSend(t *testing.T) {
 }
 
 func TestIssueBodyNoteOwnerRelationsDoneListAndChannelResidentPreserved(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 
 	// 1. Long initial markdown (>140 chars) is persisted verbatim into a real BodyNoteId (no 140-char truncation),

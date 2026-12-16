@@ -53,6 +53,7 @@ func decodeToolCallReply(t *testing.T, body string) (text string, isErr bool) {
 }
 
 func TestMcpGatewayMode_NativeAndVivianPluginEndToEnd(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	app := newTestDebugApp(t)
 	mcp := app.Ports().MCP.(*McpService)
@@ -185,6 +186,7 @@ func TestMcpGatewayMode_NativeAndVivianPluginEndToEnd(t *testing.T) {
 }
 
 func TestMcpGateway_CallerRBACUnwrapped(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	app := newTestDebugApp(t)
 	mcp := app.Ports().MCP.(*McpService)
@@ -235,6 +237,7 @@ func TestMcpGateway_CallerRBACUnwrapped(t *testing.T) {
 }
 
 func TestInternalVivian_InProcessGatewayAndPlugins(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	home := t.TempDir()
 	pluginDir := filepath.Join(home, "plugins", "vivian-local")
@@ -343,6 +346,7 @@ func (r *capturingExternalRuntime) Open(ctx context.Context, opts oarcore.Sessio
 }
 
 func TestExternalOARSession_AutoInjectsTwoToolGatewayMCP(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	home := t.TempDir()
 	pluginDir := filepath.Join(home, "plugins", "ext-helper")
@@ -455,6 +459,7 @@ func TestExternalOARSession_AutoInjectsTwoToolGatewayMCP(t *testing.T) {
 }
 
 func TestWorkspacePluginOverridesGlobalAndBatchInspect(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	home := t.TempDir()
 	workRoot := t.TempDir()
@@ -510,6 +515,7 @@ func TestWorkspacePluginOverridesGlobalAndBatchInspect(t *testing.T) {
 }
 
 func TestMcpGateway_IssueStatusProvenanceRecordsActorAndSession(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	home := t.TempDir()
 	app, err := CreateAppWithOverrides(ctx, Config{

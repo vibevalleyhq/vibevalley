@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -14,6 +16,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	sqlitedb "vibevalley.dev/vibevalley/internal/store/sqlite"
 	"vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/pkg/db"
 )
@@ -221,8 +224,31 @@ func isGoTestBinary() bool {
 	return flag.Lookup("test.v") != nil
 }
 
+func testTemplateCachePath() string {
+	h := sha256.New()
+	_, _ = h.Write([]byte("vv-store-tpl-v1\n"))
+	for _, m := range sqlitedb.ServerMigrations() {
+		_, _ = h.Write([]byte(m.Version))
+		_, _ = h.Write([]byte(m.Filename))
+		_, _ = h.Write([]byte(m.SQL))
+	}
+	for _, m := range sqlitedb.DurableMigrations() {
+		_, _ = h.Write([]byte(m.Version))
+		_, _ = h.Write([]byte(m.Filename))
+		_, _ = h.Write([]byte(m.SQL))
+	}
+	_, _ = h.Write([]byte(sqlitedb.CanonicalSchemaSQL))
+	sum := h.Sum(nil)
+	return filepath.Join(os.TempDir(), "vv-store-tpl-"+hex.EncodeToString(sum[:8])+".db")
+}
+
 func loadTestTemplateBytes() []byte {
 	testTemplateOnce.Do(func() {
+		cachePath := testTemplateCachePath()
+		if raw, err := os.ReadFile(cachePath); err == nil && len(raw) > 0 {
+			testTemplateBytes = raw
+			return
+		}
 		tmpDir, err := os.MkdirTemp("", "vv-store-tpl-*")
 		if err != nil {
 			return
@@ -244,8 +270,22 @@ func loadTestTemplateBytes() []byte {
 		if err := pool.Close(); err != nil {
 			return
 		}
-		if raw, err := os.ReadFile(tplPath); err == nil && len(raw) > 0 {
-			testTemplateBytes = raw
+		raw, err := os.ReadFile(tplPath)
+		if err != nil || len(raw) == 0 {
+			return
+		}
+		testTemplateBytes = raw
+		if tf, err := os.CreateTemp(os.TempDir(), "vv-store-tpl-*.tmp"); err == nil {
+			tmpFile := tf.Name()
+			_, wErr := tf.Write(raw)
+			cErr := tf.Close()
+			if wErr == nil && cErr == nil {
+				if os.Rename(tmpFile, cachePath) != nil {
+					_ = os.Remove(tmpFile)
+				}
+			} else {
+				_ = os.Remove(tmpFile)
+			}
 		}
 	})
 	return testTemplateBytes

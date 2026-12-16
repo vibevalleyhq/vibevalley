@@ -40,6 +40,7 @@ func bootTestApp(t *testing.T, debugEnabled bool) (*App, string) {
 }
 
 func TestAllEndpointsNativeAndSubscriptionsHandled(t *testing.T) {
+	t.Parallel()
 	app, _ := bootTestApp(t, true)
 	ctx := context.Background()
 	owner := gateway.LocalOwnerContext()
@@ -92,6 +93,7 @@ func TestAllEndpointsNativeAndSubscriptionsHandled(t *testing.T) {
 }
 
 func TestHomeLockConflictReturnsAlreadyRunning(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	cfg := ConfigForTest(dir)
 
@@ -121,6 +123,7 @@ func TestHomeLockConflictReturnsAlreadyRunning(t *testing.T) {
 }
 
 func TestSQLite37TableSchemaZeroDriftAndOrchestration(t *testing.T) {
+	t.Parallel()
 	app, dir := bootTestApp(t, false)
 	ctx := context.Background()
 	bridge := app.InProc()
@@ -168,6 +171,7 @@ func TestSQLite37TableSchemaZeroDriftAndOrchestration(t *testing.T) {
 }
 
 func TestHTTPGatewaySSEAttachmentRangeMCPAndRemote(t *testing.T) {
+	t.Parallel()
 	app, _ := bootTestApp(t, true)
 	ctx := context.Background()
 
@@ -345,6 +349,7 @@ func TestHTTPGatewaySSEAttachmentRangeMCPAndRemote(t *testing.T) {
 }
 
 func TestDebugGatingAndRedactedBundleExport(t *testing.T) {
+	t.Parallel()
 	// Debug OFF must refuse debug.snapshot with BizCodeForbidden.
 	appOff, _ := bootTestApp(t, false)
 	env := appOff.InProc().Call(context.Background(), "debug.snapshot", nil)

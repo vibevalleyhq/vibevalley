@@ -149,6 +149,7 @@ func startTestCDP(t *testing.T) *httptest.Server {
 }
 
 func TestBrowserAndComputerGateway_EndToEndAndPluginHost(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	home := t.TempDir()
 	cdpSrv := startTestCDP(t)
@@ -366,6 +367,7 @@ func TestBrowserAndComputerGateway_EndToEndAndPluginHost(t *testing.T) {
 }
 
 func TestSQLitePluginKVPersistenceAndPluginsInitCommand(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	home := t.TempDir()
 

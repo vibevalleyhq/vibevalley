@@ -81,6 +81,7 @@ func waitJobSettled(t *testing.T, app *App, jobID string, check func(protocol.Me
 // audio (speakers, voiceDesign, clone, transcription), understanding (direct & orchestrator approval),
 // the 8-job atomic admission cap, live /api/v1/slice/ops SSE streaming, and a temporary SQLite DB restart drill.
 func TestM1AllKindsClosedLoopOfflineAndRestartRecovery(t *testing.T) {
+	t.Parallel()
 	wavBytes := makeServerTestWAV(16000, 1, 250)
 	pngBytes := makeServerTestPNG(t, 64, 64)
 

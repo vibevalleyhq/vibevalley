@@ -386,9 +386,13 @@ func (r *AcpRuntime) connect(ctx context.Context, opts *core.SessionOptions, pro
 				case ready <- openResult{err: core.NotAvailableError(msg)}:
 				default:
 				}
-				killCtx, killCancel := context.WithTimeout(context.Background(), 2*time.Second)
-				shared.proc.KillChild(killCtx)
-				killCancel()
+				// Signal kill asynchronously via shared.tasks: onLine runs inside LineChild's stdout reader task,
+				// so calling KillChild synchronously would deadlock waiting on c.tasks.Shutdown for itself.
+				shared.tasks.Go("oar.acp_auth_kill", func(_ context.Context) {
+					killCtx, killCancel := context.WithTimeout(context.Background(), 2*time.Second)
+					defer killCancel()
+					shared.proc.KillChild(killCtx)
+				})
 				return
 			}
 		}

@@ -54,6 +54,7 @@ func makeIntegrationPNG(t *testing.T) []byte {
 }
 
 func TestIntegrationRestartPersistsIssuesChannelsAndNotes(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	ctx := context.Background()
 
@@ -124,6 +125,7 @@ func TestIntegrationRestartPersistsIssuesChannelsAndNotes(t *testing.T) {
 }
 
 func TestIntegrationSSESliceOnceSnapshotAllSixSlices(t *testing.T) {
+	t.Parallel()
 	app, _ := bootTestApp(t, false)
 	ctx := context.Background()
 	ln, err := app.ServeLoopback("127.0.0.1:0")
@@ -149,6 +151,7 @@ func TestIntegrationSSESliceOnceSnapshotAllSixSlices(t *testing.T) {
 }
 
 func TestIntegrationSSELastEventIDReplayAndLiveDelta(t *testing.T) {
+	t.Parallel()
 	app, _ := bootTestApp(t, false)
 	ctx := context.Background()
 	ln, err := app.ServeLoopback("127.0.0.1:0")
@@ -208,6 +211,7 @@ func TestIntegrationSSELastEventIDReplayAndLiveDelta(t *testing.T) {
 }
 
 func TestIntegrationHTTPAuthRejectsAnonymousAndWrongBearer(t *testing.T) {
+	t.Parallel()
 	app, _ := bootTestApp(t, false)
 	ctx := context.Background()
 	ln, err := app.ServeLoopback("127.0.0.1:0")
@@ -232,6 +236,7 @@ func TestIntegrationHTTPAuthRejectsAnonymousAndWrongBearer(t *testing.T) {
 }
 
 func TestIntegrationRemotePairingRejectsInvalidAndReusedCode(t *testing.T) {
+	t.Parallel()
 	app, _ := bootTestApp(t, false)
 	ctx := context.Background()
 	ln, err := app.ServeLoopback("127.0.0.1:0")
@@ -272,6 +277,7 @@ func TestIntegrationRemotePairingRejectsInvalidAndReusedCode(t *testing.T) {
 }
 
 func TestIntegrationRemoteDeviceRevokeBlocksSubsequentCalls(t *testing.T) {
+	t.Parallel()
 	app, _ := bootTestApp(t, false)
 	ctx := context.Background()
 	ln, err := app.ServeLoopback("127.0.0.1:0")
@@ -314,6 +320,7 @@ func TestIntegrationRemoteDeviceRevokeBlocksSubsequentCalls(t *testing.T) {
 }
 
 func TestIntegrationAttachmentRangeInvalidAndNotFound(t *testing.T) {
+	t.Parallel()
 	app, _ := bootTestApp(t, false)
 	ctx := context.Background()
 	ln, err := app.ServeLoopback("127.0.0.1:0")
@@ -359,6 +366,7 @@ func TestIntegrationAttachmentRangeInvalidAndNotFound(t *testing.T) {
 }
 
 func TestIntegrationNoteCoverAndHTMLExportHTTPHandlers(t *testing.T) {
+	t.Parallel()
 	app, _ := bootTestApp(t, false)
 	ctx := context.Background()
 	ln, err := app.ServeLoopback("127.0.0.1:0")
@@ -409,6 +417,7 @@ func TestIntegrationNoteCoverAndHTMLExportHTTPHandlers(t *testing.T) {
 }
 
 func TestIntegrationMediaInputHTTPUploadAndDownload(t *testing.T) {
+	t.Parallel()
 	app, _ := bootTestApp(t, false)
 	ctx := context.Background()
 	ln, err := app.ServeLoopback("127.0.0.1:0")
@@ -456,6 +465,7 @@ func TestIntegrationMediaInputHTTPUploadAndDownload(t *testing.T) {
 }
 
 func TestIntegrationMCPToolsCallCreateAndListEndToEnd(t *testing.T) {
+	t.Parallel()
 	app, _ := bootTestApp(t, false)
 	ctx := context.Background()
 	ln, err := app.ServeLoopback("127.0.0.1:0")
@@ -515,6 +525,7 @@ func TestIntegrationMCPToolsCallCreateAndListEndToEnd(t *testing.T) {
 }
 
 func TestIntegrationMCPBatchAndMalformedJSONErrors(t *testing.T) {
+	t.Parallel()
 	app, _ := bootTestApp(t, false)
 	ctx := context.Background()
 	ln, err := app.ServeLoopback("127.0.0.1:0")
@@ -546,6 +557,7 @@ func TestIntegrationMCPBatchAndMalformedJSONErrors(t *testing.T) {
 }
 
 func TestIntegrationInProcStateFeedPublishesAllSixSlices(t *testing.T) {
+	t.Parallel()
 	app, _ := bootTestApp(t, false)
 	bridge := app.InProc()
 	if bridge.Board() == nil || bridge.Sessions() == nil || bridge.Collab() == nil ||
@@ -555,6 +567,7 @@ func TestIntegrationInProcStateFeedPublishesAllSixSlices(t *testing.T) {
 }
 
 func TestIntegrationOrchestrationIssueDoneAwardsFarmCoins(t *testing.T) {
+	t.Parallel()
 	app, _ := bootTestApp(t, false)
 	ctx := context.Background()
 	bridge := app.InProc()
@@ -578,6 +591,7 @@ func TestIntegrationOrchestrationIssueDoneAwardsFarmCoins(t *testing.T) {
 }
 
 func TestIntegrationDebugTrajectoryListGetAndExport(t *testing.T) {
+	t.Parallel()
 	app, _ := bootTestApp(t, true)
 	ctx := context.Background()
 	bridge := app.InProc()
@@ -614,6 +628,7 @@ func TestIntegrationDebugTrajectoryListGetAndExport(t *testing.T) {
 }
 
 func TestIntegrationUnknownRouteReturnsBizCodeRouteNotFound(t *testing.T) {
+	t.Parallel()
 	app, _ := bootTestApp(t, false)
 	env := app.InProc().Call(context.Background(), "does.not.exist", nil)
 	if env.BizCode != protocol.BizCodeRouteNotFound.Code() {
@@ -625,6 +640,7 @@ func TestIntegrationUnknownRouteReturnsBizCodeRouteNotFound(t *testing.T) {
 }
 
 func TestIntegrationMalformedJSONBodyReturnsInvalidInput(t *testing.T) {
+	t.Parallel()
 	app, _ := bootTestApp(t, false)
 	ctx := context.Background()
 	ln, err := app.ServeLoopback("127.0.0.1:0")
@@ -641,6 +657,7 @@ func TestIntegrationMalformedJSONBodyReturnsInvalidInput(t *testing.T) {
 }
 
 func TestIntegrationFullWorkflowIssueChannelNoteSession(t *testing.T) {
+	t.Parallel()
 	app, _ := bootTestApp(t, true)
 	ctx := context.Background()
 	bridge := app.InProc()
