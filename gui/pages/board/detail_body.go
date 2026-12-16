@@ -600,29 +600,24 @@ func (pg *Page) renderIssueChecklistBlock(
 					Label("issue-checklist-progress").
 					Style(design.FontMono(), style.FontSize(11), style.TextColor(p.Accent))
 			})
-			myui.Box().Style(style.Width(style.Percent(100)), style.Height(4), style.Radius(design.DefaultRadii.SM), style.Background(p.Line)).Children(func() {
-				myui.Box().Style(style.Width(style.Percent(pct)), style.Height(4), style.Radius(design.DefaultRadii.SM), style.Background(p.Accent))
+			myui.Box().Style(style.Width(style.Percent(100)), style.Height(2), style.Radius(design.DefaultRadii.SM), style.Background(p.Line)).Children(func() {
+				myui.Box().Style(style.Width(style.Percent(pct)), style.Height(2), style.Radius(design.DefaultRadii.SM), style.Background(p.Accent))
 			})
 			issCopy := *iss
 			for _, item := range checklist {
 				cur := item
-				boxBg, boxBorder, textCol := p.Page, p.LineStrong, p.Ink
+				textCol := p.Ink
 				if cur.Checked {
-					boxBg, boxBorder, textCol = p.Accent, p.Accent, p.Muted
+					textCol = p.Muted
 				}
 				myui.ButtonBase().
 					Label(fmt.Sprintf("issue-checklist-%d", cur.Index)).
-					Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Padding(4, 6, 4, 6),
-						style.Gap(8), style.Align(style.Center), style.Justify(style.Start),
+					Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Padding(3, 4),
+						style.Gap(6), style.Align(style.Start), style.Justify(style.Start),
 						style.Radius(design.DefaultRadii.MD), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
 					OnClick(func() { pg.ToggleIssueChecklistItem(s, issCopy, cur.Index) }).
 					Children(func() {
-						myui.Box().Style(style.Width(15), style.Height(15), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center),
-							style.Radius(design.DefaultRadii.SM), style.Background(boxBg), style.BorderWidth(1), style.BorderColor(boxBorder)).Children(func() {
-							if cur.Checked {
-								design.Icon("check", 10, p.OnAccent)
-							}
-						})
+						design.TaskMark(p, cur.Checked)
 						textAttrs := []style.Attr{style.Grow(1), style.MinWidth(0), design.FontSans(), style.FontSize(12), style.TextColor(textCol)}
 						if cur.Checked {
 							textAttrs = append(textAttrs, style.Strikethrough(true))

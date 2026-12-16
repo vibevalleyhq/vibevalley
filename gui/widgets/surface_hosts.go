@@ -101,16 +101,17 @@ type PainterDrawFunc func(p *myui.Painter, viewport myui.Rect, camera CameraStat
 
 // CanvasHostOptions configures a direct GPU Painter host surface (Whiteboard, Chart, Motion).
 type CanvasHostOptions struct {
-	Label         string
-	Kind          HostKind
-	Camera        *CameraState
-	EnablePanZoom bool
-	Animate       bool
-	TargetFPS     float32
-	Background    style.Color
-	Draw          PainterDrawFunc
-	OnPointer     func(ev myui.PointerEvent, worldX, worldY float32)
-	OverlayHUD    func()
+	Label          string
+	Kind           HostKind
+	Camera         *CameraState
+	EnablePanZoom  bool
+	OnCameraChange func()
+	Animate        bool
+	TargetFPS      float32
+	Background     style.Color
+	Draw           PainterDrawFunc
+	OnPointer      func(ev myui.PointerEvent, worldX, worldY float32)
+	OverlayHUD     func()
 }
 
 // CanvasHost renders an interactive GPU surface hosting whiteboard, chart, or motion engines.
@@ -139,8 +140,11 @@ func CanvasHost(p design.Palette, opts CanvasHostOptions) myui.Element {
 			style.Background(bg),
 		).
 		OnScroll(func(ev myui.ScrollEvent) bool {
-			if !opts.EnablePanZoom {
+			if !opts.EnablePanZoom && opts.OnCameraChange == nil {
 				return false
+			}
+			if opts.OnCameraChange != nil {
+				defer opts.OnCameraChange()
 			}
 			if ev.Mods&myui.Cmd != 0 || ev.Mods&myui.Ctrl != 0 {
 				factor := float32(1.0) - ev.DY*0.005

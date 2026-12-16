@@ -192,6 +192,22 @@ func TestBoardThreeDetailModesActiveTodoAndOrchestrator(t *testing.T) {
 		}
 	}
 
+	if _, open := tt.Find("issue-unqueue"); open {
+		t.Fatal("unqueue must require opening queue details")
+	}
+	before, _ := tt.Find("issue-talk-card")
+	if err := tt.Click("issue-queued-banner"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("issue-unqueue"); !ok {
+		t.Fatal("missing unqueue action")
+	}
+	if after, _ := tt.Find("issue-talk-card"); after.Y != before.Y {
+		t.Fatal("queue overlay moved the draft")
+	}
+	tt.Key(0, myui.KeyEscape)
+	tt.Frame()
 	// Verify Orchestrator mode: Cron strip, DeliveryReceiptCard, reverse-chronological Runs.
 	pg.LoadIssueExtra(s, "iss-orch")
 	pg.ExpandIssueToFullPage(s, "iss-orch")

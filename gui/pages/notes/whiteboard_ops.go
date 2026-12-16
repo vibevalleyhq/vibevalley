@@ -1,8 +1,6 @@
 package notes
 
 import (
-	"fmt"
-
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	wb "vibevalley.dev/vibevalley/pkg/canvas"
@@ -242,138 +240,6 @@ func (st *Page) persistWhiteboardRPC(s *shell.Shell, summary string) {
 	st.emitPresenceRPC(s, noteID, "canvas:"+noteID, summary)
 }
 
-func (st *Page) addWhiteboardElementRPC(s *shell.Shell, sticky bool) wb.ElementID {
-	st.mu.Lock()
-	if st.WBCtrl == nil {
-		st.WBCtrl = newDefaultWhiteboardController()
-	}
-	ctrl := st.WBCtrl
-	st.WBNextElementSeq++
-	seq := st.WBNextElementSeq
-	offset := float64((seq % 5) * 44)
-	var id wb.ElementID
-	var rec wb.ElementRecord
-	if sticky {
-		id = wb.ElementID(fmt.Sprintf("wb-sticky-%d", seq))
-		rec = wb.NewElementRecord(id, &wb.ShapeElement{
-			X:     120 + offset,
-			Y:     380 + offset*0.4,
-			W:     180,
-			H:     110,
-			Shape: wb.ShapeSticky,
-			Title: fmt.Sprintf("便签 %d", seq),
-			Body:  "点击或拖拽调整位置",
-			Fill:  wb.FillSun,
-		})
-	} else {
-		id = wb.ElementID(fmt.Sprintf("wb-shape-%d", seq))
-		rec = wb.NewElementRecord(id, &wb.ShapeElement{
-			X:     520 + offset,
-			Y:     220 + offset*0.4,
-			W:     210,
-			H:     104,
-			Shape: wb.ShapeRounded,
-			Title: fmt.Sprintf("新增节点 %d", seq),
-			Body:  "支持连线、移动与撤销",
-			Fill:  wb.FillLeaf,
-		})
-	}
-	wb.ApplyCommand(&ctrl.Doc, &ctrl.History, wb.BoardCommand{
-		Kind:     wb.CmdCreateElements,
-		Elements: []wb.ElementRecord{rec},
-	}, nil, false)
-	ctrl.Selection = []wb.ElementID{id}
-	ctrl.RebuildIndex()
-	st.LastStatusMsg = "已添加白板元素 " + string(id)
-	st.mu.Unlock()
-
-	st.persistWhiteboardRPC(s, "add element "+string(id))
-	st.bump(s)
-	return id
-}
-
-func (st *Page) connectWhiteboardNodesRPC(s *shell.Shell) wb.ElementID {
-	st.mu.Lock()
-	if st.WBCtrl == nil {
-		st.WBCtrl = newDefaultWhiteboardController()
-	}
-	ctrl := st.WBCtrl
-	var shapeIDs []wb.ElementID
-	for _, el := range ctrl.Doc.Elements {
-		if !el.IsArrow() {
-			shapeIDs = append(shapeIDs, el.ID)
-		}
-	}
-	if len(shapeIDs) < 2 {
-		st.mu.Unlock()
-		return ""
-	}
-	fromID := shapeIDs[len(shapeIDs)-2]
-	toID := shapeIDs[len(shapeIDs)-1]
-	st.WBNextElementSeq++
-	arrowID := wb.ElementID(fmt.Sprintf("wb-arrow-%d", st.WBNextElementSeq))
-	arrow := wb.NewElementRecord(arrowID, &wb.ArrowElement{
-		From:        wb.BoundEndpointSide(fromID, wb.AnchorE),
-		To:          wb.BoundEndpointSide(toID, wb.AnchorW),
-		Curve:       wb.ArrowStraight,
-		Style:       wb.StrokeSolid,
-		StartHead:   wb.ArrowHeadNone,
-		EndHead:     wb.ArrowHeadArrow,
-		Stroke:      new("#4D7A2A"),
-		StrokeWidth: 1.8,
-	})
-	wb.ApplyCommand(&ctrl.Doc, &ctrl.History, wb.BoardCommand{
-		Kind:     wb.CmdCreateElements,
-		Elements: []wb.ElementRecord{arrow},
-	}, nil, false)
-	ctrl.Selection = []wb.ElementID{arrowID}
-	ctrl.RebuildIndex()
-	st.LastStatusMsg = fmt.Sprintf("已连接 %s -> %s", fromID, toID)
-	st.mu.Unlock()
-
-	st.persistWhiteboardRPC(s, "connect "+string(fromID)+"->"+string(toID))
-	st.bump(s)
-	return arrowID
-}
-
-func (st *Page) moveWhiteboardSelectionRPC(s *shell.Shell, dx, dy float64) bool {
-	st.mu.Lock()
-	if st.WBCtrl == nil {
-		st.WBCtrl = newDefaultWhiteboardController()
-	}
-	ctrl := st.WBCtrl
-	targets := append([]wb.ElementID(nil), ctrl.Selection...)
-	if len(targets) == 0 && len(ctrl.Doc.Elements) > 0 {
-		for i := len(ctrl.Doc.Elements) - 1; i >= 0; i-- {
-			if !ctrl.Doc.Elements[i].IsArrow() {
-				targets = []wb.ElementID{ctrl.Doc.Elements[i].ID}
-				break
-			}
-		}
-	}
-	if len(targets) == 0 {
-		st.mu.Unlock()
-		return false
-	}
-	deltas := make([]wb.MoveDelta, len(targets))
-	for i, id := range targets {
-		deltas[i] = wb.MoveDelta{ID: id, Delta: wb.Vec2{X: dx, Y: dy}}
-	}
-	wb.ApplyCommand(&ctrl.Doc, &ctrl.History, wb.BoardCommand{
-		Kind:                     wb.CmdMoveElements,
-		Deltas:                   deltas,
-		IncludeContainerChildren: true,
-	}, nil, false)
-	ctrl.Selection = targets
-	ctrl.RebuildIndex()
-	st.LastStatusMsg = fmt.Sprintf("已移动 %d 个白板元素", len(targets))
-	st.mu.Unlock()
-
-	st.persistWhiteboardRPC(s, "move whiteboard selection")
-	st.bump(s)
-	return true
-}
-
 func (st *Page) undoRedoWhiteboardRPC(s *shell.Shell, redo bool) {
 	st.mu.Lock()
 	if st.WBCtrl == nil {
@@ -386,7 +252,10 @@ func (st *Page) undoRedoWhiteboardRPC(s *shell.Shell, redo bool) {
 		action.Kind = wb.ActionRedo
 		summary = "whiteboard redo"
 	}
-	st.WBCtrl.RunAction(action)
+	if len(st.WBCtrl.RunAction(action)) == 0 {
+		st.mu.Unlock()
+		return
+	}
 	st.WBCtrl.RebuildIndex()
 	st.LastStatusMsg = summary
 	st.mu.Unlock()

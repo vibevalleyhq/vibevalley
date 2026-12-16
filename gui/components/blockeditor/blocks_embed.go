@@ -324,28 +324,6 @@ func renderMediaBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 			style.BorderColor(p.Line),
 		).
 		Children(func() {
-			myui.Row().
-				Style(
-					style.Width(style.Percent(100)),
-					style.Align(style.Center),
-					style.Justify(style.SpaceBetween),
-					style.Opacity(0),
-					style.GroupHover(style.Opacity(1)),
-				).
-				Children(func() {
-					kindLabel := string(m.MediaKind)
-					if kindLabel == "" {
-						kindLabel = "media"
-					}
-					design.Tag(kindLabel, design.TagToneNeutral, p)
-					if m.MediaKind == protocol.MediaKindImage && ctx != nil && ctx.OnOpenLightbox != nil {
-						design.ActionButton("Review", design.ButtonSecondary, p).
-							Label("media-lightbox-"+blk.ID).
-							Style(style.Height(22), style.PaddingX(8)).
-							OnClick(func() { ctx.OnOpenLightbox(blk.ID, resolved, caption) })
-					}
-				})
-
 			if m.MediaKind == protocol.MediaKindImage {
 				baseDir := ""
 				if ctx != nil {

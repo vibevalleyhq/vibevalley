@@ -574,6 +574,7 @@ func TestQueuedBannerSaveBarAndTriage(t *testing.T) {
 	tt.Frame()
 	bdMust(t, tt, "issue-unsaved-dot")
 	bdMust(t, tt, "issue-save-status")
+	bdClick(t, tt, "issue-queued-banner")
 	bdClick(t, tt, "issue-unqueue")
 	bdClick(t, tt, "issue-save")
 	bdClick(t, tt, "todo-mark-ready")

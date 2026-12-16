@@ -97,7 +97,7 @@ func renderChartBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 						design.Tag(string(ch.Kind), design.TagToneNeutral, p)
 						design.Text(title, design.RoleHeading, p, style.FontSize(12.5))
 					})
-					myui.Row().Style(style.Gap(4), style.Opacity(0), style.GroupHover(style.Opacity(1))).Children(func() {
+					ctx.actions = func(closeMenu func()) {
 						if !ctx.ReadOnly && ctx.OnUpdateBlock != nil {
 							for _, k := range protocol.AllChartKinds {
 								ck := k
@@ -107,10 +107,11 @@ func renderChartBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 								}
 								design.ActionButton(string(ck), bk, p).
 									Label("chart-kind-"+blk.ID+"-"+string(ck)).
-									Style(style.Height(20), style.PaddingX(6)).
+									Style(style.Height(24), style.PaddingX(6)).
 									OnClick(func() {
 										next := cur
 										cp := *ch
+										closeMenu()
 										cp.Kind = ck
 										next.Kind.Chart = &cp
 										ctx.OnUpdateBlock(next)
@@ -119,9 +120,9 @@ func renderChartBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 						}
 						design.ActionButton("Spec", design.ButtonSecondary, p).
 							Label("chart-toggle-spec-"+blk.ID).
-							Style(style.Height(22), style.PaddingX(8)).
-							OnClick(func() { showSpec.Set(!showSpec.Peek()) })
-					})
+							Style(style.Height(24), style.PaddingX(8)).
+							OnClick(func() { closeMenu(); showSpec.Set(!showSpec.Peek()) })
+					}
 				})
 
 			myui.Show(showSpec, func() {
@@ -199,7 +200,7 @@ func renderDiagramBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock
 						if !ctx.ReadOnly {
 							design.ActionButton(locales.CommonEdit(), design.ButtonGhost, p).
 								Label("diagram-edit-"+blk.ID).
-								Style(style.Height(22), style.PaddingX(6)).
+								Style(style.Height(24), style.PaddingX(6)).
 								OnClick(func() {
 									was := editing.Peek()
 									editing.Set(!was)
@@ -280,7 +281,7 @@ func renderMathBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) {
 					if !ctx.ReadOnly {
 						design.ActionButton(locales.CommonEdit(), design.ButtonGhost, p).
 							Label("math-edit-"+blk.ID).
-							Style(style.Height(22), style.PaddingX(6), style.Opacity(0), style.GroupHover(style.Opacity(1))).
+							Style(style.Height(24), style.PaddingX(6)).
 							OnClick(func() {
 								was := editing.Peek()
 								editing.Set(!was)
@@ -538,7 +539,7 @@ func renderSvgArtifactBlock(p design.Palette, ctx *DocContext, blk protocol.DocB
 					})
 					design.ActionButton("Source", design.ButtonSecondary, p).
 						Label("svg-toggle-"+blk.ID).
-						Style(style.Height(22), style.PaddingX(8)).
+						Style(style.Height(24), style.PaddingX(8)).
 						OnClick(func() { showSource.Set(!showSource.Peek()) })
 				})
 
@@ -652,7 +653,7 @@ func renderMotionSceneBlock(p design.Palette, ctx *DocContext, blk protocol.DocB
 					})
 					design.ActionButton("Script", design.ButtonSecondary, p).
 						Label("motion-toggle-"+blk.ID).
-						Style(style.Height(22), style.PaddingX(8)).
+						Style(style.Height(24), style.PaddingX(8)).
 						OnClick(func() { showScript.Set(!showScript.Peek()) })
 				})
 

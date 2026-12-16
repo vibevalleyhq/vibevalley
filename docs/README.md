@@ -50,6 +50,7 @@ VibeValley 是纯 Go 1.27 + MyGo 原生 AI 编码工作台，外层穿着像素�
 | [06-desktop-architecture-and-topology.md](design/06-desktop-architecture-and-topology.md) | 桌面架构、全页面清单与状态机拓扑：MyGo 宿主、路由清单、显式 FSM、快捷键与容灾 |
 | [07-engineering-config-and-assets.md](design/07-engineering-config-and-assets.md) | 工程配置、跨平台接口与资产管线：MyGo 桌面桥接、素材同步管线与验收基线 |
 | [08-agent-ui-guide.md](design/08-agent-ui-guide.md) | AI Agent UI 开发与审查指南：组件选型、样式与状态约束及提交前核对清单 |
+| [09-editing.md](design/09-editing.md) | 桌面编辑与选择，正文节奏、浮层、勾选、表格、白板与模型目录 |
 
 怎么写（`style/`）：
 

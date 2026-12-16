@@ -27,7 +27,7 @@ func renderColumnsBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock
 				Style(
 					style.Width(style.Percent(100)),
 					style.Align(style.Start),
-					style.Gap(10),
+					style.Gap(12),
 				).
 				Children(func() {
 					for i := range cols {
@@ -35,14 +35,15 @@ func renderColumnsBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock
 					}
 				})
 			if !ctx.ReadOnly && ctx.OnUpdateBlock != nil && len(cols) < 4 {
-				myui.Row().Style(style.Gap(6), style.Opacity(0), style.GroupHover(style.Opacity(1))).Children(func() {
+				ctx.actions = func(closeMenu func()) {
 					design.ActionButton("+ "+locales.NotesAddColumn(), design.ButtonGhost, p).
 						Label("columns-add-"+blk.ID).
-						Style(style.Height(22), style.PaddingX(8)).
+						Style(style.Height(24), style.PaddingX(8)).
 						OnClick(func() {
+							closeMenu()
 							ctx.OnUpdateBlock(note.InsertColumnAt(&cur, len(cols)))
 						})
-				})
+				}
 			}
 		})
 }
@@ -177,8 +178,8 @@ func renderTableBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 								style.Width(w),
 								style.Grow(colGrow),
 								style.MinWidth(72),
-								style.PaddingX(10),
-								style.PaddingY(7),
+								style.PaddingX(8),
+								style.PaddingY(6),
 								style.Align(style.Center),
 								style.Justify(justify),
 								style.Gap(4),
@@ -207,7 +208,7 @@ func renderTableBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 											return false
 										})
 									inp.Label(fmt.Sprintf("table-hdr-input-%s-%d", blk.ID, ci)).
-										Style(style.Width(style.Percent(100)), style.FontSize(12.5))
+										Style(style.Width(style.Percent(100)), style.FontSize(13))
 								}, func() {
 									if !ctx.ReadOnly {
 										design.CompactIconButton("edit", locales.CommonEdit(), design.CompactToneDefault, p).Label(fmt.Sprintf("table-rename-%s-%d", blk.ID, ci)).OnClick(func() {
@@ -221,7 +222,7 @@ func renderTableBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 											sortSig.Set(NextTableSortState(sortSig.Peek(), ci))
 										}).
 										Children(func() {
-											design.Text(hText, design.RoleHeading, p, style.FontSize(12.5))
+											design.Text(hText, design.RoleHeading, p, style.FontSize(13))
 											myui.Dynamic(func() {
 												st := sortSig.Get()
 												if st.Column == ci {
@@ -304,7 +305,7 @@ func renderTableBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 											style.Width(w),
 											style.Grow(colGrow),
 											style.MinWidth(72),
-											style.PaddingX(10),
+											style.PaddingX(8),
 											style.PaddingY(6),
 											style.Align(style.Center),
 											style.Justify(justify),
@@ -333,7 +334,7 @@ func renderTableBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 														return false
 													})
 												inp.Label(fmt.Sprintf("table-cell-input-%s-%d-%d", blk.ID, ri, ci)).
-													Style(style.Width(style.Percent(100)), style.FontSize(12.5))
+													Style(style.Width(style.Percent(100)), style.FontSize(13))
 											}, func() {
 												btn := myui.ButtonBase().Style(style.Width(style.Percent(100)), style.Justify(justify))
 												if !ctx.ReadOnly {
@@ -366,40 +367,29 @@ func renderTableBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 				})
 			})
 
-			// Table controls footer (quiet in read state, revealed on block hover)
 			if !ctx.ReadOnly {
-				myui.Row().
-					Style(
-						style.Width(style.Percent(100)),
-						style.PaddingX(8),
-						style.PaddingY(4),
-						style.Gap(6),
-						style.Background(p.Side.Alpha(0.6)),
-						style.Opacity(0),
-						style.GroupHover(style.Opacity(1)),
-					).
-					Children(func() {
-						design.ActionButton("+ "+locales.NotesRow(), design.ButtonGhost, p).
-							Label("table-add-row-"+blk.ID).
-							Style(style.Height(22), style.PaddingX(6)).
-							OnClick(func() { mutateTable("addRow", int32(len(tbl.Rows)), 0, nil) })
-						design.ActionButton("+ "+locales.NotesCol(), design.ButtonGhost, p).
-							Label("table-add-col-"+blk.ID).
-							Style(style.Height(22), style.PaddingX(6)).
-							OnClick(func() { mutateTable("addCol", int32(colCount), 0, nil) })
-						if len(tbl.Rows) > 1 {
-							design.ActionButton(locales.NotesDeleteLastRow(), design.ButtonGhost, p).
-								Label("table-del-row-"+blk.ID).
-								Style(style.Height(22), style.PaddingX(6)).
-								OnClick(func() { mutateTable("deleteRow", int32(len(tbl.Rows)-1), 0, nil) })
-						}
-						if colCount > 1 {
-							design.ActionButton(locales.NotesDeleteLastCol(), design.ButtonGhost, p).
-								Label("table-del-col-"+blk.ID).
-								Style(style.Height(22), style.PaddingX(6)).
-								OnClick(func() { mutateTable("deleteCol", int32(colCount-1), 0, nil) })
-						}
-					})
+				ctx.actions = func(closeMenu func()) {
+					design.ActionButton("+ "+locales.NotesRow(), design.ButtonGhost, p).
+						Label("table-add-row-"+blk.ID).
+						Style(style.Height(24), style.PaddingX(6)).
+						OnClick(func() { closeMenu(); mutateTable("addRow", int32(len(tbl.Rows)), 0, nil) })
+					design.ActionButton("+ "+locales.NotesCol(), design.ButtonGhost, p).
+						Label("table-add-col-"+blk.ID).
+						Style(style.Height(24), style.PaddingX(6)).
+						OnClick(func() { closeMenu(); mutateTable("addCol", int32(colCount), 0, nil) })
+					if len(tbl.Rows) > 1 {
+						design.ActionButton(locales.NotesDeleteLastRow(), design.ButtonGhost, p).
+							Label("table-del-row-"+blk.ID).
+							Style(style.Height(24), style.PaddingX(6)).
+							OnClick(func() { closeMenu(); mutateTable("deleteRow", int32(len(tbl.Rows)-1), 0, nil) })
+					}
+					if colCount > 1 {
+						design.ActionButton(locales.NotesDeleteLastCol(), design.ButtonGhost, p).
+							Label("table-del-col-"+blk.ID).
+							Style(style.Height(24), style.PaddingX(6)).
+							OnClick(func() { closeMenu(); mutateTable("deleteCol", int32(colCount-1), 0, nil) })
+					}
+				}
 			}
 		})
 }
@@ -531,7 +521,7 @@ func renderTocBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) {
 					Children(func() {
 						myui.Text(cur.Text).Style(
 							design.FontSans(),
-							style.FontSize(12.5),
+							style.FontSize(13),
 							style.TextColor(p.Accent),
 						)
 					})

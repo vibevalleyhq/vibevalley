@@ -8,6 +8,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	wb "vibevalley.dev/vibevalley/pkg/canvas"
 )
 
 var tiny1x1PNG = []byte{
@@ -375,18 +376,34 @@ func TestNotesWhiteboardInteractiveShapesConnectMoveTemplatesUndoRedo(t *testing
 	initialCount := len(st.WBCtrl.Doc.Elements)
 	st.mu.Unlock()
 
-	// Add shape & sticky & connect & move
+	defer tester.Close()
+	viewport := noteBounds(t, tester, "whiteboard-host")
+	point := func(x, y float32) myui.Point { return myui.Point{X: viewport.X + x, Y: viewport.Y + y} }
+	// Selecting a tool alone must not touch content.
 	if err := tester.Click("wb-add-shape"); err != nil {
 		t.Fatalf("click wb-add-shape: %v", err)
 	}
+	tester.Frame()
+	if len(st.WBCtrl.Doc.Elements) != initialCount {
+		t.Fatal("selecting a tool inserted a shape")
+	}
+	tester.ClickAt(point(240, 300))
 	tester.Frame()
 	if err := tester.Click("wb-add-sticky"); err != nil {
 		t.Fatalf("click wb-add-sticky: %v", err)
 	}
 	tester.Frame()
+	tester.ClickAt(point(620, 300))
+	tester.Frame()
+	if err := tester.Click("wb-save"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
 	if err := tester.Click("wb-connect-nodes"); err != nil {
 		t.Fatalf("click wb-connect-nodes: %v", err)
 	}
+	tester.Frame()
+	tester.Drag(point(310, 300), point(530, 300))
 	tester.Frame()
 
 	st.mu.Lock()
@@ -426,12 +443,15 @@ func TestNotesWhiteboardInteractiveShapesConnectMoveTemplatesUndoRedo(t *testing
 		t.Fatalf("expected %d elements after redo, got %d", initialCount+3, countAfterRedo)
 	}
 
-	// Move selected node
+	beforeHand, _ := wb.EncodeBoardJSON(&st.WBCtrl.Doc)
 	if err := tester.Click("wb-move-selected"); err != nil {
 		t.Fatalf("click wb-move-selected: %v", err)
 	}
 	tester.Frame()
 
+	if after, _ := wb.EncodeBoardJSON(&st.WBCtrl.Doc); after != beforeHand {
+		t.Fatal("hand tool moved content")
+	}
 	// Apply template via note.canvas.applyTemplate
 	if err := tester.Click("wb-template-menu"); err != nil {
 		t.Fatalf("click wb-template-menu: %v", err)

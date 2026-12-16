@@ -28,7 +28,7 @@ func (st *Page) renderNotice(p design.Palette, s *shell.Shell, noteID string) {
 	if n.noteID != noteID || n.message == "" {
 		return
 	}
-	myui.Row().Label("notes-notice").Style(style.Background(p.Side), style.Padding(6, 12), style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+	myui.Row().Label("notes-notice").Style(style.Position(style.Absolute), style.Bottom(12), style.Left(16), style.Right(16), style.ZIndex(28), style.Radius(design.DefaultRadii.MD), style.BorderWidth(1), style.BorderColor(p.Line), style.Background(p.Elevated), style.Padding(6, 12), style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 		design.Text(n.message, design.RoleBody, p, style.Grow(1), style.MinWidth(0))
 		if n.retry != nil {
 			design.ActionButton(locales.ChatRetry(), design.ButtonSecondary, p).Label("notes-notice-retry").OnClick(n.retry)
