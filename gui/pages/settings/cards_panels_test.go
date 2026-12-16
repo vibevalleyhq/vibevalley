@@ -85,6 +85,22 @@ func TestSettingsSidebarThirteenItemsAndLabels(t *testing.T) {
 			}
 		}
 	}
+	// Active and inactive sibling rows must align on the exact same left text edge (no inline indicator bar shifting active text right).
+	if err := tt.Click("Updates"); err != nil {
+		t.Fatalf("click Updates: %v", err)
+	}
+	tt.Frame()
+	updRect, err := bounds(tt, "版本更新")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stoRect, err := bounds(tt, "本地存储")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updRect.X != stoRect.X {
+		t.Fatalf("expected active sibling text left-aligned with inactive sibling: Updates.X=%.1f Storage.X=%.1f", updRect.X, stoRect.X)
+	}
 	assertClean(t, tt)
 }
 

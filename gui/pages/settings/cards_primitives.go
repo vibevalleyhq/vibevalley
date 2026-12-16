@@ -222,7 +222,7 @@ func renderTreeChildRow(p design.Palette, item NavItem, active bool, onSelect fu
 			style.Direction(style.Horizontal),
 			style.Width(style.Percent(100)),
 			style.Height(28),
-			style.PaddingX(8),
+			style.PaddingX(10),
 			style.Gap(6),
 			style.Align(style.Center),
 			style.Radius(design.DefaultRadii.MD),
@@ -238,15 +238,6 @@ func renderTreeChildRow(p design.Palette, item NavItem, active bool, onSelect fu
 			onSelect(item.ID)
 		}
 	}).Children(func() {
-		if active {
-			myui.Box().Style(
-				style.Width(2.5),
-				style.Height(14),
-				style.Radius(design.DefaultRadii.Full),
-				style.Background(p.Accent),
-				style.NoShrink(true),
-			)
-		}
 		myui.Text(item.Text).Style(
 			design.FontSans(),
 			style.FontSize(12.5),
