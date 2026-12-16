@@ -95,6 +95,8 @@ func (s *Shell) View() {
 					compactRail := isCompactRailWidth(readWindowWidth(winSize))
 					if s.SidebarSig.Get() {
 						s.renderRail(p, connStatus, compactRail)
+					} else {
+						s.renderCollapsedRailStrip(p)
 					}
 				})
 
@@ -301,6 +303,42 @@ func (s *Shell) navItemTitle(it NavItem) string {
 		}
 	}
 	return it.Label
+}
+
+func (s *Shell) renderCollapsedRailStrip(p design.Palette) {
+	myui.Column().
+		Label("nav-rail-reopen").
+		Style(
+			style.Width(36),
+			style.NoShrink(true),
+			style.Height(style.Percent(100)),
+			style.Align(style.Center),
+			style.Background(p.Rail),
+			style.BorderWidth(0, 1, 0, 0),
+			style.BorderColor(p.Line),
+		).
+		Children(func() {
+			myui.Box().DragWindow().Style(
+				style.Dynamic(func() style.Attr {
+					topSpacer := float32(28)
+					if bar := myui.Current().TitleBar().Get(); bar.Bottom+4 > topSpacer {
+						topSpacer = bar.Bottom + 4
+					}
+					return style.Height(topSpacer)
+				}),
+				style.Width(style.Percent(100)),
+				style.NoShrink(true),
+			)
+			myui.Column().Style(
+				style.Width(style.Percent(100)),
+				style.PaddingTop(6),
+				style.Align(style.Center),
+			).Children(func() {
+				design.IconButton("sidebar", locales.ProjectsShowSidebar(), false, p).
+					Key("nav-rail-reopen-btn").
+					OnClick(func() { s.SetSidebarOpen(true) })
+			})
+		})
 }
 
 func (s *Shell) renderRail(p design.Palette, connStatus bridge.ConnectionStatus, compact bool) {

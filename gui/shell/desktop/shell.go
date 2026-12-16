@@ -206,7 +206,8 @@ func NewShellWithOptions(b *bridge.Bridge, host *platform.Host, dark bool, opts 
 	splitRatio := defaultSplitRatio
 	loadedPrefs, loadedPrefsOK := loadShellLayoutPrefs(prefsDir)
 	if loadedPrefsOK {
-		sidebarOpen = loadedPrefs.SidebarOpen
+		// Always show the left navigation rail on startup so a stale saved
+		// collapse state cannot strand the user without navigation.
 		splitPaneOpen = loadedPrefs.SplitPaneOpen
 		splitRatio = loadedPrefs.SplitRatio
 	}

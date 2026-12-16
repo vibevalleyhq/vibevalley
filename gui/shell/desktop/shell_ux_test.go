@@ -144,9 +144,10 @@ func TestShellLayoutPrefsPersistenceAndSplitWidthClamp(t *testing.T) {
 	sh1.SetSplitPaneOpen(true)
 	sh1.SetSplitRatio(0.72)
 
-	// Restarting with the same PrefsDir restores all 3 fields.
+	// Restarting with the same PrefsDir always launches with the left rail visible
+	// while restoring split pane state and ratio.
 	sh2 := NewShellWithOptions(nil, nil, false, Options{PrefsDir: prefsDir})
-	if sh2.SidebarOpen != false || sh2.SplitPaneOpen != true || sh2.SplitRatio != 0.72 {
+	if sh2.SidebarOpen != true || sh2.SplitPaneOpen != true || sh2.SplitRatio != 0.72 {
 		t.Fatalf("restored layout mismatch: sidebar=%v split=%v ratio=%v", sh2.SidebarOpen, sh2.SplitPaneOpen, sh2.SplitRatio)
 	}
 
@@ -638,5 +639,42 @@ func TestOpeningServiceStepAndDisconnectedDiagnostics(t *testing.T) {
 	sh.OnReconnect = func() { retry = true }
 	if err := tt.Click("reconnect-retry-now"); err != nil || !retry {
 		t.Fatalf("retry was not dispatched: %v", err)
+	}
+}
+
+func TestCollapsedRailShowsReopenTriggerAndRestoresRail(t *testing.T) {
+	sh := NewShellWithOptions(nil, nil, false, Options{PrefsDir: t.TempDir()})
+	defer sh.Close()
+	sh.OpeningVisible = false
+
+	tt := myui.NewTester(sh.View, 1280, 820)
+	defer tt.Close()
+	tt.Frame()
+
+	if _, ok := tt.Find("nav-rail"); !ok {
+		t.Fatal("expected nav-rail visible on startup")
+	}
+
+	sh.SetSidebarOpen(false)
+	tt.Frame()
+	if _, ok := tt.Find("nav-rail"); ok {
+		t.Fatal("expected nav-rail hidden when collapsed")
+	}
+	if _, ok := tt.Find("nav-rail-reopen"); !ok {
+		t.Fatal("expected nav-rail-reopen strip visible when rail is collapsed")
+	}
+
+	if err := tt.Click(locales.ProjectsShowSidebar()); err != nil {
+		t.Fatalf("click reopen sidebar button: %v", err)
+	}
+	tt.Frame()
+	if !sh.SidebarOpen {
+		t.Fatal("expected SidebarOpen true after clicking reopen trigger")
+	}
+	if _, ok := tt.Find("nav-rail"); !ok {
+		t.Fatal("expected nav-rail restored after clicking reopen trigger")
+	}
+	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
+		t.Errorf("untracked %v, static effects %v", tt.Untracked(), tt.StaticEffects())
 	}
 }
