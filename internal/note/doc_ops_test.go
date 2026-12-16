@@ -264,3 +264,12 @@ func TestDocOpsTableSortingWidthsAndMutations(t *testing.T) {
 		t.Fatalf("expected col 1 center aligned, got %v", (*tblBlk.Kind.Table.Alignments)[1])
 	}
 }
+
+func TestByteToUTF16Bounds(t *testing.T) {
+	const s = "中🙂"
+	for pos, want := range map[int]int{-1: 0, 0: 0, 1: 0, 3: 1, 5: 1, len(s): 3, len(s) + 1: 3} {
+		if got := ByteToUTF16(s, pos); got != want {
+			t.Fatalf("offset %d: got %d, want %d", pos, got, want)
+		}
+	}
+}

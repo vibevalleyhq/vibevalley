@@ -64,7 +64,7 @@ func TodoTalkCard(p design.Palette, props TodoTalkCardProps) {
 		soft, border = p.Side, p.Line
 	}
 	draft := func() {
-		if props.CanRefine && props.OnDraft != nil {
+		if props.CanRefine && props.OnDraft != nil && strings.TrimSpace(text.Peek()) != "" {
 			props.OnDraft(strings.TrimSpace(text.Peek()))
 		}
 	}
@@ -75,18 +75,8 @@ func TodoTalkCard(p design.Palette, props TodoTalkCardProps) {
 		}
 		text.Set(ComposeAnswerLine(text.Peek(), question, option))
 	}
-	placeholder := "What should it be?"
-	switch {
-	case len(props.Questions) > 0:
-		placeholder = "Answer the questions…"
-	case props.Refined:
-		placeholder = "What should change?"
-	}
-	draftLabel := "Draft"
-	if props.Refined {
-		draftLabel = "Redraft"
-	}
-
+	placeholder := locales.BoardOptionalDescription()
+	draftLabel := locales.BoardAddContext()
 	myui.Column().
 		Label("issue-talk-card").
 		Style(
@@ -114,9 +104,9 @@ func TodoTalkCard(p design.Palette, props TodoTalkCardProps) {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
 				btn := design.ActionButton(draftLabel, design.ButtonPrimary, p).Label("issue-draft")
 				if props.CanRefine {
-					btn.OnClick(draft)
+					btn.Disabled(func() bool { return strings.TrimSpace(text.Get()) == "" }).OnClick(draft)
 				} else {
-					btn.Style(style.Opacity(0.5))
+					btn.Disabled(func() bool { return true })
 				}
 				if props.RefineOpen && len(props.Questions) == 0 {
 					design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).Label("issue-draft-cancel").OnClick(func() {
@@ -140,7 +130,7 @@ type QueuedBannerProps struct {
 
 // QueuedBanner tells the todo is waiting in the start queue and offers to take it back out.
 func QueuedBanner(p design.Palette, props QueuedBannerProps) {
-	_, soft, border := saTone(p, "water")
+
 	msg := locales.BoardWaitingInQueue()
 	if props.AgoText != "" {
 		msg += " · " + props.AgoText
@@ -150,22 +140,21 @@ func QueuedBanner(p design.Palette, props QueuedBannerProps) {
 	}
 	myui.Row().Label("issue-queued-banner").Style(style.Align(style.Center), style.Wrap(true)).
 		Style(
-			style.Width(style.Percent(100)), style.Padding(10, 14, 10, 14), style.MarginTop(12), style.Gap(8),
-			style.Radius(design.DefaultRadii.LG), style.Background(soft), style.BorderWidth(1), style.BorderColor(border),
-		).
-		Children(func() {
-			myui.Text(msg).Style(style.Grow(1), style.MinWidth(0), design.FontSans(), style.FontSize(13), style.TextColor(p.Ink))
-			btn := design.ActionButton(locales.BoardUnqueue(), design.ButtonGhost, p).Label("issue-unqueue")
-			if props.Busy {
-				btn.Style(style.Opacity(0.5))
-				return
+			style.Width(style.Percent(100)), style.Gap(8), style.PaddingY(3), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line),
+		).Children(func() {
+		design.Icon("clock", 13, p.Muted)
+		myui.Text(msg).Style(style.Grow(1), style.MinWidth(0), design.FontSans(), style.FontSize(12), style.TextColor(p.Muted))
+		btn := design.ActionButton(locales.BoardUnqueue(), design.ButtonGhost, p).Label("issue-unqueue")
+		if props.Busy {
+			btn.Disabled(func() bool { return true })
+			return
+		}
+		btn.OnClick(func() {
+			if props.OnUnqueue != nil {
+				props.OnUnqueue()
 			}
-			btn.OnClick(func() {
-				if props.OnUnqueue != nil {
-					props.OnUnqueue()
-				}
-			})
 		})
+	})
 }
 
 // SaveState is the lifecycle of a todo draft save.
@@ -202,7 +191,7 @@ func TodoSaveBar(p design.Palette, props TodoSaveBarProps) {
 					}
 				})
 			} else {
-				btn.Style(style.Opacity(0.5))
+				btn.Disabled(func() bool { return true })
 			}
 		}
 		switch {

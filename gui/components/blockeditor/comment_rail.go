@@ -390,6 +390,9 @@ func renderPendingCommentDraftCard(
 			ta.Placeholder(locales.NotesCommentDraftPlaceholder()).
 				Lines(2, 6).
 				OnTextKey(func(k myui.TextKey) bool {
+					if ta.Composing() {
+						return false
+					}
 					if k.Key == myui.KeyEscape {
 						draftSig.Set("")
 						if props.OnCancelDraft != nil {
@@ -595,7 +598,11 @@ func renderCommentRailThreads(
 						inp := myui.TextInput(replySig)
 						inp.Label("comment-reply-input-" + cid)
 						inp.Placeholder(locales.NotesCommentReplyPlaceholder())
-						inp.OnSubmit(sendReply)
+						inp.OnSubmit(func() {
+							if !inp.Composing() {
+								sendReply()
+							}
+						})
 						inp.Style(
 							style.Grow(1),
 							style.MinWidth(0),

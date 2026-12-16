@@ -1882,13 +1882,73 @@ func (msgs Messages) BoardActivityClosedPlaceholder() string {
 	return Catalog.Format(msgs.locale, "boardActivityClosedPlaceholder", nil)
 }
 
-// BoardActivityComposerHint says "Enter to post · Shift+Enter for a new line"
+// BoardNoOwners says "No matching assignees"
+// in the language the app shows.
+func BoardNoOwners() string {
+	return i18n.Say(func(l string) string { return In(l).BoardNoOwners() })
+}
+
+// BoardNoOwners says "No matching assignees"
+// in the language of msgs.
+func (msgs Messages) BoardNoOwners() string {
+	return Catalog.Format(msgs.locale, "boardNoOwners", nil)
+}
+
+// BoardInvalidRange says "Due date must be on or after the start date"
+// in the language the app shows.
+func BoardInvalidRange() string {
+	return i18n.Say(func(l string) string { return In(l).BoardInvalidRange() })
+}
+
+// BoardInvalidRange says "Due date must be on or after the start date"
+// in the language of msgs.
+func (msgs Messages) BoardInvalidRange() string {
+	return Catalog.Format(msgs.locale, "boardInvalidRange", nil)
+}
+
+// BoardPreviousItem says "Previous issue"
+// in the language the app shows.
+func BoardPreviousItem() string {
+	return i18n.Say(func(l string) string { return In(l).BoardPreviousItem() })
+}
+
+// BoardPreviousItem says "Previous issue"
+// in the language of msgs.
+func (msgs Messages) BoardPreviousItem() string {
+	return Catalog.Format(msgs.locale, "boardPreviousItem", nil)
+}
+
+// BoardNextItem says "Next issue"
+// in the language the app shows.
+func BoardNextItem() string {
+	return i18n.Say(func(l string) string { return In(l).BoardNextItem() })
+}
+
+// BoardNextItem says "Next issue"
+// in the language of msgs.
+func (msgs Messages) BoardNextItem() string {
+	return Catalog.Format(msgs.locale, "boardNextItem", nil)
+}
+
+// BoardAddContext says "Add context"
+// in the language the app shows.
+func BoardAddContext() string {
+	return i18n.Say(func(l string) string { return In(l).BoardAddContext() })
+}
+
+// BoardAddContext says "Add context"
+// in the language of msgs.
+func (msgs Messages) BoardAddContext() string {
+	return Catalog.Format(msgs.locale, "boardAddContext", nil)
+}
+
+// BoardActivityComposerHint says "⌘/Ctrl + Enter to post"
 // in the language the app shows.
 func BoardActivityComposerHint() string {
 	return i18n.Say(func(l string) string { return In(l).BoardActivityComposerHint() })
 }
 
-// BoardActivityComposerHint says "Enter to post · Shift+Enter for a new line"
+// BoardActivityComposerHint says "⌘/Ctrl + Enter to post"
 // in the language of msgs.
 func (msgs Messages) BoardActivityComposerHint() string {
 	return Catalog.Format(msgs.locale, "boardActivityComposerHint", nil)

@@ -29,10 +29,6 @@ func (pg *Page) renderIssueInspectorSide(
 		}
 		curID := iss.Id
 		pg.extraMu.Lock()
-		editPrio := ex.editPriority
-		if ex.editIssueID != iss.Id {
-			editPrio = iss.Priority
-		}
 		ps := ensureBoardParityLocked(ex)
 		repos := append([]protocol.RepoSummary(nil), ps.repos...)
 		pg.extraMu.Unlock()
@@ -47,7 +43,7 @@ func (pg *Page) renderIssueInspectorSide(
 			// Section 2: Quiet borderless-at-rest core property grid.
 			myui.Column().Label("issue-core-properties").Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Gap(2)).Children(func() {
 				pg.renderInspectorStatusProperty(s, p, ex, issCopy)
-				pg.renderInspectorPriorityProperty(s, p, curID, editPrio)
+				pg.renderInspectorPriorityProperty(s, p, curID, iss.Priority)
 				pg.renderIssueRightRailCoreProperties(s, p, board, issCopy)
 				pg.renderIssueRepoPickerProperty(s, p, issCopy, repos)
 				pg.renderIssueRightRailDateAndTagProperties(s, p, issCopy)
@@ -133,7 +129,7 @@ func (pg *Page) renderInspectorPrimaryAction(
 				menu.Item("check", uxText(s, "标记就绪", "Mark ready"), "", false, func() {
 					pg.MoveIssueStatus(s, iss.Id, protocol.IssueStatusTodo)
 				}).Label("todo-mark-ready")
-				menu.Item("generate", uxText(s, "AI 润色", "Polish"), "", false, func() {
+				menu.Item("add", uxText(s, "补充描述", "Add context"), "", false, func() {
 					pg.extraMu.Lock()
 					ensureBoardParityLocked(ex).refineOpen = true
 					pg.extraMu.Unlock()

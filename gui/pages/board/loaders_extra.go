@@ -55,10 +55,10 @@ type boardRichCreateState struct {
 
 type boardExtState struct {
 	// I1: Materialized body note doc blocks, suggestions & acceptance rows.
-	bodyDocBlocks     map[protocol.NoteId][]protocol.DocBlock
-	bodyDocHash       map[protocol.NoteId]string
-	bodyDocLoaded     map[protocol.NoteId]bool
-	bodyDocLoading    map[protocol.NoteId]bool
+	bodyDocBlocks       map[protocol.NoteId][]protocol.DocBlock
+	bodyDocHash         map[protocol.NoteId]string
+	bodyDocLoaded       map[protocol.NoteId]bool
+	bodyDocLoading      map[protocol.NoteId]bool
 	bodySuggestions     map[protocol.NoteId][]protocol.Suggestion
 	bodyComments        map[protocol.NoteId][]protocol.NoteCommentThread
 	bodyPresences       map[protocol.NoteId][]protocol.NotePresence
@@ -68,15 +68,20 @@ type boardExtState struct {
 	bodyCommentDraft    *blockeditor.PendingCommentDraft
 	bodyCommentDraftSig *myui.Signal[string]
 	bodyCommentReplySig *myui.Signal[string]
-	bodyNextCommentSeq  int
 	bodyBlockBounds     *blockeditor.BlockBoundsRegistry
 	bodyPendingCaret    int
 	bodyEditBlockID     string
-	bodyEditDraft     *myui.Signal[string]
-	bodySelectedIDs   map[string]bool
-	acceptanceRows    map[protocol.NoteId][]bizboard.AcceptanceRow
-	acceptanceFilter  string
-	acceptanceDocRaw  map[protocol.NoteId]note.BaseDocument
+	bodyVisibleNote     protocol.NoteId
+	bodyEditNoteID      protocol.NoteId
+	bodyCancelSave      func()
+	bodyFailed          map[protocol.NoteId]bool
+	bodyLoadFailed      map[protocol.NoteId]bool
+	bodySlash           *bodyCommand
+	bodyEditDraft       *myui.Signal[string]
+	bodySelectedIDs     map[string]bool
+	acceptanceRows      map[protocol.NoteId][]bizboard.AcceptanceRow
+	acceptanceFilter    string
+	acceptanceDocRaw    map[protocol.NoteId]note.BaseDocument
 
 	// I3: Extra backend endpoints data per issue.
 	githubByIssue       map[protocol.IssueId][]protocol.GitHubRef
@@ -88,15 +93,15 @@ type boardExtState struct {
 	extraLoading        map[protocol.IssueId]bool
 
 	// I2 / I4: UI chrome & dialog state.
-	displayConfig   bizboard.DisplayConfig
-	pulseFilter     bizboard.PulseFilter
-	calendarYear    int
-	calendarMonth   time.Month
-	reopen          boardReopenState
-	impactPreview   boardImpactPreviewState
-	lightbox        boardLightboxState
-	richCreate      boardRichCreateState
-	parity          *boardParityState
+	displayConfig bizboard.DisplayConfig
+	pulseFilter   bizboard.PulseFilter
+	calendarYear  int
+	calendarMonth time.Month
+	reopen        boardReopenState
+	impactPreview boardImpactPreviewState
+	lightbox      boardLightboxState
+	richCreate    boardRichCreateState
+	parity        *boardParityState
 }
 
 func ensureBoardExtLocked(ex *boardExtraState) *boardExtState {
@@ -113,6 +118,8 @@ func ensureBoardExtLocked(ex *boardExtraState) *boardExtState {
 			bodyCommentReplySig: myui.NewSignal(""),
 			bodyBlockBounds:     blockeditor.NewBlockBoundsRegistry(),
 			bodyPendingCaret:    -1,
+			bodyFailed:          make(map[protocol.NoteId]bool),
+			bodyLoadFailed:      make(map[protocol.NoteId]bool),
 			bodyEditDraft:       myui.NewSignal(""),
 			bodySelectedIDs:     make(map[string]bool),
 			acceptanceRows:      make(map[protocol.NoteId][]bizboard.AcceptanceRow),
@@ -207,15 +214,13 @@ func (pg *Page) fetchIssueBodyDoc(s *shell.Shell, iss protocol.Issue) {
 	ex := pg.ensureExtra()
 	bodyID := iss.BodyNoteId
 	if !isSyntheticBodyNoteID(iss.Id, bodyID) {
-		var blocks []protocol.DocBlock
-		var hash string
-		if fc, err := shell.CallRPC[protocol.NoteFileContent](context.Background(), s, protocol.EndpointNoteFileGet, protocol.NoteFileGetRequest{
-			ID:   bodyID,
-			Path: note.DocFilePath,
-		}); err == nil {
-			doc := note.DocFromRaw(fc.Content)
-			blocks = doc.Blocks
-			hash = fc.Hash
+		fc, err := shell.CallRPC[protocol.NoteFileContent](context.Background(), s, protocol.EndpointNoteFileGet, protocol.NoteFileGetRequest{ID: bodyID, Path: note.DocFilePath})
+		doc, parseErr := note.ParseDocDocument(fc.Content)
+		if err != nil || parseErr != nil {
+			pg.extraMu.Lock()
+			ensureBoardExtLocked(ex).bodyLoadFailed[bodyID] = true
+			pg.extraMu.Unlock()
+			return
 		}
 		var sugs []protocol.Suggestion
 		if all, err := shell.CallRPC[[]protocol.Suggestion](context.Background(), s, protocol.EndpointNoteSuggestionList, protocol.NoteSuggestionListInput{
@@ -241,9 +246,12 @@ func (pg *Page) fetchIssueBodyDoc(s *shell.Shell, iss protocol.Issue) {
 		}
 		pg.extraMu.Lock()
 		ext := ensureBoardExtLocked(ex)
-		ext.bodyDocBlocks[bodyID] = blocks
-		ext.bodyDocHash[bodyID] = hash
-		ext.bodyDocLoaded[bodyID] = true
+		delete(ext.bodyLoadFailed, bodyID)
+		if !ext.bodyFailed[bodyID] {
+			ext.bodyDocBlocks[bodyID] = doc.Blocks
+			ext.bodyDocHash[bodyID] = fc.Hash
+			ext.bodyDocLoaded[bodyID] = true
+		}
 		ext.bodySuggestions[bodyID] = sugs
 		ext.bodyComments[bodyID] = comments
 		ext.bodyPresences[bodyID] = presences
@@ -281,11 +289,15 @@ func (pg *Page) ensureIssueBodyDocLoaded(s *shell.Shell, iss protocol.Issue) {
 	ex := pg.ensureExtra()
 	pg.extraMu.Lock()
 	ext := ensureBoardExtLocked(ex)
+	if hasBody {
+		ext.bodyVisibleNote = bodyID
+	}
 	if hasBody && (ext.bodyDocLoaded[bodyID] || ext.bodyDocLoading[bodyID]) {
 		pg.extraMu.Unlock()
 		return
 	}
 	if hasBody {
+		delete(ext.bodyLoadFailed, bodyID)
 		ext.bodyDocLoading[bodyID] = true
 	}
 	if ex.tasks == nil {

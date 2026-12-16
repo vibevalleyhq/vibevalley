@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -49,42 +48,24 @@ func (pg *Page) submitBodyCommentDraft(
 	if body == "" {
 		return
 	}
-	var created protocol.NoteCommentThread
-	var rpcOK bool
-	if s != nil && s.Bridge != nil && bodyID != "" {
-		if th, err := shell.CallRPC[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentCreate, protocol.NoteCommentCreateInput{
-			ID:          bodyID,
-			BlockId:     draft.BlockID,
-			StartOffset: draft.StartOffset,
-			EndOffset:   draft.EndOffset,
-			Quote:       draft.Quote,
-			Body:        body,
-		}); err == nil && th.ID != "" {
-			created = th
-			rpcOK = true
-		}
+	if s == nil || s.Bridge == nil || bodyID == "" {
+		return
 	}
-
+	created, err := shell.CallRPC[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentCreate, protocol.NoteCommentCreateInput{
+		ID:          bodyID,
+		BlockId:     draft.BlockID,
+		StartOffset: draft.StartOffset,
+		EndOffset:   draft.EndOffset,
+		Quote:       draft.Quote,
+		Body:        body,
+	})
 	pg.extraMu.Lock()
 	ext := ensureBoardExtLocked(ex)
-	if !rpcOK {
-		ext.bodyNextCommentSeq++
-		now := time.Now().UnixMilli()
-		created = protocol.NoteCommentThread{
-			ID:          protocol.NoteCommentId(fmt.Sprintf("iss-body-cmt-%d", ext.bodyNextCommentSeq)),
-			NoteId:      bodyID,
-			BlockId:     draft.BlockID,
-			Quote:       draft.Quote,
-			StartOffset: draft.StartOffset,
-			EndOffset:   draft.EndOffset,
-			AuthorId:    "user",
-			AuthorName:  "User",
-			AuthorKind:  protocol.ActorRefKindUser,
-			Body:        body,
-			Status:      protocol.NoteCommentStatusOpen,
-			CreatedAt:   now,
-			UpdatedAt:   now,
-		}
+	if err != nil || created.ID == "" {
+		pg.extraMu.Unlock()
+		ext.bodyCommentDraftSig.Set(body)
+		s.NotifyError(locales.BoardCommentFailed(), err)
+		return
 	}
 	ext.bodyComments[bodyID] = append(ext.bodyComments[bodyID], created)
 	ext.bodyCommentDraft = nil
@@ -105,38 +86,26 @@ func (pg *Page) replyBodyComment(
 	if body == "" || commentID == "" {
 		return
 	}
-	var updated protocol.NoteCommentThread
-	var rpcOK bool
-	if s != nil && s.Bridge != nil && bodyID != "" {
-		if th, err := shell.CallRPC[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentReply, protocol.NoteCommentReplyInput{
-			ID:        bodyID,
-			CommentId: protocol.NoteCommentId(commentID),
-			Body:      body,
-		}); err == nil && th.ID != "" {
-			updated = th
-			rpcOK = true
-		}
+	if s == nil || s.Bridge == nil || bodyID == "" {
+		return
 	}
+	updated, err := shell.CallRPC[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentReply, protocol.NoteCommentReplyInput{
+		ID:        bodyID,
+		CommentId: protocol.NoteCommentId(commentID),
+		Body:      body,
+	})
 	pg.extraMu.Lock()
 	ext := ensureBoardExtLocked(ex)
+	if err != nil || updated.ID == "" {
+		pg.extraMu.Unlock()
+		ext.bodyCommentReplySig.Set(body)
+		s.NotifyError(locales.BoardCommentFailed(), err)
+		return
+	}
 	list := ext.bodyComments[bodyID]
 	for i := range list {
 		if string(list[i].ID) == commentID {
-			if rpcOK {
-				list[i] = updated
-			} else {
-				ext.bodyNextCommentSeq++
-				now := time.Now().UnixMilli()
-				list[i].Replies = append(list[i].Replies, protocol.NoteCommentReply{
-					ID:         protocol.NoteCommentId(fmt.Sprintf("iss-body-rep-%d", ext.bodyNextCommentSeq)),
-					AuthorId:   "user",
-					AuthorName: "User",
-					AuthorKind: protocol.ActorRefKindUser,
-					Body:       body,
-					CreatedAt:  now,
-				})
-				list[i].UpdatedAt = now
-			}
+			list[i] = updated
 			break
 		}
 	}
@@ -155,30 +124,26 @@ func (pg *Page) resolveBodyComment(
 	if commentID == "" {
 		return
 	}
-	var updated protocol.NoteCommentThread
-	var rpcOK bool
-	if s != nil && s.Bridge != nil && bodyID != "" {
-		if th, err := shell.CallRPC[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentResolve, protocol.NoteCommentResolveInput{
-			ID:        bodyID,
-			CommentId: protocol.NoteCommentId(commentID),
-			Resolved:  resolved,
-		}); err == nil && th.ID != "" {
-			updated = th
-			rpcOK = true
-		}
+	if s == nil || s.Bridge == nil || bodyID == "" {
+		return
 	}
+	updated, err := shell.CallRPC[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentResolve, protocol.NoteCommentResolveInput{
+		ID:        bodyID,
+		CommentId: protocol.NoteCommentId(commentID),
+		Resolved:  resolved,
+	})
 	pg.extraMu.Lock()
 	ext := ensureBoardExtLocked(ex)
+	if err != nil || updated.ID == "" {
+		pg.extraMu.Unlock()
+
+		s.NotifyError(locales.BoardCommentFailed(), err)
+		return
+	}
 	list := ext.bodyComments[bodyID]
 	for i := range list {
 		if string(list[i].ID) == commentID {
-			if rpcOK {
-				list[i] = updated
-			} else if resolved {
-				list[i].Status = protocol.NoteCommentStatusResolved
-			} else {
-				list[i].Status = protocol.NoteCommentStatusOpen
-			}
+			list[i] = updated
 			break
 		}
 	}
@@ -197,10 +162,14 @@ func (pg *Page) deleteBodyComment(
 		return
 	}
 	if s != nil && s.Bridge != nil && bodyID != "" {
-		_, _ = s.Bridge.Call(context.Background(), protocol.EndpointNoteCommentDelete.Op(), protocol.NoteCommentDeleteInput{
+		_, err := s.Bridge.Call(context.Background(), protocol.EndpointNoteCommentDelete.Op(), protocol.NoteCommentDeleteInput{
 			ID:        bodyID,
 			CommentId: protocol.NoteCommentId(commentID),
 		})
+		if err != nil {
+			s.NotifyError(locales.BoardCommentFailed(), err)
+			return
+		}
 	}
 	pg.extraMu.Lock()
 	ext := ensureBoardExtLocked(ex)
@@ -217,35 +186,6 @@ func (pg *Page) deleteBodyComment(
 	}
 	pg.extraMu.Unlock()
 	ex.bumpModalMeta(s)
-}
-
-func splitBlockInTree(blocks []protocol.DocBlock, blockID, beforeText, afterText string) ([]protocol.DocBlock, string) {
-	updated := updateBlockTextInTree(blocks, blockID, beforeText)
-	nextBlk := blockeditor.DefaultBlockForKind(protocol.BlockKindTypeProse)
-	nextBlk.ID = fmt.Sprintf("blk_%d", time.Now().UnixNano()%1_000_000)
-	if ptr := nextBlk.Kind.PrimaryTextPtr(); ptr != nil {
-		*ptr = afterText
-	}
-	return insertBlockAfterInTree(updated, blockID, nextBlk), nextBlk.ID
-}
-
-func mergeBackwardInTree(blocks []protocol.DocBlock, blockID, currentText string) ([]protocol.DocBlock, string, int, bool) {
-	prevID, ok := note.NeighborBlockID(blocks, blockID, true)
-	if !ok || prevID == "" {
-		return blocks, "", 0, false
-	}
-	prevBlk := note.FindBlock(blocks, prevID)
-	if prevBlk == nil {
-		return blocks, "", 0, false
-	}
-	prevTxt, hasTxt := prevBlk.Kind.PrimaryText()
-	if !hasTxt {
-		return blocks, "", 0, false
-	}
-	caret := len([]rune(prevTxt))
-	merged := updateBlockTextInTree(blocks, prevID, prevTxt+currentText)
-	merged = deleteBlockFromTree(merged, blockID)
-	return merged, prevID, caret, true
 }
 
 func mutateTableInTree(blocks []protocol.DocBlock, blockID, op string, a, b int32, text *string) []protocol.DocBlock {
@@ -342,11 +282,11 @@ func (pg *Page) renderBodyCollabToolbar(
 				}).
 				Children(func() {
 					design.Icon("chat", 12, p.Muted)
-					total := openComments + openSugs
-					if total > 0 {
-						design.Text(fmt.Sprintf("%s · %d", locales.NotesComments(), total), design.RoleCaption, p, style.TextColor(p.Ink), style.FontFeatures("tnum"))
-					} else {
-						design.Text(locales.NotesComments(), design.RoleCaption, p, style.TextColor(p.Muted))
+					if openComments > 0 || openSugs == 0 {
+						design.Text(fmt.Sprintf("%s · %d", locales.NotesComments(), openComments), design.RoleCaption, p, style.TextColor(p.Ink))
+					}
+					if openSugs > 0 {
+						design.Text(fmt.Sprintf("%s · %d", locales.NotesSuggestions(), openSugs), design.RoleCaption, p, style.TextColor(p.Ink))
 					}
 				})
 		})

@@ -276,7 +276,7 @@ type VvMarkdownProps struct {
 	Source                                               string
 	Size                                                 VvMarkdownSize
 	BaseDir                                              string
-	Mentions, Streaming                                  bool
+	Mentions, Streaming, PreserveLineBreaks              bool
 	AllowGenUI, AllowWidget, Selectable, DisableCodeFold bool
 	Width                                                float32
 	Highlight                                            widgets.LineHighlighter

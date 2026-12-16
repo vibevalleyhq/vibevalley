@@ -74,7 +74,9 @@ func (pg *Page) renderIssueRightRailCoreProperties(
 		Current: iss.Owner,
 		Options: pg.collectOwnerOptions(s, board),
 		OnSelect: func(next *protocol.ActorRef) {
-			_ = pg.UpdateIssueOwner(s, iss.Id, next)
+			if err := pg.UpdateIssueOwner(s, iss.Id, next); err != nil {
+				s.NotifyError(uxText(s, "属性更新失败", "Property update failed"), err)
+			}
 		},
 	})
 }
@@ -95,19 +97,23 @@ func (pg *Page) renderIssueRightRailDateAndTagProperties(
 		duePtr = &v
 	}
 	bizboard.DatePropertyEditor(p, bizboard.DatePropertyEditorProps{
-		Label:        uxText(s, "开始日期", "Start"),
-		Value:        startPtr,
+		Label: uxText(s, "开始日期", "Start"),
+		Value: startPtr, MaxDay: duePtr,
 		TestIDPrefix: "issue-start",
 		OnChange: func(next *int64) {
-			_ = pg.UpdateIssueDates(s, iss.Id, next, nil, true, false)
+			if err := pg.UpdateIssueDates(s, iss.Id, next, nil, true, false); err != nil {
+				s.NotifyError(uxText(s, "属性更新失败", "Property update failed"), err)
+			}
 		},
 	})
 	bizboard.DatePropertyEditor(p, bizboard.DatePropertyEditorProps{
-		Label:        uxText(s, "截止日期", "Due"),
-		Value:        duePtr,
+		Label: uxText(s, "截止日期", "Due"),
+		Value: duePtr, MinDay: startPtr,
 		TestIDPrefix: "issue-due",
 		OnChange: func(next *int64) {
-			_ = pg.UpdateIssueDates(s, iss.Id, nil, next, false, true)
+			if err := pg.UpdateIssueDates(s, iss.Id, nil, next, false, true); err != nil {
+				s.NotifyError(uxText(s, "属性更新失败", "Property update failed"), err)
+			}
 		},
 	})
 
@@ -116,10 +122,14 @@ func (pg *Page) renderIssueRightRailDateAndTagProperties(
 		Tags:        iss.Tags,
 		Placeholder: uxText(s, "添加标签...", "Add tag..."),
 		OnAdd: func(tag string) {
-			_ = pg.AddIssueTag(s, iss, tag)
+			if err := pg.AddIssueTag(s, iss, tag); err != nil {
+				s.NotifyError(uxText(s, "属性更新失败", "Property update failed"), err)
+			}
 		},
 		OnRemove: func(tag string) {
-			_ = pg.RemoveIssueTag(s, iss, tag)
+			if err := pg.RemoveIssueTag(s, iss, tag); err != nil {
+				s.NotifyError(uxText(s, "属性更新失败", "Property update failed"), err)
+			}
 		},
 	})
 }

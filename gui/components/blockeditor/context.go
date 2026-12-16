@@ -83,6 +83,7 @@ type DocContext struct {
 	Suggestions        []protocol.Suggestion
 	ActiveSuggestionID string
 	MediaPins          map[string][]MediaPin
+	RenderAfterBlock   func(blockID string)
 	RenderBaseEmbed    func(noteID, blockID string) bool
 	RenderCustomMedia  func(block protocol.DocBlock) bool
 	ResolveMediaPath   func(src string) string

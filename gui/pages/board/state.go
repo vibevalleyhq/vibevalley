@@ -147,11 +147,11 @@ type boardExtraState struct {
 	editIssueID       protocol.IssueId
 	editTitle         *myui.Signal[string]
 	editDesc          *myui.Signal[string]
-	editPriority      protocol.Priority
 	bodyPreviewMode   bool
 	splitOpenSig      *myui.Signal[bool]
 	splitDraft        *myui.Signal[string]
-	commentDraft      *myui.Signal[string]
+	commentPending    map[protocol.IssueId]pendingComment
+	commentDrafts     map[protocol.IssueId]*bizboard.CommentDraft
 	confirmDeleteID   protocol.IssueId
 	statusNotice      string
 	reviews           map[protocol.IssueId]*reviewSubmission
@@ -243,10 +243,10 @@ func newBoardExtraState() *boardExtraState {
 		createDesc:        myui.NewSignal(""),
 		editTitle:         myui.NewSignal(""),
 		editDesc:          myui.NewSignal(""),
-		editPriority:      protocol.PriorityMedium,
 		splitOpenSig:      myui.NewSignal(false),
 		splitDraft:        myui.NewSignal(""),
-		commentDraft:      myui.NewSignal(""),
+		commentPending:    make(map[protocol.IssueId]pendingComment),
+		commentDrafts:     make(map[protocol.IssueId]*bizboard.CommentDraft),
 		kb:                BoardKeyboardState{Overlay: InitialIssueOverlay()},
 		tasks:             kitcore.NewTaskGroup(context.Background()),
 		commentsLoaded:    make(map[protocol.IssueId]bool),

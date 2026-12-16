@@ -55,7 +55,7 @@ func IssueSheet(p design.Palette, props IssueSheetProps) {
 	root.Children(func() {
 		mainSV := design.ScrollContainer(p, func() {
 			myui.Column().Label("issue-scroll").Style(
-				style.Width(style.Percent(100)), style.MaxWidth(760), style.AlignSelf(style.Center), style.MinWidth(0),
+				style.Width(style.Percent(100)), style.MaxWidth(804), style.AlignSelf(style.Center), style.MinWidth(0),
 				style.Dynamic(func() style.Attr {
 					if wideMemo.Get() {
 						return sheetPadWide
@@ -66,7 +66,7 @@ func IssueSheet(p design.Palette, props IssueSheetProps) {
 				if props.Heading != nil {
 					props.Heading()
 				}
-				myui.Column().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.MarginTop(24)).Children(func() {
+				myui.Column().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.MarginTop(10)).Children(func() {
 					if props.Main != nil {
 						props.Main()
 					}
@@ -388,9 +388,13 @@ func IssueTopBar(p design.Palette, props IssueTopBarProps) {
 }
 
 func stepButton(p design.Palette, icon, testID string, enabled bool, onClick func()) {
-	btn := design.IconButton(icon, testID, false, p).Label(testID)
+	tip := locales.BoardPreviousItem()
+	if icon == "next" {
+		tip = locales.BoardNextItem()
+	}
+	btn := design.IconButton(icon, tip, false, p).Label(testID)
 	if !enabled {
-		btn.Style(style.Opacity(0.35))
+		btn.Disabled(func() bool { return true })
 		return
 	}
 	btn.OnClick(func() {

@@ -45,7 +45,8 @@ func stripChildrenForCompare(block protocol.DocBlock) protocol.DocBlock {
 	return cp
 }
 
-func withPrimaryText(block protocol.DocBlock, text string) protocol.DocBlock {
+// WithPrimaryText returns a detached copy, preserving children and block metadata.
+func WithPrimaryText(block protocol.DocBlock, text string) protocol.DocBlock {
 	cp := deepCloneDocBlock(block)
 	if slot := cp.Kind.PrimaryTextPtr(); slot != nil {
 		*slot = text
@@ -163,8 +164,8 @@ func ComputeDocMutationOps(prevBlocks, nextBlocks []protocol.DocBlock) []protoco
 			nextT, nextHasText := nextLoc.block.Kind.PrimaryText()
 			if sameTag && prevHasText && nextHasText &&
 				docBlocksEqualJSON(
-					stripChildrenForCompare(withPrimaryText(*prevLoc.block, "")),
-					stripChildrenForCompare(withPrimaryText(*nextLoc.block, "")),
+					stripChildrenForCompare(WithPrimaryText(*prevLoc.block, "")),
+					stripChildrenForCompare(WithPrimaryText(*nextLoc.block, "")),
 				) {
 				if diff := computeUnicodeTextDiff(nextID, prevT, nextT); diff != nil {
 					ops = append(ops, *diff)
@@ -284,7 +285,7 @@ func ApplyDocMutationOps(blocks []protocol.DocBlock, ops []protocol.DocMutationO
 				sb.WriteString(string(runes[:start]))
 				sb.WriteString(td.Insert)
 				sb.WriteString(string(runes[end:]))
-				return withPrimaryText(*b, sb.String())
+				return WithPrimaryText(*b, sb.String())
 			})
 		}
 	}

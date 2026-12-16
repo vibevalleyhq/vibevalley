@@ -2,6 +2,7 @@ package board
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -152,6 +153,13 @@ func (pg *Page) renderIssueTopBarParity(
 				expandLabel = "issue-peek-expand"
 				posLabel = "issue-modal-position"
 			}
+			if len(filtered) == 1 && posIdx == 0 {
+				posText = ""
+			}
+			var back func()
+			if isFullPage || s.ReturnLabel() != "" {
+				back = closeOrBack
+			}
 			bizboard.IssueTopBar(p, bizboard.IssueTopBarProps{
 				Number:              iss.Number,
 				BackLabel:           s.ReturnLabel(),
@@ -165,11 +173,7 @@ func (pg *Page) renderIssueTopBarParity(
 				ExpandLabel:         expandLabel,
 				ShowInspectorToggle: true,
 				InspectorVisible:    inspectorVis,
-				OnBack: func() {
-					if closeOrBack != nil {
-						closeOrBack()
-					}
-				},
+				OnBack:              back,
 				OnOpenParent: func(pid string) {
 					navigateSibling(protocol.IssueId(pid))
 				},
@@ -208,7 +212,7 @@ func (pg *Page) renderIssueTopBarParity(
 					design.IconToggleButton("chat", 14, uxText(s, "与编排器对话 (⌘.)", "Chat with Orchestrator (⌘.)"), chatOpen, p).
 						Label("issue-chat-drawer-toggle").
 						OnClick(func() { pg.ToggleChatDrawer(s) })
-					if !isFullPage {
+					if !isFullPage && back == nil {
 						design.IconButton("close", locales.BoardCloseIssueDetail(), false, p).
 							OnClick(closeOrBack)
 					}
@@ -248,20 +252,32 @@ func (pg *Page) renderIssueSheetAndDrawer(
 		return key
 	})
 
-	autoSaveIssue := func() {
+	saveTitle := func() {
 		iss, _, _, _ := lookupIssue()
-		if iss == nil {
+		if iss == nil || iss.Id != ex.editIssueID {
 			return
 		}
-		nextTitle := ex.editTitle.Peek()
-		nextDesc := ex.editDesc.Peek()
-		if nextTitle == iss.Title && nextDesc == iss.Description {
+		title := strings.TrimSpace(ex.editTitle.Peek())
+		if title == "" {
+			ex.editTitle.Set(iss.Title)
 			return
 		}
-		pg.extraMu.Lock()
-		prio := ex.editPriority
-		pg.extraMu.Unlock()
-		_ = pg.UpdateBoardIssue(s, iss.Id, nextTitle, nextDesc, prio)
+		ex.editTitle.Set(title)
+		if title != iss.Title {
+			if err := pg.UpdateBoardIssue(s, protocol.IssueUpdateInput{Id: iss.Id, Title: &title}); err != nil {
+				ex.editTitle.Set(iss.Title)
+			}
+		}
+	}
+	saveDescription := func() {
+		iss, _, _, _ := lookupIssue()
+		if iss == nil || iss.Id != ex.editIssueID || !isSyntheticBodyNoteID(iss.Id, iss.BodyNoteId) {
+			return
+		}
+		description := ex.editDesc.Peek()
+		if description != iss.Description {
+			_ = pg.UpdateBoardIssue(s, protocol.IssueUpdateInput{Id: iss.Id, Description: &description})
+		}
 	}
 
 	myui.Row().
@@ -296,10 +312,10 @@ func (pg *Page) renderIssueSheetAndDrawer(
 							ex.bumpModalMeta(s)
 						},
 						Heading: func() {
-							pg.renderIssueSheetHeading(s, p, ex, autoSaveIssue)
+							pg.renderIssueSheetHeading(s, p, ex, saveTitle)
 						},
 						Main: func() {
-							pg.renderIssueSheetMain(s, p, ex, currentIssID, lookupIssue, previewMemo, splitMemo, autoSaveIssue)
+							pg.renderIssueSheetMain(s, p, ex, currentIssID, lookupIssue, previewMemo, splitMemo, saveDescription)
 						},
 						Side: func() {
 							pg.renderIssueInspectorSide(s, p, ex, lookupIssue, closeOrBack)
@@ -343,15 +359,17 @@ func (pg *Page) renderIssueSheetHeading(
 				style.MarginLeft(-6),
 				style.Radius(design.DefaultRadii.MD),
 				style.Background(p.Page),
-				style.BorderWidth(1),
-				style.BorderColor(p.Line),
+				style.BorderWidth(0),
 				design.FontSans(),
-				style.FontSize(22),
+				style.FontSize(24),
 				style.LineHeight(1.35),
 				style.FontWeight(design.FontWeightSemibold),
 				style.TextColor(p.Ink),
 			)
-			titleIn.OnKey(func(ev myui.KeyEvent) bool {
+			titleIn.OnTextKey(func(ev myui.TextKey) bool {
+				if titleIn.Composing() {
+					return false
+				}
 				switch ev.Key {
 				case myui.KeyEnter:
 					if ev.Mods == 0 {
@@ -367,6 +385,9 @@ func (pg *Page) renderIssueSheetHeading(
 				return false
 			})
 			titleIn.OnFocusLeave(func() {
+				if !editing.Peek() {
+					return
+				}
 				editing.Set(false)
 				autoSaveIssue()
 			})
@@ -399,7 +420,7 @@ func (pg *Page) renderIssueSheetHeading(
 						}
 						design.Text(t, design.RolePageTitle, p,
 							style.Width(style.Percent(100)),
-							style.FontSize(22),
+							style.FontSize(24),
 							style.LineHeight(1.35),
 							style.TextColor(col),
 						)
@@ -419,26 +440,8 @@ func (pg *Page) renderIssueSheetMain(
 	splitMemo *myui.Memo[bool],
 	autoSaveIssue func(),
 ) {
-	myui.Column().Style(style.Gap(14), style.Width(style.Percent(100))).Children(func() {
-		// 1. Mode-specific top stage/todo banner (Reactive).
-		myui.Dynamic(func() {
-			shell.TrackSeqSig(s.BoardSeq)
-			s.TrackRev()
-			_ = ex.modalMetaRev.Get()
-			iss, _, _, _ := lookupIssue()
-			if iss == nil {
-				return
-			}
-			pg.renderClosedReopenBanner(s, p, *iss)
-			switch resolveIssueDetailMode(*iss) {
-			case detailModeTodo:
-				pg.renderTodoDetailBannerAndTalk(s, p, ex, *iss, autoSaveIssue)
-			case detailModeActive:
-				pg.renderActiveLiveAndStage(s, p, ex, *iss)
-			}
-		})
-
-		// 2. Persistent Body Editor (focus-preserved across s.Bump()!) + Checklist + Toolbar.
+	myui.Column().Style(style.Gap(10), style.Width(style.Percent(100))).Children(func() {
+		// Persistent Body Editor (focus-preserved across s.Bump()!) + Checklist + Toolbar.
 		pg.renderIssueBodySection(s, p, ex, lookupIssue, previewMemo, autoSaveIssue)
 		pg.renderIssueChecklistBlock(s, p, ex, lookupIssue)
 
@@ -461,17 +464,23 @@ func (pg *Page) renderIssueSheetMain(
 					ex.bumpModalMeta(s)
 				})
 			})
-			design.ActionButtonWithIcon("generate", locales.BoardRefine(), design.ButtonGhost, p).Label("issue-refine").OnClick(func() {
-				_ = pg.RefineBoardIssue(s, currentIssID(), ex.editDesc.Peek())
+			design.IconButton("notes", uxText(s, "在笔记中打开正文", "Open description in Notes"), false, p).Label("issue-open-document").OnClick(func() {
+				if iss, _, _, _ := lookupIssue(); iss != nil {
+					pg.flushBody(s, ex, true)
+					_ = pg.OpenOrCreateIssueBodyNote(s, *iss)
+				}
 			})
-			design.ActionButtonWithIcon("add", locales.BoardSplitSubIssues(), design.ButtonGhost, p).Label("issue-split-toggle").OnClick(func() {
+			design.IconButton("add", locales.BoardSplitSubIssues(), false, p).Label("issue-split-toggle").OnClick(func() {
 				ex.splitOpenSig.Set(!ex.splitOpenSig.Peek())
 			})
 			myui.Dynamic(func() {
 				shell.TrackSeqSig(s.BoardSeq)
 				s.TrackRev()
 				_ = ex.modalMetaRev.Get()
-				voiceActive := s.Voice != nil && s.Voice.Snapshot().Active
+				if s.Voice == nil {
+					return
+				}
+				voiceActive := s.Voice.Snapshot().Active
 				design.IconButton("record", locales.BoardVoiceDictate(), voiceActive, p).Label("issue-voice-dictate").OnClick(func() {
 					if s.Voice != nil {
 						if s.Voice.Snapshot().Active {
@@ -483,6 +492,24 @@ func (pg *Page) renderIssueSheetMain(
 					ex.bumpModalMeta(s)
 				})
 			})
+		})
+
+		// Mode-specific stage/todo banner (Reactive).
+		myui.Dynamic(func() {
+			shell.TrackSeqSig(s.BoardSeq)
+			s.TrackRev()
+			_ = ex.modalMetaRev.Get()
+			iss, _, _, _ := lookupIssue()
+			if iss == nil {
+				return
+			}
+			pg.renderClosedReopenBanner(s, p, *iss)
+			switch resolveIssueDetailMode(*iss) {
+			case detailModeTodo:
+				pg.renderTodoDetailBannerAndTalk(s, p, ex, *iss)
+			case detailModeActive:
+				pg.renderActiveLiveAndStage(s, p, ex, *iss)
+			}
 		})
 
 		// Both entry points show the same pending and server-confirmed files.

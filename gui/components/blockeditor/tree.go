@@ -213,6 +213,9 @@ func renderBlockNode(p design.Palette, ctx *DocContext, blk protocol.DocBlock, d
 	}
 	BlockFrame(p, ctx, blk, depth, ordinal, func() {
 		RenderBlockBody(p, ctx, blk, depth, ordinal)
+		if ctx.RenderAfterBlock != nil {
+			ctx.RenderAfterBlock(blk.ID)
+		}
 		// Render recursive children for block kinds that don't manage their own children layout.
 		if blk.Children != nil && len(*blk.Children) > 0 &&
 			blk.Kind.Type != protocol.BlockKindTypeColumns &&

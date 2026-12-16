@@ -491,11 +491,13 @@ func (pg *Page) undoBoardEntryByID(s *shell.Shell, entryID int64) bool {
 }
 
 // #053: Optimistic patch for priority, title, description, and checklist progress.
-func (pg *Page) updateBoardIssueOptimistic(s *shell.Shell, id protocol.IssueId, title, desc string, prio protocol.Priority) error {
+// UpdateBoardIssue submits only the fields explicitly edited by the user.
+// Sending even an unchanged description replaces the linked block document.
+func (pg *Page) UpdateBoardIssue(s *shell.Shell, req protocol.IssueUpdateInput) error {
+	id := req.Id
 	if s == nil || s.Bridge == nil || id == "" {
 		return nil
 	}
-	t, d := strings.TrimSpace(title), strings.TrimSpace(desc)
 	var baseSeq int64
 	if board := s.Bridge.Board(); board != nil {
 		baseSeq = board.Seq
@@ -504,25 +506,22 @@ func (pg *Page) updateBoardIssueOptimistic(s *shell.Shell, id protocol.IssueId, 
 	pg.extraMu.Lock()
 	ux := ensureBoardUXLocked(ex)
 	prevPatch, hadPrev := ux.optimisticEdits[id]
-	patch := boardOptimisticPatch{Priority: &prio, BaseSeq: baseSeq}
-	if t != "" {
-		patch.Title = &t
+	patch := prevPatch
+	patch.BaseSeq = baseSeq
+	if req.Title != nil {
+		patch.Title = req.Title
 	}
-	if d != "" {
-		patch.Description = &d
+	if req.Description != nil {
+		patch.Description = req.Description
+	}
+	if req.Priority != nil {
+		patch.Priority = req.Priority
 	}
 	ux.optimisticEdits[id] = patch
 	pg.extraMu.Unlock()
 	ex.bumpModalMeta(s)
 	ex.bumpChrome(s)
 
-	req := protocol.IssueUpdateInput{Id: string(id), Priority: &prio}
-	if t != "" {
-		req.Title = &t
-	}
-	if d != "" {
-		req.Description = &d
-	}
 	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueUpdate.Op(), req)
 	pg.extraMu.Lock()
 	if err != nil {
@@ -533,7 +532,7 @@ func (pg *Page) updateBoardIssueOptimistic(s *shell.Shell, id protocol.IssueId, 
 		}
 		ex.statusNotice = locales.BoardUpdateFailed() + err.Error()
 	} else {
-		ex.statusNotice = locales.BoardIssueUpdated()
+		ex.statusNotice = ""
 	}
 	pg.extraMu.Unlock()
 	if err != nil {
@@ -549,17 +548,5 @@ func (pg *Page) SetIssuePriorityOptimistic(s *shell.Shell, id protocol.IssueId, 
 	if s == nil || s.Bridge == nil || id == "" {
 		return
 	}
-	var title, desc string
-	if board := s.Bridge.Board(); board != nil {
-		if iss := FindIssueByID(pg.effectiveBoardIssues(board), id); iss != nil {
-			title, desc = iss.Title, iss.Description
-		}
-	}
-	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	if ex.editIssueID == id {
-		ex.editPriority = prio
-	}
-	pg.extraMu.Unlock()
-	_ = pg.updateBoardIssueOptimistic(s, id, title, desc, prio)
+	_ = pg.UpdateBoardIssue(s, protocol.IssueUpdateInput{Id: id, Priority: &prio})
 }

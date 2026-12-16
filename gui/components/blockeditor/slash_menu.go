@@ -102,6 +102,7 @@ func SlashMenu(p design.Palette, props SlashMenuProps) {
 	querySig := myui.NewSignal(props.Query)
 	activeIdx := myui.NewSignal(0)
 
+	var composing func() bool
 	triggerCmd := func(cmd SlashCommand) {
 		if props.OnSelectCommand != nil {
 			props.OnSelectCommand(cmd)
@@ -125,6 +126,9 @@ func SlashMenu(p design.Palette, props SlashMenuProps) {
 			style.NoShrink(true),
 		).
 		OnKey(func(k myui.KeyEvent) bool {
+			if composing != nil && composing() {
+				return false
+			}
 			filtered := FilterSlashCommands(baseItems, querySig.Peek())
 			switch k.Key {
 			case myui.KeyEscape:
@@ -170,6 +174,7 @@ func SlashMenu(p design.Palette, props SlashMenuProps) {
 						style.TextColor(p.Ink),
 					)
 					inp := myui.TextInput(querySig)
+					composing = inp.Composing
 					if props.AutoFocus {
 						inp.AutoFocus(myui.FocusOptions{})
 					}

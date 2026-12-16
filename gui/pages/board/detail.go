@@ -20,6 +20,7 @@ func (pg *Page) renderIssueDetailModal(s *shell.Shell, p design.Palette) {
 		return id
 	}
 	closeModal := func() {
+		pg.leaveBody(s)
 		pg.mu.Lock()
 		pg.SelectedIssueID = ""
 		pg.mu.Unlock()
@@ -49,10 +50,10 @@ func (pg *Page) renderIssueDetailModal(s *shell.Shell, p design.Palette) {
 		}
 	})
 	myui.DialogBase(open, func(backdrop, panel myui.Element) {
-		backdrop.Label("issue-detail-modal-backdrop").Style(style.Background(p.Scrim), style.Padding(28))
+		backdrop.Label("issue-detail-modal-backdrop").Style(style.Background(p.Scrim), style.Padding(16))
 		panel.Label("issue-detail-modal").Style(
-			style.Width(style.Percent(88)), style.MaxWidth(1260), style.MinWidth(600),
-			style.Height(style.Percent(88)), style.MaxHeight(940), style.MinHeight(460),
+			style.Width(style.Percent(92)), style.MaxWidth(1220), style.MinWidth(0),
+			style.Height(style.Percent(91)), style.MaxHeight(940), style.MinHeight(0),
 			style.Radius(design.DefaultRadii.XL), style.Background(p.Page),
 			style.BorderWidth(1), style.BorderColor(p.Line),
 			style.Shadow(style.BoxShadow{X: 0, Y: 14, Blur: 36, Color: p.Float}),
