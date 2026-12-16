@@ -129,6 +129,24 @@ func (pg *Page) renderChannelMessageRow(s *shell.Shell, p design.Palette, msg Me
 							pg.renderChannelNoteCard(s, p, msg.Note)
 						}
 
+						// Attached file/image chips
+						if len(msg.Attachments) > 0 {
+							myui.Row().Label("channel-msg-attachments-"+string(msg.ID)).Style(style.Wrap(true), style.Gap(6), style.PaddingTop(2)).Children(func() {
+								for _, att := range msg.Attachments {
+									lbl := strings.TrimSpace(att.Name)
+									if lbl == "" {
+										lbl = att.Id
+									}
+									design.TagWithIcon("attach", lbl, design.TagToneNeutral, p)
+								}
+							})
+						}
+
+						// Inline one-click approval buttons for channel Bot permission notices
+						if strings.HasPrefix(msg.SendKey, "ch-perm:") {
+							pg.renderChannelPermActionRow(s, p, msg)
+						}
+
 						// Reactions & automated 👀 handed receipts matching MessageParts.tsx:363-435
 						if len(msg.Reactions) > 0 {
 							part := PartitionChannelReactions(msg.Reactions)

@@ -58,7 +58,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 				pg.mu.RUnlock()
 				if s != nil && s.Bridge != nil {
 					if ss := s.Bridge.Sessions(); ss != nil {
-						RenderChannelPresenceStrip(p, FilterSessionsForChannel(ss.Sessions, curChID))
+						pg.renderChannelLiveActivityBar(s, p, curChID, FilterSessionsForChannel(ss.Sessions, curChID))
 					}
 				}
 				pg.RenderChannelReplyingBanner(s, p)
@@ -352,7 +352,12 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 								}
 								menu := design.Menu(nil, p)
 								menu.Trigger.Label("channel-composer-command").Tooltip(locales.ChannelsSlashCommand()).Style(style.Padding(6), style.Cursor(style.CursorPointer)).Children(func() { design.Icon("command", 16, p.Muted) })
-								menu.Popup(214, func() {
+								menu.Popup(236, func() {
+									zh := isChannelZh(s)
+									menu.Item("terminal", design.PickLocale(zh, "Bot 状态 (/status)", "Bot Status (/status)"), "", false, func() { _ = pg.SendChannelBotCommand(s, tl.ActiveID, "/status") })
+									menu.Item("settings", design.PickLocale(zh, "切换编辑模式 (/mode edits)", "Edits Mode (/mode edits)"), "", false, func() { _ = pg.SendChannelBotCommand(s, tl.ActiveID, "/mode edits") })
+									menu.Item("notes", design.PickLocale(zh, "切换规划模式 (/mode plan)", "Plan Mode (/mode plan)"), "", false, func() { _ = pg.SendChannelBotCommand(s, tl.ActiveID, "/mode plan") })
+									menu.Item("refresh", design.PickLocale(zh, "重置会话 (/reset)", "Reset Session (/reset)"), "", false, func() { _ = pg.SendChannelBotCommand(s, tl.ActiveID, "/reset") })
 									menu.Item("search", locales.ChannelsSearchChannel(), "", false, func() { pg.OpenChannelPanel(s, ChannelPanelSearch, nil) })
 									menu.Item("pin", locales.ChannelsPinnedMessages(), "", false, func() { pg.OpenChannelPanel(s, ChannelPanelPins, nil); _ = pg.LoadChannelPins(s, tl.ActiveID) })
 									menu.Item("react", locales.ChannelsEmoji(), "", false, func() { pg.OpenEmojiPicker(s, "") })
@@ -489,22 +494,28 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 }
 
 func (pg *Page) channelAutocompleteCandidates(s *shell.Shell, match ChannelTriggerMatch) []ChannelNameable {
-	if match.Trigger == '@' {
+	switch match.Trigger {
+	case '/':
+		return FilterChannelNameables(BuildChannelSlashCommandCandidates(isChannelZh(s)), match.Query)
+	case '@':
+		ex := pg.getExtra()
+		pg.ensureChannelBindingMetaLoaded(s, ex)
 		var sessions []protocol.SessionView
 		if s != nil && s.Bridge != nil {
 			if ss := s.Bridge.Sessions(); ss != nil {
 				sessions = ss.Sessions
 			}
 		}
-		return FilterChannelNameables(BuildChannelMentionCandidates(sessions), match.Query)
-	}
-	var issues []protocol.Issue
-	if s != nil && s.Bridge != nil {
-		if b := s.Bridge.Board(); b != nil {
-			issues = b.Issues
+		return FilterChannelNameables(BuildChannelAgentMentionCandidates(pg.availableChannelAgents(ex), sessions), match.Query)
+	default:
+		var issues []protocol.Issue
+		if s != nil && s.Bridge != nil {
+			if b := s.Bridge.Board(); b != nil {
+				issues = b.Issues
+			}
 		}
+		return FilterChannelNameables(BuildChannelHashRefCandidates(issues), match.Query)
 	}
-	return FilterChannelNameables(BuildChannelHashRefCandidates(issues), match.Query)
 }
 
 // TextSelection uses rune offsets. Trigger parsing and replacement slice UTF-8 bytes.
