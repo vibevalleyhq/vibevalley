@@ -561,9 +561,9 @@ func PermissionModeDisplay(mode string, zh bool) (icon, label, hint string) {
 		return "bolt", "YOLO", "Auto-approve tools & commands by default; only questions wait"
 	case "inherit":
 		if zh {
-			return "lock", "原生权限", "继承 CLI 原生权限与沙箱配置 (nativePermissions: inherit)"
+			return "lock", "原生权限", "沿用当前运行环境的审批与沙箱设置"
 		}
-		return "lock", "Native", "Leave CLI's native permission & sandbox config in charge (inherit)"
+		return "lock", "Native", "Use the runtime’s approval and sandbox settings"
 	case "acceptEdits":
 		if zh {
 			return "edit", "自动改文件", "仅自动读写工作区内文件，执行命令仍需确认"

@@ -7,9 +7,9 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 	wb "vibevalley.dev/vibevalley/pkg/canvas"
 	canvaspaint "vibevalley.dev/vibevalley/pkg/canvas/paint"
-	"vibevalley.dev/vibevalley/locales"
 )
 
 // renderNotesWhiteboardView mounts the embedded kit/whiteboard engine on a light Papertrails canvas
@@ -22,6 +22,9 @@ func renderNotesWhiteboardView(p design.Palette, s *shell.Shell, st *Page) {
 	ctrl := st.WBCtrl
 	activeTool := ctrl.Tool
 	guidance := st.WBGuidance
+	if len(ctrl.Doc.Elements) == 0 && guidance.Banner == "" {
+		guidance.Banner = locales.NotesCanvasStart()
+	}
 	followActive := st.WBFollowActive
 	canUndo := ctrl.History.CanUndo()
 	canRedo := ctrl.History.CanRedo()
@@ -310,7 +313,7 @@ func renderWhiteboardHUD(
 								for _, tpl := range tpls {
 									cur := tpl
 									design.ActionButton(cur.text, design.ButtonGhost, p).
-										Label("wb-template-" + string(cur.id)).
+										Label("wb-template-"+string(cur.id)).
 										Style(style.Width(style.Percent(100)), style.Justify(style.Start)).
 										OnClick(func() {
 											st.wbTemplateSig.Set(false)

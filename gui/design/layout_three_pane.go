@@ -16,6 +16,7 @@ type ThreePaneProps struct {
 	SidebarWidth     *myui.Signal[float32]
 	RightPaneWidth   *myui.Signal[float32]
 
+	MainMinW                                float32
 	SidebarMinW, SidebarMaxW, SidebarResetW float32
 	RightMinW, RightMaxW, RightResetW       float32
 
@@ -62,7 +63,9 @@ func ThreePane(p Palette, props ThreePaneProps) {
 	}
 
 	renderStageAndRight := func() {
-		myui.Row().
+		stage := myui.Row()
+		size := stage.Size()
+		stage.
 			Label(rightSplitLbl).
 			Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Width(style.Percent(100)), style.Height(style.Percent(100)), style.Overflow(style.Clip)).
 			Children(func() {
@@ -80,7 +83,11 @@ func ThreePane(p Palette, props ThreePaneProps) {
 								if props.RightPaneWidth != nil {
 									w = props.RightPaneWidth.Get()
 								}
-								return style.Px(ClampFloat32(w, rightMin, rightMax))
+								limit := rightMax
+								if width := size.Get().Width; props.MainMinW > 0 && width > 0 {
+									limit = min(limit, max(rightMin, width-props.MainMinW-6))
+								}
+								return style.Px(ClampFloat32(w, rightMin, limit))
 							}),
 							style.Height(style.Percent(100)),
 							style.MinHeight(0),
@@ -96,8 +103,9 @@ func ThreePane(p Palette, props ThreePaneProps) {
 			})
 	}
 
-	myui.Row().
-		Label(rootLbl).
+	root := myui.Row()
+	rootSize := root.Size()
+	root.Label(rootLbl).
 		Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Width(style.Percent(100)), style.Height(style.Percent(100)), style.Background(p.Page), style.Overflow(style.Clip)).
 		Children(func() {
 			myui.Row().
@@ -105,7 +113,18 @@ func ThreePane(p Palette, props ThreePaneProps) {
 				Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Width(style.Percent(100)), style.Height(style.Percent(100)), style.Overflow(style.Clip)).
 				Children(func() {
 					myui.Show(func() bool {
-						return props.SidebarVisible != nil && props.SidebarVisible()
+						if props.SidebarVisible == nil || !props.SidebarVisible() {
+							return false
+						}
+						if props.MainMinW <= 0 || props.RightPaneVisible == nil || !props.RightPaneVisible() {
+							return true
+						}
+						w := rootSize.Get().Width
+						side := sideReset
+						if props.SidebarWidth != nil {
+							side = ClampFloat32(props.SidebarWidth.Get(), sideMin, sideMax)
+						}
+						return w == 0 || w >= side+props.MainMinW+rightReset+12
 					}, func() {
 						myui.Box().
 							Style(

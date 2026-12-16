@@ -126,6 +126,13 @@ func (st *Page) buildDocContext(
 			return false
 		},
 		ResolveMediaPath: func(src string) string {
+			st.mu.Lock()
+			defer st.mu.Unlock()
+			for _, a := range st.Attachments {
+				if a.AssetPath == src && a.LocalPath != "" {
+					return a.LocalPath
+				}
+			}
 			return strings.TrimSpace(src)
 		},
 		BuildContextMenu: func(el myui.Element, _ protocol.DocBlock, plainText string) {
@@ -195,6 +202,10 @@ func (st *Page) buildDocContext(
 			st.handleEditorSelectionChange(s, noteID, blockID, startOffset, endOffset)
 		},
 		OnDraftChange: func(blockID, markdown string) {
+			if b := note.FindBlock(blocks, blockID); b != nil && b.Kind.Type == protocol.BlockKindTypeCode {
+				st.updateLocalBlockDraftAndScheduleSave(s, noteID, blockID, markdown)
+				return
+			}
 			st.handleBlockDraftChange(s, noteID, blockID, markdown)
 		},
 		OnKeyIntercept: func(blockID string, key myui.Key, mods myui.Modifiers, selStart, selEnd int, currentText string) bool {
@@ -278,6 +289,16 @@ func (st *Page) buildDocContext(
 			ux.SelectionAnchorID = ""
 			st.mu.Unlock()
 			st.bumpDoc(s)
+		},
+		OnInsertMenu: func(blockID string) {
+			st.commitEditDraftIfDirty(s, noteID, true)
+			st.mu.Lock()
+			st.SlashMenuOpen = true
+			st.SlashMenuIdx = 0
+			st.SlashAfterBlockID = blockID
+			st.uxLocked().SlashQuery = ""
+			st.mu.Unlock()
+			st.bump(s)
 		},
 		OnOpenSlashMenu: func(blockID, query string) {
 			st.mu.Lock()

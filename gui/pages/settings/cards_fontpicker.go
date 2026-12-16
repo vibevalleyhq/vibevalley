@@ -275,7 +275,7 @@ func FontSpecimen(p design.Palette, props AppearancePanelProps) {
 			Children(func() {
 				myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 					caption(p, tr(props.Zh, "Interface", "界面"), 11, design.FontWeightRegular, p.Faint)
-					mono(p, strconv.Itoa(scale)+"% · "+strconv.FormatFloat(float64(uiSize), 'f', -1, 32)+"pt", 11, p.Muted).Label("specimen-ui-meta")
+					mono(p, "13 pt × "+strconv.Itoa(scale)+"% = "+strconv.FormatFloat(float64(uiSize), 'f', -1, 32)+"pt", 11, p.Muted).Label("specimen-ui-meta")
 				})
 				myui.Text(tr(props.Zh, "The quick brown fox jumps over the lazy dog. 1234567890", "敏捷的棕色狐狸跳过了懒狗。1234567890")).
 					Label("specimen-ui-text").
@@ -290,13 +290,13 @@ func FontSpecimen(p design.Palette, props AppearancePanelProps) {
 						font = props.PreviewFont.Get()
 					}
 					if font == "" {
-						font = "Menlo"
+						font = DefaultMonoFonts[0]
 					}
 					fam := FontFamilyStack(font)
 					sz := float32(term)
 					myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 						caption(p, tr(props.Zh, "Code", "代码"), 11, design.FontWeightRegular, p.Faint)
-						mono(p, font+" · "+strconv.Itoa(term)+"pt", 11, p.Muted).Label("specimen-code-meta")
+						mono(p, font+" · "+strconv.Itoa(term)+" pt × "+strconv.Itoa(scale)+"% = "+strconv.FormatFloat(float64(term*scale)/100, 'f', -1, 64)+" pt", 11, p.Muted).Label("specimen-code-meta")
 					})
 					myui.Column().
 						Style(

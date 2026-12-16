@@ -354,7 +354,7 @@ func (pg *Page) renderActiveMadeAndActivity(
 	if ch != nil {
 		diffCount = len(ch.Files) + len(ch.Uncommitted)
 	}
-	actBadge := fmt.Sprintf("%d", len(comments)+diffCount)
+	actBadge := fmt.Sprintf(uxText(s, "评论 %d · 文件 %d", "Comments %d · Files %d"), len(comments), diffCount)
 	myui.Column().Label("issue-activity-timeline").Style(style.Width(style.Percent(100))).Children(func() {
 		parts := design.Collapsible(ux.activityOpen, design.CollapsibleHeader{
 			Title: locales.BoardActivityTrajectoryComments(), Badge: actBadge, Icon: "log",

@@ -179,7 +179,9 @@ func UnifiedArrangeActivity(items []UnifiedActivityItem, commentsOnly bool, expa
 func UnifiedMilestoneIcon(kind protocol.MilestoneKind) string {
 	switch kind {
 	case protocol.MilestoneKindOpened:
-		return "add"
+		return "issues"
+	case protocol.MilestoneKindStatusChanged:
+		return "arrowRight"
 	case protocol.MilestoneKindRefined, protocol.MilestoneKindTitleChanged:
 		return "edit"
 	case protocol.MilestoneKindStarted:

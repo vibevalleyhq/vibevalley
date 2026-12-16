@@ -86,10 +86,7 @@ func (st *Page) insertSlashBlockRPC(s *shell.Shell, noteID string, kind protocol
 		}
 	case protocol.BlockKindTypeCode:
 		lang := "go"
-		codeTxt := "func main() {\n\tfmt.Println(\"VibeValley\")\n}"
-		if replaceSlashTrigger {
-			codeTxt = ""
-		}
+		codeTxt := ""
 		blk = protocol.DocBlock{
 			ID:   blockID,
 			Kind: protocol.BlockKind{Type: protocol.BlockKindTypeCode, Code: &protocol.BlockCode{Language: &lang, Code: codeTxt}},
@@ -106,7 +103,7 @@ func (st *Page) insertSlashBlockRPC(s *shell.Shell, noteID string, kind protocol
 				Type: protocol.BlockKindTypeTable,
 				Table: &protocol.BlockTable{
 					Headers: []string{"项目", "状态", "备注"},
-					Rows:    [][]string{{"事项 1", "进行中", ""}},
+					Rows:    [][]string{{"", "", ""}},
 				},
 			},
 		}
@@ -119,7 +116,7 @@ func (st *Page) insertSlashBlockRPC(s *shell.Shell, noteID string, kind protocol
 	case protocol.BlockKindTypeBaseEmbed:
 		blk = protocol.DocBlock{
 			ID:   blockID,
-			Kind: protocol.BlockKind{Type: protocol.BlockKindTypeBaseEmbed, BaseEmbed: &protocol.BlockBaseEmbed{NoteId: protocol.NoteId("note-tracker")}},
+			Kind: protocol.BlockKind{Type: protocol.BlockKindTypeBaseEmbed, BaseEmbed: &protocol.BlockBaseEmbed{}},
 		}
 	case protocol.BlockKindTypeMotionScene:
 		title := "Motion 2D 动效演示"
@@ -186,7 +183,7 @@ func (st *Page) insertSlashBlockRPC(s *shell.Shell, noteID string, kind protocol
 				AfterBlockId: afterPtr,
 			},
 		}}
-		if st.EditingBlockID != "" && isDocBlockEditableKind(kind) {
+		if isDocBlockEditableKind(kind) {
 			focusID = blk.ID
 			focusDraft = docBlockPlainText(blk)
 			st.EditingBlockID = focusID
@@ -205,7 +202,7 @@ func (st *Page) insertSlashBlockRPC(s *shell.Shell, noteID string, kind protocol
 	}
 	_ = st.applyDocOpsRPC(s, noteID, ops, "insert "+string(kind))
 	st.emitPresenceAsync(s, noteID, blk.ID, "inserting")
-	st.bumpDoc(s)
+	st.bump(s)
 	return blk
 }
 
@@ -346,7 +343,7 @@ func (st *Page) convertDocBlockTypeRPC(s *shell.Shell, noteID, blockID string, t
 	case protocol.BlockKindTypeToggle:
 		nextKind = protocol.BlockKind{Type: protocol.BlockKindTypeToggle, Toggle: &protocol.BlockToggle{Title: txt}}
 	case protocol.BlockKindTypeBaseEmbed:
-		nextKind = protocol.BlockKind{Type: protocol.BlockKindTypeBaseEmbed, BaseEmbed: &protocol.BlockBaseEmbed{NoteId: protocol.NoteId("note-tracker")}}
+		nextKind = protocol.BlockKind{Type: protocol.BlockKindTypeBaseEmbed, BaseEmbed: &protocol.BlockBaseEmbed{}}
 	case protocol.BlockKindTypeMotionScene:
 		title := txt
 		dur := protocol.JsNumber(3.0)

@@ -183,8 +183,8 @@ func TestDetailStatusMenuNumberAndAttachmentDestination(t *testing.T) {
 			sh.Bridge.ApplyBundle(protocol.SliceMaskBoard, protocol.SliceBundle{Seq: 2, Board: protocol.BoardSlice{Seq: 2, Issues: []protocol.Issue{issue}}})
 			tt, click := boardWorkflowScreen(t, sh)
 			click("#102 Preview")
-			if strings.Count(strings.Join(tt.Texts(), "\n"), locales.BoardAddIssueFiles()) < 2 {
-				t.Fatalf("both upload actions should name the issue %v", tt.Texts())
+			if strings.Count(strings.Join(tt.Texts(), "\n"), locales.BoardAddIssueFiles()) != 1 {
+				t.Fatalf("expected one issue attachment upload action %v", tt.Texts())
 			}
 			for _, label := range []string{"attachment-open-test", "body-attachment-open-test"} {
 				if _, ok := tt.Find(label); !ok {

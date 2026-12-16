@@ -150,45 +150,15 @@ func (st *Page) executeSlashCommand(s *shell.Shell, noteID, blockID string, cmd 
 		st.mu.Lock()
 		st.SlashMenuOpen, st.SlashMenuIdx, st.AssetPanelOpen = false, 0, true
 		st.uxLocked().SlashQuery = ""
-		st.NextBlockSeq++
-		capTxt := "图片说明"
-		if notesIsEn(s) {
-			capTxt = "Image caption"
-		}
-		kind := protocol.MediaKindImage
-		if cmd.Action == "video" {
-			kind = protocol.MediaKindVideo
-			capTxt = locales.NotesSlashVideo()
-		}
-		if cmd.Action == "audio" {
-			kind = protocol.MediaKindAudio
-			capTxt = locales.NotesSlashAudio()
-		}
-		mediaBlk := protocol.DocBlock{
-			ID: fmt.Sprintf("blk_media_%d", st.NextBlockSeq),
-			Kind: protocol.BlockKind{
-				Type:  protocol.BlockKindTypeMedia,
-				Media: &protocol.BlockMedia{MediaKind: kind, Src: "", Caption: &capTxt},
-			},
-		}
-		var ops []protocol.DocMutationOp
-		if strings.HasPrefix(strings.TrimSpace(curDraft), "/") && note.FindBlock(st.DocBlocks, blockID) != nil {
-			mediaBlk.ID = blockID
-			st.DocBlocks = note.ReplaceBlockByID(st.DocBlocks, blockID, func(_ *protocol.DocBlock) protocol.DocBlock { return mediaBlk })
-			ops = []protocol.DocMutationOp{{Op: protocol.DocMutationOpUpdateBlock, UpdateBlock: &protocol.DocMutationUpdateBlock{Block: mediaBlk}}}
-			st.EditingBlockID = ""
-		} else {
-			var afterPtr *string
-			if blockID != "" && note.FindBlock(st.DocBlocks, blockID) != nil {
-				after := blockID
-				afterPtr = &after
-			}
-			st.DocBlocks = note.InsertBlockAfter(st.DocBlocks, afterPtr, mediaBlk)
-			ops = []protocol.DocMutationOp{{Op: protocol.DocMutationOpInsertBlock, InsertBlock: &protocol.DocMutationInsertBlock{Block: mediaBlk, AfterBlockId: afterPtr}}}
-		}
-		st.LastStatusMsg = locales.NotesPickFile()
+		st.assetAnchor = blockID
+		fromEditor := blockID != "" && st.EditingBlockID == blockID
 		st.mu.Unlock()
-		_ = st.applyDocOpsRPC(s, noteID, ops, "insert "+cmd.Action+" block")
+		if fromEditor {
+			if prefix, ok := slashPrefix(curDraft); ok {
+				st.EditDraft.Set(prefix)
+				st.commitInlineBlockEditRPC(s, noteID, blockID, prefix)
+			}
+		}
 		st.bump(s)
 	default:
 		st.insertSlashBlockRPC(s, noteID, cmd.Kind)
@@ -272,6 +242,26 @@ func (st *Page) optimisticRenameNoteRPC(s *shell.Shell, noteID, rawTitle string)
 	commit := func() bool {
 		_, err := st.callNoteRPC(s, protocol.EndpointNoteUpdate.Op(), protocol.NoteUpdateRequest{ID: protocol.NoteId(noteID), Title: &newTitle})
 		if err == nil {
+			// A page rename follows the active title only while the first H1 still mirrors it.
+			syncHeading := func() {
+				st.mu.Lock()
+				if st.SelectedNoteID.Peek() != noteID || st.ActiveTab != notesTabEditor || len(st.DocBlocks) == 0 {
+					st.mu.Unlock()
+					return
+				}
+				first := st.DocBlocks[0]
+				h := first.Kind.Heading
+				st.mu.Unlock()
+				if h != nil && h.Level == 1 && h.Text == oldTitle {
+					first.Kind.Heading = &protocol.BlockHeading{Level: 1, Text: newTitle}
+					st.updateDocBlockRPC(s, noteID, first)
+				}
+			}
+			if platform.IsAppRunning() && s.Host != nil && s.Host.MainWindow() != nil {
+				s.Host.Update(syncHeading)
+			} else {
+				syncHeading()
+			}
 			return true
 		}
 		st.mu.Lock()

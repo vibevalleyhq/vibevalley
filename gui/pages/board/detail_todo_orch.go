@@ -99,7 +99,7 @@ func (pg *Page) renderTodoDetailBannerAndTalk(
 	myui.Column().Label("issue-todo-detail-bar").Style(style.Width(style.Percent(100)), style.Gap(10)).Children(func() {
 		if iss.QueuedAt != nil && *iss.QueuedAt > 0 {
 			bizboard.QueuedBanner(p, bizboard.QueuedBannerProps{
-				AgoText: bizboard.UnifiedShortMoment(*iss.QueuedAt, nowMs, nil),
+				NeedsRepo: iss.Repo == nil || *iss.Repo == "", AgoText: bizboard.UnifiedShortMoment(*iss.QueuedAt, nowMs, nil),
 				OnUnqueue: func() {
 					pg.MoveIssueStatus(s, iss.Id, protocol.IssueStatusBacklog)
 				},

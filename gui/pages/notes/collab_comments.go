@@ -374,17 +374,21 @@ func (st *Page) handleEditorSelectionChange(s *shell.Shell, noteID, blockID stri
 	ux := st.uxLocked()
 	ux.CaretOffsetByBlock[blockID] = int(endOffset)
 	sameRange := ux.LastSelBlockID == blockID && ux.LastSelStart == startOffset && ux.LastSelEnd == endOffset
-	throttled := now-ux.LastSelPresenceMs < 350 && endOffset == startOffset && ux.LastSelBlockID == blockID
+	throttled := ux.LastSelStart == ux.LastSelEnd && now-ux.LastSelPresenceMs < 350 && endOffset == startOffset && ux.LastSelBlockID == blockID
 	if sameRange || throttled {
 		st.mu.Unlock()
 		return
 	}
+	hadRange := ux.LastSelStart != ux.LastSelEnd
 	ux.LastSelPresenceMs = now
 	ux.LastSelBlockID = blockID
 	ux.LastSelStart = startOffset
 	ux.LastSelEnd = endOffset
 	st.LastPresenceBlock = blockID
 	st.mu.Unlock()
+	if hadRange || startOffset != endOffset {
+		bumpSignal(st.outlineRev)
+	}
 
 	if s == nil || s.Bridge == nil || noteID == "" {
 		return
@@ -487,6 +491,15 @@ func (st *Page) renderNotesCollabRail(
 	}
 	draftSig := ux.CommentDraftText
 	replySig := ux.CommentReplyText
+	var commentSelection func()
+	if id := ux.LastSelBlockID; id != "" && id == st.EditingBlockID && ux.LastSelStart != ux.LastSelEnd && draftCopy == nil {
+		start, end := min(ux.LastSelStart, ux.LastSelEnd), max(ux.LastSelStart, ux.LastSelEnd)
+		runes := []rune(st.EditDraft.Peek())
+		if int(end) <= len(runes) {
+			quote := string(runes[start:end])
+			commentSelection = func() { st.beginInlineCommentDraft(s, activeEntry.ID, id, start, end, quote) }
+		}
+	}
 	hasAgentOrig := st.LastAgentOrig != ""
 	st.mu.Unlock()
 
@@ -503,7 +516,7 @@ func (st *Page) renderNotesCollabRail(
 	}
 
 	bizblock.CommentRail(p, bizblock.CommentRailProps{
-		ActiveTab:          tab,
+		ActiveTab: tab, OnCommentSelection: commentSelection,
 		ShowOutlineTab:     true,
 		Width:              notesCommentWidth,
 		Peers:              peers,

@@ -245,7 +245,11 @@ func (pg *Page) renderInspectorStatusProperty(
 							).
 							OnClick(func() { selectStatus(target) }).
 							Children(func() {
-								bizboard.StatusMark(string(normalizeBoardStatus(target)), 13, p)
+								if normalizeBoardStatus(target) == normalizeBoardStatus(iss.Status) {
+									design.Icon("check", 13, p.Accent)
+								} else {
+									bizboard.StatusMark(string(normalizeBoardStatus(target)), 13, p)
+								}
 								design.Ellipsis(issueStatusLabel(s, target), design.RoleBody, p, style.Grow(1), style.MinWidth(0), style.FontSize(12))
 								design.Text(fmt.Sprintf("%d", num), design.RoleCaption, p, style.TextColor(p.Faint))
 							})

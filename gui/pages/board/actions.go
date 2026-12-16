@@ -128,6 +128,7 @@ func (pg *Page) SelectIssue(s *shell.Shell, issID protocol.IssueId) {
 	ex := pg.ensureExtra()
 	pg.extraMu.Lock()
 	ux := ensureBoardUXLocked(ex)
+	ex.statusNotice = ""
 	if issID != "" {
 		ex.kb.FocusedID = issID
 		ux.lastActiveIssueID = issID
@@ -220,7 +221,7 @@ func (pg *Page) CommentOnBoardIssue(s *shell.Shell, id protocol.IssueId, text st
 			Text:   text,
 			At:     time.Now(),
 		})
-		ex.statusNotice = locales.BoardCommentPosted()
+		ex.statusNotice = ""
 	}
 	pg.extraMu.Unlock()
 	if err == nil {

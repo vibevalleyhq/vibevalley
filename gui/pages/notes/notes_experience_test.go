@@ -84,15 +84,10 @@ func TestNotesSlashVideoLocalizedAndSearchable(t *testing.T) {
 			if _, ok := tt.Find("notes-slash-image"); ok {
 				t.Fatal("search did not narrow results")
 			}
+			before := len(st.DocBlocks)
 			clickNoteControl(t, tt, "notes-slash-video")
-			found := false
-			for _, blk := range st.DocBlocks {
-				if blk.Kind.Media != nil && blk.Kind.Media.MediaKind == protocol.MediaKindVideo {
-					found = true
-				}
-			}
-			if !found {
-				t.Fatalf("video selection did not create video block")
+			if !st.AssetPanelOpen || len(st.DocBlocks) != before {
+				t.Fatal("video command must open the picker without changing the document")
 			}
 			if _, items, ok := filterNotesSlashCommands(sh, "/"+q); !ok || len(items) == 0 || items[0].ID != "video" {
 				t.Fatal("inline keyboard search differs from menu")

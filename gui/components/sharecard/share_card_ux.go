@@ -66,6 +66,12 @@ func (st *Studio) renderRightControls(
 	}
 
 	myui.Column().Style(style.Width(style.Percent(100)), style.Padding(16), style.Gap(12)).Children(func() {
+		myui.Dynamic(func() {
+			_ = st.rev.Get()
+			cfg, _, _, _, _, _, _, _ := st.controlsSnapshot()
+			renderShareCardPresetStrip(p, cfg, zh, updateCfg)
+		})
+		design.Divider(p)
 		// 1. Style templates with #012 10px dual-color swatch dots
 		myui.Column().Style(style.Gap(6)).Children(func() {
 			myui.Text(t("卡片风格", "Card Style")).Style(design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))

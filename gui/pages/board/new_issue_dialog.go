@@ -212,6 +212,10 @@ func (pg *Page) renderRichNewIssueComposer(s *shell.Shell, p design.Palette, rep
 		pg.extraMu.Lock()
 		cur := ensureBoardExtLocked(ex).richCreate
 		pg.extraMu.Unlock()
+		if cur.StartAt != nil && cur.DueAt != nil && *cur.StartAt > *cur.DueAt {
+			problem.Set(uxText(s, "截止日期不能早于开始日期", "Due date must be on or after the start date"))
+			return
+		}
 		st := cur.Status
 		if st == "" {
 			st = pg.currentCreateStatus()
@@ -295,6 +299,9 @@ func (pg *Page) renderRichNewIssueComposer(s *shell.Shell, p design.Palette, rep
 							pg.extraMu.Lock()
 							ensureBoardExtLocked(ex).richCreate.Expanded = !expanded
 							pg.extraMu.Unlock()
+							if !expanded {
+								pg.LoadBoardRepos(s)
+							}
 							ex.bumpChrome(s)
 						})
 					})
@@ -330,6 +337,9 @@ func (pg *Page) renderRichNewIssueComposer(s *shell.Shell, p design.Palette, rep
 			}
 			myui.Dynamic(func() {
 				rc := properties()
+				if rc.Expanded {
+					return
+				}
 				myui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 					design.TagWithIcon("issues", issueStatusLabel(s, rc.Status), design.TagToneNeutral, p)
 					design.Text(prioLabel(rc.Priority), design.RoleMuted, p)
@@ -345,6 +355,14 @@ func (pg *Page) renderRichNewIssueComposer(s *shell.Shell, p design.Palette, rep
 						board := s.Bridge.Board()
 						allIssues := pg.effectiveBoardIssues(board)
 						repos := collectBoardRepos(allIssues)
+						pg.extraMu.Lock()
+						for _, repo := range ensureBoardParityLocked(ex).repos {
+							if repo.Name != "" && !slices.Contains(repos, repo.Name) {
+								repos = append(repos, repo.Name)
+							}
+						}
+						pg.extraMu.Unlock()
+						slices.Sort(repos)
 						group := func(title string, body func()) {
 							myui.Row().Style(style.MaxWidth(style.Percent(100)), style.Gap(3), style.Wrap(true), style.Padding(3, 6), style.Align(style.Center), style.Background(p.Page), style.Radius(design.DefaultRadii.MD)).Children(func() {
 								design.Text(title, design.RoleCaption, p, style.PaddingX(3), style.TextColor(p.Muted))

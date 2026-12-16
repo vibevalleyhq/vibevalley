@@ -20,15 +20,16 @@ type QuotaWindowItem struct {
 
 // RuntimeQuotaSummary holds the active session runtime's live account quota / balance summary.
 type RuntimeQuotaSummary struct {
-	RuntimeID    string
-	RuntimeLabel string
-	Status       string // "ok" | "balance" | "login_required" | "unavailable" | ""
-	Plan         string
-	BalanceText  string
-	PrimaryLeft  int // 0..100 remaining percentage, or -1 if unknown
-	Windows      []QuotaWindowItem
-	Reason       string
-	Refreshing   bool
+	RuntimeID     string
+	RuntimeLabel  string
+	Status        string // "ok" | "balance" | "login_required" | "unavailable" | ""
+	Plan          string
+	BalanceText   string
+	PrimaryWindow string
+	PrimaryLeft   int // 0..100 remaining percentage, or -1 if unknown
+	Windows       []QuotaWindowItem
+	Reason        string
+	Refreshing    bool
 }
 
 // QuotaTriggerText returns the compact label rendered beside the quota icon in the composer footer.

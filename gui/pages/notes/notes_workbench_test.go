@@ -343,32 +343,28 @@ func TestNotesWorkbenchCRDTAndSuggestionsAndUndo(t *testing.T) {
 	}
 	st.mu.Unlock()
 
-	// Switch through Markdown, Chart, and Motion preview tabs and render each cleanly.
-	for _, tc := range []struct {
-		label string
-		want  notesTab
-	}{
-		{"notes-tab-markdown", notesTabMarkdown},
-		{"notes-tab-chart", notesTabChart},
-		{"notes-tab-motion", notesTabMotion},
-	} {
-		if err := tester.Click(tc.label); err != nil {
-			t.Fatalf("click %s: %v", tc.label, err)
-		}
-		tester.Frame()
-		st.mu.Lock()
-		got := st.ActiveTab
-		st.mu.Unlock()
-		if got != tc.want {
-			t.Fatalf("expected active tab %q, got %q", tc.want, got)
-		}
-	}
-
-	// Step Motion stage time.
-	if err := tester.Click("notes-motion-step"); err != nil {
-		t.Fatalf("click motion step: %v", err)
+	// A server document can preview its own Markdown without entering unrelated sample views.
+	if err := tester.Click("notes-more-menu"); err != nil {
+		t.Fatal(err)
 	}
 	tester.Frame()
+	if err := tester.Click("notes-menu-markdown"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	for _, label := range []string{"notes-tab-chart", "notes-tab-motion", "notes-tab-base"} {
+		if _, ok := tester.Find(label); ok {
+			t.Fatalf("document exposes %s", label)
+		}
+	}
+	if err := tester.Click("notes-tab-editor"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if st.ActiveTab != notesTabEditor {
+		t.Fatal("cannot return to document")
+	}
+
 }
 
 func TestNotesBaseAllFourViewsAndAcceptanceLock(t *testing.T) {

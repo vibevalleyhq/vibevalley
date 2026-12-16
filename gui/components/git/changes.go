@@ -91,6 +91,15 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 						})
 				})
 				myui.Row().Style(style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
+					design.ActionButton(locales.ProjectsStageAll(), design.ButtonPrimary, p).
+						Label("projects-git-stage-all").
+						Style(style.Height(26)).Disabled(len(props.Changes) == stagedCount).
+						OnClick(func() {
+							if props.OnStageAll != nil {
+								props.OnStageAll()
+							}
+						})
+
 					design.ActionButtonWithIcon("check", fmt.Sprintf("%s (%d)", locales.ProjectsCommit(), stagedCount), design.ButtonPrimary, p).
 						Label("projects-git-commit").
 						Disabled(commitBlocked).
@@ -106,15 +115,6 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 							}
 							if msg := strings.TrimSpace(props.CommitMsg.Peek()); msg != "" {
 								props.OnCommit(msg, stagedCount)
-							}
-						})
-
-					design.ActionButton(locales.ProjectsStageAll(), design.ButtonSecondary, p).
-						Label("projects-git-stage-all").
-						Style(style.Height(26)).
-						OnClick(func() {
-							if props.OnStageAll != nil {
-								props.OnStageAll()
 							}
 						})
 
@@ -317,7 +317,7 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 												discardTip = "丢弃未暂存改动（可撤销）"
 											}
 											design.CompactIconButton("undo", discardTip, design.CompactToneDefault, p).
-												Label("discard-change-" + baseName).
+												Label("discard-change-" + baseName).Style(style.MarginRight(12)).
 												OnClick(func() {
 													if props.OnDiscardFile != nil {
 														props.OnDiscardFile(cur)
@@ -348,7 +348,7 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 				listW = myui.NewSignal[float32](240)
 			}
 
-			design.TwoPane(p, design.TwoPaneProps{
+			split := design.TwoPaneProps{
 				RootLabel:     "projects-changes-split",
 				SidebarWidth:  listW,
 				SidebarMinW:   180,
@@ -412,7 +412,7 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 							myui.Row().
 								Label("projects-changes-diff-header").
 								Style(
-									style.Height(32),
+									style.MinHeight(32), style.Wrap(true),
 									style.Width(style.Percent(100)),
 									style.NoShrink(true),
 									style.Padding(0, 6, 0, 6),
@@ -461,6 +461,14 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 									}, p)
 								})
 
+							if props.DiffOldText == "" && props.DiffNewText == "" {
+								design.ActionButtonWithIcon("refresh", locales.ProjectsRefreshGit(), design.ButtonSecondary, p).Label("projects-diff-retry").OnClick(func() {
+									if props.OnSelectFile != nil {
+										props.OnSelectFile(*activeChange)
+									}
+								})
+								return
+							}
 							widgets.DiffView(p, widgets.DiffViewOptions{
 								Title:        activeChange.Path,
 								StateKey:     fmt.Sprintf("changes-diff:%s:%t", activeChange.Path, activeChange.Staged),
@@ -472,6 +480,18 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 							}).Label("projects-diff-view")
 						})
 				},
+			}
+			panel := myui.Column()
+			size := panel.Size()
+			panel.Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0)).Children(func() {
+				myui.DynamicOn(func() bool { width := size.Get().Width; return width > 0 && width < listW.Get()+340 }, func(narrow bool) {
+					if !narrow {
+						design.TwoPane(p, split)
+						return
+					}
+					myui.Box().Style(style.Width(style.Fill), style.Height(style.Percent(46)), style.MinHeight(0)).Children(split.RenderSidebar)
+					split.RenderMain()
+				})
 			})
 		})
 }

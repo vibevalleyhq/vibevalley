@@ -80,10 +80,13 @@ func channelDisplayName(ch protocol.Channel) string {
 }
 
 func channelDisplayNameWithAgents(ch protocol.Channel, agents []protocol.Agent) string {
-	if ch.Title != "" && !looksLikeRawUUID(ch.Title) {
+	if ch.Type == protocol.ChannelTypeDirect && (strings.EqualFold(ch.Id, "dm_orchestrator") || strings.HasSuffix(strings.ToLower(ch.Id), "__a_orchestrator")) {
+		return locales.ChannelsOrchestrator()
+	}
+	if ch.Title != "" && !looksLikeRawUUID(ch.Title) && (ch.Type != protocol.ChannelTypeDirect || ch.Title != ch.Id) {
 		return ch.Title
 	}
-	if ch.Name != nil && *ch.Name != "" && !looksLikeRawUUID(*ch.Name) {
+	if ch.Name != nil && *ch.Name != "" && !looksLikeRawUUID(*ch.Name) && (ch.Type != protocol.ChannelTypeDirect || *ch.Name != ch.Id) {
 		return *ch.Name
 	}
 	if ch.Type == protocol.ChannelTypeDirect {

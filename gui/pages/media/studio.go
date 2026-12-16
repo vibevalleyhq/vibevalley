@@ -72,6 +72,7 @@ func (pg *Page) renderCreateStudio(p design.Palette, s *shell.Shell) {
 }
 
 func (pg *Page) renderInputs(p design.Palette, s *shell.Shell, task studioTask) {
+	reply, secondVoice := myui.NewSignal(""), myui.NewSignal("")
 	consent := myui.NewSignal(false)
 	channel := myui.NewSignal("")
 	field := func(label, id string, value *myui.Signal[string]) {
@@ -79,20 +80,42 @@ func (pg *Page) renderInputs(p design.Palette, s *shell.Shell, task studioTask) 
 		design.TextField(value, label, p).Label(id).Style(style.Width(style.Fill), style.MinWidth(0)).Disabled(pg.busy)
 	}
 	if task.prompt {
-		field(locales.MediaPromptLabel(), "media-prompt", pg.PromptInput)
+		promptLabel := locales.MediaPromptLabel()
+		if task.kind == "dialogue" {
+			promptLabel = locales.MediaFirstLine()
+		}
+		design.Text(promptLabel, design.RoleMuted, p)
+		design.Textarea(pg.PromptInput, design.TextareaOptions{Label: "media-prompt", MinHeight: 76, MaxHeight: 176}, p).Disabled(pg.busy)
+		if task.kind == "image" {
+			design.Text("1024 × 1024 px · 1:1", design.RoleMuted, p)
+		}
 	}
 	if task.kind == "design" {
 		field(locales.MediaDesignInstructions(), "media-instruction", pg.instruction)
 	}
+	if task.voice || task.kind == "design" {
+		design.ActionButtonWithIcon("call", locales.MediaVerifyMoss(), design.ButtonGhost, p).OnClick(func() {
+			pg.callOp(s, protocol.EndpointVoiceMossVerify.Op(), nil, locales.MediaMossVoiceVerificationRequested())
+		})
+	}
 	if task.voice {
-		field(locales.MediaVoiceId(), "media-voice", pg.VoiceInput)
+		label := locales.MediaVoiceId()
+		if task.kind == "dialogue" {
+			label = locales.MediaFirstVoice()
+		}
+		field(label, "media-voice", pg.VoiceInput)
+		if task.kind == "dialogue" {
+			design.Divider(p)
+			field(locales.MediaSecondLine(), "media-reply", reply)
+			field(locales.MediaSecondVoice(), "media-second-voice", secondVoice)
+		}
 	}
 	if task.file {
 		title := locales.MediaFilePathOrAttachment()
 		if task.kind == "transcribe" || task.kind == "clone" {
 			title = locales.MediaAudioSource()
 		}
-		field(title, "media-input-path", pg.PathInput)
+
 		myui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
 			design.ActionButton(locales.MediaChooseLocal(), design.ButtonSecondary, p).Disabled(pg.busy).OnClick(func() {
 				s.PickFilesAsync(title, false, func(paths []string) {
@@ -109,6 +132,7 @@ func (pg *Page) renderInputs(p design.Palette, s *shell.Shell, task studioTask) 
 				return filepath.Base(v)
 			}).Style(style.MinWidth(0), style.Grow(1), style.SingleLine(true), style.TextColor(p.Ink))
 		})
+		field(title, "media-input-path", pg.PathInput)
 		if task.consent != "" {
 			myui.Watch(func() string { return pg.PathInput.Get() }, func(string, string) { consent.Set(false) })
 			design.Checkbox(consent, task.consent, p).Label("media-consent").Disabled(func() bool { return pg.busy.Get() || strings.TrimSpace(pg.PathInput.Get()) == "" })
@@ -131,7 +155,7 @@ func (pg *Page) renderInputs(p design.Palette, s *shell.Shell, task studioTask) 
 		design.Select(channel, nil, options, locales.ShareChooseChannel(), p)
 	}
 	read := func() studioDraft {
-		return studioDraft{kind: task.kind, prompt: strings.TrimSpace(pg.PromptInput.Get()), voice: strings.TrimSpace(pg.VoiceInput.Get()), path: strings.TrimSpace(pg.PathInput.Get()), instruction: strings.TrimSpace(pg.instruction.Get()), channel: channel.Get(), consent: consent.Get()}
+		return studioDraft{reply: strings.TrimSpace(reply.Get()), secondVoice: strings.TrimSpace(secondVoice.Get()), kind: task.kind, prompt: strings.TrimSpace(pg.PromptInput.Get()), voice: strings.TrimSpace(pg.VoiceInput.Get()), path: strings.TrimSpace(pg.PathInput.Get()), instruction: strings.TrimSpace(pg.instruction.Get()), channel: channel.Get(), consent: consent.Get()}
 	}
 	myui.Row().Style(style.Wrap(true), style.Align(style.Center), style.Gap(8)).Children(func() {
 		design.ActionButton(task.label, design.ButtonPrimary, p).Label("media-submit").Disabled(func() bool { return pg.busy.Get() || !read().valid(task) }).OnClick(func() {
@@ -148,12 +172,13 @@ func (pg *Page) renderInputs(p design.Palette, s *shell.Shell, task studioTask) 
 }
 
 type studioDraft struct {
+	reply, secondVoice                              string
 	kind, prompt, voice, path, instruction, channel string
 	consent                                         bool
 }
 
 func (d studioDraft) valid(t studioTask) bool {
-	return (!t.file || d.path != "") && (!t.prompt || d.prompt != "") && (!t.voice || d.voice != "") && (t.consent == "" || d.consent) && (t.kind != "design" || d.instruction != "") && (t.kind != "authorize" || d.channel != "")
+	return (t.kind != "dialogue" || (d.reply == "" && d.secondVoice == "") || (d.reply != "" && d.secondVoice != "")) && (!t.file || d.path != "") && (!t.prompt || d.prompt != "") && (!t.voice || d.voice != "") && (t.consent == "" || d.consent) && (t.kind != "design" || d.instruction != "") && (t.kind != "authorize" || d.channel != "")
 }
 
 func (pg *Page) create(s *shell.Shell, d studioDraft) {
@@ -169,6 +194,7 @@ func (pg *Page) create(s *shell.Shell, d studioDraft) {
 				pg.StudioOpen = false
 				pg.mu.Unlock()
 				pg.Search.Set("")
+				pg.PathInput.Set("")
 			}
 			if err == nil && d.kind == "import" {
 				pg.loadLibrary(s)
@@ -257,7 +283,12 @@ func (pg *Page) submitDraft(ctx context.Context, s *shell.Shell, d studioDraft) 
 	case "speech":
 		return run(protocol.EndpointMediaSpeechCreate, protocol.MediaSpeechRequest{Id: pg.nextID("tts"), Connection: conn, Revision: revision, Text: d.prompt, Voice: d.voice, Format: protocol.MediaAudioFormatMp3}, locales.MediaSpeechJobSubmitted())
 	case "dialogue":
-		return run(protocol.EndpointMediaDialogueCreate, protocol.MediaSpeakersRequest{Id: pg.nextID("dlg"), Connection: conn, Revision: revision, Speakers: []protocol.MediaSpeakersRequestSpeakers{{Id: "s1", Voice: d.voice}}, Segments: []protocol.MediaSpeakersRequestSegments{{Speaker: "s1", Text: d.prompt}}, Format: protocol.MediaAudioFormatMp3}, locales.MediaDialogueJobSubmitted())
+		request := protocol.MediaSpeakersRequest{Id: pg.nextID("dlg"), Connection: conn, Revision: revision, Speakers: []protocol.MediaSpeakersRequestSpeakers{{Id: "s1", Voice: d.voice}}, Segments: []protocol.MediaSpeakersRequestSegments{{Speaker: "s1", Text: d.prompt}}, Format: protocol.MediaAudioFormatMp3}
+		if d.reply != "" {
+			request.Speakers = append(request.Speakers, protocol.MediaSpeakersRequestSpeakers{Id: "s2", Voice: d.secondVoice})
+			request.Segments = append(request.Segments, protocol.MediaSpeakersRequestSegments{Speaker: "s2", Text: d.reply})
+		}
+		return run(protocol.EndpointMediaDialogueCreate, request, locales.MediaDialogueJobSubmitted())
 	case "design":
 		return run(protocol.EndpointMediaVoiceDesignCreate, protocol.MediaVoiceDesignRequest{Id: pg.nextID("vd"), Connection: conn, Revision: revision, Text: d.prompt, Instruction: d.instruction, Format: protocol.MediaAudioFormatWav}, locales.MediaVoiceDesignJobSubmitted())
 	case "clone":

@@ -130,6 +130,7 @@ type DocContext struct {
 	OnClearSelection    func()
 
 	// Menus, navigation, media lightbox, AI image & clipboard callbacks.
+	OnInsertMenu       func(blockID string)
 	OnOpenSlashMenu    func(blockID, query string)
 	OnOpenWikilinkMenu func(blockID, query string)
 	OnNavigateNote     func(noteID string)

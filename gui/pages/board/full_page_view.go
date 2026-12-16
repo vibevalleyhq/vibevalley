@@ -464,9 +464,6 @@ func (pg *Page) renderIssueSheetMain(
 			design.ActionButtonWithIcon("generate", locales.BoardRefine(), design.ButtonGhost, p).Label("issue-refine").OnClick(func() {
 				_ = pg.RefineBoardIssue(s, currentIssID(), ex.editDesc.Peek())
 			})
-			design.ActionButtonWithIcon("attach", locales.BoardAddIssueFiles(), design.ButtonGhost, p).Label("issue-attach").OnClick(func() {
-				pg.pickIssueFiles(s, currentIssID())
-			})
 			design.ActionButtonWithIcon("add", locales.BoardSplitSubIssues(), design.ButtonGhost, p).Label("issue-split-toggle").OnClick(func() {
 				ex.splitOpenSig.Set(!ex.splitOpenSig.Peek())
 			})

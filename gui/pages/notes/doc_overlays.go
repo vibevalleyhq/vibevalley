@@ -15,6 +15,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 func (st *Page) addMediaPinRPC(s *shell.Shell, noteID, blockID string, x, y float64, comment string) {
@@ -207,7 +208,7 @@ func renderNotesDocOverlays(p design.Palette, s *shell.Shell, st *Page, activeEn
 		selMap := maps.Clone(ux.SelectedBlockIDs)
 		wikiOpen := ux.WikilinkMenuOpen
 		wikiQuery := ux.WikilinkQuery
-		slashOpen := st.SlashMenuOpen && st.EditingBlockID != ""
+		slashOpen := st.SlashMenuOpen
 		slashBlockID := st.SlashAfterBlockID
 		if slashBlockID == "" {
 			slashBlockID = st.EditingBlockID
@@ -238,7 +239,10 @@ func renderNotesDocOverlays(p design.Palette, s *shell.Shell, st *Page, activeEn
 		if (slashOpen || wikiOpen || mentionOpen) && selCount == 0 && !lbOpen && boundsReg != nil && anchorBlockID != "" {
 			if rect, ok := boundsReg.Bounds(anchorBlockID); ok && rect.H > 0 {
 				// Anchor menu directly below the editing block within the editor pane, clamped to viewport.
-				overlayTop = min(max(rect.Y-44+rect.H+6, 12), 460)
+				overlayTop = max(rect.Y-44+rect.H+6, 12)
+				if slashOpen && overlayTop+320 > myui.Current().Size().Peek().Height-44 {
+					overlayTop = max(12, rect.Y-364)
+				}
 			}
 		}
 
@@ -386,9 +390,9 @@ func renderNotesPresentView(p design.Palette, s *shell.Shell, st *Page, activeEn
 		).
 		Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-				design.Tag(fmt.Sprintf("Slide %d / %d", slideIdx+1, len(slides)), design.TagToneInfo, p)
+				design.Tag(fmt.Sprintf("%d / %d", slideIdx+1, len(slides)), design.TagToneInfo, p)
 				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-					design.ActionButton("Prev", design.ButtonSecondary, p).
+					design.ActionButton(locales.NotesSlidePrev(), design.ButtonSecondary, p).
 						Label("notes-present-prev").
 						Disabled(slideIdx <= 0).
 						OnClick(func() {
@@ -399,7 +403,7 @@ func renderNotesPresentView(p design.Palette, s *shell.Shell, st *Page, activeEn
 							st.mu.Unlock()
 							st.bumpDoc(s)
 						})
-					design.ActionButton("Next", design.ButtonSecondary, p).
+					design.ActionButton(locales.NotesSlideNext(), design.ButtonSecondary, p).
 						Label("notes-present-next").
 						Disabled(slideIdx >= len(slides)-1).
 						OnClick(func() {
@@ -410,13 +414,13 @@ func renderNotesPresentView(p design.Palette, s *shell.Shell, st *Page, activeEn
 							st.mu.Unlock()
 							st.bumpDoc(s)
 						})
-					design.ActionButton("Exit", design.ButtonGhost, p).
+					design.ActionButton(locales.NotesSlideExit(), design.ButtonGhost, p).
 						Label("notes-present-exit").
 						OnClick(func() {
 							st.mu.Lock()
 							st.uxLocked().PresentMode = false
 							st.mu.Unlock()
-							st.bumpDoc(s)
+							st.bump(s)
 						})
 				})
 			})

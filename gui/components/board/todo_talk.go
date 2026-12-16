@@ -132,6 +132,7 @@ func TodoTalkCard(p design.Palette, props TodoTalkCardProps) {
 // QueuedBannerProps configures the "in queue" note with its Unqueue action.
 type QueuedBannerProps struct {
 	// AgoText is the elapsed text, e.g. "2m".
+	NeedsRepo bool
 	AgoText   string
 	Busy      bool
 	OnUnqueue func()
@@ -144,15 +145,17 @@ func QueuedBanner(p design.Palette, props QueuedBannerProps) {
 	if props.AgoText != "" {
 		msg += " · " + props.AgoText
 	}
-	myui.Column().
-		Label("issue-queued-banner").
+	if props.NeedsRepo {
+		msg += " · " + locales.BoardQueueChooseRepo()
+	}
+	myui.Row().Label("issue-queued-banner").Style(style.Align(style.Center), style.Wrap(true)).
 		Style(
 			style.Width(style.Percent(100)), style.Padding(10, 14, 10, 14), style.MarginTop(12), style.Gap(8),
 			style.Radius(design.DefaultRadii.LG), style.Background(soft), style.BorderWidth(1), style.BorderColor(border),
 		).
 		Children(func() {
-			myui.Text(msg).Style(design.FontSans(), style.FontSize(13), style.TextColor(p.Ink))
-			btn := design.ActionButton(locales.BoardUnqueue(), design.ButtonSecondary, p).Label("issue-unqueue")
+			myui.Text(msg).Style(style.Grow(1), style.MinWidth(0), design.FontSans(), style.FontSize(13), style.TextColor(p.Ink))
+			btn := design.ActionButton(locales.BoardUnqueue(), design.ButtonGhost, p).Label("issue-unqueue")
 			if props.Busy {
 				btn.Style(style.Opacity(0.5))
 				return

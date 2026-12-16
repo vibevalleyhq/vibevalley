@@ -3,6 +3,8 @@ package notes
 import (
 	"sort"
 	"strings"
+	"time"
+	"vibevalley.dev/vibevalley/locales"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -20,7 +22,16 @@ func renderBaseBoardView(
 	columns []protocol.BaseColumn,
 	rows []protocol.BaseRow,
 ) {
-	groupCol := firstColumnOfKind(columns, protocol.BaseColumnKindSelect)
+	locked := false
+	groupID := ""
+	if st != nil {
+		st.mu.Lock()
+		groupID = st.BaseGroupByCol
+		doc := st.activeBaseDocLocked(noteID)
+		locked = doc == nil || note.IsAcceptanceTable(doc)
+		st.mu.Unlock()
+	}
+	groupCol := groupingColumn(columns, groupID)
 	titleCol := firstTitleColumn(columns)
 
 	order := []string{}
@@ -34,7 +45,7 @@ func renderBaseBoardView(
 		}
 	}
 	for _, r := range rows {
-		bucket := "Unassigned"
+		bucket := locales.NotesNoGroup()
 		if groupCol != nil {
 			if txt := strings.TrimSpace(note.CellAsText(r.Cells[groupCol.ID])); txt != "" {
 				bucket = txt
@@ -66,16 +77,28 @@ func renderBaseBoardView(
 					).
 					Children(func() {
 						myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center), style.NoShrink(true), style.Gap(6)).Children(func() {
-							design.Tag(baseStatusDisplay(bucket), baseSelectTone(bucket), p).Style(style.NoShrink(false))
+							label := bucket
+							if groupCol != nil {
+								label = baseDisplay(*groupCol, bucket)
+							}
+							design.Tag(label, baseSelectTone(bucket), p).Style(style.NoShrink(false))
+							if st != nil && groupCol != nil && groupCol.Kind == protocol.BaseColumnKindSelect && bucket != locales.NotesNoGroup() && titleCol != nil {
+								if !locked {
+									design.IconButton("add", locales.NotesRow()+" · "+label, false, p).Label("base-add-to-" + bucket).OnClick(func() {
+										id := st.addBaseRowWithCells(s, noteID, map[string]protocol.BaseCellValue{groupCol.ID: note.TextCell(bucket)})
+										if id != "" {
+											st.beginBaseEdit(s, protocol.BaseRow{ID: id}, *titleCol)
+										}
+									})
+								}
+							}
 							design.Tag(formatCount(len(items)), design.TagToneNeutral, p)
 						})
 						design.ScrollContainer(p, func() {
 							for _, row := range items {
 								renderBaseBoardCard(p, columns, row, baseCardTitle(row, titleCol), func() {
-									if groupCol != nil {
-										curVal := note.CellAsText(row.Cells[groupCol.ID])
-										nextVal := nextBaseSelectOption(*groupCol, curVal)
-										st.updateBaseCellRPC(s, noteID, row.ID, groupCol.ID, groupCol.Kind, nextVal)
+									if titleCol != nil && st != nil {
+										st.openBaseCard(s, row)
 									}
 								})
 							}
@@ -91,7 +114,7 @@ func baseCardTitle(row protocol.BaseRow, titleCol *protocol.BaseColumn) string {
 			return title
 		}
 	}
-	return row.ID
+	return locales.NotesNewRecord()
 }
 
 func renderBaseBoardCard(p design.Palette, columns []protocol.BaseColumn, row protocol.BaseRow, title string, onClick func()) {
@@ -121,16 +144,20 @@ func renderBaseBoardCard(p design.Palette, columns []protocol.BaseColumn, row pr
 		})
 }
 
-func renderBaseGalleryView(p design.Palette, s *shell.Shell, columns []protocol.BaseColumn, rows []protocol.BaseRow) {
+func renderBaseGalleryView(p design.Palette, s *shell.Shell, st *Page, columns []protocol.BaseColumn, rows []protocol.BaseRow) {
 	titleCol := firstTitleColumn(columns)
 	design.ScrollContainer(p, func() {
 		myui.Row().Label("base-gallery-view").Style(style.Gap(12), style.Wrap(true), style.Align(style.Stretch)).Children(func() {
 			for _, row := range rows {
 				title := baseCardTitle(row, titleCol)
 				myui.Column().
-					Label("base-gallery-card-"+row.ID).
+					Label("base-gallery-card-"+row.ID).OnClick(func() {
+					if titleCol != nil && st != nil {
+						st.openBaseCard(s, row)
+					}
+				}).
 					Style(
-						style.Width(256),
+						style.Width(256), style.Cursor(style.CursorPointer), style.Hover(style.BorderColor(p.Accent)),
 						style.Background(p.Page),
 						style.BorderWidth(1),
 						style.BorderColor(p.Line),
@@ -139,9 +166,12 @@ func renderBaseGalleryView(p design.Palette, s *shell.Shell, columns []protocol.
 						style.Overflow(style.Clip),
 					).
 					Children(func() {
-						myui.Box().Style(style.Height(22), style.Background(p.Side))
+
 						myui.Column().Style(style.Padding(12), style.Gap(6)).Children(func() {
-							design.Text(title, design.RoleHeading, p)
+							myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+								design.Icon("notes", 14, p.Accent)
+								design.Text(title, design.RoleHeading, p, style.Grow(1), style.MinWidth(0))
+							})
 							for _, col := range columns {
 								if titleCol != nil && col.ID == titleCol.ID {
 									continue
@@ -170,7 +200,7 @@ func renderBaseGalleryField(p design.Palette, col protocol.BaseColumn, value str
 			style.MinWidth(44), style.MaxWidth(76), style.NoShrink(true),
 		)
 		if col.Kind == protocol.BaseColumnKindSelect {
-			design.Tag(baseStatusDisplay(value), baseSelectTone(value), p).Style(style.NoShrink(false))
+			design.Tag(baseDisplay(col, value), baseSelectTone(value), p).Style(style.NoShrink(false))
 			return
 		}
 		myui.Text(value).Style(style.FontSize(11), style.TextColor(p.Muted), style.Grow(1), style.MinWidth(0))
@@ -184,10 +214,14 @@ func renderBaseCalendarView(p design.Palette, s *shell.Shell, st *Page, noteID s
 	byDate := make(map[string][]protocol.BaseRow)
 	var dates []string
 	for _, r := range rows {
-		d := "未排期"
+		d := locales.NotesUnscheduled()
 		if dateCol != nil {
 			if txt := strings.TrimSpace(note.CellAsText(r.Cells[dateCol.ID])); txt != "" {
-				d = txt
+				if _, err := time.Parse(time.DateOnly, txt); err != nil {
+					d = locales.NotesFixDate()
+				} else {
+					d = txt
+				}
 			}
 		}
 		if _, exists := byDate[d]; !exists {
@@ -196,6 +230,14 @@ func renderBaseCalendarView(p design.Palette, s *shell.Shell, st *Page, noteID s
 		byDate[d] = append(byDate[d], r)
 	}
 	sort.Strings(dates)
+	if dateCol == nil && !isAcceptance {
+		design.ActionButton(locales.NotesNeedsDate(), design.ButtonSecondary, p).OnClick(func() {
+			st.mu.Lock()
+			st.BaseNewColKind = protocol.BaseColumnKindDate
+			st.mu.Unlock()
+			st.baseAddColSig.Set(true)
+		})
+	}
 
 	design.ScrollContainer(p, func() {
 		myui.Row().Label("base-calendar-view").Style(style.Gap(12), style.Wrap(true)).Children(func() {
@@ -212,17 +254,22 @@ func renderBaseCalendarView(p design.Palette, s *shell.Shell, st *Page, noteID s
 					).
 					Children(func() {
 						myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-							design.Text(d, design.RoleCode, p)
+							label := d
+							if day, err := time.Parse(time.DateOnly, d); err == nil {
+								label += " · " + day.Format("Mon")
+								if notesIsEn(s) == false {
+									label = d + " · 周" + string([]rune("日一二三四五六")[day.Weekday()])
+								}
+								if time.Now().Format(time.DateOnly) == d {
+									label += " · " + locales.NotesTodayLabel()
+								}
+							}
+							design.Text(label, design.RoleCode, p)
 							design.Tag(formatCount(len(items)), design.TagToneNeutral, p)
 						})
 						for _, row := range items {
 							curRow := row
-							title := curRow.ID
-							if titleCol != nil {
-								if t := note.CellAsText(curRow.Cells[titleCol.ID]); t != "" {
-									title = t
-								}
-							}
+							title := baseCardTitle(curRow, titleCol)
 							myui.Column().
 								Style(
 									style.Padding(9),
@@ -241,10 +288,14 @@ func renderBaseCalendarView(p design.Palette, s *shell.Shell, st *Page, noteID s
 									if !isAcceptance && dateCol != nil {
 										dcID := dateCol.ID
 										myui.Row().Style(style.Gap(4), style.Justify(style.End)).Children(func() {
-											design.ActionButton("-1天", design.ButtonGhost, p).
+											design.ActionButton(locales.NotesSetDate(), design.ButtonGhost, p).OnClick(func() { st.beginBaseEdit(s, curRow, *dateCol) })
+											if _, err := time.Parse(time.DateOnly, d); err != nil {
+												return
+											}
+											design.ActionButton("−1", design.ButtonGhost, p).
 												Label("base-shift-prev-" + curRow.ID).
 												OnClick(func() { st.shiftBaseRowDateRPC(s, noteID, curRow.ID, dcID, -1) })
-											design.ActionButton("+1天", design.ButtonGhost, p).
+											design.ActionButton("+1", design.ButtonGhost, p).
 												Label("base-shift-next-" + curRow.ID).
 												OnClick(func() { st.shiftBaseRowDateRPC(s, noteID, curRow.ID, dcID, 1) })
 										})
@@ -255,4 +306,12 @@ func renderBaseCalendarView(p design.Palette, s *shell.Shell, st *Page, noteID s
 			}
 		})
 	}).TrackScroll(s.ScrollState("notes:base:calendar")).Style(style.Grow(1), style.MinHeight(0))
+}
+
+func (st *Page) openBaseCard(s *shell.Shell, row protocol.BaseRow) {
+	st.mu.Lock()
+	st.BaseViewKind = protocol.BaseViewKindTable
+	st.mu.Unlock()
+	st.BaseSelectedID.Set(row.ID)
+	st.bump(s)
 }

@@ -396,11 +396,6 @@ func (st *Studio) RenderModal(p design.Palette) {
 										style.TextColor(p.Ink),
 									)
 								})
-								myui.Dynamic(func() {
-									_ = st.rev.Get()
-									cfg, _, _, _, _, _, _, _ := st.controlsSnapshot()
-									renderShareCardPresetStrip(p, cfg, zh, updateCfg)
-								})
 								design.CompactIconButton("close", locales.CommonClose(), design.CompactToneDefault, p).
 									Label("share-card-close").
 									OnClick(func() { st.CloseModal() })

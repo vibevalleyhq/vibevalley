@@ -1,6 +1,7 @@
 package channels
 
 import (
+	"fmt"
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
@@ -91,8 +92,14 @@ func (pg *Page) renderChannelHeaderBar(s *shell.Shell, p design.Palette, ex *cha
 	pg.renderChannelConnectorBacklogBanner(s, p, tl.Collab)
 }
 
-func renderChannelWelcome(p design.Palette) {
+func renderChannelWelcome(p design.Palette, tl TimelineSnapshot) {
 	myui.Column().Style(style.Width(style.Percent(100)), style.Padding(64, 20), style.Align(style.Center), style.Gap(10)).Children(func() {
+		if tl.ActiveCh != nil && tl.ActiveCh.Type == protocol.ChannelTypeDirect {
+			design.AgentAvatar(tl.DisplayName, "orchestrator", 44, p)
+			design.Text(fmt.Sprintf(locales.ChannelsChatPrivatelyWith(), tl.DisplayName), design.RoleHeading, p)
+			design.Text(locales.ChannelsNoMessagesYet2(), design.RoleMuted, p)
+			return
+		}
 		channelMark(44, true, p)
 		design.Text(locales.ChannelsNoMessagesYet2(), design.RoleHeading, p, style.FontSize(16))
 		design.Text(locales.ChannelsSaySomethingOrMention(), design.RoleMuted, p)
