@@ -40,10 +40,8 @@ func TestChatHarnessPriorityAntigravityFirstPiSecond(t *testing.T) {
 		t.Fatalf("unexpected composer harness order: %+v", opts)
 	}
 
-	// Case 4: Fallback agent options without probed runtimes also place Antigravity #1 and Pi #2.
-	fallback := buildAgentOptions(ChatComposerOptions{})
-	if len(fallback) < 2 || fallback[0].ID != "antigravity" || fallback[1].ID != "pi" {
-		t.Fatalf("unexpected fallback harness order: %+v", fallback)
+	if opts := buildAgentOptions(ChatComposerOptions{}); len(opts) != 0 {
+		t.Fatalf("unreported runtimes listed: %v", opts)
 	}
 
 	// Case 5: All runtimes default to OAR YOLO (bypass) permission mode with host userQuestions enabled.
@@ -98,9 +96,9 @@ func TestSelectChatAgentClearsCrossRuntimeModelAndRebindsSession(t *testing.T) {
 	if pg.ActiveModel != "" {
 		t.Fatalf("ActiveModel leaked previous runtime model: got %q, want empty", pg.ActiveModel)
 	}
-	opts, _ := runtimeModelsFor(pg.Runtimes, "codex")
-	if len(opts) == 0 || opts[0].ID != "gpt-6.3-astra" {
-		t.Fatalf("expected Codex fallback models starting with gpt-6.3-astra, got %+v", opts)
+	opts, _ := runtimeModelsFor(pg.Runtimes, "codex", "")
+	if len(opts) != 0 {
+		t.Fatalf("unprobed runtime advertised models %+v", opts)
 	}
 	if len(repo.Layout.Sessions) != 1 || repo.Layout.Sessions[0].SessionID() != "sess-empty-agy" {
 		t.Fatalf("expected popover runtime browse not to spawn tabs yet, got %+v", repo.Layout.Sessions)

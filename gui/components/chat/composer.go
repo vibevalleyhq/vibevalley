@@ -12,54 +12,55 @@ import (
 
 // ComposerSnapshot carries the reactive per-render state for Composer's Dynamic regions.
 type ComposerSnapshot struct {
-	SessionID             string
-	RuntimeDisplayName    string
-	ModelTriggerLabel     string
-	ActiveAgentID         string
-	ActiveRuntime         string
-	ActiveModel           string
-	ActiveEffort          string
-	PermissionMode        string
-	UserQuestionsOff      bool
-	Agents                []AgentOption
-	Models                []ModelOption
-	EffortLevels          []string
-	SlashCommands         []SlashCommandInput
-	MentionFiles          []MentionFileItem
-	MentionGitStatus      map[string]string
-	HashRefs              []HashRefItem
-	Attachments           []AttachmentView
-	PastedSnippets        []PastedSnippet
-	QueuedPrompts         []QueuedPrompt
-	Telemetry             TelemetrySummary
-	LastTurnMs            int64
-	TelemetryOpen         bool
-	QuotaOpen             bool
-	Quota                 RuntimeQuotaSummary
-	ModelMenuOpen         bool
-	ModeMenuOpen          bool
-	SwarmOpen             bool
-	Swarm                 *SwarmView
-	VoiceRecording        bool
-	Working               bool
-	EscStopArmed          bool
-	EditingSeq            int64
-	EditingPreview        string
-	QuoteText             string
-	QuoteSource           string
-	VerboseProcess        bool
-	AutocompleteIdx       int
-	AutocompleteDismissed string
-	Branch                string
-	BranchAdded           int
-	BranchRemoved         int
-	SentCount             int
-	ShortcutHintOpen      bool
-	Compacted             bool
-	SteerMemberLabel      string
-	SteerMemberRuntime    string
-	SteerMemberRunning    bool
-	Zh                    bool
+	SessionID                   string
+	RuntimeDisplayName          string
+	ModelTriggerLabel           string
+	ModelsLoading, ModelsFailed bool
+	ActiveAgentID               string
+	ActiveRuntime               string
+	ActiveModel                 string
+	ActiveEffort                string
+	PermissionMode              string
+	UserQuestionsOff            bool
+	Agents                      []AgentOption
+	Models                      []ModelOption
+	EffortLevels                []string
+	SlashCommands               []SlashCommandInput
+	MentionFiles                []MentionFileItem
+	MentionGitStatus            map[string]string
+	HashRefs                    []HashRefItem
+	Attachments                 []AttachmentView
+	PastedSnippets              []PastedSnippet
+	QueuedPrompts               []QueuedPrompt
+	Telemetry                   TelemetrySummary
+	LastTurnMs                  int64
+	TelemetryOpen               bool
+	QuotaOpen                   bool
+	Quota                       RuntimeQuotaSummary
+	ModelMenuOpen               bool
+	ModeMenuOpen                bool
+	SwarmOpen                   bool
+	Swarm                       *SwarmView
+	VoiceRecording              bool
+	Working                     bool
+	EscStopArmed                bool
+	EditingSeq                  int64
+	EditingPreview              string
+	QuoteText                   string
+	QuoteSource                 string
+	VerboseProcess              bool
+	AutocompleteIdx             int
+	AutocompleteDismissed       string
+	Branch                      string
+	BranchAdded                 int
+	BranchRemoved               int
+	SentCount                   int
+	ShortcutHintOpen            bool
+	Compacted                   bool
+	SteerMemberLabel            string
+	SteerMemberRuntime          string
+	SteerMemberRunning          bool
+	Zh                          bool
 }
 
 // PromptInputProps configures the persistent multi-line ChatUI prompt entry card and footer.
@@ -579,7 +580,7 @@ func renderComposerToolbar(p design.Palette, props ComposerProps, readSnap func(
 						}).
 						Children(func() {
 							design.Ellipsis(snap.ModelTriggerLabel, design.RoleMuted, p, style.Shrink(1), style.MinWidth(0), style.MaxWidth(160))
-							myui.Show(func() bool { return tier() < 2 }, func() {
+							myui.Show(func() bool { return tier() < 2 && snap.ActiveEffort != "" }, func() {
 								myui.Row().Label("chat-thought-level").Style(style.Align(style.Center), style.Gap(2), style.Padding(2, 4, 2, 4), style.Radius(4), style.Background(p.Hover), style.NoShrink(true)).Children(func() {
 									design.Icon("idea", 10, p.Faint)
 									design.Text(thoughtLabel, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
@@ -598,19 +599,19 @@ func renderComposerToolbar(p design.Palette, props ComposerProps, readSnap func(
 									PermissionMode:    cur.PermissionMode,
 									PermissionChanged: initialPermission != "" && cur.PermissionMode != initialPermission,
 									Agents:            cur.Agents,
-									Models:            cur.Models,
-									EffortLevels:      cur.EffortLevels,
-									ActiveAgentID:     cur.ActiveAgentID,
-									ActiveRuntime:     cur.ActiveRuntime,
-									ActiveModel:       cur.ActiveModel,
-									ActiveEffort:      cur.ActiveEffort,
-									SearchSig:         props.ModelSearchSig,
-									ListScroll:        modelListScroll,
-									Zh:                cur.Zh,
-									OnRefreshAgents:   props.OnRefreshAgents,
-									OnSelectAgent:     props.OnSelectAgent,
-									OnSelectModel:     props.OnSelectModel,
-									OnSelectEffort:    props.OnSelectEffort,
+									Models:            cur.Models, ModelsLoading: cur.ModelsLoading, ModelsFailed: cur.ModelsFailed,
+									EffortLevels:    cur.EffortLevels,
+									ActiveAgentID:   cur.ActiveAgentID,
+									ActiveRuntime:   cur.ActiveRuntime,
+									ActiveModel:     cur.ActiveModel,
+									ActiveEffort:    cur.ActiveEffort,
+									SearchSig:       props.ModelSearchSig,
+									ListScroll:      modelListScroll,
+									Zh:              cur.Zh,
+									OnRefreshAgents: props.OnRefreshAgents,
+									OnSelectAgent:   props.OnSelectAgent,
+									OnSelectModel:   props.OnSelectModel,
+									OnSelectEffort:  props.OnSelectEffort,
 								})
 							})
 						}, p)

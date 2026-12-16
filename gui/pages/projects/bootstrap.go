@@ -12,7 +12,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/gui/state"
+
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -227,8 +227,8 @@ func (pg *Page) fetchCatalogMetadataRPCs(s *shell.Shell) {
 }
 
 func (pg *Page) applyRuntimesLocked(runtimes []protocol.RuntimeInfo) {
-	pg.Runtimes = runtimes
-	pg.RuntimesProbed = state.RuntimesHaveLiveModels(runtimes)
+	pg.Runtimes = mergeRuntimeCatalog(pg.Runtimes, runtimes)
+	runtimes = pg.Runtimes
 	prevRT := pg.ActiveRuntime
 	rtID, defModel := PickPreferredRuntime(runtimes, pg.ActiveRuntime, pg.UserPickedRuntime)
 	if rtID != "" {
@@ -254,7 +254,7 @@ func (pg *Page) scheduleRuntimesSync(s *shell.Shell, force bool) {
 		pg.mu.Unlock()
 		return
 	}
-	if !force && (pg.RuntimesProbed || sessSeq == pg.LastRuntimeSyncSeq) {
+	if !force && (RuntimeHasModel(pg.Runtimes, pg.ActiveRuntime, pg.ActiveModel) || sessSeq == pg.LastRuntimeSyncSeq) {
 		pg.mu.Unlock()
 		return
 	}
@@ -273,11 +273,7 @@ func (pg *Page) scheduleRuntimesSync(s *shell.Shell, force bool) {
 		var runtimes []protocol.RuntimeInfo
 		var err error
 		if s.Store != nil && s.Store.Catalog != nil {
-			if force {
-				runtimes, err = s.Store.Catalog.RefreshRuntimes(ctx)
-			} else {
-				runtimes, err = s.Store.Catalog.LoadRuntimes(ctx)
-			}
+			runtimes, err = s.Store.Catalog.RefreshRuntimes(ctx)
 		} else {
 			runtimes, err = shell.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
 		}

@@ -1,0 +1,76 @@
+package projects
+
+import (
+	"fmt"
+	"testing"
+	"vibevalley.dev/vibevalley/internal/protocol"
+)
+
+func TestModelPickerUsesActiveRuntimeAndEfforts(t *testing.T) {
+	models := []protocol.ModelEntry{{Id: "one", Name: "One", EffortLevels: []string{"default"}}, {Id: "shared", Name: " Beta ", DefaultEffort: new("ultra"), EffortLevels: []string{"low", "ultra", "ultra", ""}}, {Id: "shared", Name: "copy"}, {}}
+	for i := range 120 {
+		models = append(models, protocol.ModelEntry{Id: fmt.Sprintf("provider-model-%d", i)})
+	}
+	catalog := []protocol.RuntimeInfo{{Id: "claude", Models: &[]protocol.ModelEntry{{Id: "shared", Name: "Alpha"}}}, {Id: "codex", Models: &models}}
+	opts, levels := runtimeModelsFor(catalog, "codex", "shared")
+	if len(opts) != 122 || opts[1].Label != "Beta" || len(levels) != 2 || levels[1] != "ultra" || chatModelDisplayLabel(catalog, "shared", "codex") != "Beta" {
+		t.Fatalf("options=%d levels=%v", len(opts), levels)
+	}
+	if got := modelEffort(catalog, "codex", "shared", "medium", levels); got != "ultra" {
+		t.Fatalf("wrong effort %s", got)
+	}
+	if opts, levels := runtimeModelsFor(catalog, "pi", ""); len(opts)+len(levels) > 0 {
+		t.Fatal("advertised unreported models")
+	}
+}
+func TestPickerProbeIsScopedAndKeepsSelection(t *testing.T) {
+	pg := New()
+	pg.ActiveRuntime = "codex"
+	pg.ActiveModel = "chosen"
+	small := protocol.RuntimeInfo{Id: "codex", CheckedAt: 1, Models: &[]protocol.ModelEntry{{Id: "chosen"}}}
+	full := small
+	full.CheckedAt = 2
+	full.Models = &[]protocol.ModelEntry{{Id: "new", IsDefault: true}, {Id: "chosen"}}
+	pg.Runtimes = []protocol.RuntimeInfo{small}
+	if !pg.startModelProbeLocked("codex", false) || pg.startModelProbeLocked("codex", true) || !pg.startModelProbeLocked("pi", false) {
+		t.Fatal("probe coalescing")
+	}
+	pg.finishModelProbeLocked("codex", nil, full, true)
+	pg.finishModelProbeLocked("pi", []protocol.RuntimeInfo{small}, protocol.RuntimeInfo{}, false)
+	if pg.startModelProbeLocked("codex", false) || !pg.startModelProbeLocked("codex", true) || !pg.startModelProbeLocked("pi", false) {
+		t.Fatal("freshness and retry")
+	}
+	pg.finishModelProbeLocked("codex", nil, protocol.RuntimeInfo{}, false)
+	if !RuntimeHasModel(pg.Runtimes, "codex", "new") || pg.ActiveModel != "chosen" || !pg.modelProbes["codex"].failed {
+		t.Fatal("late or failed probe discarded selection or models")
+	}
+}
+
+func TestModelPickerPartialObservations(t *testing.T) {
+	old := protocol.RuntimeInfo{Id: "codex", CheckedAt: 20, Models: &[]protocol.ModelEntry{{Id: "new"}}}
+	next := protocol.RuntimeInfo{Id: "codex", CheckedAt: 21}
+	next.Installation.Status = protocol.InstallationStatusAvailable
+	if got := mergeRuntimeObservation(old, next); got.Models == nil || got.CheckedAt != 21 {
+		t.Fatal("partial update lost models")
+	}
+	next.Settings.Env = map[string]string{"profile": "second"}
+	if mergeRuntimeObservation(old, next).Models != nil {
+		t.Fatal("inherited a different profile's models")
+	}
+	next.Settings.Env = nil
+	next.Models = &[]protocol.ModelEntry{}
+	if len(*mergeRuntimeObservation(old, next).Models) != 0 {
+		t.Fatal("ignored explicit empty catalog")
+	}
+	next.CheckedAt = 19
+	if len(*mergeRuntimeObservation(old, next).Models) != 1 {
+		t.Fatal("late quota replaced new metadata")
+	}
+	pg := New()
+	pg.startModelProbeLocked("codex", false)
+	pg.finishModelProbeLocked("codex", nil, old, true)
+	pg.Runtimes = nil
+	if !pg.startModelProbeLocked("codex", false) {
+		t.Fatal("cooldown blocked missing data")
+	}
+}

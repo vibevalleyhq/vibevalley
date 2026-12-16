@@ -168,6 +168,7 @@ func (pg *Page) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
 	events := append([]protocol.SessionEvent(nil), pg.SessionEvents[activeSessionID]...)
 	notice := pg.SessionStatusNotice
 	runtimes := append([]protocol.RuntimeInfo(nil), pg.Runtimes...)
+	probe := pg.modelProbes[activeRuntime]
 	agents := append([]protocol.Agent(nil), pg.Agents...)
 	slashCmds := append([]SessionSlashCommand(nil), pg.SlashCommands...)
 	issues := append([]protocol.Issue(nil), pg.RepoIssues...)
@@ -247,15 +248,15 @@ func (pg *Page) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
 	hudSummary := SummarizeTaskHud(todos, subagents, swarm, hudIssues, editedFiles, pendingPromptCount, working)
 
 	composerOpts := ChatComposerOptions{
-		SessionID:             activeSessionID,
-		Repo:                  repo,
-		ActiveRuntime:         activeRuntime,
-		ActiveAgentID:         activeAgentID,
-		ActiveModel:           activeModel,
-		ActiveEffort:          activeEffort,
-		PermissionMode:        permMode,
-		UserQuestionsOff:      userQuestionsOff,
-		Runtimes:              runtimes,
+		SessionID:        activeSessionID,
+		Repo:             repo,
+		ActiveRuntime:    activeRuntime,
+		ActiveAgentID:    activeAgentID,
+		ActiveModel:      activeModel,
+		ActiveEffort:     activeEffort,
+		PermissionMode:   permMode,
+		UserQuestionsOff: userQuestionsOff,
+		Runtimes:         runtimes, ModelsLoading: probe.loading, ModelsFailed: probe.failed,
 		Agents:                agents,
 		SlashCommands:         slashCmds,
 		Issues:                issues,
