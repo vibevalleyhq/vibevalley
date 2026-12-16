@@ -209,8 +209,13 @@ func renderTableBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 									inp.Label(fmt.Sprintf("table-hdr-input-%s-%d", blk.ID, ci)).
 										Style(style.Width(style.Percent(100)), style.FontSize(12.5))
 								}, func() {
-									myui.ButtonBase().
-										Label(fmt.Sprintf("table-sort-%s-%d", blk.ID, ci)).
+									if !ctx.ReadOnly {
+										design.CompactIconButton("edit", locales.CommonEdit(), design.CompactToneDefault, p).Label(fmt.Sprintf("table-rename-%s-%d", blk.ID, ci)).OnClick(func() {
+											cellDraftSig.Set(hText)
+											editingCellSig.Set(cellKey)
+										})
+									}
+									myui.ButtonBase().Label(fmt.Sprintf("table-sort-%s-%d", blk.ID, ci)).
 										Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(4), style.Cursor(style.CursorPointer)).
 										OnClick(func() {
 											sortSig.Set(NextTableSortState(sortSig.Peek(), ci))
@@ -383,13 +388,13 @@ func renderTableBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 							Style(style.Height(22), style.PaddingX(6)).
 							OnClick(func() { mutateTable("addCol", int32(colCount), 0, nil) })
 						if len(tbl.Rows) > 1 {
-							design.ActionButton("- "+locales.NotesRow(), design.ButtonGhost, p).
+							design.ActionButton(locales.NotesDeleteLastRow(), design.ButtonGhost, p).
 								Label("table-del-row-"+blk.ID).
 								Style(style.Height(22), style.PaddingX(6)).
 								OnClick(func() { mutateTable("deleteRow", int32(len(tbl.Rows)-1), 0, nil) })
 						}
 						if colCount > 1 {
-							design.ActionButton("- "+locales.NotesCol(), design.ButtonGhost, p).
+							design.ActionButton(locales.NotesDeleteLastCol(), design.ButtonGhost, p).
 								Label("table-del-col-"+blk.ID).
 								Style(style.Height(22), style.PaddingX(6)).
 								OnClick(func() { mutateTable("deleteCol", int32(colCount-1), 0, nil) })

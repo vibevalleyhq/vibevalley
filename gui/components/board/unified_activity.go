@@ -15,6 +15,16 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
+// CommentDraft keeps the canonical targets of mentions across re-renders.
+type CommentDraft struct {
+	Text   *myui.Signal[string]
+	picked *myui.Signal[[]UnifiedPickedMention]
+}
+
+func NewCommentDraft() *CommentDraft {
+	return &CommentDraft{Text: myui.NewSignal(""), picked: myui.NewSignalFunc([]UnifiedPickedMention(nil), slices.Equal[[]UnifiedPickedMention])}
+}
+
 // UnifiedActivityProps configures the pure UnifiedIssueActivity stream: milestones, comments and
 // runs merged chronologically, with an All/Comments filter and an @mention comment composer.
 type UnifiedActivityProps struct {
@@ -62,7 +72,8 @@ type UnifiedActivityProps struct {
 	RenderRunSteps func(sessionID, runID string)
 
 	OnFilterChange   func(next string)
-	OnSubmitComment  func(text string)
+	Draft            *CommentDraft
+	OnSubmitComment  func(text string) bool
 	OnDeleteComment  func(commentID string)
 	OnOpenRun        func(sessionID, runID string)
 	OnOpenSession    func(sessionID string)
@@ -102,7 +113,7 @@ func uaActorName(actor protocol.ActorRef, names map[string]string) string {
 		}
 		return actor.Id
 	}
-	return "User"
+	return locales.CommonYou()
 }
 
 // uaRail draws the connector rail: a round icon node plus, when another row follows, a hairline.
@@ -452,19 +463,24 @@ func uaCommentRow(p design.Palette, props UnifiedActivityProps, c protocol.Issue
 				Children(func() {
 					myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(8)).Children(func() {
 						myui.Text(author).Style(uaTxt(p.Ink, 12, 600), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+						if strings.TrimSpace(c.Body) != "" {
+							design.IconButton("copy", locales.ChatCopy(), false, p).Label("issue-comment-copy-" + c.Id).OnClick(func() { myui.Current().WriteClipboard(c.Body) })
+						}
 						if canDelete {
-							myui.ButtonBase().
-								Label("issue-comment-delete-"+c.Id).
-								Style(style.Cursor(style.CursorPointer), style.NoShrink(true)).
-								OnClick(func() { props.OnDeleteComment(c.Id) }).
-								Children(func() { design.Icon("delete", 12, p.Muted) })
+							confirm := myui.NewSignal(false)
+							myui.Show(confirm.Get, func() {
+								design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).Label("issue-comment-keep-" + c.Id).OnClick(func() { confirm.Set(false) })
+								design.ActionButton(locales.CommonConfirmDelete(), design.ButtonGhost, p).Label("issue-comment-confirm-" + c.Id).OnClick(func() { confirm.Set(false); props.OnDeleteComment(c.Id) })
+							}, func() {
+								design.IconButton("delete", locales.CommonDelete(), false, p).Label("issue-comment-delete-" + c.Id).OnClick(func() { confirm.Set(true) })
+							})
 						}
 						uaMomentText(props, c.CreatedAt, p)
 					})
 					if len(c.Mentions) > 0 {
 						myui.Row().Label("issue-comment-mentions").Style(style.Wrap(true), style.Gap(4), style.Align(style.Center)).Children(func() {
 							for _, m := range c.Mentions {
-								label := "User"
+								label := locales.CommonYou()
 								if m.Kind == protocol.ActorRefKindAgent {
 									label = nameOf(m.Id)
 								}
@@ -484,7 +500,7 @@ func uaCommentRow(p design.Palette, props UnifiedActivityProps, c protocol.Issue
 					if strings.TrimSpace(c.Body) != "" {
 						myui.Column().Label("issue-message-body").Style(style.Width(style.Percent(100)), style.MinWidth(0)).Children(func() {
 							rich.VvMarkdown(p, rich.VvMarkdownProps{
-								Source:         UnifiedFormatCommentMentions(c.Body, nameOf),
+								Source: UnifiedFormatCommentMentions(c.Body, nameOf), PreserveLineBreaks: true, Selectable: true,
 								Size:           rich.MarkdownSizeSm,
 								Mentions:       true,
 								BaseDir:        props.AttachmentDir,
@@ -544,14 +560,17 @@ func uaAttachments(p design.Palette, props UnifiedActivityProps, c protocol.Issu
 	})
 }
 
-// uaComposer renders the comment composer with the `@` mention autocomplete popup. Draft, caret,
-// popup selection and picked mentions are local signals; the page only sees OnSubmitComment(text).
+// Keep the draft across activity refreshes and clear it only on success.
 func uaComposer(p design.Palette, props UnifiedActivityProps) {
-	draft := myui.NewSignal("")
+	state := props.Draft
+	if state == nil {
+		state = NewCommentDraft()
+	}
+	draft, picked := state.Text, state.picked
 	caret := myui.NewSignal(0) // rune offset
 	selected := myui.NewSignal(0)
 	dismissed := myui.NewSignal(false)
-	picked := myui.NewSignalFunc([]UnifiedPickedMention(nil), slices.Equal[[]UnifiedPickedMention])
+
 	options := UnifiedMentionOptions(props.MentionAgents)
 	locked := props.Closed || props.Sending
 	var ta *myui.TextAreaElement
@@ -595,11 +614,14 @@ func uaComposer(p design.Palette, props UnifiedActivityProps) {
 		dismissed.Set(false)
 	}
 	submit := func() {
-		if locked || props.OnSubmitComment == nil {
+		if locked || props.OnSubmitComment == nil || (ta != nil && ta.Composing()) {
 			return
 		}
 		text := strings.TrimSpace(UnifiedExpandPickedMentions(draft.Peek(), picked.Peek()))
 		if text == "" {
+			return
+		}
+		if !props.OnSubmitComment(text) {
 			return
 		}
 		draft.Set("")
@@ -607,7 +629,6 @@ func uaComposer(p design.Palette, props UnifiedActivityProps) {
 		picked.Set(nil)
 		selected.Set(0)
 		dismissed.Set(false)
-		props.OnSubmitComment(text)
 	}
 
 	placeholder := locales.BoardActivityComposerPlaceholder()
@@ -657,7 +678,7 @@ func uaComposer(p design.Palette, props UnifiedActivityProps) {
 								Children(func() {
 									design.AgentAvatar(opt.Name, string(opt.ActorKind), 16, p)
 									myui.Text(opt.Name).Style(uaTxt(p.Ink, 12, design.FontWeightMedium), style.NoShrink(true))
-									myui.Text(opt.Note).Style(uaTxt(p.Faint, 11, design.FontWeightRegular), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+									myui.Text(opt.Note).Style(uaTxt(p.Muted, 11, design.FontWeightRegular), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 								})
 						}
 					})
@@ -681,6 +702,13 @@ func uaComposer(p design.Palette, props UnifiedActivityProps) {
 							selected.Set(0)
 						}).
 						OnTextKey(func(k myui.TextKey) bool {
+							if ta.Composing() {
+								return false
+							}
+							if k.Key == myui.KeyEnter && (k.Mods == myui.Cmd || k.Mods == myui.Ctrl) {
+								submit()
+								return true
+							}
 							if k.Mods != 0 {
 								return false
 							}
@@ -710,16 +738,15 @@ func uaComposer(p design.Palette, props UnifiedActivityProps) {
 							case myui.KeyEnter:
 								if len(list) > 0 {
 									pick(list[cur])
-								} else {
-									submit()
+									return true
 								}
-								return true
+								return false
 							}
 							return false
 						})
 					ta.Label("issue-comment-input").Style(
 						style.Width(style.Percent(100)), style.Padding(10, 14, 6, 14), style.Background(p.Page),
-						uaTxt(p.Ink, 13, design.FontWeightRegular), style.LineHeight(1.48), style.MinHeight(68), style.MaxHeight(160),
+						uaTxt(p.Ink, 13, design.FontWeightRegular), style.LineHeight(1.48), style.MinHeight(50), style.MaxHeight(220),
 					)
 					myui.Row().
 						Style(
@@ -727,7 +754,7 @@ func uaComposer(p design.Palette, props UnifiedActivityProps) {
 							style.Background(p.Side), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line),
 						).
 						Children(func() {
-							myui.Text(hint).Style(uaTxt(p.Faint, 11, design.FontWeightRegular), style.Grow(1), style.MinWidth(0))
+							myui.Text(hint).Style(uaTxt(p.Muted, 11, design.FontWeightRegular), style.Grow(1), style.MinWidth(0))
 							design.ActionButtonWithIcon("send", locales.BoardActivityPostComment(), design.ButtonPrimary, p).
 								Label("issue-comment-send").
 								Disabled(func() bool { return locked || strings.TrimSpace(draft.Get()) == "" }).

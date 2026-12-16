@@ -3,6 +3,7 @@ package media
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -161,8 +162,8 @@ func (pg *Page) renderHeaderAndBanners(p design.Palette, s *shell.Shell) {
 					{ID: string(FilterAll), Label: "media-filter-all", Text: locales.CommonAll()},
 					{ID: string(FilterImage), Label: "media-filter-image", Text: locales.MediaImage()},
 					{ID: string(FilterAudio), Label: "media-filter-audio", Text: locales.MediaAudio()},
-					{ID: string(FilterSpeech), Label: "media-filter-speech", Text: locales.MediaSpeech()},
-					{ID: string(FilterUnderstanding), Label: "media-filter-understanding", Text: locales.MediaUnderstand2()},
+					{ID: string(FilterSpeech), Label: "media-filter-speech", Text: locales.MediaSpeechTasks()},
+					{ID: string(FilterUnderstanding), Label: "media-filter-understanding", Text: locales.MediaAnalysisTasks()},
 				}, func(id string) {
 					pg.mu.Lock()
 					pg.Filter = FilterKind(id)
@@ -175,21 +176,18 @@ func (pg *Page) renderHeaderAndBanners(p design.Palette, s *shell.Shell) {
 			})
 
 			myui.Row().Style(style.Gap(8), style.Wrap(true), style.MaxWidth(style.Fill), style.Align(style.Center)).Children(func() {
-				createLabel := locales.MediaCreateMedia()
-				if studioOpen {
-					createLabel = locales.CommonClose()
+				if hasJobs && !studioOpen {
+					design.ActionButtonWithIcon("upload", locales.MediaImportExisting(), design.ButtonSecondary, p).Label("media-import").OnClick(func() { pg.openStudio(s, "import") })
 				}
-				design.ActionButtonWithIcon("add", createLabel, design.ButtonPrimary, p).OnClick(func() {
+				createIcon, createLabel := "add", locales.MediaCreateMedia()
+				if studioOpen {
+					createIcon, createLabel = "close", locales.CommonClose()
+				}
+				design.ActionButtonWithIcon(createIcon, createLabel, design.ButtonPrimary, p).OnClick(func() {
 					pg.mu.Lock()
 					pg.StudioOpen = !studioOpen
 					pg.mu.Unlock()
 					pg.bump(s)
-				})
-				if !hasJobs && !studioOpen {
-					return
-				}
-				design.ActionButtonWithIcon("call", locales.MediaVerifyMoss(), design.ButtonSecondary, p).OnClick(func() {
-					pg.callOp(s, protocol.EndpointVoiceMossVerify.Op(), nil, locales.MediaMossVoiceVerificationRequested())
 				})
 				if !hasJobs {
 					return
@@ -259,13 +257,16 @@ func (pg *Page) renderGrid(p design.Palette, s *shell.Shell, rows []jobViewRow, 
 				Children(func() {
 					myui.Row().
 						Style(
-							style.Height(58),
+							style.Height(148),
 							style.PaddingX(12),
 							style.Align(style.Center),
 							style.Justify(style.SpaceBetween),
 							style.Background(previewBg),
 						).
 						Children(func() {
+							if pg.preview(s, cur, p, 206, 144) {
+								return
+							}
 							design.Icon(cur.KindIcon, 22, p.Muted)
 							design.Tag(statusDisplay(badgeText), badgeTone, p)
 						})
@@ -277,7 +278,10 @@ func (pg *Page) renderGrid(p design.Palette, s *shell.Shell, rows []jobViewRow, 
 						}
 						design.Text(prompt, design.RoleBody, p, style.Width(style.Percent(100)), style.MinWidth(0), style.MaxLines(2))
 						myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(6)).Children(func() {
-							design.Text(cur.Model, design.RoleCode, p, style.TextColor(p.Muted), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+							design.Text(cur.metadata(), design.RoleMuted, p, style.TextColor(p.Muted), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+							if isSel {
+								design.Icon("check", 14, p.Accent)
+							}
 							design.Tag(cur.KindLabel, design.TagToneNeutral, p)
 						})
 					})
@@ -321,14 +325,24 @@ func (pg *Page) renderList(p design.Palette, s *shell.Shell, rows []jobViewRow, 
 					pg.bump(s)
 				}).
 				Children(func() {
-					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-						design.Icon(cur.KindIcon, 14, p.Muted)
+					myui.Row().Style(style.Gap(8), style.MinWidth(0), style.Grow(1), style.Align(style.Center)).Children(func() {
+						if !pg.preview(s, cur, p, 48, 42) {
+							design.Icon(cur.KindIcon, 14, p.Muted)
+						}
+						if isSel {
+							design.Icon("check", 14, p.Accent)
+						}
 						design.Tag(cur.KindLabel, design.TagToneNeutral, p)
-						design.Text(cur.Prompt, design.RoleBody, p)
+						design.Text(cur.Prompt, design.RoleBody, p, style.SingleLine(true), style.MinWidth(0), style.Grow(1))
 					})
 					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-						design.Text(cur.Model, design.RoleCode, p, style.TextColor(p.Faint))
-						design.Tag(statusDisplay(badgeText), badgeTone, p)
+						design.Text(cur.metadata(), design.RoleMuted, p)
+						if cur.CreatedAt > 0 {
+							design.Text(time.UnixMilli(cur.CreatedAt).Format("2006-01-02"), design.RoleMuted, p)
+						}
+						if !cur.isLibraryFile() {
+							design.Tag(statusDisplay(badgeText), badgeTone, p)
+						}
 					})
 				})
 		}
@@ -359,6 +373,20 @@ func (pg *Page) renderInspector(p design.Palette, s *shell.Shell, selected *jobV
 				return
 			}
 
+			pg.preview(s, *selected, p, 248, 224)
+			if selected.Attachment != nil {
+				design.Text(selected.Attachment.Name, design.RoleBody, p, style.MaxLines(3))
+				design.Text(selected.metadata(), design.RoleMuted, p)
+			}
+			if selected.isLibraryFile() {
+				if selected.CreatedAt > 0 {
+					design.Text(time.UnixMilli(selected.CreatedAt).Format("2006-01-02 15:04"), design.RoleMuted, p)
+				}
+				if !s.Disconnected() {
+					pg.renderJobActions(s, p, *selected)
+				}
+				return
+			}
 			badgeText, badgeTone := statusBadge(selected.Phase)
 			myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 				design.Tag(statusDisplay(badgeText), badgeTone, p)
@@ -375,7 +403,7 @@ func (pg *Page) renderInspector(p design.Palette, s *shell.Shell, selected *jobV
 					style.BorderColor(p.Line),
 				).
 				Children(func() {
-					inspectorField(p, locales.MediaJobId(), selected.ID)
+
 					inspectorField(p, locales.MediaPrompt(), selected.Prompt)
 					inspectorField(p, locales.CommonModel(), selected.Model)
 					inspectorField(p, locales.MediaConnection(), selected.Connection)
@@ -390,6 +418,7 @@ func (pg *Page) renderInspector(p design.Palette, s *shell.Shell, selected *jobV
 				return
 			}
 			pg.renderJobActions(s, p, *selected)
+			inspectorField(p, locales.MediaJobId(), selected.ID)
 		})
 }
 

@@ -26,7 +26,10 @@ func checkNoteBindings(t *testing.T, tt *myui.Tester) {
 }
 
 func TestNotesReadingViewportAndPanelSwitch(t *testing.T) {
-	st, sh, _ := newTestNotesShell(t)
+	st, sh, b := newTestNotesShell(t)
+	if err := b.AttachEmbedded(&recordingNotesTransport{}); err != nil {
+		t.Fatal(err)
+	}
 	sh.Navigate(string(shell.RouteNotes))
 	tt := myui.NewTester(sh.View, 1440, 900)
 	defer tt.Close()
@@ -105,7 +108,10 @@ func TestNotesReadingViewportAndPanelSwitch(t *testing.T) {
 }
 
 func TestNotesNarrowDrawerControlsRemainClickable(t *testing.T) {
-	st, sh, _ := newTestNotesShell(t)
+	st, sh, b := newTestNotesShell(t)
+	if err := b.AttachEmbedded(&recordingNotesTransport{}); err != nil {
+		t.Fatal(err)
+	}
 	sh.Navigate(string(shell.RouteNotes))
 	tt := myui.NewTester(sh.View, 860, 620)
 	defer tt.Close()
@@ -171,7 +177,10 @@ func TestNotesNarrowDrawerControlsRemainClickable(t *testing.T) {
 }
 
 func TestNotesMediaPinsFollowImage(t *testing.T) {
-	st, sh, _ := newTestNotesShell(t)
+	st, sh, b := newTestNotesShell(t)
+	if err := b.AttachEmbedded(&recordingNotesTransport{}); err != nil {
+		t.Fatal(err)
+	}
 	sh.Navigate(string(shell.RouteNotes))
 	st.OpenMediaRecord(sh)
 	tt := myui.NewTester(sh.View, 1440, 900)

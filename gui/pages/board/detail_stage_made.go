@@ -345,38 +345,50 @@ func (pg *Page) renderActiveMadeAndActivity(
 		headSess = string(iss.Sessions[len(iss.Sessions)-1])
 	}
 
-	// Collapsible Activity/Diff summary toggle (keeps issue-section-activity accessible above UnifiedIssueActivity).
+	// Only offer a file disclosure when there are changes to inspect.
 	ux := pg.getUX()
 	pg.extraMu.Lock()
 	ch := ex.diffByIssue[iss.Id]
+	draft := ex.commentDrafts[iss.Id]
+	if draft == nil {
+		draft = bizboard.NewCommentDraft()
+		ex.commentDrafts[iss.Id] = draft
+	}
 	pg.extraMu.Unlock()
 	diffCount := 0
 	if ch != nil {
 		diffCount = len(ch.Files) + len(ch.Uncommitted)
 	}
-	actBadge := fmt.Sprintf("%d", len(comments)+diffCount)
-	myui.Column().Label("issue-activity-timeline").Style(style.Width(style.Percent(100))).Children(func() {
-		parts := design.Collapsible(ux.activityOpen, design.CollapsibleHeader{
-			Title: locales.BoardActivityTrajectoryComments(), Badge: actBadge, Icon: "log",
-		}, func() {
-			if ch != nil && diffCount > 0 {
-				myui.Column().Label("issue-diff-panel").Style(
-					style.Gap(4), style.Padding(8, 10, 8, 10), style.Radius(design.DefaultRadii.MD),
-					style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Width(style.Percent(100)),
-				).Children(func() {
-					for _, cf := range ch.Files {
-						myui.Row().Style(style.Gap(8), style.Justify(style.SpaceBetween)).Children(func() {
-							myui.Text(cf.Path).Style(design.FontMono(), style.FontSize(11), style.TextColor(p.Ink))
-							myui.Textf("+%d -%d", cf.Added, cf.Removed).Style(design.FontMono(), style.FontSize(11), style.TextColor(p.Muted))
-						})
-					}
-				})
-			}
-		}, p)
-		parts.Trigger.Label("issue-section-activity")
-	})
+	if diffCount > 0 {
+		actBadge := fmt.Sprintf("%d", diffCount)
+		myui.Column().Label("issue-activity-timeline").Style(style.Width(style.Percent(100))).Children(func() {
+			parts := design.Collapsible(ux.activityOpen, design.CollapsibleHeader{
+				Title: uxText(s, "文件变更", "Changed files"), Badge: actBadge, Icon: "log",
+			}, func() {
+				if ch != nil && diffCount > 0 {
+					myui.Column().Label("issue-diff-panel").Style(
+						style.Gap(4), style.Padding(8, 10, 8, 10), style.Radius(design.DefaultRadii.MD),
+						style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Width(style.Percent(100)),
+					).Children(func() {
+						for _, f := range ch.Uncommitted {
+							design.Ellipsis(f.Path+" · "+f.Status, design.RoleCode, p, style.MinWidth(0))
+						}
+						for _, cf := range ch.Files {
+							myui.Row().Style(style.Gap(8), style.Justify(style.SpaceBetween)).Children(func() {
+								design.Ellipsis(cf.Path, design.RoleCode, p, style.MinWidth(0), style.Grow(1))
+								myui.Textf("+%d -%d", cf.Added, cf.Removed).Style(design.FontMono(), style.FontSize(11), style.TextColor(p.Muted))
+							})
+						}
+					})
+				}
+			}, p)
+			parts.Trigger.Label("issue-section-activity")
+		})
 
+	}
+	myui.Box().Style(style.Width(style.Percent(100)), style.Height(1), style.Background(p.Line), style.MarginY(6))
 	bizboard.UnifiedIssueActivity(p, bizboard.UnifiedActivityProps{
+		Draft:             draft,
 		Timeline:          tl,
 		Comments:          comments,
 		Runs:              runs,
@@ -425,11 +437,13 @@ func (pg *Page) renderActiveMadeAndActivity(
 		OnFilterChange: func(next string) {
 			pg.SetActivityFilter(s, next)
 		},
-		OnSubmitComment: func(text string) {
-			_ = pg.CommentOnBoardIssue(s, iss.Id, text)
+		OnSubmitComment: func(text string) bool {
+			return nil == pg.CommentOnBoardIssue(s, iss.Id, text)
 		},
 		OnDeleteComment: func(commentID string) {
-			_ = pg.DeleteIssueComment(s, iss.Id, commentID)
+			if err := pg.DeleteIssueComment(s, iss.Id, commentID); err != nil {
+				s.NotifyError(uxText(s, "评论删除失败", "Could not delete comment"), err)
+			}
 		},
 		OnOpenRun: func(sessionID, _ string) {
 			if sessionID != "" {

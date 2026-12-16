@@ -344,7 +344,7 @@ func Select(selected *myui.Signal[string], open *myui.Signal[bool], options []Se
 		panel.Style(
 			style.Padding(4),
 			style.Gap(2),
-			style.MaxHeight(260),
+			style.MaxHeight(260), style.Overflow(style.Scroll),
 			style.Radius(DefaultRadii.LG),
 			style.Background(p.Elevated),
 			style.BorderWidth(1),

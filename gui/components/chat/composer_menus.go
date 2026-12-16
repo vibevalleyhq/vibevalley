@@ -416,7 +416,7 @@ func ModelPopover(p design.Palette, props ModelPopoverProps) {
 				if props.ListScroll != nil {
 					modelCol = modelCol.TrackScroll(props.ListScroll)
 				}
-				modelCol.Style(style.Width(style.Percent(100)), style.MaxHeight(260), style.Overflow(style.Scroll), style.Gap(2)).Children(func() {
+				modelCol.Style(style.Width(style.Percent(100)), style.MaxHeight(252), style.MinHeight(0), style.Overflow(style.Scroll), style.Padding(0, 5, 8, 0), style.Gap(2)).Children(func() {
 					myui.Dynamic(func() {
 						q := strings.ToLower(strings.TrimSpace(searchSig.Get()))
 						var directModels, orchModels []ModelOption
@@ -492,7 +492,7 @@ func ModelPopover(p design.Palette, props ModelPopoverProps) {
 						}
 					})
 					_, _, activeEffortTip := ThoughtLevelMeta(props.ActiveEffort, props.Zh)
-					design.Text(activeEffortTip, design.RoleCaption, p, style.TextColor(p.Muted), style.Padding(2, 6, 0, 6))
+					design.Text(activeEffortTip, design.RoleCaption, p, style.Width(style.Fill), style.NoShrink(true), style.TextColor(p.Muted), style.Padding(4, 6, 4, 6)).Tooltip(activeEffortTip)
 				})
 			})
 		})
@@ -559,7 +559,7 @@ func PermissionPolicyMenu(
 							myui.Row().Style(style.Align(style.Center), style.Gap(5)).Children(func() {
 								design.Text(label, design.RoleMuted, p, style.TextColor(p.Ink))
 								if cur == SessionPermModeBypass {
-									design.Tag(design.PickLocale(zh, "默认", "Default"), design.TagToneOk, p)
+									design.Tag(design.PickLocale(zh, "自动执行", "Auto-approve"), design.TagToneWait, p)
 								}
 							})
 							design.Text(hint, design.RoleCaption, p, style.TextColor(p.Muted))
@@ -573,7 +573,7 @@ func PermissionPolicyMenu(
 			myui.Box().Style(style.Width(style.Percent(100)), style.Height(1), style.Background(p.Line), style.Margin(4, 0, 4, 0))
 
 			qTitle := design.PickLocale(zh, "允许向我提问 (host)", "Allow agent questions (host)")
-			qHint := design.PickLocale(zh, "仅交互式提问等待 AnswerQuestion；关闭后无人值守自动跳过", "Wait for AnswerQuestion on prompts; auto-decline when off")
+			qHint := design.PickLocale(zh, "开启后助手会等待你回答，关闭后自动跳过提问", "Wait for your reply or skip questions when off")
 			myui.ButtonBase().
 				Label("chat-user-questions-toggle").
 				Tooltip(qTitle+" — "+qHint).

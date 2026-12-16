@@ -29,9 +29,9 @@ func TestBoardAllRPCsWired(t *testing.T) {
 	// Exercise all 6+1 board RPCs through Workbench actions and verify real Endpoint op strings.
 	wb.Board.MoveIssueStatus(sh, "iss-1", protocol.IssueStatusInProgress)
 	_ = wb.Board.CreateBoardIssue(sh, "New gateway retry policy", "Backoff details", "core-gateway", protocol.PriorityHigh)
-	_ = wb.Board.UpdateBoardIssue(sh, "iss-1", "Updated title", "Updated desc", protocol.PriorityUrgent)
+	_ = wb.Board.UpdateBoardIssue(sh, protocol.IssueUpdateInput{Id: "iss-1", Title: new("Updated title")})
 	_ = wb.Board.CommentOnBoardIssue(sh, "iss-1", "Looks good to ship")
-	_ = wb.Board.RefineBoardIssue(sh, "iss-1", "Clarify acceptance criteria")
+	_ = wb.Board.AppendIssueContext(sh, sh.Bridge.Board().Issues[0], "Clarify acceptance criteria")
 	_ = wb.Board.AttachIssueFile(sh, "iss-1", "evidence.md", "text/markdown", []byte("# Evidence"))
 	_ = wb.Board.DeleteBoardIssue(sh, "iss-2")
 	tester.Frame()

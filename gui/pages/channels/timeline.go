@@ -361,7 +361,7 @@ func (pg *Page) renderChannelTimelinePane(s *shell.Shell, p design.Palette) {
 									})
 								}
 								if !hasMsgs {
-									if activeCh != nil && (!tl.MessagesFetched || tl.MessagesLoading) {
+									if activeCh != nil && !tl.MessagesFetched {
 										rows = append(rows, chanTimelineRow{key: "loading:" + activeID, kind: chanRowLoading, activeID: activeID})
 									} else {
 										rows = append(rows, chanTimelineRow{key: "empty:" + activeID, kind: chanRowEmpty, activeID: activeID})
@@ -419,7 +419,7 @@ func (pg *Page) renderChannelTimelinePane(s *shell.Shell, p design.Palette) {
 												case chanRowLoading:
 													renderChannelTimelineSkeleton(p)
 												case chanRowEmpty:
-													renderChannelWelcome(p)
+													renderChannelWelcome(p, pg.snapshotChannelTimeline(s))
 												}
 											})
 									})

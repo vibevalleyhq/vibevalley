@@ -522,12 +522,6 @@ func TooltipBox(text string, p Palette) myui.Element {
 func ScrollContainer(p Palette, fn func()) myui.Element {
 	return myui.ScrollView().
 		Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0)).
-		ScrollbarStyle(myui.ScrollbarStyle{
-			ThumbWidth: 6,
-			Radius:     3,
-			Thumb:      p.Faint.Alpha(0.35),
-			Hover:      p.Muted.Alpha(0.6),
-			Active:     p.Muted.Alpha(0.8),
-		}).
+		ScrollbarStyle(p.scrollbarStyle()).
 		Children(fn)
 }

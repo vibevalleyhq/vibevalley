@@ -137,6 +137,13 @@ func (st *Page) handleBlockKeyIntercept(
 		}
 		st.mu.Unlock()
 		if overlayOpen {
+			if slashOpen {
+				if prefix, ok := slashPrefix(curVal); ok {
+					st.EditDraft.Set(prefix)
+					st.handleBlockDraftChange(s, noteID, blockID, prefix)
+					st.bumpBlock(s, blockID)
+				}
+			}
 			st.bumpOverlay(s)
 			return true
 		}
@@ -284,4 +291,15 @@ func (st *Page) LocateNote(s *shell.Shell, id string) bool {
 	}
 	st.mu.Unlock()
 	return false
+}
+
+func slashPrefix(draft string) (string, bool) {
+	if _, ok := extractSlashQuery(draft); !ok {
+		return "", false
+	}
+	if strings.HasPrefix(draft, "/") {
+		return "", true
+	}
+	prefix, _, ok := strings.CutLast(draft, " /")
+	return prefix, ok
 }

@@ -26,6 +26,7 @@ func RenderLayout(p design.Palette, props LayoutProps) {
 		RightPaneVisible:  props.RightPaneVisible,
 		SidebarWidth:      props.SidebarWidth,
 		RightPaneWidth:    props.RightPaneWidth,
+		MainMinW:          490,
 		SidebarMinW:       180,
 		SidebarMaxW:       420,
 		SidebarResetW:     256,

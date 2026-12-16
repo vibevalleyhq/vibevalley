@@ -466,12 +466,7 @@ func BaseDocumentForTemplate(template protocol.BaseTemplateKind, title string) B
 				statusCol,
 				starterBaseCol("c_issue", "工单", protocol.BaseColumnKindIssueRef, 140),
 			},
-			[]protocol.BaseRow{
-				starterRow("r1", 0, map[string]protocol.BaseCellValue{
-					"c_title":  TextCell(label + " - 第一条记录"),
-					"c_status": TextCell("todo"),
-				}),
-			},
+			[]protocol.BaseRow{},
 			[]protocol.BaseViewConfig{
 				starterView("v_table", "表格", protocol.BaseViewKindTable),
 				boardView,

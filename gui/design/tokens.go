@@ -644,10 +644,21 @@ func (p Palette) TagColors(tone TagTone) (bg, fg style.Color) {
 	}
 }
 
+func (p Palette) scrollbarStyle() myui.ScrollbarStyle {
+	return myui.ScrollbarStyle{
+		ThumbWidth: 4,
+		Radius:     2,
+		Thumb:      p.Faint.Alpha(0.35),
+		Hover:      p.Muted.Alpha(0.6),
+		Active:     p.Muted.Alpha(0.8),
+	}
+}
+
 // ToMyGoTheme builds a *myui.Theme synchronized with VibeValley's palette.
 func (p Palette) ToMyGoTheme() *myui.Theme {
 	return &myui.Theme{
 		Dark:           p.Dark,
+		ScrollbarStyle: p.scrollbarStyle(),
 		Background:     p.Page,
 		Surface:        p.Elevated,
 		SurfaceHover:   p.Hover,

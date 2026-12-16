@@ -96,7 +96,7 @@ func renderHeadingBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock
 		boxAttrs = append(boxAttrs, style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line))
 	}
 	myui.Box().
-		Label("block-heading-"+blk.ID).
+		Label("block-heading-" + blk.ID).
 		Style(boxAttrs...).
 		Children(func() {
 			RenderEditableOrRichText(p, ctx, blk, text, InlineTextStyle{
@@ -389,8 +389,11 @@ func renderCodeBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) {
 		}
 		code = blk.Kind.Code.Code
 	}
-	editing := myui.NewSignal(false)
+	editing := myui.NewSignal(ctx.isEditing(blk.ID))
 	codeDraft := myui.NewSignal(code)
+	if ctx.isEditing(blk.ID) && ctx.EditDraft != nil {
+		codeDraft = ctx.EditDraft
+	}
 	cur := blk
 
 	myui.Column().
@@ -422,7 +425,7 @@ func renderCodeBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) {
 									bk = design.ButtonSecondary
 								}
 								design.ActionButton(cl, bk, p).
-									Label("code-lang-"+blk.ID+"-"+cl).
+									Label("code-lang-"+blk.ID+"-"+cl).KeepFocus().
 									Style(style.Height(20), style.PaddingX(6)).
 									OnClick(func() {
 										if ctx.OnUpdateBlock == nil {
@@ -435,25 +438,48 @@ func renderCodeBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) {
 									})
 							}
 						})
-						design.ActionButton(locales.CommonEdit(), design.ButtonSecondary, p).
-							Label("code-edit-"+blk.ID).
-							Style(style.Height(22), style.PaddingX(8)).
-							OnClick(func() {
-								wasEditing := editing.Peek()
-								editing.Set(!wasEditing)
-								if wasEditing && ctx.OnUpdateBlock != nil {
-									next := cur
-									chosen := lang
-									next.Kind.Code = &protocol.BlockCode{Language: &chosen, Code: codeDraft.Peek()}
-									ctx.OnUpdateBlock(next)
-								}
-							})
+						myui.Dynamic(func() {
+							label := locales.CommonEdit()
+							if editing.Get() {
+								label = locales.NotesFinish()
+							}
+							design.ActionButton(label, design.ButtonSecondary, p).
+								Label("code-edit-"+blk.ID).KeepFocus().
+								Style(style.Height(22), style.PaddingX(8)).
+								OnClick(func() {
+									wasEditing := editing.Peek()
+									if !wasEditing && ctx.OnStartEdit != nil {
+										ctx.OnStartEdit(blk.ID, code)
+										return
+									}
+									editing.Set(!wasEditing)
+									if wasEditing && ctx.OnCommitEdit != nil {
+										ctx.OnCommitEdit(blk.ID, codeDraft.Peek())
+										return
+									}
+									if wasEditing && ctx.OnUpdateBlock != nil {
+										next := cur
+										chosen := lang
+										next.Kind.Code = &protocol.BlockCode{Language: &chosen, Code: codeDraft.Peek()}
+										ctx.OnUpdateBlock(next)
+									}
+								})
+						})
 					})
 			}
 
 			myui.Show(editing, func() {
 				inp := design.HeadlessTextArea(codeDraft)
+				inp.AutoFocus(myui.FocusOptions{})
 				inp.Label("code-textarea-" + blk.ID)
+				if ctx.isEditing(blk.ID) && ctx.OnDraftChange != nil {
+					inp.OnChange(func() { ctx.OnDraftChange(blk.ID, codeDraft.Peek()) })
+					inp.OnFocus(func(in bool) {
+						if !in && editing.Peek() && ctx.OnBlurEdit != nil {
+							ctx.OnBlurEdit(blk.ID, codeDraft.Peek())
+						}
+					})
+				}
 				inp.Lines(3, 16)
 				inp.Placeholder(locales.NotesCodePlaceholder())
 				inp.Style(

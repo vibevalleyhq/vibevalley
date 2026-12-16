@@ -16,6 +16,7 @@ type ThreePaneProps struct {
 	SidebarWidth     *myui.Signal[float32]
 	RightPaneWidth   *myui.Signal[float32]
 
+	MainMinW                                float32
 	SidebarMinW, SidebarMaxW, SidebarResetW float32
 	RightMinW, RightMaxW, RightResetW       float32
 
@@ -62,7 +63,9 @@ func ThreePane(p Palette, props ThreePaneProps) {
 	}
 
 	renderStageAndRight := func() {
-		myui.Row().
+		stage := myui.Row()
+		size := stage.Size()
+		stage.
 			Label(rightSplitLbl).
 			Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Width(style.Percent(100)), style.Height(style.Percent(100)), style.Overflow(style.Clip)).
 			Children(func() {
@@ -80,7 +83,11 @@ func ThreePane(p Palette, props ThreePaneProps) {
 								if props.RightPaneWidth != nil {
 									w = props.RightPaneWidth.Get()
 								}
-								return style.Px(ClampFloat32(w, rightMin, rightMax))
+								limit := rightMax
+								if width := size.Get().Width; props.MainMinW > 0 && width > 0 {
+									limit = min(limit, max(rightMin, width-props.MainMinW-6))
+								}
+								return style.Px(ClampFloat32(w, rightMin, limit))
 							}),
 							style.Height(style.Percent(100)),
 							style.MinHeight(0),
@@ -96,8 +103,9 @@ func ThreePane(p Palette, props ThreePaneProps) {
 			})
 	}
 
-	myui.Row().
-		Label(rootLbl).
+	root := myui.Row()
+	rootSize := root.Size()
+	root.Label(rootLbl).
 		Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Width(style.Percent(100)), style.Height(style.Percent(100)), style.Background(p.Page), style.Overflow(style.Clip)).
 		Children(func() {
 			myui.Row().
@@ -114,7 +122,13 @@ func ThreePane(p Palette, props ThreePaneProps) {
 									if props.SidebarWidth != nil {
 										w = props.SidebarWidth.Get()
 									}
-									return style.Px(ClampFloat32(w, sideMin, sideMax))
+									limit := sideMax
+									if props.MainMinW > 0 && props.RightPaneVisible != nil && props.RightPaneVisible() {
+										if rw := rootSize.Get().Width; rw > 0 {
+											limit = min(limit, max(sideMin, rw-props.MainMinW-rightMin-12))
+										}
+									}
+									return style.Px(ClampFloat32(w, sideMin, limit))
 								}),
 								style.Height(style.Percent(100)),
 								style.MinHeight(0),

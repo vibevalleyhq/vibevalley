@@ -310,7 +310,8 @@ func TestTeammateSetupActions(t *testing.T) {
 			}
 		}
 	}
-	if shown != 4 || len(all) != 14 {
+	// Four unavailable runtimes and one disabled worker.
+	if shown != 5 || len(all) != 14 {
 		t.Fatalf("worker filter showed %d of %d", shown, len(all)-1)
 	}
 	tc.click("Show Ready Runtimes")

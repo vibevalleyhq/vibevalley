@@ -186,6 +186,11 @@ func renderRichInlinesAligned(
 					prevRune = 0
 
 				case markdown.InlineSoftBreak:
+					if props.PreserveLineBreaks {
+						emitInlineText("\n", st, p, 0)
+						prevRune = 0
+						continue
+					}
 					emitInlineText(" ", st, p, 0)
 					prevRune = ' '
 

@@ -193,7 +193,7 @@ func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st I
 		Muted:          p.Faint,
 		Link:           p.Link,
 		Caret:          p.Accent,
-		Selection:      p.Selected,
+		Selection:      p.Accent.Alpha(0.23),
 		CodeFont:       design.DefaultTypography.Mono,
 		CodeSize:       codeSizeRatio,
 		Code:           p.Ink,
@@ -223,6 +223,7 @@ func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st I
 			return
 		}
 		quote := strings.TrimSpace(tx.Slice(s, e).String())
+		doc.SetSelection(e, e)
 		ctx.OnAddComment(bid, uint32(s), uint32(e), quote)
 	}
 
@@ -249,15 +250,13 @@ func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st I
 		})
 
 	wrapper.Children(func() {
-		// Selection-only floating format & inline comment bar: 0px vertical shift.
+		// Reserve space so adjacent blocks cannot paint over the selection toolbar.
 		myui.Show(hasSelection.Get, func() {
 			myui.Row().
 				Label("block-format-bar-"+bid).
 				KeepFocus().
 				Style(
-					style.Position(style.Absolute),
-					style.Bottom(-34),
-					style.Left(0),
+					style.NoShrink(true), style.AlignSelf(style.Start),
 					style.ZIndex(15),
 					style.Padding(3, 6),
 					style.Gap(2),
@@ -278,6 +277,7 @@ func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st I
 								syncDraftFromDoc()
 							})
 					}
+					design.Text(locales.NotesSelectedText(), design.RoleCaption, p)
 					formatAction("bold", "B", doc.ToggleBold)
 					formatAction("italic", "I", doc.ToggleItalic)
 					formatAction("strike", "S", doc.ToggleStrikethrough)

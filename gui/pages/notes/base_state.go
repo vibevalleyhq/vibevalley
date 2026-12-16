@@ -1,10 +1,14 @@
 package notes
 
 import (
-	"fmt"
+	"crypto/rand"
+	"maps"
+	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"vibevalley.dev/vibevalley/locales"
 
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
@@ -117,220 +121,207 @@ func (st *Page) activeBaseDocLocked(noteID string) *note.BaseDocument {
 	if doc, ok := st.BaseDocs[noteID]; ok && doc != nil {
 		return doc
 	}
-	if doc, ok := st.BaseDocs["note-tracker"]; ok && doc != nil {
-		return doc
-	}
-	fallback := note.BaseDocumentForTemplate(protocol.BaseTemplateKindBlank, "Base")
-	st.BaseDocs[noteID] = &fallback
-	return &fallback
+	return nil
 }
 
-func (st *Page) persistBaseDocRPC(s *shell.Shell, noteID string, doc *note.BaseDocument, summary string) {
-	if doc == nil {
-		return
+// Save the candidate sheet before publishing it. Failed writes retain the editor and its draft.
+func (st *Page) saveBaseSheet(s *shell.Shell, noteID string, doc *note.BaseDocument, sheet protocol.BaseSheet, summary string) bool {
+	next := *doc
+	next.Sheets = slices.Clone(doc.Sheets)
+	next.Sheets[0] = sheet
+	encoded, err := note.SerializeBaseDocument(&next)
+	st.mu.Lock()
+	live := st.ServerSynced
+	st.mu.Unlock()
+	if err != nil || (!st.writeNoteFileRPC(s, noteID, protocol.TypeSpec(protocol.NoteTypeBase).EntryPath, encoded, summary) && live) {
+		st.BaseError.Set(locales.NotesSaveSyncFailed())
+		return false
 	}
-	encoded, err := note.SerializeBaseDocument(doc)
-	if err == nil {
-		entryPath := protocol.TypeSpec(protocol.NoteTypeBase).EntryPath
-		st.writeNoteFileRPC(s, noteID, entryPath, encoded, summary)
+	st.mu.Lock()
+	if st.activeBaseDocLocked(noteID) != doc {
+		st.mu.Unlock()
+		return false
 	}
+	doc.Sheets[0] = sheet
+	st.BaseEditRowID, st.BaseEditColID = "", ""
+	st.mu.Unlock()
+	st.BaseError.Set("")
 	st.emitPresenceRPC(s, noteID, "base:"+noteID, summary)
+	return true
 }
 
 func (st *Page) addBaseRowRPC(s *shell.Shell, noteID string) string {
+	return st.addBaseRowWithCells(s, noteID, map[string]protocol.BaseCellValue{})
+}
+func (st *Page) addBaseRowWithCells(s *shell.Shell, noteID string, cells map[string]protocol.BaseCellValue) string {
+	if !st.finishBaseEdit(s, noteID) {
+		return ""
+	}
 	st.mu.Lock()
 	doc := st.activeBaseDocLocked(noteID)
 	if doc == nil || len(doc.Sheets) == 0 {
 		st.mu.Unlock()
 		return ""
 	}
-	sheet := &doc.Sheets[0]
-	st.BaseNextRowSeq++
-	rowID := fmt.Sprintf("r%d", st.BaseNextRowSeq)
-	cells := make(map[string]protocol.BaseCellValue, len(sheet.Columns))
-	for _, col := range sheet.Columns {
-		switch col.Kind {
-		case protocol.BaseColumnKindText:
-			cells[col.ID] = baseCellText(fmt.Sprintf("新增事项 %d", st.BaseNextRowSeq))
-		case protocol.BaseColumnKindSelect:
-			val := "Todo"
-			if col.Options != nil && len(*col.Options) > 0 {
-				val = (*col.Options)[0].Value
-			}
-			cells[col.ID] = baseCellText(val)
-		case protocol.BaseColumnKindNumber:
-			cells[col.ID] = baseCellNumber(3)
-		case protocol.BaseColumnKindDate:
-			cells[col.ID] = baseCellText("2026-12-15")
-		}
-	}
-	sheet.Rows = append(sheet.Rows, protocol.BaseRow{
-		ID:    rowID,
-		Cells: cells,
-	})
-	st.LastStatusMsg = "已新增行 " + rowID
+	sheet := doc.Sheets[0]
+	rowID := "r_" + rand.Text()
+	sheet.Rows = append(slices.Clip(sheet.Rows), protocol.BaseRow{ID: rowID, Cells: cells})
 	st.mu.Unlock()
-
-	if st.BaseSelectedID != nil {
-		st.BaseSelectedID.Set(rowID)
+	if !st.saveBaseSheet(s, noteID, doc, sheet, "add base row "+rowID) {
+		return ""
 	}
-	st.persistBaseDocRPC(s, noteID, doc, "add base row "+rowID)
+	st.BaseFilterQuery.Set("")
+	st.BaseSelectedID.Set(rowID)
+
 	st.bump(s)
 	return rowID
 }
 
 func (st *Page) addBaseColumnRPC(s *shell.Shell, noteID, name string, kind protocol.BaseColumnKind) string {
+	if !st.finishBaseEdit(s, noteID) {
+		return ""
+	}
 	st.mu.Lock()
 	doc := st.activeBaseDocLocked(noteID)
 	if doc == nil || len(doc.Sheets) == 0 {
 		st.mu.Unlock()
 		return ""
 	}
-	sheet := &doc.Sheets[0]
-	st.BaseNextColSeq++
-	colID := fmt.Sprintf("col_%d", st.BaseNextColSeq)
+	sheet := doc.Sheets[0]
+	colID := "col_" + rand.Text()
 	colName := strings.TrimSpace(name)
-	if colName == "" {
-		colName = fmt.Sprintf("新列 %d", st.BaseNextColSeq)
+	if problem := baseColumnProblem(sheet.Columns, colName); problem != "" {
+		st.mu.Unlock()
+		return ""
 	}
-	if kind == "" {
-		kind = protocol.BaseColumnKindText
-	}
-	col := protocol.BaseColumn{
-		ID:   colID,
-		Name: colName,
-		Kind: kind,
-	}
+	col := protocol.BaseColumn{ID: colID, Name: colName, Kind: kind}
 	if kind == protocol.BaseColumnKindSelect {
-		opts := []protocol.BaseSelectOption{
-			{Value: "Todo", Label: new("待办"), Color: new("slate")},
-			{Value: "Doing", Label: new("进行中"), Color: new("amber")},
-			{Value: "Done", Label: new("已完成"), Color: new("green")},
+		var opts []protocol.BaseSelectOption
+		for _, v := range strings.FieldsFunc(st.BaseOptions.Peek(), func(r rune) bool { return r == ',' || r == '，' || r == '\n' }) {
+			v = strings.TrimSpace(v)
+			if v != "" && !slices.ContainsFunc(opts, func(o protocol.BaseSelectOption) bool { return strings.EqualFold(o.Value, v) }) {
+				opts = append(opts, protocol.BaseSelectOption{Value: v, Label: new(v)})
+			}
+		}
+		if len(opts) == 0 {
+			st.mu.Unlock()
+			return ""
 		}
 		col.Options = &opts
 	}
-	sheet.Columns = append(sheet.Columns, col)
-	st.LastStatusMsg = "已新增列 " + colName
+	sheet.Columns = append(slices.Clip(sheet.Columns), col)
 	st.mu.Unlock()
+	if !st.saveBaseSheet(s, noteID, doc, sheet, "add base column "+colName) {
+		return ""
+	}
 	if st.baseAddColSig != nil {
 		st.baseAddColSig.Set(false)
 	}
 
 	if st.BaseNewColName != nil {
 		st.BaseNewColName.Set("")
+		st.BaseOptions.Set("")
 	}
-	st.persistBaseDocRPC(s, noteID, doc, "add base column "+colName)
+
 	st.bump(s)
 	return colID
 }
 
-func (st *Page) updateBaseCellRPC(s *shell.Shell, noteID, rowID, colID string, colKind protocol.BaseColumnKind, rawValue string) {
+func baseColumnProblem(cols []protocol.BaseColumn, name string) string {
+	if name == "" {
+		return locales.NotesColumnName()
+	}
+	for _, c := range cols {
+		if strings.EqualFold(c.Name, name) {
+			return locales.NotesDuplicateColumn()
+		}
+	}
+	return ""
+}
+
+func baseDisplay(col protocol.BaseColumn, raw string) string {
+	if col.Kind == protocol.BaseColumnKindSelect {
+		if col.Options != nil {
+			for _, opt := range *col.Options {
+				if opt.Value == raw && opt.Label != nil {
+					return *opt.Label
+				}
+			}
+		}
+		return baseStatusDisplay(raw)
+	}
+	return raw
+}
+
+func (st *Page) updateBaseCellRPC(s *shell.Shell, noteID, rowID, colID string, kind protocol.BaseColumnKind, raw string) bool {
 	st.mu.Lock()
 	doc := st.activeBaseDocLocked(noteID)
 	if doc == nil || len(doc.Sheets) == 0 {
 		st.mu.Unlock()
-		return
+		return false
 	}
-	sheet := &doc.Sheets[0]
-	for i := range sheet.Rows {
-		if sheet.Rows[i].ID != rowID {
-			continue
-		}
-		if sheet.Rows[i].Cells == nil {
-			sheet.Rows[i].Cells = make(map[string]protocol.BaseCellValue)
-		}
-		switch colKind {
-		case protocol.BaseColumnKindNumber:
-			if v, err := strconv.ParseFloat(strings.TrimSpace(rawValue), 64); err == nil {
-				sheet.Rows[i].Cells[colID] = baseCellNumber(v)
-			} else {
-				sheet.Rows[i].Cells[colID] = baseCellText(rawValue)
-			}
-		default:
-			sheet.Rows[i].Cells[colID] = baseCellText(rawValue)
-		}
-		break
-	}
-	st.BaseEditRowID = ""
-	st.BaseEditColID = ""
-	st.LastStatusMsg = fmt.Sprintf("已更新单元格 %s.%s", rowID, colID)
-	st.mu.Unlock()
-
-	st.persistBaseDocRPC(s, noteID, doc, "update base cell "+rowID+"."+colID)
-	st.bump(s)
-}
-
-func nextBaseSelectOption(col protocol.BaseColumn, cur string) string {
-	if col.Options != nil && len(*col.Options) > 0 {
-		opts := *col.Options
-		for i, o := range opts {
-			if o.Value == cur {
-				return opts[(i+1)%len(opts)].Value
-			}
-		}
-		return opts[0].Value
-	}
-	switch strings.ToLower(strings.TrimSpace(cur)) {
-	case "todo":
-		return "Doing"
-	case "doing":
-		return "Done"
-	default:
-		return "Todo"
-	}
-}
-
-func (st *Page) cycleBaseSort(s *shell.Shell, columns []protocol.BaseColumn) {
-	st.mu.Lock()
-	if len(columns) == 0 {
+	sheet := doc.Sheets[0]
+	sheet.Rows = slices.Clone(sheet.Rows)
+	problem := setBaseCell(&sheet, rowID, colID, kind, raw)
+	if problem != "" {
 		st.mu.Unlock()
-		return
-	}
-	if st.BaseSortColID == "" {
-		st.BaseSortColID = columns[0].ID
-		st.BaseSortDesc = false
-	} else if !st.BaseSortDesc {
-		st.BaseSortDesc = true
-	} else {
-		nextIdx := 0
-		for i, col := range columns {
-			if col.ID == st.BaseSortColID {
-				nextIdx = i + 1
-				break
-			}
-		}
-		if nextIdx >= len(columns) {
-			st.BaseSortColID = ""
-			st.BaseSortDesc = false
-		} else {
-			st.BaseSortColID = columns[nextIdx].ID
-			st.BaseSortDesc = false
-		}
+		st.BaseError.Set(problem)
+		return false
 	}
 	st.mu.Unlock()
+	if !st.saveBaseSheet(s, noteID, doc, sheet, "update base cell "+rowID+"."+colID) {
+		return false
+	}
 	st.bump(s)
+	return true
 }
 
-func (st *Page) cycleBaseGroupBy(s *shell.Shell, columns []protocol.BaseColumn) {
-	st.mu.Lock()
-	var candidates []string
-	for _, col := range columns {
-		if col.Kind == protocol.BaseColumnKindSelect || col.Kind == protocol.BaseColumnKindDate || col.Kind == protocol.BaseColumnKindAgentRef {
-			candidates = append(candidates, col.ID)
-		}
-	}
-	if len(candidates) > 0 {
-		nextIdx := 0
-		for i, cid := range candidates {
-			if cid == st.BaseGroupByCol {
-				nextIdx = (i + 1) % len(candidates)
-				break
+func setBaseCell(sheet *protocol.BaseSheet, rowID, colID string, kind protocol.BaseColumnKind, raw string) string {
+	var row *protocol.BaseRow
+	for i := range sheet.Rows {
+		if sheet.Rows[i].ID == rowID {
+			if row != nil {
+				return locales.NotesAmbiguousRow()
 			}
+			row = &sheet.Rows[i]
 		}
-		st.BaseGroupByCol = candidates[nextIdx]
 	}
-	st.mu.Unlock()
-	st.bump(s)
+	if row == nil || kind == protocol.BaseColumnKindFormula {
+		return locales.NotesAmbiguousRow()
+	}
+	cells := maps.Clone(row.Cells)
+	if cells == nil {
+		cells = make(map[string]protocol.BaseCellValue)
+	}
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		delete(cells, colID)
+	} else {
+		val := note.TextCell(raw)
+		switch kind {
+		case protocol.BaseColumnKindNumber, protocol.BaseColumnKindRating:
+			v, err := strconv.ParseFloat(trimmed, 64)
+			if err != nil || math.IsInf(v, 0) || math.IsNaN(v) {
+				return locales.NotesInvalidNumber()
+			}
+			val = note.NumberCell(v)
+		case protocol.BaseColumnKindDate:
+			if _, err := time.Parse(time.DateOnly, trimmed); err != nil {
+				return locales.NotesInvalidDate()
+			}
+			val = note.TextCell(trimmed)
+		case protocol.BaseColumnKindIssueRef:
+			val = protocol.BaseCellValue{Tag: protocol.BaseCellValueTagIssueRef, IssueId: protocol.IssueId(raw)}
+		}
+		cells[colID] = val
+	}
+	for _, err := range note.ValidateRowCells(sheet, &rowID, cells, sheet.Rows) {
+		if err.ColumnID == colID {
+			return err.ColumnName + " · " + err.Message
+		}
+	}
+	row.Cells = cells
+	return ""
 }
 
 func (st *Page) shiftBaseRowDateRPC(s *shell.Shell, noteID, rowID, dateColID string, deltaDays int) string {
@@ -341,30 +332,24 @@ func (st *Page) shiftBaseRowDateRPC(s *shell.Shell, noteID, rowID, dateColID str
 		return ""
 	}
 	sheet := &doc.Sheets[0]
-	var nextDate string
-	for i := range sheet.Rows {
-		if sheet.Rows[i].ID != rowID {
+	for _, row := range sheet.Rows {
+		if row.ID != rowID {
 			continue
 		}
-		cur := strings.TrimSpace(note.CellAsText(sheet.Rows[i].Cells[dateColID]))
-		t, err := time.Parse("2006-01-02", cur)
+		current := note.CellAsText(row.Cells[dateColID])
+		st.mu.Unlock()
+		t, err := time.Parse(time.DateOnly, current)
 		if err != nil {
-			t = time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)
+			return ""
 		}
-		nextDate = t.AddDate(0, 0, deltaDays).Format("2006-01-02")
-		if sheet.Rows[i].Cells == nil {
-			sheet.Rows[i].Cells = make(map[string]protocol.BaseCellValue)
+		next := t.AddDate(0, 0, deltaDays).Format(time.DateOnly)
+		if st.updateBaseCellRPC(s, noteID, rowID, dateColID, protocol.BaseColumnKindDate, next) {
+			return next
 		}
-		sheet.Rows[i].Cells[dateColID] = baseCellText(nextDate)
-		break
+		return ""
 	}
-	st.LastStatusMsg = fmt.Sprintf("已调整 %s 排期至 %s", rowID, nextDate)
 	st.mu.Unlock()
-	if nextDate != "" {
-		st.persistBaseDocRPC(s, noteID, doc, fmt.Sprintf("shift %s date to %s", rowID, nextDate))
-		st.bump(s)
-	}
-	return nextDate
+	return ""
 }
 
 func firstColumnOfKind(columns []protocol.BaseColumn, kind protocol.BaseColumnKind) *protocol.BaseColumn {

@@ -152,7 +152,7 @@ func (pg *Page) renderToolbar(s *shell.Shell, p design.Palette, q *inboxQueue, l
 		}
 		if idle {
 			var call myui.Element
-			if layout != wide {
+			if layout != wide || len(q.items) == 0 {
 				call = design.IconButton("call", locales.InboxStartCall(), false, p)
 			} else {
 				call = design.ActionButtonWithIcon("call", locales.InboxStartCall(), design.ButtonSecondary, p)

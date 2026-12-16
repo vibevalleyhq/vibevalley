@@ -159,6 +159,7 @@ func shareCardTextRoom(cfg ShareCardConfig, height, frame, watermark int) int {
 }
 
 var (
+	cardSquareFont = style.Of(design.FontSans(), style.FontSize(21), style.FixedLineHeight(32))
 	cardPaperFont  = style.Of(design.FontSans(), style.FontSize(15), style.FixedLineHeight(shareCardLineHeight(ShareCardStylePaper)))
 	cardCameraFont = style.Of(design.FontSans(), style.FontSize(13.5), style.FixedLineHeight(shareCardLineHeight(ShareCardStyleCamera)))
 	cardDarkFont   = style.Of(design.FontSans(), style.FontSize(14.5), style.FixedLineHeight(shareCardLineHeight(ShareCardStyleAurora)))
@@ -183,6 +184,10 @@ func (m *cardBodyMetrics) mount(cfg ShareCardConfig, limit, room int) myui.Eleme
 		font = cardCameraFont
 	case ShareCardStyleAurora, ShareCardStyleObsidian:
 		font = cardDarkFont
+	}
+	if cfg.Aspect == ShareCardAspectSquare && cfg.Style == ShareCardStylePaper && !cfg.ShowImage && utf8.RuneCountInString(text) <= 120 {
+		font = cardSquareFont
+		lines = max(1, room/32)
 	}
 	body := myui.Text(text).Style(font, style.MaxLines(lines))
 	if m != nil {

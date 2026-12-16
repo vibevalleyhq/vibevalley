@@ -172,7 +172,7 @@ func BuildComposerPlaceholder(s *shell.Shell, tl TimelineSnapshot) string {
 // #090: dynamic context-aware composer placeholder showing bound repo & responder.
 func buildChannelComposerPlaceholder(s *shell.Shell, tl TimelineSnapshot) string {
 	zh := isChannelZh(s)
-	if tl.Unavailable {
+	if tl.Unavailable && (tl.ActiveCh == nil || tl.ActiveCh.Type != protocol.ChannelTypeDirect) {
 		return fmt.Sprintf("%s #%s: %s", locales.ChannelsMessage(), tl.DisplayName, locales.ChannelsOrchestratorUnavailableHumansOnly())
 	}
 	if tl.ActiveCh != nil && tl.ActiveCh.Type == protocol.ChannelTypeDirect {
@@ -447,11 +447,6 @@ func connectorDisplayLabel(s *shell.Shell, id protocol.ConnectorID) string {
 
 // #103 + #082: render connector backlog alert (>100 pending) and 1-step AI provider onboarding banner.
 func (pg *Page) renderChannelConnectorBacklogBanner(s *shell.Shell, p design.Palette, collab *protocol.CollabSlice) {
-	if !pg.hasConfiguredAIProvider(s) && pg.RenderNoProviderBanner != nil {
-		myui.Box().Style(style.Width(style.Percent(100)), style.Padding(8, 14, 0, 14), style.NoShrink(true)).Children(func() {
-			pg.RenderNoProviderBanner(s, p)
-		})
-	}
 	ex := pg.getExtra()
 	pg.extraMu.Lock()
 	ux := getChannelUXLocked(ex)

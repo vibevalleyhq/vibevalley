@@ -19,6 +19,9 @@ func (pg *Page) SaveIssueBodyBlocks(s *shell.Shell, noteID protocol.NoteId, bloc
 	if s == nil || s.Bridge == nil || noteID == "" {
 		return nil
 	}
+	return pg.writeIssueBody(s, noteID, blocks, true)
+}
+func (pg *Page) writeIssueBody(s *shell.Shell, noteID protocol.NoteId, blocks []protocol.DocBlock, refresh bool) error {
 	doc := note.DocDocument{
 		Version: note.DocSchemaVersion,
 		Blocks:  blocks,
@@ -30,21 +33,41 @@ func (pg *Page) SaveIssueBodyBlocks(s *shell.Shell, noteID protocol.NoteId, bloc
 	ex := pg.ensureExtra()
 	pg.extraMu.Lock()
 	ext := ensureBoardExtLocked(ex)
-	ext.bodyDocBlocks[noteID] = append([]protocol.DocBlock(nil), blocks...)
+	hash := ext.bodyDocHash[noteID]
 	pg.extraMu.Unlock()
-
-	mime := "application/json"
-	origin := "board-editor"
-	_, err = s.Bridge.Call(context.Background(), protocol.EndpointNoteFileWrite.Op(), protocol.NoteFileWriteRequest{
-		ID:     noteID,
-		Origin: &origin,
-		Files: []protocol.NoteFileWriteItem{{
-			Path:    note.DocFilePath,
-			Content: string(rawBytes),
-			Mime:    &mime,
-		}},
+	mime, origin := "application/json", note.NoteUserOrigin
+	item := protocol.NoteFileWriteItem{Path: note.DocFilePath, Content: string(rawBytes), Mime: &mime}
+	if hash != "" {
+		item.ExpectedHash = &hash
+	}
+	result, err := shell.CallRPC[protocol.NoteFileWriteResult](context.Background(), s, protocol.EndpointNoteFileWrite, protocol.NoteFileWriteRequest{
+		ID: noteID, Origin: &origin, Files: []protocol.NoteFileWriteItem{item},
 	})
-	ex.bumpModalMeta(s)
+	if err == nil && result.Suggestions != nil && len(*result.Suggestions) > 0 {
+		err = fmt.Errorf("body write returned a suggestion")
+	}
+	pg.extraMu.Lock()
+	// Failed writes stay editable locally, but never advance the server revision.
+	ext.bodyDocBlocks[noteID] = blocks
+	firstFailure := err != nil && !ext.bodyFailed[noteID]
+	recovered := err == nil && ext.bodyFailed[noteID]
+	if err != nil {
+		ext.bodyFailed[noteID] = true
+	} else {
+		delete(ext.bodyFailed, noteID)
+		for _, file := range result.Files {
+			if file.Path == note.DocFilePath {
+				ext.bodyDocHash[noteID] = file.Hash
+			}
+		}
+	}
+	pg.extraMu.Unlock()
+	if firstFailure {
+		s.NotifyError(uxText(s, "正文未保存，草稿保留在本窗口", "Body not saved. Draft kept in this window"), err)
+	}
+	if refresh || firstFailure || recovered {
+		ex.bumpModalMeta(s)
+	}
 	return err
 }
 
@@ -53,7 +76,7 @@ func (pg *Page) ApplyIssueBodyOps(s *shell.Shell, noteID protocol.NoteId, ops []
 	if s == nil || s.Bridge == nil || noteID == "" || len(ops) == 0 {
 		return nil
 	}
-	origin := "board-editor"
+	origin := note.NoteUserOrigin
 	dv, err := shell.CallRPC[protocol.DocView](context.Background(), s, protocol.EndpointNoteDocApplyOps, protocol.NoteDocApplyOpsRequest{
 		ID:     noteID,
 		Ops:    ops,

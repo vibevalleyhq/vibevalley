@@ -158,7 +158,7 @@ func TestAppearancePanelFullControls(t *testing.T) {
 	if preview.Peek() != "Fira Code" {
 		t.Fatalf("focus should preview Fira Code, got %q", preview.Peek())
 	}
-	if !tt.HasText("Fira Code · 13pt") {
+	if !tt.HasText("Fira Code · 13 pt × 100% = 13 pt") {
 		t.Fatalf("specimen meta should follow focus preview")
 	}
 	query.Set("zed")

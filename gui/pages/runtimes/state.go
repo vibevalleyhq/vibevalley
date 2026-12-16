@@ -499,14 +499,11 @@ func runtimeStatusDotColor(rt protocol.RuntimeInfo, p design.Palette) style.Colo
 		}
 		return p.Faint
 	case protocol.InstallationStatusUnsupported:
-		if rt.Installation.Unsupported != nil && rt.Installation.Unsupported.SignInCommand != nil {
-			return p.Wheat
-		}
-		return p.Berry
+		return p.Wheat
 	case protocol.InstallationStatusChecking:
 		return p.Water
 	default:
-		return p.Berry
+		return p.Faint
 	}
 }
 
@@ -522,7 +519,7 @@ func runtimeHeroBadge(s *shell.Shell, rt protocol.RuntimeInfo, p design.Palette)
 	case protocol.InstallationStatusChecking:
 		return p.Hover, p.Muted, p.Water, locales.RuntimesChecking()
 	default:
-		return p.BadSoft, p.Berry, p.Berry, locales.RuntimesNotFound()
+		return p.Hover, p.Muted, p.Faint, locales.RuntimesNotFound()
 	}
 }
 

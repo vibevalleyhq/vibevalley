@@ -76,3 +76,24 @@ func TestDatePropertyKeepsEncodedDay(t *testing.T) {
 	}
 	assertCleanTester(t, tt)
 }
+
+func TestDateRangeGuardKeepsPickerOpen(t *testing.T) {
+	now := time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC)
+	first := now.AddDate(0, 0, 1).UnixMilli()
+	var got int64
+	tt := myui.NewTesterWith(func() {
+		bizboard.DatePropertyEditor(design.LightPalette, bizboard.DatePropertyEditorProps{MinDay: &first, OnChange: func(v *int64) { got = *v }})
+	}, 600, 640, myui.TesterOptions{Now: now})
+	defer tt.Close()
+	tt.Frame()
+	bdClick(t, tt, "date-editor")
+	bdClick(t, tt, "date-editor-today")
+	bdMust(t, tt, "date-editor-invalid")
+	if got != 0 {
+		t.Fatal("invalid date escaped the picker")
+	}
+	bdClick(t, tt, "date-editor-plus1d")
+	if got != first {
+		t.Fatal("equal start and due days must be allowed")
+	}
+}

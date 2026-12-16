@@ -513,9 +513,11 @@ func (s *Shell) renderRailNavSlot(it NavItem, badge navBadgeInfo, compact bool, 
 		attrs = append(attrs, style.Hover(style.Background(p.Hover)))
 	}
 
-	myui.ButtonBase().
-		Label(title).Key("rail-" + string(it.Route)).
-		Tooltip(buildNavTooltip(title, badge)).
+	slot := myui.ButtonBase().Label(title).Key("rail-" + string(it.Route))
+	if compact || buildNavTooltip(title, badge) != title {
+		slot.Tooltip(buildNavTooltip(title, badge))
+	}
+	slot.
 		Style(attrs...).
 		OnClick(func() { s.Navigate(targetPath) }).
 		Children(func() {

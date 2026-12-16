@@ -377,6 +377,9 @@ func BuildContextStarterPrompts(repo *RepoEntry, issues []protocol.Issue, zh boo
 		})
 	}
 	for _, iss := range issues {
+		if iss.Repo == nil || *iss.Repo != repo.Name && *iss.Repo != repo.Path {
+			continue
+		}
 		if iss.Status == protocol.IssueStatusDone || iss.Status == protocol.IssueStatusCanceled {
 			continue
 		}

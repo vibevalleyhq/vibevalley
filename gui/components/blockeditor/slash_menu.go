@@ -65,6 +65,7 @@ func DefaultSlashCommands() []SlashCommand {
 
 // SlashMenuProps configures the pure block-editor slash command palette (supports both Insert and Turn Into).
 type SlashMenuProps struct {
+	AutoFocus       bool
 	Items           []SlashCommand
 	Query           string
 	TurnIntoMode    bool
@@ -101,6 +102,7 @@ func SlashMenu(p design.Palette, props SlashMenuProps) {
 	querySig := myui.NewSignal(props.Query)
 	activeIdx := myui.NewSignal(0)
 
+	var composing func() bool
 	triggerCmd := func(cmd SlashCommand) {
 		if props.OnSelectCommand != nil {
 			props.OnSelectCommand(cmd)
@@ -114,7 +116,7 @@ func SlashMenu(p design.Palette, props SlashMenuProps) {
 		Label("notes-slash-menu").
 		KeepFocus().
 		Style(
-			style.Width(style.Percent(100)),
+			style.Width(style.Percent(100)), style.MaxHeight(310), style.Overflow(style.Scroll), style.Radius(design.DefaultRadii.LG),
 			style.PaddingX(12),
 			style.PaddingY(8),
 			style.Gap(8),
@@ -124,6 +126,9 @@ func SlashMenu(p design.Palette, props SlashMenuProps) {
 			style.NoShrink(true),
 		).
 		OnKey(func(k myui.KeyEvent) bool {
+			if composing != nil && composing() {
+				return false
+			}
 			filtered := FilterSlashCommands(baseItems, querySig.Peek())
 			switch k.Key {
 			case myui.KeyEscape:
@@ -169,6 +174,10 @@ func SlashMenu(p design.Palette, props SlashMenuProps) {
 						style.TextColor(p.Ink),
 					)
 					inp := design.BareInput(querySig, p)
+					composing = inp.Composing
+					if props.AutoFocus {
+						inp.AutoFocus(myui.FocusOptions{})
+					}
 					inp.Placeholder(locales.NotesSlashFilter())
 					inp.OnChange(func() { activeIdx.Set(0) })
 					inp.Label("notes-slash-search").

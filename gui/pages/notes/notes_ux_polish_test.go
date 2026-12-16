@@ -208,20 +208,12 @@ func TestNotesUX046SlashCommandFilteringAndKeyboardInsert(t *testing.T) {
 		t.Fatalf("expected /todo + Enter to create Todo block, got %s", gotKind)
 	}
 
-	// Execute /image -> inserts media block and opens asset panel.
+	// Picking media must not create an empty generation block on cancel.
+	before := len(st.DocBlocks)
 	_, imgItems, _ := filterNotesSlashCommands(sh, "/image")
 	st.executeSlashCommand(sh, "note-oauth", "b2", imgItems[0])
-	st.mu.Lock()
-	assetOpen := st.AssetPanelOpen
-	hasMedia := false
-	for _, blk := range st.DocBlocks {
-		if blk.Kind.Type == protocol.BlockKindTypeMedia {
-			hasMedia = true
-		}
-	}
-	st.mu.Unlock()
-	if !assetOpen || !hasMedia {
-		t.Fatalf("expected /image to insert media block and open AssetPanelOpen, assetOpen=%v hasMedia=%v", assetOpen, hasMedia)
+	if !st.AssetPanelOpen || len(st.DocBlocks) != before {
+		t.Fatal("image command must open the picker without inserting a placeholder")
 	}
 
 	// Execute /share -> invokes OnOpenShareCard.

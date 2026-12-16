@@ -47,7 +47,6 @@ func (pg *Page) renderTodoDetailBannerAndTalk(
 	p design.Palette,
 	ex *boardExtraState,
 	iss protocol.Issue,
-	saveFn func(),
 ) {
 	nowMs := time.Now().UnixMilli()
 	norm := normalizeBoardStatus(iss.Status)
@@ -62,8 +61,6 @@ func (pg *Page) renderTodoDetailBannerAndTalk(
 	ps := ensureBoardParityLocked(ex)
 	refineOpen := ps.refineOpen
 	refineText := ps.refineText
-	saveState := ps.todoSaveState
-	edited := ps.todoEdited || ex.editTitle.Peek() != iss.Title || ex.editDesc.Peek() != iss.Description
 	pg.extraMu.Unlock()
 
 	talkProps := bizboard.TodoTalkCardProps{
@@ -75,7 +72,10 @@ func (pg *Page) renderTodoDetailBannerAndTalk(
 		RefineOpen:  refineOpen,
 		Text:        refineText,
 		OnDraft: func(words string) {
-			_ = pg.RefineBoardIssue(s, iss.Id, words)
+			if err := pg.AppendIssueContext(s, iss, words); err != nil {
+				s.NotifyError(locales.BoardRefineFailed(), err)
+				return
+			}
 			pg.extraMu.Lock()
 			pSt := ensureBoardParityLocked(ex)
 			pSt.refineOpen = false
@@ -92,42 +92,17 @@ func (pg *Page) renderTodoDetailBannerAndTalk(
 	}
 	talkVisible := bizboard.TodoTalkVisible(isBacklog, talkProps)
 
-	if !talkVisible && (iss.QueuedAt == nil || *iss.QueuedAt <= 0) && !edited && saveState == bizboard.SaveIdle {
+	if !talkVisible && (iss.QueuedAt == nil || *iss.QueuedAt <= 0) {
 		return
 	}
 
 	myui.Column().Label("issue-todo-detail-bar").Style(style.Width(style.Percent(100)), style.Gap(10)).Children(func() {
 		if iss.QueuedAt != nil && *iss.QueuedAt > 0 {
 			bizboard.QueuedBanner(p, bizboard.QueuedBannerProps{
-				AgoText: bizboard.UnifiedShortMoment(*iss.QueuedAt, nowMs, nil),
+				NeedsRepo: iss.Repo == nil || *iss.Repo == "", AgoText: bizboard.UnifiedShortMoment(*iss.QueuedAt, nowMs, nil),
 				OnUnqueue: func() {
 					pg.MoveIssueStatus(s, iss.Id, protocol.IssueStatusBacklog)
 				},
-			})
-		}
-
-		if edited || saveState != bizboard.SaveIdle {
-			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.End), style.Gap(8)).Children(func() {
-				bizboard.TodoSaveBar(p, bizboard.TodoSaveBarProps{
-					Edited:  edited,
-					CanSave: edited && saveState != bizboard.SaveSaving,
-					State:   saveState,
-					OnSave: func() {
-						pg.extraMu.Lock()
-						ensureBoardParityLocked(ex).todoSaveState = bizboard.SaveSaving
-						pg.extraMu.Unlock()
-						ex.bumpModalMeta(s)
-						if saveFn != nil {
-							saveFn()
-						}
-						pg.extraMu.Lock()
-						pSt := ensureBoardParityLocked(ex)
-						pSt.todoEdited = false
-						pSt.todoSaveState = bizboard.SaveSaved
-						pg.extraMu.Unlock()
-						ex.bumpModalMeta(s)
-					},
-				})
 			})
 		}
 

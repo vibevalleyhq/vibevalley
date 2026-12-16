@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/client/bridge"
@@ -150,6 +151,10 @@ func (b *blockingRefreshBackend) Call(_ context.Context, op string, _ json.RawMe
 }
 
 func TestCatalogStoreRefreshRuntimeDeduplicatesAndTracksRefreshingState(t *testing.T) {
+	synctest.Test(t, checkConcurrentRuntimeRefresh)
+}
+
+func checkConcurrentRuntimeRefresh(t *testing.T) {
 	stub := &blockingRefreshBackend{
 		started: make(chan struct{}),
 		release: make(chan struct{}),
@@ -171,6 +176,8 @@ func TestCatalogStoreRefreshRuntimeDeduplicatesAndTracksRefreshingState(t *testi
 	}
 
 	<-stub.started
+	// Wait until both callers have parked before releasing the first RPC.
+	synctest.Wait()
 	if !st.Catalog.IsRuntimeRefreshing("claude") {
 		t.Fatal("expected IsRuntimeRefreshing(claude) == true while refresh is in flight")
 	}

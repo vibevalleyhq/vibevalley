@@ -219,7 +219,11 @@ func (pg *Page) renderBoardKanbanPersistent(s *shell.Shell, p design.Palette, ex
 					if count <= 0 {
 						return
 					}
-					label := uxText(s, fmt.Sprintf("右侧还有 %d 列 →", count), fmt.Sprintf("More columns (%d) →", count))
+					label := boardColumnTitle(s, visibleCols[max(0, len(visibleCols)-count)])
+					if count > 1 {
+						label += fmt.Sprintf(" +%d", count-1)
+					}
+					label += " →"
 					design.ActionButton(label, design.ButtonSecondary, p).Label("board-more-columns").OnClick(func() {
 						// Advance one viewport at a time on narrow windows.
 						step := max(laneWidth+boardLaneGap, float32(math.Floor(float64((availW+boardLaneGap)/(laneWidth+boardLaneGap))))*(laneWidth+boardLaneGap))
@@ -470,12 +474,7 @@ func (pg *Page) renderBoardKanbanLaneList(
 			case boardLaneRowFiltered:
 				design.Text(uxText(s, fmt.Sprintf("本列无匹配，已隐藏 %d 张", r.hidden), fmt.Sprintf("No matches · %d hidden", r.hidden)), design.RoleMuted, p, style.PaddingY(16), style.PaddingX(8)).Label("board-filtered-" + string(colStatus))
 			case boardLaneRowEmptyPrimary:
-				design.EmptyCard(
-					locales.BoardLaneEmpty(boardColumnTitle(s, col)),
-					locales.BoardEmptyLaneHint(),
-					"", "", nil,
-					p,
-				)
+				design.Text(locales.BoardLaneEmpty(boardColumnTitle(s, col)), design.RoleMuted, p, style.Padding(12))
 			case boardLaneRowEmptyMinimal:
 				myui.Row().Style(style.Width(style.Percent(100)), style.PaddingY(32), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
 					myui.Box().Style(style.Width(32), style.Height(1), style.Radius(design.DefaultRadii.Full), style.Background(p.Line))

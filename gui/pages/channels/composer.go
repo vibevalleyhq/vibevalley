@@ -118,38 +118,13 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 						pg.track(s)
 						tl := pg.snapshotChannelTimeline(s)
 						if tl.Unavailable {
-							myui.Row().
-								Label("channel-readiness-alert").
-								Style(
-									style.Width(style.Percent(100)),
-									style.Padding(4, 4, 4, 12),
-									style.Gap(8),
-									style.Align(style.Center),
-									style.Justify(style.SpaceBetween),
-									style.Background(p.BadSoft),
-								).
-								Children(func() {
-									myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.Align(style.Center)).Children(func() {
-										design.Icon("warn", 14, p.Berry)
-										design.Text(locales.ChannelsCanTReplyYet(), design.RoleMuted, p, style.TextColor(p.Berry), style.SingleLine(true))
-									})
-									myui.ButtonBase().Label(locales.ChannelsSettings()).Style(
-										style.Height(24),
-										style.PaddingX(8),
-										style.NoShrink(true),
-										style.Align(style.Center),
-										style.Justify(style.Center),
-										style.Radius(design.DefaultRadii.MD),
-										style.Background(p.Page),
-										style.BorderWidth(1),
-										style.BorderColor(p.Line),
-										style.Cursor(style.CursorPointer),
-									).OnClick(func() {
-										s.Navigate("/settings/providers")
-									}).Children(func() {
-										design.Text(locales.ChannelsSettings(), design.RoleMuted, p, style.TextColor(p.Berry), style.SingleLine(true))
-									})
-								})
+							myui.Box().Label("channel-readiness-alert").Style(style.Width(style.Fill)).Children(func() {
+								if pg.RenderNoProviderBanner != nil {
+									pg.RenderNoProviderBanner(s, p)
+									return
+								}
+								design.ActionButton(locales.ChannelsCanTReplyYet(), design.ButtonSecondary, p).OnClick(func() { s.Navigate("/settings/providers") })
+							})
 						}
 
 						if tl.PendingNote != "" || tl.PendingAttach != "" {
@@ -375,14 +350,12 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 										pg.bump(s)
 									})
 								}
-								design.IconButton("command", locales.ChannelsSlashCommand(), false, p).Label("channel-composer-command").OnClick(func() {
-									if pg.ChannelDraft != nil {
-										cur := pg.ChannelDraft.Get()
-										if !strings.HasPrefix(cur, "/") {
-											pg.ChannelDraft.Set("/" + cur)
-										}
-									}
-									pg.bump(s)
+								menu := design.Menu(nil, p)
+								menu.Trigger.Label("channel-composer-command").Tooltip(locales.ChannelsSlashCommand()).Style(style.Padding(6), style.Cursor(style.CursorPointer)).Children(func() { design.Icon("command", 16, p.Muted) })
+								menu.Popup(214, func() {
+									menu.Item("search", locales.ChannelsSearchChannel(), "", false, func() { pg.OpenChannelPanel(s, ChannelPanelSearch, nil) })
+									menu.Item("pin", locales.ChannelsPinnedMessages(), "", false, func() { pg.OpenChannelPanel(s, ChannelPanelPins, nil); _ = pg.LoadChannelPins(s, tl.ActiveID) })
+									menu.Item("react", locales.ChannelsEmoji(), "", false, func() { pg.OpenEmojiPicker(s, "") })
 								})
 							})
 						})
@@ -438,7 +411,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 								tl := pg.snapshotChannelTimeline(s)
 								hasDraft := (pg.ChannelDraft != nil && strings.TrimSpace(pg.ChannelDraft.Get()) != "") || tl.PendingNote != "" || tl.PendingAttach != ""
 								available := ready(tl)
-								canSend := available && hasDraft
+								canSend := available && hasDraft && (pg.ChannelDraft == nil || strings.TrimSpace(pg.ChannelDraft.Get()) != "/")
 								workingSessID := ""
 								if available && !tl.Unavailable && !hasDraft {
 									if ss := s.Bridge.Sessions(); ss != nil {

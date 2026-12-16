@@ -88,8 +88,8 @@ func TestNarrowChatFeedNoMessageOverlapAndNoDraftBadges(t *testing.T) {
 
 func TestWelcomePromptsWrapWithinConversation(t *testing.T) {
 	const title = "Implement Refresh Token rotation"
-	repo := &RepoEntry{Changes: []GitChange{{Path: "internal/api/http.go"}}}
-	cards := BuildContextStarterPrompts(repo, []protocol.Issue{{Number: 5, Title: title}}, false)[:2]
+	repo := &RepoEntry{Name: "demo", Changes: []GitChange{{Path: "internal/api/http.go"}}}
+	cards := BuildContextStarterPrompts(repo, []protocol.Issue{{Number: 4, Title: "Unlinked"}, {Number: 5, Title: title, Repo: &repo.Name}}, false)[:2]
 	if !strings.Contains(cards[1].Title, title) {
 		t.Fatalf("starter title was truncated before layout: %q", cards[1].Title)
 	}

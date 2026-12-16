@@ -13,9 +13,9 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/internal/protocol"
-
 	"vibevalley.dev/vibevalley/gui/widgets"
+	"vibevalley.dev/vibevalley/internal/note"
+	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -48,8 +48,6 @@ func (pg *Page) renderIssueBodySection(
 		}
 		if strings.HasPrefix(bodyKey, "mat:") {
 			myui.Dynamic(func() {
-				shell.TrackSeqSig(s.BoardSeq)
-				s.TrackRev()
 				_ = ex.modalMetaRev.Get()
 				iss, board, _, _ := lookupIssue()
 				if iss == nil {
@@ -73,7 +71,19 @@ func (pg *Page) renderMaterializedBodyEditor(
 	bodyID := iss.BodyNoteId
 	pg.extraMu.Lock()
 	ext := ensureBoardExtLocked(ex)
-	blocks := append([]protocol.DocBlock(nil), ext.bodyDocBlocks[bodyID]...)
+	if !ext.bodyDocLoaded[bodyID] {
+		failed := ext.bodyLoadFailed[bodyID]
+		pg.extraMu.Unlock()
+		if failed {
+			design.ActionButtonWithIcon("refresh", uxText(s, "无法读取正文，重试", "Unable to load description · Retry"), design.ButtonSecondary, p).Label("issue-body-retry-load").OnClick(func() { pg.ensureIssueBodyDocLoaded(s, iss) })
+		} else {
+			myui.Text(uxText(s, "正在读取正文…", "Loading description…")).Style(style.TextColor(p.Muted))
+		}
+		return
+	}
+	failed := ext.bodyFailed[bodyID]
+	blocks := ext.bodyDocBlocks[bodyID]
+	slash := ext.bodySlash
 	sugs := append([]protocol.Suggestion(nil), ext.bodySuggestions[bodyID]...)
 	comments := append([]protocol.NoteCommentThread(nil), ext.bodyComments[bodyID]...)
 	rawPeers := append([]protocol.NotePresence(nil), ext.bodyPresences[bodyID]...)
@@ -136,20 +146,24 @@ func (pg *Page) renderMaterializedBodyEditor(
 			pg.renderBodySuggestionsBanner(s, p, iss, sugs)
 		}
 
-		if len(blocks) == 0 {
-			myui.Row().Style(style.Width(style.Percent(100)), style.Padding(10), style.Gap(8), style.Align(style.Center),
-				style.Radius(design.DefaultRadii.MD), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
-				myui.Text(uxText(s, "已关联正文文档，点击添加段落块。", "Linked body document — add a block to start editing.")).Style(
-					style.Grow(1), design.FontSans(), style.FontSize(12), style.TextColor(p.Muted))
-				design.ActionButtonWithIcon("add", uxText(s, "添加段落", "Add Paragraph"), design.ButtonSecondary, p).
-					Label("issue-body-add-first-block").
-					OnClick(func() {
-						blk := blockeditor.DefaultBlockForKind(protocol.BlockKindTypeProse)
-						_ = pg.SaveIssueBodyBlocks(s, bodyID, []protocol.DocBlock{blk})
-					})
+		if failed {
+			myui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+				myui.Text(uxText(s, "正文未保存 · 草稿仅在本窗口", "Unsaved · Draft in this window")).Style(style.TextColor(p.Ink))
+				design.ActionButton(uxText(s, "重试", "Retry"), design.ButtonSecondary, p).Label("issue-body-retry").OnClick(func() { _ = pg.SaveIssueBodyBlocks(s, bodyID, pg.bodyBlocks(ex, bodyID)) })
+				design.ActionButton(uxText(s, "复制草稿", "Copy draft"), design.ButtonSecondary, p).Label("issue-body-copy").OnClick(func() {
+					pg.flushBody(s, ex, false)
+					myui.Current().WriteClipboard(note.BlocksToMarkdown(pg.bodyBlocks(ex, bodyID)))
+				})
 			})
 		}
-
+		if len(blocks) == 0 {
+			myui.ButtonBase().Label("issue-body-add-first-block").Style(style.Width(style.Percent(100)), style.MinHeight(58), style.Align(style.Start), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).OnClick(func() {
+				b := newBodyBlock(protocol.BlockKindTypeProse, 0)
+				pg.editBodyResult(s, ex, bodyID, []protocol.DocBlock{b}, b.ID, 0)
+			}).Children(func() {
+				myui.Text(uxText(s, "添加描述，输入 / 插入内容…", "Add a description or type / for blocks…")).Style(design.FontSans(), style.FontSize(14), style.TextColor(p.Muted))
+			})
+		}
 		var issuesList []protocol.Issue
 		if board != nil {
 			issuesList = board.Issues
@@ -174,98 +188,6 @@ func (pg *Page) renderMaterializedBodyEditor(
 				pg.renderIssueAcceptanceCard(s, p, ex, iss, protocol.NoteId(noteID))
 				return true
 			},
-			OnStartEdit: func(blockID, initialText string) {
-				pg.extraMu.Lock()
-				ext := ensureBoardExtLocked(ex)
-				ext.bodyEditBlockID = blockID
-				pg.extraMu.Unlock()
-				editDraft.Set(initialText)
-				ex.bumpModalMeta(s)
-			},
-			OnStartEditAt: func(blockID, initialText string, caretOffset int) {
-				pg.extraMu.Lock()
-				ext := ensureBoardExtLocked(ex)
-				ext.bodyEditBlockID = blockID
-				ext.bodyPendingCaret = caretOffset
-				pg.extraMu.Unlock()
-				editDraft.Set(initialText)
-				ex.bumpModalMeta(s)
-			},
-			OnCancelEdit: func(_ string) {
-				pg.extraMu.Lock()
-				ensureBoardExtLocked(ex).bodyEditBlockID = ""
-				pg.extraMu.Unlock()
-				ex.bumpModalMeta(s)
-			},
-			OnCommitEdit: func(blockID, text string) {
-				pg.extraMu.Lock()
-				ensureBoardExtLocked(ex).bodyEditBlockID = ""
-				pg.extraMu.Unlock()
-				next := updateBlockTextInTree(blocks, blockID, text)
-				_ = pg.SaveIssueBodyBlocks(s, bodyID, next)
-			},
-			OnUpdateBlock: func(updated protocol.DocBlock) {
-				next := replaceBlockInTree(blocks, updated)
-				_ = pg.SaveIssueBodyBlocks(s, bodyID, next)
-			},
-			OnInsertBlockAfter: func(afterID string, blk protocol.DocBlock) {
-				next := insertBlockAfterInTree(blocks, afterID, blk)
-				_ = pg.SaveIssueBodyBlocks(s, bodyID, next)
-			},
-			OnDeleteBlock: func(blockID string) {
-				next := deleteBlockFromTree(blocks, blockID)
-				op := protocol.DocMutationOp{
-					Op:          protocol.DocMutationOpDeleteBlock,
-					DeleteBlock: &protocol.DocMutationDeleteBlock{BlockId: blockID},
-				}
-				_ = pg.ApplyIssueBodyOps(s, bodyID, []protocol.DocMutationOp{op})
-				_ = pg.SaveIssueBodyBlocks(s, bodyID, next)
-			},
-			OnMoveBlock: func(blockID string, up bool) {
-				next := moveBlockInTree(blocks, blockID, up)
-				_ = pg.SaveIssueBodyBlocks(s, bodyID, next)
-			},
-			OnIndentBlock: func(blockID string) {
-				if next, ok := blockeditor.IndentBlock(blocks, blockID); ok {
-					_ = pg.SaveIssueBodyBlocks(s, bodyID, next)
-				}
-			},
-			OnOutdentBlock: func(blockID string) {
-				if next, ok := blockeditor.OutdentBlock(blocks, blockID); ok {
-					_ = pg.SaveIssueBodyBlocks(s, bodyID, next)
-				}
-			},
-			OnDropBlock: func(draggedID, targetID string, edge blockeditor.DropEdge) {
-				next := blockeditor.ApplyDropEdge(blocks, draggedID, targetID, edge)
-				_ = pg.SaveIssueBodyBlocks(s, bodyID, next)
-			},
-			OnSplitBlock: func(blockID, beforeText, afterText string) {
-				next, newID := splitBlockInTree(blocks, blockID, beforeText, afterText)
-				pg.extraMu.Lock()
-				ext := ensureBoardExtLocked(ex)
-				ext.bodyEditBlockID = newID
-				ext.bodyPendingCaret = 0
-				pg.extraMu.Unlock()
-				editDraft.Set(afterText)
-				_ = pg.SaveIssueBodyBlocks(s, bodyID, next)
-			},
-			OnMergeBackward: func(blockID, currentText string) bool {
-				next, prevID, caret, ok := mergeBackwardInTree(blocks, blockID, currentText)
-				if !ok {
-					return false
-				}
-				pg.extraMu.Lock()
-				ext := ensureBoardExtLocked(ex)
-				ext.bodyEditBlockID = prevID
-				ext.bodyPendingCaret = caret
-				pg.extraMu.Unlock()
-				_ = pg.SaveIssueBodyBlocks(s, bodyID, next)
-				return true
-			},
-			OnTableMutate: func(blockID, op string, a, b int32, text *string) {
-				next := mutateTableInTree(blocks, blockID, op, a, b, text)
-				_ = pg.SaveIssueBodyBlocks(s, bodyID, next)
-			},
 			OnAddComment: func(blockID string, startOffset, endOffset uint32, quote string) {
 				pg.beginBodyCommentDraft(s, ex, blockID, startOffset, endOffset, quote)
 			},
@@ -279,10 +201,14 @@ func (pg *Page) renderMaterializedBodyEditor(
 				ex.bumpModalMeta(s)
 			},
 			OnAcceptSuggestion: func(sugID string) {
-				_ = pg.AcceptBodySuggestion(s, iss, protocol.SuggestionId(sugID))
+				if err := pg.AcceptBodySuggestion(s, iss, protocol.SuggestionId(sugID)); err != nil {
+					s.NotifyError(uxText(s, "无法更新建议", "Could not update suggestion"), err)
+				}
 			},
 			OnRejectSuggestion: func(sugID string) {
-				_ = pg.RejectBodySuggestion(s, bodyID, protocol.SuggestionId(sugID))
+				if err := pg.RejectBodySuggestion(s, bodyID, protocol.SuggestionId(sugID)); err != nil {
+					s.NotifyError(uxText(s, "无法更新建议", "Could not update suggestion"), err)
+				}
 			},
 			OnNavigateNote: func(targetNoteID string) {
 				if targetNoteID != "" {
@@ -315,6 +241,14 @@ func (pg *Page) renderMaterializedBodyEditor(
 				pg.extraMu.Unlock()
 				ex.bumpModalMeta(s)
 			},
+		}
+		pg.bindBodyEditor(s, ex, bodyID, ctx)
+		if slash != nil && slash.note == bodyID {
+			ctx.RenderAfterBlock = func(bid string) {
+				if bid == slash.anchor {
+					pg.renderBodyCommands(s, p, ex, slash)
+				}
+			}
 		}
 		if len(blocks) > 0 || railOpen {
 			myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Gap(16), style.Align(style.Start)).Children(func() {
@@ -367,10 +301,14 @@ func (pg *Page) renderMaterializedBodyEditor(
 							pg.deleteBodyComment(s, ex, bodyID, cid)
 						},
 						OnAcceptSuggestion: func(sugID string) {
-							_ = pg.AcceptBodySuggestion(s, iss, protocol.SuggestionId(sugID))
+							if err := pg.AcceptBodySuggestion(s, iss, protocol.SuggestionId(sugID)); err != nil {
+								s.NotifyError(uxText(s, "无法更新建议", "Could not update suggestion"), err)
+							}
 						},
 						OnRejectSuggestion: func(sugID string) {
-							_ = pg.RejectBodySuggestion(s, bodyID, protocol.SuggestionId(sugID))
+							if err := pg.RejectBodySuggestion(s, bodyID, protocol.SuggestionId(sugID)); err != nil {
+								s.NotifyError(uxText(s, "无法更新建议", "Could not update suggestion"), err)
+							}
 						},
 					})
 				}
@@ -401,18 +339,31 @@ func (pg *Page) renderBodySuggestionsBanner(
 			myui.Row().Label("issue-suggestion-"+string(cur.ID)).Style(
 				style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8),
 			).Children(func() {
-				myui.Textf("%s · %s", cur.Author, cur.Path).Style(
+				preview := cur.Path
+				if cur.Change.Content != nil && cur.Path == note.DocFilePath {
+					if doc, err := note.ParseDocDocument(*cur.Change.Content); err == nil {
+						preview = strings.Join(strings.Fields(note.BlocksToMarkdown(doc.Blocks)), " ")
+					}
+				}
+				if cur.Change.Summary != nil && *cur.Change.Summary != "" {
+					preview = *cur.Change.Summary
+				}
+				design.Ellipsis(cur.Author+" · "+preview, design.RoleBody, p,
 					style.Grow(1), style.MinWidth(0), design.FontSans(), style.FontSize(12), style.TextColor(p.Ink))
 				myui.Row().Style(style.Gap(4), style.NoShrink(true)).Children(func() {
 					design.ActionButton(uxText(s, "采纳", "Accept"), design.ButtonPrimary, p).
 						Label("issue-suggestion-accept-" + string(cur.ID)).
 						OnClick(func() {
-							_ = pg.AcceptBodySuggestion(s, iss, cur.ID)
+							if err := pg.AcceptBodySuggestion(s, iss, cur.ID); err != nil {
+								s.NotifyError(uxText(s, "无法更新建议", "Could not update suggestion"), err)
+							}
 						})
 					design.ActionButton(uxText(s, "拒绝", "Reject"), design.ButtonGhost, p).
 						Label("issue-suggestion-reject-" + string(cur.ID)).
 						OnClick(func() {
-							_ = pg.RejectBodySuggestion(s, iss.BodyNoteId, cur.ID)
+							if err := pg.RejectBodySuggestion(s, iss.BodyNoteId, cur.ID); err != nil {
+								s.NotifyError(uxText(s, "无法更新建议", "Could not update suggestion"), err)
+							}
 						})
 				})
 			})
@@ -631,7 +582,7 @@ func (pg *Page) renderIssueChecklistBlock(
 		s.TrackRev()
 		checklist := ParseMarkdownChecklist(ex.editDesc.Get())
 		iss, _, _, _ := lookupIssue()
-		if len(checklist) == 0 || iss == nil {
+		if len(checklist) == 0 || iss == nil || !isSyntheticBodyNoteID(iss.Id, iss.BodyNoteId) {
 			return
 		}
 		checkedCount := 0
@@ -681,87 +632,4 @@ func (pg *Page) renderIssueChecklistBlock(
 			}
 		})
 	})
-}
-
-func updateBlockTextInTree(blocks []protocol.DocBlock, blockID, text string) []protocol.DocBlock {
-	out := make([]protocol.DocBlock, len(blocks))
-	for i, blk := range blocks {
-		if blk.ID == blockID {
-			if ptr := blk.Kind.PrimaryTextPtr(); ptr != nil {
-				*ptr = text
-			}
-		}
-		if blk.Children != nil && len(*blk.Children) > 0 {
-			ch := updateBlockTextInTree(*blk.Children, blockID, text)
-			blk.Children = &ch
-		}
-		out[i] = blk
-	}
-	return out
-}
-
-func replaceBlockInTree(blocks []protocol.DocBlock, target protocol.DocBlock) []protocol.DocBlock {
-	out := make([]protocol.DocBlock, len(blocks))
-	for i, blk := range blocks {
-		if blk.ID == target.ID {
-			out[i] = target
-			continue
-		}
-		if blk.Children != nil && len(*blk.Children) > 0 {
-			ch := replaceBlockInTree(*blk.Children, target)
-			blk.Children = &ch
-		}
-		out[i] = blk
-	}
-	return out
-}
-
-func insertBlockAfterInTree(blocks []protocol.DocBlock, afterID string, inserted protocol.DocBlock) []protocol.DocBlock {
-	out := make([]protocol.DocBlock, 0, len(blocks)+1)
-	found := false
-	for _, blk := range blocks {
-		if blk.Children != nil && len(*blk.Children) > 0 {
-			ch := insertBlockAfterInTree(*blk.Children, afterID, inserted)
-			blk.Children = &ch
-		}
-		out = append(out, blk)
-		if blk.ID == afterID {
-			out = append(out, inserted)
-			found = true
-		}
-	}
-	if !found && afterID == "" {
-		out = append(out, inserted)
-	}
-	return out
-}
-
-func deleteBlockFromTree(blocks []protocol.DocBlock, blockID string) []protocol.DocBlock {
-	out := make([]protocol.DocBlock, 0, len(blocks))
-	for _, blk := range blocks {
-		if blk.ID == blockID {
-			continue
-		}
-		if blk.Children != nil && len(*blk.Children) > 0 {
-			ch := deleteBlockFromTree(*blk.Children, blockID)
-			blk.Children = &ch
-		}
-		out = append(out, blk)
-	}
-	return out
-}
-
-func moveBlockInTree(blocks []protocol.DocBlock, blockID string, up bool) []protocol.DocBlock {
-	out := append([]protocol.DocBlock(nil), blocks...)
-	for i := range out {
-		if out[i].ID == blockID {
-			if up && i > 0 {
-				out[i-1], out[i] = out[i], out[i-1]
-			} else if !up && i+1 < len(out) {
-				out[i], out[i+1] = out[i+1], out[i]
-			}
-			return out
-		}
-	}
-	return out
 }

@@ -106,7 +106,7 @@ func renderAgentsScrollBody(s *shell.Shell, p design.Palette, st *Page) {
 	var readyWorkers []protocol.Agent
 	var unavailableWorkers []protocol.Agent
 	for _, ag := range visibleWorkers {
-		if isAgentRuntimeReady(ag, runtimeByID) {
+		if ag.Enabled && isAgentRuntimeReady(ag, runtimeByID) {
 			readyWorkers = append(readyWorkers, ag)
 		} else {
 			unavailableWorkers = append(unavailableWorkers, ag)

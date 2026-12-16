@@ -58,6 +58,12 @@ func TestTokensAndMotionOverride(t *testing.T) {
 		t.Fatalf("TonePage missing")
 	}
 	theme := dark.ToMyGoTheme()
+	for _, p := range []design.Palette{design.LightPalette, dark} {
+		bar := (myui.ScrollbarStyle{}).Resolve(p.ToMyGoTheme())
+		if bar.ThumbWidth != 4 || bar.Radius != 2 || bar.TrackWidth <= bar.ThumbWidth {
+			t.Fatalf("unexpected scrollbar geometry: %+v", bar)
+		}
+	}
 	if !theme.Dark || theme.Accent != dark.Accent {
 		t.Fatalf("ToMyGoTheme mismatch")
 	}

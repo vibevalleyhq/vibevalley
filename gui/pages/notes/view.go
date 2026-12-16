@@ -22,6 +22,22 @@ func (st *Page) Render(s *shell.Shell) {
 	st.ensureSignalsInitialized()
 	st.scheduleNotesBootstrap(s)
 
+	myui.DynamicOn(func() bool { _ = st.docRev.Get(); st.mu.Lock(); defer st.mu.Unlock(); return st.uxLocked().PresentMode }, func(present bool) {
+		if present {
+			myui.Dynamic(func() {
+				_ = st.docRev.Get()
+				snap := st.snapshotNotesDoc()
+				st.mu.Lock()
+				blocks := cloneDocBlocksSlice(st.DocBlocks)
+				st.mu.Unlock()
+				renderNotesPresentView(p, s, st, snap.activeEntry, blocks)
+			})
+			return
+		}
+		renderNotesWorkbench(p, s, st)
+	})
+}
+func renderNotesWorkbench(p design.Palette, s *shell.Shell, st *Page) {
 	workbench := myui.Row()
 	panels := st.notesPanels(workbench.Size())
 	workbench.
@@ -44,6 +60,9 @@ func (st *Page) Render(s *shell.Shell) {
 							_ = s.Rev.Get()
 						}
 						snap := st.snapshotNotesChrome()
+						if snap.activeEntry.ID == "" && snap.activeTab == notesTabEditor {
+							return
+						}
 						switch snap.activeTab {
 						case notesTabLibrary:
 							renderNotesLibraryTopBar(p, s, st)
@@ -52,10 +71,7 @@ func (st *Page) Render(s *shell.Shell) {
 						default:
 							renderNotesTopBar(p, s, st, snap.activeEntry, snap.activeTab, snap.activeVersion, len(snap.pendingSugs), panels.Get().drawerReplacesRail)
 						}
-						st.mu.Lock()
-						inlineSlash := st.EditingBlockID != "" && snap.activeTab == notesTabEditor
-						st.mu.Unlock()
-						if snap.slashMenuOpen && !inlineSlash {
+						if snap.slashMenuOpen && snap.activeTab != notesTabEditor {
 							renderNotesSlashMenu(p, s, st, snap.activeEntry)
 						}
 						if snap.unfurlOpen {
@@ -98,8 +114,9 @@ func renderNotesBasePersistent(p design.Palette, s *shell.Shell, st *Page) {
 		snap := st.snapshotNotesDoc()
 		st.mu.Lock()
 		vk := st.BaseViewKind
+		loaded := st.activeBaseDocLocked(snap.activeEntry.ID) != nil
 		st.mu.Unlock()
-		return snap.activeEntry.ID + "|" + string(vk)
+		return fmt.Sprintf("%s|%s|%t", snap.activeEntry.ID, vk, loaded)
 	}, func(key string) {
 		noteID, _, _ := strings.Cut(key, "|")
 		renderNotesBaseView(p, s, st, noteID)
@@ -111,8 +128,19 @@ func renderNotesTabBody(p design.Palette, s *shell.Shell, st *Page, panels myui.
 		if st.docRev != nil {
 			_ = st.docRev.Get()
 		}
-		return st.snapshotNotesDoc().activeTab
+		snap := st.snapshotNotesDoc()
+		if snap.activeEntry.ID == "" && snap.activeTab == notesTabEditor {
+			return notesTab("empty")
+		}
+		return snap.activeTab
 	}, func(tab notesTab) {
+		if tab == notesTab("empty") {
+			myui.Column().Label("notes-empty").Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(12)).Children(func() {
+				design.Text(locales.NotesNoPages(), design.RoleHeading, p)
+				design.ActionButtonWithIcon("add", locales.NotesNewDoc(), design.ButtonPrimary, p).OnClick(func() { st.NewDocument(s) })
+			})
+			return
+		}
 		if tab == notesTabMarkdown {
 			s.PersistentScroll(p, "notes:markdown", func() {
 				if st.docRev != nil {
@@ -188,7 +216,7 @@ func (st *Page) notesPanels(size myui.Reader[myui.Size]) myui.Reader[notesPanelL
 		}
 		const reader = 440
 		right := drawer
-		replace := drawer > 0 && w < notesTreeStripWidth+reader+notesCommentWidth+drawer
+		replace := drawer > 0
 		if !replace && st.ActiveTab == notesTabEditor && !st.uxLocked().OutlineHidden {
 			right += notesCommentWidth
 		}
@@ -268,8 +296,13 @@ func renderNotesSidebar(p design.Palette, s *shell.Shell, st *Page, collapse fun
 						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 							design.IconButton("search", locales.NotesSearchNotes(), searchOpen, p).
 								OnClick(func() {
+									if !searchOpen {
+										st.commitEditDraftIfDirty(s, st.SelectedNoteID.Peek(), true)
+									} else {
+										st.SearchQuery.Set("")
+									}
 									st.mu.Lock()
-									st.SearchOpen = !st.SearchOpen
+									st.SearchOpen = !searchOpen
 									st.mu.Unlock()
 									st.bump(s)
 								})
@@ -298,6 +331,13 @@ func renderNotesSidebar(p design.Palette, s *shell.Shell, st *Page, collapse fun
 										}
 										for _, it := range items {
 											cur := it
+											if cur.label == "notes-new-subpage" {
+												if snap.activeEntry.ID == "" {
+													continue
+												}
+												design.Divider(p)
+												cur.text += " · " + nfTruncateRunes(snap.activeEntry.Title, 12)
+											}
 											myui.ButtonBase().
 												Label(cur.label).
 												Style(
@@ -376,7 +416,17 @@ func renderNotesSidebar(p design.Palette, s *shell.Shell, st *Page, collapse fun
 				return open || q != ""
 			}, func() {
 				myui.Box().Style(style.PaddingX(10), style.PaddingTop(6), style.NoShrink(true)).Children(func() {
-					design.SearchFieldWithHint(st.SearchQuery, locales.NotesFilterNotes(), "", p).Style(style.Width(style.Percent(100)))
+					design.SearchFieldWithOptions(st.SearchQuery, design.SearchFieldOptions{Placeholder: locales.NotesFilterNotes(), AutoFocus: true, OnTextKey: func(k myui.TextKey) bool {
+						if k.Key != myui.KeyEscape {
+							return false
+						}
+						st.SearchQuery.Set("")
+						st.mu.Lock()
+						st.SearchOpen = false
+						st.mu.Unlock()
+						st.bumpChrome(s)
+						return true
+					}}, p).Style(style.Width(style.Percent(100)))
 				})
 			})
 
@@ -418,16 +468,33 @@ func renderNotesSidebar(p design.Palette, s *shell.Shell, st *Page, collapse fun
 							if favOnly && !e.Favorite && e.ID != selectedID {
 								continue
 							}
-							if q != "" && !strings.Contains(strings.ToLower(e.Title), q) {
+							text := e.Title
+							if e.Preview != nil && e.Preview.Doc != nil {
+								text += " " + e.Preview.Doc.Excerpt
+							}
+							if q != "" && e.ID == selectedID {
+								st.mu.Lock()
+								var body strings.Builder
+								for _, blk := range st.DocBlocks {
+									body.WriteByte(' ')
+									body.WriteString(docBlockPlainText(blk))
+								}
+								text += body.String()
+								st.mu.Unlock()
+							}
+							if q != "" && !strings.Contains(strings.ToLower(text), q) {
 								continue
 							}
-							if e.ParentID == "" {
+							if q != "" || e.ParentID == "" {
 								roots = append(roots, e)
 							} else {
 								childrenByParent[e.ParentID] = append(childrenByParent[e.ParentID], e)
 							}
 						}
 
+						if q != "" && len(roots) == 0 {
+							design.Text(locales.NotesNoPagesFound(), design.RoleMuted, p, style.Padding(8))
+						}
 						visited := make(map[string]bool, len(entries))
 						var renderBranch func(node noteEntry, depth int)
 						renderBranch = func(node noteEntry, depth int) {
@@ -452,113 +519,20 @@ func renderNotesSidebar(p design.Palette, s *shell.Shell, st *Page, collapse fun
 		})
 }
 
-func renderNoteTreeRow(p design.Palette, s *shell.Shell, st *Page, entry noteEntry, depth int, hasKids, expanded, active bool) {
-	st.mu.Lock()
-	ux := st.uxLocked()
-	isRenaming, isMoving, renameDraft := ux.RenamingNoteID == entry.ID, ux.MovingNoteID == entry.ID, ux.RenameDraft
-	entriesCopy := append([]noteEntry(nil), st.Entries...)
-	st.mu.Unlock()
-
-	padLeft := float32(11 + depth*12)
-	if isRenaming {
-		myui.Row().Label("note-tree-rename-row-"+entry.ID).Style(style.Width(style.Percent(100)), style.Height(28), style.PaddingLeft(padLeft), style.PaddingRight(6), style.Gap(4), style.Align(style.Center)).Children(func() {
-			inp := design.BareInput(renameDraft, p)
-			inp.Label("note-tree-rename-input-" + entry.ID)
-			inp.Style(style.Grow(1), style.Height(24), style.PaddingX(6), style.Radius(design.DefaultRadii.SM), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Accent), style.FontSize(12), style.TextColor(p.Ink)).AutoFocus(myui.FocusOptions{PreventScroll: true})
-			inp.OnSubmit(func() { st.optimisticRenameNoteRPC(s, entry.ID, renameDraft.Get()) })
-			design.CompactIconButton("check", locales.CommonSave(), design.CompactToneDefault, p).Label("note-tree-rename-confirm-" + entry.ID).OnClick(func() { st.optimisticRenameNoteRPC(s, entry.ID, renameDraft.Get()) })
-			design.CompactIconButton("close", locales.CommonCancel(), design.CompactToneDefault, p).Label("note-tree-rename-cancel-" + entry.ID).OnClick(func() {
-				st.mu.Lock()
-				st.uxLocked().RenamingNoteID = ""
-				st.mu.Unlock()
-				st.bumpChrome(s)
-			})
-		})
-		return
-	}
-
-	bg, fg := style.Transparent, p.Muted
-	if active {
-		bg, fg = p.Selected, p.Ink
-	}
-	rowEl := myui.ButtonBase().Label("note-tree-"+entry.ID).
-		Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Height(28), style.PaddingLeft(padLeft), style.PaddingRight(6), style.Gap(4), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Radius(design.DefaultRadii.MD), style.Background(bg), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
-		OnClick(func() { st.selectAndLoadNoteRPC(s, entry) }).
-		Children(func() {
-			myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.Align(style.Center), style.Overflow(style.Clip)).Children(func() {
-				design.Icon(noteEntryIconName(entry), 13, fg)
-				design.Ellipsis(entry.Title, design.RoleMuted, p, style.Grow(1), style.MinWidth(0), style.TextColor(fg))
-			})
-			if active {
-				myui.Row().Style(style.Gap(2), style.Align(style.Center), style.NoShrink(true)).Children(func() {
-					design.CompactIconButton("edit", "重命名", design.CompactToneDefault, p).Label("note-tree-rename-" + entry.ID).OnClick(func() { st.beginRenameNote(s, entry) })
-					design.CompactIconButton("folder", "移动目录", design.CompactToneDefault, p).Label("note-tree-move-" + entry.ID).OnClick(func() {
-						st.mu.Lock()
-						ux := st.uxLocked()
-						if ux.MovingNoteID == entry.ID {
-							ux.MovingNoteID = ""
-						} else {
-							ux.MovingNoteID = entry.ID
-						}
-						st.mu.Unlock()
-						st.bumpChrome(s)
-					})
-					design.CompactIconButton("delete", locales.CommonDelete(), design.CompactToneDanger, p).Label("note-tree-delete-" + entry.ID).OnClick(func() { st.softDeleteNoteRPC(s, entry) })
-				})
-			}
-			if hasKids {
-				chevIcon := "next"
-				if expanded {
-					chevIcon = "choose"
-				}
-				myui.ButtonBase().Label("note-tree-toggle-"+entry.ID).Style(style.Width(16), style.Height(16), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.NoShrink(true)).
-					OnClick(func() {
-						st.mu.Lock()
-						st.TreeCollapsed[entry.ID] = !st.TreeCollapsed[entry.ID]
-						st.mu.Unlock()
-						st.bump(s)
-					}).
-					Children(func() { design.Icon(chevIcon, 11, p.Faint) })
-			}
-		})
-	rowEl.ContextMenu(func(m *myui.Menu) {
-		renLbl, movLbl, delLbl := "重命名", "移动到目录...", "移至回收站"
-		if notesIsEn(s) {
-			renLbl, movLbl, delLbl = "Rename", "Move to folder...", "Move to Trash"
-		}
-		m.Item(renLbl).OnClick(func() { st.beginRenameNote(s, entry) })
-		m.Item(movLbl).OnClick(func() {
-			st.mu.Lock()
-			st.uxLocked().MovingNoteID = entry.ID
-			st.mu.Unlock()
-			st.bumpChrome(s)
-		})
-		m.Separator()
-		m.Item(delLbl).OnClick(func() { st.softDeleteNoteRPC(s, entry) })
-	})
-	if isMoving {
-		myui.Column().Label("note-tree-move-picker-"+entry.ID).Style(style.Padding(6), style.Gap(3), style.MarginLeft(padLeft), style.Radius(design.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
-			rootLbl := "移至根目录"
-			if notesIsEn(s) {
-				rootLbl = "Move to root"
-			}
-			design.ActionButton(rootLbl, design.ButtonGhost, p).Label("note-tree-move-target-root").OnClick(func() { st.optimisticMoveNoteRPC(s, entry.ID, "") })
-			for _, cand := range entriesCopy {
-				c := cand
-				if c.ID == entry.ID || c.ParentID != "" {
-					continue
-				}
-				design.ActionButton(nfTruncateRunes(c.Title, 14), design.ButtonGhost, p).Label("note-tree-move-target-" + c.ID).OnClick(func() { st.optimisticMoveNoteRPC(s, entry.ID, c.ID) })
-			}
-		})
-	}
-}
-
 func renderNotesTopBar(p design.Palette, s *shell.Shell, st *Page, activeEntry noteEntry, activeTab notesTab, activeVersion int64, pendingCount int, drawerReplacesRail bool) {
 	st.mu.Lock()
 	ux := st.uxLocked()
 	outlineHidden := ux.OutlineHidden || drawerReplacesRail
 	railTab := ux.RailTab
+	var source noteEntry
+	if st.embedTarget == activeEntry.ID {
+		for _, e := range st.Entries {
+			if e.ID == st.embedSource {
+				source = e
+				break
+			}
+		}
+	}
 	openComments := st.openCommentCountLocked(activeEntry.ID)
 	peers := st.documentPresencesLocked(activeEntry.ID, st.DocBlocks)
 	saveErr, savedSeq, isDirty, saving := st.docSave.LastErr, st.docSave.SavedSeq, st.docSave.Dirty(), st.docSave.Saving()
@@ -581,9 +555,26 @@ func renderNotesTopBar(p design.Palette, s *shell.Shell, st *Page, activeEntry n
 	myui.Row().Label("notes-doc-topbar").DragWindow().Style(style.Width(style.Percent(100)), style.Height(44), style.PaddingX(16), style.Gap(8), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Background(p.Page), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line), style.NoShrink(true)).Children(func() {
 		// #018 High-frequency items 1 & 2: Title + Save Status (with version history trigger)
 		myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Align(style.Center), style.Overflow(style.Clip)).Children(func() {
+			if source.ID != "" {
+				design.ActionButton(locales.NotesReturnDoc(), design.ButtonSecondary, p).Label("notes-return-doc").OnClick(func() { st.selectAndLoadNoteRPC(s, source) })
+			}
 			topIcon := noteEntryIconName(activeEntry)
 			if activeTab == notesTabWhiteboard {
 				topIcon = "idea"
+			}
+			if activeEntry.ParentID != "" {
+				st.mu.Lock()
+				var parent noteEntry
+				for _, entry := range st.Entries {
+					if entry.ID == activeEntry.ParentID {
+						parent = entry
+						break
+					}
+				}
+				st.mu.Unlock()
+				if parent.ID != "" {
+					design.ActionButton(nfTruncateRunes(parent.Title, 16)+" /", design.ButtonGhost, p).Label("notes-parent").OnClick(func() { st.selectAndLoadNoteRPC(s, parent) })
+				}
 			}
 			design.Icon(topIcon, 15, p.Muted)
 			if activeEntry.Example {
@@ -616,7 +607,13 @@ func renderNotesTopBar(p design.Palette, s *shell.Shell, st *Page, activeEntry n
 
 		// #018 High-frequency items 3 & 4: Outline toggle + Share Card + More menu (+ #095 backlinks pill)
 		myui.Row().Style(style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
-			if activeTab != notesTabEditor && activeTab != notesTabWhiteboard {
+			st.mu.Lock()
+			live := st.ServerSynced
+			st.mu.Unlock()
+			if live && activeTab == notesTabMarkdown {
+				design.ActionButton(locales.NotesDoc(), design.ButtonSecondary, p).Label("notes-tab-editor").OnClick(func() { st.mu.Lock(); st.ActiveTab = notesTabEditor; st.mu.Unlock(); st.bump(s) })
+			}
+			if !live && activeTab != notesTabEditor && activeTab != notesTabWhiteboard {
 				design.SegmentedControl([]design.SegmentedOption{
 					{ID: string(notesTabEditor), TestLabel: "notes-tab-editor", Label: locales.NotesDoc()},
 					{ID: string(notesTabBase), TestLabel: "notes-tab-base", Label: "Base"},

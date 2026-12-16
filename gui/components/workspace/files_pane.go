@@ -132,7 +132,7 @@ func FilesPane(p design.Palette, props FilesPaneProps) {
 									}
 								}).
 								Children(func() {
-									design.Icon("folder", 12, p.Muted)
+									design.Icon("sidebar", 12, p.Muted)
 									design.Text(locales.ProjectsTree(), design.RoleMuted, p, style.SingleLine(true))
 								})
 
@@ -257,6 +257,9 @@ func renderTreeColumn(p design.Palette, props FilesPaneProps, showResume bool, b
 				myui.Column().
 					Style(style.Padding(6, 8, 12, 8), style.Gap(1), style.Width(style.Percent(100))).
 					Children(func() {
+						if len(props.Tree) == 0 {
+							design.Text(locales.ProjectsEmptyTreeHint(), design.RoleMuted, p)
+						}
 						renderFileTreeNodes(p, props.Tree, props.ExpandedDirs, props.ActiveOpenFile, 0, props.OnToggleDir, props.OnOpenFile)
 					})
 			})

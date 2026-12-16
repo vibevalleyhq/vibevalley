@@ -3,6 +3,8 @@ package projects
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
+	"vibevalley.dev/vibevalley/gui/components/rich"
 
 	myterm "github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/style"
@@ -329,20 +331,40 @@ func renderProjectSourcePane(p design.Palette, _ *shell.Shell, filePath, content
 				design.Text(errMsg, design.RoleCode, p, style.TextColor(p.Berry), style.Padding(10, 12, 10, 12))
 				return
 			}
-			widgets.CodeBlock(p, widgets.CodeBlockOptions{
-				Title:           filePath,
-				FilePath:        filePath,
-				Language:        lang,
-				Code:            content,
-				StateKey:        "projects:source:" + filePath,
-				Highlight:       widgets.ShikiHighlight,
-				ShowLineNumbers: true,
-				FocusLine:       focusLine,
-				Flush:           true,
-				CopyTooltip:     locales.ProjectsCopySource(),
-				OnCopy: func(code string) {
-					platform.ClipboardWrite(code)
-				},
+			markdown := strings.EqualFold(filepath.Ext(filePath), ".md") || strings.EqualFold(filepath.Ext(filePath), ".markdown")
+			preview := myui.NewSignal(false)
+			myui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Padding(4, 8), style.NoShrink(true)).Children(func() {
+				design.Text(locales.ProjectsReadOnly(), design.RoleCaption, p)
+				if markdown {
+					myui.Dynamic(func() {
+						label := locales.ProjectsMarkdownPreview()
+						if preview.Get() {
+							label = locales.ProjectsSourceText()
+						}
+						design.ActionButton(label, design.ButtonGhost, p).Label("projects-toggle-markdown").OnClick(func() { preview.Set(!preview.Peek()) })
+					})
+				}
+			})
+			myui.Show(preview.Get, func() {
+				myui.ScrollView().Label("projects-markdown-reader").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Padding(14)).Children(func() {
+					rich.RenderMarkdown(p, rich.VvMarkdownProps{Source: content, Selectable: true})
+				})
+			}, func() {
+				widgets.CodeBlock(p, widgets.CodeBlockOptions{
+					Title:           filePath,
+					FilePath:        filePath,
+					Language:        lang,
+					Code:            content,
+					StateKey:        "projects:source:" + filePath,
+					Highlight:       widgets.ShikiHighlight,
+					ShowLineNumbers: true,
+					FocusLine:       focusLine,
+					Flush:           true,
+					CopyTooltip:     locales.ProjectsCopySource(),
+					OnCopy: func(code string) {
+						platform.ClipboardWrite(code)
+					},
+				})
 			})
 		})
 }

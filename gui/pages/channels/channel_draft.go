@@ -73,6 +73,9 @@ func (pg *Page) SendChannelMessage(s *shell.Shell, channelID, body, noteCardID s
 	ex := pg.getExtra()
 	active := pg.SelectedChannel()
 	text := strings.TrimSpace(body)
+	if text == "/" && s.Route != shell.RouteInbox {
+		return
+	}
 	note := strings.TrimSpace(noteCardID)
 	pg.extraMu.Lock()
 	// Inbox replies have a separate editor. They must not borrow an open channel's context.

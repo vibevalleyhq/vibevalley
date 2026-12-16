@@ -41,7 +41,7 @@ func ByteToUTF16(s string, byteIdx int) int {
 		byteIdx = len(s)
 	}
 	// Back up to rune boundary if byteIdx lands mid-rune.
-	for byteIdx > 0 && !utf8.RuneStart(s[byteIdx]) {
+	for byteIdx > 0 && byteIdx < len(s) && !utf8.RuneStart(s[byteIdx]) {
 		byteIdx--
 	}
 	acc := 0
