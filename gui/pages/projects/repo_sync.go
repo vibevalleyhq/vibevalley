@@ -650,6 +650,7 @@ func (pg *Page) openWorkspaceSessionRPC(s *shell.Shell, repo *RepoEntry, expecte
 		attachedRepos = []string{repo.Name}
 	}
 	requestedRT := rt
+	machineID := pg.activeMachineIDLocked()
 	pg.mu.Unlock()
 
 	req := protocol.SessionOpenWorkspaceInput{
@@ -660,7 +661,9 @@ func (pg *Page) openWorkspaceSessionRPC(s *shell.Shell, repo *RepoEntry, expecte
 	if projID != "" {
 		req.ProjectId = new(projID)
 	}
-	if wt != "" {
+	if machineID != "" && machineID != protocol.LocalMachineId {
+		req.MachineId = new(machineID)
+	} else if wt != "" {
 		req.Cwd = new(wt)
 	}
 	if len(attachedRepos) > 0 {

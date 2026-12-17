@@ -127,6 +127,13 @@ func (o *Orchestration) tryHandleChannelBotCommand(
 	msg protocol.ChatMessage,
 ) bool {
 	text := strings.TrimSpace(msg.Text)
+	if rest, ok := strings.CutPrefix(text, "!"); ok {
+		bashCmd := strings.TrimSpace(rest)
+		if bashCmd == "" {
+			return false
+		}
+		return o.handleChannelMachineBashCommand(ctx, chRow, effectiveOrch, msg, bashCmd)
+	}
 	if !strings.HasPrefix(text, "/") {
 		return false
 	}
@@ -136,6 +143,14 @@ func (o *Orchestration) tryHandleChannelBotCommand(
 	}
 	cmd := strings.ToLower(fields[0])
 	switch cmd {
+	case "/machine":
+		return o.handleChannelMachineCommand(ctx, chRow, effectiveOrch, msg, fields[1:])
+	case "/bash":
+		bashCmd := strings.TrimSpace(text[len(fields[0]):])
+		if bashCmd == "" {
+			return false
+		}
+		return o.handleChannelMachineBashCommand(ctx, chRow, effectiveOrch, msg, bashCmd)
 	case "/status", "/stop", "/reset", "/new", "/mode", "/approve", "/deny":
 	default:
 		return false
@@ -182,8 +197,9 @@ func (o *Orchestration) tryHandleChannelBotCommand(
 		if sessLabel == "" {
 			sessLabel = "未启动"
 		}
-		reply := fmt.Sprintf("Bot 状态：%s（runtime: %s）· 状态：%s · 权限：%s · 仓库：%s · 排队：%d · 会话：%s",
-			ag.Name, ag.Runtime, state, mode, repoLabel, pendingCount, sessLabel)
+		machineID := o.resolveChannelMachine(ctx, chRow, ag)
+		reply := fmt.Sprintf("Bot 状态：%s（runtime: %s · 机器：%s）· 状态：%s · 权限：%s · 仓库：%s · 排队：%d · 会话：%s",
+			ag.Name, ag.Runtime, machineID, state, mode, repoLabel, pendingCount, sessLabel)
 		o.sendChannelAgentMessage(ctx, channelID, ag, reply, nil, sendKey)
 		return true
 

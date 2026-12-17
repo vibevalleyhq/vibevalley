@@ -210,13 +210,23 @@ type SettingValidateCmd struct{ SettingFields }
 
 type MachineCmd struct {
 	List MachineListCmd `cmd:"" help:"List registered execution machines."`
-	Up   MachineUpCmd   `cmd:"" hidden:"" help:"Run the outbound remote machine execution daemon."`
+	Up   MachineUpCmd   `cmd:"" help:"Run the outbound remote machine execution daemon."`
+	Exec MachineExecCmd `cmd:"" help:"Execute a bash command on a local or remote machine."`
 }
 type MachineListCmd struct{}
 type MachineUpCmd struct {
-	Code    *string `name:"code" help:"One-time pairing code for machine registration."`
-	PairURL *string `name:"pair-url" help:"Pairing deep link."`
-	Name    *string `name:"name" help:"Machine display name."`
+	Code      *string `name:"code" help:"One-time pairing code for machine registration."`
+	PairURL   *string `name:"pair-url" help:"Pairing deep link."`
+	Name      *string `name:"name" help:"Machine display name."`
+	MachineID *string `name:"id" help:"Stable remote machine identifier (defaults to hostname)."`
+	Workdir   *string `name:"workdir" help:"Default working directory on this machine for sessions and bash."`
+	Ephemeral bool    `name:"ephemeral" help:"Register as an ephemeral machine removed on disconnect."`
+}
+type MachineExecCmd struct {
+	Machine   string   `name:"machine" default:"local" help:"Target machine id (default: local)."`
+	Cwd       *string  `name:"cwd" help:"Optional working directory on the target machine."`
+	TimeoutMs *int64   `name:"timeout-ms" help:"Optional timeout in milliseconds (default 60000, max 300000)."`
+	Command   []string `arg:"" help:"Bash command to execute."`
 }
 
 // ── Work commands ────────────────────────────────────────────────────────────

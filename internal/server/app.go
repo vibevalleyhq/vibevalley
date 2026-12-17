@@ -331,6 +331,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		ChannelRepo:   sqlSvc.Channel,
 		UserRepo:      sqlSvc.User,
 		StorageRepo:   sqlSvc.Storage,
+		KV:            sqlSvc.KV,
 		Storage:       backend,
 		BeginTx:       sqlSvc.BeginTx,
 		Clock:         clock,

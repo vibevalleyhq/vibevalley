@@ -142,6 +142,7 @@ type SessionUIState struct {
 	ActiveAgentID        string
 	ActiveModel          string
 	ActiveEffort         string
+	ActiveMachineID      string
 	ActivePermissionMode protocol.SessionPermissionMode
 	DisableUserQuestions bool
 	UserPickedRuntime    bool
@@ -239,6 +240,7 @@ type Page struct {
 	ActiveAgentID                                                               string
 	ActiveModel                                                                 string
 	ActiveEffort                                                                string
+	ActiveMachineID                                                             string
 	ActivePermissionMode                                                        protocol.SessionPermissionMode
 	DisableUserQuestions                                                        bool
 	ActiveSessionUIKey                                                          SessionUIKey
@@ -297,7 +299,7 @@ type Page struct {
 	ComposerFocusedSig                                                          *myui.Signal[bool]
 	lastFeedScrollSession, lastFeedScrollSig                                    string
 	RightPaneWidth, SidebarWidth, ChangesListWidth, FilesTreeWidth              *myui.Signal[float32]
-	ModelMenuSig, ModeMenuSig, TelemetryOpenSig, QuotaOpenSig, FilesTreeVisible *myui.Signal[bool]
+	ModelMenuSig, MachineMenuSig, ModeMenuSig, TelemetryOpenSig, QuotaOpenSig, FilesTreeVisible *myui.Signal[bool]
 	TaskHudOpen, TaskHudPinned, SwarmOpen, SwarmBoardReversed, VoiceRecording   bool
 	SwarmTab, SwarmSelectedMember, SwarmAgentFilter                             string
 	pendingRightPaneWidth                                                       float32
@@ -354,6 +356,7 @@ func New() *Page {
 		FilesTreeWidth:        myui.NewSignal[float32](220),
 		FilesTreeVisible:      myui.NewSignal(true),
 		ModelMenuSig:          myui.NewSignal(false),
+		MachineMenuSig:        myui.NewSignal(false),
 		ModeMenuSig:           myui.NewSignal(false),
 		TelemetryOpenSig:      myui.NewSignal(false),
 		QuotaOpenSig:          myui.NewSignal(false),
@@ -368,6 +371,7 @@ func New() *Page {
 		ActiveRuntime:         "antigravity",
 		ActiveModel:           "",
 		ActiveEffort:          "medium",
+		ActiveMachineID:       protocol.LocalMachineId,
 		ActivePermissionMode:  defaultPermissionModeForRuntime("antigravity"),
 		SessionUI:             make(map[SessionUIKey]*SessionUIState),
 		knownBridgeSessions:   make(map[string]bool),

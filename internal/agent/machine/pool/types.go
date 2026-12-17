@@ -1,6 +1,7 @@
 package pool
 
 import (
+	"context"
 	"runtime"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -47,6 +48,7 @@ type Machine interface {
 	MachineID() string
 	Runtimes() []oarcore.Runtime
 	Runtime(runtimeID string) oarcore.Runtime
+	Exec(ctx context.Context, req ExecRequest) (ExecResult, error)
 }
 
 // MachineRegistryEventKind discriminates registry change events.

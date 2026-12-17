@@ -13,6 +13,10 @@ import (
 
 func (pg *Page) submitChatComposer(s *shell.Shell, repo *RepoEntry, sessionID string) {
 	draft := strings.TrimSpace(pg.ChatDraft.Get())
+	if cmd, ok := extractDirectBashCommand(draft); ok {
+		pg.runMachineBashRPC(s, repo, sessionID, cmd)
+		return
+	}
 	if sq, ok := chat.SlashQuery(draft); ok && sq != "" {
 		pg.mu.Lock()
 		cmds := append([]SessionSlashCommand(nil), pg.SlashCommands...)

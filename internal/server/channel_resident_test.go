@@ -476,6 +476,14 @@ func (s *stubChannelLiveRuntime) CloseSession(_ context.Context, _ string) error
 func (s *stubChannelLiveRuntime) SetConfig(_ context.Context, _ string, _, _ *string, _ *protocol.SessionPermissionMode, _ *bool) error {
 	return nil
 }
+func (s *stubChannelLiveRuntime) ExecMachine(_ context.Context, machineID string, req protocol.MachineExecInput) (protocol.MachineExecResult, *protocol.ApiError) {
+	return protocol.MachineExecResult{
+		MachineId: machineID,
+		Command:   req.Command,
+		Stdout:    "stub-ok\n",
+		ExitCode:  0,
+	}, nil
+}
 
 func (s *stubChannelLiveRuntime) SendTurn(ctx context.Context, _ svcagent.LiveTurnRequest, sink svcagent.LiveTurnSink) error {
 	s.mu.Lock()

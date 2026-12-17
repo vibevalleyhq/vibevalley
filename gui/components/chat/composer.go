@@ -20,10 +20,13 @@ type ComposerSnapshot struct {
 	ActiveRuntime               string
 	ActiveModel                 string
 	ActiveEffort                string
+	ActiveMachineID             string
+	ActiveMachineLabel          string
 	PermissionMode              string
 	UserQuestionsOff            bool
 	Agents                      []AgentOption
 	Models                      []ModelOption
+	Machines                    []MachineOption
 	EffortLevels                []string
 	SlashCommands               []SlashCommandInput
 	MentionFiles                []MentionFileItem
@@ -38,6 +41,7 @@ type ComposerSnapshot struct {
 	QuotaOpen                   bool
 	Quota                       RuntimeQuotaSummary
 	ModelMenuOpen               bool
+	MachineMenuOpen             bool
 	ModeMenuOpen                bool
 	SwarmOpen                   bool
 	Swarm                       *SwarmView
@@ -68,6 +72,7 @@ type PromptInputProps struct {
 	DraftSig              *myui.Signal[string]
 	FocusedSig            *myui.Signal[bool]
 	ModelMenuSig          *myui.Signal[bool]
+	MachineMenuSig        *myui.Signal[bool]
 	ModeMenuSig           *myui.Signal[bool]
 	TelemetryOpenSig      *myui.Signal[bool]
 	QuotaOpenSig          *myui.Signal[bool]
@@ -100,6 +105,8 @@ type PromptInputProps struct {
 	OnDropPaths           func(paths []string)
 	OnToggleModelMenu     func()
 	OnModelMenuWatch      func(open bool)
+	OnToggleMachineMenu   func()
+	OnSelectMachine       func(machineID string)
 	OnToggleModeMenu      func()
 	OnModeMenuWatch       func(open bool)
 	OnRefreshAgents       func()
@@ -616,6 +623,8 @@ func renderComposerToolbar(p design.Palette, props ComposerProps, readSnap func(
 							})
 						}, p)
 					}
+
+					renderComposerMachineChip(p, props, readSnap, snap, tier)
 
 					modeBg, modeInk := style.Transparent, p.Faint
 					if snap.PermissionMode == "" || snap.PermissionMode == "bypass" {

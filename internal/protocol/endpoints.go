@@ -243,6 +243,7 @@ const (
 	EndpointSessionCrew
 	EndpointSessionCrewSend
 	EndpointSessionCrewStop
+	EndpointMachineExec
 )
 
 type endpointDef struct {
@@ -468,6 +469,7 @@ var endpointDefs = [...]endpointDef{
 	EndpointRemoteMediaSign:             epOut[RemoteMediaSignResult](Endpoint{Op: "remote.media.sign", Module: "remote", Can: []Caller{CallerUser, CallerRemote}, Input: "RemoteMediaSignRequest", Result: "RemoteMediaSignResult"}),
 	EndpointRemoteWhoami:                epOut[RemoteWhoami](Endpoint{Op: "remote.whoami", Module: "remote", Can: []Caller{CallerUser, CallerRemote}, Result: "RemoteWhoami"}),
 	EndpointMachineList:                 epOut[[]MachineInfo](Endpoint{Op: "machine.list", Module: "machine", Can: []Caller{CallerUser, CallerRemote}, Result: "Vec<MachineInfo>"}),
+	EndpointMachineExec:                 epOut[MachineExecResult](Endpoint{Op: "machine.exec", Module: "machine", Can: []Caller{CallerUser}, Input: "MachineExecInput", Result: "MachineExecResult"}),
 	EndpointGameShopList:                epOut[FarmShopView](Endpoint{Op: "game.shop.list", Module: "game", Can: []Caller{CallerUser, CallerRemote}, Result: "FarmShopView"}),
 	EndpointGameShopBuy:                 epOut[FarmShopView](Endpoint{Op: "game.shop.buy", Module: "game", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "ShopPurchaseRequest", Result: "FarmShopView"}),
 	EndpointAuthStatus:                  epOut[AuthStatus](Endpoint{Op: "auth.status", Module: "auth", Can: []Caller{CallerUser, CallerRemote}, Result: "AuthStatus"}),

@@ -358,6 +358,7 @@ func (pg *Page) rebindSessionForRuntimeMismatch(s *shell.Shell, repo *RepoEntry,
 
 	desiredModel := pg.ActiveModel
 	desiredEffort := pg.ActiveEffort
+	desiredMachine := pg.ActiveMachineID
 	desiredPerm := pg.ActivePermissionMode
 	questionsOff := pg.DisableUserQuestions
 	desiredAgent := pg.ActiveAgentID
@@ -367,6 +368,9 @@ func (pg *Page) rebindSessionForRuntimeMismatch(s *shell.Shell, repo *RepoEntry,
 		}
 		if srcUI.ActiveEffort != "" {
 			desiredEffort = srcUI.ActiveEffort
+		}
+		if srcUI.ActiveMachineID != "" {
+			desiredMachine = srcUI.ActiveMachineID
 		}
 		questionsOff = srcUI.DisableUserQuestions
 		if srcUI.ActivePermissionMode != "" {
@@ -418,6 +422,9 @@ func (pg *Page) rebindSessionForRuntimeMismatch(s *shell.Shell, repo *RepoEntry,
 	ui.ActiveModel = desiredModel
 	if desiredEffort != "" {
 		ui.ActiveEffort = desiredEffort
+	}
+	if desiredMachine != "" {
+		ui.ActiveMachineID = desiredMachine
 	}
 	if desiredPerm != "" {
 		ui.ActivePermissionMode = desiredPerm

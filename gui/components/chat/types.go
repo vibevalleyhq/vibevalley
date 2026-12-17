@@ -24,6 +24,18 @@ const (
 	ErrorOther     ErrorKind = "other"
 )
 
+// MachineOption describes an execution host (local or registered remote machine)
+// selectable in the ChatUI composer.
+type MachineOption struct {
+	ID       string
+	Name     string
+	Platform string
+	Status   string
+	Runtimes int
+	Local    bool
+	Online   bool
+}
+
 // SlashAction is a built-in client-handled `/` command in Composer.
 type SlashAction string
 

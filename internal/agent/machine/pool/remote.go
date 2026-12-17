@@ -76,6 +76,7 @@ func capabilitiesFromSummary(summary *protocol.MachineRuntimeSummary) oarcore.Ca
 type pendingReply struct {
 	opened       *machineproto.MachineSessionOpened
 	ack          *machineproto.MachineSessionAck
+	execResult   *machineproto.MachineExecResult
 	wireErr      *machineproto.MachineWireError
 	disconnected string
 }
@@ -346,6 +347,11 @@ func (m *remoteMachineInner) handleSessionAck(ack machineproto.MachineSessionAck
 	m.resolvePending(ack.RequestId, pendingReply{ack: &cp})
 }
 
+func (m *remoteMachineInner) handleExecResult(res machineproto.MachineExecResult) {
+	cp := res
+	m.resolvePending(res.RequestId, pendingReply{execResult: &cp})
+}
+
 func (m *remoteMachineInner) handleWireError(err machineproto.MachineWireError) {
 	if err.RequestId != nil && *err.RequestId != "" {
 		cp := err
@@ -480,6 +486,10 @@ func (m *RemoteMachine) HandleSessionAck(ack machineproto.MachineSessionAck) {
 	m.inner.handleSessionAck(ack)
 }
 
+func (m *RemoteMachine) HandleExecResult(res machineproto.MachineExecResult) {
+	m.inner.handleExecResult(res)
+}
+
 func (m *RemoteMachine) HandleSessionEvent(ev machineproto.MachineSessionEvent) {
 	m.inner.handleSessionEvent(ev)
 }
@@ -515,6 +525,59 @@ func (m *RemoteMachine) Runtimes() []oarcore.Runtime {
 
 func (m *RemoteMachine) Runtime(runtimeID string) oarcore.Runtime {
 	return oarcore.FindRuntime(m.Runtimes(), runtimeID)
+}
+
+// Exec implements Machine by forwarding a timeout-bounded bash command over the remote WS link.
+func (m *RemoteMachine) Exec(ctx context.Context, req ExecRequest) (ExecResult, error) {
+	cmdText := strings.TrimSpace(req.Command)
+	if cmdText == "" {
+		return ExecResult{}, errors.New("command is required")
+	}
+	timeout := ClampExecTimeout(req.Timeout)
+	timeoutMs := timeout.Milliseconds()
+	requestID := "exec_" + strings.ReplaceAll(uuid.New().String(), "-", "")
+	var cwdPtr *string
+	if c := strings.TrimSpace(req.Cwd); c != "" {
+		cwdPtr = &c
+	}
+	frame := machineproto.MachineWireFrame{
+		Type: machineproto.MachineWireFrameTypeMachineExec,
+		MachineExec: &machineproto.MachineExec{
+			RequestId: requestID,
+			Command:   cmdText,
+			Cwd:       cwdPtr,
+			TimeoutMs: &timeoutMs,
+		},
+	}
+	reply, err := m.inner.sendRPC(ctx, requestID, frame, timeout+10*time.Second)
+	if err != nil {
+		return ExecResult{}, err
+	}
+	if reply.disconnected != "" {
+		return ExecResult{}, fmt.Errorf("machine `%s`: %s", m.inner.machineID, reply.disconnected)
+	}
+	if reply.wireErr != nil {
+		return ExecResult{}, fmt.Errorf("machine `%s` (%s): %s", m.inner.machineID, reply.wireErr.Code, reply.wireErr.Message)
+	}
+	if reply.execResult == nil {
+		return ExecResult{}, fmt.Errorf("machine `%s`: unexpected empty exec response", m.inner.machineID)
+	}
+	if !reply.execResult.Ok {
+		msg := "remote bash execution failed"
+		if reply.execResult.Error != nil && *reply.execResult.Error != "" {
+			msg = *reply.execResult.Error
+		}
+		return ExecResult{}, errors.New(msg)
+	}
+	return ExecResult{
+		Cwd:        reply.execResult.Cwd,
+		Stdout:     reply.execResult.Stdout,
+		Stderr:     reply.execResult.Stderr,
+		ExitCode:   reply.execResult.ExitCode,
+		DurationMs: reply.execResult.DurationMs,
+		TimedOut:   reply.execResult.TimedOut,
+		Truncated:  reply.execResult.Truncated,
+	}, nil
 }
 
 // IsMachineLinkError checks if err is a *MachineLinkError with kind.

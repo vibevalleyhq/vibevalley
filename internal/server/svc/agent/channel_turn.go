@@ -20,6 +20,7 @@ type ChannelResidentSessionSpec struct {
 	ChannelTitle      string
 	RepoName          string
 	Cwd               string
+	MachineID         string
 	Agent             protocol.Agent
 }
 
@@ -140,12 +141,24 @@ func (a *Service) EnsureChannelResidentSession(ctx context.Context, spec Channel
 	if cwd == "" {
 		cwd = strings.TrimSpace(spec.Agent.Workdir)
 	}
+	machineID := strings.TrimSpace(spec.MachineID)
+	if machineID == "" && spec.Agent.MachineId != nil {
+		machineID = strings.TrimSpace(*spec.Agent.MachineId)
+	}
+	if machineID == "" {
+		machineID = protocol.LocalMachineId
+	}
 
 	if existingID := strings.TrimSpace(spec.ExistingSessionID); existingID != "" {
 		if existing, err := a.sessionRepo.Get(ctx, existingID); err == nil && existing != nil {
 			sameAgent := existing.Profile != nil && *existing.Profile == spec.Agent.Id
+			existingMachine := protocol.LocalMachineId
+			if existing.Machine != nil && strings.TrimSpace(*existing.Machine) != "" {
+				existingMachine = strings.TrimSpace(*existing.Machine)
+			}
+			sameMachine := existingMachine == machineID
 			notClosed := existing.Phase.Tag != protocol.PhaseKindClosed
-			if sameAgent && notClosed {
+			if sameAgent && sameMachine && notClosed {
 				changed := false
 				if cwd != "" && (existing.Cwd == nil || *existing.Cwd != cwd) {
 					cCopy := cwd
@@ -185,7 +198,7 @@ func (a *Service) EnsureChannelResidentSession(ctx context.Context, spec Channel
 		title = spec.Agent.Name + " · #" + strings.TrimSpace(spec.ChannelTitle)
 	}
 	profileID := spec.Agent.Id
-	machine := protocol.LocalMachineId
+	machine := machineID
 	sess := protocol.Session{
 		Id:         id,
 		Controller: protocol.SessionControllerChannel,
@@ -347,8 +360,13 @@ func (a *Service) RunChannelTurnSync(
 		sysPromptPtr = &joined
 	}
 
+	machineID := protocol.LocalMachineId
+	if s.Machine != nil && strings.TrimSpace(*s.Machine) != "" {
+		machineID = strings.TrimSpace(*s.Machine)
+	}
 	openReq := LiveSessionOpen{
 		SessionID:          sessionID,
+		MachineID:          machineID,
 		RuntimeID:          rtID,
 		Cwd:                cwd,
 		PermissionMode:     defaultChannelPermissionMode(cwd),

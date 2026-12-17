@@ -29,6 +29,7 @@ type LiveAttachment struct {
 // LiveSessionOpen carries resolved workspace options for opening a live OAR session.
 type LiveSessionOpen struct {
 	SessionID             string
+	MachineID             string
 	RuntimeID             string
 	Cwd                   string
 	Model                 *string
@@ -96,6 +97,7 @@ type LiveRuntimePort interface {
 	CrewSnapshot(sessionID string) *protocol.SessionCrewSnapshot
 	CrewSend(ctx context.Context, sessionID, memberID, message string, mode *sessionmodel.CrewDeliveryMode) (protocol.SessionCrewSendResult, error)
 	CrewStop(ctx context.Context, sessionID, memberID string, closeMember bool) (protocol.SessionCrewStopResult, error)
+	ExecMachine(ctx context.Context, machineID string, req protocol.MachineExecInput) (protocol.MachineExecResult, *protocol.ApiError)
 }
 
 // NormalizeRuntimeAlias canonicalizes CLI aliases such as "agy" and "acp:antigravity"

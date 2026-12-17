@@ -1,6 +1,7 @@
 package pool
 
 import (
+	"context"
 	"sync"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -96,4 +97,9 @@ func (m *LocalMachine) Runtime(runtimeID string) oarcore.Runtime {
 		return rt
 	}
 	return oarcore.FindRuntime(m.provider.List(), runtimeID)
+}
+
+// Exec implements Machine by executing req locally with bounded timeout and output.
+func (m *LocalMachine) Exec(ctx context.Context, req ExecRequest) (ExecResult, error) {
+	return RunLocalBash(ctx, req)
 }

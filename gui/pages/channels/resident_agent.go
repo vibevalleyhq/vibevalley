@@ -65,6 +65,21 @@ func (pg *Page) BindChannelAgentAndRepo(s *shell.Shell, channelID string, agentI
 	return err
 }
 
+// BindChannelMachine updates a channel's target execution machine.
+func (pg *Page) BindChannelMachine(s *shell.Shell, channelID, machineID string) error {
+	if s == nil || s.Bridge == nil || channelID == "" {
+		return nil
+	}
+	id := strings.TrimSpace(machineID)
+	req := protocol.ChannelUpdateInput{
+		Id:        channelID,
+		MachineId: &id,
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelUpdate.Op(), req)
+	pg.setChannelNotice(s, err, locales.ChannelsNoticeSettingsSaved())
+	return err
+}
+
 func (pg *Page) ensureChannelBindingMetaLoaded(s *shell.Shell, ex *channelComposerExtra) {
 	if s == nil || s.Bridge == nil {
 		return
@@ -202,6 +217,13 @@ func (pg *Page) renderChannelResidentAgentChip(
 			myui.Box().Style(style.Radius(4), style.Background(p.Hover), style.PaddingX(5), style.PaddingY(1), style.NoShrink(true)).Children(func() {
 				design.Text(channelPermModeShortLabel(permMode), design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
 			})
+			if activeCh.MachineId != nil {
+				if mid := strings.TrimSpace(*activeCh.MachineId); mid != "" && mid != protocol.LocalMachineId {
+					myui.Box().Label("channel-active-machine-pill").Style(style.Radius(4), style.Background(p.Selected), style.PaddingX(5), style.PaddingY(1), style.NoShrink(true)).Children(func() {
+						design.Ellipsis(mid, design.RoleCaption, p, style.TextColor(p.Accent), style.MaxWidth(72))
+					})
+				}
+			}
 			if isWaiting {
 				myui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(p.Wheat), style.NoShrink(true))
 			} else if isWorking {
@@ -394,6 +416,10 @@ func (pg *Page) renderChannelResidentBindingMenu(
 				})
 			}
 
+			if curAgent != "" {
+				pg.renderChannelMachineSection(s, p, activeCh, activeID, popSig)
+			}
+
 			if len(repos) > 0 {
 				myui.Column().Style(style.Width(style.Percent(100)), style.PaddingTop(6), style.Gap(4), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line)).Children(func() {
 					design.Text(locales.ChannelsLinkedRepo(), design.RoleCaption, p, style.TextColor(p.Muted), style.FontWeight(design.FontWeightMedium))
@@ -440,4 +466,88 @@ func (pg *Page) renderChannelResidentBindingMenu(
 				})
 			}
 		})
+}
+
+func (pg *Page) renderChannelMachineSection(
+	s *shell.Shell,
+	p design.Palette,
+	activeCh *protocol.Channel,
+	activeID string,
+	popSig *myui.Signal[bool],
+) {
+	zh := isChannelZh(s)
+	curMachine := protocol.LocalMachineId
+	if activeCh != nil && activeCh.MachineId != nil && strings.TrimSpace(*activeCh.MachineId) != "" {
+		curMachine = strings.TrimSpace(*activeCh.MachineId)
+	}
+	var machines []protocol.Machine
+	if s != nil && s.Bridge != nil {
+		if ss := s.Bridge.Sessions(); ss != nil {
+			machines = ss.Machines
+		}
+	}
+	hasLocal := false
+	for _, m := range machines {
+		if m.Id == protocol.LocalMachineId {
+			hasLocal = true
+			break
+		}
+	}
+	if !hasLocal {
+		machines = append([]protocol.Machine{{
+			Id:     protocol.LocalMachineId,
+			Name:   design.PickLocale(zh, "本机", "Local"),
+			Online: true,
+		}}, machines...)
+	}
+
+	myui.Column().Style(style.Width(style.Percent(100)), style.PaddingTop(6), style.Gap(4), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line)).Children(func() {
+		design.Text(design.PickLocale(zh, "执行机器", "Execution Machine"), design.RoleCaption, p, style.TextColor(p.Muted), style.FontWeight(design.FontWeightMedium))
+		for _, m := range machines {
+			item := m
+			sel := item.Id == curMachine
+			bg := style.Transparent
+			if sel {
+				bg = p.Selected
+			}
+			label := strings.TrimSpace(item.Name)
+			if label == "" {
+				label = item.Id
+			}
+			if item.Id == protocol.LocalMachineId {
+				label = design.PickLocale(zh, "本机 (local)", "Local (local)")
+			}
+			dot := p.Leaf
+			if !item.Online && item.Id != protocol.LocalMachineId {
+				dot = p.Faint
+			}
+			myui.ButtonBase().
+				Label("channel-bind-machine-"+item.Id).
+				Style(
+					style.Direction(style.Horizontal),
+					style.Width(style.Percent(100)),
+					style.Height(26),
+					style.PaddingX(8),
+					style.Gap(6),
+					style.Align(style.Center),
+					style.Radius(design.DefaultRadii.SM),
+					style.Background(bg),
+					style.Hover(style.Background(p.Hover)),
+					style.Cursor(style.CursorPointer),
+				).
+				OnClick(func() {
+					_ = pg.BindChannelMachine(s, activeID, item.Id)
+					if popSig != nil {
+						popSig.Set(false)
+					}
+				}).
+				Children(func() {
+					myui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(dot), style.NoShrink(true))
+					design.Ellipsis(label, design.RoleCaption, p, style.Grow(1), style.MinWidth(0), style.TextColor(p.Ink))
+					if sel {
+						design.Icon("check", 11, p.Accent)
+					}
+				})
+		}
+	})
 }

@@ -148,6 +148,7 @@ func (c *Service) ListForActor(ctx context.Context, caller actor.Context) []prot
 			continue
 		}
 		ch := rowToChannelWithRead(r.ChannelRow, r.ReadNumber)
+		c.applyChannelMachine(ctx, &ch)
 		ch.Last = r.Last
 		if pol, ok := policies[r.ID]; ok {
 			v := pol.Visibility
