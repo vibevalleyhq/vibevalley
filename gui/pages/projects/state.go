@@ -298,8 +298,9 @@ type Page struct {
 	ChatScroll                                                                  *myui.ScrollState
 	ComposerFocusedSig                                                          *myui.Signal[bool]
 	lastFeedScrollSession, lastFeedScrollSig                                    string
-	RightPaneWidth, SidebarWidth, ChangesListWidth, FilesTreeWidth              *myui.Signal[float32]
+	RightPaneWidth, SidebarWidth, ChangesListWidth, FilesTreeWidth                              *myui.Signal[float32]
 	ModelMenuSig, MachineMenuSig, ModeMenuSig, TelemetryOpenSig, QuotaOpenSig, FilesTreeVisible *myui.Signal[bool]
+	sessionSwitcher                                                                             *SessionSwitcherState
 	TaskHudOpen, TaskHudPinned, SwarmOpen, SwarmBoardReversed, VoiceRecording   bool
 	SwarmTab, SwarmSelectedMember, SwarmAgentFilter                             string
 	pendingRightPaneWidth                                                       float32

@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/pkg/pinyin"
 )
 
 // ToastLabels provides injectable localized labels for ToastStack.
@@ -494,15 +495,15 @@ func FilterCommands(items []CommandItem, query string) []CommandItem {
 	}
 	matches := make([]scored, 0, len(items))
 	for i, it := range items {
-		best := fuzzyCommandScore(strings.ToLower(it.Title), q)
-		if sub := fuzzyCommandScore(strings.ToLower(it.Subtitle), q); sub > best {
+		best := fuzzyCommandScore(it.Title, q)
+		if sub := fuzzyCommandScore(it.Subtitle, q); sub-5 > best && sub > 0 {
 			best = sub - 5
 		}
-		if cat := fuzzyCommandScore(strings.ToLower(it.Category), q); cat > best {
+		if cat := fuzzyCommandScore(it.Category, q); cat-8 > best && cat > 0 {
 			best = cat - 8
 		}
 		for _, kw := range it.Keywords {
-			if ks := fuzzyCommandScore(strings.ToLower(kw), q); ks > best {
+			if ks := fuzzyCommandScore(kw, q); ks-4 > best && ks > 0 {
 				best = ks - 4
 			}
 		}
@@ -523,10 +524,11 @@ func FilterCommands(items []CommandItem, query string) []CommandItem {
 	return out
 }
 
-func fuzzyCommandScore(haystack, needle string) int {
-	if needle == "" || haystack == "" {
+func fuzzyCommandScore(rawHaystack, needle string) int {
+	if needle == "" || rawHaystack == "" {
 		return 0
 	}
+	haystack := strings.ToLower(rawHaystack)
 	if haystack == needle {
 		return 1000
 	}
@@ -535,6 +537,12 @@ func fuzzyCommandScore(haystack, needle string) int {
 	}
 	if idx := strings.Index(haystack, needle); idx >= 0 {
 		return 600 - idx*2 - len(haystack)
+	}
+	if pinyin.Match(rawHaystack, needle) {
+		if strings.HasPrefix(pinyin.Initials(rawHaystack), needle) || strings.HasPrefix(pinyin.FullPinyin(rawHaystack), needle) {
+			return 520
+		}
+		return 380
 	}
 	hi, ni := 0, 0
 	score := 0

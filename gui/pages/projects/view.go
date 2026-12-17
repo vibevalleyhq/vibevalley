@@ -133,6 +133,7 @@ func (pg *Page) Render(s *shell.Shell) {
 		}
 		return style.Width(0)
 	}))
+	renderProjectsSessionSwitcher(p, s, pg)
 
 }
 
