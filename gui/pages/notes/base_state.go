@@ -299,6 +299,8 @@ func setBaseCell(sheet *protocol.BaseSheet, rowID, colID string, kind protocol.B
 	} else {
 		val := note.TextCell(raw)
 		switch kind {
+		case protocol.BaseColumnKindCheckbox:
+			val = protocol.BaseCellValue{Tag: protocol.BaseCellValueTagBool, Bool: trimmed == "true"}
 		case protocol.BaseColumnKindNumber, protocol.BaseColumnKindRating:
 			v, err := strconv.ParseFloat(trimmed, 64)
 			if err != nil || math.IsInf(v, 0) || math.IsNaN(v) {

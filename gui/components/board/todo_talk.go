@@ -80,7 +80,7 @@ func TodoTalkCard(p design.Palette, props TodoTalkCardProps) {
 	myui.Column().
 		Label("issue-talk-card").
 		Style(
-			style.Width(style.Percent(100)), style.Padding(12, 16, 12, 16), style.MarginTop(20), style.Gap(8),
+			style.Width(style.Percent(100)), style.Padding(12, 16, 12, 16), style.Gap(8),
 			style.Radius(design.DefaultRadii.XL), style.Background(soft), style.BorderWidth(1), style.BorderColor(border),
 		).
 		Children(func() {
@@ -138,26 +138,21 @@ func QueuedBanner(p design.Palette, props QueuedBannerProps) {
 	if props.NeedsRepo {
 		msg += " · " + locales.BoardQueueChooseRepo()
 	}
-	myui.Row().Label("issue-queued-banner").Style(style.Align(style.Center), style.Wrap(true)).
-		Style(
-			style.Width(style.Percent(100)), style.Gap(8), style.PaddingY(3), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line),
-		).Children(func() {
-		design.Icon("clock", 13, p.Muted)
-		myui.Text(msg).Style(style.Grow(1), style.MinWidth(0), design.FontSans(), style.FontSize(12), style.TextColor(p.Muted))
-		btn := design.ActionButton(locales.BoardUnqueue(), design.ButtonGhost, p).Label("issue-unqueue")
-		if props.Busy {
-			btn.Disabled(func() bool { return true })
-			return
-		}
-		btn.OnClick(func() {
-			if props.OnUnqueue != nil {
+	open := myui.NewSignal(false)
+	trigger := design.IconButton("clock", msg, false, p).Label("issue-queued-banner").OnClick(func() { open.Set(!open.Peek()) })
+	design.Popover(trigger, open, design.PopoverOptions{Width: 236}, func() {
+		design.Text(msg, design.RoleMuted, p, style.Width(style.Percent(100)), style.Padding(8))
+		design.Divider(p)
+		design.MenuRow("back", locales.BoardUnqueue(), "", false, p).Label("issue-unqueue").Disabled(func() bool { return props.Busy || props.OnUnqueue == nil }).OnClick(func() {
+			if !props.Busy && props.OnUnqueue != nil {
+				open.Set(false)
 				props.OnUnqueue()
 			}
 		})
-	})
+	}, p)
 }
 
-// SaveState is the lifecycle of a todo draft save.
+// SaveState is// SaveState is the lifecycle of a todo draft save.
 type SaveState string
 
 const (

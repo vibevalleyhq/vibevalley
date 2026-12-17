@@ -209,6 +209,10 @@ func (pg *Page) renderIssueTopBarParity(
 					},
 				},
 				ExtraRight: func() {
+					if resolveIssueDetailMode(*iss) == detailModeTodo && iss.QueuedAt != nil && *iss.QueuedAt > 0 {
+						bizboard.QueuedBanner(p, bizboard.QueuedBannerProps{NeedsRepo: iss.Repo == nil || *iss.Repo == "", AgoText: bizboard.UnifiedShortMoment(*iss.QueuedAt, time.Now().UnixMilli(), nil),
+							OnUnqueue: func() { pg.MoveIssueStatus(s, issCopy.Id, protocol.IssueStatusBacklog) }})
+					}
 					design.IconToggleButton("chat", 14, uxText(s, "与编排器对话 (⌘.)", "Chat with Orchestrator (⌘.)"), chatOpen, p).
 						Label("issue-chat-drawer-toggle").
 						OnClick(func() { pg.ToggleChatDrawer(s) })

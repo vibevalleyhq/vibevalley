@@ -52,6 +52,7 @@ func (st *Page) beginBaseEdit(s *shell.Shell, row protocol.BaseRow, col protocol
 	}
 	st.BaseEditRowID, st.BaseEditColID = row.ID, col.ID
 	st.baseFocusPending = true
+	st.baseRevealRow = row.ID
 	st.BaseViewKind = protocol.BaseViewKindTable
 	st.mu.Unlock()
 	st.BaseError.Set("")
@@ -78,7 +79,10 @@ func renderBaseInput(p design.Palette, s *shell.Shell, st *Page, noteID string, 
 	}
 	inp := design.BareInput(st.BaseEditDraft, p)
 	inp.Label("base-cell-input")
-	inp.Style(style.Grow(1), style.MinWidth(0), style.Height(28), style.PaddingX(5), style.Radius(5), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Accent), style.FontSize(12), style.TextColor(p.Ink))
+	inp.Style(style.Grow(1), style.MinWidth(0), style.Height(28), style.PaddingX(4), style.Radius(design.DefaultRadii.SM), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Focus), style.FontSize(13), style.TextColor(p.Ink))
+	if col.Kind == protocol.BaseColumnKindNumber || col.Kind == protocol.BaseColumnKindRating {
+		inp.Style(style.TextAlign(style.End), style.FontFeatures("tnum"))
+	}
 	if col.Kind == protocol.BaseColumnKindDate {
 		inp.Placeholder("YYYY-MM-DD")
 	}
@@ -116,11 +120,28 @@ func renderBaseInput(p design.Palette, s *shell.Shell, st *Page, noteID string, 
 			if k.Mods&myui.Shift != 0 {
 				delta = -1
 			}
-			for j := i + delta; j >= 0 && j < len(b.columns); j += delta {
-				next := b.columns[j]
-				if next.Kind == protocol.BaseColumnKindText || next.Kind == protocol.BaseColumnKindDate || next.Kind == protocol.BaseColumnKindNumber {
-					st.beginBaseEdit(s, row, next)
-					break
+			for ri, current := range b.rows {
+				if current.ID != row.ID {
+					continue
+				}
+				for j := i + delta; ; j += delta {
+					if j < 0 || j >= len(b.columns) {
+						ri += delta
+						if ri < 0 || ri >= len(b.rows) {
+							return true
+						}
+						if delta > 0 {
+							j = 0
+						} else {
+							j = len(b.columns) - 1
+						}
+					}
+
+					next := b.columns[j]
+					if next.Kind == protocol.BaseColumnKindText || next.Kind == protocol.BaseColumnKindDate || next.Kind == protocol.BaseColumnKindNumber || next.Kind == protocol.BaseColumnKindUrl || next.Kind == protocol.BaseColumnKindRating {
+						st.beginBaseEdit(s, b.rows[ri], next)
+						return true
+					}
 				}
 			}
 			return true
@@ -145,16 +166,16 @@ func baseIssueLabel(s *shell.Shell, id string) string {
 
 func renderBaseChoice(p design.Palette, s *shell.Shell, st *Page, noteID string, row protocol.BaseRow, col protocol.BaseColumn, txt string) {
 	m := design.Menu(nil, p)
-	m.Trigger.Label("base-cell-"+row.ID+"-"+col.ID).Style(style.Width(style.Fill), style.Height(30), style.Align(style.Center), style.Direction(style.Horizontal), style.Cursor(style.CursorPointer)).Children(func() {
+	m.Trigger.Label("base-cell-"+row.ID+"-"+col.ID).Style(style.Width(style.Fill), style.Height(30), style.Justify(style.Start), style.FocusVisible(style.Background(p.Selected)), style.Align(style.Center), style.Direction(style.Horizontal), style.Cursor(style.CursorPointer)).Children(func() {
 		if txt == "" {
 			design.Text("—", design.RoleMuted, p)
 			return
 		}
 		if col.Kind == protocol.BaseColumnKindIssueRef {
-			design.Text(baseIssueLabel(s, txt), design.RoleMuted, p, style.SingleLine(true), style.TextColor(p.Accent))
+			design.Ellipsis(baseIssueLabel(s, txt), design.RoleBody, p, style.MinWidth(0), style.TextColor(p.Link))
 			return
 		}
-		design.Tag(baseDisplay(col, txt), baseSelectTone(txt), p)
+		design.Tag(baseDisplay(col, txt), baseSelectTone(txt), p).Style(style.NoShrink(false)).Tooltip(baseDisplay(col, txt))
 	})
 	m.Popup(270, func() {
 		choose := func(id, label string) {
@@ -190,12 +211,11 @@ func renderBaseChoice(p design.Palette, s *shell.Shell, st *Page, noteID string,
 }
 
 func renderBaseRules(p design.Palette, s *shell.Shell, st *Page, b baseViewSnapshot) {
-	label := locales.NotesSortDefault()
-	icon := "filter"
+	label := locales.NotesSort()
+	icon := "moveUp"
 	if b.sortDesc {
 		icon = "moveDown"
-	} else if b.sortColID != "" {
-		icon = "moveUp"
+
 	}
 	for _, c := range b.columns {
 		if c.ID == b.sortColID {
@@ -203,7 +223,7 @@ func renderBaseRules(p design.Palette, s *shell.Shell, st *Page, b baseViewSnaps
 		}
 	}
 	trigger := design.ActionButtonWithIcon(icon, label, design.ButtonSecondary, p).Label("base-sort-cycle").OnClick(func() { st.baseSortOpen.Set(!st.baseSortOpen.Peek()) })
-	design.Popover(trigger, st.baseSortOpen, design.PopoverOptions{Width: 290}, func() {
+	design.Popover(trigger, st.baseSortOpen, design.PopoverOptions{Width: 280}, func() {
 		set := func(id string, desc bool) {
 			st.mu.Lock()
 			st.BaseSortColID, st.BaseSortDesc = id, desc
@@ -211,19 +231,21 @@ func renderBaseRules(p design.Palette, s *shell.Shell, st *Page, b baseViewSnaps
 			st.baseSortOpen.Set(false)
 			st.bump(s)
 		}
-		design.ActionButton(locales.NotesSortDefault(), design.ButtonGhost, p).Label("base-sort-clear").OnClick(func() { set("", false) })
-		for _, col := range b.columns {
-			myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-				design.Text(col.Name, design.RoleMuted, p, style.Grow(1), style.SingleLine(true))
-				design.ActionButtonWithIcon("moveUp", "", design.ButtonSecondary, p).Label("base-sort-asc-" + col.ID).OnClick(func() { set(col.ID, false) })
-				design.ActionButtonWithIcon("moveDown", "", design.ButtonSecondary, p).Label("base-sort-desc-" + col.ID).OnClick(func() { set(col.ID, true) })
-			})
-		}
+		myui.Column().Style(style.Width(style.Percent(100)), style.Gap(2), style.MaxHeight(340), style.Overflow(style.Scroll)).Children(func() {
+			design.MenuRow("undo", locales.NotesSortDefault(), "", false, p).Label("base-sort-clear").OnClick(func() { set("", false) })
+			for _, col := range b.columns {
+				myui.Row().Style(style.Height(28), style.NoShrink(true), style.Align(style.Center), style.Gap(6)).Children(func() {
+					design.Ellipsis(col.Name, design.RoleBody, p, style.Grow(1), style.MinWidth(0))
+					design.IconButton("moveUp", design.PickLocale(!notesIsEn(s), "升序", "Ascending"), b.sortColID == col.ID && !b.sortDesc, p).Label("base-sort-asc-" + col.ID).OnClick(func() { set(col.ID, false) })
+					design.IconButton("moveDown", design.PickLocale(!notesIsEn(s), "降序", "Descending"), b.sortColID == col.ID && b.sortDesc, p).Label("base-sort-desc-" + col.ID).OnClick(func() { set(col.ID, true) })
+				})
+			}
+		})
 	}, p)
 	if b.viewKind == protocol.BaseViewKindBoard {
 		if c := groupingColumn(b.columns, b.groupByCol); c != nil {
 			m := design.Menu(nil, p)
-			m.Trigger.Label("base-group-cycle").Style(style.Padding(6), style.Background(p.Side), style.Radius(design.DefaultRadii.MD)).Children(func() { design.Text(locales.NotesGroup()+" "+c.Name, design.RoleBody, p) })
+			m.Trigger.Label("base-group-cycle").Style(style.Height(28), style.PaddingX(8), style.Justify(style.Center), style.Background(p.Side), style.Radius(design.DefaultRadii.MD)).Children(func() { design.Text(locales.NotesGroup()+" "+c.Name, design.RoleBody, p) })
 			m.Popup(232, func() {
 				for _, col := range b.columns {
 					switch col.Kind {
@@ -257,6 +279,7 @@ func (st *Page) resetBaseView() {
 	st.BaseViewKind = protocol.BaseViewKindTable
 	st.BaseSortColID, st.BaseGroupByCol, st.BaseEditRowID, st.BaseEditColID = "", "", "", ""
 	st.BaseSortDesc = false
+	st.baseRevealRow = ""
 	st.BaseNewColKind = protocol.BaseColumnKindText
 	st.mu.Unlock()
 	st.BaseError.Set("")

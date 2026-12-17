@@ -40,8 +40,8 @@ func TestSlashMenuInsertAndCloseCallbacks(t *testing.T) {
 	closed := false
 	tester := myui.NewTester(func() {
 		blockeditor.SlashMenu(design.LightPalette, blockeditor.SlashMenuProps{
-			OnInsert: func(k protocol.BlockKindType) { inserted = k },
-			OnClose:  func() { closed = true },
+			Query: "code", OnInsert: func(k protocol.BlockKindType) { inserted = k },
+			OnClose: func() { closed = true },
 		})
 	}, 900, 140)
 	defer tester.Close()

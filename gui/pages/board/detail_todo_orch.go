@@ -48,7 +48,7 @@ func (pg *Page) renderTodoDetailBannerAndTalk(
 	ex *boardExtraState,
 	iss protocol.Issue,
 ) {
-	nowMs := time.Now().UnixMilli()
+
 	norm := normalizeBoardStatus(iss.Status)
 	isBacklog := norm == protocol.IssueStatusBacklog
 	drafting := iss.Refining != nil
@@ -92,24 +92,9 @@ func (pg *Page) renderTodoDetailBannerAndTalk(
 	}
 	talkVisible := bizboard.TodoTalkVisible(isBacklog, talkProps)
 
-	if !talkVisible && (iss.QueuedAt == nil || *iss.QueuedAt <= 0) {
-		return
+	if talkVisible {
+		bizboard.TodoTalkCard(p, talkProps)
 	}
-
-	myui.Column().Label("issue-todo-detail-bar").Style(style.Width(style.Percent(100)), style.Gap(10)).Children(func() {
-		if iss.QueuedAt != nil && *iss.QueuedAt > 0 {
-			bizboard.QueuedBanner(p, bizboard.QueuedBannerProps{
-				NeedsRepo: iss.Repo == nil || *iss.Repo == "", AgoText: bizboard.UnifiedShortMoment(*iss.QueuedAt, nowMs, nil),
-				OnUnqueue: func() {
-					pg.MoveIssueStatus(s, iss.Id, protocol.IssueStatusBacklog)
-				},
-			})
-		}
-
-		if talkVisible {
-			bizboard.TodoTalkCard(p, talkProps)
-		}
-	})
 }
 
 func (pg *Page) renderOrchestratorDetailMain(

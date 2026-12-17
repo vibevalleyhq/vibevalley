@@ -49,8 +49,8 @@ func takeBlockReadHeight(bid string) (float32, bool) {
 }
 
 const (
-	inlineBodyLineHeight    float32 = 1.68
-	inlineBodyLetterSpacing float32 = 0.3
+	inlineBodyLineHeight    float32 = 1.6
+	inlineBodyLetterSpacing float32 = 0
 )
 
 // InlineTextStyle configures typography for isomorphic read/edit inline blocks.
@@ -68,7 +68,7 @@ type InlineTextStyle struct {
 
 func defaultInlineStyle(p design.Palette) InlineTextStyle {
 	return InlineTextStyle{
-		FontSize:      14.5,
+		FontSize:      15,
 		LineHeight:    inlineBodyLineHeight,
 		LetterSpacing: inlineBodyLetterSpacing,
 		FontWeight:    design.FontWeightRegular,
@@ -78,7 +78,7 @@ func defaultInlineStyle(p design.Palette) InlineTextStyle {
 
 func resolveInlineStyle(p design.Palette, st InlineTextStyle) InlineTextStyle {
 	if st.FontSize <= 0 {
-		st.FontSize = 14.5
+		st.FontSize = 15
 	}
 	if st.LineHeight <= 0 {
 		st.LineHeight = inlineBodyLineHeight
@@ -250,48 +250,50 @@ func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st I
 		})
 
 	wrapper.Children(func() {
-		// Reserve space so adjacent blocks cannot paint over the selection toolbar.
+		// Selection must not move the text under the pointer.
 		myui.Show(hasSelection.Get, func() {
-			myui.Row().
-				Label("block-format-bar-"+bid).
-				KeepFocus().
-				Style(
-					style.NoShrink(true), style.AlignSelf(style.Start),
-					style.ZIndex(15),
-					style.Padding(3, 6),
-					style.Gap(2),
-					style.Align(style.Center),
-					style.Radius(design.DefaultRadii.MD),
-					style.Background(p.Elevated),
-					style.BorderWidth(1),
-					style.BorderColor(p.LineStrong),
-					style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 14, Color: p.Float}),
-				).
-				Children(func() {
-					formatAction := func(id, lbl string, fn func()) {
-						design.ActionButton(lbl, design.ButtonGhost, p).
-							Label("fmt-"+id+"-"+bid).
-							Style(style.Height(22), style.PaddingX(6)).
-							OnClick(func() {
-								fn()
-								syncDraftFromDoc()
-							})
-					}
-					design.Text(locales.NotesSelectedText(), design.RoleCaption, p)
-					formatAction("bold", "B", doc.ToggleBold)
-					formatAction("italic", "I", doc.ToggleItalic)
-					formatAction("strike", "S", doc.ToggleStrikethrough)
-					formatAction("code", "Code", doc.ToggleCode)
-					if ctx.OnAddComment != nil {
-						design.PillDivider(p)
-						design.ActionButtonWithIcon("chat", locales.NotesComments(), design.ButtonGhost, p).
-							Label("fmt-comment-"+bid).
-							Style(style.Height(22), style.PaddingX(8)).
-							OnClick(emitSelectedComment)
-					}
-				})
-		})
+			myui.AttachTo(wrapper, myui.Placement{Side: myui.SideTop, Align: style.Start, Offset: 4}, func(_ myui.Element) {
+				myui.Row().
+					Label("block-format-bar-"+bid).
+					KeepFocus().
+					Style(
 
+						style.ZIndex(15),
+						style.Padding(4),
+						style.Gap(2),
+						style.Align(style.Center),
+						style.Radius(design.DefaultRadii.LG),
+						style.Background(p.Elevated),
+						style.BorderWidth(1),
+						style.BorderColor(p.Line),
+						style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 14, Color: p.Float}),
+					).
+					Children(func() {
+						formatAction := func(id, lbl string, fn func()) {
+							design.ActionButton(lbl, design.ButtonGhost, p).
+								Label("fmt-"+id+"-"+bid).
+								Style(style.Height(24), style.PaddingX(6)).
+								OnClick(func() {
+									fn()
+									syncDraftFromDoc()
+								})
+						}
+
+						formatAction("bold", "B", doc.ToggleBold)
+						formatAction("italic", "I", doc.ToggleItalic)
+						formatAction("strike", "S", doc.ToggleStrikethrough)
+						formatAction("code", "Code", doc.ToggleCode)
+						if ctx.OnAddComment != nil {
+							design.PillDivider(p)
+							design.ActionButtonWithIcon("chat", locales.NotesComments(), design.ButtonGhost, p).
+								Label("fmt-comment-"+bid).
+								Style(style.Height(24), style.PaddingX(8)).
+								OnClick(emitSelectedComment)
+						}
+					})
+			})
+
+		})
 		ed := richtext.EditorBase(doc, richtext.EditorOptions{
 			Label:       "block-textarea-" + bid,
 			Placeholder: ph,
@@ -430,11 +432,14 @@ func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st I
 						}
 					}
 					if ctx.OnSplitBlock != nil {
-						_, caret := doc.Selection()
+						start, caret := doc.Selection()
+						if start > caret {
+							start, caret = caret, start
+						}
 						tx := doc.Text()
 						n := tx.Len()
 						caret = min(max(caret, 0), n)
-						beforeMD := RichTextToMarkdown(tx.Slice(0, caret))
+						beforeMD := RichTextToMarkdown(tx.Slice(0, min(max(start, 0), n)))
 						afterMD := RichTextToMarkdown(tx.Slice(caret, n))
 						committed = true
 						ctx.OnSplitBlock(bid, beforeMD, afterMD)

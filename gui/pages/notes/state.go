@@ -188,6 +188,7 @@ type Page struct {
 	overlayRev     *myui.Signal[uint64]
 	blockOrderRev  *myui.Signal[uint64]
 	lastBlockOrder []string
+	blockLayout    *docBlockLayout
 	blockRevs      map[string]*myui.Signal[uint64]
 	docScroll      *myui.ScrollState
 
@@ -228,6 +229,7 @@ type Page struct {
 	ActiveVersion                     int64
 	DocBlocks                         []protocol.DocBlock
 	lastPersistedBlocks               []protocol.DocBlock
+	pendingWrite                      *docWrite
 	LoadedCustomDoc                   bool
 	EditingBlockID                    string
 	EditDraft                         *myui.Signal[string]
@@ -298,6 +300,7 @@ type Page struct {
 	BaseOptions      *myui.Signal[string]
 	BaseError        *myui.Signal[string]
 	baseFocusPending bool
+	baseRevealRow    string
 	BaseEditRowID    string
 	BaseEditColID    string
 	BaseEditDraft    *myui.Signal[string]
@@ -309,13 +312,16 @@ type Page struct {
 	BaseGroupByCol   string
 
 	// Embedded whiteboard state
-	WBCtrl           *wb.WhiteboardController
-	WBCamera         widgets.CameraState
-	WBGuidance       wb.CanvasGuidance
-	WBFollowActive   bool
-	WBInteracting    bool
-	WBNextElementSeq int
-	WBLastTemplate   protocol.WhiteboardMeetingTemplateId
+	WBCtrl          *wb.WhiteboardController
+	WBCamera        widgets.CameraState
+	WBGuidance      wb.CanvasGuidance
+	WBFollowActive  bool
+	WBInteracting   bool
+	wbHideMap       bool
+	wbEdit          *wb.InlineEditTarget
+	wbTitle, wbBody *myui.Signal[string]
+	wbFocus         bool
+	WBLastTemplate  protocol.WhiteboardMeetingTemplateId
 
 	// Inline Chart & Motion preview specs
 	ChartSpec      chart.ChartSpec
@@ -436,12 +442,12 @@ func New() *Page {
 		BaseViewKind:   protocol.BaseViewKindTable,
 		BaseSelectedID: myui.NewSignal(""),
 		BaseError:      myui.NewSignal(""), BaseOptions: myui.NewSignal(""), BaseEditDraft: myui.NewSignal(""),
-		BaseNewColName:   myui.NewSignal(""),
-		BaseNewColKind:   protocol.BaseColumnKindText,
-		BaseFilterQuery:  myui.NewSignal(""),
-		WBCtrl:           newDefaultWhiteboardController(),
-		WBCamera:         widgets.DefaultCameraState(),
-		WBNextElementSeq: 1,
+		BaseNewColName:  myui.NewSignal(""),
+		BaseNewColKind:  protocol.BaseColumnKindText,
+		BaseFilterQuery: myui.NewSignal(""),
+		WBCtrl:          newDefaultWhiteboardController(),
+		WBCamera:        widgets.DefaultCameraState(),
+
 		ChartSpec:        defaultNotesChartSpec(),
 		MotionProject:    defaultNotesMotionProject(),
 		MotionTimeSecs:   0.65,

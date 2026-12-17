@@ -325,22 +325,23 @@ func renderTelemetryMetric(p design.Palette, label, val string) {
 
 // ModelPopoverProps configures the 2-column Agent/Runtime + Model + Thought-Level popover.
 type ModelPopoverProps struct {
-	PermissionMode    string
-	PermissionChanged bool
-	Agents            []AgentOption
-	Models            []ModelOption
-	EffortLevels      []string
-	ActiveAgentID     string
-	ActiveRuntime     string
-	ActiveModel       string
-	ActiveEffort      string
-	SearchSig         *myui.Signal[string]
-	ListScroll        *myui.ScrollState
-	Zh                bool
-	OnRefreshAgents   func()
-	OnSelectAgent     func(agentID, runtimeID string)
-	OnSelectModel     func(modelID string)
-	OnSelectEffort    func(effort string)
+	ModelsLoading, ModelsFailed bool
+	PermissionMode              string
+	PermissionChanged           bool
+	Agents                      []AgentOption
+	Models                      []ModelOption
+	EffortLevels                []string
+	ActiveAgentID               string
+	ActiveRuntime               string
+	ActiveModel                 string
+	ActiveEffort                string
+	SearchSig                   *myui.Signal[string]
+	ListScroll                  *myui.ScrollState
+	Zh                          bool
+	OnRefreshAgents             func()
+	OnSelectAgent               func(agentID, runtimeID string)
+	OnSelectModel               func(modelID string)
+	OnSelectEffort              func(effort string)
 }
 
 // ModelPopover renders the 2-column Agent/Runtime + Model + Thought-Level picker.
@@ -349,35 +350,59 @@ func ModelPopover(p design.Palette, props ModelPopoverProps) {
 	if searchSig == nil {
 		searchSig = myui.NewSignal("")
 	}
+	// The two lists scroll independently. Fit the middle column to the
+	// longest label, keeping a bounded footprint for a narrow chat pane.
+	width := float32(232)
+	for _, m := range props.Models {
+		w := 56 + 7*float32(design.StringDisplayWidth(m.Label))
+		width = max(width, min(w, 354))
+	}
+	if len(props.EffortLevels) > 5 {
+		width = max(width, 312)
+	}
+	agentWidth := float32(154)
+	if len(props.Agents) == 0 {
+		agentWidth = 0
+	}
+	size := myui.Current().Size().Get()
+	if size.Width > 0 {
+		if size.Width < 420 && agentWidth > 0 {
+			agentWidth = 112
+		}
+		width = min(width, max(140, size.Width-agentWidth-40))
+	}
+	maxH := max(160, min(418, size.Height-52))
 	myui.Row().
 		Label("chat-model-popover").
-		Style(style.Width(402), style.NoShrink(true), style.Align(style.Start), style.Overflow(style.Clip)).
+		Style(style.Width(width+agentWidth), style.MaxHeight(maxH), style.NoShrink(true), style.Align(style.Start), style.Overflow(style.Scroll)).
 		Children(func() {
 			if len(props.Agents) > 0 {
 				myui.Column().
-					Style(style.Width(176), style.NoShrink(true), style.Padding(6), style.Gap(2), style.BorderWidth(0, 1, 0, 0), style.BorderColor(p.Line)).
+					Style(style.Width(agentWidth), style.MaxHeight(maxH), style.Overflow(style.Scroll), style.NoShrink(true), style.Padding(6), style.Gap(2), style.BorderWidth(0, 1, 0, 0), style.BorderColor(p.Line)).
 					Children(func() {
 						myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.Padding(2, 6, 4, 6)).Children(func() {
 							design.Text(locales.ChatAgent(), design.RoleCaption, p)
 							if props.OnRefreshAgents != nil {
 								design.CompactIconButton("refresh", locales.ChatRefreshRuntimes(), design.CompactToneDefault, p).
-									Label("projects-refresh-runtimes").
+									Label("projects-refresh-runtimes").Disabled(func() bool { return props.ModelsLoading }).
 									OnClick(props.OnRefreshAgents)
 							}
 						})
 						for _, ag := range props.Agents {
 							cur := ag
-							active := (props.ActiveAgentID != "" && props.ActiveAgentID == cur.ID) ||
-								(props.ActiveAgentID == "" && strings.EqualFold(props.ActiveRuntime, cur.Runtime))
+							active := strings.EqualFold(props.ActiveRuntime, cur.Runtime) && (props.ActiveAgentID == "" || cur.ID == cur.Runtime || props.ActiveAgentID == cur.ID)
 							bg := style.Transparent
 							if active {
 								bg = p.Selected
 							}
 							myui.ButtonBase().
-								Label("chat-agent-option-"+cur.ID).
-								Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Padding(6, 8, 6, 8), style.Gap(7), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Radius(6), style.Background(bg), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
+								Label("chat-agent-option-"+cur.ID).Tooltip(cur.Name).
+								Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Height(28), style.NoShrink(true), style.PaddingX(6), style.Gap(6), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Radius(6), style.Background(bg), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
 								OnClick(func() {
 									if props.OnSelectAgent != nil {
+										if props.ListScroll != nil {
+											props.ListScroll.ScrollTo(0, 0)
+										}
 										props.OnSelectAgent(cur.ID, cur.Runtime)
 									}
 								}).
@@ -385,23 +410,31 @@ func ModelPopover(p design.Palette, props ModelPopoverProps) {
 									design.EngineLogo(cur.Runtime, 15, p)
 									design.Text(cur.Name, design.RoleMuted, p, style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 									if active {
-										design.Icon("check", 12, p.Accent)
+										design.Icon("ticked", 12, p.Accent)
 									}
 								})
 						}
 					})
 			}
 
-			myui.Column().Style(style.Width(224), style.NoShrink(true), style.Padding(6), style.Gap(4)).Children(func() {
+			myui.Column().Style(style.Width(width), style.NoShrink(true), style.Padding(6), style.Gap(4)).Children(func() {
 				myui.Row().
 					Style(style.Height(26), style.PaddingX(8), style.Gap(6), style.Align(style.Center), style.Radius(6), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).
 					Children(func() {
 						design.Icon("search", 12, p.Faint)
 						inp := design.BareInput(searchSig, p)
 						inp.Placeholder(locales.ChatSearchModels())
+						inp.OnChange(func() {
+							if props.ListScroll != nil {
+								props.ListScroll.ScrollTo(0, 0)
+							}
+						})
 						inp.Label("chat-model-search").Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Height(22), style.Padding(0), style.BorderWidth(0), design.FontSans(), style.FontSize(11.5), style.TextColor(p.Ink), style.Background(style.Transparent))
 					})
 
+				if len(props.Agents) == 0 && props.OnRefreshAgents != nil {
+					design.MenuRow("refresh", locales.ChatRefreshRuntimes(), "", false, p).Label("projects-refresh-runtimes").Disabled(func() bool { return props.ModelsLoading }).OnClick(props.OnRefreshAgents)
+				}
 				if props.PermissionChanged {
 					icon, label, hint := PermissionModeDisplay(props.PermissionMode, props.Zh)
 					myui.Column().Label("chat-model-permission-change").Style(style.Width(style.Percent(100)), style.Gap(2), style.Background(p.Selected), style.Padding(6), style.Radius(6)).Children(func() {
@@ -416,7 +449,7 @@ func ModelPopover(p design.Palette, props ModelPopoverProps) {
 				if props.ListScroll != nil {
 					modelCol = modelCol.TrackScroll(props.ListScroll)
 				}
-				modelCol.Style(style.Width(style.Percent(100)), style.MaxHeight(252), style.MinHeight(0), style.Overflow(style.Scroll), style.Padding(0, 5, 8, 0), style.Gap(2)).Children(func() {
+				modelCol.Style(style.Width(style.Percent(100)), style.MaxHeight(min(270, maxH-94)), style.MinHeight(0), style.Overflow(style.Scroll), style.Padding(0, 5, 8, 0), style.Gap(2)).Children(func() {
 					myui.Dynamic(func() {
 						q := strings.ToLower(strings.TrimSpace(searchSig.Get()))
 						var directModels, orchModels []ModelOption
@@ -430,8 +463,20 @@ func ModelPopover(p design.Palette, props ModelPopoverProps) {
 								directModels = append(directModels, m)
 							}
 						}
+						if len(directModels)+len(orchModels) == 0 {
+							msg := design.PickLocale(props.Zh, "没有匹配的模型", "No matching models")
+							if len(props.Models) == 0 {
+								msg = design.PickLocale(props.Zh, "暂无可用模型", "No models available")
+								if props.ModelsLoading {
+									msg = design.PickLocale(props.Zh, "正在获取模型…", "Loading models…")
+								} else if props.ModelsFailed {
+									msg = design.PickLocale(props.Zh, "获取模型失败，请刷新重试", "Could not load models. Refresh to retry.")
+								}
+							}
+							design.Text(msg, design.RoleMuted, p, style.Padding(8)).Label("chat-model-empty")
+						}
 						renderModelGroup := func(header string, list []ModelOption) {
-							design.Text(header, design.RoleCaption, p, style.Padding(2, 6, 2, 6))
+							design.Text(fmt.Sprintf("%s · %d", header, len(list)), design.RoleCaption, p, style.Padding(2, 6, 2, 6))
 							for _, m := range list {
 								cur := m
 								active := props.ActiveModel == cur.ID
@@ -440,8 +485,8 @@ func ModelPopover(p design.Palette, props ModelPopoverProps) {
 									bg = p.Selected
 								}
 								myui.ButtonBase().
-									Label("chat-model-option-"+cur.ID).
-									Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Padding(6, 8, 6, 8), style.Gap(6), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Radius(6), style.Background(bg), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
+									Label("chat-model-option-"+cur.ID).Tooltip(cur.Label+" · "+cur.ID).
+									Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Height(28), style.NoShrink(true), style.PaddingX(6), style.Gap(6), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Radius(6), style.Background(bg), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
 									OnClick(func() {
 										if props.OnSelectModel != nil {
 											props.OnSelectModel(cur.ID)
@@ -450,7 +495,7 @@ func ModelPopover(p design.Palette, props ModelPopoverProps) {
 									Children(func() {
 										design.Text(cur.Label, design.RoleMuted, p, style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 										if active {
-											design.Icon("check", 12, p.Accent)
+											design.Icon("ticked", 12, p.Accent)
 										}
 									})
 							}
@@ -459,40 +504,52 @@ func ModelPopover(p design.Palette, props ModelPopoverProps) {
 							renderModelGroup(locales.CommonModel(), directModels)
 						}
 						if len(orchModels) > 0 {
-							myui.Box().Style(style.Width(style.Percent(100)), style.Height(1), style.Background(p.Line), style.Margin(2, 0, 2, 0))
+							if len(directModels) > 0 {
+								design.Divider(p)
+							}
 							renderModelGroup(locales.ChatOrchestrator(), orchModels)
 						}
 					})
 				})
 
+				if props.ModelsFailed && len(props.Models) > 0 {
+					design.Text(design.PickLocale(props.Zh, "未能更新，显示上次结果", "Refresh failed · previous list"), design.RoleCaption, p)
+				}
+				if len(props.EffortLevels) == 0 {
+					return
+				}
 				myui.Column().Style(style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line), style.Padding(6, 0, 2, 0), style.Gap(4)).Children(func() {
 					design.Text(locales.ChatThoughtLevel(), design.RoleCaption, p, style.Padding(0, 6, 0, 6))
-					myui.Row().Style(style.Gap(4), style.PaddingX(4)).Children(func() {
-						for _, lvl := range props.EffortLevels {
-							cur := lvl
-							lbl, desc, tip := ThoughtLevelMeta(cur, props.Zh)
-							active := props.ActiveEffort == cur || (props.ActiveEffort == "" && cur == "medium")
-							bg, fg := p.Side, p.Muted
-							if active {
-								bg, fg = p.Selected, p.Ink
+					columns := max(1, int((width-16)/52))
+					n := len(props.EffortLevels)
+					rows := (n + columns - 1) / columns
+					for row := range rows {
+						start, end := row*n/rows, (row+1)*n/rows
+						myui.Row().Style(style.Gap(4), style.PaddingX(4)).Children(func() {
+							for _, lvl := range props.EffortLevels[start:end] {
+								cur := lvl
+								lbl, _, tip := ThoughtLevelMeta(cur, props.Zh)
+								active := props.ActiveEffort == cur
+								bg, fg := p.Side, p.Muted
+								if active {
+									bg, fg = p.Selected, p.Ink
+								}
+								myui.ButtonBase().
+									Label("chat-thought-level-"+cur).
+									Tooltip(tip).
+									Style(style.Width(0), style.MinWidth(0), style.Height(26), style.Grow(1), style.PaddingX(6), style.Gap(1), style.Align(style.Center), style.Justify(style.Center), style.Radius(6), style.Background(bg), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
+									OnClick(func() {
+										if props.OnSelectEffort != nil {
+											props.OnSelectEffort(cur)
+										}
+									}).
+									Children(func() {
+										design.Ellipsis(lbl, design.RoleCaption, p, style.TextColor(fg), style.MinWidth(0), style.MaxWidth(style.Percent(100)))
+									})
 							}
-							myui.ButtonBase().
-								Label("chat-thought-level-"+cur).
-								Tooltip(tip).
-								Style(style.Direction(style.Vertical), style.Grow(1), style.Padding(4, 6, 4, 6), style.Gap(1), style.Align(style.Center), style.Justify(style.Center), style.Radius(6), style.Background(bg), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
-								OnClick(func() {
-									if props.OnSelectEffort != nil {
-										props.OnSelectEffort(cur)
-									}
-								}).
-								Children(func() {
-									design.Text(lbl, design.RoleCaption, p, style.TextColor(fg), style.SingleLine(true))
-									design.Text(desc, design.RoleCaption, p, style.SingleLine(true))
-								})
-						}
-					})
-					_, _, activeEffortTip := ThoughtLevelMeta(props.ActiveEffort, props.Zh)
-					design.Text(activeEffortTip, design.RoleCaption, p, style.Width(style.Fill), style.NoShrink(true), style.TextColor(p.Muted), style.Padding(4, 6, 4, 6)).Tooltip(activeEffortTip)
+						})
+					}
+
 				})
 			})
 		})

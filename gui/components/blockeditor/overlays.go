@@ -185,55 +185,55 @@ func BatchBar(p design.Palette, props BatchBarProps) {
 	myui.Row().
 		Label("blockeditor-batch-bar").
 		Style(
-			style.Width(style.Percent(100)),
-			style.PaddingX(12),
-			style.PaddingY(8),
-			style.Gap(8),
+			style.MaxWidth(style.Percent(100)), style.AlignSelf(style.Center), style.Shadow(style.BoxShadow{Y: 4, Blur: 14, Color: p.Float}),
+			style.PaddingX(6),
+			style.PaddingY(5),
+			style.Gap(4),
 			style.Wrap(true),
 			style.Align(style.Center),
 			style.Radius(8),
-			style.Background(p.Side),
+			style.Background(p.Elevated),
 			style.BorderWidth(1),
-			style.BorderColor(p.Accent),
+			style.BorderColor(p.Line),
 		).
 		Children(func() {
-			design.Tag(fmt.Sprintf("%d selected", props.SelectedCount), design.TagToneInfo, p)
+			design.Tag(fmt.Sprint(props.SelectedCount), design.TagToneInfo, p)
 			if props.OnTurnInto != nil {
-				design.ActionButton("→ Bullet", design.ButtonSecondary, p).
+				design.ActionButton(locales.NotesListBlock(), design.ButtonGhost, p).
 					Label("batch-turn-bulleted").
 					Style(style.Height(24), style.PaddingX(8)).
 					OnClick(func() { props.OnTurnInto(protocol.BlockKindTypeBulleted) })
-				design.ActionButton("→ Todo", design.ButtonSecondary, p).
+				design.ActionButton(locales.NotesTodo(), design.ButtonGhost, p).
 					Label("batch-turn-todo").
 					Style(style.Height(24), style.PaddingX(8)).
 					OnClick(func() { props.OnTurnInto(protocol.BlockKindTypeTodo) })
 			}
 			if props.OnCopyMarkdown != nil {
-				design.ActionButton("Copy MD", design.ButtonSecondary, p).
+				design.ActionButton(locales.NotesCopyMD(), design.ButtonGhost, p).
 					Label("batch-copy-md").
 					Style(style.Height(24), style.PaddingX(8)).
 					OnClick(props.OnCopyMarkdown)
 			}
 			if props.OnIndent != nil {
-				design.ActionButton("Indent", design.ButtonGhost, p).
+				design.IconButton("indent", "Tab", false, p).
 					Label("batch-indent").
 					Style(style.Height(24), style.PaddingX(8)).
 					OnClick(props.OnIndent)
 			}
 			if props.OnOutdent != nil {
-				design.ActionButton("Outdent", design.ButtonGhost, p).
+				design.IconButton("back", "Shift+Tab", false, p).
 					Label("batch-outdent").
 					Style(style.Height(24), style.PaddingX(8)).
 					OnClick(props.OnOutdent)
 			}
 			if props.OnDelete != nil {
-				design.ActionButton(locales.CommonDelete(), design.ButtonDanger, p).
+				design.IconButton("delete", locales.CommonDelete(), false, p).
 					Label("batch-delete").
 					Style(style.Height(24), style.PaddingX(8)).
 					OnClick(props.OnDelete)
 			}
 			if props.OnClear != nil {
-				design.ActionButton(locales.NotesClearSelection(), design.ButtonGhost, p).
+				design.IconButton("close", locales.NotesClearSelection(), false, p).
 					Label("batch-clear").
 					Style(style.Height(24), style.PaddingX(8)).
 					OnClick(props.OnClear)

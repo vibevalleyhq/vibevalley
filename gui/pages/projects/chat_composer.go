@@ -2,6 +2,7 @@ package projects
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 
 	myui "github.com/egoist/mygo/ui"
@@ -14,146 +15,117 @@ import (
 
 // ChatComposerOptions parameterizes ChatComposer, Model/Mode Popovers, and FloatingTaskHud.
 type ChatComposerOptions struct {
-	SessionID             string
-	Repo                  *RepoEntry
-	ActiveRuntime         string
-	ActiveAgentID         string
-	ActiveModel           string
-	ActiveEffort          string
-	PermissionMode        protocol.SessionPermissionMode
-	UserQuestionsOff      bool
-	Runtimes              []protocol.RuntimeInfo
-	Agents                []protocol.Agent
-	SlashCommands         []SessionSlashCommand
-	Issues                []protocol.Issue
-	Notes                 []protocol.Note
-	PendingAttachIDs      []string
-	PendingAttachName     []string
-	Telemetry             ChatTelemetrySummary
-	LastTurnMs            int64
-	TelemetryOpen         bool
-	QuotaOpen             bool
-	ModelMenuOpen         bool
-	ModeMenuOpen          bool
-	ComposerFocused       bool
-	TaskHudOpen           bool
-	TaskHudPinned         bool
-	SwarmOpen             bool
-	VoiceRecording        bool
-	Working               bool
-	Todos                 *ChatTodoChecklist
-	Subagents             []HudSubagentItem
-	Swarm                 *SessionSwarmState
-	HudIssues             []HudIssueItem
-	EditedFiles           []HudEditedFileItem
-	HudSummary            TaskHudSummary
-	OpenFileTabs          []MentionTabHint
-	EditingSeq            int64
-	EditingPreview        string
-	VerboseProcess        bool
-	AutocompleteIdx       int
-	AutocompleteDismissed string
-	QueuedPrompts         []chat.QueuedPrompt
+	SessionID                   string
+	Repo                        *RepoEntry
+	ActiveRuntime               string
+	ActiveAgentID               string
+	ActiveModel                 string
+	ActiveEffort                string
+	PermissionMode              protocol.SessionPermissionMode
+	UserQuestionsOff            bool
+	Runtimes                    []protocol.RuntimeInfo
+	Agents                      []protocol.Agent
+	SlashCommands               []SessionSlashCommand
+	Issues                      []protocol.Issue
+	Notes                       []protocol.Note
+	PendingAttachIDs            []string
+	PendingAttachName           []string
+	Telemetry                   ChatTelemetrySummary
+	LastTurnMs                  int64
+	TelemetryOpen               bool
+	QuotaOpen                   bool
+	ModelMenuOpen               bool
+	ModelsLoading, ModelsFailed bool
+	ModeMenuOpen                bool
+	ComposerFocused             bool
+	TaskHudOpen                 bool
+	TaskHudPinned               bool
+	SwarmOpen                   bool
+	VoiceRecording              bool
+	Working                     bool
+	Todos                       *ChatTodoChecklist
+	Subagents                   []HudSubagentItem
+	Swarm                       *SessionSwarmState
+	HudIssues                   []HudIssueItem
+	EditedFiles                 []HudEditedFileItem
+	HudSummary                  TaskHudSummary
+	OpenFileTabs                []MentionTabHint
+	EditingSeq                  int64
+	EditingPreview              string
+	VerboseProcess              bool
+	AutocompleteIdx             int
+	AutocompleteDismissed       string
+	QueuedPrompts               []chat.QueuedPrompt
 }
 
 type chatModelOption = chat.ModelOption
 
-var defaultChatModels = []chatModelOption{
-	{ID: "claude-sonnet-4-6", Label: "Claude Sonnet 4.6"},
-	{ID: "claude-opus-4-6", Label: "Claude Opus 4.6"},
-	{ID: "gpt-6.3-astra", Label: "GPT-6.3 Astra"},
-	{ID: "gemini-3-pro", Label: "Gemini 3 Pro"},
-	{ID: "claude-opus-4-6-orch", Label: "Claude Opus 4.6 · Swarm", Orchestrator: true},
+// Only advertise models reported by this runtime. Two providers can share
+// an ID but offer different names and reasoning capabilities.
+func runtimeModelsFor(runtimes []protocol.RuntimeInfo, runtimeID, modelID string) ([]chatModelOption, []string) {
+	for _, rt := range runtimes {
+		if !sameRuntimeID(rt.Id, runtimeID) || rt.Models == nil {
+			continue
+		}
+		if modelID == "" {
+			modelID = defaultModelForRuntimeInfo(rt)
+		}
+		var opts []chatModelOption
+		var levels []string
+		seen := make(map[string]bool)
+		for _, m := range *rt.Models {
+			id := strings.TrimSpace(m.Id)
+			if id == "" || seen[id] {
+				continue
+			}
+			seen[id] = true
+			label := strings.TrimSpace(m.Name)
+			if label == "" {
+				label = id
+			}
+			opts = append(opts, chatModelOption{ID: id, Label: label, Orchestrator: strings.Contains(strings.ToLower(id), "orch") || strings.Contains(strings.ToLower(label), "swarm")})
+			if id == modelID {
+				for _, level := range m.EffortLevels {
+					if v := strings.TrimSpace(level); v != "" && !slices.Contains(levels, v) {
+						levels = append(levels, v)
+					}
+				}
+			}
+		}
+		return opts, levels
+	}
+	return nil, nil
 }
 
-func runtimeModelsFor(runtimes []protocol.RuntimeInfo, runtimeID string) ([]chatModelOption, []string) {
+func modelEffort(runtimes []protocol.RuntimeInfo, runtimeID, modelID, current string, levels []string) string {
+	if slices.Contains(levels, current) {
+		return current
+	}
 	for _, rt := range runtimes {
 		if sameRuntimeID(rt.Id, runtimeID) {
-			if rt.Models != nil && len(*rt.Models) > 0 {
-				opts := make([]chatModelOption, 0, len(*rt.Models))
-				var efforts []string
-				for _, m := range *rt.Models {
-					label := strings.TrimSpace(m.Name)
-					if label == "" {
-						label = m.Id
-					}
-					opts = append(opts, chatModelOption{
-						ID:           m.Id,
-						Label:        label,
-						Orchestrator: strings.Contains(strings.ToLower(m.Id), "orch") || strings.Contains(strings.ToLower(label), "swarm"),
-					})
-					if len(efforts) == 0 && len(m.EffortLevels) > 0 {
-						efforts = append([]string(nil), m.EffortLevels...)
-					}
-				}
-				if len(efforts) == 0 {
-					efforts = []string{"low", "medium", "high"}
-				}
-				return opts, efforts
+			if modelID == "" {
+				modelID = defaultModelForRuntimeInfo(rt)
+			}
+			if v := defaultEffortForRuntimeModel(rt, modelID); slices.Contains(levels, v) {
+				return v
 			}
 		}
 	}
-	if IsAntigravityRuntime(runtimeID) {
-		return []chatModelOption{
-			{ID: "gemini-2.5-pro", Label: "Gemini 2.5 Pro"},
-			{ID: "gemini-3-pro", Label: "Gemini 3 Pro"},
-			{ID: "claude-sonnet-4-6", Label: "Claude Sonnet 4.6"},
-			{ID: "claude-opus-4-6", Label: "Claude Opus 4.6"},
-		}, []string{"low", "medium", "high"}
-	}
-	if IsPiRuntime(runtimeID) {
-		return []chatModelOption{
-			{ID: "anthropic/claude-sonnet-4-6", Label: "Claude Sonnet 4.6"},
-			{ID: "anthropic/claude-opus-4-6", Label: "Claude Opus 4.6"},
-			{ID: "openai/gpt-6.3-astra", Label: "GPT-6.3 Astra"},
-		}, []string{"off", "low", "medium", "high", "xhigh"}
-	}
-	if IsCodexRuntime(runtimeID) {
-		return []chatModelOption{
-			{ID: "gpt-6.3-astra", Label: "GPT-6.3 Astra"},
-			{ID: "gpt-6.2-sol", Label: "GPT-6.2 Sol"},
-			{ID: "gpt-6.2-astra", Label: "GPT-6.2 Astra"},
-			{ID: "gpt-6.1-terra", Label: "GPT-6.1 Terra"},
-		}, []string{"low", "medium", "high", "xhigh"}
-	}
-	if IsDSHRuntime(runtimeID) {
-		return []chatModelOption{
-			{ID: `["deepseek-official","deepseek-v4-flash"]`, Label: "deepseek-v4-flash"},
-			{ID: `["deepseek-official","deepseek-v4-pro"]`, Label: "DeepSeek-V4-Pro"},
-		}, []string{"off", "low", "high", "max"}
-	}
-	if strings.EqualFold(strings.TrimSpace(runtimeID), "claude") {
-		return []chatModelOption{
-			{ID: "claude-sonnet-4-6", Label: "Claude Sonnet 4.6"},
-			{ID: "claude-opus-4-6", Label: "Claude Opus 4.6"},
-			{ID: "claude-haiku-4-5", Label: "Claude Haiku 4.5"},
-		}, []string{"low", "medium", "high"}
-	}
-	return defaultChatModels, []string{"low", "medium", "high"}
+	return ""
 }
 
-func chatModelDisplayLabel(runtimes []protocol.RuntimeInfo, modelID, runtimeName string) string {
+func chatModelDisplayLabel(runtimes []protocol.RuntimeInfo, modelID, runtimeID string) string {
 	for _, rt := range runtimes {
-		if rt.Models != nil {
-			for _, m := range *rt.Models {
-				if m.Id == modelID {
-					if strings.TrimSpace(m.Name) != "" {
-						return m.Name
-					}
-					return m.Id
-				}
+		if !sameRuntimeID(rt.Id, runtimeID) || rt.Models == nil {
+			continue
+		}
+		if modelID == "" {
+			modelID = defaultModelForRuntimeInfo(rt)
+		}
+		for _, m := range *rt.Models {
+			if strings.TrimSpace(m.Id) == modelID && strings.TrimSpace(m.Name) != "" {
+				return strings.TrimSpace(m.Name)
 			}
-		}
-	}
-	opts, _ := runtimeModelsFor(runtimes, runtimeName)
-	for _, m := range opts {
-		if m.ID == modelID && strings.TrimSpace(m.Label) != "" {
-			return m.Label
-		}
-	}
-	for _, m := range defaultChatModels {
-		if m.ID == modelID {
-			return m.Label
 		}
 	}
 	if modelID != "" {
@@ -166,7 +138,7 @@ func chatModelDisplayLabel(runtimes []protocol.RuntimeInfo, modelID, runtimeName
 		}
 		return modelID
 	}
-	return RuntimeDisplayName(runtimes, runtimeName)
+	return RuntimeDisplayName(runtimes, runtimeID)
 }
 
 func chatPermissionModeDisplay(mode protocol.SessionPermissionMode, zh bool) (icon, label, hint string) {
@@ -223,14 +195,7 @@ func buildAgentOptions(opts ChatComposerOptions) []chat.AgentOption {
 		}
 		return out
 	}
-	return []chat.AgentOption{
-		{ID: "antigravity", Name: "Antigravity (agy)", Runtime: "antigravity"},
-		{ID: "pi", Name: "Pi", Runtime: "pi"},
-		{ID: "claude", Name: "Claude Code", Runtime: "claude"},
-		{ID: "codex", Name: "Codex", Runtime: "codex"},
-		{ID: "dsh", Name: "DeepSeek Harness", Runtime: "dsh"},
-		{ID: "opencode", Name: "OpenCode", Runtime: "opencode"},
-	}
+	return nil
 }
 
 func (pg *Page) syncComposerMenuSignals(s *shell.Shell) {
@@ -334,7 +299,7 @@ func FloatingTaskHud(p design.Palette, s *shell.Shell, pg *Page, opts ChatCompos
 func buildComposerSnapshot(s *shell.Shell, pg *Page, opts ChatComposerOptions) chat.ComposerSnapshot {
 	zh := s != nil && s.Locale == protocol.LocaleZh
 	rtName := RuntimeDisplayName(opts.Runtimes, opts.ActiveRuntime)
-	models, efforts := runtimeModelsFor(opts.Runtimes, opts.ActiveRuntime)
+	models, efforts := runtimeModelsFor(opts.Runtimes, opts.ActiveRuntime, opts.ActiveModel)
 
 	var branch string
 	if opts.Repo != nil {
@@ -375,13 +340,14 @@ func buildComposerSnapshot(s *shell.Shell, pg *Page, opts ChatComposerOptions) c
 	quoteText, quoteSource := getComposerQuote(pg, opts.SessionID)
 
 	return chat.ComposerSnapshot{
-		SessionID:             opts.SessionID,
-		RuntimeDisplayName:    rtName,
-		ModelTriggerLabel:     chatModelDisplayLabel(opts.Runtimes, opts.ActiveModel, rtName),
-		ActiveAgentID:         opts.ActiveAgentID,
-		ActiveRuntime:         opts.ActiveRuntime,
-		ActiveModel:           opts.ActiveModel,
-		ActiveEffort:          opts.ActiveEffort,
+		SessionID:          opts.SessionID,
+		RuntimeDisplayName: rtName,
+		ModelTriggerLabel:  chatModelDisplayLabel(opts.Runtimes, opts.ActiveModel, opts.ActiveRuntime),
+		ActiveAgentID:      opts.ActiveAgentID,
+		ActiveRuntime:      opts.ActiveRuntime,
+		ActiveModel:        opts.ActiveModel,
+		ActiveEffort:       modelEffort(opts.Runtimes, opts.ActiveRuntime, opts.ActiveModel, opts.ActiveEffort, efforts),
+		ModelsLoading:      opts.ModelsLoading, ModelsFailed: opts.ModelsFailed,
 		PermissionMode:        string(opts.PermissionMode),
 		UserQuestionsOff:      opts.UserQuestionsOff,
 		Agents:                buildAgentOptions(opts),
@@ -614,11 +580,11 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 			if pg.QuotaOpenSig != nil {
 				pg.QuotaOpenSig.Set(false)
 			}
-			pg.mu.Lock()
-			needInitialLoad := opening && len(pg.Runtimes) == 0
-			pg.mu.Unlock()
-			if needInitialLoad {
-				pg.scheduleRuntimesSync(s, true)
+			if opening {
+				if pg.ModelSearch != nil {
+					pg.ModelSearch.Set("")
+				}
+				pg.refreshModelPicker(s, pg.snapshotComposerOptions(s).ActiveRuntime, false)
 			}
 			pg.bumpDomains(s, DomainComposer)
 		},
@@ -645,7 +611,7 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 			pg.bumpDomains(s, DomainComposer)
 		},
 		OnRefreshAgents: func() {
-			pg.refreshRuntimesRPC(s)
+			pg.refreshModelPicker(s, pg.snapshotComposerOptions(s).ActiveRuntime, true)
 		},
 		OnSelectAgent: func(agentID, runtimeID string) {
 			pg.selectChatAgent(s, agentID, runtimeID)

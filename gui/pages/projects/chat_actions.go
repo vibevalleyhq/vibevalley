@@ -1,7 +1,6 @@
 package projects
 
 import (
-	"context"
 	"fmt"
 	"maps"
 	"strings"
@@ -10,7 +9,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 func (pg *Page) submitChatComposer(s *shell.Shell, repo *RepoEntry, sessionID string) {
@@ -55,11 +53,6 @@ func (pg *Page) selectChatAgent(s *shell.Shell, agentID, runtimeID string) {
 	pg.mu.Lock()
 	pg.ActiveAgentID = agentID
 
-	var (
-		probeModelsRT string
-		tg            *kitcore.TaskGroup
-	)
-
 	if runtimeID != "" {
 		prevRuntime := pg.ActiveRuntime
 		runtimeChanged := !sameRuntimeID(prevRuntime, runtimeID)
@@ -70,25 +63,19 @@ func (pg *Page) selectChatAgent(s *shell.Shell, agentID, runtimeID string) {
 		}
 
 		var dm, defEffort string
-		hasProbedModels := false
+
 		for _, rt := range pg.Runtimes {
 			if sameRuntimeID(rt.Id, runtimeID) {
 				dm = defaultModelForRuntimeInfo(rt)
 				defEffort = defaultEffortForRuntimeModel(rt, dm)
-				hasProbedModels = rt.Models != nil && len(*rt.Models) > 0
+
 				break
 			}
 		}
-		if runtimeChanged || dm != "" {
+		if runtimeChanged || pg.ActiveModel == "" {
 			pg.ActiveModel = dm
-		}
-		if defEffort != "" {
 			pg.ActiveEffort = defEffort
 		}
-		if !hasProbedModels {
-			probeModelsRT = runtimeID
-		}
-
 		// Only update sw.Runtime in-place for pending drafts (SessionID == "");
 		// bound sessions keep their server session's runtime until Send rebinds or forks them.
 		if repo := pg.activeRepoLocked(); repo != nil {
@@ -119,78 +106,14 @@ func (pg *Page) selectChatAgent(s *shell.Shell, agentID, runtimeID string) {
 		}
 	}
 
-	if probeModelsRT != "" && s != nil && s.Bridge != nil {
-		tg = pg.ensureTasksLocked()
-	}
 	pg.mu.Unlock()
-
-	if probeModelsRT != "" && tg != nil && s != nil && s.Bridge != nil {
-		pg.ensureRuntimeModelsAsync(s, tg, probeModelsRT)
+	if pg.ModelSearch != nil {
+		pg.ModelSearch.Set("")
+	}
+	if runtimeID != "" {
+		pg.refreshModelPicker(s, runtimeID, false)
 	}
 	pg.bump(s)
-}
-
-func (pg *Page) ensureRuntimeModelsAsync(s *shell.Shell, tg *kitcore.TaskGroup, runtimeID string) {
-	if s == nil || s.Bridge == nil || tg == nil || strings.TrimSpace(runtimeID) == "" {
-		return
-	}
-	tg.Go("probe-runtime-models-"+runtimeID, func(_ context.Context) {
-		ctx, cancel := rpcTimeoutCtx()
-		defer cancel()
-		info, err := shell.CallRPC[protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeRefresh, protocol.RuntimeRefreshInput{Id: runtimeID})
-		if err != nil {
-			return
-		}
-		dm := defaultModelForRuntimeInfo(info)
-		defEffort := defaultEffortForRuntimeModel(info, dm)
-
-		var syncSID, syncModel string
-		pg.mu.Lock()
-		updated := false
-		for i := range pg.Runtimes {
-			if sameRuntimeID(pg.Runtimes[i].Id, info.Id) {
-				pg.Runtimes[i] = info
-				updated = true
-				break
-			}
-		}
-		if !updated {
-			pg.Runtimes = append(pg.Runtimes, info)
-		}
-		if sameRuntimeID(pg.ActiveRuntime, runtimeID) && dm != "" && (pg.ActiveModel == "" || !RuntimeHasModel(pg.Runtimes, runtimeID, pg.ActiveModel)) {
-			pg.ActiveModel = dm
-			if defEffort != "" {
-				pg.ActiveEffort = defEffort
-			}
-			activeKey := pg.ActiveSessionUIKey
-			if activeKey.IsEmpty() {
-				activeKey = pg.activeSessionKeyLocked()
-			}
-			if !activeKey.IsEmpty() && pg.SessionUI[activeKey] != nil {
-				pg.SessionUI[activeKey].ActiveModel = dm
-				if defEffort != "" {
-					pg.SessionUI[activeKey].ActiveEffort = defEffort
-				}
-			}
-			if repo := pg.activeRepoLocked(); repo != nil {
-				if sw := repo.Layout.ActiveSessionPtr(); sw != nil && sameRuntimeID(sw.Runtime, runtimeID) && sw.SessionID() != "" {
-					syncSID = sw.SessionID()
-					syncModel = dm
-				}
-			}
-		}
-		pg.mu.Unlock()
-
-		if syncSID != "" && syncModel != "" {
-			cfgCtx, cfgCancel := rpcTimeoutCtx()
-			_, _ = s.Bridge.Call(cfgCtx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
-				Id:    syncSID,
-				Model: new(syncModel),
-			})
-			cfgCancel()
-		}
-		pg.wakeFromBackground(s)
-	})
 }
 
 func (pg *Page) selectChatModelRPC(s *shell.Shell, sessionID, modelID string) {
@@ -198,7 +121,10 @@ func (pg *Page) selectChatModelRPC(s *shell.Shell, sessionID, modelID string) {
 		pg.ModelMenuSig.Set(false)
 	}
 	pg.mu.Lock()
-	prevModel := pg.ActiveModel
+	prevModel, prevEffort := pg.ActiveModel, pg.ActiveEffort
+	_, levels := runtimeModelsFor(pg.Runtimes, pg.ActiveRuntime, modelID)
+	nextEffort := modelEffort(pg.Runtimes, pg.ActiveRuntime, modelID, prevEffort, levels)
+	pg.ActiveEffort = nextEffort
 	pg.ActiveModel = modelID
 	targetKey := SessionKey(sessionID)
 	if sessionID == "" {
@@ -207,12 +133,14 @@ func (pg *Page) selectChatModelRPC(s *shell.Shell, sessionID, modelID string) {
 			targetKey = pg.activeSessionKeyLocked()
 		}
 	}
-	var prevUIModel string
+	var prevUIModel, prevUIEffort string
 	var hasUI bool
 	if !targetKey.IsEmpty() {
 		pg.ensureSessionUIMapLocked()
 		if ui := pg.SessionUI[targetKey]; ui != nil {
 			prevUIModel = ui.ActiveModel
+			prevUIEffort = ui.ActiveEffort
+			ui.ActiveEffort = nextEffort
 			hasUI = true
 			ui.ActiveModel = modelID
 		}
@@ -220,16 +148,22 @@ func (pg *Page) selectChatModelRPC(s *shell.Shell, sessionID, modelID string) {
 	pg.mu.Unlock()
 
 	if s != nil && s.Bridge != nil && sessionID != "" {
+		var effort *string
+		if prevEffort != nextEffort {
+			effort = &nextEffort
+		}
 		ctx, cancel := rpcTimeoutCtx()
 		defer cancel()
 		if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
 			Id:    sessionID,
-			Model: new(modelID),
+			Model: new(modelID), Effort: effort,
 		}); err != nil {
 			pg.mu.Lock()
 			pg.ActiveModel = prevModel
+			pg.ActiveEffort = prevEffort
 			if hasUI && pg.SessionUI[targetKey] != nil {
 				pg.SessionUI[targetKey].ActiveModel = prevUIModel
+				pg.SessionUI[targetKey].ActiveEffort = prevUIEffort
 			}
 			pg.mu.Unlock()
 			s.NotifyError(locales.CommonModel(), err)
@@ -403,7 +337,7 @@ func (pg *Page) forwardAssistantMessageRPC(s *shell.Shell, text string) {
 
 func (pg *Page) cycleChatModelRPC(s *shell.Shell, sessionID string) {
 	pg.mu.Lock()
-	modelOpts, _ := runtimeModelsFor(pg.Runtimes, pg.ActiveRuntime)
+	modelOpts, _ := runtimeModelsFor(pg.Runtimes, pg.ActiveRuntime, pg.ActiveModel)
 	models := make([]string, 0, len(modelOpts))
 	for _, m := range modelOpts {
 		if m.ID != "" {
@@ -411,7 +345,8 @@ func (pg *Page) cycleChatModelRPC(s *shell.Shell, sessionID string) {
 		}
 	}
 	if len(models) == 0 {
-		models = []string{"claude-sonnet-4-6", "claude-opus-4-6", "gpt-6.3-astra", "gemini-3-pro"}
+		pg.mu.Unlock()
+		return
 	}
 	next := models[0]
 	for i, m := range models {
@@ -420,35 +355,16 @@ func (pg *Page) cycleChatModelRPC(s *shell.Shell, sessionID string) {
 			break
 		}
 	}
-	prevModel := pg.ActiveModel
-	pg.ActiveModel = next
-	pg.SessionStatusNotice = fmt.Sprintf("%s: %s", locales.ChatSwitchedModel(), next)
 	pg.mu.Unlock()
-
-	if s != nil && s.Bridge != nil && sessionID != "" {
-		ctx, cancel := rpcTimeoutCtx()
-		defer cancel()
-		if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
-			Id:    sessionID,
-			Model: new(next),
-		}); err != nil {
-			pg.mu.Lock()
-			pg.ActiveModel = prevModel
-			pg.SessionStatusNotice = ""
-			pg.mu.Unlock()
-			s.NotifyError(locales.CommonModel(), err)
-			pg.bump(s)
-			return
-		}
-	}
-	pg.bump(s)
+	pg.selectChatModelRPC(s, sessionID, next)
 }
 
 func (pg *Page) cycleChatEffortRPC(s *shell.Shell, sessionID string) {
 	pg.mu.Lock()
-	_, levels := runtimeModelsFor(pg.Runtimes, pg.ActiveRuntime)
+	_, levels := runtimeModelsFor(pg.Runtimes, pg.ActiveRuntime, pg.ActiveModel)
 	if len(levels) == 0 {
-		levels = []string{"low", "medium", "high"}
+		pg.mu.Unlock()
+		return
 	}
 	next := levels[0]
 	for i, lv := range levels {

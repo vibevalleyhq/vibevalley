@@ -78,7 +78,7 @@ func TestBaseGalleryKeepsFieldNamesHorizontal(t *testing.T) {
 		}},
 		{ID: "short"},
 	}
-	tt := myui.NewTester(func() { renderBaseGalleryView(design.PaperPalette(false), nil, nil, cols, rows) }, 620, 400)
+	tt := myui.NewTester(func() { renderBaseGalleryView(design.PaperPalette(false), nil, nil, "gallery", cols, rows) }, 620, 400)
 	defer tt.Close()
 	tt.Frame()
 	label := baseViewRect(t, tt, "验收条件")

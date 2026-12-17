@@ -431,68 +431,6 @@ func (pg *Page) compactSessionRPC(s *shell.Shell, sessionID string) {
 	pg.bumpDomains(s, DomainFeed|DomainComposer)
 }
 
-func (pg *Page) refreshRuntimesRPC(s *shell.Shell) {
-	if s == nil || s.Bridge == nil {
-		return
-	}
-	pg.mu.Lock()
-	activeRT := strings.TrimSpace(pg.ActiveRuntime)
-	pg.mu.Unlock()
-
-	s.RunAsync("projects-refresh-runtimes", func(parentCtx context.Context) {
-		ctx, cancel := context.WithTimeout(parentCtx, 35*time.Second)
-		defer cancel()
-
-		var refreshedActive *protocol.RuntimeInfo
-		if activeRT != "" {
-			if s.Store != nil && s.Store.Catalog != nil {
-				if info, err := s.Store.Catalog.RefreshRuntime(ctx, activeRT); err == nil {
-					refreshedActive = &info
-				}
-			} else if info, err := shell.CallRPC[protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeRefresh, protocol.RuntimeRefreshInput{Id: activeRT}); err == nil {
-				refreshedActive = &info
-			}
-		}
-		var runtimes []protocol.RuntimeInfo
-		var err error
-		if s.Store != nil && s.Store.Catalog != nil {
-			runtimes, err = s.Store.Catalog.RefreshRuntimes(ctx)
-		} else {
-			runtimes, err = shell.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
-		}
-		if err != nil {
-			return
-		}
-		if refreshedActive != nil {
-			for i := range runtimes {
-				if sameRuntimeID(runtimes[i].Id, refreshedActive.Id) {
-					runtimes[i] = *refreshedActive
-				}
-			}
-			if s.Store != nil && s.Store.Catalog != nil {
-				s.Store.Catalog.UpsertRuntime(*refreshedActive)
-			}
-		}
-		pg.mu.Lock()
-		pg.Runtimes = runtimes
-		prevRT := pg.ActiveRuntime
-		if rtID, defModel := PickPreferredRuntime(runtimes, pg.ActiveRuntime, pg.UserPickedRuntime); rtID != "" {
-			pg.ActiveRuntime = rtID
-			if !pg.UserPickedRuntime && (pg.ActivePermissionMode == "" || pg.ActivePermissionMode == defaultPermissionModeForRuntime(prevRT)) {
-				pg.ActivePermissionMode = defaultPermissionModeForRuntime(rtID)
-			}
-			if defModel != "" && (!pg.UserPickedRuntime || pg.ActiveModel == "" || !RuntimeHasModel(runtimes, rtID, pg.ActiveModel)) {
-				pg.ActiveModel = defModel
-			}
-		}
-		pg.SessionStatusNotice = fmt.Sprintf("%s (%d)", locales.ProjectsRefreshedRuntimes(), len(runtimes))
-		pg.mu.Unlock()
-		s.UpdateOnMain(func() {
-			pg.bumpDomains(s, DomainComposer|DomainFeed)
-		})
-	})
-}
-
 func (pg *Page) refreshActiveRuntimeQuotaRPC(s *shell.Shell, runtimeID string) {
 	rtID := strings.TrimSpace(runtimeID)
 	if s == nil || s.Bridge == nil || rtID == "" {
@@ -516,7 +454,7 @@ func (pg *Page) refreshActiveRuntimeQuotaRPC(s *shell.Shell, runtimeID string) {
 		replaced := false
 		for i := range pg.Runtimes {
 			if sameRuntimeID(pg.Runtimes[i].Id, info.Id) {
-				pg.Runtimes[i] = info
+				pg.Runtimes[i] = mergeRuntimeObservation(pg.Runtimes[i], info)
 				replaced = true
 				break
 			}

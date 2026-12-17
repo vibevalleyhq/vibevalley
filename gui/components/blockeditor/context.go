@@ -58,6 +58,9 @@ const (
 // DocContext carries pure Props + Callbacks for the entire Block Editor tree.
 // Zero dependency on pages, shell, state, host, RPC, or CRDT IO.
 type DocContext struct {
+	// Scoped to a single block. Its body supplies actions for the gutter popover.
+	actions            func(closeMenu func())
+	markerWidth        float32
 	NoteID             string
 	DocTitle           string
 	BaseDir            string

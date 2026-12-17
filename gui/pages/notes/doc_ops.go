@@ -159,31 +159,33 @@ func (st *Page) cancelInlineBlockEdit(s *shell.Shell, noteID string) {
 }
 
 func (st *Page) commitDocBlocksMutationRPC(s *shell.Shell, noteID string, prevBlocks, nextBlocks []protocol.DocBlock, summary string, async bool) {
-	ops := note.ComputeDocMutationOps(prevBlocks, nextBlocks)
 	st.mu.Lock()
+	base := prevBlocks
+	// The draft in prevBlocks may never have crossed the RPC boundary.
+	if st.docSave.Dirty() && st.lastPersistedBlocks != nil {
+		base = st.lastPersistedBlocks
+	}
+	ops := note.ComputeDocMutationOps(base, nextBlocks)
 	if len(ops) > 0 && summary != "undo" && summary != "redo" {
 		st.pushDocUndoLocked(prevBlocks)
 	}
 	st.DocBlocks = nextBlocks
 	st.syncNextBlockSeqLocked(nextBlocks)
 	newTitle := st.syncPrimaryHeadingTitleLocked(noteID, nextBlocks)
-	if len(ops) == 0 {
+	if len(ops) == 0 && st.pendingWrite == nil {
 		st.docSave.FenceClean(true)
 		st.lastPersistedBlocks = cloneDocBlocksSlice(nextBlocks)
 		st.mu.Unlock()
 		return
 	}
 	mySeq := st.docSave.BeginImmediateSave()
+	write := st.queueDocWriteLocked(s, noteID, summary, mySeq, base, nextBlocks, newTitle)
 	tg := st.ensureTasksLocked()
 	st.mu.Unlock()
 
 	if async && platform.IsAppRunning() {
-		opsCopy := ops
 		tg.Go("notes-save-"+noteID, func(_ context.Context) {
-			if newTitle != nil {
-				st.dispatchTitleUpdateRPC(s, noteID, *newTitle)
-			}
-			_ = st.applyDocOpsSeqRPC(s, noteID, opsCopy, summary, mySeq, true)
+			write()
 			if s != nil && s.Host != nil && s.Host.MainWindow() != nil {
 				s.Host.Update(func() {
 					st.bumpChrome(s)
@@ -193,10 +195,7 @@ func (st *Page) commitDocBlocksMutationRPC(s *shell.Shell, noteID string, prevBl
 		return
 	}
 
-	if newTitle != nil {
-		st.dispatchTitleUpdateRPC(s, noteID, *newTitle)
-	}
-	_ = st.applyDocOpsSeqRPC(s, noteID, ops, summary, mySeq, true)
+	write()
 }
 
 func (st *Page) updateLocalBlockDraftAndScheduleSave(s *shell.Shell, noteID, blockID, text string) {
@@ -231,22 +230,10 @@ func (st *Page) updateLocalBlockDraftAndScheduleSave(s *shell.Shell, noteID, blo
 			st.mu.Unlock()
 			return
 		}
-		prev := cloneDocBlocksSlice(st.lastPersistedBlocks)
 		curr := cloneDocBlocksSlice(st.DocBlocks)
-		newTitle := st.syncPrimaryHeadingTitleLocked(noteID, curr)
+		write := st.queueDocWriteLocked(s, noteID, "autosave "+blockID, mySeq, st.lastPersistedBlocks, curr, st.syncPrimaryHeadingTitleLocked(noteID, curr))
 		st.mu.Unlock()
-
-		ops := note.ComputeDocMutationOps(prev, curr)
-		if len(ops) == 0 {
-			st.mu.Lock()
-			st.docSave.AbortSaveNoOp(mySeq)
-			st.mu.Unlock()
-			return
-		}
-		if newTitle != nil {
-			st.dispatchTitleUpdateRPC(s, noteID, *newTitle)
-		}
-		_ = st.applyDocOpsSeqRPC(s, noteID, ops, "autosave "+blockID, mySeq, true)
+		write()
 		if s.Host != nil && s.Host.MainWindow() != nil {
 			s.Host.Update(func() {
 				st.bumpChrome(s)
@@ -290,7 +277,7 @@ func (st *Page) commitInlineBlockEditWithExitRPC(s *shell.Shell, noteID, blockID
 		if prev == nil {
 			prev = cloneDocBlocksSlice(st.DocBlocks)
 		}
-		if updatedBlk, ok := st.applyEditToDocBlocksLocked(blockID, text); ok {
+		if _, ok := st.applyEditToDocBlocksLocked(blockID, text); ok {
 			curr := cloneDocBlocksSlice(st.DocBlocks)
 			if exitEdit && st.EditingBlockID == blockID {
 				st.EditingBlockID = ""
@@ -299,35 +286,13 @@ func (st *Page) commitInlineBlockEditWithExitRPC(s *shell.Shell, noteID, blockID
 			st.SlashMenuOpen = false
 			st.MentionMenuOpen = false
 			st.LastStatusMsg = "已更新块 " + blockID
-			st.mu.Unlock()
-
-			// Check direct UpdateBlock op as well as diff so mock transports always receive the op even if draft was updated in OnChange.
-			ops := note.ComputeDocMutationOps(prev, curr)
-			if len(ops) == 0 && note.FindBlock(curr, blockID) != nil {
-				ops = []protocol.DocMutationOp{{
-					Op:          protocol.DocMutationOpUpdateBlock,
-					UpdateBlock: &protocol.DocMutationUpdateBlock{Block: updatedBlk},
-				}}
-			}
-			st.mu.Lock()
-			var mySeq uint64
-			if len(ops) > 0 {
-				mySeq = st.docSave.BeginImmediateSave()
-			} else {
-				mySeq = st.docSave.FenceClean(true)
-			}
-			newTitle := st.syncPrimaryHeadingTitleLocked(noteID, curr)
+			mySeq := st.docSave.BeginImmediateSave()
+			write := st.queueDocWriteLocked(s, noteID, "update block "+blockID, mySeq, prev, curr, st.syncPrimaryHeadingTitleLocked(noteID, curr))
 			tg := st.ensureTasksLocked()
 			st.mu.Unlock()
-
 			if platform.IsAppRunning() {
 				tg.Go("notes-commit-"+noteID, func(_ context.Context) {
-					if newTitle != nil {
-						st.dispatchTitleUpdateRPC(s, noteID, *newTitle)
-					}
-					if len(ops) > 0 {
-						_ = st.applyDocOpsSeqRPC(s, noteID, ops, "update block "+blockID, mySeq, true)
-					}
+					write()
 					st.emitPresenceRPC(s, noteID, blockID, "edited")
 					if s != nil && s.Host != nil && s.Host.MainWindow() != nil {
 						s.Host.Update(func() { st.bumpChrome(s) })
@@ -341,12 +306,7 @@ func (st *Page) commitInlineBlockEditWithExitRPC(s *shell.Shell, noteID, blockID
 				return
 			}
 
-			if newTitle != nil {
-				st.dispatchTitleUpdateRPC(s, noteID, *newTitle)
-			}
-			if len(ops) > 0 {
-				_ = st.applyDocOpsSeqRPC(s, noteID, ops, "update block "+blockID, mySeq, true)
-			}
+			write()
 			st.emitPresenceRPC(s, noteID, blockID, "edited")
 			st.bump(s)
 			return
@@ -420,4 +380,48 @@ func (st *Page) commitInlineBlockEditWithExitRPC(s *shell.Shell, noteID, blockID
 	}
 	st.emitPresenceRPC(s, noteID, blockID, "edited")
 	st.bump(s)
+}
+
+// A save following an in-flight split must neither insert its new block
+// twice nor lose the text of the preceding paragraph. Assign order while
+// holding Page.mu and wait only in the writer, outside that lock.
+type docWrite struct {
+	noteID       string
+	done         chan struct{}
+	acknowledged []protocol.DocBlock
+}
+
+func (st *Page) queueDocWriteLocked(s *shell.Shell, id, summary string, seq uint64, base, next []protocol.DocBlock, title *string) func() {
+	prev := st.pendingWrite
+	current := &docWrite{noteID: id, done: make(chan struct{})}
+	st.pendingWrite = current
+	return func() {
+		defer func() {
+			st.mu.Lock()
+			if st.pendingWrite == current {
+				st.pendingWrite = nil
+			}
+			close(current.done)
+			st.mu.Unlock()
+		}()
+		if prev != nil {
+			<-prev.done
+			if prev.noteID == id {
+				base = prev.acknowledged
+			}
+		}
+		current.acknowledged = base
+		if title != nil {
+			st.dispatchTitleUpdateRPC(s, id, *title)
+		}
+		ops := note.ComputeDocMutationOps(base, next)
+		if err := st.applyDocOpsSeqRPC(s, id, ops, summary, seq, true); err == nil {
+			current.acknowledged = next
+			st.mu.Lock()
+			if st.SelectedNoteID.Peek() == id && st.docSave.LocalRev > seq && st.docSave.SavedSeq == seq {
+				st.lastPersistedBlocks = next
+			}
+			st.mu.Unlock()
+		}
+	}
 }

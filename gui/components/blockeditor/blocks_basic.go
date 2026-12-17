@@ -19,7 +19,7 @@ func renderProseBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 	}
 	myui.Box().
 		Label("block-prose-"+blk.ID).
-		Style(style.Width(style.Percent(100)), style.PaddingY(2)).
+		Style(style.Width(style.Percent(100)), style.PaddingY(1)).
 		Children(func() {
 			RenderEditableOrRichText(p, ctx, blk, text, defaultInlineStyle(p))
 		})
@@ -34,80 +34,56 @@ func renderHeadingBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock
 		}
 		text = blk.Kind.Heading.Text
 	}
-	size := float32(19.5)
-	lh := float32(1.30)
-	ls := float32(-0.1)
+	size := [...]float32{28, 22, 18, 16, 15, 14}[level-1]
+	lh := float32(1.35)
 	weight := design.FontWeightSemibold
 	fg := p.Ink
-	padTop := float32(4)
-	padBottom := float32(3)
-	showRule := false
-	switch level {
-	case 1:
-		size = 25
-		lh = 1.26
-		ls = -0.2
-		padTop = 6
-		padBottom = 6
-		showRule = ctx == nil || !ctx.Compact
-	case 2:
-		size = 19.5
-		lh = 1.30
-		ls = -0.1
-		padTop = 4
-		padBottom = 5
-		showRule = ctx == nil || !ctx.Compact
-	case 3:
-		size = 16
-		lh = 1.36
-		ls = 0
-		weight = design.FontWeightMedium
-		padTop = 3
-		padBottom = 2
-	case 4:
-		size = 14.5
-		lh = 1.45
-		ls = 0
-		weight = design.FontWeightMedium
-		padTop = 2
-		padBottom = 1
-	case 5:
-		size = 13.5
-		lh = 1.50
-		ls = 0
-		weight = design.FontWeightMedium
-		padTop = 2
-		padBottom = 1
-	default:
-		size = 13
-		lh = 1.50
-		ls = 0
-		weight = design.FontWeightMedium
+	if level >= 4 {
+		lh = 1.5
+	}
+	if level == 6 {
 		fg = p.Muted
-		padTop = 2
-		padBottom = 1
-	}
-	boxAttrs := []style.Attr{
-		style.Width(style.Percent(100)),
-		style.PaddingTop(padTop),
-		style.PaddingBottom(padBottom),
-	}
-	if showRule {
-		boxAttrs = append(boxAttrs, style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line))
 	}
 	myui.Box().
 		Label("block-heading-" + blk.ID).
-		Style(boxAttrs...).
+		Style(style.Width(style.Percent(100))).
 		Children(func() {
 			RenderEditableOrRichText(p, ctx, blk, text, InlineTextStyle{
-				FontSize:      size,
-				LineHeight:    lh,
-				LetterSpacing: ls,
-				FontWeight:    weight,
-				TextColor:     fg,
-				Placeholder:   locales.NotesHeading(),
+				FontSize:   size,
+				LineHeight: lh,
+
+				FontWeight:  weight,
+				TextColor:   fg,
+				Placeholder: locales.NotesHeading(),
 			})
 		})
+}
+
+// ListMarkerWidths reserves a common gutter for adjacent tasks, bullets and
+// numbers. Budget ten points per tabular digit plus the punctuation.
+func ListMarkerWidths(blocks []protocol.DocBlock, ordinals []uint32, depth int) []float32 {
+	widths := make([]float32, len(blocks))
+	for i := 0; i < len(blocks); {
+		if !isListBlockKind(blocks[i].Kind.Type) {
+			i++
+			continue
+		}
+		start, width := i, float32(24)
+		for i < len(blocks) && isListBlockKind(blocks[i].Kind.Type) {
+			if ordinals[i] > 0 {
+				width = max(width, markerWidth(formatNumberedOrdinal(depth, ordinals[i])))
+			}
+			i++
+		}
+		for j := start; j < i; j++ {
+			widths[j] = width
+		}
+	}
+	return widths
+}
+
+func markerWidth(marker string) float32 {
+	return max(24, float32(len(marker)-1)*10+6)
 }
 
 func renderBulletedBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock, depth int) {
@@ -117,10 +93,10 @@ func renderBulletedBlock(p design.Palette, ctx *DocContext, blk protocol.DocBloc
 	}
 	myui.Row().
 		Label("block-bulleted-"+blk.ID).
-		Style(style.Width(style.Percent(100)), style.Align(style.Start), style.Gap(8), style.PaddingY(1)).
+		Style(style.Width(style.Percent(100)), style.Align(style.Start), style.Gap(4), style.PaddingY(0)).
 		Children(func() {
 			myui.Box().
-				Style(style.Width(18), style.Height(24), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).
+				Style(style.Width(max(24, ctx.markerWidth)), style.Height(24), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).
 				Children(func() {
 					switch depth % 3 {
 					case 0:
@@ -133,7 +109,7 @@ func renderBulletedBlock(p design.Palette, ctx *DocContext, blk protocol.DocBloc
 				})
 			myui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 				RenderEditableOrRichText(p, ctx, blk, text, InlineTextStyle{
-					FontSize:    14.5,
+					FontSize:    15,
 					LineHeight:  inlineBodyLineHeight,
 					FontWeight:  design.FontWeightRegular,
 					TextColor:   p.Ink,
@@ -149,28 +125,25 @@ func renderNumberedBlock(p design.Palette, ctx *DocContext, blk protocol.DocBloc
 		text = blk.Kind.Numbered.Text
 	}
 	marker := formatNumberedOrdinal(depth, ordinal)
-	markerW := float32(22)
-	if len(marker) >= 3 {
-		markerW = 28
-	}
+	markerW := max(ctx.markerWidth, markerWidth(marker))
 	myui.Row().
 		Label("block-numbered-"+blk.ID).
-		Style(style.Width(style.Percent(100)), style.Align(style.Start), style.Gap(8), style.PaddingY(1)).
+		Style(style.Width(style.Percent(100)), style.Align(style.Start), style.Gap(4), style.PaddingY(0)).
 		Children(func() {
 			myui.Text(marker).Style(
 				design.FontSans(),
-				style.FontSize(14),
+				style.FontSize(15),
 				style.LineHeight(inlineBodyLineHeight),
 				style.FontWeight(design.FontWeightRegular),
 				style.FontFeatures("tnum"),
 				style.TextColor(p.Muted),
 				style.Width(markerW),
-				style.TextAlign(style.End),
+				style.TextAlign(style.Center),
 				style.NoShrink(true),
 			)
 			myui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 				RenderEditableOrRichText(p, ctx, blk, text, InlineTextStyle{
-					FontSize:    14.5,
+					FontSize:    15,
 					LineHeight:  inlineBodyLineHeight,
 					FontWeight:  design.FontWeightRegular,
 					TextColor:   p.Ink,
@@ -190,29 +163,15 @@ func renderTodoBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) {
 	cur := blk
 	myui.Row().
 		Label("block-todo-"+blk.ID).
-		Style(style.Width(style.Percent(100)), style.Align(style.Start), style.Gap(8), style.PaddingY(1)).
+		Style(style.Width(style.Percent(100)), style.Align(style.Start), style.Gap(4), style.PaddingY(0)).
 		Children(func() {
-			boxBg := p.Page
-			boxBorder := p.LineStrong
-			if checked {
-				boxBg = p.Accent
-				boxBorder = p.Accent
+			chk := myui.ButtonBase().Label("todo-check-"+blk.ID).Checked(checked).
+				Style(style.Width(max(24, ctx.markerWidth)), style.Height(24), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(design.DefaultRadii.MD))
+			if ctx.ReadOnly || ctx.OnUpdateBlock == nil {
+				chk.Disabled(true)
+			} else {
+				chk.Style(style.Hover(style.Background(p.Hover)), style.Pressed(style.Background(p.Selected)), style.FocusVisible(style.Background(p.Selected)), style.Cursor(style.CursorPointer))
 			}
-			chk := myui.ButtonBase().
-				Label("todo-check-"+blk.ID).
-				Style(
-					style.Width(17),
-					style.Height(17),
-					style.MarginTop(4),
-					style.Radius(4),
-					style.Align(style.Center),
-					style.Justify(style.Center),
-					style.Background(boxBg),
-					style.BorderWidth(1),
-					style.BorderColor(boxBorder),
-					style.NoShrink(true),
-					style.Cursor(style.CursorPointer),
-				)
 			if !ctx.ReadOnly {
 				chk = chk.OnClick(func() {
 					if ctx.OnUpdateBlock == nil {
@@ -223,19 +182,14 @@ func renderTodoBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) {
 					ctx.OnUpdateBlock(next)
 				})
 			}
-			chk.Children(func() {
-				if checked {
-					design.Icon("check", design.IconSizeXS, p.OnAccent)
-				}
-			})
-
+			chk.Children(func() { design.TaskMark(p, checked) })
 			textColor := p.Ink
 			if checked {
 				textColor = p.Muted
 			}
 			myui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 				RenderEditableOrRichText(p, ctx, blk, text, InlineTextStyle{
-					FontSize:      14.5,
+					FontSize:      15,
 					LineHeight:    inlineBodyLineHeight,
 					FontWeight:    design.FontWeightRegular,
 					TextColor:     textColor,
@@ -281,11 +235,11 @@ func renderCalloutBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock
 		Label("block-callout-"+blk.ID).
 		Style(
 			style.Width(style.Percent(100)),
-			style.Padding(12, 14),
+			style.Padding(8, 12),
 			style.Gap(6),
-			style.Radius(8),
+			style.Radius(design.DefaultRadii.MD),
 			style.Background(bg),
-			style.BorderWidth(0, 0, 0, 3),
+			style.BorderWidth(0, 0, 0, 2),
 			style.BorderColor(accent),
 		).
 		Children(func() {
@@ -300,45 +254,44 @@ func renderCalloutBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock
 					})
 
 					if !ctx.ReadOnly && ctx.OnUpdateBlock != nil {
-						myui.Row().
-							Style(style.Gap(3), style.Opacity(0), style.GroupHover(style.Opacity(1))).
-							Children(func() {
-								tones := []struct {
-									id   string
-									lbl  string
-									tone protocol.CalloutTone
-								}{
-									{"info", "Info", protocol.CalloutToneInfo},
-									{"ok", "Tip", protocol.CalloutToneTip},
-									{"wait", "Warn", protocol.CalloutToneWarn},
-									{"bad", "Alert", protocol.CalloutToneDanger},
+						ctx.actions = func(closeMenu func()) {
+							tones := []struct {
+								id   string
+								lbl  string
+								tone protocol.CalloutTone
+							}{
+								{"info", "Info", protocol.CalloutToneInfo},
+								{"ok", "Tip", protocol.CalloutToneTip},
+								{"wait", "Warn", protocol.CalloutToneWarn},
+								{"bad", "Alert", protocol.CalloutToneDanger},
+							}
+							for _, t := range tones {
+								ct := t
+								btnKind := design.ButtonGhost
+								if tone == ct.tone {
+									btnKind = design.ButtonSecondary
 								}
-								for _, t := range tones {
-									ct := t
-									btnKind := design.ButtonGhost
-									if tone == ct.tone {
-										btnKind = design.ButtonSecondary
-									}
-									design.ActionButton(ct.lbl, btnKind, p).
-										Label("callout-tone-"+blk.ID+"-"+ct.id).
-										Style(style.Height(20), style.PaddingX(6)).
-										OnClick(func() {
-											next := cur
-											next.Kind.Callout = &protocol.BlockCallout{
-												Tone:  ct.tone,
-												Title: cur.Kind.Callout.Title,
-												Text:  text,
-											}
-											ctx.OnUpdateBlock(next)
-										})
-								}
-							})
+								design.ActionButton(ct.lbl, btnKind, p).
+									Label("callout-tone-"+blk.ID+"-"+ct.id).
+									Style(style.Height(24), style.PaddingX(6)).
+									OnClick(func() {
+										next := cur
+										closeMenu()
+										next.Kind.Callout = &protocol.BlockCallout{
+											Tone:  ct.tone,
+											Title: cur.Kind.Callout.Title,
+											Text:  text,
+										}
+										ctx.OnUpdateBlock(next)
+									})
+							}
+						}
 					}
 				})
 
 			RenderEditableOrRichText(p, ctx, blk, text, InlineTextStyle{
-				FontSize:    14,
-				LineHeight:  1.65,
+				FontSize:    15,
+				LineHeight:  inlineBodyLineHeight,
 				FontWeight:  design.FontWeightRegular,
 				TextColor:   p.Ink,
 				Placeholder: locales.NotesEditCallout(),
@@ -359,16 +312,16 @@ func renderQuoteBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 		Label("block-quote-"+blk.ID).
 		Style(
 			style.Width(style.Percent(100)),
-			style.Padding(8, 12, 8, 14),
-			style.Gap(5),
+			style.Padding(4, 12),
+			style.Gap(4),
 			style.Radius(design.DefaultRadii.SM),
-			style.Background(p.Side.Alpha(0.55)),
-			style.BorderWidth(0, 0, 0, 3),
+
+			style.BorderWidth(0, 0, 0, 2),
 			style.BorderColor(p.LineStrong),
 		).
 		Children(func() {
 			RenderEditableOrRichText(p, ctx, blk, text, InlineTextStyle{
-				FontSize:    14.5,
+				FontSize:    15,
 				LineHeight:  inlineBodyLineHeight,
 				FontWeight:  design.FontWeightRegular,
 				TextColor:   p.Muted,
@@ -401,73 +354,58 @@ func renderCodeBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) {
 		Style(style.Position(style.Relative), style.Width(style.Percent(100)), style.Gap(4)).
 		Children(func() {
 			if !ctx.ReadOnly {
-				myui.Row().
-					Style(
-						style.Width(style.Percent(100)),
-						style.Align(style.Center),
-						style.Justify(style.SpaceBetween),
-						style.Gap(6),
-						style.Dynamic(func() style.Attr {
-							if editing.Get() {
-								return style.Opacity(1)
-							}
-							return style.Opacity(0)
-						}),
-						style.GroupHover(style.Opacity(1)),
-					).
-					Children(func() {
-						myui.Row().Style(style.Gap(4), style.Wrap(true)).Children(func() {
-							langs := []string{"go", "ts", "python", "json", "bash", "sql", "markdown"}
-							for _, l := range langs {
-								cl := l
-								bk := design.ButtonGhost
-								if strings.EqualFold(lang, cl) {
-									bk = design.ButtonSecondary
+				ctx.actions = func(closeMenu func()) {
+					langs := []string{"go", "ts", "python", "json", "bash", "sql", "markdown"}
+					for _, l := range langs {
+						cl := l
+						bk := design.ButtonGhost
+						if strings.EqualFold(lang, cl) {
+							bk = design.ButtonSecondary
+						}
+						design.ActionButton(cl, bk, p).
+							Label("code-lang-"+blk.ID+"-"+cl).KeepFocus().
+							Style(style.Height(24), style.PaddingX(6)).
+							OnClick(func() {
+								if ctx.OnUpdateBlock == nil {
+									return
 								}
-								design.ActionButton(cl, bk, p).
-									Label("code-lang-"+blk.ID+"-"+cl).KeepFocus().
-									Style(style.Height(20), style.PaddingX(6)).
-									OnClick(func() {
-										if ctx.OnUpdateBlock == nil {
-											return
-										}
-										next := cur
-										chosen := cl
-										next.Kind.Code = &protocol.BlockCode{Language: &chosen, Code: codeDraft.Peek()}
-										ctx.OnUpdateBlock(next)
-									})
-							}
-						})
-						myui.Dynamic(func() {
-							label := locales.CommonEdit()
-							if editing.Get() {
-								label = locales.NotesFinish()
-							}
-							design.ActionButton(label, design.ButtonSecondary, p).
-								Label("code-edit-"+blk.ID).KeepFocus().
-								Style(style.Height(22), style.PaddingX(8)).
-								OnClick(func() {
-									wasEditing := editing.Peek()
-									if !wasEditing && ctx.OnStartEdit != nil {
-										ctx.OnStartEdit(blk.ID, code)
-										return
-									}
-									editing.Set(!wasEditing)
-									if wasEditing && ctx.OnCommitEdit != nil {
-										ctx.OnCommitEdit(blk.ID, codeDraft.Peek())
-										return
-									}
-									if wasEditing && ctx.OnUpdateBlock != nil {
-										next := cur
-										chosen := lang
-										next.Kind.Code = &protocol.BlockCode{Language: &chosen, Code: codeDraft.Peek()}
-										ctx.OnUpdateBlock(next)
-									}
-								})
-						})
+								next := cur
+								chosen := cl
+								closeMenu()
+								next.Kind.Code = &protocol.BlockCode{Language: &chosen, Code: codeDraft.Peek()}
+								ctx.OnUpdateBlock(next)
+							})
+					}
+					myui.Dynamic(func() {
+						label := locales.CommonEdit()
+						if editing.Get() {
+							label = locales.NotesFinish()
+						}
+						design.ActionButton(label, design.ButtonSecondary, p).
+							Label("code-edit-"+blk.ID).KeepFocus().
+							Style(style.Height(24), style.PaddingX(8)).
+							OnClick(func() {
+								closeMenu()
+								wasEditing := editing.Peek()
+								if !wasEditing && ctx.OnStartEdit != nil {
+									ctx.OnStartEdit(blk.ID, code)
+									return
+								}
+								editing.Set(!wasEditing)
+								if wasEditing && ctx.OnCommitEdit != nil {
+									ctx.OnCommitEdit(blk.ID, codeDraft.Peek())
+									return
+								}
+								if wasEditing && ctx.OnUpdateBlock != nil {
+									next := cur
+									chosen := lang
+									next.Kind.Code = &protocol.BlockCode{Language: &chosen, Code: codeDraft.Peek()}
+									ctx.OnUpdateBlock(next)
+								}
+							})
 					})
+				}
 			}
-
 			myui.Show(editing, func() {
 				inp := design.HeadlessTextArea(codeDraft)
 				inp.AutoFocus(myui.FocusOptions{})
@@ -495,9 +433,10 @@ func renderCodeBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) {
 				)
 			}, func() {
 				widgets.CodeBlock(p, widgets.CodeBlockOptions{
-					Language:        lang,
-					Code:            code,
-					ShowLineNumbers: true,
+					Language: lang,
+					Code:     code,
+					StateKey: ctx.NoteID + "/code/" + blk.ID, ShowLineNumbers: true,
+					ViewportHeight: float32(min(420, 32+18*strings.Count(code, "\n"))),
 					OnCopy: func(c string) {
 						if ctx.OnCopyText != nil {
 							ctx.OnCopyText(c)
@@ -570,7 +509,7 @@ func renderToggleBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock,
 
 					myui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 						RenderEditableOrRichText(p, ctx, blk, title, InlineTextStyle{
-							FontSize:    14.5,
+							FontSize:    15,
 							LineHeight:  inlineBodyLineHeight,
 							FontWeight:  design.FontWeightMedium,
 							TextColor:   p.Ink,

@@ -65,6 +65,7 @@ func DefaultSlashCommands() []SlashCommand {
 
 // SlashMenuProps configures the pure block-editor slash command palette (supports both Insert and Turn Into).
 type SlashMenuProps struct {
+	ActiveIndex     int
 	AutoFocus       bool
 	Items           []SlashCommand
 	Query           string
@@ -100,7 +101,11 @@ func SlashMenu(p design.Palette, props SlashMenuProps) {
 		baseItems = DefaultSlashCommands()
 	}
 	querySig := myui.NewSignal(props.Query)
-	activeIdx := myui.NewSignal(0)
+	activeIdx := myui.NewSignal(props.ActiveIndex)
+	scroll := myui.NewScrollState()
+	if props.ActiveIndex >= 7 {
+		myui.Current().Post(func() { scroll.ScrollTo(0, float32(max(0, props.ActiveIndex-4)*28)) })
+	}
 
 	var composing func() bool
 	triggerCmd := func(cmd SlashCommand) {
@@ -116,13 +121,11 @@ func SlashMenu(p design.Palette, props SlashMenuProps) {
 		Label("notes-slash-menu").
 		KeepFocus().
 		Style(
-			style.Width(style.Percent(100)), style.MaxHeight(310), style.Overflow(style.Scroll), style.Radius(design.DefaultRadii.LG),
-			style.PaddingX(12),
+			style.Width(style.Percent(100)), style.Radius(design.DefaultRadii.LG),
+			style.PaddingX(6),
 			style.PaddingY(8),
 			style.Gap(8),
-			style.Background(p.Side),
-			style.BorderWidth(0, 0, 1, 0),
-			style.BorderColor(p.Line),
+			style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Line), style.Shadow(style.BoxShadow{Y: 4, Blur: 14, Color: p.Float}),
 			style.NoShrink(true),
 		).
 		OnKey(func(k myui.KeyEvent) bool {
@@ -139,11 +142,13 @@ func SlashMenu(p design.Palette, props SlashMenuProps) {
 			case myui.KeyDown:
 				if len(filtered) > 0 {
 					activeIdx.Set((activeIdx.Peek() + 1) % len(filtered))
+					scroll.ScrollTo(0, float32(max(0, activeIdx.Peek()-4)*28))
 				}
 				return true
 			case myui.KeyUp:
 				if len(filtered) > 0 {
 					activeIdx.Set((activeIdx.Peek() - 1 + len(filtered)) % len(filtered))
+					scroll.ScrollTo(0, float32(max(0, activeIdx.Peek()-4)*28))
 				}
 				return true
 			case myui.KeyEnter:
@@ -179,7 +184,7 @@ func SlashMenu(p design.Palette, props SlashMenuProps) {
 						inp.AutoFocus(myui.FocusOptions{})
 					}
 					inp.Placeholder(locales.NotesSlashFilter())
-					inp.OnChange(func() { activeIdx.Set(0) })
+					inp.OnChange(func() { activeIdx.Set(0); scroll.ScrollTo(0, 0) })
 					inp.Label("notes-slash-search").
 						Style(
 							style.Grow(1),
@@ -203,60 +208,26 @@ func SlashMenu(p design.Palette, props SlashMenuProps) {
 						})
 				})
 
-			// Grouped filtered items
-			myui.Dynamic(func() {
-				q := strings.TrimSpace(querySig.Get())
-				filtered := FilterSlashCommands(baseItems, q)
-				sel := activeIdx.Get()
-				if len(filtered) == 0 {
-					myui.Text(locales.NotesSlashEmpty()).Style(
-						design.FontSans(),
-						style.FontSize(12),
-						style.TextColor(p.Faint),
-					)
-					return
-				}
+			myui.Column().TrackScroll(scroll).Style(style.Width(style.Percent(100)), style.MaxHeight(224), style.Overflow(style.Scroll)).Children(func() {
+				myui.Dynamic(func() {
+					q := strings.TrimSpace(querySig.Get())
+					filtered := FilterSlashCommands(baseItems, q)
+					sel := activeIdx.Get()
+					if len(filtered) == 0 {
+						myui.Text(locales.NotesSlashEmpty()).Style(
+							design.FontSans(),
+							style.FontSize(12),
+							style.TextColor(p.Faint),
+						)
+						return
+					}
 
-				groupOrder := []SlashCommandGroup{
-					SlashGroupBasic, SlashGroupLists, SlashGroupStructure,
-					SlashGroupVisual, SlashGroupEmbeds, SlashGroupAI, "",
-				}
-				flatIdx := 0
-				myui.Column().Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
-					for _, g := range groupOrder {
-						var groupItems []SlashCommand
-						for _, it := range filtered {
-							if it.Group == g {
-								groupItems = append(groupItems, it)
-							}
+					for i, cur := range filtered {
+						r := design.MenuRow("", cur.Label, slashGroupLabel(cur.Group), false, p).Label("notes-slash-"+cur.ID).Tooltip(cur.Subtitle).
+							Style(style.Width(style.Percent(100)), style.Height(28), style.NoShrink(true)).OnClick(func() { triggerCmd(cur) })
+						if i == sel {
+							r.Style(style.Background(p.Selected))
 						}
-						if len(groupItems) == 0 {
-							continue
-						}
-						myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(6), style.Wrap(true)).Children(func() {
-							if g != "" {
-								myui.Text(slashGroupLabel(g)).Style(
-									design.FontSans(),
-									style.FontSize(10.5),
-									style.FontWeight(design.FontWeightMedium),
-									style.TextColor(p.Faint),
-									style.MinWidth(60),
-								)
-							}
-							for _, it := range groupItems {
-								cur := it
-								kind := design.ButtonSecondary
-								if flatIdx == sel && q != "" {
-									kind = design.ButtonPrimary
-								}
-								flatIdx++
-								design.ActionButton(cur.Label, kind, p).
-									Label("notes-slash-"+cur.ID).
-									Tooltip(cur.Subtitle).
-									Style(style.Height(24), style.PaddingX(8)).
-									OnClick(func() { triggerCmd(cur) })
-							}
-						})
 					}
 				})
 			})

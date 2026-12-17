@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo/style"
-	myui "github.com/egoist/mygo/ui"
+	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
+
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
@@ -49,34 +49,21 @@ func (st *Page) noteScrollOffset(noteID string) float32 {
 
 // --- #046: Keyboard-First Slash Command Menu (/code, /todo, /quote, /image, /share) ---
 
-type notesSlashCommand struct {
-	ID, Command, Label, Icon, Action string
-	Aliases                          []string
-	Kind                             protocol.BlockKindType
-}
+func allNotesSlashCommands(s *shell.Shell) []bizblock.SlashCommand {
+	items := append(bizblock.DefaultSlashCommands(), bizblock.SlashCommand{
+		ID:       "present",
+		Label:    locales.NotesSlashPresent(),
+		Subtitle: locales.NotesSlashPresentHint(),
+		Group:    bizblock.SlashGroupStructure,
+		Kind:     protocol.BlockKindTypePageBreak,
+		Keywords: []string{"present", "slides", "deck", "yanshi", "演示"},
+	})
 
-func allNotesSlashCommands(s *shell.Shell) []notesSlashCommand {
-	lbl := func(zh, en string) string {
-		if notesIsEn(s) {
-			return en
-		}
-		return zh
+	aliases := map[string][]string{"quote": {"yy"}, "code": {"dm"}, "todo": {"任务"}, "image": {"img", "pic"}, "bulleted": {"ul"}, "numbered": {"ol", "编号"}, "callout": {"tip"}}
+	for i := range items {
+		items[i].Keywords = append(items[i].Keywords, aliases[items[i].ID]...)
 	}
-	return []notesSlashCommand{
-		{ID: "code", Command: "/code", Aliases: []string{"code", "dm", "代码"}, Label: lbl("代码块", "Code block"), Icon: "terminal", Kind: protocol.BlockKindTypeCode},
-		{ID: "todo", Command: "/todo", Aliases: []string{"todo", "task", "待办", "任务"}, Label: lbl("任务清单", "Task checklist"), Icon: "check", Kind: protocol.BlockKindTypeTodo},
-		{ID: "quote", Command: "/quote", Aliases: []string{"quote", "yy", "引用"}, Label: lbl("引用块", "Quote"), Icon: "thread", Kind: protocol.BlockKindTypeQuote},
-		{ID: "image", Command: "/image", Aliases: []string{"image", "img", "pic", "图片"}, Label: lbl("嵌入图片", "Embed image"), Icon: "image", Kind: protocol.BlockKindTypeMedia, Action: "image"},
-		{ID: "video", Command: "/video", Aliases: []string{"video", "shipin", "视频"}, Label: locales.NotesSlashVideo(), Icon: "video", Kind: protocol.BlockKindTypeMedia, Action: "video"},
-		{ID: "audio", Command: "/audio", Aliases: []string{"audio", "yinpin", "音频"}, Label: locales.NotesSlashAudio(), Icon: "audio", Kind: protocol.BlockKindTypeMedia, Action: "audio"},
-		{ID: "share", Command: "/share", Aliases: []string{"share", "card", "分享", "卡片"}, Label: lbl("生成分享卡片", "Share card"), Icon: "open", Action: "share"},
-		{ID: "h2", Command: "/h2", Aliases: []string{"h2", "heading", "标题"}, Label: lbl("二级标题", "Heading 2"), Icon: "notes", Kind: protocol.BlockKindTypeHeading},
-		{ID: "bulleted", Command: "/bullet", Aliases: []string{"bullet", "ul", "list", "列表"}, Label: lbl("无序列表", "Bulleted list"), Icon: "indent", Kind: protocol.BlockKindTypeBulleted},
-		{ID: "numbered", Command: "/number", Aliases: []string{"number", "ol", "编号"}, Label: lbl("有序列表", "Numbered list"), Icon: "indent", Kind: protocol.BlockKindTypeNumbered},
-		{ID: "callout", Command: "/callout", Aliases: []string{"callout", "tip", "提示"}, Label: lbl("重点提示框", "Callout"), Icon: "info", Kind: protocol.BlockKindTypeCallout},
-		{ID: "table", Command: "/table", Aliases: []string{"table", "表格"}, Label: lbl("表格", "Table"), Icon: "wbTable", Kind: protocol.BlockKindTypeTable},
-		{ID: "divider", Command: "/divider", Aliases: []string{"divider", "hr", "分隔"}, Label: lbl("分隔线", "Divider"), Icon: "minus", Kind: protocol.BlockKindTypeDivider},
-	}
+	return append(items, bizblock.SlashCommand{ID: "share", Label: design.PickLocale(!notesIsEn(s), "生成分享卡片", "Share card"), Group: bizblock.SlashGroupEmbeds, Keywords: []string{"share", "分享", "卡片"}})
 }
 
 func extractSlashQuery(draft string) (string, bool) {
@@ -98,41 +85,39 @@ func extractSlashQuery(draft string) (string, bool) {
 	return "", false
 }
 
-func filterNotesSlashCommands(s *shell.Shell, draft string) (string, []notesSlashCommand, bool) {
+func filterNotesSlashCommands(s *shell.Shell, draft string) (string, []bizblock.SlashCommand, bool) {
 	q, ok := extractSlashQuery(draft)
 	if !ok {
 		return "", nil, false
 	}
-	all := allNotesSlashCommands(s)
-	if q == "" {
-		return "", all, true
-	}
-	var prefix, sub []notesSlashCommand
-	for _, cmd := range all {
-		mp := strings.HasPrefix(strings.TrimPrefix(cmd.Command, "/"), q)
-		ms := false
-		for _, al := range cmd.Aliases {
-			low := strings.ToLower(al)
-			if strings.HasPrefix(low, q) {
-				mp = true
-			} else if strings.Contains(low, q) {
-				ms = true
-			}
-		}
-		if mp {
-			prefix = append(prefix, cmd)
-		} else if ms || strings.Contains(strings.ToLower(cmd.Label), q) {
-			sub = append(sub, cmd)
-		}
-	}
-	return q, append(prefix, sub...), true
+	return q, bizblock.FilterSlashCommands(allNotesSlashCommands(s), q), true
 }
 
-func (st *Page) executeSlashCommand(s *shell.Shell, noteID, blockID string, cmd notesSlashCommand) {
+func (st *Page) executeSlashCommand(s *shell.Shell, noteID, blockID string, cmd bizblock.SlashCommand) {
+	if cmd.ID == "present" {
+		st.mu.Lock()
+		st.SlashMenuOpen = false
+		ux := st.uxLocked()
+		ux.PresentMode = true
+		ux.PresentSlideIdx = 0
+		st.mu.Unlock()
+		st.bump(s)
+		return
+	}
+	if cmd.IsAI || cmd.ID == "ai-image" {
+		blk := bizblock.DefaultBlockForKind(protocol.BlockKindTypeMedia)
+		st.insertDocBlockAtRPC(s, noteID, blockID, blk, true)
+		st.mu.Lock()
+		st.SlashMenuOpen = false
+		st.mu.Unlock()
+		st.bumpChrome(s)
+		return
+	}
+
 	curDraft := st.EditDraft.Peek()
-	switch cmd.Action {
+	switch cmd.ID {
 	case "share":
-		clean := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(curDraft), cmd.Command))
+		clean := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(curDraft), "/"+cmd.ID))
 		if strings.HasPrefix(clean, "/") {
 			clean = ""
 		}
@@ -161,40 +146,12 @@ func (st *Page) executeSlashCommand(s *shell.Shell, noteID, blockID string, cmd 
 		}
 		st.bump(s)
 	default:
-		st.insertSlashBlockRPC(s, noteID, cmd.Kind)
+		blk := st.insertSlashBlockRPC(s, noteID, cmd.Kind)
+		if cmd.Kind == protocol.BlockKindTypeHeading && cmd.HeadingLevel > 0 && blk.Kind.Heading != nil {
+			blk.Kind.Heading.Level = cmd.HeadingLevel
+			st.updateDocBlockRPC(s, noteID, blk)
+		}
 	}
-}
-
-func renderNotesInlineSlashMenu(p design.Palette, s *shell.Shell, st *Page, noteID, blockID string, slashIdx int) {
-	_, items, _ := filterNotesSlashCommands(s, st.EditDraft.Peek())
-	if len(items) == 0 {
-		items = allNotesSlashCommands(s)
-	}
-	activeIdx := ((slashIdx % len(items)) + len(items)) % len(items)
-	hintTxt := "Up/Down 选择 · Enter 插入 · Esc 关闭"
-	if notesIsEn(s) {
-		hintTxt = "Up/Down select · Enter insert · Esc close"
-	}
-	myui.Column().Label("notes-inline-slash-bar").Style(style.Padding(6, 8), style.Gap(4), style.Radius(design.DefaultRadii.MD), style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
-		myui.Row().Style(style.Gap(4), style.Wrap(true), style.Align(style.Center)).Children(func() {
-			for i, sit := range items {
-				cur := sit
-				bg, fg := p.Page, p.Ink
-				if i == activeIdx {
-					bg, fg = p.Selected, p.Accent
-				}
-				myui.ButtonBase().Label("notes-inline-slash-"+cur.ID).
-					Style(style.Direction(style.Horizontal), style.Height(26), style.PaddingX(8), style.Gap(5), style.Align(style.Center), style.Radius(design.DefaultRadii.SM), style.Background(bg), style.BorderWidth(1), style.BorderColor(p.Line), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
-					OnClick(func() { st.executeSlashCommand(s, noteID, blockID, cur) }).
-					Children(func() {
-						design.Icon(cur.Icon, 12, fg)
-						design.Text(cur.Command, design.RoleCode, p, style.TextColor(fg), style.SingleLine(true))
-						design.Text(cur.Label, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
-					})
-			}
-		})
-		design.Text(hintTxt, design.RoleCaption, p)
-	})
 }
 
 // --- #060: Optimistic Tree Rename / Move with Rollback & Focus Recovery ---

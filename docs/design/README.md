@@ -32,3 +32,4 @@ VibeValley 在同一套核心状态与协议上提供两张视觉皮肤，分布
 | 第六篇 | [06-desktop-architecture-and-topology.md](06-desktop-architecture-and-topology.md) | 原生桌面多载体拓扑、全量路由清单、单向状态与显式 FSM、响应式降级、键位上下文与容灾 |
 | 第七篇 | [07-engineering-config-and-assets.md](07-engineering-config-and-assets.md) | MyGo 桥接与进程内服务端、资产同步管线、6 档密级场景与 VDP 验收管线 |
 | 第八篇 | [08-agent-ui-guide.md](08-agent-ui-guide.md) | Agent 编写与评审 MyGo 工作台与原生界面的硬约束、反模式与提交前自查清单 |
+| 第九篇 | [09-editing.md](09-editing.md) | 连续编辑与选择，排版、弹层、状态反馈及回归条件 |

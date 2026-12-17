@@ -103,6 +103,7 @@ func RenderBlockList(p design.Palette, ctx *DocContext, blocks []protocol.DocBlo
 		return
 	}
 	ordinals := note.BlockListOrdinals(blocks)
+	widths := ListMarkerWidths(blocks, ordinals, depth)
 	myui.Column().
 		Style(
 			style.Width(style.Percent(100)),
@@ -122,10 +123,10 @@ func RenderBlockList(p design.Palette, ctx *DocContext, blocks []protocol.DocBlo
 				topGap := ComputeContextualBlockGap(prevBlk, blk, ctx.Compact)
 				if topGap > 0 {
 					myui.Box().Style(style.Width(style.Percent(100)), style.MarginTop(topGap)).Children(func() {
-						renderBlockNode(p, ctx, blk, depth, ord)
+						renderBlockNode(p, ctx, blk, depth, ord, widths[i])
 					})
 				} else {
-					renderBlockNode(p, ctx, blk, depth, ord)
+					renderBlockNode(p, ctx, blk, depth, ord, widths[i])
 				}
 				prevCopy := blk
 				prevBlk = &prevCopy
@@ -134,11 +135,11 @@ func RenderBlockList(p design.Palette, ctx *DocContext, blocks []protocol.DocBlo
 }
 
 // RenderSingleBlock renders a single top-level DocBlock node (for keyed per-block reactive mounting).
-func RenderSingleBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock, ordinal uint32) {
+func RenderSingleBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock, ordinal uint32, markerWidth float32) {
 	if ctx == nil {
 		return
 	}
-	renderBlockNode(p, ctx, blk, 0, ordinal)
+	renderBlockNode(p, ctx, blk, 0, ordinal, markerWidth)
 }
 
 func isListBlockKind(k protocol.BlockKindType) bool {
@@ -166,7 +167,7 @@ func ComputeContextualBlockGap(prev *protocol.DocBlock, cur protocol.DocBlock, c
 	}
 	scale := float32(1.0)
 	if compact {
-		scale = 0.65
+		scale = 0.75
 	}
 	prevType := prev.Kind.Type
 	curType := cur.Kind.Type
@@ -181,36 +182,38 @@ func ComputeContextualBlockGap(prev *protocol.DocBlock, cur protocol.DocBlock, c
 		}
 		switch lvl {
 		case 1:
-			return 20 * scale
+			return 16 * scale
 		case 2:
-			return 18 * scale
-		case 3:
-			return 13 * scale
+			return 12 * scale
 		default:
-			return 9 * scale
+			return 8 * scale
 		}
 	}
 	if prevType == protocol.BlockKindTypeHeading {
-		return 3 * scale
+		return 4 * scale
 	}
 	if isListBlockKind(prevType) && isListBlockKind(curType) {
-		return 1 * scale
+		return 0
 	}
 	if isHeavyContainerKind(curType) || isHeavyContainerKind(prevType) {
-		return 10 * scale
-	}
-	if isListBlockKind(prevType) != isListBlockKind(curType) {
 		return 8 * scale
 	}
-	return 7 * scale
+	if isListBlockKind(prevType) != isListBlockKind(curType) {
+		return 4 * scale
+	}
+	return 2 * scale
 }
 
-func renderBlockNode(p design.Palette, ctx *DocContext, blk protocol.DocBlock, depth int, ordinal uint32) {
+func renderBlockNode(p design.Palette, ctx *DocContext, blk protocol.DocBlock, depth int, ordinal uint32, markerWidth float32) {
 	// Column containers render directly inside Columns without an outer gutter frame.
 	if blk.Kind.Type == protocol.BlockKindTypeColumn {
 		renderColumnBlock(p, ctx, blk, depth)
 		return
 	}
+	local := *ctx
+	local.actions = nil
+	local.markerWidth = markerWidth
+	ctx = &local
 	BlockFrame(p, ctx, blk, depth, ordinal, func() {
 		RenderBlockBody(p, ctx, blk, depth, ordinal)
 		if ctx.RenderAfterBlock != nil {
@@ -223,11 +226,11 @@ func renderBlockNode(p design.Palette, ctx *DocContext, blk protocol.DocBlock, d
 			blk.Kind.Type != protocol.BlockKindTypeToggle {
 			childAttrs := []style.Attr{
 				style.Width(style.Percent(100)),
-				style.PaddingLeft(22),
+				style.PaddingLeft(24),
 				style.PaddingTop(2),
 			}
 			if isListBlockKind(blk.Kind.Type) || depth >= 1 {
-				childAttrs = append(childAttrs, style.MarginLeft(6), style.PaddingLeft(16), style.BorderWidth(0, 0, 0, 1), style.BorderColor(p.Line))
+				childAttrs = append(childAttrs, style.MarginLeft(8), style.PaddingLeft(15), style.BorderWidth(0, 0, 0, 1), style.BorderColor(p.Line))
 			}
 			myui.Box().
 				Label("block-children-" + blk.ID).
@@ -266,7 +269,7 @@ func BlockFrame(p design.Palette, ctx *DocContext, blk protocol.DocBlock, depth 
 			style.Width(style.Percent(100)),
 			style.Radius(6),
 			style.Background(rowBg),
-			style.PaddingY(2),
+			style.PaddingY(1),
 		)
 	if ctx.BlockBounds != nil {
 		ctx.BlockBounds.Register(blk.ID, outer)
@@ -385,9 +388,9 @@ func gutterTopOffset(blk protocol.DocBlock) float32 {
 	switch blk.Kind.Type {
 	case protocol.BlockKindTypeHeading:
 		if blk.Kind.Heading != nil && blk.Kind.Heading.Level == 1 {
-			return 12
+			return 6
 		}
-		return 8
+		return 4
 	case protocol.BlockKindTypeBulleted, protocol.BlockKindTypeNumbered, protocol.BlockKindTypeTodo:
 		return 3
 	default:
@@ -420,13 +423,13 @@ func renderBlockGutter(
 		// Embedded blocks keep prose flush with the document margin at every depth; handles hang in the left margin.
 		attrs = append(attrs,
 			style.Position(style.Absolute),
-			style.Left(-36),
+			style.Left(-42),
 			style.Top(gutterTopOffset(blk)),
 			style.ZIndex(5),
 		)
 	} else {
 		attrs = append(attrs,
-			style.Width(40),
+			style.Width(42),
 			style.NoShrink(true),
 			style.PaddingTop(gutterTopOffset(blk)-2),
 		)
@@ -441,8 +444,8 @@ func renderBlockGutter(
 				Label("block-add-"+bid).
 				Tooltip(locales.NotesInsertBlock()).
 				Style(
-					style.Width(16),
-					style.Height(20),
+					style.Width(20),
+					style.Height(20), style.FocusVisible(style.Background(p.Selected)),
 					style.Align(style.Center),
 					style.Justify(style.Center),
 					style.Radius(4),
@@ -464,8 +467,8 @@ func renderBlockGutter(
 				Label("block-handle-"+bid).
 				Tooltip(locales.CommonMoreActions()).
 				Style(
-					style.Width(16),
-					style.Height(20),
+					style.Width(20),
+					style.Height(20), style.FocusVisible(style.Background(p.Selected)),
 					style.Align(style.Center),
 					style.Justify(style.Center),
 					style.Radius(4),
@@ -476,11 +479,11 @@ func renderBlockGutter(
 					menuOpen.Set(!menuOpen.Peek())
 				}).
 				Children(func() {
-					design.Text("⋮⋮", design.RoleCaption, p, style.TextColor(p.Faint))
+					design.Icon("more", 14, p.Muted)
 				})
 
 			place := myui.Placement{Side: myui.SideBottom, Align: style.Start}
-			design.Popover(handleBtn, menuOpen, design.PopoverOptions{Width: 212, Placement: &place}, func() {
+			design.Popover(handleBtn, menuOpen, design.PopoverOptions{Width: 248, Placement: &place}, func() {
 				renderBlockActionMenu(p, ctx, blk, menuOpen)
 			}, p)
 		})
@@ -490,13 +493,15 @@ func renderBlockActionMenu(p design.Palette, ctx *DocContext, blk protocol.DocBl
 	bid := blk.ID
 	closeMenu := func() { menuOpen.Set(false) }
 
-	myui.Column().
-		Label("block-menu-"+bid).
-		Style(style.Width(style.Percent(100)), style.Gap(4)).
-		Children(func() {
-
-			myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(3)).Children(func() {
-				design.Text(locales.NotesSlashConvert(), design.RoleCaption, p)
+	converting := myui.NewSignal(false)
+	myui.Column().Label("block-menu-"+bid).Style(style.Width(style.Percent(100)), style.MaxHeight(412), style.Overflow(style.Scroll), style.Gap(2)).Children(func() {
+		row := func(id, icon, name string, run func()) {
+			design.MenuRow(icon, name, "", icon == "delete", p).Label(id).Style(style.Width(style.Percent(100)), style.Height(28), style.NoShrink(true)).OnClick(func() { closeMenu(); run() })
+		}
+		myui.Dynamic(func() {
+			if converting.Get() {
+				design.MenuRow("previous", locales.NotesSlashConvert(), "", false, p).Label("block-turn-back-" + bid).OnClick(func() { converting.Set(false) })
+				design.Divider(p)
 				turnTargets := []struct {
 					id    string
 					label string
@@ -510,89 +515,47 @@ func renderBlockActionMenu(p design.Palette, ctx *DocContext, blk protocol.DocBl
 					{"quote", locales.NotesQuote(), protocol.BlockKindTypeQuote, 0},
 					{"callout", locales.NotesCallout2(), protocol.BlockKindTypeCallout, 0},
 				}
+
 				for _, t := range turnTargets {
-					cur := t
-					design.ActionButton(cur.label, design.ButtonGhost, p).
-						Label("block-turn-"+bid+"-"+cur.id).
-						Style(style.Height(24), style.PaddingX(6)).
-						OnClick(func() {
-							closeMenu()
-							if ctx.OnTurnInto != nil {
-								ctx.OnTurnInto(bid, cur.kind, cur.level)
-							}
-						})
+					row("block-turn-"+bid+"-"+t.id, "", t.label, func() { ctx.OnTurnInto(bid, t.kind, t.level) })
 				}
-			})
-
-			design.Divider(p)
-
-			menuRow := func(labelID, text string, danger bool, onClick func()) {
-				button := design.ActionButton(text, design.ButtonGhost, p)
-				if danger {
-					button.Style(style.Hover(style.Background(p.RemovedBg)))
-				}
-				button.
-					Label(labelID).
-					Style(style.Width(style.Percent(100)), style.Height(26), style.Justify(style.Start)).
-					OnClick(func() {
-						closeMenu()
-						onClick()
-					})
+				return
 			}
-
-			menuRow("block-dup-"+bid, locales.NotesDuplicate(), false, func() {
-				if ctx.OnDuplicateBlock != nil {
-					ctx.OnDuplicateBlock(bid)
-				}
-			})
-			menuRow("block-copymd-"+bid, locales.NotesCopyMD(), false, func() {
-				if ctx.OnCopyMarkdown != nil {
-					ctx.OnCopyMarkdown(BlocksToMarkdown([]protocol.DocBlock{blk}))
-				}
-			})
-			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(4)).Children(func() {
-				design.ActionButton(locales.NotesMoveUp(), design.ButtonGhost, p).
-					Label("block-up-"+bid).
-					Style(style.Grow(1), style.Height(24)).
-					OnClick(func() {
-						closeMenu()
-						if ctx.OnMoveBlock != nil {
-							ctx.OnMoveBlock(bid, true)
-						}
-					})
-				design.ActionButton(locales.NotesMoveDown(), design.ButtonGhost, p).
-					Label("block-down-"+bid).
-					Style(style.Grow(1), style.Height(24)).
-					OnClick(func() {
-						closeMenu()
-						if ctx.OnMoveBlock != nil {
-							ctx.OnMoveBlock(bid, false)
-						}
-					})
-			})
-			design.Divider(p)
+			if ctx.actions != nil {
+				myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(4)).Children(func() { ctx.actions(closeMenu) })
+				design.Divider(p)
+			}
+			if ctx.OnTurnInto != nil {
+				design.MenuRow("edit", locales.NotesSlashConvert()+"…", "", false, p).Label("block-convert-" + bid).Style(style.Height(28)).OnClick(func() { converting.Set(true) })
+			}
+			if ctx.OnDuplicateBlock != nil {
+				row("block-dup-"+bid, "copy", locales.NotesDuplicate(), func() { ctx.OnDuplicateBlock(bid) })
+			}
+			if ctx.OnCopyMarkdown != nil {
+				row("block-copymd-"+bid, "notes", locales.NotesCopyMD(), func() { ctx.OnCopyMarkdown(BlocksToMarkdown([]protocol.DocBlock{blk})) })
+			}
+			if ctx.OnMoveBlock != nil {
+				row("block-up-"+bid, "moveUp", locales.NotesMoveUp(), func() { ctx.OnMoveBlock(bid, true) })
+				row("block-down-"+bid, "moveDown", locales.NotesMoveDown(), func() { ctx.OnMoveBlock(bid, false) })
+			}
 			if ctx.OnToggleSelectBlock != nil {
-				menuRow("block-select-"+bid, locales.NotesPickBlock(), false, func() {
-					ctx.OnToggleSelectBlock(bid)
-				})
+				row("block-select-"+bid, "ticked", locales.NotesPickBlock(), func() { ctx.OnToggleSelectBlock(bid) })
+			}
+			if ctx.OnShareBlockCard != nil || ctx.OnSendBlockToAgent != nil {
+				design.Divider(p)
 			}
 			if ctx.OnShareBlockCard != nil {
-				menuRow("notes-block-share-card-"+bid, locales.NotesShareBlock(), false, func() {
-					ctx.OnShareBlockCard(bid)
-				})
+				row("notes-block-share-card-"+bid, "open", locales.NotesShareBlock(), func() { ctx.OnShareBlockCard(bid) })
 			}
 			if ctx.OnSendBlockToAgent != nil {
-				menuRow("notes-block-send-agent-"+bid, locales.ProjectBring(), false, func() {
-					ctx.OnSendBlockToAgent(bid)
-				})
+				row("notes-block-send-agent-"+bid, "send", locales.ProjectBring(), func() { ctx.OnSendBlockToAgent(bid) })
 			}
-			design.Divider(p)
-			menuRow("block-del-"+bid, locales.CommonDelete(), true, func() {
-				if ctx.OnDeleteBlock != nil {
-					ctx.OnDeleteBlock(bid)
-				}
-			})
+			if ctx.OnDeleteBlock != nil {
+				design.Divider(p)
+				row("block-del-"+bid, "delete", locales.CommonDelete(), func() { ctx.OnDeleteBlock(bid) })
+			}
 		})
+	})
 }
 
 func renderDropBarHorizontal(p design.Palette, blockID, edge string) {

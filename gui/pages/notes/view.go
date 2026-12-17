@@ -151,7 +151,7 @@ func renderNotesTabBody(p design.Palette, s *shell.Shell, st *Page, panels myui.
 			return
 		}
 		if tab == notesTabBase {
-			myui.Column().Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Padding(16), style.Background(p.Page)).Children(func() {
+			myui.Column().Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Padding(12), style.Background(p.Page)).Children(func() {
 				renderNotesBasePersistent(p, s, st)
 			})
 			return
@@ -281,7 +281,7 @@ func renderNotesSidebar(p design.Palette, s *shell.Shell, st *Page, collapse fun
 					DragWindow().
 					Style(
 						style.Height(44),
-						style.PaddingX(10),
+						style.PaddingX(8),
 						style.Align(style.Center),
 						style.Justify(style.SpaceBetween),
 						style.BorderWidth(0, 0, 1, 0),
@@ -289,11 +289,11 @@ func renderNotesSidebar(p design.Palette, s *shell.Shell, st *Page, collapse fun
 						style.NoShrink(true),
 					).
 					Children(func() {
-						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+						myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 							design.IconButton("sidebar", locales.NotesToggleSidebar(), false, p).OnClick(collapse)
 							design.Text(locales.NotesNotes(), design.RoleHeading, p, style.SingleLine(true))
 						})
-						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+						myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 							design.IconButton("search", locales.NotesSearchNotes(), searchOpen, p).
 								OnClick(func() {
 									if !searchOpen {
@@ -312,7 +312,7 @@ func renderNotesSidebar(p design.Palette, s *shell.Shell, st *Page, collapse fun
 									st.newMenuSig.Set(!st.newMenuSig.Peek())
 								})
 							newPlace := myui.Placement{Side: myui.SideBottom, Align: style.End}
-							design.Popover(newBtn, st.newMenuSig, design.PopoverOptions{Width: 196, Placement: &newPlace}, func() {
+							design.Popover(newBtn, st.newMenuSig, design.PopoverOptions{Width: 236, Placement: &newPlace}, func() {
 								myui.Column().
 									Label("notes-new-menu").
 									Style(style.Width(style.Percent(100)), style.Gap(2)).
@@ -336,7 +336,7 @@ func renderNotesSidebar(p design.Palette, s *shell.Shell, st *Page, collapse fun
 													continue
 												}
 												design.Divider(p)
-												cur.text += " · " + nfTruncateRunes(snap.activeEntry.Title, 12)
+												cur.text += " · " + snap.activeEntry.Title
 											}
 											myui.ButtonBase().
 												Label(cur.label).
@@ -345,7 +345,7 @@ func renderNotesSidebar(p design.Palette, s *shell.Shell, st *Page, collapse fun
 													style.Width(style.Percent(100)),
 													style.Height(28),
 													style.PaddingX(8),
-													style.Gap(7),
+													style.Gap(8),
 													style.Align(style.Center),
 													style.Justify(style.Start),
 													style.Radius(design.DefaultRadii.MD),
@@ -357,8 +357,8 @@ func renderNotesSidebar(p design.Palette, s *shell.Shell, st *Page, collapse fun
 													st.createNoteRPC(s, "", cur.ty, cur.parent)
 												}).
 												Children(func() {
-													design.Icon(cur.icon, 13, p.Muted)
-													design.Text(cur.text, design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
+													design.Icon(cur.icon, 14, p.Muted)
+													design.Ellipsis(cur.text, design.RoleBody, p, style.MinWidth(0), style.Grow(1))
 												})
 										}
 									})
@@ -378,24 +378,24 @@ func renderNotesSidebar(p design.Palette, s *shell.Shell, st *Page, collapse fun
 			}, func(selected filters) {
 				myui.Column().
 					Style(
-						style.Padding(8, 8, 4, 8),
-						style.Gap(8),
+						style.Padding(8, 8, 0, 8),
+						style.Gap(6),
 						style.NoShrink(true),
 					).
 					Children(func() {
-						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+						myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 							rowBg := style.Transparent
 							if selected.library {
 								rowBg = p.Selected
 							}
 							myui.ButtonBase().Label("notes-all-recent").
-								Style(style.Direction(style.Horizontal), style.Grow(1), style.Height(32), style.PaddingX(8), style.Gap(8), style.Align(style.Center), style.Radius(design.DefaultRadii.MD), style.Background(rowBg), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
+								Style(style.Direction(style.Horizontal), style.Grow(1), style.Height(28), style.Justify(style.Start), style.PaddingX(8), style.Gap(6), style.Align(style.Center), style.Radius(design.DefaultRadii.MD), style.Background(rowBg), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
 								OnClick(func() { st.OpenLibrary(s) }).
 								Children(func() {
 									design.Icon("catalog", 14, p.Muted)
 									design.Text(locales.NotesAllRecent(), design.RoleBody, p, style.SingleLine(true))
 								})
-							design.IconButton("star", locales.NotesStarred(), selected.favorites, p).Label("notes-filter-favorites").OnClick(func() {
+							design.IconButton("pin", locales.NotesStarred(), selected.favorites, p).Label("notes-filter-favorites").OnClick(func() {
 								st.mu.Lock()
 								st.FavoritesOnly = !st.FavoritesOnly
 								st.mu.Unlock()
@@ -415,7 +415,7 @@ func renderNotesSidebar(p design.Palette, s *shell.Shell, st *Page, collapse fun
 				st.mu.Unlock()
 				return open || q != ""
 			}, func() {
-				myui.Box().Style(style.PaddingX(10), style.PaddingTop(6), style.NoShrink(true)).Children(func() {
+				myui.Box().Style(style.PaddingX(8), style.PaddingTop(8), style.NoShrink(true)).Children(func() {
 					design.SearchFieldWithOptions(st.SearchQuery, design.SearchFieldOptions{Placeholder: locales.NotesFilterNotes(), AutoFocus: true, OnTextKey: func(k myui.TextKey) bool {
 						if k.Key != myui.KeyEscape {
 							return false
@@ -433,8 +433,8 @@ func renderNotesSidebar(p design.Palette, s *shell.Shell, st *Page, collapse fun
 			// Collapsible 页面树 section header
 			myui.Row().
 				Style(
-					style.Height(36),
-					style.Padding(6, 12, 2, 15),
+					style.Height(32),
+					style.Padding(4, 8, 0, 16),
 					style.Align(style.Center),
 					style.Justify(style.SpaceBetween),
 					style.NoShrink(true),
@@ -453,19 +453,35 @@ func renderNotesSidebar(p design.Palette, s *shell.Shell, st *Page, collapse fun
 				TrackScroll(s.ScrollState("notes:sidebar")).
 				Style(style.Grow(1), style.Overflow(style.Scroll), style.Padding(0, 8, 16, 8), style.Gap(2)).
 				Children(func() {
-					myui.Dynamic(func() {
+					var snap notesChromeSnap
+					myui.DynamicOn(func() string {
 						trackChrome()
-						snap := st.snapshotNotesChrome()
+						snap = st.snapshotNotesChrome()
+						st.mu.Lock()
+						defer st.mu.Unlock()
+						var key strings.Builder
+						ux := st.uxLocked()
+						q := st.SearchQuery.Get()
+						fmt.Fprintf(&key, "%q/%q/%q/%t/%t/%q", st.SelectedNoteID.Peek(), ux.RenamingNoteID, ux.MovingNoteID, st.ActiveTab == notesTabLibrary, st.FavoritesOnly, q)
+						for _, e := range st.Entries {
+							fmt.Fprintf(&key, "/%q/%q/%q/%q/%t/%t", e.ID, e.ParentID, e.Title, noteEntryIconName(e), e.Favorite, st.TreeCollapsed[e.ID])
+						}
+						if q != "" {
+							fmt.Fprintf(&key, "/%d", st.chromeRev.Peek())
+						}
+						return key.String()
+					}, func(_ string) {
+
 						entries := snap.entries
 						selectedID := snap.activeEntry.ID
 						favOnly := snap.favOnly
 						collapsed := snap.collapsed
-						q := strings.ToLower(strings.TrimSpace(st.SearchQuery.Get()))
+						q := strings.ToLower(strings.TrimSpace(st.SearchQuery.Peek()))
 
 						childrenByParent := make(map[string][]noteEntry)
 						var roots []noteEntry
 						for _, e := range entries {
-							if favOnly && !e.Favorite && e.ID != selectedID {
+							if favOnly && !e.Favorite {
 								continue
 							}
 							text := e.Title
@@ -485,26 +501,26 @@ func renderNotesSidebar(p design.Palette, s *shell.Shell, st *Page, collapse fun
 							if q != "" && !strings.Contains(strings.ToLower(text), q) {
 								continue
 							}
-							if q != "" || e.ParentID == "" {
+							if q != "" || favOnly || e.ParentID == "" {
 								roots = append(roots, e)
 							} else {
 								childrenByParent[e.ParentID] = append(childrenByParent[e.ParentID], e)
 							}
 						}
 
-						if q != "" && len(roots) == 0 {
+						if (q != "" || favOnly) && len(roots) == 0 {
 							design.Text(locales.NotesNoPagesFound(), design.RoleMuted, p, style.Padding(8))
 						}
 						visited := make(map[string]bool, len(entries))
 						var renderBranch func(node noteEntry, depth int)
 						renderBranch = func(node noteEntry, depth int) {
-							if visited[node.ID] || depth > 6 {
+							if visited[node.ID] {
 								return
 							}
 							visited[node.ID] = true
 							kids := childrenByParent[node.ID]
 							isExpanded := !collapsed[node.ID]
-							renderNoteTreeRow(p, s, st, node, depth, len(kids) > 0, isExpanded, node.ID == selectedID)
+							renderNoteTreeRow(p, s, st, node, depth, len(kids) > 0, isExpanded, node.ID == selectedID && snap.activeTab != notesTabLibrary)
 							if len(kids) > 0 && isExpanded {
 								for _, kid := range kids {
 									renderBranch(kid, depth+1)
@@ -552,7 +568,7 @@ func renderNotesTopBar(p design.Palette, s *shell.Shell, st *Page, activeEntry n
 		st.bumpChrome(s)
 	}
 
-	myui.Row().Label("notes-doc-topbar").DragWindow().Style(style.Width(style.Percent(100)), style.Height(44), style.PaddingX(16), style.Gap(8), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Background(p.Page), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line), style.NoShrink(true)).Children(func() {
+	myui.Row().Label("notes-doc-topbar").DragWindow().Style(style.Width(style.Percent(100)), style.Height(44), style.PaddingX(12), style.Gap(8), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Background(p.Page), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line), style.NoShrink(true)).Children(func() {
 		// #018 High-frequency items 1 & 2: Title + Save Status (with version history trigger)
 		myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Align(style.Center), style.Overflow(style.Clip)).Children(func() {
 			if source.ID != "" {
@@ -576,13 +592,16 @@ func renderNotesTopBar(p design.Palette, s *shell.Shell, st *Page, activeEntry n
 					design.ActionButton(nfTruncateRunes(parent.Title, 16)+" /", design.ButtonGhost, p).Label("notes-parent").OnClick(func() { st.selectAndLoadNoteRPC(s, parent) })
 				}
 			}
-			design.Icon(topIcon, 15, p.Muted)
+			design.Icon(topIcon, 14, p.Muted)
 			if activeEntry.Example {
 				design.Tag(locales.NotesDemo(), design.TagToneNeutral, p)
 			}
-			design.Text(nfTruncateRunes(activeEntry.Title, 32), design.RoleBody, p, style.SingleLine(true))
+			design.Ellipsis(activeEntry.Title, design.RoleBody, p, style.MinWidth(0))
 			verLabel := locales.NotesVersionLabel(int(activeVersion))
-			statusTxt, statusColor := verLabel, p.Faint
+			statusTxt, statusColor := verLabel, p.Muted
+			if activeTab != notesTabEditor {
+				saveErr, isDirty, saving = "", false, false
+			}
 			if saveErr != "" {
 				statusTxt, statusColor = nfTruncateRunes(saveErr, 28), p.Berry
 			} else if saving {
@@ -598,7 +617,7 @@ func renderNotesTopBar(p design.Palette, s *shell.Shell, st *Page, activeEntry n
 			} else if savedSeq > 0 && activeTab == notesTabEditor {
 				statusTxt = locales.NotesSaved() + " · " + verLabel
 			}
-			myui.ButtonBase().Label("notes-history-trigger").Style(style.Direction(style.Horizontal), style.Height(22), style.PaddingX(6), style.Align(style.Center), style.Radius(design.DefaultRadii.SM), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover)), style.NoShrink(true)).
+			myui.ButtonBase().Label("notes-history-trigger").Tooltip(statusTxt).Style(style.Direction(style.Horizontal), style.Height(28), style.PaddingX(6), style.Align(style.Center), style.Radius(design.DefaultRadii.SM), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover)), style.NoShrink(true)).
 				OnClick(func() { st.loadHistoryRPC(s, activeEntry.ID) }).
 				Children(func() {
 					design.Text(statusTxt, design.RoleCaption, p, style.TextColor(statusColor), style.SingleLine(true))
@@ -606,7 +625,7 @@ func renderNotesTopBar(p design.Palette, s *shell.Shell, st *Page, activeEntry n
 		})
 
 		// #018 High-frequency items 3 & 4: Outline toggle + Share Card + More menu (+ #095 backlinks pill)
-		myui.Row().Style(style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+		myui.Row().Style(style.Gap(4), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 			st.mu.Lock()
 			live := st.ServerSynced
 			st.mu.Unlock()
@@ -662,8 +681,8 @@ func renderNotesTopBar(p design.Palette, s *shell.Shell, st *Page, activeEntry n
 				} else {
 					design.IconButton("chat", locales.NotesComments(), commentActive, p).Label("notes-comments-toggle").OnClick(toggleComments)
 				}
-				design.IconButton("indent", locales.NotesOutline(), !outlineHidden, p).Label("notes-outline-toggle").OnClick(func() {
-					setRail(railTab, !outlineHidden)
+				design.IconButton("indent", locales.NotesOutline(), !outlineHidden && (railTab == "" || railTab == bizblock.CommentRailTabOutline), p).Label("notes-outline-toggle").OnClick(func() {
+					setRail(bizblock.CommentRailTabOutline, !outlineHidden && (railTab == bizblock.CommentRailTabOutline || railTab == ""))
 				})
 			}
 			shareTip := "生成分享卡片"
@@ -710,7 +729,7 @@ func renderNotesSuggestionCard(
 		).
 		Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Wrap(true), style.Gap(6)).Children(func() {
-				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+				myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 					design.Icon("diff", 13, p.Muted)
 					design.Text(locales.NotesYourSuggestion(), design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
 				})

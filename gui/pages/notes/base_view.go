@@ -15,8 +15,9 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
+const baseRowHeight = 34
+
 var baseListRowStyle = style.Of(
-	style.Radius(6),
 	style.Width(style.Percent(100)),
 )
 
@@ -72,12 +73,12 @@ func (st *Page) computeBaseViewSnapshot(s *shell.Shell, noteID string, track boo
 		ViewId: &viewID,
 	})
 	sheet := doc.Sheets[0]
-	evaluatedRows := make([]protocol.BaseRow, len(sheet.Rows))
-	for i, row := range sheet.Rows {
-		evaluatedRows[i] = note.EvaluateRowFormulas(sheet.Columns, row)
-	}
-	if err == nil && len(snap.Rows) > 0 {
-		evaluatedRows = snap.Rows
+	evaluatedRows := snap.Rows
+	if err != nil {
+		evaluatedRows = make([]protocol.BaseRow, len(sheet.Rows))
+		for i, row := range sheet.Rows {
+			evaluatedRows[i] = note.EvaluateRowFormulas(sheet.Columns, row)
+		}
 	}
 	columns := sheet.Columns
 	if err == nil && len(snap.Columns) > 0 {
@@ -153,14 +154,14 @@ func renderNotesBaseView(p design.Palette, s *shell.Shell, st *Page, noteID stri
 
 	myui.Column().
 		Label("notes-base-view").
-		Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Gap(12)).
+		Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Gap(8)).
 		Children(func() {
 			// Clean Papertrails 4-view segmented bar + add-row/add-col + row count + Acceptance lock badge
 			myui.Dynamic(func() {
 				b := st.computeBaseViewSnapshot(s, noteID, true)
 				myui.Row().
 					Label("base-view-toolbar").
-					Style(style.Gap(10), style.Align(style.Center), style.Justify(style.SpaceBetween)).
+					Style(style.Gap(8), style.Wrap(true), style.NoShrink(true), style.Align(style.Center), style.Justify(style.SpaceBetween)).
 					Children(func() {
 						design.SegmentedControl([]design.SegmentedOption{
 							{ID: string(protocol.BaseViewKindTable), TestLabel: "base-view-btn-table", Label: locales.NotesGridView()},
@@ -201,13 +202,13 @@ func renderNotesBaseView(p design.Palette, s *shell.Shell, st *Page, noteID stri
 							if b.filtered {
 								count += fmt.Sprintf(" / %d", b.total)
 							}
-							design.Tag(count+" "+locales.NotesRows(), design.TagToneNeutral, p)
+							design.Text(count+" "+locales.NotesRows(), design.RoleMuted, p, style.FontFeatures("tnum"), style.SingleLine(true))
 							if b.isAcceptance {
 								myui.Row().Label("base-acceptance-lock-badge").Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 									myui.Row().
 										Style(
 											style.PaddingX(8),
-											style.PaddingY(3),
+											style.PaddingY(4),
 											style.Gap(4),
 											style.Align(style.Center),
 											style.Radius(design.DefaultRadii.MD),
@@ -216,7 +217,7 @@ func renderNotesBaseView(p design.Palette, s *shell.Shell, st *Page, noteID stri
 											style.BorderColor(p.Line),
 										).
 										Children(func() {
-											design.Icon("lock", 11, p.WarnInk)
+											design.Icon("lock", 12, p.WarnInk)
 											design.Text(locales.NotesAcceptanceLocked(), design.RoleCaption, p, style.TextColor(p.WarnInk))
 										})
 									design.Tag(
@@ -237,27 +238,31 @@ func renderNotesBaseView(p design.Palette, s *shell.Shell, st *Page, noteID stri
 				Children(func() {
 					fIn := design.BareInput(st.BaseFilterQuery, p)
 					fIn.Placeholder(locales.NotesFilterRows())
-					fIn.Style(style.Width(170), style.Height(26), style.PaddingX(8), style.Radius(design.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.FontSize(12), style.TextColor(p.Ink))
+					fIn.Style(style.Width(192), style.MaxWidth(style.Percent(100)), style.Height(28), style.PaddingX(8), style.Radius(design.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.FontSize(13), style.Focused(style.BorderColor(p.Focus)), style.TextColor(p.Ink))
 					fIn.Label("base-filter-input")
+					fIn.OnTextKey(func(k myui.TextKey) bool {
+						if k.Key != myui.KeyEscape || fIn.Composing() || st.BaseFilterQuery.Peek() == "" {
+							return false
+						}
+						st.BaseFilterQuery.Set("")
+						return true
+					})
 
 					myui.Dynamic(func() {
 						b := st.computeBaseViewSnapshot(s, noteID, true)
 						myui.Row().Style(style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
 							renderBaseRules(p, s, st, b)
-							if b.editRowID != "" {
-								myui.Dynamic(func() {
-									if text := st.BaseEditDraft.Get(); len([]rune(text)) > 28 {
-										design.Text(text, design.RoleMuted, p, style.MaxWidth(360), style.MaxLines(3))
-									}
-								})
-								design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).Label("base-cancel").KeepFocus().OnClick(func() { st.cancelBaseEdit(s) })
-							}
+
 						})
 					})
 				})
 			myui.Dynamic(func() {
 				if msg := st.BaseError.Get(); msg != "" {
-					design.Text(msg, design.RoleMuted, p, style.TextColor(p.WarnInk))
+					myui.Row().Label("base-error").Style(style.Position(style.Absolute), style.Bottom(12), style.Left(12), style.Right(12), style.ZIndex(20), style.Align(style.Center), style.Padding(4, 8), style.Gap(6), style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Line), style.Radius(design.DefaultRadii.MD)).Children(func() {
+						design.Icon("warn", 14, p.WarnInk)
+						design.Ellipsis(msg, design.RoleMuted, p, style.Grow(1), style.MinWidth(0), style.TextColor(p.WarnInk)).Tooltip(msg)
+						design.IconButton("close", locales.CommonClose(), false, p).Label("base-error-close").OnClick(func() { st.BaseError.Set("") })
+					})
 				}
 			})
 			switch viewKind {
@@ -272,7 +277,7 @@ func renderNotesBaseView(p design.Palette, s *shell.Shell, st *Page, noteID stri
 					case protocol.BaseViewKindBoard:
 						renderBaseBoardView(p, s, st, noteID, b.columns, b.rows)
 					case protocol.BaseViewKindGallery:
-						renderBaseGalleryView(p, s, st, b.columns, b.rows)
+						renderBaseGalleryView(p, s, st, noteID, b.columns, b.rows)
 					case protocol.BaseViewKindTimeline:
 						renderBaseCalendarView(p, s, st, noteID, b.columns, b.rows, b.isAcceptance)
 					}
@@ -330,17 +335,22 @@ func renderBaseTableGrid(p design.Palette, s *shell.Shell, st *Page, noteID stri
 			selID = selected.Peek()
 		}
 
-		const padding, gap = 14, 12
+		const padding, gap = 12, 12
 		gridWidth := float32(2*padding + max(0, len(columns)-1)*gap)
 		cells := make([][]style.Attr, len(columns))
+		var left, right float32
 		for i, col := range columns {
-			width := float32(115)
+			width := float32(144)
 			configured := col.Width != nil && *col.Width > 0
 			if configured {
-				width = float32(*col.Width)
+				width = max(88, float32(*col.Width))
 			}
 			if i == 0 {
 				width = max(width, 220)
+			}
+			if col.ID == editColID {
+				left = gridWidth - float32(padding+(len(columns)-1-i)*gap)
+				right = left + width
 			}
 			gridWidth += width
 			cells[i] = []style.Attr{style.Width(width), style.NoShrink(true), style.Align(style.Center), style.Overflow(style.Clip)}
@@ -353,7 +363,7 @@ func renderBaseTableGrid(p design.Palette, s *shell.Shell, st *Page, noteID stri
 				// Warm #F6F4EE table header
 				myui.Row().
 					Style(
-						style.Height(36),
+						style.Height(32),
 						style.PaddingX(padding),
 						style.Gap(gap),
 						style.Align(style.Center),
@@ -365,9 +375,11 @@ func renderBaseTableGrid(p design.Palette, s *shell.Shell, st *Page, noteID stri
 					Children(func() {
 						for i, col := range columns {
 							myui.Row().Label("base-header-" + col.ID).Style(cells[i]...).Children(func() {
-								design.Text(col.Name, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true), style.Grow(1))
-								if col.Kind != protocol.BaseColumnKindText {
-									myui.Text(baseKindMark(col.Kind)).Tooltip(string(col.Kind)).Style(style.FontSize(10), style.TextColor(p.Faint))
+								design.Ellipsis(col.Name, design.RoleMuted, p, style.Grow(1), style.MinWidth(0), style.FontWeight(design.FontWeightMedium))
+								if col.Kind == protocol.BaseColumnKindCheckbox {
+									design.Icon("ticked", 14, p.Muted).Tooltip(string(col.Kind))
+								} else if baseKindMark(col.Kind) != "" {
+									myui.Text(baseKindMark(col.Kind)).Tooltip(string(col.Kind)).Style(style.FontSize(11), style.TextColor(p.Muted), style.NoShrink(true))
 								}
 							})
 						}
@@ -376,6 +388,38 @@ func renderBaseTableGrid(p design.Palette, s *shell.Shell, st *Page, noteID stri
 				// Give the virtual list a bounded viewport. A second vertical scroller
 				// would measure it at full content height and mount every record.
 				virtual := len(rows) > 24
+				st.mu.Lock()
+				reveal := st.baseRevealRow
+				st.baseRevealRow = ""
+				st.mu.Unlock()
+				if reveal != "" {
+					for i, row := range rows {
+						if row.ID != reveal {
+							continue
+						}
+						key := "notes:base:table:"
+						if virtual {
+							key = "notes:base:list:"
+						}
+						v, h := s.ScrollState(key+noteID), s.ScrollState("notes:base:columns:"+noteID)
+						myui.Current().Post(func() {
+							st.mu.Lock()
+							current := st.SelectedNoteID.Peek() == noteID && st.BaseViewKind == protocol.BaseViewKindTable && (st.BaseEditRowID == reveal || st.BaseSelectedID.Peek() == reveal)
+							st.mu.Unlock()
+							if !current {
+								return
+							}
+							sz := size.Peek()
+							y := float32(i * baseRowHeight)
+							v.ScrollTo(0, revealInterval(v.Y(), sz.Height-32, y, y+baseRowHeight))
+							if right > left {
+								h.ScrollTo(revealInterval(h.X(), sz.Width, left-6, right+6), 0)
+							}
+						})
+						break
+					}
+				}
+
 				body := myui.Column().Style(style.Grow(1), style.MinHeight(0))
 				if !virtual {
 					body.TrackScroll(s.ScrollState("notes:base:table:" + noteID)).Style(style.Overflow(style.Scroll))
@@ -388,22 +432,21 @@ func renderBaseTableGrid(p design.Palette, s *shell.Shell, st *Page, noteID stri
 						return
 					}
 					renderBaseRow := func(cur protocol.BaseRow) {
-						rowBg := p.Page
+						rowBg, hover := p.Page, p.Hover
 						if cur.ID == selID {
-							rowBg = p.Selected
+							rowBg, hover = p.Selected, p.Selected
 						}
 						myui.Row().
 							Label("base-row-"+cur.ID).
 							Style(
 								style.Width(style.Percent(100)),
-								style.Height(40),
+								style.Height(baseRowHeight), style.NoShrink(true),
 								style.PaddingX(padding),
 								style.Gap(gap),
 								style.Align(style.Center),
 								style.Background(rowBg),
 								style.BorderWidth(0, 0, 1, 0),
-								style.BorderColor(p.Line.Alpha(0.7)),
-								style.Hover(style.Background(p.Hover)),
+								style.BorderColor(p.Line), style.Hover(style.Background(hover)),
 							).
 							OnClick(func() {
 								if selected != nil {
@@ -427,10 +470,20 @@ func renderBaseTableGrid(p design.Palette, s *shell.Shell, st *Page, noteID stri
 											return
 										}
 										if colCur.Kind == protocol.BaseColumnKindFormula {
-											design.Text(txt, design.RoleCode, p, style.TextColor(p.Accent), style.SingleLine(true))
+											design.Ellipsis(txt, design.RoleBody, p, style.TextColor(p.Muted), style.FontFeatures("tnum"))
 											return
 										}
 
+										align := style.Start
+										if colCur.Kind == protocol.BaseColumnKindNumber || colCur.Kind == protocol.BaseColumnKindRating {
+											align = style.End
+										}
+
+										locked := isAcceptance && colCur.ID != note.AccColResult
+										cursor := style.CursorPointer
+										if locked {
+											cursor = style.CursorDefault
+										}
 										myui.ButtonBase().
 											Label("base-cell-"+cur.ID+"-"+colCur.ID).KeepFocus().Tooltip(txt).
 											Style(
@@ -438,17 +491,20 @@ func renderBaseTableGrid(p design.Palette, s *shell.Shell, st *Page, noteID stri
 												style.Width(style.Percent(100)),
 												style.Height(30),
 												style.Align(style.Center),
-												style.Justify(style.Start),
-												style.Cursor(style.CursorPointer),
+												style.Justify(align), style.FocusVisible(style.Background(p.Selected)), style.Cursor(cursor),
 											).
 											OnClick(func() {
 												if selected != nil {
 													selected.Set(cur.ID)
 												}
-												if isAcceptance && colCur.ID != note.AccColResult {
+												if locked {
 													return
 												}
 												if st.finishBaseEdit(s, noteID) {
+													if colCur.Kind == protocol.BaseColumnKindCheckbox {
+														st.updateBaseCellRPC(s, noteID, cur.ID, colCur.ID, colCur.Kind, strconv.FormatBool(!cur.Cells[colCur.ID].Bool))
+														return
+													}
 													st.beginBaseEdit(s, cur, colCur)
 												}
 											}).
@@ -456,8 +512,10 @@ func renderBaseTableGrid(p design.Palette, s *shell.Shell, st *Page, noteID stri
 												switch {
 												case colCur.Kind == protocol.BaseColumnKindSelect && txt != "":
 													design.Tag(baseStatusDisplay(txt), baseSelectTone(txt), p)
+												case colCur.Kind == protocol.BaseColumnKindCheckbox:
+													design.TaskMark(p, cur.Cells[colCur.ID].Bool)
 												case colCur.Kind == protocol.BaseColumnKindDate:
-													design.Text(txt, design.RoleCode, p, style.TextColor(p.Muted), style.SingleLine(true))
+													design.Ellipsis(txt, design.RoleBody, p, style.TextColor(p.Muted), style.FontFeatures("tnum"))
 												default:
 													if i == 0 && txt == "" {
 														txt = locales.NotesNewRecord()
@@ -466,7 +524,7 @@ func renderBaseTableGrid(p design.Palette, s *shell.Shell, st *Page, noteID stri
 													if i == 0 {
 														weight = 500
 													}
-													design.Text(txt, design.RoleMuted, p, style.TextColor(p.Ink), style.FontWeight(weight), style.SingleLine(true))
+													design.Ellipsis(txt, design.RoleBody, p, style.TextColor(p.Ink), style.FontWeight(weight), style.FontFeatures("tnum"), style.MinWidth(0))
 												}
 											})
 									})
@@ -480,7 +538,7 @@ func renderBaseTableGrid(p design.Palette, s *shell.Shell, st *Page, noteID stri
 							func(r protocol.BaseRow, _ myui.ListRow) {
 								renderBaseRow(r)
 							},
-						).RowHeight(40).RowStyle(baseListRowStyle).Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0))
+						).RowHeight(baseRowHeight).RowStyle(baseListRowStyle).Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0))
 						baseList.Element.TrackScroll(s.ScrollState("notes:base:list:" + noteID))
 					} else {
 						for _, row := range rows {
@@ -499,7 +557,7 @@ func renderBaseAddColPopoverBody(p design.Palette, s *shell.Shell, st *Page, not
 		Children(func() {
 			inp := design.BareInput(st.BaseNewColName, p)
 			inp.Placeholder(locales.NotesColumnName())
-			inp.Style(style.Width(style.Percent(100)), style.Height(28), style.PaddingX(8), style.Radius(design.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.FontSize(12), style.TextColor(p.Ink))
+			inp.Style(style.Width(style.Percent(100)), style.Height(28), style.PaddingX(8), style.Radius(design.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.FontSize(13), style.Focused(style.BorderColor(p.Focus)), style.TextColor(p.Ink))
 			inp.Label("base-new-col-name")
 			inp.AutoFocus(myui.FocusOptions{})
 			myui.Dynamic(func() {
@@ -518,6 +576,7 @@ func renderBaseAddColPopoverBody(p design.Palette, s *shell.Shell, st *Page, not
 					{"select", locales.NotesSelect(), protocol.BaseColumnKindSelect},
 					{"number", locales.NotesNumber(), protocol.BaseColumnKindNumber},
 					{"date", locales.NotesDate(), protocol.BaseColumnKindDate},
+					{"checkbox", locales.NotesTodo(), protocol.BaseColumnKindCheckbox},
 				}
 				myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
 					for _, k := range kinds {
@@ -547,7 +606,7 @@ func renderBaseAddColPopoverBody(p design.Palette, s *shell.Shell, st *Page, not
 					in := design.BareInput(st.BaseOptions, p)
 					in.Placeholder(locales.NotesOptions())
 					in.Label("base-options")
-					in.Style(style.Height(30), style.Width(style.Fill), style.TextColor(p.Ink))
+					in.Style(style.Height(28), style.Width(style.Fill), style.PaddingX(8), style.Radius(design.DefaultRadii.MD), style.BorderWidth(1), style.BorderColor(p.Line), style.Focused(style.BorderColor(p.Focus)), style.TextColor(p.Ink))
 				}
 				myui.Dynamic(func() {
 					name := strings.TrimSpace(st.BaseNewColName.Get())
@@ -577,6 +636,7 @@ func renderBaseEmpty(p design.Palette, b baseViewSnapshot) {
 }
 func baseKindMark(k protocol.BaseColumnKind) string {
 	switch k {
+
 	case protocol.BaseColumnKindIssueRef:
 		return "#"
 	case protocol.BaseColumnKindDate:
@@ -589,4 +649,15 @@ func baseKindMark(k protocol.BaseColumnKind) string {
 		return "ƒ"
 	}
 	return ""
+}
+
+// Keep an already visible cell stationary, even after sorting or filtering.
+func revealInterval(offset, viewport, start, end float32) float32 {
+	if viewport <= 0 {
+		return offset
+	}
+	if start < offset || end-start > viewport {
+		return max(0, start)
+	}
+	return max(offset, end-viewport)
 }

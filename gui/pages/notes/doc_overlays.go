@@ -213,8 +213,7 @@ func renderNotesDocOverlays(p design.Palette, s *shell.Shell, st *Page, activeEn
 		if slashBlockID == "" {
 			slashBlockID = st.EditingBlockID
 		}
-		slashIdx := st.SlashMenuIdx
-		_ = slashIdx
+
 		mentionOpen := st.MentionMenuOpen
 		mentionIdx := st.MentionMenuIdx
 		lbOpen := ux.LightboxOpen
@@ -235,6 +234,10 @@ func renderNotesDocOverlays(p design.Palette, s *shell.Shell, st *Page, activeEn
 			return
 		}
 
+		offset := style.Top(12)
+		if selCount > 0 {
+			offset = style.Bottom(12)
+		}
 		overlayTop := float32(12)
 		if (slashOpen || wikiOpen || mentionOpen) && selCount == 0 && !lbOpen && boundsReg != nil && anchorBlockID != "" {
 			if rect, ok := boundsReg.Bounds(anchorBlockID); ok && rect.H > 0 {
@@ -246,11 +249,18 @@ func renderNotesDocOverlays(p design.Palette, s *shell.Shell, st *Page, activeEn
 			}
 		}
 
+		if selCount == 0 {
+			offset = style.Top(overlayTop)
+		}
+		maxWidth := float32(720)
+		if slashOpen && selCount == 0 {
+			maxWidth = 338
+		}
 		myui.Column().
 			KeepFocus().
 			Style(
 				style.Position(style.Absolute),
-				style.Top(overlayTop),
+				offset,
 				style.Left(44),
 				style.Right(44),
 				style.Align(style.Center),
@@ -258,7 +268,7 @@ func renderNotesDocOverlays(p design.Palette, s *shell.Shell, st *Page, activeEn
 			).
 			Children(func() {
 				myui.Column().
-					Style(style.Width(style.Percent(100)), style.MaxWidth(680), style.Gap(6)).
+					Style(style.Width(style.Percent(100)), style.MaxWidth(maxWidth), style.Gap(6)).
 					Children(func() {
 						if selCount > 0 {
 							bizblock.BatchBar(p, bizblock.BatchBarProps{

@@ -583,6 +583,10 @@ func (st *Page) fetchNoteDetailAndContent(s *shell.Shell, entry noteEntry, verif
 		case protocol.NoteTypeCanvas:
 			if board, perr := wb.ParseBoardJSON(content.Content); perr == nil {
 				st.WBCtrl = wb.NewWhiteboardController(board)
+				st.WBCamera.Reset()
+				st.WBGuidance.Clear()
+				st.wbEdit = nil
+				st.WBFollowActive, st.WBInteracting = false, false
 			}
 		default:
 			parsed, perr := note.ParseDocDocument(content.Content)

@@ -49,6 +49,7 @@ func (st *Page) syncBlockOrder() {
 		return
 	}
 	st.mu.Lock()
+	st.blockLayout = nil
 	ids := make([]string, len(st.DocBlocks))
 	for i := range st.DocBlocks {
 		ids[i] = st.DocBlocks[i].ID

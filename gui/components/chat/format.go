@@ -615,12 +615,30 @@ func ThoughtLevelMeta(effort string, zh bool) (label, shortDesc, fullTip string)
 			return "高", "深度推理", "高强度：深度多步推理，耗时与消耗较高"
 		}
 		return "High", "Deep", "High effort: deep multi-step reasoning, higher latency"
-	case "xhigh", "max":
+	case "xhigh":
 		if zh {
-			return "极高", "极限推理", "极高强度：最深多步推理，耗时最高"
+			return "极高", "深度推理", "极高推理强度 · xhigh"
+		}
+		return "XHigh", "Deep", "Extra high reasoning effort"
+	case "ultra":
+		if zh {
+			return "超高", "ultra", "超高推理强度 · ultra"
+		}
+		return "Ultra", "Ultra", "Ultra"
+	case "persistent":
+		if zh {
+			return "持续", "persistent", "持续 · persistent"
+		}
+		return "Persistent", "Persistent", "Persistent"
+	case "max":
+		if zh {
+			return "最高", "极限推理", "极高强度：最深多步推理，耗时最高"
 		}
 		return "Max", "Deepest", "Max effort: deepest reasoning, highest latency"
 	default:
+		if effort != "" && effort != "medium" {
+			return effort, "", effort
+		}
 		if zh {
 			return "中", "默认均衡", "中强度：默认均衡，速度与质量兼顾"
 		}
@@ -630,6 +648,9 @@ func ThoughtLevelMeta(effort string, zh bool) (label, shortDesc, fullTip string)
 
 // ModelTriggerTooltip formats the model+effort trigger tooltip.
 func ModelTriggerTooltip(modelLabel, effort string, zh bool) string {
+	if effort == "" {
+		return modelLabel
+	}
 	_, _, tip := ThoughtLevelMeta(effort, zh)
 	return modelLabel + " · " + tip
 }

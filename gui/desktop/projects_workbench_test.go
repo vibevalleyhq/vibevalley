@@ -145,6 +145,7 @@ func (rt *recordingProjectsTransport) Call(_ context.Context, op string, reqPayl
 				{
 					Id:           "claude",
 					Preset:       protocol.RuntimePreset{Id: "claude", Label: "Claude"},
+					Models:       &[]protocol.ModelEntry{{Id: "claude-sonnet-4-6", Name: "Claude Sonnet", IsDefault: true}, {Id: "claude-opus-4-6", Name: "Claude Opus 4.6", EffortLevels: []string{"low", "medium", "high"}}},
 					Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{Via: protocol.ViaExecutable, Command: "claude"}),
 					Settings:     protocol.RuntimeSettings{Enabled: true, Env: map[string]string{}},
 				},
@@ -155,6 +156,11 @@ func (rt *recordingProjectsTransport) Call(_ context.Context, op string, reqPayl
 					Settings:     protocol.RuntimeSettings{Enabled: true, Env: map[string]string{}},
 				},
 			}
+		}
+		// Exercise the wire decoder with a valid preset on both catalog paths.
+		list = append([]protocol.RuntimeInfo(nil), list...)
+		for i := range list {
+			list[i].Preset.Look = protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded}
 		}
 		if op == protocol.EndpointRuntimeRefresh.Op() {
 			var in protocol.RuntimeRefreshInput

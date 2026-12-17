@@ -1419,6 +1419,10 @@ func TestComposerMultilineFocusSurvivalAndTerminalStability(t *testing.T) {
 		t.Fatalf("open chat-model-popover: %v", err)
 	}
 	tester.Frame()
+	if err := tester.Click("chat-agent-option-claude"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
 	if err := tester.Click("chat-model-search"); err != nil {
 		t.Fatalf("focus chat-model-search: %v", err)
 	}

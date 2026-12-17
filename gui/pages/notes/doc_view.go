@@ -148,14 +148,14 @@ func renderNotesDocWithOutline(
 					scrollCol.Style(
 						style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100)),
 						style.Overflow(style.Scroll), style.Align(style.Center),
-						style.PaddingTop(40), style.PaddingBottom(24), style.PaddingX(inset),
+						style.PaddingTop(28), style.PaddingBottom(24), style.PaddingX(inset),
 					)
 					if st.docScroll != nil {
 						scrollCol = scrollCol.TrackScroll(st.docScroll)
 					}
 					scrollCol.Children(func() {
 						myui.Column().Label("notes-doc-body").
-							Style(style.Width(style.Percent(100)), style.MaxWidth(680), style.Gap(15)).
+							Style(style.Width(style.Percent(100)), style.MaxWidth(720), style.Gap(12)).
 							Children(func() {
 								// Cover banner subscribes ONLY to coverRev (never rebuilt on block edits or checkbox clicks).
 								myui.Dynamic(func() {
@@ -274,7 +274,7 @@ func renderNotesDocWithOutline(
 									style.Align(style.Center),
 								).
 								Children(func() {
-									myui.Box().Style(style.Width(style.Percent(100)), style.MaxWidth(680)).Children(func() {
+									myui.Box().Style(style.Width(style.Percent(100)), style.MaxWidth(720)).Children(func() {
 										renderNotesSuggestionCard(p, s, st, snap.pendingSugs[0])
 									})
 								})
@@ -302,6 +302,28 @@ func renderNotesDocWithOutline(
 		})
 }
 
+// The mounted blocks share one read-only projection per invalidation.
+// syncBlockOrder invalidates it even when IDs stay put (e.g. a type change).
+type docBlockLayout struct {
+	blocks    []protocol.DocBlock
+	positions map[string]int
+	ordinals  []uint32
+	widths    []float32
+}
+
+func (st *Page) docBlockLayoutLocked() *docBlockLayout {
+	if st.blockLayout == nil {
+		blocks := append([]protocol.DocBlock(nil), st.DocBlocks...)
+		positions := make(map[string]int, len(blocks))
+		for i := range blocks {
+			positions[blocks[i].ID] = i
+		}
+		ordinals := note.BlockListOrdinals(blocks)
+		st.blockLayout = &docBlockLayout{blocks, positions, ordinals, bizblock.ListMarkerWidths(blocks, ordinals, 0)}
+	}
+	return st.blockLayout
+}
+
 func renderNotesKeyedDocBlocks(
 	p design.Palette,
 	s *shell.Shell,
@@ -312,7 +334,7 @@ func renderNotesKeyedDocBlocks(
 	hitReg := bizblock.NewReadBlockHitRegistry()
 	treeRoot := myui.Column().
 		Label("blockeditor-tree").
-		Style(style.Width(style.Percent(100)), style.Gap(2))
+		Style(style.Width(style.Percent(100)), style.Gap(0))
 	treeRoot = bizblock.AttachSelectableTree(treeRoot, hitReg, false).
 		OnKey(func(k myui.KeyEvent) bool {
 			if k.Mods&(myui.Cmd|myui.Ctrl) != 0 && k.Key == myui.KeyA {
@@ -364,36 +386,30 @@ func renderNotesKeyedDocBlocks(
 				revSig := st.blockRevSignal(blockID)
 				myui.Dynamic(func() {
 					_ = revSig.Get()
-					snap := st.snapshotNotesDoc()
 					st.mu.Lock()
+					entry := st.selectedEntryLocked()
 					editingBlockID := st.EditingBlockID
-					docBlocks := append([]protocol.DocBlock(nil), st.DocBlocks...)
+					layout := st.docBlockLayoutLocked()
 					st.mu.Unlock()
-					ordinals := note.BlockListOrdinals(docBlocks)
-					var blk protocol.DocBlock
-					var ord uint32
-					found := false
-					for i := range docBlocks {
-						if docBlocks[i].ID == blockID {
-							blk = docBlocks[i]
-							if i < len(ordinals) {
-								ord = ordinals[i]
-							}
-							found = true
-							break
-						}
-					}
+					i, found := layout.positions[blockID]
 					if !found {
 						return
 					}
-					beginEdit := makeBeginEdit(snap.activeEntry)
-					ctxEditID := ""
-					if editingBlockID == blockID {
-						ctxEditID = editingBlockID
+					blk := layout.blocks[i]
+					var previous *protocol.DocBlock
+					if i > 0 {
+						previous = &layout.blocks[i-1]
 					}
-					ctx := st.buildDocContext(p, s, snap.activeEntry, docBlocks, ctxEditID, beginEdit)
+					if editingBlockID != blockID {
+						editingBlockID = ""
+					}
+					ctx := st.buildDocContext(p, s, entry, layout.blocks, editingBlockID, makeBeginEdit(entry))
 					ctx.ReadHitTargets = hitReg
-					bizblock.RenderSingleBlock(p, ctx, blk, ord)
+					gap := bizblock.ComputeContextualBlockGap(previous, blk, ctx.Compact)
+					if gap > 0 {
+						myui.Box().Style(style.Width(style.Percent(100)), style.Height(gap), style.NoShrink(true))
+					}
+					bizblock.RenderSingleBlock(p, ctx, blk, layout.ordinals[i], layout.widths[i])
 				})
 			})
 		})
@@ -445,7 +461,7 @@ func renderNotesDocCoverBanner(p design.Palette, s *shell.Shell, st *Page, cover
 			style.Width(style.Percent(100)),
 			style.Height(160),
 			style.MarginBottom(10),
-			style.Radius(design.DefaultRadii.XL),
+			style.Radius(design.DefaultRadii.LG),
 			style.Overflow(style.Clip),
 			style.Cursor(style.CursorPointer),
 			style.NoShrink(true),

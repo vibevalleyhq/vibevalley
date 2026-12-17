@@ -300,9 +300,17 @@ func TestTableSortAndRowColMutations(t *testing.T) {
 	if err := tt.Click("table-sort-tbl1-0"); err != nil {
 		t.Fatalf("click sort col 0 second time: %v", err)
 	}
+	if err := tt.Click("block-handle-tbl1"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if err := tt.Click("table-add-row-tbl1"); err != nil {
 		t.Fatalf("click add row: %v", err)
 	}
+	if err := tt.Click("block-handle-tbl1"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if err := tt.Click("table-add-col-tbl1"); err != nil {
 		t.Fatalf("click add col: %v", err)
 	}
@@ -426,8 +434,12 @@ func TestMultiSelectBatchBarLightboxAndInlineEditor(t *testing.T) {
 	if err := tt3.Focus("block-textarea-p1"); err != nil {
 		t.Fatalf("focus block-textarea-p1: %v", err)
 	}
+	before, _ := tt3.Find("block-textarea-p1")
 	tt3.Key(myui.Cmd, myui.KeyA)
 	tt3.Frame()
+	if after, _ := tt3.Find("block-textarea-p1"); after != before {
+		t.Fatalf("selection shifted editor: %v -> %v", before, after)
+	}
 	if _, ok := tt3.Find("block-format-bar-p1"); !ok {
 		t.Fatalf("expected floating format bar to appear when text is selected")
 	}

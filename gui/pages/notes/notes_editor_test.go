@@ -389,3 +389,43 @@ func TestNotesEditorZeroBoxShiftAndFlushLeftAlignment(t *testing.T) {
 		t.Fatalf("expected sibling H2 Y stable when editing prose: before.Y=%.1f after.Y=%.1f", h2Before.Y, h2After.Y)
 	}
 }
+
+func TestImmediateSplitPersistsPrecedingDraft(t *testing.T) {
+	st, sh, b := newTestNotesShell(t)
+	tr := newStatefulEditorTransport()
+	if err := b.AttachEmbedded(tr); err != nil {
+		t.Fatal(err)
+	}
+	sh.Navigate(string(shell.RouteNotes))
+	const id = "note-oauth"
+	st.selectAndLoadNoteRPC(sh, noteEntry{ID: id, Title: "OAuth Design", NoteType: protocol.NoteTypeDoc})
+	st.updateLocalBlockDraftAndScheduleSave(sh, id, "b2", "第一段 Alpha")
+	st.splitDocBlockRPC(sh, id, "b2", "第一段 Alpha", "")
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	got := note.FindBlock(tr.blocks[id], "b2")
+	if got == nil || got.Kind.Prose.Text != "第一段 Alpha" {
+		t.Fatalf("split discarded draft: %+v", got)
+	}
+}
+
+func TestBlockLayoutSharesListGutterUntilInvalidated(t *testing.T) {
+	st := New()
+	st.DocBlocks = make([]protocol.DocBlock, 103)
+	for i := range 100 {
+		st.DocBlocks[i].Kind.Type = protocol.BlockKindTypeNumbered
+	}
+	st.DocBlocks[100].Kind.Type = protocol.BlockKindTypeTodo
+	st.DocBlocks[101].Kind.Type = protocol.BlockKindTypeProse
+	st.DocBlocks[102].Kind.Type = protocol.BlockKindTypeBulleted
+	first := st.docBlockLayoutLocked()
+	if first != st.docBlockLayoutLocked() || first.ordinals[99] != 100 || first.widths[0] != 36 || first.widths[100] != 36 || first.widths[102] != 24 {
+		t.Fatal("inconsistent list gutters")
+	}
+	st.DocBlocks[98].Kind.Type = protocol.BlockKindTypeProse
+	st.syncBlockOrder()
+	next := st.docBlockLayoutLocked()
+	if first == next || next.ordinals[99] != 1 || next.widths[100] != 24 || first.blocks[98].Kind.Type != protocol.BlockKindTypeNumbered {
+		t.Fatal("same IDs hid a changed list boundary")
+	}
+}

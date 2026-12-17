@@ -7,6 +7,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	wb "vibevalley.dev/vibevalley/pkg/canvas"
 )
 
 func TestNotesDeepBlockReorderDuplicateAndConvert(t *testing.T) {
@@ -202,16 +203,21 @@ func TestNotesDeepWhiteboardUndoRedoAndTemplateSwitch(t *testing.T) {
 	st.mu.Unlock()
 
 	initialCount := len(st.WBCtrl.Doc.Elements)
-	id := st.addWhiteboardElementRPC(sh, true)
-	if id == "" || len(st.WBCtrl.Doc.Elements) != initialCount+1 {
-		t.Fatalf("expected sticky element added, count=%d", len(st.WBCtrl.Doc.Elements))
+	ctrl := st.WBCtrl
+	ctrl.SetTool(wb.StickyTool())
+	start := wb.PointerInput{ScreenPos: wb.Point2{X: 100, Y: 100}}
+	ctrl.HandlePointerDown(start)
+	st.applyBoardEffects(sh, ctrl.HandlePointerUp(start), true)
+	if len(ctrl.Doc.Elements) != initialCount+1 {
+		t.Fatal("missing sticky")
 	}
-	arrowID := st.connectWhiteboardNodesRPC(sh)
-	if arrowID == "" || len(st.WBCtrl.Doc.Elements) != initialCount+2 {
-		t.Fatalf("expected arrow connected, count=%d", len(st.WBCtrl.Doc.Elements))
-	}
-	if !st.moveWhiteboardSelectionRPC(sh, 24, 16) {
-		t.Fatalf("expected moveWhiteboardSelectionRPC to succeed")
+	ctrl.SetTool(wb.ArrowTool())
+	end := wb.PointerInput{ScreenPos: wb.Point2{X: 400, Y: 300}}
+	ctrl.HandlePointerDown(start)
+	ctrl.HandlePointerMove(end)
+	st.applyBoardEffects(sh, ctrl.HandlePointerUp(end), true)
+	if len(ctrl.Doc.Elements) != initialCount+2 {
+		t.Fatal("missing arrow")
 	}
 	// Undo & Redo preserve exact element count.
 	st.undoRedoWhiteboardRPC(sh, false)
@@ -426,5 +432,33 @@ func TestNotesMediaRecordViewPlaybackSubTabsAndAnnotations(t *testing.T) {
 	tester.Frame()
 	if st.MediaSubTab != "records" {
 		t.Fatalf("expected MediaSubTab=records, got %q", st.MediaSubTab)
+	}
+}
+
+func TestLibraryColumnBoundaries(t *testing.T) {
+	for width, want := range map[float32]int{0: 1, 499: 1, 500: 2, 1000: 4, 1920: 6} {
+		if got := libraryColumns(width); got != want {
+			t.Fatalf("%v: %d", width, got)
+		}
+	}
+}
+func TestBaseCheckedIsBooleanAndCanBeCleared(t *testing.T) {
+	sheet := protocol.BaseSheet{Columns: []protocol.BaseColumn{{ID: "c", Kind: protocol.BaseColumnKindCheckbox}}, Rows: []protocol.BaseRow{{ID: "r"}}}
+	for _, raw := range []string{"true", "false", ""} {
+		if msg := setBaseCell(&sheet, "r", "c", protocol.BaseColumnKindCheckbox, raw); msg != "" {
+			t.Fatal(msg)
+		}
+		value, ok := sheet.Rows[0].Cells["c"]
+		if (raw != "") != ok || ok && (value.Tag != protocol.BaseCellValueTagBool || value.Bool != (raw == "true")) {
+			t.Fatalf("%q: %+v", raw, value)
+		}
+	}
+}
+
+func TestRevealCellOnlyScrollsPastVisibleEdges(t *testing.T) {
+	for _, c := range [][5]float32{{108, 300, 130, 164, 108}, {108, 300, 420, 454, 154}, {108, 300, 0, 34, 0}, {40, 80, 220, 380, 220}} {
+		if got := revealInterval(c[0], c[1], c[2], c[3]); got != c[4] {
+			t.Errorf("%v got %v", c, got)
+		}
 	}
 }

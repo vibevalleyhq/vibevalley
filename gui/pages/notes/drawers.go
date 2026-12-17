@@ -20,19 +20,19 @@ func renderNotesMorePopover(p design.Palette, s *shell.Shell, st *Page, activeEn
 	if notesIsEn(s) {
 		blkGroup, histGroup, expGroup = "Blocks", "History & collaboration", "Export & Views"
 	}
-	myui.Column().Label("notes-more-popover").Style(style.Width(style.Percent(100)), style.Padding(4), style.Gap(10)).Children(func() {
+	myui.Column().Label("notes-more-popover").Style(style.Width(style.Percent(100)), style.MaxHeight(418), style.Overflow(style.Scroll), style.Gap(6)).Children(func() {
 		myui.Column().Style(style.Width(style.Percent(100)), style.Gap(4)).Children(func() {
 			if activeEntry.NoteType != protocol.NoteTypeDoc {
 				return
 			}
 			design.Text(blkGroup, design.RoleCaption, p)
-			myui.Row().Style(style.Gap(5), style.Wrap(true), style.Align(style.Center)).Children(func() {
-				design.ActionButton(locales.NotesCover(), design.ButtonSecondary, p).Label("notes-menu-cover").OnClick(func() {
+			myui.Column().Style(style.Width(style.Percent(100)), style.Gap(2)).Children(func() {
+				design.MenuRow("image", locales.NotesCover(), "", false, p).Style(style.Width(style.Percent(100)), style.Height(28)).Label("notes-menu-cover").OnClick(func() {
 					nextCover := !st.coverPickerSig.Peek()
 					st.moreMenuSig.Set(false)
 					st.coverPickerSig.Set(nextCover)
 				})
-				design.ActionButton(locales.NotesSlashBlock(), design.ButtonSecondary, p).Label("notes-menu-slash").OnClick(func() {
+				design.MenuRow("add", locales.NotesSlashBlock(), "", false, p).Style(style.Width(style.Percent(100)), style.Height(28)).Label("notes-menu-slash").OnClick(func() {
 					st.mu.Lock()
 					st.uxLocked().SlashQuery = ""
 					st.SlashAfterBlockID = st.EditingBlockID
@@ -42,16 +42,18 @@ func renderNotesMorePopover(p design.Palette, s *shell.Shell, st *Page, activeEn
 					st.moreMenuSig.Set(false)
 					st.bump(s)
 				})
-				design.ActionButton(locales.NotesUnfurlUrl(), design.ButtonSecondary, p).Label("notes-menu-unfurl").OnClick(func() {
+				design.MenuRow("link", locales.NotesUnfurlUrl(), "", false, p).Style(style.Width(style.Percent(100)), style.Height(28)).Label("notes-menu-unfurl").OnClick(func() {
 					st.mu.Lock()
+					st.AssetPanelOpen = false
 					st.UnfurlOpen = !st.UnfurlOpen
 					st.mu.Unlock()
 					st.moreMenuSig.Set(false)
 					st.bump(s)
 				})
-				design.ActionButton(locales.NotesImportAsset(), design.ButtonSecondary, p).Label("notes-menu-asset").OnClick(func() {
+				design.MenuRow("attach", locales.NotesImportAsset(), "", false, p).Style(style.Width(style.Percent(100)), style.Height(28)).Label("notes-menu-asset").OnClick(func() {
 					st.mu.Lock()
 					st.assetAnchor = ""
+					st.UnfurlOpen = false
 					st.AssetPanelOpen = !st.AssetPanelOpen
 					st.mu.Unlock()
 					st.moreMenuSig.Set(false)
@@ -59,15 +61,17 @@ func renderNotesMorePopover(p design.Palette, s *shell.Shell, st *Page, activeEn
 				})
 			})
 		})
-		design.Divider(p)
+		if activeEntry.NoteType == protocol.NoteTypeDoc {
+			design.Divider(p)
+		}
 		myui.Column().Style(style.Width(style.Percent(100)), style.Gap(4)).Children(func() {
 			design.Text(histGroup, design.RoleCaption, p)
-			myui.Row().Style(style.Gap(5), style.Wrap(true), style.Align(style.Center)).Children(func() {
-				design.ActionButton(locales.NotesHistory(), design.ButtonSecondary, p).Label("notes-menu-history").OnClick(func() { st.loadHistoryRPC(s, activeEntry.ID) })
+			myui.Column().Style(style.Width(style.Percent(100)), style.Gap(2)).Children(func() {
+				design.MenuRow("clock", locales.NotesHistory(), "", false, p).Style(style.Width(style.Percent(100)), style.Height(28)).Label("notes-menu-history").OnClick(func() { st.moreMenuSig.Set(false); st.loadHistoryRPC(s, activeEntry.ID) })
 				if activeEntry.NoteType != protocol.NoteTypeDoc {
 					return
 				}
-				design.ActionButton(locales.NotesMarkdownView(), design.ButtonSecondary, p).Label("notes-menu-markdown").OnClick(func() {
+				design.MenuRow("notes", locales.NotesMarkdownView(), "", false, p).Style(style.Width(style.Percent(100)), style.Height(28)).Label("notes-menu-markdown").OnClick(func() {
 					st.mu.Lock()
 					st.ActiveTab = notesTabMarkdown
 					st.mu.Unlock()
@@ -79,21 +83,21 @@ func renderNotesMorePopover(p design.Palette, s *shell.Shell, st *Page, activeEn
 		design.Divider(p)
 		myui.Column().Style(style.Width(style.Percent(100)), style.Gap(4)).Children(func() {
 			design.Text(expGroup, design.RoleCaption, p)
-			myui.Row().Style(style.Gap(5), style.Wrap(true), style.Align(style.Center)).Children(func() {
-				design.ActionButton(locales.NotesExportHtml(), design.ButtonSecondary, p).Label("notes-menu-export-html").OnClick(func() { st.exportHTMLRPC(s, activeEntry.ID) })
-				design.ActionButton(locales.NotesDirectoryFiles(), design.ButtonSecondary, p).Label("notes-menu-files").OnClick(func() { st.listNoteFilesRPC(s, activeEntry.ID) })
+			myui.Column().Style(style.Width(style.Percent(100)), style.Gap(2)).Children(func() {
+				design.MenuRow("download", locales.NotesExportHtml(), "", false, p).Style(style.Width(style.Percent(100)), style.Height(28)).Label("notes-menu-export-html").OnClick(func() { st.moreMenuSig.Set(false); st.exportHTMLRPC(s, activeEntry.ID) })
+				design.MenuRow("folder", locales.NotesDirectoryFiles(), "", false, p).Style(style.Width(style.Percent(100)), style.Height(28)).Label("notes-menu-files").OnClick(func() { st.moreMenuSig.Set(false); st.listNoteFilesRPC(s, activeEntry.ID) })
 				st.mu.Lock()
 				live := st.ServerSynced
 				st.mu.Unlock()
 				if !live {
-					design.ActionButton(locales.NotesChart(), design.ButtonGhost, p).Label("notes-tab-chart").OnClick(func() {
+					design.MenuRow("log", locales.NotesChart(), "", false, p).Style(style.Width(style.Percent(100)), style.Height(28)).Label("notes-tab-chart").OnClick(func() {
 						st.mu.Lock()
 						st.ActiveTab = notesTabChart
 						st.mu.Unlock()
 						st.moreMenuSig.Set(false)
 						st.bump(s)
 					})
-					design.ActionButton("Motion", design.ButtonGhost, p).Label("notes-tab-motion").OnClick(func() {
+					design.MenuRow("play", "Motion", "", false, p).Style(style.Width(style.Percent(100)), style.Height(28)).Label("notes-tab-motion").OnClick(func() {
 						st.mu.Lock()
 						st.ActiveTab = notesTabMotion
 						st.mu.Unlock()
@@ -104,7 +108,7 @@ func renderNotesMorePopover(p design.Palette, s *shell.Shell, st *Page, activeEn
 				if activeEntry.NoteType != protocol.NoteTypeDoc {
 					return
 				}
-				design.ActionButton(locales.NotesPresent(), design.ButtonGhost, p).Label("notes-menu-present").OnClick(func() {
+				design.MenuRow("present", locales.NotesPresent(), "", false, p).Style(style.Width(style.Percent(100)), style.Height(28)).Label("notes-menu-present").OnClick(func() {
 					st.mu.Lock()
 					ux := st.uxLocked()
 					ux.PresentMode = !ux.PresentMode
@@ -201,50 +205,17 @@ func renderNotesCoverPicker(p design.Palette, s *shell.Shell, st *Page, activeEn
 }
 
 func renderNotesSlashMenu(p design.Palette, s *shell.Shell, st *Page, activeEntry noteEntry) {
-	items := append(bizblock.DefaultSlashCommands(), bizblock.SlashCommand{
-		ID:       "present",
-		Label:    locales.NotesSlashPresent(),
-		Subtitle: locales.NotesSlashPresentHint(),
-		Group:    bizblock.SlashGroupStructure,
-		Kind:     protocol.BlockKindTypePageBreak,
-		Keywords: []string{"present", "slides", "deck", "yanshi", "演示"},
-	})
+	items := allNotesSlashCommands(s)
 	st.mu.Lock()
 	q := st.uxLocked().SlashQuery
+	idx, anchor := st.SlashMenuIdx, st.SlashAfterBlockID
 	auto := st.EditingBlockID == ""
 	st.mu.Unlock()
 	bizblock.SlashMenu(p, bizblock.SlashMenuProps{
-		Items: items, AutoFocus: auto,
+		Items: items, AutoFocus: auto, ActiveIndex: idx,
 		Query: q,
 		OnSelectCommand: func(cmd bizblock.SlashCommand) {
-			if cmd.ID == "present" {
-				st.mu.Lock()
-				st.SlashMenuOpen = false
-				ux := st.uxLocked()
-				ux.PresentMode = true
-				ux.PresentSlideIdx = 0
-				st.mu.Unlock()
-				st.bump(s)
-				return
-			}
-			if cmd.IsAI || cmd.ID == "ai-image" {
-				blk := bizblock.DefaultBlockForKind(protocol.BlockKindTypeMedia)
-				st.insertDocBlockAtRPC(s, activeEntry.ID, st.SlashAfterBlockID, blk, true)
-				st.mu.Lock()
-				st.SlashMenuOpen = false
-				st.mu.Unlock()
-				st.bumpChrome(s)
-				return
-			}
-			if cmd.ID == "image" || cmd.ID == "video" || cmd.ID == "audio" {
-				st.executeSlashCommand(s, activeEntry.ID, st.SlashAfterBlockID, notesSlashCommand{Action: cmd.ID})
-				return
-			}
-			blk := st.insertSlashBlockRPC(s, activeEntry.ID, cmd.Kind)
-			if cmd.Kind == protocol.BlockKindTypeHeading && cmd.HeadingLevel > 0 && blk.Kind.Heading != nil {
-				blk.Kind.Heading.Level = cmd.HeadingLevel
-				st.updateDocBlockRPC(s, activeEntry.ID, blk)
-			}
+			st.executeSlashCommand(s, activeEntry.ID, anchor, cmd)
 		},
 		OnClose: func() {
 			st.mu.Lock()
@@ -260,16 +231,18 @@ func renderNotesSlashMenu(p design.Palette, s *shell.Shell, st *Page, activeEntr
 func renderNotesUnfurlBar(p design.Palette, s *shell.Shell, st *Page, activeEntry noteEntry) {
 	myui.Row().
 		Label("notes-unfurl-bar").
-		Style(
-			style.PaddingX(16),
-			style.PaddingY(8),
-			style.Gap(8),
-			style.Align(style.Center),
-			style.Background(p.Side),
-			style.BorderWidth(0, 0, 1, 0),
-			style.BorderColor(p.Line),
-			style.NoShrink(true),
-		).
+		Style(style.Position(style.Absolute), style.Top(46), style.Left(12), style.Right(12), style.ZIndex(30),
+			style.Padding(10), style.Gap(8), style.Background(p.Elevated), style.Radius(design.DefaultRadii.LG), style.BorderWidth(1), style.BorderColor(p.Line), style.Wrap(true), style.Align(style.Center)).
+		OnKey(func(k myui.KeyEvent) bool {
+			if k.Key != myui.KeyEscape {
+				return false
+			}
+			st.mu.Lock()
+			st.UnfurlOpen = false
+			st.mu.Unlock()
+			st.bump(s)
+			return true
+		}).
 		Children(func() {
 			design.Text(locales.NotesAppendLink()+" · "+nfTruncateRunes(activeEntry.Title, 14), design.RoleMuted, p, style.TextColor(p.Ink))
 			inp := design.BareInput(st.UnfurlURL, p)
@@ -300,17 +273,20 @@ func renderNotesAssetDrawer(p design.Palette, s *shell.Shell, st *Page, activeEn
 
 	myui.Column().
 		Label("notes-asset-panel").
-		Style(
-			style.PaddingX(16),
-			style.PaddingY(10),
-			style.Gap(8),
-			style.Background(p.Side),
-			style.BorderWidth(0, 0, 1, 0),
-			style.BorderColor(p.Line),
-			style.NoShrink(true),
-		).
+		Style(style.Position(style.Absolute), style.Top(46), style.Left(12), style.Right(12), style.ZIndex(30),
+			style.Padding(10), style.Gap(8), style.Background(p.Elevated), style.Radius(design.DefaultRadii.LG), style.BorderWidth(1), style.BorderColor(p.Line), style.MaxHeight(340), style.Overflow(style.Scroll)).
+		OnKey(func(k myui.KeyEvent) bool {
+			if k.Key != myui.KeyEscape {
+				return false
+			}
+			st.mu.Lock()
+			st.AssetPanelOpen = false
+			st.mu.Unlock()
+			st.bump(s)
+			return true
+		}).
 		Children(func() {
-			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			myui.Row().Style(style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
 				design.Text(locales.NotesImportImageAttachment(), design.RoleMuted, p, style.TextColor(p.Ink))
 				inp := design.BareInput(st.AssetPathInput, p)
 				inp.Placeholder(locales.NotesAssetPath())
