@@ -142,7 +142,7 @@ func renderAgentsScrollBody(s *shell.Shell, p design.Palette, st *Page) {
 					if selectedAgentID != "" {
 						for _, ag := range allAgents {
 							if ag.Id == selectedAgentID {
-								renderAgentQuickDetailCard(s, p, st, ag, runtimeByID[ag.Runtime])
+								renderAgentQuickDetailCard(s, p, st, ag, runtimeByID[ag.Runtime], allRuntimes)
 								break
 							}
 						}

@@ -3,12 +3,14 @@ package agent
 import (
 	"context"
 	"maps"
+	"path/filepath"
 	"strings"
 	"unicode"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/pkg/core"
+	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 // ChannelResidentSessionSpec configures opening or reusing a channel's resident agent session.
@@ -19,6 +21,18 @@ type ChannelResidentSessionSpec struct {
 	RepoName          string
 	Cwd               string
 	Agent             protocol.Agent
+}
+
+// ChannelTurnCallbacks optionally observes live events during a channel turn.
+type ChannelTurnCallbacks struct {
+	OnPermissionRequest func(req protocol.SessionPermissionRequest)
+}
+
+func defaultChannelPermissionMode(cwd string) protocol.SessionPermissionMode {
+	if strings.TrimSpace(cwd) != "" {
+		return protocol.SessionPermissionModeAcceptEdits
+	}
+	return protocol.SessionPermissionModePlan
 }
 
 func (a *Service) defaultChannelRuntime() string {
@@ -165,7 +179,7 @@ func (a *Service) EnsureChannelResidentSession(ctx context.Context, spec Channel
 		cCopy := cwd
 		cwdPtr = &cCopy
 	}
-	permMode := protocol.SessionPermissionModePlan
+	permMode := defaultChannelPermissionMode(cwd)
 	title := spec.Agent.Name
 	if strings.TrimSpace(spec.ChannelTitle) != "" {
 		title = spec.Agent.Name + " · #" + strings.TrimSpace(spec.ChannelTitle)
@@ -215,9 +229,14 @@ func (a *Service) RunChannelTurnSync(
 	agentProfile protocol.Agent,
 	prompt string,
 	systemContext string,
+	attachmentIDs []string,
+	callbacks *ChannelTurnCallbacks,
 ) (string, *protocol.ApiError) {
 	if strings.TrimSpace(prompt) == "" {
-		return "", nil
+		if len(attachmentIDs) == 0 {
+			return "", nil
+		}
+		prompt = "Please inspect the attached file(s)."
 	}
 	s, err := a.sessionRepo.Get(ctx, sessionID)
 	if err != nil {
@@ -332,7 +351,7 @@ func (a *Service) RunChannelTurnSync(
 		SessionID:          sessionID,
 		RuntimeID:          rtID,
 		Cwd:                cwd,
-		PermissionMode:     protocol.SessionPermissionModePlan,
+		PermissionMode:     defaultChannelPermissionMode(cwd),
 		BinPath:            binPath,
 		Env:                envMap,
 		Resume:             resumeID,
@@ -363,10 +382,15 @@ func (a *Service) RunChannelTurnSync(
 	}
 
 	writer := newSessionStreamWriter(a, sessionID, runID, nextSeq)
+	if callbacks != nil && callbacks.OnPermissionRequest != nil {
+		writer.onPermNotify = callbacks.OnPermissionRequest
+	}
+	liveAtts := a.resolveLiveAttachments(ctx, attachmentIDs)
 	turnErr := live.SendTurn(ctx, LiveTurnRequest{
-		Open:   openReq,
-		RunID:  runID,
-		Prompt: prompt,
+		Open:        openReq,
+		RunID:       runID,
+		Prompt:      prompt,
+		Attachments: liveAtts,
 	}, writer.sink())
 
 	writer.mu.Lock()
@@ -390,4 +414,166 @@ func (a *Service) RunChannelTurnSync(
 		return "⚠️ " + turnErr.Error(), nil
 	}
 	return reply, nil
+}
+
+// SteerChannelSession attempts to steer an active live OAR turn on sessionID with
+// new mid-turn human input. Returns (false, nil) when idle, in fake mode, or unsupported.
+func (a *Service) SteerChannelSession(ctx context.Context, sessionID, prompt string) (bool, error) {
+	trimmed := strings.TrimSpace(prompt)
+	if strings.TrimSpace(sessionID) == "" || trimmed == "" {
+		return false, nil
+	}
+	a.mu.Lock()
+	live, fake := a.liveRuntime, a.fakeRuntime
+	a.mu.Unlock()
+	if live == nil || fake != nil {
+		return false, nil
+	}
+	steered, err := live.SteerSession(ctx, sessionID, trimmed)
+	if err != nil || !steered {
+		return false, err
+	}
+	if maxSeq, seqErr := a.sessionRepo.MaxEventSeq(ctx, sessionID); seqErr == nil {
+		ev := protocol.NewSessionEvent(maxSeq+1, 1, a.nowMS(), protocol.SessionEventTypeUserMessage, trimmed)
+		_ = a.sessionRepo.UpsertEventsBatch(ctx, []store.SessionEventBatch{{
+			SessionID: sessionID,
+			Events:    []protocol.SessionEvent{ev},
+		}})
+		a.notifySessionEvent(sessionID)
+	}
+	return true, nil
+}
+
+// StopChannelSession aborts an active live OAR turn on sessionID.
+func (a *Service) StopChannelSession(ctx context.Context, sessionID string) error {
+	if strings.TrimSpace(sessionID) == "" {
+		return nil
+	}
+	a.mu.Lock()
+	live, fake := a.liveRuntime, a.fakeRuntime
+	a.mu.Unlock()
+	if live == nil || fake != nil {
+		return nil
+	}
+	return live.StopSession(ctx, sessionID)
+}
+
+// ResetChannelSession closes and disposes the live OAR process for sessionID.
+func (a *Service) ResetChannelSession(ctx context.Context, sessionID string) error {
+	if strings.TrimSpace(sessionID) == "" {
+		return nil
+	}
+	a.mu.Lock()
+	live, fake := a.liveRuntime, a.fakeRuntime
+	a.mu.Unlock()
+	if live == nil || fake != nil {
+		return nil
+	}
+	return live.CloseSession(ctx, sessionID)
+}
+
+// ChannelSessionPermissionMode returns the persisted or default permission mode for sessionID.
+func (a *Service) ChannelSessionPermissionMode(ctx context.Context, sessionID, cwd string) protocol.SessionPermissionMode {
+	if strings.TrimSpace(sessionID) != "" {
+		if cfg, err := a.sessionRepo.Config(ctx, sessionID); err == nil && cfg != nil && cfg.PermissionMode != nil && *cfg.PermissionMode != "" {
+			return *cfg.PermissionMode
+		}
+	}
+	return defaultChannelPermissionMode(cwd)
+}
+
+// SetChannelSessionPermissionMode updates a channel resident session's permission mode
+// in SQLite and pushes it live to any active OAR runtime session.
+func (a *Service) SetChannelSessionPermissionMode(ctx context.Context, sessionID string, mode protocol.SessionPermissionMode) *protocol.ApiError {
+	s, err := a.sessionRepo.Get(ctx, sessionID)
+	if err != nil {
+		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	if s == nil {
+		return protocol.NewApiError(protocol.BizCodeSessionNotFound, "session not found")
+	}
+	cfg, _ := a.sessionRepo.Config(ctx, sessionID)
+	nextCfg := store.SessionConfig{}
+	if cfg != nil {
+		nextCfg = *cfg
+	}
+	mCopy := mode
+	nextCfg.PermissionMode = &mCopy
+	if err := a.sessionRepo.PutConfig(ctx, sessionID, nextCfg); err != nil {
+		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	s.Policy = protocol.ExecutionPolicyDirectCwd(s.Policy.Repo, mode)
+	if err := a.sessionRepo.Put(ctx, s, false); err != nil {
+		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	a.mu.Lock()
+	live, fake := a.liveRuntime, a.fakeRuntime
+	a.mu.Unlock()
+	if live != nil && fake == nil {
+		_ = live.SetConfig(ctx, sessionID, nil, nil, &mCopy, nil)
+	}
+	a.notifySlices(ctx, protocol.SliceMaskSessions)
+	return nil
+}
+
+// ChannelSessionActive reports whether sessionID currently has an active in-flight turn.
+func (a *Service) ChannelSessionActive(sessionID string) bool {
+	if strings.TrimSpace(sessionID) == "" {
+		return false
+	}
+	a.mu.Lock()
+	live, fake := a.liveRuntime, a.fakeRuntime
+	a.mu.Unlock()
+	if live == nil || fake != nil {
+		return false
+	}
+	return live.HasActiveTurn(sessionID)
+}
+
+// IsFakeRuntime reports whether the agent service is running in deterministic offline fake mode.
+func (a *Service) IsFakeRuntime() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.fakeRuntime != nil
+}
+
+func liveWorkingPreview(raw string, maxRunes int) string {
+	flat := strings.Join(strings.Fields(raw), " ")
+	if flat == "" {
+		return ""
+	}
+	runes := []rune(flat)
+	if len(runes) <= maxRunes {
+		return flat
+	}
+	return "…" + strings.TrimSpace(string(runes[len(runes)-(maxRunes-1):]))
+}
+
+func liveToolWorkingLabel(name string, meta *sessionmodel.ToolMeta) string {
+	cand := ""
+	if meta != nil {
+		switch {
+		case strings.TrimSpace(meta.Summary) != "":
+			cand = meta.Summary
+		case strings.TrimSpace(meta.Command) != "":
+			cand = meta.Command
+		case strings.TrimSpace(meta.FilePath) != "":
+			cand = filepath.Base(strings.TrimSpace(meta.FilePath))
+		case strings.TrimSpace(meta.Query) != "":
+			cand = meta.Query
+		case strings.TrimSpace(meta.McpTool) != "":
+			cand = meta.McpTool
+		case strings.TrimSpace(meta.URL) != "":
+			cand = meta.URL
+		}
+	}
+	if strings.TrimSpace(cand) == "" {
+		cand = name
+	}
+	flat := strings.Join(strings.Fields(cand), " ")
+	runes := []rune(flat)
+	if len(runes) > 72 {
+		return strings.TrimSpace(string(runes[:71])) + "…"
+	}
+	return flat
 }

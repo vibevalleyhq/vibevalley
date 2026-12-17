@@ -39,7 +39,16 @@ type Page struct {
 	selectedAgentID      string
 	editSyncedID         string
 	editName             *myui.Signal[string]
+	editCode             *myui.Signal[string]
 	editDuty             *myui.Signal[string]
+	editModel            *myui.Signal[string]
+	editWorkdir          *myui.Signal[string]
+	editPersona          *myui.Signal[string]
+	editRuntime          string
+	editEffort           string
+	editPersonaMode      protocol.PersonaMode
+	editEnabled          bool
+	editToolsets         map[protocol.Toolset]bool
 	EvalWantInput        *myui.Signal[string]
 	IssueCommentInput    *myui.Signal[string]
 	activeSessionByAgent map[string]string
@@ -64,7 +73,12 @@ func New() *Page {
 		Search:               myui.NewSignal(""),
 		templateCategory:     "all",
 		editName:             myui.NewSignal(""),
+		editCode:             myui.NewSignal(""),
 		editDuty:             myui.NewSignal(""),
+		editModel:            myui.NewSignal(""),
+		editWorkdir:          myui.NewSignal(""),
+		editPersona:          myui.NewSignal(""),
+		editToolsets:         make(map[protocol.Toolset]bool),
 		EvalWantInput:        myui.NewSignal(""),
 		IssueCommentInput:    myui.NewSignal(""),
 		createName:           myui.NewSignal(""),
@@ -139,6 +153,61 @@ func (st *Page) DeleteByID(s *shell.Shell, id string) {
 	deleteAgentByID(s, st, id)
 }
 
+func syncAgentEditorLocked(st *Page, ag protocol.Agent) {
+	st.editSyncedID = ag.Id
+	st.editName.Set(ag.Name)
+	st.editCode.Set(ag.Code)
+	st.editDuty.Set(ag.Duty)
+	st.editModel.Set(ag.Model)
+	st.editWorkdir.Set(ag.Workdir)
+	st.editPersona.Set(ag.Persona)
+	st.editRuntime = ag.Runtime
+	st.editEffort = ag.Effort
+	if ag.PersonaMode != "" {
+		st.editPersonaMode = ag.PersonaMode
+	} else {
+		st.editPersonaMode = protocol.PersonaModeAppend
+	}
+	st.editEnabled = ag.Enabled
+	st.editToolsets = make(map[protocol.Toolset]bool, len(protocol.AllToolsets))
+	toolsets := ag.Toolsets
+	if len(toolsets) == 0 {
+		toolsets = protocol.ToolsetDefaultsFor(ag.Role)
+	}
+	for _, ts := range toolsets {
+		st.editToolsets[ts] = true
+	}
+}
+
+// LocateAgent selects agentID in the Agents page so deep-links from Channels open its config card directly.
+func (st *Page) LocateAgent(s *shell.Shell, agentID string) bool {
+	target := strings.TrimSpace(strings.TrimPrefix(agentID, "agent:"))
+	if target == "" {
+		return false
+	}
+	syncAgentsFromCatalog(s, st)
+	st.mu.Lock()
+	found := false
+	for _, ag := range st.agents {
+		if strings.EqualFold(ag.Id, target) || (ag.Code != "" && strings.EqualFold(ag.Code, target)) {
+			st.selectedAgentID = ag.Id
+			st.confirmDeleteAgentID = ""
+			syncAgentEditorLocked(st, ag)
+			found = true
+			break
+		}
+	}
+	if !found {
+		st.selectedAgentID = target
+		st.editSyncedID = ""
+	}
+	st.mu.Unlock()
+	if s != nil {
+		s.Bump()
+	}
+	return true
+}
+
 func selectAgentItem(st *Page, ag protocol.Agent) {
 	st.mu.Lock()
 	if st.selectedAgentID != ag.Id {
@@ -146,9 +215,7 @@ func selectAgentItem(st *Page, ag protocol.Agent) {
 	}
 	st.selectedAgentID = ag.Id
 	if st.editSyncedID != ag.Id {
-		st.editSyncedID = ag.Id
-		st.editName.Set(ag.Name)
-		st.editDuty.Set(ag.Duty)
+		syncAgentEditorLocked(st, ag)
 	}
 	st.mu.Unlock()
 }
@@ -160,9 +227,7 @@ func toggleSelectAgent(st *Page, ag protocol.Agent) {
 	} else {
 		st.selectedAgentID = ag.Id
 		if st.editSyncedID != ag.Id {
-			st.editSyncedID = ag.Id
-			st.editName.Set(ag.Name)
-			st.editDuty.Set(ag.Duty)
+			syncAgentEditorLocked(st, ag)
 		}
 	}
 	st.mu.Unlock()

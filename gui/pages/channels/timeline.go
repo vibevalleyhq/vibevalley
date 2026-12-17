@@ -3,6 +3,7 @@ package channels
 import (
 	"fmt"
 	"maps"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -300,20 +301,39 @@ func (pg *Page) renderChannelTimelinePane(s *shell.Shell, p design.Palette) {
 									if msg.Id == "" {
 										key = fmt.Sprintf("msg-idx:%s:%d", activeID, i)
 									}
+									sendKey := ""
+									if msg.SendKey != nil {
+										sendKey = *msg.SendKey
+									}
+									permResolved := false
+									if strings.HasPrefix(sendKey, "ch-perm:") {
+										for j := i + 1; j < len(chanMsgs); j++ {
+											if chanMsgs[j].SendKey != nil {
+												sk := *chanMsgs[j].SendKey
+												if strings.HasPrefix(sk, "ch-cmd:") || strings.HasPrefix(sk, "ch-agent-reply:") {
+													permResolved = true
+													break
+												}
+											}
+										}
+									}
 									mv := MessageView{
-										ID:        msg.Id,
-										Number:    msg.Number,
-										ChannelID: activeID,
-										Repo:      repoName,
-										Author:    msg.Name,
-										Role:      blocks.ChatAuthorRole(msg),
-										Text:      msg.Text,
-										At:        msg.At,
-										Pinned:    msg.Pinned != nil && *msg.Pinned > 0,
-										Edited:    msg.Edited != nil && *msg.Edited > 0,
-										ReplyTo:   msg.ReplyTo,
-										Reactions: msg.Reactions,
-										Note:      msg.Note,
+										ID:           msg.Id,
+										Number:       msg.Number,
+										ChannelID:    activeID,
+										Repo:         repoName,
+										Author:       msg.Name,
+										Role:         blocks.ChatAuthorRole(msg),
+										Text:         msg.Text,
+										At:           msg.At,
+										Pinned:       msg.Pinned != nil && *msg.Pinned > 0,
+										Edited:       msg.Edited != nil && *msg.Edited > 0,
+										ReplyTo:      msg.ReplyTo,
+										Reactions:    msg.Reactions,
+										Attachments:  msg.Attachments,
+										SendKey:      sendKey,
+										PermResolved: permResolved,
+										Note:         msg.Note,
 									}
 									if msg.ReplyTo != nil {
 										mv.ReplyPreview = quotes[*msg.ReplyTo]

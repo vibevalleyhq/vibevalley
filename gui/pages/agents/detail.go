@@ -15,7 +15,7 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func renderAgentQuickDetailCard(s *shell.Shell, p design.Palette, st *Page, ag protocol.Agent, rt protocol.RuntimeInfo) {
+func renderAgentQuickDetailCard(s *shell.Shell, p design.Palette, st *Page, ag protocol.Agent, rt protocol.RuntimeInfo, allRuntimes []protocol.RuntimeInfo) {
 	rtName := rt.Preset.Label
 	if rtName == "" {
 		rtName = ag.Runtime
@@ -95,21 +95,7 @@ func renderAgentQuickDetailCard(s *shell.Shell, p design.Palette, st *Page, ag p
 			if confirmDel {
 				design.Text(locales.AgentsDeleteImpact(ag.Name), design.RoleBody, p, style.TextColor(p.WarnInk), style.Width(style.Percent(100))).Label("agent-delete-impact")
 			}
-			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center)).Children(func() {
-				nInp := design.TextField(st.editName, locales.AgentsName(), p)
-				nInp.Style(style.Width(200), style.Height(30))
-				dInp := design.TextField(st.editDuty, locales.AgentsDuty(), p)
-				dInp.Style(style.Grow(1), style.MinWidth(0), style.Height(30))
-				design.ActionButton(locales.CommonSave2(), design.ButtonPrimary, p).OnClick(func() {
-					updated := ag
-					if nm := strings.TrimSpace(st.editName.Get()); nm != "" {
-						updated.Name = nm
-					}
-					updated.Duty = strings.TrimSpace(st.editDuty.Get())
-					updateAgentProfile(s, st, updated)
-					s.Bump()
-				})
-			})
+			renderAgentConfigForm(s, p, st, ag, allRuntimes)
 
 			// Live workspace session, approval, eval, and assigned-issue controls.
 			renderAgentCapabilityPills(s, p, ag)

@@ -50,6 +50,7 @@ type TestOverrides struct {
 	Clock            core.Clock
 	VoicePort        svcvoice.LiveVoicePort
 	FakeRuntime      *servertest.FakeRuntime
+	LiveRuntime      svcagent.LiveRuntimePort
 	ConnectorOptions *svcconnector.ConnectorOptions
 	Browser          *browser.Engine
 	Computer         *computer.Engine
@@ -400,17 +401,17 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		mediaDownload = offlineFakeMediaFetcher()
 	}
 	mediaSvc, err := svcmedia.Open(ctx, svcmedia.Deps{
-		MediaRepo:         sqlSvc.Media,
-		StorageRepo:       sqlSvc.Storage,
-		Storage:           backend,
-		Clock:             clock,
-		Home:              cfg.Home,
-		SyncSlices:        store.SyncSlices,
+		MediaRepo:           sqlSvc.Media,
+		StorageRepo:         sqlSvc.Storage,
+		Storage:             backend,
+		Clock:               clock,
+		Home:                cfg.Home,
+		SyncSlices:          store.SyncSlices,
 		SceneAccount:        providerSvc.SceneAccount,
 		ConnectionAccount:   providerSvc.ConnectionAccount,
 		ResolveChannelAgent: coord.ResolveChannelAgent,
 		HTTPFetcher:         mediaHTTP,
-		DownloadFetcher: mediaDownload,
+		DownloadFetcher:     mediaDownload,
 	})
 	if err != nil {
 		_ = tasks.Shutdown(2 * time.Second)
@@ -525,6 +526,10 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	if fakeRT == nil && cfg.FakeMode {
 		fakeRT = servertest.NewFakeRuntime()
 	}
+	var liveRT svcagent.LiveRuntimePort = rtBridge
+	if overrides.LiveRuntime != nil {
+		liveRT = overrides.LiveRuntime
+	}
 	agentSvc := svcagent.Open(ctx, svcagent.Deps{
 		SessionRepo:    sqlSvc.Session,
 		MemoryRepo:     sqlSvc.Memory,
@@ -537,7 +542,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		Tasks:          tasks,
 		Feed:           stateFeed,
 		FakeRuntime:    fakeRT,
-		LiveRuntime:    rtBridge,
+		LiveRuntime:    liveRT,
 		RemoteMachines: remoteMachinesProvider(rtBridge),
 		MCPURL: func() string {
 			if ep := mcpEP.Load(); ep != nil {

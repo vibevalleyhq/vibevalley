@@ -52,6 +52,8 @@ func (w *Workbench) bindTargets(s *shell.Shell) {
 			return w.Projects.LocateRepo(s, id)
 		case shell.RouteNotes:
 			return w.Notes.LocateNote(s, id)
+		case shell.RouteAgents:
+			return w.Agents.LocateAgent(s, id)
 		}
 		return false
 	}

@@ -27,14 +27,14 @@ type PickedChannelName struct {
 	Token string
 }
 
-// ChannelTriggerMatch locates an active @ or # autocomplete token before the composer caret.
+// ChannelTriggerMatch locates an active @, #, or / autocomplete token before the composer caret.
 type ChannelTriggerMatch struct {
-	Trigger byte // '@' or '#'
+	Trigger byte // '@', '#', or '/'
 	Start   int
 	Query   string
 }
 
-// ParseTypedChannelTrigger detects an active @mention or #issue autocomplete token before caret.
+// ParseTypedChannelTrigger detects an active @mention, #issue, or leading /command autocomplete token before caret.
 func ParseTypedChannelTrigger(text string, caret int) (ChannelTriggerMatch, bool) {
 	if caret < 0 || caret > len(text) {
 		caret = len(text)
@@ -44,6 +44,13 @@ func ParseTypedChannelTrigger(text string, caret int) (ChannelTriggerMatch, bool
 		ch := prefix[i]
 		if ch == ' ' || ch == '\n' || ch == '\t' {
 			return ChannelTriggerMatch{}, false
+		}
+		if ch == '/' && i == 0 {
+			return ChannelTriggerMatch{
+				Trigger: '/',
+				Start:   0,
+				Query:   prefix[1:],
+			}, true
 		}
 		if ch == '@' || ch == '#' {
 			if i > 0 && prefix[i-1] != ' ' && prefix[i-1] != '\n' && prefix[i-1] != '\t' {
@@ -64,7 +71,7 @@ func FilterChannelNameables(all []ChannelNameable, query string) []ChannelNameab
 	q := strings.ToLower(strings.TrimSpace(query))
 	out := make([]ChannelNameable, 0, 6)
 	for _, item := range all {
-		tok := strings.ToLower(strings.TrimLeft(item.Token, "@#"))
+		tok := strings.ToLower(strings.TrimLeft(item.Token, "@#/"))
 		name := strings.ToLower(item.Name)
 		if q == "" || strings.Contains(tok, q) || strings.Contains(name, q) {
 			out = append(out, item)
@@ -106,12 +113,45 @@ func SpellOutChannelMentions(text string, picked []PickedChannelName) string {
 	return out
 }
 
-// BuildChannelMentionCandidates collects live @orchestrator, @everyone, active sessions, and known teammates.
+// BuildChannelMentionCandidates collects live @orchestrator, @everyone, and active sessions.
 func BuildChannelMentionCandidates(sessions []protocol.SessionView) []ChannelNameable {
+	return BuildChannelAgentMentionCandidates(nil, sessions)
+}
+
+// BuildChannelAgentMentionCandidates merges enabled workspace agents (including idle teammates)
+// with live sessions so multi-bot @mentions are always discoverable.
+func BuildChannelAgentMentionCandidates(agents []protocol.Agent, sessions []protocol.SessionView) []ChannelNameable {
 	out := []ChannelNameable{
 		{Token: "@orchestrator", Name: "全能主助手", Note: "频道主助手", Shown: "@全能主助手", IsAgent: true},
 	}
 	seen := map[string]bool{"orchestrator": true}
+	for _, ag := range agents {
+		if !ag.Enabled {
+			continue
+		}
+		handle := strings.TrimSpace(ag.Code)
+		if handle == "" {
+			handle = ag.Id
+		}
+		key := strings.ToLower(handle)
+		if seen[key] || seen[strings.ToLower(ag.Id)] {
+			continue
+		}
+		seen[key] = true
+		seen[strings.ToLower(ag.Id)] = true
+		name := strings.TrimSpace(ag.Name)
+		if name == "" {
+			name = handle
+		}
+		seen[strings.ToLower(name)] = true
+		out = append(out, ChannelNameable{
+			Token:   "@" + handle,
+			Name:    name,
+			Note:    ag.Runtime,
+			Shown:   "@" + handle,
+			IsAgent: true,
+		})
+	}
 	for _, sess := range sessions {
 		name := strings.TrimSpace(sess.Name)
 		if name == "" {
@@ -130,10 +170,40 @@ func BuildChannelMentionCandidates(sessions []protocol.SessionView) []ChannelNam
 			IsAgent: true,
 		})
 	}
-	if len(sessions) > 1 {
+	if len(sessions) > 1 || len(agents) > 1 {
 		out = append(out, ChannelNameable{Token: "@everyone", Name: "所有人", Note: "通知频道内全部成员", Shown: "@everyone"})
 	}
 	return out
+}
+
+// BuildChannelSlashCommandCandidates returns zero-token channel Bot slash commands for composer / autocomplete.
+func BuildChannelSlashCommandCandidates(zh bool) []ChannelNameable {
+	if zh {
+		return []ChannelNameable{
+			{Token: "/status", Name: "查看 Bot 状态、权限模式与排队数", Note: "零 Token"},
+			{Token: "/mode edits", Name: "切换到允许编辑模式 (acceptEdits)", Note: "权限"},
+			{Token: "/mode plan", Name: "切换到只读规划模式 (plan)", Note: "权限"},
+			{Token: "/mode ask", Name: "切换到逐次审批模式 (ask)", Note: "权限"},
+			{Token: "/mode bypass", Name: "切换到全自动免审批模式 (bypass)", Note: "权限"},
+			{Token: "/approve", Name: "允许当前待审批工具", Note: "审批"},
+			{Token: "/approve always", Name: "始终允许此类工具", Note: "审批"},
+			{Token: "/deny", Name: "拒绝当前待审批工具", Note: "审批"},
+			{Token: "/stop", Name: "中断当前执行并清空等待队列", Note: "控制"},
+			{Token: "/reset", Name: "重置当前频道或话题的会话上下文", Note: "控制"},
+		}
+	}
+	return []ChannelNameable{
+		{Token: "/status", Name: "Inspect Bot status, permission mode & queue", Note: "0-token"},
+		{Token: "/mode edits", Name: "Switch to acceptEdits mode", Note: "mode"},
+		{Token: "/mode plan", Name: "Switch to read-only plan mode", Note: "mode"},
+		{Token: "/mode ask", Name: "Switch to ask-before-tool mode", Note: "mode"},
+		{Token: "/mode bypass", Name: "Switch to full bypass mode", Note: "mode"},
+		{Token: "/approve", Name: "Approve pending tool request once", Note: "perm"},
+		{Token: "/approve always", Name: "Always approve this tool", Note: "perm"},
+		{Token: "/deny", Name: "Deny pending tool request", Note: "perm"},
+		{Token: "/stop", Name: "Interrupt current turn & clear queue", Note: "ctrl"},
+		{Token: "/reset", Name: "Reset channel/thread session context", Note: "ctrl"},
+	}
 }
 
 // BuildChannelHashRefCandidates collects #N issues for composer # autocomplete.
@@ -345,9 +415,13 @@ func FilterQuickSwitchTargetsRanked(channels []protocol.Channel, sessions []prot
 
 // ChannelPresenceEntry represents a live working/typing participant in the channel presence strip.
 type ChannelPresenceEntry struct {
-	Name   string
-	Status string
-	Active bool
+	SessionID   string
+	Name        string
+	Status      string
+	Action      protocol.SessionAction
+	Since       int64
+	Active      bool
+	WaitingPerm bool
 }
 
 // FilterSessionsForChannel returns only sessions bound to channelID.
@@ -364,19 +438,86 @@ func FilterSessionsForChannel(sessions []protocol.SessionView, channelID string)
 	return out
 }
 
+func formatSessionWorkingStatus(w *protocol.PhaseWorkingView) (string, protocol.SessionAction, bool) {
+	if w == nil {
+		return "正在输入 / 执行中...", "", false
+	}
+	action := w.Doing.Action
+	label := strings.TrimSpace(w.Doing.Label)
+	switch action {
+	case protocol.SessionActionThinking:
+		return "正在思考…", action, false
+	case protocol.SessionActionReadFile:
+		if label != "" {
+			return "正在读取 " + label, action, false
+		}
+		return "正在读取文件…", action, false
+	case protocol.SessionActionEditFile:
+		if label != "" {
+			return "正在编辑 " + label, action, false
+		}
+		return "正在修改文件…", action, false
+	case protocol.SessionActionRunCommand:
+		if label != "" {
+			return "正在运行 " + label, action, false
+		}
+		return "正在运行命令…", action, false
+	case protocol.SessionActionSearch:
+		if label != "" {
+			return "正在检索 " + label, action, false
+		}
+		return "正在检索代码…", action, false
+	case protocol.SessionActionWeb:
+		if label != "" {
+			return "正在查阅 " + label, action, false
+		}
+		return "正在联网查询…", action, false
+	case protocol.SessionActionMcp:
+		if label != "" {
+			return "正在调用 " + label, action, false
+		}
+		return "正在调用工具…", action, false
+	case protocol.SessionActionSpeakingText:
+		if label != "" && label != "responding" {
+			return "正在回复：" + label, action, false
+		}
+		return "正在撰写回复…", action, false
+	case protocol.SessionActionWait:
+		if label != "" {
+			return "等待审批：" + label, action, true
+		}
+		return "等待审批…", action, true
+	default:
+		if label != "" && label != "working" {
+			return "执行中：" + label, action, false
+		}
+		return "正在输入 / 执行中...", action, false
+	}
+}
+
 // ActiveChannelPresences derives live typing/working indicators from active sessions (matching presence.tsx).
 func ActiveChannelPresences(sessions []protocol.SessionView) []ChannelPresenceEntry {
 	var out []ChannelPresenceEntry
 	for _, sess := range sessions {
 		if sess.Phase.Tag == protocol.PhaseKindWorking || sess.Phase.Tag == protocol.PhaseKindFailed {
-			status := "正在输入 / 执行中..."
-			if sess.Phase.Tag == protocol.PhaseKindFailed {
-				status = "需要人工处理..."
+			status := "需要人工处理..."
+			var action protocol.SessionAction
+			var since int64
+			waitingPerm := false
+			if sess.Phase.Tag == protocol.PhaseKindWorking {
+				status, action, waitingPerm = formatSessionWorkingStatus(sess.Phase.Working)
+				if sess.Phase.Working != nil {
+					since = sess.Phase.Working.Since
+				}
 			}
 			out = append(out, ChannelPresenceEntry{
-				Name:   sess.Name,
-				Status: status,
-				Active: sess.Phase.Tag == protocol.PhaseKindWorking,
+				SessionID:   string(sess.Id),
+				Name:        sess.Name,
+				Status:      status,
+				Action:      action,
+				Since:       since,
+				Active:      sess.Phase.Tag == protocol.PhaseKindWorking,
+				WaitingPerm: waitingPerm,
 			})
 		}
 	}

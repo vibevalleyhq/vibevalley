@@ -309,6 +309,7 @@ func (m *McpService) dispatchTool(ctx context.Context, reqCtx *oarmcp.RequestCon
 		})
 	case "channel_send":
 		return callTypedTool[protocol.SayRequest](arguments, func(in protocol.SayRequest) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+			in = m.stampMcpChannelSender(ctx, in)
 			return issueResult(m.channels.Send(ctx, in))
 		})
 	case "agent_list":

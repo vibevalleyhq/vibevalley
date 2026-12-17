@@ -50,6 +50,9 @@ type MessageView struct {
 	ReplyTo      *int64
 	ReplyPreview string
 	Reactions    []protocol.Reaction
+	Attachments  []protocol.Attachment
+	SendKey      string
+	PermResolved bool
 	Note         *protocol.NoteCard
 	Optimistic   bool
 }
@@ -171,6 +174,7 @@ type channelUXState struct {
 	cachedAgents      []protocol.Agent
 	cachedRepos       []protocol.RepoSummary
 	bindingMetaLoaded bool
+	resolvedPermMsgs  map[protocol.MessageId]string
 	tasks             *kitcore.TaskGroup
 }
 
