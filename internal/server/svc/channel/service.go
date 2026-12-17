@@ -47,9 +47,10 @@ type Service struct {
 	storage         storage.Backend
 	beginTx       func(ctx context.Context) (*db.Tx, error)
 	clock         kitcore.Clock
-	resolveHandle func(ctx context.Context, raw string) (*store.UserRow, error)
-	syncSlices    feed.SyncFunc
-	onNewMessage  func(ctx context.Context, msg protocol.ChatMessage)
+	resolveHandle        func(ctx context.Context, raw string) (*store.UserRow, error)
+	syncSlices           feed.SyncFunc
+	onNewMessage         func(ctx context.Context, msg protocol.ChatMessage)
+	onChannelEnvChanged  func(ctx context.Context, channelID string)
 }
 
 // Open ensures the default "general" channel exists in store.ChannelService.
@@ -73,12 +74,17 @@ func Open(ctx context.Context, deps Deps) *Service {
 	_ = svc.chRepo.AddParticipant(ctx, localUserParticipant, protocol.ActorKindUser, "You", now)
 	defID, _ := svc.chRepo.DefaultID(ctx)
 	if defID == nil {
+		id := "general"
 		_ = svc.chRepo.CreateChannel(ctx, store.NewChannel{
-			ID:        "general",
+			ID:        id,
 			IsDefault: true,
 			Name:      "general",
 			At:        now,
 		})
+		defID = &id
+	}
+	if defID != nil && *defID != "" {
+		_ = svc.chRepo.SeedRoomParticipantIfAbsent(ctx, *defID, localUserParticipant, protocol.ActorKindUser, "You", nil, now)
 	}
 	return svc
 }
@@ -98,10 +104,27 @@ func (c *Service) SetOnNewMessage(fn func(ctx context.Context, msg protocol.Chat
 	c.mu.Unlock()
 }
 
+// SetOnChannelEnvChanged registers an orchestration hook fired when a channel's linked repo or machine changes.
+func (c *Service) SetOnChannelEnvChanged(fn func(ctx context.Context, channelID string)) {
+	c.mu.Lock()
+	c.onChannelEnvChanged = fn
+	c.mu.Unlock()
+}
+
+func (c *Service) fireChannelEnvChanged(ctx context.Context, channelID string) {
+	c.mu.Lock()
+	fn := c.onChannelEnvChanged
+	c.mu.Unlock()
+	if fn != nil {
+		fn(ctx, channelID)
+	}
+}
+
 func (c *Service) rowToChannel(ctx context.Context, r store.ChannelRow) protocol.Channel {
 	read, _ := c.chRepo.ReadCursor(ctx, localUserParticipant, r.ID)
 	ch := rowToChannelWithRead(r, read)
 	c.applyChannelMachine(ctx, &ch)
+	c.populateChannelParticipants(ctx, localUserParticipant, []protocol.Channel{ch})
 	return ch
 }
 
@@ -128,26 +151,25 @@ func rowToChannelWithRead(r store.ChannelRow, read *int64) protocol.Channel {
 		unread = &u
 	}
 	return protocol.Channel{
-		Id:           r.ID,
-		Type:         r.Type,
-		Default:      r.IsDefault,
-		Orchestrator: r.Orchestrator,
-		Parent:       r.ParentID,
-		Category:     cat,
-		Position:     r.Position,
-		Archived:     r.ArchivedAt,
-		Notify:       notify,
-		Root:         r.RootID,
-		RootNumber:   r.RootNumber,
-		Name:         r.Name,
-		Description:  kitcore.DerefString(r.Description),
-		Repo:         r.Repo,
-		LastNumber:   r.LastNumber,
-		Replies:      r.ReplyCount,
-		Read:         read,
-		Unread:       unread,
-		Title:        title,
-		At:           r.CreatedAt,
+		Id:          r.ID,
+		Type:        r.Type,
+		Default:     r.IsDefault,
+		Parent:      r.ParentID,
+		Category:    cat,
+		Position:    r.Position,
+		Archived:    r.ArchivedAt,
+		Notify:      notify,
+		Root:        r.RootID,
+		RootNumber:  r.RootNumber,
+		Name:        r.Name,
+		Description: kitcore.DerefString(r.Description),
+		Repo:        r.Repo,
+		LastNumber:  r.LastNumber,
+		Replies:     r.ReplyCount,
+		Read:        read,
+		Unread:      unread,
+		Title:       title,
+		At:          r.CreatedAt,
 	}
 }
 
@@ -210,16 +232,6 @@ func (c *Service) GetChannelRow(ctx context.Context, id string) (*store.ChannelR
 	return c.chRepo.GetChannel(ctx, id)
 }
 
-// SetResidentSession persists or clears the bound resident session ID on a channel.
-func (c *Service) SetResidentSession(ctx context.Context, id string, sessionID *string) error {
-	return c.chRepo.SetResidentSession(ctx, id, sessionID, c.nowMS())
-}
-
-// UpsertResidentSession creates or updates the channel_agent_binding row with the resident session ID.
-func (c *Service) UpsertResidentSession(ctx context.Context, channelID, agentID, sessionID string) error {
-	return c.chRepo.UpsertResidentSession(ctx, channelID, agentID, sessionID, c.nowMS())
-}
-
 func normalizeOptionalTrimmed(p *string) *string {
 	if p == nil {
 		return nil
@@ -258,13 +270,12 @@ func (c *Service) Create(ctx context.Context, req protocol.ChannelRequest) (stri
 	now := c.nowMS()
 	id := kitcore.PrefixedID("ch")
 	if err := c.chRepo.CreateChannel(ctx, store.NewChannel{
-		ID:           id,
-		IsDefault:    false,
-		Name:         name,
-		Description:  req.Description,
-		Repo:         normalizeOptionalTrimmed(req.Repo),
-		Orchestrator: normalizeOptionalTrimmed(req.Orchestrator),
-		At:           now,
+		ID:          id,
+		IsDefault:   false,
+		Name:        name,
+		Description: req.Description,
+		Repo:        normalizeOptionalTrimmed(req.Repo),
+		At:          now,
 	}); err != nil {
 		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
@@ -274,33 +285,37 @@ func (c *Service) Create(ctx context.Context, req protocol.ChannelRequest) (stri
 			return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
 	}
-	if isPrivate || len(req.Members) > 0 {
-		tx, err := c.beginTx(ctx)
-		if err != nil {
-			return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-		}
-		defer func() { _ = tx.Rollback() }()
-		if isPrivate {
+	tx, err := c.beginTx(ctx)
+	if err != nil {
+		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	defer func() { _ = tx.Rollback() }()
+	_ = c.chRepo.UpsertParticipantInTx(ctx, tx, store.ParticipantRow{
+		ChannelID: id, ID: caller.ParticipantString(), Kind: protocol.ActorKindUser, Name: caller.DisplayName, JoinedAt: now,
+	})
+	for _, m := range req.Members {
+		if pid, kind, mName, apiErr := c.resolveParticipantInput(ctx, m); apiErr == nil {
+			var agPtr *string
+			if kind == protocol.ActorKindAgent {
+				agID := strings.TrimPrefix(pid, "agent:")
+				if strings.EqualFold(agID, "orchestrator") || agID == "" {
+					continue
+				}
+				agPtr = &agID
+			}
 			_ = c.chRepo.UpsertParticipantInTx(ctx, tx, store.ParticipantRow{
-				ChannelID: id, ID: caller.ParticipantString(), Kind: protocol.ActorKindUser, Name: caller.DisplayName, JoinedAt: now,
+				ChannelID: id, ID: pid, Kind: kind, Name: mName, AgentID: agPtr, JoinedAt: now,
 			})
 		}
-		for _, m := range req.Members {
-			if pid, kind, mName, apiErr := c.resolveParticipantInput(ctx, m); apiErr == nil {
-				_ = c.chRepo.UpsertParticipantInTx(ctx, tx, store.ParticipantRow{
-					ChannelID: id, ID: pid, Kind: kind, Name: mName, JoinedAt: now,
-				})
-			}
-		}
-		if _, err := tx.Commit(); err != nil {
-			return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-		}
+	}
+	if _, err := tx.Commit(); err != nil {
+		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	c.notifySlices(ctx, protocol.SliceMaskCollab)
 	return id, nil
 }
 
-// Update modifies channel metadata in store.ChannelService.
+// Update modifies channel metadata and optional member list in store.ChannelService.
 func (c *Service) Update(ctx context.Context, req protocol.ChannelUpdateInput) *protocol.ApiError {
 	existing, err := c.findChannel(ctx, req.Id)
 	if err != nil {
@@ -320,7 +335,8 @@ func (c *Service) Update(ctx context.Context, req protocol.ChannelUpdateInput) *
 			return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
 	}
-	if req.Description != nil || req.Repo != nil || req.Orchestrator != nil {
+	repoChanged := false
+	if req.Description != nil || req.Repo != nil {
 		desc := existing.Description
 		if req.Description != nil {
 			desc = req.Description
@@ -329,36 +345,51 @@ func (c *Service) Update(ctx context.Context, req protocol.ChannelUpdateInput) *
 		if req.Repo != nil {
 			repo = normalizeOptionalTrimmed(req.Repo)
 		}
-		orch := existing.Orchestrator
-		orchChanged := false
-		if req.Orchestrator != nil {
-			nextOrch := normalizeOptionalTrimmed(req.Orchestrator)
-			orchChanged = kitcore.DerefString(nextOrch) != kitcore.DerefString(orch)
-			orch = nextOrch
-		}
-		repoChanged := req.Repo != nil && kitcore.DerefString(repo) != kitcore.DerefString(existing.Repo)
-		now := c.nowMS()
-		if err := c.chRepo.UpdateChannelInTx(ctx, tx, req.Id, desc, repo, orch, now); err != nil {
+		repoChanged = req.Repo != nil && kitcore.DerefString(repo) != kitcore.DerefString(existing.Repo)
+		if err := c.chRepo.UpdateChannelInTx(ctx, tx, req.Id, desc, repo); err != nil {
 			return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
-		// Reset resident session when bound agent, repository, or machine changes so the next message opens a fresh session with the new profile/cwd/machine.
-		if (orchChanged || repoChanged) && orch != nil {
-			if err := c.chRepo.SetResidentSessionInTx(ctx, tx, req.Id, nil, now); err != nil {
-				return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	if req.Members != nil && existing.Type == protocol.ChannelTypeChannel {
+		now := c.nowMS()
+		desired := make(map[string]bool, len(*req.Members))
+		for _, m := range *req.Members {
+			if pid, kind, mName, apiErr := c.resolveParticipantInput(ctx, m); apiErr == nil {
+				var agPtr *string
+				if kind == protocol.ActorKindAgent {
+					agID := strings.TrimPrefix(pid, "agent:")
+					if strings.EqualFold(agID, "orchestrator") || agID == "" {
+						continue
+					}
+					agPtr = &agID
+				}
+				desired[pid] = true
+				_ = c.chRepo.UpsertParticipantInTx(ctx, tx, store.ParticipantRow{
+					ChannelID: req.Id, ID: pid, Kind: kind, Name: mName, AgentID: agPtr, JoinedAt: now,
+				})
+			}
+		}
+		if parts, pErr := c.chRepo.Participants(ctx); pErr == nil {
+			for _, pt := range parts {
+				if pt.ChannelID != req.Id || pt.LeftAt != nil || pt.Kind != protocol.ActorKindAgent {
+					continue
+				}
+				if !desired[pt.ID] {
+					left := now
+					pt.LeftAt = &left
+					_ = c.chRepo.UpsertParticipantInTx(ctx, tx, pt)
+				}
 			}
 		}
 	}
+	machineChanged := false
 	if req.MachineId != nil {
 		prevMachine := c.ChannelMachine(ctx, req.Id)
 		nextMachine := strings.TrimSpace(*req.MachineId)
 		if nextMachine == protocol.LocalMachineId {
 			nextMachine = ""
 		}
-		if prevMachine != nextMachine {
-			if err := c.chRepo.SetResidentSessionInTx(ctx, tx, req.Id, nil, c.nowMS()); err != nil {
-				return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-			}
-		}
+		machineChanged = prevMachine != nextMachine
 	}
 	if req.Category != nil {
 		if err := c.chRepo.SetCategoryInTx(ctx, tx, req.Id, req.Category); err != nil {
@@ -372,7 +403,13 @@ func (c *Service) Update(ctx context.Context, req protocol.ChannelUpdateInput) *
 		if err := c.SetChannelMachine(ctx, req.Id, *req.MachineId); err != nil {
 			return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
+		if repoChanged || machineChanged {
+			c.fireChannelEnvChanged(ctx, req.Id)
+		}
 		return nil
+	}
+	if repoChanged {
+		c.fireChannelEnvChanged(ctx, req.Id)
 	}
 	c.notifySlices(ctx, protocol.SliceMaskCollab)
 	return nil

@@ -2,7 +2,6 @@ package channels
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -463,51 +462,6 @@ func (pg *Page) RenderChannelPanels(
 					}, p)
 					design.Divider(p)
 					pg.renderChannelResidentBindingMenu(s, p, ex, activeCh, activeID, nil)
-					if activeCh != nil && activeCh.Type == protocol.ChannelTypeChannel {
-						pg.ensureChannelBindingMetaLoaded(s, ex)
-						agents := pg.availableChannelAgents(ex)
-						if len(agents) > 0 {
-							design.Divider(p)
-							design.Text(uxSwitchLabel(s, "群聊 Agent 成员", "Channel Agents"), design.RoleMuted, p)
-							var curMembers []string
-							if activeCh.Members != nil {
-								curMembers = *activeCh.Members
-							}
-							myui.Row().Style(style.Width(style.Percent(100)), style.Gap(6), style.Wrap(true)).Children(func() {
-								for _, ag := range agents {
-									agCopy := ag
-									pid := protocol.ParticipantAgent(agCopy.Id).String()
-									inChannel := slices.Contains(curMembers, pid) || slices.Contains(curMembers, agCopy.Id)
-									bg, fg, bd := p.Page, p.Muted, p.Line
-									if inChannel {
-										bg, fg, bd = p.Accent.Alpha(0.14), p.Accent, p.Accent
-									}
-									lbl := strings.TrimSpace(agCopy.Name)
-									if lbl == "" {
-										lbl = agCopy.Id
-									}
-									myui.ButtonBase().
-										Label("panel-member-"+agCopy.Id).
-										Style(
-											style.Direction(style.Horizontal), style.Height(26), style.PaddingX(8),
-											style.Gap(4), style.Align(style.Center), style.Radius(design.DefaultRadii.SM),
-											style.Background(bg), style.BorderWidth(1), style.BorderColor(bd),
-											style.Cursor(style.CursorPointer),
-										).
-										OnClick(func() {
-											if inChannel {
-												_ = pg.RemoveChannelMember(s, activeID, pid)
-											} else {
-												_ = pg.AddChannelMember(s, activeID, pid)
-											}
-										}).
-										Children(func() {
-											myui.Text(lbl).Style(design.FontSans(), style.FontSize(11.5), style.TextColor(fg), style.SingleLine(true))
-										})
-								}
-							})
-						}
-					}
 					design.Divider(p)
 
 					myui.Row().Style(style.Gap(6), style.Wrap(true)).Children(func() {

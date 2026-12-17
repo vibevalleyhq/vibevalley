@@ -57,11 +57,9 @@ type ChannelRow struct {
 	ParentID    *string
 	Revision    int64
 	Category    *string
-	Position          *int64
-	ArchivedAt        *int64
-	Notify            protocol.Notify
-	Orchestrator      *string
-	ResidentSessionID *string
+	Position    *int64
+	ArchivedAt  *int64
+	Notify      protocol.Notify
 }
 
 func EmptyChannelRow(id string, kind protocol.ChannelType, createdAt int64) ChannelRow {
@@ -74,13 +72,12 @@ func EmptyChannelRow(id string, kind protocol.ChannelType, createdAt int64) Chan
 }
 
 type NewChannel struct {
-	ID           string
-	IsDefault    bool
-	Name         string
-	Description  *string
-	Repo         *string
-	Orchestrator *string
-	At           int64
+	ID          string
+	IsDefault   bool
+	Name        string
+	Description *string
+	Repo        *string
+	At          int64
 }
 
 type NewThread struct {

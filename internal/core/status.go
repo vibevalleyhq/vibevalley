@@ -576,8 +576,12 @@ func BoardSummaryOf(issues []protocol.Issue, sessions []protocol.Session, channe
 		}
 	}
 	for _, c := range channels {
-		if c.Orchestrator != nil && *c.Orchestrator != "" {
-			onDutyAgents[*c.Orchestrator] = true
+		if c.Members != nil {
+			for _, m := range *c.Members {
+				if id, ok := strings.CutPrefix(m, "agent:"); ok && id != "" {
+					onDutyAgents[id] = true
+				}
+			}
 		}
 	}
 

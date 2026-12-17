@@ -164,10 +164,9 @@ type Channel struct {
 	Id           string             `json:"id"`
 	Type         ChannelType        `json:"type"`
 	Visibility   *ChannelVisibility `json:"visibility,omitempty"`
-	Default      bool               `json:"default"`
-	Peer         *string            `json:"peer,omitempty"`
-	Orchestrator *string            `json:"orchestrator,omitempty"`
-	Members      *[]string          `json:"members,omitempty"`
+	Default     bool               `json:"default"`
+	Peer        *string            `json:"peer,omitempty"`
+	Members     *[]string          `json:"members,omitempty"`
 	Parent       *string            `json:"parent,omitempty"`
 	Category     string             `json:"category"`
 	Position     *int64             `json:"position,omitempty"`
@@ -311,23 +310,21 @@ type SayRequest struct {
 }
 
 type ChannelUpdate struct {
-	Description  *string   `json:"description,omitempty"`
-	Repo         *string   `json:"repo,omitempty"`
-	MachineId    *string   `json:"machineId,omitempty"`
-	Orchestrator *string   `json:"orchestrator,omitempty"`
-	Name         *string   `json:"name,omitempty"`
-	Category     *string   `json:"category,omitempty"`
-	Before       *string   `json:"before,omitempty"`
-	Members      *[]string `json:"members,omitempty"`
+	Description *string   `json:"description,omitempty"`
+	Repo        *string   `json:"repo,omitempty"`
+	MachineId   *string   `json:"machineId,omitempty"`
+	Name        *string   `json:"name,omitempty"`
+	Category    *string   `json:"category,omitempty"`
+	Before      *string   `json:"before,omitempty"`
+	Members     *[]string `json:"members,omitempty"`
 }
 
 type ChannelRequest struct {
-	Name         string             `json:"name"`
-	Description  *string            `json:"description,omitempty"`
-	Repo         *string            `json:"repo,omitempty"`
-	Orchestrator *string            `json:"orchestrator,omitempty"`
-	Visibility   *ChannelVisibility `json:"visibility,omitempty"`
-	Members      []string           `json:"members,omitempty"`
+	Name        string             `json:"name"`
+	Description *string            `json:"description,omitempty"`
+	Repo        *string            `json:"repo,omitempty"`
+	Visibility  *ChannelVisibility `json:"visibility,omitempty"`
+	Members     []string           `json:"members,omitempty"`
 }
 
 type ChatReadRequest struct {
@@ -406,15 +403,14 @@ func (f FactUserMentionsChanged) MarshalJSON() ([]byte, error) {
 }
 
 type ChannelUpdateInput struct {
-	Id           string    `json:"id"`
-	Description  *string   `json:"description,omitempty"`
-	Repo         *string   `json:"repo,omitempty"`
-	MachineId    *string   `json:"machineId,omitempty"`
-	Orchestrator *string   `json:"orchestrator,omitempty"`
-	Name         *string   `json:"name,omitempty"`
-	Category     *string   `json:"category,omitempty"`
-	Before       *string   `json:"before,omitempty"`
-	Members      *[]string `json:"members,omitempty"`
+	Id          string    `json:"id"`
+	Description *string   `json:"description,omitempty"`
+	Repo        *string   `json:"repo,omitempty"`
+	MachineId   *string   `json:"machineId,omitempty"`
+	Name        *string   `json:"name,omitempty"`
+	Category    *string   `json:"category,omitempty"`
+	Before      *string   `json:"before,omitempty"`
+	Members     *[]string `json:"members,omitempty"`
 }
 
 type ChannelDefaultSetInput struct {

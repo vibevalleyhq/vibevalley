@@ -77,7 +77,13 @@ func StartOrchestration(
 	}
 
 	// Cross-domain workflow wiring:
-	// 1. Bidirectional channel <-> connector bridge + channel resident agent routing.
+	// 1. Bidirectional channel <-> connector bridge + channel teammate routing.
+	if o.channel != nil && o.agent != nil {
+		o.channel.SeedDefaultChannelAgents(context.Background(), o.agent.List(context.Background()))
+		o.channel.SetOnChannelEnvChanged(func(envCtx context.Context, chID string) {
+			o.agent.ResetChannelSessionsForChannel(envCtx, chID, "")
+		})
+	}
 	o.connector.SetHost(o)
 	o.channel.SetOnNewMessage(func(msgCtx context.Context, msg protocol.ChatMessage) {
 		o.connector.OfferChannelMessage(msgCtx, msg, o.channel.DefaultChannelID(msgCtx))

@@ -13,7 +13,6 @@ type SchemaTable uint8
 const (
 	TableAttachment SchemaTable = iota
 	TableChannel
-	TableChannelAgentBinding
 	TableChannelMention
 	TableChannelMessage
 	TableChannelParticipant
@@ -46,11 +45,10 @@ const (
 	TableSeqCounter
 )
 
-// AllSchemaTables lists all 31 server + kit tables in server.db.
+// AllSchemaTables lists all 30 server + kit tables in server.db.
 var AllSchemaTables = []SchemaTable{
 	TableAttachment,
 	TableChannel,
-	TableChannelAgentBinding,
 	TableChannelMention,
 	TableChannelMessage,
 	TableChannelParticipant,
@@ -90,8 +88,6 @@ func (t SchemaTable) TableName() string {
 		return "attachment"
 	case TableChannel:
 		return "channel"
-	case TableChannelAgentBinding:
-		return "channel_agent_binding"
 	case TableChannelMention:
 		return "channel_mention"
 	case TableChannelMessage:
@@ -213,10 +209,6 @@ var (
 			"reply_count", "created_at", "name", "description", "repo", "parent_id",
 			"revision", "category", "position", "archived_at", "notify",
 		},
-	}
-	tblChannelAgentBinding = db.ExpectedTable{
-		Name:    "channel_agent_binding",
-		Columns: []string{"channel_id", "agent_id", "resident_session_id", "updated_at"},
 	}
 	tblChannelMention = db.ExpectedTable{
 		Name:    "channel_mention",
@@ -486,7 +478,6 @@ var businessTableDefs = []db.ExpectedTable{
 	tblAppUser,
 	tblAttachment,
 	tblChannel,
-	tblChannelAgentBinding,
 	tblChannelMention,
 	tblChannelMessage,
 	tblChannelParticipant,

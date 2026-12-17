@@ -113,64 +113,87 @@ func SpellOutChannelMentions(text string, picked []PickedChannelName) string {
 	return out
 }
 
-// BuildChannelMentionCandidates collects live @orchestrator, @everyone, and active sessions.
-func BuildChannelMentionCandidates(sessions []protocol.SessionView) []ChannelNameable {
-	return BuildChannelAgentMentionCandidates(nil, sessions)
+// BuildChannelMentionCandidates collects enabled teammate @mention candidates (plus @everyone when >1).
+func BuildChannelMentionCandidates(agents []protocol.Agent) []ChannelNameable {
+	return BuildChannelAgentMentionCandidates(agents, nil)
 }
 
-// BuildChannelAgentMentionCandidates merges enabled workspace agents (including idle teammates)
-// with live sessions so multi-bot @mentions are always discoverable.
-func BuildChannelAgentMentionCandidates(agents []protocol.Agent, sessions []protocol.SessionView) []ChannelNameable {
-	out := []ChannelNameable{
-		{Token: "@orchestrator", Name: "全能主助手", Note: "频道主助手", Shown: "@全能主助手", IsAgent: true},
+// BuildChannelAgentMentionCandidates collects enabled real workspace teammates (excluding raw workspace sessions
+// and phantom orchestrator), ordering active channel members first so every @ candidate wakes a real agent on the server.
+func BuildChannelAgentMentionCandidates(agents []protocol.Agent, memberIDs []string) []ChannelNameable {
+	inChannel := make(map[string]bool, len(memberIDs))
+	for _, raw := range memberIDs {
+		id := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(raw, "agent:")))
+		if id != "" {
+			inChannel[id] = true
+		}
 	}
-	seen := map[string]bool{"orchestrator": true}
+
+	var roomOut []ChannelNameable
+	var otherOut []ChannelNameable
+	seen := make(map[string]bool)
 	for _, ag := range agents {
-		if !ag.Enabled {
+		if !ag.Enabled || strings.EqualFold(strings.TrimSpace(ag.Id), "orchestrator") {
 			continue
 		}
 		handle := strings.TrimSpace(ag.Code)
 		if handle == "" {
-			handle = ag.Id
+			handle = strings.TrimSpace(ag.Id)
+		}
+		if handle == "" {
+			continue
 		}
 		key := strings.ToLower(handle)
-		if seen[key] || seen[strings.ToLower(ag.Id)] {
+		idLow := strings.ToLower(strings.TrimSpace(ag.Id))
+		if seen[key] || seen[idLow] {
 			continue
 		}
 		seen[key] = true
-		seen[strings.ToLower(ag.Id)] = true
+		seen[idLow] = true
 		name := strings.TrimSpace(ag.Name)
 		if name == "" {
 			name = handle
 		}
-		seen[strings.ToLower(name)] = true
-		out = append(out, ChannelNameable{
+		shown := "@" + handle
+		if !strings.ContainsAny(name, " \t\r\n") {
+			shown = "@" + name
+		}
+		note := strings.TrimSpace(ag.Runtime)
+		cand := ChannelNameable{
 			Token:   "@" + handle,
 			Name:    name,
-			Note:    ag.Runtime,
-			Shown:   "@" + handle,
+			Note:    note,
+			Shown:   shown,
 			IsAgent: true,
-		})
-	}
-	for _, sess := range sessions {
-		name := strings.TrimSpace(sess.Name)
-		if name == "" {
-			name = string(sess.Id)
 		}
-		key := strings.ToLower(name)
-		if seen[key] {
+		if inChannel[idLow] || inChannel[key] {
+			roomOut = append(roomOut, cand)
+		} else {
+			otherOut = append(otherOut, cand)
+		}
+	}
+	for _, raw := range memberIDs {
+		trimmed := strings.TrimSpace(raw)
+		if !strings.HasPrefix(trimmed, "agent:") {
 			continue
 		}
-		seen[key] = true
-		out = append(out, ChannelNameable{
-			Token:   "@" + string(sess.Id),
-			Name:    name,
-			Note:    sess.Runtime,
-			Shown:   "@" + name,
+		agID := strings.TrimSpace(strings.TrimPrefix(trimmed, "agent:"))
+		low := strings.ToLower(agID)
+		if agID == "" || low == "orchestrator" || seen[low] {
+			continue
+		}
+		seen[low] = true
+		roomOut = append(roomOut, ChannelNameable{
+			Token:   "@" + agID,
+			Name:    agID,
+			Shown:   "@" + agID,
 			IsAgent: true,
 		})
 	}
-	if len(sessions) > 1 || len(agents) > 1 {
+	out := make([]ChannelNameable, 0, len(roomOut)+len(otherOut)+1)
+	out = append(out, roomOut...)
+	out = append(out, otherOut...)
+	if len(out) > 1 {
 		out = append(out, ChannelNameable{Token: "@everyone", Name: "所有人", Note: "通知频道内全部成员", Shown: "@everyone"})
 	}
 	return out

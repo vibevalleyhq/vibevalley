@@ -27,7 +27,7 @@ func (pg *Page) Render(s *shell.Shell) {
 		return channelLoadKey{activeID: snap.ActiveID, collabSeq: snap.Collab.Seq}
 	}, func(k, _ channelLoadKey) {
 		snap := pg.snapshotChannelView(s)
-		pg.ensureChannelBindingMetaLoaded(s, ex)
+		pg.ensureChannelMemberProfilesFresh(s, ex, snap.ActiveCh)
 		pg.ensureChannelMessagesLoaded(s, snap.ActiveID, snap.ActiveCh, k.collabSeq)
 	})
 	open := pg.RightPanelOpenSig()

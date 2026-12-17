@@ -24,8 +24,10 @@ func dispatchCollabCommand(ctx context.Context, client *Client, cmdPath string, 
 		if r := strings.TrimSpace(root.Channel.Create.Repo); r != "" {
 			req.Repo = &r
 		}
-		if a := strings.TrimSpace(root.Channel.Create.Agent); a != "" {
-			req.Orchestrator = &a
+		for _, m := range root.Channel.Create.Members {
+			if t := strings.TrimSpace(m); t != "" {
+				req.Members = append(req.Members, t)
+			}
 		}
 		return mutateRawPrint(ctx, client, "channel create", "channel.create", "", req), true
 	case "channel update":
@@ -42,59 +44,80 @@ func dispatchCollabCommand(ctx context.Context, client *Client, cmdPath string, 
 		} else if r := strings.TrimSpace(root.Channel.Update.Repo); r != "" {
 			req.Repo = &r
 		}
-		if root.Channel.Update.ClearAgent {
-			empty := ""
-			req.Orchestrator = &empty
-		} else if a := strings.TrimSpace(root.Channel.Update.Agent); a != "" {
-			req.Orchestrator = &a
+		if len(root.Channel.Update.Members) > 0 {
+			mems := make([]string, 0, len(root.Channel.Update.Members))
+			for _, m := range root.Channel.Update.Members {
+				if t := strings.TrimSpace(m); t != "" {
+					mems = append(mems, t)
+				}
+			}
+			req.Members = &mems
 		}
 		return mutateRawPrint(ctx, client, "channel update", "channel.update", "", req), true
+	case "channel member add":
+		return mutateRawPrint(ctx, client, "channel member add", "channel.member.add", "", protocol.ChannelMemberRequest{
+			Id:          root.Channel.Member.Add.ChannelID,
+			Participant: root.Channel.Member.Add.Participant,
+		}), true
+	case "channel member remove":
+		return mutateRawPrint(ctx, client, "channel member remove", "channel.member.remove", "", protocol.ChannelMemberRequest{
+			Id:          root.Channel.Member.Remove.ChannelID,
+			Participant: root.Channel.Member.Remove.Participant,
+		}), true
 	case "channel delete":
 		return mutateRawPrint(ctx, client, "channel delete", "channel.delete", "", struct {
 			ID string `json:"id"`
 		}{ID: root.Channel.Delete.ID}), true
 	case "channel pin list":
-		return callRawPrint(ctx, client, "channel.pin.list", struct {
-			ChannelID string `json:"channelId"`
-		}{ChannelID: root.Channel.Pin.List.ChannelID}), true
+		return callRawPrint(ctx, client, "channel.pin.list", protocol.ChannelPinListInput{
+			Id: root.Channel.Pin.List.ChannelID,
+		}), true
 	case "channel pin set":
-		return mutateRawPrint(ctx, client, "channel pin set", "channel.pin.set", "", struct {
-			ChannelID string `json:"channelId"`
-			MessageID string `json:"messageId"`
-			Pinned    bool   `json:"pinned"`
-		}{ChannelID: root.Channel.Pin.Set.ChannelID, MessageID: root.Channel.Pin.Set.MessageID, Pinned: root.Channel.Pin.Set.Pinned}), true
+		return mutateRawPrint(ctx, client, "channel pin set", "channel.pin.set", "", protocol.OnSet{
+			Id: root.Channel.Pin.Set.MessageID,
+			On: root.Channel.Pin.Set.Pinned,
+		}), true
 	case "channel message list":
-		return callRawPrint(ctx, client, "channel.message.list", struct {
-			ChannelID string `json:"channelId"`
-			Limit     int    `json:"limit,omitempty"`
-		}{ChannelID: root.Channel.Message.List.ChannelID, Limit: root.Channel.Message.List.Limit}), true
+		var lim *int64
+		if root.Channel.Message.List.Limit > 0 {
+			n := int64(root.Channel.Message.List.Limit)
+			lim = &n
+		}
+		return callRawPrint(ctx, client, "channel.message.list", protocol.ChannelMessageListInput{
+			Id:    root.Channel.Message.List.ChannelID,
+			Limit: lim,
+		}), true
 	case "channel message send":
 		content, fail := ReadTextInput(root.Channel.Message.Send.Content, client.Stdin)
 		if fail != nil {
 			return fail, true
 		}
-		return mutateRawPrint(ctx, client, "channel message send", "channel.message.send", "", struct {
-			ChannelID string `json:"channelId"`
-			Content   string `json:"content"`
-		}{ChannelID: root.Channel.Message.Send.ChannelID, Content: content}), true
+		return mutateRawPrint(ctx, client, "channel message send", "channel.message.send", "", protocol.SayRequest{
+			Id:   root.Channel.Message.Send.ChannelID,
+			Text: content,
+		}), true
 	case "channel message search":
-		return callRawPrint(ctx, client, "channel.message.search", struct {
-			Query string `json:"query"`
-		}{Query: root.Channel.Message.Search.Query}), true
+		return callRawPrint(ctx, client, "channel.message.search", protocol.MessageSearch{
+			Text: root.Channel.Message.Search.Query,
+		}), true
 	case "channel message delete":
 		return mutateRawPrint(ctx, client, "channel message delete", "channel.message.delete", "", struct {
 			ID string `json:"id"`
 		}{ID: root.Channel.Message.Delete.MessageID}), true
 	case "chat":
-		if strings.TrimSpace(root.Chat.Message) == "" {
-			return callRawPrint(ctx, client, "channel.message.list", struct {
-				ChannelID string `json:"channelId,omitempty"`
-			}{ChannelID: root.Chat.ChannelID}), true
+		chID := strings.TrimSpace(root.Chat.ChannelID)
+		if chID == "" {
+			chID = "general"
 		}
-		return mutateRawPrint(ctx, client, "chat", "channel.message.send", "", struct {
-			ChannelID string `json:"channelId,omitempty"`
-			Content   string `json:"content"`
-		}{ChannelID: root.Chat.ChannelID, Content: root.Chat.Message}), true
+		if strings.TrimSpace(root.Chat.Message) == "" {
+			return callRawPrint(ctx, client, "channel.message.list", protocol.ChannelMessageListInput{
+				Id: chID,
+			}), true
+		}
+		return mutateRawPrint(ctx, client, "chat", "channel.message.send", "", protocol.SayRequest{
+			Id:   chID,
+			Text: root.Chat.Message,
+		}), true
 
 	// ── Content: Note / Library / Media / Attachment / Motion ────────
 	case "note list":

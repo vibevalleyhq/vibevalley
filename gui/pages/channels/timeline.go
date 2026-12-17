@@ -144,11 +144,13 @@ func (pg *Page) snapshotChannelTimeline(s *shell.Shell) TimelineSnapshot {
 	}
 	pg.extraMu.Unlock()
 
+	allAgents := pg.availableChannelAgents(ex)
+	channelAgents := activeChannelAgents(activeCh, allAgents)
 	displayName := "general"
 	desc := ""
 	var repoName string
 	if activeCh != nil {
-		displayName = channelDisplayName(*activeCh)
+		displayName = channelDisplayNameWithAgents(*activeCh, allAgents)
 		desc = activeCh.Description
 		if activeCh.Repo != nil && *activeCh.Repo != "" {
 			repoName = *activeCh.Repo
@@ -175,7 +177,14 @@ func (pg *Page) snapshotChannelTimeline(s *shell.Shell) TimelineSnapshot {
 	}
 	chanMsgs := applyChannelMsgOptimisticOverlay(mergeChannelMessages(mentionMsgs, serverMsgs), overlays)
 
-	unavailable := !hasConfiguredProvider && activeCh != nil && activeCh.Orchestrator != nil && *activeCh.Orchestrator != ""
+	needsVivianProvider := false
+	for _, ag := range channelAgents {
+		if strings.EqualFold(strings.TrimSpace(ag.Runtime), "vivian") {
+			needsVivianProvider = true
+			break
+		}
+	}
+	unavailable := !hasConfiguredProvider && needsVivianProvider
 
 	res := TimelineSnapshot{
 		Collab:                snap.Collab,
@@ -193,6 +202,7 @@ func (pg *Page) snapshotChannelTimeline(s *shell.Shell) TimelineSnapshot {
 		PendingNote:           pendingNote,
 		PendingAttach:         pendingAttach,
 		PendingAttachImg:      pendingAttachImg,
+		ChannelAgents:         channelAgents,
 		ChanMsgs:              chanMsgs,
 		LocalMsgs:             localMsgs,
 	}

@@ -236,8 +236,8 @@ func TestChannelChatUIComposerAutocompleteMentionAndHashRef(t *testing.T) {
 		t.Fatalf("click composer-ac-0 for @: %v", err)
 	}
 	tester.Frame()
-	if !strings.Contains(wb.Channels.ChannelDraft.Get(), "@全能主助手") {
-		t.Fatalf("expected @全能主助手 inserted, got %q", wb.Channels.ChannelDraft.Get())
+	if !strings.Contains(wb.Channels.ChannelDraft.Get(), "@laozhou") {
+		t.Fatalf("expected @laozhou inserted, got %q", wb.Channels.ChannelDraft.Get())
 	}
 
 	// Type # -> issue ref autocomplete menu renders and inserts #N.
@@ -314,9 +314,9 @@ func TestChannelChatUIInlineIssueChipNavigation(t *testing.T) {
 }
 
 func TestChannelChatUIBuildCandidatesIncludesEveryoneForMultiSession(t *testing.T) {
-	cands := pageschannels.BuildChannelMentionCandidates([]protocol.SessionView{
-		{Id: "s1", Name: "沈括", Runtime: "codex"},
-		{Id: "s2", Name: "林徽", Runtime: "claude"},
+	cands := pageschannels.BuildChannelMentionCandidates([]protocol.Agent{
+		{Id: "s1", Code: "shenkuo", Name: "沈括", Runtime: "codex", Enabled: true},
+		{Id: "s2", Code: "linhui", Name: "林徽", Runtime: "claude", Enabled: true},
 	})
 	foundEveryone := false
 	for _, c := range cands {
@@ -326,7 +326,7 @@ func TestChannelChatUIBuildCandidatesIncludesEveryoneForMultiSession(t *testing.
 		}
 	}
 	if !foundEveryone {
-		t.Fatalf("expected @everyone candidate when >1 sessions exist: %+v", cands)
+		t.Fatalf("expected @everyone candidate when >1 teammates exist: %+v", cands)
 	}
 }
 
@@ -931,14 +931,15 @@ func TestChannelUXInitialLoadingSkeletonAndEmptyStates(t *testing.T) {
 
 func TestChannelUXContextPlaceholderPromoteAndBacklogBanner(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	orch := "orchestrator"
+	members := []string{"user:self", "agent:laozhou"}
 	repo := "vibevalley"
 
-	// #090: Context-aware placeholder shows channel, repo, and responder.
+	// #090: Context-aware placeholder shows channel, repo, and responder when 1 teammate is in channel.
 	ph := pageschannels.BuildComposerPlaceholder(sh, pageschannels.TimelineSnapshot{
-		DisplayName: "general",
-		RepoName:    repo,
-		ActiveCh:    &protocol.Channel{Id: "general", Type: protocol.ChannelTypeChannel, Orchestrator: &orch},
+		DisplayName:   "general",
+		RepoName:      repo,
+		ActiveCh:      &protocol.Channel{Id: "general", Type: protocol.ChannelTypeChannel, Members: &members},
+		ChannelAgents: []protocol.Agent{{Id: "laozhou", Code: "laozhou", Name: "老周", Enabled: true}},
 	})
 	if !strings.Contains(ph, "#general") || !strings.Contains(ph, "vibevalley") || !strings.Contains(ph, "@") {
 		t.Fatalf("expected context-aware placeholder with channel+repo+responder, got %q", ph)

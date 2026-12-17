@@ -136,11 +136,11 @@ func TestDynamicIslandClickRoutingAcrossAllTargets(t *testing.T) {
 				Phase:   protocol.PhaseView{Tag: protocol.PhaseKindWorking},
 			},
 			{Id: "w17", Name: "Review", Runtime: "codex"},
-			{Id: "w18", Orchestrator: true, Profile: new("orchestrator")},
+			{Id: "w18", Orchestrator: true, Profile: new("laozhou")},
 		},
 	}
 	stub.bundle.Collab.Chat.Channels = append(stub.bundle.Collab.Chat.Channels, protocol.Channel{
-		Id: "dm_orchestrator", Title: "Assistant", Type: protocol.ChannelTypeDirect, Peer: new("agent:orchestrator"),
+		Id: "dm_laozhou", Title: "老周", Type: protocol.ChannelTypeDirect, Peer: new("agent:laozhou"),
 	})
 	stub.mu.Unlock()
 	if err := sh.Bridge.AttachEmbedded(stub); err != nil {
@@ -211,7 +211,7 @@ func TestDynamicIslandClickRoutingAcrossAllTargets(t *testing.T) {
 	}
 	sh.OpenIslandTarget("w18")
 	tester.Frame()
-	if sh.Route != shell.RouteChannels || wb.Channels.SelectedChannel() != "dm_orchestrator" || slices.Contains(stub.CallOps(), protocol.EndpointChannelDirectCreate.Op()) {
+	if sh.Route != shell.RouteChannels || wb.Channels.SelectedChannel() != "dm_laozhou" || slices.Contains(stub.CallOps(), protocol.EndpointChannelDirectCreate.Op()) {
 		t.Fatalf("existing DM should have been selected without creating one: %s %s %v", sh.Route, wb.Channels.SelectedChannel(), stub.CallOps())
 	}
 

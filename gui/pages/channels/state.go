@@ -1,4 +1,4 @@
-// Package channels implements the desktop Channels & Orchestrator route
+// Package channels implements the desktop collaboration Channels route
 // (channel sidebar, message timeline, composer with @/# autocomplete,
 // history pagination, threads/pins/search/info drawers, reactions, and crons/issues tabs).
 package channels
@@ -94,6 +94,7 @@ type TimelineSnapshot struct {
 	PendingNote           string
 	PendingAttach         string
 	PendingAttachImg      myui.ImageSource
+	ChannelAgents         []protocol.Agent
 	ChanMsgs              []protocol.ChatMessage
 	LocalMsgs             []LocalChatMessage
 }
@@ -168,14 +169,16 @@ type channelUXState struct {
 	dismissedBacklog map[string]int64
 	clearedBacklog   map[string]int64
 
-	// Channel resident agent & repository binding popover state
-	bindPopoverSig    *myui.Signal[bool]
-	createMembers     []string
-	cachedAgents      []protocol.Agent
-	cachedRepos       []protocol.RepoSummary
-	bindingMetaLoaded bool
-	resolvedPermMsgs  map[protocol.MessageId]string
-	tasks             *kitcore.TaskGroup
+	// Channel members, machine, and repository popover state
+	bindPopoverSig            *myui.Signal[bool]
+	createMembers             []string
+	cachedAgents              []protocol.Agent
+	cachedRepos               []protocol.RepoSummary
+	bindingMetaLoaded         bool
+	refreshedAgentIDs         map[string]bool
+	resolvedPermMsgs          map[protocol.MessageId]string
+	dismissedMentionHintMsgID protocol.MessageId
+	tasks                     *kitcore.TaskGroup
 }
 
 type channelComposerExtra struct {
@@ -569,6 +572,8 @@ func (pg *Page) codeWrapSignal(blockKey string) *myui.Signal[bool] {
 func (pg *Page) track(s *shell.Shell) {
 	if s != nil {
 		s.TrackRev()
+		shell.TrackSeqSig(s.CollabSeq)
+		shell.TrackSeqSig(s.SessionsSeq)
 	}
 	shell.TrackLocal(pg.getExtra().pageRev)
 }

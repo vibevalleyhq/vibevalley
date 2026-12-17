@@ -2,6 +2,8 @@ package channels
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -50,15 +52,14 @@ func (pg *Page) applyPendingTimelineAnchor(
 	pg.extraMu.Unlock()
 }
 
-// BindChannelAgentAndRepo updates a channel's bound resident agent and/or linked repository.
-func (pg *Page) BindChannelAgentAndRepo(s *shell.Shell, channelID string, agentID, repo *string) error {
+// BindChannelRepo updates a channel's linked repository.
+func (pg *Page) BindChannelRepo(s *shell.Shell, channelID string, repo *string) error {
 	if s == nil || s.Bridge == nil || channelID == "" {
 		return nil
 	}
 	req := protocol.ChannelUpdateInput{
-		Id:           channelID,
-		Orchestrator: agentID,
-		Repo:         repo,
+		Id:   channelID,
+		Repo: repo,
 	}
 	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelUpdate.Op(), req)
 	pg.setChannelNotice(s, err, locales.ChannelsNoticeSettingsSaved())
@@ -81,12 +82,16 @@ func (pg *Page) BindChannelMachine(s *shell.Shell, channelID, machineID string) 
 }
 
 func (pg *Page) ensureChannelBindingMetaLoaded(s *shell.Shell, ex *channelComposerExtra) {
+	pg.loadChannelBindingMeta(s, ex, false)
+}
+
+func (pg *Page) loadChannelBindingMeta(s *shell.Shell, ex *channelComposerExtra, forceRefresh bool) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
 	pg.extraMu.Lock()
 	ux := getChannelUXLocked(ex)
-	if ux.bindingMetaLoaded {
+	if ux.bindingMetaLoaded && !forceRefresh {
 		pg.extraMu.Unlock()
 		return
 	}
@@ -98,7 +103,11 @@ func (pg *Page) ensureChannelBindingMetaLoaded(s *shell.Shell, ex *channelCompos
 		var agents []protocol.Agent
 		var repos []protocol.RepoSummary
 		if s.Store != nil && s.Store.Catalog != nil {
-			agents, _ = s.Store.Catalog.LoadAgents(ctx)
+			if forceRefresh {
+				agents, _ = s.Store.Catalog.RefreshAgents(ctx)
+			} else {
+				agents, _ = s.Store.Catalog.LoadAgents(ctx)
+			}
 			repos, _ = s.Store.Catalog.LoadRepos(ctx)
 		} else {
 			agents, _ = shell.CallRPC[[]protocol.Agent](ctx, s, protocol.EndpointAgentList, nil)
@@ -108,6 +117,7 @@ func (pg *Page) ensureChannelBindingMetaLoaded(s *shell.Shell, ex *channelCompos
 		u := getChannelUXLocked(ex)
 		u.cachedAgents = agents
 		u.cachedRepos = repos
+		ex.timelineCacheValid = false
 		pg.extraMu.Unlock()
 		if platform.IsAppRunning() && s.Host != nil && s.Host.MainWindow() != nil {
 			s.Host.Update(func() { pg.bump(s) })
@@ -120,43 +130,125 @@ func (pg *Page) ensureChannelBindingMetaLoaded(s *shell.Shell, ex *channelCompos
 	}
 }
 
+func (pg *Page) ensureChannelMemberProfilesFresh(s *shell.Shell, ex *channelComposerExtra, activeCh *protocol.Channel) {
+	if activeCh == nil || activeCh.Members == nil {
+		return
+	}
+	pg.extraMu.Lock()
+	u := getChannelUXLocked(ex)
+	loaded := u.bindingMetaLoaded
+	known := make(map[string]bool, len(u.cachedAgents))
+	for _, ag := range u.cachedAgents {
+		known[strings.ToLower(strings.TrimSpace(ag.Id))] = true
+	}
+	pg.extraMu.Unlock()
+	if !loaded {
+		pg.loadChannelBindingMeta(s, ex, false)
+		return
+	}
+	for _, raw := range *activeCh.Members {
+		if after, ok := strings.CutPrefix(strings.TrimSpace(raw), "agent:"); ok {
+			id := strings.ToLower(strings.TrimSpace(after))
+			if id != "" && id != "orchestrator" && !known[id] {
+				pg.extraMu.Lock()
+				u2 := getChannelUXLocked(ex)
+				if u2.refreshedAgentIDs == nil {
+					u2.refreshedAgentIDs = make(map[string]bool)
+				}
+				alreadyTried := u2.refreshedAgentIDs[id]
+				u2.refreshedAgentIDs[id] = true
+				pg.extraMu.Unlock()
+				if !alreadyTried {
+					pg.loadChannelBindingMeta(s, ex, true)
+					return
+				}
+			}
+		}
+	}
+}
+
 func (pg *Page) availableChannelAgents(ex *channelComposerExtra) []protocol.Agent {
 	pg.extraMu.Lock()
 	cached := append([]protocol.Agent(nil), getChannelUXLocked(ex).cachedAgents...)
 	pg.extraMu.Unlock()
 
-	hasOrch := false
-	out := make([]protocol.Agent, 0, len(cached)+1)
+	out := make([]protocol.Agent, 0, len(cached))
 	for _, ag := range cached {
-		if !ag.Enabled {
+		if !ag.Enabled || strings.EqualFold(strings.TrimSpace(ag.Id), "orchestrator") {
 			continue
 		}
-		if ag.Id == "orchestrator" {
-			hasOrch = true
-		}
 		out = append(out, ag)
-	}
-	if !hasOrch {
-		out = append([]protocol.Agent{{
-			Id:      "orchestrator",
-			Name:    locales.ChannelsOrchestrator(),
-			Role:    protocol.AgentRoleOrchestrator,
-			Enabled: true,
-		}}, out...)
 	}
 	return out
 }
 
-func (pg *Page) resolveBoundAgentDisplay(ex *channelComposerExtra, agentID string) string {
-	for _, ag := range pg.availableChannelAgents(ex) {
-		if strings.EqualFold(ag.Id, agentID) {
-			if strings.TrimSpace(ag.Name) != "" {
-				return ag.Name
+// activeChannelAgents resolves the active AI teammates participating in activeCh.
+func activeChannelAgents(activeCh *protocol.Channel, agents []protocol.Agent) []protocol.Agent {
+	if activeCh == nil {
+		return nil
+	}
+	byID := make(map[string]protocol.Agent, len(agents))
+	for _, ag := range agents {
+		if !ag.Enabled || strings.EqualFold(ag.Id, "orchestrator") {
+			continue
+		}
+		byID[strings.ToLower(strings.TrimSpace(ag.Id))] = ag
+	}
+
+	if activeCh.Type == protocol.ChannelTypeDirect {
+		peerID := ""
+		if activeCh.Peer != nil {
+			raw := strings.TrimSpace(*activeCh.Peer)
+			if after, ok := strings.CutPrefix(raw, "agent:"); ok {
+				peerID = strings.TrimSpace(after)
+			} else if !strings.HasPrefix(raw, "user:") {
+				peerID = raw
 			}
-			return ag.Id
+		}
+		if peerID == "" {
+			if rest, ok := strings.CutPrefix(activeCh.Id, "dm_u_"); ok {
+				if _, agID, ok := strings.Cut(rest, "__a_"); ok {
+					peerID = strings.TrimSpace(agID)
+				}
+			} else if agID, ok := strings.CutPrefix(activeCh.Id, "dm_"); ok {
+				peerID = strings.TrimSpace(agID)
+			}
+		}
+		if peerID == "" || strings.EqualFold(peerID, "orchestrator") {
+			return nil
+		}
+		if ag, ok := byID[strings.ToLower(peerID)]; ok {
+			return []protocol.Agent{ag}
+		}
+		return []protocol.Agent{{Id: peerID, Code: peerID, Name: peerID, Role: protocol.AgentRoleWorker, Enabled: true}}
+	}
+
+	if activeCh.Members == nil || len(*activeCh.Members) == 0 {
+		return nil
+	}
+	var out []protocol.Agent
+	seen := make(map[string]bool)
+	for _, raw := range *activeCh.Members {
+		trimmed := strings.TrimSpace(raw)
+		if strings.HasPrefix(trimmed, "user:") || trimmed == "system" {
+			continue
+		}
+		agID := strings.TrimSpace(strings.TrimPrefix(trimmed, "agent:"))
+		if agID == "" || strings.EqualFold(agID, "orchestrator") {
+			continue
+		}
+		low := strings.ToLower(agID)
+		if seen[low] {
+			continue
+		}
+		seen[low] = true
+		if ag, ok := byID[low]; ok {
+			out = append(out, ag)
+		} else {
+			out = append(out, protocol.Agent{Id: agID, Code: agID, Name: agID, Role: protocol.AgentRoleWorker, Enabled: true})
 		}
 	}
-	return agentID
+	return out
 }
 
 func (pg *Page) renderChannelResidentAgentChip(
@@ -169,14 +261,14 @@ func (pg *Page) renderChannelResidentAgentChip(
 	if activeCh == nil || activeCh.Type == protocol.ChannelTypeThread || activeID == "" {
 		return
 	}
+	zh := isChannelZh(s)
 	pg.extraMu.Lock()
 	popSig := getChannelUXLocked(ex).bindPopoverSig
 	pg.extraMu.Unlock()
 
-	boundID := ""
-	if activeCh.Orchestrator != nil {
-		boundID = strings.TrimSpace(*activeCh.Orchestrator)
-	}
+	allAgents := pg.availableChannelAgents(ex)
+	inRoom := activeChannelAgents(activeCh, allAgents)
+
 	var sessions []protocol.SessionView
 	if s != nil && s.Bridge != nil {
 		if ss := s.Bridge.Sessions(); ss != nil {
@@ -186,7 +278,7 @@ func (pg *Page) renderChannelResidentAgentChip(
 	permMode, isWorking, isWaiting := resolveChannelLivePermMode(activeCh, sessions)
 
 	trigger := myui.ButtonBase().
-		Label("channel-bind-agent-trigger").
+		Label("channel-members-trigger").
 		Style(
 			style.Direction(style.Horizontal),
 			style.Height(28),
@@ -206,17 +298,37 @@ func (pg *Page) renderChannelResidentAgentChip(
 			popSig.Set(!popSig.Peek())
 		}).
 		Children(func() {
-			if boundID == "" {
-				design.Icon("add", 12, p.Muted)
-				design.Text(locales.ChannelsBindAgent(), design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
-				return
+			if activeCh.Type == protocol.ChannelTypeChannel {
+				switch len(inRoom) {
+				case 0:
+					design.Icon("add", 12, p.Muted)
+					design.Text(design.PickLocale(zh, "添加队友", "Add Teammates"), design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
+				case 1:
+					label := strings.TrimSpace(inRoom[0].Name)
+					if label == "" {
+						label = inRoom[0].Id
+					}
+					design.AgentAvatar(label, string(inRoom[0].Role), 18, p)
+					design.Ellipsis(label, design.RoleMuted, p, style.TextColor(p.Ink), style.MaxWidth(104), style.FontWeight(design.FontWeightMedium))
+				default:
+					shown := min(len(inRoom), 3)
+					for i := range shown {
+						nm := strings.TrimSpace(inRoom[i].Name)
+						if nm == "" {
+							nm = inRoom[i].Id
+						}
+						design.AgentAvatar(nm, string(inRoom[i].Role), 17, p)
+					}
+					cntLbl := fmt.Sprintf("%d %s", len(inRoom), design.PickLocale(zh, "位队友", "teammates"))
+					design.Text(cntLbl, design.RoleCaption, p, style.TextColor(p.Ink), style.FontWeight(design.FontWeightMedium), style.SingleLine(true))
+				}
 			}
-			label := pg.resolveBoundAgentDisplay(ex, boundID)
-			design.AgentAvatar(label, "orchestrator", 18, p)
-			design.Ellipsis(label, design.RoleMuted, p, style.TextColor(p.Ink), style.MaxWidth(104), style.FontWeight(design.FontWeightMedium))
-			myui.Box().Style(style.Radius(4), style.Background(p.Hover), style.PaddingX(5), style.PaddingY(1), style.NoShrink(true)).Children(func() {
-				design.Text(channelPermModeShortLabel(permMode), design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
-			})
+
+			if len(inRoom) > 0 || activeCh.Type == protocol.ChannelTypeDirect {
+				myui.Box().Style(style.Radius(4), style.Background(p.Hover), style.PaddingX(5), style.PaddingY(1), style.NoShrink(true)).Children(func() {
+					design.Text(channelPermModeShortLabel(permMode), design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
+				})
+			}
 			if activeCh.MachineId != nil {
 				if mid := strings.TrimSpace(*activeCh.MachineId); mid != "" && mid != protocol.LocalMachineId {
 					myui.Box().Label("channel-active-machine-pill").Style(style.Radius(4), style.Background(p.Selected), style.PaddingX(5), style.PaddingY(1), style.NoShrink(true)).Children(func() {
@@ -232,7 +344,7 @@ func (pg *Page) renderChannelResidentAgentChip(
 		})
 
 	place := myui.Placement{Side: myui.SideBottom, Align: style.End}
-	design.Popover(trigger, popSig, design.PopoverOptions{Width: 288, Placement: &place}, func() {
+	design.Popover(trigger, popSig, design.PopoverOptions{Width: 296, Placement: &place}, func() {
 		pg.renderChannelResidentBindingMenu(s, p, ex, activeCh, activeID, popSig)
 	}, p)
 }
@@ -245,85 +357,99 @@ func (pg *Page) renderChannelResidentBindingMenu(
 	activeID string,
 	popSig *myui.Signal[bool],
 ) {
+	zh := isChannelZh(s)
 	pg.ensureChannelBindingMetaLoaded(s, ex)
 	agents := pg.availableChannelAgents(ex)
+	inRoom := activeChannelAgents(activeCh, agents)
 	pg.extraMu.Lock()
 	repos := append([]protocol.RepoSummary(nil), getChannelUXLocked(ex).cachedRepos...)
 	pg.extraMu.Unlock()
 
-	curAgent := ""
 	curRepo := ""
+	var curMembers []string
 	if activeCh != nil {
-		if activeCh.Orchestrator != nil {
-			curAgent = strings.TrimSpace(*activeCh.Orchestrator)
-		}
 		if activeCh.Repo != nil {
 			curRepo = strings.TrimSpace(*activeCh.Repo)
+		}
+		if activeCh.Members != nil {
+			curMembers = *activeCh.Members
 		}
 	}
 
 	myui.Column().
-		Label("channel-resident-binding-menu").
+		Label("channel-members-env-menu").
 		Style(style.Width(style.Percent(100)), style.Padding(6), style.Gap(6)).
 		Children(func() {
-			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-				design.Text(locales.ChannelsResidentAgent(), design.RoleCaption, p, style.TextColor(p.Muted), style.FontWeight(design.FontWeightMedium))
-				if curAgent != "" {
-					design.ActionButton(locales.ChannelsUnbindAgent(), design.ButtonGhost, p).
-						Label("channel-unbind-agent").
+			if activeCh == nil || activeCh.Type == protocol.ChannelTypeChannel {
+				myui.Column().Style(style.Width(style.Percent(100)), style.Gap(2)).Children(func() {
+					design.Text(design.PickLocale(zh, "频道 AI 队友", "Channel Teammates"), design.RoleCaption, p, style.TextColor(p.Muted), style.FontWeight(design.FontWeightMedium))
+					design.Text(design.PickLocale(zh, "1 位在群自动接话 · 多位在群按 @ 点名", "1 teammate auto-replies · 2+ reply on @mention"), design.RoleCaption, p, style.TextColor(p.Faint))
+				})
+
+				if len(agents) == 0 {
+					myui.Row().Style(style.Width(style.Percent(100)), style.PaddingY(4), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+						design.Text(design.PickLocale(zh, "暂无已启用的队友", "No enabled teammates"), design.RoleCaption, p, style.TextColor(p.Muted))
+						design.ActionButton(design.PickLocale(zh, "管理队友", "Manage"), design.ButtonSecondary, p).
+							Label("channel-manage-agents-empty").
+							Style(style.Height(24), style.PaddingX(8)).
+							OnClick(func() {
+								if popSig != nil {
+									popSig.Set(false)
+								}
+								if s != nil {
+									s.Navigate(string(shell.RouteAgents))
+								}
+							})
+					})
+				}
+
+				for _, ag := range agents {
+					cur := ag
+					pid := protocol.ParticipantAgent(cur.Id).String()
+					inChannel := slices.Contains(curMembers, pid) || slices.Contains(curMembers, cur.Id)
+					bg := style.Transparent
+					if inChannel {
+						bg = p.Selected
+					}
+					myui.ButtonBase().
+						Label("channel-member-toggle-"+cur.Id).
+						Style(
+							style.Direction(style.Horizontal),
+							style.Width(style.Percent(100)),
+							style.Height(28),
+							style.PaddingX(8),
+							style.Gap(6),
+							style.Align(style.Center),
+							style.Radius(design.DefaultRadii.SM),
+							style.Background(bg),
+							style.Hover(style.Background(p.Hover)),
+							style.Cursor(style.CursorPointer),
+						).
 						OnClick(func() {
-							empty := ""
-							_ = pg.BindChannelAgentAndRepo(s, activeID, &empty, nil)
-							if popSig != nil {
-								popSig.Set(false)
+							if inChannel {
+								_ = pg.RemoveChannelMember(s, activeID, pid)
+							} else {
+								_ = pg.AddChannelMember(s, activeID, pid)
+							}
+						}).
+						Children(func() {
+							name := strings.TrimSpace(cur.Name)
+							if name == "" {
+								name = cur.Id
+							}
+							design.AgentAvatar(name, string(cur.Role), 16, p)
+							design.Ellipsis(name, design.RoleMuted, p, style.Grow(1), style.MinWidth(0), style.TextColor(p.Ink))
+							if cur.Runtime != "" {
+								design.Text(cur.Runtime, design.RoleCaption, p, style.TextColor(p.Faint), style.NoShrink(true))
+							}
+							if inChannel {
+								design.Icon("check", 12, p.Accent)
 							}
 						})
 				}
-			})
-
-			for _, ag := range agents {
-				cur := ag
-				selected := strings.EqualFold(cur.Id, curAgent)
-				bg := style.Transparent
-				if selected {
-					bg = p.Selected
-				}
-				myui.ButtonBase().
-					Label("channel-bind-agent-"+cur.Id).
-					Style(
-						style.Direction(style.Horizontal),
-						style.Width(style.Percent(100)),
-						style.Height(28),
-						style.PaddingX(8),
-						style.Gap(6),
-						style.Align(style.Center),
-						style.Radius(design.DefaultRadii.SM),
-						style.Background(bg),
-						style.Hover(style.Background(p.Hover)),
-						style.Cursor(style.CursorPointer),
-					).
-					OnClick(func() {
-						idCopy := cur.Id
-						_ = pg.BindChannelAgentAndRepo(s, activeID, &idCopy, nil)
-						if popSig != nil {
-							popSig.Set(false)
-						}
-					}).
-					Children(func() {
-						name := cur.Name
-						if strings.TrimSpace(name) == "" {
-							name = cur.Id
-						}
-						design.AgentAvatar(name, string(cur.Role), 16, p)
-						design.Ellipsis(name, design.RoleMuted, p, style.Grow(1), style.MinWidth(0), style.TextColor(p.Ink))
-						if selected {
-							design.Icon("check", 12, p.Accent)
-						}
-					})
 			}
 
-			if curAgent != "" {
-				zh := isChannelZh(s)
+			if len(inRoom) > 0 || (activeCh != nil && activeCh.Type == protocol.ChannelTypeDirect) {
 				var sessions []protocol.SessionView
 				if s != nil && s.Bridge != nil {
 					if ss := s.Bridge.Sessions(); ss != nil {
@@ -332,8 +458,12 @@ func (pg *Page) renderChannelResidentBindingMenu(
 				}
 				curMode, isWorking, _ := resolveChannelLivePermMode(activeCh, sessions)
 				curModeShort := channelPermModeShortLabel(curMode)
-				myui.Column().Style(style.Width(style.Percent(100)), style.PaddingTop(6), style.Gap(6), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line)).Children(func() {
-					design.Text(design.PickLocale(zh, "Bot 权限与控制", "Bot Controls"), design.RoleCaption, p, style.TextColor(p.Muted), style.FontWeight(design.FontWeightMedium))
+				topBorder := float32(0)
+				if activeCh == nil || activeCh.Type == protocol.ChannelTypeChannel {
+					topBorder = 1
+				}
+				myui.Column().Style(style.Width(style.Percent(100)), style.PaddingTop(6), style.Gap(6), style.BorderWidth(topBorder, 0, 0, 0), style.BorderColor(p.Line)).Children(func() {
+					design.Text(design.PickLocale(zh, "会话权限与控制", "Session Controls"), design.RoleCaption, p, style.TextColor(p.Muted), style.FontWeight(design.FontWeightMedium))
 					myui.Row().Style(style.Width(style.Percent(100)), style.Gap(4)).Children(func() {
 						for _, m := range []string{"plan", "edits", "ask", "bypass"} {
 							modeVal := m
@@ -401,7 +531,7 @@ func (pg *Page) renderChannelResidentBindingMenu(
 									}
 								})
 						}
-						design.ActionButtonWithIcon("settings", design.PickLocale(zh, "配置 Agent", "Configure"), design.ButtonGhost, p).
+						design.ActionButtonWithIcon("settings", design.PickLocale(zh, "配置队友", "Configure"), design.ButtonGhost, p).
 							Label("channel-configure-agent").
 							Style(style.Height(24), style.PaddingX(8)).
 							OnClick(func() {
@@ -409,16 +539,18 @@ func (pg *Page) renderChannelResidentBindingMenu(
 									popSig.Set(false)
 								}
 								if s != nil {
-									s.OpenTarget(shell.RouteAgents, curAgent)
+									if len(inRoom) == 1 {
+										s.OpenTarget(shell.RouteAgents, inRoom[0].Id)
+									} else {
+										s.Navigate(string(shell.RouteAgents))
+									}
 								}
 							})
 					})
 				})
 			}
 
-			if curAgent != "" {
-				pg.renderChannelMachineSection(s, p, activeCh, activeID, popSig)
-			}
+			pg.renderChannelMachineSection(s, p, activeCh, activeID, popSig)
 
 			if len(repos) > 0 {
 				myui.Column().Style(style.Width(style.Percent(100)), style.PaddingTop(6), style.Gap(4), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line)).Children(func() {
@@ -433,7 +565,7 @@ func (pg *Page) renderChannelResidentBindingMenu(
 						Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Height(26), style.PaddingX(8), style.Gap(6), style.Align(style.Center), style.Radius(design.DefaultRadii.SM), style.Background(noneBg), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
 						OnClick(func() {
 							empty := ""
-							_ = pg.BindChannelAgentAndRepo(s, activeID, nil, &empty)
+							_ = pg.BindChannelRepo(s, activeID, &empty)
 						}).
 						Children(func() {
 							design.Ellipsis(locales.ChannelsNoRepo(), design.RoleCaption, p, style.Grow(1), style.MinWidth(0))
@@ -453,7 +585,7 @@ func (pg *Page) renderChannelResidentBindingMenu(
 							Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Height(26), style.PaddingX(8), style.Gap(6), style.Align(style.Center), style.Radius(design.DefaultRadii.SM), style.Background(rBg), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
 							OnClick(func() {
 								rc := rName
-								_ = pg.BindChannelAgentAndRepo(s, activeID, nil, &rc)
+								_ = pg.BindChannelRepo(s, activeID, &rc)
 							}).
 							Children(func() {
 								design.Icon("folder", 12, p.Muted)

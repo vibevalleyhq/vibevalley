@@ -27,34 +27,36 @@ func (o *Orchestration) resolveChannelMachine(ctx context.Context, chRow *store.
 	return protocol.LocalMachineId
 }
 
-func (o *Orchestration) resolveMachineCommandResponder(ctx context.Context, chRow *store.ChannelRow, effectiveOrch *string) protocol.Agent {
-	if ag, ok := o.resolveChannelCommandBot(ctx, chRow, effectiveOrch); ok {
-		return ag
+func (o *Orchestration) resolveMachineCommandResponder(ctx context.Context, chRow *store.ChannelRow, text string) *protocol.Agent {
+	if ag, ok := o.resolveChannelCommandBot(ctx, chRow, text); ok {
+		return &ag
 	}
-	return protocol.Agent{
-		Id:      "orchestrator",
-		Code:    "orchestrator",
-		Name:    "Orchestrator",
-		Role:    protocol.AgentRoleOrchestrator,
-		Enabled: true,
+	if o != nil && o.agent != nil {
+		if ag, ok := o.agent.FirstEnabledAgent(ctx); ok {
+			return &ag
+		}
 	}
+	return nil
 }
 
 func (o *Orchestration) handleChannelMachineCommand(
 	ctx context.Context,
 	chRow *store.ChannelRow,
-	effectiveOrch *string,
 	msg protocol.ChatMessage,
 	args []string,
 ) bool {
 	if o == nil || o.channel == nil || o.agent == nil || chRow == nil {
 		return false
 	}
-	ag := o.resolveMachineCommandResponder(ctx, chRow, effectiveOrch)
+	agPtr := o.resolveMachineCommandResponder(ctx, chRow, msg.Text)
+	var agVal protocol.Agent
+	if agPtr != nil {
+		agVal = *agPtr
+	}
 	channelID := chRow.ID
 	sendKey := fmt.Sprintf("ch-machine:%s:%s", channelID, msg.Id)
 	machines := o.agent.MachineList(ctx)
-	curMachine := o.resolveChannelMachine(ctx, chRow, ag)
+	curMachine := o.resolveChannelMachine(ctx, chRow, agVal)
 
 	if len(args) == 0 {
 		var lines []string
@@ -78,7 +80,7 @@ func (o *Orchestration) handleChannelMachineCommand(
 				marker, m.Id, m.Name, plat, status, len(m.Runtimes)))
 		}
 		lines = append(lines, "切换机器：`/machine <id|name>` · 直跑命令：`!<cmd>` 或 `/bash <cmd>`")
-		o.sendChannelAgentMessage(ctx, channelID, ag, strings.Join(lines, "\n"), nil, sendKey)
+		o.sendChannelCommandReply(ctx, channelID, agPtr, strings.Join(lines, "\n"), sendKey)
 		return true
 	}
 
@@ -93,46 +95,49 @@ func (o *Orchestration) handleChannelMachineCommand(
 		}
 	}
 	if matched == nil {
-		o.sendChannelAgentMessage(ctx, channelID, ag,
-			fmt.Sprintf("未找到机器 `%s`。发送 `/machine` 查看当前已注册机器列表。", target), nil, sendKey)
+		o.sendChannelCommandReply(ctx, channelID, agPtr,
+			fmt.Sprintf("未找到机器 `%s`。发送 `/machine` 查看当前已注册机器列表。", target), sendKey)
 		return true
 	}
 	if err := o.channel.SetChannelMachine(ctx, channelID, matched.Id); err != nil {
-		o.sendChannelAgentMessage(ctx, channelID, ag, "切换机器失败："+err.Error(), nil, sendKey)
+		o.sendChannelCommandReply(ctx, channelID, agPtr, "切换机器失败："+err.Error(), sendKey)
 		return true
 	}
-	// Reset channel resident session so subsequent prompts open on the newly selected machine.
-	_ = o.channel.SetResidentSession(ctx, channelID, nil)
+	// Reset channel sessions so subsequent prompts open on the newly selected machine.
+	o.agent.ResetChannelSessionsForChannel(ctx, channelID, "")
 	status := string(protocol.MachineStatusOffline)
 	if matched.Status != nil {
 		status = string(*matched.Status)
 	} else if matched.Online {
 		status = string(protocol.MachineStatusOnline)
 	}
-	o.sendChannelAgentMessage(ctx, channelID, ag,
+	o.sendChannelCommandReply(ctx, channelID, agPtr,
 		fmt.Sprintf("已切换当前频道执行机为 `%s`（%s · %s）。后续提示词与 `!<cmd>` 将在该机器执行。", matched.Id, matched.Name, status),
-		nil, sendKey)
+		sendKey)
 	return true
 }
 
 func (o *Orchestration) handleChannelMachineBashCommand(
 	ctx context.Context,
 	chRow *store.ChannelRow,
-	effectiveOrch *string,
 	msg protocol.ChatMessage,
 	bashCmd string,
 ) bool {
 	if o == nil || o.channel == nil || o.agent == nil || o.store == nil || o.store.Tasks == nil || chRow == nil {
 		return false
 	}
-	ag := o.resolveMachineCommandResponder(ctx, chRow, effectiveOrch)
+	agPtr := o.resolveMachineCommandResponder(ctx, chRow, msg.Text)
+	var agVal protocol.Agent
+	if agPtr != nil {
+		agVal = *agPtr
+	}
 	channelID := chRow.ID
-	machineID := o.resolveChannelMachine(ctx, chRow, ag)
+	machineID := o.resolveChannelMachine(ctx, chRow, agVal)
 	sendKey := fmt.Sprintf("ch-bash:%s:%s", channelID, msg.Id)
 
 	var cwdPtr *string
 	if machineID == protocol.LocalMachineId {
-		_, repoName, _ := o.resolveChannelBindingState(ctx, chRow, channelID+"|"+ag.Id, true)
+		repoName := o.resolveChannelRepo(ctx, chRow)
 		if repoName != "" && o.repo != nil {
 			if resolved, ok := o.repo.ResolvePath(repoName); ok && resolved != "" {
 				cwdPtr = &resolved
@@ -140,7 +145,11 @@ func (o *Orchestration) handleChannelMachineBashCommand(
 		}
 	}
 
-	agentPID := protocol.ParticipantAgent(ag.Id)
+	reactID := "system"
+	if agPtr != nil && strings.TrimSpace(agPtr.Id) != "" {
+		reactID = agPtr.Id
+	}
+	agentPID := protocol.ParticipantAgent(reactID)
 	_, _ = o.channel.ReactionSet(ctx, protocol.ReactionSet{
 		Id:    msg.Id,
 		Emoji: "👀",
@@ -155,8 +164,8 @@ func (o *Orchestration) handleChannelMachineBashCommand(
 			Cwd:       cwdPtr,
 		})
 		if apiErr != nil {
-			o.sendChannelAgentMessage(runCtx, channelID, ag,
-				fmt.Sprintf("在机器 `%s` 执行失败：%s", machineID, apiErr.Message), nil, sendKey)
+			o.sendChannelCommandReply(runCtx, channelID, agPtr,
+				fmt.Sprintf("在机器 `%s` 执行失败：%s", machineID, apiErr.Message), sendKey)
 			return
 		}
 		out := svcagent.FormatMachineExecOutput(res)
@@ -166,7 +175,7 @@ func (o *Orchestration) handleChannelMachineBashCommand(
 		}
 		reply := fmt.Sprintf("`%s` $ `%s` (%s · %dms)\n```text\n%s\n```",
 			res.MachineId, res.Command, statusText, res.DurationMs, out)
-		o.sendChannelAgentMessage(runCtx, channelID, ag, reply, nil, sendKey)
+		o.sendChannelCommandReply(runCtx, channelID, agPtr, reply, sendKey)
 	})
 	return true
 }

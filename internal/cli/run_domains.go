@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"vibevalley.dev/vibevalley/internal/protocol"
 	vdpproto "vibevalley.dev/vibevalley/internal/protocol/vdp"
 )
 
@@ -234,11 +235,23 @@ func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *
 	case "agent list":
 		return callRawPrint(ctx, client, "agent.list", nil)
 	case "agent create":
-		return mutateRawPrint(ctx, client, "agent create", "agent.create", "", struct {
-			Name    string `json:"name"`
-			Role    string `json:"role,omitempty"`
-			Runtime string `json:"runtime,omitempty"`
-		}{Name: root.Agent.Create.Name, Role: root.Agent.Create.Role, Runtime: root.Agent.Create.Runtime})
+		role := protocol.AgentRoleWorker
+		if r, ok := protocol.ParseAgentRole(strings.TrimSpace(root.Agent.Create.Role)); ok {
+			role = r
+		}
+		rt := strings.TrimSpace(root.Agent.Create.Runtime)
+		if rt == "" {
+			rt = "claude"
+		}
+		return mutateRawPrint(ctx, client, "agent create", "agent.create", "", protocol.Agent{
+			Name:        root.Agent.Create.Name,
+			Role:        role,
+			Mode:        protocol.AgentExecutionModeManaged,
+			PersonaMode: protocol.PersonaModeAppend,
+			Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
+			Enabled:     true,
+			Runtime:     rt,
+		})
 	case "agent update":
 		return mutateRawPrint(ctx, client, "agent update", "agent.update", "", struct {
 			ID      string  `json:"id"`

@@ -88,13 +88,12 @@ func (pg *Page) CreateChannelWithMembers(s *shell.Shell, name, desc, repo string
 	if len(cleanAgents) > 0 {
 		members := make([]string, 0, len(cleanAgents))
 		for _, id := range cleanAgents {
+			if strings.EqualFold(id, "orchestrator") {
+				continue
+			}
 			members = append(members, protocol.ParticipantAgent(id).String())
 		}
 		req.Members = members
-		if len(cleanAgents) == 1 {
-			primary := cleanAgents[0]
-			req.Orchestrator = &primary
-		}
 	}
 	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelCreate.Op(), req)
 	if err == nil {
@@ -236,7 +235,11 @@ func (pg *Page) switchSelectedChannel(s *shell.Shell, nextID string) {
 	ex.confirmDeleteMsgID = ""
 	ex.confirmDeleteCronID = ""
 	ex.rightPanel = ChannelPanelNone
-	getChannelUXLocked(ex).rightPanelOpenSig.Set(false)
+	ux := getChannelUXLocked(ex)
+	ux.rightPanelOpenSig.Set(false)
+	if ux.bindPopoverSig != nil {
+		ux.bindPopoverSig.Set(false)
+	}
 	ex.searchQuery.Set("")
 	ex.searchResults = nil
 	ex.pinnedMessages = nil
@@ -534,8 +537,13 @@ func (pg *Page) SaveMessageMemory(s *shell.Shell, agent, text, repo string) erro
 	if s == nil || s.Bridge == nil || strings.TrimSpace(text) == "" {
 		return nil
 	}
+	agent = strings.TrimSpace(agent)
 	if agent == "" {
-		agent = "orchestrator"
+		if ags := pg.availableChannelAgents(pg.getExtra()); len(ags) > 0 {
+			agent = ags[0].Id
+		} else {
+			agent = "default"
+		}
 	}
 	req := protocol.MemoryCreateInput{Agent: agent, Text: strings.TrimSpace(text)}
 	if repo != "" {

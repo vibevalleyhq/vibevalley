@@ -127,13 +127,35 @@ func (r *Router) registerEndpoints() {
 	// ── Agent / Skill / Runtime / Memory / Machine ───────────────────────────
 	bindOut(r, protocol.EndpointAgentList, r.d.agent.List)
 	bindInOut(r, protocol.EndpointAgentValidate, r.d.agent.Validate)
-	bindInOutErr(r, protocol.EndpointAgentCreate, r.d.agent.Create)
-	bindInOutErr(r, protocol.EndpointAgentUpdate, r.d.agent.Update)
+	bindInOutErr(r, protocol.EndpointAgentCreate, func(ctx context.Context, req protocol.Agent) (protocol.Agent, *protocol.ApiError) {
+		ag, err := r.d.agent.Create(ctx, req)
+		if err == nil && ag.Enabled && r.d.channel != nil {
+			r.d.channel.SeedDefaultChannelAgents(ctx, []protocol.Agent{ag})
+		}
+		return ag, err
+	})
+	bindInOutErr(r, protocol.EndpointAgentUpdate, func(ctx context.Context, req protocol.Agent) (protocol.Agent, *protocol.ApiError) {
+		ag, err := r.d.agent.Update(ctx, req)
+		if err == nil && ag.Enabled && r.d.channel != nil {
+			r.d.channel.SeedDefaultChannelAgents(ctx, []protocol.Agent{ag})
+		}
+		return ag, err
+	})
 	bindInVoidErr(r, protocol.EndpointAgentDelete, func(ctx context.Context, req protocol.AgentDeleteInput) *protocol.ApiError {
-		return r.d.agent.Delete(ctx, req.Id)
+		err := r.d.agent.Delete(ctx, req.Id)
+		if err == nil && r.d.channel != nil {
+			r.d.channel.RemoveDeletedAgent(ctx, req.Id)
+		}
+		return err
 	})
 	bindOut(r, protocol.EndpointAgentTemplateList, r.d.agent.TemplateList)
-	bindInOutErr(r, protocol.EndpointAgentTemplateInstall, r.d.agent.TemplateInstall)
+	bindInOutErr(r, protocol.EndpointAgentTemplateInstall, func(ctx context.Context, req protocol.AgentTemplateInstallInput) (protocol.Agent, *protocol.ApiError) {
+		ag, err := r.d.agent.TemplateInstall(ctx, req)
+		if err == nil && ag.Enabled && r.d.channel != nil {
+			r.d.channel.SeedDefaultChannelAgents(ctx, []protocol.Agent{ag})
+		}
+		return ag, err
+	})
 	bindOut(r, protocol.EndpointSkillList, r.d.agent.SkillList)
 	bindInOutErr(r, protocol.EndpointSkillCreate, r.d.agent.SkillCreate)
 	bindInOutErr(r, protocol.EndpointSkillUpdate, r.d.agent.SkillUpdate)

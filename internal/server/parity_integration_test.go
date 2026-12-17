@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -170,13 +171,15 @@ func TestIntegrationSSELastEventIDReplayAndLiveDelta(t *testing.T) {
 	}
 	defer resp.Body.Close()
 
-	// Trigger a live issue mutation so a second SSE frame is pushed.
-	go func() {
+	// Trigger a live issue mutation so a second SSE frame is pushed; join before TempDir cleanup.
+	var mutWG sync.WaitGroup
+	defer mutWG.Wait()
+	mutWG.Go(func() {
 		time.Sleep(40 * time.Millisecond)
 		_, _ = gateway.InvokeTyped[protocol.IssueRequest, protocol.AppliedIssue](
 			context.Background(), app.InProc(), "issue.create", protocol.IssueRequest{Title: "Live SSE Issue"},
 		)
-	}()
+	})
 
 	scanner := bufio.NewScanner(resp.Body)
 	var lastID string

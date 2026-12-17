@@ -65,8 +65,8 @@ func TestChannelBotAttachmentForwarding(t *testing.T) {
 		Runtime:     "codex",
 	})
 	chID := callServerTyped[string](t, app, protocol.EndpointChannelCreate, protocol.ChannelRequest{
-		Name:         "attach-room",
-		Orchestrator: &bot.Id,
+		Name:    "attach-room",
+		Members: []string{bot.Id},
 	})
 
 	rawImg := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x01, 0x02}
@@ -151,8 +151,8 @@ func TestChannelBotIndependentThreadSessions(t *testing.T) {
 		Runtime:     "codex",
 	})
 	parentID := callServerTyped[string](t, app, protocol.EndpointChannelCreate, protocol.ChannelRequest{
-		Name:         "backend-threads",
-		Orchestrator: &bot.Id,
+		Name:    "backend-threads",
+		Members: []string{bot.Id},
 	})
 
 	// 1. Post root message in parent channel.
@@ -163,13 +163,12 @@ func TestChannelBotIndependentThreadSessions(t *testing.T) {
 	parentMsgs := waitForChannelMessages(t, app, parentID, 2)
 	rootMsg := parentMsgs[0]
 
-	parentRow, err := app.router.d.channel.GetChannelRow(context.Background(), parentID)
-	if err != nil || parentRow == nil || parentRow.ResidentSessionID == nil || *parentRow.ResidentSessionID == "" {
-		t.Fatalf("expected parent channel resident session persisted, got %+v err=%v", parentRow, err)
+	parentSessID := app.router.d.agent.FindChannelSession(context.Background(), parentID, bot.Id, "", protocol.LocalMachineId)
+	if parentSessID == "" {
+		t.Fatalf("expected parent channel session persisted for (%s, %s)", parentID, bot.Id)
 	}
-	parentSessID := *parentRow.ResidentSessionID
 
-	// 2. Open a thread off rootMsg and chat inside it.
+	// 2. Open a thread off rootMsg and chat inside it (auto-follows without needing @mention).
 	threadID := callServerTyped[string](t, app, protocol.EndpointChannelThreadCreate, protocol.ChannelThreadCreateInput{
 		Id: rootMsg.Id,
 	})
@@ -179,19 +178,17 @@ func TestChannelBotIndependentThreadSessions(t *testing.T) {
 	})
 	_ = waitForChannelMessages(t, app, threadID, 2)
 
-	threadRow, err := app.router.d.channel.GetChannelRow(context.Background(), threadID)
-	if err != nil || threadRow == nil || threadRow.ResidentSessionID == nil || *threadRow.ResidentSessionID == "" {
-		t.Fatalf("expected thread to persist its own resident session, got %+v err=%v", threadRow, err)
+	threadSessID := app.router.d.agent.FindChannelSession(context.Background(), threadID, bot.Id, "", protocol.LocalMachineId)
+	if threadSessID == "" {
+		t.Fatalf("expected thread to persist its own session for (%s, %s)", threadID, bot.Id)
 	}
-	threadSessID := *threadRow.ResidentSessionID
 	if threadSessID == parentSessID {
 		t.Fatalf("expected thread session (%s) to be isolated from parent session (%s)", threadSessID, parentSessID)
 	}
 
 	// Verify parent session was untouched and thread system prompt includes root message context.
-	parentRowAfter, _ := app.router.d.channel.GetChannelRow(context.Background(), parentID)
-	if parentRowAfter == nil || parentRowAfter.ResidentSessionID == nil || *parentRowAfter.ResidentSessionID != parentSessID {
-		t.Fatalf("parent resident session mutated: %+v", parentRowAfter)
+	if gotParentAfter := app.router.d.agent.FindChannelSession(context.Background(), parentID, bot.Id, "", protocol.LocalMachineId); gotParentAfter != parentSessID {
+		t.Fatalf("parent session mutated: got %q, want %q", gotParentAfter, parentSessID)
 	}
 	mu.Lock()
 	threadSys := sysPromptBySess[threadSessID]

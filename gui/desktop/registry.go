@@ -444,17 +444,20 @@ func (w *Workbench) openIslandTarget(s *shell.Shell, target island.IslandClickTa
 		}
 	case island.IslandTargetOrchestrator:
 		agentID := strings.TrimSpace(target.AgentID)
-		if agentID == "" {
-			agentID = "orchestrator"
-		}
 		directCh := ""
 		if s.Bridge != nil {
 			if collab := s.Bridge.Collab(); collab != nil && collab.Chat != nil {
 				for _, ch := range collab.Chat.Channels {
+					if agentID == "" {
+						if ch.Default {
+							directCh = ch.Id
+							break
+						}
+						continue
+					}
 					peerMatch := ch.Peer != nil && (*ch.Peer == agentID || *ch.Peer == "agent:"+agentID)
-					orchMatch := ch.Orchestrator != nil && *ch.Orchestrator == agentID
-					idMatch := strings.HasSuffix(ch.Id, ":"+agentID) || ch.Id == "direct:"+agentID
-					if ch.Type == protocol.ChannelTypeDirect && (peerMatch || orchMatch || idMatch) {
+					idMatch := strings.HasSuffix(ch.Id, ":"+agentID) || strings.HasSuffix(ch.Id, "__a_"+agentID) || ch.Id == "dm_"+agentID || ch.Id == "direct:"+agentID
+					if ch.Type == protocol.ChannelTypeDirect && (peerMatch || idMatch) {
 						directCh = ch.Id
 						break
 					}
@@ -463,8 +466,10 @@ func (w *Workbench) openIslandTarget(s *shell.Shell, target island.IslandClickTa
 		}
 		if directCh != "" {
 			s.OpenTarget(shell.RouteChannels, directCh)
-		} else {
+		} else if agentID != "" && !strings.EqualFold(agentID, "orchestrator") {
 			w.Channels.OpenDirectChannel(s, agentID)
+		} else {
+			s.Navigate(string(shell.RouteChannels))
 		}
 	case island.IslandTargetSessionRun:
 		if !w.Projects.FocusExistingSession(s, target.SessionID) {

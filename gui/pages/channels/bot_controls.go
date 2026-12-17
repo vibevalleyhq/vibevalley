@@ -13,6 +13,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
@@ -236,6 +237,151 @@ func (pg *Page) renderChannelPermActionRow(s *shell.Shell, p design.Palette, msg
 				OnClick(func() {
 					markResolved(design.PickLocale(zh, "已拒绝", "Denied"))
 					_ = pg.SendChannelBotCommand(s, msg.ChannelID, "/deny")
+				})
+		})
+}
+
+// renderChannelUnaddressedHintBar renders an actionable one-click teammate dispatch strip when a user
+// sends an un-@mentioned message in a 0-agent or multi-agent group channel, eliminating silent black holes.
+func (pg *Page) renderChannelUnaddressedHintBar(
+	s *shell.Shell,
+	p design.Palette,
+	ex *channelComposerExtra,
+	tl TimelineSnapshot,
+	chanSessions []protocol.SessionView,
+) {
+	if tl.ActiveCh == nil || tl.ActiveCh.Type != protocol.ChannelTypeChannel || len(tl.ChanMsgs) == 0 {
+		return
+	}
+	for _, sv := range chanSessions {
+		if sv.Phase.Tag == protocol.PhaseKindWorking {
+			return
+		}
+	}
+	allAgents := pg.availableChannelAgents(ex)
+	inRoom := tl.ChannelAgents
+	if len(inRoom) == 1 {
+		return
+	}
+	lastMsg := tl.ChanMsgs[len(tl.ChanMsgs)-1]
+	if lastMsg.Actor.Kind != protocol.ActorKindUser {
+		return
+	}
+	trimmed := strings.TrimSpace(lastMsg.Text)
+	if trimmed == "" || strings.HasPrefix(trimmed, "/") || strings.HasPrefix(trimmed, "!") || strings.Contains(trimmed, "@") {
+		return
+	}
+	if len(PartitionChannelReactions(lastMsg.Reactions).HandedBy) > 0 {
+		return
+	}
+
+	pg.extraMu.Lock()
+	dismissedID := getChannelUXLocked(ex).dismissedMentionHintMsgID
+	pg.extraMu.Unlock()
+	if dismissedID != "" && dismissedID == lastMsg.Id {
+		return
+	}
+
+	zh := isChannelZh(s)
+	candidates := inRoom
+	promptLbl := design.PickLocale(zh, "群内有多位队友，点选一位即可接话：", "Multiple teammates in channel — pick one to reply:")
+	if len(candidates) == 0 {
+		candidates = allAgents
+		promptLbl = design.PickLocale(zh, "当前频道暂无 AI 队友，点选即可拉入并回复：", "No AI teammate in channel yet — pick one to invite & reply:")
+	}
+
+	dismiss := func() {
+		pg.extraMu.Lock()
+		getChannelUXLocked(ex).dismissedMentionHintMsgID = lastMsg.Id
+		pg.extraMu.Unlock()
+		pg.bump(s)
+	}
+
+	myui.Row().
+		Label("channel-mention-guide-bar").
+		Style(
+			style.Width(style.Percent(100)),
+			style.MinWidth(0),
+			style.MarginBottom(6),
+			style.Padding(6, 8, 6, 10),
+			style.Gap(6),
+			style.Wrap(true),
+			style.Align(style.Center),
+			style.Justify(style.SpaceBetween),
+			style.Radius(design.DefaultRadii.MD),
+			style.Background(p.Side),
+			style.BorderWidth(1),
+			style.BorderColor(p.Line),
+		).
+		Children(func() {
+			myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
+				design.Icon("mention", 13, p.Accent)
+				if len(candidates) == 0 {
+					design.Text(design.PickLocale(zh, "尚未启用任何 AI 队友，无法自动回复", "No enabled AI teammates in workspace yet"), design.RoleCaption, p, style.TextColor(p.Muted))
+					design.ActionButton(design.PickLocale(zh, "前往队友页", "Open Teammates"), design.ButtonSecondary, p).
+						Label("channel-guide-open-agents").
+						Style(style.Height(22), style.PaddingX(8)).
+						OnClick(func() {
+							dismiss()
+							if s != nil {
+								s.Navigate(string(shell.RouteAgents))
+							}
+						})
+					return
+				}
+				design.Text(promptLbl, design.RoleCaption, p, style.TextColor(p.Muted))
+				limit := min(len(candidates), 4)
+				for i := range limit {
+					ag := candidates[i]
+					handle := strings.TrimSpace(ag.Code)
+					if handle == "" {
+						handle = ag.Id
+					}
+					lbl := strings.TrimSpace(ag.Name)
+					if lbl == "" {
+						lbl = handle
+					}
+					myui.ButtonBase().
+						Label("channel-quick-mention-"+ag.Id).
+						Style(
+							style.Direction(style.Horizontal),
+							style.Height(22),
+							style.PaddingX(8),
+							style.Gap(4),
+							style.Align(style.Center),
+							style.Radius(11),
+							style.Background(p.Accent.Alpha(0.12)),
+							style.BorderWidth(1),
+							style.BorderColor(p.Accent.Alpha(0.35)),
+							style.Hover(style.Background(p.Accent.Alpha(0.2))),
+							style.Cursor(style.CursorPointer),
+						).
+						OnClick(func() {
+							dismiss()
+							pg.SetChannelReplyingMessage(s, &lastMsg)
+							pg.SendChannelMessage(s, tl.ActiveID, "@"+handle+" "+trimmed, "")
+						}).
+						Children(func() {
+							design.Text("@"+lbl, design.RoleCaption, p, style.TextColor(p.Accent), style.FontWeight(design.FontWeightMedium), style.SingleLine(true))
+						})
+				}
+			})
+			myui.ButtonBase().
+				Label("channel-dismiss-mention-guide").
+				Tooltip(locales.CommonClose()).
+				Style(
+					style.Width(20),
+					style.Height(20),
+					style.NoShrink(true),
+					style.Align(style.Center),
+					style.Justify(style.Center),
+					style.Radius(4),
+					style.Hover(style.Background(p.Hover)),
+					style.Cursor(style.CursorPointer),
+				).
+				OnClick(dismiss).
+				Children(func() {
+					design.Icon("close", 11, p.Muted)
 				})
 		})
 }

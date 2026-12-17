@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -62,11 +61,18 @@ func (c *domainCoordinator) SetIssueBodyNote(ctx context.Context, issueID, noteI
 
 func (c *domainCoordinator) ResolveChannelAgent(ctx context.Context, channelID string) string {
 	if c.svcs.channel != nil {
-		row, err := c.svcs.channel.GetChannelRow(ctx, channelID)
-		if err == nil && row != nil && row.Orchestrator != nil {
-			if ag := strings.TrimSpace(*row.Orchestrator); ag != "" {
-				return ag
+		for _, id := range c.svcs.channel.ActiveAgentMemberIDs(ctx, channelID) {
+			if c.svcs.agent == nil {
+				return id
 			}
+			if ag, ok := c.svcs.agent.ResolveChannelAgent(ctx, id); ok {
+				return ag.Id
+			}
+		}
+	}
+	if c.svcs.agent != nil {
+		if ag, ok := c.svcs.agent.FirstEnabledAgent(ctx); ok {
+			return ag.Id
 		}
 	}
 	return protocol.DefaultOrchestrator

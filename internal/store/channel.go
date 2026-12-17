@@ -55,7 +55,7 @@ func channelBoolInt(b bool) int64 {
 
 // --- Channel rooms, threads, direct messages ---
 
-func decodeChannelRow(r sqlitegen.ChannelGetByIDRow) (ChannelRow, error) {
+func decodeChannelRow(r sqlitegen.Channel) (ChannelRow, error) {
 	ty, err := parseEnum("channel.type", r.Type, protocol.ParseChannelType)
 	if err != nil {
 		return ChannelRow{}, err
@@ -65,25 +65,23 @@ func decodeChannelRow(r sqlitegen.ChannelGetByIDRow) (ChannelRow, error) {
 		return ChannelRow{}, err
 	}
 	return ChannelRow{
-		ID:                r.ID,
-		Type:              ty,
-		IsDefault:         r.IsDefault,
-		RootID:            optStringPtr(r.RootID),
-		RootNumber:        optInt64Ptr(r.RootNumber),
-		LastNumber:        optInt64Ptr(r.LastNumber),
-		ReplyCount:        r.ReplyCount,
-		CreatedAt:         r.CreatedAt,
-		Name:              optStringPtr(r.Name),
-		Description:       optStringPtr(r.Description),
-		Repo:              optStringPtr(r.Repo),
-		ParentID:          optStringPtr(r.ParentID),
-		Revision:          r.Revision,
-		Category:          optStringPtr(r.Category),
-		Position:          optInt64Ptr(r.Position),
-		ArchivedAt:        optInt64Ptr(r.ArchivedAt),
-		Notify:            notify,
-		Orchestrator:      optStringPtr(r.Orchestrator),
-		ResidentSessionID: optStringPtr(r.ResidentSessionID),
+		ID:          r.ID,
+		Type:        ty,
+		IsDefault:   r.IsDefault,
+		RootID:      optStringPtr(r.RootID),
+		RootNumber:  optInt64Ptr(r.RootNumber),
+		LastNumber:  optInt64Ptr(r.LastNumber),
+		ReplyCount:  r.ReplyCount,
+		CreatedAt:   r.CreatedAt,
+		Name:        optStringPtr(r.Name),
+		Description: optStringPtr(r.Description),
+		Repo:        optStringPtr(r.Repo),
+		ParentID:    optStringPtr(r.ParentID),
+		Revision:    r.Revision,
+		Category:    optStringPtr(r.Category),
+		Position:    optInt64Ptr(r.Position),
+		ArchivedAt:  optInt64Ptr(r.ArchivedAt),
+		Notify:      notify,
 	}, nil
 }
 
@@ -97,16 +95,6 @@ func createChannelOn(ctx context.Context, exec db.Executor, ch NewChannel) error
 		Repo:        nullString(ch.Repo),
 	}); err != nil {
 		return wrapErr("channel.create", err)
-	}
-	if ch.Orchestrator != nil && strings.TrimSpace(*ch.Orchestrator) != "" {
-		if err := sqliteQ(exec).ChannelUpsertAgentBinding(ctx, sqlitegen.ChannelUpsertAgentBindingParams{
-			ChannelID:         ch.ID,
-			AgentID:           strings.TrimSpace(*ch.Orchestrator),
-			ResidentSessionID: sql.NullString{},
-			UpdatedAt:         ch.At,
-		}); err != nil {
-			return wrapErr("channel.upsert_agent_binding", err)
-		}
 	}
 	return nil
 }
@@ -143,51 +131,12 @@ func (s *ChannelService) MakeDefaultInTx(ctx context.Context, tx *db.Tx, id stri
 	return wrapErr("channel.make_default", sqliteQ(tx).ChannelMakeDefault(ctx, id))
 }
 
-func (s *ChannelService) UpdateChannelInTx(ctx context.Context, tx *db.Tx, id string, description, repo, orchestrator *string, at int64) error {
-	if err := sqliteQ(tx).ChannelUpdateMeta(ctx, sqlitegen.ChannelUpdateMetaParams{
+func (s *ChannelService) UpdateChannelInTx(ctx context.Context, tx *db.Tx, id string, description, repo *string) error {
+	return wrapErr("channel.update", sqliteQ(tx).ChannelUpdateMeta(ctx, sqlitegen.ChannelUpdateMetaParams{
 		Description: nullString(description),
 		Repo:        nullString(repo),
 		ID:          id,
-	}); err != nil {
-		return wrapErr("channel.update", err)
-	}
-	if orchestrator == nil || strings.TrimSpace(*orchestrator) == "" {
-		return wrapErr("channel.delete_agent_binding", sqliteQ(tx).ChannelDeleteAgentBinding(ctx, id))
-	}
-	return wrapErr("channel.upsert_agent_binding", sqliteQ(tx).ChannelUpsertAgentBinding(ctx, sqlitegen.ChannelUpsertAgentBindingParams{
-		ChannelID:         id,
-		AgentID:           strings.TrimSpace(*orchestrator),
-		ResidentSessionID: sql.NullString{},
-		UpdatedAt:         at,
 	}))
-}
-
-func (s *ChannelService) SetResidentSession(ctx context.Context, id string, sessionID *string, at int64) error {
-	err := sqliteQ(s.db.writer()).ChannelSetResidentSession(ctx, sqlitegen.ChannelSetResidentSessionParams{
-		ResidentSessionID: nullString(sessionID),
-		UpdatedAt:         at,
-		ChannelID:         id,
-	})
-	return wrapErr("channel.set_resident_session", err)
-}
-
-func (s *ChannelService) UpsertResidentSession(ctx context.Context, channelID, agentID, sessionID string, at int64) error {
-	err := sqliteQ(s.db.writer()).ChannelUpsertAgentBinding(ctx, sqlitegen.ChannelUpsertAgentBindingParams{
-		ChannelID:         channelID,
-		AgentID:           strings.TrimSpace(agentID),
-		ResidentSessionID: sql.NullString{String: strings.TrimSpace(sessionID), Valid: strings.TrimSpace(sessionID) != ""},
-		UpdatedAt:         at,
-	})
-	return wrapErr("channel.upsert_resident_session", err)
-}
-
-func (s *ChannelService) SetResidentSessionInTx(ctx context.Context, tx *db.Tx, id string, sessionID *string, at int64) error {
-	err := sqliteQ(tx).ChannelSetResidentSession(ctx, sqlitegen.ChannelSetResidentSessionParams{
-		ResidentSessionID: nullString(sessionID),
-		UpdatedAt:         at,
-		ChannelID:         id,
-	})
-	return wrapErr("channel.set_resident_session", err)
 }
 
 func (s *ChannelService) CreateThreadInTx(ctx context.Context, tx *db.Tx, thread NewThread) error {
@@ -215,7 +164,7 @@ func (s *ChannelService) AllChannels(ctx context.Context) ([]ChannelRow, error) 
 	}
 	out := make([]ChannelRow, 0, len(rows))
 	for _, r := range rows {
-		ch, err := decodeChannelRow(sqlitegen.ChannelGetByIDRow(r))
+		ch, err := decodeChannelRow(r)
 		if err != nil {
 			return nil, err
 		}
@@ -248,26 +197,24 @@ func (s *ChannelService) AllChannelsWithReadCursor(ctx context.Context, particip
 	}
 	var out []ChannelWithReadRow
 	for _, r := range rows {
-		ch, err := decodeChannelRow(sqlitegen.ChannelGetByIDRow{
-			ID:                r.ID,
-			Type:              r.Type,
-			IsDefault:         r.IsDefault,
-			RootID:            r.RootID,
-			RootNumber:        r.RootNumber,
-			LastNumber:        r.LastNumber,
-			ReplyCount:        r.ReplyCount,
-			CreatedAt:         r.CreatedAt,
-			Name:              r.Name,
-			Description:       r.Description,
-			Repo:              r.Repo,
-			ParentID:          r.ParentID,
-			Revision:          r.Revision,
-			Category:          r.Category,
-			Position:          r.Position,
-			ArchivedAt:        r.ArchivedAt,
-			Notify:            r.Notify,
-			Orchestrator:      r.Orchestrator,
-			ResidentSessionID: r.ResidentSessionID,
+		ch, err := decodeChannelRow(sqlitegen.Channel{
+			ID:          r.ID,
+			Type:        r.Type,
+			IsDefault:   r.IsDefault,
+			RootID:      r.RootID,
+			RootNumber:  r.RootNumber,
+			LastNumber:  r.LastNumber,
+			ReplyCount:  r.ReplyCount,
+			CreatedAt:   r.CreatedAt,
+			Name:        r.Name,
+			Description: r.Description,
+			Repo:        r.Repo,
+			ParentID:    r.ParentID,
+			Revision:    r.Revision,
+			Category:    r.Category,
+			Position:    r.Position,
+			ArchivedAt:  r.ArchivedAt,
+			Notify:      r.Notify,
 		})
 		if err != nil {
 			return nil, err
@@ -296,7 +243,7 @@ func (s *ChannelService) RecentChannels(ctx context.Context, n int64) ([]Channel
 	}
 	out := make([]ChannelRow, 0, len(rows))
 	for _, r := range rows {
-		ch, err := decodeChannelRow(sqlitegen.ChannelGetByIDRow(r))
+		ch, err := decodeChannelRow(r)
 		if err != nil {
 			return nil, err
 		}
@@ -545,6 +492,33 @@ func (s *ChannelService) AddParticipant(ctx context.Context, id string, kind pro
 		JoinedAt:      at,
 	})
 	return wrapErr("channel.add_participant", err)
+}
+
+// SeedRoomParticipantIfAbsent inserts a directory row and a room membership row only when
+// (channelID, participantID) has never been recorded, preserving any prior left_at removal.
+func (s *ChannelService) SeedRoomParticipantIfAbsent(ctx context.Context, channelID, participantID string, kind protocol.ActorKind, name string, agentID *string, at int64) error {
+	q := sqliteQ(s.db.writer())
+	if err := q.ChannelUpsertDirectoryParticipant(ctx, sqlitegen.ChannelUpsertDirectoryParticipantParams{
+		ParticipantID: participantID,
+		Kind:          string(kind),
+		Name:          name,
+		AgentID:       nullString(agentID),
+		JoinedAt:      at,
+	}); err != nil {
+		return wrapErr("channel.seed_room_participant.dir", err)
+	}
+	if strings.TrimSpace(channelID) == "" {
+		return nil
+	}
+	err := q.ChannelSeedRoomParticipantIfAbsent(ctx, sqlitegen.ChannelSeedRoomParticipantIfAbsentParams{
+		ChannelID:     channelID,
+		ParticipantID: participantID,
+		Kind:          string(kind),
+		Name:          name,
+		AgentID:       nullString(agentID),
+		JoinedAt:      at,
+	})
+	return wrapErr("channel.seed_room_participant.room", err)
 }
 
 func (s *ChannelService) Participants(ctx context.Context) ([]ParticipantRow, error) {

@@ -532,7 +532,7 @@ func (l *mossLiveLine) selectActionRuntime(ctx context.Context) (runtimeID strin
 		}
 	}
 	if d.Agent != nil {
-		if ag, ok := d.Agent.ResolveChannelAgent(ctx, protocol.DefaultOrchestrator); ok && strings.TrimSpace(ag.Runtime) != "" {
+		if ag, ok := d.Agent.FirstEnabledAgent(ctx); ok && strings.TrimSpace(ag.Runtime) != "" {
 			return ag.Runtime, modelOverride
 		}
 	}

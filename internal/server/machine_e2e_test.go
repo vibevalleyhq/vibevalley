@@ -198,9 +198,19 @@ func TestMachineE2ERemotePromptBashAndChannel(t *testing.T) {
 	mu.Unlock()
 
 	// 4. Channel multi-machine: /machine gpu-box, !echo chan-bash, and prompt turn.
+	opsBot := callServerTyped[protocol.Agent](t, app, protocol.EndpointAgentCreate, protocol.Agent{
+		Name:        "运维队友",
+		Code:        "opsbot",
+		Role:        protocol.AgentRoleWorker,
+		Mode:        protocol.AgentExecutionModeManaged,
+		PersonaMode: protocol.PersonaModeAppend,
+		Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
+		Enabled:     true,
+		Runtime:     "codex",
+	})
 	chID := callServerTyped[string](t, app, protocol.EndpointChannelCreate, protocol.ChannelRequest{
-		Name:         "ops-gpu",
-		Orchestrator: new("orchestrator"),
+		Name:    "ops-gpu",
+		Members: []string{opsBot.Id},
 	})
 	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.EndpointChannelMessageSend, protocol.SayRequest{
 		Id:   chID,
