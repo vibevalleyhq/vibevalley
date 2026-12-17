@@ -70,6 +70,7 @@ func EnsureUserToolPath() {
 
 type managedLiveSession struct {
 	sessionID string
+	machineID string
 	runtimeID string
 	cwd       string
 	sess      oarcore.Session
@@ -217,6 +218,10 @@ func (b *Bridge) OpenSession(ctx context.Context, req svcagent.LiveSessionOpen) 
 
 func (b *Bridge) getOrOpenManagedSession(ctx context.Context, req svcagent.LiveSessionOpen) (*managedLiveSession, error) {
 	EnsureUserToolPath()
+	machineID := strings.TrimSpace(req.MachineID)
+	if machineID == "" {
+		machineID = protocol.LocalMachineId
+	}
 	normRT := b.NormalizeRuntimeID(req.RuntimeID)
 	hostQuestions := true
 	if req.UserQuestions != nil {
@@ -231,7 +236,7 @@ func (b *Bridge) getOrOpenManagedSession(ctx context.Context, req svcagent.LiveS
 	}
 	b.liveMu.Unlock()
 	if existing != nil && !existing.isDead() {
-		if existing.runtimeID == normRT && existing.reconcileConfig(ctx, req, hostQuestions) {
+		if existing.machineID == machineID && existing.runtimeID == normRT && existing.reconcileConfig(ctx, req, hostQuestions) {
 			return existing, nil
 		}
 		if req.Resume == nil {
@@ -240,12 +245,33 @@ func (b *Bridge) getOrOpenManagedSession(ctx context.Context, req svcagent.LiveS
 		b.evictIdleSession(existing)
 	}
 
-	rt := b.resolveRuntime(normRT)
-	if rt == nil {
-		return nil, fmt.Errorf("runtimebridge: unknown runtime %q", req.RuntimeID)
+	var rt oarcore.Runtime
+	if machineID == protocol.LocalMachineId {
+		rt = b.resolveRuntime(normRT)
+		if rt == nil {
+			return nil, fmt.Errorf("runtimebridge: unknown runtime %q", req.RuntimeID)
+		}
+	} else {
+		if b.Machines == nil {
+			return nil, fmt.Errorf("runtimebridge: machine service unavailable for %q", machineID)
+		}
+		m := b.Machines.Registry().Get(machineID)
+		if m == nil {
+			return nil, fmt.Errorf("runtimebridge: remote machine %q is not registered", machineID)
+		}
+		if desc := m.Descriptor(); desc.Status != protocol.MachineStatusOnline {
+			return nil, fmt.Errorf("runtimebridge: remote machine %q is %s", machineID, desc.Status)
+		}
+		rt = m.Runtime(normRT)
+		if rt == nil && req.RuntimeID != "" && req.RuntimeID != normRT {
+			rt = m.Runtime(req.RuntimeID)
+		}
+		if rt == nil {
+			return nil, fmt.Errorf("runtimebridge: runtime %q not available on machine %q", req.RuntimeID, machineID)
+		}
 	}
 	cwd := strings.TrimSpace(req.Cwd)
-	if cwd == "" {
+	if cwd == "" && machineID == protocol.LocalMachineId {
 		cwd = os.TempDir()
 	}
 	var resumeOpt *string
@@ -296,6 +322,7 @@ func (b *Bridge) getOrOpenManagedSession(ctx context.Context, req svcagent.LiveS
 
 	ms := &managedLiveSession{
 		sessionID:           req.SessionID,
+		machineID:           machineID,
 		runtimeID:           normRT,
 		cwd:                 cwd,
 		sess:                sess,

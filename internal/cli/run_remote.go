@@ -32,7 +32,9 @@ func dispatchRemoteCommand(ctx context.Context, client *Client, cmdPath string, 
 	case "machine list":
 		return callRawPrint(ctx, client, "machine.list", nil), true
 	case "machine up":
-		return NewFailure(ExitOther, "NotImplemented", "machine up daemon requires runtime host registration"), true
+		return runMachineUp(ctx, client, root.Machine.Up), true
+	case "machine exec":
+		return runMachineExec(ctx, client, root.Machine.Exec), true
 	default:
 		return nil, false
 	}

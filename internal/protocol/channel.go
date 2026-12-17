@@ -178,6 +178,7 @@ type Channel struct {
 	Name         *string            `json:"name,omitempty"`
 	Description  string             `json:"description"`
 	Repo         *string            `json:"repo,omitempty"`
+	MachineId    *string            `json:"machineId,omitempty"`
 	SubjectKind  *SubjectKind       `json:"subjectKind"`
 	SubjectId    *string            `json:"subjectId,omitempty"`
 	LastNumber   *int64             `json:"lastNumber,omitempty"`
@@ -312,6 +313,7 @@ type SayRequest struct {
 type ChannelUpdate struct {
 	Description  *string   `json:"description,omitempty"`
 	Repo         *string   `json:"repo,omitempty"`
+	MachineId    *string   `json:"machineId,omitempty"`
 	Orchestrator *string   `json:"orchestrator,omitempty"`
 	Name         *string   `json:"name,omitempty"`
 	Category     *string   `json:"category,omitempty"`
@@ -407,6 +409,7 @@ type ChannelUpdateInput struct {
 	Id           string    `json:"id"`
 	Description  *string   `json:"description,omitempty"`
 	Repo         *string   `json:"repo,omitempty"`
+	MachineId    *string   `json:"machineId,omitempty"`
 	Orchestrator *string   `json:"orchestrator,omitempty"`
 	Name         *string   `json:"name,omitempty"`
 	Category     *string   `json:"category,omitempty"`

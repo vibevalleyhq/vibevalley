@@ -165,6 +165,22 @@ func (s *Service) AcceptConnection(incoming <-chan machineproto.MachineWireFrame
 	})
 }
 
+// Exec runs a timeout-bounded bash command on the named machine (defaulting to LocalMachineID).
+func (s *Service) Exec(ctx context.Context, machineID string, req pool.ExecRequest) (pool.ExecResult, error) {
+	id := strings.TrimSpace(machineID)
+	if id == "" {
+		id = LocalMachineID
+	}
+	m := s.registry.Get(id)
+	if m == nil {
+		return pool.ExecResult{}, fmt.Errorf("machine `%s` is not registered", id)
+	}
+	if desc := m.Descriptor(); desc.Status != protocol.MachineStatusOnline {
+		return pool.ExecResult{}, fmt.Errorf("machine `%s` is %s", id, desc.Status)
+	}
+	return m.Exec(ctx, req)
+}
+
 // Close cancels background loops and closes all remote machine links.
 func (s *Service) Close() {
 	s.cancel()
@@ -217,9 +233,6 @@ func (s *Service) localInfo() protocol.MachineInfo {
 
 // List returns "local" first followed by all registered remote/sandbox machines sorted by ID.
 func (s *Service) List() []protocol.MachineInfo {
-	out := make([]protocol.MachineInfo, 0, 1+len(s.remotes))
-	out = append(out, s.localInfo())
-
 	s.remotesMu.RLock()
 	remotes := make([]protocol.MachineInfo, 0, len(s.remotes))
 	for _, m := range s.remotes {
@@ -228,6 +241,8 @@ func (s *Service) List() []protocol.MachineInfo {
 	s.remotesMu.RUnlock()
 
 	sort.Slice(remotes, func(i, j int) bool { return remotes[i].Id < remotes[j].Id })
+	out := make([]protocol.MachineInfo, 0, 1+len(remotes))
+	out = append(out, s.localInfo())
 	return append(out, remotes...)
 }
 
@@ -445,6 +460,11 @@ func (s *Service) driveConnection(incoming <-chan machineproto.MachineWireFrame,
 		case machineproto.MachineWireFrameTypeMachineSessionRecord:
 			if active != nil && frame.MachineSessionRecord != nil {
 				active.HandleSessionRecord(*frame.MachineSessionRecord)
+			}
+
+		case machineproto.MachineWireFrameTypeMachineExecResult:
+			if active != nil && frame.MachineExecResult != nil {
+				active.HandleExecResult(*frame.MachineExecResult)
 			}
 
 		case machineproto.MachineWireFrameTypeMachineAttachmentFetch:

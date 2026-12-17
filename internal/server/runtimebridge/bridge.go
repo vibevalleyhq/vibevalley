@@ -322,6 +322,44 @@ func (b *Bridge) MachineList() []protocol.MachineInfo {
 	return b.Machines.List()
 }
 
+// ExecMachine runs a timeout-bounded bash command on the local host or a connected remote machine.
+func (b *Bridge) ExecMachine(ctx context.Context, machineID string, req protocol.MachineExecInput) (protocol.MachineExecResult, *protocol.ApiError) {
+	if b.Machines == nil {
+		return protocol.MachineExecResult{}, protocol.NewApiError(protocol.BizCodeInternalError, "machine service is not initialized")
+	}
+	id := strings.TrimSpace(machineID)
+	if id == "" {
+		id = protocol.LocalMachineId
+	}
+	var cwd string
+	if req.Cwd != nil {
+		cwd = strings.TrimSpace(*req.Cwd)
+	}
+	var timeout time.Duration
+	if req.TimeoutMs != nil && *req.TimeoutMs > 0 {
+		timeout = time.Duration(*req.TimeoutMs) * time.Millisecond
+	}
+	res, err := b.Machines.Exec(ctx, id, pool.ExecRequest{
+		Command: req.Command,
+		Cwd:     cwd,
+		Timeout: timeout,
+	})
+	if err != nil {
+		return protocol.MachineExecResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	return protocol.MachineExecResult{
+		MachineId:  id,
+		Command:    strings.TrimSpace(req.Command),
+		Cwd:        res.Cwd,
+		Stdout:     res.Stdout,
+		Stderr:     res.Stderr,
+		ExitCode:   res.ExitCode,
+		DurationMs: res.DurationMs,
+		TimedOut:   res.TimedOut,
+		Truncated:  res.Truncated,
+	}, nil
+}
+
 // Gateway returns the in-process 2-tool progressive GatewayExtension attached to Vivian, if any.
 func (b *Bridge) Gateway() *vivianplugin.GatewayExtension { return b.gateway }
 

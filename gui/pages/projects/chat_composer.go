@@ -336,7 +336,10 @@ func buildComposerSnapshot(s *shell.Shell, pg *Page, opts ChatComposerOptions) c
 	hintOpen := pg.ux.ShortcutHintOpen
 	compacted := opts.SessionID != "" && opts.SessionID == pg.ux.CompactedSessionID
 	_, steerLabel, steerRT, steerRunning := pg.crewSteerSnapshotLocked(opts.SessionID)
+	activeMachineID := pg.activeMachineIDLocked()
 	pg.mu.Unlock()
+	machines := machineOptionsForShell(s, zh)
+	machineMenuOpen := pg.MachineMenuSig != nil && pg.MachineMenuSig.Peek()
 	quoteText, quoteSource := getComposerQuote(pg, opts.SessionID)
 
 	return chat.ComposerSnapshot{
@@ -347,11 +350,14 @@ func buildComposerSnapshot(s *shell.Shell, pg *Page, opts ChatComposerOptions) c
 		ActiveRuntime:      opts.ActiveRuntime,
 		ActiveModel:        opts.ActiveModel,
 		ActiveEffort:       modelEffort(opts.Runtimes, opts.ActiveRuntime, opts.ActiveModel, opts.ActiveEffort, efforts),
+		ActiveMachineID:    activeMachineID,
+		ActiveMachineLabel: activeMachineLabel(machines, activeMachineID, zh),
 		ModelsLoading:      opts.ModelsLoading, ModelsFailed: opts.ModelsFailed,
 		PermissionMode:        string(opts.PermissionMode),
 		UserQuestionsOff:      opts.UserQuestionsOff,
 		Agents:                buildAgentOptions(opts),
 		Models:                models,
+		Machines:              machines,
 		EffortLevels:          efforts,
 		SlashCommands:         slashCommandInputs(opts.SlashCommands),
 		MentionFiles:          rankedMentions,
@@ -366,6 +372,7 @@ func buildComposerSnapshot(s *shell.Shell, pg *Page, opts ChatComposerOptions) c
 		QuotaOpen:             opts.QuotaOpen,
 		Quota:                 buildRuntimeQuotaSummary(s, opts, zh),
 		ModelMenuOpen:         opts.ModelMenuOpen,
+		MachineMenuOpen:       machineMenuOpen,
 		ModeMenuOpen:          opts.ModeMenuOpen,
 		SwarmOpen:             opts.SwarmOpen,
 		Swarm:                 toChatSwarmView(opts.Swarm),
@@ -418,6 +425,7 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 		DraftSig:         pg.ChatDraft,
 		FocusedSig:       pg.ComposerFocusedSig,
 		ModelMenuSig:     pg.ModelMenuSig,
+		MachineMenuSig:   pg.MachineMenuSig,
 		ModeMenuSig:      pg.ModeMenuSig,
 		TelemetryOpenSig: pg.TelemetryOpenSig,
 		QuotaOpenSig:     pg.QuotaOpenSig,
@@ -591,6 +599,8 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 		OnModelMenuWatch: func(_ bool) {
 			pg.bumpDomains(s, DomainComposer)
 		},
+		OnToggleMachineMenu: func() { pg.toggleMachineMenu(s) },
+		OnSelectMachine:     func(id string) { pg.selectChatMachine(s, id) },
 		OnToggleModeMenu: func() {
 			opening := pg.ModeMenuSig != nil && !pg.ModeMenuSig.Peek()
 			if pg.ModeMenuSig != nil {
@@ -719,9 +729,13 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 		},
 		OnClosePopovers: func() bool {
 			modelWas := pg.ModelMenuSig != nil && pg.ModelMenuSig.Peek()
+			machineWas := pg.MachineMenuSig != nil && pg.MachineMenuSig.Peek()
 			modeWas := pg.ModeMenuSig != nil && pg.ModeMenuSig.Peek()
 			if modelWas {
 				pg.ModelMenuSig.Set(false)
+			}
+			if machineWas {
+				pg.MachineMenuSig.Set(false)
 			}
 			if modeWas {
 				pg.ModeMenuSig.Set(false)
@@ -735,7 +749,7 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 				pg.QuotaOpenSig.Set(false)
 			}
 			pg.mu.Lock()
-			closed := modelWas || modeWas || telWas || quotaWas || pg.TaskHudOpen
+			closed := modelWas || machineWas || modeWas || telWas || quotaWas || pg.TaskHudOpen
 			pg.TaskHudOpen = false
 			pg.mu.Unlock()
 			if closed {

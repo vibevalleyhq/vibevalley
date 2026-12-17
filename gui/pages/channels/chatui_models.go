@@ -181,6 +181,8 @@ func BuildChannelSlashCommandCandidates(zh bool) []ChannelNameable {
 	if zh {
 		return []ChannelNameable{
 			{Token: "/status", Name: "查看 Bot 状态、权限模式与排队数", Note: "零 Token"},
+			{Token: "/machine", Name: "查看或切换频道执行机器 (/machine <id>)", Note: "零 Token"},
+			{Token: "/bash ", Name: "在当前频道机器直接执行 bash 命令 (或 !cmd)", Note: "零 Token"},
 			{Token: "/mode edits", Name: "切换到允许编辑模式 (acceptEdits)", Note: "权限"},
 			{Token: "/mode plan", Name: "切换到只读规划模式 (plan)", Note: "权限"},
 			{Token: "/mode ask", Name: "切换到逐次审批模式 (ask)", Note: "权限"},
@@ -194,6 +196,8 @@ func BuildChannelSlashCommandCandidates(zh bool) []ChannelNameable {
 	}
 	return []ChannelNameable{
 		{Token: "/status", Name: "Inspect Bot status, permission mode & queue", Note: "0-token"},
+		{Token: "/machine", Name: "List or switch target machine (/machine <id>)", Note: "0-token"},
+		{Token: "/bash ", Name: "Run bash directly on active machine (or !cmd)", Note: "0-token"},
 		{Token: "/mode edits", Name: "Switch to acceptEdits mode", Note: "mode"},
 		{Token: "/mode plan", Name: "Switch to read-only plan mode", Note: "mode"},
 		{Token: "/mode ask", Name: "Switch to ask-before-tool mode", Note: "mode"},

@@ -27,6 +27,7 @@ type Deps struct {
 	ChannelRepo   *store.ChannelService
 	UserRepo      *store.UserService
 	StorageRepo   *store.StorageService
+	KV            *store.KVService
 	Storage       storage.Backend
 	BeginTx       func(ctx context.Context) (*db.Tx, error)
 	Clock         kitcore.Clock
@@ -37,11 +38,13 @@ type Deps struct {
 // Service owns collaboration channels, threads, messages, reactions, pins,
 // and unread tracking backed by store.ChannelService.
 type Service struct {
-	mu            sync.Mutex
-	chRepo        *store.ChannelService
-	userRepo      *store.UserService
-	storageRepo   *store.StorageService
-	storage       storage.Backend
+	mu              sync.Mutex
+	chRepo          *store.ChannelService
+	userRepo        *store.UserService
+	storageRepo     *store.StorageService
+	kv              *store.KVService
+	machineBindings map[string]string
+	storage         storage.Backend
 	beginTx       func(ctx context.Context) (*db.Tx, error)
 	clock         kitcore.Clock
 	resolveHandle func(ctx context.Context, raw string) (*store.UserRow, error)
@@ -59,6 +62,7 @@ func Open(ctx context.Context, deps Deps) *Service {
 		chRepo:        deps.ChannelRepo,
 		userRepo:      deps.UserRepo,
 		storageRepo:   deps.StorageRepo,
+		kv:            deps.KV,
 		storage:       deps.Storage,
 		beginTx:       deps.BeginTx,
 		clock:         clk,
@@ -96,7 +100,9 @@ func (c *Service) SetOnNewMessage(fn func(ctx context.Context, msg protocol.Chat
 
 func (c *Service) rowToChannel(ctx context.Context, r store.ChannelRow) protocol.Channel {
 	read, _ := c.chRepo.ReadCursor(ctx, localUserParticipant, r.ID)
-	return rowToChannelWithRead(r, read)
+	ch := rowToChannelWithRead(r, read)
+	c.applyChannelMachine(ctx, &ch)
+	return ch
 }
 
 func rowToChannelWithRead(r store.ChannelRow, read *int64) protocol.Channel {
@@ -335,9 +341,21 @@ func (c *Service) Update(ctx context.Context, req protocol.ChannelUpdateInput) *
 		if err := c.chRepo.UpdateChannelInTx(ctx, tx, req.Id, desc, repo, orch, now); err != nil {
 			return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
-		// Reset resident session when bound agent or repository changes so the next message opens a fresh session with the new profile/cwd.
+		// Reset resident session when bound agent, repository, or machine changes so the next message opens a fresh session with the new profile/cwd/machine.
 		if (orchChanged || repoChanged) && orch != nil {
 			if err := c.chRepo.SetResidentSessionInTx(ctx, tx, req.Id, nil, now); err != nil {
+				return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+			}
+		}
+	}
+	if req.MachineId != nil {
+		prevMachine := c.ChannelMachine(ctx, req.Id)
+		nextMachine := strings.TrimSpace(*req.MachineId)
+		if nextMachine == protocol.LocalMachineId {
+			nextMachine = ""
+		}
+		if prevMachine != nextMachine {
+			if err := c.chRepo.SetResidentSessionInTx(ctx, tx, req.Id, nil, c.nowMS()); err != nil {
 				return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 			}
 		}
@@ -349,6 +367,12 @@ func (c *Service) Update(ctx context.Context, req protocol.ChannelUpdateInput) *
 	}
 	if _, err := tx.Commit(); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	if req.MachineId != nil {
+		if err := c.SetChannelMachine(ctx, req.Id, *req.MachineId); err != nil {
+			return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+		}
+		return nil
 	}
 	c.notifySlices(ctx, protocol.SliceMaskCollab)
 	return nil

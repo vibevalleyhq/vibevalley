@@ -289,6 +289,26 @@ type MachineWireError struct {
 	Message   string  `json:"message"`
 }
 
+type MachineExec struct {
+	RequestId string  `json:"requestId"`
+	Command   string  `json:"command"`
+	Cwd       *string `json:"cwd,omitempty"`
+	TimeoutMs *int64  `json:"timeoutMs,omitempty"`
+}
+
+type MachineExecResult struct {
+	RequestId  string  `json:"requestId"`
+	Ok         bool    `json:"ok"`
+	Cwd        string  `json:"cwd,omitempty"`
+	Stdout     string  `json:"stdout,omitempty"`
+	Stderr     string  `json:"stderr,omitempty"`
+	ExitCode   int     `json:"exitCode"`
+	DurationMs int64   `json:"durationMs"`
+	TimedOut   bool    `json:"timedOut,omitempty"`
+	Truncated  bool    `json:"truncated,omitempty"`
+	Error      *string `json:"error,omitempty"`
+}
+
 type MachineWireFrameType string
 
 const (
@@ -309,6 +329,8 @@ const (
 	MachineWireFrameTypeMachineMcpResponse     MachineWireFrameType = "mcp.response"
 	MachineWireFrameTypeMachineAttachmentFetch MachineWireFrameType = "attachment.fetch"
 	MachineWireFrameTypeMachineAttachmentData  MachineWireFrameType = "attachment.data"
+	MachineWireFrameTypeMachineExec            MachineWireFrameType = "machine.exec"
+	MachineWireFrameTypeMachineExecResult      MachineWireFrameType = "machine.execResult"
 	MachineWireFrameTypeMachineWireError       MachineWireFrameType = "error"
 )
 
@@ -332,6 +354,8 @@ type MachineWireFrame struct {
 	MachineMcpResponse     *MachineMcpResponse     `json:"-"`
 	MachineAttachmentFetch *MachineAttachmentFetch `json:"-"`
 	MachineAttachmentData  *MachineAttachmentData  `json:"-"`
+	MachineExec            *MachineExec            `json:"-"`
+	MachineExecResult      *MachineExecResult      `json:"-"`
 	MachineWireError       *MachineWireError       `json:"-"`
 }
 
@@ -371,6 +395,10 @@ func (f MachineWireFrame) MarshalJSON() ([]byte, error) {
 		return protocol.MarshalTagged("MachineWireFrame", "type", f.Type, f.MachineAttachmentFetch)
 	case MachineWireFrameTypeMachineAttachmentData:
 		return protocol.MarshalTagged("MachineWireFrame", "type", f.Type, f.MachineAttachmentData)
+	case MachineWireFrameTypeMachineExec:
+		return protocol.MarshalTagged("MachineWireFrame", "type", f.Type, f.MachineExec)
+	case MachineWireFrameTypeMachineExecResult:
+		return protocol.MarshalTagged("MachineWireFrame", "type", f.Type, f.MachineExecResult)
 	case MachineWireFrameTypeMachineWireError:
 		return protocol.MarshalTagged("MachineWireFrame", "type", f.Type, f.MachineWireError)
 	default:
@@ -419,6 +447,10 @@ func (f *MachineWireFrame) UnmarshalJSON(data []byte) error {
 		return protocol.UnmarshalTagged(data, &f.MachineAttachmentFetch)
 	case MachineWireFrameTypeMachineAttachmentData:
 		return protocol.UnmarshalTagged(data, &f.MachineAttachmentData)
+	case MachineWireFrameTypeMachineExec:
+		return protocol.UnmarshalTagged(data, &f.MachineExec)
+	case MachineWireFrameTypeMachineExecResult:
+		return protocol.UnmarshalTagged(data, &f.MachineExecResult)
 	case MachineWireFrameTypeMachineWireError:
 		return protocol.UnmarshalTagged(data, &f.MachineWireError)
 	default:

@@ -9,6 +9,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/widgets"
+	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
@@ -35,6 +36,7 @@ func (pg *Page) defaultSessionUILocked(fallbackRuntime string) *SessionUIState {
 		ActiveRuntime:        rt,
 		ActiveModel:          defModel,
 		ActiveEffort:         "medium",
+		ActiveMachineID:      protocol.LocalMachineId,
 		ActivePermissionMode: defaultPermissionModeForRuntime(rt),
 		CopiedKeys:           make(map[string]bool),
 		ChatExpandedKeys:     make(map[string]bool),
@@ -113,6 +115,7 @@ func (pg *Page) saveActiveSessionUILocked(draft string) {
 		ActiveAgentID:        pg.ActiveAgentID,
 		ActiveModel:          pg.ActiveModel,
 		ActiveEffort:         pg.ActiveEffort,
+		ActiveMachineID:      pg.ActiveMachineID,
 		ActivePermissionMode: pg.ActivePermissionMode,
 		DisableUserQuestions: pg.DisableUserQuestions,
 		UserPickedRuntime:    pg.UserPickedRuntime,
@@ -199,6 +202,11 @@ func (pg *Page) restoreSessionUILocked(key SessionUIKey, fallbackRuntime string)
 	pg.ActiveAgentID = ui.ActiveAgentID
 	pg.ActiveModel = ui.ActiveModel
 	pg.ActiveEffort = ui.ActiveEffort
+	if ui.ActiveMachineID != "" {
+		pg.ActiveMachineID = ui.ActiveMachineID
+	} else {
+		pg.ActiveMachineID = protocol.LocalMachineId
+	}
 	pg.DisableUserQuestions = ui.DisableUserQuestions
 	if ui.ActivePermissionMode != "" {
 		pg.ActivePermissionMode = ui.ActivePermissionMode

@@ -180,6 +180,9 @@ func (a *Service) SessionOpenWorkspace(ctx context.Context, req protocol.Session
 	mode := protocol.SessionModeInteractive
 	subj, bindings, primaryRepo := buildWorkspaceSessionSubject(req)
 	machine := protocol.LocalMachineId
+	if req.MachineId != nil && strings.TrimSpace(*req.MachineId) != "" {
+		machine = strings.TrimSpace(*req.MachineId)
+	}
 	sess := protocol.Session{
 		Id:         id,
 		Controller: protocol.SessionControllerUser,
@@ -361,8 +364,13 @@ func (a *Service) startLiveTurn(
 			appendSys = &p
 		}
 	}
+	machineID := protocol.LocalMachineId
+	if s.Machine != nil && strings.TrimSpace(*s.Machine) != "" {
+		machineID = strings.TrimSpace(*s.Machine)
+	}
 	openReq := LiveSessionOpen{
 		SessionID:          s.Id,
+		MachineID:          machineID,
 		RuntimeID:          rtID,
 		Cwd:                cwd,
 		PermissionMode:     protocol.SessionPermissionModeBypass,

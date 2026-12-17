@@ -391,8 +391,8 @@ func TestVV080_UnimplementedStubsHiddenFromHelp(t *testing.T) {
 	if code != ExitOK {
 		t.Fatalf("machine --help failed (%d): %s", code, errOut)
 	}
-	if strings.Contains(machineHelp, "\n  up ") || strings.Contains(machineHelp, "machine up") {
-		t.Fatalf("expected machine up to be hidden from machine --help, got:\n%s", machineHelp)
+	if !strings.Contains(machineHelp, "up") || !strings.Contains(machineHelp, "exec") {
+		t.Fatalf("expected machine up and exec in machine --help, got:\n%s", machineHelp)
 	}
 
 	// Direct invocation preserves existing behavior.
@@ -401,7 +401,7 @@ func TestVV080_UnimplementedStubsHiddenFromHelp(t *testing.T) {
 		t.Fatalf("expected direct motion init to return ExitOther/Motion, got %d %s", code, errOut)
 	}
 	code, _, errOut = runVV080CLI(context.Background(), home, "machine", "up")
-	if code != ExitOther || decodeFailureTag(t, errOut) != "NotImplemented" {
-		t.Fatalf("expected direct machine up to return ExitOther/NotImplemented, got %d %s", code, errOut)
+	if code != ExitUsage || decodeFailureTag(t, errOut) != "MissingAuth" {
+		t.Fatalf("expected direct machine up without auth to return ExitUsage/MissingAuth, got %d %s", code, errOut)
 	}
 }

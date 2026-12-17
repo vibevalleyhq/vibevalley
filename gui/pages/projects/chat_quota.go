@@ -172,6 +172,7 @@ func syncAllComposerPopoverLayers(s *shell.Shell, pg *Page) {
 		})
 	}
 	bind("chat-model-popover", pg.ModelMenuSig)
+	bind("chat-machine-popover", pg.MachineMenuSig)
 	bind("chat-permission-popover", pg.ModeMenuSig)
 	bind("chat-telemetry-popover", pg.TelemetryOpenSig)
 	bind("chat-quota-popover", pg.QuotaOpenSig)

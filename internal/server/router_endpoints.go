@@ -169,6 +169,7 @@ func (r *Router) registerEndpoints() {
 	bindInVoidErr(r, protocol.EndpointMemoryDelete, r.d.agent.MemoryDelete)
 	bindInOutErr(r, protocol.EndpointMemoryPreviewDelete, r.d.agent.MemoryPreviewDelete)
 	bindOut(r, protocol.EndpointMachineList, r.d.agent.MachineList)
+	bindInOutErr(r, protocol.EndpointMachineExec, r.d.agent.MachineExec)
 
 	// ── Repo / GitHub / Project ──────────────────────────────────────────────
 	bindOut(r, protocol.EndpointGithubGet, func(context.Context) protocol.GitHubStatus { return r.d.repo.GitHubGet() })

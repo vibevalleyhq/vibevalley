@@ -351,6 +351,7 @@
 | 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
 |---|---|---|---|---|---|---|
 | `machine.list` | 列出 machine 列表 | `/api/v1/machine/list` | ✓ | ✓ |   |   |
+| `machine.exec` | 执行 machine.exec 操作 | `/api/v1/machine/exec` | ✓ |   |   |   |
 
 ## game
 

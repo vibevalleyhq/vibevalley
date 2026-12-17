@@ -204,6 +204,7 @@ type SessionContextFile struct {
 type SessionOpenWorkspaceInput struct {
 	SessionId      *string                `json:"sessionId,omitempty"`
 	ProjectId      *ProjectId             `json:"projectId,omitempty"`
+	MachineId      *string                `json:"machineId,omitempty"`
 	Runtime        string                 `json:"runtime"`
 	Profile        *string                `json:"profile,omitempty"`
 	Cwd            *string                `json:"cwd,omitempty"`

@@ -335,9 +335,10 @@ func (o *Orchestration) executeChannelAgentBatch(ctx context.Context, laneKey st
 		return
 	}
 	bindingChannelID, repoName, existingSessID := o.resolveChannelBindingState(ctx, chRow, laneKey, last.isDefault)
+	effectiveMachine := o.resolveChannelMachine(ctx, chRow, ag)
 
 	cwd := ""
-	if repoName != "" && o.repo != nil {
+	if effectiveMachine == protocol.LocalMachineId && repoName != "" && o.repo != nil {
 		if resolved, ok := o.repo.ResolvePath(repoName); ok {
 			cwd = resolved
 		}
@@ -350,6 +351,7 @@ func (o *Orchestration) executeChannelAgentBatch(ctx context.Context, laneKey st
 		ChannelTitle:      chTitle,
 		RepoName:          repoName,
 		Cwd:               cwd,
+		MachineID:         effectiveMachine,
 		Agent:             ag,
 	})
 	if apiErr != nil || sessID == "" {

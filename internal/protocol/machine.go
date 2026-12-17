@@ -146,3 +146,23 @@ func (m MachineInfo) MarshalJSON() ([]byte, error) {
 	cp.Runtimes = NonNilSlice(cp.Runtimes)
 	return json.Marshal(cp)
 }
+
+type MachineExecInput struct {
+	MachineId string  `json:"machineId"`
+	Command   string  `json:"command"`
+	Cwd       *string `json:"cwd,omitempty"`
+	TimeoutMs *int64  `json:"timeoutMs,omitempty"`
+	SessionId *string `json:"sessionId,omitempty"`
+}
+
+type MachineExecResult struct {
+	MachineId  string `json:"machineId"`
+	Command    string `json:"command"`
+	Cwd        string `json:"cwd"`
+	Stdout     string `json:"stdout"`
+	Stderr     string `json:"stderr"`
+	ExitCode   int    `json:"exitCode"`
+	DurationMs int64  `json:"durationMs"`
+	TimedOut   bool   `json:"timedOut,omitempty"`
+	Truncated  bool   `json:"truncated,omitempty"`
+}
