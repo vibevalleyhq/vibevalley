@@ -27,7 +27,7 @@ func (pg *Page) renderChannelHeaderBar(s *shell.Shell, p design.Palette, ex *cha
 		})
 	}, func() {
 		pg.renderChannelResidentAgentChip(s, p, ex, ch, id)
-		design.IconButton("record", locales.ChannelsVoiceMode(), s.Voice.Snapshot().Active, p).OnClick(func() {
+		design.IconButton("mic", locales.ChannelsVoiceMode(), s.Voice.Snapshot().Active, p).OnClick(func() {
 			if s.Voice.Snapshot().Active {
 				s.Voice.StopCall()
 			} else {

@@ -533,9 +533,9 @@ func renderDashboardSecondaryCollapsible(
 			}).
 			Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(8), style.MinWidth(0), style.Grow(1)).Children(func() {
-					toggleIcon := "expand"
+					toggleIcon := "chevronRight"
 					if open {
-						toggleIcon = "collapse"
+						toggleIcon = "chevronDown"
 					}
 					design.Icon(toggleIcon, 12, p.Muted)
 					design.Text(uxText(s, "运行态指标与脉冲", "Secondary Metrics & Pulse"), design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))

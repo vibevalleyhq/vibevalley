@@ -49,7 +49,7 @@ func renderMeetingControls(p design.Palette, player *myui.VideoPlayer) {
 		ready := player != nil && player.Ready() && player.Err() == nil
 		icon, label := "play", locales.CommonPlay()
 		if ready && player.IsPlaying() {
-			icon, label = "stop", locales.CommonPause()
+			icon, label = "pause", locales.CommonPause()
 		}
 		btn := design.ActionButtonWithIcon(icon, label, design.ButtonSecondary, p).Label("media-video-play").Disabled(!ready)
 		if ready {

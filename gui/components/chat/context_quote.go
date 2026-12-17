@@ -128,11 +128,11 @@ var (
 		style.Justify(style.Center),
 		style.NoShrink(true),
 	)
-	msgActionsChromeHidden = style.Of(
+	msgActionsChromeQuiet = style.Of(
 		style.Direction(style.Horizontal),
 		style.Align(style.Center),
 		style.Gap(3),
-		style.Opacity(0.01),
+		style.Opacity(0.42),
 		style.GroupHover(style.Opacity(1)),
 		style.FocusWithin(style.Opacity(1)),
 	)
@@ -172,7 +172,7 @@ func ContextQuote(p design.Palette, props ContextQuoteProps) myui.Element {
 	source := strings.TrimSpace(props.Source)
 	isCode := props.IsCode || looksLikeCodeOrFileSource(source)
 
-	iconName := "reply"
+	iconName := "quote"
 	if isCode {
 		iconName = "file"
 	}

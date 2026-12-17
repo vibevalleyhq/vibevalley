@@ -367,7 +367,7 @@ func (pg *Page) RenderFloatingMessageToolbar(s *shell.Shell, p design.Palette, m
 				root := protocol.ChatMessage{Id: msg.ID, Channel: msg.ChannelID, Name: msg.Author, Text: msg.Text, At: msg.At}
 				pg.OpenChannelPanel(s, ChannelPanelThread, &root)
 			})
-			floatingToolbarIconBtn("msg-share-"+string(msg.ID), shareTip, "upload", 14, p.Ink, p.Hover, func() {
+			floatingToolbarIconBtn("msg-share-"+string(msg.ID), shareTip, "share", 14, p.Ink, p.Hover, func() {
 				pg.openChannelMessageShareCard(s, msg)
 			})
 			moreCol := p.Ink

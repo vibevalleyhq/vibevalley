@@ -415,7 +415,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 								pg.track(s)
 								tl := pg.snapshotChannelTimeline(s)
 								voiceActive := s.Voice.Snapshot().Active
-								design.IconButton("record", locales.ChannelsVoiceDictation(), voiceActive, p).Label("channel-composer-dictate").OnClick(func() {
+								design.IconButton("mic", locales.ChannelsVoiceDictation(), voiceActive, p).Label("channel-composer-dictate").OnClick(func() {
 									if voiceActive {
 										s.Voice.StopCall()
 									} else {

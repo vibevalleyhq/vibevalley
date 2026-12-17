@@ -23,8 +23,8 @@ func clonePix(img *image.RGBA) []byte {
 func TestKubaiLineAndLayeredCatalogsRenderAllIcons(t *testing.T) {
 	p := design.LightPalette
 	lineNames := design.AllIconNames()
-	if len(lineNames) != 124 {
-		t.Fatalf("expected 124 Kubai Line icons, got %d", len(lineNames))
+	if len(lineNames) != 147 {
+		t.Fatalf("expected 147 Kubai Line icons, got %d", len(lineNames))
 	}
 	layeredNames := design.AllLayeredIconNames()
 	if len(layeredNames) < 30 {

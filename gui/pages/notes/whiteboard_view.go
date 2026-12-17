@@ -239,7 +239,7 @@ func renderWhiteboardHUD(
 						Tooltip(locales.NotesRedo()).
 						Style(style.Width(28), style.Height(28), style.Align(style.Center), style.Justify(style.Center), style.Radius(design.DefaultRadii.MD), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
 						OnClick(func() { st.undoRedoWhiteboardRPC(s, true) }).
-						Children(func() { design.Icon("retry", 16, redoColor) })
+						Children(func() { design.Icon("redo", 16, redoColor) })
 				})
 			})
 

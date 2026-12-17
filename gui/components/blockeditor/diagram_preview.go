@@ -59,7 +59,7 @@ func Preview(p design.Palette, props PreviewProps) {
 					}
 					design.Tag(lbl, design.TagToneInfo, p)
 					myui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
-						design.CompactIconButton("minus", "Zoom out", design.CompactToneDefault, p).
+						design.CompactIconButton("zoomOut", "Zoom out", design.CompactToneDefault, p).
 							Label("pele-zoom-out").
 							OnClick(func() { zoomSig.Set(st.ZoomOut()) })
 						myui.Dynamic(func() {
@@ -69,7 +69,7 @@ func Preview(p design.Palette, props PreviewProps) {
 								Style(style.Height(22), style.PaddingX(6)).
 								OnClick(func() { zoomSig.Set(st.ResetZoom()) })
 						})
-						design.CompactIconButton("add", "Zoom in", design.CompactToneDefault, p).
+						design.CompactIconButton("zoomIn", "Zoom in", design.CompactToneDefault, p).
 							Label("pele-zoom-in").
 							OnClick(func() { zoomSig.Set(st.ZoomIn()) })
 						design.ActionButton("Code", design.ButtonSecondary, p).

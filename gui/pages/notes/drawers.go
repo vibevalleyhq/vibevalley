@@ -90,7 +90,7 @@ func renderNotesMorePopover(p design.Palette, s *shell.Shell, st *Page, activeEn
 				live := st.ServerSynced
 				st.mu.Unlock()
 				if !live {
-					design.MenuRow("log", locales.NotesChart(), "", false, p).Style(style.Width(style.Percent(100)), style.Height(28)).Label("notes-tab-chart").OnClick(func() {
+					design.MenuRow("chart", locales.NotesChart(), "", false, p).Style(style.Width(style.Percent(100)), style.Height(28)).Label("notes-tab-chart").OnClick(func() {
 						st.mu.Lock()
 						st.ActiveTab = notesTabChart
 						st.mu.Unlock()

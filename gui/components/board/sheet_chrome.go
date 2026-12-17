@@ -615,9 +615,9 @@ func SheetMore(p design.Palette, body func()) {
 			OnClick(func() { open.Set(!open.Peek()) }).
 			Children(func() {
 				myui.Show(open, func() {
-					design.Icon("collapse", 10, p.Muted)
+					design.Icon("chevronUp", 10, p.Muted)
 				}, func() {
-					design.Icon("expand", 10, p.Muted)
+					design.Icon("chevronDown", 10, p.Muted)
 				})
 				myui.Text(func() string {
 					if open.Get() {

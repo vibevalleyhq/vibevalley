@@ -540,7 +540,7 @@ func (s *Shell) renderRailNavSlot(it NavItem, badge navBadgeInfo, compact bool, 
 	}
 	slotW, slotH, iconSz, barTop := float32(64), float32(50), float32(24), float32(17)
 	if compact {
-		slotW, slotH, iconSz, barTop = 40, 40, 20, 12
+		slotW, slotH, iconSz, barTop = 40, 40, 22, 12
 	}
 
 	attrs := []style.Attr{

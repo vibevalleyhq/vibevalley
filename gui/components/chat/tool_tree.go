@@ -252,9 +252,9 @@ func renderSpineThinkingBlock(p design.Palette, props ThinkingBlockProps, headin
 										design.Text(heading, design.RoleMuted, p, style.SingleLine(true))
 									}
 									if body != "" {
-										chev := "next"
+										chev := "chevronRight"
 										if props.Open {
-											chev = "moveDown"
+											chev = "chevronDown"
 										}
 										design.Icon(chev, 11, p.Faint)
 									}
@@ -582,9 +582,9 @@ func FileChangeTree(p design.Palette, props FileChangeTreeProps) {
 										} else if anyFailed {
 											design.Icon("warn", 11.5, p.Berry)
 										}
-										chev := "next"
+										chev := "chevronRight"
 										if props.Open {
-											chev = "moveDown"
+											chev = "chevronDown"
 										}
 										design.Icon(chev, 11, p.Faint)
 									})

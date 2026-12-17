@@ -211,9 +211,9 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 				if props.IsGroupExpanded != nil {
 					expanded = props.IsGroupExpanded(groupKey, hasTracked)
 				}
-				chev := "next"
+				chev := "chevronRight"
 				if expanded {
-					chev = "moveDown"
+					chev = "chevronDown"
 				}
 				myui.Column().Style(style.Gap(1), style.Width(style.Percent(100))).Children(func() {
 					myui.ButtonBase().

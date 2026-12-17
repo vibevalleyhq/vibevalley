@@ -432,9 +432,9 @@ func SubagentTraceCard(p design.Palette, props SubagentTraceCardProps) myui.Elem
 					Children(func() {
 						design.IconReactive(func() string {
 							if exp.Get() {
-								return "moveDown"
+								return "chevronDown"
 							}
-							return "next"
+							return "chevronRight"
 						}, 11, func() style.Color { return p.Muted })
 						if running {
 							waterPulseDot(6, true, p.Water)

@@ -725,7 +725,7 @@ func renderComposerToolbar(p design.Palette, props ComposerProps, readSnap func(
 								props.OnToggleVoice()
 							}
 						}).
-						Children(func() { design.Icon("record", 14.5, micCol) })
+						Children(func() { design.Icon("mic", 14.5, micCol) })
 
 					if showStop {
 						myui.ButtonBase().

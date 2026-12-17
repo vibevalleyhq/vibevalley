@@ -313,7 +313,7 @@ func cachedRestLineSVG(kubaiID string, ic *flat.Icon, variant flat.Variant, stro
 
 // --- Catalog queries ---
 
-// IconCount returns the total number of registered workbench icons (124).
+// IconCount returns the total number of registered workbench icons (147).
 func IconCount() int {
 	return len(iconNames)
 }

@@ -94,7 +94,7 @@ func (pg *Page) renderInputs(p design.Palette, s *shell.Shell, task studioTask) 
 		field(locales.MediaDesignInstructions(), "media-instruction", pg.instruction)
 	}
 	if task.voice || task.kind == "design" {
-		design.ActionButtonWithIcon("call", locales.MediaVerifyMoss(), design.ButtonGhost, p).OnClick(func() {
+		design.ActionButtonWithIcon("plug", locales.MediaVerifyMoss(), design.ButtonGhost, p).OnClick(func() {
 			pg.callOp(s, protocol.EndpointVoiceMossVerify.Op(), nil, locales.MediaMossVoiceVerificationRequested())
 		})
 	}

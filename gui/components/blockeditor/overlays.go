@@ -221,7 +221,7 @@ func BatchBar(p design.Palette, props BatchBarProps) {
 					OnClick(props.OnIndent)
 			}
 			if props.OnOutdent != nil {
-				design.IconButton("back", "Shift+Tab", false, p).
+				design.IconButton("outdent", "Shift+Tab", false, p).
 					Label("batch-outdent").
 					Style(style.Height(24), style.PaddingX(8)).
 					OnClick(props.OnOutdent)

@@ -94,10 +94,10 @@ func renderTemplatesGallerySection(
 	runtimes []protocol.RuntimeInfo,
 ) {
 	toggleText := locales.AgentsShowTemplates()
-	toggleIcon := "next"
+	toggleIcon := "chevronRight"
 	if expanded {
 		toggleText = locales.AgentsHideTemplates()
-		toggleIcon = "collapse"
+		toggleIcon = "chevronDown"
 	}
 
 	myui.Column().

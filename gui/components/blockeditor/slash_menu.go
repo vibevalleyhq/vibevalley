@@ -96,35 +96,43 @@ func slashGroupLabel(g SlashCommandGroup) string {
 
 func slashCommandIcon(cmd SlashCommand) string {
 	switch cmd.ID {
-	case "h1", "h2", "h3":
-		return "hash"
+	case "h1":
+		return "heading1"
+	case "h2":
+		return "heading2"
+	case "h3":
+		return "heading3"
 	case "callout":
 		return "info"
 	case "quote":
-		return "reply"
+		return "quote"
 	case "code":
-		return "terminal"
+		return "code"
 	case "bulleted":
-		return "issues"
+		return "list"
 	case "numbered":
-		return "number"
+		return "listOrdered"
 	case "todo":
 		return "check"
 	case "toggle":
 		return "chevronRight"
 	case "columns":
-		return "sidebar"
+		return "columns"
 	case "table":
 		return "wbTable"
 	case "divider":
 		return "minus"
 	case "toc":
-		return "log"
+		return "toc"
 	case "pageBreak":
-		return "present"
+		return "pageBreak"
 	case "bookmark":
 		return "link"
-	case "chart", "diagram", "kpi", "compare":
+	case "chart", "kpi":
+		return "chart"
+	case "compare":
+		return "diff"
+	case "diagram":
 		return "artifacts"
 	case "math":
 		return "formula"

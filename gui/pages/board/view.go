@@ -708,7 +708,7 @@ func (pg *Page) renderBoardFilteredEmptyState(s *shell.Shell, p design.Palette, 
 					if len(tags) > 0 {
 						myui.Row().Label("board-active-filter-tags").Style(style.Gap(6), style.Wrap(true), style.Justify(style.Center)).Children(func() {
 							for _, tg := range tags {
-								design.TagWithIcon("filter", tg, design.TagToneNeutral, p)
+								design.TagWithIcon("tag", tg, design.TagToneNeutral, p)
 							}
 						})
 					}

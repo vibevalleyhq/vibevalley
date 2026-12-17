@@ -147,7 +147,7 @@ func MessageBubble(p design.Palette, props MessageBubbleProps) myui.Element {
 	}
 	shownText, _, _ = PrepareSafeDisplayText(shownText, 0, true)
 
-	actionsStyle := msgActionsChromeHidden
+	actionsStyle := msgActionsChromeQuiet
 	if props.Copied {
 		actionsStyle = msgActionsChromeVisible
 	}
@@ -243,7 +243,7 @@ type StreamingReplyProps struct {
 // and calm hover-revealed metadata/actions.
 func StreamingReply(p design.Palette, props StreamingReplyProps) myui.Element {
 	ts := FormatEventClock(props.TimeMs)
-	actionsStyle := msgActionsChromeHidden
+	actionsStyle := msgActionsChromeQuiet
 	if props.Copied {
 		actionsStyle = msgActionsChromeVisible
 	}
@@ -276,7 +276,7 @@ func StreamingReply(p design.Palette, props StreamingReplyProps) myui.Element {
 								OnClick(props.OnCopy)
 						}
 						if props.OnForward != nil {
-							design.CompactIconButton("reply", locales.ChatForwardToGeneral(), design.CompactToneDefault, p).
+							design.CompactIconButton("forward", locales.ChatForwardToGeneral(), design.CompactToneDefault, p).
 								Label(fmt.Sprintf("chat-forward-%d", props.Seq)).
 								OnClick(props.OnForward)
 						}
@@ -285,7 +285,7 @@ func StreamingReply(p design.Palette, props StreamingReplyProps) myui.Element {
 							if shareLbl == "" {
 								shareLbl = design.PickLocale(props.Zh, "分享卡片", "Share")
 							}
-							design.CompactIconButton("upload", shareLbl, design.CompactToneDefault, p).
+							design.CompactIconButton("share", shareLbl, design.CompactToneDefault, p).
 								Label(fmt.Sprintf("chat-share-%d", props.Seq)).
 								OnClick(props.OnShare)
 						}

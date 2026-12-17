@@ -54,11 +54,11 @@ func FormatActivityPayload(payload protocol.IssueActivityPayload) (icon, summary
 		return "agents", fmt.Sprintf("owner %s → %s", from, to), "muted"
 	case protocol.IssueActivityPayloadKindPriorityChanged:
 		if payload.PriorityChanged != nil {
-			return "bolt", fmt.Sprintf("priority %s → %s", payload.PriorityChanged.From, payload.PriorityChanged.To), "wheat"
+			return "priority", fmt.Sprintf("priority %s → %s", payload.PriorityChanged.From, payload.PriorityChanged.To), "wheat"
 		}
-		return "bolt", "priority changed", "muted"
+		return "priority", "priority changed", "muted"
 	case protocol.IssueActivityPayloadKindTagsChanged:
-		return "filter", formatListDelta("tags", payload.TagsChanged), "muted"
+		return "tag", formatListDelta("tags", payload.TagsChanged), "muted"
 	case protocol.IssueActivityPayloadKindParentChanged:
 		return "indent", fmt.Sprintf("parent %s → %s", optStrLabel(payload.ParentChanged, true), optStrLabel(payload.ParentChanged, false)), "muted"
 	case protocol.IssueActivityPayloadKindDependenciesChanged:

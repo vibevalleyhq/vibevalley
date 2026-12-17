@@ -367,7 +367,7 @@ func UserQuestionCard(p design.Palette, props UserQuestionCardProps) {
 					myui.Column().Style(style.Gap(5), style.Width(style.Percent(100))).Children(func() {
 						for idx, opt := range q.Options {
 							o := opt
-							bg, border, icon, iconCol := p.Page, p.Line, "choose", p.Muted
+							bg, border, icon, iconCol := p.Page, p.Line, "circle", p.Muted
 							if picked[o.ID] {
 								bg, border, icon, iconCol = p.OkSoft, p.Accent, "ticked", p.Accent
 							}

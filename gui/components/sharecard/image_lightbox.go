@@ -317,7 +317,7 @@ func (lb *Lightbox) RenderModal(p design.Palette) {
 													_ = hooks.WriteClipboardPNG(rawCopy)
 												}
 											})
-										design.ActionButtonWithIcon("upload", shareImageMenuLabel(loc), design.ButtonSecondary, p).
+										design.ActionButtonWithIcon("share", shareImageMenuLabel(loc), design.ButtonSecondary, p).
 											Label("image-lightbox-share").
 											OnClick(func() {
 												lb.open.Set(false)

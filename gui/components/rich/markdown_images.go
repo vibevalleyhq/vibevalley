@@ -425,7 +425,7 @@ func renderResolvedLocalImageEntry(
 					style.BorderWidth(1),
 					style.BorderColor(p.Line),
 				).Children(func() {
-					design.CompactIconButton("upload", "Share Card", design.CompactToneDefault, p).
+					design.CompactIconButton("share", "Share Card", design.CompactToneDefault, p).
 						Label("md-image-share").
 						OnClick(func() {
 							if raw, err := os.ReadFile(imgPath); err == nil && len(raw) > 0 {

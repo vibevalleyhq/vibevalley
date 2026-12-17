@@ -203,9 +203,9 @@ func UnifiedMilestoneIcon(kind protocol.MilestoneKind) string {
 	case protocol.MilestoneKindAssigneeChanged, protocol.MilestoneKindOwnerChanged:
 		return "agents"
 	case protocol.MilestoneKindPriorityChanged:
-		return "bolt"
+		return "priority"
 	case protocol.MilestoneKindTagsChanged:
-		return "filter"
+		return "tag"
 	case protocol.MilestoneKindParentChanged:
 		return "indent"
 	case protocol.MilestoneKindDependenciesChanged:

@@ -395,7 +395,7 @@ func renderNotesSidebar(p design.Palette, s *shell.Shell, st *Page, collapse fun
 									design.Icon("catalog", 14, p.Muted)
 									design.Text(locales.NotesAllRecent(), design.RoleBody, p, style.SingleLine(true))
 								})
-							design.IconButton("pin", locales.NotesStarred(), selected.favorites, p).Label("notes-filter-favorites").OnClick(func() {
+							design.IconButton("star", locales.NotesStarred(), selected.favorites, p).Label("notes-filter-favorites").OnClick(func() {
 								st.mu.Lock()
 								st.FavoritesOnly = !st.FavoritesOnly
 								st.mu.Unlock()
@@ -681,7 +681,7 @@ func renderNotesTopBar(p design.Palette, s *shell.Shell, st *Page, activeEntry n
 				} else {
 					design.IconButton("chat", locales.NotesComments(), commentActive, p).Label("notes-comments-toggle").OnClick(toggleComments)
 				}
-				design.IconButton("indent", locales.NotesOutline(), !outlineHidden && (railTab == "" || railTab == bizblock.CommentRailTabOutline), p).Label("notes-outline-toggle").OnClick(func() {
+				design.IconButton("toc", locales.NotesOutline(), !outlineHidden && (railTab == "" || railTab == bizblock.CommentRailTabOutline), p).Label("notes-outline-toggle").OnClick(func() {
 					setRail(bizblock.CommentRailTabOutline, !outlineHidden && (railTab == bizblock.CommentRailTabOutline || railTab == ""))
 				})
 			}
@@ -689,7 +689,7 @@ func renderNotesTopBar(p design.Palette, s *shell.Shell, st *Page, activeEntry n
 			if notesIsEn(s) {
 				shareTip = "Share Card"
 			}
-			design.IconButton("open", shareTip, false, p).Label("notes-share-card-btn").OnClick(func() {
+			design.IconButton("share", shareTip, false, p).Label("notes-share-card-btn").OnClick(func() {
 				st.openNotesShareCardStudio(s, activeEntry.Title, st.activeNoteExcerpt())
 			})
 			moreBtn := design.IconButton("more", locales.CommonMoreActions(), false, p).Label("notes-more-menu").OnClick(func() {

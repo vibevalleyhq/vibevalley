@@ -231,7 +231,7 @@ func TagEditor(p design.Palette, props TagEditorProps) {
 
 	Property(p, PropertyProps{
 		Label:      locales.BoardTags(),
-		Icon:       "filter",
+		Icon:       "tag",
 		AlignStart: true,
 		Inset:      true,
 		Value: func() {

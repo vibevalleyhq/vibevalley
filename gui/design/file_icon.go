@@ -80,10 +80,6 @@ func AllFileIconKinds() []FileIconKind {
 // Custom 24x24 vector silhouettes designed specifically for 11px-16px legibility.
 // Kinds omitted here delegate directly to their matching workbench icon ("folder", "image", etc.).
 var customFileIconShapes = map[FileIconKind][]IconShape{
-	FileKindFolderOpen: {
-		strokedRoundIcon("M3 18V7C3 5.34 4.34 4 6 4H9.1C9.8 4 10.45 4.35 10.84 4.94L11.86 6.46C12.25 7.05 12.9 7.4 13.6 7.4H18C19.66 7.4 21 8.74 21 10.4V11", 1.55),
-		strokedRoundIcon("M3 18.2L5.1 11.8C5.4 10.95 6.2 10.4 7.1 10.4H20.3C21.55 10.4 22.42 11.62 22.02 12.8L20.1 18.4C19.8 19.25 19 19.8 18.1 19.8H4.6C3.55 19.8 2.75 19.1 3 18.2Z", 1.55),
-	},
 	FileKindGo: {
 		strokedRoundIcon("M2.2 9.5H5.8", 1.65),
 		strokedRoundIcon("M1.6 12.5H4.8", 1.65),
@@ -177,6 +173,8 @@ func fallbackWorkbenchIcon(kind FileIconKind) string {
 	switch kind {
 	case FileKindFolder:
 		return "folder"
+	case FileKindFolderOpen:
+		return "folderOpen"
 	case FileKindShell:
 		return "terminal"
 	case FileKindGit:
@@ -443,9 +441,9 @@ func fileKindColor(kind FileIconKind, p Palette) style.Color {
 	}
 	switch kind {
 	case FileKindFolder:
-		return p.Muted
+		return pick(0x7c6f5f, 0xa89b8a)
 	case FileKindFolderOpen:
-		return pick(0x8c6f4a, 0xc8a87e)
+		return pick(0x8c6b43, 0xcba675)
 	case FileKindGo:
 		return pick(0x1f7a8c, 0x5eb3c4)
 	case FileKindTypeScript:
@@ -505,12 +503,34 @@ func fileKindColor(kind FileIconKind, p Palette) style.Color {
 // FileIcon renders a GPU-painted semantic file or folder vector icon sized to `size` DIPs.
 // Generic kinds delegate to animated Kubai Line icons; language badges render crisp custom glyphs.
 func FileIcon(nameOrPath string, isDir, expanded bool, size float32, p Palette) myui.Element {
+	return FileIconWithHover(nameOrPath, isDir, expanded, size, nil, p)
+}
+
+// FileIconWithHover renders a FileIcon whose Kubai Line hover micro-animation is coupled
+// to an enclosing row HoverGroup. Folders use Kubai's LineDuo variant for subtle surface depth.
+func FileIconWithHover(nameOrPath string, isDir, expanded bool, size float32, hg *HoverGroup, p Palette) myui.Element {
 	if size <= 0 {
 		size = DefaultIconSize
 	}
 	kind, col := ResolveFileIcon(nameOrPath, isDir, expanded, p)
 	if _, custom := customFileIconShapes[kind]; !custom {
-		return Icon(fallbackWorkbenchIcon(kind), size, col)
+		opts := IconOptions{
+			Size:       size,
+			Color:      col,
+			HoverGroup: hg,
+		}
+		if kind == FileKindFolder || kind == FileKindFolderOpen {
+			fillAlpha := float32(0.14)
+			if kind == FileKindFolderOpen {
+				fillAlpha = 0.19
+			}
+			if p.Dark {
+				fillAlpha += 0.05
+			}
+			opts.Variant = IconLineDuo
+			opts.FillColor = col.Alpha(fillAlpha)
+		}
+		return IconWithOptions(fallbackWorkbenchIcon(kind), opts)
 	}
 	return myui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true)).Draw(func(pt *myui.Painter, r myui.Rect) {
 		DrawFileIcon(pt, kind, r, col)

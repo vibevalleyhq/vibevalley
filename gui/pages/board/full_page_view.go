@@ -485,7 +485,7 @@ func (pg *Page) renderIssueSheetMain(
 					return
 				}
 				voiceActive := s.Voice.Snapshot().Active
-				design.IconButton("record", locales.BoardVoiceDictate(), voiceActive, p).Label("issue-voice-dictate").OnClick(func() {
+				design.IconButton("mic", locales.BoardVoiceDictate(), voiceActive, p).Label("issue-voice-dictate").OnClick(func() {
 					if s.Voice != nil {
 						if s.Voice.Snapshot().Active {
 							s.Voice.StopCall()

@@ -363,7 +363,7 @@ func (pg *Page) renderActiveMadeAndActivity(
 		actBadge := fmt.Sprintf("%d", diffCount)
 		myui.Column().Label("issue-activity-timeline").Style(style.Width(style.Percent(100))).Children(func() {
 			parts := design.Collapsible(ux.activityOpen, design.CollapsibleHeader{
-				Title: uxText(s, "文件变更", "Changed files"), Badge: actBadge, Icon: "log",
+				Title: uxText(s, "文件变更", "Changed files"), Badge: actBadge, Icon: "diff",
 			}, func() {
 				if ch != nil && diffCount > 0 {
 					myui.Column().Label("issue-diff-panel").Style(
