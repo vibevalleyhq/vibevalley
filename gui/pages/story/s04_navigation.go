@@ -133,7 +133,7 @@ func stories04Navigation() []StorySpec {
 				sel := myui.NewSignal(0)
 				items := []design.TabItem{
 					{ID: "overview", Label: "Overview", Icon: "catalog", Count: FixtureCount(d)},
-					{ID: "diff", Label: "Diff", Icon: "git", Count: 3},
+					{ID: "diff", Label: "Diff", Icon: "branch", Count: 3},
 					{ID: "logs", Label: "Logs", Icon: "terminal"},
 				}
 				myui.Dynamic(func() {
@@ -226,7 +226,7 @@ func stories04Navigation() []StorySpec {
 					design.MenuRow("copy", "Copy Link", "⌘C", false, p)
 					design.MenuRow("terminal", "Open Terminal", "⌘T", false, p)
 					design.MenuDivider(p)
-					design.MenuRow("trash", "Delete Item", "⌫", true, p)
+					design.MenuRow("delete", "Delete Item", "⌫", true, p)
 				})
 			},
 		},

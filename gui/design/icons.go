@@ -1,17 +1,21 @@
 package design
 
 import (
+	"math"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design/internal/kubai/flat"
+	"vibevalley.dev/vibevalley/gui/design/internal/kubai/layered"
 )
 
 // IconSize represents one of VibeValley's 7 canonical icon sizes in DIPs.
 type IconSize = float32
 
 const (
-	// IconViewBox is the canonical coordinate space (24x24) of all 114 workbench icons.
+	// IconViewBox is the canonical coordinate space (24x24) of all workbench icons.
 	IconViewBox float32 = 24.0
 	// DefaultIconSize is the default icon edge length in DIPs.
 	DefaultIconSize IconSize = 16.0
@@ -24,8 +28,7 @@ const (
 	IconSizeXL  IconSize = 24
 	IconSize2XL IconSize = 48
 
-	// minIconScreenStroke is the minimum rendered screen stroke width in DIPs so small
-	// stroked icons (10-16px) never collapse into sub-pixel hairlines.
+	// minIconScreenStroke is the minimum rendered screen stroke width in DIPs for custom vector shapes.
 	minIconScreenStroke float32 = 1.25
 )
 
@@ -39,7 +42,7 @@ func effectiveIconStroke(baseStroke, scale, minimum float32) float32 {
 	return baseStroke
 }
 
-// IconLineCap selects how stroked icon subpaths end.
+// IconLineCap selects how stroked custom file-icon subpaths end.
 type IconLineCap uint8
 
 const (
@@ -48,7 +51,7 @@ const (
 	LineCapSquare
 )
 
-// IconLineJoin selects how stroked icon subpaths turn corners.
+// IconLineJoin selects how stroked custom file-icon subpaths turn corners.
 type IconLineJoin uint8
 
 const (
@@ -57,7 +60,7 @@ const (
 	LineJoinBevel
 )
 
-// IconShape defines one vector subpath inside a 24x24 workbench icon glyph.
+// IconShape defines one vector subpath inside a custom 24x24 file-icon glyph.
 type IconShape struct {
 	D       string
 	Fill    bool
@@ -72,15 +75,11 @@ func filledIcon(d string) IconShape {
 	return IconShape{D: d, Fill: true, Cap: LineCapButt, Join: LineJoinMiter}
 }
 
-func filledEvenOddIcon(d string) IconShape {
-	return IconShape{D: d, Fill: true, Cap: LineCapButt, Join: LineJoinMiter, EvenOdd: true}
-}
-
 func strokedRoundIcon(d string, width float32) IconShape {
 	return IconShape{D: d, Fill: false, Stroke: width, Cap: LineCapRound, Join: LineJoinRound}
 }
 
-// CompiledIcon holds lazily parsed *myui.Path objects for one registered icon.
+// CompiledIcon holds lazily parsed *myui.Path objects for one custom file icon.
 type CompiledIcon struct {
 	Name   string
 	Shapes []CompiledIconShape
@@ -94,179 +93,442 @@ type CompiledIconShape struct {
 	Opacity float32
 }
 
-type iconSlot struct {
-	once     sync.Once
-	compiled CompiledIcon
-	err      error
-}
+// IconVariant selects how a Kubai Line icon is painted.
+type IconVariant = flat.Variant
 
-var (
-	iconIndexOnce sync.Once
-	iconIndexMap  map[string]int
-	iconSlots     []iconSlot
+const (
+	IconOutline   IconVariant = flat.Outline
+	IconLineDuo   IconVariant = flat.LineDuo
+	IconFill      IconVariant = flat.Fill
+	IconSolidTint IconVariant = flat.SolidTint
 )
 
-func initIconRegistry() {
-	iconIndexOnce.Do(func() {
-		iconIndexMap = make(map[string]int, len(iconNames))
-		iconSlots = make([]iconSlot, len(iconNames))
-		for i, name := range iconNames {
-			iconIndexMap[name] = i
+// IconOptions configures rendering and hover motion for a Kubai Line icon.
+type IconOptions struct {
+	Size        float32
+	Color       style.Color
+	Light       style.Color
+	FillColor   style.Color
+	Variant     IconVariant
+	StrokeWidth float64 // 0 uses optical stroke weight for Size
+	Still       bool
+	HoverGroup  *HoverGroup
+}
+
+// LayeredVariant selects the surface finish of a Kubai Layered 3D icon.
+type LayeredVariant = layered.Variant
+
+const (
+	LayeredColor LayeredVariant = layered.Color
+	LayeredSoft  LayeredVariant = layered.Soft
+)
+
+// LayeredIconOptions configures rendering and hover motion for a Kubai Layered 3D icon.
+type LayeredIconOptions struct {
+	Color         style.Color
+	Variant       LayeredVariant
+	BadgeColor    style.Color
+	SemanticBadge bool
+	Still         bool
+	Active        bool
+	NoShadow      bool
+	AmbientPeriod time.Duration
+	HoverGroup    *HoverGroup
+}
+
+// HoverGroup couples an interactive parent element (button, nav rail slot, card)
+// with one or more child icons so hovering anywhere on the parent triggers their
+// Kubai hover micro-animation without signals, effects, or tree rebuilds.
+type HoverGroup struct {
+	hovered bool
+	icons   []myui.Element
+}
+
+// NewHoverGroup creates an unattached HoverGroup.
+func NewHoverGroup() *HoverGroup {
+	return &HoverGroup{}
+}
+
+// Attach installs an OnHover handler on parent that drives repaint of all child
+// icons registered with this group.
+func (g *HoverGroup) Attach(parent myui.Element) myui.Element {
+	if g == nil {
+		return parent
+	}
+	return parent.OnHover(func(in bool) {
+		if g.hovered == in {
+			return
+		}
+		g.hovered = in
+		for _, ic := range g.icons {
+			if ic.Valid() {
+				ic.Repaint()
+			}
 		}
 	})
 }
 
-// IconCount returns the total number of registered workbench icons (114).
+// Hovered reports whether the attached parent element is currently hovered.
+func (g *HoverGroup) Hovered() bool {
+	return g != nil && g.hovered
+}
+
+func (g *HoverGroup) register(el myui.Element) {
+	if g != nil {
+		g.icons = append(g.icons, el)
+	}
+}
+
+// Icon renders a Kubai Line icon whose hover micro-animation activates whenever
+// either the icon itself or the HoverGroup's parent is hovered.
+func (g *HoverGroup) Icon(name string, size float32, color style.Color) myui.Element {
+	return IconWithOptions(name, IconOptions{
+		Size:       size,
+		Color:      color,
+		HoverGroup: g,
+	})
+}
+
+// IconReactive renders a reactive Kubai Line icon coupled to this HoverGroup.
+func (g *HoverGroup) IconReactive(nameFn func() string, size float32, colorFn func() style.Color) myui.Element {
+	return iconReactiveWithHover(nameFn, size, colorFn, g)
+}
+
+// LayeredIcon renders a Kubai Layered 3D icon coupled to this HoverGroup.
+func (g *HoverGroup) LayeredIcon(name string, size float32, opts LayeredIconOptions) myui.Element {
+	opts.HoverGroup = g
+	return LayeredIcon(name, size, opts)
+}
+
+// --- Registries & caches ---
+
+var (
+	iconRegistryOnce sync.Once
+	lineIconIndex    map[string]*flat.Icon
+	layeredFamilies  map[string]*layered.Family
+
+	restSVGMu    sync.Mutex
+	restSVGCache = make(map[restSVGKey]*myui.SVG, 256)
+)
+
+const maxRestSVGCache = 1024
+
+type restSVGKey struct {
+	kubaiID     string
+	variant     flat.Variant
+	strokeMilli int
+	ink         uint32
+	light       uint32
+	fill        uint32
+}
+
+func colorKey(c style.Color) uint32 {
+	return uint32(c.R)<<24 | uint32(c.G)<<16 | uint32(c.B)<<8 | uint32(c.A)
+}
+
+func initIconRegistry() {
+	iconRegistryOnce.Do(func() {
+		lineIconIndex = make(map[string]*flat.Icon, len(kubaiLineBlobs))
+		for id := range kubaiLineBlobs {
+			lineIconIndex[id] = &flat.Icon{}
+		}
+		layeredFamilies = make(map[string]*layered.Family, len(layeredFamilyBlobs))
+		for famKey := range layeredFamilyBlobs {
+			layeredFamilies[famKey] = &layered.Family{}
+		}
+	})
+}
+
+// opticalLineStroke returns a crisp Kubai Line stroke width optically tuned for icon size.
+func opticalLineStroke(size float32) float64 {
+	switch {
+	case size <= 12:
+		return 2.05
+	case size <= 14:
+		return 1.95
+	case size <= 16:
+		return 1.85
+	case size <= 20:
+		return 1.75
+	default:
+		return 1.65
+	}
+}
+
+func resolveLineIcon(name string) (string, *flat.Icon) {
+	initIconRegistry()
+	kubaiID, ok := iconKubaiLineID[name]
+	if !ok {
+		return "", nil
+	}
+	blob, ok := kubaiLineBlobs[kubaiID]
+	if !ok {
+		return "", nil
+	}
+	ic := lineIconIndex[kubaiID]
+	return kubaiID, flat.Load(ic, kubaiID, blob)
+}
+
+func resolveLayeredIcon(name string) *layered.Icon {
+	initIconRegistry()
+	ref, ok := layeredIconRefs[name]
+	if !ok {
+		return nil
+	}
+	blob, ok := layeredFamilyBlobs[ref.familyKey]
+	if !ok {
+		return nil
+	}
+	fam := layeredFamilies[ref.familyKey]
+	return fam.Icon(blob, ref.kubaiName)
+}
+
+func cachedRestLineSVG(kubaiID string, ic *flat.Icon, variant flat.Variant, strokeW float64, color, light, fill style.Color) *myui.SVG {
+	key := restSVGKey{
+		kubaiID:     kubaiID,
+		variant:     variant,
+		strokeMilli: int(math.Round(strokeW * 1000)),
+		ink:         colorKey(color),
+		light:       colorKey(light),
+		fill:        colorKey(fill),
+	}
+	restSVGMu.Lock()
+	if cached := restSVGCache[key]; cached != nil {
+		restSVGMu.Unlock()
+		return cached
+	}
+	restSVGMu.Unlock()
+
+	paint := flat.PaintFromColor(color, light, fill, style.Color{}, false, ic)
+	svg := myui.MustParseSVG(ic.RestSVG(variant, strokeW, paint))
+
+	restSVGMu.Lock()
+	if len(restSVGCache) >= maxRestSVGCache {
+		clear(restSVGCache)
+	}
+	restSVGCache[key] = svg
+	restSVGMu.Unlock()
+	return svg
+}
+
+// --- Catalog queries ---
+
+// IconCount returns the total number of registered workbench icons (124).
 func IconCount() int {
 	return len(iconNames)
 }
 
-// AllIconNames returns a copy of all 114 registered workbench icon names.
+// AllIconNames returns a copy of all registered workbench icon names.
 func AllIconNames() []string {
 	out := make([]string, len(iconNames))
 	copy(out, iconNames)
 	return out
 }
 
-// HasIcon reports whether name is a registered icon.
+// HasIcon reports whether name is a registered workbench icon.
 func HasIcon(name string) bool {
-	initIconRegistry()
-	_, ok := iconIndexMap[name]
+	_, ok := iconKubaiLineID[name]
 	return ok
 }
 
-// LookupIcon returns the raw shapes for a registered icon name.
-func LookupIcon(name string) ([]IconShape, bool) {
-	initIconRegistry()
-	idx, ok := iconIndexMap[name]
-	if !ok {
-		return nil, false
-	}
-	return iconShapes[idx], true
+// AllLayeredIconNames returns a copy of all registered Kubai Layered 3D icon names.
+func AllLayeredIconNames() []string {
+	out := make([]string, len(layeredIconNames))
+	copy(out, layeredIconNames)
+	return out
 }
 
-// CompileIcon returns the lazily parsed *myui.Path vector representation for name.
-func CompileIcon(name string) (*CompiledIcon, error) {
-	initIconRegistry()
-	idx, ok := iconIndexMap[name]
-	if !ok {
-		return nil, nil
-	}
-	slot := &iconSlots[idx]
-	slot.once.Do(func() {
-		raw := iconShapes[idx]
-		compiled := make([]CompiledIconShape, 0, len(raw))
-		for _, sh := range raw {
-			p, err := myui.ParsePath(sh.D)
-			if err != nil {
-				slot.err = err
-				return
-			}
-			if sh.EvenOdd {
-				p.FillRule(myui.EvenOdd)
-			} else {
-				p.FillRule(myui.NonZero)
-			}
-			switch sh.Cap {
-			case LineCapRound:
-				p.Cap(myui.RoundCap)
-			case LineCapSquare:
-				p.Cap(myui.SquareCap)
-			default:
-				p.Cap(myui.ButtCap)
-			}
-			switch sh.Join {
-			case LineJoinRound:
-				p.Join(myui.RoundJoin)
-			case LineJoinBevel:
-				p.Join(myui.BevelJoin)
-			default:
-				p.Join(myui.MiterJoin)
-			}
-			compiled = append(compiled, CompiledIconShape{
-				Path:    p,
-				Fill:    sh.Fill,
-				Stroke:  sh.Stroke,
-				Opacity: sh.Opacity,
-			})
-		}
-		slot.compiled = CompiledIcon{Name: name, Shapes: compiled}
-	})
-	if slot.err != nil {
-		return nil, slot.err
-	}
-	return &slot.compiled, nil
+// HasLayeredIcon reports whether name has a curated Kubai Layered 3D icon.
+func HasLayeredIcon(name string) bool {
+	_, ok := layeredIconRefs[name]
+	return ok
 }
 
-// DrawIcon draws a registered 24x24 workbench icon directly onto a mygo/ui Painter inside rect r.
+// --- Direct Painter & Element APIs ---
+
+// DrawIcon draws a registered 24x24 Kubai Line icon (rest pose) directly onto a mygo/ui Painter inside rect r.
 func DrawIcon(p *myui.Painter, name string, r myui.Rect, color style.Color) bool {
-	compiled, err := CompileIcon(name)
-	if err != nil || compiled == nil || r.W <= 0 || r.H <= 0 {
+	if r.W <= 0 || r.H <= 0 {
 		return false
 	}
-	scaleX := r.W / IconViewBox
-	scaleY := r.H / IconViewBox
-	scale := scaleX
-	if scaleY < scale {
-		scale = scaleY
+	kubaiID, ic := resolveLineIcon(name)
+	if ic == nil {
+		return false
 	}
-	offsetX := r.X + (r.W-IconViewBox*scale)*0.5
-	offsetY := r.Y + (r.H-IconViewBox*scale)*0.5
-	minimum := minIconScreenStroke
-	if name == "add" {
-		minimum = 1
-	}
-
-	xf := myui.Scaling(scale, scale).Then(myui.Translation(offsetX, offsetY))
-	p.Transform(xf, func() {
-		for _, sh := range compiled.Shapes {
-			c := color
-			if sh.Opacity > 0 && sh.Opacity < 1 {
-				c = c.Alpha(sh.Opacity)
-			}
-			if sh.Fill {
-				p.FillPath(sh.Path, c)
-			}
-			if sh.Stroke > 0 {
-				p.StrokePath(sh.Path, effectiveIconStroke(sh.Stroke, scale, minimum), c)
-			}
-		}
-	})
+	strokeW := opticalLineStroke(min(r.W, r.H))
+	svg := cachedRestLineSVG(kubaiID, ic, flat.Outline, strokeW, color, style.Color{}, style.Color{})
+	p.Image(svg, r, myui.Contain)
 	return true
 }
 
-// Icon renders a registered workbench vector icon as a GPU-painted mygo/ui Element.
+// Icon renders a registered Kubai Line workbench icon as a GPU-painted mygo/ui Element
+// with automatic semantic hover micro-animation (respecting ReduceMotion and zero idle cost).
 func Icon(name string, size float32, color style.Color) myui.Element {
-	if size <= 0 {
-		size = DefaultIconSize
-	}
-	return myui.Box().BaseStyle(style.Width(size), style.Height(size), style.NoShrink(true)).Draw(func(p *myui.Painter, r myui.Rect) {
-		DrawIcon(p, name, r, color)
+	return IconWithOptions(name, IconOptions{
+		Size:  size,
+		Color: color,
 	})
 }
 
-// IconReactive renders a retained GPU-painted icon whose glyph name and/or color react to signals
-// via myui.Effect + el.Repaint() without tearing down or recreating any DOM element.
-func IconReactive(nameFn func() string, size float32, colorFn func() style.Color) myui.Element {
+// IconWithOptions renders a registered Kubai Line icon with configurable variant, stroke width,
+// static override, or parent HoverGroup linkage.
+func IconWithOptions(name string, opts IconOptions) myui.Element {
+	size := opts.Size
 	if size <= 0 {
 		size = DefaultIconSize
 	}
-	var curName string
-	var curColor style.Color
+	strokeW := opts.StrokeWidth
+	if strokeW <= 0 {
+		strokeW = opticalLineStroke(size)
+	}
+	kubaiID, ic := resolveLineIcon(name)
+	var player flat.Player
+	var paint flat.Paint
+	if ic != nil {
+		paint = flat.PaintFromColor(opts.Color, opts.Light, opts.FillColor, style.Color{}, false, ic)
+	}
+
 	el := myui.Box().BaseStyle(style.Width(size), style.Height(size), style.NoShrink(true))
+	opts.HoverGroup.register(el)
 	el.Draw(func(p *myui.Painter, r myui.Rect) {
-		if curName != "" {
-			DrawIcon(p, curName, r, curColor)
+		if ic == nil || r.W <= 0 || r.H <= 0 {
+			return
 		}
+		hovered := false
+		if !opts.Still {
+			hovered = p.Hovered()
+		}
+		if !hovered && opts.HoverGroup != nil {
+			hovered = opts.HoverGroup.Hovered()
+		}
+		reduce := p.ReduceMotion() || MotionDisabled()
+		if !hovered && !player.Running() {
+			player.Set(ic, opts.Variant, strokeW, false, reduce, p.Now())
+			svg := cachedRestLineSVG(kubaiID, ic, opts.Variant, strokeW, opts.Color, opts.Light, opts.FillColor)
+			p.Image(svg, r, myui.Contain)
+			return
+		}
+		now := p.Now()
+		player.Set(ic, opts.Variant, strokeW, hovered, reduce, now)
+		if !player.Running() {
+			svg := cachedRestLineSVG(kubaiID, ic, opts.Variant, strokeW, opts.Color, opts.Light, opts.FillColor)
+			p.Image(svg, r, myui.Contain)
+			return
+		}
+		raw, more := player.Frame(now, paint)
+		if more {
+			p.AnimationFrame()
+		}
+		p.Image(myui.MustParseSVG(raw), r, myui.Contain)
+	})
+	return el
+}
+
+// IconReactive renders a retained GPU-painted Kubai Line icon whose glyph name and/or color
+// react to signals via myui.Effect + el.Repaint() while retaining hover micro-animation.
+func IconReactive(nameFn func() string, size float32, colorFn func() style.Color) myui.Element {
+	return iconReactiveWithHover(nameFn, size, colorFn, nil)
+}
+
+func iconReactiveWithHover(nameFn func() string, size float32, colorFn func() style.Color, hg *HoverGroup) myui.Element {
+	if size <= 0 {
+		size = DefaultIconSize
+	}
+	strokeW := opticalLineStroke(size)
+	var curName string
+	var curKubaiID string
+	var curIcon *flat.Icon
+	var curColor style.Color
+	var curPaint flat.Paint
+	var player flat.Player
+
+	el := myui.Box().BaseStyle(style.Width(size), style.Height(size), style.NoShrink(true))
+	hg.register(el)
+	el.Draw(func(p *myui.Painter, r myui.Rect) {
+		if curIcon == nil || r.W <= 0 || r.H <= 0 {
+			return
+		}
+		hovered := p.Hovered()
+		if !hovered && hg != nil {
+			hovered = hg.Hovered()
+		}
+		reduce := p.ReduceMotion() || MotionDisabled()
+		if !hovered && !player.Running() {
+			player.Set(curIcon, flat.Outline, strokeW, false, reduce, p.Now())
+			svg := cachedRestLineSVG(curKubaiID, curIcon, flat.Outline, strokeW, curColor, style.Color{}, style.Color{})
+			p.Image(svg, r, myui.Contain)
+			return
+		}
+		now := p.Now()
+		player.Set(curIcon, flat.Outline, strokeW, hovered, reduce, now)
+		if !player.Running() {
+			svg := cachedRestLineSVG(curKubaiID, curIcon, flat.Outline, strokeW, curColor, style.Color{}, style.Color{})
+			p.Image(svg, r, myui.Contain)
+			return
+		}
+		raw, more := player.Frame(now, curPaint)
+		if more {
+			p.AnimationFrame()
+		}
+		p.Image(myui.MustParseSVG(raw), r, myui.Contain)
 	})
 	myui.Effect(func() {
 		if nameFn != nil {
-			curName = nameFn()
+			nextName := nameFn()
+			if nextName != curName {
+				curName = nextName
+				curKubaiID, curIcon = resolveLineIcon(curName)
+				player = flat.Player{}
+			}
 		}
 		if colorFn != nil {
 			curColor = colorFn()
 		}
+		if curIcon != nil {
+			curPaint = flat.PaintFromColor(curColor, style.Color{}, style.Color{}, style.Color{}, false, curIcon)
+		}
 		el.Repaint()
 	})
+	return el
+}
+
+// LayeredIcon renders a curated Kubai Layered 3D icon with soft drop shadow and
+// smooth 460ms hover motion. Falls back to Icon if name is not in the layered catalog.
+func LayeredIcon(name string, size float32, opts LayeredIconOptions) myui.Element {
+	if size <= 0 {
+		size = IconSizeXL
+	}
+	ic := resolveLayeredIcon(name)
+	if ic == nil {
+		col := opts.Color
+		if col == (style.Color{}) {
+			col = layered.DefaultColor
+		}
+		return IconWithOptions(name, IconOptions{
+			Size:       size,
+			Color:      col,
+			Still:      opts.Still,
+			HoverGroup: opts.HoverGroup,
+		})
+	}
+	el := myui.Box().BaseStyle(style.Width(size), style.Height(size), style.NoShrink(true))
+	opts.HoverGroup.register(el)
+	var hoveredFn func() bool
+	if opts.HoverGroup != nil {
+		hoveredFn = opts.HoverGroup.Hovered
+	}
+	el.Draw(ic.DrawFunc(layered.Options{
+		Size:          size,
+		Color:         opts.Color,
+		Variant:       opts.Variant,
+		BadgeColor:    opts.BadgeColor,
+		SemanticBadge: opts.SemanticBadge,
+		Still:         opts.Still,
+		Active:        opts.Active,
+		NoShadow:      opts.NoShadow,
+		AmbientPeriod: opts.AmbientPeriod,
+		HoveredFn:     hoveredFn,
+		ReduceFn:      MotionDisabled,
+	}))
 	return el
 }

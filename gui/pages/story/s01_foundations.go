@@ -139,17 +139,18 @@ func stories01Foundations() []StorySpec {
 			},
 		},
 		{
-			ID: "icon", Title: "Vector Icons", Group: GroupFoundations, Ring: 0,
-			GoPath: "gui/design.Icon",
-			Status: StatusReady, Summary: "114 crisp 24x24 vector glyphs with zero bitmap scaling artifacts.",
-			Keywords: []string{"图标", "矢量", "glyph", "svg", "icon"},
-			Snippet:  "design.Icon(\"catalog\", 20, p.Accent)",
+			ID: "icon", Title: "Kubai Icons (Line + Layered)", Group: GroupFoundations, Ring: 0,
+			GoPath: "gui/design.Icon / LayeredIcon",
+			Status: StatusReady, Summary: "124 Kubai Line vector icons and 35 Layered 3D icons with semantic hover motion.",
+			Keywords: []string{"图标", "矢量", "动效", "kubai", "glyph", "svg", "icon"},
+			Snippet:  "design.Icon(\"settings\", 20, p.Ink)\ndesign.LayeredIcon(\"folder\", 32, design.LayeredIconOptions{Color: p.Accent})",
 			Knobs: func(k *Knobs) {
 				k.Float("size", "Icon Size (px)", 20, 12, 36, 4)
 			},
 			Render: func(p design.Palette, k *Knobs, d Dataset) {
 				szSig := k.Float("size", "Icon Size (px)", 20, 12, 36, 4)
 				names := design.AllIconNames()
+				layeredNames := design.AllLayeredIconNames()
 				limit := 24
 				if d == DataWorstCase && len(names) > 48 {
 					limit = 48
@@ -158,18 +159,42 @@ func stories01Foundations() []StorySpec {
 				}
 				myui.Dynamic(func() {
 					sz := szSig.Get()
-					myui.Row().Style(style.Wrap(true), style.Gap(6), style.Width(style.Percent(100))).Children(func() {
-						for _, name := range names[:limit] {
-							myui.Column().Style(
-								style.Width(68), style.Padding(6), style.Gap(4),
-								style.Align(style.Center), style.Background(p.Card),
-								style.BorderWidth(1), style.BorderColor(p.Line),
-								style.Radius(design.DefaultRadii.SM),
-							).Children(func() {
-								design.Icon(name, sz, p.Ink)
-								design.EllipsisText(name, design.FontMono(), style.FontSize(9), style.TextColor(p.Faint), style.MaxWidth(60))
-							})
-						}
+					myui.Column().Style(style.Gap(12), style.Width(style.Percent(100))).Children(func() {
+						myui.Row().Style(style.Wrap(true), style.Gap(6), style.Width(style.Percent(100))).Children(func() {
+							for _, name := range names[:limit] {
+								hg := design.NewHoverGroup()
+								hg.Attach(myui.Column().Style(
+									style.Width(68), style.Padding(6), style.Gap(4),
+									style.Align(style.Center), style.Background(p.Card),
+									style.BorderWidth(1), style.BorderColor(p.Line),
+									style.Radius(design.DefaultRadii.SM),
+									style.Hover(style.Background(p.Hover)),
+								)).Children(func() {
+									hg.Icon(name, sz, p.Ink)
+									design.EllipsisText(name, design.FontMono(), style.FontSize(9), style.TextColor(p.Faint), style.MaxWidth(60))
+								})
+							}
+						})
+						layeredLimit := min(12, len(layeredNames))
+						myui.Row().Style(style.Wrap(true), style.Gap(8), style.Width(style.Percent(100))).Children(func() {
+							for _, name := range layeredNames[:layeredLimit] {
+								hg := design.NewHoverGroup()
+								hg.Attach(myui.Column().Style(
+									style.Width(76), style.Padding(8), style.Gap(6),
+									style.Align(style.Center), style.Background(p.Card),
+									style.BorderWidth(1), style.BorderColor(p.Line),
+									style.Radius(design.DefaultRadii.MD),
+									style.Hover(style.Background(p.Hover)),
+								)).Children(func() {
+									hg.LayeredIcon(name, max(sz+8, 24), design.LayeredIconOptions{
+										Color:    p.Accent,
+										Variant:  design.LayeredSoft,
+										NoShadow: true,
+									})
+									design.EllipsisText(name, design.FontMono(), style.FontSize(9), style.TextColor(p.Faint), style.MaxWidth(64))
+								})
+							}
+						})
 					})
 				})
 			},

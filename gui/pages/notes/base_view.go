@@ -376,10 +376,8 @@ func renderBaseTableGrid(p design.Palette, s *shell.Shell, st *Page, noteID stri
 						for i, col := range columns {
 							myui.Row().Label("base-header-" + col.ID).Style(cells[i]...).Children(func() {
 								design.Ellipsis(col.Name, design.RoleMuted, p, style.Grow(1), style.MinWidth(0), style.FontWeight(design.FontWeightMedium))
-								if col.Kind == protocol.BaseColumnKindCheckbox {
-									design.Icon("ticked", 14, p.Muted).Tooltip(string(col.Kind))
-								} else if baseKindMark(col.Kind) != "" {
-									myui.Text(baseKindMark(col.Kind)).Tooltip(string(col.Kind)).Style(style.FontSize(11), style.TextColor(p.Muted), style.NoShrink(true))
+								if ic := baseKindIcon(col.Kind); ic != "" {
+									design.Icon(ic, 13, p.Muted).Tooltip(string(col.Kind))
 								}
 							})
 						}
@@ -634,19 +632,20 @@ func renderBaseEmpty(p design.Palette, b baseViewSnapshot) {
 	}
 	design.Text(msg, design.RoleMuted, p, style.TextColor(p.Muted))
 }
-func baseKindMark(k protocol.BaseColumnKind) string {
+func baseKindIcon(k protocol.BaseColumnKind) string {
 	switch k {
-
+	case protocol.BaseColumnKindCheckbox:
+		return "ticked"
 	case protocol.BaseColumnKindIssueRef:
-		return "#"
+		return "hash"
 	case protocol.BaseColumnKindDate:
-		return "YMD"
+		return "calendar"
 	case protocol.BaseColumnKindNumber:
-		return "123"
+		return "number"
 	case protocol.BaseColumnKindSelect:
-		return locales.NotesSelect()
+		return "tag"
 	case protocol.BaseColumnKindFormula:
-		return "ƒ"
+		return "formula"
 	}
 	return ""
 }

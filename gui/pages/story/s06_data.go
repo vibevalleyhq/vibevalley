@@ -35,7 +35,7 @@ func stories06Data() []StorySpec {
 			Render: func(p design.Palette, _ *Knobs, d Dataset) {
 				items := []charts.StatCardItem{
 					{Label: "Resolved Issues", Value: fmt.Sprintf("%d", FixtureCount(d)), Delta: "+18%", Tone: design.TagToneOk, Icon: "check"},
-					{Label: "Active Agents", Value: "6", Delta: "100%", Tone: design.TagToneInfo, Icon: "agent"},
+					{Label: "Active Agents", Value: "6", Delta: "100%", Tone: design.TagToneInfo, Icon: "agents"},
 					{Label: "Avg Latency", Value: "1.4s", Delta: "-12%", Tone: design.TagToneOk, Icon: "clock"},
 					{Label: "Failed Runs", Value: "2", Delta: "+1", Tone: design.TagToneBad, Icon: "warn"},
 				}

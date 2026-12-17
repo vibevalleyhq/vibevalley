@@ -74,7 +74,7 @@ func stories02Inputs() []StorySpec {
 					act := actSig.Get()
 					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 						design.Button("", design.ButtonOptions{Tone: design.ButtonSecondary, LeadingIcon: "refresh", IconOnly: true, Active: act, Tooltip: "Refresh"}, p)
-						design.Button("", design.ButtonOptions{Tone: design.ButtonDanger, LeadingIcon: "trash", IconOnly: true, Tooltip: "Delete"}, p)
+						design.Button("", design.ButtonOptions{Tone: design.ButtonDanger, LeadingIcon: "delete", IconOnly: true, Tooltip: "Delete"}, p)
 						design.Button("", design.ButtonOptions{Tone: design.ButtonGhost, Size: design.ControlSizeSM, LeadingIcon: "copy", IconOnly: true, Tooltip: "Copy"}, p)
 						design.IconToggleButton("pin", 14, "Pin", act, p)
 					})

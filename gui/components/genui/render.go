@@ -305,11 +305,11 @@ func renderNode(
 			myui.Row().Style(style.Gap(8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				design.Text(k.Label, design.RoleBody, p, style.FontSize(12.5))
 				myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-					design.PillButton("-", p.Page, p.Line, p.Muted, func() {
+					design.CompactIconButton("minus", "Decrease", design.CompactToneDefault, p).Label("-").OnClick(func() {
 						updater(bindKey, genuikit.MustNumberValue(decVal))
 					})
 					design.Text(displayVal, design.RoleMuted, p, style.NoWrap(true))
-					design.PillButton("+", p.Page, p.Line, p.Muted, func() {
+					design.CompactIconButton("add", "Increase", design.CompactToneDefault, p).Label("+").OnClick(func() {
 						updater(bindKey, genuikit.MustNumberValue(incVal))
 					})
 				})

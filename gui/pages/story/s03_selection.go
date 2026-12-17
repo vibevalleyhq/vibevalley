@@ -135,7 +135,7 @@ func stories03Selection() []StorySpec {
 				opts := []design.SelectOption{
 					{Value: "gemini", Label: "Gemini 4 Neon", Icon: "idea"},
 					{Value: "claude", Label: "Claude Sonnet", Icon: "terminal"},
-					{Value: "codex", Label: FixtureName(d), Icon: "git"},
+					{Value: "codex", Label: FixtureName(d), Icon: "branch"},
 				}
 				myui.Box().Style(style.Width(260)).Children(func() {
 					design.Select(sel, open, opts, "Select runtime...", p)

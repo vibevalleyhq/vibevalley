@@ -187,9 +187,9 @@ func renderDetailsBlock(
 			openSig.Set(!openSig.Get())
 		}).Children(func() {
 			myui.Dynamic(func() {
-				icon := "chevron-right"
+				icon := "chevronRight"
 				if openSig.Get() {
-					icon = "chevron-down"
+					icon = "chevronDown"
 				}
 				design.Icon(icon, 12, p.Muted)
 			})
@@ -521,8 +521,8 @@ func renderListBlock(
 					boxBg := p.Page
 					boxBorder := p.LineStrong
 					if checked {
-						boxBg = p.Accent
-						boxBorder = p.Accent
+						boxBg = p.OkSoft
+						boxBorder = p.Accent.Alpha(0.45)
 					}
 					btnAttrs := []style.Attr{
 						style.Width(16),
@@ -550,7 +550,7 @@ func renderListBlock(
 					}
 					btn.Children(func() {
 						if checked {
-							design.Icon("check", 11, p.OnAccent)
+							design.IconWithOptions("check", design.IconOptions{Size: 11, Color: p.OkInk, Still: true})
 						}
 					})
 				} else {

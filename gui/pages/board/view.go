@@ -378,7 +378,7 @@ func (pg *Page) renderBoardMainContent(
 								if itemCount > 0 || ex.triageOpenSig.Get() {
 									iconCol = p.Accent
 								}
-								design.Icon("spark", 14, iconCol)
+								design.Icon("generate", 14, iconCol)
 								myui.Text(locales.BoardTriageSuggestions()).Style(
 									design.FontSans(),
 									style.FontSize(12),
@@ -689,11 +689,16 @@ func (pg *Page) renderBoardFilteredEmptyState(s *shell.Shell, p design.Palette, 
 		Label("board-filtered-empty").
 		Style(style.Grow(1), style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.Center), style.Padding(32)).
 		Children(func() {
-			myui.Column().
+			hg := design.NewHoverGroup()
+			hg.Attach(myui.Column().
 				Style(style.MaxWidth(440), style.Padding(24), style.Gap(12), style.Align(style.Center),
-					style.Radius(design.DefaultRadii.XL), style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Line)).
+					style.Radius(design.DefaultRadii.XL), style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Line))).
 				Children(func() {
-					design.Icon("search", 24, p.Muted)
+					hg.LayeredIcon("search", 40, design.LayeredIconOptions{
+						Color:    p.Muted,
+						Variant:  design.LayeredSoft,
+						NoShadow: true,
+					})
 					myui.Text(uxText(s, "当前筛选条件下无匹配工单", "No issues match the current filters")).Style(
 						design.FontSans(), style.FontSize(14), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
 					myui.Text(uxText(s,

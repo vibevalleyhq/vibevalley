@@ -218,12 +218,13 @@ func initFileIconSlots() {
 	})
 }
 
-// CompileFileIcon compiles (or fetches from cache) the vector shapes for kind.
+// CompileFileIcon compiles (or fetches from cache) the custom vector shapes for kind.
+// Generic file kinds (folder, file, image, etc.) return (nil, nil) and render via Kubai Line DrawIcon.
 func CompileFileIcon(kind FileIconKind) (*CompiledIcon, error) {
 	initFileIconSlots()
 	slot, ok := fileIconSlots[kind]
 	if !ok {
-		return CompileIcon(fallbackWorkbenchIcon(kind))
+		return nil, nil
 	}
 	slot.once.Do(func() {
 		raw := customFileIconShapes[kind]
@@ -272,9 +273,15 @@ func CompileFileIcon(kind FileIconKind) (*CompiledIcon, error) {
 
 // DrawFileIcon paints a semantic file/folder vector icon directly onto a mygo/ui Painter inside rect r.
 func DrawFileIcon(pt *myui.Painter, kind FileIconKind, r myui.Rect, color style.Color) bool {
-	compiled, err := CompileFileIcon(kind)
-	if err != nil || compiled == nil || r.W <= 0 || r.H <= 0 {
+	if r.W <= 0 || r.H <= 0 {
 		return false
+	}
+	compiled, err := CompileFileIcon(kind)
+	if err != nil {
+		return false
+	}
+	if compiled == nil {
+		return DrawIcon(pt, fallbackWorkbenchIcon(kind), r, color)
 	}
 	scaleX := r.W / IconViewBox
 	scaleY := r.H / IconViewBox
@@ -496,11 +503,15 @@ func fileKindColor(kind FileIconKind, p Palette) style.Color {
 }
 
 // FileIcon renders a GPU-painted semantic file or folder vector icon sized to `size` DIPs.
+// Generic kinds delegate to animated Kubai Line icons; language badges render crisp custom glyphs.
 func FileIcon(nameOrPath string, isDir, expanded bool, size float32, p Palette) myui.Element {
 	if size <= 0 {
 		size = DefaultIconSize
 	}
 	kind, col := ResolveFileIcon(nameOrPath, isDir, expanded, p)
+	if _, custom := customFileIconShapes[kind]; !custom {
+		return Icon(fallbackWorkbenchIcon(kind), size, col)
+	}
 	return myui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true)).Draw(func(pt *myui.Painter, r myui.Rect) {
 		DrawFileIcon(pt, kind, r, col)
 	})

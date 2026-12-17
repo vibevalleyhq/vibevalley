@@ -87,7 +87,7 @@ func Sidebar(p design.Palette, props SidebarProps) {
 										if grp.Title != "" {
 											icoColor := p.Muted
 											if hasActive {
-												icoColor = p.Accent
+												icoColor = p.Ink
 											}
 											caretIcon := "chevronDown"
 											if collapsed {

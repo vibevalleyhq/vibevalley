@@ -85,7 +85,7 @@ func renderEmptyDocumentHint(p design.Palette, ctx *DocContext) {
 				style.TextColor(p.Muted),
 			)
 			if !ctx.ReadOnly && ctx.OnInsertBlockAfter != nil {
-				design.ActionButton("+ "+locales.NotesInsertBlock(), design.ButtonSecondary, p).
+				design.ActionButtonWithIcon("add", locales.NotesInsertBlock(), design.ButtonSecondary, p).
 					Label("blockeditor-empty-insert").
 					OnClick(func() {
 						ctx.OnInsertBlockAfter("", DefaultBlockForKind(protocol.BlockKindTypeProse))

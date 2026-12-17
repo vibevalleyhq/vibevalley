@@ -312,9 +312,6 @@ func renderFileTreeNodes(
 			}
 		}
 		indent := float32(depth * 14)
-		if !isDir {
-			indent += 14
-		}
 
 		myui.ButtonBase().
 			Label("tree-node-"+node.Slug).
@@ -343,14 +340,9 @@ func renderFileTreeNodes(
 			}).
 			Children(func() {
 				if isDir {
-					chev := "expand"
-					if isExp {
-						chev = "choose"
-					}
-					design.Icon(chev, 10, p.Faint)
-					design.FileIcon(node.Label, true, isExp, 13.5, p)
+					design.FileIcon(node.Label, true, isExp, 14, p)
 				} else {
-					design.FileIcon(node.Label, false, false, 13, p)
+					design.FileIcon(node.Label, false, false, 13.5, p)
 				}
 				design.Text(node.Label, design.RoleBody, p, style.TextColor(textCol), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Overflow(style.Clip))
 				if badge != "" {

@@ -259,7 +259,8 @@ func (pg *Page) renderSidebarGroup(p design.Palette, gm GroupMeta, items []Story
 	collapsedSig := pg.CollapsedGroups[gm.ID]
 	isCollapsed := !forceOpen && collapsedSig != nil && collapsedSig.Get()
 	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(2)).Children(func() {
-		myui.ButtonBase().
+		groupHG := design.NewHoverGroup()
+		groupHG.Attach(myui.ButtonBase().
 			Label("story-group-"+string(gm.ID)).
 			Style(
 				style.Width(style.Percent(100)),
@@ -275,14 +276,14 @@ func (pg *Page) renderSidebarGroup(p design.Palette, gm GroupMeta, items []Story
 				if collapsedSig != nil {
 					collapsedSig.Set(!collapsedSig.Get())
 				}
-			}).
+			})).
 			Children(func() {
 				myui.Row().Style(style.Gap(5), style.Align(style.Center), style.MinWidth(0), style.Grow(1)).Children(func() {
-					iconName := "moveDown"
+					iconName := "chevronDown"
 					if isCollapsed {
-						iconName = "next"
+						iconName = "chevronRight"
 					}
-					design.Icon(iconName, 11, p.Faint)
+					groupHG.Icon(iconName, 12, p.Faint)
 					design.EllipsisText(
 						gm.Code+" "+gm.Title,
 						design.FontSans(),

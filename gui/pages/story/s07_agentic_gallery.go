@@ -173,7 +173,7 @@ func stories07AgenticGallery() []StorySpec {
 				myui.Column().Style(style.Gap(10), style.Width(style.Percent(100))).Children(func() {
 					design.FloatingPill(p, func() {
 						design.IconButton("search", "Search", false, p)
-						design.IconButton("plus", "Add", false, p)
+						design.IconButton("add", "Add", false, p)
 						design.IconButton("settings", "Settings", false, p)
 					})
 					myui.Dynamic(func() {
@@ -187,7 +187,7 @@ func stories07AgenticGallery() []StorySpec {
 						}, p)
 						design.NavRow(design.NavRowProps{
 							Text:    FixtureTitle(d),
-							Icon:    "board",
+							Icon:    "issues",
 							Active:  cur == "board",
 							OnClick: func() { active.Set("board") },
 						}, p)

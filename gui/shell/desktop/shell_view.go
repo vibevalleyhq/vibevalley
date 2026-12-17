@@ -1,13 +1,11 @@
 package shell
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/updater"
 	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -523,6 +521,16 @@ func (s *Shell) renderRailHeroSlot(p design.Palette, connStatus bridge.Connectio
 		})
 }
 
+func railRouteLayeredAccent(_ RouteID, active bool, p design.Palette) (style.Color, design.LayeredVariant) {
+	if !active {
+		if p.Dark {
+			return style.Hex("#858079"), design.LayeredSoft
+		}
+		return style.Hex("#8E8880"), design.LayeredSoft
+	}
+	return p.Accent, design.LayeredSoft
+}
+
 func (s *Shell) renderRailNavSlot(it NavItem, badge navBadgeInfo, compact bool, p design.Palette) {
 	active := s.navItemActive(it)
 	title := s.navItemTitle(it)
@@ -541,11 +549,9 @@ func (s *Shell) renderRailNavSlot(it NavItem, badge navBadgeInfo, compact bool, 
 		style.Align(style.Center), style.Justify(style.Center), style.Gap(2),
 		style.Radius(design.DefaultRadii.LG), style.Cursor(style.CursorPointer),
 	}
-	iconColor := p.OnRail.Alpha(0.65)
 	textColor := p.OnRail.Alpha(0.65)
 	if active {
 		attrs = append(attrs, style.Background(p.RailActive))
-		iconColor = p.OnRail
 		textColor = p.OnRail
 	} else {
 		attrs = append(attrs, style.Hover(style.Background(p.Hover)))
@@ -555,7 +561,9 @@ func (s *Shell) renderRailNavSlot(it NavItem, badge navBadgeInfo, compact bool, 
 	if compact || buildNavTooltip(title, badge) != title {
 		slot.Tooltip(buildNavTooltip(title, badge))
 	}
-	slot.
+	hg := design.NewHoverGroup()
+	layeredCol, layeredVar := railRouteLayeredAccent(it.Route, active, p)
+	hg.Attach(slot).
 		Style(attrs...).
 		OnClick(func() { s.Navigate(targetPath) }).
 		Children(func() {
@@ -565,7 +573,11 @@ func (s *Shell) renderRailNavSlot(it NavItem, badge navBadgeInfo, compact bool, 
 					style.Width(2), style.Height(16), style.Radius(1), style.Background(p.Accent),
 				)
 			}
-			design.Icon(it.Icon, iconSz, iconColor)
+			hg.LayeredIcon(it.Icon, iconSz, design.LayeredIconOptions{
+				Color:    layeredCol,
+				Variant:  layeredVar,
+				NoShadow: !active,
+			})
 			if !compact {
 				// VV-058: Lock rail nav label to constant Regular weight to prevent layout shift on active switch.
 				design.EllipsisText(
@@ -579,130 +591,6 @@ func (s *Shell) renderRailNavSlot(it NavItem, badge navBadgeInfo, compact bool, 
 			}
 			renderRailBadge(badge, compact, p)
 		})
-}
-
-func (s *Shell) renderRailUpdateSlot(p design.Palette, compact bool) {
-	st := s.UpdateSnapshot()
-	slotW, slotH, iconSz := float32(64), float32(50), float32(20)
-	if compact {
-		slotW, slotH, iconSz = 40, 40, 18
-	}
-	switch st.Phase {
-	case updater.UpdateReady:
-		tip := locales.ShellUpdateReadyTooltip()
-		if st.NextVersion != "" {
-			tip = fmt.Sprintf("v%s · %s", st.NextVersion, tip)
-		}
-		myui.ButtonBase().
-			Label("rail-update-ready").
-			Tooltip(tip).
-			Style(
-				style.Direction(style.Vertical),
-				style.Width(slotW),
-				style.Height(slotH),
-				style.PaddingX(2),
-				style.NoShrink(true),
-				style.Align(style.Center),
-				style.Justify(style.Center),
-				style.Gap(2),
-				style.Radius(design.DefaultRadii.LG),
-				style.Background(p.OkSoft),
-				style.BorderWidth(1),
-				style.BorderColor(p.Accent.Alpha(0.32)),
-				style.Cursor(style.CursorPointer),
-				style.Hover(style.Background(p.Accent.Alpha(0.18))),
-				style.Pressed(style.Opacity(0.86)),
-			).
-			OnClick(func() {
-				if err := s.InstallUpdateAndRestart(); err != nil {
-					s.NotifyError(locales.SettingsUpdateRestartInstall(), err)
-				}
-				s.BumpChrome()
-			}).
-			Children(func() {
-				design.Icon("update", iconSz, p.OkInk)
-				if !compact {
-					design.EllipsisText(
-						locales.ShellUpdateReady(),
-						design.FontSans(),
-						style.FontSize(design.DefaultTypography.Size2XS.Size),
-						style.FontWeight(style.Weight(design.FontWeightRegular)),
-						style.TextColor(p.OkInk),
-						style.MaxWidth(60),
-					)
-				}
-			})
-
-	case updater.UpdateInstalling:
-		myui.Column().
-			Label("rail-update-installing").
-			Style(
-				style.Width(slotW),
-				style.Height(slotH),
-				style.PaddingX(2),
-				style.NoShrink(true),
-				style.Align(style.Center),
-				style.Justify(style.Center),
-				style.Gap(2),
-				style.Radius(design.DefaultRadii.LG),
-				style.Background(p.Selected),
-			).
-			Children(func() {
-				design.Icon("update", iconSz, p.Muted)
-				if !compact {
-					design.EllipsisText(
-						locales.ShellUpdateInstalling(),
-						design.FontSans(),
-						style.FontSize(design.DefaultTypography.Size2XS.Size),
-						style.FontWeight(style.Weight(design.FontWeightRegular)),
-						style.TextColor(p.Muted),
-						style.MaxWidth(60),
-					)
-				}
-			})
-
-	case updater.UpdateManual:
-		tip := locales.SettingsUpdateManualHint()
-		if st.NextVersion != "" {
-			tip = fmt.Sprintf("v%s · %s", st.NextVersion, tip)
-		}
-		myui.ButtonBase().
-			Label("rail-update-manual").
-			Tooltip(tip).
-			Style(
-				style.Direction(style.Vertical),
-				style.Width(slotW),
-				style.Height(slotH),
-				style.PaddingX(2),
-				style.NoShrink(true),
-				style.Align(style.Center),
-				style.Justify(style.Center),
-				style.Gap(2),
-				style.Radius(design.DefaultRadii.LG),
-				style.Background(p.WarnSoft),
-				style.BorderWidth(1),
-				style.BorderColor(p.Wheat.Alpha(0.45)),
-				style.Cursor(style.CursorPointer),
-				style.Hover(style.Background(p.Wheat.Alpha(0.22))),
-				style.Pressed(style.Opacity(0.86)),
-			).
-			OnClick(func() {
-				s.Navigate(string(RouteSettings) + "/updates")
-			}).
-			Children(func() {
-				design.Icon("update", iconSz, p.WarnInk)
-				if !compact {
-					design.EllipsisText(
-						locales.ShellUpdateManual(),
-						design.FontSans(),
-						style.FontSize(design.DefaultTypography.Size2XS.Size),
-						style.FontWeight(style.Weight(design.FontWeightRegular)),
-						style.TextColor(p.WarnInk),
-						style.MaxWidth(60),
-					)
-				}
-			})
-	}
 }
 
 func (s *Shell) renderDefaultPlaceholder(p design.Palette) {

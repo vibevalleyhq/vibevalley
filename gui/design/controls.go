@@ -212,9 +212,15 @@ func Button(label string, opts ButtonOptions, p Palette) myui.Element {
 		el = el.Tooltip(opts.Tooltip)
 	}
 
+	var hg *HoverGroup
+	if opts.LeadingIcon != "" || (!opts.IconOnly && opts.TrailingIcon != "") {
+		hg = NewHoverGroup()
+		el = hg.Attach(el)
+	}
+
 	return el.Children(func() {
 		if opts.LeadingIcon != "" {
-			Icon(opts.LeadingIcon, iconSize, fg)
+			hg.Icon(opts.LeadingIcon, iconSize, fg)
 		}
 		if !opts.IconOnly && label != "" {
 			wt := FontWeightRegular
@@ -230,7 +236,7 @@ func Button(label string, opts ButtonOptions, p Palette) myui.Element {
 			)
 		}
 		if !opts.IconOnly && opts.TrailingIcon != "" {
-			Icon(opts.TrailingIcon, iconSize, fg)
+			hg.Icon(opts.TrailingIcon, iconSize, fg)
 		}
 	})
 }
@@ -263,9 +269,14 @@ func LinkButton(label string, opts LinkButtonOptions, p Palette) myui.Element {
 	if opts.Tooltip != "" {
 		el = el.Tooltip(opts.Tooltip)
 	}
+	var hg *HoverGroup
+	if opts.LeadingIcon != "" || opts.TrailingIcon != "" {
+		hg = NewHoverGroup()
+		el = hg.Attach(el)
+	}
 	return el.Children(func() {
 		if opts.LeadingIcon != "" {
-			Icon(opts.LeadingIcon, IconSizeXS, fg)
+			hg.Icon(opts.LeadingIcon, IconSizeXS, fg)
 		}
 		myui.Text(label).Style(
 			style.Font(DefaultTypography.Sans),
@@ -276,7 +287,7 @@ func LinkButton(label string, opts LinkButtonOptions, p Palette) myui.Element {
 			style.SingleLine(true),
 		)
 		if opts.TrailingIcon != "" {
-			Icon(opts.TrailingIcon, IconSizeXS, fg)
+			hg.Icon(opts.TrailingIcon, IconSizeXS, fg)
 		}
 	})
 }
@@ -322,9 +333,14 @@ func ButtonGroup(items []ButtonGroupItem, activeID string, onSelect func(string)
 			if onSelect != nil {
 				btn.OnClick(func() { onSelect(it.ID) })
 			}
+			var hg *HoverGroup
+			if it.Icon != "" {
+				hg = NewHoverGroup()
+				btn = hg.Attach(btn)
+			}
 			btn.Children(func() {
 				if it.Icon != "" {
-					Icon(it.Icon, IconSizeSM, fg)
+					hg.Icon(it.Icon, IconSizeSM, fg)
 				}
 				if it.Label != "" {
 					myui.Text(it.Label).Style(

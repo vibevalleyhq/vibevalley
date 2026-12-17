@@ -282,7 +282,7 @@ func renderCalendarHeader(p design.Palette, grid CalendarMonthGrid, props IssueC
 					Style(design.FontSans(), style.FontSize(11), style.TextColor(p.Faint))
 			})
 			myui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
-				design.ActionButton("<", design.ButtonGhost, p).Label("calendar-prev").OnClick(func() {
+				design.IconButton("previous", "Previous month", false, p).Label("calendar-prev").OnClick(func() {
 					if props.OnPrevMonth != nil {
 						props.OnPrevMonth()
 					}
@@ -292,7 +292,7 @@ func renderCalendarHeader(p design.Palette, grid CalendarMonthGrid, props IssueC
 						props.OnToday()
 					}
 				})
-				design.ActionButton(">", design.ButtonGhost, p).Label("calendar-next").OnClick(func() {
+				design.IconButton("next", "Next month", false, p).Label("calendar-next").OnClick(func() {
 					if props.OnNextMonth != nil {
 						props.OnNextMonth()
 					}

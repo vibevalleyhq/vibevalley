@@ -15,7 +15,7 @@ func (pg *Page) renderChannelHeaderBar(s *shell.Shell, p design.Palette, ex *cha
 	panel := pg.RightPanel()
 	design.Toolbar(p, func() {
 		if ch != nil && ch.Type == protocol.ChannelTypeDirect {
-			design.AgentAvatar(tl.DisplayName, "orchestrator", 34, p)
+			design.AgentAvatar(tl.DisplayName, "worker", 34, p)
 		} else {
 			channelMark(34, true, p)
 		}
@@ -93,14 +93,19 @@ func (pg *Page) renderChannelHeaderBar(s *shell.Shell, p design.Palette, ex *cha
 }
 
 func renderChannelWelcome(p design.Palette, tl TimelineSnapshot) {
-	myui.Column().Style(style.Width(style.Percent(100)), style.Padding(64, 20), style.Align(style.Center), style.Gap(10)).Children(func() {
+	hg := design.NewHoverGroup()
+	hg.Attach(myui.Column().Style(style.Width(style.Percent(100)), style.Padding(64, 20), style.Align(style.Center), style.Gap(10))).Children(func() {
 		if tl.ActiveCh != nil && tl.ActiveCh.Type == protocol.ChannelTypeDirect {
-			design.AgentAvatar(tl.DisplayName, "orchestrator", 44, p)
+			design.AgentAvatar(tl.DisplayName, "worker", 44, p)
 			design.Text(fmt.Sprintf(locales.ChannelsChatPrivatelyWith(), tl.DisplayName), design.RoleHeading, p)
 			design.Text(locales.ChannelsNoMessagesYet2(), design.RoleMuted, p)
 			return
 		}
-		channelMark(44, true, p)
+		hg.LayeredIcon("hash", 44, design.LayeredIconOptions{
+			Color:    p.Muted,
+			Variant:  design.LayeredSoft,
+			NoShadow: true,
+		})
 		design.Text(locales.ChannelsNoMessagesYet2(), design.RoleHeading, p, style.FontSize(16))
 		design.Text(locales.ChannelsSaySomethingOrMention(), design.RoleMuted, p)
 	})

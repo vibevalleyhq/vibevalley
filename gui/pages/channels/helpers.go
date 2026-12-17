@@ -10,7 +10,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/locales"
 )
 
 func trackChannelTimeline(s *shell.Shell, local *myui.Signal[int]) {
@@ -43,14 +42,23 @@ func isChannelZh(s *shell.Shell) bool {
 }
 
 func channelMark(size float32, active bool, p design.Palette) {
+	channelMarkWithHover(size, active, p, nil)
+}
+
+func channelMarkWithHover(size float32, active bool, p design.Palette, hg *design.HoverGroup) {
 	bg, ink := style.Transparent, p.Faint
 	if active {
-		bg, ink = p.Accent.Alpha(0.12), p.Accent
+		bg, ink = p.Hover, p.Ink
 	}
-	myui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true), style.Radius(9),
-		style.Background(bg), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-		myui.Text("#").Style(design.FontSans(), style.FontSize(size*0.62), style.FontWeight(design.FontWeightMedium),
-			style.TextColor(ink), style.SingleLine(true))
+	iconSz := max(size*0.54, 12)
+	box := myui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true), style.Radius(9),
+		style.Background(bg), style.Align(style.Center), style.Justify(style.Center))
+	if hg == nil {
+		hg = design.NewHoverGroup()
+		box = hg.Attach(box)
+	}
+	box.Children(func() {
+		hg.Icon("hash", iconSz, ink)
 	})
 }
 
@@ -80,9 +88,6 @@ func channelDisplayName(ch protocol.Channel) string {
 }
 
 func channelDisplayNameWithAgents(ch protocol.Channel, agents []protocol.Agent) string {
-	if ch.Type == protocol.ChannelTypeDirect && (strings.EqualFold(ch.Id, "dm_orchestrator") || strings.HasSuffix(strings.ToLower(ch.Id), "__a_orchestrator")) {
-		return locales.ChannelsOrchestrator()
-	}
 	if ch.Title != "" && !looksLikeRawUUID(ch.Title) && (ch.Type != protocol.ChannelTypeDirect || ch.Title != ch.Id) {
 		return ch.Title
 	}
@@ -96,16 +101,14 @@ func channelDisplayNameWithAgents(ch protocol.Channel, agents []protocol.Agent) 
 			}
 			id := strings.TrimSpace(*raw)
 			id = strings.TrimPrefix(id, "agent:")
+			id = strings.TrimPrefix(id, "user:")
 			if id == "" {
 				return ""
 			}
 			for _, ag := range agents {
-				if ag.Id == id && strings.TrimSpace(ag.Name) != "" {
+				if strings.EqualFold(ag.Id, id) && strings.TrimSpace(ag.Name) != "" {
 					return strings.TrimSpace(ag.Name)
 				}
-			}
-			if strings.EqualFold(id, "orchestrator") {
-				return locales.ChannelsOrchestrator()
 			}
 			if !looksLikeRawUUID(id) {
 				return id
@@ -115,11 +118,18 @@ func channelDisplayNameWithAgents(ch protocol.Channel, agents []protocol.Agent) 
 		if name := lookup(ch.Peer); name != "" {
 			return name
 		}
-		if name := lookup(ch.Orchestrator); name != "" {
-			return name
-		}
-		if strings.EqualFold(ch.Id, "dm_orchestrator") {
-			return locales.ChannelsOrchestrator()
+		if rest, ok := strings.CutPrefix(ch.Id, "dm_u_"); ok {
+			if _, agID, ok := strings.Cut(rest, "__a_"); ok && strings.TrimSpace(agID) != "" {
+				p := strings.TrimSpace(agID)
+				if name := lookup(&p); name != "" {
+					return name
+				}
+			}
+		} else if agID, ok := strings.CutPrefix(ch.Id, "dm_"); ok && strings.TrimSpace(agID) != "" {
+			p := strings.TrimSpace(agID)
+			if name := lookup(&p); name != "" {
+				return name
+			}
 		}
 	}
 	if ch.Title != "" {
@@ -129,23 +139,6 @@ func channelDisplayNameWithAgents(ch protocol.Channel, agents []protocol.Agent) 
 		return *ch.Name
 	}
 	return ch.Id
-}
-
-func isOrchestratorDirectChannel(ch protocol.Channel) bool {
-	if ch.Type != protocol.ChannelTypeDirect {
-		return false
-	}
-	if strings.EqualFold(ch.Id, "dm_orchestrator") || strings.HasSuffix(strings.ToLower(ch.Id), "__a_orchestrator") {
-		return true
-	}
-	match := func(raw *string) bool {
-		if raw == nil {
-			return false
-		}
-		id := strings.TrimPrefix(strings.TrimSpace(*raw), "agent:")
-		return strings.EqualFold(id, "orchestrator")
-	}
-	return match(ch.Orchestrator) || match(ch.Peer)
 }
 
 func channelSortTime(ch protocol.Channel) int64 {

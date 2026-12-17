@@ -212,7 +212,7 @@ func (pg *Page) renderBoardKanbanPersistent(s *shell.Shell, p design.Palette, ex
 		myui.Show(func() bool { return scroll.MaxX() > 0 }, func() {
 			myui.Row().Style(style.Width(style.Fill), style.NoShrink(true), style.PaddingX(boardPadX), style.PaddingBottom(6), style.Align(style.Center)).Children(func() {
 				myui.Show(func() bool { return scroll.X() > 0 }, func() {
-					design.ActionButton(uxText(s, "← 返回首列", "← First column"), design.ButtonSecondary, p).Label("board-first-column").OnClick(func() { scroll.ScrollTo(0, 0) })
+					design.ActionButtonWithIcon("back", uxText(s, "返回首列", "First column"), design.ButtonSecondary, p).Label("board-first-column").OnClick(func() { scroll.ScrollTo(0, 0) })
 				})
 				myui.Box().Style(style.Grow(1))
 				myui.DynamicOn(func() int { return int(math.Ceil(float64((scroll.MaxX() - scroll.X()) / (laneWidth + boardLaneGap)))) }, func(count int) {

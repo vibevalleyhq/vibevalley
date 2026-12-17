@@ -238,14 +238,10 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 
 					var visible []protocol.Channel
 					var archived []protocol.Channel
-					hasDirectOrch := false
 					for _, ch := range channels {
 						dispName := channelDisplayNameWithAgents(ch, agents)
 						if isOrphanRawUUIDDirect(ch, dispName, activeID) {
 							continue
-						}
-						if isOrchestratorDirectChannel(ch) {
-							hasDirectOrch = true
 						}
 						if chFilter == "channel" && ch.Type == protocol.ChannelTypeDirect {
 							continue
@@ -278,10 +274,8 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 					slices.SortFunc(visible, sortByRecency)
 					slices.SortFunc(archived, sortByRecency)
 
-					showOrchestrator := !hasDirectOrch && chFilter != "channel" && (query == "" || strings.Contains(strings.ToLower(locales.ChannelsOrchestrator()), query) || pinyin.Match(locales.ChannelsOrchestrator(), query))
-
 					myui.Column().Style(style.Padding(0, 8, 12, 8), style.Gap(1), style.Width(style.Percent(100))).Children(func() {
-						if len(visible) == 0 && len(archived) == 0 && !showOrchestrator {
+						if len(visible) == 0 && len(archived) == 0 {
 							design.Text(locales.ChannelsNoMatchingChannels(), design.RoleMuted, p, style.TextColor(p.Faint), style.Padding(10))
 						}
 						if len(visible) > 24 {
@@ -300,14 +294,6 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 							for _, ch := range visible {
 								pg.renderChannelListItem(s, p, ch, agents, summary, mentionsByChannel[ch.Id], ch.Id == activeID)
 							}
-						}
-
-						// Always surface the resident Orchestrator row when not explicitly in channel list.
-						if showOrchestrator {
-							if len(visible) > 0 {
-								myui.Box().Style(style.Height(1), style.Margin(8, 10), style.Background(p.Line))
-							}
-							pg.renderOrchestratorSidebarRow(s, p, activeID == "orchestrator")
 						}
 
 						if len(archived) > 0 {
@@ -363,13 +349,14 @@ func (pg *Page) renderChannelListItem(
 	bg := style.Transparent
 	nameWeight := style.Weight(design.FontWeightRegular)
 	if selected {
-		bg = p.Accent.Alpha(0.11)
+		bg = p.Selected
 	}
 	if selected || unread > 0 {
 		nameWeight = style.Weight(design.FontWeightMedium)
 	}
 
-	myui.ButtonBase().
+	rowHG := design.NewHoverGroup()
+	rowHG.Attach(myui.ButtonBase().
 		Label("channel-item-"+ch.Id).
 		Style(
 			style.Direction(style.Horizontal),
@@ -385,16 +372,16 @@ func (pg *Page) renderChannelListItem(
 		).
 		OnClick(func() {
 			pg.switchSelectedChannel(s, chID)
-		}).
+		})).
 		Children(func() {
 			if ch.Type == protocol.ChannelTypeDirect {
-				design.AgentAvatar(display, "orchestrator", 32, p)
+				design.AgentAvatar(display, "worker", 32, p)
 			} else if mentionCount > 0 && !selected {
-				myui.Box().Style(style.Width(32), style.NoShrink(true), style.Align(style.Center)).Children(func() {
-					design.Text("@", design.RoleTitle, p, style.TextColor(p.Accent))
+				myui.Box().Style(style.Width(32), style.Height(32), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+					rowHG.Icon("mention", 16, p.Accent)
 				})
 			} else {
-				channelMark(32, selected, p)
+				channelMarkWithHover(32, selected, p, rowHG)
 			}
 
 			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(4)).Children(func() {
@@ -414,44 +401,6 @@ func (pg *Page) renderChannelListItem(
 						greenUnreadPill(int(unread), p)
 					}
 				})
-			})
-		})
-}
-
-func (pg *Page) renderOrchestratorSidebarRow(s *shell.Shell, p design.Palette, selected bool) {
-	bg := style.Transparent
-	if selected {
-		bg = p.Selected
-	}
-	myui.ButtonBase().
-		Label("channel-item-orchestrator").
-		Style(
-			style.Direction(style.Horizontal),
-			style.Width(style.Percent(100)),
-			style.Height(50),
-			style.Padding(6, 8, 6, 10),
-			style.Gap(10),
-			style.Align(style.Center),
-			style.Radius(design.DefaultRadii.LG),
-			style.Background(bg),
-			style.Hover(style.Background(p.Hover)),
-			style.Cursor(style.CursorPointer),
-		).
-		OnClick(func() {
-			pg.OpenDirectChannel(s, "orchestrator")
-		}).
-		Children(func() {
-			design.AgentAvatar(locales.ChannelsOrchestrator(), "orchestrator", 32, p)
-			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(4)).Children(func() {
-				design.Text(locales.ChannelsOrchestrator(), design.RoleBody, p, style.SingleLine(true))
-				if pg.hasConfiguredAIProvider(s) {
-					myui.Row().Style(style.Align(style.Center), style.Gap(5)).Children(func() {
-						design.StatusDot(6, p.Leaf)
-						design.Text(locales.ChannelsListening(), design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
-					})
-				} else {
-					design.Text(locales.ChannelsUnavailable(), design.RoleCaption, p, style.SingleLine(true))
-				}
 			})
 		})
 }

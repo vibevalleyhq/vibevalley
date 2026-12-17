@@ -253,8 +253,10 @@ func renderNotesDocOverlays(p design.Palette, s *shell.Shell, st *Page, activeEn
 			offset = style.Top(overlayTop)
 		}
 		maxWidth := float32(720)
+		overlayAlign := style.Center
 		if slashOpen && selCount == 0 {
-			maxWidth = 338
+			maxWidth = 288
+			overlayAlign = style.Start
 		}
 		myui.Column().
 			KeepFocus().
@@ -263,7 +265,7 @@ func renderNotesDocOverlays(p design.Palette, s *shell.Shell, st *Page, activeEn
 				offset,
 				style.Left(44),
 				style.Right(44),
-				style.Align(style.Center),
+				style.Align(overlayAlign),
 				style.ZIndex(20),
 			).
 			Children(func() {

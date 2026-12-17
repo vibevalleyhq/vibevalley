@@ -8,24 +8,17 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 )
 
-func TestAll114IconsCompileAndDraw(t *testing.T) {
-	if got := design.IconCount(); got != 114 {
-		t.Fatalf("expected 114 icons, got %d", got)
+func TestAll124IconsCompileAndDraw(t *testing.T) {
+	if got := design.IconCount(); got != 124 {
+		t.Fatalf("expected 124 icons, got %d", got)
 	}
 	names := design.AllIconNames()
-	if len(names) != 114 {
-		t.Fatalf("expected 114 icon names, got %d", len(names))
+	if len(names) != 124 {
+		t.Fatalf("expected 124 icon names, got %d", len(names))
 	}
 	for _, name := range names {
 		if !design.HasIcon(name) {
 			t.Fatalf("HasIcon(%q) = false", name)
-		}
-		compiled, err := design.CompileIcon(name)
-		if err != nil {
-			t.Fatalf("CompileIcon(%q) failed: %v", name, err)
-		}
-		if compiled == nil || len(compiled.Shapes) == 0 {
-			t.Fatalf("CompileIcon(%q) returned empty shapes", name)
 		}
 	}
 

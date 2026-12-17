@@ -307,18 +307,23 @@ func renderProjectSessionPane(p design.Palette, s *shell.Shell, pg *Page) {
 }
 
 func renderProjectsEmptyState(p design.Palette, s *shell.Shell, pg *Page) {
-	emptyCol := myui.Column().
+	hg := design.NewHoverGroup()
+	emptyCol := hg.Attach(myui.Column().
 		Label("projects-empty-state").
 		Style(style.Grow(1), style.Width(style.Fill), style.Gap(12), style.Align(style.Center), style.Justify(style.Center), style.Padding(24)).
 		OnFileDrop(func(files []string) {
 			pg.handleEmptyStateDroppedPaths(s, files)
-		})
+		}))
 	emptyCol.Children(func() {
 		if s.Disconnected() {
 			design.Text(locales.ProjectOffline(), design.RoleMuted, p)
 			return
 		}
-		design.Icon("folder", 24, p.Muted)
+		hg.LayeredIcon("folder", 44, design.LayeredIconOptions{
+			Color:    p.Muted,
+			Variant:  design.LayeredSoft,
+			NoShadow: true,
+		})
 		design.Text(locales.ProjectsNoProjectOpenYet(), design.RoleBody, p, style.TextColor(p.Muted))
 		design.ActionButton(locales.ProjectOpenFolder(), design.ButtonPrimary, p).
 			Key("open-local-project").OnClick(func() { pg.OpenLocalProject(s) })

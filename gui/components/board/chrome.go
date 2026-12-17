@@ -24,7 +24,7 @@ func TriagePanel(p design.Palette, props TriagePanelProps) {
 					style.TextColor(p.Ink),
 				)
 				if props.ShowSuggestTriage || props.OnSuggestTriage != nil {
-					design.ActionButtonWithIcon("spark", locales.BoardTriageSuggestions(), design.ButtonSecondary, p).
+					design.ActionButtonWithIcon("generate", locales.BoardTriageSuggestions(), design.ButtonSecondary, p).
 						Label("pulse-suggest-triage").
 						OnClick(func() {
 							if props.OnSuggestTriage != nil {

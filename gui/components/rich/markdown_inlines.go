@@ -267,7 +267,7 @@ func renderNoteCardPill(
 		}
 	})
 	el.Children(func() {
-		design.Icon("note", 11, p.Muted)
+		design.Icon("notes", 11, p.Muted)
 		design.Text(label, design.RoleCaption, p, style.TextColor(p.Ink), style.NoWrap(true))
 	})
 }

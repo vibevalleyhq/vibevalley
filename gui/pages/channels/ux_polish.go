@@ -61,12 +61,15 @@ func (pg *Page) renderChannelPinsEmptyState(s *shell.Shell, p design.Palette) {
 		hint = "Pin important decisions or links from any message's More menu to keep them handy here."
 		backLbl = "Back to timeline"
 	}
-	myui.Column().Label("channel-pins-empty").Style(
+	hg := design.NewHoverGroup()
+	hg.Attach(myui.Column().Label("channel-pins-empty").Style(
 		style.Width(style.Percent(100)), style.Padding(16), style.Gap(8), style.Align(style.Center),
 		style.Radius(10), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line),
-	).Children(func() {
-		myui.Box().Style(style.Width(32), style.Height(32), style.Radius(8), style.Background(p.Side), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-			design.Icon("pin", 15, p.Muted)
+	)).Children(func() {
+		hg.LayeredIcon("pin", 36, design.LayeredIconOptions{
+			Color:    p.Muted,
+			Variant:  design.LayeredSoft,
+			NoShadow: true,
 		})
 		design.Text(locales.ChannelsNoPinnedMessages(), design.RoleHeading, p)
 		design.Text(hint, design.RoleMuted, p, style.LineHeight(1.45))
@@ -169,11 +172,11 @@ func BuildComposerPlaceholder(s *shell.Shell, tl TimelineSnapshot) string {
 	return buildChannelComposerPlaceholder(s, tl)
 }
 
-// #090: dynamic context-aware composer placeholder showing bound repo & responder.
+// #090: dynamic context-aware composer placeholder showing bound repo & active channel teammates.
 func buildChannelComposerPlaceholder(s *shell.Shell, tl TimelineSnapshot) string {
 	zh := isChannelZh(s)
 	if tl.Unavailable && (tl.ActiveCh == nil || tl.ActiveCh.Type != protocol.ChannelTypeDirect) {
-		return fmt.Sprintf("%s #%s: %s", locales.ChannelsMessage(), tl.DisplayName, locales.ChannelsOrchestratorUnavailableHumansOnly())
+		return fmt.Sprintf("%s #%s: %s", locales.ChannelsMessage(), tl.DisplayName, locales.ChannelsCanTReplyYet())
 	}
 	if tl.ActiveCh != nil && tl.ActiveCh.Type == protocol.ChannelTypeDirect {
 		if zh {
@@ -188,41 +191,52 @@ func buildChannelComposerPlaceholder(s *shell.Shell, tl TimelineSnapshot) string
 		return fmt.Sprintf("Message %s", tl.DisplayName)
 	}
 
+	inRoom := tl.ChannelAgents
+	if len(inRoom) == 0 && tl.ActiveCh != nil {
+		inRoom = activeChannelAgents(tl.ActiveCh, nil)
+	}
+
 	responder := ""
-	if tl.ActiveCh != nil && tl.ActiveCh.Orchestrator != nil && strings.TrimSpace(*tl.ActiveCh.Orchestrator) != "" {
-		raw := strings.TrimSpace(*tl.ActiveCh.Orchestrator)
-		if raw == "orchestrator" {
-			if zh {
-				responder = "@主助手"
-			} else {
-				responder = "@orchestrator"
-			}
-		} else {
-			responder = "@" + strings.TrimPrefix(raw, "@")
+	if len(inRoom) == 1 {
+		lbl := strings.TrimSpace(inRoom[0].Name)
+		if lbl == "" {
+			lbl = strings.TrimSpace(inRoom[0].Code)
 		}
+		if lbl == "" {
+			lbl = inRoom[0].Id
+		}
+		responder = "@" + strings.TrimPrefix(lbl, "@")
 	}
 
 	if zh {
 		switch {
 		case tl.RepoName != "" && responder != "":
 			return fmt.Sprintf("在 #%s 提问，默认关联 %s · %s 会自动响应", tl.DisplayName, tl.RepoName, responder)
-		case tl.RepoName != "":
-			return fmt.Sprintf("在 #%s 提问，默认关联 %s", tl.DisplayName, tl.RepoName)
 		case responder != "":
 			return fmt.Sprintf("在 #%s 提问 · %s 会自动响应", tl.DisplayName, responder)
+		case len(inRoom) > 1 && tl.RepoName != "":
+			return fmt.Sprintf("在 #%s 发消息（关联 %s）· 群内 %d 位队友，输入 @ 点名回复", tl.DisplayName, tl.RepoName, len(inRoom))
+		case len(inRoom) > 1:
+			return fmt.Sprintf("在 #%s 发消息 · 群内 %d 位队友，输入 @ 点名回复", tl.DisplayName, len(inRoom))
+		case tl.RepoName != "":
+			return fmt.Sprintf("在 #%s 发消息，默认关联 %s · 输入 @ 拉队友进群回复", tl.DisplayName, tl.RepoName)
 		default:
-			return fmt.Sprintf("在 #%s 发消息，输入 @ 提及队友或 # 关联工单", tl.DisplayName)
+			return fmt.Sprintf("在 #%s 发消息 · 输入 @ 拉队友进群或 # 关联工单", tl.DisplayName)
 		}
 	}
 	switch {
 	case tl.RepoName != "" && responder != "":
 		return fmt.Sprintf("Ask in #%s (repo: %s) · %s responds automatically", tl.DisplayName, tl.RepoName, responder)
-	case tl.RepoName != "":
-		return fmt.Sprintf("Ask in #%s (repo: %s)", tl.DisplayName, tl.RepoName)
 	case responder != "":
 		return fmt.Sprintf("Ask in #%s · %s responds automatically", tl.DisplayName, responder)
+	case len(inRoom) > 1 && tl.RepoName != "":
+		return fmt.Sprintf("Message #%s (repo: %s) · %d teammates here, @mention to get a reply", tl.DisplayName, tl.RepoName, len(inRoom))
+	case len(inRoom) > 1:
+		return fmt.Sprintf("Message #%s · %d teammates here, @mention to get a reply", tl.DisplayName, len(inRoom))
+	case tl.RepoName != "":
+		return fmt.Sprintf("Message #%s (repo: %s) — type @ to invite a teammate", tl.DisplayName, tl.RepoName)
 	default:
-		return fmt.Sprintf("Message #%s — type @ to mention or # for issues", tl.DisplayName)
+		return fmt.Sprintf("Message #%s — type @ to mention a teammate or # for issues", tl.DisplayName)
 	}
 }
 
