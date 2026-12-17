@@ -205,6 +205,39 @@ func summarizeLeadingToolBatch(batch []chatFeedRowItem, payload *chatFeedPayload
 			return icon, design.PickLocale(zh, "修改了 1 个文件", "Edited 1 file"), false
 		}
 		return icon, design.PickLocale(zh, fmt.Sprintf("修改了 %d 处文件", total), fmt.Sprintf("Edited %d files", total)), false
+	case ToolPreviewTodo:
+		icon = "listOrdered"
+		if working {
+			return icon, design.PickLocale(zh, "正在更新计划…", "Updating plan…"), true
+		}
+		return icon, design.PickLocale(zh, "更新了计划", "Updated plan"), false
+	case ToolPreviewWeb:
+		icon = "web"
+		if working {
+			return icon, design.PickLocale(zh, "正在联网检索…", "Fetching web…"), true
+		}
+		if total == 1 {
+			return icon, design.PickLocale(zh, "联网检索了 1 次", "Ran 1 web lookup"), false
+		}
+		return icon, design.PickLocale(zh, fmt.Sprintf("联网检索了 %d 次", total), fmt.Sprintf("Ran %d web lookups", total)), false
+	case ToolPreviewSubagent:
+		icon = "agents"
+		if working {
+			return icon, design.PickLocale(zh, "正在调用子代理…", "Running subagent…"), true
+		}
+		if total == 1 {
+			return icon, design.PickLocale(zh, "调用了 1 个子代理", "Ran 1 subagent"), false
+		}
+		return icon, design.PickLocale(zh, fmt.Sprintf("调用了 %d 个子代理", total), fmt.Sprintf("Ran %d subagents", total)), false
+	case ToolPreviewMCP:
+		icon = "plug"
+		if working {
+			return icon, design.PickLocale(zh, "正在调用外部工具…", "Running MCP tool…"), true
+		}
+		if total == 1 {
+			return icon, design.PickLocale(zh, "调用了 1 个外部工具", "Ran 1 MCP tool"), false
+		}
+		return icon, design.PickLocale(zh, fmt.Sprintf("调用了 %d 个外部工具", total), fmt.Sprintf("Ran %d MCP tools", total)), false
 	default:
 		icon = "bolt"
 		if working {
@@ -287,7 +320,7 @@ func assignChatFeedSpineLinks(rows []chatFeedRowItem, payload *chatFeedPayloadCa
 			group[k].SpineEnabled = true
 			group[k].SpineAbove = k > 0
 			group[k].SpineBelow = k < len(group)-1
-			group[k].SpineActive = lastWorkingIdx >= 0 && k <= lastWorkingIdx
+			group[k].SpineActive = lastWorkingIdx >= 0 && k == lastWorkingIdx
 			recordRow(group[k])
 		}
 	}

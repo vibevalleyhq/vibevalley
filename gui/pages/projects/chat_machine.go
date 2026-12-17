@@ -164,7 +164,7 @@ func extractDirectBashCommand(draft string) (string, bool) {
 	return "", false
 }
 
-func (pg *Page) runMachineBashRPC(s *shell.Shell, repo *RepoEntry, sessionID, command string) {
+func (pg *Page) runMachineBash(s *shell.Shell, repo *RepoEntry, sessionID, command string) {
 	pg.mu.Lock()
 	machineID := pg.activeMachineIDLocked()
 	expectedKey := pg.activeSessionKeyLocked()
@@ -195,7 +195,7 @@ func (pg *Page) runMachineBashRPC(s *shell.Shell, repo *RepoEntry, sessionID, co
 	run := func(_ context.Context) {
 		sid := strings.TrimSpace(sessionID)
 		if sid == "" && repo != nil {
-			sid = pg.openWorkspaceSessionRPC(s, repo, expectedKey)
+			sid = pg.openWorkspaceSession(s, repo, expectedKey)
 		}
 		req := protocol.MachineExecInput{
 			MachineId: machineID,

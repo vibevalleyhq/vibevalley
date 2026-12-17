@@ -2,9 +2,11 @@ package notes
 
 import (
 	"fmt"
+	"math"
+	"strings"
+
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"math"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/widgets"
@@ -232,13 +234,13 @@ func renderWhiteboardHUD(
 						Label("wb-undo").Disabled(!canUndo).
 						Tooltip(locales.NotesUndo()).
 						Style(style.Width(28), style.Height(28), style.Align(style.Center), style.Justify(style.Center), style.Radius(design.DefaultRadii.MD), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
-						OnClick(func() { st.undoRedoWhiteboardRPC(s, false) }).
+						OnClick(func() { st.undoRedoWhiteboard(s, false) }).
 						Children(func() { design.Icon("undo", 16, undoColor) })
 					myui.ButtonBase().
 						Label("wb-redo").Disabled(!canRedo).
 						Tooltip(locales.NotesRedo()).
 						Style(style.Width(28), style.Height(28), style.Align(style.Center), style.Justify(style.Center), style.Radius(design.DefaultRadii.MD), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
-						OnClick(func() { st.undoRedoWhiteboardRPC(s, true) }).
+						OnClick(func() { st.undoRedoWhiteboard(s, true) }).
 						Children(func() { design.Icon("redo", 16, redoColor) })
 				})
 			})
@@ -331,7 +333,7 @@ func renderWhiteboardHUD(
 										Style(style.Width(style.Percent(100)), style.Justify(style.Start)).
 										OnClick(func() {
 											st.wbTemplateSig.Set(false)
-											st.applyCanvasTemplateRPC(s, cur.id)
+											st.applyCanvasTemplate(s, cur.id)
 										})
 								}
 							})
@@ -568,7 +570,7 @@ func renderWhiteboardHUD(
 								st.WBCtrl.Doc.Meta.Grid = wb.GridArchitectural
 							}
 							st.mu.Unlock()
-							st.persistWhiteboardRPC(s, "grid")
+							st.persistWhiteboard(s, "grid")
 							st.bumpDoc(s)
 						})
 						wbDockIconBtn(p, "wb-minimap-toggle", locales.NotesMinimap(), "wbMinimap", !st.wbHideMap, func() {
@@ -581,4 +583,432 @@ func renderWhiteboardHUD(
 				})
 			})
 		})
+}
+
+func newDefaultWhiteboardController() *wb.WhiteboardController {
+	doc := wb.NewBoardDoc("网关高并发鉴权与主从容灾架构白板")
+	doc.Meta.Grid = wb.GridArchitectural
+
+	// Centering offset (dx=+36, dy=+64) frames the showcase diagram at zoom=1, pan=(0,0).
+	const dx = 36.0
+	const dy = 64.0
+	badgeLock := "6.4ms"
+	badgePG := "1.8ms"
+	lblRefresh := "Refresh"
+	lblOK := "正常"
+	lblFallback := "超时降级"
+	lblAudit := "审计落库"
+
+	tTitle := wb.NewElementRecord("t_title", &wb.TextElement{
+		X:       48 + dx,
+		Y:       20 + dy,
+		W:       820,
+		H:       44,
+		Variant: wb.TextTitle,
+		Label:   "core-gateway 高并发鉴权与多租户限流架构",
+	})
+
+	grpEdge := wb.NewElementRecord("grp_edge", &wb.ContainerElement{
+		X:     48 + dx,
+		Y:     84 + dy,
+		W:     492,
+		H:     264,
+		Title: "接入与鉴权层 (Rust / Axum)",
+		Fill:  wb.FillWater,
+	})
+	nClient := wb.NewElementRecord("n_client", &wb.ShapeElement{
+		X:     68 + dx,
+		Y:     144 + dy,
+		W:     162,
+		H:     64,
+		Shape: wb.ShapePill,
+		Title: "Web / 桌面端",
+		Body:  "Bearer + PKCE",
+		Fill:  wb.FillSide,
+	})
+	nClient.ParentID = new(wb.ElementID("grp_edge"))
+
+	nLock := wb.NewElementRecord("wb-node-crdt", &wb.ShapeElement{
+		X:     316 + dx,
+		Y:     132 + dy,
+		W:     200,
+		H:     88,
+		Shape: wb.ShapeCard,
+		Badge: &badgeLock,
+		Title: "OAuth2 KeyLock",
+		Body:  "同租户并发换票归并",
+		Fill:  wb.FillWater,
+	})
+	nLock.ParentID = new(wb.ElementID("grp_edge"))
+
+	nCheck := wb.NewElementRecord("n_check", &wb.ShapeElement{
+		X:     350 + dx,
+		Y:     248 + dy,
+		W:     132,
+		H:     76,
+		Shape: wb.ShapeDiamond,
+		Title: "Redis 在线?",
+		Fill:  wb.FillSun,
+	})
+	nCheck.ParentID = new(wb.ElementID("grp_edge"))
+
+	grpData := wb.NewElementRecord("grp_data", &wb.ContainerElement{
+		X:     624 + dx,
+		Y:     84 + dy,
+		W:     444,
+		H:     264,
+		Title: "配额存储与降级兜底",
+		Fill:  wb.FillLeaf,
+	})
+	nRedis := wb.NewElementRecord("wb-node-note", &wb.ShapeElement{
+		X:     648 + dx,
+		Y:     132 + dy,
+		W:     156,
+		H:     88,
+		Shape: wb.ShapeCylinder,
+		Title: "Redis 滑动窗",
+		Body:  "租户级 QPS 计数",
+		Fill:  wb.FillPeach,
+	})
+	nRedis.ParentID = new(wb.ElementID("grp_data"))
+
+	nFallback := wb.NewElementRecord("n_fallback", &wb.ShapeElement{
+		X:     892 + dx,
+		Y:     132 + dy,
+		W:     152,
+		H:     88,
+		Shape: wb.ShapeSticky,
+		Title: "本地令牌桶",
+		Body:  "断连 <1.5ms 兜底",
+		Fill:  wb.FillSun,
+	})
+	nFallback.ParentID = new(wb.ElementID("grp_data"))
+
+	nPG := wb.NewElementRecord("n_pg", &wb.ShapeElement{
+		X:     648 + dx,
+		Y:     248 + dy,
+		W:     396,
+		H:     80,
+		Shape: wb.ShapeCylinder,
+		Badge: &badgePG,
+		Title: "PostgreSQL 主从池 + Outbox",
+		Body:  "空闲回收与死信分片游标投递",
+		Fill:  wb.FillLeaf,
+	})
+	nPG.ParentID = new(wb.ElementID("grp_data"))
+
+	grpOps := wb.NewElementRecord("grp_ops", &wb.ContainerElement{
+		X:     48 + dx,
+		Y:     376 + dy,
+		W:     1020,
+		H:     148,
+		Title: "可观测告警与控制台联动",
+		Fill:  wb.FillLavender,
+	})
+	nProm := wb.NewElementRecord("n_prom", &wb.ShapeElement{
+		X:     76 + dx,
+		Y:     420 + dy,
+		W:     296,
+		H:     82,
+		Shape: wb.ShapeCard,
+		Title: "Prometheus 慢查询指标",
+		Body:  "pg_pool_idle_reaped_total",
+		Fill:  wb.FillLavender,
+	})
+	nProm.ParentID = new(wb.ElementID("grp_ops"))
+
+	nWeb429 := wb.NewElementRecord("wb-node-ui", &wb.ShapeElement{
+		X:     410 + dx,
+		Y:     420 + dy,
+		W:     296,
+		H:     82,
+		Shape: wb.ShapeCard,
+		Title: "控制台 429 退避横幅",
+		Body:  "自动解析 Retry-After 续期",
+		Fill:  wb.FillWater,
+	})
+	nWeb429.ParentID = new(wb.ElementID("grp_ops"))
+
+	nOncall := wb.NewElementRecord("n_oncall", &wb.ShapeElement{
+		X:     744 + dx,
+		Y:     420 + dy,
+		W:     296,
+		H:     82,
+		Shape: wb.ShapeSticky,
+		Title: "周五预发容灾演练",
+		Body:  "验证 30s 主从自动切换 RTO",
+		Fill:  wb.FillPeach,
+	})
+	nOncall.ParentID = new(wb.ElementID("grp_ops"))
+
+	e1 := wb.NewElementRecord("e_1", &wb.ArrowElement{
+		From:        wb.BoundEndpointSide("n_client", wb.AnchorE),
+		To:          wb.BoundEndpointSide("wb-node-crdt", wb.AnchorW),
+		Curve:       wb.ArrowSmooth,
+		Style:       wb.StrokeSolid,
+		StartHead:   wb.ArrowHeadNone,
+		EndHead:     wb.ArrowHeadArrow,
+		StrokeWidth: 1.5,
+		Label:       &lblRefresh,
+	})
+	e2 := wb.NewElementRecord("e_2", &wb.ArrowElement{
+		From:        wb.BoundEndpointSide("wb-node-crdt", wb.AnchorS),
+		To:          wb.BoundEndpointSide("n_check", wb.AnchorN),
+		Curve:       wb.ArrowSmooth,
+		Style:       wb.StrokeSolid,
+		StartHead:   wb.ArrowHeadNone,
+		EndHead:     wb.ArrowHeadArrow,
+		StrokeWidth: 1.5,
+	})
+	e3 := wb.NewElementRecord("e_3", &wb.ArrowElement{
+		From:        wb.BoundEndpointSide("n_check", wb.AnchorE),
+		To:          wb.BoundEndpointSide("wb-node-note", wb.AnchorW),
+		Curve:       wb.ArrowSmooth,
+		Style:       wb.StrokeSolid,
+		StartHead:   wb.ArrowHeadNone,
+		EndHead:     wb.ArrowHeadArrow,
+		StrokeWidth: 1.5,
+		Label:       &lblOK,
+	})
+	e4 := wb.NewElementRecord("e_4", &wb.ArrowElement{
+		From:        wb.BoundEndpointSide("wb-node-note", wb.AnchorE),
+		To:          wb.BoundEndpointSide("n_fallback", wb.AnchorW),
+		Curve:       wb.ArrowSmooth,
+		Style:       wb.StrokeDashed,
+		StartHead:   wb.ArrowHeadNone,
+		EndHead:     wb.ArrowHeadArrow,
+		StrokeWidth: 1.5,
+		Label:       &lblFallback,
+	})
+	e5 := wb.NewElementRecord("e_5", &wb.ArrowElement{
+		From:        wb.BoundEndpointSide("wb-node-crdt", wb.AnchorE),
+		To:          wb.BoundEndpointSide("n_pg", wb.AnchorW),
+		Curve:       wb.ArrowSmooth,
+		Style:       wb.StrokeSolid,
+		StartHead:   wb.ArrowHeadNone,
+		EndHead:     wb.ArrowHeadArrow,
+		StrokeWidth: 1.5,
+		Label:       &lblAudit,
+	})
+
+	doc.Elements = []wb.ElementRecord{
+		tTitle,
+		grpEdge, nClient, nLock, nCheck,
+		grpData, nRedis, nFallback, nPG,
+		grpOps, nProm, nWeb429, nOncall,
+		e1, e2, e3, e4, e5,
+	}
+
+	return wb.NewWhiteboardController(doc)
+}
+
+func (st *Page) persistWhiteboard(s *shell.Shell, summary string) {
+	noteID := st.SelectedNoteID.Get()
+	st.mu.Lock()
+	ctrl := st.WBCtrl
+	var encoded string
+	var encErr error
+	if ctrl != nil {
+		encoded, encErr = wb.EncodeBoardJSON(&ctrl.Doc)
+	}
+	st.mu.Unlock()
+	if encErr == nil && encoded != "" {
+		entryPath := protocol.TypeSpec(protocol.NoteTypeCanvas).EntryPath
+		st.writeNoteFile(s, noteID, entryPath, encoded, summary)
+	}
+	st.emitPresence(s, noteID, "canvas:"+noteID, summary)
+}
+
+func (st *Page) undoRedoWhiteboard(s *shell.Shell, redo bool) {
+	st.mu.Lock()
+	if st.WBCtrl == nil {
+		st.mu.Unlock()
+		return
+	}
+	action := wb.BoardAction{Kind: wb.ActionUndo}
+	summary := "whiteboard undo"
+	if redo {
+		action.Kind = wb.ActionRedo
+		summary = "whiteboard redo"
+	}
+	if len(st.WBCtrl.RunAction(action)) == 0 {
+		st.mu.Unlock()
+		return
+	}
+	st.WBCtrl.RebuildIndex()
+	st.LastStatusMsg = summary
+	st.mu.Unlock()
+
+	st.persistWhiteboard(s, summary)
+	st.bump(s)
+}
+
+func (st *Page) applyCanvasTemplate(s *shell.Shell, tpl protocol.WhiteboardMeetingTemplateId) {
+	noteID := st.SelectedNoteID.Get()
+	mode := protocol.WhiteboardTemplateModeApply
+	origin := "human:desktop"
+	summary := "apply template " + string(tpl)
+	_, _ = st.callNote(s, protocol.EndpointNoteCanvasApplyTemplate.Op(), protocol.NoteCanvasApplyTemplateRequest{
+		ID:       protocol.NoteId(noteID),
+		Template: tpl,
+		Mode:     &mode,
+		Origin:   &origin,
+		Summary:  &summary,
+	})
+
+	kitTpl := wb.TemplateArchitecture
+	switch tpl {
+	case protocol.WhiteboardMeetingTemplateIdKickoff:
+		kitTpl = wb.TemplateTimeline
+	case protocol.WhiteboardMeetingTemplateIdBrainstorm:
+		kitTpl = wb.TemplateWorkshop
+	case protocol.WhiteboardMeetingTemplateIdRetro:
+		kitTpl = wb.TemplateQuadrant
+	}
+
+	st.mu.Lock()
+	if st.WBCtrl == nil {
+		st.WBCtrl = newDefaultWhiteboardController()
+	}
+	st.WBCtrl.RunAction(wb.BoardAction{
+		Kind:       wb.ActionApplyTemplate,
+		Template:   kitTpl,
+		TemplateZh: s == nil || s.LocaleCode() != "en",
+	})
+	st.WBCtrl.RebuildIndex()
+	st.WBCamera.Reset()
+	st.WBLastTemplate = tpl
+	st.LastStatusMsg = "已应用白板模板: " + string(tpl)
+	st.mu.Unlock()
+	if st.wbTemplateSig != nil {
+		st.wbTemplateSig.Set(false)
+	}
+
+	st.emitPresence(s, noteID, "template:"+string(tpl), summary)
+	st.bump(s)
+}
+
+func boardModifiers(m myui.Modifiers) wb.Modifiers {
+	return wb.Modifiers{Shift: m&myui.Shift != 0, Alt: m&myui.Alt != 0, Accel: m&(myui.Cmd|myui.Ctrl) != 0}
+}
+
+func (st *Page) syncBoardCameraLocked() {
+	cam := st.WBCtrl.Camera
+	st.WBCamera.PanX, st.WBCamera.PanY, st.WBCamera.Zoom = float32(cam.PanX), float32(cam.PanY), float32(cam.Zoom)
+	st.WBCamera.ClampZoom()
+}
+
+func (st *Page) boardKey(s *shell.Shell, k myui.KeyEvent) bool {
+	if myui.Current().FocusTakesText() || k.Mods&myui.Alt != 0 {
+		return false
+	}
+	mods := boardModifiers(k.Mods)
+	key := map[myui.Key]string{myui.KeyEnter: "enter", myui.KeyEscape: "escape", myui.KeyBackspace: "backspace", myui.KeyDelete: "delete", myui.KeyUp: "up", myui.KeyDown: "down", myui.KeyLeft: "left", myui.KeyRight: "right", myui.KeyBracketLeft: "[", myui.KeyBracketRight: "]", myui.Key0: "0", myui.Key1: "1", myui.Key2: "2"}[k.Key]
+	if k.Key >= myui.KeyA && k.Key <= myui.KeyZ {
+		letter := rune('a') + rune(k.Key-myui.KeyA)
+		keys := "vhtfcsrodpbeal"
+		if mods.Accel {
+			keys = "zydaglcxv"
+		}
+		if !strings.ContainsRune(keys, letter) {
+			return false
+		}
+		key = string(letter)
+	} else if mods.Accel && k.Key != myui.Key0 && k.Key != myui.Key1 && k.Key != myui.Key2 {
+		return false
+	}
+	if key == "" {
+		return false
+	}
+	st.mu.Lock()
+	if st.wbEdit != nil || st.WBCtrl == nil {
+		st.mu.Unlock()
+		return false
+	}
+	effects := st.WBCtrl.HandleKeyDown(key, mods)
+	st.syncBoardCameraLocked()
+	st.mu.Unlock()
+	st.applyBoardEffects(s, effects, true)
+	return true
+}
+
+func (st *Page) applyBoardEffects(s *shell.Shell, effects []wb.ControllerEffect, settled bool) {
+	save := false
+	for _, e := range effects {
+		switch e.Kind {
+		case wb.EffectFlushBatch:
+			save = true
+		case wb.EffectOpenInlineEditor:
+			st.mu.Lock()
+			st.wbEdit = e.Inline
+			if e.Inline != nil {
+				st.wbTitle = myui.NewSignal(e.Inline.Title)
+				st.wbBody = myui.NewSignal(e.Inline.Body)
+			}
+			st.mu.Unlock()
+		}
+	}
+	if save {
+		st.persistWhiteboard(s, "canvas edit")
+	}
+	if settled {
+		st.mu.Lock()
+		st.wbFocus = true
+		st.mu.Unlock()
+		st.bumpDoc(s)
+	}
+}
+
+// Place the editor over the target, outside the canvas pointer handler.
+func (st *Page) boardEditor(s *shell.Shell, p design.Palette, ctrl *wb.WhiteboardController, target *wb.InlineEditTarget) {
+	title, body := st.wbTitle, st.wbBody
+	finish := func(save bool) {
+		st.mu.Lock()
+		if st.WBCtrl != ctrl || st.wbEdit != target {
+			st.mu.Unlock()
+			return
+		}
+		st.wbEdit = nil
+		var effects []wb.ControllerEffect
+		if save {
+			effects = ctrl.CommitInlineEdit(target.ID, title.Peek(), body.Peek(), target.MilestoneIndex)
+		}
+		st.mu.Unlock()
+		st.applyBoardEffects(s, effects, true)
+	}
+	x := max(8, min(target.ScreenRect.X, ctrl.ViewportW-288))
+	y := max(8, min(target.ScreenRect.Y, ctrl.ViewportH-164))
+	myui.Column().Label("wb-editor").Style(style.Position(style.Absolute), style.Left(float32(x)), style.Top(float32(y)), style.ZIndex(20), style.Width(280), style.MaxWidth(style.Percent(100)), style.Padding(8), style.Gap(8), style.Background(p.Elevated), style.Radius(design.DefaultRadii.LG), style.BorderWidth(1), style.BorderColor(p.Line), style.Shadow(style.BoxShadow{Y: 4, Blur: 14, Color: p.Float})).Children(func() {
+		field := design.BareInput(title, p)
+		field.Label("wb-title").AutoFocus(myui.FocusOptions{}).Style(style.Width(style.Fill), style.Height(28), style.PaddingX(8), style.FontSize(14), style.TextColor(p.Ink), style.Background(p.Page), style.Radius(design.DefaultRadii.SM), style.BorderWidth(1), style.BorderColor(p.Focus))
+		field.OnSubmit(func() {
+			if !field.Composing() {
+				finish(true)
+			}
+		})
+		field.OnTextKey(func(k myui.TextKey) bool {
+			if k.Key == myui.KeyEscape && !field.Composing() {
+				finish(false)
+				return true
+			}
+			return false
+		})
+		if el := ctrl.Doc.Element(target.ID); el != nil {
+			if _, ok := el.Kind.(*wb.ShapeElement); ok {
+				area := design.HeadlessTextArea(body)
+				area.Label("wb-body").Style(style.Width(style.Fill), style.Height(56), style.Padding(6), style.FontSize(13), style.TextColor(p.Ink), style.Background(p.Side), style.Radius(design.DefaultRadii.SM))
+				area.OnTextKey(func(k myui.TextKey) bool {
+					if k.Key == myui.KeyEscape && !area.Composing() {
+						finish(false)
+						return true
+					}
+					return false
+				})
+			}
+		}
+		myui.Row().Style(style.Justify(style.End), style.Gap(4)).Children(func() {
+			design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).Label("wb-cancel").OnClick(func() { finish(false) })
+			design.ActionButton(locales.CommonSave(), design.ButtonPrimary, p).Label("wb-save").OnClick(func() { finish(true) })
+		})
+	})
 }

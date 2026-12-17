@@ -99,7 +99,11 @@ func TestVV073AgentsDeleteTwoStepAndRPCErrorHandling(t *testing.T) {
 		t.Fatalf("expected agents-action-error banner to be rendered")
 	}
 
-	// 3. Open workspace succeeds, then failing eval/comment/close preserve input and session.
+	// 3. Switch to Workspace & Ops tab, then open workspace and verify failing eval/comment/close preserve input and session.
+	if err := tester.Click("agent-detail-tab-ops"); err != nil {
+		t.Fatalf("click agent-detail-tab-ops: %v", err)
+	}
+	tester.Frame()
 	if err := tester.Click("开启工作区会话"); err != nil {
 		t.Fatalf("click open workspace: %v", err)
 	}
@@ -186,6 +190,10 @@ func TestVV073AgentsApproveToolResolvesRealPendingApproval(t *testing.T) {
 	tester.Frame()
 	if err := tester.Click("Select Agent worker-claude"); err != nil {
 		t.Fatalf("select worker-claude: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("agent-detail-tab-ops"); err != nil {
+		t.Fatalf("click agent-detail-tab-ops: %v", err)
 	}
 	tester.Frame()
 	if err := tester.Click("开启工作区会话"); err != nil {

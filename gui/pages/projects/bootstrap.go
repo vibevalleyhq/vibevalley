@@ -36,14 +36,14 @@ func (pg *Page) scheduleBootstrap(s *shell.Shell) {
 
 	if !platform.IsAppRunning() {
 		pg.loadPersistedProjectsState(context.Background(), s)
-		pg.fetchRepoListRPC(s)
+		pg.fetchRepoList(s)
 		pg.fetchCatalogMetadataRPCs(s)
 		return
 	}
 
 	tg.Go("projects-bootstrap", func(ctx context.Context) {
 		pg.loadPersistedProjectsState(ctx, s)
-		pg.fetchRepoListRPC(s)
+		pg.fetchRepoList(s)
 		pg.wakeFromBackground(s)
 		pg.mu.Lock()
 		active := pg.activeRepoLocked()
@@ -55,7 +55,7 @@ func (pg *Page) scheduleBootstrap(s *shell.Shell) {
 }
 
 // fetchRepoListRPC loads real local repositories from the server via repo.list.
-func (pg *Page) fetchRepoListRPC(s *shell.Shell) {
+func (pg *Page) fetchRepoList(s *shell.Shell) {
 	if s == nil || s.Bridge == nil {
 		return
 	}

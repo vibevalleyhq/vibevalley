@@ -319,18 +319,9 @@ func renderSidebarRepoGroupRow(p design.Palette, props SidebarProps, item RepoIt
 				if rowTip != "" {
 					btn = btn.Tooltip(rowTip)
 				}
-				btn.Children(func() {
-					iconCol := p.Muted
-					if item.IsActiveRepo {
-						iconCol = p.Accent
-					} else if item.Expanded {
-						iconCol = p.Ink
-					}
-					iconName := "folder"
-					if !item.IsLogical && item.Path != "" {
-						iconName = "repos"
-					}
-					design.Icon(iconName, 14, iconCol)
+				hg := design.NewHoverGroup()
+				hg.Attach(btn).Children(func() {
+					renderProjectTileIcon(p, item, hg)
 					design.Ellipsis(item.Name, design.RoleHeading, p, style.Grow(1), style.MinWidth(0))
 				})
 
@@ -554,6 +545,49 @@ func renderSidebarSessionRow(p design.Palette, props SidebarProps, item SessionI
 			}
 		}).Label("close-session-" + item.RepoName + "-" + fmt.Sprintf("%d", item.SessionIdx)).Style(style.Width(style.Percent(100)))
 	}, myui.Placement{Side: myui.SideBottom, Align: style.End, Offset: 4})
+}
+
+func renderProjectTileIcon(p design.Palette, item RepoItem, hg *design.HoverGroup) {
+	tileBg := p.Page
+	tileBorder := p.Line
+	glyphCol := p.Muted
+	switch {
+	case item.IsActiveRepo:
+		alpha := float32(0.12)
+		if p.Dark {
+			alpha = 0.18
+		}
+		tileBg = p.Accent.Alpha(alpha)
+		tileBorder = p.Accent.Alpha(0.28)
+		glyphCol = p.Accent
+	case item.Expanded:
+		tileBg = p.Hover
+		tileBorder = p.LineStrong.Alpha(0.75)
+		glyphCol = p.Ink
+	}
+
+	myui.Box().
+		Style(
+			style.Width(20),
+			style.Height(20),
+			style.Radius(6),
+			style.Background(tileBg),
+			style.BorderWidth(1),
+			style.BorderColor(tileBorder),
+			style.Align(style.Center),
+			style.Justify(style.Center),
+			style.NoShrink(true),
+		).
+		Children(func() {
+			switch {
+			case item.IsLogical || item.Path == "":
+				hg.Icon("artifacts", 11.5, glyphCol)
+			case item.Branch != "":
+				hg.Icon("branch", 11.5, glyphCol)
+			default:
+				design.FileIcon(item.Name, true, item.Expanded, 13, p)
+			}
+		})
 }
 
 func renderRuntimeEmblem(p design.Palette, runtime string, working bool) {

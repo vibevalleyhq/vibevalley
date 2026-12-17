@@ -410,7 +410,7 @@ func (pg *Page) renderSidebarSessionRow(p design.Palette, s *shell.Shell, sess p
 						Label("runs-stop-" + sid).
 						Disabled(stopBusy).
 						OnClick(func() {
-							pg.stopSessionRPC(s, sid)
+							pg.stopSession(s, sid)
 						})
 				})
 			}

@@ -337,7 +337,7 @@ func (pg *Page) moveIssueOptimistic(s *shell.Shell, id protocol.IssueId, from, t
 				delete(ex.ux.optimisticMoves, id)
 			}
 			pg.extraMu.Unlock()
-			s.NotifyError(uxText(s, "移动工单冲突，已恢复原列", "Move conflict — restored card"), err)
+			s.NotifyError(s.Text("移动工单冲突，已恢复原列", "Move conflict — restored card"), err)
 			ex.bumpChrome(s)
 		}
 	}
@@ -348,11 +348,10 @@ func (pg *Page) moveIssueOptimistic(s *shell.Shell, id protocol.IssueId, from, t
 		s.RunRPCAsync("board-move-"+string(id), 8*time.Second, op, req, onDone)
 	}
 	if recordUndo && undoID > 0 {
-		title := uxText(s,
-			fmt.Sprintf("已移动 #%d 到「%s」", issNum, issueStatusLabel(s, toNorm)),
+		title := s.Text(fmt.Sprintf("已移动 #%d 到「%s」", issNum, issueStatusLabel(s, toNorm)),
 			fmt.Sprintf("Moved #%d to %s", issNum, issueStatusLabel(s, toNorm)))
 		if toNorm == protocol.IssueStatusCanceled {
-			title = uxText(s, fmt.Sprintf("已取消工单 #%d", issNum), fmt.Sprintf("Canceled issue #%d", issNum))
+			title = s.Text(fmt.Sprintf("已取消工单 #%d", issNum), fmt.Sprintf("Canceled issue #%d", issNum))
 		}
 		s.NotifyUndo(title, issTitle, "", 6*time.Second, func() { pg.undoBoardEntryByID(s, undoID) })
 	}
@@ -410,13 +409,13 @@ func (pg *Page) deleteBoardIssueWithUndo(s *shell.Shell, id protocol.IssueId) er
 	}
 	pg.extraMu.Unlock()
 	if err != nil {
-		s.NotifyError(uxText(s, "删除工单失败", "Failed to delete issue"), err)
+		s.NotifyError(s.Text("删除工单失败", "Failed to delete issue"), err)
 		ex.bumpAll(s)
 		return err
 	}
 	if undoID > 0 && snapCopy != nil {
 		s.NotifyUndo(
-			uxText(s, fmt.Sprintf("已删除工单 #%d", snapCopy.Number), fmt.Sprintf("Deleted issue #%d", snapCopy.Number)),
+			s.Text(fmt.Sprintf("已删除工单 #%d", snapCopy.Number), fmt.Sprintf("Deleted issue #%d", snapCopy.Number)),
 			snapCopy.Title, "", 6*time.Second,
 			func() { pg.undoBoardEntryByID(s, undoID) },
 		)
@@ -468,7 +467,7 @@ func (pg *Page) undoBoardEntryByID(s *shell.Shell, entryID int64) bool {
 	case boardUndoMove:
 		pg.moveIssueOptimistic(s, entry.IssueID, entry.ToStatus, entry.FromStatus, entry.PrevBeforeID, false)
 		s.NotifyInfo(
-			uxText(s, fmt.Sprintf("已撤销：#%d 返回「%s」", entry.IssueNumber, issueStatusLabel(s, entry.FromStatus)),
+			s.Text(fmt.Sprintf("已撤销：#%d 返回「%s」", entry.IssueNumber, issueStatusLabel(s, entry.FromStatus)),
 				fmt.Sprintf("Undone: #%d restored to %s", entry.IssueNumber, issueStatusLabel(s, entry.FromStatus))),
 			entry.IssueTitle,
 		)
@@ -536,7 +535,7 @@ func (pg *Page) UpdateBoardIssue(s *shell.Shell, req protocol.IssueUpdateInput) 
 	}
 	pg.extraMu.Unlock()
 	if err != nil {
-		s.NotifyError(uxText(s, "保存工单修改失败", "Failed to save issue update"), err)
+		s.NotifyError(s.Text("保存工单修改失败", "Failed to save issue update"), err)
 	}
 	ex.bumpModalMeta(s)
 	ex.bumpChrome(s)

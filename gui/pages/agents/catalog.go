@@ -104,9 +104,11 @@ func renderTemplatesGallerySection(
 		Label("agents-templates-gallery").
 		Style(
 			style.Width(style.Percent(100)),
-			style.PaddingTop(20),
+			style.Padding(18),
 			style.Gap(14),
-			style.BorderWidth(1, 0, 0, 0),
+			style.Radius(12),
+			style.Background(p.Elevated),
+			style.BorderWidth(1),
 			style.BorderColor(p.Line),
 		).
 		Children(func() {
@@ -120,7 +122,7 @@ func renderTemplatesGallerySection(
 				})
 
 				myui.ButtonBase().
-					Label("Toggle Templates Gallery").
+					Label("Close Templates Gallery").
 					Style(
 						style.Direction(style.Horizontal),
 						style.Height(26),

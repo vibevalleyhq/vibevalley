@@ -157,7 +157,8 @@ func LookupIssueChip(number uint32) (IssueChip, bool) {
 	return defaultIssueDirectory.Chip(number)
 }
 
-func issueStatusLabel(st string) string {
+// IssueStatusLabel returns the localized display label for an issue status string.
+func IssueStatusLabel(st string) string {
 	switch st {
 	case "backlog":
 		return locales.SharedStatusBacklog()
@@ -173,6 +174,22 @@ func issueStatusLabel(st string) string {
 		return locales.SharedStatusCanceled()
 	default:
 		return st
+	}
+}
+
+// IssueStatusTagTone maps an issue status string to a design.TagTone badge color.
+func IssueStatusTagTone(st string) design.TagTone {
+	switch st {
+	case "done":
+		return design.TagToneOk
+	case "canceled":
+		return design.TagToneBad
+	case "in_review":
+		return design.TagToneWait
+	case "in_progress", "todo":
+		return design.TagToneInfo
+	default:
+		return design.TagToneNeutral
 	}
 }
 
@@ -197,7 +214,7 @@ func RenderIssueChip(
 
 	if found {
 		dotColor = IssueStatusColor(chip.Tone(), p)
-		statusLabel := issueStatusLabel(chip.Status)
+		statusLabel := IssueStatusLabel(chip.Status)
 		if !compact {
 			showDot = true
 			if short := chip.ShortTitle(); short != "" {

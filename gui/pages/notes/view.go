@@ -354,7 +354,7 @@ func renderNotesSidebar(p design.Palette, s *shell.Shell, st *Page, collapse fun
 												).
 												OnClick(func() {
 													st.newMenuSig.Set(false)
-													st.createNoteRPC(s, "", cur.ty, cur.parent)
+													st.createNote(s, "", cur.ty, cur.parent)
 												}).
 												Children(func() {
 													design.Icon(cur.icon, 14, p.Muted)
@@ -444,7 +444,7 @@ func renderNotesSidebar(p design.Palette, s *shell.Shell, st *Page, collapse fun
 					design.IconButton("add", locales.NotesNewPage(), false, p).
 						Label("notes-tree-quick-add").
 						OnClick(func() {
-							st.createNoteRPC(s, "", protocol.NoteTypeDoc, "")
+							st.createNote(s, "", protocol.NoteTypeDoc, "")
 						})
 				})
 
@@ -572,7 +572,7 @@ func renderNotesTopBar(p design.Palette, s *shell.Shell, st *Page, activeEntry n
 		// #018 High-frequency items 1 & 2: Title + Save Status (with version history trigger)
 		myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Align(style.Center), style.Overflow(style.Clip)).Children(func() {
 			if source.ID != "" {
-				design.ActionButton(locales.NotesReturnDoc(), design.ButtonSecondary, p).Label("notes-return-doc").OnClick(func() { st.selectAndLoadNoteRPC(s, source) })
+				design.ActionButton(locales.NotesReturnDoc(), design.ButtonSecondary, p).Label("notes-return-doc").OnClick(func() { st.selectAndLoadNote(s, source) })
 			}
 			topIcon := noteEntryIconName(activeEntry)
 			if activeTab == notesTabWhiteboard {
@@ -589,7 +589,7 @@ func renderNotesTopBar(p design.Palette, s *shell.Shell, st *Page, activeEntry n
 				}
 				st.mu.Unlock()
 				if parent.ID != "" {
-					design.ActionButton(nfTruncateRunes(parent.Title, 16)+" /", design.ButtonGhost, p).Label("notes-parent").OnClick(func() { st.selectAndLoadNoteRPC(s, parent) })
+					design.ActionButton(nfTruncateRunes(parent.Title, 16)+" /", design.ButtonGhost, p).Label("notes-parent").OnClick(func() { st.selectAndLoadNote(s, parent) })
 				}
 			}
 			design.Icon(topIcon, 14, p.Muted)
@@ -618,7 +618,7 @@ func renderNotesTopBar(p design.Palette, s *shell.Shell, st *Page, activeEntry n
 				statusTxt = locales.NotesSaved() + " · " + verLabel
 			}
 			myui.ButtonBase().Label("notes-history-trigger").Tooltip(statusTxt).Style(style.Direction(style.Horizontal), style.Height(28), style.PaddingX(6), style.Align(style.Center), style.Radius(design.DefaultRadii.SM), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover)), style.NoShrink(true)).
-				OnClick(func() { st.loadHistoryRPC(s, activeEntry.ID) }).
+				OnClick(func() { st.loadHistory(s, activeEntry.ID) }).
 				Children(func() {
 					design.Text(statusTxt, design.RoleCaption, p, style.TextColor(statusColor), style.SingleLine(true))
 				})
@@ -746,13 +746,13 @@ func renderNotesSuggestionCard(
 							style.Hover(style.Background(p.Hover)),
 						).
 						OnClick(func() {
-							st.resolveSuggestionRPC(s, st.SelectedNoteID.Get(), sug.ID, false)
+							st.resolveSuggestion(s, st.SelectedNoteID.Get(), sug.ID, false)
 						}).
 						Children(func() {
 							design.Text(locales.NotesWithdraw(), design.RoleMuted, p, style.SingleLine(true))
 						})
 					design.ActionButton(locales.NotesAccept(), design.ButtonPrimary, p).Label("suggestion-accept-" + sug.ID).OnClick(func() {
-						st.resolveSuggestionRPC(s, st.SelectedNoteID.Get(), sug.ID, true)
+						st.resolveSuggestion(s, st.SelectedNoteID.Get(), sug.ID, true)
 					})
 				})
 			})

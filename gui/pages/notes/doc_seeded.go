@@ -291,12 +291,12 @@ func renderNotesSeededDocBody(
 						tg := st.ensureTasksLocked()
 						st.mu.Unlock()
 						tg.Go("notes-seed-todo-"+cur.ID, func(_ context.Context) {
-							_ = st.applyDocOpsRPC(s, activeEntry.ID, []protocol.DocMutationOp{op}, "toggle todo "+cur.ID)
-							st.emitPresenceRPC(s, activeEntry.ID, cur.ID, "toggled todo")
+							_ = st.applyDocOps(s, activeEntry.ID, []protocol.DocMutationOp{op}, "toggle todo "+cur.ID)
+							st.emitPresence(s, activeEntry.ID, cur.ID, "toggled todo")
 						})
 					} else {
-						_ = st.applyDocOpsRPC(s, activeEntry.ID, []protocol.DocMutationOp{op}, "toggle todo "+cur.ID)
-						st.emitPresenceRPC(s, activeEntry.ID, cur.ID, "toggled todo")
+						_ = st.applyDocOps(s, activeEntry.ID, []protocol.DocMutationOp{op}, "toggle todo "+cur.ID)
+						st.emitPresence(s, activeEntry.ID, cur.ID, "toggled todo")
 					}
 					st.bumpDoc(s)
 				}).

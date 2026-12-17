@@ -287,7 +287,7 @@ func (pg *Page) handleComposerEscapeStop(s *shell.Shell) bool {
 	if !pg.ux.EscStopArmedUntil.IsZero() && now.Before(pg.ux.EscStopArmedUntil) {
 		pg.ux.EscStopArmedUntil = time.Time{}
 		pg.mu.Unlock()
-		pg.stopSessionRPC(s, opts.SessionID)
+		pg.stopSession(s, opts.SessionID)
 		return true
 	}
 	pg.ux.EscStopArmedUntil = now.Add(1500 * time.Millisecond)
@@ -331,7 +331,7 @@ func (pg *Page) cyclePermissionModeUX(s *shell.Shell) {
 			break
 		}
 	}
-	pg.selectPermissionModeRPC(s, opts.SessionID, modes[nextIdx])
+	pg.selectPermissionMode(s, opts.SessionID, modes[nextIdx])
 }
 
 func (pg *Page) submitComposerWithUX(s *shell.Shell, repo *RepoEntry, sessionID string) {

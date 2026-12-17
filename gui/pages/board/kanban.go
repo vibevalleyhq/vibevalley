@@ -93,24 +93,24 @@ func LaneRuleTooltip(s *shell.Shell, status protocol.IssueStatus, total, blocked
 	var rule string
 	switch status {
 	case protocol.IssueStatusBacklog:
-		rule = uxText(s, "需求池：待细化或排期的想法与工单，拖拽到「待办」即可进入开发队列", "Backlog: unscheduled ideas. Drag to Todo when ready.")
+		rule = s.Text("需求池：待细化或排期的想法与工单，拖拽到「待办」即可进入开发队列", "Backlog: unscheduled ideas. Drag to Todo when ready.")
 	case protocol.IssueStatusTodo:
-		rule = uxText(s, "待办队列：已明确验收标准，随时可派发给 Agent 或在 Projects 开工", "Todo: refined issues ready to dispatch or start in Projects.")
+		rule = s.Text("待办队列：已明确验收标准，随时可派发给 Agent 或在 Projects 开工", "Todo: refined issues ready to dispatch or start in Projects.")
 	case protocol.IssueStatusInProgress:
-		rule = uxText(s, "进行中（建议 WIP <= 5）：正在开发或由 Agent 执行中，完成后流转至「待验收」", "In Progress (WIP <= 5): active work moving to In Review.")
+		rule = s.Text("进行中（建议 WIP <= 5）：正在开发或由 Agent 执行中，完成后流转至「待验收」", "In Progress (WIP <= 5): active work moving to In Review.")
 	case protocol.IssueStatusInReview:
-		rule = uxText(s, "待验收：等待人工检查 Diff、测试证据并点击「通过验收」或「要求修改」", "In Review: awaiting human review to Accept or Request Changes.")
+		rule = s.Text("待验收：等待人工检查 Diff、测试证据并点击「通过验收」或「要求修改」", "In Review: awaiting human review to Accept or Request Changes.")
 	case protocol.IssueStatusDone:
-		rule = uxText(s, "已完成：验收通过的交付成果，将纳入晨间简报与交付复盘统计", "Done: accepted deliveries included in Digest and Retro.")
+		rule = s.Text("已完成：验收通过的交付成果，将纳入晨间简报与交付复盘统计", "Done: accepted deliveries included in Digest and Retro.")
 	case protocol.IssueStatusCanceled:
-		rule = uxText(s, "已取消：不再推进的工单，支持 Cmd+Z 或撤销恢复原列", "Canceled: stopped work. Supports Cmd+Z or Undo toast.")
+		rule = s.Text("已取消：不再推进的工单，支持 Cmd+Z 或撤销恢复原列", "Canceled: stopped work. Supports Cmd+Z or Undo toast.")
 	default:
 		rule = string(status)
 	}
 	if blocked > 0 {
-		return fmt.Sprintf("%s (%s: %d, %s: %d)", rule, uxText(s, "总数", "Total"), total, uxText(s, "阻塞", "Blocked"), blocked)
+		return fmt.Sprintf("%s (%s: %d, %s: %d)", rule, s.Text("总数", "Total"), total, s.Text("阻塞", "Blocked"), blocked)
 	}
-	return fmt.Sprintf("%s (%s: %d)", rule, uxText(s, "总数", "Total"), total)
+	return fmt.Sprintf("%s (%s: %d)", rule, s.Text("总数", "Total"), total)
 }
 
 func (pg *Page) isBoardIssueFocused(id protocol.IssueId) bool {
@@ -212,7 +212,7 @@ func (pg *Page) renderBoardKanbanPersistent(s *shell.Shell, p design.Palette, ex
 		myui.Show(func() bool { return scroll.MaxX() > 0 }, func() {
 			myui.Row().Style(style.Width(style.Fill), style.NoShrink(true), style.PaddingX(boardPadX), style.PaddingBottom(6), style.Align(style.Center)).Children(func() {
 				myui.Show(func() bool { return scroll.X() > 0 }, func() {
-					design.ActionButtonWithIcon("back", uxText(s, "返回首列", "First column"), design.ButtonSecondary, p).Label("board-first-column").OnClick(func() { scroll.ScrollTo(0, 0) })
+					design.ActionButtonWithIcon("back", s.Text("返回首列", "First column"), design.ButtonSecondary, p).Label("board-first-column").OnClick(func() { scroll.ScrollTo(0, 0) })
 				})
 				myui.Box().Style(style.Grow(1))
 				myui.DynamicOn(func() int { return int(math.Ceil(float64((scroll.MaxX() - scroll.X()) / (laneWidth + boardLaneGap)))) }, func(count int) {
@@ -265,7 +265,7 @@ func (pg *Page) renderBoardKanbanLaneHeader(s *shell.Shell, p design.Palette, co
 				if blocked > 0 {
 					myui.Row().
 						Label("board-lane-blocked-"+string(colStatus)).
-						Tooltip(uxText(s, fmt.Sprintf("%d 个工单处于阻塞或卡住状态", blocked), fmt.Sprintf("%d blocked or stuck issues", blocked))).
+						Tooltip(s.Text(fmt.Sprintf("%d 个工单处于阻塞或卡住状态", blocked), fmt.Sprintf("%d blocked or stuck issues", blocked))).
 						Style(style.NoShrink(true), style.Align(style.Center), style.Gap(3), style.Height(18), style.PaddingX(5),
 							style.Radius(design.DefaultRadii.Full), style.Background(p.BadSoft), style.BorderWidth(1), style.BorderColor(p.Berry.Alpha(0.35))).
 						Children(func() {
@@ -286,7 +286,7 @@ func (pg *Page) renderBoardKanbanLaneHeader(s *shell.Shell, p design.Palette, co
 				return
 			}
 			if colStatus != protocol.IssueStatusCanceled && len(snap.board.Issues) > 0 && !pg.CreateOpen() {
-				design.IconButton("add", uxText(s, "在此列新建工单", "New issue in "+col.EnLabel), false, p).
+				design.IconButton("add", s.Text("在此列新建工单", "New issue in "+col.EnLabel), false, p).
 					Key("board-lane-add-" + string(colStatus)).
 					OnClick(func() { pg.TriggerNewIssueInLane(s, colStatus) })
 			}
@@ -472,7 +472,7 @@ func (pg *Page) renderBoardKanbanLaneList(
 		myui.Box().Style(style.Width(style.Percent(100)), style.PaddingBottom(r.cardGap)).Children(func() {
 			switch r.kind {
 			case boardLaneRowFiltered:
-				design.Text(uxText(s, fmt.Sprintf("本列无匹配，已隐藏 %d 张", r.hidden), fmt.Sprintf("No matches · %d hidden", r.hidden)), design.RoleMuted, p, style.PaddingY(16), style.PaddingX(8)).Label("board-filtered-" + string(colStatus))
+				design.Text(s.Text(fmt.Sprintf("本列无匹配，已隐藏 %d 张", r.hidden), fmt.Sprintf("No matches · %d hidden", r.hidden)), design.RoleMuted, p, style.PaddingY(16), style.PaddingX(8)).Label("board-filtered-" + string(colStatus))
 			case boardLaneRowEmptyPrimary:
 				design.Text(locales.BoardLaneEmpty(boardColumnTitle(s, col)), design.RoleMuted, p, style.Padding(12))
 			case boardLaneRowEmptyMinimal:
@@ -760,4 +760,153 @@ func (pg *Page) renderBoardKanbanGrouped(s *shell.Shell, p design.Palette, ex *b
 					})
 				})
 		})
+}
+
+type boardLaneRowSig struct {
+	key           string
+	kind          boardLaneRowKind
+	cardGap       float32
+	selected      bool
+	isDragging    bool
+	hidden        int
+	totalHint     string
+	canToggle     bool
+	draggedID     protocol.IssueId
+	issueID       protocol.IssueId
+	issueNum      int64
+	issueStatus   protocol.IssueStatus
+	issueTitle    string
+	issuePriority protocol.Priority
+	issueStage    protocol.IssueStageKind
+	issueRepo     string
+	parentNum     int64
+	blockerLabel  string
+	blockerCount  int
+	assignedAgent string
+	ownerID       string
+	ownerKind     string
+	dateLabel     string
+	previewLabel  string
+	progressDone  int
+	progressTotal int
+	tagsCount     int
+	tagsFirst     string
+	density       string
+	fieldsMask    uint16
+}
+
+func boardLookFieldsMask(fields bizboard.IssueFieldVisibility) uint16 {
+	var m uint16
+	for i, k := range bizboard.IssueFieldKeys {
+		if fields.Shown(k) {
+			m |= 1 << uint(i)
+		}
+	}
+	return m
+}
+
+func buildIssueRowSig(
+	iss protocol.Issue,
+	board *protocol.BoardSlice,
+	issueByID map[protocol.IssueId]protocol.Issue,
+	look bizboard.BoardLook,
+) boardLaneRowSig {
+	sig := boardLaneRowSig{
+		issueID:       iss.Id,
+		issueNum:      iss.Number,
+		issueStatus:   normalizeBoardStatus(iss.Status),
+		issueTitle:    iss.Title,
+		issuePriority: iss.Priority,
+		issueStage:    iss.Stage.State,
+		blockerCount:  len(iss.BlockedBy),
+		dateLabel:     issueCompactDate(iss, board),
+		tagsCount:     len(iss.Tags),
+		density:       look.Density,
+		fieldsMask:    boardLookFieldsMask(look.Fields),
+	}
+	if iss.Repo != nil {
+		sig.issueRepo = *iss.Repo
+	}
+	if iss.Parent != nil && *iss.Parent != "" {
+		if pIss, ok := issueByID[*iss.Parent]; ok && pIss.Number > 0 {
+			sig.parentNum = pIss.Number
+		}
+	}
+	if len(iss.BlockedBy) > 0 {
+		bid := iss.BlockedBy[0]
+		if bIss, ok := issueByID[bid]; ok && bIss.Number > 0 {
+			sig.blockerLabel = fmt.Sprintf("#%d", bIss.Number)
+		} else {
+			sig.blockerLabel = string(bid)
+		}
+	}
+	if iss.Owner != nil {
+		sig.ownerID = iss.Owner.Id
+		sig.ownerKind = string(iss.Owner.Kind)
+	}
+	if iss.Acceptance != nil && iss.Acceptance.Total > 0 {
+		sig.progressDone = int(iss.Acceptance.Passed + iss.Acceptance.NotApplicable)
+		sig.progressTotal = int(iss.Acceptance.Total)
+	}
+	if len(iss.Tags) > 0 {
+		sig.tagsFirst = iss.Tags[0]
+	}
+	if board != nil {
+		if summary, ok := board.BoardSummary.ByIssue[iss.Id]; ok && summary.Preview != nil {
+			if summary.Preview.IsCompare {
+				sig.previewLabel = "compare"
+			} else if summary.Preview.Url != nil {
+				sig.previewLabel = *summary.Preview.Url
+			} else {
+				sig.previewLabel = "media"
+			}
+		}
+	}
+	return sig
+}
+
+func boardLaneRowEqual(a, b boardLaneRow) bool {
+	return a.sig == b.sig
+}
+
+func (pg *Page) isBoardUnfiltered(cfg bizboard.DisplayConfig, pulse bizboard.PulseFilter, look bizboard.BoardLook) bool {
+	pg.mu.RLock()
+	scope := pg.Scope
+	repoFilter := pg.RepoFilter
+	pg.mu.RUnlock()
+	if strings.TrimSpace(pg.Filter.Peek()) != "" {
+		return false
+	}
+	if scope != "" && scope != "all" {
+		return false
+	}
+	if repoFilter != "" {
+		return false
+	}
+	if pulse != "" && pulse != bizboard.PulseAll {
+		return false
+	}
+	if cfg.Hierarchy == "root" || look.Hierarchy == "top_level" || look.Hierarchy == "parents_only" {
+		return false
+	}
+	return true
+}
+
+func laneDisplayTotal(board *protocol.BoardSlice, colStatus protocol.IssueStatus, inWindow int, unfiltered bool) int {
+	if unfiltered && board != nil && board.TotalByStatus != nil {
+		if dbTotal := int(board.TotalByStatus[colStatus]); dbTotal > inWindow {
+			return dbTotal
+		}
+	}
+	return inWindow
+}
+
+func closedTotalHint(s *shell.Shell, inWindow, displayTotal int) string {
+	if displayTotal <= inWindow {
+		return ""
+	}
+	return s.Text(
+		fmt.Sprintf("已载入最近 %d / 共 %d 条", inWindow, displayTotal),
+		fmt.Sprintf("Showing %d recent of %d total", inWindow, displayTotal),
+	)
 }

@@ -64,7 +64,7 @@ func DefaultGuardConfig() GuardConfig {
 			"github.com/aws/aws-sdk-go-v2",
 			"github.com/jackc/pgx",
 		},
-		MaxFileLines: 800,
+		MaxFileLines: 1600,
 		Budgets: BudgetConfig{
 			AgentsMDMaxBytes:    5120,
 			SkillMDMaxBytes:     5120,

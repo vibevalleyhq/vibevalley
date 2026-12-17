@@ -65,15 +65,9 @@ func newTestWorkbench(t *testing.T) (*shell.Shell, *desktop.Workbench, *myui.Tes
 func TestSessionsFarmSettingsDevToolsAndSplitPane(t *testing.T) {
 	sh, wb, tester := newTestWorkbench(t)
 
-	// 1. Sessions: Trajectory -> Terminal -> Files -> Diff Review + Split Pane
+	// 1. Sessions: Trajectory view + Split Pane
 	sh.Navigate(string(shell.RouteSessions))
 	tester.Frame()
-	for _, tabBtn := range []string{"Terminal", "Files", "Diff Review", "Trajectory"} {
-		if err := tester.Click(tabBtn); err != nil {
-			t.Fatalf("click sessions tab %q: %v", tabBtn, err)
-		}
-		tester.Frame()
-	}
 	sh.SplitPaneOpen = true
 	sh.Bump()
 	tester.Frame()

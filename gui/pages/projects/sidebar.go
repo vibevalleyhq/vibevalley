@@ -329,7 +329,7 @@ func renderProjectsSidebar(
 			repo.Layout.Activate(firstNonEmpty(item.SessionID, item.RowKey))
 			pg.mu.Unlock()
 			if item.SessionID != "" {
-				pg.loadSessionEventsRPC(s, item.SessionID)
+				pg.loadSessionEvents(s, item.SessionID)
 			}
 			mask := DomainFeed | DomainComposer | DomainRightHub
 			if repoChanged {
@@ -381,7 +381,7 @@ func renderProjectsSidebar(
 
 func (pg *Page) refreshRepos(s *shell.Shell) {
 	pg.runBackgroundTask("refresh-repos", func(context.Context) {
-		pg.fetchRepoListRPC(s)
+		pg.fetchRepoList(s)
 		pg.mu.Lock()
 		activeRepo := pg.activeRepoLocked()
 		pg.mu.Unlock()

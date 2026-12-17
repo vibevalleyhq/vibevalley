@@ -1,10 +1,8 @@
-// Package blocks provides cross-platform MyGo GPU feature widgets shared between
-// VibeValley Desktop and Mobile clients (status marks, connection banners, and the
-// interactive Pixelcore 2:1 isometric Jiangnan courtyard).
 package blocks
 
 import (
 	"math"
+	"strings"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -161,4 +159,52 @@ func ConnectionBanner(status ConnectionBannerState, errText string, onAction fun
 					OnClick(onAction)
 			}
 		})
+}
+
+// ChatAuthorRole selects the same portrait in a conversation and its inbox notifications.
+func ChatAuthorRole(m protocol.ChatMessage) string {
+	low := strings.ToLower(m.Name + " " + m.From)
+	if m.From == "user:self" || m.From == "user" || m.From == "owner" || m.Name == "你" || m.Name == "You" {
+		return "owner"
+	}
+	if strings.HasPrefix(m.From, "user:") {
+		return "member"
+	}
+	if strings.Contains(low, "orchestrator") || strings.Contains(low, "助手") || strings.Contains(low, "assistant") {
+		return "orchestrator"
+	}
+	return "worker"
+}
+
+// InboxKindLabel is shared by the dashboard and both inboxes.
+func InboxKindLabel(k protocol.InboxKind, fallback string) string {
+	switch k {
+	case protocol.InboxKindReview:
+		return locales.SharedStatusInReview()
+	case protocol.InboxKindMention:
+		return locales.InboxMention()
+	case protocol.InboxKindAsk, protocol.InboxKindCronAsk:
+		return locales.MobileAwaitingReply()
+	case protocol.InboxKindFix, protocol.InboxKindConflict:
+		return locales.InboxFix()
+	case protocol.InboxKindBudgetReached:
+		return locales.InboxBudget()
+	case protocol.InboxKindInterrupted:
+		return locales.InboxInterrupted()
+	}
+	if fallback != "" {
+		return fallback
+	}
+	return locales.InboxInbox()
+}
+
+func InboxKindTone(k protocol.InboxKind) design.TagTone {
+	switch k {
+	case protocol.InboxKindFix, protocol.InboxKindConflict, protocol.InboxKindBudgetReached:
+		return design.TagToneBad
+	case protocol.InboxKindAsk, protocol.InboxKindQuiet, protocol.InboxKindInterrupted, protocol.InboxKindCronAsk, protocol.InboxKindReview:
+		return design.TagToneWait
+	default:
+		return design.TagToneNeutral
+	}
 }

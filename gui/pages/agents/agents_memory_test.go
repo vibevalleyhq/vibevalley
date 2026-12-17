@@ -259,6 +259,9 @@ func TestAgentMemoryListScopeFilterSearchRecallCreateDelete(t *testing.T) {
 	defer tt.Close()
 	tt.Frame()
 
+	// Switch to Memory tab in the detail stage.
+	mustClick(t, tt, "agent-detail-tab-memory")
+
 	// 1. Initial memory.list loaded all 3 memories
 	for _, id := range []string{"memory-panel", "memory-mem-global", "memory-mem-repo-a", "memory-mem-repo-b"} {
 		if _, ok := tt.Find(id); !ok {
@@ -391,6 +394,7 @@ func TestAgentMemoryErrorAndRetry(t *testing.T) {
 	tt := myui.NewTester(sh.View, 1440, 1200)
 	defer tt.Close()
 	tt.Frame()
+	mustClick(t, tt, "agent-detail-tab-memory")
 
 	if _, ok := tt.Find("memory-error"); !ok {
 		t.Fatalf("expected memory-error banner on initial load failure")

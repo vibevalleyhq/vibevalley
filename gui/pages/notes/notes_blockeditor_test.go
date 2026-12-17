@@ -169,8 +169,8 @@ func TestNotesBlockEditorRecursiveToggleIndentTableAndColumns(t *testing.T) {
 	st.mu.Unlock()
 
 	// 1. Indent & Outdent li-2 under li-1 via blockeditor/note tree ops.
-	if !st.indentDocBlockRPC(sh, "note-30", "li-2") {
-		t.Fatalf("expected indentDocBlockRPC(li-2) to succeed")
+	if !st.indentDocBlock(sh, "note-30", "li-2") {
+		t.Fatalf("expected indentDocBlock(li-2) to succeed")
 	}
 	st.mu.Lock()
 	li1 := note.FindBlock(st.DocBlocks, "li-1")
@@ -179,15 +179,15 @@ func TestNotesBlockEditorRecursiveToggleIndentTableAndColumns(t *testing.T) {
 	if !indented {
 		t.Fatalf("expected li-2 nested under li-1 after indent")
 	}
-	if !st.outdentDocBlockRPC(sh, "note-30", "li-2") {
-		t.Fatalf("expected outdentDocBlockRPC(li-2) to succeed")
+	if !st.outdentDocBlock(sh, "note-30", "li-2") {
+		t.Fatalf("expected outdentDocBlock(li-2) to succeed")
 	}
 
 	// 2. Table mutation via doc_ops_table.go (addRow, addCol, setCell).
-	st.mutateDocTableRPC(sh, "note-30", "tbl-1", "addRow", 2, 0, nil)
-	st.mutateDocTableRPC(sh, "note-30", "tbl-1", "addCol", 2, 0, nil)
+	st.mutateDocTable(sh, "note-30", "tbl-1", "addRow", 2, 0, nil)
+	st.mutateDocTable(sh, "note-30", "tbl-1", "addCol", 2, 0, nil)
 	val := "Gamma"
-	st.mutateDocTableRPC(sh, "note-30", "tbl-1", "setCell", 2, 0, &val)
+	st.mutateDocTable(sh, "note-30", "tbl-1", "setCell", 2, 0, &val)
 	st.mu.Lock()
 	tbl := note.FindBlock(st.DocBlocks, "tbl-1")
 	rowsCount := len(tbl.Kind.Table.Rows)
@@ -199,7 +199,7 @@ func TestNotesBlockEditorRecursiveToggleIndentTableAndColumns(t *testing.T) {
 	}
 
 	// 3. 4-edge drag-to-columns via doc_ops_columns.go.
-	st.dropDocBlockRPC(sh, "note-30", "p-right", "p-left", bizblock.DropEdgeRight)
+	st.dropDocBlock(sh, "note-30", "p-right", "p-left", bizblock.DropEdgeRight)
 	st.mu.Lock()
 	hasColumns := false
 	for _, blk := range st.DocBlocks {
@@ -210,7 +210,7 @@ func TestNotesBlockEditorRecursiveToggleIndentTableAndColumns(t *testing.T) {
 	}
 	st.mu.Unlock()
 	if !hasColumns {
-		t.Fatalf("expected dropDocBlockRPC(DropEdgeRight) to wrap p-left and p-right in a 2-column block")
+		t.Fatalf("expected dropDocBlock(DropEdgeRight) to wrap p-left and p-right in a 2-column block")
 	}
 
 	// 4. Toggle collapse renders cleanly with zero untracked/static-effect leaks.
@@ -282,7 +282,7 @@ func TestNotesBlockEditorOverlaysWikilinkLightboxAIImageCoverFocalAndPresent(t *
 	}
 
 	// 2. /image AI generation -> calls EndpointMediaImageCreate and writes media block.
-	st.generateAIImageRPC(sh, "note-30", "img-ai", "cyberpunk jiangnan server farm")
+	st.generateAIImage(sh, "note-30", "img-ai", "cyberpunk jiangnan server farm")
 	tr.mu.Lock()
 	imgCount := len(tr.imgReqs)
 	hasMediaOp := slices.Contains(tr.ops, protocol.EndpointMediaImageCreate.Op())

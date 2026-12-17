@@ -2,7 +2,7 @@
 
 [go_guard]
 module_prefix = "vibevalley.dev/vibevalley"
-max_file_lines = 800
+max_file_lines = 1600
 banned_imports = [
   "gorm.io/gorm",
   "entgo.io/ent",

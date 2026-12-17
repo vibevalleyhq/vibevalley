@@ -84,9 +84,9 @@ func agentComposerStory() StorySpec {
 				draftInit = FixtureTitle(d) + "\n" + FixtureSubtitle(d)
 			}
 			draft, focused := myui.NewSignal(draftInit), myui.NewSignal(false)
-			modelMenu, modeMenu, modelSearch := myui.NewSignal(false), myui.NewSignal(false), myui.NewSignal("")
+			modelMenu, modeMenu, machineMenu, modelSearch := myui.NewSignal(false), myui.NewSignal(false), myui.NewSignal(false), myui.NewSignal("")
 			swarmOpen, shortcutHint := myui.NewSignal(false), myui.NewSignal(false)
-			model, effort, agent := myui.NewSignal("gemini-3-pro"), myui.NewSignal("high"), myui.NewSignal("antigravity")
+			model, effort, agent, machine := myui.NewSignal("gemini-3-pro"), myui.NewSignal("high"), myui.NewSignal("antigravity"), myui.NewSignal("local")
 			acIdx, sent := myui.NewSignal(0), myui.NewSignal(0)
 			verbose := myui.NewSignal(false)
 			last := myui.NewSignal("")
@@ -123,10 +123,20 @@ func agentComposerStory() StorySpec {
 					}
 					return s.Peek()
 				}
+				machines := mockMachineOptions(d, true)
+				curMach := s(machine)
+				machLbl := "本机"
+				for _, m := range machines {
+					if m.ID == curMach {
+						machLbl = m.Name
+						break
+					}
+				}
 				snap := chat.ComposerSnapshot{
 					SessionID: "sess_demo", RuntimeDisplayName: "Antigravity",
 					ModelTriggerLabel: modelLabel(s(model)), ActiveAgentID: s(agent), ActiveRuntime: "antigravity", ActiveModel: s(model), ActiveEffort: s(effort),
 					PermissionMode: s(mode), UserQuestionsOff: !b(uq), Agents: []chat.AgentOption{{ID: "antigravity", Name: "Antigravity", Runtime: "antigravity"}, {ID: "claude", Name: "Claude Code", Runtime: "claude"}},
+					ActiveMachineID: curMach, ActiveMachineLabel: machLbl, Machines: machines, MachineMenuOpen: b(machineMenu),
 					Models: models, EffortLevels: []string{"low", "medium", "high"},
 					SlashCommands: []chat.SlashCommandInput{{Name: "compact", Description: "Compact context"}, {Name: "review", Description: "Review staged diff", ArgumentHint: "[path]"}, {Name: "plan", Description: "Propose a plan first"}},
 					MentionFiles:  []chat.MentionFileItem{{Path: "internal/server/gateway/limiter.go", Name: "limiter.go", Badge: chat.MentionBadgeModified, Kind: "file"}, {Path: "gui/pages/story/registry.go", Name: "registry.go", Badge: chat.MentionBadgeOpen, Kind: "file"}},
@@ -159,7 +169,7 @@ func agentComposerStory() StorySpec {
 					}
 				})
 				chat.PromptInput(p, chat.PromptInputProps{
-					DraftSig: draft, FocusedSig: focused, ModelMenuSig: modelMenu, ModeMenuSig: modeMenu, ModelSearchSig: modelSearch,
+					DraftSig: draft, FocusedSig: focused, ModelMenuSig: modelMenu, ModeMenuSig: modeMenu, MachineMenuSig: machineMenu, ModelSearchSig: modelSearch,
 					ReadSnapshot:   func() chat.ComposerSnapshot { return snapshot(true) },
 					PeekSnapshot:   func() chat.ComposerSnapshot { return snapshot(false) },
 					OnClearQuote:   func() { quoteOn.Set(false); last.Set("quote cleared") },
@@ -172,9 +182,10 @@ func agentComposerStory() StorySpec {
 					OnStop:            func() { working.Set(false); last.Set("stop") },
 					OnEscapeStop:      func() bool { return false },
 					OnClearDraft:      func() { draft.Set("") },
-					OnToggleModelMenu: toggle(modelMenu), OnToggleModeMenu: toggle(modeMenu), OnToggleSwarm: toggle(swarmOpen),
+					OnToggleModelMenu: toggle(modelMenu), OnToggleModeMenu: toggle(modeMenu), OnToggleMachineMenu: toggle(machineMenu), OnToggleSwarm: toggle(swarmOpen),
 					OnToggleTelemetry: toggle(telemetry), OnToggleVerbose: toggle(verbose), OnToggleShortcutHint: toggle(shortcutHint),
 					OnSelectModel:    func(id string) { model.Set(id); modelMenu.Set(false) },
+					OnSelectMachine:  func(id string) { machine.Set(id); machineMenu.Set(false); last.Set("machine: " + id) },
 					OnSelectEffort:   func(e string) { effort.Set(e) },
 					OnSelectAgent:    func(id, _ string) { agent.Set(id) },
 					OnSelectPermMode:    func(m chat.SessionPermMode) { mode.Set(string(m)); modeMenu.Set(false) },

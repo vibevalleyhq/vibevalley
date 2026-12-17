@@ -1,6 +1,8 @@
 package board
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -11,8 +13,8 @@ import (
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
-
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -560,7 +562,7 @@ func (pg *Page) renderBoardMainContent(
 				}
 				myui.Row().Label("board-applied-filters").Style(style.Width(style.Fill), style.Align(style.Center), style.PaddingX(boardPadX), style.Gap(8), style.NoShrink(true)).Children(func() {
 					design.Ellipsis(summary.label, design.RoleBody, p, style.MinWidth(0), style.TextColor(p.Accent))
-					design.Text(uxText(s, fmt.Sprintf("匹配 %d 张", summary.matches), fmt.Sprintf("Matches: %d", summary.matches)), design.RoleMuted, p, style.NoShrink(true))
+					design.Text(s.Text(fmt.Sprintf("匹配 %d 张", summary.matches), fmt.Sprintf("Matches: %d", summary.matches)), design.RoleMuted, p, style.NoShrink(true))
 					design.ActionButtonWithIcon("close", locales.BoardFilterReset(), design.ButtonGhost, p).Label("board-clear-applied").OnClick(func() { pg.ClearBoardFilters(s) })
 				})
 			})
@@ -651,17 +653,17 @@ func (pg *Page) renderBoardPriorityMenuBanner(s *shell.Shell, p design.Palette, 
 				style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 24, Color: p.Float}),
 			).
 			Children(func() {
-				myui.Text(uxText(s, "快速修改优先级 (1-4):", "Quick Priority (1-4):")).Style(
+				myui.Text(s.Text("快速修改优先级 (1-4):", "Quick Priority (1-4):")).Style(
 					design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
 				for _, opt := range []struct {
 					key  string
 					prio protocol.Priority
 					lbl  string
 				}{
-					{"1", protocol.PriorityUrgent, uxText(s, "1. 紧急", "1. Urgent")},
-					{"2", protocol.PriorityHigh, uxText(s, "2. 高", "2. High")},
-					{"3", protocol.PriorityMedium, uxText(s, "3. 中", "3. Medium")},
-					{"4", protocol.PriorityLow, uxText(s, "4. 低", "4. Low")},
+					{"1", protocol.PriorityUrgent, s.Text("1. 紧急", "1. Urgent")},
+					{"2", protocol.PriorityHigh, s.Text("2. 高", "2. High")},
+					{"3", protocol.PriorityMedium, s.Text("3. 中", "3. Medium")},
+					{"4", protocol.PriorityLow, s.Text("4. 低", "4. Low")},
 				} {
 					pr := opt.prio
 					design.ActionButton(opt.lbl, design.ButtonSecondary, p).
@@ -699,10 +701,9 @@ func (pg *Page) renderBoardFilteredEmptyState(s *shell.Shell, p design.Palette, 
 						Variant:  design.LayeredSoft,
 						NoShadow: true,
 					})
-					myui.Text(uxText(s, "当前筛选条件下无匹配工单", "No issues match the current filters")).Style(
+					myui.Text(s.Text("当前筛选条件下无匹配工单", "No issues match the current filters")).Style(
 						design.FontSans(), style.FontSize(14), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
-					myui.Text(uxText(s,
-						fmt.Sprintf("共有 %d 条工单被当前筛选条件隐藏，数据并未丢失。", totalIssues),
+					myui.Text(s.Text(fmt.Sprintf("共有 %d 条工单被当前筛选条件隐藏，数据并未丢失。", totalIssues),
 						fmt.Sprintf("%d issues are hidden by active filters.", totalIssues),
 					)).Style(design.FontSans(), style.FontSize(12), style.TextColor(p.Muted))
 					if len(tags) > 0 {
@@ -712,7 +713,7 @@ func (pg *Page) renderBoardFilteredEmptyState(s *shell.Shell, p design.Palette, 
 							}
 						})
 					}
-					design.ActionButtonWithIcon("close", uxText(s, "清空筛选", "Clear Filters"), design.ButtonPrimary, p).
+					design.ActionButtonWithIcon("close", s.Text("清空筛选", "Clear Filters"), design.ButtonPrimary, p).
 						Label("board-clear-filters").
 						OnClick(func() { pg.ClearBoardFilters(s) })
 				})
@@ -786,4 +787,277 @@ func (pg *Page) renderBoardModesPersistent(s *shell.Shell, p design.Palette, ex 
 				}
 			})
 		})
+}
+
+// An empty page of results, a pending deletion and a new workspace are distinct.
+func (pg *Page) showBoardStart(s *shell.Shell, ex *boardExtraState) bool {
+	b := s.Bridge.Board()
+	if b == nil || b.Seq == 0 || len(b.Issues) != 0 || b.TotalIssues != 0 || b.BoardSummary.LaneCounts != (protocol.BoardLaneCounts{}) {
+		return false
+	}
+	for _, count := range b.TotalByStatus {
+		if count > 0 {
+			return false
+		}
+	}
+	if s.ConnSig.Get() != bridge.ConnReady || ex.createOpenSig.Get() {
+		return false
+	}
+	_ = pg.Filter.Get()
+	return pg.isBoardUnfiltered(pg.DisplayConfig(), pg.PulseFilter(), pg.BoardLook())
+}
+
+func (pg *Page) renderBoardStart(s *shell.Shell, p design.Palette) {
+	win := myui.Current().Size()
+	myui.Column().Label("board-start").Style(
+		style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Align(style.Center),
+		style.Justify(style.Center), style.Padding(16),
+	).Children(func() {
+		myui.Column().Label("board-start-content").Style(
+			style.Width(style.Fill), style.MaxWidth(480), style.Align(style.Center), style.Gap(8),
+		).Children(func() {
+			myui.Show(func() bool { return win.Get().Height >= 380 }, func() { boardStartIllustration(p) })
+			design.Text(locales.BoardStartTitle(), design.RolePageTitle, p, style.TextAlign(style.Center))
+			design.Text(locales.BoardStartHint(), design.RoleBody, p, style.TextColor(p.Muted), style.TextAlign(style.Center), style.MaxWidth(style.Fill))
+			myui.Row().Style(style.MaxWidth(style.Fill), style.PaddingTop(10), style.Gap(10), style.Wrap(true), style.Justify(style.Center)).Children(func() {
+				design.Button(locales.BoardOpenProject(), design.ButtonOptions{LeadingIcon: "folder", Tone: design.ButtonPrimary, Size: design.ControlSizeLG}, p).
+					Key("board-open-project").Disabled(pg.OnOpenProject == nil).OnClick(func() { pg.OnOpenProject(s) })
+				design.Button(locales.BoardWriteFirstIssue(), design.ButtonOptions{LeadingIcon: "add", Tone: design.ButtonSecondary, Size: design.ControlSizeLG}, p).
+					Key("board-first-issue").OnClick(func() { pg.triggerNewIssue(s) })
+			})
+		})
+	})
+}
+
+// A miniature board uses the same palette as the full lanes.
+func boardStartIllustration(p design.Palette) {
+	myui.Box().Style(style.Width(132), style.Height(84), style.NoShrink(true)).Draw(func(pt *myui.Painter, r myui.Rect) {
+		paper := myui.Rect{X: r.X + 3, Y: r.Y + 3, W: 120, H: 69}
+		pt.Fill(myui.Rect{X: paper.X, Y: paper.Y + 3, W: paper.W, H: paper.H}, p.Line.Alpha(0.55), 10)
+		pt.Fill(paper, p.Card, 10)
+		pt.Border(paper, p.LineStrong, 1, 10)
+		for col, tone := range []style.Color{p.Accent, p.Wheat, p.Muted} {
+			x, y := paper.X+8+float32(col)*36, paper.Y+10
+			pt.Fill(myui.Rect{X: x, Y: y, W: 6, H: 6}, tone, 3)
+			pt.Fill(myui.Rect{X: x + 9, Y: y + 1.5, W: 17, H: 3}, p.LineStrong, 1.5)
+			pt.Fill(myui.Rect{X: x, Y: y + 12, W: 32, H: 38}, p.Side, 4)
+			for i := 0; i < 2-col; i++ {
+				card := myui.Rect{X: x + 2, Y: y + 14 + float32(i)*18, W: 28, H: 16}
+				pt.Fill(card, p.Page, 3)
+				pt.Border(card, p.Line, 1, 3)
+				pt.Fill(myui.Rect{X: card.X + 4, Y: card.Y + 4, W: 18, H: 2}, tone.Alpha(0.8), 1)
+				pt.Fill(myui.Rect{X: card.X + 4, Y: card.Y + 9, W: 11, H: 2}, p.LineStrong, 1)
+			}
+		}
+		x, y := r.X+115, r.Y+64
+		pt.Fill(myui.Rect{X: x - 16, Y: y - 16, W: 32, H: 32}, p.Page, 16)
+		pt.Fill(myui.Rect{X: x - 13, Y: y - 13, W: 26, H: 26}, p.Accent, 13)
+		pt.Fill(myui.Rect{X: x - 6, Y: y - 1, W: 12, H: 2}, p.OnAccent, 1)
+		pt.Fill(myui.Rect{X: x - 1, Y: y - 6, W: 2, H: 12}, p.OnAccent, 1)
+	})
+}
+
+// A verdict belongs to the issue that was inspected, even if the user moves
+// on while the server is deciding. Never turn a failed review into a move.
+type reviewSubmission struct {
+	draft *myui.Signal[string]
+	busy  bool
+	err   string
+}
+
+func (pg *Page) AcceptReviewIssue(s *shell.Shell, iss protocol.Issue) {
+	pg.submitReview(s, iss, true, "")
+}
+
+func (pg *Page) RequestChangesOnIssue(s *shell.Shell, iss protocol.Issue, reason string) {
+	pg.submitReview(s, iss, false, reason)
+}
+
+func (pg *Page) submitReview(s *shell.Shell, iss protocol.Issue, pass bool, reason string) {
+	if s == nil || s.Bridge == nil || iss.Id == "" {
+		return
+	}
+	ex := pg.ensureExtra()
+	if !bizboard.AllowsReview(iss.Stage, pass) {
+		s.NotifyError(locales.ServerIssueReviewChanged(), nil)
+		return
+	}
+	pg.extraMu.Lock()
+	prev := ex.reviews[iss.Id]
+	if prev != nil && prev.busy {
+		pg.extraMu.Unlock()
+		return
+	}
+	req := protocol.IssueReviewInput{Id: iss.Id, Pass: pass}
+	submission := &reviewSubmission{}
+	if !pass {
+		words := strings.TrimSpace(reason)
+		if prev != nil && prev.draft != nil {
+			submission.draft = prev.draft
+		} else {
+			submission.draft = myui.NewSignal(words)
+		}
+		if words == "" {
+			ex.reviews[iss.Id] = submission
+			pg.extraMu.Unlock()
+			ex.bumpModalMeta(s)
+			return
+		}
+		req.Findings = &[]string{words}
+	}
+	submission.busy = true
+	ex.reviews[iss.Id] = submission
+	pg.extraMu.Unlock()
+	ex.bumpModalMeta(s)
+	shell.CallRPCAsync[protocol.Issue](s, "issue-review", 10*time.Second, protocol.EndpointIssueReview, req, func(result protocol.Issue, err error) {
+		selected := pg.SelectedIssue() == iss.Id || pg.FullPageIssue() == iss.Id
+		pg.extraMu.Lock()
+		if err != nil || !bizboard.ReviewConfirmed(req, result) {
+			msg := locales.BoardResultUnknown()
+			if err != nil && !errors.Is(err, context.DeadlineExceeded) {
+				msg = locales.BoardReviewFailed() + " · " + err.Error()
+			}
+			submission.busy = false
+			submission.err = msg
+			pg.extraMu.Unlock()
+			if !selected {
+				s.NotifyError(msg, nil)
+			}
+			ex.bumpModalMeta(s)
+			return
+		}
+		delete(ex.reviews, iss.Id)
+		delete(ex.timelineByIssue, iss.Id)
+		delete(ex.commentsLoaded, iss.Id)
+		pg.extraMu.Unlock()
+		// issue.review already records findings and posts the comment.
+		msg := locales.BoardIssueAccepted()
+		if !pass {
+			msg = locales.BoardChangesRequested()
+		}
+		s.NotifyInfo(msg, iss.Title)
+		pg.ensureBoardCommentsLoaded(s, iss.Id)
+		pg.ensureBoardIssueDetailsLoaded(s, iss.Id)
+		ex.bumpModalMeta(s)
+	})
+}
+
+func (pg *Page) renderBoardCreateBar(s *shell.Shell, p design.Palette, repoFilter string) {
+	pg.renderRichNewIssueComposer(s, p, repoFilter)
+}
+
+func (pg *Page) renderIssuePeekModal(s *shell.Shell, p design.Palette, iss *protocol.Issue) {
+	ex := pg.ensureExtra()
+	dismissPeek := func() {
+		pg.extraMu.Lock()
+		ex.kb.Overlay = IssueOverlayTransition(ex.kb.Overlay, IssueOverlayEvent{Kind: "dismiss"})
+		pg.extraMu.Unlock()
+		if s != nil && s.Env != nil && s.Env.Layers != nil {
+			s.Env.Layers.Remove("board-issue-peek")
+		}
+		ex.bumpChrome(s)
+	}
+	peekZ := 500
+	if s != nil && s.Env != nil && s.Env.Layers != nil {
+		s.Env.Layers.Push(design.LayerEntry{
+			ID:             "board-issue-peek",
+			Kind:           design.LayerModal,
+			CloseOnEscape:  true,
+			CloseOnOutside: true,
+			OnDismiss:      dismissPeek,
+		})
+		if z := s.Env.Layers.ZIndexFor("board-issue-peek"); z > 0 {
+			peekZ = z
+		}
+	}
+	issID := iss.Id
+	currentIssID := func() protocol.IssueId { return issID }
+	lookupIssue := pg.buildIssueLookup(s, currentIssID)
+	myui.Box().
+		Label("issue-peek-modal").
+		Style(
+			style.Position(style.Absolute),
+			style.Top(0),
+			style.Left(0),
+			style.Right(0),
+			style.Bottom(0),
+			style.ZIndex(peekZ),
+			style.Align(style.Center),
+			style.Justify(style.Center),
+			style.Padding(28),
+		).
+		Children(func() {
+			myui.ButtonBase().
+				Label("issue-peek-backdrop").
+				Style(
+					style.Position(style.Absolute),
+					style.Top(0),
+					style.Left(0),
+					style.Right(0),
+					style.Bottom(0),
+					style.Background(p.Scrim),
+				).
+				OnClick(dismissPeek)
+			myui.Column().
+				Style(
+					style.Position(style.Relative),
+					style.ZIndex(1),
+					style.Width(style.Percent(88)),
+					style.MaxWidth(1040),
+					style.MinWidth(600),
+					style.Height(style.Percent(88)),
+					style.MaxHeight(800),
+					style.MinHeight(420),
+					style.Radius(design.DefaultRadii.XL),
+					style.Background(p.Page),
+					style.BorderWidth(1),
+					style.BorderColor(p.LineStrong),
+					style.Shadow(style.BoxShadow{X: 0, Y: 14, Blur: 36, Color: p.Float}),
+					style.Overflow(style.Clip),
+				).
+				Children(func() {
+					pg.renderIssueTopBarParity(s, p, ex, lookupIssue, false, dismissPeek)
+					pg.renderIssueSheetAndDrawer(s, p, ex, currentIssID, lookupIssue, false, dismissPeek)
+				})
+		})
+}
+
+func (pg *Page) renderBoardShortcutsModal(s *shell.Shell, p design.Palette) {
+	ex := pg.ensureExtra()
+	design.Dialog(ex.helpOpenSig, design.DialogOptions{
+		ID:         "board-shortcuts",
+		Title:      locales.BoardBoardShortcuts(),
+		CloseLabel: locales.CommonClose(),
+		Width:      360,
+		OnClose: func() {
+			pg.extraMu.Lock()
+			ex.kb.HelpOpen = false
+			pg.extraMu.Unlock()
+		},
+		Body: func() {
+			myui.Column().Label("shortcuts").Style(style.Gap(8), style.Width(style.Percent(100)), style.MinWidth(0)).Children(func() {
+				for _, pair := range [][2]string{
+					{"j / k", locales.BoardNextPreviousIssue()},
+					{"h / l", s.Text("左右切换泳道列", "Switch Kanban column left / right")},
+					{"Shift+H / L", locales.BoardMoveIssueLaneLeft()},
+					{"Enter / Space", s.Text("打开工单详情 / 快速预览", "Open detail / Quick peek")},
+					{"s + 1..6", locales.BoardOpenStatusMenu()},
+					{"p + 1..4", s.Text("快速修改优先级", "Quick change priority")},
+					{"Cmd+Z", s.Text("撤销上次移动或删除", "Undo last move or delete")},
+					{"c / e / Esc", locales.BoardCreateEditClose()},
+				} {
+					myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Gap(12), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+						design.EllipsisText(pair[1],
+							style.Grow(1),
+							style.MinWidth(0),
+							design.FontSans(),
+							style.FontSize(12),
+							style.TextColor(p.Muted),
+						)
+						design.KeyCap(pair[0], p)
+					})
+				}
+			})
+		},
+	}, p)
 }

@@ -19,6 +19,8 @@ type Page struct {
 	Dataset         *myui.Signal[Dataset]
 	Surface         *myui.Signal[SurfaceKind]
 	InspectorOpen   *myui.Signal[bool]
+	ActiveFlowState *myui.Signal[string]
+	StageMode       *myui.Signal[string] // "flow" | "playground"
 	CollapsedGroups map[Group]*myui.Signal[bool]
 	CopiedNotice    *myui.Signal[bool]
 	ProbeRev        *myui.Signal[uint64]
@@ -50,6 +52,8 @@ func New() *Page {
 		Dataset:         myui.NewSignal(DataDemo),
 		Surface:         myui.NewSignal(SurfacePage),
 		InspectorOpen:   myui.NewSignal(true),
+		ActiveFlowState: myui.NewSignal(""),
+		StageMode:       myui.NewSignal("flow"),
 		CollapsedGroups: collapsed,
 		CopiedNotice:    myui.NewSignal(false),
 		ProbeRev:        myui.NewSignal[uint64](0),
@@ -327,6 +331,7 @@ func (pg *Page) renderSidebarItem(p design.Palette, spec StorySpec) {
 		).
 		OnClick(func() {
 			pg.SelectedID.Set(id)
+			pg.ActiveFlowState.Set("")
 			pg.CopiedNotice.Set(false)
 		}).
 		Children(func() {
@@ -500,6 +505,45 @@ func (pg *Page) renderStageContent(
 			style.TextColor(hostP.Muted),
 		)
 	}
+
+	if len(spec.Flow) > 0 {
+		if spec.Render == nil {
+			pg.renderFlowBoard(hostP, spec, theme, vw, ds, surf)
+			return
+		}
+		myui.Dynamic(func() {
+			mode := pg.StageMode.Get()
+			if mode == "" {
+				mode = "flow"
+			}
+			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+				design.SegmentedControl([]design.SegmentedOption{
+					{ID: "flow", Label: fmt.Sprintf("全状态叙事板 (%d)", len(spec.Flow)), TestLabel: "story-mode-flow"},
+					{ID: "playground", Label: "交互调参", TestLabel: "story-mode-playground"},
+				}, mode, func(next string) {
+					pg.StageMode.Set(next)
+				}, hostP)
+			})
+			if mode == "flow" {
+				pg.renderFlowBoard(hostP, spec, theme, vw, ds, surf)
+				return
+			}
+			pg.renderPlaygroundStage(hostP, spec, knobs, theme, vw, ds, surf)
+		})
+		return
+	}
+	pg.renderPlaygroundStage(hostP, spec, knobs, theme, vw, ds, surf)
+}
+
+func (pg *Page) renderPlaygroundStage(
+	hostP design.Palette,
+	spec StorySpec,
+	knobs *Knobs,
+	theme ThemeMode,
+	vw int,
+	ds Dataset,
+	surf SurfaceKind,
+) {
 
 	renderOneCanvas := func(label string, stageP design.Palette, maxW float32) {
 		bg := backdropColor(stageP, surf)

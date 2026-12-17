@@ -115,7 +115,7 @@ func TestPerSessionLayoutComposerDraftIsolationAndPersistence(t *testing.T) {
 	}
 
 	// Sending a prompt in Session A clears both SessionUI.Draft and DraftBySessionID so no ghost draft resurrects.
-	pg2.sendSessionPromptRPC(s, repo2, pg2.ChatDraft.Peek())
+	pg2.sendSessionPrompt(s, repo2, pg2.ChatDraft.Peek())
 	if got := pg2.ChatDraft.Peek(); got != "" {
 		t.Fatalf("expected empty draft after sending prompt, got %q", got)
 	}

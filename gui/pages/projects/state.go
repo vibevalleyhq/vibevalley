@@ -1,10 +1,8 @@
-// Package projects implements the desktop Projects & Agent Chat workspace page
-// (left repository/session sidebar, virtualized agent chat feed, multi-line composer
-// with /@/# autocomplete and Task HUD, Swarm inspector, and right-hand Files/Git/Terminal/Trajectory hub).
 package projects
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"math"
 	"strings"
@@ -17,10 +15,9 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
-
-	"vibevalley.dev/vibevalley/gui/widgets"
 )
 
 // RightHubTab identifies the active tab inside the right-hand workspace hub.
@@ -106,6 +103,11 @@ type RepoEntry struct {
 	TreeLoaded         bool
 	GitLoaded          bool
 	LastSettledEditSeq int64
+}
+
+type sessionPollerEntry struct {
+	gen    uint64
+	cancel context.CancelFunc
 }
 
 type cachedAttachmentImage struct {
@@ -210,109 +212,109 @@ type Page struct {
 	ActiveRightTermID     string
 	NextTabSeq            int
 
-	DiffMode                                                                    widgets.DiffMode
-	SelectedDiffPath                                                            string
-	SelectedDiffStaged                                                          bool
-	DiffOldText                                                                 string
-	DiffNewText                                                                 string
-	SelectedCommitHash                                                          string
-	SelectedCommitDiff                                                          string
-	BranchNotice                                                                string
-	SelectedFilePath                                                            string
-	SelectedFileContent                                                         string
-	SelectedFileLang                                                            string
-	SelectedFileError                                                           string
-	PTYs                                                                        map[string]*shell.PTYHandle
-	PTYSpawning                                                                 map[string]bool
-	CommitNotice                                                                string
-	PRNotice                                                                    string
-	MountError                                                                  string
-	SessionStatusNotice                                                         string
-	SyncedRepoKeys                                                              string
-	RPCBootstrapped                                                             bool
-	Agents                                                                      []protocol.Agent
-	Runtimes                                                                    []protocol.RuntimeInfo
-	modelProbes                                                                 map[string]modelProbe
-	RuntimesRefreshing                                                          bool
-	LastRuntimeSyncSeq                                                          int64
-	ActiveRuntime                                                               string
-	UserPickedRuntime                                                           bool
-	ActiveAgentID                                                               string
-	ActiveModel                                                                 string
-	ActiveEffort                                                                string
-	ActiveMachineID                                                             string
-	ActivePermissionMode                                                        protocol.SessionPermissionMode
-	DisableUserQuestions                                                        bool
-	ActiveSessionUIKey                                                          SessionUIKey
-	SessionUI                                                                   map[SessionUIKey]*SessionUIState
-	knownBridgeSessions                                                         map[string]bool
-	cachedPaneHas                                                               bool
-	cachedPaneFeedRev, cachedPaneComposerRev, cachedShellRev                    uint64
-	cachedPaneKey                                                               SessionUIKey
-	cachedPaneSessionID, cachedFeedSig                                          string
-	cachedPaneSnap                                                              projectSessionPaneSnapshot
-	cachedFeedEntries                                                           []ChatFeedEntry
-	composerCache                                                               composerMemoCache
-	LastSessionsSeq                                                             int64
-	StreamTasks                                                                 *kitcore.TaskGroup
-	StreamSessionID                                                             string
-	StreamCancel                                                                context.CancelFunc
-	StreamPollInterval                                                          time.Duration
-	TurnFacts                                                                   map[SessionUIKey]SessionTurnFacts
-	RepoIssues                                                                  []protocol.Issue
-	RepoNotes                                                                   []protocol.Note
-	PendingAttachments, PendingAttachNames                                      []string
-	AttachmentCache                                                             map[string]*cachedAttachmentImage
-	SlashCommands                                                               []SessionSlashCommand
-	SessionEvents                                                               map[string][]protocol.SessionEvent
-	SessionDerived                                                              map[string]*sessionDerivedSnapshot
-	SessionEventsLoaded                                                         map[string]bool
-	SessionEventsLoading                                                        map[string]bool
-	SessionHasMore                                                              map[string]bool
-	SessionLoadingEarlier                                                       map[string]bool
-	SessionOldestSeq                                                            map[string]int64
-	SessionChildSteps                                                           map[string][]protocol.SessionChildStep
-	SessionSwarms                                                               map[string]*SessionSwarmState
-	SessionCrews                                                                map[string]*protocol.SessionCrewSnapshot
-	CrewCollapsed                                                               map[string]bool
-	CrewExpandedSigs                                                            map[string]*myui.Signal[string]
-	CrewInspectMember                                                           map[string]string
-	CrewSteerMember                                                             map[string]string
-	ActiveChildConvID                                                           string
-	ResolvedRequests                                                            map[string]bool
-	PromptInputs                                                                map[chat.PromptSignalKey]*myui.Signal[string]
-	PromptErrors                                                                map[string]string
-	ActivePromptIndex                                                           int
-	CopiedKeys                                                                  map[string]bool
-	EditingSeq                                                                  int64
-	EditingPreview                                                              string
-	VerboseProcess                                                              bool
-	AutocompleteIdx                                                             int
-	AutocompleteDismissed, HistoryRecalled, HistorySavedDraft                   string
-	DraftBySessionID                                                            map[RepoSessionKey]string
-	lastDraftSessionKey                                                         RepoSessionKey
-	HistoryIdx                                                                  int
-	ChatExpandedKeys                                                            map[string]bool
-	InteractionChoices                                                          map[string]map[string]bool
-	ChatFollowTail                                                              bool
-	ChatScroll                                                                  *myui.ScrollState
-	ComposerFocusedSig                                                          *myui.Signal[bool]
-	lastFeedScrollSession, lastFeedScrollSig                                    string
+	DiffMode                                                                                    widgets.DiffMode
+	SelectedDiffPath                                                                            string
+	SelectedDiffStaged                                                                          bool
+	DiffOldText                                                                                 string
+	DiffNewText                                                                                 string
+	SelectedCommitHash                                                                          string
+	SelectedCommitDiff                                                                          string
+	BranchNotice                                                                                string
+	SelectedFilePath                                                                            string
+	SelectedFileContent                                                                         string
+	SelectedFileLang                                                                            string
+	SelectedFileError                                                                           string
+	PTYs                                                                                        map[string]*shell.PTYHandle
+	PTYSpawning                                                                                 map[string]bool
+	CommitNotice                                                                                string
+	PRNotice                                                                                    string
+	MountError                                                                                  string
+	SessionStatusNotice                                                                         string
+	SyncedRepoKeys                                                                              string
+	RPCBootstrapped                                                                             bool
+	Agents                                                                                      []protocol.Agent
+	Runtimes                                                                                    []protocol.RuntimeInfo
+	modelProbes                                                                                 map[string]modelProbe
+	RuntimesRefreshing                                                                          bool
+	LastRuntimeSyncSeq                                                                          int64
+	ActiveRuntime                                                                               string
+	UserPickedRuntime                                                                           bool
+	ActiveAgentID                                                                               string
+	ActiveModel                                                                                 string
+	ActiveEffort                                                                                string
+	ActiveMachineID                                                                             string
+	ActivePermissionMode                                                                        protocol.SessionPermissionMode
+	DisableUserQuestions                                                                        bool
+	ActiveSessionUIKey                                                                          SessionUIKey
+	SessionUI                                                                                   map[SessionUIKey]*SessionUIState
+	knownBridgeSessions                                                                         map[string]bool
+	cachedPaneHas                                                                               bool
+	cachedPaneFeedRev, cachedPaneComposerRev, cachedShellRev                                    uint64
+	cachedPaneKey                                                                               SessionUIKey
+	cachedPaneSessionID, cachedFeedSig                                                          string
+	cachedPaneSnap                                                                              projectSessionPaneSnapshot
+	cachedFeedEntries                                                                           []ChatFeedEntry
+	composerCache                                                                               composerMemoCache
+	LastSessionsSeq                                                                             int64
+	StreamTasks                                                                                 *kitcore.TaskGroup
+	StreamPollers                                                                               map[string]*sessionPollerEntry
+	StreamPollerGen                                                                             uint64
+	StreamPollInterval                                                                          time.Duration
+	TurnFacts                                                                                   map[SessionUIKey]SessionTurnFacts
+	RepoIssues                                                                                  []protocol.Issue
+	RepoNotes                                                                                   []protocol.Note
+	PendingAttachments, PendingAttachNames                                                      []string
+	AttachmentCache                                                                             map[string]*cachedAttachmentImage
+	SlashCommands                                                                               []SessionSlashCommand
+	SessionEvents                                                                               map[string][]protocol.SessionEvent
+	SessionDerived                                                                              map[string]*sessionDerivedSnapshot
+	SessionEventsLoaded                                                                         map[string]bool
+	SessionEventsLoading                                                                        map[string]bool
+	SessionHasMore                                                                              map[string]bool
+	SessionLoadingEarlier                                                                       map[string]bool
+	SessionOldestSeq                                                                            map[string]int64
+	SessionChildSteps                                                                           map[string][]protocol.SessionChildStep
+	SessionSwarms                                                                               map[string]*SessionSwarmState
+	SessionCrews                                                                                map[string]*protocol.SessionCrewSnapshot
+	CrewCollapsed                                                                               map[string]bool
+	CrewExpandedSigs                                                                            map[string]*myui.Signal[string]
+	CrewInspectMember                                                                           map[string]string
+	CrewSteerMember                                                                             map[string]string
+	ActiveChildConvID                                                                           string
+	ResolvedRequests                                                                            map[string]bool
+	PromptInputs                                                                                map[chat.PromptSignalKey]*myui.Signal[string]
+	PromptErrors                                                                                map[string]string
+	ActivePromptIndex                                                                           int
+	CopiedKeys                                                                                  map[string]bool
+	EditingSeq                                                                                  int64
+	EditingPreview                                                                              string
+	VerboseProcess                                                                              bool
+	AutocompleteIdx                                                                             int
+	AutocompleteDismissed, HistoryRecalled, HistorySavedDraft                                   string
+	DraftBySessionID                                                                            map[RepoSessionKey]string
+	lastDraftSessionKey                                                                         RepoSessionKey
+	HistoryIdx                                                                                  int
+	ChatExpandedKeys                                                                            map[string]bool
+	InteractionChoices                                                                          map[string]map[string]bool
+	ChatFollowTail                                                                              bool
+	ChatScroll                                                                                  *myui.ScrollState
+	ComposerFocusedSig                                                                          *myui.Signal[bool]
+	lastFeedScrollSession, lastFeedScrollSig                                                    string
 	RightPaneWidth, SidebarWidth, ChangesListWidth, FilesTreeWidth                              *myui.Signal[float32]
 	ModelMenuSig, MachineMenuSig, ModeMenuSig, TelemetryOpenSig, QuotaOpenSig, FilesTreeVisible *myui.Signal[bool]
 	sessionSwitcher                                                                             *SessionSwitcherState
-	TaskHudOpen, TaskHudPinned, SwarmOpen, SwarmBoardReversed, VoiceRecording   bool
-	SwarmTab, SwarmSelectedMember, SwarmAgentFilter                             string
-	pendingRightPaneWidth                                                       float32
-	persistStore                                                                workspace.Persistence
-	persistInitTried, persistLoaded, persistScheduled, persistOwned             bool
-	persistSeq                                                                  uint64
-	savedLayoutsByPath                                                          map[string]workspace.Layout
-	savedActiveRepoPath                                                         string
-	ux                                                                          projectsUXState
-	chatUX                                                                      *chatUXState
-	repoSvc                                                                     *workspace.RepoWatchService[repoDiskSnapshot]
-	repoSvcShell                                                                *shell.Shell
+	TaskHudOpen, TaskHudPinned, SwarmOpen, SwarmBoardReversed, VoiceRecording                   bool
+	SwarmTab, SwarmSelectedMember, SwarmAgentFilter                                             string
+	pendingRightPaneWidth                                                                       float32
+	persistStore                                                                                *workspace.Store
+	persistInitTried, persistLoaded, persistScheduled, persistOwned                             bool
+	persistSeq                                                                                  uint64
+	savedLayoutsByPath                                                                          map[string]workspace.Layout
+	savedActiveRepoPath                                                                         string
+	ux                                                                                          projectsUXState
+	chatUX                                                                                      *chatUXState
+	repoSvc                                                                                     *workspace.RepoWatchService[repoDiskSnapshot]
+	repoSvcShell                                                                                *shell.Shell
 }
 
 // rightHubNeedsDiskLocked reports whether the right-hand workspace hub is currently
@@ -583,4 +585,448 @@ func sanitizeProjectSlug(s string) string {
 		return "repo"
 	}
 	return out
+}
+
+// LayoutProps configures the persistent 3-pane Projects page shell.
+type LayoutProps struct {
+	SidebarVisible   func() bool
+	RightPaneVisible func() bool
+	SidebarWidth     *myui.Signal[float32]
+	RightPaneWidth   *myui.Signal[float32]
+	RenderSidebar    func()
+	RenderMainStage  func()
+	RenderRightPane  func()
+}
+
+// RenderLayout mounts the persistent 3-pane Projects layout via gui/design.ThreePane.
+func RenderLayout(p design.Palette, props LayoutProps) {
+	design.ThreePane(p, design.ThreePaneProps{
+		RootLabel:         "projects-view",
+		SidebarSplitLabel: "projects-sidebar-split",
+		RightSplitLabel:   "projects-right-split",
+		SidebarVisible:    props.SidebarVisible,
+		RightPaneVisible:  props.RightPaneVisible,
+		SidebarWidth:      props.SidebarWidth,
+		RightPaneWidth:    props.RightPaneWidth,
+		MainMinW:          490,
+		SidebarMinW:       180,
+		SidebarMaxW:       420,
+		SidebarResetW:     256,
+		RightMinW:         260,
+		RightMaxW:         1200,
+		RightResetW:       376,
+		RenderSidebar:     props.RenderSidebar,
+		RenderMainStage:   props.RenderMainStage,
+		RenderRightPane:   props.RenderRightPane,
+	})
+}
+
+func (pg *Page) initDomainSignals() {
+	pg.domains = NewDomainSignals(pg.SidebarVisible, pg.RightPaneOpen, string(pg.ActiveRightTab))
+	pg.MountOpenSig = myui.NewSignal(false)
+}
+
+func (pg *Page) activeSelectionKeyLocked() string {
+	repo := pg.activeRepoLocked()
+	if repo == nil {
+		return ""
+	}
+	sessions := repo.Layout.Sessions
+	activeIdx := repo.Layout.ActiveSession
+	if activeIdx < 0 || activeIdx >= len(sessions) {
+		return ""
+	}
+	sw := sessions[activeIdx]
+	if k := sw.Key(); k != "" {
+		return k
+	}
+	return fmt.Sprintf("%s-%d", repo.ID, activeIdx)
+}
+
+func (pg *Page) rightHubFingerprintLocked() RightHubFingerprint {
+	openPaths := make([]string, len(pg.OpenFiles))
+	for i, f := range pg.OpenFiles {
+		openPaths[i] = f.Path
+	}
+	termIDs := make([]string, len(pg.RightTerminals))
+	for i, t := range pg.RightTerminals {
+		termIDs[i] = t.TermID
+	}
+	var activeWT, trajSess string
+	if repo := pg.activeRepoLocked(); repo != nil {
+		activeWT = repo.ActiveWorktree
+		if pg.ActiveRightTab == RightTabTrajectory {
+			if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
+				trajSess = sw.SessionID()
+			}
+		}
+	}
+	return ComputeRightHubFingerprint(RightHubFingerprintInput{
+		ActiveRepoID:       pg.ActiveRepoID,
+		ActiveWorktree:     activeWT,
+		RightPaneOpen:      pg.RightPaneOpen,
+		ActiveRightTab:     string(pg.ActiveRightTab),
+		ActiveOpenFile:     pg.ActiveOpenFile,
+		OpenFilePaths:      openPaths,
+		ActiveRightTermID:  pg.ActiveRightTermID,
+		RightTermIDs:       termIDs,
+		SelectedDiffPath:   pg.SelectedDiffPath,
+		SelectedDiffStaged: pg.SelectedDiffStaged,
+		SelectedFilePath:   pg.SelectedFilePath,
+		SelectedCommitHash: pg.SelectedCommitHash,
+		DiffMode:           pg.DiffMode,
+		TrajectorySession:  trajSess,
+	})
+}
+
+func (pg *Page) applyAtomicSignals(
+	activeSelKey, menuOpenID string,
+	sidebarVis, rightOpen bool,
+	rightTab RightHubTab,
+) {
+	if pg.domains != nil {
+		pg.domains.ApplyAtomic(activeSelKey, menuOpenID, sidebarVis, rightOpen, string(rightTab))
+	}
+}
+
+func (pg *Page) syncAtomicSignals() {
+	pg.mu.Lock()
+	activeSelKey := pg.activeSelectionKeyLocked()
+	menuOpenID := pg.SessionMenuOpenID
+	sidebarVis := pg.SidebarVisible
+	rightOpen := pg.RightPaneOpen
+	rightTab := pg.ActiveRightTab
+	pg.mu.Unlock()
+	pg.applyAtomicSignals(activeSelKey, menuOpenID, sidebarVis, rightOpen, rightTab)
+}
+
+func (pg *Page) bumpDomains(s *shell.Shell, mask DomainMask) {
+	pg.syncAtomicSignals()
+	pg.syncComposerMenuSignals(s)
+	if pg.domains != nil {
+		pg.domains.Bump(mask)
+	}
+	s.BumpLocal(pg.rev)
+}
+
+func (pg *Page) wakeDomainsFromBackground(s *shell.Shell, mask DomainMask) {
+	if s != nil && s.Host != nil && s.Host.MainWindow() != nil {
+		s.Host.Update(func() {
+			pg.bumpDomains(s, mask)
+		})
+	}
+}
+
+// DomainMask selects which fine-grained Projects UI domains should invalidate.
+type DomainMask uint8
+
+const (
+	DomainNav DomainMask = 1 << iota
+	DomainFeed
+	DomainComposer
+	DomainRightHub
+	DomainAll = DomainNav | DomainFeed | DomainComposer | DomainRightHub
+)
+
+// DomainSignals holds the four independent domain revision signals and five
+// atomic selection/layout signals for the Projects page.
+type DomainSignals struct {
+	NavRev          *myui.Signal[uint64]
+	FeedRev         *myui.Signal[uint64]
+	ComposerRev     *myui.Signal[uint64]
+	RightHubRev     *myui.Signal[uint64]
+	ActiveSession   *myui.Signal[string]
+	SessionMenuOpen *myui.Signal[string]
+	SidebarVisible  *myui.Signal[bool]
+	RightPaneOpen   *myui.Signal[bool]
+	ActiveRightTab  *myui.Signal[string]
+}
+
+// NewDomainSignals allocates all domain and atomic signals with initial layout defaults.
+func NewDomainSignals(sidebarVisible, rightPaneOpen bool, activeRightTab string) *DomainSignals {
+	return &DomainSignals{
+		NavRev:          myui.NewSignal(uint64(0)),
+		FeedRev:         myui.NewSignal(uint64(0)),
+		ComposerRev:     myui.NewSignal(uint64(0)),
+		RightHubRev:     myui.NewSignal(uint64(0)),
+		ActiveSession:   myui.NewSignal(""),
+		SessionMenuOpen: myui.NewSignal(""),
+		SidebarVisible:  myui.NewSignal(sidebarVisible),
+		RightPaneOpen:   myui.NewSignal(rightPaneOpen),
+		ActiveRightTab:  myui.NewSignal(activeRightTab),
+	}
+}
+
+// ApplyAtomic updates only the atomic selection/layout signals whose values changed.
+func (d *DomainSignals) ApplyAtomic(activeSelKey, menuOpenID string, sidebarVis, rightOpen bool, rightTab string) {
+	if d == nil {
+		return
+	}
+	if d.ActiveSession != nil && d.ActiveSession.Peek() != activeSelKey {
+		d.ActiveSession.Set(activeSelKey)
+	}
+	if d.SessionMenuOpen != nil && d.SessionMenuOpen.Peek() != menuOpenID {
+		d.SessionMenuOpen.Set(menuOpenID)
+	}
+	if d.SidebarVisible != nil && d.SidebarVisible.Peek() != sidebarVis {
+		d.SidebarVisible.Set(sidebarVis)
+	}
+	if d.RightPaneOpen != nil && d.RightPaneOpen.Peek() != rightOpen {
+		d.RightPaneOpen.Set(rightOpen)
+	}
+	if d.ActiveRightTab != nil && d.ActiveRightTab.Peek() != rightTab {
+		d.ActiveRightTab.Set(rightTab)
+	}
+}
+
+// Bump increments only the domain revision signals enabled in mask.
+func (d *DomainSignals) Bump(mask DomainMask) {
+	if d == nil {
+		return
+	}
+	if mask&DomainNav != 0 && d.NavRev != nil {
+		d.NavRev.Update(func(v uint64) uint64 { return v + 1 })
+	}
+	if mask&DomainFeed != 0 && d.FeedRev != nil {
+		d.FeedRev.Update(func(v uint64) uint64 { return v + 1 })
+	}
+	if mask&DomainComposer != 0 && d.ComposerRev != nil {
+		d.ComposerRev.Update(func(v uint64) uint64 { return v + 1 })
+	}
+	if mask&DomainRightHub != 0 && d.RightHubRev != nil {
+		d.RightHubRev.Update(func(v uint64) uint64 { return v + 1 })
+	}
+}
+
+// RightHubFingerprint is a comparable snapshot of RightHub-visible state used
+// to skip rightHubRev bumps when switching sessions with identical right-pane state.
+type RightHubFingerprint struct {
+	ActiveRepoID       string
+	ActiveWorktree     string
+	RightPaneOpen      bool
+	ActiveRightTab     string
+	ActiveOpenFile     string
+	OpenFilesSig       uint64
+	ActiveRightTermID  string
+	RightTermsSig      uint64
+	SelectedDiffPath   string
+	SelectedDiffStaged bool
+	SelectedFilePath   string
+	SelectedCommitHash string
+	DiffMode           widgets.DiffMode
+	TrajectorySession  string
+}
+
+// RightHubFingerprintInput supplies raw fields to ComputeRightHubFingerprint.
+type RightHubFingerprintInput struct {
+	ActiveRepoID       string
+	ActiveWorktree     string
+	RightPaneOpen      bool
+	ActiveRightTab     string
+	ActiveOpenFile     string
+	OpenFilePaths      []string
+	ActiveRightTermID  string
+	RightTermIDs       []string
+	SelectedDiffPath   string
+	SelectedDiffStaged bool
+	SelectedFilePath   string
+	SelectedCommitHash string
+	DiffMode           widgets.DiffMode
+	TrajectorySession  string
+}
+
+// ComputeRightHubFingerprint computes a strictly comparable RightHub fingerprint.
+func ComputeRightHubFingerprint(in RightHubFingerprintInput) RightHubFingerprint {
+	var openSig uint64 = 14695981039346656037
+	for _, fp := range in.OpenFilePaths {
+		openSig = fnvMixStr(openSig, fp)
+	}
+	var termSig uint64 = 14695981039346656037
+	for _, tid := range in.RightTermIDs {
+		termSig = fnvMixStr(termSig, tid)
+	}
+	return RightHubFingerprint{
+		ActiveRepoID:       in.ActiveRepoID,
+		ActiveWorktree:     in.ActiveWorktree,
+		RightPaneOpen:      in.RightPaneOpen,
+		ActiveRightTab:     in.ActiveRightTab,
+		ActiveOpenFile:     in.ActiveOpenFile,
+		OpenFilesSig:       openSig,
+		ActiveRightTermID:  in.ActiveRightTermID,
+		RightTermsSig:      termSig,
+		SelectedDiffPath:   in.SelectedDiffPath,
+		SelectedDiffStaged: in.SelectedDiffStaged,
+		SelectedFilePath:   in.SelectedFilePath,
+		SelectedCommitHash: in.SelectedCommitHash,
+		DiffMode:           in.DiffMode,
+		TrajectorySession:  in.TrajectorySession,
+	}
+}
+
+func fnvMixStr(h uint64, s string) uint64 {
+	h ^= uint64(len(s))
+	h *= 1099511628211
+	for i := range len(s) {
+		h ^= uint64(s[i])
+		h *= 1099511628211
+	}
+	return h
+}
+
+// ImageSourceKind discriminates disk file images from in-memory session image attachments.
+type ImageSourceKind uint8
+
+const (
+	ImageSourceFile ImageSourceKind = iota + 1
+	ImageSourceAttachment
+)
+
+// ImageSourceKey is a comparable value-object key for right-pane image caches and zoom maps.
+type ImageSourceKey struct {
+	Kind         ImageSourceKind
+	Path         string
+	AttachmentID string
+}
+
+func FileImageKey(path string) ImageSourceKey {
+	return ImageSourceKey{Kind: ImageSourceFile, Path: strings.TrimSpace(path)}
+}
+
+func AttachmentImageKey(attachmentID string) ImageSourceKey {
+	return ImageSourceKey{Kind: ImageSourceAttachment, AttachmentID: strings.TrimSpace(attachmentID)}
+}
+
+func (k ImageSourceKey) IsAttachment() bool {
+	return k.Kind == ImageSourceAttachment && k.AttachmentID != ""
+}
+
+func (k ImageSourceKey) TabID() string {
+	if k.IsAttachment() {
+		return "attachment:" + k.AttachmentID
+	}
+	return k.Path
+}
+
+// SessionUIKeyKind discriminates live session UI slots from repository draft/root slots.
+type SessionUIKeyKind uint8
+
+const (
+	SessionKeyEmpty SessionUIKeyKind = iota
+	SessionKeyLive
+	SessionKeyRepoDraft
+	SessionKeyRepoRoot
+	SessionKeyDefault
+)
+
+// SessionUIKey is a comparable value-object key replacing stringly-typed "sess:...",
+// "repo:...:draft:...", and "repo:..." composite strings across Page state maps.
+type SessionUIKey struct {
+	Kind  SessionUIKeyKind
+	ID    string
+	Draft string
+}
+
+func DefaultSessionKey() SessionUIKey {
+	return SessionUIKey{Kind: SessionKeyDefault, ID: "default"}
+}
+
+func SessionKey(sessionID string) SessionUIKey {
+	sid := strings.TrimSpace(sessionID)
+	if sid == "" {
+		return SessionUIKey{}
+	}
+	return SessionUIKey{Kind: SessionKeyLive, ID: sid}
+}
+
+func RepoDraftKey(repoID, draftKey string) SessionUIKey {
+	rid := strings.TrimSpace(repoID)
+	dk := strings.TrimSpace(draftKey)
+	if rid == "" {
+		return SessionUIKey{}
+	}
+	if dk == "" {
+		return SessionUIKey{Kind: SessionKeyRepoRoot, ID: rid}
+	}
+	return SessionUIKey{Kind: SessionKeyRepoDraft, ID: rid, Draft: dk}
+}
+
+func RepoRootKey(repoID string) SessionUIKey {
+	rid := strings.TrimSpace(repoID)
+	if rid == "" {
+		return SessionUIKey{}
+	}
+	return SessionUIKey{Kind: SessionKeyRepoRoot, ID: rid}
+}
+
+func ParseSessionUIKey(raw string) SessionUIKey {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return SessionUIKey{}
+	}
+	if trimmed == "default" || trimmed == "active" {
+		return DefaultSessionKey()
+	}
+	if sid, ok := strings.CutPrefix(trimmed, "sess:"); ok {
+		return SessionKey(sid)
+	}
+	if rest, ok := strings.CutPrefix(trimmed, "repo:"); ok {
+		if repoID, draftKey, hasDraft := strings.Cut(rest, ":draft:"); hasDraft {
+			return RepoDraftKey(repoID, draftKey)
+		}
+		return RepoRootKey(rest)
+	}
+	return SessionKey(trimmed)
+}
+
+func (k SessionUIKey) IsEmpty() bool {
+	return k.Kind == SessionKeyEmpty || k.ID == ""
+}
+
+func (k SessionUIKey) IsSession() bool {
+	return k.Kind == SessionKeyLive && k.ID != ""
+}
+
+func (k SessionUIKey) SessionID() (string, bool) {
+	if k.IsSession() {
+		return k.ID, true
+	}
+	return "", false
+}
+
+func (k SessionUIKey) String() string {
+	switch k.Kind {
+	case SessionKeyLive:
+		return "sess:" + k.ID
+	case SessionKeyRepoDraft:
+		return "repo:" + k.ID + ":draft:" + k.Draft
+	case SessionKeyRepoRoot:
+		return "repo:" + k.ID
+	case SessionKeyDefault:
+		return "default"
+	default:
+		return ""
+	}
+}
+
+func (k SessionUIKey) MarshalText() ([]byte, error) {
+	return []byte(k.String()), nil
+}
+
+func (k *SessionUIKey) UnmarshalText(text []byte) error {
+	*k = ParseSessionUIKey(string(text))
+	return nil
+}
+
+// RepoSessionKey is a comparable value-object key for per-(repo, session) draft and prompt-history maps.
+type RepoSessionKey struct {
+	RepoID    string
+	SessionID string
+}
+
+func sessionDraftKey(repo *RepoEntry, sessionID string) RepoSessionKey {
+	repoID := ""
+	if repo != nil {
+		repoID = repo.ID
+	}
+	return RepoSessionKey{RepoID: repoID, SessionID: sessionID}
 }

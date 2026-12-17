@@ -117,7 +117,7 @@ func TestNotesUX033PerNoteIndependentScrollRestoration(t *testing.T) {
 	}
 
 	// Switch to unvisited note-oauth -> must start at Y=0 and remember note-arch's Y.
-	st.selectAndLoadNoteRPC(sh, noteEntry{ID: "note-oauth", Title: "OAuth2", NoteType: protocol.NoteTypeDoc, Default: notesTabEditor})
+	st.selectAndLoadNote(sh, noteEntry{ID: "note-oauth", Title: "OAuth2", NoteType: protocol.NoteTypeDoc, Default: notesTabEditor})
 	tester.Frame()
 	if got := st.docScroll.Y(); got != 0 {
 		t.Fatalf("expected unvisited note to reset scroll to 0, got %v", got)
@@ -133,21 +133,21 @@ func TestNotesUX033PerNoteIndependentScrollRestoration(t *testing.T) {
 	if oauthY <= 0 {
 		t.Fatalf("expected positive docScroll.Y() on note-oauth, got %v", oauthY)
 	}
-	st.selectAndLoadNoteRPC(sh, noteEntry{ID: "note-arch", Title: "Arch", NoteType: protocol.NoteTypeDoc, Default: notesTabEditor})
+	st.selectAndLoadNote(sh, noteEntry{ID: "note-arch", Title: "Arch", NoteType: protocol.NoteTypeDoc, Default: notesTabEditor})
 	tester.Frame()
 	if got := st.docScroll.Y(); got != archY {
 		t.Fatalf("expected restored scroll %v for note-arch, got %v", archY, got)
 	}
 
 	// Switch back to note-oauth -> must restore oauthY.
-	st.selectAndLoadNoteRPC(sh, noteEntry{ID: "note-oauth", Title: "OAuth2", NoteType: protocol.NoteTypeDoc, Default: notesTabEditor})
+	st.selectAndLoadNote(sh, noteEntry{ID: "note-oauth", Title: "OAuth2", NoteType: protocol.NoteTypeDoc, Default: notesTabEditor})
 	tester.Frame()
 	if got := st.docScroll.Y(); got != oauthY {
 		t.Fatalf("expected restored scroll %v for note-oauth, got %v", oauthY, got)
 	}
 
 	// Creating a brand-new note starts at top (Y=0).
-	st.createNoteRPC(sh, "Brand New Note", protocol.NoteTypeDoc, "")
+	st.createNote(sh, "Brand New Note", protocol.NoteTypeDoc, "")
 	tester.Frame()
 	if got := st.docScroll.Y(); got != 0 {
 		t.Fatalf("expected newly created note to start at Y=0, got %v", got)
@@ -165,7 +165,7 @@ func TestNotesUX046SlashCommandFilteringAndKeyboardInsert(t *testing.T) {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
 	sh.Navigate(string(shell.RouteNotes))
-	st.selectAndLoadNoteRPC(sh, noteEntry{ID: "note-oauth", Title: "OAuth Design", NoteType: protocol.NoteTypeDoc})
+	st.selectAndLoadNote(sh, noteEntry{ID: "note-oauth", Title: "OAuth Design", NoteType: protocol.NoteTypeDoc})
 
 	// Verify filtering for all 5 requested commands.
 	for _, tc := range []struct {
@@ -235,7 +235,7 @@ func TestNotesUX060OptimisticTreeRenameMoveAndRollback(t *testing.T) {
 	}
 
 	// 1. Optimistic rename succeeds and persists via note.update.
-	if !st.optimisticRenameNoteRPC(sh, "note-oauth", "OAuth2 安全轮换规范 v2") {
+	if !st.optimisticRenameNote(sh, "note-oauth", "OAuth2 安全轮换规范 v2") {
 		t.Fatalf("expected optimistic rename to succeed")
 	}
 	if !tr.hasOp(protocol.EndpointNoteUpdate.Op()) {
@@ -244,7 +244,7 @@ func TestNotesUX060OptimisticTreeRenameMoveAndRollback(t *testing.T) {
 
 	// 2. Rename RPC failure rolls back title & restores focus to rename input.
 	tr.failOps[protocol.EndpointNoteUpdate.Op()] = errors.New("permission denied")
-	if st.optimisticRenameNoteRPC(sh, "note-oauth", "Will Rollback") {
+	if st.optimisticRenameNote(sh, "note-oauth", "Will Rollback") {
 		t.Fatalf("expected failed rename RPC to return false")
 	}
 	st.mu.Lock()
@@ -265,14 +265,14 @@ func TestNotesUX060OptimisticTreeRenameMoveAndRollback(t *testing.T) {
 	}
 
 	// 3. Optimistic move succeeds; RPC failure rolls back ParentID & reopens move picker.
-	if !st.optimisticMoveNoteRPC(sh, "note-oauth", "") {
+	if !st.optimisticMoveNote(sh, "note-oauth", "") {
 		t.Fatalf("expected move to root to succeed")
 	}
 	if !tr.hasOp(protocol.EndpointNoteTreeMove.Op()) {
 		t.Fatalf("expected note.tree.move RPC call")
 	}
 	tr.failOps[protocol.EndpointNoteTreeMove.Op()] = errors.New("conflict")
-	if st.optimisticMoveNoteRPC(sh, "note-oauth", "note-arch") {
+	if st.optimisticMoveNote(sh, "note-oauth", "note-arch") {
 		t.Fatalf("expected failed move RPC to return false")
 	}
 	st.mu.Lock()
@@ -298,7 +298,7 @@ func TestNotesUX070SoftDeleteUndoToastForNotesAndFiles(t *testing.T) {
 
 	origCount := len(st.Entries)
 	target := st.Entries[1] // note-oauth
-	trashID := st.softDeleteNoteRPC(sh, target)
+	trashID := st.softDeleteNote(sh, target)
 	if trashID == "" {
 		t.Fatalf("expected non-empty trashID")
 	}
@@ -322,7 +322,7 @@ func TestNotesUX070SoftDeleteUndoToastForNotesAndFiles(t *testing.T) {
 	}
 
 	// Non-undone soft delete commits note.delete when TTL expires.
-	trashID2 := st.softDeleteNoteRPC(sh, target)
+	trashID2 := st.softDeleteNote(sh, target)
 	st.commitSoftDeletedNote(sh, trashID2)
 	if !tr.hasOp(protocol.EndpointNoteDelete.Op()) {
 		t.Fatalf("expected note.delete RPC called after commitSoftDeletedNote")
@@ -338,7 +338,7 @@ func TestNotesUX070SoftDeleteUndoToastForNotesAndFiles(t *testing.T) {
 		{Path: "structure/notes.md", Mime: "text/markdown", Size: 80},
 	}
 	st.mu.Unlock()
-	fileTrash := st.softDeleteNoteFileRPC(sh, "note-arch", st.NoteFiles[1])
+	fileTrash := st.softDeleteNoteFile(sh, "note-arch", st.NoteFiles[1])
 	if fileTrash == "" || len(st.NoteFiles) != 1 {
 		t.Fatalf("expected regular file soft-deleted immediately, len=%d", len(st.NoteFiles))
 	}
@@ -403,8 +403,8 @@ func TestNotesUX083BrokenLocalImagePlaceholderReselectAndReveal(t *testing.T) {
 	}
 
 	// Relinking to validPath clears placeholder card and renders healthy media block.
-	if !st.relinkMediaBlockPathRPC(sh, "note-arch", "blk_img_broken", validPath) {
-		t.Fatalf("expected relinkMediaBlockPathRPC to succeed")
+	if !st.relinkMediaBlockPath(sh, "note-arch", "blk_img_broken", validPath) {
+		t.Fatalf("expected relinkMediaBlockPath to succeed")
 	}
 	tester.Frame()
 	if err := tester.Click("notes-broken-img-reveal-blk_img_broken"); err == nil {

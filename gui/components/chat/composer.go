@@ -2,7 +2,9 @@ package chat
 
 import (
 	"fmt"
+	"math"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -95,6 +97,7 @@ type PromptInputProps struct {
 	OnResetAutocomplete   func()
 	OnDismissMenu         func(draft string)
 	OnTriggerQueued       func(idx int)
+	OnEditQueued          func(idx int)
 	OnRemoveQueued        func(idx int)
 	OnCancelEditing       func()
 	OnCancelSteer         func()
@@ -107,6 +110,7 @@ type PromptInputProps struct {
 	OnModelMenuWatch      func(open bool)
 	OnToggleMachineMenu   func()
 	OnSelectMachine       func(machineID string)
+	OnCopyText            func(text string)
 	OnToggleModeMenu      func()
 	OnModeMenuWatch       func(open bool)
 	OnRefreshAgents       func()
@@ -593,7 +597,11 @@ func renderComposerToolbar(p design.Palette, props ComposerProps, readSnap func(
 									design.Text(thoughtLabel, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
 								})
 							})
-							design.Icon("expand", 9, p.Faint)
+							modelChev := "chevronDown"
+							if snap.ModelMenuOpen {
+								modelChev = "chevronUp"
+							}
+							design.Icon(modelChev, 10, p.Faint)
 						})
 					if props.ModelMenuSig != nil {
 						modelListScroll := myui.NewScrollState()
@@ -666,7 +674,11 @@ func renderComposerToolbar(p design.Palette, props ComposerProps, readSnap func(
 							design.Icon(modeIcon, 12.5, modeInk)
 							myui.Show(func() bool { return tier() < 3 }, func() {
 								design.Ellipsis(modeLabel, design.RoleMuted, p, style.Shrink(1), style.MinWidth(0), style.TextColor(modeInk))
-								design.Icon("expand", 9, p.Faint)
+								modeChev := "chevronDown"
+								if snap.ModeMenuOpen {
+									modeChev = "chevronUp"
+								}
+								design.Icon(modeChev, 10, p.Faint)
 							})
 						})
 					if props.ModeMenuSig != nil {
@@ -762,4 +774,647 @@ func renderComposerToolbar(p design.Palette, props ComposerProps, readSnap func(
 				})
 			})
 		})
+}
+
+func watchComposerMenus(props PromptInputProps) {
+	watchMenu := func(sig *myui.Signal[bool], fn func(bool)) {
+		if sig == nil || fn == nil {
+			return
+		}
+		first := true
+		myui.Watch(sig.Get, func(open, _ bool) {
+			if first {
+				first = false
+				return
+			}
+			fn(open)
+		})
+	}
+	watchMenu(props.ModelMenuSig, props.OnModelMenuWatch)
+	watchMenu(props.ModeMenuSig, props.OnModeMenuWatch)
+	watchMenu(props.TelemetryOpenSig, props.OnTelemetryMenuWatch)
+	watchMenu(props.QuotaOpenSig, props.OnQuotaMenuWatch)
+}
+
+func renderComposerFooter(
+	p design.Palette,
+	props ComposerProps,
+	readSnap func() ComposerSnapshot,
+	readTier func() uint8,
+) {
+	tier := func() uint8 {
+		if readTier == nil {
+			return 0
+		}
+		return readTier()
+	}
+
+	myui.Dynamic(func() {
+		snap := readSnap()
+		myui.Row().
+			Label("chat-composer-footer").
+			Style(
+				style.Width(style.Percent(100)),
+				style.MinWidth(0),
+				style.PaddingX(4),
+				style.Gap(8),
+				style.Align(style.Center),
+				style.Justify(style.SpaceBetween),
+				style.Overflow(style.Clip),
+			).
+			Children(func() {
+				myui.Row().
+					Style(style.Grow(1), style.MinWidth(0), style.Overflow(style.Clip), style.Align(style.Center), style.Gap(6)).
+					Children(func() {
+						BranchChip(p, snap.Branch, snap.BranchAdded, snap.BranchRemoved)
+					})
+				myui.Row().
+					Style(style.Shrink(1), style.MinWidth(0), style.Overflow(style.Clip), style.Align(style.Center), style.Gap(6)).
+					Children(func() {
+						ShortcutHint(p, snap.Working, snap.SentCount, snap.ShortcutHintOpen, readTier, snap.Zh, props.OnToggleShortcutHint)
+
+						verboseIcon := "collapseAll"
+						verboseLbl := design.PickLocale(snap.Zh, "简洁", "Concise")
+						verboseTip := design.PickLocale(snap.Zh, "切换过程详细度（简洁折叠 / 详细展开）", "Toggle detailed process view")
+						verboseBg, verboseFg := style.Transparent, p.Faint
+						if snap.VerboseProcess {
+							verboseIcon = "expandAll"
+							verboseLbl = design.PickLocale(snap.Zh, "详细", "Verbose")
+							verboseBg, verboseFg = p.Selected, p.Ink
+						}
+						myui.ButtonBase().
+							Label("chat-verbose-toggle").
+							Tooltip(verboseTip).
+							Style(
+								style.Direction(style.Horizontal),
+								style.Height(22),
+								style.PaddingX(func() float32 {
+									if tier() >= 3 {
+										return 5
+									}
+									return 6
+								}),
+								style.Gap(4),
+								style.Align(style.Center),
+								style.Justify(style.Center),
+								style.Radius(5),
+								style.Background(verboseBg),
+								style.Cursor(style.CursorPointer),
+								style.NoShrink(true),
+								style.Hover(style.Background(p.Hover)),
+							).
+							OnClick(func() {
+								if props.OnToggleVerbose != nil {
+									props.OnToggleVerbose()
+								}
+							}).
+							Children(func() {
+								design.Icon(verboseIcon, 11, verboseFg)
+								myui.Show(func() bool { return tier() < 3 }, func() {
+									design.Text(verboseLbl, design.RoleCaption, p, style.TextColor(verboseFg), style.SingleLine(true))
+								})
+							})
+
+						quotaBg := style.Transparent
+						if snap.QuotaOpen {
+							quotaBg = p.Selected
+						}
+						quotaCol := QuotaToneColor(snap.Quota, p)
+						quotaText := QuotaTriggerText(snap.Quota, snap.Zh, tier() >= 3)
+						quotaBtn := myui.ButtonBase().
+							Label("chat-quota-toggle").
+							Tooltip(design.PickLocale(snap.Zh, "最低剩余额度 ", "Lowest remaining quota ")+snap.Quota.PrimaryWindow+" "+quotaText).
+							Style(
+								style.Direction(style.Horizontal),
+								style.Height(24),
+								style.PaddingX(6),
+								style.Gap(4),
+								style.Align(style.Center),
+								style.Justify(style.Center),
+								style.Radius(12),
+								style.Background(quotaBg),
+								style.Cursor(style.CursorPointer),
+								style.NoShrink(true),
+								style.Hover(style.Background(p.Hover)),
+							).
+							OnClick(func() {
+								if props.OnToggleQuota != nil {
+									props.OnToggleQuota()
+								}
+							}).
+							Children(func() {
+								design.Icon("bolt", 11.5, quotaCol)
+								if quotaText != "" {
+									myui.Text(quotaText).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(quotaCol), style.SingleLine(true))
+								}
+							})
+						if props.QuotaOpenSig != nil {
+							design.Popover(quotaBtn, props.QuotaOpenSig, design.PopoverOptions{
+								Placement: &myui.Placement{Side: myui.SideTop, Align: style.End, Offset: 8},
+							}, func() {
+								myui.Dynamic(func() {
+									cur := readSnap()
+									QuotaPopover(p, cur.Quota, cur.Zh, props.OnRefreshQuota)
+								})
+							}, p)
+						}
+
+						pct := snap.Telemetry.ContextPct
+						ringBg, ringCol := style.Transparent, p.Muted
+						if snap.TelemetryOpen {
+							ringBg = p.Selected
+						}
+						if pct >= 90 {
+							ringCol = p.Berry
+						} else if pct >= 75 {
+							ringCol = p.Wheat
+						}
+						hasUsage := snap.Telemetry.Turns > 0 || snap.Telemetry.ContextUsed > 0
+						cacheHitPct := snap.Telemetry.CacheHitPct
+						zh := snap.Zh
+						telBtn := myui.ButtonBase().
+							Label("chat-telemetry-toggle").
+							Tooltip(locales.ChatContextWindow()).
+							Style(
+								style.Direction(style.Horizontal),
+								style.Height(24),
+								style.PaddingX(6),
+								style.Gap(5),
+								style.Align(style.Center),
+								style.Justify(style.Center),
+								style.Radius(12),
+								style.Background(ringBg),
+								style.Cursor(style.CursorPointer),
+								style.NoShrink(true),
+								style.Hover(style.Background(p.Hover)),
+							).
+							OnClick(func() {
+								if props.OnToggleTelemetry != nil {
+									props.OnToggleTelemetry()
+								}
+							}).
+							Children(func() {
+								myui.Box().Style(style.Width(14), style.Height(14)).Draw(func(painter *myui.Painter, r myui.Rect) {
+									cx, cy := r.X+r.W/2, r.Y+r.H/2
+									var bgRing myui.Path
+									bgRing.Circle(cx, cy, 5)
+									painter.StrokePath(&bgRing, 1.75, p.LineStrong)
+									if pct > 0 {
+										steps := max(1, int(math.Round(float64(pct)/100.0*14.0)))
+										var arc myui.Path
+										for i := range steps + 1 {
+											ang := -math.Pi/2 + (2*math.Pi*float64(i))/14.0
+											x := cx + float32(5*math.Cos(ang))
+											y := cy + float32(5*math.Sin(ang))
+											if i == 0 {
+												arc.MoveTo(x, y)
+											} else {
+												arc.LineTo(x, y)
+											}
+										}
+										painter.StrokePath(&arc, 1.75, ringCol)
+									}
+								})
+								if hasUsage {
+									myui.Text(func() string {
+										if cacheHitPct > 0 && tier() < 3 {
+											return design.PickLocale(zh, fmt.Sprintf("%d%% · 缓存 %d%%", pct, cacheHitPct), fmt.Sprintf("%d%% · %d%% hit", pct, cacheHitPct))
+										}
+										return fmt.Sprintf("%d%%", pct)
+									}).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(ringCol), style.SingleLine(true))
+								}
+							})
+						if props.TelemetryOpenSig != nil {
+							design.Popover(telBtn, props.TelemetryOpenSig, design.PopoverOptions{
+								Placement: &myui.Placement{Side: myui.SideTop, Align: style.End, Offset: 8},
+							}, func() {
+								myui.Dynamic(func() {
+									cur := readSnap()
+									TelemetryPopoverContent(p, cur.Telemetry, cur.LastTurnMs, cur.Zh, cur.SessionID != "", props.OnCompactContext)
+								})
+							}, p)
+						}
+					})
+			})
+	})
+}
+
+func renderComposerQueuedPrompts(p design.Palette, props PromptInputProps, readSnap func() ComposerSnapshot) {
+	myui.Dynamic(func() {
+		snap := readSnap()
+		if len(snap.QueuedPrompts) == 0 {
+			return
+		}
+		allPaused := true
+		for _, q := range snap.QueuedPrompts {
+			if !q.Paused {
+				allPaused = false
+				break
+			}
+		}
+		statusTxt := design.PickLocale(snap.Zh, "本轮结束后自动发送", "Auto-sends when turn finishes")
+		statusCol := p.OkInk
+		if allPaused {
+			statusTxt = design.PickLocale(snap.Zh, "重启恢复 · 需手动发送", "Paused after restart · send manually")
+			statusCol = p.WarnInk
+		}
+		myui.Column().
+			Label("chat-queued-prompts").
+			Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Padding(7, 10, 7, 10), style.Gap(5), style.Radius(10), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).
+			Children(func() {
+				myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).Children(func() {
+					myui.Row().Style(style.Align(style.Center), style.Gap(5)).Children(func() {
+						design.Icon("clock", 11, statusCol)
+						design.Text(
+							design.PickLocale(snap.Zh, fmt.Sprintf("待发队列 (%d)", len(snap.QueuedPrompts)), fmt.Sprintf("Queued (%d)", len(snap.QueuedPrompts))),
+							design.RoleCaption,
+							p,
+							style.TextColor(p.Ink),
+							style.FontWeight(design.FontWeightMedium),
+							style.SingleLine(true),
+						)
+					})
+					design.Text(statusTxt, design.RoleCaption, p, style.TextColor(statusCol), style.SingleLine(true))
+				})
+				for qIdx, qItem := range snap.QueuedPrompts {
+					i := qIdx
+					it := qItem
+					txt := strings.TrimSpace(strings.ReplaceAll(it.Text, "\n", " "))
+					if txt == "" && len(it.AttachNames) > 0 {
+						txt = it.AttachNames[0]
+					}
+					if txt == "" && len(it.Attachments) > 0 {
+						txt = design.PickLocale(snap.Zh, fmt.Sprintf("%d 个附件", len(it.Attachments)), fmt.Sprintf("%d attachments", len(it.Attachments)))
+					}
+					sendTone := design.CompactToneDefault
+					sendTip := design.PickLocale(snap.Zh, "立即发送", "Send now")
+					if it.Paused {
+						sendTone = design.CompactToneAccent
+						sendTip = design.PickLocale(snap.Zh, "点击手动发送（重启恢复项默认不自动发）", "Click to send manually")
+					} else if snap.Working {
+						sendTip = design.PickLocale(snap.Zh, "中断当前轮并立即发送", "Interrupt current turn & send now")
+					}
+					myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Align(style.Center), style.Gap(6)).Children(func() {
+						myui.Textf("%d.", i+1).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Faint), style.NoShrink(true))
+						if len(it.Attachments) > 0 {
+							design.Icon("attach", 11, p.Muted)
+						}
+						design.Ellipsis(txt, design.RoleMuted, p, style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0))
+						if props.OnEditQueued != nil {
+							design.CompactIconButton("edit", design.PickLocale(snap.Zh, "退回草稿编辑", "Edit in composer"), design.CompactToneDefault, p).
+								Label(fmt.Sprintf("chat-queue-edit-%d", i)).
+								OnClick(func() {
+									props.OnEditQueued(i)
+								})
+						}
+						if props.OnTriggerQueued != nil {
+							design.CompactIconButton("send", sendTip, sendTone, p).
+								Label(fmt.Sprintf("chat-queue-send-%d", i)).
+								OnClick(func() {
+									props.OnTriggerQueued(i)
+								})
+						}
+						design.CompactIconButton("close", locales.CommonCancel(), design.CompactToneDefault, p).
+							Label(fmt.Sprintf("chat-queue-remove-%d", i)).
+							OnClick(func() {
+								if props.OnRemoveQueued != nil {
+									props.OnRemoveQueued(i)
+								}
+							})
+					})
+				}
+			})
+	})
+}
+
+// SetComposerText keeps the editor buffer, undo history and caret in sync when
+// a menu or an earlier message hands control back to the composer.
+func SetComposerText(input *myui.TextAreaElement, text string) {
+	if input == nil || !input.Valid() {
+		return
+	}
+	input.ReplaceText(0, math.MaxInt, text)
+	pos := utf8.RuneCountInString(text)
+	input.Focus()
+	input.SetTextSelection(pos, pos)
+}
+
+// MachineChipProps configures the standalone execution-machine trigger chip.
+type MachineChipProps struct {
+	ActiveMachineID    string
+	ActiveMachineLabel string
+	Machines           []MachineOption
+	Open               bool
+	Compact            bool
+	Zh                 bool
+	OnToggle           func()
+}
+
+// MachinePickerMenuProps configures the standalone execution-machine picker menu
+// so it can be mounted inside a Popover or rendered statically on a Story Flow Board.
+type MachinePickerMenuProps struct {
+	ActiveMachineID string
+	Machines        []MachineOption
+	CopiedHint      bool
+	Zh              bool
+	OnSelect        func(machineID string)
+	OnCopyCommand   func(cmd string)
+}
+
+func activeMachineOnline(activeID string, machines []MachineOption) bool {
+	if activeID == "" || activeID == "local" {
+		return true
+	}
+	for _, m := range machines {
+		if m.ID == activeID {
+			return m.Online || m.Local
+		}
+	}
+	return true
+}
+
+// MachineChip renders the execution-machine selector chip with device icon, status dot,
+// remote/offline distinction, and proper chevron direction.
+func MachineChip(p design.Palette, props MachineChipProps) myui.Element {
+	isRemote := props.ActiveMachineID != "" && props.ActiveMachineID != "local"
+	online := activeMachineOnline(props.ActiveMachineID, props.Machines)
+
+	label := strings.TrimSpace(props.ActiveMachineLabel)
+	if label == "" {
+		label = design.PickLocale(props.Zh, "本机", "Local")
+	}
+
+	bg := style.Transparent
+	border := style.Transparent
+	ink := p.Muted
+	dotColor := p.Leaf
+	iconCol := p.Muted
+
+	switch {
+	case isRemote && !online:
+		bg = p.BadSoft
+		border = p.Berry.Alpha(0.45)
+		ink = p.Berry
+		dotColor = p.Berry
+		iconCol = p.Berry
+	case isRemote:
+		bg = p.Selected
+		border = p.Accent.Alpha(0.35)
+		ink = p.Accent
+		dotColor = p.Accent
+		iconCol = p.Accent
+	case props.Open:
+		bg = p.Selected
+		border = p.LineStrong
+		ink = p.Ink
+		iconCol = p.Ink
+	}
+
+	chev := "chevronDown"
+	if props.Open {
+		chev = "chevronUp"
+	}
+
+	return myui.ButtonBase().
+		Label("chat-machine-select").
+		Tooltip(design.PickLocale(props.Zh, "选择执行机器（输入 !cmd 可直接运行 bash）", "Execution machine (prefix !cmd for direct bash)")).
+		Style(
+			style.Direction(style.Horizontal),
+			style.Height(28),
+			style.PaddingX(8),
+			style.Gap(5),
+			style.Align(style.Center),
+			style.Radius(design.DefaultRadii.MD),
+			style.Background(bg),
+			style.BorderWidth(1),
+			style.BorderColor(border),
+			style.Cursor(style.CursorPointer),
+			style.Shrink(1),
+			style.MinWidth(0),
+			style.Overflow(style.Clip),
+			style.Hover(style.Background(p.Hover)),
+		).
+		OnClick(func() {
+			if props.OnToggle != nil {
+				props.OnToggle()
+			}
+		}).
+		Children(func() {
+			design.Icon("devices", 12.5, iconCol)
+			design.StatusDot(5.5, dotColor)
+			if !props.Compact || isRemote {
+				design.Ellipsis(label, design.RoleMuted, p, style.TextColor(ink), style.Shrink(1), style.MinWidth(0), style.MaxWidth(116))
+			}
+			if isRemote && !online {
+				design.Text(design.PickLocale(props.Zh, "离线", "Offline"), design.RoleCaption, p, style.TextColor(p.Berry), style.SingleLine(true))
+			}
+			design.Icon(chev, 10, p.Faint)
+		})
+}
+
+// MachinePickerMenu renders the execution-machine selection panel with clear Local/Remote
+// status badges, disabled offline hosts, and a copyable CLI onboarding strip.
+func MachinePickerMenu(p design.Palette, props MachinePickerMenuProps) {
+	const setupCmd = "vibevalley-cli machine up"
+
+	myui.Column().
+		Label("chat-machine-picker-menu").
+		Style(
+			style.Width(284),
+			style.Padding(8, 8, 8, 8),
+			style.Gap(4),
+			style.Radius(design.DefaultRadii.LG),
+			style.Background(p.Elevated),
+			style.BorderWidth(1),
+			style.BorderColor(p.Line),
+		).
+		Children(func() {
+			// Header row: title + !cmd quick hint pill.
+			myui.Row().Style(
+				style.Width(style.Percent(100)),
+				style.Padding(2, 6, 4, 6),
+				style.Align(style.Center),
+				style.Justify(style.SpaceBetween),
+				style.Gap(8),
+			).Children(func() {
+				design.Text(design.PickLocale(props.Zh, "执行机器", "Execution Machine"), design.RoleCaption, p, style.TextColor(p.Muted), style.FontWeight(design.FontWeightMedium))
+				myui.Box().Style(
+					style.Padding(1, 6, 1, 6),
+					style.Radius(4),
+					style.Background(p.Side),
+					style.BorderWidth(1),
+					style.BorderColor(p.Line),
+				).Children(func() {
+					design.Text("!cmd bash", design.RoleCode, p, style.FontSize(10), style.TextColor(p.Faint), style.SingleLine(true))
+				})
+			})
+
+			// Machine options.
+			for _, m := range props.Machines {
+				opt := m
+				selected := opt.ID == props.ActiveMachineID || (props.ActiveMachineID == "" && opt.Local)
+				offline := !opt.Online && !opt.Local
+
+				rowBg := style.Transparent
+				rowBorder := style.Transparent
+				if selected {
+					rowBg = p.Selected
+					rowBorder = p.Accent.Alpha(0.35)
+				}
+
+				dotCol := p.Leaf
+				statusLbl := design.PickLocale(props.Zh, "在线", "Online")
+				statusCol := p.OkInk
+				if opt.Local {
+					statusLbl = design.PickLocale(props.Zh, "本机", "Local")
+					statusCol = p.Muted
+				} else if offline {
+					dotCol = p.Faint
+					statusLbl = design.PickLocale(props.Zh, "离线", "Offline")
+					statusCol = p.Faint
+				}
+
+				meta := strings.TrimSpace(opt.Platform)
+				if opt.Runtimes > 0 {
+					if meta != "" {
+						meta += " · "
+					}
+					meta += fmt.Sprintf("%d OAR", opt.Runtimes)
+				}
+
+				nameCol := p.Ink
+				cursor := style.CursorPointer
+				rowAttrs := []style.Attr{
+					style.Direction(style.Horizontal),
+					style.Width(style.Percent(100)),
+					style.Padding(7, 8, 7, 8),
+					style.Gap(8),
+					style.Align(style.Center),
+					style.Justify(style.SpaceBetween),
+					style.Radius(design.DefaultRadii.MD),
+					style.Background(rowBg),
+					style.BorderWidth(1),
+					style.BorderColor(rowBorder),
+				}
+				if offline {
+					nameCol = p.Faint
+					cursor = style.CursorDefault
+					rowAttrs = append(rowAttrs, style.Opacity(0.68))
+				} else {
+					rowAttrs = append(rowAttrs, style.Hover(style.Background(p.Hover)))
+				}
+				rowAttrs = append(rowAttrs, style.Cursor(cursor))
+
+				myui.ButtonBase().
+					Label("chat-machine-option-" + opt.ID).
+					Disabled(offline).
+					Style(rowAttrs...).
+					OnClick(func() {
+						if offline || props.OnSelect == nil {
+							return
+						}
+						props.OnSelect(opt.ID)
+					}).
+					Children(func() {
+						myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(8)).Children(func() {
+							myui.Box().Style(
+								style.Width(26),
+								style.Height(26),
+								style.NoShrink(true),
+								style.Radius(6),
+								style.Background(p.Side),
+								style.BorderWidth(1),
+								style.BorderColor(p.Line),
+								style.Align(style.Center),
+								style.Justify(style.Center),
+							).Children(func() {
+								design.Icon("devices", 13, nameCol)
+							})
+							myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+								myui.Row().Style(style.Align(style.Center), style.Gap(5), style.MinWidth(0)).Children(func() {
+									design.StatusDot(5.5, dotCol)
+									design.Ellipsis(opt.Name, design.RoleBody, p, style.FontSize(12.5), style.TextColor(nameCol), style.MinWidth(0))
+								})
+								if meta != "" {
+									design.Ellipsis(meta, design.RoleCaption, p, style.TextColor(p.Faint), style.MinWidth(0))
+								}
+							})
+						})
+
+						myui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(6)).Children(func() {
+							design.Text(statusLbl, design.RoleCaption, p, style.TextColor(statusCol), style.SingleLine(true))
+							if selected {
+								design.Icon("check", 12, p.Accent)
+							}
+						})
+					})
+			}
+
+			// Remote onboarding strip when no remote host is connected yet.
+			if len(props.Machines) <= 1 {
+				myui.Column().Style(
+					style.Width(style.Percent(100)),
+					style.MarginTop(4),
+					style.Padding(8, 10, 8, 10),
+					style.Gap(5),
+					style.Radius(8),
+					style.Background(p.Side),
+					style.BorderWidth(1),
+					style.BorderColor(p.Line),
+				).Children(func() {
+					design.Text(
+						design.PickLocale(props.Zh, "在远端主机运行以下命令即可接入：", "Connect a remote machine by running:"),
+						design.RoleCaption,
+						p,
+						style.TextColor(p.Muted),
+					)
+					myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(6)).Children(func() {
+						design.Ellipsis(setupCmd, design.RoleCode, p, style.FontSize(11), style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0))
+						if props.OnCopyCommand != nil {
+							ic := "copy"
+							tone := design.CompactToneDefault
+							if props.CopiedHint {
+								ic = "check"
+								tone = design.CompactToneAccent
+							}
+							design.CompactIconButton(ic, design.PickLocale(props.Zh, "复制命令", "Copy command"), tone, p).
+								Label("chat-machine-copy-cmd").
+								OnClick(func() { props.OnCopyCommand(setupCmd) })
+						}
+					})
+				})
+			}
+		})
+}
+
+func renderComposerMachineChip(p design.Palette, props ComposerProps, readSnap func() ComposerSnapshot, snap ComposerSnapshot, tier func() uint8) {
+	if props.OnSelectMachine == nil && len(snap.Machines) == 0 {
+		return
+	}
+	btn := MachineChip(p, MachineChipProps{
+		ActiveMachineID:    snap.ActiveMachineID,
+		ActiveMachineLabel: snap.ActiveMachineLabel,
+		Machines:           snap.Machines,
+		Open:               snap.MachineMenuOpen,
+		Compact:            tier() >= 2,
+		Zh:                 snap.Zh,
+		OnToggle:           props.OnToggleMachineMenu,
+	})
+	if props.MachineMenuSig == nil {
+		return
+	}
+	design.Popover(btn, props.MachineMenuSig, design.PopoverOptions{
+		Placement: &myui.Placement{Side: myui.SideTop, Offset: 6},
+	}, func() {
+		myui.Dynamic(func() {
+			cur := readSnap()
+			MachinePickerMenu(p, MachinePickerMenuProps{
+				ActiveMachineID: cur.ActiveMachineID,
+				Machines:        cur.Machines,
+				Zh:              cur.Zh,
+				OnSelect:        props.OnSelectMachine,
+				OnCopyCommand:   props.OnCopyText,
+			})
+		})
+	}, p)
 }

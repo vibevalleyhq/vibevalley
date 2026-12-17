@@ -1,17 +1,22 @@
-// Package channels implements the desktop collaboration Channels route
-// (channel sidebar, message timeline, composer with @/# autocomplete,
-// history pagination, threads/pins/search/info drawers, reactions, and crons/issues tabs).
 package channels
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"math"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
@@ -641,4 +646,415 @@ func (pg *Page) hasConfiguredAIProvider(s *shell.Shell) bool {
 		return pg.HasConfiguredProvider(s)
 	}
 	return true
+}
+
+func trackChannelTimeline(s *shell.Shell, local *myui.Signal[int]) {
+	if s != nil {
+		shell.TrackSeqSig(s.CollabSeq)
+	}
+	if local != nil {
+		_ = local.Get()
+	}
+}
+
+func bumpIntSignal(sig *myui.Signal[int]) {
+	if sig != nil {
+		sig.Set(sig.Peek() + 1)
+	}
+}
+
+func bumpChannelUI(s *shell.Shell, ex *channelComposerExtra) {
+	if ex != nil {
+		bumpIntSignal(ex.hoverRev)
+		bumpIntSignal(ex.timelineRev)
+		s.BumpLocal(ex.pageRev)
+		return
+	}
+	s.BumpLocal()
+}
+
+func isChannelZh(s *shell.Shell) bool {
+	return s == nil || s.Locale != protocol.LocaleEn
+}
+
+func channelMark(size float32, active bool, p design.Palette) {
+	channelMarkWithHover(size, active, p, nil)
+}
+
+func channelMarkWithHover(size float32, active bool, p design.Palette, hg *design.HoverGroup) {
+	bg, ink := style.Transparent, p.Faint
+	if active {
+		bg, ink = p.Hover, p.Ink
+	}
+	iconSz := max(size*0.54, 12)
+	box := myui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true), style.Radius(9),
+		style.Background(bg), style.Align(style.Center), style.Justify(style.Center))
+	if hg == nil {
+		hg = design.NewHoverGroup()
+		box = hg.Attach(box)
+	}
+	box.Children(func() {
+		hg.Icon("hash", iconSz, ink)
+	})
+}
+
+func greenUnreadPill(n int, p design.Palette) myui.Element {
+	return myui.Box().Style(
+		style.Height(18),
+		style.MinWidth(18),
+		style.PaddingX(5),
+		style.NoShrink(true),
+		style.Radius(9),
+		style.Background(p.Accent),
+		style.Align(style.Center),
+		style.Justify(style.Center),
+	).Children(func() {
+		myui.Textf("%d", n).Style(
+			design.FontSans(),
+			style.FontSize(10.5),
+			style.FontWeight(design.FontWeightRegular),
+			style.TextColor(p.OnAccent),
+			style.SingleLine(true),
+		)
+	})
+}
+
+func channelDisplayName(ch protocol.Channel) string {
+	return channelDisplayNameWithAgents(ch, nil)
+}
+
+func channelDisplayNameWithAgents(ch protocol.Channel, agents []protocol.Agent) string {
+	if ch.Title != "" && !looksLikeRawUUID(ch.Title) && (ch.Type != protocol.ChannelTypeDirect || ch.Title != ch.Id) {
+		return ch.Title
+	}
+	if ch.Name != nil && *ch.Name != "" && !looksLikeRawUUID(*ch.Name) && (ch.Type != protocol.ChannelTypeDirect || *ch.Name != ch.Id) {
+		return *ch.Name
+	}
+	if ch.Type == protocol.ChannelTypeDirect {
+		lookup := func(raw *string) string {
+			if raw == nil {
+				return ""
+			}
+			id := strings.TrimSpace(*raw)
+			id = strings.TrimPrefix(id, "agent:")
+			id = strings.TrimPrefix(id, "user:")
+			if id == "" {
+				return ""
+			}
+			for _, ag := range agents {
+				if strings.EqualFold(ag.Id, id) && strings.TrimSpace(ag.Name) != "" {
+					return strings.TrimSpace(ag.Name)
+				}
+			}
+			if !looksLikeRawUUID(id) {
+				return id
+			}
+			return ""
+		}
+		if name := lookup(ch.Peer); name != "" {
+			return name
+		}
+		if rest, ok := strings.CutPrefix(ch.Id, "dm_u_"); ok {
+			if _, agID, ok := strings.Cut(rest, "__a_"); ok && strings.TrimSpace(agID) != "" {
+				p := strings.TrimSpace(agID)
+				if name := lookup(&p); name != "" {
+					return name
+				}
+			}
+		} else if agID, ok := strings.CutPrefix(ch.Id, "dm_"); ok && strings.TrimSpace(agID) != "" {
+			p := strings.TrimSpace(agID)
+			if name := lookup(&p); name != "" {
+				return name
+			}
+		}
+	}
+	if ch.Title != "" {
+		return ch.Title
+	}
+	if ch.Name != nil && *ch.Name != "" {
+		return *ch.Name
+	}
+	return ch.Id
+}
+
+func channelSortTime(ch protocol.Channel) int64 {
+	if ch.Last != nil && ch.Last.At > 0 {
+		return ch.Last.At
+	}
+	return ch.At
+}
+
+func looksLikeRawUUID(s string) bool {
+	s = strings.TrimSpace(s)
+	if len(s) != 36 {
+		return false
+	}
+	for i, r := range s {
+		if i == 8 || i == 13 || i == 18 || i == 23 {
+			if r != '-' {
+				return false
+			}
+			continue
+		}
+		isHex := (r >= '0' && r <= '9') || (r >= 'a' && r <= 'f') || (r >= 'A' && r <= 'F')
+		if !isHex {
+			return false
+		}
+	}
+	return true
+}
+
+func isOrphanRawUUIDDirect(ch protocol.Channel, displayName, activeID string) bool {
+	if ch.Type != protocol.ChannelTypeDirect || ch.Id == activeID {
+		return false
+	}
+	if ch.Last != nil || (ch.Unread != nil && *ch.Unread > 0) {
+		return false
+	}
+	return looksLikeRawUUID(displayName)
+}
+
+func channelPreviewTime(ms int64) string {
+	t := time.UnixMilli(ms).Local()
+	now := time.Now()
+	if t.Year() != now.Year() || t.YearDay() != now.YearDay() {
+		return t.Format("01/02")
+	}
+	return t.Format("15:04")
+}
+
+func formatChannelClock(s *shell.Shell, ms int64) string {
+	t := time.UnixMilli(ms).Local()
+	if s != nil && s.LocaleCode() == "en" {
+		return t.Format("03:04 PM")
+	}
+	prefix := "上午"
+	hour := t.Hour()
+	if hour >= 12 {
+		prefix = "下午"
+	}
+	h12 := hour % 12
+	if h12 == 0 {
+		h12 = 12
+	}
+	return fmt.Sprintf("%s %d:%02d", prefix, h12, t.Minute())
+}
+
+func truncateDisplayCols(s string, maxCols int) string {
+	if maxCols <= 2 {
+		return s
+	}
+	cols := 0
+	var b strings.Builder
+	for _, r := range s {
+		w := 1
+		if r > 0x7f {
+			w = 2
+		}
+		if cols+w > maxCols-1 {
+			b.WriteRune('…')
+			return b.String()
+		}
+		b.WriteRune(r)
+		cols += w
+	}
+	return s
+}
+
+// Each channel owns a draft. Only the active draft's text is bound to the shared
+// editor. Async completions retain the original draft even while it is parked.
+type channelDraft struct {
+	text              string
+	composerCaret     int
+	pendingNoteCardID string
+	pendingAttachment string
+	pendingAttachID   string
+	pendingAttachImg  myui.ImageSource
+	pickedNames       []PickedChannelName
+	replyingMsg       *protocol.ChatMessage
+	statusNotice      string
+	statusNoticeIsErr bool
+	uploadGeneration  uint64
+	uploading         bool
+	retry             channelIntent
+	sendKey           string
+	sending           bool
+	deliveryError     string
+}
+
+// draftFor is called with extraMu held, including when a file picker returns late.
+func (ex *channelComposerExtra) draftFor(activeID, targetID string) *channelDraft {
+	if activeID == targetID {
+		return ex.channelDraft
+	}
+	d := ex.draftByChannel[targetID]
+	if d == nil {
+		d = &channelDraft{}
+		ex.draftByChannel[targetID] = d
+	}
+	return d
+}
+
+type channelIntent struct {
+	wireText, noteID, attachmentID string
+	reply                          int64
+}
+
+func (d *channelDraft) intent(text, note string) channelIntent {
+	i := channelIntent{wireText: SpellOutChannelMentions(strings.TrimSpace(text), d.pickedNames), noteID: note, attachmentID: d.pendingAttachID}
+	if d.replyingMsg != nil {
+		i.reply = d.replyingMsg.Number
+	}
+	return i
+}
+
+// SendChannelMessage keeps the editable input until the server acknowledges
+// this particular intent. A retry of a failed intent reuses only its own key.
+func (pg *Page) SendChannelMessage(s *shell.Shell, channelID, body, noteCardID string) {
+	channelID = strings.TrimSpace(channelID)
+	if s == nil || s.Bridge == nil || channelID == "" {
+		return
+	}
+	ex := pg.getExtra()
+	active := pg.SelectedChannel()
+	text := strings.TrimSpace(body)
+	if text == "/" && s.Route != shell.RouteInbox {
+		return
+	}
+	note := strings.TrimSpace(noteCardID)
+	pg.extraMu.Lock()
+	// Inbox replies have a separate editor. They must not borrow an open channel's context.
+	fromComposer := active == channelID && s.Route != shell.RouteInbox
+	d := &channelDraft{}
+	if fromComposer {
+		d = ex.channelDraft
+		if note == "" {
+			note = d.pendingNoteCardID
+		}
+	}
+	if d.uploading || d.sending || text == "" && note == "" && d.pendingAttachID == "" {
+		pg.extraMu.Unlock()
+		return
+	}
+	intent := d.intent(text, note)
+	if d.sendKey == "" || d.retry != intent {
+		d.sendKey = kitcore.NewToken()
+		d.retry = intent
+	}
+	key := d.sendKey
+	d.sending = true
+	d.deliveryError = ""
+	d.statusNotice, d.statusNoticeIsErr = locales.ChannelsSending(), false
+	if fromComposer {
+		clearChannelScrollAnchorLocked(ex)
+	}
+	pg.extraMu.Unlock()
+	req := protocol.SayRequest{Id: channelID, Text: intent.wireText, SendKey: &key}
+	if intent.reply > 0 {
+		req.ReplyTo = &intent.reply
+	}
+	if intent.attachmentID != "" {
+		req.Attachments = &[]string{intent.attachmentID}
+	}
+	if note != "" {
+		req.ViewContext = &protocol.NoteViewContext{NoteId: note, NoteType: protocol.NoteTypeDoc, Title: note}
+	}
+	pg.mu.Lock()
+	pg.LocalMessages[channelID] = append(pg.LocalMessages[channelID], LocalChatMessage{ID: key, Author: locales.CommonYou(), Body: text, NoteCardID: note, Optimistic: true})
+	pg.mu.Unlock()
+	if fromComposer && ex.scrollState != nil {
+		ex.scrollState.ScrollTo(0, math.MaxFloat32)
+	}
+	bumpIntSignal(ex.timelineRev)
+	pg.bump(s)
+	s.RunRPCAsync("send-channel-message", 15*time.Second, protocol.EndpointChannelMessageSend.Op(), req, func(_ bridge.CallReply, err error) {
+		if err != nil {
+			pg.mu.Lock()
+			pg.LocalMessages[channelID] = slices.DeleteFunc(pg.LocalMessages[channelID], func(m LocalChatMessage) bool { return m.ID == key })
+			pg.mu.Unlock()
+		}
+		pg.extraMu.Lock()
+		activeNow := ex.channelDraft == d
+		d.sending = false
+		if activeNow {
+			d.text = pg.ChannelDraft.Peek()
+		}
+		clearText := false
+		if err != nil {
+			d.statusNotice, d.statusNoticeIsErr = locales.MobileMessageFailed(), true
+			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+				d.statusNotice = locales.ChannelsCheckDelivery()
+			}
+			d.deliveryError = d.statusNotice
+		} else {
+			d.statusNotice, d.statusNoticeIsErr = "", false
+			clearText = d.acknowledge(body) && activeNow
+		}
+		message := d.statusNotice
+		ex.timelineCacheValid = false
+		pg.extraMu.Unlock()
+		if clearText {
+			pg.ChannelDraft.Set("")
+		}
+		if err != nil && !activeNow {
+			s.NotifyError(channelID+" · "+message, nil)
+		}
+		bumpIntSignal(ex.timelineRev)
+		pg.bump(s)
+	})
+}
+
+// acknowledge settles the originally submitted intent. Later edits belong to a new message.
+func (d *channelDraft) acknowledge(body string) bool {
+	intent := d.retry
+	clearText := false
+	d.deliveryError = ""
+	d.retry, d.sendKey = channelIntent{}, ""
+	// Settle the pieces that were sent without discarding newer edits
+	// or carrying an already-sent attachment into the next message.
+	current := d.intent(d.text, d.pendingNoteCardID)
+	if d.text == body && current.wireText == intent.wireText {
+		d.text, d.pickedNames = "", nil
+		d.composerCaret = 0
+		clearText = true
+	}
+	if current.noteID == intent.noteID {
+		d.pendingNoteCardID = ""
+	}
+	if current.attachmentID == intent.attachmentID {
+		d.pendingAttachment, d.pendingAttachID, d.pendingAttachImg = "", "", nil
+	}
+	if current.reply == intent.reply {
+		d.replyingMsg = nil
+	}
+	return clearText
+}
+
+func (pg *Page) confirmDelivery(s *shell.Shell, channelID string, delivered map[string]bool) {
+	if len(delivered) == 0 {
+		return
+	}
+	ex := pg.getExtra()
+	selected := pg.SelectedChannel()
+	pg.extraMu.Lock()
+	d := ex.channelDraft
+	if selected != channelID {
+		d = ex.draftByChannel[channelID]
+	}
+	if d == nil || d.deliveryError == "" || !delivered[d.sendKey] {
+		pg.extraMu.Unlock()
+		return
+	}
+	if selected == channelID {
+		d.text = pg.ChannelDraft.Peek()
+	}
+	if d.statusNotice == d.deliveryError {
+		d.statusNotice, d.statusNoticeIsErr = "", false
+	}
+	clearText := d.acknowledge(d.text) && selected == channelID
+	pg.extraMu.Unlock()
+	if clearText {
+		pg.ChannelDraft.Set("")
+	}
+	pg.bump(s)
 }

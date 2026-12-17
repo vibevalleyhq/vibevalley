@@ -202,12 +202,11 @@ func TestDynamicIslandClickRoutingAcrossAllTargets(t *testing.T) {
 		t.Fatalf("expected channel session 'w16' click to route to /channels (general), got route=%s ch=%q", sh.Route, wb.Channels.SelectedChannel())
 	}
 
-	// Opening a run resets a previously selected terminal tab. Existing DMs require no write.
-	wb.Sessions.SessionTab = "terminal"
+	// Opening a run activates the exact session on /sessions. Existing DMs require no write.
 	sh.OpenIslandTarget("w17")
 	tester.Frame()
-	if sh.Route != shell.RouteSessions || wb.Sessions.SelectedSession() != "w17" || wb.Sessions.SessionTab != "trajectory" {
-		t.Fatalf("island did not activate the exact run: %s %s %s", sh.Route, wb.Sessions.SelectedSession(), wb.Sessions.SessionTab)
+	if sh.Route != shell.RouteSessions || wb.Sessions.SelectedSession() != "w17" {
+		t.Fatalf("island did not activate the exact run: %s %s", sh.Route, wb.Sessions.SelectedSession())
 	}
 	sh.OpenIslandTarget("w18")
 	tester.Frame()

@@ -54,9 +54,6 @@ func renderAgentMemoryPanel(s *shell.Shell, p design.Palette, st *Page, ag proto
 		Style(
 			style.Width(style.Percent(100)),
 			style.Gap(10),
-			style.PaddingTop(10),
-			style.BorderWidth(1, 0, 0, 0),
-			style.BorderColor(p.Line),
 		).
 		Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {

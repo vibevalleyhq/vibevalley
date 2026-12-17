@@ -146,6 +146,13 @@ func Popover(anchor myui.Element, open *myui.Signal[bool], opts PopoverOptions, 
 	}, place...)
 }
 
+// Canonical fixed widths for PaperMenu popups so dropdowns stay proportional to their content.
+const (
+	MenuWidthCompact  float32 = 168
+	MenuWidthStandard float32 = 200
+	MenuWidthWide     float32 = 248
+)
+
 // PaperMenu wraps MyGo's headless myui.MenuParts with `paper` menu surface and row styling.
 type PaperMenu struct {
 	Parts   *myui.MenuParts
@@ -242,6 +249,47 @@ func (m *PaperMenu) Item(iconName, label, shortcut string, danger bool, onClick 
 				style.SingleLine(true),
 			)
 		}
+	})
+	if onClick != nil {
+		el.OnClick(onClick)
+	}
+	return el
+}
+
+// OptionItem adds a single-select menu option with a fixed leading checkmark gutter so
+// selected and unselected option labels stay aligned along a single vertical axis.
+func (m *PaperMenu) OptionItem(selected bool, label string, onClick func()) myui.Element {
+	el := m.Parts.Item().Label(label).Style(
+		style.Direction(style.Horizontal),
+		style.Height(DefaultControlHeights.Control),
+		style.MinWidth(0),
+		style.PaddingX(8),
+		style.Gap(8),
+		style.Radius(DefaultRadii.MD),
+		style.BorderWidth(1),
+		style.BorderColor(style.Transparent),
+		style.Align(style.Center),
+		style.Cursor(style.CursorPointer),
+		style.Hover(style.Background(m.p.Hover)),
+		style.Focused(style.Background(m.p.Hover)),
+		style.FocusVisible(style.BorderColor(m.p.Focus)),
+		style.Pressed(style.Opacity(0.86)),
+	).Children(func() {
+		myui.Box().Style(style.Width(14), style.Height(14), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			if selected {
+				Icon("check", IconSizeXS, m.p.Accent)
+			}
+		})
+		myui.Text(label).Style(
+			style.Grow(1),
+			style.MinWidth(0),
+			style.Font(DefaultTypography.Sans),
+			style.FontSize(DefaultTypography.SizeSM.Size),
+			style.LineHeight(DefaultTypography.SizeSM.LineHeight),
+			style.FontWeight(FontWeightRegular),
+			style.TextColor(m.p.Ink),
+			style.SingleLine(true),
+		)
 	})
 	if onClick != nil {
 		el.OnClick(onClick)

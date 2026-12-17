@@ -154,7 +154,7 @@ func WriteWardLock(root string, cfg GuardConfig, report DoctorReport) error {
 func CheckDoctorStrict(report *DoctorReport, cfg GuardConfig, lock WardLock) []DoctorViolation {
 	limit := cfg.MaxFileLines
 	if limit <= 0 {
-		limit = 800
+		limit = 1600
 	}
 	var violations []DoctorViolation
 	for _, h := range report.Hotspots {

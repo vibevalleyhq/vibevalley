@@ -557,7 +557,7 @@ func TestNotesBlockDocUndoRedoAndCancelRevert(t *testing.T) {
 	// 2. Committed block mutation pushes undo stack; Undo restores original; Redo restores mutated.
 	mutated := cloneDocBlocksSlice(orig)
 	mutated[0].Kind.Prose.Text = "Committed edit"
-	st.commitDocBlocksMutationRPC(s, "note-1", orig, mutated, "edit b1", false)
+	st.commitDocBlocksMutation(s, "note-1", orig, mutated, "edit b1", false)
 
 	if !st.undoDocBlocks(s, "note-1") {
 		t.Fatal("expected undoDocBlocks to return true")

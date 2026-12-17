@@ -159,3 +159,36 @@ func TestMediaLibraryViewsFiltersAnd11StatusBadges(t *testing.T) {
 		}
 	}
 }
+
+func TestMediaAttachmentClassificationAndImageLightboxPreview(t *testing.T) {
+	if !isImageAttachment(&protocol.Attachment{Name: "hero.webp", Type: "application/octet-stream"}) {
+		t.Fatal("expected .webp extension fallback to classify as image")
+	}
+	if !isAudioAttachment(&protocol.Attachment{Name: "voice.m4a", Type: ""}) {
+		t.Fatal("expected .m4a extension fallback to classify as audio")
+	}
+	if !isVideoAttachment(&protocol.Attachment{Name: "demo.mov", Type: ""}) {
+		t.Fatal("expected .mov extension fallback to classify as video")
+	}
+
+	pg := New()
+	defer pg.Close()
+	pg.previewPaths = map[string]*myui.Signal[string]{
+		"att-img-1": myui.NewSignal("/tmp/preview-hero.png"),
+	}
+	var gotPath, gotTitle string
+	pg.OnOpenImageLightbox = func(_ *shell.Shell, filePath, title string) {
+		gotPath, gotTitle = filePath, title
+	}
+
+	b := bridge.NewBridge(nil)
+	b.SetStatus(bridge.ConnReady, "")
+	s := shell.NewShell(b, platform.NewHost(), true)
+	defer s.Close()
+	defer b.Close()
+
+	pg.openImageAttachmentPreview(s, &protocol.Attachment{Id: "att-img-1", Name: "hero.png", Type: "image/png"}, "hero.png")
+	if gotPath != "/tmp/preview-hero.png" || gotTitle != "hero.png" {
+		t.Fatalf("expected lightbox callback (/tmp/preview-hero.png, hero.png), got (%q, %q)", gotPath, gotTitle)
+	}
+}

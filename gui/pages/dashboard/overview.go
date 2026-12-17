@@ -328,8 +328,8 @@ func renderDashboardOverviewUX(s *shell.Shell, p design.Palette, st *Page) {
 	ux := st.ux
 
 	greeting, greetIcon := TimeGreeting(s, time.Now())
-	ctaLabel, ctaIcon := uxText(s, "新建工单", "New Issue"), "add"
-	ctaHeadline := uxText(s, "当前没有阻塞项，可以按计划推进待办。", "All clear — no blockers waiting on you.")
+	ctaLabel, ctaIcon := s.Text("新建工单", "New Issue"), "add"
+	ctaHeadline := s.Text("当前没有阻塞项，可以按计划推进待办。", "All clear — no blockers waiting on you.")
 	ctaAction := func() {
 		s.Navigate("/board")
 		if st.OnNewIssue != nil {
@@ -345,28 +345,28 @@ func renderDashboardOverviewUX(s *shell.Shell, p design.Palette, st *Page) {
 		switch top.Category {
 		case "failed":
 			ctaHeadline = top.Item.Title
-			ctaLabel, ctaIcon = uxText(s, "查看原因", "View cause"), "warn"
+			ctaLabel, ctaIcon = s.Text("查看原因", "View cause"), "warn"
 			ctaAction = func() { st.openOverviewDecision(s, top) }
 		case "approval":
 			ctaHeadline = top.Item.Title
-			ctaLabel, ctaIcon = uxText(s, "查看问题", "View question"), "open"
+			ctaLabel, ctaIcon = s.Text("查看问题", "View question"), "open"
 			ctaAction = func() { st.openOverviewDecision(s, top) }
 		case "mention":
-			ctaHeadline = uxText(s, fmt.Sprintf("收件箱有 %d 条待处理提及与通知。", len(decisions)), fmt.Sprintf("%d unread mention(s) waiting in Inbox.", len(decisions)))
-			ctaLabel, ctaIcon = uxText(s, "回复 @提及", "Reply Mentions"), "mention"
+			ctaHeadline = s.Text(fmt.Sprintf("收件箱有 %d 条待处理提及与通知。", len(decisions)), fmt.Sprintf("%d unread mention(s) waiting in Inbox.", len(decisions)))
+			ctaLabel, ctaIcon = s.Text("回复 @提及", "Reply Mentions"), "mention"
 			ctaAction = func() { s.Navigate("/inbox") }
 		case "review":
-			ctaHeadline = uxText(s, fmt.Sprintf("有 %d 条工单等待验收，点击即可进入审阅。", reviewIssues), fmt.Sprintf("%d issue(s) waiting for your review.", reviewIssues))
-			ctaLabel, ctaIcon = uxText(s, "审阅变更", "Review changes"), "check"
+			ctaHeadline = s.Text(fmt.Sprintf("有 %d 条工单等待验收，点击即可进入审阅。", reviewIssues), fmt.Sprintf("%d issue(s) waiting for your review.", reviewIssues))
+			ctaLabel, ctaIcon = s.Text("审阅变更", "Review changes"), "check"
 			ctaAction = func() { st.openOverviewDecision(s, top) }
 		default:
-			ctaHeadline = uxText(s, fmt.Sprintf("共有 %d 条高优待办，可一键开工。", len(decisions)), fmt.Sprintf("%d high-priority issue(s) ready to start.", len(decisions)))
-			ctaLabel, ctaIcon = uxText(s, "打开看板", "Open Board"), "issues"
+			ctaHeadline = s.Text(fmt.Sprintf("共有 %d 条高优待办，可一键开工。", len(decisions)), fmt.Sprintf("%d high-priority issue(s) ready to start.", len(decisions)))
+			ctaLabel, ctaIcon = s.Text("打开看板", "Open Board"), "issues"
 			ctaAction = func() { st.openOverviewDecision(s, top) }
 		}
 	} else if len(working) > 0 {
-		ctaHeadline = uxText(s, fmt.Sprintf("当前有 %d 个 Agent 会话正在执行中。", len(working)), fmt.Sprintf("%d active agent session(s) running.", len(working)))
-		ctaLabel, ctaIcon = uxText(s, "查看运行脉冲", "View Active Runs"), "play"
+		ctaHeadline = s.Text(fmt.Sprintf("当前有 %d 个 Agent 会话正在执行中。", len(working)), fmt.Sprintf("%d active agent session(s) running.", len(working)))
+		ctaLabel, ctaIcon = s.Text("查看运行脉冲", "View Active Runs"), "play"
 		ctaAction = func() {
 			st.mu.Lock()
 			st.tab, st.runsFilter = "runs", "active"
@@ -381,7 +381,7 @@ func renderDashboardOverviewUX(s *shell.Shell, p design.Palette, st *Page) {
 			}
 			latest = issue.CreatedAt
 			ctaHeadline = fmt.Sprintf("#%d · %s", issue.Number, issue.Title)
-			ctaLabel, ctaIcon = uxText(s, "打开最近工单", "Open recent issue"), "issues"
+			ctaLabel, ctaIcon = s.Text("打开最近工单", "Open recent issue"), "issues"
 			ctaAction = func() { s.OpenTarget(shell.RouteBoard, string(issue.Id)) }
 		}
 		for _, session := range sessionsSlice.Sessions {
@@ -390,7 +390,7 @@ func renderDashboardOverviewUX(s *shell.Shell, p design.Palette, st *Page) {
 			}
 			latest = session.LastRun.At
 			ctaHeadline = session.Name
-			ctaLabel, ctaIcon = uxText(s, "查看最近运行", "View recent run"), "clock"
+			ctaLabel, ctaIcon = s.Text("查看最近运行", "View recent run"), "clock"
 			ctaAction = func() { s.OpenTarget(shell.RouteSessions, session.Id) }
 		}
 	}
@@ -462,7 +462,7 @@ func renderDashboardDecisionCard(s *shell.Shell, p design.Palette, st *Page, ite
 			myui.Row().Style(style.Width(style.Percent(100)), style.Padding(10, 16, 10, 16), style.Align(style.Center),
 				style.Justify(style.SpaceBetween), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line)).Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-					design.Text(uxText(s, "此刻需要你决策", "Needs Your Decision Now"), design.RoleHeading, p, style.SingleLine(true))
+					design.Text(s.Text("此刻需要你决策", "Needs Your Decision Now"), design.RoleHeading, p, style.SingleLine(true))
 					if len(items) > 0 {
 						design.CountPill(fmt.Sprintf("%d", len(items)), false, p)
 					}
@@ -538,14 +538,14 @@ func renderDashboardSecondaryCollapsible(
 						toggleIcon = "chevronDown"
 					}
 					design.Icon(toggleIcon, 12, p.Muted)
-					design.Text(uxText(s, "运行态指标与脉冲", "Secondary Metrics & Pulse"), design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
+					design.Text(s.Text("运行态指标与脉冲", "Secondary Metrics & Pulse"), design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
 					if !open {
 						design.Ellipsis(summary, design.RoleMuted, p)
 					}
 				})
-				toggleText := uxText(s, "展开", "Expand")
+				toggleText := s.Text("展开", "Expand")
 				if open {
-					toggleText = uxText(s, "收起", "Collapse")
+					toggleText = s.Text("收起", "Collapse")
 				}
 				design.Text(toggleText, design.RoleMuted, p, style.SingleLine(true))
 			})

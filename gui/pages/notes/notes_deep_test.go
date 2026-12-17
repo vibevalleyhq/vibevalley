@@ -13,13 +13,13 @@ import (
 func TestNotesDeepBlockReorderDuplicateAndConvert(t *testing.T) {
 	st, sh, _ := newTestNotesShell(t)
 
-	b1 := st.insertSlashBlockRPC(sh, "note-arch", protocol.BlockKindTypeProse)
-	b2 := st.insertSlashBlockRPC(sh, "note-arch", protocol.BlockKindTypeHeading)
-	b3 := st.insertSlashBlockRPC(sh, "note-arch", protocol.BlockKindTypeTodo)
+	b1 := st.insertSlashBlock(sh, "note-arch", protocol.BlockKindTypeProse)
+	b2 := st.insertSlashBlock(sh, "note-arch", protocol.BlockKindTypeHeading)
+	b3 := st.insertSlashBlock(sh, "note-arch", protocol.BlockKindTypeTodo)
 
 	// Reorder: move b3 up one slot -> [b1, b3, b2]
-	if !st.moveDocBlockRPC(sh, "note-arch", b3.ID, -1) {
-		t.Fatalf("expected moveDocBlockRPC up to succeed")
+	if !st.moveDocBlock(sh, "note-arch", b3.ID, -1) {
+		t.Fatalf("expected moveDocBlock up to succeed")
 	}
 	st.mu.Lock()
 	if len(st.DocBlocks) != 3 || st.DocBlocks[1].ID != b3.ID || st.DocBlocks[2].ID != b2.ID {
@@ -29,7 +29,7 @@ func TestNotesDeepBlockReorderDuplicateAndConvert(t *testing.T) {
 	st.mu.Unlock()
 
 	// Duplicate b1 -> 4 blocks, clone sits right after b1
-	dup := st.duplicateDocBlockRPC(sh, "note-arch", b1.ID)
+	dup := st.duplicateDocBlock(sh, "note-arch", b1.ID)
 	if dup.ID == "" || dup.ID == b1.ID {
 		t.Fatalf("expected distinct duplicate block ID, got %q", dup.ID)
 	}
@@ -48,8 +48,8 @@ func TestNotesDeepBlockReorderDuplicateAndConvert(t *testing.T) {
 		protocol.BlockKindTypeBaseEmbed,
 		protocol.BlockKindTypeMotionScene,
 	} {
-		if !st.convertDocBlockTypeRPC(sh, "note-arch", dup.ID, target) {
-			t.Fatalf("convertDocBlockTypeRPC(%s) failed", target)
+		if !st.convertDocBlockType(sh, "note-arch", dup.ID, target) {
+			t.Fatalf("convertDocBlockType(%s) failed", target)
 		}
 		st.mu.Lock()
 		gotType := st.DocBlocks[1].Kind.Type
@@ -104,8 +104,8 @@ func TestNotesDeepInlineFormattingToolbarAndMentions(t *testing.T) {
 func TestNotesDeepEmbeddedBaseTableFilterAndMotionMotionPlayToggle(t *testing.T) {
 	st, sh, _ := newTestNotesShell(t)
 
-	baseBlk := st.insertSlashBlockRPC(sh, "note-arch", protocol.BlockKindTypeBaseEmbed)
-	motionBlk := st.insertSlashBlockRPC(sh, "note-arch", protocol.BlockKindTypeMotionScene)
+	baseBlk := st.insertSlashBlock(sh, "note-arch", protocol.BlockKindTypeBaseEmbed)
+	motionBlk := st.insertSlashBlock(sh, "note-arch", protocol.BlockKindTypeMotionScene)
 
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
@@ -185,11 +185,11 @@ func TestNotesDeepBaseSortFilterGroupRowPickerAndTimelineShift(t *testing.T) {
 	st.bump(sh)
 	tester.Frame()
 
-	nextDate := st.shiftBaseRowDateRPC(sh, "note-tracker", "r1", "due", 1)
+	nextDate := st.shiftBaseRowDate(sh, "note-tracker", "r1", "due", 1)
 	if nextDate != "2026-12-09" {
 		t.Fatalf("expected r1 due shifted +1 day to 2026-12-09, got %q", nextDate)
 	}
-	prevDate := st.shiftBaseRowDateRPC(sh, "note-tracker", "r1", "due", -2)
+	prevDate := st.shiftBaseRowDate(sh, "note-tracker", "r1", "due", -2)
 	if prevDate != "2026-12-07" {
 		t.Fatalf("expected r1 due shifted -2 days to 2026-12-07, got %q", prevDate)
 	}
@@ -220,8 +220,8 @@ func TestNotesDeepWhiteboardUndoRedoAndTemplateSwitch(t *testing.T) {
 		t.Fatal("missing arrow")
 	}
 	// Undo & Redo preserve exact element count.
-	st.undoRedoWhiteboardRPC(sh, false)
-	st.undoRedoWhiteboardRPC(sh, true)
+	st.undoRedoWhiteboard(sh, false)
+	st.undoRedoWhiteboard(sh, true)
 	if len(st.WBCtrl.Doc.Elements) != initialCount+2 {
 		t.Fatalf("expected count=%d after undo/redo, got %d", initialCount+2, len(st.WBCtrl.Doc.Elements))
 	}
@@ -229,14 +229,14 @@ func TestNotesDeepWhiteboardUndoRedoAndTemplateSwitch(t *testing.T) {
 
 func TestNotesDeepMoveBlockOutOfBoundsReturnsFalse(t *testing.T) {
 	st, sh, _ := newTestNotesShell(t)
-	b1 := st.insertSlashBlockRPC(sh, "note-arch", protocol.BlockKindTypeProse)
-	if st.moveDocBlockRPC(sh, "note-arch", b1.ID, -1) {
+	b1 := st.insertSlashBlock(sh, "note-arch", protocol.BlockKindTypeProse)
+	if st.moveDocBlock(sh, "note-arch", b1.ID, -1) {
 		t.Fatalf("expected moving first block up to return false")
 	}
-	if st.moveDocBlockRPC(sh, "note-arch", b1.ID, 1) {
+	if st.moveDocBlock(sh, "note-arch", b1.ID, 1) {
 		t.Fatalf("expected moving only block down to return false")
 	}
-	if st.moveDocBlockRPC(sh, "note-arch", "nonexistent", 1) {
+	if st.moveDocBlock(sh, "note-arch", "nonexistent", 1) {
 		t.Fatalf("expected moving unknown block to return false")
 	}
 }
@@ -263,7 +263,7 @@ func TestNotesDeepDocBlockPlainTextExtractionAllKinds(t *testing.T) {
 
 func TestNotesDeepBaseFormulaReevaluatesOnStatusChange(t *testing.T) {
 	st, sh, _ := newTestNotesShell(t)
-	st.updateBaseCellRPC(sh, "note-tracker", "r3", "status", protocol.BaseColumnKindSelect, "Done")
+	st.updateBaseCell(sh, "note-tracker", "r3", "status", protocol.BaseColumnKindSelect, "Done")
 	st.mu.Lock()
 	doc := st.activeBaseDocLocked("note-tracker")
 	sheet := doc.Sheets[0]
@@ -310,7 +310,7 @@ func TestNotesDeepBaseAllFourViewsRenderCleanly(t *testing.T) {
 
 func TestNotesDeepSlashInsertMotionSceneAppearsInDocBlocks(t *testing.T) {
 	st, sh, _ := newTestNotesShell(t)
-	blk := st.insertSlashBlockRPC(sh, "note-arch", protocol.BlockKindTypeMotionScene)
+	blk := st.insertSlashBlock(sh, "note-arch", protocol.BlockKindTypeMotionScene)
 	if blk.Kind.Type != protocol.BlockKindTypeMotionScene || blk.Kind.MotionScene == nil {
 		t.Fatalf("expected motionScene block, got %+v", blk)
 	}

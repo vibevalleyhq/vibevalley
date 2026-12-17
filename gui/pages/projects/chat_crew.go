@@ -218,14 +218,14 @@ func (pg *Page) trySubmitCrewSteer(s *shell.Shell, sessionID, draft string) bool
 				pg.SessionStatusNotice = "Sent message to crew member: " + label
 			}
 			pg.mu.Unlock()
-			pg.refreshCrewSnapshotRPC(s, sessionID)
+			pg.refreshCrewSnapshot(s, sessionID)
 			pg.bumpDomains(s, DomainFeed|DomainComposer)
 		})
 	})
 	return true
 }
 
-func (pg *Page) stopCrewMemberRPC(s *shell.Shell, sessionID, memberID string) {
+func (pg *Page) stopCrewMember(s *shell.Shell, sessionID, memberID string) {
 	if pg == nil || s == nil || s.Bridge == nil || sessionID == "" || strings.TrimSpace(memberID) == "" {
 		return
 	}
@@ -247,13 +247,13 @@ func (pg *Page) stopCrewMemberRPC(s *shell.Shell, sessionID, memberID string) {
 				pg.SessionStatusNotice = "Interrupted crew member: " + memberID
 			}
 			pg.mu.Unlock()
-			pg.refreshCrewSnapshotRPC(s, sessionID)
+			pg.refreshCrewSnapshot(s, sessionID)
 			pg.bumpDomains(s, DomainFeed|DomainComposer)
 		})
 	})
 }
 
-func (pg *Page) refreshCrewSnapshotRPC(s *shell.Shell, sessionID string) {
+func (pg *Page) refreshCrewSnapshot(s *shell.Shell, sessionID string) {
 	if pg == nil || s == nil || s.Bridge == nil || sessionID == "" {
 		return
 	}
@@ -282,7 +282,7 @@ func (pg *Page) refreshCrewSnapshotRPC(s *shell.Shell, sessionID string) {
 	})
 }
 
-func (pg *Page) inspectCrewMemberRPC(s *shell.Shell, sessionID, memberID string) {
+func (pg *Page) inspectCrewMember(s *shell.Shell, sessionID, memberID string) {
 	if pg == nil || sessionID == "" || strings.TrimSpace(memberID) == "" {
 		return
 	}
@@ -460,7 +460,7 @@ func renderSessionCrewDock(p design.Palette, s *shell.Shell, pg *Page) {
 										design.Tag(fmt.Sprintf(design.PickLocale(zh, "%d 运行中", "%d running"), runningCount), design.TagToneInfo, p)
 									}
 									design.CountPill(fmt.Sprintf("%d/%d", doneCount, len(crew.Members)), runningCount > 0, p)
-									design.Icon("expand", 10, p.Muted)
+									design.Icon("chevronDown", 10, p.Muted)
 								})
 							return
 						}
@@ -472,13 +472,13 @@ func renderSessionCrewDock(p design.Palette, s *shell.Shell, pg *Page) {
 							ExpandedSig:   expSig,
 							Zh:            zh,
 							OnInspect: func(memberID string) {
-								pg.inspectCrewMemberRPC(s, sid, memberID)
+								pg.inspectCrewMember(s, sid, memberID)
 							},
 							OnSteer: func(memberID string) {
 								pg.beginCrewSteerTarget(s, sid, memberID)
 							},
 							OnStop: func(memberID string) {
-								pg.stopCrewMemberRPC(s, sid, memberID)
+								pg.stopCrewMember(s, sid, memberID)
 							},
 							OnCollapse: func() {
 								pg.mu.Lock()

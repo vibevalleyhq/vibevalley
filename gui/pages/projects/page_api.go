@@ -32,15 +32,17 @@ func (pg *Page) Close() {
 	pg.repoSvcShell = nil
 	var ownedStore io.Closer
 	if pg.persistOwned {
-		if c, ok := pg.persistStore.(io.Closer); ok {
-			ownedStore = c
+		if pg.persistStore != nil {
+			ownedStore = pg.persistStore
 		}
 		pg.persistStore = nil
 		pg.persistOwned = false
 	}
-	if pg.StreamCancel != nil {
-		pg.StreamCancel()
-		pg.StreamCancel = nil
+	for id, cur := range pg.StreamPollers {
+		if cur != nil && cur.cancel != nil {
+			cur.cancel()
+		}
+		delete(pg.StreamPollers, id)
 	}
 	for id, h := range pg.PTYs {
 		if h != nil {
@@ -109,7 +111,7 @@ func (pg *Page) CompactActiveSession(s *shell.Shell) bool {
 	if sid == "" {
 		return false
 	}
-	pg.compactSessionRPC(s, sid)
+	pg.compactSession(s, sid)
 	return true
 }
 
@@ -125,7 +127,7 @@ func (pg *Page) CompactSession(s *shell.Shell, sessionID string) bool {
 	if sid == "" {
 		return false
 	}
-	pg.compactSessionRPC(s, sid)
+	pg.compactSession(s, sid)
 	return true
 }
 

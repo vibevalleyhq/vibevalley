@@ -192,7 +192,7 @@ func TestProjectSliceBeforeRepoListUsesOneTarget(t *testing.T) {
 		b, _ := json.Marshal([]protocol.RepoSummary{{Name: "paper", Path: dir}})
 		return bridge.CallReply{Payload: b}, nil
 	}
-	pg.fetchRepoListRPC(s)
+	pg.fetchRepoList(s)
 	if len(pg.Repos) != 1 || pg.Repos[0] != original || original.Path != dir || pg.ChatDraft.Peek() != "retain" {
 		t.Fatalf("duplicate target or draft changed: %d, %q, %q", len(pg.Repos), original.Path, pg.ChatDraft.Peek())
 	}
@@ -214,7 +214,7 @@ func TestLateWorkspaceReplyDoesNotSelectOrReplaceAnotherDraft(t *testing.T) {
 		}
 		return bridge.CallReply{}, nil
 	}
-	if sid := pg.openWorkspaceSessionRPC(s, a, pg.activeSessionKeyLocked()); sid != "" || pg.ActiveRepoID != b.ID || pg.ChatDraft.Peek() != "two" {
+	if sid := pg.openWorkspaceSession(s, a, pg.activeSessionKeyLocked()); sid != "" || pg.ActiveRepoID != b.ID || pg.ChatDraft.Peek() != "two" {
 		t.Fatalf("late workspace took focus %s %q", sid, pg.ChatDraft.Peek())
 	}
 	pg.selectRepo(s, a)

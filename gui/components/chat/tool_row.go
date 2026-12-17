@@ -2,6 +2,7 @@ package chat
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -9,6 +10,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 var toolCodeSpanBase = style.Of(
@@ -48,57 +50,142 @@ type ToolUseBarProps struct {
 	RenderChildToolRows func()
 }
 
+// ToolIconByName resolves a semantic Kubai icon name from a raw tool name via the canonical
+// Ring-0 sessionmodel.ClassifyToolName table. Always returns a non-empty icon registered in gui/design.
+func ToolIconByName(toolName string) string {
+	switch sessionmodel.ClassifyToolName(toolName) {
+	case sessionmodel.ToolCategoryPlan:
+		return "listOrdered"
+	case sessionmodel.ToolCategoryAsk:
+		return "help"
+	case sessionmodel.ToolCategorySubagent:
+		return "agents"
+	case sessionmodel.ToolCategoryWebSearch, sessionmodel.ToolCategoryWebFetch:
+		return "web"
+	case sessionmodel.ToolCategoryListDir:
+		return "folder"
+	case sessionmodel.ToolCategorySearch:
+		return "search"
+	case sessionmodel.ToolCategoryDelete:
+		return "delete"
+	case sessionmodel.ToolCategoryWrite:
+		return "add"
+	case sessionmodel.ToolCategoryEdit:
+		return "edit"
+	case sessionmodel.ToolCategoryRead:
+		return "file"
+	case sessionmodel.ToolCategoryMCP:
+		return "plug"
+	case sessionmodel.ToolCategoryCommand:
+		return "terminal"
+	}
+	low := strings.ToLower(strings.TrimSpace(toolName))
+	switch {
+	case strings.Contains(low, "diff"):
+		return "diff"
+	case strings.Contains(low, "git") || strings.Contains(low, "branch"):
+		return "branch"
+	case strings.Contains(low, "memory") || strings.Contains(low, "recall"):
+		return "memory"
+	case strings.Contains(low, "note") || strings.Contains(low, "wiki"):
+		return "notes"
+	case strings.Contains(low, "issue") || strings.Contains(low, "board"):
+		return "issues"
+	case strings.Contains(low, "message") || strings.Contains(low, "channel") || strings.Contains(low, "chat"):
+		return "chat"
+	case strings.Contains(low, "schedule") || strings.Contains(low, "cron") || strings.Contains(low, "timer") || strings.Contains(low, "wait"):
+		return "clock"
+	case strings.Contains(low, "image") || strings.Contains(low, "screenshot"):
+		return "image"
+	case strings.Contains(low, "audio") || strings.Contains(low, "speech") || strings.Contains(low, "voice"):
+		return "audio"
+	case strings.Contains(low, "video"):
+		return "video"
+	case strings.Contains(low, "skill"):
+		return "skill"
+	default:
+		return "bolt"
+	}
+}
+
+func mediaIconForFilePath(fp string) string {
+	switch strings.ToLower(filepath.Ext(strings.TrimSpace(fp))) {
+	case ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".bmp", ".ico":
+		return "image"
+	case ".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac":
+		return "audio"
+	case ".mp4", ".mov", ".webm", ".mkv", ".m4v":
+		return "video"
+	default:
+		return ""
+	}
+}
+
+// ToolKindIcon returns the canonical leading Kubai icon name for a parsed ToolPreviewData.
+func ToolKindIcon(pv ToolPreviewData) string {
+	switch pv.Kind {
+	case ToolPreviewControl:
+		if strings.HasPrefix(pv.ToolName, "browser_") {
+			return "web"
+		}
+		return "terminal"
+	case ToolPreviewBash:
+		return "terminal"
+	case ToolPreviewRead:
+		if ic := mediaIconForFilePath(pv.FilePath); ic != "" {
+			return ic
+		}
+		return "file"
+	case ToolPreviewEdit:
+		switch {
+		case pv.IsDelete:
+			return "delete"
+		case pv.IsWrite:
+			return "add"
+		default:
+			return "edit"
+		}
+	case ToolPreviewSearch:
+		low := strings.ToLower(strings.TrimSpace(pv.ToolName))
+		if low == "list_dir" || low == "ls" || strings.Contains(low, "list_dir") {
+			return "folder"
+		}
+		return "search"
+	case ToolPreviewWeb:
+		return "web"
+	case ToolPreviewTodo:
+		return "listOrdered"
+	case ToolPreviewMCP:
+		return "plug"
+	case ToolPreviewSubagent:
+		return "agents"
+	default:
+		return ToolIconByName(pv.ToolName)
+	}
+}
+
 // ToolUseBar renders a calm parameter-aware single-line tool call with curved branch gutter,
 // pulsing p.Water active node, hover-revealed actions, and click-to-expand preview.
 func ToolUseBar(p design.Palette, props ToolUseBarProps) {
 	pv := props.Preview
 	open := props.Open
 
-	iconName := "bolt"
-	switch pv.Kind {
-	case ToolPreviewControl:
-		if strings.HasPrefix(pv.ToolName, "browser_") {
-			iconName = "web"
-		} else {
-			iconName = "terminal"
-		}
-	case ToolPreviewBash:
-		iconName = "terminal"
-	case ToolPreviewRead:
-		iconName = "file"
-	case ToolPreviewEdit:
-		switch {
-		case pv.IsDelete:
-			iconName = "delete"
-		case pv.IsWrite:
-			iconName = "add"
-		default:
-			iconName = "edit"
-		}
-	case ToolPreviewSearch:
-		iconName = "search"
-	case ToolPreviewWeb:
-		iconName = "web"
-	case ToolPreviewTodo:
-		iconName = "check"
-	case ToolPreviewMCP:
-		iconName = "plug"
-	case ToolPreviewSubagent:
-		iconName = "agents"
-	}
+	iconName := ToolKindIcon(pv)
 
 	verb, headline := FormatToolNaturalSummary(props.ActionText, pv, props.Zh)
 	if pv.Kind == ToolPreviewTodo && open {
 		headline = ""
 	}
-	showRowIcon := !(pv.Kind == ToolPreviewTodo && props.Spine.Enabled && !props.Running && !pv.Failed && !props.Denied)
 	iconCol := p.Faint
-	if props.Denied {
+	switch {
+	case props.Denied:
 		iconCol = p.WarnInk
-	} else if pv.Failed {
+	case pv.Failed:
 		iconCol = p.Berry
-	} else if props.Running {
+	case props.Running:
 		iconCol = p.Water
+	case pv.Kind == ToolPreviewTodo && pv.TodoTotal > 0 && pv.TodoDone == pv.TodoTotal:
+		iconCol = p.OkInk
 	}
 
 	renderBody := func() {
@@ -138,9 +225,7 @@ func ToolUseBar(p design.Palette, props ToolUseBarProps) {
 								}
 							}).
 							Children(func() {
-								if showRowIcon {
-									design.Icon(iconName, 13, iconCol)
-								}
+								design.Icon(iconName, 13, iconCol)
 								if verb != "" {
 									verbCol := p.Ink
 									if pv.Failed {

@@ -280,7 +280,15 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 		t.Fatalf("select worker-claude: %v", err)
 	}
 	tester.Frame()
-	for _, btn := range []string{"刷新环境", "开启工作区会话", "停止会话", "批准待审操作", "新建评测", "推进至待验收"} {
+	if err := tester.Click("刷新环境"); err != nil {
+		t.Fatalf("agents click 刷新环境: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("agent-detail-tab-ops"); err != nil {
+		t.Fatalf("agents click agent-detail-tab-ops: %v", err)
+	}
+	tester.Frame()
+	for _, btn := range []string{"开启工作区会话", "停止会话", "批准待审操作", "新建评测", "推进至待验收"} {
 		if err := tester.Click(btn); err != nil {
 			t.Fatalf("agents click %q: %v", btn, err)
 		}

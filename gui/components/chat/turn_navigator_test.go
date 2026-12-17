@@ -75,3 +75,24 @@ func TestTurnNavigatorRendersAndSelectsTurn(t *testing.T) {
 		t.Fatalf("picked turn = %d, want 2", picked)
 	}
 }
+
+func TestEaseCubicBezierStandardCurve(t *testing.T) {
+	if got := easeCubicBezier(0, 0.4, 0, 0.2, 1); got != 0 {
+		t.Fatalf("ease(0) = %v, want 0", got)
+	}
+	if got := easeCubicBezier(1, 0.4, 0, 0.2, 1); got != 1 {
+		t.Fatalf("ease(1) = %v, want 1", got)
+	}
+	prev := 0.0
+	for i := 1; i <= 10; i++ {
+		cur := easeCubicBezier(float64(i)/10.0, 0.4, 0, 0.2, 1)
+		if cur < prev {
+			t.Fatalf("easeCubicBezier not monotonic at %.1f: %v < %v", float64(i)/10.0, cur, prev)
+		}
+		prev = cur
+	}
+	// Standard ease-in-out (0.4, 0, 0.2, 1) decelerates strongly in the second half: y(0.5) > 0.5.
+	if mid := easeCubicBezier(0.5, 0.4, 0, 0.2, 1); mid <= 0.65 || mid >= 0.90 {
+		t.Fatalf("ease(0.5) = %.3f, expected smooth fast-out deceleration in (0.65, 0.90)", mid)
+	}
+}

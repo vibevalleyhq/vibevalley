@@ -1,9 +1,14 @@
 package projects
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
+	"maps"
+	"math"
 	"slices"
 	"strings"
+	"time"
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/chat"
@@ -275,7 +280,7 @@ func FloatingTaskHud(p design.Palette, s *shell.Shell, pg *Page, opts ChatCompos
 			}
 		},
 		OnOpenSubagent: func(convID string) {
-			pg.loadChildTranscriptRPC(s, opts.SessionID, convID)
+			pg.loadChildTranscript(s, opts.SessionID, convID)
 		},
 		OnInspectSwarm: func(memberName string) {
 			pg.mu.Lock()
@@ -291,7 +296,7 @@ func FloatingTaskHud(p design.Palette, s *shell.Shell, pg *Page, opts ChatCompos
 			}
 		},
 		OnCompactContext: func() {
-			pg.compactSessionRPC(s, opts.SessionID)
+			pg.compactSession(s, opts.SessionID)
 		},
 	})
 }
@@ -501,38 +506,13 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 			pg.bumpDomains(s, DomainComposer)
 		},
 		OnTriggerQueued: func(i int) {
-			pg.mu.Lock()
-			repo := pg.activeRepoLocked()
-			var sid string
-			if repo != nil {
-				if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
-					sid = sw.SessionID()
-				}
-			}
-			key := pg.sessionKeyForRepoSessionLocked(repo, sid)
-			if key.IsEmpty() {
-				key = pg.ActiveSessionUIKey
-			}
-			effs := pg.stepTurnLocked(key, TurnEvent{Kind: TurnEvTriggerQueued, QueueIndex: i})
-			pg.mu.Unlock()
-			pg.runTurnEffects(s, repo, sid, key, effs, false)
+			pg.dispatchActiveQueueEvent(s, TurnEvent{Kind: TurnEvTriggerQueued, QueueIndex: i})
+		},
+		OnEditQueued: func(i int) {
+			pg.editQueuedPromptToDraft(s, i)
 		},
 		OnRemoveQueued: func(i int) {
-			pg.mu.Lock()
-			repo := pg.activeRepoLocked()
-			var sid string
-			if repo != nil {
-				if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
-					sid = sw.SessionID()
-				}
-			}
-			key := pg.sessionKeyForRepoSessionLocked(repo, sid)
-			if key.IsEmpty() {
-				key = pg.ActiveSessionUIKey
-			}
-			effs := pg.stepTurnLocked(key, TurnEvent{Kind: TurnEvRemoveQueued, QueueIndex: i})
-			pg.mu.Unlock()
-			pg.runTurnEffects(s, repo, sid, key, effs, false)
+			pg.dispatchActiveQueueEvent(s, TurnEvent{Kind: TurnEvRemoveQueued, QueueIndex: i})
 		},
 		OnCancelEditing: func() {
 			pg.mu.Lock()
@@ -570,26 +550,13 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 		},
 		OnAttachFile: func() {
 			opts := pg.snapshotComposerOptions(s)
-			pg.attachCurrentFileRPC(s, opts.Repo)
+			pg.attachCurrentFile(s, opts.Repo)
 		},
 		OnDropPaths: func(paths []string) {
 			pg.HandleChatDroppedPaths(s, paths)
 		},
 		OnToggleModelMenu: func() {
-			opening := pg.ModelMenuSig != nil && !pg.ModelMenuSig.Peek()
-			if pg.ModelMenuSig != nil {
-				pg.ModelMenuSig.Set(opening)
-			}
-			if pg.ModeMenuSig != nil {
-				pg.ModeMenuSig.Set(false)
-			}
-			if pg.TelemetryOpenSig != nil {
-				pg.TelemetryOpenSig.Set(false)
-			}
-			if pg.QuotaOpenSig != nil {
-				pg.QuotaOpenSig.Set(false)
-			}
-			if opening {
+			if pg.toggleComposerPopover(pg.ModelMenuSig) {
 				if pg.ModelSearch != nil {
 					pg.ModelSearch.Set("")
 				}
@@ -602,20 +569,9 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 		},
 		OnToggleMachineMenu: func() { pg.toggleMachineMenu(s) },
 		OnSelectMachine:     func(id string) { pg.selectChatMachine(s, id) },
+		OnCopyText:          platform.ClipboardWrite,
 		OnToggleModeMenu: func() {
-			opening := pg.ModeMenuSig != nil && !pg.ModeMenuSig.Peek()
-			if pg.ModeMenuSig != nil {
-				pg.ModeMenuSig.Set(opening)
-			}
-			if pg.ModelMenuSig != nil {
-				pg.ModelMenuSig.Set(false)
-			}
-			if pg.TelemetryOpenSig != nil {
-				pg.TelemetryOpenSig.Set(false)
-			}
-			if pg.QuotaOpenSig != nil {
-				pg.QuotaOpenSig.Set(false)
-			}
+			pg.toggleComposerPopover(pg.ModeMenuSig)
 			pg.bumpDomains(s, DomainComposer)
 		},
 		OnModeMenuWatch: func(_ bool) {
@@ -629,19 +585,19 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 		},
 		OnSelectModel: func(modelID string) {
 			opts := pg.snapshotComposerOptions(s)
-			pg.selectChatModelRPC(s, opts.SessionID, modelID)
+			pg.selectChatModel(s, opts.SessionID, modelID)
 		},
 		OnSelectEffort: func(effort string) {
 			opts := pg.snapshotComposerOptions(s)
-			pg.selectChatEffortRPC(s, opts.SessionID, effort)
+			pg.selectChatEffort(s, opts.SessionID, effort)
 		},
 		OnSelectPermMode: func(mode chat.SessionPermMode) {
 			opts := pg.snapshotComposerOptions(s)
-			pg.selectPermissionModeRPC(s, opts.SessionID, toProtocolPermissionMode(mode))
+			pg.selectPermissionMode(s, opts.SessionID, toProtocolPermissionMode(mode))
 		},
 		OnToggleUserQuestions: func() {
 			opts := pg.snapshotComposerOptions(s)
-			pg.toggleUserQuestionsRPC(s, opts.SessionID)
+			pg.toggleUserQuestions(s, opts.SessionID)
 		},
 		OnClearDraft: func() {
 			opts := pg.snapshotComposerOptions(s)
@@ -659,7 +615,7 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 		OnStop: func() {
 			opts := pg.snapshotComposerOptions(s)
 			if opts.SessionID != "" {
-				pg.stopSessionRPC(s, opts.SessionID)
+				pg.stopSession(s, opts.SessionID)
 			}
 		},
 		OnToggleVerbose: func() {
@@ -669,37 +625,14 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 			pg.bumpDomains(s, DomainComposer|DomainFeed)
 		},
 		OnToggleTelemetry: func() {
-			if pg.ModelMenuSig != nil {
-				pg.ModelMenuSig.Set(false)
-			}
-			if pg.ModeMenuSig != nil {
-				pg.ModeMenuSig.Set(false)
-			}
-			if pg.QuotaOpenSig != nil {
-				pg.QuotaOpenSig.Set(false)
-			}
-			if pg.TelemetryOpenSig != nil {
-				pg.TelemetryOpenSig.Set(!pg.TelemetryOpenSig.Peek())
-			}
+			pg.toggleComposerPopover(pg.TelemetryOpenSig)
 			pg.bumpDomains(s, DomainComposer)
 		},
 		OnTelemetryMenuWatch: func(_ bool) {
 			pg.bumpDomains(s, DomainComposer)
 		},
 		OnToggleQuota: func() {
-			if pg.ModelMenuSig != nil {
-				pg.ModelMenuSig.Set(false)
-			}
-			if pg.ModeMenuSig != nil {
-				pg.ModeMenuSig.Set(false)
-			}
-			if pg.TelemetryOpenSig != nil {
-				pg.TelemetryOpenSig.Set(false)
-			}
-			opening := pg.QuotaOpenSig != nil && !pg.QuotaOpenSig.Peek()
-			if pg.QuotaOpenSig != nil {
-				pg.QuotaOpenSig.Set(opening)
-			}
+			opening := pg.toggleComposerPopover(pg.QuotaOpenSig)
 			pg.mu.Lock()
 			needLoad := opening && len(pg.Runtimes) == 0
 			pg.mu.Unlock()
@@ -713,14 +646,14 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 		},
 		OnRefreshQuota: func() {
 			opts := pg.snapshotComposerOptions(s)
-			pg.refreshActiveRuntimeQuotaRPC(s, opts.ActiveRuntime)
+			pg.refreshActiveRuntimeQuota(s, opts.ActiveRuntime)
 		},
 		OnCompactContext: func() {
 			opts := pg.snapshotComposerOptions(s)
 			if pg.TelemetryOpenSig != nil {
 				pg.TelemetryOpenSig.Set(false)
 			}
-			pg.compactSessionRPC(s, opts.SessionID)
+			pg.compactSession(s, opts.SessionID)
 		},
 		OnToggleShortcutHint: func() {
 			pg.mu.Lock()
@@ -729,30 +662,7 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 			pg.bumpDomains(s, DomainComposer)
 		},
 		OnClosePopovers: func() bool {
-			modelWas := pg.ModelMenuSig != nil && pg.ModelMenuSig.Peek()
-			machineWas := pg.MachineMenuSig != nil && pg.MachineMenuSig.Peek()
-			modeWas := pg.ModeMenuSig != nil && pg.ModeMenuSig.Peek()
-			if modelWas {
-				pg.ModelMenuSig.Set(false)
-			}
-			if machineWas {
-				pg.MachineMenuSig.Set(false)
-			}
-			if modeWas {
-				pg.ModeMenuSig.Set(false)
-			}
-			telWas := pg.TelemetryOpenSig != nil && pg.TelemetryOpenSig.Peek()
-			if telWas {
-				pg.TelemetryOpenSig.Set(false)
-			}
-			quotaWas := pg.QuotaOpenSig != nil && pg.QuotaOpenSig.Peek()
-			if quotaWas {
-				pg.QuotaOpenSig.Set(false)
-			}
-			pg.mu.Lock()
-			closed := modelWas || machineWas || modeWas || telWas || quotaWas || pg.TaskHudOpen
-			pg.TaskHudOpen = false
-			pg.mu.Unlock()
+			closed := pg.closeAllComposerPopovers()
 			if closed {
 				pg.bumpDomains(s, DomainComposer)
 			}
@@ -774,4 +684,496 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 			pg.archiveActiveSessionWithUndo(s)
 		},
 	})
+}
+
+func (pg *Page) composerPopoverSigs() []*myui.Signal[bool] {
+	return []*myui.Signal[bool]{
+		pg.ModelMenuSig,
+		pg.MachineMenuSig,
+		pg.ModeMenuSig,
+		pg.TelemetryOpenSig,
+		pg.QuotaOpenSig,
+	}
+}
+
+func (pg *Page) toggleComposerPopover(target *myui.Signal[bool]) bool {
+	opening := target != nil && !target.Peek()
+	for _, sig := range pg.composerPopoverSigs() {
+		if sig == nil {
+			continue
+		}
+		if sig == target {
+			sig.Set(opening)
+		} else {
+			sig.Set(false)
+		}
+	}
+	return opening
+}
+
+func (pg *Page) closeAllComposerPopovers() bool {
+	var closed bool
+	for _, sig := range pg.composerPopoverSigs() {
+		if sig != nil && sig.Peek() {
+			sig.Set(false)
+			closed = true
+		}
+	}
+	pg.mu.Lock()
+	if pg.TaskHudOpen {
+		pg.TaskHudOpen = false
+		closed = true
+	}
+	pg.mu.Unlock()
+	return closed
+}
+
+func buildRuntimeQuotaSummary(s *shell.Shell, opts ChatComposerOptions, zh bool) chat.RuntimeQuotaSummary {
+	rtID := strings.TrimSpace(opts.ActiveRuntime)
+	summary := chat.RuntimeQuotaSummary{
+		RuntimeID:    rtID,
+		RuntimeLabel: RuntimeDisplayName(opts.Runtimes, rtID),
+		PrimaryLeft:  -1,
+	}
+	if s != nil && s.Store != nil && s.Store.Catalog != nil && rtID != "" {
+		summary.Refreshing = s.Store.Catalog.IsRuntimeRefreshing(rtID)
+	}
+
+	var matched *protocol.RuntimeInfo
+	if s != nil && s.Store != nil && s.Store.Catalog != nil && rtID != "" {
+		if rt, ok := s.Store.Catalog.RuntimeByID(rtID); ok {
+			matched = &rt
+		}
+	}
+	if matched == nil {
+		for i := range opts.Runtimes {
+			if sameRuntimeID(opts.Runtimes[i].Id, rtID) {
+				cp := opts.Runtimes[i]
+				matched = &cp
+				break
+			}
+		}
+	}
+	if matched == nil {
+		return summary
+	}
+	if lbl := strings.TrimSpace(matched.Preset.Label); lbl != "" {
+		summary.RuntimeLabel = lbl
+	}
+
+	if matched.Usage != nil {
+		summary.Status = string(matched.Usage.Status)
+		switch matched.Usage.Status {
+		case protocol.AccountUsageStatusOk:
+			if matched.Usage.Ok != nil {
+				if matched.Usage.Ok.Subscription != nil {
+					summary.Plan = strings.TrimSpace(*matched.Usage.Ok.Subscription)
+				}
+				for _, w := range matched.Usage.Ok.Windows {
+					used := max(0, min(100, int(math.Round(float64(w.UsedPercent.Get())))))
+					left := 100 - used
+					resets := ""
+					if w.ResetsAt != nil && *w.ResetsAt > 0 {
+						resets = formatQuotaResetTime(*w.ResetsAt, zh)
+					}
+					summary.Windows = append(summary.Windows, chat.QuotaWindowItem{
+						Label:    w.Label,
+						UsedPct:  used,
+						LeftPct:  left,
+						ResetsAt: resets,
+					})
+					if summary.PrimaryLeft < 0 || left < summary.PrimaryLeft {
+						summary.PrimaryWindow = w.Label
+						summary.PrimaryLeft = left
+					}
+				}
+			}
+		case protocol.AccountUsageStatusBalance:
+			if matched.Usage.Balance != nil {
+				var parts []string
+				for _, b := range matched.Usage.Balance.Balances {
+					parts = append(parts, formatQuotaBalance(b.Currency, float64(b.Amount.Get())))
+				}
+				summary.BalanceText = strings.Join(parts, " · ")
+				if summary.Plan == "" {
+					summary.Plan = strings.TrimSpace(matched.Usage.Balance.Provider)
+				}
+			}
+		case protocol.AccountUsageStatusUnavailable:
+			if matched.Usage.Unavailable != nil {
+				summary.Reason = strings.TrimSpace(matched.Usage.Unavailable.Reason)
+			}
+		}
+	}
+
+	if summary.PrimaryLeft < 0 && matched.Quota != nil && matched.Quota.Left != nil {
+		left := max(0, min(100, int(math.Round(float64(matched.Quota.Left.Get())))))
+		summary.PrimaryLeft = left
+		if len(summary.Windows) == 0 {
+			lbl := "Quota"
+			if zh {
+				lbl = "配额"
+			}
+			summary.Windows = append(summary.Windows, chat.QuotaWindowItem{
+				Label:   lbl,
+				UsedPct: 100 - left,
+				LeftPct: left,
+			})
+		}
+	}
+	return summary
+}
+
+func formatQuotaBalance(currency string, amount float64) string {
+	switch strings.ToUpper(strings.TrimSpace(currency)) {
+	case "USD", "$":
+		return fmt.Sprintf("$%.2f", amount)
+	case "CNY", "RMB", "¥":
+		return fmt.Sprintf("¥%.2f", amount)
+	case "":
+		return fmt.Sprintf("%.2f", amount)
+	default:
+		return fmt.Sprintf("%.2f %s", amount, strings.ToUpper(strings.TrimSpace(currency)))
+	}
+}
+
+func formatQuotaResetTime(unixSec int64, zh bool) string {
+	if unixSec > 1e12 {
+		unixSec /= 1000
+	}
+	t := time.Unix(unixSec, 0)
+	rem := time.Until(t)
+	if rem <= 0 {
+		if zh {
+			return "即将重置"
+		}
+		return "resets soon"
+	}
+	if rem < time.Hour {
+		mins := max(1, int(rem.Minutes()))
+		if zh {
+			return fmt.Sprintf("%d 分钟后重置", mins)
+		}
+		return fmt.Sprintf("resets in %dm", mins)
+	}
+	if rem < 48*time.Hour {
+		hrs := int(rem.Hours())
+		mins := int(rem.Minutes()) % 60
+		if zh {
+			if mins > 0 {
+				return fmt.Sprintf("%d小时%d分后重置", hrs, mins)
+			}
+			return fmt.Sprintf("%d小时后重置", hrs)
+		}
+		if mins > 0 {
+			return fmt.Sprintf("resets in %dh %dm", hrs, mins)
+		}
+		return fmt.Sprintf("resets in %dh", hrs)
+	}
+	days := int(rem.Hours() / 24)
+	if zh {
+		return fmt.Sprintf("%d天后重置", days)
+	}
+	return fmt.Sprintf("resets in %dd", days)
+}
+
+func syncAllComposerPopoverLayers(s *shell.Shell, pg *Page) {
+	bind := func(id string, sig *myui.Signal[bool]) {
+		open := sig != nil && sig.Peek()
+		syncComposerPopoverLayer(s, id, open, func() {
+			if sig != nil && sig.Peek() {
+				sig.Set(false)
+				pg.bumpDomains(s, DomainComposer)
+			}
+		})
+	}
+	bind("chat-model-popover", pg.ModelMenuSig)
+	bind("chat-machine-popover", pg.MachineMenuSig)
+	bind("chat-permission-popover", pg.ModeMenuSig)
+	bind("chat-telemetry-popover", pg.TelemetryOpenSig)
+	bind("chat-quota-popover", pg.QuotaOpenSig)
+}
+
+type composerMentionCacheKey struct {
+	repoID      string
+	repoPath    string
+	branch      string
+	treeRoots   int
+	treeFirstID string
+	treeLastID  string
+	changesLen  int
+	settledSeq  int64
+	openTabsLen int
+	agentsLen   int
+}
+
+type composerHashRefCacheKey struct {
+	issuesLen    int
+	firstIssueID string
+	lastIssueID  string
+	notesLen     int
+	firstNoteID  string
+	lastNoteID   string
+}
+
+type composerMemoCache struct {
+	hasMentions   bool
+	mentionKey    composerMentionCacheKey
+	mentions      []MentionFileItem
+	gitStatusMap  map[string]string
+	hasHashRefs   bool
+	hashKey       composerHashRefCacheKey
+	hashRefs      []chat.HashRefItem
+	branchAdded   int
+	branchRemoved int
+}
+
+func makeComposerMentionKey(opts ChatComposerOptions) composerMentionCacheKey {
+	k := composerMentionCacheKey{
+		openTabsLen: len(opts.OpenFileTabs),
+		agentsLen:   len(opts.Agents),
+	}
+	if opts.Repo != nil {
+		k.repoID = opts.Repo.ID
+		k.repoPath = opts.Repo.Path
+		k.branch = opts.Repo.Branch
+		k.treeRoots = len(opts.Repo.Tree)
+		if len(opts.Repo.Tree) > 0 {
+			k.treeFirstID = opts.Repo.Tree[0].ID
+			k.treeLastID = opts.Repo.Tree[len(opts.Repo.Tree)-1].ID
+		}
+		k.changesLen = len(opts.Repo.Changes)
+		k.settledSeq = opts.Repo.LastSettledEditSeq
+	}
+	return k
+}
+
+func makeComposerHashRefKey(issues []protocol.Issue, notes []protocol.Note) composerHashRefCacheKey {
+	k := composerHashRefCacheKey{
+		issuesLen: len(issues),
+		notesLen:  len(notes),
+	}
+	if len(issues) > 0 {
+		k.firstIssueID = string(issues[0].Id)
+		k.lastIssueID = string(issues[len(issues)-1].Id)
+	}
+	if len(notes) > 0 {
+		k.firstNoteID = notes[0].ID
+		k.lastNoteID = notes[len(notes)-1].ID
+	}
+	return k
+}
+
+func (pg *Page) cachedComposerMentions(opts ChatComposerOptions) ([]MentionFileItem, map[string]string, int, int) {
+	key := makeComposerMentionKey(opts)
+	if pg != nil {
+		pg.mu.Lock()
+		if pg.composerCache.hasMentions && pg.composerCache.mentionKey == key {
+			m := pg.composerCache.mentions
+			gs := pg.composerCache.gitStatusMap
+			add, rem := pg.composerCache.branchAdded, pg.composerCache.branchRemoved
+			pg.mu.Unlock()
+			return m, gs, add, rem
+		}
+		pg.mu.Unlock()
+	}
+
+	var treeFiles []MentionFileItem
+	var changes []GitChange
+	branchAdded, branchRemoved := 0, 0
+	if opts.Repo != nil {
+		treeFiles = chat.FlattenTreeFiles(opts.Repo.Tree)
+		changes = opts.Repo.Changes
+		for _, ch := range changes {
+			branchAdded += ch.Added
+			branchRemoved += ch.Removed
+		}
+	}
+	rankedMentions, gitStatusMap := rankMentionFilesGitFirst(treeFiles, opts.OpenFileTabs, changes, opts.Agents)
+
+	if pg != nil {
+		pg.mu.Lock()
+		pg.composerCache.hasMentions = true
+		pg.composerCache.mentionKey = key
+		pg.composerCache.mentions = rankedMentions
+		pg.composerCache.gitStatusMap = gitStatusMap
+		pg.composerCache.branchAdded = branchAdded
+		pg.composerCache.branchRemoved = branchRemoved
+		pg.mu.Unlock()
+	}
+	return rankedMentions, gitStatusMap, branchAdded, branchRemoved
+}
+
+func (pg *Page) cachedComposerHashRefs(issues []protocol.Issue, notes []protocol.Note) []chat.HashRefItem {
+	key := makeComposerHashRefKey(issues, notes)
+	if pg != nil {
+		pg.mu.Lock()
+		if pg.composerCache.hasHashRefs && pg.composerCache.hashKey == key {
+			refs := pg.composerCache.hashRefs
+			pg.mu.Unlock()
+			return refs
+		}
+		pg.mu.Unlock()
+	}
+	refs := BuildHashRefItems(issues, notes)
+	if pg != nil {
+		pg.mu.Lock()
+		pg.composerCache.hasHashRefs = true
+		pg.composerCache.hashKey = key
+		pg.composerCache.hashRefs = refs
+		pg.mu.Unlock()
+	}
+	return refs
+}
+
+// mergeSessionEventsBySeq merges a delta slice (sorted ascending by Seq) into an existing
+// ascending slice, updating matching Seq entries in place and appending newer Seq entries.
+func mergeSessionEventsBySeq(existing, delta []protocol.SessionEvent) []protocol.SessionEvent {
+	if len(delta) == 0 {
+		return existing
+	}
+	if len(existing) == 0 {
+		return delta
+	}
+	firstDeltaSeq := delta[0].Seq
+	cut := len(existing)
+	for cut > 0 && existing[cut-1].Seq >= firstDeltaSeq {
+		cut--
+	}
+	out := make([]protocol.SessionEvent, 0, cut+len(delta))
+	out = append(out, existing[:cut]...)
+	// Merge overlapping tail [cut:] with delta preserving ascending Seq order (delta wins on tie).
+	i, j := cut, 0
+	for i < len(existing) && j < len(delta) {
+		switch {
+		case existing[i].Seq < delta[j].Seq:
+			out = append(out, existing[i])
+			i++
+		case existing[i].Seq == delta[j].Seq:
+			out = append(out, delta[j])
+			i++
+			j++
+		default:
+			out = append(out, delta[j])
+			j++
+		}
+	}
+	out = append(out, existing[i:]...)
+	out = append(out, delta[j:]...)
+	return out
+}
+
+type modelProbe struct {
+	loading, failed bool
+	synced          time.Time
+}
+
+// Quota and background probes can arrive late or omit model data.
+// A reported empty list is authoritative. Never inherit across configurations.
+func mergeRuntimeObservation(old, rt protocol.RuntimeInfo) protocol.RuntimeInfo {
+	if old.CheckedAt > rt.CheckedAt {
+		return old
+	}
+	if rt.Models == nil && rt.Installation.Status == protocol.InstallationStatusAvailable &&
+		old.Settings.BinPath == rt.Settings.BinPath && maps.Equal(old.Settings.Env, rt.Settings.Env) &&
+		(old.MachineId == rt.MachineId || old.MachineId != nil && rt.MachineId != nil && *old.MachineId == *rt.MachineId) {
+		rt.Models = old.Models
+	}
+	return rt
+}
+
+// A list request can finish behind a single-runtime refresh. Keep the
+// newest observation for each runtime without mutating a shared query slice.
+func mergeRuntimeCatalog(prev, next []protocol.RuntimeInfo) []protocol.RuntimeInfo {
+	out := append([]protocol.RuntimeInfo(nil), next...)
+	for i, rt := range out {
+		for _, old := range prev {
+			if !sameRuntimeID(old.Id, rt.Id) {
+				continue
+			}
+			out[i] = mergeRuntimeObservation(old, rt)
+			break
+		}
+	}
+	return out
+}
+
+func (pg *Page) startModelProbeLocked(id string, force bool) bool {
+	if pg.modelProbes == nil {
+		pg.modelProbes = make(map[string]modelProbe)
+	}
+	probe := pg.modelProbes[id]
+	if probe.loading {
+		return false
+	}
+	if !force && !probe.failed && time.Since(probe.synced) < time.Minute {
+		for _, rt := range pg.Runtimes {
+			if sameRuntimeID(rt.Id, id) && rt.Models != nil && len(*rt.Models) > 0 {
+				return false
+			}
+		}
+	}
+	probe.loading = true
+	probe.failed = false
+	pg.modelProbes[id] = probe
+	return true
+}
+
+func (pg *Page) refreshModelPicker(s *shell.Shell, id string, force bool) {
+	if s == nil || s.Bridge == nil {
+		return
+	}
+	if id == "" {
+		pg.scheduleRuntimesSync(s, true)
+		return
+	}
+	pg.mu.Lock()
+	if !pg.startModelProbeLocked(id, force) {
+		pg.mu.Unlock()
+		return
+	}
+	pg.mu.Unlock()
+	pg.bumpDomains(s, DomainComposer)
+	s.RunAsync("projects-models-"+id, func(parent context.Context) {
+		ctx, cancel := context.WithTimeout(parent, 35*time.Second)
+		defer cancel()
+		var info protocol.RuntimeInfo
+		var list []protocol.RuntimeInfo
+		var err error
+		if s.Store != nil && s.Store.Catalog != nil {
+			info, err = s.Store.Catalog.RefreshRuntime(ctx, id)
+			list, _ = s.Store.Catalog.RefreshRuntimes(ctx)
+		} else {
+			info, err = shell.CallRPC[protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeRefresh, protocol.RuntimeRefreshInput{Id: id})
+			list, _ = shell.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
+		}
+		pg.mu.Lock()
+		pg.finishModelProbeLocked(id, list, info, err == nil)
+		pg.mu.Unlock()
+		s.UpdateOnMain(func() { pg.bumpDomains(s, DomainComposer) })
+	})
+}
+
+func (pg *Page) finishModelProbeLocked(id string, list []protocol.RuntimeInfo, info protocol.RuntimeInfo, ok bool) {
+	if len(list) == 0 {
+		list = pg.Runtimes
+	}
+	merged := mergeRuntimeCatalog(pg.Runtimes, list)
+	idx := -1
+	for i, rt := range merged {
+		if sameRuntimeID(rt.Id, id) {
+			idx = i
+			break
+		}
+	}
+	valid := ok && sameRuntimeID(info.Id, id) && info.Models != nil && len(*info.Models) > 0
+	if valid {
+		if idx < 0 {
+			merged = append(merged, info)
+		} else if info.CheckedAt >= merged[idx].CheckedAt {
+			merged[idx] = info
+		}
+	}
+	pg.Runtimes = merged
+	pg.modelProbes[id] = modelProbe{synced: time.Now(), failed: !valid}
 }

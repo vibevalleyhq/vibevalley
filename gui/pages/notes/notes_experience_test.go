@@ -42,7 +42,7 @@ func TestNotesPresenceRequiresCurrentDocument(t *testing.T) {
 	st, sh, b := newTestNotesShell(t)
 	b.ApplyBundle(protocol.SliceMaskCollab, protocol.SliceBundle{Collab: protocol.CollabSlice{Seq: 8, Chat: &protocol.Chat{UserMentions: []protocol.UserMention{{Message: protocol.ChatMessage{Name: "Only in chat"}}}}}})
 	st.Entries = nil
-	entry := st.createNoteRPC(sh, "Actual document", protocol.NoteTypeDoc, "")
+	entry := st.createNote(sh, "Actual document", protocol.NoteTypeDoc, "")
 	now := time.Now().UnixMilli()
 	id := st.DocBlocks[0].ID
 	ux := st.uxLocked()

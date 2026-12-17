@@ -15,6 +15,7 @@ import (
 type Group string
 
 const (
+	GroupFlows       Group = "flows"
 	GroupFoundations Group = "foundations"
 	GroupInputs      Group = "inputs"
 	GroupSelection   Group = "selection"
@@ -32,9 +33,10 @@ type GroupMeta struct {
 	Title string
 }
 
-// AllGroups returns the 8 canonical Story categories in display order.
+// AllGroups returns the canonical Story categories in display order.
 func AllGroups() []GroupMeta {
 	return []GroupMeta{
+		{ID: GroupFlows, Code: "00", Title: "State Flows · 全状态叙事板"},
 		{ID: GroupFoundations, Code: "01", Title: "Foundations"},
 		{ID: GroupInputs, Code: "02", Title: "Inputs & Actions"},
 		{ID: GroupSelection, Code: "03", Title: "Selection & Toggles"},
@@ -100,7 +102,27 @@ type Variant struct {
 	Render func(p design.Palette, k *Knobs, d Dataset)
 }
 
-// StorySpec registers one interactive component story in the catalog.
+// FlowTransition documents one user or system action that transitions a FlowState
+// artboard to another FlowState in the same StorySpec.
+type FlowTransition struct {
+	Trigger string // Action description, e.g. "点击机器胶囊" / "按下 Enter 批准"
+	Target  string // Target FlowState.ID
+	Kind    string // "user" (default) | "system" | "error"
+}
+
+// FlowState defines one static pure-mock artboard inside a Figma-style State Flow Board.
+type FlowState struct {
+	ID          string
+	Title       string
+	Subtitle    string
+	Badge       string
+	Tone        design.TagTone
+	Width       float32 // Optional artboard preferred width (0 = fluid 520..680)
+	Transitions []FlowTransition
+	Render      func(p design.Palette, d Dataset)
+}
+
+// StorySpec registers one interactive component story or multi-state flow board in the catalog.
 type StorySpec struct {
 	ID       string // kebab-case ID (e.g. "segmented-control")
 	Title    string
@@ -114,6 +136,7 @@ type StorySpec struct {
 	Knobs    func(k *Knobs)
 	Render   func(p design.Palette, k *Knobs, d Dataset)
 	Variants []Variant
+	Flow     []FlowState
 }
 
 var (
@@ -125,6 +148,7 @@ var (
 func initRegistry() {
 	registryOnce.Do(func() {
 		groups := [][]StorySpec{
+			stories00Flows(),
 			stories01Foundations(),
 			stories02Inputs(),
 			stories03Selection(),

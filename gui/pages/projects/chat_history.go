@@ -161,7 +161,7 @@ func (pg *Page) markSessionEventsLoadedLocked(sessionID string) bool {
 	return firstLoad
 }
 
-func (pg *Page) loadSessionEventsRPC(s *shell.Shell, sessionID string) bool {
+func (pg *Page) loadSessionEvents(s *shell.Shell, sessionID string) bool {
 	if s == nil || s.Bridge == nil || sessionID == "" {
 		return false
 	}
@@ -226,12 +226,6 @@ func (pg *Page) loadEarlierSessionEventsAsync(s *shell.Shell, sessionID string) 
 		}()
 		pg.fetchEarlierSessionEventsLocked(s, sessionID)
 	})
-}
-
-func (pg *Page) loadEarlierSessionEventsRPC(s *shell.Shell, sessionID string) {
-	if pg.fetchEarlierSessionEventsLocked(s, sessionID) {
-		pg.bump(s)
-	}
 }
 
 func (pg *Page) fetchEarlierSessionEventsLocked(s *shell.Shell, sessionID string) bool {

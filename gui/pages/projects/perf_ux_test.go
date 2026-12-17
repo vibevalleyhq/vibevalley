@@ -165,9 +165,9 @@ func TestVV074SessionSetConfigAndRepoMountRollbackOnError(t *testing.T) {
 	st.mu.Unlock()
 
 	toastsBefore := len(sh.Toasts.Items())
-	st.selectChatModelRPC(sh, "sess-1", "claude-opus-4-6")
-	st.selectChatEffortRPC(sh, "sess-1", "high")
-	st.selectPermissionModeRPC(sh, "sess-1", protocol.SessionPermissionModeBypass)
+	st.selectChatModel(sh, "sess-1", "claude-opus-4-6")
+	st.selectChatEffort(sh, "sess-1", "high")
+	st.selectPermissionMode(sh, "sess-1", protocol.SessionPermissionModeBypass)
 
 	st.mu.Lock()
 	gotModel := st.ActiveModel

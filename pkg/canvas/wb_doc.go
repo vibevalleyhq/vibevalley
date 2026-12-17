@@ -404,9 +404,6 @@ func clampF32(v, lo, hi float32) float32 {
 }
 
 //go:fix inline
-func strPtr(s string) *string { return new(s) }
-
-//go:fix inline
 func f64Ptr(v float64) *float64 { return new(v) }
 
 //go:fix inline
@@ -435,11 +432,11 @@ func clonePtr[T any](p *T) *T {
 	return &v
 }
 
-func cloneStrPtr(p *string) *string       { return clonePtr(p) }
-func cloneIDPtr(p *ElementID) *ElementID  { return clonePtr(p) }
-func cloneF32Ptr(p *float32) *float32     { return clonePtr(p) }
-func cloneF64Ptr(p *float64) *float64     { return clonePtr(p) }
-func cloneFillPtr(p *WbFill) *WbFill      { return clonePtr(p) }
+func cloneStrPtr(p *string) *string      { return clonePtr(p) }
+func cloneIDPtr(p *ElementID) *ElementID { return clonePtr(p) }
+func cloneF32Ptr(p *float32) *float32    { return clonePtr(p) }
+func cloneF64Ptr(p *float64) *float64    { return clonePtr(p) }
+func cloneFillPtr(p *WbFill) *WbFill     { return clonePtr(p) }
 
 func strPtrEqual(a, b *string) bool {
 	if (a == nil) != (b == nil) {

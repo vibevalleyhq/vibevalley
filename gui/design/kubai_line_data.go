@@ -209,7 +209,7 @@ var iconKubaiLineID = map[string]string{
 	"react": "smile",
 	"record": "record",
 	"folder": "folder",
-	"file": "file",
+	"file": "file-text",
 	"image": "image",
 	"audio": "audio-lines",
 	"video": "video",

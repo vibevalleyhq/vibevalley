@@ -15,111 +15,272 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func renderAgentQuickDetailCard(s *shell.Shell, p design.Palette, st *Page, ag protocol.Agent, rt protocol.RuntimeInfo, allRuntimes []protocol.RuntimeInfo) {
-	rtName := rt.Preset.Label
-	if rtName == "" {
-		rtName = ag.Runtime
-	}
-	isDefaultOrch := ag.Id == "orchestrator" || ag.Code == "O-01"
+func renderAgentDetailStage(
+	s *shell.Shell,
+	p design.Palette,
+	st *Page,
+	ag protocol.Agent,
+	rtMap map[string]protocol.RuntimeInfo,
+	runtimes []protocol.RuntimeInfo,
+) {
+	zh := s != nil && s.LocaleCode() == "zh"
 	st.mu.Lock()
-	confirmDel := st.confirmDeleteAgentID == ag.Id
+	confirmDelID := st.confirmDeleteAgentID
+	activeTab := st.detailTab
+	if activeTab == "" {
+		activeTab = "config"
+	}
+	notice := st.lastActionNotice
+	noticeIsErr := st.lastActionIsErr
+	activeSess := st.activeSessionByAgent[ag.Id]
 	st.mu.Unlock()
+
+	if activeSess == "" && s != nil && s.Bridge != nil && s.Bridge.Sessions() != nil {
+		for _, sv := range s.Bridge.Sessions().Sessions {
+			if sv.Profile != nil && *sv.Profile == ag.Id {
+				activeSess = sv.Id
+				break
+			}
+		}
+	}
+	rt := rtMap[ag.Runtime]
+	rtLabel := rt.Preset.Label
+	if rtLabel == "" {
+		rtLabel = ag.Runtime
+	}
+	ready := isAgentRuntimeReady(ag, rtMap)
+	isOrch := ag.Role == protocol.AgentRoleOrchestrator
+	avatarHint := agentAvatarHint(ag)
+	if isOrch {
+		avatarHint = "avatar-orchestrator"
+	}
+
 	myui.Column().
 		Label("agent-detail-card").
 		Style(
 			style.Width(style.Percent(100)),
-			style.Padding(16),
-			style.Gap(12),
-			style.Radius(12),
-			style.Background(p.Side),
-			style.BorderWidth(1),
-			style.BorderColor(p.Line),
+			style.Gap(16),
 		).
 		Children(func() {
-			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-				myui.Row().Style(style.Align(style.Center), style.Gap(10)).Children(func() {
-					design.AgentAvatar(ag.Name, agentAvatarHint(ag), 32, p)
-					myui.Column().Style(style.Gap(2)).Children(func() {
-						myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-							renderAgentCodeMono(ag.Code, p)
-							design.Text(ag.Name, design.RoleHeading, p)
-							design.Tag(rtName, design.TagToneNeutral, p)
+			// 1. Calm Hero Identity Header Card.
+			myui.Column().Style(
+				style.Width(style.Percent(100)),
+				style.Radius(12),
+				style.Background(p.Elevated),
+				style.BorderWidth(1),
+				style.BorderColor(p.Line),
+				style.Padding(16, 18, 16, 18),
+				style.Gap(12),
+			).Children(func() {
+				myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Start), style.Justify(style.SpaceBetween), style.Gap(14)).Children(func() {
+					myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Start), style.Gap(12)).Children(func() {
+						design.AgentAvatar(ag.Name, avatarHint, 42, p)
+						myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(5)).Children(func() {
+							myui.Row().Style(style.Wrap(true), style.Align(style.Center), style.Gap(7)).Children(func() {
+								design.Text(ag.Name, design.RoleHeading, p, style.FontSize(16), style.FontWeight(design.FontWeightSemibold), style.SingleLine(true))
+								if ag.Code != "" {
+									renderAgentCodeMono("@"+ag.Code, p)
+								}
+								roleLbl := design.PickLocale(zh, "执行队友", "Worker")
+								if isOrch {
+									roleLbl = design.PickLocale(zh, "编排队友", "Orchestrator")
+								}
+								design.Tag(roleLbl, design.TagToneNeutral, p)
+								if ag.Runtime != "" {
+									myui.Row().Style(
+										style.Height(22),
+										style.PaddingX(7),
+										style.Gap(5),
+										style.Align(style.Center),
+										style.Radius(design.DefaultRadii.MD),
+										style.Background(p.Side),
+										style.BorderWidth(1),
+										style.BorderColor(p.Line),
+									).Children(func() {
+										design.EngineLogo(ag.Runtime, 13, p)
+										dotCol := p.Leaf
+										if !ready {
+											dotCol = p.Berry
+										}
+										design.StatusDot(5, dotCol)
+										design.Text(rtLabel, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
+									})
+								}
+							})
+							if strings.TrimSpace(ag.Duty) != "" {
+								design.Text(ag.Duty, design.RoleMuted, p)
+							}
+							renderAgentCapabilityPills(s, p, ag)
 						})
-						design.Text(ag.Duty, design.RoleMuted, p)
 					})
-				})
-				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-					design.ActionButtonWithIcon("chat", locales.AgentsChat(), design.ButtonSecondary, p).OnClick(func() {
-						if st.OnOpenChat != nil {
-							st.OnOpenChat(s, ag.Id)
-						}
-					})
-					rtRefreshing := s != nil && s.Store != nil && s.Store.Catalog != nil && s.Store.Catalog.IsRuntimeRefreshing(ag.Runtime)
-					refreshBtn := design.ActionButtonWithIcon("refresh", locales.AgentsRefreshRuntime(), design.ButtonSecondary, p)
-					if rtRefreshing {
-						refreshBtn.Disabled(true)
-					}
-					refreshBtn.OnClick(func() {
-						refreshAgentRuntimeAsync(s, st, ag.Runtime)
-					})
-					if !isDefaultOrch {
-						if confirmDel {
-							design.ActionButton(locales.CommonConfirmDelete(), design.ButtonDanger, p).Label("agent-delete-confirm").OnClick(func() {
-								deleteAgentByID(s, st, ag.Id)
-								s.Bump()
-							})
-							design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).Label("agent-delete-cancel").OnClick(func() {
-								st.mu.Lock()
-								st.confirmDeleteAgentID = ""
-								st.mu.Unlock()
-								s.Bump()
-							})
-						} else {
-							design.ActionButton(locales.CommonDelete(), design.ButtonDanger, p).Label("agent-delete").OnClick(func() {
-								st.mu.Lock()
-								st.confirmDeleteAgentID = ag.Id
-								st.mu.Unlock()
-								s.Bump()
+
+					// Right actions: instant ToggleSwitch + primary Chat + compact utility icons.
+					myui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(8)).Children(func() {
+						if !isOrch {
+							myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+								stateTxt := design.PickLocale(zh, "已启用", "On")
+								stateCol := p.OkInk
+								if !ag.Enabled {
+									stateTxt = design.PickLocale(zh, "已停用", "Off")
+									stateCol = p.Muted
+								}
+								design.Text(stateTxt, design.RoleCaption, p, style.TextColor(stateCol), style.SingleLine(true))
+								design.ToggleSwitch(ag.Enabled, "agent-edit-enabled", func() {
+									toggleAgentEnabled(s, st, ag.Id)
+									st.mu.Lock()
+									st.lastActionNotice = design.PickLocale(zh, "已自动保存", "Saved automatically")
+									st.lastActionIsErr = false
+									st.mu.Unlock()
+									s.Bump()
+								}, p)
 							})
 						}
-					}
-					design.IconButton("close", locales.AgentsCloseDetail(), false, p).OnClick(func() {
-						st.mu.Lock()
-						st.selectedAgentID = ""
-						st.confirmDeleteAgentID = ""
-						st.mu.Unlock()
-						s.Bump()
+						design.ActionButtonWithIcon("chat", locales.AgentsChat(), design.ButtonPrimary, p).OnClick(func() {
+							if st.OnOpenChat != nil {
+								st.OnOpenChat(s, ag.Id)
+							}
+						})
+						design.IconButton("refresh", locales.AgentsRefreshRuntime(), false, p).OnClick(func() {
+							refreshAgentRuntimeAsync(s, st, ag.Runtime)
+						})
+						if activeSess != "" {
+							design.IconButton("open", "agent-open-trajectory", false, p).
+								Tooltip(design.PickLocale(zh, "查看最近轨迹", "Open Trajectory")).
+								OnClick(func() {
+									if s != nil {
+										s.OpenTarget(shell.RouteSessions, activeSess)
+									}
+								})
+						}
+						if !isOrch && confirmDelID != ag.Id {
+							design.IconButton("delete", "agent-delete", false, p).
+								Tooltip(locales.CommonDelete()).
+								OnClick(func() {
+									st.mu.Lock()
+									st.confirmDeleteAgentID = ag.Id
+									st.lastActionNotice = ""
+									st.lastActionIsErr = false
+									st.mu.Unlock()
+									s.Bump()
+								})
+						}
+						design.IconButton("close", locales.AgentsCloseDetail(), false, p).OnClick(func() {
+							st.mu.Lock()
+							st.selectedAgentID = ""
+							st.userClosedDetail = true
+							st.confirmDeleteAgentID = ""
+							st.mu.Unlock()
+							s.Bump()
+						})
 					})
 				})
+
+				if confirmDelID == ag.Id {
+					myui.Row().
+						Label("agent-delete-impact").
+						Style(
+							style.Width(style.Percent(100)),
+							style.Padding(9, 12, 9, 12),
+							style.Gap(10),
+							style.Radius(8),
+							style.Align(style.Center),
+							style.Justify(style.SpaceBetween),
+							style.Background(p.BadSoft),
+							style.BorderWidth(1),
+							style.BorderColor(p.Berry),
+						).
+						Children(func() {
+							design.Text(locales.AgentsDeleteImpact(ag.Name), design.RoleMuted, p, style.TextColor(p.Berry), style.Grow(1))
+							myui.Row().Style(style.NoShrink(true), style.Gap(6)).Children(func() {
+								design.ActionButton(locales.CommonConfirmDelete(), design.ButtonDanger, p).Label("agent-delete-confirm").OnClick(func() {
+									deleteAgentByID(s, st, ag.Id)
+									s.Bump()
+								})
+								design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).Label("agent-delete-cancel").OnClick(func() {
+									st.mu.Lock()
+									st.confirmDeleteAgentID = ""
+									st.mu.Unlock()
+									s.Bump()
+								})
+							})
+						})
+				}
 			})
-			if confirmDel {
-				design.Text(locales.AgentsDeleteImpact(ag.Name), design.RoleBody, p, style.TextColor(p.WarnInk), style.Width(style.Percent(100))).Label("agent-delete-impact")
+
+			// 2. Clean Detail Tab Bar (Config | Memory | Workspace Ops) + inline save status.
+			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(12)).Children(func() {
+				design.SegmentedControl([]design.SegmentedOption{
+					{ID: "config", Label: design.PickLocale(zh, "配置与权限", "Configuration"), TestLabel: "agent-detail-tab-config"},
+					{ID: "memory", Label: design.PickLocale(zh, "长期记忆", "Memory"), TestLabel: "agent-detail-tab-memory"},
+					{ID: "ops", Label: design.PickLocale(zh, "工作区与调试", "Workspace & Ops"), TestLabel: "agent-detail-tab-ops"},
+				}, activeTab, func(next string) {
+					st.mu.Lock()
+					st.detailTab = next
+					st.mu.Unlock()
+					s.Bump()
+				}, p)
+
+				if notice != "" && !noticeIsErr {
+					myui.Row().Label("agents-action-notice").Style(style.Align(style.Center), style.Gap(5)).Children(func() {
+						design.Icon("check", 12, p.OkInk)
+						design.Text(notice, design.RoleCaption, p, style.TextColor(p.OkInk), style.SingleLine(true))
+					})
+				}
+			})
+
+			if notice != "" && noticeIsErr {
+				myui.Row().
+					Label("agents-action-error").
+					Style(
+						style.Width(style.Percent(100)),
+						style.Padding(8, 12, 8, 12),
+						style.Radius(8),
+						style.Background(p.BadSoft),
+						style.BorderWidth(1),
+						style.BorderColor(p.Berry),
+					).
+					Children(func() {
+						design.Text(notice, design.RoleMuted, p, style.TextColor(p.Berry))
+					})
 			}
-			renderAgentConfigForm(s, p, st, ag, allRuntimes)
 
-			// Live workspace session, approval, eval, and assigned-issue controls.
-			renderAgentCapabilityPills(s, p, ag)
-			renderAgentSessionAndIssueOps(s, p, st, ag)
-			renderAgentMemoryPanel(s, p, st, ag)
-
-			if len(ag.Tags) > 0 {
-				myui.Row().Style(style.Wrap(true), style.Gap(6)).Children(func() {
-					for _, tag := range ag.Tags {
-						design.Tag(tag, design.TagToneNeutral, p)
-					}
+			// 3. Focused Tab Content.
+			switch activeTab {
+			case "memory":
+				myui.Column().Style(
+					style.Width(style.Percent(100)),
+					style.Radius(12),
+					style.Background(p.Elevated),
+					style.BorderWidth(1),
+					style.BorderColor(p.Line),
+					style.Padding(16, 18, 18, 18),
+				).Children(func() {
+					renderAgentMemoryPanel(s, p, st, ag)
 				})
+			case "ops":
+				myui.Column().Style(
+					style.Width(style.Percent(100)),
+					style.Radius(12),
+					style.Background(p.Elevated),
+					style.BorderWidth(1),
+					style.BorderColor(p.Line),
+					style.Padding(16, 18, 18, 18),
+				).Children(func() {
+					renderAgentSessionAndIssueOps(s, p, st, ag)
+				})
+			default:
+				renderAgentConfigForm(s, p, st, ag, runtimes)
 			}
 		})
 }
 
 func renderAgentSessionAndIssueOps(s *shell.Shell, p design.Palette, st *Page, ag protocol.Agent) {
+	zh := s != nil && s.LocaleCode() == "zh"
 	st.mu.Lock()
 	sessID := st.activeSessionByAgent[ag.Id]
-	notice := st.lastActionNotice
-	noticeIsErr := st.lastActionIsErr
 	st.mu.Unlock()
 
-	if sessID == "" && s.Bridge != nil && s.Bridge.Sessions() != nil {
+	if sessID == "" && s != nil && s.Bridge != nil && s.Bridge.Sessions() != nil {
 		for _, sv := range s.Bridge.Sessions().Sessions {
 			if sv.Profile != nil && *sv.Profile == ag.Id {
 				sessID = sv.Id
@@ -128,7 +289,7 @@ func renderAgentSessionAndIssueOps(s *shell.Shell, p design.Palette, st *Page, a
 		}
 	}
 	targetIssueID := ""
-	if s.Bridge != nil && s.Bridge.Board() != nil {
+	if s != nil && s.Bridge != nil && s.Bridge.Board() != nil {
 		for _, iss := range s.Bridge.Board().Issues {
 			if (iss.Owner != nil && iss.Owner.Id == ag.Id) || targetIssueID == "" {
 				targetIssueID = iss.Id
@@ -139,289 +300,302 @@ func renderAgentSessionAndIssueOps(s *shell.Shell, p design.Palette, st *Page, a
 		}
 	}
 
-	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(8), style.PaddingTop(6), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line)).Children(func() {
-		// Workspace session lifecycle + approval buttons
-		myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
-			design.ActionButtonWithIcon("terminal", locales.AgentsOpenWorkspace(), design.ButtonSecondary, p).OnClick(func() {
-				if s.Bridge == nil {
-					s.Bump()
-					return
-				}
-				prof := ag.Id
-				title := ag.Name
-				req := protocol.SessionOpenWorkspaceInput{
-					Runtime: ag.Runtime,
-					Profile: &prof,
-					Title:   &title,
-				}
-				shell.CallRPCAsync(s, "agent-open-workspace-"+ag.Id, 15*time.Second, protocol.EndpointSessionOpenWorkspace, req, func(ws protocol.SessionWorkspace, err error) {
-					st.mu.Lock()
-					if err != nil {
-						st.lastActionNotice = locales.ChannelsError() + ": " + err.Error()
-						st.lastActionIsErr = true
-					} else if ws.Id != "" {
-						if st.activeSessionByAgent == nil {
-							st.activeSessionByAgent = make(map[string]string)
+	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(16)).Children(func() {
+		// Workspace session lifecycle + approval controls.
+		myui.Column().Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
+			design.Text(design.PickLocale(zh, "工作区会话控制", "Workspace Session"), design.RoleHeading, p)
+			design.Text(design.PickLocale(zh, "手动开启、停止或批准该队友的工作区执行会话。", "Start, stop, inspect, or resolve pending approvals for this teammate's workspace session."), design.RoleMuted, p)
+			myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+				design.ActionButtonWithIcon("terminal", locales.AgentsOpenWorkspace(), design.ButtonSecondary, p).OnClick(func() {
+					if s == nil || s.Bridge == nil {
+						if s != nil {
+							s.Bump()
 						}
-						st.activeSessionByAgent[ag.Id] = ws.Id
-						st.lastActionNotice = locales.AgentsOpenedSession() + ws.Id
-						st.lastActionIsErr = false
-					}
-					st.mu.Unlock()
-					s.Bump()
-				})
-			})
-
-			if sessID != "" {
-				zh := s != nil && s.LocaleCode() == "zh"
-				design.ActionButtonWithIcon("clock", design.PickLocale(zh, "查看轨迹", "Open Trajectory"), design.ButtonSecondary, p).
-					Label("agent-open-trajectory").
-					OnClick(func() {
-						s.OpenTarget(shell.RouteSessions, sessID)
-					})
-			}
-
-			design.ActionButtonWithIcon("stop", locales.AgentsStopSession(), design.ButtonSecondary, p).OnClick(func() {
-				if sessID == "" {
-					return
-				}
-				if s.Bridge == nil {
-					st.mu.Lock()
-					st.lastActionNotice = locales.AgentsStopSignalSent()
-					st.lastActionIsErr = false
-					st.mu.Unlock()
-					s.Bump()
-					return
-				}
-				s.RunRPCAsync("agent-stop-session-"+sessID, 10*time.Second, protocol.EndpointSessionStop.Op(), protocol.SessionStopInput{Id: sessID}, func(_ bridge.CallReply, callErr error) {
-					st.mu.Lock()
-					if callErr != nil {
-						st.lastActionNotice = locales.ChannelsError() + ": " + callErr.Error()
-						st.lastActionIsErr = true
-					} else {
-						st.lastActionNotice = locales.AgentsStopSignalSent()
-						st.lastActionIsErr = false
-					}
-					st.mu.Unlock()
-					s.Bump()
-				})
-			})
-
-			design.ActionButtonWithIcon("close", locales.AgentsCloseWorkspace(), design.ButtonGhost, p).OnClick(func() {
-				if sessID == "" {
-					return
-				}
-				if s.Bridge == nil {
-					st.mu.Lock()
-					delete(st.activeSessionByAgent, ag.Id)
-					st.lastActionNotice = locales.AgentsWorkspaceClosed()
-					st.lastActionIsErr = false
-					st.mu.Unlock()
-					s.Bump()
-					return
-				}
-				s.RunRPCAsync("agent-close-workspace-"+sessID, 10*time.Second, protocol.EndpointSessionCloseWorkspace.Op(), protocol.SessionCloseWorkspaceInput{Id: sessID}, func(_ bridge.CallReply, callErr error) {
-					st.mu.Lock()
-					if callErr != nil {
-						st.lastActionNotice = locales.ChannelsError() + ": " + callErr.Error()
-						st.lastActionIsErr = true
-					} else {
-						delete(st.activeSessionByAgent, ag.Id)
-						st.lastActionNotice = locales.AgentsWorkspaceClosed()
-						st.lastActionIsErr = false
-					}
-					st.mu.Unlock()
-					s.Bump()
-				})
-			})
-
-			design.ActionButtonWithIcon("check", locales.AgentsApproveTool(), design.ButtonSecondary, p).OnClick(func() {
-				if sessID == "" || s.Bridge == nil {
-					return
-				}
-				shell.CallRPCAsync(s, "agent-approval-list-"+sessID, 10*time.Second, protocol.EndpointSessionApprovalList, protocol.SessionApprovalListInput{Id: &sessID}, func(approvals []protocol.SessionApproval, listErr error) {
-					if listErr != nil {
-						st.mu.Lock()
-						st.lastActionNotice = locales.ChannelsError() + ": " + listErr.Error()
-						st.lastActionIsErr = true
-						st.mu.Unlock()
-						s.Bump()
 						return
 					}
-					if len(approvals) == 0 || approvals[0].TaskId == "" || approvals[0].ToolCallId == "" {
-						st.mu.Lock()
-						st.lastActionNotice = locales.ChannelsError()
-						st.lastActionIsErr = true
-						st.mu.Unlock()
-						s.Bump()
-						return
+					prof := ag.Id
+					title := ag.Name
+					req := protocol.SessionOpenWorkspaceInput{
+						Runtime: ag.Runtime,
+						Profile: &prof,
+						Title:   &title,
 					}
-					ap := approvals[0]
-					targetSessID := sessID
-					if ap.Id != "" {
-						targetSessID = ap.Id
-					}
-					s.RunRPCAsync("agent-approval-resolve-"+targetSessID, 10*time.Second, protocol.EndpointSessionApprovalResolve.Op(), protocol.SessionApprovalResolveInput{
-						Id:         targetSessID,
-						TaskId:     ap.TaskId,
-						ToolCallId: ap.ToolCallId,
-						Approved:   true,
-					}, func(_ bridge.CallReply, resolveErr error) {
+					shell.CallRPCAsync(s, "agent-open-workspace-"+ag.Id, 15*time.Second, protocol.EndpointSessionOpenWorkspace, req, func(ws protocol.SessionWorkspace, err error) {
 						st.mu.Lock()
-						if resolveErr != nil {
-							st.lastActionNotice = locales.ChannelsError() + ": " + resolveErr.Error()
+						if err != nil {
+							st.lastActionNotice = locales.ChannelsError() + ": " + err.Error()
 							st.lastActionIsErr = true
-						} else {
-							st.lastActionNotice = locales.AgentsApprovalResolved()
+						} else if ws.Id != "" {
+							if st.activeSessionByAgent == nil {
+								st.activeSessionByAgent = make(map[string]string)
+							}
+							st.activeSessionByAgent[ag.Id] = ws.Id
+							st.lastActionNotice = locales.AgentsOpenedSession() + ws.Id
 							st.lastActionIsErr = false
 						}
 						st.mu.Unlock()
 						s.Bump()
 					})
 				})
-			})
-		})
 
-		// Eval creation row
-		myui.Row().Style(style.Width(style.Percent(100)), style.Gap(6), style.Align(style.Center)).Children(func() {
-			eInp := design.TextField(st.EvalWantInput, locales.AgentsRecordSessionEvalExpectation(), p)
-			eInp.Style(style.Grow(1), style.MinWidth(0), style.Height(28), style.FontSize(12))
-			design.ActionButton(locales.AgentsCreateEval(), design.ButtonSecondary, p).OnClick(func() {
-				if sessID == "" {
-					return
+				if sessID != "" {
+					design.ActionButtonWithIcon("clock", design.PickLocale(zh, "查看轨迹", "Open Trajectory"), design.ButtonSecondary, p).
+						Label("agent-open-trajectory-ops").
+						OnClick(func() {
+							s.OpenTarget(shell.RouteSessions, sessID)
+						})
 				}
-				want := strings.TrimSpace(st.EvalWantInput.Get())
-				if want == "" {
-					want = ag.Name + " check"
-				}
-				if s.Bridge == nil {
-					st.EvalWantInput.Set("")
-					st.mu.Lock()
-					st.lastActionNotice = locales.AgentsEvalCaseCreated()
-					st.lastActionIsErr = false
-					st.mu.Unlock()
-					s.Bump()
-					return
-				}
-				s.RunRPCAsync("agent-create-eval-"+sessID, 10*time.Second, protocol.EndpointSessionEvalCreate.Op(), protocol.SessionEvalRequest{
-					Id:   &sessID,
-					On:   protocol.JsNumber(1),
-					Want: want,
-				}, func(_ bridge.CallReply, callErr error) {
-					if callErr != nil {
-						st.mu.Lock()
-						st.lastActionNotice = locales.BoardCreateFailed() + callErr.Error()
-						st.lastActionIsErr = true
-						st.mu.Unlock()
-						s.Bump()
+
+				design.ActionButtonWithIcon("stop", locales.AgentsStopSession(), design.ButtonSecondary, p).OnClick(func() {
+					if sessID == "" {
 						return
 					}
-					st.EvalWantInput.Set("")
-					st.mu.Lock()
-					st.lastActionNotice = locales.AgentsEvalCaseCreated()
-					st.lastActionIsErr = false
-					st.mu.Unlock()
-					s.Bump()
+					if s == nil || s.Bridge == nil {
+						st.mu.Lock()
+						st.lastActionNotice = locales.AgentsStopSignalSent()
+						st.lastActionIsErr = false
+						st.mu.Unlock()
+						if s != nil {
+							s.Bump()
+						}
+						return
+					}
+					s.RunRPCAsync("agent-stop-session-"+sessID, 10*time.Second, protocol.EndpointSessionStop.Op(), protocol.SessionStopInput{Id: sessID}, func(_ bridge.CallReply, callErr error) {
+						st.mu.Lock()
+						if callErr != nil {
+							st.lastActionNotice = locales.ChannelsError() + ": " + callErr.Error()
+							st.lastActionIsErr = true
+						} else {
+							st.lastActionNotice = locales.AgentsStopSignalSent()
+							st.lastActionIsErr = false
+						}
+						st.mu.Unlock()
+						s.Bump()
+					})
+				})
+
+				design.ActionButtonWithIcon("close", locales.AgentsCloseWorkspace(), design.ButtonGhost, p).OnClick(func() {
+					if sessID == "" {
+						return
+					}
+					if s == nil || s.Bridge == nil {
+						st.mu.Lock()
+						delete(st.activeSessionByAgent, ag.Id)
+						st.lastActionNotice = locales.AgentsWorkspaceClosed()
+						st.lastActionIsErr = false
+						st.mu.Unlock()
+						if s != nil {
+							s.Bump()
+						}
+						return
+					}
+					s.RunRPCAsync("agent-close-workspace-"+sessID, 10*time.Second, protocol.EndpointSessionCloseWorkspace.Op(), protocol.SessionCloseWorkspaceInput{Id: sessID}, func(_ bridge.CallReply, callErr error) {
+						st.mu.Lock()
+						if callErr != nil {
+							st.lastActionNotice = locales.ChannelsError() + ": " + callErr.Error()
+							st.lastActionIsErr = true
+						} else {
+							delete(st.activeSessionByAgent, ag.Id)
+							st.lastActionNotice = locales.AgentsWorkspaceClosed()
+							st.lastActionIsErr = false
+						}
+						st.mu.Unlock()
+						s.Bump()
+					})
+				})
+
+				design.ActionButtonWithIcon("check", locales.AgentsApproveTool(), design.ButtonSecondary, p).OnClick(func() {
+					if sessID == "" || s == nil || s.Bridge == nil {
+						return
+					}
+					shell.CallRPCAsync(s, "agent-approval-list-"+sessID, 10*time.Second, protocol.EndpointSessionApprovalList, protocol.SessionApprovalListInput{Id: &sessID}, func(approvals []protocol.SessionApproval, listErr error) {
+						if listErr != nil {
+							st.mu.Lock()
+							st.lastActionNotice = locales.ChannelsError() + ": " + listErr.Error()
+							st.lastActionIsErr = true
+							st.mu.Unlock()
+							s.Bump()
+							return
+						}
+						if len(approvals) == 0 || approvals[0].TaskId == "" || approvals[0].ToolCallId == "" {
+							st.mu.Lock()
+							st.lastActionNotice = locales.ChannelsError()
+							st.lastActionIsErr = true
+							st.mu.Unlock()
+							s.Bump()
+							return
+						}
+						ap := approvals[0]
+						targetSessID := ap.Id
+						if targetSessID == "" {
+							targetSessID = sessID
+						}
+						s.RunRPCAsync("agent-approval-resolve-"+targetSessID, 10*time.Second, protocol.EndpointSessionApprovalResolve.Op(), protocol.SessionApprovalResolveInput{
+							Id:         targetSessID,
+							TaskId:     ap.TaskId,
+							ToolCallId: ap.ToolCallId,
+							Approved:   true,
+						}, func(_ bridge.CallReply, resolveErr error) {
+							st.mu.Lock()
+							if resolveErr != nil {
+								st.lastActionNotice = locales.ChannelsError() + ": " + resolveErr.Error()
+								st.lastActionIsErr = true
+							} else {
+								st.lastActionNotice = locales.AgentsApprovalResolved()
+								st.lastActionIsErr = false
+							}
+							st.mu.Unlock()
+							s.Bump()
+						})
+					})
 				})
 			})
 		})
 
-		// Quick issue comment & status transition row
+		// Eval recording row.
+		myui.Column().Style(
+			style.Width(style.Percent(100)),
+			style.Gap(8),
+			style.PaddingTop(12),
+			style.BorderWidth(1, 0, 0, 0),
+			style.BorderColor(p.Line),
+		).Children(func() {
+			design.Text(design.PickLocale(zh, "评测用例记录", "Session Evaluation"), design.RoleHeading, p)
+			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center)).Children(func() {
+				eInp := design.TextField(st.EvalWantInput, locales.AgentsRecordSessionEvalExpectation(), p)
+				eInp.Style(style.Grow(1), style.MinWidth(0), style.Height(30))
+				design.ActionButton(locales.AgentsCreateEval(), design.ButtonSecondary, p).OnClick(func() {
+					if sessID == "" {
+						return
+					}
+					want := strings.TrimSpace(st.EvalWantInput.Get())
+					if want == "" {
+						want = ag.Name + " check"
+					}
+					if s == nil || s.Bridge == nil {
+						st.EvalWantInput.Set("")
+						st.mu.Lock()
+						st.lastActionNotice = locales.AgentsEvalCaseCreated()
+						st.lastActionIsErr = false
+						st.mu.Unlock()
+						if s != nil {
+							s.Bump()
+						}
+						return
+					}
+					s.RunRPCAsync("agent-create-eval-"+sessID, 10*time.Second, protocol.EndpointSessionEvalCreate.Op(), protocol.SessionEvalRequest{
+						Id:   &sessID,
+						On:   protocol.JsNumber(1),
+						Want: want,
+					}, func(_ bridge.CallReply, callErr error) {
+						if callErr != nil {
+							st.mu.Lock()
+							st.lastActionNotice = locales.BoardCreateFailed() + callErr.Error()
+							st.lastActionIsErr = true
+							st.mu.Unlock()
+							s.Bump()
+							return
+						}
+						st.EvalWantInput.Set("")
+						st.mu.Lock()
+						st.lastActionNotice = locales.AgentsEvalCaseCreated()
+						st.lastActionIsErr = false
+						st.mu.Unlock()
+						s.Bump()
+					})
+				})
+			})
+		})
+
+		// Quick issue operations row.
 		if targetIssueID != "" {
-			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(6), style.Align(style.Center)).Children(func() {
-				cInp := design.TextField(st.IssueCommentInput, locales.AgentsCommentOnAssignedIssue(), p)
-				cInp.Style(style.Grow(1), style.MinWidth(0), style.Height(28), style.FontSize(12))
-				design.ActionButton(locales.AgentsComment(), design.ButtonSecondary, p).OnClick(func() {
-					txt := strings.TrimSpace(st.IssueCommentInput.Get())
-					if txt == "" {
-						return
-					}
-					if s.Bridge == nil {
-						st.IssueCommentInput.Set("")
-						st.mu.Lock()
-						st.lastActionNotice = locales.AgentsIssueCommentPosted()
-						st.lastActionIsErr = false
-						st.mu.Unlock()
-						s.Bump()
-						return
-					}
-					s.RunRPCAsync("agent-issue-comment-"+string(targetIssueID), 10*time.Second, protocol.EndpointIssueCommentCreate.Op(), protocol.IssueCommentCreateInput{
-						Id:   targetIssueID,
-						Text: txt,
-					}, func(_ bridge.CallReply, callErr error) {
-						if callErr != nil {
-							st.mu.Lock()
-							st.lastActionNotice = locales.BoardCommentFailed() + callErr.Error()
-							st.lastActionIsErr = true
-							st.mu.Unlock()
-							s.Bump()
+			myui.Column().Style(
+				style.Width(style.Percent(100)),
+				style.Gap(8),
+				style.PaddingTop(12),
+				style.BorderWidth(1, 0, 0, 0),
+				style.BorderColor(p.Line),
+			).Children(func() {
+				design.Text(design.PickLocale(zh, "关联工单快捷操作", "Assigned Issue Shortcut"), design.RoleHeading, p)
+				myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center)).Children(func() {
+					cInp := design.TextField(st.IssueCommentInput, locales.AgentsCommentOnAssignedIssue(), p)
+					cInp.Style(style.Grow(1), style.MinWidth(0), style.Height(30))
+					design.ActionButton(locales.AgentsComment(), design.ButtonSecondary, p).OnClick(func() {
+						txt := strings.TrimSpace(st.IssueCommentInput.Get())
+						if txt == "" {
 							return
 						}
-						st.IssueCommentInput.Set("")
-						st.mu.Lock()
-						st.lastActionNotice = locales.AgentsIssueCommentPosted()
-						st.lastActionIsErr = false
-						st.mu.Unlock()
-						s.Bump()
+						if s == nil || s.Bridge == nil {
+							st.IssueCommentInput.Set("")
+							st.mu.Lock()
+							st.lastActionNotice = locales.AgentsIssueCommentPosted()
+							st.lastActionIsErr = false
+							st.mu.Unlock()
+							if s != nil {
+								s.Bump()
+							}
+							return
+						}
+						s.RunRPCAsync("agent-issue-comment-"+string(targetIssueID), 10*time.Second, protocol.EndpointIssueCommentCreate.Op(), protocol.IssueCommentCreateInput{
+							Id:   targetIssueID,
+							Text: txt,
+						}, func(_ bridge.CallReply, callErr error) {
+							if callErr != nil {
+								st.mu.Lock()
+								st.lastActionNotice = locales.BoardCommentFailed() + callErr.Error()
+								st.lastActionIsErr = true
+								st.mu.Unlock()
+								s.Bump()
+								return
+							}
+							st.IssueCommentInput.Set("")
+							st.mu.Lock()
+							st.lastActionNotice = locales.AgentsIssueCommentPosted()
+							st.lastActionIsErr = false
+							st.mu.Unlock()
+							s.Bump()
+						})
 					})
-				})
-				design.ActionButton(locales.AgentsMoveToReview(), design.ButtonSecondary, p).OnClick(func() {
-					if s.Bridge == nil {
-						if st.OnSelectIssue != nil {
-							st.OnSelectIssue(targetIssueID)
-						}
-						st.mu.Lock()
-						st.lastActionNotice = locales.AgentsIssueStatusUpdated()
-						st.lastActionIsErr = false
-						st.mu.Unlock()
-						s.Bump()
-						return
-					}
-					agID := ag.Id
-					s.RunRPCAsync("agent-issue-review-"+string(targetIssueID), 10*time.Second, protocol.EndpointIssueStatusUpdate.Op(), protocol.IssueStatusUpdateInput{
-						Id:     targetIssueID,
-						Status: protocol.IssueStatusInReview,
-						Agent:  &agID,
-					}, func(_ bridge.CallReply, callErr error) {
-						if callErr != nil {
+					design.ActionButton(locales.AgentsMoveToReview(), design.ButtonSecondary, p).OnClick(func() {
+						if s == nil || s.Bridge == nil {
+							if st.OnSelectIssue != nil {
+								st.OnSelectIssue(targetIssueID)
+							}
 							st.mu.Lock()
-							st.lastActionNotice = locales.BoardUpdateFailed() + callErr.Error()
-							st.lastActionIsErr = true
+							st.lastActionNotice = locales.AgentsIssueStatusUpdated()
+							st.lastActionIsErr = false
 							st.mu.Unlock()
-							s.Bump()
+							if s != nil {
+								s.Bump()
+							}
 							return
 						}
-						if st.OnSelectIssue != nil {
-							st.OnSelectIssue(targetIssueID)
-						}
-						st.mu.Lock()
-						st.lastActionNotice = locales.AgentsIssueStatusUpdated()
-						st.lastActionIsErr = false
-						st.mu.Unlock()
-						s.Bump()
+						agID := ag.Id
+						s.RunRPCAsync("agent-issue-review-"+string(targetIssueID), 10*time.Second, protocol.EndpointIssueStatusUpdate.Op(), protocol.IssueStatusUpdateInput{
+							Id:     targetIssueID,
+							Status: protocol.IssueStatusInReview,
+							Agent:  &agID,
+						}, func(_ bridge.CallReply, callErr error) {
+							if callErr != nil {
+								st.mu.Lock()
+								st.lastActionNotice = locales.BoardUpdateFailed() + callErr.Error()
+								st.lastActionIsErr = true
+								st.mu.Unlock()
+								s.Bump()
+								return
+							}
+							if st.OnSelectIssue != nil {
+								st.OnSelectIssue(targetIssueID)
+							}
+							st.mu.Lock()
+							st.lastActionNotice = locales.AgentsIssueStatusUpdated()
+							st.lastActionIsErr = false
+							st.mu.Unlock()
+							s.Bump()
+						})
 					})
 				})
 			})
-		}
-
-		if notice != "" {
-			if noticeIsErr {
-				myui.Row().
-					Label("agents-action-error").
-					Style(
-						style.Width(style.Percent(100)),
-						style.Padding(6, 10, 6, 10),
-						style.Radius(6),
-						style.Background(p.BadSoft),
-						style.BorderWidth(1),
-						style.BorderColor(p.Berry),
-					).
-					Children(func() {
-						design.Text(notice, design.RoleMuted, p, style.TextColor(p.Berry))
-					})
-			} else {
-				myui.Text(notice).Label("agents-action-notice").Style(design.FontSans(), style.FontSize(11.5), style.TextColor(p.OkInk))
-			}
 		}
 	})
 }

@@ -97,8 +97,6 @@ func (st *Page) BuildDecisionQueue(s *shell.Shell, board *protocol.BoardSlice, s
 	return st.buildDecisionQueue(s, board, sessions, inbox)
 }
 
-func uxText(s *shell.Shell, zh, en string) string { return s.Text(zh, en) }
-
 type dashboardAttentionItem struct {
 	Key        string
 	Title      string
@@ -121,15 +119,15 @@ func TimeGreeting(s *shell.Shell, now time.Time) (string, string) {
 	h := now.Hour()
 	switch {
 	case h >= 5 && h < 12:
-		return uxText(s, "早上好", "Good morning"), "themeLight"
+		return s.Text("早上好", "Good morning"), "themeLight"
 	case h >= 12 && h < 14:
-		return uxText(s, "中午好", "Good midday"), "themeLight"
+		return s.Text("中午好", "Good midday"), "themeLight"
 	case h >= 14 && h < 18:
-		return uxText(s, "下午好", "Good afternoon"), "themeLight"
+		return s.Text("下午好", "Good afternoon"), "themeLight"
 	case h >= 18 && h < 23:
-		return uxText(s, "晚上好", "Good evening"), "themeDark"
+		return s.Text("晚上好", "Good evening"), "themeDark"
 	default:
-		return uxText(s, "夜深了，注意休息", "Late night — take care"), "themeDark"
+		return s.Text("夜深了，注意休息", "Late night — take care"), "themeDark"
 	}
 }
 
@@ -232,7 +230,7 @@ func (st *Page) buildDecisionQueue(
 			out = append(out, DecisionItem{
 				Item: dashboardAttentionItem{
 					Key: "high:" + iss.Id, Title: fmt.Sprintf("#%d %s", iss.Number, iss.Title),
-					Subtitle: uxText(s, "高优先级待办工单", "High-priority open issue"),
+					Subtitle: s.Text("高优先级待办工单", "High-priority open issue"),
 					Tone:     tone, IssueID: iss.Id, TargetKind: "issue",
 				},
 				Category: "high_priority", Priority: prio,
@@ -280,7 +278,7 @@ func decisionCategoryLabel(s *shell.Shell, cat string) (string, design.TagTone) 
 	case "review":
 		return locales.SharedStatusInReview(), design.TagToneWait
 	default:
-		return uxText(s, "高优", "High"), design.TagToneWait
+		return s.Text("高优", "High"), design.TagToneWait
 	}
 }
 

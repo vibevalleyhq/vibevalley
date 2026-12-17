@@ -203,7 +203,7 @@ func (pg *Page) renderRichNewIssueComposer(s *shell.Shell, p design.Palette, rep
 	var requestKey string
 	submitCreate := func() {
 		if strings.TrimSpace(ex.createTitle.Peek()) == "" {
-			problem.Set(uxText(s, "请填写标题", "Add a title first"))
+			problem.Set(s.Text("请填写标题", "Add a title first"))
 			return
 		}
 		problem.Set("")
@@ -425,7 +425,7 @@ func (pg *Page) renderRichNewIssueComposer(s *shell.Shell, p design.Palette, rep
 							})
 							group(locales.BoardAcceptanceTemplate(), func() {
 								for _, preset := range []protocol.AcceptancePreset{"", protocol.AcceptancePresetGeneral, protocol.AcceptancePresetUiReview} {
-									label := uxText(s, "不使用", "None")
+									label := s.Text("不使用", "None")
 									if preset == protocol.AcceptancePresetGeneral {
 										label = locales.BoardTemplateGeneral()
 									}
@@ -475,7 +475,7 @@ func (pg *Page) renderRichNewIssueExpanded(
 		myui.Box().Style(style.Width(210)).Children(func() {
 			bizboard.TagEditor(p, bizboard.TagEditorProps{
 				Tags:        rc.Tags,
-				Placeholder: uxText(s, "添加标签...", "Add tag..."),
+				Placeholder: s.Text("添加标签...", "Add tag..."),
 				OnAdd: func(tag string) {
 					tag = strings.TrimSpace(tag)
 					if tag == "" {
@@ -507,7 +507,7 @@ func (pg *Page) renderRichNewIssueExpanded(
 
 		myui.Box().Style(style.Width(220)).Children(func() {
 			bizboard.DatePropertyEditor(p, bizboard.DatePropertyEditorProps{
-				Label:        uxText(s, "开始日期", "Start Date"),
+				Label:        s.Text("开始日期", "Start Date"),
 				Value:        rc.StartAt,
 				TestIDPrefix: "create-start",
 				OnChange: func(next *int64) {
@@ -521,7 +521,7 @@ func (pg *Page) renderRichNewIssueExpanded(
 
 		myui.Box().Style(style.Width(220)).Children(func() {
 			bizboard.DatePropertyEditor(p, bizboard.DatePropertyEditorProps{
-				Label:        uxText(s, "截止日期", "Due Date"),
+				Label:        s.Text("截止日期", "Due Date"),
 				Value:        rc.DueAt,
 				TestIDPrefix: "create-due",
 				OnChange: func(next *int64) {
@@ -537,7 +537,7 @@ func (pg *Page) renderRichNewIssueExpanded(
 		myui.Column().Style(style.Gap(6), style.MinWidth(180)).Children(func() {
 			if len(allIssues) > 0 {
 				myui.Row().Style(style.Gap(4), style.Wrap(true), style.Align(style.Center)).Children(func() {
-					myui.Text(uxText(s, "父工单:", "Parent:")).Style(design.FontSans(), style.FontSize(11), style.TextColor(p.Muted))
+					myui.Text(s.Text("父工单:", "Parent:")).Style(design.FontSans(), style.FontSize(11), style.TextColor(p.Muted))
 					limit := min(len(allIssues), 4)
 					for i := range limit {
 						cand := allIssues[i]

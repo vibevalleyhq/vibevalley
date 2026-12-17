@@ -249,6 +249,14 @@ func (pg *Page) renderGrid(p design.Palette, s *shell.Shell, rows []jobViewRow, 
 					style.Cursor(style.CursorPointer),
 				).
 				OnClick(func() {
+					if isSel && isImageAttachment(cur.Attachment) {
+						title := cur.Prompt
+						if cur.Attachment != nil && cur.Attachment.Name != "" {
+							title = cur.Attachment.Name
+						}
+						pg.openImageAttachmentPreview(s, cur.Attachment, title)
+						return
+					}
 					pg.mu.Lock()
 					pg.SelectedJobID = cur.ID
 					pg.mu.Unlock()
@@ -319,6 +327,14 @@ func (pg *Page) renderList(p design.Palette, s *shell.Shell, rows []jobViewRow, 
 					style.Cursor(style.CursorPointer),
 				).
 				OnClick(func() {
+					if isSel && isImageAttachment(cur.Attachment) {
+						title := cur.Prompt
+						if cur.Attachment != nil && cur.Attachment.Name != "" {
+							title = cur.Attachment.Name
+						}
+						pg.openImageAttachmentPreview(s, cur.Attachment, title)
+						return
+					}
 					pg.mu.Lock()
 					pg.SelectedJobID = cur.ID
 					pg.mu.Unlock()
@@ -354,7 +370,7 @@ func (pg *Page) renderInspector(p design.Palette, s *shell.Shell, selected *jobV
 		Label("media-inspector").
 		TrackScroll(s.ScrollState("media:inspector")).
 		Style(
-			style.Width(284),
+			style.Width(316),
 			style.NoShrink(true),
 			style.Height(style.Percent(100)),
 			style.Padding(16),
@@ -373,7 +389,7 @@ func (pg *Page) renderInspector(p design.Palette, s *shell.Shell, selected *jobV
 				return
 			}
 
-			pg.preview(s, *selected, p, 248, 224)
+			pg.renderInspectorPreview(s, *selected, p)
 			if selected.Attachment != nil {
 				design.Text(selected.Attachment.Name, design.RoleBody, p, style.MaxLines(3))
 				design.Text(selected.metadata(), design.RoleMuted, p)

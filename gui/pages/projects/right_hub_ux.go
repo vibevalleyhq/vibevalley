@@ -113,12 +113,12 @@ func (pg *Page) openSessionWithRuntime(s *shell.Shell, repo *RepoEntry, runtimeI
 
 	if platform.IsAppRunning() {
 		tg.Go("projects-open-session-"+repo.ID, func(_ context.Context) {
-			pg.openWorkspaceSessionRPC(s, repo, newKey)
+			pg.openWorkspaceSession(s, repo, newKey)
 			pg.wakeFromBackground(s)
 		})
 		return ""
 	}
-	return pg.openWorkspaceSessionRPC(s, repo, newKey)
+	return pg.openWorkspaceSession(s, repo, newKey)
 }
 
 func (pg *Page) archiveActiveSessionWithUndo(s *shell.Shell) {

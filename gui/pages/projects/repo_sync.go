@@ -594,7 +594,7 @@ func (pg *Page) finishMount(s *shell.Shell) {
 	pg.bump(s)
 }
 
-func (pg *Page) openWorkspaceSessionRPC(s *shell.Shell, repo *RepoEntry, expectedKey SessionUIKey) string {
+func (pg *Page) openWorkspaceSession(s *shell.Shell, repo *RepoEntry, expectedKey SessionUIKey) string {
 	if repo == nil {
 		return ""
 	}
@@ -765,7 +765,7 @@ func (pg *Page) openWorkspaceSessionRPC(s *shell.Shell, repo *RepoEntry, expecte
 	pg.applyRestoredSessionSignals(nextDraft, nextFile)
 	pg.schedulePersistProjectsState(s)
 
-	pg.loadSessionEventsRPC(s, openedID)
+	pg.loadSessionEvents(s, openedID)
 	pg.bump(s)
 	return openedID
 }

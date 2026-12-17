@@ -132,12 +132,12 @@ func (pg *Page) renderToolbar(s *shell.Shell, p design.Palette, q *inboxQueue, l
 		}
 	}, func() {
 		if len(q.items) > 0 {
-			scope := uxText(s, "本页", "shown")
+			scope := s.Text("本页", "shown")
 			if q.filter == "all" {
-				scope = uxText(s, "全部", "all")
+				scope = s.Text("全部", "all")
 			}
-			markLabel := uxText(s, fmt.Sprintf("标记%s %d 条已读", scope, q.visibleUnread), fmt.Sprintf("Mark %s read (%d)", scope, q.visibleUnread))
-			archiveLabel := uxText(s, fmt.Sprintf("归档%s %d 条", scope, len(q.items)), fmt.Sprintf("Archive %s (%d)", scope, len(q.items)))
+			markLabel := s.Text(fmt.Sprintf("标记%s %d 条已读", scope, q.visibleUnread), fmt.Sprintf("Mark %s read (%d)", scope, q.visibleUnread))
+			archiveLabel := s.Text(fmt.Sprintf("归档%s %d 条", scope, len(q.items)), fmt.Sprintf("Archive %s (%d)", scope, len(q.items)))
 			batch := func(icon, text string) myui.Element {
 				if layout != wide {
 					return design.IconButton(icon, text, false, p)
@@ -172,9 +172,9 @@ func emptyQueue(s *shell.Shell, p design.Palette, filter string, viewport myui.R
 	title, detail := locales.InboxInboxZero(), locales.InboxAllMentionsReviewsAnd()
 	switch filter {
 	case "mentions":
-		title, detail = uxText(s, "没有提及", "No mentions"), uxText(s, "有人在频道里提到你时，消息会出现在这里。", "Messages that mention you will appear here.")
+		title, detail = s.Text("没有提及", "No mentions"), s.Text("有人在频道里提到你时，消息会出现在这里。", "Messages that mention you will appear here.")
 	case "unread":
-		title, detail = uxText(s, "没有未读消息", "No unread messages"), uxText(s, "切换到「全部」查看已读消息。", "Switch to All to see messages you’ve read.")
+		title, detail = s.Text("没有未读消息", "No unread messages"), s.Text("切换到「全部」查看已读消息。", "Switch to All to see messages you’ve read.")
 	}
 	myui.Column().Label("inbox-items-list").Style(
 		style.Width(style.Percent(100)), style.MinHeight(func() float32 { return viewport.Get().Height * .84 }),
@@ -419,11 +419,11 @@ func (pg *Page) renderItemRow(s *shell.Shell, p design.Palette, item protocol.In
 				}
 				actions.Children(func() {
 					if inboxCanInlineReply(item) {
-						design.IconButton("reply", uxText(s, "快速回复 (R)", "Quick Reply (R)"), replyOpen, p).
+						design.IconButton("reply", s.Text("快速回复 (R)", "Quick Reply (R)"), replyOpen, p).
 							Label("inbox-reply-toggle-" + item.Id).OnClick(func() { pg.ToggleInlineReply(s, item.Id) })
 					}
 					design.IconButton("open", locales.InboxOpenTarget(), false, p).OnClick(func() { pg.navigateTarget(s, item) })
-					design.IconButton("archive", uxText(s, "归档 (E)", "Archive (E)"), false, p).Label("Archive " + item.Id).OnClick(func() { pg.ArchiveItem(s, item) })
+					design.IconButton("archive", s.Text("归档 (E)", "Archive (E)"), false, p).Label("Archive " + item.Id).OnClick(func() { pg.ArchiveItem(s, item) })
 				})
 			})
 		})
@@ -473,11 +473,11 @@ func (pg *Page) renderShortcutHints(s *shell.Shell, p design.Palette) {
 		style.Gap(18), style.Justify(style.Center), style.Align(style.Center),
 	).Children(func() {
 		for _, h := range [][2]string{
-			{"J/K", uxText(s, "移动", "Move")},
-			{"E", uxText(s, "归档", "Archive")},
-			{"Enter", uxText(s, "打开", "Open")},
-			{"U", uxText(s, "切换已读", "Toggle read")},
-			{"R", uxText(s, "回复", "Reply")},
+			{"J/K", s.Text("移动", "Move")},
+			{"E", s.Text("归档", "Archive")},
+			{"Enter", s.Text("打开", "Open")},
+			{"U", s.Text("切换已读", "Toggle read")},
+			{"R", s.Text("回复", "Reply")},
 		} {
 			myui.Row().Style(style.Gap(3), style.Align(style.Center)).Children(func() {
 				design.KeyCap(h[0], p)
@@ -496,12 +496,12 @@ func (pg *Page) renderInlineReplyBar(s *shell.Shell, p design.Palette, item prot
 	}
 	draft, busy, problem := reply.draft, reply.sending, reply.problem
 	pg.mu.RUnlock()
-	label := uxText(s, "发送", "Send")
+	label := s.Text("发送", "Send")
 	if item.Target.Kind == protocol.InboxTargetKindIssue && item.Target.Issue != nil {
-		label = uxText(s, "发评论", "Comment")
+		label = s.Text("发评论", "Comment")
 		myui.Dynamic(func() {
 			shell.TrackSeqSig(s.BoardSeq)
-			target := uxText(s, "回复至工单", "Reply to issue")
+			target := s.Text("回复至工单", "Reply to issue")
 			if board := s.Bridge.Board(); board != nil {
 				for _, iss := range board.Issues {
 					if iss.Id == item.Target.Issue.Id {
@@ -514,13 +514,13 @@ func (pg *Page) renderInlineReplyBar(s *shell.Shell, p design.Palette, item prot
 		})
 	}
 	if busy {
-		label = uxText(s, "发送中…", "Sending…")
+		label = s.Text("发送中…", "Sending…")
 	} else if problem != "" {
-		label = uxText(s, "重试", "Retry")
+		label = s.Text("重试", "Retry")
 	}
-	placeholder := uxText(s, "输入回复内容，回车发送…", "Write a quick reply, Enter to send...")
+	placeholder := s.Text("输入回复内容，回车发送…", "Write a quick reply, Enter to send...")
 	if channel != "" {
-		placeholder = uxText(s, "回复 "+channel+"，回车发送…", "Reply in "+channel+" (Enter to send)...")
+		placeholder = s.Text("回复 "+channel+"，回车发送…", "Reply in "+channel+" (Enter to send)...")
 	}
 	submit := func() { pg.SendInlineReply(s, item, draft.Peek()) }
 	myui.Row().

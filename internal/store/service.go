@@ -3,8 +3,11 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"fmt"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
@@ -89,12 +92,12 @@ func OpenServiceConfig(ctx context.Context, cfg db.DatabaseConfig) (*Service, er
 	return newServiceFromDB(d), nil
 }
 
-func (s *Service) Close() error                               { return s.Database.Close() }
-func (s *Service) SetOnDirty(fn func(protocol.SliceMask))     { s.Database.SetOnDirty(fn) }
-func (s *Service) Pool() *db.SqlPool         { return s.Database.Pool() }
-func (s *Service) Backend() db.Backend       { return s.Database.Backend() }
-func (s *Service) Path() string              { return s.Database.Path() }
-func (s *Service) Metrics() *db.QueryMetrics { return s.Database.Metrics() }
+func (s *Service) Close() error                           { return s.Database.Close() }
+func (s *Service) SetOnDirty(fn func(protocol.SliceMask)) { s.Database.SetOnDirty(fn) }
+func (s *Service) Pool() *db.SqlPool                      { return s.Database.Pool() }
+func (s *Service) Backend() db.Backend                    { return s.Database.Backend() }
+func (s *Service) Path() string                           { return s.Database.Path() }
+func (s *Service) Metrics() *db.QueryMetrics              { return s.Database.Metrics() }
 
 func (s *Service) NextSeq(ctx context.Context, name string, atLeast int64) (int64, error) {
 	return s.Database.NextSeq(ctx, name, atLeast)
@@ -401,4 +404,95 @@ func (s *Service) SeedForTest(ctx context.Context, issues []protocol.Issue, sess
 		}
 	}
 	return nil
+}
+
+func sqliteQ(exec db.Executor) *sqlitegen.Queries {
+	return sqlitegen.New(exec)
+}
+
+func nullString(p *string) sql.NullString {
+	if p == nil {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: *p, Valid: true}
+}
+
+func nullInt64(p *int64) sql.NullInt64 {
+	if p == nil {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: *p, Valid: true}
+}
+
+func nullBool(p *bool) sql.NullBool {
+	if p == nil {
+		return sql.NullBool{}
+	}
+	return sql.NullBool{Bool: *p, Valid: true}
+}
+
+func mustJSONStringSlice(items []string) string {
+	if len(items) == 0 {
+		return "[]"
+	}
+	b, _ := json.Marshal(items)
+	return string(b)
+}
+
+var sqliteFTSPrefixes = []string{
+	"channel_message_fts",
+	"memory_fts",
+	"attachment_fts",
+}
+
+func listAppliedServerMigrations(ctx context.Context, pool *db.SqlPool, existing map[string]struct{}) ([]string, error) {
+	if _, ok := existing[ServerMigrationsTable]; !ok {
+		return nil, nil
+	}
+	rows, err := pool.Reader().QueryVal(ctx, fmt.Sprintf(`SELECT version FROM "%s" ORDER BY version`, ServerMigrationsTable))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var versions []string
+	for rows.Next() {
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			return nil, err
+		}
+		versions = append(versions, v)
+	}
+	return versions, rows.Err()
+}
+
+// VerifySchema performs boot-time full column-level verification across all 38 tables
+// (30 business + 2 kit mechanism + 6 durable agent tables), rejecting any missing table,
+// missing column, or unexpected NOT NULL column without default.
+func VerifySchema(ctx context.Context, pool *db.SqlPool, dbPath string) error {
+	existing, err := db.ListExistingTables(ctx, pool, sqliteFTSPrefixes)
+	if err != nil {
+		return wrapErr("list existing tables", err)
+	}
+	applied, err := listAppliedServerMigrations(ctx, pool, existing)
+	if err != nil {
+		return wrapErr("list applied migrations", err)
+	}
+	actualCols, err := db.LoadActualColumns(ctx, pool, existing)
+	if err != nil {
+		return wrapErr("load actual columns", err)
+	}
+	expected := ExpectedFullSchema()
+	drifts := db.CollectDrifts(expected, nil, existing, actualCols)
+	if len(drifts) == 0 {
+		return nil
+	}
+	report := &db.SchemaMismatchReport{
+		Backend:           pool.Backend(),
+		DBPath:            dbPath,
+		MigrationsTable:   ServerMigrationsTable,
+		LegacyUntracked:   false,
+		AppliedMigrations: applied,
+		Drifts:            drifts,
+	}
+	return errSchemaMismatch(report)
 }

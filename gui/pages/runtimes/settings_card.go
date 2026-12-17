@@ -109,7 +109,7 @@ func renderRuntimeSettingsCard(s *shell.Shell, p design.Palette, st *Page, rt pr
 						design.Icon("choose", 12, p.Faint)
 					})
 				if len(models) > 0 {
-					menu.Popup(216, func() {
+					menu.Popup(design.MenuWidthStandard, func() {
 						menu.Item("", locales.RuntimesRuntimeDefault(), "", false, func() {
 							next := rt.Settings
 							next.DefaultModel = ""

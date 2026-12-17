@@ -1,7 +1,6 @@
 package media
 
 import (
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -42,10 +41,12 @@ func includeLibrary(jobs []jobViewRow, items []protocol.LibraryItem) []jobViewRo
 		}
 		row := jobViewRow{ID: "library:" + a.Id, InLibrary: true, Attachment: &a, Category: FilterAll, KindIcon: "media", KindLabel: locales.MediaMediaLibrary(), Prompt: a.Name, DetailSummary: a.Name, Source: string(item.Origin.Kind), Phase: string(protocol.MediaPhaseReady), CreatedAt: item.AddedAt, UpdatedAt: item.LastAt}
 		switch {
-		case strings.HasPrefix(a.Type, "image/"):
+		case isImageAttachment(&a):
 			row.Category, row.KindIcon, row.KindLabel = FilterImage, "image", locales.MediaImage()
-		case strings.HasPrefix(a.Type, "audio/"):
+		case isAudioAttachment(&a):
 			row.Category, row.KindIcon, row.KindLabel = FilterAudio, "audio", locales.MediaAudio()
+		case isVideoAttachment(&a):
+			row.Category, row.KindIcon, row.KindLabel = FilterAll, "video", locales.NotesSlashVideo()
 		}
 		jobs = append(jobs, row)
 	}

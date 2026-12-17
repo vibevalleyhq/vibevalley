@@ -78,8 +78,19 @@ func AllFileIconKinds() []FileIconKind {
 }
 
 // Custom 24x24 vector silhouettes designed specifically for 11px-16px legibility.
-// Kinds omitted here delegate directly to their matching workbench icon ("folder", "image", etc.).
+// Folders use a balanced 1:1 square proportion (16x16 in the 24x24 grid) rather than a flat landscape box.
+// Kinds omitted here delegate directly to their matching workbench icon ("image", "archive", etc.).
 var customFileIconShapes = map[FileIconKind][]IconShape{
+	FileKindFolder: {
+		{D: "M4 6.4C4 5.07 5.07 4 6.4 4H9.35C10.05 4 10.7 4.34 11.1 4.92L12.02 6.26C12.28 6.64 12.71 6.86 13.17 6.86H17.6C18.93 6.86 20 7.93 20 9.26V17.6C20 18.93 18.93 20 17.6 20H6.4C5.07 20 4 18.93 4 17.6V6.4Z", Fill: true, Opacity: 0.16},
+		strokedRoundIcon("M4 6.4C4 5.07 5.07 4 6.4 4H9.35C10.05 4 10.7 4.34 11.1 4.92L12.02 6.26C12.28 6.64 12.71 6.86 13.17 6.86H17.6C18.93 6.86 20 7.93 20 9.26V17.6C20 18.93 18.93 20 17.6 20H6.4C5.07 20 4 18.93 4 17.6V6.4Z", 1.55),
+		{D: "M4.5 9.8H19.5", Stroke: 1.25, Cap: LineCapRound, Join: LineJoinRound, Opacity: 0.42},
+	},
+	FileKindFolderOpen: {
+		{D: "M4.3 18.2L5.85 11.35C6.12 10.18 7.16 9.35 8.36 9.35H18.85C20.16 9.35 21.1 10.6 20.76 11.86L19.35 18.12C19.08 19.22 18.08 20 16.95 20H6.05C4.88 20 4.04 19.34 4.3 18.2Z", Fill: true, Opacity: 0.22},
+		strokedRoundIcon("M4 17.5V6.4C4 5.07 5.07 4 6.4 4H9.35C10.05 4 10.7 4.34 11.1 4.92L12.02 6.26C12.28 6.64 12.71 6.86 13.17 6.86H17.6C18.93 6.86 20 7.93 20 9.26V9.4", 1.55),
+		strokedRoundIcon("M4.3 18.2L5.85 11.35C6.12 10.18 7.16 9.35 8.36 9.35H18.85C20.16 9.35 21.1 10.6 20.76 11.86L19.35 18.12C19.08 19.22 18.08 20 16.95 20H6.05C4.88 20 4.04 19.34 4.3 18.2Z", 1.55),
+	},
 	FileKindGo: {
 		strokedRoundIcon("M2.2 9.5H5.8", 1.65),
 		strokedRoundIcon("M1.6 12.5H4.8", 1.65),

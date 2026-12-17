@@ -47,11 +47,6 @@ func nonemptyPtr(s string) *string {
 	return &v
 }
 
-func strPtr(s string) *string {
-	v := s
-	return &v
-}
-
 func int64Ptr(v int64) *int64 {
 	x := v
 	return &x

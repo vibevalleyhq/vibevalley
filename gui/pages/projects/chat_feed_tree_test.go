@@ -51,3 +51,25 @@ func TestBuildChatFeedRowsSynthesizesHeaderForHeadlessToolRun(t *testing.T) {
 		t.Fatalf("rowIndexBySeq[7] = %d, want 7", got)
 	}
 }
+
+func TestSpineActiveHighlightsOnlyFinalRunningSegment(t *testing.T) {
+	sh := &shell.Shell{Locale: protocol.LocaleEn}
+	entries := []ChatFeedEntry{
+		{Step: &protocol.SessionEvent{Seq: 1, Type: protocol.SessionEventTypeAssistantThinking, Text: "step 1"}},
+		{Step: &protocol.SessionEvent{Seq: 2, Type: protocol.SessionEventTypeToolCall, Tool: new("Read"), Input: new(`{"file_path":"a.go"}`), Ok: new(true)}},
+		{Step: &protocol.SessionEvent{Seq: 3, Type: protocol.SessionEventTypeAssistantThinking, Text: "step 2"}},
+		{Step: &protocol.SessionEvent{Seq: 4, Type: protocol.SessionEventTypeToolCall, Tool: new("Bash"), Input: new(`{"command":"go test"}`), Ok: nil}},
+	}
+	rows, _ := buildChatFeedRows(sh, ChatFeedOptions{SessionID: "s1", Working: true}, entries, nil)
+	if len(rows) != 4 {
+		t.Fatalf("expected 4 spine rows, got %d", len(rows))
+	}
+	for i := 0; i < 3; i++ {
+		if rows[i].SpineActive {
+			t.Fatalf("expected earlier completed row %d to stay calm (SpineActive=false)", i)
+		}
+	}
+	if !rows[3].SpineActive {
+		t.Fatalf("expected final running row 3 to have SpineActive=true")
+	}
+}

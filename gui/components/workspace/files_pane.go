@@ -248,7 +248,7 @@ func renderTreeColumn(p design.Palette, props FilesPaneProps, showResume bool, b
 								design.Ellipsis(lastOpen.Title, design.RoleCode, p, style.TextColor(p.Accent), style.Grow(1), style.MinWidth(0))
 							})
 					} else {
-						design.Icon("repos", 13.5, p.Muted)
+						design.FileIcon(props.RepoName, true, true, 16, p)
 						design.Ellipsis(props.RepoName, design.RoleBody, p,
 							style.FontSize(12.5),
 							style.FontWeight(design.FontWeightMedium),

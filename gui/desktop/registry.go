@@ -224,6 +224,9 @@ func NewWorkbench() *Workbench {
 	w.Notes.OnOpenImageLightbox = func(_ *shell.Shell, filePath, title string) {
 		w.Lightbox.Open(filePath, title)
 	}
+	w.Media.OnOpenImageLightbox = func(_ *shell.Shell, filePath, title string) {
+		w.Lightbox.Open(filePath, title)
+	}
 	w.Notes.OnOpenShareCard = func(_ *shell.Shell, title, text string) {
 		w.ShareStudio.Open(sharecard.ShareCardConfig{
 			Text:        text,
@@ -501,6 +504,7 @@ func (w *Workbench) Close() {
 	channelsPg := w.Channels
 	settingsPg := w.Settings
 	farmPg := w.Farm
+	mediaPg := w.Media
 	shareStudio := w.ShareStudio
 	lightbox := w.Lightbox
 	w.mu.Unlock()
@@ -535,6 +539,9 @@ func (w *Workbench) Close() {
 	}
 	if farmPg != nil {
 		farmPg.Close()
+	}
+	if mediaPg != nil {
+		mediaPg.Close()
 	}
 }
 

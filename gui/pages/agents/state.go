@@ -16,6 +16,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/pinyin"
 )
 
 // Page owns UI state, editors, and template adoption state for `/agents`.
@@ -33,10 +34,13 @@ type Page struct {
 	runtimes             []protocol.RuntimeInfo
 	roleFilter           string // "all" | "orchestrator" | "worker"
 	Search               *myui.Signal[string]
+	sidebarWidth         *myui.Signal[float32]
 	showUnavailable      bool
 	templatesOpen        bool
 	templateCategory     string // "all" | "engineering" | "product" | "research" | "orchestration"
 	selectedAgentID      string
+	userClosedDetail     bool
+	detailTab            string // "config" | "memory" | "ops"
 	editSyncedID         string
 	editName             *myui.Signal[string]
 	editCode             *myui.Signal[string]
@@ -73,6 +77,8 @@ func New() *Page {
 	return &Page{
 		roleFilter:           "all",
 		Search:               myui.NewSignal(""),
+		sidebarWidth:         myui.NewSignal[float32](308),
+		detailTab:            "config",
 		templateCategory:     "all",
 		editName:             myui.NewSignal(""),
 		editCode:             myui.NewSignal(""),
@@ -195,6 +201,8 @@ func (st *Page) LocateAgent(s *shell.Shell, agentID string) bool {
 	for _, ag := range st.agents {
 		if strings.EqualFold(ag.Id, target) || (ag.Code != "" && strings.EqualFold(ag.Code, target)) {
 			st.selectedAgentID = ag.Id
+			st.userClosedDetail = false
+			st.templatesOpen = false
 			st.confirmDeleteAgentID = ""
 			syncAgentEditorLocked(st, ag)
 			found = true
@@ -203,6 +211,8 @@ func (st *Page) LocateAgent(s *shell.Shell, agentID string) bool {
 	}
 	if !found {
 		st.selectedAgentID = target
+		st.userClosedDetail = false
+		st.templatesOpen = false
 		st.editSyncedID = ""
 	}
 	st.mu.Unlock()
@@ -216,8 +226,12 @@ func selectAgentItem(st *Page, ag protocol.Agent) {
 	st.mu.Lock()
 	if st.selectedAgentID != ag.Id {
 		st.confirmDeleteAgentID = ""
+		st.lastActionNotice = ""
+		st.lastActionIsErr = false
 	}
 	st.selectedAgentID = ag.Id
+	st.userClosedDetail = false
+	st.templatesOpen = false
 	if st.editSyncedID != ag.Id {
 		syncAgentEditorLocked(st, ag)
 	}
@@ -225,16 +239,7 @@ func selectAgentItem(st *Page, ag protocol.Agent) {
 }
 
 func toggleSelectAgent(st *Page, ag protocol.Agent) {
-	st.mu.Lock()
-	if st.selectedAgentID == ag.Id {
-		st.selectedAgentID = ""
-	} else {
-		st.selectedAgentID = ag.Id
-		if st.editSyncedID != ag.Id {
-			syncAgentEditorLocked(st, ag)
-		}
-	}
-	st.mu.Unlock()
+	selectAgentItem(st, ag)
 }
 
 func ensureAgentsLoaded(s *shell.Shell, st *Page, force bool) {
@@ -401,6 +406,9 @@ func toggleAgentEnabled(s *shell.Shell, st *Page, id string) {
 	updated := st.agents[idx]
 	updated.Enabled = !updated.Enabled
 	st.agents[idx] = updated
+	if st.editSyncedID == id {
+		st.editEnabled = updated.Enabled
+	}
 	st.mu.Unlock()
 
 	if s == nil || s.Bridge == nil {
@@ -529,10 +537,10 @@ func filterAgentsByQuery(list []protocol.Agent, runtimes map[string]protocol.Run
 	out := make([]protocol.Agent, 0, len(list))
 	for _, ag := range list {
 		rtLabel := runtimes[ag.Runtime].Preset.Label
-		hay := strings.ToLower(strings.Join([]string{
+		hay := strings.Join([]string{
 			ag.Code, ag.Name, ag.Duty, ag.Runtime, rtLabel, ag.Model, strings.Join(ag.Tags, " "),
-		}, " "))
-		if strings.Contains(hay, needle) {
+		}, " ")
+		if strings.Contains(strings.ToLower(hay), needle) || pinyin.Match(hay, needle) {
 			out = append(out, ag)
 		}
 	}
@@ -553,10 +561,10 @@ func filterTemplatesByRoleAndQuery(list []protocol.AgentTemplate, roleFilter, ne
 			if tpl.Style != nil {
 				styleTxt = *tpl.Style
 			}
-			hay := strings.ToLower(strings.Join([]string{
+			hay := strings.Join([]string{
 				tpl.Id, tpl.Name, tpl.Duty, styleTxt, tpl.Runtime, strings.Join(tpl.Tags, " "),
-			}, " "))
-			if !strings.Contains(hay, needle) {
+			}, " ")
+			if !strings.Contains(strings.ToLower(hay), needle) && !pinyin.Match(hay, needle) {
 				continue
 			}
 		}

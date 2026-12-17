@@ -126,13 +126,6 @@ func ptrTrimmed(s string) *string {
 	return &v
 }
 
-// strPtr returns a pointer to s.
-//
-//go:fix inline
-func strPtr(s string) *string {
-	return new(s)
-}
-
 // boolPtr returns a pointer to b.
 //
 //go:fix inline
