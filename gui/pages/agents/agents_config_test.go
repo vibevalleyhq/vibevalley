@@ -63,6 +63,20 @@ func TestAgentConfigFormUpdatesFullProfile(t *testing.T) {
 	}
 	tester.Frame()
 
+	// Even when the live RuntimeInfo for claude has Models == nil, fallback models must be selectable.
+	if _, ok := tester.Find("agent-edit-model"); !ok {
+		t.Fatalf("expected agent-edit-model dropdown trigger")
+	}
+	if _, ok := tester.Find("agent-edit-model-chip-claude-sonnet-4-6"); !ok {
+		t.Fatalf("expected fallback claude model chip when runtime.Models is nil")
+	}
+	if _, ok := tester.Find("agent-edit-workdir"); !ok {
+		t.Fatalf("expected agent-edit-workdir dropdown trigger")
+	}
+	if _, ok := tester.Find("agent-edit-workdir-pick"); !ok {
+		t.Fatalf("expected agent-edit-workdir-pick folder picker button")
+	}
+
 	pg.editCode.Set("@backend")
 	pg.editWorkdir.Set("/tmp/core-repo")
 	pg.editPersona.Set("Always verify with go test before replying.")

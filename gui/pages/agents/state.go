@@ -42,7 +42,9 @@ type Page struct {
 	editCode             *myui.Signal[string]
 	editDuty             *myui.Signal[string]
 	editModel            *myui.Signal[string]
+	editModelOpen        *myui.Signal[bool]
 	editWorkdir          *myui.Signal[string]
+	editWorkdirOpen      *myui.Signal[bool]
 	editPersona          *myui.Signal[string]
 	editRuntime          string
 	editEffort           string
@@ -76,7 +78,9 @@ func New() *Page {
 		editCode:             myui.NewSignal(""),
 		editDuty:             myui.NewSignal(""),
 		editModel:            myui.NewSignal(""),
+		editModelOpen:        myui.NewSignal(false),
 		editWorkdir:          myui.NewSignal(""),
+		editWorkdirOpen:      myui.NewSignal(false),
 		editPersona:          myui.NewSignal(""),
 		editToolsets:         make(map[protocol.Toolset]bool),
 		EvalWantInput:        myui.NewSignal(""),
