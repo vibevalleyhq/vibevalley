@@ -387,11 +387,35 @@ func TestClipboardImageCopyAndPasteResolution(t *testing.T) {
 	if imgs := ClipboardReadPastedImages("hello world"); len(imgs) != 0 {
 		t.Fatalf("expected plain text paste not to be intercepted, got %+v", imgs)
 	}
+	// Browser / IM "Copy Image" with companion URL or filename still resolves the raw clipboard image.
+	if imgs := ClipboardReadPastedImages("https://cdn.example.com/shot.png"); len(imgs) != 1 || !bytes.Equal(imgs[0].Data, pngBytes) {
+		t.Fatalf("expected companion image URL to resolve raw clipboard image, got %+v", imgs)
+	}
+	if imgs := ClipboardReadPastedImages("screenshot.png"); len(imgs) != 1 || !bytes.Equal(imgs[0].Data, pngBytes) {
+		t.Fatalf("expected companion image filename to resolve raw clipboard image, got %+v", imgs)
+	}
+	// SaveClipboardTempImage writes pure-clipboard bytes to a local staging file.
+	savedPath, err := SaveClipboardTempImage("shot.png", pngBytes)
+	if err != nil {
+		t.Fatalf("SaveClipboardTempImage: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Remove(savedPath) })
+	if got, err := os.ReadFile(savedPath); err != nil || !bytes.Equal(got, pngBytes) {
+		t.Fatalf("expected saved temp clipboard image to match bytes, err=%v len=%d", err, len(got))
+	}
 
-	// 2. Finder-copied image file path resolves even when macOS puts filename in text clipboard.
+	// 2. Finder-copied image & video file paths resolve via ClipboardReadPastedFiles without reading video bytes.
 	tmpImg := filepath.Join(t.TempDir(), "shot.png")
 	if err := os.WriteFile(tmpImg, pngBytes, 0o600); err != nil {
 		t.Fatalf("write temp image: %v", err)
+	}
+	tmpVid := filepath.Join(t.TempDir(), "demo.mp4")
+	if err := os.WriteFile(tmpVid, []byte("fake-mp4"), 0o600); err != nil {
+		t.Fatalf("write temp video: %v", err)
+	}
+	SetHeadlessClipboardFiles([]string{tmpVid})
+	if files := ClipboardReadPastedFiles("demo.mp4"); len(files) != 1 || files[0] != tmpVid {
+		t.Fatalf("expected Finder-copied video path, got %+v", files)
 	}
 	SetHeadlessClipboardFiles([]string{tmpImg})
 	filePasted := ClipboardReadPastedImages("shot.png")

@@ -117,10 +117,133 @@ func isSpineProcessRow(item chatFeedRowItem, payload *chatFeedPayloadCache) bool
 	}
 }
 
-func assignChatFeedSpineLinks(rows []chatFeedRowItem, payload *chatFeedPayloadCache) {
+func isThinkingSpineRow(item chatFeedRowItem, payload *chatFeedPayloadCache) bool {
+	if item.Kind != chatFeedRowStep || payload == nil {
+		return false
+	}
+	entry, ok := payload.entryByKey[item.Key]
+	return ok && entry.Step != nil && entry.Step.Type == protocol.SessionEventTypeAssistantThinking
+}
+
+func summarizeLeadingToolBatch(batch []chatFeedRowItem, payload *chatFeedPayloadCache, zh bool) (icon, heading string, working bool) {
+	var total int
+	var commonKind ToolPreviewKind
+	mixed := false
+
+	addKind := func(k ToolPreviewKind) {
+		total++
+		if total == 1 {
+			commonKind = k
+		} else if commonKind != k {
+			mixed = true
+		}
+	}
+
+	for _, row := range batch {
+		if row.Working || row.Streaming {
+			working = true
+		}
+		if row.Kind == chatFeedRowEditGroup {
+			entries := payload.editGroupsByKey[row.Key]
+			for range entries {
+				addKind(ToolPreviewEdit)
+			}
+			continue
+		}
+		if entry, ok := payload.entryByKey[row.Key]; ok && entry.Step != nil {
+			addKind(BuildToolPreview(*entry.Step).Kind)
+		}
+	}
+
+	if total <= 0 {
+		total = len(batch)
+	}
+	if mixed {
+		icon = "bolt"
+		if working {
+			return icon, design.PickLocale(zh, "正在执行步骤…", "Running steps…"), true
+		}
+		if total == 1 {
+			return icon, design.PickLocale(zh, "执行步骤", "Ran 1 step"), false
+		}
+		return icon, design.PickLocale(zh, fmt.Sprintf("执行了 %d 个步骤", total), fmt.Sprintf("Ran %d steps", total)), false
+	}
+	switch commonKind {
+	case ToolPreviewRead:
+		icon = "file"
+		if working {
+			return icon, design.PickLocale(zh, "正在读取文件…", "Reading files…"), true
+		}
+		if total == 1 {
+			return icon, design.PickLocale(zh, "读取了 1 个文件", "Read 1 file"), false
+		}
+		return icon, design.PickLocale(zh, fmt.Sprintf("读取了 %d 个文件", total), fmt.Sprintf("Read %d files", total)), false
+	case ToolPreviewSearch:
+		icon = "search"
+		if working {
+			return icon, design.PickLocale(zh, "正在搜索代码…", "Searching codebase…"), true
+		}
+		if total == 1 {
+			return icon, design.PickLocale(zh, "执行了 1 次搜索", "Ran 1 search"), false
+		}
+		return icon, design.PickLocale(zh, fmt.Sprintf("执行了 %d 次搜索", total), fmt.Sprintf("Ran %d searches", total)), false
+	case ToolPreviewBash:
+		icon = "terminal"
+		if working {
+			return icon, design.PickLocale(zh, "正在执行命令…", "Running commands…"), true
+		}
+		if total == 1 {
+			return icon, design.PickLocale(zh, "执行了 1 条命令", "Ran 1 command"), false
+		}
+		return icon, design.PickLocale(zh, fmt.Sprintf("执行了 %d 条命令", total), fmt.Sprintf("Ran %d commands", total)), false
+	case ToolPreviewEdit:
+		icon = "edit"
+		if working {
+			return icon, design.PickLocale(zh, "正在修改文件…", "Editing files…"), true
+		}
+		if total == 1 {
+			return icon, design.PickLocale(zh, "修改了 1 个文件", "Edited 1 file"), false
+		}
+		return icon, design.PickLocale(zh, fmt.Sprintf("修改了 %d 处文件", total), fmt.Sprintf("Edited %d files", total)), false
+	default:
+		icon = "bolt"
+		if working {
+			return icon, design.PickLocale(zh, "正在执行步骤…", "Running steps…"), true
+		}
+		if total == 1 {
+			return icon, design.PickLocale(zh, "执行了 1 个步骤", "Ran 1 step"), false
+		}
+		return icon, design.PickLocale(zh, fmt.Sprintf("执行了 %d 个步骤", total), fmt.Sprintf("Ran %d steps", total)), false
+	}
+}
+
+func assignChatFeedSpineLinks(rows []chatFeedRowItem, payload *chatFeedPayloadCache, sid string, zh bool, repoID string) []chatFeedRowItem {
+	out := make([]chatFeedRowItem, 0, len(rows)+4)
+	if payload != nil {
+		clear(payload.rowIndexBySeq)
+	}
+	recordRow := func(r chatFeedRowItem) {
+		idx := len(out)
+		out = append(out, r)
+		if payload == nil {
+			return
+		}
+		switch r.Kind {
+		case chatFeedRowStep:
+			payload.rowIndexBySeq[r.Seq] = idx
+		case chatFeedRowEditGroup:
+			for _, e := range payload.editGroupsByKey[r.Key] {
+				if e.Step != nil {
+					payload.rowIndexBySeq[e.Step.Seq] = idx
+				}
+			}
+		}
+	}
+
 	i := 0
 	for i < len(rows) {
 		if !isSpineProcessRow(rows[i], payload) {
+			recordRow(rows[i])
 			i++
 			continue
 		}
@@ -128,22 +251,47 @@ func assignChatFeedSpineLinks(rows []chatFeedRowItem, payload *chatFeedPayloadCa
 		for i < len(rows) && isSpineProcessRow(rows[i], payload) {
 			i++
 		}
-		end := i - 1
+		run := rows[start:i]
+
+		// When a contiguous process run starts with tool calls instead of a Thinking block,
+		// synthesize a trunk-aligned root header slot so the first tool branch never hangs off empty space.
+		group := make([]chatFeedRowItem, 0, len(run)+1)
+		if !isThinkingSpineRow(run[0], payload) {
+			leadEnd := 1
+			for leadEnd < len(run) && !isThinkingSpineRow(run[leadEnd], payload) {
+				leadEnd++
+			}
+			icon, heading, working := summarizeLeadingToolBatch(run[:leadEnd], payload, zh)
+			group = append(group, chatFeedRowItem{
+				Key:         sid + "|step-hdr:" + strconv.FormatInt(run[0].Seq, 10),
+				SessionID:   sid,
+				Kind:        chatFeedRowProcessHeader,
+				Seq:         run[0].Seq,
+				Working:     working,
+				HasTaskHud:  run[0].HasTaskHud,
+				Zh:          zh,
+				RepoID:      repoID,
+				HeaderIcon:  icon,
+				HeaderLabel: heading,
+			})
+		}
+		group = append(group, run...)
 
 		lastWorkingIdx := -1
-		for k := start; k <= end; k++ {
-			if rows[k].Working || rows[k].Streaming {
+		for k := range group {
+			if group[k].Working || group[k].Streaming {
 				lastWorkingIdx = k
 			}
 		}
-
-		for k := start; k <= end; k++ {
-			rows[k].SpineEnabled = true
-			rows[k].SpineAbove = k > start
-			rows[k].SpineBelow = k < end
-			rows[k].SpineActive = lastWorkingIdx >= 0 && k <= lastWorkingIdx
+		for k := range group {
+			group[k].SpineEnabled = true
+			group[k].SpineAbove = k > 0
+			group[k].SpineBelow = k < len(group)-1
+			group[k].SpineActive = lastWorkingIdx >= 0 && k <= lastWorkingIdx
+			recordRow(group[k])
 		}
 	}
+	return out
 }
 
 func renderChatEditGroupRow(

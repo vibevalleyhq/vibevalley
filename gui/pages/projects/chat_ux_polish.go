@@ -22,6 +22,7 @@ const (
 	chatFeedRowLoadEarlier chatFeedRowKind = iota
 	chatFeedRowStep
 	chatFeedRowEditGroup
+	chatFeedRowProcessHeader
 	chatFeedRowNextSteps
 	chatFeedRowOptimisticMsg
 	chatFeedRowSubagentTranscript
@@ -58,6 +59,8 @@ type chatFeedRowItem struct {
 	RepoID          string
 	WorkSummaryText string
 	WorkStartMs     int64
+	HeaderIcon      string
+	HeaderLabel     string
 }
 
 type chatFeedPayloadCache struct {

@@ -25,7 +25,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 	composerPanelSig := getChannelUXLocked(ex).rightPanelOpenSig
 	pg.extraMu.Unlock()
 	ready := func(tl TimelineSnapshot) bool {
-		// An unavailable orchestrator still permits messages between people.
+		// An unavailable runtime still permits messages between teammates.
 		if s.Bridge == nil || tl.ActiveID == "" || tl.ActiveCh == nil || tl.ActiveCh.Id != tl.ActiveID || tl.ActiveCh.Archived != nil {
 			return false
 		}
@@ -53,14 +53,18 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 			pg.RenderComposerAutocomplete(s, p)
 			myui.Dynamic(func() {
 				pg.track(s)
+				trackChannelTimeline(s, ex.timelineRev)
 				pg.mu.RLock()
 				curChID := pg.SelectedChannelID
 				pg.mu.RUnlock()
+				var chanSessions []protocol.SessionView
 				if s != nil && s.Bridge != nil {
 					if ss := s.Bridge.Sessions(); ss != nil {
-						pg.renderChannelLiveActivityBar(s, p, curChID, FilterSessionsForChannel(ss.Sessions, curChID))
+						chanSessions = FilterSessionsForChannel(ss.Sessions, curChID)
+						pg.renderChannelLiveActivityBar(s, p, curChID, chanSessions)
 					}
 				}
+				pg.renderChannelUnaddressedHintBar(s, p, ex, pg.snapshotChannelTimeline(s), chanSessions)
 				pg.RenderChannelReplyingBanner(s, p)
 				pg.extraMu.Lock()
 				notice := ex.deliveryError
@@ -223,11 +227,51 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 							if !ready(pg.snapshotChannelTimeline(s)) {
 								return false
 							}
+							if files := platform.ClipboardReadPastedFiles(pastedText); len(files) > 0 {
+								const maxInlineBytes int64 = 10 << 20
+								var pathRefs []string
+								for _, fp := range files {
+									info, err := os.Stat(fp)
+									if err != nil || info.IsDir() || info.Size() > maxInlineBytes || isChannelVideoExt(fp) {
+										pathRefs = append(pathRefs, fp)
+										continue
+									}
+									raw, readErr := os.ReadFile(fp)
+									if readErr != nil || len(raw) == 0 {
+										pathRefs = append(pathRefs, fp)
+										continue
+									}
+									mt := http.DetectContentType(raw)
+									_ = pg.UploadChannelAttachment(s, filepath.Base(fp), mt, raw)
+								}
+								if len(pathRefs) > 0 {
+									cur := strings.TrimSpace(pg.ChannelDraft.Peek())
+									joined := strings.Join(pathRefs, " ")
+									if cur != "" {
+										pg.ChannelDraft.Set(cur + " " + joined)
+									} else {
+										pg.ChannelDraft.Set(joined)
+									}
+								}
+								return true
+							}
 							imgs := platform.ClipboardReadPastedImages(pastedText)
 							if len(imgs) == 0 {
 								return false
 							}
+							const maxInlineBytes int64 = 10 << 20
 							for _, img := range imgs {
+								if int64(len(img.Data)) > maxInlineBytes {
+									if saved, err := platform.SaveClipboardTempImage(img.Name, img.Data); err == nil {
+										cur := strings.TrimSpace(pg.ChannelDraft.Peek())
+										if cur != "" {
+											pg.ChannelDraft.Set(cur + " " + saved)
+										} else {
+											pg.ChannelDraft.Set(saved)
+										}
+									}
+									continue
+								}
 								_ = pg.UploadChannelAttachment(s, img.Name, img.Mime, img.Data)
 							}
 							return true
@@ -452,10 +496,10 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 											design.Icon("stop", 12, p.OnAccent)
 										})
 								} else {
-									sendBg := p.Accent.Alpha(0.12)
-									sendFg := p.Accent
-									sendBorder := style.Transparent
-									sendOpacity := float32(0.8)
+									sendBg := p.Hover
+									sendFg := p.Faint
+									sendBorder := p.Line
+									sendOpacity := float32(0.85)
 									if canSend {
 										sendBg = p.Accent
 										sendFg = p.OnAccent
@@ -500,13 +544,11 @@ func (pg *Page) channelAutocompleteCandidates(s *shell.Shell, match ChannelTrigg
 	case '@':
 		ex := pg.getExtra()
 		pg.ensureChannelBindingMetaLoaded(s, ex)
-		var sessions []protocol.SessionView
-		if s != nil && s.Bridge != nil {
-			if ss := s.Bridge.Sessions(); ss != nil {
-				sessions = ss.Sessions
-			}
+		var memberIDs []string
+		if tl := pg.snapshotChannelTimeline(s); tl.ActiveCh != nil && tl.ActiveCh.Members != nil {
+			memberIDs = *tl.ActiveCh.Members
 		}
-		return FilterChannelNameables(BuildChannelAgentMentionCandidates(pg.availableChannelAgents(ex), sessions), match.Query)
+		return FilterChannelNameables(BuildChannelAgentMentionCandidates(pg.availableChannelAgents(ex), memberIDs), match.Query)
 	default:
 		var issues []protocol.Issue
 		if s != nil && s.Bridge != nil {
@@ -720,4 +762,13 @@ func (pg *Page) RenderChannelReplyingBanner(s *shell.Shell, p design.Palette) {
 					design.Icon("close", 11, p.Muted)
 				})
 		})
+}
+
+func isChannelVideoExt(fp string) bool {
+	switch strings.ToLower(filepath.Ext(strings.TrimSpace(fp))) {
+	case ".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi", ".wmv", ".flv":
+		return true
+	default:
+		return false
+	}
 }

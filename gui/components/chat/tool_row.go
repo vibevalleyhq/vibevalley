@@ -350,18 +350,8 @@ func ToolPreviewBody(p design.Palette, props ToolUseBarProps) {
 
 			case ToolPreviewSearch:
 				hasRich = true
-				if pv.Subtitle != "" || pv.SearchDir != "" || pv.SearchGlob != "" || len(pv.SearchGroups) > 0 {
-					SearchSourceList(SearchSourceListProps{
-						Query:        pv.Subtitle,
-						Dir:          pv.SearchDir,
-						Glob:         pv.SearchGlob,
-						CodeGroups:   pv.SearchGroups,
-						HasWorkspace: props.HasWorkspace,
-						OnOpenFile:   props.OnOpenFile,
-						LabelPrefix:  fmt.Sprintf("chat-tool-search-%d", props.Seq),
-					}, p)
-				} else if pv.Output != "" {
-					design.Text(TruncateRunes(pv.Output, 600), design.RoleCode, p, style.TextColor(p.Muted))
+				if pv.Output != "" {
+					renderToolOutputBox(p, props, pv.Output, pv.Failed, 1600)
 				}
 
 			case ToolPreviewWeb:
@@ -539,8 +529,6 @@ func renderToolOutputBox(p design.Palette, props ToolUseBarProps, rawOutput stri
 		cleaned:        cleaned,
 		fg:             fg,
 		previewLimit:   previewLimit,
-		locsSeq:        props.Seq,
-		hasWorkspace:   props.HasWorkspace,
 		outputExpanded: props.OutputExpanded,
 		outputCopied:   props.OutputCopied,
 		zh:             props.Zh,
@@ -548,42 +536,7 @@ func renderToolOutputBox(p design.Palette, props ToolUseBarProps, rawOutput stri
 		expandLabel:    fmt.Sprintf("chat-tool-out-expand-%d", props.Seq),
 		onCopy:         onCopy,
 		onToggle:       props.OnToggleOutput,
-		onOpenFile:     props.OnOpenFile,
 	})
-}
-
-func renderOutputLocationChips(p design.Palette, seq int64, cleaned string, onOpenFile func(string)) {
-	locs := ExtractOutputFileLocations(cleaned, 6)
-	if len(locs) == 0 {
-		return
-	}
-	myui.Row().
-		Label(fmt.Sprintf("chat-tool-locs-%d", seq)).
-		Style(style.Wrap(true), style.Align(style.Center), style.Gap(5)).
-		Children(func() {
-			for idx, loc := range locs {
-				l := loc
-				tip := l.Path
-				if l.Line > 0 {
-					tip = fmt.Sprintf("%s:%d", l.Path, l.Line)
-				}
-				myui.ButtonBase().
-					Label(fmt.Sprintf("chat-tool-loc-%d-%d", seq, idx)).
-					Tooltip(tip).
-					Style(style.Direction(style.Horizontal), style.Height(22), style.PaddingX(7), style.Gap(4), style.Align(style.Center), style.Radius(5), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
-					OnClick(func() {
-						target := l.Path
-						if l.Line > 0 {
-							target = fmt.Sprintf("%s:%d", target, l.Line)
-						}
-						onOpenFile(target)
-					}).
-					Children(func() {
-						design.FileIcon(l.Path, false, false, 11.5, p)
-						myui.Text(l.Label).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Ink), style.SingleLine(true))
-					})
-			}
-		})
 }
 
 func renderInlineTodoPreview(p design.Palette, pv ToolPreviewData) {
