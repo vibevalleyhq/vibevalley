@@ -389,3 +389,57 @@ func TestDetectVagueSpineName(t *testing.T) {
 		}
 	}
 }
+
+func TestPlatformBuildTagSeamDetection(t *testing.T) {
+	dir := t.TempDir()
+	darwinFile := filepath.Join(dir, "driver_darwin.go")
+	otherFile := filepath.Join(dir, "driver_other.go")
+	plainFile := filepath.Join(dir, "plain.go")
+	if err := os.WriteFile(darwinFile, []byte("//go:build darwin\npackage p\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(plainFile, []byte("package p\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if isPlatformBuildTagSeam(plainFile) {
+		t.Fatal("plain file must not be detected as platform build-tag seam")
+	}
+	if isPlatformBuildTagSeam(darwinFile) {
+		t.Fatal("single build-tagged file without sibling OS impl must not be detected as platform seam")
+	}
+	if err := os.WriteFile(otherFile, []byte("//go:build !darwin\npackage p\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !isPlatformBuildTagSeam(darwinFile) {
+		t.Fatal("expected darwin + !darwin sibling pair to be detected as platform build-tag seam")
+	}
+}
+
+func TestHealthScoreDensityTailPenaltyIsScaleInvariantAndLive(t *testing.T) {
+	makeReport := func(total, extreme, high int) *DepthReport {
+		return &DepthReport{
+			Summary: DepthSummary{
+				PackagesAnalyzed: 100,
+				HealthyPackages:  100,
+				MeanDistanceD:    0.10,
+				TotalFuncs:       total,
+				Histograms: DepthHistograms{
+					CogClean:   total - extreme - high,
+					CogHigh:    high,
+					CogExtreme: extreme,
+				},
+			},
+		}
+	}
+	// Equal density (1% extreme, 2% high) across 10x repo sizes produces identical score.
+	small := computeHealthScore(makeReport(1000, 10, 20))
+	large := computeHealthScore(makeReport(10000, 100, 200))
+	if small != large {
+		t.Fatalf("expected scale-invariant density score, got small=%.2f large=%.2f", small, large)
+	}
+	// Reducing extreme functions on a large repo must immediately raise score (no dead zone).
+	improved := computeHealthScore(makeReport(10000, 80, 200))
+	if improved <= large {
+		t.Fatalf("expected reducing extreme funcs to raise score, got before=%.2f after=%.2f", large, improved)
+	}
+}

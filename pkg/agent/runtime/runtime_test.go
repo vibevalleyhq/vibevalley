@@ -633,7 +633,11 @@ func TestVibeValleyRuntimeSupportsManualCompact(t *testing.T) {
 		collectUntil(t, rx, isTurnFinished)
 	}
 
-	compact, err := sess.Control(ctx, oarcore.ActionCompact, "", "c1", "c1")
+	insp, ok := oarcore.InspectSession(sess)
+	if !ok {
+		t.Fatalf("session does not implement SessionInspector")
+	}
+	compact, err := insp.Control(ctx, oarcore.ActionCompact, "", "c1", "c1")
 	if err != nil {
 		t.Fatalf("compact control: %v", err)
 	}

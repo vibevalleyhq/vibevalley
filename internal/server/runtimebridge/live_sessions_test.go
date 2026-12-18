@@ -404,6 +404,7 @@ func TestBridgeSendTurnConcurrentRejectAndCancelCleanup(t *testing.T) {
 
 type resumableFakeSession struct {
 	oarcore.Session
+	oarcore.SessionInspector
 	id        string
 	runtimeID string
 	events    chan oarcore.Event

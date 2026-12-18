@@ -865,7 +865,11 @@ func (a *ManagedSubagent) Send(ctx context.Context, message string, images []str
 
 // Interrupt aborts the subagent's active turn.
 func (a *ManagedSubagent) Interrupt(ctx context.Context) (core.ControlOutcome, error) {
-	out, err := a.session.Control(ctx, core.ActionAbort, "", "", "")
+	ins, ok := core.InspectSession(a.session)
+	if !ok {
+		return core.ControlOutcome{Action: core.ActionAbort, Status: core.ControlUnsupported}, a.session.Abort(ctx)
+	}
+	out, err := ins.Control(ctx, core.ActionAbort, "", "", "")
 	a.crew.notifyChange()
 	return out, err
 }
@@ -1523,5 +1527,8 @@ func (c *Crew) ChildTranscript(idOrSessionID string, limit int) []core.ChildTran
 	if steps := target.transcriptSnapshot(limit); len(steps) > 0 {
 		return steps
 	}
-	return target.session.ReadChildTranscript(needle, limit)
+	if ins, ok := core.InspectSession(target.session); ok {
+		return ins.ReadChildTranscript(needle, limit)
+	}
+	return nil
 }

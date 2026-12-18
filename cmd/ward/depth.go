@@ -7,6 +7,7 @@ import (
 	"go/types"
 	"math"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -290,20 +291,42 @@ func (da *depthAnalyzer) buildImportCoupling(localPkgs []*packages.Package) {
 
 func (da *depthAnalyzer) auditInterfaceSeams(localPkgs []*packages.Package) {
 	type concreteCandidate struct {
-		pkgRel, layer, name string
-		typ, ptrTyp         types.Type
+		pkgRel, layer, name, file string
+		typ, ptrTyp               types.Type
 	}
 	type ifaceCandidate struct {
 		pkgRel, layer, name, file string
 		line, methods             int
+		named                     *types.Named
 		iface                     *types.Interface
 	}
 	var concretes []concreteCandidate
 	var ifaces []ifaceCandidate
+	genericInsts := make(map[*types.TypeName][]*types.Interface)
 
 	for _, pkg := range localPkgs {
 		if pkg.Types == nil {
 			continue
+		}
+		if pkg.TypesInfo != nil {
+			recordIface := func(t types.Type) {
+				if named, ok := t.(*types.Named); ok {
+					if it, isIface := named.Underlying().(*types.Interface); isIface && it.NumMethods() >= 2 {
+						genericInsts[named.Origin().Obj()] = append(genericInsts[named.Origin().Obj()], it)
+					}
+				}
+			}
+			for _, inst := range pkg.TypesInfo.Instances {
+				recordIface(inst.Type)
+				if sig, ok := inst.Type.(*types.Signature); ok {
+					for p := range sig.Params().Variables() {
+						recordIface(p.Type())
+					}
+					for r := range sig.Results().Variables() {
+						recordIface(r.Type())
+					}
+				}
+			}
 		}
 		rp := relPkg(pkg.PkgPath, da.modPrefix)
 		layer := resolveLayer(rp, da.cfg.Layers)
@@ -326,24 +349,37 @@ func (da *depthAnalyzer) auditInterfaceSeams(localPkgs []*packages.Package) {
 					ifaces = append(ifaces, ifaceCandidate{
 						pkgRel: rp, layer: layer, name: name,
 						file: relPath(da.absRoot, pos.Filename), line: pos.Line,
-						iface: it, methods: it.NumMethods(),
+						named: named, iface: it, methods: it.NumMethods(),
 					})
 				}
 				continue
 			}
 			concretes = append(concretes, concreteCandidate{
-				pkgRel: rp, layer: layer, name: rp + "." + name,
+				pkgRel: rp, layer: layer, name: rp + "." + name, file: pos.Filename,
 				typ: named, ptrTyp: types.NewPointer(named),
 			})
 		}
 	}
 
 	for _, ic := range ifaces {
+		targets := []*types.Interface{ic.iface}
+		if ic.named.TypeParams().Len() > 0 {
+			targets = genericInsts[ic.named.Obj()]
+		}
 		var impls []string
+		var implFiles []string
 		crosses := false
 		for _, cc := range concretes {
-			if types.Implements(cc.typ, ic.iface) || types.Implements(cc.ptrTyp, ic.iface) {
+			matched := false
+			for _, target := range targets {
+				if types.Implements(cc.typ, target) || types.Implements(cc.ptrTyp, target) {
+					matched = true
+					break
+				}
+			}
+			if matched {
 				impls = append(impls, cc.name)
+				implFiles = append(implFiles, cc.file)
 				if cc.layer != ic.layer {
 					crosses = true
 				}
@@ -362,7 +398,7 @@ func (da *depthAnalyzer) auditInterfaceSeams(localPkgs []*packages.Package) {
 				Message: fmt.Sprintf("interface %s (%d methods) has 0 production implementations", ic.name, ic.methods),
 			})
 			da.report.Summary.UnusedInterfaces++
-		case len(impls) == 1 && !crosses && ic.methods >= 3:
+		case len(impls) == 1 && !crosses && ic.methods >= 3 && !isPlatformBuildTagSeam(implFiles[0]):
 			da.addFinding(DepthFinding{
 				Code: "C1_FAKE_SEAM", Polarity: PolarityShallow, Package: ic.pkgRel,
 				Symbol: ic.name, File: ic.file, Line: ic.line, Value: 1, Band: ">= 2 impls or cross-layer",
@@ -380,6 +416,56 @@ func (da *depthAnalyzer) auditInterfaceSeams(localPkgs []*packages.Package) {
 			da.report.Summary.FatInterfaces++
 		}
 	}
+}
+
+// isPlatformBuildTagSeam reports whether implFile is OS-build-tagged and sits alongside
+// an alternate non-test OS-build-tagged file in the same directory (e.g. darwin.go + other.go),
+// indicating a cross-OS portability seam where only one OS impl compiles on the host.
+func isPlatformBuildTagSeam(implFile string) bool {
+	if implFile == "" || !fileHasOSBuildTag(implFile) {
+		return false
+	}
+	dir := filepath.Dir(implFile)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	base := filepath.Base(implFile)
+	for _, ent := range entries {
+		name := ent.Name()
+		if ent.IsDir() || name == base || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		if fileHasOSBuildTag(filepath.Join(dir, name)) {
+			return true
+		}
+	}
+	return false
+}
+
+func fileHasOSBuildTag(path string) bool {
+	base := filepath.Base(path)
+	for _, suf := range []string{"_darwin.go", "_linux.go", "_windows.go", "_other.go"} {
+		if strings.HasSuffix(base, suf) {
+			return true
+		}
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	head := string(raw[:min(len(raw), 512)])
+	for line := range strings.SplitSeq(head, "\n") {
+		trim := strings.TrimSpace(line)
+		if expr, ok := strings.CutPrefix(trim, "//go:build "); ok {
+			for _, osName := range []string{"darwin", "linux", "windows", "ios", "android", "unix"} {
+				if strings.Contains(expr, osName) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func (da *depthAnalyzer) addFinding(f DepthFinding) {
@@ -1231,7 +1317,9 @@ func computeHealthScore(r *DepthReport) float64 {
 		h := s.Histograms
 		weighted := float64(h.CogClean) + 0.85*float64(h.CogModerate) + 0.25*float64(h.CogHigh)
 		base := 20.0 * weighted / float64(s.TotalFuncs)
-		tailPenalty := min(8.0, float64(h.CogExtreme)*0.25+float64(h.CogHigh)*0.04)
+		extremeRate := float64(h.CogExtreme) / float64(s.TotalFuncs)
+		highRate := float64(h.CogHigh) / float64(s.TotalFuncs)
+		tailPenalty := min(8.0, extremeRate*350.0+highRate*45.0)
 		cogScore = max(0.0, base-tailPenalty)
 	}
 

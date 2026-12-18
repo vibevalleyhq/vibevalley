@@ -839,7 +839,11 @@ func ReadSessionUsage(sess Session) SessionUsage {
 	if sess == nil {
 		return SessionUsage{}
 	}
-	records := sess.Records()
+	ins, hasIns := InspectSession(sess)
+	var records []VoyageRecord
+	if hasIns {
+		records = ins.Records()
+	}
 	folded := UsageOfRecords(records, sess.ID(), nil)
 	if folded.Total != nil {
 		return folded
@@ -872,9 +876,11 @@ func ReadSessionUsage(sess Session) SessionUsage {
 			return buildSessionUsage(entries, nil)
 		}
 	}
-	if u := sess.Usage(); u != nil {
-		cp := *u
-		return SessionUsage{Total: &cp}
+	if hasIns {
+		if u := ins.Usage(); u != nil {
+			cp := *u
+			return SessionUsage{Total: &cp}
+		}
 	}
 	return SessionUsage{}
 }
@@ -1072,7 +1078,11 @@ func ReadSessionResources(ctx context.Context, sess Session) (*SessionResources,
 	if sess == nil || runtime.GOOS == "windows" {
 		return nil, nil
 	}
-	pgidPtr := sess.ProcessGroupID()
+	ins, ok := InspectSession(sess)
+	if !ok {
+		return nil, nil
+	}
+	pgidPtr := ins.ProcessGroupID()
 	if pgidPtr == nil || *pgidPtr == 0 {
 		return nil, nil
 	}

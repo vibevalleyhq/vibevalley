@@ -798,37 +798,51 @@ func (c *SessionCore) Finish(errMsg *string) {
 
 // Driver is the narrow adapter interface wrapped by CoreSession.
 
-// Session is one conversation with a coding-agent runtime.
+// Session is the narrow operational lifecycle handle for one coding-agent conversation.
 type Session interface {
 	ID() string
+	RuntimeID() string
+	Status() SessionStatus
+	Events() <-chan Event
+	EventsWithHistory() <-chan Event
+	Wait(ctx context.Context) error
+	Prompt(ctx context.Context, content []ContentBlock) error
+	PromptWith(ctx context.Context, content []ContentBlock, opts TurnOptions) error
+	Steer(ctx context.Context, content []ContentBlock) error
+	Abort(ctx context.Context) error
+	RespondPermission(ctx context.Context, requestID string, decision PermissionDecision) error
+	RespondInteraction(ctx context.Context, requestID string, decision InteractionDecision) error
+	SetConfig(ctx context.Context, model *string, effort *string, permissionMode *PermissionMode) error
+	Dispose(ctx context.Context)
+	SignalDispose()
+}
+
+// SessionInspector exposes optional inspection, control, and queuing capabilities
+// implemented by *CoreSession (and test/runtime wrappers) beyond the core Session contract.
+type SessionInspector interface {
 	Control(ctx context.Context, action ControlAction, arg, inputID, spanID string) (ControlOutcome, error)
 	ControlWith(ctx context.Context, action ControlAction, arg, inputID, spanID string, opts TurnOptions) (ControlOutcome, error)
+	Queue(ctx context.Context, content []ContentBlock) error
+	QueueWith(ctx context.Context, content []ContentBlock, opts TurnOptions) error
+	AnswerQuestion(ctx context.Context, requestID string, answer UserQuestionAnswer) error
 	Usage() *TokenTotals
 	Records() []VoyageRecord
 	SubscribeRecords(after *uint64) <-chan VoyageRecord
-	Wait(ctx context.Context) error
 	ResumeID() *string
 	ProcessGroupID() *uint32
 	ReadSubagent(ctx context.Context, threadID string, turnID *string) (SubagentSnapshot, error)
 	SwarmSnapshot() *SwarmSnapshot
 	ReadChildTranscript(conversationID string, limit int) []ChildTranscriptStep
 	SessionTitle() *string
-	RuntimeID() string
-	Status() SessionStatus
-	Events() <-chan Event
-	EventsWithHistory() <-chan Event
-	Prompt(ctx context.Context, content []ContentBlock) error
-	PromptWith(ctx context.Context, content []ContentBlock, opts TurnOptions) error
-	Steer(ctx context.Context, content []ContentBlock) error
-	Queue(ctx context.Context, content []ContentBlock) error
-	QueueWith(ctx context.Context, content []ContentBlock, opts TurnOptions) error
-	Abort(ctx context.Context) error
-	RespondPermission(ctx context.Context, requestID string, decision PermissionDecision) error
-	RespondInteraction(ctx context.Context, requestID string, decision InteractionDecision) error
-	AnswerQuestion(ctx context.Context, requestID string, answer UserQuestionAnswer) error
-	SetConfig(ctx context.Context, model *string, effort *string, permissionMode *PermissionMode) error
-	Dispose(ctx context.Context)
-	SignalDispose()
+}
+
+// InspectSession extracts the SessionInspector view from a Session handle.
+func InspectSession(sess Session) (SessionInspector, bool) {
+	if sess == nil {
+		return nil, false
+	}
+	insp, ok := sess.(SessionInspector)
+	return insp, ok
 }
 
 // Runtime is one agent backend (Claude Code, Codex, ACP, SDK, scripted, ...).

@@ -201,7 +201,11 @@ drainLive:
 	}
 
 	// Retained records/history must have elided older c1 tool payload.
-	sawElidedRecord := slices.ContainsFunc(sess.Records(), func(r core.VoyageRecord) bool {
+	insp, ok := core.InspectSession(sess)
+	if !ok {
+		t.Fatalf("expected SessionInspector")
+	}
+	sawElidedRecord := slices.ContainsFunc(insp.Records(), func(r core.VoyageRecord) bool {
 		return r.Elided
 	})
 	if !sawElidedRecord {

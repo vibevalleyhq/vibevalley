@@ -917,7 +917,11 @@ func AnswerQuestion(ctx context.Context, sess Session, requestID string, answer 
 	if sess == nil {
 		return Rejected(RejectionDisposed, "session is nil")
 	}
-	return sess.AnswerQuestion(ctx, requestID, answer)
+	ins, ok := InspectSession(sess)
+	if !ok {
+		return UnsupportedError("answer_question", "session does not support interactive questions")
+	}
+	return ins.AnswerQuestion(ctx, requestID, answer)
 }
 
 // NewQuestionRequestedEvent builds an EventInteractionRequested carrying both the full multi-question

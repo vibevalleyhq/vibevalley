@@ -1029,7 +1029,11 @@ func deliverGenericSession(
 			Outcome:  ControlOutcome{Action: ActionSteer, Status: ControlAccepted, InputID: inputID},
 		}, nil
 	case DeliverQueue:
-		err := sess.QueueWith(ctx, content, turnOpts)
+		ins, ok := InspectSession(sess)
+		if !ok {
+			return DeliverResult{Accepted: false, InputID: inputID}, UnsupportedError("queue", "session does not support queuing")
+		}
+		err := ins.QueueWith(ctx, content, turnOpts)
 		if err != nil {
 			return DeliverResult{Accepted: false, InputID: inputID}, err
 		}
@@ -1069,7 +1073,11 @@ func deliverGenericSession(
 			Outcome:  ControlOutcome{Action: ActionSteer, Status: ControlAccepted, InputID: inputID},
 		}, nil
 	}
-	out, err := sess.ControlWith(ctx, ActionQueue, text, inputID, "", turnOpts)
+	ins, ok := InspectSession(sess)
+	if !ok {
+		return DeliverResult{Accepted: false, InputID: inputID}, UnsupportedError("queue", "session does not support queuing")
+	}
+	out, err := ins.ControlWith(ctx, ActionQueue, text, inputID, "", turnOpts)
 	if err != nil {
 		return DeliverResult{Accepted: false, InputID: inputID, Outcome: out}, err
 	}
@@ -1103,17 +1111,29 @@ func waitUntilIdle(ctx context.Context, sess Session, rx <-chan Event) error {
 
 // Withdraw removes a previously queued input identified by inputID before it starts a turn.
 func Withdraw(ctx context.Context, sess Session, inputID string) (ControlOutcome, error) {
-	return sess.Control(ctx, ActionWithdraw, inputID, inputID, "")
+	ins, ok := InspectSession(sess)
+	if !ok {
+		return ControlOutcome{Action: ActionWithdraw, Status: ControlUnsupported, InputID: inputID}, UnsupportedError("withdraw", "session does not support control actions")
+	}
+	return ins.Control(ctx, ActionWithdraw, inputID, inputID, "")
 }
 
 // Compact triggers native manual context compaction on sess.
 func Compact(ctx context.Context, sess Session) (ControlOutcome, error) {
-	return sess.Control(ctx, ActionCompact, "", "", "")
+	ins, ok := InspectSession(sess)
+	if !ok {
+		return ControlOutcome{Action: ActionCompact, Status: ControlUnsupported}, UnsupportedError("compact", "session does not support control actions")
+	}
+	return ins.Control(ctx, ActionCompact, "", "", "")
 }
 
 // StopTask stops a single native background task without aborting the parent turn.
 func StopTask(ctx context.Context, sess Session, taskID string) (ControlOutcome, error) {
-	return sess.Control(ctx, ActionStopTask, taskID, "", "")
+	ins, ok := InspectSession(sess)
+	if !ok {
+		return ControlOutcome{Action: ActionStopTask, Status: ControlUnsupported}, UnsupportedError("stop_task", "session does not support control actions")
+	}
+	return ins.Control(ctx, ActionStopTask, taskID, "", "")
 }
 
 // TurnResult captures the settled outcome, root assistant text, usage, and structured failure of one turn.

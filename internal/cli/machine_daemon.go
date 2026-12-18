@@ -527,7 +527,11 @@ func serveMachineWSOnce(
 				case machineproto.MachineInputKindSteer:
 					opErr = ds.sess.Steer(inCtx, []oarcore.ContentBlock{oarcore.TextBlock(text)})
 				case machineproto.MachineInputKindQueue:
-					opErr = ds.sess.Queue(inCtx, []oarcore.ContentBlock{oarcore.TextBlock(text)})
+					if insp, ok := oarcore.InspectSession(ds.sess); ok {
+						opErr = insp.Queue(inCtx, []oarcore.ContentBlock{oarcore.TextBlock(text)})
+					} else {
+						opErr = oarcore.UnsupportedError(ds.sess.RuntimeID(), "queue")
+					}
 				case machineproto.MachineInputKindAbort:
 					opErr = ds.sess.Abort(inCtx)
 				case machineproto.MachineInputKindSetConfig:
