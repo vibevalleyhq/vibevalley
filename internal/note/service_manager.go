@@ -300,6 +300,7 @@ func (b *eventBroadcaster[T]) Publish(ev T) {
 // human-touch suggestions, Doc/Base/Canvas mutations, acceptance locking, and URL unfurling.
 type NoteManager struct {
 	host    NoteHost
+	collab  NoteCollabStore
 	Storage *NoteStorage
 	Embed   *Unfurler
 
@@ -317,14 +318,15 @@ type NoteManager struct {
 }
 
 // OpenNoteManager creates a NoteManager using default CollabCacheConfig.
-func OpenNoteManager(host NoteHost, storage *NoteStorage) *NoteManager {
-	return OpenNoteManagerWithConfig(host, storage, DefaultCollabCacheConfig())
+func OpenNoteManager(host NoteHost, collab NoteCollabStore, storage *NoteStorage) *NoteManager {
+	return OpenNoteManagerWithConfig(host, collab, storage, DefaultCollabCacheConfig())
 }
 
 // OpenNoteManagerWithConfig creates a NoteManager with explicit CollabCacheConfig.
-func OpenNoteManagerWithConfig(host NoteHost, storage *NoteStorage, cacheCfg CollabCacheConfig) *NoteManager {
+func OpenNoteManagerWithConfig(host NoteHost, collab NoteCollabStore, storage *NoteStorage, cacheCfg CollabCacheConfig) *NoteManager {
 	return &NoteManager{
 		host:             host,
+		collab:           collab,
 		Storage:          storage,
 		Embed:            NewUnfurler(host.Clock(), host.Fetcher(), true),
 		changes:          newEventBroadcaster[NoteChangeNotification](512),
@@ -411,7 +413,7 @@ func (m *NoteManager) checkTitle(raw string) (string, error) {
 
 func (m *NoteManager) issueIDForRef(ctx context.Context, issueRef string) (string, error) {
 	trimmed := strings.TrimSpace(issueRef)
-	found, ok, err := m.host.ResolveIssueRef(ctx, trimmed)
+	found, ok, err := m.collab.ResolveIssueRef(ctx, trimmed)
 	if err != nil {
 		return "", err
 	}
@@ -452,8 +454,7 @@ type ImportedAttachment struct {
 	Bytes    []byte
 }
 
-// NoteHost is the narrow dependency-inversion port decoupling NoteManager from SQLite,
-// media jobs, attachments, and server state slices.
+// NoteHost decouples NoteManager from runtime clock/tasks/fetcher/dirty notifications and core note/version CRUD.
 type NoteHost interface {
 	Now() int64
 	Clock() core.Clock
@@ -468,26 +469,24 @@ type NoteHost interface {
 	GetVersion(ctx context.Context, noteID protocol.NoteId, version int64) (*VersionRow, error)
 	DeleteNote(ctx context.Context, id protocol.NoteId) error
 
+	CreateNote(ctx context.Context, commit NoteCreateCommit) error
+	CommitNoteEdit(ctx context.Context, commit NoteCommitInput) (bool, error)
+	AddNoteVersion(ctx context.Context, ver NewVersion) error
+	UpdateNoteMeta(ctx context.Context, update NoteMetaUpdate) error
+}
+
+// NoteCollabStore decouples NoteManager from CRDT snapshot persistence, suggestions, and issue acceptance checks.
+type NoteCollabStore interface {
 	CollabSnapshot(ctx context.Context, noteID protocol.NoteId) ([]byte, bool, error)
 	UpsertCollabSnapshot(ctx context.Context, noteID protocol.NoteId, snapshot []byte, at int64) error
-	FileChangesAfter(ctx context.Context, noteID protocol.NoteId, afterSeq int64, limit int64) ([]FileChangeRow, error)
 
 	StoredSuggestions(ctx context.Context, noteID protocol.NoteId, limit int64) ([]StoredSuggestion, error)
 	StoredSuggestion(ctx context.Context, suggestionID string) (*StoredSuggestion, error)
 	AddSuggestion(ctx context.Context, sug StoredSuggestion) error
 	ResolveSuggestion(ctx context.Context, id string, status protocol.SuggestionStatus, at int64, resolvedBy string) error
 
-	CreateNote(ctx context.Context, commit NoteCreateCommit) error
-	CommitNoteEdit(ctx context.Context, commit NoteCommitInput) (bool, error)
-	AddNoteVersion(ctx context.Context, ver NewVersion) error
-	UpdateNoteMeta(ctx context.Context, update NoteMetaUpdate) error
-
 	ResolveIssueRef(ctx context.Context, issueRef string) (string, bool, error)
-	IssueAcceptanceNote(ctx context.Context, issueRef string) (*IssueAcceptanceNote, error)
 	IsAcceptanceNoteDispatched(ctx context.Context, noteID protocol.NoteId) (bool, error)
-	IssueRepo(ctx context.Context, issueID string) (repo *string, exists bool, err error)
-
-	ReadAttachmentForImport(ctx context.Context, attachmentID string) (*ImportedAttachment, error)
 }
 
 // NoteRow is the SQL persistence projection for a note record.

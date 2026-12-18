@@ -405,7 +405,7 @@ func TestNoteManagerAllFourPrimitivesAndDotPrefixIsolation(t *testing.T) {
 	host := newFakeNoteHost()
 	defer func() { _ = host.tasks.Shutdown(time.Second) }()
 	storage := OpenNoteStorage(t.TempDir(), host.Clock())
-	mgr := OpenNoteManager(host, storage)
+	mgr := OpenNoteManager(host, host, storage)
 	mgr.SetStreamBatchWindow(0)
 
 	user := Maker{From: "user", By: NoteUserOrigin}
@@ -456,7 +456,7 @@ func TestExpectedHashConflictReturnsBizCodeNoteRefused(t *testing.T) {
 	host := newFakeNoteHost()
 	defer func() { _ = host.tasks.Shutdown(time.Second) }()
 	storage := OpenNoteStorage(t.TempDir(), host.Clock())
-	mgr := OpenNoteManager(host, storage)
+	mgr := OpenNoteManager(host, host, storage)
 	mgr.SetStreamBatchWindow(0)
 
 	user := Maker{From: "user", By: NoteUserOrigin}
@@ -509,7 +509,7 @@ func TestHumanTouchAntiOverwriteSuggestionFlow(t *testing.T) {
 	host := newFakeNoteHost()
 	defer func() { _ = host.tasks.Shutdown(time.Second) }()
 	storage := OpenNoteStorage(t.TempDir(), host.Clock())
-	mgr := OpenNoteManager(host, storage)
+	mgr := OpenNoteManager(host, host, storage)
 	mgr.SetStreamBatchWindow(0)
 
 	human := Maker{From: "user", By: NoteUserOrigin}
@@ -590,7 +590,7 @@ func TestOriginWriteBatcherCoalescesRapidWrites(t *testing.T) {
 	host := newFakeNoteHost()
 	defer func() { _ = host.tasks.Shutdown(time.Second) }()
 	storage := OpenNoteStorage(t.TempDir(), host.Clock())
-	mgr := OpenNoteManager(host, storage)
+	mgr := OpenNoteManager(host, host, storage)
 	mgr.SetStreamBatchWindow(40 * time.Millisecond)
 
 	user := Maker{From: "user", By: NoteUserOrigin}
@@ -640,7 +640,7 @@ func TestColdBootSeedFromLegacyRustNoteDirectory(t *testing.T) {
 	defer func() { _ = host.tasks.Shutdown(time.Second) }()
 	homeDir := t.TempDir()
 	storage := OpenNoteStorage(homeDir, host.Clock())
-	mgr := OpenNoteManager(host, storage)
+	mgr := OpenNoteManager(host, host, storage)
 	mgr.SetStreamBatchWindow(0)
 
 	// Simulate an existing Rust note directory on disk + legacy Rust Loro binary blob in SQLite!
@@ -738,7 +738,7 @@ func TestPageTreeCyclePreventionAndDeletePromotion(t *testing.T) {
 	host := newFakeNoteHost()
 	defer func() { _ = host.tasks.Shutdown(time.Second) }()
 	storage := OpenNoteStorage(t.TempDir(), host.Clock())
-	mgr := OpenNoteManager(host, storage)
+	mgr := OpenNoteManager(host, host, storage)
 	mgr.SetStreamBatchWindow(0)
 
 	user := Maker{From: "user", By: NoteUserOrigin}

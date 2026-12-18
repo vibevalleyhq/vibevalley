@@ -66,7 +66,7 @@ type Deps struct {
 	Tasks          *core.TaskGroup
 	Feed           *feed.StateFeed
 	FakeRuntime    *servertest.FakeRuntime
-	LiveRuntime    LiveRuntimePort
+	LiveRuntime    *LiveRuntime
 	RemoteMachines func() []protocol.Machine
 	MCPURL         func() string
 	SyncSlices     feed.SyncFunc
@@ -88,7 +88,7 @@ type Service struct {
 	feed        *feed.StateFeed
 	syncSlices  feed.SyncFunc
 	fakeRuntime *servertest.FakeRuntime
-	liveRuntime LiveRuntimePort
+	liveRuntime *LiveRuntime
 	mcpURL      func() string
 	startedAt   int64
 
@@ -168,8 +168,8 @@ func (a *Service) RefreshVivianStatus(hasKey bool) {
 	a.probeCache["vivian"] = info
 	a.mu.Unlock()
 
-	if bumper, ok := live.(interface{ BumpCredentialGen() uint64 }); ok {
-		bumper.BumpCredentialGen()
+	if live != nil && live.BumpCredentialGen != nil {
+		live.BumpCredentialGen()
 	}
 
 	if live == nil || fake != nil || a.tasks == nil {

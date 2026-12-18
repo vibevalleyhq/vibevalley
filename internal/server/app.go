@@ -59,7 +59,7 @@ type TestOverrides struct {
 	Clock            core.Clock
 	VoicePort        svcvoice.LiveVoicePort
 	FakeRuntime      *servertest.FakeRuntime
-	LiveRuntime      svcagent.LiveRuntimePort
+	LiveRuntime      *svcagent.LiveRuntime
 	ConnectorOptions *svcconnector.ConnectorOptions
 	Browser          *browser.Engine
 	Computer         *computer.Engine
@@ -536,7 +536,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	if fakeRT == nil && cfg.FakeMode {
 		fakeRT = servertest.NewFakeRuntime()
 	}
-	var liveRT svcagent.LiveRuntimePort = rtBridge
+	liveRT := rtBridge.LiveRuntime()
 	if overrides.LiveRuntime != nil {
 		liveRT = overrides.LiveRuntime
 	}

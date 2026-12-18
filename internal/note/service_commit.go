@@ -168,7 +168,7 @@ func (m *NoteManager) loadOrBootstrapDoc(
 ) (*CollabDoc, bool, error) {
 	now := m.host.Now()
 	return m.collabCache.GetOrLoad(string(row.ID), now, func() (*CollabDoc, bool, error) {
-		snapBytes, ok, err := m.host.CollabSnapshot(ctx, row.ID)
+		snapBytes, ok, err := m.collab.CollabSnapshot(ctx, row.ID)
 		if err != nil {
 			return nil, false, err
 		}
@@ -1128,7 +1128,7 @@ func (m *NoteManager) executeWriteFilesNow(
 				CreatedAt: at,
 			}
 			originCopy := meta.Origin
-			if err := m.host.AddSuggestion(ctx, StoredSuggestion{
+			if err := m.collab.AddSuggestion(ctx, StoredSuggestion{
 				Wire:   sug,
 				Origin: &originCopy,
 			}); err != nil {
@@ -1141,7 +1141,7 @@ func (m *NoteManager) executeWriteFilesNow(
 	}
 
 	if len(diverted) > 0 {
-		stored, err := m.host.StoredSuggestions(ctx, row.ID, 1000)
+		stored, err := m.collab.StoredSuggestions(ctx, row.ID, 1000)
 		if err == nil {
 			all := make([]protocol.Suggestion, len(stored))
 			for i, s := range stored {
@@ -1345,7 +1345,7 @@ func (m *NoteManager) settleAcceptanceFile(
 	if err != nil || !IsAcceptanceTable(&beforeDoc) {
 		return nil, nil
 	}
-	dispatched, err := m.host.IsAcceptanceNoteDispatched(ctx, noteID)
+	dispatched, err := m.collab.IsAcceptanceNoteDispatched(ctx, noteID)
 	if err != nil {
 		return nil, err
 	}

@@ -110,7 +110,7 @@ func (h *Harness) Commands() []core.SlashCommand {
 
 // RunCommand executes a registered extension slash command by name and persists any
 // returned custom state entries into the durable store.
-func (h *Harness) RunCommand(ctx context.Context, convID, name, args string, ui core.PluginUI) (core.CommandResult, bool, error) {
+func (h *Harness) RunCommand(ctx context.Context, convID, name, args string, ui *core.PluginUI) (core.CommandResult, bool, error) {
 	h.regMu.RLock()
 	runner := h.registry.Runner()
 	h.regMu.RUnlock()

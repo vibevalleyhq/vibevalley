@@ -790,7 +790,7 @@ func (m *NoteManager) AnchorCommentSpan(ctx context.Context, noteID protocol.Not
 	}
 	if bootstrapped {
 		if snap, sErr := doc.ExportSnapshot(); sErr == nil {
-			_ = m.host.UpsertCollabSnapshot(ctx, row.ID, snap, m.host.Now())
+			_ = m.collab.UpsertCollabSnapshot(ctx, row.ID, snap, m.host.Now())
 		}
 	}
 	blocks := doc.ExportDocBlocks()

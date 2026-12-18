@@ -70,35 +70,36 @@ type LiveTurnSink struct {
 	OnTurnFinished       func(outcome protocol.Outcome, reason string)
 }
 
-// LiveRuntimePort decouples AgentService (internal/server/domains) from runtimebridge
-// (internal/server/runtimebridge), avoiding circular imports while wiring real OAR
-// runtimes (agy / antigravity ACP v2, claude, codex, opencode, vivian, etc.).
-type LiveRuntimePort interface {
-	NormalizeRuntimeID(id string) string
-	ProbeRuntime(ctx context.Context, id string, settings protocol.RuntimeSettings, includeModels bool) (protocol.RuntimeInfo, bool)
-	ProbeAllRuntimes(ctx context.Context, settings map[string]protocol.RuntimeSettings) map[string]protocol.RuntimeInfo
-	OpenSession(ctx context.Context, req LiveSessionOpen) error
-	HasActiveTurn(sessionID string) bool
-	SendTurn(ctx context.Context, req LiveTurnRequest, sink LiveTurnSink) error
-	SteerSession(ctx context.Context, sessionID, text string) (bool, error)
-	StopSession(ctx context.Context, sessionID string) error
-	CloseSession(ctx context.Context, sessionID string) error
-	RespondPermission(ctx context.Context, sessionID, requestID string, decision protocol.SessionPermissionDecision, message *string) error
-	RespondInteraction(ctx context.Context, sessionID, requestID string, cancelled bool, answers map[string]protocol.SessionQuestionItemAnswer) error
-	SetConfig(ctx context.Context, sessionID string, model, effort *string, mode *protocol.SessionPermissionMode, userQuestions *bool) error
-	CompactSession(ctx context.Context, sessionID string) (string, error)
-	ReadChildTranscript(sessionID, conversationID string, limit int) []protocol.SessionChildStep
-	InstallRuntime(ctx context.Context, id string, settings protocol.RuntimeSettings) protocol.RuntimeInstallResult
-	UpgradeRuntime(ctx context.Context, id string, settings protocol.RuntimeSettings) protocol.RuntimeUpgradeResult
-	AuthLoginRuntime(ctx context.Context, req protocol.RuntimeAuthLoginInput, settings protocol.RuntimeSettings, onSettled func(normID string, loggedIn bool)) protocol.RuntimeAuthLoginResult
-	AuthLogoutRuntime(ctx context.Context, id string, settings protocol.RuntimeSettings) protocol.RuntimeAuthLogoutResult
-	SetCrewHooks(onCrewChange func(sessionID string), onIdleReport func(sessionID string, reports []sessionmodel.SubagentReport))
-	CrewMcpToolDefs() []oarmcp.ToolDef
-	CallCrewMcpTool(ctx context.Context, sessionID, fallbackCwd, toolName string, args json.RawMessage) (oarmcp.ToolCallResult, *oarmcp.RpcError)
-	CrewSnapshot(sessionID string) *protocol.SessionCrewSnapshot
-	CrewSend(ctx context.Context, sessionID, memberID, message string, mode *sessionmodel.CrewDeliveryMode) (protocol.SessionCrewSendResult, error)
-	CrewStop(ctx context.Context, sessionID, memberID string, closeMember bool) (protocol.SessionCrewStopResult, error)
-	ExecMachine(ctx context.Context, machineID string, req protocol.MachineExecInput) (protocol.MachineExecResult, *protocol.ApiError)
+// LiveRuntime holds typed runtime bridge callbacks wired by internal/server from
+// runtimebridge.Bridge (or lightweight closures in unit tests), avoiding circular imports
+// between svc/agent and runtimebridge without a 25-method single-implementation interface.
+type LiveRuntime struct {
+	NormalizeRuntimeID  func(id string) string
+	ProbeRuntime        func(ctx context.Context, id string, settings protocol.RuntimeSettings, includeModels bool) (protocol.RuntimeInfo, bool)
+	ProbeAllRuntimes    func(ctx context.Context, settings map[string]protocol.RuntimeSettings) map[string]protocol.RuntimeInfo
+	OpenSession         func(ctx context.Context, req LiveSessionOpen) error
+	HasActiveTurn       func(sessionID string) bool
+	SendTurn            func(ctx context.Context, req LiveTurnRequest, sink LiveTurnSink) error
+	SteerSession        func(ctx context.Context, sessionID, text string) (bool, error)
+	StopSession         func(ctx context.Context, sessionID string) error
+	CloseSession        func(ctx context.Context, sessionID string) error
+	RespondPermission   func(ctx context.Context, sessionID, requestID string, decision protocol.SessionPermissionDecision, message *string) error
+	RespondInteraction  func(ctx context.Context, sessionID, requestID string, cancelled bool, answers map[string]protocol.SessionQuestionItemAnswer) error
+	SetConfig           func(ctx context.Context, sessionID string, model, effort *string, mode *protocol.SessionPermissionMode, userQuestions *bool) error
+	CompactSession      func(ctx context.Context, sessionID string) (string, error)
+	ReadChildTranscript func(sessionID, conversationID string, limit int) []protocol.SessionChildStep
+	InstallRuntime      func(ctx context.Context, id string, settings protocol.RuntimeSettings) protocol.RuntimeInstallResult
+	UpgradeRuntime      func(ctx context.Context, id string, settings protocol.RuntimeSettings) protocol.RuntimeUpgradeResult
+	AuthLoginRuntime    func(ctx context.Context, req protocol.RuntimeAuthLoginInput, settings protocol.RuntimeSettings, onSettled func(normID string, loggedIn bool)) protocol.RuntimeAuthLoginResult
+	AuthLogoutRuntime   func(ctx context.Context, id string, settings protocol.RuntimeSettings) protocol.RuntimeAuthLogoutResult
+	SetCrewHooks        func(onCrewChange func(sessionID string), onIdleReport func(sessionID string, reports []sessionmodel.SubagentReport))
+	CrewMcpToolDefs     func() []oarmcp.ToolDef
+	CallCrewMcpTool     func(ctx context.Context, sessionID, fallbackCwd, toolName string, args json.RawMessage) (oarmcp.ToolCallResult, *oarmcp.RpcError)
+	CrewSnapshot        func(sessionID string) *protocol.SessionCrewSnapshot
+	CrewSend            func(ctx context.Context, sessionID, memberID, message string, mode *sessionmodel.CrewDeliveryMode) (protocol.SessionCrewSendResult, error)
+	CrewStop            func(ctx context.Context, sessionID, memberID string, closeMember bool) (protocol.SessionCrewStopResult, error)
+	ExecMachine         func(ctx context.Context, machineID string, req protocol.MachineExecInput) (protocol.MachineExecResult, *protocol.ApiError)
+	BumpCredentialGen   func() uint64
 }
 
 // NormalizeRuntimeAlias canonicalizes CLI aliases such as "agy" and "acp:antigravity"

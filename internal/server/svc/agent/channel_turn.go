@@ -474,7 +474,7 @@ func applyDefaultStringPtr(dst **string, fallbacks ...string) {
 
 func (a *Service) streamLiveChannelTurn(
 	ctx context.Context,
-	live LiveRuntimePort,
+	live *LiveRuntime,
 	openReq LiveSessionOpen,
 	req ChannelTurnRequest,
 	prompt, runID string,

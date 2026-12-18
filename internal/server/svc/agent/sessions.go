@@ -318,7 +318,7 @@ func (a *Service) SessionSend(ctx context.Context, req protocol.SessionSendInput
 
 func (a *Service) startLiveTurn(
 	ctx context.Context,
-	live LiveRuntimePort,
+	live *LiveRuntime,
 	s *protocol.Session,
 	cfg *store.SessionConfig,
 	runID string,

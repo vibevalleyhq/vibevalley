@@ -18,7 +18,41 @@ import (
 	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
-var _ svcagent.LiveRuntimePort = (*Bridge)(nil)
+// LiveRuntime binds Bridge's concrete runtime, crew, and machine methods into
+// svcagent.LiveRuntime for internal/server wiring.
+func (b *Bridge) LiveRuntime() *svcagent.LiveRuntime {
+	if b == nil {
+		return nil
+	}
+	return &svcagent.LiveRuntime{
+		NormalizeRuntimeID:  b.NormalizeRuntimeID,
+		ProbeRuntime:        b.ProbeRuntime,
+		ProbeAllRuntimes:    b.ProbeAllRuntimes,
+		OpenSession:         b.OpenSession,
+		HasActiveTurn:       b.HasActiveTurn,
+		SendTurn:            b.SendTurn,
+		SteerSession:        b.SteerSession,
+		StopSession:         b.StopSession,
+		CloseSession:        b.CloseSession,
+		RespondPermission:   b.RespondPermission,
+		RespondInteraction:  b.RespondInteraction,
+		SetConfig:           b.SetConfig,
+		CompactSession:      b.CompactSession,
+		ReadChildTranscript: b.ReadChildTranscript,
+		InstallRuntime:      b.InstallRuntime,
+		UpgradeRuntime:      b.UpgradeRuntime,
+		AuthLoginRuntime:    b.AuthLoginRuntime,
+		AuthLogoutRuntime:   b.AuthLogoutRuntime,
+		SetCrewHooks:        b.SetCrewHooks,
+		CrewMcpToolDefs:     b.CrewMcpToolDefs,
+		CallCrewMcpTool:     b.CallCrewMcpTool,
+		CrewSnapshot:        b.CrewSnapshot,
+		CrewSend:            b.CrewSend,
+		CrewStop:            b.CrewStop,
+		ExecMachine:         b.ExecMachine,
+		BumpCredentialGen:   b.BumpCredentialGen,
+	}
+}
 
 var ensurePathOnce sync.Once
 

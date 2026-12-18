@@ -174,7 +174,7 @@ type RunEndCtx struct {
 type CommandContext struct {
 	ConversationID string
 	Store          *durable.Store
-	UI             PluginUI
+	UI             *PluginUI
 }
 
 // CommandEntry is a custom plugin state entry appended to the durable conversation log.
@@ -200,11 +200,11 @@ type SlashCommand struct {
 	Run         func(ctx context.Context, args string, cctx *CommandContext) (CommandResult, error)
 }
 
-// PluginUI defines declarative, host-safe UI interactions callable by extensions/plugins.
-type PluginUI interface {
-	Notify(level, message string)
-	Confirm(ctx context.Context, title, message string) (bool, error)
-	SetStatus(key, text string)
+// PluginUI defines declarative, host-safe UI interaction callbacks callable by extensions/plugins.
+type PluginUI struct {
+	Notify    func(level, message string)
+	Confirm   func(ctx context.Context, title, message string) (bool, error)
+	SetStatus func(key, text string)
 }
 
 // Extension plugs custom tools, prompt sections, slash commands, durable phases, and lifecycle hooks into Engine.

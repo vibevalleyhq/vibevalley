@@ -614,7 +614,7 @@ func (a *Service) MemoryPreviewDelete(ctx context.Context, req protocol.MemoryDe
 
 // SessionList lists sessions filtered by profile, controller, and optional limit.
 
-func (a *Service) resolveRuntimeLifecycleContext(id string) (normID string, live LiveRuntimePort, hasFake bool, settings protocol.RuntimeSettings) {
+func (a *Service) resolveRuntimeLifecycleContext(id string) (normID string, live *LiveRuntime, hasFake bool, settings protocol.RuntimeSettings) {
 	normID = NormalizeRuntimeAlias(id)
 	a.mu.Lock()
 	live = a.liveRuntime
@@ -627,7 +627,7 @@ func (a *Service) resolveRuntimeLifecycleContext(id string) (normID string, live
 	return normID, live, hasFake, settings
 }
 
-func (a *Service) refreshProbeAfterLifecycle(ctx context.Context, normID string, live LiveRuntimePort, settings protocol.RuntimeSettings) *protocol.RuntimeInfo {
+func (a *Service) refreshProbeAfterLifecycle(ctx context.Context, normID string, live *LiveRuntime, settings protocol.RuntimeSettings) *protocol.RuntimeInfo {
 	if live != nil {
 		if info, ok := live.ProbeRuntime(ctx, normID, settings, true); ok {
 			a.mu.Lock()

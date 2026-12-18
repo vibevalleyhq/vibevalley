@@ -458,7 +458,6 @@ func TestChannelBotSlashCommandsAndPermissionMode(t *testing.T) {
 }
 
 type stubChannelLiveRuntime struct {
-	svcagent.LiveRuntimePort
 	mu              sync.Mutex
 	turnStarted     chan struct{}
 	releaseTurn     chan struct{}
@@ -467,6 +466,22 @@ type stubChannelLiveRuntime struct {
 	permDecisions   []protocol.SessionPermissionDecision
 	permRequestIDs  []string
 	emitPermOnStart bool
+}
+
+func (s *stubChannelLiveRuntime) liveRuntime() *svcagent.LiveRuntime {
+	return &svcagent.LiveRuntime{
+		NormalizeRuntimeID: s.NormalizeRuntimeID,
+		HasActiveTurn:      s.HasActiveTurn,
+		ProbeAllRuntimes:   s.ProbeAllRuntimes,
+		SetCrewHooks:       s.SetCrewHooks,
+		StopSession:        s.StopSession,
+		CloseSession:       s.CloseSession,
+		SetConfig:          s.SetConfig,
+		ExecMachine:        s.ExecMachine,
+		SendTurn:           s.SendTurn,
+		SteerSession:       s.SteerSession,
+		RespondPermission:  s.RespondPermission,
+	}
 }
 
 func (s *stubChannelLiveRuntime) NormalizeRuntimeID(id string) string { return id }
@@ -559,7 +574,7 @@ func TestChannelBotMidTurnSteerAndRemoteApproval(t *testing.T) {
 	cfg := ConfigForTest(dir)
 	cfg.FakeMode = false
 	app, err := CreateAppWithOverrides(context.Background(), cfg, TestOverrides{
-		LiveRuntime:  stub,
+		LiveRuntime:  stub.liveRuntime(),
 		SkipHomeLock: true,
 	})
 	if err != nil {

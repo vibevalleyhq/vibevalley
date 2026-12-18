@@ -87,7 +87,7 @@ type HostConfig struct {
 	// Nil defaults to DefaultSafeCapabilities (no fs:read / fs:write unless explicitly allowed).
 	AllowedCapabilities []Capability
 	// UI handles declarative notifications, confirmations, and status badges.
-	UI core.PluginUI
+	UI *core.PluginUI
 	// KV stores plugin-scoped key/value state. Nil creates a per-plugin MemoryKVStore.
 	KV KVStore
 	// Limits configures CPU/wall-clock timeout, memory, and output quotas for the moejs sandbox.
@@ -285,13 +285,13 @@ func buildKVObject(sb *js.Sandbox, pluginName string, kv KVStore, enabled bool) 
 	return kvObj.Freeze()
 }
 
-func buildUIObject(sb *js.Sandbox, ui core.PluginUI, enabled bool) *js.ObjectBuilder {
+func buildUIObject(sb *js.Sandbox, ui *core.PluginUI, enabled bool) *js.ObjectBuilder {
 	uiObj := sb.NewObject()
 	uiObj.SetFunc("notify", func(level, message string) error {
 		if !enabled {
 			return fmt.Errorf("capability %q not granted", CapUI)
 		}
-		if ui != nil {
+		if ui != nil && ui.Notify != nil {
 			ui.Notify(level, message)
 		}
 		return nil
@@ -300,7 +300,7 @@ func buildUIObject(sb *js.Sandbox, ui core.PluginUI, enabled bool) *js.ObjectBui
 		if !enabled {
 			return fmt.Errorf("capability %q not granted", CapUI)
 		}
-		if ui != nil {
+		if ui != nil && ui.SetStatus != nil {
 			ui.SetStatus(key, text)
 		}
 		return nil
@@ -316,7 +316,7 @@ func buildUIObject(sb *js.Sandbox, ui core.PluginUI, enabled bool) *js.ObjectBui
 		if len(raw) > 0 && string(raw) != "null" {
 			_ = json.Unmarshal(raw, &req)
 		}
-		if ui == nil {
+		if ui == nil || ui.Confirm == nil {
 			return json.Marshal(false)
 		}
 		ok, err := ui.Confirm(ctx, req.Title, req.Message)

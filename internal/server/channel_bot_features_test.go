@@ -24,6 +24,12 @@ func (s *stubChannelTurnCapture) SendTurn(ctx context.Context, req svcagent.Live
 	return nil
 }
 
+func (s *stubChannelTurnCapture) liveRuntime() *svcagent.LiveRuntime {
+	rt := s.stubChannelLiveRuntime.liveRuntime()
+	rt.SendTurn = s.SendTurn
+	return rt
+}
+
 func TestChannelBotAttachmentForwarding(t *testing.T) {
 	dir := t.TempDir()
 	stubLive := &stubChannelTurnCapture{}
@@ -47,7 +53,7 @@ func TestChannelBotAttachmentForwarding(t *testing.T) {
 
 	cfg := ConfigForTest(dir)
 	cfg.FakeMode = false
-	app, err := CreateAppWithOverrides(context.Background(), cfg, TestOverrides{LiveRuntime: stubLive})
+	app, err := CreateAppWithOverrides(context.Background(), cfg, TestOverrides{LiveRuntime: stubLive.liveRuntime()})
 	if err != nil {
 		t.Fatalf("CreateAppWithOverrides: %v", err)
 	}
@@ -132,7 +138,7 @@ func TestChannelBotIndependentThreadSessions(t *testing.T) {
 	cfg := ConfigForTest(dir)
 	cfg.FakeMode = false
 	app, err := CreateAppWithOverrides(context.Background(), cfg, TestOverrides{
-		LiveRuntime: stubLive,
+		LiveRuntime: stubLive.liveRuntime(),
 	})
 	if err != nil {
 		t.Fatalf("CreateAppWithOverrides: %v", err)

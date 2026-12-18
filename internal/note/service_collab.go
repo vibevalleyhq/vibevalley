@@ -81,7 +81,7 @@ func (m *NoteManager) CollabExport(ctx context.Context, req protocol.NoteCollabE
 	}
 	if bootstrapped {
 		if snap, sErr := doc.ExportSnapshot(); sErr == nil {
-			_ = m.host.UpsertCollabSnapshot(ctx, row.ID, snap, m.host.Now())
+			_ = m.collab.UpsertCollabSnapshot(ctx, row.ID, snap, m.host.Now())
 		}
 	}
 
@@ -426,7 +426,7 @@ func (m *NoteManager) HistoryCompact(ctx context.Context, req protocol.NoteHisto
 		return internalErr("compact shallow snapshot", err)
 	}
 	now := m.host.Now()
-	if err := m.host.UpsertCollabSnapshot(ctx, row.ID, compacted, now); err != nil {
+	if err := m.collab.UpsertCollabSnapshot(ctx, row.ID, compacted, now); err != nil {
 		return err
 	}
 	_, _ = m.collabCache.MarkFlushedAndShrink(string(row.ID), doc.VersionVector(), compacted, now)
@@ -437,7 +437,7 @@ func (m *NoteManager) HistoryCompact(ctx context.Context, req protocol.NoteHisto
 
 // ListSuggestions returns stored suggestions for noteID.
 func (m *NoteManager) ListSuggestions(ctx context.Context, noteID protocol.NoteId) ([]protocol.Suggestion, error) {
-	stored, err := m.host.StoredSuggestions(ctx, noteID, 1000)
+	stored, err := m.collab.StoredSuggestions(ctx, noteID, 1000)
 	if err != nil {
 		return nil, err
 	}
@@ -475,7 +475,7 @@ func (m *NoteManager) CreateSuggestion(ctx context.Context, maker Maker, req pro
 		EndOffset:   req.EndOffset,
 	}
 	origin := CommitMetaForMaker(maker, req.Change.Summary, at).Origin
-	if err := m.host.AddSuggestion(ctx, StoredSuggestion{Wire: sug, Origin: &origin}); err != nil {
+	if err := m.collab.AddSuggestion(ctx, StoredSuggestion{Wire: sug, Origin: &origin}); err != nil {
 		return protocol.Suggestion{}, err
 	}
 	if all, err := m.ListSuggestions(ctx, row.ID); err == nil {
@@ -493,7 +493,7 @@ func (m *NoteManager) AcceptSuggestion(ctx context.Context, maker Maker, req pro
 	}
 	defer unlock()
 
-	stored, err := m.host.StoredSuggestion(ctx, string(req.Suggestion))
+	stored, err := m.collab.StoredSuggestion(ctx, string(req.Suggestion))
 	if err != nil {
 		return protocol.Suggestion{}, err
 	}
@@ -578,7 +578,7 @@ func (m *NoteManager) AcceptSuggestion(ctx context.Context, maker Maker, req pro
 		return protocol.Suggestion{}, err
 	}
 
-	if err := m.host.ResolveSuggestion(ctx, string(req.Suggestion), protocol.SuggestionStatusAccepted, at, maker.By); err != nil {
+	if err := m.collab.ResolveSuggestion(ctx, string(req.Suggestion), protocol.SuggestionStatusAccepted, at, maker.By); err != nil {
 		return protocol.Suggestion{}, err
 	}
 	wire := stored.Wire
@@ -594,7 +594,7 @@ func (m *NoteManager) AcceptSuggestion(ctx context.Context, maker Maker, req pro
 
 // RejectSuggestion marks an open suggestion rejected without touching note files.
 func (m *NoteManager) RejectSuggestion(ctx context.Context, maker Maker, req protocol.NoteSuggestionAcceptInput) (protocol.Suggestion, error) {
-	stored, err := m.host.StoredSuggestion(ctx, string(req.Suggestion))
+	stored, err := m.collab.StoredSuggestion(ctx, string(req.Suggestion))
 	if err != nil {
 		return protocol.Suggestion{}, err
 	}
@@ -605,7 +605,7 @@ func (m *NoteManager) RejectSuggestion(ctx context.Context, maker Maker, req pro
 		return protocol.Suggestion{}, noteRefusedErr("suggestion is already resolved")
 	}
 	at := m.host.Now()
-	if err := m.host.ResolveSuggestion(ctx, string(req.Suggestion), protocol.SuggestionStatusRejected, at, maker.By); err != nil {
+	if err := m.collab.ResolveSuggestion(ctx, string(req.Suggestion), protocol.SuggestionStatusRejected, at, maker.By); err != nil {
 		return protocol.Suggestion{}, err
 	}
 	wire := stored.Wire
@@ -716,7 +716,7 @@ func (m *NoteManager) flushOneCollabRoom(ctx context.Context, noteID protocol.No
 		return false
 	}
 	now := m.host.Now()
-	if err := m.host.UpsertCollabSnapshot(ctx, noteID, snap, now); err != nil {
+	if err := m.collab.UpsertCollabSnapshot(ctx, noteID, snap, now); err != nil {
 		return false
 	}
 	if payload.Compacted {
