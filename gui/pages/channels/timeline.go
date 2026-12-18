@@ -235,8 +235,7 @@ func (pg *Page) renderChannelTimelinePane(s *shell.Shell, p design.Palette) {
 			// Keep the timeline and composer mounted while the channel header updates.
 			myui.Dynamic(func() {
 				pg.track(s)
-				tl := pg.snapshotChannelTimeline(s)
-				pg.renderChannelHeaderBar(s, p, ex, tl)
+				pg.renderChannelHeaderBar(s, p, ex, pg.snapshotChannelTimeline(s))
 			})
 
 			myui.DynamicOn(func() string {
@@ -244,281 +243,13 @@ func (pg *Page) renderChannelTimelinePane(s *shell.Shell, p design.Palette) {
 				return pg.Tab()
 			}, func(chTab string) {
 				if chTab == "issues" || chTab == "crons" {
-					myui.Dynamic(func() {
-						pg.track(s)
-						tl := pg.snapshotChannelTimeline(s)
-						if chTab == "issues" {
-							pg.renderChannelIssuesTab(s, p, tl.RepoName)
-						} else {
-							pg.renderChannelCronsTab(s, p, tl.ActiveID)
-						}
-					})
+					pg.renderChannelSecondaryTab(s, p, chTab)
 					return
 				}
-
 				// Main timeline + optional right ChannelPanels drawer (Thread / Pins / Search / Info — hidden at rest).
 				myui.Row().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
 					myui.Column().Style(style.Grow(1), style.Height(style.Percent(100)), style.MinWidth(0)).Children(func() {
-						// Virtualized timeline myui.List centered to the composer width with FollowEnd and scroll anchor compensation.
-						myui.Box().Style(style.Position(style.Relative), style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
-							pg.extraMu.Lock()
-							panelOpenSig := getChannelUXLocked(ex).rightPanelOpenSig
-							pg.extraMu.Unlock()
-
-							rowsMemo := myui.NewMemoFunc(func() []chanTimelineRow {
-								trackChannelTimeline(s, ex.timelineRev)
-								tl := pg.snapshotChannelTimeline(s)
-								activeCh := tl.ActiveCh
-								activeID := tl.ActiveID
-								repoName := tl.RepoName
-								chanMsgs := tl.ChanMsgs
-								localMsgs := tl.LocalMsgs
-								hasMsgs := len(chanMsgs) > 0 || len(localMsgs) > 0
-
-								pg.extraMu.Lock()
-								visibleLimit := ex.channelVisibleLimit[activeID]
-								if visibleLimit <= 0 {
-									visibleLimit = defaultChannelVisibleLimit
-								}
-								hasServerHistory := len(ex.channelMessages[activeID]) > 0
-								if activeID != ex.lastScrollChannel {
-									ex.lastScrollChannel = activeID
-									clearChannelScrollAnchorLocked(ex)
-									ux := getChannelUXLocked(ex)
-									ux.pendingAnchorKey = ""
-									ux.pendingAnchorChannel = ""
-								}
-								pg.extraMu.Unlock()
-
-								startIdx := max(0, len(chanMsgs)-visibleLimit)
-								hasEarlierLocal := startIdx > 0
-								hasEarlierServer := startIdx == 0 && hasServerHistory && len(chanMsgs) > 0 && chanMsgs[0].Number > 1
-
-								rows := make([]chanTimelineRow, 0, len(chanMsgs)-startIdx+len(localMsgs)+2)
-								if hasEarlierLocal || hasEarlierServer {
-									oldestNum := int64(0)
-									if len(chanMsgs) > 0 {
-										oldestNum = chanMsgs[0].Number
-									}
-									rows = append(rows, chanTimelineRow{
-										key:              "load-earlier:" + activeID,
-										kind:             chanRowLoadEarlier,
-										activeID:         activeID,
-										hasEarlierServer: hasEarlierServer,
-										oldestNum:        oldestNum,
-									})
-								}
-								quotes := replyPreviews(chanMsgs)
-								now := time.Now()
-								var previousAt int64
-								for i := startIdx; i < len(chanMsgs); i++ {
-									msg := chanMsgs[i]
-									key := "msg:" + string(msg.Id)
-									if msg.Id == "" {
-										key = fmt.Sprintf("msg-idx:%s:%d", activeID, i)
-									}
-									sendKey := ""
-									if msg.SendKey != nil {
-										sendKey = *msg.SendKey
-									}
-									permResolved := false
-									if strings.HasPrefix(sendKey, "ch-perm:") {
-										for j := i + 1; j < len(chanMsgs); j++ {
-											if chanMsgs[j].SendKey != nil {
-												sk := *chanMsgs[j].SendKey
-												if strings.HasPrefix(sk, "ch-cmd:") || strings.HasPrefix(sk, "ch-agent-reply:") {
-													permResolved = true
-													break
-												}
-											}
-										}
-									}
-									mv := MessageView{
-										ID:           msg.Id,
-										Number:       msg.Number,
-										ChannelID:    activeID,
-										Repo:         repoName,
-										Author:       msg.Name,
-										Role:         blocks.ChatAuthorRole(msg),
-										Text:         msg.Text,
-										At:           msg.At,
-										Pinned:       msg.Pinned != nil && *msg.Pinned > 0,
-										Edited:       msg.Edited != nil && *msg.Edited > 0,
-										ReplyTo:      msg.ReplyTo,
-										Reactions:    msg.Reactions,
-										Attachments:  msg.Attachments,
-										SendKey:      sendKey,
-										PermResolved: permResolved,
-										Note:         msg.Note,
-									}
-									if msg.ReplyTo != nil {
-										mv.ReplyPreview = quotes[*msg.ReplyTo]
-									}
-									firstUnread := activeCh != nil && activeCh.Read != nil && *activeCh.Read > 0 &&
-										msg.Number > *activeCh.Read && (i == 0 || chanMsgs[i-1].Number <= *activeCh.Read)
-									rows = append(rows, chanTimelineRow{
-										day:         dayHeading(now, msg.At, previousAt),
-										firstUnread: firstUnread,
-										key:         key,
-										kind:        chanRowMessage,
-										activeID:    activeID,
-										msg:         &mv,
-									})
-									previousAt = msg.At
-								}
-								for i, lm := range localMsgs {
-									var nc *protocol.NoteCard
-									if lm.NoteCardID != "" {
-										nc = &protocol.NoteCard{
-											ID:       lm.NoteCardID,
-											Title:    lm.NoteCardID,
-											NoteType: protocol.NoteTypeDoc,
-											Version:  1,
-										}
-									}
-									key := "local:" + lm.ID
-									if lm.ID == "" {
-										key = fmt.Sprintf("local-idx:%s:%d", activeID, i)
-									}
-									mv := MessageView{
-										Author:     lm.Author,
-										Role:       "owner",
-										Text:       lm.Body,
-										Note:       nc,
-										Optimistic: lm.Optimistic,
-									}
-									rows = append(rows, chanTimelineRow{
-										key:      key,
-										kind:     chanRowMessage,
-										activeID: activeID,
-										msg:      &mv,
-									})
-								}
-								if !hasMsgs {
-									if activeCh != nil && !tl.MessagesFetched {
-										rows = append(rows, chanTimelineRow{key: "loading:" + activeID, kind: chanRowLoading, activeID: activeID})
-									} else {
-										rows = append(rows, chanTimelineRow{key: "empty:" + activeID, kind: chanRowEmpty, activeID: activeID})
-									}
-								}
-								return rows
-							}, nil)
-
-							var list *myui.ListElement[chanTimelineRow, string]
-							list = myui.List(rowsMemo, func(r chanTimelineRow) string {
-								return r.key
-							}, func(r chanTimelineRow, row myui.ListRow) {
-								myui.Column().
-									Style(
-										style.Width(style.Percent(100)),
-										style.MinWidth(0),
-										style.PaddingBottom(3),
-										style.PaddingTop(func() float32 {
-											// The list clips its first toolbar unless a divider already leaves room.
-											if r.msg != nil && r.msg.ID != "" && !r.firstUnread && r.day == "" && row.Index() == 0 {
-												return 3 + messageToolbarOverhang
-											}
-											return 3
-										}),
-										style.PaddingX(func() float32 {
-											if panelOpenSig != nil && panelOpenSig.Get() {
-												return 12
-											}
-											return 20
-										}),
-									).
-									Children(func() {
-										myui.Column().
-											Style(style.Width(style.Percent(100)), style.MinWidth(0)).
-											Children(func() {
-												switch r.kind {
-												case chanRowLoadEarlier:
-													myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.Center)).Children(func() {
-														design.ActionButtonWithIcon("moveUp", locales.ChatLoadEarlierMessages(), design.ButtonGhost, p).
-															Label("channel-load-earlier").
-															Style(style.Height(24), style.PaddingX(10)).
-															OnClick(func() {
-																pg.expandEarlierChannelTimeline(s, ex, list, rowsMemo, r)
-															})
-													})
-												case chanRowMessage:
-													if r.firstUnread {
-														renderMessageDivider(locales.InboxUnread(), true, p)
-													} else if r.day != "" {
-														renderMessageDivider(r.day, false, p)
-													}
-													if r.msg != nil {
-														pg.renderChannelMessageRow(s, p, *r.msg)
-													}
-												case chanRowLoading:
-													renderChannelTimelineSkeleton(p)
-												case chanRowEmpty:
-													renderChannelWelcome(p, pg.snapshotChannelTimeline(s))
-												}
-											})
-									})
-							}).
-								Label("channel-messages").
-								EstimatedRowHeight(76).
-								FollowEnd().
-								Overscan(12).
-								Keep(func() []int {
-									rows := rowsMemo.Get()
-									if len(rows) > 0 && rows[0].kind == chanRowLoadEarlier {
-										return []int{0}
-									}
-									return nil
-								}).
-								Style(
-									style.Width(style.Percent(100)),
-									style.Height(style.Percent(100)),
-									style.Grow(1),
-									style.MinHeight(0),
-								)
-							list.Element.TrackScroll(ex.scrollState)
-
-							myui.Effect(func() {
-								pg.applyPendingTimelineAnchor(ex, list, rowsMemo.Get())
-							})
-
-							myui.Effect(func() {
-								y := ex.scrollState.Y()
-								maxY := ex.scrollState.MaxY()
-								if maxY <= 0 || y > 120 || (maxY-y) <= 16 {
-									return
-								}
-								curRows := rowsMemo.Peek()
-								if len(curRows) == 0 || curRows[0].kind != chanRowLoadEarlier {
-									return
-								}
-								r := curRows[0]
-								pg.extraMu.Lock()
-								ux := getChannelUXLocked(ex)
-								busy := ux.pendingAnchorKey != "" || (r.hasEarlierServer && ex.channelMessagesLoading[r.activeID])
-								pg.extraMu.Unlock()
-								if busy {
-									return
-								}
-								pg.expandEarlierChannelTimeline(s, ex, list, rowsMemo, r)
-							})
-
-							// Subtle floating bottom-right jump-to-latest button (only after meaningful upward scroll).
-							chat.JumpToLatestButton(p, "channel-jump-latest", func() bool {
-								if !list.Valid() || list.AtEnd() {
-									return false
-								}
-								return chat.ShouldShowJumpToLatest(ex.scrollState.MaxY(), ex.scrollState.Y())
-							}, s != nil && s.Locale == protocol.LocaleZh, func() {
-								pg.extraMu.Lock()
-								clearChannelScrollAnchorLocked(ex)
-								ux := getChannelUXLocked(ex)
-								ux.pendingAnchorKey = ""
-								ux.pendingAnchorChannel = ""
-								pg.extraMu.Unlock()
-								list.ScrollToEnd()
-							})
-						})
-
+						pg.renderChannelTimelineViewport(s, p, ex)
 						pg.renderChannelComposer(s, p, ex)
 					})
 					myui.Dynamic(func() {
@@ -528,6 +259,311 @@ func (pg *Page) renderChannelTimelinePane(s *shell.Shell, p design.Palette) {
 					})
 				})
 			})
+		})
+}
+
+func (pg *Page) renderChannelSecondaryTab(s *shell.Shell, p design.Palette, chTab string) {
+	myui.Dynamic(func() {
+		pg.track(s)
+		tl := pg.snapshotChannelTimeline(s)
+		if chTab == "issues" {
+			pg.renderChannelIssuesTab(s, p, tl.RepoName)
+		} else {
+			pg.renderChannelCronsTab(s, p, tl.ActiveID)
+		}
+	})
+}
+
+func (pg *Page) buildChannelTimelineRows(s *shell.Shell, ex *channelUIState) []chanTimelineRow {
+	trackChannelTimeline(s, ex.timelineRev)
+	tl := pg.snapshotChannelTimeline(s)
+	activeCh, activeID := tl.ActiveCh, tl.ActiveID
+	chanMsgs, localMsgs := tl.ChanMsgs, tl.LocalMsgs
+	hasMsgs := len(chanMsgs) > 0 || len(localMsgs) > 0
+
+	pg.extraMu.Lock()
+	visibleLimit := ex.channelVisibleLimit[activeID]
+	if visibleLimit <= 0 {
+		visibleLimit = defaultChannelVisibleLimit
+	}
+	hasServerHistory := len(ex.channelMessages[activeID]) > 0
+	if activeID != ex.lastScrollChannel {
+		ex.lastScrollChannel = activeID
+		clearChannelScrollAnchorLocked(ex)
+		ux := getChannelUXLocked(ex)
+		ux.pendingAnchorKey = ""
+		ux.pendingAnchorChannel = ""
+	}
+	pg.extraMu.Unlock()
+
+	startIdx := max(0, len(chanMsgs)-visibleLimit)
+	hasEarlierLocal := startIdx > 0
+	hasEarlierServer := startIdx == 0 && hasServerHistory && len(chanMsgs) > 0 && chanMsgs[0].Number > 1
+
+	rows := make([]chanTimelineRow, 0, len(chanMsgs)-startIdx+len(localMsgs)+2)
+	if hasEarlierLocal || hasEarlierServer {
+		oldestNum := int64(0)
+		if len(chanMsgs) > 0 {
+			oldestNum = chanMsgs[0].Number
+		}
+		rows = append(rows, chanTimelineRow{
+			key:              "load-earlier:" + activeID,
+			kind:             chanRowLoadEarlier,
+			activeID:         activeID,
+			hasEarlierServer: hasEarlierServer,
+			oldestNum:        oldestNum,
+		})
+	}
+	rows = appendServerChannelRows(rows, tl, startIdx)
+	rows = appendLocalChannelRows(rows, activeID, localMsgs)
+	if !hasMsgs {
+		if activeCh != nil && !tl.MessagesFetched {
+			rows = append(rows, chanTimelineRow{key: "loading:" + activeID, kind: chanRowLoading, activeID: activeID})
+		} else {
+			rows = append(rows, chanTimelineRow{key: "empty:" + activeID, kind: chanRowEmpty, activeID: activeID})
+		}
+	}
+	return rows
+}
+
+func appendServerChannelRows(rows []chanTimelineRow, tl TimelineSnapshot, startIdx int) []chanTimelineRow {
+	chanMsgs := tl.ChanMsgs
+	quotes := replyPreviews(chanMsgs)
+	now := time.Now()
+	var previousAt int64
+	for i := startIdx; i < len(chanMsgs); i++ {
+		msg := chanMsgs[i]
+		key := "msg:" + string(msg.Id)
+		if msg.Id == "" {
+			key = fmt.Sprintf("msg-idx:%s:%d", tl.ActiveID, i)
+		}
+		sendKey := ""
+		if msg.SendKey != nil {
+			sendKey = *msg.SendKey
+		}
+		mv := MessageView{
+			ID:           msg.Id,
+			Number:       msg.Number,
+			ChannelID:    tl.ActiveID,
+			Repo:         tl.RepoName,
+			Author:       msg.Name,
+			Role:         blocks.ChatAuthorRole(msg),
+			Text:         msg.Text,
+			At:           msg.At,
+			Pinned:       msg.Pinned != nil && *msg.Pinned > 0,
+			Edited:       msg.Edited != nil && *msg.Edited > 0,
+			ReplyTo:      msg.ReplyTo,
+			Reactions:    msg.Reactions,
+			Attachments:  msg.Attachments,
+			SendKey:      sendKey,
+			PermResolved: isPermissionMessageResolved(sendKey, chanMsgs[i+1:]),
+			Note:         msg.Note,
+		}
+		if msg.ReplyTo != nil {
+			mv.ReplyPreview = quotes[*msg.ReplyTo]
+		}
+		firstUnread := tl.ActiveCh != nil && tl.ActiveCh.Read != nil && *tl.ActiveCh.Read > 0 &&
+			msg.Number > *tl.ActiveCh.Read && (i == 0 || chanMsgs[i-1].Number <= *tl.ActiveCh.Read)
+		rows = append(rows, chanTimelineRow{
+			day:         dayHeading(now, msg.At, previousAt),
+			firstUnread: firstUnread,
+			key:         key,
+			kind:        chanRowMessage,
+			activeID:    tl.ActiveID,
+			msg:         &mv,
+		})
+		previousAt = msg.At
+	}
+	return rows
+}
+
+func isPermissionMessageResolved(sendKey string, later []protocol.ChatMessage) bool {
+	if !strings.HasPrefix(sendKey, "ch-perm:") {
+		return false
+	}
+	for _, m := range later {
+		if m.SendKey == nil {
+			continue
+		}
+		if strings.HasPrefix(*m.SendKey, "ch-cmd:") || strings.HasPrefix(*m.SendKey, "ch-agent-reply:") {
+			return true
+		}
+	}
+	return false
+}
+
+func appendLocalChannelRows(rows []chanTimelineRow, activeID string, localMsgs []LocalChatMessage) []chanTimelineRow {
+	for i, lm := range localMsgs {
+		var nc *protocol.NoteCard
+		if lm.NoteCardID != "" {
+			nc = &protocol.NoteCard{
+				ID:       lm.NoteCardID,
+				Title:    lm.NoteCardID,
+				NoteType: protocol.NoteTypeDoc,
+				Version:  1,
+			}
+		}
+		key := "local:" + lm.ID
+		if lm.ID == "" {
+			key = fmt.Sprintf("local-idx:%s:%d", activeID, i)
+		}
+		mv := MessageView{
+			Author:     lm.Author,
+			Role:       "owner",
+			Text:       lm.Body,
+			Note:       nc,
+			Optimistic: lm.Optimistic,
+		}
+		rows = append(rows, chanTimelineRow{
+			key:      key,
+			kind:     chanRowMessage,
+			activeID: activeID,
+			msg:      &mv,
+		})
+	}
+	return rows
+}
+
+func (pg *Page) renderChannelTimelineViewport(s *shell.Shell, p design.Palette, ex *channelUIState) {
+	// Virtualized timeline myui.List centered to the composer width with FollowEnd and scroll anchor compensation.
+	myui.Box().Style(style.Position(style.Relative), style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
+		pg.extraMu.Lock()
+		panelOpenSig := getChannelUXLocked(ex).rightPanelOpenSig
+		pg.extraMu.Unlock()
+
+		rowsMemo := myui.NewMemoFunc(func() []chanTimelineRow {
+			return pg.buildChannelTimelineRows(s, ex)
+		}, nil)
+
+		var list *myui.ListElement[chanTimelineRow, string]
+		list = myui.List(rowsMemo, func(r chanTimelineRow) string {
+			return r.key
+		}, func(r chanTimelineRow, row myui.ListRow) {
+			pg.renderChannelTimelineListRow(s, p, ex, list, rowsMemo, r, row, panelOpenSig)
+		}).
+			Label("channel-messages").
+			EstimatedRowHeight(76).
+			FollowEnd().
+			Overscan(12).
+			Keep(func() []int {
+				rows := rowsMemo.Get()
+				if len(rows) > 0 && rows[0].kind == chanRowLoadEarlier {
+					return []int{0}
+				}
+				return nil
+			}).
+			Style(
+				style.Width(style.Percent(100)),
+				style.Height(style.Percent(100)),
+				style.Grow(1),
+				style.MinHeight(0),
+			)
+		list.Element.TrackScroll(ex.scrollState)
+
+		myui.Effect(func() {
+			pg.applyPendingTimelineAnchor(ex, list, rowsMemo.Get())
+		})
+		myui.Effect(func() {
+			pg.maybeAutoLoadEarlierTimeline(s, ex, list, rowsMemo)
+		})
+
+		// Subtle floating bottom-right jump-to-latest button (only after meaningful upward scroll).
+		chat.JumpToLatestButton(p, "channel-jump-latest", func() bool {
+			if !list.Valid() || list.AtEnd() {
+				return false
+			}
+			return chat.ShouldShowJumpToLatest(ex.scrollState.MaxY(), ex.scrollState.Y())
+		}, s != nil && s.Locale == protocol.LocaleZh, func() {
+			pg.extraMu.Lock()
+			clearChannelScrollAnchorLocked(ex)
+			ux := getChannelUXLocked(ex)
+			ux.pendingAnchorKey = ""
+			ux.pendingAnchorChannel = ""
+			pg.extraMu.Unlock()
+			list.ScrollToEnd()
+		})
+	})
+}
+
+func (pg *Page) maybeAutoLoadEarlierTimeline(s *shell.Shell, ex *channelUIState, list *myui.ListElement[chanTimelineRow, string], rowsMemo *myui.Memo[[]chanTimelineRow]) {
+	y := ex.scrollState.Y()
+	maxY := ex.scrollState.MaxY()
+	if maxY <= 0 || y > 120 || (maxY-y) <= 16 {
+		return
+	}
+	curRows := rowsMemo.Peek()
+	if len(curRows) == 0 || curRows[0].kind != chanRowLoadEarlier {
+		return
+	}
+	r := curRows[0]
+	pg.extraMu.Lock()
+	ux := getChannelUXLocked(ex)
+	busy := ux.pendingAnchorKey != "" || (r.hasEarlierServer && ex.channelMessagesLoading[r.activeID])
+	pg.extraMu.Unlock()
+	if busy {
+		return
+	}
+	pg.expandEarlierChannelTimeline(s, ex, list, rowsMemo, r)
+}
+
+func (pg *Page) renderChannelTimelineListRow(
+	s *shell.Shell,
+	p design.Palette,
+	ex *channelUIState,
+	list *myui.ListElement[chanTimelineRow, string],
+	rowsMemo *myui.Memo[[]chanTimelineRow],
+	r chanTimelineRow,
+	row myui.ListRow,
+	panelOpenSig *myui.Signal[bool],
+) {
+	myui.Column().
+		Style(
+			style.Width(style.Percent(100)),
+			style.MinWidth(0),
+			style.PaddingBottom(3),
+			style.PaddingTop(func() float32 {
+				// The list clips its first toolbar unless a divider already leaves room.
+				if r.msg != nil && r.msg.ID != "" && !r.firstUnread && r.day == "" && row.Index() == 0 {
+					return 3 + messageToolbarOverhang
+				}
+				return 3
+			}),
+			style.PaddingX(func() float32 {
+				if panelOpenSig != nil && panelOpenSig.Get() {
+					return 12
+				}
+				return 20
+			}),
+		).
+		Children(func() {
+			myui.Column().
+				Style(style.Width(style.Percent(100)), style.MinWidth(0)).
+				Children(func() {
+					switch r.kind {
+					case chanRowLoadEarlier:
+						myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.Center)).Children(func() {
+							design.ActionButtonWithIcon("moveUp", locales.ChatLoadEarlierMessages(), design.ButtonGhost, p).
+								Label("channel-load-earlier").
+								Style(style.Height(24), style.PaddingX(10)).
+								OnClick(func() {
+									pg.expandEarlierChannelTimeline(s, ex, list, rowsMemo, r)
+								})
+						})
+					case chanRowMessage:
+						if r.firstUnread {
+							renderMessageDivider(locales.InboxUnread(), true, p)
+						} else if r.day != "" {
+							renderMessageDivider(r.day, false, p)
+						}
+						if r.msg != nil {
+							pg.renderChannelMessageRow(s, p, *r.msg)
+						}
+					case chanRowLoading:
+						renderChannelTimelineSkeleton(p)
+					case chanRowEmpty:
+						renderChannelWelcome(p, pg.snapshotChannelTimeline(s))
+					}
+				})
 		})
 }
 
