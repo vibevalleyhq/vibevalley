@@ -11,6 +11,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/blocks"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/mobile"
+	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 
 	"vibevalley.dev/vibevalley/locales"
@@ -95,7 +96,7 @@ func (sc *Screen) renderInboxRow(s *shell.Shell, item protocol.InboxItem, p desi
 		if headline == "" {
 			headline = item.Text
 		}
-		kind := blocks.InboxKindLabel(item.Kind, "")
+		kind := core.InboxKindLabel(item.Kind, "")
 		shell.TapCard("mobile-inbox-item-"+item.Id, p, func() {
 			myui.Row().Style(style.Width(style.Fill), style.Gap(10), style.Align(style.Center)).Children(func() {
 				myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(6)).Children(func() {

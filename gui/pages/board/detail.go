@@ -12,9 +12,9 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/blockeditor"
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/components/rich"
+	"vibevalley.dev/vibevalley/gui/components/syntax"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -545,7 +545,7 @@ func (pg *Page) renderUnmaterializedBodyEditor(
 						Source:    previewBody,
 						Size:      rich.MarkdownSizeDoc,
 						Cache:     s.Env.LayoutCache,
-						Highlight: widgets.ShikiHighlight,
+						Highlight: syntax.ShikiHighlight,
 						OnLinkPress: func(ev rich.VvLinkPressEvent) {
 							if pg.OnOpenMarkdownLink != nil {
 								pg.OnOpenMarkdownLink(s, ev.URL)

@@ -12,10 +12,10 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
 	"vibevalley.dev/vibevalley/gui/components/rich"
+	"vibevalley.dev/vibevalley/gui/components/syntax"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/device"
 	"vibevalley.dev/vibevalley/gui/shell/mobile"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -155,7 +155,7 @@ func (sc *Screen) Render(s *shell.Shell) {
 										OnIssuePress: func(e rich.VvIssuePressEvent) { openIssue(e.Number) },
 										Width:        bodyWidth,
 										Cache:        s.Env.LayoutCache,
-										Highlight:    widgets.ShikiHighlight,
+										Highlight:    syntax.ShikiHighlight,
 									})
 								}
 							})

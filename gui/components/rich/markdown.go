@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/charts"
 	"vibevalley.dev/vibevalley/gui/components/genui"
 	"vibevalley.dev/vibevalley/gui/components/widget"
 	"vibevalley.dev/vibevalley/gui/design"
@@ -680,11 +681,11 @@ func renderFencedCustomOrCode(
 		}
 		renderCalloutBlock(p, raw)
 	case "chart":
-		widgets.ChartCard(p, code, "", width)
+		charts.RenderChartJSONCard(p, code, "", width)
 	case "mermaid":
-		widgets.DiagramCard(p, code, width, props.OnDiagramPress)
+		charts.DiagramCard(p, code, width, props.OnDiagramPress)
 	case "canvas":
-		widgets.CanvasCard(p, code, width)
+		charts.CanvasCard(p, code, width)
 	case "genui":
 		if props.AllowGenUI {
 			genui.Render(p, genui.Props{

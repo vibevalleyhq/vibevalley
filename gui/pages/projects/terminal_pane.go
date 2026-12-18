@@ -9,6 +9,7 @@ import (
 	myterm "github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/syntax"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
@@ -298,7 +299,7 @@ func renderProjectSourcePane(p design.Palette, _ *shell.Shell, filePath, content
 		return
 	}
 	if lang == "" {
-		lang = widgets.DetectCodeLanguage(filePath)
+		lang = syntax.DetectCodeLanguage(filePath)
 	}
 	myui.Column().
 		Label("projects-source-pane").
@@ -356,7 +357,7 @@ func renderProjectSourcePane(p design.Palette, _ *shell.Shell, filePath, content
 					Language:        lang,
 					Code:            content,
 					StateKey:        "projects:source:" + filePath,
-					Highlight:       widgets.ShikiHighlight,
+					Highlight:       syntax.ShikiHighlight,
 					ShowLineNumbers: true,
 					FocusLine:       focusLine,
 					Flush:           true,

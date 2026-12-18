@@ -11,6 +11,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -247,7 +248,7 @@ func sourcesFor(s *shell.Shell) inboxSources {
 	}
 	for _, mention := range chat.UserMentions {
 		msg := mention.Message
-		src.authors[msg.Id] = inboxAuthor{name: msg.Name, role: blocks.ChatAuthorRole(msg)}
+		src.authors[msg.Id] = inboxAuthor{name: msg.Name, role: core.ChatAuthorRole(msg)}
 	}
 	return src
 }
@@ -457,7 +458,7 @@ func renderPreview(p design.Palette, item protocol.InboxItem, author, source str
 				design.Ellipsis(source, design.RoleMuted, p, style.MinWidth(0), style.MaxWidth(style.Percent(40)), style.TextColor(p.Faint))
 			}
 			if item.Kind != protocol.InboxKindMention {
-				design.Tag(blocks.InboxKindLabel(item.Kind, item.Words.Label), blocks.InboxKindTone(item.Kind), p)
+				design.Tag(core.InboxKindLabel(item.Kind, item.Words.Label), blocks.InboxKindTone(item.Kind), p)
 			}
 		})
 		if body != "" && body != title {

@@ -10,10 +10,10 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/rich"
+	"vibevalley.dev/vibevalley/gui/components/syntax"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/device"
 	"vibevalley.dev/vibevalley/gui/shell/mobile"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -165,7 +165,7 @@ func (d *composer) render(s *shell.Shell, dest destination, p design.Palette, re
 							sender = msg.From
 						}
 						design.Text(sender, design.RoleHeading, p, style.TextColor(p.Muted))
-						rich.RenderMarkdown(p, rich.VvMarkdownProps{Source: msg.Text, Width: width, Cache: s.Env.LayoutCache, Highlight: widgets.ShikiHighlight})
+						rich.RenderMarkdown(p, rich.VvMarkdownProps{Source: msg.Text, Width: width, Cache: s.Env.LayoutCache, Highlight: syntax.ShikiHighlight})
 						for _, file := range msg.Attachments {
 							design.Text(file.Name, design.RoleMuted, p)
 						}

@@ -12,10 +12,10 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/components/rich"
+	"vibevalley.dev/vibevalley/gui/components/syntax"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -506,7 +506,7 @@ func renderChatAssistantMessage(
 				DisableCodeFold: true,
 				Width:           chatFeedMarkdownWidth(pg),
 				StreamEngine:    rich.CachedStreamEngine(fmt.Sprintf("chat:%s:%d", opts.SessionID, ev.Seq), true, true),
-				Highlight:       widgets.ShikiHighlight,
+				Highlight:       syntax.ShikiHighlight,
 				OnCodeCopy:      func(code string) { platform.ClipboardWrite(code) },
 				OnImageCopy:     func(raw []byte) { _ = platform.ClipboardWriteImage(raw) },
 				OnImageShare: func(raw []byte, alt string) {
@@ -937,7 +937,7 @@ func ChatPromptDock(p design.Palette, s *shell.Shell, pg *Page) {
 					DisableCodeFold: true,
 					Width:           min(float32(720), chatFeedMarkdownWidth(pg)),
 					StreamEngine:    rich.CachedStreamEngine("chat-plan:"+requestID, true, true),
-					Highlight:       widgets.ShikiHighlight,
+					Highlight:       syntax.ShikiHighlight,
 					OnCodeCopy:      func(code string) { platform.ClipboardWrite(code) },
 					OnLinkPress: func(linkEv rich.VvLinkPressEvent) {
 						pg.handleMarkdownLink(s, nil, linkEv.URL)

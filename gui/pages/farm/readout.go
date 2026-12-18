@@ -5,7 +5,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/blocks"
+	farmcomp "vibevalley.dev/vibevalley/gui/components/farm"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/engine"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
@@ -28,7 +28,7 @@ func farmColor(stage protocol.IssueStageKind, p design.Palette) style.Color {
 }
 
 func farmIssueLabel(pv protocol.PlotView) string {
-	state := blocks.FarmPlotStatus(pv.Stage)
+	state := farmcomp.FarmPlotStatus(pv.Stage)
 	return fmt.Sprintf("#%d %s · %s", pv.Number, state, shortLabel(pv.Title))
 }
 

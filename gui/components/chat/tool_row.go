@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/syntax"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/locales"
@@ -405,7 +406,7 @@ func ToolPreviewBody(p design.Palette, props ToolUseBarProps) {
 					widgets.CodeBlock(p, widgets.CodeBlockOptions{
 						Language:        pv.Language,
 						Code:            code,
-						Highlight:       widgets.ShikiHighlight,
+						Highlight:       syntax.ShikiHighlight,
 						ShowLineNumbers: true,
 						StartLine:       startLn,
 						OnCopy:          copyFn,
@@ -427,7 +428,7 @@ func ToolPreviewBody(p design.Palette, props ToolUseBarProps) {
 					widgets.CodeBlock(p, widgets.CodeBlockOptions{
 						Language:        pv.Language,
 						Code:            strings.TrimSuffix(pv.WriteContent, "\n"),
-						Highlight:       widgets.ShikiHighlight,
+						Highlight:       syntax.ShikiHighlight,
 						ShowLineNumbers: true,
 						OnCopy:          copyFn,
 					})

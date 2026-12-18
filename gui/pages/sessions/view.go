@@ -11,6 +11,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
 
+	"vibevalley.dev/vibevalley/gui/components/syntax"
 	"vibevalley.dev/vibevalley/gui/widgets"
 
 	"vibevalley.dev/vibevalley/locales"
@@ -244,12 +245,12 @@ func (pg *Page) RenderSplitPane(s *shell.Shell) {
 						pg.mu.Unlock()
 						widgets.ViewerSurface(p, viewerState, widgets.ViewerSurfaceOptions{
 							FilePath:    filePath,
-							Language:    widgets.DetectCodeLanguage(filePath),
+							Language:    syntax.DetectCodeLanguage(filePath),
 							Content:     content,
 							OldContent:  oldContent,
 							DiffLines:   diffLines,
 							LayoutCache: s.Env.LayoutCache,
-							Highlight:   widgets.ShikiHighlight,
+							Highlight:   syntax.ShikiHighlight,
 							Width:       396,
 						})
 					})

@@ -11,7 +11,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/pkg/pinyin"
 )
 
 const projectsSessionSwitcherLayerID = "projects-session-switcher"
@@ -240,11 +239,8 @@ func scoreSessionField(rawField, query string) int {
 	if idx := strings.Index(low, query); idx >= 0 {
 		return 640 - min(idx*2, 160)
 	}
-	if pinyin.Match(rawField, query) {
-		if strings.HasPrefix(pinyin.Initials(rawField), query) || strings.HasPrefix(pinyin.FullPinyin(rawField), query) {
-			return 540
-		}
-		return 400
+	if s := shell.PinyinScore(rawField, query); s > 0 {
+		return s + 20
 	}
 	hi, ni := 0, 0
 	score, streak := 0, 0

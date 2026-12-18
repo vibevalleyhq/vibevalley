@@ -425,7 +425,7 @@ func renderSessionCrewDock(p design.Palette, s *shell.Shell, pg *Page) {
 								}
 							}
 							myui.ButtonBase().
-								Label("oar-crew-expand-" + sid).
+								Label("oar-crew-expand-"+sid).
 								Style(
 									style.Direction(style.Horizontal),
 									style.Width(style.Percent(100)),

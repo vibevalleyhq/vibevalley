@@ -11,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/syntax"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/pkg/markdown"
@@ -502,7 +503,7 @@ type frozenCodeKey struct {
 type streamHighlightState struct {
 	engineID uint64
 	frozen   map[frozenCodeKey][]widgets.CodeLine
-	live     map[int]*widgets.StreamCodeHighlighter
+	live     map[int]*syntax.StreamCodeHighlighter
 }
 
 func (e *StreamDocEngine) ensureHighlightState() *streamHighlightState {
@@ -547,7 +548,7 @@ func (e *StreamDocEngine) HighlightCodeBlock(
 		} else if fallback != nil {
 			lines = fallback(lang, code, dark)
 		} else if lang != "" {
-			lines = widgets.ShikiHighlight(lang, code, dark)
+			lines = syntax.ShikiHighlight(lang, code, dark)
 		}
 		if lines != nil {
 			if st.frozen == nil {
@@ -560,11 +561,11 @@ func (e *StreamDocEngine) HighlightCodeBlock(
 
 	if lang != "" {
 		if st.live == nil {
-			st.live = make(map[int]*widgets.StreamCodeHighlighter, 2)
+			st.live = make(map[int]*syntax.StreamCodeHighlighter, 2)
 		}
 		sh, ok := st.live[blockIdx]
 		if !ok {
-			sh = widgets.NewStreamCodeHighlighter(lang, dark)
+			sh = syntax.NewStreamCodeHighlighter(lang, dark)
 			st.live[blockIdx] = sh
 		}
 		return sh.Update(lang, code, dark), stateKey

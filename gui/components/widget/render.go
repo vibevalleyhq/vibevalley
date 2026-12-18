@@ -10,6 +10,7 @@ import (
 	mymd "github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/charts"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/locales"
@@ -449,14 +450,14 @@ func renderNode(
 		}
 
 	case "chart":
-		widgets.ChartCard(p, string(node.Spec), node.Title, width)
+		charts.RenderChartJSONCard(p, string(node.Spec), node.Title, width)
 
 	case "diagram":
 		maxW := width
 		if node.MaxWidth != nil && *node.MaxWidth > 0 && *node.MaxWidth < maxW {
 			maxW = *node.MaxWidth
 		}
-		widgets.DiagramCard(p, node.Source, maxW, nil)
+		charts.DiagramCard(p, node.Source, maxW, nil)
 
 	case "code":
 		widgets.CodeBlock(p, widgets.CodeBlockOptions{

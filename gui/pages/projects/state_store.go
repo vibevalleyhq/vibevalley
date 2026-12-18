@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/gui/components/chat"
+	"vibevalley.dev/vibevalley/gui/components/syntax"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
@@ -338,7 +339,7 @@ func (pg *Page) loadPersistedProjectsState(ctx context.Context, s *shell.Shell) 
 			openFiles := make([]RightOpenFile, 0, len(snap.OpenFiles))
 			for _, it := range snap.OpenFiles {
 				isImg := IsImageFilePath(it.Path)
-				lang := widgets.DetectCodeLanguage(it.Path)
+				lang := syntax.DetectCodeLanguage(it.Path)
 				if isImg {
 					lang = "image"
 				}
@@ -391,7 +392,7 @@ func (pg *Page) loadPersistedProjectsState(ctx context.Context, s *shell.Shell) 
 				OpenFiles:            openFiles,
 				ActiveOpenFile:       snap.ActiveOpenFile,
 				SelectedFilePath:     snap.SelectedFilePath,
-				SelectedFileLang:     widgets.DetectCodeLanguage(snap.SelectedFilePath),
+				SelectedFileLang:     syntax.DetectCodeLanguage(snap.SelectedFilePath),
 				SelectedDiffPath:     snap.SelectedDiffPath,
 				SelectedDiffStaged:   snap.SelectedDiffStaged,
 			}

@@ -2,13 +2,11 @@ package blocks
 
 import (
 	"math"
-	"strings"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/locales"
 )
 
 // IssueStatusMark paints VibeValley's vector circular status ring/pie indicator on the GPU.
@@ -94,26 +92,6 @@ func fillPieWedge(pt *myui.Painter, cx, cy, radius float32, frac float64, col st
 	pt.FillPath(&wedge, col)
 }
 
-// IssueStatusLabel returns the localized display name for status.
-func IssueStatusLabel(status protocol.IssueStatus) string {
-	switch status {
-	case protocol.IssueStatusBacklog:
-		return locales.MobileStatusBacklog()
-	case protocol.IssueStatusTodo:
-		return locales.MobileStatusTodo()
-	case protocol.IssueStatusInProgress:
-		return locales.MobileStatusInProgress()
-	case protocol.IssueStatusInReview:
-		return locales.MobileStatusInReview()
-	case protocol.IssueStatusDone:
-		return locales.MobileStatusDone()
-	case protocol.IssueStatusCanceled:
-		return locales.MobileStatusCanceled()
-	default:
-		return string(status)
-	}
-}
-
 // ConnectionBannerState describes the presentation state of ConnectionBanner.
 type ConnectionBannerState uint8
 
@@ -124,19 +102,20 @@ const (
 )
 
 // ConnectionBanner renders a compact Paper status strip when disconnected or reconnecting.
-func ConnectionBanner(status ConnectionBannerState, errText string, onAction func(), actionLabel string, p design.Palette) {
+// message is displayed for both connecting and failed states (falling back to "Connecting...").
+func ConnectionBanner(status ConnectionBannerState, message string, onAction func(), actionLabel string, p design.Palette) {
 	if status == ConnectionBannerReady {
 		return
 	}
 	bg := p.WarnSoft
 	fg := p.WarnInk
-	label := locales.MobileConnectingWorkstation()
+	label := message
 	if status == ConnectionBannerFailed {
 		bg = p.BadSoft
 		fg = p.Berry
-		if errText != "" {
-			label = errText
-		}
+	}
+	if label == "" {
+		label = "Connecting..."
 	}
 	myui.Row().
 		Label("client-connection-banner").
@@ -159,43 +138,6 @@ func ConnectionBanner(status ConnectionBannerState, errText string, onAction fun
 					OnClick(onAction)
 			}
 		})
-}
-
-// ChatAuthorRole selects the same portrait in a conversation and its inbox notifications.
-func ChatAuthorRole(m protocol.ChatMessage) string {
-	low := strings.ToLower(m.Name + " " + m.From)
-	if m.From == "user:self" || m.From == "user" || m.From == "owner" || m.Name == "你" || m.Name == "You" {
-		return "owner"
-	}
-	if strings.HasPrefix(m.From, "user:") {
-		return "member"
-	}
-	if strings.Contains(low, "orchestrator") || strings.Contains(low, "助手") || strings.Contains(low, "assistant") {
-		return "orchestrator"
-	}
-	return "worker"
-}
-
-// InboxKindLabel is shared by the dashboard and both inboxes.
-func InboxKindLabel(k protocol.InboxKind, fallback string) string {
-	switch k {
-	case protocol.InboxKindReview:
-		return locales.SharedStatusInReview()
-	case protocol.InboxKindMention:
-		return locales.InboxMention()
-	case protocol.InboxKindAsk, protocol.InboxKindCronAsk:
-		return locales.MobileAwaitingReply()
-	case protocol.InboxKindFix, protocol.InboxKindConflict:
-		return locales.InboxFix()
-	case protocol.InboxKindBudgetReached:
-		return locales.InboxBudget()
-	case protocol.InboxKindInterrupted:
-		return locales.InboxInterrupted()
-	}
-	if fallback != "" {
-		return fallback
-	}
-	return locales.InboxInbox()
 }
 
 func InboxKindTone(k protocol.InboxKind) design.TagTone {

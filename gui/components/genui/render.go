@@ -8,6 +8,7 @@ import (
 	mymd "github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/charts"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/widgets"
 	genuikit "vibevalley.dev/vibevalley/pkg/genui"
@@ -350,13 +351,13 @@ func renderNode(
 		if k.Chart.Title != nil {
 			title = *k.Chart.Title
 		}
-		widgets.ChartCard(p, specJSON, title, width)
+		charts.RenderChartJSONCard(p, specJSON, title, width)
 
 	case genuikit.KindDiagram:
-		widgets.DiagramCard(p, k.Source, width, nil)
+		charts.DiagramCard(p, k.Source, width, nil)
 
 	case genuikit.KindCanvas:
-		widgets.CanvasCard(p, k.Data, width)
+		charts.CanvasCard(p, k.Data, width)
 
 	case genuikit.KindCodeBlock:
 		lang := ""

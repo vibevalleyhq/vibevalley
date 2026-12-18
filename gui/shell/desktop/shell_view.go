@@ -10,7 +10,19 @@ import (
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/pinyin"
 )
+
+// PinyinScore scores a Chinese-capable haystack against a lowercase query using pinyin initials/full match.
+func PinyinScore(rawHaystack, needle string) int {
+	if !pinyin.Match(rawHaystack, needle) {
+		return 0
+	}
+	if strings.HasPrefix(pinyin.Initials(rawHaystack), needle) || strings.HasPrefix(pinyin.FullPinyin(rawHaystack), needle) {
+		return 520
+	}
+	return 380
+}
 
 // View builds the root reactive mygo/ui tree for the VibeValley desktop shell.
 // Outer structure only remounts on opening/theme/locale switches; active routes
@@ -199,12 +211,14 @@ func (s *Shell) View() {
 					Placeholder: "搜索页面、工单、频道或命令…",
 					EmptyText:   "没有匹配的命令",
 					ClearLabel:  locales.CommonClose(),
+					ExtraScore:  PinyinScore,
 				}
 				if ok.locale == protocol.LocaleEn {
 					paletteLabels = widgets.CommandPaletteLabels{
 						Placeholder: "Search pages, issues, channels, or commands...",
 						EmptyText:   "No matching commands",
 						ClearLabel:  locales.CommonClose(),
+						ExtraScore:  PinyinScore,
 					}
 				}
 				widgets.CommandPaletteWithLabels(p, s.Env.Layers, s.PaletteState, func() []widgets.CommandItem {

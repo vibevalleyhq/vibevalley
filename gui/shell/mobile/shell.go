@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/blocks"
+	farmcomp "vibevalley.dev/vibevalley/gui/components/farm"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/device"
 	"vibevalley.dev/vibevalley/gui/state"
@@ -52,7 +53,7 @@ type Shell struct {
 	Tasks      *kitcore.TaskGroup
 	ConfigDir  string
 	AppVersion string
-	FarmStage  *blocks.FarmStage
+	FarmStage  *farmcomp.FarmStage
 
 	ActiveTab        *myui.Signal[int]
 	PairingSheetOpen *myui.Signal[bool]
@@ -100,7 +101,7 @@ func New(opts Options) *Shell {
 		Tasks:            kitcore.NewTaskGroup(context.Background()),
 		ConfigDir:        opts.ConfigDir,
 		AppVersion:       opts.AppVersion,
-		FarmStage:        blocks.NewFarmStage(),
+		FarmStage:        farmcomp.NewFarmStage(),
 		ActiveTab:        myui.NewSignal(TabInbox),
 		PairingSheetOpen: myui.NewSignal(false),
 		PairingBusy:      myui.NewSignal(false),
@@ -456,13 +457,17 @@ func (s *Shell) View() {
 				)
 
 				bannerState := blocks.ConnectionBannerConnecting
+				bannerMsg := locales.MobileConnectingWorkstation()
 				switch conn {
 				case bridge.ConnReady:
 					bannerState = blocks.ConnectionBannerReady
 				case bridge.ConnFailed:
 					bannerState = blocks.ConnectionBannerFailed
+					if connErr != "" {
+						bannerMsg = connErr
+					}
 				}
-				blocks.ConnectionBanner(bannerState, connErr, func() {
+				blocks.ConnectionBanner(bannerState, bannerMsg, func() {
 					s.PairingSheetOpen.Set(true)
 				}, locales.MobileTabConnect(), p)
 

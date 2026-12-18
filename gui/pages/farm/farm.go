@@ -10,7 +10,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/blocks"
+	farmcomp "vibevalley.dev/vibevalley/gui/components/farm"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/engine"
 	"vibevalley.dev/vibevalley/gui/engine/input"
@@ -364,7 +364,7 @@ func (pg *Page) syncLiveSlicesLocked(s *shell.Shell, shopOpen bool) (*protocol.F
 	}
 	if frame != pg.lastFrame {
 		pg.lastFrame = frame
-		blocks.SyncFarmFrame(frame, pg.world)
+		farmcomp.SyncFarmFrame(frame, pg.world)
 	}
 	if frame == nil {
 		frame = &protocol.FarmFrame{}

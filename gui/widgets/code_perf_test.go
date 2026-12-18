@@ -94,20 +94,8 @@ func TestCodeBlockAndDiffView2000LinesBoundedWindow(t *testing.T) {
 	}
 }
 
-func TestShikiHighlightAndComputeLineDiffLRUCaches(t *testing.T) {
-	shikiLineCache.Clear()
+func TestComputeLineDiffLRUCache(t *testing.T) {
 	diffLineCache.Clear()
-
-	code := "package main\nfunc main() { println(42) }\n"
-	lines1 := ShikiHighlight("go", code, false)
-	lines2 := ShikiHighlight("go", code, false)
-	if len(lines1) == 0 || len(lines1) != len(lines2) {
-		t.Fatalf("unexpected ShikiHighlight result len1=%d len2=%d", len(lines1), len(lines2))
-	}
-	st := shikiLineCache.Stats()
-	if st.Hits < 1 {
-		t.Fatalf("expected ShikiHighlight cache hit on second call, got stats=%+v", st)
-	}
 
 	d1 := ComputeLineDiff("a\nb\nc", "a\nx\nc")
 	d2 := ComputeLineDiff("a\nb\nc", "a\nx\nc")

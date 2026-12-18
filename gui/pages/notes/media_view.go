@@ -12,6 +12,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/video"
 	"vibevalley.dev/vibevalley/gui/components/rich"
+	"vibevalley.dev/vibevalley/gui/components/syntax"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/widgets"
@@ -31,7 +32,7 @@ func renderNotesMarkdownPane(p design.Palette, s *shell.Shell, st *Page, source 
 				var props rich.VvMarkdownProps
 				props.Source = source
 				props.Size = rich.MarkdownSizeDoc
-				props.Highlight = widgets.ShikiHighlight
+				props.Highlight = syntax.ShikiHighlight
 				if s != nil {
 					props.Cache = s.Env.LayoutCache
 				}

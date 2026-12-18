@@ -11,13 +11,13 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/blocks"
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/components/rich"
+	"vibevalley.dev/vibevalley/gui/components/syntax"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/gui/widgets"
+	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -347,7 +347,7 @@ func appendServerChannelRows(rows []chanTimelineRow, tl TimelineSnapshot, startI
 			ChannelID:    tl.ActiveID,
 			Repo:         tl.RepoName,
 			Author:       msg.Name,
-			Role:         blocks.ChatAuthorRole(msg),
+			Role:         core.ChatAuthorRole(msg),
 			Text:         msg.Text,
 			At:           msg.At,
 			Pinned:       msg.Pinned != nil && *msg.Pinned > 0,
@@ -857,7 +857,7 @@ func (pg *Page) renderChannelRichBody(s *shell.Shell, p design.Palette, cacheKey
 		AllowWidget:  true,
 		Selectable:   true,
 		StreamEngine: rich.CachedStreamEngine(cacheKey, true, true),
-		Highlight:    widgets.ShikiHighlight,
+		Highlight:    syntax.ShikiHighlight,
 		OnCodeCopy: func(code string) {
 			platform.ClipboardWrite(code)
 		},
@@ -1018,7 +1018,7 @@ func (pg *Page) RenderShikiCodeCard(s *shell.Shell, p design.Palette, blockKey, 
 	if langLabel == "" {
 		langLabel = "text"
 	}
-	shikiLines := widgets.ShikiHighlight(langLabel, code, p.Dark)
+	shikiLines := syntax.ShikiHighlight(langLabel, code, p.Dark)
 
 	myui.Column().
 		Label("channel-shiki-code-"+blockKey).

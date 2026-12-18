@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	bizgit "vibevalley.dev/vibevalley/gui/components/git"
+	"vibevalley.dev/vibevalley/gui/components/syntax"
 	biztrajectory "vibevalley.dev/vibevalley/gui/components/trajectory"
 	bizworkspace "vibevalley.dev/vibevalley/gui/components/workspace"
 	"vibevalley.dev/vibevalley/gui/design"
@@ -424,7 +425,7 @@ func (pg *Page) openFileInPrimarySource(s *shell.Shell, repo *RepoEntry, relPath
 		readTarget = absPath
 	}
 	content, err := readRealRepoFile(wt, readTarget)
-	lang := widgets.DetectCodeLanguage(displayPath)
+	lang := syntax.DetectCodeLanguage(displayPath)
 
 	entry := RightOpenFile{
 		Path:    displayPath,

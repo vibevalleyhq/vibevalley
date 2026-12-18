@@ -12,9 +12,11 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/git"
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/components/sharecard"
+	"vibevalley.dev/vibevalley/gui/components/syntax"
 	"vibevalley.dev/vibevalley/gui/components/workspace"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/widgets"
+	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/chart"
 )
@@ -697,7 +699,7 @@ func stories05Feedback() []StorySpec {
 					for _, st := range statuses {
 						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 							blocks.IssueStatusMark(st, 16, p)
-							myui.Text(blocks.IssueStatusLabel(st)).Style(style.FontSize(11), style.TextColor(p.Ink))
+							myui.Text(core.IssueStatusLabel(st)).Style(style.FontSize(11), style.TextColor(p.Ink))
 						})
 					}
 				})
@@ -1033,7 +1035,7 @@ func stories08Artifacts() []StorySpec {
 						Code:            FixtureCode(d),
 						ShowLineNumbers: lnSig.Get(),
 						Wrap:            wrapSig.Get(),
-						Highlight:       widgets.ShikiHighlight,
+						Highlight:       syntax.ShikiHighlight,
 					})
 				})
 			},

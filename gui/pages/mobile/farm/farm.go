@@ -11,7 +11,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/blocks"
+	farmcomp "vibevalley.dev/vibevalley/gui/components/farm"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/device"
 	"vibevalley.dev/vibevalley/gui/shell/mobile"
@@ -82,7 +82,7 @@ func (sc *Screen) Render(s *shell.Shell) {
 					}
 					for _, plot := range slices.SortedFunc(maps.Values(frame.View.Plots), func(a, b protocol.PlotView) int { return cmp.Compare(a.Number, b.Number) }) {
 						shell.Card(fmt.Sprintf("mobile-plot-%d", plot.Number), p, func() {
-							design.Text(fmt.Sprintf("#%d · %s", plot.Number, blocks.FarmPlotStatus(plot.Stage)), design.RoleHeading, p)
+							design.Text(fmt.Sprintf("#%d · %s", plot.Number, farmcomp.FarmPlotStatus(plot.Stage)), design.RoleHeading, p)
 							design.Text(plot.Title, design.RoleBody, p)
 						})
 					}
