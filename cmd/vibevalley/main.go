@@ -658,7 +658,7 @@ func bootEmbeddedServer(ctx context.Context, app *DesktopApp, opts DesktopOption
 		return fmt.Errorf("announce server.json: %w", err)
 	}
 	app.Shell.SetOpeningStep(locales.ShellConnectingService)
-	inproc := gateway.NewInProcBridge(srvApp.Router())
+	inproc := gateway.NewInProcBridge(srvApp.Server())
 	if err = app.Bridge.AttachEmbedded(NewGatewayAdapter(inproc)); err != nil {
 		return err
 	}

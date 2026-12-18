@@ -100,8 +100,8 @@ type App struct {
 	closeOnce     sync.Once
 }
 
-// Server returns the gateway.Server interface implemented by Router.
-func (a *App) Server() gateway.Server { return a.router }
+// Server returns the concrete *gateway.Server backed by Router.
+func (a *App) Server() *gateway.Server { return a.router.GatewayServer() }
 
 // Router returns the concrete Router.
 func (a *App) Router() *Router { return a.router }
@@ -135,7 +135,7 @@ func (a *App) Computer() *computer.Engine { return a.computer }
 
 // ServeLoopback starts the authenticated 127.0.0.1 HTTP/SSE/MCP listener.
 func (a *App) ServeLoopback(addr string) (*gateway.Listener, error) {
-	ln, err := gateway.Serve(a.router, a.ports, addr)
+	ln, err := gateway.Serve(a.router.GatewayServer(), a.ports, addr)
 	if err != nil {
 		return nil, err
 	}
@@ -155,7 +155,7 @@ func (a *App) ServeLoopback(addr string) (*gateway.Listener, error) {
 
 // Handler builds an http.Handler for in-memory / httptest integration tests.
 func (a *App) Handler(localToken string) http.Handler {
-	return gateway.Handler(a.router, a.ports, false, localToken)
+	return gateway.Handler(a.router.GatewayServer(), a.ports, false, localToken)
 }
 
 // Close cooperatively drains subscriptions, remote listener, background tasks,
@@ -671,12 +671,13 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		projector:      projector,
 		orch:           orch,
 	})
-	remoteMgr.SetServer(router, ports)
+	gwSrv := router.GatewayServer()
+	remoteMgr.SetServer(gwSrv, ports)
 
 	return &App{
 		router:        router,
 		orch:          orch,
-		inproc:        gateway.NewInProcBridge(router),
+		inproc:        gateway.NewInProcBridge(gwSrv),
 		homeLock:      homeLock,
 		sql:           sqlSvc,
 		store:         store,

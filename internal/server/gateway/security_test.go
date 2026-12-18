@@ -18,7 +18,7 @@ func TestMCPAuthBypassBlocked(t *testing.T) {
 	ports := GatewayPorts{
 		MCP: &mockMCPDoor{},
 	}
-	ln, err := Serve(srv, ports, "127.0.0.1:0")
+	ln, err := Serve(srv.Server(), ports, "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("Serve: %v", err)
 	}
@@ -104,7 +104,7 @@ func TestLoopbackHostHeaderDNSRebindingBlocked(t *testing.T) {
 	}
 
 	// End-to-end check against real loopback listener: spoofed Host header must be rejected with 403.
-	ln, err := Serve(&mockServer{}, GatewayPorts{}, "127.0.0.1:0")
+	ln, err := Serve((&mockServer{}).Server(), GatewayPorts{}, "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("Serve: %v", err)
 	}
@@ -131,7 +131,7 @@ func TestRemotePairAuthBeforeBurnAndPerIPRateLimit(t *testing.T) {
 	clock := core.NewManualClock(1_700_000_000_000)
 	store := NewMemoryRemoteStore()
 	srv := &mockServer{}
-	rm := NewRemoteManager(clock, store, srv, GatewayPorts{}, "0.2.0-test")
+	rm := NewRemoteManager(clock, store, srv.Server(), GatewayPorts{}, "0.2.0-test")
 	defer func() { _, _ = rm.Disable(ctx, LocalOwnerContext()) }()
 
 	bind := "127.0.0.1"
@@ -199,7 +199,7 @@ func TestRemoteEnableDisableSerialized(t *testing.T) {
 	clock := core.NewManualClock(1_700_000_000_000)
 	store := NewMemoryRemoteStore()
 	srv := &mockServer{}
-	rm := NewRemoteManager(clock, store, srv, GatewayPorts{}, "0.2.0-test")
+	rm := NewRemoteManager(clock, store, srv.Server(), GatewayPorts{}, "0.2.0-test")
 	defer func() { _, _ = rm.Disable(ctx, LocalOwnerContext()) }()
 
 	bind := "127.0.0.1"
@@ -233,7 +233,7 @@ func TestRemoteEnableDisableSerialized(t *testing.T) {
 }
 
 func TestGatewaySchemaEndpoint(t *testing.T) {
-	ln, err := Serve(&mockServer{}, GatewayPorts{}, "127.0.0.1:0")
+	ln, err := Serve((&mockServer{}).Server(), GatewayPorts{}, "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("Serve: %v", err)
 	}

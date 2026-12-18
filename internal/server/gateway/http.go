@@ -139,7 +139,7 @@ func (l *Listener) Shutdown(ctx context.Context) error {
 }
 
 // Serve binds a loopback-only HTTP gateway listener on addr and generates a random vv_loc_ bearer token.
-func Serve(server Server, ports GatewayPorts, addr string) (*Listener, error) {
+func Serve(server *Server, ports GatewayPorts, addr string) (*Listener, error) {
 	ip, err := parseHostIP(addr)
 	if err != nil {
 		return nil, err
@@ -156,7 +156,7 @@ func Serve(server Server, ports GatewayPorts, addr string) (*Listener, error) {
 
 // ServeRemote binds a controlled remote HTTP gateway listener on addr, enforcing IsAllowedRemoteIP
 // unless VIBEVALLEY_REMOTE_ALLOW_ALL=1 is set.
-func ServeRemote(server Server, ports GatewayPorts, addr string, allowLAN bool) (*Listener, error) {
+func ServeRemote(server *Server, ports GatewayPorts, addr string, allowLAN bool) (*Listener, error) {
 	ip, err := parseHostIP(addr)
 	if err != nil {
 		return nil, err
@@ -168,7 +168,7 @@ func ServeRemote(server Server, ports GatewayPorts, addr string, allowLAN bool) 
 	return bindAndServe(server, ports, addr, true, "")
 }
 
-func bindAndServe(server Server, ports GatewayPorts, addr string, isRemote bool, localToken string) (*Listener, error) {
+func bindAndServe(server *Server, ports GatewayPorts, addr string, isRemote bool, localToken string) (*Listener, error) {
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return nil, err
@@ -197,7 +197,7 @@ func bindAndServe(server Server, ports GatewayPorts, addr string, isRemote bool,
 }
 
 // Handler returns the chi-backed http.Handler implementing all VibeValley gateway HTTP, SSE, media, and MCP routes.
-func Handler(server Server, ports GatewayPorts, isRemote bool, localToken string) http.Handler {
+func Handler(server *Server, ports GatewayPorts, isRemote bool, localToken string) http.Handler {
 	h := &gatewayHandler{
 		server:     server,
 		ports:      ports,
@@ -209,7 +209,7 @@ func Handler(server Server, ports GatewayPorts, isRemote bool, localToken string
 }
 
 type gatewayHandler struct {
-	server     Server
+	server     *Server
 	ports      GatewayPorts
 	isRemote   bool
 	localToken core.Secret[string]
@@ -1070,11 +1070,11 @@ func (h *gatewayHandler) handleMediaInputUpload(w http.ResponseWriter, r *http.R
 // InProcBridge wraps a Server for zero-serialization in-process desktop UI integration.
 // Slice reads load lock-free atomic.Pointer snapshots directly from StateFeed.
 type InProcBridge struct {
-	server Server
+	server *Server
 }
 
 // NewInProcBridge creates an InProcBridge bound to server.
-func NewInProcBridge(server Server) *InProcBridge {
+func NewInProcBridge(server *Server) *InProcBridge {
 	return &InProcBridge{server: server}
 }
 
@@ -1170,11 +1170,10 @@ func (b *InProcBridge) CallDirectWith(ctx context.Context, caller CallerContext,
 	if b == nil || b.server == nil {
 		return nil, protocol.NewApiError(protocol.BizCodeServiceUnavailable, "server unavailable"), true
 	}
-	direct, ok := b.server.(DirectCallServer)
-	if !ok {
+	if b.server.CallDirect == nil {
 		return nil, nil, false
 	}
-	return direct.CallDirect(ctx, caller, op, req)
+	return b.server.CallDirect(ctx, caller, op, req)
 }
 
 // Call invokes op as the authenticated local owner.

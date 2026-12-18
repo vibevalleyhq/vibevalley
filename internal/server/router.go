@@ -39,6 +39,21 @@ func newRouter(d routerDeps) *Router {
 	return r
 }
 
+// GatewayServer binds Router's dispatch, feed, subscription, direct-call, and user-slice
+// methods into a concrete *gateway.Server for gateway transports and InProcBridge.
+func (r *Router) GatewayServer() *gateway.Server {
+	if r == nil {
+		return nil
+	}
+	return &gateway.Server{
+		Call:              r.Call,
+		Feed:              r.Feed,
+		Subscribe:         r.Subscribe,
+		CallDirect:        r.CallDirect,
+		UserSliceSnapshot: r.UserSliceSnapshot,
+	}
+}
+
 // Feed returns the lock-free 6-slice StateFeed.
 func (r *Router) Feed() *feed.StateFeed {
 	return r.d.store.Feed

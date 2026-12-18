@@ -340,18 +340,13 @@ type LiveEvent struct {
 	Data  json.RawMessage `json:"data,omitempty"`
 }
 
-// Server is the narrow in-process contract served by gateway transports and InProcBridge.
-type Server interface {
-	Call(ctx context.Context, caller CallerContext, op string, payload json.RawMessage) protocol.Envelope
-	Feed() *feed.StateFeed
-	Subscribe(ctx context.Context, caller CallerContext, name string, payload json.RawMessage) (<-chan LiveEvent, func(), *protocol.ApiError)
-}
-
-// DirectCallServer is an optional fast-path interface implemented by in-process routers
-// to execute typed RPC calls without JSON marshal/unmarshal round-trips.
-// When handled is false, callers fall back to the standard JSON Server.Call path.
-type DirectCallServer interface {
-	CallDirect(ctx context.Context, caller CallerContext, op string, req any) (resp any, apiErr *protocol.ApiError, handled bool)
+// Server holds the narrow in-process dispatch callbacks served by gateway transports and InProcBridge.
+type Server struct {
+	Call              func(ctx context.Context, caller CallerContext, op string, payload json.RawMessage) protocol.Envelope
+	Feed              func() *feed.StateFeed
+	Subscribe         func(ctx context.Context, caller CallerContext, name string, payload json.RawMessage) (<-chan LiveEvent, func(), *protocol.ApiError)
+	CallDirect        func(ctx context.Context, caller CallerContext, op string, req any) (resp any, apiErr *protocol.ApiError, handled bool)
+	UserSliceSnapshot func(ctx context.Context, caller CallerContext, kind protocol.SliceKind) (feed.RawSliceSnapshot, bool)
 }
 
 // McpReply is the HTTP response returned by an MCP door handler.

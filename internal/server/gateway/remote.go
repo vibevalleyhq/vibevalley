@@ -46,7 +46,7 @@ type RemoteManager struct {
 
 	lifecycleMu    sync.Mutex
 	mu             sync.Mutex
-	server         Server
+	server         *Server
 	ports          GatewayPorts
 	enabled        bool
 	listener       *Listener
@@ -59,7 +59,7 @@ type RemoteManager struct {
 var _ RemoteAuth = (*RemoteManager)(nil)
 
 // NewRemoteManager constructs a RemoteManager in the default OFF state.
-func NewRemoteManager(clock core.Clock, store RemoteStore, server Server, ports GatewayPorts, version string) *RemoteManager {
+func NewRemoteManager(clock core.Clock, store RemoteStore, server *Server, ports GatewayPorts, version string) *RemoteManager {
 	if clock == nil {
 		clock = core.DefaultClock()
 	}
@@ -88,7 +88,7 @@ func NewRemoteManager(clock core.Clock, store RemoteStore, server Server, ports 
 }
 
 // SetServer binds or updates the Server and GatewayPorts used when launching the remote listener.
-func (m *RemoteManager) SetServer(server Server, ports GatewayPorts) {
+func (m *RemoteManager) SetServer(server *Server, ports GatewayPorts) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.server = server
@@ -1078,12 +1078,6 @@ type UserAuth interface {
 	AuthenticateUserToken(ctx context.Context, token string) (UserTokenIdentity, bool)
 }
 
-// UserSliceServer is an optional extension of Server that renders per-user projections
-// for SliceKindCollab and SliceKindInbox when a team user (UserID != "self") reads slices.
-type UserSliceServer interface {
-	UserSliceSnapshot(ctx context.Context, caller CallerContext, kind protocol.SliceKind) (feed.RawSliceSnapshot, bool)
-}
-
 // PublicAuthContext constructs a CallerContext for unauthenticated auth handshake endpoints
 // (`auth.status`, `auth.bootstrap`, `auth.login`, `auth.register`).
 func PublicAuthContext() CallerContext {
@@ -1171,8 +1165,8 @@ func isUserBearerToken(token string) bool {
 
 func (h *gatewayHandler) snapshotForCaller(ctx context.Context, caller CallerContext, sf *feed.StateFeed, kind protocol.SliceKind) (feed.RawSliceSnapshot, bool) {
 	if caller.Principal.Kind == PrincipalTeamUser && (kind == protocol.SliceKindCollab || kind == protocol.SliceKindInbox) {
-		if us, ok := h.server.(UserSliceServer); ok {
-			return us.UserSliceSnapshot(ctx, caller, kind)
+		if h.server != nil && h.server.UserSliceSnapshot != nil {
+			return h.server.UserSliceSnapshot(ctx, caller, kind)
 		}
 	}
 	return sf.SnapshotRaw(kind)

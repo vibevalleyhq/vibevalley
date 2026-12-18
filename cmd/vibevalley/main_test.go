@@ -24,22 +24,20 @@ import (
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 )
 
-type mockGatewayServer struct {
-	feed *feed.StateFeed
-}
-
-func (m *mockGatewayServer) Feed() *feed.StateFeed { return m.feed }
-
-func (m *mockGatewayServer) Call(_ context.Context, _ gateway.CallerContext, op string, _ json.RawMessage) protocol.Envelope {
-	raw, _ := json.Marshal(struct {
-		Op string `json:"op"`
-	}{Op: op})
-	return protocol.EnvelopeRawOK(raw)
-}
-
-func (m *mockGatewayServer) Subscribe(_ context.Context, _ gateway.CallerContext, _ string, _ json.RawMessage) (<-chan gateway.LiveEvent, func(), *protocol.ApiError) {
-	ch := make(chan gateway.LiveEvent)
-	return ch, func() { close(ch) }, nil
+func newMockGatewayServer(f *feed.StateFeed) *gateway.Server {
+	return &gateway.Server{
+		Feed: func() *feed.StateFeed { return f },
+		Call: func(_ context.Context, _ gateway.CallerContext, op string, _ json.RawMessage) protocol.Envelope {
+			raw, _ := json.Marshal(struct {
+				Op string `json:"op"`
+			}{Op: op})
+			return protocol.EnvelopeRawOK(raw)
+		},
+		Subscribe: func(_ context.Context, _ gateway.CallerContext, _ string, _ json.RawMessage) (<-chan gateway.LiveEvent, func(), *protocol.ApiError) {
+			ch := make(chan gateway.LiveEvent)
+			return ch, func() { close(ch) }, nil
+		},
+	}
 }
 
 func TestCLIRoutingHelpAndVersion(t *testing.T) {
@@ -99,7 +97,7 @@ func TestBootDesktopAppWithGatewayInProcAndVDP(t *testing.T) {
 		},
 	})
 
-	inproc := gateway.NewInProcBridge(&mockGatewayServer{feed: f})
+	inproc := gateway.NewInProcBridge(newMockGatewayServer(f))
 	home := t.TempDir()
 	ctx := context.Background()
 
@@ -312,7 +310,7 @@ func TestFarmSliceUpdateSkipsIslandSyncAndWakesOnce(t *testing.T) {
 	f := feed.NewStateFeed()
 	defer f.Close()
 
-	inproc := gateway.NewInProcBridge(&mockGatewayServer{feed: f})
+	inproc := gateway.NewInProcBridge(newMockGatewayServer(f))
 	b := bridge.NewBridge(nil)
 	defer b.Close()
 
