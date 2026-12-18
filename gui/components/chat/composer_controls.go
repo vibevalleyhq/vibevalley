@@ -112,6 +112,7 @@ func renderComposerModelPicker(
 	modelListScroll := myui.NewScrollState()
 	design.Popover(modelBtn, props.ModelMenuSig, design.PopoverOptions{
 		Placement: &myui.Placement{Side: myui.SideTop, Offset: 6},
+		Flush:     true,
 	}, func() {
 		myui.Dynamic(func() {
 			cur := readSnap()

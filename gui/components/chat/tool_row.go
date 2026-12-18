@@ -285,7 +285,7 @@ func renderToolUseVerb(p design.Palette, pv ToolPreviewData, verb string) {
 	if pv.Kind == ToolPreviewTodo {
 		verbWeight = design.FontWeightMedium
 	}
-	design.Text(verb, design.RoleMuted, p, style.TextColor(verbCol), style.FontWeight(verbWeight), style.SingleLine(true))
+	design.Text(verb, design.RoleMuted, p, style.TextColor(verbCol), style.FontWeight(verbWeight), style.SingleLine(true), style.Translate(0, -1))
 }
 
 func renderToolUseHeadline(p design.Palette, props ToolUseBarProps, headline string) {
@@ -298,7 +298,7 @@ func renderToolUseHeadline(p design.Palette, props ToolUseBarProps, headline str
 	if pv.Failed {
 		headCol = p.Faint
 	}
-	myui.Box().Style(style.Grow(1), style.MinWidth(0), style.Overflow(style.Clip)).Children(func() {
+	myui.Box().Style(style.Grow(1), style.MinWidth(0), style.Overflow(style.Clip), style.Translate(0, -1)).Children(func() {
 		if headline == "" {
 			return
 		}
@@ -449,6 +449,7 @@ func ToolPreviewBody(p design.Palette, props ToolUseBarProps) {
 						Mode:         widgets.DiffUnified,
 						Lines:        pv.DiffLines,
 						ContextLines: 3,
+						HideHeader:   true,
 						OnCopy:       copyFn,
 					})
 				} else if pv.IsWrite && pv.WriteContent != "" {

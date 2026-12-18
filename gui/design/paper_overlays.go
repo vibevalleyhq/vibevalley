@@ -113,6 +113,7 @@ func Dialog(open *myui.Signal[bool], opts DialogOptions, p Palette) {
 type PopoverOptions struct {
 	Width     float32
 	Placement *myui.Placement
+	Flush     bool
 }
 
 // Popover renders an anchored `paper` floating surface backed by MyGo's headless myui.PopoverBase
@@ -126,9 +127,13 @@ func Popover(anchor myui.Element, open *myui.Signal[bool], opts PopoverOptions, 
 		place = []myui.Placement{*opts.Placement}
 	}
 	myui.PopoverBase(anchor, open, func(panel myui.Element) {
+		pad, gap := float32(8), float32(4)
+		if opts.Flush {
+			pad, gap = 0, 0
+		}
 		attrs := []style.Attr{
-			style.Padding(8),
-			style.Gap(4),
+			style.Padding(pad),
+			style.Gap(gap),
 			style.Radius(DefaultRadii.LG),
 			style.Background(p.Elevated),
 			style.BorderWidth(1),

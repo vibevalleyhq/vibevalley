@@ -208,9 +208,9 @@ func ProcessStepHeader(p design.Palette, props ProcessStepHeaderProps) {
 				Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Padding(1, 6, 1, 6)).
 				Children(func() {
 					if props.Working {
-						agentShimmerText(props.Heading, toolTreeSansShimmer, p.Muted, p.Ink, true)
+						agentShimmerText(props.Heading, toolTreeSansShimmer, p.Muted, p.Ink, true).Style(style.Translate(0, -1))
 					} else {
-						design.Text(props.Heading, design.RoleMuted, p, style.SingleLine(true))
+						design.Text(props.Heading, design.RoleMuted, p, style.SingleLine(true), style.Translate(0, -1))
 					}
 				})
 		})
@@ -260,9 +260,9 @@ func renderSpineThinkingBlock(p design.Palette, props ThinkingBlockProps, headin
 								}).
 								Children(func() {
 									if props.Streaming {
-										agentShimmerText(heading, toolTreeSansShimmer, p.Muted, p.Ink, true)
+										agentShimmerText(heading, toolTreeSansShimmer, p.Muted, p.Ink, true).Style(style.Translate(0, -1))
 									} else {
-										design.Text(heading, design.RoleMuted, p, style.SingleLine(true))
+										design.Text(heading, design.RoleMuted, p, style.SingleLine(true), style.Translate(0, -1))
 									}
 									if body != "" {
 										chev := "chevronRight"

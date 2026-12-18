@@ -255,7 +255,7 @@ func TrajectoryView(p design.Palette, props TrajectoryViewProps) {
 		myui.Show(func() bool { return c.st.ShowTimeline.Get() && len(props.Projection.Waterfall.Spans) > 0 }, func() {
 			c.renderWaterfall()
 		})
-		myui.Row().Style(style.Width(style.Percent(100)), style.Grow(1), style.MinHeight(0), style.MinWidth(0), style.Gap(8)).Children(func() {
+		myui.Row().Style(style.Width(style.Percent(100)), style.Grow(1), style.MinHeight(0), style.MinWidth(0), style.Align(style.Stretch), style.Gap(8)).Children(func() {
 			c.renderList()
 			myui.Dynamic(c.renderInspector)
 		})

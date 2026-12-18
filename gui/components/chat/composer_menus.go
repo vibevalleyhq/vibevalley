@@ -486,7 +486,7 @@ func renderModelPopoverList(p design.Palette, props ModelPopoverProps, searchSig
 	if props.ListScroll != nil {
 		modelCol = modelCol.TrackScroll(props.ListScroll)
 	}
-	modelCol.Style(style.Width(style.Percent(100)), style.MaxHeight(min(270, maxH-94)), style.MinHeight(0), style.Overflow(style.Scroll), style.Padding(0, 5, 8, 0), style.Gap(2)).Children(func() {
+	modelCol.Style(style.Width(style.Percent(100)), style.MaxHeight(min(270, maxH-94)), style.MinHeight(0), style.Overflow(style.Scroll), style.Padding(0, 2, 2, 0), style.Gap(2)).Children(func() {
 		myui.Dynamic(func() {
 			q := strings.ToLower(strings.TrimSpace(searchSig.Get()))
 			directModels, orchModels := filterModelPopoverGroups(props.Models, q)
@@ -531,7 +531,7 @@ func renderModelPopoverEmpty(p design.Palette, props ModelPopoverProps) {
 			msg = design.PickLocale(props.Zh, "获取模型失败，请刷新重试", "Could not load models. Refresh to retry.")
 		}
 	}
-	design.Text(msg, design.RoleMuted, p, style.Padding(8)).Label("chat-model-empty")
+	design.Text(msg, design.RoleMuted, p, style.Padding(6)).Label("chat-model-empty")
 }
 
 func renderModelPopoverGroup(p design.Palette, props ModelPopoverProps, header string, list []ModelOption) {

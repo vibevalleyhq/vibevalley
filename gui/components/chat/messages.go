@@ -360,7 +360,7 @@ func ThinkingBlock(p design.Palette, props ThinkingBlockProps) {
 							iconCol = p.Water
 						}
 						design.Icon("idea", 12, iconCol)
-						design.Text(heading, design.RoleMuted, p, style.SingleLine(true))
+						design.Text(heading, design.RoleMuted, p, style.SingleLine(true), style.Translate(0, -1))
 					})
 				myui.Box().Style(style.Grow(1))
 				if props.Open && body != "" && props.OnCopy != nil {
