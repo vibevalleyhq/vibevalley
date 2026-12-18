@@ -359,24 +359,23 @@ func (a *ChunkAggregator) Finish() (string, error) {
 	return a.committed, nil
 }
 
-type captureAudio interface {
-	Start() error
-	Microphone() ([]byte, error)
-	Stop()
+type asrCapture struct {
+	start func() error
+	read  func() ([]byte, error)
+	stop  func()
 }
 
-type nativeCaptureAudio struct {
-	host  VoiceAudioHost
-	lease AudioLease
-}
-
-func (n *nativeCaptureAudio) Start() error                { return n.host.CaptureStart() }
-func (n *nativeCaptureAudio) Microphone() ([]byte, error) { return n.host.CaptureRead() }
-func (n *nativeCaptureAudio) Stop() {
-	n.host.CaptureStop()
-	if n.lease != nil {
-		n.lease.Release()
-		n.lease = nil
+func newNativeASRCapture(host VoiceAudioHost, lease AudioLease) *asrCapture {
+	return &asrCapture{
+		start: host.CaptureStart,
+		read:  host.CaptureRead,
+		stop: func() {
+			host.CaptureStop()
+			if lease != nil {
+				lease.Release()
+				lease = nil
+			}
+		},
 	}
 }
 
@@ -385,43 +384,66 @@ type asrBackend interface {
 	PolishTranscript(ctx context.Context, raw string) (string, error)
 }
 
-type chunkHooks interface {
-	OnPhase(phase ASRPhase)
-	OnMicLevel(level float64)
-	OnTranscript(committed, partial string)
-	OnPolished(raw, polished string)
+type chunkCallbacks struct {
+	onPhase      func(ASRPhase)
+	onMicLevel   func(float64)
+	onTranscript func(committed, partial string)
+	onPolished   func(raw, polished string)
 }
 
-type sharedASRHooks struct{}
-
-func (sharedASRHooks) OnPhase(phase ASRPhase) {
-	asrSlot().WithState(func(s *ASRState) {
-		if phase == ASRPhaseListening && s.Phase != ASRPhaseConnecting {
-			return
-		}
-		s.Phase = phase
-		if phase != ASRPhaseListening {
-			s.MicLevel = 0
-		}
-	})
+func defaultChunkCallbacks() chunkCallbacks {
+	return chunkCallbacks{
+		onPhase: func(phase ASRPhase) {
+			asrSlot().WithState(func(s *ASRState) {
+				if phase == ASRPhaseListening && s.Phase != ASRPhaseConnecting {
+					return
+				}
+				s.Phase = phase
+				if phase != ASRPhaseListening {
+					s.MicLevel = 0
+				}
+			})
+		},
+		onMicLevel: updateASRMicLevel,
+		onTranscript: func(committed, partial string) {
+			asrSlot().WithState(func(s *ASRState) {
+				s.Text = committed
+				s.Partial = partial
+			})
+		},
+		onPolished: func(raw, polished string) {
+			asrSlot().WithState(func(s *ASRState) {
+				r := raw
+				s.RawText = &r
+				s.Text = polished
+				s.Partial = ""
+			})
+		},
+	}
 }
 
-func (sharedASRHooks) OnMicLevel(level float64) { updateASRMicLevel(level) }
-
-func (sharedASRHooks) OnTranscript(committed, partial string) {
-	asrSlot().WithState(func(s *ASRState) {
-		s.Text = committed
-		s.Partial = partial
-	})
+func (c chunkCallbacks) emitPhase(phase ASRPhase) {
+	if c.onPhase != nil {
+		c.onPhase(phase)
+	}
 }
 
-func (sharedASRHooks) OnPolished(raw, polished string) {
-	asrSlot().WithState(func(s *ASRState) {
-		r := raw
-		s.RawText = &r
-		s.Text = polished
-		s.Partial = ""
-	})
+func (c chunkCallbacks) emitMicLevel(level float64) {
+	if c.onMicLevel != nil {
+		c.onMicLevel(level)
+	}
+}
+
+func (c chunkCallbacks) emitTranscript(committed, partial string) {
+	if c.onTranscript != nil {
+		c.onTranscript(committed, partial)
+	}
+}
+
+func (c chunkCallbacks) emitPolished(raw, polished string) {
+	if c.onPolished != nil {
+		c.onPolished(raw, polished)
+	}
 }
 
 func isRetryableASRError(err error) bool {
@@ -486,16 +508,16 @@ type chunkOutcome struct {
 
 func runChunkedASR(
 	stopCtx, abortCtx context.Context,
-	audio captureAudio,
+	audio *asrCapture,
 	backend asrBackend,
 	opts chunkRunOptions,
-	hooks chunkHooks,
+	cb chunkCallbacks,
 ) error {
-	defer audio.Stop()
-	if err := audio.Start(); err != nil {
+	defer audio.stop()
+	if err := audio.start(); err != nil {
 		return &VoiceSessionError{Kind: ErrKindAudio, Cause: err}
 	}
-	hooks.OnPhase(ASRPhaseListening)
+	cb.emitPhase(ASRPhaseListening)
 
 	if opts.tickInterval <= 0 {
 		opts.tickInterval = 20 * time.Millisecond
@@ -550,16 +572,16 @@ captureLoop:
 				slog.Warn("MOSS ASR chunk transcription failed", "seq", res.seq, "error", res.err)
 			}
 			committed, partial := agg.Record(res.seq, res.text, res.err)
-			hooks.OnTranscript(committed, partial)
+			cb.emitTranscript(committed, partial)
 		case <-ticker.C:
-			pcm, err := audio.Microphone()
+			pcm, err := audio.read()
 			if err != nil {
 				return &VoiceSessionError{Kind: ErrKindAudio, Cause: err}
 			}
 			var rms float64
 			if len(pcm) > 0 {
 				rms = PCM16RMSLevel(pcm)
-				hooks.OnMicLevel(rms)
+				cb.emitMicLevel(rms)
 				totalPCM += len(pcm)
 			}
 			if chunk := segmenter.Push(pcm, rms, tickMs); len(chunk) > 0 {
@@ -572,15 +594,15 @@ captureLoop:
 		}
 	}
 
-	if tail, err := audio.Microphone(); err == nil && len(tail) > 0 {
+	if tail, err := audio.read(); err == nil && len(tail) > 0 {
 		rms := PCM16RMSLevel(tail)
 		if chunk := segmenter.Push(tail, rms, tickMs); len(chunk) > 0 {
 			spawnChunk(nextSeq, chunk)
 			nextSeq++
 		}
 	}
-	audio.Stop()
-	hooks.OnMicLevel(0)
+	audio.stop()
+	cb.emitMicLevel(0)
 
 	if tail := segmenter.Flush(); len(tail) > 0 {
 		spawnChunk(nextSeq, tail)
@@ -588,7 +610,7 @@ captureLoop:
 	}
 
 	if inFlight > 0 {
-		hooks.OnPhase(ASRPhaseFinishing)
+		cb.emitPhase(ASRPhaseFinishing)
 	}
 	for inFlight > 0 {
 		select {
@@ -600,7 +622,7 @@ captureLoop:
 				slog.Warn("MOSS ASR chunk transcription failed", "seq", res.seq, "error", res.err)
 			}
 			committed, partial := agg.Record(res.seq, res.text, res.err)
-			hooks.OnTranscript(committed, partial)
+			cb.emitTranscript(committed, partial)
 		}
 	}
 
@@ -611,15 +633,15 @@ captureLoop:
 	if strings.TrimSpace(raw) == "" {
 		return nil
 	}
-	hooks.OnPhase(ASRPhasePolishing)
+	cb.emitPhase(ASRPhasePolishing)
 	if rawText, polished, ok := polishWithFallback(abortCtx, backend, raw); ok {
-		hooks.OnPolished(rawText, polished)
+		cb.emitPolished(rawText, polished)
 	}
 	return nil
 }
 
 type asrStreamHandler struct {
-	audio      captureAudio
+	audio      *asrCapture
 	onReady    func()
 	onMicLevel func(float64)
 	onPartial  func(string)
@@ -627,10 +649,10 @@ type asrStreamHandler struct {
 }
 
 func (h *asrStreamHandler) Label() string { return "MOSS ASR" }
-func (h *asrStreamHandler) StopAudio()    { h.audio.Stop() }
+func (h *asrStreamHandler) StopAudio()    { h.audio.stop() }
 
 func (h *asrStreamHandler) OnReady(_ string, _ *uint32) error {
-	if err := h.audio.Start(); err != nil {
+	if err := h.audio.start(); err != nil {
 		return wireFailed(err.Error())
 	}
 	return nil
@@ -661,7 +683,7 @@ func (h *asrStreamHandler) OnEffect(effect moss.Effect) error {
 }
 
 func (h *asrStreamHandler) OnTick(_ *moss.Session) (MossTick, error) {
-	pcm, err := h.audio.Microphone()
+	pcm, err := h.audio.read()
 	if err != nil {
 		return MossTick{}, wireFailed(err.Error())
 	}
@@ -691,9 +713,9 @@ func runASR(port LiveVoicePort, stopCtx, abortCtx context.Context) error {
 	if err != nil {
 		return &VoiceSessionError{Kind: ErrKindAudio, Cause: err}
 	}
-	capAudio := &nativeCaptureAudio{host: host, lease: lease}
+	capAudio := newNativeASRCapture(host, lease)
 	if stopCtx.Err() != nil || abortCtx.Err() != nil {
-		capAudio.Stop()
+		capAudio.stop()
 		return nil
 	}
 
@@ -702,19 +724,19 @@ func runASR(port LiveVoicePort, stopCtx, abortCtx context.Context) error {
 		return runChunkedASR(stopCtx, abortCtx, capAudio, port, chunkRunOptions{
 			tickInterval: 20 * time.Millisecond,
 			retryBaseMs:  asrChunkRetryBaseMs,
-		}, sharedASRHooks{})
+		}, defaultChunkCallbacks())
 	}
 
 	line, err := port.ASRLine()
 	if err != nil {
-		capAudio.Stop()
+		capAudio.stop()
 		return &VoiceSessionError{Kind: ErrKindHost, Cause: err}
 	}
 	slog.Info("MOSS ASR dictation routed to MOSS Live realtime stream")
 	setup := line.Setup()
 	sink, source, err := connectMoss(stopCtx, setup.URL(), line.BearerToken(), "MOSS ASR stream")
 	if err != nil {
-		capAudio.Stop()
+		capAudio.stop()
 		if isWireCancelled(err) {
 			return nil
 		}
@@ -742,7 +764,7 @@ func runASR(port LiveVoicePort, stopCtx, abortCtx context.Context) error {
 		},
 	}
 	_, runErr := RunMossSession(stopCtx, sink, source, setup, nil, handler)
-	capAudio.Stop()
+	capAudio.stop()
 	if runErr != nil && !isWireCancelled(runErr) {
 		return &VoiceSessionError{Kind: ErrKindWire, Message: runErr.Error(), Cause: runErr}
 	}

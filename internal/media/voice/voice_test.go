@@ -177,25 +177,6 @@ func TestASRSegmenterAggregatorAndSpacing(t *testing.T) {
 	}
 }
 
-type fakeCapture struct {
-	mu      sync.Mutex
-	frames  [][]byte
-	stopped atomic.Bool
-}
-
-func (f *fakeCapture) Start() error { return nil }
-func (f *fakeCapture) Microphone() ([]byte, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if len(f.frames) == 0 {
-		return nil, nil
-	}
-	front := f.frames[0]
-	f.frames = f.frames[1:]
-	return front, nil
-}
-func (f *fakeCapture) Stop() { f.stopped.Store(true) }
-
 type fakeASRBackend struct {
 	calls atomic.Int32
 }
@@ -212,41 +193,40 @@ func (b *fakeASRBackend) PolishTranscript(_ context.Context, raw string) (string
 	return raw + "!", nil
 }
 
-type recordASRHooks struct {
-	mu        sync.Mutex
-	phases    []ASRPhase
-	committed string
-	raw       string
-	polished  string
-}
-
-func (h *recordASRHooks) OnPhase(p ASRPhase) {
-	h.mu.Lock()
-	h.phases = append(h.phases, p)
-	h.mu.Unlock()
-}
-func (h *recordASRHooks) OnMicLevel(float64) {}
-func (h *recordASRHooks) OnTranscript(c, _ string) {
-	h.mu.Lock()
-	h.committed = c
-	h.mu.Unlock()
-}
-func (h *recordASRHooks) OnPolished(raw, pol string) {
-	h.mu.Lock()
-	h.raw = raw
-	h.polished = pol
-	h.mu.Unlock()
-}
-
 func TestChunkedASRRetriesAndPolishes(t *testing.T) {
 	stopCtx, cancelStop := context.WithCancel(context.Background())
 	abortCtx := t.Context()
 
-	capAudio := &fakeCapture{
-		frames: [][]byte{makeSpeechPCM(2000, 300)},
+	var (
+		mu       sync.Mutex
+		frames   = [][]byte{makeSpeechPCM(2000, 300)}
+		stopped  atomic.Bool
+		raw      string
+		polished string
+	)
+	capAudio := &asrCapture{
+		start: func() error { return nil },
+		read: func() ([]byte, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			if len(frames) == 0 {
+				return nil, nil
+			}
+			front := frames[0]
+			frames = frames[1:]
+			return front, nil
+		},
+		stop: func() { stopped.Store(true) },
 	}
 	backend := &fakeASRBackend{}
-	hooks := &recordASRHooks{}
+	cb := chunkCallbacks{
+		onPolished: func(r, p string) {
+			mu.Lock()
+			raw = r
+			polished = p
+			mu.Unlock()
+		},
+	}
 
 	stopTimer := time.AfterFunc(40*time.Millisecond, cancelStop)
 	defer stopTimer.Stop()
@@ -254,15 +234,15 @@ func TestChunkedASRRetriesAndPolishes(t *testing.T) {
 	err := runChunkedASR(stopCtx, abortCtx, capAudio, backend, chunkRunOptions{
 		tickInterval: 5 * time.Millisecond,
 		retryBaseMs:  5,
-	}, hooks)
+	}, cb)
 	if err != nil {
 		t.Fatalf("runChunkedASR: %v", err)
 	}
-	if !capAudio.stopped.Load() {
+	if !stopped.Load() {
 		t.Fatalf("expected capture audio stopped")
 	}
-	if hooks.raw != "hello vibe" || hooks.polished != "hello vibe!" {
-		t.Fatalf("got raw=%q polished=%q", hooks.raw, hooks.polished)
+	if raw != "hello vibe" || polished != "hello vibe!" {
+		t.Fatalf("got raw=%q polished=%q", raw, polished)
 	}
 }
 
@@ -387,41 +367,24 @@ func (a *fakeCallAudio) Cut(rate uint32) error {
 }
 func (a *fakeCallAudio) Stop() { a.stopped.Store(true) }
 
-type noopCallHooks struct {
-	readyCh chan struct{}
-	tools   []moss.ToolCall
-	mu      sync.Mutex
+func newTestCallHooks() (*CallHooks, chan struct{}) {
+	readyCh := make(chan struct{}, 1)
+	return &CallHooks{
+		OnReadyFunc: func() {
+			select {
+			case readyCh <- struct{}{}:
+			default:
+			}
+		},
+	}, readyCh
 }
-
-func (h *noopCallHooks) OnInputTranscript(string, *string, bool) error { return nil }
-func (h *noopCallHooks) OnOutputTranscript(string, bool) error         { return nil }
-func (h *noopCallHooks) OnUserTyped(string)                            {}
-func (h *noopCallHooks) OnToolCall(c moss.ToolCall) {
-	h.mu.Lock()
-	h.tools = append(h.tools, c)
-	h.mu.Unlock()
-}
-func (h *noopCallHooks) OnToolCancelled(string)                  {}
-func (h *noopCallHooks) OnToolResult(string, string, bool)       {}
-func (h *noopCallHooks) OnDelegationEvent(moss.InboundEvent)     {}
-func (h *noopCallHooks) OnDelegationOutbound(moss.OutboundFrame) {}
-func (h *noopCallHooks) OnTurnPhase(LiveVoiceTurnPhase)          {}
-func (h *noopCallHooks) OnMicSilentWarning(bool)                 {}
-func (h *noopCallHooks) Muted() bool                             { return false }
-func (h *noopCallHooks) OnReady() {
-	select {
-	case h.readyCh <- struct{}{}:
-	default:
-	}
-}
-func (h *noopCallHooks) OnMicLevel(float64) {}
 
 func TestLiveCallInterruptReportsPlayedAudioMsAndIgnores1008Reconnect(t *testing.T) {
 	setup := moss.CallSetup(moss.LiveModelLive).WithVoice("test-voice")
 	sink := &fakeLiveSink{}
 	src := &fakeLiveSource{ch: make(chan moss.Incoming, 32)}
 	audio := &fakeCallAudio{appendedCh: make(chan struct{}, 8)}
-	hooks := &noopCallHooks{readyCh: make(chan struct{}, 1)}
+	hooks, readyCh := newTestCallHooks()
 	handler := NewCallMossHandler(audio, hooks, nil, false)
 
 	ctx := t.Context()
@@ -443,7 +406,7 @@ func TestLiveCallInterruptReportsPlayedAudioMsAndIgnores1008Reconnect(t *testing
 	src.ch <- moss.Incoming{Kind: moss.IncomingText, Text: `{"action":"media.configured","data":{"output_audio":{"format":"pcm16","sample_rate":48000},"playback":"client"}}`}
 
 	select {
-	case <-hooks.readyCh:
+	case <-readyCh:
 	case <-time.After(3 * time.Second):
 		t.Fatal("timed out waiting for call ready")
 	}
@@ -496,7 +459,7 @@ func TestLiveCallAutoResumeOnDropAndTrajectoryMerge(t *testing.T) {
 	sink := &fakeLiveSink{}
 	src := &fakeLiveSource{ch: make(chan moss.Incoming, 16)}
 	audio := &fakeCallAudio{appendedCh: make(chan struct{}, 8)}
-	hooks := &noopCallHooks{readyCh: make(chan struct{}, 1)}
+	hooks, readyCh := newTestCallHooks()
 	handler := NewCallMossHandler(audio, hooks, nil, false)
 
 	done := make(chan SessionEnd, 1)
@@ -510,7 +473,7 @@ func TestLiveCallAutoResumeOnDropAndTrajectoryMerge(t *testing.T) {
 	src.ch <- moss.Incoming{Kind: moss.IncomingText, Text: `{"action":"session.updated","data":{"error":""}}`}
 	src.ch <- moss.Incoming{Kind: moss.IncomingText, Text: `{"action":"media.configured","data":{"output_audio":{"format":"pcm16","sample_rate":24000},"playback":"client"}}`}
 	select {
-	case <-hooks.readyCh:
+	case <-readyCh:
 	case <-time.After(3 * time.Second):
 		t.Fatal("timed out waiting for call ready")
 	}

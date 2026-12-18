@@ -10,33 +10,25 @@ import (
 	"vibevalley.dev/vibevalley/internal/media/moss"
 )
 
-// CallHooks receives live call lifecycle, transcript, tool, delegation, and meter callbacks.
-type CallHooks interface {
-	OnInputTranscript(text string, turn *string, isFinal bool) error
-	OnOutputTranscript(text string, isFinal bool) error
-	OnUserTyped(text string)
-	OnToolCall(call moss.ToolCall)
-	OnToolCancelled(callID string)
-	OnToolResult(callID, output string, isError bool)
-	OnDelegationEvent(event moss.InboundEvent)
-	OnDelegationOutbound(frame moss.OutboundFrame)
-	OnTurnPhase(phase LiveVoiceTurnPhase)
-	OnMicSilentWarning(silent bool)
-	Muted() bool
-	OnReady()
-	OnMicLevel(level float64)
+// CallHooks handles live call lifecycle, transcript, tool, delegation, and meter updates.
+// A zero-value CallHooks is safe for offline tests (with optional OnReadyFunc / OnToolCallFunc observers).
+type CallHooks struct {
+	port           LiveVoicePort
+	agentID        string
+	line           LiveVoiceLine
+	log            VoiceTrajectoryLog
+	sessionID      string
+	OnReadyFunc    func()
+	OnToolCallFunc func(moss.ToolCall)
 }
 
-type liveCallHooks struct {
-	port      LiveVoicePort
-	agentID   string
-	line      LiveVoiceLine
-	log       VoiceTrajectoryLog
-	sessionID string
-}
+func (h *CallHooks) live() bool { return h != nil && (h.port != nil || h.line != nil) }
 
-func (h *liveCallHooks) OnInputTranscript(text string, turn *string, isFinal bool) error {
-	if isFinal {
+func (h *CallHooks) OnInputTranscript(text string, turn *string, isFinal bool) error {
+	if !h.live() {
+		return nil
+	}
+	if isFinal && h.port != nil {
 		if err := h.port.Heard(h.agentID, text, turn); err != nil {
 			logWarn("MOSS Live failed to persist user transcript", "error", err)
 		}
@@ -54,8 +46,11 @@ func (h *liveCallHooks) OnInputTranscript(text string, turn *string, isFinal boo
 	return nil
 }
 
-func (h *liveCallHooks) OnOutputTranscript(text string, isFinal bool) error {
-	if isFinal {
+func (h *CallHooks) OnOutputTranscript(text string, isFinal bool) error {
+	if !h.live() {
+		return nil
+	}
+	if isFinal && h.port != nil {
 		if err := h.port.Said(h.agentID, text); err != nil {
 			logWarn("MOSS Live failed to persist assistant transcript", "error", err)
 		}
@@ -73,7 +68,10 @@ func (h *liveCallHooks) OnOutputTranscript(text string, isFinal bool) error {
 	return nil
 }
 
-func (h *liveCallHooks) OnUserTyped(text string) {
+func (h *CallHooks) OnUserTyped(text string) {
+	if !h.live() {
+		return
+	}
 	proj, ok := h.log.UpsertUser(text, true)
 	liveSlot().WithState(func(s *LiveVoiceState) {
 		s.Heard = text
@@ -84,22 +82,39 @@ func (h *liveCallHooks) OnUserTyped(text string) {
 	notifyLiveStateObserver()
 }
 
-func (h *liveCallHooks) OnToolCall(call moss.ToolCall) {
+func (h *CallHooks) OnToolCall(call moss.ToolCall) {
+	if h != nil && h.OnToolCallFunc != nil {
+		h.OnToolCallFunc(call)
+	}
+	if !h.live() {
+		return
+	}
 	proj := h.log.RecordToolCall(call)
 	liveSlot().WithState(func(s *LiveVoiceState) { s.Trajectory = proj })
-	h.line.OnToolCall(call)
+	if h.line != nil {
+		h.line.OnToolCall(call)
+	}
 }
 
-func (h *liveCallHooks) OnToolCancelled(callID string) {
+func (h *CallHooks) OnToolCancelled(callID string) {
+	if !h.live() || h.line == nil {
+		return
+	}
 	h.line.OnToolCancelled(callID)
 }
 
-func (h *liveCallHooks) OnToolResult(callID, output string, isError bool) {
+func (h *CallHooks) OnToolResult(callID, output string, isError bool) {
+	if !h.live() {
+		return
+	}
 	proj := h.log.RecordToolResult(callID, output, isError)
 	liveSlot().WithState(func(s *LiveVoiceState) { s.Trajectory = proj })
 }
 
-func (h *liveCallHooks) OnDelegationEvent(event moss.InboundEvent) {
+func (h *CallHooks) OnDelegationEvent(event moss.InboundEvent) {
+	if !h.live() {
+		return
+	}
 	switch event.Kind {
 	case moss.InboundDelegationCreated:
 		if event.Created != nil {
@@ -118,10 +133,15 @@ func (h *liveCallHooks) OnDelegationEvent(event moss.InboundEvent) {
 		proj := h.log.RecordToolResult(event.DelegationID, reason, true)
 		liveSlot().WithState(func(s *LiveVoiceState) { s.Trajectory = proj })
 	}
-	h.line.OnDelegationEvent(event)
+	if h.line != nil {
+		h.line.OnDelegationEvent(event)
+	}
 }
 
-func (h *liveCallHooks) OnDelegationOutbound(frame moss.OutboundFrame) {
+func (h *CallHooks) OnDelegationOutbound(frame moss.OutboundFrame) {
+	if !h.live() {
+		return
+	}
 	if frame.Kind == moss.OutboundCommentaryAppend && frame.DelegationID != nil {
 		if frame.Status == nil || *frame.Status != moss.AppendStatusInProgress {
 			isErr := frame.Status != nil && *frame.Status == moss.AppendStatusFailed
@@ -131,7 +151,10 @@ func (h *liveCallHooks) OnDelegationOutbound(frame moss.OutboundFrame) {
 	}
 }
 
-func (h *liveCallHooks) OnTurnPhase(phase LiveVoiceTurnPhase) {
+func (h *CallHooks) OnTurnPhase(phase LiveVoiceTurnPhase) {
+	if !h.live() {
+		return
+	}
 	changed := false
 	liveSlot().WithState(func(s *LiveVoiceState) {
 		if s.Phase == LiveVoicePhaseLive && s.TurnPhase != phase {
@@ -144,7 +167,10 @@ func (h *liveCallHooks) OnTurnPhase(phase LiveVoiceTurnPhase) {
 	}
 }
 
-func (h *liveCallHooks) OnMicSilentWarning(silent bool) {
+func (h *CallHooks) OnMicSilentWarning(silent bool) {
+	if !h.live() {
+		return
+	}
 	changed := false
 	liveSlot().WithState(func(s *LiveVoiceState) {
 		if s.MicSilentWarning != silent {
@@ -157,12 +183,23 @@ func (h *liveCallHooks) OnMicSilentWarning(silent bool) {
 	}
 }
 
-func (h *liveCallHooks) Muted() bool {
+func (h *CallHooks) Muted() bool {
+	if !h.live() {
+		return false
+	}
 	return liveSlot().ReadState(func(s *LiveVoiceState) LiveVoiceState { return *s }).Muted
 }
 
-func (h *liveCallHooks) OnReady() {
-	h.line.OnReady()
+func (h *CallHooks) OnReady() {
+	if h != nil && h.OnReadyFunc != nil {
+		h.OnReadyFunc()
+	}
+	if !h.live() {
+		return
+	}
+	if h.line != nil {
+		h.line.OnReady()
+	}
 	liveSlot().WithState(func(s *LiveVoiceState) {
 		if h.sessionID != "" {
 			s.SessionID = h.sessionID
@@ -177,7 +214,10 @@ func (h *liveCallHooks) OnReady() {
 	notifyLiveStateObserver()
 }
 
-func (h *liveCallHooks) OnMicLevel(raw float64) {
+func (h *CallHooks) OnMicLevel(raw float64) {
+	if !h.live() {
+		return
+	}
 	liveSlot().WithState(func(s *LiveVoiceState) {
 		if s.Muted {
 			s.MicLevel = 0
@@ -202,8 +242,7 @@ func (h *liveCallHooks) OnMicLevel(raw float64) {
 // 100ms interrupt slicing, played_audio_ms tracking, silent-mic hint, speech-hold gate, and 5-min idle hangup.
 type CallMossHandler struct {
 	audio              CallAudio
-	hooks              CallHooks
-	liveHooks          *liveCallHooks
+	hooks              *CallHooks
 	audioStarted       bool
 	outputRate         uint32
 	playedBase         time.Duration
@@ -224,12 +263,13 @@ type CallMossHandler struct {
 }
 
 // NewCallMossHandler constructs a CallMossHandler for production or offline tests.
-func NewCallMossHandler(audio CallAudio, hooks CallHooks, userSayRx <-chan string, enforceIdleTimeout bool) *CallMossHandler {
-	lh, _ := hooks.(*liveCallHooks)
+func NewCallMossHandler(audio CallAudio, hooks *CallHooks, userSayRx <-chan string, enforceIdleTimeout bool) *CallMossHandler {
+	if hooks == nil {
+		hooks = &CallHooks{}
+	}
 	return &CallMossHandler{
 		audio:              audio,
 		hooks:              hooks,
-		liveHooks:          lh,
 		outputRate:         48_000,
 		userSayRx:          userSayRx,
 		activeDelegations:  make(map[string]struct{}),
@@ -357,9 +397,7 @@ func (h *CallMossHandler) OnReady(sessionID string, outputPCMRate *uint32) error
 	if outputPCMRate == nil {
 		return wireFailed("MOSS negotiated unsupported non-PCM output audio")
 	}
-	if h.liveHooks != nil {
-		h.liveHooks.sessionID = sessionID
-	}
+	h.hooks.sessionID = sessionID
 	rate := *outputPCMRate
 	h.outputRate = rate
 	if h.audioStarted {
@@ -714,7 +752,7 @@ func runLiveCall(ctx context.Context, port LiveVoicePort) error {
 
 	setup := line.Setup()
 	outgoing := line.TakeOutgoing()
-	handler := NewCallMossHandler(audio, &liveCallHooks{
+	handler := NewCallMossHandler(audio, &CallHooks{
 		port:    port,
 		agentID: voiceCall.AgentID,
 		line:    line,

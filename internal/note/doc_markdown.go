@@ -673,6 +673,16 @@ func pushBlockBodyMarkdown(block *protocol.DocBlock, out *[]string, childrenInli
 	if block.Children != nil {
 		children = *block.Children
 	}
+	if pushTextBlockMarkdown(block, out) {
+		return
+	}
+	if pushVisualBlockMarkdown(block, out) {
+		return
+	}
+	pushLayoutAndRefBlockMarkdown(block, children, out, childrenInline)
+}
+
+func pushTextBlockMarkdown(block *protocol.DocBlock, out *[]string) bool {
 	switch block.Kind.Type {
 	case protocol.BlockKindTypeProse:
 		if block.Kind.Prose != nil && strings.TrimSpace(block.Kind.Prose.Text) != "" {
@@ -702,20 +712,31 @@ func pushBlockBodyMarkdown(block *protocol.DocBlock, out *[]string, childrenInli
 		}
 	case protocol.BlockKindTypeDivider, protocol.BlockKindTypePageBreak:
 		*out = append(*out, "---")
-	case protocol.BlockKindTypeBaseEmbed:
-		if block.Kind.BaseEmbed != nil {
-			*out = append(*out, fmt.Sprintf("![[note:%s]]", block.Kind.BaseEmbed.NoteId))
+	case protocol.BlockKindTypeQuote:
+		if block.Kind.Quote != nil {
+			*out = append(*out, formatQuoteMarkdown(block.Kind.Quote))
 		}
-	case protocol.BlockKindTypeIssueCard:
-		if block.Kind.IssueCard != nil {
-			*out = append(*out, fmt.Sprintf("![[issue:%s]]", block.Kind.IssueCard.IssueId))
+	case protocol.BlockKindTypeBookmark:
+		if block.Kind.Bookmark != nil {
+			*out = append(*out, formatBookmarkMarkdown(block.Kind.Bookmark))
 		}
-	case protocol.BlockKindTypeIssueList:
-		label := "all"
-		if block.Kind.IssueList != nil && block.Kind.IssueList.Repo != nil {
-			label = *block.Kind.IssueList.Repo
+	case protocol.BlockKindTypeMath:
+		if block.Kind.Math != nil {
+			display := block.Kind.Math.Display == nil || *block.Kind.Math.Display
+			if display {
+				*out = append(*out, fmt.Sprintf("$$\n%s\n$$", block.Kind.Math.Expression))
+			} else {
+				*out = append(*out, fmt.Sprintf("$%s$", block.Kind.Math.Expression))
+			}
 		}
-		*out = append(*out, fmt.Sprintf("<!-- issue-list:%s -->", label))
+	default:
+		return false
+	}
+	return true
+}
+
+func pushVisualBlockMarkdown(block *protocol.DocBlock, out *[]string) bool {
+	switch block.Kind.Type {
 	case protocol.BlockKindTypeKpi:
 		if block.Kind.Kpi != nil {
 			lines := make([]string, 0, len(block.Kind.Kpi.Items))
@@ -736,46 +757,11 @@ func pushBlockBodyMarkdown(block *protocol.DocBlock, out *[]string, childrenInli
 		*out = append(*out, fmt.Sprintf("<!-- chart:%s -->", title))
 	case protocol.BlockKindTypeCompare:
 		if block.Kind.Compare != nil {
-			c := block.Kind.Compare
-			if strings.TrimSpace(c.BeforeAsset) != "" || strings.TrimSpace(c.AfterAsset) != "" {
-				spec := compareMarkdownJSONSpec{
-					Title:  c.Title,
-					Before: compareMarkdownJSONImage{URL: c.BeforeAsset, Label: c.BeforeLabel},
-					After:  compareMarkdownJSONImage{URL: c.AfterAsset, Label: c.AfterLabel},
-				}
-				raw, _ := json.MarshalIndent(spec, "", "  ")
-				*out = append(*out, fmt.Sprintf("```compare\n%s\n```", string(raw)))
-			} else {
-				title := "diff"
-				if c.Title != nil {
-					title = *c.Title
-				}
-				*out = append(*out, fmt.Sprintf("<!-- compare:%s (%s vs %s) -->", title, c.BeforeLabel, c.AfterLabel))
-			}
+			*out = append(*out, formatCompareMarkdown(block.Kind.Compare))
 		}
 	case protocol.BlockKindTypeMedia:
 		if block.Kind.Media != nil {
-			m := block.Kind.Media
-			var md strings.Builder
-			if m.MediaKind == protocol.MediaKindImage {
-				capStr := ""
-				if m.Caption != nil {
-					capStr = *m.Caption
-				}
-				fmt.Fprintf(&md, "![%s](%s)", capStr, m.Src)
-			} else {
-				capStr := "media"
-				if m.Caption != nil {
-					capStr = *m.Caption
-				}
-				fmt.Fprintf(&md, "![%s (%s)](%s)", capStr, m.MediaKind, m.Src)
-			}
-			if m.Annotations != nil && len(*m.Annotations) > 0 {
-				for _, ann := range *m.Annotations {
-					fmt.Fprintf(&md, "\n- [#%d %s · %s] %s", ann.Number, ann.Severity, ann.Status, ann.Title)
-				}
-			}
-			*out = append(*out, md.String())
+			*out = append(*out, formatMediaMarkdown(block.Kind.Media))
 		}
 	case protocol.BlockKindTypePreview:
 		if block.Kind.Preview != nil {
@@ -785,53 +771,53 @@ func pushBlockBodyMarkdown(block *protocol.DocBlock, out *[]string, childrenInli
 			}
 			*out = append(*out, fmt.Sprintf("<!-- preview:%s (%s) -->", title, block.Kind.Preview.Entry))
 		}
+	case protocol.BlockKindTypeSvgArtifact:
+		if block.Kind.SvgArtifact != nil {
+			*out = append(*out, formatSvgArtifactMarkdown(block, block.Kind.SvgArtifact))
+		}
+	case protocol.BlockKindTypeMotionScene:
+		if block.Kind.MotionScene != nil {
+			ms := block.Kind.MotionScene
+			if ms.Title != nil && strings.TrimSpace(*ms.Title) != "" {
+				*out = append(*out, fmt.Sprintf("```dolly %s\n%s\n```", strings.TrimSpace(*ms.Title), ms.Source))
+			} else {
+				*out = append(*out, fmt.Sprintf("```dolly\n%s\n```", ms.Source))
+			}
+		}
+	case protocol.BlockKindTypeEmbed:
+		raw, _ := json.MarshalIndent(block, "", "  ")
+		*out = append(*out, fmt.Sprintf("```embed\n%s\n```", string(raw)))
+	case protocol.BlockKindTypeWidget:
+		raw, _ := json.MarshalIndent(block, "", "  ")
+		*out = append(*out, fmt.Sprintf("```widget\n%s\n```", string(raw)))
+	default:
+		return false
+	}
+	return true
+}
+
+func pushLayoutAndRefBlockMarkdown(block *protocol.DocBlock, children []protocol.DocBlock, out *[]string, childrenInline *bool) {
+	switch block.Kind.Type {
+	case protocol.BlockKindTypeBaseEmbed:
+		if block.Kind.BaseEmbed != nil {
+			*out = append(*out, fmt.Sprintf("![[note:%s]]", block.Kind.BaseEmbed.NoteId))
+		}
+	case protocol.BlockKindTypeIssueCard:
+		if block.Kind.IssueCard != nil {
+			*out = append(*out, fmt.Sprintf("![[issue:%s]]", block.Kind.IssueCard.IssueId))
+		}
+	case protocol.BlockKindTypeIssueList:
+		label := "all"
+		if block.Kind.IssueList != nil && block.Kind.IssueList.Repo != nil {
+			label = *block.Kind.IssueList.Repo
+		}
+		*out = append(*out, fmt.Sprintf("<!-- issue-list:%s -->", label))
+	case protocol.BlockKindTypeToc:
+		*out = append(*out, "<!-- toc -->")
 	case protocol.BlockKindTypeColumns:
 		*childrenInline = true
-		lines := []string{"::: columns"}
-		for i := range children {
-			col := &children[i]
-			var ratio *protocol.JsNumber
-			if col.Kind.Type == protocol.BlockKindTypeColumn && col.Kind.Column != nil {
-				ratio = col.Kind.Column.WidthRatio
-			}
-			if ratio != nil {
-				lines = append(lines, "::: column width="+formatColumnWidthRatio(*ratio))
-			} else {
-				lines = append(lines, "::: column")
-			}
-			var inner string
-			if col.Kind.Type == protocol.BlockKindTypeColumn {
-				if col.Children != nil {
-					inner = BlocksToMarkdown(*col.Children)
-				}
-			} else {
-				inner = BlocksToMarkdown([]protocol.DocBlock{*col})
-			}
-			if inner != "" {
-				lines = append(lines, inner)
-			}
-			lines = append(lines, ":::")
-		}
-		lines = append(lines, ":::")
-		*out = append(*out, strings.Join(lines, "\n"))
+		*out = append(*out, formatColumnsMarkdown(children))
 	case protocol.BlockKindTypeColumn:
-	case protocol.BlockKindTypeQuote:
-		if block.Kind.Quote != nil {
-			qLines := splitMarkdownLines(block.Kind.Quote.Text)
-			lines := make([]string, 0, len(qLines)+1)
-			for _, l := range qLines {
-				lines = append(lines, "> "+l)
-			}
-			if len(lines) == 0 {
-				lines = append(lines, ">")
-			}
-			if block.Kind.Quote.Attribution != nil {
-				if attr := strings.TrimSpace(*block.Kind.Quote.Attribution); attr != "" {
-					lines = append(lines, "> — "+attr)
-				}
-			}
-			*out = append(*out, strings.Join(lines, "\n"))
-		}
 	case protocol.BlockKindTypeToggle:
 		if block.Kind.Toggle != nil {
 			*childrenInline = true
@@ -848,100 +834,156 @@ func pushBlockBodyMarkdown(block *protocol.DocBlock, out *[]string, childrenInli
 		}
 	case protocol.BlockKindTypeTable:
 		if block.Kind.Table != nil && len(block.Kind.Table.Headers) > 0 {
-			tbl := block.Kind.Table
-			formatRow := func(row []string) string {
-				cells := make([]string, len(tbl.Headers))
-				for idx := range tbl.Headers {
-					val := ""
-					if idx < len(row) {
-						val = row[idx]
-					}
-					cells[idx] = formatTableCell(val)
-				}
-				return "| " + strings.Join(cells, " | ") + " |"
-			}
-			tableLines := make([]string, 0, len(tbl.Rows)+2)
-			tableLines = append(tableLines, formatRow(tbl.Headers))
-			sep := make([]string, len(tbl.Headers))
-			for idx := range tbl.Headers {
-				s := "---"
-				if tbl.Alignments != nil && idx < len(*tbl.Alignments) {
-					switch (*tbl.Alignments)[idx] {
-					case protocol.ColumnAlignLeft:
-						s = ":---"
-					case protocol.ColumnAlignCenter:
-						s = ":---:"
-					case protocol.ColumnAlignRight:
-						s = "---:"
-					}
-				}
-				sep[idx] = s
-			}
-			tableLines = append(tableLines, "| "+strings.Join(sep, " | ")+" |")
-			for _, row := range tbl.Rows {
-				tableLines = append(tableLines, formatRow(row))
-			}
-			*out = append(*out, strings.Join(tableLines, "\n"))
+			*out = append(*out, formatTableMarkdown(block.Kind.Table))
 		}
-	case protocol.BlockKindTypeBookmark:
-		if block.Kind.Bookmark != nil {
-			bm := block.Kind.Bookmark
-			label := bm.Url
-			if bm.Title != nil && *bm.Title != "" {
-				label = *bm.Title
-			}
-			if bm.Description != nil && *bm.Description != "" {
-				*out = append(*out, fmt.Sprintf("[%s](%s) — %s", label, bm.Url, *bm.Description))
-			} else {
-				*out = append(*out, fmt.Sprintf("[%s](%s)", label, bm.Url))
-			}
-		}
-	case protocol.BlockKindTypeToc:
-		*out = append(*out, "<!-- toc -->")
-	case protocol.BlockKindTypeMath:
-		if block.Kind.Math != nil {
-			display := true
-			if block.Kind.Math.Display != nil {
-				display = *block.Kind.Math.Display
-			}
-			if display {
-				*out = append(*out, fmt.Sprintf("$$\n%s\n$$", block.Kind.Math.Expression))
-			} else {
-				*out = append(*out, fmt.Sprintf("$%s$", block.Kind.Math.Expression))
-			}
-		}
-	case protocol.BlockKindTypeSvgArtifact:
-		if block.Kind.SvgArtifact != nil {
-			sa := block.Kind.SvgArtifact
-			if sa.Steps != nil || sa.Annotations != nil || sa.WidgetSpec != nil {
-				raw, err := json.MarshalIndent(block, "", "  ")
-				if err != nil {
-					*out = append(*out, fmt.Sprintf("```svg-artifact\n%s\n```", sa.SvgMarkup))
-				} else {
-					*out = append(*out, fmt.Sprintf("```svg-artifact\n%s\n```", string(raw)))
-				}
-			} else if sa.Title != nil && strings.TrimSpace(*sa.Title) != "" {
-				*out = append(*out, fmt.Sprintf("```svg-artifact %s\n%s\n```", strings.TrimSpace(*sa.Title), sa.SvgMarkup))
-			} else {
-				*out = append(*out, fmt.Sprintf("```svg-artifact\n%s\n```", sa.SvgMarkup))
-			}
-		}
-	case protocol.BlockKindTypeEmbed:
-		raw, _ := json.MarshalIndent(block, "", "  ")
-		*out = append(*out, fmt.Sprintf("```embed\n%s\n```", string(raw)))
-	case protocol.BlockKindTypeMotionScene:
-		if block.Kind.MotionScene != nil {
-			ms := block.Kind.MotionScene
-			if ms.Title != nil && strings.TrimSpace(*ms.Title) != "" {
-				*out = append(*out, fmt.Sprintf("```dolly %s\n%s\n```", strings.TrimSpace(*ms.Title), ms.Source))
-			} else {
-				*out = append(*out, fmt.Sprintf("```dolly\n%s\n```", ms.Source))
-			}
-		}
-	case protocol.BlockKindTypeWidget:
-		raw, _ := json.MarshalIndent(block, "", "  ")
-		*out = append(*out, fmt.Sprintf("```widget\n%s\n```", string(raw)))
 	}
+}
+
+func formatQuoteMarkdown(q *protocol.BlockQuote) string {
+	qLines := splitMarkdownLines(q.Text)
+	lines := make([]string, 0, len(qLines)+1)
+	for _, l := range qLines {
+		lines = append(lines, "> "+l)
+	}
+	if len(lines) == 0 {
+		lines = append(lines, ">")
+	}
+	if q.Attribution != nil {
+		if attr := strings.TrimSpace(*q.Attribution); attr != "" {
+			lines = append(lines, "> — "+attr)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+func formatBookmarkMarkdown(bm *protocol.BlockBookmark) string {
+	label := bm.Url
+	if bm.Title != nil && *bm.Title != "" {
+		label = *bm.Title
+	}
+	if bm.Description != nil && *bm.Description != "" {
+		return fmt.Sprintf("[%s](%s) — %s", label, bm.Url, *bm.Description)
+	}
+	return fmt.Sprintf("[%s](%s)", label, bm.Url)
+}
+
+func formatCompareMarkdown(c *protocol.BlockCompare) string {
+	if strings.TrimSpace(c.BeforeAsset) != "" || strings.TrimSpace(c.AfterAsset) != "" {
+		spec := compareMarkdownJSONSpec{
+			Title:  c.Title,
+			Before: compareMarkdownJSONImage{URL: c.BeforeAsset, Label: c.BeforeLabel},
+			After:  compareMarkdownJSONImage{URL: c.AfterAsset, Label: c.AfterLabel},
+		}
+		raw, _ := json.MarshalIndent(spec, "", "  ")
+		return fmt.Sprintf("```compare\n%s\n```", string(raw))
+	}
+	title := "diff"
+	if c.Title != nil {
+		title = *c.Title
+	}
+	return fmt.Sprintf("<!-- compare:%s (%s vs %s) -->", title, c.BeforeLabel, c.AfterLabel)
+}
+
+func formatMediaMarkdown(m *protocol.BlockMedia) string {
+	var md strings.Builder
+	if m.MediaKind == protocol.MediaKindImage {
+		capStr := ""
+		if m.Caption != nil {
+			capStr = *m.Caption
+		}
+		fmt.Fprintf(&md, "![%s](%s)", capStr, m.Src)
+	} else {
+		capStr := "media"
+		if m.Caption != nil {
+			capStr = *m.Caption
+		}
+		fmt.Fprintf(&md, "![%s (%s)](%s)", capStr, m.MediaKind, m.Src)
+	}
+	if m.Annotations != nil {
+		for _, ann := range *m.Annotations {
+			fmt.Fprintf(&md, "\n- [#%d %s · %s] %s", ann.Number, ann.Severity, ann.Status, ann.Title)
+		}
+	}
+	return md.String()
+}
+
+func formatColumnsMarkdown(children []protocol.DocBlock) string {
+	lines := []string{"::: columns"}
+	for i := range children {
+		col := &children[i]
+		var ratio *protocol.JsNumber
+		if col.Kind.Type == protocol.BlockKindTypeColumn && col.Kind.Column != nil {
+			ratio = col.Kind.Column.WidthRatio
+		}
+		if ratio != nil {
+			lines = append(lines, "::: column width="+formatColumnWidthRatio(*ratio))
+		} else {
+			lines = append(lines, "::: column")
+		}
+		var inner string
+		if col.Kind.Type == protocol.BlockKindTypeColumn {
+			if col.Children != nil {
+				inner = BlocksToMarkdown(*col.Children)
+			}
+		} else {
+			inner = BlocksToMarkdown([]protocol.DocBlock{*col})
+		}
+		if inner != "" {
+			lines = append(lines, inner)
+		}
+		lines = append(lines, ":::")
+	}
+	lines = append(lines, ":::")
+	return strings.Join(lines, "\n")
+}
+
+func formatTableMarkdown(tbl *protocol.BlockTable) string {
+	formatRow := func(row []string) string {
+		cells := make([]string, len(tbl.Headers))
+		for idx := range tbl.Headers {
+			val := ""
+			if idx < len(row) {
+				val = row[idx]
+			}
+			cells[idx] = formatTableCell(val)
+		}
+		return "| " + strings.Join(cells, " | ") + " |"
+	}
+	tableLines := make([]string, 0, len(tbl.Rows)+2)
+	tableLines = append(tableLines, formatRow(tbl.Headers))
+	sep := make([]string, len(tbl.Headers))
+	for idx := range tbl.Headers {
+		s := "---"
+		if tbl.Alignments != nil && idx < len(*tbl.Alignments) {
+			switch (*tbl.Alignments)[idx] {
+			case protocol.ColumnAlignLeft:
+				s = ":---"
+			case protocol.ColumnAlignCenter:
+				s = ":---:"
+			case protocol.ColumnAlignRight:
+				s = "---:"
+			}
+		}
+		sep[idx] = s
+	}
+	tableLines = append(tableLines, "| "+strings.Join(sep, " | ")+" |")
+	for _, row := range tbl.Rows {
+		tableLines = append(tableLines, formatRow(row))
+	}
+	return strings.Join(tableLines, "\n")
+}
+
+func formatSvgArtifactMarkdown(block *protocol.DocBlock, sa *protocol.BlockSvgArtifact) string {
+	if sa.Steps != nil || sa.Annotations != nil || sa.WidgetSpec != nil {
+		if raw, err := json.MarshalIndent(block, "", "  "); err == nil {
+			return fmt.Sprintf("```svg-artifact\n%s\n```", string(raw))
+		}
+		return fmt.Sprintf("```svg-artifact\n%s\n```", sa.SvgMarkup)
+	}
+	if sa.Title != nil && strings.TrimSpace(*sa.Title) != "" {
+		return fmt.Sprintf("```svg-artifact %s\n%s\n```", strings.TrimSpace(*sa.Title), sa.SvgMarkup)
+	}
+	return fmt.Sprintf("```svg-artifact\n%s\n```", sa.SvgMarkup)
 }
 
 // BlocksToMarkdown renders structured DocBlocks into readable Markdown.
