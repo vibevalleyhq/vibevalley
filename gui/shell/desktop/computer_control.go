@@ -105,7 +105,7 @@ func (s *Shell) requestComputerAction(action string) {
 	s.mu.Unlock()
 	s.BumpChrome()
 	s.SyncIsland()
-	s.RunRPCAsync("desktop-input-"+action, 3*time.Second, protocol.EndpointComputerKillSwitch.Op(), protocol.ComputerKillSwitchInput{Action: action}, func(reply bridge.CallReply, err error) {
+	s.RunServerAction("desktop-input-"+action, 3*time.Second, protocol.EndpointComputerKillSwitch.Op(), protocol.ComputerKillSwitchInput{Action: action}, func(reply bridge.CallReply, err error) {
 		var result protocol.ComputerTakeoverStatus
 		valid := err == nil && json.Unmarshal(reply.Payload, &result) == nil && result.UpdatedAt > 0
 		if action == "trip" {

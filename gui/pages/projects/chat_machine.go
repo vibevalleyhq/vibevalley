@@ -207,7 +207,7 @@ func (pg *Page) runMachineBash(s *shell.Shell, repo *RepoEntry, sessionID, comma
 		if localCwd != "" {
 			req.Cwd = &localCwd
 		}
-		ctx, cancel := rpcTimeoutCtx()
+		ctx, cancel := serverCallTimeout()
 		defer cancel()
 		wake := func() {
 			if platform.IsAppRunning() && s.Host != nil && s.Host.MainWindow() != nil {
@@ -216,7 +216,7 @@ func (pg *Page) runMachineBash(s *shell.Shell, repo *RepoEntry, sessionID, comma
 			}
 			pg.bumpDomains(s, DomainFeed|DomainComposer)
 		}
-		if _, err := shell.CallRPC[protocol.MachineExecResult](ctx, s, protocol.EndpointMachineExec, req); err != nil {
+		if _, err := shell.CallServer[protocol.MachineExecResult](ctx, s, protocol.EndpointMachineExec, req); err != nil {
 			s.NotifyError("bash", err)
 			wake()
 			return

@@ -21,7 +21,7 @@ import (
 func (pg *Page) renderIssueInspectorSide(
 	s *shell.Shell,
 	p design.Palette,
-	ex *boardExtraState,
+	ex *boardUIState,
 	lookupIssue issueLookupFn,
 	closeModal func(),
 ) {
@@ -70,7 +70,7 @@ func (pg *Page) renderIssueInspectorSide(
 func (pg *Page) renderInspectorPrimaryAction(
 	s *shell.Shell,
 	p design.Palette,
-	ex *boardExtraState,
+	ex *boardUIState,
 	iss protocol.Issue,
 	normStatus protocol.IssueStatus,
 	closeModal func(),
@@ -165,7 +165,7 @@ func (pg *Page) renderInspectorPrimaryAction(
 func (pg *Page) renderInspectorStatusProperty(
 	s *shell.Shell,
 	p design.Palette,
-	ex *boardExtraState,
+	ex *boardUIState,
 	iss protocol.Issue,
 ) {
 	bizboard.Property(p, bizboard.PropertyProps{
@@ -386,7 +386,7 @@ func (pg *Page) renderIssueEvidenceCollapsible(s *shell.Shell, p design.Palette,
 }
 
 func (pg *Page) issueDepsSignal(id protocol.IssueId, defaultOpen bool) *myui.Signal[bool] {
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	defer pg.extraMu.Unlock()
 	ux := ensureBoardUXLocked(ex)
@@ -469,7 +469,7 @@ func (pg *Page) renderIssueActivityCollapsible(
 					}
 				}
 			}
-			pg.renderIssueActivityFeedPanel(s, p, pg.ensureExtra(), issID, localComments)
+			pg.renderIssueActivityFeedPanel(s, p, pg.boardState(), issID, localComments)
 		}, p)
 		parts.Trigger.Label("issue-section-activity")
 	})
@@ -478,7 +478,7 @@ func (pg *Page) renderIssueActivityCollapsible(
 func (pg *Page) renderIssueInspectorExtendedFacts(
 	s *shell.Shell,
 	p design.Palette,
-	ex *boardExtraState,
+	ex *boardUIState,
 	iss protocol.Issue,
 	closeModal func(),
 ) {
@@ -853,7 +853,7 @@ func (pg *Page) UpdateIssueDeliverable(s *shell.Shell, id protocol.IssueId, next
 		Id:      string(id),
 		Deliver: &d,
 	})
-	pg.ensureExtra().bumpAll(s)
+	pg.boardState().bumpAll(s)
 	return err
 }
 
@@ -867,7 +867,7 @@ func (pg *Page) UpdateIssueRepo(s *shell.Shell, id protocol.IssueId, repo string
 		Id:   string(id),
 		Repo: &r,
 	})
-	pg.ensureExtra().bumpAll(s)
+	pg.boardState().bumpAll(s)
 	return err
 }
 
@@ -881,12 +881,12 @@ func (pg *Page) LoadBoardRepos(s *shell.Shell) {
 	if s.Store != nil && s.Store.Catalog != nil {
 		repos, err = s.Store.Catalog.LoadRepos(context.Background())
 	} else {
-		repos, err = shell.CallRPC[[]protocol.RepoSummary](context.Background(), s, protocol.EndpointRepoList, struct{}{})
+		repos, err = shell.CallServer[[]protocol.RepoSummary](context.Background(), s, protocol.EndpointRepoList, struct{}{})
 	}
 	if err != nil {
 		return
 	}
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	ps := ensureBoardParityLocked(ex)
 	ps.repos = repos
@@ -927,14 +927,14 @@ func (pg *Page) LoadIssueBacklinks(s *shell.Shell, issueID protocol.IssueId) {
 	if s == nil || s.Bridge == nil || issueID == "" {
 		return
 	}
-	res, err := shell.CallRPC[protocol.EntityLinkListResult](context.Background(), s, protocol.EndpointNoteLinkList, protocol.EntityLinkListRequest{
+	res, err := shell.CallServer[protocol.EntityLinkListResult](context.Background(), s, protocol.EndpointNoteLinkList, protocol.EntityLinkListRequest{
 		EntityKind: protocol.EntityKindIssue,
 		EntityId:   string(issueID),
 	})
 	if err != nil {
 		return
 	}
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	ensureBoardParityLocked(ex).backlinksByIssue[issueID] = res.Backlinks
 	pg.extraMu.Unlock()
@@ -1140,7 +1140,7 @@ func (pg *Page) pickIssueFiles(s *shell.Shell, id protocol.IssueId) {
 	}
 }
 
-func (pg *Page) issueAttachmentProps(s *shell.Shell, ex *boardExtraState, iss protocol.Issue) bizboard.AttachmentStripProps {
+func (pg *Page) issueAttachmentProps(s *shell.Shell, ex *boardUIState, iss protocol.Issue) bizboard.AttachmentStripProps {
 	pg.extraMu.Lock()
 	locals := append([]boardAttachmentItem(nil), ex.localAttachments[iss.Id]...)
 	pg.extraMu.Unlock()
@@ -1188,7 +1188,7 @@ func (pg *Page) issueAttachmentProps(s *shell.Shell, ex *boardExtraState, iss pr
 func (pg *Page) renderIssueGitHubAndRunsSection(
 	s *shell.Shell,
 	p design.Palette,
-	ex *boardExtraState,
+	ex *boardUIState,
 	iss protocol.Issue,
 ) {
 	pg.extraMu.Lock()
@@ -1314,7 +1314,7 @@ func (pg *Page) buildActRunRows(
 func (pg *Page) renderIssueActivityFeedPanel(
 	s *shell.Shell,
 	p design.Palette,
-	ex *boardExtraState,
+	ex *boardUIState,
 	issID protocol.IssueId,
 	localComments []boardCommentItem,
 ) {
@@ -1348,7 +1348,7 @@ func (pg *Page) renderIssueActivityFeedPanel(
 	})
 }
 
-func (pg *Page) renderIssueLightboxOverlay(s *shell.Shell, p design.Palette, ex *boardExtraState) {
+func (pg *Page) renderIssueLightboxOverlay(s *shell.Shell, p design.Palette, ex *boardUIState) {
 	pg.extraMu.Lock()
 	lb := ensureBoardExtLocked(ex).lightbox
 	pg.extraMu.Unlock()

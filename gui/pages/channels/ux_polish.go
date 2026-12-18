@@ -81,7 +81,7 @@ func (pg *Page) renderChannelPinsEmptyState(s *shell.Shell, p design.Palette) {
 }
 
 // #080: helpful discovery & no-results states for Search right drawer.
-func (pg *Page) renderChannelSearchEmptyState(s *shell.Shell, p design.Palette, ex *channelComposerExtra, query string, chanMsgs []protocol.ChatMessage) {
+func (pg *Page) renderChannelSearchEmptyState(s *shell.Shell, p design.Palette, ex *channelUIState, query string, chanMsgs []protocol.ChatMessage) {
 	zh := isChannelZh(s)
 	trimmed := strings.TrimSpace(query)
 	if trimmed == "" {
@@ -122,7 +122,7 @@ func (pg *Page) renderChannelSearchEmptyState(s *shell.Shell, p design.Palette, 
 							style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer),
 						).OnClick(func() {
 							ex.searchQuery.Set(cur)
-							pg.bump(s)
+							pg.markViewDirty(s)
 						}).Children(func() {
 							design.Text(cur, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
 						})
@@ -158,7 +158,7 @@ func (pg *Page) renderChannelSearchEmptyState(s *shell.Shell, p design.Palette, 
 					ex.searchResults = nil
 					pg.extraMu.Unlock()
 					ex.searchQuery.Set("")
-					pg.bump(s)
+					pg.markViewDirty(s)
 				})
 			design.ActionButtonWithIcon("back", backLbl, design.ButtonGhost, p).Label("channel-search-back-btn").
 				Style(style.Height(26), style.PaddingX(10)).
@@ -247,7 +247,7 @@ func (pg *Page) BuildMessageContextMarkdown(msg MessageView) string {
 
 // #099: build issue/chat context from message + Thread replies + bound repo.
 func (pg *Page) buildChannelMessageContextMarkdown(msg MessageView) string {
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	var b strings.Builder
 	ch := msg.ChannelID
 	if ch == "" {
@@ -279,7 +279,7 @@ func (pg *Page) buildChannelMessageContextMarkdown(msg MessageView) string {
 }
 
 func (pg *Page) openPromoteChannelMessageIssue(s *shell.Shell, msg MessageView) {
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	firstLine := strings.TrimSpace(msg.Text)
 	if nl := strings.IndexByte(firstLine, '\n'); nl >= 0 {
 		firstLine = strings.TrimSpace(firstLine[:nl])
@@ -296,13 +296,13 @@ func (pg *Page) openPromoteChannelMessageIssue(s *shell.Shell, msg MessageView) 
 	ux.promoteIssueRepo.Set(msg.Repo)
 	ux.promoteIssueOpenSig.Set(true)
 	if s != nil {
-		pg.bump(s)
+		pg.markViewDirty(s)
 	}
 }
 
 // #099: editable modal card when promoting a channel message + Thread context to an Issue.
 func (pg *Page) renderChannelPromoteIssueDialog(s *shell.Shell, p design.Palette) {
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	pg.extraMu.Lock()
 	ux := getChannelUXLocked(ex)
 	pg.extraMu.Unlock()
@@ -321,7 +321,7 @@ func (pg *Page) renderChannelPromoteIssueDialog(s *shell.Shell, p design.Palette
 		OnClose: func() {
 			ux.promoteIssueOpenSig.Set(false)
 			if s != nil {
-				pg.bump(s)
+				pg.markViewDirty(s)
 			}
 		},
 		Body: func() {
@@ -358,7 +358,7 @@ func (pg *Page) renderChannelPromoteIssueDialog(s *shell.Shell, p design.Palette
 					design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).Label("channel-promote-issue-cancel").OnClick(func() {
 						ux.promoteIssueOpenSig.Set(false)
 						if s != nil {
-							pg.bump(s)
+							pg.markViewDirty(s)
 						}
 					})
 					design.ActionButton(submitLbl, design.ButtonPrimary, p).Label("channel-promote-issue-submit").OnClick(func() {
@@ -461,7 +461,7 @@ func connectorDisplayLabel(s *shell.Shell, id protocol.ConnectorID) string {
 
 // #103 + #082: render connector backlog alert (>100 pending) and 1-step AI provider onboarding banner.
 func (pg *Page) renderChannelConnectorBacklogBanner(s *shell.Shell, p design.Palette, collab *protocol.CollabSlice) {
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	pg.extraMu.Lock()
 	ux := getChannelUXLocked(ex)
 	backlogged := findBackloggedConnectors(collab, ux.dismissedBacklog, ux.clearedBacklog)
@@ -526,7 +526,7 @@ func (pg *Page) renderChannelConnectorBacklogBanner(s *shell.Shell, p design.Pal
 							ux.clearedBacklog[string(cs.Id)] = cs.Pending
 						}
 						pg.extraMu.Unlock()
-						pg.bump(s)
+						pg.markViewDirty(s)
 					})
 				})
 			design.ActionButtonWithIcon("check", autoLbl, design.ButtonPrimary, p).
@@ -543,14 +543,14 @@ func (pg *Page) renderChannelConnectorBacklogBanner(s *shell.Shell, p design.Pal
 						pg.OnUpdateConnectorOutbox(s, cfg)
 					} else {
 						cp := cfg
-						s.RunRPCAsync("connector-outbox-settings-save", 5*time.Second, protocol.EndpointSettingUpdate.Op(), protocol.SettingsUpdate{ConnectorOutbox: &cp}, nil)
+						s.RunServerAction("connector-outbox-settings-save", 5*time.Second, protocol.EndpointSettingUpdate.Op(), protocol.SettingsUpdate{ConnectorOutbox: &cp}, nil)
 					}
 					if zh {
 						s.NotifyInfo("已开启自动清理", "超过上限的未投递消息将自动丢弃")
 					} else {
 						s.NotifyInfo("Auto-clean enabled", "Excess undelivered messages will be dropped automatically")
 					}
-					pg.bump(s)
+					pg.markViewDirty(s)
 				})
 			design.IconButton("close", dismissTip, false, p).Label("channel-backlog-dismiss-btn").OnClick(func() {
 				pg.extraMu.Lock()
@@ -559,14 +559,14 @@ func (pg *Page) renderChannelConnectorBacklogBanner(s *shell.Shell, p design.Pal
 					ux.dismissedBacklog[string(cs.Id)] = cs.Pending
 				}
 				pg.extraMu.Unlock()
-				pg.bump(s)
+				pg.markViewDirty(s)
 			})
 		})
 	})
 }
 
 // #062: render pending undo-delete notice rows inside Crons tab so users can undo or flush immediately.
-func (pg *Page) renderPendingCronUndoStrip(s *shell.Shell, p design.Palette, ex *channelComposerExtra, channelID string) {
+func (pg *Page) renderPendingCronUndoStrip(s *shell.Shell, p design.Palette, ex *channelUIState, channelID string) {
 	pg.extraMu.Lock()
 	ux := getChannelUXLocked(ex)
 	var pending []protocol.CronView
@@ -615,7 +615,7 @@ func (pg *Page) softDeleteChannelCron(s *shell.Shell, cur protocol.CronView) {
 	if cur.Id == "" {
 		return
 	}
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	pg.extraMu.Lock()
 	ux := getChannelUXLocked(ex)
 	if old, ok := ux.pendingDeleteCrons[cur.Id]; ok && old.cancel != nil {
@@ -627,7 +627,7 @@ func (pg *Page) softDeleteChannelCron(s *shell.Shell, cur protocol.CronView) {
 	ex.confirmDeleteCronID = ""
 	pg.extraMu.Unlock()
 	if s != nil {
-		pg.bump(s)
+		pg.markViewDirty(s)
 	}
 
 	if c := myui.Current(); c != nil {
@@ -647,7 +647,7 @@ func (pg *Page) softDeleteChannelCron(s *shell.Shell, cur protocol.CronView) {
 }
 
 func (pg *Page) undoPendingCronDelete(s *shell.Shell, cronID string) {
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	pg.extraMu.Lock()
 	ux := getChannelUXLocked(ex)
 	token, ok := ux.pendingDeleteCrons[cronID]
@@ -663,12 +663,12 @@ func (pg *Page) undoPendingCronDelete(s *shell.Shell, cronID string) {
 		cancelFn()
 	}
 	if s != nil {
-		pg.bump(s)
+		pg.markViewDirty(s)
 	}
 }
 
 func (pg *Page) commitPendingCronDelete(s *shell.Shell, cronID string) {
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	pg.extraMu.Lock()
 	ux := getChannelUXLocked(ex)
 	token, ok := ux.pendingDeleteCrons[cronID]

@@ -51,14 +51,14 @@ func BenchmarkPrepareSharedContext(b *testing.B) {
 	}
 }
 
-func BenchmarkProjectBoardSharedOwned(b *testing.B) {
+func BenchmarkProjectBoardWithContext(b *testing.B) {
 	baseIssues, baseSessions := makeBenchProjectionData(200, 40)
 	b.ReportAllocs()
 	for b.Loop() {
 		issues := slices.Clone(baseIssues)
 		sessions := slices.Clone(baseSessions)
 		shared := PrepareSharedContextOwned(issues, sessions, nil)
-		_ = ProjectBoardSharedOwned(&shared, nil, nil, nil, nil, 100)
+		_ = ProjectBoardWithContext(&shared, nil, nil, nil, nil, 100)
 	}
 }
 
@@ -96,7 +96,7 @@ func BenchmarkProjectBoardRealistic600Issues(b *testing.B) {
 		issues := slices.Clone(baseIssues)
 		sessions := slices.Clone(baseSessions)
 		shared := PrepareSharedContextOwned(issues, sessions, nil)
-		_ = ProjectBoardSharedOwned(&shared, nil, nil, repos, &evalMs, 100)
+		_ = ProjectBoardWithContext(&shared, nil, nil, repos, &evalMs, 100)
 		_ = SuggestBacklogTriage(shared.DerivedIssues, repos, evalMs, nil)
 	}
 }

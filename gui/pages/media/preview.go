@@ -95,7 +95,7 @@ func (pg *Page) resolvePreviewPath(s *shell.Shell, a *protocol.Attachment) *myui
 	id := a.Id
 	pg.mu.Unlock()
 
-	shell.CallRPCAsync(s, "media-preview-"+id, 15*time.Second, protocol.NativeEndpointAttachmentFile, protocol.AttachmentFileInput{Id: id}, func(file protocol.AttachmentFile, err error) {
+	shell.RequestServer(s, "media-preview-"+id, 15*time.Second, protocol.NativeEndpointAttachmentFile, protocol.AttachmentFileInput{Id: id}, func(file protocol.AttachmentFile, err error) {
 		if err == nil && file.Path != "" {
 			pathSig.Set(file.Path)
 			return
@@ -135,7 +135,7 @@ func (pg *Page) openImageAttachmentPreview(s *shell.Shell, a *protocol.Attachmen
 			return
 		}
 	}
-	shell.CallRPCAsync(s, "media-preview-open-"+a.Id, 15*time.Second, protocol.NativeEndpointAttachmentFile, protocol.AttachmentFileInput{Id: a.Id}, func(file protocol.AttachmentFile, err error) {
+	shell.RequestServer(s, "media-preview-open-"+a.Id, 15*time.Second, protocol.NativeEndpointAttachmentFile, protocol.AttachmentFileInput{Id: a.Id}, func(file protocol.AttachmentFile, err error) {
 		if err != nil || strings.TrimSpace(file.Path) == "" {
 			if s != nil && err != nil {
 				s.NotifyError(locales.MediaLocalFile(), err)

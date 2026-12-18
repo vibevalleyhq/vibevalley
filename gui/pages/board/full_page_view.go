@@ -37,7 +37,7 @@ func (pg *Page) buildIssueLookup(s *shell.Shell, currentIssID func() protocol.Is
 	}
 }
 
-func (pg *Page) renderFullPageIssueView(s *shell.Shell, p design.Palette, ex *boardExtraState) {
+func (pg *Page) renderFullPageIssueView(s *shell.Shell, p design.Palette, ex *boardUIState) {
 	currentIssID := func() protocol.IssueId { return pg.FullPageIssue() }
 	lookupIssue := pg.buildIssueLookup(s, currentIssID)
 	backToBoard := func() {
@@ -74,7 +74,7 @@ func (pg *Page) renderFullPageIssueView(s *shell.Shell, p design.Palette, ex *bo
 func (pg *Page) renderIssueTopBarParity(
 	s *shell.Shell,
 	p design.Palette,
-	ex *boardExtraState,
+	ex *boardUIState,
 	lookupIssue issueLookupFn,
 	isFullPage bool,
 	closeOrBack func(),
@@ -229,7 +229,7 @@ func (pg *Page) renderIssueTopBarParity(
 func (pg *Page) renderIssueSheetAndDrawer(
 	s *shell.Shell,
 	p design.Palette,
-	ex *boardExtraState,
+	ex *boardUIState,
 	currentIssID func() protocol.IssueId,
 	lookupIssue issueLookupFn,
 	isFullPage bool,
@@ -345,7 +345,7 @@ func (pg *Page) renderIssueSheetAndDrawer(
 func (pg *Page) renderIssueSheetHeading(
 	s *shell.Shell,
 	p design.Palette,
-	ex *boardExtraState,
+	ex *boardUIState,
 	autoSaveIssue func(),
 ) {
 	editing := myui.NewSignal(false)
@@ -437,7 +437,7 @@ func (pg *Page) renderIssueSheetHeading(
 func (pg *Page) renderIssueSheetMain(
 	s *shell.Shell,
 	p design.Palette,
-	ex *boardExtraState,
+	ex *boardUIState,
 	currentIssID func() protocol.IssueId,
 	lookupIssue issueLookupFn,
 	previewMemo *myui.Memo[bool],
@@ -445,7 +445,7 @@ func (pg *Page) renderIssueSheetMain(
 	autoSaveIssue func(),
 ) {
 	myui.Column().Style(style.Gap(10), style.Width(style.Percent(100))).Children(func() {
-		// Persistent Body Editor (focus-preserved across s.Bump()!) + Checklist + Toolbar.
+		// Persistent Body Editor (focus-preserved across s.MarkDirty()!) + Checklist + Toolbar.
 		pg.renderIssueBodySection(s, p, ex, lookupIssue, previewMemo, autoSaveIssue)
 		pg.renderIssueChecklistBlock(s, p, ex, lookupIssue)
 
@@ -558,7 +558,7 @@ func (pg *Page) renderIssueSheetMain(
 	})
 }
 
-func (pg *Page) renderIssueSplitForm(s *shell.Shell, p design.Palette, ex *boardExtraState, currentIssID func() protocol.IssueId) {
+func (pg *Page) renderIssueSplitForm(s *shell.Shell, p design.Palette, ex *boardUIState, currentIssID func() protocol.IssueId) {
 	myui.Column().Label("issue-split-form").Style(
 		style.Gap(8), style.Padding(10), style.Radius(design.DefaultRadii.LG),
 		style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Width(style.Percent(100)),
@@ -586,7 +586,7 @@ func (pg *Page) renderIssueSplitForm(s *shell.Shell, p design.Palette, ex *board
 	})
 }
 
-func (pg *Page) renderIssueActLinesOnly(s *shell.Shell, p design.Palette, ex *boardExtraState, iss protocol.Issue) {
+func (pg *Page) renderIssueActLinesOnly(s *shell.Shell, p design.Palette, ex *boardUIState, iss protocol.Issue) {
 	pg.extraMu.Lock()
 	ext := ensureBoardExtLocked(ex)
 	runs := append([]protocol.Run(nil), ext.runsByIssue[iss.Id]...)

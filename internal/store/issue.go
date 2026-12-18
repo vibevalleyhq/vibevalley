@@ -314,7 +314,7 @@ func decodeIssueRows[T any](rows []T, conv func(T) issueRow) ([]issueWithRev, er
 	return out, nil
 }
 
-func getIssueWithRevisionImpl(ctx context.Context, exec db.Executor, id string) (*protocol.Issue, int64, error) {
+func getIssueWithRevisionOn(ctx context.Context, exec db.Executor, id string) (*protocol.Issue, int64, error) {
 	r, err := sqliteQ(exec).IssueGetByID(ctx, id)
 	if db.IsNotFound(err) {
 		return nil, 0, nil
@@ -333,7 +333,7 @@ func getIssueWithRevisionImpl(ctx context.Context, exec db.Executor, id string) 
 	return &items[0], dec.rev, nil
 }
 
-func findIssueByNumberImpl(ctx context.Context, exec db.Executor, number int64) (*protocol.Issue, error) {
+func findIssueByNumberOn(ctx context.Context, exec db.Executor, number int64) (*protocol.Issue, error) {
 	r, err := sqliteQ(exec).IssueGetByNumber(ctx, number)
 	if db.IsNotFound(err) {
 		return nil, nil
@@ -352,7 +352,7 @@ func findIssueByNumberImpl(ctx context.Context, exec db.Executor, number int64) 
 	return &items[0], nil
 }
 
-func listOpenIssuesRawImpl(ctx context.Context, exec db.Executor, errOp string) ([]issueWithRev, error) {
+func listOpenIssuesOn(ctx context.Context, exec db.Executor, errOp string) ([]issueWithRev, error) {
 	rows, err := sqliteQ(exec).IssueListOpen(ctx)
 	if err != nil {
 		return nil, wrapErr(errOp, err)
@@ -360,12 +360,12 @@ func listOpenIssuesRawImpl(ctx context.Context, exec db.Executor, errOp string) 
 	return decodeIssueRows(rows, func(r sqlitegen.IssueListOpenRow) issueRow { return issueRow(r) })
 }
 
-func listBoardWindowImpl(ctx context.Context, exec db.Executor, keepClosed int, includeIDs []string) ([]protocol.Issue, error) {
+func listBoardWindowOn(ctx context.Context, exec db.Executor, keepClosed int, includeIDs []string) ([]protocol.Issue, error) {
 	byID := make(map[string]protocol.Issue)
 	q := sqliteQ(exec)
 
 	// 1. All non-closed issues.
-	openRaw, err := listOpenIssuesRawImpl(ctx, exec, "issue.board_window.open")
+	openRaw, err := listOpenIssuesOn(ctx, exec, "issue.board_window.open")
 	if err != nil {
 		return nil, err
 	}
@@ -474,21 +474,21 @@ func (s *IssueService) All(ctx context.Context) ([]protocol.Issue, error) {
 }
 
 func (s *IssueService) Get(ctx context.Context, id string) (*protocol.Issue, error) {
-	iss, _, err := getIssueWithRevisionImpl(ctx, s.db.reader(), id)
+	iss, _, err := getIssueWithRevisionOn(ctx, s.db.reader(), id)
 	return iss, err
 }
 
 func (s *IssueService) GetInTx(ctx context.Context, tx *db.Tx, id string) (*protocol.Issue, error) {
-	iss, _, err := getIssueWithRevisionImpl(ctx, tx, id)
+	iss, _, err := getIssueWithRevisionOn(ctx, tx, id)
 	return iss, err
 }
 
 func (s *IssueService) GetWithRevision(ctx context.Context, id string) (*protocol.Issue, int64, error) {
-	return getIssueWithRevisionImpl(ctx, s.db.reader(), id)
+	return getIssueWithRevisionOn(ctx, s.db.reader(), id)
 }
 
 func (s *IssueService) GetWithRevisionInTx(ctx context.Context, tx *db.Tx, id string) (*protocol.Issue, int64, error) {
-	return getIssueWithRevisionImpl(ctx, tx, id)
+	return getIssueWithRevisionOn(ctx, tx, id)
 }
 
 func (s *IssueService) GetByRef(ctx context.Context, ref string) (*protocol.Issue, error) {
@@ -509,18 +509,18 @@ func (s *IssueService) GetByRef(ctx context.Context, ref string) (*protocol.Issu
 	}
 	if looksNumeric {
 		if num, err := strconv.ParseInt(stripped, 10, 64); err == nil {
-			if item, err := findIssueByNumberImpl(ctx, s.db.reader(), num); err != nil || item != nil {
+			if item, err := findIssueByNumberOn(ctx, s.db.reader(), num); err != nil || item != nil {
 				return item, err
 			}
-			iss, _, err := getIssueWithRevisionImpl(ctx, s.db.reader(), stripped)
+			iss, _, err := getIssueWithRevisionOn(ctx, s.db.reader(), stripped)
 			return iss, err
 		}
 	}
-	if found, _, err := getIssueWithRevisionImpl(ctx, s.db.reader(), stripped); err != nil || found != nil {
+	if found, _, err := getIssueWithRevisionOn(ctx, s.db.reader(), stripped); err != nil || found != nil {
 		return found, err
 	}
 	if num, err := strconv.ParseInt(stripped, 10, 64); err == nil {
-		return findIssueByNumberImpl(ctx, s.db.reader(), num)
+		return findIssueByNumberOn(ctx, s.db.reader(), num)
 	}
 	return nil, nil
 }
@@ -560,7 +560,7 @@ func (s *IssueService) ListDescendants(ctx context.Context, rootID string) ([]pr
 }
 
 func (s *IssueService) ListBoardWindow(ctx context.Context, keepClosed int, includeIDs []string) ([]protocol.Issue, error) {
-	return listBoardWindowImpl(ctx, s.db.reader(), keepClosed, includeIDs)
+	return listBoardWindowOn(ctx, s.db.reader(), keepClosed, includeIDs)
 }
 
 // BoardProjectionSnapshot reads active sessions and the board issue window inside one consistent read transaction.
@@ -575,7 +575,7 @@ func (s *IssueService) BoardProjectionSnapshot(ctx context.Context, sessions *Se
 	if err != nil {
 		return BoardProjectionSnapshot{}, err
 	}
-	issList, err := listBoardWindowImpl(ctx, tx, keepClosed, nil)
+	issList, err := listBoardWindowOn(ctx, tx, keepClosed, nil)
 	if err != nil {
 		return BoardProjectionSnapshot{}, err
 	}
@@ -702,7 +702,7 @@ func previewForMarkdown(description string) protocol.NotePreview {
 	}
 }
 
-func ensureIssueBodyNotesImpl(ctx context.Context, exec db.Executor, issues []*protocol.Issue) error {
+func ensureIssueBodyNotesOn(ctx context.Context, exec db.Executor, issues []*protocol.Issue) error {
 	if len(issues) == 0 {
 		return nil
 	}
@@ -928,7 +928,7 @@ func issueBuildUpdateCheckedParams(t *protocol.Issue, expectedRev int64) (sqlite
 	}, nil
 }
 
-func syncIssueSessionOwnersImpl(ctx context.Context, exec db.Executor, t *protocol.Issue) error {
+func syncIssueSessionOwnersOn(ctx context.Context, exec db.Executor, t *protocol.Issue) error {
 	var sessionIDs []string
 	for _, a := range t.Assignments {
 		for _, e := range a.Executions {
@@ -941,16 +941,16 @@ func syncIssueSessionOwnersImpl(ctx context.Context, exec db.Executor, t *protoc
 		sessionIDs = append(sessionIDs, t.Refining.Session)
 	}
 	for _, sid := range sessionIDs {
-		if err := setSessionOwnerImpl(ctx, exec, sid, "issue", t.Id); err != nil {
+		if err := setSessionOwnerOn(ctx, exec, sid, "issue", t.Id); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func putIssueImpl(ctx context.Context, exec db.Executor, t *protocol.Issue) error {
+func putIssueOn(ctx context.Context, exec db.Executor, t *protocol.Issue) error {
 	cp := *t
-	if err := ensureIssueBodyNotesImpl(ctx, exec, []*protocol.Issue{&cp}); err != nil {
+	if err := ensureIssueBodyNotesOn(ctx, exec, []*protocol.Issue{&cp}); err != nil {
 		return err
 	}
 	params, err := issueBuildUpsertParams(&cp)
@@ -961,12 +961,12 @@ func putIssueImpl(ctx context.Context, exec db.Executor, t *protocol.Issue) erro
 		return wrapErr("issue.put", err)
 	}
 	t.BodyNoteId = cp.BodyNoteId
-	return syncIssueSessionOwnersImpl(ctx, exec, &cp)
+	return syncIssueSessionOwnersOn(ctx, exec, &cp)
 }
 
-func putIssueCheckedImpl(ctx context.Context, exec db.Executor, t *protocol.Issue, expectedRev int64) (int64, error) {
+func putIssueCheckedOn(ctx context.Context, exec db.Executor, t *protocol.Issue, expectedRev int64) (int64, error) {
 	cp := *t
-	if err := ensureIssueBodyNotesImpl(ctx, exec, []*protocol.Issue{&cp}); err != nil {
+	if err := ensureIssueBodyNotesOn(ctx, exec, []*protocol.Issue{&cp}); err != nil {
 		return 0, err
 	}
 	params, err := issueBuildUpdateCheckedParams(&cp, expectedRev)
@@ -984,7 +984,7 @@ func putIssueCheckedImpl(ctx context.Context, exec db.Executor, t *protocol.Issu
 	if err != nil {
 		return 0, wrapErr("issue cas update", err)
 	}
-	if err := syncIssueSessionOwnersImpl(ctx, exec, &cp); err != nil {
+	if err := syncIssueSessionOwnersOn(ctx, exec, &cp); err != nil {
 		return 0, err
 	}
 	t.BodyNoteId = cp.BodyNoteId
@@ -1007,7 +1007,7 @@ func (s *IssueService) SetAcceptanceProgressInTx(ctx context.Context, tx *db.Tx,
 }
 
 func (s *IssueService) Put(ctx context.Context, iss *protocol.Issue) error {
-	if err := putIssueImpl(ctx, s.db.writer(), iss); err != nil {
+	if err := putIssueOn(ctx, s.db.writer(), iss); err != nil {
 		return err
 	}
 	s.db.notifyDirty(protocol.SliceMaskBoard)
@@ -1015,7 +1015,7 @@ func (s *IssueService) Put(ctx context.Context, iss *protocol.Issue) error {
 }
 
 func (s *IssueService) PutInTx(ctx context.Context, tx *db.Tx, iss *protocol.Issue) error {
-	if err := putIssueImpl(ctx, tx, iss); err != nil {
+	if err := putIssueOn(ctx, tx, iss); err != nil {
 		return err
 	}
 	s.db.markTxDirty(tx, protocol.SliceMaskBoard)
@@ -1030,7 +1030,7 @@ func (s *IssueService) PutChecked(ctx context.Context, iss *protocol.Issue, expe
 }
 
 func (s *IssueService) PutCheckedInTx(ctx context.Context, tx *db.Tx, iss *protocol.Issue, expectedRevision int64) (int64, error) {
-	rev, err := putIssueCheckedImpl(ctx, tx, iss, expectedRevision)
+	rev, err := putIssueCheckedOn(ctx, tx, iss, expectedRevision)
 	if err != nil {
 		return 0, err
 	}
@@ -1055,7 +1055,7 @@ func (s *IssueService) PutBatch(ctx context.Context, issues []protocol.Issue) er
 				deduped = append(deduped, &cp)
 			}
 		}
-		if err := ensureIssueBodyNotesImpl(ctx, tx, deduped); err != nil {
+		if err := ensureIssueBodyNotesOn(ctx, tx, deduped); err != nil {
 			return struct{}{}, err
 		}
 		q := sqliteQ(tx)
@@ -1449,7 +1449,7 @@ func (s *IssueService) MaxNumber(ctx context.Context) (int64, error) {
 // leveraging the issue_open_number partial index without loading historical closed issues.
 func (s *IssueService) ListOpen(ctx context.Context) ([]protocol.Issue, error) {
 	exec := s.db.reader()
-	raw, err := listOpenIssuesRawImpl(ctx, exec, "issue.list_open")
+	raw, err := listOpenIssuesOn(ctx, exec, "issue.list_open")
 	if err != nil {
 		return nil, err
 	}

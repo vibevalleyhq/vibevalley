@@ -124,7 +124,7 @@ func TestI1BodyEditorSuggestionsAcceptanceAndUnmaterialized(t *testing.T) {
 
 	iss2 := s.Bridge.Board().Issues[1]
 	pg.SelectIssue(s, iss2.Id)
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	ex.bodyPreviewMode = true
 	pg.extraMu.Unlock()
@@ -185,7 +185,7 @@ func TestI2MetaControlsAndRichNewIssue(t *testing.T) {
 
 	// Render expanded rich NewIssue composer and create rich issue
 	pg.SetSelectedIssue("")
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	ensureBoardExtLocked(ex).richCreate.Expanded = true
 	pg.extraMu.Unlock()
@@ -264,7 +264,7 @@ func TestI3IssueHistoryAndCommentEndpoints(t *testing.T) {
 	}
 
 	pg.SelectIssue(s, "iss-1")
-	pg.LoadIssueExtra(s, "iss-1")
+	pg.LoadIssueDetail(s, "iss-1")
 	pg.getUX().activityOpen.Set(true)
 
 	tt := myui.NewTester(func() { pg.Render(s) }, 1400, 900)
@@ -352,7 +352,7 @@ func TestI4PulseDisplayCalendarReopenAndPreviewGuards(t *testing.T) {
 	}
 
 	// 2. Display Popover & GroupBy priority in Kanban & List, Hierarchy=root, ShowClosed=false
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	if err := tt.Click(locales.BoardDisplay()); err != nil {
 		t.Fatalf("click Display: %v", err)
 	}

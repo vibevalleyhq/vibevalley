@@ -237,7 +237,7 @@ type Shell struct {
 	Bridge *bridge.Bridge
 	Host   *platform.Host
 }
-func (s *Shell) Bump() {}
+func (s *Shell) MarkDirty() {}
 func (s *Shell) L(zh, en string) string { return en }
 `)
 	// Bad tokens.go placing PingFang SC after system-ui.
@@ -263,7 +263,7 @@ func renderBad(s *shell.Shell, sig *ui.Signal[string], tg *core.TaskGroup) {
 	_, _ = os.Stat(".")
 	s.Bridge.Call("repo.list")
 	sig.Set("bad-in-render")
-	s.Bump()
+	s.MarkDirty()
 	_ = s.L("中文", "English")
 
 	// Clean: event handler callback is allowed to call Bridge/Set/Bump.
@@ -271,15 +271,15 @@ func renderBad(s *shell.Shell, sig *ui.Signal[string], tg *core.TaskGroup) {
 	el.OnClick(func() {
 		s.Bridge.Call("ok-in-click")
 		sig.Set("ok-in-click")
-		s.Bump()
+		s.MarkDirty()
 	})
 
 	// Bad: off-thread signal write in TaskGroup.Go; clean: inside Host.Update.
 	tg.Go("bg", func(_ context.Context) {
-		s.Bump()
+		s.MarkDirty()
 		s.Host.Update(func() {
 			sig.Set("ok-on-ui-thread")
-			s.Bump()
+			s.MarkDirty()
 		})
 	})
 }

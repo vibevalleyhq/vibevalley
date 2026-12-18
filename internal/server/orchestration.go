@@ -629,7 +629,7 @@ func (p *Projector) publishBoardAndSessions(ctx context.Context, board, sessions
 			channels = p.svcs.channel.List(ctx)
 		}
 		now := p.env.NowMS()
-		slice := core.ProjectBoardSharedOwned(&shared, channels, nil, p.repoHealthInputs(ctx), &now, boardSeq)
+		slice := core.ProjectBoardWithContext(&shared, channels, nil, p.repoHealthInputs(ctx), &now, boardSeq)
 		if countErr == nil {
 			slice.TotalByStatus, slice.TotalIssues = mergeBoardStatusTotals(slice.Issues, dbCounts)
 		}

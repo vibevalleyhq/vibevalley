@@ -118,7 +118,7 @@ func (pg *Page) undoMemory(s *shell.Shell) {
 	pg.extraMu.Unlock()
 	flushWrites(writes)
 	if s != nil {
-		s.Bump()
+		s.MarkDirty()
 	}
 }
 
@@ -167,7 +167,7 @@ func (pg *Page) saveMemory(s *shell.Shell, onSaved func()) {
 	ex.memoryNotice = ""
 	pg.extraMu.Unlock()
 	if s != nil {
-		s.Bump()
+		s.MarkDirty()
 	}
 
 	upd := protocol.SettingsUpdate{MemorySources: &updates}
@@ -199,7 +199,7 @@ func (pg *Page) saveMemory(s *shell.Shell, onSaved func()) {
 		pg.extraMu.Unlock()
 		flushWrites(writes)
 		if s != nil {
-			s.Bump()
+			s.MarkDirty()
 		}
 		if onSaved != nil {
 			onSaved()
@@ -210,7 +210,7 @@ func (pg *Page) saveMemory(s *shell.Shell, onSaved func()) {
 		ex.memoryErr = msg
 		pg.extraMu.Unlock()
 		if s != nil {
-			s.Bump()
+			s.MarkDirty()
 		}
 	})
 }
@@ -254,7 +254,7 @@ func (pg *Page) ensureGitHubLoaded(s *shell.Shell) {
 	pg.extra.ghLoading = true
 	pg.extraMu.Unlock()
 
-	shell.CallRPCAsync(s, "github-get", 5*time.Second, protocol.EndpointGithubGet, nil, func(gs protocol.GitHubStatus, err error) {
+	shell.RequestServer(s, "github-get", 5*time.Second, protocol.EndpointGithubGet, nil, func(gs protocol.GitHubStatus, err error) {
 		pg.extraMu.Lock()
 		pg.extra.ghLoading = false
 		pg.extra.ghLoaded = true
@@ -263,7 +263,7 @@ func (pg *Page) ensureGitHubLoaded(s *shell.Shell) {
 			pg.extra.ghStatus = &g
 		}
 		pg.extraMu.Unlock()
-		s.Bump()
+		s.MarkDirty()
 	})
 }
 
@@ -284,7 +284,7 @@ func (pg *Page) undoGitHub(s *shell.Shell) {
 	ex.ghTokenDraft.Set("")
 	ex.ghTokenRemoving.Set(false)
 	if s != nil {
-		s.Bump()
+		s.MarkDirty()
 	}
 }
 
@@ -298,7 +298,7 @@ func (pg *Page) saveGitHub(s *shell.Shell, onSaved func()) {
 	ex.ghNotice = ""
 	pg.extraMu.Unlock()
 	if s != nil {
-		s.Bump()
+		s.MarkDirty()
 	}
 
 	upd := protocol.SettingsUpdate{}
@@ -321,7 +321,7 @@ func (pg *Page) saveGitHub(s *shell.Shell, onSaved func()) {
 		ex.ghTokenRemoving.Set(false)
 		flushWrites(writes)
 		if s != nil {
-			s.Bump()
+			s.MarkDirty()
 		}
 		if onSaved != nil {
 			onSaved()
@@ -332,7 +332,7 @@ func (pg *Page) saveGitHub(s *shell.Shell, onSaved func()) {
 		ex.ghErr = msg
 		pg.extraMu.Unlock()
 		if s != nil {
-			s.Bump()
+			s.MarkDirty()
 		}
 	})
 }
@@ -350,8 +350,8 @@ func (pg *Page) RefreshGitHubStatus(s *shell.Shell) {
 	ex.ghRefreshing = true
 	ex.ghErr, ex.ghNotice = "", ""
 	pg.extraMu.Unlock()
-	s.Bump()
-	shell.CallRPCAsync(s, "github-refresh", 10*time.Second, protocol.EndpointGithubRefresh, nil, func(gs protocol.GitHubStatus, err error) {
+	s.MarkDirty()
+	shell.RequestServer(s, "github-refresh", 10*time.Second, protocol.EndpointGithubRefresh, nil, func(gs protocol.GitHubStatus, err error) {
 		pg.extraMu.Lock()
 		ex.ghRefreshing = false
 		if err != nil {
@@ -362,7 +362,7 @@ func (pg *Page) RefreshGitHubStatus(s *shell.Shell) {
 			ex.ghNotice = tr(isZhLocale(s), "GitHub status refreshed.", "GitHub 状态已刷新。")
 		}
 		pg.extraMu.Unlock()
-		s.Bump()
+		s.MarkDirty()
 	})
 }
 
@@ -739,7 +739,7 @@ func (pg *Page) setConnectorNotice(s *shell.Shell, err error, okMsg string) {
 	}
 	pg.extraMu.Unlock()
 	if s != nil {
-		s.Bump()
+		s.MarkDirty()
 	}
 }
 
@@ -762,7 +762,7 @@ func (pg *Page) callConnectorRPC(s *shell.Shell, connectorID, op string, req any
 	}
 	ex.busyConnector[connectorID] = true
 	pg.extraMu.Unlock()
-	s.Bump()
+	s.MarkDirty()
 
 	pg.ensureTasks().Go("settings-connector-"+connectorID, func(_ context.Context) {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)

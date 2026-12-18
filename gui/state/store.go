@@ -171,7 +171,7 @@ func (s *Store) SyncSignalsFromBridge(mask protocol.SliceMask) {
 }
 
 // Bump increments Rev on the UI thread to trigger dependent Dynamic scopes.
-func (s *Store) Bump() {
+func (s *Store) MarkDirty() {
 	s.Rev.Update(func(v uint64) uint64 { return v + 1 })
 }
 
@@ -179,7 +179,7 @@ func (s *Store) Bump() {
 func (s *Store) SetDark(dark bool) {
 	s.Env.SetDark(dark)
 	s.Dark.Set(dark)
-	s.Bump()
+	s.MarkDirty()
 }
 
 // SetLocale switches active locale ("zh" or "en") across core projections and MyGo i18n.
@@ -191,7 +191,7 @@ func (s *Store) SetLocale(loc protocol.Locale) {
 	core.SetLocale(tag)
 	myi18n.SetLocaleFunc(func() string { return tag })
 	s.Locale.Set(loc)
-	s.Bump()
+	s.MarkDirty()
 }
 
 // UnreadInboxCount returns the current number of actionable inbox items (reactive when read inside Dynamic/Memo).

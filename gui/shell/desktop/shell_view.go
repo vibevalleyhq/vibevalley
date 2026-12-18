@@ -14,7 +14,7 @@ import (
 
 // View builds the root reactive mygo/ui tree for the VibeValley desktop shell.
 // Outer structure only remounts on opening/theme/locale switches; active routes
-// and split terminals stay mounted across s.Bump() refreshes so focused inputs
+// and split terminals stay mounted across s.MarkDirty() refreshes so focused inputs
 // and interactive Ghostty terminals never lose focus or drop IME composition.
 func (s *Shell) View() {
 	// Replay any ConnReady / slice notifications that completed before MainWindow existed.

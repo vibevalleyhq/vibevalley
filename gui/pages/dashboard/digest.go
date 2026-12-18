@@ -78,7 +78,7 @@ func renderMorningDigestCard(s *shell.Shell, p design.Palette, st *Page, digest 
 						st.digestLoaded = false
 						st.refreshCount++
 						st.mu.Unlock()
-						s.Bump()
+						s.MarkDirty()
 					}).
 					Children(func() {
 						design.Icon("refresh", 12, p.Muted)
@@ -239,7 +239,7 @@ func renderMorningDigestCard(s *shell.Shell, p design.Palette, st *Page, digest 
 										st.mu.Lock()
 										st.triageConfirmed[sug.Id] = true
 										st.mu.Unlock()
-										s.Bump()
+										s.MarkDirty()
 									})
 									design.ActionButton(locales.DashboardDismiss(), design.ButtonGhost, p).OnClick(func() {
 										if s.Bridge != nil {
@@ -248,7 +248,7 @@ func renderMorningDigestCard(s *shell.Shell, p design.Palette, st *Page, digest 
 										st.mu.Lock()
 										st.triageDismissed[sug.Id] = true
 										st.mu.Unlock()
-										s.Bump()
+										s.MarkDirty()
 									})
 								})
 							})

@@ -217,7 +217,7 @@ func (st *Page) LocateAgent(s *shell.Shell, agentID string) bool {
 	}
 	st.mu.Unlock()
 	if s != nil {
-		s.Bump()
+		s.MarkDirty()
 	}
 	return true
 }
@@ -271,7 +271,7 @@ func ensureAgentsLoaded(s *shell.Shell, st *Page, force bool) {
 		fetchAgentsSync(ctx, s, st, force)
 	}
 	if s != nil {
-		s.RunAsync("agents-load", work)
+		s.RunBackground("agents-load", work)
 	} else {
 		work(context.Background())
 	}
@@ -366,10 +366,10 @@ func fetchAgentsSync(parentCtx context.Context, s *shell.Shell, st *Page, force 
 			loadedRuntimes, _ = s.Store.Catalog.LoadRuntimes(ctx)
 		}
 	} else {
-		loadedAgents, _ = shell.CallRPC[[]protocol.Agent](ctx, s, protocol.EndpointAgentList, nil)
-		loadedRuntimes, _ = shell.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
+		loadedAgents, _ = shell.CallServer[[]protocol.Agent](ctx, s, protocol.EndpointAgentList, nil)
+		loadedRuntimes, _ = shell.CallServer[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
 	}
-	loadedTemplates, _ := shell.CallRPC[[]protocol.AgentTemplate](ctx, s, protocol.EndpointAgentTemplateList, nil)
+	loadedTemplates, _ := shell.CallServer[[]protocol.AgentTemplate](ctx, s, protocol.EndpointAgentTemplateList, nil)
 
 	if len(loadedRuntimes) == 0 {
 		loadedRuntimes = state.DefaultLocalRuntimes()
@@ -414,7 +414,7 @@ func toggleAgentEnabled(s *shell.Shell, st *Page, id string) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	shell.CallRPCAsync(s, "agent-toggle-"+id, 10*time.Second, protocol.EndpointAgentUpdate, updated, func(got protocol.Agent, err error) {
+	shell.RequestServer(s, "agent-toggle-"+id, 10*time.Second, protocol.EndpointAgentUpdate, updated, func(got protocol.Agent, err error) {
 		if err != nil || got.Id == "" {
 			return
 		}
@@ -429,7 +429,7 @@ func toggleAgentEnabled(s *shell.Shell, st *Page, id string) {
 		if s.Store != nil && s.Store.Catalog != nil {
 			s.Store.Catalog.UpsertAgent(got)
 		}
-		s.Bump()
+		s.MarkDirty()
 	})
 }
 
@@ -459,7 +459,7 @@ func createNewAgent(s *shell.Shell, st *Page, roleStr, name, duty, runtimeID str
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	shell.CallRPCAsync(s, "agent-create-"+name, 10*time.Second, protocol.EndpointAgentCreate, draft, func(got protocol.Agent, err error) {
+	shell.RequestServer(s, "agent-create-"+name, 10*time.Second, protocol.EndpointAgentCreate, draft, func(got protocol.Agent, err error) {
 		if err != nil || got.Id == "" {
 			s.NotifyError(locales.AgentsCreateFailed(), err)
 			return
@@ -474,7 +474,7 @@ func createNewAgent(s *shell.Shell, st *Page, roleStr, name, duty, runtimeID str
 		}
 		st.createName.Set("")
 		st.createDuty.Set("")
-		s.Bump()
+		s.MarkDirty()
 	})
 }
 

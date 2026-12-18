@@ -322,7 +322,7 @@ func TestSettingsMcpAsyncLoadNoDeadlock(t *testing.T) {
 		t.Fatal("timed out waiting for settings-mcp-load background task")
 	}
 
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if !tester.HasText("http://127.0.0.1:49999/mcp") {
 		t.Fatalf("expected MCP HTTP URL populated by async loader")

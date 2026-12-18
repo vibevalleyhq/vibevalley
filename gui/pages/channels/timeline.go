@@ -112,7 +112,7 @@ func (pg *Page) snapshotChannelTimeline(s *shell.Shell) TimelineSnapshot {
 
 	hasConfiguredProvider := pg.hasConfiguredAIProvider(s)
 
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	pg.extraMu.Lock()
 	ux := getChannelUXLocked(ex)
 	optRev := ux.optimisticRev
@@ -223,7 +223,7 @@ func (pg *Page) snapshotChannelTimeline(s *shell.Shell) TimelineSnapshot {
 }
 
 func (pg *Page) renderChannelTimelinePane(s *shell.Shell, p design.Palette) {
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	if ex.scrollState == nil {
 		ex.scrollState = myui.NewScrollState()
 	}
@@ -540,7 +540,7 @@ func (pg *Page) renderChannelMessageRow(s *shell.Shell, p design.Palette, msg Me
 	if msg.At > 0 {
 		timeText = formatChannelClock(s, msg.At)
 	}
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	pg.extraMu.Lock()
 	selected := msg.ID != "" && ex.activeMsgID == msg.ID
 	editing := msg.ID != "" && ex.editingMsgID == msg.ID
@@ -1064,7 +1064,7 @@ func (pg *Page) RenderShikiCodeCard(s *shell.Shell, p design.Palette, blockKey, 
 
 // RenderChannelEditBox renders the inline message editor matching MessageParts.tsx:708-782.
 func (pg *Page) RenderChannelEditBox(s *shell.Shell, p design.Palette, msg MessageView) {
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	myui.Column().
 		Label("channel-msg-edit-box-"+string(msg.ID)).
 		Style(style.Width(style.Percent(100)), style.Gap(6), style.PaddingTop(2)).
@@ -1145,7 +1145,7 @@ const messageToolbarOverhang = 12
 // RenderFloatingMessageToolbar renders the progressive-disclosure hover pill (#019):
 // 4 primary icons (React, Thread, Share Card, More) with Pin/Edit/Quote/Promote/Delete tucked in More (#061/#099).
 func (pg *Page) RenderFloatingMessageToolbar(s *shell.Shell, p design.Palette, msg MessageView) {
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	pg.extraMu.Lock()
 	selected := ex.activeMsgID == msg.ID
 	quickReactOpen := ex.quickReactMsgID == msg.ID

@@ -218,7 +218,7 @@ func (s *Shell) StartVoiceCall(contextLabel string) {
 	req := protocol.VoiceCallStartInput{
 		Context: strings.TrimSpace(contextLabel),
 	}
-	s.RunRPCAsync("voice-call-start", 20*time.Second, protocol.EndpointVoiceCallStart.Op(), req, func(reply bridge.CallReply, err error) {
+	s.RunServerAction("voice-call-start", 20*time.Second, protocol.EndpointVoiceCallStart.Op(), req, func(reply bridge.CallReply, err error) {
 		if err != nil {
 			s.Voice.StopCall()
 			s.NotifyError("", err)
@@ -253,7 +253,7 @@ func (s *Shell) StopVoiceCall(reason string) {
 		return
 	}
 	req := protocol.VoiceCallStopInput{Reason: strings.TrimSpace(reason)}
-	s.RunRPCAsync("voice-call-stop", 5*time.Second, protocol.EndpointVoiceCallStop.Op(), req, func(reply bridge.CallReply, err error) {
+	s.RunServerAction("voice-call-stop", 5*time.Second, protocol.EndpointVoiceCallStop.Op(), req, func(reply bridge.CallReply, err error) {
 		if err == nil && len(reply.Payload) > 0 {
 			var st protocol.VoiceCallStatus
 			if json.Unmarshal(reply.Payload, &st) == nil && st.State != "" {
@@ -293,7 +293,7 @@ func (s *Shell) SetVoiceMuted(muted bool) {
 		return
 	}
 	req := protocol.VoiceCallMuteInput{Muted: muted}
-	s.RunRPCAsync("voice-call-mute", 5*time.Second, protocol.EndpointVoiceCallMute.Op(), req, func(reply bridge.CallReply, err error) {
+	s.RunServerAction("voice-call-mute", 5*time.Second, protocol.EndpointVoiceCallMute.Op(), req, func(reply bridge.CallReply, err error) {
 		if err == nil && len(reply.Payload) > 0 {
 			var st protocol.VoiceCallStatus
 			if json.Unmarshal(reply.Payload, &st) == nil && st.State != "" {

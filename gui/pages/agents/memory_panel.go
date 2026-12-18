@@ -148,7 +148,7 @@ func renderMemoryScopePills(s *shell.Shell, p design.Palette, m *agentMemoryStat
 				m.mu.Lock()
 				m.scopeFilter = value
 				m.mu.Unlock()
-				s.Bump()
+				s.MarkDirty()
 			}).
 			Children(func() {
 				design.Text(label, design.RoleCaption, p, style.TextColor(fg))
@@ -190,7 +190,7 @@ func renderMemoryQueryBar(
 					m.mu.Lock()
 					m.queryMode = "search"
 					m.mu.Unlock()
-					s.Bump()
+					s.MarkDirty()
 				})
 			design.ActionButton(design.PickLocale(zh, "语义召回", "Recall"), recallTone, p).
 				Label("memory-mode-recall").
@@ -198,7 +198,7 @@ func renderMemoryQueryBar(
 					m.mu.Lock()
 					m.queryMode = "recall"
 					m.mu.Unlock()
-					s.Bump()
+					s.MarkDirty()
 				})
 			ph := design.PickLocale(zh, "检索记忆内容…", "Search memories...")
 			if mode == "recall" {
@@ -224,7 +224,7 @@ func renderMemoryQueryBar(
 						m.recallResult = nil
 						m.queryErr = ""
 						m.mu.Unlock()
-						s.Bump()
+						s.MarkDirty()
 					})
 			}
 		})
@@ -292,7 +292,7 @@ func renderMemoryComposer(s *shell.Shell, p design.Palette, st *Page, m *agentMe
 							m.mu.Lock()
 							m.noteKind = kind
 							m.mu.Unlock()
-							s.Bump()
+							s.MarkDirty()
 						})
 				}
 			})
@@ -383,7 +383,7 @@ func renderMemoryCard(
 									m.confirmDeletePreview = nil
 									m.deleteErr = ""
 									m.mu.Unlock()
-									s.Bump()
+									s.MarkDirty()
 								})
 						})
 					})

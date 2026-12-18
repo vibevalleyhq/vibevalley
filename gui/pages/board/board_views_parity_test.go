@@ -209,7 +209,7 @@ func TestBoardThreeDetailModesActiveTodoAndOrchestrator(t *testing.T) {
 	tt.Key(0, myui.KeyEscape)
 	tt.Frame()
 	// Verify Orchestrator mode: Cron strip, DeliveryReceiptCard, reverse-chronological Runs.
-	pg.LoadIssueExtra(s, "iss-orch")
+	pg.LoadIssueDetail(s, "iss-orch")
 	pg.ExpandIssueToFullPage(s, "iss-orch")
 	tt.Frame()
 	for _, want := range []string{"orchestrator-issue-detail", "orchestrator-cron-strip", "delivery-receipt"} {
@@ -338,7 +338,7 @@ func TestBoardRealStatusTotalsHintAndStableLaneRows(t *testing.T) {
 	}
 
 	// Identical rebuilds must compare equal so myui.List keeps measured row heights across ticks.
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	doneCol := boardColumns[4]
 	rowsA := pg.buildBoardKanbanLaneRows(s, ex, doneCol, boardColumns)
 	rowsB := pg.buildBoardKanbanLaneRows(s, ex, doneCol, boardColumns)

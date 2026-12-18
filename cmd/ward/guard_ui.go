@@ -528,10 +528,10 @@ func isSignalWriteCall(recvType, method string) bool {
 	if (method == "Set" || method == "Update") && strings.Contains(recvType, ".Signal[") {
 		return true
 	}
-	if method == "Bump" && (strings.HasSuffix(recvType, "/shell.Shell") || strings.HasSuffix(recvType, ".Shell")) {
+	if (method == "MarkDirty" || method == "Bump") && (strings.HasSuffix(recvType, "/shell.Shell") || strings.HasSuffix(recvType, ".Shell")) {
 		return true
 	}
-	if method == "bump" && strings.Contains(recvType, "ViewState") {
+	if (method == "markViewDirty" || method == "bump") && strings.Contains(recvType, "ViewState") {
 		return true
 	}
 	return false

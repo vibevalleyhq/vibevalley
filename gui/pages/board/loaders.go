@@ -48,16 +48,16 @@ func (pg *Page) shiftIssueScheduleDays(s *shell.Shell, iss protocol.Issue, delta
 			DueAt:   &nextDue,
 		},
 	)
-	pg.ensureExtra().bumpAll(s)
+	pg.boardState().bumpAll(s)
 }
 
 func (pg *Page) fetchIssueMeta(s *shell.Shell, issueID protocol.IssueId) (*protocol.IssueTimeline, *protocol.Changes) {
 	var tlPtr *protocol.IssueTimeline
-	if tl, err := shell.CallRPC[protocol.IssueTimeline](context.Background(), s, protocol.EndpointIssueTimelineGet, protocol.IssueTimelineGetInput{Id: string(issueID)}); err == nil {
+	if tl, err := shell.CallServer[protocol.IssueTimeline](context.Background(), s, protocol.EndpointIssueTimelineGet, protocol.IssueTimelineGetInput{Id: string(issueID)}); err == nil {
 		tlPtr = &tl
 	}
 	var chPtr *protocol.Changes
-	if ch, err := shell.CallRPC[protocol.Changes](context.Background(), s, protocol.EndpointIssueDiffGet, protocol.IssueDiffGetInput{Id: string(issueID)}); err == nil {
+	if ch, err := shell.CallServer[protocol.Changes](context.Background(), s, protocol.EndpointIssueDiffGet, protocol.IssueDiffGetInput{Id: string(issueID)}); err == nil {
 		chPtr = &ch
 	}
 	return tlPtr, chPtr
@@ -67,7 +67,7 @@ func (pg *Page) ensureBoardCommentsLoaded(s *shell.Shell, issueID protocol.Issue
 	if s == nil || s.Bridge == nil || issueID == "" || !platform.IsAppRunning() {
 		return
 	}
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	if ex.commentsLoaded[issueID] || ex.commentsLoading[issueID] {
 		pg.extraMu.Unlock()
@@ -83,7 +83,7 @@ func (pg *Page) ensureBoardCommentsLoaded(s *shell.Shell, issueID protocol.Issue
 	tg.Go("board-comments-"+string(issueID), func(ctx context.Context) {
 		callCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		items, err := shell.CallRPC[[]protocol.IssueComment](callCtx, s, protocol.EndpointIssueCommentList, protocol.IssueCommentListInput{Id: string(issueID)})
+		items, err := shell.CallServer[[]protocol.IssueComment](callCtx, s, protocol.EndpointIssueCommentList, protocol.IssueCommentListInput{Id: string(issueID)})
 		pg.extraMu.Lock()
 		delete(ex.commentsLoading, issueID)
 		ex.commentsLoaded[issueID] = true
@@ -111,7 +111,7 @@ func (pg *Page) ensureBoardIssueDetailsLoaded(s *shell.Shell, issueID protocol.I
 	if s == nil || s.Bridge == nil || issueID == "" || !platform.IsAppRunning() {
 		return
 	}
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	if ex.loadingMeta[issueID] {
 		pg.extraMu.Unlock()
@@ -154,7 +154,7 @@ func (pg *Page) LoadIssueDetails(s *shell.Shell, issueID protocol.IssueId) {
 	if s == nil || s.Bridge == nil || issueID == "" {
 		return
 	}
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	tl, ch := pg.fetchIssueMeta(s, issueID)
 	pg.extraMu.Lock()
 	if tl != nil {
@@ -172,8 +172,8 @@ func (pg *Page) LoadBoardTriage(s *shell.Shell) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	ex := pg.ensureExtra()
-	if items, err := shell.CallRPC[[]protocol.BacklogTriageSuggestion](context.Background(), s, protocol.EndpointIssueTriageList, struct{}{}); err == nil {
+	ex := pg.boardState()
+	if items, err := shell.CallServer[[]protocol.BacklogTriageSuggestion](context.Background(), s, protocol.EndpointIssueTriageList, struct{}{}); err == nil {
 		pg.extraMu.Lock()
 		ex.triageItems = items
 		ex.triageLoaded = true
@@ -186,7 +186,7 @@ func (pg *Page) scheduleBoardTriageLoad(s *shell.Shell) {
 	if s == nil || s.Bridge == nil || !platform.IsAppRunning() {
 		return
 	}
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	if ex.triageLoaded || ex.triageLoading {
 		pg.extraMu.Unlock()
@@ -200,7 +200,7 @@ func (pg *Page) scheduleBoardTriageLoad(s *shell.Shell) {
 	pg.extraMu.Unlock()
 
 	tg.Go("board-triage-list", func(_ context.Context) {
-		items, err := shell.CallRPC[[]protocol.BacklogTriageSuggestion](context.Background(), s, protocol.EndpointIssueTriageList, struct{}{})
+		items, err := shell.CallServer[[]protocol.BacklogTriageSuggestion](context.Background(), s, protocol.EndpointIssueTriageList, struct{}{})
 		pg.extraMu.Lock()
 		ex.triageLoading = false
 		ex.triageLoaded = true
@@ -223,7 +223,7 @@ func (pg *Page) ConfirmBoardTriage(s *shell.Shell, id string) {
 	}
 	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueTriageConfirm.Op(), protocol.BacklogTriageConfirmInput{Id: id})
 	if err == nil {
-		ex := pg.ensureExtra()
+		ex := pg.boardState()
 		pg.extraMu.Lock()
 		ex.triageItems = filterOutTriage(ex.triageItems, id)
 		pg.extraMu.Unlock()
@@ -238,7 +238,7 @@ func (pg *Page) DismissBoardTriage(s *shell.Shell, id string) {
 	}
 	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueTriageDismiss.Op(), protocol.BacklogTriageDismissInput{Id: id})
 	if err == nil {
-		ex := pg.ensureExtra()
+		ex := pg.boardState()
 		pg.extraMu.Lock()
 		ex.triageItems = filterOutTriage(ex.triageItems, id)
 		pg.extraMu.Unlock()
@@ -251,7 +251,7 @@ func (pg *Page) SwitchBoardMode(s *shell.Shell, nextMode string) {
 	if nextMode == "" {
 		nextMode = "kanban"
 	}
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.mu.Lock()
 	pg.Mode = nextMode
 	sel := pg.SelectedIssueID
@@ -399,7 +399,7 @@ func (pg *Page) ClearBoardFilters(s *shell.Shell) {
 	pg.Scope = "all"
 	pg.RepoFilter = ""
 	pg.mu.Unlock()
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	ensureBoardExtLocked(ex).pulseFilter = bizboard.PulseAll
 	pg.extraMu.Unlock()
@@ -507,7 +507,7 @@ type boardExtState struct {
 	parity        *boardParityState
 }
 
-func ensureBoardExtLocked(ex *boardExtraState) *boardExtState {
+func ensureBoardExtLocked(ex *boardUIState) *boardExtState {
 	if ex.ext == nil {
 		ex.ext = &boardExtState{
 			bodyDocBlocks:       make(map[protocol.NoteId][]protocol.DocBlock),
@@ -551,7 +551,7 @@ func ensureBoardExtLocked(ex *boardExtraState) *boardExtState {
 }
 
 func (pg *Page) getExt() *boardExtState {
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	defer pg.extraMu.Unlock()
 	return ensureBoardExtLocked(ex)
@@ -559,7 +559,7 @@ func (pg *Page) getExt() *boardExtState {
 
 // DisplayConfig returns the current Board/List display preferences.
 func (pg *Page) DisplayConfig() bizboard.DisplayConfig {
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	defer pg.extraMu.Unlock()
 	return ensureBoardExtLocked(ex).displayConfig
@@ -573,7 +573,7 @@ func (pg *Page) SetDisplayConfig(s *shell.Shell, cfg bizboard.DisplayConfig) {
 	if cfg.Hierarchy == "" {
 		cfg.Hierarchy = "all"
 	}
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	ext := ensureBoardExtLocked(ex)
 	ext.displayConfig = cfg
@@ -586,7 +586,7 @@ func (pg *Page) SetDisplayConfig(s *shell.Shell, cfg bizboard.DisplayConfig) {
 
 // PulseFilter returns the active PulseBar filter preset.
 func (pg *Page) PulseFilter() bizboard.PulseFilter {
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	defer pg.extraMu.Unlock()
 	return ensureBoardExtLocked(ex).pulseFilter
@@ -597,7 +597,7 @@ func (pg *Page) SetPulseFilter(s *shell.Shell, next bizboard.PulseFilter) {
 	if next == "" {
 		next = bizboard.PulseAll
 	}
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	ensureBoardExtLocked(ex).pulseFilter = next
 	pg.extraMu.Unlock()
@@ -610,14 +610,14 @@ func (pg *Page) LoadIssueBodyDoc(s *shell.Shell, iss protocol.Issue) {
 		return
 	}
 	pg.fetchIssueBodyDoc(s, iss)
-	pg.ensureExtra().bumpModalMeta(s)
+	pg.boardState().bumpModalMeta(s)
 }
 
 func (pg *Page) fetchIssueBodyDoc(s *shell.Shell, iss protocol.Issue) {
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	bodyID := iss.BodyNoteId
 	if !isSyntheticBodyNoteID(iss.Id, bodyID) {
-		fc, err := shell.CallRPC[protocol.NoteFileContent](context.Background(), s, protocol.EndpointNoteFileGet, protocol.NoteFileGetRequest{ID: bodyID, Path: note.DocFilePath})
+		fc, err := shell.CallServer[protocol.NoteFileContent](context.Background(), s, protocol.EndpointNoteFileGet, protocol.NoteFileGetRequest{ID: bodyID, Path: note.DocFilePath})
 		doc, parseErr := note.ParseDocDocument(fc.Content)
 		if err != nil || parseErr != nil {
 			pg.extraMu.Lock()
@@ -626,7 +626,7 @@ func (pg *Page) fetchIssueBodyDoc(s *shell.Shell, iss protocol.Issue) {
 			return
 		}
 		var sugs []protocol.Suggestion
-		if all, err := shell.CallRPC[[]protocol.Suggestion](context.Background(), s, protocol.EndpointNoteSuggestionList, protocol.NoteSuggestionListInput{
+		if all, err := shell.CallServer[[]protocol.Suggestion](context.Background(), s, protocol.EndpointNoteSuggestionList, protocol.NoteSuggestionListInput{
 			ID: bodyID,
 		}); err == nil {
 			for _, sg := range all {
@@ -636,13 +636,13 @@ func (pg *Page) fetchIssueBodyDoc(s *shell.Shell, iss protocol.Issue) {
 			}
 		}
 		var comments []protocol.NoteCommentThread
-		if list, err := shell.CallRPC[[]protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentList, protocol.NoteCommentListInput{
+		if list, err := shell.CallServer[[]protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentList, protocol.NoteCommentListInput{
 			ID: bodyID,
 		}); err == nil {
 			comments = list
 		}
 		var presences []protocol.NotePresence
-		if peers, err := shell.CallRPC[[]protocol.NotePresence](context.Background(), s, protocol.EndpointNotePresenceList, protocol.NotePresenceFollowRequest{
+		if peers, err := shell.CallServer[[]protocol.NotePresence](context.Background(), s, protocol.EndpointNotePresenceList, protocol.NotePresenceFollowRequest{
 			ID: bodyID,
 		}); err == nil {
 			presences = peers
@@ -663,7 +663,7 @@ func (pg *Page) fetchIssueBodyDoc(s *shell.Shell, iss protocol.Issue) {
 
 	if iss.AcceptanceNoteId != nil && *iss.AcceptanceNoteId != "" {
 		accID := *iss.AcceptanceNoteId
-		if fc, err := shell.CallRPC[protocol.NoteFileContent](context.Background(), s, protocol.EndpointNoteFileGet, protocol.NoteFileGetRequest{
+		if fc, err := shell.CallServer[protocol.NoteFileContent](context.Background(), s, protocol.EndpointNoteFileGet, protocol.NoteFileGetRequest{
 			ID:   accID,
 			Path: note.BaseFilePath,
 		}); err == nil {
@@ -689,7 +689,7 @@ func (pg *Page) ensureIssueBodyDocLoaded(s *shell.Shell, iss protocol.Issue) {
 	if !hasBody && !hasAcc {
 		return
 	}
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	ext := ensureBoardExtLocked(ex)
 	if hasBody {
@@ -725,20 +725,20 @@ func (pg *Page) ensureIssueBodyDocLoaded(s *shell.Shell, iss protocol.Issue) {
 	})
 }
 
-// LoadIssueExtra synchronously loads GitHub refs, history, runs, linked conversation, and raw comments for issueID.
-func (pg *Page) LoadIssueExtra(s *shell.Shell, issueID protocol.IssueId) {
+// LoadIssueDetail synchronously loads GitHub refs, history, runs, linked conversation, and raw comments for issueID.
+func (pg *Page) LoadIssueDetail(s *shell.Shell, issueID protocol.IssueId) {
 	if s == nil || s.Bridge == nil || issueID == "" {
 		return
 	}
-	pg.fetchIssueExtra(s, issueID)
-	pg.ensureExtra().bumpModalMeta(s)
+	pg.fetchIssueDetail(s, issueID)
+	pg.boardState().bumpModalMeta(s)
 }
 
-func (pg *Page) fetchIssueExtra(s *shell.Shell, issueID protocol.IssueId) {
-	ex := pg.ensureExtra()
+func (pg *Page) fetchIssueDetail(s *shell.Shell, issueID protocol.IssueId) {
+	ex := pg.boardState()
 
 	var matchedHistory *protocol.IssueHistory
-	if list, err := shell.CallRPC[[]protocol.IssueHistory](context.Background(), s, protocol.EndpointIssueHistoryList, struct{}{}); err == nil {
+	if list, err := shell.CallServer[[]protocol.IssueHistory](context.Background(), s, protocol.EndpointIssueHistoryList, struct{}{}); err == nil {
 		for i := range list {
 			if list[i].Issue.Id == issueID {
 				h := list[i]
@@ -748,7 +748,7 @@ func (pg *Page) fetchIssueExtra(s *shell.Shell, issueID protocol.IssueId) {
 		}
 	}
 
-	rawComments, _ := shell.CallRPC[[]protocol.IssueComment](context.Background(), s, protocol.EndpointIssueCommentList, protocol.IssueCommentListInput{Id: string(issueID)})
+	rawComments, _ := shell.CallServer[[]protocol.IssueComment](context.Background(), s, protocol.EndpointIssueCommentList, protocol.IssueCommentListInput{Id: string(issueID)})
 
 	pg.extraMu.Lock()
 	ext := ensureBoardExtLocked(ex)
@@ -766,7 +766,7 @@ func (pg *Page) ensureIssueExtraLoaded(s *shell.Shell, issueID protocol.IssueId)
 	if s == nil || s.Bridge == nil || issueID == "" || !platform.IsAppRunning() {
 		return
 	}
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	ext := ensureBoardExtLocked(ex)
 	if ext.extraLoaded[issueID] || ext.extraLoading[issueID] {
@@ -781,7 +781,7 @@ func (pg *Page) ensureIssueExtraLoaded(s *shell.Shell, issueID protocol.IssueId)
 	pg.extraMu.Unlock()
 
 	tg.Go("board-issue-extra-"+string(issueID), func(_ context.Context) {
-		pg.fetchIssueExtra(s, issueID)
+		pg.fetchIssueDetail(s, issueID)
 		pg.extraMu.Lock()
 		delete(ensureBoardExtLocked(ex).extraLoading, issueID)
 		pg.extraMu.Unlock()

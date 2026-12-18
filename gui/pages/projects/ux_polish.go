@@ -86,7 +86,7 @@ func renderComposerShortcutHint(p design.Palette, s *shell.Shell, pg *Page, opts
 		pg.mu.Lock()
 		pg.ux.ShortcutHintOpen = !pg.ux.ShortcutHintOpen
 		pg.mu.Unlock()
-		pg.bump(s)
+		pg.markViewDirty(s)
 	})
 }
 
@@ -138,7 +138,7 @@ func (pg *Page) handleSmartPaste(s *shell.Shell, pastedText string) bool {
 		pg.mu.Lock()
 		pg.appendSnippetLocked(pastedSnippetItem{Kind: kind, Title: title, Preview: url, Content: url, URL: url, Lines: 1})
 		pg.mu.Unlock()
-		pg.bump(s)
+		pg.markViewDirty(s)
 		return true
 	}
 	if kind, lineCount, preview, ok := chat.ClassifyPastedCodeOrStack(pastedText); ok {
@@ -156,7 +156,7 @@ func (pg *Page) handleSmartPaste(s *shell.Shell, pastedText string) bool {
 		pg.mu.Lock()
 		pg.appendSnippetLocked(pastedSnippetItem{Kind: kind, Title: title, Preview: preview, Content: pastedText, Lines: lineCount})
 		pg.mu.Unlock()
-		pg.bump(s)
+		pg.markViewDirty(s)
 		return true
 	}
 	return false
@@ -293,7 +293,7 @@ func (pg *Page) handleComposerEscapeStop(s *shell.Shell) bool {
 	pg.ux.EscStopArmedUntil = now.Add(1500 * time.Millisecond)
 	tg := pg.ensureTasksLocked()
 	pg.mu.Unlock()
-	pg.bump(s)
+	pg.markViewDirty(s)
 	if platform.IsAppRunning() {
 		tg.Go("esc-stop-disarm", func(ctx context.Context) {
 			timer := time.NewTimer(1600 * time.Millisecond)
@@ -456,7 +456,7 @@ func (pg *Page) clearDraftWithUndo(s *shell.Shell, _ *RepoEntry) {
 		captured := snap
 		s.NotifyUndo(title, body, "", 5*time.Second, func() { pg.restoreClearedDraft(s, captured) })
 	}
-	pg.bump(s)
+	pg.markViewDirty(s)
 }
 
 func (pg *Page) restoreClearedDraft(s *shell.Shell, snap clearedDraftSnapshot) {
@@ -485,5 +485,5 @@ func (pg *Page) restoreClearedDraft(s *shell.Shell, snap clearedDraftSnapshot) {
 	if pg.ChatDraft != nil {
 		pg.ChatDraft.Set(snap.Draft)
 	}
-	pg.bump(s)
+	pg.markViewDirty(s)
 }

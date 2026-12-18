@@ -46,7 +46,7 @@ func TestVV065AndVV066QuickSwitcherAndComposerLayerStack(t *testing.T) {
 	})
 	st.ModelMenuSig.Set(true)
 	sh.Navigate(string(shell.RouteProjects))
-	st.Bump(sh)
+	st.MarkDirty(sh)
 	tester.Frame()
 	if !sh.Env.Layers.Contains("chat-model-popover") {
 		t.Fatalf("expected chat-model-popover registered in LayerStack")
@@ -70,7 +70,7 @@ func TestVV070ChannelAutocompleteEnterInsertsInsteadOfSending(t *testing.T) {
 
 	// Type "@" in channel composer; pressing Enter must complete the mention instead of calling channel.message.send.
 	wb.Channels.ChannelDraft.Set("@")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 
 	if _, ok := tester.Find("channel-composer-autocomplete"); !ok {

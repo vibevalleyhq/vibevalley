@@ -87,9 +87,9 @@ type Workbench struct {
 	rpcTasks *kitcore.TaskGroup
 }
 
-// RunRPCAsync executes a Bridge.Call on the Workbench's TaskGroup with an explicit timeout
+// RunServerAction executes a Bridge.Call on the Workbench's TaskGroup with an explicit timeout
 // when running as a native app, and delivers the result back on the UI thread via s.Host.Update.
-func (w *Workbench) RunRPCAsync(
+func (w *Workbench) RunServerAction(
 	s *shell.Shell,
 	name string,
 	timeout time.Duration,
@@ -326,12 +326,12 @@ func (w *Workbench) Bind(s *shell.Shell) {
 			}
 			fn()
 		},
-		Bump: func() {
+		MarkDirty: func() {
 			if platform.IsAppRunning() && s.Host != nil {
 				s.WakeFromBackground()
 				return
 			}
-			s.Bump()
+			s.MarkDirty()
 		},
 		WriteClipboardText: func(text string) error {
 			platform.ClipboardWrite(text)
@@ -485,7 +485,7 @@ func (w *Workbench) openIslandTarget(s *shell.Shell, target island.IslandClickTa
 			s.Navigate(string(shell.RouteBoard))
 		}
 	}
-	s.Bump()
+	s.MarkDirty()
 }
 
 // Close closes all live PTY sessions, releases transient pixel buffers, and cancels all

@@ -422,9 +422,9 @@ func (pg *Page) SendInlineReply(s *shell.Shell, item protocol.InboxItem, text st
 		pg.bumpLocalAndBadge(s)
 	}
 	if chat {
-		s.RunRPCAsync("inbox-reply", 10*time.Second, protocol.EndpointChannelMessageSend.Op(), protocol.SayRequest{Id: item.Target.Chat.Channel, Text: trimmed, SendKey: &key}, done)
+		s.RunServerAction("inbox-reply", 10*time.Second, protocol.EndpointChannelMessageSend.Op(), protocol.SayRequest{Id: item.Target.Chat.Channel, Text: trimmed, SendKey: &key}, done)
 	} else {
-		s.RunRPCAsync("inbox-comment", 10*time.Second, protocol.EndpointIssueCommentCreate.Op(), protocol.IssueCommentCreateInput{Id: item.Target.Issue.Id, Text: trimmed, SendKey: &key}, done)
+		s.RunServerAction("inbox-comment", 10*time.Second, protocol.EndpointIssueCommentCreate.Op(), protocol.IssueCommentCreateInput{Id: item.Target.Issue.Id, Text: trimmed, SendKey: &key}, done)
 	}
 	pg.mu.RLock()
 	defer pg.mu.RUnlock()

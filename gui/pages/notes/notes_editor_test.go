@@ -151,13 +151,13 @@ func TestNotesEditorClickFocusTypingAndBumpPreservation(t *testing.T) {
 		t.Fatalf("expected typing to update EditDraft, still %q", got)
 	}
 	draftBeforeBump := st.EditDraft.Peek()
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if !tester.Focused("block-textarea-b2") {
-		t.Fatalf("expected sh.Bump() to preserve focus on block-textarea-b2")
+		t.Fatalf("expected sh.MarkDirty() to preserve focus on block-textarea-b2")
 	}
 	if st.EditDraft.Peek() != draftBeforeBump {
-		t.Fatalf("expected sh.Bump() to preserve EditDraft %q, got %q", draftBeforeBump, st.EditDraft.Peek())
+		t.Fatalf("expected sh.MarkDirty() to preserve EditDraft %q, got %q", draftBeforeBump, st.EditDraft.Peek())
 	}
 
 	// Press Escape to commit inline edit seamlessly.

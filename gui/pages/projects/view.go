@@ -260,7 +260,7 @@ func renderProjectSessionPane(p design.Palette, s *shell.Shell, pg *Page) {
 				}
 				snap := pg.snapshotSessionPane(s)
 				if snap.Notice == locales.ProjectSessionNotOpened() {
-					design.NoticeStrip("warn", snap.Notice, locales.CommonDismiss(), design.TagToneWait, func() { pg.mu.Lock(); pg.SessionStatusNotice = ""; pg.mu.Unlock(); pg.bump(s) }, p)
+					design.NoticeStrip("warn", snap.Notice, locales.CommonDismiss(), design.TagToneWait, func() { pg.mu.Lock(); pg.SessionStatusNotice = ""; pg.mu.Unlock(); pg.markViewDirty(s) }, p)
 				}
 				// Optional collapsible multi-agent SwarmPanel
 				if snap.SwarmOpen && snap.Swarm != nil {

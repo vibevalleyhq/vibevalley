@@ -177,7 +177,7 @@ func (pg *Page) Render(s *shell.Shell) {
 
 // RenderSplitPane renders the right-hand split pane (GPU Terminal or File/Diff Viewer).
 // Uses DynamicOn for the terminal mode so the interactive Ghostty terminal view stays
-// mounted across unrelated s.Bump() ticks.
+// mounted across unrelated s.MarkDirty() ticks.
 func (pg *Page) RenderSplitPane(s *shell.Shell) {
 	p := s.Env.Palette
 
@@ -198,12 +198,12 @@ func (pg *Page) RenderSplitPane(s *shell.Shell) {
 						pg.mu.Lock()
 						pg.SplitMode = next
 						pg.mu.Unlock()
-						s.Bump()
+						s.MarkDirty()
 					}, p)
 				}, func() {
 					design.IconButton("close", locales.RegistryCloseSplitPane(), false, p).OnClick(func() {
 						s.SetSplitPaneOpen(false)
-						s.Bump()
+						s.MarkDirty()
 					})
 				})
 			})

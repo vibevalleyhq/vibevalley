@@ -138,7 +138,7 @@ func (c *Service) ThreadCreate(ctx context.Context, req protocol.ChannelThreadCr
 		return "", protocol.NewApiError(protocol.BizCodeNotFound, "message not found")
 	}
 	id := "th_" + row.ID
-	if existing, _ := c.findChannel(ctx, id); existing != nil {
+	if existing, _ := c.chRepo.GetChannel(ctx, id); existing != nil {
 		return id, nil
 	}
 	tx, err := c.beginTx(ctx)
@@ -160,7 +160,7 @@ func (c *Service) ThreadCreate(ctx context.Context, req protocol.ChannelThreadCr
 
 // ArchiveSet archives or restores a channel.
 func (c *Service) ArchiveSet(ctx context.Context, req protocol.OnSet) *protocol.ApiError {
-	existing, _ := c.findChannel(ctx, req.Id)
+	existing, _ := c.chRepo.GetChannel(ctx, req.Id)
 	if existing == nil {
 		return protocol.NewApiError(protocol.BizCodeChannelNotFound, "channel not found")
 	}
@@ -187,7 +187,7 @@ func (c *Service) ArchiveSet(ctx context.Context, req protocol.OnSet) *protocol.
 
 // NotifySet updates a channel's notification preference.
 func (c *Service) NotifySet(ctx context.Context, req protocol.NotifyRequest) *protocol.ApiError {
-	if existing, _ := c.findChannel(ctx, req.Id); existing == nil {
+	if existing, _ := c.chRepo.GetChannel(ctx, req.Id); existing == nil {
 		return protocol.NewApiError(protocol.BizCodeChannelNotFound, "channel not found")
 	}
 	tx, err := c.beginTx(ctx)

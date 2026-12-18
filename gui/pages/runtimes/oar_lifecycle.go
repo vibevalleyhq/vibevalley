@@ -84,16 +84,16 @@ func runOarInstallAsync(s *shell.Shell, st *Page, rtID string, zh bool) {
 		l.message = design.PickLocale(zh, "正在执行官方安装…", "Running vendor installer…")
 		l.isError = false
 	})
-	s.Bump()
+	s.MarkDirty()
 
-	shell.CallRPCAsync(s, "runtime-install-"+rtID, 3*time.Minute, protocol.EndpointRuntimeInstall, protocol.RuntimeLifecycleInput{Id: rtID}, func(res protocol.RuntimeInstallResult, err error) {
+	shell.RequestServer(s, "runtime-install-"+rtID, 3*time.Minute, protocol.EndpointRuntimeInstall, protocol.RuntimeLifecycleInput{Id: rtID}, func(res protocol.RuntimeInstallResult, err error) {
 		if err != nil {
 			updateOarLifecycle(st, rtID, func(l *runtimeOarLifecycle) {
 				l.busyAction = ""
 				l.message = err.Error()
 				l.isError = true
 			})
-			s.Bump()
+			s.MarkDirty()
 			return
 		}
 		applyRuntimeUpdate(s, st, res.Runtime)
@@ -118,7 +118,7 @@ func runOarInstallAsync(s *shell.Shell, st *Page, rtID string, zh bool) {
 				l.isError = true
 			}
 		})
-		s.Bump()
+		s.MarkDirty()
 	})
 }
 
@@ -131,16 +131,16 @@ func runOarUpgradeAsync(s *shell.Shell, st *Page, rtID string, zh bool) {
 		l.message = design.PickLocale(zh, "正在升级 CLI…", "Upgrading runtime CLI…")
 		l.isError = false
 	})
-	s.Bump()
+	s.MarkDirty()
 
-	shell.CallRPCAsync(s, "runtime-upgrade-"+rtID, 3*time.Minute, protocol.EndpointRuntimeUpgrade, protocol.RuntimeLifecycleInput{Id: rtID}, func(res protocol.RuntimeUpgradeResult, err error) {
+	shell.RequestServer(s, "runtime-upgrade-"+rtID, 3*time.Minute, protocol.EndpointRuntimeUpgrade, protocol.RuntimeLifecycleInput{Id: rtID}, func(res protocol.RuntimeUpgradeResult, err error) {
 		if err != nil {
 			updateOarLifecycle(st, rtID, func(l *runtimeOarLifecycle) {
 				l.busyAction = ""
 				l.message = err.Error()
 				l.isError = true
 			})
-			s.Bump()
+			s.MarkDirty()
 			return
 		}
 		applyRuntimeUpdate(s, st, res.Runtime)
@@ -170,7 +170,7 @@ func runOarUpgradeAsync(s *shell.Shell, st *Page, rtID string, zh bool) {
 				l.isError = true
 			}
 		})
-		s.Bump()
+		s.MarkDirty()
 	})
 }
 
@@ -183,11 +183,11 @@ func startOarLoginAsync(s *shell.Shell, st *Page, rtID string, zh bool) {
 		l.message = design.PickLocale(zh, "正在拉起登录流程…", "Starting sign-in flow…")
 		l.isError = false
 	})
-	s.Bump()
+	s.MarkDirty()
 
 	openBrowser := true
 	req := protocol.RuntimeAuthLoginInput{Id: rtID, Action: "start", OpenBrowser: &openBrowser}
-	shell.CallRPCAsync(s, "runtime-login-start-"+rtID, 15*time.Second, protocol.EndpointRuntimeAuthLogin, req, func(res protocol.RuntimeAuthLoginResult, err error) {
+	shell.RequestServer(s, "runtime-login-start-"+rtID, 15*time.Second, protocol.EndpointRuntimeAuthLogin, req, func(res protocol.RuntimeAuthLoginResult, err error) {
 		applyOarLoginResult(s, st, rtID, res, err, zh)
 		if err == nil && res.Kind == "pending" && platform.IsAppRunning() {
 			pollOarLoginUntilSettled(s, st, rtID, zh)
@@ -204,10 +204,10 @@ func submitOarLoginCodeAsync(s *shell.Shell, st *Page, rtID, code string, zh boo
 		l.message = design.PickLocale(zh, "正在提交授权码…", "Submitting authorization code…")
 		l.isError = false
 	})
-	s.Bump()
+	s.MarkDirty()
 
 	req := protocol.RuntimeAuthLoginInput{Id: rtID, Action: "submit_code", Code: strings.TrimSpace(code)}
-	shell.CallRPCAsync(s, "runtime-login-code-"+rtID, 20*time.Second, protocol.EndpointRuntimeAuthLogin, req, func(res protocol.RuntimeAuthLoginResult, err error) {
+	shell.RequestServer(s, "runtime-login-code-"+rtID, 20*time.Second, protocol.EndpointRuntimeAuthLogin, req, func(res protocol.RuntimeAuthLoginResult, err error) {
 		if sig := oarAuthCodeSignalForRuntime(st, rtID); sig != nil && err == nil {
 			sig.Set("")
 		}
@@ -220,7 +220,7 @@ func cancelOarLoginAsync(s *shell.Shell, st *Page, rtID string, zh bool) {
 		return
 	}
 	req := protocol.RuntimeAuthLoginInput{Id: rtID, Action: "cancel"}
-	shell.CallRPCAsync(s, "runtime-login-cancel-"+rtID, 10*time.Second, protocol.EndpointRuntimeAuthLogin, req, func(_ protocol.RuntimeAuthLoginResult, _ error) {
+	shell.RequestServer(s, "runtime-login-cancel-"+rtID, 10*time.Second, protocol.EndpointRuntimeAuthLogin, req, func(_ protocol.RuntimeAuthLoginResult, _ error) {
 		updateOarLifecycle(st, rtID, func(l *runtimeOarLifecycle) {
 			l.busyAction = ""
 			l.pendingAuth = false
@@ -230,7 +230,7 @@ func cancelOarLoginAsync(s *shell.Shell, st *Page, rtID string, zh bool) {
 			l.message = design.PickLocale(zh, "已取消登录", "Sign-in cancelled")
 			l.isError = false
 		})
-		s.Bump()
+		s.MarkDirty()
 	})
 }
 
@@ -243,16 +243,16 @@ func runOarLogoutAsync(s *shell.Shell, st *Page, rtID string, zh bool) {
 		l.message = design.PickLocale(zh, "正在退出登录…", "Signing out…")
 		l.isError = false
 	})
-	s.Bump()
+	s.MarkDirty()
 
-	shell.CallRPCAsync(s, "runtime-logout-"+rtID, 20*time.Second, protocol.EndpointRuntimeAuthLogout, protocol.RuntimeLifecycleInput{Id: rtID}, func(res protocol.RuntimeAuthLogoutResult, err error) {
+	shell.RequestServer(s, "runtime-logout-"+rtID, 20*time.Second, protocol.EndpointRuntimeAuthLogout, protocol.RuntimeLifecycleInput{Id: rtID}, func(res protocol.RuntimeAuthLogoutResult, err error) {
 		if err != nil {
 			updateOarLifecycle(st, rtID, func(l *runtimeOarLifecycle) {
 				l.busyAction = ""
 				l.message = err.Error()
 				l.isError = true
 			})
-			s.Bump()
+			s.MarkDirty()
 			return
 		}
 		applyRuntimeUpdate(s, st, res.Runtime)
@@ -274,7 +274,7 @@ func runOarLogoutAsync(s *shell.Shell, st *Page, rtID string, zh bool) {
 				l.isError = true
 			}
 		})
-		s.Bump()
+		s.MarkDirty()
 	})
 }
 
@@ -286,7 +286,7 @@ func applyOarLoginResult(s *shell.Shell, st *Page, rtID string, res protocol.Run
 			l.message = err.Error()
 			l.isError = true
 		})
-		s.Bump()
+		s.MarkDirty()
 		return
 	}
 	applyRuntimeUpdate(s, st, res.Runtime)
@@ -328,11 +328,11 @@ func applyOarLoginResult(s *shell.Shell, st *Page, rtID string, res protocol.Run
 			l.isError = true
 		}
 	})
-	s.Bump()
+	s.MarkDirty()
 }
 
 func pollOarLoginUntilSettled(s *shell.Shell, st *Page, rtID string, zh bool) {
-	s.RunAsync("runtime-login-poll-"+rtID, func(parentCtx context.Context) {
+	s.RunBackground("runtime-login-poll-"+rtID, func(parentCtx context.Context) {
 		ticker := time.NewTicker(1500 * time.Millisecond)
 		defer ticker.Stop()
 		deadline := time.Now().Add(3 * time.Minute)
@@ -346,7 +346,7 @@ func pollOarLoginUntilSettled(s *shell.Shell, st *Page, rtID string, zh bool) {
 				return
 			}
 			ctx, cancel := context.WithTimeout(parentCtx, 5*time.Second)
-			res, err := shell.CallRPC[protocol.RuntimeAuthLoginResult](ctx, s, protocol.EndpointRuntimeAuthLogin, protocol.RuntimeAuthLoginInput{
+			res, err := shell.CallServer[protocol.RuntimeAuthLoginResult](ctx, s, protocol.EndpointRuntimeAuthLogin, protocol.RuntimeAuthLoginInput{
 				Id:     rtID,
 				Action: "status",
 			})

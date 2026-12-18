@@ -1134,7 +1134,7 @@ func (pg *Page) refreshModelPicker(s *shell.Shell, id string, force bool) {
 	}
 	pg.mu.Unlock()
 	pg.bumpDomains(s, DomainComposer)
-	s.RunAsync("projects-models-"+id, func(parent context.Context) {
+	s.RunBackground("projects-models-"+id, func(parent context.Context) {
 		ctx, cancel := context.WithTimeout(parent, 35*time.Second)
 		defer cancel()
 		var info protocol.RuntimeInfo
@@ -1144,8 +1144,8 @@ func (pg *Page) refreshModelPicker(s *shell.Shell, id string, force bool) {
 			info, err = s.Store.Catalog.RefreshRuntime(ctx, id)
 			list, _ = s.Store.Catalog.RefreshRuntimes(ctx)
 		} else {
-			info, err = shell.CallRPC[protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeRefresh, protocol.RuntimeRefreshInput{Id: id})
-			list, _ = shell.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
+			info, err = shell.CallServer[protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeRefresh, protocol.RuntimeRefreshInput{Id: id})
+			list, _ = shell.CallServer[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
 		}
 		pg.mu.Lock()
 		pg.finishModelProbeLocked(id, list, info, err == nil)

@@ -100,7 +100,7 @@ func renderNotesSeededDocBody(
 					st.mu.Lock()
 					st.TocExpanded = !st.TocExpanded
 					st.mu.Unlock()
-					st.bump(s)
+					st.markViewDirty(s)
 				}).
 				Children(func() {
 					design.Icon(tocIcon, 11, p.Faint)
@@ -361,7 +361,7 @@ func renderNotesSeededDocBody(
 				st.mu.Lock()
 				st.ToggleExpanded = !st.ToggleExpanded
 				st.mu.Unlock()
-				st.bump(s)
+				st.markViewDirty(s)
 			}).
 			Children(func() {
 				design.Icon(chevIcon, 11, p.Muted)

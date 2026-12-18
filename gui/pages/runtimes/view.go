@@ -124,7 +124,7 @@ func renderRuntimesMainBody(s *shell.Shell, p design.Palette, st *Page, selected
 				"",
 				func() {
 					ensureRuntimesLoaded(s, st, true)
-					s.Bump()
+					s.MarkDirty()
 				},
 				p,
 			)
@@ -168,13 +168,13 @@ func renderRuntimesSidebarHeader(s *shell.Shell, p design.Palette, st *Page, cou
 				st.mu.Lock()
 				st.sidebarOpen = false
 				st.mu.Unlock()
-				s.Bump()
+				s.MarkDirty()
 			})
 			design.Text(locales.RuntimesRuntimes(), design.RoleHeading, p, style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 			design.CountPill(fmt.Sprintf("%d", count), false, p)
 			design.IconButton("refresh", locales.RuntimesRefreshAllRuntimes(), false, p).OnClick(func() {
 				ensureRuntimesLoaded(s, st, true)
-				s.Bump()
+				s.MarkDirty()
 			})
 		})
 }
@@ -245,7 +245,7 @@ func renderRuntimesSidebarList(s *shell.Shell, p design.Palette, st *Page, list 
 				Style(rowAttrs...).
 				OnClick(func() {
 					selectRuntimeItem(st, cur)
-					s.Bump()
+					s.MarkDirty()
 				}).
 				Children(func() {
 					if active {
@@ -327,7 +327,7 @@ func renderRuntimesDetailTopBar(s *shell.Shell, p design.Palette, st *Page, sele
 						st.mu.Lock()
 						st.sidebarOpen = true
 						st.mu.Unlock()
-						s.Bump()
+						s.MarkDirty()
 					})
 				}
 				if selected != nil {
@@ -364,13 +364,13 @@ func renderRuntimesDetailTopBar(s *shell.Shell, p design.Palette, st *Page, sele
 					} else {
 						ensureRuntimesLoaded(s, st, true)
 					}
-					s.Bump()
+					s.MarkDirty()
 				})
 				design.IconButton("sidebarRight", locales.RuntimesToggleInspector(), inspectorOpen, p).OnClick(func() {
 					st.mu.Lock()
 					st.inspectorOpen = !st.inspectorOpen
 					st.mu.Unlock()
-					s.Bump()
+					s.MarkDirty()
 				})
 			})
 		})
@@ -427,7 +427,7 @@ func renderRuntimeHero(s *shell.Shell, p design.Palette, st *Page, rt protocol.R
 					next := rt.Settings
 					next.Enabled = !next.Enabled
 					saveRuntimeSettings(s, st, rt.Id, next)
-					s.Bump()
+					s.MarkDirty()
 				}, p)
 			})
 		})
@@ -451,7 +451,7 @@ func renderRuntimeSetup(s *shell.Shell, p design.Palette, st *Page, rt protocol.
 			design.Text(msg, design.RoleBody, p, style.TextColor(p.Berry)).Label("runtime-save-error-" + rt.Id)
 			design.ActionButton(locales.ChatRetry(), design.ButtonSecondary, p).Label("runtime-save-retry-" + rt.Id).OnClick(func() {
 				saveRuntimeSettings(s, st, rt.Id, next)
-				s.Bump()
+				s.MarkDirty()
 			})
 		})
 	}

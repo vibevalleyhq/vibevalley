@@ -183,7 +183,7 @@ func (w *sessionStreamWriter) onResumeID(resumeID *string) {
 			normalized = &trimmed
 		}
 	}
-	extra, err := w.agent.sessionRepo.Extra(ctx, w.sessionID)
+	extra, err := w.agent.sessionRepo.RuntimeRef(ctx, w.sessionID)
 	if err != nil {
 		slog.Warn("agent.session.read_extra_failed", "session_id", w.sessionID, "err", err)
 		return
@@ -197,7 +197,7 @@ func (w *sessionStreamWriter) onResumeID(resumeID *string) {
 	if optStringEqual(prev, normalized) {
 		return
 	}
-	if err := w.agent.sessionRepo.PutExtra(ctx, w.sessionID, store.SessionExtra{
+	if err := w.agent.sessionRepo.SaveRuntimeRef(ctx, w.sessionID, store.SessionRuntimeRef{
 		AgentSession: normalized,
 		Run:          run,
 	}); err != nil {

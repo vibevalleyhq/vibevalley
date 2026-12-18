@@ -95,12 +95,12 @@ func ensureOarInventoryLoaded(s *shell.Shell, st *Page, rt protocol.RuntimeInfo,
 		st.mu.Unlock()
 
 		if s != nil {
-			s.UpdateOnMain(func() { s.Bump() })
+			s.UpdateOnMain(func() { s.MarkDirty() })
 		}
 	}
 
 	if s != nil {
-		s.RunAsync("runtimes-oar-inv-"+rtID, work)
+		s.RunBackground("runtimes-oar-inv-"+rtID, work)
 	} else {
 		work(context.Background())
 		st.mu.Lock()

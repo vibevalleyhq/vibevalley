@@ -238,7 +238,7 @@ func renderNotesNavigation(p design.Palette, s *shell.Shell, st *Page, panels my
 					st.dismissNoteDrawersLocked()
 					st.uxLocked().OutlineHidden = true
 					st.mu.Unlock()
-					st.bump(s)
+					st.markViewDirty(s)
 				}
 				collapsed.Set(false)
 			})
@@ -304,7 +304,7 @@ func renderNotesSidebar(p design.Palette, s *shell.Shell, st *Page, collapse fun
 									st.mu.Lock()
 									st.SearchOpen = !searchOpen
 									st.mu.Unlock()
-									st.bump(s)
+									st.markViewDirty(s)
 								})
 							newBtn := design.ActionButtonWithIcon("add", locales.NotesNew(), design.ButtonPrimary, p).
 								Label("notes-new-note").
@@ -399,7 +399,7 @@ func renderNotesSidebar(p design.Palette, s *shell.Shell, st *Page, collapse fun
 								st.mu.Lock()
 								st.FavoritesOnly = !st.FavoritesOnly
 								st.mu.Unlock()
-								st.bump(s)
+								st.markViewDirty(s)
 							})
 						})
 						myui.Box().Style(style.Width(style.Percent(100)), style.Height(1), style.Background(p.Line))
@@ -630,7 +630,7 @@ func renderNotesTopBar(p design.Palette, s *shell.Shell, st *Page, activeEntry n
 			live := st.ServerSynced
 			st.mu.Unlock()
 			if live && activeTab == notesTabMarkdown {
-				design.ActionButton(locales.NotesDoc(), design.ButtonSecondary, p).Label("notes-tab-editor").OnClick(func() { st.mu.Lock(); st.ActiveTab = notesTabEditor; st.mu.Unlock(); st.bump(s) })
+				design.ActionButton(locales.NotesDoc(), design.ButtonSecondary, p).Label("notes-tab-editor").OnClick(func() { st.mu.Lock(); st.ActiveTab = notesTabEditor; st.mu.Unlock(); st.markViewDirty(s) })
 			}
 			if !live && activeTab != notesTabEditor && activeTab != notesTabWhiteboard {
 				design.SegmentedControl([]design.SegmentedOption{
@@ -644,7 +644,7 @@ func renderNotesTopBar(p design.Palette, s *shell.Shell, st *Page, activeEntry n
 					st.mu.Lock()
 					st.ActiveTab = notesTab(id)
 					st.mu.Unlock()
-					st.bump(s)
+					st.markViewDirty(s)
 				}, p)
 			}
 			if len(peers) > 0 && activeTab == notesTabEditor {

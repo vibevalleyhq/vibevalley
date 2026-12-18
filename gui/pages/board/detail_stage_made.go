@@ -94,7 +94,7 @@ func stageToneAndCopy(s *shell.Shell, iss protocol.Issue) (tone, head, line stri
 func (pg *Page) renderActiveLiveAndStage(
 	s *shell.Shell,
 	p design.Palette,
-	ex *boardExtraState,
+	ex *boardUIState,
 	iss protocol.Issue,
 ) {
 	nowMs := time.Now().UnixMilli()
@@ -266,7 +266,7 @@ func (pg *Page) renderActiveLiveAndStage(
 func (pg *Page) renderActiveMadeAndActivity(
 	s *shell.Shell,
 	p design.Palette,
-	ex *boardExtraState,
+	ex *boardUIState,
 	board *protocol.BoardSlice,
 	iss protocol.Issue,
 ) {
@@ -498,7 +498,7 @@ func (pg *Page) renderSubIssuesInlineSection(s *shell.Shell, p design.Palette, b
 func (pg *Page) renderInlineRunSteps(
 	s *shell.Shell,
 	p design.Palette,
-	ex *boardExtraState,
+	ex *boardUIState,
 	sessionID, runID string,
 	orchestrator bool,
 ) {
@@ -530,14 +530,14 @@ func (pg *Page) LoadRunEvents(s *shell.Shell, sessionID, runID string) {
 		r := runID
 		runPtr = &r
 	}
-	page, err := shell.CallRPC[protocol.SessionEventPage](context.Background(), s, protocol.EndpointSessionEventList, protocol.SessionEventListInput{
+	page, err := shell.CallServer[protocol.SessionEventPage](context.Background(), s, protocol.EndpointSessionEventList, protocol.SessionEventListInput{
 		Id:  sessionID,
 		Run: runPtr,
 	})
 	if err != nil {
 		return
 	}
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	ensureBoardParityLocked(ex).runEventsByKey[sessionID+":"+runID] = page.Events
 	pg.extraMu.Unlock()
@@ -579,7 +579,7 @@ func (pg *Page) collectMentionActors(s *shell.Shell, board *protocol.BoardSlice)
 
 // HandleIssueStageAct executes a stage action button from LiveHeroBanner or IssueAskCard.
 func (pg *Page) HandleIssueStageAct(s *shell.Shell, iss protocol.Issue, act protocol.IssueAct) {
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	switch act {
 	case protocol.IssueActTell:
 		pg.extraMu.Lock()
@@ -628,7 +628,7 @@ func (pg *Page) SubmitIssueStageSay(s *shell.Shell, iss protocol.Issue, act prot
 		pg.RequestChangesOnIssue(s, iss, words)
 		return
 	}
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	wordKey := fmt.Sprintf("w-%d", time.Now().UnixNano())
 	if words != "" {
 		pg.extraMu.Lock()
@@ -699,11 +699,11 @@ func (pg *Page) stopIssueSession(s *shell.Shell, iss protocol.Issue) {
 		s.NotifyError(locales.SharedActStop(), err)
 		return
 	}
-	pg.ensureExtra().bumpAll(s)
+	pg.boardState().bumpAll(s)
 }
 
 func (pg *Page) retryPendingWord(s *shell.Shell, iss protocol.Issue, key string) {
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	var text string
 	pg.extraMu.Lock()
 	ps := ensureBoardParityLocked(ex)
@@ -721,7 +721,7 @@ func (pg *Page) retryPendingWord(s *shell.Shell, iss protocol.Issue, key string)
 }
 
 func (pg *Page) removePendingWord(s *shell.Shell, key string) {
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	ps := ensureBoardParityLocked(ex)
 	ps.pendingWords = filterPendingWords(ps.pendingWords, key)
@@ -743,7 +743,7 @@ func (pg *Page) copyBoardText(s *shell.Shell, text string) {
 	if text == "" {
 		return
 	}
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	ex.statusNotice = "Copied " + text
 	pg.extraMu.Unlock()
@@ -779,7 +779,7 @@ func resolveIssueDetailMode(iss protocol.Issue) issueDetailMode {
 func (pg *Page) renderTodoDetailBannerAndTalk(
 	s *shell.Shell,
 	p design.Palette,
-	ex *boardExtraState,
+	ex *boardUIState,
 	iss protocol.Issue,
 ) {
 
@@ -834,7 +834,7 @@ func (pg *Page) renderTodoDetailBannerAndTalk(
 func (pg *Page) renderOrchestratorDetailMain(
 	s *shell.Shell,
 	p design.Palette,
-	ex *boardExtraState,
+	ex *boardUIState,
 	iss protocol.Issue,
 ) {
 	nowMs := time.Now().UnixMilli()
@@ -962,12 +962,12 @@ func (pg *Page) LoadIssueChatMessages(s *shell.Shell, channelID string) {
 	if s == nil || s.Bridge == nil || strings.TrimSpace(channelID) == "" {
 		return
 	}
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	ensureBoardParityLocked(ex).chatLoading = true
 	pg.extraMu.Unlock()
 
-	msgs, err := shell.CallRPC[[]protocol.ChatMessage](context.Background(), s, protocol.EndpointChannelMessageList, protocol.ChannelMessageListInput{
+	msgs, err := shell.CallServer[[]protocol.ChatMessage](context.Background(), s, protocol.EndpointChannelMessageList, protocol.ChannelMessageListInput{
 		Id: channelID,
 	})
 	pg.extraMu.Lock()
@@ -986,7 +986,7 @@ func (pg *Page) SendIssueChatMessage(s *shell.Shell, channelID, text string) err
 	if s == nil || s.Bridge == nil || strings.TrimSpace(channelID) == "" || text == "" {
 		return nil
 	}
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	ps := ensureBoardParityLocked(ex)
 	if ps.chatSending {
@@ -1024,7 +1024,7 @@ func (pg *Page) SendIssueChatMessage(s *shell.Shell, channelID, text string) err
 	return err
 }
 
-func (pg *Page) renderIssueChatDrawer(s *shell.Shell, p design.Palette, ex *boardExtraState, iss protocol.Issue) {
+func (pg *Page) renderIssueChatDrawer(s *shell.Shell, p design.Palette, ex *boardUIState, iss protocol.Issue) {
 	pg.extraMu.Lock()
 	ps := ensureBoardParityLocked(ex)
 	open := ps.chatDrawerOpen
@@ -1132,7 +1132,7 @@ func (pg *Page) renderIssueChatDrawer(s *shell.Shell, p design.Palette, ex *boar
 		})
 }
 
-func (pg *Page) issueChannelIDLocked(ex *boardExtraState, issueID protocol.IssueId) string {
+func (pg *Page) issueChannelIDLocked(ex *boardUIState, issueID protocol.IssueId) string {
 	convID := ensureBoardExtLocked(ex).conversationByIssue[issueID]
 	if strings.TrimSpace(convID) != "" {
 		return strings.TrimSpace(convID)

@@ -10,8 +10,8 @@ import (
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 )
 
-// CallRPC invokes a typed protocol endpoint (EndpointId or NativeEndpointId) through s.Bridge and decodes the JSON response into Resp.
-func CallRPC[Resp any, EP interface{ Op() string }](ctx context.Context, s *Shell, ep EP, req any) (Resp, error) {
+// CallServer invokes a typed protocol endpoint (EndpointId or NativeEndpointId) through s.Bridge and decodes the JSON response into Resp.
+func CallServer[Resp any, EP interface{ Op() string }](ctx context.Context, s *Shell, ep EP, req any) (Resp, error) {
 	var zero Resp
 	if s == nil || s.Bridge == nil {
 		return zero, errors.New("shell: nil shell or bridge")
@@ -19,8 +19,8 @@ func CallRPC[Resp any, EP interface{ Op() string }](ctx context.Context, s *Shel
 	return bridge.CallJSON[Resp](ctx, s.Bridge, ep.Op(), req)
 }
 
-// CallRPCAsync invokes a typed protocol endpoint (EndpointId or NativeEndpointId) via s.RunRPCAsync and decodes the JSON response into Resp.
-func CallRPCAsync[Resp any, EP interface{ Op() string }](
+// RequestServer invokes a typed protocol endpoint (EndpointId or NativeEndpointId) via s.RunServerAction and decodes the JSON response into Resp.
+func RequestServer[Resp any, EP interface{ Op() string }](
 	s *Shell,
 	name string,
 	timeout time.Duration,
@@ -31,7 +31,7 @@ func CallRPCAsync[Resp any, EP interface{ Op() string }](
 	if s == nil {
 		return
 	}
-	s.RunRPCAsync(name, timeout, ep.Op(), req, func(reply bridge.CallReply, err error) {
+	s.RunServerAction(name, timeout, ep.Op(), req, func(reply bridge.CallReply, err error) {
 		var zero Resp
 		if err != nil {
 			if onDone != nil {

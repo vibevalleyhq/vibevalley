@@ -160,7 +160,7 @@ func TestChannelChatUIRightPanelsThreadPinsSearchAndInfo(t *testing.T) {
 	wb.Channels.OpenChannelPanel(sh, pageschannels.ChannelPanelThread, &root)
 	tester.Frame()
 	wb.Channels.ThreadReplyDraft().Set("已确认 150ms 阈值")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Click("channel-thread-reply-send"); err != nil {
 		t.Fatalf("click channel-thread-reply-send: %v", err)
@@ -181,7 +181,7 @@ func TestChannelChatUIRightPanelsThreadPinsSearchAndInfo(t *testing.T) {
 	wb.Channels.OpenChannelPanel(sh, pageschannels.ChannelPanelSearch, nil)
 	tester.Frame()
 	wb.Channels.SearchQuery().Set("gateway")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Click("channel-search-panel-submit"); err != nil {
 		t.Fatalf("click channel-search-panel-submit: %v", err)
@@ -230,7 +230,7 @@ func TestChannelChatUIComposerAutocompleteMentionAndHashRef(t *testing.T) {
 
 	// Type @ -> autocomplete menu renders and inserts picked mention.
 	wb.Channels.ChannelDraft.Set("请 @")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Click("composer-ac-0"); err != nil {
 		t.Fatalf("click composer-ac-0 for @: %v", err)
@@ -242,7 +242,7 @@ func TestChannelChatUIComposerAutocompleteMentionAndHashRef(t *testing.T) {
 
 	// Type # -> issue ref autocomplete menu renders and inserts #N.
 	wb.Channels.ChannelDraft.Set("关联 #")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Click("composer-ac-0"); err != nil {
 		t.Fatalf("click composer-ac-0 for #: %v", err)
@@ -367,7 +367,7 @@ func TestChannelChatUIFloatingHoverToolbarActionsAndInlineEdit(t *testing.T) {
 
 	// Activate floating toolbar on message row (simulates hover/active state).
 	wb.Channels.SetActiveMessage(sh, msgID)
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 
 	// #019: Primary hover pill exposes ONLY 4 high-frequency icons (React, Thread, Share, More);
@@ -433,7 +433,7 @@ func TestChannelChatUIFloatingHoverToolbarActionsAndInlineEdit(t *testing.T) {
 	}
 	tester.Frame()
 	wb.Channels.EditMessageDraft().Set("Updated message body")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Click("msg-edit-save-" + string(msgID)); err != nil {
 		t.Fatalf("click msg-edit-save: %v", err)
@@ -527,7 +527,7 @@ func TestChannelChatUIComposerUnifiedToolbarButtons(t *testing.T) {
 	}
 
 	wb.Channels.ChannelDraft.Set("help")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Click("channel-composer-command"); err != nil {
 		t.Fatalf("click channel-composer-command: %v", err)
@@ -834,7 +834,7 @@ func TestChannelUXCronSoftDeleteUndoAndAutoCommit(t *testing.T) {
 	tester.Frame()
 
 	wb.Channels.SetTab("crons")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 
 	// Click Delete -> immediately removed from active crons, Undo Toast pushed, RPC delayed.
@@ -915,7 +915,7 @@ func TestChannelUXInitialLoadingSkeletonAndEmptyStates(t *testing.T) {
 		t.Fatalf("expected channel-search-hints when search query is empty (#080)")
 	}
 	wb.Channels.SearchQuery().Set("nonexistent-xyz-token")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if _, ok := tester.Find("channel-search-empty"); !ok {
 		t.Fatalf("expected channel-search-empty on zero search matches (#080)")
@@ -1000,7 +1000,7 @@ func TestChannelUXContextPlaceholderPromoteAndBacklogBanner(t *testing.T) {
 	stub.bundle.Collab.Seq++
 	stub.mu.Unlock()
 	_ = sh.Bridge.AttachEmbedded(stub)
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Click("channel-backlog-autoclean-btn"); err != nil {
 		t.Fatalf("click channel-backlog-autoclean-btn: %v", err)

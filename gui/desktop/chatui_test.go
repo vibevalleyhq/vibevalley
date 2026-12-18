@@ -1370,7 +1370,7 @@ func TestComposerMultilineFocusSurvivalAndTerminalStability(t *testing.T) {
 	sh.Navigate("/projects")
 	tester.Frame()
 
-	// 1. Focus ChatComposer ONCE and type character-by-character across frames AND across sh.Bump() ticks.
+	// 1. Focus ChatComposer ONCE and type character-by-character across frames AND across sh.MarkDirty() ticks.
 	if err := tester.Click("chat-composer-input"); err != nil {
 		t.Fatalf("focus chat-composer-input: %v", err)
 	}
@@ -1381,7 +1381,7 @@ func TestComposerMultilineFocusSurvivalAndTerminalStability(t *testing.T) {
 		tester.Frame()
 	}
 	// Simulate background StateFeed / streaming refresh mid-typing — input must NOT lose focus!
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 
 	for _, ch := range []string{" ", "w", "o", "r", "l", "d"} {
@@ -1389,7 +1389,7 @@ func TestComposerMultilineFocusSurvivalAndTerminalStability(t *testing.T) {
 		tester.Frame()
 	}
 	if got := wb.Projects.SnapshotChatUI().Draft; got != "hello world" {
-		t.Fatalf("expected ChatDraft %q after char-by-char typing across sh.Bump(), got %q", "hello world", got)
+		t.Fatalf("expected ChatDraft %q after char-by-char typing across sh.MarkDirty(), got %q", "hello world", got)
 	}
 
 	// 2. Shift+Enter inserts a newline without submitting.
@@ -1436,7 +1436,7 @@ func TestComposerMultilineFocusSurvivalAndTerminalStability(t *testing.T) {
 	}
 	tester.Frame()
 
-	// 5. Right terminal pane stays mounted and accepts typed keys across sh.Bump() ticks.
+	// 5. Right terminal pane stays mounted and accepts typed keys across sh.MarkDirty() ticks.
 	revealProjectTools(t, tester)
 	if err := tester.Click("right-tab-terminal"); err != nil {
 		t.Fatalf("open right-tab-terminal: %v", err)
@@ -1447,7 +1447,7 @@ func TestComposerMultilineFocusSurvivalAndTerminalStability(t *testing.T) {
 	})
 
 	// Simulate unrelated background shell bump while terminal is focused.
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 
 	tester.Type("echo TERM_FOCUS_ALIVE")
@@ -1465,10 +1465,10 @@ func TestComposerMultilineFocusSurvivalAndTerminalStability(t *testing.T) {
 		time.Sleep(40 * time.Millisecond)
 	}
 	if !strings.Contains(lastTerm, "TERM_FOCUS_ALIVE") {
-		t.Fatalf("expected terminal to stay focused and receive typed keys across sh.Bump(); got:\n%s", lastTerm)
+		t.Fatalf("expected terminal to stay focused and receive typed keys across sh.MarkDirty(); got:\n%s", lastTerm)
 	}
 
-	// 6. Channels composer also supports char-by-char typing across sh.Bump(), Shift+Enter newline, and Enter submit.
+	// 6. Channels composer also supports char-by-char typing across sh.MarkDirty(), Shift+Enter newline, and Enter submit.
 	sh.Navigate("/channels")
 	tester.Frame()
 	if err := tester.Click("channel-composer-input"); err != nil {
@@ -1479,14 +1479,14 @@ func TestComposerMultilineFocusSurvivalAndTerminalStability(t *testing.T) {
 		tester.Type(ch)
 		tester.Frame()
 	}
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	tester.Key(myui.Shift, myui.KeyEnter)
 	tester.Frame()
 	tester.Type("team")
 	tester.Frame()
 	if got := wb.Channels.ChannelDraft.Get(); got != "hi\nteam" {
-		t.Fatalf("expected ChannelDraft %q after Shift+Enter across sh.Bump(), got %q", "hi\nteam", got)
+		t.Fatalf("expected ChannelDraft %q after Shift+Enter across sh.MarkDirty(), got %q", "hi\nteam", got)
 	}
 	tester.Key(0, myui.KeyEnter)
 	tester.Frame()

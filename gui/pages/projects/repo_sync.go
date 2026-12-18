@@ -425,7 +425,7 @@ func (pg *Page) toggleTreeDir(s *shell.Shell, repo *RepoEntry, dirID string) {
 	if pg.ExpandedTreeDirs[dirID] {
 		delete(pg.ExpandedTreeDirs, dirID)
 		pg.mu.Unlock()
-		pg.bump(s)
+		pg.markViewDirty(s)
 		return
 	}
 	pg.ExpandedTreeDirs[dirID] = true
@@ -452,7 +452,7 @@ func (pg *Page) toggleTreeDir(s *shell.Shell, repo *RepoEntry, dirID string) {
 		}
 		pg.mu.Unlock()
 	}
-	pg.bump(s)
+	pg.markViewDirty(s)
 }
 
 func (pg *Page) selectRepo(s *shell.Shell, repo *RepoEntry) {
@@ -504,7 +504,7 @@ func (pg *Page) mountRepoPath(s *shell.Shell, rawPath string) {
 		pg.mu.Lock()
 		pg.MountError = locales.ProjectsPleaseEnterALocal()
 		pg.mu.Unlock()
-		pg.bump(s)
+		pg.markViewDirty(s)
 		return
 	}
 	if strings.HasPrefix(clean, "~/") {
@@ -517,7 +517,7 @@ func (pg *Page) mountRepoPath(s *shell.Shell, rawPath string) {
 		pg.mu.Lock()
 		pg.MountError = locales.ProjectsDirectoryNotFound() + clean
 		pg.mu.Unlock()
-		pg.bump(s)
+		pg.markViewDirty(s)
 		return
 	}
 
@@ -538,20 +538,20 @@ func (pg *Page) mountRepoPath(s *shell.Shell, rawPath string) {
 	if nameTaken {
 		pg.MountError = locales.ProjectsRepoNameInUse()
 		pg.mu.Unlock()
-		pg.bump(s)
+		pg.markViewDirty(s)
 		return
 	}
 	pg.mu.Unlock()
 
 	if s != nil && s.Bridge != nil {
-		ctx, cancel := rpcTimeoutCtx()
+		ctx, cancel := serverCallTimeout()
 		defer cancel()
 		if _, err := s.Bridge.Call(ctx, protocol.EndpointRepoValidate.Op(), protocol.NewRepo{Name: name}); err != nil {
 			pg.mu.Lock()
 			pg.MountError = err.Error()
 			pg.mu.Unlock()
 			s.NotifyError(locales.ProjectsMountLocalRepo(), err)
-			pg.bump(s)
+			pg.markViewDirty(s)
 			return
 		}
 		if _, err := s.Bridge.Call(ctx, protocol.EndpointRepoMount.Op(), protocol.MountRepo{Path: clean, Name: new(name)}); err != nil {
@@ -559,7 +559,7 @@ func (pg *Page) mountRepoPath(s *shell.Shell, rawPath string) {
 			pg.MountError = err.Error()
 			pg.mu.Unlock()
 			s.NotifyError(locales.ProjectsMountLocalRepo(), err)
-			pg.bump(s)
+			pg.markViewDirty(s)
 			return
 		}
 		if s.Store != nil && s.Store.Catalog != nil {
@@ -591,7 +591,7 @@ func (pg *Page) finishMount(s *shell.Shell) {
 		pg.MountOpenSig.Set(false)
 	}
 	pg.MountPathInput.Set("")
-	pg.bump(s)
+	pg.markViewDirty(s)
 }
 
 func (pg *Page) openWorkspaceSession(s *shell.Shell, repo *RepoEntry, expectedKey SessionUIKey) string {
@@ -681,9 +681,9 @@ func (pg *Page) openWorkspaceSession(s *shell.Shell, repo *RepoEntry, expectedKe
 	var openedTitle string
 	var openedSW *protocol.SessionWorkspace
 	if s != nil && s.Bridge != nil {
-		ctx, cancel := rpcTimeoutCtx()
+		ctx, cancel := serverCallTimeout()
 		defer cancel()
-		if sw, err := shell.CallRPC[protocol.SessionWorkspace](ctx, s, protocol.EndpointSessionOpenWorkspace, req); err == nil && string(sw.Id) != "" {
+		if sw, err := shell.CallServer[protocol.SessionWorkspace](ctx, s, protocol.EndpointSessionOpenWorkspace, req); err == nil && string(sw.Id) != "" {
 			openedSW = &sw
 			openedID = string(sw.Id)
 			if sw.Title != nil && *sw.Title != "" {
@@ -703,7 +703,7 @@ func (pg *Page) openWorkspaceSession(s *shell.Shell, repo *RepoEntry, expectedKe
 		pg.mu.Unlock()
 		if tg != nil {
 			tg.Go("close-stale-open-"+openedID, func(_ context.Context) {
-				rpcCtx, cancel := rpcTimeoutCtx()
+				rpcCtx, cancel := serverCallTimeout()
 				defer cancel()
 				_, _ = s.Bridge.Call(rpcCtx, protocol.EndpointSessionCloseWorkspace.Op(), protocol.SessionCloseWorkspaceInput{Id: openedID})
 			})
@@ -713,7 +713,7 @@ func (pg *Page) openWorkspaceSession(s *shell.Shell, repo *RepoEntry, expectedKe
 	if strings.TrimSpace(openedID) == "" {
 		pg.SessionStatusNotice = locales.ProjectSessionNotOpened()
 		pg.mu.Unlock()
-		pg.bump(s)
+		pg.markViewDirty(s)
 		return ""
 	}
 	pg.saveActiveSessionUILocked(pg.ChatDraft.Peek())
@@ -766,6 +766,6 @@ func (pg *Page) openWorkspaceSession(s *shell.Shell, repo *RepoEntry, expectedKe
 	pg.schedulePersistProjectsState(s)
 
 	pg.loadSessionEvents(s, openedID)
-	pg.bump(s)
+	pg.markViewDirty(s)
 	return openedID
 }

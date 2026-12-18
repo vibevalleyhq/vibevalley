@@ -107,7 +107,7 @@ func sqliteMemoriesToProtocol(rows []sqlitegen.Memory) ([]protocol.Memory, error
 	return memoryRowsToProtocol(raw)
 }
 
-func memoryInsertImpl(ctx context.Context, exec db.Executor, entry NewMemory, kind protocol.MemoryKind) error {
+func memoryInsertOn(ctx context.Context, exec db.Executor, entry NewMemory, kind protocol.MemoryKind) error {
 	return sqliteQ(exec).MemoryInsert(ctx, sqlitegen.MemoryInsertParams{
 		ID:         entry.ID,
 		Agent:      entry.Agent,
@@ -124,7 +124,7 @@ func memoryInsertImpl(ctx context.Context, exec db.Executor, entry NewMemory, ki
 	})
 }
 
-func listMemoryImpl(ctx context.Context, exec db.Executor, agent string, activeOnly bool) ([]protocol.Memory, error) {
+func listMemoryOn(ctx context.Context, exec db.Executor, agent string, activeOnly bool) ([]protocol.Memory, error) {
 	var (
 		rows []sqlitegen.Memory
 		err  error
@@ -140,7 +140,7 @@ func listMemoryImpl(ctx context.Context, exec db.Executor, agent string, activeO
 	return sqliteMemoriesToProtocol(rows)
 }
 
-func listActiveScopeImpl(ctx context.Context, exec db.Executor, agent string, kind protocol.MemoryKind, scope string, repo *string) ([]protocol.Memory, error) {
+func listActiveScopeOn(ctx context.Context, exec db.Executor, agent string, kind protocol.MemoryKind, scope string, repo *string) ([]protocol.Memory, error) {
 	var hasRepo int64
 	if repo != nil {
 		hasRepo = 1
@@ -158,7 +158,7 @@ func listActiveScopeImpl(ctx context.Context, exec db.Executor, agent string, ki
 	return sqliteMemoriesToProtocol(rows)
 }
 
-func markReplacedByImpl(ctx context.Context, exec db.Executor, ids []string, replacedBy string, at int64) (int64, error) {
+func markReplacedByOn(ctx context.Context, exec db.Executor, ids []string, replacedBy string, at int64) (int64, error) {
 	if len(ids) == 0 {
 		return 0, nil
 	}
@@ -205,15 +205,15 @@ func (s *MemoryService) Get(ctx context.Context, id string) (*protocol.Memory, e
 }
 
 func (s *MemoryService) List(ctx context.Context, agent string) ([]protocol.Memory, error) {
-	return listMemoryImpl(ctx, s.db.reader(), agent, true)
+	return listMemoryOn(ctx, s.db.reader(), agent, true)
 }
 
 func (s *MemoryService) ListAll(ctx context.Context, agent string) ([]protocol.Memory, error) {
-	return listMemoryImpl(ctx, s.db.reader(), agent, false)
+	return listMemoryOn(ctx, s.db.reader(), agent, false)
 }
 
 func (s *MemoryService) ListInTx(ctx context.Context, tx *db.Tx, agent string) ([]protocol.Memory, error) {
-	return listMemoryImpl(ctx, tx, agent, true)
+	return listMemoryOn(ctx, tx, agent, true)
 }
 
 func (s *MemoryService) ListAllActive(ctx context.Context) ([]protocol.Memory, error) {
@@ -238,7 +238,7 @@ func (s *MemoryService) ListFarmProfiles(ctx context.Context) ([]protocol.Memory
 // with replaced_by = entry.ID inside a single write transaction.
 func (s *MemoryService) InsertSuperseding(ctx context.Context, entry NewMemory, overlaps func(protocol.Memory) bool) ([]string, error) {
 	res, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) ([]string, error) {
-		candidates, err := listActiveScopeImpl(ctx, tx, entry.Agent, entry.Kind, entry.Scope, entry.Repo)
+		candidates, err := listActiveScopeOn(ctx, tx, entry.Agent, entry.Kind, entry.Scope, entry.Repo)
 		if err != nil {
 			return nil, err
 		}
@@ -248,11 +248,11 @@ func (s *MemoryService) InsertSuperseding(ctx context.Context, entry NewMemory, 
 				superseded = append(superseded, c.Id)
 			}
 		}
-		if err := memoryInsertImpl(ctx, tx, entry, entry.Kind); err != nil {
+		if err := memoryInsertOn(ctx, tx, entry, entry.Kind); err != nil {
 			return nil, wrapErr("memory.insert", err)
 		}
 		if len(superseded) > 0 {
-			if _, err := markReplacedByImpl(ctx, tx, superseded, entry.ID, entry.CreatedAt); err != nil {
+			if _, err := markReplacedByOn(ctx, tx, superseded, entry.ID, entry.CreatedAt); err != nil {
 				return nil, err
 			}
 		}
@@ -270,7 +270,7 @@ func (s *MemoryService) RewriteAgentNotes(ctx context.Context, agent string, not
 			return 0, wrapErr("memory.delete_agent_notes", err)
 		}
 		for _, e := range notes {
-			if err := memoryInsertImpl(ctx, tx, e, e.Kind); err != nil {
+			if err := memoryInsertOn(ctx, tx, e, e.Kind); err != nil {
 				return 0, wrapErr("memory.insert_many", err)
 			}
 		}

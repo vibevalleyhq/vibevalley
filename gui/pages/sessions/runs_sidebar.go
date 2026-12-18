@@ -212,7 +212,7 @@ func (pg *Page) renderRunsSidebar(p design.Palette, s *shell.Shell, snapFn func(
 					pg.mu.Lock()
 					pg.SessionScope = next
 					pg.mu.Unlock()
-					s.Bump()
+					s.MarkDirty()
 				}, p)
 
 				myui.Row().Label("runs-sort-bar").Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(4)).Children(func() {
@@ -248,7 +248,7 @@ func (pg *Page) renderRunsSidebar(p design.Palette, s *shell.Shell, snapFn func(
 								pg.mu.Lock()
 								pg.SessionSort = id
 								pg.mu.Unlock()
-								s.Bump()
+								s.MarkDirty()
 							}).
 							Children(func() {
 								design.Text(opt.label, design.RoleCaption, p, style.TextColor(fg), style.SingleLine(true))
@@ -295,7 +295,7 @@ func (pg *Page) renderRunsSidebar(p design.Palette, s *shell.Shell, snapFn func(
 								pg.mu.Lock()
 								pg.CollapsedProjects[gKey] = !pg.CollapsedProjects[gKey]
 								pg.mu.Unlock()
-								s.Bump()
+								s.MarkDirty()
 							}).
 							Children(func() {
 								myui.Row().Style(style.Align(style.Center), style.Gap(5), style.Grow(1), style.MinWidth(0)).Children(func() {
@@ -420,7 +420,7 @@ func (pg *Page) renderSidebarSessionRow(p design.Palette, s *shell.Shell, sess p
 func (pg *Page) selectSession(s *shell.Shell, sess protocol.SessionView) {
 	pg.setActiveSession(sess)
 	s.RecordSelection(shell.RouteSessions, sess.Id)
-	s.Bump()
+	s.MarkDirty()
 }
 
 func (pg *Page) setActiveSession(sess protocol.SessionView) {

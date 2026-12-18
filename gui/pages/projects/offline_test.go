@@ -37,11 +37,11 @@ func TestEmptyProjectsConnectionChanges(t *testing.T) {
 	tt.Frame()
 	check(true)
 	sh.Bridge.SetStatus(bridge.ConnFailed, "offline")
-	sh.Bump()
+	sh.MarkDirty()
 	tt.Frame()
 	check(true)
 	sh.Bridge.SetStatus(bridge.ConnReady, "")
-	sh.Bump()
+	sh.MarkDirty()
 	tt.Frame()
 	check(false)
 	if err := tt.Click(locales.ProjectOpenFolder()); err != nil {

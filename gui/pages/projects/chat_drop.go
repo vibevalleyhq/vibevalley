@@ -284,7 +284,7 @@ type uploadedDropAttachment struct {
 }
 
 // HandleChatDroppedPaths processes files and folders dropped onto the ChatUI feed or composer.
-// Disk stat, byte reads for <=10MiB images/documents, and attachment RPCs run via s.RunAsync off the UI thread.
+// Disk stat, byte reads for <=10MiB images/documents, and attachment RPCs run via s.RunBackground off the UI thread.
 func (pg *Page) HandleChatDroppedPaths(s *shell.Shell, paths []string) {
 	if pg == nil || len(paths) == 0 {
 		return
@@ -357,8 +357,8 @@ func (pg *Page) HandleChatDroppedPaths(s *shell.Shell, paths []string) {
 					continue
 				}
 				mimeType := detectDroppedMimeType(plan.Name, raw)
-				rpcCtx, cancel := rpcTimeoutCtx()
-				att, callErr := shell.CallRPC[uploadResp](rpcCtx, s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
+				rpcCtx, cancel := serverCallTimeout()
+				att, callErr := shell.CallServer[uploadResp](rpcCtx, s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
 					Name: plan.Name,
 					Type: mimeType,
 					Data: base64.StdEncoding.EncodeToString(raw),
@@ -396,7 +396,7 @@ func (pg *Page) HandleChatDroppedPaths(s *shell.Shell, paths []string) {
 	}
 
 	if s != nil {
-		s.RunAsync("chat-drop-paths", runWork)
+		s.RunBackground("chat-drop-paths", runWork)
 	} else {
 		runWork(context.Background())
 	}
@@ -542,8 +542,8 @@ func (pg *Page) HandlePastedClipboardImages(s *shell.Shell, imgs []platform.Past
 				}
 				continue
 			}
-			rpcCtx, cancel := rpcTimeoutCtx()
-			att, callErr := shell.CallRPC[uploadResp](rpcCtx, s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
+			rpcCtx, cancel := serverCallTimeout()
+			att, callErr := shell.CallServer[uploadResp](rpcCtx, s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
 				Name: name,
 				Type: mimeType,
 				Data: base64.StdEncoding.EncodeToString(img.Data),
@@ -580,7 +580,7 @@ func (pg *Page) HandlePastedClipboardImages(s *shell.Shell, imgs []platform.Past
 	}
 
 	if s != nil {
-		s.RunAsync("chat-paste-images", runWork)
+		s.RunBackground("chat-paste-images", runWork)
 	} else {
 		runWork(context.Background())
 	}

@@ -314,7 +314,7 @@ func (st *Page) commitInlineBlockEditWithExit(s *shell.Shell, noteID, blockID, t
 
 			write()
 			st.emitPresence(s, noteID, blockID, "edited")
-			st.bump(s)
+			st.markViewDirty(s)
 			return
 		}
 	}
@@ -385,7 +385,7 @@ func (st *Page) commitInlineBlockEditWithExit(s *shell.Shell, noteID, blockID, t
 		_ = st.applyDocOps(s, noteID, []protocol.DocMutationOp{op}, "update block "+blockID)
 	}
 	st.emitPresence(s, noteID, blockID, "edited")
-	st.bump(s)
+	st.markViewDirty(s)
 }
 
 // A save following an in-flight split must neither insert its new block
@@ -1036,7 +1036,7 @@ func (st *Page) insertSlashBlock(s *shell.Shell, noteID string, kind protocol.Bl
 	}
 	_ = st.applyDocOps(s, noteID, ops, "insert "+string(kind))
 	st.emitPresenceAsync(s, noteID, blk.ID, "inserting")
-	st.bump(s)
+	st.markViewDirty(s)
 	return blk
 }
 
@@ -1093,7 +1093,7 @@ func (st *Page) moveDocBlock(s *shell.Shell, noteID, blockID string, delta int) 
 			AfterBlockId: afterID,
 		},
 	}}, "move block "+blockID)
-	st.bump(s)
+	st.markViewDirty(s)
 	return true
 }
 
@@ -1129,7 +1129,7 @@ func (st *Page) duplicateDocBlock(s *shell.Shell, noteID, blockID string) protoc
 			Block:        clone,
 		},
 	}}, "duplicate block "+blockID)
-	st.bump(s)
+	st.markViewDirty(s)
 	return clone
 }
 

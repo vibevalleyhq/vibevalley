@@ -415,7 +415,7 @@ func New() *Page {
 
 // ── Internal Core Helpers ────────────────────────────────────────────────────
 
-func (pg *Page) bump(s *shell.Shell) {
+func (pg *Page) markViewDirty(s *shell.Shell) {
 	pg.bumpDomains(s, DomainAll)
 }
 
@@ -521,7 +521,7 @@ func (pg *Page) wakeFromBackground(s *shell.Shell) {
 	pg.wakeDomainsFromBackground(s, DomainAll)
 }
 
-func rpcTimeoutCtx() (context.Context, context.CancelFunc) {
+func serverCallTimeout() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), 2*time.Second)
 }
 
@@ -704,7 +704,7 @@ func (pg *Page) bumpDomains(s *shell.Shell, mask DomainMask) {
 	pg.syncAtomicSignals()
 	pg.syncComposerMenuSignals(s)
 	if pg.domains != nil {
-		pg.domains.Bump(mask)
+		pg.domains.MarkDirty(mask)
 	}
 	s.BumpLocal(pg.rev)
 }
@@ -780,7 +780,7 @@ func (d *DomainSignals) ApplyAtomic(activeSelKey, menuOpenID string, sidebarVis,
 }
 
 // Bump increments only the domain revision signals enabled in mask.
-func (d *DomainSignals) Bump(mask DomainMask) {
+func (d *DomainSignals) MarkDirty(mask DomainMask) {
 	if d == nil {
 		return
 	}

@@ -264,7 +264,7 @@ func TestChannelInlinePermApprovalHeaderControlsAndUnaddressedGuide(t *testing.T
 	}
 
 	pg.SetSelectedChannel("general")
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	pg.extraMu.Lock()
 	ex.channelMessages["general"] = []protocol.ChatMessage{{
 		Id:      "msg-perm-1",

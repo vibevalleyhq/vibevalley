@@ -51,7 +51,7 @@ func TestMediaPreviewAndCleanupOutcomes(t *testing.T) {
 	if err := s.Bridge.AttachEmbedded(f); err != nil {
 		t.Fatal(err)
 	}
-	s.Bump()
+	s.MarkDirty()
 	tt.Frame()
 	tt.Frame()
 	f.preview.Does = []string{"Delete remote recording", "Keep local copy"}

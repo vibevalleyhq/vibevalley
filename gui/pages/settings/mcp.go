@@ -59,7 +59,7 @@ func (pg *Page) startMcpSettingsLoad(s *shell.Shell) {
 		}
 		pg.extraMu.Unlock()
 		if s.Host != nil && s.Host.MainWindow() != nil {
-			s.Host.Update(func() { s.Bump() })
+			s.Host.Update(func() { s.MarkDirty() })
 		} else {
 			s.WakeFromBackground()
 		}
@@ -78,7 +78,7 @@ func (pg *Page) fetchMcpList(parentCtx context.Context, s *shell.Shell, repoPath
 		r := strings.TrimSpace(repoPath)
 		in.RepoPath = &r
 	}
-	res, err := shell.CallRPC[protocol.McpListResult](ctx, s, protocol.EndpointRuntimeMcpList, in)
+	res, err := shell.CallServer[protocol.McpListResult](ctx, s, protocol.EndpointRuntimeMcpList, in)
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +91,7 @@ func (pg *Page) fetchMcpServers(parentCtx context.Context, s *shell.Shell, host 
 	}
 	ctx, cancel := context.WithTimeout(parentCtx, 10*time.Second)
 	defer cancel()
-	res, err := shell.CallRPC[protocol.McpServerListResult](ctx, s, protocol.EndpointRuntimeMcpServerList, protocol.McpServerListInput{Host: host})
+	res, err := shell.CallServer[protocol.McpServerListResult](ctx, s, protocol.EndpointRuntimeMcpServerList, protocol.McpServerListInput{Host: host})
 	if err != nil {
 		return nil, err
 	}
@@ -196,7 +196,7 @@ func (pg *Page) SelectMcpHost(s *shell.Shell, host protocol.McpHostId) error {
 	ex.mcpSelectedHost = host
 	pg.extraMu.Unlock()
 	if s.Bridge == nil {
-		s.Bump()
+		s.MarkDirty()
 		return nil
 	}
 	srvRes, err := pg.fetchMcpServers(context.Background(), s, host)
@@ -208,7 +208,7 @@ func (pg *Page) SelectMcpHost(s *shell.Shell, host protocol.McpHostId) error {
 		}
 		pg.extraMu.Unlock()
 	}
-	s.Bump()
+	s.MarkDirty()
 	return err
 }
 
@@ -245,7 +245,7 @@ func (pg *Page) SaveHostMcpServer(s *shell.Shell, host protocol.McpHostId) error
 			in.Url = &urlStr
 		}
 	}
-	res, err := shell.CallRPC[protocol.McpServerListResult](context.Background(), s, protocol.EndpointRuntimeMcpServerSave, in)
+	res, err := shell.CallServer[protocol.McpServerListResult](context.Background(), s, protocol.EndpointRuntimeMcpServerSave, in)
 	if err == nil {
 		pg.extraMu.Lock()
 		ex.mcpServers[host] = res.Servers
@@ -269,7 +269,7 @@ func (pg *Page) ToggleHostMcpServer(s *shell.Shell, host protocol.McpHostId, nam
 		return nil
 	}
 	ex := pg.extra
-	res, err := shell.CallRPC[protocol.McpServerListResult](context.Background(), s, protocol.EndpointRuntimeMcpServerToggle, protocol.McpServerToggleInput{
+	res, err := shell.CallServer[protocol.McpServerListResult](context.Background(), s, protocol.EndpointRuntimeMcpServerToggle, protocol.McpServerToggleInput{
 		Host:    host,
 		Name:    name,
 		Enabled: enabled,
@@ -290,7 +290,7 @@ func (pg *Page) RemoveHostMcpServer(s *shell.Shell, host protocol.McpHostId, nam
 	}
 	ex := pg.extra
 	removed, hadRemoved := pg.snapshotHostMcpServer(host, name)
-	res, err := shell.CallRPC[protocol.McpServerListResult](context.Background(), s, protocol.EndpointRuntimeMcpServerRemove, protocol.McpServerRemoveInput{
+	res, err := shell.CallServer[protocol.McpServerListResult](context.Background(), s, protocol.EndpointRuntimeMcpServerRemove, protocol.McpServerRemoveInput{
 		Host: host,
 		Name: name,
 	})
@@ -416,7 +416,7 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p design.Palette) {
 												ex.mcpSnippetHost = h.Id
 											}
 											pg.extraMu.Unlock()
-											s.Bump()
+											s.MarkDirty()
 										})
 								}
 								design.ActionButton(installLbl, design.ButtonSecondary, p).
@@ -460,7 +460,7 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p design.Palette) {
 							pg.extraMu.Lock()
 							ex.mcpFormOpen = !ex.mcpFormOpen
 							pg.extraMu.Unlock()
-							s.Bump()
+							s.MarkDirty()
 						})
 				})
 
@@ -507,7 +507,7 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p design.Palette) {
 									pg.extraMu.Lock()
 									ex.mcpServerTransport = protocol.McpServerTransportKindStdio
 									pg.extraMu.Unlock()
-									s.Bump()
+									s.MarkDirty()
 								})
 							design.ActionButton(locales.SettingsMcpTransportHttp(), httpVar, p).
 								Label("settings-mcp-transport-http").
@@ -515,7 +515,7 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p design.Palette) {
 									pg.extraMu.Lock()
 									ex.mcpServerTransport = protocol.McpServerTransportKindStreamableHttp
 									pg.extraMu.Unlock()
-									s.Bump()
+									s.MarkDirty()
 								})
 						})
 
@@ -551,7 +551,7 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p design.Palette) {
 								pg.extraMu.Lock()
 								ex.mcpFormOpen = false
 								pg.extraMu.Unlock()
-								s.Bump()
+								s.MarkDirty()
 							})
 						})
 					})
@@ -671,7 +671,7 @@ func (pg *Page) restoreHostMcpServer(s *shell.Shell, host protocol.McpHostId, en
 	if in.Transport == "" {
 		in.Transport = protocol.McpServerTransportKindStdio
 	}
-	res, err := shell.CallRPC[protocol.McpServerListResult](context.Background(), s, protocol.EndpointRuntimeMcpServerSave, in)
+	res, err := shell.CallServer[protocol.McpServerListResult](context.Background(), s, protocol.EndpointRuntimeMcpServerSave, in)
 	if err == nil {
 		ex := pg.extra
 		pg.extraMu.Lock()
@@ -689,7 +689,7 @@ func (pg *Page) restoreHostMcpServer(s *shell.Shell, host protocol.McpHostId, en
 func (pg *Page) RequestClearOutbox(s *shell.Shell, connectorID string) {
 	s.RequestClearOutbox(connectorID, func(result protocol.ConnectorOutboxClearResult) {
 		pg.recordClearedOutboxPending(s, connectorID, result.Pending)
-		s.Bump()
+		s.MarkDirty()
 	})
 }
 
@@ -707,7 +707,7 @@ func (pg *Page) LoadConnectorOutboxSettings(s *shell.Shell) {
 	st.loading = true
 	pg.outboxMu.Unlock()
 
-	shell.CallRPCAsync(s, "connector-outbox-settings-load", 5*time.Second, protocol.EndpointSettingGet, nil, func(status protocol.SettingsStatus, err error) {
+	shell.RequestServer(s, "connector-outbox-settings-load", 5*time.Second, protocol.EndpointSettingGet, nil, func(status protocol.SettingsStatus, err error) {
 		pg.outboxMu.Lock()
 		st.loading = false
 		st.loaded = true
@@ -715,7 +715,7 @@ func (pg *Page) LoadConnectorOutboxSettings(s *shell.Shell) {
 			st.cfg = status.ConnectorOutbox
 		}
 		pg.outboxMu.Unlock()
-		s.Bump()
+		s.MarkDirty()
 	})
 }
 
@@ -730,12 +730,12 @@ func (pg *Page) UpdateConnectorOutboxSettings(s *shell.Shell, cfg protocol.Conne
 	st.cfg = cfg
 	st.loaded = true
 	pg.outboxMu.Unlock()
-	s.Bump()
+	s.MarkDirty()
 
 	zh := s.Locale != protocol.LocaleEn
 	var retErr error
 	cp := cfg
-	shell.CallRPCAsync(s, "connector-outbox-settings-save", 5*time.Second, protocol.EndpointSettingUpdate, protocol.SettingsUpdate{
+	shell.RequestServer(s, "connector-outbox-settings-save", 5*time.Second, protocol.EndpointSettingUpdate, protocol.SettingsUpdate{
 		ConnectorOutbox: &cp,
 	}, func(status protocol.SettingsStatus, err error) {
 		pg.outboxMu.Lock()

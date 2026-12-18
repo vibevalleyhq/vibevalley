@@ -41,7 +41,7 @@ func renderAgentCreateCard(s *shell.Shell, p design.Palette, st *Page, role stri
 					st.mu.Lock()
 					st.createRole = ""
 					st.mu.Unlock()
-					s.Bump()
+					s.MarkDirty()
 				})
 			})
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(10)).Children(func() {
@@ -65,7 +65,7 @@ func renderAgentCreateCard(s *shell.Shell, p design.Palette, st *Page, role stri
 						st.mu.Lock()
 						st.createRuntime = next
 						st.mu.Unlock()
-						s.Bump()
+						s.MarkDirty()
 					}, p)
 				} else {
 					myui.Box()
@@ -77,7 +77,7 @@ func renderAgentCreateCard(s *shell.Shell, p design.Palette, st *Page, role stri
 					}
 					duty := strings.TrimSpace(st.createDuty.Peek())
 					createNewAgent(s, st, role, name, duty, chosenRuntime)
-					s.Bump()
+					s.MarkDirty()
 				})
 			})
 		})
@@ -138,7 +138,7 @@ func renderTemplatesGallerySection(
 						st.mu.Lock()
 						st.templatesOpen = !st.templatesOpen
 						st.mu.Unlock()
-						s.Bump()
+						s.MarkDirty()
 					}).
 					Children(func() {
 						design.Icon(toggleIcon, 11.5, p.Muted)
@@ -165,7 +165,7 @@ func renderTemplatesGallerySection(
 				st.mu.Lock()
 				st.templateCategory = next
 				st.mu.Unlock()
-				s.Bump()
+				s.MarkDirty()
 			}, p)
 
 			// 3-column template card rows
@@ -258,7 +258,7 @@ func renderTemplateCard(s *shell.Shell, p design.Palette, st *Page, tpl protocol
 					).
 					OnClick(func() {
 						adoptAgentTemplate(s, st, tplCopy, targetRuntime)
-						s.Bump()
+						s.MarkDirty()
 					}).
 					Children(func() {
 						design.Text(locales.AgentsCreateDirect(), design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
@@ -429,7 +429,7 @@ func (st *Page) adoptTemplateOptimistic(s *shell.Shell, tpl protocol.AgentTempla
 		req.Runtime = &rtCopy
 	}
 	complete := func(ctx context.Context) {
-		final, err := shell.CallRPC[protocol.Agent](ctx, s, protocol.EndpointAgentTemplateInstall, req)
+		final, err := shell.CallServer[protocol.Agent](ctx, s, protocol.EndpointAgentTemplateInstall, req)
 		st.mu.Lock()
 		delete(st.installingAgentIDs, tempID)
 		delete(st.installingTemplates, tpl.Id)
@@ -460,8 +460,8 @@ func (st *Page) adoptTemplateOptimistic(s *shell.Shell, tpl protocol.AgentTempla
 		}
 	}
 	if platform.IsAppRunning() && s != nil {
-		s.Bump()
-		s.RunAsync("agent-template-adopt-"+tpl.Id, complete)
+		s.MarkDirty()
+		s.RunBackground("agent-template-adopt-"+tpl.Id, complete)
 		return
 	}
 	complete(context.Background())
@@ -503,14 +503,14 @@ func restoreDeletedAgentFromJSON(s *shell.Shell, st *Page, cachedJSON []byte) {
 			s.Store.Catalog.UpsertAgent(restored)
 		}
 		if s != nil {
-			s.Bump()
+			s.MarkDirty()
 		}
 	}
 	if s == nil || s.Bridge == nil {
 		applyRestore(ag)
 		return
 	}
-	shell.CallRPCAsync(s, "agent-restore-"+ag.Id, 10*time.Second, protocol.EndpointAgentCreate, ag, func(got protocol.Agent, err error) {
+	shell.RequestServer(s, "agent-restore-"+ag.Id, 10*time.Second, protocol.EndpointAgentCreate, ag, func(got protocol.Agent, err error) {
 		if err == nil && got.Id != "" {
 			ag = got
 		}

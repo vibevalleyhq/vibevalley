@@ -547,7 +547,14 @@ func (o *Orchestration) executeChannelAgentBatch(ctx context.Context, laneKey st
 		},
 	}
 
-	reply, runErr := o.agent.RunChannelTurnSync(ctx, sessID, ag, promptBuilder.String(), sysCtx, attachmentIDs, callbacks)
+	reply, runErr := o.agent.RunChannelTurn(ctx, svcagent.ChannelTurnRequest{
+		SessionID:     sessID,
+		Agent:         ag,
+		Prompt:        promptBuilder.String(),
+		SystemContext: sysCtx,
+		AttachmentIDs: attachmentIDs,
+		Callbacks:     callbacks,
+	})
 	if runErr != nil || strings.TrimSpace(reply) == "" {
 		return
 	}

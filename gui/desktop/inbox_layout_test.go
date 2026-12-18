@@ -111,7 +111,7 @@ func TestInboxLayout(t *testing.T) {
 	}
 	shot("reply")
 	sh.SetTheme("dark")
-	sh.Bump()
+	sh.MarkDirty()
 	tt.Resize(580, 660)
 	shot("compact")
 	if _, ok := tt.Find("inbox-shortcut-hints"); ok {

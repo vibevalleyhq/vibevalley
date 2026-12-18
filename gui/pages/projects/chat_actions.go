@@ -117,7 +117,7 @@ func (pg *Page) selectChatAgent(s *shell.Shell, agentID, runtimeID string) {
 	if runtimeID != "" {
 		pg.refreshModelPicker(s, runtimeID, false)
 	}
-	pg.bump(s)
+	pg.markViewDirty(s)
 }
 
 func (pg *Page) resolveSessionUIKeyLocked(sessionID string) SessionUIKey {
@@ -151,7 +151,7 @@ func (pg *Page) applySessionConfig(
 
 	if s != nil && s.Bridge != nil && sessionID != "" {
 		req.Id = sessionID
-		ctx, cancel := rpcTimeoutCtx()
+		ctx, cancel := serverCallTimeout()
 		defer cancel()
 		if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), req); err != nil {
 			pg.mu.Lock()
@@ -160,11 +160,11 @@ func (pg *Page) applySessionConfig(
 			}
 			pg.mu.Unlock()
 			s.NotifyError(errTitle, err)
-			pg.bump(s)
+			pg.markViewDirty(s)
 			return false
 		}
 	}
-	pg.bump(s)
+	pg.markViewDirty(s)
 	return true
 }
 
@@ -276,7 +276,7 @@ func (pg *Page) forwardAssistantMessage(s *shell.Shell, text string) {
 	if clean == "" || s == nil || s.Bridge == nil {
 		return
 	}
-	ctx, cancel := rpcTimeoutCtx()
+	ctx, cancel := serverCallTimeout()
 	defer cancel()
 	_, err := s.Bridge.Call(ctx, protocol.EndpointChannelMessageSend.Op(), protocol.SayRequest{
 		Id:   "general",
@@ -289,7 +289,7 @@ func (pg *Page) forwardAssistantMessage(s *shell.Shell, text string) {
 		pg.SessionStatusNotice = locales.ChatForwardedToGeneral()
 	}
 	pg.mu.Unlock()
-	pg.bump(s)
+	pg.markViewDirty(s)
 }
 
 func (pg *Page) cycleChatModel(s *shell.Shell, sessionID string) {
@@ -335,7 +335,7 @@ func (pg *Page) cycleChatEffort(s *shell.Shell, sessionID string) {
 		pg.mu.Lock()
 		pg.SessionStatusNotice = fmt.Sprintf("%s: %s", locales.ChatThoughtLevel(), next)
 		pg.mu.Unlock()
-		pg.bump(s)
+		pg.markViewDirty(s)
 	}
 }
 
@@ -349,7 +349,7 @@ func (pg *Page) toggleVoiceDictate(s *shell.Shell) {
 		pg.SessionStatusNotice = locales.ChatVoiceDictationStopped()
 	}
 	pg.mu.Unlock()
-	pg.bump(s)
+	pg.markViewDirty(s)
 }
 
 // ProjectsChatSnapshot exposes read-only Agent ChatUI state for behavioral tests and telemetry.

@@ -58,7 +58,7 @@ func (pg *Page) loadLibrary(s *shell.Shell) {
 	pg.libraryRequest++
 	id := pg.libraryRequest
 	pg.mu.Unlock()
-	shell.CallRPCAsync(s, "media-library-list", 10*time.Second, protocol.EndpointLibraryItemList, protocol.LibraryListRequest{}, func(items []protocol.LibraryItem, err error) {
+	shell.RequestServer(s, "media-library-list", 10*time.Second, protocol.EndpointLibraryItemList, protocol.LibraryListRequest{}, func(items []protocol.LibraryItem, err error) {
 		pg.mu.Lock()
 		if id != pg.libraryRequest {
 			pg.mu.Unlock()
@@ -86,7 +86,7 @@ func (pg *Page) setActionStatus(s *shell.Shell, failed bool, msg string) {
 	pg.failed = failed
 	pg.LastStatus = msg
 	pg.mu.Unlock()
-	pg.bump(s)
+	pg.markViewDirty(s)
 }
 
 func (pg *Page) callOp(s *shell.Shell, op string, payload any, msg string) {
@@ -94,7 +94,7 @@ func (pg *Page) callOp(s *shell.Shell, op string, payload any, msg string) {
 		return
 	}
 	pg.busy.Set(true)
-	s.RunRPCAsync("media-action", 30*time.Second, op, payload, func(_ bridge.CallReply, err error) { pg.finish(s, err, msg) })
+	s.RunServerAction("media-action", 30*time.Second, op, payload, func(_ bridge.CallReply, err error) { pg.finish(s, err, msg) })
 }
 
 func (pg *Page) restoreItem(s *shell.Shell, a protocol.Attachment) {
@@ -102,7 +102,7 @@ func (pg *Page) restoreItem(s *shell.Shell, a protocol.Attachment) {
 		return
 	}
 	pg.busy.Set(true)
-	shell.CallRPCAsync(s, "library-restore", 10*time.Second, protocol.EndpointLibraryItemAdd, protocol.LibraryAddRequest{Attachment: &a.Id}, func(_ protocol.LibraryItem, err error) {
+	shell.RequestServer(s, "library-restore", 10*time.Second, protocol.EndpointLibraryItemAdd, protocol.LibraryAddRequest{Attachment: &a.Id}, func(_ protocol.LibraryItem, err error) {
 		if err == nil {
 			pg.mu.Lock()
 			pg.removed = nil
@@ -128,7 +128,7 @@ func (pg *Page) renderRemove(s *shell.Shell, p design.Palette, a protocol.Attach
 					return
 				}
 				pg.busy.Set(true)
-				s.RunRPCAsync("library-delete", 10*time.Second, protocol.EndpointLibraryItemDelete.Op(), protocol.LibraryItemDeleteInput{Id: a.Id}, func(_ bridge.CallReply, err error) {
+				s.RunServerAction("library-delete", 10*time.Second, protocol.EndpointLibraryItemDelete.Op(), protocol.LibraryItemDeleteInput{Id: a.Id}, func(_ bridge.CallReply, err error) {
 					open.Set(false)
 					if err == nil {
 						pg.mu.Lock()
@@ -186,7 +186,7 @@ func (pg *Page) renderJobActions(s *shell.Shell, p design.Palette, j jobViewRow)
 		}
 		if j.Attachment != nil && j.Attachment.Id != "" {
 			design.ActionButton(locales.MediaLocalFile(), design.ButtonSecondary, p).OnClick(func() {
-				shell.CallRPCAsync(s, "media-file", 15*time.Second, protocol.NativeEndpointAttachmentFile, protocol.AttachmentFileInput{Id: j.Attachment.Id}, func(file protocol.AttachmentFile, err error) {
+				shell.RequestServer(s, "media-file", 15*time.Second, protocol.NativeEndpointAttachmentFile, protocol.AttachmentFileInput{Id: j.Attachment.Id}, func(file protocol.AttachmentFile, err error) {
 					if err == nil {
 						err = s.OpenLocalPath(file.Path)
 					}
@@ -205,7 +205,7 @@ func (pg *Page) renderJobActions(s *shell.Shell, p design.Palette, j jobViewRow)
 			if j.Attachment != nil && j.Attachment.Id != "" {
 				req.Attachments = &[]string{j.Attachment.Id}
 			}
-			s.RunRPCAsync("media-share", 20*time.Second, protocol.EndpointChannelMessageSend.Op(), req, func(_ bridge.CallReply, err error) {
+			s.RunServerAction("media-share", 20*time.Second, protocol.EndpointChannelMessageSend.Op(), req, func(_ bridge.CallReply, err error) {
 				done(err)
 				if err == nil {
 					s.NotifyInfo(locales.MediaMediaLibrary(), locales.MediaSharedItem())

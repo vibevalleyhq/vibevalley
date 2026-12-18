@@ -369,7 +369,7 @@ func TestRightPanelsComposerAutocompleteAndShikiCard(t *testing.T) {
 	pg.OpenChannelPanel(sh, ChannelPanelThread, &root)
 	tester.Frame()
 	pg.ThreadReplyDraft().Set("已确认 150ms 阈值")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Click("channel-thread-reply-send"); err != nil {
 		t.Fatalf("click channel-thread-reply-send: %v", err)
@@ -388,7 +388,7 @@ func TestRightPanelsComposerAutocompleteAndShikiCard(t *testing.T) {
 	pg.OpenChannelPanel(sh, ChannelPanelSearch, nil)
 	tester.Frame()
 	pg.SearchQuery().Set("gateway")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Click("channel-search-panel-submit"); err != nil {
 		t.Fatalf("click channel-search-panel-submit: %v", err)
@@ -410,7 +410,7 @@ func TestRightPanelsComposerAutocompleteAndShikiCard(t *testing.T) {
 
 	// 2. Composer @ and # autocomplete + Enter inserts instead of sending.
 	pg.ChannelDraft.Set("@")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Focus("channel-composer-input"); err != nil {
 		t.Fatalf("focus channel-composer-input: %v", err)

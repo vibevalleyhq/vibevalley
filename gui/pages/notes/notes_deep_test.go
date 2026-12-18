@@ -118,7 +118,7 @@ func TestNotesDeepEmbeddedBaseTableFilterAndMotionMotionPlayToggle(t *testing.T)
 
 	// Filter embedded Base mini-table and verify rendering stays panic-free.
 	st.BaseEmbedFilter.Set("OAuth2")
-	st.bump(sh)
+	st.markViewDirty(sh)
 	tester.Frame()
 
 	// Toggle Play/Pause on embedded Motion Motion block.
@@ -127,7 +127,7 @@ func TestNotesDeepEmbeddedBaseTableFilterAndMotionMotionPlayToggle(t *testing.T)
 		st.MotionBlockPlaying[motionBlk.ID] = true
 		st.MotionTimeSecs += 0.25
 		st.mu.Unlock()
-		st.bump(sh)
+		st.markViewDirty(sh)
 		tester.Frame()
 	}
 	st.mu.Lock()
@@ -182,7 +182,7 @@ func TestNotesDeepBaseSortFilterGroupRowPickerAndTimelineShift(t *testing.T) {
 	st.mu.Lock()
 	st.BaseViewKind = protocol.BaseViewKindTimeline
 	st.mu.Unlock()
-	st.bump(sh)
+	st.markViewDirty(sh)
 	tester.Frame()
 
 	nextDate := st.shiftBaseRowDate(sh, "note-tracker", "r1", "due", 1)
@@ -303,7 +303,7 @@ func TestNotesDeepBaseAllFourViewsRenderCleanly(t *testing.T) {
 		st.mu.Lock()
 		st.BaseViewKind = vk
 		st.mu.Unlock()
-		st.bump(sh)
+		st.markViewDirty(sh)
 		tester.Frame()
 	}
 }

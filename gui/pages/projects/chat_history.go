@@ -165,10 +165,10 @@ func (pg *Page) loadSessionEvents(s *shell.Shell, sessionID string) bool {
 	if s == nil || s.Bridge == nil || sessionID == "" {
 		return false
 	}
-	ctx, cancel := rpcTimeoutCtx()
+	ctx, cancel := serverCallTimeout()
 	defer cancel()
 	limit := int64(500)
-	page, err := shell.CallRPC[protocol.SessionEventPage](ctx, s, protocol.EndpointSessionEventList, protocol.SessionEventListInput{
+	page, err := shell.CallServer[protocol.SessionEventPage](ctx, s, protocol.EndpointSessionEventList, protocol.SessionEventListInput{
 		Id:    sessionID,
 		Limit: &limit,
 	})
@@ -246,10 +246,10 @@ func (pg *Page) fetchEarlierSessionEventsLocked(s *shell.Shell, sessionID string
 		pg.mu.Unlock()
 		return true
 	}
-	ctx, cancel := rpcTimeoutCtx()
+	ctx, cancel := serverCallTimeout()
 	defer cancel()
 	limit := int64(500)
-	page, err := shell.CallRPC[protocol.SessionEventPage](ctx, s, protocol.EndpointSessionEventList, protocol.SessionEventListInput{
+	page, err := shell.CallServer[protocol.SessionEventPage](ctx, s, protocol.EndpointSessionEventList, protocol.SessionEventListInput{
 		Id:        sessionID,
 		BeforeSeq: &oldest,
 		Limit:     &limit,

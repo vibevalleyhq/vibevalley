@@ -25,7 +25,7 @@ var channelListRowStyle = style.Of(
 )
 
 func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	window := myui.Current().Size()
 
 	myui.Column().
@@ -214,7 +214,7 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 						pg.mu.Lock()
 						pg.ChannelFilter = next
 						pg.mu.Unlock()
-						pg.bump(s)
+						pg.markViewDirty(s)
 					}, p)
 				})
 			})

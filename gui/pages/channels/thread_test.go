@@ -12,7 +12,7 @@ import (
 func TestThreadReplyUsesServerTargetAndNeverConsumesComposer(t *testing.T) {
 	pg, s, stub := newSeededChannelsHarness(t)
 	root := &protocol.ChatMessage{Id: "message-a"}
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	pg.ChannelDraft.Set("untouched")
 	ex.pendingAttachID = "unrelated"
 	d := ex.draftForThread("message-a")

@@ -50,7 +50,7 @@ func (pg *Page) UpdateProviderConfig(s *shell.Shell, prov ProviderConfig, apiKey
 		upd.Connections = append(upd.Connections, conn)
 	}
 	var retErr error
-	shell.CallRPCAsync(s, "provider-update-"+prov.ID, 10*time.Second, protocol.EndpointProviderUpdate, upd, func(ps protocol.ProviderStatus, err error) {
+	shell.RequestServer(s, "provider-update-"+prov.ID, 10*time.Second, protocol.EndpointProviderUpdate, upd, func(ps protocol.ProviderStatus, err error) {
 		retErr = err
 		pg.mu.Lock()
 		pg.SelectedProviderID = prov.ID
@@ -76,7 +76,7 @@ func (pg *Page) UpdateProviderConfig(s *shell.Shell, prov ProviderConfig, apiKey
 				flushWrites(writes)
 			}
 		}
-		s.Bump()
+		s.MarkDirty()
 	})
 	return retErr
 }
@@ -94,7 +94,7 @@ func (pg *Page) VerifyProviderConfig(s *shell.Shell, prov ProviderConfig) error 
 	pg.extraMu.Unlock()
 
 	var retErr error
-	shell.CallRPCAsync(s, "provider-verify-"+prov.ID, 15*time.Second, protocol.EndpointProviderVerify, protocol.ProviderVerifyRequest{
+	shell.RequestServer(s, "provider-verify-"+prov.ID, 15*time.Second, protocol.EndpointProviderVerify, protocol.ProviderVerifyRequest{
 		Connection: prov.ID,
 		Revision:   rev,
 	}, func(ps protocol.ProviderStatus, err error) {
@@ -123,7 +123,7 @@ func (pg *Page) VerifyProviderConfig(s *shell.Shell, prov ProviderConfig) error 
 				flushWrites(writes)
 			}
 		}
-		s.Bump()
+		s.MarkDirty()
 	})
 	return retErr
 }
@@ -193,7 +193,7 @@ func (pg *Page) ensureProviderStatusLoaded(s *shell.Shell) {
 	ux.providerLoading = true
 	pg.uxMu.Unlock()
 
-	shell.CallRPCAsync(s, "provider-source-load", 5*time.Second, protocol.EndpointProviderGet, nil, func(ps protocol.ProviderStatus, err error) {
+	shell.RequestServer(s, "provider-source-load", 5*time.Second, protocol.EndpointProviderGet, nil, func(ps protocol.ProviderStatus, err error) {
 		pg.uxMu.Lock()
 		ux.providerLoading = false
 		ux.providerLoaded = true
@@ -204,7 +204,7 @@ func (pg *Page) ensureProviderStatusLoaded(s *shell.Shell) {
 			pg.extraMu.Unlock()
 			flushWrites(writes)
 		}
-		s.Bump()
+		s.MarkDirty()
 	})
 }
 
@@ -279,7 +279,7 @@ func (pg *Page) undoProviders(s *shell.Shell) {
 	pg.extraMu.Unlock()
 	flushWrites(writes)
 	if s != nil {
-		s.Bump()
+		s.MarkDirty()
 	}
 }
 
@@ -301,7 +301,7 @@ func (pg *Page) saveProviderDraft(s *shell.Shell, enableID string, onSaved func(
 	ex.providerNotice = ""
 	pg.extraMu.Unlock()
 	if s != nil {
-		s.Bump()
+		s.MarkDirty()
 	}
 	if s == nil || s.Bridge == nil {
 		pg.extraMu.Lock()
@@ -313,7 +313,7 @@ func (pg *Page) saveProviderDraft(s *shell.Shell, enableID string, onSaved func(
 		}
 		return
 	}
-	shell.CallRPCAsync(s, "provider-save", 10*time.Second, protocol.EndpointProviderUpdate, upd, func(ps protocol.ProviderStatus, err error) {
+	shell.RequestServer(s, "provider-save", 10*time.Second, protocol.EndpointProviderUpdate, upd, func(ps protocol.ProviderStatus, err error) {
 		var writes []func()
 		pg.extraMu.Lock()
 		ex.providerBusy = false
@@ -339,7 +339,7 @@ func (pg *Page) saveProviderDraft(s *shell.Shell, enableID string, onSaved func(
 		if err == nil {
 			pg.refreshAfterProviderMutation(s)
 		}
-		s.Bump()
+		s.MarkDirty()
 		if err == nil && onSaved != nil {
 			onSaved()
 		}
@@ -362,9 +362,9 @@ func (pg *Page) verifyProviderConn(s *shell.Shell, id string) {
 	ex.autosaveMsg = ""
 	ex.providerErr = ""
 	pg.extraMu.Unlock()
-	s.Bump()
+	s.MarkDirty()
 
-	shell.CallRPCAsync(s, "provider-verify-"+id, 15*time.Second, protocol.EndpointProviderVerify, protocol.ProviderVerifyRequest{
+	shell.RequestServer(s, "provider-verify-"+id, 15*time.Second, protocol.EndpointProviderVerify, protocol.ProviderVerifyRequest{
 		Connection: id,
 		Revision:   rev,
 	}, func(ps protocol.ProviderStatus, err error) {
@@ -397,7 +397,7 @@ func (pg *Page) verifyProviderConn(s *shell.Shell, id string) {
 			pg.flagSig(picker).Set(true)
 			pg.requestSelectTab(s, "models")
 		}
-		s.Bump()
+		s.MarkDirty()
 	})
 }
 
@@ -430,7 +430,7 @@ func (pg *Page) addProviderConnection(s *shell.Shell, adapter protocol.ProviderC
 	}
 	ex.providerDirtySig.Set(true)
 	if s != nil {
-		s.Bump()
+		s.MarkDirty()
 	}
 }
 
@@ -498,7 +498,7 @@ func (pg *Page) renderProvidersPanel(s *shell.Shell, p design.Palette) {
 			ex.providerRemovingKeys[id] = rem
 			pg.extraMu.Unlock()
 			ex.providerDirtySig.Set(true)
-			s.Bump()
+			s.MarkDirty()
 		},
 		OnToggleEnabled: func(_ string, _ bool) {
 			pg.saveProviders(s, func() { pg.flashAutosave(s, "") })
@@ -607,7 +607,7 @@ func (pg *Page) openProviderKey(s *shell.Shell, id, picker string) {
 	pg.Tab = "providers"
 	pg.mu.Unlock()
 	s.Navigate("/settings/providers")
-	s.Bump()
+	s.MarkDirty()
 }
 
 // RenderNoProviderOnboardingBanner renders a 1-step setup card when no AI provider is configured (#082).
@@ -640,7 +640,7 @@ func (pg *Page) RenderNoProviderOnboardingBanner(s *shell.Shell, p design.Palett
 					if len(choices) == 0 {
 						pg.extra.providerAddOpen.Set(true)
 						s.Navigate("/settings/providers")
-						s.Bump()
+						s.MarkDirty()
 						return
 					}
 					if len(choices) == 1 {
@@ -650,7 +650,7 @@ func (pg *Page) RenderNoProviderOnboardingBanner(s *shell.Shell, p design.Palett
 					pg.extraMu.Lock()
 					pg.extra.providerChoosing = !choosing
 					pg.extraMu.Unlock()
-					s.Bump()
+					s.MarkDirty()
 				})
 				design.ActionButtonWithIcon("terminal", locales.SetupChooseRuntime(), design.ButtonSecondary, p).Label("onboarding-go-runtimes").OnClick(func() { s.Navigate("/runtimes") })
 			})

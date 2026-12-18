@@ -176,7 +176,7 @@ func (st *Page) addBaseRowWithCells(s *shell.Shell, noteID string, cells map[str
 	st.BaseFilterQuery.Set("")
 	st.BaseSelectedID.Set(rowID)
 
-	st.bump(s)
+	st.markViewDirty(s)
 	return rowID
 }
 
@@ -226,7 +226,7 @@ func (st *Page) addBaseColumn(s *shell.Shell, noteID, name string, kind protocol
 		st.BaseOptions.Set("")
 	}
 
-	st.bump(s)
+	st.markViewDirty(s)
 	return colID
 }
 
@@ -275,7 +275,7 @@ func (st *Page) updateBaseCell(s *shell.Shell, noteID, rowID, colID string, kind
 	if !st.saveBaseSheet(s, noteID, doc, sheet, "update base cell "+rowID+"."+colID) {
 		return false
 	}
-	st.bump(s)
+	st.markViewDirty(s)
 	return true
 }
 
@@ -451,7 +451,7 @@ func (st *Page) beginBaseEdit(s *shell.Shell, row protocol.BaseRow, col protocol
 	st.BaseError.Set("")
 	st.BaseEditDraft.Set(note.CellAsText(row.Cells[col.ID]))
 	st.BaseSelectedID.Set(row.ID)
-	st.bump(s)
+	st.markViewDirty(s)
 }
 
 func (st *Page) cancelBaseEdit(s *shell.Shell) {
@@ -459,7 +459,7 @@ func (st *Page) cancelBaseEdit(s *shell.Shell) {
 	st.BaseEditRowID, st.BaseEditColID = "", ""
 	st.mu.Unlock()
 	st.BaseError.Set("")
-	st.bump(s)
+	st.markViewDirty(s)
 }
 
 func renderBaseInput(p design.Palette, s *shell.Shell, st *Page, noteID string, b baseViewSnapshot, row protocol.BaseRow, i int) {
@@ -626,7 +626,7 @@ func renderBaseRules(p design.Palette, s *shell.Shell, st *Page, b baseViewSnaps
 			st.BaseSortColID, st.BaseSortDesc = id, desc
 			st.mu.Unlock()
 			st.baseSortOpen.Set(false)
-			st.bump(s)
+			st.markViewDirty(s)
 		}
 		myui.Column().Style(style.Width(style.Percent(100)), style.Gap(2), style.MaxHeight(340), style.Overflow(style.Scroll)).Children(func() {
 			design.MenuRow("undo", locales.NotesSortDefault(), "", false, p).Label("base-sort-clear").OnClick(func() { set("", false) })
@@ -647,7 +647,7 @@ func renderBaseRules(p design.Palette, s *shell.Shell, st *Page, b baseViewSnaps
 				for _, col := range b.columns {
 					switch col.Kind {
 					case protocol.BaseColumnKindSelect, protocol.BaseColumnKindDate, protocol.BaseColumnKindAgentRef:
-						m.OptionItem(col.ID == c.ID, col.Name, func() { st.mu.Lock(); st.BaseGroupByCol = col.ID; st.mu.Unlock(); st.bump(s) }).Label("base-group-" + col.ID)
+						m.OptionItem(col.ID == c.ID, col.Name, func() { st.mu.Lock(); st.BaseGroupByCol = col.ID; st.mu.Unlock(); st.markViewDirty(s) }).Label("base-group-" + col.ID)
 					}
 				}
 			})

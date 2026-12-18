@@ -159,7 +159,7 @@ func renderNotesMotionPane(
 							}
 							st.MotionPlaying = !playing
 							st.mu.Unlock()
-							st.bump(s)
+							st.markViewDirty(s)
 						})
 					design.ActionButton(locales.NotesStep025s(), design.ButtonSecondary, p).
 						Label("notes-motion-step").
@@ -168,7 +168,7 @@ func renderNotesMotionPane(
 							st.MotionPlaying = false
 							st.MotionTimeSecs = math.Mod(st.MotionTimeSecs+0.25, duration)
 							st.mu.Unlock()
-							st.bump(s)
+							st.markViewDirty(s)
 						})
 				})
 			})
@@ -225,7 +225,7 @@ func renderNotesMediaTopBar(p design.Palette, s *shell.Shell, st *Page, activeEn
 					st.mu.Lock()
 					st.ActiveTab = notesTabMarkdown
 					st.mu.Unlock()
-					st.bump(s)
+					st.markViewDirty(s)
 				})
 				moreBtn := design.IconButton("more", locales.NotesMore(), false, p).OnClick(func() {
 					st.moreMenuSig.Set(!st.moreMenuSig.Peek())
@@ -285,7 +285,7 @@ func renderNotesMediaView(p design.Palette, s *shell.Shell, st *Page, entry note
 					st.mu.Lock()
 					st.MediaSubTab = id
 					st.mu.Unlock()
-					st.bump(s)
+					st.markViewDirty(s)
 				}, p)
 				design.Tag(locales.NotesDemo(), design.TagToneNeutral, p)
 			})
@@ -438,13 +438,13 @@ func renderNotesMediaView(p design.Palette, s *shell.Shell, st *Page, entry note
 									st.mu.Lock()
 									st.MediaHideAnnotations = !st.MediaHideAnnotations
 									st.mu.Unlock()
-									st.bump(s)
+									st.markViewDirty(s)
 								})
 								design.ActionButton(locales.NotesUnresolved(), design.ButtonGhost, p).Label("media-ann-unresolved").OnClick(func() {
 									st.mu.Lock()
 									st.MediaUnresolvedOnly = !st.MediaUnresolvedOnly
 									st.mu.Unlock()
-									st.bump(s)
+									st.markViewDirty(s)
 								})
 								boxBtnKind := design.ButtonGhost
 								if boxSelect {
@@ -454,7 +454,7 @@ func renderNotesMediaView(p design.Palette, s *shell.Shell, st *Page, entry note
 									st.mu.Lock()
 									st.MediaBoxSelectMode = !st.MediaBoxSelectMode
 									st.mu.Unlock()
-									st.bump(s)
+									st.markViewDirty(s)
 								})
 							})
 						})
@@ -464,7 +464,7 @@ func renderNotesMediaView(p design.Palette, s *shell.Shell, st *Page, entry note
 						st.mu.Lock()
 						st.MediaSelectedPin = id
 						st.mu.Unlock()
-						st.bump(s)
+						st.markViewDirty(s)
 					}
 					myui.Column().Label("media-annotated-canvas").
 						Style(style.Width(style.Percent(100)), style.Height(248), style.Align(style.Center), style.Background(p.Page), style.BorderWidth(1, 0, 1, 0), style.BorderColor(p.Line)).
@@ -586,7 +586,7 @@ func (st *Page) openMeetingVideo(s *shell.Shell, noteID, path string) {
 	if old != nil {
 		old.Close()
 	}
-	st.bump(s)
+	st.markViewDirty(s)
 }
 
 func meetingTime(d time.Duration) string {

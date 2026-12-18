@@ -31,7 +31,7 @@ func (pg *Page) ensureSettingsStatusLoaded(s *shell.Shell) {
 	pg.extra.settingsLoading = true
 	pg.extraMu.Unlock()
 
-	shell.CallRPCAsync(s, "setting-get", 5*time.Second, protocol.EndpointSettingGet, nil, func(st protocol.SettingsStatus, err error) {
+	shell.RequestServer(s, "setting-get", 5*time.Second, protocol.EndpointSettingGet, nil, func(st protocol.SettingsStatus, err error) {
 		var writes []func()
 		pg.extraMu.Lock()
 		pg.extra.settingsLoading = false
@@ -41,7 +41,7 @@ func (pg *Page) ensureSettingsStatusLoaded(s *shell.Shell) {
 		}
 		pg.extraMu.Unlock()
 		flushWrites(writes)
-		s.Bump()
+		s.MarkDirty()
 	})
 }
 
@@ -122,7 +122,7 @@ func (pg *Page) validateAndUpdateSettings(
 		}
 		return
 	}
-	shell.CallRPCAsync(s, opName+"-validate", 5*time.Second, protocol.EndpointSettingValidate, upd, func(v protocol.Validation, vErr error) {
+	shell.RequestServer(s, opName+"-validate", 5*time.Second, protocol.EndpointSettingValidate, upd, func(v protocol.Validation, vErr error) {
 		if vErr != nil {
 			if onErr != nil {
 				onErr(vErr.Error())
@@ -135,7 +135,7 @@ func (pg *Page) validateAndUpdateSettings(
 			}
 			return
 		}
-		shell.CallRPCAsync(s, opName+"-update", 10*time.Second, protocol.EndpointSettingUpdate, upd, func(parsed protocol.SettingsStatus, uErr error) {
+		shell.RequestServer(s, opName+"-update", 10*time.Second, protocol.EndpointSettingUpdate, upd, func(parsed protocol.SettingsStatus, uErr error) {
 			if uErr != nil {
 				if onErr != nil {
 					onErr(uErr.Error())
@@ -180,7 +180,7 @@ func (pg *Page) undoProfile(s *shell.Shell) {
 	ex.profileDisplayName.Set(name)
 	ex.profileTagline.Set(tagline)
 	if s != nil {
-		s.Bump()
+		s.MarkDirty()
 	}
 }
 
@@ -200,7 +200,7 @@ func (pg *Page) saveProfile(s *shell.Shell, onSaved func()) {
 	ex.profileNotice = ""
 	pg.extraMu.Unlock()
 	if s != nil {
-		s.Bump()
+		s.MarkDirty()
 	}
 
 	prof := &protocol.UserProfile{
@@ -223,7 +223,7 @@ func (pg *Page) saveProfile(s *shell.Shell, onSaved func()) {
 		ex.profileNotice = tr(isZhLocale(s), "Profile saved", "个人资料已保存")
 		pg.extraMu.Unlock()
 		if s != nil {
-			s.Bump()
+			s.MarkDirty()
 		}
 		if onSaved != nil {
 			onSaved()
@@ -234,7 +234,7 @@ func (pg *Page) saveProfile(s *shell.Shell, onSaved func()) {
 		ex.profileErr = msg
 		pg.extraMu.Unlock()
 		if s != nil {
-			s.Bump()
+			s.MarkDirty()
 		}
 	})
 }
@@ -253,7 +253,7 @@ func (pg *Page) uploadProfileAvatar(s *shell.Shell) {
 			pg.extraMu.Lock()
 			pg.extra.profileErr = err.Error()
 			pg.extraMu.Unlock()
-			s.Bump()
+			s.MarkDirty()
 			return
 		}
 		mimeType := mime.TypeByExtension(filepath.Ext(paths[0]))
@@ -272,14 +272,14 @@ func (pg *Page) uploadProfileAvatarBytes(s *shell.Shell, name, mimeType string, 
 	pg.extra.profileUploading = true
 	pg.extra.profileErr = ""
 	pg.extraMu.Unlock()
-	s.Bump()
+	s.MarkDirty()
 
 	req := protocol.AttachmentUpload{
 		Name: name,
 		Type: mimeType,
 		Data: base64.StdEncoding.EncodeToString(raw),
 	}
-	shell.CallRPCAsync(s, "profile-avatar-upload", 15*time.Second, protocol.EndpointAttachmentCreate, req, func(att protocol.Attachment, err error) {
+	shell.RequestServer(s, "profile-avatar-upload", 15*time.Second, protocol.EndpointAttachmentCreate, req, func(att protocol.Attachment, err error) {
 		pg.extraMu.Lock()
 		pg.extra.profileUploading = false
 		if err != nil {
@@ -289,7 +289,7 @@ func (pg *Page) uploadProfileAvatarBytes(s *shell.Shell, name, mimeType string, 
 			pg.extra.profileAvatarPNG = append([]byte(nil), raw...)
 		}
 		pg.extraMu.Unlock()
-		s.Bump()
+		s.MarkDirty()
 	})
 }
 
@@ -378,7 +378,7 @@ func (pg *Page) undoVoice(s *shell.Shell) {
 	ex.voiceGreeting.Set(greeting)
 	ex.voiceActionModel.Set(actionModel)
 	if s != nil {
-		s.Bump()
+		s.MarkDirty()
 	}
 }
 
@@ -393,7 +393,7 @@ func (pg *Page) saveVoice(s *shell.Shell, onSaved func()) {
 	ex.voiceNotice = ""
 	pg.extraMu.Unlock()
 	if s != nil {
-		s.Bump()
+		s.MarkDirty()
 	}
 
 	upd := protocol.SettingsUpdate{
@@ -418,7 +418,7 @@ func (pg *Page) saveVoice(s *shell.Shell, onSaved func()) {
 		pg.extraMu.Unlock()
 		flushWrites(writes)
 		if s != nil {
-			s.Bump()
+			s.MarkDirty()
 		}
 		if onSaved != nil {
 			onSaved()
@@ -429,7 +429,7 @@ func (pg *Page) saveVoice(s *shell.Shell, onSaved func()) {
 		ex.voiceErr = msg
 		pg.extraMu.Unlock()
 		if s != nil {
-			s.Bump()
+			s.MarkDirty()
 		}
 	})
 }
@@ -461,7 +461,7 @@ func (pg *Page) ensureVoiceCatalogLoaded(s *shell.Shell) {
 	pg.extra.voiceCatalogLoading = true
 	pg.extraMu.Unlock()
 
-	shell.CallRPCAsync(s, "provider-voice-list", 5*time.Second, protocol.EndpointProviderVoiceList, protocol.ProviderVoiceRequest{
+	shell.RequestServer(s, "provider-voice-list", 5*time.Second, protocol.EndpointProviderVoiceList, protocol.ProviderVoiceRequest{
 		Connection: connID,
 		Revision:   rev,
 	}, func(listing protocol.ProviderVoiceListing, err error) {
@@ -480,7 +480,7 @@ func (pg *Page) ensureVoiceCatalogLoaded(s *shell.Shell) {
 			pg.extra.voiceCatalog = names
 		}
 		pg.extraMu.Unlock()
-		s.Bump()
+		s.MarkDirty()
 	})
 }
 
@@ -491,9 +491,9 @@ func (pg *Page) verifyVoiceMoss(s *shell.Shell) {
 	pg.extraMu.Lock()
 	pg.extra.voiceMoss = MossVerifyState{Busy: true}
 	pg.extraMu.Unlock()
-	s.Bump()
+	s.MarkDirty()
 
-	shell.CallRPCAsync(s, "voice-moss-verify", 15*time.Second, protocol.EndpointVoiceMossVerify, nil, func(v protocol.Validation, err error) {
+	shell.RequestServer(s, "voice-moss-verify", 15*time.Second, protocol.EndpointVoiceMossVerify, nil, func(v protocol.Validation, err error) {
 		pg.extraMu.Lock()
 		if err != nil {
 			pg.extra.voiceMoss = MossVerifyState{Checked: true, OK: false, Error: err.Error()}
@@ -503,7 +503,7 @@ func (pg *Page) verifyVoiceMoss(s *shell.Shell) {
 			pg.extra.voiceMoss = MossVerifyState{Checked: true, OK: true}
 		}
 		pg.extraMu.Unlock()
-		s.Bump()
+		s.MarkDirty()
 	})
 }
 
@@ -512,7 +512,7 @@ func (pg *Page) verifyVoiceCall(s *shell.Shell) {
 		return
 	}
 	s.ToggleVoiceCall("settings-voice-verify")
-	s.Bump()
+	s.MarkDirty()
 }
 
 func (pg *Page) renderVoicePanel(s *shell.Shell, p design.Palette) {
@@ -569,7 +569,7 @@ func (pg *Page) renderVoicePanel(s *shell.Shell, p design.Palette) {
 		Notice:             ex.voiceNotice,
 		OnSave:             func() { pg.saveVoice(s, nil) },
 		OnUndo:             func() { pg.undoVoice(s) },
-		OnReset:            func() { s.Bump() },
+		OnReset:            func() { s.MarkDirty() },
 	}
 	pg.extraMu.Unlock()
 	VoicePanel(p, props)
@@ -1058,7 +1058,7 @@ func CompactProfileCard(p design.Palette, props ProfilePanelProps, avatarOpen *m
 }
 
 // StoragePanel renders the dedicated `系统关于 / 本地存储` sub-pane.
-func StoragePanel(p design.Palette, props DataAboutExtrasProps) {
+func StoragePanel(p design.Palette, props AboutDiagnosticsProps) {
 	myui.Column().
 		Label("settings-storage-panel").
 		Style(style.Width(style.Percent(100)), style.Gap(20)).
@@ -1079,7 +1079,7 @@ func StoragePanel(p design.Palette, props DataAboutExtrasProps) {
 }
 
 // VersionCLIPanel renders the concise CLI & version block inside `系统关于 / 版本更新`.
-func VersionCLIPanel(p design.Palette, props DataAboutExtrasProps) {
+func VersionCLIPanel(p design.Palette, props AboutDiagnosticsProps) {
 	myui.Column().
 		Label("settings-updates-panel").
 		Style(style.Width(style.Percent(100)), style.Gap(20)).
@@ -1257,8 +1257,8 @@ type DataPath struct {
 	Path  string
 }
 
-// DataAboutExtrasProps configures the Data & About body.
-type DataAboutExtrasProps struct {
+// AboutDiagnosticsProps configures the Data & About body.
+type AboutDiagnosticsProps struct {
 	Zh bool
 
 	Version string
@@ -1286,9 +1286,9 @@ func backendLabel(zh bool, backend string) string {
 	}
 }
 
-// DataAboutExtras renders `settings-updates-panel`: Version, the `vibevalley` CLI install /
+// AboutDiagnostics renders `settings-updates-panel`: Version, the `vibevalley` CLI install /
 // replace / remove row, the storage backend and every data path with Copy & Reveal callbacks.
-func DataAboutExtras(p design.Palette, props DataAboutExtrasProps) {
+func AboutDiagnostics(p design.Palette, props AboutDiagnosticsProps) {
 	myui.Column().
 		Label("settings-updates-panel").
 		Style(style.Width(style.Percent(100)), style.Gap(20)).
@@ -1322,7 +1322,7 @@ func DataAboutExtras(p design.Palette, props DataAboutExtrasProps) {
 		})
 }
 
-func cliRow(p design.Palette, props DataAboutExtrasProps) {
+func cliRow(p design.Palette, props AboutDiagnosticsProps) {
 	cli := props.CLI
 	hint := tr(props.Zh, "Put `vibevalley` on your PATH to drive the workbench from a terminal", "把 `vibevalley` 放进 PATH，在终端里驱动工作台")
 	if cli.Error != "" {
@@ -1356,7 +1356,7 @@ func cliRow(p design.Palette, props DataAboutExtrasProps) {
 	})
 }
 
-func pathRow(p design.Palette, props DataAboutExtrasProps, dp DataPath, last bool) {
+func pathRow(p design.Palette, props AboutDiagnosticsProps, dp DataPath, last bool) {
 	key := dp.Key
 	if key == "" {
 		key = dp.Label

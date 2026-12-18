@@ -152,11 +152,11 @@ func saveRuntimeMcpServer(s *shell.Shell, st *Page, runtimeID string, host proto
 		}
 	}
 	if s != nil && s.Bridge != nil {
-		s.RunRPCAsync("runtime-mcp-save-"+name, 10*time.Second, protocol.EndpointRuntimeMcpServerSave.Op(), req, func(_ bridge.CallReply, err error) {
+		s.RunServerAction("runtime-mcp-save-"+name, 10*time.Second, protocol.EndpointRuntimeMcpServerSave.Op(), req, func(_ bridge.CallReply, err error) {
 			if err != nil {
 				s.NotifyError(locales.ChannelsError(), err)
 			}
-			s.Bump()
+			s.MarkDirty()
 		})
 	}
 	st.mu.Lock()
@@ -187,7 +187,7 @@ func saveRuntimeMcpServer(s *shell.Shell, st *Page, runtimeID string, host proto
 
 func toggleRuntimeMcpServer(s *shell.Shell, st *Page, runtimeID string, host protocol.McpHostId, name string, enabled bool) {
 	if s != nil && s.Bridge != nil {
-		s.RunRPCAsync("runtime-mcp-toggle-"+name, 10*time.Second, protocol.EndpointRuntimeMcpServerToggle.Op(), protocol.McpServerToggleInput{
+		s.RunServerAction("runtime-mcp-toggle-"+name, 10*time.Second, protocol.EndpointRuntimeMcpServerToggle.Op(), protocol.McpServerToggleInput{
 			Host:    host,
 			Name:    name,
 			Enabled: enabled,
@@ -195,7 +195,7 @@ func toggleRuntimeMcpServer(s *shell.Shell, st *Page, runtimeID string, host pro
 			if err != nil {
 				s.NotifyError(locales.ChannelsError(), err)
 			}
-			s.Bump()
+			s.MarkDirty()
 		})
 	}
 	st.mu.Lock()
@@ -216,14 +216,14 @@ func toggleRuntimeMcpServer(s *shell.Shell, st *Page, runtimeID string, host pro
 
 func removeRuntimeMcpServer(s *shell.Shell, st *Page, runtimeID string, host protocol.McpHostId, name string) {
 	if s != nil && s.Bridge != nil {
-		s.RunRPCAsync("runtime-mcp-remove-"+name, 10*time.Second, protocol.EndpointRuntimeMcpServerRemove.Op(), protocol.McpServerRemoveInput{
+		s.RunServerAction("runtime-mcp-remove-"+name, 10*time.Second, protocol.EndpointRuntimeMcpServerRemove.Op(), protocol.McpServerRemoveInput{
 			Host: host,
 			Name: name,
 		}, func(_ bridge.CallReply, err error) {
 			if err != nil {
 				s.NotifyError(locales.ChannelsError(), err)
 			}
-			s.Bump()
+			s.MarkDirty()
 		})
 	}
 	st.mu.Lock()
@@ -282,7 +282,7 @@ func ensureRuntimesLoaded(s *shell.Shell, st *Page, force bool) {
 		fetchRuntimesSync(ctx, s, st, force)
 	}
 	if s != nil {
-		s.RunAsync("runtimes-load", work)
+		s.RunBackground("runtimes-load", work)
 	} else {
 		work(context.Background())
 	}
@@ -300,7 +300,7 @@ func fetchRuntimesSync(parentCtx context.Context, s *shell.Shell, st *Page, forc
 			loaded, _ = s.Store.Catalog.LoadRuntimes(ctx)
 		}
 	} else {
-		loaded, _ = shell.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
+		loaded, _ = shell.CallServer[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
 	}
 
 	st.mu.Lock()
@@ -402,7 +402,7 @@ func refreshSingleRuntime(s *shell.Shell, st *Page, id string) {
 		ensureRuntimesLoaded(s, st, true)
 		return
 	}
-	s.RunAsync("runtime-refresh-"+rtID, func(parentCtx context.Context) {
+	s.RunBackground("runtime-refresh-"+rtID, func(parentCtx context.Context) {
 		ctx, cancel := context.WithTimeout(parentCtx, 35*time.Second)
 		defer cancel()
 
@@ -411,7 +411,7 @@ func refreshSingleRuntime(s *shell.Shell, st *Page, id string) {
 		if s.Store != nil && s.Store.Catalog != nil {
 			updated, err = s.Store.Catalog.RefreshRuntime(ctx, rtID)
 		} else {
-			updated, err = shell.CallRPC[protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeRefresh, protocol.RuntimeRefreshInput{Id: rtID})
+			updated, err = shell.CallServer[protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeRefresh, protocol.RuntimeRefreshInput{Id: rtID})
 		}
 		if err == nil && updated.Id != "" {
 			st.mu.Lock()
@@ -429,7 +429,7 @@ func refreshSingleRuntime(s *shell.Shell, st *Page, id string) {
 			st.refreshCount++
 			delete(st.failedSettings, rtID)
 			st.mu.Unlock()
-			s.UpdateOnMain(func() { s.Bump() })
+			s.UpdateOnMain(func() { s.MarkDirty() })
 			return
 		}
 		ensureRuntimesLoaded(s, st, true)
@@ -453,7 +453,7 @@ func saveRuntimeSettings(s *shell.Shell, st *Page, id string, next protocol.Runt
 	st.pendingSettings[id] = true
 	delete(st.failedSettings, id)
 	st.mu.Unlock()
-	shell.CallRPCAsync(s, "save-runtime-"+id, 10*time.Second, protocol.EndpointRuntimeSettingUpdate, protocol.RuntimeSettingUpdateInput{
+	shell.RequestServer(s, "save-runtime-"+id, 10*time.Second, protocol.EndpointRuntimeSettingUpdate, protocol.RuntimeSettingUpdateInput{
 		Id:            id,
 		Enabled:       next.Enabled,
 		BinPath:       next.BinPath,
@@ -480,7 +480,7 @@ func saveRuntimeSettings(s *shell.Shell, st *Page, id string, next protocol.Runt
 		if confirmed && s.Store != nil && s.Store.Catalog != nil {
 			s.Store.Catalog.UpsertRuntime(got)
 		}
-		s.Bump()
+		s.MarkDirty()
 	})
 }
 
@@ -557,6 +557,6 @@ func restoreRuntimeEnvVar(s *shell.Shell, st *Page, runtimeID, key, val string) 
 	current.Env = nextEnv
 	saveRuntimeSettings(s, st, runtimeID, *current)
 	if s != nil {
-		s.Bump()
+		s.MarkDirty()
 	}
 }

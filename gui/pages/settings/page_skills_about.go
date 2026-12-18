@@ -34,7 +34,7 @@ func (pg *Page) ensureSkillsLoaded(s *shell.Shell) {
 	pg.extra.skillsLoading = true
 	pg.extraMu.Unlock()
 
-	shell.CallRPCAsync(s, "skill-list", 5*time.Second, protocol.EndpointSkillList, nil, func(list []protocol.Skill, err error) {
+	shell.RequestServer(s, "skill-list", 5*time.Second, protocol.EndpointSkillList, nil, func(list []protocol.Skill, err error) {
 		var writes []func()
 		pg.extraMu.Lock()
 		pg.extra.skillsLoading = false
@@ -56,7 +56,7 @@ func (pg *Page) ensureSkillsLoaded(s *shell.Shell) {
 		}
 		pg.extraMu.Unlock()
 		flushWrites(writes)
-		s.Bump()
+		s.MarkDirty()
 	})
 
 	pg.ensureAgentsLoaded(s)
@@ -115,14 +115,14 @@ func (pg *Page) saveSkill(s *shell.Shell) {
 	if name == "" {
 		ex.skillsErr = tr(isZhLocale(s), "Skill name is required", "技能名称不能为空")
 		pg.extraMu.Unlock()
-		s.Bump()
+		s.MarkDirty()
 		return
 	}
 	ex.skillsBusy = true
 	ex.skillsErr = ""
 	ex.skillsNotice = ""
 	pg.extraMu.Unlock()
-	s.Bump()
+	s.MarkDirty()
 
 	if s == nil || s.Bridge == nil {
 		pg.extraMu.Lock()
@@ -137,7 +137,7 @@ func (pg *Page) saveSkill(s *shell.Shell) {
 		ep = protocol.EndpointSkillCreate
 		req.Id = ""
 	}
-	shell.CallRPCAsync(s, "skill-save", 10*time.Second, ep, req, func(saved protocol.Skill, err error) {
+	shell.RequestServer(s, "skill-save", 10*time.Second, ep, req, func(saved protocol.Skill, err error) {
 		var writes []func()
 		pg.extraMu.Lock()
 		ex.skillsBusy = false
@@ -183,7 +183,7 @@ func (pg *Page) saveSkill(s *shell.Shell) {
 		}
 		pg.extraMu.Unlock()
 		flushWrites(writes)
-		s.Bump()
+		s.MarkDirty()
 	})
 }
 
@@ -197,9 +197,9 @@ func (pg *Page) deleteSkill(s *shell.Shell, id string) {
 	ex.skillsErr = ""
 	ex.skillsNotice = ""
 	pg.extraMu.Unlock()
-	s.Bump()
+	s.MarkDirty()
 
-	s.RunRPCAsync("skill-delete-"+id, 10*time.Second, protocol.EndpointSkillDelete.Op(), protocol.SkillDeleteInput{Id: id}, func(_ bridge.CallReply, err error) {
+	s.RunServerAction("skill-delete-"+id, 10*time.Second, protocol.EndpointSkillDelete.Op(), protocol.SkillDeleteInput{Id: id}, func(_ bridge.CallReply, err error) {
 		var writes []func()
 		pg.extraMu.Lock()
 		ex.skillsBusy = false
@@ -223,7 +223,7 @@ func (pg *Page) deleteSkill(s *shell.Shell, id string) {
 		}
 		pg.extraMu.Unlock()
 		flushWrites(writes)
-		s.Bump()
+		s.MarkDirty()
 	})
 }
 
@@ -247,14 +247,14 @@ func (pg *Page) renderSkillsPanel(s *shell.Shell, p design.Palette) {
 			pg.extraMu.Lock()
 			ex.skillsFilter = f
 			pg.extraMu.Unlock()
-			s.Bump()
+			s.MarkDirty()
 		},
 		OnSelect: func(id string) {
 			pg.extraMu.Lock()
 			writes := pg.selectSkillLocked(id)
 			pg.extraMu.Unlock()
 			flushWrites(writes)
-			s.Bump()
+			s.MarkDirty()
 		},
 		OnNew: func() {
 			pg.extraMu.Lock()
@@ -266,7 +266,7 @@ func (pg *Page) renderSkillsPanel(s *shell.Shell, p design.Palette) {
 			ex.strFields["skill:name"].Set("")
 			ex.strFields["skill:desc"].Set("")
 			ex.strFields["skill:body"].Set("")
-			s.Bump()
+			s.MarkDirty()
 		},
 		OnToggle: func(id string, enabled bool) {
 			pg.extraMu.Lock()
@@ -278,7 +278,7 @@ func (pg *Page) renderSkillsPanel(s *shell.Shell, p design.Palette) {
 				}
 			}
 			pg.extraMu.Unlock()
-			s.Bump()
+			s.MarkDirty()
 		},
 		OnSave: func() { pg.saveSkill(s) },
 		OnCancel: func() {
@@ -290,7 +290,7 @@ func (pg *Page) renderSkillsPanel(s *shell.Shell, p design.Palette) {
 			}
 			pg.extraMu.Unlock()
 			flushWrites(writes)
-			s.Bump()
+			s.MarkDirty()
 		},
 		OnDelete: func(id string) { pg.deleteSkill(s, id) },
 	}
@@ -369,7 +369,7 @@ func (pg *Page) installCLIShim(s *shell.Shell, replace bool) {
 	pg.extra.cliChecked = true
 	pg.extraMu.Unlock()
 	if s != nil {
-		s.Bump()
+		s.MarkDirty()
 	}
 }
 
@@ -388,11 +388,11 @@ func (pg *Page) removeCLIShim(s *shell.Shell) {
 	pg.extra.cliChecked = true
 	pg.extraMu.Unlock()
 	if s != nil {
-		s.Bump()
+		s.MarkDirty()
 	}
 }
 
-func (pg *Page) buildDataAboutProps(s *shell.Shell) DataAboutExtrasProps {
+func (pg *Page) buildDataAboutProps(s *shell.Shell) AboutDiagnosticsProps {
 	zh := isZhLocale(s)
 
 	pg.extraMu.Lock()
@@ -445,7 +445,7 @@ func (pg *Page) buildDataAboutProps(s *shell.Shell) DataAboutExtrasProps {
 		})
 	}
 
-	return DataAboutExtrasProps{
+	return AboutDiagnosticsProps{
 		Zh:             zh,
 		Version:        version,
 		CLI:            cli,
@@ -476,8 +476,8 @@ func (pg *Page) renderStoragePanel(s *shell.Shell, p design.Palette) {
 	StoragePanel(p, pg.buildDataAboutProps(s))
 }
 
-func (pg *Page) renderDataAboutExtras(s *shell.Shell, p design.Palette) {
-	DataAboutExtras(p, pg.buildDataAboutProps(s))
+func (pg *Page) renderAboutDiagnostics(s *shell.Shell, p design.Palette) {
+	AboutDiagnostics(p, pg.buildDataAboutProps(s))
 }
 
 // SkillSource says where a skill comes from; it decides the filter tab and whether it is editable.

@@ -69,20 +69,20 @@ func TestSessionsFarmSettingsDevToolsAndSplitPane(t *testing.T) {
 	sh.Navigate(string(shell.RouteSessions))
 	tester.Frame()
 	sh.SplitPaneOpen = true
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Click("Viewer"); err != nil {
 		t.Fatalf("click split pane Viewer toggle: %v", err)
 	}
 	tester.Frame()
 	sh.SplitPaneOpen = false
-	sh.Bump()
+	sh.MarkDirty()
 
 	// 2. Pixelcore Jiangnan Farm with deterministic VDP diorama clock
 	sh.Navigate(string(shell.RouteFarm))
 	clock := int64(12000)
 	sh.DioramaClockMS = &clock
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Click("Dusk"); err != nil {
 		t.Fatalf("click Dusk sky toggle: %v", err)

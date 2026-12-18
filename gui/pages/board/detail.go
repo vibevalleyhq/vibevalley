@@ -23,7 +23,7 @@ import (
 type issueLookupFn func() (*protocol.Issue, *protocol.BoardSlice, []protocol.Issue, int)
 
 func (pg *Page) renderIssueDetailModal(s *shell.Shell, p design.Palette) {
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	currentIssID := func() protocol.IssueId {
 		pg.mu.RLock()
 		id := pg.SelectedIssueID
@@ -80,7 +80,7 @@ func (pg *Page) renderIssueDetailModal(s *shell.Shell, p design.Palette) {
 func (pg *Page) renderIssueMetaBlock(
 	s *shell.Shell,
 	p design.Palette,
-	ex *boardExtraState,
+	ex *boardUIState,
 	lookupIssue issueLookupFn,
 ) {
 	myui.Dynamic(func() {
@@ -173,7 +173,7 @@ func (pg *Page) LocateIssue(s *shell.Shell, id protocol.IssueId) bool {
 func (pg *Page) renderIssueBodySection(
 	s *shell.Shell,
 	p design.Palette,
-	ex *boardExtraState,
+	ex *boardUIState,
 	lookupIssue issueLookupFn,
 	previewMemo *myui.Memo[bool],
 	autoSaveIssue func(),
@@ -212,7 +212,7 @@ func (pg *Page) renderIssueBodySection(
 func (pg *Page) renderMaterializedBodyEditor(
 	s *shell.Shell,
 	p design.Palette,
-	ex *boardExtraState,
+	ex *boardUIState,
 	iss protocol.Issue,
 	board *protocol.BoardSlice,
 ) {
@@ -522,7 +522,7 @@ func (pg *Page) renderBodySuggestionsBanner(
 func (pg *Page) renderUnmaterializedBodyEditor(
 	s *shell.Shell,
 	p design.Palette,
-	ex *boardExtraState,
+	ex *boardUIState,
 	lookupIssue issueLookupFn,
 	previewMemo *myui.Memo[bool],
 	autoSaveIssue func(),
@@ -667,7 +667,7 @@ func (pg *Page) renderNoteLinkPills(s *shell.Shell, p design.Palette, markdown s
 func (pg *Page) renderIssueAcceptanceCard(
 	s *shell.Shell,
 	p design.Palette,
-	ex *boardExtraState,
+	ex *boardUIState,
 	iss protocol.Issue,
 	embedNoteID protocol.NoteId,
 ) {
@@ -722,7 +722,7 @@ func (pg *Page) renderIssueAcceptanceCard(
 func (pg *Page) renderIssueChecklistBlock(
 	s *shell.Shell,
 	p design.Palette,
-	ex *boardExtraState,
+	ex *boardUIState,
 	lookupIssue issueLookupFn,
 ) {
 	myui.Dynamic(func() {
@@ -779,7 +779,7 @@ func (pg *Page) renderIssueChecklistBlock(
 
 func (pg *Page) beginBodyCommentDraft(
 	s *shell.Shell,
-	ex *boardExtraState,
+	ex *boardUIState,
 	blockID string,
 	startOffset, endOffset uint32,
 	quote string,
@@ -801,7 +801,7 @@ func (pg *Page) beginBodyCommentDraft(
 
 func (pg *Page) submitBodyCommentDraft(
 	s *shell.Shell,
-	ex *boardExtraState,
+	ex *boardUIState,
 	bodyID protocol.NoteId,
 	draft blockeditor.PendingCommentDraft,
 	body string,
@@ -813,7 +813,7 @@ func (pg *Page) submitBodyCommentDraft(
 	if s == nil || s.Bridge == nil || bodyID == "" {
 		return
 	}
-	created, err := shell.CallRPC[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentCreate, protocol.NoteCommentCreateInput{
+	created, err := shell.CallServer[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentCreate, protocol.NoteCommentCreateInput{
 		ID:          bodyID,
 		BlockId:     draft.BlockID,
 		StartOffset: draft.StartOffset,
@@ -840,7 +840,7 @@ func (pg *Page) submitBodyCommentDraft(
 
 func (pg *Page) replyBodyComment(
 	s *shell.Shell,
-	ex *boardExtraState,
+	ex *boardUIState,
 	bodyID protocol.NoteId,
 	commentID, body string,
 ) {
@@ -851,7 +851,7 @@ func (pg *Page) replyBodyComment(
 	if s == nil || s.Bridge == nil || bodyID == "" {
 		return
 	}
-	updated, err := shell.CallRPC[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentReply, protocol.NoteCommentReplyInput{
+	updated, err := shell.CallServer[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentReply, protocol.NoteCommentReplyInput{
 		ID:        bodyID,
 		CommentId: protocol.NoteCommentId(commentID),
 		Body:      body,
@@ -878,7 +878,7 @@ func (pg *Page) replyBodyComment(
 
 func (pg *Page) resolveBodyComment(
 	s *shell.Shell,
-	ex *boardExtraState,
+	ex *boardUIState,
 	bodyID protocol.NoteId,
 	commentID string,
 	resolved bool,
@@ -889,7 +889,7 @@ func (pg *Page) resolveBodyComment(
 	if s == nil || s.Bridge == nil || bodyID == "" {
 		return
 	}
-	updated, err := shell.CallRPC[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentResolve, protocol.NoteCommentResolveInput{
+	updated, err := shell.CallServer[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentResolve, protocol.NoteCommentResolveInput{
 		ID:        bodyID,
 		CommentId: protocol.NoteCommentId(commentID),
 		Resolved:  resolved,
@@ -916,7 +916,7 @@ func (pg *Page) resolveBodyComment(
 
 func (pg *Page) deleteBodyComment(
 	s *shell.Shell,
-	ex *boardExtraState,
+	ex *boardUIState,
 	bodyID protocol.NoteId,
 	commentID string,
 ) {
@@ -1006,7 +1006,7 @@ func mutateTableInTree(blocks []protocol.DocBlock, blockID, op string, a, b int3
 func (pg *Page) renderBodyCollabToolbar(
 	s *shell.Shell,
 	p design.Palette,
-	ex *boardExtraState,
+	ex *boardUIState,
 	openComments, openSugs int,
 	railOpen bool,
 	peers []blockeditor.BlockPresence,

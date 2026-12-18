@@ -100,8 +100,8 @@ func (lb *Lightbox) CloseModal() {
 			layers.DismissByID(imageLightboxModalID)
 		}
 	}
-	if h.Bump != nil {
-		h.Bump()
+	if h.MarkDirty != nil {
+		h.MarkDirty()
 	}
 }
 
@@ -149,8 +149,8 @@ func (lb *Lightbox) Open(filePath, title string) {
 
 	lb.open.Set(true)
 	lb.rev.Update(func(v int) int { return v + 1 })
-	if h.Bump != nil {
-		h.Bump()
+	if h.MarkDirty != nil {
+		h.MarkDirty()
 	}
 
 	applyLoaded := func(raw []byte, src myui.ImageSource, w, hPx float32, hasDims bool, errStr string) {
@@ -166,8 +166,8 @@ func (lb *Lightbox) Open(filePath, title string) {
 		}
 		lb.mu.Unlock()
 		lb.rev.Update(func(v int) int { return v + 1 })
-		if h.Bump != nil {
-			h.Bump()
+		if h.MarkDirty != nil {
+			h.MarkDirty()
 		}
 	}
 

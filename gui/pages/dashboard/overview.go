@@ -108,7 +108,7 @@ func renderDashboardHeader(s *shell.Shell, p design.Palette, st *Page, tab strin
 						st.tab = next
 						st.mu.Unlock()
 						s.SubRoute = ""
-						s.Bump()
+						s.MarkDirty()
 					}, p)
 
 					// "问助手" pill button matching dashboard-light.png top-right.
@@ -243,7 +243,7 @@ func renderDashboardPulseCard(
 						st.mu.Lock()
 						st.tab = "runs"
 						st.mu.Unlock()
-						s.Bump()
+						s.MarkDirty()
 					}).Children(func() {
 						design.Text(locales.DashboardRuns(), design.RoleMuted, p, style.SingleLine(true))
 					})
@@ -371,7 +371,7 @@ func renderDashboardOverviewUX(s *shell.Shell, p design.Palette, st *Page) {
 			st.mu.Lock()
 			st.tab, st.runsFilter = "runs", "active"
 			st.mu.Unlock()
-			s.Bump()
+			s.MarkDirty()
 		}
 	} else {
 		var latest int64
@@ -529,7 +529,7 @@ func renderDashboardSecondaryCollapsible(
 				style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
 			OnClick(func() {
 				ux.secondaryOpen.Set(!open)
-				s.Bump()
+				s.MarkDirty()
 			}).
 			Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(8), style.MinWidth(0), style.Grow(1)).Children(func() {
@@ -557,7 +557,7 @@ func renderDashboardSecondaryCollapsible(
 				st.mu.Lock()
 				st.tab, st.runsFilter = "runs", "active"
 				st.mu.Unlock()
-				s.Bump()
+				s.MarkDirty()
 			}, p)
 			renderDashboardKpiCard("dashboard-kpi-waiting", "chat", locales.DashboardWaitingOnYou(), fmt.Sprintf("%d", waitingCount), "", waitingCount > 0, func() {
 				if waitingCount > 0 {

@@ -16,7 +16,7 @@ import (
 )
 
 func (pg *Page) applyPendingTimelineAnchor(
-	ex *channelComposerExtra,
+	ex *channelUIState,
 	list *myui.ListElement[chanTimelineRow, string],
 	rows []chanTimelineRow,
 ) {
@@ -81,11 +81,11 @@ func (pg *Page) BindChannelMachine(s *shell.Shell, channelID, machineID string) 
 	return err
 }
 
-func (pg *Page) ensureChannelBindingMetaLoaded(s *shell.Shell, ex *channelComposerExtra) {
+func (pg *Page) ensureChannelBindingMetaLoaded(s *shell.Shell, ex *channelUIState) {
 	pg.loadChannelBindingMeta(s, ex, false)
 }
 
-func (pg *Page) loadChannelBindingMeta(s *shell.Shell, ex *channelComposerExtra, forceRefresh bool) {
+func (pg *Page) loadChannelBindingMeta(s *shell.Shell, ex *channelUIState, forceRefresh bool) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
@@ -110,8 +110,8 @@ func (pg *Page) loadChannelBindingMeta(s *shell.Shell, ex *channelComposerExtra,
 			}
 			repos, _ = s.Store.Catalog.LoadRepos(ctx)
 		} else {
-			agents, _ = shell.CallRPC[[]protocol.Agent](ctx, s, protocol.EndpointAgentList, nil)
-			repos, _ = shell.CallRPC[[]protocol.RepoSummary](ctx, s, protocol.EndpointRepoList, nil)
+			agents, _ = shell.CallServer[[]protocol.Agent](ctx, s, protocol.EndpointAgentList, nil)
+			repos, _ = shell.CallServer[[]protocol.RepoSummary](ctx, s, protocol.EndpointRepoList, nil)
 		}
 		pg.extraMu.Lock()
 		u := getChannelUXLocked(ex)
@@ -120,7 +120,7 @@ func (pg *Page) loadChannelBindingMeta(s *shell.Shell, ex *channelComposerExtra,
 		ex.timelineCacheValid = false
 		pg.extraMu.Unlock()
 		if platform.IsAppRunning() && s.Host != nil && s.Host.MainWindow() != nil {
-			s.Host.Update(func() { pg.bump(s) })
+			s.Host.Update(func() { pg.markViewDirty(s) })
 		}
 	}
 	if platform.IsAppRunning() && tg != nil {
@@ -130,7 +130,7 @@ func (pg *Page) loadChannelBindingMeta(s *shell.Shell, ex *channelComposerExtra,
 	}
 }
 
-func (pg *Page) ensureChannelMemberProfilesFresh(s *shell.Shell, ex *channelComposerExtra, activeCh *protocol.Channel) {
+func (pg *Page) ensureChannelMemberProfilesFresh(s *shell.Shell, ex *channelUIState, activeCh *protocol.Channel) {
 	if activeCh == nil || activeCh.Members == nil {
 		return
 	}
@@ -167,7 +167,7 @@ func (pg *Page) ensureChannelMemberProfilesFresh(s *shell.Shell, ex *channelComp
 	}
 }
 
-func (pg *Page) availableChannelAgents(ex *channelComposerExtra) []protocol.Agent {
+func (pg *Page) availableChannelAgents(ex *channelUIState) []protocol.Agent {
 	pg.extraMu.Lock()
 	cached := append([]protocol.Agent(nil), getChannelUXLocked(ex).cachedAgents...)
 	pg.extraMu.Unlock()
@@ -254,7 +254,7 @@ func activeChannelAgents(activeCh *protocol.Channel, agents []protocol.Agent) []
 func (pg *Page) renderChannelResidentAgentChip(
 	s *shell.Shell,
 	p design.Palette,
-	ex *channelComposerExtra,
+	ex *channelUIState,
 	activeCh *protocol.Channel,
 	activeID string,
 ) {
@@ -352,7 +352,7 @@ func (pg *Page) renderChannelResidentAgentChip(
 func (pg *Page) renderChannelResidentBindingMenu(
 	s *shell.Shell,
 	p design.Palette,
-	ex *channelComposerExtra,
+	ex *channelUIState,
 	activeCh *protocol.Channel,
 	activeID string,
 	popSig *myui.Signal[bool],

@@ -467,7 +467,7 @@ func (s *Shell) BumpChrome() {
 }
 
 // Bump triggers a coarse reactive UI rebuild on the UI thread (kept for legacy callers).
-func (s *Shell) Bump() {
+func (s *Shell) MarkDirty() {
 	if s == nil {
 		return
 	}

@@ -109,7 +109,7 @@ func (pg *Page) openSessionWithRuntime(s *shell.Shell, repo *RepoEntry, runtimeI
 	pg.applyRestoredSessionSignals(nextDraft, nextFile)
 	pg.schedulePersistProjectsState(s)
 	pg.focusComposerInput()
-	pg.bump(s)
+	pg.markViewDirty(s)
 
 	if platform.IsAppRunning() {
 		tg.Go("projects-open-session-"+repo.ID, func(_ context.Context) {
@@ -186,7 +186,7 @@ func (pg *Page) archiveSessionWithUndo(s *shell.Shell, repo *RepoEntry, sessionK
 	pg.applyRestoredSessionSignals(nextDraft, nextFile)
 	pg.hydrateRestoredSessionFilesAsync(s, repo)
 	pg.schedulePersistProjectsState(s)
-	pg.bump(s)
+	pg.markViewDirty(s)
 
 	var undone atomic.Bool
 	title := "Session archived"
@@ -208,7 +208,7 @@ func (pg *Page) archiveSessionWithUndo(s *shell.Shell, repo *RepoEntry, sessionK
 			case <-ctx.Done():
 			case <-timer.C:
 				if !undone.Load() {
-					rpcCtx, cancel := rpcTimeoutCtx()
+					rpcCtx, cancel := serverCallTimeout()
 					defer cancel()
 					_, _ = s.Bridge.Call(rpcCtx, protocol.EndpointSessionCloseWorkspace.Op(), protocol.SessionCloseWorkspaceInput{Id: sessionID})
 				}
@@ -265,7 +265,7 @@ func (pg *Page) restoreArchivedSession(s *shell.Shell, snap archivedSessionSnaps
 	pg.applyRestoredSessionSignals(nextDraft, nextFile)
 	pg.hydrateRestoredSessionFilesAsync(s, repo)
 	pg.schedulePersistProjectsState(s)
-	pg.bump(s)
+	pg.markViewDirty(s)
 }
 
 // ── #029: File Open 1.2s Highlight & Center Scroll ──────────────────────────

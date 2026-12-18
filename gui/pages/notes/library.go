@@ -134,7 +134,7 @@ func renderNotesLibraryGallery(p design.Palette, s *shell.Shell, st *Page, entri
 								st.mu.Lock()
 								st.LibraryCategory = cur.id
 								st.mu.Unlock()
-								st.bump(s)
+								st.markViewDirty(s)
 							}).
 							Children(func() {
 								if cur.icon != "" {
@@ -247,7 +247,7 @@ func (st *Page) renderLibraryPicker(p design.Palette, s *shell.Shell, id string,
 	design.Popover(trigger, open, design.PopoverOptions{Width: 312}, func() {
 		items := myui.NewSignal[*[]protocol.LibraryItem](nil)
 		failed := myui.NewSignal(false)
-		shell.CallRPCAsync(s, "notes-library-assets", 10*time.Second, protocol.EndpointLibraryItemList, protocol.LibraryListRequest{}, func(files []protocol.LibraryItem, err error) {
+		shell.RequestServer(s, "notes-library-assets", 10*time.Second, protocol.EndpointLibraryItemList, protocol.LibraryListRequest{}, func(files []protocol.LibraryItem, err error) {
 			if err != nil {
 				failed.Set(true)
 				return
@@ -328,7 +328,7 @@ func (st *Page) resolveNoteImages(s *shell.Shell, id string) {
 		return
 	}
 	ctx := context.Background()
-	list, err := shell.CallRPC[protocol.NoteFileListResult](ctx, s, protocol.EndpointNoteFileList, protocol.NoteFileListRequest{ID: id, Prefix: new("asset/")})
+	list, err := shell.CallServer[protocol.NoteFileListResult](ctx, s, protocol.EndpointNoteFileList, protocol.NoteFileListRequest{ID: id, Prefix: new("asset/")})
 	if err != nil {
 		return
 	}
@@ -336,7 +336,7 @@ func (st *Page) resolveNoteImages(s *shell.Shell, id string) {
 		if !wanted[f.Path] || f.Hash == "" {
 			continue
 		}
-		af, err := shell.CallRPC[protocol.AttachmentFile](ctx, s, protocol.NativeEndpointAttachmentFile, protocol.AttachmentFileInput{Id: f.Hash})
+		af, err := shell.CallServer[protocol.AttachmentFile](ctx, s, protocol.NativeEndpointAttachmentFile, protocol.AttachmentFileInput{Id: f.Hash})
 		if err != nil || af.Path == "" {
 			continue
 		}

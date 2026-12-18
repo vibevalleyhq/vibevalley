@@ -30,7 +30,7 @@ func TestChangingPriorityNeverResubmitsIssueBody(t *testing.T) {
 func TestIssueBodyWriteRevisionAndRecovery(t *testing.T) {
 	pg, s, tr := newTestBoardHarness(t)
 	defer pg.Close()
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	ext := ensureBoardExtLocked(ex)
 	const id = "note-1"
 	ext.bodyDocHash[id] = "base"
@@ -85,7 +85,7 @@ func TestIssueBodyWriteRevisionAndRecovery(t *testing.T) {
 func TestIssueBodyKeyboardEditingAndIsolation(t *testing.T) {
 	pg, s, tr := newTestBoardHarness(t)
 	defer pg.Close()
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	ext := ensureBoardExtLocked(ex)
 	const id = "note-1"
 	b := newBodyBlock(protocol.BlockKindTypeTodo, 0)

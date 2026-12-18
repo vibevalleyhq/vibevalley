@@ -500,7 +500,7 @@ func (st *Page) OpenLibrary(s *shell.Shell) {
 	st.LibraryCategory = "all"
 	st.FavoritesOnly = false
 	st.mu.Unlock()
-	st.bump(s)
+	st.markViewDirty(s)
 }
 
 // OpenMediaRecord selects the seeded Media-Note ("跨部门周会实录：网关压测与入职排期") and opens the Media-Note view.
@@ -515,7 +515,7 @@ func (st *Page) OpenMediaRecord(s *shell.Shell) {
 		st.MediaSubTab = "records"
 	}
 	st.mu.Unlock()
-	st.bump(s)
+	st.markViewDirty(s)
 }
 
 // BumpDoc triggers a document-scoped reactive refresh without bumping Shell.Rev or Shell.ChromeRev.
@@ -745,7 +745,7 @@ func (st *Page) bumpAllMountedBlocks() {
 	}
 }
 
-func (st *Page) bump(s *shell.Shell) {
+func (st *Page) markViewDirty(s *shell.Shell) {
 	st.ensureSignalsInitialized()
 	st.syncBlockOrder()
 	st.bumpAllMountedBlocks()

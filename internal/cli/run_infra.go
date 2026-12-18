@@ -242,7 +242,7 @@ func runDoctor(ctx context.Context, client *Client, cmd DoctorCmd) *Failure {
 	}
 
 	if cmd.Metrics {
-		raw, mFail := client.AskRaw(ctx, "debug.snapshot", nil)
+		raw, mFail := client.RequestJSON(ctx, "debug.snapshot", nil)
 		if mFail != nil {
 			checks = append(checks, doctorCheck{Check: "metrics", OK: false, Why: mFail.Message})
 		} else {
@@ -385,13 +385,13 @@ type settingUpdateReq struct {
 func runSetting(ctx context.Context, client *Client, action string, fields SettingFields) *Failure {
 	switch action {
 	case "setting get":
-		return callRawPrint(ctx, client, "setting.get", nil)
+		return queryAndPrint(ctx, client, "setting.get", nil)
 	case "setting update":
 		req := settingUpdateReq{Locale: fields.Locale, DeepseekAPIKey: fields.DeepSeekKey, GithubToken: fields.GitHubToken}
 		return client.Mutate(ctx, "setting update", "setting.update", "", req, nil, nil)
 	case "setting validate":
 		req := settingUpdateReq{Locale: fields.Locale, DeepseekAPIKey: fields.DeepSeekKey, GithubToken: fields.GitHubToken}
-		return callRawPrint(ctx, client, "setting.validate", req)
+		return queryAndPrint(ctx, client, "setting.validate", req)
 	default:
 		return UsageFailure("UnknownSubcommand", action)
 	}

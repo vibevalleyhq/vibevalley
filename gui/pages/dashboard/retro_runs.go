@@ -42,7 +42,7 @@ func renderDashboardRetro(s *shell.Shell, p design.Palette, st *Page) {
 					st.retroWindow = protocol.RetroWindow(next)
 					st.retro = nil
 					st.mu.Unlock()
-					s.Bump()
+					s.MarkDirty()
 				}, p)
 			})
 
@@ -175,7 +175,7 @@ func renderDashboardRuns(s *shell.Shell, p design.Palette, st *Page, sessionsSli
 					st.mu.Lock()
 					st.runsFilter = next
 					st.mu.Unlock()
-					s.Bump()
+					s.MarkDirty()
 				}, p)
 			})
 

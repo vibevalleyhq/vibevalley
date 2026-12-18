@@ -28,7 +28,7 @@ type boardRenderSnap struct {
 	issueByID  map[protocol.IssueId]protocol.Issue
 }
 
-func (pg *Page) snapshotBoardRender(s *shell.Shell, ex *boardExtraState) boardRenderSnap {
+func (pg *Page) snapshotBoardRender(s *shell.Shell, ex *boardUIState) boardRenderSnap {
 	shell.TrackSeqSig(s.BoardSeq)
 	s.TrackRev()
 	_ = ex.chromeRev.Get()
@@ -70,7 +70,7 @@ func (pg *Page) snapshotBoardRender(s *shell.Shell, ex *boardExtraState) boardRe
 // Render mounts the Board & Issues page with persistent scroll containers, toolbar, modes, and modals.
 func (pg *Page) Render(s *shell.Shell) {
 	p := s.Env.Palette
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.scheduleBoardTriageLoad(s)
 
 	myui.Watch(ex.helpOpenSig.Get, func(open, _ bool) {
@@ -151,7 +151,7 @@ func boardToolbar(p design.Palette, search, actions func()) {
 func (pg *Page) renderBoardMainContent(
 	s *shell.Shell,
 	p design.Palette,
-	ex *boardExtraState,
+	ex *boardUIState,
 	createBarMemo *myui.Memo[bool],
 	modalOpenMemo *myui.Memo[bool],
 	overlayMemo *myui.Memo[string],
@@ -624,7 +624,7 @@ func (pg *Page) renderBoardDragBanner(s *shell.Shell, p design.Palette, drag Boa
 }
 
 // #041: Floating priority quick-picker overlay toggled by 'P' key (does not shift layout).
-func (pg *Page) renderBoardPriorityMenuBanner(s *shell.Shell, p design.Palette, ex *boardExtraState) {
+func (pg *Page) renderBoardPriorityMenuBanner(s *shell.Shell, p design.Palette, ex *boardUIState) {
 	myui.Dynamic(func() {
 		shell.TrackSeqSig(s.BoardSeq)
 		s.TrackRev()
@@ -725,7 +725,7 @@ type boardMode struct {
 	hideClosed    bool
 }
 
-func (pg *Page) currentBoardMode(s *shell.Shell, ex *boardExtraState) boardMode {
+func (pg *Page) currentBoardMode(s *shell.Shell, ex *boardUIState) boardMode {
 	shell.TrackSeqSig(s.BoardSeq)
 	s.TrackRev()
 	_ = ex.chromeRev.Get()
@@ -745,7 +745,7 @@ func (pg *Page) currentBoardMode(s *shell.Shell, ex *boardExtraState) boardMode 
 	return view
 }
 
-func (pg *Page) renderBoardModesPersistent(s *shell.Shell, p design.Palette, ex *boardExtraState, mode *myui.Memo[boardMode]) {
+func (pg *Page) renderBoardModesPersistent(s *shell.Shell, p design.Palette, ex *boardUIState, mode *myui.Memo[boardMode]) {
 	myui.Dynamic(func() {
 		snap := pg.snapshotBoardRender(s, ex)
 		if snap.drag.Phase != DragIdle {
@@ -790,7 +790,7 @@ func (pg *Page) renderBoardModesPersistent(s *shell.Shell, p design.Palette, ex 
 }
 
 // An empty page of results, a pending deletion and a new workspace are distinct.
-func (pg *Page) showBoardStart(s *shell.Shell, ex *boardExtraState) bool {
+func (pg *Page) showBoardStart(s *shell.Shell, ex *boardUIState) bool {
 	b := s.Bridge.Board()
 	if b == nil || b.Seq == 0 || len(b.Issues) != 0 || b.TotalIssues != 0 || b.BoardSummary.LaneCounts != (protocol.BoardLaneCounts{}) {
 		return false
@@ -877,7 +877,7 @@ func (pg *Page) submitReview(s *shell.Shell, iss protocol.Issue, pass bool, reas
 	if s == nil || s.Bridge == nil || iss.Id == "" {
 		return
 	}
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	if !bizboard.AllowsReview(iss.Stage, pass) {
 		s.NotifyError(locales.ServerIssueReviewChanged(), nil)
 		return
@@ -909,7 +909,7 @@ func (pg *Page) submitReview(s *shell.Shell, iss protocol.Issue, pass bool, reas
 	ex.reviews[iss.Id] = submission
 	pg.extraMu.Unlock()
 	ex.bumpModalMeta(s)
-	shell.CallRPCAsync[protocol.Issue](s, "issue-review", 10*time.Second, protocol.EndpointIssueReview, req, func(result protocol.Issue, err error) {
+	shell.RequestServer[protocol.Issue](s, "issue-review", 10*time.Second, protocol.EndpointIssueReview, req, func(result protocol.Issue, err error) {
 		selected := pg.SelectedIssue() == iss.Id || pg.FullPageIssue() == iss.Id
 		pg.extraMu.Lock()
 		if err != nil || !bizboard.ReviewConfirmed(req, result) {
@@ -947,7 +947,7 @@ func (pg *Page) renderBoardCreateBar(s *shell.Shell, p design.Palette, repoFilte
 }
 
 func (pg *Page) renderIssuePeekModal(s *shell.Shell, p design.Palette, iss *protocol.Issue) {
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	dismissPeek := func() {
 		pg.extraMu.Lock()
 		ex.kb.Overlay = IssueOverlayTransition(ex.kb.Overlay, IssueOverlayEvent{Kind: "dismiss"})
@@ -1023,7 +1023,7 @@ func (pg *Page) renderIssuePeekModal(s *shell.Shell, p design.Palette, iss *prot
 }
 
 func (pg *Page) renderBoardShortcutsModal(s *shell.Shell, p design.Palette) {
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	design.Dialog(ex.helpOpenSig, design.DialogOptions{
 		ID:         "board-shortcuts",
 		Title:      locales.BoardBoardShortcuts(),

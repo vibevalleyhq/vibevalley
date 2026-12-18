@@ -305,7 +305,7 @@ func (st *Page) ResolveMorningDigest(s *shell.Shell, board *protocol.BoardSlice,
 	if !loaded && !alreadyLoading && platform.IsAppRunning() && s.Bridge != nil {
 		st.digestLoading = true
 		st.mu.Unlock()
-		shell.CallRPCAsync[protocol.MorningDigest](s, "dashboard-digest", 3*time.Second, protocol.EndpointIssueDigestGet, protocol.IssueDigestGetInput{}, func(got protocol.MorningDigest, err error) {
+		shell.RequestServer[protocol.MorningDigest](s, "dashboard-digest", 3*time.Second, protocol.EndpointIssueDigestGet, protocol.IssueDigestGetInput{}, func(got protocol.MorningDigest, err error) {
 			st.mu.Lock()
 			st.digestLoading = false
 			if err == nil {
@@ -329,7 +329,7 @@ func (st *Page) ResolveMorningDigest(s *shell.Shell, board *protocol.BoardSlice,
 
 	if s.Bridge != nil && !platform.IsAppRunning() {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		got, err := shell.CallRPC[protocol.MorningDigest](ctx, s, protocol.EndpointIssueDigestGet, protocol.IssueDigestGetInput{})
+		got, err := shell.CallServer[protocol.MorningDigest](ctx, s, protocol.EndpointIssueDigestGet, protocol.IssueDigestGetInput{})
 		cancel()
 		if err == nil {
 			st.mu.Lock()
@@ -437,7 +437,7 @@ func (st *Page) ResolveRetroReport(s *shell.Shell, board *protocol.BoardSlice, w
 		st.retroLoading = true
 		st.mu.Unlock()
 		wCopy := win
-		shell.CallRPCAsync[protocol.IssueRetroReport](s, "dashboard-retro", 3*time.Second, protocol.EndpointIssueRetroGet, protocol.IssueRetroGetInput{Window: &wCopy}, func(got protocol.IssueRetroReport, err error) {
+		shell.RequestServer[protocol.IssueRetroReport](s, "dashboard-retro", 3*time.Second, protocol.EndpointIssueRetroGet, protocol.IssueRetroGetInput{Window: &wCopy}, func(got protocol.IssueRetroReport, err error) {
 			st.mu.Lock()
 			st.retroLoading = false
 			if err == nil {
@@ -458,7 +458,7 @@ func (st *Page) ResolveRetroReport(s *shell.Shell, board *protocol.BoardSlice, w
 	if s.Bridge != nil && !platform.IsAppRunning() {
 		wCopy := win
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		got, err := shell.CallRPC[protocol.IssueRetroReport](ctx, s, protocol.EndpointIssueRetroGet, protocol.IssueRetroGetInput{Window: &wCopy})
+		got, err := shell.CallServer[protocol.IssueRetroReport](ctx, s, protocol.EndpointIssueRetroGet, protocol.IssueRetroGetInput{Window: &wCopy})
 		cancel()
 		if err == nil {
 			st.mu.Lock()

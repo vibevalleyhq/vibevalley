@@ -95,8 +95,8 @@ func (pg *Page) attachBytes(s *shell.Shell, name, mimeType string, raw []byte) {
 	type uploadResp struct {
 		ID string `json:"id"`
 	}
-	ctx, cancel := rpcTimeoutCtx()
-	att, callErr := shell.CallRPC[uploadResp](ctx, s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
+	ctx, cancel := serverCallTimeout()
+	att, callErr := shell.CallServer[uploadResp](ctx, s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
 		Name: name,
 		Type: mimeType,
 		Data: base64.StdEncoding.EncodeToString(raw),
@@ -126,7 +126,7 @@ func (pg *Page) attachBytes(s *shell.Shell, name, mimeType string, raw []byte) {
 		pg.SessionStatusNotice = fmt.Sprintf("%s: %s", locales.ProjectsAttached(), name)
 	}
 	pg.mu.Unlock()
-	pg.bump(s)
+	pg.markViewDirty(s)
 }
 
 func (pg *Page) attachPickedFiles(s *shell.Shell, paths []string) {
@@ -139,7 +139,7 @@ func (pg *Page) attachPickedFiles(s *shell.Shell, paths []string) {
 			pg.mu.Lock()
 			pg.SessionStatusNotice = err.Error()
 			pg.mu.Unlock()
-			pg.bump(s)
+			pg.markViewDirty(s)
 			continue
 		}
 		name := filepath.Base(fp)
@@ -179,10 +179,10 @@ func (pg *Page) loadChildTranscript(s *shell.Shell, sessionID, convID string) {
 	if s == nil || s.Bridge == nil || sessionID == "" || convID == "" {
 		return
 	}
-	ctx, cancel := rpcTimeoutCtx()
+	ctx, cancel := serverCallTimeout()
 	defer cancel()
 	limit := int64(50)
-	if tr, err := shell.CallRPC[protocol.SessionChildTranscript](ctx, s, protocol.EndpointSessionChildTranscript, protocol.SessionChildTranscriptInput{
+	if tr, err := shell.CallServer[protocol.SessionChildTranscript](ctx, s, protocol.EndpointSessionChildTranscript, protocol.SessionChildTranscriptInput{
 		Id:             sessionID,
 		ConversationId: convID,
 		Limit:          &limit,
@@ -268,7 +268,7 @@ func (pg *Page) submitPromptResolution(s *shell.Shell, sessionID, requestID, op 
 	if s == nil || s.Bridge == nil || sessionID == "" || requestID == "" {
 		return false
 	}
-	ctx, cancel := rpcTimeoutCtx()
+	ctx, cancel := serverCallTimeout()
 	defer cancel()
 	if _, err := s.Bridge.Call(ctx, op, payload); err != nil {
 		pg.mu.Lock()
@@ -314,7 +314,7 @@ func (pg *Page) respondPermissionBatchAsync(s *shell.Shell, sessionID string, pe
 			if perm.Plan != nil && strings.TrimSpace(*perm.Plan) != "" {
 				continue
 			}
-			ctx, cancel := rpcTimeoutCtx()
+			ctx, cancel := serverCallTimeout()
 			_, err := s.Bridge.Call(ctx, protocol.EndpointSessionRespondPermission.Op(), protocol.SessionRespondPermissionInput{
 				Id:        sessionID,
 				RequestId: perm.RequestId,

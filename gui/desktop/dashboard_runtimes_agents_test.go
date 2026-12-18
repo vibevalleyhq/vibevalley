@@ -274,7 +274,7 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 
 	// 1. Agents detail panel RPCs: runtime.refresh, session.openWorkspace, session.stop, session.approval.resolve, session.eval.create
 	sh.Route = shell.RouteID("/agents")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Click("Select Agent worker-claude"); err != nil {
 		t.Fatalf("select worker-claude: %v", err)
@@ -310,7 +310,7 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 
 	// 2. Media view RPCs: voice.moss.verify, media.image.create, media.speech.create, library.item.add
 	sh.Route = shell.RouteMedia
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	clickMedia := func(btn string) {
 		t.Helper()
@@ -352,7 +352,7 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 
 	// 3. DevTools RPC Diagnostics tab: debug.snapshot, debug.bundle.export, agent.validate, attachment.create, attachment.file, media.input.create
 	sh.Route = shell.RouteDevTools
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Click("RPC Diagnostics"); err != nil {
 		t.Fatalf("devtools click RPC Diagnostics: %v", err)
@@ -426,7 +426,7 @@ func TestAgentsViewFilterToggleAndTemplateExpand(t *testing.T) {
 
 	// Narrow via search so the matching template card sits near the top of the viewport, then adopt it.
 	st.Search.Set("系统架构师")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Click("Adopt Template architect"); err != nil {
 		t.Fatalf("click Adopt Template architect: %v", err)
@@ -438,7 +438,7 @@ func TestAgentsViewFilterToggleAndTemplateExpand(t *testing.T) {
 
 	// Clear search and expand Unavailable Runtimes.
 	st.Search.Set("")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Click("Toggle Unavailable Runtimes"); err != nil {
 		t.Fatalf("click Toggle Unavailable Runtimes: %v", err)
@@ -466,7 +466,7 @@ func TestRenderDashboardRuntimesAgentsShots1440x900(t *testing.T) {
 
 	for _, pg := range pages {
 		sh.Route = pg.route
-		sh.Bump()
+		sh.MarkDirty()
 		tester.Frame()
 		img := tester.Image()
 		if img == nil || img.Bounds().Dx() != 1440 || img.Bounds().Dy() != 900 {
@@ -490,7 +490,7 @@ func TestRenderDashboardRuntimesAgentsShots1440x900(t *testing.T) {
 	sh.SetTheme("dark")
 	for _, pg := range pages {
 		sh.Route = pg.route
-		sh.Bump()
+		sh.MarkDirty()
 		tester.Frame()
 		if tester.Image() == nil {
 			t.Fatalf("dark route %s produced nil image", pg.route)

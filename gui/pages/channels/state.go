@@ -186,7 +186,7 @@ type channelUXState struct {
 	tasks                     *kitcore.TaskGroup
 }
 
-type channelComposerExtra struct {
+type channelUIState struct {
 	*channelDraft
 
 	createOpenSig     *myui.Signal[bool]
@@ -259,7 +259,7 @@ type Page struct {
 	LocalMessages     map[string][]LocalChatMessage
 
 	extraMu sync.Mutex
-	extra   *channelComposerExtra
+	extra   *channelUIState
 
 	// Cross-page callbacks wired by Workbench (channels never imports sibling gui/pages/*).
 
@@ -282,12 +282,12 @@ func New() *Page {
 		ChannelTab:    "chat",
 		ChannelDraft:  myui.NewSignal(""),
 		LocalMessages: make(map[string][]LocalChatMessage),
-		extra:         newChannelExtra(),
+		extra:         newChannelUIState(),
 	}
 }
 
-func newChannelExtra() *channelComposerExtra {
-	return &channelComposerExtra{
+func newChannelUIState() *channelUIState {
+	return &channelUIState{
 		createOpenSig:          myui.NewSignal(false),
 		createName:             myui.NewSignal(""),
 		createDesc:             myui.NewSignal(""),
@@ -318,19 +318,19 @@ func newChannelExtra() *channelComposerExtra {
 	}
 }
 
-func (pg *Page) getExtra() *channelComposerExtra {
+func (pg *Page) channelState() *channelUIState {
 	if pg == nil {
-		return newChannelExtra()
+		return newChannelUIState()
 	}
 	pg.extraMu.Lock()
 	defer pg.extraMu.Unlock()
 	if pg.extra == nil {
-		pg.extra = newChannelExtra()
+		pg.extra = newChannelUIState()
 	}
 	return pg.extra
 }
 
-func getChannelUXLocked(ex *channelComposerExtra) *channelUXState {
+func getChannelUXLocked(ex *channelUIState) *channelUXState {
 	if ex.ux != nil {
 		return ex.ux
 	}
@@ -470,7 +470,7 @@ func (pg *Page) LocalMessagesFor(channelID string) []LocalChatMessage {
 
 // PendingNoteCardID returns the currently attached NoteCard ID on the composer.
 func (pg *Page) PendingNoteCardID() string {
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	pg.extraMu.Lock()
 	defer pg.extraMu.Unlock()
 	return ex.pendingNoteCardID
@@ -478,18 +478,18 @@ func (pg *Page) PendingNoteCardID() string {
 
 // QuickSwitcherOpen reports whether the QuickSwitcher modal is open.
 func (pg *Page) QuickSwitcherOpen() bool {
-	sig := pg.getExtra().quickSwitcherOpenSig
+	sig := pg.channelState().quickSwitcherOpenSig
 	return sig != nil && sig.Peek()
 }
 
 // QuickSwitcherOpenSig returns the reactive signal controlling QuickSwitcher visibility.
 func (pg *Page) QuickSwitcherOpenSig() *myui.Signal[bool] {
-	return pg.getExtra().quickSwitcherOpenSig
+	return pg.channelState().quickSwitcherOpenSig
 }
 
 // RightPanel returns the active right-hand ChannelPanels drawer tab.
 func (pg *Page) RightPanel() ChannelPanelKind {
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	pg.extraMu.Lock()
 	defer pg.extraMu.Unlock()
 	return ex.rightPanel
@@ -497,7 +497,7 @@ func (pg *Page) RightPanel() ChannelPanelKind {
 
 // RightPanelOpenSig returns the reactive signal tracking whether any right panel is open.
 func (pg *Page) RightPanelOpenSig() *myui.Signal[bool] {
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	pg.extraMu.Lock()
 	defer pg.extraMu.Unlock()
 	return getChannelUXLocked(ex).rightPanelOpenSig
@@ -505,7 +505,7 @@ func (pg *Page) RightPanelOpenSig() *myui.Signal[bool] {
 
 // ReplyingMessage returns a copy of the active quote-reply target message, or nil.
 func (pg *Page) ReplyingMessage() *protocol.ChatMessage {
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	pg.extraMu.Lock()
 	defer pg.extraMu.Unlock()
 	if ex.replyingMsg == nil {
@@ -517,7 +517,7 @@ func (pg *Page) ReplyingMessage() *protocol.ChatMessage {
 
 // SetActiveMessage highlights msgID and reveals its floating message toolbar.
 func (pg *Page) SetActiveMessage(s *shell.Shell, msgID protocol.MessageId) {
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	pg.extraMu.Lock()
 	ex.activeMsgID = msgID
 	pg.extraMu.Unlock()
@@ -526,17 +526,17 @@ func (pg *Page) SetActiveMessage(s *shell.Shell, msgID protocol.MessageId) {
 
 // EditMessageDraft returns the inline message edit draft signal.
 func (pg *Page) EditMessageDraft() *myui.Signal[string] {
-	return pg.getExtra().editMsgDraft
+	return pg.channelState().editMsgDraft
 }
 
 // SearchQuery returns the channel message search query signal.
 func (pg *Page) SearchQuery() *myui.Signal[string] {
-	return pg.getExtra().searchQuery
+	return pg.channelState().searchQuery
 }
 
 // ThreadReplyDraft returns the Thread right-panel reply draft signal.
 func (pg *Page) ThreadReplyDraft() *myui.Signal[string] {
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	id := pg.SelectedChannel()
 	pg.extraMu.Lock()
 	defer pg.extraMu.Unlock()
@@ -548,7 +548,7 @@ func (pg *Page) ThreadReplyDraft() *myui.Signal[string] {
 
 // StatusNotice returns the latest channel status notice text and whether it is an error.
 func (pg *Page) StatusNotice() (string, bool) {
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	pg.extraMu.Lock()
 	defer pg.extraMu.Unlock()
 	return ex.statusNotice, ex.statusNoticeIsErr
@@ -556,11 +556,11 @@ func (pg *Page) StatusNotice() (string, bool) {
 
 // ScrollState returns the persistent ScrollState for the channel message timeline.
 func (pg *Page) ScrollState() *myui.ScrollState {
-	return pg.getExtra().scrollState
+	return pg.channelState().scrollState
 }
 
 func (pg *Page) codeWrapSignal(blockKey string) *myui.Signal[bool] {
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	pg.extraMu.Lock()
 	defer pg.extraMu.Unlock()
 	if ex.codeWrapSigs == nil {
@@ -580,11 +580,11 @@ func (pg *Page) track(s *shell.Shell) {
 		shell.TrackSeqSig(s.CollabSeq)
 		shell.TrackSeqSig(s.SessionsSeq)
 	}
-	shell.TrackLocal(pg.getExtra().pageRev)
+	shell.TrackLocal(pg.channelState().pageRev)
 }
 
-func (pg *Page) bump(s *shell.Shell) {
-	s.BumpLocal(pg.getExtra().pageRev)
+func (pg *Page) markViewDirty(s *shell.Shell) {
+	s.BumpLocal(pg.channelState().pageRev)
 }
 
 // CodeWrapped reports whether soft-wrap is toggled on for blockKey in RenderShikiCodeCard.
@@ -594,7 +594,7 @@ func (pg *Page) CodeWrapped(blockKey string) bool {
 
 // SetChannelMessagesLoading overrides the loading/fetched flags for channelID (used in tests).
 func (pg *Page) SetChannelMessagesLoading(channelID string, loading, fetched bool) {
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	pg.extraMu.Lock()
 	if ex.channelMessagesLoading == nil {
 		ex.channelMessagesLoading = make(map[string]bool)
@@ -610,7 +610,7 @@ func (pg *Page) SetChannelMessagesLoading(channelID string, loading, fetched boo
 
 // SetThreadReplies sets local thread replies for threadKey.
 func (pg *Page) SetThreadReplies(threadKey string, replies []LocalChatMessage) {
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	pg.extraMu.Lock()
 	if ex.threadReplies == nil {
 		ex.threadReplies = make(map[string][]LocalChatMessage)
@@ -621,7 +621,7 @@ func (pg *Page) SetThreadReplies(threadKey string, replies []LocalChatMessage) {
 
 // TimelineSortCount returns how many times SnapshotTimeline recomputed & sorted messages.
 func (pg *Page) TimelineSortCount() int64 {
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	pg.extraMu.Lock()
 	defer pg.extraMu.Unlock()
 	return ex.timelineSortCount
@@ -629,7 +629,7 @@ func (pg *Page) TimelineSortCount() int64 {
 
 // ResetTimelineCache invalidates the memoized timeline snapshot and resets the sort counter.
 func (pg *Page) ResetTimelineCache() {
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	pg.extraMu.Lock()
 	ex.timelineSortCount = 0
 	ex.timelineCacheValid = false
@@ -663,7 +663,7 @@ func bumpIntSignal(sig *myui.Signal[int]) {
 	}
 }
 
-func bumpChannelUI(s *shell.Shell, ex *channelComposerExtra) {
+func bumpChannelUI(s *shell.Shell, ex *channelUIState) {
 	if ex != nil {
 		bumpIntSignal(ex.hoverRev)
 		bumpIntSignal(ex.timelineRev)
@@ -883,7 +883,7 @@ type channelDraft struct {
 }
 
 // draftFor is called with extraMu held, including when a file picker returns late.
-func (ex *channelComposerExtra) draftFor(activeID, targetID string) *channelDraft {
+func (ex *channelUIState) draftFor(activeID, targetID string) *channelDraft {
 	if activeID == targetID {
 		return ex.channelDraft
 	}
@@ -915,7 +915,7 @@ func (pg *Page) SendChannelMessage(s *shell.Shell, channelID, body, noteCardID s
 	if s == nil || s.Bridge == nil || channelID == "" {
 		return
 	}
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	active := pg.SelectedChannel()
 	text := strings.TrimSpace(body)
 	if text == "/" && s.Route != shell.RouteInbox {
@@ -966,8 +966,8 @@ func (pg *Page) SendChannelMessage(s *shell.Shell, channelID, body, noteCardID s
 		ex.scrollState.ScrollTo(0, math.MaxFloat32)
 	}
 	bumpIntSignal(ex.timelineRev)
-	pg.bump(s)
-	s.RunRPCAsync("send-channel-message", 15*time.Second, protocol.EndpointChannelMessageSend.Op(), req, func(_ bridge.CallReply, err error) {
+	pg.markViewDirty(s)
+	s.RunServerAction("send-channel-message", 15*time.Second, protocol.EndpointChannelMessageSend.Op(), req, func(_ bridge.CallReply, err error) {
 		if err != nil {
 			pg.mu.Lock()
 			pg.LocalMessages[channelID] = slices.DeleteFunc(pg.LocalMessages[channelID], func(m LocalChatMessage) bool { return m.ID == key })
@@ -1000,7 +1000,7 @@ func (pg *Page) SendChannelMessage(s *shell.Shell, channelID, body, noteCardID s
 			s.NotifyError(channelID+" · "+message, nil)
 		}
 		bumpIntSignal(ex.timelineRev)
-		pg.bump(s)
+		pg.markViewDirty(s)
 	})
 }
 
@@ -1034,7 +1034,7 @@ func (pg *Page) confirmDelivery(s *shell.Shell, channelID string, delivered map[
 	if len(delivered) == 0 {
 		return
 	}
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	selected := pg.SelectedChannel()
 	pg.extraMu.Lock()
 	d := ex.channelDraft
@@ -1056,5 +1056,5 @@ func (pg *Page) confirmDelivery(s *shell.Shell, channelID string, delivered map[
 	if clearText {
 		pg.ChannelDraft.Set("")
 	}
-	pg.bump(s)
+	pg.markViewDirty(s)
 }

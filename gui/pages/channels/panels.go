@@ -14,7 +14,7 @@ import (
 
 // RenderEmojiPicker renders the interactive EmojiPicker body inside an anchored Popover.
 func (pg *Page) RenderEmojiPicker(s *shell.Shell, p design.Palette) {
-	ex := pg.getExtra()
+	ex := pg.channelState()
 
 	myui.Column().
 		Label("channel-emoji-picker").
@@ -26,7 +26,7 @@ func (pg *Page) RenderEmojiPicker(s *shell.Shell, p design.Palette) {
 					if ex.emojiPickerSig != nil {
 						ex.emojiPickerSig.Set(false)
 					}
-					pg.bump(s)
+					pg.markViewDirty(s)
 				})
 			})
 			inp := design.BareInput(ex.emojiSearchQuery, p)
@@ -85,7 +85,7 @@ func (pg *Page) RenderEmojiPicker(s *shell.Shell, p design.Palette) {
 									_ = pg.ToggleMessageReaction(s, targetMsgID, emoji, true)
 								} else if pg.ChannelDraft != nil {
 									pg.ChannelDraft.Set(pg.ChannelDraft.Get() + emoji)
-									pg.bump(s)
+									pg.markViewDirty(s)
 								}
 							}).
 							Children(func() {
@@ -99,7 +99,7 @@ func (pg *Page) RenderEmojiPicker(s *shell.Shell, p design.Palette) {
 
 // RenderQuickSwitcher renders the ⌘J QuickSwitcher fuzzy channel/thread/DM jump modal.
 func (pg *Page) RenderQuickSwitcher(s *shell.Shell, p design.Palette, channels []protocol.Channel, sessions []protocol.SessionView) {
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	resolveTargets := func() ([]protocol.Channel, []protocol.SessionView) {
 		if channels != nil || sessions != nil {
 			return channels, sessions
@@ -270,7 +270,7 @@ func (pg *Page) RenderChannelPanels(
 	activeID string,
 	chanMsgs []protocol.ChatMessage,
 ) {
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	pg.extraMu.Lock()
 	kind := ex.rightPanel
 	threadRoot := ex.threadRootMsg
@@ -430,7 +430,7 @@ func (pg *Page) RenderChannelPanels(
 									ex.activeMsgID = cur.Id
 									ex.editMsgDraft.Set(cur.Text)
 									pg.extraMu.Unlock()
-									pg.bump(s)
+									pg.markViewDirty(s)
 								}).
 								Children(func() {
 									design.Text(cur.Name, design.RoleMuted, p, style.TextColor(p.Ink))

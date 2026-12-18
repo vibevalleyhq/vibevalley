@@ -411,8 +411,8 @@ func (pg *Page) Domains() *DomainSignals {
 }
 
 // Bump invalidates all Projects UI domains and triggers a repaint on s.
-func (pg *Page) Bump(s *shell.Shell) {
-	pg.bump(s)
+func (pg *Page) MarkDirty(s *shell.Shell) {
+	pg.markViewDirty(s)
 }
 
 // BumpDomains invalidates only the Projects domains enabled in mask.
@@ -493,7 +493,7 @@ func (pg *Page) InjectChatStateForTest(
 		pg.SlashCommands = append([]SessionSlashCommand(nil), slashCmds...)
 	}
 	pg.mu.Unlock()
-	pg.bump(s)
+	pg.markViewDirty(s)
 }
 
 // SetChatSelectionForTest sets active text selection state for deterministic UI tests.

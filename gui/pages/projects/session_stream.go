@@ -136,7 +136,7 @@ func (pg *Page) fetchSessionEventsAndWake(s *shell.Shell, sessionID string) (end
 	if s == nil || s.Bridge == nil || sessionID == "" {
 		return false, true
 	}
-	ctx, cancel := rpcTimeoutCtx()
+	ctx, cancel := serverCallTimeout()
 	defer cancel()
 	limit := int64(500)
 	req := protocol.SessionEventListInput{
@@ -463,9 +463,9 @@ func (pg *Page) compactSession(s *shell.Shell, sessionID string) {
 	if s == nil || s.Bridge == nil || sessionID == "" {
 		return
 	}
-	ctx, cancel := rpcTimeoutCtx()
+	ctx, cancel := serverCallTimeout()
 	defer cancel()
-	res, err := shell.CallRPC[protocol.SessionCompactResult](ctx, s, protocol.EndpointSessionCompact, protocol.SessionCompactInput{Id: sessionID})
+	res, err := shell.CallServer[protocol.SessionCompactResult](ctx, s, protocol.EndpointSessionCompact, protocol.SessionCompactInput{Id: sessionID})
 	pg.mu.Lock()
 	if err != nil {
 		pg.SessionStatusNotice = err.Error()
@@ -491,7 +491,7 @@ func (pg *Page) refreshActiveRuntimeQuota(s *shell.Shell, runtimeID string) {
 	if s == nil || s.Bridge == nil || rtID == "" {
 		return
 	}
-	s.RunAsync("projects-refresh-quota-"+rtID, func(parentCtx context.Context) {
+	s.RunBackground("projects-refresh-quota-"+rtID, func(parentCtx context.Context) {
 		ctx, cancel := context.WithTimeout(parentCtx, 35*time.Second)
 		defer cancel()
 
@@ -500,7 +500,7 @@ func (pg *Page) refreshActiveRuntimeQuota(s *shell.Shell, runtimeID string) {
 		if s.Store != nil && s.Store.Catalog != nil {
 			info, err = s.Store.Catalog.RefreshRuntime(ctx, rtID)
 		} else {
-			info, err = shell.CallRPC[protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeRefresh, protocol.RuntimeRefreshInput{Id: rtID})
+			info, err = shell.CallServer[protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeRefresh, protocol.RuntimeRefreshInput{Id: rtID})
 		}
 		if err != nil || info.Id == "" {
 			return
@@ -602,10 +602,10 @@ func (pg *Page) fetchSessionEventsDeltaAndWake(s *shell.Shell, sessionID string,
 	if s == nil || s.Bridge == nil || sessionID == "" {
 		return
 	}
-	ctx, cancel := rpcTimeoutCtx()
+	ctx, cancel := serverCallTimeout()
 	defer cancel()
 	limit := int64(200)
-	page, err := shell.CallRPC[protocol.SessionEventPage](ctx, s, protocol.EndpointSessionEventList, protocol.SessionEventListInput{
+	page, err := shell.CallServer[protocol.SessionEventPage](ctx, s, protocol.EndpointSessionEventList, protocol.SessionEventListInput{
 		Id:       sessionID,
 		AfterSeq: &afterSeq,
 		Limit:    &limit,

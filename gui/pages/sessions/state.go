@@ -166,7 +166,7 @@ func (pg *Page) OpenTerminal(s *shell.Shell, cwd string) {
 	}
 	if s != nil {
 		s.SetSplitPaneOpen(true)
-		s.Bump()
+		s.MarkDirty()
 	}
 }
 
@@ -198,7 +198,7 @@ func (pg *Page) OpenFileInViewer(s *shell.Shell, path, content string, loadedOK 
 	}
 	if s != nil {
 		s.SetSplitPaneOpen(true)
-		s.Bump()
+		s.MarkDirty()
 	}
 }
 
@@ -227,7 +227,7 @@ func (pg *Page) openFileFromTrajectory(s *shell.Shell, path string, asDiff bool)
 	}
 	if s != nil {
 		s.SetSplitPaneOpen(true)
-		s.Bump()
+		s.MarkDirty()
 	}
 }
 

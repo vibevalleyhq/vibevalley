@@ -118,11 +118,11 @@ func (pg *Page) CreateRichBoardIssue(s *shell.Shell, draft RichIssueDraft) error
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	created, err := shell.CallRPC[createdIssueResp](ctx, s, protocol.EndpointIssueCreate, req)
+	created, err := shell.CallServer[createdIssueResp](ctx, s, protocol.EndpointIssueCreate, req)
 	if err == nil && created.Id == "" {
 		err = errors.New(locales.BoardResultUnknown())
 	}
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	if err != nil {
 		ex.statusNotice = locales.BoardCreateFailed() + err.Error()
@@ -157,7 +157,7 @@ func (pg *Page) uploadDraftAttachment(s *shell.Shell, name, mimeType string, dat
 	type uploadResp struct {
 		Id string `json:"id"`
 	}
-	uploaded, err := shell.CallRPC[uploadResp](context.Background(), s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
+	uploaded, err := shell.CallServer[uploadResp](context.Background(), s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
 		Name: name,
 		Type: mimeType,
 		Data: base64.StdEncoding.EncodeToString(data),
@@ -165,7 +165,7 @@ func (pg *Page) uploadDraftAttachment(s *shell.Shell, name, mimeType string, dat
 	if err != nil || uploaded.Id == "" {
 		return
 	}
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	ext := ensureBoardExtLocked(ex)
 	ext.richCreate.AttachmentIDs = append(ext.richCreate.AttachmentIDs, uploaded.Id)
@@ -188,7 +188,7 @@ func prioLabel(pr protocol.Priority) string {
 }
 
 func (pg *Page) renderRichNewIssueComposer(s *shell.Shell, p design.Palette, repoFilter string) {
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	cancelCreate := func() {
 		ex.createOpenSig.Set(false)
 		ex.bumpChrome(s)
@@ -453,7 +453,7 @@ func (pg *Page) renderRichNewIssueComposer(s *shell.Shell, p design.Palette, rep
 func (pg *Page) renderRichNewIssueExpanded(
 	s *shell.Shell,
 	p design.Palette,
-	ex *boardExtraState,
+	ex *boardUIState,
 	board *protocol.BoardSlice,
 	allIssues []protocol.Issue,
 	rc boardRichCreateState,

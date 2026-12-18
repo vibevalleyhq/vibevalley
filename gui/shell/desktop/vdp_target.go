@@ -38,7 +38,7 @@ func (s *Shell) VDPUpdateStateJSON() any {
 
 func (s *Shell) VDPSetDioramaClock(ms *int64) {
 	s.DioramaClockMS = ms
-	s.Bump()
+	s.MarkDirty()
 }
 
 func (s *Shell) VDPMetricsJSON(w, h float32) any {

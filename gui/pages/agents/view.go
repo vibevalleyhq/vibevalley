@@ -227,7 +227,7 @@ func renderAgentsSidebar(s *shell.Shell, p design.Palette, st *Page) {
 						st.roleFilter = next
 						st.showUnavailable = false
 						st.mu.Unlock()
-						s.Bump()
+						s.MarkDirty()
 					}, p)
 				})
 			})
@@ -318,7 +318,7 @@ func renderAgentsSidebar(s *shell.Shell, p design.Palette, st *Page) {
 							st.mu.Lock()
 							st.templatesOpen = !st.templatesOpen
 							st.mu.Unlock()
-							s.Bump()
+							s.MarkDirty()
 						}).
 						Children(func() {
 							design.Icon("catalog", 13.5, tplFg)
@@ -354,7 +354,7 @@ func renderAgentsSidebar(s *shell.Shell, p design.Palette, st *Page) {
 								st.mu.Lock()
 								st.showUnavailable = !st.showUnavailable
 								st.mu.Unlock()
-								s.Bump()
+								s.MarkDirty()
 							}).
 							Children(func() {
 								if !snap.showUnavailable {
@@ -390,7 +390,7 @@ func renderSidebarAddMenu(s *shell.Shell, p design.Palette, st *Page) {
 			st.mu.Lock()
 			st.templatesOpen = !st.templatesOpen
 			st.mu.Unlock()
-			s.Bump()
+			s.MarkDirty()
 		})
 		create := func(role string) {
 			st.mu.Lock()
@@ -398,7 +398,7 @@ func renderSidebarAddMenu(s *shell.Shell, p design.Palette, st *Page) {
 			st.mu.Unlock()
 			st.createName.Set("")
 			st.createDuty.Set("")
-			s.Bump()
+			s.MarkDirty()
 		}
 		menu.Item("add", locales.AgentsNewWorker(), "", false, func() { create("worker") })
 		menu.Item("add", locales.AgentsNewOrchestrator(), "", false, func() { create("orchestrator") })
@@ -488,7 +488,7 @@ func renderSidebarAgentRow(
 				).
 				OnClick(func() {
 					selectAgentItem(st, ag)
-					s.Bump()
+					s.MarkDirty()
 				}).
 				Children(func() {
 					design.AgentAvatar(ag.Name, avatarHint, 30, p)
@@ -524,7 +524,7 @@ func renderSidebarAgentRow(
 				} else {
 					design.ToggleSwitch(ag.Enabled, "Toggle Agent "+ag.Id, func() {
 						toggleAgentEnabled(s, st, ag.Id)
-						s.Bump()
+						s.MarkDirty()
 					}, p)
 				}
 			})
@@ -610,7 +610,7 @@ func renderAgentsStageEmptyState(s *shell.Shell, p design.Palette, st *Page, zh 
 					st.mu.Lock()
 					st.templatesOpen = true
 					st.mu.Unlock()
-					s.Bump()
+					s.MarkDirty()
 				})
 				design.ActionButtonWithIcon("add", locales.AgentsNewWorker(), design.ButtonPrimary, p).OnClick(func() {
 					st.mu.Lock()
@@ -618,7 +618,7 @@ func renderAgentsStageEmptyState(s *shell.Shell, p design.Palette, st *Page, zh 
 					st.mu.Unlock()
 					st.createName.Set("")
 					st.createDuty.Set("")
-					s.Bump()
+					s.MarkDirty()
 				})
 			})
 		})

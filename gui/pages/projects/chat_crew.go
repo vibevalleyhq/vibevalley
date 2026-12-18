@@ -196,10 +196,10 @@ func (pg *Page) trySubmitCrewSteer(s *shell.Shell, sessionID, draft string) bool
 	if s == nil || s.Bridge == nil {
 		return true
 	}
-	s.RunAsync("session-crew-send", func(ctx context.Context) {
-		rpcCtx, cancel := rpcTimeoutCtx()
+	s.RunBackground("session-crew-send", func(ctx context.Context) {
+		rpcCtx, cancel := serverCallTimeout()
 		defer cancel()
-		res, err := shell.CallRPC[protocol.SessionCrewSendResult](rpcCtx, s, protocol.EndpointSessionCrewSend, protocol.SessionCrewSendInput{
+		res, err := shell.CallServer[protocol.SessionCrewSendResult](rpcCtx, s, protocol.EndpointSessionCrewSend, protocol.SessionCrewSendInput{
 			Id:       sessionID,
 			MemberId: memberID,
 			Message:  text,
@@ -230,10 +230,10 @@ func (pg *Page) stopCrewMember(s *shell.Shell, sessionID, memberID string) {
 		return
 	}
 	zh := s.Locale == protocol.LocaleZh
-	s.RunAsync("session-crew-stop", func(_ context.Context) {
-		rpcCtx, cancel := rpcTimeoutCtx()
+	s.RunBackground("session-crew-stop", func(_ context.Context) {
+		rpcCtx, cancel := serverCallTimeout()
 		defer cancel()
-		_, err := shell.CallRPC[protocol.SessionCrewStopResult](rpcCtx, s, protocol.EndpointSessionCrewStop, protocol.SessionCrewStopInput{
+		_, err := shell.CallServer[protocol.SessionCrewStopResult](rpcCtx, s, protocol.EndpointSessionCrewStop, protocol.SessionCrewStopInput{
 			Id:       sessionID,
 			MemberId: memberID,
 		})
@@ -257,10 +257,10 @@ func (pg *Page) refreshCrewSnapshot(s *shell.Shell, sessionID string) {
 	if pg == nil || s == nil || s.Bridge == nil || sessionID == "" {
 		return
 	}
-	s.RunAsync("session-crew-refresh", func(_ context.Context) {
-		rpcCtx, cancel := rpcTimeoutCtx()
+	s.RunBackground("session-crew-refresh", func(_ context.Context) {
+		rpcCtx, cancel := serverCallTimeout()
 		defer cancel()
-		snap, err := shell.CallRPC[protocol.SessionCrewSnapshot](rpcCtx, s, protocol.EndpointSessionCrew, protocol.SessionCrewInput{
+		snap, err := shell.CallServer[protocol.SessionCrewSnapshot](rpcCtx, s, protocol.EndpointSessionCrew, protocol.SessionCrewInput{
 			Id: sessionID,
 		})
 		if err != nil {
@@ -303,11 +303,11 @@ func (pg *Page) inspectCrewMember(s *shell.Shell, sessionID, memberID string) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	s.RunAsync("session-crew-transcript", func(_ context.Context) {
-		rpcCtx, cancel := rpcTimeoutCtx()
+	s.RunBackground("session-crew-transcript", func(_ context.Context) {
+		rpcCtx, cancel := serverCallTimeout()
 		defer cancel()
 		limit := int64(80)
-		tr, err := shell.CallRPC[protocol.SessionChildTranscript](rpcCtx, s, protocol.EndpointSessionChildTranscript, protocol.SessionChildTranscriptInput{
+		tr, err := shell.CallServer[protocol.SessionChildTranscript](rpcCtx, s, protocol.EndpointSessionChildTranscript, protocol.SessionChildTranscriptInput{
 			Id:             sessionID,
 			ConversationId: memberID,
 			Limit:          &limit,

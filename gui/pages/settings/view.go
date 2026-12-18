@@ -150,7 +150,7 @@ func (pg *Page) flashAutosave(s *shell.Shell, msg string) {
 	pg.extra.autosaveMsg = msg
 	pg.extraMu.Unlock()
 	if s != nil {
-		s.Bump()
+		s.MarkDirty()
 	}
 }
 
@@ -165,7 +165,7 @@ func (pg *Page) mountTabWatchers(s *shell.Shell, tab string) {
 				return
 			}
 			if dirty != prev && s != nil {
-				s.Bump()
+				s.MarkDirty()
 			}
 		})
 	}
@@ -278,7 +278,7 @@ func (pg *Page) commitTabSwitch(s *shell.Shell, targetID string) {
 	pg.extraMu.Unlock()
 	if s != nil {
 		s.SubRoute = "/" + targetID
-		s.Bump()
+		s.MarkDirty()
 	}
 }
 
@@ -491,7 +491,7 @@ func (pg *Page) renderSettingsSidebar(s *shell.Shell, p design.Palette, activeTa
 			pg.extra.collapsedDomains[domainID] = !pg.extra.collapsedDomains[domainID]
 			pg.extraMu.Unlock()
 			if s != nil {
-				s.Bump()
+				s.MarkDirty()
 			}
 		},
 		RenderSearchBox: func() {
@@ -711,7 +711,7 @@ func (pg *Page) renderSettingsSearchBox(s *shell.Shell, p design.Palette) {
 						pg.uxMu.Lock()
 						ux.highlightSection, ux.highlightTitle = "", ""
 						pg.uxMu.Unlock()
-						s.Bump()
+						s.MarkDirty()
 					}).Children(func() { design.Icon("close", 11, p.Faint) })
 			})
 		})
@@ -778,7 +778,7 @@ func (pg *Page) renderSettingsHighlightBanner(s *shell.Shell, p design.Palette, 
 				pg.uxMu.Lock()
 				ux.highlightSection, ux.highlightTitle = "", ""
 				pg.uxMu.Unlock()
-				s.Bump()
+				s.MarkDirty()
 			})
 		})
 }
@@ -1255,7 +1255,7 @@ func (pg *Page) setMcpNotice(s *shell.Shell, err error, okMsg string) {
 	}
 	pg.extraMu.Unlock()
 	if s != nil {
-		s.Bump()
+		s.MarkDirty()
 	}
 }
 

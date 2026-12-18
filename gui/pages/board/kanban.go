@@ -117,7 +117,7 @@ func (pg *Page) isBoardIssueFocused(id protocol.IssueId) bool {
 	if id == "" {
 		return false
 	}
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	focused := ex.kb.FocusedID
 	pg.extraMu.Unlock()
@@ -136,7 +136,7 @@ func renderBoardDropGhost(s *shell.Shell, p design.Palette, col boardStatusColum
 	})
 }
 
-func (pg *Page) renderBoardKanbanPersistent(s *shell.Shell, p design.Palette, ex *boardExtraState, hideClosed bool) {
+func (pg *Page) renderBoardKanbanPersistent(s *shell.Shell, p design.Palette, ex *boardUIState, hideClosed bool) {
 	visibleCols := boardColumns
 	if hideClosed {
 		visibleCols = boardColumns[:4]
@@ -238,7 +238,7 @@ func (pg *Page) renderBoardKanbanPersistent(s *shell.Shell, p design.Palette, ex
 func (pg *Page) renderBoardKanbanLaneHeader(s *shell.Shell, p design.Palette, col boardStatusColumn, snap boardRenderSnap) {
 	colStatus := col.Status
 	filtered, _ := pg.effectiveBoardSnap(s, snap.board)
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	ext := ensureBoardExtLocked(ex)
 	ps := ensureBoardParityLocked(ex)
@@ -295,7 +295,7 @@ func (pg *Page) renderBoardKanbanLaneHeader(s *shell.Shell, p design.Palette, co
 
 func (pg *Page) buildBoardKanbanLaneRows(
 	s *shell.Shell,
-	ex *boardExtraState,
+	ex *boardUIState,
 	col boardStatusColumn,
 	visibleCols []boardStatusColumn,
 ) []boardLaneRow {
@@ -455,7 +455,7 @@ func (pg *Page) buildBoardKanbanLaneRows(
 func (pg *Page) renderBoardKanbanLaneList(
 	s *shell.Shell,
 	p design.Palette,
-	ex *boardExtraState,
+	ex *boardUIState,
 	col boardStatusColumn,
 	visibleCols []boardStatusColumn,
 ) {
@@ -590,7 +590,7 @@ func (pg *Page) renderBoardIssueCard(
 		cardLane == protocol.IssueStatusTodo ||
 		cardLane == protocol.IssueStatusInProgress
 	issCopy := iss
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	look := ensureBoardParityLocked(ex).look
 	pg.extraMu.Unlock()
@@ -664,7 +664,7 @@ func (pg *Page) renderBoardIssueCard(
 	})
 }
 
-func (pg *Page) renderBoardKanbanGrouped(s *shell.Shell, p design.Palette, ex *boardExtraState, groupBy string) {
+func (pg *Page) renderBoardKanbanGrouped(s *shell.Shell, p design.Palette, ex *boardUIState, groupBy string) {
 	computeGroups := func() (boardRenderSnap, map[protocol.IssueId]protocol.Issue, []boardIssueGroup) {
 		snap := pg.snapshotBoardRender(s, ex)
 		effectiveFiltered, effectiveByID := pg.effectiveBoardSnap(s, snap.board)

@@ -52,7 +52,7 @@ func (c *Service) CanAccessChannel(ctx context.Context, caller actor.Context, ch
 	}
 	// Threads inherit visibility from their parent channel.
 	if ch.Type == protocol.ChannelTypeThread && ch.ParentID != nil && *ch.ParentID != "" {
-		parent, err := c.findChannel(ctx, *ch.ParentID)
+		parent, err := c.chRepo.GetChannel(ctx, *ch.ParentID)
 		if err != nil || parent == nil {
 			return false, err
 		}
@@ -75,7 +75,7 @@ func (c *Service) CanAccessChannel(ctx context.Context, caller actor.Context, ch
 }
 
 func (c *Service) requireChannelAccess(ctx context.Context, channelID string) (*store.ChannelRow, *protocol.ApiError) {
-	ch, err := c.findChannel(ctx, channelID)
+	ch, err := c.chRepo.GetChannel(ctx, channelID)
 	if err != nil {
 		return nil, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
@@ -287,7 +287,7 @@ func (c *Service) EnsureAgentMember(ctx context.Context, channelID string, ag pr
 	if id == "" || strings.EqualFold(id, "orchestrator") {
 		return
 	}
-	ch, err := c.findChannel(ctx, channelID)
+	ch, err := c.chRepo.GetChannel(ctx, channelID)
 	if err != nil || ch == nil || ch.Type != protocol.ChannelTypeChannel {
 		return
 	}
@@ -425,7 +425,7 @@ func (c *Service) DirectCreate(ctx context.Context, req protocol.ChannelDirectCr
 			return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
 		defer func() { _ = tx.Rollback() }()
-		if existing, _ := c.findChannel(ctx, id); existing == nil {
+		if existing, _ := c.chRepo.GetChannel(ctx, id); existing == nil {
 			if err := c.chRepo.CreateDirectInTx(ctx, tx, id, now); err != nil {
 				return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 			}
@@ -469,7 +469,7 @@ func (c *Service) DirectCreate(ctx context.Context, req protocol.ChannelDirectCr
 		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	defer func() { _ = tx.Rollback() }()
-	if existing, _ := c.findChannel(ctx, dmID); existing == nil {
+	if existing, _ := c.chRepo.GetChannel(ctx, dmID); existing == nil {
 		if err := c.chRepo.CreateDirectInTx(ctx, tx, dmID, now); err != nil {
 			return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
@@ -495,7 +495,7 @@ func (c *Service) MemberAdd(ctx context.Context, req protocol.ChannelMemberReque
 		return apiErr
 	}
 	if ch == nil {
-		found, err := c.findChannel(ctx, req.Id)
+		found, err := c.chRepo.GetChannel(ctx, req.Id)
 		if err != nil {
 			return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
@@ -544,7 +544,7 @@ func (c *Service) MemberRemove(ctx context.Context, req protocol.ChannelMemberRe
 		return apiErr
 	}
 	if ch == nil {
-		found, err := c.findChannel(ctx, req.Id)
+		found, err := c.chRepo.GetChannel(ctx, req.Id)
 		if err != nil || found == nil {
 			return protocol.NewApiError(protocol.BizCodeChannelNotFound, "channel not found")
 		}

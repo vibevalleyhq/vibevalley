@@ -218,7 +218,7 @@ func (pg *Page) renderRunHeaderCard(
 						pg.mu.Lock()
 						delete(pg.CompactResult, sid)
 						pg.mu.Unlock()
-						s.Bump()
+						s.MarkDirty()
 					},
 				})
 			}

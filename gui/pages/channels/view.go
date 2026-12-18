@@ -25,8 +25,8 @@ func (pg *Page) Render(s *shell.Shell) {
 	}
 	p := s.Env.Palette
 
-	// Mounted once per visit so the composer TextArea and timeline ScrollView survive s.Bump() refreshes.
-	ex := pg.getExtra()
+	// Mounted once per visit so the composer TextArea and timeline ScrollView survive s.MarkDirty() refreshes.
+	ex := pg.channelState()
 	type channelLoadKey struct {
 		activeID  string
 		collabSeq int64
@@ -62,7 +62,7 @@ func (pg *Page) Render(s *shell.Shell) {
 		})
 }
 
-func (pg *Page) renderChannelHeaderBar(s *shell.Shell, p design.Palette, ex *channelComposerExtra, tl TimelineSnapshot) {
+func (pg *Page) renderChannelHeaderBar(s *shell.Shell, p design.Palette, ex *channelUIState, tl TimelineSnapshot) {
 	ch, id := tl.ActiveCh, tl.ActiveID
 	panel := pg.RightPanel()
 	design.Toolbar(p, func() {
@@ -85,7 +85,7 @@ func (pg *Page) renderChannelHeaderBar(s *shell.Shell, p design.Palette, ex *cha
 			} else {
 				s.Voice.StartCall("voice-" + id)
 			}
-			pg.bump(s)
+			pg.markViewDirty(s)
 			s.BumpChrome()
 		})
 		design.IconButton("more", locales.ChannelsChannelOptions(), panel == ChannelPanelInfo, p).Label("channel-options-toggle").OnClick(func() {
@@ -118,7 +118,7 @@ func (pg *Page) renderChannelHeaderBar(s *shell.Shell, p design.Palette, ex *cha
 				if panel != ChannelPanelNone {
 					pg.OpenChannelPanel(s, ChannelPanelNone, nil)
 				} else {
-					pg.bump(s)
+					pg.markViewDirty(s)
 				}
 			}
 		})
@@ -230,7 +230,7 @@ type threadDraft struct {
 	threadID           string
 }
 
-func (ex *channelComposerExtra) draftForThread(key string) *threadDraft {
+func (ex *channelUIState) draftForThread(key string) *threadDraft {
 	if d := ex.threadDrafts[key]; d != nil {
 		return d
 	}
@@ -256,7 +256,7 @@ func (pg *Page) replyInThread(s *shell.Shell, key string, root *protocol.ChatMes
 	sendKey := d.sendKey
 	send := func(id string) {
 		req := protocol.SayRequest{Id: id, Text: body, SendKey: &sendKey}
-		s.RunRPCAsync("reply-in-thread-"+key, 10*time.Second, protocol.EndpointChannelMessageSend.Op(), req, func(_ bridge.CallReply, err error) {
+		s.RunServerAction("reply-in-thread-"+key, 10*time.Second, protocol.EndpointChannelMessageSend.Op(), req, func(_ bridge.CallReply, err error) {
 			d.sending.Set(false)
 			if err != nil {
 				s.NotifyError(locales.ChannelReplyNotSent(), err)
@@ -266,18 +266,18 @@ func (pg *Page) replyInThread(s *shell.Shell, key string, root *protocol.ChatMes
 			if d.text.Peek() == raw {
 				d.text.Set("")
 			}
-			ex := pg.getExtra()
+			ex := pg.channelState()
 			pg.extraMu.Lock()
 			ex.threadReplies[key] = append(ex.threadReplies[key], LocalChatMessage{Author: locales.CommonYou(), Body: body})
 			pg.extraMu.Unlock()
-			pg.bump(s)
+			pg.markViewDirty(s)
 		})
 	}
 	if d.threadID != "" {
 		send(d.threadID)
 		return
 	}
-	shell.CallRPCAsync[string](s, "open-thread-"+key, 10*time.Second, protocol.EndpointChannelThreadCreate, protocol.ChannelThreadCreateInput{Id: root.Id}, func(id string, err error) {
+	shell.RequestServer[string](s, "open-thread-"+key, 10*time.Second, protocol.EndpointChannelThreadCreate, protocol.ChannelThreadCreateInput{Id: root.Id}, func(id string, err error) {
 		if err != nil || strings.TrimSpace(id) == "" {
 			d.sending.Set(false)
 			s.NotifyError(locales.ChannelThreadNotReady(), err)
@@ -298,7 +298,7 @@ func (pg *Page) renderChannelIssuesTab(s *shell.Shell, p design.Palette, repoNam
 			}
 		}
 	}
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	myui.Column().Style(style.Grow(1), style.Padding(20), style.Gap(10)).Children(func() {
 		myui.Row().Label("channel-issue-quick-create").Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 			tIn := design.BareInput(ex.issueTitleDraft, p)
@@ -346,7 +346,7 @@ func (pg *Page) renderChannelCronsTab(s *shell.Shell, p design.Palette, channelI
 	s.TrackSlices(protocol.SliceMaskOps)
 	status, _ := s.Bridge.Status()
 	ops := s.Bridge.Ops()
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	pg.extraMu.Lock()
 	pending := getChannelUXLocked(ex).pendingDeleteCrons
 	notice, noticeIsErr := ex.statusNotice, ex.statusNoticeIsErr

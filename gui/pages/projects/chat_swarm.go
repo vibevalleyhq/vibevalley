@@ -132,13 +132,13 @@ func SwarmPanel(
 			pg.mu.Lock()
 			pg.SwarmTab = next
 			pg.mu.Unlock()
-			pg.bump(s)
+			pg.markViewDirty(s)
 		},
 		OnClose: func() {
 			pg.mu.Lock()
 			pg.SwarmOpen = false
 			pg.mu.Unlock()
-			pg.bump(s)
+			pg.markViewDirty(s)
 		},
 		OnInspectMember: func(mv chat.SwarmMemberView) {
 			if raw, ok := memberMap[mv.Name]; ok {
@@ -154,13 +154,13 @@ func SwarmPanel(
 			pg.mu.Lock()
 			pg.SwarmBoardReversed = !pg.SwarmBoardReversed
 			pg.mu.Unlock()
-			pg.bump(s)
+			pg.markViewDirty(s)
 		},
 		OnSelectAgentFilt: func(agent string) {
 			pg.mu.Lock()
 			pg.SwarmAgentFilter = agent
 			pg.mu.Unlock()
-			pg.bump(s)
+			pg.markViewDirty(s)
 		},
 	})
 }
@@ -173,7 +173,7 @@ func (pg *Page) inspectSwarmMember(s *shell.Shell, sessionID string, member Sess
 	if sessionID != "" && member.ConversationId != "" {
 		pg.loadChildTranscript(s, sessionID, member.ConversationId)
 	}
-	pg.bump(s)
+	pg.markViewDirty(s)
 }
 
 func (pg *Page) toggleChatExpandedKey(s *shell.Shell, key string) {
@@ -209,7 +209,7 @@ func (pg *Page) toggleInteractionOption(s *shell.Shell, requestID, optID string,
 		sig.Set("")
 	}
 	pg.mu.Unlock()
-	pg.bump(s)
+	pg.markViewDirty(s)
 }
 
 func (pg *Page) submitInteractionResponse(
@@ -256,7 +256,7 @@ func (pg *Page) submitMultiQuestionResponse(
 		return false
 	}
 	if s != nil && s.Bridge != nil && sessionID != "" && req.RequestId != "" {
-		ctx, cancel := rpcTimeoutCtx()
+		ctx, cancel := serverCallTimeout()
 		defer cancel()
 		payload := protocol.SessionRespondInteractionInput{
 			Id:        sessionID,
@@ -271,7 +271,7 @@ func (pg *Page) submitMultiQuestionResponse(
 			}
 			pg.PromptErrors[req.RequestId] = err.Error()
 			pg.mu.Unlock()
-			pg.bump(s)
+			pg.markViewDirty(s)
 			return false
 		}
 	}
@@ -281,7 +281,7 @@ func (pg *Page) submitMultiQuestionResponse(
 	pg.mu.Unlock()
 	pg.InteractionReplyInput.Set("")
 	pg.loadSessionEvents(s, sessionID)
-	pg.bump(s)
+	pg.markViewDirty(s)
 	return true
 }
 
@@ -302,7 +302,7 @@ func (pg *Page) removePendingAttachment(s *shell.Shell, idx int) {
 		ui.PendingAttachNames = append([]string(nil), pg.PendingAttachNames...)
 	}
 	pg.mu.Unlock()
-	pg.bump(s)
+	pg.markViewDirty(s)
 }
 
 func (pg *Page) executeSlashItem(s *shell.Shell, repo *RepoEntry, sessionID string, item SlashItem) {
@@ -337,7 +337,7 @@ func (pg *Page) executeSlashItem(s *shell.Shell, repo *RepoEntry, sessionID stri
 		if repo != nil {
 			pg.openNewSessionOptimistic(s, repo)
 		}
-		pg.bump(s)
+		pg.markViewDirty(s)
 	case SlashActionStop:
 		pg.ChatDraft.Set("")
 		pg.stopSession(s, sessionID)
@@ -365,20 +365,20 @@ func (pg *Page) executeSlashItem(s *shell.Shell, repo *RepoEntry, sessionID stri
 		}
 		pg.mu.Unlock()
 		if s != nil && s.Bridge != nil && sessionID != "" {
-			ctx, cancel := rpcTimeoutCtx()
+			ctx, cancel := serverCallTimeout()
 			defer cancel()
 			_, _ = s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
 				Id:             sessionID,
 				PermissionMode: new(mode),
 			})
 		}
-		pg.bump(s)
+		pg.markViewDirty(s)
 	case SlashActionReview:
 		pg.ChatDraft.Set("")
 		pg.sendSessionPrompt(s, repo, "Review the current uncommitted Git diff and summarize any bugs or risks.")
 	default:
 		pg.ChatDraft.Set("/" + item.Name + " ")
-		pg.bump(s)
+		pg.markViewDirty(s)
 	}
 }
 

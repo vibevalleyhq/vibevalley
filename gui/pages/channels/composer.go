@@ -19,8 +19,8 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *channelComposerExtra) {
-	// Persistent TextAreaBase survives draft edits & background pg.bump(s) refreshes.
+func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *channelUIState) {
+	// Persistent TextAreaBase survives draft edits & background pg.markViewDirty(s) refreshes.
 	pg.extraMu.Lock()
 	composerPanelSig := getChannelUXLocked(ex).rightPanelOpenSig
 	pg.extraMu.Unlock()
@@ -183,7 +183,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 																ex.pendingAttachID = ""
 																ex.pendingAttachImg = nil
 																pg.extraMu.Unlock()
-																pg.bump(s)
+																pg.markViewDirty(s)
 															}).
 															Children(func() {
 																design.Icon("close", 9, p.Ink)
@@ -198,7 +198,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 											ex.pendingAttachID = ""
 											ex.pendingAttachImg = nil
 											pg.extraMu.Unlock()
-											pg.bump(s)
+											pg.markViewDirty(s)
 										})
 									}
 								}
@@ -328,13 +328,13 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 											pg.extraMu.Lock()
 											ex.autocompleteIdx = (acIdx + 1) % len(cands)
 											pg.extraMu.Unlock()
-											pg.bump(s)
+											pg.markViewDirty(s)
 											return true
 										case myui.KeyUp:
 											pg.extraMu.Lock()
 											ex.autocompleteIdx = (acIdx - 1 + len(cands)) % len(cands)
 											pg.extraMu.Unlock()
-											pg.bump(s)
+											pg.markViewDirty(s)
 											return true
 										case myui.KeyTab, myui.KeyEnter:
 											if ev.Mods == 0 {
@@ -346,7 +346,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 											pg.extraMu.Lock()
 											ex.autocompleteDismissed = draft
 											pg.extraMu.Unlock()
-											pg.bump(s)
+											pg.markViewDirty(s)
 											return true
 										}
 									}
@@ -391,7 +391,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 											}
 											pg.setChannelComposerText(cur+"@", len(cur)+1)
 										}
-										pg.bump(s)
+										pg.markViewDirty(s)
 									})
 								}
 								menu := design.Menu(nil, p)
@@ -421,7 +421,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 									} else {
 										s.Voice.StartCall("dictate-" + tl.ActiveID)
 									}
-									pg.bump(s)
+									pg.markViewDirty(s)
 								})
 								design.IconButton("attach", locales.ChannelsAttachFile(), tl.PendingAttach != "", p).Label("channel-attach-upload").Disabled(!ready(tl)).OnClick(func() {
 									if tl.PendingAttach == "" {
@@ -443,7 +443,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 										ex.pendingAttachID = ""
 										ex.pendingAttachImg = nil
 										pg.extraMu.Unlock()
-										pg.bump(s)
+										pg.markViewDirty(s)
 									}
 								})
 							})
@@ -542,7 +542,7 @@ func (pg *Page) channelAutocompleteCandidates(s *shell.Shell, match ChannelTrigg
 	case '/':
 		return FilterChannelNameables(BuildChannelSlashCommandCandidates(isChannelZh(s)), match.Query)
 	case '@':
-		ex := pg.getExtra()
+		ex := pg.channelState()
 		pg.ensureChannelBindingMetaLoaded(s, ex)
 		var memberIDs []string
 		if tl := pg.snapshotChannelTimeline(s); tl.ActiveCh != nil && tl.ActiveCh.Members != nil {
@@ -572,7 +572,7 @@ func channelCaretBytes(text string, pos int) int {
 }
 
 func (pg *Page) setChannelComposerText(text string, caret int) {
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	pg.extraMu.Lock()
 	ex.autocompleteIdx = 0
 	ex.autocompleteDismissed = ""
@@ -595,14 +595,14 @@ func (pg *Page) applyChannelAutocompleteCandidate(s *shell.Shell, draft string, 
 	}
 	nextText, nextCaret := InsertChannelToken(draft, caret, matchStart, insertTok)
 	pg.setChannelComposerText(nextText, nextCaret)
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	pg.extraMu.Lock()
 	if cur.Shown != "" && cur.Shown != cur.Token {
 		ex.pickedNames = append(ex.pickedNames, PickedChannelName{Shown: cur.Shown, Token: cur.Token})
 	}
 	pg.extraMu.Unlock()
 	if s != nil {
-		pg.bump(s)
+		pg.markViewDirty(s)
 	}
 }
 
@@ -611,7 +611,7 @@ func (pg *Page) RenderComposerAutocomplete(s *shell.Shell, p design.Palette) {
 	if pg.ChannelDraft == nil {
 		return
 	}
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	myui.Dynamic(func() {
 		pg.track(s)
 		draft := pg.ChannelDraft.Get()
@@ -714,7 +714,7 @@ func RenderChannelPresenceStrip(p design.Palette, sessions []protocol.SessionVie
 
 // RenderChannelReplyingBanner renders the quote-reply strip above the composer card matching Composer.tsx:471-491.
 func (pg *Page) RenderChannelReplyingBanner(s *shell.Shell, p design.Palette) {
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	pg.extraMu.Lock()
 	rep := ex.replyingMsg
 	pg.extraMu.Unlock()

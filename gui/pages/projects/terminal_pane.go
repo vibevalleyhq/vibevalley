@@ -172,7 +172,7 @@ func renderProjectTerminalPane(
 			})
 
 			// Mount the official Ghostty terminal view via DynamicOn keyed strictly on *myterm.Terminal
-			// so unrelated s.Bump() ticks NEVER rebuild the view, drop focus, or clear its draw hook.
+			// so unrelated s.MarkDirty() ticks NEVER rebuild the view, drop focus, or clear its draw hook.
 			myui.DynamicOn(func() *shell.PTYHandle {
 				_, _, ptyHandle := resolveActiveTerm()
 				if ptyHandle == nil || ptyHandle.Terminal() == nil {

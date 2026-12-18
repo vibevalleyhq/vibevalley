@@ -706,7 +706,7 @@ func (pg *Page) execSendPrompt(
 			pg.wakeDomainsFromBackground(s, DomainFeed|DomainComposer|DomainNav)
 			return
 		}
-		pg.bump(s)
+		pg.markViewDirty(s)
 	}
 	clean := strings.TrimSpace(prompt.Text)
 	sid := strings.TrimSpace(targetSID)
@@ -788,7 +788,7 @@ func (pg *Page) execSendPrompt(
 	pg.mu.Unlock()
 	wakeUI()
 
-	ctx, cancel := rpcTimeoutCtx()
+	ctx, cancel := serverCallTimeout()
 	defer cancel()
 	if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionSend.Op(), req); err != nil {
 		reason := err.Error()
@@ -824,10 +824,10 @@ func (pg *Page) execStopSession(s *shell.Shell, sessionID string) {
 		effs := pg.stepTurnLocked(sessKey, TurnEvent{Kind: TurnEvTurnSettled})
 		pg.mu.Unlock()
 		pg.runTurnEffects(s, targetRepo, sessionID, sessKey, effs, false)
-		pg.bump(s)
+		pg.markViewDirty(s)
 		return
 	}
-	ctx, cancel := rpcTimeoutCtx()
+	ctx, cancel := serverCallTimeout()
 	defer cancel()
 	_, err := s.Bridge.Call(ctx, protocol.EndpointSessionStop.Op(), protocol.SessionStopInput{Id: sessionID})
 	pg.mu.Lock()
@@ -848,7 +848,7 @@ func (pg *Page) execStopSession(s *shell.Shell, sessionID string) {
 		pg.stopStreamPollerFor(sessionID)
 	}
 	pg.runTurnEffects(s, targetRepo, sessionID, sessKey, effs, true)
-	pg.bump(s)
+	pg.markViewDirty(s)
 }
 
 // rebindSessionForRuntimeMismatch checks at Send time whether the user selected a different
@@ -968,7 +968,7 @@ func (pg *Page) rebindSessionForRuntimeMismatch(s *shell.Shell, repo *RepoEntry,
 	if closeUnusedSID != "" && tg != nil && s != nil && s.Bridge != nil {
 		oldID := closeUnusedSID
 		tg.Go("close-unused-rt-switch-"+oldID, func(_ context.Context) {
-			rpcCtx, cancel := rpcTimeoutCtx()
+			rpcCtx, cancel := serverCallTimeout()
 			defer cancel()
 			_, _ = s.Bridge.Call(rpcCtx, protocol.EndpointSessionCloseWorkspace.Op(), protocol.SessionCloseWorkspaceInput{Id: oldID})
 		})

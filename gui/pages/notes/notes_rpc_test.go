@@ -197,7 +197,7 @@ func TestNotesAll18ServerRPCsWired(t *testing.T) {
 	st.mu.Lock()
 	st.ActiveTab = notesTabWhiteboard
 	st.mu.Unlock()
-	st.bump(sh)
+	st.markViewDirty(sh)
 	tester.Frame()
 	if err := tester.Click("wb-template-menu"); err != nil {
 		t.Fatalf("click wb-template-menu: %v", err)

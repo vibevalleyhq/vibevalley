@@ -59,7 +59,7 @@ func (pg *Page) runRPC(s *shell.Shell, op string, payload any) {
 	pg.lastOutput = msg
 	pg.mu.Unlock()
 	if s != nil {
-		s.Bump()
+		s.MarkDirty()
 	}
 }
 
@@ -107,7 +107,7 @@ func (pg *Page) Render(s *shell.Shell) {
 							pg.mu.Lock()
 							pg.Tab = id
 							pg.mu.Unlock()
-							s.Bump()
+							s.MarkDirty()
 						}, p)
 					})
 			})
@@ -131,7 +131,7 @@ func (pg *Page) Render(s *shell.Shell) {
 												design.FontMono(), style.FontSize(12), style.TextColor(p.Ink))
 											design.ActionButton("Dismiss Top Layer (Esc)", design.ButtonSecondary, p).OnClick(func() {
 												s.Env.Layers.HandleEscape()
-												s.Bump()
+												s.MarkDirty()
 											})
 										})
 									})
@@ -145,7 +145,7 @@ func (pg *Page) Render(s *shell.Shell) {
 												design.FontMono(), style.FontSize(12), style.TextColor(p.Ink))
 											design.ActionButton("Clear LayoutCache", design.ButtonSecondary, p).OnClick(func() {
 												s.Env.LayoutCache.Clear()
-												s.Bump()
+												s.MarkDirty()
 											})
 										})
 									})

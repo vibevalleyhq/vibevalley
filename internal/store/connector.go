@@ -23,7 +23,7 @@ func newConnectorService(d *Database) *ConnectorService {
 	return &ConnectorService{db: d}
 }
 
-func forgetConnectorImpl(ctx context.Context, exec db.Executor, id protocol.ConnectorID, retired string) error {
+func forgetConnectorOn(ctx context.Context, exec db.Executor, id protocol.ConnectorID, retired string) error {
 	cid := string(id)
 	dropArg := sqlitegen.ConnectorDropActiveOutboxParams{
 		Error:     sql.NullString{String: retired, Valid: true},
@@ -83,7 +83,7 @@ func (s *ConnectorService) Connect(ctx context.Context, id protocol.ConnectorID,
 		if upsertErr != nil {
 			return struct{}{}, wrapErr("connector.connect.upsert", upsertErr)
 		}
-		if err := forgetConnectorImpl(ctx, tx, id, retired); err != nil {
+		if err := forgetConnectorOn(ctx, tx, id, retired); err != nil {
 			return struct{}{}, err
 		}
 		return struct{}{}, nil
@@ -98,7 +98,7 @@ func (s *ConnectorService) Disconnect(ctx context.Context, id protocol.Connector
 		if delErr != nil {
 			return struct{}{}, wrapErr("connector.disconnect.delete", delErr)
 		}
-		if err := forgetConnectorImpl(ctx, tx, id, retired); err != nil {
+		if err := forgetConnectorOn(ctx, tx, id, retired); err != nil {
 			return struct{}{}, err
 		}
 		return struct{}{}, nil

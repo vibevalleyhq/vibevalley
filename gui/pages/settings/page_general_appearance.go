@@ -73,12 +73,12 @@ func (pg *Page) renderAppearanceSettingsPanel(s *shell.Shell, p design.Palette) 
 			} else {
 				design.SetMotionDisabled(id == "off")
 			}
-			s.Bump()
+			s.MarkDirty()
 		},
 		UIScale: uiScale,
 		OnSelectUIScale: func(percent int) {
 			myui.Current().SetZoom(float32(percent) / 100)
-			s.Bump()
+			s.MarkDirty()
 		},
 		MonoFont:       monoFont,
 		InstalledFonts: fonts,
@@ -90,14 +90,14 @@ func (pg *Page) renderAppearanceSettingsPanel(s *shell.Shell, p design.Palette) 
 			pg.extraMu.Lock()
 			ex.monoFont = family
 			pg.extraMu.Unlock()
-			s.Bump()
+			s.MarkDirty()
 		},
 		TerminalFontSize: termSize,
 		OnSelectTerminalFontSize: func(pt int) {
 			pg.extraMu.Lock()
 			ex.terminalFontSize = pt
 			pg.extraMu.Unlock()
-			s.Bump()
+			s.MarkDirty()
 		},
 		Error: errMsg,
 	})
@@ -115,7 +115,7 @@ func (pg *Page) ensureAgentsLoaded(s *shell.Shell) {
 	pg.extra.islandAgentsLoading = true
 	pg.extraMu.Unlock()
 
-	shell.CallRPCAsync(s, "settings-agent-list", 5*time.Second, protocol.EndpointAgentList, nil, func(agents []protocol.Agent, err error) {
+	shell.RequestServer(s, "settings-agent-list", 5*time.Second, protocol.EndpointAgentList, nil, func(agents []protocol.Agent, err error) {
 		pg.extraMu.Lock()
 		pg.extra.islandAgentsLoading = false
 		pg.extra.islandAgentsLoaded = true
@@ -140,7 +140,7 @@ func (pg *Page) ensureAgentsLoaded(s *shell.Shell) {
 			}
 		}
 		pg.extraMu.Unlock()
-		s.Bump()
+		s.MarkDirty()
 	})
 }
 
@@ -246,7 +246,7 @@ func (pg *Page) renderGeneralSettingsPanel(s *shell.Shell, p design.Palette) {
 					}
 					s.SetLocale(loc)
 					if s.Bridge != nil {
-						s.RunRPCAsync("setting-locale", 5*time.Second, protocol.EndpointSettingUpdate.Op(), protocol.SettingsUpdate{
+						s.RunServerAction("setting-locale", 5*time.Second, protocol.EndpointSettingUpdate.Op(), protocol.SettingsUpdate{
 							Locale: &loc,
 						}, nil)
 					}
@@ -794,14 +794,14 @@ func (pg *Page) finishRemote(s *shell.Shell, err error, update func(*remoteAcces
 		r.notice = msg
 	}
 	pg.mu.Unlock()
-	s.Bump()
+	s.MarkDirty()
 }
 
 func (pg *Page) requestRemoteStatus(s *shell.Shell, op protocol.EndpointId, req any) {
 	if !pg.beginRemote(s) {
 		return
 	}
-	shell.CallRPCAsync(s, "remote-status", 10*time.Second, op, req, func(status *protocol.RemoteStatus, err error) {
+	shell.RequestServer(s, "remote-status", 10*time.Second, op, req, func(status *protocol.RemoteStatus, err error) {
 		if status == nil || (op == protocol.EndpointRemoteEnable && !status.Enabled) || (op == protocol.EndpointRemoteDisable && status.Enabled) {
 			err = errors.New("remote state unconfirmed")
 		}
@@ -835,7 +835,7 @@ func (pg *Page) CreateRemotePairCode(s *shell.Shell) {
 	if !pg.beginRemote(s) {
 		return
 	}
-	shell.CallRPCAsync(s, "remote-pair", 10*time.Second, protocol.EndpointRemotePairCreate, nil, func(code protocol.RemotePairCode, err error) {
+	shell.RequestServer(s, "remote-pair", 10*time.Second, protocol.EndpointRemotePairCreate, nil, func(code protocol.RemotePairCode, err error) {
 		if strings.TrimSpace(code.Code) == "" || code.ExpiresAt <= time.Now().UnixMilli() {
 			err = errors.New("invalid pairing code")
 		}
@@ -847,7 +847,7 @@ func (pg *Page) RevokeRemoteDevice(s *shell.Shell, deviceID string) {
 	if strings.TrimSpace(deviceID) == "" || !pg.beginRemote(s) {
 		return
 	}
-	s.RunRPCAsync("remote-revoke", 10*time.Second, protocol.EndpointRemoteDeviceRevoke.Op(), protocol.RemoteDeviceRevokeRequest{Id: deviceID}, func(_ bridge.CallReply, err error) {
+	s.RunServerAction("remote-revoke", 10*time.Second, protocol.EndpointRemoteDeviceRevoke.Op(), protocol.RemoteDeviceRevokeRequest{Id: deviceID}, func(_ bridge.CallReply, err error) {
 		pg.finishRemote(s, err, func(r *remoteAccess) {
 			r.status.Devices = slices.DeleteFunc(r.status.Devices, func(device protocol.RemoteDeviceSummary) bool { return device.Id == deviceID })
 		}, tr(isZhLocale(s), "Device revoked.", "已吊销设备。"))
@@ -916,7 +916,7 @@ func (pg *Page) renderRemoteAccess(s *shell.Shell, p design.Palette) {
 					pg.remote.pair = protocol.RemotePairCode{}
 				}
 				pg.mu.Unlock()
-				s.Bump()
+				s.MarkDirty()
 			}))
 		}
 		design.Text(locales.SettingsPairingCode()+code, design.RoleCode, p, style.Grow(1), style.MinWidth(0))
@@ -979,13 +979,13 @@ func (pg *Page) renderRemotePairingPanel(s *shell.Shell, p design.Palette) {
 								if err := s.Bridge.AttachRemote(context.Background(), url, tok); err != nil {
 									s.NotifyError(locales.SettingsConnectRemote(), err)
 								}
-								s.Bump()
+								s.MarkDirty()
 							}
 						})
 						design.ActionButton(locales.SettingsSwitchToEmbedded(), design.ButtonSecondary, p).OnClick(func() {
 							s.Bridge.Close()
 							s.Bridge.SetStatus(bridge.ConnReady, "")
-							s.Bump()
+							s.MarkDirty()
 						})
 					})
 				})
@@ -1124,7 +1124,7 @@ func (pg *Page) renderUpdatesPanel(s *shell.Shell, p design.Palette) {
 								if err := s.InstallUpdateAndRestart(); err != nil {
 									s.NotifyError(locales.SettingsUpdateRestartInstall(), err)
 								}
-								s.Bump()
+								s.MarkDirty()
 							})
 						} else if st.Phase != updater.UpdateDisabled &&
 							st.Phase != updater.UpdateChecking &&
@@ -1133,7 +1133,7 @@ func (pg *Page) renderUpdatesPanel(s *shell.Shell, p design.Palette) {
 							st.Phase != updater.UpdateInstalling {
 							design.ActionButtonWithIcon("refresh", locales.SettingsCheckForUpdates(), design.ButtonPrimary, p).Label("Check for Updates").OnClick(func() {
 								s.CheckForUpdates()
-								s.Bump()
+								s.MarkDirty()
 							})
 						}
 						pg.renderUpdateChangelogButton(s, p, st)
@@ -1188,7 +1188,7 @@ func (pg *Page) renderUpdateChangelogButton(s *shell.Shell, p design.Palette, _ 
 		pg.uxMu.Lock()
 		ux.updateNotesHighlighted = !ux.updateNotesHighlighted
 		pg.uxMu.Unlock()
-		s.Bump()
+		s.MarkDirty()
 	})
 }
 

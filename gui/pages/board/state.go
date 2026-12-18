@@ -130,7 +130,7 @@ type boardUXState struct {
 	activityOpen      *myui.Signal[bool]
 }
 
-type boardExtraState struct {
+type boardUIState struct {
 	chromeRev         *myui.Signal[uint64]
 	modalRev          *myui.Signal[uint64]
 	modalMetaRev      *myui.Signal[uint64]
@@ -183,7 +183,7 @@ type Page struct {
 
 	nextOpSeq int64
 	extraMu   sync.Mutex
-	extra     *boardExtraState
+	extra     *boardUIState
 
 	// Cross-page callbacks wired by Workbench.
 	OnOpenProject          func(*shell.Shell)
@@ -221,12 +221,12 @@ func New() *Page {
 		Filter: myui.NewSignal(""),
 		Mode:   "kanban",
 		Scope:  "all",
-		extra:  newBoardExtraState(),
+		extra:  newBoardUIState(),
 	}
 }
 
-func newBoardExtraState() *boardExtraState {
-	return &boardExtraState{
+func newBoardUIState() *boardUIState {
+	return &boardUIState{
 		chromeRev:         myui.NewSignal[uint64](1),
 		reviews:           make(map[protocol.IssueId]*reviewSubmission),
 		modalRev:          myui.NewSignal[uint64](1),
@@ -274,16 +274,16 @@ func (pg *Page) Close() {
 	}
 }
 
-func (pg *Page) ensureExtra() *boardExtraState {
+func (pg *Page) boardState() *boardUIState {
 	pg.extraMu.Lock()
 	defer pg.extraMu.Unlock()
 	if pg.extra == nil {
-		pg.extra = newBoardExtraState()
+		pg.extra = newBoardUIState()
 	}
 	return pg.extra
 }
 
-func ensureBoardUXLocked(ex *boardExtraState) *boardUXState {
+func ensureBoardUXLocked(ex *boardUIState) *boardUXState {
 	if ex.ux == nil {
 		ex.ux = &boardUXState{
 			optimisticMoves:   make(map[protocol.IssueId]boardOptimisticMove),
@@ -298,7 +298,7 @@ func ensureBoardUXLocked(ex *boardExtraState) *boardUXState {
 }
 
 func (pg *Page) getUX() *boardUXState {
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	defer pg.extraMu.Unlock()
 	return ensureBoardUXLocked(ex)
@@ -332,7 +332,7 @@ func (pg *Page) SetSelectedIssue(id protocol.IssueId) {
 	pg.SelectedIssueID = id
 	pg.mu.Unlock()
 	if changed {
-		pg.ensureExtra().bumpModal(nil)
+		pg.boardState().bumpModal(nil)
 	}
 }
 
@@ -374,14 +374,14 @@ func (pg *Page) SetDisplayOptions(filterOpen, hideClosed bool) {
 	pg.mu.Lock()
 	pg.HideClosed = hideClosed
 	pg.mu.Unlock()
-	if ex := pg.ensureExtra(); ex.filterOpenSig != nil {
+	if ex := pg.boardState(); ex.filterOpenSig != nil {
 		ex.filterOpenSig.Set(filterOpen)
 	}
 }
 
 // KeyboardState returns a thread-safe snapshot of the board keyboard FSM state.
 func (pg *Page) KeyboardState() BoardKeyboardState {
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	defer pg.extraMu.Unlock()
 	return ex.kb
@@ -394,12 +394,12 @@ func (pg *Page) FocusedIssue() protocol.IssueId {
 
 // CreateOpen reports whether the inline new-issue create bar is open.
 func (pg *Page) CreateOpen() bool {
-	return pg.ensureExtra().createOpenSig.Peek()
+	return pg.boardState().createOpenSig.Peek()
 }
 
 // BodyPreviewMode reports whether the issue detail modal body is in Markdown preview mode.
 func (pg *Page) BodyPreviewMode() bool {
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	defer pg.extraMu.Unlock()
 	return ex.bodyPreviewMode
@@ -407,7 +407,7 @@ func (pg *Page) BodyPreviewMode() bool {
 
 // LocalAttachmentCount returns the number of locally recorded attachments for issueID.
 func (pg *Page) LocalAttachmentCount(issueID protocol.IssueId) int {
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	defer pg.extraMu.Unlock()
 	return len(ex.localAttachments[issueID])
@@ -415,7 +415,7 @@ func (pg *Page) LocalAttachmentCount(issueID protocol.IssueId) int {
 
 // SetSplitDraft sets the sub-issue split composer draft text.
 func (pg *Page) SetSplitDraft(text string) {
-	pg.ensureExtra().splitDraft.Set(text)
+	pg.boardState().splitDraft.Set(text)
 }
 
 // EvidenceOpen reports whether the Delivery Evidence collapsible section is expanded.
@@ -435,7 +435,7 @@ func (pg *Page) DepsOpen(id protocol.IssueId, defaultOpen bool) bool {
 
 // SetHelpOpen opens or closes the Board shortcuts dialog and syncs its reactive signal.
 func (pg *Page) SetHelpOpen(open bool) {
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	ex.kb.HelpOpen = open
 	pg.extraMu.Unlock()
@@ -446,12 +446,12 @@ func (pg *Page) SetHelpOpen(open bool) {
 
 // HelpOpen reports whether the Board shortcuts dialog is currently open.
 func (pg *Page) HelpOpen() bool {
-	return pg.ensureExtra().helpOpenSig.Peek()
+	return pg.boardState().helpOpenSig.Peek()
 }
 
 // HelpOpenSignal returns the reactive signal backing the Board shortcuts dialog.
 func (pg *Page) HelpOpenSignal() *myui.Signal[bool] {
-	return pg.ensureExtra().helpOpenSig
+	return pg.boardState().helpOpenSig
 }
 
 // EffectiveIssues projects pending optimistic moves, edits, and deletes onto board.
@@ -470,19 +470,19 @@ func bumpSignal(sig *myui.Signal[uint64]) {
 	}
 }
 
-func (ex *boardExtraState) bumpChrome(s *shell.Shell) {
+func (ex *boardUIState) bumpChrome(s *shell.Shell) {
 	s.BumpLocal(ex.chromeRev)
 }
 
-func (ex *boardExtraState) bumpModal(s *shell.Shell) {
+func (ex *boardUIState) bumpModal(s *shell.Shell) {
 	s.BumpLocal(ex.modalRev, ex.modalMetaRev)
 }
 
-func (ex *boardExtraState) bumpModalMeta(s *shell.Shell) {
+func (ex *boardUIState) bumpModalMeta(s *shell.Shell) {
 	s.BumpLocal(ex.modalMetaRev)
 }
 
-func (ex *boardExtraState) bumpAll(s *shell.Shell) {
+func (ex *boardUIState) bumpAll(s *shell.Shell) {
 	s.BumpLocal(ex.chromeRev, ex.modalRev, ex.modalMetaRev)
 }
 
@@ -725,7 +725,7 @@ func newBoardParityState() *boardParityState {
 	}
 }
 
-func ensureBoardParityLocked(ex *boardExtraState) *boardParityState {
+func ensureBoardParityLocked(ex *boardUIState) *boardParityState {
 	ext := ensureBoardExtLocked(ex)
 	if ext.parity == nil {
 		ext.parity = newBoardParityState()
@@ -738,7 +738,7 @@ func (pg *Page) FullPageIssue() protocol.IssueId {
 	if pg == nil {
 		return ""
 	}
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	defer pg.extraMu.Unlock()
 	return ensureBoardParityLocked(ex).fullPageIssueID
@@ -750,7 +750,7 @@ func (pg *Page) ExpandIssueToFullPage(s *shell.Shell, id protocol.IssueId) {
 		return
 	}
 	pg.SelectIssue(s, id)
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	ensureBoardParityLocked(ex).fullPageIssueID = id
 	ex.kb.Overlay = InitialIssueOverlay()
@@ -769,7 +769,7 @@ func (pg *Page) ExitFullPageIssue(s *shell.Shell) {
 		return
 	}
 	pg.leaveBody(s)
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	ps := ensureBoardParityLocked(ex)
 	ps.fullPageIssueID = ""
@@ -784,7 +784,7 @@ func (pg *Page) ExitFullPageIssue(s *shell.Shell) {
 
 // BoardLook returns the current BoardLook presentation settings.
 func (pg *Page) BoardLook() bizboard.BoardLook {
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	defer pg.extraMu.Unlock()
 	return ensureBoardParityLocked(ex).look
@@ -792,7 +792,7 @@ func (pg *Page) BoardLook() bizboard.BoardLook {
 
 // SetBoardLook updates BoardLook and keeps legacy DisplayConfig in sync.
 func (pg *Page) SetBoardLook(s *shell.Shell, next bizboard.BoardLook) {
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	ext := ensureBoardExtLocked(ex)
 	ps := ensureBoardParityLocked(ex)
@@ -818,7 +818,7 @@ func (pg *Page) SetBoardLook(s *shell.Shell, next bizboard.BoardLook) {
 
 // InspectorOpen reports whether the IssueSheet right inspector is open.
 func (pg *Page) InspectorOpen() bool {
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	defer pg.extraMu.Unlock()
 	ps := ensureBoardParityLocked(ex)
@@ -830,7 +830,7 @@ func (pg *Page) InspectorOpen() bool {
 
 // ToggleInspector toggles the IssueSheet right inspector (or drawer when narrow).
 func (pg *Page) ToggleInspector(s *shell.Shell) {
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	ps := ensureBoardParityLocked(ex)
 	if ps.sheetWide {
@@ -844,7 +844,7 @@ func (pg *Page) ToggleInspector(s *shell.Shell) {
 
 // ChatDrawerOpen reports whether the right-side Orchestrator chat drawer is open.
 func (pg *Page) ChatDrawerOpen() bool {
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	defer pg.extraMu.Unlock()
 	return ensureBoardParityLocked(ex).chatDrawerOpen
@@ -852,7 +852,7 @@ func (pg *Page) ChatDrawerOpen() bool {
 
 // ToggleChatDrawer toggles the right-side Orchestrator chat drawer (Cmd+.).
 func (pg *Page) ToggleChatDrawer(s *shell.Shell) {
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	ps := ensureBoardParityLocked(ex)
 	ps.chatDrawerOpen = !ps.chatDrawerOpen
@@ -868,7 +868,7 @@ func (pg *Page) ToggleChatDrawer(s *shell.Shell) {
 
 // TimelineScale returns the current Gantt timeline zoom scale.
 func (pg *Page) TimelineScale() bizboard.TimelineScale {
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	defer pg.extraMu.Unlock()
 	return ensureBoardParityLocked(ex).timelineScale
@@ -876,7 +876,7 @@ func (pg *Page) TimelineScale() bizboard.TimelineScale {
 
 // SetTimelineScale changes the Gantt timeline zoom scale.
 func (pg *Page) SetTimelineScale(s *shell.Shell, next bizboard.TimelineScale) {
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	ensureBoardParityLocked(ex).timelineScale = bizboard.NormalizeTimelineScale(next)
 	pg.extraMu.Unlock()
@@ -885,7 +885,7 @@ func (pg *Page) SetTimelineScale(s *shell.Shell, next bizboard.TimelineScale) {
 
 // TimelineShowUnscheduled reports whether the Gantt unscheduled drawer is open.
 func (pg *Page) TimelineShowUnscheduled() bool {
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	defer pg.extraMu.Unlock()
 	return ensureBoardParityLocked(ex).timelineShowUnscheduled
@@ -893,7 +893,7 @@ func (pg *Page) TimelineShowUnscheduled() bool {
 
 // SetTimelineShowUnscheduled toggles the Gantt unscheduled drawer.
 func (pg *Page) SetTimelineShowUnscheduled(s *shell.Shell, show bool) {
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	ensureBoardParityLocked(ex).timelineShowUnscheduled = show
 	pg.extraMu.Unlock()
@@ -902,7 +902,7 @@ func (pg *Page) SetTimelineShowUnscheduled(s *shell.Shell, show bool) {
 
 // ToggleTimelineCollapse toggles a parent row's collapsed state in the Gantt tree.
 func (pg *Page) ToggleTimelineCollapse(s *shell.Shell, id string) {
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	ps := ensureBoardParityLocked(ex)
 	if ps.timelineCollapsed[id] {
@@ -916,7 +916,7 @@ func (pg *Page) ToggleTimelineCollapse(s *shell.Shell, id string) {
 
 // ActivityFilter returns the current UnifiedIssueActivity filter ("all" | "comments").
 func (pg *Page) ActivityFilter() string {
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	defer pg.extraMu.Unlock()
 	return ensureBoardParityLocked(ex).activityFilter
@@ -927,7 +927,7 @@ func (pg *Page) SetActivityFilter(s *shell.Shell, next string) {
 	if next != bizboard.UnifiedFilterComments {
 		next = bizboard.UnifiedFilterAll
 	}
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	ensureBoardParityLocked(ex).activityFilter = next
 	pg.extraMu.Unlock()
@@ -942,7 +942,7 @@ func (pg *Page) activeDetailIssueID() protocol.IssueId {
 }
 
 func (pg *Page) issueChannelID(issueID protocol.IssueId) string {
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	convID := ensureBoardExtLocked(ex).conversationByIssue[issueID]
 	pg.extraMu.Unlock()

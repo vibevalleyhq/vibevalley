@@ -19,7 +19,7 @@ func TestComposerAttachmentAndQuoteStayWithOriginalChannel(t *testing.T) {
 	pg.ChannelDraft.Set("A @Ada")
 	pg.SetPendingChannelNoteCard(s, "spec-A")
 	pg.SetChannelReplyingMessage(s, &protocol.ChatMessage{Id: "msg-A", Channel: "general", Number: 7})
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	ex.pickedNames = []PickedChannelName{{Shown: "@Ada", Token: "@agent:ada"}}
 	tr.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
 		if op != protocol.EndpointAttachmentCreate.Op() {
@@ -30,7 +30,7 @@ func TestComposerAttachmentAndQuoteStayWithOriginalChannel(t *testing.T) {
 			t.Fatal(err)
 		}
 		if req.Name == "A.txt" {
-			// In headless mode RunRPCAsync completes inline, so switch before returning the reply.
+			// In headless mode RunServerAction completes inline, so switch before returning the reply.
 			pg.SwitchSelectedChannel(s, "release-ops")
 			if pg.ChannelDraft.Peek() != "" || pg.ReplyingMessage() != nil || pg.PendingNoteCardID() != "" || len(ex.pickedNames) > 0 {
 				t.Fatal("A draft leaked into B")
@@ -84,7 +84,7 @@ func TestSendKeepsDraftAndRetriesExactlyOneIntent(t *testing.T) {
 	pg.ChannelDraft.Set("@Ada ready")
 	pg.SetPendingChannelNoteCard(s, "note-A")
 	pg.SetChannelReplyingMessage(s, &protocol.ChatMessage{Id: "quoted", Number: 8, Channel: "general"})
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	ex.pickedNames = []PickedChannelName{{Shown: "@Ada", Token: "@agent:ada"}}
 	ex.pendingAttachID, ex.pendingAttachment = "att-A", "A.txt"
 	var calls []protocol.SayRequest
@@ -167,7 +167,7 @@ func TestLateUploadAndSendDoNotOverwriteNewerEdits(t *testing.T) {
 	pg, s, tr := newSeededChannelsHarness(t)
 	s.Navigate(string(shell.RouteChannels))
 	pg.SwitchSelectedChannel(s, "general")
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	tr.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
 		switch op {
 		case protocol.EndpointAttachmentCreate.Op():

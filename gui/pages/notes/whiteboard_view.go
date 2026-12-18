@@ -840,7 +840,7 @@ func (st *Page) undoRedoWhiteboard(s *shell.Shell, redo bool) {
 	st.mu.Unlock()
 
 	st.persistWhiteboard(s, summary)
-	st.bump(s)
+	st.markViewDirty(s)
 }
 
 func (st *Page) applyCanvasTemplate(s *shell.Shell, tpl protocol.WhiteboardMeetingTemplateId) {
@@ -885,7 +885,7 @@ func (st *Page) applyCanvasTemplate(s *shell.Shell, tpl protocol.WhiteboardMeeti
 	}
 
 	st.emitPresence(s, noteID, "template:"+string(tpl), summary)
-	st.bump(s)
+	st.markViewDirty(s)
 }
 
 func boardModifiers(m myui.Modifiers) wb.Modifiers {

@@ -593,7 +593,7 @@ func TestBoardAllModesAndChannelsRichTimelineVisualParity(t *testing.T) {
 		sh.SetTheme("dark")
 		sh.Navigate(string(shell.RouteBoard))
 		wb.Board.SetDisplayOptions(false, false)
-		sh.Bump()
+		sh.MarkDirty()
 		tester.Frame()
 		buf.Reset()
 		if err := png.Encode(&buf, tester.Image()); err == nil {

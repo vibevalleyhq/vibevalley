@@ -640,7 +640,7 @@ func (st *Page) generateAIImage(s *shell.Shell, noteID, blockID, prompt string) 
 	run := func() {
 		src := fmt.Sprintf("asset/generated/%s.png", reqID)
 		if s != nil && s.Bridge != nil {
-			if job, err := shell.CallRPC[protocol.MediaImageJob](context.Background(), s, protocol.EndpointMediaImageCreate, protocol.MediaImageRequest{
+			if job, err := shell.CallServer[protocol.MediaImageJob](context.Background(), s, protocol.EndpointMediaImageCreate, protocol.MediaImageRequest{
 				Id:     reqID,
 				Prompt: prompt,
 				Format: protocol.MediaImageFormatText,
@@ -963,7 +963,7 @@ func renderNotesPresentView(p design.Palette, s *shell.Shell, st *Page, activeEn
 							st.mu.Lock()
 							st.uxLocked().PresentMode = false
 							st.mu.Unlock()
-							st.bump(s)
+							st.markViewDirty(s)
 						})
 				})
 			})

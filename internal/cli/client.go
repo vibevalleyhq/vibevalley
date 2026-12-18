@@ -410,8 +410,8 @@ func decodeEnvelope(status int, raw []byte) (json.RawMessage, *Failure) {
 	return nil, failureFromHTTP(status, string(raw))
 }
 
-// AskRaw invokes POST /api/v1/<op> with JSON payload and returns the unwrapped envelope data.
-func (c *Client) AskRaw(ctx context.Context, op string, payload any) (json.RawMessage, *Failure) {
+// RequestJSON invokes POST /api/v1/<op> with JSON payload and returns the unwrapped envelope data.
+func (c *Client) RequestJSON(ctx context.Context, op string, payload any) (json.RawMessage, *Failure) {
 	var encoded []byte
 	if payload == nil {
 		encoded = []byte("{}")
@@ -456,7 +456,7 @@ func (c *Client) AskRaw(ctx context.Context, op string, payload any) (json.RawMe
 
 // Ask invokes POST /api/v1/<op> and decodes the envelope data into out (if non-nil).
 func (c *Client) Ask(ctx context.Context, op string, input any, out any) *Failure {
-	raw, fail := c.AskRaw(ctx, op, input)
+	raw, fail := c.RequestJSON(ctx, op, input)
 	if fail != nil {
 		return fail
 	}
@@ -489,7 +489,7 @@ func (c *Client) Mutate(ctx context.Context, command, op, dryRunOp string, input
 		c.Output.Show(out, format)
 		return nil
 	}
-	raw, fail := c.AskRaw(ctx, op, input)
+	raw, fail := c.RequestJSON(ctx, op, input)
 	if fail != nil {
 		return fail
 	}

@@ -43,7 +43,7 @@ func (pg *Page) pickLocalProject(s *shell.Shell, pick func(string) (string, erro
 	title := locales.ProjectsSelectLocalGitRepository()
 	current := s.BeginTarget()
 	fromForm := pg.MountOpenSig.Peek()
-	s.RunAsync("pick-project-folder", func(ctx context.Context) {
+	s.RunBackground("pick-project-folder", func(ctx context.Context) {
 		path, err := pick(title)
 		s.UpdateOnMain(func() {
 			pg.pickingFolder = false

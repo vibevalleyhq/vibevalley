@@ -116,7 +116,7 @@ func runShopAction[T any](pg *Page, s *shell.Shell, ep protocol.EndpointId, req 
 	pg.mu.Unlock()
 	s.BumpLocal(pg.hudRev)
 
-	shell.CallRPCAsync(s, ep.Op(), 10*time.Second, ep, req, func(reply T, err error) {
+	shell.RequestServer(s, ep.Op(), 10*time.Second, ep, req, func(reply T, err error) {
 		pg.mu.Lock()
 		pg.shopBusy = false
 		pg.lastMsg = apply(reply, err)
@@ -163,7 +163,7 @@ func (pg *Page) ShareUpdateToChannel(s *shell.Shell, req protocol.SayRequest, do
 		done(errors.New("missing channel, report or send key"))
 		return
 	}
-	shell.CallRPCAsync(s, "farm-share", 10*time.Second, protocol.EndpointChannelMessageSend, req, func(_ struct{}, err error) {
+	shell.RequestServer(s, "farm-share", 10*time.Second, protocol.EndpointChannelMessageSend, req, func(_ struct{}, err error) {
 		done(err)
 		if err == nil {
 			pg.mu.Lock()

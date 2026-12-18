@@ -66,7 +66,7 @@ func boardListRowEqual(a, b boardListRow) bool {
 	return a.sig == b.sig
 }
 
-func (pg *Page) buildBoardListRows(s *shell.Shell, ex *boardExtraState) []boardListRow {
+func (pg *Page) buildBoardListRows(s *shell.Shell, ex *boardUIState) []boardListRow {
 	snap := pg.snapshotBoardRender(s, ex)
 	issues, issueByID := pg.effectiveBoardSnap(s, snap.board)
 	pg.extraMu.Lock()
@@ -206,7 +206,7 @@ func (pg *Page) buildBoardListRows(s *shell.Shell, ex *boardExtraState) []boardL
 	return rows
 }
 
-func (pg *Page) renderBoardListPersistent(s *shell.Shell, p design.Palette, ex *boardExtraState) {
+func (pg *Page) renderBoardListPersistent(s *shell.Shell, p design.Palette, ex *boardUIState) {
 	rowsMemo := myui.NewMemoFunc(func() []boardListRow {
 		return pg.buildBoardListRows(s, ex)
 	}, func(a, b []boardListRow) bool {
@@ -369,7 +369,7 @@ func (pg *Page) renderBoardCalendar(
 	issues []protocol.Issue,
 	selectedID protocol.IssueId,
 ) {
-	pg.renderBoardCalendarGrid(s, p, pg.ensureExtra(), board, issues, selectedID)
+	pg.renderBoardCalendarGrid(s, p, pg.boardState(), board, issues, selectedID)
 }
 
 func computePulseCounts(issues []protocol.Issue, nowMs int64) bizboard.PulseCounts {
@@ -529,7 +529,7 @@ func groupBoardIssues(s *shell.Shell, issues []protocol.Issue, groupBy string) [
 func (pg *Page) renderBoardCalendarGrid(
 	s *shell.Shell,
 	p design.Palette,
-	ex *boardExtraState,
+	ex *boardUIState,
 	board *protocol.BoardSlice,
 	issues []protocol.Issue,
 	selectedID protocol.IssueId,
@@ -610,7 +610,7 @@ func (pg *Page) renderBoardCalendarGrid(
 }
 
 func (pg *Page) shiftCalendarMonth(s *shell.Shell, delta int) {
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	e := ensureBoardExtLocked(ex)
 	if e.calendarYear == 0 || e.calendarMonth == 0 {
@@ -625,7 +625,7 @@ func (pg *Page) shiftCalendarMonth(s *shell.Shell, delta int) {
 	ex.bumpChrome(s)
 }
 
-func (pg *Page) renderBoardGuardModals(s *shell.Shell, p design.Palette, ex *boardExtraState) {
+func (pg *Page) renderBoardGuardModals(s *shell.Shell, p design.Palette, ex *boardUIState) {
 	myui.Dynamic(func() {
 		_ = ex.chromeRev.Get()
 		pg.extraMu.Lock()
@@ -703,7 +703,7 @@ func (pg *Page) renderBoardTimelineGantt(
 	board *protocol.BoardSlice,
 	selectedID protocol.IssueId,
 ) {
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	issues, byID := pg.effectiveBoardSnap(s, board)
 	now := myui.Current().Now()
 	todayMs := bizboard.CalendarDayMs(now)

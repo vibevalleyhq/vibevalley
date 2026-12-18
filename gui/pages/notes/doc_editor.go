@@ -596,7 +596,7 @@ func (st *Page) buildDocContext(
 			st.SlashAfterBlockID = blockID
 			st.uxLocked().SlashQuery = ""
 			st.mu.Unlock()
-			st.bump(s)
+			st.markViewDirty(s)
 		},
 		OnOpenSlashMenu: func(blockID, query string) {
 			st.mu.Lock()
@@ -893,7 +893,7 @@ func renderNotesBaseEmbedDocBlock(p design.Palette, s *shell.Shell, st *Page, cu
 	st.mu.Unlock()
 	source := st.SelectedNoteID.Peek()
 	if target.ID != "" && baseDoc == nil {
-		shell.CallRPCAsync(s, "notes-embed-"+cur.ID, 10*time.Second, protocol.EndpointNoteContentGet, protocol.NoteReadRequest{ID: protocol.NoteId(target.ID)}, func(content protocol.NoteContent, err error) {
+		shell.RequestServer(s, "notes-embed-"+cur.ID, 10*time.Second, protocol.EndpointNoteContentGet, protocol.NoteReadRequest{ID: protocol.NoteId(target.ID)}, func(content protocol.NoteContent, err error) {
 			if err != nil || source != st.SelectedNoteID.Peek() {
 				return
 			}

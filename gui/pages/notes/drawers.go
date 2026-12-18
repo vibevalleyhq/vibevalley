@@ -40,7 +40,7 @@ func renderNotesMorePopover(p design.Palette, s *shell.Shell, st *Page, activeEn
 					st.SlashMenuOpen = !st.SlashMenuOpen
 					st.mu.Unlock()
 					st.moreMenuSig.Set(false)
-					st.bump(s)
+					st.markViewDirty(s)
 				})
 				design.MenuRow("link", locales.NotesUnfurlUrl(), "", false, p).Style(style.Width(style.Percent(100)), style.Height(28)).Label("notes-menu-unfurl").OnClick(func() {
 					st.mu.Lock()
@@ -48,7 +48,7 @@ func renderNotesMorePopover(p design.Palette, s *shell.Shell, st *Page, activeEn
 					st.UnfurlOpen = !st.UnfurlOpen
 					st.mu.Unlock()
 					st.moreMenuSig.Set(false)
-					st.bump(s)
+					st.markViewDirty(s)
 				})
 				design.MenuRow("attach", locales.NotesImportAsset(), "", false, p).Style(style.Width(style.Percent(100)), style.Height(28)).Label("notes-menu-asset").OnClick(func() {
 					st.mu.Lock()
@@ -57,7 +57,7 @@ func renderNotesMorePopover(p design.Palette, s *shell.Shell, st *Page, activeEn
 					st.AssetPanelOpen = !st.AssetPanelOpen
 					st.mu.Unlock()
 					st.moreMenuSig.Set(false)
-					st.bump(s)
+					st.markViewDirty(s)
 				})
 			})
 		})
@@ -76,7 +76,7 @@ func renderNotesMorePopover(p design.Palette, s *shell.Shell, st *Page, activeEn
 					st.ActiveTab = notesTabMarkdown
 					st.mu.Unlock()
 					st.moreMenuSig.Set(false)
-					st.bump(s)
+					st.markViewDirty(s)
 				})
 			})
 		})
@@ -95,14 +95,14 @@ func renderNotesMorePopover(p design.Palette, s *shell.Shell, st *Page, activeEn
 						st.ActiveTab = notesTabChart
 						st.mu.Unlock()
 						st.moreMenuSig.Set(false)
-						st.bump(s)
+						st.markViewDirty(s)
 					})
 					design.MenuRow("play", "Motion", "", false, p).Style(style.Width(style.Percent(100)), style.Height(28)).Label("notes-tab-motion").OnClick(func() {
 						st.mu.Lock()
 						st.ActiveTab = notesTabMotion
 						st.mu.Unlock()
 						st.moreMenuSig.Set(false)
-						st.bump(s)
+						st.markViewDirty(s)
 					})
 				}
 				if activeEntry.NoteType != protocol.NoteTypeDoc {
@@ -115,7 +115,7 @@ func renderNotesMorePopover(p design.Palette, s *shell.Shell, st *Page, activeEn
 					ux.PresentSlideIdx = 0
 					st.mu.Unlock()
 					st.moreMenuSig.Set(false)
-					st.bump(s)
+					st.markViewDirty(s)
 				})
 			})
 		})
@@ -223,7 +223,7 @@ func renderNotesSlashMenu(p design.Palette, s *shell.Shell, st *Page, activeEntr
 			st.SlashAfterBlockID = ""
 			st.uxLocked().SlashQuery = ""
 			st.mu.Unlock()
-			st.bump(s)
+			st.markViewDirty(s)
 		},
 	})
 }
@@ -240,7 +240,7 @@ func renderNotesUnfurlBar(p design.Palette, s *shell.Shell, st *Page, activeEntr
 			st.mu.Lock()
 			st.UnfurlOpen = false
 			st.mu.Unlock()
-			st.bump(s)
+			st.markViewDirty(s)
 			return true
 		}).
 		Children(func() {
@@ -260,7 +260,7 @@ func renderNotesUnfurlBar(p design.Palette, s *shell.Shell, st *Page, activeEntr
 					st.mu.Lock()
 					st.UnfurlOpen = false
 					st.mu.Unlock()
-					st.bump(s)
+					st.markViewDirty(s)
 				})
 		})
 }
@@ -282,7 +282,7 @@ func renderNotesAssetDrawer(p design.Palette, s *shell.Shell, st *Page, activeEn
 			st.mu.Lock()
 			st.AssetPanelOpen = false
 			st.mu.Unlock()
-			st.bump(s)
+			st.markViewDirty(s)
 			return true
 		}).
 		Children(func() {
@@ -299,7 +299,7 @@ func renderNotesAssetDrawer(p design.Palette, s *shell.Shell, st *Page, activeEn
 						if s != nil {
 							if picked, ok := s.PickFile(""); ok {
 								st.AssetPathInput.Set(picked)
-								st.bump(s)
+								st.markViewDirty(s)
 							}
 						}
 					})
@@ -312,7 +312,7 @@ func renderNotesAssetDrawer(p design.Palette, s *shell.Shell, st *Page, activeEn
 						st.mu.Lock()
 						st.AssetPanelOpen = false
 						st.mu.Unlock()
-						st.bump(s)
+						st.markViewDirty(s)
 					})
 			})
 			if len(atts) > 0 {
@@ -374,7 +374,7 @@ func renderNotesHistoryDrawer(p design.Palette, s *shell.Shell, st *Page, active
 						st.mu.Lock()
 						st.HistoryOpen = false
 						st.mu.Unlock()
-						st.bump(s)
+						st.markViewDirty(s)
 					})
 			})
 			myui.Column().TrackScroll(s.ScrollState("notes:drawer:history:"+activeEntry.ID)).Style(style.Grow(1), style.Overflow(style.Scroll), style.Gap(6)).Children(func() {
@@ -524,7 +524,7 @@ func renderNotesFilesDrawer(p design.Palette, s *shell.Shell, st *Page, activeEn
 							st.ConfirmDeleteFilePath = ""
 							st.FileOpError = ""
 							st.mu.Unlock()
-							st.bump(s)
+							st.markViewDirty(s)
 						})
 				})
 			})
@@ -588,7 +588,7 @@ func renderNotesFilesDrawer(p design.Palette, s *shell.Shell, st *Page, activeEn
 										st.mu.Lock()
 										st.ConfirmDeleteFilePath = ""
 										st.mu.Unlock()
-										st.bump(s)
+										st.markViewDirty(s)
 									})
 							})
 						} else {
@@ -601,7 +601,7 @@ func renderNotesFilesDrawer(p design.Palette, s *shell.Shell, st *Page, activeEn
 										st.ConfirmDeleteFilePath = cur.Path
 										st.FileOpError = ""
 										st.mu.Unlock()
-										st.bump(s)
+										st.markViewDirty(s)
 										return
 									}
 									st.softDeleteNoteFile(s, activeEntry.ID, cur)

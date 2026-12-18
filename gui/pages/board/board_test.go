@@ -317,7 +317,7 @@ func TestKeyboardOptimisticUndoAndDetailModal(t *testing.T) {
 	// Shortcuts dialog Escape dismissal
 	sh.Navigate(string(shell.RouteBoard))
 	pg.SetHelpOpen(true)
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if !pg.HelpOpen() {
 		t.Fatalf("expected HelpOpen=true")

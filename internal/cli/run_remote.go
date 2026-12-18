@@ -30,7 +30,7 @@ func dispatchRemoteCommand(ctx context.Context, client *Client, cmdPath string, 
 	case "remote revoke":
 		return runRemoteRevoke(ctx, client, root.Remote.Revoke), true
 	case "machine list":
-		return callRawPrint(ctx, client, "machine.list", nil), true
+		return queryAndPrint(ctx, client, "machine.list", nil), true
 	case "machine up":
 		return runMachineUp(ctx, client, root.Machine.Up), true
 	case "machine exec":

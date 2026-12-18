@@ -129,9 +129,9 @@ func (s *Shell) UpdateOnMain(fn func()) {
 	fn()
 }
 
-// RunAsync runs work synchronously in headless test mode (!platform.IsAppRunning()) and on
+// RunBackground runs work synchronously in headless test mode (!platform.IsAppRunning()) and on
 // Shell's background TaskGroup in native app mode, waking Shell upon completion.
-func (s *Shell) RunAsync(name string, work func(context.Context)) {
+func (s *Shell) RunBackground(name string, work func(context.Context)) {
 	if work == nil {
 		return
 	}
@@ -154,10 +154,10 @@ func (s *Shell) ensureTasks() *kitcore.TaskGroup {
 	return s.tasks
 }
 
-// RunRPCAsync executes a Bridge.Call on Shell's TaskGroup with an explicit timeout when running
+// RunServerAction executes a Bridge.Call on Shell's TaskGroup with an explicit timeout when running
 // as a native app, and delivers the result back on the UI thread via s.Host.Update.
 // In headless test mode (!platform.IsAppRunning()), it runs synchronously for deterministic tests.
-func (s *Shell) RunRPCAsync(
+func (s *Shell) RunServerAction(
 	name string,
 	timeout time.Duration,
 	op string,
@@ -236,7 +236,7 @@ func (s *Shell) openIslandTargetOnMain(id string) {
 	default:
 		s.Navigate(string(RouteBoard) + "/" + target.IssueID)
 	}
-	s.Bump()
+	s.MarkDirty()
 }
 
 func (s *Shell) resolveIslandClickTarget(id string) island.IslandClickTarget {

@@ -537,11 +537,11 @@ func TestProjectionLiveOverlayAndSharedContext(t *testing.T) {
 		t.Fatalf("live overlay must not mutate DB session")
 	}
 
-	// SharedProjectionContextOwned + ProjectBoardSharedOwned parity with ProjectBoard.
+	// SharedProjectionContextOwned + ProjectBoardWithContext parity with ProjectBoard.
 	shared := PrepareSharedContextOwned([]protocol.Issue{cloneIssue(dbIssue)}, []protocol.Session{cloneSession(dbSess)}, live)
-	sharedBoard := ProjectBoardSharedOwned(&shared, nil, nil, nil, nil, 42)
+	sharedBoard := ProjectBoardWithContext(&shared, nil, nil, nil, nil, 42)
 	if projCanonicalJSON(t, mustMarshalJSON(t, sharedBoard)) != projCanonicalJSON(t, mustMarshalJSON(t, board)) {
-		t.Fatalf("ProjectBoardSharedOwned mismatch with ProjectBoard")
+		t.Fatalf("ProjectBoardWithContext mismatch with ProjectBoard")
 	}
 }
 

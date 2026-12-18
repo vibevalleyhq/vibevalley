@@ -223,10 +223,6 @@ func msgRowToChatMessage(r store.MsgRow) protocol.ChatMessage {
 	}
 }
 
-func (c *Service) findChannel(ctx context.Context, id string) (*store.ChannelRow, error) {
-	return c.chRepo.GetChannel(ctx, id)
-}
-
 // GetChannelRow returns the raw persisted ChannelRow for L4 orchestration routing.
 func (c *Service) GetChannelRow(ctx context.Context, id string) (*store.ChannelRow, error) {
 	return c.chRepo.GetChannel(ctx, id)
@@ -317,7 +313,7 @@ func (c *Service) Create(ctx context.Context, req protocol.ChannelRequest) (stri
 
 // Update modifies channel metadata and optional member list in store.ChannelService.
 func (c *Service) Update(ctx context.Context, req protocol.ChannelUpdateInput) *protocol.ApiError {
-	existing, err := c.findChannel(ctx, req.Id)
+	existing, err := c.chRepo.GetChannel(ctx, req.Id)
 	if err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
@@ -704,7 +700,7 @@ func (c *Service) MessageSearch(ctx context.Context, req protocol.MessageSearch)
 
 // Delete removes a non-default channel.
 func (c *Service) Delete(ctx context.Context, id string) *protocol.ApiError {
-	existing, _ := c.findChannel(ctx, id)
+	existing, _ := c.chRepo.GetChannel(ctx, id)
 	if existing == nil {
 		return protocol.NewApiError(protocol.BizCodeChannelNotFound, "channel not found")
 	}
@@ -726,7 +722,7 @@ func (c *Service) Delete(ctx context.Context, id string) *protocol.ApiError {
 
 // PreviewDelete previews channel deletion.
 func (c *Service) PreviewDelete(ctx context.Context, id string) (protocol.Preview, *protocol.ApiError) {
-	existing, _ := c.findChannel(ctx, id)
+	existing, _ := c.chRepo.GetChannel(ctx, id)
 	if existing == nil {
 		return protocol.Preview{}, protocol.NewApiError(protocol.BizCodeChannelNotFound, "channel not found")
 	}

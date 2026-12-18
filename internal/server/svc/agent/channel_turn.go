@@ -285,16 +285,24 @@ func (a *Service) EnsureChannelResidentSession(ctx context.Context, spec Channel
 	return id, nil
 }
 
-// RunChannelTurnSync executes one serialized turn on a channel resident session and returns the assistant's reply text.
-func (a *Service) RunChannelTurnSync(
-	ctx context.Context,
-	sessionID string,
-	agentProfile protocol.Agent,
-	prompt string,
-	systemContext string,
-	attachmentIDs []string,
-	callbacks *ChannelTurnCallbacks,
-) (string, *protocol.ApiError) {
+// ChannelTurnRequest specifies one serialized agent turn on a channel session.
+type ChannelTurnRequest struct {
+	SessionID     string
+	Agent         protocol.Agent
+	Prompt        string
+	SystemContext string
+	AttachmentIDs []string
+	Callbacks     *ChannelTurnCallbacks
+}
+
+// RunChannelTurn executes one serialized turn on a channel session and returns the assistant's reply text.
+func (a *Service) RunChannelTurn(ctx context.Context, req ChannelTurnRequest) (string, *protocol.ApiError) {
+	sessionID := req.SessionID
+	agentProfile := req.Agent
+	prompt := req.Prompt
+	systemContext := req.SystemContext
+	attachmentIDs := req.AttachmentIDs
+	callbacks := req.Callbacks
 	if strings.TrimSpace(prompt) == "" {
 		if len(attachmentIDs) == 0 {
 			return "", nil
@@ -373,7 +381,7 @@ func (a *Service) RunChannelTurnSync(
 	}
 
 	cfg, _ := a.sessionRepo.Config(ctx, sessionID)
-	extra, _ := a.sessionRepo.Extra(ctx, sessionID)
+	extra, _ := a.sessionRepo.RuntimeRef(ctx, sessionID)
 	var resumeID *string
 	if extra != nil && extra.AgentSession != nil && strings.TrimSpace(*extra.AgentSession) != "" {
 		rid := strings.TrimSpace(*extra.AgentSession)

@@ -626,7 +626,7 @@ func TestOpeningServiceStepAndDisconnectedDiagnostics(t *testing.T) {
 		}
 	}
 	b.SetStatus(bridge.ConnFailed, "connection refused")
-	sh.Bump()
+	sh.MarkDirty()
 	tt.Frame()
 	if err := tt.Click("reconnect-diagnostics"); err != nil {
 		t.Fatal(err)

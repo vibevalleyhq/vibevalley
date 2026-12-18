@@ -72,7 +72,7 @@ func (r mediaInputRow) toProtocol(canDelete bool) (protocol.MediaInput, error) {
 	}, nil
 }
 
-func findMediaInputImpl(ctx context.Context, exec db.Executor, id string) (*protocol.MediaInput, error) {
+func findMediaInputOn(ctx context.Context, exec db.Executor, id string) (*protocol.MediaInput, error) {
 	var (
 		row mediaInputRow
 		err error
@@ -104,7 +104,7 @@ func findMediaInputImpl(ctx context.Context, exec db.Executor, id string) (*prot
 	return &mi, nil
 }
 
-func listMediaInputsImpl(ctx context.Context, exec db.Executor) ([]protocol.MediaInput, error) {
+func listMediaInputsOn(ctx context.Context, exec db.Executor) ([]protocol.MediaInput, error) {
 	var (
 		raw    []mediaInputRow
 		pinIDs []string
@@ -138,7 +138,7 @@ func listMediaInputsImpl(ctx context.Context, exec db.Executor) ([]protocol.Medi
 	return out, nil
 }
 
-func mediaInputQuotaImpl(ctx context.Context, exec db.Executor) (MediaInputQuota, error) {
+func mediaInputQuotaOn(ctx context.Context, exec db.Executor) (MediaInputQuota, error) {
 	q, err := sqliteQ(exec).StorageMediaInputQuota(ctx)
 	if db.IsNotFound(err) {
 		return MediaInputQuota{}, nil
@@ -201,30 +201,30 @@ func (s *StorageService) FindAttachmentsMap(ctx context.Context, ids []string) (
 }
 
 func (s *StorageService) FindMediaInput(ctx context.Context, id string) (*protocol.MediaInput, error) {
-	return findMediaInputImpl(ctx, s.db.reader(), id)
+	return findMediaInputOn(ctx, s.db.reader(), id)
 }
 
 func (s *StorageService) FindMediaInputWrite(ctx context.Context, id string) (*protocol.MediaInput, error) {
-	return findMediaInputImpl(ctx, s.db.writer(), id)
+	return findMediaInputOn(ctx, s.db.writer(), id)
 }
 
 func (s *StorageService) FindMediaInputInTx(ctx context.Context, tx *db.Tx, id string) (*protocol.MediaInput, error) {
-	return findMediaInputImpl(ctx, tx, id)
+	return findMediaInputOn(ctx, tx, id)
 }
 
 func (s *StorageService) ListMediaInputs(ctx context.Context) ([]protocol.MediaInput, error) {
-	return listMediaInputsImpl(ctx, s.db.reader())
+	return listMediaInputsOn(ctx, s.db.reader())
 }
 
 func (s *StorageService) ListMediaInputsWrite(ctx context.Context) ([]protocol.MediaInput, error) {
-	return listMediaInputsImpl(ctx, s.db.writer())
+	return listMediaInputsOn(ctx, s.db.writer())
 }
 
 // ReserveMediaInput atomically checks quota (entries < maxEntries && bytes + req.Size <= maxBytes)
 // and inserts a reserved media_input row. Returns (nil, nil) if quota would be exceeded.
 func (s *StorageService) ReserveMediaInput(ctx context.Context, id string, req protocol.MediaInputRequest, createdAt, expiresAt, maxEntries, maxBytes int64) (*protocol.MediaInput, error) {
 	res, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (*protocol.MediaInput, error) {
-		quota, err := mediaInputQuotaImpl(ctx, tx)
+		quota, err := mediaInputQuotaOn(ctx, tx)
 		if err != nil {
 			return nil, err
 		}
@@ -246,7 +246,7 @@ func (s *StorageService) ReserveMediaInput(ctx context.Context, id string, req p
 		if err != nil {
 			return nil, wrapErr("storage.reserve_media_input.insert", err)
 		}
-		mi, err := findMediaInputImpl(ctx, tx, id)
+		mi, err := findMediaInputOn(ctx, tx, id)
 		if err != nil {
 			return nil, err
 		}

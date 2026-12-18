@@ -428,7 +428,7 @@ func (sc *Screen) createIssue(s *shell.Shell) {
 				sc.newIssueTitle.Set("")
 			}
 			device.HapticSuccess()
-			s.Store.Bump()
+			s.Store.MarkDirty()
 		})
 	})
 }

@@ -359,7 +359,7 @@ func (s *Shell) Navigate(route string) {
 		s.PairingSheetOpen.Set(true)
 	}
 	device.HapticSelection()
-	s.Store.Bump()
+	s.Store.MarkDirty()
 }
 
 // OpenIssue selects issueID, opens the detail page, and jumps to the Board tab.

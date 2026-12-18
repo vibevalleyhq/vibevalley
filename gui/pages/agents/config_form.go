@@ -241,7 +241,7 @@ func commitAgentConfig(s *shell.Shell, st *Page, ag protocol.Agent, auto bool) {
 	st.lastActionIsErr = false
 	st.mu.Unlock()
 	if s != nil {
-		s.Bump()
+		s.MarkDirty()
 	}
 }
 
@@ -582,7 +582,7 @@ func renderEngineAndModelCard(
 							if s == nil {
 								return
 							}
-							s.RunAsync("agent-pick-workdir", func(_ context.Context) {
+							s.RunBackground("agent-pick-workdir", func(_ context.Context) {
 								picked, err := platform.PickFolder(design.PickLocale(zh, "选择队友默认工作目录", "Choose teammate working directory"))
 								if err != nil || strings.TrimSpace(picked) == "" {
 									return
@@ -1148,7 +1148,7 @@ func renderIdentityAndPersonaCard(
 						st.mu.Lock()
 						syncAgentEditorLocked(st, ag)
 						st.mu.Unlock()
-						s.Bump()
+						s.MarkDirty()
 					})
 				})
 			})

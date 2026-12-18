@@ -48,7 +48,7 @@ func TestVV073AgentsDeleteTwoStepAndRPCErrorHandling(t *testing.T) {
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	sh.Route = shell.RouteID("/agents")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 
 	if err := tester.Click("Select Agent worker-claude"); err != nil {
@@ -186,7 +186,7 @@ func TestVV073AgentsApproveToolResolvesRealPendingApproval(t *testing.T) {
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	sh.Route = shell.RouteID("/agents")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Click("Select Agent worker-claude"); err != nil {
 		t.Fatalf("select worker-claude: %v", err)
@@ -283,7 +283,7 @@ func TestVV073ChannelCronDeleteTwoStepAndErrorPreservesList(t *testing.T) {
 	tester.Frame()
 
 	wb.Channels.SetTab("crons")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 
 	// 1. First click arms confirmation without calling cron.delete.

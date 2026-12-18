@@ -176,7 +176,7 @@ func renderNotesBaseView(p design.Palette, s *shell.Shell, st *Page, noteID stri
 							st.mu.Lock()
 							st.BaseViewKind = protocol.BaseViewKind(id)
 							st.mu.Unlock()
-							st.bump(s)
+							st.markViewDirty(s)
 						}, p)
 
 						myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
@@ -451,7 +451,7 @@ func renderBaseTableGrid(p design.Palette, s *shell.Shell, st *Page, noteID stri
 								if selected != nil {
 									selected.Set(cur.ID)
 								}
-								st.bump(s)
+								st.markViewDirty(s)
 							}).
 							Children(func() {
 								for i, col := range columns {
@@ -590,7 +590,7 @@ func renderBaseAddColPopoverBody(p design.Palette, s *shell.Shell, st *Page, not
 								st.mu.Lock()
 								st.BaseNewColKind = cur.kind
 								st.mu.Unlock()
-								st.bump(s)
+								st.markViewDirty(s)
 							})
 					}
 				})
@@ -972,5 +972,5 @@ func (st *Page) openBaseCard(s *shell.Shell, row protocol.BaseRow) {
 	st.baseRevealRow = row.ID
 	st.mu.Unlock()
 	st.BaseSelectedID.Set(row.ID)
-	st.bump(s)
+	st.markViewDirty(s)
 }

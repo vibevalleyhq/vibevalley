@@ -142,7 +142,7 @@ func (st *Page) ensureTasksLocked() *kitcore.TaskGroup {
 func (st *Page) wakeFromBackground(s *shell.Shell) {
 	if s != nil && s.Host != nil && s.Host.MainWindow() != nil {
 		s.Host.Update(func() {
-			st.bump(s)
+			st.markViewDirty(s)
 		})
 	}
 }
@@ -187,7 +187,7 @@ func (st *Page) scheduleNotesBootstrap(s *shell.Shell) {
 						return
 					}
 					st.SelectedNoteID.Set(selID)
-					st.bump(s)
+					st.markViewDirty(s)
 				})
 				return
 			}
@@ -202,7 +202,7 @@ func (st *Page) refreshNoteTreeFromServer(s *shell.Shell, subRouteID string) (no
 	if s != nil && s.Store != nil && s.Store.Catalog != nil {
 		notes, err = s.Store.Catalog.RefreshNotes(context.Background())
 	} else {
-		notes, err = shell.CallRPC[[]protocol.Note](context.Background(), s, protocol.EndpointNoteList, protocol.NoteListRequest{})
+		notes, err = shell.CallServer[[]protocol.Note](context.Background(), s, protocol.EndpointNoteList, protocol.NoteListRequest{})
 	}
 	if err != nil {
 		return noteEntry{}, false
@@ -277,7 +277,7 @@ func (st *Page) refreshNoteTreeFromServer(s *shell.Shell, subRouteID string) (no
 }
 
 func (st *Page) refreshNoteTree(s *shell.Shell) {
-	notes, err := shell.CallRPC[[]protocol.Note](context.Background(), s, protocol.EndpointNoteList, protocol.NoteListRequest{})
+	notes, err := shell.CallServer[[]protocol.Note](context.Background(), s, protocol.EndpointNoteList, protocol.NoteListRequest{})
 	if err != nil || len(notes) == 0 {
 		return
 	}
@@ -335,13 +335,13 @@ func (st *Page) createNote(s *shell.Shell, title string, ty protocol.NoteType, p
 		req.ParentId = &pid
 	}
 
-	created, err := shell.CallRPC[protocol.Note](context.Background(), s, protocol.EndpointNoteCreate, req)
+	created, err := shell.CallServer[protocol.Note](context.Background(), s, protocol.EndpointNoteCreate, req)
 	var createdEntry noteEntry
 	if err == nil && created.ID != "" {
 		createdEntry = noteEntryFromProtocol(created)
 		starterBlocks := starterDocBlocksForCreatedNote(created.Title)
 		if ty == protocol.NoteTypeDoc {
-			if dv, dvErr := shell.CallRPC[protocol.DocView](context.Background(), s, protocol.EndpointNoteDocView, protocol.NoteDocViewRequest{ID: created.ID}); dvErr == nil && len(dv.Blocks) > 0 {
+			if dv, dvErr := shell.CallServer[protocol.DocView](context.Background(), s, protocol.EndpointNoteDocView, protocol.NoteDocViewRequest{ID: created.ID}); dvErr == nil && len(dv.Blocks) > 0 {
 				starterBlocks = dv.Blocks
 			}
 		}
@@ -423,7 +423,7 @@ func (st *Page) createNote(s *shell.Shell, title string, ty protocol.NoteType, p
 		} else {
 			st.refreshNoteTree(s)
 			st.emitPresence(s, createdEntry.ID, editID, "creating")
-			st.bump(s)
+			st.markViewDirty(s)
 		}
 		return createdEntry
 	}
@@ -451,7 +451,7 @@ func (st *Page) createNote(s *shell.Shell, title string, ty protocol.NoteType, p
 	st.resetBaseView()
 	st.SelectedNoteID.Set(createdEntry.ID)
 	st.emitPresence(s, createdEntry.ID, "b2", "editing")
-	st.bump(s)
+	st.markViewDirty(s)
 	return createdEntry
 }
 
@@ -524,7 +524,7 @@ func (st *Page) selectAndLoadNoteWithSnapshot(s *shell.Shell, entry noteEntry, v
 	st.mu.Unlock()
 
 	if platform.IsAppRunning() {
-		st.bump(s)
+		st.markViewDirty(s)
 		tg.Go("notes-load-"+entry.ID, func(_ context.Context) {
 			st.fetchNoteDetailAndContent(s, entry, verified)
 			st.emitPresence(s, entry.ID, "b1", "viewing")
@@ -535,14 +535,14 @@ func (st *Page) selectAndLoadNoteWithSnapshot(s *shell.Shell, entry noteEntry, v
 
 	st.fetchNoteDetailAndContent(s, entry, verified)
 	st.emitPresence(s, entry.ID, "b1", "viewing")
-	st.bump(s)
+	st.markViewDirty(s)
 }
 
 func (st *Page) fetchNoteDetailAndContent(s *shell.Shell, entry noteEntry, verified *protocol.Note) {
 	noteID := protocol.NoteId(entry.ID)
 	// 1. note.get
 	if verified == nil {
-		if loaded, err := shell.CallRPC[protocol.Note](context.Background(), s, protocol.EndpointNoteGet, protocol.NoteGetInput{ID: noteID}); err == nil && loaded.ID == noteID {
+		if loaded, err := shell.CallServer[protocol.Note](context.Background(), s, protocol.EndpointNoteGet, protocol.NoteGetInput{ID: noteID}); err == nil && loaded.ID == noteID {
 			verified = &loaded
 		}
 	}
@@ -571,7 +571,7 @@ func (st *Page) fetchNoteDetailAndContent(s *shell.Shell, entry noteEntry, verif
 	}
 
 	// 2. note.content.get
-	if content, err := shell.CallRPC[protocol.NoteContent](context.Background(), s, protocol.EndpointNoteContentGet, protocol.NoteReadRequest{ID: noteID}); err == nil && strings.TrimSpace(content.Content) != "" {
+	if content, err := shell.CallServer[protocol.NoteContent](context.Background(), s, protocol.EndpointNoteContentGet, protocol.NoteReadRequest{ID: noteID}); err == nil && strings.TrimSpace(content.Content) != "" {
 		st.mu.Lock()
 		if st.noteLoadID != "" && st.noteLoadID != entry.ID {
 			st.mu.Unlock()
@@ -639,7 +639,7 @@ func (st *Page) applyDocOpsSeq(s *shell.Shell, noteID string, ops []protocol.Doc
 		Origin:  &origin,
 		Summary: &summary,
 	}
-	dv, err := shell.CallRPC[protocol.DocView](context.Background(), s, protocol.EndpointNoteDocApplyOps, req)
+	dv, err := shell.CallServer[protocol.DocView](context.Background(), s, protocol.EndpointNoteDocApplyOps, req)
 	st.mu.Lock()
 	if err != nil {
 		st.docSave.FinishSave(seq, trackedInFlight, locales.NotesSaveSyncFailed()+err.Error())
@@ -722,11 +722,11 @@ func (st *Page) setCover(s *shell.Shell, noteID, assetOrPreset string, clear boo
 	}
 
 	_, _ = st.callNote(s, protocol.EndpointNoteCoverSet.Op(), req)
-	st.bump(s)
+	st.markViewDirty(s)
 }
 
 func (st *Page) loadHistory(s *shell.Shell, noteID string) {
-	entries, _ := shell.CallRPC[[]protocol.NoteHistoryEntry](context.Background(), s, protocol.EndpointNoteHistoryList, protocol.NoteHistoryListRequest{
+	entries, _ := shell.CallServer[[]protocol.NoteHistoryEntry](context.Background(), s, protocol.EndpointNoteHistoryList, protocol.NoteHistoryListRequest{
 		ID:    protocol.NoteId(noteID),
 		Limit: new(int64(30)),
 	})
@@ -740,11 +740,11 @@ func (st *Page) loadHistory(s *shell.Shell, noteID string) {
 	if st.moreMenuSig != nil {
 		st.moreMenuSig.Set(false)
 	}
-	st.bump(s)
+	st.markViewDirty(s)
 }
 
 func (st *Page) previewHistory(s *shell.Shell, noteID, frontiers string) {
-	if preview, err := shell.CallRPC[protocol.NoteHistoryPreviewResult](context.Background(), s, protocol.EndpointNoteHistoryPreview, protocol.NoteHistoryPreviewRequest{
+	if preview, err := shell.CallServer[protocol.NoteHistoryPreviewResult](context.Background(), s, protocol.EndpointNoteHistoryPreview, protocol.NoteHistoryPreviewRequest{
 		ID:        protocol.NoteId(noteID),
 		Frontiers: frontiers,
 	}); err == nil && preview.Frontiers != "" {
@@ -753,14 +753,14 @@ func (st *Page) previewHistory(s *shell.Shell, noteID, frontiers string) {
 		st.HistoryPreview = &preview
 		st.LastStatusMsg = "正在预览修订 " + nfTruncateRunes(frontiers, 16)
 		st.mu.Unlock()
-		st.bump(s)
+		st.markViewDirty(s)
 		return
 	}
 	st.mu.Lock()
 	st.HistorySelected = frontiers
 	st.HistoryPreview = nil
 	st.mu.Unlock()
-	st.bump(s)
+	st.markViewDirty(s)
 }
 
 func (st *Page) restoreHistory(s *shell.Shell, noteID, frontiers string) {
@@ -787,7 +787,7 @@ func (st *Page) exportHTML(s *shell.Shell, noteID string) {
 	st.ExportResult = nil
 	st.mu.Unlock()
 	preset := protocol.NoteExportPresetDoc
-	res, err := shell.CallRPC[protocol.NoteExportHtmlResult](context.Background(), s, protocol.EndpointNoteExportHtml, protocol.NoteExportHtmlRequest{ID: protocol.NoteId(noteID), Preset: &preset})
+	res, err := shell.CallServer[protocol.NoteExportHtmlResult](context.Background(), s, protocol.EndpointNoteExportHtml, protocol.NoteExportHtmlRequest{ID: protocol.NoteId(noteID), Preset: &preset})
 	if err != nil || res.Path == "" || res.Bytes == 0 {
 		st.showNotice(s, noteID, locales.NotesExportFailure(), func() { st.exportHTML(s, noteID) })
 		return
@@ -859,7 +859,7 @@ func (st *Page) unfurlURL(s *shell.Shell, noteID, rawURL string) {
 	if u == "" {
 		return
 	}
-	meta, err := shell.CallRPC[protocol.EmbedMeta](context.Background(), s, protocol.EndpointNoteEmbedUnfurl, protocol.NoteEmbedUnfurlRequest{Url: u})
+	meta, err := shell.CallServer[protocol.EmbedMeta](context.Background(), s, protocol.EndpointNoteEmbedUnfurl, protocol.NoteEmbedUnfurlRequest{Url: u})
 	if err != nil || meta.CanonicalUrl == "" {
 		title := u
 		site := "Web Link"
@@ -894,7 +894,7 @@ func (st *Page) unfurlURL(s *shell.Shell, noteID, rawURL string) {
 		InsertBlock: &protocol.DocMutationInsertBlock{Block: embedBlock},
 	}}, "insert embed "+meta.CanonicalUrl)
 	st.emitPresence(s, noteID, blockID, "unfurl")
-	st.bump(s)
+	st.markViewDirty(s)
 }
 
 func (st *Page) uploadAndImportAttachment(s *shell.Shell, noteID, sourcePath string, setAsCover bool) {
@@ -910,7 +910,7 @@ func (st *Page) uploadAndImportAttachment(s *shell.Shell, noteID, sourcePath str
 		return
 	}
 	retry := func() { st.uploadAndImportAttachment(s, noteID, p, setAsCover) }
-	att, err := shell.CallRPC[protocol.Attachment](context.Background(), s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
+	att, err := shell.CallServer[protocol.Attachment](context.Background(), s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
 		Name: filepath.Base(p), Type: http.DetectContentType(data), Data: base64.StdEncoding.EncodeToString(data),
 	})
 	if err != nil || att.Id == "" {
@@ -923,7 +923,7 @@ func (st *Page) uploadAndImportAttachment(s *shell.Shell, noteID, sourcePath str
 func (st *Page) importAttachment(s *shell.Shell, noteID string, att protocol.Attachment, setAsCover bool, retry func()) {
 	// Resolve the attachment locally for the editor preview.
 	localPath := ""
-	if af, fileErr := shell.CallRPC[protocol.AttachmentFile](context.Background(), s, protocol.NativeEndpointAttachmentFile, protocol.AttachmentFileInput{Id: att.Id}); fileErr == nil {
+	if af, fileErr := shell.CallServer[protocol.AttachmentFile](context.Background(), s, protocol.NativeEndpointAttachmentFile, protocol.AttachmentFileInput{Id: att.Id}); fileErr == nil {
 		localPath = af.Path
 	}
 
@@ -936,7 +936,7 @@ func (st *Page) importAttachment(s *shell.Shell, noteID string, att protocol.Att
 		SetAsCover: &setAsCover,
 		Origin:     &origin,
 	}
-	impRes, err := shell.CallRPC[protocol.NoteAssetImportResult](context.Background(), s, protocol.EndpointNoteAssetImport, impReq)
+	impRes, err := shell.CallServer[protocol.NoteAssetImportResult](context.Background(), s, protocol.EndpointNoteAssetImport, impReq)
 	if err != nil || impRes.AssetPath == "" {
 		st.showNotice(s, noteID, locales.NotesAssetFailed(), retry)
 		return
@@ -982,12 +982,12 @@ func (st *Page) importAttachment(s *shell.Shell, noteID string, att protocol.Att
 		st.insertDocBlockAt(s, noteID, anchor, mediaBlock, true)
 	}
 	st.AssetPathInput.Set("")
-	st.bump(s)
+	st.markViewDirty(s)
 }
 
 func (st *Page) listNoteFiles(s *shell.Shell, noteID string) {
 	var files []protocol.NoteFileMeta
-	if res, err := shell.CallRPC[protocol.NoteFileListResult](context.Background(), s, protocol.EndpointNoteFileList, protocol.NoteFileListRequest{
+	if res, err := shell.CallServer[protocol.NoteFileListResult](context.Background(), s, protocol.EndpointNoteFileList, protocol.NoteFileListRequest{
 		ID: protocol.NoteId(noteID),
 	}); err == nil {
 		files = res.Files
@@ -1006,12 +1006,12 @@ func (st *Page) listNoteFiles(s *shell.Shell, noteID string) {
 	if st.moreMenuSig != nil {
 		st.moreMenuSig.Set(false)
 	}
-	st.bump(s)
+	st.markViewDirty(s)
 }
 
 func (st *Page) getNoteFile(s *shell.Shell, noteID, path string) {
 	content := ""
-	if fc, err := shell.CallRPC[protocol.NoteFileContent](context.Background(), s, protocol.EndpointNoteFileGet, protocol.NoteFileGetRequest{
+	if fc, err := shell.CallServer[protocol.NoteFileContent](context.Background(), s, protocol.EndpointNoteFileGet, protocol.NoteFileGetRequest{
 		ID:   protocol.NoteId(noteID),
 		Path: path,
 	}); err == nil {
@@ -1025,7 +1025,7 @@ func (st *Page) getNoteFile(s *shell.Shell, noteID, path string) {
 	st.LastStatusMsg = "已加载文件 " + path
 	st.mu.Unlock()
 	st.FileEditorDraft.Set(content)
-	st.bump(s)
+	st.markViewDirty(s)
 }
 
 func (st *Page) writeNoteFile(s *shell.Shell, noteID, path, content, summary string) bool {
@@ -1045,13 +1045,13 @@ func (st *Page) writeNoteFile(s *shell.Shell, noteID, path, content, summary str
 		Origin:  &origin,
 		Summary: &summary,
 	}
-	wr, err := shell.CallRPC[protocol.NoteFileWriteResult](context.Background(), s, protocol.EndpointNoteFileWrite, req)
+	wr, err := shell.CallServer[protocol.NoteFileWriteResult](context.Background(), s, protocol.EndpointNoteFileWrite, req)
 	st.mu.Lock()
 	if err != nil {
 		st.FileOpError = locales.NotesSaveSyncFailed() + ": " + err.Error()
 		st.LastStatusMsg = st.FileOpError
 		st.mu.Unlock()
-		st.bump(s)
+		st.markViewDirty(s)
 		return false
 	}
 	st.FileOpError = ""
@@ -1073,7 +1073,7 @@ func (st *Page) writeNoteFile(s *shell.Shell, noteID, path, content, summary str
 	st.SelectedFilePath = p
 	st.LastStatusMsg = locales.NotesSaveFile() + " " + p
 	st.mu.Unlock()
-	st.bump(s)
+	st.markViewDirty(s)
 	return true
 }
 
@@ -1092,7 +1092,7 @@ func (st *Page) deleteNoteFile(s *shell.Shell, noteID, path string) {
 		st.FileOpError = locales.BoardDeleteFailed() + err.Error()
 		st.LastStatusMsg = st.FileOpError
 		st.mu.Unlock()
-		st.bump(s)
+		st.markViewDirty(s)
 		return
 	}
 	st.FileOpError = ""
@@ -1109,7 +1109,7 @@ func (st *Page) deleteNoteFile(s *shell.Shell, noteID, path string) {
 	}
 	st.LastStatusMsg = locales.CommonDelete() + " " + path
 	st.mu.Unlock()
-	st.bump(s)
+	st.markViewDirty(s)
 }
 
 func (st *Page) resolveSuggestion(s *shell.Shell, noteID, sugID string, accept bool) {
@@ -1146,7 +1146,7 @@ func (st *Page) resolveSuggestion(s *shell.Shell, noteID, sugID string, accept b
 	if accept && entry.ID == noteID {
 		st.fetchNoteDetailAndContent(s, entry, nil)
 	}
-	st.bump(s)
+	st.markViewDirty(s)
 }
 
 func (st *Page) undoOrigin(s *shell.Shell, noteID string) {
@@ -1160,5 +1160,5 @@ func (st *Page) undoOrigin(s *shell.Shell, noteID string) {
 			Origin: origin,
 		})
 	}
-	st.bump(s)
+	st.markViewDirty(s)
 }

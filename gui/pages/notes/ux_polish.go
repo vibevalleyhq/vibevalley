@@ -104,7 +104,7 @@ func (st *Page) executeSlashCommand(s *shell.Shell, noteID, blockID string, cmd 
 		ux.PresentMode = true
 		ux.PresentSlideIdx = 0
 		st.mu.Unlock()
-		st.bump(s)
+		st.markViewDirty(s)
 		return
 	}
 	if cmd.IsAI || cmd.ID == "ai-image" {
@@ -147,7 +147,7 @@ func (st *Page) executeSlashCommand(s *shell.Shell, noteID, blockID string, cmd 
 				st.commitInlineBlockEdit(s, noteID, blockID, prefix)
 			}
 		}
-		st.bump(s)
+		st.markViewDirty(s)
 	default:
 		blk := st.insertSlashBlock(s, noteID, cmd.Kind)
 		if cmd.Kind == protocol.BlockKindTypeHeading && cmd.HeadingLevel > 0 && blk.Kind.Heading != nil {
@@ -195,7 +195,7 @@ func (st *Page) optimisticRenameNote(s *shell.Shell, noteID, rawTitle string) bo
 	st.LastStatusMsg = "已重命名为 " + newTitle
 	tg := st.ensureTasksLocked()
 	st.mu.Unlock()
-	st.bump(s)
+	st.markViewDirty(s)
 	if s == nil || s.Bridge == nil {
 		return true
 	}
@@ -244,7 +244,7 @@ func (st *Page) optimisticRenameNote(s *shell.Shell, noteID, rawTitle string) bo
 			if s.Toasts != nil {
 				s.Toasts.Push(time.Now(), "重命名失败", err.Error(), design.TagToneBad, 4*time.Second)
 			}
-			st.bump(s)
+			st.markViewDirty(s)
 		}
 		if platform.IsAppRunning() && s.Host != nil && s.Host.MainWindow() != nil {
 			s.Host.Update(applyUI)
@@ -312,7 +312,7 @@ func (st *Page) optimisticMoveNote(s *shell.Shell, noteID, newParentID string) b
 	st.LastStatusMsg = "已移动笔记目录"
 	tg := st.ensureTasksLocked()
 	st.mu.Unlock()
-	st.bump(s)
+	st.markViewDirty(s)
 	if s == nil || s.Bridge == nil {
 		return true
 	}
@@ -340,7 +340,7 @@ func (st *Page) optimisticMoveNote(s *shell.Shell, noteID, newParentID string) b
 			if s.Toasts != nil {
 				s.Toasts.Push(time.Now(), "移动目录失败", err.Error(), design.TagToneBad, 4*time.Second)
 			}
-			st.bump(s)
+			st.markViewDirty(s)
 		}
 		if platform.IsAppRunning() && s.Host != nil && s.Host.MainWindow() != nil {
 			s.Host.Update(applyUI)
@@ -420,7 +420,7 @@ func (st *Page) softDeleteNote(s *shell.Shell, target noteEntry) string {
 			st.commitSoftDeletedNote(s, trashID)
 		})
 	}
-	st.bump(s)
+	st.markViewDirty(s)
 	return trashID
 }
 
@@ -447,7 +447,7 @@ func (st *Page) restoreSoftDeletedNote(s *shell.Shell, trashID string) bool {
 	if prevSel != "" {
 		st.SelectedNoteID.Set(prevSel)
 	}
-	st.bump(s)
+	st.markViewDirty(s)
 	return true
 }
 
@@ -514,7 +514,7 @@ func (st *Page) softDeleteNoteFile(s *shell.Shell, noteID string, meta protocol.
 			st.commitSoftDeletedNoteFile(s, trashID)
 		})
 	}
-	st.bump(s)
+	st.markViewDirty(s)
 	return trashID
 }
 
@@ -542,7 +542,7 @@ func (st *Page) restoreSoftDeletedNoteFile(s *shell.Shell, trashID string) bool 
 	if rec.Content != "" {
 		st.FileEditorDraft.Set(rec.Content)
 	}
-	st.bump(s)
+	st.markViewDirty(s)
 	return true
 }
 
@@ -569,7 +569,7 @@ func (st *Page) commitSoftDeletedNoteFile(s *shell.Shell, trashID string) {
 	}
 	st.mu.Unlock()
 	if failed {
-		st.bump(s)
+		st.markViewDirty(s)
 	}
 }
 
@@ -670,7 +670,7 @@ func (st *Page) relinkMediaBlockPath(s *shell.Shell, noteID, blockID, newPath st
 	if found {
 		_ = st.applyDocOps(s, noteID, []protocol.DocMutationOp{{Op: protocol.DocMutationOpUpdateBlock, UpdateBlock: &protocol.DocMutationUpdateBlock{Block: updated}}}, "relink media "+blockID)
 	}
-	st.bump(s)
+	st.markViewDirty(s)
 	return found
 }
 
@@ -809,7 +809,7 @@ func (st *Page) scheduleNoteBacklinksLoad(s *shell.Shell, noteID string) {
 	tg := st.ensureTasksLocked()
 	st.mu.Unlock()
 	load := func() {
-		res, err := shell.CallRPC[protocol.EntityLinkListResult](context.Background(), s, protocol.EndpointNoteLinkList, protocol.EntityLinkListRequest{EntityKind: protocol.EntityKindNote, EntityId: noteID})
+		res, err := shell.CallServer[protocol.EntityLinkListResult](context.Background(), s, protocol.EndpointNoteLinkList, protocol.EntityLinkListRequest{EntityKind: protocol.EntityKindNote, EntityId: noteID})
 		if err != nil {
 			return
 		}

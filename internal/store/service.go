@@ -156,13 +156,13 @@ func (s *Service) CreateNoteCommit(ctx context.Context, commit NoteCreateCommit)
 	_, _, err := db.RunTx(ctx, s.Database.Pool(), func(tx *db.Tx) (struct{}, error) {
 		noteID := commit.Note.ID
 		ty := commit.Note.NoteType
-		if err := addNoteImpl(ctx, tx, commit.Note); err != nil {
+		if err := addNoteOn(ctx, tx, commit.Note); err != nil {
 			return struct{}{}, err
 		}
-		if err := addNoteVersionImpl(ctx, tx, commit.Version); err != nil {
+		if err := addNoteVersionOn(ctx, tx, commit.Version); err != nil {
 			return struct{}{}, err
 		}
-		if err := upsertCollabSnapshotImpl(ctx, tx, noteID, commit.DocSnapshot, commit.At); err != nil {
+		if err := upsertCollabSnapshotOn(ctx, tx, noteID, commit.DocSnapshot, commit.At); err != nil {
 			return struct{}{}, err
 		}
 		if err := setNoteSeqExec(ctx, tx, noteID, 1, commit.At); err != nil {
@@ -178,7 +178,7 @@ func (s *Service) CreateNoteCommit(ctx context.Context, commit NoteCreateCommit)
 				return struct{}{}, err
 			}
 		}
-		if err := addFileChangeImpl(ctx, tx, noteID, 1, commit.Actor, commit.Frontiers, commit.Paths, nil, commit.At); err != nil {
+		if err := addFileChangeOn(ctx, tx, noteID, 1, commit.Actor, commit.Frontiers, commit.Paths, nil, commit.At); err != nil {
 			return struct{}{}, err
 		}
 		if _, err := s.syncNoteLinksInTx(ctx, tx, noteID, ty, commit.ParsedLinks, commit.SyncPreview, nil, commit.Actor, commit.At); err != nil {
@@ -194,7 +194,7 @@ func (s *Service) CreateNoteCommit(ctx context.Context, commit NoteCreateCommit)
 // file change log, optional accepted suggestion, parsed links, preview, and acceptance progress).
 func (s *Service) CommitNoteEdit(ctx context.Context, commit NoteCommitInput) (bool, error) {
 	res, _, err := db.RunTx(ctx, s.Database.Pool(), func(tx *db.Tx) (bool, error) {
-		if err := upsertCollabSnapshotImpl(ctx, tx, commit.NoteID, commit.DocSnapshot, commit.At); err != nil {
+		if err := upsertCollabSnapshotOn(ctx, tx, commit.NoteID, commit.DocSnapshot, commit.At); err != nil {
 			return false, err
 		}
 		if commit.NewTitle != nil {
@@ -210,11 +210,11 @@ func (s *Service) CommitNoteEdit(ctx context.Context, commit NoteCommitInput) (b
 				return false, err
 			}
 		}
-		if err := addFileChangeImpl(ctx, tx, commit.NoteID, commit.NewSeq, commit.Actor, commit.Frontiers, commit.WrittenPaths, commit.DeletedPaths, commit.At); err != nil {
+		if err := addFileChangeOn(ctx, tx, commit.NoteID, commit.NewSeq, commit.Actor, commit.Frontiers, commit.WrittenPaths, commit.DeletedPaths, commit.At); err != nil {
 			return false, err
 		}
 		if commit.AcceptedSuggestion != nil {
-			if err := resolveSuggestionImpl(ctx, tx, commit.AcceptedSuggestion.SuggestionID, protocol.SuggestionStatusAccepted, commit.At, commit.AcceptedSuggestion.Resolver); err != nil {
+			if err := resolveSuggestionOn(ctx, tx, commit.AcceptedSuggestion.SuggestionID, protocol.SuggestionStatusAccepted, commit.At, commit.AcceptedSuggestion.Resolver); err != nil {
 				return false, err
 			}
 		}
@@ -234,7 +234,7 @@ func (s *Service) CommitNoteEdit(ctx context.Context, commit NoteCommitInput) (b
 // AddNoteVersion atomically inserts a note_version row and advances note.version.
 func (s *Service) AddNoteVersion(ctx context.Context, ver NewVersion) error {
 	_, _, err := db.RunTx(ctx, s.Database.Pool(), func(tx *db.Tx) (struct{}, error) {
-		if err := addNoteVersionImpl(ctx, tx, ver); err != nil {
+		if err := addNoteVersionOn(ctx, tx, ver); err != nil {
 			return struct{}{}, err
 		}
 		return struct{}{}, setNoteVersionExec(ctx, tx, ver.NoteID, ver.Version, ver.CreatedAt)
@@ -733,8 +733,8 @@ type SessionConfig struct {
 	PermissionMode *protocol.SessionPermissionMode `json:"permissionMode,omitempty"`
 }
 
-// SessionExtra holds runtime session resumption pointers (`agentSession`, active `run`).
-type SessionExtra struct {
+// SessionRuntimeRef holds runtime session resumption pointers (`agentSession`, active `run`).
+type SessionRuntimeRef struct {
 	AgentSession *string `json:"agentSession,omitempty"`
 	Run          *string `json:"run,omitempty"`
 }

@@ -65,7 +65,7 @@ func (sc *Screen) Render(s *shell.Shell) {
 							return
 						}
 						sc.notice.Set("")
-						s.Store.Bump()
+						s.Store.MarkDirty()
 					})
 				})
 			}).

@@ -171,7 +171,7 @@ func (a *Service) SessionOpenWorkspace(ctx context.Context, req protocol.Session
 		}
 	}
 	// Always mint VibeValley's own internal session ID ("sess_...") for new sessions;
-	// external runtime conversation/thread IDs stay isolated in SessionExtra.AgentSession.
+	// external runtime conversation/thread IDs stay isolated in SessionRuntimeRef.AgentSession.
 	id := core.PrefixedID("sess")
 	name := rt
 	if req.Title != nil && strings.TrimSpace(*req.Title) != "" {
@@ -336,7 +336,7 @@ func (a *Service) startLiveTurn(
 		}
 	}
 	a.mu.Unlock()
-	extra, _ := a.sessionRepo.Extra(ctx, s.Id)
+	extra, _ := a.sessionRepo.RuntimeRef(ctx, s.Id)
 	var resumeID *string
 	if extra != nil && extra.AgentSession != nil && strings.TrimSpace(*extra.AgentSession) != "" {
 		rid := strings.TrimSpace(*extra.AgentSession)

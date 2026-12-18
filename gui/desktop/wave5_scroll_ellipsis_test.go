@@ -61,7 +61,7 @@ func TestWave5ScrollRetentionOnBoardKanbanSliceTick(t *testing.T) {
 
 	// Simulate reactive slice tick + shell bump; scroll position MUST NOT snap back to 0.
 	sh.BoardSeq.Set(sh.BoardSeq.Peek() + 1)
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 
 	afterY := laneState.Y()
@@ -125,7 +125,7 @@ func TestWave5ScrollRetentionOnInboxRouteSliceTick(t *testing.T) {
 
 	// Simulate reactive slice tick + shell bump; ScrollView outside Dynamic must keep scrollY > 0.
 	sh.InboxSeq.Set(sh.InboxSeq.Peek() + 1)
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 
 	afterY := inboxScroll.Y()

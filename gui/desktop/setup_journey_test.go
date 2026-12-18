@@ -343,7 +343,7 @@ func TestTeammateSetupActions(t *testing.T) {
 	tc.settle()
 	tc.expect("agent-create-required", false)
 	wb.Agents.Search.Set("系统架构师")
-	sh.Bump()
+	sh.MarkDirty()
 	tc.settle()
 	tc.click("Adopt Template architect")
 	if len(wb.Agents.Agents()) != len(all)+1 || wb.Agents.HighlightedAgentID() != "installed-architect" {

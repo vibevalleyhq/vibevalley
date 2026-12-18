@@ -100,12 +100,12 @@ func New() *Page {
 	}
 }
 
-func (pg *Page) bump(s *shell.Shell) {
+func (pg *Page) markViewDirty(s *shell.Shell) {
 	if pg.rev != nil {
 		pg.rev.Set(pg.rev.Peek() + 1)
 	}
 	if s != nil {
-		s.Bump()
+		s.MarkDirty()
 	}
 }
 

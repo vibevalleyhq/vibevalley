@@ -59,14 +59,14 @@ func TestVV023AndVV029RunRPCAsyncAndWorkbenchCloseIsolation(t *testing.T) {
 	}
 
 	called := false
-	wb1.RunRPCAsync(sh1, "test-op", 2*time.Second, protocol.EndpointChannelMarkRead.Op(), nil, func(_ bridge.CallReply, err error) {
+	wb1.RunServerAction(sh1, "test-op", 2*time.Second, protocol.EndpointChannelMarkRead.Op(), nil, func(_ bridge.CallReply, err error) {
 		if err != nil {
-			t.Errorf("unexpected RunRPCAsync error: %v", err)
+			t.Errorf("unexpected RunServerAction error: %v", err)
 		}
 		called = true
 	})
 	if !called || len(stub1.CallOps()) == 0 {
-		t.Fatalf("expected RunRPCAsync to invoke Bridge.Call and callback")
+		t.Fatalf("expected RunServerAction to invoke Bridge.Call and callback")
 	}
 
 	// Close shuts down cleanly without panicking.

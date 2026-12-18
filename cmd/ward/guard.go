@@ -826,7 +826,7 @@ func scanDiskBuildTaggedPurego(absRoot string, patterns []string, loadedFiles ma
 //  1. no-raw-vibevalley-env: forbid os.Getenv/os.LookupEnv("VIBEVALLEY_*"|"DEEPSEEK_*") outside internal/env, pkg/*, and gui/design.
 //  2. no-raw-settings-secret: forbid reading protocol.Settings.DeepseekApiKey or ProviderConnection/MediaAccount.ApiKey outside svc/setting and protocol.
 //  3. no-assigned-agent-ui: forbid reading or writing protocol.Issue.AssignedAgent inside gui/* and internal/server/svc/* (Owner-only model).
-//  4. no-sync-ui-rpc: forbid synchronous Bridge.Call(...) and unbounded CallRPC(context.Background(), ...) in migrated UI packages (agents/runtimes) and OnClick closures in gui/components.
+//  4. no-sync-ui-rpc: forbid synchronous Bridge.Call(...) and unbounded CallServer(context.Background(), ...) in migrated UI packages (agents/runtimes) and OnClick closures in gui/components.
 func checkSSOTInvariants(pkg *packages.Package, file *ast.File, rp, rel string, importAliases map[string]string, allowLines allowSet, report *GuardReport) {
 	if isPkgOrSub(rp, "cmd/ward") {
 		return
@@ -945,7 +945,7 @@ func checkNoSyncUIRPCCall(pkg *packages.Package, call *ast.CallExpr, rel string,
 			File:    rel,
 			Line:    line,
 			Message: "synchronous Bridge.Call blocks the MyGo UI thread",
-			Fix:     "Use shell.CallRPCAsync, s.RunRPCAsync, s.RunAsync with a timeout context, or gui/state.CatalogStore SWR queries.",
+			Fix:     "Use shell.RequestServer, s.RunServerAction, s.RunBackground with a timeout context, or gui/state.CatalogStore SWR queries.",
 		})
 		return
 	}
@@ -957,7 +957,7 @@ func checkNoSyncUIRPCCall(pkg *packages.Package, call *ast.CallExpr, rel string,
 		baseFun = idx.X
 	}
 	sel, ok := baseFun.(*ast.SelectorExpr)
-	if !ok || sel.Sel.Name != "CallRPC" || len(call.Args) == 0 {
+	if !ok || sel.Sel.Name != "CallServer" || len(call.Args) == 0 {
 		return
 	}
 	argCall, ok := call.Args[0].(*ast.CallExpr)
@@ -973,8 +973,8 @@ func checkNoSyncUIRPCCall(pkg *packages.Package, call *ast.CallExpr, rel string,
 		Package: pkg.PkgPath,
 		File:    rel,
 		Line:    line,
-		Message: fmt.Sprintf("unbounded synchronous shell.CallRPC(context.%s(), ...) risks freezing the UI thread", argSel.Sel.Name),
-		Fix:     "Use shell.CallRPCAsync on UI handlers, or pass a timeout-bounded context inside s.RunAsync.",
+		Message: fmt.Sprintf("unbounded synchronous shell.CallServer(context.%s(), ...) risks freezing the UI thread", argSel.Sel.Name),
+		Fix:     "Use shell.RequestServer on UI handlers, or pass a timeout-bounded context inside s.RunBackground.",
 	})
 }
 

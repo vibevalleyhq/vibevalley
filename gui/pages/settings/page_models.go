@@ -262,7 +262,7 @@ func (pg *Page) undoModels(s *shell.Shell) {
 	pg.extraMu.Unlock()
 	flushWrites(writes)
 	if s != nil {
-		s.Bump()
+		s.MarkDirty()
 	}
 }
 
@@ -275,7 +275,7 @@ func (pg *Page) saveModels(s *shell.Shell, onSaved func()) {
 	ex.modelsNotice = ""
 	pg.extraMu.Unlock()
 	if s != nil {
-		s.Bump()
+		s.MarkDirty()
 	}
 	if s == nil || s.Bridge == nil {
 		pg.extraMu.Lock()
@@ -287,7 +287,7 @@ func (pg *Page) saveModels(s *shell.Shell, onSaved func()) {
 		}
 		return
 	}
-	shell.CallRPCAsync(s, "models-save", 10*time.Second, protocol.EndpointProviderUpdate, upd, func(ps protocol.ProviderStatus, err error) {
+	shell.RequestServer(s, "models-save", 10*time.Second, protocol.EndpointProviderUpdate, upd, func(ps protocol.ProviderStatus, err error) {
 		var writes []func()
 		pg.extraMu.Lock()
 		ex.modelsBusy = false
@@ -309,7 +309,7 @@ func (pg *Page) saveModels(s *shell.Shell, onSaved func()) {
 		}
 		pg.extraMu.Unlock()
 		flushWrites(writes)
-		s.Bump()
+		s.MarkDirty()
 		if err == nil && onSaved != nil {
 			onSaved()
 		}
@@ -356,7 +356,7 @@ func (pg *Page) switchModel(s *shell.Shell, scene protocol.ProviderScene, b prot
 		if undo {
 			pg.flashAutosave(s, locales.NotesSaved())
 		} else {
-			s.Bump()
+			s.MarkDirty()
 		}
 	})
 }
@@ -464,7 +464,7 @@ func (pg *Page) renderModelsPanel(s *shell.Shell, p design.Palette) {
 				pg.saveModels(s, func() { pg.flashAutosave(s, "") })
 			} else {
 				ex.modelsDirtySig.Set(true)
-				s.Bump()
+				s.MarkDirty()
 			}
 		},
 		OnRemoveSearchKey: func(removing bool) {
@@ -473,7 +473,7 @@ func (pg *Page) renderModelsPanel(s *shell.Shell, p design.Palette) {
 			ex.modelsNotice = ""
 			pg.extraMu.Unlock()
 			ex.modelsDirtySig.Set(true)
-			s.Bump()
+			s.MarkDirty()
 		},
 		OnSave: func() { pg.saveModels(s, func() { pg.flashAutosave(s, "") }) },
 		OnUndo: func() { pg.undoModels(s) },

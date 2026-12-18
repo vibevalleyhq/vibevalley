@@ -70,7 +70,7 @@ func (pg *Page) loadSessionEvents(s *shell.Shell, sid string, older bool) {
 		BeforeSeq:  beforeSeq,
 		RecentRuns: &recent,
 	}
-	shell.CallRPCAsync(s, "session-events-"+sid, defaultRPCTimeout, protocol.EndpointSessionEventList, req, func(page protocol.SessionEventPage, err error) {
+	shell.RequestServer(s, "session-events-"+sid, defaultRPCTimeout, protocol.EndpointSessionEventList, req, func(page protocol.SessionEventPage, err error) {
 		pg.mu.Lock()
 		cur := pg.EventPages[sid]
 		if cur == nil {
@@ -98,7 +98,7 @@ func (pg *Page) loadSessionEvents(s *shell.Shell, sid string, older bool) {
 			cur.Projection = coretraj.ProjectTrajectory(merged, time.Now().UnixMilli())
 		}
 		pg.mu.Unlock()
-		s.Bump()
+		s.MarkDirty()
 	})
 }
 
@@ -145,7 +145,7 @@ func (pg *Page) loadSessionApprovals(s *shell.Shell, sid string) {
 
 	idCopy := sid
 	req := protocol.SessionApprovalListInput{Id: &idCopy}
-	shell.CallRPCAsync(s, "session-approvals-"+sid, defaultRPCTimeout, protocol.EndpointSessionApprovalList, req, func(list []protocol.SessionApproval, err error) {
+	shell.RequestServer(s, "session-approvals-"+sid, defaultRPCTimeout, protocol.EndpointSessionApprovalList, req, func(list []protocol.SessionApproval, err error) {
 		pg.mu.Lock()
 		pg.ApprovalsLoading[sid] = false
 		pg.ApprovalsLoaded[sid] = true
@@ -153,7 +153,7 @@ func (pg *Page) loadSessionApprovals(s *shell.Shell, sid string) {
 			pg.Approvals[sid] = list
 		}
 		pg.mu.Unlock()
-		s.Bump()
+		s.MarkDirty()
 	})
 }
 
@@ -176,9 +176,9 @@ func (pg *Page) runGuardedSessionOp(
 	}
 	busy[busyKey] = true
 	pg.mu.Unlock()
-	s.Bump()
+	s.MarkDirty()
 
-	s.RunRPCAsync(taskName, defaultRPCTimeout, op, req, func(_ bridge.CallReply, err error) {
+	s.RunServerAction(taskName, defaultRPCTimeout, op, req, func(_ bridge.CallReply, err error) {
 		pg.mu.Lock()
 		delete(busy, busyKey)
 		if err == nil && onSuccessLocked != nil {
@@ -190,7 +190,7 @@ func (pg *Page) runGuardedSessionOp(
 		} else if onSuccessUI != nil {
 			onSuccessUI()
 		}
-		s.Bump()
+		s.MarkDirty()
 	})
 }
 
@@ -236,9 +236,9 @@ func (pg *Page) compactSession(s *shell.Shell, sid string) {
 	}
 	pg.CompactBusy[sid] = true
 	pg.mu.Unlock()
-	s.Bump()
+	s.MarkDirty()
 
-	shell.CallRPCAsync(s, "session-compact-"+sid, 30*time.Second, protocol.EndpointSessionCompact, protocol.SessionCompactInput{Id: sid}, func(res protocol.SessionCompactResult, err error) {
+	shell.RequestServer(s, "session-compact-"+sid, 30*time.Second, protocol.EndpointSessionCompact, protocol.SessionCompactInput{Id: sid}, func(res protocol.SessionCompactResult, err error) {
 		pg.mu.Lock()
 		delete(pg.CompactBusy, sid)
 		if err == nil {
@@ -249,7 +249,7 @@ func (pg *Page) compactSession(s *shell.Shell, sid string) {
 		if err != nil {
 			s.NotifyError("Compact context failed", err)
 		}
-		s.Bump()
+		s.MarkDirty()
 	})
 }
 
@@ -297,13 +297,13 @@ func (pg *Page) loadChildTranscript(s *shell.Shell, sid, threadID string) {
 	st = &childTranscriptState{Loading: true}
 	pg.ChildTranscripts[key] = st
 	pg.mu.Unlock()
-	s.Bump()
+	s.MarkDirty()
 
 	req := protocol.SessionChildTranscriptInput{
 		Id:             sid,
 		ConversationId: threadID,
 	}
-	shell.CallRPCAsync(s, "session-child-"+threadID, defaultRPCTimeout, protocol.EndpointSessionChildTranscript, req, func(tr protocol.SessionChildTranscript, err error) {
+	shell.RequestServer(s, "session-child-"+threadID, defaultRPCTimeout, protocol.EndpointSessionChildTranscript, req, func(tr protocol.SessionChildTranscript, err error) {
 		pg.mu.Lock()
 		cur := pg.ChildTranscripts[key]
 		if cur == nil {
@@ -319,7 +319,7 @@ func (pg *Page) loadChildTranscript(s *shell.Shell, sid, threadID string) {
 			cur.Err = ""
 		}
 		pg.mu.Unlock()
-		s.Bump()
+		s.MarkDirty()
 	})
 }
 

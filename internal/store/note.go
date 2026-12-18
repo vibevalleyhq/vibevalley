@@ -21,7 +21,7 @@ func newNoteService(d *Database) *NoteService {
 	return &NoteService{db: d, locks: db.NewKeyLock[string]()}
 }
 
-func getNoteImpl(ctx context.Context, exec db.Executor, id string) (*NoteRow, error) {
+func getNoteOn(ctx context.Context, exec db.Executor, id string) (*NoteRow, error) {
 	var (
 		row sqlitegen.Note
 		err error
@@ -73,7 +73,7 @@ func setNotePreviewExec(ctx context.Context, exec db.Executor, id string, previe
 	return wrapErr("note.update.preview_json", sqliteQ(exec).NoteSetPreview(ctx, arg))
 }
 
-func addNoteImpl(ctx context.Context, exec db.Executor, params NewNote) error {
+func addNoteOn(ctx context.Context, exec db.Executor, params NewNote) error {
 	var previewNS sql.NullString
 	if params.Preview != nil {
 		encoded, err := db.EncodeJSON(params.Preview)
@@ -92,7 +92,7 @@ func addNoteImpl(ctx context.Context, exec db.Executor, params NewNote) error {
 	return wrapErr("note.add", sqliteQ(exec).NoteInsert(ctx, arg))
 }
 
-func addNoteVersionImpl(ctx context.Context, exec db.Executor, params NewVersion) error {
+func addNoteVersionOn(ctx context.Context, exec db.Executor, params NewVersion) error {
 	arg := sqlitegen.NoteInsertVersionParams{
 		NoteID: params.NoteID, Version: params.Version, StorageID: params.StorageID, Size: params.Size,
 		Note: sql.NullString{String: params.Note, Valid: true},
@@ -101,12 +101,12 @@ func addNoteVersionImpl(ctx context.Context, exec db.Executor, params NewVersion
 	return wrapErr("note.add_version", sqliteQ(exec).NoteInsertVersion(ctx, arg))
 }
 
-func upsertCollabSnapshotImpl(ctx context.Context, exec db.Executor, noteID string, snapshot []byte, updatedAt int64) error {
+func upsertCollabSnapshotOn(ctx context.Context, exec db.Executor, noteID string, snapshot []byte, updatedAt int64) error {
 	arg := sqlitegen.NoteUpsertCollabSnapshotParams{NoteID: noteID, Snapshot: snapshot, UpdatedAt: updatedAt}
 	return wrapErr("note.upsert_collab_snapshot", sqliteQ(exec).NoteUpsertCollabSnapshot(ctx, arg))
 }
 
-func addFileChangeImpl(ctx context.Context, exec db.Executor, noteID string, seq int64, actor string, frontiers *string, paths, deleted []string, createdAt int64) error {
+func addFileChangeOn(ctx context.Context, exec db.Executor, noteID string, seq int64, actor string, frontiers *string, paths, deleted []string, createdAt int64) error {
 	if paths == nil {
 		paths = []string{}
 	}
@@ -128,7 +128,7 @@ func addFileChangeImpl(ctx context.Context, exec db.Executor, noteID string, seq
 	return wrapErr("note.add_file_change", sqliteQ(exec).NoteInsertFileChange(ctx, arg))
 }
 
-func resolveSuggestionImpl(ctx context.Context, exec db.Executor, id string, status protocol.SuggestionStatus, at int64, by string) error {
+func resolveSuggestionOn(ctx context.Context, exec db.Executor, id string, status protocol.SuggestionStatus, at int64, by string) error {
 	arg := sqlitegen.NoteResolveSuggestionParams{
 		Status:     string(status),
 		ResolvedAt: sql.NullInt64{Int64: at, Valid: true},
@@ -138,7 +138,7 @@ func resolveSuggestionImpl(ctx context.Context, exec db.Executor, id string, sta
 	return wrapErr("note.resolve_suggestion", sqliteQ(exec).NoteResolveSuggestion(ctx, arg))
 }
 
-func listLinkedNotesImpl(ctx context.Context, exec db.Executor, sourceKind protocol.EntityKind, sourceID string, noteType *protocol.NoteType) ([]NoteRow, error) {
+func listLinkedNotesOn(ctx context.Context, exec db.Executor, sourceKind protocol.EntityKind, sourceID string, noteType *protocol.NoteType) ([]NoteRow, error) {
 	arg := sqlitegen.NoteListLinkedIDsParams{SourceKind: string(sourceKind), SourceID: sourceID}
 	var (
 		linkedIDs []string
@@ -177,15 +177,15 @@ func listLinkedNotesImpl(ctx context.Context, exec db.Executor, sourceKind proto
 }
 
 func (s *NoteService) Get(ctx context.Context, id string) (*NoteRow, error) {
-	return getNoteImpl(ctx, s.db.reader(), id)
+	return getNoteOn(ctx, s.db.reader(), id)
 }
 
 func (s *NoteService) AddInTx(ctx context.Context, tx *db.Tx, params NewNote) error {
-	return addNoteImpl(ctx, tx, params)
+	return addNoteOn(ctx, tx, params)
 }
 
 func (s *NoteService) AddVersionInTx(ctx context.Context, tx *db.Tx, params NewVersion) error {
-	return addNoteVersionImpl(ctx, tx, params)
+	return addNoteVersionOn(ctx, tx, params)
 }
 
 func (s *NoteService) Versions(ctx context.Context, noteID string) ([]VersionRow, error) {
@@ -269,7 +269,7 @@ func (s *NoteService) AddSuggestion(ctx context.Context, sug StoredSuggestion) e
 }
 
 func (s *NoteService) ResolveSuggestion(ctx context.Context, id string, status protocol.SuggestionStatus, at int64, by string) error {
-	return resolveSuggestionImpl(ctx, s.db.writer(), id, status, at, by)
+	return resolveSuggestionOn(ctx, s.db.writer(), id, status, at, by)
 }
 
 func (s *NoteService) StoredSuggestion(ctx context.Context, id string) (*StoredSuggestion, error) {
@@ -348,15 +348,15 @@ func (s *NoteService) ListCollabSnapshots(ctx context.Context, limit int) ([]Col
 }
 
 func (s *NoteService) UpsertCollabSnapshot(ctx context.Context, noteID string, snapshot []byte, updatedAt int64) error {
-	return upsertCollabSnapshotImpl(ctx, s.db.writer(), noteID, snapshot, updatedAt)
+	return upsertCollabSnapshotOn(ctx, s.db.writer(), noteID, snapshot, updatedAt)
 }
 
 func (s *NoteService) UpsertCollabSnapshotInTx(ctx context.Context, tx *db.Tx, noteID string, snapshot []byte, updatedAt int64) error {
-	return upsertCollabSnapshotImpl(ctx, tx, noteID, snapshot, updatedAt)
+	return upsertCollabSnapshotOn(ctx, tx, noteID, snapshot, updatedAt)
 }
 
 func (s *NoteService) AddFileChangeInTx(ctx context.Context, tx *db.Tx, noteID string, seq int64, actor string, frontiers *string, paths, deleted []string, createdAt int64) error {
-	return addFileChangeImpl(ctx, tx, noteID, seq, actor, frontiers, paths, deleted, createdAt)
+	return addFileChangeOn(ctx, tx, noteID, seq, actor, frontiers, paths, deleted, createdAt)
 }
 
 func (s *NoteService) FileChangesAfter(ctx context.Context, noteID string, seq int64, limit int) ([]FileChangeRow, error) {
@@ -389,11 +389,11 @@ func (s *NoteService) FileChangesAfter(ctx context.Context, noteID string, seq i
 }
 
 func (s *NoteService) ListInChannel(ctx context.Context, channelID string, noteType *protocol.NoteType) ([]NoteRow, error) {
-	return listLinkedNotesImpl(ctx, s.db.reader(), protocol.EntityKindChannel, channelID, noteType)
+	return listLinkedNotesOn(ctx, s.db.reader(), protocol.EntityKindChannel, channelID, noteType)
 }
 
 func (s *NoteService) ListForIssue(ctx context.Context, issueID string, noteType *protocol.NoteType) ([]NoteRow, error) {
-	return listLinkedNotesImpl(ctx, s.db.reader(), protocol.EntityKindIssue, issueID, noteType)
+	return listLinkedNotesOn(ctx, s.db.reader(), protocol.EntityKindIssue, issueID, noteType)
 }
 
 func (s *NoteService) ListChildren(ctx context.Context, parentID *string, noteType *protocol.NoteType) ([]NoteRow, error) {
@@ -536,7 +536,7 @@ func setNoteParentOrderConn(ctx context.Context, exec db.Executor, id string, pa
 		if pid == id {
 			return errRefused("note cannot be its own parent")
 		}
-		parentRow, err := getNoteImpl(ctx, exec, pid)
+		parentRow, err := getNoteOn(ctx, exec, pid)
 		if err != nil {
 			return err
 		}
@@ -554,7 +554,7 @@ func setNoteParentOrderConn(ctx context.Context, exec db.Executor, id string, pa
 				break
 			}
 			visited[anc] = struct{}{}
-			ancRow, err := getNoteImpl(ctx, exec, anc)
+			ancRow, err := getNoteOn(ctx, exec, anc)
 			if err != nil {
 				return err
 			}

@@ -22,9 +22,9 @@ func (st *Page) fetchNoteCollabData(s *shell.Shell, noteID string) {
 		return
 	}
 	nid := protocol.NoteId(noteID)
-	comments, cErr := shell.CallRPC[[]protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentList, protocol.NoteCommentListInput{ID: nid})
-	presences, pErr := shell.CallRPC[[]protocol.NotePresence](context.Background(), s, protocol.EndpointNotePresenceList, protocol.NotePresenceFollowRequest{ID: nid})
-	sugs, sErr := shell.CallRPC[[]protocol.Suggestion](context.Background(), s, protocol.EndpointNoteSuggestionList, protocol.NoteSuggestionListInput{ID: nid})
+	comments, cErr := shell.CallServer[[]protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentList, protocol.NoteCommentListInput{ID: nid})
+	presences, pErr := shell.CallServer[[]protocol.NotePresence](context.Background(), s, protocol.EndpointNotePresenceList, protocol.NotePresenceFollowRequest{ID: nid})
+	sugs, sErr := shell.CallServer[[]protocol.Suggestion](context.Background(), s, protocol.EndpointNoteSuggestionList, protocol.NoteSuggestionListInput{ID: nid})
 
 	st.mu.Lock()
 	ux := st.uxLocked()
@@ -161,7 +161,7 @@ func (st *Page) submitInlineCommentDraft(s *shell.Shell, noteID string, draft bi
 	var created protocol.NoteCommentThread
 	var rpcOK bool
 	if s != nil && s.Bridge != nil && noteID != "" {
-		if th, err := shell.CallRPC[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentCreate, protocol.NoteCommentCreateInput{
+		if th, err := shell.CallServer[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentCreate, protocol.NoteCommentCreateInput{
 			ID:          protocol.NoteId(noteID),
 			BlockId:     draft.BlockID,
 			StartOffset: draft.StartOffset,
@@ -236,7 +236,7 @@ func (st *Page) replyInlineComment(s *shell.Shell, noteID, commentID, body strin
 	}
 	var updated *protocol.NoteCommentThread
 	if s != nil && s.Bridge != nil && noteID != "" {
-		if th, err := shell.CallRPC[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentReply, protocol.NoteCommentReplyInput{
+		if th, err := shell.CallServer[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentReply, protocol.NoteCommentReplyInput{
 			ID:        protocol.NoteId(noteID),
 			CommentId: protocol.NoteCommentId(commentID),
 			Body:      body,
@@ -266,7 +266,7 @@ func (st *Page) resolveInlineComment(s *shell.Shell, noteID, commentID string, r
 	}
 	var updated *protocol.NoteCommentThread
 	if s != nil && s.Bridge != nil && noteID != "" {
-		if th, err := shell.CallRPC[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentResolve, protocol.NoteCommentResolveInput{
+		if th, err := shell.CallServer[protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentResolve, protocol.NoteCommentResolveInput{
 			ID:        protocol.NoteId(noteID),
 			CommentId: protocol.NoteCommentId(commentID),
 			Resolved:  resolved,
@@ -538,7 +538,7 @@ func (st *Page) renderNotesCollabRail(
 					st.mu.Lock()
 					st.ActiveTab = notesTabMarkdown
 					st.mu.Unlock()
-					st.bump(s)
+					st.markViewDirty(s)
 				}).
 				Children(func() {
 					design.Icon("thread", 11, p.Faint)

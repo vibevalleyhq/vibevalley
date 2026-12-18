@@ -59,7 +59,7 @@ func (sc *Screen) Render(s *shell.Shell) {
 			func() {
 				s.FarmStage.CycleTimeOfDay()
 				device.HapticSelection()
-				s.Store.Bump()
+				s.Store.MarkDirty()
 			},
 			func() {
 				sc.shopOpen.Set(true)
