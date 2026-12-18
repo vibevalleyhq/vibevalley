@@ -393,19 +393,6 @@ func TestAgentsViewFilterToggleAndTemplateExpand(t *testing.T) {
 		t.Fatalf("expected 14 embedded templates, got %d", len(st.Templates()))
 	}
 
-	// Filter to Orchestrators only, then back to All.
-	if err := tester.Click("Role Orchestrators"); err != nil {
-		t.Fatalf("click Role Orchestrators: %v", err)
-	}
-	tester.Frame()
-	if st.RoleFilter() != "orchestrator" {
-		t.Fatalf("expected roleFilter=orchestrator, got %q", st.RoleFilter())
-	}
-	if err := tester.Click("Role All"); err != nil {
-		t.Fatalf("click Role All: %v", err)
-	}
-	tester.Frame()
-
 	// Toggle worker-claude enabled -> fires agent.update RPC.
 	if err := tester.Click("Toggle Agent worker-claude"); err != nil {
 		t.Fatalf("click Toggle Agent worker-claude: %v", err)

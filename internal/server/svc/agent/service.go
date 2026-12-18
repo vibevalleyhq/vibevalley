@@ -364,7 +364,7 @@ func (a *Service) saveAgentLocked(ag protocol.Agent) error {
 }
 
 func normalizeAgentDefaults(ag *protocol.Agent) {
-	if ag.Role == "" {
+	if ag.Role == "" || ag.Role == protocol.AgentRoleOrchestrator {
 		ag.Role = protocol.AgentRoleWorker
 	}
 	if ag.Mode == "" {

@@ -43,13 +43,12 @@ func renderAgentDetailStage(
 		rtLabel = ag.Runtime
 	}
 	ready := isAgentRuntimeReady(ag, rtMap)
-	isOrch := ag.Role == protocol.AgentRoleOrchestrator
 
 	myui.Column().
 		Label("agent-detail-card").
 		Style(style.Width(style.Percent(100)), style.Gap(16)).
 		Children(func() {
-			renderAgentHeroHeaderCard(s, p, st, ag, rtLabel, activeSess, confirmDelID, ready, isOrch, zh)
+			renderAgentHeroHeaderCard(s, p, st, ag, rtLabel, activeSess, confirmDelID, ready, zh)
 			renderAgentDetailTabBar(s, p, st, activeTab, notice, noticeIsErr, zh)
 			if notice != "" && noticeIsErr {
 				renderAgentActionErrorBanner(p, notice)
@@ -76,12 +75,9 @@ func renderAgentHeroHeaderCard(
 	st *Page,
 	ag protocol.Agent,
 	rtLabel, activeSess, confirmDelID string,
-	ready, isOrch, zh bool,
+	ready, zh bool,
 ) {
 	avatarHint := agentAvatarHint(ag)
-	if isOrch {
-		avatarHint = "avatar-orchestrator"
-	}
 	myui.Column().Style(
 		style.Width(style.Percent(100)),
 		style.Radius(12),
@@ -92,8 +88,8 @@ func renderAgentHeroHeaderCard(
 		style.Gap(12),
 	).Children(func() {
 		myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Start), style.Justify(style.SpaceBetween), style.Gap(14)).Children(func() {
-			renderAgentIdentitySummary(s, p, ag, rtLabel, avatarHint, ready, isOrch, zh)
-			renderAgentHeroActions(s, p, st, ag, activeSess, confirmDelID, isOrch, zh)
+			renderAgentIdentitySummary(s, p, ag, rtLabel, avatarHint, ready)
+			renderAgentHeroActions(s, p, st, ag, activeSess, confirmDelID, zh)
 		})
 		if confirmDelID == ag.Id {
 			renderAgentDeleteImpactRow(s, p, st, ag)
@@ -106,12 +102,8 @@ func renderAgentIdentitySummary(
 	p design.Palette,
 	ag protocol.Agent,
 	rtLabel, avatarHint string,
-	ready, isOrch, zh bool,
+	ready bool,
 ) {
-	roleLbl := design.PickLocale(zh, "执行队友", "Worker")
-	if isOrch {
-		roleLbl = design.PickLocale(zh, "编排队友", "Orchestrator")
-	}
 	myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Start), style.Gap(12)).Children(func() {
 		design.AgentAvatar(ag.Name, avatarHint, 42, p)
 		myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(5)).Children(func() {
@@ -120,7 +112,6 @@ func renderAgentIdentitySummary(
 				if ag.Code != "" {
 					renderAgentCodeMono("@"+ag.Code, p)
 				}
-				design.Tag(roleLbl, design.TagToneNeutral, p)
 				if ag.Runtime != "" {
 					renderAgentRuntimeBadge(p, ag.Runtime, rtLabel, ready)
 				}
@@ -160,12 +151,10 @@ func renderAgentHeroActions(
 	st *Page,
 	ag protocol.Agent,
 	activeSess, confirmDelID string,
-	isOrch, zh bool,
+	zh bool,
 ) {
 	myui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(8)).Children(func() {
-		if !isOrch {
-			renderAgentEnabledToggle(s, p, st, ag, zh)
-		}
+		renderAgentEnabledToggle(s, p, st, ag, zh)
 		design.ActionButtonWithIcon("chat", locales.AgentsChat(), design.ButtonPrimary, p).OnClick(func() {
 			if st.OnOpenChat != nil {
 				st.OnOpenChat(s, ag.Id)
@@ -183,7 +172,7 @@ func renderAgentHeroActions(
 					}
 				})
 		}
-		if !isOrch && confirmDelID != ag.Id {
+		if confirmDelID != ag.Id {
 			design.IconButton("delete", "agent-delete", false, p).
 				Tooltip(locales.CommonDelete()).
 				OnClick(func() {

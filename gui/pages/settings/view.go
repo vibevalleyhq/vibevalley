@@ -1238,9 +1238,9 @@ func DefaultProviderConfigs() []ProviderConfig {
 
 func defaultIslandAgents() []IslandAgent {
 	return []IslandAgent{
-		{ID: "O-01", Name: "全能主助手", Code: "O-01", Role: "orchestrator"},
-		{ID: "W-01", Name: "Claude Code", Code: "W-01", Role: "backend"},
-		{ID: "W-02", Name: "Codex", Code: "W-02", Role: "fullstack"},
+		{ID: "W-01", Name: "Vivian", Code: "W-01", Role: "vivian"},
+		{ID: "W-02", Name: "Claude Code", Code: "W-02", Role: "backend"},
+		{ID: "W-03", Name: "Codex", Code: "W-03", Role: "fullstack"},
 	}
 }
 

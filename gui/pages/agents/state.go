@@ -32,7 +32,6 @@ type Page struct {
 	agents               []protocol.Agent
 	templates            []protocol.AgentTemplate
 	runtimes             []protocol.RuntimeInfo
-	roleFilter           string // "all" | "orchestrator" | "worker"
 	Search               *myui.Signal[string]
 	sidebarWidth         *myui.Signal[float32]
 	showUnavailable      bool
@@ -61,7 +60,7 @@ type Page struct {
 	confirmDeleteAgentID string
 	lastActionNotice     string
 	lastActionIsErr      bool
-	createRole           string // "" | "orchestrator" | "worker"
+	createOpen           bool
 	createName           *myui.Signal[string]
 	createDuty           *myui.Signal[string]
 	createRuntime        string
@@ -75,7 +74,6 @@ type Page struct {
 // New constructs an Agents page with initialized filter and editor signals.
 func New() *Page {
 	return &Page{
-		roleFilter:           "all",
 		Search:               myui.NewSignal(""),
 		sidebarWidth:         myui.NewSignal[float32](308),
 		detailTab:            "config",
@@ -111,12 +109,6 @@ func (st *Page) Templates() []protocol.AgentTemplate {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	return slices.Clone(st.templates)
-}
-
-func (st *Page) RoleFilter() string {
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	return st.roleFilter
 }
 
 func (st *Page) TemplatesOpen() bool {
@@ -429,23 +421,17 @@ func toggleAgentEnabled(s *shell.Shell, st *Page, id string) {
 	})
 }
 
-func createNewAgent(s *shell.Shell, st *Page, roleStr, name, duty, runtimeID string) {
-	role := protocol.AgentRoleWorker
-	codePrefix := "W"
-	if roleStr == "orchestrator" {
-		role = protocol.AgentRoleOrchestrator
-		codePrefix = "O"
-	}
+func createNewAgent(s *shell.Shell, st *Page, name, duty, runtimeID string) {
 	st.mu.Lock()
 	nextNum := len(st.agents) + 1
 	st.mu.Unlock()
 
 	draft := protocol.Agent{
-		Code:        fmt.Sprintf("%s-%02d", codePrefix, nextNum),
+		Code:        fmt.Sprintf("W-%02d", nextNum),
 		PersonaMode: protocol.PersonaModeAppend,
 		Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
 		Name:        name,
-		Role:        role,
+		Role:        protocol.AgentRoleWorker,
 		Mode:        protocol.AgentExecutionModeManaged,
 		Duty:        duty,
 		Enabled:     true,
@@ -463,7 +449,7 @@ func createNewAgent(s *shell.Shell, st *Page, roleStr, name, duty, runtimeID str
 		st.mu.Lock()
 		st.agents = append(st.agents, got)
 		st.highlightedAgentID = got.Id
-		st.createRole = ""
+		st.createOpen = false
 		st.mu.Unlock()
 		if s.Store != nil && s.Store.Catalog != nil {
 			s.Store.Catalog.UpsertAgent(got)
@@ -506,17 +492,11 @@ func mergeSessionAgents(s *shell.Shell, existing []protocol.Agent) []protocol.Ag
 		}
 		seenID[id] = true
 		seenName[strings.ToLower(sess.Name)] = true
-		role := protocol.AgentRoleWorker
-		code := fmt.Sprintf("W-%02d", len(out)+1)
-		if sess.Orchestrator {
-			role = protocol.AgentRoleOrchestrator
-			code = fmt.Sprintf("O-%02d", len(out)+1)
-		}
 		out = append(out, protocol.Agent{
 			Id:      id,
-			Code:    code,
+			Code:    fmt.Sprintf("W-%02d", len(out)+1),
 			Name:    sess.Name,
-			Role:    role,
+			Role:    protocol.AgentRoleWorker,
 			Mode:    protocol.AgentExecutionModeManaged,
 			Duty:    sess.Brief,
 			Enabled: true,
@@ -543,15 +523,9 @@ func filterAgentsByQuery(list []protocol.Agent, runtimes map[string]protocol.Run
 	return out
 }
 
-func filterTemplatesByRoleAndQuery(list []protocol.AgentTemplate, roleFilter, needle string) []protocol.AgentTemplate {
+func filterTemplatesByQuery(list []protocol.AgentTemplate, needle string) []protocol.AgentTemplate {
 	out := make([]protocol.AgentTemplate, 0, len(list))
 	for _, tpl := range list {
-		if roleFilter == "orchestrator" && tpl.Role != protocol.AgentRoleOrchestrator {
-			continue
-		}
-		if roleFilter == "worker" && tpl.Role == protocol.AgentRoleOrchestrator {
-			continue
-		}
 		if needle != "" {
 			styleTxt := ""
 			if tpl.Style != nil {
@@ -572,9 +546,6 @@ func filterTemplatesByRoleAndQuery(list []protocol.AgentTemplate, roleFilter, ne
 func templateCategoryOf(tpl protocol.AgentTemplate) protocol.TemplateCategory {
 	if tpl.Category != nil && *tpl.Category != "" {
 		return *tpl.Category
-	}
-	if tpl.Role == protocol.AgentRoleOrchestrator {
-		return protocol.TemplateCategoryOrchestration
 	}
 	return protocol.TemplateCategoryEngineering
 }
@@ -613,19 +584,19 @@ func loadEmbeddedAgentTemplates() []protocol.AgentTemplate {
 func defaultSeededAgents() []protocol.Agent {
 	return []protocol.Agent{
 		{
-			Id:      "orchestrator",
-			Code:    "O-01",
-			Name:    "全能主助手",
-			Role:    protocol.AgentRoleOrchestrator,
+			Id:      "worker-vivian",
+			Code:    "W-01",
+			Name:    "Vivian",
+			Role:    protocol.AgentRoleWorker,
 			Mode:    protocol.AgentExecutionModeManaged,
-			Duty:    locales.AgentsUnderstandsGoalsPlansWork(),
+			Duty:    "VibeValley 内置自研编码队友，擅长理解目标、拆解任务并端到端实现",
 			Enabled: true,
-			Runtime: "claude",
+			Runtime: "vivian",
 			Look:    protocol.Look{Avatar: new("avatar-orchestrator")},
 		},
 		{
 			Id:      "worker-claude",
-			Code:    "W-01",
+			Code:    "W-02",
 			Name:    "Claude Code",
 			Role:    protocol.AgentRoleWorker,
 			Mode:    protocol.AgentExecutionModeManaged,
@@ -636,7 +607,7 @@ func defaultSeededAgents() []protocol.Agent {
 		},
 		{
 			Id:      "worker-codex",
-			Code:    "W-02",
+			Code:    "W-03",
 			Name:    "Codex",
 			Role:    protocol.AgentRoleWorker,
 			Mode:    protocol.AgentExecutionModeManaged,
@@ -647,7 +618,7 @@ func defaultSeededAgents() []protocol.Agent {
 		},
 		{
 			Id:      "worker-opencode",
-			Code:    "W-03",
+			Code:    "W-04",
 			Name:    "opencode",
 			Role:    protocol.AgentRoleWorker,
 			Mode:    protocol.AgentExecutionModeManaged,
@@ -657,19 +628,8 @@ func defaultSeededAgents() []protocol.Agent {
 			Look:    protocol.Look{Avatar: new("avatar-fullstack")},
 		},
 		{
-			Id:      "worker-vivian",
-			Code:    "W-07",
-			Name:    "Vivian",
-			Role:    protocol.AgentRoleWorker,
-			Mode:    protocol.AgentExecutionModeManaged,
-			Duty:    "Vivian 是 VibeValley 内置的自研编码队友（DeepSeek），跑在 server 进程里。",
-			Enabled: true,
-			Runtime: "vivian",
-			Look:    protocol.Look{Avatar: new("avatar-designer")},
-		},
-		{
 			Id:      "worker-grok",
-			Code:    "W-10",
+			Code:    "W-05",
 			Name:    "Grok",
 			Role:    protocol.AgentRoleWorker,
 			Mode:    protocol.AgentExecutionModeManaged,
@@ -680,18 +640,18 @@ func defaultSeededAgents() []protocol.Agent {
 		},
 		{
 			Id:      "worker-kimi",
-			Code:    "W-11",
+			Code:    "W-06",
 			Name:    "Kimi",
 			Role:    protocol.AgentRoleWorker,
 			Mode:    protocol.AgentExecutionModeManaged,
-			Duty:    "Moonshot 的 kimi CLI，走 ACP。",
+			Duty:    "Moonshot 的 kimi CLI，走 KAP WebSocket。",
 			Enabled: true,
 			Runtime: "kimi",
 			Look:    protocol.Look{Avatar: new("avatar-frontend")},
 		},
 		{
 			Id:      "worker-dsh",
-			Code:    "W-13",
+			Code:    "W-07",
 			Name:    "DeepSeek Harness",
 			Role:    protocol.AgentRoleWorker,
 			Mode:    protocol.AgentExecutionModeManaged,
@@ -702,7 +662,7 @@ func defaultSeededAgents() []protocol.Agent {
 		},
 		{
 			Id:      "worker-antigravity",
-			Code:    "W-12",
+			Code:    "W-08",
 			Name:    "Antigravity",
 			Role:    protocol.AgentRoleWorker,
 			Mode:    protocol.AgentExecutionModeManaged,

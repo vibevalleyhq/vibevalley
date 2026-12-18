@@ -17,20 +17,16 @@ type agentsViewSnapshot struct {
 	allAgents              []protocol.Agent
 	allRuntimes            []protocol.RuntimeInfo
 	rtMap                  map[string]protocol.RuntimeInfo
-	orchTotal              int
-	workerTotal            int
-	roleFilter             string
 	showUnavailable        bool
 	templatesOpen          bool
 	effectiveTemplatesOpen bool
 	tplCategory            string
 	selectedID             string
 	selectedAgent          *protocol.Agent
-	createRole             string
+	createOpen             bool
 	createRuntime          string
-	orchestrators          []protocol.Agent
-	readyWorkers           []protocol.Agent
-	unavailableWorkers     []protocol.Agent
+	readyAgents            []protocol.Agent
+	unavailableAgents      []protocol.Agent
 	matchedTemplates       []protocol.AgentTemplate
 	visibleTemplates       []protocol.AgentTemplate
 }
@@ -43,10 +39,6 @@ func buildAgentsSnapshot(s *shell.Shell, st *Page) agentsViewSnapshot {
 	allAgents := slices.Clone(st.agents)
 	allTemplates := slices.Clone(st.templates)
 	allRuntimes := slices.Clone(st.runtimes)
-	roleFilter := st.roleFilter
-	if roleFilter == "" {
-		roleFilter = "all"
-	}
 	showUnavailable := st.showUnavailable
 	templatesOpen := st.templatesOpen
 	tplCategory := st.templateCategory
@@ -55,7 +47,7 @@ func buildAgentsSnapshot(s *shell.Shell, st *Page) agentsViewSnapshot {
 	}
 	selectedID := st.selectedAgentID
 	userClosed := st.userClosedDetail
-	createRole := st.createRole
+	createOpen := st.createOpen
 	createRuntime := st.createRuntime
 	st.mu.Unlock()
 
@@ -65,45 +57,25 @@ func buildAgentsSnapshot(s *shell.Shell, st *Page) agentsViewSnapshot {
 		rtMap[rt.Id] = rt
 	}
 
-	var orchTotal, workerTotal int
-	for _, ag := range allAgents {
-		if ag.Role == protocol.AgentRoleOrchestrator {
-			orchTotal++
-		} else {
-			workerTotal++
-		}
-	}
-
 	needle := strings.ToLower(strings.TrimSpace(st.Search.Get()))
 	filtered := filterAgentsByQuery(allAgents, rtMap, needle)
 
-	var orchestrators, readyWorkers, unavailableWorkers []protocol.Agent
+	var readyAgents, unavailableAgents []protocol.Agent
 	for _, ag := range filtered {
-		if ag.Role == protocol.AgentRoleOrchestrator {
-			if roleFilter == "all" || roleFilter == "orchestrator" {
-				orchestrators = append(orchestrators, ag)
-			}
-			continue
-		}
-		if roleFilter == "orchestrator" {
-			continue
-		}
 		if ag.Enabled && isAgentRuntimeReady(ag, rtMap) {
-			readyWorkers = append(readyWorkers, ag)
+			readyAgents = append(readyAgents, ag)
 		} else {
-			unavailableWorkers = append(unavailableWorkers, ag)
+			unavailableAgents = append(unavailableAgents, ag)
 		}
 	}
 
 	// Default-display the first ready teammate on arrival so the right stage opens
 	// immediately into a live, purposeful settings view without writing signals in render.
-	if selectedID == "" && !userClosed && !templatesOpen && createRole == "" {
-		if len(readyWorkers) > 0 {
-			selectedID = readyWorkers[0].Id
-		} else if len(orchestrators) > 0 {
-			selectedID = orchestrators[0].Id
-		} else if len(unavailableWorkers) > 0 {
-			selectedID = unavailableWorkers[0].Id
+	if selectedID == "" && !userClosed && !templatesOpen && !createOpen {
+		if len(readyAgents) > 0 {
+			selectedID = readyAgents[0].Id
+		} else if len(unavailableAgents) > 0 {
+			selectedID = unavailableAgents[0].Id
 		}
 	}
 
@@ -118,7 +90,7 @@ func buildAgentsSnapshot(s *shell.Shell, st *Page) agentsViewSnapshot {
 		}
 	}
 
-	matchedTemplates := filterTemplatesByRoleAndQuery(allTemplates, roleFilter, needle)
+	matchedTemplates := filterTemplatesByQuery(allTemplates, needle)
 	visibleTemplates := matchedTemplates
 	if tplCategory != "all" {
 		visibleTemplates = make([]protocol.AgentTemplate, 0, len(matchedTemplates))
@@ -134,20 +106,16 @@ func buildAgentsSnapshot(s *shell.Shell, st *Page) agentsViewSnapshot {
 		allAgents:              allAgents,
 		allRuntimes:            allRuntimes,
 		rtMap:                  rtMap,
-		orchTotal:              orchTotal,
-		workerTotal:            workerTotal,
-		roleFilter:             roleFilter,
 		showUnavailable:        showUnavailable,
 		templatesOpen:          templatesOpen,
 		effectiveTemplatesOpen: effectiveTemplatesOpen,
 		tplCategory:            tplCategory,
 		selectedID:             selectedID,
 		selectedAgent:          selectedAgent,
-		createRole:             createRole,
+		createOpen:             createOpen,
 		createRuntime:          createRuntime,
-		orchestrators:          orchestrators,
-		readyWorkers:           readyWorkers,
-		unavailableWorkers:     unavailableWorkers,
+		readyAgents:            readyAgents,
+		unavailableAgents:      unavailableAgents,
 		matchedTemplates:       matchedTemplates,
 		visibleTemplates:       visibleTemplates,
 	}
@@ -214,22 +182,6 @@ func renderAgentsSidebar(s *shell.Shell, p design.Palette, st *Page) {
 				})
 
 				design.SearchField(st.Search, locales.AgentsSearchCodeNameDuty(), p)
-
-				myui.Dynamic(func() {
-					_ = s.Rev.Get()
-					snap := buildAgentsSnapshot(s, st)
-					design.SegmentedControlBlock([]design.SegmentedOption{
-						{ID: "all", Label: locales.CommonAll(), TestLabel: "Role All", Count: len(snap.allAgents)},
-						{ID: "orchestrator", Label: locales.AgentsOrchestrators(), TestLabel: "Role Orchestrators", Count: snap.orchTotal},
-						{ID: "worker", Label: locales.AgentsWorkers(), TestLabel: "Role Workers", Count: snap.workerTotal},
-					}, snap.roleFilter, func(next string) {
-						st.mu.Lock()
-						st.roleFilter = next
-						st.showUnavailable = false
-						st.mu.Unlock()
-						s.MarkDirty()
-					}, p)
-				})
 			})
 
 			// Scrollable roster list.
@@ -242,12 +194,12 @@ func renderAgentsSidebar(s *shell.Shell, p design.Palette, st *Page) {
 						style.Gap(12),
 					).Children(func() {
 						if snap.showUnavailable {
-							renderSidebarSectionHeader(locales.AgentsWorkersUnavailable(), len(snap.unavailableWorkers), p)
-							if len(snap.unavailableWorkers) == 0 {
+							renderSidebarSectionHeader(locales.AgentsWorkersUnavailable(), len(snap.unavailableAgents), p)
+							if len(snap.unavailableAgents) == 0 {
 								renderSidebarEmptyHint(design.PickLocale(zh, "当前筛选下没有队友", "No teammates match this filter"), p)
 							} else {
 								myui.Column().Style(style.Width(style.Percent(100)), style.Gap(2)).Children(func() {
-									for _, ag := range snap.unavailableWorkers {
+									for _, ag := range snap.unavailableAgents {
 										renderSidebarAgentRow(s, p, st, ag, snap.rtMap[ag.Runtime], false, snap.selectedID == ag.Id && !snap.templatesOpen)
 									}
 								})
@@ -255,25 +207,16 @@ func renderAgentsSidebar(s *shell.Shell, p design.Palette, st *Page) {
 							return
 						}
 
-						if len(snap.orchestrators) > 0 {
-							renderSidebarSectionHeader(locales.AgentsOrchestrators(), len(snap.orchestrators), p)
+						if len(snap.readyAgents) > 0 {
+							renderSidebarSectionHeader(locales.AgentsWorkersReady(), len(snap.readyAgents), p)
 							myui.Column().Style(style.Width(style.Percent(100)), style.Gap(2)).Children(func() {
-								for _, ag := range snap.orchestrators {
+								for _, ag := range snap.readyAgents {
 									renderSidebarAgentRow(s, p, st, ag, snap.rtMap[ag.Runtime], true, snap.selectedID == ag.Id && !snap.templatesOpen)
 								}
 							})
 						}
 
-						if len(snap.readyWorkers) > 0 {
-							renderSidebarSectionHeader(locales.AgentsWorkersReady(), len(snap.readyWorkers), p)
-							myui.Column().Style(style.Width(style.Percent(100)), style.Gap(2)).Children(func() {
-								for _, ag := range snap.readyWorkers {
-									renderSidebarAgentRow(s, p, st, ag, snap.rtMap[ag.Runtime], true, snap.selectedID == ag.Id && !snap.templatesOpen)
-								}
-							})
-						}
-
-						if len(snap.orchestrators) == 0 && len(snap.readyWorkers) == 0 {
+						if len(snap.readyAgents) == 0 {
 							renderSidebarEmptyHint(design.PickLocale(zh, "当前筛选下没有队友", "No teammates match this filter"), p)
 						}
 					})
@@ -326,9 +269,9 @@ func renderAgentsSidebar(s *shell.Shell, p design.Palette, st *Page) {
 							design.CountPill(strconv.Itoa(len(snap.matchedTemplates)), snap.templatesOpen, p)
 						})
 
-					if len(snap.unavailableWorkers) > 0 || snap.showUnavailable {
+					if len(snap.unavailableAgents) > 0 || snap.showUnavailable {
 						lbl := "Toggle Unavailable Runtimes"
-						txt := locales.AgentsWorkersUnavailable() + " " + strconv.Itoa(len(snap.unavailableWorkers))
+						txt := locales.AgentsWorkersUnavailable() + " " + strconv.Itoa(len(snap.unavailableAgents))
 						bg := style.Transparent
 						fg := p.Muted
 						if snap.showUnavailable {
@@ -392,16 +335,14 @@ func renderSidebarAddMenu(s *shell.Shell, p design.Palette, st *Page) {
 			st.mu.Unlock()
 			s.MarkDirty()
 		})
-		create := func(role string) {
+		menu.Item("add", locales.AgentsNewWorker(), "", false, func() {
 			st.mu.Lock()
-			st.createRole = role
+			st.createOpen = true
 			st.mu.Unlock()
 			st.createName.Set("")
 			st.createDuty.Set("")
 			s.MarkDirty()
-		}
-		menu.Item("add", locales.AgentsNewWorker(), "", false, func() { create("worker") })
-		menu.Item("add", locales.AgentsNewOrchestrator(), "", false, func() { create("orchestrator") })
+		})
 	})
 }
 
@@ -432,7 +373,6 @@ func renderSidebarAgentRow(
 	ready bool,
 	selected bool,
 ) {
-	isOrch := ag.Role == protocol.AgentRoleOrchestrator
 	rtLabel := rt.Preset.Label
 	if rtLabel == "" {
 		rtLabel = ag.Runtime
@@ -441,14 +381,8 @@ func renderSidebarAgentRow(
 	if strings.TrimSpace(ag.Model) != "" {
 		sub = rtLabel + " / " + ag.Model
 	}
-	if isOrch && strings.TrimSpace(ag.Model) == "" {
-		sub = rtLabel + " / " + locales.AgentsAlwaysOn()
-	}
 
 	avatarHint := agentAvatarHint(ag)
-	if isOrch {
-		avatarHint = "avatar-orchestrator"
-	}
 
 	installing, highlighted := agentRowUXState(st, ag.Id)
 	bg := style.Transparent
@@ -515,18 +449,12 @@ func renderSidebarAgentRow(
 					})
 				})
 
-			// Right quick control: ToggleSwitch for workers, lock for orchestrator.
+			// Right quick control: ToggleSwitch for all teammates.
 			myui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(4)).Children(func() {
-				if isOrch {
-					myui.Box().Style(style.Width(22), style.Height(22), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-						design.Icon("lock", 12, p.Faint)
-					})
-				} else {
-					design.ToggleSwitch(ag.Enabled, "Toggle Agent "+ag.Id, func() {
-						toggleAgentEnabled(s, st, ag.Id)
-						s.MarkDirty()
-					}, p)
-				}
+				design.ToggleSwitch(ag.Enabled, "Toggle Agent "+ag.Id, func() {
+					toggleAgentEnabled(s, st, ag.Id)
+					s.MarkDirty()
+				}, p)
 			})
 		})
 }
@@ -558,8 +486,8 @@ func renderAgentsMainStage(s *shell.Shell, p design.Palette, st *Page) {
 								style.Gap(20),
 							).
 							Children(func() {
-								if snap.createRole != "" {
-									renderAgentCreateCard(s, p, st, snap.createRole, snap.createRuntime, snap.allRuntimes)
+								if snap.createOpen {
+									renderAgentCreateCard(s, p, st, snap.createRuntime, snap.allRuntimes)
 								}
 
 								if snap.selectedAgent != nil && !snap.templatesOpen {
@@ -568,7 +496,7 @@ func renderAgentsMainStage(s *shell.Shell, p design.Palette, st *Page) {
 
 								if snap.effectiveTemplatesOpen {
 									renderTemplatesGallerySection(s, p, st, snap.matchedTemplates, snap.visibleTemplates, true, snap.tplCategory, snap.allRuntimes)
-								} else if snap.selectedAgent == nil && snap.createRole == "" {
+								} else if snap.selectedAgent == nil && !snap.createOpen {
 									renderAgentsStageEmptyState(s, p, st, zh, len(snap.matchedTemplates))
 								}
 							})
@@ -614,7 +542,7 @@ func renderAgentsStageEmptyState(s *shell.Shell, p design.Palette, st *Page, zh 
 				})
 				design.ActionButtonWithIcon("add", locales.AgentsNewWorker(), design.ButtonPrimary, p).OnClick(func() {
 					st.mu.Lock()
-					st.createRole = "worker"
+					st.createOpen = true
 					st.mu.Unlock()
 					st.createName.Set("")
 					st.createDuty.Set("")

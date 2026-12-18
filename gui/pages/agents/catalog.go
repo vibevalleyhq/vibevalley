@@ -19,11 +19,8 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func renderAgentCreateCard(s *shell.Shell, p design.Palette, st *Page, role string, chosenRuntime string, runtimes []protocol.RuntimeInfo) {
+func renderAgentCreateCard(s *shell.Shell, p design.Palette, st *Page, chosenRuntime string, runtimes []protocol.RuntimeInfo) {
 	title := locales.AgentsNewWorkerTeammate()
-	if role == "orchestrator" {
-		title = locales.AgentsNewOrchestrator2()
-	}
 	myui.Column().
 		Label("agent-create-card").
 		Style(
@@ -40,7 +37,7 @@ func renderAgentCreateCard(s *shell.Shell, p design.Palette, st *Page, role stri
 				design.Text(title, design.RoleHeading, p)
 				design.IconButton("close", locales.AgentsCancelCreate(), false, p).OnClick(func() {
 					st.mu.Lock()
-					st.createRole = ""
+					st.createOpen = false
 					st.mu.Unlock()
 					s.MarkDirty()
 				})
@@ -56,7 +53,7 @@ func renderAgentCreateCard(s *shell.Shell, p design.Palette, st *Page, role stri
 				design.Text(locales.AgentsNameRequired(), design.RoleMuted, p, style.TextColor(p.WarnInk)).Label("agent-create-required")
 			})
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-				if role == "worker" && len(runtimes) > 0 {
+				if len(runtimes) > 0 {
 					opts := make([]design.SegmentedOption, 0, min(len(runtimes), 5))
 					for i := range min(len(runtimes), 5) {
 						rt := runtimes[i]
@@ -77,7 +74,7 @@ func renderAgentCreateCard(s *shell.Shell, p design.Palette, st *Page, role stri
 						return
 					}
 					duty := strings.TrimSpace(st.createDuty.Peek())
-					createNewAgent(s, st, role, name, duty, chosenRuntime)
+					createNewAgent(s, st, name, duty, chosenRuntime)
 					s.MarkDirty()
 				})
 			})
@@ -161,7 +158,6 @@ func renderTemplatesGallerySection(
 				{ID: string(protocol.TemplateCategoryEngineering), Label: locales.AgentsEngineering(), TestLabel: "Tpl Engineering", Count: counts[protocol.TemplateCategoryEngineering]},
 				{ID: string(protocol.TemplateCategoryProduct), Label: locales.AgentsProduct(), TestLabel: "Tpl Product", Count: counts[protocol.TemplateCategoryProduct]},
 				{ID: string(protocol.TemplateCategoryResearch), Label: locales.AgentsResearch(), TestLabel: "Tpl Research", Count: counts[protocol.TemplateCategoryResearch]},
-				{ID: string(protocol.TemplateCategoryOrchestration), Label: locales.AgentsOrchestration(), TestLabel: "Tpl Orchestration", Count: counts[protocol.TemplateCategoryOrchestration]},
 			}, category, func(next string) {
 				st.mu.Lock()
 				st.templateCategory = next
@@ -186,12 +182,8 @@ func renderTemplatesGallerySection(
 }
 
 func renderTemplateCard(s *shell.Shell, p design.Palette, st *Page, tpl protocol.AgentTemplate, runtimes []protocol.RuntimeInfo) {
-	roleLabel := locales.AgentsWorker()
 	avatarHint := "avatar-" + tpl.Id
-	if tpl.Role == protocol.AgentRoleOrchestrator {
-		roleLabel = locales.AgentsOrchestrator()
-		avatarHint = "avatar-orchestrator"
-	} else if tpl.Look.Avatar != nil && *tpl.Look.Avatar != "" {
+	if tpl.Look.Avatar != nil && *tpl.Look.Avatar != "" {
 		avatarHint = *tpl.Look.Avatar
 	}
 	targetRuntime := tpl.Runtime
@@ -217,12 +209,7 @@ func renderTemplateCard(s *shell.Shell, p design.Palette, st *Page, tpl protocol
 				myui.Row().Style(style.Align(style.Center), style.Gap(10)).Children(func() {
 					design.AgentAvatar(tpl.Name, avatarHint, 34, p)
 					myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-						myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-							design.Text(tpl.Name, design.RoleHeading, p, style.SingleLine(true))
-							myui.Box().Style(style.Radius(999), style.Background(p.Hover), style.PaddingX(6), style.PaddingY(1)).Children(func() {
-								design.Text(roleLabel, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
-							})
-						})
+						design.Text(tpl.Name, design.RoleHeading, p, style.SingleLine(true))
 						if tpl.Style != nil && *tpl.Style != "" {
 							design.Text(*tpl.Style, design.RoleCaption, p, style.SingleLine(true))
 						}
@@ -279,9 +266,6 @@ func agentAvatarHint(ag protocol.Agent) string {
 	if ag.Look.Avatar != nil && *ag.Look.Avatar != "" {
 		return *ag.Look.Avatar
 	}
-	if ag.Role == protocol.AgentRoleOrchestrator {
-		return "avatar-orchestrator"
-	}
 	switch strings.ToLower(ag.Runtime) {
 	case "claude":
 		return "avatar-architect"
@@ -290,7 +274,7 @@ func agentAvatarHint(ag protocol.Agent) string {
 	case "opencode":
 		return "avatar-fullstack"
 	case "vivian":
-		return "avatar-designer"
+		return "avatar-orchestrator"
 	case "grok", "dsh":
 		return "avatar-backend"
 	case "kimi":
@@ -338,9 +322,7 @@ func CapabilityLabels(zh bool, ag protocol.Agent) []CapabilityTag {
 			break
 		}
 	}
-	if ag.Role == protocol.AgentRoleOrchestrator {
-		add("任务规划与派发", "Plans & delegates", design.TagToneWait)
-	} else if readOnly {
+	if readOnly {
 		add("仅只读审查", "Read-only review", design.TagToneInfo)
 	} else {
 		add("可改代码", "Can edit code", design.TagToneOk)
@@ -404,12 +386,9 @@ func (st *Page) adoptTemplateOptimistic(s *shell.Shell, tpl protocol.AgentTempla
 	}
 	n := len(st.agents) + 1
 	code := fmt.Sprintf("W-%02d", n)
-	if tpl.Role == protocol.AgentRoleOrchestrator {
-		code = fmt.Sprintf("O-%02d", n)
-	}
 	tempID := fmt.Sprintf("installing-%s-%d", tpl.Id, n)
 	placeholder := protocol.Agent{
-		Id: tempID, Code: code, Name: tpl.Name, Role: tpl.Role, Mode: protocol.AgentExecutionModeManaged,
+		Id: tempID, Code: code, Name: tpl.Name, Role: protocol.AgentRoleWorker, Mode: protocol.AgentExecutionModeManaged,
 		Duty: tpl.Duty, Enabled: true, Runtime: runtimeID, Tags: slices.Clone(tpl.Tags), Look: tpl.Look,
 	}
 	st.agents = append(st.agents, placeholder)
@@ -417,7 +396,7 @@ func (st *Page) adoptTemplateOptimistic(s *shell.Shell, tpl protocol.AgentTempla
 	st.mu.Unlock()
 
 	req := protocol.AgentTemplateInstallInput{Id: tpl.Id}
-	if tpl.Role != protocol.AgentRoleOrchestrator && runtimeID != "" {
+	if runtimeID != "" {
 		rtCopy := runtimeID
 		req.Runtime = &rtCopy
 	}

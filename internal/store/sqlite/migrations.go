@@ -37,6 +37,7 @@ var serverMigrationSpecs = []struct {
 	{"m20261216_000001_structured_session_upgrade", "0013_structured_session_upgrade.up.sql"},
 	{"m20261216_000002_full_structural_upgrade", "0014_full_structural_upgrade.up.sql"},
 	{"m20261217_000001_drop_channel_agent_binding", "0015_drop_channel_agent_binding.up.sql"},
+	{"m20261219_000001_vivian_agent_profile", "0016_vivian_agent_profile.up.sql"},
 }
 
 var durableMigrationSpecs = []struct {
