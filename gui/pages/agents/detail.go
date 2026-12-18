@@ -274,329 +274,295 @@ func renderAgentDetailStage(
 		})
 }
 
-func renderAgentSessionAndIssueOps(s *shell.Shell, p design.Palette, st *Page, ag protocol.Agent) {
-	zh := s != nil && s.LocaleCode() == "zh"
+func (st *Page) setActionNotice(s *shell.Shell, msg string, isErr bool) {
 	st.mu.Lock()
-	sessID := st.activeSessionByAgent[ag.Id]
+	st.lastActionNotice = msg
+	st.lastActionIsErr = isErr
+	st.mu.Unlock()
+	if s != nil {
+		s.MarkDirty()
+	}
+}
+
+func resolveAgentOpsTargets(s *shell.Shell, st *Page, agentID string) (sessID, targetIssueID string) {
+	st.mu.Lock()
+	sessID = st.activeSessionByAgent[agentID]
 	st.mu.Unlock()
 
 	if sessID == "" && s != nil && s.Bridge != nil && s.Bridge.Sessions() != nil {
 		for _, sv := range s.Bridge.Sessions().Sessions {
-			if sv.Profile != nil && *sv.Profile == ag.Id {
+			if sv.Profile != nil && *sv.Profile == agentID {
 				sessID = sv.Id
 				break
 			}
 		}
 	}
-	targetIssueID := ""
 	if s != nil && s.Bridge != nil && s.Bridge.Board() != nil {
 		for _, iss := range s.Bridge.Board().Issues {
-			if (iss.Owner != nil && iss.Owner.Id == ag.Id) || targetIssueID == "" {
+			if iss.Owner != nil && iss.Owner.Id == agentID {
+				return sessID, iss.Id
+			}
+			if targetIssueID == "" {
 				targetIssueID = iss.Id
-				if iss.Owner != nil && iss.Owner.Id == ag.Id {
-					break
-				}
 			}
 		}
 	}
+	return sessID, targetIssueID
+}
+
+func renderAgentSessionAndIssueOps(s *shell.Shell, p design.Palette, st *Page, ag protocol.Agent) {
+	zh := s != nil && s.LocaleCode() == "zh"
+	sessID, targetIssueID := resolveAgentOpsTargets(s, st, ag.Id)
 
 	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(16)).Children(func() {
-		// Workspace session lifecycle + approval controls.
-		myui.Column().Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
-			design.Text(design.PickLocale(zh, "工作区会话控制", "Workspace Session"), design.RoleHeading, p)
-			design.Text(design.PickLocale(zh, "手动开启、停止或批准该队友的工作区执行会话。", "Start, stop, inspect, or resolve pending approvals for this teammate's workspace session."), design.RoleMuted, p)
-			myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
-				design.ActionButtonWithIcon("terminal", locales.AgentsOpenWorkspace(), design.ButtonSecondary, p).OnClick(func() {
-					if s == nil || s.Bridge == nil {
-						if s != nil {
-							s.MarkDirty()
-						}
-						return
-					}
-					prof := ag.Id
-					title := ag.Name
-					req := protocol.SessionOpenWorkspaceInput{
-						Runtime: ag.Runtime,
-						Profile: &prof,
-						Title:   &title,
-					}
-					shell.RequestServer(s, "agent-open-workspace-"+ag.Id, 15*time.Second, protocol.EndpointSessionOpenWorkspace, req, func(ws protocol.SessionWorkspace, err error) {
-						st.mu.Lock()
-						if err != nil {
-							st.lastActionNotice = locales.ChannelsError() + ": " + err.Error()
-							st.lastActionIsErr = true
-						} else if ws.Id != "" {
-							if st.activeSessionByAgent == nil {
-								st.activeSessionByAgent = make(map[string]string)
-							}
-							st.activeSessionByAgent[ag.Id] = ws.Id
-							st.lastActionNotice = locales.AgentsOpenedSession() + ws.Id
-							st.lastActionIsErr = false
-						}
-						st.mu.Unlock()
-						s.MarkDirty()
-					})
-				})
-
-				if sessID != "" {
-					design.ActionButtonWithIcon("clock", design.PickLocale(zh, "查看轨迹", "Open Trajectory"), design.ButtonSecondary, p).
-						Label("agent-open-trajectory-ops").
-						OnClick(func() {
-							s.OpenTarget(shell.RouteSessions, sessID)
-						})
-				}
-
-				design.ActionButtonWithIcon("stop", locales.AgentsStopSession(), design.ButtonSecondary, p).OnClick(func() {
-					if sessID == "" {
-						return
-					}
-					if s == nil || s.Bridge == nil {
-						st.mu.Lock()
-						st.lastActionNotice = locales.AgentsStopSignalSent()
-						st.lastActionIsErr = false
-						st.mu.Unlock()
-						if s != nil {
-							s.MarkDirty()
-						}
-						return
-					}
-					s.RunServerAction("agent-stop-session-"+sessID, 10*time.Second, protocol.EndpointSessionStop.Op(), protocol.SessionStopInput{Id: sessID}, func(_ bridge.CallReply, callErr error) {
-						st.mu.Lock()
-						if callErr != nil {
-							st.lastActionNotice = locales.ChannelsError() + ": " + callErr.Error()
-							st.lastActionIsErr = true
-						} else {
-							st.lastActionNotice = locales.AgentsStopSignalSent()
-							st.lastActionIsErr = false
-						}
-						st.mu.Unlock()
-						s.MarkDirty()
-					})
-				})
-
-				design.ActionButtonWithIcon("close", locales.AgentsCloseWorkspace(), design.ButtonGhost, p).OnClick(func() {
-					if sessID == "" {
-						return
-					}
-					if s == nil || s.Bridge == nil {
-						st.mu.Lock()
-						delete(st.activeSessionByAgent, ag.Id)
-						st.lastActionNotice = locales.AgentsWorkspaceClosed()
-						st.lastActionIsErr = false
-						st.mu.Unlock()
-						if s != nil {
-							s.MarkDirty()
-						}
-						return
-					}
-					s.RunServerAction("agent-close-workspace-"+sessID, 10*time.Second, protocol.EndpointSessionCloseWorkspace.Op(), protocol.SessionCloseWorkspaceInput{Id: sessID}, func(_ bridge.CallReply, callErr error) {
-						st.mu.Lock()
-						if callErr != nil {
-							st.lastActionNotice = locales.ChannelsError() + ": " + callErr.Error()
-							st.lastActionIsErr = true
-						} else {
-							delete(st.activeSessionByAgent, ag.Id)
-							st.lastActionNotice = locales.AgentsWorkspaceClosed()
-							st.lastActionIsErr = false
-						}
-						st.mu.Unlock()
-						s.MarkDirty()
-					})
-				})
-
-				design.ActionButtonWithIcon("check", locales.AgentsApproveTool(), design.ButtonSecondary, p).OnClick(func() {
-					if sessID == "" || s == nil || s.Bridge == nil {
-						return
-					}
-					shell.RequestServer(s, "agent-approval-list-"+sessID, 10*time.Second, protocol.EndpointSessionApprovalList, protocol.SessionApprovalListInput{Id: &sessID}, func(approvals []protocol.SessionApproval, listErr error) {
-						if listErr != nil {
-							st.mu.Lock()
-							st.lastActionNotice = locales.ChannelsError() + ": " + listErr.Error()
-							st.lastActionIsErr = true
-							st.mu.Unlock()
-							s.MarkDirty()
-							return
-						}
-						if len(approvals) == 0 || approvals[0].TaskId == "" || approvals[0].ToolCallId == "" {
-							st.mu.Lock()
-							st.lastActionNotice = locales.ChannelsError()
-							st.lastActionIsErr = true
-							st.mu.Unlock()
-							s.MarkDirty()
-							return
-						}
-						ap := approvals[0]
-						targetSessID := ap.Id
-						if targetSessID == "" {
-							targetSessID = sessID
-						}
-						s.RunServerAction("agent-approval-resolve-"+targetSessID, 10*time.Second, protocol.EndpointSessionApprovalResolve.Op(), protocol.SessionApprovalResolveInput{
-							Id:         targetSessID,
-							TaskId:     ap.TaskId,
-							ToolCallId: ap.ToolCallId,
-							Approved:   true,
-						}, func(_ bridge.CallReply, resolveErr error) {
-							st.mu.Lock()
-							if resolveErr != nil {
-								st.lastActionNotice = locales.ChannelsError() + ": " + resolveErr.Error()
-								st.lastActionIsErr = true
-							} else {
-								st.lastActionNotice = locales.AgentsApprovalResolved()
-								st.lastActionIsErr = false
-							}
-							st.mu.Unlock()
-							s.MarkDirty()
-						})
-					})
-				})
-			})
-		})
-
-		// Eval recording row.
-		myui.Column().Style(
-			style.Width(style.Percent(100)),
-			style.Gap(8),
-			style.PaddingTop(12),
-			style.BorderWidth(1, 0, 0, 0),
-			style.BorderColor(p.Line),
-		).Children(func() {
-			design.Text(design.PickLocale(zh, "评测用例记录", "Session Evaluation"), design.RoleHeading, p)
-			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center)).Children(func() {
-				eInp := design.TextField(st.EvalWantInput, locales.AgentsRecordSessionEvalExpectation(), p)
-				eInp.Style(style.Grow(1), style.MinWidth(0), style.Height(30))
-				design.ActionButton(locales.AgentsCreateEval(), design.ButtonSecondary, p).OnClick(func() {
-					if sessID == "" {
-						return
-					}
-					want := strings.TrimSpace(st.EvalWantInput.Get())
-					if want == "" {
-						want = ag.Name + " check"
-					}
-					if s == nil || s.Bridge == nil {
-						st.EvalWantInput.Set("")
-						st.mu.Lock()
-						st.lastActionNotice = locales.AgentsEvalCaseCreated()
-						st.lastActionIsErr = false
-						st.mu.Unlock()
-						if s != nil {
-							s.MarkDirty()
-						}
-						return
-					}
-					s.RunServerAction("agent-create-eval-"+sessID, 10*time.Second, protocol.EndpointSessionEvalCreate.Op(), protocol.SessionEvalRequest{
-						Id:   &sessID,
-						On:   protocol.JsNumber(1),
-						Want: want,
-					}, func(_ bridge.CallReply, callErr error) {
-						if callErr != nil {
-							st.mu.Lock()
-							st.lastActionNotice = locales.BoardCreateFailed() + callErr.Error()
-							st.lastActionIsErr = true
-							st.mu.Unlock()
-							s.MarkDirty()
-							return
-						}
-						st.EvalWantInput.Set("")
-						st.mu.Lock()
-						st.lastActionNotice = locales.AgentsEvalCaseCreated()
-						st.lastActionIsErr = false
-						st.mu.Unlock()
-						s.MarkDirty()
-					})
-				})
-			})
-		})
-
-		// Quick issue operations row.
+		renderAgentWorkspaceSessionSection(s, p, st, ag, sessID, zh)
+		renderAgentEvalSection(s, p, st, ag, sessID, zh)
 		if targetIssueID != "" {
-			myui.Column().Style(
-				style.Width(style.Percent(100)),
-				style.Gap(8),
-				style.PaddingTop(12),
-				style.BorderWidth(1, 0, 0, 0),
-				style.BorderColor(p.Line),
-			).Children(func() {
-				design.Text(design.PickLocale(zh, "关联工单快捷操作", "Assigned Issue Shortcut"), design.RoleHeading, p)
-				myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center)).Children(func() {
-					cInp := design.TextField(st.IssueCommentInput, locales.AgentsCommentOnAssignedIssue(), p)
-					cInp.Style(style.Grow(1), style.MinWidth(0), style.Height(30))
-					design.ActionButton(locales.AgentsComment(), design.ButtonSecondary, p).OnClick(func() {
-						txt := strings.TrimSpace(st.IssueCommentInput.Get())
-						if txt == "" {
-							return
-						}
-						if s == nil || s.Bridge == nil {
-							st.IssueCommentInput.Set("")
-							st.mu.Lock()
-							st.lastActionNotice = locales.AgentsIssueCommentPosted()
-							st.lastActionIsErr = false
-							st.mu.Unlock()
-							if s != nil {
-								s.MarkDirty()
-							}
-							return
-						}
-						s.RunServerAction("agent-issue-comment-"+string(targetIssueID), 10*time.Second, protocol.EndpointIssueCommentCreate.Op(), protocol.IssueCommentCreateInput{
-							Id:   targetIssueID,
-							Text: txt,
-						}, func(_ bridge.CallReply, callErr error) {
-							if callErr != nil {
-								st.mu.Lock()
-								st.lastActionNotice = locales.BoardCommentFailed() + callErr.Error()
-								st.lastActionIsErr = true
-								st.mu.Unlock()
-								s.MarkDirty()
-								return
-							}
-							st.IssueCommentInput.Set("")
-							st.mu.Lock()
-							st.lastActionNotice = locales.AgentsIssueCommentPosted()
-							st.lastActionIsErr = false
-							st.mu.Unlock()
-							s.MarkDirty()
-						})
-					})
-					design.ActionButton(locales.AgentsMoveToReview(), design.ButtonSecondary, p).OnClick(func() {
-						if s == nil || s.Bridge == nil {
-							if st.OnSelectIssue != nil {
-								st.OnSelectIssue(targetIssueID)
-							}
-							st.mu.Lock()
-							st.lastActionNotice = locales.AgentsIssueStatusUpdated()
-							st.lastActionIsErr = false
-							st.mu.Unlock()
-							if s != nil {
-								s.MarkDirty()
-							}
-							return
-						}
-						agID := ag.Id
-						s.RunServerAction("agent-issue-review-"+string(targetIssueID), 10*time.Second, protocol.EndpointIssueStatusUpdate.Op(), protocol.IssueStatusUpdateInput{
-							Id:     targetIssueID,
-							Status: protocol.IssueStatusInReview,
-							Agent:  &agID,
-						}, func(_ bridge.CallReply, callErr error) {
-							if callErr != nil {
-								st.mu.Lock()
-								st.lastActionNotice = locales.BoardUpdateFailed() + callErr.Error()
-								st.lastActionIsErr = true
-								st.mu.Unlock()
-								s.MarkDirty()
-								return
-							}
-							if st.OnSelectIssue != nil {
-								st.OnSelectIssue(targetIssueID)
-							}
-							st.mu.Lock()
-							st.lastActionNotice = locales.AgentsIssueStatusUpdated()
-							st.lastActionIsErr = false
-							st.mu.Unlock()
-							s.MarkDirty()
-						})
-					})
-				})
-			})
+			renderAgentIssueShortcutSection(s, p, st, ag, targetIssueID, zh)
 		}
+	})
+}
+
+func renderAgentWorkspaceSessionSection(s *shell.Shell, p design.Palette, st *Page, ag protocol.Agent, sessID string, zh bool) {
+	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
+		design.Text(design.PickLocale(zh, "工作区会话控制", "Workspace Session"), design.RoleHeading, p)
+		design.Text(design.PickLocale(zh, "手动开启、停止或批准该队友的工作区执行会话。", "Start, stop, inspect, or resolve pending approvals for this teammate's workspace session."), design.RoleMuted, p)
+		myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+			design.ActionButtonWithIcon("terminal", locales.AgentsOpenWorkspace(), design.ButtonSecondary, p).OnClick(func() {
+				openAgentWorkspaceSession(s, st, ag)
+			})
+			if sessID != "" {
+				design.ActionButtonWithIcon("clock", design.PickLocale(zh, "查看轨迹", "Open Trajectory"), design.ButtonSecondary, p).
+					Label("agent-open-trajectory-ops").
+					OnClick(func() { s.OpenTarget(shell.RouteSessions, sessID) })
+			}
+			design.ActionButtonWithIcon("stop", locales.AgentsStopSession(), design.ButtonSecondary, p).OnClick(func() {
+				stopAgentWorkspaceSession(s, st, sessID)
+			})
+			design.ActionButtonWithIcon("close", locales.AgentsCloseWorkspace(), design.ButtonGhost, p).OnClick(func() {
+				closeAgentWorkspaceSession(s, st, ag.Id, sessID)
+			})
+			design.ActionButtonWithIcon("check", locales.AgentsApproveTool(), design.ButtonSecondary, p).OnClick(func() {
+				approveNextAgentToolCall(s, st, sessID)
+			})
+		})
+	})
+}
+
+func openAgentWorkspaceSession(s *shell.Shell, st *Page, ag protocol.Agent) {
+	if s == nil || s.Bridge == nil {
+		if s != nil {
+			s.MarkDirty()
+		}
+		return
+	}
+	prof, title := ag.Id, ag.Name
+	req := protocol.SessionOpenWorkspaceInput{Runtime: ag.Runtime, Profile: &prof, Title: &title}
+	shell.RequestServer(s, "agent-open-workspace-"+ag.Id, 15*time.Second, protocol.EndpointSessionOpenWorkspace, req, func(ws protocol.SessionWorkspace, err error) {
+		if err != nil {
+			st.setActionNotice(s, locales.ChannelsError()+": "+err.Error(), true)
+			return
+		}
+		if ws.Id != "" {
+			st.mu.Lock()
+			if st.activeSessionByAgent == nil {
+				st.activeSessionByAgent = make(map[string]string)
+			}
+			st.activeSessionByAgent[ag.Id] = ws.Id
+			st.mu.Unlock()
+			st.setActionNotice(s, locales.AgentsOpenedSession()+ws.Id, false)
+			return
+		}
+		s.MarkDirty()
+	})
+}
+
+func stopAgentWorkspaceSession(s *shell.Shell, st *Page, sessID string) {
+	if sessID == "" {
+		return
+	}
+	if s == nil || s.Bridge == nil {
+		st.setActionNotice(s, locales.AgentsStopSignalSent(), false)
+		return
+	}
+	s.RunServerAction("agent-stop-session-"+sessID, 10*time.Second, protocol.EndpointSessionStop.Op(), protocol.SessionStopInput{Id: sessID}, func(_ bridge.CallReply, callErr error) {
+		if callErr != nil {
+			st.setActionNotice(s, locales.ChannelsError()+": "+callErr.Error(), true)
+			return
+		}
+		st.setActionNotice(s, locales.AgentsStopSignalSent(), false)
+	})
+}
+
+func closeAgentWorkspaceSession(s *shell.Shell, st *Page, agentID, sessID string) {
+	if sessID == "" {
+		return
+	}
+	if s == nil || s.Bridge == nil {
+		st.mu.Lock()
+		delete(st.activeSessionByAgent, agentID)
+		st.mu.Unlock()
+		st.setActionNotice(s, locales.AgentsWorkspaceClosed(), false)
+		return
+	}
+	s.RunServerAction("agent-close-workspace-"+sessID, 10*time.Second, protocol.EndpointSessionCloseWorkspace.Op(), protocol.SessionCloseWorkspaceInput{Id: sessID}, func(_ bridge.CallReply, callErr error) {
+		if callErr != nil {
+			st.setActionNotice(s, locales.ChannelsError()+": "+callErr.Error(), true)
+			return
+		}
+		st.mu.Lock()
+		delete(st.activeSessionByAgent, agentID)
+		st.mu.Unlock()
+		st.setActionNotice(s, locales.AgentsWorkspaceClosed(), false)
+	})
+}
+
+func approveNextAgentToolCall(s *shell.Shell, st *Page, sessID string) {
+	if sessID == "" || s == nil || s.Bridge == nil {
+		return
+	}
+	shell.RequestServer(s, "agent-approval-list-"+sessID, 10*time.Second, protocol.EndpointSessionApprovalList, protocol.SessionApprovalListInput{Id: &sessID}, func(approvals []protocol.SessionApproval, listErr error) {
+		if listErr != nil {
+			st.setActionNotice(s, locales.ChannelsError()+": "+listErr.Error(), true)
+			return
+		}
+		if len(approvals) == 0 || approvals[0].TaskId == "" || approvals[0].ToolCallId == "" {
+			st.setActionNotice(s, locales.ChannelsError(), true)
+			return
+		}
+		ap := approvals[0]
+		targetSessID := ap.Id
+		if targetSessID == "" {
+			targetSessID = sessID
+		}
+		s.RunServerAction("agent-approval-resolve-"+targetSessID, 10*time.Second, protocol.EndpointSessionApprovalResolve.Op(), protocol.SessionApprovalResolveInput{
+			Id:         targetSessID,
+			TaskId:     ap.TaskId,
+			ToolCallId: ap.ToolCallId,
+			Approved:   true,
+		}, func(_ bridge.CallReply, resolveErr error) {
+			if resolveErr != nil {
+				st.setActionNotice(s, locales.ChannelsError()+": "+resolveErr.Error(), true)
+				return
+			}
+			st.setActionNotice(s, locales.AgentsApprovalResolved(), false)
+		})
+	})
+}
+
+func renderAgentEvalSection(s *shell.Shell, p design.Palette, st *Page, ag protocol.Agent, sessID string, zh bool) {
+	myui.Column().Style(
+		style.Width(style.Percent(100)),
+		style.Gap(8),
+		style.PaddingTop(12),
+		style.BorderWidth(1, 0, 0, 0),
+		style.BorderColor(p.Line),
+	).Children(func() {
+		design.Text(design.PickLocale(zh, "评测用例记录", "Session Evaluation"), design.RoleHeading, p)
+		myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center)).Children(func() {
+			eInp := design.TextField(st.EvalWantInput, locales.AgentsRecordSessionEvalExpectation(), p)
+			eInp.Style(style.Grow(1), style.MinWidth(0), style.Height(30))
+			design.ActionButton(locales.AgentsCreateEval(), design.ButtonSecondary, p).OnClick(func() {
+				createAgentSessionEval(s, st, ag.Name, sessID)
+			})
+		})
+	})
+}
+
+func createAgentSessionEval(s *shell.Shell, st *Page, agentName, sessID string) {
+	if sessID == "" {
+		return
+	}
+	want := strings.TrimSpace(st.EvalWantInput.Get())
+	if want == "" {
+		want = agentName + " check"
+	}
+	if s == nil || s.Bridge == nil {
+		st.EvalWantInput.Set("")
+		st.setActionNotice(s, locales.AgentsEvalCaseCreated(), false)
+		return
+	}
+	s.RunServerAction("agent-create-eval-"+sessID, 10*time.Second, protocol.EndpointSessionEvalCreate.Op(), protocol.SessionEvalRequest{
+		Id:   &sessID,
+		On:   protocol.JsNumber(1),
+		Want: want,
+	}, func(_ bridge.CallReply, callErr error) {
+		if callErr != nil {
+			st.setActionNotice(s, locales.BoardCreateFailed()+callErr.Error(), true)
+			return
+		}
+		st.EvalWantInput.Set("")
+		st.setActionNotice(s, locales.AgentsEvalCaseCreated(), false)
+	})
+}
+
+func renderAgentIssueShortcutSection(s *shell.Shell, p design.Palette, st *Page, ag protocol.Agent, targetIssueID string, zh bool) {
+	myui.Column().Style(
+		style.Width(style.Percent(100)),
+		style.Gap(8),
+		style.PaddingTop(12),
+		style.BorderWidth(1, 0, 0, 0),
+		style.BorderColor(p.Line),
+	).Children(func() {
+		design.Text(design.PickLocale(zh, "关联工单快捷操作", "Assigned Issue Shortcut"), design.RoleHeading, p)
+		myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center)).Children(func() {
+			cInp := design.TextField(st.IssueCommentInput, locales.AgentsCommentOnAssignedIssue(), p)
+			cInp.Style(style.Grow(1), style.MinWidth(0), style.Height(30))
+			design.ActionButton(locales.AgentsComment(), design.ButtonSecondary, p).OnClick(func() {
+				postAgentIssueComment(s, st, targetIssueID)
+			})
+			design.ActionButton(locales.AgentsMoveToReview(), design.ButtonSecondary, p).OnClick(func() {
+				moveAgentIssueToReview(s, st, ag.Id, targetIssueID)
+			})
+		})
+	})
+}
+
+func postAgentIssueComment(s *shell.Shell, st *Page, targetIssueID string) {
+	txt := strings.TrimSpace(st.IssueCommentInput.Get())
+	if txt == "" {
+		return
+	}
+	if s == nil || s.Bridge == nil {
+		st.IssueCommentInput.Set("")
+		st.setActionNotice(s, locales.AgentsIssueCommentPosted(), false)
+		return
+	}
+	s.RunServerAction("agent-issue-comment-"+targetIssueID, 10*time.Second, protocol.EndpointIssueCommentCreate.Op(), protocol.IssueCommentCreateInput{
+		Id:   targetIssueID,
+		Text: txt,
+	}, func(_ bridge.CallReply, callErr error) {
+		if callErr != nil {
+			st.setActionNotice(s, locales.BoardCommentFailed()+callErr.Error(), true)
+			return
+		}
+		st.IssueCommentInput.Set("")
+		st.setActionNotice(s, locales.AgentsIssueCommentPosted(), false)
+	})
+}
+
+func moveAgentIssueToReview(s *shell.Shell, st *Page, agentID, targetIssueID string) {
+	if s == nil || s.Bridge == nil {
+		if st.OnSelectIssue != nil {
+			st.OnSelectIssue(targetIssueID)
+		}
+		st.setActionNotice(s, locales.AgentsIssueStatusUpdated(), false)
+		return
+	}
+	agID := agentID
+	s.RunServerAction("agent-issue-review-"+targetIssueID, 10*time.Second, protocol.EndpointIssueStatusUpdate.Op(), protocol.IssueStatusUpdateInput{
+		Id:     targetIssueID,
+		Status: protocol.IssueStatusInReview,
+		Agent:  &agID,
+	}, func(_ bridge.CallReply, callErr error) {
+		if callErr != nil {
+			st.setActionNotice(s, locales.BoardUpdateFailed()+callErr.Error(), true)
+			return
+		}
+		if st.OnSelectIssue != nil {
+			st.OnSelectIssue(targetIssueID)
+		}
+		st.setActionNotice(s, locales.AgentsIssueStatusUpdated(), false)
 	})
 }
 

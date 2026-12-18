@@ -1001,7 +1001,23 @@ func ValidateRowCells(
 	for i := range sheet.Columns {
 		colsByID[sheet.Columns[i].ID] = &sheet.Columns[i]
 	}
+	validateUnknownColumns(cells, colsByID, &errs)
 
+	for i := range sheet.Columns {
+		col := &sheet.Columns[i]
+		if col.Kind == protocol.BaseColumnKindFormula {
+			continue
+		}
+		v := colValidator{col: col, errors: &errs}
+		v.validateCell(cells, rowID, existingRows)
+	}
+	if len(errs) == 0 {
+		return nil
+	}
+	return errs
+}
+
+func validateUnknownColumns(cells map[string]protocol.BaseCellValue, colsByID map[string]*protocol.BaseColumn, errs *[]BaseValidationError) {
 	cellKeys := make([]string, 0, len(cells))
 	for k := range cells {
 		cellKeys = append(cellKeys, k)
@@ -1009,209 +1025,242 @@ func ValidateRowCells(
 	sort.Strings(cellKeys)
 	for _, colID := range cellKeys {
 		if _, ok := colsByID[colID]; !ok {
-			errs = append(errs, BaseValidationError{
+			*errs = append(*errs, BaseValidationError{
 				ColumnID:   colID,
 				ColumnName: colID,
 				Message:    fmt.Sprintf("unknown column '%s'", colID),
 			})
 		}
 	}
+}
 
-	for i := range sheet.Columns {
-		col := &sheet.Columns[i]
-		if col.Kind == protocol.BaseColumnKindFormula {
-			continue
-		}
-		val, hasCell := cells[col.ID]
-		var cellPtr *protocol.BaseCellValue
-		if hasCell {
-			cellPtr = &val
-		}
-		constraints := col.Constraints
-		v := colValidator{col: col, errors: &errs}
+func (v *colValidator) validateCell(cells map[string]protocol.BaseCellValue, rowID *string, existingRows []protocol.BaseRow) {
+	val, hasCell := cells[v.col.ID]
+	var cellPtr *protocol.BaseCellValue
+	if hasCell {
+		cellPtr = &val
+	}
+	constraints := v.col.Constraints
+	if constraints != nil && constraints.Required != nil && *constraints.Required && CellIsEmpty(cellPtr) {
+		v.err("field is required")
+		return
+	}
+	if !hasCell {
+		return
+	}
+	if !isCompatibleCell(v.col.Kind, val) {
+		v.err(fmt.Sprintf("cell tag '%s' is incompatible with column kind '%s'", cellTagName(val), v.col.Kind))
+		return
+	}
+	if constraints != nil && constraints.Unique != nil && *constraints.Unique && !CellIsEmpty(cellPtr) {
+		v.validateUnique(val, rowID, existingRows)
+	}
+	switch v.col.Kind {
+	case protocol.BaseColumnKindSelect:
+		v.validateSelect(val)
+	case protocol.BaseColumnKindMultiSelect:
+		v.validateMultiSelect(val)
+	case protocol.BaseColumnKindNumber:
+		v.validateNumber(val)
+	case protocol.BaseColumnKindRating:
+		v.validateRating(val)
+	case protocol.BaseColumnKindProgress:
+		v.validateProgress(val)
+	case protocol.BaseColumnKindText, protocol.BaseColumnKindUrl:
+		v.validateTextOrURL(val)
+	case protocol.BaseColumnKindDate:
+		v.validateDate(val)
+	}
+}
 
-		if constraints != nil && constraints.Required != nil && *constraints.Required && CellIsEmpty(cellPtr) {
-			v.err("field is required")
+func (v *colValidator) validateUnique(val protocol.BaseCellValue, rowID *string, existingRows []protocol.BaseRow) {
+	needle := asciiLower(strings.TrimSpace(CellAsText(val)))
+	for _, other := range existingRows {
+		if rowID != nil && other.ID == *rowID {
 			continue
 		}
-		if !hasCell {
-			continue
-		}
-		if !isCompatibleCell(col.Kind, val) {
-			v.err(fmt.Sprintf("cell tag '%s' is incompatible with column kind '%s'", cellTagName(val), col.Kind))
-			continue
-		}
-		if constraints != nil && constraints.Unique != nil && *constraints.Unique && !CellIsEmpty(cellPtr) {
-			needle := asciiLower(strings.TrimSpace(CellAsText(val)))
-			dup := false
-			for _, other := range existingRows {
-				if rowID != nil && other.ID == *rowID {
-					continue
-				}
-				if otherCell, ok := other.Cells[col.ID]; ok {
-					if asciiLower(strings.TrimSpace(CellAsText(otherCell))) == needle {
-						dup = true
-						break
-					}
-				}
-			}
-			if dup {
+		if otherCell, ok := other.Cells[v.col.ID]; ok {
+			if asciiLower(strings.TrimSpace(CellAsText(otherCell))) == needle {
 				v.err(fmt.Sprintf("value '%s' must be unique", strings.TrimSpace(CellAsText(val))))
+				return
 			}
 		}
+	}
+}
 
-		switch col.Kind {
-		case protocol.BaseColumnKindSelect:
-			if val.Tag == protocol.BaseCellValueTagText {
-				trimmed := strings.TrimSpace(val.Text)
-				if trimmed != "" {
-					if opts, strict := v.strictOptions(); strict && !hasOptionValue(opts, trimmed) {
-						v.errAllowed(fmt.Sprintf("option '%s' is not in allowed options", trimmed), optionValues(opts))
-					}
-				}
+func (v *colValidator) validateSelect(val protocol.BaseCellValue) {
+	if val.Tag != protocol.BaseCellValueTagText {
+		return
+	}
+	trimmed := strings.TrimSpace(val.Text)
+	if trimmed == "" {
+		return
+	}
+	if opts, strict := v.strictOptions(); strict && !hasOptionValue(opts, trimmed) {
+		v.errAllowed(fmt.Sprintf("option '%s' is not in allowed options", trimmed), optionValues(opts))
+	}
+}
+
+func (v *colValidator) validateMultiSelect(val protocol.BaseCellValue) {
+	if val.Tag != protocol.BaseCellValueTagStrings {
+		return
+	}
+	if c := v.col.Constraints; c != nil && c.MaxSelected != nil && len(val.Strings) > int(*c.MaxSelected) {
+		v.err(fmt.Sprintf("selected %d options, max allowed is %d", len(val.Strings), *c.MaxSelected))
+	}
+	opts, strict := v.strictOptions()
+	if !strict {
+		return
+	}
+	var bad []string
+	for _, item := range val.Strings {
+		if trimmed := strings.TrimSpace(item); trimmed != "" && !hasOptionValue(opts, trimmed) {
+			bad = append(bad, item)
+		}
+	}
+	if len(bad) > 0 {
+		v.errAllowed(fmt.Sprintf("invalid multiSelect option(s): %s", strings.Join(bad, ", ")), optionValues(opts))
+	}
+}
+
+func (v *colValidator) validateNumber(val protocol.BaseCellValue) {
+	if val.Tag != protocol.BaseCellValueTagNumber {
+		return
+	}
+	n := float64(val.Number)
+	if !isFinite(n) {
+		v.err("number must be finite")
+		return
+	}
+	c := v.col.Constraints
+	if c == nil {
+		return
+	}
+	if c.Min != nil && n < float64(*c.Min) {
+		v.err(fmt.Sprintf("value %v is below minimum %v", n, float64(*c.Min)))
+	}
+	if c.Max != nil && n > float64(*c.Max) {
+		v.err(fmt.Sprintf("value %v exceeds maximum %v", n, float64(*c.Max)))
+	}
+	if c.Precision != nil {
+		prec := *c.Precision
+		scaled := n * math.Pow10(int(min(prec, 10)))
+		if math.Abs(scaled-math.Round(scaled)) > 1e-6 {
+			v.err(fmt.Sprintf("value %v exceeds %d decimal places", n, prec))
+		}
+	}
+}
+
+func (v *colValidator) validateRating(val protocol.BaseCellValue) {
+	if val.Tag != protocol.BaseCellValueTagNumber {
+		return
+	}
+	n := float64(val.Number)
+	rr := RatingRange(v.col.Constraints)
+	minStars, maxStars := float64(rr.Min), float64(rr.Max)
+	if !isFinite(n) || n < minStars || n > maxStars {
+		v.err(fmt.Sprintf("rating %v must be between %v and %v", n, minStars, maxStars))
+	}
+}
+
+func (v *colValidator) validateProgress(val protocol.BaseCellValue) {
+	switch val.Tag {
+	case protocol.BaseCellValueTagProgress:
+		if val.Progress == nil {
+			return
+		}
+		cur := float64(val.Progress.Current)
+		if !isFinite(cur) || cur < 0.0 {
+			v.err("progress current value must be >= 0")
+		} else if val.Progress.Total != nil {
+			tot := float64(*val.Progress.Total)
+			if !isFinite(tot) || tot <= 0.0 || cur > tot {
+				v.err(fmt.Sprintf("progress %v / %v is out of bounds", cur, tot))
 			}
-		case protocol.BaseColumnKindMultiSelect:
-			if val.Tag == protocol.BaseCellValueTagStrings {
-				if constraints != nil && constraints.MaxSelected != nil && len(val.Strings) > int(*constraints.MaxSelected) {
-					v.err(fmt.Sprintf("selected %d options, max allowed is %d", len(val.Strings), *constraints.MaxSelected))
-				}
-				if opts, strict := v.strictOptions(); strict {
-					var bad []string
-					for _, item := range val.Strings {
-						trimmed := strings.TrimSpace(item)
-						if trimmed != "" && !hasOptionValue(opts, trimmed) {
-							bad = append(bad, item)
-						}
-					}
-					if len(bad) > 0 {
-						v.errAllowed(fmt.Sprintf("invalid multiSelect option(s): %s", strings.Join(bad, ", ")), optionValues(opts))
-					}
-				}
-			}
-		case protocol.BaseColumnKindNumber:
-			if val.Tag == protocol.BaseCellValueTagNumber {
-				n := float64(val.Number)
-				if !isFinite(n) {
-					v.err("number must be finite")
-				} else if constraints != nil {
-					if constraints.Min != nil && n < float64(*constraints.Min) {
-						v.err(fmt.Sprintf("value %v is below minimum %v", n, float64(*constraints.Min)))
-					}
-					if constraints.Max != nil && n > float64(*constraints.Max) {
-						v.err(fmt.Sprintf("value %v exceeds maximum %v", n, float64(*constraints.Max)))
-					}
-					if constraints.Precision != nil {
-						prec := *constraints.Precision
-						exp := min(prec, 10)
-						scaled := n * math.Pow10(int(exp))
-						if math.Abs(scaled-math.Round(scaled)) > 1e-6 {
-							v.err(fmt.Sprintf("value %v exceeds %d decimal places", n, prec))
-						}
-					}
-				}
-			}
-		case protocol.BaseColumnKindRating:
-			if val.Tag == protocol.BaseCellValueTagNumber {
-				n := float64(val.Number)
-				rr := RatingRange(constraints)
-				minStars, maxStars := float64(rr.Min), float64(rr.Max)
-				if !isFinite(n) || n < minStars || n > maxStars {
-					v.err(fmt.Sprintf("rating %v must be between %v and %v", n, minStars, maxStars))
-				}
-			}
-		case protocol.BaseColumnKindProgress:
-			switch val.Tag {
-			case protocol.BaseCellValueTagProgress:
-				if val.Progress != nil {
-					cur := float64(val.Progress.Current)
-					if !isFinite(cur) || cur < 0.0 {
-						v.err("progress current value must be >= 0")
-					} else if val.Progress.Total != nil {
-						tot := float64(*val.Progress.Total)
-						if !isFinite(tot) || tot <= 0.0 || cur > tot {
-							v.err(fmt.Sprintf("progress %v / %v is out of bounds", cur, tot))
-						}
-					} else if cur > 100.0 {
-						v.err(fmt.Sprintf("percentage progress %v cannot exceed 100", cur))
-					}
-				}
-			case protocol.BaseCellValueTagNumber:
-				n := float64(val.Number)
-				if !isFinite(n) || n < 0.0 || n > 100.0 {
-					v.err(fmt.Sprintf("progress %v must be between 0 and 100", n))
-				}
-			}
-		case protocol.BaseColumnKindText, protocol.BaseColumnKindUrl:
-			if val.Tag == protocol.BaseCellValueTagText {
-				charLen := utf8.RuneCountInString(val.Text)
-				if constraints != nil {
-					if constraints.MinLen != nil && val.Text != "" && charLen < int(*constraints.MinLen) {
-						v.err(fmt.Sprintf("length %d is shorter than minimum %d", charLen, *constraints.MinLen))
-					}
-					if constraints.MaxLen != nil && charLen > int(*constraints.MaxLen) {
-						v.err(fmt.Sprintf("length %d exceeds maximum %d", charLen, *constraints.MaxLen))
-					}
-					if constraints.Pattern != nil && strings.TrimSpace(*constraints.Pattern) != "" && val.Text != "" {
-						pat := *constraints.Pattern
-						re, err := regexp.Compile(pat)
-						if err != nil {
-							v.err(fmt.Sprintf("invalid column regex pattern '%s': %v", pat, err))
-						} else if !re.MatchString(val.Text) {
-							v.err(fmt.Sprintf("value does not match pattern '%s'", pat))
-						}
-					}
-				}
-				if col.Kind == protocol.BaseColumnKindUrl {
-					trimmed := strings.TrimSpace(val.Text)
-					if trimmed != "" {
-						parsed, err := url.Parse(trimmed)
-						if err != nil || parsed.Scheme == "" {
-							msg := "relative URL without a base"
-							if err != nil {
-								msg = err.Error()
-							}
-							v.err(fmt.Sprintf("invalid URL: %s", msg))
-						} else if parsed.Scheme != "http" && parsed.Scheme != "https" {
-							v.err(fmt.Sprintf("URL scheme '%s' is not allowed (use http or https)", parsed.Scheme))
-						} else if parsed.Host == "" {
-							v.err("invalid URL: empty host")
-						}
-					}
-				}
-			}
-		case protocol.BaseColumnKindDate:
-			start, end, err := parseDateBounds(val)
+		} else if cur > 100.0 {
+			v.err(fmt.Sprintf("percentage progress %v cannot exceed 100", cur))
+		}
+	case protocol.BaseCellValueTagNumber:
+		n := float64(val.Number)
+		if !isFinite(n) || n < 0.0 || n > 100.0 {
+			v.err(fmt.Sprintf("progress %v must be between 0 and 100", n))
+		}
+	}
+}
+
+func (v *colValidator) validateTextOrURL(val protocol.BaseCellValue) {
+	if val.Tag != protocol.BaseCellValueTagText {
+		return
+	}
+	charLen := utf8.RuneCountInString(val.Text)
+	if c := v.col.Constraints; c != nil {
+		if c.MinLen != nil && val.Text != "" && charLen < int(*c.MinLen) {
+			v.err(fmt.Sprintf("length %d is shorter than minimum %d", charLen, *c.MinLen))
+		}
+		if c.MaxLen != nil && charLen > int(*c.MaxLen) {
+			v.err(fmt.Sprintf("length %d exceeds maximum %d", charLen, *c.MaxLen))
+		}
+		if c.Pattern != nil && strings.TrimSpace(*c.Pattern) != "" && val.Text != "" {
+			pat := *c.Pattern
+			re, err := regexp.Compile(pat)
 			if err != nil {
-				v.err(err.Error())
-			} else if constraints != nil {
-				if constraints.MinDate != nil {
-					if minD, ok := datePrefix(*constraints.MinDate); ok && start != nil {
-						if s, ok := datePrefix(*start); ok && s < minD {
-							v.err(fmt.Sprintf("date %s is before minimum %s", s, minD))
-						}
-					}
-				}
-				if constraints.MaxDate != nil {
-					if maxD, ok := datePrefix(*constraints.MaxDate); ok {
-						bound := end
-						if bound == nil {
-							bound = start
-						}
-						if bound != nil {
-							if d, ok := datePrefix(*bound); ok && d > maxD {
-								v.err(fmt.Sprintf("date %s exceeds maximum %s", d, maxD))
-							}
-						}
-					}
+				v.err(fmt.Sprintf("invalid column regex pattern '%s': %v", pat, err))
+			} else if !re.MatchString(val.Text) {
+				v.err(fmt.Sprintf("value does not match pattern '%s'", pat))
+			}
+		}
+	}
+	if v.col.Kind != protocol.BaseColumnKindUrl {
+		return
+	}
+	trimmed := strings.TrimSpace(val.Text)
+	if trimmed == "" {
+		return
+	}
+	parsed, err := url.Parse(trimmed)
+	if err != nil || parsed.Scheme == "" {
+		msg := "relative URL without a base"
+		if err != nil {
+			msg = err.Error()
+		}
+		v.err(fmt.Sprintf("invalid URL: %s", msg))
+	} else if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		v.err(fmt.Sprintf("URL scheme '%s' is not allowed (use http or https)", parsed.Scheme))
+	} else if parsed.Host == "" {
+		v.err("invalid URL: empty host")
+	}
+}
+
+func (v *colValidator) validateDate(val protocol.BaseCellValue) {
+	start, end, err := parseDateBounds(val)
+	if err != nil {
+		v.err(err.Error())
+		return
+	}
+	c := v.col.Constraints
+	if c == nil {
+		return
+	}
+	if c.MinDate != nil {
+		if minD, ok := datePrefix(*c.MinDate); ok && start != nil {
+			if s, ok := datePrefix(*start); ok && s < minD {
+				v.err(fmt.Sprintf("date %s is before minimum %s", s, minD))
+			}
+		}
+	}
+	if c.MaxDate != nil {
+		if maxD, ok := datePrefix(*c.MaxDate); ok {
+			bound := end
+			if bound == nil {
+				bound = start
+			}
+			if bound != nil {
+				if d, ok := datePrefix(*bound); ok && d > maxD {
+					v.err(fmt.Sprintf("date %s exceeds maximum %s", d, maxD))
 				}
 			}
 		}
 	}
-
-	if len(errs) == 0 {
-		return nil
-	}
-	return errs
 }
 
 func divEuclid(a, b int64) int64 {
