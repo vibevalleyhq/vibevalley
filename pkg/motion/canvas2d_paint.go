@@ -136,11 +136,11 @@ func (p *Project) execDrawCmdList(painter *ui.Painter, cmds []DrawCmd, scale flo
 		case "cachedLayer":
 			p.paintCachedLayer(painter, cmd, scale, cmdAlpha, curM)
 		case "lines":
-			p.paintCanvasLines(painter, cmd, scale, cmdAlpha)
+			paintCanvasLines(painter, cmd, scale, cmdAlpha)
 		case "discs":
-			p.paintCanvasDiscs(painter, cmd, scale, cmdAlpha)
+			paintCanvasDiscs(painter, cmd, scale, cmdAlpha)
 		case "ribbon":
-			p.paintCanvasRibbon(painter, cmd, scale, cmdAlpha)
+			paintCanvasRibbon(painter, cmd, scale, cmdAlpha)
 		case "gpuTarget":
 			p.paintGPUTarget(painter, cmd, scale, cmdAlpha)
 		case "scene3d":
@@ -567,7 +567,7 @@ func (p *Project) paintCanvasImage(painter *ui.Painter, cmd *DrawCmd, scale floa
 	})
 }
 
-func (p *Project) paintCanvasDiscs(painter *ui.Painter, cmd *DrawCmd, scale float32, alpha float64) {
+func paintCanvasDiscs(painter *ui.Painter, cmd *DrawCmd, scale float32, alpha float64) {
 	for _, d := range cmd.Discs {
 		if d.R <= 0 {
 			continue
@@ -596,7 +596,7 @@ func (p *Project) paintCanvasDiscs(painter *ui.Painter, cmd *DrawCmd, scale floa
 	}
 }
 
-func (p *Project) paintCanvasRibbon(painter *ui.Painter, cmd *DrawCmd, scale float32, alpha float64) {
+func paintCanvasRibbon(painter *ui.Painter, cmd *DrawCmd, scale float32, alpha float64) {
 	n := len(cmd.RibbonPts)
 	if n < 2 || cmd.Paint == nil {
 		return
@@ -1094,7 +1094,7 @@ func paintRoundLine(p *ui.Painter, pts [][2]float32, width float32, col style.Co
 	return true
 }
 
-func (p *Project) paintCanvasLines(painter *ui.Painter, cmd *DrawCmd, scale float32, alpha float64) {
+func paintCanvasLines(painter *ui.Painter, cmd *DrawCmd, scale float32, alpha float64) {
 	for _, seg := range cmd.Lines {
 		if seg.Width <= 0 {
 			continue

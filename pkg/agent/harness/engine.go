@@ -12,13 +12,13 @@ import (
 )
 
 // Harness is the Layer 4 agent runtime coordinator combining a durable Store,
-// Scheduler, six-phase Engine, ExtensionRegistry, and Worker pool.
+// Scheduler, six-phase Engine, extension registry, and Worker pool.
 type Harness struct {
 	store     *durable.Store
 	scheduler *durable.Scheduler
 	engine    *core.Engine
 	regMu     sync.RWMutex
-	registry  *ExtensionRegistry
+	registry  *extensionRegistry
 	workers   *Workers
 }
 
@@ -42,7 +42,7 @@ func FromStore(store *durable.Store, provider core.BrainProvider) *Harness {
 		store:     store,
 		scheduler: scheduler,
 		engine:    engine,
-		registry:  NewExtensionRegistry(),
+		registry:  newExtensionRegistry(),
 		workers:   workers,
 	}
 }
@@ -285,7 +285,7 @@ func (h *Harness) SubmitWith(
 
 	return h.engine.SubmitWith(ctx, effective, func(tx *durable.Tx, task *durable.Task) error {
 		if len(sections) > 0 || len(toolSpecs) > 0 {
-			if err := SaveStandIn(tx, conv, sections, toolSpecs); err != nil {
+			if err := saveStandIn(tx, conv, sections, toolSpecs); err != nil {
 				return err
 			}
 		}
@@ -365,9 +365,4 @@ func (s *SharedExecution) Entries(ctx context.Context, conv string) ([]durable.E
 
 func (s *SharedExecution) Recover(ctx context.Context) error {
 	return s.Harness.Recover(ctx)
-}
-
-// GenerationKind returns the durable task kind used for agent generation turns.
-func GenerationKind() string {
-	return core.GenerationKind
 }

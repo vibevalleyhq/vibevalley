@@ -297,11 +297,39 @@ func (e *WireError) Error() string {
 func wireCancelled() *WireError        { return &WireError{Cancelled: true} }
 func wireFailed(msg string) *WireError { return &WireError{Message: msg} }
 
-// LiveSink is the narrow WebSocket writer interface used by RunMossSession.
-type LiveSink interface {
-	SendEvent(ctx context.Context, frame moss.LiveFrame) error
-	SendBinary(ctx context.Context, frame []byte) error
-	Close()
+// LiveSink is the narrow WebSocket writer used by RunMossSession.
+type LiveSink struct {
+	SendEventFn  func(ctx context.Context, frame moss.LiveFrame) error
+	SendBinaryFn func(ctx context.Context, frame []byte) error
+	CloseFn      func()
+}
+
+func newMossLiveSink(w *moss.LiveWriter) *LiveSink {
+	return &LiveSink{
+		SendEventFn:  w.Send,
+		SendBinaryFn: w.SendBinary,
+		CloseFn:      w.Close,
+	}
+}
+
+func (s *LiveSink) SendEvent(ctx context.Context, frame moss.LiveFrame) error {
+	if s == nil || s.SendEventFn == nil {
+		return nil
+	}
+	return s.SendEventFn(ctx, frame)
+}
+
+func (s *LiveSink) SendBinary(ctx context.Context, frame []byte) error {
+	if s == nil || s.SendBinaryFn == nil {
+		return nil
+	}
+	return s.SendBinaryFn(ctx, frame)
+}
+
+func (s *LiveSink) Close() {
+	if s != nil && s.CloseFn != nil {
+		s.CloseFn()
+	}
 }
 
 // LiveSource is the narrow WebSocket reader interface used by RunMossSession.
@@ -309,23 +337,13 @@ type LiveSource interface {
 	Recv(ctx context.Context) (moss.Incoming, error)
 }
 
-type mossWriterSink struct{ w *moss.LiveWriter }
-
-func (s mossWriterSink) SendEvent(ctx context.Context, frame moss.LiveFrame) error {
-	return s.w.Send(ctx, frame)
-}
-func (s mossWriterSink) SendBinary(ctx context.Context, frame []byte) error {
-	return s.w.SendBinary(ctx, frame)
-}
-func (s mossWriterSink) Close() { s.w.Close() }
-
 type mossReaderSource struct{ r *moss.LiveReader }
 
 func (s mossReaderSource) Recv(ctx context.Context) (moss.Incoming, error) {
 	return s.r.Recv(ctx)
 }
 
-func connectMoss(ctx context.Context, rawURL, bearerToken, label string) (LiveSink, LiveSource, error) {
+func connectMoss(ctx context.Context, rawURL, bearerToken, label string) (*LiveSink, LiveSource, error) {
 	w, r, err := moss.Connect(ctx, rawURL, bearerToken)
 	if err != nil {
 		if ctx.Err() != nil || errors.Is(err, context.Canceled) {
@@ -334,7 +352,7 @@ func connectMoss(ctx context.Context, rawURL, bearerToken, label string) (LiveSi
 		slog.Warn("moss connection failed", "label", label, "url", rawURL, "error", err)
 		return nil, nil, wireFailed(err.Error())
 	}
-	return mossWriterSink{w: w}, mossReaderSource{r: r}, nil
+	return newMossLiveSink(w), mossReaderSource{r: r}, nil
 }
 
 // MossTick holds frames and captured mic bytes produced on a 20 ms tick.
@@ -392,7 +410,7 @@ type recvResult struct {
 // and reconnect detection (ignoring WS close code 1008).
 func RunMossSession(
 	ctx context.Context,
-	sink LiveSink,
+	sink *LiveSink,
 	source LiveSource,
 	setup moss.Setup,
 	outgoing <-chan LiveVoiceOutbound,
@@ -471,7 +489,7 @@ type mossSessionLeg struct {
 	ctx        context.Context
 	legCtx     context.Context
 	legCancel  context.CancelFunc
-	sink       LiveSink
+	sink       *LiveSink
 	sess       *moss.Session
 	handler    MossHandler
 	tg         *core.TaskGroup

@@ -7,18 +7,16 @@ import (
 	"vibevalley.dev/vibevalley/pkg/agent/core"
 )
 
-// ExtensionRegistry maintains an ordered, deduplicated list of registered extensions.
-type ExtensionRegistry struct {
+// extensionRegistry maintains an ordered, deduplicated list of registered extensions.
+type extensionRegistry struct {
 	extensions []core.Extension
 }
 
-// NewExtensionRegistry creates an empty ExtensionRegistry.
-func NewExtensionRegistry() *ExtensionRegistry {
-	return &ExtensionRegistry{}
+func newExtensionRegistry() *extensionRegistry {
+	return &extensionRegistry{}
 }
 
-// Register adds ext, replacing any existing extension with the same Name().
-func (r *ExtensionRegistry) Register(ext core.Extension) {
+func (r *extensionRegistry) Register(ext core.Extension) {
 	if ext == nil {
 		return
 	}
@@ -32,8 +30,7 @@ func (r *ExtensionRegistry) Register(ext core.Extension) {
 	r.extensions = append(filtered, ext)
 }
 
-// Unregister removes any registered extension with the given name and reports whether one existed.
-func (r *ExtensionRegistry) Unregister(name string) bool {
+func (r *extensionRegistry) Unregister(name string) bool {
 	filtered := r.extensions[:0]
 	removed := false
 	for _, existing := range r.extensions {
@@ -47,20 +44,17 @@ func (r *ExtensionRegistry) Unregister(name string) bool {
 	return removed
 }
 
-// Extensions returns a snapshot copy of the registered extensions.
-func (r *ExtensionRegistry) Extensions() []core.Extension {
+func (r *extensionRegistry) Extensions() []core.Extension {
 	out := make([]core.Extension, len(r.extensions))
 	copy(out, r.extensions)
 	return out
 }
 
-// Runner creates a snapshot ExtensionRunner over the currently registered extensions.
-func (r *ExtensionRegistry) Runner() *core.ExtensionRunner {
+func (r *extensionRegistry) Runner() *core.ExtensionRunner {
 	return core.NewExtensionRunner(r.extensions)
 }
 
-// Tools collects all tools exposed by registered extensions.
-func (r *ExtensionRegistry) Tools() []core.Tool {
+func (r *extensionRegistry) Tools() []core.Tool {
 	var out []core.Tool
 	for _, ext := range r.extensions {
 		out = append(out, ext.Tools()...)
@@ -68,8 +62,7 @@ func (r *ExtensionRegistry) Tools() []core.Tool {
 	return out
 }
 
-// ToolSpecs collects the ToolSpec of every registered extension tool.
-func (r *ExtensionRegistry) ToolSpecs() []ai.ToolSpec {
+func (r *extensionRegistry) ToolSpecs() []ai.ToolSpec {
 	tools := r.Tools()
 	out := make([]ai.ToolSpec, 0, len(tools))
 	for _, t := range tools {
@@ -78,8 +71,7 @@ func (r *ExtensionRegistry) ToolSpecs() []ai.ToolSpec {
 	return out
 }
 
-// Sections collects all prompt sections exposed by registered extensions.
-func (r *ExtensionRegistry) Sections() []core.PromptSection {
+func (r *extensionRegistry) Sections() []core.PromptSection {
 	var out []core.PromptSection
 	for _, ext := range r.extensions {
 		out = append(out, ext.Sections()...)
@@ -87,8 +79,7 @@ func (r *ExtensionRegistry) Sections() []core.PromptSection {
 	return out
 }
 
-// Commands collects all slash commands exposed by registered extensions.
-func (r *ExtensionRegistry) Commands() []core.SlashCommand {
+func (r *extensionRegistry) Commands() []core.SlashCommand {
 	var out []core.SlashCommand
 	for _, ext := range r.extensions {
 		out = append(out, ext.Commands()...)

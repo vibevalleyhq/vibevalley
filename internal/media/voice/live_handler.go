@@ -241,7 +241,7 @@ func (h *CallHooks) OnMicLevel(raw float64) {
 // CallMossHandler implements MossHandler for full-duplex MOSS Live calls with
 // 100ms interrupt slicing, played_audio_ms tracking, silent-mic hint, speech-hold gate, and 5-min idle hangup.
 type CallMossHandler struct {
-	audio              CallAudio
+	audio              *CallAudio
 	hooks              *CallHooks
 	audioStarted       bool
 	outputRate         uint32
@@ -263,7 +263,7 @@ type CallMossHandler struct {
 }
 
 // NewCallMossHandler constructs a CallMossHandler for production or offline tests.
-func NewCallMossHandler(audio CallAudio, hooks *CallHooks, userSayRx <-chan string, enforceIdleTimeout bool) *CallMossHandler {
+func NewCallMossHandler(audio *CallAudio, hooks *CallHooks, userSayRx <-chan string, enforceIdleTimeout bool) *CallMossHandler {
 	if hooks == nil {
 		hooks = &CallHooks{}
 	}
@@ -721,7 +721,7 @@ func runLiveCall(ctx context.Context, port LiveVoicePort) error {
 	if err != nil {
 		return &VoiceSessionError{Kind: ErrKindAudio, Cause: err}
 	}
-	audio := &nativeCallAudio{host: host, lease: lease}
+	audio := newNativeCallAudio(host, lease)
 	defer audio.Stop()
 
 	grant, err := port.Grant()

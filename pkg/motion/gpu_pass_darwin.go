@@ -80,13 +80,62 @@ type motionGPUPass struct {
 	pipelines  map[uint64]objc.ID
 }
 
+type motionMetalABI struct {
+	selAlloc             objc.SEL
+	selInit              objc.SEL
+	selRelease           objc.SEL
+	selStringUTF8        objc.SEL
+	selUTF8String        objc.SEL
+	selLocalizedDesc     objc.SEL
+	selNewCmdQueue       objc.SEL
+	selNewLibWithSrc     objc.SEL
+	selNewFnWithName     objc.SEL
+	selNewRenderPipe     objc.SEL
+	selSetVertexFn       objc.SEL
+	selSetFragFn         objc.SEL
+	selColorAttachments  objc.SEL
+	selObjAtIdx          objc.SEL
+	selSetPixelFormat    objc.SEL
+	selSetBlendEnabled   objc.SEL
+	selSetRGBBlendOp     objc.SEL
+	selSetAlphaBlendOp   objc.SEL
+	selSetSrcRGBFactor   objc.SEL
+	selSetDstRGBFactor   objc.SEL
+	selSetSrcAlphaFactor objc.SEL
+	selSetDstAlphaFactor objc.SEL
+	selTex2DDesc         objc.SEL
+	selSetUsage          objc.SEL
+	selSetStorageMode    objc.SEL
+	selNewTexWithDesc    objc.SEL
+	selReplaceRegion     objc.SEL
+	selGetBytes          objc.SEL
+	selCmdBuffer         objc.SEL
+	selRenderPassDesc    objc.SEL
+	selSetTexture        objc.SEL
+	selSetLoadAction     objc.SEL
+	selSetStoreAction    objc.SEL
+	selSetClearColor     objc.SEL
+	selRenderCmdEncoder  objc.SEL
+	selSetRenderPipe     objc.SEL
+	selSetFragBytes      objc.SEL
+	selSetFragTexture    objc.SEL
+	selDrawPrimitives    objc.SEL
+	selEndEncoding       objc.SEL
+	selCommit            objc.SEL
+	selWaitCompleted     objc.SEL
+	clsNSString          objc.Class
+	clsTexDesc           objc.Class
+	clsRenderPassDesc    objc.Class
+	clsRenderPipeDesc    objc.Class
+}
+
 // motionGPUHost manages live Metal targets and user-authored MSL fragment passes
 // for vv:motion, draw.shader, and grainGradient on macOS (CGO_ENABLED=0).
 type motionGPUHost struct {
-	mu      sync.Mutex
-	device  objc.ID
-	queue   objc.ID
-	nextID  int
+	mu              sync.Mutex
+	device          objc.ID
+	queue           objc.ID
+	nextID          int
 	targets         map[int]*motionGPUTarget
 	passes          map[int]*motionGPUPass
 	buffers         map[int]objc.ID
@@ -101,53 +150,7 @@ type motionGPUHost struct {
 	readbackFFn     objc.ID
 	uploadPipes     map[uintptr]objc.ID
 	readbackPipe    objc.ID
-
-	selAlloc              objc.SEL
-	selInit               objc.SEL
-	selRelease            objc.SEL
-	selStringUTF8         objc.SEL
-	selUTF8String         objc.SEL
-	selLocalizedDesc      objc.SEL
-	selNewCmdQueue        objc.SEL
-	selNewLibWithSrc      objc.SEL
-	selNewFnWithName      objc.SEL
-	selNewRenderPipe      objc.SEL
-	selSetVertexFn        objc.SEL
-	selSetFragFn          objc.SEL
-	selColorAttachments   objc.SEL
-	selObjAtIdx           objc.SEL
-	selSetPixelFormat     objc.SEL
-	selSetBlendEnabled    objc.SEL
-	selSetRGBBlendOp      objc.SEL
-	selSetAlphaBlendOp    objc.SEL
-	selSetSrcRGBFactor    objc.SEL
-	selSetDstRGBFactor    objc.SEL
-	selSetSrcAlphaFactor  objc.SEL
-	selSetDstAlphaFactor  objc.SEL
-	selTex2DDesc          objc.SEL
-	selSetUsage           objc.SEL
-	selSetStorageMode     objc.SEL
-	selNewTexWithDesc     objc.SEL
-	selReplaceRegion      objc.SEL
-	selGetBytes           objc.SEL
-	selCmdBuffer          objc.SEL
-	selRenderPassDesc     objc.SEL
-	selSetTexture         objc.SEL
-	selSetLoadAction      objc.SEL
-	selSetStoreAction     objc.SEL
-	selSetClearColor      objc.SEL
-	selRenderCmdEncoder   objc.SEL
-	selSetRenderPipe      objc.SEL
-	selSetFragBytes       objc.SEL
-	selSetFragTexture     objc.SEL
-	selDrawPrimitives     objc.SEL
-	selEndEncoding        objc.SEL
-	selCommit             objc.SEL
-	selWaitCompleted      objc.SEL
-	clsNSString           objc.Class
-	clsTexDesc            objc.Class
-	clsRenderPassDesc     objc.Class
-	clsRenderPipeDesc     objc.Class
+	motionMetalABI
 }
 
 var (
@@ -203,27 +206,8 @@ func initMotionMetalFramework() error {
 	return motionMTLErr
 }
 
-func newMotionGPUHost() (*motionGPUHost, error) {
-	if err := initMotionMetalFramework(); err != nil {
-		return nil, err
-	}
-	dev := motionMTLCreateFn()
-	if dev == 0 {
-		return nil, fmt.Errorf("motion gpu: MTLCreateSystemDefaultDevice returned nil")
-	}
-	selNewQ := objc.RegisterName("newCommandQueue")
-	q := objc.Send[objc.ID](dev, selNewQ)
-	if q == 0 {
-		objc.Send[struct{}](dev, objc.RegisterName("release"))
-		return nil, fmt.Errorf("motion gpu: newCommandQueue returned nil")
-	}
-	return &motionGPUHost{
-		device:               dev,
-		queue:                q,
-		nextID:               1,
-		targets:              make(map[int]*motionGPUTarget),
-		passes:               make(map[int]*motionGPUPass),
-		buffers:              make(map[int]objc.ID),
+func newMotionMetalABI(selNewQ objc.SEL) motionMetalABI {
+	return motionMetalABI{
 		selAlloc:             objc.RegisterName("alloc"),
 		selInit:              objc.RegisterName("init"),
 		selRelease:           objc.RegisterName("release"),
@@ -270,6 +254,31 @@ func newMotionGPUHost() (*motionGPUHost, error) {
 		clsTexDesc:           objc.GetClass("MTLTextureDescriptor"),
 		clsRenderPassDesc:    objc.GetClass("MTLRenderPassDescriptor"),
 		clsRenderPipeDesc:    objc.GetClass("MTLRenderPipelineDescriptor"),
+	}
+}
+
+func newMotionGPUHost() (*motionGPUHost, error) {
+	if err := initMotionMetalFramework(); err != nil {
+		return nil, err
+	}
+	dev := motionMTLCreateFn()
+	if dev == 0 {
+		return nil, fmt.Errorf("motion gpu: MTLCreateSystemDefaultDevice returned nil")
+	}
+	selNewQ := objc.RegisterName("newCommandQueue")
+	q := objc.Send[objc.ID](dev, selNewQ)
+	if q == 0 {
+		objc.Send[struct{}](dev, objc.RegisterName("release"))
+		return nil, fmt.Errorf("motion gpu: newCommandQueue returned nil")
+	}
+	return &motionGPUHost{
+		device:         dev,
+		queue:          q,
+		nextID:         1,
+		targets:        make(map[int]*motionGPUTarget),
+		passes:         make(map[int]*motionGPUPass),
+		buffers:        make(map[int]objc.ID),
+		motionMetalABI: newMotionMetalABI(selNewQ),
 	}, nil
 }
 

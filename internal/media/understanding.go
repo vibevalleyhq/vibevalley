@@ -353,7 +353,7 @@ func (m *Media) UnderstandingCleanup(ctx context.Context, id string) (protocol.M
 // ExpireApprovals cancels any Authorized understanding jobs whose 15-minute window has elapsed
 // and releases their pinned inputs atomically.
 func (m *Media) ExpireApprovals(ctx context.Context) {
-	waiting, err := m.authorizedJobs(ctx)
+	waiting, err := m.jobsByPhases(ctx, []string{"authorized"}, false)
 	if err != nil {
 		slog.Warn("media expire approvals query failed", "error", err)
 		return

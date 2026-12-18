@@ -60,6 +60,14 @@ func (p *speechOutputProbe) appendBytes(pcm []byte) error {
 	return nil
 }
 
+func (p *speechOutputProbe) asSpeechOutput() *speechOutput {
+	return &speechOutput{
+		format:        p.format,
+		queuedSeconds: p.queuedSeconds,
+		appendBytes:   p.appendBytes,
+	}
+}
+
 func TestSpeechTenSecondBurstWaitsForCapacityAndDrains(t *testing.T) {
 	events := make(chan media.SpeechStreamEventPayload, 16)
 	var gone atomic.Bool
@@ -73,7 +81,7 @@ func TestSpeechTenSecondBurstWaitsForCapacityAndDrains(t *testing.T) {
 
 	probe := &speechOutputProbe{}
 	var drained atomic.Int32
-	if err := playSpeechStream(context.Background(), claim, probe, func() {
+	if err := playSpeechStream(context.Background(), claim, probe.asSpeechOutput(), func() {
 		probe.drain.Store(true)
 		drained.Add(1)
 	}); err != nil {
@@ -106,7 +114,7 @@ func TestSpeechStopInterruptsFullPlaybackWindow(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- playSpeechStream(ctx, claim, probe, func() {})
+		done <- playSpeechStream(ctx, claim, probe.asSpeechOutput(), func() {})
 	}()
 
 	select {
@@ -279,6 +287,14 @@ func (s *fakeLiveSink) SendBinary(_ context.Context, payload []byte) error {
 
 func (s *fakeLiveSink) Close() { s.closed.Store(true) }
 
+func (s *fakeLiveSink) asLiveSink() *LiveSink {
+	return &LiveSink{
+		SendEventFn:  s.SendEvent,
+		SendBinaryFn: s.SendBinary,
+		CloseFn:      s.Close,
+	}
+}
+
 func (s *fakeLiveSink) waitForAction(t *testing.T, action string) map[string]any {
 	t.Helper()
 	s.mu.Lock()
@@ -367,6 +383,17 @@ func (a *fakeCallAudio) Cut(rate uint32) error {
 }
 func (a *fakeCallAudio) Stop() { a.stopped.Store(true) }
 
+func (a *fakeCallAudio) asCallAudio() *CallAudio {
+	return &CallAudio{
+		StartFn:      a.Start,
+		MicrophoneFn: a.Microphone,
+		AppendFn:     a.Append,
+		CompletedFn:  a.Completed,
+		CutFn:        a.Cut,
+		StopFn:       a.Stop,
+	}
+}
+
 func newTestCallHooks() (*CallHooks, chan struct{}) {
 	readyCh := make(chan struct{}, 1)
 	return &CallHooks{
@@ -385,7 +412,7 @@ func TestLiveCallInterruptReportsPlayedAudioMsAndIgnores1008Reconnect(t *testing
 	src := &fakeLiveSource{ch: make(chan moss.Incoming, 32)}
 	audio := &fakeCallAudio{appendedCh: make(chan struct{}, 8)}
 	hooks, readyCh := newTestCallHooks()
-	handler := NewCallMossHandler(audio, hooks, nil, false)
+	handler := NewCallMossHandler(audio.asCallAudio(), hooks, nil, false)
 
 	ctx := t.Context()
 
@@ -395,7 +422,7 @@ func TestLiveCallInterruptReportsPlayedAudioMsAndIgnores1008Reconnect(t *testing
 	}
 	done := make(chan res, 1)
 	go func() {
-		end, err := RunMossSession(ctx, sink, src, setup, nil, handler)
+		end, err := RunMossSession(ctx, sink.asLiveSink(), src, setup, nil, handler)
 		done <- res{end: end, err: err}
 	}()
 
@@ -460,11 +487,11 @@ func TestLiveCallAutoResumeOnDropAndTrajectoryMerge(t *testing.T) {
 	src := &fakeLiveSource{ch: make(chan moss.Incoming, 16)}
 	audio := &fakeCallAudio{appendedCh: make(chan struct{}, 8)}
 	hooks, readyCh := newTestCallHooks()
-	handler := NewCallMossHandler(audio, hooks, nil, false)
+	handler := NewCallMossHandler(audio.asCallAudio(), hooks, nil, false)
 
 	done := make(chan SessionEnd, 1)
 	go func() {
-		end, _ := RunMossSession(context.Background(), sink, src, setup, nil, handler)
+		end, _ := RunMossSession(context.Background(), sink.asLiveSink(), src, setup, nil, handler)
 		done <- end
 	}()
 

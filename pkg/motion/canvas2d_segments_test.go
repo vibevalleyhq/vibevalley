@@ -30,7 +30,7 @@ func TestIndependentSegmentsKeepSubpixelGeometry(t *testing.T) {
 		rec := ui.NewRecorder(func() {
 			ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Draw(func(g *ui.Painter, _ ui.Rect) {
 				p.paintMotionStroke(g, &pairs, 1, 0.5)
-				p.paintCanvasLines(g, &lines, 1, 0.5)
+				paintCanvasLines(g, &lines, 1, 0.5)
 			})
 		}, ui.RecorderOptions{Width: 160, Height: 100, Scale: dpi})
 		t.Cleanup(rec.Close)

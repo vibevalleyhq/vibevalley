@@ -525,36 +525,76 @@ func (l *VoiceTrajectoryLog) RecordToolResult(callID, output string, isError boo
 	return l.snapshot()
 }
 
-// CallAudio abstracts full-duplex call audio I/O for live calls (production & tests).
-type CallAudio interface {
-	Start(outputSampleRate uint32) error
-	Microphone() ([]byte, error)
-	Append(pcm []byte) error
-	Completed() uint64
-	Cut(outputSampleRate uint32) error
-	Stop()
+// CallAudio handles full-duplex call audio I/O for live calls (production & tests).
+type CallAudio struct {
+	StartFn      func(outputSampleRate uint32) error
+	MicrophoneFn func() ([]byte, error)
+	AppendFn     func(pcm []byte) error
+	CompletedFn  func() uint64
+	CutFn        func(outputSampleRate uint32) error
+	StopFn       func()
 }
 
-type nativeCallAudio struct {
-	host  VoiceAudioHost
-	lease AudioLease
+func newNativeCallAudio(host VoiceAudioHost, lease AudioLease) *CallAudio {
+	return &CallAudio{
+		StartFn: func(rate uint32) error {
+			return host.StartCallDuplex(PcmFormat{SampleRate: rate, Channels: 1})
+		},
+		MicrophoneFn: host.CaptureRead,
+		AppendFn:     host.AppendBytes,
+		CompletedFn:  host.CompletedFrames,
+		CutFn: func(rate uint32) error {
+			return host.StartPCM(PcmFormat{SampleRate: rate, Channels: 1})
+		},
+		StopFn: func() {
+			host.CaptureStop()
+			host.StopOutput()
+			if lease != nil {
+				lease.Release()
+				lease = nil
+			}
+		},
+	}
 }
 
-func (n *nativeCallAudio) Start(rate uint32) error {
-	return n.host.StartCallDuplex(PcmFormat{SampleRate: rate, Channels: 1})
+func (a *CallAudio) Start(rate uint32) error {
+	if a == nil || a.StartFn == nil {
+		return nil
+	}
+	return a.StartFn(rate)
 }
-func (n *nativeCallAudio) Microphone() ([]byte, error) { return n.host.CaptureRead() }
-func (n *nativeCallAudio) Append(pcm []byte) error     { return n.host.AppendBytes(pcm) }
-func (n *nativeCallAudio) Completed() uint64           { return n.host.CompletedFrames() }
-func (n *nativeCallAudio) Cut(rate uint32) error {
-	return n.host.StartPCM(PcmFormat{SampleRate: rate, Channels: 1})
+
+func (a *CallAudio) Microphone() ([]byte, error) {
+	if a == nil || a.MicrophoneFn == nil {
+		return nil, nil
+	}
+	return a.MicrophoneFn()
 }
-func (n *nativeCallAudio) Stop() {
-	n.host.CaptureStop()
-	n.host.StopOutput()
-	if n.lease != nil {
-		n.lease.Release()
-		n.lease = nil
+
+func (a *CallAudio) Append(pcm []byte) error {
+	if a == nil || a.AppendFn == nil {
+		return nil
+	}
+	return a.AppendFn(pcm)
+}
+
+func (a *CallAudio) Completed() uint64 {
+	if a == nil || a.CompletedFn == nil {
+		return 0
+	}
+	return a.CompletedFn()
+}
+
+func (a *CallAudio) Cut(rate uint32) error {
+	if a == nil || a.CutFn == nil {
+		return nil
+	}
+	return a.CutFn(rate)
+}
+
+func (a *CallAudio) Stop() {
+	if a != nil && a.StopFn != nil {
+		a.StopFn()
 	}
 }
 

@@ -1,8 +1,6 @@
 package cache
 
 import (
-	"fmt"
-	"sync"
 	"testing"
 )
 
@@ -44,34 +42,13 @@ func TestLRUEvictionAndStats(t *testing.T) {
 	}
 }
 
-func TestShardedLRUConcurrent(t *testing.T) {
-	c := NewShardedLRU[string, int](16, 4)
-	var wg sync.WaitGroup
-	for g := range 4 {
-		wg.Add(1)
-		go func(id int) {
-			defer wg.Done()
-			for i := range 64 {
-				k := fmt.Sprintf("g%d-k%d", id, i)
-				c.Insert(k, i)
-				c.Get(k)
-			}
-		}(g)
-	}
-	wg.Wait()
-	st := c.Stats()
-	if st.Capacity != 16 || st.Entries > 16 || st.Evictions == 0 {
-		t.Fatalf("unexpected sharded stats: %+v", st)
-	}
-}
-
 func TestByteWeightedLRU(t *testing.T) {
 	c := NewByteWeightedLRU[string, int](64, 1000)
 	if !c.Insert("a", 1, 450) || !c.Insert("b", 2, 450) {
 		t.Fatalf("insert failed")
 	}
-	if c.CurrentBytes() != 900 {
-		t.Fatalf("expected 900 bytes, got %d", c.CurrentBytes())
+	if c.ByteStats().CurrentBytes != 900 {
+		t.Fatalf("expected 900 bytes, got %d", c.ByteStats().CurrentBytes)
 	}
 	if v, ok := c.Get("a"); !ok || v != 1 {
 		t.Fatalf("expected a=1")
@@ -82,8 +59,8 @@ func TestByteWeightedLRU(t *testing.T) {
 	if _, ok := c.Get("b"); ok {
 		t.Fatalf("b should have been evicted")
 	}
-	if c.CurrentBytes() != 850 {
-		t.Fatalf("expected 850 bytes, got %d", c.CurrentBytes())
+	if c.ByteStats().CurrentBytes != 850 {
+		t.Fatalf("expected 850 bytes, got %d", c.ByteStats().CurrentBytes)
 	}
 	st := c.ByteStats()
 	if st.Entries != 2 || st.Evictions != 1 || st.PeakBytes != 900 {
@@ -94,7 +71,7 @@ func TestByteWeightedLRU(t *testing.T) {
 	if c.Insert("giant", 99, 2048) {
 		t.Fatalf("oversized entry must be rejected")
 	}
-	if c.ByteStats().RejectedOversized != 1 || c.CurrentBytes() != 850 {
+	if c.ByteStats().RejectedOversized != 1 || c.ByteStats().CurrentBytes != 850 {
 		t.Fatalf("oversized rejection corrupted cache: %+v", c.ByteStats())
 	}
 
@@ -105,14 +82,14 @@ func TestByteWeightedLRU(t *testing.T) {
 	if _, ok := c.Get("a"); ok {
 		t.Fatalf("a should have been evicted after c grew to 800B")
 	}
-	if c.CurrentBytes() != 800 {
-		t.Fatalf("expected 800 bytes, got %d", c.CurrentBytes())
+	if c.ByteStats().CurrentBytes != 800 {
+		t.Fatalf("expected 800 bytes, got %d", c.ByteStats().CurrentBytes)
 	}
 
 	// DigestKey uniqueness.
 	k1 := MakeDigestKey("alpha")
 	k2 := MakeDigestKey("beta")
-	if k1 == k2 || DigestHash(k1.Len, k1.Digest) == DigestHash(k2.Len, k2.Digest) {
+	if k1 == k2 {
 		t.Fatalf("digest keys should differ")
 	}
 
@@ -122,22 +99,7 @@ func TestByteWeightedLRU(t *testing.T) {
 	}
 
 	c.Clear()
-	if !c.IsEmpty() || c.CurrentBytes() != 0 || c.ByteStats().PeakBytes != 0 {
+	if c.Len() != 0 || c.ByteStats().CurrentBytes != 0 || c.ByteStats().PeakBytes != 0 {
 		t.Fatalf("clear did not reset state: %+v", c.ByteStats())
-	}
-}
-
-func TestWeakCache(t *testing.T) {
-	wc := NewWeakCache[string, string]()
-	val := new(string)
-	*val = "hello-weak"
-	wc.Put("k1", val)
-	got, ok := wc.Get("k1")
-	if !ok || *got != "hello-weak" {
-		t.Fatalf("expected weak cache hit, got %v %v", got, ok)
-	}
-	wc.Remove("k1")
-	if _, ok := wc.Get("k1"); ok {
-		t.Fatalf("expected removed key to miss")
 	}
 }

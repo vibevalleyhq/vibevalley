@@ -228,24 +228,8 @@ func (m *Media) recent(ctx context.Context) ([]Record, error) {
 	return decodeRows(rows)
 }
 
-func (m *Media) waitingJobs(ctx context.Context) ([]Record, error) {
-	rows, err := m.host.ListMediaJobsByPhases(ctx, WaitingPhaseStrings, true)
-	if err != nil {
-		return nil, err
-	}
-	return decodeRows(rows)
-}
-
-func (m *Media) activeJobs(ctx context.Context) ([]Record, error) {
-	rows, err := m.host.ListMediaJobsByPhases(ctx, ActivePhaseStrings, false)
-	if err != nil {
-		return nil, err
-	}
-	return decodeRows(rows)
-}
-
-func (m *Media) authorizedJobs(ctx context.Context) ([]Record, error) {
-	rows, err := m.host.ListMediaJobsByPhases(ctx, []string{"authorized"}, false)
+func (m *Media) jobsByPhases(ctx context.Context, phases []string, asc bool) ([]Record, error) {
+	rows, err := m.host.ListMediaJobsByPhases(ctx, phases, asc)
 	if err != nil {
 		return nil, err
 	}
@@ -485,7 +469,7 @@ func (m *Media) schedule(ctx context.Context) {
 		return
 	}
 	m.scheduleMu.Lock()
-	waiting, err := m.waitingJobs(ctx)
+	waiting, err := m.jobsByPhases(ctx, WaitingPhaseStrings, true)
 	if err != nil {
 		m.scheduleMu.Unlock()
 		slog.Warn("failed to load waiting media jobs", "error", err)
