@@ -294,144 +294,173 @@ func (c *DiagramConfig) ApplyYAMLMap(m *YamlMap) {
 			c.Wrap = &b
 		}
 	}
-	if v, ok := m.Get("flowchart"); ok {
-		if flow, ok := v.AsMap(); ok {
-			if s, ok := getMapStr(flow, "curve"); ok {
-				c.Flowchart.Curve = &s
-			}
-			if f, ok := getMapFloat(flow, "nodeSpacing"); ok {
-				c.Flowchart.NodeSpacing = &f
-			}
-			if f, ok := getMapFloat(flow, "rankSpacing"); ok {
-				c.Flowchart.RankSpacing = &f
-			}
-			if f, ok := getMapFloat(flow, "wrappingWidth"); ok {
-				c.Flowchart.WrappingWidth = &f
-			}
-			if b, ok := getMapBool(flow, "inheritDir"); ok {
-				c.Flowchart.InheritDir = b
-			}
-			if b, ok := getMapBool(flow, "useMaxWidth"); ok {
-				c.Flowchart.UseMaxWidth = &b
-			}
+	if flow, ok := yamlSubMap(m, "flowchart"); ok {
+		c.applyFlowchartYAML(flow)
+	}
+	if seq, ok := yamlSubMap(m, "sequence"); ok {
+		c.applySequenceYAML(seq)
+	}
+	if pie, ok := yamlSubMap(m, "pie"); ok {
+		c.applyPieYAML(pie)
+	}
+	if gantt, ok := yamlSubMap(m, "gantt"); ok {
+		c.applyGanttYAML(gantt)
+	}
+	if tv, ok := yamlSubMap(m, "themeVariables"); ok {
+		c.applyThemeVariablesYAML(tv)
+	}
+	c.applySectionsYAML(m)
+}
+
+func yamlSubMap(m *YamlMap, key string) (*YamlMap, bool) {
+	v, ok := m.Get(key)
+	if !ok {
+		return nil, false
+	}
+	return v.AsMap()
+}
+
+func parseMessageAlign(s string) (MessageAlign, bool) {
+	switch s {
+	case "left":
+		return MessageAlignLeft, true
+	case "right":
+		return MessageAlignRight, true
+	case "center":
+		return MessageAlignCenter, true
+	}
+	return 0, false
+}
+
+func (c *DiagramConfig) applyFlowchartYAML(flow *YamlMap) {
+	if s, ok := getMapStr(flow, "curve"); ok {
+		c.Flowchart.Curve = &s
+	}
+	if f, ok := getMapFloat(flow, "nodeSpacing"); ok {
+		c.Flowchart.NodeSpacing = &f
+	}
+	if f, ok := getMapFloat(flow, "rankSpacing"); ok {
+		c.Flowchart.RankSpacing = &f
+	}
+	if f, ok := getMapFloat(flow, "wrappingWidth"); ok {
+		c.Flowchart.WrappingWidth = &f
+	}
+	if b, ok := getMapBool(flow, "inheritDir"); ok {
+		c.Flowchart.InheritDir = b
+	}
+	if b, ok := getMapBool(flow, "useMaxWidth"); ok {
+		c.Flowchart.UseMaxWidth = &b
+	}
+}
+
+func (c *DiagramConfig) applySequenceYAML(seq *YamlMap) {
+	if b, ok := getMapBool(seq, "wrap"); ok {
+		c.Sequence.Wrap = b
+	}
+	if b, ok := getMapBool(seq, "mirrorActors"); ok {
+		c.Sequence.MirrorActors = &b
+	}
+	if b, ok := getMapBool(seq, "rightAngles"); ok {
+		c.Sequence.RightAngles = b
+	}
+	if f, ok := getMapFloat(seq, "actorMargin"); ok {
+		c.Sequence.ActorMargin = &f
+	}
+	if f, ok := getMapFloat(seq, "width"); ok {
+		c.Sequence.Width = &f
+	}
+	if f, ok := getMapFloat(seq, "height"); ok {
+		c.Sequence.Height = &f
+	}
+	if f, ok := getMapFloat(seq, "messageMargin"); ok {
+		c.Sequence.MessageMargin = &f
+	}
+	if f, ok := getMapFloat(seq, "noteMargin"); ok {
+		c.Sequence.NoteMargin = &f
+	}
+	if f, ok := getMapFloat(seq, "boxMargin"); ok {
+		c.Sequence.BoxMargin = &f
+	}
+	if s, ok := getMapStr(seq, "messageAlign"); ok {
+		if a, ok := parseMessageAlign(s); ok {
+			c.Sequence.MessageAlign = &a
 		}
 	}
-	if v, ok := m.Get("sequence"); ok {
-		if seq, ok := v.AsMap(); ok {
-			if b, ok := getMapBool(seq, "wrap"); ok {
-				c.Sequence.Wrap = b
-			}
-			if b, ok := getMapBool(seq, "mirrorActors"); ok {
-				c.Sequence.MirrorActors = &b
-			}
-			if b, ok := getMapBool(seq, "rightAngles"); ok {
-				c.Sequence.RightAngles = b
-			}
-			if f, ok := getMapFloat(seq, "actorMargin"); ok {
-				c.Sequence.ActorMargin = &f
-			}
-			if f, ok := getMapFloat(seq, "width"); ok {
-				c.Sequence.Width = &f
-			}
-			if f, ok := getMapFloat(seq, "height"); ok {
-				c.Sequence.Height = &f
-			}
-			if f, ok := getMapFloat(seq, "messageMargin"); ok {
-				c.Sequence.MessageMargin = &f
-			}
-			if f, ok := getMapFloat(seq, "noteMargin"); ok {
-				c.Sequence.NoteMargin = &f
-			}
-			if f, ok := getMapFloat(seq, "boxMargin"); ok {
-				c.Sequence.BoxMargin = &f
-			}
-			if s, ok := getMapStr(seq, "messageAlign"); ok {
-				var a MessageAlign
-				switch s {
-				case "left":
-					a = MessageAlignLeft
-					c.Sequence.MessageAlign = &a
-				case "right":
-					a = MessageAlignRight
-					c.Sequence.MessageAlign = &a
-				case "center":
-					a = MessageAlignCenter
-					c.Sequence.MessageAlign = &a
+	if b, ok := getMapBool(seq, "showSequenceNumbers"); ok {
+		c.Sequence.ShowSequenceNumbers = b
+	}
+	if b, ok := getMapBool(seq, "hideUnusedParticipants"); ok {
+		c.Sequence.HideUnusedParticipants = b
+	}
+	if b, ok := getMapBool(seq, "useMaxWidth"); ok {
+		c.Sequence.UseMaxWidth = &b
+	}
+}
+
+func (c *DiagramConfig) applyPieYAML(pie *YamlMap) {
+	if f, ok := getMapFloat(pie, "textPosition"); ok {
+		c.Pie.TextPosition = &f
+	}
+	if f, ok := getMapFloat(pie, "donutHole"); ok {
+		c.Pie.DonutHole = &f
+	}
+	if s, ok := getMapStr(pie, "legendPosition"); ok {
+		c.Pie.LegendPosition = &s
+	}
+	if b, ok := getMapBool(pie, "useMaxWidth"); ok {
+		c.Pie.UseMaxWidth = &b
+	}
+}
+
+func (c *DiagramConfig) applyGanttYAML(gantt *YamlMap) {
+	if s, ok := getMapStr(gantt, "displayMode"); ok {
+		c.Gantt.DisplayMode = &s
+	}
+	if b, ok := getMapBool(gantt, "useMaxWidth"); ok {
+		c.Gantt.UseMaxWidth = &b
+	}
+}
+
+func (c *DiagramConfig) applyThemeVariablesYAML(tv *YamlMap) {
+	for _, e := range tv.Entries {
+		if e.Key == "xyChart" {
+			if xy, ok := e.Value.AsMap(); ok {
+				if pal, ok := getMapStr(xy, "plotColorPalette"); ok {
+					c.ThemeVariables.XYPlotColorPalette = &pal
 				}
 			}
-			if b, ok := getMapBool(seq, "showSequenceNumbers"); ok {
-				c.Sequence.ShowSequenceNumbers = b
+			continue
+		}
+		if s, ok := e.Value.AsStr(); ok {
+			if c.ThemeVariables.Values == nil {
+				c.ThemeVariables.Values = make(map[string]string)
 			}
-			if b, ok := getMapBool(seq, "hideUnusedParticipants"); ok {
-				c.Sequence.HideUnusedParticipants = b
-			}
-			if b, ok := getMapBool(seq, "useMaxWidth"); ok {
-				c.Sequence.UseMaxWidth = &b
-			}
+			c.ThemeVariables.Values[e.Key] = s
 		}
 	}
-	if v, ok := m.Get("pie"); ok {
-		if pie, ok := v.AsMap(); ok {
-			if f, ok := getMapFloat(pie, "textPosition"); ok {
-				c.Pie.TextPosition = &f
-			}
-			if f, ok := getMapFloat(pie, "donutHole"); ok {
-				c.Pie.DonutHole = &f
-			}
-			if s, ok := getMapStr(pie, "legendPosition"); ok {
-				c.Pie.LegendPosition = &s
-			}
-			if b, ok := getMapBool(pie, "useMaxWidth"); ok {
-				c.Pie.UseMaxWidth = &b
-			}
-		}
-	}
-	if v, ok := m.Get("gantt"); ok {
-		if gantt, ok := v.AsMap(); ok {
-			if s, ok := getMapStr(gantt, "displayMode"); ok {
-				c.Gantt.DisplayMode = &s
-			}
-			if b, ok := getMapBool(gantt, "useMaxWidth"); ok {
-				c.Gantt.UseMaxWidth = &b
-			}
-		}
-	}
-	if v, ok := m.Get("themeVariables"); ok {
-		if tv, ok := v.AsMap(); ok {
-			for _, e := range tv.Entries {
-				if e.Key == "xyChart" {
-					if xy, ok := e.Value.AsMap(); ok {
-						if pal, ok := getMapStr(xy, "plotColorPalette"); ok {
-							c.ThemeVariables.XYPlotColorPalette = &pal
-						}
-					}
-				} else if s, ok := e.Value.AsStr(); ok {
-					if c.ThemeVariables.Values == nil {
-						c.ThemeVariables.Values = make(map[string]string)
-					}
-					c.ThemeVariables.Values[e.Key] = s
-				}
-			}
-		}
-	}
+}
+
+func (c *DiagramConfig) applySectionsYAML(m *YamlMap) {
 	for _, e := range m.Entries {
-		if sub, ok := e.Value.AsMap(); ok {
-			if umw, ok := getMapBool(sub, "useMaxWidth"); ok {
-				if c.UseMaxWidthBySection == nil {
-					c.UseMaxWidthBySection = make(map[string]bool)
-				}
-				c.UseMaxWidthBySection[e.Key] = umw
-			}
-			if c.Sections == nil {
-				c.Sections = make(map[string]*YamlMap)
-			}
-			target, ok := c.Sections[e.Key]
-			if !ok || target == nil {
-				target = NewYamlMap()
-				c.Sections[e.Key] = target
-			}
-			MergeYAMLMaps(target, sub)
+		sub, ok := e.Value.AsMap()
+		if !ok {
+			continue
 		}
+		if umw, ok := getMapBool(sub, "useMaxWidth"); ok {
+			if c.UseMaxWidthBySection == nil {
+				c.UseMaxWidthBySection = make(map[string]bool)
+			}
+			c.UseMaxWidthBySection[e.Key] = umw
+		}
+		if c.Sections == nil {
+			c.Sections = make(map[string]*YamlMap)
+		}
+		target, ok := c.Sections[e.Key]
+		if !ok || target == nil {
+			target = NewYamlMap()
+			c.Sections[e.Key] = target
+		}
+		MergeYAMLMaps(target, sub)
 	}
 }
 

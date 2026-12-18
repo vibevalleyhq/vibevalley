@@ -38,46 +38,280 @@ func (m *StateModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	return res, nil
 }
 
+type stateParser struct {
+	db         *FlowDb
+	sgStack    []*FlowSubgraph
+	startCount int
+	endCount   int
+	noteCount  int
+}
+
+func (p *stateParser) ensureStateNode(id string, isStart, isEnd bool) string {
+	db := p.db
+	if id == "[*]" {
+		if isStart {
+			p.startCount++
+			sid := fmt.Sprintf("__start_%d", p.startCount)
+			n := db.ensureNode(sid)
+			n.ShapeType = "sm-circ"
+			n.Text = ""
+			n.HasText = true
+			db.addNodeToActiveSubgraph(sid, p.sgStack)
+			return sid
+		}
+		p.endCount++
+		eid := fmt.Sprintf("__end_%d", p.endCount)
+		n := db.ensureNode(eid)
+		n.ShapeType = "fr-circ"
+		n.Text = ""
+		n.HasText = true
+		db.addNodeToActiveSubgraph(eid, p.sgStack)
+		return eid
+	}
+	n := db.ensureNode(id)
+	if n.ShapeType == "rect" {
+		n.ShapeType = "rounded"
+	}
+	db.addNodeToActiveSubgraph(id, p.sgStack)
+	return id
+}
+
+func (p *stateParser) handleMetaLine(line string) bool {
+	if strings.HasPrefix(line, "accTitle") {
+		if v := AccTitleValue(line); v != "" {
+			p.db.AccTitle = v
+		}
+		return true
+	}
+	if strings.HasPrefix(line, "accDescr") {
+		if v := AccDescrValue(line); v != "" {
+			p.db.AccDescr = v
+		}
+		return true
+	}
+	if rest, ok := cutKeyword(line, "direction"); ok {
+		if dir := normalizeFlowDir(strings.TrimSpace(rest)); dir != "" {
+			if len(p.sgStack) > 0 {
+				p.sgStack[len(p.sgStack)-1].Dir = dir
+			} else {
+				p.db.Direction = dir
+			}
+		}
+		return true
+	}
+	if rest, ok := cutKeyword(line, "classDef"); ok {
+		parseClassDef(strings.TrimSpace(rest), p.db)
+		return true
+	}
+	if rest, ok := cutKeyword(line, "class"); ok {
+		parseClassAssign(strings.TrimSpace(rest), p.db)
+		return true
+	}
+	if rest, ok := cutKeyword(line, "style"); ok {
+		parseStyleStmt(strings.TrimSpace(rest), p.db)
+		return true
+	}
+	if rest, ok := cutKeyword(line, "click"); ok {
+		parseClickStmt(strings.TrimSpace(rest), p.db)
+		return true
+	}
+	return false
+}
+
+func (p *stateParser) handleNote(rest string, lines []string, li int) int {
+	noteRest := strings.TrimSpace(rest)
+	lower := strings.ToLower(noteRest)
+	if strings.HasPrefix(lower, "right of ") {
+		noteRest = strings.TrimSpace(noteRest[9:])
+	} else if strings.HasPrefix(lower, "left of ") {
+		noteRest = strings.TrimSpace(noteRest[8:])
+	}
+	target, noteText, hasColon := strings.Cut(noteRest, ":")
+	target = strings.TrimSpace(target)
+	if !hasColon {
+		var body []string
+		for li+1 < len(lines) {
+			li++
+			nl := strings.TrimSpace(lines[li])
+			if strings.EqualFold(nl, "end note") {
+				break
+			}
+			body = append(body, nl)
+		}
+		noteText = strings.Join(body, "\n")
+	}
+	p.noteCount++
+	nid := fmt.Sprintf("__note_%d", p.noteCount)
+	n := p.db.ensureNode(nid)
+	n.ShapeType = "notch-rect"
+	n.Text = strings.TrimSpace(noteText)
+	n.HasText = true
+	p.db.addNodeToActiveSubgraph(nid, p.sgStack)
+	if target != "" {
+		p.ensureStateNode(target, false, false)
+		p.db.Edges = append(p.db.Edges, &FlowEdge{
+			ID:        fmt.Sprintf("state-note-%d", p.noteCount),
+			Start:     target,
+			End:       nid,
+			Thickness: "dotted",
+			MinLen:    1,
+		})
+	}
+	return li
+}
+
+func parseStateDeclSpec(rest string) (id, desc, shapeOverride string, opensBrace bool) {
+	rest = strings.TrimSpace(rest)
+	opensBrace = strings.HasSuffix(rest, "{")
+	if opensBrace {
+		rest = strings.TrimSpace(strings.TrimSuffix(rest, "{"))
+	}
+	for _, stereo := range []struct{ pat, shape string }{
+		{"<<fork>>", "fork"}, {"[[fork]]", "fork"},
+		{"<<join>>", "fork"}, {"[[join]]", "fork"},
+		{"<<choice>>", "diam"}, {"[[choice]]", "diam"},
+	} {
+		if strings.Contains(rest, stereo.pat) {
+			shapeOverride = stereo.shape
+			rest = strings.TrimSpace(strings.ReplaceAll(rest, stereo.pat, ""))
+		}
+	}
+	id = rest
+	if strings.HasPrefix(rest, "\"") {
+		if closeQ := strings.IndexByte(rest[1:], '"'); closeQ >= 0 {
+			desc = rest[1 : 1+closeQ]
+			after := strings.TrimSpace(rest[closeQ+2:])
+			if asRest, ok := cutKeyword(after, "as"); ok {
+				id = strings.TrimSpace(asRest)
+			} else if after != "" {
+				id = after
+			} else {
+				id = desc
+			}
+		}
+	}
+	return id, desc, shapeOverride, opensBrace
+}
+
+func (p *stateParser) handleStateDecl(line string) bool {
+	rest, ok := cutKeyword(line, "state")
+	if !ok {
+		return false
+	}
+	id, desc, shapeOverride, opensBrace := parseStateDeclSpec(rest)
+	if opensBrace {
+		title := desc
+		if title == "" {
+			title = id
+		}
+		sg := &FlowSubgraph{ID: id, Title: title, LabelType: FlowLabelText}
+		if len(p.sgStack) > 0 {
+			sg.ParentID = p.sgStack[len(p.sgStack)-1].ID
+		}
+		p.db.Subgraphs = append(p.db.Subgraphs, sg)
+		p.db.SubgraphByID[id] = sg
+		p.sgStack = append(p.sgStack, sg)
+	} else if id != "" {
+		n := p.db.ensureNode(id)
+		if shapeOverride != "" {
+			n.ShapeType = shapeOverride
+		} else {
+			n.ShapeType = "rounded"
+		}
+		if desc != "" {
+			n.Text = desc
+			n.HasText = true
+		}
+		p.db.addNodeToActiveSubgraph(id, p.sgStack)
+	}
+	return true
+}
+
+func (p *stateParser) handleTransition(line string) *PeleError {
+	before, after, ok := strings.Cut(line, "-->")
+	if !ok {
+		return nil
+	}
+	left := strings.TrimSpace(before)
+	right, lbl, _ := strings.Cut(strings.TrimSpace(after), ":")
+	right = strings.TrimSpace(right)
+	lbl = strings.TrimSpace(lbl)
+	srcID := p.ensureStateNode(left, true, false)
+	dstID := p.ensureStateNode(right, false, true)
+	if len(p.db.Edges) >= p.db.MaxEdges {
+		return NewPeleError(fmt.Sprintf("Maximum number of edges (%d) exceeded.", p.db.MaxEdges), ErrorLimit).WithDiagramType(DiagramState)
+	}
+	p.db.Edges = append(p.db.Edges, &FlowEdge{
+		ID:        fmt.Sprintf("state-edge-%d", len(p.db.Edges)),
+		Start:     srcID,
+		End:       dstID,
+		ArrowEnd:  "arrow_point",
+		Text:      lbl,
+		Thickness: "normal",
+		MinLen:    1,
+	})
+	return nil
+}
+
+func (p *stateParser) handleTailLine(line string) {
+	if colon := strings.IndexByte(line, ':'); colon > 0 && !strings.Contains(line, ":::") {
+		id := strings.TrimSpace(line[:colon])
+		desc := strings.TrimSpace(line[colon+1:])
+		n := p.db.ensureNode(id)
+		n.ShapeType = "rounded"
+		if n.HasText && n.Text != "" && n.Text != id {
+			n.Text += "\n" + desc
+		} else {
+			n.Text = id + "\n" + desc
+		}
+		n.HasText = true
+		p.db.addNodeToActiveSubgraph(id, p.sgStack)
+		return
+	}
+	idPart, clsPart, hasCls := strings.Cut(line, ":::")
+	if id := strings.TrimSpace(idPart); id != "" {
+		n := p.db.ensureNode(id)
+		n.ShapeType = "rounded"
+		if hasCls {
+			n.Classes = append(n.Classes, strings.TrimSpace(clsPart))
+		}
+		p.db.addNodeToActiveSubgraph(id, p.sgStack)
+	}
+}
+
+func (p *stateParser) handleLine(line string, lines []string, li int) (int, *PeleError) {
+	if p.handleMetaLine(line) {
+		return li, nil
+	}
+	if line == "}" {
+		if len(p.sgStack) > 0 {
+			p.sgStack = p.sgStack[:len(p.sgStack)-1]
+		}
+		return li, nil
+	}
+	if line == "--" {
+		return li, nil
+	}
+	if rest, ok := cutKeywordCI(line, "note"); ok {
+		return p.handleNote(rest, lines, li), nil
+	}
+	if p.handleStateDecl(line) {
+		return li, nil
+	}
+	if strings.Contains(line, "-->") {
+		return li, p.handleTransition(line)
+	}
+	p.handleTailLine(line)
+	return li, nil
+}
+
 func parseStateDiagram(src string, ctx *ParseContext) (*StateModel, *PeleError) {
 	db := NewFlowDb(DiagramState, ctx.MaxEdges, true)
 	db.Title = ctx.Title
+	p := &stateParser{db: db}
 
 	lines := strings.Split(src, "\n")
 	started := false
-	var sgStack []*FlowSubgraph
-	startCount := 0
-	endCount := 0
-	noteCount := 0
-
-	ensureStateNode := func(id string, isStart bool, isEnd bool) string {
-		if id == "[*]" {
-			if isStart {
-				startCount++
-				sid := fmt.Sprintf("__start_%d", startCount)
-				n := db.ensureNode(sid)
-				n.ShapeType = "sm-circ"
-				n.Text = ""
-				n.HasText = true
-				db.addNodeToActiveSubgraph(sid, sgStack)
-				return sid
-			}
-			endCount++
-			eid := fmt.Sprintf("__end_%d", endCount)
-			n := db.ensureNode(eid)
-			n.ShapeType = "fr-circ"
-			n.Text = ""
-			n.HasText = true
-			db.addNodeToActiveSubgraph(eid, sgStack)
-			return eid
-		}
-		n := db.ensureNode(id)
-		if n.ShapeType == "rect" {
-			n.ShapeType = "rounded"
-		}
-		db.addNodeToActiveSubgraph(id, sgStack)
-		return id
-	}
-
 	for li := 0; li < len(lines); li++ {
 		line := strings.TrimSpace(lines[li])
 		if line == "" || strings.HasPrefix(line, "%%") {
@@ -90,218 +324,12 @@ func parseStateDiagram(src string, ctx *ParseContext) (*StateModel, *PeleError) 
 			}
 			return nil, SyntaxError(DiagramState, src, 0, "Expected stateDiagram header", false, ctx.Origin)
 		}
-		if strings.HasPrefix(line, "accTitle") {
-			if v := AccTitleValue(line); v != "" {
-				db.AccTitle = v
-			}
-			continue
+		nextLi, err := p.handleLine(line, lines, li)
+		if err != nil {
+			return nil, err
 		}
-		if strings.HasPrefix(line, "accDescr") {
-			if v := AccDescrValue(line); v != "" {
-				db.AccDescr = v
-			}
-			continue
-		}
-		if rest, ok := cutKeyword(line, "direction"); ok {
-			if dir := normalizeFlowDir(strings.TrimSpace(rest)); dir != "" {
-				if len(sgStack) > 0 {
-					sgStack[len(sgStack)-1].Dir = dir
-				} else {
-					db.Direction = dir
-				}
-			}
-			continue
-		}
-		if rest, ok := cutKeyword(line, "classDef"); ok {
-			parseClassDef(strings.TrimSpace(rest), db)
-			continue
-		}
-		if rest, ok := cutKeyword(line, "class"); ok {
-			parseClassAssign(strings.TrimSpace(rest), db)
-			continue
-		}
-		if rest, ok := cutKeyword(line, "style"); ok {
-			parseStyleStmt(strings.TrimSpace(rest), db)
-			continue
-		}
-		if rest, ok := cutKeyword(line, "click"); ok {
-			parseClickStmt(strings.TrimSpace(rest), db)
-			continue
-		}
-		if line == "}" {
-			if len(sgStack) > 0 {
-				sgStack = sgStack[:len(sgStack)-1]
-			}
-			continue
-		}
-		if line == "--" {
-			// Concurrent region separator inside composite state
-			continue
-		}
-		// Note: `note right of S1 : text` or multi-line `note right of S1\n...\nend note`
-		if rest, ok := cutKeywordCI(line, "note"); ok {
-			noteRest := strings.TrimSpace(rest)
-			lower := strings.ToLower(noteRest)
-			if strings.HasPrefix(lower, "right of ") {
-				noteRest = strings.TrimSpace(noteRest[9:])
-			} else if strings.HasPrefix(lower, "left of ") {
-				noteRest = strings.TrimSpace(noteRest[8:])
-			}
-			target, noteText, hasColon := strings.Cut(noteRest, ":")
-			target = strings.TrimSpace(target)
-			if !hasColon {
-				var body []string
-				for li+1 < len(lines) {
-					li++
-					nl := strings.TrimSpace(lines[li])
-					if strings.EqualFold(nl, "end note") {
-						break
-					}
-					body = append(body, nl)
-				}
-				noteText = strings.Join(body, "\n")
-			}
-			noteCount++
-			nid := fmt.Sprintf("__note_%d", noteCount)
-			n := db.ensureNode(nid)
-			n.ShapeType = "notch-rect"
-			n.Text = strings.TrimSpace(noteText)
-			n.HasText = true
-			db.addNodeToActiveSubgraph(nid, sgStack)
-			if target != "" {
-				ensureStateNode(target, false, false)
-				db.Edges = append(db.Edges, &FlowEdge{
-					ID:        fmt.Sprintf("state-note-%d", noteCount),
-					Start:     target,
-					End:       nid,
-					Thickness: "dotted",
-					MinLen:    1,
-				})
-			}
-			continue
-		}
-
-		// State declaration: `state "Desc" as id {` or `state id <<fork>>` or `state id {`
-		if rest, ok := cutKeyword(line, "state"); ok {
-			rest = strings.TrimSpace(rest)
-			opensBrace := strings.HasSuffix(rest, "{")
-			if opensBrace {
-				rest = strings.TrimSpace(strings.TrimSuffix(rest, "{"))
-			}
-			// Stereotypes <<fork>>, <<join>>, <<choice>>
-			shapeOverride := ""
-			for _, stereo := range []struct {
-				pat   string
-				shape string
-			}{
-				{"<<fork>>", "fork"},
-				{"[[fork]]", "fork"},
-				{"<<join>>", "fork"},
-				{"[[join]]", "fork"},
-				{"<<choice>>", "diam"},
-				{"[[choice]]", "diam"},
-			} {
-				if strings.Contains(rest, stereo.pat) {
-					shapeOverride = stereo.shape
-					rest = strings.TrimSpace(strings.ReplaceAll(rest, stereo.pat, ""))
-				}
-			}
-			id := rest
-			desc := ""
-			if strings.HasPrefix(rest, "\"") {
-				if closeQ := strings.IndexByte(rest[1:], '"'); closeQ >= 0 {
-					desc = rest[1 : 1+closeQ]
-					after := strings.TrimSpace(rest[closeQ+2:])
-					if asRest, ok := cutKeyword(after, "as"); ok {
-						id = strings.TrimSpace(asRest)
-					} else if after != "" {
-						id = after
-					} else {
-						id = desc
-					}
-				}
-			}
-			if opensBrace {
-				title := desc
-				if title == "" {
-					title = id
-				}
-				sg := &FlowSubgraph{ID: id, Title: title, LabelType: FlowLabelText}
-				if len(sgStack) > 0 {
-					sg.ParentID = sgStack[len(sgStack)-1].ID
-				}
-				db.Subgraphs = append(db.Subgraphs, sg)
-				db.SubgraphByID[id] = sg
-				sgStack = append(sgStack, sg)
-			} else if id != "" {
-				n := db.ensureNode(id)
-				if shapeOverride != "" {
-					n.ShapeType = shapeOverride
-				} else {
-					n.ShapeType = "rounded"
-				}
-				if desc != "" {
-					n.Text = desc
-					n.HasText = true
-				}
-				db.addNodeToActiveSubgraph(id, sgStack)
-			}
-			continue
-		}
-
-		// Transition: `A --> B : label`
-		if before, after, ok := strings.Cut(line, "-->"); ok {
-			left := strings.TrimSpace(before)
-			rightFull := strings.TrimSpace(after)
-			right, lbl, _ := strings.Cut(rightFull, ":")
-			right = strings.TrimSpace(right)
-			lbl = strings.TrimSpace(lbl)
-			srcID := ensureStateNode(left, true, false)
-			dstID := ensureStateNode(right, false, true)
-			if len(db.Edges) >= db.MaxEdges {
-				return nil, NewPeleError(fmt.Sprintf("Maximum number of edges (%d) exceeded.", db.MaxEdges), ErrorLimit).WithDiagramType(DiagramState)
-			}
-			db.Edges = append(db.Edges, &FlowEdge{
-				ID:        fmt.Sprintf("state-edge-%d", len(db.Edges)),
-				Start:     srcID,
-				End:       dstID,
-				ArrowEnd:  "arrow_point",
-				Text:      lbl,
-				Thickness: "normal",
-				MinLen:    1,
-			})
-			continue
-		}
-
-		// State description: `StateId : description`
-		if colon := strings.IndexByte(line, ':'); colon > 0 && !strings.Contains(line, ":::") {
-			id := strings.TrimSpace(line[:colon])
-			desc := strings.TrimSpace(line[colon+1:])
-			n := db.ensureNode(id)
-			n.ShapeType = "rounded"
-			if n.HasText && n.Text != "" && n.Text != id {
-				n.Text += "\n" + desc
-			} else {
-				n.Text = id + "\n" + desc
-			}
-			n.HasText = true
-			db.addNodeToActiveSubgraph(id, sgStack)
-			continue
-		}
-
-		// Standalone state ID (with optional :::class)
-		idPart, clsPart, hasCls := strings.Cut(line, ":::")
-		id := strings.TrimSpace(idPart)
-		if id != "" {
-			n := db.ensureNode(id)
-			n.ShapeType = "rounded"
-			if hasCls {
-				n.Classes = append(n.Classes, strings.TrimSpace(clsPart))
-			}
-			db.addNodeToActiveSubgraph(id, sgStack)
-		}
+		li = nextLi
 	}
-
 	return &StateModel{Flow: db}, nil
 }
 
@@ -665,6 +693,155 @@ func emStripBlockComments(src string) string {
 	return out.String()
 }
 
+func emReadBraceBlock(lines []string, i *int, lineSep string) string {
+	line := lines[*i]
+	_, afterRaw, ok := strings.Cut(line, "{")
+	if !ok {
+		return ""
+	}
+	var body strings.Builder
+	after := strings.TrimSpace(afterRaw)
+	if before, ok := strings.CutSuffix(after, "}"); ok {
+		body.WriteString(strings.TrimSpace(before))
+		return strings.TrimSpace(body.String())
+	}
+	if after != "" {
+		body.WriteString(after + "\n")
+	}
+	for *i+1 < len(lines) {
+		*i++
+		ln := strings.TrimSpace(lines[*i])
+		if ln == "}" {
+			break
+		}
+		body.WriteString(ln + lineSep)
+	}
+	return strings.TrimSpace(body.String())
+}
+
+func emAppendGWTClause(spec *emGWT, nkw, rest string) bool {
+	switch nkw {
+	case "given":
+		spec.given = append(spec.given, rest)
+	case "when":
+		spec.when = append(spec.when, rest)
+	case "then":
+		spec.then = append(spec.then, rest)
+	default:
+		return false
+	}
+	return true
+}
+
+func emParseGWTStmt(m *eventModelingModel, lines []string, i *int, fields []string) {
+	target := ""
+	if len(fields) >= 2 {
+		target = fields[1]
+	}
+	spec := &emGWT{targetID: target}
+	for *i+1 < len(lines) {
+		next := strings.TrimSpace(lines[*i+1])
+		if next == "" {
+			break
+		}
+		nf := strings.Fields(next)
+		nkw := strings.ToLower(nf[0])
+		if !emAppendGWTClause(spec, nkw, strings.TrimSpace(next[len(nf[0]):])) {
+			break
+		}
+		*i++
+	}
+	m.gwts = append(m.gwts, spec)
+}
+
+func emExtractFramePropsDataRef(rest string) (props, dataRef, restOut string) {
+	if lb := strings.Index(rest, "{"); lb >= 0 {
+		if rb := strings.LastIndex(rest, "}"); rb > lb {
+			props = strings.TrimSpace(rest[lb+1 : rb])
+			rest = strings.TrimSpace(rest[:lb] + " " + rest[rb+1:])
+		}
+	}
+	if lb := strings.Index(rest, "[["); lb >= 0 {
+		if rb := strings.Index(rest[lb+2:], "]]"); rb >= 0 {
+			dataRef = strings.TrimSpace(rest[lb+2 : lb+2+rb])
+			rest = strings.TrimSpace(rest[:lb] + " " + rest[lb+2+rb+2:])
+		}
+	}
+	return props, dataRef, rest
+}
+
+func emParseFrameHead(head string) (kind, rawName string) {
+	kind = "evt"
+	headFields := strings.Fields(strings.TrimSpace(head))
+	switch len(headFields) {
+	case 0:
+		return kind, ""
+	case 1:
+		return kind, headFields[0]
+	}
+	k := strings.ToLower(headFields[0])
+	switch k {
+	case "ui", "cmd", "evt", "rmo", "pcr":
+		return k, strings.Join(headFields[1:], " ")
+	}
+	return kind, strings.Join(headFields, " ")
+}
+
+func emParseFrameBox(m *eventModelingModel, kw, line string, fields []string) *PeleError {
+	if len(fields) < 3 {
+		return nil
+	}
+	id := fields[1]
+	if _, dup := m.byID[id]; dup {
+		return NewPeleError("duplicate event modeling id: "+id, ErrorSemantic).WithDiagramType(DiagramEventModeling)
+	}
+	rest := strings.TrimSpace(line[strings.Index(line, id)+len(id):])
+	props, dataRef, restClean := emExtractFramePropsDataRef(rest)
+	parts := strings.Split(restClean, "->>")
+	kind, rawName := emParseFrameHead(parts[0])
+	entity, name := "", rawName
+	if e, n, ok := strings.Cut(rawName, "."); ok {
+		entity, name = e, n
+	}
+	var targets []string
+	for _, p := range parts[1:] {
+		targets = append(targets, strings.Fields(p)...)
+	}
+	box := &emBox{
+		id: id, frame: kw, kind: kind, entity: entity, name: name,
+		props: props, dataRef: dataRef, targets: targets, colIndex: len(m.boxes),
+	}
+	m.boxes = append(m.boxes, box)
+	m.byID[id] = box
+	return nil
+}
+
+func emParseLine(m *eventModelingModel, line string, lines []string, i *int) *PeleError {
+	fields := strings.Fields(line)
+	kw := strings.ToLower(fields[0])
+	switch kw {
+	case "title":
+		m.title = strings.Trim(strings.TrimSpace(line[len(fields[0]):]), `"`)
+	case "entity":
+		if len(fields) >= 2 && !slices.Contains(m.entities, fields[1]) {
+			m.entities = append(m.entities, fields[1])
+		}
+	case "data":
+		if len(fields) >= 2 {
+			m.dataBlocks[fields[1]] = emReadBraceBlock(lines, i, "\n")
+		}
+	case "note":
+		if len(fields) >= 2 {
+			m.notes = append(m.notes, emNote{targetID: fields[1], body: emReadBraceBlock(lines, i, " ")})
+		}
+	case "gwt":
+		emParseGWTStmt(m, lines, i, fields)
+	case "tf", "rf":
+		return emParseFrameBox(m, kw, line, fields)
+	}
+	return nil
+}
+
 func parseEventModelingModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
 	clean := emStripBlockComments(src)
 	m := &eventModelingModel{
@@ -699,158 +876,8 @@ func parseEventModelingModel(src string, ctx *ParseContext) (DiagramModel, *Pele
 			}
 			continue
 		}
-
-		fields := strings.Fields(line)
-		kw := strings.ToLower(fields[0])
-		switch kw {
-		case "title":
-			m.title = strings.Trim(strings.TrimSpace(line[len(fields[0]):]), `"`)
-		case "entity":
-			if len(fields) >= 2 && !slices.Contains(m.entities, fields[1]) {
-				m.entities = append(m.entities, fields[1])
-			}
-		case "data":
-			// `data Name [`lang`] { ... }`
-			if len(fields) >= 2 {
-				name := fields[1]
-				var body strings.Builder
-				if _, afterRaw, ok := strings.Cut(line, "{"); ok {
-					after := strings.TrimSpace(afterRaw)
-					if before, ok := strings.CutSuffix(after, "}"); ok {
-						body.WriteString(strings.TrimSpace(before))
-					} else {
-						if after != "" {
-							body.WriteString(after + "\n")
-						}
-						for i+1 < len(lines) {
-							i++
-							ln := strings.TrimSpace(lines[i])
-							if ln == "}" {
-								break
-							}
-							body.WriteString(ln + "\n")
-						}
-					}
-				}
-				m.dataBlocks[name] = strings.TrimSpace(body.String())
-			}
-		case "note":
-			if len(fields) >= 2 {
-				target := fields[1]
-				var body strings.Builder
-				if _, afterRaw, ok := strings.Cut(line, "{"); ok {
-					after := strings.TrimSpace(afterRaw)
-					if before, ok := strings.CutSuffix(after, "}"); ok {
-						body.WriteString(strings.TrimSpace(before))
-					} else {
-						if after != "" {
-							body.WriteString(after + "\n")
-						}
-						for i+1 < len(lines) {
-							i++
-							ln := strings.TrimSpace(lines[i])
-							if ln == "}" {
-								break
-							}
-							body.WriteString(ln + " ")
-						}
-					}
-				}
-				m.notes = append(m.notes, emNote{targetID: target, body: strings.TrimSpace(body.String())})
-			}
-		case "gwt":
-			target := ""
-			if len(fields) >= 2 {
-				target = fields[1]
-			}
-			spec := &emGWT{targetID: target}
-			for i+1 < len(lines) {
-				next := strings.TrimSpace(lines[i+1])
-				if next == "" {
-					break
-				}
-				nf := strings.Fields(next)
-				nkw := strings.ToLower(nf[0])
-				if nkw == "given" || nkw == "when" || nkw == "then" {
-					rest := strings.TrimSpace(next[len(nf[0]):])
-					switch nkw {
-					case "given":
-						spec.given = append(spec.given, rest)
-					case "when":
-						spec.when = append(spec.when, rest)
-					case "then":
-						spec.then = append(spec.then, rest)
-					}
-					i++
-					continue
-				}
-				break
-			}
-			m.gwts = append(m.gwts, spec)
-		case "tf", "rf":
-			if len(fields) < 3 {
-				continue
-			}
-			id := fields[1]
-			if _, dup := m.byID[id]; dup {
-				return nil, NewPeleError("duplicate event modeling id: "+id, ErrorSemantic).WithDiagramType(DiagramEventModeling)
-			}
-			// Extract inline `{ props }` and `[[DataRef]]` before splitting tokens
-			rest := strings.TrimSpace(line[strings.Index(line, id)+len(id):])
-			props := ""
-			if lb := strings.Index(rest, "{"); lb >= 0 {
-				if rb := strings.LastIndex(rest, "}"); rb > lb {
-					props = strings.TrimSpace(rest[lb+1 : rb])
-					rest = strings.TrimSpace(rest[:lb] + " " + rest[rb+1:])
-				}
-			}
-			dataRef := ""
-			if lb := strings.Index(rest, "[["); lb >= 0 {
-				if rb := strings.Index(rest[lb+2:], "]]"); rb >= 0 {
-					dataRef = strings.TrimSpace(rest[lb+2 : lb+2+rb])
-					rest = strings.TrimSpace(rest[:lb] + " " + rest[lb+2+rb+2:])
-				}
-			}
-			// Split `->> target` relations
-			parts := strings.Split(rest, "->>")
-			headFields := strings.Fields(strings.TrimSpace(parts[0]))
-			kind := "evt"
-			rawName := ""
-			if len(headFields) >= 2 {
-				k := strings.ToLower(headFields[0])
-				switch k {
-				case "ui", "cmd", "evt", "rmo", "pcr":
-					kind = k
-					rawName = strings.Join(headFields[1:], " ")
-				default:
-					rawName = strings.Join(headFields, " ")
-				}
-			} else if len(headFields) == 1 {
-				rawName = headFields[0]
-			}
-			entity, name := "", rawName
-			if e, n, ok := strings.Cut(rawName, "."); ok {
-				entity, name = e, n
-			}
-			var targets []string
-			for _, p := range parts[1:] {
-				for tf := range strings.FieldsSeq(p) {
-					targets = append(targets, tf)
-				}
-			}
-			box := &emBox{
-				id:       id,
-				frame:    kw,
-				kind:     kind,
-				entity:   entity,
-				name:     name,
-				props:    props,
-				dataRef:  dataRef,
-				targets:  targets,
-				colIndex: len(m.boxes),
-			}
-			m.boxes = append(m.boxes, box)
-			m.byID[id] = box
+		if err := emParseLine(m, line, lines, &i); err != nil {
+			return nil, err
 		}
 	}
 	if !started {

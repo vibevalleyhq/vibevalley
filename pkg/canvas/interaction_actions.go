@@ -53,148 +53,148 @@ func (c *WhiteboardController) CommitInlineEdit(id ElementID, title, body string
 
 // RunAction executes a BoardAction and returns all resulting ControllerEffects.
 func (c *WhiteboardController) RunAction(action BoardAction) []ControllerEffect {
+	if eff, ok := c.runEditOrClipboardAction(action); ok {
+		return eff
+	}
+	if eff, ok := c.runArrangeAction(action); ok {
+		return eff
+	}
+	if eff, ok := c.runViewAction(action); ok {
+		return eff
+	}
+	if eff, ok := c.runStyleAction(action); ok {
+		return eff
+	}
+	return nil
+}
+
+func (c *WhiteboardController) applyCommandResult(cmd BoardCommand, includeIfRev bool) []ControllerEffect {
+	res := ApplyCommand(&c.Doc, &c.History, cmd, nil, includeIfRev)
 	var effects []ControllerEffect
+	c.emitApplyEffects(res, &effects)
+	return effects
+}
+
+func (c *WhiteboardController) stepHistory(redo bool) []ControllerEffect {
+	var entry HistoryEntry
+	var ok bool
+	if redo {
+		entry, ok = c.History.PopRedo()
+	} else {
+		entry, ok = c.History.PopUndo()
+	}
+	if !ok {
+		return nil
+	}
+	var effects []ControllerEffect
+	writes := ApplyHistoryStep(&c.Doc, &entry, !redo, true)
+	c.RebuildIndex()
+	c.pruneEphemeralRefs(&effects)
+	effects = append(effects, ControllerEffect{Kind: EffectFlushBatch, Writes: writes})
+	c.pushHistoryEffect(&effects)
+	return effects
+}
+
+func (c *WhiteboardController) copySelectionToClipboard() {
+	selSet := idSet(c.Selection)
+	c.Clipboard = nil
+	for i := range c.Doc.Elements {
+		if _, ok := selSet[c.Doc.Elements[i].ID]; ok {
+			c.Clipboard = append(c.Clipboard, c.Doc.Elements[i].Clone())
+		}
+	}
+}
+
+func (c *WhiteboardController) pasteClipboard() []ControllerEffect {
+	if len(c.Clipboard) == 0 {
+		return nil
+	}
+	idMap := make(map[ElementID]ElementID, len(c.Clipboard))
+	snapshot := make([]ElementRecord, len(c.Clipboard))
+	for i := range c.Clipboard {
+		snapshot[i] = c.Clipboard[i].Clone()
+		idMap[snapshot[i].ID] = c.freshID("p")
+	}
+	items := make([]ElementRecord, 0, len(snapshot))
+	for _, item := range snapshot {
+		if nid, ok := idMap[item.ID]; ok {
+			item.ID = nid
+		}
+		item.Rev = 0
+		item.Z = 0
+		item.Locked = false
+		item.Translate(32.0, 32.0)
+		remapArrowEndpoints(&item, idMap)
+		items = append(items, item)
+	}
+	c.Clipboard = make([]ElementRecord, len(items))
+	for i := range items {
+		c.Clipboard[i] = items[i].Clone()
+	}
+	return c.applyCommandResult(BoardCommand{Kind: CmdCreateElements, Elements: items}, false)
+}
+
+func (c *WhiteboardController) runEditOrClipboardAction(action BoardAction) ([]ControllerEffect, bool) {
 	switch action.Kind {
 	case ActionUndo:
-		if entry, ok := c.History.PopUndo(); ok {
-			writes := ApplyHistoryStep(&c.Doc, &entry, true, true)
-			c.RebuildIndex()
-			c.pruneEphemeralRefs(&effects)
-			effects = append(effects, ControllerEffect{Kind: EffectFlushBatch, Writes: writes})
-			c.pushHistoryEffect(&effects)
-		}
+		return c.stepHistory(false), true
 	case ActionRedo:
-		if entry, ok := c.History.PopRedo(); ok {
-			writes := ApplyHistoryStep(&c.Doc, &entry, false, true)
-			c.RebuildIndex()
-			c.pruneEphemeralRefs(&effects)
-			effects = append(effects, ControllerEffect{Kind: EffectFlushBatch, Writes: writes})
-			c.pushHistoryEffect(&effects)
-		}
+		return c.stepHistory(true), true
 	case ActionDeleteSelection:
-		if len(c.Selection) > 0 {
-			res := ApplyCommand(&c.Doc, &c.History, BoardCommand{
-				Kind: CmdDeleteElements,
-				IDs:  append([]ElementID(nil), c.Selection...),
-			}, nil, true)
-			c.emitApplyEffects(res, &effects)
+		if len(c.Selection) == 0 {
+			return nil, true
 		}
+		return c.applyCommandResult(BoardCommand{Kind: CmdDeleteElements, IDs: append([]ElementID(nil), c.Selection...)}, true), true
 	case ActionDuplicateSelection:
-		if len(c.Selection) > 0 {
-			res := ApplyCommand(&c.Doc, &c.History, BoardCommand{
-				Kind: CmdDuplicateSelection,
-				IDs:  append([]ElementID(nil), c.Selection...),
-			}, nil, false)
-			c.emitApplyEffects(res, &effects)
+		if len(c.Selection) == 0 {
+			return nil, true
 		}
+		return c.applyCommandResult(BoardCommand{Kind: CmdDuplicateSelection, IDs: append([]ElementID(nil), c.Selection...)}, false), true
 	case ActionCopySelection:
-		selSet := idSet(c.Selection)
-		c.Clipboard = nil
-		for i := range c.Doc.Elements {
-			if _, ok := selSet[c.Doc.Elements[i].ID]; ok {
-				c.Clipboard = append(c.Clipboard, c.Doc.Elements[i].Clone())
-			}
-		}
+		c.copySelectionToClipboard()
+		return nil, true
 	case ActionCutSelection:
-		selSet := idSet(c.Selection)
-		c.Clipboard = nil
-		for i := range c.Doc.Elements {
-			if _, ok := selSet[c.Doc.Elements[i].ID]; ok {
-				c.Clipboard = append(c.Clipboard, c.Doc.Elements[i].Clone())
-			}
+		c.copySelectionToClipboard()
+		if len(c.Selection) == 0 {
+			return nil, true
 		}
-		if len(c.Selection) > 0 {
-			res := ApplyCommand(&c.Doc, &c.History, BoardCommand{
-				Kind: CmdDeleteElements,
-				IDs:  append([]ElementID(nil), c.Selection...),
-			}, nil, true)
-			c.emitApplyEffects(res, &effects)
-		}
+		return c.applyCommandResult(BoardCommand{Kind: CmdDeleteElements, IDs: append([]ElementID(nil), c.Selection...)}, true), true
 	case ActionPaste:
-		if len(c.Clipboard) > 0 {
-			idMap := make(map[ElementID]ElementID, len(c.Clipboard))
-			snapshot := make([]ElementRecord, len(c.Clipboard))
-			for i := range c.Clipboard {
-				snapshot[i] = c.Clipboard[i].Clone()
-				idMap[snapshot[i].ID] = c.freshID("p")
-			}
-			items := make([]ElementRecord, 0, len(snapshot))
-			for _, item := range snapshot {
-				if nid, ok := idMap[item.ID]; ok {
-					item.ID = nid
-				}
-				item.Rev = 0
-				item.Z = 0
-				item.Locked = false
-				item.Translate(32.0, 32.0)
-				if arr, ok := item.Kind.(*ArrowElement); ok {
-					if arr.From.Bound {
-						if mapped, ok := idMap[arr.From.ID]; ok {
-							arr.From.ID = mapped
-						}
-					}
-					if arr.To.Bound {
-						if mapped, ok := idMap[arr.To.ID]; ok {
-							arr.To.ID = mapped
-						}
-					}
-				}
-				items = append(items, item)
-			}
-			c.Clipboard = make([]ElementRecord, len(items))
-			for i := range items {
-				c.Clipboard[i] = items[i].Clone()
-			}
-			res := ApplyCommand(&c.Doc, &c.History, BoardCommand{Kind: CmdCreateElements, Elements: items}, nil, false)
-			c.emitApplyEffects(res, &effects)
-		}
+		return c.pasteClipboard(), true
+	}
+	return nil, false
+}
+
+func (c *WhiteboardController) applyMoveDeltas(deltas []MoveDelta) []ControllerEffect {
+	if len(deltas) == 0 {
+		return nil
+	}
+	return c.applyCommandResult(BoardCommand{Kind: CmdMoveElements, Deltas: deltas, IncludeContainerChildren: false}, true)
+}
+
+func (c *WhiteboardController) runArrangeAction(action BoardAction) ([]ControllerEffect, bool) {
+	switch action.Kind {
 	case ActionSelectAll:
 		c.Selection = make([]ElementID, len(c.Doc.Elements))
 		for i := range c.Doc.Elements {
 			c.Selection[i] = c.Doc.Elements[i].ID
 		}
-		effects = append(effects, ControllerEffect{Kind: EffectSelectionChanged, Selection: append([]ElementID(nil), c.Selection...)})
+		return []ControllerEffect{{Kind: EffectSelectionChanged, Selection: append([]ElementID(nil), c.Selection...)}}, true
 	case ActionAlign:
-		deltas := ComputeAlignDeltas(&c.Doc, c.Selection, action.AlignOp)
-		if len(deltas) > 0 {
-			res := ApplyCommand(&c.Doc, &c.History, BoardCommand{
-				Kind: CmdMoveElements, Deltas: deltas, IncludeContainerChildren: false,
-			}, nil, true)
-			c.emitApplyEffects(res, &effects)
-		}
+		return c.applyMoveDeltas(ComputeAlignDeltas(&c.Doc, c.Selection, action.AlignOp)), true
 	case ActionDistribute:
-		deltas := ComputeDistributeDeltas(&c.Doc, c.Selection, action.DistAxis)
-		if len(deltas) > 0 {
-			res := ApplyCommand(&c.Doc, &c.History, BoardCommand{
-				Kind: CmdMoveElements, Deltas: deltas, IncludeContainerChildren: false,
-			}, nil, true)
-			c.emitApplyEffects(res, &effects)
-		}
+		return c.applyMoveDeltas(ComputeDistributeDeltas(&c.Doc, c.Selection, action.DistAxis)), true
 	case ActionTidyGrid:
-		deltas := ComputeTidyGridDeltas(&c.Doc, c.Selection, 36.0)
-		if len(deltas) > 0 {
-			res := ApplyCommand(&c.Doc, &c.History, BoardCommand{
-				Kind: CmdMoveElements, Deltas: deltas, IncludeContainerChildren: false,
-			}, nil, true)
-			c.emitApplyEffects(res, &effects)
-		}
+		return c.applyMoveDeltas(ComputeTidyGridDeltas(&c.Doc, c.Selection, 36.0)), true
 	case ActionReorder:
-		if len(c.Selection) > 0 {
-			res := ApplyCommand(&c.Doc, &c.History, BoardCommand{
-				Kind: CmdReorderZOrder, IDs: append([]ElementID(nil), c.Selection...), Dir: action.ZDir,
-			}, nil, true)
-			c.emitApplyEffects(res, &effects)
+		if len(c.Selection) == 0 {
+			return nil, true
 		}
+		return c.applyCommandResult(BoardCommand{Kind: CmdReorderZOrder, IDs: append([]ElementID(nil), c.Selection...), Dir: action.ZDir}, true), true
 	case ActionGroupSelection:
-		res := ApplyCommand(&c.Doc, &c.History, BoardCommand{
-			Kind: CmdGroupSelection, IDs: append([]ElementID(nil), c.Selection...),
-		}, nil, true)
-		c.emitApplyEffects(res, &effects)
+		return c.applyCommandResult(BoardCommand{Kind: CmdGroupSelection, IDs: append([]ElementID(nil), c.Selection...)}, true), true
 	case ActionUngroupSelection:
-		res := ApplyCommand(&c.Doc, &c.History, BoardCommand{
-			Kind: CmdUngroupSelection, IDs: append([]ElementID(nil), c.Selection...),
-		}, nil, true)
-		c.emitApplyEffects(res, &effects)
+		return c.applyCommandResult(BoardCommand{Kind: CmdUngroupSelection, IDs: append([]ElementID(nil), c.Selection...)}, true), true
 	case ActionToggleLockSelection:
 		anyUnlocked := false
 		for _, id := range c.Selection {
@@ -203,187 +203,218 @@ func (c *WhiteboardController) RunAction(action BoardAction) []ControllerEffect 
 				break
 			}
 		}
-		res := ApplyCommand(&c.Doc, &c.History, BoardCommand{
-			Kind: CmdSetLocked, IDs: append([]ElementID(nil), c.Selection...), Locked: anyUnlocked,
-		}, nil, true)
-		c.emitApplyEffects(res, &effects)
+		return c.applyCommandResult(BoardCommand{Kind: CmdSetLocked, IDs: append([]ElementID(nil), c.Selection...), Locked: anyUnlocked}, true), true
 	case ActionWrapInContainer:
-		res := ApplyCommand(&c.Doc, &c.History, BoardCommand{
-			Kind: CmdWrapInContainer, IDs: append([]ElementID(nil), c.Selection...), Title: action.Title,
-		}, nil, true)
-		c.emitApplyEffects(res, &effects)
-	case ActionFitToContent:
-		c.userMovedCamera = true
+		return c.applyCommandResult(BoardCommand{Kind: CmdWrapInContainer, IDs: append([]ElementID(nil), c.Selection...), Title: action.Title}, true), true
+	}
+	return nil, false
+}
+
+func (c *WhiteboardController) fitContentWithMargin(margin, maxZoom float64) []ControllerEffect {
+	if bounds, ok := c.Doc.ContentBounds(); ok {
+		c.Camera.FitBounds(bounds, c.ViewportW, c.ViewportH, margin, maxZoom)
+		return []ControllerEffect{{Kind: EffectViewportChanged, Zoom: c.Camera.Zoom}}
+	}
+	return nil
+}
+
+func (c *WhiteboardController) beginUserCameraMove(effects *[]ControllerEffect) {
+	c.userMovedCamera = true
+	c.CancelFollow(effects)
+}
+
+func (c *WhiteboardController) applyTemplateAction(action BoardAction, effects *[]ControllerEffect) {
+	c.CancelFollow(effects)
+	copy := TemplateCopyEn()
+	if action.TemplateZh {
+		copy = TemplateCopyZh()
+	}
+	doc := BuildTemplateDoc(action.Template, &copy)
+	res := ApplyCommand(&c.Doc, &c.History, BoardCommand{Kind: CmdApplyDoc, Doc: &doc}, nil, true)
+	c.emitApplyEffects(res, effects)
+	c.SyncPresenceTargets(true)
+	c.userMovedCamera = false
+	if bounds, ok := c.Doc.ContentBounds(); ok {
+		c.Camera.FitBounds(bounds, c.ViewportW, c.ViewportH, 68.0, 1.0)
+		*effects = append(*effects, ControllerEffect{Kind: EffectViewportChanged, Zoom: c.Camera.Zoom})
+	}
+}
+
+func (c *WhiteboardController) followActorAction(action BoardAction) []ControllerEffect {
+	var effects []ControllerEffect
+	if action.Actor == nil {
 		c.CancelFollow(&effects)
-		if bounds, ok := c.Doc.ContentBounds(); ok {
-			c.Camera.FitBounds(bounds, c.ViewportW, c.ViewportH, 68.0, 1.0)
+		return effects
+	}
+	name := *action.Actor
+	var found *Presence
+	for i := range c.Doc.Presences {
+		if c.Doc.Presences[i].ID == name || c.Doc.Presences[i].Name == name {
+			cp := c.Doc.Presences[i].Clone()
+			found = &cp
+			break
+		}
+	}
+	canonical := name
+	if found != nil {
+		canonical = found.ID
+	}
+	c.FollowActor = new(canonical)
+	effects = append(effects, ControllerEffect{Kind: EffectFollowChanged, Follow: new(canonical)})
+	if found != nil {
+		c.userMovedCamera = true
+		target := c.ComputeFollowCamera(found)
+		switch {
+		case cameraClose(c.Camera, target):
+			c.cameraTarget = nil
+		case c.SmoothAnimations:
+			cp := target
+			c.cameraTarget = &cp
+		default:
+			c.Camera = target
+			c.cameraTarget = nil
 			effects = append(effects, ControllerEffect{Kind: EffectViewportChanged, Zoom: c.Camera.Zoom})
 		}
+	}
+	return effects
+}
+
+func (c *WhiteboardController) runViewAction(action BoardAction) ([]ControllerEffect, bool) {
+	switch action.Kind {
+	case ActionFitToContent:
+		effects := []ControllerEffect(nil)
+		c.beginUserCameraMove(&effects)
+		return append(effects, c.fitContentWithMargin(68.0, 1.0)...), true
 	case ActionZoomToSelection:
-		c.userMovedCamera = true
-		c.CancelFollow(&effects)
+		effects := []ControllerEffect(nil)
+		c.beginUserCameraMove(&effects)
 		if bounds, ok := c.SelectionBBox(c.Selection); ok {
 			c.Camera.FitBounds(bounds, c.ViewportW, c.ViewportH, 72.0, 1.8)
 			effects = append(effects, ControllerEffect{Kind: EffectViewportChanged, Zoom: c.Camera.Zoom})
 		}
+		return effects, true
 	case ActionResetZoom:
-		c.userMovedCamera = true
-		c.CancelFollow(&effects)
+		effects := []ControllerEffect(nil)
+		c.beginUserCameraMove(&effects)
 		c.Camera.SetZoomCentered(c.ViewportW, c.ViewportH, 1.0)
-		effects = append(effects, ControllerEffect{Kind: EffectViewportChanged, Zoom: c.Camera.Zoom})
+		return append(effects, ControllerEffect{Kind: EffectViewportChanged, Zoom: c.Camera.Zoom}), true
 	case ActionZoomBy:
-		c.userMovedCamera = true
-		c.CancelFollow(&effects)
-		var factor float64
+		effects := []ControllerEffect(nil)
+		c.beginUserCameraMove(&effects)
+		factor := 1.0 / (1.0 - action.ZoomDelta)
 		if action.ZoomDelta >= 0 {
 			factor = 1.0 + action.ZoomDelta
-		} else {
-			factor = 1.0 / (1.0 - action.ZoomDelta)
 		}
 		next := clampF64(c.Camera.Zoom*factor, MinZoom, MaxZoom)
 		c.Camera.SetZoomCentered(c.ViewportW, c.ViewportH, next)
-		effects = append(effects, ControllerEffect{Kind: EffectViewportChanged, Zoom: c.Camera.Zoom})
+		return append(effects, ControllerEffect{Kind: EffectViewportChanged, Zoom: c.Camera.Zoom}), true
 	case ActionSetSketchMode:
-		if c.SketchMode != action.SketchMode {
-			c.SketchMode = action.SketchMode
-			effects = append(effects, ControllerEffect{Kind: EffectSketchModeChanged, SketchMode: action.SketchMode})
+		if c.SketchMode == action.SketchMode {
+			return nil, true
 		}
+		c.SketchMode = action.SketchMode
+		return []ControllerEffect{{Kind: EffectSketchModeChanged, SketchMode: action.SketchMode}}, true
 	case ActionSetGrid:
 		meta := c.Doc.Meta.Clone()
 		meta.Grid = action.Grid
 		res := ApplyCommand(&c.Doc, &c.History, BoardCommand{Kind: CmdUpdateMeta, Meta: meta}, nil, false)
+		var effects []ControllerEffect
 		c.emitApplyEffects(res, &effects)
-		effects = append(effects, ControllerEffect{Kind: EffectGridChanged, Grid: action.Grid})
+		return append(effects, ControllerEffect{Kind: EffectGridChanged, Grid: action.Grid}), true
+	case ActionApplyTemplate:
+		var effects []ControllerEffect
+		c.applyTemplateAction(action, &effects)
+		return effects, true
+	case ActionFollowActor:
+		return c.followActorAction(action), true
+	case ActionAskOrchestrator:
+		return []ControllerEffect{{Kind: EffectOpenChatWithSelection, Selection: append([]ElementID(nil), c.Selection...)}}, true
+	case ActionExport:
+		return []ControllerEffect{{Kind: EffectRequestExport, Format: action.ExportFmt}}, true
+	}
+	return nil, false
+}
+
+func applyFillToElement(el *ElementRecord, fill WbFill) bool {
+	switch k := el.Kind.(type) {
+	case *ShapeElement:
+		k.Fill = fill
+		return true
+	case *ContainerElement:
+		k.Fill = fill
+		return true
+	case *TimelineElement:
+		k.Fill = fill
+		return true
+	case *TableElement:
+		k.Fill = fill
+		return true
+	case *TextElement:
+		f := fill
+		k.Fill = &f
+		return true
+	}
+	return false
+}
+
+func applyStrokeToElement(el *ElementRecord, stroke StrokeStyle) bool {
+	switch k := el.Kind.(type) {
+	case *ShapeElement:
+		k.StrokeStyle = stroke
+		return true
+	case *ArrowElement:
+		k.Style = stroke
+		return true
+	}
+	return false
+}
+
+func applyStickerToElement(el *ElementRecord, sticker *string) bool {
+	switch k := el.Kind.(type) {
+	case *ShapeElement:
+		k.Sticker = cloneStrPtr(sticker)
+		k.StickerSVG = nil
+		return true
+	case *StickerElement:
+		if sticker == nil {
+			return false
+		}
+		k.Sticker = *sticker
+		return true
+	}
+	return false
+}
+
+func (c *WhiteboardController) runStyleAction(action BoardAction) ([]ControllerEffect, bool) {
+	var effects []ControllerEffect
+	switch action.Kind {
 	case ActionSetFillSelection:
 		c.ActiveFill = action.Fill
-		c.mutateSelection(&effects, func(el *ElementRecord) bool {
-			switch k := el.Kind.(type) {
-			case *ShapeElement:
-				k.Fill = action.Fill
-				return true
-			case *ContainerElement:
-				k.Fill = action.Fill
-				return true
-			case *TimelineElement:
-				k.Fill = action.Fill
-				return true
-			case *TableElement:
-				k.Fill = action.Fill
-				return true
-			case *TextElement:
-				f := action.Fill
-				k.Fill = &f
-				return true
-			default:
-				return false
-			}
-		})
+		c.mutateSelection(&effects, func(el *ElementRecord) bool { return applyFillToElement(el, action.Fill) })
 	case ActionSetShapeSelection:
 		c.mutateSelection(&effects, func(el *ElementRecord) bool {
-			if sh, ok := el.Kind.(*ShapeElement); ok {
+			sh, ok := el.Kind.(*ShapeElement)
+			if ok {
 				sh.Shape = action.Shape
-				return true
 			}
-			return false
+			return ok
 		})
 	case ActionSetArrowCurveSelection:
 		c.mutateSelection(&effects, func(el *ElementRecord) bool {
-			if arr, ok := el.Kind.(*ArrowElement); ok {
+			arr, ok := el.Kind.(*ArrowElement)
+			if ok {
 				arr.Curve = action.Curve
-				return true
 			}
-			return false
+			return ok
 		})
 	case ActionSetStrokeStyleSelection:
-		c.mutateSelection(&effects, func(el *ElementRecord) bool {
-			switch k := el.Kind.(type) {
-			case *ShapeElement:
-				k.StrokeStyle = action.StrokeStyle
-				return true
-			case *ArrowElement:
-				k.Style = action.StrokeStyle
-				return true
-			default:
-				return false
-			}
-		})
+		c.mutateSelection(&effects, func(el *ElementRecord) bool { return applyStrokeToElement(el, action.StrokeStyle) })
 	case ActionSetStickerSelection:
-		c.mutateSelection(&effects, func(el *ElementRecord) bool {
-			switch k := el.Kind.(type) {
-			case *ShapeElement:
-				k.Sticker = cloneStrPtr(action.Sticker)
-				k.StickerSVG = nil
-				return true
-			case *StickerElement:
-				if action.Sticker != nil {
-					k.Sticker = *action.Sticker
-					return true
-				}
-				return false
-			default:
-				return false
-			}
-		})
-	case ActionApplyTemplate:
-		c.CancelFollow(&effects)
-		var copy TemplateCopy
-		if action.TemplateZh {
-			copy = TemplateCopyZh()
-		} else {
-			copy = TemplateCopyEn()
-		}
-		doc := BuildTemplateDoc(action.Template, &copy)
-		res := ApplyCommand(&c.Doc, &c.History, BoardCommand{Kind: CmdApplyDoc, Doc: &doc}, nil, true)
-		c.emitApplyEffects(res, &effects)
-		c.SyncPresenceTargets(true)
-		c.userMovedCamera = false
-		if bounds, ok := c.Doc.ContentBounds(); ok {
-			c.Camera.FitBounds(bounds, c.ViewportW, c.ViewportH, 68.0, 1.0)
-			effects = append(effects, ControllerEffect{Kind: EffectViewportChanged, Zoom: c.Camera.Zoom})
-		}
-	case ActionFollowActor:
-		if action.Actor == nil {
-			c.CancelFollow(&effects)
-			return effects
-		}
-		name := *action.Actor
-		var found *Presence
-		for i := range c.Doc.Presences {
-			if c.Doc.Presences[i].ID == name || c.Doc.Presences[i].Name == name {
-				cp := c.Doc.Presences[i].Clone()
-				found = &cp
-				break
-			}
-		}
-		canonical := name
-		if found != nil {
-			canonical = found.ID
-		}
-		c.FollowActor = new(canonical)
-		effects = append(effects, ControllerEffect{Kind: EffectFollowChanged, Follow: new(canonical)})
-		if found != nil {
-			c.userMovedCamera = true
-			target := c.ComputeFollowCamera(found)
-			if cameraClose(c.Camera, target) {
-				c.cameraTarget = nil
-			} else if c.SmoothAnimations {
-				cp := target
-				c.cameraTarget = &cp
-			} else {
-				c.Camera = target
-				c.cameraTarget = nil
-				effects = append(effects, ControllerEffect{Kind: EffectViewportChanged, Zoom: c.Camera.Zoom})
-			}
-		}
-	case ActionAskOrchestrator:
-		effects = append(effects, ControllerEffect{
-			Kind:      EffectOpenChatWithSelection,
-			Selection: append([]ElementID(nil), c.Selection...),
-		})
-	case ActionExport:
-		effects = append(effects, ControllerEffect{Kind: EffectRequestExport, Format: action.ExportFmt})
+		c.mutateSelection(&effects, func(el *ElementRecord) bool { return applyStickerToElement(el, action.Sticker) })
+	default:
+		return nil, false
 	}
-	return effects
+	return effects, true
 }
 
 func (c *WhiteboardController) nudgeSelection(dx, dy float64) []ControllerEffect {

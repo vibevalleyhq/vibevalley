@@ -291,7 +291,7 @@ func renderRuntimesSidebarList(s *shell.Shell, p design.Palette, st *Page, list 
 							style.Background(p.Accent),
 						)
 					}
-					runtimeEmblem(cur.Id, 18, p)
+					design.EngineLogo(cur.Id, 18, p)
 					myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 						design.Ellipsis(cur.Preset.Label, design.RoleBody, p, style.TextColor(fg), style.Width(style.Percent(100)))
 						if subtitle != "" {
@@ -363,7 +363,7 @@ func renderRuntimesDetailTopBar(s *shell.Shell, p design.Palette, st *Page, sele
 					})
 				}
 				if selected != nil {
-					runtimeEmblem(selected.Id, 18, p)
+					design.EngineLogo(selected.Id, 18, p)
 					design.Ellipsis(selected.Preset.Label, design.RoleHeading, p, style.MinWidth(0))
 					myui.Row().Style(
 						style.Height(20),
@@ -448,7 +448,7 @@ func renderRuntimeHero(s *shell.Shell, p design.Palette, st *Page, rt protocol.R
 					style.BorderWidth(1),
 					style.BorderColor(p.Line),
 				).Children(func() {
-					runtimeEmblem(rt.Id, 28, p)
+					design.EngineLogo(rt.Id, 28, p)
 				})
 				myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(4)).Children(func() {
 					myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
@@ -729,10 +729,4 @@ func renderSettingLineRow(title, hint string, last bool, p design.Palette, contr
 	design.SettingRow(title, hint, last, p, func() {
 		myui.Box().Style(style.NoShrink(true)).Children(control)
 	})
-}
-
-// runtimeEmblem draws the Papertrails cardstock engine logo PNG when available,
-// falling back cleanly to a crisp geometric brand mark.
-func runtimeEmblem(runtimeID string, size float32, p design.Palette) myui.Element {
-	return design.EngineLogo(runtimeID, size, p)
 }

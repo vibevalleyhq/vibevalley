@@ -425,6 +425,83 @@ func (m *gnModel) addWorkingDays(start time.Time, days int) time.Time {
 	return cur
 }
 
+func gnLatestDepEnd(byID map[string]int, tasks []gnTask, ids []string) (time.Time, bool) {
+	var latest time.Time
+	for _, dep := range ids {
+		idx, exists := byID[dep]
+		if !exists || !tasks[idx].hasEnd {
+			return time.Time{}, false
+		}
+		if tasks[idx].end.After(latest) {
+			latest = tasks[idx].end
+		}
+	}
+	return latest, true
+}
+
+func gnEarliestDepStart(byID map[string]int, tasks []gnTask, ids []string) (time.Time, bool) {
+	var earliest time.Time
+	for _, dep := range ids {
+		idx, exists := byID[dep]
+		if !exists || !tasks[idx].hasStart {
+			return time.Time{}, false
+		}
+		if earliest.IsZero() || tasks[idx].start.Before(earliest) {
+			earliest = tasks[idx].start
+		}
+	}
+	return earliest, true
+}
+
+func (m *gnModel) resolveTaskStart(t *gnTask, tasks []gnTask, baseDay time.Time) bool {
+	if t.hasStart {
+		return false
+	}
+	if len(t.afterIDs) > 0 {
+		if latest, ok := gnLatestDepEnd(m.byID, tasks, t.afterIDs); ok {
+			t.start = latest
+			t.hasStart = true
+			return true
+		}
+		return false
+	}
+	if t.prevTaskID != "" {
+		if idx, ok := m.byID[t.prevTaskID]; ok && tasks[idx].hasEnd {
+			t.start = tasks[idx].end
+			t.hasStart = true
+			return true
+		}
+		return false
+	}
+	t.start = baseDay
+	t.hasStart = true
+	return true
+}
+
+func (m *gnModel) resolveTaskEnd(t *gnTask, tasks []gnTask) bool {
+	if !t.hasStart || t.hasEnd {
+		return false
+	}
+	if len(t.untilIDs) > 0 {
+		if earliest, ok := gnEarliestDepStart(m.byID, tasks, t.untilIDs); ok {
+			t.end = earliest
+			t.hasEnd = true
+			return true
+		}
+		return false
+	}
+	if t.hasDuration {
+		if t.durationDays > 0 && (m.excludeWeekends || len(m.excludes) > 0 || len(m.excludeDays) > 0) {
+			t.end = m.addWorkingDays(t.start, t.durationDays)
+		} else {
+			t.end = t.start.Add(t.duration)
+		}
+		t.hasEnd = true
+		return true
+	}
+	return false
+}
+
 func (m *gnModel) schedule(now time.Time) []gnTask {
 	tasks := slices.Clone(m.tasks)
 	baseDay := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
@@ -434,65 +511,11 @@ func (m *gnModel) schedule(now time.Time) []gnTask {
 		changed := false
 		for i := range tasks {
 			t := &tasks[i]
-			if !t.hasStart {
-				if len(t.afterIDs) > 0 {
-					var latest time.Time
-					okAll := true
-					for _, dep := range t.afterIDs {
-						idx, exists := m.byID[dep]
-						if !exists || !tasks[idx].hasEnd {
-							okAll = false
-							break
-						}
-						if tasks[idx].end.After(latest) {
-							latest = tasks[idx].end
-						}
-					}
-					if okAll {
-						t.start = latest
-						t.hasStart = true
-						changed = true
-					}
-				} else if t.prevTaskID != "" {
-					if idx, ok := m.byID[t.prevTaskID]; ok && tasks[idx].hasEnd {
-						t.start = tasks[idx].end
-						t.hasStart = true
-						changed = true
-					}
-				} else {
-					t.start = baseDay
-					t.hasStart = true
-					changed = true
-				}
+			if m.resolveTaskStart(t, tasks, baseDay) {
+				changed = true
 			}
-			if t.hasStart && !t.hasEnd {
-				if len(t.untilIDs) > 0 {
-					var earliest time.Time
-					okAll := true
-					for _, dep := range t.untilIDs {
-						idx, exists := m.byID[dep]
-						if !exists || !tasks[idx].hasStart {
-							okAll = false
-							break
-						}
-						if earliest.IsZero() || tasks[idx].start.Before(earliest) {
-							earliest = tasks[idx].start
-						}
-					}
-					if okAll {
-						t.end = earliest
-						t.hasEnd = true
-						changed = true
-					}
-				} else if t.hasDuration {
-					if t.durationDays > 0 && (m.excludeWeekends || len(m.excludes) > 0 || len(m.excludeDays) > 0) {
-						t.end = m.addWorkingDays(t.start, t.durationDays)
-					} else {
-						t.end = t.start.Add(t.duration)
-					}
-					t.hasEnd = true
-					changed = true
-				}
+			if m.resolveTaskEnd(t, tasks) {
+				changed = true
 			}
 		}
 		if !changed {
@@ -558,42 +581,27 @@ func gnTickStep(span time.Duration, intervalSpec string) time.Duration {
 	}
 }
 
-func gnRender(m *gnModel, ctx *RenderContext) (Rendered, *PeleError) {
-	size := spOptFloat(ctx.Options.FontSize, 16.0)
-	pad := spOptFloat(ctx.Options.Padding, 8.0)
-	now := time.Now().UTC()
-	if ctx.Options != nil && ctx.Options.NowMs != nil {
-		now = time.UnixMilli(*ctx.Options.NowMs).UTC()
-	}
-	tasks := m.schedule(now)
-	acc := Accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}
-	if len(tasks) == 0 {
-		title := LayoutLabel(m.title, false, ctx.Measurer, size, 4000.0, TextStyleBold, nil, nil)
-		w := math.Ceil(math.Max(title.Width, 1.0) + 2*pad)
-		h := math.Ceil(math.Max(title.Height, 1.0) + 2*pad)
-		return ctx.FinishPlain("gantt", w, h, size, acc, TitleSVG(&title, w/2, pad+title.Height/2, ctx.Theme, nil)), nil
-	}
+type gnSecBand struct {
+	name     string
+	startRow int
+	rows     int
+}
 
-	minT, maxT := tasks[0].start, tasks[0].end
-	for _, t := range tasks[1:] {
-		if t.start.Before(minT) {
-			minT = t.start
-		}
-		if t.end.After(maxT) {
-			maxT = t.end
-		}
-	}
-	if !maxT.After(minT) {
-		maxT = minT.Add(24 * time.Hour)
-	}
+type gnRenderPlan struct {
+	size, pad                float64
+	labelSize, tickSize      float64
+	barH, rowH, barGap       float64
+	leftMargin, rightMargin  float64
+	axisH, topY, bottomAxisY float64
+	plotH, totalH            float64
+	minT, maxT               time.Time
+	spanSec                  float64
+	axisLayout               string
+	tickStep                 time.Duration
+	titleLbl                 Label
+}
 
-	labelSize := math.Round(size * 0.8125)
-	tickSize := math.Round(size * 0.75)
-	barH := math.Round(labelSize * 1.85)
-	barGap := 6.0
-	rowH := barH + barGap
-
-	// Group tasks into sections & assign row numbers
+func gnComputeBands(m *gnModel, tasks []gnTask, labelSize float64, ctx *RenderContext) (bands []gnSecBand, rowOf []int, maxSecW float64) {
 	sectionOrder := m.sections
 	if len(sectionOrder) == 0 {
 		sectionOrder = []string{""}
@@ -605,16 +613,8 @@ func gnRender(m *gnModel, ctx *RenderContext) (Rendered, *PeleError) {
 		}
 		secTasks[t.section] = append(secTasks[t.section], i)
 	}
-
-	type secBand struct {
-		name     string
-		startRow int
-		rows     int
-	}
-	rowOf := make([]int, len(tasks))
-	var bands []secBand
+	rowOf = make([]int, len(tasks))
 	totalRows := 0
-	maxSecW := 0.0
 	for _, sec := range sectionOrder {
 		idxs := secTasks[sec]
 		if len(idxs) == 0 {
@@ -629,12 +629,29 @@ func gnRender(m *gnModel, ctx *RenderContext) (Rendered, *PeleError) {
 			}
 			rows = len(idxs)
 		}
-		bands = append(bands, secBand{name: sec, startRow: totalRows, rows: rows})
+		bands = append(bands, gnSecBand{name: sec, startRow: totalRows, rows: rows})
 		totalRows += rows
 		if sec != "" {
 			maxSecW = math.Max(maxSecW, ctx.Measurer.Width(sec, labelSize, TextStyleBold))
 		}
 	}
+	return bands, rowOf, maxSecW
+}
+
+func gnBuildRenderPlan(m *gnModel, tasks []gnTask, size, pad float64, totalRows int, maxSecW float64, ctx *RenderContext) gnRenderPlan {
+	minT, maxT := tasks[0].start, tasks[0].end
+	for _, t := range tasks[1:] {
+		minT = minTime(minT, t.start)
+		maxT = maxTime(maxT, t.end)
+	}
+	if !maxT.After(minT) {
+		maxT = minT.Add(24 * time.Hour)
+	}
+	labelSize := math.Round(size * 0.8125)
+	tickSize := math.Round(size * 0.75)
+	barH := math.Round(labelSize * 1.85)
+	barGap := 6.0
+	rowH := barH + barGap
 
 	leftMargin := pad
 	if maxSecW > 0 {
@@ -652,148 +669,210 @@ func gnRender(m *gnModel, ctx *RenderContext) (Rendered, *PeleError) {
 	}
 	plotH := float64(totalRows)*rowH + barGap
 	bottomAxisY := topY + plotH
-	totalH := math.Ceil(bottomAxisY + axisH + pad)
+	return gnRenderPlan{
+		size: size, pad: pad, labelSize: labelSize, tickSize: tickSize,
+		barH: barH, barGap: barGap, rowH: rowH,
+		leftMargin: leftMargin, rightMargin: rightMargin,
+		axisH: axisH, topY: topY, bottomAxisY: bottomAxisY,
+		plotH: plotH, totalH: math.Ceil(bottomAxisY + axisH + pad),
+		minT: minT, maxT: maxT, spanSec: maxT.Sub(minT).Seconds(),
+		axisLayout: gnStrftimeReplacer.Replace(m.axisFormat),
+		tickStep:   gnTickStep(maxT.Sub(minT), m.tickInterval),
+		titleLbl:   titleLbl,
+	}
+}
 
-	spanSec := maxT.Sub(minT).Seconds()
-	axisLayout := gnStrftimeReplacer.Replace(m.axisFormat)
-	tickStep := gnTickStep(maxT.Sub(minT), m.tickInterval)
+func minTime(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return a
+	}
+	return b
+}
+
+func maxTime(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
+}
+
+func gnWriteSectionStripes(body *strings.Builder, plan gnRenderPlan, bands []gnSecBand, totalW float64, ctx *RenderContext) {
+	for bi, b := range bands {
+		by := plan.topY + float64(b.startRow)*plan.rowH
+		bh := float64(b.rows)*plan.rowH + plan.barGap
+		if bi%2 == 1 {
+			fmt.Fprintf(body, `<rect class="pele-section-bg" x="%s" y="%s" width="%s" height="%s" fill="%s" fill-opacity="0.35"/>`,
+				Num(plan.pad), Num(by), Num(totalW-2*plan.pad), Num(bh), ctx.Theme.SurfaceAlt())
+		}
+		if b.name != "" {
+			fmt.Fprintf(body, `<text class="pele-section" x="%s" y="%s" font-size="%s" font-weight="%s" fill="%s">%s</text>`,
+				Num(plan.pad+4), Num(by+bh/2+plan.labelSize*0.35), Num(plan.labelSize), ctx.Theme.BoldWeight(), ctx.Theme.Fg(), EscText(b.name))
+		}
+	}
+}
+
+func gnWriteExcludedDays(body *strings.Builder, m *gnModel, plan gnRenderPlan, xAt func(time.Time) float64, plotW float64, ctx *RenderContext) {
+	dayCursor := time.Date(plan.minT.Year(), plan.minT.Month(), plan.minT.Day(), 0, 0, 0, 0, time.UTC)
+	for dayCursor.Before(plan.maxT) {
+		nextDay := dayCursor.AddDate(0, 0, 1)
+		if m.isExcludedDay(dayCursor) {
+			ex0 := math.Max(plan.leftMargin, xAt(dayCursor))
+			ex1 := math.Min(plan.leftMargin+plotW, xAt(nextDay))
+			if ex1 > ex0 {
+				fmt.Fprintf(body, `<rect class="pele-excluded" x="%s" y="%s" width="%s" height="%s" fill="%s" fill-opacity="0.18"/>`,
+					Num(ex0), Num(plan.topY), Num(ex1-ex0), Num(plan.plotH), ctx.Theme.Muted())
+			}
+		}
+		dayCursor = nextDay
+	}
+}
+
+func gnWriteGridTicks(body *strings.Builder, m *gnModel, plan gnRenderPlan, xAt func(time.Time) float64, ctx *RenderContext) {
+	for tick := plan.minT; !tick.After(plan.maxT); tick = tick.Add(plan.tickStep) {
+		tx := xAt(tick)
+		lbl := tick.Format(plan.axisLayout)
+		fmt.Fprintf(body, `<line class="pele-grid" x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-opacity="0.25"/>`,
+			Num(tx), Num(plan.topY), Num(tx), Num(plan.bottomAxisY), ctx.Theme.Border())
+		fmt.Fprintf(body, `<text class="pele-tick" x="%s" y="%s" font-size="%s" text-anchor="middle" fill="%s">%s</text>`,
+			Num(tx), Num(plan.bottomAxisY+plan.tickSize+4), Num(plan.tickSize), ctx.Theme.Muted(), EscText(lbl))
+		if m.topAxis {
+			fmt.Fprintf(body, `<text class="pele-tick" x="%s" y="%s" font-size="%s" text-anchor="middle" fill="%s">%s</text>`,
+				Num(tx), Num(plan.topY-6), Num(plan.tickSize), ctx.Theme.Muted(), EscText(lbl))
+		}
+	}
+}
+
+func gnTaskBarStyle(t gnTask, m *gnModel, ctx *RenderContext) (cls []string, fill, stroke string) {
+	cls = append(cls, "pele-task")
+	fill = ctx.Theme.Surface()
+	stroke = ctx.Theme.Border()
+	if t.done {
+		cls = append(cls, "pele-done")
+		fill = ctx.Theme.SurfaceAlt()
+	}
+	if t.active {
+		cls = append(cls, "pele-active")
+		fill = ctx.Theme.Accent()
+	}
+	if t.crit {
+		cls = append(cls, "pele-crit")
+		stroke = ctx.Theme.Critical()
+	}
+	if m.links[t.id] != "" {
+		cls = append(cls, "pele-clickable")
+	}
+	return cls, fill, stroke
+}
+
+func gnWriteMilestone(elem *strings.Builder, t gnTask, cls []string, fill, stroke string, x0, ry float64, plan gnRenderPlan, ctx *RenderContext) {
+	cls = append(cls, "pele-milestone")
+	r := plan.barH * 0.42
+	cy := ry + plan.barH/2
+	fmt.Fprintf(elem, `<polygon class="%s" points="%s,%s %s,%s %s,%s %s,%s" fill="%s" stroke="%s" stroke-width="1.5"/>`,
+		strings.Join(cls, " "),
+		Num(x0), Num(cy-r), Num(x0+r), Num(cy), Num(x0), Num(cy+r), Num(x0-r), Num(cy), fill, stroke)
+	fmt.Fprintf(elem, `<text class="pele-task-label" x="%s" y="%s" font-size="%s" fill="%s">%s</text>`,
+		Num(x0+r+6), Num(cy+plan.labelSize*0.35), Num(plan.labelSize), ctx.Theme.Fg(), EscText(t.title))
+}
+
+func gnWriteTaskBar(elem *strings.Builder, t gnTask, cls []string, fill, stroke string, x0, x1, ry float64, plan gnRenderPlan, ctx *RenderContext) {
+	bw := math.Max(4.0, x1-x0)
+	fmt.Fprintf(elem, `<rect class="%s" x="%s" y="%s" width="%s" height="%s" rx="3" fill="%s" stroke="%s" stroke-width="1.2"/>`,
+		strings.Join(cls, " "), Num(x0), Num(ry), Num(bw), Num(plan.barH), fill, stroke)
+	textFill := ctx.Theme.Fg()
+	if t.active {
+		textFill = ctx.Theme.OnDark()
+	}
+	lblW := ctx.Measurer.Width(t.title, plan.labelSize, TextStyleNone)
+	if lblW+10 <= bw {
+		fmt.Fprintf(elem, `<text class="pele-task-label" x="%s" y="%s" font-size="%s" text-anchor="middle" fill="%s">%s</text>`,
+			Num(x0+bw/2), Num(ry+plan.barH/2+plan.labelSize*0.35), Num(plan.labelSize), textFill, EscText(t.title))
+	} else {
+		fmt.Fprintf(elem, `<text class="pele-task-label" x="%s" y="%s" font-size="%s" fill="%s">%s</text>`,
+			Num(x0+bw+6), Num(ry+plan.barH/2+plan.labelSize*0.35), Num(plan.labelSize), ctx.Theme.Fg(), EscText(t.title))
+	}
+}
+
+func gnWriteTasks(body *strings.Builder, m *gnModel, tasks []gnTask, rowOf []int, plan gnRenderPlan, xAt func(time.Time) float64, ctx *RenderContext, links *[]LinkInfo) {
+	for i, t := range tasks {
+		ry := plan.topY + float64(rowOf[i])*plan.rowH + plan.barGap/2
+		x0, x1 := xAt(t.start), xAt(t.end)
+		if t.vert {
+			fmt.Fprintf(body, `<line class="pele-vert" x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-dasharray="4 3" stroke-width="1.5"/>`,
+				Num(x0), Num(plan.topY), Num(x0), Num(plan.bottomAxisY), ctx.Theme.Accent())
+			fmt.Fprintf(body, `<text class="pele-vert-label" x="%s" y="%s" font-size="%s" fill="%s">%s</text>`,
+				Num(x0+4), Num(ry+plan.barH*0.7), Num(plan.labelSize), ctx.Theme.Accent(), EscText(t.title))
+			continue
+		}
+		cls, fill, stroke := gnTaskBarStyle(t, m, ctx)
+		var elem strings.Builder
+		if t.milestone {
+			gnWriteMilestone(&elem, t, cls, fill, stroke, x0, ry, plan, ctx)
+		} else {
+			gnWriteTaskBar(&elem, t, cls, fill, stroke, x0, x1, ry, plan, ctx)
+		}
+		out := elem.String()
+		if href := m.links[t.id]; href != "" && ctx.Options.LinksEnabled() {
+			out = Linked(out, href, t.id, links, ctx.Options, "")
+		}
+		body.WriteString(out)
+	}
+}
+
+func gnWriteTodayMarker(body *strings.Builder, m *gnModel, plan gnRenderPlan, now time.Time, xAt func(time.Time) float64, ctx *RenderContext) {
+	if strings.EqualFold(strings.TrimSpace(m.todayMarker), "off") || now.Before(plan.minT) || now.After(plan.maxT) {
+		return
+	}
+	tx := xAt(now)
+	styleAttr := fmt.Sprintf(` stroke="%s" stroke-width="2"`, ctx.Theme.Critical())
+	if m.todayMarker != "" {
+		styleAttr = fmt.Sprintf(` style="%s"`, Esc(strings.ReplaceAll(m.todayMarker, ",", ";")))
+	}
+	fmt.Fprintf(body, `<line class="pele-today" x1="%s" y1="%s" x2="%s" y2="%s"%s/>`,
+		Num(tx), Num(plan.topY), Num(tx), Num(plan.bottomAxisY), styleAttr)
+}
+
+func gnRender(m *gnModel, ctx *RenderContext) (Rendered, *PeleError) {
+	size := spOptFloat(ctx.Options.FontSize, 16.0)
+	pad := spOptFloat(ctx.Options.Padding, 8.0)
+	now := time.Now().UTC()
+	if ctx.Options != nil && ctx.Options.NowMs != nil {
+		now = time.UnixMilli(*ctx.Options.NowMs).UTC()
+	}
+	tasks := m.schedule(now)
+	acc := Accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}
+	if len(tasks) == 0 {
+		title := LayoutLabel(m.title, false, ctx.Measurer, size, 4000.0, TextStyleBold, nil, nil)
+		w := math.Ceil(math.Max(title.Width, 1.0) + 2*pad)
+		h := math.Ceil(math.Max(title.Height, 1.0) + 2*pad)
+		return ctx.FinishPlain("gantt", w, h, size, acc, TitleSVG(&title, w/2, pad+title.Height/2, ctx.Theme, nil)), nil
+	}
+
+	bands, rowOf, maxSecW := gnComputeBands(m, tasks, math.Round(size*0.8125), ctx)
+	totalRows := 0
+	for _, b := range bands {
+		totalRows += b.rows
+	}
+	plan := gnBuildRenderPlan(m, tasks, size, pad, totalRows, maxSecW, ctx)
 
 	res := FitWidth(ctx.Options, 680.0, 240.0, func(plotW float64, _ bool) Rendered {
-		totalW := math.Ceil(leftMargin + plotW + rightMargin)
+		totalW := math.Ceil(plan.leftMargin + plotW + plan.rightMargin)
 		xAt := func(t time.Time) float64 {
-			return leftMargin + (t.Sub(minT).Seconds()/spanSec)*plotW
+			return plan.leftMargin + (t.Sub(plan.minT).Seconds()/plan.spanSec)*plotW
 		}
 
 		var body strings.Builder
 		var links []LinkInfo
-		if titleLbl.Height > 0 {
-			body.WriteString(TitleSVG(&titleLbl, totalW/2, pad+titleLbl.Height/2, ctx.Theme, ctx.Icons))
+		if plan.titleLbl.Height > 0 {
+			body.WriteString(TitleSVG(&plan.titleLbl, totalW/2, pad+plan.titleLbl.Height/2, ctx.Theme, ctx.Icons))
 		}
+		gnWriteSectionStripes(&body, plan, bands, totalW, ctx)
+		gnWriteExcludedDays(&body, m, plan, xAt, plotW, ctx)
+		gnWriteGridTicks(&body, m, plan, xAt, ctx)
+		gnWriteTasks(&body, m, tasks, rowOf, plan, xAt, ctx, &links)
+		gnWriteTodayMarker(&body, m, plan, now, xAt, ctx)
 
-		// Alternating section stripes & labels
-		for bi, b := range bands {
-			by := topY + float64(b.startRow)*rowH
-			bh := float64(b.rows)*rowH + barGap
-			if bi%2 == 1 {
-				fmt.Fprintf(&body, `<rect class="pele-section-bg" x="%s" y="%s" width="%s" height="%s" fill="%s" fill-opacity="0.35"/>`,
-					Num(pad), Num(by), Num(totalW-2*pad), Num(bh), ctx.Theme.SurfaceAlt())
-			}
-			if b.name != "" {
-				fmt.Fprintf(&body, `<text class="pele-section" x="%s" y="%s" font-size="%s" font-weight="%s" fill="%s">%s</text>`,
-					Num(pad+4), Num(by+bh/2+labelSize*0.35), Num(labelSize), ctx.Theme.BoldWeight(), ctx.Theme.Fg(), EscText(b.name))
-			}
-		}
-
-		// Excluded day bands
-		dayCursor := time.Date(minT.Year(), minT.Month(), minT.Day(), 0, 0, 0, 0, time.UTC)
-		for dayCursor.Before(maxT) {
-			nextDay := dayCursor.AddDate(0, 0, 1)
-			if m.isExcludedDay(dayCursor) {
-				ex0 := math.Max(leftMargin, xAt(dayCursor))
-				ex1 := math.Min(leftMargin+plotW, xAt(nextDay))
-				if ex1 > ex0 {
-					fmt.Fprintf(&body, `<rect class="pele-excluded" x="%s" y="%s" width="%s" height="%s" fill="%s" fill-opacity="0.18"/>`,
-						Num(ex0), Num(topY), Num(ex1-ex0), Num(plotH), ctx.Theme.Muted())
-				}
-			}
-			dayCursor = nextDay
-		}
-
-		// Grid & axis ticks
-		for tick := minT; !tick.After(maxT); tick = tick.Add(tickStep) {
-			tx := xAt(tick)
-			lbl := tick.Format(axisLayout)
-			fmt.Fprintf(&body, `<line class="pele-grid" x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-opacity="0.25"/>`,
-				Num(tx), Num(topY), Num(tx), Num(bottomAxisY), ctx.Theme.Border())
-			fmt.Fprintf(&body, `<text class="pele-tick" x="%s" y="%s" font-size="%s" text-anchor="middle" fill="%s">%s</text>`,
-				Num(tx), Num(bottomAxisY+tickSize+4), Num(tickSize), ctx.Theme.Muted(), EscText(lbl))
-			if m.topAxis {
-				fmt.Fprintf(&body, `<text class="pele-tick" x="%s" y="%s" font-size="%s" text-anchor="middle" fill="%s">%s</text>`,
-					Num(tx), Num(topY-6), Num(tickSize), ctx.Theme.Muted(), EscText(lbl))
-			}
-		}
-
-		// Tasks: bars, milestones, vertical markers
-		for i, t := range tasks {
-			ry := topY + float64(rowOf[i])*rowH + barGap/2
-			x0, x1 := xAt(t.start), xAt(t.end)
-			if t.vert {
-				fmt.Fprintf(&body, `<line class="pele-vert" x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-dasharray="4 3" stroke-width="1.5"/>`,
-					Num(x0), Num(topY), Num(x0), Num(bottomAxisY), ctx.Theme.Accent())
-				fmt.Fprintf(&body, `<text class="pele-vert-label" x="%s" y="%s" font-size="%s" fill="%s">%s</text>`,
-					Num(x0+4), Num(ry+barH*0.7), Num(labelSize), ctx.Theme.Accent(), EscText(t.title))
-				continue
-			}
-
-			var cls []string
-			cls = append(cls, "pele-task")
-			fill := ctx.Theme.Surface()
-			stroke := ctx.Theme.Border()
-			if t.done {
-				cls = append(cls, "pele-done")
-				fill = ctx.Theme.SurfaceAlt()
-			}
-			if t.active {
-				cls = append(cls, "pele-active")
-				fill = ctx.Theme.Accent()
-			}
-			if t.crit {
-				cls = append(cls, "pele-crit")
-				stroke = ctx.Theme.Critical()
-			}
-			href := m.links[t.id]
-			if href != "" {
-				cls = append(cls, "pele-clickable")
-			}
-
-			var elem strings.Builder
-			if t.milestone {
-				cls = append(cls, "pele-milestone")
-				r := barH * 0.42
-				cy := ry + barH/2
-				fmt.Fprintf(&elem, `<polygon class="%s" points="%s,%s %s,%s %s,%s %s,%s" fill="%s" stroke="%s" stroke-width="1.5"/>`,
-					strings.Join(cls, " "),
-					Num(x0), Num(cy-r), Num(x0+r), Num(cy), Num(x0), Num(cy+r), Num(x0-r), Num(cy),
-					fill, stroke)
-				fmt.Fprintf(&elem, `<text class="pele-task-label" x="%s" y="%s" font-size="%s" fill="%s">%s</text>`,
-					Num(x0+r+6), Num(cy+labelSize*0.35), Num(labelSize), ctx.Theme.Fg(), EscText(t.title))
-			} else {
-				bw := math.Max(4.0, x1-x0)
-				fmt.Fprintf(&elem, `<rect class="%s" x="%s" y="%s" width="%s" height="%s" rx="3" fill="%s" stroke="%s" stroke-width="1.2"/>`,
-					strings.Join(cls, " "), Num(x0), Num(ry), Num(bw), Num(barH), fill, stroke)
-				lblW := ctx.Measurer.Width(t.title, labelSize, TextStyleNone)
-				textFill := ctx.Theme.Fg()
-				if t.active {
-					textFill = ctx.Theme.OnDark()
-				}
-				if lblW+10 <= bw {
-					fmt.Fprintf(&elem, `<text class="pele-task-label" x="%s" y="%s" font-size="%s" text-anchor="middle" fill="%s">%s</text>`,
-						Num(x0+bw/2), Num(ry+barH/2+labelSize*0.35), Num(labelSize), textFill, EscText(t.title))
-				} else {
-					fmt.Fprintf(&elem, `<text class="pele-task-label" x="%s" y="%s" font-size="%s" fill="%s">%s</text>`,
-						Num(x0+bw+6), Num(ry+barH/2+labelSize*0.35), Num(labelSize), ctx.Theme.Fg(), EscText(t.title))
-				}
-			}
-
-			out := elem.String()
-			if href != "" && ctx.Options.LinksEnabled() {
-				out = Linked(out, href, t.id, &links, ctx.Options, "")
-			}
-			body.WriteString(out)
-		}
-
-		// Today marker
-		if !strings.EqualFold(strings.TrimSpace(m.todayMarker), "off") && !now.Before(minT) && !now.After(maxT) {
-			tx := xAt(now)
-			styleAttr := fmt.Sprintf(` stroke="%s" stroke-width="2"`, ctx.Theme.Critical())
-			if m.todayMarker != "" {
-				styleAttr = fmt.Sprintf(` style="%s"`, Esc(strings.ReplaceAll(m.todayMarker, ",", ";")))
-			}
-			fmt.Fprintf(&body, `<line class="pele-today" x1="%s" y1="%s" x2="%s" y2="%s"%s/>`,
-				Num(tx), Num(topY), Num(tx), Num(bottomAxisY), styleAttr)
-		}
-
-		return ctx.Finish("gantt", totalW, totalH, size, acc, body.String(), links)
+		return ctx.Finish("gantt", totalW, plan.totalH, size, acc, body.String(), links)
 	})
 	return res, nil
 }

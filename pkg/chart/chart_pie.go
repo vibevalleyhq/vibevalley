@@ -571,57 +571,109 @@ type heatmapCellLabel struct {
 	ink string
 }
 
+type heatmapScaleInfo struct {
+	minV        float64
+	maxV        float64
+	midpoint    float64
+	isDiverging bool
+	ramp        []RGB
+}
+
+type heatmapLayoutInfo struct {
+	grid       Rect
+	maxRowCap  float64
+	cellW      float64
+	cellH      float64
+	gap        float64
+	radius     float64
+	showValues bool
+	xPlan      CategoryXPlan
+}
+
 func renderHeatmap(spec *ChartSpec, hm *HeatmapSpec, ctx drawCtx, sink drawSink) ChartHitMap {
 	chrome := computeChromeLayout(spec, ctx, nil, resolvedLegendNone)
 	chrome.drawHeader(sink, ctx.tokens)
 
-	obsMin := math.Inf(1)
-	obsMax := math.Inf(-1)
-	for _, row := range hm.Values {
-		for _, cell := range row {
-			if cell == nil {
-				continue
-			}
-			if *cell < obsMin {
-				obsMin = *cell
-			}
-			if *cell > obsMax {
-				obsMax = *cell
-			}
-		}
-	}
-	minV := obsMin
-	if hm.Min != nil {
-		minV = *hm.Min
-	}
-	maxV := obsMax
-	if hm.Max != nil {
-		maxV = *hm.Max
-	}
+	si := heatmapScaleFor(hm, ctx.tokens)
+	li := computeHeatmapLayout(spec, hm, chrome, ctx)
 	showColorBar := true
 	if hm.ShowColorBar != nil {
 		showColorBar = *hm.ShowColorBar
 	}
 
+	hitMap := NewChartHitMap(ctx.width, ctx.height)
+	hitMap.SetPlot(li.grid)
+	hitMap.Categories = append([]string(nil), hm.XLabels...)
+
+	sink.openGroup("series")
+	cellLabels := drawHeatmapCells(spec, hm, li, si, ctx, sink, &hitMap)
+	sink.closeGroup()
+
+	if len(cellLabels) > 0 {
+		sink.openGroup("data-labels")
+		for _, cl := range cellLabels {
+			sink.text(cl.lx, cl.ly, cl.txt, newTextStyle(cl.ink, dataLabelFont).withAnchor(textAnchorMiddle).withBaseline(baselineCentral))
+		}
+		sink.closeGroup()
+	}
+
+	drawHeatmapYAxis(spec, hm, chrome, li, ctx, sink)
+	drawHeatmapXAxis(spec, hm, li, ctx, sink)
+	if showColorBar {
+		drawHeatmapColorBar(spec, hm, chrome, li.grid, si, ctx, sink)
+	}
+	return hitMap
+}
+
+func heatmapScaleFor(hm *HeatmapSpec, tokens *paintTokens) heatmapScaleInfo {
+	obsMin := math.Inf(1)
+	obsMax := math.Inf(-1)
+	for _, row := range hm.Values {
+		for _, cell := range row {
+			if cell != nil {
+				obsMin = math.Min(obsMin, *cell)
+				obsMax = math.Max(obsMax, *cell)
+			}
+		}
+	}
+	si := heatmapScaleInfo{minV: obsMin, maxV: obsMax}
+	if hm.Min != nil {
+		si.minV = *hm.Min
+	}
+	if hm.Max != nil {
+		si.maxV = *hm.Max
+	}
+	kind := hm.ColorScale.effectiveKind()
+	si.ramp = resolveHeatmapRamp(hm.ColorScale, tokens)
+	si.isDiverging = kind == HeatmapScaleDiverging || (kind == HeatmapScaleCustom && hm.ColorScale.Mid != nil)
+	si.midpoint = (si.minV + si.maxV) * 0.5
+	if si.minV < 0.0 && si.maxV > 0.0 {
+		si.midpoint = 0.0
+	}
+	if hm.Midpoint != nil {
+		si.midpoint = *hm.Midpoint
+	}
+	return si
+}
+
+func computeHeatmapLayout(spec *ChartSpec, hm *HeatmapSpec, chrome chromeLayout, ctx drawCtx) heatmapLayoutInfo {
+	showColorBar := true
+	if hm.ShowColorBar != nil {
+		showColorBar = *hm.ShowColorBar
+	}
 	maxRowCap := clampFloat(chrome.content.Width*0.28, 56.0, 150.0)
 	rowLabelW := 24.0
 	for _, l := range hm.YLabels {
-		w := ctx.measurer.Measure(l, tickFont, false).Width
-		if w > rowLabelW {
-			rowLabelW = w
-		}
+		rowLabelW = math.Max(rowLabelW, ctx.measurer.Measure(l, tickFont, false).Width)
 	}
-	if rowLabelW > maxRowCap {
-		rowLabelW = maxRowCap
-	}
+	rowLabelW = math.Min(rowLabelW, maxRowCap)
 
 	yTitleW := 0.0
 	if spec.YAxis.Label != nil && *spec.YAxis.Label != "" {
 		yTitleW = axisTitleFont * 1.6
 	}
 	leftMargin := rowLabelW + 10.0 + yTitleW
-	const rightMargin = 10.0
-	gridW := math.Max(chrome.content.Width-leftMargin-rightMargin, 60.0)
+	gridW := math.Max(chrome.content.Width-leftMargin-10.0, 60.0)
 
 	xPlan := ComputeCategoryXPlan(hm.XLabels, gridW, ctx.measurer)
 	xTitleH := 0.0
@@ -635,204 +687,156 @@ func renderHeatmap(spec *ChartSpec, hm *HeatmapSpec, ctx drawCtx, sink drawSink)
 	bottomMargin := xPlan.LabelHeight + 8.0 + xTitleH + barH
 	gridH := math.Max(chrome.content.Height-bottomMargin-4.0, 48.0)
 
-	grid := Rect{
-		X:      chrome.content.X + leftMargin,
-		Y:      chrome.content.Y + 4.0,
-		Width:  gridW,
-		Height: gridH,
+	li := heatmapLayoutInfo{
+		grid: Rect{
+			X:      chrome.content.X + leftMargin,
+			Y:      chrome.content.Y + 4.0,
+			Width:  gridW,
+			Height: gridH,
+		},
+		maxRowCap: maxRowCap,
+		xPlan:     xPlan,
 	}
-
-	rows := len(hm.YLabels)
-	cols := len(hm.XLabels)
-	cellW := grid.Width / float64(cols)
-	cellH := grid.Height / float64(rows)
+	cols, rows := len(hm.XLabels), len(hm.YLabels)
+	li.cellW = li.grid.Width / float64(cols)
+	li.cellH = li.grid.Height / float64(rows)
 	rawGap := 2.0
 	if hm.CellGap != nil {
 		rawGap = *hm.CellGap
 	}
-	gap := math.Min(math.Min(rawGap, cellW*0.25), cellH*0.25)
-	radius := 2.0
+	li.gap = math.Min(math.Min(rawGap, li.cellW*0.25), li.cellH*0.25)
+	li.radius = 2.0
 	if hm.CellRadius != nil {
-		radius = *hm.CellRadius
+		li.radius = *hm.CellRadius
 	}
-	showValues := cellW >= 28.0 && cellH >= 18.0
+	li.showValues = li.cellW >= 28.0 && li.cellH >= 18.0
 	if hm.ShowValues != nil {
-		showValues = *hm.ShowValues
+		li.showValues = *hm.ShowValues
 	}
+	return li
+}
 
-	ramp := resolveHeatmapRamp(hm.ColorScale, ctx.tokens)
-	isDiverging := hm.ColorScale.effectiveKind() == HeatmapScaleDiverging ||
-		(hm.ColorScale.effectiveKind() == HeatmapScaleCustom && hm.ColorScale.Mid != nil)
-	defaultMid := (minV + maxV) * 0.5
-	if minV < 0.0 && maxV > 0.0 {
-		defaultMid = 0.0
+func heatmapCellCategory(hm *HeatmapSpec, rIdx, cIdx int) (xLbl, yLbl string) {
+	if cIdx < len(hm.XLabels) {
+		xLbl = hm.XLabels[cIdx]
 	}
-	midpoint := defaultMid
-	if hm.Midpoint != nil {
-		midpoint = *hm.Midpoint
+	if rIdx < len(hm.YLabels) {
+		yLbl = hm.YLabels[rIdx]
 	}
+	return xLbl, yLbl
+}
 
-	hitMap := NewChartHitMap(ctx.width, ctx.height)
-	hitMap.SetPlot(grid)
-	hitMap.Categories = append([]string(nil), hm.XLabels...)
-
-	sink.openGroup("series")
+func drawHeatmapCells(spec *ChartSpec, hm *HeatmapSpec, li heatmapLayoutInfo, si heatmapScaleInfo, ctx drawCtx, sink drawSink, hitMap *ChartHitMap) []heatmapCellLabel {
 	var cellLabels []heatmapCellLabel
 	for rIdx, row := range hm.Values {
 		for cIdx, valOpt := range row {
-			x := grid.X + float64(cIdx)*cellW + gap*0.5
-			y := grid.Y + float64(rIdx)*cellH + gap*0.5
-			w := math.Max(cellW-gap, 1.0)
-			h := math.Max(cellH-gap, 1.0)
+			x := li.grid.X + float64(cIdx)*li.cellW + li.gap*0.5
+			y := li.grid.Y + float64(rIdx)*li.cellH + li.gap*0.5
+			w := math.Max(li.cellW-li.gap, 1.0)
+			h := math.Max(li.cellH-li.gap, 1.0)
+			if valOpt == nil {
+				sink.rect(x, y, w, h, li.radius, true, paintFill(ctx.tokens.surface).withStroke(ctx.tokens.border, 0.6))
+				continue
+			}
+			v := *valOpt
+			rgb := InterpolateRamp(si.ramp, normalizeHeatmap(v, si.minV, si.maxV, si.isDiverging, si.midpoint))
+			hex := rgb.ToHex()
+			sink.rect(x, y, w, h, li.radius, true, paintFill(hex))
 
-			if valOpt != nil {
-				v := *valOpt
-				t := normalizeHeatmap(v, minV, maxV, isDiverging, midpoint)
-				rgb := InterpolateRamp(ramp, t)
-				hex := rgb.ToHex()
-				sink.rect(x, y, w, h, radius, true, paintFill(hex))
-
-				txt := FormatValue(v, hm.ValueFormat, spec.YAxis.CurrencySymbol, spec.YAxis.Decimals)
-				xLbl := ""
-				if cIdx < len(hm.XLabels) {
-					xLbl = hm.XLabels[cIdx]
+			txt := FormatValue(v, hm.ValueFormat, spec.YAxis.CurrencySymbol, spec.YAxis.Decimals)
+			xLbl, yLbl := heatmapCellCategory(hm, rIdx, cIdx)
+			cat := yLbl
+			if xLbl != "" {
+				cat = fmt.Sprintf("%s · %s", xLbl, yLbl)
+			}
+			nr := hitMap.NormRect(x, y, w, h)
+			hitMap.Points = append(hitMap.Points, ChartPointHit{
+				SeriesIndex:    rIdx,
+				SeriesName:     yLbl,
+				Category:       cat,
+				Color:          hex,
+				Value:          v,
+				FormattedValue: txt,
+				XNorm:          hitMap.NormX(x + w*0.5),
+				YNorm:          hitMap.NormY(y + h*0.5),
+				RectNorm:       &nr,
+			})
+			if li.showValues {
+				tw := ctx.measurer.Measure(txt, dataLabelFont, false).Width
+				if tw <= w-4.0 && dataLabelFont <= h-2.0 {
+					cellLabels = append(cellLabels, heatmapCellLabel{
+						lx: x + w*0.5, ly: y + h*0.5, txt: txt,
+						ink: rgb.ContrastInk("#1c1917", "#fcfcfb"),
+					})
 				}
-				yLbl := ""
-				if rIdx < len(hm.YLabels) {
-					yLbl = hm.YLabels[rIdx]
-				}
-				cat := yLbl
-				if xLbl != "" {
-					cat = fmt.Sprintf("%s · %s", xLbl, yLbl)
-				}
-				nr := hitMap.NormRect(x, y, w, h)
-				hitMap.Points = append(hitMap.Points, ChartPointHit{
-					SeriesIndex:    rIdx,
-					SeriesName:     yLbl,
-					Category:       cat,
-					Color:          hex,
-					Value:          v,
-					FormattedValue: txt,
-					XNorm:          hitMap.NormX(x + w*0.5),
-					YNorm:          hitMap.NormY(y + h*0.5),
-					RectNorm:       &nr,
-				})
-
-				if showValues {
-					tw := ctx.measurer.Measure(txt, dataLabelFont, false).Width
-					if tw <= w-4.0 && dataLabelFont <= h-2.0 {
-						ink := rgb.ContrastInk("#1c1917", "#fcfcfb")
-						cellLabels = append(cellLabels, heatmapCellLabel{
-							lx:  x + w*0.5,
-							ly:  y + h*0.5,
-							txt: txt,
-							ink: ink,
-						})
-					}
-				}
-			} else {
-				sink.rect(x, y, w, h, radius, true, paintFill(ctx.tokens.surface).withStroke(ctx.tokens.border, 0.6))
 			}
 		}
 	}
-	sink.closeGroup()
+	return cellLabels
+}
 
-	if len(cellLabels) > 0 {
-		sink.openGroup("data-labels")
-		for _, cl := range cellLabels {
-			sink.text(cl.lx, cl.ly, cl.txt, newTextStyle(cl.ink, dataLabelFont).withAnchor(textAnchorMiddle).withBaseline(baselineCentral))
-		}
-		sink.closeGroup()
-	}
-
+func drawHeatmapYAxis(spec *ChartSpec, hm *HeatmapSpec, chrome chromeLayout, li heatmapLayoutInfo, ctx drawCtx, sink drawSink) {
 	sink.openGroup("y-axis")
 	for rIdx, lbl := range hm.YLabels {
-		cy := grid.Y + (float64(rIdx)+0.5)*cellH
-		text := TruncateText(lbl, maxRowCap, tickFont, false, ctx.measurer)
-		sink.text(grid.X-7.0, cy, text, newTextStyle(ctx.tokens.textFaint, tickFont).withAnchor(textAnchorEnd).withBaseline(baselineCentral))
+		cy := li.grid.Y + (float64(rIdx)+0.5)*li.cellH
+		text := TruncateText(lbl, li.maxRowCap, tickFont, false, ctx.measurer)
+		sink.text(li.grid.X-7.0, cy, text, newTextStyle(ctx.tokens.textFaint, tickFont).withAnchor(textAnchorEnd).withBaseline(baselineCentral))
 	}
 	if spec.YAxis.Label != nil && *spec.YAxis.Label != "" {
 		sink.text(
-			chrome.content.X+axisTitleFont*0.65,
-			grid.CenterY(),
-			*spec.YAxis.Label,
+			chrome.content.X+axisTitleFont*0.65, li.grid.CenterY(), *spec.YAxis.Label,
 			newTextStyle(ctx.tokens.textMuted, axisTitleFont).withAnchor(textAnchorMiddle).withBaseline(baselineCentral).withRotate(-90.0),
 		)
 	}
 	sink.closeGroup()
+}
 
+func drawHeatmapXAxis(spec *ChartSpec, hm *HeatmapSpec, li heatmapLayoutInfo, ctx drawCtx, sink drawSink) {
+	cols := len(hm.XLabels)
 	sink.openGroup("x-axis")
 	for cIdx, lbl := range hm.XLabels {
-		if cIdx%xPlan.Stride != 0 && cIdx != cols-1 {
+		if cIdx%li.xPlan.Stride != 0 && cIdx != cols-1 {
 			continue
 		}
-		cx := grid.X + (float64(cIdx)+0.5)*cellW
-		text := TruncateText(lbl, xPlan.MaxLabelPx, tickFont, false, ctx.measurer)
-		if xPlan.RotationDeg != nil {
-			sink.text(
-				cx+2.0,
-				grid.Bottom()+8.0,
-				text,
-				newTextStyle(ctx.tokens.textFaint, tickFont).withAnchor(textAnchorEnd).withBaseline(baselineHanging).withRotate(*xPlan.RotationDeg),
-			)
+		cx := li.grid.X + (float64(cIdx)+0.5)*li.cellW
+		text := TruncateText(lbl, li.xPlan.MaxLabelPx, tickFont, false, ctx.measurer)
+		if li.xPlan.RotationDeg != nil {
+			sink.text(cx+2.0, li.grid.Bottom()+8.0, text, newTextStyle(ctx.tokens.textFaint, tickFont).withAnchor(textAnchorEnd).withBaseline(baselineHanging).withRotate(*li.xPlan.RotationDeg))
 		} else {
-			sink.text(
-				cx,
-				grid.Bottom()+6.0,
-				text,
-				newTextStyle(ctx.tokens.textFaint, tickFont).withAnchor(textAnchorMiddle).withBaseline(baselineHanging),
-			)
+			sink.text(cx, li.grid.Bottom()+6.0, text, newTextStyle(ctx.tokens.textFaint, tickFont).withAnchor(textAnchorMiddle).withBaseline(baselineHanging))
 		}
 	}
 	if spec.XAxis.Label != nil && *spec.XAxis.Label != "" {
-		sink.text(
-			grid.CenterX(),
-			grid.Bottom()+xPlan.LabelHeight+16.0,
-			*spec.XAxis.Label,
-			newTextStyle(ctx.tokens.textMuted, axisTitleFont).withAnchor(textAnchorMiddle),
-		)
+		sink.text(li.grid.CenterX(), li.grid.Bottom()+li.xPlan.LabelHeight+16.0, *spec.XAxis.Label, newTextStyle(ctx.tokens.textMuted, axisTitleFont).withAnchor(textAnchorMiddle))
 	}
 	sink.closeGroup()
+}
 
+func drawHeatmapColorBar(spec *ChartSpec, hm *HeatmapSpec, chrome chromeLayout, grid Rect, si heatmapScaleInfo, ctx drawCtx, sink drawSink) {
 	// Segmented color bar avoids <defs> ID collisions when multiple SVGs share a page.
-	if showColorBar {
-		cbW := clampFloat(grid.Width*0.55, 120.0, 260.0)
-		cbX := grid.CenterX() - cbW*0.5
-		cbY := chrome.content.Bottom() - 22.0
-		const cbH = 9.0
-		const steps = 28
-		stepW := cbW / float64(steps)
+	cbW := clampFloat(grid.Width*0.55, 120.0, 260.0)
+	cbX := grid.CenterX() - cbW*0.5
+	cbY := chrome.content.Bottom() - 22.0
+	const cbH = 9.0
+	const steps = 28
+	stepW := cbW / float64(steps)
 
-		sink.openGroup("color-bar")
-		for i := range steps {
-			t := float64(i) / float64(steps-1)
-			hex := InterpolateRamp(ramp, t).ToHex()
-			sink.rect(cbX+float64(i)*stepW, cbY, stepW+0.4, cbH, 0, false, paintFill(hex))
-		}
-		sink.rect(cbX, cbY, cbW, cbH, 2.0, true, paintStroke(ctx.tokens.border, 0.8))
-
-		minLbl := FormatValue(minV, hm.ValueFormat, spec.YAxis.CurrencySymbol, spec.YAxis.Decimals)
-		maxLbl := FormatValue(maxV, hm.ValueFormat, spec.YAxis.CurrencySymbol, spec.YAxis.Decimals)
-		sink.text(cbX, cbY+cbH+4.0, minLbl, newTextStyle(ctx.tokens.textFaint, dataLabelFont).withBaseline(baselineHanging))
-		if isDiverging {
-			midLbl := FormatValue(midpoint, hm.ValueFormat, spec.YAxis.CurrencySymbol, spec.YAxis.Decimals)
-			sink.text(
-				cbX+cbW*0.5,
-				cbY+cbH+4.0,
-				midLbl,
-				newTextStyle(ctx.tokens.textFaint, dataLabelFont).withAnchor(textAnchorMiddle).withBaseline(baselineHanging),
-			)
-		}
-		sink.text(
-			cbX+cbW,
-			cbY+cbH+4.0,
-			maxLbl,
-			newTextStyle(ctx.tokens.textFaint, dataLabelFont).withAnchor(textAnchorEnd).withBaseline(baselineHanging),
-		)
-		sink.closeGroup()
+	sink.openGroup("color-bar")
+	for i := range steps {
+		t := float64(i) / float64(steps-1)
+		sink.rect(cbX+float64(i)*stepW, cbY, stepW+0.4, cbH, 0, false, paintFill(InterpolateRamp(si.ramp, t).ToHex()))
 	}
+	sink.rect(cbX, cbY, cbW, cbH, 2.0, true, paintStroke(ctx.tokens.border, 0.8))
 
-	return hitMap
+	minLbl := FormatValue(si.minV, hm.ValueFormat, spec.YAxis.CurrencySymbol, spec.YAxis.Decimals)
+	maxLbl := FormatValue(si.maxV, hm.ValueFormat, spec.YAxis.CurrencySymbol, spec.YAxis.Decimals)
+	sink.text(cbX, cbY+cbH+4.0, minLbl, newTextStyle(ctx.tokens.textFaint, dataLabelFont).withBaseline(baselineHanging))
+	if si.isDiverging {
+		midLbl := FormatValue(si.midpoint, hm.ValueFormat, spec.YAxis.CurrencySymbol, spec.YAxis.Decimals)
+		sink.text(cbX+cbW*0.5, cbY+cbH+4.0, midLbl, newTextStyle(ctx.tokens.textFaint, dataLabelFont).withAnchor(textAnchorMiddle).withBaseline(baselineHanging))
+	}
+	sink.text(cbX+cbW, cbY+cbH+4.0, maxLbl, newTextStyle(ctx.tokens.textFaint, dataLabelFont).withAnchor(textAnchorEnd).withBaseline(baselineHanging))
+	sink.closeGroup()
 }
 
 func resolveHeatmapRamp(scale HeatmapScale, tokens *paintTokens) []RGB {
@@ -890,24 +894,13 @@ func renderCombo(spec *ChartSpec, combo *ComboSpec, ctx drawCtx, sink drawSink) 
 
 	for i, b := range combo.Bars {
 		c := ctx.tokens.seriesColor(i, b.Color, spec.Palette)
-		legendItems = append(legendItems, legendItem{
-			label:  b.Name,
-			color:  c,
-			swatch: swatchSquare,
-			dashed: false,
-		})
+		legendItems = append(legendItems, legendItem{label: b.Name, color: c, swatch: swatchSquare})
 		barColors[i] = c
 	}
-
 	lineOffset := len(combo.Bars)
 	for i, l := range combo.Lines {
 		c := ctx.tokens.seriesColor(lineOffset+i, l.Color, spec.Palette)
-		legendItems = append(legendItems, legendItem{
-			label:  l.Name,
-			color:  c,
-			swatch: swatchLine,
-			dashed: l.Dashed,
-		})
+		legendItems = append(legendItems, legendItem{label: l.Name, color: c, swatch: swatchLine, dashed: l.Dashed})
 		lineColors[i] = c
 	}
 
@@ -915,69 +908,11 @@ func renderCombo(spec *ChartSpec, combo *ComboSpec, ctx drawCtx, sink drawSink) 
 	if len(legendItems) > 1 {
 		defaultLegend = resolvedLegendTop
 	}
-
 	chrome := computeChromeLayout(spec, ctx, legendItems, defaultLegend)
 	chrome.drawHeader(sink, ctx.tokens)
 
 	barMode := combo.BarMode.effective()
-	leftMin, leftMax := math.Inf(1), math.Inf(-1)
-	if len(combo.Bars) > 0 {
-		leftMin, leftMax = barValueExtent(combo.Bars, len(combo.Categories), barMode)
-	}
-	rightMin, rightMax := math.Inf(1), math.Inf(-1)
-	hasRight := false
-
-	for _, l := range combo.Lines {
-		side := l.effectiveAxis()
-		for _, v := range l.Data {
-			if v == nil {
-				continue
-			}
-			if side == ValueAxisLeft {
-				if *v < leftMin {
-					leftMin = *v
-				}
-				if *v > leftMax {
-					leftMax = *v
-				}
-			} else {
-				hasRight = true
-				if *v < rightMin {
-					rightMin = *v
-				}
-				if *v > rightMax {
-					rightMax = *v
-				}
-			}
-		}
-	}
-	if !isFinite(leftMin) {
-		leftMin = 0.0
-		leftMax = 1.0
-	}
-
-	defaultLeftFmt := FormatNumber
-	if barMode == BarModePercentStacked && len(combo.Bars) > 0 {
-		defaultLeftFmt = FormatPercent
-	}
-	yAxis := spec.YAxis
-	if barMode == BarModePercentStacked && len(combo.Bars) > 0 {
-		if yAxis.Min == nil {
-			yAxis.Min = new(0.0)
-		}
-		if yAxis.Max == nil {
-			yAxis.Max = new(1.0)
-		}
-	}
-	yScale := BuildNumericScale(leftMin, leftMax, &yAxis, len(combo.Bars) > 0 && yAxis.Scale.effective() == AxisScaleLinear, defaultLeftFmt)
-
-	var y2Scale *NumericScale
-	var y2AxisPtr *AxisSpec
-	if hasRight {
-		s2 := BuildNumericScale(rightMin, rightMax, &spec.Y2Axis, false, FormatNumber)
-		y2Scale = &s2
-		y2AxisPtr = &spec.Y2Axis
-	}
+	yAxis, yScale, y2Scale, y2AxisPtr, defaultLeftFmt := comboScales(spec, combo, barMode)
 
 	axes := cartesianAxes{
 		xAxis:       &spec.XAxis,
@@ -1016,72 +951,8 @@ func renderCombo(spec *ChartSpec, combo *ComboSpec, ctx drawCtx, sink drawSink) 
 		drawVerticalBars(sink, plot, combo.Bars, len(combo.Categories), &yScale, &style, ctx.tokens, &barRecords)
 	}
 
-	showPoints := combo.shouldShowPoints()
 	if len(combo.Lines) > 0 {
-		count := len(combo.Categories)
-		xCoords := make([]float64, count)
-		for idx := range count {
-			xCoords[idx] = categoryXCenter(plot, idx, count, true)
-		}
-
-		sink.openGroup("combo-lines")
-		var labels []comboLineLabel
-		for idx, line := range combo.Lines {
-			color := lineColors[idx]
-			sw := 2.4
-			if line.StrokeWidth != nil {
-				sw = *line.StrokeWidth
-			}
-			dash := ""
-			if line.Dashed {
-				dash = "6,4"
-			}
-			scale := &yScale
-			axisSpec := &yAxis
-			if line.effectiveAxis() == ValueAxisRight {
-				if y2Scale != nil {
-					scale = y2Scale
-				}
-				axisSpec = &spec.Y2Axis
-			}
-
-			sink.openGroupWithName("line-series", line.Name)
-			segments := splitSeriesRuns(line.Data, xCoords, scale, plot, false)
-			for _, seg := range segments {
-				if len(seg) >= 2 {
-					pts := make([][2]float64, len(seg))
-					for i, p := range seg {
-						pts[i] = [2]float64{p.x, p.y}
-					}
-					d := buildCurvePath(pts, combo.Interpolation)
-					sink.path(d, paintStroke(color, sw).withDash(dash).withRoundCaps())
-				}
-				for _, p := range seg {
-					if showPoints || len(seg) == 1 {
-						sink.circle(p.x, p.y, 3.6, paintFill(color).withStroke(ctx.tokens.background, 1.5))
-					}
-					if combo.ShowValues {
-						txt := FormatValue(p.raw, axisSpec.Format, axisSpec.CurrencySymbol, axisSpec.Decimals)
-						labels = append(labels, comboLineLabel{
-							x:     p.x,
-							y:     math.Max(p.y-8.0, plot.Y+8.0),
-							txt:   txt,
-							color: color,
-						})
-					}
-				}
-			}
-			sink.closeGroup()
-		}
-		sink.closeGroup()
-
-		if len(labels) > 0 {
-			sink.openGroup("combo-line-labels")
-			for _, l := range labels {
-				sink.text(l.x, l.y, l.txt, newTextStyle(l.color, dataLabelFont).withBold(true).withAnchor(textAnchorMiddle))
-			}
-			sink.closeGroup()
-		}
+		drawComboLines(spec, combo, plot, &yScale, y2Scale, &yAxis, lineColors, ctx, sink)
 	}
 
 	drawLeftYAxis(sink, plot, chrome.content.X, &yScale, &yAxis, ctx.tokens)
@@ -1095,9 +966,134 @@ func renderCombo(spec *ChartSpec, combo *ComboSpec, ctx drawCtx, sink drawSink) 
 	drawAnnotationsFront(sink, plot, spec.Annotations, &annScales, ctx)
 	chrome.drawLegend(sink, ctx.tokens)
 
+	return buildComboHitMap(spec, combo, plot, ctx, barColors, lineColors, barRecords, &yScale, y2Scale, &yAxis, defaultLeftFmt)
+}
+
+func comboScales(spec *ChartSpec, combo *ComboSpec, barMode BarMode) (AxisSpec, NumericScale, *NumericScale, *AxisSpec, NumberFormat) {
+	leftMin, leftMax := math.Inf(1), math.Inf(-1)
+	if len(combo.Bars) > 0 {
+		leftMin, leftMax = barValueExtent(combo.Bars, len(combo.Categories), barMode)
+	}
+	rightMin, rightMax := math.Inf(1), math.Inf(-1)
+	hasRight := false
+	for _, l := range combo.Lines {
+		side := l.effectiveAxis()
+		for _, v := range l.Data {
+			if v == nil {
+				continue
+			}
+			if side == ValueAxisLeft {
+				leftMin = math.Min(leftMin, *v)
+				leftMax = math.Max(leftMax, *v)
+			} else {
+				hasRight = true
+				rightMin = math.Min(rightMin, *v)
+				rightMax = math.Max(rightMax, *v)
+			}
+		}
+	}
+	if !isFinite(leftMin) {
+		leftMin, leftMax = 0.0, 1.0
+	}
+
+	percent := barMode == BarModePercentStacked && len(combo.Bars) > 0
+	defaultLeftFmt := FormatNumber
+	if percent {
+		defaultLeftFmt = FormatPercent
+	}
+	yAxis := spec.YAxis
+	if percent {
+		if yAxis.Min == nil {
+			yAxis.Min = new(0.0)
+		}
+		if yAxis.Max == nil {
+			yAxis.Max = new(1.0)
+		}
+	}
+	yScale := BuildNumericScale(leftMin, leftMax, &yAxis, len(combo.Bars) > 0 && yAxis.Scale.effective() == AxisScaleLinear, defaultLeftFmt)
+	var y2Scale *NumericScale
+	var y2AxisPtr *AxisSpec
+	if hasRight {
+		s2 := BuildNumericScale(rightMin, rightMax, &spec.Y2Axis, false, FormatNumber)
+		y2Scale = &s2
+		y2AxisPtr = &spec.Y2Axis
+	}
+	return yAxis, yScale, y2Scale, y2AxisPtr, defaultLeftFmt
+}
+
+func comboLineScale(line ComboLineSeries, yScale *NumericScale, y2Scale *NumericScale, yAxis *AxisSpec, spec *ChartSpec) (*NumericScale, *AxisSpec) {
+	if line.effectiveAxis() == ValueAxisRight {
+		s := yScale
+		if y2Scale != nil {
+			s = y2Scale
+		}
+		return s, &spec.Y2Axis
+	}
+	return yScale, yAxis
+}
+
+func drawComboLines(spec *ChartSpec, combo *ComboSpec, plot Rect, yScale, y2Scale *NumericScale, yAxis *AxisSpec, lineColors []string, ctx drawCtx, sink drawSink) {
+	showPoints := combo.shouldShowPoints()
+	count := len(combo.Categories)
+	xCoords := make([]float64, count)
+	for idx := range count {
+		xCoords[idx] = categoryXCenter(plot, idx, count, true)
+	}
+
+	sink.openGroup("combo-lines")
+	var labels []comboLineLabel
+	for idx, line := range combo.Lines {
+		color := lineColors[idx]
+		sw := 2.4
+		if line.StrokeWidth != nil {
+			sw = *line.StrokeWidth
+		}
+		dash := ""
+		if line.Dashed {
+			dash = "6,4"
+		}
+		numScale, axisSpec := comboLineScale(line, yScale, y2Scale, yAxis, spec)
+		sink.openGroupWithName("line-series", line.Name)
+		segments := splitSeriesRuns(line.Data, xCoords, numScale, plot, false)
+		for _, seg := range segments {
+			if len(seg) >= 2 {
+				pts := make([][2]float64, len(seg))
+				for i, p := range seg {
+					pts[i] = [2]float64{p.x, p.y}
+				}
+				sink.path(buildCurvePath(pts, combo.Interpolation), paintStroke(color, sw).withDash(dash).withRoundCaps())
+			}
+			for _, p := range seg {
+				if showPoints || len(seg) == 1 {
+					sink.circle(p.x, p.y, 3.6, paintFill(color).withStroke(ctx.tokens.background, 1.5))
+				}
+				if combo.ShowValues {
+					labels = append(labels, comboLineLabel{
+						x: p.x, y: math.Max(p.y-8.0, plot.Y+8.0),
+						txt:   FormatValue(p.raw, axisSpec.Format, axisSpec.CurrencySymbol, axisSpec.Decimals),
+						color: color,
+					})
+				}
+			}
+		}
+		sink.closeGroup()
+	}
+	sink.closeGroup()
+
+	if len(labels) > 0 {
+		sink.openGroup("combo-line-labels")
+		for _, l := range labels {
+			sink.text(l.x, l.y, l.txt, newTextStyle(l.color, dataLabelFont).withBold(true).withAnchor(textAnchorMiddle))
+		}
+		sink.closeGroup()
+	}
+}
+
+func buildComboHitMap(spec *ChartSpec, combo *ComboSpec, plot Rect, ctx drawCtx, barColors, lineColors []string, barRecords []barHitRecord, yScale *NumericScale, y2Scale *NumericScale, yAxis *AxisSpec, defaultLeftFmt NumberFormat) ChartHitMap {
 	hitMap := NewChartHitMap(ctx.width, ctx.height)
 	hitMap.SetPlot(plot)
 	hitMap.Categories = append([]string(nil), combo.Categories...)
+	lineOffset := len(combo.Bars)
 	for i, b := range combo.Bars {
 		hitMap.PushSeries(i, b.Name, barColors[i])
 	}
@@ -1117,65 +1113,67 @@ func renderCombo(spec *ChartSpec, combo *ComboSpec, ctx drawCtx, sink drawSink) 
 	for cIdx, cat := range combo.Categories {
 		b := bands[cIdx]
 		entries := make([]ChartDatumHit, 0, len(combo.Bars)+len(combo.Lines))
-		for sIdx, bs := range combo.Bars {
-			rec := findBarRecord(barRecords, sIdx, cIdx)
-			if rec == nil {
-				continue
-			}
-			formattedValue, delta, formattedDelta := formatValueAndDelta(rec.val, prevBar[sIdx], defaultLeftFmt, &yAxis)
-			v := rec.val
-			prevBar[sIdx] = &v
-			nr := NormRectFromSVG(rec.rect, ctx.width, ctx.height)
-			entries = append(entries, ChartDatumHit{
-				SeriesIndex:    sIdx,
-				SeriesName:     bs.Name,
-				Color:          barColors[sIdx],
-				Value:          &v,
-				FormattedValue: formattedValue,
-				Delta:          delta,
-				FormattedDelta: formattedDelta,
-				XNorm:          hitMap.NormX(rec.anchorX),
-				YNorm:          hitMap.NormY(rec.anchorY),
-				RectNorm:       &nr,
-			})
-		}
-		for lIdx, ls := range combo.Lines {
-			if cIdx >= len(ls.Data) || ls.Data[cIdx] == nil {
-				continue
-			}
-			val := *ls.Data[cIdx]
-			scale := &yScale
-			axisSpec := &yAxis
-			if ls.effectiveAxis() == ValueAxisRight {
-				if y2Scale != nil {
-					scale = y2Scale
-				}
-				axisSpec = &spec.Y2Axis
-			}
-			py := clampFloat(scale.Map(val, plot.Bottom(), plot.Y), plot.Y, plot.Bottom())
-			formattedValue, delta, formattedDelta := formatValueAndDelta(val, prevLine[lIdx], FormatNumber, axisSpec)
-			v := val
-			prevLine[lIdx] = &v
-			entries = append(entries, ChartDatumHit{
-				SeriesIndex:    lineOffset + lIdx,
-				SeriesName:     ls.Name,
-				Color:          lineColors[lIdx],
-				Value:          &v,
-				FormattedValue: formattedValue,
-				Delta:          delta,
-				FormattedDelta: formattedDelta,
-				XNorm:          b.xNorm,
-				YNorm:          hitMap.NormY(py),
-			})
-		}
+		entries = append(entries, comboBarColumnHits(combo, barRecords, barColors, prevBar, cIdx, &hitMap, yAxis, defaultLeftFmt, ctx)...)
+		entries = append(entries, comboLineColumnHits(spec, combo, lineColors, prevLine, cIdx, b.xNorm, &hitMap, plot, yScale, y2Scale, yAxis)...)
 		hitMap.Columns = append(hitMap.Columns, ChartColumnHit{
-			Index:   cIdx,
-			Label:   cat,
-			XNorm:   b.xNorm,
-			BandX0:  b.bandX0,
-			BandX1:  b.bandX1,
-			Entries: entries,
+			Index: cIdx, Label: cat, XNorm: b.xNorm,
+			BandX0: b.bandX0, BandX1: b.bandX1, Entries: entries,
 		})
 	}
 	return hitMap
+}
+
+func comboBarColumnHits(combo *ComboSpec, barRecords []barHitRecord, barColors []string, prevBar []*float64, cIdx int, hitMap *ChartHitMap, yAxis *AxisSpec, defaultLeftFmt NumberFormat, ctx drawCtx) []ChartDatumHit {
+	var out []ChartDatumHit
+	for sIdx, bs := range combo.Bars {
+		rec := findBarRecord(barRecords, sIdx, cIdx)
+		if rec == nil {
+			continue
+		}
+		formattedValue, delta, formattedDelta := formatValueAndDelta(rec.val, prevBar[sIdx], defaultLeftFmt, yAxis)
+		v := rec.val
+		prevBar[sIdx] = &v
+		nr := NormRectFromSVG(rec.rect, ctx.width, ctx.height)
+		out = append(out, ChartDatumHit{
+			SeriesIndex:    sIdx,
+			SeriesName:     bs.Name,
+			Color:          barColors[sIdx],
+			Value:          &v,
+			FormattedValue: formattedValue,
+			Delta:          delta,
+			FormattedDelta: formattedDelta,
+			XNorm:          hitMap.NormX(rec.anchorX),
+			YNorm:          hitMap.NormY(rec.anchorY),
+			RectNorm:       &nr,
+		})
+	}
+	return out
+}
+
+func comboLineColumnHits(spec *ChartSpec, combo *ComboSpec, lineColors []string, prevLine []*float64, cIdx int, bandXNorm float64, hitMap *ChartHitMap, plot Rect, yScale, y2Scale *NumericScale, yAxis *AxisSpec) []ChartDatumHit {
+	lineOffset := len(combo.Bars)
+	var out []ChartDatumHit
+	for lIdx, ls := range combo.Lines {
+		if cIdx >= len(ls.Data) || ls.Data[cIdx] == nil {
+			continue
+		}
+		val := *ls.Data[cIdx]
+		numScale, axisSpec := comboLineScale(ls, yScale, y2Scale, yAxis, spec)
+		py := clampFloat(numScale.Map(val, plot.Bottom(), plot.Y), plot.Y, plot.Bottom())
+		formattedValue, delta, formattedDelta := formatValueAndDelta(val, prevLine[lIdx], FormatNumber, axisSpec)
+		v := val
+		prevLine[lIdx] = &v
+		out = append(out, ChartDatumHit{
+			SeriesIndex:    lineOffset + lIdx,
+			SeriesName:     ls.Name,
+			Color:          lineColors[lIdx],
+			Value:          &v,
+			FormattedValue: formattedValue,
+			Delta:          delta,
+			FormattedDelta: formattedDelta,
+			XNorm:          bandXNorm,
+			YNorm:          hitMap.NormY(py),
+		})
+	}
+	return out
 }

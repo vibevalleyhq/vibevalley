@@ -654,212 +654,262 @@ func (p *Project) paintReactiveNode(painter *ui.Painter, n *ReactiveNode, scale 
 	})
 }
 
+type reactiveContentPaint struct {
+	p                  *Project
+	painter            *ui.Painter
+	n                  *ReactiveNode
+	scale              float32
+	alpha, sat         float64
+	w, h, rad, sw      float32
+	r                  ui.Rect
+	radii              [4]float32
+	fillCol, strokeCol RGBAf
+	hasFill, hasStroke bool
+}
+
+func (c *reactiveContentPaint) drawRectStroke() {
+	if !c.hasStroke || c.sw <= 0 || c.w <= 0 || c.h <= 0 {
+		return
+	}
+	if len(c.n.LineDash) >= 2 {
+		paintDashedRoundedRectGPU(c.painter, c.r, c.radii, c.sw, c.n.LineDash, c.n.DashOffset, c.scale, styleColorSat(c.strokeCol, c.alpha, c.sat))
+	} else {
+		c.painter.Border(c.r, styleColorSat(c.strokeCol, c.alpha, c.sat), c.sw, c.rad)
+	}
+}
+
+func (c *reactiveContentPaint) drawRectFill() {
+	if c.w <= 0 || c.h <= 0 {
+		return
+	}
+	paintReactiveShadows(c.painter, c.r, c.rad, c.n.Shadows, c.scale, c.alpha)
+	if c.n.LinearGrad != nil {
+		paintReactiveLinearGrad(c.painter, c.r, c.rad, c.n.LinearGrad, c.alpha)
+		return
+	}
+	if c.n.RadialGrad != nil {
+		paintReactiveRadialGrad(c.painter, c.r, c.rad, c.n.RadialGrad, c.alpha)
+		return
+	}
+	if !c.hasFill {
+		return
+	}
+	if c.radii[0] == c.radii[1] && c.radii[1] == c.radii[2] && c.radii[2] == c.radii[3] {
+		c.painter.Fill(c.r, styleColorSat(c.fillCol, c.alpha, c.sat), c.rad)
+	} else {
+		c.painter.FillRadii(c.r, c.radii, styleColorSat(c.fillCol, c.alpha, c.sat))
+	}
+}
+
+func (c *reactiveContentPaint) paintRect() {
+	if c.n.CompOp == "destination-out" {
+		return
+	}
+	if c.n.PaperFlip != nil && c.w > 2 && c.h > 2 {
+		outline, fold := buildPaperPath(c.r, c.scale, *c.n.PaperFlip, c.rad)
+		if c.hasFill {
+			c.painter.FillPath(outline, styleColorSat(c.fillCol, c.alpha, c.sat))
+		}
+		c.painter.StrokePath(fold, 6*c.scale, style.RGBA(10, 15, 14, float32(c.alpha*0.85)))
+		return
+	}
+	if c.n.StrokeFirst {
+		c.drawRectStroke()
+		c.drawRectFill()
+	} else {
+		c.drawRectFill()
+		c.drawRectStroke()
+	}
+}
+
+func (c *reactiveContentPaint) paintCircle() {
+	cRad := min(c.w, c.h) * 0.5
+	if cRad <= 0 {
+		return
+	}
+	paintReactiveShadows(c.painter, c.r, cRad, c.n.Shadows, c.scale, c.alpha)
+	if c.n.RadialGrad != nil {
+		paintReactiveRadialGrad(c.painter, c.r, cRad, c.n.RadialGrad, c.alpha)
+	} else if c.hasFill {
+		c.painter.Fill(c.r, styleColorSat(c.fillCol, c.alpha, c.sat), cRad)
+	}
+	if c.hasStroke && c.sw > 0 {
+		c.painter.Border(c.r, styleColorSat(c.strokeCol, c.alpha, c.sat), c.sw, cRad)
+	}
+}
+
+func (c *reactiveContentPaint) paintPolygon() {
+	if c.w <= 0 || c.h <= 0 {
+		return
+	}
+	poly := buildRoundedPolygonPath(c.r, c.n.Sides, c.rad)
+	if c.hasFill {
+		c.painter.FillPath(poly, styleColorSat(c.fillCol, c.alpha, c.sat))
+	}
+	if c.hasStroke && c.sw > 0 {
+		c.painter.StrokePath(poly, c.sw, styleColorSat(c.strokeCol, c.alpha, c.sat))
+	}
+}
+
+func (c *reactiveContentPaint) paintPath() {
+	if c.n.D == "" {
+		return
+	}
+	path := c.p.loadCachedPath(c.n.D)
+	if path == nil || c.n.End <= c.n.Start {
+		return
+	}
+	if c.n.Start > 0 || c.n.End < 1 {
+		// Trim mutates the path. Keep the cached geometry shared and untrimmed.
+		local := *path
+		path = local.Trim(float32(c.n.Start), float32(c.n.End))
+	}
+	c.painter.Transform(ui.Scaling(c.scale, c.scale), func() {
+		drawStroke := func() {
+			if c.hasStroke && c.n.LineWidth > 0 {
+				c.painter.StrokePath(path, float32(c.n.LineWidth), styleColorSat(c.strokeCol, c.alpha, c.sat))
+			}
+		}
+		drawFill := func() {
+			if c.hasFill {
+				c.painter.FillPath(path, styleColorSat(c.fillCol, c.alpha, c.sat))
+			}
+		}
+		if c.n.StrokeFirst {
+			drawStroke()
+			drawFill()
+		} else {
+			drawFill()
+			drawStroke()
+		}
+	})
+}
+
+func (c *reactiveContentPaint) paintImage() {
+	if c.n.Src == "" {
+		return
+	}
+	bm := c.p.loadCachedBitmap(c.n.Src, !c.n.Smoothing)
+	if bm == nil {
+		return
+	}
+	bw, bh := bm.Size()
+	dw, dh := c.w, c.h
+	if dw <= 0 && dh <= 0 {
+		dw = float32(bw) * c.scale
+		dh = float32(bh) * c.scale
+	} else if dw <= 0 && bh > 0 {
+		dw = dh * float32(bw) / float32(bh)
+	} else if dh <= 0 && bw > 0 {
+		dh = dw * float32(bh) / float32(bw)
+	}
+	dst := ui.Rect{X: -dw * 0.5, Y: -dh * 0.5, W: dw, H: dh}
+	paintReactiveShadows(c.painter, dst, c.rad, c.n.Shadows, c.scale, c.alpha)
+	fit := ui.Contain
+	if strings.EqualFold(c.n.Fit, "cover") {
+		fit = ui.Cover
+	}
+	drawImg := func() {
+		if fit == ui.Cover {
+			c.painter.Image(bm, dst, ui.Cover)
+		} else {
+			c.painter.ImageRegion(bm, ui.Rect{W: float32(bw), H: float32(bh)}, dst)
+		}
+	}
+	if c.rad > 0.5 {
+		c.painter.Clip(dst, min(c.rad, min(dw, dh)*0.5), drawImg)
+	} else {
+		drawImg()
+	}
+}
+
+func (c *reactiveContentPaint) paintCanvas2D() {
+	if c.rad > 0.5 && c.w > 0 && c.h > 0 {
+		c.painter.Clip(c.r, min(c.rad, min(c.w, c.h)*0.5), func() {
+			c.p.paintDrawCmds(c.painter, c.n.DrawCmds, c.scale, float32(c.n.W), float32(c.n.H), c.alpha)
+		})
+	} else {
+		c.p.paintDrawCmds(c.painter, c.n.DrawCmds, c.scale, float32(c.n.W), float32(c.n.H), c.alpha)
+	}
+}
+
+func (c *reactiveContentPaint) paintSelf() {
+	switch c.n.Kind {
+	case "rect", "layout", "node":
+		c.paintRect()
+	case "circle":
+		c.paintCircle()
+	case "polygon":
+		c.paintPolygon()
+	case "grid":
+		paintReactiveGrid(c.painter, c.r, c.n, c.scale, c.alpha)
+	case "line":
+		paintReactivePolyline(c.painter, c.n, c.scale, c.alpha)
+	case "cubicBezier":
+		paintReactiveBezier(c.painter, c.n, c.scale, c.alpha)
+	case "path":
+		c.paintPath()
+	case "txt":
+		c.p.paintReactiveText(c.painter, c.r, c.n, c.scale, c.alpha, c.sat)
+	case "img":
+		c.paintImage()
+	case "atlas":
+		c.p.paintReactiveAtlas(c.painter, c.r, c.n.Atlas, c.scale, c.alpha, c.sat, c.rad)
+	case "codeFrags":
+		c.p.paintReactiveCodeFrags(c.painter, c.n.CodeFrags, c.scale, c.alpha)
+	case "shader":
+		c.p.paintReactiveShader(c.painter, c.r, c.n.ShaderKind, c.n.ShaderData, c.rad)
+	case "canvas":
+		paintVectorDrawOps(c.painter, 0, 0, c.scale, c.n.DrawOps, c.alpha)
+	case "canvas2d":
+		c.paintCanvas2D()
+	}
+}
+
+func (c *reactiveContentPaint) paintChildren() {
+	if len(c.n.Children) == 0 {
+		return
+	}
+	drawKids := func() {
+		for _, ch := range c.n.Children {
+			c.p.paintReactiveNode(c.painter, ch, c.scale, c.alpha, c.sat)
+		}
+	}
+	if c.n.PaperFlip != nil && c.w > 2 && c.h > 2 {
+		outline, _ := buildPaperPath(c.r, c.scale, *c.n.PaperFlip, c.rad)
+		c.painter.ClipPath(outline, drawKids)
+	} else if c.n.Clip && c.n.Kind == "line" && len(c.n.Points) >= 3 {
+		c.painter.ClipPath(buildPolylineClipPath(c.n, c.scale), drawKids)
+	} else if c.n.Clip && (c.n.Kind == "rect" || c.n.Kind == "layout" || c.n.Kind == "node") {
+		if c.w > 0 && c.h > 0 {
+			c.painter.Clip(c.r, c.rad, drawKids)
+		}
+	} else {
+		drawKids()
+	}
+}
+
 func (p *Project) paintReactiveNodeContent(painter *ui.Painter, n *ReactiveNode, scale float32, alpha, sat float64) {
 	w := float32(n.W) * scale
 	h := float32(n.H) * scale
-	r := ui.Rect{X: -w * 0.5, Y: -h * 0.5, W: w, H: h}
 	radii := [4]float32{
 		float32(n.Radii[0]) * scale,
 		float32(n.Radii[1]) * scale,
 		float32(n.Radii[2]) * scale,
 		float32(n.Radii[3]) * scale,
 	}
-	rad := radii[0]
-
 	fillCol, hasFill := ParseColorCached(n.Fill)
 	strokeCol, hasStroke := ParseColorCached(n.Stroke)
-	sw := float32(n.LineWidth) * scale
-
-	drawSelf := func() {
-		switch n.Kind {
-		case "rect", "layout", "node":
-			if n.CompOp == "destination-out" {
-				return
-			}
-			if n.PaperFlip != nil && w > 2 && h > 2 {
-				outline, fold := buildPaperPath(r, scale, *n.PaperFlip, rad)
-				if hasFill {
-					painter.FillPath(outline, styleColorSat(fillCol, alpha, sat))
-				}
-				painter.StrokePath(fold, 6*scale, style.RGBA(10, 15, 14, float32(alpha*0.85)))
-				return
-			}
-			drawRectStroke := func() {
-				if !hasStroke || sw <= 0 || w <= 0 || h <= 0 {
-					return
-				}
-				if len(n.LineDash) >= 2 {
-					paintDashedRoundedRectGPU(painter, r, radii, sw, n.LineDash, n.DashOffset, scale, styleColorSat(strokeCol, alpha, sat))
-				} else {
-					painter.Border(r, styleColorSat(strokeCol, alpha, sat), sw, rad)
-				}
-			}
-			drawRectFill := func() {
-				if w <= 0 || h <= 0 {
-					return
-				}
-				paintReactiveShadows(painter, r, rad, n.Shadows, scale, alpha)
-				if n.LinearGrad != nil {
-					paintReactiveLinearGrad(painter, r, rad, n.LinearGrad, alpha)
-					return
-				}
-				if n.RadialGrad != nil {
-					paintReactiveRadialGrad(painter, r, rad, n.RadialGrad, alpha)
-					return
-				}
-				if !hasFill {
-					return
-				}
-				if radii[0] == radii[1] && radii[1] == radii[2] && radii[2] == radii[3] {
-					painter.Fill(r, styleColorSat(fillCol, alpha, sat), rad)
-				} else {
-					painter.FillRadii(r, radii, styleColorSat(fillCol, alpha, sat))
-				}
-			}
-			if n.StrokeFirst {
-				drawRectStroke()
-				drawRectFill()
-			} else {
-				drawRectFill()
-				drawRectStroke()
-			}
-		case "circle":
-			cRad := min(w, h) * 0.5
-			if cRad > 0 {
-				paintReactiveShadows(painter, r, cRad, n.Shadows, scale, alpha)
-				if n.RadialGrad != nil {
-					paintReactiveRadialGrad(painter, r, cRad, n.RadialGrad, alpha)
-				} else if hasFill {
-					painter.Fill(r, styleColorSat(fillCol, alpha, sat), cRad)
-				}
-				if hasStroke && sw > 0 {
-					painter.Border(r, styleColorSat(strokeCol, alpha, sat), sw, cRad)
-				}
-			}
-		case "polygon":
-			if w > 0 && h > 0 {
-				poly := buildRoundedPolygonPath(r, n.Sides, rad)
-				if hasFill {
-					painter.FillPath(poly, styleColorSat(fillCol, alpha, sat))
-				}
-				if hasStroke && sw > 0 {
-					painter.StrokePath(poly, sw, styleColorSat(strokeCol, alpha, sat))
-				}
-			}
-		case "grid":
-			paintReactiveGrid(painter, r, n, scale, alpha)
-		case "line":
-			paintReactivePolyline(painter, n, scale, alpha)
-		case "cubicBezier":
-			paintReactiveBezier(painter, n, scale, alpha)
-		case "path":
-			if n.D != "" {
-				if path := p.loadCachedPath(n.D); path != nil {
-					if n.End <= n.Start {
-						return
-					}
-					if n.Start > 0 || n.End < 1 {
-						// Trim mutates the path. Keep the cached geometry shared and untrimmed.
-						local := *path
-						path = local.Trim(float32(n.Start), float32(n.End))
-					}
-					painter.Transform(ui.Scaling(scale, scale), func() {
-						drawStroke := func() {
-							if hasStroke && n.LineWidth > 0 {
-								painter.StrokePath(path, float32(n.LineWidth), styleColorSat(strokeCol, alpha, sat))
-							}
-						}
-						drawFill := func() {
-							if hasFill {
-								painter.FillPath(path, styleColorSat(fillCol, alpha, sat))
-							}
-						}
-						if n.StrokeFirst {
-							drawStroke()
-							drawFill()
-						} else {
-							drawFill()
-							drawStroke()
-						}
-					})
-				}
-			}
-		case "txt":
-			p.paintReactiveText(painter, r, n, scale, alpha, sat)
-		case "img":
-			if n.Src != "" {
-				if bm := p.loadCachedBitmap(n.Src, !n.Smoothing); bm != nil {
-					bw, bh := bm.Size()
-					dw, dh := w, h
-					if dw <= 0 && dh <= 0 {
-						dw = float32(bw) * scale
-						dh = float32(bh) * scale
-					} else if dw <= 0 && bh > 0 {
-						dw = dh * float32(bw) / float32(bh)
-					} else if dh <= 0 && bw > 0 {
-						dh = dw * float32(bh) / float32(bw)
-					}
-					dst := ui.Rect{X: -dw * 0.5, Y: -dh * 0.5, W: dw, H: dh}
-					paintReactiveShadows(painter, dst, rad, n.Shadows, scale, alpha)
-					fit := ui.Contain
-					if strings.EqualFold(n.Fit, "cover") {
-						fit = ui.Cover
-					}
-					drawImg := func() {
-						if fit == ui.Cover {
-							painter.Image(bm, dst, ui.Cover)
-						} else {
-							painter.ImageRegion(bm, ui.Rect{W: float32(bw), H: float32(bh)}, dst)
-						}
-					}
-					if rad > 0.5 {
-						painter.Clip(dst, min(rad, min(dw, dh)*0.5), drawImg)
-					} else {
-						drawImg()
-					}
-				}
-			}
-		case "atlas":
-			p.paintReactiveAtlas(painter, r, n.Atlas, scale, alpha, sat, rad)
-		case "codeFrags":
-			p.paintReactiveCodeFrags(painter, n.CodeFrags, scale, alpha)
-		case "shader":
-			p.paintReactiveShader(painter, r, n.ShaderKind, n.ShaderData, rad)
-		case "canvas":
-			paintVectorDrawOps(painter, 0, 0, scale, n.DrawOps, alpha)
-		case "canvas2d":
-			if rad > 0.5 && w > 0 && h > 0 {
-				painter.Clip(r, min(rad, min(w, h)*0.5), func() {
-					p.paintDrawCmds(painter, n.DrawCmds, scale, float32(n.W), float32(n.H), alpha)
-				})
-			} else {
-				p.paintDrawCmds(painter, n.DrawCmds, scale, float32(n.W), float32(n.H), alpha)
-			}
-		}
+	c := &reactiveContentPaint{
+		p: p, painter: painter, n: n,
+		scale: scale, alpha: alpha, sat: sat,
+		w: w, h: h, rad: radii[0], sw: float32(n.LineWidth) * scale,
+		r:       ui.Rect{X: -w * 0.5, Y: -h * 0.5, W: w, H: h},
+		radii:   radii,
+		fillCol: fillCol, strokeCol: strokeCol, hasFill: hasFill, hasStroke: hasStroke,
 	}
-
-	drawSelf()
-
-	if len(n.Children) == 0 {
-		return
-	}
-	drawKids := func() {
-		for _, ch := range n.Children {
-			p.paintReactiveNode(painter, ch, scale, alpha, sat)
-		}
-	}
-	if n.PaperFlip != nil && w > 2 && h > 2 {
-		outline, _ := buildPaperPath(r, scale, *n.PaperFlip, rad)
-		painter.ClipPath(outline, drawKids)
-	} else if n.Clip && n.Kind == "line" && len(n.Points) >= 3 {
-		painter.ClipPath(buildPolylineClipPath(n, scale), drawKids)
-	} else if n.Clip && (n.Kind == "rect" || n.Kind == "layout" || n.Kind == "node") {
-		if w > 0 && h > 0 {
-			painter.Clip(r, rad, drawKids)
-		}
-	} else {
-		drawKids()
-	}
+	c.paintSelf()
+	c.paintChildren()
 }
 
 func (p *Project) paintReactiveText(painter *ui.Painter, r ui.Rect, n *ReactiveNode, scale float32, alpha, sat float64) {

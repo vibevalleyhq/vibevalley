@@ -321,6 +321,250 @@ func (t *SVGTarget) SVG() string {
 
 // ParseSceneFromSVG converts any Pele-rendered SVG document into a typed Scene IR
 // so all 33 Mermaid diagrams can paint directly onto mygo/ui Painter or inspect geometry.
+type sceneGroupFrame struct {
+	style DrawStyle
+}
+
+type sceneSVGParser struct {
+	svg   string
+	rec   *SceneRecorder
+	pal   ThemePalette
+	stack []sceneGroupFrame
+}
+
+func (p *sceneSVGParser) curStyle() DrawStyle {
+	return p.stack[len(p.stack)-1].style
+}
+
+func (p *sceneSVGParser) resolvePaint(val string) string {
+	val = strings.TrimSpace(val)
+	if val == "" {
+		return ""
+	}
+	if strings.HasPrefix(val, "var(") {
+		return resolveCSSVar(val, &p.pal)
+	}
+	if val == "currentColor" {
+		return p.pal.Fg
+	}
+	return val
+}
+
+func parseCSSPxOrFloat(v string) (float64, bool) {
+	v = strings.TrimSuffix(strings.TrimSpace(v), "px")
+	f, err := strconv.ParseFloat(v, 64)
+	return f, err == nil
+}
+
+func parseCSSRawFloat(v string) (float64, bool) {
+	f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+	return f, err == nil
+}
+
+func (p *sceneSVGParser) applyCSSStyleAttr(s DrawStyle, styleStr string) DrawStyle {
+	if v, ok := ExtractCSSProp(styleStr, "fill"); ok {
+		s.Fill = p.resolvePaint(v)
+	}
+	if v, ok := ExtractCSSProp(styleStr, "stroke"); ok {
+		s.Stroke = p.resolvePaint(v)
+	}
+	if v, ok := ExtractCSSProp(styleStr, "stroke-width"); ok {
+		if f, ok := parseCSSPxOrFloat(v); ok {
+			s.StrokeWidth = f
+		}
+	}
+	if v, ok := ExtractCSSProp(styleStr, "opacity"); ok {
+		if f, ok := parseCSSRawFloat(v); ok {
+			s.Opacity *= f
+		}
+	}
+	if v, ok := ExtractCSSProp(styleStr, "fill-opacity"); ok {
+		if f, ok := parseCSSRawFloat(v); ok {
+			s.FillOpacity *= f
+		}
+	}
+	if v, ok := ExtractCSSProp(styleStr, "stroke-opacity"); ok {
+		if f, ok := parseCSSRawFloat(v); ok {
+			s.StrokeOpacity *= f
+		}
+	}
+	if v, ok := ExtractCSSProp(styleStr, "stroke-dasharray"); ok && strings.TrimSpace(v) != "none" {
+		s.DashArray = parseNumberList(v)
+	}
+	if v, ok := ExtractCSSProp(styleStr, "font-size"); ok {
+		if f, ok := parseCSSPxOrFloat(v); ok {
+			s.FontSize = f
+		}
+	}
+	return s
+}
+
+func (p *sceneSVGParser) applyTagStyle(parent DrawStyle, tag string) DrawStyle {
+	s := parent
+	if v := xmlAttrValue(tag, "fill"); v != "" {
+		s.Fill = p.resolvePaint(v)
+	}
+	if v := xmlAttrValue(tag, "stroke"); v != "" {
+		s.Stroke = p.resolvePaint(v)
+	}
+	if v, ok := xmlAttrFloat(tag, "stroke-width"); ok {
+		s.StrokeWidth = v
+	}
+	if v, ok := xmlAttrFloat(tag, "opacity"); ok {
+		s.Opacity *= v
+	}
+	if v, ok := xmlAttrFloat(tag, "fill-opacity"); ok {
+		s.FillOpacity *= v
+	}
+	if v, ok := xmlAttrFloat(tag, "stroke-opacity"); ok {
+		s.StrokeOpacity *= v
+	}
+	if v := xmlAttrValue(tag, "stroke-dasharray"); v != "" && v != "none" {
+		s.DashArray = parseNumberList(v)
+	}
+	if v := xmlAttrValue(tag, "stroke-linecap"); v != "" {
+		s.LineCap = v
+	}
+	if v := xmlAttrValue(tag, "stroke-linejoin"); v != "" {
+		s.LineJoin = v
+	}
+	if v, ok := xmlAttrFloat(tag, "font-size"); ok {
+		s.FontSize = v
+	}
+	if v := xmlAttrValue(tag, "font-weight"); v != "" {
+		s.FontWeight = v
+	}
+	if v := xmlAttrValue(tag, "font-style"); v != "" {
+		s.FontStyle = v
+	}
+	if v := xmlAttrValue(tag, "text-anchor"); v != "" {
+		s.TextAnchor = v
+	}
+	if styleStr := xmlAttrValue(tag, "style"); styleStr != "" {
+		s = p.applyCSSStyleAttr(s, styleStr)
+	}
+	return s
+}
+
+func (p *sceneSVGParser) handleGroupTag(tag string) {
+	st := p.applyTagStyle(p.curStyle(), tag)
+	tx, ty := parseSVGTranslate(xmlAttrValue(tag, "transform"))
+	className := xmlAttrValue(tag, "class")
+	dataID := xmlAttrValue(tag, "data-id")
+	p.rec.PushGroup(tx, ty, className, dataID, st)
+	if !strings.HasSuffix(tag, "/>") {
+		p.stack = append(p.stack, sceneGroupFrame{style: st})
+	} else {
+		p.rec.PopGroup()
+	}
+}
+
+func (p *sceneSVGParser) handleRectTag(tag string) {
+	st := p.applyTagStyle(p.curStyle(), tag)
+	x, _ := xmlAttrFloat(tag, "x")
+	y, _ := xmlAttrFloat(tag, "y")
+	w, _ := xmlAttrFloat(tag, "width")
+	h, _ := xmlAttrFloat(tag, "height")
+	rx, _ := xmlAttrFloat(tag, "rx")
+	ry, okRY := xmlAttrFloat(tag, "ry")
+	if !okRY {
+		ry = rx
+	}
+	if rx == 0 && strings.Contains(xmlAttrValue(tag, "style"), "rx:") {
+		rx = p.pal.Radius
+		ry = p.pal.Radius
+	}
+	p.rec.DrawRect(x, y, w, h, rx, ry, st)
+}
+
+func (p *sceneSVGParser) handleShapeTag(tag string) bool {
+	switch {
+	case strings.HasPrefix(tag, "<rect "):
+		p.handleRectTag(tag)
+	case strings.HasPrefix(tag, "<circle "):
+		st := p.applyTagStyle(p.curStyle(), tag)
+		cx, _ := xmlAttrFloat(tag, "cx")
+		cy, _ := xmlAttrFloat(tag, "cy")
+		r, _ := xmlAttrFloat(tag, "r")
+		p.rec.DrawCircle(cx, cy, r, st)
+	case strings.HasPrefix(tag, "<ellipse "):
+		st := p.applyTagStyle(p.curStyle(), tag)
+		cx, _ := xmlAttrFloat(tag, "cx")
+		cy, _ := xmlAttrFloat(tag, "cy")
+		rx, _ := xmlAttrFloat(tag, "rx")
+		ry, _ := xmlAttrFloat(tag, "ry")
+		p.rec.DrawEllipse(cx, cy, rx, ry, st)
+	case strings.HasPrefix(tag, "<line "):
+		st := p.applyTagStyle(p.curStyle(), tag)
+		x1, _ := xmlAttrFloat(tag, "x1")
+		y1, _ := xmlAttrFloat(tag, "y1")
+		x2, _ := xmlAttrFloat(tag, "x2")
+		y2, _ := xmlAttrFloat(tag, "y2")
+		p.rec.DrawLine(x1, y1, x2, y2, st)
+	case strings.HasPrefix(tag, "<polygon ") || strings.HasPrefix(tag, "<polyline "):
+		st := p.applyTagStyle(p.curStyle(), tag)
+		closed := strings.HasPrefix(tag, "<polygon ")
+		nums := parseNumberList(xmlAttrValue(tag, "points"))
+		pts := make([][2]float64, 0, len(nums)/2)
+		for i := 0; i+1 < len(nums); i += 2 {
+			pts = append(pts, [2]float64{nums[i], nums[i+1]})
+		}
+		p.rec.DrawPolygon(pts, closed, st)
+	case strings.HasPrefix(tag, "<path "):
+		st := p.applyTagStyle(p.curStyle(), tag)
+		if d := xmlAttrValue(tag, "d"); d != "" {
+			p.rec.DrawPath(d, st)
+		}
+	default:
+		return false
+	}
+	return true
+}
+
+func (p *sceneSVGParser) handleTextTag(tag string, pos int) int {
+	closeRel := strings.Index(p.svg[pos:], "</text>")
+	if closeRel < 0 {
+		return pos
+	}
+	inner := p.svg[pos : pos+closeRel]
+	pos = pos + closeRel + len("</text>")
+	st := p.applyTagStyle(p.curStyle(), tag)
+	tx, _ := xmlAttrFloat(tag, "x")
+	ty, _ := xmlAttrFloat(tag, "y")
+	if strings.Contains(inner, "<tspan") {
+		parseTspansIntoScene(p.rec, inner, tx, ty, st, p.applyTagStyle)
+	} else if content := xmlUnescape(inner); content != "" {
+		p.rec.DrawText(tx, ty, content, st)
+	}
+	return pos
+}
+
+func (p *sceneSVGParser) handleTag(tag string, pos int) int {
+	if strings.HasPrefix(tag, "</g>") {
+		if len(p.stack) > 1 {
+			p.stack = p.stack[:len(p.stack)-1]
+			p.rec.PopGroup()
+		}
+		return pos
+	}
+	if strings.HasPrefix(tag, "<g") && (len(tag) > 2 && (tag[2] == ' ' || tag[2] == '>')) {
+		p.handleGroupTag(tag)
+		return pos
+	}
+	if strings.HasPrefix(tag, "<svg ") {
+		st := p.applyTagStyle(p.curStyle(), tag)
+		p.stack[len(p.stack)-1].style = st
+		return pos
+	}
+	if p.handleShapeTag(tag) {
+		return pos
+	}
+	if strings.HasPrefix(tag, "<text") && (len(tag) > 5 && (tag[5] == ' ' || tag[5] == '>')) {
+		return p.handleTextTag(tag, pos)
+	}
+	return pos
+}
+
 func ParseSceneFromSVG(svg string, width, height float64, theme *SvgTheme) *Scene {
 	if theme == nil {
 		theme = NewSvgTheme(ThemeModeLight(), "", "")
@@ -335,108 +579,7 @@ func ParseSceneFromSVG(svg string, width, height float64, theme *SvgTheme) *Scen
 	base.FontSize = 14.0
 	base.FontFamily = pal.FontFamily
 
-	type groupFrame struct {
-		style DrawStyle
-	}
-	stack := []groupFrame{{style: base}}
-	curStyle := func() DrawStyle { return stack[len(stack)-1].style }
-
-	resolvePaint := func(val string) string {
-		val = strings.TrimSpace(val)
-		if val == "" {
-			return ""
-		}
-		if strings.HasPrefix(val, "var(") {
-			return resolveCSSVar(val, &pal)
-		}
-		if val == "currentColor" {
-			return pal.Fg
-		}
-		return val
-	}
-
-	applyTagStyle := func(parent DrawStyle, tag string) DrawStyle {
-		s := parent
-		if v := xmlAttrValue(tag, "fill"); v != "" {
-			s.Fill = resolvePaint(v)
-		}
-		if v := xmlAttrValue(tag, "stroke"); v != "" {
-			s.Stroke = resolvePaint(v)
-		}
-		if v, ok := xmlAttrFloat(tag, "stroke-width"); ok {
-			s.StrokeWidth = v
-		}
-		if v, ok := xmlAttrFloat(tag, "opacity"); ok {
-			s.Opacity *= v
-		}
-		if v, ok := xmlAttrFloat(tag, "fill-opacity"); ok {
-			s.FillOpacity *= v
-		}
-		if v, ok := xmlAttrFloat(tag, "stroke-opacity"); ok {
-			s.StrokeOpacity *= v
-		}
-		if v := xmlAttrValue(tag, "stroke-dasharray"); v != "" && v != "none" {
-			s.DashArray = parseNumberList(v)
-		}
-		if v := xmlAttrValue(tag, "stroke-linecap"); v != "" {
-			s.LineCap = v
-		}
-		if v := xmlAttrValue(tag, "stroke-linejoin"); v != "" {
-			s.LineJoin = v
-		}
-		if v, ok := xmlAttrFloat(tag, "font-size"); ok {
-			s.FontSize = v
-		}
-		if v := xmlAttrValue(tag, "font-weight"); v != "" {
-			s.FontWeight = v
-		}
-		if v := xmlAttrValue(tag, "font-style"); v != "" {
-			s.FontStyle = v
-		}
-		if v := xmlAttrValue(tag, "text-anchor"); v != "" {
-			s.TextAnchor = v
-		}
-		if styleStr := xmlAttrValue(tag, "style"); styleStr != "" {
-			if v, ok := ExtractCSSProp(styleStr, "fill"); ok {
-				s.Fill = resolvePaint(v)
-			}
-			if v, ok := ExtractCSSProp(styleStr, "stroke"); ok {
-				s.Stroke = resolvePaint(v)
-			}
-			if v, ok := ExtractCSSProp(styleStr, "stroke-width"); ok {
-				v = strings.TrimSuffix(strings.TrimSpace(v), "px")
-				if f, err := strconv.ParseFloat(v, 64); err == nil {
-					s.StrokeWidth = f
-				}
-			}
-			if v, ok := ExtractCSSProp(styleStr, "opacity"); ok {
-				if f, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil {
-					s.Opacity *= f
-				}
-			}
-			if v, ok := ExtractCSSProp(styleStr, "fill-opacity"); ok {
-				if f, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil {
-					s.FillOpacity *= f
-				}
-			}
-			if v, ok := ExtractCSSProp(styleStr, "stroke-opacity"); ok {
-				if f, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil {
-					s.StrokeOpacity *= f
-				}
-			}
-			if v, ok := ExtractCSSProp(styleStr, "stroke-dasharray"); ok && strings.TrimSpace(v) != "none" {
-				s.DashArray = parseNumberList(v)
-			}
-			if v, ok := ExtractCSSProp(styleStr, "font-size"); ok {
-				v = strings.TrimSuffix(strings.TrimSpace(v), "px")
-				if f, err := strconv.ParseFloat(v, 64); err == nil {
-					s.FontSize = f
-				}
-			}
-		}
-		return s
-	}
-
+	p := &sceneSVGParser{svg: svg, rec: rec, pal: pal, stack: []sceneGroupFrame{{style: base}}}
 	pos := 0
 	for pos < len(svg) {
 		rel := strings.IndexByte(svg[pos:], '<')
@@ -449,114 +592,7 @@ func ParseSceneFromSVG(svg string, width, height float64, theme *SvgTheme) *Scen
 			break
 		}
 		tag := svg[start : start+endRel+1]
-		pos = start + endRel + 1
-
-		if strings.HasPrefix(tag, "</g>") {
-			if len(stack) > 1 {
-				stack = stack[:len(stack)-1]
-				rec.PopGroup()
-			}
-			continue
-		}
-		if strings.HasPrefix(tag, "<g") && (len(tag) > 2 && (tag[2] == ' ' || tag[2] == '>')) {
-			st := applyTagStyle(curStyle(), tag)
-			tx, ty := parseSVGTranslate(xmlAttrValue(tag, "transform"))
-			className := xmlAttrValue(tag, "class")
-			dataID := xmlAttrValue(tag, "data-id")
-			rec.PushGroup(tx, ty, className, dataID, st)
-			if !strings.HasSuffix(tag, "/>") {
-				stack = append(stack, groupFrame{style: st})
-			} else {
-				rec.PopGroup()
-			}
-			continue
-		}
-		if strings.HasPrefix(tag, "<svg ") {
-			st := applyTagStyle(curStyle(), tag)
-			stack[len(stack)-1].style = st
-			continue
-		}
-		if strings.HasPrefix(tag, "<rect ") {
-			st := applyTagStyle(curStyle(), tag)
-			x, _ := xmlAttrFloat(tag, "x")
-			y, _ := xmlAttrFloat(tag, "y")
-			w, _ := xmlAttrFloat(tag, "width")
-			h, _ := xmlAttrFloat(tag, "height")
-			rx, _ := xmlAttrFloat(tag, "rx")
-			ry, okRY := xmlAttrFloat(tag, "ry")
-			if !okRY {
-				ry = rx
-			}
-			if rx == 0 && strings.Contains(xmlAttrValue(tag, "style"), "rx:") {
-				rx = pal.Radius
-				ry = pal.Radius
-			}
-			rec.DrawRect(x, y, w, h, rx, ry, st)
-			continue
-		}
-		if strings.HasPrefix(tag, "<circle ") {
-			st := applyTagStyle(curStyle(), tag)
-			cx, _ := xmlAttrFloat(tag, "cx")
-			cy, _ := xmlAttrFloat(tag, "cy")
-			r, _ := xmlAttrFloat(tag, "r")
-			rec.DrawCircle(cx, cy, r, st)
-			continue
-		}
-		if strings.HasPrefix(tag, "<ellipse ") {
-			st := applyTagStyle(curStyle(), tag)
-			cx, _ := xmlAttrFloat(tag, "cx")
-			cy, _ := xmlAttrFloat(tag, "cy")
-			rx, _ := xmlAttrFloat(tag, "rx")
-			ry, _ := xmlAttrFloat(tag, "ry")
-			rec.DrawEllipse(cx, cy, rx, ry, st)
-			continue
-		}
-		if strings.HasPrefix(tag, "<line ") {
-			st := applyTagStyle(curStyle(), tag)
-			x1, _ := xmlAttrFloat(tag, "x1")
-			y1, _ := xmlAttrFloat(tag, "y1")
-			x2, _ := xmlAttrFloat(tag, "x2")
-			y2, _ := xmlAttrFloat(tag, "y2")
-			rec.DrawLine(x1, y1, x2, y2, st)
-			continue
-		}
-		if strings.HasPrefix(tag, "<polygon ") || strings.HasPrefix(tag, "<polyline ") {
-			st := applyTagStyle(curStyle(), tag)
-			closed := strings.HasPrefix(tag, "<polygon ")
-			nums := parseNumberList(xmlAttrValue(tag, "points"))
-			pts := make([][2]float64, 0, len(nums)/2)
-			for i := 0; i+1 < len(nums); i += 2 {
-				pts = append(pts, [2]float64{nums[i], nums[i+1]})
-			}
-			rec.DrawPolygon(pts, closed, st)
-			continue
-		}
-		if strings.HasPrefix(tag, "<path ") {
-			st := applyTagStyle(curStyle(), tag)
-			if d := xmlAttrValue(tag, "d"); d != "" {
-				rec.DrawPath(d, st)
-			}
-			continue
-		}
-		if strings.HasPrefix(tag, "<text") && (len(tag) > 5 && (tag[5] == ' ' || tag[5] == '>')) {
-			closeRel := strings.Index(svg[pos:], "</text>")
-			if closeRel < 0 {
-				continue
-			}
-			inner := svg[pos : pos+closeRel]
-			pos = pos + closeRel + len("</text>")
-			st := applyTagStyle(curStyle(), tag)
-			tx, _ := xmlAttrFloat(tag, "x")
-			ty, _ := xmlAttrFloat(tag, "y")
-			if strings.Contains(inner, "<tspan") {
-				parseTspansIntoScene(rec, inner, tx, ty, st, applyTagStyle)
-			} else {
-				content := xmlUnescape(inner)
-				if content != "" {
-					rec.DrawText(tx, ty, content, st)
-				}
-			}
-		}
+		pos = p.handleTag(tag, start+endRel+1)
 	}
 	return &rec.Scene
 }

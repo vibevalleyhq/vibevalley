@@ -105,19 +105,245 @@ func (db *ClassDb) HitGraph() ExtractedModelGraph {
 	return ExtractedModelGraph{Nodes: nodes, Edges: edges}
 }
 
+type classParserState struct {
+	db          *ClassDb
+	ctx         *ParseContext
+	activeClass *ClassNode
+	activeNs    string
+	nsSeen      map[string]bool
+}
+
+func (s *classParserState) assignClassNamespace(c *ClassNode) {
+	if s.activeNs != "" && c.Namespace == "" {
+		c.Namespace = s.activeNs
+	}
+}
+
+func (s *classParserState) handleMetaLine(line string) bool {
+	if strings.HasPrefix(line, "accTitle") {
+		if v := AccTitleValue(line); v != "" {
+			s.db.AccTitle = v
+		}
+		return true
+	}
+	if strings.HasPrefix(line, "accDescr") {
+		if v := AccDescrValue(line); v != "" {
+			s.db.AccDescr = v
+		}
+		return true
+	}
+	if rest, ok := cutKeyword(line, "direction"); ok {
+		if dir := normalizeFlowDir(strings.TrimSpace(rest)); dir != "" {
+			s.db.Direction = dir
+		}
+		return true
+	}
+	return false
+}
+
+func parseClassDefSpec(rest string, db *ClassDb) {
+	idx := strings.IndexAny(rest, " \t")
+	if idx <= 0 {
+		return
+	}
+	name := strings.TrimSpace(rest[:idx])
+	db.ClassDefs[name] = &FlowClassDef{ID: name, Styles: splitStyleDecls(strings.TrimSpace(rest[idx+1:]))}
+}
+
+func parseClassStyleSpec(rest string, db *ClassDb) {
+	idx := strings.IndexAny(rest, " \t")
+	if idx <= 0 {
+		return
+	}
+	c := db.ensureClass(strings.TrimSpace(rest[:idx]))
+	c.Styles = append(c.Styles, splitStyleDecls(strings.TrimSpace(rest[idx+1:]))...)
+}
+
+func parseClassCSSSpec(rest string, db *ClassDb) {
+	fields := strings.Fields(rest)
+	if len(fields) < 2 {
+		return
+	}
+	clsName := strings.Trim(fields[1], "\"")
+	for id := range strings.SplitSeq(strings.Trim(fields[0], "\""), ",") {
+		if id = strings.TrimSpace(id); id != "" {
+			c := db.ensureClass(id)
+			c.Classes = append(c.Classes, clsName)
+		}
+	}
+}
+
+func parseClassLinkSpec(r string, db *ClassDb) {
+	tokens := splitClickTokens(r)
+	if len(tokens) < 2 {
+		return
+	}
+	c := db.ensureClass(tokens[0])
+	if len(tokens) >= 3 && strings.EqualFold(tokens[1], "href") {
+		c.Link = SafeURL(unquoteFlowText(tokens[2]))
+	} else {
+		c.Link = SafeURL(unquoteFlowText(tokens[1]))
+	}
+}
+
+func (s *classParserState) handleDirectiveLine(line string) bool {
+	if rest, ok := cutKeyword(line, "namespace"); ok {
+		ns := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(rest), "{"))
+		if ns != "" {
+			s.activeNs = ns
+			if !s.nsSeen[ns] {
+				s.nsSeen[ns] = true
+				s.db.Namespaces = append(s.db.Namespaces, ns)
+			}
+		}
+		return true
+	}
+	if rest, ok := cutKeyword(line, "classDef"); ok {
+		parseClassDefSpec(rest, s.db)
+		return true
+	}
+	if rest, ok := cutKeyword(line, "style"); ok {
+		parseClassStyleSpec(rest, s.db)
+		return true
+	}
+	if rest, ok := cutKeyword(line, "cssClass"); ok {
+		parseClassCSSSpec(rest, s.db)
+		return true
+	}
+	if rest, ok := cutKeyword(line, "link"); ok || strings.HasPrefix(line, "click ") {
+		r := strings.TrimSpace(strings.TrimPrefix(line, "click "))
+		if ok {
+			r = strings.TrimSpace(rest)
+		}
+		parseClassLinkSpec(r, s.db)
+		return true
+	}
+	if rest, ok := cutKeywordCI(line, "note"); ok {
+		parseClassNote(strings.TrimSpace(rest), s.db)
+		return true
+	}
+	return false
+}
+
+func (s *classParserState) handleAnnotationLine(line string) bool {
+	if !strings.HasPrefix(line, "<<") {
+		return false
+	}
+	closeIdx := strings.Index(line, ">>")
+	if closeIdx <= 2 {
+		return false
+	}
+	ann := strings.TrimSpace(line[2:closeIdx])
+	target := strings.TrimSpace(line[closeIdx+2:])
+	if target != "" {
+		c := s.db.ensureClass(target)
+		c.Annotations = append(c.Annotations, ann)
+		s.assignClassNamespace(c)
+	}
+	return true
+}
+
+func parseClassDeclSpec(rest string) (id, labelOverride, clsSuffix string, hasCls, opens bool) {
+	rest = strings.TrimSpace(rest)
+	opens = strings.HasSuffix(rest, "{")
+	if opens {
+		rest = strings.TrimSpace(strings.TrimSuffix(rest, "{"))
+	}
+	idPart := rest
+	if bStart := strings.IndexByte(rest, '['); bStart > 0 && strings.HasSuffix(rest, "]") {
+		idPart = strings.TrimSpace(rest[:bStart])
+		labelOverride = unquoteFlowText(strings.TrimSpace(rest[bStart+1 : len(rest)-1]))
+	}
+	idPart, clsSuffix, hasCls = strings.Cut(idPart, ":::")
+	id = strings.TrimSpace(idPart)
+	return id, labelOverride, clsSuffix, hasCls, opens
+}
+
+func (s *classParserState) handleClassDeclLine(line string) bool {
+	rest, ok := cutKeyword(line, "class")
+	if !ok {
+		return false
+	}
+	id, labelOverride, clsSuffix, hasCls, opens := parseClassDeclSpec(rest)
+	if id != "" {
+		c := s.db.ensureClass(id)
+		if labelOverride != "" {
+			c.Label = labelOverride
+		}
+		if hasCls {
+			c.Classes = append(c.Classes, strings.TrimSpace(clsSuffix))
+		}
+		s.assignClassNamespace(c)
+		if opens {
+			s.activeClass = c
+		}
+	}
+	return true
+}
+
+func (s *classParserState) handleRelationOrMemberLine(line string) *PeleError {
+	if rel, ok := parseClassRelation(line, s.db); ok {
+		if len(s.db.Relations) >= s.ctx.MaxEdges {
+			return NewPeleError(fmt.Sprintf("Maximum number of edges (%d) exceeded.", s.ctx.MaxEdges), ErrorLimit).WithDiagramType(DiagramClass)
+		}
+		if s.activeNs != "" {
+			if s.db.ClassByID[rel.ID1].Namespace == "" {
+				s.db.ClassByID[rel.ID1].Namespace = s.activeNs
+			}
+			if s.db.ClassByID[rel.ID2].Namespace == "" {
+				s.db.ClassByID[rel.ID2].Namespace = s.activeNs
+			}
+		}
+		s.db.Relations = append(s.db.Relations, rel)
+		return nil
+	}
+	if colon := strings.IndexByte(line, ':'); colon > 0 && !strings.Contains(line, ":::") {
+		id := strings.TrimSpace(line[:colon])
+		member := strings.TrimSpace(line[colon+1:])
+		if id != "" && member != "" {
+			c := s.db.ensureClass(id)
+			s.assignClassNamespace(c)
+			addClassBodyLine(c, member)
+		}
+	}
+	return nil
+}
+
+func (s *classParserState) handleLine(line string) *PeleError {
+	if s.handleMetaLine(line) {
+		return nil
+	}
+	if line == "}" {
+		if s.activeClass != nil {
+			s.activeClass = nil
+		} else if s.activeNs != "" {
+			s.activeNs = ""
+		}
+		return nil
+	}
+	if s.activeClass != nil {
+		addClassBodyLine(s.activeClass, line)
+		return nil
+	}
+	if s.handleDirectiveLine(line) || s.handleAnnotationLine(line) || s.handleClassDeclLine(line) {
+		return nil
+	}
+	return s.handleRelationOrMemberLine(line)
+}
+
 func parseClassDiagram(src string, ctx *ParseContext) (*ClassDb, *PeleError) {
-	db := &ClassDb{
-		Title:     ctx.Title,
-		Direction: "TB",
-		ClassByID: make(map[string]*ClassNode),
-		ClassDefs: make(map[string]*FlowClassDef),
+	s := &classParserState{
+		db: &ClassDb{
+			Title:     ctx.Title,
+			Direction: "TB",
+			ClassByID: make(map[string]*ClassNode),
+			ClassDefs: make(map[string]*FlowClassDef),
+		},
+		ctx:    ctx,
+		nsSeen: make(map[string]bool),
 	}
 	lines := strings.Split(src, "\n")
 	started := false
-	var activeClass *ClassNode
-	activeNamespace := ""
-	nsSeen := make(map[string]bool)
-
 	for li := range lines {
 		line := strings.TrimSpace(lines[li])
 		if line == "" || strings.HasPrefix(line, "%%") {
@@ -130,173 +356,11 @@ func parseClassDiagram(src string, ctx *ParseContext) (*ClassDb, *PeleError) {
 			}
 			return nil, SyntaxError(DiagramClass, src, 0, "Expected classDiagram header", false, ctx.Origin)
 		}
-		if strings.HasPrefix(line, "accTitle") {
-			if v := AccTitleValue(line); v != "" {
-				db.AccTitle = v
-			}
-			continue
-		}
-		if strings.HasPrefix(line, "accDescr") {
-			if v := AccDescrValue(line); v != "" {
-				db.AccDescr = v
-			}
-			continue
-		}
-		if rest, ok := cutKeyword(line, "direction"); ok {
-			if dir := normalizeFlowDir(strings.TrimSpace(rest)); dir != "" {
-				db.Direction = dir
-			}
-			continue
-		}
-		if line == "}" {
-			if activeClass != nil {
-				activeClass = nil
-			} else if activeNamespace != "" {
-				activeNamespace = ""
-			}
-			continue
-		}
-		if activeClass != nil {
-			addClassBodyLine(activeClass, line)
-			continue
-		}
-		if rest, ok := cutKeyword(line, "namespace"); ok {
-			ns := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(rest), "{"))
-			if ns != "" {
-				activeNamespace = ns
-				if !nsSeen[ns] {
-					nsSeen[ns] = true
-					db.Namespaces = append(db.Namespaces, ns)
-				}
-			}
-			continue
-		}
-		if rest, ok := cutKeyword(line, "classDef"); ok {
-			idx := strings.IndexAny(rest, " \t")
-			if idx > 0 {
-				name := strings.TrimSpace(rest[:idx])
-				db.ClassDefs[name] = &FlowClassDef{ID: name, Styles: splitStyleDecls(strings.TrimSpace(rest[idx+1:]))}
-			}
-			continue
-		}
-		if rest, ok := cutKeyword(line, "style"); ok {
-			idx := strings.IndexAny(rest, " \t")
-			if idx > 0 {
-				c := db.ensureClass(strings.TrimSpace(rest[:idx]))
-				c.Styles = append(c.Styles, splitStyleDecls(strings.TrimSpace(rest[idx+1:]))...)
-			}
-			continue
-		}
-		if rest, ok := cutKeyword(line, "cssClass"); ok {
-			fields := strings.Fields(rest)
-			if len(fields) >= 2 {
-				clsName := strings.Trim(fields[1], "\"")
-				for id := range strings.SplitSeq(strings.Trim(fields[0], "\""), ",") {
-					if id = strings.TrimSpace(id); id != "" {
-						c := db.ensureClass(id)
-						c.Classes = append(c.Classes, clsName)
-					}
-				}
-			}
-			continue
-		}
-		if rest, ok := cutKeyword(line, "link"); ok || strings.HasPrefix(line, "click ") {
-			r := strings.TrimSpace(strings.TrimPrefix(line, "click "))
-			if ok {
-				r = strings.TrimSpace(rest)
-			}
-			tokens := splitClickTokens(r)
-			if len(tokens) >= 2 {
-				c := db.ensureClass(tokens[0])
-				if len(tokens) >= 3 && strings.EqualFold(tokens[1], "href") {
-					c.Link = SafeURL(unquoteFlowText(tokens[2]))
-				} else {
-					c.Link = SafeURL(unquoteFlowText(tokens[1]))
-				}
-			}
-			continue
-		}
-		if rest, ok := cutKeywordCI(line, "note"); ok {
-			parseClassNote(strings.TrimSpace(rest), db)
-			continue
-		}
-		// Annotation: `<<interface>> Animal`
-		if strings.HasPrefix(line, "<<") {
-			if closeIdx := strings.Index(line, ">>"); closeIdx > 2 {
-				ann := strings.TrimSpace(line[2:closeIdx])
-				target := strings.TrimSpace(line[closeIdx+2:])
-				if target != "" {
-					c := db.ensureClass(target)
-					c.Annotations = append(c.Annotations, ann)
-					if activeNamespace != "" && c.Namespace == "" {
-						c.Namespace = activeNamespace
-					}
-				}
-				continue
-			}
-		}
-		// Class declaration: `class Animal["Label"] {`
-		if rest, ok := cutKeyword(line, "class"); ok {
-			rest = strings.TrimSpace(rest)
-			opens := strings.HasSuffix(rest, "{")
-			if opens {
-				rest = strings.TrimSpace(strings.TrimSuffix(rest, "{"))
-			}
-			idPart := rest
-			labelOverride := ""
-			if bStart := strings.IndexByte(rest, '['); bStart > 0 && strings.HasSuffix(rest, "]") {
-				idPart = strings.TrimSpace(rest[:bStart])
-				labelOverride = unquoteFlowText(strings.TrimSpace(rest[bStart+1 : len(rest)-1]))
-			}
-			idPart, clsSuffix, hasCls := strings.Cut(idPart, ":::")
-			id := strings.TrimSpace(idPart)
-			if id != "" {
-				c := db.ensureClass(id)
-				if labelOverride != "" {
-					c.Label = labelOverride
-				}
-				if hasCls {
-					c.Classes = append(c.Classes, strings.TrimSpace(clsSuffix))
-				}
-				if activeNamespace != "" && c.Namespace == "" {
-					c.Namespace = activeNamespace
-				}
-				if opens {
-					activeClass = c
-				}
-			}
-			continue
-		}
-		// Relation line
-		if rel, ok := parseClassRelation(line, db); ok {
-			if len(db.Relations) >= ctx.MaxEdges {
-				return nil, NewPeleError(fmt.Sprintf("Maximum number of edges (%d) exceeded.", ctx.MaxEdges), ErrorLimit).WithDiagramType(DiagramClass)
-			}
-			if activeNamespace != "" {
-				if db.ClassByID[rel.ID1].Namespace == "" {
-					db.ClassByID[rel.ID1].Namespace = activeNamespace
-				}
-				if db.ClassByID[rel.ID2].Namespace == "" {
-					db.ClassByID[rel.ID2].Namespace = activeNamespace
-				}
-			}
-			db.Relations = append(db.Relations, rel)
-			continue
-		}
-		// Inline member: `BankAccount : +String owner`
-		if colon := strings.IndexByte(line, ':'); colon > 0 && !strings.Contains(line, ":::") {
-			id := strings.TrimSpace(line[:colon])
-			member := strings.TrimSpace(line[colon+1:])
-			if id != "" && member != "" {
-				c := db.ensureClass(id)
-				if activeNamespace != "" && c.Namespace == "" {
-					c.Namespace = activeNamespace
-				}
-				addClassBodyLine(c, member)
-			}
+		if err := s.handleLine(line); err != nil {
+			return nil, err
 		}
 	}
-	return db, nil
+	return s.db, nil
 }
 
 func addClassBodyLine(c *ClassNode, line string) {

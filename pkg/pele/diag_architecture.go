@@ -963,26 +963,147 @@ func blkSplitTokens(line string) []string {
 	return out
 }
 
+type blkParser struct {
+	m     *blkModel
+	stack []*blkItem
+}
+
+func (p *blkParser) appendItem(it *blkItem) {
+	if len(p.stack) == 0 {
+		p.m.root = append(p.m.root, it)
+	} else {
+		top := p.stack[len(p.stack)-1]
+		top.children = append(top.children, it)
+	}
+	if it.id != "" {
+		p.m.byID[it.id] = it
+	}
+}
+
+func (p *blkParser) handleStyleStmt(kw string, line string, fields []string) bool {
+	switch kw {
+	case "style":
+		if len(fields) >= 3 {
+			id := fields[1]
+			rest := strings.TrimSpace(line[strings.Index(line, id)+len(id):])
+			if it, ok := p.m.byID[id]; ok {
+				it.styles = append(it.styles, strings.Split(rest, ",")...)
+			}
+		}
+		return true
+	case "classdef":
+		if len(fields) >= 3 {
+			name := fields[1]
+			rest := strings.TrimSpace(line[strings.Index(line, name)+len(name):])
+			p.m.classDefs[name] = append(p.m.classDefs[name], strings.Split(rest, ",")...)
+		}
+		return true
+	case "class":
+		if len(fields) >= 3 {
+			cls := fields[len(fields)-1]
+			ids := strings.TrimSuffix(strings.TrimSpace(line[len(fields[0]):]), cls)
+			for id := range strings.SplitSeq(ids, ",") {
+				if it, ok := p.m.byID[strings.TrimSpace(id)]; ok {
+					it.classes = append(it.classes, cls)
+				}
+			}
+		}
+		return true
+	}
+	return false
+}
+
+func blockGroupSpec(tok string) (id string, span int) {
+	id = ""
+	span = 1
+	parts := strings.Split(tok, ":")
+	if len(parts) >= 2 && parts[1] != "" {
+		if n, err := strconv.Atoi(parts[1]); err == nil && n > 0 {
+			span = n
+		} else {
+			id = parts[1]
+		}
+	}
+	if len(parts) >= 3 {
+		if n, err := strconv.Atoi(parts[2]); err == nil && n > 0 {
+			span = n
+		}
+	}
+	return id, span
+}
+
+func (p *blkParser) handleLine(line string) *PeleError {
+	m := p.m
+	if strings.HasPrefix(line, "accTitle") {
+		if v := AccTitleValue(line); v != "" {
+			m.accTitle = v
+		}
+		return nil
+	}
+	if strings.HasPrefix(line, "accDescr") {
+		if v := AccDescrValue(line); v != "" {
+			m.accDescr = v
+		}
+		return nil
+	}
+	fields := strings.Fields(line)
+	kw := strings.ToLower(fields[0])
+	switch kw {
+	case "title":
+		m.title = strings.TrimSpace(line[len(fields[0]):])
+		return nil
+	case "columns":
+		if len(fields) >= 2 {
+			n, err := strconv.Atoi(fields[1])
+			if err != nil || n <= 0 {
+				return NewPeleError(fmt.Sprintf("invalid block columns %q", fields[1]), ErrorSemantic).WithDiagramType(DiagramBlock)
+			}
+			if len(p.stack) == 0 {
+				m.columns = n
+			} else {
+				p.stack[len(p.stack)-1].columns = n
+			}
+		}
+		return nil
+	case "end":
+		if len(p.stack) > 0 {
+			p.stack = p.stack[:len(p.stack)-1]
+		}
+		return nil
+	}
+	if p.handleStyleStmt(kw, line, fields) {
+		return nil
+	}
+	if kw == "block" || strings.HasPrefix(kw, "block:") {
+		id, span := blockGroupSpec(fields[0])
+		if id == "" {
+			id = fmt.Sprintf("block-%d", len(m.byID))
+		}
+		grp := &blkItem{id: id, label: id, shape: "group", span: span}
+		p.appendItem(grp)
+		p.stack = append(p.stack, grp)
+		return nil
+	}
+	if e, ok := blkTryParseEdge(m, line); ok {
+		m.edges = append(m.edges, e)
+		return nil
+	}
+	for _, tok := range blkSplitTokens(line) {
+		if it, ok := blkParseNodeToken(tok); ok {
+			p.appendItem(it)
+		}
+	}
+	return nil
+}
+
 func parseBlockModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
 	m := &blkModel{
 		title:     ctx.Title,
 		byID:      map[string]*blkItem{},
 		classDefs: map[string][]string{},
 	}
-	var stack []*blkItem
+	p := &blkParser{m: m}
 	started := false
-
-	appendItem := func(it *blkItem) {
-		if len(stack) == 0 {
-			m.root = append(m.root, it)
-		} else {
-			top := stack[len(stack)-1]
-			top.children = append(top.children, it)
-		}
-		if it.id != "" {
-			m.byID[it.id] = it
-		}
-	}
 
 	for rawLine := range strings.SplitSeq(src, "\n") {
 		line := strings.TrimSpace(rawLine)
@@ -997,103 +1118,10 @@ func parseBlockModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
 			}
 			return nil, SyntaxError(DiagramBlock, src, 0, "Expected block header", false, ctx.Origin)
 		}
-		if strings.HasPrefix(line, "accTitle") {
-			if v := AccTitleValue(line); v != "" {
-				m.accTitle = v
-			}
-			continue
-		}
-		if strings.HasPrefix(line, "accDescr") {
-			if v := AccDescrValue(line); v != "" {
-				m.accDescr = v
-			}
-			continue
-		}
-
-		fields := strings.Fields(line)
-		kw := strings.ToLower(fields[0])
-		if kw == "title" {
-			m.title = strings.TrimSpace(line[len(fields[0]):])
-			continue
-		}
-		if kw == "columns" && len(fields) >= 2 {
-			n, err := strconv.Atoi(fields[1])
-			if err != nil || n <= 0 {
-				return nil, NewPeleError(fmt.Sprintf("invalid block columns %q", fields[1]), ErrorSemantic).WithDiagramType(DiagramBlock)
-			}
-			if len(stack) == 0 {
-				m.columns = n
-			} else {
-				stack[len(stack)-1].columns = n
-			}
-			continue
-		}
-		if kw == "end" {
-			if len(stack) > 0 {
-				stack = stack[:len(stack)-1]
-			}
-			continue
-		}
-		if kw == "style" && len(fields) >= 3 {
-			id := fields[1]
-			rest := strings.TrimSpace(line[strings.Index(line, id)+len(id):])
-			if it, ok := m.byID[id]; ok {
-				it.styles = append(it.styles, strings.Split(rest, ",")...)
-			}
-			continue
-		}
-		if kw == "classdef" && len(fields) >= 3 {
-			name := fields[1]
-			rest := strings.TrimSpace(line[strings.Index(line, name)+len(name):])
-			m.classDefs[name] = append(m.classDefs[name], strings.Split(rest, ",")...)
-			continue
-		}
-		if kw == "class" && len(fields) >= 3 {
-			cls := fields[len(fields)-1]
-			ids := strings.TrimSuffix(strings.TrimSpace(line[len(fields[0]):]), cls)
-			for id := range strings.SplitSeq(ids, ",") {
-				if it, ok := m.byID[strings.TrimSpace(id)]; ok {
-					it.classes = append(it.classes, cls)
-				}
-			}
-			continue
-		}
-		if kw == "block" || strings.HasPrefix(kw, "block:") {
-			id := fmt.Sprintf("block-%d", len(m.byID))
-			span := 1
-			parts := strings.Split(fields[0], ":")
-			if len(parts) >= 2 && parts[1] != "" {
-				if n, err := strconv.Atoi(parts[1]); err == nil && n > 0 {
-					span = n
-				} else {
-					id = parts[1]
-				}
-			}
-			if len(parts) >= 3 {
-				if n, err := strconv.Atoi(parts[2]); err == nil && n > 0 {
-					span = n
-				}
-			}
-			grp := &blkItem{id: id, label: id, shape: "group", span: span}
-			appendItem(grp)
-			stack = append(stack, grp)
-			continue
-		}
-
-		// Edge line?
-		if e, ok := blkTryParseEdge(m, line); ok {
-			m.edges = append(m.edges, e)
-			continue
-		}
-
-		// One or more node tokens on this line
-		for _, tok := range blkSplitTokens(line) {
-			if it, ok := blkParseNodeToken(tok); ok {
-				appendItem(it)
-			}
+		if err := p.handleLine(line); err != nil {
+			return nil, err
 		}
 	}
-
 	if !started {
 		return nil, SyntaxError(DiagramBlock, src, 0, "Expected block header", false, ctx.Origin)
 	}

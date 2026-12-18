@@ -138,16 +138,164 @@ func (db *SeqDb) HitGraph() ExtractedModelGraph {
 	return ExtractedModelGraph{Nodes: nodes, Edges: edges}
 }
 
+type seqParser struct {
+	db            *SeqDb
+	activeBox     int
+	pendingCreate bool
+	msgCount      int
+}
+
+func (p *seqParser) handleMeta(line string) bool {
+	if strings.HasPrefix(line, "title") {
+		if v := TitleValue(line); v != "" {
+			p.db.Title = v
+		}
+		return true
+	}
+	if strings.HasPrefix(line, "accTitle") {
+		if v := AccTitleValue(line); v != "" {
+			p.db.AccTitle = v
+		}
+		return true
+	}
+	if strings.HasPrefix(line, "accDescr") {
+		if v := AccDescrValue(line); v != "" {
+			p.db.AccDescr = v
+		}
+		return true
+	}
+	if strings.EqualFold(line, "autonumber") || strings.HasPrefix(strings.ToLower(line), "autonumber ") {
+		parts := strings.Fields(line)
+		item := SeqItem{Kind: SeqItemAutonumber, NumStart: 1, NumStep: 1, NumVisible: true}
+		if len(parts) >= 2 && strings.EqualFold(parts[1], "off") {
+			item.NumVisible = false
+		} else {
+			p.db.Autonumber = true
+			if len(parts) >= 2 {
+				if n, err := strconv.Atoi(parts[1]); err == nil {
+					item.NumStart = n
+				}
+			}
+			if len(parts) >= 3 {
+				if n, err := strconv.Atoi(parts[2]); err == nil {
+					item.NumStep = n
+				}
+			}
+		}
+		p.db.Items = append(p.db.Items, item)
+		return true
+	}
+	return false
+}
+
+func (p *seqParser) handleActorOrBox(line string) (string, bool) {
+	if rest, ok := cutKeywordCI(line, "box"); ok {
+		color, label := parseSeqBoxHeader(strings.TrimSpace(rest))
+		p.activeBox = len(p.db.Boxes)
+		p.db.Boxes = append(p.db.Boxes, &SeqBox{Label: label, Color: color})
+		return line, true
+	}
+	if strings.EqualFold(line, "end") {
+		if p.activeBox >= 0 {
+			p.activeBox = -1
+		} else {
+			p.db.Items = append(p.db.Items, SeqItem{Kind: SeqItemBlockEnd})
+		}
+		return line, true
+	}
+	if rest, ok := cutKeywordCI(line, "create"); ok {
+		p.pendingCreate = true
+		line = strings.TrimSpace(rest)
+	}
+	if actorType, rest, ok := cutSeqActorDecl(line); ok {
+		id, desc := parseSeqActorSpec(strings.TrimSpace(rest))
+		if id != "" {
+			a := p.db.ensureActor(id)
+			a.ActorType = actorType
+			if desc != "" {
+				a.Description = desc
+			}
+			if p.activeBox >= 0 && a.BoxIndex < 0 {
+				a.BoxIndex = p.activeBox
+				p.db.Boxes[p.activeBox].Actors = append(p.db.Boxes[p.activeBox].Actors, id)
+			}
+			if p.pendingCreate {
+				a.CreatedAt = len(p.db.Items)
+				p.pendingCreate = false
+			}
+		}
+		return line, true
+	}
+	p.pendingCreate = false
+	return line, false
+}
+
+func (p *seqParser) handleLifecycle(line string) bool {
+	if rest, ok := cutKeywordCI(line, "destroy"); ok {
+		if id := strings.TrimSpace(rest); id != "" {
+			a := p.db.ensureActor(id)
+			a.DestroyedAt = len(p.db.Items)
+			p.db.Items = append(p.db.Items, SeqItem{Kind: SeqItemDestroy, From: id})
+		}
+		return true
+	}
+	if rest, ok := cutKeywordCI(line, "activate"); ok {
+		if id := strings.TrimSpace(rest); id != "" {
+			p.db.ensureActor(id)
+			p.db.Items = append(p.db.Items, SeqItem{Kind: SeqItemActivate, From: id})
+		}
+		return true
+	}
+	if rest, ok := cutKeywordCI(line, "deactivate"); ok {
+		if id := strings.TrimSpace(rest); id != "" {
+			p.db.ensureActor(id)
+			p.db.Items = append(p.db.Items, SeqItem{Kind: SeqItemDeactivate, From: id})
+		}
+		return true
+	}
+	return false
+}
+
+func (p *seqParser) handleStatement(line string) {
+	if p.handleLifecycle(line) {
+		return
+	}
+	if rest, ok := cutKeywordCI(line, "note"); ok {
+		if item, ok := parseSeqNote(strings.TrimSpace(rest), p.db); ok {
+			p.db.Items = append(p.db.Items, item)
+		}
+		return
+	}
+	if blockKind, rest, ok := cutSeqBlockStart(line); ok {
+		item := SeqItem{Kind: SeqItemBlockStart, BlockKind: blockKind, Text: strings.TrimSpace(rest)}
+		if blockKind == "rect" {
+			item.BlockColor = strings.TrimSpace(rest)
+			item.Text = ""
+		}
+		p.db.Items = append(p.db.Items, item)
+		return
+	}
+	if blockKind, rest, ok := cutSeqBlockBranch(line); ok {
+		p.db.Items = append(p.db.Items, SeqItem{Kind: SeqItemBlockBranch, BlockKind: blockKind, Text: strings.TrimSpace(rest)})
+		return
+	}
+	low := strings.ToLower(line)
+	if strings.HasPrefix(low, "link ") || strings.HasPrefix(low, "links ") || strings.HasPrefix(low, "properties ") {
+		return
+	}
+	if item, ok := parseSeqMessage(line, p.db, &p.msgCount); ok {
+		p.db.Items = append(p.db.Items, item)
+	}
+}
+
 func parseSequence(src string, ctx *ParseContext) (*SeqDb, *PeleError) {
 	db := &SeqDb{
 		Title:     ctx.Title,
 		ActorByID: make(map[string]*SeqActor),
 	}
+	p := &seqParser{db: db, activeBox: -1}
 	rawLines := strings.Split(src, "\n")
 	started := false
-	activeBox := -1
-	pendingCreate := false
-	msgCount := 0
 
 	for li := range rawLines {
 		line := strings.TrimSpace(rawLines[li])
@@ -161,139 +309,14 @@ func parseSequence(src string, ctx *ParseContext) (*SeqDb, *PeleError) {
 			}
 			return nil, SyntaxError(DiagramSequence, src, 0, "Expected sequenceDiagram header", false, ctx.Origin)
 		}
-		if strings.HasPrefix(line, "title") {
-			if v := TitleValue(line); v != "" {
-				db.Title = v
-			}
+		if p.handleMeta(line) {
 			continue
 		}
-		if strings.HasPrefix(line, "accTitle") {
-			if v := AccTitleValue(line); v != "" {
-				db.AccTitle = v
-			}
+		if _, consumed := p.handleActorOrBox(line); consumed {
 			continue
 		}
-		if strings.HasPrefix(line, "accDescr") {
-			if v := AccDescrValue(line); v != "" {
-				db.AccDescr = v
-			}
-			continue
-		}
-		if strings.EqualFold(line, "autonumber") || strings.HasPrefix(strings.ToLower(line), "autonumber ") {
-			parts := strings.Fields(line)
-			item := SeqItem{Kind: SeqItemAutonumber, NumStart: 1, NumStep: 1, NumVisible: true}
-			if len(parts) >= 2 && strings.EqualFold(parts[1], "off") {
-				item.NumVisible = false
-			} else {
-				db.Autonumber = true
-				if len(parts) >= 2 {
-					if n, err := strconv.Atoi(parts[1]); err == nil {
-						item.NumStart = n
-					}
-				}
-				if len(parts) >= 3 {
-					if n, err := strconv.Atoi(parts[2]); err == nil {
-						item.NumStep = n
-					}
-				}
-			}
-			db.Items = append(db.Items, item)
-			continue
-		}
-		if rest, ok := cutKeywordCI(line, "box"); ok {
-			color, label := parseSeqBoxHeader(strings.TrimSpace(rest))
-			activeBox = len(db.Boxes)
-			db.Boxes = append(db.Boxes, &SeqBox{Label: label, Color: color})
-			continue
-		}
-		if strings.EqualFold(line, "end") {
-			if activeBox >= 0 {
-				activeBox = -1
-			} else {
-				db.Items = append(db.Items, SeqItem{Kind: SeqItemBlockEnd})
-			}
-			continue
-		}
-		if rest, ok := cutKeywordCI(line, "create"); ok {
-			pendingCreate = true
-			line = strings.TrimSpace(rest)
-		}
-		if actorType, rest, ok := cutSeqActorDecl(line); ok {
-			id, desc := parseSeqActorSpec(strings.TrimSpace(rest))
-			if id != "" {
-				a := db.ensureActor(id)
-				a.ActorType = actorType
-				if desc != "" {
-					a.Description = desc
-				}
-				if activeBox >= 0 && a.BoxIndex < 0 {
-					a.BoxIndex = activeBox
-					db.Boxes[activeBox].Actors = append(db.Boxes[activeBox].Actors, id)
-				}
-				if pendingCreate {
-					a.CreatedAt = len(db.Items)
-					pendingCreate = false
-				}
-			}
-			continue
-		}
-		pendingCreate = false
-
-		if rest, ok := cutKeywordCI(line, "destroy"); ok {
-			id := strings.TrimSpace(rest)
-			if id != "" {
-				a := db.ensureActor(id)
-				a.DestroyedAt = len(db.Items)
-				db.Items = append(db.Items, SeqItem{Kind: SeqItemDestroy, From: id})
-			}
-			continue
-		}
-		if rest, ok := cutKeywordCI(line, "activate"); ok {
-			id := strings.TrimSpace(rest)
-			if id != "" {
-				db.ensureActor(id)
-				db.Items = append(db.Items, SeqItem{Kind: SeqItemActivate, From: id})
-			}
-			continue
-		}
-		if rest, ok := cutKeywordCI(line, "deactivate"); ok {
-			id := strings.TrimSpace(rest)
-			if id != "" {
-				db.ensureActor(id)
-				db.Items = append(db.Items, SeqItem{Kind: SeqItemDeactivate, From: id})
-			}
-			continue
-		}
-		if rest, ok := cutKeywordCI(line, "note"); ok {
-			if item, ok := parseSeqNote(strings.TrimSpace(rest), db); ok {
-				db.Items = append(db.Items, item)
-			}
-			continue
-		}
-		if blockKind, rest, ok := cutSeqBlockStart(line); ok {
-			item := SeqItem{Kind: SeqItemBlockStart, BlockKind: blockKind, Text: strings.TrimSpace(rest)}
-			if blockKind == "rect" {
-				item.BlockColor = strings.TrimSpace(rest)
-				item.Text = ""
-			}
-			db.Items = append(db.Items, item)
-			continue
-		}
-		if blockKind, rest, ok := cutSeqBlockBranch(line); ok {
-			db.Items = append(db.Items, SeqItem{Kind: SeqItemBlockBranch, BlockKind: blockKind, Text: strings.TrimSpace(rest)})
-			continue
-		}
-		// Links / properties lines ignored gracefully
-		if strings.HasPrefix(strings.ToLower(line), "link ") || strings.HasPrefix(strings.ToLower(line), "links ") || strings.HasPrefix(strings.ToLower(line), "properties ") {
-			continue
-		}
-		// Message line: From ->> To : Message
-		if item, ok := parseSeqMessage(line, db, &msgCount); ok {
-			db.Items = append(db.Items, item)
-			continue
-		}
+		p.handleStatement(line)
 	}
-
 	return db, nil
 }
 
@@ -468,7 +491,57 @@ func parseSeqMessage(line string, db *SeqDb, msgCount *int) (SeqItem, bool) {
 
 // --- Sequence Renderer ---
 
-func (db *SeqDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
+type seqActiveBar struct {
+	actor  int
+	depth  int
+	startY float64
+	endY   float64
+}
+
+type seqBlockDivider struct {
+	y     float64
+	label string
+}
+
+type seqBlockBox struct {
+	kind     string
+	label    string
+	color    string
+	startY   float64
+	endY     float64
+	dividers []seqBlockDivider
+	depth    int
+}
+
+type seqLayoutState struct {
+	db             *SeqDb
+	ctx            *RenderContext
+	size           float64
+	pad            float64
+	actorH         float64
+	msgMargin      float64
+	msgMeasurer    TextMeasurer
+	actorIdx       map[string]int
+	actorLabels    []Label
+	actorWidths    []float64
+	actorX         []float64
+	rightMost      float64
+	titleLbl       Label
+	topActorY      float64
+	boxHeaderRoom  float64
+	y              float64
+	activeStacks   [][]seqActiveBar
+	finishedBars   []seqActiveBar
+	blockStack     []*seqBlockBox
+	finishedBlocks []*seqBlockBox
+	msgSVG         strings.Builder
+	noteSVG        strings.Builder
+	seqNum         int
+	seqStep        int
+	numberingOn    bool
+}
+
+func newSeqLayoutState(db *SeqDb, ctx *RenderContext) *seqLayoutState {
 	size := 14.0
 	if ctx.Options != nil && ctx.Options.FontSize != nil {
 		size = *ctx.Options.FontSize
@@ -477,393 +550,405 @@ func (db *SeqDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	if ctx.Options != nil && ctx.Options.Padding != nil {
 		pad = *ctx.Options.Padding
 	}
-	actorMargin := ClampPositiveOpt(ctx.Config.Sequence.ActorMargin, 50.0)
-	actorWDefault := ClampPositiveOpt(ctx.Config.Sequence.Width, 120.0)
 	actorH := ClampPositiveOpt(ctx.Config.Sequence.Height, 44.0)
-	msgMargin := ClampPositiveOpt(ctx.Config.Sequence.MessageMargin, 38.0)
-	mirrorActors := true
-	if ctx.Config.Sequence.MirrorActors != nil {
-		mirrorActors = *ctx.Config.Sequence.MirrorActors
-	}
-	showSeqNums := ctx.Config.Sequence.ShowSequenceNumbers || db.Autonumber
 	msgMeasurer := ctx.Measurer
 	if ctx.Options != nil && ctx.Options.HasMonospace(MonoMessages) {
 		msgMeasurer = MonoMeasurer{Inner: ctx.Measurer}
 	}
-
-	if len(db.Actors) == 0 {
-		w := 200.0
-		h := 80.0
-		return ctx.FinishPlain("sequence", w, h, size, Accessible{AccTitle: db.AccTitle, AccDescr: db.AccDescr}, ""), nil
+	return &seqLayoutState{
+		db: db, ctx: ctx, size: size, pad: pad, actorH: actorH,
+		msgMargin:   ClampPositiveOpt(ctx.Config.Sequence.MessageMargin, 38.0),
+		msgMeasurer: msgMeasurer, actorIdx: make(map[string]int, len(db.Actors)),
+		seqNum: 1, seqStep: 1,
+		numberingOn: ctx.Config.Sequence.ShowSequenceNumbers || db.Autonumber,
 	}
+}
 
-	// Measure actor widths.
+func (s *seqLayoutState) layoutActorPositions() {
+	db, ctx := s.db, s.ctx
+	actorMargin := ClampPositiveOpt(ctx.Config.Sequence.ActorMargin, 50.0)
+	actorWDefault := ClampPositiveOpt(ctx.Config.Sequence.Width, 120.0)
 	nActors := len(db.Actors)
-	actorIdx := make(map[string]int, nActors)
-	actorLabels := make([]Label, nActors)
-	actorWidths := make([]float64, nActors)
+	s.actorLabels = make([]Label, nActors)
+	s.actorWidths = make([]float64, nActors)
 	for i, a := range db.Actors {
-		actorIdx[a.ID] = i
-		lbl := LayoutLabel(a.Description, false, ctx.Measurer, size, 240.0, TextStyleNone, ctx.Icons, ctx.Math)
-		actorLabels[i] = lbl
+		s.actorIdx[a.ID] = i
+		lbl := LayoutLabel(a.Description, false, ctx.Measurer, s.size, 240.0, TextStyleNone, ctx.Icons, ctx.Math)
+		s.actorLabels[i] = lbl
 		w := math.Max(actorWDefault, lbl.Width+28.0)
 		if a.ActorType == "actor" {
 			w = math.Max(w, 60.0)
 		}
-		actorWidths[i] = w
+		s.actorWidths[i] = w
 	}
-
-	// Compute actor X centers, respecting minimum message widths between adjacent actors.
 	gaps := make([]float64, nActors)
 	for i := 1; i < nActors; i++ {
-		gaps[i] = actorWidths[i-1]/2.0 + actorMargin + actorWidths[i]/2.0
+		gaps[i] = s.actorWidths[i-1]/2.0 + actorMargin + s.actorWidths[i]/2.0
 	}
-	for _, item := range db.Items {
-		if item.Kind == SeqItemMessage && item.From != item.To {
-			fi, ok1 := actorIdx[item.From]
-			ti, ok2 := actorIdx[item.To]
-			if ok1 && ok2 {
-				lo, hi := fi, ti
-				if lo > hi {
-					lo, hi = hi, lo
-				}
-				lbl := LayoutLabel(item.Text, false, msgMeasurer, size, 320.0, TextStyleNone, ctx.Icons, ctx.Math)
-				need := lbl.Width + 44.0
-				span := 0.0
-				for k := lo + 1; k <= hi; k++ {
-					span += gaps[k]
-				}
-				if need > span {
-					extra := (need - span) / float64(hi-lo)
-					for k := lo + 1; k <= hi; k++ {
-						gaps[k] += extra
-					}
-				}
-			}
-		}
-	}
-
-	actorX := make([]float64, nActors)
-	curX := pad + actorWidths[0]/2.0 + 20.0
-	actorX[0] = curX
+	s.widenGapsForMessages(gaps)
+	s.actorX = make([]float64, nActors)
+	curX := s.pad + s.actorWidths[0]/2.0 + 20.0
+	s.actorX[0] = curX
 	for i := 1; i < nActors; i++ {
 		curX += gaps[i]
-		actorX[i] = curX
+		s.actorX[i] = curX
 	}
-	rightMost := actorX[nActors-1] + actorWidths[nActors-1]/2.0 + 30.0
-
-	titleLbl := TitleLabel(db.Title, ctx.Measurer, size+2.0, 4000.0)
-	y := pad
-	if titleLbl.Height > 0 {
-		y += titleLbl.Height + 16.0
+	s.rightMost = s.actorX[nActors-1] + s.actorWidths[nActors-1]/2.0 + 30.0
+	s.titleLbl = TitleLabel(db.Title, ctx.Measurer, s.size+2.0, 4000.0)
+	s.y = s.pad
+	if s.titleLbl.Height > 0 {
+		s.y += s.titleLbl.Height + 16.0
 	}
-	boxHeaderRoom := 0.0
 	if len(db.Boxes) > 0 {
-		boxHeaderRoom = 26.0
-		y += boxHeaderRoom
+		s.boxHeaderRoom = 26.0
+		s.y += s.boxHeaderRoom
 	}
+	s.topActorY = s.y
+	s.y += s.actorH + 20.0
+}
 
-	topActorY := y
-	y += actorH + 20.0
-
-	// Walk items to lay out Y coordinates, activations, blocks, messages, notes.
-	type activeBar struct {
-		actor  int
-		depth  int
-		startY float64
-		endY   float64
-	}
-	type blockBox struct {
-		kind     string
-		label    string
-		color    string
-		startY   float64
-		endY     float64
-		dividers []struct {
-			y     float64
-			label string
+func (s *seqLayoutState) widenGapsForMessages(gaps []float64) {
+	for _, item := range s.db.Items {
+		if item.Kind != SeqItemMessage || item.From == item.To {
+			continue
 		}
-		depth int
+		fi, ok1 := s.actorIdx[item.From]
+		ti, ok2 := s.actorIdx[item.To]
+		if !ok1 || !ok2 {
+			continue
+		}
+		lo, hi := min(fi, ti), max(fi, ti)
+		lbl := LayoutLabel(item.Text, false, s.msgMeasurer, s.size, 320.0, TextStyleNone, s.ctx.Icons, s.ctx.Math)
+		need := lbl.Width + 44.0
+		span := 0.0
+		for k := lo + 1; k <= hi; k++ {
+			span += gaps[k]
+		}
+		if need > span {
+			extra := (need - span) / float64(hi-lo)
+			for k := lo + 1; k <= hi; k++ {
+				gaps[k] += extra
+			}
+		}
 	}
+}
 
-	var activeStacks = make([][]activeBar, nActors)
-	var finishedBars []activeBar
-	var blockStack []*blockBox
-	var finishedBlocks []*blockBox
+func (s *seqLayoutState) popActiveBar(ai int, endY float64) {
+	stack := s.activeStacks[ai]
+	if len(stack) == 0 {
+		return
+	}
+	bar := stack[len(stack)-1]
+	s.activeStacks[ai] = stack[:len(stack)-1]
+	bar.endY = endY
+	s.finishedBars = append(s.finishedBars, bar)
+}
 
-	var msgSVG, noteSVG strings.Builder
-	seqNum := 1
-	seqStep := 1
-	numberingOn := showSeqNums
+func (s *seqLayoutState) layoutNote(item SeqItem) {
+	lbl := LayoutLabel(item.Text, false, s.ctx.Measurer, s.size-1.0, 220.0, TextStyleNone, s.ctx.Icons, s.ctx.Math)
+	nw := math.Max(lbl.Width+20.0, 60.0)
+	nh := math.Max(lbl.Height+14.0, 28.0)
+	fi := s.actorIdx[item.From]
+	ti := s.actorIdx[item.To]
+	var nx float64
+	switch item.Placement {
+	case SeqNoteLeft:
+		nx = s.actorX[fi] - nw - 14.0
+	case SeqNoteRight:
+		nx = s.actorX[fi] + 14.0
+	case SeqNoteOver:
+		loX, hiX := math.Min(s.actorX[fi], s.actorX[ti]), math.Max(s.actorX[fi], s.actorX[ti])
+		if fi != ti {
+			nw = math.Max(nw, (hiX-loX)+60.0)
+		}
+		nx = (loX+hiX)/2.0 - nw/2.0
+	}
+	if nx+nw+s.pad > s.rightMost {
+		s.rightMost = nx + nw + s.pad
+	}
+	fmt.Fprintf(&s.noteSVG, `<g class="pele-note"><rect %s rx="3" fill="%s" stroke="%s"/>%s</g>`,
+		RectBox(nx, s.y, nw, nh), s.ctx.Theme.SurfaceAlt(), s.ctx.Theme.Border(),
+		LabelSVG(&lbl, nx+nw/2.0, s.y+nh/2.0, "", s.ctx.Theme, s.ctx.Icons))
+	s.y += nh + 14.0
+}
 
-	for _, item := range db.Items {
+func isDottedSeqArrow(a SeqArrowStyle) bool {
+	switch a {
+	case SeqDottedArrow, SeqDottedLine, SeqDottedCross, SeqDottedOpen, SeqBidirDotted:
+		return true
+	}
+	return false
+}
+
+func (s *seqLayoutState) layoutSelfMessage(item SeqItem, lbl Label, x1 float64, dashAttr string) {
+	loopW := 42.0
+	loopH := 28.0
+	lblY := s.y + lbl.Height/2.0
+	s.y += math.Max(lbl.Height+6.0, 18.0)
+	d := fmt.Sprintf("M%s,%sH%sV%sH%s", Num(x1), Num(s.y), Num(x1+loopW), Num(s.y+loopH), Num(x1))
+	mk := Marker(seqEndMarker(item.Arrow), x1, s.y+loopH, -1, 0, s.ctx.Theme.Line(), s.ctx.Theme.Bg())
+	fmt.Fprintf(&s.msgSVG, `<g class="pele-edge" data-id="%s"><path d="%s" fill="none" stroke="%s"%s/>%s%s</g>`,
+		EscText(item.ID), d, s.ctx.Theme.Line(), dashAttr, mk,
+		LabelSVG(&lbl, x1+loopW/2.0, lblY, "", s.ctx.Theme, s.ctx.Icons))
+	if x1+loopW+lbl.Width/2.0+s.pad > s.rightMost {
+		s.rightMost = x1 + loopW + lbl.Width/2.0 + s.pad
+	}
+	s.y += loopH + 16.0
+}
+
+func (s *seqLayoutState) layoutPeerMessage(item SeqItem, lbl Label, x1, x2 float64, dashAttr string) {
+	lblY := s.y + lbl.Height/2.0
+	lineY := s.y + math.Max(lbl.Height+8.0, 18.0)
+	dx := 1.0
+	if x2 < x1 {
+		dx = -1.0
+	}
+	d := fmt.Sprintf("M%s,%sL%s,%s", Num(x1), Num(lineY), Num(x2), Num(lineY))
+	endMk := Marker(seqEndMarker(item.Arrow), x2, lineY, dx, 0, s.ctx.Theme.Line(), s.ctx.Theme.Bg())
+	startMk := ""
+	if item.Arrow == SeqBidirSolid || item.Arrow == SeqBidirDotted {
+		startMk = Marker("arrow_point", x1, lineY, -dx, 0, s.ctx.Theme.Line(), s.ctx.Theme.Bg())
+	}
+	fmt.Fprintf(&s.msgSVG, `<g class="pele-edge" data-id="%s"><path d="%s" fill="none" stroke="%s"%s/>%s%s%s</g>`,
+		EscText(item.ID), d, s.ctx.Theme.Line(), dashAttr, startMk, endMk,
+		LabelSVG(&lbl, (x1+x2)/2.0, lblY, "", s.ctx.Theme, s.ctx.Icons))
+	s.y = lineY + s.msgMargin*0.55
+}
+
+func (s *seqLayoutState) layoutMessage(item SeqItem) {
+	fi, ti := s.actorIdx[item.From], s.actorIdx[item.To]
+	displayText := item.Text
+	if s.numberingOn {
+		displayText = fmt.Sprintf("%d. %s", s.seqNum, item.Text)
+		s.seqNum += s.seqStep
+	}
+	lbl := LayoutLabel(displayText, false, s.msgMeasurer, s.size, 320.0, TextStyleNone, s.ctx.Icons, s.ctx.Math)
+	x1, x2 := s.actorX[fi], s.actorX[ti]
+	dashAttr := ""
+	if isDottedSeqArrow(item.Arrow) {
+		dashAttr = ` stroke-dasharray="4 3"`
+	}
+	if fi == ti {
+		s.layoutSelfMessage(item, lbl, x1, dashAttr)
+	} else {
+		s.layoutPeerMessage(item, lbl, x1, x2, dashAttr)
+	}
+	if item.Activate {
+		s.activeStacks[ti] = append(s.activeStacks[ti], seqActiveBar{actor: ti, depth: len(s.activeStacks[ti]), startY: s.y - 12.0})
+	}
+	if item.Deactivate {
+		s.popActiveBar(fi, s.y-12.0)
+	}
+}
+
+func (s *seqLayoutState) layoutItems() {
+	for _, item := range s.db.Items {
 		switch item.Kind {
 		case SeqItemAutonumber:
-			numberingOn = item.NumVisible
+			s.numberingOn = item.NumVisible
 			if item.NumStart > 0 {
-				seqNum = item.NumStart
+				s.seqNum = item.NumStart
 			}
 			if item.NumStep > 0 {
-				seqStep = item.NumStep
+				s.seqStep = item.NumStep
 			}
 		case SeqItemActivate:
-			if ai, ok := actorIdx[item.From]; ok {
-				activeStacks[ai] = append(activeStacks[ai], activeBar{actor: ai, depth: len(activeStacks[ai]), startY: y})
+			if ai, ok := s.actorIdx[item.From]; ok {
+				s.activeStacks[ai] = append(s.activeStacks[ai], seqActiveBar{actor: ai, depth: len(s.activeStacks[ai]), startY: s.y})
 			}
 		case SeqItemDeactivate:
-			if ai, ok := actorIdx[item.From]; ok && len(activeStacks[ai]) > 0 {
-				bar := activeStacks[ai][len(activeStacks[ai])-1]
-				activeStacks[ai] = activeStacks[ai][:len(activeStacks[ai])-1]
-				bar.endY = y
-				finishedBars = append(finishedBars, bar)
+			if ai, ok := s.actorIdx[item.From]; ok {
+				s.popActiveBar(ai, s.y)
 			}
 		case SeqItemBlockStart:
-			b := &blockBox{kind: item.BlockKind, label: item.Text, color: item.BlockColor, startY: y, depth: len(blockStack)}
-			blockStack = append(blockStack, b)
-			y += 28.0
+			s.blockStack = append(s.blockStack, &seqBlockBox{kind: item.BlockKind, label: item.Text, color: item.BlockColor, startY: s.y, depth: len(s.blockStack)})
+			s.y += 28.0
 		case SeqItemBlockBranch:
-			if len(blockStack) > 0 {
-				top := blockStack[len(blockStack)-1]
-				top.dividers = append(top.dividers, struct {
-					y     float64
-					label string
-				}{y: y, label: item.Text})
-				y += 26.0
+			if len(s.blockStack) > 0 {
+				top := s.blockStack[len(s.blockStack)-1]
+				top.dividers = append(top.dividers, seqBlockDivider{y: s.y, label: item.Text})
+				s.y += 26.0
 			}
 		case SeqItemBlockEnd:
-			if len(blockStack) > 0 {
-				top := blockStack[len(blockStack)-1]
-				blockStack = blockStack[:len(blockStack)-1]
-				top.endY = y + 8.0
-				finishedBlocks = append(finishedBlocks, top)
-				y += 18.0
+			if len(s.blockStack) > 0 {
+				top := s.blockStack[len(s.blockStack)-1]
+				s.blockStack = s.blockStack[:len(s.blockStack)-1]
+				top.endY = s.y + 8.0
+				s.finishedBlocks = append(s.finishedBlocks, top)
+				s.y += 18.0
 			}
 		case SeqItemNote:
-			lbl := LayoutLabel(item.Text, false, ctx.Measurer, size-1.0, 220.0, TextStyleNone, ctx.Icons, ctx.Math)
-			nw := math.Max(lbl.Width+20.0, 60.0)
-			nh := math.Max(lbl.Height+14.0, 28.0)
-			fi := actorIdx[item.From]
-			ti := actorIdx[item.To]
-			var nx float64
-			switch item.Placement {
-			case SeqNoteLeft:
-				nx = actorX[fi] - nw - 14.0
-			case SeqNoteRight:
-				nx = actorX[fi] + 14.0
-			case SeqNoteOver:
-				loX := math.Min(actorX[fi], actorX[ti])
-				hiX := math.Max(actorX[fi], actorX[ti])
-				if fi != ti {
-					nw = math.Max(nw, (hiX-loX)+60.0)
-				}
-				nx = (loX+hiX)/2.0 - nw/2.0
-			}
-			if nx+nw+pad > rightMost {
-				rightMost = nx + nw + pad
-			}
-			fmt.Fprintf(&noteSVG, `<g class="pele-note"><rect %s rx="3" fill="%s" stroke="%s"/>%s</g>`,
-				RectBox(nx, y, nw, nh), ctx.Theme.SurfaceAlt(), ctx.Theme.Border(),
-				LabelSVG(&lbl, nx+nw/2.0, y+nh/2.0, "", ctx.Theme, ctx.Icons))
-			y += nh + 14.0
+			s.layoutNote(item)
 		case SeqItemMessage:
-			fi := actorIdx[item.From]
-			ti := actorIdx[item.To]
-			displayText := item.Text
-			if numberingOn {
-				displayText = fmt.Sprintf("%d. %s", seqNum, item.Text)
-				seqNum += seqStep
-			}
-			lbl := LayoutLabel(displayText, false, msgMeasurer, size, 320.0, TextStyleNone, ctx.Icons, ctx.Math)
-			x1 := actorX[fi]
-			x2 := actorX[ti]
-			dashed := item.Arrow == SeqDottedArrow || item.Arrow == SeqDottedLine || item.Arrow == SeqDottedCross || item.Arrow == SeqDottedOpen || item.Arrow == SeqBidirDotted
-			dashAttr := ""
-			if dashed {
-				dashAttr = ` stroke-dasharray="4 3"`
-			}
-			if fi == ti {
-				// Self message loop
-				loopW := 42.0
-				loopH := 28.0
-				lblY := y + lbl.Height/2.0
-				y += math.Max(lbl.Height+6.0, 18.0)
-				d := fmt.Sprintf("M%s,%sH%sV%sH%s", Num(x1), Num(y), Num(x1+loopW), Num(y+loopH), Num(x1))
-				arrowEnd := seqEndMarker(item.Arrow)
-				mk := Marker(arrowEnd, x1, y+loopH, -1, 0, ctx.Theme.Line(), ctx.Theme.Bg())
-				fmt.Fprintf(&msgSVG, `<g class="pele-edge" data-id="%s"><path d="%s" fill="none" stroke="%s"%s/>%s%s</g>`,
-					EscText(item.ID), d, ctx.Theme.Line(), dashAttr, mk,
-					LabelSVG(&lbl, x1+loopW/2.0, lblY, "", ctx.Theme, ctx.Icons))
-				if x1+loopW+lbl.Width/2.0+pad > rightMost {
-					rightMost = x1 + loopW + lbl.Width/2.0 + pad
-				}
-				y += loopH + 16.0
-			} else {
-				lblY := y + lbl.Height/2.0
-				lineY := y + math.Max(lbl.Height+8.0, 18.0)
-				dx := 1.0
-				if x2 < x1 {
-					dx = -1.0
-				}
-				d := fmt.Sprintf("M%s,%sL%s,%s", Num(x1), Num(lineY), Num(x2), Num(lineY))
-				endMk := Marker(seqEndMarker(item.Arrow), x2, lineY, dx, 0, ctx.Theme.Line(), ctx.Theme.Bg())
-				startMk := ""
-				if item.Arrow == SeqBidirSolid || item.Arrow == SeqBidirDotted {
-					startMk = Marker("arrow_point", x1, lineY, -dx, 0, ctx.Theme.Line(), ctx.Theme.Bg())
-				}
-				fmt.Fprintf(&msgSVG, `<g class="pele-edge" data-id="%s"><path d="%s" fill="none" stroke="%s"%s/>%s%s%s</g>`,
-					EscText(item.ID), d, ctx.Theme.Line(), dashAttr, startMk, endMk,
-					LabelSVG(&lbl, (x1+x2)/2.0, lblY, "", ctx.Theme, ctx.Icons))
-				y = lineY + msgMargin*0.55
-			}
-			if item.Activate {
-				activeStacks[ti] = append(activeStacks[ti], activeBar{actor: ti, depth: len(activeStacks[ti]), startY: y - 12.0})
-			}
-			if item.Deactivate && len(activeStacks[fi]) > 0 {
-				bar := activeStacks[fi][len(activeStacks[fi])-1]
-				activeStacks[fi] = activeStacks[fi][:len(activeStacks[fi])-1]
-				bar.endY = y - 12.0
-				finishedBars = append(finishedBars, bar)
-			}
+			s.layoutMessage(item)
 		}
 	}
-
-	// Close any unclosed activation bars or blocks.
-	for ai := range nActors {
-		for _, bar := range activeStacks[ai] {
-			bar.endY = y
-			finishedBars = append(finishedBars, bar)
+	for ai := range s.activeStacks {
+		for _, bar := range s.activeStacks[ai] {
+			bar.endY = s.y
+			s.finishedBars = append(s.finishedBars, bar)
 		}
 	}
-	for len(blockStack) > 0 {
-		top := blockStack[len(blockStack)-1]
-		blockStack = blockStack[:len(blockStack)-1]
-		top.endY = y
-		finishedBlocks = append(finishedBlocks, top)
+	for len(s.blockStack) > 0 {
+		top := s.blockStack[len(s.blockStack)-1]
+		s.blockStack = s.blockStack[:len(s.blockStack)-1]
+		top.endY = s.y
+		s.finishedBlocks = append(s.finishedBlocks, top)
 	}
+}
 
-	lifelineBottom := y + 12.0
-	bottomY := lifelineBottom
-	if mirrorActors {
-		bottomY += actorH
+func (s *seqLayoutState) mirrorActors() bool {
+	mirrorActors := true
+	if s.ctx.Config.Sequence.MirrorActors != nil {
+		mirrorActors = *s.ctx.Config.Sequence.MirrorActors
 	}
-	totalW := math.Ceil(rightMost + pad)
-	totalH := math.Ceil(bottomY + pad)
+	return mirrorActors
+}
 
-	var content strings.Builder
-	if titleLbl.Height > 0 {
-		content.WriteString(TitleSVG(&titleLbl, totalW/2.0, pad+titleLbl.Height/2.0, ctx.Theme, ctx.Icons))
+func (s *seqLayoutState) lifelineBottom() float64 {
+	return s.y + 12.0
+}
+
+func (s *seqLayoutState) bottomY() float64 {
+	bottomY := s.lifelineBottom()
+	if s.mirrorActors() {
+		bottomY += s.actorH
 	}
+	return bottomY
+}
 
-	// Boxes behind lifelines
-	for _, box := range db.Boxes {
+func (s *seqLayoutState) writeBoxes(content *strings.Builder, bottomY float64) {
+	for _, box := range s.db.Boxes {
 		if len(box.Actors) == 0 {
 			continue
 		}
 		minX, maxX := math.Inf(1), math.Inf(-1)
 		for _, id := range box.Actors {
-			if i, ok := actorIdx[id]; ok {
-				minX = math.Min(minX, actorX[i]-actorWidths[i]/2.0-8.0)
-				maxX = math.Max(maxX, actorX[i]+actorWidths[i]/2.0+8.0)
+			if i, ok := s.actorIdx[id]; ok {
+				minX = math.Min(minX, s.actorX[i]-s.actorWidths[i]/2.0-8.0)
+				maxX = math.Max(maxX, s.actorX[i]+s.actorWidths[i]/2.0+8.0)
 			}
 		}
-		fill := ctx.Theme.SurfaceAlt()
+		fill := s.ctx.Theme.SurfaceAlt()
 		if box.Color != "" && !strings.EqualFold(box.Color, "transparent") {
 			fill = Esc(box.Color)
 		}
-		fmt.Fprintf(&content, `<g class="pele-seq-box"><rect %s rx="4" fill="%s" fill-opacity="0.35" stroke="%s"/>`,
-			RectBox(minX, topActorY-boxHeaderRoom, maxX-minX, bottomY-topActorY+boxHeaderRoom+6.0), fill, ctx.Theme.Border())
+		fmt.Fprintf(content, `<g class="pele-seq-box"><rect %s rx="4" fill="%s" fill-opacity="0.35" stroke="%s"/>`,
+			RectBox(minX, s.topActorY-s.boxHeaderRoom, maxX-minX, bottomY-s.topActorY+s.boxHeaderRoom+6.0), fill, s.ctx.Theme.Border())
 		if box.Label != "" {
-			bl := LayoutLabel(box.Label, false, ctx.Measurer, size-1.0, maxX-minX-12.0, TextStyleBold, ctx.Icons, ctx.Math)
-			content.WriteString(LabelSVG(&bl, (minX+maxX)/2.0, topActorY-boxHeaderRoom/2.0, "", ctx.Theme, ctx.Icons))
+			bl := LayoutLabel(box.Label, false, s.ctx.Measurer, s.size-1.0, maxX-minX-12.0, TextStyleBold, s.ctx.Icons, s.ctx.Math)
+			content.WriteString(LabelSVG(&bl, (minX+maxX)/2.0, s.topActorY-s.boxHeaderRoom/2.0, "", s.ctx.Theme, s.ctx.Icons))
 		}
 		content.WriteString("</g>")
 	}
+}
 
-	// Lifelines
-	for i := range db.Actors {
-		fmt.Fprintf(&content, `<line class="pele-lifeline" x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-dasharray="4 4"/>`,
-			Num(actorX[i]), Num(topActorY+actorH), Num(actorX[i]), Num(lifelineBottom), ctx.Theme.Border())
-	}
-
-	// Blocks (loop, alt, opt, par, rect)
-	for _, b := range finishedBlocks {
+func (s *seqLayoutState) writeBlocks(content *strings.Builder, totalW float64) {
+	for _, b := range s.finishedBlocks {
 		inset := float64(b.depth) * 8.0
-		bx := pad + inset
-		bw := totalW - 2.0*pad - 2.0*inset
+		bx := s.pad + inset
+		bw := totalW - 2.0*s.pad - 2.0*inset
 		if b.kind == "rect" {
-			fill := ctx.Theme.SurfaceAlt()
+			fill := s.ctx.Theme.SurfaceAlt()
 			if b.color != "" {
 				fill = Esc(b.color)
 			}
-			fmt.Fprintf(&content, `<rect class="pele-seq-rect" %s fill="%s" fill-opacity="0.25"/>`,
+			fmt.Fprintf(content, `<rect class="pele-seq-rect" %s fill="%s" fill-opacity="0.25"/>`,
 				RectBox(bx, b.startY, bw, b.endY-b.startY), fill)
-		} else {
-			fmt.Fprintf(&content, `<g class="pele-seq-block"><rect %s rx="3" fill="none" stroke="%s"/>`,
-				RectBox(bx, b.startY, bw, b.endY-b.startY), ctx.Theme.Border())
-			tagW := math.Max(46.0, ctx.Measurer.Width(b.kind, size-2.0, TextStyleBold)+16.0)
-			fmt.Fprintf(&content, `<rect %s fill="%s" stroke="%s"/>`, RectBox(bx, b.startY, tagW, 20.0), ctx.Theme.SurfaceAlt(), ctx.Theme.Border())
-			kl := LayoutLabel(b.kind, false, ctx.Measurer, size-2.0, tagW, TextStyleBold, nil, nil)
-			content.WriteString(LabelSVG(&kl, bx+tagW/2.0, b.startY+10.0, "", ctx.Theme, nil))
-			if b.label != "" {
-				bl := LayoutLabel("["+b.label+"]", false, ctx.Measurer, size-2.0, bw-tagW-20.0, TextStyleNone, ctx.Icons, ctx.Math)
-				content.WriteString(LabelSVG(&bl, bx+tagW+bl.Width/2.0+10.0, b.startY+10.0, fmt.Sprintf(` fill="%s"`, ctx.Theme.Muted()), ctx.Theme, ctx.Icons))
-			}
-			for _, div := range b.dividers {
-				fmt.Fprintf(&content, `<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-dasharray="4 3"/>`,
-					Num(bx), Num(div.y), Num(bx+bw), Num(div.y), ctx.Theme.Border())
-				if div.label != "" {
-					dl := LayoutLabel("["+div.label+"]", false, ctx.Measurer, size-2.0, bw-20.0, TextStyleNone, ctx.Icons, ctx.Math)
-					content.WriteString(LabelSVG(&dl, bx+dl.Width/2.0+10.0, div.y+12.0, fmt.Sprintf(` fill="%s"`, ctx.Theme.Muted()), ctx.Theme, ctx.Icons))
-				}
-			}
-			content.WriteString("</g>")
+			continue
+		}
+		s.writeBlockFrame(content, b, bx, bw)
+	}
+}
+
+func (s *seqLayoutState) writeBlockFrame(content *strings.Builder, b *seqBlockBox, bx, bw float64) {
+	ctx := s.ctx
+	fmt.Fprintf(content, `<g class="pele-seq-block"><rect %s rx="3" fill="none" stroke="%s"/>`,
+		RectBox(bx, b.startY, bw, b.endY-b.startY), ctx.Theme.Border())
+	tagW := math.Max(46.0, ctx.Measurer.Width(b.kind, s.size-2.0, TextStyleBold)+16.0)
+	fmt.Fprintf(content, `<rect %s fill="%s" stroke="%s"/>`, RectBox(bx, b.startY, tagW, 20.0), ctx.Theme.SurfaceAlt(), ctx.Theme.Border())
+	kl := LayoutLabel(b.kind, false, ctx.Measurer, s.size-2.0, tagW, TextStyleBold, nil, nil)
+	content.WriteString(LabelSVG(&kl, bx+tagW/2.0, b.startY+10.0, "", ctx.Theme, ctx.Icons))
+	if b.label != "" {
+		bl := LayoutLabel("["+b.label+"]", false, ctx.Measurer, s.size-2.0, bw-tagW-20.0, TextStyleNone, ctx.Icons, ctx.Math)
+		content.WriteString(LabelSVG(&bl, bx+tagW+bl.Width/2.0+10.0, b.startY+10.0, fmt.Sprintf(` fill="%s"`, ctx.Theme.Muted()), ctx.Theme, ctx.Icons))
+	}
+	for _, div := range b.dividers {
+		fmt.Fprintf(content, `<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-dasharray="4 3"/>`,
+			Num(bx), Num(div.y), Num(bx+bw), Num(div.y), ctx.Theme.Border())
+		if div.label != "" {
+			dl := LayoutLabel("["+div.label+"]", false, ctx.Measurer, s.size-2.0, bw-20.0, TextStyleNone, ctx.Icons, ctx.Math)
+			content.WriteString(LabelSVG(&dl, bx+dl.Width/2.0+10.0, div.y+12.0, fmt.Sprintf(` fill="%s"`, ctx.Theme.Muted()), ctx.Theme, ctx.Icons))
 		}
 	}
+	content.WriteString("</g>")
+}
 
-	// Activation bars
-	for _, bar := range finishedBars {
-		bx := actorX[bar.actor] - 5.0 + float64(bar.depth)*4.0
+func (s *seqLayoutState) writeActor(content *strings.Builder, i int, ay float64, top bool) {
+	a := s.db.Actors[i]
+	w := s.actorWidths[i]
+	cx := s.actorX[i]
+	cls := "pele-actor"
+	if top {
+		cls = "pele-node pele-actor"
+	}
+	actorH := s.actorH
+	fmt.Fprintf(content, `<g class="%s" data-id="%s" %s>`, cls, EscText(a.ID), TranslateAttr(cx, ay+actorH/2.0))
+	if a.ActorType == "actor" {
+		fmt.Fprintf(content, `<rect %s fill="none" stroke="none"/>`, RectBox(-w/2.0, -actorH/2.0, w, actorH))
+		fmt.Fprintf(content, `<circle cx="0" cy="%s" r="7" fill="%s" stroke="%s"/>`, Num(-actorH/2.0+9.0), s.ctx.Theme.Surface(), s.ctx.Theme.Border())
+		fmt.Fprintf(content, `<path d="M0,%sV%sM-10,%sH10M0,%sL-8,%sM0,%sL8,%s" fill="none" stroke="%s"/>`,
+			Num(-actorH/2.0+16.0), Num(-actorH/2.0+27.0), Num(-actorH/2.0+20.0),
+			Num(-actorH/2.0+27.0), Num(-actorH/2.0+35.0), Num(-actorH/2.0+27.0), Num(-actorH/2.0+35.0), s.ctx.Theme.Border())
+		content.WriteString(LabelSVG(&s.actorLabels[i], 0, actorH/2.0-4.0, "", s.ctx.Theme, s.ctx.Icons))
+	} else {
+		fmt.Fprintf(content, `<rect %s%s fill="%s" stroke="%s"/>`,
+			RectBox(-w/2.0, -actorH/2.0, w, actorH), s.ctx.Theme.RoundedStandalone(), s.ctx.Theme.Surface(), s.ctx.Theme.Border())
+		content.WriteString(LabelSVG(&s.actorLabels[i], 0, 0, "", s.ctx.Theme, s.ctx.Icons))
+	}
+	content.WriteString("</g>")
+}
+
+func (db *SeqDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
+	s := newSeqLayoutState(db, ctx)
+	if len(db.Actors) == 0 {
+		return ctx.FinishPlain("sequence", 200.0, 80.0, s.size, Accessible{AccTitle: db.AccTitle, AccDescr: db.AccDescr}, ""), nil
+	}
+	s.layoutActorPositions()
+	s.activeStacks = make([][]seqActiveBar, len(db.Actors))
+	s.layoutItems()
+
+	lifelineBottom := s.lifelineBottom()
+	bottomY := s.bottomY()
+	totalW := math.Ceil(s.rightMost + s.pad)
+	totalH := math.Ceil(bottomY + s.pad)
+
+	var content strings.Builder
+	if s.titleLbl.Height > 0 {
+		content.WriteString(TitleSVG(&s.titleLbl, totalW/2.0, s.pad+s.titleLbl.Height/2.0, ctx.Theme, ctx.Icons))
+	}
+	s.writeBoxes(&content, bottomY)
+	for i := range db.Actors {
+		fmt.Fprintf(&content, `<line class="pele-lifeline" x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-dasharray="4 4"/>`,
+			Num(s.actorX[i]), Num(s.topActorY+s.actorH), Num(s.actorX[i]), Num(lifelineBottom), ctx.Theme.Border())
+	}
+	s.writeBlocks(&content, totalW)
+	for _, bar := range s.finishedBars {
+		bx := s.actorX[bar.actor] - 5.0 + float64(bar.depth)*4.0
 		bh := math.Max(bar.endY-bar.startY, 12.0)
 		fmt.Fprintf(&content, `<rect class="pele-activation" %s fill="%s" stroke="%s"/>`,
 			RectBox(bx, bar.startY, 10.0, bh), ctx.Theme.SurfaceAlt(), ctx.Theme.Border())
 	}
-
-	// Messages & Notes
-	content.WriteString(msgSVG.String())
-	content.WriteString(noteSVG.String())
-
-	// Top (and optional mirrored bottom) Actor boxes
-	drawActor := func(i int, ay float64, top bool) {
-		a := db.Actors[i]
-		w := actorWidths[i]
-		cx := actorX[i]
-		cls := "pele-actor"
-		if top {
-			cls = "pele-node pele-actor"
-		}
-		fmt.Fprintf(&content, `<g class="%s" data-id="%s" %s>`, cls, EscText(a.ID), TranslateAttr(cx, ay+actorH/2.0))
-		if a.ActorType == "actor" {
-			fmt.Fprintf(&content, `<rect %s fill="none" stroke="none"/>`, RectBox(-w/2.0, -actorH/2.0, w, actorH))
-			fmt.Fprintf(&content, `<circle cx="0" cy="%s" r="7" fill="%s" stroke="%s"/>`, Num(-actorH/2.0+9.0), ctx.Theme.Surface(), ctx.Theme.Border())
-			fmt.Fprintf(&content, `<path d="M0,%sV%sM-10,%sH10M0,%sL-8,%sM0,%sL8,%s" fill="none" stroke="%s"/>`,
-				Num(-actorH/2.0+16.0), Num(-actorH/2.0+27.0), Num(-actorH/2.0+20.0),
-				Num(-actorH/2.0+27.0), Num(-actorH/2.0+35.0), Num(-actorH/2.0+27.0), Num(-actorH/2.0+35.0), ctx.Theme.Border())
-			content.WriteString(LabelSVG(&actorLabels[i], 0, actorH/2.0-4.0, "", ctx.Theme, ctx.Icons))
-		} else {
-			fmt.Fprintf(&content, `<rect %s%s fill="%s" stroke="%s"/>`,
-				RectBox(-w/2.0, -actorH/2.0, w, actorH), ctx.Theme.RoundedStandalone(), ctx.Theme.Surface(), ctx.Theme.Border())
-			content.WriteString(LabelSVG(&actorLabels[i], 0, 0, "", ctx.Theme, ctx.Icons))
-		}
-		content.WriteString("</g>")
-	}
+	content.WriteString(s.msgSVG.String())
+	content.WriteString(s.noteSVG.String())
 	for i := range db.Actors {
-		drawActor(i, topActorY, true)
-		if mirrorActors {
-			drawActor(i, lifelineBottom, false)
+		s.writeActor(&content, i, s.topActorY, true)
+		if s.mirrorActors() {
+			s.writeActor(&content, i, lifelineBottom, false)
 		}
 	}
 
-	return ctx.FinishPlain("sequence", totalW, totalH, size, Accessible{AccTitle: db.AccTitle, AccDescr: db.AccDescr}, content.String()), nil
+	return ctx.FinishPlain("sequence", totalW, totalH, s.size, Accessible{AccTitle: db.AccTitle, AccDescr: db.AccDescr}, content.String()), nil
 }
 
 func seqEndMarker(style SeqArrowStyle) string {

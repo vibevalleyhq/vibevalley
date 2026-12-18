@@ -1047,26 +1047,141 @@ func unquoteFlowText(s string) string {
 	return s
 }
 
-func scanFlowArrow(line string, pos int) (parsedArrow, bool) {
-	arr := parsedArrow{thickness: "normal", minLen: 1}
-	p := pos
+func consumeFlowEndMarker(line string, j int, arr *parsedArrow) (int, bool) {
+	if j >= len(line) {
+		return j, false
+	}
+	switch line[j] {
+	case '>':
+		arr.arrowEnd = "arrow_point"
+	case 'o':
+		arr.arrowEnd = "arrow_circle"
+	case 'x':
+		arr.arrowEnd = "arrow_cross"
+	default:
+		return j, false
+	}
+	return j + 1, true
+}
 
-	// Optional edge ID prefix: `e1@-->`
-	if idEnd := p; idEnd < len(line) && IsWord(rune(line[idEnd])) {
-		for idEnd < len(line) && (IsWord(rune(line[idEnd])) || line[idEnd] == '-') {
-			idEnd++
+func scanFlowIDPrefix(line string, arr *parsedArrow, p int) int {
+	if p >= len(line) || !IsWord(rune(line[p])) {
+		return p
+	}
+	idEnd := p
+	for idEnd < len(line) && (IsWord(rune(line[idEnd])) || line[idEnd] == '-') {
+		idEnd++
+	}
+	if idEnd < len(line) && line[idEnd] == '@' && (idEnd+1 >= len(line) || line[idEnd+1] != '{') {
+		arr.id = line[p:idEnd]
+		return idEnd + 1
+	}
+	return p
+}
+
+func scanFlowStartMarker(line string, arr *parsedArrow, p int) int {
+	switch line[p] {
+	case '<':
+		arr.arrowStart = "arrow_point"
+		return p + 1
+	case 'o':
+		if p+1 < len(line) && (line[p+1] == '-' || line[p+1] == '=') {
+			arr.arrowStart = "arrow_circle"
+			return p + 1
 		}
-		if idEnd < len(line) && line[idEnd] == '@' && (idEnd+1 >= len(line) || line[idEnd+1] != '{') {
-			arr.id = line[p:idEnd]
-			p = idEnd + 1
+	case 'x':
+		if p+1 < len(line) && (line[p+1] == '-' || line[p+1] == '=') {
+			arr.arrowStart = "arrow_cross"
+			return p + 1
 		}
 	}
+	return p
+}
 
+func scanFlowDottedArrow(line string, arr parsedArrow, p int) (parsedArrow, bool) {
+	arr.thickness = "dotted"
+	j := p + 2
+	if j < len(line) && line[j] != '-' && line[j] != '.' && line[j] != '>' {
+		dotRel := strings.Index(line[j:], ".-")
+		if dotRel < 0 {
+			return arr, false
+		}
+		arr.label, arr.labelType = decodeFlowLabel(strings.TrimSpace(line[j : j+dotRel]))
+		j = j + dotRel + 2
+	} else {
+		for j < len(line) && (line[j] == '.' || line[j] == '-') {
+			j++
+		}
+	}
+	j, _ = consumeFlowEndMarker(line, j, &arr)
+	arr.endIdx = j
+	return arr, true
+}
+
+func scanFlowThickArrow(line string, arr parsedArrow, p int) (parsedArrow, bool) {
+	arr.thickness = "thick"
+	j := p
+	for j < len(line) && line[j] == '=' {
+		j++
+	}
+	stemLen := j - p
+	if j < len(line) && line[j] != '>' && line[j] != 'o' && line[j] != 'x' && stemLen == 2 {
+		if eqRel := strings.Index(line[j:], "=="); eqRel >= 0 && !strings.ContainsAny(line[j:j+eqRel], "[](){}") {
+			arr.label, arr.labelType = decodeFlowLabel(strings.TrimSpace(line[j : j+eqRel]))
+			j = j + eqRel
+			for j < len(line) && line[j] == '=' {
+				j++
+			}
+		}
+	}
+	j, _ = consumeFlowEndMarker(line, j, &arr)
+	if stemLen >= 3 {
+		arr.minLen = int32(stemLen - 1)
+	}
+	arr.endIdx = j
+	return arr, true
+}
+
+func scanFlowNormalArrow(line string, arr parsedArrow, p int) (parsedArrow, bool) {
+	j := p
+	for j < len(line) && line[j] == '-' {
+		j++
+	}
+	stemLen := j - p
+	if j < len(line) && line[j] != '>' && line[j] != 'o' && line[j] != 'x' && stemLen == 2 && line[j] == ' ' {
+		if dashRel := strings.Index(line[j:], "--"); dashRel > 0 {
+			candidate := strings.TrimSpace(line[j : j+dashRel])
+			if candidate != "" && !strings.Contains(candidate, "-->") {
+				arr.label, arr.labelType = decodeFlowLabel(candidate)
+				j = j + dashRel
+				for j < len(line) && line[j] == '-' {
+					j++
+				}
+			}
+		}
+	}
+	j, hasEnd := consumeFlowEndMarker(line, j, &arr)
+	if !hasEnd && stemLen < 3 && arr.label == "" && arr.arrowStart == "" {
+		return arr, false
+	}
+	if stemLen >= 3 {
+		if hasEnd {
+			arr.minLen = int32(stemLen - 1)
+		} else {
+			arr.minLen = int32(stemLen - 2)
+		}
+		arr.minLen = max(arr.minLen, 1)
+	}
+	arr.endIdx = j
+	return arr, true
+}
+
+func scanFlowArrow(line string, pos int) (parsedArrow, bool) {
+	arr := parsedArrow{thickness: "normal", minLen: 1}
+	p := scanFlowIDPrefix(line, &arr, pos)
 	if p >= len(line) {
 		return arr, false
 	}
-
-	// Invisible link: ~~~
 	if strings.HasPrefix(line[p:], "~~~") {
 		j := p
 		for j < len(line) && line[j] == '~' {
@@ -1077,160 +1192,17 @@ func scanFlowArrow(line string, pos int) (parsedArrow, bool) {
 		arr.endIdx = j
 		return arr, true
 	}
-
-	// Optional start marker: <, o, x
-	switch line[p] {
-	case '<':
-		arr.arrowStart = "arrow_point"
-		p++
-	case 'o':
-		if p+1 < len(line) && (line[p+1] == '-' || line[p+1] == '=') {
-			arr.arrowStart = "arrow_circle"
-			p++
-		}
-	case 'x':
-		if p+1 < len(line) && (line[p+1] == '-' || line[p+1] == '=') {
-			arr.arrowStart = "arrow_cross"
-			p++
-		}
-	}
-
+	p = scanFlowStartMarker(line, &arr, p)
 	if p >= len(line) {
 		return arr, false
 	}
-
-	// Dotted arrow: -.- / -.-> / -. text .-> / -. text .-
-	if strings.HasPrefix(line[p:], "-.") {
-		arr.thickness = "dotted"
-		j := p + 2
-		// Inline label: -. text .-> or -. text .-
-		if j < len(line) && line[j] != '-' && line[j] != '.' && line[j] != '>' {
-			dotRel := strings.Index(line[j:], ".-")
-			if dotRel < 0 {
-				return arr, false
-			}
-			lbl, lt := decodeFlowLabel(strings.TrimSpace(line[j : j+dotRel]))
-			arr.label = lbl
-			arr.labelType = lt
-			j = j + dotRel + 2
-		} else {
-			for j < len(line) && (line[j] == '.' || line[j] == '-') {
-				j++
-			}
-		}
-		if j < len(line) {
-			switch line[j] {
-			case '>':
-				arr.arrowEnd = "arrow_point"
-				j++
-			case 'o':
-				arr.arrowEnd = "arrow_circle"
-				j++
-			case 'x':
-				arr.arrowEnd = "arrow_cross"
-				j++
-			}
-		}
-		arr.endIdx = j
-		return arr, true
+	switch {
+	case strings.HasPrefix(line[p:], "-."):
+		return scanFlowDottedArrow(line, arr, p)
+	case strings.HasPrefix(line[p:], "=="):
+		return scanFlowThickArrow(line, arr, p)
+	case strings.HasPrefix(line[p:], "--"):
+		return scanFlowNormalArrow(line, arr, p)
 	}
-
-	// Thick arrow: ==>, ===, == text ==>
-	if strings.HasPrefix(line[p:], "==") {
-		arr.thickness = "thick"
-		j := p
-		for j < len(line) && line[j] == '=' {
-			j++
-		}
-		stemLen := j - p
-		// Inline label: == text ==> or == text ===
-		if j < len(line) && line[j] != '>' && line[j] != 'o' && line[j] != 'x' && stemLen == 2 {
-			eqRel := strings.Index(line[j:], "==")
-			if eqRel >= 0 && !strings.ContainsAny(line[j:j+eqRel], "[](){}") {
-				lbl, lt := decodeFlowLabel(strings.TrimSpace(line[j : j+eqRel]))
-				arr.label = lbl
-				arr.labelType = lt
-				j = j + eqRel
-				for j < len(line) && line[j] == '=' {
-					j++
-				}
-			}
-		}
-		if j < len(line) {
-			switch line[j] {
-			case '>':
-				arr.arrowEnd = "arrow_point"
-				j++
-			case 'o':
-				arr.arrowEnd = "arrow_circle"
-				j++
-			case 'x':
-				arr.arrowEnd = "arrow_cross"
-				j++
-			}
-		}
-		if stemLen >= 3 {
-			arr.minLen = int32(stemLen - 1)
-		}
-		arr.endIdx = j
-		return arr, true
-	}
-
-	// Normal arrow: -->, ---, --o, --x, -- text -->, -- text ---
-	if strings.HasPrefix(line[p:], "--") {
-		j := p
-		for j < len(line) && line[j] == '-' {
-			j++
-		}
-		stemLen := j - p
-		// Check for inline text `-- text -->` or `-- text ---`
-		if j < len(line) && line[j] != '>' && line[j] != 'o' && line[j] != 'x' && stemLen == 2 && line[j] == ' ' {
-			if dashRel := strings.Index(line[j:], "--"); dashRel > 0 {
-				candidate := strings.TrimSpace(line[j : j+dashRel])
-				if candidate != "" && !strings.Contains(candidate, "-->") {
-					lbl, lt := decodeFlowLabel(candidate)
-					arr.label = lbl
-					arr.labelType = lt
-					j = j + dashRel
-					for j < len(line) && line[j] == '-' {
-						j++
-					}
-				}
-			}
-		}
-		hasEnd := false
-		if j < len(line) {
-			switch line[j] {
-			case '>':
-				arr.arrowEnd = "arrow_point"
-				j++
-				hasEnd = true
-			case 'o':
-				arr.arrowEnd = "arrow_circle"
-				j++
-				hasEnd = true
-			case 'x':
-				arr.arrowEnd = "arrow_cross"
-				j++
-				hasEnd = true
-			}
-		}
-		if !hasEnd && stemLen < 3 && arr.label == "" && arr.arrowStart == "" {
-			return arr, false
-		}
-		if stemLen >= 3 {
-			if hasEnd {
-				arr.minLen = int32(stemLen - 1)
-			} else {
-				arr.minLen = int32(stemLen - 2)
-			}
-			if arr.minLen < 1 {
-				arr.minLen = 1
-			}
-		}
-		arr.endIdx = j
-		return arr, true
-	}
-
 	return arr, false
 }

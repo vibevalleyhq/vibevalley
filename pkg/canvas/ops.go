@@ -200,463 +200,536 @@ type ApplyResult struct {
 }
 
 // ApplyCommand executes cmd against doc, optionally pushes an undo entry, and returns store writes.
-func ApplyCommand(doc *BoardDoc, history *UndoHistory, cmd BoardCommand, coalesceKey *string, includeIfRev bool) ApplyResult {
-	var deltas []ElementDelta
-	var writes []WhiteboardWriteInput
-	var metaChange *MetaChange
-	var selectedIDs *[]ElementID
-	label := ""
+type commandEffect struct {
+	label       string
+	deltas      []ElementDelta
+	writes      []WhiteboardWriteInput
+	selectedIDs *[]ElementID
+	metaChange  *MetaChange
+}
 
+func (e *commandEffect) patchElement(el *ElementRecord, before ElementRecord, includeIfRev bool) {
+	e.writes = append(e.writes, EncodeElementPatch(&before, el, includeIfRev))
+	after := el.Clone()
+	e.deltas = append(e.deltas, ElementDelta{ID: el.ID, Before: &before, After: &after})
+}
+
+func ApplyCommand(doc *BoardDoc, history *UndoHistory, cmd BoardCommand, coalesceKey *string, includeIfRev bool) ApplyResult {
+	var eff commandEffect
 	switch cmd.Kind {
 	case CmdCreateElements:
-		label = "Create"
-		createdIDs := make([]ElementID, 0, len(cmd.Elements))
-		nextZ := doc.NextZ()
-		lookup := doc.RectLookup()
-		for _, item := range cmd.Elements {
-			el := item.Clone()
-			if el.Z == 0 {
-				el.Z = nextZ
-				nextZ++
-			}
-			if el.ParentID == nil && !el.IsContainer() && !el.IsArrow() {
-				center := el.BBox(lookup).Center()
-				if cid, ok := ContainerAtPoint(doc, lookup, center, nil); ok {
-					el.ParentID = &cid
-				}
-			}
-			createdIDs = append(createdIDs, el.ID)
-			writes = append(writes, EncodeElementWrite(&el, false))
-			after := el.Clone()
-			deltas = append(deltas, ElementDelta{ID: el.ID, Before: nil, After: &after})
-			retainElements(doc, func(e *ElementRecord) bool { return e.ID != el.ID })
-			doc.Elements = append(doc.Elements, el)
-		}
-		doc.SortByZ()
-		selectedIDs = &createdIDs
-
+		eff = applyCreateElements(doc, cmd)
 	case CmdDeleteElements:
-		label = "Delete"
-		targetSet := make(map[ElementID]struct{}, len(cmd.IDs))
-		for _, id := range cmd.IDs {
-			targetSet[id] = struct{}{}
-		}
-		// Cascade-delete unlocked arrows bound to any deleted element.
-		for i := range doc.Elements {
-			el := &doc.Elements[i]
-			if el.Locked {
-				continue
-			}
-			if _, exists := targetSet[el.ID]; exists {
-				continue
-			}
-			if arr, ok := el.Kind.(*ArrowElement); ok {
-				_, fromDel := targetSet[arr.From.ID]
-				_, toDel := targetSet[arr.To.ID]
-				if (arr.From.Bound && fromDel) || (arr.To.Bound && toDel) {
-					targetSet[el.ID] = struct{}{}
-				}
-			}
-		}
-		deletedSet := make(map[ElementID]struct{})
-		for i := range doc.Elements {
-			el := &doc.Elements[i]
-			if _, targeted := targetSet[el.ID]; targeted && !el.Locked {
-				before := el.Clone()
-				deltas = append(deltas, ElementDelta{ID: el.ID, Before: &before, After: nil})
-				writes = append(writes, EncodeElementDelete(el.ID, el.Rev, includeIfRev))
-				deletedSet[el.ID] = struct{}{}
-			}
-		}
-		retainElements(doc, func(e *ElementRecord) bool {
-			_, del := deletedSet[e.ID]
-			return !del
-		})
-		empty := []ElementID{}
-		selectedIDs = &empty
-
+		eff = applyDeleteElements(doc, cmd, includeIfRev)
 	case CmdMoveElements:
-		label = "Move"
-		perID := make(map[ElementID]Vec2, len(cmd.Deltas))
-		roots := make([]ElementID, 0, len(cmd.Deltas))
-		for _, md := range cmd.Deltas {
-			if _, exists := perID[md.ID]; !exists {
-				roots = append(roots, md.ID)
-			}
-			perID[md.ID] = md.Delta
-		}
-		if cmd.IncludeContainerChildren {
-			expanded := ExpandWithChildren(doc, roots)
-			for _, cid := range expanded {
-				if _, exists := perID[cid]; exists {
-					continue
-				}
-				if el := doc.Element(cid); el != nil && el.ParentID != nil {
-					if d, ok := perID[*el.ParentID]; ok {
-						perID[cid] = d
-					}
-				}
-			}
-		}
-		baseLookup := doc.RectLookup()
-		type contBox struct {
-			id   ElementID
-			rect Rect2
-		}
-		var staticContainers []contBox
-		for i := range doc.Elements {
-			c := &doc.Elements[i]
-			if _, moving := perID[c.ID]; c.IsContainer() && !moving {
-				if r, ok := baseLookup[c.ID]; ok {
-					staticContainers = append(staticContainers, contBox{id: c.ID, rect: r})
-				}
-			}
-		}
-		for i := range doc.Elements {
-			el := &doc.Elements[i]
-			if el.Locked {
-				continue
-			}
-			delta, moving := perID[el.ID]
-			if !moving {
-				continue
-			}
-			before := el.Clone()
-			el.Translate(delta.X, delta.Y)
-			parentMoving := false
-			if el.ParentID != nil {
-				_, parentMoving = perID[*el.ParentID]
-			}
-			if !el.IsContainer() && !el.IsArrow() && !parentMoving {
-				r := el.BBox(baseLookup)
-				newCenter := Point2{X: r.Center().X + delta.X, Y: r.Center().Y + delta.Y}
-				el.ParentID = nil
-				for _, staticContainer := range slices.Backward(staticContainers) {
-					if staticContainer.rect.ContainsPoint(newCenter) {
-						cid := staticContainer.id
-						el.ParentID = &cid
-						break
-					}
-				}
-			}
-			writes = append(writes, EncodeElementPatch(&before, el, includeIfRev))
-			after := el.Clone()
-			deltas = append(deltas, ElementDelta{ID: el.ID, Before: &before, After: &after})
-		}
-
+		eff = applyMoveElements(doc, cmd, includeIfRev)
 	case CmdSetBounds:
-		label = "Resize"
-		if el := doc.Element(cmd.ID); el != nil && !el.Locked {
-			before := el.Clone()
-			if el.SetBounds(cmd.Rect) {
-				writes = append(writes, EncodeElementPatch(&before, el, includeIfRev))
-				after := el.Clone()
-				deltas = append(deltas, ElementDelta{ID: cmd.ID, Before: &before, After: &after})
-			}
-		}
-
+		eff = applySetBounds(doc, cmd, includeIfRev)
 	case CmdSetRotation:
-		label = "Rotate"
-		for _, ch := range cmd.Rotations {
-			if el := doc.Element(ch.ID); el != nil && !el.Locked {
-				before := el.Clone()
-				el.RotationDeg = remEuclid(ch.Deg, 360.0)
-				writes = append(writes, EncodeElementPatch(&before, el, includeIfRev))
-				after := el.Clone()
-				deltas = append(deltas, ElementDelta{ID: ch.ID, Before: &before, After: &after})
-			}
-		}
-
+		eff = applySetRotation(doc, cmd, includeIfRev)
 	case CmdUpdateElement:
-		label = "Update"
-		if cmd.Updated != nil {
-			if el := doc.Element(cmd.Updated.ID); el != nil {
-				before := el.Clone()
-				updated := cmd.Updated.Clone()
-				updated.Rev = before.Rev
-				writes = append(writes, EncodeElementPatch(&before, &updated, includeIfRev))
-				*el = updated.Clone()
-				deltas = append(deltas, ElementDelta{ID: updated.ID, Before: &before, After: &updated})
-			}
-		}
-
+		eff = applyUpdateElement(doc, cmd, includeIfRev)
 	case CmdReorderZOrder:
-		label = "Reorder"
-		set := idSet(cmd.IDs)
-		minZ, maxZ := int32(1), int32(1)
-		if len(doc.Elements) > 0 {
-			minZ, maxZ = doc.Elements[0].Z, doc.Elements[0].Z
-			for i := 1; i < len(doc.Elements); i++ {
-				if doc.Elements[i].Z < minZ {
-					minZ = doc.Elements[i].Z
-				}
-				if doc.Elements[i].Z > maxZ {
-					maxZ = doc.Elements[i].Z
-				}
-			}
-		}
-		for i := range doc.Elements {
-			el := &doc.Elements[i]
-			if _, ok := set[el.ID]; !ok {
-				continue
-			}
-			before := el.Clone()
-			switch cmd.Dir {
-			case ZOrderFront:
-				el.Z = maxZ + 1
-			case ZOrderBack:
-				el.Z = minZ - 1
-			case ZOrderForward:
-				el.Z += 2
-			case ZOrderBackward:
-				el.Z -= 2
-			}
-			writes = append(writes, EncodeElementPatch(&before, el, includeIfRev))
-			after := el.Clone()
-			deltas = append(deltas, ElementDelta{ID: el.ID, Before: &before, After: &after})
-		}
-		doc.SortByZ()
-
+		eff = applyReorderZOrder(doc, cmd, includeIfRev)
 	case CmdGroupSelection:
-		label = "Group"
-		if len(cmd.IDs) >= 2 {
-			gid := fmt.Sprintf("grp-%d", doc.NextZ())
-			set := idSet(cmd.IDs)
-			for i := range doc.Elements {
-				el := &doc.Elements[i]
-				if _, ok := set[el.ID]; !ok {
-					continue
-				}
-				before := el.Clone()
-				g := gid
-				el.GroupID = &g
-				writes = append(writes, EncodeElementPatch(&before, el, includeIfRev))
-				after := el.Clone()
-				deltas = append(deltas, ElementDelta{ID: el.ID, Before: &before, After: &after})
-			}
-		}
-
+		eff = applyGroupSelection(doc, cmd, includeIfRev)
 	case CmdUngroupSelection:
-		label = "Ungroup"
-		set := idSet(cmd.IDs)
-		for i := range doc.Elements {
-			el := &doc.Elements[i]
-			if _, ok := set[el.ID]; ok && el.GroupID != nil {
-				before := el.Clone()
-				el.GroupID = nil
-				writes = append(writes, EncodeElementPatch(&before, el, includeIfRev))
-				after := el.Clone()
-				deltas = append(deltas, ElementDelta{ID: el.ID, Before: &before, After: &after})
-			}
-		}
-
+		eff = applyUngroupSelection(doc, cmd, includeIfRev)
 	case CmdSetLocked:
-		if cmd.Locked {
-			label = "Lock"
-		} else {
-			label = "Unlock"
-		}
-		set := idSet(cmd.IDs)
-		for i := range doc.Elements {
-			el := &doc.Elements[i]
-			if _, ok := set[el.ID]; ok && el.Locked != cmd.Locked {
-				before := el.Clone()
-				el.Locked = cmd.Locked
-				writes = append(writes, EncodeElementPatch(&before, el, includeIfRev))
-				after := el.Clone()
-				deltas = append(deltas, ElementDelta{ID: el.ID, Before: &before, After: &after})
-			}
-		}
-
+		eff = applySetLocked(doc, cmd, includeIfRev)
 	case CmdWrapInContainer:
-		label = "Wrap container"
-		lookup := doc.RectLookup()
-		var rects []Rect2
-		for _, id := range cmd.IDs {
-			if r, ok := lookup[id]; ok {
-				rects = append(rects, r)
-			}
-		}
-		if len(rects) > 0 {
-			union := rects[0]
-			for _, r := range rects[1:] {
-				union = union.Union(r)
-			}
-			union = union.Expand(36.0)
-			n := max(doc.NextZ(), 1)
-			var cid ElementID
-			for {
-				cand := ElementID(fmt.Sprintf("zone-%d", n))
-				if doc.Element(cand) == nil {
-					cid = cand
-					break
-				}
-				n++
-			}
-			container := NewElementRecord(cid, &ContainerElement{
-				X:         union.X,
-				Y:         union.Y - 16.0,
-				W:         math.Max(union.W, 240.0),
-				H:         union.H + 16.0,
-				Title:     cmd.Title,
-				Fill:      FillSide,
-				Collapsed: false,
-			})
-			minZ := int32(1)
-			if len(doc.Elements) > 0 {
-				minZ = doc.Elements[0].Z
-				for i := 1; i < len(doc.Elements); i++ {
-					if doc.Elements[i].Z < minZ {
-						minZ = doc.Elements[i].Z
-					}
-				}
-			}
-			container.Z = minZ - 1
-			writes = append(writes, EncodeElementWrite(&container, false))
-			afterCont := container.Clone()
-			deltas = append(deltas, ElementDelta{ID: cid, Before: nil, After: &afterCont})
-			doc.Elements = append(doc.Elements, container)
-
-			set := idSet(cmd.IDs)
-			for i := range doc.Elements {
-				el := &doc.Elements[i]
-				if _, ok := set[el.ID]; ok && !el.IsContainer() {
-					before := el.Clone()
-					p := cid
-					el.ParentID = &p
-					writes = append(writes, EncodeElementPatch(&before, el, includeIfRev))
-					after := el.Clone()
-					deltas = append(deltas, ElementDelta{ID: el.ID, Before: &before, After: &after})
-				}
-			}
-			doc.SortByZ()
-			sel := []ElementID{cid}
-			selectedIDs = &sel
-		}
-
+		eff = applyWrapInContainer(doc, cmd, includeIfRev)
 	case CmdDuplicateSelection:
-		label = "Duplicate"
-		set := idSet(cmd.IDs)
-		idMap := make(map[ElementID]ElementID, len(cmd.IDs))
-		usedNew := make(map[ElementID]struct{}, len(cmd.IDs))
-		nextZ := doc.NextZ()
-		copySeq := max(nextZ, 1)
-		for _, oldID := range cmd.IDs {
-			var cand ElementID
-			for {
-				cand = ElementID(fmt.Sprintf("%s-copy-%d", oldID, copySeq))
-				copySeq++
-				if doc.Element(cand) == nil {
-					if _, taken := usedNew[cand]; !taken {
-						break
-					}
-				}
-			}
-			idMap[oldID] = cand
-			usedNew[cand] = struct{}{}
-		}
-		var copies []ElementRecord
-		for i := range doc.Elements {
-			el := &doc.Elements[i]
-			if _, ok := set[el.ID]; !ok {
-				continue
-			}
-			cloned := el.Clone()
-			if nid, ok := idMap[el.ID]; ok {
-				cloned.ID = nid
-			}
-			cloned.Rev = 0
-			cloned.Z = nextZ
-			nextZ++
-			if cloned.ParentID != nil {
-				if newParent, ok := idMap[*cloned.ParentID]; ok {
-					p := newParent
-					cloned.ParentID = &p
-				}
-			}
-			cloned.Translate(28.0, 28.0)
-			if arr, ok := cloned.Kind.(*ArrowElement); ok {
-				if arr.From.Bound {
-					if mapped, ok := idMap[arr.From.ID]; ok {
-						arr.From.ID = mapped
-					}
-				}
-				if arr.To.Bound {
-					if mapped, ok := idMap[arr.To.ID]; ok {
-						arr.To.ID = mapped
-					}
-				}
-			}
-			copies = append(copies, cloned)
-		}
-		newSel := make([]ElementID, 0, len(copies))
-		for _, c := range copies {
-			newSel = append(newSel, c.ID)
-			writes = append(writes, EncodeElementWrite(&c, false))
-			after := c.Clone()
-			deltas = append(deltas, ElementDelta{ID: c.ID, Before: nil, After: &after})
-			doc.Elements = append(doc.Elements, c)
-		}
-		doc.SortByZ()
-		selectedIDs = &newSel
-
+		eff = applyDuplicateSelection(doc, cmd)
 	case CmdApplyDoc:
-		label = "Template"
-		if cmd.Doc != nil {
-			nextDoc := cmd.Doc.Clone()
-			nextIDs := make(map[ElementID]struct{}, len(nextDoc.Elements))
-			for i := range nextDoc.Elements {
-				nextIDs[nextDoc.Elements[i].ID] = struct{}{}
-			}
-			for i := range doc.Elements {
-				prev := &doc.Elements[i]
-				if _, kept := nextIDs[prev.ID]; !kept {
-					writes = append(writes, EncodeElementDelete(prev.ID, prev.Rev, includeIfRev))
-					before := prev.Clone()
-					deltas = append(deltas, ElementDelta{ID: prev.ID, Before: &before, After: nil})
-				}
-			}
-			for i := range nextDoc.Elements {
-				nextEl := &nextDoc.Elements[i]
-				var before *ElementRecord
-				if old := doc.Element(nextEl.ID); old != nil {
-					cp := old.Clone()
-					before = &cp
-				}
-				writes = append(writes, EncodeElementWrite(nextEl, false))
-				after := nextEl.Clone()
-				deltas = append(deltas, ElementDelta{ID: nextEl.ID, Before: before, After: &after})
-			}
-			if !doc.Meta.Equal(nextDoc.Meta) {
-				metaChange = &MetaChange{Before: doc.Meta.Clone(), After: nextDoc.Meta.Clone()}
-				writes = append(writes, EncodeMetaWrite(&nextDoc.Meta))
-			}
-			doc.Meta = nextDoc.Meta
-			doc.Elements = nextDoc.Elements
-			doc.SortByZ()
-			empty := []ElementID{}
-			selectedIDs = &empty
-		}
-
+		eff = applyTemplateDoc(doc, cmd, includeIfRev)
 	case CmdUpdateMeta:
-		label = "Board meta"
-		if !doc.Meta.Equal(cmd.Meta) {
-			metaChange = &MetaChange{Before: doc.Meta.Clone(), After: cmd.Meta.Clone()}
-			doc.Meta = cmd.Meta.Clone()
-			writes = append(writes, EncodeMetaWrite(&doc.Meta))
-		}
+		eff = applyUpdateMeta(doc, cmd)
 	}
 
 	if history != nil {
 		history.Push(HistoryEntry{
-			Label:         label,
+			Label:         eff.label,
 			CoalesceKey:   cloneStrPtr(coalesceKey),
-			ElementDeltas: deltas,
-			MetaChange:    metaChange,
+			ElementDeltas: eff.deltas,
+			MetaChange:    eff.metaChange,
 		})
 	}
+	return ApplyResult{Writes: eff.writes, SelectedIDs: eff.selectedIDs}
+}
 
-	return ApplyResult{Writes: writes, SelectedIDs: selectedIDs}
+func applyCreateElements(doc *BoardDoc, cmd BoardCommand) commandEffect {
+	eff := commandEffect{label: "Create"}
+	createdIDs := make([]ElementID, 0, len(cmd.Elements))
+	nextZ := doc.NextZ()
+	lookup := doc.RectLookup()
+	for _, item := range cmd.Elements {
+		el := item.Clone()
+		if el.Z == 0 {
+			el.Z = nextZ
+			nextZ++
+		}
+		if el.ParentID == nil && !el.IsContainer() && !el.IsArrow() {
+			center := el.BBox(lookup).Center()
+			if cid, ok := ContainerAtPoint(doc, lookup, center, nil); ok {
+				el.ParentID = &cid
+			}
+		}
+		createdIDs = append(createdIDs, el.ID)
+		eff.writes = append(eff.writes, EncodeElementWrite(&el, false))
+		after := el.Clone()
+		eff.deltas = append(eff.deltas, ElementDelta{ID: el.ID, Before: nil, After: &after})
+		retainElements(doc, func(e *ElementRecord) bool { return e.ID != el.ID })
+		doc.Elements = append(doc.Elements, el)
+	}
+	doc.SortByZ()
+	eff.selectedIDs = &createdIDs
+	return eff
+}
+
+func applyDeleteElements(doc *BoardDoc, cmd BoardCommand, includeIfRev bool) commandEffect {
+	eff := commandEffect{label: "Delete"}
+	targetSet := idSet(cmd.IDs)
+	// Cascade-delete unlocked arrows bound to any deleted element.
+	for i := range doc.Elements {
+		el := &doc.Elements[i]
+		if el.Locked {
+			continue
+		}
+		if _, exists := targetSet[el.ID]; exists {
+			continue
+		}
+		if arr, ok := el.Kind.(*ArrowElement); ok {
+			_, fromDel := targetSet[arr.From.ID]
+			_, toDel := targetSet[arr.To.ID]
+			if (arr.From.Bound && fromDel) || (arr.To.Bound && toDel) {
+				targetSet[el.ID] = struct{}{}
+			}
+		}
+	}
+	deletedSet := make(map[ElementID]struct{})
+	for i := range doc.Elements {
+		el := &doc.Elements[i]
+		if _, targeted := targetSet[el.ID]; targeted && !el.Locked {
+			before := el.Clone()
+			eff.deltas = append(eff.deltas, ElementDelta{ID: el.ID, Before: &before, After: nil})
+			eff.writes = append(eff.writes, EncodeElementDelete(el.ID, el.Rev, includeIfRev))
+			deletedSet[el.ID] = struct{}{}
+		}
+	}
+	retainElements(doc, func(e *ElementRecord) bool {
+		_, del := deletedSet[e.ID]
+		return !del
+	})
+	empty := []ElementID{}
+	eff.selectedIDs = &empty
+	return eff
+}
+
+type containerBox struct {
+	id   ElementID
+	rect Rect2
+}
+
+func moveDeltaMap(doc *BoardDoc, cmd BoardCommand) map[ElementID]Vec2 {
+	perID := make(map[ElementID]Vec2, len(cmd.Deltas))
+	roots := make([]ElementID, 0, len(cmd.Deltas))
+	for _, md := range cmd.Deltas {
+		if _, exists := perID[md.ID]; !exists {
+			roots = append(roots, md.ID)
+		}
+		perID[md.ID] = md.Delta
+	}
+	if !cmd.IncludeContainerChildren {
+		return perID
+	}
+	for _, cid := range ExpandWithChildren(doc, roots) {
+		if _, exists := perID[cid]; exists {
+			continue
+		}
+		if el := doc.Element(cid); el != nil && el.ParentID != nil {
+			if d, ok := perID[*el.ParentID]; ok {
+				perID[cid] = d
+			}
+		}
+	}
+	return perID
+}
+
+func staticContainerBoxes(doc *BoardDoc, perID map[ElementID]Vec2, lookup map[ElementID]Rect2) []containerBox {
+	var boxes []containerBox
+	for i := range doc.Elements {
+		c := &doc.Elements[i]
+		if _, moving := perID[c.ID]; c.IsContainer() && !moving {
+			if r, ok := lookup[c.ID]; ok {
+				boxes = append(boxes, containerBox{id: c.ID, rect: r})
+			}
+		}
+	}
+	return boxes
+}
+
+func reparentMovedElement(el *ElementRecord, perID map[ElementID]Vec2, boxes []containerBox, delta Vec2, lookup map[ElementID]Rect2) {
+	parentMoving := false
+	if el.ParentID != nil {
+		_, parentMoving = perID[*el.ParentID]
+	}
+	if el.IsContainer() || el.IsArrow() || parentMoving {
+		return
+	}
+	r := el.BBox(lookup)
+	newCenter := Point2{X: r.Center().X + delta.X, Y: r.Center().Y + delta.Y}
+	el.ParentID = nil
+	for _, box := range slices.Backward(boxes) {
+		if box.rect.ContainsPoint(newCenter) {
+			cid := box.id
+			el.ParentID = &cid
+			break
+		}
+	}
+}
+
+func applyMoveElements(doc *BoardDoc, cmd BoardCommand, includeIfRev bool) commandEffect {
+	eff := commandEffect{label: "Move"}
+	perID := moveDeltaMap(doc, cmd)
+	baseLookup := doc.RectLookup()
+	boxes := staticContainerBoxes(doc, perID, baseLookup)
+	for i := range doc.Elements {
+		el := &doc.Elements[i]
+		delta, moving := perID[el.ID]
+		if el.Locked || !moving {
+			continue
+		}
+		before := el.Clone()
+		el.Translate(delta.X, delta.Y)
+		reparentMovedElement(el, perID, boxes, delta, baseLookup)
+		eff.patchElement(el, before, includeIfRev)
+	}
+	return eff
+}
+
+func applySetBounds(doc *BoardDoc, cmd BoardCommand, includeIfRev bool) commandEffect {
+	eff := commandEffect{label: "Resize"}
+	if el := doc.Element(cmd.ID); el != nil && !el.Locked {
+		before := el.Clone()
+		if el.SetBounds(cmd.Rect) {
+			eff.patchElement(el, before, includeIfRev)
+		}
+	}
+	return eff
+}
+
+func applySetRotation(doc *BoardDoc, cmd BoardCommand, includeIfRev bool) commandEffect {
+	eff := commandEffect{label: "Rotate"}
+	for _, ch := range cmd.Rotations {
+		if el := doc.Element(ch.ID); el != nil && !el.Locked {
+			before := el.Clone()
+			el.RotationDeg = remEuclid(ch.Deg, 360.0)
+			eff.patchElement(el, before, includeIfRev)
+		}
+	}
+	return eff
+}
+
+func applyUpdateElement(doc *BoardDoc, cmd BoardCommand, includeIfRev bool) commandEffect {
+	eff := commandEffect{label: "Update"}
+	if cmd.Updated == nil {
+		return eff
+	}
+	if el := doc.Element(cmd.Updated.ID); el != nil {
+		before := el.Clone()
+		updated := cmd.Updated.Clone()
+		updated.Rev = before.Rev
+		eff.writes = append(eff.writes, EncodeElementPatch(&before, &updated, includeIfRev))
+		*el = updated.Clone()
+		eff.deltas = append(eff.deltas, ElementDelta{ID: updated.ID, Before: &before, After: &updated})
+	}
+	return eff
+}
+
+func zBounds(doc *BoardDoc) (minZ, maxZ int32) {
+	minZ, maxZ = 1, 1
+	if len(doc.Elements) == 0 {
+		return minZ, maxZ
+	}
+	minZ, maxZ = doc.Elements[0].Z, doc.Elements[0].Z
+	for i := 1; i < len(doc.Elements); i++ {
+		z := doc.Elements[i].Z
+		minZ = min(minZ, z)
+		maxZ = max(maxZ, z)
+	}
+	return minZ, maxZ
+}
+
+func reorderedZ(dir ZOrderDir, z, minZ, maxZ int32) int32 {
+	switch dir {
+	case ZOrderFront:
+		return maxZ + 1
+	case ZOrderBack:
+		return minZ - 1
+	case ZOrderForward:
+		return z + 2
+	case ZOrderBackward:
+		return z - 2
+	}
+	return z
+}
+
+func applyReorderZOrder(doc *BoardDoc, cmd BoardCommand, includeIfRev bool) commandEffect {
+	eff := commandEffect{label: "Reorder"}
+	set := idSet(cmd.IDs)
+	minZ, maxZ := zBounds(doc)
+	for i := range doc.Elements {
+		el := &doc.Elements[i]
+		if _, ok := set[el.ID]; !ok {
+			continue
+		}
+		before := el.Clone()
+		el.Z = reorderedZ(cmd.Dir, el.Z, minZ, maxZ)
+		eff.patchElement(el, before, includeIfRev)
+	}
+	doc.SortByZ()
+	return eff
+}
+
+func applyGroupSelection(doc *BoardDoc, cmd BoardCommand, includeIfRev bool) commandEffect {
+	eff := commandEffect{label: "Group"}
+	if len(cmd.IDs) < 2 {
+		return eff
+	}
+	gid := fmt.Sprintf("grp-%d", doc.NextZ())
+	set := idSet(cmd.IDs)
+	for i := range doc.Elements {
+		el := &doc.Elements[i]
+		if _, ok := set[el.ID]; !ok {
+			continue
+		}
+		before := el.Clone()
+		g := gid
+		el.GroupID = &g
+		eff.patchElement(el, before, includeIfRev)
+	}
+	return eff
+}
+
+func applyUngroupSelection(doc *BoardDoc, cmd BoardCommand, includeIfRev bool) commandEffect {
+	eff := commandEffect{label: "Ungroup"}
+	set := idSet(cmd.IDs)
+	for i := range doc.Elements {
+		el := &doc.Elements[i]
+		if _, ok := set[el.ID]; ok && el.GroupID != nil {
+			before := el.Clone()
+			el.GroupID = nil
+			eff.patchElement(el, before, includeIfRev)
+		}
+	}
+	return eff
+}
+
+func applySetLocked(doc *BoardDoc, cmd BoardCommand, includeIfRev bool) commandEffect {
+	label := "Unlock"
+	if cmd.Locked {
+		label = "Lock"
+	}
+	eff := commandEffect{label: label}
+	set := idSet(cmd.IDs)
+	for i := range doc.Elements {
+		el := &doc.Elements[i]
+		if _, ok := set[el.ID]; ok && el.Locked != cmd.Locked {
+			before := el.Clone()
+			el.Locked = cmd.Locked
+			eff.patchElement(el, before, includeIfRev)
+		}
+	}
+	return eff
+}
+
+func uniqueContainerID(doc *BoardDoc) ElementID {
+	for n := max(doc.NextZ(), 1); ; n++ {
+		cand := ElementID(fmt.Sprintf("zone-%d", n))
+		if doc.Element(cand) == nil {
+			return cand
+		}
+	}
+}
+
+func applyWrapInContainer(doc *BoardDoc, cmd BoardCommand, includeIfRev bool) commandEffect {
+	eff := commandEffect{label: "Wrap container"}
+	lookup := doc.RectLookup()
+	var rects []Rect2
+	for _, id := range cmd.IDs {
+		if r, ok := lookup[id]; ok {
+			rects = append(rects, r)
+		}
+	}
+	if len(rects) == 0 {
+		return eff
+	}
+	union := rects[0]
+	for _, r := range rects[1:] {
+		union = union.Union(r)
+	}
+	union = union.Expand(36.0)
+	cid := uniqueContainerID(doc)
+	minZ, _ := zBounds(doc)
+	container := NewElementRecord(cid, &ContainerElement{
+		X:         union.X,
+		Y:         union.Y - 16.0,
+		W:         math.Max(union.W, 240.0),
+		H:         union.H + 16.0,
+		Title:     cmd.Title,
+		Fill:      FillSide,
+		Collapsed: false,
+	})
+	container.Z = minZ - 1
+	eff.writes = append(eff.writes, EncodeElementWrite(&container, false))
+	afterCont := container.Clone()
+	eff.deltas = append(eff.deltas, ElementDelta{ID: cid, Before: nil, After: &afterCont})
+	doc.Elements = append(doc.Elements, container)
+
+	set := idSet(cmd.IDs)
+	for i := range doc.Elements {
+		el := &doc.Elements[i]
+		if _, ok := set[el.ID]; ok && !el.IsContainer() {
+			before := el.Clone()
+			p := cid
+			el.ParentID = &p
+			eff.patchElement(el, before, includeIfRev)
+		}
+	}
+	doc.SortByZ()
+	sel := []ElementID{cid}
+	eff.selectedIDs = &sel
+	return eff
+}
+
+func allocateDuplicateIDs(doc *BoardDoc, ids []ElementID, firstSeq int32) map[ElementID]ElementID {
+	idMap := make(map[ElementID]ElementID, len(ids))
+	usedNew := make(map[ElementID]struct{}, len(ids))
+	copySeq := max(firstSeq, 1)
+	for _, oldID := range ids {
+		for {
+			cand := ElementID(fmt.Sprintf("%s-copy-%d", oldID, copySeq))
+			copySeq++
+			if _, taken := usedNew[cand]; taken || doc.Element(cand) != nil {
+				continue
+			}
+			idMap[oldID] = cand
+			usedNew[cand] = struct{}{}
+			break
+		}
+	}
+	return idMap
+}
+
+func remapArrowEndpoints(cloned *ElementRecord, idMap map[ElementID]ElementID) {
+	arr, ok := cloned.Kind.(*ArrowElement)
+	if !ok {
+		return
+	}
+	if arr.From.Bound {
+		if mapped, ok := idMap[arr.From.ID]; ok {
+			arr.From.ID = mapped
+		}
+	}
+	if arr.To.Bound {
+		if mapped, ok := idMap[arr.To.ID]; ok {
+			arr.To.ID = mapped
+		}
+	}
+}
+
+func applyDuplicateSelection(doc *BoardDoc, cmd BoardCommand) commandEffect {
+	eff := commandEffect{label: "Duplicate"}
+	set := idSet(cmd.IDs)
+	nextZ := doc.NextZ()
+	idMap := allocateDuplicateIDs(doc, cmd.IDs, nextZ)
+	var copies []ElementRecord
+	for i := range doc.Elements {
+		el := &doc.Elements[i]
+		if _, ok := set[el.ID]; !ok {
+			continue
+		}
+		cloned := el.Clone()
+		if nid, ok := idMap[el.ID]; ok {
+			cloned.ID = nid
+		}
+		cloned.Rev = 0
+		cloned.Z = nextZ
+		nextZ++
+		if cloned.ParentID != nil {
+			if newParent, ok := idMap[*cloned.ParentID]; ok {
+				p := newParent
+				cloned.ParentID = &p
+			}
+		}
+		cloned.Translate(28.0, 28.0)
+		remapArrowEndpoints(&cloned, idMap)
+		copies = append(copies, cloned)
+	}
+	newSel := make([]ElementID, 0, len(copies))
+	for i := range copies {
+		c := &copies[i]
+		newSel = append(newSel, c.ID)
+		eff.writes = append(eff.writes, EncodeElementWrite(c, false))
+		after := c.Clone()
+		eff.deltas = append(eff.deltas, ElementDelta{ID: c.ID, Before: nil, After: &after})
+		doc.Elements = append(doc.Elements, *c)
+	}
+	doc.SortByZ()
+	eff.selectedIDs = &newSel
+	return eff
+}
+
+func applyTemplateDoc(doc *BoardDoc, cmd BoardCommand, includeIfRev bool) commandEffect {
+	eff := commandEffect{label: "Template"}
+	if cmd.Doc == nil {
+		return eff
+	}
+	nextDoc := cmd.Doc.Clone()
+	nextIDs := make(map[ElementID]struct{}, len(nextDoc.Elements))
+	for i := range nextDoc.Elements {
+		nextIDs[nextDoc.Elements[i].ID] = struct{}{}
+	}
+	for i := range doc.Elements {
+		prev := &doc.Elements[i]
+		if _, kept := nextIDs[prev.ID]; !kept {
+			eff.writes = append(eff.writes, EncodeElementDelete(prev.ID, prev.Rev, includeIfRev))
+			before := prev.Clone()
+			eff.deltas = append(eff.deltas, ElementDelta{ID: prev.ID, Before: &before, After: nil})
+		}
+	}
+	for i := range nextDoc.Elements {
+		nextEl := &nextDoc.Elements[i]
+		var before *ElementRecord
+		if old := doc.Element(nextEl.ID); old != nil {
+			cp := old.Clone()
+			before = &cp
+		}
+		eff.writes = append(eff.writes, EncodeElementWrite(nextEl, false))
+		after := nextEl.Clone()
+		eff.deltas = append(eff.deltas, ElementDelta{ID: nextEl.ID, Before: before, After: &after})
+	}
+	if !doc.Meta.Equal(nextDoc.Meta) {
+		eff.metaChange = &MetaChange{Before: doc.Meta.Clone(), After: nextDoc.Meta.Clone()}
+		eff.writes = append(eff.writes, EncodeMetaWrite(&nextDoc.Meta))
+	}
+	doc.Meta = nextDoc.Meta
+	doc.Elements = nextDoc.Elements
+	doc.SortByZ()
+	empty := []ElementID{}
+	eff.selectedIDs = &empty
+	return eff
+}
+
+func applyUpdateMeta(doc *BoardDoc, cmd BoardCommand) commandEffect {
+	eff := commandEffect{label: "Board meta"}
+	if !doc.Meta.Equal(cmd.Meta) {
+		eff.metaChange = &MetaChange{Before: doc.Meta.Clone(), After: cmd.Meta.Clone()}
+		doc.Meta = cmd.Meta.Clone()
+		eff.writes = append(eff.writes, EncodeMetaWrite(&doc.Meta))
+	}
+	return eff
 }
 
 // ApplyHistoryStep replays an undo or redo HistoryEntry against doc using live element revs.

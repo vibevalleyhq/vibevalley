@@ -928,114 +928,106 @@ func StripJSONC(input string) (string, error) {
 		i = 3
 	}
 
-	inString := false
-	escaped := false
-
 	for i < n {
 		b := input[i]
-
-		if inString {
-			out = append(out, b)
-			if escaped {
-				escaped = false
-			} else if b == '\\' {
-				escaped = true
-			} else if b == '"' {
-				inString = false
-			}
-			i++
-			continue
-		}
-
 		if b == '"' {
-			inString = true
-			out = append(out, b)
-			i++
+			end := scanJSONCString(input, i)
+			out = append(out, input[i:end]...)
+			i = end
 			continue
 		}
-
-		if b == '/' && i+1 < n {
-			next := input[i+1]
-			if next == '/' {
-				i += 2
-				for i < n && input[i] != '\n' {
-					i++
-				}
-				continue
-			}
-			if next == '*' {
-				start := i
-				i += 2
-				closed := false
-				for i+1 < n {
-					if input[i] == '*' && input[i+1] == '/' {
-						i += 2
-						closed = true
-						break
-					}
-					if input[i] == '\n' {
-						out = append(out, '\n')
-					}
-					i++
-				}
-				if !closed {
-					return "", errJsoncSyntax(start, "unterminated block comment")
-				}
-				continue
-			}
+		if b == '/' && i+1 < n && input[i+1] == '/' {
+			i = skipJSONCLineComment(input, i+2)
+			continue
 		}
-
+		if b == '/' && i+1 < n && input[i+1] == '*' {
+			end, newlines, closed := scanJSONCBlockComment(input, i)
+			if !closed {
+				return "", errJsoncSyntax(i, "unterminated block comment")
+			}
+			for range newlines {
+				out = append(out, '\n')
+			}
+			i = end
+			continue
+		}
 		if b == ',' {
-			// Look ahead past whitespace and comments to see if the next token closes an array/object.
-			look := i + 1
-			trailing := false
-			for {
-				if look >= n {
-					trailing = false
-					break
-				}
-				lb := input[look]
-				if isASCIIWhitespace(lb) {
-					look++
-					continue
-				}
-				if lb == '/' && look+1 < n && input[look+1] == '/' {
-					look += 2
-					for look < n && input[look] != '\n' {
-						look++
-					}
-					continue
-				}
-				if lb == '/' && look+1 < n && input[look+1] == '*' {
-					start := look
-					look += 2
-					closed := false
-					for look+1 < n {
-						if input[look] == '*' && input[look+1] == '/' {
-							look += 2
-							closed = true
-							break
-						}
-						look++
-					}
-					if !closed {
-						return "", errJsoncSyntax(start, "unterminated block comment")
-					}
-					continue
-				}
-				trailing = lb == '}' || lb == ']'
-				break
+			trailing, err := jsoncHasClosingTokenAhead(input, i+1)
+			if err != nil {
+				return "", err
 			}
 			if trailing {
 				i++
 				continue
 			}
 		}
-
 		out = append(out, b)
 		i++
 	}
 
+	return validateStrippedJSONC(out)
+}
+
+func scanJSONCString(input string, start int) int {
+	n := len(input)
+	for i := start + 1; i < n; i++ {
+		if input[i] == '\\' {
+			i++
+			continue
+		}
+		if input[i] == '"' {
+			return i + 1
+		}
+	}
+	return n
+}
+
+func skipJSONCLineComment(input string, pos int) int {
+	for pos < len(input) && input[pos] != '\n' {
+		pos++
+	}
+	return pos
+}
+
+func scanJSONCBlockComment(input string, start int) (end int, newlines int, closed bool) {
+	n := len(input)
+	for i := start + 2; i+1 < n; i++ {
+		if input[i] == '*' && input[i+1] == '/' {
+			return i + 2, newlines, true
+		}
+		if input[i] == '\n' {
+			newlines++
+		}
+	}
+	return n, newlines, false
+}
+
+func jsoncHasClosingTokenAhead(input string, pos int) (bool, error) {
+	n := len(input)
+	for pos < n {
+		lb := input[pos]
+		if isASCIIWhitespace(lb) {
+			pos++
+			continue
+		}
+		if lb == '/' && pos+1 < n && input[pos+1] == '/' {
+			pos = skipJSONCLineComment(input, pos+2)
+			continue
+		}
+		if lb == '/' && pos+1 < n && input[pos+1] == '*' {
+			end, _, closed := scanJSONCBlockComment(input, pos)
+			if !closed {
+				return false, errJsoncSyntax(pos, "unterminated block comment")
+			}
+			pos = end
+			continue
+		}
+		return lb == '}' || lb == ']', nil
+	}
+	return false, nil
+}
+
+func validateStrippedJSONC(out []byte) (string, error) {
 	if !utf8.Valid(out) {
 		validUpTo := 0
 		for validUpTo < len(out) {
@@ -1047,7 +1039,6 @@ func StripJSONC(input string) (string, error) {
 		}
 		return "", errJsoncSyntax(validUpTo, "invalid UTF-8 after stripping comments")
 	}
-
 	return string(out), nil
 }
 

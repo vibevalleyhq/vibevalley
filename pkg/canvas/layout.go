@@ -443,87 +443,82 @@ func FindFrameRect(doc *BoardDoc, w, h float64, placement string, nearElementID 
 	var candidate Rect2
 	switch placement {
 	case "below":
-		if anchor != nil {
-			candidate = Rect2{X: anchor.X, Y: Round1(anchor.Bottom() + AutoFrameGap), W: w, H: h}
-		} else {
-			minX := math.Inf(1)
-			maxBottom := AutoOriginY
-			for _, r := range obstacles {
-				if r.X < minX {
-					minX = r.X
-				}
-				if r.Bottom() > maxBottom {
-					maxBottom = r.Bottom()
-				}
-			}
-			if minX < AutoOriginX || math.IsInf(minX, 1) {
-				minX = AutoOriginX
-			}
-			candidate = Rect2{X: minX, Y: Round1(maxBottom + AutoFrameGap), W: w, H: h}
-		}
+		candidate = frameCandidateBelow(obstacles, w, h, anchor)
 	case "rightOf":
-		if anchor != nil {
-			candidate = Rect2{X: Round1(anchor.Right() + AutoFrameGap), Y: anchor.Y, W: w, H: h}
-		} else {
-			rightmost := obstacles[0]
-			for _, r := range obstacles[1:] {
-				if r.Right() > rightmost.Right() {
-					rightmost = r
-				}
-			}
-			candidate = Rect2{X: Round1(rightmost.Right() + AutoFrameGap), Y: rightmost.Y, W: w, H: h}
-		}
+		candidate = frameCandidateRightOf(obstacles, w, h, anchor)
 	default:
-		if anchor != nil {
-			candidate = Rect2{X: Round1(anchor.Right() + AutoFrameGap), Y: anchor.Y, W: w, H: h}
-		} else {
-			var frames []Rect2
-			for _, t := range top {
-				if t.IsContainer {
-					frames = append(frames, t.Rect)
-				}
-			}
-			if len(frames) == 0 {
-				maxBottom := AutoOriginY
-				for _, r := range obstacles {
-					if r.Bottom() > maxBottom {
-						maxBottom = r.Bottom()
-					}
-				}
-				candidate = Rect2{X: AutoOriginX, Y: Round1(maxBottom + 36.0), W: w, H: h}
-			} else {
-				lastRowY := frames[0].Y
-				for _, r := range frames[1:] {
-					if r.Y > lastRowY {
-						lastRowY = r.Y
-					}
-				}
-				rowRight := AutoOriginX
-				rowBottom := AutoOriginY
-				for _, r := range frames {
-					if math.Abs(r.Y-lastRowY) <= 120.0 {
-						if r.Right() > rowRight {
-							rowRight = r.Right()
-						}
-						if r.Bottom() > rowBottom {
-							rowBottom = r.Bottom()
-						}
-					}
-				}
-				nextX := Round1(rowRight + AutoFrameGap)
-				if nextX+w <= AutoMaxRowWidth {
-					y := lastRowY
-					if y < AutoOriginY {
-						y = AutoOriginY
-					}
-					candidate = Rect2{X: nextX, Y: y, W: w, H: h}
-				} else {
-					candidate = Rect2{X: AutoOriginX, Y: Round1(rowBottom + AutoFrameGap), W: w, H: h}
-				}
-			}
-		}
+		candidate = frameCandidateAuto(top, obstacles, w, h, anchor)
 	}
 	return ResolveNonOverlapping(candidate, obstacles, AutoFrameGap, AutoMaxRowWidth)
+}
+
+func maxBottomOf(rects []Rect2, fallback float64) float64 {
+	maxBottom := fallback
+	for _, r := range rects {
+		maxBottom = math.Max(maxBottom, r.Bottom())
+	}
+	return maxBottom
+}
+
+func frameCandidateBelow(obstacles []Rect2, w, h float64, anchor *Rect2) Rect2 {
+	if anchor != nil {
+		return Rect2{X: anchor.X, Y: Round1(anchor.Bottom() + AutoFrameGap), W: w, H: h}
+	}
+	minX := math.Inf(1)
+	for _, r := range obstacles {
+		minX = math.Min(minX, r.X)
+	}
+	if minX < AutoOriginX || math.IsInf(minX, 1) {
+		minX = AutoOriginX
+	}
+	maxBottom := maxBottomOf(obstacles, AutoOriginY)
+	return Rect2{X: minX, Y: Round1(maxBottom + AutoFrameGap), W: w, H: h}
+}
+
+func frameCandidateRightOf(obstacles []Rect2, w, h float64, anchor *Rect2) Rect2 {
+	if anchor != nil {
+		return Rect2{X: Round1(anchor.Right() + AutoFrameGap), Y: anchor.Y, W: w, H: h}
+	}
+	rightmost := obstacles[0]
+	for _, r := range obstacles[1:] {
+		if r.Right() > rightmost.Right() {
+			rightmost = r
+		}
+	}
+	return Rect2{X: Round1(rightmost.Right() + AutoFrameGap), Y: rightmost.Y, W: w, H: h}
+}
+
+func frameCandidateAuto(top []TopLevelRectEntry, obstacles []Rect2, w, h float64, anchor *Rect2) Rect2 {
+	if anchor != nil {
+		return frameCandidateRightOf(obstacles, w, h, anchor)
+	}
+	var frames []Rect2
+	for _, t := range top {
+		if t.IsContainer {
+			frames = append(frames, t.Rect)
+		}
+	}
+	if len(frames) == 0 {
+		maxBottom := maxBottomOf(obstacles, AutoOriginY)
+		return Rect2{X: AutoOriginX, Y: Round1(maxBottom + 36.0), W: w, H: h}
+	}
+	lastRowY := frames[0].Y
+	for _, r := range frames[1:] {
+		lastRowY = math.Max(lastRowY, r.Y)
+	}
+	rowRight := AutoOriginX
+	rowBottom := AutoOriginY
+	for _, r := range frames {
+		if math.Abs(r.Y-lastRowY) <= 120.0 {
+			rowRight = math.Max(rowRight, r.Right())
+			rowBottom = math.Max(rowBottom, r.Bottom())
+		}
+	}
+	nextX := Round1(rowRight + AutoFrameGap)
+	if nextX+w <= AutoMaxRowWidth {
+		return Rect2{X: nextX, Y: math.Max(lastRowY, AutoOriginY), W: w, H: h}
+	}
+	return Rect2{X: AutoOriginX, Y: Round1(rowBottom + AutoFrameGap), W: w, H: h}
 }
 
 var (

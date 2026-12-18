@@ -112,6 +112,230 @@ func wardleyCheckCoord(vis, evo float64) *PeleError {
 	return nil
 }
 
+type wardleyParser struct {
+	m       *wardleyModel
+	curPipe *wardleyPipeline
+}
+
+func (p *wardleyParser) handlePipelineBody(line string) *PeleError {
+	if line == "}" {
+		p.curPipe = nil
+		return nil
+	}
+	if !strings.HasPrefix(strings.ToLower(line), "component ") {
+		return nil
+	}
+	rest := strings.TrimSpace(line[len("component "):])
+	coords, rem, ok := wardleyParseBracketFloats(rest)
+	if !ok || len(coords) < 1 {
+		return nil
+	}
+	evo := coords[0]
+	if err := wardleyCheckCoord(0.5, evo); err != nil {
+		return err
+	}
+	parent := p.m.byName[p.curPipe.parent]
+	child := &wardleyNode{name: strings.Trim(rem, `"`), vis: parent.vis, evo: evo}
+	p.curPipe.children = append(p.curPipe.children, child)
+	p.m.byName[child.name] = child
+	return nil
+}
+
+func wardleyParseStages(rest string) []wardleyStage {
+	var stages []wardleyStage
+	parts := strings.Split(rest, "->")
+	for i, p := range parts {
+		p = strings.TrimSpace(p)
+		pos := float64(i+1) / float64(len(parts))
+		name := p
+		if n, at, ok := strings.Cut(p, "@"); ok {
+			name = strings.TrimSpace(n)
+			if v, err := strconv.ParseFloat(strings.TrimSpace(at), 64); err == nil {
+				pos = v
+			}
+		}
+		stages = append(stages, wardleyStage{name: name, pos: pos})
+	}
+	return stages
+}
+
+func wardleyParseComponentNode(kw, rest string) (*wardleyNode, *PeleError) {
+	ldx, ldy := 0.0, 0.0
+	if idx := strings.Index(strings.ToLower(rest), " label "); idx >= 0 {
+		if lv, _, ok := wardleyParseBracketFloats(rest[idx+7:]); ok && len(lv) >= 2 {
+			ldx, ldy = lv[0], lv[1]
+		}
+		rest = strings.TrimSpace(rest[:idx])
+	}
+	coords, rem, ok := wardleyParseBracketFloats(rest)
+	if !ok || len(coords) < 2 {
+		return nil, NewPeleError("component missing coordinates", ErrorSemantic).WithDiagramType(DiagramWardley)
+	}
+	if err := wardleyCheckCoord(coords[0], coords[1]); err != nil {
+		return nil, err
+	}
+	strategy := ""
+	for _, st := range []string{"build", "buy", "outsource", "market"} {
+		tok := "(" + st + ")"
+		if i := strings.Index(strings.ToLower(rem), tok); i >= 0 {
+			strategy = st
+			rem = strings.TrimSpace(rem[:i] + " " + rem[i+len(tok):])
+		}
+	}
+	inertia := false
+	if before, ok := strings.CutSuffix(strings.ToLower(rem), " inertia"); ok {
+		inertia = true
+		rem = strings.TrimSpace(rem[:len(before)])
+	}
+	return &wardleyNode{
+		name:     strings.Trim(strings.TrimSpace(rem), `"`),
+		anchor:   kw == "anchor",
+		vis:      coords[0],
+		evo:      coords[1],
+		strategy: strategy,
+		inertia:  inertia,
+		ldx:      ldx,
+		ldy:      ldy,
+	}, nil
+}
+
+func (p *wardleyParser) handleComponentKeyword(kw, rest string) *PeleError {
+	n, err := wardleyParseComponentNode(kw, rest)
+	if err != nil {
+		return err
+	}
+	p.m.nodes = append(p.m.nodes, n)
+	p.m.byName[n.name] = n
+	return nil
+}
+
+func (p *wardleyParser) handlePipelineKeyword(rest string) *PeleError {
+	name := strings.TrimSpace(strings.TrimSuffix(rest, "{"))
+	if _, ok := p.m.byName[name]; !ok {
+		return NewPeleError("pipeline parent not found: "+name, ErrorSemantic).WithDiagramType(DiagramWardley)
+	}
+	pipe := &wardleyPipeline{parent: name}
+	p.m.pipelines = append(p.m.pipelines, pipe)
+	if strings.HasSuffix(rest, "{") {
+		p.curPipe = pipe
+	}
+	return nil
+}
+
+func (p *wardleyParser) handleEvolveKeyword(rest string, fields []string) *PeleError {
+	if len(fields) < 3 {
+		return nil
+	}
+	last := fields[len(fields)-1]
+	target, err := strconv.ParseFloat(last, 64)
+	if err != nil {
+		return nil
+	}
+	if cerr := wardleyCheckCoord(0.5, target); cerr != nil {
+		return cerr
+	}
+	name := strings.TrimSpace(strings.TrimSuffix(rest, last))
+	p.m.evolves = append(p.m.evolves, wardleyEvolve{name: strings.Trim(name, `"`), targetEvo: target})
+	return nil
+}
+
+func (p *wardleyParser) handleKeyword(kw, rest string, fields []string) (bool, *PeleError) {
+	m := p.m
+	switch kw {
+	case "title":
+		m.title = strings.Trim(rest, `"`)
+	case "size":
+		if vals, _, ok := wardleyParseBracketFloats(rest); ok && len(vals) >= 2 && vals[0] > 0 && vals[1] > 0 {
+			m.width, m.height = vals[0], vals[1]
+		}
+	case "evolution":
+		if stages := wardleyParseStages(rest); len(stages) > 0 {
+			m.stages = stages
+		}
+	case "anchor", "component":
+		return true, p.handleComponentKeyword(kw, rest)
+	case "pipeline":
+		return true, p.handlePipelineKeyword(rest)
+	case "evolve":
+		return true, p.handleEvolveKeyword(rest, fields)
+	case "note":
+		if coords, rem, ok := wardleyParseBracketFloats(rest); ok && len(coords) >= 2 {
+			if err := wardleyCheckCoord(coords[0], coords[1]); err != nil {
+				return true, err
+			}
+			m.notes = append(m.notes, wardleyNote{text: strings.Trim(rem, `"`), vis: coords[0], evo: coords[1]})
+		}
+	case "annotations":
+		if coords, _, ok := wardleyParseBracketFloats(rest); ok && len(coords) >= 2 {
+			m.annBoxSet, m.annBoxVis, m.annBoxEvo = true, coords[0], coords[1]
+		}
+	case "annotation":
+		if numStr, after, ok := strings.Cut(rest, ","); ok {
+			if coords, rem, ok := wardleyParseBracketFloats(after); ok && len(coords) >= 2 {
+				m.annotations = append(m.annotations, wardleyAnnotation{
+					num: strings.TrimSpace(numStr), vis: coords[0], evo: coords[1],
+					text: strings.Trim(strings.TrimSpace(rem), `"`),
+				})
+			}
+		}
+	case "accelerator", "deaccelerator":
+		if coords, rem, ok := wardleyParseBracketFloats(rest); ok && len(coords) >= 2 {
+			if err := wardleyCheckCoord(coords[0], coords[1]); err != nil {
+				return true, err
+			}
+			m.forces = append(m.forces, wardleyForce{name: strings.Trim(rem, `"`), accel: kw == "accelerator", vis: coords[0], evo: coords[1]})
+		}
+	default:
+		return false, nil
+	}
+	return true, nil
+}
+
+func (p *wardleyParser) handleLink(line string) {
+	linkPart, label := line, ""
+	if before, after, ok := strings.Cut(line, ";"); ok {
+		linkPart = strings.TrimSpace(before)
+		label = strings.Trim(strings.TrimSpace(after), `"`)
+	}
+	for _, op := range []string{"-.->", "+<>", "+>", "+<", "->"} {
+		if from, to, ok := strings.Cut(linkPart, op); ok {
+			p.m.links = append(p.m.links, wardleyLink{
+				from: strings.Trim(strings.TrimSpace(from), `"`), to: strings.Trim(strings.TrimSpace(to), `"`),
+				style: op, label: label,
+			})
+			return
+		}
+	}
+}
+
+func (p *wardleyParser) handleLine(line string) *PeleError {
+	m := p.m
+	if p.curPipe != nil {
+		return p.handlePipelineBody(line)
+	}
+	if strings.HasPrefix(line, "accTitle") {
+		if v := AccTitleValue(line); v != "" {
+			m.accTitle = v
+		}
+		return nil
+	}
+	if strings.HasPrefix(line, "accDescr") {
+		if v := AccDescrValue(line); v != "" {
+			m.accDescr = v
+		}
+		return nil
+	}
+	fields := strings.Fields(line)
+	kw := strings.ToLower(fields[0])
+	rest := strings.TrimSpace(line[len(fields[0]):])
+	handled, err := p.handleKeyword(kw, rest, fields)
+	if err != nil || handled {
+		return err
+	}
+	p.handleLink(line)
+	return nil
+}
+
 func parseWardleyModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
 	m := &wardleyModel{
 		title:  ctx.Title,
@@ -135,9 +359,8 @@ func parseWardleyModel(src string, ctx *ParseContext) (DiagramModel, *PeleError)
 		}
 	}
 
+	p := &wardleyParser{m: m}
 	started := false
-	var curPipe *wardleyPipeline
-
 	for rawLine := range strings.SplitSeq(src, "\n") {
 		line := strings.TrimSpace(rawLine)
 		if line == "" || strings.HasPrefix(line, "%%") || strings.HasPrefix(line, "//") {
@@ -150,197 +373,8 @@ func parseWardleyModel(src string, ctx *ParseContext) (DiagramModel, *PeleError)
 			}
 			return nil, SyntaxError(DiagramWardley, src, 0, "Expected wardley header", false, ctx.Origin)
 		}
-		if curPipe != nil {
-			if line == "}" {
-				curPipe = nil
-				continue
-			}
-			low := strings.ToLower(line)
-			if strings.HasPrefix(low, "component ") {
-				rest := strings.TrimSpace(line[len("component "):])
-				coords, rem, ok := wardleyParseBracketFloats(rest)
-				if ok && len(coords) >= 1 {
-					evo := coords[0]
-					if err := wardleyCheckCoord(0.5, evo); err != nil {
-						return nil, err
-					}
-					parent := m.byName[curPipe.parent]
-					child := &wardleyNode{name: strings.Trim(rem, `"`), vis: parent.vis, evo: evo}
-					curPipe.children = append(curPipe.children, child)
-					m.byName[child.name] = child
-				}
-			}
-			continue
-		}
-
-		if strings.HasPrefix(line, "accTitle") {
-			if v := AccTitleValue(line); v != "" {
-				m.accTitle = v
-			}
-			continue
-		}
-		if strings.HasPrefix(line, "accDescr") {
-			if v := AccDescrValue(line); v != "" {
-				m.accDescr = v
-			}
-			continue
-		}
-
-		fields := strings.Fields(line)
-		kw := strings.ToLower(fields[0])
-		rest := strings.TrimSpace(line[len(fields[0]):])
-
-		switch kw {
-		case "title":
-			m.title = strings.Trim(rest, `"`)
-			continue
-		case "size":
-			if vals, _, ok := wardleyParseBracketFloats(rest); ok && len(vals) >= 2 && vals[0] > 0 && vals[1] > 0 {
-				m.width, m.height = vals[0], vals[1]
-			}
-			continue
-		case "evolution":
-			var stages []wardleyStage
-			parts := strings.Split(rest, "->")
-			for i, p := range parts {
-				p = strings.TrimSpace(p)
-				pos := float64(i+1) / float64(len(parts))
-				name := p
-				if n, at, ok := strings.Cut(p, "@"); ok {
-					name = strings.TrimSpace(n)
-					if v, err := strconv.ParseFloat(strings.TrimSpace(at), 64); err == nil {
-						pos = v
-					}
-				}
-				stages = append(stages, wardleyStage{name: name, pos: pos})
-			}
-			if len(stages) > 0 {
-				m.stages = stages
-			}
-			continue
-		case "anchor", "component":
-			// Optional `label [dx, dy]` suffix
-			ldx, ldy := 0.0, 0.0
-			if idx := strings.Index(strings.ToLower(rest), " label "); idx >= 0 {
-				if lv, _, ok := wardleyParseBracketFloats(rest[idx+7:]); ok && len(lv) >= 2 {
-					ldx, ldy = lv[0], lv[1]
-				}
-				rest = strings.TrimSpace(rest[:idx])
-			}
-			coords, rem, ok := wardleyParseBracketFloats(rest)
-			if !ok || len(coords) < 2 {
-				return nil, NewPeleError("component missing coordinates", ErrorSemantic).WithDiagramType(DiagramWardley)
-			}
-			if err := wardleyCheckCoord(coords[0], coords[1]); err != nil {
-				return nil, err
-			}
-			strategy := ""
-			for _, st := range []string{"build", "buy", "outsource", "market"} {
-				tok := "(" + st + ")"
-				if strings.Contains(strings.ToLower(rem), tok) {
-					strategy = st
-					i := strings.Index(strings.ToLower(rem), tok)
-					rem = strings.TrimSpace(rem[:i] + " " + rem[i+len(tok):])
-				}
-			}
-			inertia := false
-			if before, ok := strings.CutSuffix(strings.ToLower(rem), " inertia"); ok {
-				inertia = true
-				rem = strings.TrimSpace(rem[:len(before)])
-			}
-			n := &wardleyNode{
-				name:     strings.Trim(strings.TrimSpace(rem), `"`),
-				anchor:   kw == "anchor",
-				vis:      coords[0],
-				evo:      coords[1],
-				strategy: strategy,
-				inertia:  inertia,
-				ldx:      ldx,
-				ldy:      ldy,
-			}
-			m.nodes = append(m.nodes, n)
-			m.byName[n.name] = n
-			continue
-		case "pipeline":
-			name := strings.TrimSpace(strings.TrimSuffix(rest, "{"))
-			if _, ok := m.byName[name]; !ok {
-				return nil, NewPeleError("pipeline parent not found: "+name, ErrorSemantic).WithDiagramType(DiagramWardley)
-			}
-			pipe := &wardleyPipeline{parent: name}
-			m.pipelines = append(m.pipelines, pipe)
-			if strings.HasSuffix(rest, "{") {
-				curPipe = pipe
-			}
-			continue
-		case "evolve":
-			// `evolve Name targetEvo`
-			if len(fields) >= 3 {
-				if target, err := strconv.ParseFloat(fields[len(fields)-1], 64); err == nil {
-					if err := wardleyCheckCoord(0.5, target); err != nil {
-						return nil, err
-					}
-					name := strings.TrimSpace(strings.TrimSuffix(rest, fields[len(fields)-1]))
-					m.evolves = append(m.evolves, wardleyEvolve{name: strings.Trim(name, `"`), targetEvo: target})
-				}
-			}
-			continue
-		case "note":
-			if coords, rem, ok := wardleyParseBracketFloats(rest); ok && len(coords) >= 2 {
-				if err := wardleyCheckCoord(coords[0], coords[1]); err != nil {
-					return nil, err
-				}
-				m.notes = append(m.notes, wardleyNote{text: strings.Trim(rem, `"`), vis: coords[0], evo: coords[1]})
-			}
-			continue
-		case "annotations":
-			if coords, _, ok := wardleyParseBracketFloats(rest); ok && len(coords) >= 2 {
-				m.annBoxSet, m.annBoxVis, m.annBoxEvo = true, coords[0], coords[1]
-			}
-			continue
-		case "annotation":
-			// `annotation 1, [0.43, 0.35] "Standardizing kettles"`
-			if numStr, after, ok := strings.Cut(rest, ","); ok {
-				if coords, rem, ok := wardleyParseBracketFloats(after); ok && len(coords) >= 2 {
-					m.annotations = append(m.annotations, wardleyAnnotation{
-						num:  strings.TrimSpace(numStr),
-						vis:  coords[0],
-						evo:  coords[1],
-						text: strings.Trim(strings.TrimSpace(rem), `"`),
-					})
-				}
-			}
-			continue
-		case "accelerator", "deaccelerator":
-			if coords, rem, ok := wardleyParseBracketFloats(rest); ok && len(coords) >= 2 {
-				if err := wardleyCheckCoord(coords[0], coords[1]); err != nil {
-					return nil, err
-				}
-				m.forces = append(m.forces, wardleyForce{
-					name:  strings.Trim(rem, `"`),
-					accel: kw == "accelerator",
-					vis:   coords[0],
-					evo:   coords[1],
-				})
-			}
-			continue
-		}
-
-		// Links: `A -> B`, `A +> B ; "label"`, `A -.-> B`
-		linkPart, label := line, ""
-		if before, after, ok := strings.Cut(line, ";"); ok {
-			linkPart = strings.TrimSpace(before)
-			label = strings.Trim(strings.TrimSpace(after), `"`)
-		}
-		for _, op := range []string{"-.->", "+<>", "+>", "+<", "->"} {
-			if from, to, ok := strings.Cut(linkPart, op); ok {
-				m.links = append(m.links, wardleyLink{
-					from:  strings.Trim(strings.TrimSpace(from), `"`),
-					to:    strings.Trim(strings.TrimSpace(to), `"`),
-					style: op,
-					label: label,
-				})
-				break
-			}
+		if err := p.handleLine(line); err != nil {
+			return nil, err
 		}
 	}
 	if !started {
