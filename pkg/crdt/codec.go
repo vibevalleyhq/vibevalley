@@ -153,7 +153,7 @@ func (d *Doc) ImportBytesWithStatus(data []byte) (bool, error) {
 	beforeVV := d.vv.Clone()
 
 	if kind == wireKindShallow && st != nil {
-		d.applyShallowStateLocked(st)
+		applyShallowState(d, st)
 	}
 
 	// Sort incoming changes by (Lamport, Peer, Counter) for optimal causal integration.
@@ -171,13 +171,13 @@ func (d *Doc) ImportBytesWithStatus(data []byte) (bool, error) {
 		if d.vv.Get(ch.ID.Peer) >= ch.endCounter() {
 			continue
 		}
-		if d.canIntegrateChangeLocked(ch) {
-			d.integrateChangeLocked(ch)
+		if canIntegrateChange(d, ch) {
+			integrateChange(d, ch)
 		} else {
 			d.pendingRemote = append(d.pendingRemote, ch)
 		}
 	}
-	d.drainPendingRemoteLocked()
+	drainPendingRemote(d)
 
 	return !d.vv.Equal(beforeVV), nil
 }

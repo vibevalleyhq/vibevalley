@@ -643,7 +643,7 @@ func (d *Doc) ApplyAnchoredReplacement(anchor TextRangeAnchor, replacement strin
 
 // ---- Remote integration ----------------------------------------------------
 
-func (d *Doc) applyShallowStateLocked(st *shallowState) {
+func applyShallowState(d *Doc, st *shallowState) {
 	if d.shallow == nil {
 		d.shallow = st.clone()
 	} else {
@@ -678,7 +678,7 @@ func (d *Doc) applyShallowStateLocked(st *shallowState) {
 	}
 }
 
-func (d *Doc) canIntegrateChangeLocked(ch *Change) bool {
+func canIntegrateChange(d *Doc, ch *Change) bool {
 	// Previous counter from same peer must already be integrated (unless shallow covers it).
 	if ch.ID.Counter > 0 && d.vv.Get(ch.ID.Peer) < ch.ID.Counter {
 		return false
@@ -691,7 +691,7 @@ func (d *Doc) canIntegrateChangeLocked(ch *Change) bool {
 	return true
 }
 
-func (d *Doc) integrateChangeLocked(ch *Change) bool {
+func integrateChange(d *Doc, ch *Change) bool {
 	if ch.Len == 0 {
 		return false
 	}
@@ -738,7 +738,7 @@ func (d *Doc) integrateChangeLocked(ch *Change) bool {
 	return true
 }
 
-func (d *Doc) drainPendingRemoteLocked() bool {
+func drainPendingRemote(d *Doc) bool {
 	changed := false
 	for {
 		progressed := false
@@ -747,8 +747,8 @@ func (d *Doc) drainPendingRemoteLocked() bool {
 			if d.vv.Get(ch.ID.Peer) >= ch.endCounter() {
 				continue // already integrated
 			}
-			if d.canIntegrateChangeLocked(ch) {
-				if d.integrateChangeLocked(ch) {
+			if canIntegrateChange(d, ch) {
+				if integrateChange(d, ch) {
 					changed = true
 				}
 				progressed = true

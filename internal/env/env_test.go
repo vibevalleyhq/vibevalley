@@ -1,7 +1,6 @@
 package env
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -9,7 +8,6 @@ import (
 	"testing"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	vdpproto "vibevalley.dev/vibevalley/internal/protocol/vdp"
 )
 
 func TestEnvRegistryMatchesCanonicalVars(t *testing.T) {
@@ -225,40 +223,5 @@ func TestAnnounceLockAuthAndSettings(t *testing.T) {
 	}
 	if k, ok := SavedDeepSeekKey(dir); !ok || k != "sk-key-1" {
 		t.Fatalf("unexpected key: %q %v", k, ok)
-	}
-
-	// Debug endpoint
-	vdp := vdpproto.VdpEndpointInfo{
-		ProtocolVersion:  vdpproto.VdpProtocolVersion,
-		Pid:              uint32(os.Getpid()),
-		Channel:          "dev",
-		AppVersion:       "0.1.0",
-		Home:             dir,
-		Port:             9222,
-		HttpUrl:          "http://127.0.0.1:9222",
-		AutomationSocket: "/tmp/vv-auto.sock",
-		Token:            "tok",
-		StartedAt:        100,
-	}
-	g, err := WriteDebugEndpoint(dir, vdp)
-	if err != nil {
-		t.Fatal(err)
-	}
-	gotVdp, ok := ReadDebugEndpoint(dir)
-	if !ok || gotVdp.Port != 9222 || gotVdp.AutomationSocket != "/tmp/vv-auto.sock" {
-		t.Fatalf("unexpected vdp: %+v %v", gotVdp, ok)
-	}
-	_ = g.Close()
-	if _, ok := ReadDebugEndpoint(dir); ok {
-		t.Fatal("expected debug.json removed")
-	}
-
-	// Ensure stale PID ignored
-	stale := vdp
-	stale.Pid = 1 << 22
-	raw, _ := json.Marshal(stale)
-	_ = os.WriteFile(DebugJSONPath(dir), raw, 0o600)
-	if _, ok := ReadDebugEndpoint(dir); ok {
-		t.Fatal("stale PID should not be read")
 	}
 }

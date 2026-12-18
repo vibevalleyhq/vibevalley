@@ -389,12 +389,12 @@ type MediaFile struct {
 }
 
 // MediaPort serves attachment, note cover/export, and media input binary HTTP routes.
-type MediaPort interface {
-	OpenAttachment(ctx context.Context, id string) (*MediaFile, *protocol.ApiError)
-	OpenNoteCover(ctx context.Context, id string) (*MediaFile, *protocol.ApiError)
-	ExportNoteHTML(ctx context.Context, id string) (string, *protocol.ApiError)
-	OpenMediaInput(ctx context.Context, id string) (*MediaFile, *protocol.ApiError)
-	UploadMediaInput(ctx context.Context, id string, contentType string, r io.Reader) (json.RawMessage, *protocol.ApiError)
+type MediaPort struct {
+	OpenAttachment   func(ctx context.Context, id string) (*MediaFile, *protocol.ApiError)
+	OpenNoteCover    func(ctx context.Context, id string) (*MediaFile, *protocol.ApiError)
+	ExportNoteHTML   func(ctx context.Context, id string) (string, *protocol.ApiError)
+	OpenMediaInput   func(ctx context.Context, id string) (*MediaFile, *protocol.ApiError)
+	UploadMediaInput func(ctx context.Context, id string, contentType string, r io.Reader) (json.RawMessage, *protocol.ApiError)
 }
 
 // GatewayPorts aggregates non-RPC HTTP ports attached to the gateway listener.
@@ -402,7 +402,7 @@ type GatewayPorts struct {
 	MCP        McpDoor
 	RemoteAuth RemoteAuth
 	UserAuth   UserAuth
-	Media      MediaPort
+	Media      *MediaPort
 	Storage    storage.Backend
 	MachineWS  http.Handler
 }

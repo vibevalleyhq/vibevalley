@@ -235,6 +235,16 @@ func (p *mockMediaPort) UploadMediaInput(_ context.Context, id string, contentTy
 	}{ID: id, Size: len(data), ContentType: contentType})
 }
 
+func (p *mockMediaPort) asMediaPort() *MediaPort {
+	return &MediaPort{
+		OpenAttachment:   p.OpenAttachment,
+		OpenNoteCover:    p.OpenNoteCover,
+		ExportNoteHTML:   p.ExportNoteHTML,
+		OpenMediaInput:   p.OpenMediaInput,
+		UploadMediaInput: p.UploadMediaInput,
+	}
+}
+
 type mockMCPDoor struct {
 	mu          sync.Mutex
 	lastHeaders map[string]string
@@ -606,7 +616,7 @@ func TestLoopbackHTTPAndSSEAndRangeAndMCP(t *testing.T) {
 	srv := newMockServer(nil)
 	media := newMockMediaPort()
 	mcp := &mockMCPDoor{}
-	ports := GatewayPorts{MCP: mcp, Media: media}
+	ports := GatewayPorts{MCP: mcp, Media: media.asMediaPort()}
 
 	// Non-loopback address rejected by Serve
 	if _, err := Serve(srv, ports, "0.0.0.0:0"); err == nil {
@@ -875,7 +885,7 @@ func TestRemoteManagerLifecyclePairingAuthRotateRevokeAndSignedMedia(t *testing.
 	srv := newMockServer(nil)
 	media := newMockMediaPort()
 	mcp := &mockMCPDoor{}
-	rm := NewRemoteManager(clock, store, srv, GatewayPorts{MCP: mcp, Media: media}, "0.9.0-test")
+	rm := NewRemoteManager(clock, store, srv, GatewayPorts{MCP: mcp, Media: media.asMediaPort()}, "0.9.0-test")
 	srv.remoteMgr = rm
 	defer func() { _ = rm.Close(context.Background()) }()
 

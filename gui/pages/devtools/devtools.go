@@ -14,7 +14,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
-	"vibevalley.dev/vibevalley/internal/env"
+	"vibevalley.dev/vibevalley/internal/client/vdp"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	debugproto "vibevalley.dev/vibevalley/internal/protocol/debug"
 
@@ -150,7 +150,7 @@ func (pg *Page) Render(s *shell.Shell) {
 										})
 									})
 								case "vdp":
-									eps := env.DiscoverLocalDebugEndpoints(nil)
+									eps := vdp.DiscoverLocalDebugEndpoints(nil)
 									design.Card(p, func() {
 										myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
 											design.SectionTitle(p, "VDP 实机探针端点", "本机隔离调试协议通道发现")

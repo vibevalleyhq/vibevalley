@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"vibevalley.dev/vibevalley/internal/env"
+	"vibevalley.dev/vibevalley/internal/client/vdp"
 	vdpproto "vibevalley.dev/vibevalley/internal/protocol/vdp"
 	"vibevalley.dev/vibevalley/pkg/nativeabi"
 	kitnet "vibevalley.dev/vibevalley/pkg/net"
@@ -230,7 +230,7 @@ func TestDebugCommandsLiveVDPGate(t *testing.T) {
 		Token:            vdpToken,
 		StartedAt:        time.Now().UnixMilli(),
 	}
-	guard, err := env.WriteDebugEndpoint(home, info)
+	guard, err := vdp.WriteDebugEndpoint(home, info)
 	if err != nil {
 		t.Fatalf("WriteDebugEndpoint: %v", err)
 	}

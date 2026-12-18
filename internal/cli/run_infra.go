@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"vibevalley.dev/vibevalley/internal/env"
+	"vibevalley.dev/vibevalley/internal/client/vdp"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	vdpproto "vibevalley.dev/vibevalley/internal/protocol/vdp"
 	"vibevalley.dev/vibevalley/pkg/nativeabi"
@@ -397,7 +397,7 @@ func runSetting(ctx context.Context, client *Client, action string, fields Setti
 	}
 }
 
-var discoverLocalVDPEndpoints = env.DiscoverLocalDebugEndpoints
+var discoverLocalVDPEndpoints = vdp.DiscoverLocalDebugEndpoints
 
 func discoverVDPList(client *Client) []vdpproto.VdpEndpointInfo {
 	var extra []string

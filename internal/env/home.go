@@ -12,7 +12,6 @@ import (
 	"sync"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	vdpproto "vibevalley.dev/vibevalley/internal/protocol/vdp"
 )
 
 const (
@@ -433,86 +432,6 @@ func AnnouncedInfo(home string) (*AnnouncedServer, bool) {
 
 func DebugJSONPath(home string) string {
 	return filepath.Join(home, DebugFile)
-}
-
-type DebugEndpointGuard struct {
-	path string
-	pid  uint32
-}
-
-func (g *DebugEndpointGuard) Path() string { return g.path }
-
-func (g *DebugEndpointGuard) Close() error {
-	if g == nil || g.path == "" {
-		return nil
-	}
-	data, err := os.ReadFile(g.path)
-	if err != nil {
-		return nil
-	}
-	var info vdpproto.VdpEndpointInfo
-	if err := json.Unmarshal(data, &info); err == nil && info.Pid == g.pid {
-		_ = os.Remove(g.path)
-	}
-	return nil
-}
-
-func WriteDebugEndpoint(home string, info vdpproto.VdpEndpointInfo) (*DebugEndpointGuard, error) {
-	body, err := json.MarshalIndent(info, "", "  ")
-	if err != nil {
-		return nil, err
-	}
-	body = append(body, '\n')
-	if err := atomicWriteFile0600(home, DebugFile, body); err != nil {
-		return nil, err
-	}
-	return &DebugEndpointGuard{path: DebugJSONPath(home), pid: info.Pid}, nil
-}
-
-func ReadDebugEndpoint(home string) (*vdpproto.VdpEndpointInfo, bool) {
-	data, err := os.ReadFile(DebugJSONPath(home))
-	if err != nil {
-		return nil, false
-	}
-	var info vdpproto.VdpEndpointInfo
-	if err := json.Unmarshal(data, &info); err != nil {
-		return nil, false
-	}
-	if !IsPIDAlive(info.Pid) {
-		return nil, false
-	}
-	return &info, true
-}
-
-func DiscoverDebugEndpointsIn(homes []string) []vdpproto.VdpEndpointInfo {
-	seen := make(map[string]struct{}, len(homes))
-	var found []vdpproto.VdpEndpointInfo
-	for _, h := range homes {
-		key := h
-		if resolved, err := filepath.EvalSymlinks(h); err == nil {
-			key = resolved
-		}
-		if _, dup := seen[key]; dup {
-			continue
-		}
-		seen[key] = struct{}{}
-		if info, ok := ReadDebugEndpoint(h); ok {
-			found = append(found, *info)
-		}
-	}
-	return found
-}
-
-func DiscoverLocalDebugEndpoints(extraHomes []string) []vdpproto.VdpEndpointInfo {
-	candidates := make([]string, 0, len(extraHomes)+5)
-	candidates = append(candidates, extraHomes...)
-	if envHome, ok := VarPath("VIBEVALLEY_HOME"); ok {
-		candidates = append(candidates, envHome)
-	}
-	for _, ch := range []ReleaseChannel{ReleaseChannelDev, ReleaseChannelAlpha, ReleaseChannelBeta, ReleaseChannelRelease} {
-		candidates = append(candidates, HomeFor(ch))
-	}
-	return DiscoverDebugEndpointsIn(candidates)
 }
 
 type savedProviderConnection struct {

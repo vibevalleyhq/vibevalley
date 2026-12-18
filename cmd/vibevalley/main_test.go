@@ -140,7 +140,7 @@ func TestBootDesktopAppWithGatewayInProcAndVDP(t *testing.T) {
 	}
 
 	// Verify VDP debug.json was written.
-	info, ok := env.ReadDebugEndpoint(home)
+	info, ok := vdp.ReadDebugEndpoint(home)
 	if !ok || info.Port == 0 || info.Token == "" {
 		t.Fatalf("expected valid VDP debug.json, got ok=%v info=%+v", ok, info)
 	}
@@ -192,7 +192,7 @@ func TestEmbeddedServerEndToEndRPCStateFeedWorkbenchAndVDPShot(t *testing.T) {
 	if !ok || announced == nil || announced.Url == "" || announced.Token == nil {
 		t.Fatalf("expected valid server.json announcement, got ok=%v info=%+v", ok, announced)
 	}
-	vdpInfo, ok := env.ReadDebugEndpoint(home)
+	vdpInfo, ok := vdp.ReadDebugEndpoint(home)
 	if !ok || vdpInfo.Port == 0 || vdpInfo.Token == "" {
 		t.Fatalf("expected valid VDP debug.json, got ok=%v info=%+v", ok, vdpInfo)
 	}
@@ -303,7 +303,7 @@ func TestEmbeddedServerEndToEndRPCStateFeedWorkbenchAndVDPShot(t *testing.T) {
 	if _, stillThere := env.AnnouncedInfo(home); stillThere {
 		t.Fatalf("expected server.json to be cleaned up on app.Close")
 	}
-	if _, stillThere := env.ReadDebugEndpoint(home); stillThere {
+	if _, stillThere := vdp.ReadDebugEndpoint(home); stillThere {
 		t.Fatalf("expected debug.json to be cleaned up on app.Close")
 	}
 }

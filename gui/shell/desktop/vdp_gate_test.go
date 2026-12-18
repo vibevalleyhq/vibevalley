@@ -12,7 +12,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/client/vdp"
-	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	vdpproto "vibevalley.dev/vibevalley/internal/protocol/vdp"
 )
@@ -73,7 +72,7 @@ func TestVDPGateAuthAll11ConvergedCommandsAndAutomationSocketDiscovery(t *testin
 	defer func() { _ = gate.Close(ctx) }()
 
 	// Verify 0600 debug.json discovery propagates MYGO_AUTOMATION socket.
-	info, ok := env.ReadDebugEndpoint(home)
+	info, ok := vdp.ReadDebugEndpoint(home)
 	if !ok || info.Token != gate.Token() || info.Port == 0 || info.AutomationSocket != "/tmp/vv-test-auto.sock" {
 		t.Fatalf("debug.json discovery mismatch: ok=%v info=%+v", ok, info)
 	}

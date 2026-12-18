@@ -44,7 +44,7 @@ type Gate struct {
 	mu           sync.RWMutex
 	listener     net.Listener
 	server       *http.Server
-	guard        *env.DebugEndpointGuard
+	guard        *DebugEndpointGuard
 	tasks        *kitcore.TaskGroup
 	endpointInfo vdpproto.VdpEndpointInfo
 }
@@ -106,7 +106,7 @@ func (g *Gate) Start(ctx context.Context, port int) (addr string, err error) {
 		Token:            g.token.Expose(),
 		StartedAt:        time.Now().UnixMilli(),
 	}
-	guard, err := env.WriteDebugEndpoint(g.homeDir, info)
+	guard, err := WriteDebugEndpoint(g.homeDir, info)
 	if err != nil {
 		_ = ln.Close()
 		return "", fmt.Errorf("vdp: write debug.json: %w", err)

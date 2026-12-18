@@ -13,10 +13,10 @@ import (
 func (d *Doc) History() ([]HistoryEntry, error) {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
-	return d.historyLocked(), nil
+	return docHistoryLocked(d), nil
 }
 
-func (d *Doc) historyLocked() []HistoryEntry {
+func docHistoryLocked(d *Doc) []HistoryEntry {
 	entries := make([]HistoryEntry, 0, len(d.allChanges))
 	for _, ch := range d.allChanges {
 		if ch.Len == 0 {
@@ -46,7 +46,7 @@ func (d *Doc) historyLocked() []HistoryEntry {
 func (d *Doc) LatestCommitMeta() *CommitMeta {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
-	entries := d.historyLocked()
+	entries := docHistoryLocked(d)
 	for _, entrie := range slices.Backward(entries) {
 		if entrie.Meta != nil {
 			m := entrie.Meta.Clone()
@@ -56,7 +56,7 @@ func (d *Doc) LatestCommitMeta() *CommitMeta {
 	return nil
 }
 
-func (d *Doc) findChangeContainingLocked(id OpID) *Change {
+func findChangeContaining(d *Doc, id OpID) *Change {
 	list := d.changesByPeer[id.Peer]
 	if len(list) == 0 {
 		return nil
@@ -83,7 +83,7 @@ func (d *Doc) findChangeContainingLocked(id OpID) *Change {
 
 // causalClosureLocked computes the exact VersionVector and ordered changes
 // causally preceding (and including) frontiers.
-func (d *Doc) causalClosureLocked(frontiers Frontiers) (VersionVector, []*Change, error) {
+func causalClosure(d *Doc, frontiers Frontiers) (VersionVector, []*Change, error) {
 	if frontiers.IsEmpty() {
 		if d.shallow != nil && !d.shallow.vv.IsEmpty() {
 			return VersionVector{}, nil, newErr(ErrShallowHistory, "cannot checkout empty frontier on shallow document")
@@ -102,7 +102,7 @@ func (d *Doc) causalClosureLocked(frontiers Frontiers) (VersionVector, []*Change
 			targetVV.Merge(d.shallow.vv)
 			continue
 		}
-		ch := d.findChangeContainingLocked(id)
+		ch := findChangeContaining(d, id)
 		if ch == nil {
 			return VersionVector{}, nil, newErr(ErrNotFound, "frontier op %s not found in oplog", id.String())
 		}
@@ -176,16 +176,16 @@ func (op *Op) RunesLenTruncate(keep int) {
 }
 
 func (d *Doc) forkAtLocked(frontiers Frontiers) (*Doc, error) {
-	_, selected, err := d.causalClosureLocked(frontiers)
+	_, selected, err := causalClosure(d, frontiers)
 	if err != nil {
 		return nil, err
 	}
 	forked := newDocWithPeer(randomPeerID())
 	if d.shallow != nil {
-		forked.applyShallowStateLocked(d.shallow.clone())
+		applyShallowState(forked, d.shallow.clone())
 	}
 	for _, ch := range selected {
-		forked.integrateChangeLocked(ch.clone())
+		integrateChange(forked, ch.clone())
 	}
 	return forked, nil
 }
