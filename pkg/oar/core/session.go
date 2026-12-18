@@ -14,8 +14,13 @@ import (
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
-type Driver interface {
+// SubagentDriver is an optional Driver extension for runtimes that can read
+// live subagent thread snapshots (implemented by ACP and Codex drivers).
+type SubagentDriver interface {
 	ReadSubagent(ctx context.Context, threadID string, turnID *string) (SubagentSnapshot, error)
+}
+
+type Driver interface {
 	SwarmSnapshot() *SwarmSnapshot
 	ReadChildTranscript(conversationID string, limit int) []ChildTranscriptStep
 	SessionTitle() *string
@@ -36,9 +41,6 @@ type Driver interface {
 // BaseDriver provides default implementations for optional Driver methods.
 type BaseDriver struct{}
 
-func (BaseDriver) ReadSubagent(_ context.Context, _ string, _ *string) (SubagentSnapshot, error) {
-	return SubagentSnapshot{}, SubagentSnapshotUnsupported()
-}
 func (BaseDriver) SwarmSnapshot() *SwarmSnapshot                             { return nil }
 func (BaseDriver) ReadChildTranscript(_ string, _ int) []ChildTranscriptStep { return nil }
 func (BaseDriver) SessionTitle() *string                                     { return nil }
@@ -475,7 +477,10 @@ func (s *CoreSession) ResumeID() *string {
 }
 
 func (s *CoreSession) ReadSubagent(ctx context.Context, threadID string, turnID *string) (SubagentSnapshot, error) {
-	return s.driver.ReadSubagent(ctx, threadID, turnID)
+	if sd, ok := s.driver.(SubagentDriver); ok {
+		return sd.ReadSubagent(ctx, threadID, turnID)
+	}
+	return SubagentSnapshot{}, SubagentSnapshotUnsupported()
 }
 
 func (s *CoreSession) Prompt(ctx context.Context, content []ContentBlock) error {

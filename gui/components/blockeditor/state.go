@@ -388,6 +388,67 @@ const (
 	DropEdgeInto   DropEdge = "into"
 )
 
+// DocMutationCallbacks groups block CRUD and tree mutation callbacks for DocContext.
+type DocMutationCallbacks struct {
+	OnUpdateBlock       func(block protocol.DocBlock)
+	OnInsertBlockAfter  func(afterBlockID string, block protocol.DocBlock)
+	OnInsertBlockBefore func(beforeBlockID string, block protocol.DocBlock)
+	OnDeleteBlock       func(blockID string)
+	OnDeleteBlocks      func(blockIDs []string)
+	OnDuplicateBlock    func(blockID string)
+	OnMoveBlock         func(blockID string, up bool)
+	OnTurnInto          func(blockID string, targetKind protocol.BlockKindType, headingLevel uint8)
+	OnIndentBlock       func(blockID string)
+	OnOutdentBlock      func(blockID string)
+	OnSplitBlock        func(blockID, beforeText, afterText string)
+	OnMergeBackward     func(blockID, currentText string) bool
+	OnDropBlock         func(draggedID, targetID string, edge DropEdge)
+}
+
+// DocEditCallbacks groups inline editing lifecycle and block selection callbacks for DocContext.
+type DocEditCallbacks struct {
+	OnStartEdit         func(blockID, initialText string)
+	OnStartEditAt       func(blockID, initialText string, caretOffset int)
+	OnDraftChange       func(blockID, markdown string)
+	OnSelectionChange   func(blockID string, startOffset, endOffset uint32)
+	OnKeyIntercept      func(blockID string, key myui.Key, mods myui.Modifiers, selStart, selEnd int, currentText string) bool
+	OnBlurEdit          func(blockID, text string)
+	OnCommitEdit        func(blockID, text string)
+	OnCancelEdit        func(blockID string)
+	OnBlockClick        func(blockID string)
+	OnTableMutate       func(blockID, op string, a, b int32, text *string)
+	OnSelectBlock       func(blockID string, shiftHeld bool)
+	OnToggleSelectBlock func(blockID string)
+	OnSelectAll         func()
+	OnClearSelection    func()
+}
+
+// DocReviewCallbacks groups inline comments and suggestion review callbacks for DocContext.
+type DocReviewCallbacks struct {
+	OnAddComment       func(blockID string, startOffset, endOffset uint32, quote string)
+	OnSelectComment    func(commentID string)
+	OnAcceptSuggestion func(suggestionID string)
+	OnRejectSuggestion func(suggestionID string)
+}
+
+// DocActionCallbacks groups menu, navigation, media lightbox, AI image, and clipboard callbacks for DocContext.
+type DocActionCallbacks struct {
+	OnInsertMenu       func(blockID string)
+	OnOpenSlashMenu    func(blockID, query string)
+	OnOpenWikilinkMenu func(blockID, query string)
+	OnNavigateNote     func(noteID string)
+	OnNavigateIssue    func(issueNumber uint32)
+	OnNavigateBlock    func(blockID string)
+	OnOpenURL          func(url string)
+	OnOpenLightbox     func(blockID, src, caption string)
+	OnAddMediaPin      func(blockID string, x, y float64, comment string)
+	OnGenerateAIImage  func(blockID, prompt string)
+	OnCopyMarkdown     func(markdown string)
+	OnCopyText         func(text string)
+	OnSendBlockToAgent func(blockID string)
+	OnShareBlockCard   func(blockID string)
+}
+
 // DocContext carries pure Props + Callbacks for the entire Block Editor tree.
 // Zero dependency on pages, shell, state, host, RPC, or CRDT IO.
 type DocContext struct {
@@ -427,60 +488,10 @@ type DocContext struct {
 	ReadHitTargets     *ReadBlockHitRegistry
 	BlockBounds        *BlockBoundsRegistry
 
-	// Block CRUD & tree mutation callbacks.
-	OnUpdateBlock       func(block protocol.DocBlock)
-	OnInsertBlockAfter  func(afterBlockID string, block protocol.DocBlock)
-	OnInsertBlockBefore func(beforeBlockID string, block protocol.DocBlock)
-	OnDeleteBlock       func(blockID string)
-	OnDeleteBlocks      func(blockIDs []string)
-	OnDuplicateBlock    func(blockID string)
-	OnMoveBlock         func(blockID string, up bool)
-	OnTurnInto          func(blockID string, targetKind protocol.BlockKindType, headingLevel uint8)
-	OnIndentBlock       func(blockID string)
-	OnOutdentBlock      func(blockID string)
-	OnSplitBlock        func(blockID, beforeText, afterText string)
-	OnMergeBackward     func(blockID, currentText string) bool
-	OnDropBlock         func(draggedID, targetID string, edge DropEdge)
-
-	// Inline editing lifecycle callbacks.
-	OnStartEdit       func(blockID, initialText string)
-	OnStartEditAt     func(blockID, initialText string, caretOffset int)
-	OnDraftChange     func(blockID, markdown string)
-	OnSelectionChange func(blockID string, startOffset, endOffset uint32)
-	OnKeyIntercept    func(blockID string, key myui.Key, mods myui.Modifiers, selStart, selEnd int, currentText string) bool
-	OnBlurEdit        func(blockID, text string)
-	OnCommitEdit      func(blockID, text string)
-	OnCancelEdit      func(blockID string)
-	OnBlockClick      func(blockID string)
-	OnTableMutate     func(blockID, op string, a, b int32, text *string)
-
-	// Inline comments & suggestion review callbacks.
-	OnAddComment       func(blockID string, startOffset, endOffset uint32, quote string)
-	OnSelectComment    func(commentID string)
-	OnAcceptSuggestion func(suggestionID string)
-	OnRejectSuggestion func(suggestionID string)
-
-	// Selection callbacks.
-	OnSelectBlock       func(blockID string, shiftHeld bool)
-	OnToggleSelectBlock func(blockID string)
-	OnSelectAll         func()
-	OnClearSelection    func()
-
-	// Menus, navigation, media lightbox, AI image & clipboard callbacks.
-	OnInsertMenu       func(blockID string)
-	OnOpenSlashMenu    func(blockID, query string)
-	OnOpenWikilinkMenu func(blockID, query string)
-	OnNavigateNote     func(noteID string)
-	OnNavigateIssue    func(issueNumber uint32)
-	OnNavigateBlock    func(blockID string)
-	OnOpenURL          func(url string)
-	OnOpenLightbox     func(blockID, src, caption string)
-	OnAddMediaPin      func(blockID string, x, y float64, comment string)
-	OnGenerateAIImage  func(blockID, prompt string)
-	OnCopyMarkdown     func(markdown string)
-	OnCopyText         func(text string)
-	OnSendBlockToAgent func(blockID string)
-	OnShareBlockCard   func(blockID string)
+	DocMutationCallbacks
+	DocEditCallbacks
+	DocReviewCallbacks
+	DocActionCallbacks
 }
 
 func (c *DocContext) effectiveMaxDepth() int {

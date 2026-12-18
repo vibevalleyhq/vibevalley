@@ -13,7 +13,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/widgets"
-	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
@@ -83,7 +82,7 @@ func (pg *Page) ensureLivePersistenceStore() *workspace.Store {
 	pg.persistInitTried = true
 	pg.mu.Unlock()
 
-	dbPath := filepath.Join(env.Home(), "shell", "state.db")
+	dbPath := filepath.Join(platform.DetectCapabilities().HomeDir, "shell", "state.db")
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
 		return nil
 	}

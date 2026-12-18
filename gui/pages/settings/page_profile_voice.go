@@ -244,7 +244,7 @@ func (pg *Page) uploadProfileAvatar(s *shell.Shell) {
 		return
 	}
 	zh := isZhLocale(s)
-	s.Host.PickFilesAsync(tr(zh, "Choose avatar image", "选择头像图片"), false, func(paths []string) {
+	s.PickFilesAsync(tr(zh, "Choose avatar image", "选择头像图片"), false, func(paths []string) {
 		if len(paths) == 0 {
 			return
 		}

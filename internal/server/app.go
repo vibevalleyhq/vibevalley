@@ -654,7 +654,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 			},
 		},
 		Storage:    backend,
-		MachineWS:  rtBridge.MachineWSHandler(remoteMgr),
+		MachineWS:  machineWSHandler(rtBridge.Machines, tasks, remoteMgr),
 	}
 	meta := &gateway.GatewayMeta{
 		FaultGate: debugSvc,

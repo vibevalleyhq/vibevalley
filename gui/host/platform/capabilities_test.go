@@ -12,20 +12,16 @@ import (
 	"image"
 	"image/color"
 	"image/png"
-	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"runtime"
-	"strings"
 	"testing"
 	"time"
 
 	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/gui/host/updater"
-	"vibevalley.dev/vibevalley/pkg/audio"
 )
 
 func TestExternalEditorDetectionAndCommandBuilding(t *testing.T) {
@@ -58,48 +54,6 @@ func TestExternalEditorDetectionAndCommandBuilding(t *testing.T) {
 	}
 	if err := OpenExternalURL("javascript:alert(1)"); err == nil {
 		t.Fatalf("expected unsupported URL scheme error")
-	}
-}
-
-func TestDesktopLoggerAndOSLog(t *testing.T) {
-	logDir := t.TempDir()
-	var console bytes.Buffer
-	dl, err := NewDesktopLogger(DesktopLogConfig{
-		LogDir:      logDir,
-		FileName:    "desktop.log",
-		Subsystem:   "dev.vibevalley.test",
-		Category:    "platform",
-		Level:       slog.LevelDebug,
-		ConsoleSink: &console,
-	})
-	if err != nil {
-		t.Fatalf("NewDesktopLogger failed: %v", err)
-	}
-	defer func() { _ = dl.Close() }()
-
-	dl.Log(context.Background(), slog.LevelInfo, "desktop.boot",
-		slog.String("channel", "dev"),
-		slog.String("api_key", "sk-secret-value-1234"),
-	)
-	if err := dl.Close(); err != nil {
-		t.Fatalf("Close desktop logger: %v", err)
-	}
-
-	raw, err := os.ReadFile(dl.LogPath)
-	if err != nil {
-		t.Fatalf("read desktop.log: %v", err)
-	}
-	if !strings.Contains(string(raw), "desktop.boot") {
-		t.Fatalf("expected log line in file, got %q", string(raw))
-	}
-	if strings.Contains(string(raw), "sk-secret-value-1234") {
-		t.Fatalf("expected secret redaction in desktop.log, got %q", string(raw))
-	}
-	if runtime.GOOS == "darwin" {
-		if !dl.OSLog.Valid() {
-			t.Fatalf("expected valid macOS os_log_t handle")
-		}
-		_ = dl.OSLog.Enabled(OsLogTypeInfo)
 	}
 }
 
@@ -298,49 +252,7 @@ func TestAppletInstallerICNSAndBridgeProtocol(t *testing.T) {
 	}
 }
 
-func TestAudioDevicesPreviewAndSystemObserver(t *testing.T) {
-	devs := EnumerateAudioDevices(context.Background())
-	if len(devs) == 0 {
-		t.Fatalf("expected at least 1 audio device")
-	}
-
-	wav, err := audio.EncodeWavF32([]float32{0, 0.25, -0.25, 0.5, -0.5, 0}, []float32{0, 0.25, -0.25, 0.5, -0.5, 0}, 16000)
-	if err != nil {
-		t.Fatalf("EncodeWavF32 failed: %v", err)
-	}
-	player := NewAudioPreviewPlayer()
-	samples, rate, err := player.PlayBytes("clip-1", wav)
-	if err != nil || samples != 6 || rate != 16000 {
-		t.Fatalf("PlayBytes failed: samples=%d rate=%d err=%v", samples, rate, err)
-	}
-	if playing, id := player.Playing(); !playing || id != "clip-1" {
-		t.Fatalf("expected clip-1 playing, got playing=%v id=%q", playing, id)
-	}
-	player.Stop()
-	if playing, _ := player.Playing(); playing {
-		t.Fatalf("expected stopped player")
-	}
-
-	// AudioCaptureSession: ring ingestion, live RMS metering, and WAV export.
-	capSess := NewAudioCaptureSession("default-input")
-	if err := capSess.StartCapture(); err != nil {
-		t.Fatalf("StartCapture failed: %v", err)
-	}
-	pcm := make([]byte, 640)
-	for i := range 320 {
-		binary.LittleEndian.PutUint16(pcm[i*2:i*2+2], uint16(8000))
-	}
-	if err := capSess.CapturePCM16(pcm); err != nil {
-		t.Fatalf("CapturePCM16 failed: %v", err)
-	}
-	if active, rms := capSess.Active(); !active || rms <= 0 {
-		t.Fatalf("expected active capture with rms > 0, got active=%v rms=%f", active, rms)
-	}
-	recordedWAV := capSess.StopCapture()
-	if len(recordedWAV) < 44+640 || string(recordedWAV[0:4]) != "RIFF" {
-		t.Fatalf("expected valid WAV output from StopCapture, got %d bytes", len(recordedWAV))
-	}
-
+func TestRemoteLayersAndSystemObserver(t *testing.T) {
 	// AppletRegistry RemoteLayer tracking.
 	reg := NewAppletRegistry()
 	reg.AttachRemoteLayer(RemoteLayer{ContextID: 7, NoteID: "n-1", Width: 640, Height: 480, Scale: 2, Kind: "CALayerHost", Attached: true})

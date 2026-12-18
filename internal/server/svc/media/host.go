@@ -13,7 +13,10 @@ import (
 	"vibevalley.dev/vibevalley/internal/store"
 )
 
-var _ domainmedia.MediaHost = (*Service)(nil)
+var (
+	_ domainmedia.MediaHost     = (*Service)(nil)
+	_ domainmedia.MediaJobStore = (*Service)(nil)
+)
 
 // Now returns the current clock timestamp in Unix milliseconds.
 func (m *Service) Now() int64 {

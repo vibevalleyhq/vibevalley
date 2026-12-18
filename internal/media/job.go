@@ -107,6 +107,7 @@ func (h *heldStore) forget(id string) (heldWork, bool) {
 // voice design, voice clone, transcription, and multimodal understanding jobs.
 type Media struct {
 	host          MediaHost
+	jobs          MediaJobStore
 	moss          Moss
 	download      Fetcher
 	held          *heldStore
@@ -123,10 +124,11 @@ type Media struct {
 }
 
 // OpenWithHost opens the Media engine owning all 7 media job kinds.
-func OpenWithHost(ctx context.Context, host MediaHost) (*Media, error) {
+func OpenWithHost(ctx context.Context, host MediaHost, jobs MediaJobStore) (*Media, error) {
 	tasks := core.NewTaskGroup(context.Background())
 	m := &Media{
 		host:          host,
+		jobs:          jobs,
 		moss:          Moss{Fetch: host.HTTP()},
 		download:      host.Download(),
 		held:          newHeldStore(heldCacheCap),
@@ -195,7 +197,7 @@ func asApiErr(err error) *protocol.ApiError {
 }
 
 func (m *Media) readJob(ctx context.Context, id string) (*Record, *protocol.ApiError) {
-	row, err := m.host.FindMediaJob(ctx, id)
+	row, err := m.jobs.FindMediaJob(ctx, id)
 	if err != nil {
 		return nil, asApiErr(err)
 	}
@@ -221,7 +223,7 @@ func (m *Media) found(ctx context.Context, id string) (Record, *protocol.ApiErro
 }
 
 func (m *Media) recent(ctx context.Context) ([]Record, error) {
-	rows, err := m.host.ListRecentMediaJobs(ctx, 200)
+	rows, err := m.jobs.ListRecentMediaJobs(ctx, 200)
 	if err != nil {
 		return nil, err
 	}
@@ -229,7 +231,7 @@ func (m *Media) recent(ctx context.Context) ([]Record, error) {
 }
 
 func (m *Media) jobsByPhases(ctx context.Context, phases []string, asc bool) ([]Record, error) {
-	rows, err := m.host.ListMediaJobsByPhases(ctx, phases, asc)
+	rows, err := m.jobs.ListMediaJobsByPhases(ctx, phases, asc)
 	if err != nil {
 		return nil, err
 	}
@@ -250,7 +252,7 @@ func (m *Media) changeWithEffects(ctx context.Context, id string, before []Phase
 	}
 	at := m.host.Now()
 	var emittedAnn *MediaAnnouncement
-	changed, err := m.host.MutateMediaJob(ctx, id, ActivePhaseStrings, maxAdmittedJobs, func(row protocol.MediaJobRow) (protocol.MediaJobMutateDecision, error) {
+	changed, err := m.jobs.MutateMediaJob(ctx, id, ActivePhaseStrings, maxAdmittedJobs, func(row protocol.MediaJobRow) (protocol.MediaJobMutateDecision, error) {
 		r, err := decodeRow(row)
 		if err != nil {
 			return protocol.MediaJobMutateDecision{}, err
@@ -305,7 +307,7 @@ func (m *Media) note(ctx context.Context, id string, patch func(*Record)) (bool,
 }
 
 func (m *Media) known(ctx context.Context, ask Ask, alike func(*Record) bool) (*Record, *protocol.ApiError) {
-	row, err := m.host.FindMediaJob(ctx, ask.id())
+	row, err := m.jobs.FindMediaJob(ctx, ask.id())
 	if err != nil {
 		return nil, asApiErr(err)
 	}
@@ -331,7 +333,7 @@ func (m *Media) admit(ctx context.Context, r Record, held *heldWork, wantStream 
 	}
 	m.scheduleMu.Lock()
 	at := m.host.Now()
-	row, admitted, err := m.host.AdmitMediaJob(ctx, r.id(), ActivePhaseStrings, maxAdmittedJobs, func(existing *protocol.MediaJobRow) (protocol.MediaJobAdmitDecision, error) {
+	row, admitted, err := m.jobs.AdmitMediaJob(ctx, r.id(), ActivePhaseStrings, maxAdmittedJobs, func(existing *protocol.MediaJobRow) (protocol.MediaJobAdmitDecision, error) {
 		if existing != nil {
 			if existing.Kind != r.Ask.Kind {
 				return protocol.MediaJobAdmitDecision{}, refusedErr("reusedId")

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	sqlite "modernc.org/sqlite"
 )
 
 // Sentinel errors for pkg/db operations.
@@ -122,12 +124,6 @@ func IsRevisionConflict(err error) bool {
 	return errors.As(err, &rc)
 }
 
-// sqliteCodeProvider matches modernc.org/sqlite.Error without hard-coupling error checks.
-type sqliteCodeProvider interface {
-	error
-	Code() int
-}
-
 const (
 	sqliteConstraintUnique     = 2067 // SQLITE_CONSTRAINT_UNIQUE
 	sqliteConstraintPrimaryKey = 1555 // SQLITE_CONSTRAINT_PRIMARYKEY
@@ -141,7 +137,7 @@ func IsUniqueViolation(err error) bool {
 	if err == nil {
 		return false
 	}
-	if sq, ok := errors.AsType[sqliteCodeProvider](err); ok {
+	if sq, ok := errors.AsType[*sqlite.Error](err); ok {
 		code := sq.Code()
 		if code == sqliteConstraintUnique || code == sqliteConstraintPrimaryKey {
 			return true
@@ -157,7 +153,7 @@ func IsForeignKeyViolation(err error) bool {
 	if err == nil {
 		return false
 	}
-	if sq, ok := errors.AsType[sqliteCodeProvider](err); ok && sq.Code() == sqliteConstraintForeignKey {
+	if sq, ok := errors.AsType[*sqlite.Error](err); ok && sq.Code() == sqliteConstraintForeignKey {
 		return true
 	}
 	msg := strings.ToLower(err.Error())
@@ -169,7 +165,7 @@ func IsBusyOrLocked(err error) bool {
 	if err == nil {
 		return false
 	}
-	if sq, ok := errors.AsType[sqliteCodeProvider](err); ok {
+	if sq, ok := errors.AsType[*sqlite.Error](err); ok {
 		base := sq.Code() & 0xff
 		if base == sqliteBusy || base == sqliteLocked {
 			return true

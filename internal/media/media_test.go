@@ -203,7 +203,7 @@ func TestUnderstandingApprovalExpiryWithManualClock(t *testing.T) {
 	host := NewFakeMediaHost(dir, clock, nil, nil)
 	host.BindScene(protocol.ProviderSceneUnderstanding, "moss", 1, "moss-vl-1.0", "test-key")
 
-	jobs, err := OpenWithHost(ctx, host)
+	jobs, err := OpenWithHost(ctx, host, host)
 	if err != nil {
 		t.Fatalf("OpenWithHost: %v", err)
 	}
@@ -310,7 +310,7 @@ func TestImageJobEndToEndRetryDownloadAndRestartRecovery(t *testing.T) {
 	host := NewFakeMediaHost(dir, clock, httpFetcher, dlFetcher)
 	host.BindScene(protocol.ProviderSceneImage, "moss", 1, "moss-image-base-1.0", "sk-key")
 
-	jobs, err := OpenWithHost(ctx, host)
+	jobs, err := OpenWithHost(ctx, host, host)
 	if err != nil {
 		t.Fatalf("OpenWithHost: %v", err)
 	}
@@ -394,7 +394,7 @@ func TestSpeechClaimGoneCancelsAsynchronously(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	host := NewFakeMediaHost(dir, NewManualClock(1_700_000_000_000), nil, nil)
-	jobs, err := OpenWithHost(ctx, host)
+	jobs, err := OpenWithHost(ctx, host, host)
 	if err != nil {
 		t.Fatalf("OpenWithHost: %v", err)
 	}

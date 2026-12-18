@@ -18,47 +18,24 @@ import (
 	"vibevalley.dev/vibevalley/pkg/voiceio"
 )
 
-type noopVoiceAudioLease struct{}
-
-func (noopVoiceAudioLease) Release() {}
-
-type stubVoiceAudioHost struct {
-	mu        sync.Mutex
-	completed uint64
+type pacedLoopbackBackend struct {
+	*voiceio.LoopbackBackend
 }
 
-func (s *stubVoiceAudioHost) ReserveOutput() (mediavoice.AudioLease, error)  { return noopVoiceAudioLease{}, nil }
-func (s *stubVoiceAudioHost) ReserveCapture() (mediavoice.AudioLease, error) { return noopVoiceAudioLease{}, nil }
-func (s *stubVoiceAudioHost) ReserveForCall() (mediavoice.AudioLease, error) { return noopVoiceAudioLease{}, nil }
-func (s *stubVoiceAudioHost) OutputReserved() bool                           { return false }
-func (s *stubVoiceAudioHost) CaptureReserved() bool                          { return false }
-func (s *stubVoiceAudioHost) StartPCM(voiceio.PcmFormat) error               { return nil }
-func (s *stubVoiceAudioHost) StartCallDuplex(voiceio.PcmFormat) error        { return nil }
-func (s *stubVoiceAudioHost) AppendBytes(pcm []byte) error {
-	s.mu.Lock()
-	s.completed += uint64(len(pcm) / 2)
-	s.mu.Unlock()
-	return nil
-}
-func (s *stubVoiceAudioHost) QueuedSeconds() float64 { return 0 }
-func (s *stubVoiceAudioHost) CompletedFrames() uint64 {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.completed
-}
-func (s *stubVoiceAudioHost) StopOutput()          {}
-func (s *stubVoiceAudioHost) CaptureStart() error  { return nil }
-func (s *stubVoiceAudioHost) CaptureRead() ([]byte, error) {
+func (b *pacedLoopbackBackend) CaptureRead(dst []byte) (int, error) {
 	time.Sleep(20 * time.Millisecond)
-	return make([]byte, 640), nil
+	n := min(len(dst), 640)
+	clear(dst[:n])
+	return n, nil
 }
-func (s *stubVoiceAudioHost) CaptureStop() {}
 
 func TestMossLiveDualBrainFastToolsImageCaptureDelegationAndEmergencyStop(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
-	mediavoice.InstallAudioHost(&stubVoiceAudioHost{})
+	mediavoice.InstallAudioHost(mediavoice.NewEngineAudioHost(voiceio.NewEngine(&pacedLoopbackBackend{
+		LoopbackBackend: voiceio.NewLoopbackBackend(),
+	})))
 
 	var (
 		receivedMu         sync.Mutex

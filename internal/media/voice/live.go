@@ -535,7 +535,7 @@ type CallAudio struct {
 	StopFn       func()
 }
 
-func newNativeCallAudio(host VoiceAudioHost, lease AudioLease) *CallAudio {
+func newNativeCallAudio(host *EngineAudioHost, lease AudioLease) *CallAudio {
 	return &CallAudio{
 		StartFn: func(rate uint32) error {
 			return host.StartCallDuplex(PcmFormat{SampleRate: rate, Channels: 1})

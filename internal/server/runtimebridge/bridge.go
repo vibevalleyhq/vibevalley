@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,8 +19,6 @@ import (
 	agentmem "vibevalley.dev/vibevalley/internal/agent/memory"
 	agentprofile "vibevalley.dev/vibevalley/internal/agent/profile"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	machineproto "vibevalley.dev/vibevalley/internal/protocol/machine"
-	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/internal/store"
 	agentcore "vibevalley.dev/vibevalley/pkg/agent/core"
 	"vibevalley.dev/vibevalley/pkg/agent/durable"
@@ -30,17 +27,12 @@ import (
 	agentruntime "vibevalley.dev/vibevalley/pkg/agent/runtime"
 	"vibevalley.dev/vibevalley/pkg/agent/tools"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
-	kitnet "vibevalley.dev/vibevalley/pkg/net"
 	"vibevalley.dev/vibevalley/pkg/oar"
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
-const (
-	defaultServerVersion = "0.1.0"
-	wsMaxFrameBytes      = 16 << 20
-	wsChannelBuffer      = 64
-)
+const defaultServerVersion = "0.1.0"
 
 // Options configures OpenBridge.
 type Options struct {
@@ -600,101 +592,6 @@ func protocolMemoryToRow(m protocol.Memory) agentmem.MemoryRow {
 		Importance: imp,
 		ReplacedBy: m.ReplacedBy,
 	}
-}
-
-func extractBearerToken(r *http.Request) string {
-	auth := strings.TrimSpace(r.Header.Get("Authorization"))
-	if len(auth) > 7 && strings.EqualFold(auth[:7], "Bearer ") {
-		return strings.TrimSpace(auth[7:])
-	}
-	return ""
-}
-
-// MachineWSHandler returns an http.Handler for `/api/v1/machine/ws` that
-// authenticates paired remote device tokens, strictly enforces
-// gateway.RemoteScopeMachine, upgrades to WebSocket via kit/net.AcceptWS, and
-// bridges bidirectional MachineWireFrame messages into Bridge.Machines.
-func (b *Bridge) MachineWSHandler(auth gateway.RemoteAuth) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if auth == nil {
-			http.Error(w, "remote machine authentication unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		if strings.TrimSpace(r.URL.Query().Get("token")) != "" {
-			http.Error(w, "query string tokens are not permitted; use Authorization: Bearer", http.StatusUnauthorized)
-			return
-		}
-		token := extractBearerToken(r)
-		if token == "" {
-			http.Error(w, "missing bearer token", http.StatusUnauthorized)
-			return
-		}
-		ident, ok := auth.AuthenticateDevice(r.Context(), token)
-		if !ok {
-			http.Error(w, "invalid device token", http.StatusUnauthorized)
-			return
-		}
-		scope, valid := gateway.ParseRemoteScope(ident.Scope)
-		if !valid || scope != gateway.RemoteScopeMachine {
-			http.Error(w, "machine scope required", http.StatusForbidden)
-			return
-		}
-
-		ws, err := kitnet.AcceptWS(w, r, &kitnet.WSAcceptOptions{
-			ReadLimit: wsMaxFrameBytes,
-		})
-		if err != nil {
-			return
-		}
-		defer func() {
-			_ = ws.CloseNormal("machine link closed")
-		}()
-
-		connCtx, cancel := context.WithCancel(r.Context())
-		defer cancel()
-
-		incoming := make(chan machineproto.MachineWireFrame, wsChannelBuffer)
-		outgoing := make(chan machineproto.MachineWireFrame, wsChannelBuffer)
-		b.Machines.AcceptConnection(incoming, outgoing)
-
-		writeDone := make(chan struct{})
-		b.tasks.Go("runtimebridge.machine_ws.writer", func(taskCtx context.Context) {
-			defer close(writeDone)
-			for {
-				select {
-				case <-connCtx.Done():
-					return
-				case <-taskCtx.Done():
-					cancel()
-					return
-				case frame, ok := <-outgoing:
-					if !ok {
-						return
-					}
-					if err := ws.WriteJSON(connCtx, frame); err != nil {
-						cancel()
-						return
-					}
-				}
-			}
-		})
-
-		for {
-			var frame machineproto.MachineWireFrame
-			if err := ws.ReadJSON(connCtx, &frame); err != nil {
-				break
-			}
-			select {
-			case incoming <- frame:
-			case <-connCtx.Done():
-				break
-			}
-		}
-
-		close(incoming)
-		cancel()
-		<-writeDone
-	})
 }
 
 // Close shuts down the machine service, execution harness, built-in runtime,

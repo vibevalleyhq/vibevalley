@@ -134,7 +134,7 @@ type speechOutput struct {
 	appendBytes   func(pcm []byte) error
 }
 
-func newNativeSpeechOutput(host VoiceAudioHost) *speechOutput {
+func newNativeSpeechOutput(host *EngineAudioHost) *speechOutput {
 	return &speechOutput{
 		format: func(rate, channels uint32) error {
 			return host.StartPCM(PcmFormat{SampleRate: rate, Channels: channels})

@@ -365,7 +365,7 @@ type asrCapture struct {
 	stop  func()
 }
 
-func newNativeASRCapture(host VoiceAudioHost, lease AudioLease) *asrCapture {
+func newNativeASRCapture(host *EngineAudioHost, lease AudioLease) *asrCapture {
 	return &asrCapture{
 		start: host.CaptureStart,
 		read:  host.CaptureRead,

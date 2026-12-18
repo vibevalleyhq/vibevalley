@@ -384,6 +384,11 @@ func (c *CatalogStore) SetRepos(items []protocol.RepoSummary) {
 	c.repos.SetData(items)
 }
 
+// InvalidateRepos marks the cached repos snapshot stale without requiring callers to import CatalogKind.
+func (c *CatalogStore) InvalidateRepos() {
+	c.Invalidate(CatalogRepos)
+}
+
 // Notes returns the cached notes index without triggering an RPC.
 func (c *CatalogStore) Notes() ([]protocol.Note, bool) {
 	if c == nil {

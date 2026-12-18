@@ -320,10 +320,18 @@ func NewDefaultShell(b *bridge.Bridge, host *platform.Host) *Shell {
 // PickFilesAsync opens a native OS file picker when running in a live desktop window.
 // Returns false in headless/unit-test mode.
 func (s *Shell) PickFilesAsync(title string, multiple bool, onPicked func(paths []string)) bool {
-	if s == nil || s.Host == nil {
+	if s == nil || s.Host == nil || !platform.IsAppRunning() || onPicked == nil {
 		return false
 	}
-	return s.Host.PickFilesAsync(title, multiple, onPicked)
+	host := s.Host
+	s.ensureTasks().Go("file-picker-dialog", func(_ context.Context) {
+		paths, err := host.PickFiles(title, multiple)
+		if err != nil || len(paths) == 0 {
+			return
+		}
+		onPicked(paths)
+	})
+	return true
 }
 
 // LocaleCode returns the active locale code ("zh" or "en"), defaulting to "zh".
