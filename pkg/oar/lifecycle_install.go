@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -382,12 +383,50 @@ type UpgradeResult struct {
 }
 
 func isPackageManagerPath(binPath string) bool {
-	lower := strings.ToLower(filepath.ToSlash(binPath))
-	return strings.Contains(lower, "/cellar/") ||
-		strings.Contains(lower, "/homebrew/") ||
-		strings.Contains(lower, "linuxbrew") ||
-		strings.Contains(lower, "/nix/store/") ||
-		strings.Contains(lower, "winget")
+	check := func(p string) bool {
+		lower := strings.ToLower(filepath.ToSlash(p))
+		return strings.Contains(lower, "/cellar/") ||
+			strings.Contains(lower, "/caskroom/") ||
+			strings.Contains(lower, "/homebrew/") ||
+			strings.Contains(lower, "linuxbrew") ||
+			strings.Contains(lower, "/nix/store/") ||
+			strings.Contains(lower, "winget")
+	}
+	if check(binPath) {
+		return true
+	}
+	if resolved, err := filepath.EvalSymlinks(binPath); err == nil && resolved != "" {
+		return check(resolved)
+	}
+	return false
+}
+
+// UpgradeDisplayCommand returns the official human-readable upgrade command for runtimeID,
+// or an empty string if the runtime has no non-interactive native/npm updater.
+func UpgradeDisplayCommand(runtimeID, binPath string) string {
+	bin := strings.TrimSpace(binPath)
+	if bin == "" {
+		if spec, ok := core.LookupRuntimeSpec(runtimeID); ok && spec.Binary != "" {
+			bin = spec.Binary
+		} else {
+			bin = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(runtimeID)), "acp:")
+		}
+	}
+	cmdArgs, _ := nativeUpgradeCommand(runtimeID, core.Installation{Kind: core.InstallAvailable, Path: bin})
+	if len(cmdArgs) == 0 {
+		return ""
+	}
+	return strings.Join(cmdArgs, " ")
+}
+
+func lastMeaningfulOutputLine(output string) string {
+	lines := strings.Split(strings.ReplaceAll(output, "\r\n", "\n"), "\n")
+	for _, rawLine := range slices.Backward(lines) {
+		if line := strings.TrimSpace(rawLine); line != "" {
+			return line
+		}
+	}
+	return ""
 }
 
 // CheckRuntimeUpdate inspects the installed runtime and reports whether it is managed by a package manager
@@ -491,14 +530,18 @@ func UpgradeRuntime(ctx context.Context, rt core.Runtime, opts UpgradeOptions) U
 	output := string(outBytes)
 	if err != nil {
 		if uCtx.Err() == context.DeadlineExceeded {
-			return UpgradeResult{Kind: "failed", Reason: "timed_out", Output: output}
+			return UpgradeResult{Kind: "failed", Reason: "timed_out", Detail: "upgrade command timed out", Output: output}
 		}
 		var code *int
 		if ee, ok := err.(*exec.ExitError); ok {
 			c := ee.ExitCode()
 			code = &c
 		}
-		return UpgradeResult{Kind: "failed", Reason: "unknown", ExitCode: code, Output: output}
+		detail := lastMeaningfulOutputLine(output)
+		if detail == "" {
+			detail = err.Error()
+		}
+		return UpgradeResult{Kind: "failed", Reason: "unknown", ExitCode: code, Detail: detail, Output: output}
 	}
 
 	after := rt.Installation(ctx)

@@ -69,3 +69,57 @@ func TestRuntimeOarLifecycleAndInventorySections(t *testing.T) {
 		t.Fatalf("untracked %v static %v", tt.Untracked(), tt.StaticEffects())
 	}
 }
+
+func TestRuntimeFirstScreenShowsUpdateAndInstallActions(t *testing.T) {
+	installed := protocol.RuntimeInfo{
+		Id:           "claude",
+		Preset:       protocol.RuntimePreset{Id: "claude", Label: "Claude Code"},
+		Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{Command: "/usr/local/bin/claude", Version: new("1.0.0"), Via: protocol.ViaExecutable}),
+		Settings:     protocol.RuntimeSettings{Enabled: true},
+	}
+	missing := protocol.RuntimeInfo{
+		Id:           "codex",
+		Preset:       protocol.RuntimePreset{Id: "codex", Label: "Codex"},
+		Installation: protocol.NewInstallationNotFound(),
+	}
+	bundled := protocol.RuntimeInfo{
+		Id:           "vivian",
+		Preset:       protocol.RuntimePreset{Id: "vivian", Label: "Vivian"},
+		Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{Command: "(built in)", Version: new("1.0.0")}),
+		Settings:     protocol.RuntimeSettings{Enabled: true},
+	}
+
+	st := New()
+	st.SeedRuntimes([]protocol.RuntimeInfo{installed, missing, bundled}, "claude")
+	sh := shell.NewShell(nil, nil, false)
+	t.Cleanup(sh.Close)
+
+	tt := myui.NewTester(func() {
+		myui.Column().Style(style.Width(800)).Children(func() {
+			renderRuntimesSidebarHeader(sh, design.LightPalette, st, []protocol.RuntimeInfo{installed, missing, bundled})
+			renderRuntimesDetailTopBar(sh, design.LightPalette, st, &installed, true, false)
+			renderRuntimeSetup(sh, design.LightPalette, st, installed)
+			renderRuntimeSetup(sh, design.LightPalette, st, missing)
+			renderRuntimeSetup(sh, design.LightPalette, st, bundled)
+		})
+	}, 800, 600)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+
+	for _, want := range []string{
+		"runtimes-upgrade-all",
+		"runtime-topbar-upgrade-claude",
+		"runtime-upgrade-claude",
+		"runtime-install-codex",
+	} {
+		if _, ok := tt.Find(want); !ok {
+			t.Fatalf("expected %q to be mounted on first screen", want)
+		}
+	}
+	if _, ok := tt.Find("runtime-upgrade-vivian"); ok {
+		t.Fatalf("bundled vivian runtime must not render CLI upgrade button")
+	}
+	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
+		t.Fatalf("untracked %v static %v", tt.Untracked(), tt.StaticEffects())
+	}
+}

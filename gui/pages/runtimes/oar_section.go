@@ -192,37 +192,16 @@ func convertToolInventory(res oar.InventoryResult[oar.ToolEntry]) chat.RuntimeIn
 	}
 }
 
-func nativeUpgradeDisplayCommand(rtID, binPath string) string {
-	bin := strings.TrimSpace(binPath)
-	if bin == "" {
-		if spec, ok := core.LookupRuntimeSpec(rtID); ok && spec.Binary != "" {
-			bin = spec.Binary
-		} else {
-			bin = rtID
-		}
-	}
-	switch strings.TrimPrefix(strings.ToLower(strings.TrimSpace(rtID)), "acp:") {
-	case "claude", "codex", "antigravity", "grok":
-		return bin + " update"
-	case "kimi":
-		return bin + " upgrade -y"
-	case "opencode":
-		return bin + " upgrade"
-	case "pi":
-		return "npm install -g --ignore-scripts @earendil-works/pi-coding-agent@latest"
-	case "dsh":
-		return "npm install -g @deepseek-ai/dsh@latest"
-	case "codebuddy":
-		return "npm install -g @tencent-ai/codebuddy-code@latest"
-	case "minimax-code":
-		return "npm install -g @minimax-ai/code@latest"
-	default:
-		return ""
-	}
+type runtimeLifecycleSummary struct {
+	installed    bool
+	installedVer string
+	binPath      string
+	upgradeCmd   string
+	verReport    core.SuggestedVersionReport
+	plan         oar.InstallPlan
 }
 
-func renderRuntimeOarSections(s *shell.Shell, p design.Palette, st *Page, rt protocol.RuntimeInfo) {
-	zh := (s == nil || s.Locale != protocol.LocaleEn)
+func computeRuntimeLifecycleSummary(rt protocol.RuntimeInfo) runtimeLifecycleSummary {
 	installed := rt.Installation.Status == protocol.InstallationStatusAvailable
 	var installedVer, binPath string
 	var oarInst core.Installation
@@ -239,16 +218,26 @@ func renderRuntimeOarSections(s *shell.Shell, p design.Palette, st *Page, rt pro
 	} else {
 		oarInst = core.Installation{Kind: core.InstallNotInstalled}
 	}
-
-	verReport := core.CheckSuggestedVersion(rt.Id, oarInst)
-	plan := oar.PlanRuntimeInstall(rt.Id, oar.InstallOptions{})
-	installCmd := ""
-	if len(plan.Steps) > 0 {
-		installCmd = plan.Steps[0].Display
-	}
 	upgradeCmd := ""
 	if installed {
-		upgradeCmd = nativeUpgradeDisplayCommand(rt.Id, binPath)
+		upgradeCmd = oar.UpgradeDisplayCommand(rt.Id, binPath)
+	}
+	return runtimeLifecycleSummary{
+		installed:    installed,
+		installedVer: installedVer,
+		binPath:      binPath,
+		upgradeCmd:   upgradeCmd,
+		verReport:    core.CheckSuggestedVersion(rt.Id, oarInst),
+		plan:         oar.PlanRuntimeInstall(rt.Id, oar.InstallOptions{}),
+	}
+}
+
+func renderRuntimeOarSections(s *shell.Shell, p design.Palette, st *Page, rt protocol.RuntimeInfo) {
+	zh := (s == nil || s.Locale != protocol.LocaleEn)
+	sum := computeRuntimeLifecycleSummary(rt)
+	installCmd := ""
+	if len(sum.plan.Steps) > 0 {
+		installCmd = sum.plan.Steps[0].Display
 	}
 	authStatus := ""
 	if rt.Usage != nil {
@@ -271,19 +260,19 @@ func renderRuntimeOarSections(s *shell.Shell, p design.Palette, st *Page, rt pro
 		chat.RuntimeLifecycleCard(p, chat.RuntimeLifecycleCardProps{
 			RuntimeID:         rt.Id,
 			RuntimeLabel:      rt.Preset.Label,
-			Installed:         installed,
-			InstalledVersion:  installedVer,
-			BinaryPath:        binPath,
-			SuggestedVersion:  verReport.SuggestedVersion,
-			MeetsSuggestion:   verReport.MeetsSuggestion,
-			UpgradeSuggested:  verReport.UpgradeSuggested,
-			VersionReason:     verReport.Reason,
-			InstallKind:       plan.Kind,
+			Installed:         sum.installed,
+			InstalledVersion:  sum.installedVer,
+			BinaryPath:        sum.binPath,
+			SuggestedVersion:  sum.verReport.SuggestedVersion,
+			MeetsSuggestion:   sum.verReport.MeetsSuggestion,
+			UpgradeSuggested:  sum.verReport.UpgradeSuggested,
+			VersionReason:     sum.verReport.Reason,
+			InstallKind:       sum.plan.Kind,
 			InstallCommand:    installCmd,
-			InstallSource:     plan.Source,
-			UnsupportedReason: string(plan.Reason),
-			UnsupportedDetail: plan.Detail,
-			UpgradeCommand:    upgradeCmd,
+			InstallSource:     sum.plan.Source,
+			UnsupportedReason: string(sum.plan.Reason),
+			UnsupportedDetail: sum.plan.Detail,
+			UpgradeCommand:    sum.upgradeCmd,
 			AuthStatus:        authStatus,
 			LoginURL:          life.loginURL,
 			DeviceCode:        life.deviceCode,

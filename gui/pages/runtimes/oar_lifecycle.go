@@ -2,6 +2,8 @@ package runtimes
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -122,8 +124,64 @@ func runOarInstallAsync(s *shell.Shell, st *Page, rtID string, zh bool) {
 	})
 }
 
+func lastOutputLine(output string) string {
+	lines := strings.Split(strings.ReplaceAll(output, "\r\n", "\n"), "\n")
+	for _, rawLine := range slices.Backward(lines) {
+		if line := strings.TrimSpace(rawLine); line != "" {
+			return line
+		}
+	}
+	return ""
+}
+
+func runUpgradeAllInstalledAsync(s *shell.Shell, st *Page, list []protocol.RuntimeInfo, zh bool) {
+	if s == nil || s.Bridge == nil {
+		return
+	}
+	started := 0
+	for _, rt := range list {
+		sum := computeRuntimeLifecycleSummary(rt)
+		if !sum.installed || sum.upgradeCmd == "" {
+			continue
+		}
+		if snapshotOarLifecycle(st, rt.Id).busyAction != "" {
+			continue
+		}
+		runOarUpgradeAsync(s, st, rt.Id, zh)
+		started++
+	}
+	if started == 0 {
+		s.NotifyInfo(
+			design.PickLocale(zh, "暂无可更新运行时", "No upgradable runtimes"),
+			design.PickLocale(zh, "已安装的外部 CLI 运行时均未在可更新状态或正在升级中。", "No installed CLI runtimes can be upgraded right now."),
+		)
+	}
+}
+
+func anyRuntimeUpgrading(st *Page, list []protocol.RuntimeInfo) bool {
+	for _, rt := range list {
+		if snapshotOarLifecycle(st, rt.Id).busyAction == "upgrade" {
+			return true
+		}
+	}
+	return false
+}
+
+func hasUpgradableRuntime(list []protocol.RuntimeInfo) bool {
+	for _, rt := range list {
+		sum := computeRuntimeLifecycleSummary(rt)
+		if sum.installed && sum.upgradeCmd != "" {
+			return true
+		}
+	}
+	return false
+}
+
 func runOarUpgradeAsync(s *shell.Shell, st *Page, rtID string, zh bool) {
 	if s == nil || s.Bridge == nil || strings.TrimSpace(rtID) == "" {
+		return
+	}
+	if snapshotOarLifecycle(st, rtID).busyAction != "" {
 		return
 	}
 	updateOarLifecycle(st, rtID, func(l *runtimeOarLifecycle) {
@@ -140,10 +198,13 @@ func runOarUpgradeAsync(s *shell.Shell, st *Page, rtID string, zh bool) {
 				l.message = err.Error()
 				l.isError = true
 			})
+			s.NotifyError(design.PickLocale(zh, "运行时升级失败", "Runtime upgrade failed"), errors.New(rtID+": "+err.Error()))
 			s.MarkDirty()
 			return
 		}
 		applyRuntimeUpdate(s, st, res.Runtime)
+		var notifyMsg string
+		var notifyErr bool
 		updateOarLifecycle(st, rtID, func(l *runtimeOarLifecycle) {
 			l.busyAction = ""
 			switch res.Kind {
@@ -164,12 +225,22 @@ func runOarUpgradeAsync(s *shell.Shell, st *Page, rtID string, zh bool) {
 			default:
 				msg := strings.TrimSpace(res.Detail)
 				if msg == "" {
+					msg = lastOutputLine(res.Output)
+				}
+				if msg == "" {
 					msg = design.PickLocale(zh, "升级失败: ", "Upgrade failed: ") + res.Kind
 				}
 				l.message = msg
 				l.isError = true
 			}
+			notifyMsg = l.message
+			notifyErr = l.isError
 		})
+		if notifyErr {
+			s.NotifyError(design.PickLocale(zh, "运行时升级失败", "Runtime upgrade failed"), errors.New(rtID+": "+notifyMsg))
+		} else if notifyMsg != "" {
+			s.NotifyInfo(rtID, notifyMsg)
+		}
 		s.MarkDirty()
 	})
 }
