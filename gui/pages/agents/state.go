@@ -464,48 +464,6 @@ func adoptAgentTemplate(s *shell.Shell, st *Page, tpl protocol.AgentTemplate, ru
 	st.adoptTemplateOptimistic(s, tpl, runtimeID)
 }
 
-func mergeSessionAgents(s *shell.Shell, existing []protocol.Agent) []protocol.Agent {
-	if s == nil || s.Bridge == nil {
-		return existing
-	}
-	sessionsSlice := s.Bridge.Sessions()
-	if sessionsSlice == nil || len(sessionsSlice.Sessions) == 0 {
-		return existing
-	}
-	seenID := make(map[string]bool, len(existing))
-	seenName := make(map[string]bool, len(existing))
-	for _, ag := range existing {
-		seenID[ag.Id] = true
-		seenName[strings.ToLower(ag.Name)] = true
-	}
-	out := existing
-	for _, sess := range sessionsSlice.Sessions {
-		if sess.FreeUser || strings.TrimSpace(sess.Name) == "" {
-			continue
-		}
-		id := sess.Id
-		if sess.Profile != nil && *sess.Profile != "" {
-			id = *sess.Profile
-		}
-		if seenID[id] || seenName[strings.ToLower(sess.Name)] {
-			continue
-		}
-		seenID[id] = true
-		seenName[strings.ToLower(sess.Name)] = true
-		out = append(out, protocol.Agent{
-			Id:      id,
-			Code:    fmt.Sprintf("W-%02d", len(out)+1),
-			Name:    sess.Name,
-			Role:    protocol.AgentRoleWorker,
-			Mode:    protocol.AgentExecutionModeManaged,
-			Duty:    sess.Brief,
-			Enabled: true,
-			Runtime: sess.Runtime,
-		})
-	}
-	return out
-}
-
 func filterAgentsByQuery(list []protocol.Agent, runtimes map[string]protocol.RuntimeInfo, needle string) []protocol.Agent {
 	if needle == "" {
 		return list

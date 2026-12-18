@@ -590,4 +590,23 @@ func TestNonNilJSONV2WireParity(t *testing.T) {
 			t.Fatalf("MCPServerHTTP mismatch:\nwant: %s\ngot:  %s", want, got)
 		}
 	})
+
+	t.Run("AgentDefaultsZeroLookAndEnums", func(t *testing.T) {
+		raw := mustMarshal(t, Agent{
+			Id:      "vivian",
+			Name:    "Vivian",
+			Runtime: "kimi",
+			Look:    Look{Avatar: new("avatar-orchestrator")},
+		})
+		var decoded Agent
+		if err := json.Unmarshal(raw, &decoded); err != nil {
+			t.Fatalf("unmarshal Agent with defaulted Look: %v (raw=%s)", err, raw)
+		}
+		if decoded.Look.Build != BuildBiped || decoded.Look.Head != HeadRounded {
+			t.Fatalf("expected default Look build/head, got %+v", decoded.Look)
+		}
+		if decoded.Role != AgentRoleWorker || decoded.Mode != AgentExecutionModeManaged || decoded.PersonaMode != PersonaModeAppend {
+			t.Fatalf("expected default enums, got role=%q mode=%q personaMode=%q", decoded.Role, decoded.Mode, decoded.PersonaMode)
+		}
+	})
 }

@@ -51,7 +51,6 @@ func buildAgentsSnapshot(s *shell.Shell, st *Page) agentsViewSnapshot {
 	createRuntime := st.createRuntime
 	st.mu.Unlock()
 
-	allAgents = mergeSessionAgents(s, allAgents)
 	rtMap := make(map[string]protocol.RuntimeInfo, len(allRuntimes))
 	for _, rt := range allRuntimes {
 		rtMap[rt.Id] = rt

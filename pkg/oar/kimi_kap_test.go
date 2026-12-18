@@ -74,3 +74,33 @@ func TestParseKimiKapModels(t *testing.T) {
 		}
 	})
 }
+
+func TestHasRequiredKapCapabilities(t *testing.T) {
+	realKimi210Meta := json.RawMessage(`{
+		"kimi_agent_protocol_version": "1.0.0",
+		"server_version": "2.10.1",
+		"capabilities": {
+			"websocket": true,
+			"file_upload": true,
+			"feedback": true,
+			"fs_query": true,
+			"mcp": true,
+			"tasks": true,
+			"interactions_list": true,
+			"session_wait": true,
+			"agent_close": true,
+			"session_continue": true
+		}
+	}`)
+	if !HasRequiredKapCapabilities(realKimi210Meta) {
+		t.Fatalf("expected real kimi 2.10.1 /api/v1/meta capabilities to be accepted")
+	}
+	missingTasks := json.RawMessage(`{"capabilities":{"websocket":true,"tasks":false}}`)
+	if HasRequiredKapCapabilities(missingTasks) {
+		t.Fatalf("expected missing tasks capability to be rejected")
+	}
+	missingWS := json.RawMessage(`{"capabilities":{"websocket":false,"tasks":true}}`)
+	if HasRequiredKapCapabilities(missingWS) {
+		t.Fatalf("expected missing websocket capability to be rejected")
+	}
+}

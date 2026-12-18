@@ -42,9 +42,6 @@ var (
 var RequiredKapCapabilities = []string{
 	"websocket",
 	"tasks",
-	"session_ephemeral_mcp",
-	"session_append_system_prompt",
-	"steer_parent_correlation",
 }
 
 var kimiKapManagedFlags = []string{
@@ -708,10 +705,13 @@ func openKimiKapSession(ctx context.Context, binary string, opts core.SessionOpt
 	}
 	var authState struct {
 		Authenticated *bool  `json:"authenticated"`
+		ModelsReady   *bool  `json:"models_ready"`
 		Status        string `json:"status"`
 	}
 	_ = json.Unmarshal(authData, &authState)
-	if (authState.Authenticated != nil && !*authState.Authenticated) || authState.Status == "unauthenticated" {
+	if (authState.Authenticated != nil && !*authState.Authenticated) ||
+		(authState.ModelsReady != nil && !*authState.ModelsReady) ||
+		authState.Status == "unauthenticated" {
 		cleanupOnFail(nil, "")
 		return nil, core.NotAvailableError("Kimi is not authenticated; run `kimi login` first")
 	}

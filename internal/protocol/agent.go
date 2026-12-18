@@ -320,8 +320,8 @@ type Look struct {
 	Species      *Species          `json:"species"`
 	Outfit       *Outfit           `json:"outfit"`
 	Orchestrator *OrchestratorLook `json:"orchestrator"`
-	Build        Build             `json:"build"`
-	Head         Head              `json:"head"`
+	Build        Build             `json:"build,omitempty"`
+	Head         Head              `json:"head,omitempty"`
 	Body         string            `json:"body"`
 	Trim         string            `json:"trim"`
 	Hat          string            `json:"hat"`
@@ -410,8 +410,20 @@ type Agent struct {
 func (a Agent) MarshalJSON() ([]byte, error) {
 	type alias Agent
 	cp := alias(a)
+	if cp.Role == "" {
+		cp.Role = AgentRoleWorker
+	}
 	if cp.Mode == "" {
 		cp.Mode = AgentExecutionModeManaged
+	}
+	if cp.PersonaMode == "" {
+		cp.PersonaMode = PersonaModeAppend
+	}
+	if cp.Look.Build == "" {
+		cp.Look.Build = BuildBiped
+	}
+	if cp.Look.Head == "" {
+		cp.Look.Head = HeadRounded
 	}
 	cp.Skills = NonNilSlice(cp.Skills)
 	cp.Toolsets = NonNilSlice(cp.Toolsets)
