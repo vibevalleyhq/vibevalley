@@ -967,3 +967,39 @@ func TestOarYoloNativePermissionsAndMultiQuestionRedaction(t *testing.T) {
 		t.Fatalf("expected non-secret selection preserved, got %+v", redacted)
 	}
 }
+
+func TestReadAuthStatusKimiCodeOAuth(t *testing.T) {
+	home := t.TempDir()
+	binDir := filepath.Join(home, ".kimi-code", "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatalf("mkdir bin: %v", err)
+	}
+	binPath := filepath.Join(binDir, "kimi")
+	if err := os.WriteFile(binPath, []byte("#!/bin/sh\necho 2.10.1\n"), 0o755); err != nil {
+		t.Fatalf("write fake kimi: %v", err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", "/usr/bin:/bin")
+	t.Setenv("KIMI_API_KEY", "")
+	t.Setenv("MOONSHOT_API_KEY", "")
+	core.SetBinary("kimi", "")
+
+	rt := NewKimiRuntime()
+	before := ReadAuthStatus(t.Context(), rt, AuthStatusOptions{HomeDir: home})
+	if before.Kind != "logged_out" {
+		t.Fatalf("expected logged_out before oauth dir populated, got %+v", before)
+	}
+
+	oauthDir := filepath.Join(home, ".kimi-code", "oauth")
+	if err := os.MkdirAll(oauthDir, 0o700); err != nil {
+		t.Fatalf("mkdir oauth: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(oauthDir, "kimi-code"), []byte("{}"), 0o600); err != nil {
+		t.Fatalf("write oauth: %v", err)
+	}
+
+	after := ReadAuthStatus(t.Context(), rt, AuthStatusOptions{HomeDir: home})
+	if after.Kind != "logged_in" || after.Source != "~/.kimi-code/oauth" {
+		t.Fatalf("expected logged_in from ~/.kimi-code/oauth, got %+v", after)
+	}
+}

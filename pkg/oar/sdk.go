@@ -544,7 +544,7 @@ var builtinRuntimeDescriptors = []RuntimeDescriptor{
 		UpgradeSubcmd:    []string{"upgrade", "-y"},
 		HasSkillCatalog:  true,
 		ProjectSkillDirs: []string{".kimi/skills", ".agents/skills"},
-		UserSkillDirs:    []string{".kimi/skills"},
+		UserSkillDirs:    []string{".kimi-code/skills", ".kimi/skills"},
 	},
 	{
 		ID: "grok",

@@ -793,11 +793,31 @@ func ReadAuthStatus(ctx context.Context, rt core.Runtime, opts AuthStatusOptions
 			return AuthStatus{Kind: "logged_out", Source: "codex login status", Detail: text}
 		}
 	case "kimi":
-		kimiShare := filepath.Join(home, ".kimi", "credentials")
-		if entries, err := os.ReadDir(kimiShare); err == nil && len(entries) > 0 {
-			return AuthStatus{Kind: "logged_in", Source: "~/.kimi/credentials", Account: &LoginAccount{Credential: "account"}}
+		if strings.TrimSpace(getenv("KIMI_API_KEY")) != "" || strings.TrimSpace(getenv("MOONSHOT_API_KEY")) != "" {
+			return AuthStatus{
+				Kind:    "logged_in",
+				Source:  "env:KIMI_API_KEY",
+				Account: &LoginAccount{Credential: "api_key", Method: "apiKey"},
+			}
 		}
-		return AuthStatus{Kind: "logged_out", Source: "~/.kimi/credentials"}
+		for _, candidate := range []struct {
+			rel    string
+			source string
+			method string
+		}{
+			{filepath.Join(".kimi-code", "oauth"), "~/.kimi-code/oauth", "oauth"},
+			{filepath.Join(".kimi-code", "credentials"), "~/.kimi-code/credentials", "account"},
+			{filepath.Join(".kimi", "credentials"), "~/.kimi/credentials", "account"},
+		} {
+			if entries, err := os.ReadDir(filepath.Join(home, candidate.rel)); err == nil && len(entries) > 0 {
+				return AuthStatus{
+					Kind:    "logged_in",
+					Source:  candidate.source,
+					Account: &LoginAccount{Credential: "account", Method: candidate.method},
+				}
+			}
+		}
+		return AuthStatus{Kind: "logged_out", Source: "~/.kimi-code/oauth"}
 	}
 
 	return AuthStatus{Kind: "unknown", Source: rt.ID(), Detail: "runtime does not expose a non-interactive auth status check"}

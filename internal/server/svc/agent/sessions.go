@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	agentprofile "vibevalley.dev/vibevalley/internal/agent/profile"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/pkg/core"
@@ -681,7 +682,7 @@ func (a *Service) MachineList(ctx context.Context) []protocol.Machine {
 	st := protocol.MachineStatusOnline
 	host := cachedLocalHost()
 	a.mu.Lock()
-	rts := append([]string(nil), a.presets.RuntimeIDs...)
+	rts := slices.Clone(agentprofile.LoadRuntimePresets("zh").RuntimeIDs)
 	remoteFn := a.remoteMachines
 	a.mu.Unlock()
 	out := []protocol.Machine{{

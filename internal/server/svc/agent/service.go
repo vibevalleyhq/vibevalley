@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/assets"
+	agentprofile "vibevalley.dev/vibevalley/internal/agent/profile"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/server/servertest"
@@ -23,14 +24,6 @@ import (
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/pkg/core"
 )
-
-type runtimePresetsAsset struct {
-	DefaultSettings protocol.RuntimeSettings           `json:"defaultSettings"`
-	FallbackPreset  protocol.RuntimePreset             `json:"fallbackPreset"`
-	RuntimePresets  []protocol.RuntimePreset           `json:"runtimePresets"`
-	RuntimeSupport  map[string]protocol.RuntimeSupport `json:"runtimeSupport"`
-	RuntimeIDs      []string                           `json:"runtimeIds"`
-}
 
 type templateAgentJSON struct {
 	ID          string                     `json:"id"`
@@ -93,7 +86,6 @@ type Service struct {
 	mcpURL      func() string
 	startedAt   int64
 
-	presets         runtimePresetsAsset
 	runtimeSettings map[string]protocol.RuntimeSettings
 	probeCache      map[string]protocol.RuntimeInfo
 	probedAll       bool
@@ -144,7 +136,7 @@ func (a *Service) RefreshVivianStatus(hasKey bool) {
 	a.mu.Lock()
 	live := a.liveRuntime
 	fake := a.fakeRuntime
-	settings := a.presets.DefaultSettings
+	settings := agentprofile.LoadRuntimePresets("zh").DefaultSettings
 	if saved, ok := a.runtimeSettings["vivian"]; ok {
 		settings = saved
 	}
@@ -220,7 +212,6 @@ func Open(ctx context.Context, deps Deps) *Service {
 		},
 		addedTemplates: make(map[string]protocol.AgentTemplate),
 	}
-	svc.loadPresets()
 	svc.loadRuntimeSettings()
 	svc.loadMcpState()
 	svc.loadAddedTemplates()
@@ -238,18 +229,6 @@ func (a *Service) nowMS() int64 {
 
 func (a *Service) notifySlices(ctx context.Context, mask protocol.SliceMask) {
 	a.syncSlices.Sync(ctx, mask)
-}
-
-func (a *Service) loadPresets() {
-	if p, err := assets.ReadServerJSON[runtimePresetsAsset]("agent/presets.json"); err == nil {
-		a.presets = p
-		return
-	}
-	a.presets = runtimePresetsAsset{
-		DefaultSettings: protocol.RuntimeSettings{Enabled: true, Env: map[string]string{}},
-		RuntimeSupport:  map[string]protocol.RuntimeSupport{},
-		RuntimeIDs:      []string{"claude", "codex", "vivian"},
-	}
 }
 
 func (a *Service) skillsDir() string    { return filepath.Join(a.home, "skills") }

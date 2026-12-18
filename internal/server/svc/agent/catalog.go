@@ -13,6 +13,7 @@ import (
 
 	"github.com/goccy/go-yaml"
 	"vibevalley.dev/vibevalley/assets"
+	agentprofile "vibevalley.dev/vibevalley/internal/agent/profile"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/pkg/core"
@@ -261,23 +262,9 @@ func (a *Service) SkillDelete(ctx context.Context, id string) *protocol.ApiError
 
 func (a *Service) runtimeInfoLocked(id string) protocol.RuntimeInfo {
 	id = NormalizeRuntimeAlias(id)
-	preset := a.presets.FallbackPreset
-	preset.Id = id
-	preset.Label = id
-	for _, p := range a.presets.RuntimePresets {
-		if p.Id == id {
-			preset = p
-			break
-		}
-	}
-	sup, ok := a.presets.RuntimeSupport[id]
-	if !ok {
-		sup = protocol.RuntimeSupport{
-			Refused:      map[protocol.SessionOption]string{},
-			Capabilities: []protocol.RuntimeCapability{},
-		}
-	}
-	settings := a.presets.DefaultSettings
+	preset := agentprofile.PresetOf(id, "zh")
+	sup := agentprofile.SupportOf(id, "zh")
+	settings := agentprofile.LoadRuntimePresets("zh").DefaultSettings
 	if saved, ok := a.runtimeSettings[id]; ok {
 		settings = saved
 	}
@@ -337,8 +324,9 @@ func (a *Service) RuntimeList(ctx context.Context) []protocol.RuntimeInfo {
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	out := make([]protocol.RuntimeInfo, 0, len(a.presets.RuntimeIDs))
-	for _, id := range a.presets.RuntimeIDs {
+	runtimeIDs := agentprofile.LoadRuntimePresets("zh").RuntimeIDs
+	out := make([]protocol.RuntimeInfo, 0, len(runtimeIDs))
+	for _, id := range runtimeIDs {
 		out = append(out, a.runtimeInfoLocked(id))
 	}
 	return out
@@ -353,7 +341,7 @@ func (a *Service) RuntimeRefresh(ctx context.Context, id string) (protocol.Runti
 	a.mu.Lock()
 	live := a.liveRuntime
 	fake := a.fakeRuntime
-	settings := a.presets.DefaultSettings
+	settings := agentprofile.LoadRuntimePresets("zh").DefaultSettings
 	if saved, ok := a.runtimeSettings[normID]; ok {
 		settings = saved
 	}
@@ -615,7 +603,7 @@ func (a *Service) resolveRuntimeLifecycleContext(id string) (normID string, live
 	a.mu.Lock()
 	live = a.liveRuntime
 	hasFake = a.fakeRuntime != nil
-	settings = a.presets.DefaultSettings
+	settings = agentprofile.LoadRuntimePresets("zh").DefaultSettings
 	if saved, ok := a.runtimeSettings[normID]; ok {
 		settings = saved
 	}

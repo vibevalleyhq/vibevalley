@@ -76,6 +76,15 @@ func runtimeProbeAuxFingerprint(norm string) string {
 			filepath.Join(dshHome, ".credentials.yaml"),
 			filepath.Join(dshHome, "cordis.yml"),
 		)
+	case "kimi":
+		home, err := os.UserHomeDir()
+		if err != nil || home == "" {
+			return ""
+		}
+		return statFilesFingerprint(
+			filepath.Join(home, ".kimi-code", "config.toml"),
+			filepath.Join(home, ".kimi-code", "oauth", "kimi-code"),
+		)
 	default:
 		return ""
 	}
