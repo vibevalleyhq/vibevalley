@@ -564,75 +564,33 @@ func uaAttachments(p design.Palette, props UnifiedActivityProps, c protocol.Issu
 	})
 }
 
+type uaComposerState struct {
+	props     UnifiedActivityProps
+	draft     *myui.Signal[string]
+	picked    *myui.Signal[[]UnifiedPickedMention]
+	caret     *myui.Signal[int]
+	selected  *myui.Signal[int]
+	dismissed *myui.Signal[bool]
+	options   []UnifiedMentionOption
+	locked    bool
+	ta        *myui.TextAreaElement
+}
+
 // Keep the draft across activity refreshes and clear it only on success.
 func uaComposer(p design.Palette, props UnifiedActivityProps) {
 	state := props.Draft
 	if state == nil {
 		state = NewCommentDraft()
 	}
-	draft, picked := state.Text, state.picked
-	caret := myui.NewSignal(0) // rune offset
-	selected := myui.NewSignal(0)
-	dismissed := myui.NewSignal(false)
-
-	options := UnifiedMentionOptions(props.MentionAgents)
-	locked := props.Closed || props.Sending
-	var ta *myui.TextAreaElement
-
-	offered := func(peek bool) []UnifiedMentionOption {
-		var text string
-		var at int
-		var gone bool
-		if peek {
-			text, at, gone = draft.Peek(), caret.Peek(), dismissed.Peek()
-		} else {
-			text, at, gone = draft.Get(), caret.Get(), dismissed.Get()
-		}
-		if gone || props.Closed {
-			return nil
-		}
-		_, query, ok := UnifiedTypedMention(text, at)
-		if !ok {
-			return nil
-		}
-		return UnifiedFilterMentions(options, query)
-	}
-	pick := func(opt UnifiedMentionOption) {
-		text, at := draft.Peek(), caret.Peek()
-		start, _, ok := UnifiedTypedMention(text, at)
-		if !ok || ta == nil {
-			return
-		}
-		_, next := UnifiedInsertMention(text, at, start, opt.Shown)
-		ta.ReplaceText(start, at, opt.Shown+" ")
-		caret.Set(next)
-		prev := picked.Peek()
-		kept := make([]UnifiedPickedMention, 0, len(prev)+1)
-		for _, pm := range prev {
-			if pm.Shown != opt.Shown {
-				kept = append(kept, pm)
-			}
-		}
-		picked.Set(append(kept, UnifiedPickedMention{Shown: opt.Shown, Token: opt.Token}))
-		selected.Set(0)
-		dismissed.Set(false)
-	}
-	submit := func() {
-		if locked || props.OnSubmitComment == nil || (ta != nil && ta.Composing()) {
-			return
-		}
-		text := strings.TrimSpace(UnifiedExpandPickedMentions(draft.Peek(), picked.Peek()))
-		if text == "" {
-			return
-		}
-		if !props.OnSubmitComment(text) {
-			return
-		}
-		draft.Set("")
-		caret.Set(0)
-		picked.Set(nil)
-		selected.Set(0)
-		dismissed.Set(false)
+	st := &uaComposerState{
+		props:     props,
+		draft:     state.Text,
+		picked:    state.picked,
+		caret:     myui.NewSignal(0),
+		selected:  myui.NewSignal(0),
+		dismissed: myui.NewSignal(false),
+		options:   UnifiedMentionOptions(props.MentionAgents),
+		locked:    props.Closed || props.Sending,
 	}
 
 	placeholder := locales.BoardActivityComposerPlaceholder()
@@ -640,132 +598,193 @@ func uaComposer(p design.Palette, props UnifiedActivityProps) {
 	if props.Closed {
 		placeholder, hint = locales.BoardActivityClosedPlaceholder(), locales.BoardActivityClosedHint()
 	}
+
 	myui.Column().
 		Style(style.Width(style.Percent(100)), style.Position(style.Relative)).
 		Children(func() {
 			myui.Dynamic(func() {
-				list := offered(false)
+				list := uaComposerOfferedMentions(st, false)
 				if len(list) == 0 {
 					return
 				}
-				sel := min(selected.Get(), len(list)-1)
-				myui.Column().
-					Label("issue-mention-menu").
-					Style(
-						style.Position(style.Absolute),
-						style.Left(0),
-						style.Right(0),
-						style.Bottom(style.Percent(100)),
-						style.MarginBottom(6),
-						style.ZIndex(30),
-						style.Gap(2), style.Padding(4, 4, 4, 4), style.Radius(design.DefaultRadii.LG),
-						style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Line),
-						style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: 18, Color: p.Float}),
-					).
-					Children(func() {
-						for i, opt := range list {
-							id := opt.ActorID
-							if opt.ActorKind == protocol.ActorRefKindUser {
-								id = "user"
-							}
-							bg := style.Color(p.Elevated)
-							if i == sel {
-								bg = p.Selected
-							}
-							myui.ButtonBase().
-								Label("issue-mention-opt-"+id).
-								Style(
-									style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center), style.Padding(6, 8, 6, 8),
-									style.Radius(design.DefaultRadii.SM), style.Background(bg), style.Cursor(style.CursorPointer),
-								).
-								OnClick(func() { pick(opt) }).
-								Children(func() {
-									design.AgentAvatar(opt.Name, string(opt.ActorKind), 16, p)
-									myui.Text(opt.Name).Style(uaTxt(p.Ink, 12, design.FontWeightMedium), style.NoShrink(true))
-									myui.Text(opt.Note).Style(uaTxt(p.Muted, 11, design.FontWeightRegular), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
-								})
-						}
-					})
+				sel := min(st.selected.Get(), len(list)-1)
+				renderUAComposerMentionMenu(p, st, list, sel)
 			})
+			renderUAComposerInputCard(p, st, placeholder, hint)
+		})
+}
 
-			myui.Column().
-				Label("issue-comment-composer").
+func uaComposerOfferedMentions(st *uaComposerState, peek bool) []UnifiedMentionOption {
+	var text string
+	var at int
+	var gone bool
+	if peek {
+		text, at, gone = st.draft.Peek(), st.caret.Peek(), st.dismissed.Peek()
+	} else {
+		text, at, gone = st.draft.Get(), st.caret.Get(), st.dismissed.Get()
+	}
+	if gone || st.props.Closed {
+		return nil
+	}
+	_, query, ok := UnifiedTypedMention(text, at)
+	if !ok {
+		return nil
+	}
+	return UnifiedFilterMentions(st.options, query)
+}
+
+func uaComposerPickMention(st *uaComposerState, opt UnifiedMentionOption) {
+	text, at := st.draft.Peek(), st.caret.Peek()
+	start, _, ok := UnifiedTypedMention(text, at)
+	if !ok || st.ta == nil {
+		return
+	}
+	_, next := UnifiedInsertMention(text, at, start, opt.Shown)
+	st.ta.ReplaceText(start, at, opt.Shown+" ")
+	st.caret.Set(next)
+	prev := st.picked.Peek()
+	kept := make([]UnifiedPickedMention, 0, len(prev)+1)
+	for _, pm := range prev {
+		if pm.Shown != opt.Shown {
+			kept = append(kept, pm)
+		}
+	}
+	st.picked.Set(append(kept, UnifiedPickedMention{Shown: opt.Shown, Token: opt.Token}))
+	st.selected.Set(0)
+	st.dismissed.Set(false)
+}
+
+func uaComposerSubmit(st *uaComposerState) {
+	if st.locked || st.props.OnSubmitComment == nil || (st.ta != nil && st.ta.Composing()) {
+		return
+	}
+	text := strings.TrimSpace(UnifiedExpandPickedMentions(st.draft.Peek(), st.picked.Peek()))
+	if text == "" || !st.props.OnSubmitComment(text) {
+		return
+	}
+	st.draft.Set("")
+	st.caret.Set(0)
+	st.picked.Set(nil)
+	st.selected.Set(0)
+	st.dismissed.Set(false)
+}
+
+func renderUAComposerMentionMenu(p design.Palette, st *uaComposerState, list []UnifiedMentionOption, sel int) {
+	myui.Column().
+		Label("issue-mention-menu").
+		Style(
+			style.Position(style.Absolute),
+			style.Left(0),
+			style.Right(0),
+			style.Bottom(style.Percent(100)),
+			style.MarginBottom(6),
+			style.ZIndex(30),
+			style.Gap(2), style.Padding(4, 4, 4, 4), style.Radius(design.DefaultRadii.LG),
+			style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Line),
+			style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: 18, Color: p.Float}),
+		).
+		Children(func() {
+			for i, opt := range list {
+				renderUAComposerMentionOption(p, st, opt, i == sel)
+			}
+		})
+}
+
+func renderUAComposerMentionOption(p design.Palette, st *uaComposerState, opt UnifiedMentionOption, active bool) {
+	id := opt.ActorID
+	if opt.ActorKind == protocol.ActorRefKindUser {
+		id = "user"
+	}
+	bg := style.Color(p.Elevated)
+	if active {
+		bg = p.Selected
+	}
+	myui.ButtonBase().
+		Label("issue-mention-opt-"+id).
+		Style(
+			style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center), style.Padding(6, 8, 6, 8),
+			style.Radius(design.DefaultRadii.SM), style.Background(bg), style.Cursor(style.CursorPointer),
+		).
+		OnClick(func() { uaComposerPickMention(st, opt) }).
+		Children(func() {
+			design.AgentAvatar(opt.Name, string(opt.ActorKind), 16, p)
+			myui.Text(opt.Name).Style(uaTxt(p.Ink, 12, design.FontWeightMedium), style.NoShrink(true))
+			myui.Text(opt.Note).Style(uaTxt(p.Muted, 11, design.FontWeightRegular), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+		})
+}
+
+func renderUAComposerInputCard(p design.Palette, st *uaComposerState, placeholder, hint string) {
+	myui.Column().
+		Label("issue-comment-composer").
+		Style(
+			style.Width(style.Percent(100)), style.Radius(design.DefaultRadii.XL), style.Background(p.Page),
+			style.BorderWidth(1), style.BorderColor(p.Line), style.Overflow(style.Clip),
+		).
+		Children(func() {
+			st.ta = design.HeadlessTextArea(st.draft)
+			st.ta.Placeholder(placeholder).
+				ReadOnly(st.locked).
+				Lines(3, 8).
+				OnChange(func() {
+					_, end := st.ta.TextSelection()
+					st.caret.Set(end)
+					st.dismissed.Set(false)
+					st.selected.Set(0)
+				}).
+				OnTextKey(func(k myui.TextKey) bool {
+					return handleUAComposerKey(st, k)
+				})
+			st.ta.Label("issue-comment-input").Style(
+				style.Width(style.Percent(100)), style.Padding(10, 14, 6, 14), style.Background(p.Page),
+				uaTxt(p.Ink, 13, design.FontWeightRegular), style.LineHeight(1.48), style.MinHeight(50), style.MaxHeight(220),
+			)
+			myui.Row().
 				Style(
-					style.Width(style.Percent(100)), style.Radius(design.DefaultRadii.XL), style.Background(p.Page),
-					style.BorderWidth(1), style.BorderColor(p.Line), style.Overflow(style.Clip),
+					style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(8), style.Padding(8, 12, 8, 12),
+					style.Background(p.Side), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line),
 				).
 				Children(func() {
-					ta = design.HeadlessTextArea(draft)
-					ta.Placeholder(placeholder).
-						ReadOnly(locked).
-						Lines(3, 8).
-						OnChange(func() {
-							_, end := ta.TextSelection()
-							caret.Set(end)
-							dismissed.Set(false)
-							selected.Set(0)
-						}).
-						OnTextKey(func(k myui.TextKey) bool {
-							if ta.Composing() {
-								return false
-							}
-							if k.Key == myui.KeyEnter && (k.Mods == myui.Cmd || k.Mods == myui.Ctrl) {
-								submit()
-								return true
-							}
-							if k.Mods != 0 {
-								return false
-							}
-							list := offered(true)
-							cur := min(selected.Peek(), max(len(list)-1, 0))
-							switch k.Key {
-							case myui.KeyDown:
-								if len(list) > 0 {
-									selected.Set((cur + 1) % len(list))
-									return true
-								}
-							case myui.KeyUp:
-								if len(list) > 0 {
-									selected.Set((cur + len(list) - 1) % len(list))
-									return true
-								}
-							case myui.KeyEscape:
-								if len(list) > 0 {
-									dismissed.Set(true)
-									return true
-								}
-							case myui.KeyTab:
-								if len(list) > 0 {
-									pick(list[cur])
-									return true
-								}
-							case myui.KeyEnter:
-								if len(list) > 0 {
-									pick(list[cur])
-									return true
-								}
-								return false
-							}
-							return false
-						})
-					ta.Label("issue-comment-input").Style(
-						style.Width(style.Percent(100)), style.Padding(10, 14, 6, 14), style.Background(p.Page),
-						uaTxt(p.Ink, 13, design.FontWeightRegular), style.LineHeight(1.48), style.MinHeight(50), style.MaxHeight(220),
-					)
-					myui.Row().
-						Style(
-							style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(8), style.Padding(8, 12, 8, 12),
-							style.Background(p.Side), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line),
-						).
-						Children(func() {
-							myui.Text(hint).Style(uaTxt(p.Muted, 11, design.FontWeightRegular), style.Grow(1), style.MinWidth(0))
-							design.ActionButtonWithIcon("send", locales.BoardActivityPostComment(), design.ButtonPrimary, p).
-								Label("issue-comment-send").
-								Disabled(func() bool { return locked || strings.TrimSpace(draft.Get()) == "" }).
-								OnClick(submit)
-						})
+					myui.Text(hint).Style(uaTxt(p.Muted, 11, design.FontWeightRegular), style.Grow(1), style.MinWidth(0))
+					design.ActionButtonWithIcon("send", locales.BoardActivityPostComment(), design.ButtonPrimary, p).
+						Label("issue-comment-send").
+						Disabled(func() bool { return st.locked || strings.TrimSpace(st.draft.Get()) == "" }).
+						OnClick(func() { uaComposerSubmit(st) })
 				})
 		})
+}
+
+func handleUAComposerKey(st *uaComposerState, k myui.TextKey) bool {
+	if st.ta.Composing() {
+		return false
+	}
+	if k.Key == myui.KeyEnter && (k.Mods == myui.Cmd || k.Mods == myui.Ctrl) {
+		uaComposerSubmit(st)
+		return true
+	}
+	if k.Mods != 0 {
+		return false
+	}
+	list := uaComposerOfferedMentions(st, true)
+	if len(list) == 0 {
+		return false
+	}
+	cur := min(st.selected.Peek(), len(list)-1)
+	switch k.Key {
+	case myui.KeyDown:
+		st.selected.Set((cur + 1) % len(list))
+		return true
+	case myui.KeyUp:
+		st.selected.Set((cur + len(list) - 1) % len(list))
+		return true
+	case myui.KeyEscape:
+		st.dismissed.Set(true)
+		return true
+	case myui.KeyTab, myui.KeyEnter:
+		uaComposerPickMention(st, list[cur])
+		return true
+	default:
+		return false
+	}
 }
 
 // Unified activity filter values.

@@ -362,240 +362,301 @@ func (pg *Page) renderChannelResidentBindingMenu(
 	agents := pg.availableChannelAgents(ex)
 	inRoom := activeChannelAgents(activeCh, agents)
 	pg.extraMu.Lock()
-	repos := append([]protocol.RepoSummary(nil), getChannelUXLocked(ex).cachedRepos...)
+	repos := slices.Clone(getChannelUXLocked(ex).cachedRepos)
 	pg.extraMu.Unlock()
 
-	curRepo := ""
-	var curMembers []string
-	if activeCh != nil {
-		if activeCh.Repo != nil {
-			curRepo = strings.TrimSpace(*activeCh.Repo)
-		}
-		if activeCh.Members != nil {
-			curMembers = *activeCh.Members
-		}
-	}
+	curRepo, curMembers := channelBindingRepoAndMembers(activeCh)
 
 	myui.Column().
 		Label("channel-members-env-menu").
 		Style(style.Width(style.Percent(100)), style.Padding(6), style.Gap(6)).
 		Children(func() {
 			if activeCh == nil || activeCh.Type == protocol.ChannelTypeChannel {
-				myui.Column().Style(style.Width(style.Percent(100)), style.Gap(2)).Children(func() {
-					design.Text(design.PickLocale(zh, "频道 AI 队友", "Channel Teammates"), design.RoleCaption, p, style.TextColor(p.Muted), style.FontWeight(design.FontWeightMedium))
-					design.Text(design.PickLocale(zh, "1 位在群自动接话 · 多位在群按 @ 点名", "1 teammate auto-replies · 2+ reply on @mention"), design.RoleCaption, p, style.TextColor(p.Faint))
-				})
-
-				if len(agents) == 0 {
-					myui.Row().Style(style.Width(style.Percent(100)), style.PaddingY(4), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-						design.Text(design.PickLocale(zh, "暂无已启用的队友", "No enabled teammates"), design.RoleCaption, p, style.TextColor(p.Muted))
-						design.ActionButton(design.PickLocale(zh, "管理队友", "Manage"), design.ButtonSecondary, p).
-							Label("channel-manage-agents-empty").
-							Style(style.Height(24), style.PaddingX(8)).
-							OnClick(func() {
-								if popSig != nil {
-									popSig.Set(false)
-								}
-								if s != nil {
-									s.Navigate(string(shell.RouteAgents))
-								}
-							})
-					})
-				}
-
-				for _, ag := range agents {
-					cur := ag
-					pid := protocol.ParticipantAgent(cur.Id).String()
-					inChannel := slices.Contains(curMembers, pid) || slices.Contains(curMembers, cur.Id)
-					bg := style.Transparent
-					if inChannel {
-						bg = p.Selected
-					}
-					myui.ButtonBase().
-						Label("channel-member-toggle-"+cur.Id).
-						Style(
-							style.Direction(style.Horizontal),
-							style.Width(style.Percent(100)),
-							style.Height(28),
-							style.PaddingX(8),
-							style.Gap(6),
-							style.Align(style.Center),
-							style.Radius(design.DefaultRadii.SM),
-							style.Background(bg),
-							style.Hover(style.Background(p.Hover)),
-							style.Cursor(style.CursorPointer),
-						).
-						OnClick(func() {
-							if inChannel {
-								_ = pg.RemoveChannelMember(s, activeID, pid)
-							} else {
-								_ = pg.AddChannelMember(s, activeID, pid)
-							}
-						}).
-						Children(func() {
-							name := strings.TrimSpace(cur.Name)
-							if name == "" {
-								name = cur.Id
-							}
-							design.AgentAvatar(name, string(cur.Role), 16, p)
-							design.Ellipsis(name, design.RoleMuted, p, style.Grow(1), style.MinWidth(0), style.TextColor(p.Ink))
-							if cur.Runtime != "" {
-								design.Text(cur.Runtime, design.RoleCaption, p, style.TextColor(p.Faint), style.NoShrink(true))
-							}
-							if inChannel {
-								design.Icon("check", 12, p.Accent)
-							}
-						})
-				}
+				renderChannelTeammatesSection(pg, s, p, activeID, agents, curMembers, popSig, zh)
 			}
-
 			if len(inRoom) > 0 || (activeCh != nil && activeCh.Type == protocol.ChannelTypeDirect) {
-				var sessions []protocol.SessionView
-				if s != nil && s.Bridge != nil {
-					if ss := s.Bridge.Sessions(); ss != nil {
-						sessions = ss.Sessions
-					}
-				}
-				curMode, isWorking, _ := resolveChannelLivePermMode(activeCh, sessions)
-				curModeShort := channelPermModeShortLabel(curMode)
-				topBorder := float32(0)
-				if activeCh == nil || activeCh.Type == protocol.ChannelTypeChannel {
-					topBorder = 1
-				}
-				myui.Column().Style(style.Width(style.Percent(100)), style.PaddingTop(6), style.Gap(6), style.BorderWidth(topBorder, 0, 0, 0), style.BorderColor(p.Line)).Children(func() {
-					design.Text(design.PickLocale(zh, "会话权限与控制", "Session Controls"), design.RoleCaption, p, style.TextColor(p.Muted), style.FontWeight(design.FontWeightMedium))
-					myui.Row().Style(style.Width(style.Percent(100)), style.Gap(4)).Children(func() {
-						for _, m := range []string{"plan", "edits", "ask", "bypass"} {
-							modeVal := m
-							sel := curModeShort == modeVal
-							bg := p.Page
-							fg := p.Muted
-							border := p.Line
-							if sel {
-								bg = p.Selected
-								fg = p.Accent
-								border = p.Accent
-							}
-							myui.ButtonBase().
-								Label("channel-bot-mode-"+modeVal).
-								Style(
-									style.Grow(1),
-									style.Height(24),
-									style.Align(style.Center),
-									style.Justify(style.Center),
-									style.Radius(design.DefaultRadii.SM),
-									style.Background(bg),
-									style.BorderWidth(1),
-									style.BorderColor(border),
-									style.Hover(style.Background(p.Hover)),
-									style.Cursor(style.CursorPointer),
-								).
-								OnClick(func() {
-									_ = pg.SendChannelBotCommand(s, activeID, "/mode "+modeVal)
-									if popSig != nil {
-										popSig.Set(false)
-									}
-								}).
-								Children(func() {
-									design.Text(modeVal, design.RoleCaption, p, style.TextColor(fg), style.SingleLine(true))
-								})
-						}
-					})
-					myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(4)).Children(func() {
-						design.ActionButton(design.PickLocale(zh, "状态", "Status"), design.ButtonSecondary, p).
-							Label("channel-bot-cmd-status").
-							Style(style.Height(24), style.PaddingX(8)).
-							OnClick(func() {
-								_ = pg.SendChannelBotCommand(s, activeID, "/status")
-								if popSig != nil {
-									popSig.Set(false)
-								}
-							})
-						design.ActionButton(design.PickLocale(zh, "重置", "Reset"), design.ButtonSecondary, p).
-							Label("channel-bot-cmd-reset").
-							Style(style.Height(24), style.PaddingX(8)).
-							OnClick(func() {
-								_ = pg.SendChannelBotCommand(s, activeID, "/reset")
-								if popSig != nil {
-									popSig.Set(false)
-								}
-							})
-						if isWorking {
-							design.ActionButton(design.PickLocale(zh, "停止", "Stop"), design.ButtonDanger, p).
-								Label("channel-bot-cmd-stop").
-								Style(style.Height(24), style.PaddingX(8)).
-								OnClick(func() {
-									_ = pg.SendChannelBotCommand(s, activeID, "/stop")
-									if popSig != nil {
-										popSig.Set(false)
-									}
-								})
-						}
-						design.ActionButtonWithIcon("settings", design.PickLocale(zh, "配置队友", "Configure"), design.ButtonGhost, p).
-							Label("channel-configure-agent").
-							Style(style.Height(24), style.PaddingX(8)).
-							OnClick(func() {
-								if popSig != nil {
-									popSig.Set(false)
-								}
-								if s != nil {
-									if len(inRoom) == 1 {
-										s.OpenTarget(shell.RouteAgents, inRoom[0].Id)
-									} else {
-										s.Navigate(string(shell.RouteAgents))
-									}
-								}
-							})
-					})
-				})
+				renderChannelSessionControlsSection(pg, s, p, activeCh, activeID, inRoom, popSig, zh)
 			}
-
 			pg.renderChannelMachineSection(s, p, activeCh, activeID, popSig)
-
 			if len(repos) > 0 {
-				myui.Column().Style(style.Width(style.Percent(100)), style.PaddingTop(6), style.Gap(4), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line)).Children(func() {
-					design.Text(locales.ChannelsLinkedRepo(), design.RoleCaption, p, style.TextColor(p.Muted), style.FontWeight(design.FontWeightMedium))
-					noneSelected := curRepo == ""
-					noneBg := style.Transparent
-					if noneSelected {
-						noneBg = p.Selected
-					}
-					myui.ButtonBase().
-						Label("channel-bind-repo-none").
-						Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Height(26), style.PaddingX(8), style.Gap(6), style.Align(style.Center), style.Radius(design.DefaultRadii.SM), style.Background(noneBg), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
-						OnClick(func() {
-							empty := ""
-							_ = pg.BindChannelRepo(s, activeID, &empty)
-						}).
-						Children(func() {
-							design.Ellipsis(locales.ChannelsNoRepo(), design.RoleCaption, p, style.Grow(1), style.MinWidth(0))
-							if noneSelected {
-								design.Icon("check", 11, p.Accent)
-							}
-						})
-					for _, rp := range repos {
-						rName := rp.Name
-						sel := rName == curRepo
-						rBg := style.Transparent
-						if sel {
-							rBg = p.Selected
-						}
-						myui.ButtonBase().
-							Label("channel-bind-repo-"+rName).
-							Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Height(26), style.PaddingX(8), style.Gap(6), style.Align(style.Center), style.Radius(design.DefaultRadii.SM), style.Background(rBg), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
-							OnClick(func() {
-								rc := rName
-								_ = pg.BindChannelRepo(s, activeID, &rc)
-							}).
-							Children(func() {
-								design.Icon("folder", 12, p.Muted)
-								design.Ellipsis(rName, design.RoleCaption, p, style.Grow(1), style.MinWidth(0), style.TextColor(p.Ink))
-								if sel {
-									design.Icon("check", 11, p.Accent)
-								}
-							})
-					}
-				})
+				renderChannelReposSection(pg, s, p, activeID, curRepo, repos)
+			}
+		})
+}
+
+func channelBindingRepoAndMembers(activeCh *protocol.Channel) (string, []string) {
+	if activeCh == nil {
+		return "", nil
+	}
+	curRepo := ""
+	if activeCh.Repo != nil {
+		curRepo = strings.TrimSpace(*activeCh.Repo)
+	}
+	var curMembers []string
+	if activeCh.Members != nil {
+		curMembers = *activeCh.Members
+	}
+	return curRepo, curMembers
+}
+
+func renderChannelTeammatesSection(
+	pg *Page,
+	s *shell.Shell,
+	p design.Palette,
+	activeID string,
+	agents []protocol.Agent,
+	curMembers []string,
+	popSig *myui.Signal[bool],
+	zh bool,
+) {
+	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(2)).Children(func() {
+		design.Text(design.PickLocale(zh, "频道 AI 队友", "Channel Teammates"), design.RoleCaption, p, style.TextColor(p.Muted), style.FontWeight(design.FontWeightMedium))
+		design.Text(design.PickLocale(zh, "1 位在群自动接话 · 多位在群按 @ 点名", "1 teammate auto-replies · 2+ reply on @mention"), design.RoleCaption, p, style.TextColor(p.Faint))
+	})
+
+	if len(agents) == 0 {
+		renderChannelNoTeammatesRow(s, p, popSig, zh)
+		return
+	}
+	for _, ag := range agents {
+		pid := protocol.ParticipantAgent(ag.Id).String()
+		inChannel := slices.Contains(curMembers, pid) || slices.Contains(curMembers, ag.Id)
+		renderChannelTeammateRow(pg, s, p, activeID, ag, pid, inChannel)
+	}
+}
+
+func renderChannelNoTeammatesRow(s *shell.Shell, p design.Palette, popSig *myui.Signal[bool], zh bool) {
+	myui.Row().Style(style.Width(style.Percent(100)), style.PaddingY(4), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+		design.Text(design.PickLocale(zh, "暂无已启用的队友", "No enabled teammates"), design.RoleCaption, p, style.TextColor(p.Muted))
+		design.ActionButton(design.PickLocale(zh, "管理队友", "Manage"), design.ButtonSecondary, p).
+			Label("channel-manage-agents-empty").
+			Style(style.Height(24), style.PaddingX(8)).
+			OnClick(func() {
+				closeChannelPopover(popSig)
+				if s != nil {
+					s.Navigate(string(shell.RouteAgents))
+				}
+			})
+	})
+}
+
+func renderChannelTeammateRow(
+	pg *Page,
+	s *shell.Shell,
+	p design.Palette,
+	activeID string,
+	cur protocol.Agent,
+	pid string,
+	inChannel bool,
+) {
+	bg := style.Transparent
+	if inChannel {
+		bg = p.Selected
+	}
+	myui.ButtonBase().
+		Label("channel-member-toggle-"+cur.Id).
+		Style(
+			style.Direction(style.Horizontal),
+			style.Width(style.Percent(100)),
+			style.Height(28),
+			style.PaddingX(8),
+			style.Gap(6),
+			style.Align(style.Center),
+			style.Radius(design.DefaultRadii.SM),
+			style.Background(bg),
+			style.Hover(style.Background(p.Hover)),
+			style.Cursor(style.CursorPointer),
+		).
+		OnClick(func() {
+			if inChannel {
+				_ = pg.RemoveChannelMember(s, activeID, pid)
+			} else {
+				_ = pg.AddChannelMember(s, activeID, pid)
+			}
+		}).
+		Children(func() {
+			name := strings.TrimSpace(cur.Name)
+			if name == "" {
+				name = cur.Id
+			}
+			design.AgentAvatar(name, string(cur.Role), 16, p)
+			design.Ellipsis(name, design.RoleMuted, p, style.Grow(1), style.MinWidth(0), style.TextColor(p.Ink))
+			if cur.Runtime != "" {
+				design.Text(cur.Runtime, design.RoleCaption, p, style.TextColor(p.Faint), style.NoShrink(true))
+			}
+			if inChannel {
+				design.Icon("check", 12, p.Accent)
+			}
+		})
+}
+
+func renderChannelSessionControlsSection(
+	pg *Page,
+	s *shell.Shell,
+	p design.Palette,
+	activeCh *protocol.Channel,
+	activeID string,
+	inRoom []protocol.Agent,
+	popSig *myui.Signal[bool],
+	zh bool,
+) {
+	var sessions []protocol.SessionView
+	if s != nil && s.Bridge != nil {
+		if ss := s.Bridge.Sessions(); ss != nil {
+			sessions = ss.Sessions
+		}
+	}
+	curMode, isWorking, _ := resolveChannelLivePermMode(activeCh, sessions)
+	curModeShort := channelPermModeShortLabel(curMode)
+	topBorder := float32(0)
+	if activeCh == nil || activeCh.Type == protocol.ChannelTypeChannel {
+		topBorder = 1
+	}
+	myui.Column().Style(style.Width(style.Percent(100)), style.PaddingTop(6), style.Gap(6), style.BorderWidth(topBorder, 0, 0, 0), style.BorderColor(p.Line)).Children(func() {
+		design.Text(design.PickLocale(zh, "会话权限与控制", "Session Controls"), design.RoleCaption, p, style.TextColor(p.Muted), style.FontWeight(design.FontWeightMedium))
+		myui.Row().Style(style.Width(style.Percent(100)), style.Gap(4)).Children(func() {
+			for _, m := range []string{"plan", "edits", "ask", "bypass"} {
+				renderChannelModeButton(pg, s, p, activeID, m, curModeShort == m, popSig)
+			}
+		})
+		renderChannelBotCommandRow(pg, s, p, activeID, inRoom, isWorking, popSig, zh)
+	})
+}
+
+func renderChannelModeButton(
+	pg *Page,
+	s *shell.Shell,
+	p design.Palette,
+	activeID, modeVal string,
+	sel bool,
+	popSig *myui.Signal[bool],
+) {
+	bg, fg, border := p.Page, p.Muted, p.Line
+	if sel {
+		bg, fg, border = p.Selected, p.Accent, p.Accent
+	}
+	myui.ButtonBase().
+		Label("channel-bot-mode-"+modeVal).
+		Style(
+			style.Grow(1),
+			style.Height(24),
+			style.Align(style.Center),
+			style.Justify(style.Center),
+			style.Radius(design.DefaultRadii.SM),
+			style.Background(bg),
+			style.BorderWidth(1),
+			style.BorderColor(border),
+			style.Hover(style.Background(p.Hover)),
+			style.Cursor(style.CursorPointer),
+		).
+		OnClick(func() {
+			_ = pg.SendChannelBotCommand(s, activeID, "/mode "+modeVal)
+			closeChannelPopover(popSig)
+		}).
+		Children(func() {
+			design.Text(modeVal, design.RoleCaption, p, style.TextColor(fg), style.SingleLine(true))
+		})
+}
+
+func renderChannelBotCommandRow(
+	pg *Page,
+	s *shell.Shell,
+	p design.Palette,
+	activeID string,
+	inRoom []protocol.Agent,
+	isWorking bool,
+	popSig *myui.Signal[bool],
+	zh bool,
+) {
+	sendCmd := func(cmd string) {
+		_ = pg.SendChannelBotCommand(s, activeID, cmd)
+		closeChannelPopover(popSig)
+	}
+	myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(4)).Children(func() {
+		design.ActionButton(design.PickLocale(zh, "状态", "Status"), design.ButtonSecondary, p).
+			Label("channel-bot-cmd-status").
+			Style(style.Height(24), style.PaddingX(8)).
+			OnClick(func() { sendCmd("/status") })
+		design.ActionButton(design.PickLocale(zh, "重置", "Reset"), design.ButtonSecondary, p).
+			Label("channel-bot-cmd-reset").
+			Style(style.Height(24), style.PaddingX(8)).
+			OnClick(func() { sendCmd("/reset") })
+		if isWorking {
+			design.ActionButton(design.PickLocale(zh, "停止", "Stop"), design.ButtonDanger, p).
+				Label("channel-bot-cmd-stop").
+				Style(style.Height(24), style.PaddingX(8)).
+				OnClick(func() { sendCmd("/stop") })
+		}
+		design.ActionButtonWithIcon("settings", design.PickLocale(zh, "配置队友", "Configure"), design.ButtonGhost, p).
+			Label("channel-configure-agent").
+			Style(style.Height(24), style.PaddingX(8)).
+			OnClick(func() {
+				openChannelAgentSettings(s, inRoom, popSig)
+			})
+	})
+}
+
+func openChannelAgentSettings(s *shell.Shell, inRoom []protocol.Agent, popSig *myui.Signal[bool]) {
+	closeChannelPopover(popSig)
+	if s == nil {
+		return
+	}
+	if len(inRoom) == 1 {
+		s.OpenTarget(shell.RouteAgents, inRoom[0].Id)
+	} else {
+		s.Navigate(string(shell.RouteAgents))
+	}
+}
+
+func closeChannelPopover(popSig *myui.Signal[bool]) {
+	if popSig != nil {
+		popSig.Set(false)
+	}
+}
+
+func renderChannelReposSection(
+	pg *Page,
+	s *shell.Shell,
+	p design.Palette,
+	activeID, curRepo string,
+	repos []protocol.RepoSummary,
+) {
+	myui.Column().Style(style.Width(style.Percent(100)), style.PaddingTop(6), style.Gap(4), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line)).Children(func() {
+		design.Text(locales.ChannelsLinkedRepo(), design.RoleCaption, p, style.TextColor(p.Muted), style.FontWeight(design.FontWeightMedium))
+		renderChannelRepoOptionRow(pg, s, p, activeID, "channel-bind-repo-none", locales.ChannelsNoRepo(), "", curRepo == "", false)
+		for _, rp := range repos {
+			renderChannelRepoOptionRow(pg, s, p, activeID, "channel-bind-repo-"+rp.Name, rp.Name, rp.Name, rp.Name == curRepo, true)
+		}
+	})
+}
+
+func renderChannelRepoOptionRow(
+	pg *Page,
+	s *shell.Shell,
+	p design.Palette,
+	activeID, label, title, repoVal string,
+	selected, withFolder bool,
+) {
+	bg := style.Transparent
+	if selected {
+		bg = p.Selected
+	}
+	myui.ButtonBase().
+		Label(label).
+		Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Height(26), style.PaddingX(8), style.Gap(6), style.Align(style.Center), style.Radius(design.DefaultRadii.SM), style.Background(bg), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
+		OnClick(func() {
+			val := repoVal
+			_ = pg.BindChannelRepo(s, activeID, &val)
+		}).
+		Children(func() {
+			if withFolder {
+				design.Icon("folder", 12, p.Muted)
+				design.Ellipsis(title, design.RoleCaption, p, style.Grow(1), style.MinWidth(0), style.TextColor(p.Ink))
+			} else {
+				design.Ellipsis(title, design.RoleCaption, p, style.Grow(1), style.MinWidth(0))
+			}
+			if selected {
+				design.Icon("check", 11, p.Accent)
 			}
 		})
 }

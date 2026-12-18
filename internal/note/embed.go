@@ -382,6 +382,11 @@ func ParseTimeOffsetSecs(raw string) (uint32, bool) {
 	return uint32(total), true
 }
 
+type htmlMetaEntry struct {
+	key string
+	val string
+}
+
 // EnrichEmbedFromHTML enriches an existing EmbedMeta with OpenGraph, Twitter Card,
 // `<title>`, and `<link rel="icon">` fields from html.
 func EnrichEmbedFromHTML(meta *protocol.EmbedMeta, baseURL, html string) {
@@ -393,21 +398,36 @@ func EnrichEmbedFromHTML(meta *protocol.EmbedMeta, baseURL, html string) {
 		base, _ = url.Parse(meta.CanonicalUrl)
 	}
 
-	type kv struct{ k, v string }
-	var metaList []kv
+	metaList := extractHTMLMetaEntries(html)
+	applyHTMLMetaFields(meta, base, metaList, html)
+
+	favicon, canonicalLink := extractHTMLLinkURLs(html, base)
+	if favicon != nil {
+		meta.FaviconUrl = favicon
+	}
+	if meta.Provider == protocol.EmbedKindBilibili && meta.Bvid == nil {
+		enrichBilibiliBvidFromHTML(meta, metaList, canonicalLink)
+	}
+}
+
+func firstAttrMatchValue(m []string) string {
+	if m[2] != "" {
+		return m[2]
+	}
+	if m[3] != "" {
+		return m[3]
+	}
+	return m[4]
+}
+
+func extractHTMLMetaEntries(html string) []htmlMetaEntry {
+	var metaList []htmlMetaEntry
 	for _, tag := range reMetaTag.FindAllString(html, -1) {
 		var key, content string
 		hasKey, hasContent := false, false
 		for _, m := range reAttrPair.FindAllStringSubmatch(tag, -1) {
-			attrName := strings.ToLower(m[1])
-			val := m[2]
-			if val == "" {
-				val = m[3]
-			}
-			if val == "" {
-				val = m[4]
-			}
-			switch attrName {
+			val := firstAttrMatchValue(m)
+			switch strings.ToLower(m[1]) {
 			case "property", "name":
 				key = strings.ToLower(strings.TrimSpace(val))
 				hasKey = true
@@ -417,121 +437,118 @@ func EnrichEmbedFromHTML(meta *protocol.EmbedMeta, baseURL, html string) {
 			}
 		}
 		if hasKey && hasContent && strings.TrimSpace(content) != "" {
-			metaList = append(metaList, kv{k: key, v: content})
+			metaList = append(metaList, htmlMetaEntry{key: key, val: content})
 		}
 	}
+	return metaList
+}
 
-	findMeta := func(keys ...string) (string, bool) {
-		for _, k := range keys {
-			for _, item := range metaList {
-				if item.k == k {
-					return item.v, true
-				}
+func findHTMLMeta(metaList []htmlMetaEntry, keys ...string) (string, bool) {
+	for _, k := range keys {
+		for _, item := range metaList {
+			if item.key == k {
+				return item.val, true
 			}
 		}
-		return "", false
 	}
+	return "", false
+}
 
-	htmlTitle := ""
-	if m := reTitleTag.FindStringSubmatch(html); len(m) > 1 {
-		htmlTitle = decodeHTMLEntities(m[1])
-	}
-
-	if title, ok := findMeta("og:title", "twitter:title"); ok {
+func applyHTMLMetaFields(meta *protocol.EmbedMeta, base *url.URL, metaList []htmlMetaEntry, html string) {
+	if title, ok := findHTMLMeta(metaList, "og:title", "twitter:title"); ok {
 		meta.Title = new(truncateClean(title, 240))
-	} else if htmlTitle != "" {
-		meta.Title = new(truncateClean(htmlTitle, 240))
+	} else if m := reTitleTag.FindStringSubmatch(html); len(m) > 1 {
+		if htmlTitle := decodeHTMLEntities(m[1]); htmlTitle != "" {
+			meta.Title = new(truncateClean(htmlTitle, 240))
+		}
 	}
-	if desc, ok := findMeta("og:description", "twitter:description", "description"); ok {
+	if desc, ok := findHTMLMeta(metaList, "og:description", "twitter:description", "description"); ok {
 		meta.Description = new(truncateClean(desc, 500))
 	}
-	if site, ok := findMeta("og:site_name"); ok {
+	if site, ok := findHTMLMeta(metaList, "og:site_name"); ok {
 		meta.SiteName = new(truncateClean(site, 80))
 	}
-	if author, ok := findMeta("author", "article:author", "twitter:creator"); ok {
+	if author, ok := findHTMLMeta(metaList, "author", "article:author", "twitter:creator"); ok {
 		if strings.HasPrefix(author, "@") && meta.AuthorHandle == nil {
 			meta.AuthorHandle = new(truncateClean(author, 80))
 		} else if meta.AuthorName == nil {
 			meta.AuthorName = new(truncateClean(author, 120))
 		}
 	}
-	if pub, ok := findMeta("article:published_time", "og:updated_time", "pubdate", "date"); ok && meta.PublishedAt == nil {
+	if pub, ok := findHTMLMeta(metaList, "article:published_time", "og:updated_time", "pubdate", "date"); ok && meta.PublishedAt == nil {
 		meta.PublishedAt = new(truncateClean(pub, 64))
 	}
-	if rawImg, ok := findMeta("og:image", "og:image:secure_url", "twitter:image", "twitter:image:src"); ok {
+	if rawImg, ok := findHTMLMeta(metaList, "og:image", "og:image:secure_url", "twitter:image", "twitter:image:src"); ok {
 		if resolved, ok := resolveHTTPURL(base, rawImg); ok {
 			meta.ThumbnailUrl = &resolved
 		}
 	}
+}
 
-	var favicon, canonicalLink *string
+func extractHTMLLinkURLs(html string, base *url.URL) (favicon, canonicalLink *string) {
 	for _, tag := range reLinkTag.FindAllString(html, -1) {
-		var rel, href string
-		for _, m := range reAttrPair.FindAllStringSubmatch(tag, -1) {
-			attrName := strings.ToLower(m[1])
-			val := m[2]
-			if val == "" {
-				val = m[3]
-			}
-			if val == "" {
-				val = m[4]
-			}
-			switch attrName {
-			case "rel":
-				rel = strings.ToLower(strings.TrimSpace(val))
-			case "href":
-				href = decodeHTMLEntities(val)
-			}
-		}
+		rel, href := parseLinkTagAttrs(tag)
 		if rel == "" || href == "" {
 			continue
 		}
 		tokens := strings.Fields(rel)
-		hasToken := func(t string) bool {
-			return slices.Contains(tokens, t)
-		}
-		if hasToken("icon") || rel == "shortcut icon" || hasToken("apple-touch-icon") {
-			if favicon == nil || hasToken("icon") {
+		isIcon := slices.Contains(tokens, "icon")
+		if isIcon || rel == "shortcut icon" || slices.Contains(tokens, "apple-touch-icon") {
+			if favicon == nil || isIcon {
 				if resolved, ok := resolveHTTPURL(base, href); ok {
 					favicon = &resolved
 				}
 			}
-		} else if hasToken("canonical") && canonicalLink == nil {
+		} else if slices.Contains(tokens, "canonical") && canonicalLink == nil {
 			if resolved, ok := resolveHTTPURL(base, href); ok {
 				canonicalLink = &resolved
 			}
 		}
 	}
-	if favicon != nil {
-		meta.FaviconUrl = favicon
-	}
+	return favicon, canonicalLink
+}
 
-	if meta.Provider == protocol.EmbedKindBilibili && meta.Bvid == nil {
-		candidate := ""
-		if ogURL, ok := findMeta("og:url"); ok {
-			candidate = ogURL
-		} else if canonicalLink != nil {
-			candidate = *canonicalLink
-		}
-		if candidate != "" {
-			if m := reBvid.FindStringSubmatch(candidate); len(m) > 1 {
-				bvid := m[1]
-				page := uint32(1)
-				if meta.PageNum != nil {
-					page = *meta.PageNum
-				}
-				start := uint32(0)
-				if meta.StartSecs != nil {
-					start = *meta.StartSecs
-				}
-				meta.EmbedUrl = new(fmt.Sprintf(
-					"https://player.bilibili.com/player.html?bvid=%s&page=%d&t=%d&high_quality=1&autoplay=0",
-					bvid, page, start,
-				))
-				meta.Bvid = &bvid
-			}
+func parseLinkTagAttrs(tag string) (rel, href string) {
+	for _, m := range reAttrPair.FindAllStringSubmatch(tag, -1) {
+		val := firstAttrMatchValue(m)
+		switch strings.ToLower(m[1]) {
+		case "rel":
+			rel = strings.ToLower(strings.TrimSpace(val))
+		case "href":
+			href = decodeHTMLEntities(val)
 		}
 	}
+	return rel, href
+}
+
+func enrichBilibiliBvidFromHTML(meta *protocol.EmbedMeta, metaList []htmlMetaEntry, canonicalLink *string) {
+	candidate := ""
+	if ogURL, ok := findHTMLMeta(metaList, "og:url"); ok {
+		candidate = ogURL
+	} else if canonicalLink != nil {
+		candidate = *canonicalLink
+	}
+	if candidate == "" {
+		return
+	}
+	m := reBvid.FindStringSubmatch(candidate)
+	if len(m) <= 1 {
+		return
+	}
+	bvid := m[1]
+	page := uint32(1)
+	if meta.PageNum != nil {
+		page = *meta.PageNum
+	}
+	start := uint32(0)
+	if meta.StartSecs != nil {
+		start = *meta.StartSecs
+	}
+	meta.EmbedUrl = new(fmt.Sprintf(
+		"https://player.bilibili.com/player.html?bvid=%s&page=%d&t=%d&high_quality=1&autoplay=0",
+		bvid, page, start,
+	))
+	meta.Bvid = &bvid
 }
 
 func resolveHTTPURL(base *url.URL, raw string) (string, bool) {

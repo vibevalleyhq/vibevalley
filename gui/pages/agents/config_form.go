@@ -345,258 +345,335 @@ func renderEngineAndModelCard(
 			design.Text(design.PickLocale(zh, "点选即生效，切换底层执行引擎、默认模型与推理深度", "Click to switch runtime engine, default model, and reasoning depth immediately"), design.RoleCaption, p, style.TextColor(p.Muted))
 		})
 	}, func() {
-		// 1. Visual Engine Selector Grid (3 columns per row for clean alignment).
-		myui.Column().Style(
-			style.Width(style.Percent(100)),
-			style.Padding(10, 14, 10, 14),
-			style.Gap(6),
-			style.BorderWidth(0, 0, 1, 0),
-			style.BorderColor(p.Line),
-		).Children(func() {
-			design.Text(design.PickLocale(zh, "执行引擎", "Runtime Engine"), design.RoleMuted, p, style.FontWeight(design.FontWeightMedium))
-			const cols = 3
-			for i := 0; i < len(runtimes); i += cols {
-				end := min(i+cols, len(runtimes))
-				myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
-					for j := i; j < end; j++ {
-						rt := runtimes[j]
-						id := rt.Id
-						lbl := rt.Preset.Label
-						if lbl == "" {
-							lbl = id
-						}
-						active := strings.EqualFold(curRuntime, id)
-						rtReady := rt.Settings.Enabled && rt.Installation.Status == protocol.InstallationStatusAvailable
+		renderRuntimeEngineGrid(s, p, st, ag, runtimes, curRuntime, zh)
+		renderDefaultModelSection(s, p, st, ag, models, modelOpts, curRuntime, curModel, zh)
+		renderReasoningEffortRow(s, p, st, ag, effortOpts, curEffort, zh)
+		renderDefaultWorkdirRow(s, p, st, ag, workdirOpts, curWorkdir, zh)
+	})
+}
 
-						bg := p.Page
-						border := p.Line
-						txtCol := p.Ink
-						if active {
-							bg = p.Selected
-							border = p.Accent
-						} else if !rtReady {
-							txtCol = p.Muted
-						}
+func renderRuntimeEngineGrid(
+	s *shell.Shell,
+	p design.Palette,
+	st *Page,
+	ag protocol.Agent,
+	runtimes []protocol.RuntimeInfo,
+	curRuntime string,
+	zh bool,
+) {
+	myui.Column().Style(
+		style.Width(style.Percent(100)),
+		style.Padding(10, 14, 10, 14),
+		style.Gap(6),
+		style.BorderWidth(0, 0, 1, 0),
+		style.BorderColor(p.Line),
+	).Children(func() {
+		design.Text(design.PickLocale(zh, "执行引擎", "Runtime Engine"), design.RoleMuted, p, style.FontWeight(design.FontWeightMedium))
+		const cols = 3
+		for i := 0; i < len(runtimes); i += cols {
+			end := min(i+cols, len(runtimes))
+			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
+				for j := i; j < end; j++ {
+					renderRuntimeEngineOption(s, p, st, ag, runtimes, runtimes[j], curRuntime)
+				}
+				for range cols - (end - i) {
+					myui.Box().Style(style.Grow(1), style.MinWidth(0))
+				}
+			})
+		}
+	})
+}
 
-						myui.ButtonBase().
-							Label("agent-edit-runtime-"+id).
-							Style(
-								style.Direction(style.Horizontal),
-								style.Grow(1),
-								style.MinWidth(0),
-								style.Height(36),
-								style.Padding(0, 10, 0, 10),
-								style.Gap(8),
-								style.Align(style.Center),
-								style.Justify(style.SpaceBetween),
-								style.Radius(design.DefaultRadii.MD),
-								style.Background(bg),
-								style.BorderWidth(1),
-								style.BorderColor(border),
-								style.Hover(style.Background(p.Hover)),
-								style.Cursor(style.CursorPointer),
-							).
-							OnClick(func() {
-								ensureEditorSynced(st, ag)
-								st.mu.Lock()
-								st.editRuntime = id
-								st.mu.Unlock()
-								nextModels := runtimeModelCatalog(runtimes, id)
-								curM := strings.TrimSpace(st.editModel.Peek())
-								if curM != "" {
-									found := false
-									for _, m := range nextModels {
-										if strings.EqualFold(m.Id, curM) {
-											found = true
-											break
-										}
-									}
-									if !found {
-										st.editModel.Set("")
-									}
-								}
-								commitAgentConfig(s, st, ag, true)
-							}).
-							Children(func() {
-								myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(7)).Children(func() {
-									design.EngineLogo(id, 18, p)
-									design.Text(lbl, design.RoleBody, p, style.FontSize(12.5), style.TextColor(txtCol), style.SingleLine(true))
-								})
-								if active {
-									design.Icon("check", 13, p.Accent)
-								} else {
-									dotCol := p.Leaf
-									if !rtReady {
-										dotCol = p.Faint
-									}
-									design.StatusDot(5.5, dotCol)
-								}
-							})
-					}
-					for pad := end - i; pad < cols; pad++ {
-						myui.Box().Style(style.Grow(1), style.MinWidth(0))
-					}
-				})
+func renderRuntimeEngineOption(
+	s *shell.Shell,
+	p design.Palette,
+	st *Page,
+	ag protocol.Agent,
+	runtimes []protocol.RuntimeInfo,
+	rt protocol.RuntimeInfo,
+	curRuntime string,
+) {
+	id := rt.Id
+	lbl := rt.Preset.Label
+	if lbl == "" {
+		lbl = id
+	}
+	active := strings.EqualFold(curRuntime, id)
+	rtReady := rt.Settings.Enabled && rt.Installation.Status == protocol.InstallationStatusAvailable
+
+	bg, border, txtCol := p.Page, p.Line, p.Ink
+	if active {
+		bg, border = p.Selected, p.Accent
+	} else if !rtReady {
+		txtCol = p.Muted
+	}
+
+	myui.ButtonBase().
+		Label("agent-edit-runtime-"+id).
+		Style(
+			style.Direction(style.Horizontal),
+			style.Grow(1),
+			style.MinWidth(0),
+			style.Height(36),
+			style.Padding(0, 10, 0, 10),
+			style.Gap(8),
+			style.Align(style.Center),
+			style.Justify(style.SpaceBetween),
+			style.Radius(design.DefaultRadii.MD),
+			style.Background(bg),
+			style.BorderWidth(1),
+			style.BorderColor(border),
+			style.Hover(style.Background(p.Hover)),
+			style.Cursor(style.CursorPointer),
+		).
+		OnClick(func() {
+			selectAgentRuntime(s, st, ag, runtimes, id)
+		}).
+		Children(func() {
+			myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(7)).Children(func() {
+				design.EngineLogo(id, 18, p)
+				design.Text(lbl, design.RoleBody, p, style.FontSize(12.5), style.TextColor(txtCol), style.SingleLine(true))
+			})
+			if active {
+				design.Icon("check", 13, p.Accent)
+			} else {
+				dotCol := p.Leaf
+				if !rtReady {
+					dotCol = p.Faint
+				}
+				design.StatusDot(5.5, dotCol)
 			}
 		})
+}
 
-		// 2. Default Model SettingRow + Quick-Pick Model Chips.
-		myui.Column().Style(
-			style.Width(style.Percent(100)),
-			style.BorderWidth(0, 0, 1, 0),
-			style.BorderColor(p.Line),
-		).Children(func() {
-			design.SettingRow(
-				design.PickLocale(zh, "默认模型", "Default Model"),
-				design.PickLocale(zh, "留空则跟随所选引擎的默认模型", "Leave empty to follow the engine default"),
-				true,
-				p,
-				func() {
-					myui.Row().Style(style.Align(style.Center), style.Gap(6), style.NoShrink(true)).Children(func() {
-						renderInstantSelectMenu(
-							st.editModelOpen,
-							modelOpts,
-							curModel,
-							design.PickLocale(zh, "自动（跟随引擎默认）", "Auto"),
-							"agent-edit-model",
-							design.MenuWidthWide,
-							p,
-							func(nextID string) {
-								ensureEditorSynced(st, ag)
-								st.editModel.Set(nextID)
-								commitAgentConfig(s, st, ag, true)
-							},
-						)
-						design.IconButton("refresh", "agent-edit-model-refresh", false, p).
-							Tooltip(design.PickLocale(zh, "探测最新可用模型", "Probe available models")).
-							OnClick(func() {
-								refreshAgentRuntimeAsync(s, st, curRuntime)
-							})
-					})
-				},
-			)
-			if len(models) > 0 {
-				myui.Row().Style(
-					style.Width(style.Percent(100)),
-					style.Padding(0, 16, 10, 16),
-					style.Wrap(true),
-					style.Gap(6),
-					style.Align(style.Center),
-				).Children(func() {
-					design.Text(design.PickLocale(zh, "常用：", "Quick pick:"), design.RoleCaption, p, style.TextColor(p.Faint))
-					for i, m := range models {
-						if i >= 6 {
-							break
-						}
-						modID := m.Id
-						modLbl := m.Name
-						if modLbl == "" {
-							modLbl = modID
-						}
-						selected := strings.EqualFold(curModel, modID)
-						bg := p.Page
-						border := p.Line
-						fg := p.Muted
-						if selected {
-							bg = p.Selected
-							border = p.Accent
-							fg = p.Ink
-						}
-						myui.ButtonBase().
-							Label("agent-edit-model-chip-"+modID).
-							Style(
-								style.Direction(style.Horizontal),
-								style.Height(24),
-								style.Padding(0, 9, 0, 9),
-								style.Gap(4),
-								style.Align(style.Center),
-								style.Radius(999),
-								style.Background(bg),
-								style.BorderWidth(1),
-								style.BorderColor(border),
-								style.Hover(style.Background(p.Hover)),
-								style.Cursor(style.CursorPointer),
-							).
-							OnClick(func() {
-								ensureEditorSynced(st, ag)
-								if strings.EqualFold(st.editModel.Peek(), modID) {
-									st.editModel.Set("")
-								} else {
-									st.editModel.Set(modID)
-								}
-								commitAgentConfig(s, st, ag, true)
-							}).
-							Children(func() {
-								if selected {
-									design.Icon("check", 10.5, p.Accent)
-								}
-								design.Text(modLbl, design.RoleCaption, p, style.TextColor(fg), style.SingleLine(true))
-							})
-					}
-				})
-			}
-		})
+func selectAgentRuntime(s *shell.Shell, st *Page, ag protocol.Agent, runtimes []protocol.RuntimeInfo, runtimeID string) {
+	ensureEditorSynced(st, ag)
+	st.mu.Lock()
+	st.editRuntime = runtimeID
+	st.mu.Unlock()
+	if curM := strings.TrimSpace(st.editModel.Peek()); curM != "" {
+		nextModels := runtimeModelCatalog(runtimes, runtimeID)
+		if !runtimeCatalogContainsModel(nextModels, curM) {
+			st.editModel.Set("")
+		}
+	}
+	commitAgentConfig(s, st, ag, true)
+}
 
-		// 3. Reasoning Effort SettingRow.
+func runtimeCatalogContainsModel(models []protocol.ModelEntry, modelID string) bool {
+	for _, m := range models {
+		if strings.EqualFold(m.Id, modelID) {
+			return true
+		}
+	}
+	return false
+}
+
+func renderDefaultModelSection(
+	s *shell.Shell,
+	p design.Palette,
+	st *Page,
+	ag protocol.Agent,
+	models []protocol.ModelEntry,
+	modelOpts []design.SelectOption,
+	curRuntime, curModel string,
+	zh bool,
+) {
+	myui.Column().Style(
+		style.Width(style.Percent(100)),
+		style.BorderWidth(0, 0, 1, 0),
+		style.BorderColor(p.Line),
+	).Children(func() {
 		design.SettingRow(
-			design.PickLocale(zh, "推理强度", "Reasoning Effort"),
-			design.PickLocale(zh, "复杂架构与排错任务建议选「高」", "Use High for complex architecture or debugging tasks"),
-			false,
-			p,
-			func() {
-				design.SegmentedControl(effortOpts, curEffort, func(next string) {
-					ensureEditorSynced(st, ag)
-					st.mu.Lock()
-					st.editEffort = next
-					st.mu.Unlock()
-					commitAgentConfig(s, st, ag, true)
-				}, p)
-			},
-		)
-
-		// 4. Default Working Directory SettingRow.
-		design.SettingRow(
-			design.PickLocale(zh, "默认工作目录", "Default Working Directory"),
-			design.PickLocale(zh, "队友开工时默认进入的代码仓库", "Repository path used when this teammate starts work"),
+			design.PickLocale(zh, "默认模型", "Default Model"),
+			design.PickLocale(zh, "留空则跟随所选引擎的默认模型", "Leave empty to follow the engine default"),
 			true,
 			p,
 			func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(6), style.NoShrink(true)).Children(func() {
 					renderInstantSelectMenu(
-						st.editWorkdirOpen,
-						workdirOpts,
-						curWorkdir,
-						design.PickLocale(zh, "默认（跟随当前项目）", "Default"),
-						"agent-edit-workdir",
+						st.editModelOpen,
+						modelOpts,
+						curModel,
+						design.PickLocale(zh, "自动（跟随引擎默认）", "Auto"),
+						"agent-edit-model",
 						design.MenuWidthWide,
 						p,
-						func(nextPath string) {
+						func(nextID string) {
 							ensureEditorSynced(st, ag)
-							st.editWorkdir.Set(nextPath)
+							st.editModel.Set(nextID)
 							commitAgentConfig(s, st, ag, true)
 						},
 					)
-					design.IconButton("folder", "agent-edit-workdir-pick", false, p).
-						Tooltip(design.PickLocale(zh, "选择本地文件夹", "Choose local folder")).
+					design.IconButton("refresh", "agent-edit-model-refresh", false, p).
+						Tooltip(design.PickLocale(zh, "探测最新可用模型", "Probe available models")).
 						OnClick(func() {
-							if s == nil {
-								return
-							}
-							s.RunBackground("agent-pick-workdir", func(_ context.Context) {
-								picked, err := platform.PickFolder(design.PickLocale(zh, "选择队友默认工作目录", "Choose teammate working directory"))
-								if err != nil || strings.TrimSpace(picked) == "" {
-									return
-								}
-								s.UpdateOnMain(func() {
-									ensureEditorSynced(st, ag)
-									st.editWorkdir.Set(strings.TrimSpace(picked))
-									commitAgentConfig(s, st, ag, true)
-								})
-							})
+							refreshAgentRuntimeAsync(s, st, curRuntime)
 						})
 				})
 			},
 		)
+		if len(models) > 0 {
+			renderModelQuickPickRow(s, p, st, ag, models, curModel, zh)
+		}
+	})
+}
+
+func renderModelQuickPickRow(
+	s *shell.Shell,
+	p design.Palette,
+	st *Page,
+	ag protocol.Agent,
+	models []protocol.ModelEntry,
+	curModel string,
+	zh bool,
+) {
+	shown := models
+	if len(shown) > 6 {
+		shown = shown[:6]
+	}
+	myui.Row().Style(
+		style.Width(style.Percent(100)),
+		style.Padding(0, 16, 10, 16),
+		style.Wrap(true),
+		style.Gap(6),
+		style.Align(style.Center),
+	).Children(func() {
+		design.Text(design.PickLocale(zh, "常用：", "Quick pick:"), design.RoleCaption, p, style.TextColor(p.Faint))
+		for _, m := range shown {
+			renderModelQuickPickChip(s, p, st, ag, m, curModel)
+		}
+	})
+}
+
+func renderModelQuickPickChip(
+	s *shell.Shell,
+	p design.Palette,
+	st *Page,
+	ag protocol.Agent,
+	m protocol.ModelEntry,
+	curModel string,
+) {
+	modID := m.Id
+	modLbl := m.Name
+	if modLbl == "" {
+		modLbl = modID
+	}
+	selected := strings.EqualFold(curModel, modID)
+	bg, border, fg := p.Page, p.Line, p.Muted
+	if selected {
+		bg, border, fg = p.Selected, p.Accent, p.Ink
+	}
+	myui.ButtonBase().
+		Label("agent-edit-model-chip-"+modID).
+		Style(
+			style.Direction(style.Horizontal),
+			style.Height(24),
+			style.Padding(0, 9, 0, 9),
+			style.Gap(4),
+			style.Align(style.Center),
+			style.Radius(999),
+			style.Background(bg),
+			style.BorderWidth(1),
+			style.BorderColor(border),
+			style.Hover(style.Background(p.Hover)),
+			style.Cursor(style.CursorPointer),
+		).
+		OnClick(func() {
+			ensureEditorSynced(st, ag)
+			if strings.EqualFold(st.editModel.Peek(), modID) {
+				st.editModel.Set("")
+			} else {
+				st.editModel.Set(modID)
+			}
+			commitAgentConfig(s, st, ag, true)
+		}).
+		Children(func() {
+			if selected {
+				design.Icon("check", 10.5, p.Accent)
+			}
+			design.Text(modLbl, design.RoleCaption, p, style.TextColor(fg), style.SingleLine(true))
+		})
+}
+
+func renderReasoningEffortRow(
+	s *shell.Shell,
+	p design.Palette,
+	st *Page,
+	ag protocol.Agent,
+	effortOpts []design.SegmentedOption,
+	curEffort string,
+	zh bool,
+) {
+	design.SettingRow(
+		design.PickLocale(zh, "推理强度", "Reasoning Effort"),
+		design.PickLocale(zh, "复杂架构与排错任务建议选「高」", "Use High for complex architecture or debugging tasks"),
+		false,
+		p,
+		func() {
+			design.SegmentedControl(effortOpts, curEffort, func(next string) {
+				ensureEditorSynced(st, ag)
+				st.mu.Lock()
+				st.editEffort = next
+				st.mu.Unlock()
+				commitAgentConfig(s, st, ag, true)
+			}, p)
+		},
+	)
+}
+
+func renderDefaultWorkdirRow(
+	s *shell.Shell,
+	p design.Palette,
+	st *Page,
+	ag protocol.Agent,
+	workdirOpts []design.SelectOption,
+	curWorkdir string,
+	zh bool,
+) {
+	design.SettingRow(
+		design.PickLocale(zh, "默认工作目录", "Default Working Directory"),
+		design.PickLocale(zh, "队友开工时默认进入的代码仓库", "Repository path used when this teammate starts work"),
+		true,
+		p,
+		func() {
+			myui.Row().Style(style.Align(style.Center), style.Gap(6), style.NoShrink(true)).Children(func() {
+				renderInstantSelectMenu(
+					st.editWorkdirOpen,
+					workdirOpts,
+					curWorkdir,
+					design.PickLocale(zh, "默认（跟随当前项目）", "Default"),
+					"agent-edit-workdir",
+					design.MenuWidthWide,
+					p,
+					func(nextPath string) {
+						ensureEditorSynced(st, ag)
+						st.editWorkdir.Set(nextPath)
+						commitAgentConfig(s, st, ag, true)
+					},
+				)
+				design.IconButton("folder", "agent-edit-workdir-pick", false, p).
+					Tooltip(design.PickLocale(zh, "选择本地文件夹", "Choose local folder")).
+					OnClick(func() { pickAgentWorkdirAsync(s, st, ag, zh) })
+			})
+		},
+	)
+}
+
+func pickAgentWorkdirAsync(s *shell.Shell, st *Page, ag protocol.Agent, zh bool) {
+	if s == nil {
+		return
+	}
+	s.RunBackground("agent-pick-workdir", func(_ context.Context) {
+		picked, err := platform.PickFolder(design.PickLocale(zh, "选择队友默认工作目录", "Choose teammate working directory"))
+		if err != nil || strings.TrimSpace(picked) == "" {
+			return
+		}
+		s.UpdateOnMain(func() {
+			ensureEditorSynced(st, ag)
+			st.editWorkdir.Set(strings.TrimSpace(picked))
+			commitAgentConfig(s, st, ag, true)
+		})
 	})
 }
 

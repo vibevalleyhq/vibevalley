@@ -893,26 +893,8 @@ func renderBaseGalleryField(p design.Palette, col protocol.BaseColumn, value str
 func renderBaseCalendarView(p design.Palette, s *shell.Shell, st *Page, noteID string, columns []protocol.BaseColumn, rows []protocol.BaseRow, isAcceptance bool) {
 	dateCol := firstColumnOfKind(columns, protocol.BaseColumnKindDate)
 	titleCol := firstTitleColumn(columns)
+	dates, byDate := groupBaseRowsByDate(rows, dateCol)
 
-	byDate := make(map[string][]protocol.BaseRow)
-	var dates []string
-	for _, r := range rows {
-		d := locales.NotesUnscheduled()
-		if dateCol != nil {
-			if txt := strings.TrimSpace(note.CellAsText(r.Cells[dateCol.ID])); txt != "" {
-				if _, err := time.Parse(time.DateOnly, txt); err != nil {
-					d = locales.NotesFixDate()
-				} else {
-					d = txt
-				}
-			}
-		}
-		if _, exists := byDate[d]; !exists {
-			dates = append(dates, d)
-		}
-		byDate[d] = append(byDate[d], r)
-	}
-	sort.Strings(dates)
 	if dateCol == nil && !isAcceptance {
 		design.ActionButton(locales.NotesNeedsDate(), design.ButtonSecondary, p).OnClick(func() {
 			st.mu.Lock()
@@ -925,71 +907,131 @@ func renderBaseCalendarView(p design.Palette, s *shell.Shell, st *Page, noteID s
 	design.ScrollContainer(p, func() {
 		myui.Row().Label("base-calendar-view").Style(style.Gap(12), style.Align(style.Start), style.Wrap(true)).Children(func() {
 			for _, d := range dates {
-				items := byDate[d]
-				myui.Column().
-					Label("base-calendar-day-"+d).
-					Style(
-						style.Width(252), style.MaxWidth(style.Percent(100)), style.Padding(8),
-						style.Gap(8),
-						style.Background(p.Side),
-						style.Radius(design.DefaultRadii.LG),
-					).
-					Children(func() {
-						myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-							label := d
-							if day, err := time.Parse(time.DateOnly, d); err == nil {
-								label += " · " + day.Format("Mon")
-								if notesIsEn(s) == false {
-									label = d + " · 周" + string([]rune("日一二三四五六")[day.Weekday()])
-								}
-								if time.Now().Format(time.DateOnly) == d {
-									label += " · " + locales.NotesTodayLabel()
-								}
-							}
-							design.Ellipsis(label, design.RoleBody, p, style.MinWidth(0), style.FontFeatures("tnum"))
-							design.Tag(formatCount(len(items)), design.TagToneNeutral, p)
-						})
-						for _, row := range items {
-							curRow := row
-							title := baseCardTitle(curRow, titleCol)
-							myui.Column().
-								Style(
-									style.Padding(8),
-									style.Gap(6),
-									style.Background(p.Page),
-									style.BorderWidth(1),
-									style.BorderColor(p.Line),
-									style.Radius(design.DefaultRadii.LG),
-								).
-								Children(func() {
-									myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-										design.Text(title, design.RoleBody, p, style.TextColor(p.Ink), style.MinWidth(0), style.Grow(1), style.MaxLines(2)).TooltipTruncated()
-										if !isAcceptance && dateCol != nil {
-											dcID := dateCol.ID
-											menu := design.Menu(nil, p)
-											menu.Trigger.Label("base-date-menu-"+curRow.ID).Tooltip(locales.NotesSetDate()).Style(style.Width(24), style.Height(24), style.Radius(design.DefaultRadii.SM), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Hover(style.Background(p.Hover))).Children(func() { design.Icon("calendar", 14, p.Muted) })
-											menu.Popup(design.MenuWidthCompact, func() {
-												menu.Item("calendar", locales.NotesSetDate(), "", false, func() { st.beginBaseEdit(s, curRow, *dateCol) })
-												day, err := time.Parse(time.DateOnly, d)
-												if err != nil {
-													return
-												}
-												for _, delta := range []int{-1, 1} {
-													icon, name := "previous", "prev"
-													if delta == 1 {
-														icon, name = "next", "next"
-													}
-													menu.Item(icon, day.AddDate(0, 0, delta).Format(time.DateOnly), "", false, func() { st.shiftBaseRowDate(s, noteID, curRow.ID, dcID, delta) }).Label("base-shift-" + name + "-" + curRow.ID)
-												}
-											})
-										}
-									})
-								})
-						}
-					})
+				renderBaseCalendarDayColumn(p, s, st, noteID, d, byDate[d], dateCol, titleCol, isAcceptance)
 			}
 		})
 	}).TrackScroll(s.ScrollState("notes:base:calendar:"+noteID)).Style(style.Grow(1), style.MinHeight(0))
+}
+
+func groupBaseRowsByDate(rows []protocol.BaseRow, dateCol *protocol.BaseColumn) ([]string, map[string][]protocol.BaseRow) {
+	byDate := make(map[string][]protocol.BaseRow)
+	var dates []string
+	for _, r := range rows {
+		d := resolveBaseRowDateBucket(r, dateCol)
+		if _, exists := byDate[d]; !exists {
+			dates = append(dates, d)
+		}
+		byDate[d] = append(byDate[d], r)
+	}
+	sort.Strings(dates)
+	return dates, byDate
+}
+
+func resolveBaseRowDateBucket(r protocol.BaseRow, dateCol *protocol.BaseColumn) string {
+	if dateCol == nil {
+		return locales.NotesUnscheduled()
+	}
+	txt := strings.TrimSpace(note.CellAsText(r.Cells[dateCol.ID]))
+	if txt == "" {
+		return locales.NotesUnscheduled()
+	}
+	if _, err := time.Parse(time.DateOnly, txt); err != nil {
+		return locales.NotesFixDate()
+	}
+	return txt
+}
+
+func formatBaseCalendarDayLabel(s *shell.Shell, d string) string {
+	day, err := time.Parse(time.DateOnly, d)
+	if err != nil {
+		return d
+	}
+	label := d + " · " + day.Format("Mon")
+	if !notesIsEn(s) {
+		label = d + " · 周" + string([]rune("日一二三四五六")[day.Weekday()])
+	}
+	if time.Now().Format(time.DateOnly) == d {
+		label += " · " + locales.NotesTodayLabel()
+	}
+	return label
+}
+
+func renderBaseCalendarDayColumn(
+	p design.Palette,
+	s *shell.Shell,
+	st *Page,
+	noteID, d string,
+	items []protocol.BaseRow,
+	dateCol, titleCol *protocol.BaseColumn,
+	isAcceptance bool,
+) {
+	myui.Column().
+		Label("base-calendar-day-"+d).
+		Style(
+			style.Width(252), style.MaxWidth(style.Percent(100)), style.Padding(8),
+			style.Gap(8),
+			style.Background(p.Side),
+			style.Radius(design.DefaultRadii.LG),
+		).
+		Children(func() {
+			myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
+				design.Ellipsis(formatBaseCalendarDayLabel(s, d), design.RoleBody, p, style.MinWidth(0), style.FontFeatures("tnum"))
+				design.Tag(formatCount(len(items)), design.TagToneNeutral, p)
+			})
+			for _, row := range items {
+				renderBaseCalendarRowCard(p, s, st, noteID, d, row, dateCol, titleCol, isAcceptance)
+			}
+		})
+}
+
+func renderBaseCalendarRowCard(
+	p design.Palette,
+	s *shell.Shell,
+	st *Page,
+	noteID, d string,
+	curRow protocol.BaseRow,
+	dateCol, titleCol *protocol.BaseColumn,
+	isAcceptance bool,
+) {
+	title := baseCardTitle(curRow, titleCol)
+	myui.Column().
+		Style(
+			style.Padding(8),
+			style.Gap(6),
+			style.Background(p.Page),
+			style.BorderWidth(1),
+			style.BorderColor(p.Line),
+			style.Radius(design.DefaultRadii.LG),
+		).
+		Children(func() {
+			myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+				design.Text(title, design.RoleBody, p, style.TextColor(p.Ink), style.MinWidth(0), style.Grow(1), style.MaxLines(2)).TooltipTruncated()
+				if !isAcceptance && dateCol != nil {
+					renderBaseCalendarDateMenu(p, s, st, noteID, d, curRow, *dateCol)
+				}
+			})
+		})
+}
+
+func renderBaseCalendarDateMenu(p design.Palette, s *shell.Shell, st *Page, noteID, d string, curRow protocol.BaseRow, dateCol protocol.BaseColumn) {
+	menu := design.Menu(nil, p)
+	menu.Trigger.Label("base-date-menu-"+curRow.ID).Tooltip(locales.NotesSetDate()).Style(style.Width(24), style.Height(24), style.Radius(design.DefaultRadii.SM), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Hover(style.Background(p.Hover))).Children(func() { design.Icon("calendar", 14, p.Muted) })
+	menu.Popup(design.MenuWidthCompact, func() {
+		menu.Item("calendar", locales.NotesSetDate(), "", false, func() { st.beginBaseEdit(s, curRow, dateCol) })
+		day, err := time.Parse(time.DateOnly, d)
+		if err != nil {
+			return
+		}
+		for _, delta := range []int{-1, 1} {
+			icon, name := "previous", "prev"
+			if delta == 1 {
+				icon, name = "next", "next"
+			}
+			menu.Item(icon, day.AddDate(0, 0, delta).Format(time.DateOnly), "", false, func() {
+				st.shiftBaseRowDate(s, noteID, curRow.ID, dateCol.ID, delta)
+			}).Label("base-shift-" + name + "-" + curRow.ID)
+		}
+	})
 }
 
 func (st *Page) openBaseCard(s *shell.Shell, row protocol.BaseRow) {

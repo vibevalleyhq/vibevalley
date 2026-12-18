@@ -74,42 +74,9 @@ func DropGhost(p design.Palette, props DropGhostProps) {
 // IssueCard renders a draggable Kanban issue card with priority bars, metadata row, tags,
 // start-in-projects action, avatars, and optional media preview badge.
 func IssueCard(p design.Palette, props IssueCardProps) {
-	cardBg := p.Elevated
-	border := p.Line
-	if props.Selected {
-		cardBg = p.Selected
-		border = p.Accent
-	} else if props.IsDragging {
-		border = p.Wheat
-	}
-
-	attrs := []style.Attr{
-		style.Direction(style.Vertical),
-		style.Align(style.Start),
-		style.Width(style.Percent(100)),
-		style.MinWidth(0),
-		style.Overflow(style.Clip),
-		style.Radius(design.DefaultRadii.LG),
-		style.Background(cardBg),
-		style.BorderWidth(1),
-		style.BorderColor(border),
-		style.Padding(10, 12, 10, 12),
-		style.Gap(6),
-		style.Cursor(style.CursorPointer),
-		style.Hover(style.BorderColor(p.LineStrong), style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise})),
-	}
-
-	hasLive := props.LiveChip != nil && props.LiveChip.Label != ""
-	hasMetaRow := hasLive || props.HasProgress || props.DateLabel != ""
-	hasOwner := props.OwnerID != ""
-	hasAgent := props.AssignedAgent != ""
-	hasBottomRow := props.ParentLabel != "" || props.BlockerLabel != "" || len(props.Tags) > 0 ||
-		hasAgent || hasOwner || props.ShowStartInProjects
-	showPriority := props.Priority == "urgent" || props.Priority == "high"
-
 	myui.ButtonBase().
 		Label(fmt.Sprintf("#%d %s", props.Number, props.Title)).
-		Style(attrs...).
+		Style(issueCardAttrs(p, props)...).
 		Drag(CardDrag{ID: props.ID, From: props.LaneStatus}).
 		OnDragging(func(active bool) {
 			if props.OnDragging != nil {
@@ -132,39 +99,7 @@ func IssueCard(p design.Palette, props IssueCardProps) {
 			}
 		}).
 		Children(func() {
-			// Row 1: #N · repo on left | PriorityBars on right
-			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).Children(func() {
-				myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(4)).Children(func() {
-					myui.Textf("#%d", props.Number).Style(
-						design.FontSans(),
-						style.FontSize(11),
-						style.FontWeight(design.FontWeightRegular),
-						style.TextColor(p.Faint),
-						style.SingleLine(true),
-					)
-					if props.Repo != "" {
-						myui.Text("·").Style(
-							design.FontSans(),
-							style.FontSize(11),
-							style.FontWeight(design.FontWeightRegular),
-							style.TextColor(p.Faint),
-							style.SingleLine(true),
-						)
-						design.EllipsisText(props.Repo,
-							style.MinWidth(0),
-							design.FontSans(),
-							style.FontSize(11),
-							style.FontWeight(design.FontWeightRegular),
-							style.TextColor(p.Faint),
-						)
-					}
-				})
-				if showPriority {
-					design.PriorityBars(props.Priority, p)
-				}
-			})
-
-			// Row 2: Issue title
+			renderIssueCardHeaderRow(p, props)
 			myui.Text(props.Title).Style(
 				style.Width(style.Percent(100)),
 				style.MinWidth(0),
@@ -175,92 +110,173 @@ func IssueCard(p design.Palette, props IssueCardProps) {
 				style.LineHeight(1.46),
 				style.TextColor(p.Ink),
 			)
-
-			// Row 3: Live status chip + ProgressRing + Calendar date
-			if hasMetaRow {
-				myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(6)).Children(func() {
-					if hasLive {
-						myui.Row().Style(
-							style.NoShrink(true),
-							style.Align(style.Center),
-							style.Radius(design.DefaultRadii.SM),
-							style.Background(props.LiveChip.Bg),
-							style.BorderWidth(1),
-							style.BorderColor(props.LiveChip.Border),
-							style.PaddingX(6),
-							style.PaddingY(1),
-						).Children(func() {
-							myui.Text(props.LiveChip.Label).Style(
-								design.FontSans(),
-								style.FontSize(11),
-								style.FontWeight(design.FontWeightRegular),
-								style.TextColor(props.LiveChip.Fg),
-								style.SingleLine(true),
-							)
-						})
-					}
-					if props.HasProgress {
-						design.ProgressRing(props.ProgressDone, props.ProgressTotal, p)
-					}
-					if props.DateLabel != "" {
-						myui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(4)).Children(func() {
-							design.Icon("calendar", 10, p.Muted)
-							myui.Text(props.DateLabel).Style(
-								design.FontSans(),
-								style.FontSize(11),
-								style.FontWeight(design.FontWeightRegular),
-								style.TextColor(p.Faint),
-								style.SingleLine(true),
-							)
-						})
-					}
-				})
-			}
-
-			// Row 4: Parent / Blocker / Tags on left | Start button & AgentAvatar(s) on right
-			if hasBottomRow {
-				myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.End), style.Justify(style.SpaceBetween), style.Gap(8)).Children(func() {
-					myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(4), style.Overflow(style.Clip)).Children(func() {
-						if props.ParentLabel != "" {
-							cardSoftChip("> "+props.ParentLabel, p.Side, p.Line, p.Muted, "", p.Muted)
-						}
-						if props.BlockerLabel != "" {
-							cardSoftChip(props.BlockerLabel, p.WarnSoft, p.Wheat.Alpha(0.45), p.WarnInk, "lock", p.WarnInk)
-						}
-						maxTags := 3
-						if props.ParentLabel != "" || props.BlockerLabel != "" {
-							maxTags = 2
-						}
-						shownTags := min(len(props.Tags), maxTags)
-						for i := range shownTags {
-							cardSoftChip(props.Tags[i], p.Side, p.Line, p.Muted, "", p.Muted)
-						}
-						if len(props.Tags) > shownTags {
-							cardSoftChip(fmt.Sprintf("+%d", len(props.Tags)-shownTags), p.Side, p.Line, p.Faint, "", p.Faint)
-						}
-					})
-					if hasAgent || hasOwner || props.ShowStartInProjects {
-						myui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(4)).Children(func() {
-							if props.ShowStartInProjects && props.OnStartInProjects != nil {
-								design.IconButton("chat", props.StartLabel, false, p).
-									Key("card-start-projects-" + props.ID).
-									OnClick(props.OnStartInProjects)
-							}
-							if hasOwner {
-								design.AgentAvatar(props.OwnerID, props.OwnerKind, 16, p)
-							}
-							if hasAgent {
-								design.AgentAvatar(props.AssignedAgent, "worker", 18, p)
-							}
-						})
-					}
-				})
-			}
-
+			renderIssueCardMetaRow(p, props)
+			renderIssueCardBottomRow(p, props)
 			if props.PreviewLabel != "" {
 				cardSoftChip(props.PreviewLabel, p.Side, p.Line, p.Muted, "image", p.Muted)
 			}
 		})
+}
+
+func issueCardAttrs(p design.Palette, props IssueCardProps) []style.Attr {
+	cardBg, border := p.Elevated, p.Line
+	if props.Selected {
+		cardBg = p.Selected
+		border = p.Accent
+	} else if props.IsDragging {
+		border = p.Wheat
+	}
+	return []style.Attr{
+		style.Direction(style.Vertical),
+		style.Align(style.Start),
+		style.Width(style.Percent(100)),
+		style.MinWidth(0),
+		style.Overflow(style.Clip),
+		style.Radius(design.DefaultRadii.LG),
+		style.Background(cardBg),
+		style.BorderWidth(1),
+		style.BorderColor(border),
+		style.Padding(10, 12, 10, 12),
+		style.Gap(6),
+		style.Cursor(style.CursorPointer),
+		style.Hover(style.BorderColor(p.LineStrong), style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise})),
+	}
+}
+
+func renderIssueCardHeaderRow(p design.Palette, props IssueCardProps) {
+	showPriority := props.Priority == "urgent" || props.Priority == "high"
+	myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).Children(func() {
+		myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(4)).Children(func() {
+			myui.Textf("#%d", props.Number).Style(
+				design.FontSans(),
+				style.FontSize(11),
+				style.FontWeight(design.FontWeightRegular),
+				style.TextColor(p.Faint),
+				style.SingleLine(true),
+			)
+			if props.Repo != "" {
+				myui.Text("·").Style(
+					design.FontSans(),
+					style.FontSize(11),
+					style.FontWeight(design.FontWeightRegular),
+					style.TextColor(p.Faint),
+					style.SingleLine(true),
+				)
+				design.EllipsisText(props.Repo,
+					style.MinWidth(0),
+					design.FontSans(),
+					style.FontSize(11),
+					style.FontWeight(design.FontWeightRegular),
+					style.TextColor(p.Faint),
+				)
+			}
+		})
+		if showPriority {
+			design.PriorityBars(props.Priority, p)
+		}
+	})
+}
+
+func renderIssueCardMetaRow(p design.Palette, props IssueCardProps) {
+	hasLive := props.LiveChip != nil && props.LiveChip.Label != ""
+	if !hasLive && !props.HasProgress && props.DateLabel == "" {
+		return
+	}
+	myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(6)).Children(func() {
+		if hasLive {
+			renderIssueCardLiveChip(props.LiveChip)
+		}
+		if props.HasProgress {
+			design.ProgressRing(props.ProgressDone, props.ProgressTotal, p)
+		}
+		if props.DateLabel != "" {
+			myui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(4)).Children(func() {
+				design.Icon("calendar", 10, p.Muted)
+				myui.Text(props.DateLabel).Style(
+					design.FontSans(),
+					style.FontSize(11),
+					style.FontWeight(design.FontWeightRegular),
+					style.TextColor(p.Faint),
+					style.SingleLine(true),
+				)
+			})
+		}
+	})
+}
+
+func renderIssueCardLiveChip(chip *CardLiveChip) {
+	myui.Row().Style(
+		style.NoShrink(true),
+		style.Align(style.Center),
+		style.Radius(design.DefaultRadii.SM),
+		style.Background(chip.Bg),
+		style.BorderWidth(1),
+		style.BorderColor(chip.Border),
+		style.PaddingX(6),
+		style.PaddingY(1),
+	).Children(func() {
+		myui.Text(chip.Label).Style(
+			design.FontSans(),
+			style.FontSize(11),
+			style.FontWeight(design.FontWeightRegular),
+			style.TextColor(chip.Fg),
+			style.SingleLine(true),
+		)
+	})
+}
+
+func renderIssueCardBottomRow(p design.Palette, props IssueCardProps) {
+	hasOwner := props.OwnerID != ""
+	hasAgent := props.AssignedAgent != ""
+	hasBottomRow := props.ParentLabel != "" || props.BlockerLabel != "" || len(props.Tags) > 0 ||
+		hasAgent || hasOwner || props.ShowStartInProjects
+	if !hasBottomRow {
+		return
+	}
+	myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.End), style.Justify(style.SpaceBetween), style.Gap(8)).Children(func() {
+		renderIssueCardTags(p, props)
+		if hasAgent || hasOwner || props.ShowStartInProjects {
+			renderIssueCardAssignees(p, props, hasOwner, hasAgent)
+		}
+	})
+}
+
+func renderIssueCardTags(p design.Palette, props IssueCardProps) {
+	myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(4), style.Overflow(style.Clip)).Children(func() {
+		if props.ParentLabel != "" {
+			cardSoftChip("> "+props.ParentLabel, p.Side, p.Line, p.Muted, "", p.Muted)
+		}
+		if props.BlockerLabel != "" {
+			cardSoftChip(props.BlockerLabel, p.WarnSoft, p.Wheat.Alpha(0.45), p.WarnInk, "lock", p.WarnInk)
+		}
+		maxTags := 3
+		if props.ParentLabel != "" || props.BlockerLabel != "" {
+			maxTags = 2
+		}
+		shownTags := min(len(props.Tags), maxTags)
+		for i := range shownTags {
+			cardSoftChip(props.Tags[i], p.Side, p.Line, p.Muted, "", p.Muted)
+		}
+		if len(props.Tags) > shownTags {
+			cardSoftChip(fmt.Sprintf("+%d", len(props.Tags)-shownTags), p.Side, p.Line, p.Faint, "", p.Faint)
+		}
+	})
+}
+
+func renderIssueCardAssignees(p design.Palette, props IssueCardProps, hasOwner, hasAgent bool) {
+	myui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(4)).Children(func() {
+		if props.ShowStartInProjects && props.OnStartInProjects != nil {
+			design.IconButton("chat", props.StartLabel, false, p).
+				Key("card-start-projects-" + props.ID).
+				OnClick(props.OnStartInProjects)
+		}
+		if hasOwner {
+			design.AgentAvatar(props.OwnerID, props.OwnerKind, 16, p)
+		}
+		if hasAgent {
+			design.AgentAvatar(props.AssignedAgent, "worker", 18, p)
+		}
+	})
 }
 
 func cardSoftChip(text string, bg, border, fg style.Color, icon string, iconColor style.Color) {

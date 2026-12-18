@@ -154,124 +154,185 @@ func AnalyzeTrunkWithPackages(absRoot string, pkgs []*packages.Package, cfg Guar
 		modPrefix = "vibevalley.dev/vibevalley"
 	}
 
-	var localPkgs []*packages.Package
-	for _, pkg := range pkgs {
-		if pkg == nil || !strings.HasPrefix(pkg.PkgPath, modPrefix) {
-			continue
-		}
-		localPkgs = append(localPkgs, pkg)
+	localPkgs := filterLocalPackages(pkgs, modPrefix)
+	fnByObj, allFuncs, concreteNamed := indexLocalTrunkFuncs(absRoot, modPrefix, localPkgs)
+	ifaceMethodToImpl := mapSingleImplInterfaces(localPkgs, concreteNamed, fnByObj)
+	buildTrunkCallEdges(localPkgs, modPrefix, allFuncs, fnByObj, ifaceMethodToImpl)
+	entries := discoverAllTrunkEntries(absRoot, modPrefix, localPkgs, fnByObj, ifaceMethodToImpl)
+
+	report := &TrunkReport{}
+	domainAcc := make(map[string]*domainAccumulator)
+	ex := &trunkExpander{
+		maxDepth:    maxDepth,
+		fnByObj:     fnByObj,
+		uniqueTrunk: make(map[*trunkFuncInfo]TrunkNameGrade),
+		offenderMap: make(map[*trunkFuncInfo]*offenderAccumulator),
 	}
 
-	// 1. Index all local concrete functions/methods and build interface->impl resolver.
+	for i := range entries {
+		e := &entries[i]
+		ex.expandEntry(e)
+		accumulateEntrySummary(report, domainAcc, e, fnByObj)
+	}
+
+	finalizeTrunkSummary(report, ex.uniqueTrunk)
+	report.Domains = buildTrunkDomainStats(domainAcc)
+	report.Offenders = buildTrunkOffenders(ex.offenderMap)
+	sortTrunkEntries(entries)
+	report.Entries = entries
+	return report
+}
+
+func filterLocalPackages(pkgs []*packages.Package, modPrefix string) []*packages.Package {
+	var localPkgs []*packages.Package
+	for _, pkg := range pkgs {
+		if pkg != nil && strings.HasPrefix(pkg.PkgPath, modPrefix) {
+			localPkgs = append(localPkgs, pkg)
+		}
+	}
+	return localPkgs
+}
+
+func indexLocalTrunkFuncs(absRoot, modPrefix string, localPkgs []*packages.Package) (map[*types.Func]*trunkFuncInfo, []*trunkFuncInfo, []*types.Named) {
 	fnByObj := make(map[*types.Func]*trunkFuncInfo)
 	var allFuncs []*trunkFuncInfo
 	var concreteNamed []*types.Named
-	ifaceMethodToImpl := make(map[*types.Func]*trunkFuncInfo)
-
 	for _, pkg := range localPkgs {
 		if pkg.Types == nil || pkg.TypesInfo == nil {
 			continue
 		}
+		concreteNamed = appendConcreteNamedTypes(concreteNamed, pkg.Types.Scope())
 		rp := relPkg(pkg.PkgPath, modPrefix)
-		scope := pkg.Types.Scope()
-		for _, name := range scope.Names() {
-			tn, ok := scope.Lookup(name).(*types.TypeName)
-			if !ok || tn.IsAlias() {
-				continue
-			}
-			named, ok := tn.Type().(*types.Named)
-			if !ok {
-				continue
-			}
-			if _, isIf := named.Underlying().(*types.Interface); !isIf {
-				concreteNamed = append(concreteNamed, named)
-			}
-		}
+		indexPackageTrunkFuncs(absRoot, modPrefix, rp, pkg, fnByObj, &allFuncs)
+	}
+	return fnByObj, allFuncs, concreteNamed
+}
 
-		for _, f := range pkg.Syntax {
-			if f == nil {
-				continue
-			}
-			fullName := pkg.Fset.File(f.Pos()).Name()
-			if strings.HasSuffix(fullName, "_test.go") || isGeneratedGoFile(fullName) {
-				continue
-			}
-			rf := relPath(absRoot, fullName)
-			for _, decl := range f.Decls {
-				fn, ok := decl.(*ast.FuncDecl)
-				if !ok || fn.Body == nil {
-					continue
-				}
-				obj, ok := pkg.TypesInfo.Defs[fn.Name].(*types.Func)
-				if !ok || obj == nil {
-					continue
-				}
-				params, _ := countFuncParams(fn, pkg.TypesInfo)
-				info := &trunkFuncInfo{
-					obj:         obj,
-					decl:        fn,
-					pkgRel:      rp,
-					name:        funcDisplayName(fn),
-					file:        rf,
-					line:        pkg.Fset.Position(fn.Pos()).Line,
-					cogC:        computeCognitiveComplexity(fn.Body),
-					params:      params,
-					passThrough: isPassThroughFunc(fn, pkg.TypesInfo, modPrefix),
-				}
-				fnByObj[obj] = info
-				allFuncs = append(allFuncs, info)
-			}
+func appendConcreteNamedTypes(dst []*types.Named, scope *types.Scope) []*types.Named {
+	for _, name := range scope.Names() {
+		tn, ok := scope.Lookup(name).(*types.TypeName)
+		if !ok || tn.IsAlias() {
+			continue
+		}
+		named, ok := tn.Type().(*types.Named)
+		if !ok {
+			continue
+		}
+		if _, isIf := named.Underlying().(*types.Interface); !isIf {
+			dst = append(dst, named)
 		}
 	}
+	return dst
+}
 
-	// Map single-implementation local interfaces directly to their concrete method so trunks cross seams cleanly.
+func indexPackageTrunkFuncs(absRoot, modPrefix, rp string, pkg *packages.Package, fnByObj map[*types.Func]*trunkFuncInfo, allFuncs *[]*trunkFuncInfo) {
+	for _, f := range pkg.Syntax {
+		if f == nil {
+			continue
+		}
+		fullName := pkg.Fset.File(f.Pos()).Name()
+		if strings.HasSuffix(fullName, "_test.go") || isGeneratedGoFile(fullName) {
+			continue
+		}
+		rf := relPath(absRoot, fullName)
+		for _, decl := range f.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Body == nil {
+				continue
+			}
+			obj, ok := pkg.TypesInfo.Defs[fn.Name].(*types.Func)
+			if !ok || obj == nil {
+				continue
+			}
+			params, _ := countFuncParams(fn, pkg.TypesInfo)
+			info := &trunkFuncInfo{
+				obj:         obj,
+				decl:        fn,
+				pkgRel:      rp,
+				name:        funcDisplayName(fn),
+				file:        rf,
+				line:        pkg.Fset.Position(fn.Pos()).Line,
+				cogC:        computeCognitiveComplexity(fn.Body),
+				params:      params,
+				passThrough: isPassThroughFunc(fn, pkg.TypesInfo, modPrefix),
+			}
+			fnByObj[obj] = info
+			*allFuncs = append(*allFuncs, info)
+		}
+	}
+}
+
+func mapSingleImplInterfaces(localPkgs []*packages.Package, concreteNamed []*types.Named, fnByObj map[*types.Func]*trunkFuncInfo) map[*types.Func]*trunkFuncInfo {
+	ifaceMethodToImpl := make(map[*types.Func]*trunkFuncInfo)
 	for _, pkg := range localPkgs {
 		if pkg.Types == nil {
 			continue
 		}
 		scope := pkg.Types.Scope()
 		for _, name := range scope.Names() {
-			tn, ok := scope.Lookup(name).(*types.TypeName)
-			if !ok || tn.IsAlias() {
+			iface := lookupNonEmptyInterface(scope, name)
+			if iface == nil {
 				continue
 			}
-			named, ok := tn.Type().(*types.Named)
-			if !ok {
+			matched := findUniqueInterfaceImpl(iface, concreteNamed)
+			if matched == nil {
 				continue
 			}
-			iface, ok := named.Underlying().(*types.Interface)
-			if !ok || iface.NumMethods() == 0 {
-				continue
-			}
-			var matched types.Type
-			implCount := 0
-			for _, cn := range concreteNamed {
-				if types.Implements(cn, iface) {
-					matched = cn
-					implCount++
-				} else if types.Implements(types.NewPointer(cn), iface) {
-					matched = types.NewPointer(cn)
-					implCount++
-				}
-				if implCount > 1 {
-					break
-				}
-			}
-			if implCount != 1 || matched == nil {
-				continue
-			}
-			for m := range iface.Methods() {
-				obj, _, _ := types.LookupFieldOrMethod(matched, true, m.Pkg(), m.Name())
-				if implFn, ok := obj.(*types.Func); ok {
-					if target, exists := fnByObj[implFn]; exists {
-						ifaceMethodToImpl[m] = target
-					}
-				}
+			bindInterfaceMethods(iface, matched, fnByObj, ifaceMethodToImpl)
+		}
+	}
+	return ifaceMethodToImpl
+}
+
+func lookupNonEmptyInterface(scope *types.Scope, name string) *types.Interface {
+	tn, ok := scope.Lookup(name).(*types.TypeName)
+	if !ok || tn.IsAlias() {
+		return nil
+	}
+	named, ok := tn.Type().(*types.Named)
+	if !ok {
+		return nil
+	}
+	iface, ok := named.Underlying().(*types.Interface)
+	if !ok || iface.NumMethods() == 0 {
+		return nil
+	}
+	return iface
+}
+
+func findUniqueInterfaceImpl(iface *types.Interface, concreteNamed []*types.Named) types.Type {
+	var matched types.Type
+	implCount := 0
+	for _, cn := range concreteNamed {
+		if types.Implements(cn, iface) {
+			matched = cn
+			implCount++
+		} else if types.Implements(types.NewPointer(cn), iface) {
+			matched = types.NewPointer(cn)
+			implCount++
+		}
+		if implCount > 1 {
+			return nil
+		}
+	}
+	if implCount != 1 {
+		return nil
+	}
+	return matched
+}
+
+func bindInterfaceMethods(iface *types.Interface, matched types.Type, fnByObj, ifaceMethodToImpl map[*types.Func]*trunkFuncInfo) {
+	for m := range iface.Methods() {
+		obj, _, _ := types.LookupFieldOrMethod(matched, true, m.Pkg(), m.Name())
+		if implFn, ok := obj.(*types.Func); ok {
+			if target, exists := fnByObj[implFn]; exists {
+				ifaceMethodToImpl[m] = target
 			}
 		}
 	}
+}
 
-	// 2. Build source-ordered outgoing call edges for every local function, distinguishing TRUNK/BRANCH/CALLBACK/ASYNC/IFACE.
+func buildTrunkCallEdges(localPkgs []*packages.Package, modPrefix string, allFuncs []*trunkFuncInfo, fnByObj, ifaceMethodToImpl map[*types.Func]*trunkFuncInfo) {
 	pkgByRel := make(map[string]*packages.Package, len(localPkgs))
 	for _, pkg := range localPkgs {
 		pkgByRel[relPkg(pkg.PkgPath, modPrefix)] = pkg
@@ -283,8 +344,9 @@ func AnalyzeTrunkWithPackages(absRoot string, pkgs []*packages.Package, cfg Guar
 		}
 		fn.edges = extractTrunkEdges(fn.decl.Body, fn, pkg.TypesInfo, fnByObj, ifaceMethodToImpl)
 	}
+}
 
-	// 3. Discover real business entrypoints across all 4 families: API, Page, CLI, Boot.
+func discoverAllTrunkEntries(absRoot, modPrefix string, localPkgs []*packages.Package, fnByObj, ifaceMethodToImpl map[*types.Func]*trunkFuncInfo) []TrunkEntry {
 	var entries []TrunkEntry
 	for _, pkg := range localPkgs {
 		rp := relPkg(pkg.PkgPath, modPrefix)
@@ -299,158 +361,161 @@ func AnalyzeTrunkWithPackages(absRoot string, pkgs []*packages.Package, cfg Guar
 			entries = append(entries, discoverBootEntries(rp, pkg, fnByObj)...)
 		}
 	}
+	return entries
+}
 
-	// 4. Expand each business entrypoint into a cross-package trunk tree and compute statistics.
-	report := &TrunkReport{}
-	domainAcc := make(map[string]*domainAccumulator)
-	uniqueTrunk := make(map[*trunkFuncInfo]TrunkNameGrade)
-	offenderMap := make(map[*trunkFuncInfo]*offenderAccumulator)
+type trunkExpander struct {
+	maxDepth    int
+	fnByObj     map[*types.Func]*trunkFuncInfo
+	uniqueTrunk map[*trunkFuncInfo]TrunkNameGrade
+	offenderMap map[*trunkFuncInfo]*offenderAccumulator
+}
 
-	for i := range entries {
-		e := &entries[i]
-		// Expand every root node in the entry.
-		pkgsSeen := map[string]bool{}
-		var expand func(fn *trunkFuncInfo, edge TrunkEdgeKind, depth int, path map[*trunkFuncInfo]bool) TrunkNode
-		expand = func(fn *trunkFuncInfo, edge TrunkEdgeKind, depth int, path map[*trunkFuncInfo]bool) TrunkNode {
-			grade, reason := gradeTrunkBusinessName(fn.name, fn.passThrough)
-			node := TrunkNode{
-				Name:      fn.name,
-				Package:   fn.pkgRel,
-				File:      fn.file,
-				Line:      fn.line,
-				Edge:      edge,
-				CogC:      fn.cogC,
-				Params:    fn.params,
-				NameGrade: grade,
-				NameNote:  reason,
-			}
-			pkgsSeen[fn.pkgRel] = true
-			if depth+1 > e.MaxDepth {
-				e.MaxDepth = depth + 1
-			}
-			switch edge {
-			case EdgeTrunk, EdgeIface:
-				e.TrunkSteps++
-				if grade == NameGradeClear {
-					e.ClearNames++
-				} else {
-					e.UnclearNames++
-				}
-				uniqueTrunk[fn] = grade
-				if grade != NameGradeClear {
-					oa := offenderMap[fn]
-					if oa == nil {
-						oa = &offenderAccumulator{fn: fn, grade: grade, reason: reason, domains: map[string]bool{}}
-						offenderMap[fn] = oa
-					}
-					oa.trunkCount++
-					oa.domains[e.Domain] = true
-				}
-			case EdgeCallback:
-				e.CallbackSteps++
-			case EdgeAsync:
-				e.AsyncSteps++
-			case EdgeBranch:
-				e.BranchSteps++
-			}
-
-			if len(fn.edges) == 0 {
-				return node
-			}
-			if depth >= maxDepth || path[fn] {
-				node.Truncated = true
-				return node
-			}
-			path[fn] = true
-			for _, ce := range fn.edges {
-				if isTrunkNoiseFunc(ce.target) {
-					continue
-				}
-				node.Children = append(node.Children, expand(ce.target, ce.kind, depth+1, path))
-			}
-			delete(path, fn)
-			return node
+func (ex *trunkExpander) expandEntry(e *TrunkEntry) {
+	pkgsSeen := map[string]bool{}
+	expanded := make([]TrunkNode, 0, len(e.Nodes))
+	for _, seed := range e.Nodes {
+		fn := findTrunkFunc(ex.fnByObj, seed.Package, seed.Name, seed.Line)
+		if fn == nil {
+			expanded = append(expanded, seed)
+			continue
 		}
-
-		// Re-expand root seed functions stored during discovery.
-		expanded := make([]TrunkNode, 0, len(e.Nodes))
-		for _, seed := range e.Nodes {
-			fn := findTrunkFunc(fnByObj, seed.Package, seed.Name, seed.Line)
-			if fn == nil {
-				expanded = append(expanded, seed)
-				continue
-			}
-			expanded = append(expanded, expand(fn, seed.Edge, 0, map[*trunkFuncInfo]bool{}))
-		}
-		e.Nodes = expanded
-		e.PackagesCross = len(pkgsSeen)
-
-		// Update summary & domain accumulators.
-		report.Summary.TotalEntries++
-		switch e.Kind {
-		case "api":
-			report.Summary.APIEntries++
-		case "page":
-			report.Summary.PageEntries++
-		case "cli":
-			report.Summary.CLIEntries++
-		case "boot":
-			report.Summary.BootEntries++
-		}
-		report.Summary.TotalCallbacks += e.CallbackSteps
-		report.Summary.TotalAsyncEdges += e.AsyncSteps
-
-		da := domainAcc[e.Domain]
-		if da == nil {
-			da = &domainAccumulator{domain: e.Domain, uniqueNames: map[*trunkFuncInfo]TrunkNameGrade{}}
-			domainAcc[e.Domain] = da
-		}
-		da.entries++
-		da.trunkNodes += e.TrunkSteps
-		da.callbackNodes += e.CallbackSteps
-		da.asyncNodes += e.AsyncSteps
-		da.branchNodes += e.BranchSteps
-		collectDomainNames(e.Nodes, fnByObj, da.uniqueNames)
+		expanded = append(expanded, ex.expandNode(e, pkgsSeen, fn, seed.Edge, 0, map[*trunkFuncInfo]bool{}))
 	}
+	e.Nodes = expanded
+	e.PackagesCross = len(pkgsSeen)
+}
 
-	// Finalize unique trunk naming stats.
-	report.Summary.UniqueTrunkFuncs = len(uniqueTrunk)
-	for _, g := range uniqueTrunk {
+func (ex *trunkExpander) expandNode(e *TrunkEntry, pkgsSeen map[string]bool, fn *trunkFuncInfo, edge TrunkEdgeKind, depth int, path map[*trunkFuncInfo]bool) TrunkNode {
+	grade, reason := gradeTrunkBusinessName(fn.name, fn.passThrough)
+	node := TrunkNode{
+		Name:      fn.name,
+		Package:   fn.pkgRel,
+		File:      fn.file,
+		Line:      fn.line,
+		Edge:      edge,
+		CogC:      fn.cogC,
+		Params:    fn.params,
+		NameGrade: grade,
+		NameNote:  reason,
+	}
+	pkgsSeen[fn.pkgRel] = true
+	if depth+1 > e.MaxDepth {
+		e.MaxDepth = depth + 1
+	}
+	ex.recordEdgeStats(e, fn, edge, grade, reason)
+
+	if len(fn.edges) == 0 {
+		return node
+	}
+	if depth >= ex.maxDepth || path[fn] {
+		node.Truncated = true
+		return node
+	}
+	path[fn] = true
+	for _, ce := range fn.edges {
+		if isTrunkNoiseFunc(ce.target) {
+			continue
+		}
+		node.Children = append(node.Children, ex.expandNode(e, pkgsSeen, ce.target, ce.kind, depth+1, path))
+	}
+	delete(path, fn)
+	return node
+}
+
+func (ex *trunkExpander) recordEdgeStats(e *TrunkEntry, fn *trunkFuncInfo, edge TrunkEdgeKind, grade TrunkNameGrade, reason string) {
+	switch edge {
+	case EdgeTrunk, EdgeIface:
+		e.TrunkSteps++
+		if grade == NameGradeClear {
+			e.ClearNames++
+		} else {
+			e.UnclearNames++
+		}
+		ex.uniqueTrunk[fn] = grade
+		if grade != NameGradeClear {
+			oa := ex.offenderMap[fn]
+			if oa == nil {
+				oa = &offenderAccumulator{fn: fn, grade: grade, reason: reason, domains: map[string]bool{}}
+				ex.offenderMap[fn] = oa
+			}
+			oa.trunkCount++
+			oa.domains[e.Domain] = true
+		}
+	case EdgeCallback:
+		e.CallbackSteps++
+	case EdgeAsync:
+		e.AsyncSteps++
+	case EdgeBranch:
+		e.BranchSteps++
+	}
+}
+
+func accumulateEntrySummary(report *TrunkReport, domainAcc map[string]*domainAccumulator, e *TrunkEntry, fnByObj map[*types.Func]*trunkFuncInfo) {
+	report.Summary.TotalEntries++
+	switch e.Kind {
+	case "api":
+		report.Summary.APIEntries++
+	case "page":
+		report.Summary.PageEntries++
+	case "cli":
+		report.Summary.CLIEntries++
+	case "boot":
+		report.Summary.BootEntries++
+	}
+	report.Summary.TotalCallbacks += e.CallbackSteps
+	report.Summary.TotalAsyncEdges += e.AsyncSteps
+
+	da := domainAcc[e.Domain]
+	if da == nil {
+		da = &domainAccumulator{domain: e.Domain, uniqueNames: map[*trunkFuncInfo]TrunkNameGrade{}}
+		domainAcc[e.Domain] = da
+	}
+	da.entries++
+	da.trunkNodes += e.TrunkSteps
+	da.callbackNodes += e.CallbackSteps
+	da.asyncNodes += e.AsyncSteps
+	da.branchNodes += e.BranchSteps
+	collectDomainNames(e.Nodes, fnByObj, da.uniqueNames)
+}
+
+func countNameGrades(grades map[*trunkFuncInfo]TrunkNameGrade) (clearN, techN, vagueN, aliasN int) {
+	for _, g := range grades {
 		switch g {
 		case NameGradeClear:
-			report.Summary.ClearTrunkFuncs++
+			clearN++
 		case NameGradeTechLeak:
-			report.Summary.TechLeakTrunkFuncs++
+			techN++
 		case NameGradeVague:
-			report.Summary.VagueTrunkFuncs++
+			vagueN++
 		case NameGradeAlias:
-			report.Summary.AliasTrunkFuncs++
+			aliasN++
 		}
 	}
-	if report.Summary.UniqueTrunkFuncs > 0 {
-		report.Summary.ClearNamePercent = round2(100.0 * float64(report.Summary.ClearTrunkFuncs) / float64(report.Summary.UniqueTrunkFuncs))
-	}
+	return clearN, techN, vagueN, aliasN
+}
 
-	// Finalize domain table.
+func finalizeTrunkSummary(report *TrunkReport, uniqueTrunk map[*trunkFuncInfo]TrunkNameGrade) {
+	report.Summary.UniqueTrunkFuncs = len(uniqueTrunk)
+	clearN, techN, vagueN, aliasN := countNameGrades(uniqueTrunk)
+	report.Summary.ClearTrunkFuncs = clearN
+	report.Summary.TechLeakTrunkFuncs = techN
+	report.Summary.VagueTrunkFuncs = vagueN
+	report.Summary.AliasTrunkFuncs = aliasN
+	if report.Summary.UniqueTrunkFuncs > 0 {
+		report.Summary.ClearNamePercent = round2(100.0 * float64(clearN) / float64(report.Summary.UniqueTrunkFuncs))
+	}
+}
+
+func buildTrunkDomainStats(domainAcc map[string]*domainAccumulator) []TrunkDomainStats {
+	domains := make([]TrunkDomainStats, 0, len(domainAcc))
 	for _, da := range domainAcc {
-		clearN, techN, vagueN, aliasN := 0, 0, 0, 0
-		for _, g := range da.uniqueNames {
-			switch g {
-			case NameGradeClear:
-				clearN++
-			case NameGradeTechLeak:
-				techN++
-			case NameGradeVague:
-				vagueN++
-			case NameGradeAlias:
-				aliasN++
-			}
-		}
+		clearN, techN, vagueN, aliasN := countNameGrades(da.uniqueNames)
 		pct := 100.0
 		if total := len(da.uniqueNames); total > 0 {
 			pct = round2(100.0 * float64(clearN) / float64(total))
 		}
-		report.Domains = append(report.Domains, TrunkDomainStats{
+		domains = append(domains, TrunkDomainStats{
 			Domain:        da.domain,
 			Entries:       da.entries,
 			TrunkNodes:    da.trunkNodes,
@@ -463,21 +528,24 @@ func AnalyzeTrunkWithPackages(absRoot string, pkgs []*packages.Package, cfg Guar
 			AliasNames:    aliasN,
 		})
 	}
-	slices.SortFunc(report.Domains, func(a, b TrunkDomainStats) int {
+	slices.SortFunc(domains, func(a, b TrunkDomainStats) int {
 		if a.Entries != b.Entries {
 			return b.Entries - a.Entries
 		}
 		return strings.Compare(a.Domain, b.Domain)
 	})
+	return domains
+}
 
-	// Finalize top naming offenders sorted by trunk traversal impact.
+func buildTrunkOffenders(offenderMap map[*trunkFuncInfo]*offenderAccumulator) []TrunkNameOffender {
+	offenders := make([]TrunkNameOffender, 0, len(offenderMap))
 	for _, oa := range offenderMap {
-		var doms []string
+		doms := make([]string, 0, len(oa.domains))
 		for d := range oa.domains {
 			doms = append(doms, d)
 		}
 		slices.Sort(doms)
-		report.Offenders = append(report.Offenders, TrunkNameOffender{
+		offenders = append(offenders, TrunkNameOffender{
 			Package:    oa.fn.pkgRel,
 			Name:       oa.fn.name,
 			File:       oa.fn.file,
@@ -488,13 +556,16 @@ func AnalyzeTrunkWithPackages(absRoot string, pkgs []*packages.Package, cfg Guar
 			Domains:    doms,
 		})
 	}
-	slices.SortFunc(report.Offenders, func(a, b TrunkNameOffender) int {
+	slices.SortFunc(offenders, func(a, b TrunkNameOffender) int {
 		if a.TrunkCount != b.TrunkCount {
 			return b.TrunkCount - a.TrunkCount
 		}
 		return strings.Compare(a.Package+"."+a.Name, b.Package+"."+b.Name)
 	})
+	return offenders
+}
 
+func sortTrunkEntries(entries []TrunkEntry) {
 	slices.SortFunc(entries, func(a, b TrunkEntry) int {
 		if a.Domain != b.Domain {
 			return strings.Compare(a.Domain, b.Domain)
@@ -504,8 +575,6 @@ func AnalyzeTrunkWithPackages(absRoot string, pkgs []*packages.Package, cfg Guar
 		}
 		return strings.Compare(a.ID, b.ID)
 	})
-	report.Entries = entries
-	return report
 }
 
 type domainAccumulator struct {

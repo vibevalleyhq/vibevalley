@@ -58,186 +58,206 @@ func (s *Shell) View() {
 		s.Env.BeginFrame()
 		p := s.Env.Palette
 		winSize := myui.Current().Size()
+		shellRow := buildShellRootRow(s, p)
+		shellRow.Children(func() {
+			if ok.opening {
+				s.renderOpeningView(p)
+				return
+			}
+			renderShellRailArea(s, p, winSize)
+			renderShellMainColumn(s, p, winSize)
+			renderShellOverlays(s, p, ok.locale)
+		})
+	})
+}
 
-		myui.Shortcut(myui.Cmd, myui.KeyN, s.NewItem)
-		myui.Shortcut(myui.Cmd, myui.KeyK, s.ToggleCommandPalette)
-		myui.Shortcut(myui.Cmd, myui.KeyJ, s.TriggerQuickSwitcher)
-		myui.Shortcut(myui.Cmd, myui.KeyI, func() { s.Navigate(string(RouteInbox)) })
-		shellRow := myui.Row().
-			Label("vibevalley-shell").
-			Style(
-				style.Grow(1),
-				style.Width(style.Percent(100)),
-				style.Height(style.Percent(100)),
-				style.Background(p.Page),
-			).
-			OnShortcut(myui.Cmd, myui.KeyB, func() { s.ToggleSidebar() }).
-			OnShortcut(myui.Cmd, myui.KeyBackslash, func() { s.ToggleSplitPane() }).
-			OnShortcut(myui.Cmd, myui.KeyComma, func() { s.Navigate(string(RouteSettings)) }).
-			OnShortcut(myui.Cmd, myui.Key0, func() { s.Navigate(string(RouteDashboard)) }).
-			OnShortcut(myui.Cmd, myui.Key1, func() { s.Navigate(string(RouteChannels)) }).
-			OnShortcut(myui.Cmd, myui.Key2, func() { s.Navigate(string(RouteBoard)) }).
-			OnShortcut(myui.Cmd, myui.Key3, func() { s.Navigate(string(RouteProjects)) }).
-			OnShortcut(myui.Cmd, myui.Key4, func() { s.Navigate(string(RouteSessions)) }).
-			OnShortcut(myui.Cmd, myui.Key5, func() { s.Navigate(string(RouteNotes)) }).
-			OnShortcut(myui.Cmd, myui.Key6, func() { s.Navigate(string(RouteMedia)) }).
-			OnShortcut(myui.Cmd, myui.Key7, func() { s.Navigate(string(RouteFarm)) }).
-			OnShortcut(myui.Cmd, myui.Key8, func() { s.Navigate(string(RouteRuntimes)) }).
-			OnShortcut(myui.Cmd, myui.Key9, func() { s.Navigate(string(RouteAgents)) }).
-			OnShortcut(myui.Cmd|myui.Shift, myui.KeyV, func() { s.ToggleVoiceCall(string(s.Route)) }).
-			OnShortcut(myui.Cmd|myui.Shift, myui.KeyM, func() { s.ToggleVoiceMute() }).
-			OnShortcut(myui.Cmd|myui.Shift, myui.KeyPeriod, func() { s.EmergencyStopComputerAndVoiceTask() }).
-			OnKey(s.handleEscapeKey)
-		design.OnKeyOutsideText(shellRow, myui.Shift, myui.KeySlash, func() { s.ToggleShortcutsModal() }).
-			Children(func() {
-				if ok.opening {
-					s.renderOpeningView(p)
+func buildShellRootRow(s *Shell, p design.Palette) myui.Element {
+	myui.Shortcut(myui.Cmd, myui.KeyN, s.NewItem)
+	myui.Shortcut(myui.Cmd, myui.KeyK, s.ToggleCommandPalette)
+	myui.Shortcut(myui.Cmd, myui.KeyJ, s.TriggerQuickSwitcher)
+	myui.Shortcut(myui.Cmd, myui.KeyI, func() { s.Navigate(string(RouteInbox)) })
+	shellRow := myui.Row().
+		Label("vibevalley-shell").
+		Style(
+			style.Grow(1),
+			style.Width(style.Percent(100)),
+			style.Height(style.Percent(100)),
+			style.Background(p.Page),
+		).
+		OnShortcut(myui.Cmd, myui.KeyB, func() { s.ToggleSidebar() }).
+		OnShortcut(myui.Cmd, myui.KeyBackslash, func() { s.ToggleSplitPane() }).
+		OnShortcut(myui.Cmd, myui.KeyComma, func() { s.Navigate(string(RouteSettings)) }).
+		OnShortcut(myui.Cmd, myui.Key0, func() { s.Navigate(string(RouteDashboard)) }).
+		OnShortcut(myui.Cmd, myui.Key1, func() { s.Navigate(string(RouteChannels)) }).
+		OnShortcut(myui.Cmd, myui.Key2, func() { s.Navigate(string(RouteBoard)) }).
+		OnShortcut(myui.Cmd, myui.Key3, func() { s.Navigate(string(RouteProjects)) }).
+		OnShortcut(myui.Cmd, myui.Key4, func() { s.Navigate(string(RouteSessions)) }).
+		OnShortcut(myui.Cmd, myui.Key5, func() { s.Navigate(string(RouteNotes)) }).
+		OnShortcut(myui.Cmd, myui.Key6, func() { s.Navigate(string(RouteMedia)) }).
+		OnShortcut(myui.Cmd, myui.Key7, func() { s.Navigate(string(RouteFarm)) }).
+		OnShortcut(myui.Cmd, myui.Key8, func() { s.Navigate(string(RouteRuntimes)) }).
+		OnShortcut(myui.Cmd, myui.Key9, func() { s.Navigate(string(RouteAgents)) }).
+		OnShortcut(myui.Cmd|myui.Shift, myui.KeyV, func() { s.ToggleVoiceCall(string(s.Route)) }).
+		OnShortcut(myui.Cmd|myui.Shift, myui.KeyM, func() { s.ToggleVoiceMute() }).
+		OnShortcut(myui.Cmd|myui.Shift, myui.KeyPeriod, func() { s.EmergencyStopComputerAndVoiceTask() }).
+		OnKey(s.handleEscapeKey)
+	return design.OnKeyOutsideText(shellRow, myui.Shift, myui.KeySlash, func() { s.ToggleShortcutsModal() })
+}
+
+func renderShellRailArea(s *Shell, p design.Palette, winSize myui.Reader[myui.Size]) {
+	myui.Dynamic(func() {
+		_ = s.ChromeRev.Get()
+		_ = s.RouteSig.Get()
+		_ = s.InboxSeq.Get()
+		_ = s.CollabSeq.Get()
+		_ = s.SessionsSeq.Get()
+		connStatus := s.ConnSig.Get()
+		compactRail := isCompactRailWidth(readWindowWidth(winSize))
+		if s.SidebarSig.Get() {
+			s.renderRail(p, connStatus, compactRail)
+		} else {
+			s.renderCollapsedRailStrip(p)
+		}
+	})
+}
+
+func renderShellMainColumn(s *Shell, p design.Palette, winSize myui.Reader[myui.Size]) {
+	// Main content area sits directly beside the Papertrails rail with NO
+	// redundant shell top bar — each view owns its own single clean 44px draggable header.
+	myui.Column().Style(
+		style.Grow(1), style.MinWidth(0), style.MinHeight(0),
+		style.Height(style.Percent(100)),
+		style.Background(p.Page),
+	).Children(func() {
+		s.renderComputerControl(p)
+		s.renderLiveVoiceStrip(p)
+		s.renderReturn(p)
+		myui.Row().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Width(style.Percent(100))).Children(func() {
+			bindShellPaneWatchers(s)
+			myui.DynamicOn(func() bool {
+				return s.SplitSig.Get() && !shouldAutoCollapseRightPane(readWindowWidth(winSize))
+			}, func(open bool) {
+				renderMain := func() { renderShellMainPane(s, p) }
+				if !open {
+					renderMain()
 					return
 				}
-
-				myui.Dynamic(func() {
-					_ = s.ChromeRev.Get()
-					_ = s.RouteSig.Get()
-					_ = s.InboxSeq.Get()
-					_ = s.CollabSeq.Get()
-					_ = s.SessionsSeq.Get()
-					connStatus := s.ConnSig.Get()
-					compactRail := isCompactRailWidth(readWindowWidth(winSize))
-					if s.SidebarSig.Get() {
-						s.renderRail(p, connStatus, compactRail)
-					} else {
-						s.renderCollapsedRailStrip(p)
-					}
-				})
-
-				// Main content area sits directly beside the Papertrails rail with NO
-				// redundant shell top bar — each view owns its own single clean 44px draggable header.
-				myui.Column().Style(
-					style.Grow(1), style.MinWidth(0), style.MinHeight(0),
-					style.Height(style.Percent(100)),
-					style.Background(p.Page),
-				).Children(func() {
-					s.renderComputerControl(p)
-					s.renderLiveVoiceStrip(p)
-					s.renderReturn(p)
-					myui.Row().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Width(style.Percent(100))).Children(func() {
-						renderMainPane := func() {
-							myui.Column().Style(
-								style.Grow(1),
-								style.MinWidth(0), style.MinHeight(0),
-								style.Width(style.Percent(100)),
-								style.Height(style.Percent(100)),
-								style.Overflow(style.Clip),
-							).Children(func() {
-								if s.ReactiveMainView && s.RenderMainView != nil {
-									myui.DynamicOn(func() RouteID {
-										return s.RouteSig.Get()
-									}, func(_ RouteID) {
-										s.RenderMainView(s)
-									})
-								} else {
-									myui.Dynamic(func() {
-										_ = s.RouteSig.Get()
-										_ = s.ChromeRev.Get()
-										_ = s.Rev.Get()
-										if s.RenderMainView != nil {
-											s.RenderMainView(s)
-										} else {
-											s.renderDefaultPlaceholder(p)
-										}
-									})
-								}
-							})
-						}
-						renderRightSplit := func() {
-							myui.Column().
-								Label("shell-right-split-pane").
-								Style(
-									style.Grow(1),
-									style.MinWidth(0), style.MinHeight(0),
-									style.Width(style.Percent(100)),
-									style.Height(style.Percent(100)),
-									style.Background(p.Side),
-									style.Overflow(style.Clip),
-								).Children(func() {
-								if s.ReactiveMainView && s.RenderSplitPane != nil {
-									s.RenderSplitPane(s)
-								} else {
-									myui.Dynamic(func() {
-										_ = s.ChromeRev.Get()
-										_ = s.Rev.Get()
-										if s.RenderSplitPane != nil {
-											s.RenderSplitPane(s)
-										} else {
-											myui.Box().Style(style.Padding(16), style.MinWidth(0)).Children(func() {
-												design.EllipsisText(locales.ShellSplitPane(), style.TextColor(p.Muted))
-											})
-										}
-									})
-								}
-							})
-						}
-						myui.Watch(s.SplitPercentSig.Get, func(pct, _ float32) {
-							s.syncSplitRatioFromPercent(pct)
-						})
-						if s.SidebarWidthSig != nil {
-							myui.Watch(s.SidebarWidthSig.Get, func(w, _ float32) { s.syncSidebarWidth(w) })
-						}
-						if s.RightPaneWidthSig != nil {
-							myui.Watch(s.RightPaneWidthSig.Get, func(w, _ float32) { s.syncRightPaneWidth(w) })
-						}
-						myui.DynamicOn(func() bool {
-							return s.SplitSig.Get() && !shouldAutoCollapseRightPane(readWindowWidth(winSize))
-						}, func(open bool) {
-							if !open {
-								renderMainPane()
-								return
-							}
-							design.SplitPercent(s.SplitPercentSig, renderMainPane, renderRightSplit).
-								Limits(myui.SplitLimits{FirstMin: ResponsiveMinMainReadingWidth, SecondMin: 240}).
-								Reset(defaultSplitRatio * 100).
-								Label("shell-split-pane")
-						})
-					})
-					myui.DynamicOn(s.Disconnected, func(disconnected bool) {
-						if disconnected {
-							details := myui.NewSignal(false)
-							myui.Dynamic(func() { s.renderReconnectBanner(p, details) })
-						}
-					})
-				})
-
-				paletteLabels := widgets.CommandPaletteLabels{
-					Placeholder: "搜索页面、工单、频道或命令…",
-					EmptyText:   "没有匹配的命令",
-					ClearLabel:  locales.CommonClose(),
-					ExtraScore:  PinyinScore,
-				}
-				if ok.locale == protocol.LocaleEn {
-					paletteLabels = widgets.CommandPaletteLabels{
-						Placeholder: "Search pages, issues, channels, or commands...",
-						EmptyText:   "No matching commands",
-						ClearLabel:  locales.CommonClose(),
-						ExtraScore:  PinyinScore,
-					}
-				}
-				widgets.CommandPaletteWithLabels(p, s.Env.Layers, s.PaletteState, func() []widgets.CommandItem {
-					TrackSeqSig(s.BoardSeq)
-					TrackSeqSig(s.CollabSeq)
-					_ = s.RouteSig.Get()
-					return s.Commands()
-				}, paletteLabels)
-				s.renderShortcutsModal(p)
-				s.renderClearOutbox(p)
-				if s.ExtraOverlay != nil {
-					s.ExtraOverlay(p)
-				}
-				if s.Toasts != nil {
-					s.Toasts.SetLabels(widgets.ToastLabels{DismissLabel: locales.CommonDismiss()})
-					s.Toasts.Render(p)
-				}
+				renderSplit := func() { renderShellRightSplitPane(s, p) }
+				design.SplitPercent(s.SplitPercentSig, renderMain, renderSplit).
+					Limits(myui.SplitLimits{FirstMin: ResponsiveMinMainReadingWidth, SecondMin: 240}).
+					Reset(defaultSplitRatio * 100).
+					Label("shell-split-pane")
 			})
+		})
+		myui.DynamicOn(s.Disconnected, func(disconnected bool) {
+			if disconnected {
+				details := myui.NewSignal(false)
+				myui.Dynamic(func() { s.renderReconnectBanner(p, details) })
+			}
+		})
 	})
+}
+
+func bindShellPaneWatchers(s *Shell) {
+	myui.Watch(s.SplitPercentSig.Get, func(pct, _ float32) {
+		s.syncSplitRatioFromPercent(pct)
+	})
+	if s.SidebarWidthSig != nil {
+		myui.Watch(s.SidebarWidthSig.Get, func(w, _ float32) { s.syncSidebarWidth(w) })
+	}
+	if s.RightPaneWidthSig != nil {
+		myui.Watch(s.RightPaneWidthSig.Get, func(w, _ float32) { s.syncRightPaneWidth(w) })
+	}
+}
+
+func renderShellMainPane(s *Shell, p design.Palette) {
+	myui.Column().Style(
+		style.Grow(1),
+		style.MinWidth(0), style.MinHeight(0),
+		style.Width(style.Percent(100)),
+		style.Height(style.Percent(100)),
+		style.Overflow(style.Clip),
+	).Children(func() {
+		if s.ReactiveMainView && s.RenderMainView != nil {
+			myui.DynamicOn(func() RouteID {
+				return s.RouteSig.Get()
+			}, func(_ RouteID) {
+				s.RenderMainView(s)
+			})
+			return
+		}
+		myui.Dynamic(func() {
+			_ = s.RouteSig.Get()
+			_ = s.ChromeRev.Get()
+			_ = s.Rev.Get()
+			if s.RenderMainView != nil {
+				s.RenderMainView(s)
+			} else {
+				s.renderDefaultPlaceholder(p)
+			}
+		})
+	})
+}
+
+func renderShellRightSplitPane(s *Shell, p design.Palette) {
+	myui.Column().
+		Label("shell-right-split-pane").
+		Style(
+			style.Grow(1),
+			style.MinWidth(0), style.MinHeight(0),
+			style.Width(style.Percent(100)),
+			style.Height(style.Percent(100)),
+			style.Background(p.Side),
+			style.Overflow(style.Clip),
+		).Children(func() {
+		if s.ReactiveMainView && s.RenderSplitPane != nil {
+			s.RenderSplitPane(s)
+			return
+		}
+		myui.Dynamic(func() {
+			_ = s.ChromeRev.Get()
+			_ = s.Rev.Get()
+			if s.RenderSplitPane != nil {
+				s.RenderSplitPane(s)
+			} else {
+				myui.Box().Style(style.Padding(16), style.MinWidth(0)).Children(func() {
+					design.EllipsisText(locales.ShellSplitPane(), style.TextColor(p.Muted))
+				})
+			}
+		})
+	})
+}
+
+func renderShellOverlays(s *Shell, p design.Palette, locale protocol.Locale) {
+	paletteLabels := widgets.CommandPaletteLabels{
+		Placeholder: "搜索页面、工单、频道或命令…",
+		EmptyText:   "没有匹配的命令",
+		ClearLabel:  locales.CommonClose(),
+		ExtraScore:  PinyinScore,
+	}
+	if locale == protocol.LocaleEn {
+		paletteLabels = widgets.CommandPaletteLabels{
+			Placeholder: "Search pages, issues, channels, or commands...",
+			EmptyText:   "No matching commands",
+			ClearLabel:  locales.CommonClose(),
+			ExtraScore:  PinyinScore,
+		}
+	}
+	widgets.CommandPaletteWithLabels(p, s.Env.Layers, s.PaletteState, func() []widgets.CommandItem {
+		TrackSeqSig(s.BoardSeq)
+		TrackSeqSig(s.CollabSeq)
+		_ = s.RouteSig.Get()
+		return s.Commands()
+	}, paletteLabels)
+	s.renderShortcutsModal(p)
+	s.renderClearOutbox(p)
+	if s.ExtraOverlay != nil {
+		s.ExtraOverlay(p)
+	}
+	if s.Toasts != nil {
+		s.Toasts.SetLabels(widgets.ToastLabels{DismissLabel: locales.CommonDismiss()})
+		s.Toasts.Render(p)
+	}
 }
 
 // SetOpeningStep updates the pending boot stage without touching UI signals

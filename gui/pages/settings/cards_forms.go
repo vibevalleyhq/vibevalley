@@ -525,95 +525,8 @@ func Sidebar(p design.Palette, props SidebarProps) {
 							if props.RenderSearchResults != nil && props.RenderSearchResults() {
 								return
 							}
-							for _, g := range groups {
-								grp := g
-								domainID := grp.ID
-								if domainID == "" {
-									domainID = grp.Title
-								}
-								hasActive := groupContainsTab(grp, props.ActiveTab)
-								collapsed := props.CollapsedDomains != nil && props.CollapsedDomains[domainID] && !hasActive
-
-								myui.Column().
-									Style(style.Width(style.Percent(100)), style.Gap(2)).
-									Children(func() {
-										if grp.Title != "" {
-											icoColor := p.Muted
-											if hasActive {
-												icoColor = p.Ink
-											}
-											caretIcon := "chevronDown"
-											if collapsed {
-												caretIcon = "chevronRight"
-											}
-											myui.ButtonBase().
-												Label("settings-domain-"+domainID).
-												Style(
-													style.Direction(style.Horizontal),
-													style.Width(style.Percent(100)),
-													style.Height(28),
-													style.PaddingX(8),
-													style.Gap(7),
-													style.Align(style.Center),
-													style.Radius(design.DefaultRadii.MD),
-													style.Background(style.Transparent),
-													style.Hover(style.Background(p.Hover)),
-													style.Cursor(style.CursorPointer),
-												).
-												OnClick(func() {
-													if !hasActive && len(grp.Items) > 0 && props.OnSelectTab != nil {
-														if collapsed && props.OnToggleDomain != nil {
-															props.OnToggleDomain(domainID)
-														}
-														props.OnSelectTab(grp.Items[0].ID)
-														return
-													}
-													if props.OnToggleDomain != nil {
-														props.OnToggleDomain(domainID)
-													}
-												}).
-												Children(func() {
-													if grp.Icon != "" {
-														design.Icon(grp.Icon, 13.5, icoColor)
-													}
-													myui.Text(grp.Title).Style(
-														design.FontSans(),
-														style.FontSize(12.5),
-														style.FontWeight(design.FontWeightMedium),
-														style.TextColor(p.Ink),
-														style.SingleLine(true),
-														style.Grow(1),
-														style.MinWidth(0),
-													)
-													design.Icon(caretIcon, 11, p.Faint)
-												})
-										}
-
-										if !collapsed {
-											// Indented Level-2 children along a vertical guide rail.
-											myui.Column().
-												Style(
-													style.Width(style.Percent(100)),
-													style.PaddingLeft(14),
-												).
-												Children(func() {
-													myui.Column().
-														Style(
-															style.Width(style.Percent(100)),
-															style.PaddingLeft(8),
-															style.Gap(1),
-															style.BorderWidth(0, 0, 0, 1),
-															style.BorderColor(p.LineStrong),
-														).
-														Children(func() {
-															for _, it := range grp.Items {
-																cur := it
-																renderTreeChildRow(p, cur, cur.ID == props.ActiveTab, props.OnSelectTab)
-															}
-														})
-												})
-										}
-									})
+							for _, grp := range groups {
+								renderSidebarNavGroup(p, props, grp)
 							}
 						})
 					})
@@ -622,36 +535,131 @@ func Sidebar(p design.Palette, props SidebarProps) {
 				sv.TrackScroll(props.ScrollState)
 			}
 			sv.Style(style.Grow(1), style.MinHeight(0))
+			renderSidebarShortcutsButton(p, props)
+		})
+}
 
-			myui.ButtonBase().
-				Label("settings-shortcuts-btn").
-				Style(
-					style.Direction(style.Horizontal),
-					style.Width(style.Percent(100)),
-					style.Height(38),
-					style.PaddingX(14),
-					style.Align(style.Center),
-					style.Justify(style.SpaceBetween),
-					style.BorderWidth(1, 0, 0, 0),
-					style.BorderColor(p.Line),
-					style.Background(style.Transparent),
-					style.Hover(style.Background(p.Hover)),
-					style.FocusVisible(style.BorderColor(p.Focus)),
-					style.Cursor(style.CursorPointer),
-					style.NoShrink(true),
-				).
-				OnClick(func() {
-					if props.OnOpenShortcuts != nil {
-						props.OnOpenShortcuts()
-					}
-				}).
-				Children(func() {
-					myui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
-						design.Icon("info", 13.5, p.Muted)
-						design.Text(locales.SettingsShortcuts(), design.RoleMuted, p)
-					})
-					design.KeyCap("?", p)
-				})
+func renderSidebarNavGroup(p design.Palette, props SidebarProps, grp NavGroup) {
+	domainID := grp.ID
+	if domainID == "" {
+		domainID = grp.Title
+	}
+	hasActive := groupContainsTab(grp, props.ActiveTab)
+	collapsed := props.CollapsedDomains != nil && props.CollapsedDomains[domainID] && !hasActive
+
+	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(2)).Children(func() {
+		if grp.Title != "" {
+			renderSidebarDomainHeader(p, props, grp, domainID, hasActive, collapsed)
+		}
+		if !collapsed {
+			renderSidebarGroupItems(p, props, grp.Items)
+		}
+	})
+}
+
+func renderSidebarDomainHeader(p design.Palette, props SidebarProps, grp NavGroup, domainID string, hasActive, collapsed bool) {
+	icoColor := p.Muted
+	if hasActive {
+		icoColor = p.Ink
+	}
+	caretIcon := "chevronDown"
+	if collapsed {
+		caretIcon = "chevronRight"
+	}
+	myui.ButtonBase().
+		Label("settings-domain-"+domainID).
+		Style(
+			style.Direction(style.Horizontal),
+			style.Width(style.Percent(100)),
+			style.Height(28),
+			style.PaddingX(8),
+			style.Gap(7),
+			style.Align(style.Center),
+			style.Radius(design.DefaultRadii.MD),
+			style.Background(style.Transparent),
+			style.Hover(style.Background(p.Hover)),
+			style.Cursor(style.CursorPointer),
+		).
+		OnClick(func() {
+			handleSidebarDomainClick(props, grp, domainID, hasActive, collapsed)
+		}).
+		Children(func() {
+			if grp.Icon != "" {
+				design.Icon(grp.Icon, 13.5, icoColor)
+			}
+			myui.Text(grp.Title).Style(
+				design.FontSans(),
+				style.FontSize(12.5),
+				style.FontWeight(design.FontWeightMedium),
+				style.TextColor(p.Ink),
+				style.SingleLine(true),
+				style.Grow(1),
+				style.MinWidth(0),
+			)
+			design.Icon(caretIcon, 11, p.Faint)
+		})
+}
+
+func handleSidebarDomainClick(props SidebarProps, grp NavGroup, domainID string, hasActive, collapsed bool) {
+	if !hasActive && len(grp.Items) > 0 && props.OnSelectTab != nil {
+		if collapsed && props.OnToggleDomain != nil {
+			props.OnToggleDomain(domainID)
+		}
+		props.OnSelectTab(grp.Items[0].ID)
+		return
+	}
+	if props.OnToggleDomain != nil {
+		props.OnToggleDomain(domainID)
+	}
+}
+
+func renderSidebarGroupItems(p design.Palette, props SidebarProps, items []NavItem) {
+	myui.Column().Style(style.Width(style.Percent(100)), style.PaddingLeft(14)).Children(func() {
+		myui.Column().
+			Style(
+				style.Width(style.Percent(100)),
+				style.PaddingLeft(8),
+				style.Gap(1),
+				style.BorderWidth(0, 0, 0, 1),
+				style.BorderColor(p.LineStrong),
+			).
+			Children(func() {
+				for _, cur := range items {
+					renderTreeChildRow(p, cur, cur.ID == props.ActiveTab, props.OnSelectTab)
+				}
+			})
+	})
+}
+
+func renderSidebarShortcutsButton(p design.Palette, props SidebarProps) {
+	myui.ButtonBase().
+		Label("settings-shortcuts-btn").
+		Style(
+			style.Direction(style.Horizontal),
+			style.Width(style.Percent(100)),
+			style.Height(38),
+			style.PaddingX(14),
+			style.Align(style.Center),
+			style.Justify(style.SpaceBetween),
+			style.BorderWidth(1, 0, 0, 0),
+			style.BorderColor(p.Line),
+			style.Background(style.Transparent),
+			style.Hover(style.Background(p.Hover)),
+			style.FocusVisible(style.BorderColor(p.Focus)),
+			style.Cursor(style.CursorPointer),
+			style.NoShrink(true),
+		).
+		OnClick(func() {
+			if props.OnOpenShortcuts != nil {
+				props.OnOpenShortcuts()
+			}
+		}).
+		Children(func() {
+			myui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
+				design.Icon("info", 13.5, p.Muted)
+				design.Text(locales.SettingsShortcuts(), design.RoleMuted, p)
+			})
+			design.KeyCap("?", p)
 		})
 }
 

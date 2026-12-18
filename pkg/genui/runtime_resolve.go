@@ -57,16 +57,60 @@ func (rt *GenUiRuntime) resolveNode(id string, depth int, visited map[string]str
 	visited[id] = struct{}{}
 	defer delete(visited, id)
 
-	if node.Visible != nil {
-		val, err := rt.evalExprSource(*node.Visible)
-		if err != nil {
-			*diagnostics = append(*diagnostics, ResolveDiagnostic{NodeID: id, Field: "visible", Error: *err})
-		} else if !val.IsTruthy() {
-			return nil
-		}
+	if !isNodeVisible(rt, id, node.Visible, diagnostics) {
+		return nil
 	}
 
-	k := node.Kind
+	return &ResolvedNode{
+		ID:         node.ID,
+		Generation: node.Generation,
+		Kind:       resolveNodeKind(rt, id, node.Kind, depth, visited, diagnostics),
+	}
+}
+
+func isNodeVisible(rt *GenUiRuntime, id string, visible *ExprSource, diagnostics *[]ResolveDiagnostic) bool {
+	if visible == nil {
+		return true
+	}
+	val, err := rt.evalExprSource(*visible)
+	if err != nil {
+		*diagnostics = append(*diagnostics, ResolveDiagnostic{NodeID: id, Field: "visible", Error: *err})
+		return true
+	}
+	return val.IsTruthy()
+}
+
+func resolveNodeKind(rt *GenUiRuntime, id string, k NodeKind, depth int, visited map[string]struct{}, diagnostics *[]ResolveDiagnostic) ResolvedNodeKind {
+	switch k.Kind {
+	case KindStack, KindGrid, KindCard, KindTabs, KindDivider:
+		return resolveLayoutKind(rt, id, k, depth, visited, diagnostics)
+	case KindText, KindMarkdown, KindMetric, KindBadge, KindProgress, KindCallout, KindTable:
+		return resolveDisplayKind(rt, id, k, diagnostics)
+	case KindSlider, KindSwitch, KindSelect:
+		return resolveInputKind(rt, id, k, diagnostics)
+	case KindChart, KindDiagram, KindCanvas, KindCodeBlock:
+		return resolveRichKind(rt, id, k, diagnostics)
+	default:
+		return ResolvedNodeKind{Kind: k.Kind}
+	}
+}
+
+func evalOptText(rt *GenUiRuntime, id, field string, src *TextExpr, diagnostics *[]ResolveDiagnostic) *string {
+	if src == nil {
+		return nil
+	}
+	s := rt.evalTextOrRecord(id, field, *src, diagnostics)
+	return &s
+}
+
+func evalOptLabel(rt *GenUiRuntime, id string, src *TextExpr, diagnostics *[]ResolveDiagnostic) string {
+	if src == nil {
+		return ""
+	}
+	return rt.evalTextOrRecord(id, "label", *src, diagnostics)
+}
+
+func resolveLayoutKind(rt *GenUiRuntime, id string, k NodeKind, depth int, visited map[string]struct{}, diagnostics *[]ResolveDiagnostic) ResolvedNodeKind {
 	rk := ResolvedNodeKind{Kind: k.Kind}
 	switch k.Kind {
 	case KindStack:
@@ -91,45 +135,54 @@ func (rt *GenUiRuntime) resolveNode(id string, depth int, visited map[string]str
 		}
 		rk.Children = rt.resolveChildren(k.Children, depth+1, visited, diagnostics)
 	case KindCard:
-		if k.Title != nil {
-			t := rt.evalTextOrRecord(id, "title", *k.Title, diagnostics)
-			rk.Title = &t
-		}
-		if k.Subtitle != nil {
-			s := rt.evalTextOrRecord(id, "subtitle", *k.Subtitle, diagnostics)
-			rk.Subtitle = &s
-		}
+		rk.Title = evalOptText(rt, id, "title", k.Title, diagnostics)
+		rk.Subtitle = evalOptText(rt, id, "subtitle", k.Subtitle, diagnostics)
 		rk.Children = rt.resolveChildren(k.Children, depth+1, visited, diagnostics)
 	case KindTabs:
-		rk.Bind = k.Bind
-		activeTab := ""
-		if boundVal, ok := rt.state.Get(k.Bind); ok {
-			candidate := boundVal.ToDisplayString()
-			for _, tab := range k.Tabs {
-				if tab.ID == candidate {
-					activeTab = candidate
-					break
-				}
-			}
-		}
-		if activeTab == "" && len(k.Tabs) > 0 {
-			activeTab = k.Tabs[0].ID
-		}
-		rk.ActiveTab = activeTab
-		rk.Tabs = make([]ResolvedTab, len(k.Tabs))
-		for i, tab := range k.Tabs {
-			rk.Tabs[i] = ResolvedTab{
-				ID:       tab.ID,
-				Label:    rt.evalTextOrRecord(id, "tabs.label", tab.Label, diagnostics),
-				Active:   tab.ID == activeTab,
-				Children: rt.resolveChildren(tab.Children, depth+1, visited, diagnostics),
-			}
-		}
+		return resolveTabsKind(rt, id, k, depth, visited, diagnostics)
 	case KindDivider:
-		if k.Label != nil {
-			l := rt.evalTextOrRecord(id, "label", *k.Label, diagnostics)
-			rk.LabelOpt = &l
+		rk.LabelOpt = evalOptText(rt, id, "label", k.Label, diagnostics)
+	}
+	return rk
+}
+
+func resolveTabsKind(rt *GenUiRuntime, id string, k NodeKind, depth int, visited map[string]struct{}, diagnostics *[]ResolveDiagnostic) ResolvedNodeKind {
+	activeTab := resolveActiveTabID(rt, k.Bind, k.Tabs)
+	tabs := make([]ResolvedTab, len(k.Tabs))
+	for i, tab := range k.Tabs {
+		tabs[i] = ResolvedTab{
+			ID:       tab.ID,
+			Label:    rt.evalTextOrRecord(id, "tabs.label", tab.Label, diagnostics),
+			Active:   tab.ID == activeTab,
+			Children: rt.resolveChildren(tab.Children, depth+1, visited, diagnostics),
 		}
+	}
+	return ResolvedNodeKind{
+		Kind:      KindTabs,
+		Bind:      k.Bind,
+		ActiveTab: activeTab,
+		Tabs:      tabs,
+	}
+}
+
+func resolveActiveTabID(rt *GenUiRuntime, bind string, tabs []TabItem) string {
+	if boundVal, ok := rt.state.Get(bind); ok {
+		candidate := boundVal.ToDisplayString()
+		for _, tab := range tabs {
+			if tab.ID == candidate {
+				return candidate
+			}
+		}
+	}
+	if len(tabs) > 0 {
+		return tabs[0].ID
+	}
+	return ""
+}
+
+func resolveDisplayKind(rt *GenUiRuntime, id string, k NodeKind, diagnostics *[]ResolveDiagnostic) ResolvedNodeKind {
+	rk := ResolvedNodeKind{Kind: k.Kind}
+	switch k.Kind {
 	case KindText:
 		rk.ValueText = rt.evalTextOrRecord(id, "value", k.TextValue, diagnostics)
 		rk.Tone = k.Tone
@@ -143,86 +196,99 @@ func (rt *GenUiRuntime) resolveNode(id string, depth int, visited map[string]str
 	case KindMarkdown:
 		rk.Text = rt.evalTextOrRecord(id, "text", k.MarkdownText, diagnostics)
 	case KindMetric:
-		if k.Label != nil {
-			rk.Label = rt.evalTextOrRecord(id, "label", *k.Label, diagnostics)
-		}
-		rawVal := rt.evalValueExprOrRecord(id, "value", k.ValueExpr, diagnostics)
-		rk.RawValue = rawVal
-		if k.Format != nil {
-			formatted, err := FormatValue(rawVal, *k.Format, nil)
-			if err != nil {
-				*diagnostics = append(*diagnostics, ResolveDiagnostic{NodeID: id, Field: "format", Error: *err})
-				rk.ValueText = rawVal.ToDisplayString()
-			} else {
-				rk.ValueText = formatted
-			}
-			rk.Format = k.Format
-		} else {
-			rk.ValueText = rawVal.ToDisplayString()
-		}
-		if k.Delta != nil {
-			d := rt.evalTextOrRecord(id, "delta", *k.Delta, diagnostics)
-			rk.Delta = &d
-		}
+		return resolveMetricKind(rt, id, k, diagnostics)
 	case KindBadge:
-		if k.Label != nil {
-			rk.Label = rt.evalTextOrRecord(id, "label", *k.Label, diagnostics)
-		}
+		rk.Label = evalOptLabel(rt, id, k.Label, diagnostics)
 		rk.Tone = k.Tone
 		if rk.Tone == "" {
 			rk.Tone = ToneDefault
 		}
 	case KindProgress:
-		rawVal := rt.evalValueExprOrRecord(id, "value", k.ValueExpr, diagnostics)
-		rawMax := rt.evalValueExprOrRecord(id, "max", k.MaxExpr, diagnostics)
-		numVal := extractNumericOrRecord(id, "value", rawVal, 0.0, diagnostics)
-		numMax := extractNumericOrRecord(id, "max", rawMax, 100.0, diagnostics)
-		ratio := 0.0
-		if numMax > 0 {
-			ratio = math.Min(1.0, math.Max(0.0, numVal/numMax))
-		}
-		rk.NumValue = numVal
-		rk.Max = numMax
-		rk.Ratio = ratio
-		if k.Label != nil {
-			l := rt.evalTextOrRecord(id, "label", *k.Label, diagnostics)
-			rk.LabelOpt = &l
-		}
+		return resolveProgressKind(rt, id, k, diagnostics)
 	case KindCallout:
 		rk.CalloutKind = k.CalloutKind
 		if rk.CalloutKind == "" {
 			rk.CalloutKind = CalloutInfo
 		}
-		if k.Title != nil {
-			t := rt.evalTextOrRecord(id, "title", *k.Title, diagnostics)
-			rk.Title = &t
-		}
+		rk.Title = evalOptText(rt, id, "title", k.Title, diagnostics)
 		rk.Body = rt.evalTextOrRecord(id, "body", k.Body, diagnostics)
 	case KindTable:
-		cols := make([]ResolvedTableColumn, len(k.TableColumns))
-		for i, col := range k.TableColumns {
-			align := TextAlignLeft
-			if col.Align != nil {
-				align = *col.Align
-			}
-			cols[i] = ResolvedTableColumn{
-				Key:    col.Key,
-				Label:  rt.evalTextOrRecord(id, "columns.label", col.Label, diagnostics),
-				Align:  align,
-				Format: col.Format,
-			}
+		return resolveTableKind(rt, id, k, diagnostics)
+	}
+	return rk
+}
+
+func resolveMetricKind(rt *GenUiRuntime, id string, k NodeKind, diagnostics *[]ResolveDiagnostic) ResolvedNodeKind {
+	rawVal := rt.evalValueExprOrRecord(id, "value", k.ValueExpr, diagnostics)
+	valueText := rawVal.ToDisplayString()
+	if k.Format != nil {
+		if formatted, err := FormatValue(rawVal, *k.Format, nil); err != nil {
+			*diagnostics = append(*diagnostics, ResolveDiagnostic{NodeID: id, Field: "format", Error: *err})
+		} else {
+			valueText = formatted
 		}
-		rk.TableColumns = cols
-		rk.TableRows = rt.resolveTableRows(id, cols, k.TableRows, diagnostics)
+	}
+	return ResolvedNodeKind{
+		Kind:      KindMetric,
+		Label:     evalOptLabel(rt, id, k.Label, diagnostics),
+		RawValue:  rawVal,
+		ValueText: valueText,
+		Format:    k.Format,
+		Delta:     evalOptText(rt, id, "delta", k.Delta, diagnostics),
+	}
+}
+
+func resolveProgressKind(rt *GenUiRuntime, id string, k NodeKind, diagnostics *[]ResolveDiagnostic) ResolvedNodeKind {
+	rawVal := rt.evalValueExprOrRecord(id, "value", k.ValueExpr, diagnostics)
+	rawMax := rt.evalValueExprOrRecord(id, "max", k.MaxExpr, diagnostics)
+	numVal := extractNumericOrRecord(id, "value", rawVal, 0.0, diagnostics)
+	numMax := extractNumericOrRecord(id, "max", rawMax, 100.0, diagnostics)
+	ratio := 0.0
+	if numMax > 0 {
+		ratio = min(1.0, max(0.0, numVal/numMax))
+	}
+	return ResolvedNodeKind{
+		Kind:     KindProgress,
+		NumValue: numVal,
+		Max:      numMax,
+		Ratio:    ratio,
+		LabelOpt: evalOptText(rt, id, "label", k.Label, diagnostics),
+	}
+}
+
+func resolveTableKind(rt *GenUiRuntime, id string, k NodeKind, diagnostics *[]ResolveDiagnostic) ResolvedNodeKind {
+	cols := make([]ResolvedTableColumn, len(k.TableColumns))
+	for i, col := range k.TableColumns {
+		align := TextAlignLeft
+		if col.Align != nil {
+			align = *col.Align
+		}
+		cols[i] = ResolvedTableColumn{
+			Key:    col.Key,
+			Label:  rt.evalTextOrRecord(id, "columns.label", col.Label, diagnostics),
+			Align:  align,
+			Format: col.Format,
+		}
+	}
+	return ResolvedNodeKind{
+		Kind:         KindTable,
+		TableColumns: cols,
+		TableRows:    rt.resolveTableRows(id, cols, k.TableRows, diagnostics),
+	}
+}
+
+func resolveInputKind(rt *GenUiRuntime, id string, k NodeKind, diagnostics *[]ResolveDiagnostic) ResolvedNodeKind {
+	rk := ResolvedNodeKind{
+		Kind:  k.Kind,
+		Bind:  k.Bind,
+		Label: evalOptLabel(rt, id, k.Label, diagnostics),
+	}
+	switch k.Kind {
 	case KindSlider:
-		rk.Bind = k.Bind
-		if k.Label != nil {
-			rk.Label = rt.evalTextOrRecord(id, "label", *k.Label, diagnostics)
-		}
 		cur := k.Min
 		if v, ok := rt.state.Get(k.Bind); ok {
 			if n, ok := v.AsFloat64(); ok {
-				cur = math.Min(k.Max, math.Max(k.Min, n))
+				cur = min(k.Max, max(k.Min, n))
 			}
 		}
 		rk.NumValue = cur
@@ -231,18 +297,10 @@ func (rt *GenUiRuntime) resolveNode(id string, depth int, visited map[string]str
 		rk.Step = k.Step
 		rk.Unit = k.Unit
 	case KindSwitch:
-		rk.Bind = k.Bind
-		if k.Label != nil {
-			rk.Label = rt.evalTextOrRecord(id, "label", *k.Label, diagnostics)
-		}
 		if v, ok := rt.state.Get(k.Bind); ok {
 			rk.Checked = v.IsTruthy()
 		}
 	case KindSelect:
-		rk.Bind = k.Bind
-		if k.Label != nil {
-			rk.Label = rt.evalTextOrRecord(id, "label", *k.Label, diagnostics)
-		}
 		opts := make([]ResolvedSelectOption, len(k.Options))
 		for i, o := range k.Options {
 			opts[i] = ResolvedSelectOption{
@@ -258,19 +316,17 @@ func (rt *GenUiRuntime) resolveNode(id string, depth int, visited map[string]str
 		}
 		rk.Selected = selected
 		rk.Options = opts
+	}
+	return rk
+}
+
+func resolveRichKind(rt *GenUiRuntime, id string, k NodeKind, diagnostics *[]ResolveDiagnostic) ResolvedNodeKind {
+	rk := ResolvedNodeKind{Kind: k.Kind}
+	switch k.Kind {
 	case KindChart:
-		var title, subtitle *string
-		if k.Title != nil {
-			t := rt.evalTextOrRecord(id, "title", *k.Title, diagnostics)
-			title = &t
-		}
-		if k.Subtitle != nil {
-			s := rt.evalTextOrRecord(id, "subtitle", *k.Subtitle, diagnostics)
-			subtitle = &s
-		}
 		rk.Chart = &ResolvedChart{
-			Title:    title,
-			Subtitle: subtitle,
+			Title:    evalOptText(rt, id, "title", k.Title, diagnostics),
+			Subtitle: evalOptText(rt, id, "subtitle", k.Subtitle, diagnostics),
 			Width:    k.Width,
 			Height:   k.Height,
 			Content:  rt.resolveChartSource(id, k.ChartSource, diagnostics),
@@ -283,12 +339,7 @@ func (rt *GenUiRuntime) resolveNode(id string, depth int, visited map[string]str
 		rk.Code = rt.evalTextOrRecord(id, "code", k.Code, diagnostics)
 		rk.Language = k.Language
 	}
-
-	return &ResolvedNode{
-		ID:         node.ID,
-		Generation: node.Generation,
-		Kind:       rk,
-	}
+	return rk
 }
 
 func (rt *GenUiRuntime) resolveChildren(childIDs []string, depth int, visited map[string]struct{}, diagnostics *[]ResolveDiagnostic) []ResolvedNode {

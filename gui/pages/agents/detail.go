@@ -35,243 +35,288 @@ func renderAgentDetailStage(
 	activeSess := st.activeSessionByAgent[ag.Id]
 	st.mu.Unlock()
 
-	if activeSess == "" && s != nil && s.Bridge != nil && s.Bridge.Sessions() != nil {
-		for _, sv := range s.Bridge.Sessions().Sessions {
-			if sv.Profile != nil && *sv.Profile == ag.Id {
-				activeSess = sv.Id
-				break
-			}
-		}
+	if activeSess == "" {
+		activeSess = findAgentBridgeSessionID(s, ag.Id)
 	}
-	rt := rtMap[ag.Runtime]
-	rtLabel := rt.Preset.Label
+	rtLabel := rtMap[ag.Runtime].Preset.Label
 	if rtLabel == "" {
 		rtLabel = ag.Runtime
 	}
 	ready := isAgentRuntimeReady(ag, rtMap)
 	isOrch := ag.Role == protocol.AgentRoleOrchestrator
+
+	myui.Column().
+		Label("agent-detail-card").
+		Style(style.Width(style.Percent(100)), style.Gap(16)).
+		Children(func() {
+			renderAgentHeroHeaderCard(s, p, st, ag, rtLabel, activeSess, confirmDelID, ready, isOrch, zh)
+			renderAgentDetailTabBar(s, p, st, activeTab, notice, noticeIsErr, zh)
+			if notice != "" && noticeIsErr {
+				renderAgentActionErrorBanner(p, notice)
+			}
+			renderAgentDetailTabBody(s, p, st, ag, runtimes, activeTab)
+		})
+}
+
+func findAgentBridgeSessionID(s *shell.Shell, agentID string) string {
+	if s == nil || s.Bridge == nil || s.Bridge.Sessions() == nil {
+		return ""
+	}
+	for _, sv := range s.Bridge.Sessions().Sessions {
+		if sv.Profile != nil && *sv.Profile == agentID {
+			return sv.Id
+		}
+	}
+	return ""
+}
+
+func renderAgentHeroHeaderCard(
+	s *shell.Shell,
+	p design.Palette,
+	st *Page,
+	ag protocol.Agent,
+	rtLabel, activeSess, confirmDelID string,
+	ready, isOrch, zh bool,
+) {
 	avatarHint := agentAvatarHint(ag)
 	if isOrch {
 		avatarHint = "avatar-orchestrator"
 	}
+	myui.Column().Style(
+		style.Width(style.Percent(100)),
+		style.Radius(12),
+		style.Background(p.Elevated),
+		style.BorderWidth(1),
+		style.BorderColor(p.Line),
+		style.Padding(16, 18, 16, 18),
+		style.Gap(12),
+	).Children(func() {
+		myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Start), style.Justify(style.SpaceBetween), style.Gap(14)).Children(func() {
+			renderAgentIdentitySummary(s, p, ag, rtLabel, avatarHint, ready, isOrch, zh)
+			renderAgentHeroActions(s, p, st, ag, activeSess, confirmDelID, isOrch, zh)
+		})
+		if confirmDelID == ag.Id {
+			renderAgentDeleteImpactRow(s, p, st, ag)
+		}
+	})
+}
 
-	myui.Column().
-		Label("agent-detail-card").
-		Style(
-			style.Width(style.Percent(100)),
-			style.Gap(16),
-		).
-		Children(func() {
-			// 1. Calm Hero Identity Header Card.
-			myui.Column().Style(
-				style.Width(style.Percent(100)),
-				style.Radius(12),
-				style.Background(p.Elevated),
-				style.BorderWidth(1),
-				style.BorderColor(p.Line),
-				style.Padding(16, 18, 16, 18),
-				style.Gap(12),
-			).Children(func() {
-				myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Start), style.Justify(style.SpaceBetween), style.Gap(14)).Children(func() {
-					myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Start), style.Gap(12)).Children(func() {
-						design.AgentAvatar(ag.Name, avatarHint, 42, p)
-						myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(5)).Children(func() {
-							myui.Row().Style(style.Wrap(true), style.Align(style.Center), style.Gap(7)).Children(func() {
-								design.Text(ag.Name, design.RoleHeading, p, style.FontSize(16), style.FontWeight(design.FontWeightSemibold), style.SingleLine(true))
-								if ag.Code != "" {
-									renderAgentCodeMono("@"+ag.Code, p)
-								}
-								roleLbl := design.PickLocale(zh, "执行队友", "Worker")
-								if isOrch {
-									roleLbl = design.PickLocale(zh, "编排队友", "Orchestrator")
-								}
-								design.Tag(roleLbl, design.TagToneNeutral, p)
-								if ag.Runtime != "" {
-									myui.Row().Style(
-										style.Height(22),
-										style.PaddingX(7),
-										style.Gap(5),
-										style.Align(style.Center),
-										style.Radius(design.DefaultRadii.MD),
-										style.Background(p.Side),
-										style.BorderWidth(1),
-										style.BorderColor(p.Line),
-									).Children(func() {
-										design.EngineLogo(ag.Runtime, 13, p)
-										dotCol := p.Leaf
-										if !ready {
-											dotCol = p.Berry
-										}
-										design.StatusDot(5, dotCol)
-										design.Text(rtLabel, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
-									})
-								}
-							})
-							if strings.TrimSpace(ag.Duty) != "" {
-								design.Text(ag.Duty, design.RoleMuted, p)
-							}
-							renderAgentCapabilityPills(s, p, ag)
-						})
-					})
-
-					// Right actions: instant ToggleSwitch + primary Chat + compact utility icons.
-					myui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(8)).Children(func() {
-						if !isOrch {
-							myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-								stateTxt := design.PickLocale(zh, "已启用", "On")
-								stateCol := p.OkInk
-								if !ag.Enabled {
-									stateTxt = design.PickLocale(zh, "已停用", "Off")
-									stateCol = p.Muted
-								}
-								design.Text(stateTxt, design.RoleCaption, p, style.TextColor(stateCol), style.SingleLine(true))
-								design.ToggleSwitch(ag.Enabled, "agent-edit-enabled", func() {
-									toggleAgentEnabled(s, st, ag.Id)
-									st.mu.Lock()
-									st.lastActionNotice = design.PickLocale(zh, "已自动保存", "Saved automatically")
-									st.lastActionIsErr = false
-									st.mu.Unlock()
-									s.MarkDirty()
-								}, p)
-							})
-						}
-						design.ActionButtonWithIcon("chat", locales.AgentsChat(), design.ButtonPrimary, p).OnClick(func() {
-							if st.OnOpenChat != nil {
-								st.OnOpenChat(s, ag.Id)
-							}
-						})
-						design.IconButton("refresh", locales.AgentsRefreshRuntime(), false, p).OnClick(func() {
-							refreshAgentRuntimeAsync(s, st, ag.Runtime)
-						})
-						if activeSess != "" {
-							design.IconButton("open", "agent-open-trajectory", false, p).
-								Tooltip(design.PickLocale(zh, "查看最近轨迹", "Open Trajectory")).
-								OnClick(func() {
-									if s != nil {
-										s.OpenTarget(shell.RouteSessions, activeSess)
-									}
-								})
-						}
-						if !isOrch && confirmDelID != ag.Id {
-							design.IconButton("delete", "agent-delete", false, p).
-								Tooltip(locales.CommonDelete()).
-								OnClick(func() {
-									st.mu.Lock()
-									st.confirmDeleteAgentID = ag.Id
-									st.lastActionNotice = ""
-									st.lastActionIsErr = false
-									st.mu.Unlock()
-									s.MarkDirty()
-								})
-						}
-						design.IconButton("close", locales.AgentsCloseDetail(), false, p).OnClick(func() {
-							st.mu.Lock()
-							st.selectedAgentID = ""
-							st.userClosedDetail = true
-							st.confirmDeleteAgentID = ""
-							st.mu.Unlock()
-							s.MarkDirty()
-						})
-					})
-				})
-
-				if confirmDelID == ag.Id {
-					myui.Row().
-						Label("agent-delete-impact").
-						Style(
-							style.Width(style.Percent(100)),
-							style.Padding(9, 12, 9, 12),
-							style.Gap(10),
-							style.Radius(8),
-							style.Align(style.Center),
-							style.Justify(style.SpaceBetween),
-							style.Background(p.BadSoft),
-							style.BorderWidth(1),
-							style.BorderColor(p.Berry),
-						).
-						Children(func() {
-							design.Text(locales.AgentsDeleteImpact(ag.Name), design.RoleMuted, p, style.TextColor(p.Berry), style.Grow(1))
-							myui.Row().Style(style.NoShrink(true), style.Gap(6)).Children(func() {
-								design.ActionButton(locales.CommonConfirmDelete(), design.ButtonDanger, p).Label("agent-delete-confirm").OnClick(func() {
-									deleteAgentByID(s, st, ag.Id)
-									s.MarkDirty()
-								})
-								design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).Label("agent-delete-cancel").OnClick(func() {
-									st.mu.Lock()
-									st.confirmDeleteAgentID = ""
-									st.mu.Unlock()
-									s.MarkDirty()
-								})
-							})
-						})
+func renderAgentIdentitySummary(
+	s *shell.Shell,
+	p design.Palette,
+	ag protocol.Agent,
+	rtLabel, avatarHint string,
+	ready, isOrch, zh bool,
+) {
+	roleLbl := design.PickLocale(zh, "执行队友", "Worker")
+	if isOrch {
+		roleLbl = design.PickLocale(zh, "编排队友", "Orchestrator")
+	}
+	myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Start), style.Gap(12)).Children(func() {
+		design.AgentAvatar(ag.Name, avatarHint, 42, p)
+		myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(5)).Children(func() {
+			myui.Row().Style(style.Wrap(true), style.Align(style.Center), style.Gap(7)).Children(func() {
+				design.Text(ag.Name, design.RoleHeading, p, style.FontSize(16), style.FontWeight(design.FontWeightSemibold), style.SingleLine(true))
+				if ag.Code != "" {
+					renderAgentCodeMono("@"+ag.Code, p)
+				}
+				design.Tag(roleLbl, design.TagToneNeutral, p)
+				if ag.Runtime != "" {
+					renderAgentRuntimeBadge(p, ag.Runtime, rtLabel, ready)
 				}
 			})
-
-			// 2. Clean Detail Tab Bar (Config | Memory | Workspace Ops) + inline save status.
-			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(12)).Children(func() {
-				design.SegmentedControl([]design.SegmentedOption{
-					{ID: "config", Label: design.PickLocale(zh, "配置与权限", "Configuration"), TestLabel: "agent-detail-tab-config"},
-					{ID: "memory", Label: design.PickLocale(zh, "长期记忆", "Memory"), TestLabel: "agent-detail-tab-memory"},
-					{ID: "ops", Label: design.PickLocale(zh, "工作区与调试", "Workspace & Ops"), TestLabel: "agent-detail-tab-ops"},
-				}, activeTab, func(next string) {
-					st.mu.Lock()
-					st.detailTab = next
-					st.mu.Unlock()
-					s.MarkDirty()
-				}, p)
-
-				if notice != "" && !noticeIsErr {
-					myui.Row().Label("agents-action-notice").Style(style.Align(style.Center), style.Gap(5)).Children(func() {
-						design.Icon("check", 12, p.OkInk)
-						design.Text(notice, design.RoleCaption, p, style.TextColor(p.OkInk), style.SingleLine(true))
-					})
-				}
-			})
-
-			if notice != "" && noticeIsErr {
-				myui.Row().
-					Label("agents-action-error").
-					Style(
-						style.Width(style.Percent(100)),
-						style.Padding(8, 12, 8, 12),
-						style.Radius(8),
-						style.Background(p.BadSoft),
-						style.BorderWidth(1),
-						style.BorderColor(p.Berry),
-					).
-					Children(func() {
-						design.Text(notice, design.RoleMuted, p, style.TextColor(p.Berry))
-					})
+			if strings.TrimSpace(ag.Duty) != "" {
+				design.Text(ag.Duty, design.RoleMuted, p)
 			}
+			renderAgentCapabilityPills(s, p, ag)
+		})
+	})
+}
 
-			// 3. Focused Tab Content.
-			switch activeTab {
-			case "memory":
-				myui.Column().Style(
-					style.Width(style.Percent(100)),
-					style.Radius(12),
-					style.Background(p.Elevated),
-					style.BorderWidth(1),
-					style.BorderColor(p.Line),
-					style.Padding(16, 18, 18, 18),
-				).Children(func() {
-					renderAgentMemoryPanel(s, p, st, ag)
-				})
-			case "ops":
-				myui.Column().Style(
-					style.Width(style.Percent(100)),
-					style.Radius(12),
-					style.Background(p.Elevated),
-					style.BorderWidth(1),
-					style.BorderColor(p.Line),
-					style.Padding(16, 18, 18, 18),
-				).Children(func() {
-					renderAgentSessionAndIssueOps(s, p, st, ag)
-				})
-			default:
-				renderAgentConfigForm(s, p, st, ag, runtimes)
+func renderAgentRuntimeBadge(p design.Palette, runtimeID, rtLabel string, ready bool) {
+	dotCol := p.Leaf
+	if !ready {
+		dotCol = p.Berry
+	}
+	myui.Row().Style(
+		style.Height(22),
+		style.PaddingX(7),
+		style.Gap(5),
+		style.Align(style.Center),
+		style.Radius(design.DefaultRadii.MD),
+		style.Background(p.Side),
+		style.BorderWidth(1),
+		style.BorderColor(p.Line),
+	).Children(func() {
+		design.EngineLogo(runtimeID, 13, p)
+		design.StatusDot(5, dotCol)
+		design.Text(rtLabel, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
+	})
+}
+
+func renderAgentHeroActions(
+	s *shell.Shell,
+	p design.Palette,
+	st *Page,
+	ag protocol.Agent,
+	activeSess, confirmDelID string,
+	isOrch, zh bool,
+) {
+	myui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(8)).Children(func() {
+		if !isOrch {
+			renderAgentEnabledToggle(s, p, st, ag, zh)
+		}
+		design.ActionButtonWithIcon("chat", locales.AgentsChat(), design.ButtonPrimary, p).OnClick(func() {
+			if st.OnOpenChat != nil {
+				st.OnOpenChat(s, ag.Id)
 			}
 		})
+		design.IconButton("refresh", locales.AgentsRefreshRuntime(), false, p).OnClick(func() {
+			refreshAgentRuntimeAsync(s, st, ag.Runtime)
+		})
+		if activeSess != "" {
+			design.IconButton("open", "agent-open-trajectory", false, p).
+				Tooltip(design.PickLocale(zh, "查看最近轨迹", "Open Trajectory")).
+				OnClick(func() {
+					if s != nil {
+						s.OpenTarget(shell.RouteSessions, activeSess)
+					}
+				})
+		}
+		if !isOrch && confirmDelID != ag.Id {
+			design.IconButton("delete", "agent-delete", false, p).
+				Tooltip(locales.CommonDelete()).
+				OnClick(func() {
+					st.mu.Lock()
+					st.confirmDeleteAgentID = ag.Id
+					st.lastActionNotice = ""
+					st.lastActionIsErr = false
+					st.mu.Unlock()
+					s.MarkDirty()
+				})
+		}
+		design.IconButton("close", locales.AgentsCloseDetail(), false, p).OnClick(func() {
+			st.mu.Lock()
+			st.selectedAgentID = ""
+			st.userClosedDetail = true
+			st.confirmDeleteAgentID = ""
+			st.mu.Unlock()
+			s.MarkDirty()
+		})
+	})
+}
+
+func renderAgentEnabledToggle(s *shell.Shell, p design.Palette, st *Page, ag protocol.Agent, zh bool) {
+	stateTxt, stateCol := design.PickLocale(zh, "已启用", "On"), p.OkInk
+	if !ag.Enabled {
+		stateTxt, stateCol = design.PickLocale(zh, "已停用", "Off"), p.Muted
+	}
+	myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+		design.Text(stateTxt, design.RoleCaption, p, style.TextColor(stateCol), style.SingleLine(true))
+		design.ToggleSwitch(ag.Enabled, "agent-edit-enabled", func() {
+			toggleAgentEnabled(s, st, ag.Id)
+			st.setActionNotice(s, design.PickLocale(zh, "已自动保存", "Saved automatically"), false)
+		}, p)
+	})
+}
+
+func renderAgentDeleteImpactRow(s *shell.Shell, p design.Palette, st *Page, ag protocol.Agent) {
+	myui.Row().
+		Label("agent-delete-impact").
+		Style(
+			style.Width(style.Percent(100)),
+			style.Padding(9, 12, 9, 12),
+			style.Gap(10),
+			style.Radius(8),
+			style.Align(style.Center),
+			style.Justify(style.SpaceBetween),
+			style.Background(p.BadSoft),
+			style.BorderWidth(1),
+			style.BorderColor(p.Berry),
+		).
+		Children(func() {
+			design.Text(locales.AgentsDeleteImpact(ag.Name), design.RoleMuted, p, style.TextColor(p.Berry), style.Grow(1))
+			myui.Row().Style(style.NoShrink(true), style.Gap(6)).Children(func() {
+				design.ActionButton(locales.CommonConfirmDelete(), design.ButtonDanger, p).Label("agent-delete-confirm").OnClick(func() {
+					deleteAgentByID(s, st, ag.Id)
+					s.MarkDirty()
+				})
+				design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).Label("agent-delete-cancel").OnClick(func() {
+					st.mu.Lock()
+					st.confirmDeleteAgentID = ""
+					st.mu.Unlock()
+					s.MarkDirty()
+				})
+			})
+		})
+}
+
+func renderAgentDetailTabBar(s *shell.Shell, p design.Palette, st *Page, activeTab, notice string, noticeIsErr, zh bool) {
+	myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(12)).Children(func() {
+		design.SegmentedControl([]design.SegmentedOption{
+			{ID: "config", Label: design.PickLocale(zh, "配置与权限", "Configuration"), TestLabel: "agent-detail-tab-config"},
+			{ID: "memory", Label: design.PickLocale(zh, "长期记忆", "Memory"), TestLabel: "agent-detail-tab-memory"},
+			{ID: "ops", Label: design.PickLocale(zh, "工作区与调试", "Workspace & Ops"), TestLabel: "agent-detail-tab-ops"},
+		}, activeTab, func(next string) {
+			st.mu.Lock()
+			st.detailTab = next
+			st.mu.Unlock()
+			s.MarkDirty()
+		}, p)
+
+		if notice != "" && !noticeIsErr {
+			myui.Row().Label("agents-action-notice").Style(style.Align(style.Center), style.Gap(5)).Children(func() {
+				design.Icon("check", 12, p.OkInk)
+				design.Text(notice, design.RoleCaption, p, style.TextColor(p.OkInk), style.SingleLine(true))
+			})
+		}
+	})
+}
+
+func renderAgentActionErrorBanner(p design.Palette, notice string) {
+	myui.Row().
+		Label("agents-action-error").
+		Style(
+			style.Width(style.Percent(100)),
+			style.Padding(8, 12, 8, 12),
+			style.Radius(8),
+			style.Background(p.BadSoft),
+			style.BorderWidth(1),
+			style.BorderColor(p.Berry),
+		).
+		Children(func() {
+			design.Text(notice, design.RoleMuted, p, style.TextColor(p.Berry))
+		})
+}
+
+func renderAgentDetailTabBody(
+	s *shell.Shell,
+	p design.Palette,
+	st *Page,
+	ag protocol.Agent,
+	runtimes []protocol.RuntimeInfo,
+	activeTab string,
+) {
+	cardAttrs := []style.Attr{
+		style.Width(style.Percent(100)),
+		style.Radius(12),
+		style.Background(p.Elevated),
+		style.BorderWidth(1),
+		style.BorderColor(p.Line),
+		style.Padding(16, 18, 18, 18),
+	}
+	switch activeTab {
+	case "memory":
+		myui.Column().Style(cardAttrs...).Children(func() {
+			renderAgentMemoryPanel(s, p, st, ag)
+		})
+	case "ops":
+		myui.Column().Style(cardAttrs...).Children(func() {
+			renderAgentSessionAndIssueOps(s, p, st, ag)
+		})
+	default:
+		renderAgentConfigForm(s, p, st, ag, runtimes)
+	}
 }
 
 func (st *Page) setActionNotice(s *shell.Shell, msg string, isErr bool) {

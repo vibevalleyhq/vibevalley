@@ -269,186 +269,17 @@ func (rt *GenUiRuntime) SetState(key string, value StateValue) ([]string, *GenUi
 func (rt *GenUiRuntime) ApplyPatch(op PatchOp) (PatchOutcome, *GenUiError) {
 	switch op.Op {
 	case OpTitle:
-		title := op.Title
-		rt.doc.Title = &title
-		if op.Subtitle != nil {
-			sub := *op.Subtitle
-			rt.doc.Subtitle = &sub
-		}
-		rt.doc.Generation++
-		return PatchOutcome{Generation: rt.doc.Generation}, nil
-
+		return applyTitlePatch(rt, op), nil
 	case OpStateInit:
-		for _, v := range op.State {
-			if err := validateStateValue(v); err != nil {
-				return PatchOutcome{}, err
-			}
-		}
-		dirty := make(map[string]struct{})
-		anyChanged := false
-		for key, val := range op.State {
-			if !op.Overwrite {
-				if _, modified := rt.userModifiedKeys[key]; modified {
-					continue
-				}
-			}
-			if rt.state.Set(key, val) {
-				anyChanged = true
-				for dep := range rt.keyDependents[key] {
-					dirty[dep] = struct{}{}
-				}
-			}
-		}
-		if anyChanged {
-			rt.stateRevision++
-		}
-		rt.doc.Generation++
-		return PatchOutcome{Generation: rt.doc.Generation, DirtyNodes: sortedMapKeys(dirty)}, nil
-
+		return applyStateInitPatch(rt, op)
 	case OpSetNode:
-		if op.Node == nil {
-			return PatchOutcome{}, &GenUiError{Code: ErrCodeInvalidPatchJSON, Message: "missing node in set_node"}
-		}
-		node := *op.Node
-		if err := validateNode(&node); err != nil {
-			return PatchOutcome{}, err
-		}
-		if _, exists := rt.doc.Nodes[node.ID]; !exists && len(rt.doc.Nodes) >= rt.limits.MaxNodes {
-			return PatchOutcome{}, &GenUiError{Code: ErrCodeNodeLimitExceeded, Limit: rt.limits.MaxNodes}
-		}
-		if err := rt.ensureAcyclic(node.ID, node.Kind.ChildIDs()); err != nil {
-			return PatchOutcome{}, err
-		}
-		rt.doc.Generation++
-		node.Generation = rt.doc.Generation
-		if op.Root || rt.doc.RootID == nil {
-			id := node.ID
-			rt.doc.RootID = &id
-		}
-		rt.reindexNodeDeps(&node)
-		rt.doc.Nodes[node.ID] = node
-		return PatchOutcome{Generation: rt.doc.Generation, DirtyNodes: []string{node.ID}}, nil
-
+		return applySetNodePatch(rt, op)
 	case OpAppendChild:
-		parentOrig, ok := rt.doc.Nodes[op.ParentID]
-		if !ok {
-			return PatchOutcome{}, &GenUiError{Code: ErrCodeNodeNotFound, ID: op.ParentID}
-		}
-		if op.Node != nil {
-			if op.Node.ID != op.ChildID {
-				return PatchOutcome{}, &GenUiError{Code: ErrCodeChildIDMismatch, ChildID: op.ChildID, NodeID: op.Node.ID}
-			}
-			if err := validateNode(op.Node); err != nil {
-				return PatchOutcome{}, err
-			}
-			if _, exists := rt.doc.Nodes[op.Node.ID]; !exists && len(rt.doc.Nodes) >= rt.limits.MaxNodes {
-				return PatchOutcome{}, &GenUiError{Code: ErrCodeNodeLimitExceeded, Limit: rt.limits.MaxNodes}
-			}
-		}
-
-		parentClone := cloneNode(parentOrig)
-		if err := appendChildToKind(&parentClone, op.ChildID, op.TabID); err != nil {
-			return PatchOutcome{}, err
-		}
-		if op.Node != nil {
-			if err := rt.ensureAcyclic(op.Node.ID, op.Node.Kind.ChildIDs()); err != nil {
-				return PatchOutcome{}, err
-			}
-		}
-		if err := rt.ensureAcyclicWithOverride(op.ParentID, parentClone.Kind.ChildIDs(), op.Node); err != nil {
-			return PatchOutcome{}, err
-		}
-
-		rt.doc.Generation++
-		gen := rt.doc.Generation
-		var dirty []string
-		if op.Node != nil {
-			inline := *op.Node
-			inline.Generation = gen
-			rt.reindexNodeDeps(&inline)
-			dirty = append(dirty, inline.ID)
-			rt.doc.Nodes[inline.ID] = inline
-		}
-		parentClone.Generation = gen
-		rt.reindexNodeDeps(&parentClone)
-		rt.doc.Nodes[op.ParentID] = parentClone
-		dirty = append(dirty, op.ParentID)
-		return PatchOutcome{Generation: gen, DirtyNodes: dirty}, nil
-
+		return applyAppendChildPatch(rt, op)
 	case OpUpdateProps:
-		orig, ok := rt.doc.Nodes[op.ID]
-		if !ok {
-			return PatchOutcome{}, &GenUiError{Code: ErrCodeNodeNotFound, ID: op.ID}
-		}
-		if op.Props == nil {
-			return PatchOutcome{}, &GenUiError{Code: ErrCodeInvalidPatchJSON, Message: "missing props in update_props"}
-		}
-		updated := cloneNode(orig)
-		op.Visible.Apply(&updated.Visible)
-		if err := applyPropsPatch(&updated, *op.Props); err != nil {
-			return PatchOutcome{}, err
-		}
-		if err := validateNode(&updated); err != nil {
-			return PatchOutcome{}, err
-		}
-		if err := rt.ensureAcyclic(updated.ID, updated.Kind.ChildIDs()); err != nil {
-			return PatchOutcome{}, err
-		}
-		rt.doc.Generation++
-		updated.Generation = rt.doc.Generation
-		rt.reindexNodeDeps(&updated)
-		rt.doc.Nodes[op.ID] = updated
-		return PatchOutcome{Generation: rt.doc.Generation, DirtyNodes: []string{op.ID}}, nil
-
+		return applyUpdatePropsPatch(rt, op)
 	case OpRemoveNode:
-		if _, ok := rt.doc.Nodes[op.ID]; !ok {
-			return PatchOutcome{}, &GenUiError{Code: ErrCodeNodeNotFound, ID: op.ID}
-		}
-		toRemove := make(map[string]struct{})
-		if op.Recursive {
-			queue := []string{op.ID}
-			for len(queue) > 0 {
-				cur := queue[0]
-				queue = queue[1:]
-				if _, seen := toRemove[cur]; seen {
-					continue
-				}
-				toRemove[cur] = struct{}{}
-				if n, ok := rt.doc.Nodes[cur]; ok {
-					for _, child := range n.Kind.ChildIDs() {
-						if _, seen := toRemove[child]; !seen {
-							queue = append(queue, child)
-						}
-					}
-				}
-			}
-		} else {
-			toRemove[op.ID] = struct{}{}
-		}
-
-		rt.doc.Generation++
-		gen := rt.doc.Generation
-		for deadID := range toRemove {
-			delete(rt.doc.Nodes, deadID)
-			rt.removeNodeDeps(deadID)
-		}
-		if rt.doc.RootID != nil {
-			if _, removed := toRemove[*rt.doc.RootID]; removed {
-				rt.doc.RootID = nil
-			}
-		}
-
-		var dirty []string
-		for id, n := range rt.doc.Nodes {
-			if detachChildren(&n.Kind, toRemove) {
-				n.Generation = gen
-				rt.doc.Nodes[id] = n
-				dirty = append(dirty, id)
-			}
-		}
-		slices.Sort(dirty)
-		return PatchOutcome{Generation: gen, DirtyNodes: dirty}, nil
-
+		return applyRemoveNodePatch(rt, op)
 	case OpDone:
 		rt.doc.Complete = true
 		rt.doc.Generation++
@@ -456,6 +287,208 @@ func (rt *GenUiRuntime) ApplyPatch(op PatchOp) (PatchOutcome, *GenUiError) {
 	default:
 		return PatchOutcome{}, &GenUiError{Code: ErrCodeInvalidPatchJSON, Message: fmt.Sprintf("unknown patch op %q", op.Op)}
 	}
+}
+
+func applyTitlePatch(rt *GenUiRuntime, op PatchOp) PatchOutcome {
+	title := op.Title
+	rt.doc.Title = &title
+	if op.Subtitle != nil {
+		sub := *op.Subtitle
+		rt.doc.Subtitle = &sub
+	}
+	rt.doc.Generation++
+	return PatchOutcome{Generation: rt.doc.Generation}
+}
+
+func applyStateInitPatch(rt *GenUiRuntime, op PatchOp) (PatchOutcome, *GenUiError) {
+	for _, v := range op.State {
+		if err := validateStateValue(v); err != nil {
+			return PatchOutcome{}, err
+		}
+	}
+	dirty := make(map[string]struct{})
+	anyChanged := false
+	for key, val := range op.State {
+		if !op.Overwrite {
+			if _, modified := rt.userModifiedKeys[key]; modified {
+				continue
+			}
+		}
+		if rt.state.Set(key, val) {
+			anyChanged = true
+			for dep := range rt.keyDependents[key] {
+				dirty[dep] = struct{}{}
+			}
+		}
+	}
+	if anyChanged {
+		rt.stateRevision++
+	}
+	rt.doc.Generation++
+	return PatchOutcome{Generation: rt.doc.Generation, DirtyNodes: sortedMapKeys(dirty)}, nil
+}
+
+func applySetNodePatch(rt *GenUiRuntime, op PatchOp) (PatchOutcome, *GenUiError) {
+	if op.Node == nil {
+		return PatchOutcome{}, &GenUiError{Code: ErrCodeInvalidPatchJSON, Message: "missing node in set_node"}
+	}
+	node := *op.Node
+	if err := validateNode(&node); err != nil {
+		return PatchOutcome{}, err
+	}
+	if _, exists := rt.doc.Nodes[node.ID]; !exists && len(rt.doc.Nodes) >= rt.limits.MaxNodes {
+		return PatchOutcome{}, &GenUiError{Code: ErrCodeNodeLimitExceeded, Limit: rt.limits.MaxNodes}
+	}
+	if err := rt.ensureAcyclic(node.ID, node.Kind.ChildIDs()); err != nil {
+		return PatchOutcome{}, err
+	}
+	rt.doc.Generation++
+	node.Generation = rt.doc.Generation
+	if op.Root || rt.doc.RootID == nil {
+		id := node.ID
+		rt.doc.RootID = &id
+	}
+	rt.reindexNodeDeps(&node)
+	rt.doc.Nodes[node.ID] = node
+	return PatchOutcome{Generation: rt.doc.Generation, DirtyNodes: []string{node.ID}}, nil
+}
+
+func applyAppendChildPatch(rt *GenUiRuntime, op PatchOp) (PatchOutcome, *GenUiError) {
+	parentOrig, ok := rt.doc.Nodes[op.ParentID]
+	if !ok {
+		return PatchOutcome{}, &GenUiError{Code: ErrCodeNodeNotFound, ID: op.ParentID}
+	}
+	if err := validateInlineChildNode(rt, op); err != nil {
+		return PatchOutcome{}, err
+	}
+
+	parentClone := cloneNode(parentOrig)
+	if err := appendChildToKind(&parentClone, op.ChildID, op.TabID); err != nil {
+		return PatchOutcome{}, err
+	}
+	if op.Node != nil {
+		if err := rt.ensureAcyclic(op.Node.ID, op.Node.Kind.ChildIDs()); err != nil {
+			return PatchOutcome{}, err
+		}
+	}
+	if err := rt.ensureAcyclicWithOverride(op.ParentID, parentClone.Kind.ChildIDs(), op.Node); err != nil {
+		return PatchOutcome{}, err
+	}
+
+	rt.doc.Generation++
+	gen := rt.doc.Generation
+	var dirty []string
+	if op.Node != nil {
+		inline := *op.Node
+		inline.Generation = gen
+		rt.reindexNodeDeps(&inline)
+		dirty = append(dirty, inline.ID)
+		rt.doc.Nodes[inline.ID] = inline
+	}
+	parentClone.Generation = gen
+	rt.reindexNodeDeps(&parentClone)
+	rt.doc.Nodes[op.ParentID] = parentClone
+	dirty = append(dirty, op.ParentID)
+	return PatchOutcome{Generation: gen, DirtyNodes: dirty}, nil
+}
+
+func validateInlineChildNode(rt *GenUiRuntime, op PatchOp) *GenUiError {
+	if op.Node == nil {
+		return nil
+	}
+	if op.Node.ID != op.ChildID {
+		return &GenUiError{Code: ErrCodeChildIDMismatch, ChildID: op.ChildID, NodeID: op.Node.ID}
+	}
+	if err := validateNode(op.Node); err != nil {
+		return err
+	}
+	if _, exists := rt.doc.Nodes[op.Node.ID]; !exists && len(rt.doc.Nodes) >= rt.limits.MaxNodes {
+		return &GenUiError{Code: ErrCodeNodeLimitExceeded, Limit: rt.limits.MaxNodes}
+	}
+	return nil
+}
+
+func applyUpdatePropsPatch(rt *GenUiRuntime, op PatchOp) (PatchOutcome, *GenUiError) {
+	orig, ok := rt.doc.Nodes[op.ID]
+	if !ok {
+		return PatchOutcome{}, &GenUiError{Code: ErrCodeNodeNotFound, ID: op.ID}
+	}
+	if op.Props == nil {
+		return PatchOutcome{}, &GenUiError{Code: ErrCodeInvalidPatchJSON, Message: "missing props in update_props"}
+	}
+	updated := cloneNode(orig)
+	op.Visible.Apply(&updated.Visible)
+	if err := applyPropsPatch(&updated, *op.Props); err != nil {
+		return PatchOutcome{}, err
+	}
+	if err := validateNode(&updated); err != nil {
+		return PatchOutcome{}, err
+	}
+	if err := rt.ensureAcyclic(updated.ID, updated.Kind.ChildIDs()); err != nil {
+		return PatchOutcome{}, err
+	}
+	rt.doc.Generation++
+	updated.Generation = rt.doc.Generation
+	rt.reindexNodeDeps(&updated)
+	rt.doc.Nodes[op.ID] = updated
+	return PatchOutcome{Generation: rt.doc.Generation, DirtyNodes: []string{op.ID}}, nil
+}
+
+func applyRemoveNodePatch(rt *GenUiRuntime, op PatchOp) (PatchOutcome, *GenUiError) {
+	if _, ok := rt.doc.Nodes[op.ID]; !ok {
+		return PatchOutcome{}, &GenUiError{Code: ErrCodeNodeNotFound, ID: op.ID}
+	}
+	toRemove := collectRemovableNodes(rt.doc.Nodes, op.ID, op.Recursive)
+
+	rt.doc.Generation++
+	gen := rt.doc.Generation
+	for deadID := range toRemove {
+		delete(rt.doc.Nodes, deadID)
+		rt.removeNodeDeps(deadID)
+	}
+	if rt.doc.RootID != nil {
+		if _, removed := toRemove[*rt.doc.RootID]; removed {
+			rt.doc.RootID = nil
+		}
+	}
+
+	var dirty []string
+	for id, n := range rt.doc.Nodes {
+		if detachChildren(&n.Kind, toRemove) {
+			n.Generation = gen
+			rt.doc.Nodes[id] = n
+			dirty = append(dirty, id)
+		}
+	}
+	slices.Sort(dirty)
+	return PatchOutcome{Generation: gen, DirtyNodes: dirty}, nil
+}
+
+func collectRemovableNodes(nodes map[string]GenUiNode, rootID string, recursive bool) map[string]struct{} {
+	toRemove := make(map[string]struct{})
+	if !recursive {
+		toRemove[rootID] = struct{}{}
+		return toRemove
+	}
+	queue := []string{rootID}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		if _, seen := toRemove[cur]; seen {
+			continue
+		}
+		toRemove[cur] = struct{}{}
+		n, ok := nodes[cur]
+		if !ok {
+			continue
+		}
+		for _, child := range n.Kind.ChildIDs() {
+			if _, seen := toRemove[child]; !seen {
+				queue = append(queue, child)
+			}
+		}
+	}
+	return toRemove
 }
 
 // ResolveTree evaluates all expressions/templates and builds a concrete ResolvedDoc snapshot.

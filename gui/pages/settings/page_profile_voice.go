@@ -763,125 +763,148 @@ func VoicePanel(p design.Palette, props VoicePanelProps) {
 				SelfTab:            "voice",
 				OnFix:              props.OnFix,
 			})
-
-			Group(p, tr(zh, "Verification", "连通校验"), "", func() {
-				Row(p, tr(zh, "Voice call", "语音通话"), tr(zh, "Start a test call with the voice agent", "发起一次实时语音测试通话"), false, func() {
-					vmsControls(func() {
-						vmsCallChip(p, props)
-						btnLabel := tr(zh, "Verify call", "通话校验")
-						btnVariant := design.ButtonSecondary
-						if props.CallState == protocol.CallStateLive {
-							btnLabel = tr(zh, "End call", "挂断通话")
-							btnVariant = design.ButtonDanger
-						}
-						design.ActionButtonWithIcon("plug", btnLabel, btnVariant, p).
-							Label("voice-call-verify").
-							OnClick(func() {
-								if props.OnVerifyCall != nil && !props.CallBusy && props.CallState != protocol.CallStateConnecting {
-									props.OnVerifyCall()
-								}
-							})
-					})
-				})
-				Row(p, "MOSS", tr(zh, "Verify the MOSS account and key", "校验 MOSS 服务连通性"), true, func() {
-					vmsControls(func() {
-						vmsMossChip(p, props)
-						design.ActionButtonWithIcon("plug", tr(zh, "Verify MOSS", "连通检测"), design.ButtonSecondary, p).
-							Label("voice-moss-verify").
-							OnClick(func() {
-								if props.OnVerifyMoss != nil && !props.Moss.Busy {
-									props.OnVerifyMoss()
-								}
-							})
-					})
-				})
-			})
-
-			Group(p, tr(zh, "Models", "语音模型"), "", func() {
-				Row(p, tr(zh, "Speech", "语音合成"), tr(zh, "Speaks the agent's replies", "朗读回复（TTS）"), false, func() {
-					vmsBindingTag(p, zh, props.SpeechModel, "voice-binding-speech")
-				})
-				last := len(props.Voices) == 0
-				Row(p, tr(zh, "Transcription", "语音转写"), tr(zh, "Turns your speech into text", "听写转文字（ASR）"), last, func() {
-					vmsBindingTag(p, zh, props.TranscriptionModel, "voice-binding-transcription")
-				})
-				if !last {
-					FormBlock(p, tr(zh, "Voices", "可用音色"), "", true, func() {
-						myui.Row().Label("voice-catalog").Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
-							shown := props.Voices
-							if len(shown) > 8 {
-								shown = shown[:8]
-							}
-							for _, v := range shown {
-								design.Tag(v, design.TagToneNeutral, p)
-							}
-							if len(props.Voices) > len(shown) {
-								caption(p, tr(zh, "+"+strconv.Itoa(len(props.Voices)-len(shown))+" more", "另有 "+strconv.Itoa(len(props.Voices)-len(shown))+" 个"), 12, 400, p.Muted)
-							}
-						})
-					})
-				}
-			})
-
-			Group(p, tr(zh, "Persona", "通话设定"), "", func() {
-				FormBlock(p, tr(zh, "Persona", "语音人设"), tr(zh, "Describe how the voice agent should sound and behave.", "通话时的回应节奏与语气"), false, func() {
-					vmsTextArea(p, props.PersonaDraft, "", "voice-persona", 3, 8)
-				})
-				InputRow(p, tr(zh, "Greeting", "开场问候"), tr(zh, "The first sentence spoken when a call connects.", "接通后的第一句问候"), "", "voice-greeting", props.GreetingDraft, false)
-				if props.ActionModelDraft != nil {
-					InputRow(
-						p,
-						tr(zh, "Action model", "动作执行模型"),
-						tr(zh, "Optional model override for browser and desktop actions (blank reuses primary assistant).", "留空默认复用主对话助手模型，也可单独指定低延迟多模态模型操纵浏览器与桌面。"),
-						tr(zh, "Inherit primary assistant", "默认复用主对话助手"),
-						"voice-action-model",
-						props.ActionModelDraft,
-						false,
-					)
-				}
-				Row(p, tr(zh, "Reset to default", "恢复默认"), tr(zh, "Replace persona and greeting with the built-in defaults", "用内置默认值替换人设与开场白"), true, func() {
-					myui.Dynamic(func() {
-						atDefaults := true
-						if props.PersonaDraft != nil && props.PersonaDraft.Get() != props.Defaults.Persona {
-							atDefaults = false
-						}
-						if props.GreetingDraft != nil && props.GreetingDraft.Get() != props.Defaults.Greeting {
-							atDefaults = false
-						}
-						if props.ActionModelDraft != nil && props.ActionModelDraft.Get() != props.Defaults.ActionModel {
-							atDefaults = false
-						}
-						variant := design.ButtonSecondary
-						if atDefaults {
-							variant = design.ButtonGhost
-						}
-						design.ActionButton(tr(zh, "Reset to default", "恢复默认"), variant, p).
-							Label("voice-reset").
-							OnClick(func() {
-								if atDefaults {
-									return
-								}
-								if props.PersonaDraft != nil {
-									props.PersonaDraft.Set(props.Defaults.Persona)
-								}
-								if props.GreetingDraft != nil {
-									props.GreetingDraft.Set(props.Defaults.Greeting)
-								}
-								if props.ActionModelDraft != nil {
-									props.ActionModelDraft.Set(props.Defaults.ActionModel)
-								}
-								if props.OnReset != nil {
-									props.OnReset()
-								}
-							})
-					})
-				})
-			})
-
+			renderVoiceVerificationGroup(p, props, zh)
+			renderVoiceModelsGroup(p, props, zh)
+			renderVoicePersonaGroup(p, props, zh)
 			SaveBar(p, SaveBarProps{
 				Zh: zh, Dirty: props.Dirty, Busy: props.Busy, Error: props.Error, Notice: props.Notice,
 				TestID: "voice", OnSave: props.OnSave, OnUndo: props.OnUndo,
 			})
+		})
+}
+
+func renderVoiceVerificationGroup(p design.Palette, props VoicePanelProps, zh bool) {
+	Group(p, tr(zh, "Verification", "连通校验"), "", func() {
+		Row(p, tr(zh, "Voice call", "语音通话"), tr(zh, "Start a test call with the voice agent", "发起一次实时语音测试通话"), false, func() {
+			vmsControls(func() {
+				vmsCallChip(p, props)
+				btnLabel := tr(zh, "Verify call", "通话校验")
+				btnVariant := design.ButtonSecondary
+				if props.CallState == protocol.CallStateLive {
+					btnLabel = tr(zh, "End call", "挂断通话")
+					btnVariant = design.ButtonDanger
+				}
+				design.ActionButtonWithIcon("plug", btnLabel, btnVariant, p).
+					Label("voice-call-verify").
+					OnClick(func() {
+						if props.OnVerifyCall != nil && !props.CallBusy && props.CallState != protocol.CallStateConnecting {
+							props.OnVerifyCall()
+						}
+					})
+			})
+		})
+		Row(p, "MOSS", tr(zh, "Verify the MOSS account and key", "校验 MOSS 服务连通性"), true, func() {
+			vmsControls(func() {
+				vmsMossChip(p, props)
+				design.ActionButtonWithIcon("plug", tr(zh, "Verify MOSS", "连通检测"), design.ButtonSecondary, p).
+					Label("voice-moss-verify").
+					OnClick(func() {
+						if props.OnVerifyMoss != nil && !props.Moss.Busy {
+							props.OnVerifyMoss()
+						}
+					})
+			})
+		})
+	})
+}
+
+func renderVoiceModelsGroup(p design.Palette, props VoicePanelProps, zh bool) {
+	Group(p, tr(zh, "Models", "语音模型"), "", func() {
+		Row(p, tr(zh, "Speech", "语音合成"), tr(zh, "Speaks the agent's replies", "朗读回复（TTS）"), false, func() {
+			vmsBindingTag(p, zh, props.SpeechModel, "voice-binding-speech")
+		})
+		last := len(props.Voices) == 0
+		Row(p, tr(zh, "Transcription", "语音转写"), tr(zh, "Turns your speech into text", "听写转文字（ASR）"), last, func() {
+			vmsBindingTag(p, zh, props.TranscriptionModel, "voice-binding-transcription")
+		})
+		if !last {
+			renderVoiceCatalogBlock(p, props.Voices, zh)
+		}
+	})
+}
+
+func renderVoiceCatalogBlock(p design.Palette, voices []string, zh bool) {
+	FormBlock(p, tr(zh, "Voices", "可用音色"), "", true, func() {
+		myui.Row().Label("voice-catalog").Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
+			shown := voices
+			if len(shown) > 8 {
+				shown = shown[:8]
+			}
+			for _, v := range shown {
+				design.Tag(v, design.TagToneNeutral, p)
+			}
+			if extra := len(voices) - len(shown); extra > 0 {
+				caption(p, tr(zh, "+"+strconv.Itoa(extra)+" more", "另有 "+strconv.Itoa(extra)+" 个"), 12, 400, p.Muted)
+			}
+		})
+	})
+}
+
+func renderVoicePersonaGroup(p design.Palette, props VoicePanelProps, zh bool) {
+	Group(p, tr(zh, "Persona", "通话设定"), "", func() {
+		FormBlock(p, tr(zh, "Persona", "语音人设"), tr(zh, "Describe how the voice agent should sound and behave.", "通话时的回应节奏与语气"), false, func() {
+			vmsTextArea(p, props.PersonaDraft, "", "voice-persona", 3, 8)
+		})
+		InputRow(p, tr(zh, "Greeting", "开场问候"), tr(zh, "The first sentence spoken when a call connects.", "接通后的第一句问候"), "", "voice-greeting", props.GreetingDraft, false)
+		if props.ActionModelDraft != nil {
+			InputRow(
+				p,
+				tr(zh, "Action model", "动作执行模型"),
+				tr(zh, "Optional model override for browser and desktop actions (blank reuses primary assistant).", "留空默认复用主对话助手模型，也可单独指定低延迟多模态模型操纵浏览器与桌面。"),
+				tr(zh, "Inherit primary assistant", "默认复用主对话助手"),
+				"voice-action-model",
+				props.ActionModelDraft,
+				false,
+			)
+		}
+		Row(p, tr(zh, "Reset to default", "恢复默认"), tr(zh, "Replace persona and greeting with the built-in defaults", "用内置默认值替换人设与开场白"), true, func() {
+			myui.Dynamic(func() {
+				renderVoiceResetButton(p, props, zh)
+			})
+		})
+	})
+}
+
+func voiceDraftsAtDefaults(props VoicePanelProps) bool {
+	if props.PersonaDraft != nil && props.PersonaDraft.Get() != props.Defaults.Persona {
+		return false
+	}
+	if props.GreetingDraft != nil && props.GreetingDraft.Get() != props.Defaults.Greeting {
+		return false
+	}
+	if props.ActionModelDraft != nil && props.ActionModelDraft.Get() != props.Defaults.ActionModel {
+		return false
+	}
+	return true
+}
+
+func resetVoiceDraftsToDefaults(props VoicePanelProps) {
+	if props.PersonaDraft != nil {
+		props.PersonaDraft.Set(props.Defaults.Persona)
+	}
+	if props.GreetingDraft != nil {
+		props.GreetingDraft.Set(props.Defaults.Greeting)
+	}
+	if props.ActionModelDraft != nil {
+		props.ActionModelDraft.Set(props.Defaults.ActionModel)
+	}
+	if props.OnReset != nil {
+		props.OnReset()
+	}
+}
+
+func renderVoiceResetButton(p design.Palette, props VoicePanelProps, zh bool) {
+	atDefaults := voiceDraftsAtDefaults(props)
+	variant := design.ButtonSecondary
+	if atDefaults {
+		variant = design.ButtonGhost
+	}
+	design.ActionButton(tr(zh, "Reset to default", "恢复默认"), variant, p).
+		Label("voice-reset").
+		OnClick(func() {
+			if !atDefaults {
+				resetVoiceDraftsToDefaults(props)
+			}
 		})
 }
 
@@ -956,104 +979,113 @@ func CompactProfileCard(p design.Palette, props ProfilePanelProps, avatarOpen *m
 			Label("settings-profile-panel").
 			Style(style.Width(style.Percent(100)), style.Padding(12, 16, 12, 16), style.Gap(14), style.Align(style.Center), style.Wrap(true)).
 			Children(func() {
-				avatarBtn := myui.ButtonBase().
-					Label("profile-avatar-trigger").
-					Tooltip(tr(props.Zh, "Change avatar", "更换头像")).
-					Style(
-						style.Radius(design.DefaultRadii.Full),
-						style.Cursor(style.CursorPointer),
-						style.NoShrink(true),
-					).
-					OnClick(func() {
-						if avatarOpen != nil {
-							avatarOpen.Set(!avatarOpen.Peek())
-						}
-					}).
-					Children(func() {
-						myui.Dynamic(func() {
-							name := ""
-							if props.DisplayName != nil {
-								name = strings.TrimSpace(props.DisplayName.Get())
-							}
-							profileAvatar(p, props, name, 42)
-						})
-					})
+				renderCompactProfileAvatar(p, props, avatarOpen)
+				renderCompactProfileFields(p, props)
+			})
+	})
+}
 
-				if avatarOpen != nil {
-					startPlace := myui.Placement{Side: myui.SideBottom, Align: style.Start}
-					design.Popover(avatarBtn, avatarOpen, design.PopoverOptions{Width: 312, Placement: &startPlace}, func() {
-						myui.Column().Style(style.Width(style.Percent(100)), style.Padding(6), style.Gap(8)).Children(func() {
-							caption(p, tr(props.Zh, "Choose avatar", "选择头像"), 12, design.FontWeightMedium, p.Ink)
-							myui.Row().Label("profile-preset-grid").Style(style.Width(style.Percent(100)), style.Gap(6), style.Wrap(true)).Children(func() {
-								avatarTile(p, props, "monogram", tr(props.Zh, "Monogram", "字母头像"), func() {
-									design.Text("Aa", design.RoleTitle, p)
-								})
-								for _, preset := range AvatarPresets {
-									pr := preset
-									avatarTile(p, props, pr, pr, func() { design.AgentAvatar(pr, pr, 34, p) })
-								}
-							})
-							myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-								if props.CanUpload {
-									design.ActionButtonWithIcon("upload", tr(props.Zh, "Upload image", "上传图片"), design.ButtonSecondary, p).
-										Label("profile-avatar-upload").
-										OnClick(func() {
-											avatarOpen.Set(false)
-											if props.OnUpload != nil && !props.Uploading && !props.Busy {
-												props.OnUpload()
-											}
-										})
-								}
-								if props.AvatarAttachmentID != "" {
-									design.ActionButton(tr(props.Zh, "Reset", "恢复预设"), design.ButtonGhost, p).
-										Label("profile-avatar-clear").
-										OnClick(func() {
-											avatarOpen.Set(false)
-											if props.OnClearCustom != nil && !props.Busy {
-												props.OnClearCustom()
-											}
-										})
-								}
-							})
-						})
-					}, p)
+func renderCompactProfileAvatar(p design.Palette, props ProfilePanelProps, avatarOpen *myui.Signal[bool]) {
+	avatarBtn := myui.ButtonBase().
+		Label("profile-avatar-trigger").
+		Tooltip(tr(props.Zh, "Change avatar", "更换头像")).
+		Style(
+			style.Radius(design.DefaultRadii.Full),
+			style.Cursor(style.CursorPointer),
+			style.NoShrink(true),
+		).
+		OnClick(func() {
+			if avatarOpen != nil {
+				avatarOpen.Set(!avatarOpen.Peek())
+			}
+		}).
+		Children(func() {
+			myui.Dynamic(func() {
+				name := ""
+				if props.DisplayName != nil {
+					name = strings.TrimSpace(props.DisplayName.Get())
 				}
+				profileAvatar(p, props, name, 42)
+			})
+		})
 
-				myui.Row().Style(style.Grow(1), style.MinWidth(240), style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
-					save := func() {
-						if props.OnSave != nil && !props.Busy {
-							props.OnSave()
-						}
-					}
-					onFocus := func(focused bool) {
-						if !focused {
-							save()
-						}
-					}
-					if props.DisplayName != nil {
-						inp := design.TextField(props.DisplayName, tr(props.Zh, "Display name", "显示名称"), p)
-						inp.Label("profile-display-name").Style(style.Width(156))
-						inp.OnSubmit(save).OnFocus(onFocus)
-					}
-					if props.Tagline != nil {
-						inp := design.TextField(props.Tagline, tr(props.Zh, "Optional tagline", "状态签名（可选）"), p)
-						inp.Label("profile-tagline").Style(style.Grow(1), style.MinWidth(180))
-						inp.OnSubmit(save).OnFocus(onFocus)
-					}
-					if props.Error != "" && props.Dirty {
-						design.Text(locales.ProfileSaveFailed(), design.RoleMuted, p, style.TextColor(p.Berry)).Label("profile-save-error")
-						design.ActionButton(locales.ChatRetry(), design.ButtonPrimary, p).Label("profile-save-retry").OnClick(save)
-					} else if props.Dirty {
-						design.ActionButton(tr(props.Zh, "Save", "保存"), design.ButtonPrimary, p).
-							Label("profile-save").
-							OnClick(func() {
-								if props.OnSave != nil && !props.Busy {
-									props.OnSave()
-								}
-							})
+	if avatarOpen != nil {
+		startPlace := myui.Placement{Side: myui.SideBottom, Align: style.Start}
+		design.Popover(avatarBtn, avatarOpen, design.PopoverOptions{Width: 312, Placement: &startPlace}, func() {
+			renderCompactProfileAvatarPopover(p, props, avatarOpen)
+		}, p)
+	}
+}
+
+func renderCompactProfileAvatarPopover(p design.Palette, props ProfilePanelProps, avatarOpen *myui.Signal[bool]) {
+	myui.Column().Style(style.Width(style.Percent(100)), style.Padding(6), style.Gap(8)).Children(func() {
+		caption(p, tr(props.Zh, "Choose avatar", "选择头像"), 12, design.FontWeightMedium, p.Ink)
+		myui.Row().Label("profile-preset-grid").Style(style.Width(style.Percent(100)), style.Gap(6), style.Wrap(true)).Children(func() {
+			avatarTile(p, props, "monogram", tr(props.Zh, "Monogram", "字母头像"), func() {
+				design.Text("Aa", design.RoleTitle, p)
+			})
+			for _, pr := range AvatarPresets {
+				preset := pr
+				avatarTile(p, props, preset, preset, func() { design.AgentAvatar(preset, preset, 34, p) })
+			}
+		})
+		renderCompactProfileAvatarActions(p, props, avatarOpen)
+	})
+}
+
+func renderCompactProfileAvatarActions(p design.Palette, props ProfilePanelProps, avatarOpen *myui.Signal[bool]) {
+	myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
+		if props.CanUpload {
+			design.ActionButtonWithIcon("upload", tr(props.Zh, "Upload image", "上传图片"), design.ButtonSecondary, p).
+				Label("profile-avatar-upload").
+				OnClick(func() {
+					avatarOpen.Set(false)
+					if props.OnUpload != nil && !props.Uploading && !props.Busy {
+						props.OnUpload()
 					}
 				})
-			})
+		}
+		if props.AvatarAttachmentID != "" {
+			design.ActionButton(tr(props.Zh, "Reset", "恢复预设"), design.ButtonGhost, p).
+				Label("profile-avatar-clear").
+				OnClick(func() {
+					avatarOpen.Set(false)
+					if props.OnClearCustom != nil && !props.Busy {
+						props.OnClearCustom()
+					}
+				})
+		}
+	})
+}
+
+func renderCompactProfileFields(p design.Palette, props ProfilePanelProps) {
+	save := func() {
+		if props.OnSave != nil && !props.Busy {
+			props.OnSave()
+		}
+	}
+	onFocus := func(focused bool) {
+		if !focused {
+			save()
+		}
+	}
+	myui.Row().Style(style.Grow(1), style.MinWidth(240), style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
+		if props.DisplayName != nil {
+			inp := design.TextField(props.DisplayName, tr(props.Zh, "Display name", "显示名称"), p)
+			inp.Label("profile-display-name").Style(style.Width(156))
+			inp.OnSubmit(save).OnFocus(onFocus)
+		}
+		if props.Tagline != nil {
+			inp := design.TextField(props.Tagline, tr(props.Zh, "Optional tagline", "状态签名（可选）"), p)
+			inp.Label("profile-tagline").Style(style.Grow(1), style.MinWidth(180))
+			inp.OnSubmit(save).OnFocus(onFocus)
+		}
+		if props.Error != "" && props.Dirty {
+			design.Text(locales.ProfileSaveFailed(), design.RoleMuted, p, style.TextColor(p.Berry)).Label("profile-save-error")
+			design.ActionButton(locales.ChatRetry(), design.ButtonPrimary, p).Label("profile-save-retry").OnClick(save)
+		} else if props.Dirty {
+			design.ActionButton(tr(props.Zh, "Save", "保存"), design.ButtonPrimary, p).Label("profile-save").OnClick(save)
+		}
 	})
 }
 

@@ -270,6 +270,19 @@ func (e *Engine) phaseGenerate(ctx context.Context, tc *durable.TaskContext, cp 
 	return nextPhaseTransition(cp, next)
 }
 
+type toolDispatchStep uint8
+
+const (
+	toolDispatchProceed toolDispatchStep = iota
+	toolDispatchContinue
+	toolDispatchReturn
+)
+
+type toolBatchItem struct {
+	call ai.ToolCall
+	args json.RawMessage
+}
+
 func (e *Engine) phaseToolDispatch(ctx context.Context, tc *durable.TaskContext, cp *checkpoint) (durable.Transition, error) {
 	conv := tc.Task.ConversationID
 	tr, err := LoadTranscript(ctx, e.store, conv)
@@ -285,202 +298,311 @@ func (e *Engine) phaseToolDispatch(ctx context.Context, tc *durable.TaskContext,
 	obs := func(ev AgentEvent) { e.Emit(conv, tc.Task.ID, ev) }
 
 	for cp.Index < len(cp.Calls) {
-		call := cp.Calls[cp.Index]
-		if tc.IsCancelled() {
-			return durable.Transition{}, durable.NewError(durable.ErrInvalid, "generation cancelled")
+		step, trOut, err := dispatchSingleToolStep(ctx, e, tc, cp, conv, brain, runner, extTools, tr, obs)
+		if err != nil || step == toolDispatchReturn {
+			return trOut, err
 		}
-
-		if denied, ok := cp.PreDenied[call.ID]; ok {
-			delete(cp.PreDenied, call.ID)
-			if err := e.recordDeniedTool(ctx, tc, cp, &call, denied.Reason, denied.Overridable); err != nil {
-				return durable.Transition{}, err
-			}
-			continue
-		}
-
-		if cp.Parked != nil {
-			parkedID := *cp.Parked
-			signalName := PermissionSignal
-			if cp.ParkSignal != nil && *cp.ParkSignal != "" {
-				signalName = *cp.ParkSignal
-			}
-			untilMS := cp.ParkUntilMS
-			if tc.Signal != nil && tc.Signal.SignalName == PermissionSignal {
-				var dec permissionDecisionPayload
-				if err := json.Unmarshal(tc.Signal.Payload, &dec); err != nil {
-					return durable.Transition{}, durable.WrapError(durable.ErrJSON, "decode permission decision", err)
-				}
-				if dec.ToolCallID != parkedID {
-					return sleepTransition(PhaseToolDispatch, cp, signalName, untilMS)
-				}
-				cp.Parked = nil
-				cp.ParkSignal = nil
-				cp.ParkUntilMS = nil
-				if dec.Approved {
-					idCopy := parkedID
-					cp.Approved = &idCopy
-				} else {
-					reason := dec.Reason
-					if reason == "" {
-						reason = "permission denied by user"
-					}
-					if err := e.recordDeniedTool(ctx, tc, cp, &call, reason, true); err != nil {
-						return durable.Transition{}, err
-					}
-					continue
-				}
-			} else if tc.Signal != nil && tc.Signal.SignalName == signalName {
-				cp.Parked = nil
-				cp.ParkSignal = nil
-				cp.ParkUntilMS = nil
-			} else {
-				return sleepTransition(PhaseToolDispatch, cp, signalName, untilMS)
-			}
-		}
-
-		args, err := parseCallArgs(call.Arguments)
-		if err != nil {
-			if recErr := e.recordDeniedTool(ctx, tc, cp, &call, fmt.Sprintf("invalid arguments: %v", err), false); recErr != nil {
-				return durable.Transition{}, recErr
-			}
-			continue
-		}
-
-		resolved, err := e.resolveTool(ctx, conv, brain, extTools, call.Name)
-		if err != nil {
-			return durable.Transition{}, err
-		}
-		isMCP := resolved != nil && resolved.IsMCP()
-
-		if cp.Approved == nil || *cp.Approved != call.ID {
-			hctx := e.makeHookCtx(tc, cp, brain, obs)
-			tctx := &ToolCallHookCtx{
-				Hook:       hctx,
-				ToolCallID: call.ID,
-				ToolName:   call.Name,
-				Args:       args,
-				IsMCP:      isMCP,
-				Entries:    tr.Entries,
-			}
-			out, err := runner.RunBeforeTool(ctx, tctx)
-			if err != nil {
-				return durable.Transition{}, err
-			}
-			switch out.Kind {
-			case HookPark:
-				idCopy := call.ID
-				sigCopy := out.Signal
-				cp.Parked = &idCopy
-				cp.ParkSignal = &sigCopy
-				cp.ParkUntilMS = out.UntilMS
-				cpBytes, err := json.Marshal(cp)
-				if err != nil {
-					return durable.Transition{}, durable.WrapError(durable.ErrJSON, "marshal parked checkpoint", err)
-				}
-				if err := tc.Checkpoint(ctx, cpBytes); err != nil {
-					return durable.Transition{}, err
-				}
-				return sleepTransition(PhaseToolDispatch, cp, out.Signal, out.UntilMS)
-			case HookDeny:
-				if err := e.recordDeniedTool(ctx, tc, cp, &call, out.Reason, out.Overridable); err != nil {
-					return durable.Transition{}, err
-				}
-				continue
-			}
-		}
-		cp.Approved = nil
-
-		type batchItem struct {
-			call ai.ToolCall
-			args json.RawMessage
-		}
-		batch := []batchItem{{call: call, args: args}}
-		firstSafe := resolved != nil && resolved.ReplaySafe()
-		if firstSafe {
-			for j := cp.Index + 1; j < len(cp.Calls); j++ {
-				nextCall := cp.Calls[j]
-				nextTool, err := e.resolveTool(ctx, conv, brain, extTools, nextCall.Name)
-				if err != nil {
-					return durable.Transition{}, err
-				}
-				if nextTool == nil || !nextTool.ReplaySafe() {
-					break
-				}
-				nextArgs, err := parseCallArgs(nextCall.Arguments)
-				if err != nil {
-					break
-				}
-				nextHookCtx := e.makeHookCtx(tc, cp, brain, obs)
-				nextToolCtx := &ToolCallHookCtx{
-					Hook:       nextHookCtx,
-					ToolCallID: nextCall.ID,
-					ToolName:   nextCall.Name,
-					Args:       nextArgs,
-					IsMCP:      nextTool.IsMCP(),
-					Entries:    tr.Entries,
-				}
-				out, err := runner.RunBeforeTool(ctx, nextToolCtx)
-				if err != nil {
-					return durable.Transition{}, err
-				}
-				if out.Kind == HookContinue {
-					batch = append(batch, batchItem{call: nextCall, args: nextArgs})
-				} else if out.Kind == HookPark {
-					idCopy := nextCall.ID
-					sigCopy := out.Signal
-					cp.Parked = &idCopy
-					cp.ParkSignal = &sigCopy
-					cp.ParkUntilMS = out.UntilMS
-					break
-				} else if out.Kind == HookDeny {
-					if cp.PreDenied == nil {
-						cp.PreDenied = make(map[string]preDenied)
-					}
-					cp.PreDenied[nextCall.ID] = preDenied{Reason: out.Reason, Overridable: out.Overridable}
-					break
-				} else {
-					break
-				}
-			}
-		}
-
-		childIDs := make([]string, 0, len(batch))
-		for _, item := range batch {
-			dedup := fmt.Sprintf("%s:s%d:c%s", tc.Task.ID, cp.Step, item.call.ID)
-			child := durable.NewTask(ToolKind, ToolRun)
-			child.DedupKey = dedup
-			childCP, err := json.Marshal(toolTaskCheckpoint{
-				ParentTaskID: tc.Task.ID,
-				Step:         cp.Step,
-				Call:         item.call,
-				Args:         item.args,
-				Prompt:       cp.Prompt,
-				SubmissionID: cp.Submission,
-				RequestID:    cp.RequestID,
-				Iteration:    cp.Iteration,
-			})
-			if err != nil {
-				return durable.Transition{}, durable.WrapError(durable.ErrJSON, "marshal tool task checkpoint", err)
-			}
-			child.Checkpoint = childCP
-			spawned, _, err := tc.SpawnChild(ctx, child)
-			if err != nil {
-				return durable.Transition{}, err
-			}
-			childIDs = append(childIDs, spawned.ID)
-		}
-		cp.BatchCalls = childIDs
-		cpBytes, err := json.Marshal(cp)
-		if err != nil {
-			return durable.Transition{}, durable.WrapError(durable.ErrJSON, "marshal wait checkpoint", err)
-		}
-		return durable.WaitChildren(PhaseToolJoin, cpBytes, durable.WaitModeAllSettled, childIDs), nil
 	}
 
 	cp.Calls = nil
 	cp.Index = 0
 	cp.BatchCalls = nil
 	return nextPhaseTransition(cp, PhasePrepare)
+}
+
+func dispatchSingleToolStep(
+	ctx context.Context,
+	e *Engine,
+	tc *durable.TaskContext,
+	cp *checkpoint,
+	conv string,
+	brain *Brain,
+	runner *ExtensionRunner,
+	extTools []Tool,
+	tr *Transcript,
+	obs func(AgentEvent),
+) (toolDispatchStep, durable.Transition, error) {
+	call := cp.Calls[cp.Index]
+	if tc.IsCancelled() {
+		return toolDispatchReturn, durable.Transition{}, durable.NewError(durable.ErrInvalid, "generation cancelled")
+	}
+
+	step, trOut, err := checkPendingToolCallGates(ctx, e, tc, cp, &call)
+	if err != nil || step != toolDispatchProceed {
+		return step, trOut, err
+	}
+
+	args, err := parseCallArgs(call.Arguments)
+	if err != nil {
+		if recErr := e.recordDeniedTool(ctx, tc, cp, &call, fmt.Sprintf("invalid arguments: %v", err), false); recErr != nil {
+			return toolDispatchReturn, durable.Transition{}, recErr
+		}
+		return toolDispatchContinue, durable.Transition{}, nil
+	}
+
+	resolved, err := e.resolveTool(ctx, conv, brain, extTools, call.Name)
+	if err != nil {
+		return toolDispatchReturn, durable.Transition{}, err
+	}
+	isMCP := resolved != nil && resolved.IsMCP()
+
+	if cp.Approved == nil || *cp.Approved != call.ID {
+		step, trOut, err := evaluateBeforeToolDispatch(ctx, e, tc, cp, brain, runner, tr, &call, args, isMCP, obs)
+		if err != nil || step != toolDispatchProceed {
+			return step, trOut, err
+		}
+	}
+	cp.Approved = nil
+
+	firstSafe := resolved != nil && resolved.ReplaySafe()
+	batch, err := collectReplaySafeToolBatch(ctx, e, tc, cp, brain, runner, extTools, tr, toolBatchItem{call: call, args: args}, firstSafe, obs)
+	if err != nil {
+		return toolDispatchReturn, durable.Transition{}, err
+	}
+	trOut, err = spawnToolBatchChildren(ctx, tc, cp, batch)
+	return toolDispatchReturn, trOut, err
+}
+
+func checkPendingToolCallGates(
+	ctx context.Context,
+	e *Engine,
+	tc *durable.TaskContext,
+	cp *checkpoint,
+	call *ai.ToolCall,
+) (toolDispatchStep, durable.Transition, error) {
+	if denied, ok := cp.PreDenied[call.ID]; ok {
+		delete(cp.PreDenied, call.ID)
+		if err := e.recordDeniedTool(ctx, tc, cp, call, denied.Reason, denied.Overridable); err != nil {
+			return toolDispatchReturn, durable.Transition{}, err
+		}
+		return toolDispatchContinue, durable.Transition{}, nil
+	}
+	if cp.Parked != nil {
+		return resolveParkedToolDispatch(ctx, e, tc, cp, call)
+	}
+	return toolDispatchProceed, durable.Transition{}, nil
+}
+
+func resolveParkedToolDispatch(
+	ctx context.Context,
+	e *Engine,
+	tc *durable.TaskContext,
+	cp *checkpoint,
+	call *ai.ToolCall,
+) (toolDispatchStep, durable.Transition, error) {
+	parkedID := *cp.Parked
+	signalName := PermissionSignal
+	if cp.ParkSignal != nil && *cp.ParkSignal != "" {
+		signalName = *cp.ParkSignal
+	}
+	untilMS := cp.ParkUntilMS
+
+	if tc.Signal != nil && tc.Signal.SignalName == PermissionSignal {
+		return handleParkedPermissionSignal(ctx, e, tc, cp, call, parkedID, signalName, untilMS)
+	}
+	if tc.Signal != nil && tc.Signal.SignalName == signalName {
+		clearCheckpointPark(cp)
+		return toolDispatchProceed, durable.Transition{}, nil
+	}
+	trOut, err := sleepTransition(PhaseToolDispatch, cp, signalName, untilMS)
+	return toolDispatchReturn, trOut, err
+}
+
+func handleParkedPermissionSignal(
+	ctx context.Context,
+	e *Engine,
+	tc *durable.TaskContext,
+	cp *checkpoint,
+	call *ai.ToolCall,
+	parkedID, signalName string,
+	untilMS *int64,
+) (toolDispatchStep, durable.Transition, error) {
+	var dec permissionDecisionPayload
+	if err := json.Unmarshal(tc.Signal.Payload, &dec); err != nil {
+		return toolDispatchReturn, durable.Transition{}, durable.WrapError(durable.ErrJSON, "decode permission decision", err)
+	}
+	if dec.ToolCallID != parkedID {
+		trOut, err := sleepTransition(PhaseToolDispatch, cp, signalName, untilMS)
+		return toolDispatchReturn, trOut, err
+	}
+	clearCheckpointPark(cp)
+	if dec.Approved {
+		idCopy := parkedID
+		cp.Approved = &idCopy
+		return toolDispatchProceed, durable.Transition{}, nil
+	}
+	reason := dec.Reason
+	if reason == "" {
+		reason = "permission denied by user"
+	}
+	if err := e.recordDeniedTool(ctx, tc, cp, call, reason, true); err != nil {
+		return toolDispatchReturn, durable.Transition{}, err
+	}
+	return toolDispatchContinue, durable.Transition{}, nil
+}
+
+func clearCheckpointPark(cp *checkpoint) {
+	cp.Parked = nil
+	cp.ParkSignal = nil
+	cp.ParkUntilMS = nil
+}
+
+func evaluateBeforeToolDispatch(
+	ctx context.Context,
+	e *Engine,
+	tc *durable.TaskContext,
+	cp *checkpoint,
+	brain *Brain,
+	runner *ExtensionRunner,
+	tr *Transcript,
+	call *ai.ToolCall,
+	args json.RawMessage,
+	isMCP bool,
+	obs func(AgentEvent),
+) (toolDispatchStep, durable.Transition, error) {
+	tctx := &ToolCallHookCtx{
+		Hook:       e.makeHookCtx(tc, cp, brain, obs),
+		ToolCallID: call.ID,
+		ToolName:   call.Name,
+		Args:       args,
+		IsMCP:      isMCP,
+		Entries:    tr.Entries,
+	}
+	out, err := runner.RunBeforeTool(ctx, tctx)
+	if err != nil {
+		return toolDispatchReturn, durable.Transition{}, err
+	}
+	switch out.Kind {
+	case HookPark:
+		idCopy := call.ID
+		sigCopy := out.Signal
+		cp.Parked = &idCopy
+		cp.ParkSignal = &sigCopy
+		cp.ParkUntilMS = out.UntilMS
+		cpBytes, err := json.Marshal(cp)
+		if err != nil {
+			return toolDispatchReturn, durable.Transition{}, durable.WrapError(durable.ErrJSON, "marshal parked checkpoint", err)
+		}
+		if err := tc.Checkpoint(ctx, cpBytes); err != nil {
+			return toolDispatchReturn, durable.Transition{}, err
+		}
+		trOut, err := sleepTransition(PhaseToolDispatch, cp, out.Signal, out.UntilMS)
+		return toolDispatchReturn, trOut, err
+	case HookDeny:
+		if err := e.recordDeniedTool(ctx, tc, cp, call, out.Reason, out.Overridable); err != nil {
+			return toolDispatchReturn, durable.Transition{}, err
+		}
+		return toolDispatchContinue, durable.Transition{}, nil
+	default:
+		return toolDispatchProceed, durable.Transition{}, nil
+	}
+}
+
+func collectReplaySafeToolBatch(
+	ctx context.Context,
+	e *Engine,
+	tc *durable.TaskContext,
+	cp *checkpoint,
+	brain *Brain,
+	runner *ExtensionRunner,
+	extTools []Tool,
+	tr *Transcript,
+	first toolBatchItem,
+	firstSafe bool,
+	obs func(AgentEvent),
+) ([]toolBatchItem, error) {
+	batch := []toolBatchItem{first}
+	if !firstSafe {
+		return batch, nil
+	}
+	conv := tc.Task.ConversationID
+	for j := cp.Index + 1; j < len(cp.Calls); j++ {
+		nextCall := cp.Calls[j]
+		nextTool, err := e.resolveTool(ctx, conv, brain, extTools, nextCall.Name)
+		if err != nil {
+			return nil, err
+		}
+		if nextTool == nil || !nextTool.ReplaySafe() {
+			break
+		}
+		nextArgs, err := parseCallArgs(nextCall.Arguments)
+		if err != nil {
+			break
+		}
+		nextToolCtx := &ToolCallHookCtx{
+			Hook:       e.makeHookCtx(tc, cp, brain, obs),
+			ToolCallID: nextCall.ID,
+			ToolName:   nextCall.Name,
+			Args:       nextArgs,
+			IsMCP:      nextTool.IsMCP(),
+			Entries:    tr.Entries,
+		}
+		out, err := runner.RunBeforeTool(ctx, nextToolCtx)
+		if err != nil {
+			return nil, err
+		}
+		if !applyBatchHookOutcome(cp, nextCall, nextArgs, out, &batch) {
+			break
+		}
+	}
+	return batch, nil
+}
+
+func applyBatchHookOutcome(cp *checkpoint, nextCall ai.ToolCall, nextArgs json.RawMessage, out HookOutcome, batch *[]toolBatchItem) bool {
+	switch out.Kind {
+	case HookContinue:
+		*batch = append(*batch, toolBatchItem{call: nextCall, args: nextArgs})
+		return true
+	case HookPark:
+		idCopy := nextCall.ID
+		sigCopy := out.Signal
+		cp.Parked = &idCopy
+		cp.ParkSignal = &sigCopy
+		cp.ParkUntilMS = out.UntilMS
+		return false
+	case HookDeny:
+		if cp.PreDenied == nil {
+			cp.PreDenied = make(map[string]preDenied)
+		}
+		cp.PreDenied[nextCall.ID] = preDenied{Reason: out.Reason, Overridable: out.Overridable}
+		return false
+	default:
+		return false
+	}
+}
+
+func spawnToolBatchChildren(ctx context.Context, tc *durable.TaskContext, cp *checkpoint, batch []toolBatchItem) (durable.Transition, error) {
+	childIDs := make([]string, 0, len(batch))
+	for _, item := range batch {
+		dedup := fmt.Sprintf("%s:s%d:c%s", tc.Task.ID, cp.Step, item.call.ID)
+		child := durable.NewTask(ToolKind, ToolRun)
+		child.DedupKey = dedup
+		childCP, err := json.Marshal(toolTaskCheckpoint{
+			ParentTaskID: tc.Task.ID,
+			Step:         cp.Step,
+			Call:         item.call,
+			Args:         item.args,
+			Prompt:       cp.Prompt,
+			SubmissionID: cp.Submission,
+			RequestID:    cp.RequestID,
+			Iteration:    cp.Iteration,
+		})
+		if err != nil {
+			return durable.Transition{}, durable.WrapError(durable.ErrJSON, "marshal tool task checkpoint", err)
+		}
+		child.Checkpoint = childCP
+		spawned, _, err := tc.SpawnChild(ctx, child)
+		if err != nil {
+			return durable.Transition{}, err
+		}
+		childIDs = append(childIDs, spawned.ID)
+	}
+	cp.BatchCalls = childIDs
+	cpBytes, err := json.Marshal(cp)
+	if err != nil {
+		return durable.Transition{}, durable.WrapError(durable.ErrJSON, "marshal wait checkpoint", err)
+	}
+	return durable.WaitChildren(PhaseToolJoin, cpBytes, durable.WaitModeAllSettled, childIDs), nil
 }
 
 func (e *Engine) recordDeniedTool(ctx context.Context, tc *durable.TaskContext, cp *checkpoint, call *ai.ToolCall, reason string, overridable bool) error {

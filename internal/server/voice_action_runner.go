@@ -132,186 +132,226 @@ func (l *mossLiveLine) OnToolCall(call moss.ToolCall) {
 }
 
 func (l *mossLiveLine) executeFastTool(ctx context.Context, call moss.ToolCall) (string, bool) {
-	d := l.port.deps
 	switch call.Name {
 	case "get_screen_context":
-		type winBrief struct {
-			App   string `json:"app"`
-			Title string `json:"title,omitempty"`
-		}
-		type tabBrief struct {
-			Title  string `json:"title,omitempty"`
-			URL    string `json:"url"`
-			Active bool   `json:"active,omitempty"`
-		}
-		var resp struct {
-			FrontmostApp     string     `json:"frontmostApp,omitempty"`
-			VisibleWindows   []winBrief `json:"visibleWindows,omitempty"`
-			BrowserTabs      []tabBrief `json:"browserTabs,omitempty"`
-			KillSwitchActive bool       `json:"killSwitchTripped"`
-			KillSwitchReason string     `json:"killSwitchReason,omitempty"`
-			WorkbenchContext string     `json:"workbenchContext,omitempty"`
-		}
-		if d.Computer != nil {
-			perms := d.Computer.Permissions(ctx)
-			resp.FrontmostApp = perms.FrontmostApp
-			resp.KillSwitchActive, resp.KillSwitchReason = d.Computer.KillSwitchStatus()
-			if wins, err := d.Computer.Windows(ctx); err == nil {
-				for _, w := range wins {
-					if len(resp.VisibleWindows) >= 8 {
-						break
-					}
-					if strings.TrimSpace(w.OwnerName) == "" && strings.TrimSpace(w.Title) == "" {
-						continue
-					}
-					resp.VisibleWindows = append(resp.VisibleWindows, winBrief{App: w.OwnerName, Title: w.Title})
-				}
-			}
-		}
-		if d.Browser != nil && d.Browser.IsOpen() {
-			if tabs, err := d.Browser.Tabs(ctx); err == nil {
-				for _, t := range tabs {
-					if len(resp.BrowserTabs) >= 6 {
-						break
-					}
-					resp.BrowserTabs = append(resp.BrowserTabs, tabBrief{Title: t.Title, URL: t.URL, Active: t.Attached})
-				}
-			}
-		}
-		l.port.mu.Lock()
-		resp.WorkbenchContext = l.port.sceneCtx
-		l.port.mu.Unlock()
-		b, _ := json.Marshal(resp)
-		return string(b), false
-
+		return fastToolGetScreenContext(ctx, l)
 	case "capture_screen_for_voice":
-		var in struct {
-			Question  string `json:"question"`
-			DisplayID uint32 `json:"display_id"`
-		}
-		_ = call.DecodeArguments(&in)
-		var dataURL string
-		var width, height int
-		var source string
-		if d.Computer != nil {
-			if shot, err := d.Computer.Screenshot(ctx, in.DisplayID, "jpeg", ""); err == nil && shot.Base64 != "" {
-				dataURL = "data:image/jpeg;base64," + shot.Base64
-				width, height = shot.Width, shot.Height
-				source = "desktop"
-			}
-		}
-		if dataURL == "" && d.Browser != nil && d.Browser.IsOpen() {
-			if shot, err := d.Browser.Screenshot(ctx, "jpeg", ""); err == nil && shot.Base64 != "" {
-				dataURL = "data:image/jpeg;base64," + shot.Base64
-				source = "browser"
-			}
-		}
-		if dataURL == "" {
-			return `{"captured":false,"error":"screen capture unavailable; check macOS Screen Recording permission"}`, true
-		}
-		prompt := strings.TrimSpace(in.Question)
-		if prompt == "" {
-			prompt = "这是用户当前屏幕的实时截图。"
-		} else {
-			prompt = "这是用户当前屏幕的实时截图（关注点：" + prompt + "）。"
-		}
-		seq := l.imgSeq.Add(1)
-		// Inject input_image item immediately before ToolOutput so MOSS answers in one turn.
-		l.enqueue(mediavoice.LiveVoiceOutbound{
-			Kind:          mediavoice.LiveVoiceOutboundImageContext,
-			ItemID:        fmt.Sprintf("vv_cap_%d", seq),
-			Content:       prompt,
-			ImageDataURLs: []string{dataURL},
-		})
-		b, _ := json.Marshal(struct {
-			Captured bool   `json:"captured"`
-			Source   string `json:"source"`
-			Width    int    `json:"width,omitempty"`
-			Height   int    `json:"height,omitempty"`
-		}{Captured: true, Source: source, Width: width, Height: height})
-		return string(b), false
-
+		return fastToolCaptureScreenForVoice(ctx, l, call)
 	case "computer_emergency_stop":
-		var in struct {
-			Reason string `json:"reason"`
-		}
-		_ = call.DecodeArguments(&in)
-		reason := strings.TrimSpace(in.Reason)
-		if reason == "" {
-			reason = "voice emergency stop"
-		}
-		l.cancelAllDelegations()
-		if d.ComputerTracker != nil {
-			_, _ = d.ComputerTracker.KillSwitch(ctx, protocol.ComputerKillSwitchInput{Action: "trip", Reason: reason})
-		} else if d.Computer != nil {
-			d.Computer.TripKillSwitch(reason)
-		}
-		return `{"stopped":true,"killSwitchTripped":true}`, false
-
+		return fastToolEmergencyStop(ctx, l, call)
 	case "focus_application":
-		var in struct {
-			App string `json:"app"`
-		}
-		if err := call.DecodeArguments(&in); err != nil || strings.TrimSpace(in.App) == "" {
-			return `{"error":"missing app name"}`, true
-		}
-		if d.Computer == nil {
-			return `{"error":"computer engine unavailable"}`, true
-		}
-		focused, err := d.Computer.FocusApplication(ctx, in.App)
-		if err != nil {
-			b, _ := json.Marshal(struct {
-				Error string `json:"error"`
-			}{Error: err.Error()})
-			return string(b), true
-		}
-		b, _ := json.Marshal(struct {
-			Focused string `json:"focused"`
-		}{Focused: focused})
-		return string(b), false
-
+		return fastToolFocusApplication(ctx, l, call)
 	case "workspace_status":
 		var summary string
-		if d.ExecuteFastTool != nil {
-			summary, _ = d.ExecuteFastTool(ctx, "status_summary", nil)
+		if l.port.deps.ExecuteFastTool != nil {
+			summary, _ = l.port.deps.ExecuteFastTool(ctx, "status_summary", nil)
 		}
 		return fmt.Sprintf(`{"summary":%q}`, summary), false
-
 	case "list_issues":
-		if d.Issue == nil {
-			return `{"issues":[]}`, false
-		}
-		all := d.Issue.List(ctx, protocol.IssueFilter{})
-		type brief struct {
-			Number int64                `json:"number"`
-			Title  string               `json:"title"`
-			Status protocol.IssueStatus `json:"status"`
-		}
-		out := make([]brief, 0, min(len(all), 10))
-		for _, it := range all {
-			if it.Status == protocol.IssueStatusDone || it.Status == protocol.IssueStatusCanceled {
-				continue
-			}
-			out = append(out, brief{Number: it.Number, Title: it.Title, Status: it.Status})
-			if len(out) >= 10 {
-				break
-			}
-		}
-		b, _ := json.Marshal(struct {
-			Issues []brief `json:"issues"`
-		}{Issues: out})
-		return string(b), false
-
+		return fastToolListIssues(ctx, l)
 	default:
-		if d.ExecuteFastTool != nil {
-			res, err := d.ExecuteFastTool(ctx, call.Name, json.RawMessage(call.Arguments))
-			if err != nil {
-				return fmt.Sprintf(`{"error":%q}`, err.Error()), true
-			}
-			return res, false
-		}
-		return fmt.Sprintf(`{"error":"unknown fast tool %s"}`, call.Name), true
+		return fastToolFallback(ctx, l, call)
 	}
+}
+
+type voiceScreenWinBrief struct {
+	App   string `json:"app"`
+	Title string `json:"title,omitempty"`
+}
+
+type voiceBrowserTabBrief struct {
+	Title  string `json:"title,omitempty"`
+	URL    string `json:"url"`
+	Active bool   `json:"active,omitempty"`
+}
+
+func fastToolGetScreenContext(ctx context.Context, l *mossLiveLine) (string, bool) {
+	var resp struct {
+		FrontmostApp     string                 `json:"frontmostApp,omitempty"`
+		VisibleWindows   []voiceScreenWinBrief  `json:"visibleWindows,omitempty"`
+		BrowserTabs      []voiceBrowserTabBrief `json:"browserTabs,omitempty"`
+		KillSwitchActive bool                   `json:"killSwitchTripped"`
+		KillSwitchReason string                 `json:"killSwitchReason,omitempty"`
+		WorkbenchContext string                 `json:"workbenchContext,omitempty"`
+	}
+	d := l.port.deps
+	if d.Computer != nil {
+		perms := d.Computer.Permissions(ctx)
+		resp.FrontmostApp = perms.FrontmostApp
+		resp.KillSwitchActive, resp.KillSwitchReason = d.Computer.KillSwitchStatus()
+		resp.VisibleWindows = collectVoiceScreenWindows(ctx, l)
+	}
+	if d.Browser != nil && d.Browser.IsOpen() {
+		resp.BrowserTabs = collectVoiceBrowserTabs(ctx, l)
+	}
+	l.port.mu.Lock()
+	resp.WorkbenchContext = l.port.sceneCtx
+	l.port.mu.Unlock()
+	b, _ := json.Marshal(resp)
+	return string(b), false
+}
+
+func collectVoiceScreenWindows(ctx context.Context, l *mossLiveLine) []voiceScreenWinBrief {
+	wins, err := l.port.deps.Computer.Windows(ctx)
+	if err != nil {
+		return nil
+	}
+	var out []voiceScreenWinBrief
+	for _, w := range wins {
+		if len(out) >= 8 {
+			break
+		}
+		if strings.TrimSpace(w.OwnerName) == "" && strings.TrimSpace(w.Title) == "" {
+			continue
+		}
+		out = append(out, voiceScreenWinBrief{App: w.OwnerName, Title: w.Title})
+	}
+	return out
+}
+
+func collectVoiceBrowserTabs(ctx context.Context, l *mossLiveLine) []voiceBrowserTabBrief {
+	tabs, err := l.port.deps.Browser.Tabs(ctx)
+	if err != nil {
+		return nil
+	}
+	var out []voiceBrowserTabBrief
+	for _, t := range tabs {
+		if len(out) >= 6 {
+			break
+		}
+		out = append(out, voiceBrowserTabBrief{Title: t.Title, URL: t.URL, Active: t.Attached})
+	}
+	return out
+}
+
+func fastToolCaptureScreenForVoice(ctx context.Context, l *mossLiveLine, call moss.ToolCall) (string, bool) {
+	var in struct {
+		Question  string `json:"question"`
+		DisplayID uint32 `json:"display_id"`
+	}
+	_ = call.DecodeArguments(&in)
+	dataURL, source, width, height := captureVoiceScreenImage(ctx, l, in.DisplayID)
+	if dataURL == "" {
+		return `{"captured":false,"error":"screen capture unavailable; check macOS Screen Recording permission"}`, true
+	}
+	prompt := strings.TrimSpace(in.Question)
+	if prompt == "" {
+		prompt = "这是用户当前屏幕的实时截图。"
+	} else {
+		prompt = "这是用户当前屏幕的实时截图（关注点：" + prompt + "）。"
+	}
+	seq := l.imgSeq.Add(1)
+	// Inject input_image item immediately before ToolOutput so MOSS answers in one turn.
+	l.enqueue(mediavoice.LiveVoiceOutbound{
+		Kind:          mediavoice.LiveVoiceOutboundImageContext,
+		ItemID:        fmt.Sprintf("vv_cap_%d", seq),
+		Content:       prompt,
+		ImageDataURLs: []string{dataURL},
+	})
+	b, _ := json.Marshal(struct {
+		Captured bool   `json:"captured"`
+		Source   string `json:"source"`
+		Width    int    `json:"width,omitempty"`
+		Height   int    `json:"height,omitempty"`
+	}{Captured: true, Source: source, Width: width, Height: height})
+	return string(b), false
+}
+
+func captureVoiceScreenImage(ctx context.Context, l *mossLiveLine, displayID uint32) (dataURL, source string, width, height int) {
+	d := l.port.deps
+	if d.Computer != nil {
+		if shot, err := d.Computer.Screenshot(ctx, displayID, "jpeg", ""); err == nil && shot.Base64 != "" {
+			return "data:image/jpeg;base64," + shot.Base64, "desktop", shot.Width, shot.Height
+		}
+	}
+	if d.Browser != nil && d.Browser.IsOpen() {
+		if shot, err := d.Browser.Screenshot(ctx, "jpeg", ""); err == nil && shot.Base64 != "" {
+			return "data:image/jpeg;base64," + shot.Base64, "browser", 0, 0
+		}
+	}
+	return "", "", 0, 0
+}
+
+func fastToolEmergencyStop(ctx context.Context, l *mossLiveLine, call moss.ToolCall) (string, bool) {
+	var in struct {
+		Reason string `json:"reason"`
+	}
+	_ = call.DecodeArguments(&in)
+	reason := strings.TrimSpace(in.Reason)
+	if reason == "" {
+		reason = "voice emergency stop"
+	}
+	l.cancelAllDelegations()
+	d := l.port.deps
+	if d.ComputerTracker != nil {
+		_, _ = d.ComputerTracker.KillSwitch(ctx, protocol.ComputerKillSwitchInput{Action: "trip", Reason: reason})
+	} else if d.Computer != nil {
+		d.Computer.TripKillSwitch(reason)
+	}
+	return `{"stopped":true,"killSwitchTripped":true}`, false
+}
+
+func fastToolFocusApplication(ctx context.Context, l *mossLiveLine, call moss.ToolCall) (string, bool) {
+	var in struct {
+		App string `json:"app"`
+	}
+	if err := call.DecodeArguments(&in); err != nil || strings.TrimSpace(in.App) == "" {
+		return `{"error":"missing app name"}`, true
+	}
+	d := l.port.deps
+	if d.Computer == nil {
+		return `{"error":"computer engine unavailable"}`, true
+	}
+	focused, err := d.Computer.FocusApplication(ctx, in.App)
+	if err != nil {
+		b, _ := json.Marshal(struct {
+			Error string `json:"error"`
+		}{Error: err.Error()})
+		return string(b), true
+	}
+	b, _ := json.Marshal(struct {
+		Focused string `json:"focused"`
+	}{Focused: focused})
+	return string(b), false
+}
+
+func fastToolListIssues(ctx context.Context, l *mossLiveLine) (string, bool) {
+	d := l.port.deps
+	if d.Issue == nil {
+		return `{"issues":[]}`, false
+	}
+	all := d.Issue.List(ctx, protocol.IssueFilter{})
+	type brief struct {
+		Number int64                `json:"number"`
+		Title  string               `json:"title"`
+		Status protocol.IssueStatus `json:"status"`
+	}
+	out := make([]brief, 0, min(len(all), 10))
+	for _, it := range all {
+		if it.Status == protocol.IssueStatusDone || it.Status == protocol.IssueStatusCanceled {
+			continue
+		}
+		out = append(out, brief{Number: it.Number, Title: it.Title, Status: it.Status})
+		if len(out) >= 10 {
+			break
+		}
+	}
+	b, _ := json.Marshal(struct {
+		Issues []brief `json:"issues"`
+	}{Issues: out})
+	return string(b), false
+}
+
+func fastToolFallback(ctx context.Context, l *mossLiveLine, call moss.ToolCall) (string, bool) {
+	d := l.port.deps
+	if d.ExecuteFastTool != nil {
+		res, err := d.ExecuteFastTool(ctx, call.Name, json.RawMessage(call.Arguments))
+		if err != nil {
+			return fmt.Sprintf(`{"error":%q}`, err.Error()), true
+		}
+		return res, false
+	}
+	return fmt.Sprintf(`{"error":"unknown fast tool %s"}`, call.Name), true
 }
 
 func (l *mossLiveLine) OnDelegationEvent(event moss.InboundEvent) {

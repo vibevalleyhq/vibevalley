@@ -212,191 +212,217 @@ func isThirdPartyPkg(pkgPath string) bool {
 func checkPackageImports(pkg *packages.Package, modPrefix string, cfg GuardConfig, report *GuardReport) {
 	rp := relPkg(pkg.PkgPath, modPrefix)
 	for imp := range pkg.Imports {
-		// 1. Banned third-party anti-dependencies.
-		for _, banned := range cfg.BannedImports {
-			if imp == banned || strings.HasPrefix(imp, banned+"/") {
-				report.Violations = append(report.Violations, Violation{
-					Rule:    "banned-dep",
-					Package: pkg.PkgPath,
-					Message: fmt.Sprintf("imports banned dependency %q", imp),
-					Fix:     "Use VibeValley's approved stdlib or kit/* abstraction instead.",
-				})
-			}
-		}
-
-		// 2. Pkg / Kit / Internal DAG rules.
+		checkBannedImport(pkg.PkgPath, imp, cfg.BannedImports, report)
 		impRel := relPkg(imp, modPrefix)
 		isLocal := modPrefix != "" && strings.HasPrefix(imp, modPrefix+"/")
 
-		// pkg/* packages are Ring 0 domain-agnostic foundation libraries with zero upward imports.
-		if isPkgOrSub(rp, "pkg") && isLocal && !isPkgOrSub(impRel, "pkg") {
-			report.Violations = append(report.Violations, Violation{
-				Rule:    "layer-dag",
-				Package: pkg.PkgPath,
-				Message: fmt.Sprintf("Ring 0 pkg package %q must not import product package %q", rp, impRel),
-				Fix:     "Keep pkg/* domain-agnostic with zero dependencies on internal/*, gui/*, or cmd/*.",
-			})
-		}
-
-		// internal/store/{sqlite,postgres}/** may only be imported by internal/store (or internal/store/client for sqlite/client).
-		if isLocal && (isPkgOrSub(impRel, "internal/store/sqlite") || isPkgOrSub(impRel, "internal/store/postgres")) &&
-			!isPkgOrSub(rp, "internal/store/sqlite") && !isPkgOrSub(rp, "internal/store/postgres") {
-			allowed := false
-			if rp == "internal/store" {
-				allowed = true
-			} else if isPkgOrSub(rp, "internal/store/client") && isPkgOrSub(impRel, "internal/store/sqlite/client") {
-				allowed = true
-			}
-			if !allowed {
-				report.Violations = append(report.Violations, Violation{
-					Rule:    "pkg-db-encapsulation",
-					Package: pkg.PkgPath,
-					Message: fmt.Sprintf("package %q must not import %q directly", rp, impRel),
-					Fix:     "Access SQL persistence through internal/store (server) or internal/store/client (desktop state.db).",
-				})
-			}
-		}
-
-		// Pure leaf packages: pkg/cache, pkg/audio.
-		if isPkgOrSub(rp, "pkg/cache") || isPkgOrSub(rp, "pkg/audio") {
-			if imp == "net/http" || imp == "database/sql" ||
-				(isLocal && (isPkgOrSub(impRel, "pkg/core") || isPkgOrSub(impRel, "pkg/db") || isPkgOrSub(impRel, "pkg/net"))) {
-				report.Violations = append(report.Violations, Violation{
-					Rule:    "layer-dag",
-					Package: pkg.PkgPath,
-					Message: fmt.Sprintf("pure leaf package %q must not import %q", rp, imp),
-					Fix:     "Keep leaf pkg packages pure sync with zero runtime/HTTP/DB dependencies.",
-				})
-			}
-		}
-
-		// pkg/core must stay below telemetry, db, net, http, sql.
-		if isPkgOrSub(rp, "pkg/core") {
-			if imp == "net/http" || imp == "database/sql" ||
-				(isLocal && (isPkgOrSub(impRel, "pkg/telemetry") || isPkgOrSub(impRel, "pkg/db") || isPkgOrSub(impRel, "pkg/net"))) {
-				report.Violations = append(report.Violations, Violation{
-					Rule:    "layer-dag",
-					Package: pkg.PkgPath,
-					Message: fmt.Sprintf("pkg/core must not import %q", imp),
-					Fix:     "Keep pkg/core below telemetry, net, and db layers.",
-				})
-			}
-		}
-
-		// L0 pure packages: internal/protocol, internal/game, & internal/core.
-		if isPkgOrSub(rp, "internal/protocol") || isPkgOrSub(rp, "internal/game") || isPkgOrSub(rp, "internal/core") {
-			if imp == "net/http" || imp == "database/sql" || imp == "os/exec" ||
-				(isLocal && (isPkgOrSub(impRel, "pkg/db") || isPkgOrSub(impRel, "pkg/net") ||
-					isPkgOrSub(impRel, "internal/store") || isPkgOrSub(impRel, "internal/server") ||
-					isPkgOrSub(impRel, "internal/note") || isPkgOrSub(impRel, "internal/media") ||
-					isPkgOrSub(impRel, "internal/agent") || isPkgOrSub(impRel, "internal/client") ||
-					isPkgOrSub(impRel, "internal/cli"))) {
-				report.Violations = append(report.Violations, Violation{
-					Rule:    "core-purity",
-					Package: pkg.PkgPath,
-					Message: fmt.Sprintf("L0 pure package %q must not import %q", rp, imp),
-					Fix:     "Keep internal/protocol, internal/game, and internal/core pure deterministic with zero IO/SQL/HTTP/higher layers.",
-				})
-			}
-			if isPkgOrSub(rp, "internal/protocol") && isLocal && (isPkgOrSub(impRel, "internal/core") || isPkgOrSub(impRel, "internal/game")) {
-				report.Violations = append(report.Violations, Violation{
-					Rule:    "layer-dag",
-					Package: pkg.PkgPath,
-					Message: fmt.Sprintf("internal/protocol must not import %q", impRel),
-					Fix:     "Keep internal/protocol as a pure data leaf below internal/game and internal/core.",
-				})
-			}
-			if isPkgOrSub(rp, "internal/game") && isLocal && isPkgOrSub(impRel, "internal/core") {
-				report.Violations = append(report.Violations, Violation{
-					Rule:    "layer-dag",
-					Package: pkg.PkgPath,
-					Message: fmt.Sprintf("internal/game must not import internal/core (%q)", impRel),
-					Fix:     "Keep internal/game as a pure deterministic leaf below internal/core.",
-				})
-			}
-		}
-
+		checkRing0PkgImports(pkg.PkgPath, rp, imp, impRel, isLocal, report)
+		checkStoreEncapsulationImport(pkg.PkgPath, rp, impRel, isLocal, report)
+		checkL0PureImports(pkg.PkgPath, rp, imp, impRel, isLocal, report)
 		checkGUIPackageImports(pkg, rp, imp, impRel, isLocal, report)
-
-		// L1 domain isolation: internal/{note,media,agent} must not cross-import or import store/server.
-		for _, l1 := range []string{"internal/note", "internal/media", "internal/agent"} {
-			if !isPkgOrSub(rp, l1) || !isLocal {
-				continue
-			}
-			if isPkgOrSub(impRel, "internal/store") || isPkgOrSub(impRel, "internal/server") {
-				report.Violations = append(report.Violations, Violation{
-					Rule:    "layer-dag",
-					Package: pkg.PkgPath,
-					Message: fmt.Sprintf("L1 domain %q must not import %q", rp, impRel),
-					Fix:     "Keep L1 domain packages isolated from store and server.",
-				})
-			}
-			for _, sibling := range []string{"internal/note", "internal/media", "internal/agent"} {
-				if sibling != l1 && isPkgOrSub(impRel, sibling) {
-					report.Violations = append(report.Violations, Violation{
-						Rule:    "layer-dag",
-						Package: pkg.PkgPath,
-						Message: fmt.Sprintf("L1 domain %q must not import sibling domain %q", rp, impRel),
-						Fix:     "Coordinate sibling L1 domains from L3/L4 server orchestration instead.",
-					})
-				}
-			}
-		}
-
-		// L2 store isolation.
-		if isPkgOrSub(rp, "internal/store") && isLocal {
-			if isPkgOrSub(impRel, "internal/server") || isPkgOrSub(impRel, "internal/agent") || isPkgOrSub(impRel, "internal/media") {
-				report.Violations = append(report.Violations, Violation{
-					Rule:    "layer-dag",
-					Package: pkg.PkgPath,
-					Message: fmt.Sprintf("L2 internal/store must not import %q", impRel),
-					Fix:     "Keep internal/store strictly below internal/server and isolated from internal/{agent,media}.",
-				})
-			}
-		}
-
+		checkL1DomainImports(pkg.PkgPath, rp, impRel, isLocal, report)
+		checkStoreAndClientImports(pkg.PkgPath, rp, imp, impRel, isLocal, report)
 		checkServerSvcIsolation(pkg.PkgPath, rp, impRel, isLocal, report)
+		checkL1EnvImports(pkg.PkgPath, rp, impRel, isLocal, report)
+	}
+}
 
-		// Headless clients (internal/cli, internal/client) must not import server store.
-		if (isPkgOrSub(rp, "internal/cli") || isPkgOrSub(rp, "internal/client")) &&
-			isLocal && isPkgOrSub(impRel, "internal/store") {
+func checkBannedImport(pkgPath, imp string, bannedList []string, report *GuardReport) {
+	for _, banned := range bannedList {
+		if imp == banned || strings.HasPrefix(imp, banned+"/") {
 			report.Violations = append(report.Violations, Violation{
-				Rule:    "layer-dag",
-				Package: pkg.PkgPath,
-				Message: fmt.Sprintf("%q must not import internal/store", rp),
-				Fix:     "Clients talk to server via protocol/transport, never directly to internal/store.",
+				Rule:    "banned-dep",
+				Package: pkgPath,
+				Message: fmt.Sprintf("imports banned dependency %q", imp),
+				Fix:     "Use VibeValley's approved stdlib or kit/* abstraction instead.",
 			})
 		}
+	}
+}
 
-		// Cross-platform headless client isolation: zero server/PTY/SQLite/self-updater dependencies.
-		if isPkgOrSub(rp, "internal/client") {
-			if isLocal && (isPkgOrSub(impRel, "internal/server") ||
-				isPkgOrSub(impRel, "internal/store") || isPkgOrSub(impRel, "internal/cli") ||
-				isPkgOrSub(impRel, "pkg/oar") || isPkgOrSub(impRel, "pkg/db")) {
-				report.Violations = append(report.Violations, Violation{
-					Rule:    "layer-dag",
-					Package: pkg.PkgPath,
-					Message: fmt.Sprintf("cross-platform client package %q must not import desktop/server-only package %q", rp, imp),
-					Fix:     "Keep internal/client free of desktop/server/PTY/DB dependencies.",
-				})
-			}
+func checkRing0PkgImports(pkgPath, rp, imp, impRel string, isLocal bool, report *GuardReport) {
+	if isPkgOrSub(rp, "pkg") && isLocal && !isPkgOrSub(impRel, "pkg") {
+		report.Violations = append(report.Violations, Violation{
+			Rule:    "layer-dag",
+			Package: pkgPath,
+			Message: fmt.Sprintf("Ring 0 pkg package %q must not import product package %q", rp, impRel),
+			Fix:     "Keep pkg/* domain-agnostic with zero dependencies on internal/*, gui/*, or cmd/*.",
+		})
+	}
+	if (isPkgOrSub(rp, "pkg/cache") || isPkgOrSub(rp, "pkg/audio")) && isForbiddenPureLeafImport(imp, impRel, isLocal) {
+		report.Violations = append(report.Violations, Violation{
+			Rule:    "layer-dag",
+			Package: pkgPath,
+			Message: fmt.Sprintf("pure leaf package %q must not import %q", rp, imp),
+			Fix:     "Keep leaf pkg packages pure sync with zero runtime/HTTP/DB dependencies.",
+		})
+	}
+	if isPkgOrSub(rp, "pkg/core") && isForbiddenPkgCoreImport(imp, impRel, isLocal) {
+		report.Violations = append(report.Violations, Violation{
+			Rule:    "layer-dag",
+			Package: pkgPath,
+			Message: fmt.Sprintf("pkg/core must not import %q", imp),
+			Fix:     "Keep pkg/core below telemetry, net, and db layers.",
+		})
+	}
+}
+
+func isForbiddenPureLeafImport(imp, impRel string, isLocal bool) bool {
+	if imp == "net/http" || imp == "database/sql" {
+		return true
+	}
+	return isLocal && isAnyPkgOrSub(impRel, "pkg/core", "pkg/db", "pkg/net")
+}
+
+func isForbiddenPkgCoreImport(imp, impRel string, isLocal bool) bool {
+	if imp == "net/http" || imp == "database/sql" {
+		return true
+	}
+	return isLocal && isAnyPkgOrSub(impRel, "pkg/telemetry", "pkg/db", "pkg/net")
+}
+
+func checkStoreEncapsulationImport(pkgPath, rp, impRel string, isLocal bool, report *GuardReport) {
+	if !isLocal || !isAnyPkgOrSub(impRel, "internal/store/sqlite", "internal/store/postgres") {
+		return
+	}
+	if isAnyPkgOrSub(rp, "internal/store/sqlite", "internal/store/postgres") {
+		return
+	}
+	if rp == "internal/store" || (isPkgOrSub(rp, "internal/store/client") && isPkgOrSub(impRel, "internal/store/sqlite/client")) {
+		return
+	}
+	report.Violations = append(report.Violations, Violation{
+		Rule:    "pkg-db-encapsulation",
+		Package: pkgPath,
+		Message: fmt.Sprintf("package %q must not import %q directly", rp, impRel),
+		Fix:     "Access SQL persistence through internal/store (server) or internal/store/client (desktop state.db).",
+	})
+}
+
+func checkL0PureImports(pkgPath, rp, imp, impRel string, isLocal bool, report *GuardReport) {
+	if !isAnyPkgOrSub(rp, "internal/protocol", "internal/game", "internal/core") {
+		return
+	}
+	if isForbiddenL0PureImport(imp, impRel, isLocal) {
+		report.Violations = append(report.Violations, Violation{
+			Rule:    "core-purity",
+			Package: pkgPath,
+			Message: fmt.Sprintf("L0 pure package %q must not import %q", rp, imp),
+			Fix:     "Keep internal/protocol, internal/game, and internal/core pure deterministic with zero IO/SQL/HTTP/higher layers.",
+		})
+	}
+	if isPkgOrSub(rp, "internal/protocol") && isLocal && isAnyPkgOrSub(impRel, "internal/core", "internal/game") {
+		report.Violations = append(report.Violations, Violation{
+			Rule:    "layer-dag",
+			Package: pkgPath,
+			Message: fmt.Sprintf("internal/protocol must not import %q", impRel),
+			Fix:     "Keep internal/protocol as a pure data leaf below internal/game and internal/core.",
+		})
+	}
+	if isPkgOrSub(rp, "internal/game") && isLocal && isPkgOrSub(impRel, "internal/core") {
+		report.Violations = append(report.Violations, Violation{
+			Rule:    "layer-dag",
+			Package: pkgPath,
+			Message: fmt.Sprintf("internal/game must not import internal/core (%q)", impRel),
+			Fix:     "Keep internal/game as a pure deterministic leaf below internal/core.",
+		})
+	}
+}
+
+func isForbiddenL0PureImport(imp, impRel string, isLocal bool) bool {
+	if imp == "net/http" || imp == "database/sql" || imp == "os/exec" {
+		return true
+	}
+	return isLocal && isAnyPkgOrSub(impRel,
+		"pkg/db", "pkg/net", "internal/store", "internal/server",
+		"internal/note", "internal/media", "internal/agent", "internal/client", "internal/cli",
+	)
+}
+
+func checkL1DomainImports(pkgPath, rp, impRel string, isLocal bool, report *GuardReport) {
+	if !isLocal {
+		return
+	}
+	l1Domains := []string{"internal/note", "internal/media", "internal/agent"}
+	for _, l1 := range l1Domains {
+		if !isPkgOrSub(rp, l1) {
+			continue
 		}
-
-		// L1 support package internal/env must not import higher server/client/domain/storage layers.
-		if isPkgOrSub(rp, "internal/env") && isLocal {
-			if isPkgOrSub(impRel, "internal/store") || isPkgOrSub(impRel, "internal/server") ||
-				isPkgOrSub(impRel, "internal/client") || isPkgOrSub(impRel, "internal/cli") ||
-				isPkgOrSub(impRel, "internal/note") || isPkgOrSub(impRel, "internal/media") ||
-				isPkgOrSub(impRel, "internal/agent") || isPkgOrSub(impRel, "internal/game") {
+		if isAnyPkgOrSub(impRel, "internal/store", "internal/server") {
+			report.Violations = append(report.Violations, Violation{
+				Rule:    "layer-dag",
+				Package: pkgPath,
+				Message: fmt.Sprintf("L1 domain %q must not import %q", rp, impRel),
+				Fix:     "Keep L1 domain packages isolated from store and server.",
+			})
+		}
+		for _, sibling := range l1Domains {
+			if sibling != l1 && isPkgOrSub(impRel, sibling) {
 				report.Violations = append(report.Violations, Violation{
 					Rule:    "layer-dag",
-					Package: pkg.PkgPath,
-					Message: fmt.Sprintf("L1 support package %q must not import %q", rp, impRel),
-					Fix:     "Keep internal/env as a low-level home/channel leaf below domains, store, server, and clients.",
+					Package: pkgPath,
+					Message: fmt.Sprintf("L1 domain %q must not import sibling domain %q", rp, impRel),
+					Fix:     "Coordinate sibling L1 domains from L3/L4 server orchestration instead.",
 				})
 			}
 		}
 	}
+}
+
+func checkStoreAndClientImports(pkgPath, rp, imp, impRel string, isLocal bool, report *GuardReport) {
+	if !isLocal {
+		return
+	}
+	if isPkgOrSub(rp, "internal/store") && isAnyPkgOrSub(impRel, "internal/server", "internal/agent", "internal/media") {
+		report.Violations = append(report.Violations, Violation{
+			Rule:    "layer-dag",
+			Package: pkgPath,
+			Message: fmt.Sprintf("L2 internal/store must not import %q", impRel),
+			Fix:     "Keep internal/store strictly below internal/server and isolated from internal/{agent,media}.",
+		})
+	}
+	if isAnyPkgOrSub(rp, "internal/cli", "internal/client") && isPkgOrSub(impRel, "internal/store") {
+		report.Violations = append(report.Violations, Violation{
+			Rule:    "layer-dag",
+			Package: pkgPath,
+			Message: fmt.Sprintf("%q must not import internal/store", rp),
+			Fix:     "Clients talk to server via protocol/transport, never directly to internal/store.",
+		})
+	}
+	if isPkgOrSub(rp, "internal/client") && isAnyPkgOrSub(impRel, "internal/server", "internal/store", "internal/cli", "pkg/oar", "pkg/db") {
+		report.Violations = append(report.Violations, Violation{
+			Rule:    "layer-dag",
+			Package: pkgPath,
+			Message: fmt.Sprintf("cross-platform client package %q must not import desktop/server-only package %q", rp, imp),
+			Fix:     "Keep internal/client free of desktop/server/PTY/DB dependencies.",
+		})
+	}
+}
+
+func checkL1EnvImports(pkgPath, rp, impRel string, isLocal bool, report *GuardReport) {
+	if !isLocal || !isPkgOrSub(rp, "internal/env") {
+		return
+	}
+	if isAnyPkgOrSub(impRel,
+		"internal/store", "internal/server", "internal/client", "internal/cli",
+		"internal/note", "internal/media", "internal/agent", "internal/game",
+	) {
+		report.Violations = append(report.Violations, Violation{
+			Rule:    "layer-dag",
+			Package: pkgPath,
+			Message: fmt.Sprintf("L1 support package %q must not import %q", rp, impRel),
+			Fix:     "Keep internal/env as a low-level home/channel leaf below domains, store, server, and clients.",
+		})
+	}
+}
+
+func isAnyPkgOrSub(pkg string, prefixes ...string) bool {
+	for _, prefix := range prefixes {
+		if isPkgOrSub(pkg, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func isPkgOrSub(pkg, prefix string) bool {
@@ -406,61 +432,20 @@ func isPkgOrSub(pkg, prefix string) bool {
 func checkPackageAST(pkg *packages.Package, root, modPrefix string, report *GuardReport) {
 	rp := relPkg(pkg.PkgPath, modPrefix)
 	isDomainOrKit := strings.HasPrefix(rp, "internal/") || strings.HasPrefix(rp, "pkg/")
-	isL0Pure := isPkgOrSub(rp, "internal/protocol") || isPkgOrSub(rp, "internal/game") || isPkgOrSub(rp, "internal/core")
-	isCLI := isPkgOrSub(rp, "cmd") || isPkgOrSub(rp, "internal/cli")
+	isL0Pure := isAnyPkgOrSub(rp, "internal/protocol", "internal/game", "internal/core")
+	isCLI := isAnyPkgOrSub(rp, "cmd", "internal/cli")
 
 	for _, file := range pkg.Syntax {
-		fpos := pkg.Fset.Position(file.Package)
-		filePath := fpos.Filename
+		filePath := pkg.Fset.Position(file.Package).Filename
 		if strings.HasSuffix(filePath, "_test.go") {
 			continue
 		}
 		report.FilesScanned++
 		rel := relPath(root, filePath)
 		allowLines := parseAllowComments(pkg.Fset, file)
-		for line, tags := range allowLines.byLine {
-			for tag := range tags {
-				if !isKnownAllowTag(tag) {
-					report.Violations = append(report.Violations, Violation{
-						Rule:    "unknown-allow-tag",
-						Package: pkg.PkgPath,
-						File:    rel,
-						Line:    line,
-						Message: fmt.Sprintf("unrecognized //ward:allow tag %q", tag),
-						Fix:     "Use a valid ward allow tag (map-any, bare-go, fmt-print, time-now, font-weight, sync-io, off-thread-signal) or remove the stale comment.",
-					})
-				}
-			}
-		}
-
-		// Retired UI path comments check across all non-test Go files (excluding cmd/ward).
+		checkUnknownAllowTags(pkg.PkgPath, rel, allowLines, report)
 		checkRetiredUIPathComments(pkg, file, rp, rel, report)
-
-		// Map local import aliases to full import paths for fmt/log detection.
-		importAliases := make(map[string]string, len(file.Imports))
-		for _, impSpec := range file.Imports {
-			impPath, err := strconv.Unquote(impSpec.Path.Value)
-			if err != nil {
-				continue
-			}
-			if impPath == "C" {
-				report.Violations = append(report.Violations, Violation{
-					Rule:    "zero-cgo",
-					Package: pkg.PkgPath,
-					File:    rel,
-					Line:    pkg.Fset.Position(impSpec.Pos()).Line,
-					Message: `import "C" is forbidden`,
-					Fix:     "Use pure Go or github.com/ebitengine/purego.",
-				})
-			}
-			alias := filepath.Base(impPath)
-			if impSpec.Name != nil {
-				alias = impSpec.Name.Name
-			}
-			importAliases[alias] = impPath
-		}
-
-		// SSOT env & secret boundary checks and purego bulkhead checks across non-test Go files.
+		importAliases := collectFileImportAliases(pkg, file, rel, report)
 		checkSSOTInvariants(pkg, file, rp, rel, importAliases, allowLines, report)
 		checkPuregoBulkhead(pkg, file, rp, rel, importAliases, report)
 
@@ -468,95 +453,166 @@ func checkPackageAST(pkg *packages.Package, root, modPrefix string, report *Guar
 			if n == nil {
 				return false
 			}
-			switch node := n.(type) {
-			case *ast.MapType:
-				if isDomainOrKit && isMapStringAny(node) {
-					line := pkg.Fset.Position(node.Pos()).Line
-					if !allowLines.allows(line, "map-any") {
-						report.Violations = append(report.Violations, Violation{
-							Rule:    "no-map-any",
-							Package: pkg.PkgPath,
-							File:    rel,
-							Line:    line,
-							Message: "map[string]any / map[string]interface{} is forbidden inside internal/ and pkg/ packages",
-							Fix:     "Decode once at the boundary into a strongly typed struct.",
-						})
-					}
-				}
-
-			case *ast.GoStmt:
-				line := pkg.Fset.Position(node.Pos()).Line
-				if isL0Pure {
-					report.Violations = append(report.Violations, Violation{
-						Rule:    "core-purity",
-						Package: pkg.PkgPath,
-						File:    rel,
-						Line:    line,
-						Message: "goroutine spawn (`go ...`) is forbidden in pure L0 packages",
-						Fix:     "Keep internal/protocol and internal/core synchronous and deterministic.",
-					})
-				} else if !allowLines.allows(line, "bare-go") {
-					report.Violations = append(report.Violations, Violation{
-						Rule:    "no-bare-go",
-						Package: pkg.PkgPath,
-						File:    rel,
-						Line:    line,
-						Message: "bare `go` statement bypasses TaskGroup cancellation and panic recovery",
-						Fix:     "Use pkg/core.TaskGroup.Go(name, fn) instead.",
-					})
-				}
-
-			case *ast.CallExpr:
-				if isCLI {
-					break
-				}
-				sel, ok := node.Fun.(*ast.SelectorExpr)
-				if !ok {
-					break
-				}
-				ident, ok := sel.X.(*ast.Ident)
-				if !ok {
-					break
-				}
-				impPath := importAliases[ident.Name]
-				if isL0Pure {
-					line := pkg.Fset.Position(node.Pos()).Line
-					if impPath == "time" && sel.Sel.Name == "Now" && !allowLines.allows(line, "time-now") {
-						report.Violations = append(report.Violations, Violation{
-							Rule:    "core-purity",
-							Package: pkg.PkgPath,
-							File:    rel,
-							Line:    line,
-							Message: "time.Now() is forbidden in pure L0 packages (pass explicit clock/timestamp)",
-							Fix:     "Accept now int64 or time.Time as an explicit parameter.",
-						})
-					}
-					if impPath == "os" && isOSFileIO(sel.Sel.Name) {
-						report.Violations = append(report.Violations, Violation{
-							Rule:    "core-purity",
-							Package: pkg.PkgPath,
-							File:    rel,
-							Line:    line,
-							Message: fmt.Sprintf("os.%s is forbidden in pure L0 packages", sel.Sel.Name),
-							Fix:     "Keep internal/protocol and internal/core free of filesystem I/O.",
-						})
-					}
-				}
-				if (impPath == "fmt" && isFmtPrint(sel.Sel.Name)) || (impPath == "log" && isLogPrint(sel.Sel.Name)) {
-					line := pkg.Fset.Position(node.Pos()).Line
-					if !allowLines.allows(line, "fmt-print") {
-						report.Violations = append(report.Violations, Violation{
-							Rule:    "no-bare-print",
-							Package: pkg.PkgPath,
-							File:    rel,
-							Line:    line,
-							Message: fmt.Sprintf("bare %s.%s call in library package", impPath, sel.Sel.Name),
-							Fix:     "Use structured log/slog via pkg/telemetry instead.",
-						})
-					}
-				}
-			}
+			checkPackageASTNode(pkg, n, rel, isDomainOrKit, isL0Pure, isCLI, importAliases, allowLines, report)
 			return true
+		})
+	}
+}
+
+func checkUnknownAllowTags(pkgPath, rel string, allowLines allowSet, report *GuardReport) {
+	for line, tags := range allowLines.byLine {
+		for tag := range tags {
+			if !isKnownAllowTag(tag) {
+				report.Violations = append(report.Violations, Violation{
+					Rule:    "unknown-allow-tag",
+					Package: pkgPath,
+					File:    rel,
+					Line:    line,
+					Message: fmt.Sprintf("unrecognized //ward:allow tag %q", tag),
+					Fix:     "Use a valid ward allow tag (map-any, bare-go, fmt-print, time-now, font-weight, sync-io, off-thread-signal) or remove the stale comment.",
+				})
+			}
+		}
+	}
+}
+
+func collectFileImportAliases(pkg *packages.Package, file *ast.File, rel string, report *GuardReport) map[string]string {
+	importAliases := make(map[string]string, len(file.Imports))
+	for _, impSpec := range file.Imports {
+		impPath, err := strconv.Unquote(impSpec.Path.Value)
+		if err != nil {
+			continue
+		}
+		if impPath == "C" {
+			report.Violations = append(report.Violations, Violation{
+				Rule:    "zero-cgo",
+				Package: pkg.PkgPath,
+				File:    rel,
+				Line:    pkg.Fset.Position(impSpec.Pos()).Line,
+				Message: `import "C" is forbidden`,
+				Fix:     "Use pure Go or github.com/ebitengine/purego.",
+			})
+		}
+		alias := filepath.Base(impPath)
+		if impSpec.Name != nil {
+			alias = impSpec.Name.Name
+		}
+		importAliases[alias] = impPath
+	}
+	return importAliases
+}
+
+func checkPackageASTNode(
+	pkg *packages.Package,
+	n ast.Node,
+	rel string,
+	isDomainOrKit, isL0Pure, isCLI bool,
+	importAliases map[string]string,
+	allowLines allowSet,
+	report *GuardReport,
+) {
+	switch node := n.(type) {
+	case *ast.MapType:
+		checkMapStringAnyNode(pkg, node, rel, isDomainOrKit, allowLines, report)
+	case *ast.GoStmt:
+		checkGoStmtNode(pkg, node, rel, isL0Pure, allowLines, report)
+	case *ast.CallExpr:
+		if !isCLI {
+			checkPackageCallExpr(pkg, node, rel, isL0Pure, importAliases, allowLines, report)
+		}
+	}
+}
+
+func checkMapStringAnyNode(pkg *packages.Package, node *ast.MapType, rel string, isDomainOrKit bool, allowLines allowSet, report *GuardReport) {
+	if !isDomainOrKit || !isMapStringAny(node) {
+		return
+	}
+	line := pkg.Fset.Position(node.Pos()).Line
+	if allowLines.allows(line, "map-any") {
+		return
+	}
+	report.Violations = append(report.Violations, Violation{
+		Rule:    "no-map-any",
+		Package: pkg.PkgPath,
+		File:    rel,
+		Line:    line,
+		Message: "map[string]any / map[string]interface{} is forbidden inside internal/ and pkg/ packages",
+		Fix:     "Decode once at the boundary into a strongly typed struct.",
+	})
+}
+
+func checkGoStmtNode(pkg *packages.Package, node *ast.GoStmt, rel string, isL0Pure bool, allowLines allowSet, report *GuardReport) {
+	line := pkg.Fset.Position(node.Pos()).Line
+	if isL0Pure {
+		report.Violations = append(report.Violations, Violation{
+			Rule:    "core-purity",
+			Package: pkg.PkgPath,
+			File:    rel,
+			Line:    line,
+			Message: "goroutine spawn (`go ...`) is forbidden in pure L0 packages",
+			Fix:     "Keep internal/protocol and internal/core synchronous and deterministic.",
+		})
+		return
+	}
+	if !allowLines.allows(line, "bare-go") {
+		report.Violations = append(report.Violations, Violation{
+			Rule:    "no-bare-go",
+			Package: pkg.PkgPath,
+			File:    rel,
+			Line:    line,
+			Message: "bare `go` statement bypasses TaskGroup cancellation and panic recovery",
+			Fix:     "Use pkg/core.TaskGroup.Go(name, fn) instead.",
+		})
+	}
+}
+
+func checkPackageCallExpr(pkg *packages.Package, node *ast.CallExpr, rel string, isL0Pure bool, importAliases map[string]string, allowLines allowSet, report *GuardReport) {
+	sel, ok := node.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return
+	}
+	ident, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return
+	}
+	impPath := importAliases[ident.Name]
+	line := pkg.Fset.Position(node.Pos()).Line
+	if isL0Pure {
+		checkL0PureCall(pkg, impPath, sel.Sel.Name, rel, line, allowLines, report)
+	}
+	if (impPath == "fmt" && isFmtPrint(sel.Sel.Name)) || (impPath == "log" && isLogPrint(sel.Sel.Name)) {
+		if !allowLines.allows(line, "fmt-print") {
+			report.Violations = append(report.Violations, Violation{
+				Rule:    "no-bare-print",
+				Package: pkg.PkgPath,
+				File:    rel,
+				Line:    line,
+				Message: fmt.Sprintf("bare %s.%s call in library package", impPath, sel.Sel.Name),
+				Fix:     "Use structured log/slog via pkg/telemetry instead.",
+			})
+		}
+	}
+}
+
+func checkL0PureCall(pkg *packages.Package, impPath, method, rel string, line int, allowLines allowSet, report *GuardReport) {
+	if impPath == "time" && method == "Now" && !allowLines.allows(line, "time-now") {
+		report.Violations = append(report.Violations, Violation{
+			Rule:    "core-purity",
+			Package: pkg.PkgPath,
+			File:    rel,
+			Line:    line,
+			Message: "time.Now() is forbidden in pure L0 packages (pass explicit clock/timestamp)",
+			Fix:     "Accept now int64 or time.Time as an explicit parameter.",
+		})
+	}
+	if impPath == "os" && isOSFileIO(method) {
+		report.Violations = append(report.Violations, Violation{
+			Rule:    "core-purity",
+			Package: pkg.PkgPath,
+			File:    rel,
+			Line:    line,
+			Message: fmt.Sprintf("os.%s is forbidden in pure L0 packages", method),
+			Fix:     "Keep internal/protocol and internal/core free of filesystem I/O.",
 		})
 	}
 }
@@ -831,10 +887,10 @@ func checkSSOTInvariants(pkg *packages.Package, file *ast.File, rp, rel string, 
 	if isPkgOrSub(rp, "cmd/ward") {
 		return
 	}
-	checkEnv := !isPkgOrSub(rp, "internal/env") && !isPkgOrSub(rp, "pkg") && !isPkgOrSub(rp, "gui/design")
-	checkSecret := !isPkgOrSub(rp, "internal/server/svc/setting") && !isPkgOrSub(rp, "internal/protocol")
-	checkAssignedAgent := isPkgOrSub(rp, "gui") || isPkgOrSub(rp, "internal/server/svc")
-	checkSyncRPC := isPkgOrSub(rp, "gui/pages/agents") || isPkgOrSub(rp, "gui/pages/runtimes") || isPkgOrSub(rp, "gui/components")
+	checkEnv := !isAnyPkgOrSub(rp, "internal/env", "pkg", "gui/design")
+	checkSecret := !isAnyPkgOrSub(rp, "internal/server/svc/setting", "internal/protocol")
+	checkAssignedAgent := isAnyPkgOrSub(rp, "gui", "internal/server/svc")
+	checkSyncRPC := isAnyPkgOrSub(rp, "gui/pages/agents", "gui/pages/runtimes", "gui/components")
 
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch node := n.(type) {
@@ -842,95 +898,109 @@ func checkSSOTInvariants(pkg *packages.Package, file *ast.File, rp, rel string, 
 			if checkSyncRPC {
 				checkNoSyncUIRPCCall(pkg, node, rel, allowLines, report)
 			}
-			if !checkEnv || len(node.Args) != 1 {
-				return true
+			if checkEnv {
+				checkRawVibeValleyEnvCall(pkg, node, rel, importAliases, allowLines, report)
 			}
-			sel, ok := node.Fun.(*ast.SelectorExpr)
-			if !ok || (sel.Sel.Name != "Getenv" && sel.Sel.Name != "LookupEnv") {
-				return true
-			}
-			id, ok := sel.X.(*ast.Ident)
-			if !ok || importAliases[id.Name] != "os" {
-				return true
-			}
-			lit, ok := node.Args[0].(*ast.BasicLit)
-			if !ok || lit.Kind != token.STRING {
-				return true
-			}
-			envName, err := strconv.Unquote(lit.Value)
-			if err != nil {
-				return true
-			}
-			if strings.HasPrefix(envName, "VIBEVALLEY_") || strings.HasPrefix(envName, "DEEPSEEK_") {
-				line := pkg.Fset.Position(node.Pos()).Line
-				if !allowLines.allows(line, "raw-vibevalley-env") {
-					report.Violations = append(report.Violations, Violation{
-						Rule:    "no-raw-vibevalley-env",
-						Package: pkg.PkgPath,
-						File:    rel,
-						Line:    line,
-						Message: fmt.Sprintf("raw os.%s(%q) bypasses internal/env single source of truth", sel.Sel.Name, envName),
-						Fix:     "Read VibeValley/DeepSeek env vars via internal/env (env.VarTrimmed, env.VarFlag, env.Var, env.Home, env.DefaultPort).",
-					})
-				}
-			}
-
 		case *ast.SelectorExpr:
-			if (!checkSecret && !checkAssignedAgent) || pkg.TypesInfo == nil {
-				return true
-			}
-			field := node.Sel.Name
-			if field != "DeepseekApiKey" && field != "ApiKey" && field != "AssignedAgent" {
-				return true
-			}
-			typ := pkg.TypesInfo.TypeOf(node.X)
-			if typ == nil {
-				return true
-			}
-			if ptr, ok := typ.(*types.Pointer); ok {
-				typ = ptr.Elem()
-			}
-			named, ok := typ.(*types.Named)
-			if !ok || named.Obj() == nil || named.Obj().Pkg() == nil {
-				return true
-			}
-			if !strings.HasSuffix(named.Obj().Pkg().Path(), "/internal/protocol") {
-				return true
-			}
-			typeName := named.Obj().Name()
-			if checkSecret {
-				isSecretField := (typeName == "Settings" && field == "DeepseekApiKey") ||
-					((typeName == "ProviderConnection" || typeName == "MediaAccount") && field == "ApiKey")
-				if isSecretField {
-					line := pkg.Fset.Position(node.Pos()).Line
-					if !allowLines.allows(line, "raw-settings-secret") {
-						report.Violations = append(report.Violations, Violation{
-							Rule:    "no-raw-settings-secret",
-							Package: pkg.PkgPath,
-							File:    rel,
-							Line:    line,
-							Message: fmt.Sprintf("direct access to protocol.%s.%s bypasses svc/setting capability resolver", typeName, field),
-							Fix:     "Resolve credentials and vendor routing through internal/server/svc/setting instead of reading raw Settings secrets.",
-						})
-					}
-				}
-			}
-			if checkAssignedAgent && typeName == "Issue" && field == "AssignedAgent" {
-				line := pkg.Fset.Position(node.Pos()).Line
-				if !allowLines.allows(line, "assigned-agent-ui") {
-					report.Violations = append(report.Violations, Violation{
-						Rule:    "no-assigned-agent-ui",
-						Package: pkg.PkgPath,
-						File:    rel,
-						Line:    line,
-						Message: "direct access to protocol.Issue.AssignedAgent violates Owner-only issue ownership",
-						Fix:     "Use Issue.Owner for ownership and live Session state for active agent execution.",
-					})
-				}
+			if (checkSecret || checkAssignedAgent) && pkg.TypesInfo != nil {
+				checkProtocolFieldSSOT(pkg, node, rel, checkSecret, checkAssignedAgent, allowLines, report)
 			}
 		}
 		return true
 	})
+}
+
+func checkRawVibeValleyEnvCall(pkg *packages.Package, node *ast.CallExpr, rel string, importAliases map[string]string, allowLines allowSet, report *GuardReport) {
+	if len(node.Args) != 1 {
+		return
+	}
+	sel, ok := node.Fun.(*ast.SelectorExpr)
+	if !ok || (sel.Sel.Name != "Getenv" && sel.Sel.Name != "LookupEnv") {
+		return
+	}
+	id, ok := sel.X.(*ast.Ident)
+	if !ok || importAliases[id.Name] != "os" {
+		return
+	}
+	lit, ok := node.Args[0].(*ast.BasicLit)
+	if !ok || lit.Kind != token.STRING {
+		return
+	}
+	envName, err := strconv.Unquote(lit.Value)
+	if err != nil {
+		return
+	}
+	if !strings.HasPrefix(envName, "VIBEVALLEY_") && !strings.HasPrefix(envName, "DEEPSEEK_") {
+		return
+	}
+	line := pkg.Fset.Position(node.Pos()).Line
+	if allowLines.allows(line, "raw-vibevalley-env") {
+		return
+	}
+	report.Violations = append(report.Violations, Violation{
+		Rule:    "no-raw-vibevalley-env",
+		Package: pkg.PkgPath,
+		File:    rel,
+		Line:    line,
+		Message: fmt.Sprintf("raw os.%s(%q) bypasses internal/env single source of truth", sel.Sel.Name, envName),
+		Fix:     "Read VibeValley/DeepSeek env vars via internal/env (env.VarTrimmed, env.VarFlag, env.Var, env.Home, env.DefaultPort).",
+	})
+}
+
+func checkProtocolFieldSSOT(pkg *packages.Package, node *ast.SelectorExpr, rel string, checkSecret, checkAssignedAgent bool, allowLines allowSet, report *GuardReport) {
+	field := node.Sel.Name
+	if field != "DeepseekApiKey" && field != "ApiKey" && field != "AssignedAgent" {
+		return
+	}
+	typeName, ok := protocolStructName(pkg.TypesInfo.TypeOf(node.X))
+	if !ok {
+		return
+	}
+	line := pkg.Fset.Position(node.Pos()).Line
+	if checkSecret && isProtocolSecretField(typeName, field) && !allowLines.allows(line, "raw-settings-secret") {
+		report.Violations = append(report.Violations, Violation{
+			Rule:    "no-raw-settings-secret",
+			Package: pkg.PkgPath,
+			File:    rel,
+			Line:    line,
+			Message: fmt.Sprintf("direct access to protocol.%s.%s bypasses svc/setting capability resolver", typeName, field),
+			Fix:     "Resolve credentials and vendor routing through internal/server/svc/setting instead of reading raw Settings secrets.",
+		})
+	}
+	if checkAssignedAgent && typeName == "Issue" && field == "AssignedAgent" && !allowLines.allows(line, "assigned-agent-ui") {
+		report.Violations = append(report.Violations, Violation{
+			Rule:    "no-assigned-agent-ui",
+			Package: pkg.PkgPath,
+			File:    rel,
+			Line:    line,
+			Message: "direct access to protocol.Issue.AssignedAgent violates Owner-only issue ownership",
+			Fix:     "Use Issue.Owner for ownership and live Session state for active agent execution.",
+		})
+	}
+}
+
+func protocolStructName(typ types.Type) (string, bool) {
+	if typ == nil {
+		return "", false
+	}
+	if ptr, ok := typ.(*types.Pointer); ok {
+		typ = ptr.Elem()
+	}
+	named, ok := typ.(*types.Named)
+	if !ok || named.Obj() == nil || named.Obj().Pkg() == nil {
+		return "", false
+	}
+	if !strings.HasSuffix(named.Obj().Pkg().Path(), "/internal/protocol") {
+		return "", false
+	}
+	return named.Obj().Name(), true
+}
+
+func isProtocolSecretField(typeName, field string) bool {
+	if typeName == "Settings" && field == "DeepseekApiKey" {
+		return true
+	}
+	return (typeName == "ProviderConnection" || typeName == "MediaAccount") && field == "ApiKey"
 }
 
 func checkNoSyncUIRPCCall(pkg *packages.Package, call *ast.CallExpr, rel string, allowLines allowSet, report *GuardReport) {

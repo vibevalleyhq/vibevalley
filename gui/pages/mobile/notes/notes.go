@@ -60,8 +60,27 @@ func New() *Screen {
 // Render mounts the mobile Notes creator, directory list, and note reader page.
 func (sc *Screen) Render(s *shell.Shell) {
 	p := s.Env.Palette
+	notesAsync := newMobileNotesListAsync(sc, s)
+	sc.notesAsync = notesAsync
+	detailAsync := newMobileNoteDetailAsync(sc, s)
+	sc.detailAsync = detailAsync
 
-	notesAsync := myui.NewAsync(func() uint64 {
+	myui.Column().
+		Label("mobile-notes-screen").
+		Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0)).
+		Children(func() {
+			myui.Show(sc.detailOpen, func() {
+				renderMobileNoteDetailView(sc, s, p, detailAsync)
+			}, func() {
+				renderMobileNotesCreatorBar(sc, s, p)
+				shell.Notice(sc.notice, p)
+				renderMobileNotesList(sc, s, p, notesAsync)
+			})
+		})
+}
+
+func newMobileNotesListAsync(sc *Screen, s *shell.Shell) *myui.Async[[]protocol.Note] {
+	return myui.NewAsync(func() uint64 {
 		return sc.reloadTick.Get()
 	}, func(ctx context.Context, _ uint64) ([]protocol.Note, error) {
 		if s == nil || s.Store == nil || s.Store.Bridge == nil {
@@ -73,153 +92,172 @@ func (sc *Screen) Render(s *shell.Shell) {
 		}
 		return slices.Clone(list), nil
 	})
-	sc.notesAsync = notesAsync
+}
 
-	detailAsync := myui.NewAsync(func() noteDetailKey {
+func newMobileNoteDetailAsync(sc *Screen, s *shell.Shell) *myui.Async[noteDetailData] {
+	return myui.NewAsync(func() noteDetailKey {
 		return sc.selectedNote.Get()
 	}, func(ctx context.Context, key noteDetailKey) (noteDetailData, error) {
-		if key.ID == "" || s == nil || s.Store == nil || s.Store.Bridge == nil {
-			return noteDetailData{}, nil
-		}
-		if key.NoteType == protocol.NoteTypeDoc {
-			if file, err := bridge.CallEndpoint[protocol.NoteFileContent](ctx, s.Store.Bridge, protocol.EndpointNoteFileGet, protocol.NoteFileGetRequest{
-				ID:   key.ID,
-				Path: "structure/doc.json",
-			}); err == nil {
-				if blks := parseMobileDocBlocks(file.Content); len(blks) > 0 {
-					return noteDetailData{ID: string(key.ID), Blocks: blks}, nil
-				}
+		return fetchMobileNoteDetail(ctx, s, key)
+	})
+}
+
+func fetchMobileNoteDetail(ctx context.Context, s *shell.Shell, key noteDetailKey) (noteDetailData, error) {
+	if key.ID == "" || s == nil || s.Store == nil || s.Store.Bridge == nil {
+		return noteDetailData{}, nil
+	}
+	if key.NoteType == protocol.NoteTypeDoc {
+		if file, err := bridge.CallEndpoint[protocol.NoteFileContent](ctx, s.Store.Bridge, protocol.EndpointNoteFileGet, protocol.NoteFileGetRequest{
+			ID:   key.ID,
+			Path: "structure/doc.json",
+		}); err == nil {
+			if blks := parseMobileDocBlocks(file.Content); len(blks) > 0 {
+				return noteDetailData{ID: string(key.ID), Blocks: blks}, nil
 			}
 		}
-		content, err := bridge.CallEndpoint[protocol.NoteContent](ctx, s.Store.Bridge, protocol.EndpointNoteContentGet, protocol.NoteReadRequest{ID: key.ID})
-		if err != nil {
-			return noteDetailData{ID: string(key.ID)}, err
-		}
-		if blks := parseMobileDocBlocks(content.Content); len(blks) > 0 {
-			return noteDetailData{ID: string(key.ID), Blocks: blks}, nil
-		}
-		return noteDetailData{ID: string(key.ID), Body: content.Content}, nil
+	}
+	content, err := bridge.CallEndpoint[protocol.NoteContent](ctx, s.Store.Bridge, protocol.EndpointNoteContentGet, protocol.NoteReadRequest{ID: key.ID})
+	if err != nil {
+		return noteDetailData{ID: string(key.ID)}, err
+	}
+	if blks := parseMobileDocBlocks(content.Content); len(blks) > 0 {
+		return noteDetailData{ID: string(key.ID), Blocks: blks}, nil
+	}
+	return noteDetailData{ID: string(key.ID), Body: content.Content}, nil
+}
+
+func renderMobileNoteDetailView(sc *Screen, s *shell.Shell, p design.Palette, detailAsync *myui.Async[noteDetailData]) {
+	shell.ActionButton(locales.MobileBack(), design.ButtonGhost, p).OnClick(func() {
+		sc.notice.Set("")
+		sc.detailOpen.Set(false)
+		sc.selectedNote.Set(noteDetailKey{})
 	})
-	sc.detailAsync = detailAsync
+	shell.Notice(sc.notice, p)
+	shell.AsyncContent(p, detailAsync, func(detail noteDetailData) {
+		design.ScrollContainer(p, func() {
+			renderMobileNoteDetailBody(sc, s, p, detail)
+		}).TrackScroll(s.ScrollState("mobile:notes:detail:" + detail.ID))
+	})
+}
+
+func renderMobileNoteDetailBody(sc *Screen, s *shell.Shell, p design.Palette, detail noteDetailData) {
+	if detail.ID != sc.selectedNote.Get().ID {
+		design.Text(locales.MobileLoading(), design.RoleMuted, p)
+		return
+	}
+	title := sc.selectedTitle.Get()
+	bodyWidth := max(1, myui.Current().Size().Get().Width-32)
+	issues := mobileBoardIssues(s)
+	openIssue := func(number uint32) { openMobileBoardIssue(sc, s, number) }
 
 	myui.Column().
-		Label("mobile-notes-screen").
-		Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0)).
+		Style(style.Width(style.Fill), style.Padding(16), style.Gap(12)).
 		Children(func() {
-			myui.Show(sc.detailOpen, func() {
-				shell.ActionButton(locales.MobileBack(), design.ButtonGhost, p).OnClick(func() { sc.notice.Set(""); sc.detailOpen.Set(false); sc.selectedNote.Set(noteDetailKey{}) })
-				shell.Notice(sc.notice, p)
-				shell.AsyncContent(p, detailAsync, func(detail noteDetailData) {
-					design.ScrollContainer(p, func() {
-						if detail.ID != sc.selectedNote.Get().ID {
-							design.Text(locales.MobileLoading(), design.RoleMuted, p)
-							return
-						}
-						title := sc.selectedTitle.Get()
-						bodyWidth := max(1, myui.Current().Size().Get().Width-32)
-						var issues []protocol.Issue
-						if s.Store != nil && s.Store.Bridge != nil {
-							if brd := s.Store.Bridge.Board(); brd != nil {
-								issues = brd.Issues
-							}
-						}
-						openIssue := func(number uint32) {
-							if board := s.Store.Bridge.Board(); board != nil {
-								for _, issue := range board.Issues {
-									if issue.Number == int64(number) && issue.Id != "" {
-										sc.notice.Set("")
-										s.OpenIssue(issue.Id)
-										return
-									}
-								}
-							}
-							sc.notice.Set(locales.MobileTargetUnavailable())
-						}
-						myui.Column().
-							Style(style.Width(style.Fill), style.Padding(16), style.Gap(12)).
-							Children(func() {
-								design.Text(title, design.RoleTitle, p)
-								if len(detail.Blocks) > 0 {
-									bizblock.RenderBlockTree(p, &bizblock.DocContext{
-										NoteID:          detail.ID,
-										DocTitle:        title,
-										Blocks:          detail.Blocks,
-										Issues:          issues,
-										OnNavigateIssue: openIssue,
-										ReadOnly:        true,
-										Compact:         true,
-									})
-								} else if strings.TrimSpace(detail.Body) != "" {
-									rich.RenderMarkdown(p, rich.VvMarkdownProps{
-										Source:       detail.Body,
-										OnIssuePress: func(e rich.VvIssuePressEvent) { openIssue(e.Number) },
-										Width:        bodyWidth,
-										Cache:        s.Env.LayoutCache,
-										Highlight:    syntax.ShikiHighlight,
-									})
-								}
-							})
-					}).TrackScroll(s.ScrollState("mobile:notes:detail:" + detail.ID))
+			design.Text(title, design.RoleTitle, p)
+			if len(detail.Blocks) > 0 {
+				bizblock.RenderBlockTree(p, &bizblock.DocContext{
+					NoteID:          detail.ID,
+					DocTitle:        title,
+					Blocks:          detail.Blocks,
+					Issues:          issues,
+					OnNavigateIssue: openIssue,
+					ReadOnly:        true,
+					Compact:         true,
 				})
-			}, func() {
-				myui.Row().
-					Label("mobile-notes-creator").
-					Style(
-						style.Width(style.Fill),
-						style.Padding(10),
-						style.Gap(8),
-						style.Align(style.Center),
-						style.Background(p.Side),
-						style.BorderWidth(1),
-						style.BorderColor(p.Line),
-						style.NoShrink(true),
-					).
-					Children(func() {
-						input := shell.TextField(sc.newTitle, locales.MobileNewNotePlaceholder(), p)
-						input.
-							OnSubmit(func() {
-								if input.Composing() {
-									return
-								}
-								sc.createNote(s)
-							}).
-							Key("mobile-new-note-input").
-							Style(style.Grow(1))
-						shell.ActionButton(locales.MobileCreateNoteAction(), design.ButtonPrimary, p).
-							Key("mobile-create-note-btn").
-							Disabled(func() bool { return sc.creating.Get() || strings.TrimSpace(sc.newTitle.Get()) == "" }).
-							OnClick(func() {
-								sc.createNote(s)
-							})
-						shell.IconButton("refresh", locales.CommonRefresh(), false, p).
-							Key("mobile-refresh-notes-btn").
-							OnClick(func() {
-								sc.reload()
-							})
-					})
+				return
+			}
+			if strings.TrimSpace(detail.Body) != "" {
+				rich.RenderMarkdown(p, rich.VvMarkdownProps{
+					Source:       detail.Body,
+					OnIssuePress: func(e rich.VvIssuePressEvent) { openIssue(e.Number) },
+					Width:        bodyWidth,
+					Cache:        s.Env.LayoutCache,
+					Highlight:    syntax.ShikiHighlight,
+				})
+			}
+		})
+}
 
-				shell.Notice(sc.notice, p)
-				design.ScrollContainer(p, func() {
-					shell.AsyncContent(p, notesAsync, func(notes []protocol.Note) {
-						if len(notes) == 0 {
-							shell.EmptyState("notes", locales.MobileNotesEmpty(), p)
-							return
-						}
-						myui.Column().Label("mobile-notes-list").Style(style.Width(style.Fill), style.Padding(12), style.Gap(10)).Children(func() {
-							for _, n := range notes {
-								summary := noteSummary(n)
-								shell.TapCard("mobile-note-"+string(n.ID), p, func() {
-									design.Text(n.Title, design.RoleHeading, p)
-									if summary != "" {
-										design.Ellipsis(summary, design.RoleMuted, p, style.Width(style.Fill))
-									}
-								}).Label(n.Title).OnClick(func() { sc.openNote(s, n) })
-							}
-						})
-					})
-				}).TrackScroll(s.ScrollState("mobile:notes:list"))
+func mobileBoardIssues(s *shell.Shell) []protocol.Issue {
+	if s.Store == nil || s.Store.Bridge == nil {
+		return nil
+	}
+	if brd := s.Store.Bridge.Board(); brd != nil {
+		return brd.Issues
+	}
+	return nil
+}
+
+func openMobileBoardIssue(sc *Screen, s *shell.Shell, number uint32) {
+	if board := s.Store.Bridge.Board(); board != nil {
+		for _, issue := range board.Issues {
+			if issue.Number == int64(number) && issue.Id != "" {
+				sc.notice.Set("")
+				s.OpenIssue(issue.Id)
+				return
+			}
+		}
+	}
+	sc.notice.Set(locales.MobileTargetUnavailable())
+}
+
+func renderMobileNotesCreatorBar(sc *Screen, s *shell.Shell, p design.Palette) {
+	myui.Row().
+		Label("mobile-notes-creator").
+		Style(
+			style.Width(style.Fill),
+			style.Padding(10),
+			style.Gap(8),
+			style.Align(style.Center),
+			style.Background(p.Side),
+			style.BorderWidth(1),
+			style.BorderColor(p.Line),
+			style.NoShrink(true),
+		).
+		Children(func() {
+			input := shell.TextField(sc.newTitle, locales.MobileNewNotePlaceholder(), p)
+			input.
+				OnSubmit(func() {
+					if !input.Composing() {
+						sc.createNote(s)
+					}
+				}).
+				Key("mobile-new-note-input").
+				Style(style.Grow(1))
+			shell.ActionButton(locales.MobileCreateNoteAction(), design.ButtonPrimary, p).
+				Key("mobile-create-note-btn").
+				Disabled(func() bool { return sc.creating.Get() || strings.TrimSpace(sc.newTitle.Get()) == "" }).
+				OnClick(func() { sc.createNote(s) })
+			shell.IconButton("refresh", locales.CommonRefresh(), false, p).
+				Key("mobile-refresh-notes-btn").
+				OnClick(func() { sc.reload() })
+		})
+}
+
+func renderMobileNotesList(sc *Screen, s *shell.Shell, p design.Palette, notesAsync *myui.Async[[]protocol.Note]) {
+	design.ScrollContainer(p, func() {
+		shell.AsyncContent(p, notesAsync, func(notes []protocol.Note) {
+			if len(notes) == 0 {
+				shell.EmptyState("notes", locales.MobileNotesEmpty(), p)
+				return
+			}
+			myui.Column().Label("mobile-notes-list").Style(style.Width(style.Fill), style.Padding(12), style.Gap(10)).Children(func() {
+				for _, n := range notes {
+					renderMobileNoteCard(sc, s, p, n)
+				}
 			})
 		})
+	}).TrackScroll(s.ScrollState("mobile:notes:list"))
+}
+
+func renderMobileNoteCard(sc *Screen, s *shell.Shell, p design.Palette, n protocol.Note) {
+	summary := noteSummary(n)
+	shell.TapCard("mobile-note-"+string(n.ID), p, func() {
+		design.Text(n.Title, design.RoleHeading, p)
+		if summary != "" {
+			design.Ellipsis(summary, design.RoleMuted, p, style.Width(style.Fill))
+		}
+	}).Label(n.Title).OnClick(func() { sc.openNote(s, n) })
 }
 
 func (sc *Screen) reload() {

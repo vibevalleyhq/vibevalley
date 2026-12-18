@@ -220,226 +220,248 @@ func MarkdownToBlocks(md string) []protocol.DocBlock {
 	return convertASTBlocksToDoc(astBlocks, &idx)
 }
 
+func nextDocBlockID(idx *int) string {
+	id := fmt.Sprintf("b%d", *idx)
+	*idx++
+	return id
+}
+
+func newLeafDocBlock(idx *int, kind protocol.BlockKind) protocol.DocBlock {
+	return protocol.DocBlock{
+		ID:   nextDocBlockID(idx),
+		Kind: kind,
+	}
+}
+
 func convertASTBlocksToDoc(astBlocks []markdown.Block, idx *int) []protocol.DocBlock {
 	blocks := make([]protocol.DocBlock, 0, len(astBlocks))
-	nextID := func() string {
-		id := fmt.Sprintf("b%d", *idx)
-		*idx++
-		return id
-	}
-	leaf := func(kind protocol.BlockKind) protocol.DocBlock {
-		return protocol.DocBlock{
-			ID:   nextID(),
-			Kind: kind,
-		}
-	}
-
 	for _, b := range astBlocks {
-		switch b.Kind {
-		case markdown.BlockHeading:
-			lvl := b.Level
-			if lvl < 1 {
-				lvl = 1
-			} else if lvl > 6 {
-				lvl = 6
-			}
-			blocks = append(blocks, leaf(protocol.BlockKind{
-				Type: protocol.BlockKindTypeHeading,
-				Heading: &protocol.BlockHeading{
-					Level: uint8(lvl),
-					Text:  strings.TrimSpace(markdown.InlinesToMarkdown(b.Inlines)),
-				},
-			}))
-
-		case markdown.BlockParagraph:
-			if len(b.Inlines) == 1 && b.Inlines[0].Kind == markdown.InlineImage {
-				blocks = append(blocks, leaf(imageInlineToMediaKind(b.Inlines[0])))
-				continue
-			}
-			text := strings.TrimSpace(markdown.InlinesToMarkdown(b.Inlines))
-			if text != "" {
-				blocks = append(blocks, leaf(protocol.BlockKind{
-					Type:  protocol.BlockKindTypeProse,
-					Prose: &protocol.BlockText{Text: text},
-				}))
-			}
-
-		case markdown.BlockCodeBlock:
-			var lang *string
-			if info := strings.TrimSpace(b.Info); info != "" {
-				lang = &info
-			}
-			code := strings.TrimSuffix(b.Code, "\n")
-			blocks = append(blocks, leaf(parseFencedBlock(lang, code)))
-
-		case markdown.BlockMath:
-			blocks = append(blocks, leaf(protocol.BlockKind{
-				Type: protocol.BlockKindTypeMath,
-				Math: &protocol.BlockMath{Expression: b.Math, Display: new(true)},
-			}))
-
-		case markdown.BlockThematicBreak:
-			blocks = append(blocks, leaf(protocol.BlockKind{Type: protocol.BlockKindTypeDivider}))
-
-		case markdown.BlockBlockquote:
-			if alertKind, bodyBlocks, ok := markdown.ExtractAlert(b.Children); ok {
-				tone := mapAlertToCalloutTone(alertKind)
-				bodyText := astBlocksToPlainMarkdown(bodyBlocks)
-				blocks = append(blocks, leaf(protocol.BlockKind{
-					Type: protocol.BlockKindTypeCallout,
-					Callout: &protocol.BlockCallout{
-						Tone: tone,
-						Text: bodyText,
-					},
-				}))
-				continue
-			}
-			qText := astBlocksToPlainMarkdown(b.Children)
-			qLines := splitMarkdownLines(qText)
-			var attribution *string
-			if len(qLines) > 0 {
-				last := strings.TrimSpace(qLines[len(qLines)-1])
-				if rest, ok := strings.CutPrefix(last, "— "); ok {
-					if a := strings.TrimSpace(rest); a != "" {
-						attribution = &a
-					}
-				} else if rest, ok := strings.CutPrefix(last, "-- "); ok {
-					if a := strings.TrimSpace(rest); a != "" {
-						attribution = &a
-					}
-				}
-				if attribution != nil {
-					qLines = qLines[:len(qLines)-1]
-				}
-			}
-			blocks = append(blocks, leaf(protocol.BlockKind{
-				Type: protocol.BlockKindTypeQuote,
-				Quote: &protocol.BlockQuote{
-					Text:        strings.Join(qLines, "\n"),
-					Attribution: attribution,
-				},
-			}))
-
-		case markdown.BlockList:
-			for _, item := range b.Items {
-				blocks = append(blocks, convertListItemToDoc(item, b.Ordered, idx))
-			}
-
-		case markdown.BlockTable:
-			headers := make([]string, len(b.Header))
-			for i, cell := range b.Header {
-				headers[i] = strings.TrimSpace(markdown.InlinesToMarkdown(cell.Inlines))
-			}
-			rows := make([][]string, 0, len(b.Rows))
-			for _, r := range b.Rows {
-				row := make([]string, len(headers))
-				for i := range headers {
-					if i < len(r) {
-						row[i] = strings.TrimSpace(markdown.InlinesToMarkdown(r[i].Inlines))
-					}
-				}
-				rows = append(rows, row)
-			}
-			var alignments *[]protocol.ColumnAlign
-			hasAlign := false
-			for _, a := range b.Alignments {
-				if a != markdown.AlignNone {
-					hasAlign = true
-					break
-				}
-			}
-			if hasAlign {
-				resolved := make([]protocol.ColumnAlign, len(headers))
-				for i := range headers {
-					resolved[i] = protocol.ColumnAlignLeft
-					if i < len(b.Alignments) {
-						switch b.Alignments[i] {
-						case markdown.AlignCenter:
-							resolved[i] = protocol.ColumnAlignCenter
-						case markdown.AlignRight:
-							resolved[i] = protocol.ColumnAlignRight
-						}
-					}
-				}
-				alignments = &resolved
-			}
-			blocks = append(blocks, leaf(protocol.BlockKind{
-				Type: protocol.BlockKindTypeTable,
-				Table: &protocol.BlockTable{
-					Headers:    headers,
-					Rows:       rows,
-					Alignments: alignments,
-				},
-			}))
-
-		case markdown.BlockDetails:
-			toggleID := nextID()
-			kids := convertASTBlocksToDoc(b.Children, idx)
-			var children *[]protocol.DocBlock
-			if len(kids) > 0 {
-				children = &kids
-			}
-			var collapsed *bool
-			if !b.Open {
-				collapsed = new(true)
-			}
-			blocks = append(blocks, protocol.DocBlock{
-				ID:        toggleID,
-				Kind:      protocol.BlockKind{Type: protocol.BlockKindTypeToggle, Toggle: &protocol.BlockToggle{Title: b.Summary}},
-				Collapsed: collapsed,
-				Children:  children,
-			})
-
-		case markdown.BlockColumns:
-			columnsID := nextID()
-			var columns []protocol.DocBlock
-			for _, col := range b.Columns {
-				colID := nextID()
-				var widthRatio *protocol.JsNumber
-				if col.Width > 0 && !math.IsNaN(col.Width) && !math.IsInf(col.Width, 0) {
-					v := protocol.JsNumber(col.Width)
-					widthRatio = &v
-				}
-				colKids := convertASTBlocksToDoc(col.Children, idx)
-				var children *[]protocol.DocBlock
-				if len(colKids) > 0 {
-					children = &colKids
-				}
-				columns = append(columns, protocol.DocBlock{
-					ID: colID,
-					Kind: protocol.BlockKind{
-						Type:   protocol.BlockKindTypeColumn,
-						Column: &protocol.BlockColumn{WidthRatio: widthRatio},
-					},
-					Children: children,
-				})
-			}
-			if len(columns) > 0 {
-				colsCopy := columns
-				blocks = append(blocks, protocol.DocBlock{
-					ID:       columnsID,
-					Kind:     protocol.BlockKind{Type: protocol.BlockKindTypeColumns},
-					Children: &colsCopy,
-				})
-			}
-
-		case markdown.BlockHTML:
-			trimmed := strings.TrimSpace(b.Raw)
-			if strings.HasPrefix(trimmed, "<!-- compare:") {
-				if compareKind, ok := parseCompareComment(trimmed); ok {
-					blocks = append(blocks, leaf(compareKind))
-					continue
-				}
-			}
-			if trimmed != "" {
-				blocks = append(blocks, leaf(protocol.BlockKind{
-					Type:  protocol.BlockKindTypeProse,
-					Prose: &protocol.BlockText{Text: trimmed},
-				}))
-			}
-		}
+		blocks = append(blocks, convertASTBlockToDoc(b, idx)...)
 	}
 	return blocks
+}
+
+func convertASTBlockToDoc(b markdown.Block, idx *int) []protocol.DocBlock {
+	switch b.Kind {
+	case markdown.BlockHeading:
+		lvl := min(max(b.Level, 1), 6)
+		return []protocol.DocBlock{newLeafDocBlock(idx, protocol.BlockKind{
+			Type: protocol.BlockKindTypeHeading,
+			Heading: &protocol.BlockHeading{
+				Level: uint8(lvl),
+				Text:  strings.TrimSpace(markdown.InlinesToMarkdown(b.Inlines)),
+			},
+		})}
+	case markdown.BlockParagraph:
+		return convertASTParagraphToDoc(b, idx)
+	case markdown.BlockCodeBlock:
+		var lang *string
+		if info := strings.TrimSpace(b.Info); info != "" {
+			lang = &info
+		}
+		return []protocol.DocBlock{newLeafDocBlock(idx, parseFencedBlock(lang, strings.TrimSuffix(b.Code, "\n")))}
+	case markdown.BlockMath:
+		return []protocol.DocBlock{newLeafDocBlock(idx, protocol.BlockKind{
+			Type: protocol.BlockKindTypeMath,
+			Math: &protocol.BlockMath{Expression: b.Math, Display: new(true)},
+		})}
+	case markdown.BlockThematicBreak:
+		return []protocol.DocBlock{newLeafDocBlock(idx, protocol.BlockKind{Type: protocol.BlockKindTypeDivider})}
+	case markdown.BlockBlockquote:
+		return []protocol.DocBlock{convertASTBlockquoteToDoc(b, idx)}
+	case markdown.BlockList:
+		out := make([]protocol.DocBlock, 0, len(b.Items))
+		for _, item := range b.Items {
+			out = append(out, convertListItemToDoc(item, b.Ordered, idx))
+		}
+		return out
+	case markdown.BlockTable:
+		return []protocol.DocBlock{convertASTTableToDoc(b, idx)}
+	case markdown.BlockDetails:
+		return []protocol.DocBlock{convertASTDetailsToDoc(b, idx)}
+	case markdown.BlockColumns:
+		return convertASTColumnsToDoc(b, idx)
+	case markdown.BlockHTML:
+		return convertASTHTMLToDoc(b, idx)
+	default:
+		return nil
+	}
+}
+
+func convertASTParagraphToDoc(b markdown.Block, idx *int) []protocol.DocBlock {
+	if len(b.Inlines) == 1 && b.Inlines[0].Kind == markdown.InlineImage {
+		return []protocol.DocBlock{newLeafDocBlock(idx, imageInlineToMediaKind(b.Inlines[0]))}
+	}
+	text := strings.TrimSpace(markdown.InlinesToMarkdown(b.Inlines))
+	if text == "" {
+		return nil
+	}
+	return []protocol.DocBlock{newLeafDocBlock(idx, protocol.BlockKind{
+		Type:  protocol.BlockKindTypeProse,
+		Prose: &protocol.BlockText{Text: text},
+	})}
+}
+
+func convertASTBlockquoteToDoc(b markdown.Block, idx *int) protocol.DocBlock {
+	if alertKind, bodyBlocks, ok := markdown.ExtractAlert(b.Children); ok {
+		return newLeafDocBlock(idx, protocol.BlockKind{
+			Type: protocol.BlockKindTypeCallout,
+			Callout: &protocol.BlockCallout{
+				Tone: mapAlertToCalloutTone(alertKind),
+				Text: astBlocksToPlainMarkdown(bodyBlocks),
+			},
+		})
+	}
+	qLines := splitMarkdownLines(astBlocksToPlainMarkdown(b.Children))
+	qLines, attribution := extractQuoteAttribution(qLines)
+	return newLeafDocBlock(idx, protocol.BlockKind{
+		Type: protocol.BlockKindTypeQuote,
+		Quote: &protocol.BlockQuote{
+			Text:        strings.Join(qLines, "\n"),
+			Attribution: attribution,
+		},
+	})
+}
+
+func extractQuoteAttribution(qLines []string) ([]string, *string) {
+	if len(qLines) == 0 {
+		return qLines, nil
+	}
+	last := strings.TrimSpace(qLines[len(qLines)-1])
+	rest, ok := strings.CutPrefix(last, "— ")
+	if !ok {
+		rest, ok = strings.CutPrefix(last, "-- ")
+	}
+	if !ok {
+		return qLines, nil
+	}
+	a := strings.TrimSpace(rest)
+	if a == "" {
+		return qLines, nil
+	}
+	return qLines[:len(qLines)-1], &a
+}
+
+func convertASTTableToDoc(b markdown.Block, idx *int) protocol.DocBlock {
+	headers := make([]string, len(b.Header))
+	for i, cell := range b.Header {
+		headers[i] = strings.TrimSpace(markdown.InlinesToMarkdown(cell.Inlines))
+	}
+	rows := make([][]string, 0, len(b.Rows))
+	for _, r := range b.Rows {
+		row := make([]string, len(headers))
+		for i := range headers {
+			if i < len(r) {
+				row[i] = strings.TrimSpace(markdown.InlinesToMarkdown(r[i].Inlines))
+			}
+		}
+		rows = append(rows, row)
+	}
+	alignments := convertASTTableAlignments(b.Alignments, len(headers))
+	return newLeafDocBlock(idx, protocol.BlockKind{
+		Type: protocol.BlockKindTypeTable,
+		Table: &protocol.BlockTable{
+			Headers:    headers,
+			Rows:       rows,
+			Alignments: alignments,
+		},
+	})
+}
+
+func convertASTTableAlignments(astAligns []markdown.TableAlign, colCount int) *[]protocol.ColumnAlign {
+	hasAlign := false
+	for _, a := range astAligns {
+		if a != markdown.AlignNone {
+			hasAlign = true
+			break
+		}
+	}
+	if !hasAlign {
+		return nil
+	}
+	resolved := make([]protocol.ColumnAlign, colCount)
+	for i := range colCount {
+		resolved[i] = protocol.ColumnAlignLeft
+		if i < len(astAligns) {
+			switch astAligns[i] {
+			case markdown.AlignCenter:
+				resolved[i] = protocol.ColumnAlignCenter
+			case markdown.AlignRight:
+				resolved[i] = protocol.ColumnAlignRight
+			}
+		}
+	}
+	return &resolved
+}
+
+func convertASTDetailsToDoc(b markdown.Block, idx *int) protocol.DocBlock {
+	toggleID := nextDocBlockID(idx)
+	kids := convertASTBlocksToDoc(b.Children, idx)
+	var children *[]protocol.DocBlock
+	if len(kids) > 0 {
+		children = &kids
+	}
+	var collapsed *bool
+	if !b.Open {
+		collapsed = new(true)
+	}
+	return protocol.DocBlock{
+		ID:        toggleID,
+		Kind:      protocol.BlockKind{Type: protocol.BlockKindTypeToggle, Toggle: &protocol.BlockToggle{Title: b.Summary}},
+		Collapsed: collapsed,
+		Children:  children,
+	}
+}
+
+func convertASTColumnsToDoc(b markdown.Block, idx *int) []protocol.DocBlock {
+	columnsID := nextDocBlockID(idx)
+	var columns []protocol.DocBlock
+	for _, col := range b.Columns {
+		colID := nextDocBlockID(idx)
+		var widthRatio *protocol.JsNumber
+		if col.Width > 0 && !math.IsNaN(col.Width) && !math.IsInf(col.Width, 0) {
+			v := protocol.JsNumber(col.Width)
+			widthRatio = &v
+		}
+		colKids := convertASTBlocksToDoc(col.Children, idx)
+		var children *[]protocol.DocBlock
+		if len(colKids) > 0 {
+			children = &colKids
+		}
+		columns = append(columns, protocol.DocBlock{
+			ID: colID,
+			Kind: protocol.BlockKind{
+				Type:   protocol.BlockKindTypeColumn,
+				Column: &protocol.BlockColumn{WidthRatio: widthRatio},
+			},
+			Children: children,
+		})
+	}
+	if len(columns) == 0 {
+		return nil
+	}
+	colsCopy := columns
+	return []protocol.DocBlock{{
+		ID:       columnsID,
+		Kind:     protocol.BlockKind{Type: protocol.BlockKindTypeColumns},
+		Children: &colsCopy,
+	}}
+}
+
+func convertASTHTMLToDoc(b markdown.Block, idx *int) []protocol.DocBlock {
+	trimmed := strings.TrimSpace(b.Raw)
+	if strings.HasPrefix(trimmed, "<!-- compare:") {
+		if compareKind, ok := parseCompareComment(trimmed); ok {
+			return []protocol.DocBlock{newLeafDocBlock(idx, compareKind)}
+		}
+	}
+	if trimmed == "" {
+		return nil
+	}
+	return []protocol.DocBlock{newLeafDocBlock(idx, protocol.BlockKind{
+		Type:  protocol.BlockKindTypeProse,
+		Prose: &protocol.BlockText{Text: trimmed},
+	})}
 }
 
 func convertListItemToDoc(item markdown.ListItem, ordered bool, idx *int) protocol.DocBlock {

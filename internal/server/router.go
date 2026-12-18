@@ -93,11 +93,26 @@ func (r *Router) Subscribe(ctx context.Context, caller gateway.CallerContext, na
 		_ = json.Unmarshal(payload, &filter)
 	}
 	targetID := filter.entityID()
-
 	if err := r.checkSubscribeAccess(ctx, id, targetID); err != nil {
 		return nil, nil, err
 	}
 
+	subCtx, cancel := registerRouterSubscription(r, ctx)
+	ch := make(chan gateway.LiveEvent, 16)
+
+	// Note subscriptions listen to real NoteService change notifications instead of SliceKindCollab.
+	switch id {
+	case protocol.SubscriptionNotePresenceFollow:
+		startNotePresenceSubscription(r, subCtx, cancel, ch, name, targetID)
+	case protocol.SubscriptionNoteFollow, protocol.SubscriptionNoteSuggestionFollow:
+		startNoteChangeSubscription(r, subCtx, cancel, ch, name, targetID)
+	default:
+		startSliceSubscription(r, subCtx, cancel, caller, ch, id, name, targetID)
+	}
+	return ch, cancel, nil
+}
+
+func registerRouterSubscription(r *Router, ctx context.Context) (context.Context, func()) {
 	subCtx, rawCancel := context.WithCancel(ctx)
 	r.subMu.Lock()
 	r.subSeq++
@@ -105,173 +120,195 @@ func (r *Router) Subscribe(ctx context.Context, caller gateway.CallerContext, na
 	if r.subCan == nil {
 		r.subCan = make(map[uint64]context.CancelFunc)
 	}
+	r.subCan[subID] = rawCancel
+	r.subMu.Unlock()
+
 	cancel := func() {
 		rawCancel()
 		r.subMu.Lock()
 		delete(r.subCan, subID)
 		r.subMu.Unlock()
 	}
-	r.subCan[subID] = rawCancel
-	r.subMu.Unlock()
+	return subCtx, cancel
+}
 
-	ch := make(chan gateway.LiveEvent, 16)
+func sendSubscriptionEvent(subCtx, taskCtx context.Context, ch chan<- gateway.LiveEvent, name string, data json.RawMessage) bool {
+	select {
+	case ch <- gateway.LiveEvent{Event: name, Data: data}:
+		return true
+	case <-subCtx.Done():
+		return false
+	case <-taskCtx.Done():
+		return false
+	}
+}
 
-	// Note subscriptions listen to real NoteService change notifications instead of SliceKindCollab.
-	if id == protocol.SubscriptionNotePresenceFollow {
-		presCh, unsubPres := r.d.note.Manager().SubscribePresence()
-		r.d.store.Tasks.Go("sub."+name, func(taskCtx context.Context) {
-			defer close(ch)
-			defer unsubPres()
-			defer cancel()
+func startNotePresenceSubscription(r *Router, subCtx context.Context, cancel func(), ch chan gateway.LiveEvent, name, targetID string) {
+	presCh, unsubPres := r.d.note.Manager().SubscribePresence()
+	r.d.store.Tasks.Go("sub."+name, func(taskCtx context.Context) {
+		defer close(ch)
+		defer unsubPres()
+		defer cancel()
 
-			peers := r.d.note.Manager().PresenceSnapshot(protocol.NoteId(targetID))
-			initData, _ := json.Marshal(protocol.NotePresenceEvent{
-				Tag:   protocol.NotePresenceEventTagSnapshot,
-				Peers: peers,
-			})
+		peers := r.d.note.Manager().PresenceSnapshot(protocol.NoteId(targetID))
+		initData, _ := json.Marshal(protocol.NotePresenceEvent{
+			Tag:   protocol.NotePresenceEventTagSnapshot,
+			Peers: peers,
+		})
+		if !sendSubscriptionEvent(subCtx, taskCtx, ch, name, initData) {
+			return
+		}
+		for {
 			select {
-			case ch <- gateway.LiveEvent{Event: name, Data: initData}:
 			case <-subCtx.Done():
 				return
 			case <-taskCtx.Done():
 				return
-			}
-			for {
-				select {
-				case <-subCtx.Done():
+			case notif, open := <-presCh:
+				if !open {
 					return
-				case <-taskCtx.Done():
+				}
+				if targetID != "" && string(notif.NoteID) != targetID {
+					continue
+				}
+				data, err := json.Marshal(notif.Event)
+				if err != nil {
+					continue
+				}
+				if !sendSubscriptionEvent(subCtx, taskCtx, ch, name, data) {
 					return
-				case notif, open := <-presCh:
-					if !open {
-						return
-					}
-					if targetID != "" && string(notif.NoteID) != targetID {
-						continue
-					}
-					data, err := json.Marshal(notif.Event)
-					if err != nil {
-						continue
-					}
-					select {
-					case ch <- gateway.LiveEvent{Event: name, Data: data}:
-					case <-subCtx.Done():
-						return
-					case <-taskCtx.Done():
-						return
-					}
 				}
 			}
-		})
-		return ch, cancel, nil
-	}
+		}
+	})
+}
 
-	if id == protocol.SubscriptionNoteFollow || id == protocol.SubscriptionNoteSuggestionFollow {
-		noteCh, unsubNotes := r.d.note.SubscribeChanges()
-		r.d.store.Tasks.Go("sub."+name, func(taskCtx context.Context) {
-			defer close(ch)
-			defer unsubNotes()
-			defer cancel()
+func startNoteChangeSubscription(r *Router, subCtx context.Context, cancel func(), ch chan gateway.LiveEvent, name, targetID string) {
+	noteCh, unsubNotes := r.d.note.SubscribeChanges()
+	r.d.store.Tasks.Go("sub."+name, func(taskCtx context.Context) {
+		defer close(ch)
+		defer unsubNotes()
+		defer cancel()
 
-			emitNote := func(changedID string) bool {
-				if targetID != "" && changedID != "*" && changedID != targetID {
-					return true
-				}
-				var data json.RawMessage
-				if targetID != "" {
-					if n, apiErr := r.d.note.Get(taskCtx, targetID); apiErr == nil {
-						data, _ = json.Marshal(n)
-					}
-				}
-				if len(data) == 0 {
-					data, _ = json.Marshal(struct {
-						NoteID string `json:"noteId"`
-						Event  string `json:"event"`
-					}{NoteID: changedID, Event: name})
-				}
-				select {
-				case ch <- gateway.LiveEvent{Event: name, Data: data}:
-					return true
-				case <-subCtx.Done():
-					return false
-				case <-taskCtx.Done():
-					return false
-				}
-			}
-
-			if !emitNote(targetID) {
+		if !emitNoteChangeEvent(r, subCtx, taskCtx, ch, name, targetID, targetID) {
+			return
+		}
+		for {
+			select {
+			case <-subCtx.Done():
 				return
-			}
-			for {
-				select {
-				case <-subCtx.Done():
+			case <-taskCtx.Done():
+				return
+			case changedID, open := <-noteCh:
+				if !open {
 					return
-				case <-taskCtx.Done():
+				}
+				if !emitNoteChangeEvent(r, subCtx, taskCtx, ch, name, targetID, changedID) {
 					return
-				case changedID, open := <-noteCh:
-					if !open {
-						return
-					}
-					if !emitNote(changedID) {
-						return
-					}
 				}
 			}
-		})
-		return ch, cancel, nil
-	}
+		}
+	})
+}
 
-	sliceKind := protocol.SliceKindCollab
+func emitNoteChangeEvent(r *Router, subCtx, taskCtx context.Context, ch chan<- gateway.LiveEvent, name, targetID, changedID string) bool {
+	if targetID != "" && changedID != "*" && changedID != targetID {
+		return true
+	}
+	var data json.RawMessage
+	if targetID != "" {
+		if n, apiErr := r.d.note.Get(taskCtx, targetID); apiErr == nil {
+			data, _ = json.Marshal(n)
+		}
+	}
+	if len(data) == 0 {
+		data, _ = json.Marshal(struct {
+			NoteID string `json:"noteId"`
+			Event  string `json:"event"`
+		}{NoteID: changedID, Event: name})
+	}
+	return sendSubscriptionEvent(subCtx, taskCtx, ch, name, data)
+}
+
+func subscriptionSliceKind(id protocol.SubscriptionId) protocol.SliceKind {
 	switch id {
 	case protocol.SubscriptionChannelFollow, protocol.SubscriptionChannelReports:
-		sliceKind = protocol.SliceKindCollab
+		return protocol.SliceKindCollab
 	case protocol.SubscriptionSessionWatch:
-		sliceKind = protocol.SliceKindSessions
+		return protocol.SliceKindSessions
 	case protocol.SubscriptionIssueWatch:
-		sliceKind = protocol.SliceKindBoard
+		return protocol.SliceKindBoard
+	default:
+		return protocol.SliceKindCollab
 	}
+}
 
-	buildFilteredPayload := func() (int64, json.RawMessage, bool) {
-		if sliceKind == protocol.SliceKindCollab {
-			return r.channelSubscriptionPayload(subCtx, caller, targetID)
-		}
-		raw, found := r.d.store.Feed.SnapshotRaw(sliceKind)
-		if !found {
-			return 0, nil, false
-		}
-		if targetID == "" {
-			return raw.Seq, json.RawMessage(raw.JSON), true
-		}
-		switch id {
-		case protocol.SubscriptionIssueWatch:
-			snap := r.d.store.Feed.Board().Load()
-			if snap == nil {
-				return 0, nil, false
-			}
-			for _, iss := range snap.Data.Issues {
-				if iss.Id == targetID {
-					b, _ := json.Marshal(iss)
-					return snap.Seq, b, true
-				}
-			}
-			return snap.Seq, nil, false
-		case protocol.SubscriptionSessionWatch:
-			snap := r.d.store.Feed.Sessions().Load()
-			if snap == nil {
-				return 0, nil, false
-			}
-			for _, sv := range snap.Data.Sessions {
-				if sv.Id == targetID {
-					b, _ := json.Marshal(sv)
-					return snap.Seq, b, true
-				}
-			}
-			return snap.Seq, nil, false
-		default:
-			return raw.Seq, json.RawMessage(raw.JSON), true
+func buildSliceSubscriptionPayload(
+	r *Router,
+	subCtx context.Context,
+	caller gateway.CallerContext,
+	id protocol.SubscriptionId,
+	sliceKind protocol.SliceKind,
+	targetID string,
+) (int64, json.RawMessage, bool) {
+	if sliceKind == protocol.SliceKindCollab {
+		return r.channelSubscriptionPayload(subCtx, caller, targetID)
+	}
+	raw, found := r.d.store.Feed.SnapshotRaw(sliceKind)
+	if !found {
+		return 0, nil, false
+	}
+	if targetID == "" {
+		return raw.Seq, json.RawMessage(raw.JSON), true
+	}
+	switch id {
+	case protocol.SubscriptionIssueWatch:
+		return marshalBoardIssueSnapshot(r, targetID)
+	case protocol.SubscriptionSessionWatch:
+		return marshalSessionSnapshot(r, targetID)
+	default:
+		return raw.Seq, json.RawMessage(raw.JSON), true
+	}
+}
+
+func marshalBoardIssueSnapshot(r *Router, targetID string) (int64, json.RawMessage, bool) {
+	snap := r.d.store.Feed.Board().Load()
+	if snap == nil {
+		return 0, nil, false
+	}
+	for _, iss := range snap.Data.Issues {
+		if iss.Id == targetID {
+			b, _ := json.Marshal(iss)
+			return snap.Seq, b, true
 		}
 	}
+	return snap.Seq, nil, false
+}
 
+func marshalSessionSnapshot(r *Router, targetID string) (int64, json.RawMessage, bool) {
+	snap := r.d.store.Feed.Sessions().Load()
+	if snap == nil {
+		return 0, nil, false
+	}
+	for _, sv := range snap.Data.Sessions {
+		if sv.Id == targetID {
+			b, _ := json.Marshal(sv)
+			return snap.Seq, b, true
+		}
+	}
+	return snap.Seq, nil, false
+}
+
+func startSliceSubscription(
+	r *Router,
+	subCtx context.Context,
+	cancel func(),
+	caller gateway.CallerContext,
+	ch chan gateway.LiveEvent,
+	id protocol.SubscriptionId,
+	name, targetID string,
+) {
+	sliceKind := subscriptionSliceKind(id)
 	wake, unsub, _ := r.d.store.Feed.SubscribeKind(sliceKind)
 	r.d.store.Tasks.Go("sub."+name, func(taskCtx context.Context) {
 		defer close(ch)
@@ -279,27 +316,7 @@ func (r *Router) Subscribe(ctx context.Context, caller gateway.CallerContext, na
 		defer cancel()
 
 		var lastSeq int64 = -1
-		emitIfChanged := func() bool {
-			seq, data, ok := buildFilteredPayload()
-			if !ok && sliceKind == protocol.SliceKindCollab && caller.Principal.Kind == gateway.PrincipalTeamUser {
-				// The target was removed or is no longer visible to this subscriber.
-				return false
-			}
-			if !ok || seq <= lastSeq || len(data) == 0 {
-				return true
-			}
-			lastSeq = seq
-			select {
-			case ch <- gateway.LiveEvent{Event: name, Data: data}:
-				return true
-			case <-subCtx.Done():
-				return false
-			case <-taskCtx.Done():
-				return false
-			}
-		}
-
-		if !emitIfChanged() {
+		if !emitSliceSubscriptionIfChanged(r, subCtx, taskCtx, caller, ch, id, sliceKind, name, targetID, &lastSeq) {
 			return
 		}
 		for {
@@ -312,13 +329,34 @@ func (r *Router) Subscribe(ctx context.Context, caller gateway.CallerContext, na
 				if !open {
 					return
 				}
-				if !emitIfChanged() {
+				if !emitSliceSubscriptionIfChanged(r, subCtx, taskCtx, caller, ch, id, sliceKind, name, targetID, &lastSeq) {
 					return
 				}
 			}
 		}
 	})
-	return ch, cancel, nil
+}
+
+func emitSliceSubscriptionIfChanged(
+	r *Router,
+	subCtx, taskCtx context.Context,
+	caller gateway.CallerContext,
+	ch chan<- gateway.LiveEvent,
+	id protocol.SubscriptionId,
+	sliceKind protocol.SliceKind,
+	name, targetID string,
+	lastSeq *int64,
+) bool {
+	seq, data, ok := buildSliceSubscriptionPayload(r, subCtx, caller, id, sliceKind, targetID)
+	if !ok && sliceKind == protocol.SliceKindCollab && caller.Principal.Kind == gateway.PrincipalTeamUser {
+		// The target was removed or is no longer visible to this subscriber.
+		return false
+	}
+	if !ok || seq <= *lastSeq || len(data) == 0 {
+		return true
+	}
+	*lastSeq = seq
+	return sendSubscriptionEvent(subCtx, taskCtx, ch, name, data)
 }
 
 func (r *Router) dispatchNative(ctx context.Context, _ gateway.CallerContext, id protocol.NativeEndpointId, payload json.RawMessage) (json.RawMessage, *protocol.ApiError) {

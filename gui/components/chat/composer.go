@@ -157,8 +157,48 @@ func PromptInput(p design.Palette, props PromptInputProps) {
 		peekSnap = readSnap
 	}
 
-	col := myui.Column().
-		Label("chat-composer").
+	col := bindComposerShortcuts(myui.Column().Label("chat-composer"), props, peekSnap)
+	design.OnKeyOutsideTextIf(col, 0, myui.KeySlash, props.IsInputFocused, props.OnFocusInput).
+		Style(style.NoShrink(true), style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(6, 12, 10, 12), style.Background(p.Page)).
+		Children(func() {
+			innerCol := myui.Column().
+				Style(style.Width(style.Percent(100)), style.MaxWidth(800), style.Gap(6))
+			composerSize := innerCol.Size()
+			// widthTier quantizes live composer width so desktop mount (0 -> 800) stays tier 0
+			// without triggering any post-frame Dynamic rebuild:
+			//   0: >= 560px (or 0 before first layout)
+			//   1: 430..559px (compact footer shortcut hint)
+			//   2: 390..429px (also hide thought-level pill in model trigger)
+			//   3: < 390px    (also compact permission mode trigger & footer labels to icon-only)
+			widthTier := myui.NewMemo(func() uint8 {
+				return composerWidthTier(composerSize.Get().Width)
+			})
+			readTier := widthTier.Get
+			innerCol.Children(func() {
+				renderComposerAutocomplete(p, props, readSnap, func() *myui.TextAreaElement { return input })
+				renderComposerQueuedPrompts(p, props, readSnap)
+				watchComposerMenus(props)
+				renderComposerCard(p, props, readSnap, peekSnap, readTier, func(el *myui.TextAreaElement) { input = el })
+				renderComposerFooter(p, props, readSnap, readTier)
+			})
+		})
+}
+
+func composerWidthTier(w float32) uint8 {
+	switch {
+	case w <= 0 || w >= 560:
+		return 0
+	case w >= 430:
+		return 1
+	case w >= 390:
+		return 2
+	default:
+		return 3
+	}
+}
+
+func bindComposerShortcuts(col myui.Element, props PromptInputProps, peekSnap func() ComposerSnapshot) myui.Element {
+	return col.
 		OnShortcut(myui.Cmd, myui.KeyL, func() {
 			if props.OnFocusInput != nil {
 				props.OnFocusInput()
@@ -205,255 +245,267 @@ func PromptInput(p design.Palette, props PromptInputProps) {
 			}
 		}).
 		OnKey(func(ev myui.KeyEvent) bool {
-			if ev.Mods != 0 || ev.Key != myui.KeyEscape {
-				return false
-			}
-			if (props.ModelMenuSig != nil && props.ModelMenuSig.Peek()) ||
-				(props.ModeMenuSig != nil && props.ModeMenuSig.Peek()) {
-				return false
-			}
-			if props.OnClosePopovers != nil && props.OnClosePopovers() {
-				return true
-			}
-			return props.OnEscapeStop != nil && props.OnEscapeStop()
+			return handleComposerEscapeKey(ev, props)
 		})
-	design.OnKeyOutsideTextIf(col, 0, myui.KeySlash, props.IsInputFocused, props.OnFocusInput).
-		Style(style.NoShrink(true), style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(6, 12, 10, 12), style.Background(p.Page)).
+}
+
+func handleComposerEscapeKey(ev myui.KeyEvent, props PromptInputProps) bool {
+	if ev.Mods != 0 || ev.Key != myui.KeyEscape {
+		return false
+	}
+	if (props.ModelMenuSig != nil && props.ModelMenuSig.Peek()) ||
+		(props.ModeMenuSig != nil && props.ModeMenuSig.Peek()) {
+		return false
+	}
+	if props.OnClosePopovers != nil && props.OnClosePopovers() {
+		return true
+	}
+	return props.OnEscapeStop != nil && props.OnEscapeStop()
+}
+
+func renderComposerAutocomplete(
+	p design.Palette,
+	props PromptInputProps,
+	readSnap func() ComposerSnapshot,
+	getInput func() *myui.TextAreaElement,
+) {
+	myui.Dynamic(func() {
+		snap := readSnap()
+		draft := props.DraftSig.Get()
+		if snap.Compacted && draft == "" {
+			design.Text(locales.ChatCompactDone(), design.RoleCaption, p, style.TextColor(p.Leaf)).Label("chat-compact-result")
+		}
+		if snap.AutocompleteDismissed != "" && snap.AutocompleteDismissed == draft {
+			return
+		}
+		renderComposerAutocompleteMenu(p, props, snap, draft, getInput)
+	})
+}
+
+func renderComposerAutocompleteMenu(
+	p design.Palette,
+	props PromptInputProps,
+	snap ComposerSnapshot,
+	draft string,
+	getInput func() *myui.TextAreaElement,
+) {
+	if sq, ok := SlashQuery(draft); ok {
+		SlashMenu(p, composerCommands(snap, sq), snap.AutocompleteIdx, func(item SlashItem) {
+			if props.OnExecuteSlash != nil {
+				props.OnExecuteSlash(item)
+			}
+		})
+		return
+	}
+	if mq, ok := MentionQuery(draft); ok {
+		MentionMenu(p, FilterMentionFiles(snap.MentionFiles, mq, 8), snap.MentionGitStatus, snap.AutocompleteIdx, func(item MentionFileItem) {
+			SetComposerText(getInput(), ApplyMention(props.DraftSig.Peek(), item.Path))
+			if props.OnResetAutocomplete != nil {
+				props.OnResetAutocomplete()
+			}
+		})
+		return
+	}
+	if hq, ok := HashQuery(draft); ok {
+		HashRefMenu(p, FilterHashRefs(snap.HashRefs, hq, 8), snap.AutocompleteIdx, func(item HashRefItem) {
+			SetComposerText(getInput(), ApplyHashReference(props.DraftSig.Peek(), item.Token))
+			if props.OnResetAutocomplete != nil {
+				props.OnResetAutocomplete()
+			}
+		})
+	}
+}
+
+func renderComposerCard(
+	p design.Palette,
+	props PromptInputProps,
+	readSnap, peekSnap func() ComposerSnapshot,
+	readTier func() uint8,
+	onInput func(*myui.TextAreaElement),
+) {
+	composerDragOver := myui.NewSignal(false)
+	composerCard := myui.Column().
+		Label("chat-composer-card").
+		Style(
+			style.Width(style.Percent(100)),
+			style.Radius(14),
+			style.Background(func() style.Color {
+				if composerDragOver.Get() {
+					return p.Selected
+				}
+				return p.Elevated
+			}),
+			style.BorderWidth(1),
+			style.BorderColor(func() style.Color {
+				if composerDragOver.Get() {
+					return p.Accent
+				}
+				if props.FocusedSig != nil && props.FocusedSig.Get() {
+					return p.Focus
+				}
+				return p.LineStrong
+			}),
+			style.Shadow(style.BoxShadow{X: 0, Y: 2, Blur: 10, Color: p.Raise}),
+			style.Overflow(style.Clip),
+		)
+	BindPathDropTarget(composerCard, composerDragOver, props.OnDropPaths).
 		Children(func() {
-			innerCol := myui.Column().
-				Style(style.Width(style.Percent(100)), style.MaxWidth(800), style.Gap(6))
-			composerSize := innerCol.Size()
-			// widthTier quantizes live composer width so desktop mount (0 -> 800) stays tier 0
-			// without triggering any post-frame Dynamic rebuild:
-			//   0: >= 560px (or 0 before first layout)
-			//   1: 430..559px (compact footer shortcut hint)
-			//   2: 390..429px (also hide thought-level pill in model trigger)
-			//   3: < 390px    (also compact permission mode trigger & footer labels to icon-only)
-			widthTier := myui.NewMemo(func() uint8 {
-				w := composerSize.Get().Width
-				switch {
-				case w <= 0 || w >= 560:
-					return 0
-				case w >= 430:
-					return 1
-				case w >= 390:
-					return 2
-				default:
-					return 3
+			myui.Show(composerDragOver.Get, func() {
+				renderComposerDropHint(p, peekSnap)
+			})
+			renderComposerQuoteStrip(p, props, readSnap)
+			renderComposerEditingBanner(p, props, readSnap)
+			renderComposerAttachmentsAndHints(p, props, readSnap)
+			onInput(mountComposerTextArea(p, props, readSnap, peekSnap))
+			renderComposerToolbar(p, props, readSnap, readTier)
+		})
+}
+
+func renderComposerDropHint(p design.Palette, peekSnap func() ComposerSnapshot) {
+	snap := peekSnap()
+	hint := design.PickLocale(snap.Zh, "松手放入文件、文件夹、图片或文档（大文件仅引用路径）", "Drop files, folders, images, or documents (large files link by path)")
+	myui.Row().
+		Label("chat-composer-drop-hint").
+		Style(style.Width(style.Percent(100)), style.Padding(5, 12, 5, 12), style.Gap(6), style.Align(style.Center), style.Background(p.Selected), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Accent.Alpha(0.35))).
+		Children(func() {
+			design.Icon("attach", 12, p.Accent)
+			design.Text(hint, design.RoleCaption, p, style.TextColor(p.Accent), style.SingleLine(true))
+		})
+}
+
+func renderComposerQuoteStrip(p design.Palette, props PromptInputProps, readSnap func() ComposerSnapshot) {
+	myui.Dynamic(func() {
+		snap := readSnap()
+		qText := strings.TrimSpace(snap.QuoteText)
+		qSource := snap.QuoteSource
+		if qText == "" {
+			qText = strings.TrimSpace(props.QuoteText)
+			qSource = props.QuoteSource
+		}
+		if qText == "" {
+			return
+		}
+		ContextQuote(p, ContextQuoteProps{
+			Text:    qText,
+			Source:  qSource,
+			Zh:      snap.Zh,
+			OnClear: props.OnClearQuote,
+		})
+	})
+}
+
+func renderComposerEditingBanner(p design.Palette, props PromptInputProps, readSnap func() ComposerSnapshot) {
+	myui.Dynamic(func() {
+		snap := readSnap()
+		if snap.SteerMemberLabel != "" {
+			CrewSteerBanner(p, snap.SteerMemberLabel, snap.SteerMemberRuntime, snap.SteerMemberRunning, snap.Zh, props.OnCancelSteer)
+		}
+		if snap.EditingSeq <= 0 {
+			return
+		}
+		lbl := design.PickLocale(snap.Zh, "正在编辑历史消息", "Editing message")
+		if snap.EditingPreview != "" {
+			lbl += " · " + snap.EditingPreview
+		}
+		myui.Row().
+			Label("chat-editing-banner").
+			Style(style.Width(style.Percent(100)), style.Padding(5, 10, 5, 12), style.Gap(6), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Background(p.Side), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line)).
+			Children(func() {
+				myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(5)).Children(func() {
+					design.Icon("edit", 11.5, p.Accent)
+					design.Text(lbl, design.RoleCaption, p, style.TextColor(p.Muted), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+				})
+				if props.OnCancelEditing != nil {
+					design.CompactIconButton("close", locales.CommonCancel(), design.CompactToneDefault, p).
+						Label("chat-editing-cancel").
+						OnClick(props.OnCancelEditing)
 				}
 			})
-			readTier := widthTier.Get
-			innerCol.Children(func() {
-				// 1. Contextual /, @, # autocomplete popovers
-				myui.Dynamic(func() {
-					snap := readSnap()
-					draft := props.DraftSig.Get()
-					if snap.Compacted && draft == "" {
-						design.Text(locales.ChatCompactDone(), design.RoleCaption, p, style.TextColor(p.Leaf)).Label("chat-compact-result")
-					}
-					if snap.AutocompleteDismissed != "" && snap.AutocompleteDismissed == draft {
-						return
-					}
-					if sq, ok := SlashQuery(draft); ok {
-						SlashMenu(p, composerCommands(snap, sq), snap.AutocompleteIdx, func(item SlashItem) {
-							if props.OnExecuteSlash != nil {
-								props.OnExecuteSlash(item)
-							}
-						})
-					} else if mq, ok := MentionQuery(draft); ok {
-						MentionMenu(p, FilterMentionFiles(snap.MentionFiles, mq, 8), snap.MentionGitStatus, snap.AutocompleteIdx, func(item MentionFileItem) {
-							SetComposerText(input, ApplyMention(props.DraftSig.Peek(), item.Path))
-							if props.OnResetAutocomplete != nil {
-								props.OnResetAutocomplete()
-							}
-						})
-					} else if hq, ok := HashQuery(draft); ok {
-						HashRefMenu(p, FilterHashRefs(snap.HashRefs, hq, 8), snap.AutocompleteIdx, func(item HashRefItem) {
-							SetComposerText(input, ApplyHashReference(props.DraftSig.Peek(), item.Token))
-							if props.OnResetAutocomplete != nil {
-								props.OnResetAutocomplete()
-							}
-						})
-					}
-				})
+	})
+}
 
-				// 2. Queued follow-up messages strip while agent turn is running
-				renderComposerQueuedPrompts(p, props, readSnap)
-
-				watchComposerMenus(props)
-
-				// 3. Unified elevated floating composer card
-				composerDragOver := myui.NewSignal(false)
-				composerCard := myui.Column().
-					Label("chat-composer-card").
-					Style(
-						style.Width(style.Percent(100)),
-						style.Radius(14),
-						style.Background(func() style.Color {
-							if composerDragOver.Get() {
-								return p.Selected
-							}
-							return p.Elevated
-						}),
-						style.BorderWidth(1),
-						style.BorderColor(func() style.Color {
-							if composerDragOver.Get() {
-								return p.Accent
-							}
-							if props.FocusedSig != nil && props.FocusedSig.Get() {
-								return p.Focus
-							}
-							return p.LineStrong
-						}),
-						style.Shadow(style.BoxShadow{X: 0, Y: 2, Blur: 10, Color: p.Raise}),
-						style.Overflow(style.Clip),
-					)
-				BindPathDropTarget(composerCard, composerDragOver, props.OnDropPaths).
-					Children(func() {
-						myui.Show(composerDragOver.Get, func() {
-							snap := peekSnap()
-							hint := design.PickLocale(snap.Zh, "松手放入文件、文件夹、图片或文档（大文件仅引用路径）", "Drop files, folders, images, or documents (large files link by path)")
-							myui.Row().
-								Label("chat-composer-drop-hint").
-								Style(style.Width(style.Percent(100)), style.Padding(5, 12, 5, 12), style.Gap(6), style.Align(style.Center), style.Background(p.Selected), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Accent.Alpha(0.35))).
-								Children(func() {
-									design.Icon("attach", 12, p.Accent)
-									design.Text(hint, design.RoleCaption, p, style.TextColor(p.Accent), style.SingleLine(true))
-								})
-						})
-						// Quoted prose/code/file-range reference strip
-						myui.Dynamic(func() {
-							snap := readSnap()
-							qText := strings.TrimSpace(snap.QuoteText)
-							qSource := snap.QuoteSource
-							if qText == "" {
-								qText = strings.TrimSpace(props.QuoteText)
-								qSource = props.QuoteSource
-							}
-							if qText == "" {
-								return
-							}
-							ContextQuote(p, ContextQuoteProps{
-								Text:    qText,
-								Source:  qSource,
-								Zh:      snap.Zh,
-								OnClear: props.OnClearQuote,
-							})
-						})
-
-						// Editing message or targeted Crew Steer banner
-						myui.Dynamic(func() {
-							snap := readSnap()
-							if snap.SteerMemberLabel != "" {
-								CrewSteerBanner(p, snap.SteerMemberLabel, snap.SteerMemberRuntime, snap.SteerMemberRunning, snap.Zh, props.OnCancelSteer)
-							}
-							if snap.EditingSeq <= 0 {
-								return
-							}
-							lbl := design.PickLocale(snap.Zh, "正在编辑历史消息", "Editing message")
-							if snap.EditingPreview != "" {
-								lbl += " · " + snap.EditingPreview
-							}
-							myui.Row().
-								Label("chat-editing-banner").
-								Style(style.Width(style.Percent(100)), style.Padding(5, 10, 5, 12), style.Gap(6), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Background(p.Side), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line)).
-								Children(func() {
-									myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(5)).Children(func() {
-										design.Icon("edit", 11.5, p.Accent)
-										design.Text(lbl, design.RoleCaption, p, style.TextColor(p.Muted), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
-									})
-									if props.OnCancelEditing != nil {
-										design.CompactIconButton("close", locales.CommonCancel(), design.CompactToneDefault, p).
-											Label("chat-editing-cancel").
-											OnClick(props.OnCancelEditing)
-									}
-								})
-						})
-
-						// Attachments, smart pasted snippets, and double-Esc stop hint
-						myui.Dynamic(func() {
-							snap := readSnap()
-							draft := props.DraftSig.Get()
-							AttachmentStrip(p, snap.Attachments, draft, func(part DraftInlinePart) {
-								props.DraftSig.Set(RemoveDraftPart(props.DraftSig.Get(), part.Token))
-								if props.OnResetAutocomplete != nil {
-									props.OnResetAutocomplete()
-								}
-							}, props.OnRemoveAttachment)
-							PastedSnippetStrip(p, snap.PastedSnippets, props.OnToggleSnippet, props.OnRemoveSnippet)
-							if snap.Working && snap.EscStopArmed {
-								msg := design.PickLocale(snap.Zh, "再按一次 Esc 停止当前轮次", "Press Esc again to stop current turn")
-								myui.Row().Label("chat-esc-stop-hint").Style(style.Width(style.Percent(100)), style.Padding(4, 12, 4, 12), style.Gap(6), style.Align(style.Center), style.Background(p.WarnSoft), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line)).Children(func() {
-									design.Icon("stop", 11, p.WarnInk)
-									design.Text(msg, design.RoleCaption, p, style.TextColor(p.WarnInk))
-								})
-							}
-						})
-
-						// Persistent multi-line BareTextArea
-						inp := design.BareTextArea(props.DraftSig, p)
-						input = inp
-						if props.OnBindInput != nil {
-							props.OnBindInput(inp)
-						}
-						inp.Lines(1, 6)
-						if props.OnPaste != nil {
-							inp.OnPaste(props.OnPaste)
-						}
-						inp.Placeholder(func() string {
-							snap := readSnap()
-							if snap.Working {
-								return locales.ChatSteerTheCurrentRun()
-							}
-							rtName := snap.RuntimeDisplayName
-							if rtName == "" {
-								rtName = "Antigravity"
-							}
-							return fmt.Sprintf(locales.ChatMessageSForCommands(), rtName)
-						})
-						inp.OnFocus(func(in bool) {
-							if props.FocusedSig != nil {
-								props.FocusedSig.Set(in)
-							}
-							if props.OnFocusChange != nil {
-								props.OnFocusChange(in)
-							}
-						})
-						inp.OnChange(func() {
-							if props.OnDraftChange != nil {
-								props.OnDraftChange(props.DraftSig.Peek())
-							}
-						})
-						inp.OnSubmit(func() {
-							if inp.Composing() {
-								return
-							}
-							if props.OnSubmit != nil {
-								props.OnSubmit()
-							}
-						})
-						inp.OnTextKey(func(ev myui.TextKey) bool {
-							return handleComposerTextKey(inp, ev, props, peekSnap)
-						})
-						inp.Label("chat-composer-input").Style(
-							style.Width(style.Percent(100)),
-							style.MinWidth(0),
-							style.MinHeight(48),
-							style.Padding(10, 12, 4, 12),
-							design.FontSans(),
-							style.FontSize(14),
-							style.LineHeight(1.45),
-							style.TextColor(p.Ink),
-							style.Background(style.Transparent),
-							style.BorderWidth(0),
-						)
-
-						renderComposerToolbar(p, props, readSnap, readTier)
-					})
-
-				renderComposerFooter(p, props, readSnap, readTier)
+func renderComposerAttachmentsAndHints(p design.Palette, props PromptInputProps, readSnap func() ComposerSnapshot) {
+	myui.Dynamic(func() {
+		snap := readSnap()
+		draft := props.DraftSig.Get()
+		AttachmentStrip(p, snap.Attachments, draft, func(part DraftInlinePart) {
+			props.DraftSig.Set(RemoveDraftPart(props.DraftSig.Get(), part.Token))
+			if props.OnResetAutocomplete != nil {
+				props.OnResetAutocomplete()
+			}
+		}, props.OnRemoveAttachment)
+		PastedSnippetStrip(p, snap.PastedSnippets, props.OnToggleSnippet, props.OnRemoveSnippet)
+		if snap.Working && snap.EscStopArmed {
+			msg := design.PickLocale(snap.Zh, "再按一次 Esc 停止当前轮次", "Press Esc again to stop current turn")
+			myui.Row().Label("chat-esc-stop-hint").Style(style.Width(style.Percent(100)), style.Padding(4, 12, 4, 12), style.Gap(6), style.Align(style.Center), style.Background(p.WarnSoft), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line)).Children(func() {
+				design.Icon("stop", 11, p.WarnInk)
+				design.Text(msg, design.RoleCaption, p, style.TextColor(p.WarnInk))
 			})
-		})
+		}
+	})
+}
+
+func mountComposerTextArea(
+	p design.Palette,
+	props PromptInputProps,
+	readSnap, peekSnap func() ComposerSnapshot,
+) *myui.TextAreaElement {
+	inp := design.BareTextArea(props.DraftSig, p)
+	if props.OnBindInput != nil {
+		props.OnBindInput(inp)
+	}
+	inp.Lines(1, 6)
+	if props.OnPaste != nil {
+		inp.OnPaste(props.OnPaste)
+	}
+	inp.Placeholder(func() string {
+		snap := readSnap()
+		if snap.Working {
+			return locales.ChatSteerTheCurrentRun()
+		}
+		rtName := snap.RuntimeDisplayName
+		if rtName == "" {
+			rtName = "Antigravity"
+		}
+		return fmt.Sprintf(locales.ChatMessageSForCommands(), rtName)
+	})
+	inp.OnFocus(func(in bool) {
+		if props.FocusedSig != nil {
+			props.FocusedSig.Set(in)
+		}
+		if props.OnFocusChange != nil {
+			props.OnFocusChange(in)
+		}
+	})
+	inp.OnChange(func() {
+		if props.OnDraftChange != nil {
+			props.OnDraftChange(props.DraftSig.Peek())
+		}
+	})
+	inp.OnSubmit(func() {
+		if inp.Composing() {
+			return
+		}
+		if props.OnSubmit != nil {
+			props.OnSubmit()
+		}
+	})
+	inp.OnTextKey(func(ev myui.TextKey) bool {
+		return handleComposerTextKey(inp, ev, props, peekSnap)
+	})
+	inp.Label("chat-composer-input").Style(
+		style.Width(style.Percent(100)),
+		style.MinWidth(0),
+		style.MinHeight(48),
+		style.Padding(10, 12, 4, 12),
+		design.FontSans(),
+		style.FontSize(14),
+		style.LineHeight(1.45),
+		style.TextColor(p.Ink),
+		style.Background(style.Transparent),
+		style.BorderWidth(0),
+	)
+	return inp
 }
 
 func handleComposerTextKey(inp *myui.TextAreaElement, ev myui.TextKey, props ComposerProps, peekSnap func() ComposerSnapshot) bool {
@@ -545,237 +597,6 @@ func handleComposerTextKey(inp *myui.TextAreaElement, ev myui.TextKey, props Com
 	return false
 }
 
-func renderComposerToolbar(p design.Palette, props ComposerProps, readSnap func() ComposerSnapshot, readTier func() uint8) {
-	var initialPermission string
-	tier := func() uint8 {
-		if readTier == nil {
-			return 0
-		}
-		return readTier()
-	}
-	myui.Row().
-		Style(style.Height(36), style.Width(style.Percent(100)), style.Padding(0, 8, 6, 8), style.Gap(4), style.Align(style.Center), style.Justify(style.SpaceBetween)).
-		Children(func() {
-			myui.Dynamic(func() {
-				snap := readSnap()
-				modeIcon, modeLabel, _ := PermissionModeDisplay(snap.PermissionMode, snap.Zh)
-				thoughtLabel := ThoughtDisplayLabel(snap.ActiveEffort, snap.Zh)
-
-				myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(4), style.Overflow(style.Clip)).Children(func() {
-					myui.ButtonBase().
-						Label("chat-attach-file").
-						Tooltip(design.PickLocale(snap.Zh, "附加当前文件", "Attach active file")).
-						Style(style.Width(28), style.Height(28), style.Align(style.Center), style.Justify(style.Center), style.Radius(6), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover)), style.NoShrink(true)).
-						OnClick(func() {
-							if props.OnAttachFile != nil {
-								props.OnAttachFile()
-							}
-						}).
-						Children(func() { design.Icon("attach", 15, p.Muted) })
-
-					modelBg := style.Transparent
-					if snap.ModelMenuOpen {
-						modelBg = p.Selected
-					}
-					modelBtn := myui.ButtonBase().
-						Label("chat-model-select").
-						Tooltip(ModelTriggerTooltip(snap.ModelTriggerLabel, snap.ActiveEffort, snap.Zh)).
-						Style(style.Direction(style.Horizontal), style.Height(28), style.PaddingX(8), style.Gap(6), style.Align(style.Center), style.Radius(6), style.Background(modelBg), style.Cursor(style.CursorPointer), style.Shrink(1), style.MinWidth(0), style.Overflow(style.Clip), style.Hover(style.Background(p.Hover))).
-						OnClick(func() {
-							if props.OnToggleModelMenu != nil {
-								if !snap.ModelMenuOpen {
-									initialPermission = snap.PermissionMode
-								}
-								props.OnToggleModelMenu()
-							}
-						}).
-						Children(func() {
-							design.Ellipsis(snap.ModelTriggerLabel, design.RoleMuted, p, style.Shrink(1), style.MinWidth(0), style.MaxWidth(160))
-							myui.Show(func() bool { return tier() < 2 && snap.ActiveEffort != "" }, func() {
-								myui.Row().Label("chat-thought-level").Style(style.Align(style.Center), style.Gap(2), style.Padding(2, 4, 2, 4), style.Radius(4), style.Background(p.Hover), style.NoShrink(true)).Children(func() {
-									design.Icon("idea", 10, p.Faint)
-									design.Text(thoughtLabel, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
-								})
-							})
-							modelChev := "chevronDown"
-							if snap.ModelMenuOpen {
-								modelChev = "chevronUp"
-							}
-							design.Icon(modelChev, 10, p.Faint)
-						})
-					if props.ModelMenuSig != nil {
-						modelListScroll := myui.NewScrollState()
-						design.Popover(modelBtn, props.ModelMenuSig, design.PopoverOptions{
-							Placement: &myui.Placement{Side: myui.SideTop, Offset: 6},
-						}, func() {
-							myui.Dynamic(func() {
-								cur := readSnap()
-								ModelPopover(p, ModelPopoverProps{
-									PermissionMode:    cur.PermissionMode,
-									PermissionChanged: initialPermission != "" && cur.PermissionMode != initialPermission,
-									Agents:            cur.Agents,
-									Models:            cur.Models, ModelsLoading: cur.ModelsLoading, ModelsFailed: cur.ModelsFailed,
-									EffortLevels:    cur.EffortLevels,
-									ActiveAgentID:   cur.ActiveAgentID,
-									ActiveRuntime:   cur.ActiveRuntime,
-									ActiveModel:     cur.ActiveModel,
-									ActiveEffort:    cur.ActiveEffort,
-									SearchSig:       props.ModelSearchSig,
-									ListScroll:      modelListScroll,
-									Zh:              cur.Zh,
-									OnRefreshAgents: props.OnRefreshAgents,
-									OnSelectAgent:   props.OnSelectAgent,
-									OnSelectModel:   props.OnSelectModel,
-									OnSelectEffort:  props.OnSelectEffort,
-								})
-							})
-						}, p)
-					}
-
-					renderComposerMachineChip(p, props, readSnap, snap, tier)
-
-					modeBg, modeInk := style.Transparent, p.Faint
-					if snap.PermissionMode == "" || snap.PermissionMode == "bypass" {
-						modeLabel = design.PickLocale(snap.Zh, "全放行", "Auto-approve")
-						modeInk = p.WarnInk
-					}
-					if snap.ModeMenuOpen {
-						modeBg = p.Selected
-					}
-					modeBtn := myui.ButtonBase().
-						Label("chat-permission-mode").
-						Tooltip(PermissionTriggerTooltip(snap.PermissionMode, snap.Zh)).
-						Style(
-							style.Direction(style.Horizontal),
-							style.Height(28),
-							style.PaddingX(func() float32 {
-								if tier() >= 3 {
-									return 6
-								}
-								return 8
-							}),
-							style.Gap(4),
-							style.Align(style.Center),
-							style.Justify(style.Center),
-							style.Radius(6),
-							style.Background(modeBg),
-							style.Cursor(style.CursorPointer),
-							style.Shrink(1),
-							style.MinWidth(28),
-							style.Overflow(style.Clip),
-							style.Hover(style.Background(p.Hover)),
-						).
-						OnClick(func() {
-							if props.OnToggleModeMenu != nil {
-								props.OnToggleModeMenu()
-							}
-						}).
-						Children(func() {
-							design.Icon(modeIcon, 12.5, modeInk)
-							myui.Show(func() bool { return tier() < 3 }, func() {
-								design.Ellipsis(modeLabel, design.RoleMuted, p, style.Shrink(1), style.MinWidth(0), style.TextColor(modeInk))
-								modeChev := "chevronDown"
-								if snap.ModeMenuOpen {
-									modeChev = "chevronUp"
-								}
-								design.Icon(modeChev, 10, p.Faint)
-							})
-						})
-					if props.ModeMenuSig != nil {
-						design.Popover(modeBtn, props.ModeMenuSig, design.PopoverOptions{
-							Placement: &myui.Placement{Side: myui.SideTop, Offset: 6},
-						}, func() {
-							myui.Dynamic(func() {
-								cur := readSnap()
-								PermissionPolicyMenu(p, cur.PermissionMode, !cur.UserQuestionsOff, cur.Zh, props.OnSelectPermMode, props.OnToggleUserQuestions)
-							})
-						}, p)
-					}
-				})
-			})
-
-			myui.Dynamic(func() {
-				snap := readSnap()
-				draft := props.DraftSig.Get()
-				canSend := strings.TrimSpace(draft) != "" || len(snap.Attachments) > 0 || len(snap.PastedSnippets) > 0
-				showStop := snap.Working && snap.SessionID != ""
-
-				myui.Row().Style(style.Align(style.Center), style.Gap(4), style.NoShrink(true)).Children(func() {
-					if (len([]rune(strings.TrimSpace(draft))) >= 20 || len(snap.PastedSnippets) > 0) && props.OnClearDraft != nil {
-						design.CompactIconButton("delete", design.PickLocale(snap.Zh, "清空草稿（可撤销）", "Clear draft (undoable)"), design.CompactToneDefault, p).
-							Label("chat-clear-draft").
-							OnClick(props.OnClearDraft)
-					}
-					if snap.Swarm != nil && props.OnToggleSwarm != nil {
-						swBg, dotCol := p.Side, p.Faint
-						if snap.SwarmOpen {
-							swBg = p.Selected
-						}
-						if snap.Swarm.WorkingCount > 0 {
-							dotCol = p.Leaf
-						}
-						myui.ButtonBase().
-							Label("chat-swarm-pill").
-							Tooltip("Swarm").
-							Style(style.Direction(style.Horizontal), style.Height(24), style.PaddingX(6), style.Gap(4), style.Align(style.Center), style.Radius(6), style.Background(swBg), style.BorderWidth(1), style.BorderColor(p.Line), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
-							OnClick(props.OnToggleSwarm).
-							Children(func() {
-								design.StatusDot(6, dotCol)
-								myui.Textf("%d/%d", snap.Swarm.WorkingCount, max(snap.Swarm.ActiveCount, int64(len(snap.Swarm.Members)))).Style(design.FontMono(), style.FontSize(10.5), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink), style.SingleLine(true))
-							})
-					}
-					micBg, micCol := style.Transparent, p.Muted
-					if snap.VoiceRecording {
-						micBg, micCol = p.BadSoft, p.Berry
-					}
-					myui.ButtonBase().
-						Label("chat-voice-dictate").
-						Tooltip(design.PickLocale(snap.Zh, "语音输入", "Voice dictate")).
-						Style(style.Width(28), style.Height(28), style.Align(style.Center), style.Justify(style.Center), style.Radius(6), style.Background(micBg), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
-						OnClick(func() {
-							if props.OnToggleVoice != nil {
-								props.OnToggleVoice()
-							}
-						}).
-						Children(func() { design.Icon("mic", 14.5, micCol) })
-
-					if showStop {
-						myui.ButtonBase().
-							Label("chat-stop").
-							Tooltip(design.PickLocale(snap.Zh, "停止当前轮次", "Stop current turn")).
-							Style(style.Width(28), style.Height(28), style.Align(style.Center), style.Justify(style.Center), style.Radius(6), style.Background(p.Berry), style.BorderWidth(1), style.BorderColor(p.Berry), style.Cursor(style.CursorPointer)).
-							OnClick(func() {
-								if props.OnStop != nil {
-									props.OnStop()
-								}
-							}).
-							Children(func() { design.Icon("stop", 12, p.Page) })
-					}
-					if !showStop || canSend {
-						sendBg, sendBorder, sendIconCol, cursor := p.Hover, style.Transparent, p.Faint, style.CursorDefault
-						if canSend {
-							sendBg, sendBorder, sendIconCol, cursor = p.Accent, p.Accent, p.Page, style.CursorPointer
-						}
-						sendTip := design.PickLocale(snap.Zh, "发送 (Enter)", "Send (Enter)")
-						if showStop && canSend {
-							sendTip = design.PickLocale(snap.Zh, "加入待发队列 (Enter)", "Queue follow-up (Enter)")
-						}
-						sendBtn := myui.ButtonBase().
-							Label("chat-send").
-							Tooltip(sendTip).
-							Style(style.Width(28), style.Height(28), style.Align(style.Center), style.Justify(style.Center), style.Radius(6), style.Background(sendBg), style.BorderWidth(1), style.BorderColor(sendBorder), style.Cursor(cursor))
-						if !canSend {
-							sendBtn.AccessDisabled(true)
-						} else if props.OnSubmit != nil {
-							sendBtn.OnClick(props.OnSubmit)
-						}
-						sendBtn.Children(func() { design.Icon("send", 14, sendIconCol) })
-					}
-				})
-			})
-		})
-}
-
 func watchComposerMenus(props PromptInputProps) {
 	watchMenu := func(sig *myui.Signal[bool], fn func(bool)) {
 		if sig == nil || fn == nil {
@@ -794,209 +615,6 @@ func watchComposerMenus(props PromptInputProps) {
 	watchMenu(props.ModeMenuSig, props.OnModeMenuWatch)
 	watchMenu(props.TelemetryOpenSig, props.OnTelemetryMenuWatch)
 	watchMenu(props.QuotaOpenSig, props.OnQuotaMenuWatch)
-}
-
-func renderComposerFooter(
-	p design.Palette,
-	props ComposerProps,
-	readSnap func() ComposerSnapshot,
-	readTier func() uint8,
-) {
-	tier := func() uint8 {
-		if readTier == nil {
-			return 0
-		}
-		return readTier()
-	}
-
-	myui.Dynamic(func() {
-		snap := readSnap()
-		myui.Row().
-			Label("chat-composer-footer").
-			Style(
-				style.Width(style.Percent(100)),
-				style.MinWidth(0),
-				style.PaddingX(4),
-				style.Gap(8),
-				style.Align(style.Center),
-				style.Justify(style.SpaceBetween),
-				style.Overflow(style.Clip),
-			).
-			Children(func() {
-				myui.Row().
-					Style(style.Grow(1), style.MinWidth(0), style.Overflow(style.Clip), style.Align(style.Center), style.Gap(6)).
-					Children(func() {
-						BranchChip(p, snap.Branch, snap.BranchAdded, snap.BranchRemoved)
-					})
-				myui.Row().
-					Style(style.Shrink(1), style.MinWidth(0), style.Overflow(style.Clip), style.Align(style.Center), style.Gap(6)).
-					Children(func() {
-						ShortcutHint(p, snap.Working, snap.SentCount, snap.ShortcutHintOpen, readTier, snap.Zh, props.OnToggleShortcutHint)
-
-						verboseIcon := "collapseAll"
-						verboseLbl := design.PickLocale(snap.Zh, "简洁", "Concise")
-						verboseTip := design.PickLocale(snap.Zh, "切换过程详细度（简洁折叠 / 详细展开）", "Toggle detailed process view")
-						verboseBg, verboseFg := style.Transparent, p.Faint
-						if snap.VerboseProcess {
-							verboseIcon = "expandAll"
-							verboseLbl = design.PickLocale(snap.Zh, "详细", "Verbose")
-							verboseBg, verboseFg = p.Selected, p.Ink
-						}
-						myui.ButtonBase().
-							Label("chat-verbose-toggle").
-							Tooltip(verboseTip).
-							Style(
-								style.Direction(style.Horizontal),
-								style.Height(22),
-								style.PaddingX(func() float32 {
-									if tier() >= 3 {
-										return 5
-									}
-									return 6
-								}),
-								style.Gap(4),
-								style.Align(style.Center),
-								style.Justify(style.Center),
-								style.Radius(5),
-								style.Background(verboseBg),
-								style.Cursor(style.CursorPointer),
-								style.NoShrink(true),
-								style.Hover(style.Background(p.Hover)),
-							).
-							OnClick(func() {
-								if props.OnToggleVerbose != nil {
-									props.OnToggleVerbose()
-								}
-							}).
-							Children(func() {
-								design.Icon(verboseIcon, 11, verboseFg)
-								myui.Show(func() bool { return tier() < 3 }, func() {
-									design.Text(verboseLbl, design.RoleCaption, p, style.TextColor(verboseFg), style.SingleLine(true))
-								})
-							})
-
-						quotaBg := style.Transparent
-						if snap.QuotaOpen {
-							quotaBg = p.Selected
-						}
-						quotaCol := QuotaToneColor(snap.Quota, p)
-						quotaText := QuotaTriggerText(snap.Quota, snap.Zh, tier() >= 3)
-						quotaBtn := myui.ButtonBase().
-							Label("chat-quota-toggle").
-							Tooltip(design.PickLocale(snap.Zh, "最低剩余额度 ", "Lowest remaining quota ")+snap.Quota.PrimaryWindow+" "+quotaText).
-							Style(
-								style.Direction(style.Horizontal),
-								style.Height(24),
-								style.PaddingX(6),
-								style.Gap(4),
-								style.Align(style.Center),
-								style.Justify(style.Center),
-								style.Radius(12),
-								style.Background(quotaBg),
-								style.Cursor(style.CursorPointer),
-								style.NoShrink(true),
-								style.Hover(style.Background(p.Hover)),
-							).
-							OnClick(func() {
-								if props.OnToggleQuota != nil {
-									props.OnToggleQuota()
-								}
-							}).
-							Children(func() {
-								design.Icon("bolt", 11.5, quotaCol)
-								if quotaText != "" {
-									myui.Text(quotaText).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(quotaCol), style.SingleLine(true))
-								}
-							})
-						if props.QuotaOpenSig != nil {
-							design.Popover(quotaBtn, props.QuotaOpenSig, design.PopoverOptions{
-								Placement: &myui.Placement{Side: myui.SideTop, Align: style.End, Offset: 8},
-							}, func() {
-								myui.Dynamic(func() {
-									cur := readSnap()
-									QuotaPopover(p, cur.Quota, cur.Zh, props.OnRefreshQuota)
-								})
-							}, p)
-						}
-
-						pct := snap.Telemetry.ContextPct
-						ringBg, ringCol := style.Transparent, p.Muted
-						if snap.TelemetryOpen {
-							ringBg = p.Selected
-						}
-						if pct >= 90 {
-							ringCol = p.Berry
-						} else if pct >= 75 {
-							ringCol = p.Wheat
-						}
-						hasUsage := snap.Telemetry.Turns > 0 || snap.Telemetry.ContextUsed > 0
-						cacheHitPct := snap.Telemetry.CacheHitPct
-						zh := snap.Zh
-						telBtn := myui.ButtonBase().
-							Label("chat-telemetry-toggle").
-							Tooltip(locales.ChatContextWindow()).
-							Style(
-								style.Direction(style.Horizontal),
-								style.Height(24),
-								style.PaddingX(6),
-								style.Gap(5),
-								style.Align(style.Center),
-								style.Justify(style.Center),
-								style.Radius(12),
-								style.Background(ringBg),
-								style.Cursor(style.CursorPointer),
-								style.NoShrink(true),
-								style.Hover(style.Background(p.Hover)),
-							).
-							OnClick(func() {
-								if props.OnToggleTelemetry != nil {
-									props.OnToggleTelemetry()
-								}
-							}).
-							Children(func() {
-								myui.Box().Style(style.Width(14), style.Height(14)).Draw(func(painter *myui.Painter, r myui.Rect) {
-									cx, cy := r.X+r.W/2, r.Y+r.H/2
-									var bgRing myui.Path
-									bgRing.Circle(cx, cy, 5)
-									painter.StrokePath(&bgRing, 1.75, p.LineStrong)
-									if pct > 0 {
-										steps := max(1, int(math.Round(float64(pct)/100.0*14.0)))
-										var arc myui.Path
-										for i := range steps + 1 {
-											ang := -math.Pi/2 + (2*math.Pi*float64(i))/14.0
-											x := cx + float32(5*math.Cos(ang))
-											y := cy + float32(5*math.Sin(ang))
-											if i == 0 {
-												arc.MoveTo(x, y)
-											} else {
-												arc.LineTo(x, y)
-											}
-										}
-										painter.StrokePath(&arc, 1.75, ringCol)
-									}
-								})
-								if hasUsage {
-									myui.Text(func() string {
-										if cacheHitPct > 0 && tier() < 3 {
-											return design.PickLocale(zh, fmt.Sprintf("%d%% · 缓存 %d%%", pct, cacheHitPct), fmt.Sprintf("%d%% · %d%% hit", pct, cacheHitPct))
-										}
-										return fmt.Sprintf("%d%%", pct)
-									}).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(ringCol), style.SingleLine(true))
-								}
-							})
-						if props.TelemetryOpenSig != nil {
-							design.Popover(telBtn, props.TelemetryOpenSig, design.PopoverOptions{
-								Placement: &myui.Placement{Side: myui.SideTop, Align: style.End, Offset: 8},
-							}, func() {
-								myui.Dynamic(func() {
-									cur := readSnap()
-									TelemetryPopoverContent(p, cur.Telemetry, cur.LastTurnMs, cur.Zh, cur.SessionID != "", props.OnCompactContext)
-								})
-							}, p)
-						}
-					})
-			})
-	})
 }
 
 func renderComposerQueuedPrompts(p design.Palette, props PromptInputProps, readSnap func() ComposerSnapshot) {

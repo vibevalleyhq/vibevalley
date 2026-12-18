@@ -1188,20 +1188,9 @@ func (t *ChildActivityTracker) OnToolUpdate(parentSessionID string, update json.
 		return false, nil
 	}
 	title, _ := getObjString(obj, "title")
-	if t.calls == nil {
-		t.calls = make(map[string]*childCallState)
-	}
-	state, exists := t.calls[callID]
-	if !exists {
-		tool, okTool := classifyChildTool(title)
-		if !okTool {
-			return false, nil
-		}
-		state = &childCallState{
-			tool:  tool,
-			input: json.RawMessage("null"),
-		}
-		t.calls[callID] = state
+	state := t.lookupOrRegisterChildCall(callID, title)
+	if state == nil {
+		return false, nil
 	}
 	if rawInput, has := obj["rawInput"]; has && !isEmptyInput(rawInput) {
 		state.input = cloneRaw(rawInput)
@@ -1210,181 +1199,272 @@ func (t *ChildActivityTracker) OnToolUpdate(parentSessionID string, update json.
 	status, _ := getObjString(obj, "status")
 	terminal := status == "completed" || status == "failed" || status == "cancelled"
 	inObj := decodeJSONObj(state.input)
-	var events []core.EventKind
-
-	switch state.tool {
-	case childToolSwarm:
-		action, hasAction := firstNonEmptyStr(inObj, "action")
-		if !state.emittedStart && hasAction {
-			state.emittedStart = true
-			switch action {
-			case "add":
-				baseName, okName := firstNonEmptyStr(inObj, "name")
-				if !okName {
-					baseName = callID
-				}
-				var brief *string
-				if b, okB := firstNonEmptyStr(inObj, "brief"); okB {
-					trunc := truncateUTF8Head(stripInlineDataImages(b), 1024)
-					brief = &trunc
-				}
-				tasksArr := decodeJSONArray(inObj["tasks"])
-				count := uint64(1)
-				if nVal, okN := decodeJSONUint64(inObj["n"]); okN {
-					count = nVal
-				}
-				type spawnedWorker struct {
-					name string
-					task *string
-				}
-				var spawned []spawnedWorker
-				if len(tasksArr) > 0 {
-					for idx, item := range tasksArr {
-						worker := fmt.Sprintf("%s-%d", baseName, idx+1)
-						sliceTask := ""
-						if s, okS := decodeJSONString(item); okS {
-							sliceTask = strings.TrimSpace(s)
-						}
-						var task *string
-						switch {
-						case sliceTask != "" && brief != nil:
-							v := truncateUTF8Head(sliceTask+": "+*brief, 1024)
-							task = &v
-						case sliceTask != "":
-							v := sliceTask
-							task = &v
-						case brief != nil:
-							v := *brief
-							task = &v
-						}
-						spawned = append(spawned, spawnedWorker{name: worker, task: task})
-					}
-				} else if count > 1 {
-					limit := min(count, 16)
-					for i := uint64(1); i <= limit; i++ {
-						var task *string
-						if brief != nil {
-							v := *brief
-							task = &v
-						}
-						spawned = append(spawned, spawnedWorker{
-							name: fmt.Sprintf("%s-%d", baseName, i),
-							task: task,
-						})
-					}
-				} else {
-					spawned = append(spawned, spawnedWorker{name: baseName, task: brief})
-				}
-				for _, w := range spawned {
-					agentName := w.name
-					events = append(events,
-						core.EventKind{
-							Type:           core.EventSubagentSpawned,
-							ParentThreadID: parentSessionID,
-							ThreadID:       w.name,
-							Task:           w.task,
-							AgentName:      &agentName,
-						},
-						core.EventKind{
-							Type:     core.EventSubagentStatusChanged,
-							ThreadID: w.name,
-							Status:   core.SubagentRunning,
-						},
-					)
-				}
-			case "kill":
-				if target, okT := firstNonEmptyStr(inObj, "name"); okT {
-					events = append(events, core.EventKind{
-						Type:     core.EventSubagentStatusChanged,
-						ThreadID: target,
-						Status:   core.SubagentShutdown,
-					})
-				}
-			}
-		}
-	case childToolInvokeSubagent:
-		hasInput := !isJSONNull(state.input)
-		if !state.emittedStart && (hasInput || status == "in_progress" || terminal) {
-			state.emittedStart = true
-			var agentName *string
-			if n, okN := firstNonEmptyStr(inObj, "agent_type", "agentType", "role", "name", "subagent_type"); okN {
-				nn := n
-				agentName = &nn
-			}
-			var task *string
-			if s, okS := firstNonEmptyStr(inObj, "prompt", "task", "instructions", "description"); okS {
-				tt := truncateUTF8Head(stripInlineDataImages(s), 1024)
-				task = &tt
-			}
-			events = append(events,
-				core.EventKind{
-					Type:           core.EventSubagentSpawned,
-					ParentThreadID: parentSessionID,
-					ThreadID:       callID,
-					Task:           task,
-					AgentName:      agentName,
-				},
-				core.EventKind{
-					Type:     core.EventSubagentStatusChanged,
-					ThreadID: callID,
-					Status:   core.SubagentRunning,
-				},
-			)
-		}
-		if terminal && !state.emittedEnd {
-			state.emittedEnd = true
-			finalStatus := core.SubagentErrored
-			switch status {
-			case "completed":
-				finalStatus = core.SubagentCompleted
-			case "cancelled":
-				finalStatus = core.SubagentInterrupted
-			}
-			events = append(events, core.EventKind{
-				Type:       core.EventSubagentStatusChanged,
-				ThreadID:   callID,
-				Status:     finalStatus,
-				MessageOpt: childOutputSummary(update),
-			})
-		}
-	case childToolSwarmWait:
-		if !terminal && !state.emittedStart {
-			state.emittedStart = true
-			events = append(events, core.EventKind{
-				Type:     core.EventSubagentWait,
-				ThreadID: parentSessionID,
-				CallID:   callID,
-				Targets:  []string{"board"},
-				Waiting:  true,
-			})
-		} else if terminal && !state.emittedEnd {
-			state.emittedEnd = true
-			events = append(events, core.EventKind{
-				Type:     core.EventSubagentWait,
-				ThreadID: parentSessionID,
-				CallID:   callID,
-				Targets:  []string{"board"},
-				Waiting:  false,
-			})
-		}
-	case childToolPostMessage:
-		if !state.emittedStart {
-			if text, okT := firstNonEmptyStr(inObj, "text", "message"); okT {
-				state.emittedStart = true
-				events = append(events, core.EventKind{
-					Type:     core.EventSubagentMessage,
-					ThreadID: "swarm-board",
-					TurnID:   callID,
-					Text:     truncateUTF8Head(stripInlineDataImages(text), 1024),
-				})
-			}
-		}
-	case childToolPassiveSignal:
-		// Tracked as matched child activity without emitting synthetic events.
-	}
+	events := dispatchChildToolUpdate(state, parentSessionID, callID, status, terminal, inObj, update)
 
 	if terminal {
 		delete(t.calls, callID)
 	}
 	return true, events
+}
+
+func (t *ChildActivityTracker) lookupOrRegisterChildCall(callID, title string) *childCallState {
+	if t.calls == nil {
+		t.calls = make(map[string]*childCallState)
+	}
+	if state, exists := t.calls[callID]; exists {
+		return state
+	}
+	tool, okTool := classifyChildTool(title)
+	if !okTool {
+		return nil
+	}
+	state := &childCallState{
+		tool:  tool,
+		input: json.RawMessage("null"),
+	}
+	t.calls[callID] = state
+	return state
+}
+
+func dispatchChildToolUpdate(
+	state *childCallState,
+	parentSessionID, callID, status string,
+	terminal bool,
+	inObj jsonObj,
+	update json.RawMessage,
+) []core.EventKind {
+	switch state.tool {
+	case childToolSwarm:
+		return onSwarmToolUpdate(state, parentSessionID, callID, inObj)
+	case childToolInvokeSubagent:
+		return onInvokeSubagentUpdate(state, parentSessionID, callID, status, terminal, inObj, update)
+	case childToolSwarmWait:
+		return onSwarmWaitUpdate(state, parentSessionID, callID, terminal)
+	case childToolPostMessage:
+		return onPostMessageUpdate(state, callID, inObj)
+	case childToolPassiveSignal:
+		// Tracked as matched child activity without emitting synthetic events.
+		return nil
+	default:
+		return nil
+	}
+}
+
+type spawnedSwarmWorker struct {
+	name string
+	task *string
+}
+
+func onSwarmToolUpdate(state *childCallState, parentSessionID, callID string, inObj jsonObj) []core.EventKind {
+	action, hasAction := firstNonEmptyStr(inObj, "action")
+	if state.emittedStart || !hasAction {
+		return nil
+	}
+	state.emittedStart = true
+	switch action {
+	case "add":
+		return buildSwarmSpawnEvents(parentSessionID, collectSwarmSpawnedWorkers(inObj, callID))
+	case "kill":
+		if target, okT := firstNonEmptyStr(inObj, "name"); okT {
+			return []core.EventKind{{
+				Type:     core.EventSubagentStatusChanged,
+				ThreadID: target,
+				Status:   core.SubagentShutdown,
+			}}
+		}
+	}
+	return nil
+}
+
+func collectSwarmSpawnedWorkers(inObj jsonObj, callID string) []spawnedSwarmWorker {
+	baseName, okName := firstNonEmptyStr(inObj, "name")
+	if !okName {
+		baseName = callID
+	}
+	var brief *string
+	if b, okB := firstNonEmptyStr(inObj, "brief"); okB {
+		trunc := truncateUTF8Head(stripInlineDataImages(b), 1024)
+		brief = &trunc
+	}
+	tasksArr := decodeJSONArray(inObj["tasks"])
+	if len(tasksArr) > 0 {
+		spawned := make([]spawnedSwarmWorker, 0, len(tasksArr))
+		for idx, item := range tasksArr {
+			spawned = append(spawned, spawnedSwarmWorker{
+				name: fmt.Sprintf("%s-%d", baseName, idx+1),
+				task: buildSwarmSliceTask(item, brief),
+			})
+		}
+		return spawned
+	}
+	count := uint64(1)
+	if nVal, okN := decodeJSONUint64(inObj["n"]); okN {
+		count = nVal
+	}
+	if count <= 1 {
+		return []spawnedSwarmWorker{{name: baseName, task: brief}}
+	}
+	limit := min(count, 16)
+	spawned := make([]spawnedSwarmWorker, 0, limit)
+	for i := uint64(1); i <= limit; i++ {
+		spawned = append(spawned, spawnedSwarmWorker{
+			name: fmt.Sprintf("%s-%d", baseName, i),
+			task: cloneOptionalString(brief),
+		})
+	}
+	return spawned
+}
+
+func buildSwarmSliceTask(item json.RawMessage, brief *string) *string {
+	sliceTask := ""
+	if s, okS := decodeJSONString(item); okS {
+		sliceTask = strings.TrimSpace(s)
+	}
+	switch {
+	case sliceTask != "" && brief != nil:
+		v := truncateUTF8Head(sliceTask+": "+*brief, 1024)
+		return &v
+	case sliceTask != "":
+		v := sliceTask
+		return &v
+	case brief != nil:
+		v := *brief
+		return &v
+	default:
+		return nil
+	}
+}
+
+func cloneOptionalString(s *string) *string {
+	if s == nil {
+		return nil
+	}
+	v := *s
+	return &v
+}
+
+func buildSwarmSpawnEvents(parentSessionID string, spawned []spawnedSwarmWorker) []core.EventKind {
+	events := make([]core.EventKind, 0, len(spawned)*2)
+	for _, w := range spawned {
+		agentName := w.name
+		events = append(events,
+			core.EventKind{
+				Type:           core.EventSubagentSpawned,
+				ParentThreadID: parentSessionID,
+				ThreadID:       w.name,
+				Task:           w.task,
+				AgentName:      &agentName,
+			},
+			core.EventKind{
+				Type:     core.EventSubagentStatusChanged,
+				ThreadID: w.name,
+				Status:   core.SubagentRunning,
+			},
+		)
+	}
+	return events
+}
+
+func onInvokeSubagentUpdate(
+	state *childCallState,
+	parentSessionID, callID, status string,
+	terminal bool,
+	inObj jsonObj,
+	update json.RawMessage,
+) []core.EventKind {
+	var events []core.EventKind
+	hasInput := !isJSONNull(state.input)
+	if !state.emittedStart && (hasInput || status == "in_progress" || terminal) {
+		state.emittedStart = true
+		events = append(events, buildInvokeSubagentStartEvents(parentSessionID, callID, inObj)...)
+	}
+	if terminal && !state.emittedEnd {
+		state.emittedEnd = true
+		events = append(events, core.EventKind{
+			Type:       core.EventSubagentStatusChanged,
+			ThreadID:   callID,
+			Status:     subagentTerminalStatus(status),
+			MessageOpt: childOutputSummary(update),
+		})
+	}
+	return events
+}
+
+func buildInvokeSubagentStartEvents(parentSessionID, callID string, inObj jsonObj) []core.EventKind {
+	var agentName *string
+	if n, okN := firstNonEmptyStr(inObj, "agent_type", "agentType", "role", "name", "subagent_type"); okN {
+		nn := n
+		agentName = &nn
+	}
+	var task *string
+	if s, okS := firstNonEmptyStr(inObj, "prompt", "task", "instructions", "description"); okS {
+		tt := truncateUTF8Head(stripInlineDataImages(s), 1024)
+		task = &tt
+	}
+	return []core.EventKind{
+		{
+			Type:           core.EventSubagentSpawned,
+			ParentThreadID: parentSessionID,
+			ThreadID:       callID,
+			Task:           task,
+			AgentName:      agentName,
+		},
+		{
+			Type:     core.EventSubagentStatusChanged,
+			ThreadID: callID,
+			Status:   core.SubagentRunning,
+		},
+	}
+}
+
+func subagentTerminalStatus(status string) core.SubagentStatus {
+	switch status {
+	case "completed":
+		return core.SubagentCompleted
+	case "cancelled":
+		return core.SubagentInterrupted
+	default:
+		return core.SubagentErrored
+	}
+}
+
+func onSwarmWaitUpdate(state *childCallState, parentSessionID, callID string, terminal bool) []core.EventKind {
+	if !terminal && !state.emittedStart {
+		state.emittedStart = true
+		return []core.EventKind{{
+			Type:     core.EventSubagentWait,
+			ThreadID: parentSessionID,
+			CallID:   callID,
+			Targets:  []string{"board"},
+			Waiting:  true,
+		}}
+	}
+	if terminal && !state.emittedEnd {
+		state.emittedEnd = true
+		return []core.EventKind{{
+			Type:     core.EventSubagentWait,
+			ThreadID: parentSessionID,
+			CallID:   callID,
+			Targets:  []string{"board"},
+			Waiting:  false,
+		}}
+	}
+	return nil
+}
+
+func onPostMessageUpdate(state *childCallState, callID string, inObj jsonObj) []core.EventKind {
+	if state.emittedStart {
+		return nil
+	}
+	text, okT := firstNonEmptyStr(inObj, "text", "message")
+	if !okT {
+		return nil
+	}
+	state.emittedStart = true
+	return []core.EventKind{{
+		Type:     core.EventSubagentMessage,
+		ThreadID: "swarm-board",
+		TurnID:   callID,
+		Text:     truncateUTF8Head(stripInlineDataImages(text), 1024),
+	}}
 }

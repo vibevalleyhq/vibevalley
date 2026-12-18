@@ -425,45 +425,7 @@ func (c *SessionCore) emitLocked(frameToken uint64, agentPath []string, kind Eve
 		return "", nil
 	}
 	if len(agentPath) == 0 && c.external() {
-		switch kind.Type {
-		case EventTurnStarted:
-			c.state.Billing.RootUsageSeen = false
-			c.state.Billing.Meter.TurnLocal = nil
-		case EventTurnFinished:
-			var total *TokenTotals
-			if c.state.Billing.RootUsageSeen && c.state.Billing.Meter.Totals != nil {
-				cp := *c.state.Billing.Meter.Totals
-				total = &cp
-			}
-			var delta *TokenTotals
-			if total != nil {
-				if c.state.Billing.Meter.TurnLocal != nil {
-					cp := *c.state.Billing.Meter.TurnLocal
-					delta = &cp
-				} else if c.state.Billing.PreviousTurn != nil {
-					base := *c.state.Billing.PreviousTurn
-					if base.isZero() {
-						cp := *total
-						delta = &cp
-					} else if total.InputTokens >= base.InputTokens && total.OutputTokens >= base.OutputTokens {
-						d := total.Subtract(base)
-						delta = &d
-					}
-				}
-			}
-			if delta != nil {
-				kind.Usage = delta.NativeWithContext(c.state.Billing.Meter.LastContextPair)
-			} else {
-				var u Usage
-				if pair := c.state.Billing.Meter.LastContextPair; pair != nil && pair[0] > 0 && pair[1] > 0 {
-					used, win := pair[0], pair[1]
-					u.ContextUsedTokens = &used
-					u.ContextWindowTokens = &win
-				}
-				kind.Usage = u
-			}
-			c.state.Billing.PreviousTurn = total
-		}
+		applyExternalBillingLocked(c, &kind)
 	}
 	if c.state.Compaction.IsManual() && len(agentPath) == 0 && kind.Type == EventTurnFinished {
 		c.compactEventLocked(false, "completed")
@@ -474,18 +436,10 @@ func (c *SessionCore) emitLocked(frameToken uint64, agentPath []string, kind Eve
 	if agentPath == nil {
 		agentPath = []string{}
 	}
-	if len(agentPath) == 0 && kind.Type == EventError && kind.Failure == nil && strings.TrimSpace(kind.Message) != "" {
-		fd := ParseFailure(kind.Message)
-		kind.Failure = &fd
+	if len(agentPath) == 0 {
+		enrichRootFailureLocked(c, &kind)
 	}
-	if len(agentPath) == 0 && kind.Type == EventTurnFinished && kind.Reason == StopError && kind.Failure == nil {
-		reason := "runtime failed"
-		if c.state.Lifecycle.LastError != nil && strings.TrimSpace(*c.state.Lifecycle.LastError) != "" {
-			reason = *c.state.Lifecycle.LastError
-		}
-		fd := ParseFailure(reason)
-		kind.Failure = &fd
-	}
+
 	ev := Event{
 		Seq:       c.state.EventHub.total,
 		AgentPath: agentPath,
@@ -496,6 +450,7 @@ func (c *SessionCore) emitLocked(frameToken uint64, agentPath []string, kind Eve
 	if len(ev.AgentPath) == 0 && ev.Kind.Type == EventTurnStarted && c.state.Trace.SpanID == "" {
 		c.state.Trace.SpanID = fmt.Sprintf("turn-%d", ev.Seq)
 	}
+
 	sid := c.SessionID()
 	envelope := VoyageRecordFromEvent(sid, &ev)
 	var observed *Event
@@ -503,112 +458,225 @@ func (c *SessionCore) emitLocked(frameToken uint64, agentPath []string, kind Eve
 		cp := ev
 		observed = &cp
 	}
+
 	if len(ev.AgentPath) == 0 {
-		if ev.Kind.Type == EventError {
-			msg := ev.Kind.Message
-			c.state.Lifecycle.LastError = &msg
-		}
-		if ev.Kind.Type == EventTurnStarted {
-			switch c.runtimeID {
-			case "claude", "qwen", "qoder":
-				envelope.FrameType = "user_prompt"
-			case "codex":
-				envelope.FrameType = "turn/start"
-			default:
-				envelope.FrameType = "session/prompt"
-			}
-			if c.state.Trace.InputID != "" && len(envelope.Events) > 0 {
-				if evObj := decodeJSONObj(envelope.Events[0]); evObj != nil {
-					evObj["requestId"] = mustJSON(c.state.Trace.InputID)
-					envelope.Events[0] = mustJSON(evObj)
-				}
-			}
-			c.state.Lifecycle.LastError = nil
-		}
-		if ev.Kind.Type == EventTurnFinished && ev.Kind.Reason == StopError {
-			for i, rawEv := range envelope.Events {
-				evObj := decodeJSONObj(rawEv)
-				if k, ok := getStringField(evObj, "kind"); ok && k == "turn_ended" {
-					outObj := decodeJSONObj(evObj["outcome"])
-					if outObj == nil {
-						outObj = jsonObj{}
-					}
-					reason := "runtime failed"
-					if c.state.Lifecycle.LastError != nil {
-						reason = *c.state.Lifecycle.LastError
-					}
-					fd := ParseFailure(reason)
-					if ev.Kind.Failure != nil {
-						fd = *ev.Kind.Failure
-					}
-					outObj["reason"] = mustJSON(reason)
-					outObj["failure"] = mustJSON(string(fd.Class))
-					outObj["failureDetail"] = mustJSON(fd)
-					evObj["outcome"] = mustJSON(outObj)
-					envelope.Events[i] = mustJSON(evObj)
-					break
-				}
-			}
-		}
+		decorateRootEnvelopeLocked(c, &ev, &envelope)
 	}
-	if ev.Kind.Type == EventSessionEnded && c.state.Lifecycle.ProcessExit != nil {
-		pe := c.state.Lifecycle.ProcessExit
-		envelope.FrameType = "exited"
-		envelope.Marker = mustJSON(struct {
-			Name string `json:"name"`
-		}{Name: "exited"})
-		envelope.Events = []json.RawMessage{mustJSON(struct {
-			Kind   string `json:"kind"`
-			Code   int    `json:"code"`
-			Signal string `json:"signal,omitempty"`
-		}{Kind: "exited", Code: pe.Code, Signal: pe.Signal})}
-	}
+	applyProcessExitEnvelopeLocked(c, &ev, &envelope)
 	if c.external() {
-		filtered := envelope.Events[:0]
-		for _, e := range envelope.Events {
-			if !isUsageEvent(e) {
-				filtered = append(filtered, e)
-			}
-		}
-		envelope.Events = filtered
+		envelope.Events = filterUsageEnvelopeEvents(envelope.Events)
 	}
-	if frameToken != 0 {
-		if frame, ok := c.state.Recording.Frames[frameToken]; ok && slices.Equal(frame.AgentPath, ev.AgentPath) {
-			frame.Events = append(frame.Events, envelope.Events...)
-			frame.NativeEvents = append(frame.NativeEvents, envelope.NativeEvents...)
-			if ev.Kind.Type == EventTurnFinished || ev.Kind.Type == EventSessionEnded {
-				c.flushFrameLocked(frameToken)
-			}
-		} else {
-			if ok && len(frame.NativeEvents) > 0 {
-				c.flushFrameLocked(frameToken)
-			}
-			c.recordLocked(envelope)
-		}
-	} else {
-		c.recordLocked(envelope)
-	}
+	recordEnvelopeLocked(c, frameToken, &ev, envelope)
+
 	if len(ev.AgentPath) == 0 && ev.Kind.Type == EventTurnFinished {
 		c.state.Trace.ClearTurn()
 	}
 	fanoutEvents(&c.state.Subscribers, ev, sid)
 	if ev.Kind.Type == EventSessionEnded {
-		c.state.Lifecycle.Ended = true
-		if c.state.Recording.Recorder != nil {
-			_ = c.state.Recording.Recorder.Close()
-			c.state.Recording.Recorder = nil
-		}
-		for _, ch := range c.state.Recording.RecordSubscribers {
-			close(ch)
-		}
-		c.state.Recording.RecordSubscribers = nil
-		for _, ch := range c.state.Subscribers {
-			close(ch)
-		}
-		c.state.Subscribers = nil
+		closeEndedSessionLocked(c)
 	}
 	c.pushRetainedEventLocked(ev)
 	return sid, observed
+}
+
+func applyExternalBillingLocked(c *SessionCore, kind *EventKind) {
+	switch kind.Type {
+	case EventTurnStarted:
+		c.state.Billing.RootUsageSeen = false
+		c.state.Billing.Meter.TurnLocal = nil
+	case EventTurnFinished:
+		total := currentRootTokenTotalsLocked(c)
+		delta := computeTurnTokenDeltaLocked(c, total)
+		if delta != nil {
+			kind.Usage = delta.NativeWithContext(c.state.Billing.Meter.LastContextPair)
+		} else {
+			kind.Usage = contextOnlyUsage(c.state.Billing.Meter.LastContextPair)
+		}
+		c.state.Billing.PreviousTurn = total
+	}
+}
+
+func currentRootTokenTotalsLocked(c *SessionCore) *TokenTotals {
+	if !c.state.Billing.RootUsageSeen || c.state.Billing.Meter.Totals == nil {
+		return nil
+	}
+	cp := *c.state.Billing.Meter.Totals
+	return &cp
+}
+
+func computeTurnTokenDeltaLocked(c *SessionCore, total *TokenTotals) *TokenTotals {
+	if total == nil {
+		return nil
+	}
+	if c.state.Billing.Meter.TurnLocal != nil {
+		cp := *c.state.Billing.Meter.TurnLocal
+		return &cp
+	}
+	if c.state.Billing.PreviousTurn == nil {
+		return nil
+	}
+	base := *c.state.Billing.PreviousTurn
+	if base.isZero() {
+		cp := *total
+		return &cp
+	}
+	if total.InputTokens >= base.InputTokens && total.OutputTokens >= base.OutputTokens {
+		d := total.Subtract(base)
+		return &d
+	}
+	return nil
+}
+
+func contextOnlyUsage(pair *[2]uint64) Usage {
+	var u Usage
+	if pair != nil && pair[0] > 0 && pair[1] > 0 {
+		used, win := pair[0], pair[1]
+		u.ContextUsedTokens = &used
+		u.ContextWindowTokens = &win
+	}
+	return u
+}
+
+func enrichRootFailureLocked(c *SessionCore, kind *EventKind) {
+	if kind.Type == EventError && kind.Failure == nil && strings.TrimSpace(kind.Message) != "" {
+		fd := ParseFailure(kind.Message)
+		kind.Failure = &fd
+	}
+	if kind.Type == EventTurnFinished && kind.Reason == StopError && kind.Failure == nil {
+		reason := "runtime failed"
+		if c.state.Lifecycle.LastError != nil && strings.TrimSpace(*c.state.Lifecycle.LastError) != "" {
+			reason = *c.state.Lifecycle.LastError
+		}
+		fd := ParseFailure(reason)
+		kind.Failure = &fd
+	}
+}
+
+func decorateRootEnvelopeLocked(c *SessionCore, ev *Event, envelope *VoyageRecord) {
+	switch ev.Kind.Type {
+	case EventError:
+		msg := ev.Kind.Message
+		c.state.Lifecycle.LastError = &msg
+	case EventTurnStarted:
+		envelope.FrameType = turnStartFrameType(c.runtimeID)
+		attachTraceInputID(c.state.Trace.InputID, envelope)
+		c.state.Lifecycle.LastError = nil
+	case EventTurnFinished:
+		if ev.Kind.Reason == StopError {
+			decorateTurnErrorOutcomeLocked(c, ev, envelope)
+		}
+	}
+}
+
+func turnStartFrameType(runtimeID string) string {
+	switch runtimeID {
+	case "claude", "qwen", "qoder":
+		return "user_prompt"
+	case "codex":
+		return "turn/start"
+	default:
+		return "session/prompt"
+	}
+}
+
+func attachTraceInputID(inputID string, envelope *VoyageRecord) {
+	if inputID == "" || len(envelope.Events) == 0 {
+		return
+	}
+	if evObj := decodeJSONObj(envelope.Events[0]); evObj != nil {
+		evObj["requestId"] = mustJSON(inputID)
+		envelope.Events[0] = mustJSON(evObj)
+	}
+}
+
+func decorateTurnErrorOutcomeLocked(c *SessionCore, ev *Event, envelope *VoyageRecord) {
+	for i, rawEv := range envelope.Events {
+		evObj := decodeJSONObj(rawEv)
+		k, ok := getStringField(evObj, "kind")
+		if !ok || k != "turn_ended" {
+			continue
+		}
+		outObj := decodeJSONObj(evObj["outcome"])
+		if outObj == nil {
+			outObj = jsonObj{}
+		}
+		reason := "runtime failed"
+		if c.state.Lifecycle.LastError != nil {
+			reason = *c.state.Lifecycle.LastError
+		}
+		fd := ParseFailure(reason)
+		if ev.Kind.Failure != nil {
+			fd = *ev.Kind.Failure
+		}
+		outObj["reason"] = mustJSON(reason)
+		outObj["failure"] = mustJSON(string(fd.Class))
+		outObj["failureDetail"] = mustJSON(fd)
+		evObj["outcome"] = mustJSON(outObj)
+		envelope.Events[i] = mustJSON(evObj)
+		return
+	}
+}
+
+func applyProcessExitEnvelopeLocked(c *SessionCore, ev *Event, envelope *VoyageRecord) {
+	if ev.Kind.Type != EventSessionEnded || c.state.Lifecycle.ProcessExit == nil {
+		return
+	}
+	pe := c.state.Lifecycle.ProcessExit
+	envelope.FrameType = "exited"
+	envelope.Marker = mustJSON(struct {
+		Name string `json:"name"`
+	}{Name: "exited"})
+	envelope.Events = []json.RawMessage{mustJSON(struct {
+		Kind   string `json:"kind"`
+		Code   int    `json:"code"`
+		Signal string `json:"signal,omitempty"`
+	}{Kind: "exited", Code: pe.Code, Signal: pe.Signal})}
+}
+
+func filterUsageEnvelopeEvents(events []json.RawMessage) []json.RawMessage {
+	filtered := events[:0]
+	for _, e := range events {
+		if !isUsageEvent(e) {
+			filtered = append(filtered, e)
+		}
+	}
+	return filtered
+}
+
+func recordEnvelopeLocked(c *SessionCore, frameToken uint64, ev *Event, envelope VoyageRecord) {
+	if frameToken == 0 {
+		c.recordLocked(envelope)
+		return
+	}
+	frame, ok := c.state.Recording.Frames[frameToken]
+	if ok && slices.Equal(frame.AgentPath, ev.AgentPath) {
+		frame.Events = append(frame.Events, envelope.Events...)
+		frame.NativeEvents = append(frame.NativeEvents, envelope.NativeEvents...)
+		if ev.Kind.Type == EventTurnFinished || ev.Kind.Type == EventSessionEnded {
+			c.flushFrameLocked(frameToken)
+		}
+		return
+	}
+	if ok && len(frame.NativeEvents) > 0 {
+		c.flushFrameLocked(frameToken)
+	}
+	c.recordLocked(envelope)
+}
+
+func closeEndedSessionLocked(c *SessionCore) {
+	c.state.Lifecycle.Ended = true
+	if c.state.Recording.Recorder != nil {
+		_ = c.state.Recording.Recorder.Close()
+		c.state.Recording.Recorder = nil
+	}
+	for _, ch := range c.state.Recording.RecordSubscribers {
+		close(ch)
+	}
+	c.state.Recording.RecordSubscribers = nil
+	for _, ch := range c.state.Subscribers {
+		close(ch)
+	}
+	c.state.Subscribers = nil
 }
 
 func (c *SessionCore) emitWithToken(token uint64, agentPath []string, kind EventKind) {

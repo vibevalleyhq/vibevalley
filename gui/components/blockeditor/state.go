@@ -945,160 +945,189 @@ func newRichIssueDirectory(issues []protocol.Issue) *rich.IssueDirectory {
 	return dir
 }
 
+type richTextBuilder struct {
+	paras []richtext.Paragraph
+	cur   []richtext.Run
+}
+
+func flushRichTextPara(b *richTextBuilder) {
+	b.paras = append(b.paras, richtext.Paragraph{Runs: b.cur})
+	b.cur = nil
+}
+
+func appendRichTextRun(b *richTextBuilder, text string, attr richtext.Attributes) {
+	if text == "" {
+		return
+	}
+	for idx, line := range strings.Split(text, "\n") {
+		if idx > 0 {
+			flushRichTextPara(b)
+		}
+		if line != "" {
+			b.cur = append(b.cur, richtext.Run{Text: line, Attributes: attr})
+		}
+	}
+}
+
+func emitRichTextIssueRef(b *richTextBuilder, num uint32, rawLabel string) {
+	display := fmt.Sprintf("#%d", num)
+	tagPayload := fmt.Sprintf("%d", num)
+	if rawLabel != "" {
+		tagPayload += "|" + rawLabel
+	}
+	b.cur = append(b.cur, richtext.Run{
+		Text:       display,
+		Attributes: richtext.Attributes{Tag: vvRefTagIssuePrefix + tagPayload},
+	})
+}
+
+func emitRichTextNoteRef(b *richTextBuilder, id, label string) {
+	display := label
+	if display == "" {
+		display = id
+	}
+	tagPayload := id
+	if label != "" {
+		tagPayload += "|" + label
+	}
+	b.cur = append(b.cur, richtext.Run{
+		Text:       display,
+		Attributes: richtext.Attributes{Tag: vvRefTagNotePrefix + tagPayload},
+	})
+}
+
 // MarkdownToRichText converts a single block's inline Markdown (including `[[note:id|Label]]`
 // and `[[issue:num|Label]]` entity refs) into a MyGo richtext.Text for isomorphic WYSIWYG editing.
 func MarkdownToRichText(md string, issues []protocol.Issue) richtext.Text {
 	if md == "" {
 		return richtext.Text{}
 	}
-	dir := newRichIssueDirectory(issues)
-	var paras []richtext.Paragraph
-	var cur []richtext.Run
-
-	flushPara := func() {
-		paras = append(paras, richtext.Paragraph{Runs: cur})
-		cur = nil
+	_ = newRichIssueDirectory(issues)
+	var b richTextBuilder
+	for _, sp := range rich.ParseInlineSpans(md) {
+		appendMarkdownInlineSpan(&b, sp)
 	}
+	flushRichTextPara(&b)
+	return richtext.TextOf(b.paras...)
+}
 
-	appendRun := func(text string, attr richtext.Attributes) {
-		if text == "" {
+func appendMarkdownInlineSpan(b *richTextBuilder, sp rich.VvInlineSpan) {
+	switch sp.Kind {
+	case "hardBreak":
+		flushRichTextPara(b)
+	case "math":
+		delim := "$"
+		if sp.Display {
+			delim = "$$"
+		}
+		appendRichTextRun(b, delim+sp.Text+delim, richtext.Attributes{})
+	case "image":
+		appendRichTextRun(b, fmt.Sprintf("![%s](%s)", sp.Text, sp.URL), richtext.Attributes{})
+	case "ref":
+		appendMarkdownRefSpan(b, sp.Target)
+	case "text":
+		appendMarkdownTextSpan(b, sp)
+	}
+}
+
+func appendMarkdownRefSpan(b *richTextBuilder, target *rich.VvInlineRef) {
+	if target == nil {
+		return
+	}
+	switch target.Kind {
+	case "note":
+		emitRichTextNoteRef(b, target.ID, target.Label)
+	case "issue":
+		if num64, err := strconv.ParseUint(strings.TrimPrefix(target.ID, "#"), 10, 32); err == nil {
+			emitRichTextIssueRef(b, uint32(num64), target.Label)
 			return
 		}
-		lines := strings.Split(text, "\n")
-		for idx, line := range lines {
-			if idx > 0 {
-				flushPara()
-			}
-			if line != "" {
-				cur = append(cur, richtext.Run{Text: line, Attributes: attr})
-			}
+		appendRichTextRun(b, target.Raw, richtext.Attributes{})
+	case "issueNumber":
+		appendMarkdownIssueNumberRef(b, target)
+	default:
+		raw := target.Raw
+		if raw == "" {
+			raw = target.Label
 		}
+		appendRichTextRun(b, raw, richtext.Attributes{})
 	}
+}
 
-	emitIssueRef := func(num uint32, rawLabel string) {
-		display := fmt.Sprintf("#%d", num)
-		tagPayload := fmt.Sprintf("%d", num)
-		if rawLabel != "" {
-			tagPayload += "|" + rawLabel
+func appendMarkdownIssueNumberRef(b *richTextBuilder, target *rich.VvInlineRef) {
+	// Explicit [[#42|Label]] wikilinks become issue ref tags; bare #42 stays editable plain text.
+	trimmedID := strings.TrimPrefix(target.ID, "#")
+	if strings.HasPrefix(target.Raw, "[[") {
+		if num64, err := strconv.ParseUint(trimmedID, 10, 32); err == nil {
+			lbl := target.Label
+			if lbl == "#"+trimmedID {
+				lbl = ""
+			}
+			emitRichTextIssueRef(b, uint32(num64), lbl)
+			return
 		}
-		cur = append(cur, richtext.Run{
-			Text:       display,
-			Attributes: richtext.Attributes{Tag: vvRefTagIssuePrefix + tagPayload},
-		})
 	}
+	raw := target.Raw
+	if raw == "" {
+		raw = "#" + trimmedID
+	}
+	appendRichTextRun(b, raw, richtext.Attributes{})
+}
 
-	emitNoteRef := func(id, label string) {
-		display := label
-		if display == "" {
-			display = id
-		}
-		tagPayload := id
-		if label != "" {
-			tagPayload += "|" + label
-		}
-		cur = append(cur, richtext.Run{
-			Text:       display,
-			Attributes: richtext.Attributes{Tag: vvRefTagNotePrefix + tagPayload},
-		})
+func appendMarkdownTextSpan(b *richTextBuilder, sp rich.VvInlineSpan) {
+	attr := richTextAttrsFromMarks(sp.Marks)
+	if attr.Code || attr.Link != "" {
+		appendRichTextRun(b, sp.Text, attr)
+		return
 	}
+	appendRun := func(text string, a richtext.Attributes) { appendRichTextRun(b, text, a) }
+	emitNoteRef := func(id, lbl string) { emitRichTextNoteRef(b, id, lbl) }
+	emitIssueRef := func(num uint32, lbl string) { emitRichTextIssueRef(b, num, lbl) }
 
-	_ = dir
-	spans := rich.ParseInlineSpans(md)
-	for _, sp := range spans {
-		switch sp.Kind {
-		case "hardBreak":
-			flushPara()
-		case "math":
-			delim := "$"
-			if sp.Display {
-				delim = "$$"
-			}
-			appendRun(delim+sp.Text+delim, richtext.Attributes{})
-		case "image":
-			appendRun(fmt.Sprintf("![%s](%s)", sp.Text, sp.URL), richtext.Attributes{})
-		case "ref":
-			if sp.Target == nil {
-				continue
-			}
-			switch sp.Target.Kind {
-			case "note":
-				emitNoteRef(sp.Target.ID, sp.Target.Label)
-			case "issue":
-				if num64, err := strconv.ParseUint(strings.TrimPrefix(sp.Target.ID, "#"), 10, 32); err == nil {
-					emitIssueRef(uint32(num64), sp.Target.Label)
-				} else {
-					appendRun(sp.Target.Raw, richtext.Attributes{})
-				}
-			case "issueNumber":
-				// Explicit [[#42|Label]] wikilinks become issue ref tags; bare #42 stays editable plain text.
-				if strings.HasPrefix(sp.Target.Raw, "[[") {
-					if num64, err := strconv.ParseUint(strings.TrimPrefix(sp.Target.ID, "#"), 10, 32); err == nil {
-						lbl := sp.Target.Label
-						if lbl == "#"+strings.TrimPrefix(sp.Target.ID, "#") {
-							lbl = ""
-						}
-						emitIssueRef(uint32(num64), lbl)
-						continue
-					}
-				}
-				raw := sp.Target.Raw
-				if raw == "" {
-					raw = "#" + strings.TrimPrefix(sp.Target.ID, "#")
-				}
-				appendRun(raw, richtext.Attributes{})
-			default:
-				raw := sp.Target.Raw
-				if raw == "" {
-					raw = sp.Target.Label
-				}
-				appendRun(raw, richtext.Attributes{})
-			}
-		case "text":
-			var attr richtext.Attributes
-			for _, m := range sp.Marks {
-				switch m.Kind {
-				case "bold", "strong":
-					attr.Weight = 600
-				case "italic", "em":
-					attr.Italic = true
-				case "code":
-					attr.Code = true
-				case "strike", "strikethrough":
-					attr.Strikethrough = true
-				case "link":
-					attr.Link = m.Href
-				}
-			}
-			if attr.Code || attr.Link != "" {
-				appendRun(sp.Text, attr)
-				continue
-			}
-			// Split out [[issue:N|Label]] and [[note:id|Label]] tokens inside plain text runs.
-			locs := reInlineIssueWiki.FindAllStringSubmatchIndex(sp.Text, -1)
-			pos := 0
-			for _, loc := range locs {
-				if loc[0] > pos {
-					appendRichEntities(sp.Text[pos:loc[0]], attr, appendRun, emitNoteRef, emitIssueRef)
-				}
-				numStr := sp.Text[loc[2]:loc[3]]
-				lbl := ""
-				if loc[4] >= 0 && loc[5] >= 0 {
-					lbl = sp.Text[loc[4]:loc[5]]
-				}
-				if num64, err := strconv.ParseUint(numStr, 10, 32); err == nil {
-					emitIssueRef(uint32(num64), lbl)
-				} else {
-					appendRun(sp.Text[loc[0]:loc[1]], attr)
-				}
-				pos = loc[1]
-			}
-			if pos < len(sp.Text) {
-				appendRichEntities(sp.Text[pos:], attr, appendRun, emitNoteRef, emitIssueRef)
-			}
+	// Split out [[issue:N|Label]] and [[note:id|Label]] tokens inside plain text runs.
+	pos := 0
+	for _, loc := range reInlineIssueWiki.FindAllStringSubmatchIndex(sp.Text, -1) {
+		if loc[0] > pos {
+			appendRichEntities(sp.Text[pos:loc[0]], attr, appendRun, emitNoteRef, emitIssueRef)
+		}
+		appendMatchedIssueWiki(b, sp.Text, loc, attr)
+		pos = loc[1]
+	}
+	if pos < len(sp.Text) {
+		appendRichEntities(sp.Text[pos:], attr, appendRun, emitNoteRef, emitIssueRef)
+	}
+}
+
+func appendMatchedIssueWiki(b *richTextBuilder, text string, loc []int, attr richtext.Attributes) {
+	numStr := text[loc[2]:loc[3]]
+	lbl := ""
+	if loc[4] >= 0 && loc[5] >= 0 {
+		lbl = text[loc[4]:loc[5]]
+	}
+	if num64, err := strconv.ParseUint(numStr, 10, 32); err == nil {
+		emitRichTextIssueRef(b, uint32(num64), lbl)
+		return
+	}
+	appendRichTextRun(b, text[loc[0]:loc[1]], attr)
+}
+
+func richTextAttrsFromMarks(marks []rich.VvInlineMark) richtext.Attributes {
+	var attr richtext.Attributes
+	for _, m := range marks {
+		switch m.Kind {
+		case "bold", "strong":
+			attr.Weight = 600
+		case "italic", "em":
+			attr.Italic = true
+		case "code":
+			attr.Code = true
+		case "strike", "strikethrough":
+			attr.Strikethrough = true
+		case "link":
+			attr.Link = m.Href
 		}
 	}
-	flushPara()
-	return richtext.TextOf(paras...)
+	return attr
 }
 
 func appendRichEntities(

@@ -326,151 +326,42 @@ func (d *Doc) UndoOrigin(targetOrigin string, undoMeta CommitMeta) (int, error) 
 	return d.revertChangesLocked(targets, undoMeta), nil
 }
 
-// revertChangesLocked generates compensating operations for the given target
-// changes without clobbering concurrent/later edits from other changes.
-// Returns the count of target changes that produced at least one compensating op.
-func (d *Doc) revertChangesLocked(targets []*Change, meta CommitMeta) int {
+type revertContext struct {
+	targetOpSet          map[OpID]struct{}
+	compensatedMapKeys   map[mapEntryKey]bool
+	compensatedTreeNodes map[OpID]bool
+}
+
+func newRevertContext(targets []*Change) *revertContext {
 	targetOpSet := make(map[OpID]struct{})
 	for _, ch := range targets {
 		for _, op := range ch.Ops {
 			targetOpSet[op.ID] = struct{}{}
 		}
 	}
+	return &revertContext{
+		targetOpSet:          targetOpSet,
+		compensatedMapKeys:   make(map[mapEntryKey]bool),
+		compensatedTreeNodes: make(map[OpID]bool),
+	}
+}
 
+// revertChangesLocked generates compensating operations for the given target
+// changes without clobbering concurrent/later edits from other changes.
+// Returns the count of target changes that produced at least one compensating op.
+func (d *Doc) revertChangesLocked(targets []*Change, meta CommitMeta) int {
+	ctx := newRevertContext(targets)
 	reverted := 0
-	// Track which (path, key) or tree target we've already compensated so
-	// multi-commit undos (e.g., color: gray -> red -> crimson) revert cleanly
-	// to the pre-target state ("gray") while counting each commit that touched it.
-	compensatedMapKeys := make(map[mapEntryKey]bool)
-	compensatedTreeNodes := make(map[OpID]bool)
 
 	// Process newest target change first so text deletions/restores and LWW checks
 	// observe the exact winning state.
 	for _, ch := range slices.Backward(targets) {
-
 		hadEffect := false
-
 		for _, op := range slices.Backward(ch.Ops) {
-
-			switch op.Kind {
-			case OpTextInsert:
-				ti := op.TextInsert
-				t := d.texts[ti.Key]
-				if t == nil {
-					continue
-				}
-				liveRanges := t.LiveOpRanges(ti.ID, uint32(len(ti.Runes)))
-				for _, lr := range liveRanges {
-					delOp := TextDeleteOp{Key: ti.Key, Target: lr.Target, Len: lr.Len}
-					t.ApplyDelete(delOp)
-					id, lam := d.allocOp(1)
-					d.recordLocalOp(Op{Kind: OpTextDelete, ID: id, Lamport: lam, Len: 1, TextDelete: &delOp})
-					hadEffect = true
-				}
-
-			case OpTextDelete:
-				td := op.TextDelete
-				t := d.texts[td.Key]
-				if t == nil {
-					continue
-				}
-				visPos, runes, ok := t.DeletedRunesAt(td.Target, td.Len)
-				if !ok || len(runes) == 0 {
-					continue
-				}
-				// Do not revive characters that were created by the same undone target set.
-				if _, selfCreated := targetOpSet[td.Target]; selfCreated {
-					continue
-				}
-				if err := d.textInsertLocked(td.Key, visPos, string(runes)); err == nil {
-					hadEffect = true
-				}
-
-			case OpMap:
-				mo := op.MapOp
-				mk := mapEntryKey{path: encodeMapPath(mo.Path), key: mo.Key}
-				winner, hasWinner := d.maps.CurrentWinner(mo.Path, mo.Key)
-				if !hasWinner {
-					continue
-				}
-				// Only revert if the current winner belongs to the target changes being undone!
-				// If another human or session overwrote this key later, leave it untouched.
-				if _, winnerInTarget := targetOpSet[winner.Stamp.ID]; !winnerInTarget {
-					continue
-				}
-				if compensatedMapKeys[mk] {
-					// Earlier target commit also modified this same key; count commit as reverted.
-					hadEffect = true
-					continue
-				}
-				compensatedMapKeys[mk] = true
-				hist := d.maps.History(mo.Path, mo.Key)
-				var prev *MapOp
-				for _, p := range slices.Backward(hist) {
-					if _, inTarget := targetOpSet[p.Stamp.ID]; !inTarget && p.Stamp.Compare(winner.Stamp) < 0 {
-
-						prev = &p
-						break
-					}
-				}
-				if prev == nil || prev.Kind == MapOpDelete {
-					d.mapDeleteLocked(mo.Path, mo.Key)
-				} else if prev.Kind == MapOpEnsureMap {
-					d.mapEnsureMapLocked(mo.Path, mo.Key)
-				} else {
-					d.mapSetLocked(mo.Path, mo.Key, prev.Val)
-				}
-				hadEffect = true
-
-			case OpTreeMove:
-				tm := op.TreeMove
-				// Find the latest applied move for tm.Target.
-				var latestApplied *TreeMoveOp
-				for _, v := range slices.Backward(d.tree.log) {
-					if v.applied && v.op.Target == tm.Target {
-						o := v.op
-						latestApplied = &o
-						break
-					}
-				}
-				if latestApplied == nil {
-					continue
-				}
-				if _, winnerInTarget := targetOpSet[latestApplied.Stamp.ID]; !winnerInTarget {
-					continue
-				}
-				if compensatedTreeNodes[tm.Target] {
-					hadEffect = true
-					continue
-				}
-				compensatedTreeNodes[tm.Target] = true
-				// Find latest applied move for tm.Target outside targetOpSet.
-				var prevMove *TreeMoveOp
-				for _, entry := range slices.Backward(d.tree.log) {
-
-					if entry.op.Target != tm.Target || !entry.applied {
-						continue
-					}
-					if _, inTarget := targetOpSet[entry.op.Stamp.ID]; !inTarget && entry.op.Stamp.Compare(latestApplied.Stamp) < 0 {
-						o := entry.op
-						prevMove = &o
-						break
-					}
-				}
-				if prevMove == nil {
-					// Node was created by target -> delete to TRASH.
-					d.emitTreeMoveLocked(tm.Target, TrashParent(), InitialOrderKey())
-				} else {
-					parent := prevMove.Parent
-					if parent.Kind == TreeParentNode && (d.tree.IsDeleted(parent.Node) || d.tree.WouldCycle(tm.Target, parent)) {
-						parent = RootParent()
-					}
-					d.emitTreeMoveLocked(tm.Target, parent, prevMove.OrderKey)
-				}
+			if revertOpLocked(d, op, ctx) {
 				hadEffect = true
 			}
 		}
-
 		if hadEffect {
 			reverted++
 		}
@@ -480,6 +371,140 @@ func (d *Doc) revertChangesLocked(targets []*Change, meta CommitMeta) int {
 		d.commitLocked(meta)
 	}
 	return reverted
+}
+
+func revertOpLocked(d *Doc, op Op, ctx *revertContext) bool {
+	switch op.Kind {
+	case OpTextInsert:
+		return revertTextInsertLocked(d, op.TextInsert)
+	case OpTextDelete:
+		return revertTextDeleteLocked(d, op.TextDelete, ctx.targetOpSet)
+	case OpMap:
+		return revertMapOpLocked(d, op.MapOp, ctx)
+	case OpTreeMove:
+		return revertTreeMoveLocked(d, op.TreeMove, ctx)
+	default:
+		return false
+	}
+}
+
+func revertTextInsertLocked(d *Doc, ti *TextInsertOp) bool {
+	t := d.texts[ti.Key]
+	if t == nil {
+		return false
+	}
+	hadEffect := false
+	for _, lr := range t.LiveOpRanges(ti.ID, uint32(len(ti.Runes))) {
+		delOp := TextDeleteOp{Key: ti.Key, Target: lr.Target, Len: lr.Len}
+		t.ApplyDelete(delOp)
+		id, lam := d.allocOp(1)
+		d.recordLocalOp(Op{Kind: OpTextDelete, ID: id, Lamport: lam, Len: 1, TextDelete: &delOp})
+		hadEffect = true
+	}
+	return hadEffect
+}
+
+func revertTextDeleteLocked(d *Doc, td *TextDeleteOp, targetOpSet map[OpID]struct{}) bool {
+	t := d.texts[td.Key]
+	if t == nil {
+		return false
+	}
+	visPos, runes, ok := t.DeletedRunesAt(td.Target, td.Len)
+	if !ok || len(runes) == 0 {
+		return false
+	}
+	// Do not revive characters that were created by the same undone target set.
+	if _, selfCreated := targetOpSet[td.Target]; selfCreated {
+		return false
+	}
+	return d.textInsertLocked(td.Key, visPos, string(runes)) == nil
+}
+
+func revertMapOpLocked(d *Doc, mo *MapOp, ctx *revertContext) bool {
+	winner, hasWinner := d.maps.CurrentWinner(mo.Path, mo.Key)
+	if !hasWinner {
+		return false
+	}
+	// Only revert if the current winner belongs to the target changes being undone;
+	// if another human or session overwrote this key later, leave it untouched.
+	if _, winnerInTarget := ctx.targetOpSet[winner.Stamp.ID]; !winnerInTarget {
+		return false
+	}
+	mk := mapEntryKey{path: encodeMapPath(mo.Path), key: mo.Key}
+	if ctx.compensatedMapKeys[mk] {
+		// Earlier target commit also modified this same key; count commit as reverted.
+		return true
+	}
+	ctx.compensatedMapKeys[mk] = true
+	prev := findPrevNonTargetMapOp(d.maps.History(mo.Path, mo.Key), winner.Stamp, ctx.targetOpSet)
+	switch {
+	case prev == nil || prev.Kind == MapOpDelete:
+		d.mapDeleteLocked(mo.Path, mo.Key)
+	case prev.Kind == MapOpEnsureMap:
+		d.mapEnsureMapLocked(mo.Path, mo.Key)
+	default:
+		d.mapSetLocked(mo.Path, mo.Key, prev.Val)
+	}
+	return true
+}
+
+func findPrevNonTargetMapOp(hist []MapOp, before LamportStamp, targetOpSet map[OpID]struct{}) *MapOp {
+	for _, p := range slices.Backward(hist) {
+		if _, inTarget := targetOpSet[p.Stamp.ID]; !inTarget && p.Stamp.Compare(before) < 0 {
+			return &p
+		}
+	}
+	return nil
+}
+
+func revertTreeMoveLocked(d *Doc, tm *TreeMoveOp, ctx *revertContext) bool {
+	latestApplied := findLatestAppliedTreeMove(d.tree.log, tm.Target)
+	if latestApplied == nil {
+		return false
+	}
+	if _, winnerInTarget := ctx.targetOpSet[latestApplied.Stamp.ID]; !winnerInTarget {
+		return false
+	}
+	if ctx.compensatedTreeNodes[tm.Target] {
+		return true
+	}
+	ctx.compensatedTreeNodes[tm.Target] = true
+
+	prevMove := findPrevNonTargetTreeMove(d.tree.log, tm.Target, latestApplied.Stamp, ctx.targetOpSet)
+	if prevMove == nil {
+		// Node was created by target -> delete to TRASH.
+		d.emitTreeMoveLocked(tm.Target, TrashParent(), InitialOrderKey())
+		return true
+	}
+	parent := prevMove.Parent
+	if parent.Kind == TreeParentNode && (d.tree.IsDeleted(parent.Node) || d.tree.WouldCycle(tm.Target, parent)) {
+		parent = RootParent()
+	}
+	d.emitTreeMoveLocked(tm.Target, parent, prevMove.OrderKey)
+	return true
+}
+
+func findLatestAppliedTreeMove(log []treeLogEntry, target OpID) *TreeMoveOp {
+	for _, v := range slices.Backward(log) {
+		if v.applied && v.op.Target == target {
+			o := v.op
+			return &o
+		}
+	}
+	return nil
+}
+
+func findPrevNonTargetTreeMove(log []treeLogEntry, target OpID, before LamportStamp, targetOpSet map[OpID]struct{}) *TreeMoveOp {
+	for _, entry := range slices.Backward(log) {
+		if entry.op.Target != target || !entry.applied {
+			continue
+		}
+		if _, inTarget := targetOpSet[entry.op.Stamp.ID]; !inTarget && entry.op.Stamp.Compare(before) < 0 {
+			o := entry.op
+			return &o
+		}
+	}
+	return nil
 }
 
 // UndoManager provides local, origin-isolated undo/redo for a single peer,

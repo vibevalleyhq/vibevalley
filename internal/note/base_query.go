@@ -516,189 +516,19 @@ func ProjectBaseViewDoc(
 	if doc == nil || len(doc.Sheets) == 0 {
 		return protocol.BaseViewSnapshot{}, invalidInputErr("base has no sheets", nil)
 	}
-	sheetsMeta := make([]protocol.BaseSheetMeta, len(doc.Sheets))
-	for i, s := range doc.Sheets {
-		sheetsMeta[i] = protocol.BaseSheetMeta{
-			ID:       s.ID,
-			Name:     s.Name,
-			RowCount: uint32(len(s.Rows)),
-		}
+	sheetsMeta := buildBaseSheetsMeta(doc.Sheets)
+	sheet, err := selectBaseSheet(doc, req.SheetId)
+	if err != nil {
+		return protocol.BaseViewSnapshot{}, err
+	}
+	view, err := resolveBaseViewConfig(sheet, req.ViewId)
+	if err != nil {
+		return protocol.BaseViewSnapshot{}, err
 	}
 
-	var sheet *protocol.BaseSheet
-	if req.SheetId != nil {
-		sid := *req.SheetId
-		for i := range doc.Sheets {
-			if doc.Sheets[i].ID == sid {
-				sheet = &doc.Sheets[i]
-				break
-			}
-		}
-		if sheet == nil {
-			return protocol.BaseViewSnapshot{}, noteNotFoundErr(fmt.Sprintf("sheet %s not found", sid))
-		}
-	} else {
-		sheet = &doc.Sheets[0]
-	}
-
-	fallbackView := protocol.BaseViewConfig{
-		ID:   "default",
-		Name: "Table",
-		Kind: protocol.BaseViewKindTable,
-	}
-
-	var view protocol.BaseViewConfig
-	reqViewID := ""
-	if req.ViewId != nil {
-		reqViewID = strings.TrimSpace(*req.ViewId)
-	}
-	if reqViewID != "" {
-		foundExact := false
-		for i := range sheet.Views {
-			if sheet.Views[i].ID == reqViewID {
-				view = sheet.Views[i]
-				foundExact = true
-				break
-			}
-		}
-		if !foundExact {
-			requestedKind, isKind := protocol.ParseBaseViewKind(reqViewID)
-			if !isKind {
-				return protocol.BaseViewSnapshot{}, noteNotFoundErr(fmt.Sprintf("view %s not found", reqViewID))
-			}
-			foundByKind := false
-			for i := range sheet.Views {
-				if sheet.Views[i].Kind == requestedKind {
-					view = sheet.Views[i]
-					foundByKind = true
-					break
-				}
-			}
-			if !foundByKind {
-				baseCfg := fallbackView
-				if len(sheet.Views) > 0 {
-					baseCfg = sheet.Views[0]
-				}
-				defaultGroupBy := baseCfg.GroupBy
-				if requestedKind == protocol.BaseViewKindBoard {
-					var foundGB *string
-					for i := range sheet.Views {
-						if sheet.Views[i].GroupBy != nil {
-							foundGB = sheet.Views[i].GroupBy
-							break
-						}
-					}
-					if foundGB != nil {
-						defaultGroupBy = foundGB
-					} else {
-						defaultGroupBy = defaultBoardGroupColumn(sheet.Columns)
-					}
-				}
-				view = baseCfg
-				view.ID = reqViewID
-				view.Kind = requestedKind
-				view.GroupBy = defaultGroupBy
-			}
-		}
-	} else if len(sheet.Views) > 0 {
-		view = sheet.Views[0]
-	} else {
-		view = fallbackView
-	}
-
-	hiddenSet := make(map[string]struct{})
-	if view.HiddenColumns != nil {
-		for _, id := range *view.HiddenColumns {
-			hiddenSet[id] = struct{}{}
-		}
-	}
-	columns := make([]protocol.BaseColumn, 0, len(sheet.Columns))
-	for _, col := range sheet.Columns {
-		if _, hidden := hiddenSet[col.ID]; !hidden {
-			columns = append(columns, cloneBaseColumn(col))
-		}
-	}
-	if view.ColumnOrder != nil && len(*view.ColumnOrder) > 0 {
-		posMap := make(map[string]int, len(*view.ColumnOrder))
-		for i, id := range *view.ColumnOrder {
-			posMap[id] = i
-		}
-		posOf := func(id string) int {
-			if p, ok := posMap[id]; ok {
-				return p
-			}
-			return math.MaxInt
-		}
-		sort.SliceStable(columns, func(i, j int) bool {
-			return posOf(columns[i].ID) < posOf(columns[j].ID)
-		})
-	}
-
-	// Rating columns go out with their range resolved, so the page draws the stars the server accepts.
-	for i := range columns {
-		if columns[i].Kind != protocol.BaseColumnKindRating {
-			continue
-		}
-		rr := RatingRange(columns[i].Constraints)
-		if columns[i].Constraints == nil {
-			columns[i].Constraints = &protocol.BaseColumnConstraints{}
-		}
-		rMax := uint8(clampFloat(math.Round(float64(rr.Max)), 0.0, float64(math.MaxUint8)))
-		minNum := rr.Min
-		columns[i].Constraints.RatingMax = &rMax
-		columns[i].Constraints.Min = &minNum
-	}
-
-	lookup := newColumnLookup(sheet.Columns)
-	compiled := compileSheetFormulas(sheet.Columns)
-	var filters []protocol.BaseFilterRule
-	if view.Filters != nil {
-		filters = *view.Filters
-	}
-	filterGroup := view.FilterGroup
-
-	rows := make([]protocol.BaseRow, 0, len(sheet.Rows))
-	for _, rawRow := range sheet.Rows {
-		evaluated := evaluateRowFormulasCompiled(&compiled, &lookup, rawRow)
-		ok := true
-		for i := range filters {
-			if !matchesFilter(&evaluated, &filters[i]) {
-				ok = false
-				break
-			}
-		}
-		if !ok {
-			continue
-		}
-		if filterGroup != nil && !matchesFilterGroup(&evaluated, filterGroup) {
-			continue
-		}
-		if !matchesQuery(&evaluated, columns, req.Query) {
-			continue
-		}
-		rows = append(rows, evaluated)
-	}
-
-	if view.Sorts != nil && len(*view.Sorts) > 0 {
-		sorts := *view.Sorts
-		sort.SliceStable(rows, func(i, j int) bool {
-			return compareRows(&rows[i], &rows[j], sorts) < 0
-		})
-	}
-
-	var groupColID *string
-	if view.GroupBy != nil {
-		for i := range sheet.Columns {
-			if sheet.Columns[i].ID == *view.GroupBy {
-				groupColID = new(*view.GroupBy)
-				break
-			}
-		}
-	}
-	if groupColID == nil && view.Kind == protocol.BaseViewKindBoard {
-		groupColID = defaultBoardGroupColumn(sheet.Columns)
-	}
-
+	columns := projectVisibleBaseColumns(sheet, view)
+	rows := projectFilteredSortedBaseRows(sheet, view, columns, req.Query)
+	groupColID := resolveBaseGroupColumnID(sheet, view)
 	hideEmpty := view.HideEmptyGroups != nil && *view.HideEmptyGroups
 	groups := BuildBaseGroups(sheet.Columns, rows, groupColID, hideEmpty)
 
@@ -707,26 +537,16 @@ func ProjectBaseViewDoc(
 		summaryCfgs = *view.Summaries
 	}
 	summaries := ComputeBaseSummaries(rows, summaryCfgs)
-
-	var timeline *protocol.BaseTimeline
-	if view.Kind == protocol.BaseViewKindTimeline {
-		tl := protocol.BaseTimeline{
-			Week:  ProjectBaseTimeline(rows, columns, BaseTimelineScaleWeek),
-			Month: ProjectBaseTimeline(rows, columns, BaseTimelineScaleMonth),
-		}
-		timeline = &tl
-	}
+	timeline := projectBaseViewTimeline(view, rows, columns)
 
 	var primaryColID *string
 	if pcol := PrimaryColumn(sheet); pcol != nil {
 		primaryColID = new(pcol.ID)
 	}
-
 	decoration := view.Decoration
 	if decoration == nil {
 		decoration = sheet.Decoration
 	}
-
 	viewsCopy := make([]protocol.BaseViewConfig, len(sheet.Views))
 	copy(viewsCopy, sheet.Views)
 
@@ -748,6 +568,217 @@ func ProjectBaseViewDoc(
 		TotalRows:       uint32(len(rows)),
 		Timeline:        timeline,
 	}, nil
+}
+
+func buildBaseSheetsMeta(sheets []protocol.BaseSheet) []protocol.BaseSheetMeta {
+	meta := make([]protocol.BaseSheetMeta, len(sheets))
+	for i, s := range sheets {
+		meta[i] = protocol.BaseSheetMeta{
+			ID:       s.ID,
+			Name:     s.Name,
+			RowCount: uint32(len(s.Rows)),
+		}
+	}
+	return meta
+}
+
+func selectBaseSheet(doc *BaseDocument, sheetID *string) (*protocol.BaseSheet, error) {
+	if sheetID == nil {
+		return &doc.Sheets[0], nil
+	}
+	sid := *sheetID
+	for i := range doc.Sheets {
+		if doc.Sheets[i].ID == sid {
+			return &doc.Sheets[i], nil
+		}
+	}
+	return nil, noteNotFoundErr(fmt.Sprintf("sheet %s not found", sid))
+}
+
+func resolveBaseViewConfig(sheet *protocol.BaseSheet, reqViewIDPtr *string) (protocol.BaseViewConfig, error) {
+	fallbackView := protocol.BaseViewConfig{
+		ID:   "default",
+		Name: "Table",
+		Kind: protocol.BaseViewKindTable,
+	}
+	reqViewID := ""
+	if reqViewIDPtr != nil {
+		reqViewID = strings.TrimSpace(*reqViewIDPtr)
+	}
+	if reqViewID == "" {
+		if len(sheet.Views) > 0 {
+			return sheet.Views[0], nil
+		}
+		return fallbackView, nil
+	}
+	for i := range sheet.Views {
+		if sheet.Views[i].ID == reqViewID {
+			return sheet.Views[i], nil
+		}
+	}
+	requestedKind, isKind := protocol.ParseBaseViewKind(reqViewID)
+	if !isKind {
+		return protocol.BaseViewConfig{}, noteNotFoundErr(fmt.Sprintf("view %s not found", reqViewID))
+	}
+	for i := range sheet.Views {
+		if sheet.Views[i].Kind == requestedKind {
+			return sheet.Views[i], nil
+		}
+	}
+	return synthesizeBaseViewConfig(sheet, reqViewID, requestedKind, fallbackView), nil
+}
+
+func synthesizeBaseViewConfig(
+	sheet *protocol.BaseSheet,
+	reqViewID string,
+	requestedKind protocol.BaseViewKind,
+	fallback protocol.BaseViewConfig,
+) protocol.BaseViewConfig {
+	baseCfg := fallback
+	if len(sheet.Views) > 0 {
+		baseCfg = sheet.Views[0]
+	}
+	defaultGroupBy := baseCfg.GroupBy
+	if requestedKind == protocol.BaseViewKindBoard {
+		defaultGroupBy = firstConfiguredViewGroupBy(sheet.Views)
+		if defaultGroupBy == nil {
+			defaultGroupBy = defaultBoardGroupColumn(sheet.Columns)
+		}
+	}
+	view := baseCfg
+	view.ID = reqViewID
+	view.Kind = requestedKind
+	view.GroupBy = defaultGroupBy
+	return view
+}
+
+func firstConfiguredViewGroupBy(views []protocol.BaseViewConfig) *string {
+	for i := range views {
+		if views[i].GroupBy != nil {
+			return views[i].GroupBy
+		}
+	}
+	return nil
+}
+
+func projectVisibleBaseColumns(sheet *protocol.BaseSheet, view protocol.BaseViewConfig) []protocol.BaseColumn {
+	hiddenSet := make(map[string]struct{})
+	if view.HiddenColumns != nil {
+		for _, id := range *view.HiddenColumns {
+			hiddenSet[id] = struct{}{}
+		}
+	}
+	columns := make([]protocol.BaseColumn, 0, len(sheet.Columns))
+	for _, col := range sheet.Columns {
+		if _, hidden := hiddenSet[col.ID]; !hidden {
+			columns = append(columns, cloneBaseColumn(col))
+		}
+	}
+	if view.ColumnOrder != nil && len(*view.ColumnOrder) > 0 {
+		posMap := make(map[string]int, len(*view.ColumnOrder))
+		for i, id := range *view.ColumnOrder {
+			posMap[id] = i
+		}
+		sort.SliceStable(columns, func(i, j int) bool {
+			return columnOrderPos(posMap, columns[i].ID) < columnOrderPos(posMap, columns[j].ID)
+		})
+	}
+	normalizeRatingColumns(columns)
+	return columns
+}
+
+func columnOrderPos(posMap map[string]int, id string) int {
+	if p, ok := posMap[id]; ok {
+		return p
+	}
+	return math.MaxInt
+}
+
+func normalizeRatingColumns(columns []protocol.BaseColumn) {
+	// Rating columns go out with their range resolved, so the page draws the stars the server accepts.
+	for i := range columns {
+		if columns[i].Kind != protocol.BaseColumnKindRating {
+			continue
+		}
+		rr := RatingRange(columns[i].Constraints)
+		if columns[i].Constraints == nil {
+			columns[i].Constraints = &protocol.BaseColumnConstraints{}
+		}
+		rMax := uint8(clampFloat(math.Round(float64(rr.Max)), 0.0, float64(math.MaxUint8)))
+		minNum := rr.Min
+		columns[i].Constraints.RatingMax = &rMax
+		columns[i].Constraints.Min = &minNum
+	}
+}
+
+func projectFilteredSortedBaseRows(
+	sheet *protocol.BaseSheet,
+	view protocol.BaseViewConfig,
+	columns []protocol.BaseColumn,
+	query *string,
+) []protocol.BaseRow {
+	lookup := newColumnLookup(sheet.Columns)
+	compiled := compileSheetFormulas(sheet.Columns)
+	var filters []protocol.BaseFilterRule
+	if view.Filters != nil {
+		filters = *view.Filters
+	}
+	rows := make([]protocol.BaseRow, 0, len(sheet.Rows))
+	for _, rawRow := range sheet.Rows {
+		evaluated := evaluateRowFormulasCompiled(&compiled, &lookup, rawRow)
+		if !matchesAllBaseFilters(&evaluated, filters) {
+			continue
+		}
+		if view.FilterGroup != nil && !matchesFilterGroup(&evaluated, view.FilterGroup) {
+			continue
+		}
+		if !matchesQuery(&evaluated, columns, query) {
+			continue
+		}
+		rows = append(rows, evaluated)
+	}
+	if view.Sorts != nil && len(*view.Sorts) > 0 {
+		sorts := *view.Sorts
+		sort.SliceStable(rows, func(i, j int) bool {
+			return compareRows(&rows[i], &rows[j], sorts) < 0
+		})
+	}
+	return rows
+}
+
+func matchesAllBaseFilters(row *protocol.BaseRow, filters []protocol.BaseFilterRule) bool {
+	for i := range filters {
+		if !matchesFilter(row, &filters[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func resolveBaseGroupColumnID(sheet *protocol.BaseSheet, view protocol.BaseViewConfig) *string {
+	if view.GroupBy != nil {
+		if findBaseColumnIndex(sheet.Columns, *view.GroupBy) >= 0 {
+			return new(*view.GroupBy)
+		}
+	}
+	if view.Kind == protocol.BaseViewKindBoard {
+		return defaultBoardGroupColumn(sheet.Columns)
+	}
+	return nil
+}
+
+func projectBaseViewTimeline(
+	view protocol.BaseViewConfig,
+	rows []protocol.BaseRow,
+	columns []protocol.BaseColumn,
+) *protocol.BaseTimeline {
+	if view.Kind != protocol.BaseViewKindTimeline {
+		return nil
+	}
+	return &protocol.BaseTimeline{
+		Week:  ProjectBaseTimeline(rows, columns, BaseTimelineScaleWeek),
+		Month: ProjectBaseTimeline(rows, columns, BaseTimelineScaleMonth),
+	}
 }
 
 // BaseValidationError is a structured field-level validation diagnostic returned when

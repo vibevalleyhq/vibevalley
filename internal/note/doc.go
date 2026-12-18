@@ -284,160 +284,198 @@ func validateDocBlocksRec(blocks []protocol.DocBlock, seen map[string]struct{}) 
 	return nil
 }
 
+type blockKindValidator func(id string, k protocol.BlockKind) error
+
+func requireBlockPayload(id, kindName string, present bool) error {
+	if !present {
+		return invalidInputErr(fmt.Sprintf("block %q (%s): missing payload", id, kindName), nil)
+	}
+	return nil
+}
+
+func validateNoPayload(_ string, _ protocol.BlockKind) error {
+	return nil
+}
+
 func validateBlockKind(id string, k protocol.BlockKind) error {
-	switch k.Type {
-	case protocol.BlockKindTypeProse:
-		if k.Prose == nil {
-			return invalidInputErr(fmt.Sprintf("block %q (prose): missing payload", id), nil)
-		}
-	case protocol.BlockKindTypeHeading:
-		if k.Heading == nil {
-			return invalidInputErr(fmt.Sprintf("block %q (heading): missing payload", id), nil)
-		}
-		if k.Heading.Level < 1 || k.Heading.Level > 6 {
-			return invalidInputErr(fmt.Sprintf("block %q (heading): level %d out of range 1..6", id, k.Heading.Level), nil)
-		}
-	case protocol.BlockKindTypeBulleted:
-		if k.Bulleted == nil {
-			return invalidInputErr(fmt.Sprintf("block %q (bulleted): missing payload", id), nil)
-		}
-	case protocol.BlockKindTypeNumbered:
-		if k.Numbered == nil {
-			return invalidInputErr(fmt.Sprintf("block %q (numbered): missing payload", id), nil)
-		}
-	case protocol.BlockKindTypeTodo:
-		if k.Todo == nil {
-			return invalidInputErr(fmt.Sprintf("block %q (todo): missing payload", id), nil)
-		}
-	case protocol.BlockKindTypeCallout:
-		if k.Callout == nil {
-			return invalidInputErr(fmt.Sprintf("block %q (callout): missing payload", id), nil)
-		}
-		if _, ok := protocol.ParseCalloutTone(string(k.Callout.Tone)); !ok {
-			return invalidInputErr(fmt.Sprintf("block %q (callout): invalid tone %q", id, k.Callout.Tone), nil)
-		}
-	case protocol.BlockKindTypeCode:
-		if k.Code == nil {
-			return invalidInputErr(fmt.Sprintf("block %q (code): missing payload", id), nil)
-		}
-	case protocol.BlockKindTypeKpi:
-		if k.Kpi == nil {
-			return invalidInputErr(fmt.Sprintf("block %q (kpi): missing payload", id), nil)
-		}
-		for i, item := range k.Kpi.Items {
-			if item.Tone != nil {
-				if _, ok := protocol.ParseKpiTone(string(*item.Tone)); !ok {
-					return invalidInputErr(fmt.Sprintf("block %q (kpi[%d]): invalid tone %q", id, i, *item.Tone), nil)
-				}
-			}
-		}
-	case protocol.BlockKindTypeChart:
-		if k.Chart == nil {
-			return invalidInputErr(fmt.Sprintf("block %q (chart): missing payload", id), nil)
-		}
-		if _, ok := protocol.ParseChartKind(string(k.Chart.Kind)); !ok {
-			return invalidInputErr(fmt.Sprintf("block %q (chart): invalid kind %q", id, k.Chart.Kind), nil)
-		}
-	case protocol.BlockKindTypeDiagram:
-		if k.Diagram == nil {
-			return invalidInputErr(fmt.Sprintf("block %q (diagram): missing payload", id), nil)
-		}
-	case protocol.BlockKindTypeCompare:
-		if k.Compare == nil {
-			return invalidInputErr(fmt.Sprintf("block %q (compare): missing payload", id), nil)
-		}
-	case protocol.BlockKindTypeMedia:
-		if k.Media == nil {
-			return invalidInputErr(fmt.Sprintf("block %q (media): missing payload", id), nil)
-		}
-		if _, ok := protocol.ParseMediaKind(string(k.Media.MediaKind)); !ok {
-			return invalidInputErr(fmt.Sprintf("block %q (media): invalid mediaKind %q", id, k.Media.MediaKind), nil)
-		}
-	case protocol.BlockKindTypePreview:
-		if k.Preview == nil {
-			return invalidInputErr(fmt.Sprintf("block %q (preview): missing payload", id), nil)
-		}
-	case protocol.BlockKindTypeBaseEmbed:
-		if k.BaseEmbed == nil {
-			return invalidInputErr(fmt.Sprintf("block %q (baseEmbed): missing payload", id), nil)
-		}
-	case protocol.BlockKindTypeIssueCard:
-		if k.IssueCard == nil {
-			return invalidInputErr(fmt.Sprintf("block %q (issueCard): missing payload", id), nil)
-		}
-	case protocol.BlockKindTypeIssueList:
-		if k.IssueList != nil && k.IssueList.Status != nil {
-			if _, ok := protocol.ParseIssueStatus(string(*k.IssueList.Status)); !ok {
-				return invalidInputErr(fmt.Sprintf("block %q (issueList): invalid status %q", id, *k.IssueList.Status), nil)
-			}
-		}
-	case protocol.BlockKindTypeColumns, protocol.BlockKindTypeDivider:
-		// No required payload.
-	case protocol.BlockKindTypeColumn:
-		if k.Column != nil && k.Column.WidthRatio != nil {
-			v := float64(*k.Column.WidthRatio)
-			if math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 {
-				return invalidInputErr(fmt.Sprintf("block %q (column): widthRatio must be finite and positive", id), nil)
-			}
-		}
-	case protocol.BlockKindTypePageBreak:
-		// Optional payload.
-	case protocol.BlockKindTypeQuote:
-		if k.Quote == nil {
-			return invalidInputErr(fmt.Sprintf("block %q (quote): missing payload", id), nil)
-		}
-	case protocol.BlockKindTypeToggle:
-		if k.Toggle == nil {
-			return invalidInputErr(fmt.Sprintf("block %q (toggle): missing payload", id), nil)
-		}
-	case protocol.BlockKindTypeTable:
-		if k.Table == nil {
-			return invalidInputErr(fmt.Sprintf("block %q (table): missing payload", id), nil)
-		}
-		if k.Table.Alignments != nil {
-			for i, al := range *k.Table.Alignments {
-				if _, ok := protocol.ParseColumnAlign(string(al)); !ok {
-					return invalidInputErr(fmt.Sprintf("block %q (table): invalid alignment[%d] %q", id, i, al), nil)
-				}
-			}
-		}
-	case protocol.BlockKindTypeBookmark:
-		if k.Bookmark == nil {
-			return invalidInputErr(fmt.Sprintf("block %q (bookmark): missing payload", id), nil)
-		}
-	case protocol.BlockKindTypeToc:
-		if k.Toc != nil && k.Toc.MaxLevel != nil {
-			if *k.Toc.MaxLevel < 1 || *k.Toc.MaxLevel > 6 {
-				return invalidInputErr(fmt.Sprintf("block %q (toc): maxLevel %d out of range 1..6", id, *k.Toc.MaxLevel), nil)
-			}
-		}
-	case protocol.BlockKindTypeMath:
-		if k.Math == nil {
-			return invalidInputErr(fmt.Sprintf("block %q (math): missing payload", id), nil)
-		}
-	case protocol.BlockKindTypeSvgArtifact:
-		if k.SvgArtifact == nil {
-			return invalidInputErr(fmt.Sprintf("block %q (svgArtifact): missing payload", id), nil)
-		}
-	case protocol.BlockKindTypeEmbed:
-		if k.Embed == nil {
-			return invalidInputErr(fmt.Sprintf("block %q (embed): missing payload", id), nil)
-		}
-		if k.Embed.Mode != nil {
-			if _, ok := protocol.ParseEmbedDisplayMode(string(*k.Embed.Mode)); !ok {
-				return invalidInputErr(fmt.Sprintf("block %q (embed): invalid mode %q", id, *k.Embed.Mode), nil)
-			}
-		}
-	case protocol.BlockKindTypeMotionScene:
-		if k.MotionScene == nil {
-			return invalidInputErr(fmt.Sprintf("block %q (motionScene): missing payload", id), nil)
-		}
-	case protocol.BlockKindTypeWidget:
-		if k.Widget == nil {
-			return invalidInputErr(fmt.Sprintf("block %q (widget): missing payload", id), nil)
-		}
-	default:
+	fn, ok := blockKindValidators[k.Type]
+	if !ok {
 		return invalidInputErr(fmt.Sprintf("block %q: invalid block type %q", id, k.Type), nil)
+	}
+	return fn(id, k)
+}
+
+var blockKindValidators = map[protocol.BlockKindType]blockKindValidator{
+	protocol.BlockKindTypeProse: func(id string, k protocol.BlockKind) error {
+		return requireBlockPayload(id, "prose", k.Prose != nil)
+	},
+	protocol.BlockKindTypeHeading: validateHeadingBlock,
+	protocol.BlockKindTypeBulleted: func(id string, k protocol.BlockKind) error {
+		return requireBlockPayload(id, "bulleted", k.Bulleted != nil)
+	},
+	protocol.BlockKindTypeNumbered: func(id string, k protocol.BlockKind) error {
+		return requireBlockPayload(id, "numbered", k.Numbered != nil)
+	},
+	protocol.BlockKindTypeTodo: func(id string, k protocol.BlockKind) error {
+		return requireBlockPayload(id, "todo", k.Todo != nil)
+	},
+	protocol.BlockKindTypeCallout: validateCalloutBlock,
+	protocol.BlockKindTypeCode: func(id string, k protocol.BlockKind) error {
+		return requireBlockPayload(id, "code", k.Code != nil)
+	},
+	protocol.BlockKindTypeKpi:   validateKpiBlock,
+	protocol.BlockKindTypeChart: validateChartBlock,
+	protocol.BlockKindTypeDiagram: func(id string, k protocol.BlockKind) error {
+		return requireBlockPayload(id, "diagram", k.Diagram != nil)
+	},
+	protocol.BlockKindTypeCompare: func(id string, k protocol.BlockKind) error {
+		return requireBlockPayload(id, "compare", k.Compare != nil)
+	},
+	protocol.BlockKindTypeMedia: validateMediaBlock,
+	protocol.BlockKindTypePreview: func(id string, k protocol.BlockKind) error {
+		return requireBlockPayload(id, "preview", k.Preview != nil)
+	},
+	protocol.BlockKindTypeBaseEmbed: func(id string, k protocol.BlockKind) error {
+		return requireBlockPayload(id, "baseEmbed", k.BaseEmbed != nil)
+	},
+	protocol.BlockKindTypeIssueCard: func(id string, k protocol.BlockKind) error {
+		return requireBlockPayload(id, "issueCard", k.IssueCard != nil)
+	},
+	protocol.BlockKindTypeIssueList: validateIssueListBlock,
+	protocol.BlockKindTypeColumns:   validateNoPayload,
+	protocol.BlockKindTypeDivider:   validateNoPayload,
+	protocol.BlockKindTypeColumn:    validateColumnBlock,
+	protocol.BlockKindTypePageBreak: validateNoPayload,
+	protocol.BlockKindTypeQuote: func(id string, k protocol.BlockKind) error {
+		return requireBlockPayload(id, "quote", k.Quote != nil)
+	},
+	protocol.BlockKindTypeToggle: func(id string, k protocol.BlockKind) error {
+		return requireBlockPayload(id, "toggle", k.Toggle != nil)
+	},
+	protocol.BlockKindTypeTable: validateTableBlock,
+	protocol.BlockKindTypeBookmark: func(id string, k protocol.BlockKind) error {
+		return requireBlockPayload(id, "bookmark", k.Bookmark != nil)
+	},
+	protocol.BlockKindTypeToc: validateTocBlock,
+	protocol.BlockKindTypeMath: func(id string, k protocol.BlockKind) error {
+		return requireBlockPayload(id, "math", k.Math != nil)
+	},
+	protocol.BlockKindTypeSvgArtifact: func(id string, k protocol.BlockKind) error {
+		return requireBlockPayload(id, "svgArtifact", k.SvgArtifact != nil)
+	},
+	protocol.BlockKindTypeEmbed: validateEmbedBlock,
+	protocol.BlockKindTypeMotionScene: func(id string, k protocol.BlockKind) error {
+		return requireBlockPayload(id, "motionScene", k.MotionScene != nil)
+	},
+	protocol.BlockKindTypeWidget: func(id string, k protocol.BlockKind) error {
+		return requireBlockPayload(id, "widget", k.Widget != nil)
+	},
+}
+
+func validateHeadingBlock(id string, k protocol.BlockKind) error {
+	if err := requireBlockPayload(id, "heading", k.Heading != nil); err != nil {
+		return err
+	}
+	if k.Heading.Level < 1 || k.Heading.Level > 6 {
+		return invalidInputErr(fmt.Sprintf("block %q (heading): level %d out of range 1..6", id, k.Heading.Level), nil)
+	}
+	return nil
+}
+
+func validateCalloutBlock(id string, k protocol.BlockKind) error {
+	if err := requireBlockPayload(id, "callout", k.Callout != nil); err != nil {
+		return err
+	}
+	if _, ok := protocol.ParseCalloutTone(string(k.Callout.Tone)); !ok {
+		return invalidInputErr(fmt.Sprintf("block %q (callout): invalid tone %q", id, k.Callout.Tone), nil)
+	}
+	return nil
+}
+
+func validateKpiBlock(id string, k protocol.BlockKind) error {
+	if err := requireBlockPayload(id, "kpi", k.Kpi != nil); err != nil {
+		return err
+	}
+	for i, item := range k.Kpi.Items {
+		if item.Tone != nil {
+			if _, ok := protocol.ParseKpiTone(string(*item.Tone)); !ok {
+				return invalidInputErr(fmt.Sprintf("block %q (kpi[%d]): invalid tone %q", id, i, *item.Tone), nil)
+			}
+		}
+	}
+	return nil
+}
+
+func validateChartBlock(id string, k protocol.BlockKind) error {
+	if err := requireBlockPayload(id, "chart", k.Chart != nil); err != nil {
+		return err
+	}
+	if _, ok := protocol.ParseChartKind(string(k.Chart.Kind)); !ok {
+		return invalidInputErr(fmt.Sprintf("block %q (chart): invalid kind %q", id, k.Chart.Kind), nil)
+	}
+	return nil
+}
+
+func validateMediaBlock(id string, k protocol.BlockKind) error {
+	if err := requireBlockPayload(id, "media", k.Media != nil); err != nil {
+		return err
+	}
+	if _, ok := protocol.ParseMediaKind(string(k.Media.MediaKind)); !ok {
+		return invalidInputErr(fmt.Sprintf("block %q (media): invalid mediaKind %q", id, k.Media.MediaKind), nil)
+	}
+	return nil
+}
+
+func validateIssueListBlock(id string, k protocol.BlockKind) error {
+	if k.IssueList != nil && k.IssueList.Status != nil {
+		if _, ok := protocol.ParseIssueStatus(string(*k.IssueList.Status)); !ok {
+			return invalidInputErr(fmt.Sprintf("block %q (issueList): invalid status %q", id, *k.IssueList.Status), nil)
+		}
+	}
+	return nil
+}
+
+func validateColumnBlock(id string, k protocol.BlockKind) error {
+	if k.Column != nil && k.Column.WidthRatio != nil {
+		v := float64(*k.Column.WidthRatio)
+		if math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 {
+			return invalidInputErr(fmt.Sprintf("block %q (column): widthRatio must be finite and positive", id), nil)
+		}
+	}
+	return nil
+}
+
+func validateTableBlock(id string, k protocol.BlockKind) error {
+	if err := requireBlockPayload(id, "table", k.Table != nil); err != nil {
+		return err
+	}
+	if k.Table.Alignments != nil {
+		for i, al := range *k.Table.Alignments {
+			if _, ok := protocol.ParseColumnAlign(string(al)); !ok {
+				return invalidInputErr(fmt.Sprintf("block %q (table): invalid alignment[%d] %q", id, i, al), nil)
+			}
+		}
+	}
+	return nil
+}
+
+func validateTocBlock(id string, k protocol.BlockKind) error {
+	if k.Toc != nil && k.Toc.MaxLevel != nil {
+		if *k.Toc.MaxLevel < 1 || *k.Toc.MaxLevel > 6 {
+			return invalidInputErr(fmt.Sprintf("block %q (toc): maxLevel %d out of range 1..6", id, *k.Toc.MaxLevel), nil)
+		}
+	}
+	return nil
+}
+
+func validateEmbedBlock(id string, k protocol.BlockKind) error {
+	if err := requireBlockPayload(id, "embed", k.Embed != nil); err != nil {
+		return err
+	}
+	if k.Embed.Mode != nil {
+		if _, ok := protocol.ParseEmbedDisplayMode(string(*k.Embed.Mode)); !ok {
+			return invalidInputErr(fmt.Sprintf("block %q (embed): invalid mode %q", id, *k.Embed.Mode), nil)
+		}
 	}
 	return nil
 }

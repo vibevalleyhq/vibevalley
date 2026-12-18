@@ -306,312 +306,355 @@ func (pg *Page) RemoveHostMcpServer(s *shell.Shell, host protocol.McpHostId, nam
 	return err
 }
 
-func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p design.Palette) {
+type mcpPanelSnapshot struct {
+	notice      string
+	mcpList     *protocol.McpListResult
+	selHost     protocol.McpHostId
+	snippetHost protocol.McpHostId
+	servers     []protocol.McpServerEntry
+	cfgPath     string
+	formOpen    bool
+	transport   protocol.McpServerTransportKind
+}
+
+func snapshotMcpPanelState(pg *Page) mcpPanelSnapshot {
 	ex := pg.extra
 	pg.extraMu.Lock()
-	notice := ex.mcpNotice
-	mcpList := ex.mcpList
+	defer pg.extraMu.Unlock()
+
 	selHost := ex.mcpSelectedHost
 	if selHost == "" {
 		selHost = protocol.McpHostIdClaude
 	}
-	snippetHost := ex.mcpSnippetHost
-	servers := append([]protocol.McpServerEntry(nil), ex.mcpServers[selHost]...)
-	cfgPath := ex.mcpConfigPath[selHost]
-	formOpen := ex.mcpFormOpen
 	transport := ex.mcpServerTransport
 	if transport == "" {
 		transport = protocol.McpServerTransportKindStdio
 	}
-	pg.extraMu.Unlock()
+	return mcpPanelSnapshot{
+		notice:      ex.mcpNotice,
+		mcpList:     ex.mcpList,
+		selHost:     selHost,
+		snippetHost: ex.mcpSnippetHost,
+		servers:     append([]protocol.McpServerEntry(nil), ex.mcpServers[selHost]...),
+		cfgPath:     ex.mcpConfigPath[selHost],
+		formOpen:    ex.mcpFormOpen,
+		transport:   transport,
+	}
+}
 
+func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p design.Palette) {
+	st := snapshotMcpPanelState(pg)
 	zh := isZhLocale(s)
 	myui.Column().Label("settings-mcp-panel").Style(style.Gap(20)).Children(func() {
-		// Group 1: Bridge Endpoint & Repository Scope
-		Group(p, tr(zh, "Bridge Endpoint", "桥接端点"), "", func() {
-			myui.Column().Style(style.Padding(14, 16, 14, 16), style.Gap(10), style.Width(style.Percent(100))).Children(func() {
-				myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.Gap(12)).Children(func() {
-					settingsSectionTitle(p, tr(zh, "Local MCP Bridge", "本机桥接"), locales.SettingsMcpEndpointDesc())
-					design.ActionButtonWithIcon("refresh", tr(zh, "Refresh", "刷新"), design.ButtonSecondary, p).
-						Label("settings-mcp-refresh").
-						OnClick(func() {
-							_ = pg.RefreshMcpSettings(s, ex.mcpRepoPath.Peek())
-						})
-				})
+		renderMcpBridgeEndpointGroup(pg, s, p, st.mcpList, zh)
+		renderMcpCodingHostsGroup(pg, s, p, st, zh)
+		renderMcpCustomServersGroup(pg, s, p, st, zh)
+	})
+}
 
-				if mcpList != nil && mcpList.HttpUrl != nil && *mcpList.HttpUrl != "" {
-					myui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
-						design.Text(locales.SettingsMcpHttpUrl(), design.RoleMuted, p)
-						design.Text(*mcpList.HttpUrl, design.RoleCode, p, style.TextColor(p.Accent))
+func renderMcpBridgeEndpointGroup(pg *Page, s *shell.Shell, p design.Palette, mcpList *protocol.McpListResult, zh bool) {
+	ex := pg.extra
+	Group(p, tr(zh, "Bridge Endpoint", "桥接端点"), "", func() {
+		myui.Column().Style(style.Padding(14, 16, 14, 16), style.Gap(10), style.Width(style.Percent(100))).Children(func() {
+			myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.Gap(12)).Children(func() {
+				settingsSectionTitle(p, tr(zh, "Local MCP Bridge", "本机桥接"), locales.SettingsMcpEndpointDesc())
+				design.ActionButtonWithIcon("refresh", tr(zh, "Refresh", "刷新"), design.ButtonSecondary, p).
+					Label("settings-mcp-refresh").
+					OnClick(func() {
+						_ = pg.RefreshMcpSettings(s, ex.mcpRepoPath.Peek())
 					})
-				}
-
-				myui.Row().Style(style.Gap(8), style.Width(style.Percent(100)), style.Align(style.Center)).Children(func() {
-					design.Text(locales.SettingsMcpRepoScope(), design.RoleMuted, p)
-					repoIn := design.BareInput(ex.mcpRepoPath, p)
-					repoIn.Label("settings-mcp-repo-input")
-					repoIn.Placeholder("/path/to/repo")
-					repoIn.Style(style.Grow(1), style.Height(30), style.FontSize(12))
+			})
+			if mcpList != nil && mcpList.HttpUrl != nil && *mcpList.HttpUrl != "" {
+				myui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
+					design.Text(locales.SettingsMcpHttpUrl(), design.RoleMuted, p)
+					design.Text(*mcpList.HttpUrl, design.RoleCode, p, style.TextColor(p.Accent))
 				})
+			}
+			myui.Row().Style(style.Gap(8), style.Width(style.Percent(100)), style.Align(style.Center)).Children(func() {
+				design.Text(locales.SettingsMcpRepoScope(), design.RoleMuted, p)
+				repoIn := design.BareInput(ex.mcpRepoPath, p)
+				repoIn.Label("settings-mcp-repo-input")
+				repoIn.Placeholder("/path/to/repo")
+				repoIn.Style(style.Grow(1), style.Height(30), style.FontSize(12))
+			})
+			if legacyText := formatMcpLegacyHosts(mcpList); legacyText != "" {
+				design.Text(locales.SettingsMcpLegacyWarning()+": "+legacyText, design.RoleCaption, p, style.TextColor(p.WarnInk))
+			}
+		})
+	})
+}
 
-				if mcpList != nil && mcpList.LegacyGlobalHosts != nil && len(*mcpList.LegacyGlobalHosts) > 0 {
-					var legacyNames []string
-					for _, lh := range *mcpList.LegacyGlobalHosts {
-						legacyNames = append(legacyNames, string(lh))
-					}
-					design.Text(locales.SettingsMcpLegacyWarning()+": "+strings.Join(legacyNames, ", "), design.RoleCaption, p, style.TextColor(p.WarnInk))
+func formatMcpLegacyHosts(mcpList *protocol.McpListResult) string {
+	if mcpList == nil || mcpList.LegacyGlobalHosts == nil || len(*mcpList.LegacyGlobalHosts) == 0 {
+		return ""
+	}
+	legacyNames := make([]string, 0, len(*mcpList.LegacyGlobalHosts))
+	for _, lh := range *mcpList.LegacyGlobalHosts {
+		legacyNames = append(legacyNames, string(lh))
+	}
+	return strings.Join(legacyNames, ", ")
+}
+
+func renderMcpCodingHostsGroup(pg *Page, s *shell.Shell, p design.Palette, st mcpPanelSnapshot, zh bool) {
+	Group(p, tr(zh, "Coding Hosts", "宿主同步"), tr(zh, "Inject VibeValley MCP into local agents", "一键注入外部编码宿主"), func() {
+		myui.Column().Style(style.Width(style.Percent(100))).Children(func() {
+			hosts := mcpHostInfoList(st.mcpList)
+			for idx, h := range hosts {
+				renderMcpHostRow(pg, s, p, h, st.snippetHost, idx == len(hosts)-1)
+			}
+		})
+	})
+}
+
+func mcpHostInfoList(mcpList *protocol.McpListResult) []protocol.McpHostInfo {
+	if mcpList != nil && len(mcpList.Hosts) > 0 {
+		return mcpList.Hosts
+	}
+	hosts := make([]protocol.McpHostInfo, 0, len(protocol.AllMcpHostIds))
+	for _, hid := range protocol.AllMcpHostIds {
+		hosts = append(hosts, protocol.McpHostInfo{
+			Id:     hid,
+			Label:  string(hid),
+			Status: protocol.McpInstallStatusNotInstalled(),
+		})
+	}
+	return hosts
+}
+
+func renderMcpHostRow(pg *Page, s *shell.Shell, p design.Palette, h protocol.McpHostInfo, snippetHost protocol.McpHostId, lastRow bool) {
+	ex := pg.extra
+	statusLbl, statusTone := mcpHostStatusTag(h.Status)
+	installLbl := locales.SettingsMcpInstall()
+	if h.Status.Kind == protocol.McpInstallStatusKindOutdated || h.Status.Kind == protocol.McpInstallStatusKindInstalled {
+		installLbl = locales.SettingsMcpUpdateInstall()
+	}
+	myui.Column().Style(style.Width(style.Percent(100))).Children(func() {
+		settingsCardRow(p, lastRow && snippetHost != h.Id, func() {
+			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
+				myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+					design.EngineLogo(string(h.Id), 18, p)
+					design.Text(h.Label, design.RoleBody, p)
+					design.Tag(statusLbl, statusTone, p)
+				})
+				if h.ConfigPath != nil && strings.TrimSpace(*h.ConfigPath) != "" {
+					design.Text(*h.ConfigPath, design.RoleCode, p, style.TextColor(p.Faint))
 				}
 			})
+			renderMcpHostActions(pg, s, p, h, snippetHost, installLbl, ex.mcpRepoPath)
 		})
-
-		// Group 2: External Coding Hosts with Brand EngineLogos
-		Group(p, tr(zh, "Coding Hosts", "宿主同步"), tr(zh, "Inject VibeValley MCP into local agents", "一键注入外部编码宿主"), func() {
-			myui.Column().Style(style.Width(style.Percent(100))).Children(func() {
-				hosts := make([]protocol.McpHostInfo, 0, len(protocol.AllMcpHostIds))
-				if mcpList != nil && len(mcpList.Hosts) > 0 {
-					hosts = mcpList.Hosts
-				} else {
-					for _, hid := range protocol.AllMcpHostIds {
-						hosts = append(hosts, protocol.McpHostInfo{
-							Id:     hid,
-							Label:  string(hid),
-							Status: protocol.McpInstallStatusNotInstalled(),
-						})
-					}
-				}
-
-				for idx, hostInfo := range hosts {
-					h := hostInfo
-					lastRow := idx == len(hosts)-1
-					statusLbl, statusTone := mcpHostStatusTag(h.Status)
-					installLbl := locales.SettingsMcpInstall()
-					if h.Status.Kind == protocol.McpInstallStatusKindOutdated || h.Status.Kind == protocol.McpInstallStatusKindInstalled {
-						installLbl = locales.SettingsMcpUpdateInstall()
-					}
-					myui.Column().Style(style.Width(style.Percent(100))).Children(func() {
-						settingsCardRow(p, lastRow && snippetHost != h.Id, func() {
-							myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
-								myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-									design.EngineLogo(string(h.Id), 18, p)
-									design.Text(h.Label, design.RoleBody, p)
-									design.Tag(statusLbl, statusTone, p)
-								})
-								if h.ConfigPath != nil && strings.TrimSpace(*h.ConfigPath) != "" {
-									design.Text(*h.ConfigPath, design.RoleCode, p, style.TextColor(p.Faint))
-								}
-							})
-							myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-								if h.HttpSnippet != nil && *h.HttpSnippet != "" {
-									snipBtnLbl := locales.SettingsMcpViewSnippet()
-									if snippetHost == h.Id {
-										snipBtnLbl = locales.SettingsMcpHideSnippet()
-									}
-									design.ActionButton(snipBtnLbl, design.ButtonGhost, p).
-										Label("settings-mcp-snippet-" + string(h.Id)).
-										OnClick(func() {
-											pg.extraMu.Lock()
-											if ex.mcpSnippetHost == h.Id {
-												ex.mcpSnippetHost = ""
-											} else {
-												ex.mcpSnippetHost = h.Id
-											}
-											pg.extraMu.Unlock()
-											s.MarkDirty()
-										})
-								}
-								design.ActionButton(installLbl, design.ButtonSecondary, p).
-									Label("settings-mcp-install-" + string(h.Id)).
-									OnClick(func() {
-										_ = pg.InstallMcpHost(s, h.Id, ex.mcpRepoPath.Peek())
-									})
-								design.ActionButton(locales.SettingsUninstallMcp(), design.ButtonGhost, p).
-									Label("settings-mcp-uninstall-" + string(h.Id)).
-									OnClick(func() {
-										_ = pg.UninstallMcpHost(s, h.Id)
-									})
-							})
-						})
-						if snippetHost == h.Id && h.HttpSnippet != nil && *h.HttpSnippet != "" {
-							myui.Box().Style(
-								style.Width(style.Percent(100)),
-								style.Padding(10),
-								style.MarginBottom(8),
-								style.Radius(design.DefaultRadii.LG),
-								style.Background(p.Side),
-								style.BorderWidth(1),
-								style.BorderColor(p.Line),
-							).Children(func() {
-								design.Text(*h.HttpSnippet, design.RoleCode, p)
-							})
-						}
-					})
-				}
+		if snippetHost == h.Id && h.HttpSnippet != nil && *h.HttpSnippet != "" {
+			myui.Box().Style(
+				style.Width(style.Percent(100)),
+				style.Padding(10),
+				style.MarginBottom(8),
+				style.Radius(design.DefaultRadii.LG),
+				style.Background(p.Side),
+				style.BorderWidth(1),
+				style.BorderColor(p.Line),
+			).Children(func() {
+				design.Text(*h.HttpSnippet, design.RoleCode, p)
 			})
-		})
+		}
+	})
+}
 
-		// Group 3: Third-Party MCP Servers per Host
-		Group(p, tr(zh, "Custom Servers", "外部服务"), "", func() {
-			myui.Column().Style(style.Padding(14, 16, 14, 16), style.Gap(12), style.Width(style.Percent(100))).Children(func() {
-				myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.Gap(12)).Children(func() {
-					settingsSectionTitle(p, tr(zh, "Host Servers", "第三方服务"), locales.SettingsMcpServersDesc())
-					design.ActionButtonWithIcon("add", tr(zh, "Add Server", "新增服务"), design.ButtonSecondary, p).
-						Label("settings-mcp-server-add").
-						OnClick(func() {
-							pg.extraMu.Lock()
-							ex.mcpFormOpen = !ex.mcpFormOpen
-							pg.extraMu.Unlock()
-							s.MarkDirty()
-						})
+func renderMcpHostActions(
+	pg *Page,
+	s *shell.Shell,
+	p design.Palette,
+	h protocol.McpHostInfo,
+	snippetHost protocol.McpHostId,
+	installLbl string,
+	repoPath *myui.Signal[string],
+) {
+	myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+		if h.HttpSnippet != nil && *h.HttpSnippet != "" {
+			snipBtnLbl := locales.SettingsMcpViewSnippet()
+			if snippetHost == h.Id {
+				snipBtnLbl = locales.SettingsMcpHideSnippet()
+			}
+			design.ActionButton(snipBtnLbl, design.ButtonGhost, p).
+				Label("settings-mcp-snippet-" + string(h.Id)).
+				OnClick(func() {
+					toggleMcpSnippetHost(pg, s, h.Id)
 				})
+		}
+		design.ActionButton(installLbl, design.ButtonSecondary, p).
+			Label("settings-mcp-install-" + string(h.Id)).
+			OnClick(func() {
+				_ = pg.InstallMcpHost(s, h.Id, repoPath.Peek())
+			})
+		design.ActionButton(locales.SettingsUninstallMcp(), design.ButtonGhost, p).
+			Label("settings-mcp-uninstall-" + string(h.Id)).
+			OnClick(func() {
+				_ = pg.UninstallMcpHost(s, h.Id)
+			})
+	})
+}
 
-				myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
-					for _, hid := range protocol.AllMcpHostIds {
-						h := hid
-						variant := design.ButtonGhost
-						if selHost == h {
-							variant = design.ButtonSecondary
-						}
-						design.ActionButton(string(h), variant, p).
-							Label("settings-mcp-host-" + string(h)).
-							OnClick(func() {
-								_ = pg.SelectMcpHost(s, h)
-							})
-					}
-				})
+func toggleMcpSnippetHost(pg *Page, s *shell.Shell, hostID protocol.McpHostId) {
+	pg.extraMu.Lock()
+	if pg.extra.mcpSnippetHost == hostID {
+		pg.extra.mcpSnippetHost = ""
+	} else {
+		pg.extra.mcpSnippetHost = hostID
+	}
+	pg.extraMu.Unlock()
+	s.MarkDirty()
+}
 
-				if cfgPath != "" {
-					design.Text(cfgPath, design.RoleCode, p, style.TextColor(p.Faint))
-				}
-
-				if formOpen {
-					myui.Column().Label("settings-mcp-server-form").Style(
-						style.Padding(12),
-						style.Gap(8),
-						style.Radius(design.DefaultRadii.LG),
-						style.Background(p.Side),
-						style.BorderWidth(1),
-						style.BorderColor(p.Line),
-						style.Width(style.Percent(100)),
-					).Children(func() {
-						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-							stdioVar := design.ButtonGhost
-							httpVar := design.ButtonGhost
-							if transport == protocol.McpServerTransportKindStdio {
-								stdioVar = design.ButtonSecondary
-							} else {
-								httpVar = design.ButtonSecondary
-							}
-							design.ActionButton(locales.SettingsMcpTransportStdio(), stdioVar, p).
-								Label("settings-mcp-transport-stdio").
-								OnClick(func() {
-									pg.extraMu.Lock()
-									ex.mcpServerTransport = protocol.McpServerTransportKindStdio
-									pg.extraMu.Unlock()
-									s.MarkDirty()
-								})
-							design.ActionButton(locales.SettingsMcpTransportHttp(), httpVar, p).
-								Label("settings-mcp-transport-http").
-								OnClick(func() {
-									pg.extraMu.Lock()
-									ex.mcpServerTransport = protocol.McpServerTransportKindStreamableHttp
-									pg.extraMu.Unlock()
-									s.MarkDirty()
-								})
-						})
-
-						nameIn := design.BareInput(ex.mcpServerName, p)
-						nameIn.Label("settings-mcp-server-name")
-						nameIn.Placeholder(locales.SettingsMcpServerNamePlaceholder())
-						nameIn.Style(style.Width(style.Percent(100)), style.Height(30), style.FontSize(12))
-
-						if transport == protocol.McpServerTransportKindStdio {
-							cmdIn := design.BareInput(ex.mcpServerCommand, p)
-							cmdIn.Label("settings-mcp-server-cmd")
-							cmdIn.Placeholder(locales.SettingsMcpServerCmdPlaceholder())
-							cmdIn.Style(style.Width(style.Percent(100)), style.Height(30), style.FontSize(12))
-
-							argsIn := design.BareInput(ex.mcpServerArgs, p)
-							argsIn.Label("settings-mcp-server-args")
-							argsIn.Placeholder(locales.SettingsMcpServerArgsPlaceholder())
-							argsIn.Style(style.Width(style.Percent(100)), style.Height(30), style.FontSize(12))
-						} else {
-							urlIn := design.BareInput(ex.mcpServerURL, p)
-							urlIn.Label("settings-mcp-server-url")
-							urlIn.Placeholder(locales.SettingsMcpServerUrlPlaceholder())
-							urlIn.Style(style.Width(style.Percent(100)), style.Height(30), style.FontSize(12))
-						}
-
-						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-							design.ActionButton(locales.SettingsMcpSaveServer(), design.ButtonPrimary, p).
-								Label("settings-mcp-server-save").
-								OnClick(func() {
-									_ = pg.SaveHostMcpServer(s, selHost)
-								})
-							design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).OnClick(func() {
-								pg.extraMu.Lock()
-								ex.mcpFormOpen = false
-								pg.extraMu.Unlock()
-								s.MarkDirty()
-							})
-						})
+func renderMcpCustomServersGroup(pg *Page, s *shell.Shell, p design.Palette, st mcpPanelSnapshot, zh bool) {
+	Group(p, tr(zh, "Custom Servers", "外部服务"), "", func() {
+		myui.Column().Style(style.Padding(14, 16, 14, 16), style.Gap(12), style.Width(style.Percent(100))).Children(func() {
+			myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.Gap(12)).Children(func() {
+				settingsSectionTitle(p, tr(zh, "Host Servers", "第三方服务"), locales.SettingsMcpServersDesc())
+				design.ActionButtonWithIcon("add", tr(zh, "Add Server", "新增服务"), design.ButtonSecondary, p).
+					Label("settings-mcp-server-add").
+					OnClick(func() {
+						pg.extraMu.Lock()
+						pg.extra.mcpFormOpen = !pg.extra.mcpFormOpen
+						pg.extraMu.Unlock()
+						s.MarkDirty()
 					})
-				}
+			})
+			renderMcpHostSelectorRow(pg, s, p, st.selHost)
+			if st.cfgPath != "" {
+				design.Text(st.cfgPath, design.RoleCode, p, style.TextColor(p.Faint))
+			}
+			if st.formOpen {
+				renderMcpAddServerForm(pg, s, p, st)
+			}
+			renderMcpServerList(pg, s, p, st.selHost, st.servers)
+			if st.notice != "" {
+				design.Text(st.notice, design.RoleCaption, p, style.TextColor(p.Accent))
+			}
+		})
+	})
+}
 
-				if len(servers) == 0 {
-					design.Text(locales.SettingsMcpNoServers(), design.RoleMuted, p)
-				} else {
-					for i, srv := range servers {
-						item := srv
-						settingsCardRow(p, i == len(servers)-1, func() {
-							myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-								myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-									design.Text(item.Name, design.RoleBody, p)
-									stateLbl := locales.SettingsMcpDisabled()
-									stateTone := design.TagToneNeutral
-									if item.Enabled {
-										stateLbl = locales.SettingsMcpEnabled()
-										stateTone = design.TagToneOk
-									}
-									design.Tag(stateLbl, stateTone, p)
-								})
-								detail := string(item.Transport)
-								if item.Url != nil && *item.Url != "" {
-									detail += " · " + *item.Url
-								} else if item.Command != nil && *item.Command != "" {
-									detail += " · " + *item.Command
-									if len(item.Args) > 0 {
-										detail += " " + strings.Join(item.Args, " ")
-									}
-								}
-								design.Text(detail, design.RoleCode, p, style.TextColor(p.Faint))
-							})
-							myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-								nextEnabled := !item.Enabled
-								toggleLbl := locales.SettingsMcpEnabled()
-								if item.Enabled {
-									toggleLbl = locales.SettingsMcpDisabled()
-								}
-								design.ActionButton(toggleLbl, design.ButtonGhost, p).
-									Label("settings-mcp-server-toggle-" + item.Name).
-									OnClick(func() {
-										_ = pg.ToggleHostMcpServer(s, selHost, item.Name, nextEnabled)
-									})
-								design.ActionButton(locales.CommonDelete(), design.ButtonGhost, p).
-									Label("settings-mcp-server-remove-" + item.Name).
-									OnClick(func() {
-										_ = pg.RemoveHostMcpServer(s, selHost, item.Name)
-									})
-							})
-						})
-					}
-				}
+func renderMcpHostSelectorRow(pg *Page, s *shell.Shell, p design.Palette, selHost protocol.McpHostId) {
+	myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
+		for _, h := range protocol.AllMcpHostIds {
+			variant := design.ButtonGhost
+			if selHost == h {
+				variant = design.ButtonSecondary
+			}
+			design.ActionButton(string(h), variant, p).
+				Label("settings-mcp-host-" + string(h)).
+				OnClick(func() {
+					_ = pg.SelectMcpHost(s, h)
+				})
+		}
+	})
+}
 
-				if notice != "" {
-					design.Text(notice, design.RoleCaption, p, style.TextColor(p.Accent))
-				}
+func renderMcpAddServerForm(pg *Page, s *shell.Shell, p design.Palette, st mcpPanelSnapshot) {
+	ex := pg.extra
+	setTransport := func(kind protocol.McpServerTransportKind) {
+		pg.extraMu.Lock()
+		ex.mcpServerTransport = kind
+		pg.extraMu.Unlock()
+		s.MarkDirty()
+	}
+	myui.Column().Label("settings-mcp-server-form").Style(
+		style.Padding(12),
+		style.Gap(8),
+		style.Radius(design.DefaultRadii.LG),
+		style.Background(p.Side),
+		style.BorderWidth(1),
+		style.BorderColor(p.Line),
+		style.Width(style.Percent(100)),
+	).Children(func() {
+		stdioVar, httpVar := design.ButtonGhost, design.ButtonGhost
+		if st.transport == protocol.McpServerTransportKindStdio {
+			stdioVar = design.ButtonSecondary
+		} else {
+			httpVar = design.ButtonSecondary
+		}
+		myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+			design.ActionButton(locales.SettingsMcpTransportStdio(), stdioVar, p).
+				Label("settings-mcp-transport-stdio").
+				OnClick(func() { setTransport(protocol.McpServerTransportKindStdio) })
+			design.ActionButton(locales.SettingsMcpTransportHttp(), httpVar, p).
+				Label("settings-mcp-transport-http").
+				OnClick(func() { setTransport(protocol.McpServerTransportKindStreamableHttp) })
+		})
+		renderMcpFormField(ex.mcpServerName, "settings-mcp-server-name", locales.SettingsMcpServerNamePlaceholder(), p)
+		if st.transport == protocol.McpServerTransportKindStdio {
+			renderMcpFormField(ex.mcpServerCommand, "settings-mcp-server-cmd", locales.SettingsMcpServerCmdPlaceholder(), p)
+			renderMcpFormField(ex.mcpServerArgs, "settings-mcp-server-args", locales.SettingsMcpServerArgsPlaceholder(), p)
+		} else {
+			renderMcpFormField(ex.mcpServerURL, "settings-mcp-server-url", locales.SettingsMcpServerUrlPlaceholder(), p)
+		}
+		myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+			design.ActionButton(locales.SettingsMcpSaveServer(), design.ButtonPrimary, p).
+				Label("settings-mcp-server-save").
+				OnClick(func() { _ = pg.SaveHostMcpServer(s, st.selHost) })
+			design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).OnClick(func() {
+				pg.extraMu.Lock()
+				ex.mcpFormOpen = false
+				pg.extraMu.Unlock()
+				s.MarkDirty()
 			})
 		})
 	})
+}
+
+func renderMcpFormField(sig *myui.Signal[string], label, placeholder string, p design.Palette) {
+	in := design.BareInput(sig, p)
+	in.Label(label)
+	in.Placeholder(placeholder)
+	in.Style(style.Width(style.Percent(100)), style.Height(30), style.FontSize(12))
+}
+
+func renderMcpServerList(pg *Page, s *shell.Shell, p design.Palette, selHost protocol.McpHostId, servers []protocol.McpServerEntry) {
+	if len(servers) == 0 {
+		design.Text(locales.SettingsMcpNoServers(), design.RoleMuted, p)
+		return
+	}
+	for i, item := range servers {
+		renderMcpServerRow(pg, s, p, selHost, item, i == len(servers)-1)
+	}
+}
+
+func renderMcpServerRow(pg *Page, s *shell.Shell, p design.Palette, selHost protocol.McpHostId, item protocol.McpServerEntry, last bool) {
+	stateLbl, stateTone := locales.SettingsMcpDisabled(), design.TagToneNeutral
+	toggleLbl := locales.SettingsMcpEnabled()
+	if item.Enabled {
+		stateLbl, stateTone = locales.SettingsMcpEnabled(), design.TagToneOk
+		toggleLbl = locales.SettingsMcpDisabled()
+	}
+	settingsCardRow(p, last, func() {
+		myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				design.Text(item.Name, design.RoleBody, p)
+				design.Tag(stateLbl, stateTone, p)
+			})
+			design.Text(formatMcpServerDetail(item), design.RoleCode, p, style.TextColor(p.Faint))
+		})
+		myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+			design.ActionButton(toggleLbl, design.ButtonGhost, p).
+				Label("settings-mcp-server-toggle-" + item.Name).
+				OnClick(func() { _ = pg.ToggleHostMcpServer(s, selHost, item.Name, !item.Enabled) })
+			design.ActionButton(locales.CommonDelete(), design.ButtonGhost, p).
+				Label("settings-mcp-server-remove-" + item.Name).
+				OnClick(func() { _ = pg.RemoveHostMcpServer(s, selHost, item.Name) })
+		})
+	})
+}
+
+func formatMcpServerDetail(item protocol.McpServerEntry) string {
+	detail := string(item.Transport)
+	if item.Url != nil && *item.Url != "" {
+		return detail + " · " + *item.Url
+	}
+	if item.Command != nil && *item.Command != "" {
+		detail += " · " + *item.Command
+		if len(item.Args) > 0 {
+			detail += " " + strings.Join(item.Args, " ")
+		}
+	}
+	return detail
 }
 
 func mcpHostStatusTag(st protocol.McpInstallStatus) (string, design.TagTone) {

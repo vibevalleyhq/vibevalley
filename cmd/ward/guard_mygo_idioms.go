@@ -529,6 +529,16 @@ func checkRowBaseStyleDirection(
 	allowLines allowSet,
 	report *GuardReport,
 ) {
+	varDecls := collectPkgVarInitExprs(pkg)
+	ast.Inspect(file, func(n ast.Node) bool {
+		if ce, ok := n.(*ast.CallExpr); ok {
+			checkRowBaseStyleCall(pkg, ce, rel, varDecls, isMyUI, isStylePkg, allowLines, report)
+		}
+		return true
+	})
+}
+
+func collectPkgVarInitExprs(pkg *packages.Package) map[string]ast.Expr {
 	varDecls := make(map[string]ast.Expr)
 	for _, f := range pkg.Syntax {
 		for _, decl := range f.Decls {
@@ -536,114 +546,123 @@ func checkRowBaseStyleDirection(
 			if !ok || gd.Tok != token.VAR {
 				continue
 			}
-			for _, spec := range gd.Specs {
-				vs, ok := spec.(*ast.ValueSpec)
-				if !ok {
-					continue
-				}
-				for i, name := range vs.Names {
-					if i < len(vs.Values) {
-						varDecls[name.Name] = vs.Values[i]
-					}
-				}
+			collectGenDeclVarInits(gd, varDecls)
+		}
+	}
+	return varDecls
+}
+
+func collectGenDeclVarInits(gd *ast.GenDecl, varDecls map[string]ast.Expr) {
+	for _, spec := range gd.Specs {
+		vs, ok := spec.(*ast.ValueSpec)
+		if !ok {
+			continue
+		}
+		for i, name := range vs.Names {
+			if i < len(vs.Values) {
+				varDecls[name.Name] = vs.Values[i]
 			}
 		}
 	}
+}
 
-	var exprSetsDirection func(expr ast.Expr, seen map[string]bool) bool
-	exprSetsDirection = func(expr ast.Expr, seen map[string]bool) bool {
-		switch e := expr.(type) {
-		case *ast.CallExpr:
-			if sel, ok := e.Fun.(*ast.SelectorExpr); ok {
-				if id, ok := sel.X.(*ast.Ident); ok && isStylePkg(id) {
-					if sel.Sel.Name == "Direction" {
-						return true
-					}
-					if sel.Sel.Name == "Of" {
-						for _, a := range e.Args {
-							if exprSetsDirection(a, seen) {
-								return true
-							}
-						}
-					}
-				}
-			}
-			// Function call returning a style (e.g., design.RowStyle(...)): assume safe unless known local var.
-			if _, ok := e.Fun.(*ast.Ident); ok {
-				return true
-			}
-			if sel, ok := e.Fun.(*ast.SelectorExpr); ok {
-				if id, ok := sel.X.(*ast.Ident); ok && !isStylePkg(id) {
-					return true
-				}
-			}
-		case *ast.Ident:
-			if seen[e.Name] {
-				return false
-			}
-			val, ok := varDecls[e.Name]
-			if !ok {
-				// Local variable or parameter — cannot prove missing without flow analysis; skip to avoid false positives.
-				return true
-			}
-			seen[e.Name] = true
-			return exprSetsDirection(val, seen)
+func checkRowBaseStyleCall(
+	pkg *packages.Package,
+	ce *ast.CallExpr,
+	rel string,
+	varDecls map[string]ast.Expr,
+	isMyUI func(*ast.Ident) bool,
+	isStylePkg func(*ast.Ident) bool,
+	allowLines allowSet,
+	report *GuardReport,
+) {
+	sel, ok := ce.Fun.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "BaseStyle" || !isMyUIRowRoot(sel.X, isMyUI) {
+		return
+	}
+	for _, arg := range ce.Args {
+		if exprSetsStyleDirection(arg, varDecls, isStylePkg, map[string]bool{}) {
+			return
 		}
+	}
+	line := pkg.Fset.Position(ce.Pos()).Line
+	if allowLines.allows(line, "row-base-style-direction") {
+		return
+	}
+	report.Violations = append(report.Violations, Violation{
+		Rule:    "row-base-style-direction",
+		Package: pkg.PkgPath,
+		File:    rel,
+		Line:    line,
+		Message: "myui.Row().BaseStyle(...) omits style.Direction(style.Horizontal) and will silently lay out vertically",
+		Fix:     "Include style.Direction(style.Horizontal) in the BaseStyle definition (or use .Style(...) instead of .BaseStyle(...)).",
+	})
+}
+
+func exprSetsStyleDirection(expr ast.Expr, varDecls map[string]ast.Expr, isStylePkg func(*ast.Ident) bool, seen map[string]bool) bool {
+	switch e := expr.(type) {
+	case *ast.CallExpr:
+		return callExprSetsStyleDirection(e, varDecls, isStylePkg, seen)
+	case *ast.Ident:
+		if seen[e.Name] {
+			return false
+		}
+		val, ok := varDecls[e.Name]
+		if !ok {
+			// Local variable or parameter — cannot prove missing without flow analysis; skip to avoid false positives.
+			return true
+		}
+		seen[e.Name] = true
+		return exprSetsStyleDirection(val, varDecls, isStylePkg, seen)
+	}
+	return false
+}
+
+func callExprSetsStyleDirection(e *ast.CallExpr, varDecls map[string]ast.Expr, isStylePkg func(*ast.Ident) bool, seen map[string]bool) bool {
+	// Function call returning a style (e.g., design.RowStyle(...)): assume safe unless known local var.
+	if _, ok := e.Fun.(*ast.Ident); ok {
+		return true
+	}
+	sel, ok := e.Fun.(*ast.SelectorExpr)
+	if !ok {
 		return false
 	}
-
-	isRowRoot := func(expr ast.Expr) bool {
-		cur := expr
-		for {
-			ce, ok := cur.(*ast.CallExpr)
-			if !ok {
-				return false
-			}
-			sel, ok := ce.Fun.(*ast.SelectorExpr)
-			if !ok {
-				return false
-			}
-			if id, ok := sel.X.(*ast.Ident); ok && isMyUI(id) && sel.Sel.Name == "Row" {
+	id, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return false
+	}
+	if !isStylePkg(id) {
+		return true
+	}
+	if sel.Sel.Name == "Direction" {
+		return true
+	}
+	if sel.Sel.Name == "Of" {
+		for _, a := range e.Args {
+			if exprSetsStyleDirection(a, varDecls, isStylePkg, seen) {
 				return true
 			}
-			cur = sel.X
 		}
 	}
+	return false
+}
 
-	ast.Inspect(file, func(n ast.Node) bool {
-		ce, ok := n.(*ast.CallExpr)
+func isMyUIRowRoot(expr ast.Expr, isMyUI func(*ast.Ident) bool) bool {
+	cur := expr
+	for {
+		ce, ok := cur.(*ast.CallExpr)
 		if !ok {
-			return true
+			return false
 		}
 		sel, ok := ce.Fun.(*ast.SelectorExpr)
-		if !ok || sel.Sel.Name != "BaseStyle" {
+		if !ok {
+			return false
+		}
+		if id, ok := sel.X.(*ast.Ident); ok && isMyUI(id) && sel.Sel.Name == "Row" {
 			return true
 		}
-		if !isRowRoot(sel.X) {
-			return true
-		}
-		hasDir := false
-		for _, arg := range ce.Args {
-			if exprSetsDirection(arg, map[string]bool{}) {
-				hasDir = true
-				break
-			}
-		}
-		if !hasDir {
-			line := pkg.Fset.Position(ce.Pos()).Line
-			if !allowLines.allows(line, "row-base-style-direction") {
-				report.Violations = append(report.Violations, Violation{
-					Rule:    "row-base-style-direction",
-					Package: pkg.PkgPath,
-					File:    rel,
-					Line:    line,
-					Message: "myui.Row().BaseStyle(...) omits style.Direction(style.Horizontal) and will silently lay out vertically",
-					Fix:     "Include style.Direction(style.Horizontal) in the BaseStyle definition (or use .Style(...) instead of .BaseStyle(...)).",
-				})
-			}
-		}
-		return true
-	})
+		cur = sel.X
+	}
 }
 
 func isDeferredEventCall(name string) bool {

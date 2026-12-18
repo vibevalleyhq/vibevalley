@@ -1091,178 +1091,13 @@ type MorningDigestInput struct {
 // BuildMorningDigest builds the 3-part morning digest combining (1) overnight progress,
 // (2) deterministic repo health, and (3) confirmable backlog triage suggestions.
 func BuildMorningDigest(input MorningDigestInput) protocol.MorningDigest {
-	var derived []protocol.Issue
-	if len(input.Sessions) == 0 {
-		derived = make([]protocol.Issue, len(input.Issues))
-		copy(derived, input.Issues)
-	} else {
-		derived = deriveIssuesLocal(input.Issues, input.Sessions)
-	}
-
-	progress := protocol.DigestProgressSummary{
-		Asking:          []protocol.DigestIssueRef{},
-		Reviewing:       []protocol.DigestIssueRef{},
-		Stuck:           []protocol.DigestIssueRef{},
-		Working:         []protocol.DigestIssueRef{},
-		CompletedRecent: []protocol.DigestIssueRef{},
-	}
-
-	sessionSummaryFor := func(issue *protocol.Issue) string {
-		sid, ok := issue.LatestSessionId()
-		if !ok {
-			return ""
-		}
-		for idx := range input.Sessions {
-			s := &input.Sessions[idx]
-			if s.Id == sid && s.LastRun != nil && s.LastRun.Summary != "" {
-				return s.LastRun.Summary
-			}
-		}
-		return ""
-	}
-
-	for idx := range derived {
-		issue := &derived[idx]
-		switch issue.Stage.State {
-		case protocol.IssueStageKindAsking:
-			qText := ""
-			if len(issue.Questions) > 0 {
-				qText = issue.Questions[0].Question
-			}
-			progress.Asking = append(progress.Asking, protocol.DigestIssueRef{
-				Id:     issue.Id,
-				Number: issue.Number,
-				Title:  clipDigestText(issue.Title, 40),
-				Detail: clipDigestText(qText, 60),
-			})
-		case protocol.IssueStageKindReviewing:
-			if issue.Parent == nil {
-				progress.Reviewing = append(progress.Reviewing, protocol.DigestIssueRef{
-					Id:     issue.Id,
-					Number: issue.Number,
-					Title:  clipDigestText(issue.Title, 40),
-					Detail: clipDigestText(sessionSummaryFor(issue), 60),
-				})
-			}
-		case protocol.IssueStageKindStuck:
-			var detail string
-			if issue.Stage.Stuck != nil && *issue.Stage.Stuck == protocol.StuckReasonConflict && issue.Conflict != nil {
-				limit := min(len(issue.Conflict.Files), 3)
-				detail = strings.Join(issue.Conflict.Files[:limit], ", ")
-			} else {
-				detail = sessionSummaryFor(issue)
-				if detail == "" && len(issue.Questions) > 0 {
-					detail = issue.Questions[0].Question
-				}
-			}
-			var stuckCopy *protocol.StuckReason
-			if issue.Stage.Stuck != nil {
-				v := *issue.Stage.Stuck
-				stuckCopy = &v
-			}
-			progress.Stuck = append(progress.Stuck, protocol.DigestIssueRef{
-				Id:     issue.Id,
-				Number: issue.Number,
-				Title:  clipDigestText(issue.Title, 40),
-				Detail: clipDigestText(detail, 60),
-				Stuck:  stuckCopy,
-			})
-		case protocol.IssueStageKindWorking:
-			if issue.Status == protocol.IssueStatusInProgress {
-				progress.Working = append(progress.Working, protocol.DigestIssueRef{
-					Id:     issue.Id,
-					Number: issue.Number,
-					Title:  clipDigestText(issue.Title, 40),
-				})
-			}
-		case protocol.IssueStageKindDone:
-			if issue.ClosedAt != nil && *issue.ClosedAt >= input.WindowStart && *issue.ClosedAt <= input.WindowEnd {
-				progress.CompletedRecent = append(progress.CompletedRecent, protocol.DigestIssueRef{
-					Id:     issue.Id,
-					Number: issue.Number,
-					Title:  clipDigestText(issue.Title, 44),
-				})
-			}
-		}
-	}
-
-	seenRuns := make(map[string]bool)
-	for _, run := range input.Runs {
-		inWindow := (run.StartedAt >= input.WindowStart && run.StartedAt <= input.WindowEnd) ||
-			(run.EndedAt != nil && *run.EndedAt >= input.WindowStart && *run.EndedAt <= input.WindowEnd)
-		if !inWindow || seenRuns[run.Id] {
-			continue
-		}
-		seenRuns[run.Id] = true
-		progress.RunsTotal++
-		if run.Spent != nil {
-			progress.TokensSpent = satAddInt64(progress.TokensSpent, run.Spent.Tokens)
-		}
-		if run.Outcome != nil {
-			switch *run.Outcome {
-			case protocol.OutcomeCompleted:
-				progress.RunsCompleted++
-			case protocol.OutcomeFailed:
-				progress.RunsFailed++
-			case protocol.OutcomeInterrupted:
-				progress.RunsInterrupted++
-			}
-		}
-	}
-
-	if progress.RunsTotal == 0 {
-		for idx := range derived {
-			issue := &derived[idx]
-			if issue.LastRun == nil {
-				continue
-			}
-			at := issue.LastRun.StartedAt
-			if issue.LastRun.EndedAt != nil {
-				at = *issue.LastRun.EndedAt
-			}
-			if at >= input.WindowStart && at <= input.WindowEnd {
-				progress.RunsTotal++
-				if issue.LastRun.Outcome != nil {
-					switch *issue.LastRun.Outcome {
-					case protocol.OutcomeCompleted:
-						progress.RunsCompleted++
-					case protocol.OutcomeFailed:
-						progress.RunsFailed++
-					case protocol.OutcomeInterrupted:
-						progress.RunsInterrupted++
-					}
-				}
-			}
-		}
-	}
+	derived := deriveDigestIssues(input.Issues, input.Sessions)
+	progress := collectDigestIssueBuckets(derived, input.Sessions, input.WindowStart, input.WindowEnd)
+	accumulateDigestRuns(&progress, input.Runs, derived, input.WindowStart, input.WindowEnd)
 
 	repoHealth := AssessReposHealth(input.Repos, derived, nil, input.WindowEnd)
 	triage := SuggestBacklogTriage(derived, input.Repos, input.WindowEnd, input.DismissedIds)
-	for _, custom := range input.CustomTriage {
-		if input.DismissedIds[custom.Id] {
-			continue
-		}
-		dup := false
-		for _, t := range triage {
-			if t.Id == custom.Id {
-				dup = true
-				break
-			}
-		}
-		if dup {
-			continue
-		}
-		inBacklog := false
-		for idx := range derived {
-			if derived[idx].Id == custom.IssueId && derived[idx].Status == protocol.IssueStatusBacklog {
-				inBacklog = true
-				break
-			}
-		}
-		if inBacklog {
-			triage = append(triage, custom)
-		}
-	}
+	triage = mergeCustomDigestTriage(triage, input.CustomTriage, derived, input.DismissedIds)
 
 	return protocol.MorningDigest{
 		GeneratedAt: input.WindowEnd,
@@ -1272,4 +1107,213 @@ func BuildMorningDigest(input MorningDigestInput) protocol.MorningDigest {
 		RepoHealth:  repoHealth,
 		Triage:      triage,
 	}
+}
+
+func deriveDigestIssues(issues []protocol.Issue, sessions []protocol.Session) []protocol.Issue {
+	if len(sessions) == 0 {
+		derived := make([]protocol.Issue, len(issues))
+		copy(derived, issues)
+		return derived
+	}
+	return deriveIssuesLocal(issues, sessions)
+}
+
+func collectDigestIssueBuckets(
+	derived []protocol.Issue,
+	sessions []protocol.Session,
+	windowStart, windowEnd protocol.Millis,
+) protocol.DigestProgressSummary {
+	progress := protocol.DigestProgressSummary{
+		Asking:          []protocol.DigestIssueRef{},
+		Reviewing:       []protocol.DigestIssueRef{},
+		Stuck:           []protocol.DigestIssueRef{},
+		Working:         []protocol.DigestIssueRef{},
+		CompletedRecent: []protocol.DigestIssueRef{},
+	}
+	for idx := range derived {
+		appendDigestIssueBucket(&progress, &derived[idx], sessions, windowStart, windowEnd)
+	}
+	return progress
+}
+
+func appendDigestIssueBucket(
+	progress *protocol.DigestProgressSummary,
+	issue *protocol.Issue,
+	sessions []protocol.Session,
+	windowStart, windowEnd protocol.Millis,
+) {
+	switch issue.Stage.State {
+	case protocol.IssueStageKindAsking:
+		qText := ""
+		if len(issue.Questions) > 0 {
+			qText = issue.Questions[0].Question
+		}
+		progress.Asking = append(progress.Asking, protocol.DigestIssueRef{
+			Id:     issue.Id,
+			Number: issue.Number,
+			Title:  clipDigestText(issue.Title, 40),
+			Detail: clipDigestText(qText, 60),
+		})
+	case protocol.IssueStageKindReviewing:
+		if issue.Parent == nil {
+			progress.Reviewing = append(progress.Reviewing, protocol.DigestIssueRef{
+				Id:     issue.Id,
+				Number: issue.Number,
+				Title:  clipDigestText(issue.Title, 40),
+				Detail: clipDigestText(digestSessionSummaryFor(issue, sessions), 60),
+			})
+		}
+	case protocol.IssueStageKindStuck:
+		progress.Stuck = append(progress.Stuck, buildStuckDigestRef(issue, sessions))
+	case protocol.IssueStageKindWorking:
+		if issue.Status == protocol.IssueStatusInProgress {
+			progress.Working = append(progress.Working, protocol.DigestIssueRef{
+				Id:     issue.Id,
+				Number: issue.Number,
+				Title:  clipDigestText(issue.Title, 40),
+			})
+		}
+	case protocol.IssueStageKindDone:
+		if issue.ClosedAt != nil && *issue.ClosedAt >= windowStart && *issue.ClosedAt <= windowEnd {
+			progress.CompletedRecent = append(progress.CompletedRecent, protocol.DigestIssueRef{
+				Id:     issue.Id,
+				Number: issue.Number,
+				Title:  clipDigestText(issue.Title, 44),
+			})
+		}
+	}
+}
+
+func digestSessionSummaryFor(issue *protocol.Issue, sessions []protocol.Session) string {
+	sid, ok := issue.LatestSessionId()
+	if !ok {
+		return ""
+	}
+	for idx := range sessions {
+		s := &sessions[idx]
+		if s.Id == sid && s.LastRun != nil && s.LastRun.Summary != "" {
+			return s.LastRun.Summary
+		}
+	}
+	return ""
+}
+
+func buildStuckDigestRef(issue *protocol.Issue, sessions []protocol.Session) protocol.DigestIssueRef {
+	var detail string
+	if issue.Stage.Stuck != nil && *issue.Stage.Stuck == protocol.StuckReasonConflict && issue.Conflict != nil {
+		limit := min(len(issue.Conflict.Files), 3)
+		detail = strings.Join(issue.Conflict.Files[:limit], ", ")
+	} else {
+		detail = digestSessionSummaryFor(issue, sessions)
+		if detail == "" && len(issue.Questions) > 0 {
+			detail = issue.Questions[0].Question
+		}
+	}
+	var stuckCopy *protocol.StuckReason
+	if issue.Stage.Stuck != nil {
+		v := *issue.Stage.Stuck
+		stuckCopy = &v
+	}
+	return protocol.DigestIssueRef{
+		Id:     issue.Id,
+		Number: issue.Number,
+		Title:  clipDigestText(issue.Title, 40),
+		Detail: clipDigestText(detail, 60),
+		Stuck:  stuckCopy,
+	}
+}
+
+func accumulateDigestRuns(
+	progress *protocol.DigestProgressSummary,
+	runs []protocol.Run,
+	derived []protocol.Issue,
+	windowStart, windowEnd protocol.Millis,
+) {
+	seenRuns := make(map[string]bool)
+	for _, run := range runs {
+		inWindow := (run.StartedAt >= windowStart && run.StartedAt <= windowEnd) ||
+			(run.EndedAt != nil && *run.EndedAt >= windowStart && *run.EndedAt <= windowEnd)
+		if !inWindow || seenRuns[run.Id] {
+			continue
+		}
+		seenRuns[run.Id] = true
+		progress.RunsTotal++
+		if run.Spent != nil {
+			progress.TokensSpent = satAddInt64(progress.TokensSpent, run.Spent.Tokens)
+		}
+		tallyDigestOutcome(progress, run.Outcome)
+	}
+	if progress.RunsTotal == 0 {
+		accumulateDigestRunsFromIssues(progress, derived, windowStart, windowEnd)
+	}
+}
+
+func accumulateDigestRunsFromIssues(
+	progress *protocol.DigestProgressSummary,
+	derived []protocol.Issue,
+	windowStart, windowEnd protocol.Millis,
+) {
+	for idx := range derived {
+		lastRun := derived[idx].LastRun
+		if lastRun == nil {
+			continue
+		}
+		at := lastRun.StartedAt
+		if lastRun.EndedAt != nil {
+			at = *lastRun.EndedAt
+		}
+		if at >= windowStart && at <= windowEnd {
+			progress.RunsTotal++
+			tallyDigestOutcome(progress, lastRun.Outcome)
+		}
+	}
+}
+
+func tallyDigestOutcome(progress *protocol.DigestProgressSummary, outcome *protocol.Outcome) {
+	if outcome == nil {
+		return
+	}
+	switch *outcome {
+	case protocol.OutcomeCompleted:
+		progress.RunsCompleted++
+	case protocol.OutcomeFailed:
+		progress.RunsFailed++
+	case protocol.OutcomeInterrupted:
+		progress.RunsInterrupted++
+	}
+}
+
+func mergeCustomDigestTriage(
+	triage []protocol.BacklogTriageSuggestion,
+	custom []protocol.BacklogTriageSuggestion,
+	derived []protocol.Issue,
+	dismissed map[string]bool,
+) []protocol.BacklogTriageSuggestion {
+	for _, item := range custom {
+		if dismissed[item.Id] || hasTriageSuggestionID(triage, item.Id) {
+			continue
+		}
+		if isIssueInBacklog(derived, item.IssueId) {
+			triage = append(triage, item)
+		}
+	}
+	return triage
+}
+
+func hasTriageSuggestionID(triage []protocol.BacklogTriageSuggestion, id string) bool {
+	for _, t := range triage {
+		if t.Id == id {
+			return true
+		}
+	}
+	return false
+}
+
+func isIssueInBacklog(derived []protocol.Issue, issueID string) bool {
+	for idx := range derived {
+		if derived[idx].Id == issueID && derived[idx].Status == protocol.IssueStatusBacklog {
+			return true
+		}
+	}
+	return false
 }

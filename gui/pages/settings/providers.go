@@ -975,212 +975,252 @@ func pmConnectionCard(p design.Palette, props ModelProvidersPanelProps, c protoc
 	if !last {
 		attrs = append(attrs, style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line))
 	}
-	statusText, statusTone := pmVerifyTag(props.Zh, c)
 	verifying := props.VerifyingID == id
 	canRemove := siblings > 1 || id != string(c.Adapter)
 	accordion := props.ExpandedID != nil
+	failed := c.Verification != nil && c.Verification.Status == protocol.ProviderVerificationStatusFailed
 
 	myui.Column().Label("provider-card-" + id).Style(attrs...).Children(func() {
-		// Summary row: Brand Logo, Name, Status Tag, Model Preview, Instant Enable Switch, Chevron.
-		myui.Row().
-			Style(
-				style.Width(style.Percent(100)),
-				style.MinHeight(48),
-				style.Padding(10, 16, 10, 16),
-				style.Gap(10),
-				style.Align(style.Center),
-			).
-			Children(func() {
-				clickHeader := myui.Row().
-					Label("provider-summary-"+id).
-					Style(
-						style.Grow(1),
-						style.MinWidth(0),
-						style.Gap(10),
-						style.Align(style.Center),
-					)
-				if accordion {
-					clickHeader.Style(style.Cursor(style.CursorPointer)).OnClick(func() {
-						if props.ExpandedID.Peek() == id {
-							props.ExpandedID.Set("")
-						} else {
-							props.ExpandedID.Set(id)
-						}
-					})
-				}
-				clickHeader.Children(func() {
-					design.ProviderLogo(string(c.Adapter), 22, p)
-					nameCol := p.Ink
-					if !pmConnActive(c) {
-						nameCol = p.Muted
-					}
-					design.Text(pmConnTitle(c), design.RoleHeading, p, style.TextColor(nameCol), style.SingleLine(true))
-					if siblings > 1 || strings.TrimSpace(c.Name) != "" && c.Name != ProviderAdapterName(c.Adapter) {
-						design.Tag(ProviderAdapterName(c.Adapter), design.TagToneNeutral, p).Label("provider-adapter-" + id)
-					}
-					design.Tag(statusText, statusTone, p).Label("provider-status-" + id)
-					if summary := pmModelSummaryLine(props.Zh, c); summary != "" {
-						design.Ellipsis(summary, design.RoleMuted, p, style.FontSize(12), style.Grow(1), style.MinWidth(0))
-					} else {
-						myui.Box().Style(style.Grow(1))
-					}
-				})
-
-				if sw := props.EnabledDrafts.Bind(id); sw != nil {
-					swEl := design.Switch(sw, tr(props.Zh, "Enable "+pmConnTitle(c), "启用 "+pmConnTitle(c)), p).Label("provider-enabled-" + id)
-					if props.OnToggleEnabled != nil {
-						first := true
-						myui.Watch(func() bool { return sw.Get() }, func(val, _ bool) {
-							if first {
-								first = false
-								return
-							}
-							props.OnToggleEnabled(id, val)
-						})
-					}
-					_ = swEl
-				}
-
-				if accordion {
-					myui.Dynamic(func() {
-						open := props.ExpandedID.Get() == id
-						chev := "chevronDown"
-						if open {
-							chev = "chevronUp"
-						}
-						myui.ButtonBase().
-							Style(style.Padding(4), style.Radius(design.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
-							OnClick(func() {
-								if props.ExpandedID.Peek() == id {
-									props.ExpandedID.Set("")
-								} else {
-									props.ExpandedID.Set(id)
-								}
-							}).
-							Children(func() { design.Icon(chev, 12, p.Faint) })
-					})
-				}
-			})
-
-		failed := c.Verification != nil && c.Verification.Status == protocol.ProviderVerificationStatusFailed
+		renderPMConnectionSummaryRow(p, props, c, siblings, accordion)
 		if failed || props.FailedID == id {
-			msg := locales.SetupVerifyInterrupted()
-			if failed {
-				msg = locales.SetupKeySavedFailed()
-			}
-			myui.Row().
-				Label("provider-verify-error-"+id).
-				Style(
-					style.Width(style.Percent(100)), style.Padding(8, 16, 8, 16), style.Gap(8), style.Align(style.Center),
-					style.Background(p.Berry.Alpha(0.1)),
-				).
-				Children(func() {
-					design.Icon("warn", 14, p.Berry)
-					myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
-						caption(p, msg, 12, 400, p.Berry)
-						if failed && c.Verification.Error != nil {
-							design.Ellipsis(*c.Verification.Error, design.RoleCaption, p, style.TextColor(p.Berry), style.Width(style.Percent(100)))
-						}
-					})
-					design.ActionButton(locales.ChatRetry(), design.ButtonSecondary, p).Label("provider-retry-" + id).Disabled(props.Busy || props.VerifyingID != "").OnClick(func() {
-						if props.OnVerify != nil {
-							props.OnVerify(id)
-						}
-					})
-				})
+			renderPMVerifyErrorBanner(p, props, c, failed)
 		}
-
 		renderDrawer := func() {
-			drawerAttrs := []style.Attr{style.Width(style.Percent(100)), style.Gap(0)}
-			if accordion {
-				drawerAttrs = append(drawerAttrs,
-					style.Background(p.Side),
-					style.BorderWidth(1, 0, 0, 0),
-					style.BorderColor(p.Line),
-				)
-			}
-			myui.Column().Style(drawerAttrs...).Children(func() {
-				if sig := props.NameDrafts.Bind(id); sig != nil {
-					InputRow(p, tr(props.Zh, "Name", "连接名称"), "", ProviderAdapterName(c.Adapter), "provider-name-"+id, sig, false)
-				}
-				KeyRow(p, KeyRowProps{
-					AutoFocus:   props.FocusID == id,
-					Zh:          props.Zh,
-					Title:       tr(props.Zh, "API key", "API 密钥"),
-					Status:      c.Key,
-					Draft:       props.KeyDrafts.Bind(id),
-					Placeholder: tr(props.Zh, "Paste a key to replace the saved one", "粘贴新密钥以保存或替换"),
-					TestID:      "provider-key-" + id,
-					Removing:    props.RemovingKeys[id],
-					OnRemove: func(removing bool) {
-						if props.OnRemoveKey != nil {
-							props.OnRemoveKey(id, removing)
-						}
-					},
-				})
-				if sig := props.BaseURLDrafts.Bind(id); sig != nil {
-					InputRow(p, tr(props.Zh, "Endpoint", "接口地址"), tr(props.Zh, "Leave empty for the default endpoint.", "留空使用官方默认地址"), "https://", "provider-baseurl-"+id, sig, false)
-				}
-
-				myui.Row().Style(style.Width(style.Percent(100)), style.Padding(10, 16, 10, 16), style.Gap(8), style.Align(style.Center)).Children(func() {
-					verifyLabel := tr(props.Zh, "Save and verify", "保存并验证")
-					if !c.Enabled {
-						verifyLabel = locales.SetupEnableAndCheck()
-					} else if failed {
-						verifyLabel = locales.SetupVerifyAgain()
-					}
-					if !accordion {
-						verifyLabel = locales.SettingsVerify()
-					}
-					if verifying {
-						design.Spinner(14, p.Muted)
-						verifyLabel = tr(props.Zh, "Verifying…", "验证中…")
-					}
-					btnKind := design.ButtonSecondary
-					if accordion {
-						btnKind = design.ButtonPrimary
-					}
-					design.ActionButton(verifyLabel, btnKind, p).
-						Label("provider-verify-" + id).Disabled(props.VerifyingID != "" || props.Busy).
-						OnClick(func() {
-							if props.OnVerify != nil && !verifying && !props.Busy {
-								props.OnVerify(id)
-							}
-						})
-					myui.Box().Style(style.Grow(1))
-					if firstOfAdapter {
-						design.ActionButtonWithIcon("add", tr(props.Zh, "Add Connection", "同源连接"), design.ButtonGhost, p).
-							Label("provider-add-connection-" + string(c.Adapter)).
-							OnClick(func() {
-								if props.OnAddConnection != nil {
-									props.OnAddConnection(c.Adapter)
-								}
-							})
-					}
-					if canRemove {
-						design.ActionButton(tr(props.Zh, "Remove", "移除"), design.ButtonDanger, p).
-							Label("provider-remove-" + id).
-							OnClick(func() {
-								if props.OnRemoveConnection != nil {
-									props.OnRemoveConnection(id)
-								}
-							})
-					}
-				})
-
-				myui.Box().Style(style.Padding(0, 16, 10, 16)).Children(func() {
-					caption(p, locales.SetupLocalValidation(), 12, 400, p.Muted)
-				})
-				pmModelChips(p, props.Zh, c)
-			})
+			renderPMConnectionDrawer(p, props, c, failed, verifying, firstOfAdapter, canRemove, accordion)
 		}
-
 		if accordion {
 			myui.Show(func() bool { return props.ExpandedID.Get() == id || verifying }, renderDrawer)
 		} else {
 			renderDrawer()
 		}
 	})
+}
+
+func togglePMConnectionExpanded(props ModelProvidersPanelProps, id string) {
+	if props.ExpandedID.Peek() == id {
+		props.ExpandedID.Set("")
+	} else {
+		props.ExpandedID.Set(id)
+	}
+}
+
+func renderPMConnectionSummaryRow(p design.Palette, props ModelProvidersPanelProps, c protocol.ProviderConnection, siblings int, accordion bool) {
+	id := c.Id
+	statusText, statusTone := pmVerifyTag(props.Zh, c)
+	myui.Row().
+		Style(
+			style.Width(style.Percent(100)),
+			style.MinHeight(48),
+			style.Padding(10, 16, 10, 16),
+			style.Gap(10),
+			style.Align(style.Center),
+		).
+		Children(func() {
+			clickHeader := myui.Row().
+				Label("provider-summary-"+id).
+				Style(style.Grow(1), style.MinWidth(0), style.Gap(10), style.Align(style.Center))
+			if accordion {
+				clickHeader.Style(style.Cursor(style.CursorPointer)).OnClick(func() {
+					togglePMConnectionExpanded(props, id)
+				})
+			}
+			clickHeader.Children(func() {
+				renderPMConnectionSummaryMeta(p, props.Zh, c, siblings, statusText, statusTone)
+			})
+			renderPMEnabledSwitch(p, props, c)
+			if accordion {
+				renderPMExpandChevron(p, props, id)
+			}
+		})
+}
+
+func renderPMConnectionSummaryMeta(
+	p design.Palette,
+	zh bool,
+	c protocol.ProviderConnection,
+	siblings int,
+	statusText string,
+	statusTone design.TagTone,
+) {
+	design.ProviderLogo(string(c.Adapter), 22, p)
+	nameCol := p.Ink
+	if !pmConnActive(c) {
+		nameCol = p.Muted
+	}
+	design.Text(pmConnTitle(c), design.RoleHeading, p, style.TextColor(nameCol), style.SingleLine(true))
+	if siblings > 1 || (strings.TrimSpace(c.Name) != "" && c.Name != ProviderAdapterName(c.Adapter)) {
+		design.Tag(ProviderAdapterName(c.Adapter), design.TagToneNeutral, p).Label("provider-adapter-" + c.Id)
+	}
+	design.Tag(statusText, statusTone, p).Label("provider-status-" + c.Id)
+	if summary := pmModelSummaryLine(zh, c); summary != "" {
+		design.Ellipsis(summary, design.RoleMuted, p, style.FontSize(12), style.Grow(1), style.MinWidth(0))
+	} else {
+		myui.Box().Style(style.Grow(1))
+	}
+}
+
+func renderPMEnabledSwitch(p design.Palette, props ModelProvidersPanelProps, c protocol.ProviderConnection) {
+	sw := props.EnabledDrafts.Bind(c.Id)
+	if sw == nil {
+		return
+	}
+	_ = design.Switch(sw, tr(props.Zh, "Enable "+pmConnTitle(c), "启用 "+pmConnTitle(c)), p).Label("provider-enabled-" + c.Id)
+	if props.OnToggleEnabled == nil {
+		return
+	}
+	first := true
+	myui.Watch(func() bool { return sw.Get() }, func(val, _ bool) {
+		if first {
+			first = false
+			return
+		}
+		props.OnToggleEnabled(c.Id, val)
+	})
+}
+
+func renderPMExpandChevron(p design.Palette, props ModelProvidersPanelProps, id string) {
+	myui.Dynamic(func() {
+		chev := "chevronDown"
+		if props.ExpandedID.Get() == id {
+			chev = "chevronUp"
+		}
+		myui.ButtonBase().
+			Style(style.Padding(4), style.Radius(design.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
+			OnClick(func() { togglePMConnectionExpanded(props, id) }).
+			Children(func() { design.Icon(chev, 12, p.Faint) })
+	})
+}
+
+func renderPMVerifyErrorBanner(p design.Palette, props ModelProvidersPanelProps, c protocol.ProviderConnection, failed bool) {
+	msg := locales.SetupVerifyInterrupted()
+	if failed {
+		msg = locales.SetupKeySavedFailed()
+	}
+	myui.Row().
+		Label("provider-verify-error-"+c.Id).
+		Style(
+			style.Width(style.Percent(100)), style.Padding(8, 16, 8, 16), style.Gap(8), style.Align(style.Center),
+			style.Background(p.Berry.Alpha(0.1)),
+		).
+		Children(func() {
+			design.Icon("warn", 14, p.Berry)
+			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
+				caption(p, msg, 12, 400, p.Berry)
+				if failed && c.Verification.Error != nil {
+					design.Ellipsis(*c.Verification.Error, design.RoleCaption, p, style.TextColor(p.Berry), style.Width(style.Percent(100)))
+				}
+			})
+			design.ActionButton(locales.ChatRetry(), design.ButtonSecondary, p).Label("provider-retry-" + c.Id).Disabled(props.Busy || props.VerifyingID != "").OnClick(func() {
+				if props.OnVerify != nil {
+					props.OnVerify(c.Id)
+				}
+			})
+		})
+}
+
+func renderPMConnectionDrawer(
+	p design.Palette,
+	props ModelProvidersPanelProps,
+	c protocol.ProviderConnection,
+	failed, verifying, firstOfAdapter, canRemove, accordion bool,
+) {
+	id := c.Id
+	drawerAttrs := []style.Attr{style.Width(style.Percent(100)), style.Gap(0)}
+	if accordion {
+		drawerAttrs = append(drawerAttrs,
+			style.Background(p.Side),
+			style.BorderWidth(1, 0, 0, 0),
+			style.BorderColor(p.Line),
+		)
+	}
+	myui.Column().Style(drawerAttrs...).Children(func() {
+		if sig := props.NameDrafts.Bind(id); sig != nil {
+			InputRow(p, tr(props.Zh, "Name", "连接名称"), "", ProviderAdapterName(c.Adapter), "provider-name-"+id, sig, false)
+		}
+		KeyRow(p, KeyRowProps{
+			AutoFocus:   props.FocusID == id,
+			Zh:          props.Zh,
+			Title:       tr(props.Zh, "API key", "API 密钥"),
+			Status:      c.Key,
+			Draft:       props.KeyDrafts.Bind(id),
+			Placeholder: tr(props.Zh, "Paste a key to replace the saved one", "粘贴新密钥以保存或替换"),
+			TestID:      "provider-key-" + id,
+			Removing:    props.RemovingKeys[id],
+			OnRemove: func(removing bool) {
+				if props.OnRemoveKey != nil {
+					props.OnRemoveKey(id, removing)
+				}
+			},
+		})
+		if sig := props.BaseURLDrafts.Bind(id); sig != nil {
+			InputRow(p, tr(props.Zh, "Endpoint", "接口地址"), tr(props.Zh, "Leave empty for the default endpoint.", "留空使用官方默认地址"), "https://", "provider-baseurl-"+id, sig, false)
+		}
+		renderPMDrawerActions(p, props, c, failed, verifying, firstOfAdapter, canRemove, accordion)
+		myui.Box().Style(style.Padding(0, 16, 10, 16)).Children(func() {
+			caption(p, locales.SetupLocalValidation(), 12, 400, p.Muted)
+		})
+		pmModelChips(p, props.Zh, c)
+	})
+}
+
+func renderPMDrawerActions(
+	p design.Palette,
+	props ModelProvidersPanelProps,
+	c protocol.ProviderConnection,
+	failed, verifying, firstOfAdapter, canRemove, accordion bool,
+) {
+	verifyLabel := pmVerifyButtonLabel(props.Zh, c.Enabled, failed, accordion, verifying)
+	btnKind := design.ButtonSecondary
+	if accordion {
+		btnKind = design.ButtonPrimary
+	}
+	myui.Row().Style(style.Width(style.Percent(100)), style.Padding(10, 16, 10, 16), style.Gap(8), style.Align(style.Center)).Children(func() {
+		if verifying {
+			design.Spinner(14, p.Muted)
+		}
+		design.ActionButton(verifyLabel, btnKind, p).
+			Label("provider-verify-" + c.Id).Disabled(props.VerifyingID != "" || props.Busy).
+			OnClick(func() {
+				if props.OnVerify != nil && !verifying && !props.Busy {
+					props.OnVerify(c.Id)
+				}
+			})
+		myui.Box().Style(style.Grow(1))
+		if firstOfAdapter {
+			design.ActionButtonWithIcon("add", tr(props.Zh, "Add Connection", "同源连接"), design.ButtonGhost, p).
+				Label("provider-add-connection-" + string(c.Adapter)).
+				OnClick(func() {
+					if props.OnAddConnection != nil {
+						props.OnAddConnection(c.Adapter)
+					}
+				})
+		}
+		if canRemove {
+			design.ActionButton(tr(props.Zh, "Remove", "移除"), design.ButtonDanger, p).
+				Label("provider-remove-" + c.Id).
+				OnClick(func() {
+					if props.OnRemoveConnection != nil {
+						props.OnRemoveConnection(c.Id)
+					}
+				})
+		}
+	})
+}
+
+func pmVerifyButtonLabel(zh, enabled, failed, accordion, verifying bool) string {
+	if verifying {
+		return tr(zh, "Verifying…", "验证中…")
+	}
+	if !accordion {
+		return locales.SettingsVerify()
+	}
+	if !enabled {
+		return locales.SetupEnableAndCheck()
+	}
+	if failed {
+		return locales.SetupVerifyAgain()
+	}
+	return tr(zh, "Save and verify", "保存并验证")
 }
 
 // pmModelChips lists the discovered models of a connection: id, capability tags, context window.

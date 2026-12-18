@@ -163,6 +163,27 @@ func CodeBlock(p design.Palette, opts CodeBlockOptions) myui.Element {
 	rawCode := codeBlockSourceText(opts)
 	totalLines := countSourceLines(rawCode)
 	langLabel := strings.TrimSpace(opts.Language)
+	headerText := formatCodeBlockHeader(opts, langLabel, totalLines)
+
+	canFold := !opts.Flush && opts.FoldLines > 0 && totalLines > opts.FoldLines
+	uiState := persistentCodeBlockState(opts, canFold)
+	copied := myui.NewSignal(false)
+	copyTip := opts.CopyTooltip
+	if copyTip == "" {
+		copyTip = "Copy code"
+	}
+
+	outerAttrs, headerBg, headerPad := codeBlockOuterStyle(p, opts.Flush)
+	return myui.Column().Style(outerAttrs...).Children(func() {
+		renderCodeBlockHeader(p, headerText, headerBg, headerPad, uiState.wrapped, copied, copyTip, rawCode, opts.OnCopy)
+		renderCodeBlockBody(p, opts, uiState, rawCode, langLabel, totalLines, canFold)
+		if canFold {
+			renderCodeBlockFoldFooter(p, uiState.folded, totalLines-opts.FoldLines)
+		}
+	})
+}
+
+func formatCodeBlockHeader(opts CodeBlockOptions, langLabel string, totalLines int) string {
 	linesText := fmt.Sprintf("%d lines", totalLines)
 	if totalLines == 1 {
 		linesText = "1 line"
@@ -179,246 +200,279 @@ func CodeBlock(p design.Palette, opts CodeBlockOptions) myui.Element {
 	if opts.FocusLine > 0 {
 		headerText += fmt.Sprintf(" · L%d", opts.FocusLine)
 	}
+	return headerText
+}
 
-	canFold := !opts.Flush && opts.FoldLines > 0 && totalLines > opts.FoldLines
-	uiState := persistentCodeBlockState(opts, canFold)
-	folded, wrapped, edState := uiState.folded, uiState.wrapped, uiState.edState
-	copied := myui.NewSignal(false)
-	copyTip := opts.CopyTooltip
-	if copyTip == "" {
-		copyTip = "Copy code"
-	}
-
+func codeBlockOuterStyle(p design.Palette, flush bool) ([]style.Attr, style.Color, style.Attr) {
 	outerAttrs := []style.Attr{
 		style.Width(style.Percent(100)),
 		style.Background(p.CodeBg),
 		style.Overflow(style.Clip),
 	}
-	headerBg := p.CodeBg
-	headerPad := style.Padding(5, 8, 4, 10)
-	if opts.Flush {
+	if flush {
 		outerAttrs = append(outerAttrs,
 			style.Grow(1),
 			style.MinHeight(0),
 			style.Height(style.Percent(100)),
 		)
-		headerBg = p.Side
-		headerPad = style.Padding(4, 6, 4, 8)
+		return outerAttrs, p.Side, style.Padding(4, 6, 4, 8)
+	}
+	outerAttrs = append(outerAttrs,
+		style.BorderWidth(1),
+		style.BorderColor(p.Line),
+		style.Radius(design.DefaultRadii.LG),
+	)
+	return outerAttrs, p.CodeBg, style.Padding(5, 8, 4, 10)
+}
+
+func renderCodeBlockHeader(
+	p design.Palette,
+	headerText string,
+	headerBg style.Color,
+	headerPad style.Attr,
+	wrapped, copied *myui.Signal[bool],
+	copyTip, rawCode string,
+	onCopy func(string),
+) {
+	myui.Row().Style(
+		style.Width(style.Percent(100)),
+		style.NoShrink(true),
+		headerPad,
+		style.Gap(6),
+		style.Align(style.Center),
+		style.Background(headerBg),
+		style.BorderWidth(0, 0, 1, 0),
+		style.BorderColor(p.Line),
+	).Children(func() {
+		myui.Text(headerText).Style(
+			style.Grow(1),
+			style.MinWidth(0),
+			style.Font(design.DefaultTypography.Mono),
+			style.FontSize(11),
+			style.FontWeight(design.FontWeightRegular),
+			style.TextColor(p.Muted),
+			style.SingleLine(true),
+			style.Overflow(style.Clip),
+		)
+		renderCodeBlockWrapButton(p, wrapped)
+		renderCodeBlockCopyButton(p, copied, copyTip, rawCode, onCopy)
+	})
+}
+
+func renderCodeBlockWrapButton(p design.Palette, wrapped *myui.Signal[bool]) {
+	myui.ButtonBase().
+		Label("code-wrap").
+		Style(
+			style.Padding(2, 6, 2, 6),
+			style.Radius(4),
+			style.Cursor(style.CursorPointer),
+			style.Hover(style.Background(p.Hover)),
+		).
+		OnClick(func() {
+			wrapped.Update(func(v bool) bool { return !v })
+		}).
+		Children(func() {
+			myui.Text(func() string {
+				if wrapped.Get() {
+					return "Unwrap"
+				}
+				return "Wrap"
+			}).Style(
+				style.Font(design.DefaultTypography.Sans),
+				style.FontSize(11),
+				style.TextColor(func() style.Color {
+					if wrapped.Get() {
+						return p.Ink
+					}
+					return p.Muted
+				}),
+				style.NoWrap(true),
+			)
+		})
+}
+
+func renderCodeBlockCopyButton(p design.Palette, copied *myui.Signal[bool], copyTip, rawCode string, onCopy func(string)) {
+	myui.ButtonBase().
+		Label("Copy code").
+		Tooltip(copyTip).
+		Style(
+			style.Width(22),
+			style.Height(20),
+			style.Align(style.Center),
+			style.Justify(style.Center),
+			style.Radius(4),
+			style.Cursor(style.CursorPointer),
+			style.Hover(style.Background(p.Hover)),
+		).
+		OnClick(func() {
+			copied.Set(true)
+			if onCopy != nil {
+				onCopy(rawCode)
+			}
+		}).
+		Children(func() {
+			design.IconReactive(func() string {
+				if copied.Get() {
+					return "check"
+				}
+				return "copy"
+			}, 12, func() style.Color {
+				if copied.Get() {
+					return p.OkInk
+				}
+				return p.Muted
+			})
+		})
+}
+
+func renderCodeBlockBody(
+	p design.Palette,
+	opts CodeBlockOptions,
+	uiState *codeBlockUIState,
+	rawCode, langLabel string,
+	totalLines int,
+	canFold bool,
+) {
+	type codeViewMode struct {
+		folded  bool
+		wrapped bool
+	}
+	myui.DynamicOn(func() codeViewMode {
+		return codeViewMode{
+			folded:  canFold && uiState.folded.Get(),
+			wrapped: uiState.wrapped.Get(),
+		}
+	}, func(mode codeViewMode) {
+		displayCode := rawCode
+		visibleCount := totalLines
+		if mode.folded && totalLines > opts.FoldLines {
+			displayCode = sliceFirstNLines(rawCode, opts.FoldLines)
+			visibleCount = opts.FoldLines
+		}
+		buf := syncCodeBlockBuffer(uiState, displayCode, resolveEditorLanguage(opts.FilePath, langLabel))
+		viewportH, useInternalScroll := resolveCodeBlockScroll(opts, visibleCount)
+		configureCodeBlockEditor(p, uiState, buf, opts, visibleCount, mode.wrapped, useInternalScroll)
+		editor.View(uiState.edState).Style(codeBlockViewAttrs(opts.Flush, useInternalScroll, viewportH)...)
+	})
+}
+
+func syncCodeBlockBuffer(uiState *codeBlockUIState, displayCode string, resolvedLang *editor.Language) *editor.Buffer {
+	buf := uiState.buf
+	if buf == nil || uiState.bufCode != displayCode {
+		buf = editor.NewBuffer(displayCode)
+		if resolvedLang != nil {
+			buf.SetLanguage(resolvedLang)
+		}
+		uiState.buf = buf
+		uiState.bufCode = displayCode
+		uiState.bufLang = resolvedLang
+		return buf
+	}
+	if uiState.bufLang != resolvedLang {
+		buf.SetLanguage(resolvedLang)
+		uiState.bufLang = resolvedLang
+	}
+	return buf
+}
+
+func resolveCodeBlockScroll(opts CodeBlockOptions, visibleCount int) (float32, bool) {
+	viewportH := opts.ViewportHeight
+	useInternalScroll := opts.Flush || (viewportH > 0) || (opts.ScrollY == 0 && visibleCount > 53)
+	if useInternalScroll && !opts.Flush && viewportH <= 0 {
+		viewportH = defaultCodeViewportH
+	}
+	return viewportH, useInternalScroll
+}
+
+func configureCodeBlockEditor(
+	p design.Palette,
+	uiState *codeBlockUIState,
+	buf *editor.Buffer,
+	opts CodeBlockOptions,
+	visibleCount int,
+	wrapped, useInternalScroll bool,
+) {
+	edState := uiState.edState
+	edState.Buffer = buf
+	edState.Font = editor.Font{Family: design.DefaultTypography.Mono, Size: 12}
+	edState.LineHeight = 1.5
+	edState.ReadOnly = true
+	edState.SoftWrap = wrapped
+	edState.NoIndentGuides = true
+	edState.NoFolding = true
+	edState.NoActiveLine = true
+	edState.NoScrollPastEnd = true
+	edState.CursorShape = editor.CursorNone
+	edState.FitContent = !useInternalScroll
+	edState.Theme = codeEditorTheme(p, p.CodeBg)
+	edState.Label = "code-block"
+	if opts.FocusLine > 0 && opts.FocusLine <= visibleCount {
+		lineIdx := opts.FocusLine - 1
+		edState.LineBackgrounds = []editor.LineBackground{{First: lineIdx, Last: lineIdx, Color: p.WarnSoft}}
 	} else {
-		outerAttrs = append(outerAttrs,
-			style.BorderWidth(1),
-			style.BorderColor(p.Line),
-			style.Radius(design.DefaultRadii.LG),
+		edState.LineBackgrounds = nil
+	}
+	if opts.ShowLineNumbers {
+		edState.LineNumbers = editor.LineNumbersOn
+	} else {
+		edState.LineNumbers = editor.LineNumbersOff
+	}
+	if opts.ScrollY > 0 {
+		edState.SetScrollY(float64(opts.ScrollY))
+	} else if opts.FocusLine > 0 && uiState.appliedFocus != opts.FocusLine {
+		uiState.appliedFocus = opts.FocusLine
+		edState.SetScrollY(float64(max(0, opts.FocusLine-8)) * 18)
+	}
+}
+
+func codeBlockViewAttrs(flush, useInternalScroll bool, viewportH float32) []style.Attr {
+	viewAttrs := []style.Attr{style.Width(style.Percent(100))}
+	if flush {
+		return append(viewAttrs,
+			style.Grow(1),
+			style.MinHeight(0),
+			style.Height(style.Percent(100)),
+			style.Padding(4, 0, 4, 0),
 		)
 	}
+	viewAttrs = append(viewAttrs, style.Padding(6, 8, 6, 8))
+	if useInternalScroll {
+		viewAttrs = append(viewAttrs, style.Height(viewportH))
+	}
+	return viewAttrs
+}
 
-	return myui.Column().Style(outerAttrs...).Children(func() {
-		myui.Row().Style(
-			style.Width(style.Percent(100)),
-			style.NoShrink(true),
-			headerPad,
-			style.Gap(6),
-			style.Align(style.Center),
-			style.Background(headerBg),
-			style.BorderWidth(0, 0, 1, 0),
-			style.BorderColor(p.Line),
-		).Children(func() {
-			myui.Text(headerText).Style(
-				style.Grow(1),
-				style.MinWidth(0),
-				style.Font(design.DefaultTypography.Mono),
-				style.FontSize(11),
-				style.FontWeight(design.FontWeightRegular),
-				style.TextColor(p.Muted),
-				style.SingleLine(true),
-				style.Overflow(style.Clip),
-			)
-			myui.ButtonBase().
-				Label("code-wrap").
-				Style(
-					style.Padding(2, 6, 2, 6),
-					style.Radius(4),
-					style.Cursor(style.CursorPointer),
-					style.Hover(style.Background(p.Hover)),
-				).
-				OnClick(func() {
-					wrapped.Update(func(v bool) bool { return !v })
-				}).
-				Children(func() {
-					myui.Text(func() string {
-						if wrapped.Get() {
-							return "Unwrap"
-						}
-						return "Wrap"
-					}).Style(
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(11),
-						style.TextColor(func() style.Color {
-							if wrapped.Get() {
-								return p.Ink
-							}
-							return p.Muted
-						}),
-						style.NoWrap(true),
-					)
-				})
-			myui.ButtonBase().
-				Label("Copy code").
-				Tooltip(copyTip).
-				Style(
-					style.Width(22),
-					style.Height(20),
-					style.Align(style.Center),
-					style.Justify(style.Center),
-					style.Radius(4),
-					style.Cursor(style.CursorPointer),
-					style.Hover(style.Background(p.Hover)),
-				).
-				OnClick(func() {
-					copied.Set(true)
-					if opts.OnCopy != nil {
-						opts.OnCopy(rawCode)
+func renderCodeBlockFoldFooter(p design.Palette, folded *myui.Signal[bool], hiddenLines int) {
+	myui.Row().Style(
+		style.Width(style.Percent(100)),
+		style.Padding(4, 8, 6, 8),
+		style.BorderWidth(1, 0, 0, 0),
+		style.BorderColor(p.Line),
+	).Children(func() {
+		myui.ButtonBase().
+			Label("code-more").
+			Style(
+				style.Padding(2, 6, 2, 6),
+				style.Radius(4),
+				style.Cursor(style.CursorPointer),
+				style.Hover(style.Background(p.Hover)),
+			).
+			OnClick(func() {
+				folded.Update(func(v bool) bool { return !v })
+			}).
+			Children(func() {
+				myui.Text(func() string {
+					if folded.Get() {
+						return fmt.Sprintf("Show more (+%d lines)", hiddenLines)
 					}
-				}).
-				Children(func() {
-					design.IconReactive(func() string {
-						if copied.Get() {
-							return "check"
-						}
-						return "copy"
-					}, 12, func() style.Color {
-						if copied.Get() {
-							return p.OkInk
-						}
-						return p.Muted
-					})
-				})
-		})
-
-		type codeViewMode struct {
-			folded  bool
-			wrapped bool
-		}
-		myui.DynamicOn(func() codeViewMode {
-			return codeViewMode{
-				folded:  canFold && folded.Get(),
-				wrapped: wrapped.Get(),
-			}
-		}, func(mode codeViewMode) {
-			displayCode := rawCode
-			visibleCount := totalLines
-			if mode.folded && totalLines > opts.FoldLines {
-				displayCode = sliceFirstNLines(rawCode, opts.FoldLines)
-				visibleCount = opts.FoldLines
-			}
-			resolvedLang := resolveEditorLanguage(opts.FilePath, langLabel)
-			buf := uiState.buf
-			if buf == nil || uiState.bufCode != displayCode {
-				buf = editor.NewBuffer(displayCode)
-				if resolvedLang != nil {
-					buf.SetLanguage(resolvedLang)
-				}
-				uiState.buf = buf
-				uiState.bufCode = displayCode
-				uiState.bufLang = resolvedLang
-			} else if uiState.bufLang != resolvedLang {
-				buf.SetLanguage(resolvedLang)
-				uiState.bufLang = resolvedLang
-			}
-
-			viewportH := opts.ViewportHeight
-			useInternalScroll := opts.Flush || (viewportH > 0) || (opts.ScrollY == 0 && visibleCount > 53)
-			if useInternalScroll && !opts.Flush && viewportH <= 0 {
-				viewportH = defaultCodeViewportH
-			}
-
-			edState.Buffer = buf
-			edState.Font = editor.Font{Family: design.DefaultTypography.Mono, Size: 12}
-			edState.LineHeight = 1.5
-			edState.ReadOnly = true
-			edState.SoftWrap = mode.wrapped
-			edState.NoIndentGuides = true
-			edState.NoFolding = true
-			edState.NoActiveLine = true
-			edState.NoScrollPastEnd = true
-			edState.CursorShape = editor.CursorNone
-			edState.FitContent = !useInternalScroll
-			edState.Theme = codeEditorTheme(p, p.CodeBg)
-			edState.Label = "code-block"
-			if opts.FocusLine > 0 && opts.FocusLine <= visibleCount {
-				lineIdx := opts.FocusLine - 1
-				edState.LineBackgrounds = []editor.LineBackground{{
-					First: lineIdx,
-					Last:  lineIdx,
-					Color: p.WarnSoft,
-				}}
-			} else {
-				edState.LineBackgrounds = nil
-			}
-			if opts.ShowLineNumbers {
-				edState.LineNumbers = editor.LineNumbersOn
-			} else {
-				edState.LineNumbers = editor.LineNumbersOff
-			}
-			if opts.ScrollY > 0 {
-				edState.SetScrollY(float64(opts.ScrollY))
-			} else if opts.FocusLine > 0 && uiState.appliedFocus != opts.FocusLine {
-				uiState.appliedFocus = opts.FocusLine
-				edState.SetScrollY(float64(max(0, opts.FocusLine-8)) * 18)
-			}
-
-			viewAttrs := []style.Attr{
-				style.Width(style.Percent(100)),
-			}
-			if opts.Flush {
-				viewAttrs = append(viewAttrs,
-					style.Grow(1),
-					style.MinHeight(0),
-					style.Height(style.Percent(100)),
-					style.Padding(4, 0, 4, 0),
+					return "Show less"
+				}).Style(
+					style.Font(design.DefaultTypography.Sans),
+					style.FontSize(11.5),
+					style.TextColor(p.Muted),
+					style.NoWrap(true),
 				)
-			} else {
-				viewAttrs = append(viewAttrs, style.Padding(6, 8, 6, 8))
-				if useInternalScroll {
-					viewAttrs = append(viewAttrs, style.Height(viewportH))
-				}
-			}
-			editor.View(edState).Style(viewAttrs...)
-		})
-
-		if canFold {
-			myui.Row().Style(
-				style.Width(style.Percent(100)),
-				style.Padding(4, 8, 6, 8),
-				style.BorderWidth(1, 0, 0, 0),
-				style.BorderColor(p.Line),
-			).Children(func() {
-				myui.ButtonBase().
-					Label("code-more").
-					Style(
-						style.Padding(2, 6, 2, 6),
-						style.Radius(4),
-						style.Cursor(style.CursorPointer),
-						style.Hover(style.Background(p.Hover)),
-					).
-					OnClick(func() {
-						folded.Update(func(v bool) bool { return !v })
-					}).
-					Children(func() {
-						myui.Text(func() string {
-							if folded.Get() {
-								return fmt.Sprintf("Show more (+%d lines)", totalLines-opts.FoldLines)
-							}
-							return "Show less"
-						}).Style(
-							style.Font(design.DefaultTypography.Sans),
-							style.FontSize(11.5),
-							style.TextColor(p.Muted),
-							style.NoWrap(true),
-						)
-					})
 			})
-		}
 	})
 }
 

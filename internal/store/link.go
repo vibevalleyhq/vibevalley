@@ -400,8 +400,24 @@ func (s *EntityLinkService) LinkedChannelIDsForNote(ctx context.Context, noteID 
 	return out, nil
 }
 
+type linkNoteMeta struct {
+	title    string
+	noteType protocol.NoteType
+}
+
+type linkIssueMeta struct {
+	title  string
+	number int64
+}
+
+type linkEntityMetadata struct {
+	notes      map[string]linkNoteMeta
+	issues     map[string]linkIssueMeta
+	issueByNum map[string]string
+	channels   map[string]string
+}
+
 func (s *EntityLinkService) ListForEntity(ctx context.Context, req protocol.EntityLinkListRequest) (protocol.EntityLinkListResult, error) {
-	exec := s.db.reader()
 	var kindAny, originAny any
 	if req.Kind != nil {
 		kindAny = string(*req.Kind)
@@ -409,7 +425,7 @@ func (s *EntityLinkService) ListForEntity(ctx context.Context, req protocol.Enti
 	if req.Origin != nil {
 		originAny = string(*req.Origin)
 	}
-	q := sqliteQ(exec)
+	q := sqliteQ(s.db.reader())
 	outgoingRaw, err := q.LinkListOutgoing(ctx, sqlitegen.LinkListOutgoingParams{
 		SourceKind: string(req.EntityKind), SourceID: req.EntityId, Kind: kindAny, Origin: originAny,
 	})
@@ -423,84 +439,133 @@ func (s *EntityLinkService) ListForEntity(ctx context.Context, req protocol.Enti
 		return protocol.EntityLinkListResult{}, wrapErr("entity_link.list.backlinks", err)
 	}
 
-	neededNotes := make(map[string]struct{})
-	neededIssues := make(map[string]struct{})
-	neededIssueNums := make(map[int64]struct{})
-	neededChannels := make(map[string]struct{})
+	meta, err := resolveLinkEntityMetadata(ctx, q, outgoingRaw, backlinkRaw)
+	if err != nil {
+		return protocol.EntityLinkListResult{}, err
+	}
+	outgoing, err := buildWireEntityLinks(outgoingRaw, &meta, true)
+	if err != nil {
+		return protocol.EntityLinkListResult{}, err
+	}
+	backlinks, err := buildWireEntityLinks(backlinkRaw, &meta, false)
+	if err != nil {
+		return protocol.EntityLinkListResult{}, err
+	}
+	return protocol.EntityLinkListResult{Outgoing: outgoing, Backlinks: backlinks}, nil
+}
 
-	collect := func(kindStr, id string) {
+func collectNeededLinkEntities(outgoingRaw, backlinkRaw []sqlitegen.EntityLink) (
+	notes map[string]struct{},
+	issues map[string]struct{},
+	issueNums map[int64]struct{},
+	channels map[string]struct{},
+) {
+	notes = make(map[string]struct{})
+	issues = make(map[string]struct{})
+	issueNums = make(map[int64]struct{})
+	channels = make(map[string]struct{})
+
+	add := func(kindStr, id string) {
 		switch protocol.EntityKind(kindStr) {
 		case protocol.EntityKindNote:
-			neededNotes[id] = struct{}{}
+			notes[id] = struct{}{}
 		case protocol.EntityKindIssue:
-			neededIssues[id] = struct{}{}
+			issues[id] = struct{}{}
 			if n, err := strconv.ParseInt(strings.TrimPrefix(id, "#"), 10, 64); err == nil {
-				neededIssueNums[n] = struct{}{}
+				issueNums[n] = struct{}{}
 			}
 		case protocol.EntityKindChannel:
-			neededChannels[id] = struct{}{}
+			channels[id] = struct{}{}
 		}
 	}
 	for _, r := range outgoingRaw {
-		collect(r.TargetKind, r.TargetID)
+		add(r.TargetKind, r.TargetID)
 	}
 	for _, r := range backlinkRaw {
-		collect(r.SourceKind, r.SourceID)
+		add(r.SourceKind, r.SourceID)
 	}
+	return notes, issues, issueNums, channels
+}
 
-	type noteMeta struct {
-		title    string
-		noteType protocol.NoteType
+func resolveLinkEntityMetadata(
+	ctx context.Context,
+	q *sqlitegen.Queries,
+	outgoingRaw, backlinkRaw []sqlitegen.EntityLink,
+) (linkEntityMetadata, error) {
+	neededNotes, neededIssues, neededIssueNums, neededChannels := collectNeededLinkEntities(outgoingRaw, backlinkRaw)
+
+	notes, err := resolveLinkNotes(ctx, q, neededNotes)
+	if err != nil {
+		return linkEntityMetadata{}, err
 	}
-	resolvedNotes := make(map[string]noteMeta, len(neededNotes))
-	if len(neededNotes) > 0 {
-		_, err := queryChunked(mapKeys(neededNotes), func(chunk []string) ([]struct{}, error) {
-			rows, err := q.LinkResolveNotesByIDs(ctx, chunk)
-			if err != nil {
-				return nil, wrapErr("entity_link.resolve_notes", err)
-			}
-			for _, r := range rows {
-				nt, err := parseEnum("note.note_type", r.NoteType, protocol.ParseNoteType)
-				if err != nil {
-					return nil, err
-				}
-				resolvedNotes[r.ID] = noteMeta{title: r.Title, noteType: nt}
-			}
-			return nil, nil
-		})
+	issues, issueByNum, err := resolveLinkIssues(ctx, q, neededIssues, neededIssueNums)
+	if err != nil {
+		return linkEntityMetadata{}, err
+	}
+	channels, err := resolveLinkChannels(ctx, q, neededChannels)
+	if err != nil {
+		return linkEntityMetadata{}, err
+	}
+	return linkEntityMetadata{
+		notes:      notes,
+		issues:     issues,
+		issueByNum: issueByNum,
+		channels:   channels,
+	}, nil
+}
+
+func resolveLinkNotes(ctx context.Context, q *sqlitegen.Queries, needed map[string]struct{}) (map[string]linkNoteMeta, error) {
+	resolved := make(map[string]linkNoteMeta, len(needed))
+	if len(needed) == 0 {
+		return resolved, nil
+	}
+	_, err := queryChunked(mapKeys(needed), func(chunk []string) ([]struct{}, error) {
+		rows, err := q.LinkResolveNotesByIDs(ctx, chunk)
 		if err != nil {
-			return protocol.EntityLinkListResult{}, err
+			return nil, wrapErr("entity_link.resolve_notes", err)
 		}
-	}
+		for _, r := range rows {
+			nt, err := parseEnum("note.note_type", r.NoteType, protocol.ParseNoteType)
+			if err != nil {
+				return nil, err
+			}
+			resolved[r.ID] = linkNoteMeta{title: r.Title, noteType: nt}
+		}
+		return nil, nil
+	})
+	return resolved, err
+}
 
-	type issueMeta struct {
-		title  string
-		number int64
+func resolveLinkIssues(
+	ctx context.Context,
+	q *sqlitegen.Queries,
+	neededIDs map[string]struct{},
+	neededNums map[int64]struct{},
+) (map[string]linkIssueMeta, map[string]string, error) {
+	resolved := make(map[string]linkIssueMeta, len(neededIDs))
+	byNum := make(map[string]string, len(neededNums))
+	record := func(id, title string, num int64) {
+		byNum[strconv.FormatInt(num, 10)] = fmt.Sprintf("#%d %s", num, title)
+		resolved[id] = linkIssueMeta{title: title, number: num}
 	}
-	resolvedIssues := make(map[string]issueMeta, len(neededIssues))
-	issueByNum := make(map[string]string, len(neededIssueNums))
-	recordIssue := func(id, title string, num int64) {
-		issueByNum[strconv.FormatInt(num, 10)] = fmt.Sprintf("#%d %s", num, title)
-		resolvedIssues[id] = issueMeta{title: title, number: num}
-	}
-	if len(neededIssues) > 0 {
-		_, err := queryChunked(mapKeys(neededIssues), func(chunk []string) ([]struct{}, error) {
+	if len(neededIDs) > 0 {
+		_, err := queryChunked(mapKeys(neededIDs), func(chunk []string) ([]struct{}, error) {
 			rows, err := q.LinkResolveIssuesByIDs(ctx, chunk)
 			if err != nil {
 				return nil, wrapErr("entity_link.resolve_issues", err)
 			}
 			for _, r := range rows {
-				recordIssue(r.ID, r.Title, r.Number)
+				record(r.ID, r.Title, r.Number)
 			}
 			return nil, nil
 		})
 		if err != nil {
-			return protocol.EntityLinkListResult{}, err
+			return nil, nil, err
 		}
 	}
 	var missingNums []int64
-	for n := range neededIssueNums {
-		if _, ok := issueByNum[strconv.FormatInt(n, 10)]; !ok {
+	for n := range neededNums {
+		if _, ok := byNum[strconv.FormatInt(n, 10)]; !ok {
 			missingNums = append(missingNums, n)
 		}
 	}
@@ -508,117 +573,117 @@ func (s *EntityLinkService) ListForEntity(ctx context.Context, req protocol.Enti
 		end := min(start+defaultInChunkSize, len(missingNums))
 		rows, err := q.LinkResolveIssuesByNumbers(ctx, missingNums[start:end])
 		if err != nil {
-			return protocol.EntityLinkListResult{}, wrapErr("entity_link.resolve_issue_nums", err)
+			return nil, nil, wrapErr("entity_link.resolve_issue_nums", err)
 		}
 		for _, r := range rows {
-			recordIssue(r.ID, r.Title, r.Number)
+			record(r.ID, r.Title, r.Number)
 		}
 	}
+	return resolved, byNum, nil
+}
 
-	resolvedChannels := make(map[string]string, len(neededChannels))
-	if len(neededChannels) > 0 {
-		_, err := queryChunked(mapKeys(neededChannels), func(chunk []string) ([]struct{}, error) {
-			rows, err := q.LinkResolveChannelsByIDs(ctx, chunk)
-			if err != nil {
-				return nil, wrapErr("entity_link.resolve_channels", err)
-			}
-			for _, r := range rows {
-				ty, err := parseEnum("channel.type", r.Type, protocol.ParseChannelType)
-				if err != nil {
-					return nil, err
-				}
-				display := r.ID
-				if r.Name.Valid && strings.TrimSpace(r.Name.String) != "" {
-					display = "#" + r.Name.String
-				} else if ty == protocol.ChannelTypeThread {
-					display = "Thread " + r.ID
-				}
-				resolvedChannels[r.ID] = display
-			}
-			return nil, nil
-		})
+func resolveLinkChannels(ctx context.Context, q *sqlitegen.Queries, needed map[string]struct{}) (map[string]string, error) {
+	resolved := make(map[string]string, len(needed))
+	if len(needed) == 0 {
+		return resolved, nil
+	}
+	_, err := queryChunked(mapKeys(needed), func(chunk []string) ([]struct{}, error) {
+		rows, err := q.LinkResolveChannelsByIDs(ctx, chunk)
 		if err != nil {
-			return protocol.EntityLinkListResult{}, err
+			return nil, wrapErr("entity_link.resolve_channels", err)
 		}
-	}
-
-	resolveMeta := func(kind protocol.EntityKind, id string) (*string, *protocol.NoteType) {
-		switch kind {
-		case protocol.EntityKindNote:
-			if m, ok := resolvedNotes[id]; ok {
-				t, nt := m.title, m.noteType
-				return &t, &nt
+		for _, r := range rows {
+			ty, err := parseEnum("channel.type", r.Type, protocol.ParseChannelType)
+			if err != nil {
+				return nil, err
 			}
-		case protocol.EntityKindIssue:
-			if m, ok := resolvedIssues[id]; ok {
-				s := fmt.Sprintf("#%d %s", m.number, m.title)
-				return &s, nil
-			}
-			if s, ok := issueByNum[id]; ok {
-				v := s
-				return &v, nil
-			}
-		case protocol.EntityKindChannel:
-			if s, ok := resolvedChannels[id]; ok {
-				v := s
-				return &v, nil
-			}
-		case protocol.EntityKindProject:
-			v := id
-			return &v, nil
+			resolved[r.ID] = formatLinkChannelDisplay(r.ID, r.Name.Valid, r.Name.String, ty)
 		}
 		return nil, nil
-	}
+	})
+	return resolved, err
+}
 
-	toWire := func(r sqlitegen.EntityLink, forTarget bool) (protocol.EntityLink, error) {
-		sk, err := parseEnum("entity_link.source_kind", r.SourceKind, protocol.ParseEntityKind)
-		if err != nil {
-			return protocol.EntityLink{}, err
-		}
-		tk, err := parseEnum("entity_link.target_kind", r.TargetKind, protocol.ParseEntityKind)
-		if err != nil {
-			return protocol.EntityLink{}, err
-		}
-		rk, err := parseEnum("entity_link.kind", r.Kind, protocol.ParseRelationKind)
-		if err != nil {
-			return protocol.EntityLink{}, err
-		}
-		org, err := parseEnum("entity_link.origin", r.Origin, protocol.ParseLinkOrigin)
-		if err != nil {
-			return protocol.EntityLink{}, err
-		}
-		var title *string
-		var nt *protocol.NoteType
-		if forTarget {
-			title, nt = resolveMeta(tk, r.TargetID)
-		} else {
-			title, nt = resolveMeta(sk, r.SourceID)
-		}
-		return protocol.EntityLink{
-			ID:         syntheticLinkID(string(sk), r.SourceID, string(rk), string(tk), r.TargetID),
-			SourceKind: sk, SourceId: r.SourceID, Kind: rk, TargetKind: tk, TargetId: r.TargetID,
-			Origin: org, Reason: optStringPtr(r.Reason), CreatedBy: r.CreatedBy,
-			Title: title, NoteType: nt, CreatedAt: r.CreatedAt,
-		}, nil
+func formatLinkChannelDisplay(id string, nameValid bool, name string, ty protocol.ChannelType) string {
+	if nameValid && strings.TrimSpace(name) != "" {
+		return "#" + name
 	}
+	if ty == protocol.ChannelTypeThread {
+		return "Thread " + id
+	}
+	return id
+}
 
-	outgoing := make([]protocol.EntityLink, 0, len(outgoingRaw))
-	for _, r := range outgoingRaw {
-		w, err := toWire(r, true)
-		if err != nil {
-			return protocol.EntityLinkListResult{}, err
+func lookupLinkEntityMeta(meta *linkEntityMetadata, kind protocol.EntityKind, id string) (*string, *protocol.NoteType) {
+	switch kind {
+	case protocol.EntityKindNote:
+		if m, ok := meta.notes[id]; ok {
+			t, nt := m.title, m.noteType
+			return &t, &nt
 		}
-		outgoing = append(outgoing, w)
-	}
-	backlinks := make([]protocol.EntityLink, 0, len(backlinkRaw))
-	for _, r := range backlinkRaw {
-		w, err := toWire(r, false)
-		if err != nil {
-			return protocol.EntityLinkListResult{}, err
+	case protocol.EntityKindIssue:
+		if m, ok := meta.issues[id]; ok {
+			s := fmt.Sprintf("#%d %s", m.number, m.title)
+			return &s, nil
 		}
-		backlinks = append(backlinks, w)
+		if s, ok := meta.issueByNum[id]; ok {
+			v := s
+			return &v, nil
+		}
+	case protocol.EntityKindChannel:
+		if s, ok := meta.channels[id]; ok {
+			v := s
+			return &v, nil
+		}
+	case protocol.EntityKindProject:
+		v := id
+		return &v, nil
 	}
-	return protocol.EntityLinkListResult{Outgoing: outgoing, Backlinks: backlinks}, nil
+	return nil, nil
+}
+
+func buildWireEntityLinks(rows []sqlitegen.EntityLink, meta *linkEntityMetadata, forTarget bool) ([]protocol.EntityLink, error) {
+	out := make([]protocol.EntityLink, 0, len(rows))
+	for _, r := range rows {
+		w, err := buildWireEntityLink(r, meta, forTarget)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, w)
+	}
+	return out, nil
+}
+
+func buildWireEntityLink(r sqlitegen.EntityLink, meta *linkEntityMetadata, forTarget bool) (protocol.EntityLink, error) {
+	sk, err := parseEnum("entity_link.source_kind", r.SourceKind, protocol.ParseEntityKind)
+	if err != nil {
+		return protocol.EntityLink{}, err
+	}
+	tk, err := parseEnum("entity_link.target_kind", r.TargetKind, protocol.ParseEntityKind)
+	if err != nil {
+		return protocol.EntityLink{}, err
+	}
+	rk, err := parseEnum("entity_link.kind", r.Kind, protocol.ParseRelationKind)
+	if err != nil {
+		return protocol.EntityLink{}, err
+	}
+	org, err := parseEnum("entity_link.origin", r.Origin, protocol.ParseLinkOrigin)
+	if err != nil {
+		return protocol.EntityLink{}, err
+	}
+	var title *string
+	var nt *protocol.NoteType
+	if forTarget {
+		title, nt = lookupLinkEntityMeta(meta, tk, r.TargetID)
+	} else {
+		title, nt = lookupLinkEntityMeta(meta, sk, r.SourceID)
+	}
+	return protocol.EntityLink{
+		ID:         syntheticLinkID(string(sk), r.SourceID, string(rk), string(tk), r.TargetID),
+		SourceKind: sk, SourceId: r.SourceID, Kind: rk, TargetKind: tk, TargetId: r.TargetID,
+		Origin: org, Reason: optStringPtr(r.Reason), CreatedBy: r.CreatedBy,
+		Title: title, NoteType: nt, CreatedAt: r.CreatedAt,
+	}, nil
 }
 
 func hydrateIssueLinks(ctx context.Context, exec db.Executor, issues []protocol.Issue) error {

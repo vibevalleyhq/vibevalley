@@ -299,6 +299,13 @@ func EvalWithEvent(
 	return runSandbox(ctx, source, state, contextInfo, handlerID, eventValue, true, limits)
 }
 
+type widgetHarness struct {
+	globalVal  moejs.Value
+	harnessVal moejs.Value
+	vvState    moejs.Value
+	vvContext  moejs.Value
+}
+
 func runSandbox(
 	ctx context.Context,
 	source string,
@@ -310,27 +317,12 @@ func runSandbox(
 	limits Limits,
 ) (*EvalOutcome, *Fault) {
 	trimmed := strings.TrimSpace(source)
-	if trimmed == "" {
-		return nil, NewFault(FaultEmptySource, "Widget source is empty")
-	}
-	if len(trimmed) > DefaultMaxSourceBytes {
-		return nil, NewFault(FaultOutOfMemory, fmt.Sprintf("Widget source exceeds %d byte limit", DefaultMaxSourceBytes))
-	}
-	if reImportStmt.MatchString(trimmed) {
-		return nil, NewFault(FaultSecurity, "Module imports are disabled in the widget sandbox")
-	}
-
-	jsLim := js.WidgetLimits(limits.TaskMode)
-	jsLim.Timeout = limits.EffectiveTimeout()
-	if limits.MaxMemoryBytes > 0 {
-		jsLim.MaxMemoryBytes = limits.MaxMemoryBytes
-	}
-	if limits.MaxCallStack > 0 {
-		jsLim.MaxCallStackSize = limits.MaxCallStack
+	if fault := validateSandboxSource(trimmed); fault != nil {
+		return nil, fault
 	}
 
 	sb, err := js.New(js.Options{
-		Limits:        jsLim,
+		Limits:        buildSandboxJSLimits(limits),
 		Deterministic: limits.Deterministic,
 	})
 	if err != nil {
@@ -342,117 +334,10 @@ func runSandbox(
 	if err != nil {
 		ctxBytes = []byte("{}")
 	}
-
 	normalizedSource := normalizeESMSource(trimmed)
 
 	resVal, err := sb.Run(ctx, func(rt *moejs.Runtime) (moejs.Value, error) {
-		bootScript, err := moejs.CompileScript("vv_sdk_bootstrap.js", sdkBootstrapJS)
-		if err != nil {
-			return moejs.Undefined(), err
-		}
-		initVal, err := rt.RunScript(bootScript)
-		if err != nil {
-			return moejs.Undefined(), err
-		}
-		initStateJS, err := rt.ParseJSON(stateBytes)
-		if err != nil {
-			return moejs.Undefined(), err
-		}
-		ctxInfoJS, err := rt.ParseJSON(ctxBytes)
-		if err != nil {
-			return moejs.Undefined(), err
-		}
-
-		globalVal := engine.ObjectValue(rt.Realm().Global)
-		harnessVal, err := rt.CallFunction(initVal, moejs.Undefined(), globalVal, initStateJS, ctxInfoJS)
-		if err != nil {
-			return moejs.Undefined(), err
-		}
-		vvVal, err := rt.Get(harnessVal, "vv")
-		if err != nil {
-			return moejs.Undefined(), err
-		}
-		vvState, err := rt.Get(vvVal, "state")
-		if err != nil {
-			return moejs.Undefined(), err
-		}
-		vvContext, err := rt.Get(vvVal, "context")
-		if err != nil {
-			return moejs.Undefined(), err
-		}
-
-		widgetScript, err := moejs.CompileScript("widget.js", normalizedSource)
-		if err != nil {
-			return moejs.Undefined(), err
-		}
-		evalVal, err := rt.RunScript(widgetScript)
-		if err != nil {
-			return moejs.Undefined(), err
-		}
-
-		isCallable := func(v moejs.Value) bool {
-			return v.IsObject() && v.AsObject().FunctionData() != nil
-		}
-		renderVal, _ := rt.Get(globalVal, "render")
-		if !isCallable(renderVal) {
-			renderVal, _ = rt.Get(globalVal, "__vv_default")
-		}
-		actionVal, _ := rt.Get(globalVal, "onAction")
-
-		var treeVal moejs.Value = moejs.Undefined()
-		if isCallable(renderVal) {
-			firstTree, err := rt.CallFunction(renderVal, moejs.Undefined(), vvState, vvContext)
-			if err != nil {
-				return moejs.Undefined(), err
-			}
-			if hasEvent {
-				invokeVal, _ := rt.Get(harnessVal, "invokeHandler")
-				argJS := moejs.Undefined()
-				if len(eventValue) > 0 {
-					parsedArg, err := rt.ParseJSON(eventValue)
-					if err != nil {
-						return moejs.Undefined(), err
-					}
-					argJS = parsedArg
-				}
-				invokedVal, err := rt.CallFunction(invokeVal, moejs.Undefined(), moejs.String(handlerID), argJS)
-				if err != nil {
-					return moejs.Undefined(), err
-				}
-				wasInvoked := false
-				if invokedVal.IsObject() {
-					if invFlag, err := rt.Get(invokedVal, "invoked"); err == nil {
-						wasInvoked = invFlag.AsBool()
-					}
-				}
-				if !wasInvoked && isCallable(actionVal) {
-					if _, err := rt.CallFunction(actionVal, moejs.Undefined(), moejs.String(handlerID), argJS, vvState, vvContext); err != nil {
-						return moejs.Undefined(), err
-					}
-				}
-				if resetVal, err := rt.Get(harnessVal, "resetHandlers"); err == nil && isCallable(resetVal) {
-					if _, err := rt.CallFunction(resetVal, moejs.Undefined()); err != nil {
-						return moejs.Undefined(), err
-					}
-				}
-				treeVal, err = rt.CallFunction(renderVal, moejs.Undefined(), vvState, vvContext)
-				if err != nil {
-					return moejs.Undefined(), err
-				}
-			} else {
-				treeVal = firstTree
-			}
-		} else if !evalVal.IsUndefined() && !evalVal.IsNull() {
-			treeVal = evalVal
-		} else {
-			return moejs.Undefined(), &invalidOutputErr{msg: "Widget must export render(state, ctx) or evaluate to a vv.ui node"}
-		}
-
-		finishVal, err := rt.Get(harnessVal, "finish")
-		if err != nil || !isCallable(finishVal) {
-			return moejs.Undefined(), fmt.Errorf("widget harness finish missing")
-		}
-		return rt.CallFunction(finishVal, moejs.Undefined(), treeVal)
+		return execWidgetInRuntime(rt, normalizedSource, stateBytes, ctxBytes, handlerID, eventValue, hasEvent)
 	})
 	if err != nil {
 		if inv, ok := errors.AsType[*invalidOutputErr](err); ok {
@@ -460,11 +345,185 @@ func runSandbox(
 		}
 		return nil, mapJSErrorToFault(err)
 	}
+	return decodeSandboxOutcome(resVal)
+}
 
+func validateSandboxSource(trimmed string) *Fault {
+	if trimmed == "" {
+		return NewFault(FaultEmptySource, "Widget source is empty")
+	}
+	if len(trimmed) > DefaultMaxSourceBytes {
+		return NewFault(FaultOutOfMemory, fmt.Sprintf("Widget source exceeds %d byte limit", DefaultMaxSourceBytes))
+	}
+	if reImportStmt.MatchString(trimmed) {
+		return NewFault(FaultSecurity, "Module imports are disabled in the widget sandbox")
+	}
+	return nil
+}
+
+func buildSandboxJSLimits(limits Limits) js.Limits {
+	jsLim := js.WidgetLimits(limits.TaskMode)
+	jsLim.Timeout = limits.EffectiveTimeout()
+	if limits.MaxMemoryBytes > 0 {
+		jsLim.MaxMemoryBytes = limits.MaxMemoryBytes
+	}
+	if limits.MaxCallStack > 0 {
+		jsLim.MaxCallStackSize = limits.MaxCallStack
+	}
+	return jsLim
+}
+
+func execWidgetInRuntime(
+	rt *moejs.Runtime,
+	normalizedSource string,
+	stateBytes, ctxBytes []byte,
+	handlerID string,
+	eventValue json.RawMessage,
+	hasEvent bool,
+) (moejs.Value, error) {
+	h, err := bootstrapWidgetHarness(rt, stateBytes, ctxBytes)
+	if err != nil {
+		return moejs.Undefined(), err
+	}
+	widgetScript, err := moejs.CompileScript("widget.js", normalizedSource)
+	if err != nil {
+		return moejs.Undefined(), err
+	}
+	evalVal, err := rt.RunScript(widgetScript)
+	if err != nil {
+		return moejs.Undefined(), err
+	}
+	treeVal, err := evaluateWidgetTree(rt, h, evalVal, handlerID, eventValue, hasEvent)
+	if err != nil {
+		return moejs.Undefined(), err
+	}
+	finishVal, err := rt.Get(h.harnessVal, "finish")
+	if err != nil || !isJSCallable(finishVal) {
+		return moejs.Undefined(), fmt.Errorf("widget harness finish missing")
+	}
+	return rt.CallFunction(finishVal, moejs.Undefined(), treeVal)
+}
+
+func bootstrapWidgetHarness(rt *moejs.Runtime, stateBytes, ctxBytes []byte) (widgetHarness, error) {
+	bootScript, err := moejs.CompileScript("vv_sdk_bootstrap.js", sdkBootstrapJS)
+	if err != nil {
+		return widgetHarness{}, err
+	}
+	initVal, err := rt.RunScript(bootScript)
+	if err != nil {
+		return widgetHarness{}, err
+	}
+	initStateJS, err := rt.ParseJSON(stateBytes)
+	if err != nil {
+		return widgetHarness{}, err
+	}
+	ctxInfoJS, err := rt.ParseJSON(ctxBytes)
+	if err != nil {
+		return widgetHarness{}, err
+	}
+	globalVal := engine.ObjectValue(rt.Realm().Global)
+	harnessVal, err := rt.CallFunction(initVal, moejs.Undefined(), globalVal, initStateJS, ctxInfoJS)
+	if err != nil {
+		return widgetHarness{}, err
+	}
+	vvVal, err := rt.Get(harnessVal, "vv")
+	if err != nil {
+		return widgetHarness{}, err
+	}
+	vvState, err := rt.Get(vvVal, "state")
+	if err != nil {
+		return widgetHarness{}, err
+	}
+	vvContext, err := rt.Get(vvVal, "context")
+	if err != nil {
+		return widgetHarness{}, err
+	}
+	return widgetHarness{
+		globalVal:  globalVal,
+		harnessVal: harnessVal,
+		vvState:    vvState,
+		vvContext:  vvContext,
+	}, nil
+}
+
+func evaluateWidgetTree(
+	rt *moejs.Runtime,
+	h widgetHarness,
+	evalVal moejs.Value,
+	handlerID string,
+	eventValue json.RawMessage,
+	hasEvent bool,
+) (moejs.Value, error) {
+	renderVal, _ := rt.Get(h.globalVal, "render")
+	if !isJSCallable(renderVal) {
+		renderVal, _ = rt.Get(h.globalVal, "__vv_default")
+	}
+	if isJSCallable(renderVal) {
+		firstTree, err := rt.CallFunction(renderVal, moejs.Undefined(), h.vvState, h.vvContext)
+		if err != nil {
+			return moejs.Undefined(), err
+		}
+		if !hasEvent {
+			return firstTree, nil
+		}
+		actionVal, _ := rt.Get(h.globalVal, "onAction")
+		return dispatchWidgetEvent(rt, h, renderVal, actionVal, handlerID, eventValue)
+	}
+	if !evalVal.IsUndefined() && !evalVal.IsNull() {
+		return evalVal, nil
+	}
+	return moejs.Undefined(), &invalidOutputErr{msg: "Widget must export render(state, ctx) or evaluate to a vv.ui node"}
+}
+
+func dispatchWidgetEvent(
+	rt *moejs.Runtime,
+	h widgetHarness,
+	renderVal, actionVal moejs.Value,
+	handlerID string,
+	eventValue json.RawMessage,
+) (moejs.Value, error) {
+	invokeVal, _ := rt.Get(h.harnessVal, "invokeHandler")
+	argJS := moejs.Undefined()
+	if len(eventValue) > 0 {
+		parsedArg, err := rt.ParseJSON(eventValue)
+		if err != nil {
+			return moejs.Undefined(), err
+		}
+		argJS = parsedArg
+	}
+	invokedVal, err := rt.CallFunction(invokeVal, moejs.Undefined(), moejs.String(handlerID), argJS)
+	if err != nil {
+		return moejs.Undefined(), err
+	}
+	if !wasHandlerInvoked(rt, invokedVal) && isJSCallable(actionVal) {
+		if _, err := rt.CallFunction(actionVal, moejs.Undefined(), moejs.String(handlerID), argJS, h.vvState, h.vvContext); err != nil {
+			return moejs.Undefined(), err
+		}
+	}
+	if resetVal, err := rt.Get(h.harnessVal, "resetHandlers"); err == nil && isJSCallable(resetVal) {
+		if _, err := rt.CallFunction(resetVal, moejs.Undefined()); err != nil {
+			return moejs.Undefined(), err
+		}
+	}
+	return rt.CallFunction(renderVal, moejs.Undefined(), h.vvState, h.vvContext)
+}
+
+func wasHandlerInvoked(rt *moejs.Runtime, invokedVal moejs.Value) bool {
+	if !invokedVal.IsObject() {
+		return false
+	}
+	invFlag, err := rt.Get(invokedVal, "invoked")
+	return err == nil && invFlag.AsBool()
+}
+
+func isJSCallable(v moejs.Value) bool {
+	return v.IsObject() && v.AsObject().FunctionData() != nil
+}
+
+func decodeSandboxOutcome(resVal moejs.Value) (*EvalOutcome, *Fault) {
 	if resVal.IsUndefined() || resVal.IsNull() {
 		return nil, NewFault(FaultInvalidOutput, "Widget returned empty output")
 	}
-
 	var raw rawSandboxOutput
 	if err := json.Unmarshal([]byte(resVal.String()), &raw); err != nil {
 		return nil, NewFault(FaultInvalidOutput, fmt.Sprintf("Invalid sandbox envelope: %v", err))

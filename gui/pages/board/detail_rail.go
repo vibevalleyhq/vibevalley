@@ -497,187 +497,217 @@ func (pg *Page) renderIssueInspectorExtendedFacts(
 	// Secondary facts folded cleanly behind SheetMore so the default right rail fits without clutter.
 	bizboard.SheetMore(p, func() {
 		myui.Column().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Gap(4)).Children(func() {
-			// 1. Deliverable picker (IssueDeliverProperty).
-			deliverVal := iss.Deliver
-			if deliverVal == "" {
-				deliverVal = protocol.DeliverableChange
-			}
-			bizboard.IssueDeliverProperty(p, bizboard.IssueDeliverPropertyProps{
-				Value:    deliverVal,
-				Disabled: isClosedIssueStatus(iss.Status),
-				OnSetDelivery: func(next protocol.Deliverable) {
-					_ = pg.UpdateIssueDeliverable(s, iss.Id, next)
-				},
-			})
-
-			// 2. ExtraProjects chips.
-			if len(iss.Projects) > 0 {
-				bizboard.Property(p, bizboard.PropertyProps{
-					Label:      s.Text("关联项目", "Projects"),
-					Icon:       "repos",
-					AlignStart: true,
-					Value: func() {
-						myui.Row().Label("issue-extra-projects").Style(style.Wrap(true), style.Gap(4)).Children(func() {
-							for _, proj := range iss.Projects {
-								design.Tag(proj, design.TagToneNeutral, p)
-							}
-						})
-					},
-				})
-			}
-
-			// 3. Helper + Model (agent readiness).
-			helperName := ""
-			if sess != nil {
-				helperName = sess.Name
-			}
-			modelName := ""
-			if sess != nil && strings.TrimSpace(sess.Runtime) != "" {
-				modelName = sess.Runtime
-			}
-			if helperName != "" || modelName != "" {
-				bizboard.Property(p, bizboard.PropertyProps{
-					Label: s.Text("助手", "Helper"),
-					Icon:  "agents",
-					Value: func() {
-						myui.Row().Label("issue-helper-prop").Style(style.Align(style.Center), style.Gap(6), style.Wrap(true)).Children(func() {
-							if helperName != "" {
-								design.StatusDot(6, p.Leaf)
-								design.Text(helperName, design.RoleMuted, p, style.TextColor(p.Ink))
-							}
-							if modelName != "" {
-								design.Tag(modelName, design.TagToneNeutral, p)
-							}
-						})
-					},
-				})
-			}
-
-			// 4. Discusses (channel/note backlinks via EndpointNoteLinkList).
-			if len(backlinks) > 0 {
-				bizboard.Property(p, bizboard.PropertyProps{
-					Label:      s.Text("讨论", "Discusses"),
-					Icon:       "chat",
-					AlignStart: true,
-					Value: func() {
-						myui.Column().Label("issue-discusses-links").Style(style.Gap(2), style.Width(style.Percent(100))).Children(func() {
-							for _, lnk := range backlinks {
-								cur := lnk
-								lbl := cur.SourceId
-								if cur.Title != nil && strings.TrimSpace(*cur.Title) != "" {
-									lbl = strings.TrimSpace(*cur.Title)
-								}
-								design.ActionButton(lbl, design.ButtonGhost, p).
-									Label("issue-backlink-" + cur.ID).
-									OnClick(func() {
-										if cur.SourceKind == protocol.EntityKindNote {
-											s.OpenTarget(shell.RouteNotes, cur.SourceId)
-										} else {
-											s.OpenTarget(shell.RouteChannels, cur.SourceId)
-										}
-									})
-							}
-						})
-					},
-				})
-			}
-
-			// 5. Lifecycle timestamps: Opened / Started / Waiting / MergedCommit / Reviewed / ClosedAt.
-			if iss.CreatedAt > 0 {
-				inspectorMonoProp(p, "Opened", bizboard.UnifiedShortMoment(iss.CreatedAt, nowMs, nil))
-			}
-			if iss.LastRun != nil && iss.LastRun.StartedAt > 0 {
-				inspectorMonoProp(p, "Started", bizboard.UnifiedShortMoment(iss.LastRun.StartedAt, nowMs, nil))
-			}
-			if iss.Stage.State == protocol.IssueStageKindAsking && iss.Stage.Since != nil && *iss.Stage.Since > 0 {
-				inspectorMonoProp(p, "Waiting", bizboard.UnifiedShortMoment(*iss.Stage.Since, nowMs, nil))
-			}
-			if iss.DeliveryEvidence != nil && iss.DeliveryEvidence.MergedCommit != nil && *iss.DeliveryEvidence.MergedCommit != "" {
-				inspectorMonoProp(p, "Merged", bizboard.DeliveryShortSha(*iss.DeliveryEvidence.MergedCommit))
-			}
-			if iss.ReviewedAt != nil && *iss.ReviewedAt > 0 {
-				inspectorMonoProp(p, "Reviewed", bizboard.UnifiedShortMoment(*iss.ReviewedAt, nowMs, nil))
-			}
-			if iss.ClosedAt != nil && *iss.ClosedAt > 0 {
-				inspectorMonoProp(p, "Closed", bizboard.UnifiedShortMoment(*iss.ClosedAt, nowMs, nil))
-			}
-
-			// 6. Crew / Profile / Cwd / Took / Resolved findings.
-			if len(iss.Assignments) > 0 {
-				crew := make([]string, 0, len(iss.Assignments))
-				for _, a := range iss.Assignments {
-					crew = append(crew, a.Agent)
-				}
-				inspectorMonoProp(p, "Crew", strings.Join(crew, ", "))
-			}
-			if sess != nil && sess.Profile != nil && *sess.Profile != "" {
-				inspectorMonoProp(p, "Profile", *sess.Profile)
-			}
-			if cwd != "" {
-				bizboard.Property(p, bizboard.PropertyProps{
-					Label: "Cwd",
-					Icon:  "folder",
-					Value: func() {
-						myui.Row().Style(style.Align(style.Center), style.Gap(4), style.MinWidth(0)).Children(func() {
-							design.Ellipsis(cwd, design.RoleCode, p, style.Grow(1), style.MinWidth(0), style.FontSize(10), style.TextColor(p.Muted))
-							design.IconButton("copy", "Copy cwd", false, p).Label("issue-copy-cwd").OnClick(func() {
-								pg.copyBoardText(s, cwd)
-							})
-						})
-					},
-				})
-			}
-			if took := formatIssueTook(runs, sess, nowMs); took != "" {
-				inspectorMonoProp(p, "Took", took)
-			}
-			var resolved []protocol.Finding
-			for _, f := range iss.Findings {
-				if f.Resolved {
-					resolved = append(resolved, f)
-				}
-			}
-			if len(resolved) > 0 {
-				bizboard.Property(p, bizboard.PropertyProps{
-					Label:      "Resolved",
-					Icon:       "check",
-					AlignStart: true,
-					Value: func() {
-						myui.Column().Label("issue-resolved-findings").Style(style.Gap(4)).Children(func() {
-							for _, rf := range resolved {
-								myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-									design.Icon("check", 11, p.Leaf)
-									design.Text(rf.Text, design.RoleCaption, p, style.TextColor(p.Muted))
-								})
-							}
-						})
-					},
-				})
-			}
-
-			// 7. Workspace Terminal + Delete Issue.
-			if cwd != "" || s.OnOpenTerminal != nil {
-				targetCwd := cwd
-				design.ActionButtonWithIcon("terminal", s.Text("打开工作区终端", "Open Workspace Terminal"), design.ButtonGhost, p).
-					Label("issue-open-terminal").
-					Style(style.Width(style.Percent(100)), style.Justify(style.Start)).
-					OnClick(func() {
-						if s != nil && s.OnOpenTerminal != nil {
-							s.OnOpenTerminal(targetCwd)
-						}
-					})
-			}
-			issSnap := iss
-			design.ActionButtonWithIcon("delete", locales.BoardDeleteIssue(), design.ButtonGhost, p).
-				Label("issue-delete").
-				Style(style.Width(style.Percent(100)), style.Justify(style.Start)).
-				OnClick(func() {
-					_ = pg.PreviewDeleteIssue(s, issSnap)
-					if closeModal != nil {
-						closeModal()
-					}
-				})
+			renderIssueDeliverProperty(pg, s, p, iss)
+			renderIssueProjectsProperty(s, p, iss.Projects)
+			renderIssueHelperProperty(s, p, sess)
+			renderIssueBacklinksProperty(s, p, backlinks)
+			renderIssueLifecycleTimestamps(p, iss, nowMs)
+			renderIssueRuntimeFacts(pg, s, p, iss, sess, runs, cwd, nowMs)
+			renderIssueResolvedFindingsProperty(p, iss.Findings)
+			renderIssueInspectorFooterActions(pg, s, p, iss, cwd, closeModal)
 		})
 	})
+}
+
+func renderIssueDeliverProperty(pg *Page, s *shell.Shell, p design.Palette, iss protocol.Issue) {
+	deliverVal := iss.Deliver
+	if deliverVal == "" {
+		deliverVal = protocol.DeliverableChange
+	}
+	bizboard.IssueDeliverProperty(p, bizboard.IssueDeliverPropertyProps{
+		Value:    deliverVal,
+		Disabled: isClosedIssueStatus(iss.Status),
+		OnSetDelivery: func(next protocol.Deliverable) {
+			_ = pg.UpdateIssueDeliverable(s, iss.Id, next)
+		},
+	})
+}
+
+func renderIssueProjectsProperty(s *shell.Shell, p design.Palette, projects []string) {
+	if len(projects) == 0 {
+		return
+	}
+	bizboard.Property(p, bizboard.PropertyProps{
+		Label:      s.Text("关联项目", "Projects"),
+		Icon:       "repos",
+		AlignStart: true,
+		Value: func() {
+			myui.Row().Label("issue-extra-projects").Style(style.Wrap(true), style.Gap(4)).Children(func() {
+				for _, proj := range projects {
+					design.Tag(proj, design.TagToneNeutral, p)
+				}
+			})
+		},
+	})
+}
+
+func renderIssueHelperProperty(s *shell.Shell, p design.Palette, sess *protocol.SessionView) {
+	if sess == nil {
+		return
+	}
+	helperName := sess.Name
+	modelName := strings.TrimSpace(sess.Runtime)
+	if helperName == "" && modelName == "" {
+		return
+	}
+	bizboard.Property(p, bizboard.PropertyProps{
+		Label: s.Text("助手", "Helper"),
+		Icon:  "agents",
+		Value: func() {
+			myui.Row().Label("issue-helper-prop").Style(style.Align(style.Center), style.Gap(6), style.Wrap(true)).Children(func() {
+				if helperName != "" {
+					design.StatusDot(6, p.Leaf)
+					design.Text(helperName, design.RoleMuted, p, style.TextColor(p.Ink))
+				}
+				if modelName != "" {
+					design.Tag(modelName, design.TagToneNeutral, p)
+				}
+			})
+		},
+	})
+}
+
+func renderIssueBacklinksProperty(s *shell.Shell, p design.Palette, backlinks []protocol.EntityLink) {
+	if len(backlinks) == 0 {
+		return
+	}
+	bizboard.Property(p, bizboard.PropertyProps{
+		Label:      s.Text("讨论", "Discusses"),
+		Icon:       "chat",
+		AlignStart: true,
+		Value: func() {
+			myui.Column().Label("issue-discusses-links").Style(style.Gap(2), style.Width(style.Percent(100))).Children(func() {
+				for _, lnk := range backlinks {
+					renderIssueBacklinkButton(s, p, lnk)
+				}
+			})
+		},
+	})
+}
+
+func renderIssueBacklinkButton(s *shell.Shell, p design.Palette, cur protocol.EntityLink) {
+	lbl := cur.SourceId
+	if cur.Title != nil && strings.TrimSpace(*cur.Title) != "" {
+		lbl = strings.TrimSpace(*cur.Title)
+	}
+	design.ActionButton(lbl, design.ButtonGhost, p).
+		Label("issue-backlink-" + cur.ID).
+		OnClick(func() {
+			if cur.SourceKind == protocol.EntityKindNote {
+				s.OpenTarget(shell.RouteNotes, cur.SourceId)
+			} else {
+				s.OpenTarget(shell.RouteChannels, cur.SourceId)
+			}
+		})
+}
+
+func renderIssueLifecycleTimestamps(p design.Palette, iss protocol.Issue, nowMs int64) {
+	if iss.CreatedAt > 0 {
+		inspectorMonoProp(p, "Opened", bizboard.UnifiedShortMoment(iss.CreatedAt, nowMs, nil))
+	}
+	if iss.LastRun != nil && iss.LastRun.StartedAt > 0 {
+		inspectorMonoProp(p, "Started", bizboard.UnifiedShortMoment(iss.LastRun.StartedAt, nowMs, nil))
+	}
+	if iss.Stage.State == protocol.IssueStageKindAsking && iss.Stage.Since != nil && *iss.Stage.Since > 0 {
+		inspectorMonoProp(p, "Waiting", bizboard.UnifiedShortMoment(*iss.Stage.Since, nowMs, nil))
+	}
+	if iss.DeliveryEvidence != nil && iss.DeliveryEvidence.MergedCommit != nil && *iss.DeliveryEvidence.MergedCommit != "" {
+		inspectorMonoProp(p, "Merged", bizboard.DeliveryShortSha(*iss.DeliveryEvidence.MergedCommit))
+	}
+	if iss.ReviewedAt != nil && *iss.ReviewedAt > 0 {
+		inspectorMonoProp(p, "Reviewed", bizboard.UnifiedShortMoment(*iss.ReviewedAt, nowMs, nil))
+	}
+	if iss.ClosedAt != nil && *iss.ClosedAt > 0 {
+		inspectorMonoProp(p, "Closed", bizboard.UnifiedShortMoment(*iss.ClosedAt, nowMs, nil))
+	}
+}
+
+func renderIssueRuntimeFacts(
+	pg *Page,
+	s *shell.Shell,
+	p design.Palette,
+	iss protocol.Issue,
+	sess *protocol.SessionView,
+	runs []protocol.Run,
+	cwd string,
+	nowMs int64,
+) {
+	if len(iss.Assignments) > 0 {
+		crew := make([]string, 0, len(iss.Assignments))
+		for _, a := range iss.Assignments {
+			crew = append(crew, a.Agent)
+		}
+		inspectorMonoProp(p, "Crew", strings.Join(crew, ", "))
+	}
+	if sess != nil && sess.Profile != nil && *sess.Profile != "" {
+		inspectorMonoProp(p, "Profile", *sess.Profile)
+	}
+	if cwd != "" {
+		bizboard.Property(p, bizboard.PropertyProps{
+			Label: "Cwd",
+			Icon:  "folder",
+			Value: func() {
+				myui.Row().Style(style.Align(style.Center), style.Gap(4), style.MinWidth(0)).Children(func() {
+					design.Ellipsis(cwd, design.RoleCode, p, style.Grow(1), style.MinWidth(0), style.FontSize(10), style.TextColor(p.Muted))
+					design.IconButton("copy", "Copy cwd", false, p).Label("issue-copy-cwd").OnClick(func() {
+						pg.copyBoardText(s, cwd)
+					})
+				})
+			},
+		})
+	}
+	if took := formatIssueTook(runs, sess, nowMs); took != "" {
+		inspectorMonoProp(p, "Took", took)
+	}
+}
+
+func renderIssueResolvedFindingsProperty(p design.Palette, findings []protocol.Finding) {
+	var resolved []protocol.Finding
+	for _, f := range findings {
+		if f.Resolved {
+			resolved = append(resolved, f)
+		}
+	}
+	if len(resolved) == 0 {
+		return
+	}
+	bizboard.Property(p, bizboard.PropertyProps{
+		Label:      "Resolved",
+		Icon:       "check",
+		AlignStart: true,
+		Value: func() {
+			myui.Column().Label("issue-resolved-findings").Style(style.Gap(4)).Children(func() {
+				for _, rf := range resolved {
+					myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+						design.Icon("check", 11, p.Leaf)
+						design.Text(rf.Text, design.RoleCaption, p, style.TextColor(p.Muted))
+					})
+				}
+			})
+		},
+	})
+}
+
+func renderIssueInspectorFooterActions(pg *Page, s *shell.Shell, p design.Palette, iss protocol.Issue, cwd string, closeModal func()) {
+	if cwd != "" || s.OnOpenTerminal != nil {
+		design.ActionButtonWithIcon("terminal", s.Text("打开工作区终端", "Open Workspace Terminal"), design.ButtonGhost, p).
+			Label("issue-open-terminal").
+			Style(style.Width(style.Percent(100)), style.Justify(style.Start)).
+			OnClick(func() {
+				if s != nil && s.OnOpenTerminal != nil {
+					s.OnOpenTerminal(cwd)
+				}
+			})
+	}
+	design.ActionButtonWithIcon("delete", locales.BoardDeleteIssue(), design.ButtonGhost, p).
+		Label("issue-delete").
+		Style(style.Width(style.Percent(100)), style.Justify(style.Start)).
+		OnClick(func() {
+			_ = pg.PreviewDeleteIssue(s, iss)
+			if closeModal != nil {
+				closeModal()
+			}
+		})
 }
 
 func (pg *Page) renderIssueRepoPickerProperty(

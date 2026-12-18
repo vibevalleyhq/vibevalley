@@ -52,17 +52,7 @@ type OwnerPickerProps struct {
 func OwnerPicker(p design.Palette, props OwnerPickerProps) {
 	open := myui.NewSignal(false)
 	query := myui.NewSignal("")
-
-	var curOpt *OwnerOption
-	if props.Current != nil && props.Current.Id != "" {
-		for i := range props.Options {
-			o := props.Options[i]
-			if o.Ref.Kind == props.Current.Kind && o.Ref.Id == props.Current.Id {
-				curOpt = &o
-				break
-			}
-		}
-	}
+	curOpt := findCurrentOwnerOption(props.Current, props.Options)
 
 	Property(p, PropertyProps{
 		Label: locales.BoardAssignee(),
@@ -70,84 +60,121 @@ func OwnerPicker(p design.Palette, props OwnerPickerProps) {
 		Inset: true,
 		Value: func() {
 			trigger := myui.ButtonBase().
-				Label("owner-picker").Style(quietTriggerStyle(p)...).OnClick(func() { query.Set(""); open.Set(!open.Peek()) }).
+				Label("owner-picker").
+				Style(quietTriggerStyle(p)...).
+				OnClick(func() { query.Set(""); open.Set(!open.Peek()) }).
 				Children(func() {
-					if props.Current == nil || props.Current.Id == "" {
-						design.Ellipsis(locales.DashboardUnassigned(), design.RoleMuted, p, style.Grow(1), style.MinWidth(0), style.TextColor(p.Faint))
-						return
-					}
-					name := props.Current.Id
-					kind := string(props.Current.Kind)
-					showReady, ready := false, false
-					if curOpt != nil {
-						if trimmed := strings.TrimSpace(curOpt.Name); trimmed != "" {
-							name = trimmed
-						}
-						showReady = curOpt.Ref.Kind == protocol.ActorRefKindAgent
-						ready = curOpt.Ready
-					}
-					design.AgentAvatar(name, kind, 16, p)
-					design.Ellipsis(name, design.RoleBody, p, style.Grow(1), style.MinWidth(0), style.FontSize(12))
-					if showReady {
-						dotCol := p.Berry
-						if ready {
-							dotCol = p.Leaf
-						}
-						design.StatusDot(6, dotCol)
-					}
+					renderOwnerPickerTriggerContent(p, props.Current, curOpt)
 				})
-
 			place := myui.Placement{Side: myui.SideBottom, Align: style.End}
 			design.Popover(trigger, open, design.PopoverOptions{Width: 248, Placement: &place}, func() {
-				myui.Column().Label("owner-picker-popover").Style(style.Width(style.Percent(100)), style.Gap(4)).Children(func() {
-					if len(props.Options) > 4 {
-						design.TextField(query, locales.SharedActionSearch(), p).
-							AutoFocus().Label("owner-search-input").
-							Style(style.Width(style.Percent(100)))
-					}
-					myui.Dynamic(func() {
-						q := strings.ToLower(strings.TrimSpace(query.Get()))
-						matches := 0
-						unassignedActive := props.Current == nil || props.Current.Id == ""
-						myui.Column().Style(style.Width(style.Percent(100)), style.MaxHeight(292), style.Overflow(style.Scroll), style.Gap(2)).Children(func() {
-							if q == "" || strings.Contains(strings.ToLower(locales.DashboardUnassigned()), q) {
-								matches++
-								ownerPopoverRow(p, "owner-option-none", locales.DashboardUnassigned(), "", "", false, false, unassignedActive, func() {
-									open.Set(false)
-									if props.OnSelect != nil && !unassignedActive {
-										props.OnSelect(nil)
-									}
-								})
-							}
-							for _, opt := range props.Options {
-								o := opt
-								displayName := strings.TrimSpace(o.Name)
-								if displayName == "" {
-									displayName = o.Ref.Id
-								}
-								if q != "" && !strings.Contains(strings.ToLower(displayName+" "+o.RuntimeLabel+" "+o.Ref.Id), q) {
-									continue
-								}
-								active := props.Current != nil && props.Current.Kind == o.Ref.Kind && props.Current.Id == o.Ref.Id
-								showReady := o.Ref.Kind == protocol.ActorRefKindAgent
-								matches++
-								ownerPopoverRow(p, "owner-option-"+o.Ref.Id, displayName, string(o.Ref.Kind), o.RuntimeLabel, showReady, o.Ready, active, func() {
-									open.Set(false)
-									if props.OnSelect != nil && !active {
-										ref := o.Ref
-										props.OnSelect(&ref)
-									}
-								})
-							}
-							if matches == 0 {
-								design.Text(locales.BoardNoOwners(), design.RoleMuted, p, style.Padding(8)).Label("owner-empty")
-							}
-						})
-					})
-				})
+				renderOwnerPickerPopover(p, props, open, query)
 			}, p)
 		},
 	})
+}
+
+func findCurrentOwnerOption(current *protocol.ActorRef, options []OwnerOption) *OwnerOption {
+	if current == nil || current.Id == "" {
+		return nil
+	}
+	for i := range options {
+		o := options[i]
+		if o.Ref.Kind == current.Kind && o.Ref.Id == current.Id {
+			return &o
+		}
+	}
+	return nil
+}
+
+func renderOwnerPickerTriggerContent(p design.Palette, current *protocol.ActorRef, curOpt *OwnerOption) {
+	if current == nil || current.Id == "" {
+		design.Ellipsis(locales.DashboardUnassigned(), design.RoleMuted, p, style.Grow(1), style.MinWidth(0), style.TextColor(p.Faint))
+		return
+	}
+	name := current.Id
+	kind := string(current.Kind)
+	showReady, ready := false, false
+	if curOpt != nil {
+		if trimmed := strings.TrimSpace(curOpt.Name); trimmed != "" {
+			name = trimmed
+		}
+		showReady = curOpt.Ref.Kind == protocol.ActorRefKindAgent
+		ready = curOpt.Ready
+	}
+	design.AgentAvatar(name, kind, 16, p)
+	design.Ellipsis(name, design.RoleBody, p, style.Grow(1), style.MinWidth(0), style.FontSize(12))
+	if showReady {
+		dotCol := p.Berry
+		if ready {
+			dotCol = p.Leaf
+		}
+		design.StatusDot(6, dotCol)
+	}
+}
+
+func renderOwnerPickerPopover(p design.Palette, props OwnerPickerProps, open *myui.Signal[bool], query *myui.Signal[string]) {
+	myui.Column().Label("owner-picker-popover").Style(style.Width(style.Percent(100)), style.Gap(4)).Children(func() {
+		if len(props.Options) > 4 {
+			design.TextField(query, locales.SharedActionSearch(), p).
+				AutoFocus().Label("owner-search-input").
+				Style(style.Width(style.Percent(100)))
+		}
+		myui.Dynamic(func() {
+			q := strings.ToLower(strings.TrimSpace(query.Get()))
+			renderOwnerPickerOptionList(p, props, open, q)
+		})
+	})
+}
+
+func renderOwnerPickerOptionList(p design.Palette, props OwnerPickerProps, open *myui.Signal[bool], q string) {
+	unassignedActive := props.Current == nil || props.Current.Id == ""
+	myui.Column().Style(style.Width(style.Percent(100)), style.MaxHeight(292), style.Overflow(style.Scroll), style.Gap(2)).Children(func() {
+		matches := 0
+		if q == "" || strings.Contains(strings.ToLower(locales.DashboardUnassigned()), q) {
+			matches++
+			ownerPopoverRow(p, "owner-option-none", locales.DashboardUnassigned(), "", "", false, false, unassignedActive, func() {
+				open.Set(false)
+				if props.OnSelect != nil && !unassignedActive {
+					props.OnSelect(nil)
+				}
+			})
+		}
+		for _, opt := range props.Options {
+			if renderOwnerPickerOptionRow(p, props, open, opt, q) {
+				matches++
+			}
+		}
+		if matches == 0 {
+			design.Text(locales.BoardNoOwners(), design.RoleMuted, p, style.Padding(8)).Label("owner-empty")
+		}
+	})
+}
+
+func renderOwnerPickerOptionRow(
+	p design.Palette,
+	props OwnerPickerProps,
+	open *myui.Signal[bool],
+	o OwnerOption,
+	q string,
+) bool {
+	displayName := strings.TrimSpace(o.Name)
+	if displayName == "" {
+		displayName = o.Ref.Id
+	}
+	if q != "" && !strings.Contains(strings.ToLower(displayName+" "+o.RuntimeLabel+" "+o.Ref.Id), q) {
+		return false
+	}
+	active := props.Current != nil && props.Current.Kind == o.Ref.Kind && props.Current.Id == o.Ref.Id
+	showReady := o.Ref.Kind == protocol.ActorRefKindAgent
+	ownerPopoverRow(p, "owner-option-"+o.Ref.Id, displayName, string(o.Ref.Kind), o.RuntimeLabel, showReady, o.Ready, active, func() {
+		open.Set(false)
+		if props.OnSelect != nil && !active {
+			ref := o.Ref
+			props.OnSelect(&ref)
+		}
+	})
+	return true
 }
 
 func ownerPopoverRow(
@@ -567,182 +594,221 @@ func RelationPicker(p design.Palette, props RelationPickerProps) {
 	open := myui.NewSignal(false)
 	selectedKind := myui.NewSignal("relates_to")
 	query := myui.NewSignal("")
-
 	hasAny := props.Parent != nil || len(props.BlockedBy) > 0 || len(props.Relations) > 0
 
 	myui.Column().
 		Label("relation-picker").
 		Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Gap(4)).
 		Children(func() {
-			myui.Row().
-				Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).
-				Children(func() {
-					design.Text(locales.BoardSubIssuesDependencies(), design.RoleCaption, p, style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
-					if len(props.Candidates) > 0 {
-						addBtn := design.IconButton("add", locales.BoardLinkIssue(), false, p).
-							Label("relation-add-trigger").
-							OnClick(func() { open.Set(!open.Peek()) })
-
-						place := myui.Placement{Side: myui.SideBottom, Align: style.End}
-						design.Popover(addBtn, open, design.PopoverOptions{Width: 276, Placement: &place}, func() {
-							myui.Column().Label("relation-add-popover").Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
-								myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Align(style.Center), style.Gap(4)).Children(func() {
-									for _, k := range relationKinds {
-										kind := k
-										myui.ButtonBase().
-											Label("relation-kind-"+kind.id).
-											Style(
-												style.Height(22),
-												style.PaddingX(7),
-												style.Align(style.Center),
-												style.Radius(design.DefaultRadii.SM),
-												style.BorderWidth(1),
-												style.Dynamic(func() style.Attr {
-													if selectedKind.Get() == kind.id {
-														attrs := []style.Attr{style.Background(p.Selected), style.BorderColor(p.Accent)}
-														return style.Of(attrs...)
-													}
-													attrs := []style.Attr{style.Background(p.Page), style.BorderColor(p.Line)}
-													return style.Of(attrs...)
-												}),
-												style.Cursor(style.CursorPointer),
-											).
-											OnClick(func() { selectedKind.Set(kind.id) }).
-											Children(func() {
-												design.Text(kind.label(), design.RoleCaption, p, style.TextColor(p.Ink), style.SingleLine(true))
-											})
-									}
-								})
-
-								design.TextField(query, locales.SharedActionSearch(), p).
-									Label("relation-search-input").
-									Style(style.Width(style.Percent(100)))
-
-								myui.Dynamic(func() {
-									q := strings.ToLower(strings.TrimSpace(query.Get()))
-									myui.Column().Style(style.Width(style.Percent(100)), style.Gap(2)).Children(func() {
-										shown := 0
-										for _, cand := range props.Candidates {
-											if shown >= 8 {
-												break
-											}
-											c := cand
-											full := fmt.Sprintf("#%d %s", c.Number, c.Title)
-											if q != "" && !strings.Contains(strings.ToLower(full), q) {
-												continue
-											}
-											shown++
-											myui.ButtonBase().
-												Label("relation-add-"+c.ID).
-												Style(
-													style.Direction(style.Horizontal),
-													style.Width(style.Percent(100)),
-													style.MinWidth(0),
-													style.Height(26),
-													style.PaddingX(6),
-													style.Gap(6),
-													style.Align(style.Center),
-													style.Justify(style.Start),
-													style.Radius(design.DefaultRadii.SM),
-													style.Cursor(style.CursorPointer),
-													style.Hover(style.Background(p.Hover)),
-												).
-												OnClick(func() {
-													open.Set(false)
-													if props.OnAddRelation != nil {
-														props.OnAddRelation(selectedKind.Peek(), c.ID)
-													}
-												}).
-												Children(func() {
-													design.Text(fmt.Sprintf("#%d", c.Number), design.RoleCode, p, style.FontSize(11), style.TextColor(p.Muted), style.NoShrink(true))
-													design.Ellipsis(c.Title, design.RoleMuted, p, style.Grow(1), style.MinWidth(0), style.TextColor(p.Ink))
-												})
-										}
-										if shown == 0 {
-											design.Text(locales.BoardNoMatchingIssues(), design.RoleCaption, p, style.PaddingX(6), style.PaddingY(4))
-										}
-									})
-								})
-							})
-						}, p)
-					}
-				})
-
+			renderRelationPickerHeader(p, props, open, selectedKind, query)
 			if !hasAny {
 				design.Text(locales.BoardNoLinks(), design.RoleMuted, p, style.TextColor(p.Faint), style.PaddingX(2))
 				return
 			}
-
-			myui.Column().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Gap(3)).Children(func() {
-				if props.Parent != nil {
-					parentID := props.Parent.ID
-					relationRow(
-						p,
-						"relation-parent-"+parentID,
-						locales.BoardParentIssue(),
-						fmt.Sprintf("#%d", props.Parent.Number),
-						props.Parent.Title,
-						p.Side, p.Line, p.Muted,
-						func() {
-							if props.OnOpenIssue != nil {
-								props.OnOpenIssue(parentID)
-							}
-						},
-						func() {
-							if props.OnSetParent != nil {
-								props.OnSetParent("")
-							}
-						},
-					)
-				}
-				for _, b := range props.BlockedBy {
-					blk := b
-					relationRow(
-						p,
-						"relation-blockedby-"+blk.ID,
-						locales.BoardBlocked(),
-						fmt.Sprintf("#%d", blk.Number),
-						blk.Title,
-						p.WarnSoft, p.Wheat.Alpha(0.45), p.WarnInk,
-						func() {
-							if props.OnOpenIssue != nil {
-								props.OnOpenIssue(blk.ID)
-							}
-						},
-						func() {
-							if props.OnToggleBlockedBy != nil {
-								props.OnToggleBlockedBy(blk.ID)
-							}
-						},
-					)
-				}
-				for _, rel := range props.Relations {
-					r := rel
-					numText := ""
-					if r.Number > 0 {
-						numText = fmt.Sprintf("#%d", r.Number)
-					}
-					relationRow(
-						p,
-						fmt.Sprintf("relation-item-%s-%s", r.Kind, r.IssueID),
-						formatRelationKindShort(r.Kind),
-						numText,
-						r.Title,
-						p.Page, p.Line, p.Muted,
-						func() {
-							if props.OnOpenIssue != nil {
-								props.OnOpenIssue(r.IssueID)
-							}
-						},
-						func() {
-							if props.OnRemoveRelation != nil {
-								props.OnRemoveRelation(r.Kind, r.IssueID)
-							}
-						},
-					)
-				}
-			})
+			renderRelationLinksList(p, props)
 		})
+}
+
+func renderRelationPickerHeader(
+	p design.Palette,
+	props RelationPickerProps,
+	open *myui.Signal[bool],
+	selectedKind, query *myui.Signal[string],
+) {
+	myui.Row().
+		Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).
+		Children(func() {
+			design.Text(locales.BoardSubIssuesDependencies(), design.RoleCaption, p, style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
+			if len(props.Candidates) == 0 {
+				return
+			}
+			addBtn := design.IconButton("add", locales.BoardLinkIssue(), false, p).
+				Label("relation-add-trigger").
+				OnClick(func() { open.Set(!open.Peek()) })
+			place := myui.Placement{Side: myui.SideBottom, Align: style.End}
+			design.Popover(addBtn, open, design.PopoverOptions{Width: 276, Placement: &place}, func() {
+				renderRelationAddPopover(p, props, open, selectedKind, query)
+			}, p)
+		})
+}
+
+func renderRelationAddPopover(
+	p design.Palette,
+	props RelationPickerProps,
+	open *myui.Signal[bool],
+	selectedKind, query *myui.Signal[string],
+) {
+	myui.Column().Label("relation-add-popover").Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
+		renderRelationKindChips(p, selectedKind)
+		design.TextField(query, locales.SharedActionSearch(), p).
+			Label("relation-search-input").
+			Style(style.Width(style.Percent(100)))
+		myui.Dynamic(func() {
+			q := strings.ToLower(strings.TrimSpace(query.Get()))
+			renderRelationCandidateList(p, props, open, selectedKind, q)
+		})
+	})
+}
+
+func renderRelationKindChips(p design.Palette, selectedKind *myui.Signal[string]) {
+	myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Align(style.Center), style.Gap(4)).Children(func() {
+		for _, k := range relationKinds {
+			kind := k
+			myui.ButtonBase().
+				Label("relation-kind-"+kind.id).
+				Style(
+					style.Height(22),
+					style.PaddingX(7),
+					style.Align(style.Center),
+					style.Radius(design.DefaultRadii.SM),
+					style.BorderWidth(1),
+					style.Dynamic(func() style.Attr {
+						if selectedKind.Get() == kind.id {
+							return style.Background(p.Selected)
+						}
+						return style.Background(p.Page)
+					}),
+					style.Dynamic(func() style.Attr {
+						if selectedKind.Get() == kind.id {
+							return style.BorderColor(p.Accent)
+						}
+						return style.BorderColor(p.Line)
+					}),
+					style.Cursor(style.CursorPointer),
+				).
+				OnClick(func() { selectedKind.Set(kind.id) }).
+				Children(func() {
+					design.Text(kind.label(), design.RoleCaption, p, style.TextColor(p.Ink), style.SingleLine(true))
+				})
+		}
+	})
+}
+
+func renderRelationCandidateList(
+	p design.Palette,
+	props RelationPickerProps,
+	open *myui.Signal[bool],
+	selectedKind *myui.Signal[string],
+	q string,
+) {
+	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(2)).Children(func() {
+		shown := 0
+		for _, c := range props.Candidates {
+			if shown >= 8 {
+				break
+			}
+			full := fmt.Sprintf("#%d %s", c.Number, c.Title)
+			if q != "" && !strings.Contains(strings.ToLower(full), q) {
+				continue
+			}
+			shown++
+			renderRelationCandidateRow(p, props, open, selectedKind, c)
+		}
+		if shown == 0 {
+			design.Text(locales.BoardNoMatchingIssues(), design.RoleCaption, p, style.PaddingX(6), style.PaddingY(4))
+		}
+	})
+}
+
+func renderRelationCandidateRow(
+	p design.Palette,
+	props RelationPickerProps,
+	open *myui.Signal[bool],
+	selectedKind *myui.Signal[string],
+	c RelationOption,
+) {
+	myui.ButtonBase().
+		Label("relation-add-"+c.ID).
+		Style(
+			style.Direction(style.Horizontal),
+			style.Width(style.Percent(100)),
+			style.MinWidth(0),
+			style.Height(26),
+			style.PaddingX(6),
+			style.Gap(6),
+			style.Align(style.Center),
+			style.Justify(style.Start),
+			style.Radius(design.DefaultRadii.SM),
+			style.Cursor(style.CursorPointer),
+			style.Hover(style.Background(p.Hover)),
+		).
+		OnClick(func() {
+			open.Set(false)
+			if props.OnAddRelation != nil {
+				props.OnAddRelation(selectedKind.Peek(), c.ID)
+			}
+		}).
+		Children(func() {
+			design.Text(fmt.Sprintf("#%d", c.Number), design.RoleCode, p, style.FontSize(11), style.TextColor(p.Muted), style.NoShrink(true))
+			design.Ellipsis(c.Title, design.RoleMuted, p, style.Grow(1), style.MinWidth(0), style.TextColor(p.Ink))
+		})
+}
+
+func renderRelationLinksList(p design.Palette, props RelationPickerProps) {
+	openIssue := func(id string) func() {
+		return func() {
+			if props.OnOpenIssue != nil {
+				props.OnOpenIssue(id)
+			}
+		}
+	}
+	myui.Column().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Gap(3)).Children(func() {
+		if props.Parent != nil {
+			parentID := props.Parent.ID
+			relationRow(
+				p,
+				"relation-parent-"+parentID,
+				locales.BoardParentIssue(),
+				fmt.Sprintf("#%d", props.Parent.Number),
+				props.Parent.Title,
+				p.Side, p.Line, p.Muted,
+				openIssue(parentID),
+				func() {
+					if props.OnSetParent != nil {
+						props.OnSetParent("")
+					}
+				},
+			)
+		}
+		for _, blk := range props.BlockedBy {
+			id := blk.ID
+			relationRow(
+				p,
+				"relation-blockedby-"+id,
+				locales.BoardBlocked(),
+				fmt.Sprintf("#%d", blk.Number),
+				blk.Title,
+				p.WarnSoft, p.Wheat.Alpha(0.45), p.WarnInk,
+				openIssue(id),
+				func() {
+					if props.OnToggleBlockedBy != nil {
+						props.OnToggleBlockedBy(id)
+					}
+				},
+			)
+		}
+		for _, r := range props.Relations {
+			rel := r
+			numText := ""
+			if rel.Number > 0 {
+				numText = fmt.Sprintf("#%d", rel.Number)
+			}
+			relationRow(
+				p,
+				fmt.Sprintf("relation-item-%s-%s", rel.Kind, rel.IssueID),
+				formatRelationKindShort(rel.Kind),
+				numText,
+				rel.Title,
+				p.Page, p.Line, p.Muted,
+				openIssue(rel.IssueID),
+				func() {
+					if props.OnRemoveRelation != nil {
+						props.OnRemoveRelation(rel.Kind, rel.IssueID)
+					}
+				},
+			)
+		}
+	})
 }
 
 func relationRow(

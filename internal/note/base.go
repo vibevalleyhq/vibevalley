@@ -814,175 +814,182 @@ func ApplyBaseColumnMutation(
 		return "", err
 	}
 	sheet := &doc.Sheets[sheetIdx]
-	sheetID := sheet.ID
 
 	switch req.Op {
 	case protocol.BaseMutateOpAdd:
-		if req.Column == nil {
-			return "", noteRefusedErr("column is required for add")
+		err = addBaseColumn(sheet, req, newID)
+	case protocol.BaseMutateOpUpdate, protocol.BaseMutateOpUpsert:
+		err = upsertBaseColumn(sheet, req, newID)
+	case protocol.BaseMutateOpDelete:
+		err = deleteBaseColumn(sheet, req)
+	case protocol.BaseMutateOpReorder:
+		err = reorderBaseColumns(sheet, req)
+	default:
+		err = invalidInputErr(fmt.Sprintf("unknown base mutate op '%s'", req.Op), nil)
+	}
+	if err != nil {
+		return "", err
+	}
+	return sheet.ID, nil
+}
+
+func findBaseColumnIndex(columns []protocol.BaseColumn, id string) int {
+	for i := range columns {
+		if columns[i].ID == id {
+			return i
 		}
-		col := cloneBaseColumn(*req.Column)
-		if strings.TrimSpace(col.ID) == "" {
-			col.ID = newID("col")
+	}
+	return -1
+}
+
+func clearPrimaryColumnFlags(columns []protocol.BaseColumn) {
+	for i := range columns {
+		columns[i].IsPrimary = nil
+	}
+}
+
+func addBaseColumn(sheet *protocol.BaseSheet, req protocol.BaseColumnMutateRequest, newID func(string) string) error {
+	if req.Column == nil {
+		return noteRefusedErr("column is required for add")
+	}
+	col := cloneBaseColumn(*req.Column)
+	if strings.TrimSpace(col.ID) == "" {
+		col.ID = newID("col")
+	}
+	if strings.TrimSpace(col.Name) == "" {
+		return noteRefusedErr("column name cannot be empty")
+	}
+	if findBaseColumnIndex(sheet.Columns, col.ID) >= 0 {
+		return noteRefusedErr(fmt.Sprintf("column '%s' already exists", col.ID))
+	}
+	if col.IsPrimary != nil && *col.IsPrimary {
+		clearPrimaryColumnFlags(sheet.Columns)
+	}
+	sheet.Columns = append(sheet.Columns, col)
+	EnsurePrimaryColumn(sheet)
+	return nil
+}
+
+func upsertBaseColumn(sheet *protocol.BaseSheet, req protocol.BaseColumnMutateRequest, newID func(string) string) error {
+	if req.Column == nil {
+		return noteRefusedErr("column is required for update")
+	}
+	col := cloneBaseColumn(*req.Column)
+	targetID := col.ID
+	if req.ColumnId != nil && strings.TrimSpace(*req.ColumnId) != "" {
+		targetID = strings.TrimSpace(*req.ColumnId)
+	}
+	if targetID == "" {
+		if req.Op != protocol.BaseMutateOpUpsert {
+			return noteRefusedErr("columnId is required for update")
 		}
-		if strings.TrimSpace(col.Name) == "" {
-			return "", noteRefusedErr("column name cannot be empty")
-		}
-		for _, c := range sheet.Columns {
-			if c.ID == col.ID {
-				return "", noteRefusedErr(fmt.Sprintf("column '%s' already exists", col.ID))
-			}
-		}
-		if col.IsPrimary != nil && *col.IsPrimary {
-			for i := range sheet.Columns {
-				sheet.Columns[i].IsPrimary = nil
-			}
-		}
+		col.ID = newID("col")
 		sheet.Columns = append(sheet.Columns, col)
 		EnsurePrimaryColumn(sheet)
-
-	case protocol.BaseMutateOpUpdate, protocol.BaseMutateOpUpsert:
-		if req.Column == nil {
-			return "", noteRefusedErr("column is required for update")
-		}
-		col := cloneBaseColumn(*req.Column)
-		targetID := col.ID
-		if req.ColumnId != nil && strings.TrimSpace(*req.ColumnId) != "" {
-			targetID = strings.TrimSpace(*req.ColumnId)
-		}
-		if targetID == "" {
-			if req.Op == protocol.BaseMutateOpUpsert {
-				col.ID = newID("col")
-				sheet.Columns = append(sheet.Columns, col)
-				EnsurePrimaryColumn(sheet)
-			} else {
-				return "", noteRefusedErr("columnId is required for update")
-			}
-		} else {
-			col.ID = targetID
-			if strings.TrimSpace(col.Name) == "" {
-				return "", noteRefusedErr("column name cannot be empty")
-			}
-			if col.IsPrimary != nil && *col.IsPrimary {
-				for i := range sheet.Columns {
-					sheet.Columns[i].IsPrimary = nil
-				}
-			}
-			updated := false
-			for i := range sheet.Columns {
-				if sheet.Columns[i].ID == targetID {
-					sheet.Columns[i] = col
-					updated = true
-					break
-				}
-			}
-			if !updated {
-				if req.Op == protocol.BaseMutateOpUpsert {
-					sheet.Columns = append(sheet.Columns, col)
-				} else {
-					return "", noteRefusedErr(fmt.Sprintf("column '%s' not found", targetID))
-				}
-			}
-			EnsurePrimaryColumn(sheet)
-		}
-
-	case protocol.BaseMutateOpDelete:
-		targetID := ""
-		if req.ColumnId != nil && strings.TrimSpace(*req.ColumnId) != "" {
-			targetID = strings.TrimSpace(*req.ColumnId)
-		} else if req.Column != nil && strings.TrimSpace(req.Column.ID) != "" {
-			targetID = strings.TrimSpace(req.Column.ID)
-		}
-		if targetID == "" {
-			return "", noteRefusedErr("columnId is required for delete")
-		}
-		EnsurePrimaryColumn(sheet)
-		idx := -1
-		for i := range sheet.Columns {
-			if sheet.Columns[i].ID == targetID {
-				idx = i
-				break
-			}
-		}
-		if idx < 0 {
-			return "", noteRefusedErr(fmt.Sprintf("column '%s' not found", targetID))
-		}
-		if sheet.Columns[idx].IsPrimary != nil && *sheet.Columns[idx].IsPrimary {
-			return "", noteRefusedErr("cannot delete primary column")
-		}
-		sheet.Columns = append(sheet.Columns[:idx], sheet.Columns[idx+1:]...)
-		for i := range sheet.Rows {
-			delete(sheet.Rows[i].Cells, targetID)
-		}
-		for i := range sheet.Views {
-			v := &sheet.Views[i]
-			if v.HiddenColumns != nil {
-				kept := make([]string, 0, len(*v.HiddenColumns))
-				for _, id := range *v.HiddenColumns {
-					if id != targetID {
-						kept = append(kept, id)
-					}
-				}
-				*v.HiddenColumns = kept
-			}
-			if v.ColumnOrder != nil {
-				kept := make([]string, 0, len(*v.ColumnOrder))
-				for _, id := range *v.ColumnOrder {
-					if id != targetID {
-						kept = append(kept, id)
-					}
-				}
-				*v.ColumnOrder = kept
-			}
-			if v.Filters != nil {
-				kept := make([]protocol.BaseFilterRule, 0, len(*v.Filters))
-				for _, f := range *v.Filters {
-					if f.ColumnId != targetID {
-						kept = append(kept, f)
-					}
-				}
-				*v.Filters = kept
-			}
-			if v.Sorts != nil {
-				kept := make([]protocol.BaseSortRule, 0, len(*v.Sorts))
-				for _, s := range *v.Sorts {
-					if s.ColumnId != targetID {
-						kept = append(kept, s)
-					}
-				}
-				*v.Sorts = kept
-			}
-			if v.Summaries != nil {
-				kept := make([]protocol.BaseSummaryConfig, 0, len(*v.Summaries))
-				for _, s := range *v.Summaries {
-					if s.ColumnId != targetID {
-						kept = append(kept, s)
-					}
-				}
-				*v.Summaries = kept
-			}
-			if v.GroupBy != nil && *v.GroupBy == targetID {
-				v.GroupBy = nil
-			}
-		}
-
-	case protocol.BaseMutateOpReorder:
-		if req.ColumnIds == nil {
-			return "", noteRefusedErr("columnIds is required for reorder")
-		}
-		orderedIDs := *req.ColumnIds
-		reorderByID(&sheet.Columns, orderedIDs, func(c protocol.BaseColumn) string { return c.ID })
-		for i := range sheet.Views {
-			if sheet.Views[i].ColumnOrder != nil {
-				cp := append([]string(nil), orderedIDs...)
-				sheet.Views[i].ColumnOrder = &cp
-			}
-		}
-
-	default:
-		return "", invalidInputErr(fmt.Sprintf("unknown base mutate op '%s'", req.Op), nil)
+		return nil
 	}
-	return sheetID, nil
+	col.ID = targetID
+	if strings.TrimSpace(col.Name) == "" {
+		return noteRefusedErr("column name cannot be empty")
+	}
+	if col.IsPrimary != nil && *col.IsPrimary {
+		clearPrimaryColumnFlags(sheet.Columns)
+	}
+	if idx := findBaseColumnIndex(sheet.Columns, targetID); idx >= 0 {
+		sheet.Columns[idx] = col
+	} else if req.Op == protocol.BaseMutateOpUpsert {
+		sheet.Columns = append(sheet.Columns, col)
+	} else {
+		return noteRefusedErr(fmt.Sprintf("column '%s' not found", targetID))
+	}
+	EnsurePrimaryColumn(sheet)
+	return nil
+}
+
+func deleteBaseColumn(sheet *protocol.BaseSheet, req protocol.BaseColumnMutateRequest) error {
+	targetID := resolveDeleteColumnID(req)
+	if targetID == "" {
+		return noteRefusedErr("columnId is required for delete")
+	}
+	EnsurePrimaryColumn(sheet)
+	idx := findBaseColumnIndex(sheet.Columns, targetID)
+	if idx < 0 {
+		return noteRefusedErr(fmt.Sprintf("column '%s' not found", targetID))
+	}
+	if sheet.Columns[idx].IsPrimary != nil && *sheet.Columns[idx].IsPrimary {
+		return noteRefusedErr("cannot delete primary column")
+	}
+	sheet.Columns = append(sheet.Columns[:idx], sheet.Columns[idx+1:]...)
+	for i := range sheet.Rows {
+		delete(sheet.Rows[i].Cells, targetID)
+	}
+	pruneDeletedColumnFromViews(sheet.Views, targetID)
+	return nil
+}
+
+func resolveDeleteColumnID(req protocol.BaseColumnMutateRequest) string {
+	if req.ColumnId != nil && strings.TrimSpace(*req.ColumnId) != "" {
+		return strings.TrimSpace(*req.ColumnId)
+	}
+	if req.Column != nil && strings.TrimSpace(req.Column.ID) != "" {
+		return strings.TrimSpace(req.Column.ID)
+	}
+	return ""
+}
+
+func pruneDeletedColumnFromViews(views []protocol.BaseViewConfig, targetID string) {
+	for i := range views {
+		v := &views[i]
+		filterOutStringSlice(v.HiddenColumns, targetID)
+		filterOutStringSlice(v.ColumnOrder, targetID)
+		filterOutByColumnID(v.Filters, targetID, func(f protocol.BaseFilterRule) string { return f.ColumnId })
+		filterOutByColumnID(v.Sorts, targetID, func(s protocol.BaseSortRule) string { return s.ColumnId })
+		filterOutByColumnID(v.Summaries, targetID, func(s protocol.BaseSummaryConfig) string { return s.ColumnId })
+		if v.GroupBy != nil && *v.GroupBy == targetID {
+			v.GroupBy = nil
+		}
+	}
+}
+
+func filterOutStringSlice(ptr *[]string, target string) {
+	if ptr == nil {
+		return
+	}
+	kept := make([]string, 0, len(*ptr))
+	for _, id := range *ptr {
+		if id != target {
+			kept = append(kept, id)
+		}
+	}
+	*ptr = kept
+}
+
+func filterOutByColumnID[T any](ptr *[]T, targetID string, getColID func(T) string) {
+	if ptr == nil {
+		return
+	}
+	kept := make([]T, 0, len(*ptr))
+	for _, item := range *ptr {
+		if getColID(item) != targetID {
+			kept = append(kept, item)
+		}
+	}
+	*ptr = kept
+}
+
+func reorderBaseColumns(sheet *protocol.BaseSheet, req protocol.BaseColumnMutateRequest) error {
+	if req.ColumnIds == nil {
+		return noteRefusedErr("columnIds is required for reorder")
+	}
+	orderedIDs := *req.ColumnIds
+	reorderByID(&sheet.Columns, orderedIDs, func(c protocol.BaseColumn) string { return c.ID })
+	for i := range sheet.Views {
+		if sheet.Views[i].ColumnOrder != nil {
+			cp := append([]string(nil), orderedIDs...)
+			sheet.Views[i].ColumnOrder = &cp
+		}
+	}
+	return nil
 }
 
 // ApplyBaseViewMutation applies an add/update/upsert/delete/reorder view and decoration mutation purely in-memory.
@@ -1118,133 +1125,162 @@ func ApplyBaseRowMutation(
 	sheetID := sheet.ID
 	EnsurePrimaryColumn(sheet)
 
-	var touchedRowIDs []string
-	var deletedDocIDs []protocol.NoteId
-
 	switch req.Op {
 	case protocol.BaseMutateOpAdd, protocol.BaseMutateOpUpdate, protocol.BaseMutateOpUpsert:
-		if req.Rows == nil {
-			return "", nil, nil, noteRefusedErr("rows is required for add/update/upsert")
+		touched, err := upsertBaseRows(sheet, req.Op, req.Rows, now, newID)
+		if err != nil {
+			return "", nil, nil, err
 		}
-		for _, item := range *req.Rows {
-			var rowIDOpt *string
-			if item.RowId != nil && strings.TrimSpace(*item.RowId) != "" {
-				trimmed := strings.TrimSpace(*item.RowId)
-				rowIDOpt = &trimmed
-			}
-			existingIdx := -1
-			if rowIDOpt != nil {
-				for i := range sheet.Rows {
-					if sheet.Rows[i].ID == *rowIDOpt {
-						existingIdx = i
-						break
-					}
-				}
-			}
-			if req.Op == protocol.BaseMutateOpUpdate && existingIdx < 0 {
-				missing := ""
-				if rowIDOpt != nil {
-					missing = *rowIDOpt
-				}
-				return "", nil, nil, noteRefusedErr(fmt.Sprintf("row '%s' not found", missing))
-			}
-
-			var merged map[string]protocol.BaseCellValue
-			if existingIdx >= 0 {
-				merged = make(map[string]protocol.BaseCellValue, len(sheet.Rows[existingIdx].Cells)+len(item.Cells))
-				for k, v := range sheet.Rows[existingIdx].Cells {
-					merged[k] = cloneBaseCellValue(v)
-				}
-			} else {
-				merged = defaultCellsForColumns(sheet.Columns)
-			}
-			for k, v := range item.Cells {
-				merged[k] = cloneBaseCellValue(v)
-			}
-			if item.CoverAssetPath != nil && strings.TrimSpace(*item.CoverAssetPath) != "" {
-				coverPath := strings.TrimSpace(*item.CoverAssetPath)
-				coverCol := ""
-				if item.CoverColumnId != nil {
-					for _, c := range sheet.Columns {
-						if c.ID == *item.CoverColumnId {
-							coverCol = c.ID
-							break
-						}
-					}
-				}
-				if coverCol == "" {
-					for _, c := range sheet.Columns {
-						if c.Kind == protocol.BaseColumnKindMedia {
-							coverCol = c.ID
-							break
-						}
-					}
-				}
-				if coverCol != "" {
-					merged[coverCol] = TextCell(coverPath)
-				}
-			}
-
-			effRowID := ""
-			if rowIDOpt != nil {
-				effRowID = *rowIDOpt
-			} else {
-				effRowID = newID("row")
-			}
-
-			var checkRowID *string
-			if existingIdx >= 0 {
-				checkRowID = new(effRowID)
-			}
-			if errs := ValidateRowCells(sheet, checkRowID, merged, sheet.Rows); len(errs) > 0 {
-				return "", nil, nil, noteRefusedErr(fmt.Sprintf("Base schema validation failed: %s", FormatValidationErrors(errs)))
-			}
-
-			if existingIdx >= 0 {
-				sheet.Rows[existingIdx].Cells = merged
-				sheet.Rows[existingIdx].UpdatedAt = now
-				touchedRowIDs = append(touchedRowIDs, sheet.Rows[existingIdx].ID)
-			} else {
-				sheet.Rows = append(sheet.Rows, protocol.BaseRow{
-					ID:        effRowID,
-					Cells:     merged,
-					NoteId:    "",
-					CreatedAt: now,
-					UpdatedAt: now,
-				})
-				touchedRowIDs = append(touchedRowIDs, effRowID)
-			}
-		}
-
+		return sheetID, touched, nil, nil
 	case protocol.BaseMutateOpDelete:
-		if req.RowIds == nil {
-			return "", nil, nil, noteRefusedErr("rowIds is required for delete")
+		deleted, err := deleteBaseRows(sheet, req.RowIds)
+		if err != nil {
+			return "", nil, nil, err
 		}
-		delSet := make(map[string]struct{}, len(*req.RowIds))
-		for _, id := range *req.RowIds {
-			delSet[id] = struct{}{}
-		}
-		kept := make([]protocol.BaseRow, 0, len(sheet.Rows))
-		for _, row := range sheet.Rows {
-			if _, del := delSet[row.ID]; del {
-				if strings.TrimSpace(string(row.NoteId)) != "" {
-					deletedDocIDs = append(deletedDocIDs, row.NoteId)
-				}
-			} else {
-				kept = append(kept, row)
-			}
-		}
-		sheet.Rows = kept
-
+		return sheetID, nil, deleted, nil
 	case protocol.BaseMutateOpReorder:
 		if req.RowIds == nil {
 			return "", nil, nil, noteRefusedErr("rowIds is required for reorder")
 		}
 		reorderByID(&sheet.Rows, *req.RowIds, func(r protocol.BaseRow) string { return r.ID })
-
+		return sheetID, nil, nil, nil
 	default:
 		return "", nil, nil, invalidInputErr(fmt.Sprintf("unknown base mutate op '%s'", req.Op), nil)
 	}
+}
 
-	return sheetID, touchedRowIDs, deletedDocIDs, nil
+func upsertBaseRows(
+	sheet *protocol.BaseSheet,
+	op protocol.BaseMutateOp,
+	rows *[]protocol.BaseRowMutateItem,
+	now int64,
+	newID func(string) string,
+) ([]string, error) {
+	if rows == nil {
+		return nil, noteRefusedErr("rows is required for add/update/upsert")
+	}
+	touched := make([]string, 0, len(*rows))
+	for _, item := range *rows {
+		id, err := upsertSingleBaseRow(sheet, op, item, now, newID)
+		if err != nil {
+			return nil, err
+		}
+		touched = append(touched, id)
+	}
+	return touched, nil
+}
+
+func upsertSingleBaseRow(
+	sheet *protocol.BaseSheet,
+	op protocol.BaseMutateOp,
+	item protocol.BaseRowMutateItem,
+	now int64,
+	newID func(string) string,
+) (string, error) {
+	trimmedID := ""
+	if item.RowId != nil {
+		trimmedID = strings.TrimSpace(*item.RowId)
+	}
+	existingIdx := -1
+	if trimmedID != "" {
+		existingIdx = findBaseRowIndex(sheet.Rows, trimmedID)
+	}
+	if op == protocol.BaseMutateOpUpdate && existingIdx < 0 {
+		return "", noteRefusedErr(fmt.Sprintf("row '%s' not found", trimmedID))
+	}
+
+	merged := mergeBaseRowCells(sheet, existingIdx, item)
+	effRowID := trimmedID
+	if effRowID == "" {
+		effRowID = newID("row")
+	}
+	var checkRowID *string
+	if existingIdx >= 0 {
+		checkRowID = new(effRowID)
+	}
+	if errs := ValidateRowCells(sheet, checkRowID, merged, sheet.Rows); len(errs) > 0 {
+		return "", noteRefusedErr(fmt.Sprintf("Base schema validation failed: %s", FormatValidationErrors(errs)))
+	}
+
+	if existingIdx >= 0 {
+		sheet.Rows[existingIdx].Cells = merged
+		sheet.Rows[existingIdx].UpdatedAt = now
+		return sheet.Rows[existingIdx].ID, nil
+	}
+	sheet.Rows = append(sheet.Rows, protocol.BaseRow{
+		ID:        effRowID,
+		Cells:     merged,
+		NoteId:    "",
+		CreatedAt: now,
+		UpdatedAt: now,
+	})
+	return effRowID, nil
+}
+
+func findBaseRowIndex(rows []protocol.BaseRow, rowID string) int {
+	for i := range rows {
+		if rows[i].ID == rowID {
+			return i
+		}
+	}
+	return -1
+}
+
+func mergeBaseRowCells(sheet *protocol.BaseSheet, existingIdx int, item protocol.BaseRowMutateItem) map[string]protocol.BaseCellValue {
+	var merged map[string]protocol.BaseCellValue
+	if existingIdx >= 0 {
+		existing := sheet.Rows[existingIdx].Cells
+		merged = make(map[string]protocol.BaseCellValue, len(existing)+len(item.Cells))
+		for k, v := range existing {
+			merged[k] = cloneBaseCellValue(v)
+		}
+	} else {
+		merged = defaultCellsForColumns(sheet.Columns)
+	}
+	for k, v := range item.Cells {
+		merged[k] = cloneBaseCellValue(v)
+	}
+	if item.CoverAssetPath != nil {
+		if coverPath := strings.TrimSpace(*item.CoverAssetPath); coverPath != "" {
+			if coverCol := resolveBaseCoverColumnID(sheet.Columns, item.CoverColumnId); coverCol != "" {
+				merged[coverCol] = TextCell(coverPath)
+			}
+		}
+	}
+	return merged
+}
+
+func resolveBaseCoverColumnID(columns []protocol.BaseColumn, preferred *string) string {
+	if preferred != nil && findBaseColumnIndex(columns, *preferred) >= 0 {
+		return *preferred
+	}
+	for _, c := range columns {
+		if c.Kind == protocol.BaseColumnKindMedia {
+			return c.ID
+		}
+	}
+	return ""
+}
+
+func deleteBaseRows(sheet *protocol.BaseSheet, rowIDs *[]string) ([]protocol.NoteId, error) {
+	if rowIDs == nil {
+		return nil, noteRefusedErr("rowIds is required for delete")
+	}
+	delSet := make(map[string]struct{}, len(*rowIDs))
+	for _, id := range *rowIDs {
+		delSet[id] = struct{}{}
+	}
+	var deletedDocIDs []protocol.NoteId
+	kept := make([]protocol.BaseRow, 0, len(sheet.Rows))
+	for _, row := range sheet.Rows {
+		if _, del := delSet[row.ID]; del {
+			if strings.TrimSpace(string(row.NoteId)) != "" {
+				deletedDocIDs = append(deletedDocIDs, row.NoteId)
+			}
+		} else {
+			kept = append(kept, row)
+		}
+	}
+	sheet.Rows = kept
+	return deletedDocIDs, nil
 }

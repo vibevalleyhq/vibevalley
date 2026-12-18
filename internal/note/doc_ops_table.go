@@ -582,7 +582,6 @@ func MutateTableBlock(block *protocol.DocBlock, op string, a, b int32, text *str
 		return next
 	}
 	tbl := next.Kind.Table
-	colCount := len(tbl.Headers)
 	textVal := ""
 	if text != nil {
 		textVal = *text
@@ -590,206 +589,209 @@ func MutateTableBlock(block *protocol.DocBlock, op string, a, b int32, text *str
 
 	switch op {
 	case "addRow":
-		heights := normalizedRowHeights(len(tbl.Rows), tbl.RowHeights)
-		tbl.Rows = append(tbl.Rows, make([]string, colCount))
-		if heights != nil {
-			*heights = append(*heights, DefaultTableRowHeight)
-		}
-		tbl.RowHeights = heights
-
+		tableAddRow(tbl)
 	case "insertRowAt":
-		clamped := min(int(max(a, 0)), len(tbl.Rows))
-		heights := normalizedRowHeights(len(tbl.Rows), tbl.RowHeights)
-		rebuilt := make([][]string, 0, len(tbl.Rows)+1)
-		rebuilt = append(rebuilt, tbl.Rows[:clamped]...)
-		rebuilt = append(rebuilt, make([]string, colCount))
-		rebuilt = append(rebuilt, tbl.Rows[clamped:]...)
-		tbl.Rows = rebuilt
-		if heights != nil {
-			h := *heights
-			insPos := clamped + 1
-			nh := make([]uint32, 0, len(h)+1)
-			nh = append(nh, h[:insPos]...)
-			nh = append(nh, DefaultTableRowHeight)
-			nh = append(nh, h[insPos:]...)
-			*heights = nh
-		}
-		tbl.RowHeights = heights
-
+		tableInsertRowAt(tbl, a)
 	case "moveRow":
-		if a != b && a >= 0 && b >= 0 && int(a) < len(tbl.Rows) && int(b) < len(tbl.Rows) {
-			f, t := int(a), int(b)
-			heights := normalizedRowHeights(len(tbl.Rows), tbl.RowHeights)
-			tbl.Rows = reorderSlice(tbl.Rows, f, t)
-			if heights != nil && len(*heights) > 1 {
-				h := *heights
-				body := reorderSlice(h[1:], f, t)
-				nh := make([]uint32, 0, len(body)+1)
-				nh = append(nh, h[0])
-				nh = append(nh, body...)
-				*heights = nh
-			}
-			tbl.RowHeights = heights
-		}
-
+		tableMoveRow(tbl, a, b)
 	case "removeRow":
-		if len(tbl.Rows) > 1 && a >= 0 && int(a) < len(tbl.Rows) {
-			idx := int(a)
-			heights := normalizedRowHeights(len(tbl.Rows), tbl.RowHeights)
-			tbl.Rows = append(tbl.Rows[:idx], tbl.Rows[idx+1:]...)
-			if heights != nil && idx+1 < len(*heights) {
-				h := *heights
-				*heights = append(h[:idx+1], h[idx+2:]...)
-			}
-			tbl.RowHeights = heights
-		}
-
+		tableRemoveRow(tbl, a)
 	case "addColumn":
-		colNum := colCount + 1
-		tbl.Headers = append(tbl.Headers, fmt.Sprintf("Column %d", colNum))
-		for i := range tbl.Rows {
-			tbl.Rows[i] = append(tbl.Rows[i], "")
-		}
-		var aligns []protocol.ColumnAlign
-		if tbl.Alignments != nil {
-			aligns = append(aligns, *tbl.Alignments...)
-		} else {
-			aligns = make([]protocol.ColumnAlign, colCount)
-			for i := range aligns {
-				aligns[i] = protocol.ColumnAlignLeft
-			}
-		}
-		aligns = append(aligns, protocol.ColumnAlignLeft)
-		tbl.Alignments = &aligns
-		if tbl.ColumnWidths != nil {
-			*tbl.ColumnWidths = append(*tbl.ColumnWidths, uint32(DefaultTableColWidth))
-		}
-
+		tableAddColumn(tbl)
 	case "insertColumnAt":
-		clamped := min(int(max(a, 0)), colCount)
-		colNum := colCount + 1
-		nh := make([]string, 0, colCount+1)
-		nh = append(nh, tbl.Headers[:clamped]...)
-		nh = append(nh, fmt.Sprintf("Column %d", colNum))
-		nh = append(nh, tbl.Headers[clamped:]...)
-		tbl.Headers = nh
-		for i := range tbl.Rows {
-			row := tbl.Rows[i]
-			if clamped <= len(row) {
-				nr := make([]string, 0, len(row)+1)
-				nr = append(nr, row[:clamped]...)
-				nr = append(nr, "")
-				nr = append(nr, row[clamped:]...)
-				tbl.Rows[i] = nr
-			} else {
-				tbl.Rows[i] = append(row, "")
-			}
-		}
-		aligns := make([]protocol.ColumnAlign, 0, colCount+1)
-		for i := range colCount {
-			al := protocol.ColumnAlignLeft
-			if tbl.Alignments != nil && i < len(*tbl.Alignments) {
-				al = (*tbl.Alignments)[i]
-			}
-			aligns = append(aligns, al)
-		}
-		rebuiltAligns := make([]protocol.ColumnAlign, 0, colCount+1)
-		rebuiltAligns = append(rebuiltAligns, aligns[:clamped]...)
-		rebuiltAligns = append(rebuiltAligns, protocol.ColumnAlignLeft)
-		rebuiltAligns = append(rebuiltAligns, aligns[clamped:]...)
-		tbl.Alignments = &rebuiltAligns
-		if tbl.ColumnWidths != nil {
-			w := *tbl.ColumnWidths
-			insPos := min(clamped, len(w))
-			nw := make([]uint32, 0, len(w)+1)
-			nw = append(nw, w[:insPos]...)
-			nw = append(nw, uint32(DefaultTableColWidth))
-			nw = append(nw, w[insPos:]...)
-			*tbl.ColumnWidths = nw
-		}
-
+		tableInsertColumnAt(tbl, a)
 	case "moveColumn":
-		if a != b && a >= 0 && b >= 0 && int(a) < colCount && int(b) < colCount {
-			f, t := int(a), int(b)
-			tbl.Headers = reorderSlice(tbl.Headers, f, t)
-			for i := range tbl.Rows {
-				tbl.Rows[i] = reorderSlice(tbl.Rows[i], f, t)
-			}
-			baseAligns := make([]protocol.ColumnAlign, colCount)
-			for i := range colCount {
-				if tbl.Alignments != nil && i < len(*tbl.Alignments) {
-					baseAligns[i] = (*tbl.Alignments)[i]
-				} else {
-					baseAligns[i] = protocol.ColumnAlignLeft
-				}
-			}
-			reorderedAligns := reorderSlice(baseAligns, f, t)
-			tbl.Alignments = &reorderedAligns
-			if tbl.ColumnWidths != nil {
-				baseW := make([]uint32, colCount)
-				for i := range colCount {
-					if i < len(*tbl.ColumnWidths) {
-						baseW[i] = (*tbl.ColumnWidths)[i]
-					} else {
-						baseW[i] = uint32(DefaultTableColWidth)
-					}
-				}
-				reorderedW := reorderSlice(baseW, f, t)
-				tbl.ColumnWidths = &reorderedW
-			}
-		}
-
+		tableMoveColumn(tbl, a, b)
 	case "removeColumn":
-		if colCount > 1 && a >= 0 && int(a) < colCount {
-			idx := int(a)
-			tbl.Headers = append(tbl.Headers[:idx], tbl.Headers[idx+1:]...)
-			for i := range tbl.Rows {
-				if idx < len(tbl.Rows[i]) {
-					tbl.Rows[i] = append(tbl.Rows[i][:idx], tbl.Rows[i][idx+1:]...)
-				}
-			}
-			if tbl.Alignments != nil && idx < len(*tbl.Alignments) {
-				al := *tbl.Alignments
-				*tbl.Alignments = append(al[:idx], al[idx+1:]...)
-			}
-			if tbl.ColumnWidths != nil && idx < len(*tbl.ColumnWidths) {
-				w := *tbl.ColumnWidths
-				*tbl.ColumnWidths = append(w[:idx], w[idx+1:]...)
-			}
-		}
-
+		tableRemoveColumn(tbl, a)
 	case "updateHeader":
 		if a >= 0 && int(a) < len(tbl.Headers) {
 			tbl.Headers[a] = textVal
 		}
-
 	case "updateCell":
 		if a >= 0 && b >= 0 && int(a) < len(tbl.Rows) && int(b) < len(tbl.Rows[a]) {
 			tbl.Rows[a][b] = textVal
 		}
-
 	case "cycleAlignment":
-		if a >= 0 && int(a) < colCount {
-			idx := int(a)
-			base := make([]protocol.ColumnAlign, colCount)
-			for i := range colCount {
-				if tbl.Alignments != nil && i < len(*tbl.Alignments) {
-					base[i] = (*tbl.Alignments)[i]
-				} else {
-					base[i] = protocol.ColumnAlignLeft
-				}
-			}
-			switch base[idx] {
-			case protocol.ColumnAlignLeft:
-				base[idx] = protocol.ColumnAlignCenter
-			case protocol.ColumnAlignCenter:
-				base[idx] = protocol.ColumnAlignRight
-			default:
-				base[idx] = protocol.ColumnAlignLeft
-			}
-			tbl.Alignments = &base
+		tableCycleAlignment(tbl, a)
+	}
+	return next
+}
+
+func insertAtSlice[T any](s []T, pos int, val T) []T {
+	out := make([]T, 0, len(s)+1)
+	out = append(out, s[:pos]...)
+	out = append(out, val)
+	out = append(out, s[pos:]...)
+	return out
+}
+
+func normalizedTableAlignments(aligns *[]protocol.ColumnAlign, colCount int) []protocol.ColumnAlign {
+	out := make([]protocol.ColumnAlign, colCount)
+	for i := range colCount {
+		if aligns != nil && i < len(*aligns) {
+			out[i] = (*aligns)[i]
+		} else {
+			out[i] = protocol.ColumnAlignLeft
 		}
 	}
+	return out
+}
 
-	return next
+func tableAddRow(tbl *protocol.BlockTable) {
+	heights := normalizedRowHeights(len(tbl.Rows), tbl.RowHeights)
+	tbl.Rows = append(tbl.Rows, make([]string, len(tbl.Headers)))
+	if heights != nil {
+		*heights = append(*heights, DefaultTableRowHeight)
+	}
+	tbl.RowHeights = heights
+}
+
+func tableInsertRowAt(tbl *protocol.BlockTable, a int32) {
+	clamped := min(int(max(a, 0)), len(tbl.Rows))
+	heights := normalizedRowHeights(len(tbl.Rows), tbl.RowHeights)
+	tbl.Rows = insertAtSlice(tbl.Rows, clamped, make([]string, len(tbl.Headers)))
+	if heights != nil {
+		*heights = insertAtSlice(*heights, clamped+1, DefaultTableRowHeight)
+	}
+	tbl.RowHeights = heights
+}
+
+func tableMoveRow(tbl *protocol.BlockTable, a, b int32) {
+	if a == b || a < 0 || b < 0 || int(a) >= len(tbl.Rows) || int(b) >= len(tbl.Rows) {
+		return
+	}
+	f, t := int(a), int(b)
+	heights := normalizedRowHeights(len(tbl.Rows), tbl.RowHeights)
+	tbl.Rows = reorderSlice(tbl.Rows, f, t)
+	if heights != nil && len(*heights) > 1 {
+		h := *heights
+		body := reorderSlice(h[1:], f, t)
+		nh := make([]uint32, 0, len(body)+1)
+		nh = append(nh, h[0])
+		nh = append(nh, body...)
+		*heights = nh
+	}
+	tbl.RowHeights = heights
+}
+
+func tableRemoveRow(tbl *protocol.BlockTable, a int32) {
+	if len(tbl.Rows) <= 1 || a < 0 || int(a) >= len(tbl.Rows) {
+		return
+	}
+	idx := int(a)
+	heights := normalizedRowHeights(len(tbl.Rows), tbl.RowHeights)
+	tbl.Rows = append(tbl.Rows[:idx], tbl.Rows[idx+1:]...)
+	if heights != nil && idx+1 < len(*heights) {
+		h := *heights
+		*heights = append(h[:idx+1], h[idx+2:]...)
+	}
+	tbl.RowHeights = heights
+}
+
+func tableAddColumn(tbl *protocol.BlockTable) {
+	colCount := len(tbl.Headers)
+	tbl.Headers = append(tbl.Headers, fmt.Sprintf("Column %d", colCount+1))
+	for i := range tbl.Rows {
+		tbl.Rows[i] = append(tbl.Rows[i], "")
+	}
+	var aligns []protocol.ColumnAlign
+	if tbl.Alignments != nil {
+		aligns = append(aligns, *tbl.Alignments...)
+	} else {
+		aligns = normalizedTableAlignments(nil, colCount)
+	}
+	aligns = append(aligns, protocol.ColumnAlignLeft)
+	tbl.Alignments = &aligns
+	if tbl.ColumnWidths != nil {
+		*tbl.ColumnWidths = append(*tbl.ColumnWidths, uint32(DefaultTableColWidth))
+	}
+}
+
+func tableInsertColumnAt(tbl *protocol.BlockTable, a int32) {
+	colCount := len(tbl.Headers)
+	clamped := min(int(max(a, 0)), colCount)
+	tbl.Headers = insertAtSlice(tbl.Headers, clamped, fmt.Sprintf("Column %d", colCount+1))
+	for i := range tbl.Rows {
+		row := tbl.Rows[i]
+		if clamped <= len(row) {
+			tbl.Rows[i] = insertAtSlice(row, clamped, "")
+		} else {
+			tbl.Rows[i] = append(row, "")
+		}
+	}
+	aligns := normalizedTableAlignments(tbl.Alignments, colCount)
+	rebuiltAligns := insertAtSlice(aligns, clamped, protocol.ColumnAlignLeft)
+	tbl.Alignments = &rebuiltAligns
+	if tbl.ColumnWidths != nil {
+		w := *tbl.ColumnWidths
+		insPos := min(clamped, len(w))
+		*tbl.ColumnWidths = insertAtSlice(w, insPos, uint32(DefaultTableColWidth))
+	}
+}
+
+func tableMoveColumn(tbl *protocol.BlockTable, a, b int32) {
+	colCount := len(tbl.Headers)
+	if a == b || a < 0 || b < 0 || int(a) >= colCount || int(b) >= colCount {
+		return
+	}
+	f, t := int(a), int(b)
+	tbl.Headers = reorderSlice(tbl.Headers, f, t)
+	for i := range tbl.Rows {
+		tbl.Rows[i] = reorderSlice(tbl.Rows[i], f, t)
+	}
+	reorderedAligns := reorderSlice(normalizedTableAlignments(tbl.Alignments, colCount), f, t)
+	tbl.Alignments = &reorderedAligns
+	if tbl.ColumnWidths != nil {
+		baseW := make([]uint32, colCount)
+		for i := range colCount {
+			if i < len(*tbl.ColumnWidths) {
+				baseW[i] = (*tbl.ColumnWidths)[i]
+			} else {
+				baseW[i] = uint32(DefaultTableColWidth)
+			}
+		}
+		reorderedW := reorderSlice(baseW, f, t)
+		tbl.ColumnWidths = &reorderedW
+	}
+}
+
+func tableRemoveColumn(tbl *protocol.BlockTable, a int32) {
+	colCount := len(tbl.Headers)
+	if colCount <= 1 || a < 0 || int(a) >= colCount {
+		return
+	}
+	idx := int(a)
+	tbl.Headers = append(tbl.Headers[:idx], tbl.Headers[idx+1:]...)
+	for i := range tbl.Rows {
+		if idx < len(tbl.Rows[i]) {
+			tbl.Rows[i] = append(tbl.Rows[i][:idx], tbl.Rows[i][idx+1:]...)
+		}
+	}
+	if tbl.Alignments != nil && idx < len(*tbl.Alignments) {
+		al := *tbl.Alignments
+		*tbl.Alignments = append(al[:idx], al[idx+1:]...)
+	}
+	if tbl.ColumnWidths != nil && idx < len(*tbl.ColumnWidths) {
+		w := *tbl.ColumnWidths
+		*tbl.ColumnWidths = append(w[:idx], w[idx+1:]...)
+	}
+}
+
+func tableCycleAlignment(tbl *protocol.BlockTable, a int32) {
+	colCount := len(tbl.Headers)
+	if a < 0 || int(a) >= colCount {
+		return
+	}
+	idx := int(a)
+	base := normalizedTableAlignments(tbl.Alignments, colCount)
+	switch base[idx] {
+	case protocol.ColumnAlignLeft:
+		base[idx] = protocol.ColumnAlignCenter
+	case protocol.ColumnAlignCenter:
+		base[idx] = protocol.ColumnAlignRight
+	default:
+		base[idx] = protocol.ColumnAlignLeft
+	}
+	tbl.Alignments = &base
 }

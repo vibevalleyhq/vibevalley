@@ -291,259 +291,324 @@ func (p *CodexProjector) project(method string, params json.RawMessage) ([]codex
 	path := p.Path(params)
 	root := len(path) == 0
 	if method == "turn/started" {
-		for k := range p.items {
-			if k.thread == thread {
-				delete(p.items, k)
-			}
-		}
-		for k := range p.streamedItems {
-			if k.thread == thread {
-				delete(p.streamedItems, k)
-			}
-		}
-		for k := range p.completedItems {
-			if k.thread == thread {
-				delete(p.completedItems, k)
-			}
-		}
+		clearCodexThreadItems(p, thread)
 	}
 
 	switch method {
 	case "item/agentMessage/delta":
-		if delta, ok := core.StrOf(params, "delta"); ok && delta != "" {
-			itemID, _ := core.StrOf(params, "itemId")
-			p.streamedItems[codexItemKey{thread, itemID}] = struct{}{}
-			out = append(out, codexProjectedEvent{Path: path, Kind: core.EventKind{Type: core.EventTextDelta, Text: delta}})
-		}
+		out = projectCodexStreamDelta(p, thread, path, params, core.EventTextDelta, out)
 	case "item/reasoning/summaryTextDelta", "item/reasoning/textDelta":
-		if delta, ok := core.StrOf(params, "delta"); ok && delta != "" {
-			itemID, _ := core.StrOf(params, "itemId")
-			p.streamedItems[codexItemKey{thread, itemID}] = struct{}{}
-			out = append(out, codexProjectedEvent{Path: path, Kind: core.EventKind{Type: core.EventThinkingDelta, Text: delta}})
-		}
+		out = projectCodexStreamDelta(p, thread, path, params, core.EventThinkingDelta, out)
 	case "item/reasoning/summaryPartAdded":
 		itemID, _ := core.StrOf(params, "itemId")
 		if _, ok := p.streamedItems[codexItemKey{thread, itemID}]; ok {
 			out = append(out, codexProjectedEvent{Path: path, Kind: core.EventKind{Type: core.EventThinkingDelta, Text: "\n\n"}})
 		}
 	case "item/started":
-		var parsed struct {
-			Item json.RawMessage `json:"item"`
-		}
-		_ = json.Unmarshal(params, &parsed)
-		kind, _ := core.StrOf(parsed.Item, "type")
-		if slices.Contains(codexToolItems, kind) {
-			id, _ := core.StrOf(parsed.Item, "id")
-			k := codexItemKey{thread, id}
-			if _, ok := p.items[k]; ok {
-				return out, true
-			}
-			if _, ok := p.completedItems[k]; ok {
-				return out, true
-			}
-			p.items[k] = parsed.Item
-			out = append(out, codexProjectedEvent{
-				Path: path,
-				Kind: core.EventKind{
-					Type:  core.EventToolCallStarted,
-					ID:    id,
-					Name:  codexToolName(parsed.Item),
-					Input: codexToolInput(parsed.Item),
-				},
-			})
-		}
+		out = projectCodexItemStarted(p, thread, path, params, out)
 	case "item/completed":
-		var parsed struct {
-			TurnID string          `json:"turnId"`
-			Item   json.RawMessage `json:"item"`
-		}
-		_ = json.Unmarshal(params, &parsed)
-		id, _ := core.StrOf(parsed.Item, "id")
-		k := codexItemKey{thread, id}
-		if _, dup := p.completedItems[k]; dup {
-			return out, true
-		}
-		p.completedItems[k] = struct{}{}
-		kind, _ := core.StrOf(parsed.Item, "type")
-		switch {
-		case kind == "agentMessage":
-			if text, ok := core.StrOf(parsed.Item, "text"); ok && text != "" {
-				if _, streamed := p.streamedItems[k]; !streamed {
-					out = append(out, codexProjectedEvent{
-						Path: append([]string(nil), path...),
-						Kind: core.EventKind{Type: core.EventTextDelta, Text: text},
-					})
-				}
-				if !root && parsed.TurnID != "" {
-					out = append(out, codexProjectedEvent{
-						Path: path,
-						Kind: core.EventKind{
-							Type:     core.EventSubagentMessage,
-							ThreadID: thread,
-							TurnID:   parsed.TurnID,
-							Text:     text,
-						},
-					})
-				}
-			}
-		case kind == "reasoning":
-			if _, streamed := p.streamedItems[k]; !streamed {
-				var r struct {
-					Summary []string `json:"summary"`
-					Content []string `json:"content"`
-				}
-				_ = json.Unmarshal(parsed.Item, &r)
-				parts := r.Summary
-				if len(parts) == 0 {
-					parts = r.Content
-				}
-				if len(parts) > 0 {
-					out = append(out, codexProjectedEvent{
-						Path: path,
-						Kind: core.EventKind{Type: core.EventThinkingDelta, Text: strings.Join(parts, "\n\n")},
-					})
-				}
-			}
-		case slices.Contains(codexToolItems, kind):
-			if _, had := p.items[k]; !had {
-				out = append(out, codexProjectedEvent{
-					Path: append([]string(nil), path...),
-					Kind: core.EventKind{
-						Type:  core.EventToolCallStarted,
-						ID:    id,
-						Name:  codexToolName(parsed.Item),
-						Input: codexToolInput(parsed.Item),
-					},
-				})
-			} else {
-				delete(p.items, k)
-			}
-			ok := codexToolOK(parsed.Item)
-			out = append(out, codexProjectedEvent{
-				Path: append([]string(nil), path...),
-				Kind: core.EventKind{
-					Type:   core.EventToolCallFinished,
-					ID:     id,
-					OK:     ok,
-					Output: codexToolOutput(parsed.Item),
-				},
-			})
-			if ok && kind == "fileChange" {
-				for _, fc := range codexFileChanges(parsed.Item) {
-					out = append(out, codexProjectedEvent{Path: append([]string(nil), path...), Kind: fc})
-				}
-			}
-		}
+		out = projectCodexItemCompleted(p, thread, path, root, params, out)
 	case "thread/tokenUsage/updated":
 		if root {
-			var parsed struct {
-				TokenUsage struct {
-					Total struct {
-						InputTokens  *uint64 `json:"inputTokens"`
-						OutputTokens *uint64 `json:"outputTokens"`
-					} `json:"total"`
-				} `json:"tokenUsage"`
-			}
-			if json.Unmarshal(params, &parsed) == nil &&
-				parsed.TokenUsage.Total.InputTokens != nil &&
-				parsed.TokenUsage.Total.OutputTokens != nil {
-				pair := [2]uint64{*parsed.TokenUsage.Total.InputTokens, *parsed.TokenUsage.Total.OutputTokens}
-				p.total = &pair
-			}
+			projectCodexTokenUsage(p, params)
 		}
 	case "turn/started":
 		if root {
-			base := [2]uint64{0, 0}
-			if p.total != nil {
-				base = *p.total
-			}
-			p.turnBaseline = &base
-			p.errorInTurn = false
-			p.lastError = nil
+			projectCodexRootTurnStarted(p)
 		}
 	case "error":
-		var parsed struct {
-			WillRetry bool `json:"willRetry"`
-			Error     *struct {
-				Message           string `json:"message"`
-				AdditionalDetails string `json:"additionalDetails"`
-			} `json:"error"`
-		}
-		_ = json.Unmarshal(params, &parsed)
-		msg := "codex reported an error"
-		if parsed.Error != nil && parsed.Error.Message != "" {
-			msg = parsed.Error.Message
-		}
-		if parsed.Error != nil && parsed.Error.AdditionalDetails != "" {
-			msg += ": " + parsed.Error.AdditionalDetails
-		}
-		if parsed.WillRetry {
-			if root {
-				m := msg
-				p.lastError = &m
-			}
-		} else {
-			if root {
-				p.errorInTurn = true
-			}
-			out = append(out, codexProjectedEvent{Path: path, Kind: core.EventKind{Type: core.EventError, Message: msg}})
-		}
+		out = projectCodexError(p, path, root, params, out)
 	case "turn/completed":
-		var parsed struct {
-			Turn *struct {
-				Status string `json:"status"`
-				Error  *struct {
-					Message string `json:"message"`
-				} `json:"error"`
-			} `json:"turn"`
-		}
-		_ = json.Unmarshal(params, &parsed)
-		var statusStr string
-		if parsed.Turn != nil {
-			statusStr = parsed.Turn.Status
-		}
-		var reason core.StopReason
-		switch statusStr {
-		case "completed":
-			reason = core.StopCompleted
-		case "interrupted":
-			reason = core.StopAborted
-		default:
-			reason = core.StopError
-		}
-		if reason == core.StopError && !(root && p.errorInTurn) {
-			var msg string
-			if parsed.Turn != nil && parsed.Turn.Error != nil && parsed.Turn.Error.Message != "" {
-				msg = parsed.Turn.Error.Message
-			} else if root && p.lastError != nil {
-				msg = *p.lastError
-			} else {
-				st := statusStr
-				if st == "" {
-					st = "failed"
-				}
-				msg = "codex turn " + st
-			}
-			out = append(out, codexProjectedEvent{Path: append([]string(nil), path...), Kind: core.EventKind{Type: core.EventError, Message: msg}})
-		}
-		var u core.Usage
-		if root && p.total != nil && p.turnBaseline != nil {
-			base := *p.turnBaseline
-			p.turnBaseline = nil
-			inDiff := uint64(0)
-			if p.total[0] >= base[0] {
-				inDiff = p.total[0] - base[0]
-			}
-			outDiff := uint64(0)
-			if p.total[1] >= base[1] {
-				outDiff = p.total[1] - base[1]
-			}
-			u.InputTokens = &inDiff
-			u.OutputTokens = &outDiff
-		}
-		out = append(out, codexProjectedEvent{Path: path, Kind: core.EventKind{Type: core.EventTurnFinished, Reason: reason, Usage: u}})
+		out = projectCodexTurnCompleted(p, path, root, params, out)
 	}
 	return out, true
+}
+
+func clearCodexThreadItems(p *CodexProjector, thread string) {
+	for k := range p.items {
+		if k.thread == thread {
+			delete(p.items, k)
+		}
+	}
+	for k := range p.streamedItems {
+		if k.thread == thread {
+			delete(p.streamedItems, k)
+		}
+	}
+	for k := range p.completedItems {
+		if k.thread == thread {
+			delete(p.completedItems, k)
+		}
+	}
+}
+
+func projectCodexStreamDelta(p *CodexProjector, thread string, path []string, params json.RawMessage, evType core.EventType, out []codexProjectedEvent) []codexProjectedEvent {
+	delta, ok := core.StrOf(params, "delta")
+	if !ok || delta == "" {
+		return out
+	}
+	itemID, _ := core.StrOf(params, "itemId")
+	p.streamedItems[codexItemKey{thread, itemID}] = struct{}{}
+	return append(out, codexProjectedEvent{Path: path, Kind: core.EventKind{Type: evType, Text: delta}})
+}
+
+func projectCodexItemStarted(p *CodexProjector, thread string, path []string, params json.RawMessage, out []codexProjectedEvent) []codexProjectedEvent {
+	var parsed struct {
+		Item json.RawMessage `json:"item"`
+	}
+	_ = json.Unmarshal(params, &parsed)
+	kind, _ := core.StrOf(parsed.Item, "type")
+	if !slices.Contains(codexToolItems, kind) {
+		return out
+	}
+	id, _ := core.StrOf(parsed.Item, "id")
+	k := codexItemKey{thread, id}
+	if _, ok := p.items[k]; ok {
+		return out
+	}
+	if _, ok := p.completedItems[k]; ok {
+		return out
+	}
+	p.items[k] = parsed.Item
+	return append(out, codexProjectedEvent{
+		Path: path,
+		Kind: core.EventKind{
+			Type:  core.EventToolCallStarted,
+			ID:    id,
+			Name:  codexToolName(parsed.Item),
+			Input: codexToolInput(parsed.Item),
+		},
+	})
+}
+
+func projectCodexItemCompleted(p *CodexProjector, thread string, path []string, root bool, params json.RawMessage, out []codexProjectedEvent) []codexProjectedEvent {
+	var parsed struct {
+		TurnID string          `json:"turnId"`
+		Item   json.RawMessage `json:"item"`
+	}
+	_ = json.Unmarshal(params, &parsed)
+	id, _ := core.StrOf(parsed.Item, "id")
+	k := codexItemKey{thread, id}
+	if _, dup := p.completedItems[k]; dup {
+		return out
+	}
+	p.completedItems[k] = struct{}{}
+	kind, _ := core.StrOf(parsed.Item, "type")
+	switch {
+	case kind == "agentMessage":
+		return projectCodexCompletedMessage(p, k, thread, parsed.TurnID, path, root, parsed.Item, out)
+	case kind == "reasoning":
+		return projectCodexCompletedReasoning(p, k, path, parsed.Item, out)
+	case slices.Contains(codexToolItems, kind):
+		return projectCodexCompletedTool(p, k, id, kind, path, parsed.Item, out)
+	default:
+		return out
+	}
+}
+
+func projectCodexCompletedMessage(p *CodexProjector, k codexItemKey, thread, turnID string, path []string, root bool, item json.RawMessage, out []codexProjectedEvent) []codexProjectedEvent {
+	text, ok := core.StrOf(item, "text")
+	if !ok || text == "" {
+		return out
+	}
+	if _, streamed := p.streamedItems[k]; !streamed {
+		out = append(out, codexProjectedEvent{
+			Path: append([]string(nil), path...),
+			Kind: core.EventKind{Type: core.EventTextDelta, Text: text},
+		})
+	}
+	if !root && turnID != "" {
+		out = append(out, codexProjectedEvent{
+			Path: path,
+			Kind: core.EventKind{
+				Type:     core.EventSubagentMessage,
+				ThreadID: thread,
+				TurnID:   turnID,
+				Text:     text,
+			},
+		})
+	}
+	return out
+}
+
+func projectCodexCompletedReasoning(p *CodexProjector, k codexItemKey, path []string, item json.RawMessage, out []codexProjectedEvent) []codexProjectedEvent {
+	if _, streamed := p.streamedItems[k]; streamed {
+		return out
+	}
+	var r struct {
+		Summary []string `json:"summary"`
+		Content []string `json:"content"`
+	}
+	_ = json.Unmarshal(item, &r)
+	parts := r.Summary
+	if len(parts) == 0 {
+		parts = r.Content
+	}
+	if len(parts) == 0 {
+		return out
+	}
+	return append(out, codexProjectedEvent{
+		Path: path,
+		Kind: core.EventKind{Type: core.EventThinkingDelta, Text: strings.Join(parts, "\n\n")},
+	})
+}
+
+func projectCodexCompletedTool(p *CodexProjector, k codexItemKey, id, kind string, path []string, item json.RawMessage, out []codexProjectedEvent) []codexProjectedEvent {
+	if _, had := p.items[k]; !had {
+		out = append(out, codexProjectedEvent{
+			Path: append([]string(nil), path...),
+			Kind: core.EventKind{
+				Type:  core.EventToolCallStarted,
+				ID:    id,
+				Name:  codexToolName(item),
+				Input: codexToolInput(item),
+			},
+		})
+	} else {
+		delete(p.items, k)
+	}
+	ok := codexToolOK(item)
+	out = append(out, codexProjectedEvent{
+		Path: append([]string(nil), path...),
+		Kind: core.EventKind{
+			Type:   core.EventToolCallFinished,
+			ID:     id,
+			OK:     ok,
+			Output: codexToolOutput(item),
+		},
+	})
+	if ok && kind == "fileChange" {
+		for _, fc := range codexFileChanges(item) {
+			out = append(out, codexProjectedEvent{Path: append([]string(nil), path...), Kind: fc})
+		}
+	}
+	return out
+}
+
+func projectCodexTokenUsage(p *CodexProjector, params json.RawMessage) {
+	var parsed struct {
+		TokenUsage struct {
+			Total struct {
+				InputTokens  *uint64 `json:"inputTokens"`
+				OutputTokens *uint64 `json:"outputTokens"`
+			} `json:"total"`
+		} `json:"tokenUsage"`
+	}
+	if json.Unmarshal(params, &parsed) == nil &&
+		parsed.TokenUsage.Total.InputTokens != nil &&
+		parsed.TokenUsage.Total.OutputTokens != nil {
+		pair := [2]uint64{*parsed.TokenUsage.Total.InputTokens, *parsed.TokenUsage.Total.OutputTokens}
+		p.total = &pair
+	}
+}
+
+func projectCodexRootTurnStarted(p *CodexProjector) {
+	base := [2]uint64{0, 0}
+	if p.total != nil {
+		base = *p.total
+	}
+	p.turnBaseline = &base
+	p.errorInTurn = false
+	p.lastError = nil
+}
+
+func projectCodexError(p *CodexProjector, path []string, root bool, params json.RawMessage, out []codexProjectedEvent) []codexProjectedEvent {
+	var parsed struct {
+		WillRetry bool `json:"willRetry"`
+		Error     *struct {
+			Message           string `json:"message"`
+			AdditionalDetails string `json:"additionalDetails"`
+		} `json:"error"`
+	}
+	_ = json.Unmarshal(params, &parsed)
+	msg := "codex reported an error"
+	if parsed.Error != nil && parsed.Error.Message != "" {
+		msg = parsed.Error.Message
+	}
+	if parsed.Error != nil && parsed.Error.AdditionalDetails != "" {
+		msg += ": " + parsed.Error.AdditionalDetails
+	}
+	if parsed.WillRetry {
+		if root {
+			m := msg
+			p.lastError = &m
+		}
+		return out
+	}
+	if root {
+		p.errorInTurn = true
+	}
+	return append(out, codexProjectedEvent{Path: path, Kind: core.EventKind{Type: core.EventError, Message: msg}})
+}
+
+func projectCodexTurnCompleted(p *CodexProjector, path []string, root bool, params json.RawMessage, out []codexProjectedEvent) []codexProjectedEvent {
+	var parsed struct {
+		Turn *struct {
+			Status string `json:"status"`
+			Error  *struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		} `json:"turn"`
+	}
+	_ = json.Unmarshal(params, &parsed)
+	var statusStr, turnErrMsg string
+	if parsed.Turn != nil {
+		statusStr = parsed.Turn.Status
+		if parsed.Turn.Error != nil {
+			turnErrMsg = parsed.Turn.Error.Message
+		}
+	}
+	reason := codexStopReason(statusStr)
+	if reason == core.StopError && !(root && p.errorInTurn) {
+		msg := codexTurnErrorMessage(turnErrMsg, statusStr, root, p.lastError)
+		out = append(out, codexProjectedEvent{Path: append([]string(nil), path...), Kind: core.EventKind{Type: core.EventError, Message: msg}})
+	}
+	u := consumeCodexTurnUsage(p, root)
+	return append(out, codexProjectedEvent{Path: path, Kind: core.EventKind{Type: core.EventTurnFinished, Reason: reason, Usage: u}})
+}
+
+func codexStopReason(statusStr string) core.StopReason {
+	switch statusStr {
+	case "completed":
+		return core.StopCompleted
+	case "interrupted":
+		return core.StopAborted
+	default:
+		return core.StopError
+	}
+}
+
+func codexTurnErrorMessage(turnErrMsg, statusStr string, root bool, lastError *string) string {
+	if turnErrMsg != "" {
+		return turnErrMsg
+	}
+	if root && lastError != nil {
+		return *lastError
+	}
+	if statusStr == "" {
+		statusStr = "failed"
+	}
+	return "codex turn " + statusStr
+}
+
+func consumeCodexTurnUsage(p *CodexProjector, root bool) core.Usage {
+	var u core.Usage
+	if !root || p.total == nil || p.turnBaseline == nil {
+		return u
+	}
+	base := *p.turnBaseline
+	p.turnBaseline = nil
+	inDiff := uint64(0)
+	if p.total[0] >= base[0] {
+		inDiff = p.total[0] - base[0]
+	}
+	outDiff := uint64(0)
+	if p.total[1] >= base[1] {
+		outDiff = p.total[1] - base[1]
+	}
+	u.InputTokens = &inDiff
+	u.OutputTokens = &outDiff
+	return u
 }
 
 // ServerRequest classifies a server-initiated JSON-RPC request from Codex.
@@ -552,194 +617,241 @@ func (p *CodexProjector) ServerRequest(method string, params json.RawMessage) Co
 	reason, _ := core.StrOf(params, "reason")
 	switch method {
 	case "item/commandExecution/requestApproval", "execCommandApproval":
-		var parsed struct {
-			Command json.RawMessage `json:"command"`
-			Cwd     json.RawMessage `json:"cwd"`
-			Reason  json.RawMessage `json:"reason"`
-		}
-		_ = json.Unmarshal(params, &parsed)
-		var cmdStr string
-		if len(parsed.Command) > 0 {
-			var s string
-			var parts []string
-			if json.Unmarshal(parsed.Command, &s) == nil {
-				cmdStr = s
-			} else if json.Unmarshal(parsed.Command, &parts) == nil {
-				cmdStr = strings.Join(parts, " ")
-			}
-		}
-		inObj := map[string]json.RawMessage{"command": mustMarshalRaw(cmdStr)}
-		if len(bytes.TrimSpace(parsed.Cwd)) > 0 && !bytes.Equal(bytes.TrimSpace(parsed.Cwd), []byte("null")) {
-			inObj["cwd"] = parsed.Cwd
-		}
-		if len(bytes.TrimSpace(parsed.Reason)) > 0 && !bytes.Equal(bytes.TrimSpace(parsed.Reason), []byte("null")) {
-			inObj["reason"] = parsed.Reason
-		}
-		summary := fmt.Sprintf("Run: %s", cmdStr)
-		if cmdStr == "" && reason != "" {
-			summary = reason
-		}
-		return CodexServerRequest{
-			Kind:      CodexReqPermission,
-			AgentPath: agentPath,
-			Tool:      "commandExecution",
-			Input:     mustMarshalRaw(inObj),
-			Summary:   summary,
-		}
+		return codexCommandApprovalRequest(agentPath, reason, params)
 	case "item/fileChange/requestApproval", "applyPatchApproval":
-		var parsed struct {
-			ItemID      string          `json:"itemId"`
-			FileChanges json.RawMessage `json:"fileChanges"`
-			Reason      json.RawMessage `json:"reason"`
-			GrantRoot   json.RawMessage `json:"grantRoot"`
-		}
-		_ = json.Unmarshal(params, &parsed)
-		var changes json.RawMessage
-		if parsed.ItemID != "" {
-			if item, ok := p.items[codexItemKey{p.threadOf(params), parsed.ItemID}]; ok {
-				var m map[string]json.RawMessage
-				if json.Unmarshal(item, &m) == nil && len(m["changes"]) > 0 {
-					changes = m["changes"]
-				}
-			}
-		}
-		if len(changes) == 0 && len(parsed.FileChanges) > 0 {
-			changes = parsed.FileChanges
-		}
-		if len(changes) == 0 {
-			changes = json.RawMessage("null")
-		}
-		var paths []string
-		trimmedCh := bytes.TrimSpace(changes)
-		if len(trimmedCh) > 0 && trimmedCh[0] == '[' {
-			var list []struct {
-				Path string `json:"path"`
-			}
-			if json.Unmarshal(trimmedCh, &list) == nil {
-				for _, c := range list {
-					if c.Path != "" {
-						paths = append(paths, c.Path)
-					}
-				}
-			}
-		} else if len(trimmedCh) > 0 && trimmedCh[0] == '{' {
-			var m map[string]json.RawMessage
-			if json.Unmarshal(trimmedCh, &m) == nil {
-				for k := range m {
-					paths = append(paths, k)
-				}
-				slices.Sort(paths)
-			}
-		}
-		inObj := map[string]json.RawMessage{"changes": changes}
-		if len(bytes.TrimSpace(parsed.Reason)) > 0 && !bytes.Equal(bytes.TrimSpace(parsed.Reason), []byte("null")) {
-			inObj["reason"] = parsed.Reason
-		}
-		if len(bytes.TrimSpace(parsed.GrantRoot)) > 0 && !bytes.Equal(bytes.TrimSpace(parsed.GrantRoot), []byte("null")) {
-			inObj["grantRoot"] = parsed.GrantRoot
-		}
-		summary := "Apply file changes"
-		if len(paths) > 0 {
-			summary = "Edit: " + strings.Join(paths, ", ")
-		} else if reason != "" {
-			summary = reason
-		}
-		return CodexServerRequest{
-			Kind:      CodexReqPermission,
-			AgentPath: agentPath,
-			Tool:      "fileChange",
-			Input:     mustMarshalRaw(inObj),
-			Summary:   summary,
-		}
+		return codexFileChangeApprovalRequest(p, agentPath, reason, params)
 	case "item/permissions/requestApproval":
-		var parsed struct {
-			Permissions json.RawMessage `json:"permissions"`
-			Reason      json.RawMessage `json:"reason"`
-		}
-		_ = json.Unmarshal(params, &parsed)
-		in := mustMarshalRaw(struct {
-			Permissions json.RawMessage `json:"permissions"`
-			Reason      json.RawMessage `json:"reason"`
-		}{Permissions: rawOrNullLocal(parsed.Permissions), Reason: rawOrNullLocal(parsed.Reason)})
-		summary := "Grant additional permissions"
-		if reason != "" {
-			summary = reason
-		}
-		return CodexServerRequest{
-			Kind:      CodexReqPermission,
-			AgentPath: agentPath,
-			Tool:      "permissions",
-			Input:     in,
-			Summary:   summary,
-		}
+		return codexPermissionsApprovalRequest(agentPath, reason, params)
 	case "item/tool/requestUserInput":
-		var parsed struct {
-			Questions []struct {
-				ID          string `json:"id"`
-				Header      string `json:"header"`
-				Question    string `json:"question"`
-				MultiSelect bool   `json:"multiSelect"`
-				IsOther     bool   `json:"isOther"`
-				IsSecret    bool   `json:"isSecret"`
-				Options     []struct {
-					ID          string `json:"id"`
-					Label       string `json:"label"`
-					Description string `json:"description"`
-				} `json:"options"`
-			} `json:"questions"`
-		}
-		_ = json.Unmarshal(params, &parsed)
-		var qs []string
-		var items []core.UserQuestionItem
-		for qi, q := range parsed.Questions {
-			if strings.TrimSpace(q.Question) == "" {
-				continue
-			}
-			qs = append(qs, q.Question)
-			qid := strings.TrimSpace(q.ID)
-			if qid == "" {
-				qid = fmt.Sprintf("q%d", qi)
-			}
-			var hdr *string
-			if strings.TrimSpace(q.Header) != "" {
-				h := strings.TrimSpace(q.Header)
-				hdr = &h
-			}
-			opts := make([]core.UserQuestionOption, 0, len(q.Options))
-			for oi, o := range q.Options {
-				oid := strings.TrimSpace(o.ID)
-				if oid == "" {
-					oid = fmt.Sprintf("o%d", oi)
-				}
-				var desc *string
-				if o.Description != "" {
-					d := o.Description
-					desc = &d
-				}
-				opts = append(opts, core.UserQuestionOption{
-					ID:          oid,
-					Label:       o.Label,
-					Description: desc,
-				})
-			}
-			items = append(items, core.UserQuestionItem{
-				ID:          qid,
-				Question:    q.Question,
-				Header:      hdr,
-				Options:     opts,
-				MultiSelect: q.MultiSelect,
-				AllowOther:  q.IsOther || len(opts) == 0,
-				Secret:      q.IsSecret,
-			})
-		}
-		return CodexServerRequest{
-			Kind:      CodexReqQuestion,
-			AgentPath: agentPath,
-			Text:      strings.Join(qs, "\n"),
-			Questions: items,
-		}
+		return codexUserInputRequest(agentPath, params)
 	default:
 		return CodexServerRequest{Kind: CodexReqUnsupported}
+	}
+}
+
+func hasNonNullRaw(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	return len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null"))
+}
+
+func codexCommandApprovalRequest(agentPath []string, reason string, params json.RawMessage) CodexServerRequest {
+	var parsed struct {
+		Command json.RawMessage `json:"command"`
+		Cwd     json.RawMessage `json:"cwd"`
+		Reason  json.RawMessage `json:"reason"`
+	}
+	_ = json.Unmarshal(params, &parsed)
+	cmdStr := decodeCodexCommandText(parsed.Command)
+	inObj := map[string]json.RawMessage{"command": mustMarshalRaw(cmdStr)}
+	if hasNonNullRaw(parsed.Cwd) {
+		inObj["cwd"] = parsed.Cwd
+	}
+	if hasNonNullRaw(parsed.Reason) {
+		inObj["reason"] = parsed.Reason
+	}
+	summary := fmt.Sprintf("Run: %s", cmdStr)
+	if cmdStr == "" && reason != "" {
+		summary = reason
+	}
+	return CodexServerRequest{
+		Kind:      CodexReqPermission,
+		AgentPath: agentPath,
+		Tool:      "commandExecution",
+		Input:     mustMarshalRaw(inObj),
+		Summary:   summary,
+	}
+}
+
+func decodeCodexCommandText(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	var parts []string
+	if json.Unmarshal(raw, &parts) == nil {
+		return strings.Join(parts, " ")
+	}
+	return ""
+}
+
+func codexFileChangeApprovalRequest(p *CodexProjector, agentPath []string, reason string, params json.RawMessage) CodexServerRequest {
+	var parsed struct {
+		ItemID      string          `json:"itemId"`
+		FileChanges json.RawMessage `json:"fileChanges"`
+		Reason      json.RawMessage `json:"reason"`
+		GrantRoot   json.RawMessage `json:"grantRoot"`
+	}
+	_ = json.Unmarshal(params, &parsed)
+	changes := resolveCodexApprovalChanges(p, params, parsed.ItemID, parsed.FileChanges)
+	paths := extractCodexChangedPaths(changes)
+	inObj := map[string]json.RawMessage{"changes": changes}
+	if hasNonNullRaw(parsed.Reason) {
+		inObj["reason"] = parsed.Reason
+	}
+	if hasNonNullRaw(parsed.GrantRoot) {
+		inObj["grantRoot"] = parsed.GrantRoot
+	}
+	summary := "Apply file changes"
+	if len(paths) > 0 {
+		summary = "Edit: " + strings.Join(paths, ", ")
+	} else if reason != "" {
+		summary = reason
+	}
+	return CodexServerRequest{
+		Kind:      CodexReqPermission,
+		AgentPath: agentPath,
+		Tool:      "fileChange",
+		Input:     mustMarshalRaw(inObj),
+		Summary:   summary,
+	}
+}
+
+func resolveCodexApprovalChanges(p *CodexProjector, params json.RawMessage, itemID string, fallback json.RawMessage) json.RawMessage {
+	if itemID != "" {
+		if item, ok := p.items[codexItemKey{p.threadOf(params), itemID}]; ok {
+			var m map[string]json.RawMessage
+			if json.Unmarshal(item, &m) == nil && len(m["changes"]) > 0 {
+				return m["changes"]
+			}
+		}
+	}
+	if len(fallback) > 0 {
+		return fallback
+	}
+	return json.RawMessage("null")
+}
+
+func extractCodexChangedPaths(changes json.RawMessage) []string {
+	trimmed := bytes.TrimSpace(changes)
+	if len(trimmed) == 0 {
+		return nil
+	}
+	if trimmed[0] == '[' {
+		var list []struct {
+			Path string `json:"path"`
+		}
+		if json.Unmarshal(trimmed, &list) != nil {
+			return nil
+		}
+		var paths []string
+		for _, c := range list {
+			if c.Path != "" {
+				paths = append(paths, c.Path)
+			}
+		}
+		return paths
+	}
+	if trimmed[0] == '{' {
+		var m map[string]json.RawMessage
+		if json.Unmarshal(trimmed, &m) != nil {
+			return nil
+		}
+		paths := make([]string, 0, len(m))
+		for k := range m {
+			paths = append(paths, k)
+		}
+		slices.Sort(paths)
+		return paths
+	}
+	return nil
+}
+
+func codexPermissionsApprovalRequest(agentPath []string, reason string, params json.RawMessage) CodexServerRequest {
+	var parsed struct {
+		Permissions json.RawMessage `json:"permissions"`
+		Reason      json.RawMessage `json:"reason"`
+	}
+	_ = json.Unmarshal(params, &parsed)
+	in := mustMarshalRaw(struct {
+		Permissions json.RawMessage `json:"permissions"`
+		Reason      json.RawMessage `json:"reason"`
+	}{Permissions: rawOrNullLocal(parsed.Permissions), Reason: rawOrNullLocal(parsed.Reason)})
+	summary := "Grant additional permissions"
+	if reason != "" {
+		summary = reason
+	}
+	return CodexServerRequest{
+		Kind:      CodexReqPermission,
+		AgentPath: agentPath,
+		Tool:      "permissions",
+		Input:     in,
+		Summary:   summary,
+	}
+}
+
+type codexUserQuestionWire struct {
+	ID          string `json:"id"`
+	Header      string `json:"header"`
+	Question    string `json:"question"`
+	MultiSelect bool   `json:"multiSelect"`
+	IsOther     bool   `json:"isOther"`
+	IsSecret    bool   `json:"isSecret"`
+	Options     []struct {
+		ID          string `json:"id"`
+		Label       string `json:"label"`
+		Description string `json:"description"`
+	} `json:"options"`
+}
+
+func codexUserInputRequest(agentPath []string, params json.RawMessage) CodexServerRequest {
+	var parsed struct {
+		Questions []codexUserQuestionWire `json:"questions"`
+	}
+	_ = json.Unmarshal(params, &parsed)
+	var qs []string
+	var items []core.UserQuestionItem
+	for qi, q := range parsed.Questions {
+		if strings.TrimSpace(q.Question) == "" {
+			continue
+		}
+		qs = append(qs, q.Question)
+		items = append(items, buildCodexQuestionItem(qi, q))
+	}
+	return CodexServerRequest{
+		Kind:      CodexReqQuestion,
+		AgentPath: agentPath,
+		Text:      strings.Join(qs, "\n"),
+		Questions: items,
+	}
+}
+
+func buildCodexQuestionItem(qi int, q codexUserQuestionWire) core.UserQuestionItem {
+	qid := strings.TrimSpace(q.ID)
+	if qid == "" {
+		qid = fmt.Sprintf("q%d", qi)
+	}
+	var hdr *string
+	if h := strings.TrimSpace(q.Header); h != "" {
+		hdr = &h
+	}
+	opts := make([]core.UserQuestionOption, 0, len(q.Options))
+	for oi, o := range q.Options {
+		oid := strings.TrimSpace(o.ID)
+		if oid == "" {
+			oid = fmt.Sprintf("o%d", oi)
+		}
+		var desc *string
+		if o.Description != "" {
+			d := o.Description
+			desc = &d
+		}
+		opts = append(opts, core.UserQuestionOption{
+			ID:          oid,
+			Label:       o.Label,
+			Description: desc,
+		})
+	}
+	return core.UserQuestionItem{
+		ID:          qid,
+		Question:    q.Question,
+		Header:      hdr,
+		Options:     opts,
+		MultiSelect: q.MultiSelect,
+		AllowOther:  q.IsOther || len(opts) == 0,
+		Secret:      q.IsSecret,
 	}
 }
 

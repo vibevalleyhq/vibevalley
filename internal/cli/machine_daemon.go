@@ -245,6 +245,43 @@ func RunMachineDaemon(ctx context.Context, opts MachineDaemonOptions) error {
 	}
 }
 
+type machineWSConn struct {
+	conn      *kitnet.WSConn
+	writeMu   sync.Mutex
+	tasks     *kitcore.TaskGroup
+	sessMu    sync.Mutex
+	sessions  map[string]*daemonSession
+	machineID string
+	workdir   string
+	reg       *oar.Registry
+}
+
+func sendMachineWSFrame(mc *machineWSConn, ctx context.Context, frame machineproto.MachineWireFrame) error {
+	raw, err := json.Marshal(frame)
+	if err != nil {
+		return err
+	}
+	mc.writeMu.Lock()
+	defer mc.writeMu.Unlock()
+	return mc.conn.WriteText(ctx, string(raw))
+}
+
+func shutdownMachineWSConn(mc *machineWSConn) {
+	mc.tasks.Shutdown(3 * time.Second)
+	mc.sessMu.Lock()
+	all := make([]*daemonSession, 0, len(mc.sessions))
+	for _, ds := range mc.sessions {
+		all = append(all, ds)
+	}
+	clear(mc.sessions)
+	mc.sessMu.Unlock()
+	for _, ds := range all {
+		dCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		ds.sess.Dispose(dCtx)
+		cancel()
+	}
+}
+
 func serveMachineWSOnce(
 	ctx context.Context,
 	wsURL, token, machineID, name, workdir string,
@@ -252,8 +289,8 @@ func serveMachineWSOnce(
 	reg *oar.Registry,
 ) (bool, error) {
 	headers := http.Header{}
-	if strings.TrimSpace(token) != "" {
-		headers.Set("Authorization", "Bearer "+strings.TrimSpace(token))
+	if trimmed := strings.TrimSpace(token); trimmed != "" {
+		headers.Set("Authorization", "Bearer "+trimmed)
 	}
 	conn, _, err := kitnet.DialWS(ctx, wsURL, &kitnet.WSDialOptions{Headers: headers})
 	if err != nil {
@@ -262,18 +299,15 @@ func serveMachineWSOnce(
 	defer func() { _ = conn.Close(1000, "daemon closing") }()
 	conn.SetReadLimit(16 << 20)
 
-	var writeMu sync.Mutex
-	sendFrame := func(sendCtx context.Context, frame machineproto.MachineWireFrame) error {
-		raw, mErr := json.Marshal(frame)
-		if mErr != nil {
-			return mErr
-		}
-		writeMu.Lock()
-		defer writeMu.Unlock()
-		return conn.WriteText(sendCtx, string(raw))
+	mc := &machineWSConn{
+		conn:      conn,
+		tasks:     kitcore.NewTaskGroup(ctx),
+		sessions:  make(map[string]*daemonSession),
+		machineID: machineID,
+		workdir:   workdir,
+		reg:       reg,
 	}
 
-	summaries := probeDaemonRuntimes(ctx, reg)
 	hello := machineproto.MachineWireFrame{
 		Type: machineproto.MachineWireFrameTypeMachineHello,
 		MachineHello: &machineproto.MachineHello{
@@ -281,31 +315,13 @@ func serveMachineWSOnce(
 			Name:      name,
 			Platform:  pool.CurrentPlatform(),
 			Ephemeral: ephemeral,
-			Runtimes:  summaries,
+			Runtimes:  probeDaemonRuntimes(ctx, reg),
 		},
 	}
-	if err := sendFrame(ctx, hello); err != nil {
+	if err := sendMachineWSFrame(mc, ctx, hello); err != nil {
 		return false, err
 	}
-
-	tasks := kitcore.NewTaskGroup(ctx)
-	var sessMu sync.Mutex
-	sessions := make(map[string]*daemonSession)
-	defer func() {
-		tasks.Shutdown(3 * time.Second)
-		sessMu.Lock()
-		all := make([]*daemonSession, 0, len(sessions))
-		for _, ds := range sessions {
-			all = append(all, ds)
-		}
-		clear(sessions)
-		sessMu.Unlock()
-		for _, ds := range all {
-			dCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			ds.sess.Dispose(dCtx)
-			cancel()
-		}
-	}()
+	defer shutdownMachineWSConn(mc)
 
 	connected := false
 	for {
@@ -317,247 +333,267 @@ func serveMachineWSOnce(
 		if err := json.Unmarshal(data, &frame); err != nil {
 			continue
 		}
-		switch frame.Type {
-		case machineproto.MachineWireFrameTypeMachineHelloAck:
-			connected = true
+		dispatchMachineWSFrame(ctx, mc, frame, &connected)
+	}
+}
 
-		case machineproto.MachineWireFrameTypeMachinePing:
-			if frame.MachinePing != nil {
-				_ = sendFrame(ctx, machineproto.MachineWireFrame{
-					Type:        machineproto.MachineWireFrameTypeMachinePong,
-					MachinePong: &machineproto.MachinePong{Ts: frame.MachinePing.Ts},
-				})
-			}
+func dispatchMachineWSFrame(ctx context.Context, mc *machineWSConn, frame machineproto.MachineWireFrame, connected *bool) {
+	switch frame.Type {
+	case machineproto.MachineWireFrameTypeMachineHelloAck:
+		*connected = true
 
-		case machineproto.MachineWireFrameTypeMachineExec:
-			if frame.MachineExec == nil {
-				continue
-			}
-			req := *frame.MachineExec
-			tasks.Go("machine.exec."+req.RequestId, func(execCtx context.Context) {
-				targetCwd := workdir
-				if req.Cwd != nil && strings.TrimSpace(*req.Cwd) != "" {
-					targetCwd = strings.TrimSpace(*req.Cwd)
-				}
-				var timeout time.Duration
-				if req.TimeoutMs != nil && *req.TimeoutMs > 0 {
-					timeout = time.Duration(*req.TimeoutMs) * time.Millisecond
-				}
-				res, runErr := pool.RunLocalBash(execCtx, pool.ExecRequest{
-					Command: req.Command,
-					Cwd:     targetCwd,
-					Timeout: timeout,
-				})
-				var reply machineproto.MachineExecResult
-				if runErr != nil {
-					msg := runErr.Error()
-					reply = machineproto.MachineExecResult{
-						RequestId: req.RequestId,
-						Ok:        false,
-						Error:     &msg,
-					}
-				} else {
-					reply = machineproto.MachineExecResult{
-						RequestId:  req.RequestId,
-						Ok:         true,
-						Cwd:        res.Cwd,
-						Stdout:     res.Stdout,
-						Stderr:     res.Stderr,
-						ExitCode:   res.ExitCode,
-						DurationMs: res.DurationMs,
-						TimedOut:   res.TimedOut,
-						Truncated:  res.Truncated,
-					}
-				}
-				_ = sendFrame(execCtx, machineproto.MachineWireFrame{
-					Type:              machineproto.MachineWireFrameTypeMachineExecResult,
-					MachineExecResult: &reply,
-				})
-			})
-
-		case machineproto.MachineWireFrameTypeMachineSessionOpen:
-			if frame.MachineSessionOpen == nil {
-				continue
-			}
-			req := *frame.MachineSessionOpen
-			tasks.Go("machine.sess.open."+req.SessionId, func(openCtx context.Context) {
-				rt := reg.Get(req.RuntimeId)
-				if rt == nil {
-					msg := fmt.Sprintf("runtime %q not found on machine %q", req.RuntimeId, machineID)
-					_ = sendFrame(openCtx, machineproto.MachineWireFrame{
-						Type: machineproto.MachineWireFrameTypeMachineSessionOpened,
-						MachineSessionOpened: &machineproto.MachineSessionOpened{
-							RequestId: req.RequestId,
-							SessionId: req.SessionId,
-							Ok:        false,
-							Error:     &msg,
-						},
-					})
-					return
-				}
-				cwd := workdir
-				if req.Workdir != nil && strings.TrimSpace(*req.Workdir) != "" {
-					cwd = strings.TrimSpace(*req.Workdir)
-				}
-				var envVars []oarcore.EnvVar
-				if len(req.Env) > 0 {
-					envVars = make([]oarcore.EnvVar, 0, len(req.Env))
-					for k, v := range req.Env {
-						envVars = append(envVars, oarcore.EnvVar{Key: k, Value: v})
-					}
-				}
-				sessOpts := oarcore.SessionOptions{
-					Cwd:            cwd,
-					Model:          req.Model,
-					Effort:         req.Effort,
-					Env:            envVars,
-					PermissionMode: oarcore.PermissionBypass,
-				}
-				if req.SystemPrompt != nil && strings.TrimSpace(*req.SystemPrompt) != "" {
-					refused := rt.RefusedOptions()
-					switch {
-					case !slices.Contains(refused, oarcore.OptSystemPrompt):
-						sessOpts.SystemPrompt = req.SystemPrompt
-					case !slices.Contains(refused, oarcore.OptAppendSystemPrompt):
-						sessOpts.AppendSystemPrompt = req.SystemPrompt
-					}
-				}
-				sess, oErr := rt.Open(openCtx, sessOpts)
-				if oErr != nil {
-					msg := oErr.Error()
-					_ = sendFrame(openCtx, machineproto.MachineWireFrame{
-						Type: machineproto.MachineWireFrameTypeMachineSessionOpened,
-						MachineSessionOpened: &machineproto.MachineSessionOpened{
-							RequestId: req.RequestId,
-							SessionId: req.SessionId,
-							Ok:        false,
-							Error:     &msg,
-						},
-					})
-					return
-				}
-				ds := &daemonSession{id: req.SessionId, sess: sess}
-				sessMu.Lock()
-				sessions[req.SessionId] = ds
-				sessMu.Unlock()
-
-				_ = sendFrame(openCtx, machineproto.MachineWireFrame{
-					Type: machineproto.MachineWireFrameTypeMachineSessionOpened,
-					MachineSessionOpened: &machineproto.MachineSessionOpened{
-						RequestId: req.RequestId,
-						SessionId: req.SessionId,
-						Ok:        true,
-						Workdir:   &cwd,
-					},
-				})
-
-				tasks.Go("machine.sess.events."+req.SessionId, func(evCtx context.Context) {
-					rx := sess.Events()
-					for {
-						select {
-						case <-evCtx.Done():
-							return
-						case ev, ok := <-rx:
-							if !ok {
-								seq := ds.seq.Add(1)
-								_ = sendFrame(evCtx, machineproto.MachineWireFrame{
-									Type: machineproto.MachineWireFrameTypeMachineSessionEvent,
-									MachineSessionEvent: &machineproto.MachineSessionEvent{
-										SessionId: req.SessionId,
-										Seq:       seq,
-										At:        time.Now().UnixMilli(),
-										Terminal:  true,
-									},
-								})
-								return
-							}
-							seq := ds.seq.Add(1)
-							ev.Seq = seq
-							rawEv, _ := json.Marshal(ev)
-							terminal := ev.Kind.Type == oarcore.EventSessionEnded
-							_ = sendFrame(evCtx, machineproto.MachineWireFrame{
-								Type: machineproto.MachineWireFrameTypeMachineSessionEvent,
-								MachineSessionEvent: &machineproto.MachineSessionEvent{
-									SessionId: req.SessionId,
-									Seq:       seq,
-									At:        time.Now().UnixMilli(),
-									EventJson: string(rawEv),
-									Terminal:  terminal,
-								},
-							})
-							if terminal {
-								return
-							}
-						}
-					}
-				})
-			})
-
-		case machineproto.MachineWireFrameTypeMachineSessionInput:
-			if frame.MachineSessionInput == nil {
-				continue
-			}
-			req := *frame.MachineSessionInput
-			tasks.Go("machine.sess.input."+req.InputId, func(inCtx context.Context) {
-				sessMu.Lock()
-				ds := sessions[req.SessionId]
-				sessMu.Unlock()
-				if ds == nil {
-					msg := fmt.Sprintf("session %q not found", req.SessionId)
-					_ = sendFrame(inCtx, machineproto.MachineWireFrame{
-						Type: machineproto.MachineWireFrameTypeMachineSessionAck,
-						MachineSessionAck: &machineproto.MachineSessionAck{
-							RequestId: req.RequestId,
-							SessionId: req.SessionId,
-							InputId:   req.InputId,
-							Ok:        false,
-							Error:     &msg,
-						},
-					})
-					return
-				}
-				var opErr error
-				text := ""
-				if req.Text != nil {
-					text = *req.Text
-				}
-				switch req.Kind {
-				case machineproto.MachineInputKindPrompt:
-					opErr = ds.sess.Prompt(inCtx, []oarcore.ContentBlock{oarcore.TextBlock(text)})
-				case machineproto.MachineInputKindSteer:
-					opErr = ds.sess.Steer(inCtx, []oarcore.ContentBlock{oarcore.TextBlock(text)})
-				case machineproto.MachineInputKindQueue:
-					if insp, ok := oarcore.InspectSession(ds.sess); ok {
-						opErr = insp.Queue(inCtx, []oarcore.ContentBlock{oarcore.TextBlock(text)})
-					} else {
-						opErr = oarcore.UnsupportedError(ds.sess.RuntimeID(), "queue")
-					}
-				case machineproto.MachineInputKindAbort:
-					opErr = ds.sess.Abort(inCtx)
-				case machineproto.MachineInputKindSetConfig:
-					opErr = ds.sess.SetConfig(inCtx, req.Model, req.Effort, nil)
-				case machineproto.MachineInputKindDispose:
-					ds.sess.Dispose(inCtx)
-					sessMu.Lock()
-					delete(sessions, req.SessionId)
-					sessMu.Unlock()
-				}
-				ack := machineproto.MachineSessionAck{
-					RequestId: req.RequestId,
-					SessionId: req.SessionId,
-					InputId:   req.InputId,
-					Ok:        opErr == nil,
-				}
-				if opErr != nil {
-					msg := opErr.Error()
-					ack.Error = &msg
-				}
-				_ = sendFrame(inCtx, machineproto.MachineWireFrame{
-					Type:              machineproto.MachineWireFrameTypeMachineSessionAck,
-					MachineSessionAck: &ack,
-				})
+	case machineproto.MachineWireFrameTypeMachinePing:
+		if frame.MachinePing != nil {
+			_ = sendMachineWSFrame(mc, ctx, machineproto.MachineWireFrame{
+				Type:        machineproto.MachineWireFrameTypeMachinePong,
+				MachinePong: &machineproto.MachinePong{Ts: frame.MachinePing.Ts},
 			})
 		}
+
+	case machineproto.MachineWireFrameTypeMachineExec:
+		if frame.MachineExec != nil {
+			req := *frame.MachineExec
+			mc.tasks.Go("machine.exec."+req.RequestId, func(execCtx context.Context) {
+				handleMachineExecRequest(execCtx, mc, req)
+			})
+		}
+
+	case machineproto.MachineWireFrameTypeMachineSessionOpen:
+		if frame.MachineSessionOpen != nil {
+			req := *frame.MachineSessionOpen
+			mc.tasks.Go("machine.sess.open."+req.SessionId, func(openCtx context.Context) {
+				handleMachineSessionOpen(openCtx, mc, req)
+			})
+		}
+
+	case machineproto.MachineWireFrameTypeMachineSessionInput:
+		if frame.MachineSessionInput != nil {
+			req := *frame.MachineSessionInput
+			mc.tasks.Go("machine.sess.input."+req.InputId, func(inCtx context.Context) {
+				handleMachineSessionInput(inCtx, mc, req)
+			})
+		}
+	}
+}
+
+func handleMachineExecRequest(ctx context.Context, mc *machineWSConn, req machineproto.MachineExec) {
+	targetCwd := mc.workdir
+	if req.Cwd != nil && strings.TrimSpace(*req.Cwd) != "" {
+		targetCwd = strings.TrimSpace(*req.Cwd)
+	}
+	var timeout time.Duration
+	if req.TimeoutMs != nil && *req.TimeoutMs > 0 {
+		timeout = time.Duration(*req.TimeoutMs) * time.Millisecond
+	}
+	res, runErr := pool.RunLocalBash(ctx, pool.ExecRequest{
+		Command: req.Command,
+		Cwd:     targetCwd,
+		Timeout: timeout,
+	})
+	var reply machineproto.MachineExecResult
+	if runErr != nil {
+		msg := runErr.Error()
+		reply = machineproto.MachineExecResult{
+			RequestId: req.RequestId,
+			Ok:        false,
+			Error:     &msg,
+		}
+	} else {
+		reply = machineproto.MachineExecResult{
+			RequestId:  req.RequestId,
+			Ok:         true,
+			Cwd:        res.Cwd,
+			Stdout:     res.Stdout,
+			Stderr:     res.Stderr,
+			ExitCode:   res.ExitCode,
+			DurationMs: res.DurationMs,
+			TimedOut:   res.TimedOut,
+			Truncated:  res.Truncated,
+		}
+	}
+	_ = sendMachineWSFrame(mc, ctx, machineproto.MachineWireFrame{
+		Type:              machineproto.MachineWireFrameTypeMachineExecResult,
+		MachineExecResult: &reply,
+	})
+}
+
+func sendMachineSessionOpenError(ctx context.Context, mc *machineWSConn, req machineproto.MachineSessionOpen, msg string) {
+	_ = sendMachineWSFrame(mc, ctx, machineproto.MachineWireFrame{
+		Type: machineproto.MachineWireFrameTypeMachineSessionOpened,
+		MachineSessionOpened: &machineproto.MachineSessionOpened{
+			RequestId: req.RequestId,
+			SessionId: req.SessionId,
+			Ok:        false,
+			Error:     &msg,
+		},
+	})
+}
+
+func buildDaemonSessionOptions(rt oarcore.Runtime, req machineproto.MachineSessionOpen, defaultWorkdir string) (oarcore.SessionOptions, string) {
+	cwd := defaultWorkdir
+	if req.Workdir != nil && strings.TrimSpace(*req.Workdir) != "" {
+		cwd = strings.TrimSpace(*req.Workdir)
+	}
+	var envVars []oarcore.EnvVar
+	if len(req.Env) > 0 {
+		envVars = make([]oarcore.EnvVar, 0, len(req.Env))
+		for k, v := range req.Env {
+			envVars = append(envVars, oarcore.EnvVar{Key: k, Value: v})
+		}
+	}
+	opts := oarcore.SessionOptions{
+		Cwd:            cwd,
+		Model:          req.Model,
+		Effort:         req.Effort,
+		Env:            envVars,
+		PermissionMode: oarcore.PermissionBypass,
+	}
+	if req.SystemPrompt != nil && strings.TrimSpace(*req.SystemPrompt) != "" {
+		refused := rt.RefusedOptions()
+		switch {
+		case !slices.Contains(refused, oarcore.OptSystemPrompt):
+			opts.SystemPrompt = req.SystemPrompt
+		case !slices.Contains(refused, oarcore.OptAppendSystemPrompt):
+			opts.AppendSystemPrompt = req.SystemPrompt
+		}
+	}
+	return opts, cwd
+}
+
+func handleMachineSessionOpen(ctx context.Context, mc *machineWSConn, req machineproto.MachineSessionOpen) {
+	rt := mc.reg.Get(req.RuntimeId)
+	if rt == nil {
+		sendMachineSessionOpenError(ctx, mc, req, fmt.Sprintf("runtime %q not found on machine %q", req.RuntimeId, mc.machineID))
+		return
+	}
+	sessOpts, cwd := buildDaemonSessionOptions(rt, req, mc.workdir)
+	sess, oErr := rt.Open(ctx, sessOpts)
+	if oErr != nil {
+		sendMachineSessionOpenError(ctx, mc, req, oErr.Error())
+		return
+	}
+	ds := &daemonSession{id: req.SessionId, sess: sess}
+	mc.sessMu.Lock()
+	mc.sessions[req.SessionId] = ds
+	mc.sessMu.Unlock()
+
+	_ = sendMachineWSFrame(mc, ctx, machineproto.MachineWireFrame{
+		Type: machineproto.MachineWireFrameTypeMachineSessionOpened,
+		MachineSessionOpened: &machineproto.MachineSessionOpened{
+			RequestId: req.RequestId,
+			SessionId: req.SessionId,
+			Ok:        true,
+			Workdir:   &cwd,
+		},
+	})
+	mc.tasks.Go("machine.sess.events."+req.SessionId, func(evCtx context.Context) {
+		pumpDaemonSessionEvents(evCtx, mc, ds)
+	})
+}
+
+func pumpDaemonSessionEvents(ctx context.Context, mc *machineWSConn, ds *daemonSession) {
+	rx := ds.sess.Events()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case ev, ok := <-rx:
+			if !ok {
+				seq := ds.seq.Add(1)
+				_ = sendMachineWSFrame(mc, ctx, machineproto.MachineWireFrame{
+					Type: machineproto.MachineWireFrameTypeMachineSessionEvent,
+					MachineSessionEvent: &machineproto.MachineSessionEvent{
+						SessionId: ds.id,
+						Seq:       seq,
+						At:        time.Now().UnixMilli(),
+						Terminal:  true,
+					},
+				})
+				return
+			}
+			seq := ds.seq.Add(1)
+			ev.Seq = seq
+			rawEv, _ := json.Marshal(ev)
+			terminal := ev.Kind.Type == oarcore.EventSessionEnded
+			_ = sendMachineWSFrame(mc, ctx, machineproto.MachineWireFrame{
+				Type: machineproto.MachineWireFrameTypeMachineSessionEvent,
+				MachineSessionEvent: &machineproto.MachineSessionEvent{
+					SessionId: ds.id,
+					Seq:       seq,
+					At:        time.Now().UnixMilli(),
+					EventJson: string(rawEv),
+					Terminal:  terminal,
+				},
+			})
+			if terminal {
+				return
+			}
+		}
+	}
+}
+
+func handleMachineSessionInput(ctx context.Context, mc *machineWSConn, req machineproto.MachineSessionInput) {
+	mc.sessMu.Lock()
+	ds := mc.sessions[req.SessionId]
+	mc.sessMu.Unlock()
+	if ds == nil {
+		msg := fmt.Sprintf("session %q not found", req.SessionId)
+		_ = sendMachineWSFrame(mc, ctx, machineproto.MachineWireFrame{
+			Type: machineproto.MachineWireFrameTypeMachineSessionAck,
+			MachineSessionAck: &machineproto.MachineSessionAck{
+				RequestId: req.RequestId,
+				SessionId: req.SessionId,
+				InputId:   req.InputId,
+				Ok:        false,
+				Error:     &msg,
+			},
+		})
+		return
+	}
+	opErr := applyDaemonSessionInput(ctx, mc, ds, req)
+	ack := machineproto.MachineSessionAck{
+		RequestId: req.RequestId,
+		SessionId: req.SessionId,
+		InputId:   req.InputId,
+		Ok:        opErr == nil,
+	}
+	if opErr != nil {
+		msg := opErr.Error()
+		ack.Error = &msg
+	}
+	_ = sendMachineWSFrame(mc, ctx, machineproto.MachineWireFrame{
+		Type:              machineproto.MachineWireFrameTypeMachineSessionAck,
+		MachineSessionAck: &ack,
+	})
+}
+
+func applyDaemonSessionInput(ctx context.Context, mc *machineWSConn, ds *daemonSession, req machineproto.MachineSessionInput) error {
+	text := ""
+	if req.Text != nil {
+		text = *req.Text
+	}
+	switch req.Kind {
+	case machineproto.MachineInputKindPrompt:
+		return ds.sess.Prompt(ctx, []oarcore.ContentBlock{oarcore.TextBlock(text)})
+	case machineproto.MachineInputKindSteer:
+		return ds.sess.Steer(ctx, []oarcore.ContentBlock{oarcore.TextBlock(text)})
+	case machineproto.MachineInputKindQueue:
+		if insp, ok := oarcore.InspectSession(ds.sess); ok {
+			return insp.Queue(ctx, []oarcore.ContentBlock{oarcore.TextBlock(text)})
+		}
+		return oarcore.UnsupportedError(ds.sess.RuntimeID(), "queue")
+	case machineproto.MachineInputKindAbort:
+		return ds.sess.Abort(ctx)
+	case machineproto.MachineInputKindSetConfig:
+		return ds.sess.SetConfig(ctx, req.Model, req.Effort, nil)
+	case machineproto.MachineInputKindDispose:
+		ds.sess.Dispose(ctx)
+		mc.sessMu.Lock()
+		delete(mc.sessions, req.SessionId)
+		mc.sessMu.Unlock()
+		return nil
+	default:
+		return nil
 	}
 }
 

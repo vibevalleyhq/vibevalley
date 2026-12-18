@@ -267,163 +267,19 @@ func (pg *Page) loadPersistedProjectsState(ctx context.Context, s *shell.Shell) 
 	pg.persistLoaded = true
 	pg.mu.Unlock()
 
-	projects, _ := store.Projects(ctx)
-	savedLayouts := make(map[string]workspace.Layout, len(projects))
-	for _, p := range projects {
-		if raw, ok, err := store.Layout(ctx, p.ID); err == nil && ok && len(raw) > 0 {
-			if l, ok := workspace.LayoutFromJSON(raw); ok {
-				savedLayouts[filepath.Clean(p.Path)] = l
-			}
-		}
-	}
-
-	var envSnap persistedProjectsStateEnvelope
-	hasEnv := false
-	if raw, ok, err := store.Setting(ctx, persistedSessionUISettingKey); err == nil && ok && len(raw) > 0 {
-		if json.Unmarshal(raw, &envSnap) == nil {
-			hasEnv = true
-		}
-	}
-
-	var nextDraft, nextFile, restoredSID string
-	var sideW float32
-	hasRestore := false
+	savedLayouts := loadSavedWorkspaceLayouts(ctx, store)
+	envSnap, hasEnv := loadPersistedProjectsEnvelope(ctx, store)
 
 	pg.mu.Lock()
-	if len(savedLayouts) > 0 {
-		pg.savedLayoutsByPath = savedLayouts
-		for _, r := range pg.Repos {
-			if l, ok := savedLayouts[filepath.Clean(r.Path)]; ok && len(l.Sessions) > 0 {
-				prevSessions := r.Layout.Sessions
-				r.Layout = l.Clone()
-				var savedActiveSID string
-				if activeSW := r.Layout.ActiveSessionPtr(); activeSW != nil && activeSW.SessionID() != "" {
-					savedActiveSID = activeSW.SessionID()
-				}
-				// Preserve any live sessions already discovered before persistence finished loading.
-				for _, sw := range prevSessions {
-					sid := sw.SessionID()
-					if sid == "" {
-						continue
-					}
-					if existing := r.Layout.SessionPtr(sid); existing != nil {
-						if sw.Title != nil && *sw.Title != "" {
-							tCopy := *sw.Title
-							existing.Title = &tCopy
-						}
-						continue
-					}
-					var titlePtr *string
-					if sw.Title != nil {
-						tCopy := *sw.Title
-						titlePtr = &tCopy
-					}
-					r.Layout.OpenChatSession(sid, sw.Runtime, sw.CWD(), titlePtr)
-				}
-				if savedActiveSID != "" {
-					r.Layout.Activate(savedActiveSID)
-				}
-				pg.SyncedRepoKeys = ""
-			}
-		}
-	}
+	applySavedLayoutsToReposLocked(pg, savedLayouts)
+	var sideW float32
 	if hasEnv {
-		if envSnap.SidebarVisible != nil {
-			pg.SidebarVisible = *envSnap.SidebarVisible
-		}
-		if envSnap.SidebarWidth > 0 {
-			sideW = envSnap.SidebarWidth
-		}
-		pg.ensureSessionUIMapLocked()
-		for k, snap := range envSnap.Sessions {
-			openFiles := make([]RightOpenFile, 0, len(snap.OpenFiles))
-			for _, it := range snap.OpenFiles {
-				isImg := IsImageFilePath(it.Path)
-				lang := syntax.DetectCodeLanguage(it.Path)
-				if isImg {
-					lang = "image"
-				}
-				openFiles = append(openFiles, RightOpenFile{
-					Path:    it.Path,
-					Title:   it.Title,
-					Lang:    lang,
-					IsImage: isImg,
-				})
-			}
-			expMap := make(map[string]bool, len(snap.ExpandedTreeDirs))
-			for _, d := range snap.ExpandedTreeDirs {
-				expMap[d] = true
-			}
-			tab := RightHubTab(snap.ActiveRightTab)
-			if tab == "" {
-				tab = RightTabFiles
-			}
-			perm := snap.ActivePermissionMode
-			if perm == "" {
-				perm = defaultPermissionModeForRuntime(snap.ActiveRuntime)
-			}
-			if len(snap.QueuedPrompts) > 0 {
-				_ = pg.stepTurnLocked(k, TurnEvent{
-					Kind:     TurnEvRestorePersistedQueue,
-					Restored: snap.QueuedPrompts,
-				})
-			}
-			pg.SessionUI[k] = &SessionUIState{
-				LayoutInitialized:    true,
-				RightPaneOpen:        snap.RightPaneOpen,
-				ActiveRightTab:       tab,
-				RightPaneWidth:       snap.RightPaneWidth,
-				DiffMode:             widgets.DiffMode(snap.DiffMode),
-				ExpandedTreeDirs:     expMap,
-				TaskHudOpen:          snap.TaskHudOpen,
-				TaskHudPinned:        snap.TaskHudPinned,
-				SwarmOpen:            snap.SwarmOpen,
-				SwarmTab:             firstNonEmpty(snap.SwarmTab, "overview"),
-				Draft:                snap.Draft,
-				ActiveRuntime:        snap.ActiveRuntime,
-				ActiveAgentID:        snap.ActiveAgentID,
-				ActiveModel:          snap.ActiveModel,
-				ActiveEffort:         firstNonEmpty(snap.ActiveEffort, "medium"),
-				ActivePermissionMode: perm,
-				DisableUserQuestions: snap.DisableUserQuestions,
-				UserPickedRuntime:    snap.UserPickedRuntime,
-				CopiedKeys:           make(map[string]bool),
-				ChatExpandedKeys:     make(map[string]bool),
-				OpenFiles:            openFiles,
-				ActiveOpenFile:       snap.ActiveOpenFile,
-				SelectedFilePath:     snap.SelectedFilePath,
-				SelectedFileLang:     syntax.DetectCodeLanguage(snap.SelectedFilePath),
-				SelectedDiffPath:     snap.SelectedDiffPath,
-				SelectedDiffStaged:   snap.SelectedDiffStaged,
-			}
-		}
-		if envSnap.ActiveRepoPath != "" {
-			cleanActive := filepath.Clean(envSnap.ActiveRepoPath)
-			pg.savedActiveRepoPath = cleanActive
-			for _, r := range pg.Repos {
-				if filepath.Clean(r.Path) == cleanActive {
-					pg.ActiveRepoID = r.ID
-					pg.ExpandedRepos[r.ID] = true
-					break
-				}
-			}
-		}
+		sideW = applyPersistedEnvelopeLocked(pg, envSnap)
 	}
-	if active := pg.activeRepoLocked(); active != nil {
-		var sid, rt string
-		if sw := active.Layout.ActiveSessionPtr(); sw != nil {
-			sid = sw.SessionID()
-			rt = sw.Runtime
-		}
-		restoredSID = sid
-		key := pg.sessionKeyForRepoSessionLocked(active, sid)
-		if !key.IsEmpty() {
-			nextDraft, nextFile = pg.restoreSessionUILocked(key, rt)
-			hasRestore = true
-		}
-	}
+	restoredSID, nextDraft, nextFile, hasRestore := restoreActiveRepoSessionLocked(pg)
 	key := pg.ActiveSessionUIKey
 	pg.mu.Unlock()
+
 	pg.restoreOnUI(s, key, func() {
 		if sideW > 0 && pg.SidebarWidth != nil && pg.SidebarWidth.Peek() != sideW {
 			pg.SidebarWidth.Set(sideW)
@@ -433,6 +289,190 @@ func (pg *Page) loadPersistedProjectsState(ctx context.Context, s *shell.Shell) 
 			pg.applyRestoredSessionSignals(nextDraft, nextFile)
 		}
 	})
+}
+
+func loadSavedWorkspaceLayouts(ctx context.Context, store *workspace.Store) map[string]workspace.Layout {
+	projects, _ := store.Projects(ctx)
+	savedLayouts := make(map[string]workspace.Layout, len(projects))
+	for _, p := range projects {
+		raw, ok, err := store.Layout(ctx, p.ID)
+		if err != nil || !ok || len(raw) == 0 {
+			continue
+		}
+		if l, ok := workspace.LayoutFromJSON(raw); ok {
+			savedLayouts[filepath.Clean(p.Path)] = l
+		}
+	}
+	return savedLayouts
+}
+
+func loadPersistedProjectsEnvelope(ctx context.Context, store *workspace.Store) (persistedProjectsStateEnvelope, bool) {
+	raw, ok, err := store.Setting(ctx, persistedSessionUISettingKey)
+	if err != nil || !ok || len(raw) == 0 {
+		return persistedProjectsStateEnvelope{}, false
+	}
+	var envSnap persistedProjectsStateEnvelope
+	if json.Unmarshal(raw, &envSnap) != nil {
+		return persistedProjectsStateEnvelope{}, false
+	}
+	return envSnap, true
+}
+
+func applySavedLayoutsToReposLocked(pg *Page, savedLayouts map[string]workspace.Layout) {
+	if len(savedLayouts) == 0 {
+		return
+	}
+	pg.savedLayoutsByPath = savedLayouts
+	for _, r := range pg.Repos {
+		l, ok := savedLayouts[filepath.Clean(r.Path)]
+		if !ok || len(l.Sessions) == 0 {
+			continue
+		}
+		mergeSavedLayoutIntoRepo(r, l)
+		pg.SyncedRepoKeys = ""
+	}
+}
+
+func mergeSavedLayoutIntoRepo(r *RepoEntry, saved workspace.Layout) {
+	prevSessions := r.Layout.Sessions
+	r.Layout = saved.Clone()
+	var savedActiveSID string
+	if activeSW := r.Layout.ActiveSessionPtr(); activeSW != nil && activeSW.SessionID() != "" {
+		savedActiveSID = activeSW.SessionID()
+	}
+	// Preserve any live sessions already discovered before persistence finished loading.
+	for _, sw := range prevSessions {
+		sid := sw.SessionID()
+		if sid == "" {
+			continue
+		}
+		if existing := r.Layout.SessionPtr(sid); existing != nil {
+			if sw.Title != nil && *sw.Title != "" {
+				tCopy := *sw.Title
+				existing.Title = &tCopy
+			}
+			continue
+		}
+		var titlePtr *string
+		if sw.Title != nil {
+			tCopy := *sw.Title
+			titlePtr = &tCopy
+		}
+		r.Layout.OpenChatSession(sid, sw.Runtime, sw.CWD(), titlePtr)
+	}
+	if savedActiveSID != "" {
+		r.Layout.Activate(savedActiveSID)
+	}
+}
+
+func applyPersistedEnvelopeLocked(pg *Page, envSnap persistedProjectsStateEnvelope) float32 {
+	if envSnap.SidebarVisible != nil {
+		pg.SidebarVisible = *envSnap.SidebarVisible
+	}
+	pg.ensureSessionUIMapLocked()
+	for k, snap := range envSnap.Sessions {
+		if len(snap.QueuedPrompts) > 0 {
+			_ = pg.stepTurnLocked(k, TurnEvent{
+				Kind:     TurnEvRestorePersistedQueue,
+				Restored: snap.QueuedPrompts,
+			})
+		}
+		pg.SessionUI[k] = buildSessionUIStateFromSnapshot(snap)
+	}
+	if envSnap.ActiveRepoPath != "" {
+		restorePersistedActiveRepoLocked(pg, envSnap.ActiveRepoPath)
+	}
+	if envSnap.SidebarWidth > 0 {
+		return envSnap.SidebarWidth
+	}
+	return 0
+}
+
+func buildSessionUIStateFromSnapshot(snap persistedSessionSnapshot) *SessionUIState {
+	openFiles := make([]RightOpenFile, 0, len(snap.OpenFiles))
+	for _, it := range snap.OpenFiles {
+		isImg := IsImageFilePath(it.Path)
+		lang := syntax.DetectCodeLanguage(it.Path)
+		if isImg {
+			lang = "image"
+		}
+		openFiles = append(openFiles, RightOpenFile{
+			Path:    it.Path,
+			Title:   it.Title,
+			Lang:    lang,
+			IsImage: isImg,
+		})
+	}
+	expMap := make(map[string]bool, len(snap.ExpandedTreeDirs))
+	for _, d := range snap.ExpandedTreeDirs {
+		expMap[d] = true
+	}
+	tab := RightHubTab(snap.ActiveRightTab)
+	if tab == "" {
+		tab = RightTabFiles
+	}
+	perm := snap.ActivePermissionMode
+	if perm == "" {
+		perm = defaultPermissionModeForRuntime(snap.ActiveRuntime)
+	}
+	return &SessionUIState{
+		LayoutInitialized:    true,
+		RightPaneOpen:        snap.RightPaneOpen,
+		ActiveRightTab:       tab,
+		RightPaneWidth:       snap.RightPaneWidth,
+		DiffMode:             widgets.DiffMode(snap.DiffMode),
+		ExpandedTreeDirs:     expMap,
+		TaskHudOpen:          snap.TaskHudOpen,
+		TaskHudPinned:        snap.TaskHudPinned,
+		SwarmOpen:            snap.SwarmOpen,
+		SwarmTab:             firstNonEmpty(snap.SwarmTab, "overview"),
+		Draft:                snap.Draft,
+		ActiveRuntime:        snap.ActiveRuntime,
+		ActiveAgentID:        snap.ActiveAgentID,
+		ActiveModel:          snap.ActiveModel,
+		ActiveEffort:         firstNonEmpty(snap.ActiveEffort, "medium"),
+		ActivePermissionMode: perm,
+		DisableUserQuestions: snap.DisableUserQuestions,
+		UserPickedRuntime:    snap.UserPickedRuntime,
+		CopiedKeys:           make(map[string]bool),
+		ChatExpandedKeys:     make(map[string]bool),
+		OpenFiles:            openFiles,
+		ActiveOpenFile:       snap.ActiveOpenFile,
+		SelectedFilePath:     snap.SelectedFilePath,
+		SelectedFileLang:     syntax.DetectCodeLanguage(snap.SelectedFilePath),
+		SelectedDiffPath:     snap.SelectedDiffPath,
+		SelectedDiffStaged:   snap.SelectedDiffStaged,
+	}
+}
+
+func restorePersistedActiveRepoLocked(pg *Page, activeRepoPath string) {
+	cleanActive := filepath.Clean(activeRepoPath)
+	pg.savedActiveRepoPath = cleanActive
+	for _, r := range pg.Repos {
+		if filepath.Clean(r.Path) == cleanActive {
+			pg.ActiveRepoID = r.ID
+			pg.ExpandedRepos[r.ID] = true
+			return
+		}
+	}
+}
+
+func restoreActiveRepoSessionLocked(pg *Page) (restoredSID, nextDraft, nextFile string, ok bool) {
+	active := pg.activeRepoLocked()
+	if active == nil {
+		return "", "", "", false
+	}
+	var sid, rt string
+	if sw := active.Layout.ActiveSessionPtr(); sw != nil {
+		sid = sw.SessionID()
+		rt = sw.Runtime
+	}
+	key := pg.sessionKeyForRepoSessionLocked(active, sid)
+	if key.IsEmpty() {
+		return sid, "", "", false
+	}
+	nextDraft, nextFile = pg.restoreSessionUILocked(key, rt)
+	return sid, nextDraft, nextFile, true
 }
 
 // Apply database and RPC results on the owning window. Loading can finish
