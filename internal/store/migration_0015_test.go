@@ -32,7 +32,7 @@ func TestMigration0015UpgradesChannelBindingsRemovesGhostOrchestratorAndDropsTab
 			resident_session_id TEXT,
 			updated_at INTEGER NOT NULL
 		);
-		DELETE FROM seaql_server_migrations WHERE version = 'm20261217_000001_drop_channel_agent_binding';
+		DELETE FROM schema_migrations WHERE version = '0002_drop_channel_agent_binding';
 
 		INSERT INTO domain_kv (namespace, key, value_json, updated_at) VALUES
 			('agent_profile', 'fullstack', '{"id":"fullstack","name":"全栈工程师","enabled":true,"runtime":"claude"}', 1000),

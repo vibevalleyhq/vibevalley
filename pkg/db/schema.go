@@ -63,17 +63,20 @@ type TableDrift struct {
 	ExtraRequiredColumns []string
 }
 
-// SchemaMismatchReport is the startup schema mismatch diagnostic report across SQLite and PostgreSQL.
+// SchemaMismatchReport is the startup schema mismatch diagnostic report on SQLite.
 type SchemaMismatchReport struct {
 	Backend           Backend
 	DBPath            string
 	MigrationsTable   string
-	LegacyUntracked   bool
 	AppliedMigrations []string
+	UnknownMigrations []string
 	Drifts            []TableDrift
 }
 
 func (r *SchemaMismatchReport) Error() string {
+	if len(r.UnknownMigrations) > 0 {
+		return fmt.Sprintf("database schema is ahead of this binary (unknown migrations: %s)", strings.Join(r.UnknownMigrations, ", "))
+	}
 	limit := min(len(r.Drifts), 5)
 	preview := make([]string, limit)
 	for i := range limit {
@@ -82,9 +85,6 @@ func (r *SchemaMismatchReport) Error() string {
 	suffix := ""
 	if len(r.Drifts) > 5 {
 		suffix = fmt.Sprintf(", +%d more", len(r.Drifts)-5)
-	}
-	if r.LegacyUntracked {
-		return fmt.Sprintf("legacy database without migration tracking (%d drifted tables: %s%s)", len(r.Drifts), strings.Join(preview, ", "), suffix)
 	}
 	return fmt.Sprintf("database schema mismatch (%d drifted tables: %s%s)", len(r.Drifts), strings.Join(preview, ", "), suffix)
 }
@@ -96,12 +96,17 @@ func (r *SchemaMismatchReport) FormatDetail() string {
 	if r.DBPath != "" {
 		lines = append(lines, "Database path: "+r.DBPath)
 	}
-	if r.LegacyUntracked {
-		lines = append(lines, fmt.Sprintf("Migration table (%s): missing on an existing database (pre-migration legacy schema)", r.MigrationsTable))
-	} else if len(r.AppliedMigrations) == 0 {
+	if len(r.AppliedMigrations) == 0 {
 		lines = append(lines, fmt.Sprintf("Applied migrations (%s): (none)", r.MigrationsTable))
 	} else {
 		lines = append(lines, fmt.Sprintf("Applied migrations (%s): %s", r.MigrationsTable, strings.Join(r.AppliedMigrations, ", ")))
+	}
+	if len(r.UnknownMigrations) > 0 {
+		lines = append(lines, "")
+		lines = append(lines, fmt.Sprintf("Unknown migrations applied by a newer build: %s", strings.Join(r.UnknownMigrations, ", ")))
+		lines = append(lines, "")
+		lines = append(lines, "Recovery: upgrade VibeValley to a build that includes these migrations, or restore a pre-migration backup from backups/migrations/.")
+		return strings.Join(lines, "\n")
 	}
 	lines = append(lines, "")
 	lines = append(lines, fmt.Sprintf("Detected schema drift (%d table(s)):", len(r.Drifts)))

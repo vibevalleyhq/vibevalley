@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"vibevalley.dev/vibevalley/pkg/db"
@@ -312,21 +313,34 @@ func TestSqlOutboxAndSeqAllocatorAndMigrations(t *testing.T) {
 	}
 
 	// Migration runner.
+	var hookRan bool
 	migs := []db.Migration{
-		db.SharedMigration("m001_init", `CREATE TABLE mig_test (id TEXT PRIMARY KEY);`),
-		db.SharedMigration("m002_col", `ALTER TABLE mig_test ADD COLUMN name TEXT;`),
+		{Version: "0001_init", SQL: `CREATE TABLE mig_test (id TEXT PRIMARY KEY);`},
+		{
+			Version: "0002_col",
+			SQL:     `ALTER TABLE mig_test ADD COLUMN name TEXT;`,
+			After: func(ctx context.Context, tx *db.Tx) error {
+				hookRan = true
+				_, err := tx.ExecVal(ctx, `INSERT INTO mig_test (id, name) VALUES ('seed', 'ok')`)
+				return err
+			},
+		},
 	}
-	has, err := db.HasPendingMigrations(ctx, pool, "seaql_test_migrations", migs)
+	has, err := db.HasPendingMigrations(ctx, pool, "schema_migrations", migs)
 	if err != nil || !has {
 		t.Fatalf("expected pending migrations, has=%v err=%v", has, err)
 	}
-	applied, err := db.RunMigrations(ctx, pool, "seaql_test_migrations", migs, 1700000000)
-	if err != nil || len(applied) != 2 {
-		t.Fatalf("RunMigrations applied=%v err=%v", applied, err)
+	applied, err := db.RunMigrations(ctx, pool, "schema_migrations", migs, 1700000000)
+	if err != nil || len(applied) != 2 || !hookRan {
+		t.Fatalf("RunMigrations applied=%v hookRan=%v err=%v", applied, hookRan, err)
 	}
-	applied2, err := db.RunMigrations(ctx, pool, "seaql_test_migrations", migs, 1700000001)
+	applied2, err := db.RunMigrations(ctx, pool, "schema_migrations", migs, 1700000001)
 	if err != nil || len(applied2) != 0 {
 		t.Fatalf("second RunMigrations should be no-op, got %v err=%v", applied2, err)
+	}
+	unknown, err := db.UnknownAppliedMigrations(ctx, pool, "schema_migrations", migs[:1])
+	if err != nil || len(unknown) != 1 || unknown[0] != "0002_col" {
+		t.Fatalf("UnknownAppliedMigrations = (%v, %v), want [0002_col]", unknown, err)
 	}
 }
 
@@ -345,5 +359,65 @@ func TestRedactSQLLiteralsAndMetrics(t *testing.T) {
 	snap := m.Snapshot()
 	if snap.TotalQueries != 3 || snap.SlowQueries != 1 || snap.Lt1ms != 1 || snap.Ms5To20 != 1 || snap.Ge50ms != 1 || snap.MaxMicros != 65000 {
 		t.Fatalf("unexpected metrics snapshot: %+v", snap)
+	}
+}
+
+func TestLoadMigrationsFSAndAtomicAfterHook(t *testing.T) {
+	fsys := fstest.MapFS{
+		"migrations/0010_ten.up.sql":  {Data: []byte("SELECT 10;")},
+		"migrations/0002_two.up.sql":  {Data: []byte("SELECT 2;")},
+		"migrations/0001_init.up.sql": {Data: []byte("SELECT 1;")},
+		"migrations/README.md":        {Data: []byte("ignored")},
+	}
+	migs, err := db.LoadMigrationsFS(fsys, "migrations")
+	if err != nil {
+		t.Fatalf("LoadMigrationsFS: %v", err)
+	}
+	if len(migs) != 3 || migs[0].Version != "0001_init" || migs[1].Version != "0002_two" || migs[2].Version != "0010_ten" {
+		t.Fatalf("unexpected migration order: %+v", migs)
+	}
+
+	dupFS := fstest.MapFS{
+		"migrations/0001_a.up.sql": {Data: []byte("SELECT 1;")},
+		"migrations/0001_b.up.sql": {Data: []byte("SELECT 2;")},
+	}
+	if _, err := db.LoadMigrationsFS(dupFS, "migrations"); err == nil || !strings.Contains(err.Error(), "duplicate") {
+		t.Fatalf("expected duplicate prefix error, got %v", err)
+	}
+
+	badFS := fstest.MapFS{
+		"migrations/badname.up.sql": {Data: []byte("SELECT 1;")},
+	}
+	if _, err := db.LoadMigrationsFS(badFS, "migrations"); err == nil {
+		t.Fatalf("expected malformed filename error")
+	}
+
+	// Verify After hook failure rolls back SQL + history insert atomically.
+	ctx := context.Background()
+	pool, err := db.OpenSQLiteInMemory(ctx)
+	if err != nil {
+		t.Fatalf("OpenSQLiteInMemory: %v", err)
+	}
+	defer func() { _ = pool.Close() }()
+
+	_, err = db.RunMigrations(ctx, pool, "schema_migrations", []db.Migration{
+		{
+			Version: "0001_fail",
+			SQL:     `CREATE TABLE should_rollback (id TEXT PRIMARY KEY);`,
+			After: func(context.Context, *db.Tx) error {
+				return errors.New("boom")
+			},
+		},
+	}, 1700000000)
+	if err == nil {
+		t.Fatalf("expected After hook failure")
+	}
+	var cnt int
+	if err := pool.Reader().QueryRowVal(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='should_rollback'`).Scan(&cnt); err != nil || cnt != 0 {
+		t.Fatalf("expected should_rollback rolled back, cnt=%d err=%v", cnt, err)
+	}
+	pending, err := db.PendingMigrations(ctx, pool, "schema_migrations", []db.Migration{{Version: "0001_fail"}})
+	if err != nil || len(pending) != 1 {
+		t.Fatalf("expected 0001_fail still pending after rollback, pending=%v err=%v", pending, err)
 	}
 }

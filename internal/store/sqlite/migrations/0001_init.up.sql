@@ -1,3 +1,9 @@
+-- VibeValley canonical SQLite schema (45 tables: 37 business + 2 kit + 6 durable)
+-- plus FTS5 trigram indexes and sync triggers.
+-- Future schema changes should be added as numbered forward-only files:
+--   0002_<name>.up.sql, 0003_<name>.up.sql, ...
+-- and mirrored in ../schema.sql for sqlc and boot-time VerifySchema.
+
 -- Kit mechanism tables
 CREATE TABLE IF NOT EXISTS seq_counter (
     name TEXT NOT NULL PRIMARY KEY,
@@ -95,6 +101,30 @@ CREATE TABLE IF NOT EXISTS note_collab (
 );
 CREATE INDEX IF NOT EXISTS note_collab_updated ON note_collab (updated_at DESC, note_id);
 
+CREATE TABLE IF NOT EXISTS note_comment (
+    id TEXT NOT NULL PRIMARY KEY,
+    note_id TEXT NOT NULL,
+    parent_id TEXT,
+    block_id TEXT NOT NULL,
+    quote TEXT NOT NULL DEFAULT '',
+    cursor_start TEXT,
+    cursor_end TEXT,
+    start_offset INTEGER NOT NULL DEFAULT 0,
+    end_offset INTEGER NOT NULL DEFAULT 0,
+    author_id TEXT NOT NULL,
+    author_name TEXT NOT NULL,
+    author_kind TEXT NOT NULL DEFAULT 'user' CHECK (author_kind IN ('user', 'agent')),
+    body TEXT NOT NULL,
+    mentions_json TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved')),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    resolved_at INTEGER,
+    resolved_by TEXT,
+    FOREIGN KEY (note_id) REFERENCES note (id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS note_comment_by_note ON note_comment (note_id, created_at, id);
+
 CREATE TABLE IF NOT EXISTS entity_link (
     source_kind TEXT NOT NULL CHECK (source_kind IN ('channel', 'message', 'issue', 'project', 'note', 'session', 'pull')),
     source_id TEXT NOT NULL,
@@ -151,6 +181,7 @@ CREATE TABLE IF NOT EXISTS issue (
     acceptance_note_id TEXT,
     acceptance TEXT,
     revision INTEGER NOT NULL DEFAULT 1,
+    refining TEXT,
     FOREIGN KEY (body_note_id) REFERENCES note (id) ON DELETE RESTRICT
 );
 CREATE INDEX IF NOT EXISTS issue_parent ON issue (parent);
@@ -248,12 +279,14 @@ CREATE TABLE IF NOT EXISTS session (
     title TEXT,
     model TEXT,
     effort TEXT,
-    permission_mode TEXT CHECK (permission_mode IS NULL OR permission_mode IN ('ask', 'acceptEdits', 'bypass', 'readOnly', 'plan')),
     agent_session TEXT,
     run TEXT,
     mode TEXT CHECK (mode IS NULL OR mode IN ('interactive', 'execute', 'draft', 'review', 'collaborate', 'daemon')),
     owner_type TEXT CHECK (owner_type IS NULL OR owner_type IN ('issue', 'channel', 'workspace', 'orchestrator')),
-    owner_id TEXT
+    owner_id TEXT,
+    user_questions BOOLEAN,
+    permission_mode TEXT CHECK (permission_mode IS NULL OR permission_mode IN ('ask', 'acceptEdits', 'bypass', 'plan')),
+    crew_state TEXT
 );
 CREATE INDEX IF NOT EXISTS session_departed_hired_id ON session (departed, hired_at, id);
 CREATE INDEX IF NOT EXISTS session_owner ON session (owner_type, owner_id, departed, hired_at DESC);
@@ -535,6 +568,207 @@ CREATE TABLE IF NOT EXISTS remote_device (
     revoked_at INTEGER
 );
 
+CREATE INDEX IF NOT EXISTS connector_inbound_created_at ON connector_inbound (created_at);
+CREATE INDEX IF NOT EXISTS connector_outbox_created_at ON connector_outbox (created_at);
+CREATE INDEX IF NOT EXISTS media_input_expires_at ON media_input (expires_at);
+CREATE INDEX IF NOT EXISTS media_input_phase ON media_input (phase);
+CREATE INDEX IF NOT EXISTS media_input_pin_holder ON media_input_pin (holder);
+CREATE INDEX IF NOT EXISTS issue_parent_closed_number ON issue (parent, closed_at, number);
+CREATE INDEX IF NOT EXISTS issue_acceptance_note_id ON issue (acceptance_note_id);
+CREATE INDEX IF NOT EXISTS session_inbox_channel_id ON session_inbox (channel_id);
+
+CREATE TABLE IF NOT EXISTS domain_kv (
+    namespace TEXT NOT NULL,
+    key TEXT NOT NULL,
+    value_json TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (namespace, key)
+);
+
+CREATE INDEX IF NOT EXISTS "issue_open_number"
+    ON "issue" ("number" ASC) WHERE "closed_at" IS NULL;
+CREATE INDEX IF NOT EXISTS "session_run_active_pgid"
+    ON "session_run" ("id") WHERE "pgid" IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS "durable_conversation" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "owner_task_id" TEXT NOT NULL DEFAULT '',
+    "parent_id" TEXT NOT NULL DEFAULT '',
+    "fork_entry_seq" BIGINT NOT NULL DEFAULT 0,
+    "head_seq" BIGINT NOT NULL DEFAULT 1,
+    "next_seq" BIGINT NOT NULL DEFAULT 1,
+    "provider_affinity" TEXT NOT NULL DEFAULT '',
+    "metadata_json" TEXT NOT NULL DEFAULT '{}',
+    "created_at_ms" BIGINT NOT NULL,
+    "updated_at_ms" BIGINT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS "durable_conversation_owner_idx"
+    ON "durable_conversation" ("owner_task_id");
+
+CREATE TABLE IF NOT EXISTS "durable_entry" (
+    "conversation_id" TEXT NOT NULL,
+    "seq" BIGINT NOT NULL,
+    "kind" TEXT NOT NULL,
+    "payload_json" TEXT NOT NULL,
+    "created_at_ms" BIGINT NOT NULL,
+    PRIMARY KEY ("conversation_id", "seq")
+);
+
+CREATE TABLE IF NOT EXISTS "durable_document" (
+    "scope_kind" TEXT NOT NULL,
+    "scope_id" TEXT NOT NULL,
+    "doc_kind" TEXT NOT NULL,
+    "rev" BIGINT NOT NULL,
+    "state_json" TEXT NOT NULL,
+    "updated_at_ms" BIGINT NOT NULL,
+    PRIMARY KEY ("scope_kind", "scope_id", "doc_kind")
+);
+
+CREATE TABLE IF NOT EXISTS "durable_submission" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "conversation_id" TEXT NOT NULL,
+    "request_id" TEXT NOT NULL,
+    "kind" TEXT NOT NULL,
+    "status" TEXT NOT NULL,
+    "payload_json" TEXT NOT NULL,
+    "notify_task_id" TEXT NOT NULL DEFAULT '',
+    "result_json" TEXT NOT NULL DEFAULT '{}',
+    "created_at_ms" BIGINT NOT NULL,
+    "updated_at_ms" BIGINT NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS "durable_submission_conv_req_uidx"
+    ON "durable_submission" ("conversation_id", "request_id");
+
+CREATE TABLE IF NOT EXISTS "durable_task" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "conversation_id" TEXT NOT NULL DEFAULT '',
+    "owner_task_id" TEXT NOT NULL DEFAULT '',
+    "dedup_key" TEXT NOT NULL DEFAULT '',
+    "kind" TEXT NOT NULL,
+    "is_model_task" BOOLEAN NOT NULL DEFAULT FALSE,
+    "status" TEXT NOT NULL,
+    "terminal_reason" TEXT NOT NULL DEFAULT '',
+    "restart_count" INTEGER NOT NULL DEFAULT 0,
+    "restart_limit" INTEGER NOT NULL DEFAULT 5,
+    "phase_name" TEXT NOT NULL DEFAULT '',
+    "checkpoint_json" TEXT NOT NULL DEFAULT '{}',
+    "wake_until_ms" BIGINT NOT NULL DEFAULT 0,
+    "wait_mode" TEXT NOT NULL DEFAULT '',
+    "wait_task_ids_json" TEXT NOT NULL DEFAULT '[]',
+    "wait_signal_name" TEXT NOT NULL DEFAULT '',
+    "memo_json" TEXT NOT NULL DEFAULT '{}',
+    "result_json" TEXT NOT NULL DEFAULT '{}',
+    "error_text" TEXT NOT NULL DEFAULT '',
+    "created_at_ms" BIGINT NOT NULL,
+    "updated_at_ms" BIGINT NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS "durable_task_owner_dedup"
+    ON "durable_task" ("owner_task_id", "dedup_key")
+    WHERE "dedup_key" <> '';
+
+CREATE INDEX IF NOT EXISTS "durable_task_owner_idx"
+    ON "durable_task" ("owner_task_id");
+
+CREATE INDEX IF NOT EXISTS "durable_task_status_idx"
+    ON "durable_task" ("status");
+
+CREATE INDEX IF NOT EXISTS "durable_task_conv_idx"
+    ON "durable_task" ("conversation_id");
+
+CREATE TABLE IF NOT EXISTS "durable_signal" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "insert_seq" BIGINT NOT NULL,
+    "task_id" TEXT NOT NULL,
+    "signal_name" TEXT NOT NULL,
+    "signal_key" TEXT NOT NULL DEFAULT '',
+    "payload_json" TEXT NOT NULL DEFAULT '{}',
+    "consumed" BOOLEAN NOT NULL DEFAULT FALSE,
+    "consumed_at_ms" BIGINT NOT NULL DEFAULT 0,
+    "created_at_ms" BIGINT NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS "durable_signal_task_key"
+    ON "durable_signal" ("task_id", "signal_name", "signal_key")
+    WHERE "signal_key" <> '';
+
+CREATE INDEX IF NOT EXISTS "durable_signal_task_pending_idx"
+    ON "durable_signal" ("task_id", "signal_name", "consumed");
+
+CREATE UNIQUE INDEX IF NOT EXISTS "durable_signal_order"
+    ON "durable_signal" ("insert_seq");
+
+CREATE TABLE IF NOT EXISTS app_user (
+    id TEXT NOT NULL PRIMARY KEY,
+    handle TEXT NOT NULL UNIQUE,
+    display_name TEXT NOT NULL,
+    email TEXT UNIQUE,
+    avatar_url TEXT,
+    password_hash TEXT,
+    role TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'member')),
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS app_user_role_status ON app_user (role, status);
+
+CREATE TABLE IF NOT EXISTS user_identity (
+    provider TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    user_id TEXT NOT NULL REFERENCES app_user (id) ON DELETE CASCADE,
+    email TEXT,
+    profile_json TEXT NOT NULL DEFAULT '{}',
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (provider, subject)
+);
+CREATE INDEX IF NOT EXISTS user_identity_by_user ON user_identity (user_id);
+
+CREATE TABLE IF NOT EXISTS user_token (
+    id TEXT NOT NULL PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES app_user (id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('session', 'pat')),
+    name TEXT NOT NULL,
+    platform TEXT NOT NULL DEFAULT 'other',
+    token_hash TEXT NOT NULL UNIQUE,
+    token_prefix TEXT NOT NULL,
+    scope TEXT NOT NULL DEFAULT 'remote:default',
+    created_at INTEGER NOT NULL,
+    last_used_at INTEGER,
+    expires_at INTEGER,
+    revoked_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS user_token_by_user ON user_token (user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS user_invite (
+    code TEXT NOT NULL PRIMARY KEY,
+    role TEXT NOT NULL CHECK (role IN ('admin', 'member')),
+    created_by TEXT NOT NULL REFERENCES app_user (id),
+    max_uses INTEGER NOT NULL DEFAULT 1,
+    used_count INTEGER NOT NULL DEFAULT 0,
+    expires_at INTEGER,
+    revoked_at INTEGER,
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS user_invite_created_by ON user_invite (created_by);
+
+CREATE TABLE IF NOT EXISTS channel_policy (
+    channel_id TEXT NOT NULL PRIMARY KEY REFERENCES channel (id) ON DELETE CASCADE,
+    visibility TEXT NOT NULL CHECK (visibility IN ('public', 'private')),
+    created_by TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS channel_agent_binding (
+    channel_id TEXT NOT NULL PRIMARY KEY REFERENCES channel (id) ON DELETE CASCADE,
+    agent_id TEXT NOT NULL,
+    resident_session_id TEXT,
+    updated_at INTEGER NOT NULL
+);
+
+-- Full-text search (FTS5 trigram) virtual tables and sync triggers
 CREATE VIRTUAL TABLE IF NOT EXISTS channel_message_fts USING fts5(body, content='channel_message', content_rowid='rowid', tokenize='trigram');
 CREATE TRIGGER IF NOT EXISTS channel_message_fts_ai AFTER INSERT ON channel_message BEGIN
     INSERT INTO channel_message_fts(rowid, body) VALUES (new.rowid, new.body);

@@ -755,7 +755,7 @@ CREATE TABLE IF NOT EXISTS channel_policy (
     updated_at INTEGER NOT NULL
 );
 
--- sqlc type-checking stubs for SQLite FTS5 virtual tables (real FTS5 DDL is in migrations/0001_baseline.up.sql)
+-- sqlc type-checking stubs for SQLite FTS5 virtual tables (real FTS5 DDL is in migrations/0001_init.up.sql)
 CREATE TABLE IF NOT EXISTS channel_message_fts (rowid INTEGER PRIMARY KEY, body TEXT NOT NULL, channel_message_fts TEXT);
 CREATE TABLE IF NOT EXISTS memory_fts (rowid INTEGER PRIMARY KEY, title TEXT, body TEXT NOT NULL, memory_fts TEXT);
 CREATE TABLE IF NOT EXISTS attachment_fts (rowid INTEGER PRIMARY KEY, name TEXT NOT NULL, attachment_fts TEXT);

@@ -49,7 +49,7 @@
 |---|---|---|
 | Go 包与文件 | 小写包名、蛇形 `.go` 文件、测试紧邻 `*_test.go` | `internal/server/svc/issue/service.go`、`service_test.go` |
 | 协议类型与接口 | `internal/protocol/` 单源声明；接口名 `<模块>[.<名词>].<动词>`（`POST /api/v1/...`） | `channel.message.send`、`issue.update` |
-| 数据库表 | `<模块>[_<概念>]` 单数蛇形（`internal/store/migrations.go`） | `channel_message`、`note_change`、`session_inbox` |
+| 数据库表 | `<模块>[_<概念>]` 单数蛇形（`internal/store/sqlite/schema.sql` 与 `migrations/NNNN_<name>.up.sql`） | `channel_message`、`note_change`、`session_inbox` |
 | 词典与分支 | 词典位于 `locales/{en,zh-Hans}.json`；分支 `<类>/<主题>` | `chore/repo-health`、`fix/cli-doctor` |
 
 ## 现有的双关与改名

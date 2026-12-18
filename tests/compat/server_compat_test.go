@@ -13,19 +13,24 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server"
+	"vibevalley.dev/vibevalley/internal/store"
 )
 
 func TestCompatServerBootsOnRustSeededDBAndServesWireProtocol(t *testing.T) {
 	ctx := context.Background()
 	manifest := loadJSONFixture[SchemaManifest](t, "schema_manifest.json")
 
-	// 1. Materialize a frozen Rust-seeded 37-table server.db inside a temp home dir.
+	// 1. Materialize a seeded server.db inside a temp home dir.
 	home := t.TempDir()
 	dbPath := filepath.Join(home, "server.db")
-	raw := openSQLiteForCompat(t, dbPath)
-	if _, err := raw.Exec(string(loadFixtureBytes(t, "server_schema.sql"))); err != nil {
-		t.Fatalf("exec server_schema.sql: %v", err)
+	initDB, err := store.OpenAt(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("store.OpenAt init: %v", err)
 	}
+	if err := initDB.Close(); err != nil {
+		t.Fatalf("close init db: %v", err)
+	}
+	raw := openSQLiteForCompat(t, dbPath)
 	if _, err := raw.Exec(string(loadFixtureBytes(t, "server_seed.sql"))); err != nil {
 		t.Fatalf("exec server_seed.sql: %v", err)
 	}
