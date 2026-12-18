@@ -80,10 +80,7 @@ type RepoActivity struct {
 
 func (a RepoActivity) MarshalJSON() ([]byte, error) {
 	type alias RepoActivity
-	cp := alias(a)
-	cp.Days = NonNilSlice(cp.Days)
-	cp.Authors = NonNilSlice(cp.Authors)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(a))
 }
 
 type LanguageCount struct {
@@ -102,9 +99,7 @@ type RepoLanguages struct {
 
 func (l RepoLanguages) MarshalJSON() ([]byte, error) {
 	type alias RepoLanguages
-	cp := alias(l)
-	cp.Languages = NonNilSlice(cp.Languages)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(l))
 }
 
 type RepoStack struct {
@@ -137,9 +132,7 @@ type TemplateKind struct {
 
 func (k TemplateKind) MarshalJSON() ([]byte, error) {
 	type alias TemplateKind
-	cp := alias(k)
-	cp.Templates = NonNilSlice(cp.Templates)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(k))
 }
 
 type RepoTemplates struct {
@@ -151,10 +144,7 @@ type RepoTemplates struct {
 
 func (t RepoTemplates) MarshalJSON() ([]byte, error) {
 	type alias RepoTemplates
-	cp := alias(t)
-	cp.Recent = NonNilSlice(cp.Recent)
-	cp.Kinds = NonNilSlice(cp.Kinds)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(t))
 }
 
 type PullRequestCapability struct {
@@ -234,9 +224,7 @@ type RepoHealth struct {
 
 func (h RepoHealth) MarshalJSON() ([]byte, error) {
 	type alias RepoHealth
-	cp := alias(h)
-	cp.Reasons = NonNilSlice(cp.Reasons)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(h))
 }
 
 type RepoSummary struct {
@@ -374,9 +362,7 @@ type Conflict struct {
 
 func (c Conflict) MarshalJSON() ([]byte, error) {
 	type alias Conflict
-	cp := alias(c)
-	cp.Files = NonNilSlice(cp.Files)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(c))
 }
 
 type ChangedFile struct {
@@ -407,12 +393,7 @@ type Changes struct {
 
 func (c Changes) MarshalJSON() ([]byte, error) {
 	type alias Changes
-	cp := alias(c)
-	cp.Commits = NonNilSlice(cp.Commits)
-	cp.Files = NonNilSlice(cp.Files)
-	cp.Uncommitted = NonNilSlice(cp.Uncommitted)
-	cp.Conflicts = NonNilSlice(cp.Conflicts)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(c))
 }
 
 type RepoLanguageListInput struct {
@@ -445,9 +426,7 @@ type Project struct {
 
 func (p Project) MarshalJSON() ([]byte, error) {
 	type alias Project
-	cp := alias(p)
-	cp.Repositories = NonNilSlice(cp.Repositories)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(p))
 }
 
 // ProjectCreateInput creates a new logical Project with optional Repository attachments.

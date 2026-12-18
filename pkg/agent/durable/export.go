@@ -1,10 +1,10 @@
 package durable
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
-	"sort"
 )
 
 // ExportOptions configures conversation extraction across StorageBackends.
@@ -415,46 +415,32 @@ func (bc *bundleCollector) finalize() collectedBundle {
 	for _, c := range bc.convMap {
 		conversations = append(conversations, c)
 	}
-	sort.Slice(conversations, func(i, j int) bool {
-		if conversations[i].CreatedAtMS != conversations[j].CreatedAtMS {
-			return conversations[i].CreatedAtMS < conversations[j].CreatedAtMS
-		}
-		return conversations[i].ID < conversations[j].ID
+	slices.SortFunc(conversations, func(a, b Conversation) int {
+		return cmp.Or(cmp.Compare(a.CreatedAtMS, b.CreatedAtMS), cmp.Compare(a.ID, b.ID))
 	})
-	sort.Slice(bc.entries, func(i, j int) bool {
-		if bc.entries[i].ConversationID != bc.entries[j].ConversationID {
-			return bc.entries[i].ConversationID < bc.entries[j].ConversationID
-		}
-		return bc.entries[i].Seq < bc.entries[j].Seq
+	slices.SortFunc(bc.entries, func(a, b Entry) int {
+		return cmp.Or(cmp.Compare(a.ConversationID, b.ConversationID), cmp.Compare(a.Seq, b.Seq))
 	})
-	sort.Slice(bc.documents, func(i, j int) bool {
-		if bc.documents[i].ScopeKind != bc.documents[j].ScopeKind {
-			return bc.documents[i].ScopeKind < bc.documents[j].ScopeKind
-		}
-		if bc.documents[i].ScopeID != bc.documents[j].ScopeID {
-			return bc.documents[i].ScopeID < bc.documents[j].ScopeID
-		}
-		return bc.documents[i].DocKind < bc.documents[j].DocKind
+	slices.SortFunc(bc.documents, func(a, b Document) int {
+		return cmp.Or(
+			cmp.Compare(a.ScopeKind, b.ScopeKind),
+			cmp.Compare(a.ScopeID, b.ScopeID),
+			cmp.Compare(a.DocKind, b.DocKind),
+		)
 	})
 	submissions := make([]Submission, 0, len(bc.subMap))
 	for _, sub := range bc.subMap {
 		submissions = append(submissions, sub)
 	}
-	sort.Slice(submissions, func(i, j int) bool {
-		if submissions[i].CreatedAtMS != submissions[j].CreatedAtMS {
-			return submissions[i].CreatedAtMS < submissions[j].CreatedAtMS
-		}
-		return submissions[i].ID < submissions[j].ID
+	slices.SortFunc(submissions, func(a, b Submission) int {
+		return cmp.Or(cmp.Compare(a.CreatedAtMS, b.CreatedAtMS), cmp.Compare(a.ID, b.ID))
 	})
 	tasks := make([]Task, 0, len(bc.taskMap))
 	for _, t := range bc.taskMap {
 		tasks = append(tasks, t)
 	}
-	sort.Slice(tasks, func(i, j int) bool {
-		if tasks[i].CreatedAtMS != tasks[j].CreatedAtMS {
-			return tasks[i].CreatedAtMS < tasks[j].CreatedAtMS
-		}
-		return tasks[i].ID < tasks[j].ID
+	slices.SortFunc(tasks, func(a, b Task) int {
+		return cmp.Or(cmp.Compare(a.CreatedAtMS, b.CreatedAtMS), cmp.Compare(a.ID, b.ID))
 	})
 	return collectedBundle{
 		conversations: conversations,

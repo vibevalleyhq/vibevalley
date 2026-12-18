@@ -59,8 +59,8 @@ func (e *Error) Unwrap() error {
 
 // IsKind reports whether err (or any wrapped error) is a *js.Error with kind.
 func IsKind(err error, kind ErrorKind) bool {
-	var je *Error
-	return errors.As(err, &je) && je.Kind == kind
+	je, ok := errors.AsType[*Error](err)
+	return ok && je.Kind == kind
 }
 
 type interruptSignal struct {

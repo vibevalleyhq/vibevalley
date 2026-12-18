@@ -401,8 +401,7 @@ func (c *S3Client) sendSigned(ctx context.Context, method, canonicalURI string, 
 	fullURL := c.endpoint.fullURL(canonicalURI, params)
 
 	return core.RunWithRetry(ctx, c.retryPolicy, func(err error) core.RetryDecision {
-		var he *HTTPError
-		if errors.As(err, &he) && he.Retryable {
+		if he, ok := errors.AsType[*HTTPError](err); ok && he.Retryable {
 			return core.RetryAfter(he.RetryAfter)
 		}
 		return core.StopRetry()

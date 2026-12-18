@@ -1,9 +1,11 @@
 package pele
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"math"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -442,12 +444,7 @@ func SpreadRouteEnds(cnodes []layout.CNode, cedges []layout.CEdge, nodeSize func
 			sides[key] = append(sides[key], routeEndEntry{ei, at, toward})
 		}
 	}
-	keys := make([]int, 0, len(sides))
-	for k := range sides {
-		keys = append(keys, k)
-	}
-	sort.Ints(keys)
-	for _, key := range keys {
+	for _, key := range slices.Sorted(maps.Keys(sides)) {
 		list := sides[key]
 		if len(list) < 2 {
 			continue
@@ -461,8 +458,8 @@ func SpreadRouteEnds(cnodes []layout.CNode, cedges []layout.CEdge, nodeSize func
 		}
 		span := dim - 2.0*endMargin
 		step := math.Max(0, math.Min(endStep, span/float64(len(list)-1)))
-		sort.Slice(list, func(i, j int) bool {
-			return list[i].toward < list[j].toward
+		slices.SortFunc(list, func(a, b routeEndEntry) int {
+			return cmp.Compare(a.toward, b.toward)
 		})
 		for j, entry := range list {
 			offset := (float64(j) - float64(len(list)-1)/2.0) * step

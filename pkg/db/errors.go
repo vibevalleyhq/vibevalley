@@ -121,8 +121,8 @@ func IsNotFound(err error) bool {
 
 // IsRevisionConflict reports whether err is a RevisionConflictError.
 func IsRevisionConflict(err error) bool {
-	var rc *RevisionConflictError
-	return errors.As(err, &rc)
+	_, ok := errors.AsType[*RevisionConflictError](err)
+	return ok
 }
 
 const (

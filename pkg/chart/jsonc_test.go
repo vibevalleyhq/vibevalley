@@ -30,11 +30,8 @@ func TestStripJSONC_EmptyAndUnterminatedBlockComments(t *testing.T) {
 
 	if _, err := StripJSONC("/*/"); err == nil {
 		t.Fatal("expected error for /*/")
-	} else {
-		var ce *ChartError
-		if !errors.As(err, &ce) || ce.Kind != ErrJsoncSyntax {
-			t.Fatalf("expected ErrJsoncSyntax, got %v", err)
-		}
+	} else if ce, ok := errors.AsType[*ChartError](err); !ok || ce.Kind != ErrJsoncSyntax {
+		t.Fatalf("expected ErrJsoncSyntax, got %v", err)
 	}
 
 	if _, err := StripJSONC(`{"x":1, /* trailing`); err == nil {
@@ -65,8 +62,7 @@ func TestParseSpec_InputTooLarge(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected ErrInputTooLarge")
 	}
-	var ce *ChartError
-	if !errors.As(err, &ce) || ce.Kind != ErrInputTooLarge {
+	if ce, ok := errors.AsType[*ChartError](err); !ok || ce.Kind != ErrInputTooLarge {
 		t.Fatalf("expected ErrInputTooLarge, got %v", err)
 	}
 }

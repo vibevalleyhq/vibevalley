@@ -19,9 +19,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"uuid"
 
 	"github.com/coder/websocket"
-	"github.com/google/uuid"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/pkg/oar/core"
 )

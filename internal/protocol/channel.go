@@ -67,9 +67,7 @@ type Reaction struct {
 
 func (r Reaction) MarshalJSON() ([]byte, error) {
 	type alias Reaction
-	cp := alias(r)
-	cp.By = NonNilSlice(cp.By)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(r))
 }
 
 type ChatMessage struct {
@@ -104,12 +102,7 @@ type ChatMessage struct {
 
 func (m ChatMessage) MarshalJSON() ([]byte, error) {
 	type alias ChatMessage
-	cp := alias(m)
-	cp.Mentions = NonNilSlice(cp.Mentions)
-	cp.Reactions = NonNilSlice(cp.Reactions)
-	cp.Attachments = NonNilSlice(cp.Attachments)
-	cp.Embeds = NonNilSlice(cp.Embeds)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(m))
 }
 
 type ChannelType string
@@ -210,10 +203,7 @@ type Chat struct {
 
 func (c Chat) MarshalJSON() ([]byte, error) {
 	type alias Chat
-	cp := alias(c)
-	cp.Channels = NonNilSlice(cp.Channels)
-	cp.UserMentions = NonNilSlice(cp.UserMentions)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(c))
 }
 
 type ChannelEventTag string
@@ -398,9 +388,7 @@ type FactUserMentionsChanged struct {
 
 func (f FactUserMentionsChanged) MarshalJSON() ([]byte, error) {
 	type alias FactUserMentionsChanged
-	cp := alias(f)
-	cp.Mentions = NonNilSlice(cp.Mentions)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(f))
 }
 
 type ChannelUpdateInput struct {
@@ -467,9 +455,7 @@ type ChannelSummary struct {
 
 func (s ChannelSummary) MarshalJSON() ([]byte, error) {
 	type alias ChannelSummary
-	cp := alias(s)
-	cp.UnreadUnder = NonNilMap(cp.UnreadUnder)
-	return json.Marshal(cp)
+	return MarshalNonNilContainers(alias(s))
 }
 
 type InboxKind string
@@ -682,9 +668,7 @@ type FactRuntimeInboxChanged struct {
 
 func (f FactRuntimeInboxChanged) MarshalJSON() ([]byte, error) {
 	type alias FactRuntimeInboxChanged
-	cp := alias(f)
-	cp.Items = NonNilSlice(cp.Items)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(f))
 }
 
 type ConnectorID string
@@ -829,9 +813,7 @@ type CronWhenWeekly struct {
 
 func (w CronWhenWeekly) MarshalJSON() ([]byte, error) {
 	type alias CronWhenWeekly
-	cp := alias(w)
-	cp.Days = NonNilSlice(cp.Days)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(w))
 }
 
 type CronWhenExpr struct {

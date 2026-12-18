@@ -153,8 +153,7 @@ func (c *mcpClient) initialize(ctx context.Context) error {
 		},
 	})
 	if err != nil {
-		var me *McpError
-		if errors.As(err, &me) && (me.IsCancelled() || me.IsTimedOut()) {
+		if me, ok := errors.AsType[*McpError](err); ok && (me.IsCancelled() || me.IsTimedOut()) {
 			return me
 		}
 		return &McpError{Kind: McpErrInitialize, Message: "MCP initialize failed", Cause: err}

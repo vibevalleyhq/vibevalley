@@ -367,8 +367,7 @@ func (e *SessionError) Unwrap() error {
 
 // SessionErrorKindOf extracts the SessionErrorKind when err wraps *SessionError.
 func SessionErrorKindOf(err error) (SessionErrorKind, bool) {
-	var se *SessionError
-	if errors.As(err, &se) && se != nil {
+	if se, ok := errors.AsType[*SessionError](err); ok && se != nil {
 		return se.Kind, true
 	}
 	return "", false

@@ -3,10 +3,11 @@
 package kubai
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -168,16 +169,16 @@ const fadeCopies = 3
 // groupFades puts fading cuts in at most fadeCopies groups of like opacity,
 // split where their opacities lie furthest apart.
 func groupFades(fs []fade) []fade {
-	sort.Slice(fs, func(i, j int) bool { return fs[i].alpha < fs[j].alpha })
+	slices.SortFunc(fs, func(a, b fade) int { return cmp.Compare(a.alpha, b.alpha) })
 	var cuts []int
 	for i := 1; i < len(fs); i++ {
 		cuts = append(cuts, i)
 	}
-	sort.Slice(cuts, func(i, j int) bool {
-		return fs[cuts[i]].alpha-fs[cuts[i]-1].alpha > fs[cuts[j]].alpha-fs[cuts[j]-1].alpha
+	slices.SortFunc(cuts, func(a, b int) int {
+		return cmp.Compare(fs[b].alpha-fs[b-1].alpha, fs[a].alpha-fs[a-1].alpha)
 	})
 	cuts = cuts[:min(len(cuts), fadeCopies-1)]
-	sort.Ints(cuts)
+	slices.Sort(cuts)
 	var out []fade
 	start := 0
 	for _, end := range append(cuts, len(fs)) {

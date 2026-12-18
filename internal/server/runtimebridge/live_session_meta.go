@@ -89,16 +89,16 @@ func (m *managedLiveSession) syncMetadata() {
 }
 
 func shouldFallbackFromResumeError(err error) bool {
-	var agentErr *oarcore.AgentError
-	if !errors.As(err, &agentErr) {
+	agentErr, ok := errors.AsType[*oarcore.AgentError](err)
+	if !ok {
 		return false
 	}
 	return agentErr.Kind == oarcore.ErrRejected || agentErr.Kind == oarcore.ErrUnsupported
 }
 
 func isUnsupportedAgentError(err error) bool {
-	var agentErr *oarcore.AgentError
-	return errors.As(err, &agentErr) && agentErr.Kind == oarcore.ErrUnsupported
+	agentErr, ok := errors.AsType[*oarcore.AgentError](err)
+	return ok && agentErr.Kind == oarcore.ErrUnsupported
 }
 
 func (b *Bridge) resolveSessionEnvAndPromptFallback(

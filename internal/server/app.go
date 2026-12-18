@@ -8,11 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -822,8 +823,7 @@ func (e *StartError) Error() string {
 func (e *StartError) Unwrap() error { return e.Cause }
 
 func startErrFromLock(err error) *StartError {
-	var le *env.HomeLockError
-	if errors.As(err, &le) && le.AlreadyLocked {
+	if le, ok := errors.AsType[*env.HomeLockError](err); ok && le.AlreadyLocked {
 		msg := "already running"
 		if le.Pid != nil {
 			msg = fmt.Sprintf("already running (pid %d)", *le.Pid)
@@ -1114,12 +1114,7 @@ func (s *sqlPluginKVStore) Keys(plugin string) []string {
 	if err != nil || len(entries) == 0 {
 		return []string{}
 	}
-	keys := make([]string, 0, len(entries))
-	for k := range entries {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
+	return slices.Sorted(maps.Keys(entries))
 }
 
 // SQLRemoteStore adapts store.RemoteService (real `remote_device` table)

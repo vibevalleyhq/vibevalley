@@ -1,9 +1,11 @@
 package note
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"math"
-	"sort"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -153,11 +155,7 @@ func isRasterImageAsset(path string) bool {
 }
 
 func firstImageAsset(files map[string][]byte, preferredPrefixes ...string) *string {
-	keys := make([]string, 0, len(files))
-	for k := range files {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
+	keys := slices.Sorted(maps.Keys(files))
 	for _, pref := range preferredPrefixes {
 		for _, p := range keys {
 			if strings.HasPrefix(p, pref) && isRasterImageAsset(p) {
@@ -564,7 +562,7 @@ func extractCanvasPreview(files map[string][]byte) protocol.NotePreview {
 	}
 	theme := cleanPreviewOpt(board.Theme, 32)
 	elems := append([]canvas.ElementRecord(nil), board.Elements...)
-	sort.Slice(elems, func(i, j int) bool { return elems[i].ID < elems[j].ID })
+	slices.SortFunc(elems, func(a, b canvas.ElementRecord) int { return cmp.Compare(a.ID, b.ID) })
 
 	shapes := make([]protocol.NotePreviewMinimapShape, 0, min(len(elems), canvasMaxShapes))
 	for i := range elems {

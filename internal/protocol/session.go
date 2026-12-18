@@ -304,11 +304,7 @@ type IssueAnswer struct {
 
 func (a IssueAnswer) MarshalJSON() ([]byte, error) {
 	type alias IssueAnswer
-	cp := alias(a)
-	cp.Evidence = NonNilSlice(cp.Evidence)
-	cp.Unsure = NonNilSlice(cp.Unsure)
-	cp.Next = NonNilSlice(cp.Next)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(a))
 }
 
 type LastRun struct {
@@ -503,9 +499,7 @@ type Session struct {
 
 func (s Session) MarshalJSON() ([]byte, error) {
 	type alias Session
-	cp := alias(s)
-	cp.Bindings = NonNilSlice(cp.Bindings)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(s))
 }
 
 type SessionView struct {
@@ -542,9 +536,7 @@ type SessionView struct {
 
 func (s SessionView) MarshalJSON() ([]byte, error) {
 	type alias SessionView
-	cp := alias(s)
-	cp.Bindings = NonNilSlice(cp.Bindings)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(s))
 }
 
 type ToolConnectionStatus string
@@ -633,9 +625,7 @@ type SubagentWait struct {
 
 func (w SubagentWait) MarshalJSON() ([]byte, error) {
 	type alias SubagentWait
-	cp := alias(w)
-	cp.Targets = NonNilSlice(cp.Targets)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(w))
 }
 
 type SessionSubagents struct {
@@ -648,10 +638,7 @@ type SessionSubagents struct {
 
 func (s SessionSubagents) MarshalJSON() ([]byte, error) {
 	type alias SessionSubagents
-	cp := alias(s)
-	cp.Threads = NonNilSlice(cp.Threads)
-	cp.Waits = NonNilSlice(cp.Waits)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(s))
 }
 
 type SessionEventType string
@@ -792,9 +779,7 @@ type SessionInteractionRequest struct {
 
 func (r SessionInteractionRequest) MarshalJSON() ([]byte, error) {
 	type alias SessionInteractionRequest
-	cp := alias(r)
-	cp.Questions = NonNilSlice(cp.Questions)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(r))
 }
 
 type SessionInteractionResolution struct {
@@ -1014,9 +999,7 @@ type Run struct {
 
 func (r Run) MarshalJSON() ([]byte, error) {
 	type alias Run
-	cp := alias(r)
-	cp.Heard = NonNilSlice(cp.Heard)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(r))
 }
 
 type FactSessionPhaseChanged struct {
@@ -1111,9 +1094,7 @@ type TrajectoryRunView struct {
 
 func (v TrajectoryRunView) MarshalJSON() ([]byte, error) {
 	type alias TrajectoryRunView
-	cp := alias(v)
-	cp.Steps = NonNilSlice(cp.Steps)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(v))
 }
 
 type TrajectoryWaterfallLane string
@@ -1152,10 +1133,7 @@ type TrajectoryWaterfall struct {
 
 func (w TrajectoryWaterfall) MarshalJSON() ([]byte, error) {
 	type alias TrajectoryWaterfall
-	cp := alias(w)
-	cp.Runs = NonNilSlice(cp.Runs)
-	cp.Spans = NonNilSlice(cp.Spans)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(w))
 }
 
 type TrajectorySummary struct {
@@ -1196,12 +1174,7 @@ type SessionTrajectoryProjection struct {
 
 func (p SessionTrajectoryProjection) MarshalJSON() ([]byte, error) {
 	type alias SessionTrajectoryProjection
-	cp := alias(p)
-	cp.Shown = NonNilSlice(cp.Shown)
-	cp.Runs = NonNilSlice(cp.Runs)
-	cp.StepDurations = NonNilSlice(cp.StepDurations)
-	cp.StepMeta = NonNilSlice(cp.StepMeta)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(p))
 }
 
 type ToolTarget struct {
@@ -1217,9 +1190,7 @@ type SessionCrewSnapshot struct {
 
 func (s SessionCrewSnapshot) MarshalJSON() ([]byte, error) {
 	type alias SessionCrewSnapshot
-	cp := alias(s)
-	cp.Members = NonNilSlice(cp.Members)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(s))
 }
 
 type SessionCrewInput struct {
@@ -1262,9 +1233,7 @@ type SessionEventPage struct {
 
 func (p SessionEventPage) MarshalJSON() ([]byte, error) {
 	type alias SessionEventPage
-	cp := alias(p)
-	cp.Events = NonNilSlice(cp.Events)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(p))
 }
 
 type SessionContextFile struct {
@@ -1357,9 +1326,7 @@ type SessionChildStep struct {
 
 func (s SessionChildStep) MarshalJSON() ([]byte, error) {
 	type alias SessionChildStep
-	cp := alias(s)
-	cp.ToolCalls = NonNilSlice(cp.ToolCalls)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(s))
 }
 
 type SessionChildTranscriptInput struct {
@@ -1375,9 +1342,7 @@ type SessionChildTranscript struct {
 
 func (t SessionChildTranscript) MarshalJSON() ([]byte, error) {
 	type alias SessionChildTranscript
-	cp := alias(t)
-	cp.Steps = NonNilSlice(cp.Steps)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(t))
 }
 
 type SessionCompactInput struct {
@@ -1491,10 +1456,7 @@ type SessionWatchEvent struct {
 
 func (s SessionWatchEventState) MarshalJSON() ([]byte, error) {
 	type alias SessionWatchEventState
-	s.PendingPermissions = NonNilSlice(s.PendingPermissions)
-	s.PendingInteractions = NonNilSlice(s.PendingInteractions)
-	s.Commands = NonNilSlice(s.Commands)
-	return json.Marshal(alias(s))
+	return MarshalNonNilSlices(alias(s))
 }
 
 func (e SessionWatchEvent) MarshalJSON() ([]byte, error) {

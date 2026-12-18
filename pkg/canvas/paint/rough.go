@@ -2,10 +2,10 @@ package paint
 
 import (
 	"math"
-	"sort"
-	"vibevalley.dev/vibevalley/pkg/canvas"
+	"slices"
 
 	"github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/pkg/canvas"
 )
 
 // RoughRng is a deterministic SplitMix64 PRNG for flicker-free hand-drawn stroke generation.
@@ -457,7 +457,7 @@ func RoughHachureFill(polygon []canvas.Point2, opts RoughOptions, rng *RoughRng)
 				intersections = append(intersections, a.X+t*(b.X-a.X))
 			}
 		}
-		sort.Float64s(intersections)
+		slices.Sort(intersections)
 		for i := 0; i+1 < len(intersections); i += 2 {
 			x0, x1 := intersections[i], intersections[i+1]
 			if x1-x0 < 2.0 {

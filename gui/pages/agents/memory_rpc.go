@@ -2,7 +2,7 @@ package agents
 
 import (
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -311,7 +311,7 @@ func collectMemoryRepos(memories []protocol.Memory) []string {
 			}
 		}
 	}
-	sort.Strings(repos)
+	slices.Sort(repos)
 	return repos
 }
 

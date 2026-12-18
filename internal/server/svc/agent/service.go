@@ -3,13 +3,14 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -351,7 +352,7 @@ func (a *Service) listAgents(ctx context.Context) []protocol.Agent {
 			out = append(out, ag)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Id < out[j].Id })
+	slices.SortFunc(out, func(a, b protocol.Agent) int { return cmp.Compare(a.Id, b.Id) })
 	return out
 }
 

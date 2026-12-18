@@ -560,6 +560,6 @@ func (e *HomeLockError) Error() string {
 func (e *HomeLockError) Unwrap() error { return e.Cause }
 
 func IsAlreadyLocked(err error) bool {
-	var le *HomeLockError
-	return errors.As(err, &le) && le.AlreadyLocked
+	le, ok := errors.AsType[*HomeLockError](err)
+	return ok && le.AlreadyLocked
 }

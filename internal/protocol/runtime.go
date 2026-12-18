@@ -92,10 +92,7 @@ type RuntimeSupport struct {
 
 func (s RuntimeSupport) MarshalJSON() ([]byte, error) {
 	type alias RuntimeSupport
-	cp := alias(s)
-	cp.Refused = NonNilMap(cp.Refused)
-	cp.Capabilities = NonNilSlice(cp.Capabilities)
-	return json.Marshal(cp)
+	return MarshalNonNilContainers(alias(s))
 }
 
 type Via string
@@ -242,9 +239,7 @@ type ModelEntry struct {
 
 func (m ModelEntry) MarshalJSON() ([]byte, error) {
 	type alias ModelEntry
-	cp := alias(m)
-	cp.EffortLevels = NonNilSlice(cp.EffortLevels)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(m))
 }
 
 type UsageWindow struct {
@@ -265,9 +260,7 @@ type AccountUsageOk struct {
 
 func (u AccountUsageOk) MarshalJSON() ([]byte, error) {
 	type alias AccountUsageOk
-	cp := alias(u)
-	cp.Windows = NonNilSlice(cp.Windows)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(u))
 }
 
 type AccountUsageBalance struct {
@@ -278,9 +271,7 @@ type AccountUsageBalance struct {
 
 func (u AccountUsageBalance) MarshalJSON() ([]byte, error) {
 	type alias AccountUsageBalance
-	cp := alias(u)
-	cp.Balances = NonNilSlice(cp.Balances)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(u))
 }
 
 type AccountUsageLoginRequired struct{}
@@ -378,9 +369,7 @@ type RuntimeSettings struct {
 
 func (s RuntimeSettings) MarshalJSON() ([]byte, error) {
 	type alias RuntimeSettings
-	cp := alias(s)
-	cp.Env = NonNilMap(cp.Env)
-	return json.Marshal(cp)
+	return MarshalNonNilContainers(alias(s))
 }
 
 type RuntimeInfo struct {
@@ -436,9 +425,7 @@ type RuntimeSettingUpdateInput struct {
 
 func (i RuntimeSettingUpdateInput) MarshalJSON() ([]byte, error) {
 	type alias RuntimeSettingUpdateInput
-	cp := alias(i)
-	cp.Env = NonNilMap(cp.Env)
-	return json.Marshal(cp)
+	return MarshalNonNilContainers(alias(i))
 }
 
 type RuntimeLifecycleInput struct {
@@ -649,9 +636,7 @@ type McpListResult struct {
 
 func (r McpListResult) MarshalJSON() ([]byte, error) {
 	type alias McpListResult
-	cp := alias(r)
-	cp.Hosts = NonNilSlice(cp.Hosts)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(r))
 }
 
 type McpInstallInput struct {
@@ -681,11 +666,7 @@ type McpServerEntry struct {
 
 func (e McpServerEntry) MarshalJSON() ([]byte, error) {
 	type alias McpServerEntry
-	cp := alias(e)
-	cp.Args = NonNilSlice(cp.Args)
-	cp.Env = NonNilMap(cp.Env)
-	cp.Headers = NonNilMap(cp.Headers)
-	return json.Marshal(cp)
+	return MarshalNonNilContainers(alias(e))
 }
 
 type McpServerListInput struct {
@@ -700,9 +681,7 @@ type McpServerListResult struct {
 
 func (r McpServerListResult) MarshalJSON() ([]byte, error) {
 	type alias McpServerListResult
-	cp := alias(r)
-	cp.Servers = NonNilSlice(cp.Servers)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(r))
 }
 
 type McpServerSaveInput struct {
@@ -720,11 +699,7 @@ type McpServerSaveInput struct {
 
 func (i McpServerSaveInput) MarshalJSON() ([]byte, error) {
 	type alias McpServerSaveInput
-	cp := alias(i)
-	cp.Args = NonNilSlice(cp.Args)
-	cp.Env = NonNilMap(cp.Env)
-	cp.Headers = NonNilMap(cp.Headers)
-	return json.Marshal(cp)
+	return MarshalNonNilContainers(alias(i))
 }
 
 type McpServerToggleInput struct {
@@ -880,10 +855,7 @@ type MachineRuntimeSummary struct {
 
 func (s MachineRuntimeSummary) MarshalJSON() ([]byte, error) {
 	type alias MachineRuntimeSummary
-	cp := alias(s)
-	cp.Models = NonNilSlice(cp.Models)
-	cp.Capabilities = NonNilSlice(cp.Capabilities)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(s))
 }
 
 type MachineInfo struct {
@@ -900,9 +872,7 @@ type MachineInfo struct {
 
 func (m MachineInfo) MarshalJSON() ([]byte, error) {
 	type alias MachineInfo
-	cp := alias(m)
-	cp.Runtimes = NonNilSlice(cp.Runtimes)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(m))
 }
 
 type MachineExecInput struct {

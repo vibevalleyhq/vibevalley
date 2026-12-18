@@ -7,9 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -155,7 +156,7 @@ func (s *NoteStorage) listDirFiles(root *os.Root, rootDir, prefix string) ([]pro
 		}
 		keys = append(keys, rel)
 	}
-	sort.Strings(keys)
+	slices.Sort(keys)
 
 	out := make([]protocol.NoteFileMeta, 0, len(keys))
 	for _, rel := range keys {
@@ -328,13 +329,9 @@ func (s *NoteStorage) MaterializeDirectory(
 			}
 		}
 	}
-	sort.Strings(deleted)
+	slices.Sort(deleted)
 
-	paths := make([]string, 0, len(files))
-	for rel := range files {
-		paths = append(paths, rel)
-	}
-	sort.Strings(paths)
+	paths := slices.Sorted(maps.Keys(files))
 
 	updatedMetas := make([]protocol.NoteFileMeta, 0, len(paths))
 	for _, rel := range paths {

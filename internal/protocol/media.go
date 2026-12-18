@@ -134,9 +134,7 @@ type FactMediaChanged struct {
 
 func (f FactMediaChanged) MarshalJSON() ([]byte, error) {
 	type alias FactMediaChanged
-	cp := alias(f)
-	cp.Jobs = NonNilSlice(cp.Jobs)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(f))
 }
 
 type JobKind string
@@ -402,9 +400,7 @@ type MediaSummary struct {
 
 func (s MediaSummary) MarshalJSON() ([]byte, error) {
 	type alias MediaSummary
-	cp := alias(s)
-	cp.ActiveIds = NonNilSlice(cp.ActiveIds)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(s))
 }
 
 // MediaInputFileInput identifies a media input (`media.input.file`); denies unknown JSON fields.
@@ -497,10 +493,7 @@ type MediaSpeakersRequest struct {
 
 func (r MediaSpeakersRequest) MarshalJSON() ([]byte, error) {
 	type alias MediaSpeakersRequest
-	cp := alias(r)
-	cp.Speakers = NonNilSlice(cp.Speakers)
-	cp.Segments = NonNilSlice(cp.Segments)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(r))
 }
 
 type MediaVoiceDesignRequest struct {
@@ -1026,9 +1019,7 @@ type MediaUnderstandingRequest struct {
 
 func (r MediaUnderstandingRequest) MarshalJSON() ([]byte, error) {
 	type alias MediaUnderstandingRequest
-	cp := alias(r)
-	cp.Inputs = NonNilSlice(cp.Inputs)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(r))
 }
 
 type MediaUnderstandingAuthorizationRequest struct {
@@ -1044,9 +1035,7 @@ type MediaUnderstandingAuthorizationRequest struct {
 
 func (r MediaUnderstandingAuthorizationRequest) MarshalJSON() ([]byte, error) {
 	type alias MediaUnderstandingAuthorizationRequest
-	cp := alias(r)
-	cp.Inputs = NonNilSlice(cp.Inputs)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(r))
 }
 
 type MediaUnderstandingAuthorization struct {
@@ -1209,9 +1198,7 @@ type MediaUnderstandingJob struct {
 
 func (j MediaUnderstandingJob) MarshalJSON() ([]byte, error) {
 	type alias MediaUnderstandingJob
-	cp := alias(j)
-	cp.Inputs = NonNilSlice(cp.Inputs)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(j))
 }
 
 type MediaSpeechEventType string

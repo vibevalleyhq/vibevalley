@@ -633,8 +633,7 @@ func (e *ModelConfirmationError) Unwrap() error {
 
 // IsModelConfirmationError unwraps err into a *ModelConfirmationError when present.
 func IsModelConfirmationError(err error) (*ModelConfirmationError, bool) {
-	var target *ModelConfirmationError
-	if errors.As(err, &target) && target != nil {
+	if target, ok := errors.AsType[*ModelConfirmationError](err); ok && target != nil {
 		return target, true
 	}
 	return nil, false

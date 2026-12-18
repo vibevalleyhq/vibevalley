@@ -2,8 +2,8 @@ package crdt
 
 import (
 	"cmp"
+	"maps"
 	"slices"
-	"sort"
 	"strings"
 )
 
@@ -227,12 +227,7 @@ func (d *Doc) RestoreTo(target Frontiers, meta CommitMeta) (Frontiers, error) {
 			}
 		}
 	}
-	targetTextKeys := make([]string, 0, len(targetSnap.Texts))
-	for k := range targetSnap.Texts {
-		targetTextKeys = append(targetTextKeys, k)
-	}
-	sort.Strings(targetTextKeys)
-	for _, k := range targetTextKeys {
+	for _, k := range slices.Sorted(maps.Keys(targetSnap.Texts)) {
 		if err := d.textUpdateDiffLocked(k, targetSnap.Texts[k]); err != nil {
 			return Frontiers{}, err
 		}

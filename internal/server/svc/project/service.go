@@ -4,10 +4,10 @@
 package project
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 
@@ -98,11 +98,11 @@ func (p *Service) sortedListLocked() []protocol.Project {
 		proj.Repositories = append([]string(nil), proj.Repositories...)
 		out = append(out, proj)
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].CreatedAt != out[j].CreatedAt {
-			return out[i].CreatedAt < out[j].CreatedAt
-		}
-		return out[i].Name < out[j].Name
+	slices.SortFunc(out, func(a, b protocol.Project) int {
+		return cmp.Or(
+			cmp.Compare(a.CreatedAt, b.CreatedAt),
+			cmp.Compare(a.Name, b.Name),
+		)
 	})
 	return out
 }

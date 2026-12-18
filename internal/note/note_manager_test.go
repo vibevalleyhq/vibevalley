@@ -2,6 +2,7 @@ package note
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -12,7 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -118,11 +119,11 @@ func (h *fakeNoteHost) ListNotes(_ context.Context, filter NoteListFilter) ([]No
 		}
 		out = append(out, r)
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].SortOrder != out[j].SortOrder {
-			return out[i].SortOrder < out[j].SortOrder
-		}
-		return out[i].ID < out[j].ID
+	slices.SortFunc(out, func(a, b NoteRow) int {
+		return cmp.Or(
+			cmp.Compare(a.SortOrder, b.SortOrder),
+			cmp.Compare(a.ID, b.ID),
+		)
 	})
 	return out, nil
 }

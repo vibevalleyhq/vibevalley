@@ -3,9 +3,10 @@ package vivianplugin
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 
@@ -89,13 +90,7 @@ func (m *Manager) Reload(ctx context.Context) ReloadReport {
 	}
 
 	nextActive := make(map[string]*Plugin, len(discovered))
-	names := make([]string, 0, len(discovered))
-	for name := range discovered {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-
-	for _, name := range names {
+	for _, name := range slices.Sorted(maps.Keys(discovered)) {
 		dir := discovered[name]
 		p, err := LoadDir(ctx, dir, m.host)
 		if err != nil {
@@ -125,7 +120,7 @@ func (m *Manager) Reload(ctx context.Context) ReloadReport {
 		prev.Close()
 		report.Removed = append(report.Removed, name)
 	}
-	sort.Strings(report.Removed)
+	slices.Sort(report.Removed)
 	m.active = nextActive
 	return report
 }
@@ -148,11 +143,7 @@ func (m *Manager) PrimaryDir() string {
 func (m *Manager) Plugins() []*Plugin {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	names := make([]string, 0, len(m.active))
-	for k := range m.active {
-		names = append(names, k)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(m.active))
 	out := make([]*Plugin, 0, len(names))
 	for _, k := range names {
 		out = append(out, m.active[k])

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -451,7 +451,7 @@ func TestAlpha18PreSpineUpgradeAndVacuumBackupRotation(t *testing.T) {
 			dbs = append(dbs, e.Name())
 		}
 	}
-	sort.Strings(dbs)
+	slices.Sort(dbs)
 	if len(dbs) != 5 {
 		t.Fatalf("expected 5 backup files after rotation, got %d (%v)", len(dbs), dbs)
 	}

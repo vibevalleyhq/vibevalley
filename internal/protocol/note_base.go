@@ -421,8 +421,7 @@ type BaseRow struct {
 
 func (r BaseRow) MarshalJSON() ([]byte, error) {
 	type alias BaseRow
-	r.Cells = NonNilMap(r.Cells)
-	return json.Marshal(alias(r))
+	return MarshalNonNilContainers(alias(r))
 }
 
 func (r *BaseRow) UnmarshalJSON(data []byte) error {
@@ -459,9 +458,7 @@ type BaseFilterGroup struct {
 
 func (g BaseFilterGroup) MarshalJSON() ([]byte, error) {
 	type alias BaseFilterGroup
-	cp := alias(g)
-	cp.Rules = NonNilSlice(cp.Rules)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(g))
 }
 
 type BaseSortRule struct {
@@ -586,11 +583,7 @@ type BaseSheet struct {
 
 func (s BaseSheet) MarshalJSON() ([]byte, error) {
 	type alias BaseSheet
-	cp := alias(s)
-	cp.Columns = NonNilSlice(cp.Columns)
-	cp.Rows = NonNilSlice(cp.Rows)
-	cp.Views = NonNilSlice(cp.Views)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(s))
 }
 
 type BaseSheetMeta struct {
@@ -623,10 +616,7 @@ type BaseTimelineSpan struct {
 
 func (s BaseTimelineSpan) MarshalJSON() ([]byte, error) {
 	type alias BaseTimelineSpan
-	cp := alias(s)
-	cp.Ticks = NonNilSlice(cp.Ticks)
-	cp.Bars = NonNilSlice(cp.Bars)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(s))
 }
 
 type BaseTimeline struct {
@@ -645,9 +635,7 @@ type BaseGroupSnapshot struct {
 
 func (g BaseGroupSnapshot) MarshalJSON() ([]byte, error) {
 	type alias BaseGroupSnapshot
-	cp := alias(g)
-	cp.RowIds = NonNilSlice(cp.RowIds)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(g))
 }
 
 type BaseSummaryResult struct {
@@ -684,14 +672,7 @@ type BaseViewSnapshot struct {
 
 func (s BaseViewSnapshot) MarshalJSON() ([]byte, error) {
 	type alias BaseViewSnapshot
-	cp := alias(s)
-	cp.Sheets = NonNilSlice(cp.Sheets)
-	cp.Views = NonNilSlice(cp.Views)
-	cp.Columns = NonNilSlice(cp.Columns)
-	cp.Rows = NonNilSlice(cp.Rows)
-	cp.Groups = NonNilSlice(cp.Groups)
-	cp.Summaries = NonNilSlice(cp.Summaries)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(s))
 }
 
 type BaseUpsertRowRequest struct {
@@ -705,9 +686,7 @@ type BaseUpsertRowRequest struct {
 
 func (r BaseUpsertRowRequest) MarshalJSON() ([]byte, error) {
 	type alias BaseUpsertRowRequest
-	cp := alias(r)
-	cp.Cells = NonNilMap(cp.Cells)
-	return json.Marshal(cp)
+	return MarshalNonNilContainers(alias(r))
 }
 
 type BaseTemplateKind string
@@ -811,9 +790,7 @@ type BaseRowMutateItem struct {
 
 func (i BaseRowMutateItem) MarshalJSON() ([]byte, error) {
 	type alias BaseRowMutateItem
-	cp := alias(i)
-	cp.Cells = NonNilMap(cp.Cells)
-	return json.Marshal(cp)
+	return MarshalNonNilContainers(alias(i))
 }
 
 type BaseRowMutateRequest struct {
@@ -844,10 +821,7 @@ type BaseRunAgentColumnResult struct {
 
 func (r BaseRunAgentColumnResult) MarshalJSON() ([]byte, error) {
 	type alias BaseRunAgentColumnResult
-	cp := alias(r)
-	cp.UpdatedRowIds = NonNilSlice(cp.UpdatedRowIds)
-	cp.SpawnedIssueIds = NonNilSlice(cp.SpawnedIssueIds)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(r))
 }
 
 type CanvasGuidanceKind string
@@ -889,9 +863,7 @@ type CanvasGuidance struct {
 
 func (g CanvasGuidance) MarshalJSON() ([]byte, error) {
 	type alias CanvasGuidance
-	cp := alias(g)
-	cp.ElementIds = NonNilSlice(cp.ElementIds)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(g))
 }
 
 type NotePresence struct {
@@ -1022,9 +994,7 @@ type NoteHistoryPreviewResult struct {
 
 func (r NoteHistoryPreviewResult) MarshalJSON() ([]byte, error) {
 	type alias NoteHistoryPreviewResult
-	cp := alias(r)
-	cp.Files = NonNilSlice(cp.Files)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(r))
 }
 
 type NoteHistoryRestoreRequest struct {
@@ -1084,10 +1054,7 @@ type NoteCollabImportResult struct {
 
 func (r NoteCollabImportResult) MarshalJSON() ([]byte, error) {
 	type alias NoteCollabImportResult
-	cp := alias(r)
-	cp.Files = NonNilSlice(cp.Files)
-	cp.Deleted = NonNilSlice(cp.Deleted)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(r))
 }
 
 // ============================================================================
@@ -1329,9 +1296,7 @@ type EntityLinkListResult struct {
 
 func (r EntityLinkListResult) MarshalJSON() ([]byte, error) {
 	type alias EntityLinkListResult
-	r.Outgoing = NonNilSlice(r.Outgoing)
-	r.Backlinks = NonNilSlice(r.Backlinks)
-	return json.Marshal(alias(r))
+	return MarshalNonNilSlices(alias(r))
 }
 
 type EntityLinkUpsertRequest struct {

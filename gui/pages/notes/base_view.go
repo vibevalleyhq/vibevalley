@@ -1,8 +1,9 @@
 package notes
 
 import (
+	"cmp"
 	"fmt"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -111,24 +112,30 @@ func (st *Page) computeBaseViewSnapshot(s *shell.Shell, noteID string, track boo
 		evaluatedRows = filtered
 	}
 	if sortColID != "" {
-		sort.SliceStable(evaluatedRows, func(i, j int) bool {
-			a := note.CellAsText(evaluatedRows[i].Cells[sortColID])
-			b := note.CellAsText(evaluatedRows[j].Cells[sortColID])
+		slices.SortStableFunc(evaluatedRows, func(ra, rb protocol.BaseRow) int {
+			a := note.CellAsText(ra.Cells[sortColID])
+			b := note.CellAsText(rb.Cells[sortColID])
 			if a == "" || b == "" {
-				return a != ""
+				if a == b {
+					return 0
+				}
+				if a != "" {
+					return -1
+				}
+				return 1
 			}
 			if fa, ea := strconv.ParseFloat(a, 64); ea == nil {
 				if fb, eb := strconv.ParseFloat(b, 64); eb == nil {
 					if sortDesc {
-						return fa > fb
+						return cmp.Compare(fb, fa)
 					}
-					return fa < fb
+					return cmp.Compare(fa, fb)
 				}
 			}
 			if sortDesc {
-				return a > b
+				return cmp.Compare(b, a)
 			}
-			return a < b
+			return cmp.Compare(a, b)
 		})
 	}
 
@@ -923,7 +930,7 @@ func groupBaseRowsByDate(rows []protocol.BaseRow, dateCol *protocol.BaseColumn) 
 		}
 		byDate[d] = append(byDate[d], r)
 	}
-	sort.Strings(dates)
+	slices.Sort(dates)
 	return dates, byDate
 }
 

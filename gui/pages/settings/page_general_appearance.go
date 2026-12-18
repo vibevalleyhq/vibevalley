@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -419,10 +418,16 @@ func previewAgents(agents []IslandAgent, policies map[string]IslandAgentPolicy) 
 			visible = append(visible, a)
 		}
 	}
-	sort.SliceStable(visible, func(i, j int) bool {
-		pi := policies[visible[i].ID].Visibility == "pinned"
-		pj := policies[visible[j].ID].Visibility == "pinned"
-		return pi && !pj
+	slices.SortStableFunc(visible, func(a, b IslandAgent) int {
+		pa := policies[a.ID].Visibility == "pinned"
+		pb := policies[b.ID].Visibility == "pinned"
+		if pa == pb {
+			return 0
+		}
+		if pa {
+			return -1
+		}
+		return 1
 	})
 	if len(visible) > 2 {
 		visible = visible[:2]

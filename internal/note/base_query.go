@@ -1,11 +1,13 @@
 package note
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"math"
 	"net/url"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -679,8 +681,8 @@ func projectVisibleBaseColumns(sheet *protocol.BaseSheet, view protocol.BaseView
 		for i, id := range *view.ColumnOrder {
 			posMap[id] = i
 		}
-		sort.SliceStable(columns, func(i, j int) bool {
-			return columnOrderPos(posMap, columns[i].ID) < columnOrderPos(posMap, columns[j].ID)
+		slices.SortStableFunc(columns, func(a, b protocol.BaseColumn) int {
+			return cmp.Compare(columnOrderPos(posMap, a.ID), columnOrderPos(posMap, b.ID))
 		})
 	}
 	normalizeRatingColumns(columns)
@@ -739,8 +741,8 @@ func projectFilteredSortedBaseRows(
 	}
 	if view.Sorts != nil && len(*view.Sorts) > 0 {
 		sorts := *view.Sorts
-		sort.SliceStable(rows, func(i, j int) bool {
-			return compareRows(&rows[i], &rows[j], sorts) < 0
+		slices.SortStableFunc(rows, func(a, b protocol.BaseRow) int {
+			return compareRows(&a, &b, sorts)
 		})
 	}
 	return rows
@@ -1047,12 +1049,7 @@ func ValidateRowCells(
 }
 
 func validateUnknownColumns(cells map[string]protocol.BaseCellValue, colsByID map[string]*protocol.BaseColumn, errs *[]BaseValidationError) {
-	cellKeys := make([]string, 0, len(cells))
-	for k := range cells {
-		cellKeys = append(cellKeys, k)
-	}
-	sort.Strings(cellKeys)
-	for _, colID := range cellKeys {
+	for _, colID := range slices.Sorted(maps.Keys(cells)) {
 		if _, ok := colsByID[colID]; !ok {
 			*errs = append(*errs, BaseValidationError{
 				ColumnID:   colID,

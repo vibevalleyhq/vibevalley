@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -396,7 +395,7 @@ func (s *EntityLinkService) LinkedChannelIDsForNote(ctx context.Context, noteID 
 	for cid := range seen {
 		out = append(out, cid)
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out, nil
 }
 
@@ -759,7 +758,7 @@ func hydrateIssueLinks(ctx context.Context, exec db.Executor, issues []protocol.
 		iss.Relations = relationsMap[iss.Id]
 		set := projectsMap[iss.Id]
 		sorted := mapKeys(set)
-		sort.Strings(sorted)
+		slices.Sort(sorted)
 		primary, hasPrimary := primaryProjects[iss.Id]
 		projects := make([]string, 0, len(sorted)+1)
 		if hasPrimary {

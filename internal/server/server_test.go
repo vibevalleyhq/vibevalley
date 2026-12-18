@@ -106,8 +106,7 @@ func TestHomeLockConflictReturnsAlreadyRunning(t *testing.T) {
 	if err2 == nil {
 		t.Fatalf("expected second CreateApp on same home to fail with AlreadyRunning")
 	}
-	var se *StartError
-	if !errors.As(err2, &se) || se.Kind != StartErrorKindAlreadyRunning {
+	if se, ok := errors.AsType[*StartError](err2); !ok || se.Kind != StartErrorKindAlreadyRunning {
 		t.Fatalf("expected StartErrorKindAlreadyRunning, got: %v", err2)
 	}
 

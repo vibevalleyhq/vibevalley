@@ -1,9 +1,10 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
-	"sort"
+	"slices"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
@@ -164,14 +165,12 @@ func listLinkedNotesOn(ctx context.Context, exec db.Executor, sourceKind protoco
 	if err != nil {
 		return nil, err
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].SortOrder != out[j].SortOrder {
-			return out[i].SortOrder < out[j].SortOrder
-		}
-		if out[i].UpdatedAt != out[j].UpdatedAt {
-			return out[i].UpdatedAt > out[j].UpdatedAt
-		}
-		return out[i].ID < out[j].ID
+	slices.SortFunc(out, func(a, b NoteRow) int {
+		return cmp.Or(
+			cmp.Compare(a.SortOrder, b.SortOrder),
+			cmp.Compare(b.UpdatedAt, a.UpdatedAt),
+			cmp.Compare(a.ID, b.ID),
+		)
 	})
 	return out, nil
 }
@@ -607,7 +606,7 @@ func recordHumanTouchedPathsConn(ctx context.Context, exec db.Executor, noteID s
 		return nil
 	}
 	updated := mapKeys(set)
-	sort.Strings(updated)
+	slices.Sort(updated)
 	encoded, err := db.EncodeJSON(updated)
 	if err != nil {
 		return wrapErr("note.human_touched.encode", err)

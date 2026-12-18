@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
-	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -845,8 +844,8 @@ func AssessReposHealth(repos []RepoHealthInput, issues []protocol.Issue, session
 	}
 	sorted := make([]RepoHealthInput, len(repos))
 	copy(sorted, repos)
-	sort.Slice(sorted, func(i, j int) bool {
-		return sorted[i].Name < sorted[j].Name
+	slices.SortFunc(sorted, func(a, b RepoHealthInput) int {
+		return cmp.Compare(a.Name, b.Name)
 	})
 	settled := buildSettledIssueSet(effectiveIssues)
 	out := make([]protocol.RepoHealth, len(sorted))
@@ -905,8 +904,8 @@ func SuggestBacklogTriage(
 			backlog = append(backlog, &issues[idx])
 		}
 	}
-	sort.SliceStable(backlog, func(i, j int) bool {
-		return backlog[i].Number < backlog[j].Number
+	slices.SortStableFunc(backlog, func(a, b *protocol.Issue) int {
+		return cmp.Compare(a.Number, b.Number)
 	})
 
 	settled := buildSettledIssueSet(issues)

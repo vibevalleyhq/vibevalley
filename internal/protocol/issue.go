@@ -384,9 +384,7 @@ type Question struct {
 
 func (q Question) MarshalJSON() ([]byte, error) {
 	type alias Question
-	cp := alias(q)
-	cp.Options = NonNilSlice(cp.Options)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(q))
 }
 
 type AcceptanceResult string
@@ -632,9 +630,7 @@ type IssueStage struct {
 
 func (s IssueStage) MarshalJSON() ([]byte, error) {
 	type alias IssueStage
-	cp := alias(s)
-	cp.Acts = NonNilSlice(cp.Acts)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(s))
 }
 
 func IssueStageDraft(since int64) IssueStage {
@@ -895,9 +891,7 @@ type IssueTimeline struct {
 
 func (t IssueTimeline) MarshalJSON() ([]byte, error) {
 	type alias IssueTimeline
-	cp := alias(t)
-	cp.Milestones = NonNilSlice(cp.Milestones)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(t))
 }
 
 type Deliverable string
@@ -951,9 +945,7 @@ type Assignment struct {
 
 func (a Assignment) MarshalJSON() ([]byte, error) {
 	type alias Assignment
-	cp := alias(a)
-	cp.Executions = NonNilSlice(cp.Executions)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(a))
 }
 
 type MandateStrength string
@@ -1097,11 +1089,7 @@ type IssueReport struct {
 
 func (r IssueReport) MarshalJSON() ([]byte, error) {
 	type alias IssueReport
-	cp := alias(r)
-	cp.Questions = NonNilSlice(cp.Questions)
-	cp.Checks = NonNilSlice(cp.Checks)
-	cp.Remember = NonNilSlice(cp.Remember)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(r))
 }
 
 type IssueConstraints struct {
@@ -1112,9 +1100,7 @@ type IssueConstraints struct {
 
 func (c IssueConstraints) MarshalJSON() ([]byte, error) {
 	type alias IssueConstraints
-	cp := alias(c)
-	cp.Scope = NonNilSlice(cp.Scope)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(c))
 }
 
 type IssueLastRun struct {
@@ -1163,7 +1149,5 @@ type DeliveryEvidence struct {
 
 func (d DeliveryEvidence) MarshalJSON() ([]byte, error) {
 	type alias DeliveryEvidence
-	cp := alias(d)
-	cp.Reviews = NonNilSlice(cp.Reviews)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(d))
 }

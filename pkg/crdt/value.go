@@ -4,8 +4,9 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"maps"
 	"math"
-	"sort"
+	"slices"
 	"strconv"
 )
 
@@ -200,13 +201,8 @@ func (v Value) writeJSON(buf *bytes.Buffer) error {
 		buf.WriteByte(']')
 		return nil
 	case KindMap:
-		keys := make([]string, 0, len(v.Map))
-		for k := range v.Map {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
 		buf.WriteByte('{')
-		for i, k := range keys {
+		for i, k := range slices.Sorted(maps.Keys(v.Map)) {
 			if i > 0 {
 				buf.WriteByte(',')
 			}

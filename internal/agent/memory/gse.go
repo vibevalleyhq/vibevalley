@@ -4,7 +4,7 @@ import (
 	_ "embed"
 	"math"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -60,8 +60,8 @@ func findWord(word string) (float64, bool) {
 		return p.findWord(word)
 	}
 	d := loadDict()
-	at := sort.Search(len(d.entries), func(i int) bool {
-		return d.entries[i].word(d.blob) >= word
+	at, _ := slices.BinarySearchFunc(d.entries, word, func(e dictEntry, target string) int {
+		return strings.Compare(e.word(d.blob), target)
 	})
 	if at >= len(d.entries) {
 		return 0, false

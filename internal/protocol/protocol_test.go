@@ -371,3 +371,223 @@ func mustMarshal(t *testing.T, v any) []byte {
 	}
 	return b
 }
+
+func TestNonNilJSONV2WireParity(t *testing.T) {
+	t.Run("OmitEmptyZeroValues", func(t *testing.T) {
+		type probe struct {
+			Slice     []string          `json:"slice"`
+			OmitSlice []string          `json:"omitSlice,omitempty"`
+			PtrSlice  *[]string         `json:"ptrSlice,omitempty"`
+			Map       map[string]int    `json:"map"`
+			OmitMap   map[string]int    `json:"omitMap,omitempty"`
+			PtrMap    *map[string]int   `json:"ptrMap,omitempty"`
+			Flag      bool              `json:"flag,omitempty"`
+			Count     int               `json:"count,omitempty"`
+			Text      string            `json:"text,omitempty"`
+			Ptr       *int              `json:"ptr,omitempty"`
+			Raw       json.RawMessage   `json:"raw"`
+			OmitRaw   json.RawMessage   `json:"omitRaw,omitempty"`
+			RawSlice  []json.RawMessage `json:"rawSlice"`
+		}
+
+		// Zero value + explicitly empty omitempty containers must omit all omitempty fields.
+		emptyIn := probe{
+			OmitSlice: []string{},
+			OmitMap:   map[string]int{},
+		}
+		sliceRaw, err := MarshalNonNilSlices(emptyIn)
+		if err != nil {
+			t.Fatalf("MarshalNonNilSlices: %v", err)
+		}
+		if got, want := string(sliceRaw), `{"slice":[],"map":null,"raw":null,"rawSlice":[]}`; got != want {
+			t.Fatalf("MarshalNonNilSlices zero mismatch:\nwant: %s\ngot:  %s", want, got)
+		}
+
+		contRaw, err := MarshalNonNilContainers(emptyIn)
+		if err != nil {
+			t.Fatalf("MarshalNonNilContainers: %v", err)
+		}
+		if got, want := string(contRaw), `{"slice":[],"map":{},"raw":null,"rawSlice":[]}`; got != want {
+			t.Fatalf("MarshalNonNilContainers zero mismatch:\nwant: %s\ngot:  %s", want, got)
+		}
+
+		// Non-nil pointer to empty/nil containers must emit [] / {} and preserve json.RawMessage null elements.
+		emptySlice := []string{}
+		var nilMap map[string]int
+		ptrIn := probe{
+			PtrSlice: &emptySlice,
+			PtrMap:   &nilMap,
+			RawSlice: []json.RawMessage{nil, json.RawMessage(`{"ok":true}`)},
+		}
+		ptrRaw, err := MarshalNonNilContainers(ptrIn)
+		if err != nil {
+			t.Fatalf("MarshalNonNilContainers ptr: %v", err)
+		}
+		if got, want := string(ptrRaw), `{"slice":[],"ptrSlice":[],"map":{},"ptrMap":{},"raw":null,"rawSlice":[null,{"ok":true}]}`; got != want {
+			t.Fatalf("MarshalNonNilContainers ptr mismatch:\nwant: %s\ngot:  %s", want, got)
+		}
+	})
+
+	t.Run("SpaceState", func(t *testing.T) {
+		var nilPlays map[string]SessionPlay
+		emptyMedia := []MediaJob{}
+		in := SpaceState{
+			Call:              CallStateIdle,
+			CallReason:        "ready",
+			Media:             &emptyMedia,
+			Plays:             &nilPlays,
+			RuntimeInboxItems: []InboxItem{},
+		}
+		raw := mustMarshal(t, in)
+		var m map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &m); err != nil {
+			t.Fatalf("unmarshal map: %v", err)
+		}
+		for _, k := range []string{"issues", "connectors", "machines", "sessions", "crons", "media"} {
+			if got := string(m[k]); got != "[]" {
+				t.Fatalf("SpaceState.%s = %q, want []", k, got)
+			}
+		}
+		if got := string(m["plays"]); got != "{}" {
+			t.Fatalf("SpaceState.plays = %q, want {}", got)
+		}
+		for _, omitted := range []string{"chat", "commits", "progress", "runtimeInboxItems"} {
+			if _, ok := m[omitted]; ok {
+				t.Fatalf("SpaceState.%s should be omitted, got %s", omitted, m[omitted])
+			}
+		}
+		assertRoundTripRaw[SpaceState](t, "SpaceState", raw)
+	})
+
+	t.Run("FarmFrame", func(t *testing.T) {
+		in := FarmFrame{Seq: 42}
+		raw := mustMarshal(t, in)
+		var m map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &m); err != nil {
+			t.Fatalf("unmarshal FarmFrame map: %v", err)
+		}
+		if got := string(m["effects"]); got != "[]" {
+			t.Fatalf("FarmFrame.effects = %q, want []", got)
+		}
+		if _, ok := m["progress"]; ok {
+			t.Fatalf("FarmFrame.progress should be omitted")
+		}
+		var view map[string]json.RawMessage
+		if err := json.Unmarshal(m["view"], &view); err != nil {
+			t.Fatalf("unmarshal FarmFrame.view: %v", err)
+		}
+		if got := string(view["plots"]); got != "{}" {
+			t.Fatalf("FarmView.plots = %q, want {}", got)
+		}
+		if got := string(view["plays"]); got != "{}" {
+			t.Fatalf("FarmView.plays = %q, want {}", got)
+		}
+		assertRoundTripRaw[FarmFrame](t, "FarmFrame", raw)
+	})
+
+	t.Run("Issue", func(t *testing.T) {
+		in := Issue{
+			Id:       "i-1",
+			Number:   1,
+			Title:    "test",
+			Mandate:  IssueMandateExplicit("", false),
+			Priority: PriorityMedium,
+			Status:   IssueStatusBacklog,
+			Deliver:  DeliverableChange,
+			Stage:    IssueStage{State: IssueStageKindDraft},
+			Sessions: []SessionId{},
+			Tags:     []string{},
+		}
+		raw := mustMarshal(t, in)
+		var m map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &m); err != nil {
+			t.Fatalf("unmarshal Issue map: %v", err)
+		}
+		for _, k := range []string{"assignments", "blockedBy", "moves", "findings", "questions"} {
+			if got := string(m[k]); got != "[]" {
+				t.Fatalf("Issue.%s = %q, want []", k, got)
+			}
+		}
+		for _, omitted := range []string{"constraints", "repo", "sessions", "attachments", "tags", "relations", "projects", "rank"} {
+			if _, ok := m[omitted]; ok {
+				t.Fatalf("Issue.%s should be omitted, got %s", omitted, m[omitted])
+			}
+		}
+		assertRoundTripRaw[Issue](t, "Issue", raw)
+	})
+
+	t.Run("Session", func(t *testing.T) {
+		emptyConns := []ToolConnection{}
+		in := Session{
+			Id:              "s-1",
+			Controller:      SessionControllerUser,
+			Name:            "worker",
+			Runtime:         "codex",
+			Policy:          ExecutionPolicySandboxDir(),
+			ToolConnections: &emptyConns,
+			Phase:           Phase{Tag: PhaseKindResting, Resting: &PhaseResting{}},
+		}
+		raw := mustMarshal(t, in)
+		var m map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &m); err != nil {
+			t.Fatalf("unmarshal Session map: %v", err)
+		}
+		if got := string(m["bindings"]); got != "[]" {
+			t.Fatalf("Session.bindings = %q, want []", got)
+		}
+		if got := string(m["toolConnections"]); got != "[]" {
+			t.Fatalf("Session.toolConnections = %q, want []", got)
+		}
+		for _, omitted := range []string{"role", "subject", "mode", "profile", "cwd", "lastRun", "spent", "subagents", "telemetry", "machine"} {
+			if _, ok := m[omitted]; ok {
+				t.Fatalf("Session.%s should be omitted, got %s", omitted, m[omitted])
+			}
+		}
+		assertRoundTripRaw[Session](t, "Session", raw)
+	})
+
+	t.Run("BlockTable", func(t *testing.T) {
+		in := BlockTable{Rows: [][]string{nil, {"a"}}}
+		raw := mustMarshal(t, in)
+		if got, want := string(raw), `{"headers":[],"rows":[[],["a"]]}`; got != want {
+			t.Fatalf("BlockTable mismatch:\nwant: %s\ngot:  %s", want, got)
+		}
+		assertRoundTripRaw[BlockTable](t, "BlockTable", raw)
+	})
+
+	t.Run("SessionWatchEventStateAndMCP", func(t *testing.T) {
+		st := SessionWatchEventState{
+			Session: Session{
+				Id:         "s-2",
+				Controller: SessionControllerUser,
+				Policy:     ExecutionPolicySandboxDir(),
+				Phase:      Phase{Tag: PhaseKindResting, Resting: &PhaseResting{}},
+			},
+			PermissionMode: SessionPermissionModeAsk,
+			Commands:       []json.RawMessage{nil, json.RawMessage(`{"cmd":"ls"}`)},
+		}
+		raw := mustMarshal(t, st)
+		var m map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &m); err != nil {
+			t.Fatalf("unmarshal SessionWatchEventState: %v", err)
+		}
+		if _, ok := m["swarm"]; ok {
+			t.Fatalf("SessionWatchEventState.swarm should be omitted")
+		}
+		if got := string(m["pendingPermissions"]); got != "[]" {
+			t.Fatalf("pendingPermissions = %q, want []", got)
+		}
+		if got := string(m["commands"]); got != `[null,{"cmd":"ls"}]` {
+			t.Fatalf("commands = %q", got)
+		}
+
+		stdio := mustMarshal(t, MCPServerStdio{Name: "fs", Command: "npx"})
+		if got, want := string(stdio), `{"name":"fs","command":"npx","args":[],"env":{}}`; got != want {
+			t.Fatalf("MCPServerStdio mismatch:\nwant: %s\ngot:  %s", want, got)
+		}
+		httpSrv := mustMarshal(t, MCPServerHTTP{Name: "api", Url: "https://example.com"})
+		if got, want := string(httpSrv), `{"name":"api","url":"https://example.com","headers":{}}`; got != want {
+			t.Fatalf("MCPServerHTTP mismatch:\nwant: %s\ngot:  %s", want, got)
+		}
+	})
+}

@@ -1,10 +1,11 @@
 package note
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -913,12 +914,12 @@ func PlanPageTreeDelete(
 			promoted = append(promoted, id)
 		}
 	}
-	sort.Slice(promoted, func(i, j int) bool {
-		a, b := nodes[promoted[i]], nodes[promoted[j]]
-		if a.SortOrder != b.SortOrder {
-			return a.SortOrder < b.SortOrder
-		}
-		return a.ID < b.ID
+	slices.SortFunc(promoted, func(aID, bID protocol.NoteId) int {
+		a, b := nodes[aID], nodes[bID]
+		return cmp.Or(
+			cmp.Compare(a.SortOrder, b.SortOrder),
+			cmp.Compare(a.ID, b.ID),
+		)
 	})
 
 	var newParent *protocol.NoteId
@@ -942,12 +943,12 @@ func PageTreeDescendants(nodes map[protocol.NoteId]PageTreeNode, rootID protocol
 		}
 	}
 	for p := range childrenByParent {
-		sort.Slice(childrenByParent[p], func(i, j int) bool {
-			a, b := nodes[childrenByParent[p][i]], nodes[childrenByParent[p][j]]
-			if a.SortOrder != b.SortOrder {
-				return a.SortOrder < b.SortOrder
-			}
-			return a.ID < b.ID
+		slices.SortFunc(childrenByParent[p], func(aID, bID protocol.NoteId) int {
+			a, b := nodes[aID], nodes[bID]
+			return cmp.Or(
+				cmp.Compare(a.SortOrder, b.SortOrder),
+				cmp.Compare(a.ID, b.ID),
+			)
 		})
 	}
 	visited := map[protocol.NoteId]struct{}{rootID: {}}

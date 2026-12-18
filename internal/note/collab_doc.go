@@ -2,11 +2,13 @@ package note
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 
@@ -508,14 +510,8 @@ func SeedCollabDocFromFiles(
 	cd := NewCollabDoc()
 
 	// Sort paths deterministically for reproducible seeding.
-	paths := make([]string, 0, len(files))
-	for p := range files {
-		paths = append(paths, p)
-	}
-	sort.Strings(paths)
-
 	docSeeded := false
-	for _, p := range paths {
+	for _, p := range slices.Sorted(maps.Keys(files)) {
 		if p == ManifestFile || strings.HasPrefix(p, ".") {
 			continue
 		}
@@ -668,7 +664,7 @@ func ComputeFileSyncDelta(previous, next map[string][]byte) FileSyncDelta {
 			delta.Delete = append(delta.Delete, path)
 		}
 	}
-	sort.Strings(delta.Delete)
+	slices.Sort(delta.Delete)
 	return delta
 }
 
@@ -878,7 +874,7 @@ func (c *CollabRoomCache) DirtyRoomsDue(nowMS int64) []string {
 			due = append(due, noteID)
 		}
 	}
-	sort.Strings(due)
+	slices.Sort(due)
 	return due
 }
 
@@ -891,7 +887,7 @@ func (c *CollabRoomCache) AllDirtyRooms() []string {
 	for id := range c.dirty {
 		ids = append(ids, id)
 	}
-	sort.Strings(ids)
+	slices.Sort(ids)
 	return ids
 }
 
@@ -1231,7 +1227,7 @@ func (h *PresenceHub) EncodeAll() []byte {
 			items = append(items, namedPresenceRecord{key: k, rec: rec})
 		}
 	}
-	sort.Slice(items, func(i, j int) bool { return items[i].key < items[j].key })
+	slices.SortFunc(items, func(a, b namedPresenceRecord) int { return cmp.Compare(a.key, b.key) })
 	if len(items) == 0 {
 		return nil
 	}
@@ -1299,7 +1295,7 @@ func (h *PresenceHub) EvictStale(nowMS int64) []string {
 	for id := range evictedSet {
 		out = append(out, id)
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out
 }
 
@@ -1313,7 +1309,7 @@ func (h *PresenceHub) evictExpiredLocked(nowMS int64) []string {
 			delete(h.records, id)
 		}
 	}
-	sort.Strings(evicted)
+	slices.Sort(evicted)
 	return evicted
 }
 
@@ -1350,7 +1346,7 @@ func (h *PresenceHub) Snapshot() []protocol.NotePresence {
 			out = append(out, p)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	slices.SortFunc(out, func(a, b protocol.NotePresence) int { return cmp.Compare(a.ID, b.ID) })
 	return out
 }
 

@@ -6,10 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 
@@ -71,12 +71,10 @@ func (s *MemoryKVStore) Delete(plugin, key string) error {
 func (s *MemoryKVStore) Keys(plugin string) []string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	m := s.data[plugin]
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
+	out := slices.Sorted(maps.Keys(s.data[plugin]))
+	if out == nil {
+		return []string{}
 	}
-	sort.Strings(out)
 	return out
 }
 

@@ -1,8 +1,9 @@
 package island
 
 import (
+	"cmp"
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -363,11 +364,14 @@ func localizedIslandText(isEnglish bool, en, zh string) string {
 }
 
 func sortGlanceEntries(entries []glanceEntry) {
-	sort.SliceStable(entries, func(i, j int) bool {
-		if entries[i].pinned != entries[j].pinned {
-			return entries[i].pinned
+	slices.SortStableFunc(entries, func(a, b glanceEntry) int {
+		if a.pinned != b.pinned {
+			if a.pinned {
+				return -1
+			}
+			return 1
 		}
-		return glanceTonePriority(entries[i].row.Tone) < glanceTonePriority(entries[j].row.Tone)
+		return cmp.Compare(glanceTonePriority(a.row.Tone), glanceTonePriority(b.row.Tone))
 	})
 }
 

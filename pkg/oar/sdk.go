@@ -836,8 +836,7 @@ func orientOneRuntime(
 	// Probe account usage at `account` and `models` depths.
 	usage, uErr := rt.AccountUsage(ctx)
 	if uErr != nil {
-		var ae *core.AgentError
-		if errors.As(uErr, &ae) && ae.Kind == core.ErrUnsupported {
+		if ae, ok := errors.AsType[*core.AgentError](uErr); ok && ae.Kind == core.ErrUnsupported {
 			u := core.AccountUsage{Kind: core.AccountUsageUnsupported, Reason: ae.Reason}
 			snap.AccountUsage = &u
 		} else {

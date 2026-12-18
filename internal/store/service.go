@@ -589,8 +589,7 @@ func errSchemaMismatch(report *db.SchemaMismatchReport) *DbError {
 
 // SchemaMismatch extracts the SchemaMismatchReport from err if present.
 func SchemaMismatch(err error) *db.SchemaMismatchReport {
-	var de *DbError
-	if errors.As(err, &de) && de.SchemaReport != nil {
+	if de, ok := errors.AsType[*DbError](err); ok && de.SchemaReport != nil {
 		return de.SchemaReport
 	}
 	if rep, ok := errors.AsType[*db.SchemaMismatchReport](err); ok {
@@ -604,8 +603,7 @@ func IsSchemaMismatch(err error) bool { return SchemaMismatch(err) != nil }
 
 // IsRevisionConflict reports whether err is an optimistic-locking CAS revision conflict.
 func IsRevisionConflict(err error) bool {
-	var de *DbError
-	if errors.As(err, &de) && de.Kind == DbErrRevisionConflict {
+	if de, ok := errors.AsType[*DbError](err); ok && de.Kind == DbErrRevisionConflict {
 		return true
 	}
 	return db.IsRevisionConflict(err)
@@ -613,8 +611,7 @@ func IsRevisionConflict(err error) bool {
 
 // IsNotFound reports whether err represents a missing row or entity.
 func IsNotFound(err error) bool {
-	var de *DbError
-	if errors.As(err, &de) && de.Kind == DbErrNotFound {
+	if de, ok := errors.AsType[*DbError](err); ok && de.Kind == DbErrNotFound {
 		return true
 	}
 	return db.IsNotFound(err)
@@ -622,8 +619,8 @@ func IsNotFound(err error) bool {
 
 // IsRefused reports whether err is a domain refusal (e.g. note move cycle).
 func IsRefused(err error) bool {
-	var de *DbError
-	return errors.As(err, &de) && de.Kind == DbErrRefused
+	de, ok := errors.AsType[*DbError](err)
+	return ok && de.Kind == DbErrRefused
 }
 
 // IsUniqueViolation reports whether err is a SQL unique/PK violation.

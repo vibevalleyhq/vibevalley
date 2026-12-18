@@ -380,9 +380,7 @@ type Note struct {
 
 func (n Note) MarshalJSON() ([]byte, error) {
 	type alias Note
-	cp := alias(n)
-	cp.Versions = NonNilSlice(cp.Versions)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(n))
 }
 
 type NoteFileMeta struct {
@@ -406,8 +404,7 @@ type NoteFileListResult struct {
 
 func (r NoteFileListResult) MarshalJSON() ([]byte, error) {
 	type alias NoteFileListResult
-	r.Files = NonNilSlice(r.Files)
-	return json.Marshal(alias(r))
+	return MarshalNonNilSlices(alias(r))
 }
 
 type NoteFileGetRequest struct {
@@ -445,9 +442,7 @@ type NoteFileWriteRequest struct {
 
 func (r NoteFileWriteRequest) MarshalJSON() ([]byte, error) {
 	type alias NoteFileWriteRequest
-	cp := alias(r)
-	cp.Files = NonNilSlice(cp.Files)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(r))
 }
 
 type NoteFileWriteResult struct {
@@ -460,9 +455,7 @@ type NoteFileWriteResult struct {
 
 func (r NoteFileWriteResult) MarshalJSON() ([]byte, error) {
 	type alias NoteFileWriteResult
-	cp := alias(r)
-	cp.Files = NonNilSlice(cp.Files)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(r))
 }
 
 type NoteFileDeleteRequest struct {
@@ -489,9 +482,7 @@ type NoteTypeInfo struct {
 
 func (i NoteTypeInfo) MarshalJSON() ([]byte, error) {
 	type alias NoteTypeInfo
-	cp := alias(i)
-	cp.References = NonNilSlice(cp.References)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(i))
 }
 
 type NoteTypeReadRequest struct {
@@ -510,9 +501,7 @@ type NoteTypeGuide struct {
 
 func (g NoteTypeGuide) MarshalJSON() ([]byte, error) {
 	type alias NoteTypeGuide
-	cp := alias(g)
-	cp.References = NonNilSlice(cp.References)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(g))
 }
 
 type NoteViewContext struct {
@@ -615,9 +604,7 @@ type NoteEvent struct {
 
 func (f NoteEventFiles) MarshalJSON() ([]byte, error) {
 	type alias NoteEventFiles
-	f.Files = NonNilSlice(f.Files)
-	f.Deleted = NonNilSlice(f.Deleted)
-	return json.Marshal(alias(f))
+	return MarshalNonNilSlices(alias(f))
 }
 
 func (e NoteEvent) MarshalJSON() ([]byte, error) {
@@ -738,8 +725,7 @@ type SuggestionEvent struct {
 
 func (e SuggestionEvent) MarshalJSON() ([]byte, error) {
 	type alias SuggestionEvent
-	e.Suggestions = NonNilSlice(e.Suggestions)
-	return json.Marshal(alias(e))
+	return MarshalNonNilSlices(alias(e))
 }
 
 type NoteSuggestionListInput struct {
@@ -832,8 +818,7 @@ type NoteCommentReply struct {
 
 func (r NoteCommentReply) MarshalJSON() ([]byte, error) {
 	type alias NoteCommentReply
-	r.Mentions = NonNilSlice(r.Mentions)
-	return json.Marshal(alias(r))
+	return MarshalNonNilSlices(alias(r))
 }
 
 // NoteCommentThread represents a persistent inline text comment anchored to a DocBlock
@@ -863,9 +848,7 @@ type NoteCommentThread struct {
 
 func (t NoteCommentThread) MarshalJSON() ([]byte, error) {
 	type alias NoteCommentThread
-	t.Mentions = NonNilSlice(t.Mentions)
-	t.Replies = NonNilSlice(t.Replies)
-	return json.Marshal(alias(t))
+	return MarshalNonNilSlices(alias(t))
 }
 
 type NoteCommentListInput struct {
@@ -1081,9 +1064,7 @@ type NoteAnnotationMutationResult struct {
 
 func (r NoteAnnotationMutationResult) MarshalJSON() ([]byte, error) {
 	type alias NoteAnnotationMutationResult
-	cp := alias(r)
-	cp.Annotations = NonNilSlice(cp.Annotations)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(r))
 }
 
 type NoteReviewSyncRequest struct {

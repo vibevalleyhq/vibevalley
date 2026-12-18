@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -116,7 +115,8 @@ func pruneOldMigrationBackups(backupDir string, keep int) {
 	if len(files) <= keep {
 		return
 	}
-	sort.Sort(sort.Reverse(sort.StringSlice(files)))
+	slices.Sort(files)
+	slices.Reverse(files)
 	for _, name := range files[keep:] {
 		_ = os.Remove(filepath.Join(backupDir, name))
 	}

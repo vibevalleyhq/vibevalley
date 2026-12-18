@@ -1,9 +1,10 @@
 package widgets
 
 import (
+	"cmp"
 	"fmt"
 	"hash/maphash"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 
@@ -1024,8 +1025,8 @@ func patienceUniqueAnchors(a, b []string) [][2]int {
 		prev[k] = -1
 	}
 	for k, p := range pairs {
-		idx := sort.Search(len(tails), func(t int) bool {
-			return pairs[tails[t]][1] >= p[1]
+		idx, _ := slices.BinarySearchFunc(tails, p[1], func(tail, target int) int {
+			return cmp.Compare(pairs[tail][1], target)
 		})
 		if idx > 0 {
 			prev[k] = tails[idx-1]

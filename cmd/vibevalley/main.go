@@ -608,8 +608,7 @@ func bootEmbeddedServer(ctx context.Context, app *DesktopApp, opts DesktopOption
 	app.Shell.SetOpeningStep(locales.ShellBootOpeningData)
 	srvApp, err := server.CreateApp(ctx, cfg)
 	if err != nil {
-		var startErr *server.StartError
-		if errors.As(err, &startErr) && startErr.Kind == server.StartErrorKindAlreadyRunning {
+		if startErr, ok := errors.AsType[*server.StartError](err); ok && startErr.Kind == server.StartErrorKindAlreadyRunning {
 			if info, ok := env.AnnouncedInfo(opts.HomeDir); ok && info != nil && info.Url != "" {
 				tok := ""
 				if info.Token != nil {

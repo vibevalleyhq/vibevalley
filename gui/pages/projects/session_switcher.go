@@ -1,8 +1,9 @@
 package projects
 
 import (
+	"cmp"
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -207,20 +208,26 @@ func collectSessionSwitcherEntries(pg *Page, s *shell.Shell) []SessionSwitcherEn
 	}
 	pg.mu.Unlock()
 
-	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].UpdatedAtMs != out[j].UpdatedAtMs {
-			return out[i].UpdatedAtMs > out[j].UpdatedAtMs
+	slices.SortStableFunc(out, func(a, b SessionSwitcherEntry) int {
+		if c := cmp.Compare(b.UpdatedAtMs, a.UpdatedAtMs); c != 0 {
+			return c
 		}
-		if out[i].IsWorking != out[j].IsWorking {
-			return out[i].IsWorking
+		if a.IsWorking != b.IsWorking {
+			if a.IsWorking {
+				return -1
+			}
+			return 1
 		}
-		if out[i].IsActive != out[j].IsActive {
-			return out[i].IsActive
+		if a.IsActive != b.IsActive {
+			if a.IsActive {
+				return -1
+			}
+			return 1
 		}
-		if out[i].RepoName != out[j].RepoName {
-			return out[i].RepoName < out[j].RepoName
-		}
-		return out[i].Title < out[j].Title
+		return cmp.Or(
+			cmp.Compare(a.RepoName, b.RepoName),
+			cmp.Compare(a.Title, b.Title),
+		)
 	})
 	return out
 }
@@ -292,11 +299,11 @@ func filterSessionSwitcherEntries(items []SessionSwitcherEntry, query string) []
 			matches = append(matches, scored{entry: it, score: best, idx: i})
 		}
 	}
-	sort.SliceStable(matches, func(i, j int) bool {
-		if matches[i].score != matches[j].score {
-			return matches[i].score > matches[j].score
-		}
-		return matches[i].idx < matches[j].idx
+	slices.SortStableFunc(matches, func(a, b scored) int {
+		return cmp.Or(
+			cmp.Compare(b.score, a.score),
+			cmp.Compare(a.idx, b.idx),
+		)
 	})
 	out := make([]SessionSwitcherEntry, len(matches))
 	for i, m := range matches {

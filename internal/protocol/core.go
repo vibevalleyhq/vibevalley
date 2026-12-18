@@ -114,17 +114,7 @@ type SpaceState struct {
 
 func (s SpaceState) MarshalJSON() ([]byte, error) {
 	type alias SpaceState
-	cp := alias(s)
-	cp.Issues = NonNilSlice(cp.Issues)
-	cp.Connectors = NonNilSlice(cp.Connectors)
-	cp.Machines = NonNilSlice(cp.Machines)
-	cp.Sessions = NonNilSlice(cp.Sessions)
-	cp.Crons = NonNilSlice(cp.Crons)
-	if cp.Plays != nil && *cp.Plays == nil {
-		empty := map[string]SessionPlay{}
-		cp.Plays = &empty
-	}
-	return json.Marshal(cp)
+	return MarshalNonNilContainers(alias(s))
 }
 
 type BoardSlice struct {
@@ -139,8 +129,7 @@ type BoardSlice struct {
 
 func (s BoardSlice) MarshalJSON() ([]byte, error) {
 	type alias BoardSlice
-	s.Issues = NonNilSlice(s.Issues)
-	return json.Marshal(alias(s))
+	return MarshalNonNilSlices(alias(s))
 }
 
 type SessionsSlice struct {
@@ -152,9 +141,7 @@ type SessionsSlice struct {
 
 func (s SessionsSlice) MarshalJSON() ([]byte, error) {
 	type alias SessionsSlice
-	s.Sessions = NonNilSlice(s.Sessions)
-	s.Machines = NonNilSlice(s.Machines)
-	return json.Marshal(alias(s))
+	return MarshalNonNilSlices(alias(s))
 }
 
 type CollabSlice struct {
@@ -167,8 +154,7 @@ type CollabSlice struct {
 
 func (s CollabSlice) MarshalJSON() ([]byte, error) {
 	type alias CollabSlice
-	s.Connectors = NonNilSlice(s.Connectors)
-	return json.Marshal(alias(s))
+	return MarshalNonNilSlices(alias(s))
 }
 
 // ComputerTakeoverStatus projects active desktop Computer Use takeover or KillSwitch state
@@ -198,8 +184,7 @@ type InboxSlice struct {
 
 func (s InboxSlice) MarshalJSON() ([]byte, error) {
 	type alias InboxSlice
-	s.Items = NonNilSlice(s.Items)
-	return json.Marshal(alias(s))
+	return MarshalNonNilSlices(alias(s))
 }
 
 type OpsSlice struct {
@@ -211,8 +196,7 @@ type OpsSlice struct {
 
 func (s OpsSlice) MarshalJSON() ([]byte, error) {
 	type alias OpsSlice
-	s.Crons = NonNilSlice(s.Crons)
-	return json.Marshal(alias(s))
+	return MarshalNonNilSlices(alias(s))
 }
 
 // FarmSlice is an alias for FarmFrame (the 6th slice in StateFeed).
@@ -578,13 +562,7 @@ type IssueRetroReport struct {
 
 func (r IssueRetroReport) MarshalJSON() ([]byte, error) {
 	type alias IssueRetroReport
-	cp := alias(r)
-	cp.OverdueItems = NonNilSlice(cp.OverdueItems)
-	cp.ReworkItems = NonNilSlice(cp.ReworkItems)
-	cp.ByRepo = NonNilSlice(cp.ByRepo)
-	cp.ByTag = NonNilSlice(cp.ByTag)
-	cp.ByAgent = NonNilSlice(cp.ByAgent)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(r))
 }
 
 type IssueId = string
@@ -799,8 +777,7 @@ type Preview struct {
 
 func (p Preview) MarshalJSON() ([]byte, error) {
 	type alias Preview
-	p.Does = NonNilSlice(p.Does)
-	return json.Marshal(alias(p))
+	return MarshalNonNilSlices(alias(p))
 }
 
 type Applied struct {

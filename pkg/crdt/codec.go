@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
+	"maps"
 	"math"
 	"slices"
-	"sort"
 )
 
 var crdtMagic = [4]byte{'V', 'V', 'C', 'R'}
@@ -250,11 +250,7 @@ func (w *binWriter) value(v Value) {
 			w.value(item)
 		}
 	case KindMap:
-		keys := make([]string, 0, len(v.Map))
-		for k := range v.Map {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
+		keys := slices.Sorted(maps.Keys(v.Map))
 		w.uvarint(uint64(len(keys)))
 		for _, k := range keys {
 			w.str(k)
@@ -357,11 +353,7 @@ func encodePayload(kind byte, st *shallowState, changes []*Change) ([]byte, erro
 		w.bytes(st.frontiers.Encode())
 		w.uvarint(st.lamport)
 
-		textKeys := make([]string, 0, len(st.texts))
-		for k := range st.texts {
-			textKeys = append(textKeys, k)
-		}
-		sort.Strings(textKeys)
+		textKeys := slices.Sorted(maps.Keys(st.texts))
 		w.uvarint(uint64(len(textKeys)))
 		for _, k := range textKeys {
 			w.str(k)

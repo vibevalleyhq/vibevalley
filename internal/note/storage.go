@@ -18,7 +18,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -191,7 +191,7 @@ func writeManifestWithFiles(root *os.Root, manifest *NoteManifest) error {
 			fileList = append(fileList, rel)
 		}
 	}
-	sort.Strings(fileList)
+	slices.Sort(fileList)
 	manifest.Files = fileList
 
 	encoded, err := SerializeManifest(manifest)
@@ -883,7 +883,7 @@ func cleanupAssetCoverFiles(root *os.Root, keepRel string) []string {
 			}
 		}
 	}
-	sort.Strings(deleted)
+	slices.Sort(deleted)
 	return deleted
 }
 

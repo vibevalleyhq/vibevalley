@@ -2,7 +2,6 @@ package settings
 
 import (
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -1098,7 +1097,7 @@ func BuildMonoFontOptions(hostFonts []string, current string) []MonoFontOption {
 			rest = append(rest, n)
 		}
 	}
-	sort.Strings(rest)
+	slices.Sort(rest)
 	for _, n := range rest {
 		seen[n] = true
 		out = append(out, MonoFontOption{Value: n, Installed: true})

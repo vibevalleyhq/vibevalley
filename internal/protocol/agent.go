@@ -119,10 +119,7 @@ type MCPServerStdio struct {
 
 func (s MCPServerStdio) MarshalJSON() ([]byte, error) {
 	type alias MCPServerStdio
-	cp := alias(s)
-	cp.Args = NonNilSlice(cp.Args)
-	cp.Env = NonNilMap(cp.Env)
-	return json.Marshal(cp)
+	return MarshalNonNilContainers(alias(s))
 }
 
 type MCPServerHTTP struct {
@@ -133,9 +130,7 @@ type MCPServerHTTP struct {
 
 func (s MCPServerHTTP) MarshalJSON() ([]byte, error) {
 	type alias MCPServerHTTP
-	cp := alias(s)
-	cp.Headers = NonNilMap(cp.Headers)
-	return json.Marshal(cp)
+	return MarshalNonNilContainers(alias(s))
 }
 
 type MCPServerType string
@@ -483,11 +478,7 @@ type AgentTemplate struct {
 
 func (t AgentTemplate) MarshalJSON() ([]byte, error) {
 	type alias AgentTemplate
-	cp := alias(t)
-	cp.Tags = NonNilSlice(cp.Tags)
-	cp.Skills = NonNilSlice(cp.Skills)
-	cp.Installed = NonNilSlice(cp.Installed)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(t))
 }
 
 type AgentValidateRequest struct {
@@ -496,9 +487,7 @@ type AgentValidateRequest struct {
 
 func (r AgentValidateRequest) MarshalJSON() ([]byte, error) {
 	type alias AgentValidateRequest
-	cp := alias(r)
-	cp.Agents = NonNilSlice(cp.Agents)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(r))
 }
 
 type AgentValidation struct {
@@ -508,9 +497,7 @@ type AgentValidation struct {
 
 func (v AgentValidation) MarshalJSON() ([]byte, error) {
 	type alias AgentValidation
-	cp := alias(v)
-	cp.Problems = NonNilSlice(cp.Problems)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(v))
 }
 
 type Skill struct {
@@ -560,9 +547,7 @@ type RecallPreview struct {
 
 func (p RecallPreview) MarshalJSON() ([]byte, error) {
 	type alias RecallPreview
-	cp := alias(p)
-	cp.Lines = NonNilSlice(cp.Lines)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(p))
 }
 
 type MemoryKind string
@@ -709,10 +694,7 @@ type MemorySearch struct {
 
 func (s MemorySearch) MarshalJSON() ([]byte, error) {
 	type alias MemorySearch
-	cp := alias(s)
-	cp.Found = NonNilSlice(cp.Found)
-	cp.Coverage = NonNilSlice(cp.Coverage)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(s))
 }
 
 type MemoryList struct {
@@ -722,10 +704,7 @@ type MemoryList struct {
 
 func (l MemoryList) MarshalJSON() ([]byte, error) {
 	type alias MemoryList
-	cp := alias(l)
-	cp.Memories = NonNilSlice(cp.Memories)
-	cp.Sources = NonNilSlice(cp.Sources)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(l))
 }
 
 type MemoryListInput struct {
@@ -843,9 +822,7 @@ type ProviderModel struct {
 
 func (m ProviderModel) MarshalJSON() ([]byte, error) {
 	type alias ProviderModel
-	cp := alias(m)
-	cp.Capabilities = NonNilSlice(cp.Capabilities)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(m))
 }
 
 type ProviderConnectionAdapter string
@@ -1039,9 +1016,7 @@ type ProviderConnection struct {
 
 func (c ProviderConnection) MarshalJSON() ([]byte, error) {
 	type alias ProviderConnection
-	cp := alias(c)
-	cp.Models = NonNilSlice(cp.Models)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(c))
 }
 
 type ProviderBinding struct {
@@ -1116,9 +1091,7 @@ type ProviderScenePolicy struct {
 
 func (p ProviderScenePolicy) MarshalJSON() ([]byte, error) {
 	type alias ProviderScenePolicy
-	cp := alias(p)
-	cp.Fallbacks = NonNilSlice(cp.Fallbacks)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(p))
 }
 
 type ProviderStatus struct {
@@ -1141,10 +1114,7 @@ type ProviderStatus struct {
 
 func (s ProviderStatus) MarshalJSON() ([]byte, error) {
 	type alias ProviderStatus
-	cp := alias(s)
-	cp.Connections = NonNilSlice(cp.Connections)
-	cp.ScenePolicies = NonNilSlice(cp.ScenePolicies)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(s))
 }
 
 func (s *ProviderStatus) UnmarshalJSON(data []byte) error {
@@ -1193,10 +1163,7 @@ type ProviderUpdate struct {
 
 func (u ProviderUpdate) MarshalJSON() ([]byte, error) {
 	type alias ProviderUpdate
-	cp := alias(u)
-	cp.Connections = NonNilSlice(cp.Connections)
-	cp.ScenePolicies = NonNilSlice(cp.ScenePolicies)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(u))
 }
 
 type ProviderVerifyRequest struct {
@@ -1229,7 +1196,5 @@ type ProviderVoiceListing struct {
 
 func (l ProviderVoiceListing) MarshalJSON() ([]byte, error) {
 	type alias ProviderVoiceListing
-	cp := alias(l)
-	cp.Voices = NonNilSlice(cp.Voices)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(l))
 }

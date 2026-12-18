@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"sort"
 	"strings"
 	"testing"
 
@@ -242,7 +241,7 @@ func assertSQLiteSchemaParity(t *testing.T, db *sql.DB, want SchemaManifest) {
 		}
 	}
 	if len(missing) > 0 {
-		sort.Strings(missing)
+		slices.Sort(missing)
 		t.Fatalf("missing baseline tables from schema manifest: %v (actual=%d, baseline=%d)", missing, len(actualCore), len(want.Tables))
 	}
 
@@ -271,13 +270,7 @@ func assertSQLiteSchemaParity(t *testing.T, db *sql.DB, want SchemaManifest) {
 	}
 
 	// Verify columns, indexes, and foreign keys for all 37 tables
-	tableNames := make([]string, 0, len(want.Tables))
-	for name := range want.Tables {
-		tableNames = append(tableNames, name)
-	}
-	sort.Strings(tableNames)
-
-	for _, tbl := range tableNames {
+	for _, tbl := range slices.Sorted(maps.Keys(want.Tables)) {
 		wantTbl := want.Tables[tbl]
 
 		// Columns via PRAGMA table_info
@@ -430,12 +423,7 @@ func diffJSON(path string, want, got any, out *[]string) {
 		for k := range g {
 			keys[k] = struct{}{}
 		}
-		sorted := make([]string, 0, len(keys))
-		for k := range keys {
-			sorted = append(sorted, k)
-		}
-		sort.Strings(sorted)
-		for _, k := range sorted {
+		for _, k := range slices.Sorted(maps.Keys(keys)) {
 			wv, wok := w[k]
 			gv, gok := g[k]
 			if !wok {

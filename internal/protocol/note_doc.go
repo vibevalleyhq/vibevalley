@@ -140,8 +140,7 @@ type DocChartSeries struct {
 
 func (s DocChartSeries) MarshalJSON() ([]byte, error) {
 	type alias DocChartSeries
-	s.Data = NonNilSlice(s.Data)
-	return json.Marshal(alias(s))
+	return MarshalNonNilSlices(alias(s))
 }
 
 type BlockKindType string
@@ -210,8 +209,7 @@ type BlockKpi struct {
 
 func (b BlockKpi) MarshalJSON() ([]byte, error) {
 	type alias BlockKpi
-	b.Items = NonNilSlice(b.Items)
-	return json.Marshal(alias(b))
+	return MarshalNonNilSlices(alias(b))
 }
 
 type BlockChart struct {
@@ -223,9 +221,7 @@ type BlockChart struct {
 
 func (b BlockChart) MarshalJSON() ([]byte, error) {
 	type alias BlockChart
-	b.Labels = NonNilSlice(b.Labels)
-	b.Series = NonNilSlice(b.Series)
-	return json.Marshal(alias(b))
+	return MarshalNonNilSlices(alias(b))
 }
 
 type BlockDiagram struct {
@@ -300,14 +296,7 @@ type BlockTable struct {
 
 func (b BlockTable) MarshalJSON() ([]byte, error) {
 	type alias BlockTable
-	b.Headers = NonNilSlice(b.Headers)
-	rows := NonNilSlice(b.Rows)
-	normRows := make([][]string, len(rows))
-	for i, r := range rows {
-		normRows[i] = NonNilSlice(r)
-	}
-	b.Rows = normRows
-	return json.Marshal(alias(b))
+	return MarshalNonNilSlices(alias(b))
 }
 
 type BlockBookmark struct {
@@ -579,9 +568,7 @@ type DocView struct {
 
 func (v DocView) MarshalJSON() ([]byte, error) {
 	type alias DocView
-	v.Blocks = NonNilSlice(v.Blocks)
-	v.ExtractedLinks = NonNilSlice(v.ExtractedLinks)
-	return json.Marshal(alias(v))
+	return MarshalNonNilSlices(alias(v))
 }
 
 type NoteDocViewRequest struct {
@@ -825,8 +812,7 @@ type NoteDocApplyOpsRequest struct {
 
 func (r NoteDocApplyOpsRequest) MarshalJSON() ([]byte, error) {
 	type alias NoteDocApplyOpsRequest
-	r.Ops = NonNilSlice(r.Ops)
-	return json.Marshal(alias(r))
+	return MarshalNonNilSlices(alias(r))
 }
 
 type CanvasFramePlacement string
@@ -1011,10 +997,7 @@ type NoteCanvasDrawFlowchartRequest struct {
 
 func (r NoteCanvasDrawFlowchartRequest) MarshalJSON() ([]byte, error) {
 	type alias NoteCanvasDrawFlowchartRequest
-	cp := alias(r)
-	cp.Nodes = NonNilSlice(cp.Nodes)
-	cp.Edges = NonNilSlice(cp.Edges)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(r))
 }
 
 type NoteCanvasAddStickyRequest struct {
@@ -1061,9 +1044,7 @@ type NoteCanvasMutationResult struct {
 
 func (r NoteCanvasMutationResult) MarshalJSON() ([]byte, error) {
 	type alias NoteCanvasMutationResult
-	cp := alias(r)
-	cp.CreatedIds = NonNilSlice(cp.CreatedIds)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(r))
 }
 
 type NoteCanvasMeetingWrapUpRequest struct {
@@ -1088,9 +1069,7 @@ type NoteCanvasMeetingWrapUpResult struct {
 
 func (r NoteCanvasMeetingWrapUpResult) MarshalJSON() ([]byte, error) {
 	type alias NoteCanvasMeetingWrapUpResult
-	cp := alias(r)
-	cp.CreatedIssues = NonNilSlice(cp.CreatedIssues)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(r))
 }
 
 type NoteCanvasApplyTemplateRequest struct {
@@ -1115,11 +1094,7 @@ type NoteCanvasApplyTemplateResult struct {
 
 func (r NoteCanvasApplyTemplateResult) MarshalJSON() ([]byte, error) {
 	type alias NoteCanvasApplyTemplateResult
-	cp := alias(r)
-	cp.FrameIds = NonNilSlice(cp.FrameIds)
-	cp.CreatedIds = NonNilSlice(cp.CreatedIds)
-	cp.MovedIds = NonNilSlice(cp.MovedIds)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(r))
 }
 
 type CanvasPatchOpKind string
@@ -1159,9 +1134,7 @@ type NoteCanvasPatchRequest struct {
 
 func (r NoteCanvasPatchRequest) MarshalJSON() ([]byte, error) {
 	type alias NoteCanvasPatchRequest
-	cp := alias(r)
-	cp.Ops = NonNilSlice(cp.Ops)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(r))
 }
 
 // ============================================================================

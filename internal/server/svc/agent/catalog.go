@@ -1,12 +1,13 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,12 +39,7 @@ func (a *Service) templateListLocked() []protocol.AgentTemplate {
 		tpl.Installed = protocol.NonNilSlice(installedByTpl[tpl.Id])
 		out = append(out, tpl)
 	}
-	addedIDs := make([]string, 0, len(a.addedTemplates))
-	for id := range a.addedTemplates {
-		addedIDs = append(addedIDs, id)
-	}
-	sort.Strings(addedIDs)
-	for _, id := range addedIDs {
+	for _, id := range slices.Sorted(maps.Keys(a.addedTemplates)) {
 		tpl := a.addedTemplates[id]
 		tpl.Installed = protocol.NonNilSlice(installedByTpl[tpl.Id])
 		out = append(out, tpl)
@@ -190,7 +186,7 @@ func (a *Service) SkillList(ctx context.Context) []protocol.Skill {
 	for _, sk := range byID {
 		out = append(out, sk)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Id < out[j].Id })
+	slices.SortFunc(out, func(a, b protocol.Skill) int { return cmp.Compare(a.Id, b.Id) })
 	return out
 }
 

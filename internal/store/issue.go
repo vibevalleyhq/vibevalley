@@ -1,12 +1,13 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"math"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -446,7 +447,7 @@ func listBoardWindowOn(ctx context.Context, exec db.Executor, keepClosed int, in
 	for _, iss := range byID {
 		out = append(out, iss)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Number < out[j].Number })
+	slices.SortFunc(out, func(a, b protocol.Issue) int { return cmp.Compare(a.Number, b.Number) })
 	if err := hydrateIssueLinks(ctx, exec, out); err != nil {
 		return nil, err
 	}

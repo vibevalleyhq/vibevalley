@@ -178,8 +178,8 @@ func IsRetryableError(err error) bool {
 	if _, ok := errors.AsType[net.Error](err); ok {
 		return true
 	}
-	var opErr *net.OpError
-	return errors.As(err, &opErr)
+	_, ok := errors.AsType[*net.OpError](err)
+	return ok
 }
 
 // SleepContext sleeps for d or returns NewCancelledError() immediately if ctx is cancelled.

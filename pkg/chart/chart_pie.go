@@ -1,9 +1,10 @@
 package chart
 
 import (
+	"cmp"
 	"fmt"
 	"math"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -323,11 +324,8 @@ func spreadCallouts(items []calloutItem, minY, maxY, minGap float64) {
 	if len(items) == 0 {
 		return
 	}
-	sort.Slice(items, func(i, j int) bool {
-		if items[i].targetY != items[j].targetY {
-			return items[i].targetY < items[j].targetY
-		}
-		return items[i].mid < items[j].mid
+	slices.SortFunc(items, func(a, b calloutItem) int {
+		return cmp.Or(cmp.Compare(a.targetY, b.targetY), cmp.Compare(a.mid, b.mid))
 	})
 
 	items[0].targetY = clampFloat(items[0].targetY, minY, maxY)

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -1156,8 +1155,8 @@ func MilestonesOf(
 	}
 
 	// Oldest first; at the same moment, preserve earlier story step first.
-	sort.SliceStable(out, func(i, j int) bool {
-		return out[i].At < out[j].At
+	slices.SortStableFunc(out, func(a, b protocol.Milestone) int {
+		return cmp.Compare(a.At, b.At)
 	})
 
 	var spent *protocol.Spent

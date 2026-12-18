@@ -1,8 +1,9 @@
 package pool
 
 import (
+	"cmp"
 	"maps"
-	"sort"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -164,11 +165,14 @@ func (r *MachineRegistry) List() []MachineDescriptor {
 	for _, m := range tbl.machines {
 		out = append(out, m.Descriptor())
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Local != out[j].Local {
-			return out[i].Local
+	slices.SortFunc(out, func(a, b MachineDescriptor) int {
+		if a.Local != b.Local {
+			if a.Local {
+				return -1
+			}
+			return 1
 		}
-		return out[i].MachineID < out[j].MachineID
+		return cmp.Compare(a.MachineID, b.MachineID)
 	})
 	return out
 }
@@ -196,14 +200,10 @@ func (r *MachineRegistry) ResolveLocalOrAny(runtimeID string) (Machine, oarcore.
 			return local, rt
 		}
 	}
-	ids := make([]string, 0, len(tbl.machines))
-	for id := range tbl.machines {
-		if id != LocalMachineID {
-			ids = append(ids, id)
+	for _, id := range slices.Sorted(maps.Keys(tbl.machines)) {
+		if id == LocalMachineID {
+			continue
 		}
-	}
-	sort.Strings(ids)
-	for _, id := range ids {
 		m := tbl.machines[id]
 		if m.Descriptor().Status != protocol.MachineStatusOnline {
 			continue
@@ -227,11 +227,14 @@ func (r *MachineRegistry) AllRuntimes() []MachineRuntimePair {
 	for _, m := range tbl.machines {
 		entries = append(entries, entry{desc: m.Descriptor(), runtimes: m.Runtimes()})
 	}
-	sort.Slice(entries, func(i, j int) bool {
-		if entries[i].desc.Local != entries[j].desc.Local {
-			return entries[i].desc.Local
+	slices.SortFunc(entries, func(a, b entry) int {
+		if a.desc.Local != b.desc.Local {
+			if a.desc.Local {
+				return -1
+			}
+			return 1
 		}
-		return entries[i].desc.MachineID < entries[j].desc.MachineID
+		return cmp.Compare(a.desc.MachineID, b.desc.MachineID)
 	})
 	var out []MachineRuntimePair
 	for _, e := range entries {

@@ -744,6 +744,6 @@ func (l *mossSessionLeg) handleTick() (SessionEnd, error, bool) {
 }
 
 func isWireCancelled(err error) bool {
-	var we *WireError
-	return errors.As(err, &we) && we.Cancelled
+	we, ok := errors.AsType[*WireError](err)
+	return ok && we.Cancelled
 }

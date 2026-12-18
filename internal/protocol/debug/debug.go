@@ -72,9 +72,7 @@ type DebugTimelinePage struct {
 
 func (p DebugTimelinePage) MarshalJSON() ([]byte, error) {
 	type alias DebugTimelinePage
-	cp := alias(p)
-	cp.Events = protocol.NonNilSlice(cp.Events)
-	return json.Marshal(cp)
+	return protocol.MarshalNonNilSlices(alias(p))
 }
 
 type DebugTrajectoryKind string
@@ -127,9 +125,7 @@ type DebugTrajectoryRawEntry struct {
 
 func (e DebugTrajectoryRawEntry) MarshalJSON() ([]byte, error) {
 	type alias DebugTrajectoryRawEntry
-	cp := alias(e)
-	cp.AgentPath = protocol.NonNilSlice(cp.AgentPath)
-	return json.Marshal(cp)
+	return protocol.MarshalNonNilSlices(alias(e))
 }
 
 type DebugTrajectoryTurn struct {
@@ -147,12 +143,7 @@ type DebugTrajectoryTurn struct {
 
 func (t DebugTrajectoryTurn) MarshalJSON() ([]byte, error) {
 	type alias DebugTrajectoryTurn
-	cp := alias(t)
-	cp.Events = protocol.NonNilSlice(cp.Events)
-	cp.RawEntries = protocol.NonNilSlice(cp.RawEntries)
-	cp.SilentErrors = protocol.NonNilSlice(cp.SilentErrors)
-	cp.TraceIds = protocol.NonNilSlice(cp.TraceIds)
-	return json.Marshal(cp)
+	return protocol.MarshalNonNilSlices(alias(t))
 }
 
 type DebugTrajectorySubagentNode struct {
@@ -172,9 +163,7 @@ type DebugTrajectorySubagentNode struct {
 
 func (n DebugTrajectorySubagentNode) MarshalJSON() ([]byte, error) {
 	type alias DebugTrajectorySubagentNode
-	cp := alias(n)
-	cp.TraceIds = protocol.NonNilSlice(cp.TraceIds)
-	return json.Marshal(cp)
+	return protocol.MarshalNonNilSlices(alias(n))
 }
 
 type DebugTrajectoryDetail struct {
@@ -188,11 +177,7 @@ type DebugTrajectoryDetail struct {
 
 func (d DebugTrajectoryDetail) MarshalJSON() ([]byte, error) {
 	type alias DebugTrajectoryDetail
-	cp := alias(d)
-	cp.Turns = protocol.NonNilSlice(cp.Turns)
-	cp.SubagentPaths = protocol.NonNilSlice(cp.SubagentPaths)
-	cp.SubagentNodes = protocol.NonNilSlice(cp.SubagentNodes)
-	return json.Marshal(cp)
+	return protocol.MarshalNonNilSlices(alias(d))
 }
 
 type DebugTrajectoryGetRequest struct {
@@ -245,9 +230,7 @@ type DebugOverview struct {
 
 func (o DebugOverview) MarshalJSON() ([]byte, error) {
 	type alias DebugOverview
-	cp := alias(o)
-	cp.Runtimes = protocol.NonNilSlice(cp.Runtimes)
-	return json.Marshal(cp)
+	return protocol.MarshalNonNilSlices(alias(o))
 }
 
 type DebugGraphClient struct {
@@ -260,10 +243,7 @@ type DebugGraphClient struct {
 
 func (c DebugGraphClient) MarshalJSON() ([]byte, error) {
 	type alias DebugGraphClient
-	cp := alias(c)
-	cp.Watches = protocol.NonNilSlice(cp.Watches)
-	cp.Subscriptions = protocol.NonNilSlice(cp.Subscriptions)
-	return json.Marshal(cp)
+	return protocol.MarshalNonNilSlices(alias(c))
 }
 
 type DebugGraphSession struct {
@@ -283,10 +263,7 @@ type DebugGraph struct {
 
 func (g DebugGraph) MarshalJSON() ([]byte, error) {
 	type alias DebugGraph
-	cp := alias(g)
-	cp.Clients = protocol.NonNilSlice(cp.Clients)
-	cp.Sessions = protocol.NonNilSlice(cp.Sessions)
-	return json.Marshal(cp)
+	return protocol.MarshalNonNilSlices(alias(g))
 }
 
 type DebugCacheStat struct {
@@ -343,11 +320,7 @@ type DebugCollabNoteState struct {
 
 func (s DebugCollabNoteState) MarshalJSON() ([]byte, error) {
 	type alias DebugCollabNoteState
-	cp := alias(s)
-	cp.FrontierIds = protocol.NonNilSlice(cp.FrontierIds)
-	cp.VvEntries = protocol.NonNilSlice(cp.VvEntries)
-	cp.Presence = protocol.NonNilSlice(cp.Presence)
-	return json.Marshal(cp)
+	return protocol.MarshalNonNilSlices(alias(s))
 }
 
 type DebugStateCache struct {
@@ -361,12 +334,7 @@ type DebugStateCache struct {
 
 func (c DebugStateCache) MarshalJSON() ([]byte, error) {
 	type alias DebugStateCache
-	cp := alias(c)
-	cp.SliceSeqs = protocol.NonNilMap(cp.SliceSeqs)
-	cp.SliceWatchers = protocol.NonNilMap(cp.SliceWatchers)
-	cp.Caches = protocol.NonNilSlice(cp.Caches)
-	cp.Collab = protocol.NonNilSlice(cp.Collab)
-	return json.Marshal(cp)
+	return protocol.MarshalNonNilContainers(alias(c))
 }
 
 type DebugOverrideConfig struct {
@@ -385,9 +353,7 @@ type DebugBundleResult struct {
 
 func (r DebugBundleResult) MarshalJSON() ([]byte, error) {
 	type alias DebugBundleResult
-	cp := alias(r)
-	cp.Files = protocol.NonNilSlice(cp.Files)
-	return json.Marshal(cp)
+	return protocol.MarshalNonNilSlices(alias(r))
 }
 
 type DebugRouteTab struct {
@@ -515,7 +481,5 @@ type DebugSnapshot struct {
 
 func (s DebugSnapshot) MarshalJSON() ([]byte, error) {
 	type alias DebugSnapshot
-	cp := alias(s)
-	cp.RecentTimeline = protocol.NonNilSlice(cp.RecentTimeline)
-	return json.Marshal(cp)
+	return protocol.MarshalNonNilSlices(alias(s))
 }

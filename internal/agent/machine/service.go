@@ -3,10 +3,11 @@
 package machine
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -240,7 +241,7 @@ func (s *Service) List() []protocol.MachineInfo {
 	}
 	s.remotesMu.RUnlock()
 
-	sort.Slice(remotes, func(i, j int) bool { return remotes[i].Id < remotes[j].Id })
+	slices.SortFunc(remotes, func(a, b protocol.MachineInfo) int { return cmp.Compare(a.Id, b.Id) })
 	out := make([]protocol.MachineInfo, 0, 1+len(remotes))
 	out = append(out, s.localInfo())
 	return append(out, remotes...)

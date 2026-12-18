@@ -1,8 +1,9 @@
 package island
 
 import (
+	"cmp"
 	"math"
-	"sort"
+	"slices"
 	"time"
 
 	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
@@ -143,11 +144,11 @@ func CompactAvatars(rows []hostproto.HostIslandGlanceRow, limit int) []hostproto
 	for i, r := range rows {
 		ordered[i] = indexed{idx: i, rank: rankOf(r), row: r}
 	}
-	sort.SliceStable(ordered, func(i, j int) bool {
-		if ordered[i].rank != ordered[j].rank {
-			return ordered[i].rank < ordered[j].rank
-		}
-		return ordered[i].idx < ordered[j].idx
+	slices.SortStableFunc(ordered, func(a, b indexed) int {
+		return cmp.Or(
+			cmp.Compare(a.rank, b.rank),
+			cmp.Compare(a.idx, b.idx),
+		)
 	})
 
 	picked := make([]hostproto.HostIslandGlanceRow, 0, limit)

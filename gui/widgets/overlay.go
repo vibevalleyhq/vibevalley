@@ -1,7 +1,8 @@
 package widgets
 
 import (
-	"sort"
+	"cmp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -515,11 +516,11 @@ func FilterCommandsWith(items []CommandItem, query string, extraScore func(hayst
 			matches = append(matches, scored{item: it, score: best, idx: i})
 		}
 	}
-	sort.Slice(matches, func(i, j int) bool {
-		if matches[i].score != matches[j].score {
-			return matches[i].score > matches[j].score
-		}
-		return matches[i].idx < matches[j].idx
+	slices.SortFunc(matches, func(a, b scored) int {
+		return cmp.Or(
+			cmp.Compare(b.score, a.score),
+			cmp.Compare(a.idx, b.idx),
+		)
 	})
 	out := make([]CommandItem, len(matches))
 	for i, m := range matches {

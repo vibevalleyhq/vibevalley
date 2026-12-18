@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -108,12 +108,7 @@ func ingestFilesIntoDoc(doc *CollabDoc, files map[string][]byte, existingPaths m
 			_ = doc.DeleteStoreEntry(deletedPath)
 		}
 	}
-	paths := make([]string, 0, len(files))
-	for p := range files {
-		paths = append(paths, p)
-	}
-	sort.Strings(paths)
-	for _, p := range paths {
+	for _, p := range slices.Sorted(maps.Keys(files)) {
 		if err := upsertSingleFileInDoc(doc, p, guessMIME(p, files[p]), files[p]); err != nil {
 			return err
 		}

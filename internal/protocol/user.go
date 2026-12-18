@@ -307,9 +307,7 @@ type RemoteStatus struct {
 
 func (s RemoteStatus) MarshalJSON() ([]byte, error) {
 	type alias RemoteStatus
-	cp := alias(s)
-	cp.Devices = NonNilSlice(cp.Devices)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(s))
 }
 
 type RemoteEnableRequest struct {
@@ -722,10 +720,7 @@ type SettingsStatus struct {
 
 func (s SettingsStatus) MarshalJSON() ([]byte, error) {
 	type alias SettingsStatus
-	cp := alias(s)
-	cp.Readiness = NonNilMap(cp.Readiness)
-	cp.MemorySources = NonNilSlice(cp.MemorySources)
-	return json.Marshal(cp)
+	return MarshalNonNilContainers(alias(s))
 }
 
 type MemorySourceUpdate struct {

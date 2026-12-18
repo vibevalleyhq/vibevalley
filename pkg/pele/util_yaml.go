@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -959,8 +959,14 @@ func IsUnicodeLetter(code rune) bool {
 	}
 	unicodeOnce.Do(initUnicodeTable)
 	c := uint16(code)
-	idx := sort.Search(len(unicodeTable), func(i int) bool {
-		return unicodeTable[i].hi >= c
+	_, ok := slices.BinarySearchFunc(unicodeTable, c, func(r u16Range, target uint16) int {
+		if r.hi < target {
+			return -1
+		}
+		if r.lo > target {
+			return 1
+		}
+		return 0
 	})
-	return idx < len(unicodeTable) && unicodeTable[idx].lo <= c
+	return ok
 }

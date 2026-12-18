@@ -4,8 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -631,12 +632,7 @@ func ExtractBaseLinks(files map[string][]byte) []protocol.NoteLinkRef {
 			if row.AnnotationRef != nil {
 				pushLink(protocol.EntityKindNote, string(row.AnnotationRef.NoteId))
 			}
-			keys := make([]string, 0, len(row.Cells))
-			for k := range row.Cells {
-				keys = append(keys, k)
-			}
-			sort.Strings(keys)
-			for _, k := range keys {
+			for _, k := range slices.Sorted(maps.Keys(row.Cells)) {
 				cell := row.Cells[k]
 				switch cell.Tag {
 				case protocol.BaseCellValueTagNoteRef:

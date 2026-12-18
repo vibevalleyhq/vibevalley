@@ -263,14 +263,13 @@ func TestProcessAndGit(t *testing.T) {
 	}
 
 	_, err = Command("sh", "-c", "sleep 5").ProcessGroup(true).Timeout(40 * time.Millisecond).Output(context.Background())
-	var pe *ProcessError
-	if !errors.As(err, &pe) || !pe.IsTimeout() {
+	if pe, ok := errors.AsType[*ProcessError](err); !ok || !pe.IsTimeout() {
 		t.Fatalf("expected ProcessErrTimeout, got %v", err)
 	}
 
 	// Process trapping SIGTERM in a process group is still reaped via WaitDelay + SIGKILL.
 	_, err = Command("sh", "-c", "trap '' TERM; sleep 5").ProcessGroup(true).Timeout(40 * time.Millisecond).Output(context.Background())
-	if !errors.As(err, &pe) || !pe.IsTimeout() {
+	if pe, ok := errors.AsType[*ProcessError](err); !ok || !pe.IsTimeout() {
 		t.Fatalf("expected ProcessErrTimeout for SIGTERM-trapping child, got %v", err)
 	}
 
@@ -281,7 +280,7 @@ func TestProcessAndGit(t *testing.T) {
 		cancel()
 	}()
 	_, err = Command("sh", "-c", "sleep 5").ProcessGroup(true).Output(cancelCtx)
-	if !errors.As(err, &pe) || !pe.IsCancelled() {
+	if pe, ok := errors.AsType[*ProcessError](err); !ok || !pe.IsCancelled() {
 		t.Fatalf("expected ProcessErrCancelled, got %v", err)
 	}
 

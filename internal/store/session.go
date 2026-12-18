@@ -1,12 +1,13 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"math"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 
@@ -805,7 +806,7 @@ func (s *SessionService) DrainPassiveContext(ctx context.Context, sessionID stri
 	if err != nil {
 		return nil, err
 	}
-	sort.Slice(items, func(i, j int) bool { return items[i].ID < items[j].ID })
+	slices.SortFunc(items, func(a, b MailboxEntry) int { return cmp.Compare(a.ID, b.ID) })
 	return items, nil
 }
 
@@ -839,7 +840,7 @@ func (s *SessionService) ClaimPendingIssueComments(ctx context.Context, sessionI
 	if err != nil {
 		return nil, err
 	}
-	sort.Slice(items, func(i, j int) bool { return items[i].ID < items[j].ID })
+	slices.SortFunc(items, func(a, b MailboxEntry) int { return cmp.Compare(a.ID, b.ID) })
 	return items, nil
 }
 
@@ -1220,14 +1221,12 @@ func (s *SessionService) RunsForSessions(ctx context.Context, sessionIDs []strin
 	if err != nil {
 		return nil, err
 	}
-	sort.Slice(all, func(i, j int) bool {
-		if all[i].StartedAt != all[j].StartedAt {
-			return all[i].StartedAt < all[j].StartedAt
-		}
-		if len(all[i].Id) != len(all[j].Id) {
-			return len(all[i].Id) < len(all[j].Id)
-		}
-		return all[i].Id < all[j].Id
+	slices.SortFunc(all, func(a, b protocol.Run) int {
+		return cmp.Or(
+			cmp.Compare(a.StartedAt, b.StartedAt),
+			cmp.Compare(len(a.Id), len(b.Id)),
+			cmp.Compare(a.Id, b.Id),
+		)
 	})
 	return all, nil
 }

@@ -1,10 +1,10 @@
 package canvas
 
 import (
+	"cmp"
 	"encoding/json"
 	"math"
 	"slices"
-	"sort"
 	"strings"
 )
 
@@ -338,11 +338,8 @@ func (d *BoardDoc) MatchElementIDs(query string) []string {
 
 // SortByZ sorts elements stably by (z, id).
 func (d *BoardDoc) SortByZ() {
-	sort.Slice(d.Elements, func(i, j int) bool {
-		if d.Elements[i].Z != d.Elements[j].Z {
-			return d.Elements[i].Z < d.Elements[j].Z
-		}
-		return d.Elements[i].ID < d.Elements[j].ID
+	slices.SortFunc(d.Elements, func(a, b ElementRecord) int {
+		return cmp.Or(cmp.Compare(a.Z, b.Z), cmp.Compare(a.ID, b.ID))
 	})
 }
 

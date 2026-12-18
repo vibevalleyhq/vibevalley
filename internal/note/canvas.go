@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"sort"
+	"slices"
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -402,13 +402,13 @@ func DrawFlowchart(doc *canvas.BoardDoc, req protocol.NoteCanvasDrawFlowchartReq
 			label = new(*e.Label)
 		}
 		arrow := canvas.NewElementRecord(canvas.ElementID(arrowID), &canvas.ArrowElement{
-			From:        canvas.BoundEndpoint(canvas.ElementID(boardIDByInput[strings.TrimSpace(e.From)]), nil),
-			To:          canvas.BoundEndpoint(canvas.ElementID(boardIDByInput[strings.TrimSpace(e.To)]), nil),
-			Label:       label,
-			Curve:       canvas.ArrowSmooth,
-			Style:       canvas.StrokeSolid,
-			StartHead:   canvas.ArrowHeadNone,
-			EndHead:     canvas.ArrowHeadArrow,
+			From:      canvas.BoundEndpoint(canvas.ElementID(boardIDByInput[strings.TrimSpace(e.From)]), nil),
+			To:        canvas.BoundEndpoint(canvas.ElementID(boardIDByInput[strings.TrimSpace(e.To)]), nil),
+			Label:     label,
+			Curve:     canvas.ArrowSmooth,
+			Style:     canvas.StrokeSolid,
+			StartHead: canvas.ArrowHeadNone,
+			EndHead:   canvas.ArrowHeadArrow,
 		})
 		arrow.Z = 15
 		arrow.ParentID = optElementID(frameID)
@@ -599,7 +599,7 @@ func ProjectCanvasFromSnapshot(snap crdt.DocSnapshot) (*canvas.BoardDoc, bool) {
 			keys = append(keys, k)
 		}
 	}
-	sort.Strings(keys)
+	slices.Sort(keys)
 	for _, k := range keys {
 		id := strings.TrimPrefix(k, "elements/")
 		val := snap.Entries[k]

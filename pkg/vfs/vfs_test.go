@@ -106,8 +106,8 @@ func TestListDirSortedAndHonorsGitignore(t *testing.T) {
 		t.Fatalf("targetAll mismatch: %+v err=%v", targetAll, err)
 	}
 
-	var vfsErr *Error
-	if _, err := ListDir(root, "missing", false); !errors.As(err, &vfsErr) || vfsErr.Kind != ErrIO {
+	_, err = ListDir(root, "missing", false)
+	if vfsErr, ok := errors.AsType[*Error](err); !ok || vfsErr.Kind != ErrIO {
 		t.Fatalf("expected ErrIO for missing dir, got %v", err)
 	}
 }

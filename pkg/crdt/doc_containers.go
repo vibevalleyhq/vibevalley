@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"maps"
 	"slices"
-	"sort"
 )
 
 // TreeNode is the deterministic projection of one live node in "tree".
@@ -412,12 +411,7 @@ func (d *Doc) applyJSONObjectPatchLocked(path []string, patch Value) error {
 	if patch.Kind != KindMap {
 		return newErr(ErrEncoding, "expected JSON object patch")
 	}
-	keys := make([]string, 0, len(patch.Map))
-	for k := range patch.Map {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
+	for _, k := range slices.Sorted(maps.Keys(patch.Map)) {
 		v := patch.Map[k]
 		switch v.Kind {
 		case KindNull:
@@ -437,23 +431,13 @@ func (d *Doc) applyJSONObjectPatchLocked(path []string, patch Value) error {
 func (d *Doc) syncMapObjectExactLocked(path []string, obj map[string]Value) {
 	existing, _ := d.maps.GetMap(path)
 	if len(existing) > 0 {
-		exKeys := make([]string, 0, len(existing))
-		for k := range existing {
-			exKeys = append(exKeys, k)
-		}
-		sort.Strings(exKeys)
-		for _, k := range exKeys {
+		for _, k := range slices.Sorted(maps.Keys(existing)) {
 			if _, keep := obj[k]; !keep {
 				d.mapDeleteLocked(path, k)
 			}
 		}
 	}
-	keys := make([]string, 0, len(obj))
-	for k := range obj {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
+	for _, k := range slices.Sorted(maps.Keys(obj)) {
 		v := obj[k]
 		switch v.Kind {
 		case KindNull:
@@ -583,7 +567,7 @@ func (d *Doc) projectSnapshotLocked() DocSnapshot {
 			}
 		}
 	}
-	sort.Strings(metaPaths)
+	slices.Sort(metaPaths)
 	storeEntries := make([]StoreEntrySnapshot, 0, len(metaPaths))
 	for _, p := range metaPaths {
 		mp := metaMap[p]
@@ -718,4 +702,3 @@ func collectTreePreorderLocked(
 		collectTreePreorderLocked(d, NodeParent(tid), &curLogical, tidToLogical, metaCache, texts, visited, outNodes, outBlocks)
 	}
 }
-

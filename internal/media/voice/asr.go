@@ -4,8 +4,9 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"math"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -326,13 +327,8 @@ func (a *ChunkAggregator) Record(seq int, text string, err error) (string, strin
 			a.committed = AppendSegment(a.committed, *entry)
 		}
 	}
-	keys := make([]int, 0, len(a.completed))
-	for k := range a.completed {
-		keys = append(keys, k)
-	}
-	sort.Ints(keys)
 	var ahead string
-	for _, k := range keys {
+	for _, k := range slices.Sorted(maps.Keys(a.completed)) {
 		if entry := a.completed[k]; entry != nil {
 			ahead = AppendSegment(ahead, *entry)
 		}
@@ -342,12 +338,7 @@ func (a *ChunkAggregator) Record(seq int, text string, err error) (string, strin
 
 // Finish drains any remaining out-of-order entries and returns the committed transcript or lastErr.
 func (a *ChunkAggregator) Finish() (string, error) {
-	keys := make([]int, 0, len(a.completed))
-	for k := range a.completed {
-		keys = append(keys, k)
-	}
-	sort.Ints(keys)
-	for _, k := range keys {
+	for _, k := range slices.Sorted(maps.Keys(a.completed)) {
 		if entry := a.completed[k]; entry != nil {
 			a.committed = AppendSegment(a.committed, *entry)
 		}

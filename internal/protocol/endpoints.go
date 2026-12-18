@@ -3,6 +3,7 @@ package protocol
 import (
 	"bytes"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -1145,6 +1146,21 @@ func NonNilMap[K comparable, V any](m map[K]V) map[K]V {
 		return map[K]V{}
 	}
 	return m
+}
+
+var (
+	nonNilSliceJSONOpts     = jsonv2.JoinOptions(json.DefaultOptionsV1(), jsonv2.FormatNilSliceAsNull(false))
+	nonNilContainerJSONOpts = jsonv2.JoinOptions(json.DefaultOptionsV1(), jsonv2.FormatNilSliceAsNull(false), jsonv2.FormatNilMapAsNull(false))
+)
+
+// MarshalNonNilSlices marshals v using encoding/json v1 semantics except nil slices encode as `[]`.
+func MarshalNonNilSlices[T any](v T) ([]byte, error) {
+	return jsonv2.Marshal(v, nonNilSliceJSONOpts)
+}
+
+// MarshalNonNilContainers marshals v using encoding/json v1 semantics except nil slices encode as `[]` and nil maps as `{}`.
+func MarshalNonNilContainers[T any](v T) ([]byte, error) {
+	return jsonv2.Marshal(v, nonNilContainerJSONOpts)
 }
 
 // Ptr returns a pointer to a copy of v.

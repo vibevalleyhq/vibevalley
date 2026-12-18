@@ -488,8 +488,7 @@ func (e *LiveError) Error() string {
 
 // LiveErrorCodeOf extracts a LiveErrorCode from err when err wraps *LiveError.
 func LiveErrorCodeOf(err error) (LiveErrorCode, bool) {
-	var le *LiveError
-	if errors.As(err, &le) && le != nil {
+	if le, ok := errors.AsType[*LiveError](err); ok && le != nil {
 		return le.Code, true
 	}
 	return "", false

@@ -1,8 +1,8 @@
 package trajectory
 
 import (
+	"cmp"
 	"slices"
-	"sort"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -154,8 +154,10 @@ func (w *ChatWatch) merge(event *protocol.SessionEvent) chatWatchMerged {
 		}
 		return chatWatchMergedAppended
 	}
-	at := sort.Search(len(w.events), func(i int) bool { return w.events[i].Seq >= ev.Seq })
-	if at < len(w.events) && w.events[at].Seq == ev.Seq {
+	at, found := slices.BinarySearchFunc(w.events, ev.Seq, func(e protocol.SessionEvent, seq int64) int {
+		return cmp.Compare(e.Seq, seq)
+	})
+	if found {
 		if ev.Revision < w.events[at].Revision {
 			return chatWatchMergedStale
 		}
@@ -206,8 +208,10 @@ func (w *ChatWatch) restep(event *protocol.SessionEvent) int {
 }
 
 func (w *ChatWatch) shown(seq int64) (protocol.SessionEvent, bool) {
-	at := sort.Search(len(w.events), func(i int) bool { return w.events[i].Seq >= seq })
-	if at >= len(w.events) || w.events[at].Seq != seq {
+	at, found := slices.BinarySearchFunc(w.events, seq, func(e protocol.SessionEvent, s int64) int {
+		return cmp.Compare(e.Seq, s)
+	})
+	if !found {
 		return protocol.SessionEvent{}, false
 	}
 	step := cloneSessionEvent(w.events[at])
@@ -221,8 +225,10 @@ func (w *ChatWatch) shown(seq int64) (protocol.SessionEvent, bool) {
 
 func (w *ChatWatch) visibleIndex(seq int64) (int, bool) {
 	steps := w.projection.VisibleSteps
-	at := sort.Search(len(steps), func(i int) bool { return steps[i].Seq >= seq })
-	if at < len(steps) && steps[at].Seq == seq {
+	at, found := slices.BinarySearchFunc(steps, seq, func(e protocol.SessionEvent, s int64) int {
+		return cmp.Compare(e.Seq, s)
+	})
+	if found {
 		return at, true
 	}
 	return -1, false
@@ -264,7 +270,7 @@ func (w *ChatWatch) itemHolding(roots []int, idx int) int {
 		at = roots[idx]
 	}
 	// partition_point(|&start| start <= at).saturating_sub(1)
-	pp := sort.Search(len(w.itemStarts), func(i int) bool { return w.itemStarts[i] > at })
+	pp, _ := slices.BinarySearch(w.itemStarts, at+1)
 	if pp == 0 {
 		return 0
 	}

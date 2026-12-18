@@ -3,8 +3,8 @@ package crdt
 import (
 	"crypto/rand"
 	"encoding/binary"
+	"maps"
 	"slices"
-	"sort"
 	"sync"
 )
 
@@ -663,12 +663,7 @@ func applyShallowState(d *Doc, st *shallowState) {
 		d.frontiers = NewFrontiers(combined...)
 	}
 	// Integrate shallow texts, tree nodes, and map ops idempotently.
-	textKeys := make([]string, 0, len(st.texts))
-	for k := range st.texts {
-		textKeys = append(textKeys, k)
-	}
-	sort.Strings(textKeys)
-	for _, k := range textKeys {
+	for _, k := range slices.Sorted(maps.Keys(st.texts)) {
 		t := d.ensureTextLocked(k)
 		t.importShallowSpans(st.texts[k])
 	}
