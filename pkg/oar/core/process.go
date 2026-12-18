@@ -628,13 +628,23 @@ func buildChildEnv(spec SpawnSpec) []string {
 	return envSlice
 }
 
-func extraBinaryDirs() []string {
+// ExtraBinaryDirs returns the standard user and Homebrew CLI tool directories
+// searched beyond PATH so GUI launches (without shell rc files) locate installed
+// coding-agent runtimes such as claude, codex, kimi, grok, opencode, and agy.
+func ExtraBinaryDirs() []string {
 	var dirs []string
-	if home := os.Getenv("HOME"); home != "" {
+	home := os.Getenv("HOME")
+	if home == "" {
+		home, _ = os.UserHomeDir()
+	}
+	if home != "" {
 		for _, sub := range []string{
 			".local/bin",
+			".kimi-code/bin",
+			".grok/bin",
 			".claude/local",
 			".opencode/bin",
+			".gemini/antigravity-cli/bin",
 			".bun/bin",
 			".npm-global/bin",
 			".volta/bin",
@@ -662,7 +672,7 @@ func searchDirs() []string {
 			}
 		}
 	}
-	for _, dir := range extraBinaryDirs() {
+	for _, dir := range ExtraBinaryDirs() {
 		if _, ok := seen[dir]; !ok {
 			seen[dir] = struct{}{}
 			dirs = append(dirs, dir)

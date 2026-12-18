@@ -57,22 +57,12 @@ func (b *Bridge) LiveRuntime() *svcagent.LiveRuntime {
 var ensurePathOnce sync.Once
 
 // EnsureUserToolPath augments the process PATH with standard user/Homebrew CLI tool
-// directories (~/.local/bin, /opt/homebrew/bin, /usr/local/bin, ~/.bun/bin, ~/.cargo/bin)
-// when present on disk, so unpackaged GUI launches and oar.DefaultRuntimes() reliably
-// locate `/Users/<user>/.local/bin/agy`, `claude`, `codex`, `opencode`, etc.
+// directories from oarcore.ExtraBinaryDirs() when present on disk, so unpackaged GUI
+// launches and oar.DefaultRuntimes() reliably locate `agy`, `claude`, `codex`, `kimi`,
+// `grok`, `opencode`, etc.
 func EnsureUserToolPath() {
 	ensurePathOnce.Do(func() {
-		home, _ := os.UserHomeDir()
-		candidates := make([]string, 0, 6)
-		if home != "" {
-			candidates = append(candidates,
-				filepath.Join(home, ".local", "bin"),
-				filepath.Join(home, ".npm-global", "bin"),
-				filepath.Join(home, ".bun", "bin"),
-				filepath.Join(home, ".cargo", "bin"),
-			)
-		}
-		candidates = append(candidates, "/opt/homebrew/bin", "/usr/local/bin")
+		candidates := oarcore.ExtraBinaryDirs()
 
 		sep := string(os.PathListSeparator)
 		cur := os.Getenv("PATH")
