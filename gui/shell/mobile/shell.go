@@ -17,6 +17,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/device"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
+	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
@@ -47,6 +48,7 @@ type Options struct {
 // and background TaskGroup operations for VibeValley Mobile.
 type Shell struct {
 	Store      *state.Store
+	Env        *design.Environment
 	Tasks      *kitcore.TaskGroup
 	ConfigDir  string
 	AppVersion string
@@ -90,9 +92,11 @@ func New(opts Options) *Shell {
 		opts.AppVersion = "0.9.0"
 	}
 	st := state.NewStore(opts.Dark, opts.PostUI)
+	st.OnLocaleChange = core.SetLocale
 	defaultURL := strings.TrimSpace(opts.RemoteURL)
 	sh := &Shell{
 		Store:            st,
+		Env:              design.NewEnvironment(opts.Dark),
 		Tasks:            kitcore.NewTaskGroup(context.Background()),
 		ConfigDir:        opts.ConfigDir,
 		AppVersion:       opts.AppVersion,
@@ -403,9 +407,9 @@ func (s *Shell) View() {
 	myui.Dynamic(func() {
 		_ = s.Store.Locale.Get()
 		dark := s.Store.Dark.Get()
-		s.Store.Env.SetDark(dark)
-		s.Store.Env.BeginFrame()
-		p := s.Store.Env.Palette
+		s.Env.SetDark(dark)
+		s.Env.BeginFrame()
+		p := s.Env.Palette
 
 		conn := s.Store.ConnStatus.Get()
 		connErr := s.Store.ConnError.Get()

@@ -219,11 +219,12 @@ func NewShellWithOptions(b *bridge.Bridge, host *platform.Host, dark bool, opts 
 		}
 		fn()
 	})
+	st.OnLocaleChange = core.SetLocale
 	sh := &Shell{
 		Store:           st,
 		Bridge:          b,
 		Host:            host,
-		Env:             st.Env,
+		Env:             design.NewEnvironment(dark),
 		Applets:         platform.NewAppletRegistry(),
 		Voice:           NewVoiceController(),
 		Toasts:          widgets.NewToastStack(),
@@ -373,6 +374,27 @@ func (s *Shell) SetLocale(loc protocol.Locale) {
 		mygo.App.SetLocale(tag)
 	}
 	s.BumpChrome()
+}
+
+// RelativeAgo renders a localized, compact age for timestamps in milliseconds.
+func RelativeAgo(tsMs, nowMs int64) string {
+	if tsMs <= 0 {
+		return ""
+	}
+	diff := nowMs - tsMs
+	if diff < 60_000 {
+		return locales.DashboardJustNow()
+	}
+	mins := diff / 60_000
+	if mins < 60 {
+		return locales.DashboardDmAgo(int(mins))
+	}
+	hours := mins / 60
+	if hours < 24 {
+		return locales.DashboardDhAgo(int(hours))
+	}
+	days := hours / 24
+	return locales.DashboardDdAgo(int(days))
 }
 
 // SyncFromAppLocale updates Shell and core state when MyGo's OS/app locale changes externally.

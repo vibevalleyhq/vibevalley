@@ -22,8 +22,8 @@ func (s *Shell) VDPShellState() vdp.ShellStateSnapshot {
 		theme = "dark"
 	}
 	layers := 0
-	if s.Store.Env != nil && s.Store.Env.Layers != nil {
-		layers = s.Store.Env.Layers.Len()
+	if s.Env != nil && s.Env.Layers != nil {
+		layers = s.Env.Layers.Len()
 	}
 	return vdp.ShellStateSnapshot{
 		Route:      s.RouteName(),

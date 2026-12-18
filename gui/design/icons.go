@@ -7,8 +7,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/design/internal/kubai/flat"
-	"vibevalley.dev/vibevalley/gui/design/internal/kubai/layered"
+	"vibevalley.dev/vibevalley/gui/design/internal/kubai"
 )
 
 // IconSize represents one of VibeValley's 7 canonical icon sizes in DIPs.
@@ -94,13 +93,13 @@ type CompiledIconShape struct {
 }
 
 // IconVariant selects how a Kubai Line icon is painted.
-type IconVariant = flat.Variant
+type IconVariant = kubai.Variant
 
 const (
-	IconOutline   IconVariant = flat.Outline
-	IconLineDuo   IconVariant = flat.LineDuo
-	IconFill      IconVariant = flat.Fill
-	IconSolidTint IconVariant = flat.SolidTint
+	IconOutline   IconVariant = kubai.Outline
+	IconLineDuo   IconVariant = kubai.LineDuo
+	IconFill      IconVariant = kubai.Fill
+	IconSolidTint IconVariant = kubai.SolidTint
 )
 
 // IconOptions configures rendering and hover motion for a Kubai Line icon.
@@ -116,11 +115,11 @@ type IconOptions struct {
 }
 
 // LayeredVariant selects the surface finish of a Kubai Layered 3D icon.
-type LayeredVariant = layered.Variant
+type LayeredVariant = kubai.LayeredVariant
 
 const (
-	LayeredColor LayeredVariant = layered.Color
-	LayeredSoft  LayeredVariant = layered.Soft
+	LayeredColor LayeredVariant = kubai.LayeredColor
+	LayeredSoft  LayeredVariant = kubai.LayeredSoft
 )
 
 // LayeredIconOptions configures rendering and hover motion for a Kubai Layered 3D icon.
@@ -204,8 +203,8 @@ func (g *HoverGroup) LayeredIcon(name string, size float32, opts LayeredIconOpti
 
 var (
 	iconRegistryOnce sync.Once
-	lineIconIndex    map[string]*flat.Icon
-	layeredFamilies  map[string]*layered.Family
+	lineIconIndex    map[string]*kubai.Icon
+	layeredFamilies  map[string]*kubai.LayeredFamily
 
 	restSVGMu    sync.Mutex
 	restSVGCache = make(map[restSVGKey]*myui.SVG, 256)
@@ -215,7 +214,7 @@ const maxRestSVGCache = 1024
 
 type restSVGKey struct {
 	kubaiID     string
-	variant     flat.Variant
+	variant     kubai.Variant
 	strokeMilli int
 	ink         uint32
 	light       uint32
@@ -228,13 +227,13 @@ func colorKey(c style.Color) uint32 {
 
 func initIconRegistry() {
 	iconRegistryOnce.Do(func() {
-		lineIconIndex = make(map[string]*flat.Icon, len(kubaiLineBlobs))
+		lineIconIndex = make(map[string]*kubai.Icon, len(kubaiLineBlobs))
 		for id := range kubaiLineBlobs {
-			lineIconIndex[id] = &flat.Icon{}
+			lineIconIndex[id] = &kubai.Icon{}
 		}
-		layeredFamilies = make(map[string]*layered.Family, len(layeredFamilyBlobs))
+		layeredFamilies = make(map[string]*kubai.LayeredFamily, len(layeredFamilyBlobs))
 		for famKey := range layeredFamilyBlobs {
-			layeredFamilies[famKey] = &layered.Family{}
+			layeredFamilies[famKey] = &kubai.LayeredFamily{}
 		}
 	})
 }
@@ -255,7 +254,7 @@ func opticalLineStroke(size float32) float64 {
 	}
 }
 
-func resolveLineIcon(name string) (string, *flat.Icon) {
+func resolveLineIcon(name string) (string, *kubai.Icon) {
 	initIconRegistry()
 	kubaiID, ok := iconKubaiLineID[name]
 	if !ok {
@@ -266,10 +265,10 @@ func resolveLineIcon(name string) (string, *flat.Icon) {
 		return "", nil
 	}
 	ic := lineIconIndex[kubaiID]
-	return kubaiID, flat.Load(ic, kubaiID, blob)
+	return kubaiID, kubai.Load(ic, kubaiID, blob)
 }
 
-func resolveLayeredIcon(name string) *layered.Icon {
+func resolveLayeredIcon(name string) *kubai.LayeredIcon {
 	initIconRegistry()
 	ref, ok := layeredIconRefs[name]
 	if !ok {
@@ -283,7 +282,7 @@ func resolveLayeredIcon(name string) *layered.Icon {
 	return fam.Icon(blob, ref.kubaiName)
 }
 
-func cachedRestLineSVG(kubaiID string, ic *flat.Icon, variant flat.Variant, strokeW float64, color, light, fill style.Color) *myui.SVG {
+func cachedRestLineSVG(kubaiID string, ic *kubai.Icon, variant kubai.Variant, strokeW float64, color, light, fill style.Color) *myui.SVG {
 	key := restSVGKey{
 		kubaiID:     kubaiID,
 		variant:     variant,
@@ -299,7 +298,7 @@ func cachedRestLineSVG(kubaiID string, ic *flat.Icon, variant flat.Variant, stro
 	}
 	restSVGMu.Unlock()
 
-	paint := flat.PaintFromColor(color, light, fill, style.Color{}, false, ic)
+	paint := kubai.PaintFromColor(color, light, fill, style.Color{}, false, ic)
 	svg := myui.MustParseSVG(ic.RestSVG(variant, strokeW, paint))
 
 	restSVGMu.Lock()
@@ -356,7 +355,7 @@ func DrawIcon(p *myui.Painter, name string, r myui.Rect, color style.Color) bool
 		return false
 	}
 	strokeW := opticalLineStroke(min(r.W, r.H))
-	svg := cachedRestLineSVG(kubaiID, ic, flat.Outline, strokeW, color, style.Color{}, style.Color{})
+	svg := cachedRestLineSVG(kubaiID, ic, kubai.Outline, strokeW, color, style.Color{}, style.Color{})
 	p.Image(svg, r, myui.Contain)
 	return true
 }
@@ -382,10 +381,10 @@ func IconWithOptions(name string, opts IconOptions) myui.Element {
 		strokeW = opticalLineStroke(size)
 	}
 	kubaiID, ic := resolveLineIcon(name)
-	var player flat.Player
-	var paint flat.Paint
+	var player kubai.Player
+	var paint kubai.Paint
 	if ic != nil {
-		paint = flat.PaintFromColor(opts.Color, opts.Light, opts.FillColor, style.Color{}, false, ic)
+		paint = kubai.PaintFromColor(opts.Color, opts.Light, opts.FillColor, style.Color{}, false, ic)
 	}
 
 	el := myui.Box().BaseStyle(style.Width(size), style.Height(size), style.NoShrink(true))
@@ -437,10 +436,10 @@ func iconReactiveWithHover(nameFn func() string, size float32, colorFn func() st
 	strokeW := opticalLineStroke(size)
 	var curName string
 	var curKubaiID string
-	var curIcon *flat.Icon
+	var curIcon *kubai.Icon
 	var curColor style.Color
-	var curPaint flat.Paint
-	var player flat.Player
+	var curPaint kubai.Paint
+	var player kubai.Player
 
 	el := myui.Box().BaseStyle(style.Width(size), style.Height(size), style.NoShrink(true))
 	hg.register(el)
@@ -454,15 +453,15 @@ func iconReactiveWithHover(nameFn func() string, size float32, colorFn func() st
 		}
 		reduce := p.ReduceMotion() || MotionDisabled()
 		if !hovered && !player.Running() {
-			player.Set(curIcon, flat.Outline, strokeW, false, reduce, p.Now())
-			svg := cachedRestLineSVG(curKubaiID, curIcon, flat.Outline, strokeW, curColor, style.Color{}, style.Color{})
+			player.Set(curIcon, kubai.Outline, strokeW, false, reduce, p.Now())
+			svg := cachedRestLineSVG(curKubaiID, curIcon, kubai.Outline, strokeW, curColor, style.Color{}, style.Color{})
 			p.Image(svg, r, myui.Contain)
 			return
 		}
 		now := p.Now()
-		player.Set(curIcon, flat.Outline, strokeW, hovered, reduce, now)
+		player.Set(curIcon, kubai.Outline, strokeW, hovered, reduce, now)
 		if !player.Running() {
-			svg := cachedRestLineSVG(curKubaiID, curIcon, flat.Outline, strokeW, curColor, style.Color{}, style.Color{})
+			svg := cachedRestLineSVG(curKubaiID, curIcon, kubai.Outline, strokeW, curColor, style.Color{}, style.Color{})
 			p.Image(svg, r, myui.Contain)
 			return
 		}
@@ -478,14 +477,14 @@ func iconReactiveWithHover(nameFn func() string, size float32, colorFn func() st
 			if nextName != curName {
 				curName = nextName
 				curKubaiID, curIcon = resolveLineIcon(curName)
-				player = flat.Player{}
+				player = kubai.Player{}
 			}
 		}
 		if colorFn != nil {
 			curColor = colorFn()
 		}
 		if curIcon != nil {
-			curPaint = flat.PaintFromColor(curColor, style.Color{}, style.Color{}, style.Color{}, false, curIcon)
+			curPaint = kubai.PaintFromColor(curColor, style.Color{}, style.Color{}, style.Color{}, false, curIcon)
 		}
 		el.Repaint()
 	})
@@ -502,7 +501,7 @@ func LayeredIcon(name string, size float32, opts LayeredIconOptions) myui.Elemen
 	if ic == nil {
 		col := opts.Color
 		if col == (style.Color{}) {
-			col = layered.DefaultColor
+			col = kubai.LayeredDefaultColor
 		}
 		return IconWithOptions(name, IconOptions{
 			Size:       size,
@@ -517,7 +516,7 @@ func LayeredIcon(name string, size float32, opts LayeredIconOptions) myui.Elemen
 	if opts.HoverGroup != nil {
 		hoveredFn = opts.HoverGroup.Hovered
 	}
-	el.Draw(ic.DrawFunc(layered.Options{
+	el.Draw(ic.DrawFunc(kubai.LayeredOptions{
 		Size:          size,
 		Color:         opts.Color,
 		Variant:       opts.Variant,

@@ -59,7 +59,7 @@ func New() *Screen {
 
 // Render mounts the mobile Notes creator, directory list, and note reader page.
 func (sc *Screen) Render(s *shell.Shell) {
-	p := s.Store.Env.Palette
+	p := s.Env.Palette
 
 	notesAsync := myui.NewAsync(func() uint64 {
 		return sc.reloadTick.Get()
@@ -154,7 +154,7 @@ func (sc *Screen) Render(s *shell.Shell) {
 										Source:       detail.Body,
 										OnIssuePress: func(e rich.VvIssuePressEvent) { openIssue(e.Number) },
 										Width:        bodyWidth,
-										Cache:        s.Store.Env.LayoutCache,
+										Cache:        s.Env.LayoutCache,
 										Highlight:    widgets.ShikiHighlight,
 									})
 								}

@@ -52,7 +52,7 @@ func New() *Screen {
 
 // Render mounts the mobile Board lane selector, swipeable PageView lanes, quick creator, and Issue page.
 func (sc *Screen) Render(s *shell.Shell) {
-	p := s.Store.Env.Palette
+	p := s.Env.Palette
 
 	myui.Column().
 		Label("mobile-board-screen").
@@ -289,7 +289,7 @@ func (sc *Screen) renderIssueDetail(s *shell.Shell, p design.Palette) {
 							rich.RenderMarkdown(p, rich.VvMarkdownProps{
 								Source:    iss.Description,
 								Width:     bodyWidth,
-								Cache:     s.Store.Env.LayoutCache,
+								Cache:     s.Env.LayoutCache,
 								Highlight: widgets.ShikiHighlight,
 							})
 						})

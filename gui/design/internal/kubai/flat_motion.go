@@ -2,7 +2,7 @@
 // Copyright (c) 2026 yldm-tech (MIT License)
 //
 // Package flat evaluates Kubai Icons Line and Duotone web motion definitions.
-package flat
+package kubai
 
 import "math"
 

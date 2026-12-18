@@ -8,17 +8,15 @@ import (
 
 	myi18n "github.com/egoist/mygo/i18n"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
-	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
 // Store wraps a *bridge.Bridge and exposes fine-grained MyGo UI signals updated on the UI thread.
 type Store struct {
-	Bridge  *bridge.Bridge
-	Env     *design.Environment
-	Catalog *CatalogStore
+	Bridge         *bridge.Bridge
+	Catalog        *CatalogStore
+	OnLocaleChange func(tag string)
 
 	Rev        *myui.Signal[uint64]
 	BoardSeq   *myui.Signal[int64]
@@ -53,7 +51,6 @@ func NewStoreWithBridge(b *bridge.Bridge, dark bool, postUI func(func())) *Store
 	connStatus, connErr := b.Status()
 	s := &Store{
 		Bridge:     b,
-		Env:        design.NewEnvironment(dark),
 		Catalog:    NewCatalogStore(b, postUI),
 		Rev:        myui.NewSignal[uint64](1),
 		BoardSeq:   myui.NewSignal[int64](b.Board().Seq),
@@ -177,18 +174,19 @@ func (s *Store) MarkDirty() {
 
 // SetDark updates the Paper palette mode on the UI thread.
 func (s *Store) SetDark(dark bool) {
-	s.Env.SetDark(dark)
 	s.Dark.Set(dark)
 	s.MarkDirty()
 }
 
-// SetLocale switches active locale ("zh" or "en") across core projections and MyGo i18n.
+// SetLocale switches active locale ("zh" or "en") across registered locale hooks and MyGo i18n.
 func (s *Store) SetLocale(loc protocol.Locale) {
 	tag := "zh-Hans"
 	if loc == protocol.LocaleEn {
 		tag = "en"
 	}
-	core.SetLocale(tag)
+	if s.OnLocaleChange != nil {
+		s.OnLocaleChange(tag)
+	}
 	myi18n.SetLocaleFunc(func() string { return tag })
 	s.Locale.Set(loc)
 	s.MarkDirty()

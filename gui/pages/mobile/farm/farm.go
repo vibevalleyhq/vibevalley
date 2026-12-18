@@ -46,7 +46,7 @@ func New() *Screen {
 
 // Render mounts the interactive Pixelcore 2:1 Jiangnan courtyard and shop bottom sheet.
 func (sc *Screen) Render(s *shell.Shell) {
-	p := s.Store.Env.Palette
+	p := s.Env.Palette
 
 	myui.Dynamic(func() {
 		_ = s.Store.FarmSeq.Get()

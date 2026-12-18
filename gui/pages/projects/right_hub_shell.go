@@ -663,7 +663,7 @@ func renderRightCommitsTab(p design.Palette, s *shell.Shell, pg *Page, repo *Rep
 			ShortHash: c.ShortHash,
 			Subject:   c.Subject,
 			Author:    c.Author,
-			RelTime:   design.RelativeAgo(c.CommittedAtMs, nowMs),
+			RelTime:   shell.RelativeAgo(c.CommittedAtMs, nowMs),
 		}
 	}
 

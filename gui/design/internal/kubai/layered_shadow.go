@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Kubai087 and the Kubai Icons contributors (MIT License)
 // Copyright (c) 2026 yldm-tech (MIT License)
-package layered
+package kubai
 
 import (
 	"image"

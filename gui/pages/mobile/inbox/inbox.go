@@ -33,7 +33,7 @@ func New() *Screen {
 // Render mounts the mobile Inbox list with retained ScrollView, keyed ui.For rows,
 // SwipeRow gestures, and pull-to-refresh.
 func (sc *Screen) Render(s *shell.Shell) {
-	p := s.Store.Env.Palette
+	p := s.Env.Palette
 
 	shell.Notice(sc.notice, p)
 	itemsMemo := myui.NewMemoFunc(func() []protocol.InboxItem {

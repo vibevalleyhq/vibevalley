@@ -7,7 +7,6 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/locales"
 )
 
 // SemanticTone names a semantic color token aligned with design/tokens.json.
@@ -866,25 +865,4 @@ func OnKeyOutsideTextIf(el myui.Element, mods myui.Modifiers, key myui.Key, extr
 		}
 		return false
 	})
-}
-
-// RelativeAgo renders a localized, compact age for timestamps in milliseconds.
-func RelativeAgo(tsMs, nowMs int64) string {
-	if tsMs <= 0 {
-		return ""
-	}
-	diff := nowMs - tsMs
-	if diff < 60_000 {
-		return locales.DashboardJustNow()
-	}
-	mins := diff / 60_000
-	if mins < 60 {
-		return locales.DashboardDmAgo(int(mins))
-	}
-	hours := mins / 60
-	if hours < 24 {
-		return locales.DashboardDhAgo(int(hours))
-	}
-	days := hours / 24
-	return locales.DashboardDdAgo(int(days))
 }

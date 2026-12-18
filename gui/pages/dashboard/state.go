@@ -545,7 +545,7 @@ func repoHealthDetailText(s *shell.Shell, rh protocol.RepoHealth, nowMs int64) s
 		return strings.Join(parts, "、")
 	}
 	if rh.LastCommitAt != nil && *rh.LastCommitAt > 0 {
-		return locales.DashboardLastCommit() + design.RelativeAgo(*rh.LastCommitAt, nowMs)
+		return locales.DashboardLastCommit() + shell.RelativeAgo(*rh.LastCommitAt, nowMs)
 	}
 	return fmt.Sprintf(locales.DashboardDActiveDIn(), rh.InProgressIssues, rh.InReviewIssues)
 }

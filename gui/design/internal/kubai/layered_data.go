@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Kubai087 and the Kubai Icons contributors (MIT License)
 // Copyright (c) 2026 yldm-tech (MIT License)
-package layered
+package kubai
 
 import (
 	"bytes"
@@ -14,13 +14,13 @@ import (
 )
 
 // Family decodes a Kubai layered icon family blob once on first use.
-type Family struct {
+type LayeredFamily struct {
 	once  sync.Once
-	icons map[string]*Icon
+	icons map[string]*LayeredIcon
 }
 
 // Icon returns the named layered icon from the family blob.
-func (f *Family) Icon(data, name string) *Icon {
+func (f *LayeredFamily) Icon(data, name string) *LayeredIcon {
 	f.once.Do(func() { f.icons = decodeFamily(data) })
 	return f.icons[name]
 }
@@ -29,7 +29,7 @@ type iconData struct {
 	Tone      string     `json:"tone"`
 	Tap       bool       `json:"tap"`
 	Templates []template `json:"templates"`
-	Tracks    []track    `json:"tracks"`
+	Tracks    []layeredTrack    `json:"tracks"`
 }
 
 type template struct {
@@ -37,13 +37,13 @@ type template struct {
 	Refs []int    `json:"refs"`
 }
 
-type track struct {
+type layeredTrack struct {
 	Active bool        `json:"active"`
 	Out    bool        `json:"out"`
 	Keys   [][]float64 `json:"keys"`
 }
 
-func decodeFamily(data string) map[string]*Icon {
+func decodeFamily(data string) map[string]*LayeredIcon {
 	raw, err := io.ReadAll(flate.NewReader(base64.NewDecoder(base64.StdEncoding, strings.NewReader(strings.ReplaceAll(data, "\n", "")))))
 	if err != nil {
 		panic("kubai layered: corrupt icon data: " + err.Error())
@@ -52,19 +52,19 @@ func decodeFamily(data string) map[string]*Icon {
 	if err := json.NewDecoder(bytes.NewReader(raw)).Decode(&m); err != nil {
 		panic("kubai layered: corrupt icon data: " + err.Error())
 	}
-	out := make(map[string]*Icon, len(m))
+	out := make(map[string]*LayeredIcon, len(m))
 	for name, d := range m {
-		out[name] = &Icon{name: name, tone: d.Tone, tap: d.Tap, templates: d.Templates, tracks: d.Tracks}
+		out[name] = &LayeredIcon{name: name, tone: d.Tone, tap: d.Tap, templates: d.Templates, tracks: d.Tracks}
 	}
 	return out
 }
 
-type pose struct {
+type layeredPose struct {
 	t     int
 	slots []float64
 }
 
-func (tr *track) at(v float64) pose {
+func (tr *layeredTrack) at(v float64) layeredPose {
 	keys := tr.Keys
 	v = min(max(v, 0), 1)
 	i := 1
@@ -79,11 +79,11 @@ func (tr *track) at(v float64) pose {
 	}
 	if a[1] != b[1] {
 		if k < 0.5 {
-			return pose{t: int(a[1]), slots: a[2:]}
+			return layeredPose{t: int(a[1]), slots: a[2:]}
 		}
-		return pose{t: int(b[1]), slots: b[2:]}
+		return layeredPose{t: int(b[1]), slots: b[2:]}
 	}
-	return pose{t: int(a[1]), slots: lerp(a[2:], b[2:], k)}
+	return layeredPose{t: int(a[1]), slots: lerp(a[2:], b[2:], k)}
 }
 
 func lerp(a, b []float64, k float64) []float64 {

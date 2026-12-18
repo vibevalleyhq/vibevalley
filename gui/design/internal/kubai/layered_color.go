@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Kubai087 and the Kubai Icons contributors (MIT License)
 // Copyright (c) 2026 yldm-tech (MIT License)
-package layered
+package kubai
 
 import (
 	"fmt"
@@ -14,8 +14,8 @@ import (
 
 var ref = [3]float64{83, 147, 255}
 
-// DefaultColor is Kubai Icons' reference accent blue (#5393FF).
-var DefaultColor = style.Hex("#5393FF")
+// LayeredDefaultColor is Kubai Icons' reference accent blue (#5393FF).
+var LayeredDefaultColor = style.Hex("#5393FF")
 
 type rgb [3]float64
 

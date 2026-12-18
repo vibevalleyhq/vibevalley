@@ -49,7 +49,7 @@ func (sc *Screen) composer(dest destination) *composer {
 }
 
 func (sc *Screen) Render(s *shell.Shell) {
-	p := s.Store.Env.Palette
+	p := s.Env.Palette
 	myui.Column().Label("mobile-chat-screen").Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0)).Children(func() {
 		myui.Dynamic(func() {
 			_ = s.Store.CollabSeq.Get()
@@ -165,7 +165,7 @@ func (d *composer) render(s *shell.Shell, dest destination, p design.Palette, re
 							sender = msg.From
 						}
 						design.Text(sender, design.RoleHeading, p, style.TextColor(p.Muted))
-						rich.RenderMarkdown(p, rich.VvMarkdownProps{Source: msg.Text, Width: width, Cache: s.Store.Env.LayoutCache, Highlight: widgets.ShikiHighlight})
+						rich.RenderMarkdown(p, rich.VvMarkdownProps{Source: msg.Text, Width: width, Cache: s.Env.LayoutCache, Highlight: widgets.ShikiHighlight})
 						for _, file := range msg.Attachments {
 							design.Text(file.Name, design.RoleMuted, p)
 						}

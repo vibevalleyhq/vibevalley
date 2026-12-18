@@ -1,9 +1,9 @@
 // Copyright (c) 2026 Kubai087 and the Kubai Icons contributors (MIT License)
 // Copyright (c) 2026 yldm-tech (MIT License)
 //
-// Package layered renders Kubai Icons layered 3D icons with soft drop shadows
-// and smooth hover motion natively on MyGo v1.0.
-package layered
+// Layered Kubai Icons renderer with soft drop shadows and smooth hover motion
+// natively on MyGo v1.0.
+package kubai
 
 import (
 	"image"
@@ -17,20 +17,20 @@ import (
 )
 
 // Variant is the look of a layered Kubai icon.
-type Variant uint8
+type LayeredVariant uint8
 
 const (
 	// Color is the rich accent look with crisp white marks.
-	Color Variant = iota
-	// Soft is the translucent light look with lifted fills and deep marks.
-	Soft
+	LayeredColor LayeredVariant = iota
+	// LayeredSoft is the translucent light look with lifted fills and deep marks.
+	LayeredSoft
 )
 
 // Options configures how a layered Kubai icon renders and animates.
-type Options struct {
+type LayeredOptions struct {
 	Size          float32
 	Color         style.Color
-	Variant       Variant
+	Variant LayeredVariant
 	BadgeColor    style.Color
 	SemanticBadge bool
 	Still         bool
@@ -54,12 +54,12 @@ const (
 var motionEase = myui.CubicBezier(0.22, 1, 0.36, 1)
 
 // Icon is one shared layered Kubai icon definition. Safe for concurrent use.
-type Icon struct {
+type LayeredIcon struct {
 	name      string
 	tone      string
 	tap       bool
 	templates []template
-	tracks    []track
+	tracks    []layeredTrack
 
 	mu      sync.Mutex
 	cache   map[frameKey]*myui.SVG
@@ -68,10 +68,10 @@ type Icon struct {
 	last    *myui.Bitmap
 }
 
-func (ic *Icon) Name() string   { return ic.name }
-func (ic *Icon) Tap() bool      { return ic.tap }
-func (ic *Icon) Tone() string   { return ic.tone }
-func (ic *Icon) String() string { return "kubai." + strconv.Quote(ic.name) }
+func (ic *LayeredIcon) Name() string   { return ic.name }
+func (ic *LayeredIcon) Tap() bool      { return ic.tap }
+func (ic *LayeredIcon) Tone() string   { return ic.tone }
+func (ic *LayeredIcon) String() string { return "kubai." + strconv.Quote(ic.name) }
 
 const svgHead = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2.5 -5.5 36 36" width="36" height="36" fill="none">`
 
@@ -85,7 +85,7 @@ func newFrameKey(p paint, v, a float64, out bool) frameKey {
 	return frameKey{p: p, v: uint16(v*1024 + 0.5), a: uint16(a*1024 + 0.5), out: out}
 }
 
-func (ic *Icon) frame(p paint, v, a float64, out bool) *myui.SVG {
+func (ic *LayeredIcon) frame(p paint, v, a float64, out bool) *myui.SVG {
 	k := newFrameKey(p, v, a, out)
 	ic.mu.Lock()
 	s := ic.cache[k]
@@ -103,7 +103,7 @@ func (ic *Icon) frame(p paint, v, a float64, out bool) *myui.SVG {
 	return s
 }
 
-func (ic *Icon) markup(p paint, k frameKey) string {
+func (ic *LayeredIcon) markup(p paint, k frameKey) string {
 	v, a := float64(k.v)/1024, float64(k.a)/1024
 	ps := ic.pose(v, 0, k.out)
 	if ic.tap && a > 0 {
@@ -112,7 +112,7 @@ func (ic *Icon) markup(p paint, k frameKey) string {
 		case a >= 1:
 			ps = pa
 		case pa.t == ps.t:
-			ps = pose{t: ps.t, slots: lerp(ps.slots, pa.slots, a)}
+			ps = layeredPose{t: ps.t, slots: lerp(ps.slots, pa.slots, a)}
 		case a >= 0.5:
 			ps = pa
 		}
@@ -125,7 +125,7 @@ type layerSVG struct {
 	shadow bool
 }
 
-func (ic *Icon) layers(p paint, k frameKey) []layerSVG {
+func (ic *LayeredIcon) layers(p paint, k frameKey) []layerSVG {
 	defs, ls := splitLayers(ic.markup(p, k))
 	out := make([]layerSVG, 0, len(ls))
 	for _, l := range ls {
@@ -143,7 +143,7 @@ type bitmapKey struct {
 	shadow bool
 }
 
-func (ic *Icon) cached(k bitmapKey) *myui.Bitmap {
+func (ic *LayeredIcon) cached(k bitmapKey) *myui.Bitmap {
 	ic.mu.Lock()
 	defer ic.mu.Unlock()
 	return ic.bitmaps[k]
@@ -177,7 +177,7 @@ func spend(d time.Duration) {
 	budget.mu.Unlock()
 }
 
-func (ic *Icon) bitmap(p paint, v, a float64, out bool, px int, shadow bool) *myui.Bitmap {
+func (ic *LayeredIcon) bitmap(p paint, v, a float64, out bool, px int, shadow bool) *myui.Bitmap {
 	if px < 1 {
 		px = 1
 	}
@@ -218,7 +218,7 @@ type fillKey struct {
 	t int
 }
 
-func (ic *Icon) filled(p paint, t int) *template {
+func (ic *LayeredIcon) filled(p paint, t int) *template {
 	k := fillKey{p, t}
 	ic.mu.Lock()
 	defer ic.mu.Unlock()
@@ -237,8 +237,8 @@ func (ic *Icon) filled(p paint, t int) *template {
 	return f
 }
 
-func (ic *Icon) pose(v, active float64, out bool) pose {
-	var pick *track
+func (ic *LayeredIcon) pose(v, active float64, out bool) layeredPose {
+	var pick *layeredTrack
 	for i := range ic.tracks {
 		tr := &ic.tracks[i]
 		if tr.Active != (active >= 1) {
@@ -251,10 +251,10 @@ func (ic *Icon) pose(v, active float64, out bool) pose {
 	return pick.at(v)
 }
 
-func (ic *Icon) paint(o Options) paint {
+func (ic *LayeredIcon) paint(o LayeredOptions) paint {
 	accent := o.Color
 	if accent == (style.Color{}) {
-		accent = DefaultColor
+		accent = LayeredDefaultColor
 	}
 	badge := ""
 	switch {
@@ -263,11 +263,11 @@ func (ic *Icon) paint(o Options) paint {
 	case o.BadgeColor != (style.Color{}):
 		badge = colorRGB(o.BadgeColor).hex()
 	}
-	return newPaint(colorRGB(accent), o.Variant == Soft, badge)
+	return newPaint(colorRGB(accent), o.Variant == LayeredSoft, badge)
 }
 
 // SVG returns a static vector SVG of the icon (without blur shadow).
-func (ic *Icon) SVG(o Options, hovered bool) *myui.SVG {
+func (ic *LayeredIcon) SVG(o LayeredOptions, hovered bool) *myui.SVG {
 	v, a := 0.0, 0.0
 	if hovered {
 		v = 1
@@ -280,10 +280,10 @@ func (ic *Icon) SVG(o Options, hovered bool) *myui.SVG {
 
 // DrawFunc returns a stateful MyGo v1.0 Painter callback that plays the icon's
 // layered hover animation whenever the icon itself or HoveredFn is hovered.
-func (ic *Icon) DrawFunc(o Options) func(pt *myui.Painter, r myui.Rect) {
+func (ic *LayeredIcon) DrawFunc(o LayeredOptions) func(pt *myui.Painter, r myui.Rect) {
 	p := ic.paint(o)
 	shadow := !o.NoShadow
-	var hover motion
+	var hover layeredMotion
 	initialized := false
 	var ambientStart time.Time
 	activeVal := 0.0
@@ -331,7 +331,7 @@ func (ic *Icon) DrawFunc(o Options) func(pt *myui.Painter, r myui.Rect) {
 		}
 		target := b2f(engaged)
 		if !initialized {
-			hover = newMotion(target, now)
+			hover = newLayeredMotion(target, now)
 			initialized = true
 		} else {
 			hover.toward(target, now, reduce)
@@ -379,16 +379,16 @@ func (ic *Icon) DrawFunc(o Options) func(pt *myui.Painter, r myui.Rect) {
 	}
 }
 
-type motion struct {
+type layeredMotion struct {
 	from, to float64
 	start    time.Time
 }
 
-func newMotion(to float32, now time.Time) motion {
-	return motion{from: float64(to), to: float64(to), start: now}
+func newLayeredMotion(to float32, now time.Time) layeredMotion {
+	return layeredMotion{from: float64(to), to: float64(to), start: now}
 }
 
-func (m *motion) toward(to float32, now time.Time, still bool) {
+func (m *layeredMotion) toward(to float32, now time.Time, still bool) {
 	switch t := float64(to); {
 	case still:
 		m.from, m.to, m.start = t, t, now
@@ -397,12 +397,12 @@ func (m *motion) toward(to float32, now time.Time, still bool) {
 	}
 }
 
-func (m *motion) at(now time.Time) float64 {
+func (m *layeredMotion) at(now time.Time) float64 {
 	v, _ := m.moving(now)
 	return v
 }
 
-func (m *motion) moving(now time.Time) (float64, bool) {
+func (m *layeredMotion) moving(now time.Time) (float64, bool) {
 	if m.from == m.to || motionDuration <= 0 {
 		return m.to, false
 	}
