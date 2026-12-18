@@ -306,6 +306,209 @@ func renderBaseTableView(
 		Children(func() { renderBaseTableGrid(p, s, st, noteID, selected, size) })
 }
 
+const (
+	baseGridPadding = 12
+	baseGridGap     = 12
+)
+
+type baseGridLayout struct {
+	gridWidth float32
+	cells     [][]style.Attr
+	editLeft  float32
+	editRight float32
+}
+
+func computeBaseGridLayout(columns []protocol.BaseColumn, editColID string) baseGridLayout {
+	layout := baseGridLayout{
+		gridWidth: float32(2*baseGridPadding + max(0, len(columns)-1)*baseGridGap),
+		cells:     make([][]style.Attr, len(columns)),
+	}
+	for i, col := range columns {
+		width := float32(144)
+		if col.Width != nil && *col.Width > 0 {
+			width = max(88, float32(*col.Width))
+		}
+		if i == 0 {
+			width = max(width, 220)
+		}
+		if col.ID == editColID {
+			layout.editLeft = layout.gridWidth - float32(baseGridPadding+(len(columns)-1-i)*baseGridGap)
+			layout.editRight = layout.editLeft + width
+		}
+		layout.gridWidth += width
+		layout.cells[i] = []style.Attr{style.Width(width), style.NoShrink(true), style.Align(style.Center), style.Overflow(style.Clip)}
+		if i == 0 {
+			layout.cells[i] = append(layout.cells[i], style.Grow(1))
+		}
+	}
+	return layout
+}
+
+func renderBaseTableHeader(p design.Palette, columns []protocol.BaseColumn, layout baseGridLayout) {
+	myui.Row().
+		Style(
+			style.Height(32),
+			style.PaddingX(baseGridPadding),
+			style.Gap(baseGridGap),
+			style.Align(style.Center),
+			style.Background(p.Side),
+			style.BorderWidth(0, 0, 1, 0),
+			style.BorderColor(p.Line),
+			style.NoShrink(true),
+		).
+		Children(func() {
+			for i, col := range columns {
+				myui.Row().Label("base-header-" + col.ID).Style(layout.cells[i]...).Children(func() {
+					design.Ellipsis(col.Name, design.RoleMuted, p, style.Grow(1), style.MinWidth(0), style.FontWeight(design.FontWeightMedium))
+					if ic := baseKindIcon(col.Kind); ic != "" {
+						design.Icon(ic, 13, p.Muted).Tooltip(string(col.Kind))
+					}
+				})
+			}
+		})
+}
+
+func scheduleBaseRevealScroll(s *shell.Shell, st *Page, noteID string, rows []protocol.BaseRow, virtual bool, layout baseGridLayout, size myui.Reader[myui.Size]) {
+	st.mu.Lock()
+	reveal := st.baseRevealRow
+	st.baseRevealRow = ""
+	st.mu.Unlock()
+	if reveal == "" {
+		return
+	}
+	for i, row := range rows {
+		if row.ID != reveal {
+			continue
+		}
+		key := "notes:base:table:"
+		if virtual {
+			key = "notes:base:list:"
+		}
+		v, h := s.ScrollState(key+noteID), s.ScrollState("notes:base:columns:"+noteID)
+		myui.Current().Post(func() {
+			st.mu.Lock()
+			current := st.SelectedNoteID.Peek() == noteID && st.BaseViewKind == protocol.BaseViewKindTable && (st.BaseEditRowID == reveal || st.BaseSelectedID.Peek() == reveal)
+			st.mu.Unlock()
+			if !current {
+				return
+			}
+			sz := size.Peek()
+			y := float32(i * baseRowHeight)
+			v.ScrollTo(0, revealInterval(v.Y(), sz.Height-32, y, y+baseRowHeight))
+			if layout.editRight > layout.editLeft {
+				h.ScrollTo(revealInterval(h.X(), sz.Width, layout.editLeft-6, layout.editRight+6), 0)
+			}
+		})
+		return
+	}
+}
+
+func renderBaseTableCell(p design.Palette, s *shell.Shell, st *Page, noteID string, b baseViewSnapshot, cur protocol.BaseRow, colIdx int, col protocol.BaseColumn, cellStyle []style.Attr, selected *myui.Signal[string]) {
+	txt := note.CellAsText(cur.Cells[col.ID])
+	isEditing := b.editRowID == cur.ID && b.editColID == col.ID
+
+	myui.Row().Style(cellStyle...).Children(func() {
+		if isEditing {
+			renderBaseInput(p, s, st, noteID, b, cur, colIdx)
+			return
+		}
+		if (!b.isAcceptance || col.ID == note.AccColResult) && (col.Kind == protocol.BaseColumnKindSelect || col.Kind == protocol.BaseColumnKindIssueRef) {
+			renderBaseChoice(p, s, st, noteID, cur, col, txt)
+			return
+		}
+		if col.Kind == protocol.BaseColumnKindFormula {
+			design.Ellipsis(txt, design.RoleBody, p, style.TextColor(p.Muted), style.FontFeatures("tnum"))
+			return
+		}
+
+		align := style.Start
+		if col.Kind == protocol.BaseColumnKindNumber || col.Kind == protocol.BaseColumnKindRating {
+			align = style.End
+		}
+		locked := b.isAcceptance && col.ID != note.AccColResult
+		cursor := style.CursorPointer
+		if locked {
+			cursor = style.CursorDefault
+		}
+
+		myui.ButtonBase().
+			Label("base-cell-"+cur.ID+"-"+col.ID).KeepFocus().Tooltip(txt).
+			Style(
+				style.Direction(style.Horizontal),
+				style.Width(style.Percent(100)),
+				style.Height(30),
+				style.Align(style.Center),
+				style.Justify(align), style.FocusVisible(style.Background(p.Selected)), style.Cursor(cursor),
+			).
+			OnClick(func() {
+				if selected != nil {
+					selected.Set(cur.ID)
+				}
+				if locked || !st.finishBaseEdit(s, noteID) {
+					return
+				}
+				if col.Kind == protocol.BaseColumnKindCheckbox {
+					st.updateBaseCell(s, noteID, cur.ID, col.ID, col.Kind, strconv.FormatBool(!cur.Cells[col.ID].Bool))
+					return
+				}
+				st.beginBaseEdit(s, cur, col)
+			}).
+			Children(func() {
+				renderBaseTableCellContent(p, cur, colIdx, col, txt)
+			})
+	})
+}
+
+func renderBaseTableCellContent(p design.Palette, cur protocol.BaseRow, colIdx int, col protocol.BaseColumn, txt string) {
+	switch {
+	case col.Kind == protocol.BaseColumnKindSelect && txt != "":
+		design.Tag(baseStatusDisplay(txt), baseSelectTone(txt), p)
+	case col.Kind == protocol.BaseColumnKindCheckbox:
+		design.TaskMark(p, cur.Cells[col.ID].Bool)
+	case col.Kind == protocol.BaseColumnKindDate:
+		design.Ellipsis(txt, design.RoleBody, p, style.TextColor(p.Muted), style.FontFeatures("tnum"))
+	default:
+		if colIdx == 0 && txt == "" {
+			txt = locales.NotesNewRecord()
+		}
+		weight := 400
+		if colIdx == 0 {
+			weight = 500
+		}
+		design.Ellipsis(txt, design.RoleBody, p, style.TextColor(p.Ink), style.FontWeight(weight), style.FontFeatures("tnum"), style.MinWidth(0))
+	}
+}
+
+func renderBaseTableRow(p design.Palette, s *shell.Shell, st *Page, noteID string, b baseViewSnapshot, layout baseGridLayout, cur protocol.BaseRow, selID string, selected *myui.Signal[string]) {
+	rowBg, hover := p.Page, p.Hover
+	if cur.ID == selID {
+		rowBg, hover = p.Selected, p.Selected
+	}
+	myui.Row().
+		Label("base-row-"+cur.ID).
+		Style(
+			style.Width(style.Percent(100)),
+			style.Height(baseRowHeight), style.NoShrink(true),
+			style.PaddingX(baseGridPadding),
+			style.Gap(baseGridGap),
+			style.Align(style.Center),
+			style.Background(rowBg),
+			style.BorderWidth(0, 0, 1, 0),
+			style.BorderColor(p.Line), style.Hover(style.Background(hover)),
+		).
+		OnClick(func() {
+			if selected != nil {
+				selected.Set(cur.ID)
+			}
+			st.markViewDirty(s)
+		}).
+		Children(func() {
+			for i, col := range b.columns {
+				renderBaseTableCell(p, s, st, noteID, b, cur, i, col, layout.cells[i], selected)
+			}
+		})
+}
+
 // The header and virtualized rows must use identical column widths and gaps.
 func renderBaseTableGrid(p design.Palette, s *shell.Shell, st *Page, noteID string, selected *myui.Signal[string], size myui.Reader[myui.Size]) {
 	myui.DynamicOn(func() string {
@@ -327,222 +530,45 @@ func renderBaseTableGrid(p design.Palette, s *shell.Shell, st *Page, noteID stri
 		return fmt.Sprintf("%d|%s|%s|%s|%s", docRev, filterQ, selID, editRowID, editColID)
 	}, func(_ string) {
 		b := st.computeBaseViewSnapshot(s, noteID, false)
-		columns := b.columns
-		rows := b.rows
-		editRowID, editColID := b.editRowID, b.editColID
-		isAcceptance := b.isAcceptance
 		selID := ""
 		if selected != nil {
 			selID = selected.Peek()
 		}
+		layout := computeBaseGridLayout(b.columns, b.editColID)
 
-		const padding, gap = 12, 12
-		gridWidth := float32(2*padding + max(0, len(columns)-1)*gap)
-		cells := make([][]style.Attr, len(columns))
-		var left, right float32
-		for i, col := range columns {
-			width := float32(144)
-			configured := col.Width != nil && *col.Width > 0
-			if configured {
-				width = max(88, float32(*col.Width))
-			}
-			if i == 0 {
-				width = max(width, 220)
-			}
-			if col.ID == editColID {
-				left = gridWidth - float32(padding+(len(columns)-1-i)*gap)
-				right = left + width
-			}
-			gridWidth += width
-			cells[i] = []style.Attr{style.Width(width), style.NoShrink(true), style.Align(style.Center), style.Overflow(style.Clip)}
-			if i == 0 {
-				cells[i] = append(cells[i], style.Grow(1))
-			}
-		}
-		myui.Column().Style(style.Grow(1), style.Width(func() style.Length { return style.Px(max(gridWidth, size.Get().Width-2)) }), style.MinWidth(gridWidth), style.NoShrink(true), style.MinHeight(0)).
+		myui.Column().Style(style.Grow(1), style.Width(func() style.Length { return style.Px(max(layout.gridWidth, size.Get().Width-2)) }), style.MinWidth(layout.gridWidth), style.NoShrink(true), style.MinHeight(0)).
 			Children(func() {
-				// Warm #F6F4EE table header
-				myui.Row().
-					Style(
-						style.Height(32),
-						style.PaddingX(padding),
-						style.Gap(gap),
-						style.Align(style.Center),
-						style.Background(p.Side),
-						style.BorderWidth(0, 0, 1, 0),
-						style.BorderColor(p.Line),
-						style.NoShrink(true),
-					).
-					Children(func() {
-						for i, col := range columns {
-							myui.Row().Label("base-header-" + col.ID).Style(cells[i]...).Children(func() {
-								design.Ellipsis(col.Name, design.RoleMuted, p, style.Grow(1), style.MinWidth(0), style.FontWeight(design.FontWeightMedium))
-								if ic := baseKindIcon(col.Kind); ic != "" {
-									design.Icon(ic, 13, p.Muted).Tooltip(string(col.Kind))
-								}
-							})
-						}
-					})
+				renderBaseTableHeader(p, b.columns, layout)
 
 				// Give the virtual list a bounded viewport. A second vertical scroller
 				// would measure it at full content height and mount every record.
-				virtual := len(rows) > 24
-				st.mu.Lock()
-				reveal := st.baseRevealRow
-				st.baseRevealRow = ""
-				st.mu.Unlock()
-				if reveal != "" {
-					for i, row := range rows {
-						if row.ID != reveal {
-							continue
-						}
-						key := "notes:base:table:"
-						if virtual {
-							key = "notes:base:list:"
-						}
-						v, h := s.ScrollState(key+noteID), s.ScrollState("notes:base:columns:"+noteID)
-						myui.Current().Post(func() {
-							st.mu.Lock()
-							current := st.SelectedNoteID.Peek() == noteID && st.BaseViewKind == protocol.BaseViewKindTable && (st.BaseEditRowID == reveal || st.BaseSelectedID.Peek() == reveal)
-							st.mu.Unlock()
-							if !current {
-								return
-							}
-							sz := size.Peek()
-							y := float32(i * baseRowHeight)
-							v.ScrollTo(0, revealInterval(v.Y(), sz.Height-32, y, y+baseRowHeight))
-							if right > left {
-								h.ScrollTo(revealInterval(h.X(), sz.Width, left-6, right+6), 0)
-							}
-						})
-						break
-					}
-				}
+				virtual := len(b.rows) > 24
+				scheduleBaseRevealScroll(s, st, noteID, b.rows, virtual, layout, size)
 
 				body := myui.Column().Style(style.Grow(1), style.MinHeight(0))
 				if !virtual {
 					body.TrackScroll(s.ScrollState("notes:base:table:" + noteID)).Style(style.Overflow(style.Scroll))
 				}
 				body.Children(func() {
-					if len(rows) == 0 {
+					if len(b.rows) == 0 {
 						myui.Box().Style(style.Padding(24), style.Align(style.Center)).Children(func() {
 							renderBaseEmpty(p, b)
 						})
 						return
 					}
-					renderBaseRow := func(cur protocol.BaseRow) {
-						rowBg, hover := p.Page, p.Hover
-						if cur.ID == selID {
-							rowBg, hover = p.Selected, p.Selected
-						}
-						myui.Row().
-							Label("base-row-"+cur.ID).
-							Style(
-								style.Width(style.Percent(100)),
-								style.Height(baseRowHeight), style.NoShrink(true),
-								style.PaddingX(padding),
-								style.Gap(gap),
-								style.Align(style.Center),
-								style.Background(rowBg),
-								style.BorderWidth(0, 0, 1, 0),
-								style.BorderColor(p.Line), style.Hover(style.Background(hover)),
-							).
-							OnClick(func() {
-								if selected != nil {
-									selected.Set(cur.ID)
-								}
-								st.markViewDirty(s)
-							}).
-							Children(func() {
-								for i, col := range columns {
-									colCur := col
-									txt := note.CellAsText(cur.Cells[colCur.ID])
-									isEditing := editRowID == cur.ID && editColID == colCur.ID
-
-									myui.Row().Style(cells[i]...).Children(func() {
-										if isEditing {
-											renderBaseInput(p, s, st, noteID, b, cur, i)
-											return
-										}
-										if (!isAcceptance || colCur.ID == note.AccColResult) && (colCur.Kind == protocol.BaseColumnKindSelect || colCur.Kind == protocol.BaseColumnKindIssueRef) {
-											renderBaseChoice(p, s, st, noteID, cur, colCur, txt)
-											return
-										}
-										if colCur.Kind == protocol.BaseColumnKindFormula {
-											design.Ellipsis(txt, design.RoleBody, p, style.TextColor(p.Muted), style.FontFeatures("tnum"))
-											return
-										}
-
-										align := style.Start
-										if colCur.Kind == protocol.BaseColumnKindNumber || colCur.Kind == protocol.BaseColumnKindRating {
-											align = style.End
-										}
-
-										locked := isAcceptance && colCur.ID != note.AccColResult
-										cursor := style.CursorPointer
-										if locked {
-											cursor = style.CursorDefault
-										}
-										myui.ButtonBase().
-											Label("base-cell-"+cur.ID+"-"+colCur.ID).KeepFocus().Tooltip(txt).
-											Style(
-												style.Direction(style.Horizontal),
-												style.Width(style.Percent(100)),
-												style.Height(30),
-												style.Align(style.Center),
-												style.Justify(align), style.FocusVisible(style.Background(p.Selected)), style.Cursor(cursor),
-											).
-											OnClick(func() {
-												if selected != nil {
-													selected.Set(cur.ID)
-												}
-												if locked {
-													return
-												}
-												if st.finishBaseEdit(s, noteID) {
-													if colCur.Kind == protocol.BaseColumnKindCheckbox {
-														st.updateBaseCell(s, noteID, cur.ID, colCur.ID, colCur.Kind, strconv.FormatBool(!cur.Cells[colCur.ID].Bool))
-														return
-													}
-													st.beginBaseEdit(s, cur, colCur)
-												}
-											}).
-											Children(func() {
-												switch {
-												case colCur.Kind == protocol.BaseColumnKindSelect && txt != "":
-													design.Tag(baseStatusDisplay(txt), baseSelectTone(txt), p)
-												case colCur.Kind == protocol.BaseColumnKindCheckbox:
-													design.TaskMark(p, cur.Cells[colCur.ID].Bool)
-												case colCur.Kind == protocol.BaseColumnKindDate:
-													design.Ellipsis(txt, design.RoleBody, p, style.TextColor(p.Muted), style.FontFeatures("tnum"))
-												default:
-													if i == 0 && txt == "" {
-														txt = locales.NotesNewRecord()
-													}
-													weight := 400
-													if i == 0 {
-														weight = 500
-													}
-													design.Ellipsis(txt, design.RoleBody, p, style.TextColor(p.Ink), style.FontWeight(weight), style.FontFeatures("tnum"), style.MinWidth(0))
-												}
-											})
-									})
-								}
-							})
-					}
 					if virtual {
 						baseList := myui.List(
-							rows,
+							b.rows,
 							func(r protocol.BaseRow) string { return r.ID },
 							func(r protocol.BaseRow, _ myui.ListRow) {
-								renderBaseRow(r)
+								renderBaseTableRow(p, s, st, noteID, b, layout, r, selID, selected)
 							},
 						).RowHeight(baseRowHeight).RowStyle(baseListRowStyle).Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0))
 						baseList.Element.TrackScroll(s.ScrollState("notes:base:list:" + noteID))
-					} else {
-						for _, row := range rows {
-							renderBaseRow(row)
-						}
+						return
+					}
+					for _, row := range b.rows {
+						renderBaseTableRow(p, s, st, noteID, b, layout, row, selID, selected)
 					}
 				})
 			})

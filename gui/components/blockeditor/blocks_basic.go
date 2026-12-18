@@ -617,21 +617,30 @@ func renderColumnBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock,
 		})
 }
 
-func renderTableBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) {
-	if blk.Kind.Table == nil {
-		return
-	}
+type tableBlockRenderer struct {
+	p              design.Palette
+	ctx            *DocContext
+	blk            protocol.DocBlock
+	tbl            *protocol.BlockTable
+	cur            protocol.DocBlock
+	colCount       int
+	colWidths      []int32
+	sortSig        *myui.Signal[TableSortState]
+	editingCellSig *myui.Signal[string]
+	cellDraftSig   *myui.Signal[string]
+}
+
+type tableColMetrics struct {
+	width       float32
+	grow        float32
+	justify     style.Alignment
+	rightBorder float32
+	isNumeric   bool
+}
+
+func newTableBlockRenderer(p design.Palette, ctx *DocContext, blk protocol.DocBlock) *tableBlockRenderer {
 	tbl := blk.Kind.Table
-	colCount := len(tbl.Headers)
-	if colCount == 0 {
-		colCount = 1
-	}
-
-	sortSig := myui.NewSignal(TableSortState{Column: -1, Descending: false})
-	editingCellSig := myui.NewSignal("") // "h:<col>" or "r:<row>:<col>"
-	cellDraftSig := myui.NewSignal("")
-	cur := blk
-
+	colCount := max(1, len(tbl.Headers))
 	var explicitWidths []float64
 	if tbl.ColumnWidths != nil {
 		explicitWidths = make([]float64, len(*tbl.ColumnWidths))
@@ -644,18 +653,288 @@ func renderTableBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 	for i, rw := range rawWeights {
 		weights[i] = float64(rw)
 	}
-	colWidths := note.ComputeTableColumnWidths(colCount, explicitWidths, 680, 84, 240, weights)
+	return &tableBlockRenderer{
+		p:              p,
+		ctx:            ctx,
+		blk:            blk,
+		tbl:            tbl,
+		cur:            blk,
+		colCount:       colCount,
+		colWidths:      note.ComputeTableColumnWidths(colCount, explicitWidths, 680, 84, 240, weights),
+		sortSig:        myui.NewSignal(TableSortState{Column: -1, Descending: false}),
+		editingCellSig: myui.NewSignal(""), // "h:<col>" or "r:<row>:<col>"
+		cellDraftSig:   myui.NewSignal(""),
+	}
+}
 
-	mutateTable := func(op string, a, b int32, text *string) {
-		if ctx.OnTableMutate != nil {
-			ctx.OnTableMutate(blk.ID, op, a, b, text)
+func (tr *tableBlockRenderer) mutate(op string, a, b int32, text *string) {
+	if tr.ctx.OnTableMutate != nil {
+		tr.ctx.OnTableMutate(tr.blk.ID, op, a, b, text)
+		return
+	}
+	if tr.ctx.OnUpdateBlock != nil {
+		tr.ctx.OnUpdateBlock(note.MutateTableBlock(&tr.cur, op, a, b, text))
+	}
+}
+
+func (tr *tableBlockRenderer) colMetrics(ci int) tableColMetrics {
+	w := float32(120)
+	if ci < len(tr.colWidths) && tr.colWidths[ci] > 0 {
+		w = float32(tr.colWidths[ci])
+	}
+	colGrow := float32(1)
+	if w > 0 {
+		colGrow = w / 100
+	}
+	var alignPtr *protocol.ColumnAlign
+	if tr.tbl.Alignments != nil && ci < len(*tr.tbl.Alignments) {
+		a := (*tr.tbl.Alignments)[ci]
+		alignPtr = &a
+	}
+	isNumeric := note.IsNumericTableColumn(tr.tbl.Rows, ci)
+	effAlign := note.EffectiveTableAlignment(alignPtr, isNumeric)
+	rightBorder := float32(1)
+	if ci == tr.colCount-1 {
+		rightBorder = 0
+	}
+	return tableColMetrics{
+		width:       w,
+		grow:        colGrow,
+		justify:     tableJustify(effAlign),
+		rightBorder: rightBorder,
+		isNumeric:   isNumeric,
+	}
+}
+
+func (tr *tableBlockRenderer) renderInlineInput(cellKey, label string, onCommit func(val string)) {
+	commit := func() {
+		if tr.editingCellSig.Peek() != cellKey {
 			return
 		}
-		if ctx.OnUpdateBlock != nil {
-			ctx.OnUpdateBlock(note.MutateTableBlock(&cur, op, a, b, text))
+		val := tr.cellDraftSig.Peek()
+		tr.editingCellSig.Set("")
+		onCommit(val)
+	}
+	inp := design.BareInput(tr.cellDraftSig, tr.p)
+	inp.OnSubmit(commit)
+	inp.AutoFocus().
+		OnFocusLeave(commit).
+		OnKey(func(ev myui.KeyEvent) bool {
+			if ev.Key == myui.KeyEscape {
+				tr.editingCellSig.Set("")
+				return true
+			}
+			return false
+		})
+	inp.Label(label).Style(style.Width(style.Percent(100)), style.FontSize(13))
+}
+
+func (tr *tableBlockRenderer) renderHeaderRow() {
+	myui.Row().
+		Style(
+			style.Width(style.Percent(100)),
+			style.Background(tr.p.Side),
+			style.BorderWidth(0, 0, 1, 0),
+			style.BorderColor(tr.p.Line),
+		).
+		Children(func() {
+			for ci := range tr.colCount {
+				tr.renderHeaderCell(ci)
+			}
+		})
+}
+
+func (tr *tableBlockRenderer) renderHeaderCell(ci int) {
+	hText := ""
+	if ci < len(tr.tbl.Headers) {
+		hText = tr.tbl.Headers[ci]
+	}
+	m := tr.colMetrics(ci)
+	cellKey := fmt.Sprintf("h:%d", ci)
+
+	myui.Row().
+		Label(fmt.Sprintf("table-hdr-%s-%d", tr.blk.ID, ci)).
+		Style(
+			style.Width(m.width),
+			style.Grow(m.grow),
+			style.MinWidth(72),
+			style.PaddingX(8),
+			style.PaddingY(6),
+			style.Align(style.Center),
+			style.Justify(m.justify),
+			style.Gap(4),
+			style.BorderWidth(0, m.rightBorder, 0, 0),
+			style.BorderColor(tr.p.Line),
+		).
+		Children(func() {
+			myui.Show(func() bool { return tr.editingCellSig.Get() == cellKey && !tr.ctx.ReadOnly }, func() {
+				tr.renderInlineInput(cellKey, fmt.Sprintf("table-hdr-input-%s-%d", tr.blk.ID, ci), func(val string) {
+					tr.mutate("setHeader", int32(ci), 0, &val)
+				})
+			}, func() {
+				if !tr.ctx.ReadOnly {
+					design.CompactIconButton("edit", locales.CommonEdit(), design.CompactToneDefault, tr.p).
+						Label(fmt.Sprintf("table-rename-%s-%d", tr.blk.ID, ci)).
+						OnClick(func() {
+							tr.cellDraftSig.Set(hText)
+							tr.editingCellSig.Set(cellKey)
+						})
+				}
+				myui.ButtonBase().Label(fmt.Sprintf("table-sort-%s-%d", tr.blk.ID, ci)).
+					Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(4), style.Cursor(style.CursorPointer)).
+					OnClick(func() {
+						tr.sortSig.Set(NextTableSortState(tr.sortSig.Peek(), ci))
+					}).
+					Children(func() {
+						design.Text(hText, design.RoleHeading, tr.p, style.FontSize(13))
+						myui.Dynamic(func() {
+							st := tr.sortSig.Get()
+							if st.Column != ci {
+								return
+							}
+							iconName := "moveUp"
+							if st.Descending {
+								iconName = "moveDown"
+							}
+							design.Icon(iconName, 10, tr.p.Accent)
+						})
+					})
+			})
+		})
+}
+
+func (tr *tableBlockRenderer) renderBodyRows() {
+	myui.DynamicOn(tr.sortSig.Get, func(st TableSortState) {
+		var sortCol *int
+		if st.Column >= 0 {
+			sc := st.Column
+			sortCol = &sc
+		}
+		order := note.ResolveTableRowOrder(tr.tbl.Rows, tr.colCount, sortCol, st.Descending)
+		myui.Column().Style(style.Width(style.Percent(100))).Children(func() {
+			for rowVisIdx, origRowU32 := range order {
+				ri := int(origRowU32)
+				if ri < 0 || ri >= len(tr.tbl.Rows) {
+					continue
+				}
+				tr.renderBodyRow(rowVisIdx, ri, rowVisIdx == len(order)-1)
+			}
+		})
+	})
+}
+
+func (tr *tableBlockRenderer) renderBodyRow(rowVisIdx, ri int, isLast bool) {
+	row := tr.tbl.Rows[ri]
+	rowBg := style.Transparent
+	if rowVisIdx%2 == 1 {
+		rowBg = tr.p.Side.Alpha(0.45)
+	}
+	bottomBorder := float32(1)
+	if isLast && tr.ctx.ReadOnly {
+		bottomBorder = 0
+	}
+	myui.Row().
+		Label(fmt.Sprintf("table-row-%s-%d", tr.blk.ID, ri)).
+		Style(
+			style.Width(style.Percent(100)),
+			style.Background(rowBg),
+			style.BorderWidth(0, 0, bottomBorder, 0),
+			style.BorderColor(tr.p.Line),
+		).
+		Children(func() {
+			for ci := range tr.colCount {
+				cellText := ""
+				if ci < len(row) {
+					cellText = row[ci]
+				}
+				tr.renderBodyCell(ri, ci, cellText)
+			}
+		})
+}
+
+func (tr *tableBlockRenderer) renderBodyCell(ri, ci int, cellText string) {
+	m := tr.colMetrics(ci)
+	cellKey := fmt.Sprintf("r:%d:%d", ri, ci)
+
+	myui.Row().
+		Label(fmt.Sprintf("table-cell-%s-%d-%d", tr.blk.ID, ri, ci)).
+		Style(
+			style.Width(m.width),
+			style.Grow(m.grow),
+			style.MinWidth(72),
+			style.PaddingX(8),
+			style.PaddingY(6),
+			style.Align(style.Center),
+			style.Justify(m.justify),
+			style.BorderWidth(0, m.rightBorder, 0, 0),
+			style.BorderColor(tr.p.Line),
+		).
+		Children(func() {
+			myui.Show(func() bool { return tr.editingCellSig.Get() == cellKey && !tr.ctx.ReadOnly }, func() {
+				tr.renderInlineInput(cellKey, fmt.Sprintf("table-cell-input-%s-%d-%d", tr.blk.ID, ri, ci), func(val string) {
+					tr.mutate("setCell", int32(ri), int32(ci), &val)
+				})
+			}, func() {
+				btn := myui.ButtonBase().Style(style.Width(style.Percent(100)), style.Justify(m.justify))
+				if !tr.ctx.ReadOnly {
+					btn = btn.Style(style.Cursor(style.CursorText)).OnClick(func() {
+						tr.cellDraftSig.Set(cellText)
+						tr.editingCellSig.Set(cellKey)
+					})
+				}
+				btn.Children(func() {
+					if strings.TrimSpace(cellText) == "" {
+						design.Text(" ", design.RoleBody, tr.p, style.FontSize(13))
+						return
+					}
+					if m.isNumeric {
+						design.Text(cellText, design.RoleBody, tr.p, style.FontSize(13), style.FontFeatures("tnum"))
+						return
+					}
+					RenderInlineRichText(tr.p, tr.ctx, cellText, InlineTextStyle{
+						FontSize:   13,
+						LineHeight: 1.5,
+						FontWeight: design.FontWeightRegular,
+						TextColor:  tr.p.Ink,
+					})
+				})
+			})
+		})
+}
+
+func (tr *tableBlockRenderer) attachMenuActions() {
+	if tr.ctx.ReadOnly {
+		return
+	}
+	tr.ctx.actions = func(closeMenu func()) {
+		design.ActionButtonWithIcon("add", locales.NotesRow(), design.ButtonGhost, tr.p).
+			Label("table-add-row-"+tr.blk.ID).
+			Style(style.Height(24), style.PaddingX(6)).
+			OnClick(func() { closeMenu(); tr.mutate("addRow", int32(len(tr.tbl.Rows)), 0, nil) })
+		design.ActionButtonWithIcon("add", locales.NotesCol(), design.ButtonGhost, tr.p).
+			Label("table-add-col-"+tr.blk.ID).
+			Style(style.Height(24), style.PaddingX(6)).
+			OnClick(func() { closeMenu(); tr.mutate("addCol", int32(tr.colCount), 0, nil) })
+		if len(tr.tbl.Rows) > 1 {
+			design.ActionButton(locales.NotesDeleteLastRow(), design.ButtonGhost, tr.p).
+				Label("table-del-row-"+tr.blk.ID).
+				Style(style.Height(24), style.PaddingX(6)).
+				OnClick(func() { closeMenu(); tr.mutate("deleteRow", int32(len(tr.tbl.Rows)-1), 0, nil) })
+		}
+		if tr.colCount > 1 {
+			design.ActionButton(locales.NotesDeleteLastCol(), design.ButtonGhost, tr.p).
+				Label("table-del-col-"+tr.blk.ID).
+				Style(style.Height(24), style.PaddingX(6)).
+				OnClick(func() { closeMenu(); tr.mutate("deleteCol", int32(tr.colCount-1), 0, nil) })
 		}
 	}
+}
 
+func renderTableBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) {
+	if blk.Kind.Table == nil {
+		return
+	}
+	tr := newTableBlockRenderer(p, ctx, blk)
 	myui.Column().
 		Label("block-table-"+blk.ID).
 		Style(
@@ -667,261 +946,9 @@ func renderTableBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 			style.Overflow(style.Clip),
 		).
 		Children(func() {
-			// Header row with sort buttons
-			myui.Row().
-				Style(
-					style.Width(style.Percent(100)),
-					style.Background(p.Side),
-					style.BorderWidth(0, 0, 1, 0),
-					style.BorderColor(p.Line),
-				).
-				Children(func() {
-					for c := 0; c < colCount; c++ {
-						ci := c
-						hText := ""
-						if ci < len(tbl.Headers) {
-							hText = tbl.Headers[ci]
-						}
-						w := float32(120)
-						if ci < len(colWidths) && colWidths[ci] > 0 {
-							w = float32(colWidths[ci])
-						}
-						var alignPtr *protocol.ColumnAlign
-						if tbl.Alignments != nil && ci < len(*tbl.Alignments) {
-							a := (*tbl.Alignments)[ci]
-							alignPtr = &a
-						}
-						effAlign := note.EffectiveTableAlignment(alignPtr, note.IsNumericTableColumn(tbl.Rows, ci))
-						justify := tableJustify(effAlign)
-						cellKey := fmt.Sprintf("h:%d", ci)
-
-						rightBorder := float32(1)
-						if ci == colCount-1 {
-							rightBorder = 0
-						}
-						colGrow := float32(1)
-						if w > 0 {
-							colGrow = w / 100
-						}
-						myui.Row().
-							Label(fmt.Sprintf("table-hdr-%s-%d", blk.ID, ci)).
-							Style(
-								style.Width(w),
-								style.Grow(colGrow),
-								style.MinWidth(72),
-								style.PaddingX(8),
-								style.PaddingY(6),
-								style.Align(style.Center),
-								style.Justify(justify),
-								style.Gap(4),
-								style.BorderWidth(0, rightBorder, 0, 0),
-								style.BorderColor(p.Line),
-							).
-							Children(func() {
-								myui.Show(func() bool { return editingCellSig.Get() == cellKey && !ctx.ReadOnly }, func() {
-									commitHdr := func() {
-										if editingCellSig.Peek() != cellKey {
-											return
-										}
-										val := cellDraftSig.Peek()
-										editingCellSig.Set("")
-										mutateTable("setHeader", int32(ci), 0, &val)
-									}
-									inp := design.BareInput(cellDraftSig, p)
-									inp.OnSubmit(commitHdr)
-									inp.AutoFocus().
-										OnFocusLeave(commitHdr).
-										OnKey(func(ev myui.KeyEvent) bool {
-											if ev.Key == myui.KeyEscape {
-												editingCellSig.Set("")
-												return true
-											}
-											return false
-										})
-									inp.Label(fmt.Sprintf("table-hdr-input-%s-%d", blk.ID, ci)).
-										Style(style.Width(style.Percent(100)), style.FontSize(13))
-								}, func() {
-									if !ctx.ReadOnly {
-										design.CompactIconButton("edit", locales.CommonEdit(), design.CompactToneDefault, p).Label(fmt.Sprintf("table-rename-%s-%d", blk.ID, ci)).OnClick(func() {
-											cellDraftSig.Set(hText)
-											editingCellSig.Set(cellKey)
-										})
-									}
-									myui.ButtonBase().Label(fmt.Sprintf("table-sort-%s-%d", blk.ID, ci)).
-										Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(4), style.Cursor(style.CursorPointer)).
-										OnClick(func() {
-											sortSig.Set(NextTableSortState(sortSig.Peek(), ci))
-										}).
-										Children(func() {
-											design.Text(hText, design.RoleHeading, p, style.FontSize(13))
-											myui.Dynamic(func() {
-												st := sortSig.Get()
-												if st.Column == ci {
-													iconName := "moveUp"
-													if st.Descending {
-														iconName = "moveDown"
-													}
-													design.Icon(iconName, 10, p.Accent)
-												}
-											})
-										})
-								})
-							})
-					}
-				})
-
-			// Body rows in resolved sort order
-			myui.DynamicOn(sortSig.Get, func(st TableSortState) {
-				var sortCol *int
-				if st.Column >= 0 {
-					sc := st.Column
-					sortCol = &sc
-				}
-				order := note.ResolveTableRowOrder(tbl.Rows, colCount, sortCol, st.Descending)
-				myui.Column().Style(style.Width(style.Percent(100))).Children(func() {
-					for rowVisIdx, origRowU32 := range order {
-						r := int(origRowU32)
-						if r < 0 || r >= len(tbl.Rows) {
-							continue
-						}
-						row := tbl.Rows[r]
-						rowBg := style.Transparent
-						if rowVisIdx%2 == 1 {
-							rowBg = p.Side.Alpha(0.45)
-						}
-						bottomBorder := float32(1)
-						if rowVisIdx == len(order)-1 && ctx.ReadOnly {
-							bottomBorder = 0
-						}
-						myui.Row().
-							Label(fmt.Sprintf("table-row-%s-%d", blk.ID, r)).
-							Style(
-								style.Width(style.Percent(100)),
-								style.Background(rowBg),
-								style.BorderWidth(0, 0, bottomBorder, 0),
-								style.BorderColor(p.Line),
-							).
-							Children(func() {
-								for c := 0; c < colCount; c++ {
-									ci := c
-									ri := r
-									cellText := ""
-									if ci < len(row) {
-										cellText = row[ci]
-									}
-									w := float32(120)
-									if ci < len(colWidths) && colWidths[ci] > 0 {
-										w = float32(colWidths[ci])
-									}
-									colGrow := float32(1)
-									if w > 0 {
-										colGrow = w / 100
-									}
-									var alignPtr *protocol.ColumnAlign
-									if tbl.Alignments != nil && ci < len(*tbl.Alignments) {
-										a := (*tbl.Alignments)[ci]
-										alignPtr = &a
-									}
-									isNumCol := note.IsNumericTableColumn(tbl.Rows, ci)
-									effAlign := note.EffectiveTableAlignment(alignPtr, isNumCol)
-									justify := tableJustify(effAlign)
-									rightBorder := float32(1)
-									if ci == colCount-1 {
-										rightBorder = 0
-									}
-									cellKey := fmt.Sprintf("r:%d:%d", ri, ci)
-									myui.Row().
-										Label(fmt.Sprintf("table-cell-%s-%d-%d", blk.ID, ri, ci)).
-										Style(
-											style.Width(w),
-											style.Grow(colGrow),
-											style.MinWidth(72),
-											style.PaddingX(8),
-											style.PaddingY(6),
-											style.Align(style.Center),
-											style.Justify(justify),
-											style.BorderWidth(0, rightBorder, 0, 0),
-											style.BorderColor(p.Line),
-										).
-										Children(func() {
-											myui.Show(func() bool { return editingCellSig.Get() == cellKey && !ctx.ReadOnly }, func() {
-												commitCell := func() {
-													if editingCellSig.Peek() != cellKey {
-														return
-													}
-													val := cellDraftSig.Peek()
-													editingCellSig.Set("")
-													mutateTable("setCell", int32(ri), int32(ci), &val)
-												}
-												inp := design.BareInput(cellDraftSig, p)
-												inp.OnSubmit(commitCell)
-												inp.AutoFocus().
-													OnFocusLeave(commitCell).
-													OnKey(func(ev myui.KeyEvent) bool {
-														if ev.Key == myui.KeyEscape {
-															editingCellSig.Set("")
-															return true
-														}
-														return false
-													})
-												inp.Label(fmt.Sprintf("table-cell-input-%s-%d-%d", blk.ID, ri, ci)).
-													Style(style.Width(style.Percent(100)), style.FontSize(13))
-											}, func() {
-												btn := myui.ButtonBase().Style(style.Width(style.Percent(100)), style.Justify(justify))
-												if !ctx.ReadOnly {
-													btn = btn.Style(style.Cursor(style.CursorText)).OnClick(func() {
-														cellDraftSig.Set(cellText)
-														editingCellSig.Set(cellKey)
-													})
-												}
-												btn.Children(func() {
-													if strings.TrimSpace(cellText) == "" {
-														design.Text(" ", design.RoleBody, p, style.FontSize(13))
-														return
-													}
-													if isNumCol {
-														design.Text(cellText, design.RoleBody, p, style.FontSize(13), style.FontFeatures("tnum"))
-														return
-													}
-													RenderInlineRichText(p, ctx, cellText, InlineTextStyle{
-														FontSize:   13,
-														LineHeight: 1.5,
-														FontWeight: design.FontWeightRegular,
-														TextColor:  p.Ink,
-													})
-												})
-											})
-										})
-								}
-							})
-					}
-				})
-			})
-
-			if !ctx.ReadOnly {
-				ctx.actions = func(closeMenu func()) {
-					design.ActionButtonWithIcon("add", locales.NotesRow(), design.ButtonGhost, p).
-						Label("table-add-row-"+blk.ID).
-						Style(style.Height(24), style.PaddingX(6)).
-						OnClick(func() { closeMenu(); mutateTable("addRow", int32(len(tbl.Rows)), 0, nil) })
-					design.ActionButtonWithIcon("add", locales.NotesCol(), design.ButtonGhost, p).
-						Label("table-add-col-"+blk.ID).
-						Style(style.Height(24), style.PaddingX(6)).
-						OnClick(func() { closeMenu(); mutateTable("addCol", int32(colCount), 0, nil) })
-					if len(tbl.Rows) > 1 {
-						design.ActionButton(locales.NotesDeleteLastRow(), design.ButtonGhost, p).
-							Label("table-del-row-"+blk.ID).
-							Style(style.Height(24), style.PaddingX(6)).
-							OnClick(func() { closeMenu(); mutateTable("deleteRow", int32(len(tbl.Rows)-1), 0, nil) })
-					}
-					if colCount > 1 {
-						design.ActionButton(locales.NotesDeleteLastCol(), design.ButtonGhost, p).
-							Label("table-del-col-"+blk.ID).
-							Style(style.Height(24), style.PaddingX(6)).
-							OnClick(func() { closeMenu(); mutateTable("deleteCol", int32(colCount-1), 0, nil) })
-					}
-				}
-			}
+			tr.renderHeaderRow()
+			tr.renderBodyRows()
+			tr.attachMenuActions()
 		})
 }
 
