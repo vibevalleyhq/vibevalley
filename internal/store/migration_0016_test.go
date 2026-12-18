@@ -27,7 +27,7 @@ func TestMigration0016UpgradesLegacyOrchestratorAndVibevalleyToVivian(t *testing
 		t.Fatalf("OpenConfig: %v", err)
 	}
 	seedPre0016 := `
-		DELETE FROM seaql_server_migrations WHERE version = 'm20261219_000001_vivian_agent_profile';
+		DELETE FROM schema_migrations WHERE version = '0003_vivian_agent_profile';
 		INSERT INTO domain_kv (namespace, key, value_json, updated_at) VALUES
 			('agent_profile', '0-18', '{"id":"0-18","code":"0-18","name":"全能主助手","role":"orchestrator","mode":"managed","personaMode":"append","duty":"理解目标、拆解任务、统筹派活并汇总验收结果","runtime":"vibevalley","enabled":true,"look":{"build":"biped","head":"rounded"}}', 1000),
 			('agent_profile', 'claude-dev', '{"id":"claude-dev","code":"W-01","name":"Claude Code","role":"worker","mode":"managed","personaMode":"append","duty":"coding","runtime":"claude","enabled":true,"look":{"build":"biped","head":"rounded"}}', 1001);

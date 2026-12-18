@@ -36,7 +36,7 @@ flowchart TD
 
 - **单向 DAG**：`pkg/*` 不应导 `internal/*`、`gui/*` 或 `cmd/*`。L0 `internal/{protocol,game,core}` 纯同步确定性，不应调 I/O、SQL、HTTP、`go` 或 `time.Now()`。L1 `internal/{note,media,agent}` 与 L3 `internal/server/svc/*` 兄弟包不互导，跨服务协调归 L4 `internal/server`。
 - **零 CGO**：源码、构建标签与传递依赖不应含 `import "C"`。宿主经 `purego` 加载系统框架、`libghostty-vt.dylib` 与语音，灵动岛走独立 Swift 进程。
-- **单一存储**：服务端只经 `internal/store` 读写 `modernc.org/sqlite` WAL（单写加读池，`VIBEVALLEY_DATABASE_URL` 可覆写），桌面布局走 `internal/store/client`。外部不应直引 `internal/store/sqlite`；钩子仅提交后触发，启动由 `verify.go` 核全表列。
+- **单一存储**：服务端只经 `internal/store` 读写 `modernc.org/sqlite` WAL（单写加读池，`VIBEVALLEY_DATABASE_URL` 可覆写），桌面布局走 `internal/store/client`。迁移由 `internal/store/sqlite/migrations/NNNN_<name>.up.sql` 自动发现并记入 `schema_migrations`，启动由 `verify.go` 以 `schema.sql` 为单源核全表列并拦截超前版本库；外部不应直引 `internal/store/sqlite`，钩子仅提交后触发。
 - **进门解码与并发**：边界一次解码为强类型结构，门内不应传 `map[string]any`。并发统一调 `pkg/core.TaskGroup.Go`，日志与追踪经 `pkg/telemetry` 脱敏。
 - **`ward` 与 SSOT 预算**：`ward` 拦架构违规、膨胀与断链并附 `fix:`。规划只留 Issue（仅写 `#NN`），现状归 `docs/subsystems/*.md`。预算：`AGENTS.md` ≤ 5 KB，子系统 3.5–6 KB（8 KB 软预警），`.agents/skills/` 单篇 ≤ 5 KB、总 ≤ 25 KB。界面文案走 `locales/{zh,en}/`，模型提示只留中文。
 - **确定性测试**：按纯规则、`scripted`、HTTP/CLI 与 `gui/*` 在最低层验证，注入 `pkg/core.Clock` 与通道同步，不应调 `time.Sleep`。

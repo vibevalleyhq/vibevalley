@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -35,6 +36,7 @@ func entrySeqSlice(entries []Entry) []int64 {
 	}
 	return out
 }
+
 
 // --- 1. Core SQLite Persistence, Fork/Compaction/Reset, Cursor Queries, and File Reopen ---
 
@@ -252,15 +254,15 @@ func TestMigrationFreshAndExistingSeaqlHistoryIsNoop(t *testing.T) {
 		t.Fatalf("MigratePool 2 (idempotent): %v", err)
 	}
 
-	// Pre-populated seaql_migrations skips re-running and preserves existing rows.
+	// Pre-populated durable_migrations skips re-running and preserves existing rows.
 	existing, err := db.OpenSQLiteInMemory(ctx)
 	if err != nil {
 		t.Fatalf("open existing pool: %v", err)
 	}
 	defer func() { _ = existing.Close() }()
 	if err := existing.ExecScript(ctx, `
-		CREATE TABLE "seaql_migrations" ("version" TEXT NOT NULL PRIMARY KEY, "applied_at" BIGINT NOT NULL);
-		INSERT INTO "seaql_migrations" ("version", "applied_at") VALUES ('m20261124_000001_create_durable_tables', 1700000000);
+		CREATE TABLE "durable_migrations" ("version" TEXT NOT NULL PRIMARY KEY, "applied_at" INTEGER NOT NULL);
+		INSERT INTO "durable_migrations" ("version", "applied_at") VALUES ('0001_durable_tables', 1700000000);
 		CREATE TABLE "durable_document" (
 			"scope_kind" TEXT NOT NULL,
 			"scope_id" TEXT NOT NULL,
@@ -272,14 +274,14 @@ func TestMigrationFreshAndExistingSeaqlHistoryIsNoop(t *testing.T) {
 		);
 		INSERT INTO "durable_document" VALUES ('global', 'keep', 'pi.test', 7, '{"ok":true}', 123);
 	`); err != nil {
-		t.Fatalf("seed existing seaql_migrations: %v", err)
+		t.Fatalf("seed existing durable_migrations: %v", err)
 	}
 	pending, err = HasPendingMigrations(ctx, existing)
 	if err != nil || pending {
-		t.Fatalf("existing seaql DB should have no pending migrations, got (%v, %v)", pending, err)
+		t.Fatalf("existing durable DB should have no pending migrations, got (%v, %v)", pending, err)
 	}
 	if err := MigratePool(ctx, existing); err != nil {
-		t.Fatalf("MigratePool on existing seaql DB: %v", err)
+		t.Fatalf("MigratePool on existing durable DB: %v", err)
 	}
 	var rev int64
 	if err := existing.Reader().QueryRowVal(ctx, `SELECT "rev" FROM "durable_document" WHERE "scope_id" = 'keep'`).Scan(&rev); err != nil {
@@ -297,7 +299,7 @@ func TestDurableIDGenerationAndTypedErrors(t *testing.T) {
 	prev := NewID()
 	for range 64 {
 		next := NewID()
-		if prev >= next {
+		if !(prev < next) {
 			t.Fatalf("expected strictly monotonic UUID v7: %s < %s", prev, next)
 		}
 		prev = next
@@ -449,6 +451,7 @@ func TestSQLiteSameTxRollbackAndSavepointRecovery(t *testing.T) {
 		t.Fatalf("verify savepoint commit: %v", err)
 	}
 }
+
 
 // --- 5. Scheduler Parity Tests (from scheduler.rs & durable_parity.rs) ---
 
@@ -1361,6 +1364,7 @@ func TestTaskGraphAndExportAndPrune(t *testing.T) {
 		}
 	}
 
+
 }
 
 func TestParityEarlyAndLateSignalsSingleWorkerReuse(t *testing.T) {
@@ -1521,6 +1525,18 @@ func TestParityKilledRunningPhaseReopensFromCheckpoint(t *testing.T) {
 	done, err := sched2.WaitTask(ctx, "crash-task", testWait)
 	if err != nil || string(done.Result) != `{"survived":true}` {
 		t.Fatalf("recovered crash-task = %+v (%v)", done, err)
+	}
+}
+
+func appendFile(t *testing.T, path, content string) {
+	t.Helper()
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatalf("open %s for append: %v", path, err)
+	}
+	defer func() { _ = f.Close() }()
+	if _, err := f.WriteString(content); err != nil {
+		t.Fatalf("append %s: %v", path, err)
 	}
 }
 

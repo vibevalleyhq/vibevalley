@@ -220,7 +220,7 @@ func assertSQLiteSchemaParity(t *testing.T, db *sql.DB, want SchemaManifest) {
 	actualCore := make(map[string]bool)
 	actualFTS := make(map[string]bool)
 	for _, tbl := range allTables {
-		if tbl == "seaql_server_migrations" || tbl == "seaql_migrations" {
+		if tbl == "schema_migrations" || tbl == "durable_migrations" || tbl == "seaql_server_migrations" || tbl == "seaql_migrations" {
 			continue
 		}
 		if isFTSAuxTable(tbl, want.FTSTables) {

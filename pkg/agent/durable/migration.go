@@ -8,12 +8,11 @@ import (
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
-// MigrationVersion is the exact version identifier of the initial durable schema migration.
-const MigrationVersion = "m20261124_000001_create_durable_tables"
+// MigrationVersion is the initial durable schema migration version.
+const MigrationVersion = "0001_durable_tables"
 
-// MigrationHistoryTable preserves the legacy SeaORM migration history table name
-// so existing databases upgrade seamlessly.
-const MigrationHistoryTable = "seaql_migrations"
+// MigrationHistoryTable records applied durable schema migrations.
+const MigrationHistoryTable = "durable_migrations"
 
 // DurableTablesDDL is the exact verbatim SQLite DDL for all 6 durable SQL tables and their indexes
 // (ported 1:1 from v/agent/src/durable/migration/m20261124_000001_create_durable_tables.rs).
@@ -238,7 +237,7 @@ var (
 // Migrations returns the ordered list of durable schema migrations.
 func Migrations() []db.Migration {
 	return []db.Migration{
-		db.SharedMigration(MigrationVersion, DurableTablesDDL),
+		{Version: MigrationVersion, SQL: DurableTablesDDL},
 	}
 }
 
