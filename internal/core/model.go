@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"vibevalley.dev/vibevalley/internal/game"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -582,7 +581,7 @@ func cloneSpaceState(s *protocol.SpaceState) protocol.SpaceState {
 		cp.Commits = &cm
 	}
 	if s.Progress != nil {
-		pr := game.CloneProgress(*s.Progress)
+		pr := CloneProgress(*s.Progress)
 		cp.Progress = &pr
 	}
 	cp.Issues = make([]protocol.Issue, len(s.Issues))
@@ -606,12 +605,40 @@ func cloneSpaceState(s *protocol.SpaceState) protocol.SpaceState {
 	if s.Plays != nil {
 		m := make(map[string]protocol.SessionPlay, len(*s.Plays))
 		for k, v := range *s.Plays {
-			m[k] = game.CloneSessionPlay(v)
+			m[k] = CloneSessionPlay(v)
 		}
 		cp.Plays = &m
 	}
 	cp.RuntimeInboxItems = make([]protocol.InboxItem, len(s.RuntimeInboxItems))
 	copy(cp.RuntimeInboxItems, s.RuntimeInboxItems)
+	return cp
+}
+
+// CloneSpaceState deep-copies a protocol.SpaceState snapshot.
+func CloneSpaceState(s *protocol.SpaceState) protocol.SpaceState {
+	return cloneSpaceState(s)
+}
+
+// CloneProgress deep-copies a protocol.Progress snapshot.
+func CloneProgress(p protocol.Progress) protocol.Progress {
+	cp := p
+	cp.Counts = make(map[string]int64, len(p.Counts))
+	maps.Copy(cp.Counts, p.Counts)
+	cp.Unlocked = append([]protocol.Unlock{}, p.Unlocked...)
+	cp.Agents = make(map[string]protocol.AgentTally, len(p.Agents))
+	maps.Copy(cp.Agents, p.Agents)
+	cp.Purchased = append([]string{}, p.Purchased...)
+	return cp
+}
+
+// CloneSessionPlay deep-copies a protocol.SessionPlay snapshot.
+func CloneSessionPlay(p protocol.SessionPlay) protocol.SessionPlay {
+	cp := p
+	cp.Counts = make(map[string]int64, len(p.Counts))
+	maps.Copy(cp.Counts, p.Counts)
+	cp.Files = append([]string{}, p.Files...)
+	cp.Commands = append([]string{}, p.Commands...)
+	cp.History = append([]protocol.PlayAction{}, p.History...)
 	return cp
 }
 

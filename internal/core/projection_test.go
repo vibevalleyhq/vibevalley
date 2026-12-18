@@ -15,6 +15,121 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
+func testFarmHooks() *FarmHooks {
+	return &FarmHooks{
+		OnSessionPhase: func(state *protocol.SpaceState, f *protocol.FactSessionPhaseChanged, wasWorking bool) {
+			if state.Plays == nil {
+				m := map[string]protocol.SessionPlay{}
+				state.Plays = &m
+			}
+			before := game.PlayOf(state.Plays, f.Id)
+			play := before
+			if f.Phase.Tag == protocol.PhaseKindWorking && f.Phase.Working != nil {
+				if wasWorking {
+					play = game.PlayedDoing(before, f.At, f.Phase.Working.Doing.Action, f.Phase.Working.Doing.Label)
+				} else {
+					play = game.PlayedRun(before, f.At)
+				}
+			}
+			(*state.Plays)[f.Id] = play
+		},
+		OnSessionUpsert: func(state *protocol.SpaceState, f *protocol.FactSessionChanged, existed bool) {
+			var play protocol.SessionPlay
+			if existed {
+				play = game.PlayOf(state.Plays, f.Session.Id)
+			} else {
+				others := make([]*protocol.Session, len(state.Sessions))
+				for i := range state.Sessions {
+					others[i] = &state.Sessions[i]
+				}
+				station := game.FreeStation(state.Plays, others, FarmOf(f.Session), nil)
+				play = game.EmptyPlay()
+				play.Station = station
+			}
+			if state.Plays == nil {
+				m := map[string]protocol.SessionPlay{}
+				state.Plays = &m
+			}
+			(*state.Plays)[f.Session.Id] = play
+		},
+		OnStation: game.Stationed,
+		EffectsOf: game.GameEffectsOf,
+	}
+}
+
+func testProjectFarm(input *FarmInput, live *LiveSnapshot, seq int64) protocol.FarmFrame {
+	var liveSessions map[protocol.SessionId]LiveSessionOverlay
+	var plays *map[string]protocol.SessionPlay
+	var effects []protocol.GameEffect
+	if live != nil {
+		liveSessions = live.Sessions
+		if live.Plays != nil {
+			p := live.Plays
+			plays = &p
+		}
+		effects = make([]protocol.GameEffect, len(live.Effects))
+		copy(effects, live.Effects)
+	} else {
+		effects = []protocol.GameEffect{}
+	}
+	sessions := OverlaySessions(input.Sessions, liveSessions)
+	issues := DeriveIssues(input.Issues, sessions)
+	view := game.FarmViewOf(issues, sessions, plays, input.Commits, input.Progress)
+	var progCp *protocol.Progress
+	if input.Progress != nil {
+		cp := CloneProgress(*input.Progress)
+		progCp = &cp
+	}
+	return protocol.FarmFrame{
+		Seq:      seq,
+		View:     view,
+		Progress: progCp,
+		Effects:  effects,
+	}
+}
+
+func testFarmFrameOf(state *protocol.SpaceState, effects []protocol.GameEffect, seq int64) protocol.FarmFrame {
+	var progress *protocol.Progress
+	if state.Progress != nil {
+		cp := CloneProgress(*state.Progress)
+		progress = &cp
+	}
+	eff := make([]protocol.GameEffect, len(effects))
+	copy(eff, effects)
+	return protocol.FarmFrame{
+		Seq:      seq,
+		View:     game.ViewOfState(state),
+		Progress: progress,
+		Effects:  eff,
+	}
+}
+
+func testSliceBundleOf(state *protocol.SpaceState, effects []protocol.GameEffect, seq int64) protocol.SliceBundle {
+	return protocol.SliceBundle{
+		Seq:      seq,
+		Board:    BoardSliceOf(state, seq),
+		Sessions: SessionsSliceOf(state, seq),
+		Collab:   CollabSliceOf(state, seq),
+		Inbox:    InboxSliceOf(state, seq),
+		Ops:      OpsSliceOf(state, seq),
+		Farm:     testFarmFrameOf(state, effects, seq),
+	}
+}
+
+func testEmptySliceBundle(seq int64) protocol.SliceBundle {
+	live := &LiveSnapshot{}
+	inboxIn := DefaultInboxInput()
+	return protocol.SliceBundle{
+		Seq:      seq,
+		Board:    ProjectBoard(&BoardInput{}, live, seq),
+		Sessions: ProjectSessions(&SessionInput{}, live, seq),
+		Collab:   ProjectCollab(&CollabInput{}, seq),
+		Inbox:    ProjectInbox(&inboxIn, live, seq),
+		Ops:      ProjectOps(&OpsInput{}, seq),
+		Farm:     testProjectFarm(&FarmInput{}, live, seq),
+	}
+}
+
 func projCanonicalJSON(t *testing.T, raw []byte) string {
 	t.Helper()
 	var v any
@@ -205,7 +320,7 @@ func assertStateParity(t *testing.T, state *protocol.SpaceState, effects []proto
 		{"collab", ProjectCollab(collabIn, seq), CollabSliceOf(state, seq)},
 		{"inbox", ProjectInbox(inboxIn, live, seq), InboxSliceOf(state, seq)},
 		{"ops", ProjectOps(opsIn, seq), OpsSliceOf(state, seq)},
-		{"farm", ProjectFarm(farmIn, live, seq), FarmFrameOf(state, effects, seq)},
+		{"farm", testProjectFarm(farmIn, live, seq), testFarmFrameOf(state, effects, seq)},
 	}
 	for _, c := range checks {
 		wantJSON := projCanonicalJSON(t, mustMarshalJSON(t, c.want))
@@ -221,6 +336,7 @@ func assertStateParity(t *testing.T, state *protocol.SpaceState, effects []proto
 func runProjectionGolden(t *testing.T, name string) {
 	t.Helper()
 	SetLocale("zh")
+	game.SetLocale("zh")
 	path := filepath.Join("..", "..", "tests", "compat", "fixtures", "protocol", "projection", name+".json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -244,7 +360,7 @@ func runProjectionGolden(t *testing.T, name string) {
 			t.Fatalf("%s fold %d: unmarshal fact: %v", name, i, err)
 		}
 		before := cloneSpaceState(&state)
-		dirty := Reduce(&state, &fact)
+		dirty := ReduceWith(&state, &fact, testFarmHooks())
 		changed := !dirty.IsEmpty()
 		var effects []protocol.GameEffect
 		if changed {
@@ -265,7 +381,7 @@ func runProjectionGolden(t *testing.T, name string) {
 		}
 	}
 
-	bundle := SliceBundleOf(&state, allEffects, seq)
+	bundle := testSliceBundleOf(&state, allEffects, seq)
 	bundleRaw := mustMarshalJSON(t, bundle)
 
 	for _, part := range goldenFrameParts {
@@ -316,7 +432,9 @@ func TestProjectionGoldenReviewedAndAnswers(t *testing.T) {
 
 func TestCoreEmptyStateAndSliceMask(t *testing.T) {
 	SetLocale("zh")
-	bundle := DefaultCore().SliceBundle(nil)
+	game.SetLocale("zh")
+	dc := NewCoreWithFarm(EmptySpaceState(), testFarmHooks())
+	bundle := testSliceBundleOf(dc.State(), nil, dc.Seq())
 	if bundle.Board.BoardSummary.LaneCounts != (protocol.BoardLaneCounts{}) {
 		t.Fatalf("expected zeroed lane counts, got %+v", bundle.Board.BoardSummary.LaneCounts)
 	}
@@ -336,7 +454,7 @@ func TestCoreEmptyStateAndSliceMask(t *testing.T) {
 	// Empty inputs match EmptySpaceState.
 	empty := EmptySpaceState()
 	assertStateParity(t, &empty, nil, 0)
-	eb := EmptySliceBundle(0)
+	eb := testEmptySliceBundle(0)
 	if projCanonicalJSON(t, mustMarshalJSON(t, eb)) != projCanonicalJSON(t, mustMarshalJSON(t, bundle)) {
 		t.Fatalf("EmptySliceBundle mismatch with DefaultCore().SliceBundle")
 	}
@@ -363,7 +481,8 @@ func TestCoreEmptyStateAndSliceMask(t *testing.T) {
 
 func TestCoreReduceDirtyMasksAndFacts(t *testing.T) {
 	SetLocale("zh")
-	c := DefaultCore()
+	game.SetLocale("zh")
+	c := NewCoreWithFarm(EmptySpaceState(), testFarmHooks())
 
 	// CallChanged -> INBOX
 	a := c.Apply([]protocol.Fact{{
@@ -459,6 +578,7 @@ func TestCoreReduceDirtyMasksAndFacts(t *testing.T) {
 
 func TestProjectionLiveOverlayAndSharedContext(t *testing.T) {
 	SetLocale("zh")
+	game.SetLocale("zh")
 	parent := protocol.NewIssue("iss-parent", 1, "Parent", 100)
 	child := protocol.NewIssue("iss-child", 2, "Child", 101)
 	pid := "iss-parent"
@@ -547,7 +667,8 @@ func TestProjectionLiveOverlayAndSharedContext(t *testing.T) {
 
 func TestFreeUserSessionExcludedFromSlotsInboxFarmAndProgress(t *testing.T) {
 	SetLocale("zh")
-	c := DefaultCore()
+	game.SetLocale("zh")
+	c := NewCoreWithFarm(EmptySpaceState(), testFarmHooks())
 	repo := "demo"
 	cwd := "/tmp/demo"
 	freeUser := protocol.NewSession("u-free", protocol.SessionControllerUser, "Workspace", "antigravity",
@@ -568,7 +689,7 @@ func TestFreeUserSessionExcludedFromSlotsInboxFarmAndProgress(t *testing.T) {
 
 	before := cloneSpaceState(c.State())
 	c.Apply([]protocol.Fact{addFact})
-	working := c.SliceBundle(nil)
+	working := testSliceBundleOf(c.State(), nil, c.Seq())
 	if working.Board.BoardSummary.RunningSlots != 0 {
 		t.Fatalf("free user session must not count as running slot")
 	}
@@ -591,6 +712,7 @@ func TestFreeUserSessionExcludedFromSlotsInboxFarmAndProgress(t *testing.T) {
 
 func TestI18nLocalesAndRulesOrderKeys(t *testing.T) {
 	SetLocale("zh")
+	game.SetLocale("zh")
 	if got := sharedActionText("thinking"); got == "" || got == "thinking" {
 		t.Fatalf("expected zh sharedActionText(thinking), got %q", got)
 	}
@@ -599,6 +721,7 @@ func TestI18nLocalesAndRulesOrderKeys(t *testing.T) {
 		t.Fatalf("expected en sharedActionText(thinking) == \"thinking\", got %q", got)
 	}
 	SetLocale("zh")
+	game.SetLocale("zh")
 
 	// Order keys monotonicity.
 	k1, err := KeyBetween("", "")
@@ -676,6 +799,7 @@ func TestIssueMovesGolden(t *testing.T) {
 
 func TestTelemetryBriefHealthRetroPromptsRefine(t *testing.T) {
 	SetLocale("zh")
+	game.SetLocale("zh")
 	// Telemetry
 	ctxWin := int64(200_000)
 	ctxUsed := int64(42_000)

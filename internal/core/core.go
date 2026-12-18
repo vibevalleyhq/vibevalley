@@ -4,11 +4,20 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 
-	"vibevalley.dev/vibevalley/internal/game"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
+
+// FarmHooks optionally attaches farm-skin state transitions and effect computation
+// (implemented by internal/game) without coupling internal/core to game metaphors.
+type FarmHooks struct {
+	OnSessionPhase  func(state *protocol.SpaceState, f *protocol.FactSessionPhaseChanged, wasWorking bool)
+	OnSessionUpsert func(state *protocol.SpaceState, f *protocol.FactSessionChanged, existed bool)
+	OnStation       func(state *protocol.SpaceState, id string, station int64) bool
+	EffectsOf       func(before *protocol.SpaceState, fact *protocol.Fact) []protocol.GameEffect
+}
 
 // SliceMask is an alias for protocol.SliceMask for convenience in domain callers.
 type SliceMask = protocol.SliceMask
@@ -94,6 +103,11 @@ func withSession(state *protocol.SpaceState, id string, change func(*protocol.Se
 
 // Reduce folds one fact into state. Returns protocol.SliceMaskEmpty when it changes nothing.
 func Reduce(state *protocol.SpaceState, fact *protocol.Fact) protocol.SliceMask {
+	return ReduceWith(state, fact, nil)
+}
+
+// ReduceWith folds one fact into state, invoking optional farm-skin hooks when provided.
+func ReduceWith(state *protocol.SpaceState, fact *protocol.Fact, hooks *FarmHooks) protocol.SliceMask {
 	if state == nil || fact == nil {
 		return protocol.SliceMaskEmpty
 	}
@@ -104,7 +118,7 @@ func Reduce(state *protocol.SpaceState, fact *protocol.Fact) protocol.SliceMask 
 			beforePhase = &p
 		}
 	}
-	dirty, touchedBoard := foldFact(state, fact)
+	dirty, touchedBoard := foldFact(state, fact, hooks)
 	if dirty.IsEmpty() {
 		return protocol.SliceMaskEmpty
 	}
@@ -123,7 +137,7 @@ func Reduce(state *protocol.SpaceState, fact *protocol.Fact) protocol.SliceMask 
 
 // foldFact dispatches a single domain fact onto SpaceState and returns
 // (dirty slices, whether issue statuses must be recomputed).
-func foldFact(state *protocol.SpaceState, fact *protocol.Fact) (protocol.SliceMask, bool) {
+func foldFact(state *protocol.SpaceState, fact *protocol.Fact, hooks *FarmHooks) (protocol.SliceMask, bool) {
 	switch fact.Type {
 	case protocol.FactTypeSessionToolsReset,
 		protocol.FactTypeSessionToolChanged,
@@ -132,7 +146,7 @@ func foldFact(state *protocol.SpaceState, fact *protocol.Fact) (protocol.SliceMa
 		protocol.FactTypeSessionChanged,
 		protocol.FactTypeSessionReported,
 		protocol.FactTypeSessionLeft:
-		return foldSessionFact(state, fact)
+		return foldSessionFact(state, fact, hooks)
 	case protocol.FactTypeMessageChanged,
 		protocol.FactTypeChannelChanged,
 		protocol.FactTypeChannelRemoved,
@@ -150,13 +164,13 @@ func foldFact(state *protocol.SpaceState, fact *protocol.Fact) (protocol.SliceMa
 	case protocol.FactTypeProgressChanged,
 		protocol.FactTypeMachineChanged,
 		protocol.FactTypeMachineRemoved:
-		return foldFarmAndMachineFact(state, fact)
+		return foldFarmAndMachineFact(state, fact, hooks)
 	default:
 		return protocol.SliceMaskEmpty, false
 	}
 }
 
-func foldSessionFact(state *protocol.SpaceState, fact *protocol.Fact) (protocol.SliceMask, bool) {
+func foldSessionFact(state *protocol.SpaceState, fact *protocol.Fact, hooks *FarmHooks) (protocol.SliceMask, bool) {
 	switch fact.Type {
 	case protocol.FactTypeSessionToolsReset:
 		f := fact.SessionToolsReset
@@ -209,10 +223,10 @@ func foldSessionFact(state *protocol.SpaceState, fact *protocol.Fact) (protocol.
 		return protocol.SliceMaskEmpty, false
 
 	case protocol.FactTypeSessionPhaseChanged:
-		return foldSessionPhaseChanged(state, fact.SessionPhaseChanged)
+		return foldSessionPhaseChanged(state, fact.SessionPhaseChanged, hooks)
 
 	case protocol.FactTypeSessionChanged:
-		return foldSessionUpsert(state, fact.SessionChanged)
+		return foldSessionUpsert(state, fact.SessionChanged, hooks)
 
 	case protocol.FactTypeSessionReported:
 		return foldSessionReported(state, fact.SessionReported)
@@ -237,7 +251,7 @@ func foldSessionFact(state *protocol.SpaceState, fact *protocol.Fact) (protocol.
 	return protocol.SliceMaskEmpty, false
 }
 
-func foldSessionPhaseChanged(state *protocol.SpaceState, f *protocol.FactSessionPhaseChanged) (protocol.SliceMask, bool) {
+func foldSessionPhaseChanged(state *protocol.SpaceState, f *protocol.FactSessionPhaseChanged, hooks *FarmHooks) (protocol.SliceMask, bool) {
 	if f == nil {
 		return protocol.SliceMaskEmpty, false
 	}
@@ -279,26 +293,13 @@ func foldSessionPhaseChanged(state *protocol.SpaceState, f *protocol.FactSession
 			h.Spent = &cp
 		}
 	})
-	if trackPlay {
-		if state.Plays == nil {
-			m := map[string]protocol.SessionPlay{}
-			state.Plays = &m
-		}
-		before := game.PlayOf(state.Plays, f.Id)
-		play := before
-		if f.Phase.Tag == protocol.PhaseKindWorking && f.Phase.Working != nil {
-			if wasWorking {
-				play = game.PlayedDoing(before, f.At, f.Phase.Working.Doing.Action, f.Phase.Working.Doing.Label)
-			} else {
-				play = game.PlayedRun(before, f.At)
-			}
-		}
-		(*state.Plays)[f.Id] = play
+	if trackPlay && hooks != nil && hooks.OnSessionPhase != nil {
+		hooks.OnSessionPhase(state, f, wasWorking)
 	}
 	return protocol.SliceMaskSessions | protocol.SliceMaskInbox | protocol.SliceMaskFarm, false
 }
 
-func foldSessionUpsert(state *protocol.SpaceState, f *protocol.FactSessionChanged) (protocol.SliceMask, bool) {
+func foldSessionUpsert(state *protocol.SpaceState, f *protocol.FactSessionChanged, hooks *FarmHooks) (protocol.SliceMask, bool) {
 	if f == nil {
 		return protocol.SliceMaskEmpty, false
 	}
@@ -310,24 +311,8 @@ func foldSessionUpsert(state *protocol.SpaceState, f *protocol.FactSessionChange
 		}
 	}
 	state.Sessions = kept
-	if IsFarmWorker(f.Session) {
-		var play protocol.SessionPlay
-		if was {
-			play = game.PlayOf(state.Plays, f.Session.Id)
-		} else {
-			others := make([]*protocol.Session, len(state.Sessions))
-			for i := range state.Sessions {
-				others[i] = &state.Sessions[i]
-			}
-			station := game.FreeStation(state.Plays, others, FarmOf(f.Session), nil)
-			play = game.EmptyPlay()
-			play.Station = station
-		}
-		if state.Plays == nil {
-			m := map[string]protocol.SessionPlay{}
-			state.Plays = &m
-		}
-		(*state.Plays)[f.Session.Id] = play
+	if IsFarmWorker(f.Session) && hooks != nil && hooks.OnSessionUpsert != nil {
+		hooks.OnSessionUpsert(state, f, was)
 	}
 	state.Sessions = append(state.Sessions, cloneSession(f.Session))
 	return protocol.SliceMaskBoard | protocol.SliceMaskSessions | protocol.SliceMaskInbox | protocol.SliceMaskFarm, true
@@ -566,7 +551,7 @@ func foldOpsFact(state *protocol.SpaceState, fact *protocol.Fact) (protocol.Slic
 	return protocol.SliceMaskEmpty, false
 }
 
-func foldFarmAndMachineFact(state *protocol.SpaceState, fact *protocol.Fact) (protocol.SliceMask, bool) {
+func foldFarmAndMachineFact(state *protocol.SpaceState, fact *protocol.Fact, hooks *FarmHooks) (protocol.SliceMask, bool) {
 	switch fact.Type {
 	case protocol.FactTypeProgressChanged:
 		f := fact.ProgressChanged
@@ -580,11 +565,11 @@ func foldFarmAndMachineFact(state *protocol.SpaceState, fact *protocol.Fact) (pr
 			dirty |= protocol.SliceMaskFarm | protocol.SliceMaskBoard
 		}
 		if f.Progress != nil && (state.Progress == nil || !reflect.DeepEqual(*state.Progress, *f.Progress)) {
-			cp := game.CloneProgress(*f.Progress)
+			cp := CloneProgress(*f.Progress)
 			state.Progress = &cp
 			dirty |= protocol.SliceMaskFarm
 		}
-		if f.Station != nil && game.Stationed(state, f.Station.Id, f.Station.Station) {
+		if f.Station != nil && hooks != nil && hooks.OnStation != nil && hooks.OnStation(state, f.Station.Id, f.Station.Station) {
 			dirty |= protocol.SliceMaskFarm
 		}
 		return dirty, false
@@ -644,11 +629,17 @@ type Applied struct {
 type Core struct {
 	state protocol.SpaceState
 	seq   int64
+	hooks *FarmHooks
 }
 
 // NewCore creates a Core initialized with state at seq 0.
 func NewCore(state protocol.SpaceState) *Core {
-	return &Core{state: cloneSpaceState(&state), seq: 0}
+	return NewCoreWithFarm(state, nil)
+}
+
+// NewCoreWithFarm creates a Core initialized with state and optional farm-skin hooks.
+func NewCoreWithFarm(state protocol.SpaceState, hooks *FarmHooks) *Core {
+	return &Core{state: cloneSpaceState(&state), seq: 0, hooks: hooks}
 }
 
 // DefaultCore creates a Core initialized with EmptySpaceState() at seq 0.
@@ -672,12 +663,14 @@ func (c *Core) Apply(facts []protocol.Fact) Applied {
 	var out Applied
 	for _, fact := range facts {
 		before := cloneSpaceState(&next)
-		dirty := Reduce(&next, &fact)
+		dirty := ReduceWith(&next, &fact, c.hooks)
 		if dirty.IsEmpty() {
 			continue
 		}
 		out.Dirty |= dirty
-		out.Effects = append(out.Effects, game.GameEffectsOf(&before, &fact)...)
+		if c.hooks != nil && c.hooks.EffectsOf != nil {
+			out.Effects = append(out.Effects, c.hooks.EffectsOf(&before, &fact)...)
+		}
 		out.Transitions = append(out.Transitions, Transition{
 			Before: before,
 			Fact:   fact,
@@ -696,12 +689,6 @@ func (c *Core) SessionsSlice() protocol.SessionsSlice { return SessionsSliceOf(&
 func (c *Core) CollabSlice() protocol.CollabSlice     { return CollabSliceOf(&c.state, c.seq) }
 func (c *Core) InboxSlice() protocol.InboxSlice       { return InboxSliceOf(&c.state, c.seq) }
 func (c *Core) OpsSlice() protocol.OpsSlice           { return OpsSliceOf(&c.state, c.seq) }
-func (c *Core) FarmFrame(effects []protocol.GameEffect) protocol.FarmFrame {
-	return FarmFrameOf(&c.state, effects, c.seq)
-}
-func (c *Core) SliceBundle(effects []protocol.GameEffect) protocol.SliceBundle {
-	return SliceBundleOf(&c.state, effects, c.seq)
-}
 
 // NormalizeLocaleTag canonicalizes "zh"/"zh-CN"/"zh-Hans" -> "zh-Hans" and "en*" -> "en".
 func NormalizeLocaleTag(loc string) string {
@@ -712,14 +699,25 @@ func NormalizeLocaleTag(loc string) string {
 	return "zh-Hans"
 }
 
+var (
+	localeMu  sync.RWMutex
+	curLocale = "zh-Hans"
+)
+
 // SetLocale sets the process-wide default locale ("zh"/"zh-Hans" or "en") used by core projections.
 func SetLocale(locale string) {
-	game.SetLocale(NormalizeLocaleTag(locale))
+	tag := NormalizeLocaleTag(locale)
+	localeMu.Lock()
+	curLocale = tag
+	localeMu.Unlock()
 }
 
 // Locale returns the current default locale tag ("zh-Hans" or "en").
 func Locale() string {
-	return game.Locale()
+	localeMu.RLock()
+	l := curLocale
+	localeMu.RUnlock()
+	return l
 }
 
 func coreMsgs() locales.Messages {
@@ -815,7 +813,33 @@ func sharedPriorityText(priority string) string {
 }
 
 func sharedActionText(action string) string {
-	return game.SharedActionText(action)
+	m := coreMsgs()
+	switch action {
+	case "edit_file":
+		return m.SharedActionEditFile()
+	case "mcp":
+		return m.SharedActionMcp()
+	case "none":
+		return m.SharedActionNone()
+	case "other":
+		return m.SharedActionOther()
+	case "read_file":
+		return m.SharedActionReadFile()
+	case "run_command":
+		return m.SharedActionRunCommand()
+	case "search":
+		return m.SharedActionSearch()
+	case "speaking_text":
+		return m.SharedActionSpeakingText()
+	case "thinking":
+		return m.SharedActionThinking()
+	case "wait":
+		return m.SharedActionWait()
+	case "web":
+		return m.SharedActionWeb()
+	default:
+		return action
+	}
 }
 
 func sharedOutcomeText(outcome string) string {

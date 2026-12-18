@@ -3,7 +3,6 @@ package core
 import (
 	"slices"
 
-	"vibevalley.dev/vibevalley/internal/game"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -280,52 +279,7 @@ func ProjectOps(input *OpsInput, seq int64) protocol.OpsSlice {
 	}
 }
 
-// ProjectFarm projects FarmFrame directly from FarmInput + LiveSnapshot.
-func ProjectFarm(input *FarmInput, live *LiveSnapshot, seq int64) protocol.FarmFrame {
-	var liveSessions map[protocol.SessionId]LiveSessionOverlay
-	var plays *map[string]protocol.SessionPlay
-	var effects []protocol.GameEffect
-	if live != nil {
-		liveSessions = live.Sessions
-		if live.Plays != nil {
-			p := live.Plays
-			plays = &p
-		}
-		effects = make([]protocol.GameEffect, len(live.Effects))
-		copy(effects, live.Effects)
-	} else {
-		effects = []protocol.GameEffect{}
-	}
-	sessions := OverlaySessions(input.Sessions, liveSessions)
-	issues := DeriveIssues(input.Issues, sessions)
-	view := game.FarmViewOf(issues, sessions, plays, input.Commits, input.Progress)
-	var progCp *protocol.Progress
-	if input.Progress != nil {
-		cp := game.CloneProgress(*input.Progress)
-		progCp = &cp
-	}
-	return protocol.FarmFrame{
-		Seq:      seq,
-		View:     view,
-		Progress: progCp,
-		Effects:  effects,
-	}
-}
-
-// EmptySliceBundle projects an empty protocol.SliceBundle at seq.
-func EmptySliceBundle(seq int64) protocol.SliceBundle {
-	live := &LiveSnapshot{}
-	inboxIn := DefaultInboxInput()
-	return protocol.SliceBundle{
-		Seq:      seq,
-		Board:    ProjectBoard(&BoardInput{}, live, seq),
-		Sessions: ProjectSessions(&SessionInput{}, live, seq),
-		Collab:   ProjectCollab(&CollabInput{}, seq),
-		Inbox:    ProjectInbox(&inboxIn, live, seq),
-		Ops:      ProjectOps(&OpsInput{}, seq),
-		Farm:     ProjectFarm(&FarmInput{}, live, seq),
-	}
-}
+// EmptySliceBundle is built by internal/game to attach the Farm slice alongside core slices.
 
 // BoardSliceOf builds a BoardSlice from SpaceState at seq.
 func BoardSliceOf(state *protocol.SpaceState, seq int64) protocol.BoardSlice {
@@ -417,36 +371,6 @@ func OpsSliceOf(state *protocol.SpaceState, seq int64) protocol.OpsSlice {
 		Crons:        crons,
 		Media:        media,
 		MediaSummary: MediaSummaryOf(mediaSlice),
-	}
-}
-
-// FarmFrameOf builds a FarmFrame from SpaceState + effects at seq.
-func FarmFrameOf(state *protocol.SpaceState, effects []protocol.GameEffect, seq int64) protocol.FarmFrame {
-	var progress *protocol.Progress
-	if state.Progress != nil {
-		cp := game.CloneProgress(*state.Progress)
-		progress = &cp
-	}
-	eff := make([]protocol.GameEffect, len(effects))
-	copy(eff, effects)
-	return protocol.FarmFrame{
-		Seq:      seq,
-		View:     game.ViewOfState(state),
-		Progress: progress,
-		Effects:  eff,
-	}
-}
-
-// SliceBundleOf builds all 6 slices into a single SliceBundle at seq.
-func SliceBundleOf(state *protocol.SpaceState, effects []protocol.GameEffect, seq int64) protocol.SliceBundle {
-	return protocol.SliceBundle{
-		Seq:      seq,
-		Board:    BoardSliceOf(state, seq),
-		Sessions: SessionsSliceOf(state, seq),
-		Collab:   CollabSliceOf(state, seq),
-		Inbox:    InboxSliceOf(state, seq),
-		Ops:      OpsSliceOf(state, seq),
-		Farm:     FarmFrameOf(state, effects, seq),
 	}
 }
 
