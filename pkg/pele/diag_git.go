@@ -8,7 +8,7 @@ import (
 )
 
 func registerDiag_git() {
-	RegisterBuiltin(FuncDiagramSpec{
+	RegisterBuiltin(DiagramSpec{
 		Type:    DiagramGitGraph,
 		Section: "gitGraph",
 		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
@@ -390,7 +390,7 @@ func (m *gitGraphModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 }
 
 func registerDiag_timeline() {
-	RegisterBuiltin(FuncDiagramSpec{
+	RegisterBuiltin(DiagramSpec{
 		Type:    DiagramTimeline,
 		Section: "timeline",
 		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
@@ -571,7 +571,7 @@ func (m *timelineModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 }
 
 func registerDiag_journey() {
-	RegisterBuiltin(FuncDiagramSpec{
+	RegisterBuiltin(DiagramSpec{
 		Type:    DiagramJourney,
 		Section: "journey",
 		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
@@ -785,7 +785,7 @@ func (m *journeyModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 }
 
 func registerDiag_kanban() {
-	RegisterBuiltin(FuncDiagramSpec{
+	RegisterBuiltin(DiagramSpec{
 		Type:    DiagramKanban,
 		Section: "kanban",
 		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {

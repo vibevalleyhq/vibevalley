@@ -11,7 +11,7 @@ import (
 )
 
 func registerDiag_gantt() {
-	RegisterBuiltin(FuncDiagramSpec{
+	RegisterBuiltin(DiagramSpec{
 		Type:    DiagramGantt,
 		Section: "gantt",
 		ParseFn: parseGanttModel,

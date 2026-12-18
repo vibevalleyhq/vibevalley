@@ -9,7 +9,7 @@ import (
 )
 
 func registerDiag_class() {
-	RegisterBuiltin(FuncDiagramSpec{
+	RegisterBuiltin(DiagramSpec{
 		Type:    DiagramClass,
 		Section: "class",
 		Math:    true,
@@ -692,7 +692,7 @@ func classMarkerSVG(end ClassRelEnd, x, y, dx, dy float64, theme *SvgTheme) stri
 }
 
 func registerDiag_er() {
-	RegisterBuiltin(FuncDiagramSpec{
+	RegisterBuiltin(DiagramSpec{
 		Type:    DiagramEr,
 		Section: "er",
 		Math:    true,

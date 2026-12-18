@@ -649,7 +649,7 @@ func ReplaceNLSpaces(s string) string {
 }
 
 func registerDiag_requirement() {
-	RegisterBuiltin(FuncDiagramSpec{
+	RegisterBuiltin(DiagramSpec{
 		Type:    DiagramRequirement,
 		Section: "requirement",
 		ParseFn: parseRequirementModel,
@@ -947,7 +947,7 @@ func spOptFloat(p *float64, fallback float64) float64 {
 }
 
 func registerDiag_info() {
-	RegisterBuiltin(FuncDiagramSpec{
+	RegisterBuiltin(DiagramSpec{
 		Type:    DiagramInfo,
 		Section: "info",
 		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {

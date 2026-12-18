@@ -161,30 +161,13 @@ type DiagramModel interface {
 	Render(ctx *RenderContext) (Rendered, *PeleError)
 }
 
-// DiagramSpec is implemented by each diagram family so the registry can parse and dispatch uniformly.
-type DiagramSpec interface {
-	DiagramType() DiagramType
-	SectionName() string
-	KeepComments() bool
-	SupportsMath() bool
-	ParseModel(src string, ctx *ParseContext) (DiagramModel, *PeleError)
-}
-
-// FuncDiagramSpec is a convenient adapter for registering diagram families.
-type FuncDiagramSpec struct {
+// DiagramSpec describes a registered Mermaid diagram family for uniform parsing and dispatch.
+type DiagramSpec struct {
 	Type    DiagramType
 	Section string
 	Keep    bool
 	Math    bool
 	ParseFn func(src string, ctx *ParseContext) (DiagramModel, *PeleError)
-}
-
-func (f FuncDiagramSpec) DiagramType() DiagramType { return f.Type }
-func (f FuncDiagramSpec) SectionName() string      { return f.Section }
-func (f FuncDiagramSpec) KeepComments() bool       { return f.Keep }
-func (f FuncDiagramSpec) SupportsMath() bool       { return f.Math }
-func (f FuncDiagramSpec) ParseModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
-	return f.ParseFn(src, ctx)
 }
 
 type ParsedDiagram struct {
@@ -243,7 +226,7 @@ func ensureBuiltinsRegistered() {
 // RegisterBuiltin registers a built-in diagram spec (called from init() in diagram files).
 func RegisterBuiltin(spec DiagramSpec) {
 	builtinMu.Lock()
-	builtinSpecs[spec.DiagramType()] = spec
+	builtinSpecs[spec.Type] = spec
 	builtinMu.Unlock()
 }
 
@@ -265,7 +248,7 @@ func NewBuiltinRegistry() *Registry {
 }
 
 func (r *Registry) Register(spec DiagramSpec) {
-	r.diagrams[spec.DiagramType()] = spec
+	r.diagrams[spec.Type] = spec
 }
 
 func (r *Registry) Registered(dt DiagramType) bool {
@@ -319,7 +302,7 @@ func (r *Registry) Parse(text string, options ParseOptions) (*ParsedDiagram, *Pe
 		merged.MergeOver(&pre.Config)
 		cfg = merged
 	}
-	keepComments := diagram.KeepComments()
+	keepComments := diagram.Keep
 	body := pre.Text
 	if keepComments {
 		body = pre.WithComments
@@ -341,7 +324,7 @@ func (r *Registry) Parse(text string, options ParseOptions) (*ParsedDiagram, *Pe
 		MaxEdges:   maxEdges,
 		Origin:     origin,
 	}
-	model, err := diagram.ParseModel(parsedSrc, ctx)
+	model, err := diagram.ParseFn(parsedSrc, ctx)
 	if err != nil {
 		return nil, tagPeleError(err, found)
 	}
@@ -350,8 +333,8 @@ func (r *Registry) Parse(text string, options ParseOptions) (*ParsedDiagram, *Pe
 		MermaidType:  found.MermaidType,
 		Model:        model,
 		Config:       cfg,
-		SectionName:  diagram.SectionName(),
-		SupportsMath: diagram.SupportsMath(),
+		SectionName:  diagram.Section,
+		SupportsMath: diagram.Math,
 	}, nil
 }
 

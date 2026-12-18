@@ -72,10 +72,26 @@ type wardGraphCmd struct {
 	wardCommonFlags
 }
 
+type wardDepthCmd struct {
+	wardCommonFlags
+	Top   int    `name:"top" default:"20" help:"Maximum findings or spine roots to show."`
+	Spine string `name:"spine" help:"Print narrative spine call tree for packages matching this path/substring (use '*' for all)."`
+}
+
+type wardTrunkCmd struct {
+	wardCommonFlags
+	Domain string `name:"domain" help:"Print cross-package business trunk trees for matching domain (e.g. channel, session, agent, ui_channels, '*' for all)."`
+	Entry  string `name:"entry" help:"Print cross-package business trunk trees for entrypoints matching this substring (e.g. ChannelMessageSend, SessionSend)."`
+	Top    int    `name:"top" default:"20" help:"Maximum offenders or matching entrypoints to show."`
+	Depth  int    `name:"depth" default:"4" help:"Maximum cross-package call depth per trunk tree."`
+}
+
 type wardCLI struct {
 	Guard     wardGuardCmd     `cmd:"" aliases:"check" help:"Run architecture and lint guard rules (default when no subcommand is given)."`
 	All       wardAllCmd       `cmd:"" help:"Run guard, modernize, docs, and doctor in one pass."`
 	Doctor    wardDoctorCmd    `cmd:"" help:"Report Go file hotspots and enforce ward.lock ratchet."`
+	Depth     wardDepthCmd     `cmd:"" help:"Run Go semantic + graph-theory deep-module health analysis (two-sided Goldilocks bands)."`
+	Trunk     wardTrunkCmd     `cmd:"" help:"Build business entrypoint Trunk Analysis Graph (cross-package main line, branches, callbacks, naming audit)."`
 	Modernize wardModernizeCmd `cmd:"" help:"Run Go modernizer and deprecated API analyzers."`
 	Docs      wardDocsCmd      `cmd:"" help:"Validate markdown links, anchors, AGENTS.md dirs, skill budgets, and legacy tokens."`
 	Rules     wardRulesCmd     `cmd:"" help:"List all guard rules."`
@@ -99,6 +115,11 @@ var wardLegacyFlags = map[string]bool{
 	"arch":       true,
 	"zip":        true,
 	"page":       true,
+	"top":        true,
+	"spine":      true,
+	"domain":     true,
+	"entry":      true,
+	"depth":      true,
 	"help":       true,
 }
 
@@ -203,6 +224,10 @@ func runCLI(args []string) int {
 		common = cli.Rules.wardCommonFlags
 	case "graph":
 		common = cli.Graph.wardCommonFlags
+	case "depth":
+		common = cli.Depth.wardCommonFlags
+	case "trunk":
+		common = cli.Trunk.wardCommonFlags
 	default:
 		fmt.Fprintf(os.Stderr, "unknown ward subcommand %q\n", cmdPath)
 		return 2
@@ -233,6 +258,10 @@ func runCLI(args []string) int {
 		return runRulesCommand(cfg, common.JSON)
 	case "graph":
 		return runGraphCommand(common.Root, patterns, cfg, common.JSON)
+	case "depth":
+		return runDepthCommand(common.Root, patterns, cfg, common.JSON, cli.Depth.Top, cli.Depth.Spine)
+	case "trunk":
+		return runTrunkCommand(common.Root, patterns, cfg, common.JSON, cli.Trunk.Domain, cli.Trunk.Entry, cli.Trunk.Top, cli.Trunk.Depth)
 	default:
 		fmt.Fprintf(os.Stderr, "unknown ward subcommand %q\n", cmdPath)
 		return 2

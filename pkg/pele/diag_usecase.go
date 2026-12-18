@@ -12,7 +12,7 @@ import (
 )
 
 func registerDiag_usecase() {
-	RegisterBuiltin(FuncDiagramSpec{
+	RegisterBuiltin(DiagramSpec{
 		Type:    DiagramUsecase,
 		Section: "usecase",
 		Math:    true,

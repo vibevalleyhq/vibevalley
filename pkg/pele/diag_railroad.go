@@ -7,7 +7,7 @@ import (
 )
 
 func registerDiag_railroad() {
-	RegisterBuiltin(FuncDiagramSpec{
+	RegisterBuiltin(DiagramSpec{
 		Type:    DiagramRailroad,
 		Section: "railroad",
 		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {

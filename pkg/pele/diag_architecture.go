@@ -10,7 +10,7 @@ import (
 )
 
 func registerDiag_architecture() {
-	RegisterBuiltin(FuncDiagramSpec{
+	RegisterBuiltin(DiagramSpec{
 		Type:    DiagramArchitecture,
 		Section: "architecture",
 		ParseFn: parseArchitectureModel,
@@ -414,7 +414,7 @@ func drawArchitecture(m *archModel, ctx *RenderContext) Rendered {
 }
 
 func registerDiag_c4() {
-	RegisterBuiltin(FuncDiagramSpec{
+	RegisterBuiltin(DiagramSpec{
 		Type:    DiagramC4,
 		Section: "c4",
 		ParseFn: parseC4Model,
@@ -801,7 +801,7 @@ func drawC4(m *c4Model, ctx *RenderContext) Rendered {
 }
 
 func registerDiag_block() {
-	RegisterBuiltin(FuncDiagramSpec{
+	RegisterBuiltin(DiagramSpec{
 		Type:    DiagramBlock,
 		Section: "block",
 		ParseFn: parseBlockModel,

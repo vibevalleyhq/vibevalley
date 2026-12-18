@@ -10,7 +10,7 @@ import (
 )
 
 func registerDiag_wardley() {
-	RegisterBuiltin(FuncDiagramSpec{
+	RegisterBuiltin(DiagramSpec{
 		Type:    DiagramWardley,
 		Section: "wardley-beta",
 		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
@@ -528,7 +528,7 @@ func (m *wardleyModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 }
 
 func registerDiag_venn() {
-	RegisterBuiltin(FuncDiagramSpec{
+	RegisterBuiltin(DiagramSpec{
 		Type:    DiagramVenn,
 		Section: "venn",
 		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
@@ -863,7 +863,7 @@ func (m *vennModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 }
 
 func registerDiag_cynefin() {
-	RegisterBuiltin(FuncDiagramSpec{
+	RegisterBuiltin(DiagramSpec{
 		Type:    DiagramCynefin,
 		Section: "cynefin",
 		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
@@ -1109,7 +1109,7 @@ func (m *cynefinModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 }
 
 func registerDiag_packet() {
-	RegisterBuiltin(FuncDiagramSpec{
+	RegisterBuiltin(DiagramSpec{
 		Type:    DiagramPacket,
 		Section: "packet",
 		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {

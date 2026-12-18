@@ -8,7 +8,7 @@ import (
 )
 
 func registerDiag_sequence() {
-	RegisterBuiltin(FuncDiagramSpec{
+	RegisterBuiltin(DiagramSpec{
 		Type:    DiagramSequence,
 		Section: "sequence",
 		Math:    true,

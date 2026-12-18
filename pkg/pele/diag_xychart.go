@@ -10,7 +10,7 @@ import (
 )
 
 func registerDiag_xychart() {
-	RegisterBuiltin(FuncDiagramSpec{
+	RegisterBuiltin(DiagramSpec{
 		Type:    DiagramXyChart,
 		Section: "xyChart",
 		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
@@ -309,7 +309,7 @@ func (m *xyChartModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 }
 
 func registerDiag_pie() {
-	RegisterBuiltin(FuncDiagramSpec{
+	RegisterBuiltin(DiagramSpec{
 		Type:    DiagramPie,
 		Section: "pie",
 		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
@@ -457,7 +457,7 @@ func (m *pieModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 }
 
 func registerDiag_quadrant() {
-	RegisterBuiltin(FuncDiagramSpec{
+	RegisterBuiltin(DiagramSpec{
 		Type:    DiagramQuadrantChart,
 		Section: "quadrantChart",
 		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
@@ -647,7 +647,7 @@ func (m *quadrantModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 }
 
 func registerDiag_radar() {
-	RegisterBuiltin(FuncDiagramSpec{
+	RegisterBuiltin(DiagramSpec{
 		Type:    DiagramRadar,
 		Section: "radar",
 		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
@@ -893,7 +893,7 @@ func (m *radarModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 }
 
 func registerDiag_sankey() {
-	RegisterBuiltin(FuncDiagramSpec{
+	RegisterBuiltin(DiagramSpec{
 		Type:    DiagramSankey,
 		Section: "sankey",
 		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {

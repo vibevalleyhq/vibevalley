@@ -9,7 +9,7 @@ import (
 )
 
 func registerDiag_flowchart() {
-	RegisterBuiltin(FuncDiagramSpec{
+	RegisterBuiltin(DiagramSpec{
 		Type:    DiagramFlowchart,
 		Section: "flowchart",
 		Math:    true,

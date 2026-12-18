@@ -9,7 +9,7 @@ import (
 )
 
 func registerDiag_state() {
-	RegisterBuiltin(FuncDiagramSpec{
+	RegisterBuiltin(DiagramSpec{
 		Type:    DiagramState,
 		Section: "state",
 		Math:    true,
@@ -306,7 +306,7 @@ func parseStateDiagram(src string, ctx *ParseContext) (*StateModel, *PeleError) 
 }
 
 func registerDiag_swimlane() {
-	RegisterBuiltin(FuncDiagramSpec{
+	RegisterBuiltin(DiagramSpec{
 		Type:    DiagramSwimlane,
 		Section: "swimlane",
 		Math:    true,
@@ -415,7 +415,7 @@ func (swimlaneVariant) FilledBox(c *layout.CNode, dir layout.Dir) ([4]float64, b
 }
 
 func registerDiag_agentflow() {
-	RegisterBuiltin(FuncDiagramSpec{
+	RegisterBuiltin(DiagramSpec{
 		Type:    DiagramAgentflow,
 		Section: "agentflow",
 		Math:    true,
@@ -593,7 +593,7 @@ func extractLeadingIdent(s string) string {
 }
 
 func registerDiag_eventmodeling() {
-	RegisterBuiltin(FuncDiagramSpec{
+	RegisterBuiltin(DiagramSpec{
 		Type:    DiagramEventModeling,
 		Section: "eventmodeling",
 		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {

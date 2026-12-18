@@ -7,7 +7,7 @@ import (
 )
 
 func registerDiag_mindmap() {
-	RegisterBuiltin(FuncDiagramSpec{
+	RegisterBuiltin(DiagramSpec{
 		Type:    DiagramMindmap,
 		Section: "mindmap",
 		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
@@ -287,7 +287,7 @@ func (m *mindmapModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 }
 
 func registerDiag_treeview() {
-	RegisterBuiltin(FuncDiagramSpec{
+	RegisterBuiltin(DiagramSpec{
 		Type:    DiagramTreeView,
 		Section: "treeView",
 		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
@@ -575,7 +575,7 @@ func (m *treeViewModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 }
 
 func registerDiag_treemap() {
-	RegisterBuiltin(FuncDiagramSpec{
+	RegisterBuiltin(DiagramSpec{
 		Type:    DiagramTreemap,
 		Section: "treemap",
 		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
@@ -769,7 +769,7 @@ func (m *treemapModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 }
 
 func registerDiag_ishikawa() {
-	RegisterBuiltin(FuncDiagramSpec{
+	RegisterBuiltin(DiagramSpec{
 		Type:    DiagramIshikawa,
 		Section: "ishikawa",
 		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
