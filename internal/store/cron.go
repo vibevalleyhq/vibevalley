@@ -334,8 +334,7 @@ func (s *CronService) MutateCAS(ctx context.Context, id string, mutate func(*pro
 func (s *CronService) SetIssue(ctx context.Context, id string, issueID *string) error {
 	_, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (struct{}, error) {
 		if issueID != nil {
-			var err error
-			err = sqliteQ(tx).CronClearIssueOther(ctx, sqlitegen.CronClearIssueOtherParams{
+			var err error = sqliteQ(tx).CronClearIssueOther(ctx, sqlitegen.CronClearIssueOtherParams{
 				IssueID: nullString(issueID),
 				ID:      id,
 			})
@@ -343,8 +342,7 @@ func (s *CronService) SetIssue(ctx context.Context, id string, issueID *string) 
 				return struct{}{}, wrapErr("cron.set_issue.clear", err)
 			}
 		}
-		var err error
-		err = sqliteQ(tx).CronSetIssue(ctx, sqlitegen.CronSetIssueParams{
+		var err error = sqliteQ(tx).CronSetIssue(ctx, sqlitegen.CronSetIssueParams{
 			IssueID: nullString(issueID),
 			ID:      id,
 		})

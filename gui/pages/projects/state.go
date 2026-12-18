@@ -299,7 +299,7 @@ type Page struct {
 	ChatFollowTail                                                                              bool
 	ChatScroll                                                                                  *myui.ScrollState
 	ComposerFocusedSig                                                                          *myui.Signal[bool]
-	lastFeedScrollSession, lastFeedScrollSig                                                    string
+	lastFeedScrollSession                                                                       string
 	RightPaneWidth, SidebarWidth, ChangesListWidth, FilesTreeWidth                              *myui.Signal[float32]
 	ModelMenuSig, MachineMenuSig, ModeMenuSig, TelemetryOpenSig, QuotaOpenSig, FilesTreeVisible *myui.Signal[bool]
 	sessionSwitcher                                                                             *SessionSwitcherState

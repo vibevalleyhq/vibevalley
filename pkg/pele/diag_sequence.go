@@ -661,11 +661,9 @@ func (db *SeqDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 			if nx+nw+pad > rightMost {
 				rightMost = nx + nw + pad
 			}
-			noteSVG.WriteString(fmt.Sprintf(
-				`<g class="pele-note"><rect %s rx="3" fill="%s" stroke="%s"/>%s</g>`,
+			fmt.Fprintf(&noteSVG, `<g class="pele-note"><rect %s rx="3" fill="%s" stroke="%s"/>%s</g>`,
 				RectBox(nx, y, nw, nh), ctx.Theme.SurfaceAlt(), ctx.Theme.Border(),
-				LabelSVG(&lbl, nx+nw/2.0, y+nh/2.0, "", ctx.Theme, ctx.Icons),
-			))
+				LabelSVG(&lbl, nx+nw/2.0, y+nh/2.0, "", ctx.Theme, ctx.Icons))
 			y += nh + 14.0
 		case SeqItemMessage:
 			fi := actorIdx[item.From]
@@ -692,9 +690,9 @@ func (db *SeqDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 				d := fmt.Sprintf("M%s,%sH%sV%sH%s", Num(x1), Num(y), Num(x1+loopW), Num(y+loopH), Num(x1))
 				arrowEnd := seqEndMarker(item.Arrow)
 				mk := Marker(arrowEnd, x1, y+loopH, -1, 0, ctx.Theme.Line(), ctx.Theme.Bg())
-				msgSVG.WriteString(fmt.Sprintf(`<g class="pele-edge" data-id="%s"><path d="%s" fill="none" stroke="%s"%s/>%s%s</g>`,
+				fmt.Fprintf(&msgSVG, `<g class="pele-edge" data-id="%s"><path d="%s" fill="none" stroke="%s"%s/>%s%s</g>`,
 					EscText(item.ID), d, ctx.Theme.Line(), dashAttr, mk,
-					LabelSVG(&lbl, x1+loopW/2.0, lblY, "", ctx.Theme, ctx.Icons)))
+					LabelSVG(&lbl, x1+loopW/2.0, lblY, "", ctx.Theme, ctx.Icons))
 				if x1+loopW+lbl.Width/2.0+pad > rightMost {
 					rightMost = x1 + loopW + lbl.Width/2.0 + pad
 				}
@@ -712,9 +710,9 @@ func (db *SeqDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 				if item.Arrow == SeqBidirSolid || item.Arrow == SeqBidirDotted {
 					startMk = Marker("arrow_point", x1, lineY, -dx, 0, ctx.Theme.Line(), ctx.Theme.Bg())
 				}
-				msgSVG.WriteString(fmt.Sprintf(`<g class="pele-edge" data-id="%s"><path d="%s" fill="none" stroke="%s"%s/>%s%s%s</g>`,
+				fmt.Fprintf(&msgSVG, `<g class="pele-edge" data-id="%s"><path d="%s" fill="none" stroke="%s"%s/>%s%s%s</g>`,
 					EscText(item.ID), d, ctx.Theme.Line(), dashAttr, startMk, endMk,
-					LabelSVG(&lbl, (x1+x2)/2.0, lblY, "", ctx.Theme, ctx.Icons)))
+					LabelSVG(&lbl, (x1+x2)/2.0, lblY, "", ctx.Theme, ctx.Icons))
 				y = lineY + msgMargin*0.55
 			}
 			if item.Activate {
@@ -772,8 +770,8 @@ func (db *SeqDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		if box.Color != "" && !strings.EqualFold(box.Color, "transparent") {
 			fill = Esc(box.Color)
 		}
-		content.WriteString(fmt.Sprintf(`<g class="pele-seq-box"><rect %s rx="4" fill="%s" fill-opacity="0.35" stroke="%s"/>`,
-			RectBox(minX, topActorY-boxHeaderRoom, maxX-minX, bottomY-topActorY+boxHeaderRoom+6.0), fill, ctx.Theme.Border()))
+		fmt.Fprintf(&content, `<g class="pele-seq-box"><rect %s rx="4" fill="%s" fill-opacity="0.35" stroke="%s"/>`,
+			RectBox(minX, topActorY-boxHeaderRoom, maxX-minX, bottomY-topActorY+boxHeaderRoom+6.0), fill, ctx.Theme.Border())
 		if box.Label != "" {
 			bl := LayoutLabel(box.Label, false, ctx.Measurer, size-1.0, maxX-minX-12.0, TextStyleBold, ctx.Icons, ctx.Math)
 			content.WriteString(LabelSVG(&bl, (minX+maxX)/2.0, topActorY-boxHeaderRoom/2.0, "", ctx.Theme, ctx.Icons))
@@ -783,8 +781,8 @@ func (db *SeqDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 
 	// Lifelines
 	for i := range db.Actors {
-		content.WriteString(fmt.Sprintf(`<line class="pele-lifeline" x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-dasharray="4 4"/>`,
-			Num(actorX[i]), Num(topActorY+actorH), Num(actorX[i]), Num(lifelineBottom), ctx.Theme.Border()))
+		fmt.Fprintf(&content, `<line class="pele-lifeline" x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-dasharray="4 4"/>`,
+			Num(actorX[i]), Num(topActorY+actorH), Num(actorX[i]), Num(lifelineBottom), ctx.Theme.Border())
 	}
 
 	// Blocks (loop, alt, opt, par, rect)
@@ -797,13 +795,13 @@ func (db *SeqDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 			if b.color != "" {
 				fill = Esc(b.color)
 			}
-			content.WriteString(fmt.Sprintf(`<rect class="pele-seq-rect" %s fill="%s" fill-opacity="0.25"/>`,
-				RectBox(bx, b.startY, bw, b.endY-b.startY), fill))
+			fmt.Fprintf(&content, `<rect class="pele-seq-rect" %s fill="%s" fill-opacity="0.25"/>`,
+				RectBox(bx, b.startY, bw, b.endY-b.startY), fill)
 		} else {
-			content.WriteString(fmt.Sprintf(`<g class="pele-seq-block"><rect %s rx="3" fill="none" stroke="%s"/>`,
-				RectBox(bx, b.startY, bw, b.endY-b.startY), ctx.Theme.Border()))
+			fmt.Fprintf(&content, `<g class="pele-seq-block"><rect %s rx="3" fill="none" stroke="%s"/>`,
+				RectBox(bx, b.startY, bw, b.endY-b.startY), ctx.Theme.Border())
 			tagW := math.Max(46.0, ctx.Measurer.Width(b.kind, size-2.0, TextStyleBold)+16.0)
-			content.WriteString(fmt.Sprintf(`<rect %s fill="%s" stroke="%s"/>`, RectBox(bx, b.startY, tagW, 20.0), ctx.Theme.SurfaceAlt(), ctx.Theme.Border()))
+			fmt.Fprintf(&content, `<rect %s fill="%s" stroke="%s"/>`, RectBox(bx, b.startY, tagW, 20.0), ctx.Theme.SurfaceAlt(), ctx.Theme.Border())
 			kl := LayoutLabel(b.kind, false, ctx.Measurer, size-2.0, tagW, TextStyleBold, nil, nil)
 			content.WriteString(LabelSVG(&kl, bx+tagW/2.0, b.startY+10.0, "", ctx.Theme, nil))
 			if b.label != "" {
@@ -811,8 +809,8 @@ func (db *SeqDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 				content.WriteString(LabelSVG(&bl, bx+tagW+bl.Width/2.0+10.0, b.startY+10.0, fmt.Sprintf(` fill="%s"`, ctx.Theme.Muted()), ctx.Theme, ctx.Icons))
 			}
 			for _, div := range b.dividers {
-				content.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-dasharray="4 3"/>`,
-					Num(bx), Num(div.y), Num(bx+bw), Num(div.y), ctx.Theme.Border()))
+				fmt.Fprintf(&content, `<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-dasharray="4 3"/>`,
+					Num(bx), Num(div.y), Num(bx+bw), Num(div.y), ctx.Theme.Border())
 				if div.label != "" {
 					dl := LayoutLabel("["+div.label+"]", false, ctx.Measurer, size-2.0, bw-20.0, TextStyleNone, ctx.Icons, ctx.Math)
 					content.WriteString(LabelSVG(&dl, bx+dl.Width/2.0+10.0, div.y+12.0, fmt.Sprintf(` fill="%s"`, ctx.Theme.Muted()), ctx.Theme, ctx.Icons))
@@ -826,8 +824,8 @@ func (db *SeqDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	for _, bar := range finishedBars {
 		bx := actorX[bar.actor] - 5.0 + float64(bar.depth)*4.0
 		bh := math.Max(bar.endY-bar.startY, 12.0)
-		content.WriteString(fmt.Sprintf(`<rect class="pele-activation" %s fill="%s" stroke="%s"/>`,
-			RectBox(bx, bar.startY, 10.0, bh), ctx.Theme.SurfaceAlt(), ctx.Theme.Border()))
+		fmt.Fprintf(&content, `<rect class="pele-activation" %s fill="%s" stroke="%s"/>`,
+			RectBox(bx, bar.startY, 10.0, bh), ctx.Theme.SurfaceAlt(), ctx.Theme.Border())
 	}
 
 	// Messages & Notes
@@ -843,17 +841,17 @@ func (db *SeqDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		if top {
 			cls = "pele-node pele-actor"
 		}
-		content.WriteString(fmt.Sprintf(`<g class="%s" data-id="%s" %s>`, cls, EscText(a.ID), TranslateAttr(cx, ay+actorH/2.0)))
+		fmt.Fprintf(&content, `<g class="%s" data-id="%s" %s>`, cls, EscText(a.ID), TranslateAttr(cx, ay+actorH/2.0))
 		if a.ActorType == "actor" {
-			content.WriteString(fmt.Sprintf(`<rect %s fill="none" stroke="none"/>`, RectBox(-w/2.0, -actorH/2.0, w, actorH)))
-			content.WriteString(fmt.Sprintf(`<circle cx="0" cy="%s" r="7" fill="%s" stroke="%s"/>`, Num(-actorH/2.0+9.0), ctx.Theme.Surface(), ctx.Theme.Border()))
-			content.WriteString(fmt.Sprintf(`<path d="M0,%sV%sM-10,%sH10M0,%sL-8,%sM0,%sL8,%s" fill="none" stroke="%s"/>`,
+			fmt.Fprintf(&content, `<rect %s fill="none" stroke="none"/>`, RectBox(-w/2.0, -actorH/2.0, w, actorH))
+			fmt.Fprintf(&content, `<circle cx="0" cy="%s" r="7" fill="%s" stroke="%s"/>`, Num(-actorH/2.0+9.0), ctx.Theme.Surface(), ctx.Theme.Border())
+			fmt.Fprintf(&content, `<path d="M0,%sV%sM-10,%sH10M0,%sL-8,%sM0,%sL8,%s" fill="none" stroke="%s"/>`,
 				Num(-actorH/2.0+16.0), Num(-actorH/2.0+27.0), Num(-actorH/2.0+20.0),
-				Num(-actorH/2.0+27.0), Num(-actorH/2.0+35.0), Num(-actorH/2.0+27.0), Num(-actorH/2.0+35.0), ctx.Theme.Border()))
+				Num(-actorH/2.0+27.0), Num(-actorH/2.0+35.0), Num(-actorH/2.0+27.0), Num(-actorH/2.0+35.0), ctx.Theme.Border())
 			content.WriteString(LabelSVG(&actorLabels[i], 0, actorH/2.0-4.0, "", ctx.Theme, ctx.Icons))
 		} else {
-			content.WriteString(fmt.Sprintf(`<rect %s%s fill="%s" stroke="%s"/>`,
-				RectBox(-w/2.0, -actorH/2.0, w, actorH), ctx.Theme.RoundedStandalone(), ctx.Theme.Surface(), ctx.Theme.Border()))
+			fmt.Fprintf(&content, `<rect %s%s fill="%s" stroke="%s"/>`,
+				RectBox(-w/2.0, -actorH/2.0, w, actorH), ctx.Theme.RoundedStandalone(), ctx.Theme.Surface(), ctx.Theme.Border())
 			content.WriteString(LabelSVG(&actorLabels[i], 0, 0, "", ctx.Theme, ctx.Icons))
 		}
 		content.WriteString("</g>")

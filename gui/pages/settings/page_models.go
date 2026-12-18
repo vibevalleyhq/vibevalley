@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -848,7 +849,7 @@ func modelsFallbacks(p design.Palette, props ModelsPolicyPanelProps, scene proto
 					style.PaddingX(10), style.Height(30), style.Radius(design.DefaultRadii.MD), style.Background(p.Side),
 				).
 				Children(func() {
-					caption(p, fmt.Sprintf("%d", idx+1), 11, design.FontWeightRegular, p.Faint)
+					caption(p, strconv.Itoa(idx+1), 11, design.FontWeightRegular, p.Faint)
 					design.Ellipsis(modelsBindingText(props.Connections, bind), design.RoleMuted, p, style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0))
 					if idx > 0 {
 						design.IconButton("moveUp", tr(props.Zh, "Move up", "上移"), false, p).

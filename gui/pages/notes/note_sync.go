@@ -3,6 +3,7 @@ package notes
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -123,7 +124,7 @@ func (st *Page) createNoteLocked(title string, ty protocol.NoteType) noteEntry {
 
 func (st *Page) callNote(s *shell.Shell, op string, req any) ([]byte, error) {
 	if s == nil || s.Bridge == nil {
-		return nil, fmt.Errorf("bridge unavailable")
+		return nil, errors.New("bridge unavailable")
 	}
 	reply, err := s.Bridge.Call(context.Background(), op, req)
 	if err != nil {
@@ -404,9 +405,10 @@ func (st *Page) createNote(s *shell.Shell, title string, ty protocol.NoteType, p
 		st.LastStatusMsg = "已创建 " + createdEntry.Title
 		st.mu.Unlock()
 
-		if ty == protocol.NoteTypeDoc {
+		switch ty {
+		case protocol.NoteTypeDoc:
 			st.EditDraft.Set(editText)
-		} else if ty == protocol.NoteTypeBase || ty == protocol.NoteTypeCanvas {
+		case protocol.NoteTypeBase, protocol.NoteTypeCanvas:
 			st.fetchNoteDetailAndContent(s, createdEntry, &created)
 		}
 		st.saveAndRestoreNoteScroll(prevNoteID, createdEntry.ID)

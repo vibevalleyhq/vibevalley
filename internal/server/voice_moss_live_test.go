@@ -110,7 +110,8 @@ func TestMossLiveDualBrainFastToolsImageCaptureDelegationAndEmergencyStop(t *tes
 			case "conversation.item.create":
 				item, _ := m["item"].(map[string]any)
 				itemType, _ := item["type"].(string)
-				if itemType == "message" {
+				switch itemType {
+				case "message":
 					rawBytes, _ := json.Marshal(item)
 					if strings.Contains(string(rawBytes), `"input_image"`) {
 						receivedMu.Lock()
@@ -118,13 +119,14 @@ func TestMossLiveDualBrainFastToolsImageCaptureDelegationAndEmergencyStop(t *tes
 						receivedMu.Unlock()
 					}
 					_ = conn.Write(r.Context(), websocket.MessageText, []byte(`{"action":"conversation.item.created","data":{"item":{"id":"vv_cap_1","type":"message"}}}`))
-				} else if itemType == "function_call_output" {
+				case "function_call_output":
 					cid, _ := item["call_id"].(string)
 					outStr, _ := item["output"].(string)
 					receivedMu.Lock()
-					if cid == "c-ctx" {
+					switch cid {
+					case "c-ctx":
 						gotScreenCtxOutput = outStr
-					} else if cid == "c-stop" {
+					case "c-stop":
 						gotStopToolOutput = outStr
 					}
 					receivedMu.Unlock()

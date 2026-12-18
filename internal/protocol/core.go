@@ -3,6 +3,7 @@ package protocol
 import (
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -303,7 +304,7 @@ func (f Fact) MarshalJSON() ([]byte, error) {
 		return MarshalTaggedOpt("type", f.Type, f.ChannelChanged)
 	case FactTypeUserMentionsChanged:
 		if f.UserMentionsChanged == nil {
-			return nil, fmt.Errorf("Fact(userMentionsChanged): nil payload")
+			return nil, errors.New("Fact(userMentionsChanged): nil payload")
 		}
 		cp := *f.UserMentionsChanged
 		cp.Mentions = NonNilSlice(cp.Mentions)
@@ -312,7 +313,7 @@ func (f Fact) MarshalJSON() ([]byte, error) {
 		return MarshalTaggedOpt("type", f.Type, f.SessionChanged)
 	case FactTypeSessionReported:
 		if f.SessionReported == nil {
-			return nil, fmt.Errorf("Fact(sessionReported): nil payload")
+			return nil, errors.New("Fact(sessionReported): nil payload")
 		}
 		cp := *f.SessionReported
 		cp.Questions = NonNilSlice(cp.Questions)
@@ -339,14 +340,14 @@ func (f Fact) MarshalJSON() ([]byte, error) {
 		return MarshalTaggedOpt("type", f.Type, f.MachineRemoved)
 	case FactTypeMediaChanged:
 		if f.MediaChanged == nil {
-			return nil, fmt.Errorf("Fact(mediaChanged): nil payload")
+			return nil, errors.New("Fact(mediaChanged): nil payload")
 		}
 		cp := *f.MediaChanged
 		cp.Jobs = NonNilSlice(cp.Jobs)
 		return MarshalTaggedValue("type", f.Type, cp)
 	case FactTypeRuntimeInboxChanged:
 		if f.RuntimeInboxChanged == nil {
-			return nil, fmt.Errorf("Fact(runtimeInboxChanged): nil payload")
+			return nil, errors.New("Fact(runtimeInboxChanged): nil payload")
 		}
 		cp := *f.RuntimeInboxChanged
 		cp.Items = NonNilSlice(cp.Items)
@@ -736,7 +737,7 @@ func (a Actor) MarshalJSON() ([]byte, error) {
 		return json.Marshal(alias{Kind: a.Kind, ID: a.ID, Name: a.Name})
 	case ActorKindAgent:
 		if a.Role == nil {
-			return nil, fmt.Errorf("Actor(agent): missing role")
+			return nil, errors.New("Actor(agent): missing role")
 		}
 		return json.Marshal(alias(a))
 	default:
@@ -755,7 +756,7 @@ func (a *Actor) UnmarshalJSON(data []byte) error {
 		*a = Actor{Kind: raw.Kind, ID: raw.ID, Name: raw.Name}
 	case ActorKindAgent:
 		if raw.Role == nil {
-			return fmt.Errorf("Actor(agent): missing role")
+			return errors.New("Actor(agent): missing role")
 		}
 		*a = Actor(raw)
 	default:

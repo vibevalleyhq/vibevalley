@@ -54,14 +54,14 @@ func TestIssueServiceIsolatedLifecycleAndRanking(t *testing.T) {
 	})
 
 	a, apiErr := svc.Create(ctx, protocol.IssueRequest{Title: "First"})
-	if apiErr != nil || a.Issue.Number <= 0 {
+	if apiErr != nil || a.Number <= 0 {
 		t.Fatalf("create A: %+v err=%v", a, apiErr)
 	}
 	b, _ := svc.Create(ctx, protocol.IssueRequest{Title: "Second"})
 	c, _ := svc.Create(ctx, protocol.IssueRequest{Title: "Third"})
 
-	beforeA := a.Issue.Id
-	if _, apiErr := svc.Update(ctx, protocol.IssueUpdateInput{Id: c.Issue.Id, Before: &beforeA}); apiErr != nil {
+	beforeA := a.Id
+	if _, apiErr := svc.Update(ctx, protocol.IssueUpdateInput{Id: c.Id, Before: &beforeA}); apiErr != nil {
 		t.Fatalf("reorder C before A: %v", apiErr)
 	}
 	list := svc.List(ctx, protocol.IssueFilter{})
@@ -69,27 +69,27 @@ func TestIssueServiceIsolatedLifecycleAndRanking(t *testing.T) {
 	for _, it := range list {
 		byID[it.Id] = it
 	}
-	if core.IssueOrder(byID[c.Issue.Id], byID[a.Issue.Id]) >= 0 {
+	if core.IssueOrder(byID[c.Id], byID[a.Id]) >= 0 {
 		t.Fatalf("expected C ordered before A via core.IssueOrder, got C.Rank=%v A.Rank=%v",
 			byID[c.Issue.Id].Rank, byID[a.Issue.Id].Rank)
 	}
 	_ = b
 
-	if _, apiErr := svc.CommentCreate(ctx, protocol.IssueCommentCreateInput{Id: a.Issue.Id, Text: "Solid!"}); apiErr != nil {
+	if _, apiErr := svc.CommentCreate(ctx, protocol.IssueCommentCreateInput{Id: a.Id, Text: "Solid!"}); apiErr != nil {
 		t.Fatalf("comment create: %v", apiErr)
 	}
-	if comments, apiErr := svc.CommentList(ctx, a.Issue.Id); apiErr != nil || len(comments) != 1 {
+	if comments, apiErr := svc.CommentList(ctx, a.Id); apiErr != nil || len(comments) != 1 {
 		t.Fatalf("comment list: len=%d err=%v", len(comments), apiErr)
 	}
 
 	*synced = 0
-	if _, apiErr := svc.UpdateStatus(ctx, protocol.IssueStatusUpdateInput{Id: a.Issue.Id, Status: protocol.IssueStatusDone}); apiErr != nil {
+	if _, apiErr := svc.UpdateStatus(ctx, protocol.IssueStatusUpdateInput{Id: a.Id, Status: protocol.IssueStatusDone}); apiErr != nil {
 		t.Fatalf("issue done: %v", apiErr)
 	}
 	if *synced&protocol.SliceMaskBoard == 0 || doneCalls != 1 {
 		t.Fatalf("expected board sync & onDone=1, got mask=%v doneCalls=%d", *synced, doneCalls)
 	}
-	if tl, apiErr := svc.Timeline(ctx, a.Issue.Id); apiErr != nil || len(tl.Milestones) < 2 {
+	if tl, apiErr := svc.Timeline(ctx, a.Id); apiErr != nil || len(tl.Milestones) < 2 {
 		t.Fatalf("expected >=2 milestones, got %+v err=%v", tl, apiErr)
 	}
 }

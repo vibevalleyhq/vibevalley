@@ -500,7 +500,7 @@ func renderIslandAvatar(row hostproto.HostIslandGlanceRow, size float32, showRun
 		borderW = 2.0
 	}
 
-	paperBg := IslandAvatarPaper
+	var paperBg style.Color
 	switch row.Tone {
 	case "waiting":
 		paperBg = style.RGB(0xFC, 0xF2, 0xD9)

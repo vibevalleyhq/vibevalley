@@ -64,7 +64,7 @@ func TestSpineActiveHighlightsOnlyFinalRunningSegment(t *testing.T) {
 	if len(rows) != 4 {
 		t.Fatalf("expected 4 spine rows, got %d", len(rows))
 	}
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		if rows[i].SpineActive {
 			t.Fatalf("expected earlier completed row %d to stay calm (SpineActive=false)", i)
 		}

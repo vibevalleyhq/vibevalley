@@ -3,6 +3,7 @@ package agents
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -59,7 +60,7 @@ func renderAgentMemoryPanel(s *shell.Shell, p design.Palette, st *Page, ag proto
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 					design.Text(locales.SettingsMemory(), design.RoleHeading, p)
-					design.Tag(fmt.Sprintf("%d", len(memories)), design.TagToneNeutral, p)
+					design.Tag(strconv.Itoa(len(memories)), design.TagToneNeutral, p)
 				})
 				design.ActionButtonWithIcon("refresh", design.PickLocale(zh, "刷新", "Refresh"), design.ButtonGhost, p).
 					Label("memory-refresh").

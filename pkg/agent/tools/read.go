@@ -3,6 +3,7 @@ package tools
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -523,9 +524,9 @@ func (l *Ls) ExecuteTyped(ctx context.Context, args LsArgs, tctx *ToolContext) (
 	for _, item := range items[:shownCount] {
 		switch item.kind {
 		case lsEntryDir:
-			lines = append(lines, fmt.Sprintf("%s/ (dir)", item.name))
+			lines = append(lines, item.name+"/ (dir)")
 		case lsEntrySymlink:
-			lines = append(lines, fmt.Sprintf("%s@ (symlink)", item.name))
+			lines = append(lines, item.name+"@ (symlink)")
 		default:
 			lines = append(lines, fmt.Sprintf("%s (%d bytes)", item.name, item.size))
 		}
@@ -640,7 +641,7 @@ func (g *Grep) ExecuteTyped(ctx context.Context, args GrepArgs, tctx *ToolContex
 		info, err = os.Stat(display)
 		if err != nil {
 			if os.IsNotExist(err) {
-				return TypedToolOutput[GrepDetails]{}, NewToolNotFoundError(fmt.Sprintf("%s: not found", display))
+				return TypedToolOutput[GrepDetails]{}, NewToolNotFoundError(display + ": not found")
 			}
 			return TypedToolOutput[GrepDetails]{}, pathIOError(display, err)
 		}
@@ -654,7 +655,7 @@ func (g *Grep) ExecuteTyped(ctx context.Context, args GrepArgs, tctx *ToolContex
 		info, err = osRoot.Stat(walkBase)
 		if err != nil {
 			if os.IsNotExist(err) {
-				return TypedToolOutput[GrepDetails]{}, NewToolNotFoundError(fmt.Sprintf("%s: not found", display))
+				return TypedToolOutput[GrepDetails]{}, NewToolNotFoundError(display + ": not found")
 			}
 			return TypedToolOutput[GrepDetails]{}, g.Workspace.rootIOError(display, rawPath, err)
 		}
@@ -818,7 +819,7 @@ func (f *Find) ExecuteTyped(ctx context.Context, args FindArgs, tctx *ToolContex
 		info, err = os.Stat(display)
 		if err != nil {
 			if os.IsNotExist(err) {
-				return TypedToolOutput[FindDetails]{}, NewToolNotFoundError(fmt.Sprintf("%s: not found", display))
+				return TypedToolOutput[FindDetails]{}, NewToolNotFoundError(display + ": not found")
 			}
 			return TypedToolOutput[FindDetails]{}, pathIOError(display, err)
 		}
@@ -832,13 +833,13 @@ func (f *Find) ExecuteTyped(ctx context.Context, args FindArgs, tctx *ToolContex
 		info, err = osRoot.Stat(walkBase)
 		if err != nil {
 			if os.IsNotExist(err) {
-				return TypedToolOutput[FindDetails]{}, NewToolNotFoundError(fmt.Sprintf("%s: not found", display))
+				return TypedToolOutput[FindDetails]{}, NewToolNotFoundError(display + ": not found")
 			}
 			return TypedToolOutput[FindDetails]{}, f.Workspace.rootIOError(display, rawPath, err)
 		}
 	}
 	if !info.IsDir() {
-		return TypedToolOutput[FindDetails]{}, NewToolInvalidInputError(fmt.Sprintf("%s: not a directory", display))
+		return TypedToolOutput[FindDetails]{}, NewToolInvalidInputError(display + ": not a directory")
 	}
 
 	var found []string
@@ -904,7 +905,7 @@ func (g *globMatcher) match(relSlash string) bool {
 func compileGlobMatcher(pattern string) (*globMatcher, error) {
 	norm := filepath.ToSlash(strings.TrimSpace(pattern))
 	if norm == "" {
-		return nil, fmt.Errorf("empty pattern")
+		return nil, errors.New("empty pattern")
 	}
 	// Trim leading "./" so "./src/*.go" matches "src/a.go".
 	norm = strings.TrimPrefix(norm, "./")

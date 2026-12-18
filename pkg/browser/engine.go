@@ -532,9 +532,10 @@ func (e *Engine) Press(ctx context.Context, key string) error {
 		return err
 	}
 	text := ""
-	if key == "Enter" {
+	switch key {
+	case "Enter":
 		text = "\r"
-	} else if key == "Tab" {
+	case "Tab":
 		text = "\t"
 	}
 	for _, typ := range []string{"keyDown", "keyUp"} {

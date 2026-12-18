@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -590,7 +591,7 @@ func (a IssueAction) MarshalJSON() ([]byte, error) {
 	switch a.Does {
 	case IssueActionDoesMove:
 		if a.Status == nil || a.Words == nil {
-			return nil, fmt.Errorf("IssueAction(move): missing status or words")
+			return nil, errors.New("IssueAction(move): missing status or words")
 		}
 		return json.Marshal(alias(a))
 	case IssueActionDoesSay, IssueActionDoesStop:
@@ -609,7 +610,7 @@ func (a *IssueAction) UnmarshalJSON(data []byte) error {
 	switch raw.Does {
 	case IssueActionDoesMove:
 		if raw.Status == nil || raw.Words == nil {
-			return fmt.Errorf("IssueAction(move): missing status or words")
+			return errors.New("IssueAction(move): missing status or words")
 		}
 		*a = IssueAction(raw)
 	case IssueActionDoesSay, IssueActionDoesStop:
@@ -799,7 +800,7 @@ func (p IssueActivityPayload) MarshalJSON() ([]byte, error) {
 		return MarshalTaggedOpt("kind", p.Kind, p.PriorityChanged)
 	case IssueActivityPayloadKindTagsChanged:
 		if p.TagsChanged == nil {
-			return nil, fmt.Errorf("IssueActivityPayload(tags_changed): nil")
+			return nil, errors.New("IssueActivityPayload(tags_changed): nil")
 		}
 		cp := IssueActivityStringListChanged{Added: NonNilSlice(p.TagsChanged.Added), Removed: NonNilSlice(p.TagsChanged.Removed)}
 		return MarshalTaggedValue("kind", p.Kind, cp)
@@ -807,13 +808,13 @@ func (p IssueActivityPayload) MarshalJSON() ([]byte, error) {
 		return MarshalTaggedOpt("kind", p.Kind, p.ParentChanged)
 	case IssueActivityPayloadKindDependenciesChanged:
 		if p.DependenciesChanged == nil {
-			return nil, fmt.Errorf("IssueActivityPayload(dependencies_changed): nil")
+			return nil, errors.New("IssueActivityPayload(dependencies_changed): nil")
 		}
 		cp := IssueActivityStringListChanged{Added: NonNilSlice(p.DependenciesChanged.Added), Removed: NonNilSlice(p.DependenciesChanged.Removed)}
 		return MarshalTaggedValue("kind", p.Kind, cp)
 	case IssueActivityPayloadKindRelationsChanged:
 		if p.RelationsChanged == nil {
-			return nil, fmt.Errorf("IssueActivityPayload(relations_changed): nil")
+			return nil, errors.New("IssueActivityPayload(relations_changed): nil")
 		}
 		cp := IssueActivityRelationsChanged{Added: NonNilSlice(p.RelationsChanged.Added), Removed: NonNilSlice(p.RelationsChanged.Removed)}
 		return MarshalTaggedValue("kind", p.Kind, cp)

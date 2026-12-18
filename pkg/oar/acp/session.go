@@ -1082,7 +1082,7 @@ func (c *jsonRPCConn) dispatchLine(ctx context.Context, shared *acpShared, line 
 		}
 		_ = c.sendResponse(env.ID, nil, &core.JSONRPCError{
 			Code:    -32601,
-			Message: fmt.Sprintf("method not found: %s", env.Method),
+			Message: "method not found: " + env.Method,
 		})
 	case env.IsResponse():
 		key := core.CanonicalJSONRPCIDKey(env.ID)
@@ -1259,7 +1259,7 @@ func startACPReader(connCtx context.Context, conn *jsonRPCConn, shared *acpShare
 		for line := range incoming {
 			conn.dispatchLine(connCtx, shared, line)
 		}
-		conn.failPending(core.IoError(fmt.Sprintf("%s closed the connection", shared.runtimeID)))
+		conn.failPending(core.IoError(shared.runtimeID + " closed the connection"))
 	})
 	return readerDone
 }
@@ -1371,7 +1371,7 @@ func sendOpenResultNonBlocking(ready chan<- openResult, res openResult) {
 func finalizeACPConnection(shared *acpShared, connErr error, ready chan<- openResult, readerDone <-chan struct{}) {
 	shared.markConnClosed()
 	childErr := shared.proc.StderrText()
-	message := fmt.Sprintf("%s closed the connection", shared.runtimeID)
+	message := shared.runtimeID + " closed the connection"
 	if connErr != nil {
 		message = fmt.Sprintf("%s connection failed: %v", shared.runtimeID, connErr)
 	}

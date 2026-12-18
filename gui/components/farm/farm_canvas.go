@@ -6,6 +6,7 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"strconv"
 	"sync"
 
 	"github.com/egoist/mygo/style"
@@ -219,12 +220,12 @@ func (f *FarmStage) Render(frame *protocol.FarmFrame, p design.Palette, onChange
 					style.Justify(style.SpaceBetween),
 				).
 				Children(func() {
-					plotLabel := locales.MobileFarmPlotCount(fmt.Sprint(plotCount))
+					plotLabel := locales.MobileFarmPlotCount(strconv.Itoa(plotCount))
 					myui.ButtonBase().Label(plotLabel).Disabled(plotCount == 0).OnClick(onShowPlots).Style(
 						style.Direction(style.Vertical), style.PaddingX(10), style.PaddingY(6), style.MinHeight(48), style.Gap(2), style.Align(style.Start), style.Justify(style.Center),
 						style.Background(p.Elevated), style.Radius(10), style.BorderWidth(1), style.BorderColor(p.Line),
 					).Children(func() {
-						design.Text(fmt.Sprintf("%s · %d %s", locales.MobileFarmLevel(fmt.Sprint(level)), coins, locales.FarmCoins()), design.RoleHeading, p)
+						design.Text(fmt.Sprintf("%s · %d %s", locales.MobileFarmLevel(strconv.FormatInt(level, 10)), coins, locales.FarmCoins()), design.RoleHeading, p)
 						myui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
 							design.Icon("farm", 14, p.Leaf)
 							design.Text(plotLabel, design.RoleHeading, p)

@@ -6,7 +6,6 @@ func TestShikiHighlightCache(t *testing.T) {
 	shikiCacheMu.Lock()
 	clear(shikiLineCache)
 	shikiCacheHits = 0
-	shikiCacheMiss = 0
 	shikiCacheMu.Unlock()
 
 	code := "package main\nfunc main() { println(42) }\n"

@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"fmt"
+	"strconv"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -61,7 +62,7 @@ func renderDashboardRetro(s *shell.Shell, p design.Palette, st *Page) {
 			}
 
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(12)).Children(func() {
-				renderDashboardKpiCard("retro-kpi-completed", "check", locales.DashboardCompleted(), fmt.Sprintf("%d", report.CompletedCount), "ok", false, nil, p)
+				renderDashboardKpiCard("retro-kpi-completed", "check", locales.DashboardCompleted(), strconv.FormatInt(report.CompletedCount, 10), "ok", false, nil, p)
 				renderDashboardKpiCard("retro-kpi-rate", "issues", locales.DashboardCompletionRate(), compRate, "", false, nil, p)
 				renderDashboardKpiCard("retro-kpi-cycle", "clock", locales.DashboardMedianCycleTime(), cycleText, "", false, nil, p)
 				renderDashboardKpiCard("retro-kpi-rework", "retry", locales.DashboardReworkRate(), reworkRate, "", report.ReworkIssueCount > 0, nil, p)
@@ -95,7 +96,7 @@ func renderRetroBreakdownCard(s *shell.Shell, p design.Palette, title string, bu
 			style.BorderColor(p.Line),
 		).Children(func() {
 			design.Text(title, design.RoleMuted, p)
-			design.CountPill(fmt.Sprintf("%d", len(buckets)), false, p)
+			design.CountPill(strconv.Itoa(len(buckets)), false, p)
 		})
 		if len(buckets) == 0 {
 			myui.Box().Style(style.Padding(16)).Children(func() {
@@ -165,7 +166,7 @@ func renderDashboardRuns(s *shell.Shell, p design.Palette, st *Page, sessionsSli
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 					design.Text(locales.DashboardSessionRunHistory(), design.RoleHeading, p)
-					design.CountPill(fmt.Sprintf("%d", len(filtered)), false, p)
+					design.CountPill(strconv.Itoa(len(filtered)), false, p)
 				})
 				design.SegmentedControl([]design.SegmentedOption{
 					{ID: "all", Label: locales.CommonAll(), TestLabel: "Runs All"},

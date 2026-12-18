@@ -196,7 +196,7 @@ func runDoctor(ctx context.Context, client *Client, cmd DoctorCmd) *Failure {
 			Why:   fail.Message,
 		})
 		renderDoctor(client, checks)
-		return NewFailure(ExitUnreachable, "Doctor", fmt.Sprintf("server unreachable at %s", client.Server))
+		return NewFailure(ExitUnreachable, "Doctor", "server unreachable at "+client.Server)
 	}
 	checks = append(checks, doctorCheck{
 		Check:   "server",

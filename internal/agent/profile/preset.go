@@ -254,7 +254,7 @@ func MoneyStop(info *protocol.RuntimeInfo, locale string) string {
 					}
 				}
 				if !b.Available || allZero {
-					return fmt.Sprintf("%s 余额不足", b.Provider)
+					return b.Provider + " 余额不足"
 				}
 			}
 		}

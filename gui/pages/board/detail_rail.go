@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -253,7 +254,7 @@ func (pg *Page) renderInspectorStatusProperty(
 									bizboard.StatusMark(string(normalizeBoardStatus(target)), 13, p)
 								}
 								design.Ellipsis(issueStatusLabel(s, target), design.RoleBody, p, style.Grow(1), style.MinWidth(0), style.FontSize(12))
-								design.Text(fmt.Sprintf("%d", num), design.RoleCaption, p, style.TextColor(p.Faint))
+								design.Text(strconv.Itoa(num), design.RoleCaption, p, style.TextColor(p.Faint))
 							})
 					}
 				})
@@ -399,80 +400,6 @@ func (pg *Page) issueDepsSignal(id protocol.IssueId, defaultOpen bool) *myui.Sig
 	sig := myui.NewSignal(defaultOpen)
 	ux.depsSignals[id] = sig
 	return sig
-}
-
-func (pg *Page) renderIssueActivityCollapsible(
-	s *shell.Shell, p design.Palette, issID protocol.IssueId,
-	tl *protocol.IssueTimeline, ch *protocol.Changes, localComments []boardCommentItem,
-) {
-	ux := pg.getUX()
-	count := len(localComments)
-	if tl != nil {
-		count += len(tl.Milestones)
-	}
-	if ch != nil {
-		count += len(ch.Files) + len(ch.Uncommitted)
-	}
-	myui.Column().Label("issue-activity-timeline").Style(style.Width(style.Percent(100))).Children(func() {
-		parts := design.Collapsible(ux.activityOpen, design.CollapsibleHeader{
-			Title: locales.BoardActivityTrajectoryComments(), Badge: fmt.Sprintf("%d", count), Icon: "log",
-		}, func() {
-			if tl != nil && len(tl.Milestones) > 0 {
-				myui.Column().Label("issue-timeline-milestones").Style(style.Gap(4), style.Width(style.Percent(100))).Children(func() {
-					myui.Text(locales.BoardTimeline()).Style(design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
-					for _, m := range tl.Milestones {
-						myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-							myui.Text(formatShortDay(m.At)).Style(design.FontMono(), style.FontSize(11), style.TextColor(p.Faint))
-							txt := m.Text
-							if m.Who != nil && *m.Who != "" {
-								txt = *m.Who + " · " + txt
-							}
-							myui.Text(txt).Style(design.FontSans(), style.FontSize(12), style.TextColor(p.Ink))
-						})
-					}
-				})
-			}
-			if ch != nil {
-				myui.Column().Label("issue-diff-panel").Style(
-					style.Gap(4), style.Padding(8, 10, 8, 10), style.Radius(design.DefaultRadii.MD),
-					style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Width(style.Percent(100)),
-				).Children(func() {
-					myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-						myui.Text(locales.BoardDiffFiles()).Style(design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
-						if ch.Branch != nil && *ch.Branch != "" {
-							design.Tag(*ch.Branch, design.TagToneNeutral, p)
-						}
-					})
-					if len(ch.Files) == 0 && len(ch.Uncommitted) == 0 {
-						myui.Text(locales.BoardNoDiffChanges()).Style(design.FontSans(), style.FontSize(11), style.TextColor(p.Faint))
-					} else {
-						for _, cf := range ch.Files {
-							myui.Row().Style(style.Gap(8), style.Justify(style.SpaceBetween)).Children(func() {
-								myui.Text(cf.Path).Style(design.FontMono(), style.FontSize(11), style.TextColor(p.Ink))
-								myui.Textf("+%d -%d", cf.Added, cf.Removed).Style(design.FontMono(), style.FontSize(11), style.TextColor(p.Muted))
-							})
-						}
-						for _, uc := range ch.Uncommitted {
-							myui.Textf("[%s] %s", uc.Status, uc.Path).Style(design.FontMono(), style.FontSize(11), style.TextColor(p.Accent))
-						}
-					}
-				})
-			}
-			if sessSlice := s.Bridge.Sessions(); sessSlice != nil {
-				for _, sess := range sessSlice.Sessions {
-					if sid, ok := sess.IssueId(); ok && protocol.IssueId(sid) == issID {
-						myui.Row().Style(style.Width(style.Percent(100)), style.Padding(6, 8, 6, 8), style.Gap(6),
-							style.Align(style.Center), style.Radius(design.DefaultRadii.MD), style.Background(p.Side)).Children(func() {
-							design.StatusDot(6, p.Water)
-							myui.Textf("%s · %s (%s)", sess.Name, sess.Runtime, sess.Phase.Tag).Style(design.FontSans(), style.FontSize(11), style.TextColor(p.Ink))
-						})
-					}
-				}
-			}
-			pg.renderIssueActivityFeedPanel(s, p, pg.boardState(), issID, localComments)
-		}, p)
-		parts.Trigger.Label("issue-section-activity")
-	})
 }
 
 func (pg *Page) renderIssueInspectorExtendedFacts(
@@ -1215,55 +1142,6 @@ func (pg *Page) issueAttachmentProps(s *shell.Shell, ex *boardUIState, iss proto
 	}
 }
 
-func (pg *Page) renderIssueGitHubAndRunsSection(
-	s *shell.Shell,
-	p design.Palette,
-	ex *boardUIState,
-	iss protocol.Issue,
-) {
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
-	ghRefs := append([]protocol.GitHubRef(nil), ext.githubByIssue[iss.Id]...)
-	runs := append([]protocol.Run(nil), ext.runsByIssue[iss.Id]...)
-	hist := ext.historyByIssue[iss.Id]
-	convID := ext.conversationByIssue[iss.Id]
-	pg.extraMu.Unlock()
-
-	if len(ghRefs) > 0 {
-		myui.Column().Label("issue-github-cards").Style(style.Gap(6), style.Width(style.Percent(100))).Children(func() {
-			myui.Textf("GitHub (%d)", len(ghRefs)).Style(
-				design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
-			for i, ref := range ghRefs {
-				cur := ref
-				bizboard.GitHubCard(p, bizboard.GitHubCardProps{
-					Item:   cur,
-					TestID: fmt.Sprintf("issue-github-card-%d", i),
-					OnOpenURL: func(rawURL string) {
-						if pg.OnOpenMarkdownLink != nil {
-							pg.OnOpenMarkdownLink(s, rawURL)
-						}
-					},
-				})
-			}
-		})
-	}
-
-	actRuns := pg.buildActRunRows(s, iss, runs, hist, convID)
-	if len(actRuns) > 0 || convID != "" {
-		myui.Column().Label("issue-act-lines").Style(style.Gap(6), style.Width(style.Percent(100))).Children(func() {
-			bizboard.ActLines(p, bizboard.ActLinesProps{
-				Runs: actRuns,
-				OnOpenSession: func(sessionID string) {
-					pg.openSession(s, sessionID)
-				},
-				OnOpenChannel: func(channelID string) {
-					s.OpenTarget(shell.RouteChannels, channelID)
-				},
-			})
-		})
-	}
-}
-
 func (pg *Page) buildActRunRows(
 	s *shell.Shell,
 	iss protocol.Issue,
@@ -1318,7 +1196,7 @@ func (pg *Page) buildActRunRows(
 		}
 		summary := r.Summary
 		if summary == "" {
-			summary = fmt.Sprintf("Run %s", r.Id)
+			summary = "Run " + r.Id
 		}
 		rows = append(rows, bizboard.ActRunRow{
 			LastRun: &protocol.IssueLastRun{
@@ -1339,43 +1217,6 @@ func (pg *Page) buildActRunRows(
 		})
 	}
 	return rows
-}
-
-func (pg *Page) renderIssueActivityFeedPanel(
-	s *shell.Shell,
-	p design.Palette,
-	ex *boardUIState,
-	issID protocol.IssueId,
-	localComments []boardCommentItem,
-) {
-	pg.extraMu.Lock()
-	ext := ensureBoardExtLocked(ex)
-	rawComments := append([]protocol.IssueComment(nil), ext.rawCommentsByIssue[issID]...)
-	pg.extraMu.Unlock()
-
-	comments := rawComments
-	if len(comments) == 0 && len(localComments) > 0 {
-		for i, cm := range localComments {
-			comments = append(comments, protocol.IssueComment{
-				Id:        fmt.Sprintf("local-%d", i),
-				IssueId:   issID,
-				Author:    protocol.ActorRef{Kind: protocol.ActorRefKindUser, Id: cm.Author},
-				Body:      cm.Text,
-				CreatedAt: cm.At.UnixMilli(),
-			})
-		}
-	}
-
-	if len(comments) == 0 {
-		return
-	}
-	bizboard.IssueActivityFeed(p, bizboard.IssueActivityFeedProps{
-		Comments: comments,
-		NowMs:    time.Now().UnixMilli(),
-		OnDeleteComment: func(commentID string) {
-			_ = pg.DeleteIssueComment(s, issID, commentID)
-		},
-	})
 }
 
 func (pg *Page) renderIssueLightboxOverlay(s *shell.Shell, p design.Palette, ex *boardUIState) {

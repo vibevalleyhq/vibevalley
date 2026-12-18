@@ -93,7 +93,7 @@ func jsonBoolValue(raw json.RawMessage) (bool, bool) {
 func jsonInt64Value(raw json.RawMessage) (int64, bool) {
 	t := bytes.TrimSpace(raw)
 	// Match serde_json Value::as_i64 (exact integer token, no decimal point or exponent).
-	if len(t) == 0 || bytes.IndexAny(t, ".eE") >= 0 {
+	if len(t) == 0 || bytes.ContainsAny(t, ".eE") {
 		return 0, false
 	}
 	v, err := strconv.ParseInt(string(t), 10, 64)

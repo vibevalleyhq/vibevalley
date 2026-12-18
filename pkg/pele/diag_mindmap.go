@@ -246,8 +246,8 @@ func (m *mindmapModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 				ex += ch.w / 2.0
 			}
 			mx := (sx + ex) / 2.0
-			edgesOut.WriteString(fmt.Sprintf(`<path d="M %s %s C %s %s, %s %s, %s %s" fill="none" stroke="%s" stroke-width="2"/>`,
-				Num(sx), Num(n.y), Num(mx), Num(n.y), Num(mx), Num(ch.y), Num(ex), Num(ch.y), col))
+			fmt.Fprintf(&edgesOut, `<path d="M %s %s C %s %s, %s %s, %s %s" fill="none" stroke="%s" stroke-width="2"/>`,
+				Num(sx), Num(n.y), Num(mx), Num(n.y), Num(mx), Num(ch.y), Num(ex), Num(ch.y), col)
 			draw(ch, depth+1)
 		}
 
@@ -262,21 +262,21 @@ func (m *mindmapModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		nodesOut.WriteString(`<g class="pele-mindmap-node">`)
 		switch n.shape {
 		case "circle":
-			nodesOut.WriteString(fmt.Sprintf(`<circle cx="%s" cy="%s" r="%s" fill="%s" fill-opacity="%s" stroke="%s" stroke-width="2"/>`,
-				Num(n.x), Num(n.y), Num(n.w/2.0), col, op, col))
+			fmt.Fprintf(&nodesOut, `<circle cx="%s" cy="%s" r="%s" fill="%s" fill-opacity="%s" stroke="%s" stroke-width="2"/>`,
+				Num(n.x), Num(n.y), Num(n.w/2.0), col, op, col)
 		case "rect":
-			nodesOut.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="%s" rx="2" fill="%s" fill-opacity="%s" stroke="%s" stroke-width="1.6"/>`,
-				Num(n.x-n.w/2), Num(n.y-n.h/2), Num(n.w), Num(n.h), col, op, col))
+			fmt.Fprintf(&nodesOut, `<rect x="%s" y="%s" width="%s" height="%s" rx="2" fill="%s" fill-opacity="%s" stroke="%s" stroke-width="1.6"/>`,
+				Num(n.x-n.w/2), Num(n.y-n.h/2), Num(n.w), Num(n.h), col, op, col)
 		default:
-			nodesOut.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="%s" rx="12" fill="%s" fill-opacity="%s" stroke="%s" stroke-width="1.6"/>`,
-				Num(n.x-n.w/2), Num(n.y-n.h/2), Num(n.w), Num(n.h), col, op, col))
+			fmt.Fprintf(&nodesOut, `<rect x="%s" y="%s" width="%s" height="%s" rx="12" fill="%s" fill-opacity="%s" stroke="%s" stroke-width="1.6"/>`,
+				Num(n.x-n.w/2), Num(n.y-n.h/2), Num(n.w), Num(n.h), col, op, col)
 		}
 		weight := ""
 		if depth <= 1 {
 			weight = ` font-weight="700"`
 		}
-		nodesOut.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" dominant-baseline="central" font-size="%s"%s fill="%s">%s</text></g>`,
-			Num(n.x), Num(n.y), Num(size), weight, ctx.Theme.Fg(), EscText(n.label)))
+		fmt.Fprintf(&nodesOut, `<text x="%s" y="%s" text-anchor="middle" dominant-baseline="central" font-size="%s"%s fill="%s">%s</text></g>`,
+			Num(n.x), Num(n.y), Num(size), weight, ctx.Theme.Fg(), EscText(n.label))
 	}
 	draw(m.root, 0)
 
@@ -514,7 +514,7 @@ func (m *treeViewModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 
 	var out strings.Builder
 	// Connector lines (L-shaped elbows from parent to each child)
-	out.WriteString(fmt.Sprintf(`<g class="pele-tree-lines" fill="none" stroke="%s" stroke-width="1.2">`, ctx.Theme.Border()))
+	fmt.Fprintf(&out, `<g class="pele-tree-lines" fill="none" stroke="%s" stroke-width="1.2">`, ctx.Theme.Border())
 	for i := range rows {
 		r := &rows[i]
 		if r.parent < 0 {
@@ -522,8 +522,8 @@ func (m *treeViewModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		}
 		p := &rows[r.parent]
 		vx := p.x + 6.0
-		out.WriteString(fmt.Sprintf(`<path d="M %s %s V %s H %s"/>`,
-			Num(vx), Num(p.y+rowH*0.35), Num(r.y), Num(r.x-4.0)))
+		fmt.Fprintf(&out, `<path d="M %s %s V %s H %s"/>`,
+			Num(vx), Num(p.y+rowH*0.35), Num(r.y), Num(r.x-4.0))
 	}
 	out.WriteString(`</g>`)
 
@@ -540,19 +540,19 @@ func (m *treeViewModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 				highlighted = true
 			}
 		}
-		out.WriteString(fmt.Sprintf(`<g class="%s">`, clsAttr.String()))
+		fmt.Fprintf(&out, `<g class="%s">`, clsAttr.String())
 		if highlighted {
-			out.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="%s" rx="4" fill="%s" fill-opacity="0.16" stroke="%s" stroke-width="1"/>`,
-				Num(r.x-4), Num(r.y-rowH*0.42), Num(iconW+r.nameW+12), Num(rowH*0.84), ctx.Theme.Accent(), ctx.Theme.Accent()))
+			fmt.Fprintf(&out, `<rect x="%s" y="%s" width="%s" height="%s" rx="4" fill="%s" fill-opacity="0.16" stroke="%s" stroke-width="1"/>`,
+				Num(r.x-4), Num(r.y-rowH*0.42), Num(iconW+r.nameW+12), Num(rowH*0.84), ctx.Theme.Accent(), ctx.Theme.Accent())
 		}
 		tx := r.x
 		if m.showIcons {
 			if r.node.isFolder && r.node.icon != "file" {
-				out.WriteString(fmt.Sprintf(`<path d="M %s %s h 5 l 2 2 h 5 v 7 h -12 z" fill="%s" fill-opacity="0.35" stroke="%s" stroke-width="1.1"/>`,
-					Num(tx), Num(r.y-5), ctx.Theme.Accent(), ctx.Theme.Accent()))
+				fmt.Fprintf(&out, `<path d="M %s %s h 5 l 2 2 h 5 v 7 h -12 z" fill="%s" fill-opacity="0.35" stroke="%s" stroke-width="1.1"/>`,
+					Num(tx), Num(r.y-5), ctx.Theme.Accent(), ctx.Theme.Accent())
 			} else {
-				out.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="9" height="11" rx="1.5" fill="%s" stroke="%s" stroke-width="1.1"/>`,
-					Num(tx+1), Num(r.y-5.5), ctx.Theme.Surface(), ctx.Theme.Muted()))
+				fmt.Fprintf(&out, `<rect x="%s" y="%s" width="9" height="11" rx="1.5" fill="%s" stroke="%s" stroke-width="1.1"/>`,
+					Num(tx+1), Num(r.y-5.5), ctx.Theme.Surface(), ctx.Theme.Muted())
 			}
 			tx += iconW
 		}
@@ -560,11 +560,11 @@ func (m *treeViewModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		if r.node.isFolder {
 			weight = ` font-weight="600"`
 		}
-		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s"%s fill="%s" dominant-baseline="central">%s</text>`,
-			Num(tx), Num(r.y), Num(size), weight, ctx.Theme.Fg(), EscText(r.node.name)))
+		fmt.Fprintf(&out, `<text x="%s" y="%s" font-size="%s"%s fill="%s" dominant-baseline="central">%s</text>`,
+			Num(tx), Num(r.y), Num(size), weight, ctx.Theme.Fg(), EscText(r.node.name))
 		if r.node.comment != "" {
-			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" fill="%s" dominant-baseline="central">%s</text>`,
-				Num(tx+r.nameW+16), Num(r.y), Num(small), ctx.Theme.Muted(), EscText(r.node.comment)))
+			fmt.Fprintf(&out, `<text x="%s" y="%s" font-size="%s" fill="%s" dominant-baseline="central">%s</text>`,
+				Num(tx+r.nameW+16), Num(r.y), Num(small), ctx.Theme.Muted(), EscText(r.node.comment))
 		}
 		out.WriteString(`</g>`)
 	}
@@ -736,25 +736,25 @@ func (m *treemapModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 
 			if len(n.children) > 0 {
 				const hdrH = 22.0
-				out.WriteString(fmt.Sprintf(`<g class="pele-treemap-section"><rect x="%s" y="%s" width="%s" height="%s" rx="4" fill="%s" fill-opacity="0.16" stroke="%s" stroke-width="1.2"/>`,
-					Num(rx), Num(ry), Num(rw), Num(rh), col, ctx.Theme.Border()))
+				fmt.Fprintf(&out, `<g class="pele-treemap-section"><rect x="%s" y="%s" width="%s" height="%s" rx="4" fill="%s" fill-opacity="0.16" stroke="%s" stroke-width="1.2"/>`,
+					Num(rx), Num(ry), Num(rw), Num(rh), col, ctx.Theme.Border())
 				if rw > 28 && rh > 18 {
-					out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" font-weight="700" fill="%s">%s</text>`,
-						Num(rx+6), Num(ry+15), Num(small), ctx.Theme.Fg(), EscText(n.name)))
+					fmt.Fprintf(&out, `<text x="%s" y="%s" font-size="%s" font-weight="700" fill="%s">%s</text>`,
+						Num(rx+6), Num(ry+15), Num(small), ctx.Theme.Fg(), EscText(n.name))
 				}
 				if rh > hdrH+6 {
 					drawList(n.children, rx+2, ry+hdrH, rw-4, rh-hdrH-2, depth+1, cIdx)
 				}
 				out.WriteString(`</g>`)
 			} else {
-				out.WriteString(fmt.Sprintf(`<g class="pele-treemap-leaf"><rect x="%s" y="%s" width="%s" height="%s" rx="3" fill="%s" fill-opacity="0.34" stroke="%s" stroke-width="1"/>`,
-					Num(rx), Num(ry), Num(rw), Num(rh), col, ctx.Theme.Border()))
+				fmt.Fprintf(&out, `<g class="pele-treemap-leaf"><rect x="%s" y="%s" width="%s" height="%s" rx="3" fill="%s" fill-opacity="0.34" stroke="%s" stroke-width="1"/>`,
+					Num(rx), Num(ry), Num(rw), Num(rh), col, ctx.Theme.Border())
 				if rw > 24 && rh > 20 {
-					out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" dominant-baseline="central" font-size="%s" font-weight="600" fill="%s">%s</text>`,
-						Num(rx+rw/2.0), Num(ry+rh/2.0-6), Num(small), ctx.Theme.Fg(), EscText(n.name)))
+					fmt.Fprintf(&out, `<text x="%s" y="%s" text-anchor="middle" dominant-baseline="central" font-size="%s" font-weight="600" fill="%s">%s</text>`,
+						Num(rx+rw/2.0), Num(ry+rh/2.0-6), Num(small), ctx.Theme.Fg(), EscText(n.name))
 					if n.value > 0 && rh > 34 {
-						out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" dominant-baseline="central" font-size="%s" fill="%s">%s</text>`,
-							Num(rx+rw/2.0), Num(ry+rh/2.0+10), Num(small*0.88), ctx.Theme.Muted(), Num(n.value)))
+						fmt.Fprintf(&out, `<text x="%s" y="%s" text-anchor="middle" dominant-baseline="central" font-size="%s" fill="%s">%s</text>`,
+							Num(rx+rw/2.0), Num(ry+rh/2.0+10), Num(small*0.88), ctx.Theme.Muted(), Num(n.value))
 					}
 				}
 				out.WriteString(`</g>`)
@@ -899,15 +899,15 @@ func (m *ishikawaModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 
 	var out strings.Builder
 	// Main horizontal spine + arrowhead into effect head
-	out.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="2.5"/>%s`,
+	fmt.Fprintf(&out, `<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="2.5"/>%s`,
 		Num(spineStart), Num(spineY), Num(spineEnd), Num(spineY), ctx.Theme.Line(),
-		Marker("arrow", spineEnd, spineY, 1, 0, ctx.Theme.Line(), ctx.Theme.Bg())))
+		Marker("arrow", spineEnd, spineY, 1, 0, ctx.Theme.Line(), ctx.Theme.Bg()))
 
 	// Effect (head) box
-	out.WriteString(fmt.Sprintf(`<g class="pele-ishikawa-head"><rect x="%s" y="%s" width="%s" height="44" rx="8" fill="%s" fill-opacity="0.22" stroke="%s" stroke-width="2"/>`,
-		Num(spineEnd+4), Num(spineY-22), Num(headW), ctx.Theme.Accent(), ctx.Theme.Accent()))
-	out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" dominant-baseline="central" font-size="%s" font-weight="700" fill="%s">%s</text></g>`,
-		Num(spineEnd+4+headW/2.0), Num(spineY), Num(size), ctx.Theme.Fg(), EscText(m.root.label)))
+	fmt.Fprintf(&out, `<g class="pele-ishikawa-head"><rect x="%s" y="%s" width="%s" height="44" rx="8" fill="%s" fill-opacity="0.22" stroke="%s" stroke-width="2"/>`,
+		Num(spineEnd+4), Num(spineY-22), Num(headW), ctx.Theme.Accent(), ctx.Theme.Accent())
+	fmt.Fprintf(&out, `<text x="%s" y="%s" text-anchor="middle" dominant-baseline="central" font-size="%s" font-weight="700" fill="%s">%s</text></g>`,
+		Num(spineEnd+4+headW/2.0), Num(spineY), Num(size), ctx.Theme.Fg(), EscText(m.root.label))
 
 	// Category diagonal bones alternating top / bottom
 	for i, cat := range cats {
@@ -923,8 +923,8 @@ func (m *ishikawaModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		tipX := joinX - slant
 		tipY := spineY + dir*boneH
 
-		out.WriteString(fmt.Sprintf(`<g class="pele-ishikawa-bone"><line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="2"/>`,
-			Num(tipX), Num(tipY), Num(joinX), Num(spineY), col))
+		fmt.Fprintf(&out, `<g class="pele-ishikawa-bone"><line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="2"/>`,
+			Num(tipX), Num(tipY), Num(joinX), Num(spineY), col)
 
 		// Category label pill at tip
 		cw := max(72.0, ctx.Measurer.Width(cat.label, size, TextStyleBold)+20.0)
@@ -932,10 +932,10 @@ func (m *ishikawaModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		if !top {
 			boxY = tipY + 2.0
 		}
-		out.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="24" rx="5" fill="%s" fill-opacity="0.22" stroke="%s" stroke-width="1.3"/>`,
-			Num(tipX-cw/2.0), Num(boxY), Num(cw), col, col))
-		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" dominant-baseline="central" font-size="%s" font-weight="700" fill="%s">%s</text>`,
-			Num(tipX), Num(boxY+12), Num(small), ctx.Theme.Fg(), EscText(cat.label)))
+		fmt.Fprintf(&out, `<rect x="%s" y="%s" width="%s" height="24" rx="5" fill="%s" fill-opacity="0.22" stroke="%s" stroke-width="1.3"/>`,
+			Num(tipX-cw/2.0), Num(boxY), Num(cw), col, col)
+		fmt.Fprintf(&out, `<text x="%s" y="%s" text-anchor="middle" dominant-baseline="central" font-size="%s" font-weight="700" fill="%s">%s</text>`,
+			Num(tipX), Num(boxY+12), Num(small), ctx.Theme.Fg(), EscText(cat.label))
 
 		// Flatten sub-causes along the diagonal bone
 		type flatCause struct {
@@ -958,10 +958,10 @@ func (m *ishikawaModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 			bx := tipX + (joinX-tipX)*t
 			by := tipY + (spineY-tipY)*t
 			ribLen := 16.0 + float64(fc.depth)*10.0
-			out.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="1.2"/>`,
-				Num(bx-ribLen), Num(by), Num(bx), Num(by), ctx.Theme.Border()))
-			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="end" dominant-baseline="central" font-size="%s" fill="%s">%s</text>`,
-				Num(bx-ribLen-5), Num(by), Num(small*0.92), ctx.Theme.Fg(), EscText(fc.label)))
+			fmt.Fprintf(&out, `<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="1.2"/>`,
+				Num(bx-ribLen), Num(by), Num(bx), Num(by), ctx.Theme.Border())
+			fmt.Fprintf(&out, `<text x="%s" y="%s" text-anchor="end" dominant-baseline="central" font-size="%s" fill="%s">%s</text>`,
+				Num(bx-ribLen-5), Num(by), Num(small*0.92), ctx.Theme.Fg(), EscText(fc.label))
 		}
 		out.WriteString(`</g>`)
 	}

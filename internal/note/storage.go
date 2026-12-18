@@ -985,7 +985,7 @@ func (s *NoteStorage) MutateCover(
 		return CoverMutation{}, err
 	}
 	if detectedMIME != canonicalMIME {
-		return CoverMutation{}, noteRefusedErr(fmt.Sprintf("cover bytes do not match %s", canonicalMIME))
+		return CoverMutation{}, noteRefusedErr("cover bytes do not match " + canonicalMIME)
 	}
 	width, height := overrideDims(inferredW, inferredH, req.Width, req.Height)
 

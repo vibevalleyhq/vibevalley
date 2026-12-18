@@ -2,6 +2,7 @@ package pele
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"hash/maphash"
 	"image"
@@ -200,19 +201,19 @@ func (t *SVGTarget) Begin(width, height float64, bg string) {
 	t.bg = bg
 	t.buf.Reset()
 	if bg != "" && bg != "none" && bg != "transparent" {
-		t.buf.WriteString(fmt.Sprintf(`<rect x="0" y="0" width="%s" height="%s" fill="%s"/>`, Num(width), Num(height), Esc(bg)))
+		fmt.Fprintf(&t.buf, `<rect x="0" y="0" width="%s" height="%s" fill="%s"/>`, Num(width), Num(height), Esc(bg))
 	}
 }
 
 func svgStyleAttrs(s DrawStyle) string {
 	var b strings.Builder
 	if s.Fill != "" {
-		b.WriteString(fmt.Sprintf(` fill="%s"`, Esc(s.Fill)))
+		fmt.Fprintf(&b, ` fill="%s"`, Esc(s.Fill))
 	}
 	if s.Stroke != "" && s.Stroke != "none" {
-		b.WriteString(fmt.Sprintf(` stroke="%s"`, Esc(s.Stroke)))
+		fmt.Fprintf(&b, ` stroke="%s"`, Esc(s.Stroke))
 		if s.StrokeWidth > 0 && math.Abs(s.StrokeWidth-1.0) > 1e-6 {
-			b.WriteString(fmt.Sprintf(` stroke-width="%s"`, Num(s.StrokeWidth)))
+			fmt.Fprintf(&b, ` stroke-width="%s"`, Num(s.StrokeWidth))
 		}
 	}
 	if len(s.DashArray) > 0 {
@@ -220,16 +221,16 @@ func svgStyleAttrs(s DrawStyle) string {
 		for i, v := range s.DashArray {
 			parts[i] = Num(v)
 		}
-		b.WriteString(fmt.Sprintf(` stroke-dasharray="%s"`, strings.Join(parts, ",")))
+		fmt.Fprintf(&b, ` stroke-dasharray="%s"`, strings.Join(parts, ","))
 	}
 	if s.Opacity > 0 && s.Opacity < 1.0 {
-		b.WriteString(fmt.Sprintf(` opacity="%s"`, Num(s.Opacity)))
+		fmt.Fprintf(&b, ` opacity="%s"`, Num(s.Opacity))
 	}
 	if s.FillOpacity > 0 && s.FillOpacity < 1.0 {
-		b.WriteString(fmt.Sprintf(` fill-opacity="%s"`, Num(s.FillOpacity)))
+		fmt.Fprintf(&b, ` fill-opacity="%s"`, Num(s.FillOpacity))
 	}
 	if s.StrokeOpacity > 0 && s.StrokeOpacity < 1.0 {
-		b.WriteString(fmt.Sprintf(` stroke-opacity="%s"`, Num(s.StrokeOpacity)))
+		fmt.Fprintf(&b, ` stroke-opacity="%s"`, Num(s.StrokeOpacity))
 	}
 	return b.String()
 }
@@ -242,19 +243,19 @@ func (t *SVGTarget) DrawRect(x, y, w, h, rx, ry float64, style DrawStyle) {
 	if ry > 0 && math.Abs(ry-rx) > 1e-6 {
 		rxAttr += fmt.Sprintf(` ry="%s"`, Num(ry))
 	}
-	t.buf.WriteString(fmt.Sprintf(`<rect %s%s%s/>`, RectBox(x, y, w, h), rxAttr, svgStyleAttrs(style)))
+	fmt.Fprintf(&t.buf, `<rect %s%s%s/>`, RectBox(x, y, w, h), rxAttr, svgStyleAttrs(style))
 }
 
 func (t *SVGTarget) DrawCircle(cx, cy, r float64, style DrawStyle) {
-	t.buf.WriteString(fmt.Sprintf(`<circle %s%s/>`, CircleBox(cx, cy, r), svgStyleAttrs(style)))
+	fmt.Fprintf(&t.buf, `<circle %s%s/>`, CircleBox(cx, cy, r), svgStyleAttrs(style))
 }
 
 func (t *SVGTarget) DrawEllipse(cx, cy, rx, ry float64, style DrawStyle) {
-	t.buf.WriteString(fmt.Sprintf(`<ellipse cx="%s" cy="%s" rx="%s" ry="%s"%s/>`, Num(cx), Num(cy), Num(rx), Num(ry), svgStyleAttrs(style)))
+	fmt.Fprintf(&t.buf, `<ellipse cx="%s" cy="%s" rx="%s" ry="%s"%s/>`, Num(cx), Num(cy), Num(rx), Num(ry), svgStyleAttrs(style))
 }
 
 func (t *SVGTarget) DrawLine(x1, y1, x2, y2 float64, style DrawStyle) {
-	t.buf.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s"%s/>`, Num(x1), Num(y1), Num(x2), Num(y2), svgStyleAttrs(style)))
+	fmt.Fprintf(&t.buf, `<line x1="%s" y1="%s" x2="%s" y2="%s"%s/>`, Num(x1), Num(y1), Num(x2), Num(y2), svgStyleAttrs(style))
 }
 
 func (t *SVGTarget) DrawPolygon(points [][2]float64, closed bool, style DrawStyle) {
@@ -271,11 +272,11 @@ func (t *SVGTarget) DrawPolygon(points [][2]float64, closed bool, style DrawStyl
 	if closed {
 		tag = "polygon"
 	}
-	t.buf.WriteString(fmt.Sprintf(`<%s points="%s"%s/>`, tag, pts.String(), svgStyleAttrs(style)))
+	fmt.Fprintf(&t.buf, `<%s points="%s"%s/>`, tag, pts.String(), svgStyleAttrs(style))
 }
 
 func (t *SVGTarget) DrawPath(d string, style DrawStyle) {
-	t.buf.WriteString(fmt.Sprintf(`<path d="%s"%s/>`, Esc(d), svgStyleAttrs(style)))
+	fmt.Fprintf(&t.buf, `<path d="%s"%s/>`, Esc(d), svgStyleAttrs(style))
 }
 
 func (t *SVGTarget) DrawText(x, y float64, text string, style DrawStyle) {
@@ -290,23 +291,23 @@ func (t *SVGTarget) DrawText(x, y float64, text string, style DrawStyle) {
 	if style.FontWeight != "" {
 		extra += fmt.Sprintf(` font-weight="%s"`, Esc(style.FontWeight))
 	}
-	t.buf.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="%s"%s%s>%s</text>`,
-		Num(x), Num(y), Esc(anchor), extra, svgStyleAttrs(style), Esc(text)))
+	fmt.Fprintf(&t.buf, `<text x="%s" y="%s" text-anchor="%s"%s%s>%s</text>`,
+		Num(x), Num(y), Esc(anchor), extra, svgStyleAttrs(style), Esc(text))
 }
 
 func (t *SVGTarget) PushGroup(tx, ty float64, className, dataID string, style DrawStyle) {
 	var attrs strings.Builder
 	if className != "" {
-		attrs.WriteString(fmt.Sprintf(` class="%s"`, Esc(className)))
+		fmt.Fprintf(&attrs, ` class="%s"`, Esc(className))
 	}
 	if dataID != "" {
-		attrs.WriteString(fmt.Sprintf(` data-id="%s"`, Esc(dataID)))
+		fmt.Fprintf(&attrs, ` data-id="%s"`, Esc(dataID))
 	}
 	if tx != 0 || ty != 0 {
 		attrs.WriteString(" " + TranslateAttr(tx, ty))
 	}
 	attrs.WriteString(svgStyleAttrs(style))
-	t.buf.WriteString(fmt.Sprintf("<g%s>", attrs.String()))
+	fmt.Fprintf(&t.buf, "<g%s>", attrs.String())
 }
 
 func (t *SVGTarget) PopGroup() {
@@ -927,10 +928,11 @@ func (t *MyGoPainterTarget) DrawText(x, y float64, text string, ds DrawStyle) {
 		ts |= TextStyleItalic
 	}
 	drawX := x
-	if ds.TextAnchor == "middle" {
+	switch ds.TextAnchor {
+	case "middle":
 		w := DefaultMeasurer.Width(text, fontSize, ts)
 		drawX = x - w/2.0
-	} else if ds.TextAnchor == "end" {
+	case "end":
 		w := DefaultMeasurer.Width(text, fontSize, ts)
 		drawX = x - w
 	}
@@ -1142,7 +1144,7 @@ func RenderSVGToPNG(svg string, width, height int, bg color.RGBA) ([]byte, error
 // PNG rasterizes the RenderResult to PNG bytes at the given pixel scale (e.g. 1.0 or 2.0).
 func (r *RenderResult) PNG(scale float64) ([]byte, error) {
 	if r == nil {
-		return nil, fmt.Errorf("pele png: nil RenderResult")
+		return nil, errors.New("pele png: nil RenderResult")
 	}
 	if scale <= 0 || math.IsNaN(scale) || math.IsInf(scale, 0) {
 		scale = 1.0

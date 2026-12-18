@@ -2,6 +2,7 @@ package trajectory
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -9,7 +10,7 @@ import (
 
 type ActivityStep struct {
 	Step       protocol.SessionEvent `json:"step"`
-	DurationMs *int64       `json:"durationMs,omitempty"`
+	DurationMs *int64                `json:"durationMs,omitempty"`
 }
 
 type ActivityEditedFile struct {
@@ -103,10 +104,10 @@ const (
 )
 
 type ChatFeedItemStep struct {
-	Key        string       `json:"key"`
+	Key        string                `json:"key"`
 	Step       protocol.SessionEvent `json:"step"`
-	DurationMs *int64       `json:"durationMs,omitempty"`
-	Trailing   bool         `json:"trailing"`
+	DurationMs *int64                `json:"durationMs,omitempty"`
+	Trailing   bool                  `json:"trailing"`
 }
 type ChatFeedItemActivity struct {
 	Key      string          `json:"key"`
@@ -115,12 +116,12 @@ type ChatFeedItemActivity struct {
 	Trailing bool            `json:"trailing"`
 }
 type ChatFeedItemSubagent struct {
-	Key        string          `json:"key"`
-	Task       protocol.SessionEvent    `json:"task"`
-	DurationMs *int64          `json:"durationMs,omitempty"`
-	Steps      []ActivityStep  `json:"steps"`
-	Summary    ActivitySummary `json:"summary"`
-	Trailing   bool            `json:"trailing"`
+	Key        string                `json:"key"`
+	Task       protocol.SessionEvent `json:"task"`
+	DurationMs *int64                `json:"durationMs,omitempty"`
+	Steps      []ActivityStep        `json:"steps"`
+	Summary    ActivitySummary       `json:"summary"`
+	Trailing   bool                  `json:"trailing"`
 }
 
 type ChatFeedItem struct {
@@ -139,7 +140,7 @@ func (i ChatFeedItem) MarshalJSON() ([]byte, error) {
 		}{i.Kind, i.Step})
 	case ChatFeedItemKindActivity:
 		if i.Activity == nil {
-			return nil, fmt.Errorf("ChatFeedItem(activity): nil")
+			return nil, errors.New("ChatFeedItem(activity): nil")
 		}
 		return json.Marshal(struct {
 			Kind     ChatFeedItemKind `json:"kind"`
@@ -150,16 +151,16 @@ func (i ChatFeedItem) MarshalJSON() ([]byte, error) {
 		}{i.Kind, i.Activity.Key, protocol.NonNilSlice(i.Activity.Steps), i.Activity.Summary, i.Activity.Trailing})
 	case ChatFeedItemKindSubagent:
 		if i.Subagent == nil {
-			return nil, fmt.Errorf("ChatFeedItem(subagent): nil")
+			return nil, errors.New("ChatFeedItem(subagent): nil")
 		}
 		return json.Marshal(struct {
-			Kind       ChatFeedItemKind `json:"kind"`
-			Key        string           `json:"key"`
-			Task       protocol.SessionEvent     `json:"task"`
-			DurationMs *int64           `json:"durationMs,omitempty"`
-			Steps      []ActivityStep   `json:"steps"`
-			Summary    ActivitySummary  `json:"summary"`
-			Trailing   bool             `json:"trailing"`
+			Kind       ChatFeedItemKind      `json:"kind"`
+			Key        string                `json:"key"`
+			Task       protocol.SessionEvent `json:"task"`
+			DurationMs *int64                `json:"durationMs,omitempty"`
+			Steps      []ActivityStep        `json:"steps"`
+			Summary    ActivitySummary       `json:"summary"`
+			Trailing   bool                  `json:"trailing"`
 		}{i.Kind, i.Subagent.Key, i.Subagent.Task, i.Subagent.DurationMs, protocol.NonNilSlice(i.Subagent.Steps), i.Subagent.Summary, i.Subagent.Trailing})
 	default:
 		return nil, fmt.Errorf("ChatFeedItem: invalid kind %q", i.Kind)
@@ -360,7 +361,7 @@ func (p ToolPreview) MarshalJSON() ([]byte, error) {
 		}{p.Kind, p.Edit})
 	case ToolPreviewKindCommand:
 		if p.Command == nil {
-			return nil, fmt.Errorf("ToolPreview(command): nil")
+			return nil, errors.New("ToolPreview(command): nil")
 		}
 		cp := *p.Command
 		cp.Output = protocol.NonNilSlice(cp.Output)
@@ -380,7 +381,7 @@ func (p ToolPreview) MarshalJSON() ([]byte, error) {
 		}{p.Kind, p.Read})
 	case ToolPreviewKindFields:
 		if p.Fields == nil {
-			return nil, fmt.Errorf("ToolPreview(fields): nil")
+			return nil, errors.New("ToolPreview(fields): nil")
 		}
 		return json.Marshal(struct {
 			Kind   ToolPreviewKind `json:"kind"`
@@ -398,7 +399,7 @@ func (p ToolPreview) MarshalJSON() ([]byte, error) {
 		}{p.Kind, p.Web})
 	case ToolPreviewKindMcp:
 		if p.Mcp == nil {
-			return nil, fmt.Errorf("ToolPreview(mcp): nil")
+			return nil, errors.New("ToolPreview(mcp): nil")
 		}
 		cp := *p.Mcp
 		cp.Fields = protocol.NonNilSlice(cp.Fields)
@@ -525,15 +526,15 @@ type BoardTextToken struct {
 }
 
 type ChatToolStepProjection struct {
-	Seq     int64          `json:"seq"`
-	Target  *protocol.ToolTarget    `json:"target,omitempty"`
-	Details ToolDetails    `json:"details"`
-	Todo    *TodoChecklist `json:"todo,omitempty"`
-	Preview *ToolPreview   `json:"preview,omitempty"`
+	Seq     int64                `json:"seq"`
+	Target  *protocol.ToolTarget `json:"target,omitempty"`
+	Details ToolDetails          `json:"details"`
+	Todo    *TodoChecklist       `json:"todo,omitempty"`
+	Preview *ToolPreview         `json:"preview,omitempty"`
 }
 
 type ChatSessionProjection struct {
-	VisibleSteps []protocol.SessionEvent           `json:"visibleSteps"`
+	VisibleSteps []protocol.SessionEvent  `json:"visibleSteps"`
 	FeedItems    []ChatFeedItem           `json:"feedItems"`
 	LatestTodos  *TodoChecklist           `json:"latestTodos,omitempty"`
 	Telemetry    ChatTelemetry            `json:"telemetry"`
@@ -550,7 +551,7 @@ func (p ChatSessionProjection) MarshalJSON() ([]byte, error) {
 }
 
 type ChatStepSplice struct {
-	From  uint32         `json:"from"`
+	From  uint32                  `json:"from"`
 	Steps []protocol.SessionEvent `json:"steps"`
 }
 
@@ -592,4 +593,3 @@ type ChatProjectionDelta struct {
 	LatestTodos *TodoChecklist `json:"latestTodos,omitempty"`
 	Telemetry   ChatTelemetry  `json:"telemetry"`
 }
-

@@ -45,7 +45,7 @@ func PrepareUnderstanding(model, text string, inputs []UnderstandingInput, maxTo
 		}
 	}
 	singleVideo := len(inputs) == 1 && inputs[0].Kind == protocol.MediaInputKindVideo
-	if !slices.Contains(protocol.UnderstandingModels, model) || !textOK(text, 64000) || !(allImages || singleVideo) || maxTokens < 1 || maxTokens > 8192 {
+	if !slices.Contains(protocol.UnderstandingModels, model) || !textOK(text, 64000) || (!allImages && !singleVideo) || maxTokens < 1 || maxTokens > 8192 {
 		return MossBody{}, invalidInputErr()
 	}
 	parts := []wireUnderstandingContentPart{{Type: "input_text", Text: text}}

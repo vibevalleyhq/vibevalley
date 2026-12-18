@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 )
 
@@ -165,7 +166,7 @@ func buildCLIOpenArgs(editorID, target string, line int) []string {
 		return []string{target}
 	case "goland", "intellij":
 		if line > 0 {
-			return []string{"--line", fmt.Sprintf("%d", line), target}
+			return []string{"--line", strconv.Itoa(line), target}
 		}
 		return []string{target}
 	default:

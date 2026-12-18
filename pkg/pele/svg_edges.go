@@ -116,10 +116,11 @@ func RoutePath(route []float64, curve string, startTrim, endTrim float64, startR
 				px, py := xs[last], ys[last]
 				my := (py + y) / 2.0
 				mx := (px + x) / 2.0
-				if curve == "stepBefore" {
+				switch curve {
+				case "stepBefore":
 					my = py
 					mx = px
-				} else if curve == "stepAfter" {
+				case "stepAfter":
 					my = y
 					mx = x
 				}
@@ -265,8 +266,8 @@ func RoutePath(route []float64, curve string, startTrim, endTrim float64, startR
 				ux = SignZero(alongD) * k
 			}
 			tokens = append(tokens, 67.0, 6.0)
-			d.WriteString(fmt.Sprintf("C%s,%s %s,%s %s,%s",
-				tok(atX+ux), tok(atY+uy), tok(x-ux), tok(y-uy), tok(x), tok(y)))
+			fmt.Fprintf(&d, "C%s,%s %s,%s %s,%s",
+				tok(atX+ux), tok(atY+uy), tok(x-ux), tok(y-uy), tok(x), tok(y))
 			atX, atY = x, y
 			continue
 		}
@@ -297,15 +298,15 @@ func RoutePath(route []float64, curve string, startTrim, endTrim float64, startR
 		atY = y + vy*after
 		if stepped {
 			tokens = append(tokens, 81.0, 4.0)
-			d.WriteString(fmt.Sprintf("Q%s,%s %s,%s", tok(x), tok(y), tok(atX), tok(atY)))
+			fmt.Fprintf(&d, "Q%s,%s %s,%s", tok(x), tok(y), tok(atX), tok(atY))
 		} else {
 			tokens = append(tokens, 67.0, 6.0)
-			d.WriteString(fmt.Sprintf("C%s,%s %s,%s %s,%s",
+			fmt.Fprintf(&d, "C%s,%s %s,%s %s,%s",
 				tok(x-ux*before*(1.0-edgeHandle)),
 				tok(y-uy*before*(1.0-edgeHandle)),
 				tok(x+vx*after*(1.0-edgeHandle)),
 				tok(y+vy*after*(1.0-edgeHandle)),
-				tok(atX), tok(atY)))
+				tok(atX), tok(atY))
 		}
 	}
 
@@ -809,10 +810,10 @@ func Casing(d, markers, line string, thick bool) string {
 					attrs = fmt.Sprintf(` stroke-width="%s"`, Num(parsed+edgeCase))
 				}
 			} else {
-				style.WriteString(fmt.Sprintf("stroke-width:calc(%s + %spx);", width, Num(edgeCase)))
+				fmt.Fprintf(&style, "stroke-width:calc(%s + %spx);", width, Num(edgeCase))
 			}
 		} else {
-			style.WriteString(fmt.Sprintf("stroke-width:calc(%s + %spx);", width, Num(edgeCase)))
+			fmt.Fprintf(&style, "stroke-width:calc(%s + %spx);", width, Num(edgeCase))
 		}
 	}
 	for _, prop := range []string{"opacity", "stroke-opacity"} {
@@ -856,16 +857,16 @@ func EdgeLabelSVG(id string, label *Label, x, y float64, attrs string, theme *Sv
 func AppendEdgeLayers(content *strings.Builder, casings, edges, struckTitles, labels string, edgeSize *float64, theme *SvgTheme) {
 	content.WriteString(CasingsSVG(casings, theme))
 	if edges != "" {
-		content.WriteString(fmt.Sprintf(`<g class="pele-edges" fill="none" stroke="%s" stroke-linecap="round">%s</g>`, theme.Line(), edges))
+		fmt.Fprintf(content, `<g class="pele-edges" fill="none" stroke="%s" stroke-linecap="round">%s</g>`, theme.Line(), edges)
 	}
 	if struckTitles != "" {
-		content.WriteString(fmt.Sprintf(`<g class="pele-cluster-titles">%s</g>`, struckTitles))
+		fmt.Fprintf(content, `<g class="pele-cluster-titles">%s</g>`, struckTitles)
 	}
 	if labels != "" {
 		if edgeSize != nil {
-			content.WriteString(fmt.Sprintf(`<g class="pele-edge-labels" font-size="%s">%s</g>`, Num(*edgeSize), labels))
+			fmt.Fprintf(content, `<g class="pele-edge-labels" font-size="%s">%s</g>`, Num(*edgeSize), labels)
 		} else {
-			content.WriteString(fmt.Sprintf(`<g class="pele-edge-labels">%s</g>`, labels))
+			fmt.Fprintf(content, `<g class="pele-edge-labels">%s</g>`, labels)
 		}
 	}
 }

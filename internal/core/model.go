@@ -3,6 +3,7 @@ package core
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -244,7 +245,7 @@ func (s CompareMarkdownSegment) MarshalJSON() ([]byte, error) {
 		}{Kind: s.Kind, Text: s.Text})
 	case CompareMarkdownSegmentKindCompare:
 		if s.Spec == nil {
-			return nil, fmt.Errorf("CompareMarkdownSegment(compare): nil Spec")
+			return nil, errors.New("CompareMarkdownSegment(compare): nil Spec")
 		}
 		return json.Marshal(struct {
 			Kind CompareMarkdownSegmentKind `json:"kind"`
@@ -642,16 +643,6 @@ func CloneSessionPlay(p protocol.SessionPlay) protocol.SessionPlay {
 	return cp
 }
 
-// CopyStringMap clones a string-to-T map without aliasing.
-func copyStringMap[V any](m map[string]V) map[string]V {
-	if m == nil {
-		return nil
-	}
-	out := make(map[string]V, len(m))
-	maps.Copy(out, m)
-	return out
-}
-
 func compareTextCaseFold(a, b string) int {
 	if c := strings.Compare(strings.ToLower(a), strings.ToLower(b)); c != 0 {
 		return c
@@ -821,9 +812,7 @@ func EligibleBlockerIDs(issueID string, allIssues []protocol.Issue) []string {
 	edges := make(map[string][]string)
 	for i := range allIssues {
 		item := &allIssues[i]
-		for _, blocker := range item.BlockedBy {
-			edges[item.Id] = append(edges[item.Id], blocker)
-		}
+		edges[item.Id] = append(edges[item.Id], item.BlockedBy...)
 		if item.Parent != nil {
 			edges[*item.Parent] = append(edges[*item.Parent], item.Id)
 		}

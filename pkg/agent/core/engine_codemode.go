@@ -144,7 +144,7 @@ func (e *Engine) RunCodeModeTool(ctx context.Context, tc *durable.TaskContext, n
 		return tr, err
 	}
 	if tool == nil {
-		return durable.Transition{}, durable.NewError(durable.ErrInvalid, fmt.Sprintf("unknown tool: %s", name))
+		return durable.Transition{}, durable.NewError(durable.ErrInvalid, "unknown tool: "+name)
 	}
 	if err := guardCodeModeReplay(ctx, tc, brain, tool); err != nil {
 		return durable.Transition{}, err

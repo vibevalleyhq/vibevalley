@@ -3,6 +3,7 @@ package chat
 import (
 	"fmt"
 	"path/filepath"
+	"strconv"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -242,7 +243,7 @@ func renderTaskHudPillTodoStat(p design.Palette, sum TaskHudSummary) {
 
 func renderTaskHudPillAgentStat(p design.Palette, activeAgents, totalAgents int) {
 	txtCol := p.Muted
-	lbl := fmt.Sprintf("%d", totalAgents)
+	lbl := strconv.Itoa(totalAgents)
 	if activeAgents > 0 {
 		txtCol = p.Ink
 		lbl = fmt.Sprintf("%d/%d", activeAgents, totalAgents)
@@ -526,9 +527,10 @@ func renderTaskHudSubagents(p design.Palette, props AgentTaskListProps) {
 						waterPulseDot(5.5, true, p.Water)
 					} else {
 						dot := p.Faint
-						if cur.Status == "done" {
+						switch cur.Status {
+						case "done":
 							dot = p.Leaf
-						} else if cur.Status == "failed" {
+						case "failed":
 							dot = p.Berry
 						}
 						design.StatusDot(5.5, dot)

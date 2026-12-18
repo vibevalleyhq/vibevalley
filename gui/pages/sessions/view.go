@@ -2,6 +2,7 @@ package sessions
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	myterm "github.com/egoist/mygo/plugins/terminal"
@@ -138,7 +139,7 @@ func (pg *Page) Render(s *shell.Shell) {
 				snap := snapFn()
 				design.Toolbar(p, func() {
 					design.Text(locales.SessionsSessions(), design.RoleHeading, p, style.SingleLine(true))
-					design.CountPill(fmt.Sprintf("%d", len(snap.Sessions)), false, p)
+					design.CountPill(strconv.Itoa(len(snap.Sessions)), false, p)
 					tone := design.TagToneNeutral
 					if snap.ActiveCount > 0 {
 						tone = design.TagToneOk

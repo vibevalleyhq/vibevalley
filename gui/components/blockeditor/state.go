@@ -600,18 +600,6 @@ func (c *DocContext) findIssueByID(id protocol.IssueId) (*protocol.Issue, bool) 
 	return nil, false
 }
 
-func (c *DocContext) findIssueByNumber(num uint32) (*protocol.Issue, bool) {
-	if c == nil {
-		return nil, false
-	}
-	for i := range c.Issues {
-		if uint32(c.Issues[i].Number) == num {
-			return &c.Issues[i], true
-		}
-	}
-	return nil, false
-}
-
 func (c *DocContext) resolveSrc(src string) string {
 	if c != nil && c.ResolveMediaPath != nil {
 		if resolved := strings.TrimSpace(c.ResolveMediaPath(src)); resolved != "" {
@@ -703,7 +691,7 @@ func DefaultBlockForKind(kind protocol.BlockKindType) protocol.DocBlock {
 		}}}
 	case protocol.BlockKindTypeWidget:
 		return protocol.DocBlock{ID: id, Kind: protocol.BlockKind{Type: kind, Widget: &protocol.BlockWidget{
-			WidgetId: fmt.Sprintf("w-%s", id),
+			WidgetId: "w-" + id,
 		}}}
 	case protocol.BlockKindTypePreview:
 		return protocol.DocBlock{ID: id, Kind: protocol.BlockKind{Type: kind, Preview: &protocol.BlockPreview{Entry: "index.html"}}}
@@ -971,7 +959,7 @@ func appendRichTextRun(b *richTextBuilder, text string, attr richtext.Attributes
 
 func emitRichTextIssueRef(b *richTextBuilder, num uint32, rawLabel string) {
 	display := fmt.Sprintf("#%d", num)
-	tagPayload := fmt.Sprintf("%d", num)
+	tagPayload := strconv.FormatUint(uint64(num), 10)
 	if rawLabel != "" {
 		tagPayload += "|" + rawLabel
 	}

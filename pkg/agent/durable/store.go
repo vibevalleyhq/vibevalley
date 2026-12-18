@@ -111,7 +111,7 @@ func OpenSQLiteFileStoreWithClock(ctx context.Context, path string, clock func()
 func OpenSQLiteReadOnlyStore(ctx context.Context, path string) (*Store, error) {
 	info, err := os.Stat(path)
 	if err != nil || info.IsDir() {
-		return nil, NewError(ErrInvalid, fmt.Sprintf("sqlite database does not exist: %s", path))
+		return nil, NewError(ErrInvalid, "sqlite database does not exist: "+path)
 	}
 	rCfg := db.ReaderSQLiteConfig(path, 4)
 	rCfg.SlowQueryThreshold = 0
@@ -175,12 +175,14 @@ func (s *Store) emitTelemetry(ev TelemetryEvent) {
 	}
 }
 
-func (s *Store) BackendKind() string                                     { return db.BackendSQLite.String() }
-func (s *Store) IsReadOnly() bool                                        { return s.readOnly }
-func (s *Store) NowMS() int64                                            { return s.hub.NowMS() }
-func (s *Store) Stats() CommitStats                                      { return s.hub.Stats() }
-func (s *Store) SubscribeDocuments() (<-chan DocumentEvent, func(), error) { return s.hub.SubscribeDocuments() }
-func (s *Store) SubscribeTasks() (<-chan struct{}, func(), error)        { return s.hub.SubscribeTasks() }
+func (s *Store) BackendKind() string { return db.BackendSQLite.String() }
+func (s *Store) IsReadOnly() bool    { return s.readOnly }
+func (s *Store) NowMS() int64        { return s.hub.NowMS() }
+func (s *Store) Stats() CommitStats  { return s.hub.Stats() }
+func (s *Store) SubscribeDocuments() (<-chan DocumentEvent, func(), error) {
+	return s.hub.SubscribeDocuments()
+}
+func (s *Store) SubscribeTasks() (<-chan struct{}, func(), error) { return s.hub.SubscribeTasks() }
 
 // Close closes the store, all live subscriptions, and the underlying pool if owned.
 func (s *Store) Close(_ context.Context) error {

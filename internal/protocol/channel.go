@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 )
 
@@ -247,7 +248,7 @@ func (e ChannelEvent) MarshalJSON() ([]byte, error) {
 	switch e.Tag {
 	case ChannelEventTagMessage:
 		if e.Message == nil {
-			return nil, fmt.Errorf("ChannelEvent(Message): nil message")
+			return nil, errors.New("ChannelEvent(Message): nil message")
 		}
 		return MarshalTaggedValue("_tag", e.Tag, struct {
 			Message ChatMessage `json:"message"`

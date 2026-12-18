@@ -273,7 +273,7 @@ func (c *Crew) Spawn(ctx context.Context, opts SpawnOptions) SpawnResult {
 	if rt == nil {
 		return SpawnResult{Refused: &SpawnRefusal{
 			Code:   RefusedUnknownRuntime,
-			Reason: fmt.Sprintf("unknown runtime: %s", opts.Runtime),
+			Reason: "unknown runtime: " + opts.Runtime,
 		}}
 	}
 	if strings.TrimSpace(opts.Task) == "" && len(opts.Images) == 0 {

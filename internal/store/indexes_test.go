@@ -3,7 +3,7 @@ package store_test
 import (
 	"context"
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -168,7 +168,7 @@ func TestInsertMessageInTxConcurrentContiguousNumbers(t *testing.T) {
 	if len(nums) != workers {
 		t.Fatalf("got %d message numbers, want %d", len(nums), workers)
 	}
-	sort.Slice(nums, func(i, j int) bool { return nums[i] < nums[j] })
+	slices.Sort(nums)
 	for i, n := range nums {
 		if want := int64(i + 1); n != want {
 			t.Fatalf("nums[%d] = %d, want %d (all=%v)", i, n, want, nums)

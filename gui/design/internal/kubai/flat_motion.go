@@ -44,7 +44,7 @@ func smooth(x float64) float64 {
 	if x < .5 {
 		return 4 * x * x * x
 	}
-	return 1 - math.Pow(2-2*x, 3)/2
+	return 1 - (2-2*x)*(2-2*x)*(2-2*x)/2
 }
 
 // Preserve the web polynomial rounding. Fused operations can leave a

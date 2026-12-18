@@ -87,7 +87,7 @@ func (e *Error) Error() string {
 	switch e.Kind {
 	case ErrMissing:
 		if e.Message != "" {
-			return fmt.Sprintf("missing durable record %s", e.Message)
+			return "missing durable record " + e.Message
 		}
 		return e.Kind.Error()
 	case ErrCommit:
@@ -95,7 +95,7 @@ func (e *Error) Error() string {
 			return fmt.Sprintf("transaction commit failed: %s: %v", e.Message, e.Cause)
 		}
 		if e.Message != "" {
-			return fmt.Sprintf("transaction commit failed: %s", e.Message)
+			return "transaction commit failed: " + e.Message
 		}
 		if e.Cause != nil {
 			return fmt.Sprintf("transaction commit failed: %v", e.Cause)
@@ -203,15 +203,6 @@ func normalizeJSON(raw json.RawMessage, fallback string) (json.RawMessage, error
 	return json.RawMessage(buf.Bytes()), nil
 }
 
-// mustCompactJSON compacts a known-valid JSON literal or returns fallback.
-func mustCompactJSON(raw json.RawMessage, fallback string) json.RawMessage {
-	out, err := normalizeJSON(raw, fallback)
-	if err != nil {
-		return json.RawMessage(fallback)
-	}
-	return out
-}
-
 func cloneJSON(raw json.RawMessage) json.RawMessage {
 	if raw == nil {
 		return nil
@@ -243,12 +234,4 @@ func encodeJSONObject(obj map[string]json.RawMessage) (json.RawMessage, error) {
 		return nil, WrapError(ErrJSON, "marshal JSON object", err)
 	}
 	return json.RawMessage(b), nil
-}
-
-func jsonString(raw json.RawMessage, fallback string) string {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 {
-		return fallback
-	}
-	return string(trimmed)
 }

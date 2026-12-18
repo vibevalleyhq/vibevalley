@@ -4,6 +4,7 @@ package world3d
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"image"
@@ -411,7 +412,7 @@ func initS3DMetalEngine() (*s3dMetalEngine, error) {
 	}
 	dev := s3dCreateDevFn()
 	if dev == 0 {
-		return nil, fmt.Errorf("no Metal device")
+		return nil, errors.New("no Metal device")
 	}
 	e := &s3dMetalEngine{
 		device:       dev,
@@ -745,7 +746,7 @@ func (e *s3dMetalEngine) ensureTexture(ts *TexSpec, raster LayerRasterizer) *s3d
 	case "layer":
 		if ts.W > 0 && ts.H > 0 {
 			if raster != nil {
-			if img, err := raster(ts.W, ts.H, ts.Cmds); err == nil && img != nil {
+				if img, err := raster(ts.W, ts.H, ts.Cmds); err == nil && img != nil {
 					gt = e.uploadRGBA(img, true)
 				}
 			}
@@ -775,4 +776,3 @@ func (e *s3dMetalEngine) ensureTexture(ts *TexSpec, raster LayerRasterizer) *s3d
 	}
 	return gt
 }
-

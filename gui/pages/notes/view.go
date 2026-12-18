@@ -2,6 +2,7 @@ package notes
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -783,7 +784,7 @@ func renderNotesTopBarRailButtons(p design.Palette, openComments int, outlineHid
 			OnClick(toggleComments).
 			Children(func() {
 				design.Icon("chat", 12, p.Ink)
-				design.Text(fmt.Sprintf("%d", openComments), design.RoleCaption, p, style.TextColor(p.Ink), style.FontFeatures("tnum"))
+				design.Text(strconv.Itoa(openComments), design.RoleCaption, p, style.TextColor(p.Ink), style.FontFeatures("tnum"))
 			})
 	} else {
 		design.IconButton("chat", locales.NotesComments(), commentActive, p).Label("notes-comments-toggle").OnClick(toggleComments)

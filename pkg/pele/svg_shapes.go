@@ -678,7 +678,7 @@ func DrawShape(shape ShapeKind, w, h float64, a, line string, theme *SvgTheme) s
 		for i := range 3 {
 			x := -w/2.0 + float64(2-i)*4.0
 			y := -h/2.0 + float64(i)*4.0
-			out.WriteString(fmt.Sprintf(`<rect %s%s/>`, RectBox(x, y, bw, bh), rounded))
+			fmt.Fprintf(&out, `<rect %s%s/>`, RectBox(x, y, bw, bh), rounded)
 		}
 		return out.String()
 	case ShapeDoc:
@@ -715,8 +715,8 @@ func DrawShape(shape ShapeKind, w, h float64, a, line string, theme *SvgTheme) s
 	case ShapeBrowser:
 		var dots strings.Builder
 		for i := range 3 {
-			dots.WriteString(fmt.Sprintf(`<circle cx="%s" cy="%s" r="1.5" fill="none"%s/>`,
-				Num(-w/2.0+8.0+float64(i)*7.0), Num(-h/2.0+6.0), line))
+			fmt.Fprintf(&dots, `<circle cx="%s" cy="%s" r="1.5" fill="none"%s/>`,
+				Num(-w/2.0+8.0+float64(i)*7.0), Num(-h/2.0+6.0), line)
 		}
 		return fmt.Sprintf(`%s<path d="M%s,%sH%s" fill="none"%s/>%s`,
 			svgRectEl(w, h, theme.Rounded(a), ""), Num(-w/2.0), Num(-h/2.0+12.0), Num(w/2.0), line, dots.String())
@@ -774,7 +774,7 @@ func DrawShape(shape ShapeKind, w, h float64, a, line string, theme *SvgTheme) s
 	case ShapeDocs:
 		var out strings.Builder
 		for i := range 3 {
-			out.WriteString(fmt.Sprintf(`<g transform="translate(%d,%d)">%s</g>`, (1-i)*4, (i-1)*4, svgWave(w-8.0, h-8.0, a)))
+			fmt.Fprintf(&out, `<g transform="translate(%d,%d)">%s</g>`, (1-i)*4, (i-1)*4, svgWave(w-8.0, h-8.0, a))
 		}
 		return out.String()
 	case ShapeBowRect:

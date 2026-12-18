@@ -2,6 +2,7 @@ package story
 
 import (
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -396,7 +397,7 @@ func stories05Feedback() []StorySpec {
 				myui.Dynamic(func() {
 					act := actSig.Get()
 					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-						design.CountPill(fmt.Sprintf("%d", n), act, p)
+						design.CountPill(strconv.Itoa(n), act, p)
 						design.CountPill("3", !act, p)
 						design.CountPill("0", false, p)
 					})
@@ -792,7 +793,7 @@ func stories06Data() []StorySpec {
 			Snippet:  "charts.StatCards(items, p)",
 			Render: func(p design.Palette, _ *Knobs, d Dataset) {
 				items := []charts.StatCardItem{
-					{Label: "Resolved Issues", Value: fmt.Sprintf("%d", FixtureCount(d)), Delta: "+18%", Tone: design.TagToneOk, Icon: "check"},
+					{Label: "Resolved Issues", Value: strconv.Itoa(FixtureCount(d)), Delta: "+18%", Tone: design.TagToneOk, Icon: "check"},
 					{Label: "Active Agents", Value: "6", Delta: "100%", Tone: design.TagToneInfo, Icon: "agents"},
 					{Label: "Avg Latency", Value: "1.4s", Delta: "-12%", Tone: design.TagToneOk, Icon: "clock"},
 					{Label: "Failed Runs", Value: "2", Delta: "+1", Tone: design.TagToneBad, Icon: "warn"},
@@ -839,7 +840,7 @@ func stories06Data() []StorySpec {
 							case 2:
 								design.Tag(item.Status, design.TagToneInfo, p)
 							default:
-								myui.Text(fmt.Sprintf("%d", item.Count)).Style(design.TabularTextStyle(design.DefaultTypography.SizeXS, design.FontWeightMedium, p.Ink)...)
+								myui.Text(strconv.Itoa(item.Count)).Style(design.TabularTextStyle(design.DefaultTypography.SizeXS, design.FontWeightMedium, p.Ink)...)
 							}
 						},
 					})
@@ -869,7 +870,7 @@ func stories06Data() []StorySpec {
 						func(item int, _ myui.ListRow) {
 							myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.PaddingX(8)).Children(func() {
 								myui.Text(fmt.Sprintf("Row #%d · %s", item, FixtureShortName(d))).Style(style.FontSize(12), style.TextColor(p.Ink))
-								design.CountPill(fmt.Sprintf("%d", item*3), false, p)
+								design.CountPill(strconv.Itoa(item*3), false, p)
 							})
 						},
 					).RowHeight(30).RowStyle(storyListRowStyle).Select(sel).Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0))
@@ -974,7 +975,7 @@ func chartCardStory(id, title, goPath string, kind chart.ChartType, keywords []s
 				opts := charts.ChartCardOptions{
 					Title:       cardTitle,
 					Subtitle:    "Live telemetry · " + rangeSig.Get(),
-					Value:       fmt.Sprintf("%d", FixtureCount(d)*4),
+					Value:       strconv.Itoa(FixtureCount(d) * 4),
 					Delta:       "+14.2%",
 					DeltaTone:   design.TagToneOk,
 					Height:      200,

@@ -235,7 +235,7 @@ func TestAll14DirectEndpointsMatchJSONCallAndRejectNonWhitelisted(t *testing.T) 
 		{protocol.EndpointSessionList, protocol.SessionListInput{}},
 		{protocol.EndpointSessionGet, protocol.SessionGetInput{Id: ws.Id}},
 		{protocol.EndpointIssueList, protocol.IssueFilter{}},
-		{protocol.EndpointIssueGet, protocol.IssueGetInput{Id: appliedIss.Issue.Id}},
+		{protocol.EndpointIssueGet, protocol.IssueGetInput{Id: appliedIss.Id}},
 		{protocol.EndpointChannelList, nil},
 		{protocol.EndpointChannelUnreadList, nil},
 		{protocol.EndpointChannelMessageList, protocol.ChannelMessageListInput{Id: "general"}},

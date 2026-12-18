@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -1400,7 +1401,7 @@ func encodePresenceRecords(items []namedPresenceRecord) []byte {
 
 func decodePresenceRecords(data []byte) ([]namedPresenceRecord, error) {
 	if len(data) < 5 || !bytes.Equal(data[:4], presenceMagic[:]) {
-		return nil, fmt.Errorf("invalid presence frame magic")
+		return nil, errors.New("invalid presence frame magic")
 	}
 	if data[4] != presenceWireVersion {
 		return nil, fmt.Errorf("unsupported presence wire version %d", data[4])

@@ -249,7 +249,7 @@ func (h *acpHandshaker) resolveSystemPrompt() (jsonObj, *acpSystemPromptWire, er
 		if h.sessionCapability("systemPrompt") {
 			return nil, &acpSystemPromptWire{Mode: "append", Content: []acpSystemPromptBlock{{Type: "text", Text: extra}}}, nil
 		}
-		return nil, nil, core.UnsupportedError("append_system_prompt", fmt.Sprintf("%s does not advertise `_meta.antigravity.systemPrompt.append`", h.name))
+		return nil, nil, core.UnsupportedError("append_system_prompt", h.name+" does not advertise `_meta.antigravity.systemPrompt.append`")
 	}
 
 	var mode, text string
@@ -271,7 +271,7 @@ func (h *acpHandshaker) resolveSystemPrompt() (jsonObj, *acpSystemPromptWire, er
 			if h.opts.SystemPrompt != nil {
 				optName = "system_prompt"
 			}
-			return nil, nil, core.UnsupportedError(optName, fmt.Sprintf("%s does not accept a system prompt over ACP", h.name))
+			return nil, nil, core.UnsupportedError(optName, h.name+" does not accept a system prompt over ACP")
 		}
 	}
 	var meta jsonObj
@@ -316,10 +316,10 @@ func (h *acpHandshaker) openSession(mcpServers []json.RawMessage, sysPrompt *acp
 
 func (h *acpHandshaker) openForkSession(mcpServers []json.RawMessage, sysPrompt *acpSystemPromptWire, meta jsonObj) error {
 	if h.opts.Fork.Through != nil && strings.TrimSpace(*h.opts.Fork.Through) != "" {
-		return core.UnsupportedError("fork", fmt.Sprintf("%s supports whole-session fork only (fork.through is unsupported)", h.name))
+		return core.UnsupportedError("fork", h.name+" supports whole-session fork only (fork.through is unsupported)")
 	}
 	if !h.sessionCapability("fork") {
-		return core.UnsupportedError("fork", fmt.Sprintf("%s does not advertise session/fork", h.name))
+		return core.UnsupportedError("fork", h.name+" does not advertise session/fork")
 	}
 	params := mustMarshalJSON(acpResumeOrLoadParams{
 		SessionID: strings.TrimSpace(h.opts.Fork.SessionID), Cwd: h.opts.Cwd,
@@ -377,7 +377,7 @@ func (h *acpHandshaker) openLoadSession(mcpServers []json.RawMessage, sysPrompt 
 		}
 	}
 	if !loadCap && !h.sessionCapability("load") {
-		return core.UnsupportedError("resume", fmt.Sprintf("%s can neither resume nor load a session", h.name))
+		return core.UnsupportedError("resume", h.name+" can neither resume nor load a session")
 	}
 	resumeID := *h.opts.Resume
 	params := mustMarshalJSON(acpResumeOrLoadParams{
@@ -1107,21 +1107,6 @@ func decodeJSONUint64(raw json.RawMessage) (uint64, bool) {
 func isJSONNull(raw json.RawMessage) bool {
 	trimmed := bytes.TrimSpace(raw)
 	return len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null"))
-}
-
-func isJSONObject(raw json.RawMessage) bool {
-	trimmed := bytes.TrimSpace(raw)
-	return len(trimmed) > 0 && trimmed[0] == '{'
-}
-
-func isJSONArray(raw json.RawMessage) bool {
-	trimmed := bytes.TrimSpace(raw)
-	return len(trimmed) > 0 && trimmed[0] == '['
-}
-
-func isJSONString(raw json.RawMessage) bool {
-	trimmed := bytes.TrimSpace(raw)
-	return len(trimmed) > 0 && trimmed[0] == '"'
 }
 
 func getObjString(obj jsonObj, key string) (string, bool) {

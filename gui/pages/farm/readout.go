@@ -2,6 +2,7 @@ package farm
 
 import (
 	"fmt"
+	"strconv"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -135,11 +136,11 @@ func isFarmCalloutCandidate(issue *protocol.Issue, focus string) bool {
 }
 
 func renderFarmSceneFooter(pg *Page, s *shell.Shell, p design.Palette, view *protocol.FarmView, board *protocol.BoardSlice) {
-	issues := fmt.Sprint(view.OpenIssues)
+	issues := strconv.Itoa(view.OpenIssues)
 	if view.OpenIssues > len(view.Plots) {
 		issues = fmt.Sprintf("%d/%d", len(view.Plots), view.OpenIssues)
 	}
-	counts := locales.FarmSceneCounts(issues, fmt.Sprint(len(view.Workers)))
+	counts := locales.FarmSceneCounts(issues, strconv.Itoa(len(view.Workers)))
 	myui.Row().Style(style.Align(style.Center), style.Gap(6), style.Wrap(true)).Children(func() {
 		farmIssueCalloutChip(p, p.Leaf, counts, func() { s.NavigateFrom(string(shell.RouteBoard)) })
 		renderFarmPlotLocateSelect(pg, s, p, view, board)

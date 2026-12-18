@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -207,7 +208,7 @@ func (m *RemoteManager) Enable(ctx context.Context, caller CallerContext, req pr
 		port = defaultRemotePort
 	}
 
-	targetAddr := net.JoinHostPort(ip.String(), fmt.Sprintf("%d", port))
+	targetAddr := net.JoinHostPort(ip.String(), strconv.FormatUint(uint64(port), 10))
 
 	m.mu.Lock()
 	srv := m.server

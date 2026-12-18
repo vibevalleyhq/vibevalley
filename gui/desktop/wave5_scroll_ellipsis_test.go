@@ -229,7 +229,7 @@ func TestWave5Long120CharTitlesZeroOverflow(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected board-col-todo")
 	}
-	cardRect, ok := boardTester.Find(fmt.Sprintf("#77 %s", longTitle))
+	cardRect, ok := boardTester.Find("#77 " + longTitle)
 	if !ok {
 		t.Fatalf("expected long-title issue card in todo lane")
 	}

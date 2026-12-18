@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -792,7 +793,7 @@ func pmContextWindow(tokens int64) string {
 	case tokens >= 1_000:
 		return fmt.Sprintf("%dk", (tokens+500)/1_000)
 	default:
-		return fmt.Sprintf("%d", tokens)
+		return strconv.FormatInt(tokens, 10)
 	}
 }
 
@@ -886,7 +887,7 @@ func ModelProvidersPanel(p design.Palette, props ModelProvidersPanelProps) {
 				pmConnectionCard(p, props, c, last, firstOfAdapter[c.Id], perAdapter[c.Adapter])
 			}
 			if len(active) > 0 {
-				Group(p, locales.SetupLocalVerified(), locales.SetupVerifiedCount(fmt.Sprint(len(active))), func() {
+				Group(p, locales.SetupLocalVerified(), locales.SetupVerifiedCount(strconv.Itoa(len(active))), func() {
 					for i, c := range active {
 						card(c, i == len(active)-1)
 					}

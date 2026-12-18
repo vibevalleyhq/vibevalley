@@ -2,6 +2,7 @@ package moss
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -519,7 +520,7 @@ func (s *Session) handleLive(ev serverEvent, out *[]Effect) error {
 func ProbeAPIKey(ctx context.Context, baseURL string, model LiveModel, apiKey string) (string, error) {
 	key := strings.TrimSpace(apiKey)
 	if key == "" {
-		return "", fmt.Errorf("MOSS API key not configured")
+		return "", errors.New("MOSS API key not configured")
 	}
 	rawBase := strings.TrimSpace(baseURL)
 	if rawBase == "" {
@@ -565,7 +566,7 @@ func ProbeAPIKey(ctx context.Context, baseURL string, model LiveModel, apiKey st
 			if msg, bad := inc.Closed.IntoError(false); bad {
 				return "", fmt.Errorf("%s", msg)
 			}
-			return "", fmt.Errorf("MOSS closed connection before session_attached")
+			return "", errors.New("MOSS closed connection before session_attached")
 		}
 	}
 

@@ -999,7 +999,7 @@ func FormatExitMessage(label string, code *int, stderr string) string {
 	if code != nil {
 		msg = fmt.Sprintf("%s exited with status %d", label, *code)
 	} else {
-		msg = fmt.Sprintf("%s exited", label)
+		msg = label + " exited"
 	}
 	AppendStderr(&msg, stderr)
 	return msg
@@ -1085,7 +1085,7 @@ func (p *ChildProcess) Require(label string) (*LineChild, error) {
 	ch := p.child
 	p.mu.Unlock()
 	if ch == nil {
-		return nil, IoError(fmt.Sprintf("%s is not running", label))
+		return nil, IoError(label + " is not running")
 	}
 	return ch, nil
 }

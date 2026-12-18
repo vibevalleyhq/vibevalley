@@ -606,7 +606,6 @@ captureLoop:
 
 	if tail := segmenter.Flush(); len(tail) > 0 {
 		spawnChunk(nextSeq, tail)
-		nextSeq++
 	}
 
 	if inFlight > 0 {

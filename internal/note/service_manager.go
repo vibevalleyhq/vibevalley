@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -311,10 +310,9 @@ type NoteManager struct {
 	presenceMu    sync.Mutex
 	presenceRooms map[protocol.NoteId]*PresenceHub
 
-	writeBatcher         *OriginWriteBatcher
-	collabCache          *CollabRoomCache
-	collabFlushScheduled atomic.Bool
-	docLocks             *core.KeyLock[protocol.NoteId]
+	writeBatcher *OriginWriteBatcher
+	collabCache  *CollabRoomCache
+	docLocks     *core.KeyLock[protocol.NoteId]
 }
 
 // OpenNoteManager creates a NoteManager using default CollabCacheConfig.

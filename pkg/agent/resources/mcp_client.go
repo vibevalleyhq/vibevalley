@@ -466,10 +466,10 @@ func newHTTPTransport(cfg McpServerConfig) (*httpTransport, error) {
 	headers := make(map[string]string, len(cfg.Headers))
 	for k, v := range cfg.Headers {
 		if !isValidHeaderName(k) {
-			return nil, &McpError{Kind: McpErrInvalidHeader, Message: fmt.Sprintf("invalid MCP header name: %s", k)}
+			return nil, &McpError{Kind: McpErrInvalidHeader, Message: "invalid MCP header name: " + k}
 		}
 		if !isValidHeaderValue(v) {
-			return nil, &McpError{Kind: McpErrInvalidHeader, Message: fmt.Sprintf("invalid MCP header value for %s", k)}
+			return nil, &McpError{Kind: McpErrInvalidHeader, Message: "invalid MCP header value for " + k}
 		}
 		headers[k] = v
 	}

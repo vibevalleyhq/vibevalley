@@ -3,6 +3,7 @@ package trajectory
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/core/trajectory"
@@ -281,7 +282,7 @@ func FormatCompactTokens(n int64) string {
 	case n >= 1_000:
 		return fmt.Sprintf("%.1fk", float64(n)/1_000)
 	}
-	return fmt.Sprintf("%d", n)
+	return strconv.FormatInt(n, 10)
 }
 
 // StepText is the primary display text of a step (usage steps show tokens).
@@ -917,9 +918,9 @@ func threadDepth(id string, parentOf map[string]string) int {
 func waitText(who string, targets []string, disconnected bool) string {
 	switch {
 	case len(targets) == 0 && disconnected:
-		return fmt.Sprintf("%s was last waiting for a message", who)
+		return who + " was last waiting for a message"
 	case len(targets) == 0:
-		return fmt.Sprintf("%s is waiting for a message", who)
+		return who + " is waiting for a message"
 	case disconnected:
 		return fmt.Sprintf("%s was last waiting for %s", who, strings.Join(targets, ", "))
 	}

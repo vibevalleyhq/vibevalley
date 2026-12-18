@@ -774,14 +774,6 @@ var (
 		style.Radius(design.DefaultRadii.LG),
 		style.BorderWidth(1),
 	)
-	agentPillBase = style.Of(
-		style.Direction(style.Horizontal),
-		style.Padding(6, 10),
-		style.Gap(8),
-		style.Align(style.Center),
-		style.Radius(design.DefaultRadii.MD),
-		style.BorderWidth(1),
-	)
 	agentTitleAttrs = style.Of(
 		design.FontSans(),
 		style.FontSize(design.DefaultTypography.SizeSM.Size),
@@ -901,13 +893,6 @@ func agentShimmerText(label string, attrs style.Attr, base, hi style.Color, acti
 	})
 }
 
-// agentStepNode draws a 14px lifecycle glyph: hollow dot, pulsing ring, check or cross.
-func agentStepNode(state AgentStepState, p design.Palette) myui.Element {
-	return myui.Box().Style(style.Width(14), style.Height(14), style.NoShrink(true)).Draw(func(pt *myui.Painter, r myui.Rect) {
-		agentDrawStepNode(pt, state, r, p)
-	})
-}
-
 func agentDrawStepNode(pt *myui.Painter, state AgentStepState, r myui.Rect, p design.Palette) {
 	cx, cy := r.X+r.W*0.5, r.Y+r.H*0.5
 	var ring myui.Path
@@ -972,7 +957,7 @@ func agentFmtTokens(n int) string {
 	case n >= 1_000:
 		return fmt.Sprintf("%.1fk", float64(n)/1e3)
 	default:
-		return fmt.Sprintf("%d", n)
+		return strconv.Itoa(n)
 	}
 }
 

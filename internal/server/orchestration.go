@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -429,7 +430,7 @@ func (o *Orchestration) ExecuteTool(ctx context.Context, toolName string, args j
 		return string(raw), err
 	case "read_note":
 		if o.note == nil {
-			return "", fmt.Errorf("note service unavailable")
+			return "", errors.New("note service unavailable")
 		}
 		var req protocol.NoteReadRequest
 		if err := json.Unmarshal(args, &req); err != nil {
@@ -443,7 +444,7 @@ func (o *Orchestration) ExecuteTool(ctx context.Context, toolName string, args j
 		return string(raw), err
 	case "stop_session":
 		if o.agent == nil {
-			return "", fmt.Errorf("agent service unavailable")
+			return "", errors.New("agent service unavailable")
 		}
 		var req protocol.SessionStopInput
 		if err := json.Unmarshal(args, &req); err != nil {
@@ -502,7 +503,7 @@ func (c *domainCoordinator) CreateWrapUpIssue(ctx context.Context, title string,
 	if apiErr != nil {
 		return "", 0, false
 	}
-	return applied.Issue.Id, applied.Issue.Number, true
+	return applied.Id, applied.Number, true
 }
 
 func (c *domainCoordinator) SetIssueBodyNote(ctx context.Context, issueID, noteID string) {
@@ -1191,8 +1192,8 @@ func (d *DebugService) TrajectoryExport(ctx context.Context, req debugproto.Debu
 		ConversationId:        req.Id,
 		SourceKind:            string(detail.Summary.Kind),
 		ConversationsExported: 1,
-		InspectCmd:            fmt.Sprintf("vibevalley debug trajectory get %s", req.Id),
-		ReplayCmd:             fmt.Sprintf("vibevalley debug replay %s", specPath),
+		InspectCmd:            "vibevalley debug trajectory get " + req.Id,
+		ReplayCmd:             "vibevalley debug replay " + specPath,
 	}, nil
 }
 

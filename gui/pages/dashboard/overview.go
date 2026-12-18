@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -236,7 +237,7 @@ func renderDashboardPulseCard(
 			).Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 					design.Text(locales.DashboardActiveRuntimesExecutionPulse(), design.RoleMuted, p, style.SingleLine(true))
-					design.CountPill(fmt.Sprintf("%d", len(working)), false, p)
+					design.CountPill(strconv.Itoa(len(working)), false, p)
 				})
 				if len(working) > 0 {
 					myui.ButtonBase().Label("Open Runs").Style(style.Cursor(style.CursorPointer)).OnClick(func() {
@@ -464,7 +465,7 @@ func renderDashboardDecisionCard(s *shell.Shell, p design.Palette, st *Page, ite
 				myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 					design.Text(s.Text("此刻需要你决策", "Needs Your Decision Now"), design.RoleHeading, p, style.SingleLine(true))
 					if len(items) > 0 {
-						design.CountPill(fmt.Sprintf("%d", len(items)), false, p)
+						design.CountPill(strconv.Itoa(len(items)), false, p)
 					}
 				})
 				myui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
@@ -487,9 +488,10 @@ func renderDashboardDecisionCard(s *shell.Shell, p design.Palette, st *Page, ite
 					design.Divider(p)
 				}
 				dotColor := p.Wheat
-				if cur.Item.Tone == "bad" {
+				switch cur.Item.Tone {
+				case "bad":
 					dotColor = p.Berry
-				} else if cur.Item.Tone == "info" {
+				case "info":
 					dotColor = p.Muted
 				}
 				catLabel, catTone := decisionCategoryLabel(s, cur.Category)
@@ -553,20 +555,20 @@ func renderDashboardSecondaryCollapsible(
 			return
 		}
 		myui.Row().Label("dashboard-kpi-row").Style(style.Width(style.Percent(100)), style.Gap(12)).Children(func() {
-			renderDashboardKpiCard("dashboard-kpi-working", "log", locales.DashboardRunningSessions(), fmt.Sprintf("%d", len(working)), "", false, func() {
+			renderDashboardKpiCard("dashboard-kpi-working", "log", locales.DashboardRunningSessions(), strconv.Itoa(len(working)), "", false, func() {
 				st.mu.Lock()
 				st.tab, st.runsFilter = "runs", "active"
 				st.mu.Unlock()
 				s.MarkDirty()
 			}, p)
-			renderDashboardKpiCard("dashboard-kpi-waiting", "chat", locales.DashboardWaitingOnYou(), fmt.Sprintf("%d", waitingCount), "", waitingCount > 0, func() {
+			renderDashboardKpiCard("dashboard-kpi-waiting", "chat", locales.DashboardWaitingOnYou(), strconv.Itoa(waitingCount), "", waitingCount > 0, func() {
 				if waitingCount > 0 {
 					s.Navigate("/inbox")
 				} else {
 					s.Navigate("/channels")
 				}
 			}, p)
-			renderDashboardKpiCard("dashboard-kpi-open", "issues", locales.DashboardTodoInProgress(), fmt.Sprintf("%d", openIssues), "", false, func() {
+			renderDashboardKpiCard("dashboard-kpi-open", "issues", locales.DashboardTodoInProgress(), strconv.Itoa(openIssues), "", false, func() {
 				if st.OnSetBoardScope != nil {
 					st.OnSetBoardScope("active")
 				}
@@ -576,7 +578,7 @@ func renderDashboardSecondaryCollapsible(
 			if reviewIssues > 0 {
 				reviewTone = "warn"
 			}
-			renderDashboardKpiCard("dashboard-kpi-review", "check", locales.DashboardInReview(), fmt.Sprintf("%d", reviewIssues), reviewTone, false, func() { st.openReviews(s) }, p)
+			renderDashboardKpiCard("dashboard-kpi-review", "check", locales.DashboardInReview(), strconv.Itoa(reviewIssues), reviewTone, false, func() { st.openReviews(s) }, p)
 		})
 		renderDashboardPulseCard(st, s, p, working, board)
 	})

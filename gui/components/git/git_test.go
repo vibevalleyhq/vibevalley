@@ -121,7 +121,7 @@ func TestCommitsPaneListToDiffDrilldown(t *testing.T) {
 func TestChangesPaneStageDiscardCommitAndDiffMode(t *testing.T) {
 	commitMsg := myui.NewSignal("feat: extract changes pane")
 	var committedMsg, toggledGroup, selectedPath, discardedPath, stagedPath string
-	var diffMode widgets.DiffMode = widgets.DiffUnified
+	var diffMode = widgets.DiffUnified
 
 	tester := myui.NewTester(func() {
 		bizgit.ChangesPane(design.LightPalette, bizgit.ChangesPaneProps{

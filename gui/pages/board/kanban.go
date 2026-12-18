@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -261,7 +262,7 @@ func (pg *Page) renderBoardKanbanLaneHeader(s *shell.Shell, p design.Palette, co
 				bizboard.StatusMark(string(colStatus), 14, p)
 				design.EllipsisText(boardColumnTitle(s, col),
 					design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
-				design.CountPill(fmt.Sprintf("%d", displayTotal), false, p)
+				design.CountPill(strconv.Itoa(displayTotal), false, p)
 				if blocked > 0 {
 					myui.Row().
 						Label("board-lane-blocked-"+string(colStatus)).
@@ -513,7 +514,7 @@ func (pg *Page) renderBoardKanbanLaneList(
 			style.MinHeight(0),
 			style.Width(style.Percent(100)),
 		)
-	laneList.Element.TrackScroll(s.ScrollState("board:lane:" + string(colStatus)))
+	laneList.TrackScroll(s.ScrollState("board:lane:" + string(colStatus)))
 }
 
 func projectActionLabel(iss protocol.Issue) string {
@@ -731,7 +732,7 @@ func (pg *Page) renderBoardKanbanGrouped(s *shell.Shell, p design.Palette, ex *b
 									}
 									myui.Row().Style(style.Height(24), style.PaddingX(4), style.Align(style.Center), style.Gap(6)).Children(func() {
 										design.EllipsisText(title, design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
-										design.CountPill(fmt.Sprintf("%d", count), false, p)
+										design.CountPill(strconv.Itoa(count), false, p)
 									})
 								})
 								groupSV := design.ScrollContainer(p, func() {
@@ -782,7 +783,6 @@ type boardLaneRowSig struct {
 	parentNum     int64
 	blockerLabel  string
 	blockerCount  int
-	assignedAgent string
 	ownerID       string
 	ownerKind     string
 	dateLabel     string

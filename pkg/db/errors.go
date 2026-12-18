@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	sqlite "modernc.org/sqlite"
@@ -34,7 +35,7 @@ func (e *EngineError) Error() string {
 	if e.Cause != nil {
 		return fmt.Sprintf("db engine error: %s: %v", e.Msg, e.Cause)
 	}
-	return fmt.Sprintf("db engine error: %s", e.Msg)
+	return "db engine error: " + e.Msg
 }
 
 func (e *EngineError) Unwrap() error { return e.Cause }
@@ -51,7 +52,7 @@ type RevisionConflictError struct {
 func (e *RevisionConflictError) Error() string {
 	actual := "none"
 	if e.Actual != nil {
-		actual = fmt.Sprintf("%d", *e.Actual)
+		actual = strconv.FormatInt(*e.Actual, 10)
 	}
 	if e.ID != "" {
 		return fmt.Sprintf("%s %s revision conflict: expected %d, actual %s", e.Table, e.ID, e.Expected, actual)

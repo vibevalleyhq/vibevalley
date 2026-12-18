@@ -15,7 +15,6 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/shader"
 	"vibevalley.dev/vibevalley/pkg/cache"
 	"vibevalley.dev/vibevalley/pkg/motion/world3d"
 )
@@ -830,16 +829,6 @@ func (p *Project) OutlineAt(tSecs float64) []OutlineItem {
 		}
 	}
 	return nil
-}
-
-func setShaderFloatSafe(sh *shader.Shader, vals *shader.Values, name string, v float32) {
-	defer func() { _ = recover() }()
-	vals.Float(sh.Uniform(name), v)
-}
-
-func setShaderVec2Safe(sh *shader.Shader, vals *shader.Values, name string, x, y float32) {
-	defer func() { _ = recover() }()
-	vals.Vec2(sh.Uniform(name), x, y)
 }
 
 func drawArrowHead(painter *ui.Painter, from, to [2]float32, headLen, strokeW float32, col style.Color) {

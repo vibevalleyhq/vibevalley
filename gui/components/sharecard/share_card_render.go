@@ -2,7 +2,7 @@ package sharecard
 
 import (
 	"bytes"
-	"fmt"
+	"errors"
 	"image"
 	"image/color"
 	_ "image/gif"
@@ -332,7 +332,7 @@ func RenderShareCardPNG(cfg ShareCardConfig) ([]byte, int, int, error) {
 		RenderShareCardView(cfg, bmp, imgW, imgH)
 	}, cw, ch, 2.0)
 	if rgba == nil {
-		return nil, 0, 0, fmt.Errorf("share card render returned nil image")
+		return nil, 0, 0, errors.New("share card render returned nil image")
 	}
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, rgba); err != nil {

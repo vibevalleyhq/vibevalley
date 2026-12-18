@@ -2,7 +2,6 @@ package media
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -306,7 +305,7 @@ func (m *Media) tidyUnderstanding(ctx context.Context, id string) {
 			} else {
 				unk := protocol.MediaCleanupUnknown
 				r.Cleanup = &unk
-				r.Problem = fmt.Sprintf("unresolved remote files: %s", strings.Join(unresolved, ", "))
+				r.Problem = "unresolved remote files: " + strings.Join(unresolved, ", ")
 			}
 		})
 	} else {

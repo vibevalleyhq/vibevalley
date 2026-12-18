@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 )
 
@@ -949,7 +950,7 @@ func (e NotePresenceEvent) MarshalJSON() ([]byte, error) {
 		}{NonNilSlice(e.Peers)})
 	case NotePresenceEventTagUpsert:
 		if e.Peer == nil {
-			return nil, fmt.Errorf("NotePresenceEvent(Upsert): nil Peer")
+			return nil, errors.New("NotePresenceEvent(Upsert): nil Peer")
 		}
 		return MarshalTaggedValue("_tag", e.Tag, struct {
 			Peer NotePresence `json:"peer"`

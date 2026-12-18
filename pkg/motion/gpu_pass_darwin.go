@@ -5,6 +5,7 @@ package motion
 import (
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"math"
@@ -263,13 +264,13 @@ func newMotionGPUHost() (*motionGPUHost, error) {
 	}
 	dev := motionMTLCreateFn()
 	if dev == 0 {
-		return nil, fmt.Errorf("motion gpu: MTLCreateSystemDefaultDevice returned nil")
+		return nil, errors.New("motion gpu: MTLCreateSystemDefaultDevice returned nil")
 	}
 	selNewQ := objc.RegisterName("newCommandQueue")
 	q := objc.Send[objc.ID](dev, selNewQ)
 	if q == 0 {
 		objc.Send[struct{}](dev, objc.RegisterName("release"))
-		return nil, fmt.Errorf("motion gpu: newCommandQueue returned nil")
+		return nil, errors.New("motion gpu: newCommandQueue returned nil")
 	}
 	return &motionGPUHost{
 		device:         dev,
@@ -471,7 +472,7 @@ func layoutUniformFields(fields []gpuUniformField) ([]gpuUniformField, int, stri
 		out[i] = f
 		off += f.Size
 		if count > 1 {
-			sb.WriteString(fmt.Sprintf("  %s %s[%d];\n", mslType, f.Name, count))
+			fmt.Fprintf(&sb, "  %s %s[%d];\n", mslType, f.Name, count)
 		} else {
 			sb.WriteString("  " + mslType + " " + f.Name + ";\n")
 		}
@@ -496,7 +497,7 @@ func (g *motionGPUHost) CompilePass(source, uniformsJSON, inputsJSON string) (in
 
 	var argList, callArgs strings.Builder
 	for i, name := range inputNames {
-		argList.WriteString(fmt.Sprintf(", texture2d<float> %s [[texture(%d)]]", name, i))
+		fmt.Fprintf(&argList, ", texture2d<float> %s [[texture(%d)]]", name, i)
 		callArgs.WriteString(", " + name)
 	}
 
@@ -535,7 +536,7 @@ fragment float4 _vvPassFragment(_QuadOut q [[stage_in]], constant Uniforms& u [[
 	ffn := objc.Send[objc.ID](lib, g.selNewFnWithName, g.nsString("_vvPassFragment"))
 	if vfn == 0 || ffn == 0 {
 		objc.Send[struct{}](lib, g.selRelease)
-		return 0, fmt.Errorf("shader does not compile: missing entry function")
+		return 0, errors.New("shader does not compile: missing entry function")
 	}
 	id := g.nextID
 	g.nextID++
@@ -646,17 +647,18 @@ func (g *motionGPUHost) RenderPass(passID, targetID int, uniformsJSON, inputIDsJ
 			}
 			for _, f := range ps.uniforms {
 				nums := byName[f.Name]
-				if f.ElemType == "int" || f.ElemType == "uint" {
+				switch f.ElemType {
+				case "int", "uint":
 					for k := 0; k < f.Count && k < len(nums); k++ {
 						binary.LittleEndian.PutUint32(uBuf[f.Offset+k*4:], uint32(int32(nums[k])))
 					}
-				} else if f.ElemType == "vec3" || f.ElemType == "float3" {
+				case "vec3", "float3":
 					for k := 0; k < f.Count; k++ {
 						for c := 0; c < 3 && k*3+c < len(nums); c++ {
 							binary.LittleEndian.PutUint32(uBuf[f.Offset+k*16+c*4:], math.Float32bits(float32(nums[k*3+c])))
 						}
 					}
-				} else {
+				default:
 					nFloats := f.Size / 4
 					for k := 0; k < nFloats && k < len(nums); k++ {
 						binary.LittleEndian.PutUint32(uBuf[f.Offset+k*4:], math.Float32bits(float32(nums[k])))

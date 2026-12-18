@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -36,7 +35,6 @@ func entrySeqSlice(entries []Entry) []int64 {
 	}
 	return out
 }
-
 
 // --- 1. Core SQLite Persistence, Fork/Compaction/Reset, Cursor Queries, and File Reopen ---
 
@@ -299,7 +297,7 @@ func TestDurableIDGenerationAndTypedErrors(t *testing.T) {
 	prev := NewID()
 	for range 64 {
 		next := NewID()
-		if !(prev < next) {
+		if prev >= next {
 			t.Fatalf("expected strictly monotonic UUID v7: %s < %s", prev, next)
 		}
 		prev = next
@@ -451,7 +449,6 @@ func TestSQLiteSameTxRollbackAndSavepointRecovery(t *testing.T) {
 		t.Fatalf("verify savepoint commit: %v", err)
 	}
 }
-
 
 // --- 5. Scheduler Parity Tests (from scheduler.rs & durable_parity.rs) ---
 
@@ -1364,7 +1361,6 @@ func TestTaskGraphAndExportAndPrune(t *testing.T) {
 		}
 	}
 
-
 }
 
 func TestParityEarlyAndLateSignalsSingleWorkerReuse(t *testing.T) {
@@ -1525,18 +1521,6 @@ func TestParityKilledRunningPhaseReopensFromCheckpoint(t *testing.T) {
 	done, err := sched2.WaitTask(ctx, "crash-task", testWait)
 	if err != nil || string(done.Result) != `{"survived":true}` {
 		t.Fatalf("recovered crash-task = %+v (%v)", done, err)
-	}
-}
-
-func appendFile(t *testing.T, path, content string) {
-	t.Helper()
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
-	if err != nil {
-		t.Fatalf("open %s for append: %v", path, err)
-	}
-	defer func() { _ = f.Close() }()
-	if _, err := f.WriteString(content); err != nil {
-		t.Fatalf("append %s: %v", path, err)
 	}
 }
 

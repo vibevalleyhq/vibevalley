@@ -25,10 +25,10 @@ func buildBenchmarkConversation() ([]string, []string) {
 	for tok := range 500 {
 		if tok > 0 && tok%25 == 0 {
 			sb.WriteString("\n\nParagraph ")
-			sb.WriteString(fmt.Sprintf("%d: ", tok/25))
+			fmt.Fprintf(&sb, "%d: ", tok/25)
 		}
 		sb.WriteString("token")
-		sb.WriteString(fmt.Sprintf("_%d ", tok))
+		fmt.Fprintf(&sb, "_%d ", tok)
 		deltas = append(deltas, sb.String())
 	}
 	return completed, deltas

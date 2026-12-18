@@ -2,6 +2,7 @@ package genui
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 )
 
@@ -170,7 +171,7 @@ func unmarshalNodeWire(data []byte) (GenUiNode, error) {
 		return GenUiNode{}, err
 	}
 	if w.ID == nil {
-		return GenUiNode{}, fmt.Errorf("missing required field `id` on GenUiNode")
+		return GenUiNode{}, errors.New("missing required field `id` on GenUiNode")
 	}
 	node := GenUiNode{ID: *w.ID, Generation: w.Generation, Visible: w.Visible, Kind: NodeKind{Kind: w.Kind}}
 	k := &node.Kind
@@ -189,14 +190,14 @@ func unmarshalNodeWire(data []byte) (GenUiNode, error) {
 			return GenUiNode{}, err
 		}
 		if cols == nil {
-			return GenUiNode{}, fmt.Errorf("missing required field `columns` on grid node")
+			return GenUiNode{}, errors.New("missing required field `columns` on grid node")
 		}
 		k.Columns, k.Gap, k.Children = *cols, w.Gap, children()
 	case KindCard:
 		k.Title, k.Subtitle, k.Children = w.Title, w.Subtitle, children()
 	case KindTabs:
 		if w.Bind == nil || w.Tabs == nil || *w.Tabs == nil {
-			return GenUiNode{}, fmt.Errorf("missing required field `bind` or `tabs` on tabs node")
+			return GenUiNode{}, errors.New("missing required field `bind` or `tabs` on tabs node")
 		}
 		k.Bind, k.Tabs = *w.Bind, *w.Tabs
 	case KindDivider:
@@ -207,12 +208,12 @@ func unmarshalNodeWire(data []byte) (GenUiNode, error) {
 			return GenUiNode{}, err
 		}
 		if val == nil {
-			return GenUiNode{}, fmt.Errorf("missing required field `value` on text node")
+			return GenUiNode{}, errors.New("missing required field `value` on text node")
 		}
 		k.TextValue, k.Tone, k.Size = *val, defaultStr(w.Tone, ToneDefault), defaultStr(w.Size, TextMd)
 	case KindMarkdown:
 		if w.Text == nil {
-			return GenUiNode{}, fmt.Errorf("missing required field `text` on markdown node")
+			return GenUiNode{}, errors.New("missing required field `text` on markdown node")
 		}
 		k.MarkdownText = *w.Text
 	case KindMetric:
@@ -221,12 +222,12 @@ func unmarshalNodeWire(data []byte) (GenUiNode, error) {
 			return GenUiNode{}, err
 		}
 		if w.Label == nil || val == nil {
-			return GenUiNode{}, fmt.Errorf("missing required field `label` or `value` on metric node")
+			return GenUiNode{}, errors.New("missing required field `label` or `value` on metric node")
 		}
 		k.Label, k.ValueExpr, k.Delta, k.Format = w.Label, *val, w.Delta, w.Format
 	case KindBadge:
 		if w.Label == nil {
-			return GenUiNode{}, fmt.Errorf("missing required field `label` on badge node")
+			return GenUiNode{}, errors.New("missing required field `label` on badge node")
 		}
 		k.Label, k.Tone = w.Label, defaultStr(w.Tone, ToneDefault)
 	case KindProgress:
@@ -239,12 +240,12 @@ func unmarshalNodeWire(data []byte) (GenUiNode, error) {
 			return GenUiNode{}, err
 		}
 		if val == nil || mx == nil {
-			return GenUiNode{}, fmt.Errorf("missing required field `value` or `max` on progress node")
+			return GenUiNode{}, errors.New("missing required field `value` or `max` on progress node")
 		}
 		k.ValueExpr, k.MaxExpr, k.Label = *val, *mx, w.Label
 	case KindCallout:
 		if w.Body == nil {
-			return GenUiNode{}, fmt.Errorf("missing required field `body` on callout node")
+			return GenUiNode{}, errors.New("missing required field `body` on callout node")
 		}
 		k.CalloutKind, k.Title, k.Body = defaultStr(w.CalloutKind, CalloutInfo), w.Title, *w.Body
 	case KindTable:
@@ -253,7 +254,7 @@ func unmarshalNodeWire(data []byte) (GenUiNode, error) {
 			return GenUiNode{}, err
 		}
 		if cols == nil || *cols == nil || w.Rows == nil {
-			return GenUiNode{}, fmt.Errorf("missing required field `columns` or `rows` on table node")
+			return GenUiNode{}, errors.New("missing required field `columns` or `rows` on table node")
 		}
 		k.TableColumns, k.TableRows = *cols, *w.Rows
 	case KindSlider:
@@ -262,17 +263,17 @@ func unmarshalNodeWire(data []byte) (GenUiNode, error) {
 			return GenUiNode{}, err
 		}
 		if w.Bind == nil || w.Label == nil || w.Min == nil || mx == nil || w.Step == nil {
-			return GenUiNode{}, fmt.Errorf("missing required field on slider node")
+			return GenUiNode{}, errors.New("missing required field on slider node")
 		}
 		k.Bind, k.Label, k.Min, k.Max, k.Step, k.Unit = *w.Bind, w.Label, *w.Min, *mx, *w.Step, w.Unit
 	case KindSwitch:
 		if w.Bind == nil || w.Label == nil {
-			return GenUiNode{}, fmt.Errorf("missing required field `bind` or `label` on switch node")
+			return GenUiNode{}, errors.New("missing required field `bind` or `label` on switch node")
 		}
 		k.Bind, k.Label = *w.Bind, w.Label
 	case KindSelect:
 		if w.Bind == nil || w.Label == nil || w.Options == nil || *w.Options == nil {
-			return GenUiNode{}, fmt.Errorf("missing required field on select node")
+			return GenUiNode{}, errors.New("missing required field on select node")
 		}
 		k.Bind, k.Label, k.Options = *w.Bind, w.Label, *w.Options
 	case KindChart:
@@ -281,7 +282,7 @@ func unmarshalNodeWire(data []byte) (GenUiNode, error) {
 			return GenUiNode{}, err
 		}
 		if src == nil {
-			return GenUiNode{}, fmt.Errorf("missing required field `source` on chart node")
+			return GenUiNode{}, errors.New("missing required field `source` on chart node")
 		}
 		k.Title, k.Subtitle, k.Width, k.Height, k.ChartSource = w.Title, w.Subtitle, w.Width, w.Height, *src
 	case KindDiagram:
@@ -290,17 +291,17 @@ func unmarshalNodeWire(data []byte) (GenUiNode, error) {
 			return GenUiNode{}, err
 		}
 		if src == nil {
-			return GenUiNode{}, fmt.Errorf("missing required field `source` on diagram node")
+			return GenUiNode{}, errors.New("missing required field `source` on diagram node")
 		}
 		k.DiagramSource = *src
 	case KindCanvas:
 		if w.Data == nil {
-			return GenUiNode{}, fmt.Errorf("missing required field `data` on canvas node")
+			return GenUiNode{}, errors.New("missing required field `data` on canvas node")
 		}
 		k.CanvasData = *w.Data
 	case KindCodeBlock:
 		if w.Code == nil {
-			return GenUiNode{}, fmt.Errorf("missing required field `code` on code_block node")
+			return GenUiNode{}, errors.New("missing required field `code` on code_block node")
 		}
 		k.Code, k.Language = *w.Code, w.Language
 	default:
@@ -568,32 +569,32 @@ func unmarshalPatchOpWire(data []byte, op *PatchOp) error {
 	switch w.Op {
 	case OpTitle:
 		if w.Title == nil {
-			return fmt.Errorf("missing required field `title`")
+			return errors.New("missing required field `title`")
 		}
 		op.Title, op.Subtitle = *w.Title, w.Subtitle
 	case OpStateInit:
 		if w.State == nil || *w.State == nil {
-			return fmt.Errorf("missing required field `state`")
+			return errors.New("missing required field `state`")
 		}
 		op.State, op.Overwrite = *w.State, w.Overwrite
 	case OpSetNode:
 		if w.Node == nil {
-			return fmt.Errorf("missing required field `node`")
+			return errors.New("missing required field `node`")
 		}
 		op.Node, op.Root = w.Node, w.Root
 	case OpAppendChild:
 		if w.ParentID == nil || w.ChildID == nil {
-			return fmt.Errorf("missing required field `parent_id` or `child_id`")
+			return errors.New("missing required field `parent_id` or `child_id`")
 		}
 		op.ParentID, op.ChildID, op.TabID, op.Node = *w.ParentID, *w.ChildID, w.TabID, w.Node
 	case OpUpdateProps:
 		if w.ID == nil || w.Props == nil {
-			return fmt.Errorf("missing required field `id` or `props`")
+			return errors.New("missing required field `id` or `props`")
 		}
 		op.ID, op.Visible, op.Props = *w.ID, w.Visible, w.Props
 	case OpRemoveNode:
 		if w.ID == nil {
-			return fmt.Errorf("missing required field `id`")
+			return errors.New("missing required field `id`")
 		}
 		op.ID, op.Recursive = *w.ID, w.Recursive
 	case OpDone:

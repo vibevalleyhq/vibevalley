@@ -285,7 +285,7 @@ func WordAt(src string, at int, word string) bool {
 	for k := 0; k < len(word); k++ {
 		c := src[at+k]
 		w := word[k]
-		if c != w && !(w >= 'a' && w <= 'z' && c == w-32) {
+		if c != w && (w < 'a' || w > 'z' || c != w-32) {
 			return false
 		}
 	}
@@ -904,16 +904,16 @@ func drawRequirement(m *reqModel, ctx *RenderContext) Rendered {
 		x, y := -c.W/2, -c.H/2
 		headH := 42.0
 		var body strings.Builder
-		body.WriteString(fmt.Sprintf(`<rect %s rx="4" fill="%s" stroke="%s"%s/>`, RectBox(x, y, c.W, c.H), surface, border, st.Shape))
-		body.WriteString(fmt.Sprintf(`<text x="0" y="%s" font-size="%s" text-anchor="middle" fill="%s">«%s»</text>`, Num(y+15), Num(tiny), muted, EscText(n.kind)))
-		body.WriteString(fmt.Sprintf(`<text class="pele-label" x="0" y="%s" font-size="%s" font-weight="%s" text-anchor="middle"%s>%s</text>`, Num(y+33), Num(size), ctx.Theme.BoldWeight(), color, EscText(n.name)))
+		fmt.Fprintf(&body, `<rect %s rx="4" fill="%s" stroke="%s"%s/>`, RectBox(x, y, c.W, c.H), surface, border, st.Shape)
+		fmt.Fprintf(&body, `<text x="0" y="%s" font-size="%s" text-anchor="middle" fill="%s">«%s»</text>`, Num(y+15), Num(tiny), muted, EscText(n.kind))
+		fmt.Fprintf(&body, `<text class="pele-label" x="0" y="%s" font-size="%s" font-weight="%s" text-anchor="middle"%s>%s</text>`, Num(y+33), Num(size), ctx.Theme.BoldWeight(), color, EscText(n.name))
 		if len(bodyLines[i]) > 0 {
-			body.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s"/>`, Num(x), Num(y+headH), Num(x+c.W), Num(y+headH), border))
+			fmt.Fprintf(&body, `<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s"/>`, Num(x), Num(y+headH), Num(x+c.W), Num(y+headH), border)
 			for li, l := range bodyLines[i] {
-				body.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s"%s>%s</text>`, Num(x+10), Num(y+headH+15+float64(li)*18), Num(small), color, EscText(l)))
+				fmt.Fprintf(&body, `<text x="%s" y="%s" font-size="%s"%s>%s</text>`, Num(x+10), Num(y+headH+15+float64(li)*18), Num(small), color, EscText(l))
 			}
 		}
-		nodesOut.WriteString(fmt.Sprintf(`<g class="pele-node pele-requirement" data-id="%s" %s>%s</g>`, EscText(n.name), TranslateAttr(c.X, c.Y), body.String()))
+		fmt.Fprintf(&nodesOut, `<g class="pele-node pele-requirement" data-id="%s" %s>%s</g>`, EscText(n.name), TranslateAttr(c.X, c.Y), body.String())
 	}
 
 	for i := range cedges {
@@ -927,14 +927,14 @@ func drawRequirement(m *reqModel, ctx *RenderContext) Rendered {
 		if strings.EqualFold(e.rel, "contains") {
 			dash = ""
 		}
-		edgesOut.WriteString(fmt.Sprintf(`<g class="pele-edge pele-req-edge" data-id="%s"><path d="%s"%s/>%s</g>`, EscText(e.id), path.D, dash, marks))
+		fmt.Fprintf(&edgesOut, `<g class="pele-edge pele-req-edge" data-id="%s"><path d="%s"%s/>%s</g>`, EscText(e.id), path.D, dash, marks)
 		labelsOut.WriteString(EdgeLabelSVG(e.id, lbl, ce.LabelX, ce.LabelY, "", ctx.Theme, ctx.Icons))
 	}
 
 	var content strings.Builder
 	content.WriteString(framed.TitleSVG(ctx))
 	AppendEdgeLayers(&content, "", edgesOut.String(), "", labelsOut.String(), &small, ctx.Theme)
-	content.WriteString(fmt.Sprintf(`<g class="pele-nodes">%s</g>`, nodesOut.String()))
+	fmt.Fprintf(&content, `<g class="pele-nodes">%s</g>`, nodesOut.String())
 
 	return ctx.Finish("requirement", framed.Width, framed.Height, size, Accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, content.String(), nil)
 }

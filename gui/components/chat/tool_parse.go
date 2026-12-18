@@ -488,9 +488,10 @@ func populateEditPreview(pv *ToolPreviewData, fp, fileOp, oldStr, newStr, writeC
 			}
 			hunk := widgets.ComputeLineDiff(o, n)
 			for _, dl := range hunk {
-				if dl.Kind == widgets.DiffAdded {
+				switch dl.Kind {
+				case widgets.DiffAdded:
 					pv.Added++
-				} else if dl.Kind == widgets.DiffRemoved {
+				case widgets.DiffRemoved:
 					pv.Removed++
 				}
 			}
@@ -506,9 +507,10 @@ func populateEditPreview(pv *ToolPreviewData, fp, fileOp, oldStr, newStr, writeC
 		pv.NewText = newStr
 		pv.DiffLines = widgets.ComputeLineDiff(oldStr, newStr)
 		for _, dl := range pv.DiffLines {
-			if dl.Kind == widgets.DiffAdded {
+			switch dl.Kind {
+			case widgets.DiffAdded:
 				pv.Added++
-			} else if dl.Kind == widgets.DiffRemoved {
+			case widgets.DiffRemoved:
 				pv.Removed++
 			}
 		}

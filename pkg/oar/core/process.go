@@ -944,7 +944,7 @@ func ProbeInstallationWith(ctx context.Context, name string, login *LoginCheck) 
 		}
 	}
 	if login != nil {
-		var st LoginStatus = LoginUnknown
+		var st = LoginUnknown
 		if ok, text, ran := RunCaptureStreams(ctx, path, login.Args, 15*time.Second, true); ran {
 			st = login.Status(ok, text)
 		}

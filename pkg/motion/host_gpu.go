@@ -259,10 +259,8 @@ func installMotionGPUBridge(rt *moejs.Runtime, absDir string, gpuBox *gpuHostBox
 		}
 		targetID := int(valFloat(args[0]))
 		imgSrc := strings.TrimSpace(args[1].String())
-		decodeSRGB := true
-		if len(args) >= 3 && args[2].String() == "false" {
-			decodeSRGB = false
-		}
+		decodeSRGB := !(len(args) >= 3 && args[2].String() == "false")
+
 		if img := loadCachedRGBAImage(absDir, imgSrc); img != nil {
 			_ = gpuBox.host.UploadRGBA(targetID, img, decodeSRGB, false)
 		}
@@ -277,10 +275,8 @@ func installMotionGPUBridge(rt *moejs.Runtime, absDir string, gpuBox *gpuHostBox
 		w := int(valFloat(args[1]))
 		ht := int(valFloat(args[2]))
 		cmdsJSON := args[3].String()
-		decodeSRGB := true
-		if len(args) >= 5 && args[4].String() == "false" {
-			decodeSRGB = false
-		}
+		decodeSRGB := !(len(args) >= 5 && args[4].String() == "false")
+
 		unpremult := len(args) >= 6 && args[5].String() == "true"
 		if w > 0 && ht > 0 {
 			if img, err := rasterizeLayerJSON(absDir, w, ht, cmdsJSON); err == nil && img != nil {

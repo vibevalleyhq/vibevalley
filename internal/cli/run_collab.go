@@ -410,7 +410,7 @@ func extractExportBytes(raw json.RawMessage) []byte {
 func validateRawJSON(raw, label string) (json.RawMessage, *Failure) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" || !json.Valid([]byte(trimmed)) {
-		return nil, UsageFailure("InvalidJSON", fmt.Sprintf("%s must be valid JSON", label))
+		return nil, UsageFailure("InvalidJSON", label+" must be valid JSON")
 	}
 	return json.RawMessage(trimmed), nil
 }

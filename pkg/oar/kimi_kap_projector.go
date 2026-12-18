@@ -453,9 +453,10 @@ func (p *KapProjector) projectTask(agentID string, agentPath []string, frame map
 		p.endedTaskIDs[taskID] = true
 		outcome, _ := kapStr(frame["outcome"])
 		st := core.SubagentErrored
-		if outcome == "completed" {
+		switch outcome {
+		case "completed":
 			st = core.SubagentCompleted
-		} else if outcome == "killed" {
+		case "killed":
 			st = core.SubagentInterrupted
 		}
 		out.Events = append(out.Events, core.EventKind{

@@ -3,6 +3,7 @@ package protocol
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 )
 
@@ -95,7 +96,7 @@ func (j MediaJob) MarshalJSON() ([]byte, error) {
 	case j.Audio != nil:
 		return json.Marshal(j.Audio)
 	default:
-		return nil, fmt.Errorf("MediaJob: no variant set")
+		return nil, errors.New("MediaJob: no variant set")
 	}
 }
 
@@ -193,7 +194,7 @@ func (f LibraryOriginFetchedFrom) MarshalJSON() ([]byte, error) {
 			Path string `json:"path"`
 		}{*f.Path})
 	}
-	return nil, fmt.Errorf("LibraryOriginFetchedFrom: neither url nor path set")
+	return nil, errors.New("LibraryOriginFetchedFrom: neither url nor path set")
 }
 
 func (f *LibraryOriginFetchedFrom) UnmarshalJSON(data []byte) error {
@@ -212,7 +213,7 @@ func (f *LibraryOriginFetchedFrom) UnmarshalJSON(data []byte) error {
 		*f = LibraryOriginFetchedFrom{Path: raw.Path}
 		return nil
 	}
-	return fmt.Errorf("LibraryOriginFetchedFrom: expected url or path")
+	return errors.New("LibraryOriginFetchedFrom: expected url or path")
 }
 
 type LibraryOriginKind string
@@ -265,7 +266,7 @@ func (o LibraryOrigin) MarshalJSON() ([]byte, error) {
 	switch o.Kind {
 	case LibraryOriginKindGenerated:
 		if o.JobKind == nil {
-			return nil, fmt.Errorf("LibraryOrigin(generated): missing jobKind")
+			return nil, errors.New("LibraryOrigin(generated): missing jobKind")
 		}
 		return json.Marshal(struct {
 			Kind    LibraryOriginKind `json:"kind"`
@@ -280,7 +281,7 @@ func (o LibraryOrigin) MarshalJSON() ([]byte, error) {
 		}{o.Kind, o.Channel, o.Message})
 	case LibraryOriginKindFetched:
 		if o.From == nil {
-			return nil, fmt.Errorf("LibraryOrigin(fetched): missing from")
+			return nil, errors.New("LibraryOrigin(fetched): missing from")
 		}
 		return json.Marshal(struct {
 			Kind    LibraryOriginKind        `json:"kind"`
@@ -302,14 +303,14 @@ func (o *LibraryOrigin) UnmarshalJSON(data []byte) error {
 	switch raw.Kind {
 	case LibraryOriginKindGenerated:
 		if raw.JobKind == nil {
-			return fmt.Errorf("LibraryOrigin(generated): missing jobKind")
+			return errors.New("LibraryOrigin(generated): missing jobKind")
 		}
 		*o = LibraryOrigin{Kind: raw.Kind, Job: raw.Job, JobKind: raw.JobKind}
 	case LibraryOriginKindUploaded:
 		*o = LibraryOrigin{Kind: raw.Kind, Channel: raw.Channel, Message: raw.Message}
 	case LibraryOriginKindFetched:
 		if raw.From == nil {
-			return fmt.Errorf("LibraryOrigin(fetched): missing from")
+			return errors.New("LibraryOrigin(fetched): missing from")
 		}
 		*o = LibraryOrigin{Kind: raw.Kind, Agent: raw.Agent, Session: raw.Session, From: raw.From}
 	default:
@@ -640,7 +641,7 @@ func (r MediaAudioResult) MarshalJSON() ([]byte, error) {
 	switch r.Kind {
 	case MediaAudioResultKindClone:
 		if r.Voice == nil {
-			return nil, fmt.Errorf("MediaAudioResult(clone): nil voice")
+			return nil, errors.New("MediaAudioResult(clone): nil voice")
 		}
 		return MarshalTaggedValue("kind", r.Kind, struct {
 			Voice MediaAudioVoice `json:"voice"`
@@ -722,7 +723,7 @@ func (s *MediaSource) UnmarshalJSON(data []byte) error {
 	case MediaSourceKindUser:
 		*s = MediaSource{Kind: raw.Kind}
 	case MediaSourceKindOrchestrator:
-		*s = MediaSource{Kind: raw.Kind, Agent: raw.Agent, Channel: raw.Channel}
+		*s = MediaSource(raw)
 	default:
 		return fmt.Errorf("MediaSource: unknown kind %q", raw.Kind)
 	}
@@ -881,22 +882,22 @@ func (j MediaAudioJob) MarshalJSON() ([]byte, error) {
 	switch j.Kind {
 	case MediaAudioJobKindSpeakers:
 		if j.SpeakersRequest == nil {
-			return nil, fmt.Errorf("MediaAudioJob(speakers): nil request")
+			return nil, errors.New("MediaAudioJob(speakers): nil request")
 		}
 		req = *j.SpeakersRequest
 	case MediaAudioJobKindVoiceDesign:
 		if j.VoiceDesignRequest == nil {
-			return nil, fmt.Errorf("MediaAudioJob(voiceDesign): nil request")
+			return nil, errors.New("MediaAudioJob(voiceDesign): nil request")
 		}
 		req = *j.VoiceDesignRequest
 	case MediaAudioJobKindClone:
 		if j.CloneRequest == nil {
-			return nil, fmt.Errorf("MediaAudioJob(clone): nil request")
+			return nil, errors.New("MediaAudioJob(clone): nil request")
 		}
 		req = *j.CloneRequest
 	case MediaAudioJobKindTranscription:
 		if j.TranscriptionRequest == nil {
-			return nil, fmt.Errorf("MediaAudioJob(transcription): nil request")
+			return nil, errors.New("MediaAudioJob(transcription): nil request")
 		}
 		req = *j.TranscriptionRequest
 	default:

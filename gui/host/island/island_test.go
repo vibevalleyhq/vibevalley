@@ -20,12 +20,6 @@ import (
 	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
 )
 
-//go:fix inline
-func strPtr(s string) *string { return new(s) }
-
-//go:fix inline
-func int64Ptr(n int64) *int64 { return new(n) }
-
 func sampleIslandGlance() hostproto.HostIslandGlance {
 	since := int64(1700000048000)
 	return hostproto.HostIslandGlance{

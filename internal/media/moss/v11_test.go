@@ -160,8 +160,8 @@ func TestLiveCloudMoss11HandshakeDelegationAndImageTurn(t *testing.T) {
 	// 3. Inject a 256x256 solid-color JPEG via conversation.item.create (input_image), wait for
 	//    conversation.item.created, and trigger response.create!
 	img := image.NewRGBA(image.Rect(0, 0, 256, 256))
-	for y := 0; y < 256; y++ {
-		for x := 0; x < 256; x++ {
+	for y := range 256 {
+		for x := range 256 {
 			img.Set(x, y, color.RGBA{R: 34, G: 139, B: 34, A: 255})
 		}
 	}

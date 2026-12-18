@@ -3,6 +3,7 @@ package git
 import (
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -297,7 +298,7 @@ func renderChangeGroupSection(p design.Palette, props ChangesPaneProps, groupKey
 			Children(func() {
 				design.Icon(chev, 10, p.Faint)
 				design.Text(sectionTitle, design.RoleCaption, p, style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted), style.SingleLine(true))
-				design.Text(fmt.Sprintf("%d", len(list)), design.RoleCode, p, style.FontSize(10.5), style.TextColor(p.Faint), style.SingleLine(true))
+				design.Text(strconv.Itoa(len(list)), design.RoleCode, p, style.FontSize(10.5), style.TextColor(p.Faint), style.SingleLine(true))
 			})
 		if !expanded {
 			return
@@ -315,9 +316,10 @@ func renderChangeFileRow(p design.Palette, props ChangesPaneProps, cur ChangeIte
 		rowBg = p.Selected
 	}
 	statusCol := p.WarnInk
-	if cur.Status == "A" || cur.Status == "?" {
+	switch cur.Status {
+	case "A", "?":
 		statusCol = p.Leaf
-	} else if cur.Status == "D" {
+	case "D":
 		statusCol = p.Berry
 	}
 	baseName := filepath.Base(cur.Path)

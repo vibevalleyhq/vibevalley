@@ -762,20 +762,6 @@ func findEditableNeighborBlock(blocks []protocol.DocBlock, currentID string, pre
 	return "", "", false
 }
 
-func runesToUTF16Offset(text string, runePos int) int {
-	if runePos <= 0 {
-		return 0
-	}
-	byteIdx := 0
-	count := 0
-	for byteIdx < len(text) && count < runePos {
-		_, size := utf8.DecodeRuneInString(text[byteIdx:])
-		byteIdx += size
-		count++
-	}
-	return note.ByteToUTF16(text, byteIdx)
-}
-
 func utf16ToRuneOffset(text string, u16Offset int) int {
 	byteIdx := note.UTF16ToByte(text, u16Offset)
 	if byteIdx <= 0 {
@@ -1083,7 +1069,7 @@ func (st *Page) moveDocBlock(s *shell.Shell, noteID, blockID string, delta int) 
 		prev := st.DocBlocks[target-1].ID
 		afterID = &prev
 	}
-	st.LastStatusMsg = fmt.Sprintf("已移动块 %s", blockID)
+	st.LastStatusMsg = "已移动块 " + blockID
 	st.mu.Unlock()
 
 	_ = st.applyDocOps(s, noteID, []protocol.DocMutationOp{{

@@ -91,13 +91,13 @@ func Num(value float64) string {
 func SpanStyle(style TextStyle, theme *SvgTheme) string {
 	var out strings.Builder
 	if style.Contains(TextStyleBold) {
-		out.WriteString(fmt.Sprintf(` font-weight="%s"`, theme.BoldWeight()))
+		fmt.Fprintf(&out, ` font-weight="%s"`, theme.BoldWeight())
 	}
 	if style.Contains(TextStyleItalic) {
 		out.WriteString(` font-style="italic"`)
 	}
 	if style.Contains(TextStyleMono) {
-		out.WriteString(fmt.Sprintf(` font-family="%s"`, theme.FontMono()))
+		fmt.Fprintf(&out, ` font-family="%s"`, theme.FontMono())
 	}
 	if style.Contains(TextStyleUnderline) {
 		out.WriteString(` text-decoration="underline"`)
@@ -132,13 +132,13 @@ func TextStyleAttrs(attrs string, shared TextStyle, theme *SvgTheme) string {
 	var out strings.Builder
 	out.WriteString(attrs)
 	if shared.Contains(TextStyleBold) && !strings.Contains(attrs, ` font-weight="`) {
-		out.WriteString(fmt.Sprintf(` font-weight="%s"`, theme.BoldWeight()))
+		fmt.Fprintf(&out, ` font-weight="%s"`, theme.BoldWeight())
 	}
 	if shared.Contains(TextStyleItalic) && !strings.Contains(attrs, ` font-style="`) {
 		out.WriteString(` font-style="italic"`)
 	}
 	if shared.Contains(TextStyleMono) && !strings.Contains(attrs, ` font-family="`) {
-		out.WriteString(fmt.Sprintf(` font-family="%s"`, theme.FontMono()))
+		fmt.Fprintf(&out, ` font-family="%s"`, theme.FontMono())
 	}
 	return out.String()
 }
@@ -181,10 +181,10 @@ func computeMathLook(attrs string) mathLook {
 	op = strings.TrimSpace(op)
 	var out strings.Builder
 	if fill != "" {
-		out.WriteString(fmt.Sprintf(` color="%s"`, fill))
+		fmt.Fprintf(&out, ` color="%s"`, fill)
 	}
 	if op != "" {
-		out.WriteString(fmt.Sprintf(` opacity="%s"`, op))
+		fmt.Fprintf(&out, ` opacity="%s"`, op)
 	}
 	return mathLook{attrs: out.String()}
 }
@@ -236,9 +236,9 @@ func LabelSVG(label *Label, cx, cy float64, attrs string, theme *SvgTheme, icons
 						look = &l
 					}
 					if look.isHalo {
-						extra.WriteString(fmt.Sprintf(`<rect %s rx="2" fill="%s"/>`, boxAttrs, look.halo))
+						fmt.Fprintf(&extra, `<rect %s rx="2" fill="%s"/>`, boxAttrs, look.halo)
 					} else {
-						extra.WriteString(fmt.Sprintf(`<svg class="pele-math" %s overflow="visible"%s>%s</svg>`, boxAttrs, look.attrs, span.Math.SVG))
+						fmt.Fprintf(&extra, `<svg class="pele-math" %s overflow="visible"%s>%s</svg>`, boxAttrs, look.attrs, span.Math.SVG)
 					}
 				} else if span.Icon != "" {
 					side := label.Size * 1.1
@@ -246,12 +246,11 @@ func LabelSVG(label *Label, cx, cy float64, attrs string, theme *SvgTheme, icons
 					if icons != nil {
 						inner = icons(span.Icon)
 					}
-					extra.WriteString(fmt.Sprintf(
-						`<svg class="pele-icon" data-icon="%s" x="%s" y="%s" width="%s" height="%s" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">%s</svg>`,
-						EscText(span.Icon), Num(x), Num(mid-side/2.0), Num(side), Num(side), inner))
+					fmt.Fprintf(&extra, `<svg class="pele-icon" data-icon="%s" x="%s" y="%s" width="%s" height="%s" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">%s</svg>`,
+						EscText(span.Icon), Num(x), Num(mid-side/2.0), Num(side), Num(side), inner)
 				} else if span.Text != "" {
-					body.WriteString(fmt.Sprintf(`<tspan x="%s" y="%s" text-anchor="start"%s>%s</tspan>`,
-						Num(x), Num(y), SpanStyle(span.Style & ^shared, theme), Esc(span.Text)))
+					fmt.Fprintf(&body, `<tspan x="%s" y="%s" text-anchor="start"%s>%s</tspan>`,
+						Num(x), Num(y), SpanStyle(span.Style & ^shared, theme), Esc(span.Text))
 				}
 				x += span.Width
 			}
@@ -261,10 +260,10 @@ func LabelSVG(label *Label, cx, cy float64, attrs string, theme *SvgTheme, icons
 				if j == 0 {
 					pos = fmt.Sprintf(` x="%s" y="%s"`, Num(cx), Num(y))
 				}
-				body.WriteString(fmt.Sprintf("<tspan%s%s>%s</tspan>", pos, SpanStyle(span.Style & ^shared, theme), Esc(span.Text)))
+				fmt.Fprintf(&body, "<tspan%s%s>%s</tspan>", pos, SpanStyle(span.Style & ^shared, theme), Esc(span.Text))
 			}
 			if len(line) == 0 {
-				body.WriteString(fmt.Sprintf(`<tspan x="%s" y="%s"> </tspan>`, Num(cx), Num(y)))
+				fmt.Fprintf(&body, `<tspan x="%s" y="%s"> </tspan>`, Num(cx), Num(y))
 			}
 		}
 		top += h
@@ -274,7 +273,7 @@ func LabelSVG(label *Label, cx, cy float64, attrs string, theme *SvgTheme, icons
 
 func PushGroup(out *strings.Builder, class, body string) {
 	if body != "" {
-		out.WriteString(fmt.Sprintf(`<g class="%s">%s</g>`, class, body))
+		fmt.Fprintf(out, `<g class="%s">%s</g>`, class, body)
 	}
 }
 
@@ -321,12 +320,12 @@ func SVGDocument(
 	}
 	var head, aria strings.Builder
 	if acc.AccTitle != "" {
-		head.WriteString(fmt.Sprintf(`<title id="%s-title">%s</title>`, prefix, EscText(acc.AccTitle)))
-		aria.WriteString(fmt.Sprintf(` aria-labelledby="%s-title"`, prefix))
+		fmt.Fprintf(&head, `<title id="%s-title">%s</title>`, prefix, EscText(acc.AccTitle))
+		fmt.Fprintf(&aria, ` aria-labelledby="%s-title"`, prefix)
 	}
 	if acc.AccDescr != "" {
-		head.WriteString(fmt.Sprintf(`<desc id="%s-desc">%s</desc>`, prefix, EscText(acc.AccDescr)))
-		aria.WriteString(fmt.Sprintf(` aria-describedby="%s-desc"`, prefix))
+		fmt.Fprintf(&head, `<desc id="%s-desc">%s</desc>`, prefix, EscText(acc.AccDescr))
+		fmt.Fprintf(&aria, ` aria-describedby="%s-desc"`, prefix)
 	}
 
 	wStr := Num(width)
@@ -355,7 +354,7 @@ func SVGDocument(
 	}
 	for _, w := range svgWeights {
 		if strings.Contains(content, "var(--_"+w[0]+")") {
-			weights.WriteString(fmt.Sprintf(";--_%s:var(--pele-%s-weight,bold)", w[0], w[1]))
+			fmt.Fprintf(&weights, ";--_%s:var(--pele-%s-weight,bold)", w[0], w[1])
 		}
 	}
 	palStyle := ""

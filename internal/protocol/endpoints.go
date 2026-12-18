@@ -3,6 +3,7 @@ package protocol
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -267,7 +268,7 @@ func epVoid(spec Endpoint) endpointDef {
 			if isNullJSON(raw) {
 				return nil
 			}
-			return &RelayDecodeError{Kind: RelayDecodeErrorInvalidPayload, What: op, Cause: fmt.Errorf("expected null for void result")}
+			return &RelayDecodeError{Kind: RelayDecodeErrorInvalidPayload, What: op, Cause: errors.New("expected null for void result")}
 		},
 	}
 }
@@ -1067,7 +1068,7 @@ func (*LitTrue) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	if !v {
-		return fmt.Errorf("expected true")
+		return errors.New("expected true")
 	}
 	return nil
 }
@@ -1085,7 +1086,7 @@ func (*LitFalse) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	if v {
-		return fmt.Errorf("expected false")
+		return errors.New("expected false")
 	}
 	return nil
 }
@@ -1231,7 +1232,7 @@ func UnmarshalStrictObject(data []byte, dst any) error {
 		return err
 	}
 	if err := dec.Decode(&struct{}{}); err != io.EOF {
-		return fmt.Errorf("unexpected trailing JSON data")
+		return errors.New("unexpected trailing JSON data")
 	}
 	return nil
 }
@@ -1259,10 +1260,10 @@ func MergeJSONObjects(a, b []byte) ([]byte, error) {
 	at := bytes.TrimSpace(a)
 	bt := bytes.TrimSpace(b)
 	if len(at) < 2 || at[0] != '{' || at[len(at)-1] != '}' {
-		return nil, fmt.Errorf("MergeJSONObjects: left value is not a JSON object")
+		return nil, errors.New("MergeJSONObjects: left value is not a JSON object")
 	}
 	if len(bt) < 2 || bt[0] != '{' || bt[len(bt)-1] != '}' {
-		return nil, fmt.Errorf("MergeJSONObjects: right value is not a JSON object")
+		return nil, errors.New("MergeJSONObjects: right value is not a JSON object")
 	}
 	aInner := bytes.TrimSpace(at[1 : len(at)-1])
 	bInner := bytes.TrimSpace(bt[1 : len(bt)-1])
@@ -1281,9 +1282,7 @@ func MergeJSONObjects(a, b []byte) ([]byte, error) {
 	return out, nil
 }
 
-func unmarshalStrictObject(data []byte, dst any) error { return UnmarshalStrictObject(data, dst) }
-func isEmptyOrNullJSONObject(raw []byte) bool          { return IsEmptyOrNullJSONObject(raw) }
-func mergeJSONObjects(a, b []byte) ([]byte, error)     { return MergeJSONObjects(a, b) }
+func mergeJSONObjects(a, b []byte) ([]byte, error) { return MergeJSONObjects(a, b) }
 
 // Generic tagged-union JSON helpers (replaces per-variant anonymous struct switches).
 

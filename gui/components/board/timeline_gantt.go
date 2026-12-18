@@ -231,7 +231,7 @@ func (c *tgCtx) treeColumn() {
 					style.Background(p.Side), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line)).
 				Children(func() {
 					tgText(locales.ChannelsIssues(), 11, 600, p.Muted, false)
-					design.CountPill(fmt.Sprintf("%d", len(c.props.Rows)), false, p)
+					design.CountPill(strconv.Itoa(len(c.props.Rows)), false, p)
 				})
 			for _, r := range c.rows {
 				c.treeRow(r)
@@ -335,7 +335,7 @@ func (c *tgCtx) axisHeader() {
 					if !TimelineTickLabelVisible(c.props.Scale, i, m.todayIdx, t.IsMonday, t.IsToday, m.dayW) {
 						return
 					}
-					label, col := fmt.Sprintf("%d", t.DayOfMonth), p.Muted
+					label, col := strconv.FormatUint(uint64(t.DayOfMonth), 10), p.Muted
 					if c.props.Scale == TimelineScaleWeek {
 						label = fmt.Sprintf("%s %d", calendarWeekdays[t.WeekdayIndex%7](), t.DayOfMonth)
 					}
@@ -605,7 +605,7 @@ func (c *tgCtx) drawer(canClose bool) {
 				Children(func() {
 					myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 						tgText(locales.BoardUnscheduled(), 11, 600, p.Muted, false)
-						design.CountPill(fmt.Sprintf("%d", len(items)), false, p)
+						design.CountPill(strconv.Itoa(len(items)), false, p)
 					})
 					if canClose {
 						design.IconButton("close", "Hide unscheduled", false, p).Label("timeline-unscheduled-close").OnClick(func() {

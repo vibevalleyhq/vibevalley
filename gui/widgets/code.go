@@ -590,9 +590,10 @@ func DiffView(p design.Palette, opts DiffViewOptions) myui.Element {
 	}
 	added, removed := 0, 0
 	for _, l := range opts.Lines {
-		if l.Kind == DiffAdded {
+		switch l.Kind {
+		case DiffAdded:
 			added++
-		} else if l.Kind == DiffRemoved {
+		case DiffRemoved:
 			removed++
 		}
 	}

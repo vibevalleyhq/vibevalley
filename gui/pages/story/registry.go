@@ -263,10 +263,9 @@ func fuzzySubsequence(haystack, needle string) bool {
 	if len(needle) < 2 {
 		return false
 	}
-	hr := []rune(haystack)
 	nr := []rune(needle)
 	ni := 0
-	for _, r := range hr {
+	for _, r := range haystack {
 		if r == nr[ni] {
 			ni++
 			if ni == len(nr) {
@@ -771,7 +770,7 @@ func FixtureFileTree(d Dataset) []workspace.FileTreeNode {
 func toFloatPtrs(vals []float64) []*float64 {
 	out := make([]*float64, len(vals))
 	for i, v := range vals {
-		out[i] = chart.FloatPtr(v)
+		out[i] = new(v)
 	}
 	return out
 }
@@ -826,7 +825,7 @@ func FixtureChartSpec(kind chart.ChartType, d Dataset) *chart.ChartSpec {
 	case chart.ChartTypeScatter:
 		pts := make([]chart.ScatterPoint, len(valsA))
 		for i := range valsA {
-			pts[i] = chart.ScatterPoint{X: float64(i+1) * 10, Y: valsA[i], Label: chart.StringPtr(labels[i])}
+			pts[i] = chart.ScatterPoint{X: float64(i+1) * 10, Y: valsA[i], Label: new(labels[i])}
 		}
 		ck = chart.ChartKind{
 			Type: chart.ChartTypeScatter,
@@ -860,6 +859,6 @@ func FixtureChartSpec(kind chart.ChartType, d Dataset) *chart.ChartSpec {
 		}
 	}
 	spec := chart.NewChartSpec(ck)
-	spec.Title = chart.StringPtr(title)
+	spec.Title = new(title)
 	return &spec
 }

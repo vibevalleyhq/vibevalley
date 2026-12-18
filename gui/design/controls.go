@@ -159,11 +159,12 @@ func Button(label string, opts ButtonOptions, p Palette) myui.Element {
 	iconSize := IconSizeSM
 	fontSize := DefaultTypography.SizeSM.Size
 	padX := float32(10)
-	if opts.Size == ControlSizeSM {
+	switch opts.Size {
+	case ControlSizeSM:
 		iconSize = IconSizeXS
 		fontSize = DefaultTypography.SizeXS.Size
 		padX = 8
-	} else if opts.Size == ControlSizeLG {
+	case ControlSizeLG:
 		iconSize = IconSizeMD
 		padX = 12
 	}
@@ -367,9 +368,10 @@ func Input(value *myui.Signal[string], opts InputOptions, p Palette) myui.Elemen
 		value = myui.NewSignal("")
 	}
 	h := DefaultControlHeights.Input
-	if opts.Size == ControlSizeSM {
+	switch opts.Size {
+	case ControlSizeSM:
 		h = DefaultControlHeights.Compact
-	} else if opts.Size == ControlSizeMD {
+	case ControlSizeMD:
 		h = DefaultControlHeights.Control
 	}
 	borderCol := p.Line

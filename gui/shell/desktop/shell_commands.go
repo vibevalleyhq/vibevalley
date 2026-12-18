@@ -2,6 +2,7 @@ package shell
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -73,14 +74,14 @@ func (s *Shell) CheckForUpdates() updater.UpdateSnapshot {
 // requests graceful app exit so the new bundle replaces the running app and relaunches.
 func (s *Shell) InstallUpdateAndRestart() error {
 	if s == nil {
-		return fmt.Errorf("updater unavailable")
+		return errors.New("updater unavailable")
 	}
 	s.mu.RLock()
 	u := s.Updater
 	onQuit := s.OnQuit
 	s.mu.RUnlock()
 	if u == nil {
-		return fmt.Errorf("updater unavailable")
+		return errors.New("updater unavailable")
 	}
 	if err := u.InstallUpdate(true); err != nil {
 		return err

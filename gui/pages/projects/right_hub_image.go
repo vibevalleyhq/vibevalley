@@ -136,7 +136,7 @@ func (pg *Page) loadOrGetRightImage(s *shell.Shell, cacheKey ImageSourceKey, abs
 		return rightImageCacheEntry{errMsg: err.Error()}
 	}
 	if info.IsDir() {
-		return rightImageCacheEntry{errMsg: fmt.Sprintf("%s is a directory", absPath)}
+		return rightImageCacheEntry{errMsg: absPath + " is a directory"}
 	}
 	modNano := info.ModTime().UnixNano()
 	sz := info.Size()

@@ -1,7 +1,7 @@
 package runtimes
 
 import (
-	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -68,7 +68,7 @@ func renderRuntimeInspector(s *shell.Shell, p design.Palette, st *Page, rt proto
 					if rt.McpServers != nil {
 						servers = *rt.McpServers
 					}
-					renderRuntimeGroup("MCP", fmt.Sprintf("%d", len(servers)), nil, p, func() {
+					renderRuntimeGroup("MCP", strconv.Itoa(len(servers)), nil, p, func() {
 						if len(servers) == 0 {
 							myui.Box().Style(style.Padding(12)).Children(func() {
 								design.Text(locales.RuntimesNoMcpServersConfigured(), design.RoleMuted, p)

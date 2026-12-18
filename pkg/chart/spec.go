@@ -3,6 +3,7 @@ package chart
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"unicode/utf8"
@@ -154,7 +155,7 @@ func (x XRef) MarshalJSON() ([]byte, error) {
 func (x *XRef) UnmarshalJSON(data []byte) error {
 	trimmed := bytes.TrimSpace(data)
 	if len(trimmed) == 0 {
-		return fmt.Errorf("empty XRef")
+		return errors.New("empty XRef")
 	}
 	if trimmed[0] == '"' {
 		var s string
@@ -264,7 +265,7 @@ func (a *Annotation) UnmarshalJSON(data []byte) error {
 	switch w.Type {
 	case AnnotationHorizontalLine:
 		if len(w.Value) == 0 || bytes.Equal(bytes.TrimSpace(w.Value), []byte("null")) {
-			return fmt.Errorf("horizontalLine annotation requires `value`")
+			return errors.New("horizontalLine annotation requires `value`")
 		}
 		if err := json.Unmarshal(w.Value, &out.Value); err != nil {
 			return err
@@ -272,7 +273,7 @@ func (a *Annotation) UnmarshalJSON(data []byte) error {
 		out.Axis, out.Dashed = w.Axis.effectiveOr(ValueAxisLeft), w.Dashed
 	case AnnotationVerticalLine:
 		if len(w.Value) == 0 || bytes.Equal(bytes.TrimSpace(w.Value), []byte("null")) {
-			return fmt.Errorf("verticalLine annotation requires `value`")
+			return errors.New("verticalLine annotation requires `value`")
 		}
 		if err := json.Unmarshal(w.Value, &out.XValue); err != nil {
 			return err
@@ -280,7 +281,7 @@ func (a *Annotation) UnmarshalJSON(data []byte) error {
 		out.Dashed = w.Dashed
 	case AnnotationHorizontalBand:
 		if len(w.From) == 0 || len(w.To) == 0 || bytes.Equal(bytes.TrimSpace(w.From), []byte("null")) || bytes.Equal(bytes.TrimSpace(w.To), []byte("null")) {
-			return fmt.Errorf("horizontalBand annotation requires `from` and `to`")
+			return errors.New("horizontalBand annotation requires `from` and `to`")
 		}
 		if err := json.Unmarshal(w.From, &out.From); err != nil {
 			return err
@@ -291,7 +292,7 @@ func (a *Annotation) UnmarshalJSON(data []byte) error {
 		out.Axis, out.Opacity = w.Axis.effectiveOr(ValueAxisLeft), w.Opacity
 	case AnnotationVerticalBand:
 		if len(w.From) == 0 || len(w.To) == 0 || bytes.Equal(bytes.TrimSpace(w.From), []byte("null")) || bytes.Equal(bytes.TrimSpace(w.To), []byte("null")) {
-			return fmt.Errorf("verticalBand annotation requires `from` and `to`")
+			return errors.New("verticalBand annotation requires `from` and `to`")
 		}
 		if err := json.Unmarshal(w.From, &out.XFrom); err != nil {
 			return err
@@ -589,7 +590,7 @@ func (h HeatmapScale) MarshalJSON() ([]byte, error) {
 func (h *HeatmapScale) UnmarshalJSON(data []byte) error {
 	trimmed := bytes.TrimSpace(data)
 	if len(trimmed) == 0 {
-		return fmt.Errorf("empty heatmap colorScale")
+		return errors.New("empty heatmap colorScale")
 	}
 	if trimmed[0] == '"' {
 		var kind HeatmapScaleKind
@@ -604,7 +605,7 @@ func (h *HeatmapScale) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	if w.Custom == nil {
-		return fmt.Errorf("expected {\"custom\": {\"low\": ..., \"high\": ...}} for custom heatmap colorScale")
+		return errors.New("expected {\"custom\": {\"low\": ..., \"high\": ...}} for custom heatmap colorScale")
 	}
 	*h = HeatmapScale{Kind: HeatmapScaleCustom, Low: w.Custom.Low, Mid: w.Custom.Mid, High: w.Custom.High}
 	return nil
@@ -863,7 +864,7 @@ func (s *ChartSpec) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	if cw.Type == "" {
-		return fmt.Errorf("missing chart `type` field")
+		return errors.New("missing chart `type` field")
 	}
 	out := ChartSpec{
 		Title: cw.Title, Subtitle: cw.Subtitle, Width: cw.Width, Height: cw.Height,
@@ -1121,7 +1122,7 @@ func (e *ChartError) Error() string {
 		if e.Cause != nil {
 			return fmt.Sprintf("failed to parse chart specification JSON: %v", e.Cause)
 		}
-		return fmt.Sprintf("failed to parse chart specification JSON: %s", e.Message)
+		return "failed to parse chart specification JSON: " + e.Message
 	case ErrInvalidDimension:
 		return fmt.Sprintf("invalid chart dimension `%s`: %s", e.Field, e.Message)
 	case ErrEmptyData:
@@ -1142,7 +1143,7 @@ func (e *ChartError) Error() string {
 		if e.Cause != nil {
 			return fmt.Sprintf("chart render failed: %s: %v", e.Message, e.Cause)
 		}
-		return fmt.Sprintf("chart render failed: %s", e.Message)
+		return "chart render failed: " + e.Message
 	default:
 		if e.Message != "" {
 			return e.Message

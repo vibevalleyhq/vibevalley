@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -279,7 +280,7 @@ func TestOptimisticLockingCASAndHooksRollback(t *testing.T) {
 	_, _, _, err = db.RunTxWithEvents[struct{}, string](ctx, svc.Pool(), db.TxOptions{MaxAttempts: 1}, func(tx *db.Tx, ev *db.EventCollector[string]) (struct{}, error) {
 		tx.OnCommit(func() { hookLog = append(hookLog, "should-not-run") })
 		ev.Emit("rolled-back-event")
-		return struct{}{}, fmt.Errorf("intentional rollback")
+		return struct{}{}, errors.New("intentional rollback")
 	})
 	if err == nil || len(hookLog) != 0 {
 		t.Fatalf("expected rollback to discard hooks, err=%v hookLog=%v", err, hookLog)

@@ -392,7 +392,7 @@ func (h *OarMcpHandler) CallTool(ctx context.Context, _ *mcp.RequestContext, nam
 		return mcp.StructuredToolResult(ag.Info(), false), nil
 
 	default:
-		return mcp.ErrorToolResult(fmt.Sprintf("unknown tool: %s", name)), nil
+		return mcp.ErrorToolResult("unknown tool: " + name), nil
 	}
 }
 

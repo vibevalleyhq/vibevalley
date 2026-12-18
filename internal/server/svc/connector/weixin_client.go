@@ -39,7 +39,7 @@ func weixinHTTPFailure(label string, status int, body []byte) *connectorFailure 
 	case http.StatusTooManyRequests:
 		return &connectorFailure{
 			Kind:    connectorFailedRestricted,
-			Message: fmt.Sprintf("%s: 429", label),
+			Message: label + ": 429",
 		}
 	default:
 		return &connectorFailure{

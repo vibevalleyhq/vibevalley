@@ -527,7 +527,7 @@ func imageInlineToMediaKind(img markdown.Inline) protocol.BlockKind {
 		captionRaw = rawAlt
 	}
 	var caption *string
-	if captionRaw != "" && !(mediaKind != protocol.MediaKindImage && captionRaw == "media") {
+	if captionRaw != "" && (mediaKind == protocol.MediaKindImage || captionRaw != "media") {
 		c := captionRaw
 		caption = &c
 	}

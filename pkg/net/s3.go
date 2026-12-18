@@ -438,7 +438,7 @@ func (c *S3Client) sendSigned(ctx context.Context, method, canonicalURI string, 
 		if err != nil {
 			return nil, &HTTPError{Kind: HTTPErrTransport, Retryable: true, Cause: err}
 		}
-		if resp.StatusCode == 429 || resp.StatusCode == 500 || resp.StatusCode == 502 || resp.StatusCode == 503 || resp.StatusCode == 504 {
+		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusInternalServerError || resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusGatewayTimeout {
 			_, _ = io.Copy(io.Discard, resp.Body)
 			_ = resp.Body.Close()
 			return nil, &HTTPError{Kind: HTTPErrStatus, Status: resp.StatusCode, Retryable: true}

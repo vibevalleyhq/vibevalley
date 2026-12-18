@@ -729,11 +729,11 @@ func TestI18nLocalesAndRulesOrderKeys(t *testing.T) {
 		t.Fatalf("KeyBetween empty: got %q, %v", k1, err)
 	}
 	k2, err := KeyBetween(k1, "")
-	if err != nil || !(k1 < k2) {
+	if err != nil || (k1 >= k2) {
 		t.Fatalf("KeyBetween after: %q vs %q, err=%v", k1, k2, err)
 	}
 	mid, err := KeyBetween(k1, k2)
-	if err != nil || !(k1 < mid && mid < k2) {
+	if err != nil || (k1 >= mid || mid >= k2) {
 		t.Fatalf("KeyBetween mid: %q < %q < %q, err=%v", k1, mid, k2, err)
 	}
 

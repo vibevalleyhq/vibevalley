@@ -134,7 +134,7 @@ func (s *CoreSession) check(content []ContentBlock) error {
 
 func (s *CoreSession) steerInput(ctx context.Context, content []ContentBlock) error {
 	if !s.capabilities.Steer {
-		return UnsupportedError("steer", fmt.Sprintf("%s cannot inject input into a running turn; use queue", s.core.RuntimeID()))
+		return UnsupportedError("steer", s.core.RuntimeID()+" cannot inject input into a running turn; use queue")
 	}
 	if err := s.check(content); err != nil {
 		return err
@@ -656,7 +656,7 @@ func AbsolutePath(cwd, path string) string {
 func FileAsText(cwd, path string, lines *LineRange) (string, error) {
 	full := AbsolutePath(cwd, path)
 	if lines == nil {
-		return fmt.Sprintf("File: %s", full), nil
+		return "File: " + full, nil
 	}
 	data, err := os.ReadFile(full)
 	if err != nil {
@@ -732,7 +732,7 @@ func CheckCwd(cwd string) error {
 	}
 	info, err := os.Stat(cwd)
 	if err != nil || !info.IsDir() {
-		return UnsupportedError("cwd", fmt.Sprintf("%s is not a directory", cwd))
+		return UnsupportedError("cwd", cwd+" is not a directory")
 	}
 	return nil
 }

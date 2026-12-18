@@ -463,7 +463,7 @@ func (m *AgentflowModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		if kind, ok := m.NodeKinds[n.ID]; ok {
 			slot := agentKindColorSlot(kind)
 			col := ctx.Theme.SeriesColor(slot, ctx.Palette)
-			n.Styles = append(n.Styles, fmt.Sprintf("stroke:%s", col), "stroke-width:1.8")
+			n.Styles = append(n.Styles, "stroke:"+col, "stroke-width:1.8")
 		}
 	}
 	res := RenderFlowchart(m.Flow, ctx, nil)
@@ -938,10 +938,10 @@ func (m *eventModelingModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		if r%2 == 1 {
 			bg = ctx.Theme.Bg()
 		}
-		out.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="%s" fill="%s" stroke="%s" stroke-width="1"/>`,
-			Num(pad), Num(ry), Num(laneLabelW+gridW), Num(rowH), bg, ctx.Theme.Border()))
-		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" font-weight="600" fill="%s" dominant-baseline="central">%s</text>`,
-			Num(pad+10), Num(ry+rowH/2.0), Num(small), ctx.Theme.Muted(), EscText(lbl)))
+		fmt.Fprintf(&out, `<rect x="%s" y="%s" width="%s" height="%s" fill="%s" stroke="%s" stroke-width="1"/>`,
+			Num(pad), Num(ry), Num(laneLabelW+gridW), Num(rowH), bg, ctx.Theme.Border())
+		fmt.Fprintf(&out, `<text x="%s" y="%s" font-size="%s" font-weight="600" fill="%s" dominant-baseline="central">%s</text>`,
+			Num(pad+10), Num(ry+rowH/2.0), Num(small), ctx.Theme.Muted(), EscText(lbl))
 	}
 
 	// Relations (drawn under boxes)
@@ -964,8 +964,8 @@ func (m *eventModelingModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 			mx := (sx + ex) / 2.0
 			pathD := fmt.Sprintf("M %s %s C %s %s, %s %s, %s %s",
 				Num(sx), Num(sy), Num(mx), Num(sy), Num(mx), Num(ey), Num(ex), Num(ey))
-			out.WriteString(fmt.Sprintf(`<path d="%s" fill="none" stroke="%s" stroke-width="1.5"/>%s`,
-				pathD, ctx.Theme.Line(), Marker("arrow", ex, ey, ex-mx, 0, ctx.Theme.Line(), ctx.Theme.Bg())))
+			fmt.Fprintf(&out, `<path d="%s" fill="none" stroke="%s" stroke-width="1.5"/>%s`,
+				pathD, ctx.Theme.Line(), Marker("arrow", ex, ey, ex-mx, 0, ctx.Theme.Line(), ctx.Theme.Bg()))
 		}
 	}
 
@@ -973,16 +973,16 @@ func (m *eventModelingModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	for _, b := range m.boxes {
 		p := posByID[b.id]
 		fill := emColorForKind(ctx, b.kind)
-		out.WriteString(fmt.Sprintf(`<g class="pele-em-box pele-em-%s" data-id="%s">`, EscText(b.kind), EscText(b.id)))
-		out.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="%s" rx="6" fill="%s" fill-opacity="0.28" stroke="%s" stroke-width="1.5"/>`,
-			Num(p.x), Num(p.y), Num(p.w), Num(p.h), fill, ctx.Theme.Border()))
-		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" fill="%s">%s · %s</text>`,
-			Num(p.x+8), Num(p.y+15), Num(small*0.85), ctx.Theme.Muted(), EscText(b.id), EscText(strings.ToUpper(b.kind))))
-		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" font-weight="600" fill="%s">%s</text>`,
-			Num(p.x+8), Num(p.y+33), Num(small), ctx.Theme.Fg(), EscText(b.name)))
+		fmt.Fprintf(&out, `<g class="pele-em-box pele-em-%s" data-id="%s">`, EscText(b.kind), EscText(b.id))
+		fmt.Fprintf(&out, `<rect x="%s" y="%s" width="%s" height="%s" rx="6" fill="%s" fill-opacity="0.28" stroke="%s" stroke-width="1.5"/>`,
+			Num(p.x), Num(p.y), Num(p.w), Num(p.h), fill, ctx.Theme.Border())
+		fmt.Fprintf(&out, `<text x="%s" y="%s" font-size="%s" fill="%s">%s · %s</text>`,
+			Num(p.x+8), Num(p.y+15), Num(small*0.85), ctx.Theme.Muted(), EscText(b.id), EscText(strings.ToUpper(b.kind)))
+		fmt.Fprintf(&out, `<text x="%s" y="%s" font-size="%s" font-weight="600" fill="%s">%s</text>`,
+			Num(p.x+8), Num(p.y+33), Num(small), ctx.Theme.Fg(), EscText(b.name))
 		if b.dataRef != "" {
-			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" fill="%s">[%s]</text>`,
-				Num(p.x+8), Num(p.y+46), Num(small*0.78), ctx.Theme.Accent(), EscText(b.dataRef)))
+			fmt.Fprintf(&out, `<text x="%s" y="%s" font-size="%s" fill="%s">[%s]</text>`,
+				Num(p.x+8), Num(p.y+46), Num(small*0.78), ctx.Theme.Accent(), EscText(b.dataRef))
 		}
 		out.WriteString(`</g>`)
 	}
@@ -990,31 +990,31 @@ func (m *eventModelingModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	// Notes & Given / When / Then cards
 	cy := extraY
 	for _, n := range m.notes {
-		out.WriteString(fmt.Sprintf(`<g class="pele-em-note"><rect x="%s" y="%s" width="%s" height="28" rx="4" fill="%s" stroke="%s" stroke-dasharray="4 2"/>`,
-			Num(pad), Num(cy), Num(laneLabelW+gridW), ctx.Theme.Surface(), ctx.Theme.Border()))
-		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" fill="%s" dominant-baseline="central">Note (%s): %s</text></g>`,
-			Num(pad+10), Num(cy+14), Num(small), ctx.Theme.Fg(), EscText(n.targetID), EscText(n.body)))
+		fmt.Fprintf(&out, `<g class="pele-em-note"><rect x="%s" y="%s" width="%s" height="28" rx="4" fill="%s" stroke="%s" stroke-dasharray="4 2"/>`,
+			Num(pad), Num(cy), Num(laneLabelW+gridW), ctx.Theme.Surface(), ctx.Theme.Border())
+		fmt.Fprintf(&out, `<text x="%s" y="%s" font-size="%s" fill="%s" dominant-baseline="central">Note (%s): %s</text></g>`,
+			Num(pad+10), Num(cy+14), Num(small), ctx.Theme.Fg(), EscText(n.targetID), EscText(n.body))
 		cy += 36.0
 	}
 	for _, g := range m.gwts {
 		rows := 1 + len(g.given) + len(g.when) + len(g.then)
 		h := float64(rows)*18.0 + 16.0
-		out.WriteString(fmt.Sprintf(`<g class="pele-em-gwt"><rect x="%s" y="%s" width="%s" height="%s" rx="6" fill="%s" stroke="%s"/>`,
-			Num(pad), Num(cy), Num(laneLabelW+gridW), Num(h), ctx.Theme.Surface(), ctx.Theme.Border()))
+		fmt.Fprintf(&out, `<g class="pele-em-gwt"><rect x="%s" y="%s" width="%s" height="%s" rx="6" fill="%s" stroke="%s"/>`,
+			Num(pad), Num(cy), Num(laneLabelW+gridW), Num(h), ctx.Theme.Surface(), ctx.Theme.Border())
 		ty := cy + 18.0
-		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" font-weight="700" fill="%s">Given / When / Then (%s)</text>`,
-			Num(pad+10), Num(ty), Num(small), ctx.Theme.Fg(), EscText(g.targetID)))
+		fmt.Fprintf(&out, `<text x="%s" y="%s" font-size="%s" font-weight="700" fill="%s">Given / When / Then (%s)</text>`,
+			Num(pad+10), Num(ty), Num(small), ctx.Theme.Fg(), EscText(g.targetID))
 		ty += 18.0
 		for _, s := range g.given {
-			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" fill="%s">Given %s</text>`, Num(pad+18), Num(ty), Num(small*0.92), ctx.Theme.Muted(), EscText(s)))
+			fmt.Fprintf(&out, `<text x="%s" y="%s" font-size="%s" fill="%s">Given %s</text>`, Num(pad+18), Num(ty), Num(small*0.92), ctx.Theme.Muted(), EscText(s))
 			ty += 18.0
 		}
 		for _, s := range g.when {
-			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" fill="%s">When %s</text>`, Num(pad+18), Num(ty), Num(small*0.92), ctx.Theme.Fg(), EscText(s)))
+			fmt.Fprintf(&out, `<text x="%s" y="%s" font-size="%s" fill="%s">When %s</text>`, Num(pad+18), Num(ty), Num(small*0.92), ctx.Theme.Fg(), EscText(s))
 			ty += 18.0
 		}
 		for _, s := range g.then {
-			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" fill="%s">Then %s</text>`, Num(pad+18), Num(ty), Num(small*0.92), ctx.Theme.Accent(), EscText(s)))
+			fmt.Fprintf(&out, `<text x="%s" y="%s" font-size="%s" fill="%s">Then %s</text>`, Num(pad+18), Num(ty), Num(small*0.92), ctx.Theme.Accent(), EscText(s))
 			ty += 18.0
 		}
 		out.WriteString(`</g>`)

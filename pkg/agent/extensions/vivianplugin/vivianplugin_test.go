@@ -372,14 +372,12 @@ export default function (vivian: any) {
 	tool := pConc.Tools()[0]
 	var wg sync.WaitGroup
 	for range 16 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			res := tool.Execute(ctx, json.RawMessage(`{}`), nil)
 			if res.IsError {
 				t.Errorf("concurrent execute failed: %s", res.Text)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	final := tool.Execute(ctx, json.RawMessage(`{}`), nil)

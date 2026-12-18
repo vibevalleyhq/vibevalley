@@ -132,9 +132,10 @@ func IsDocumentFilename(name string) bool {
 // DocumentExtBadge returns a compact uppercase badge (e.g. "PDF · 1.2 MB" or "DOCX") for document attachments.
 func DocumentExtBadge(name string, size int64) string {
 	ext := strings.ToUpper(strings.TrimPrefix(filepath.Ext(strings.TrimSpace(name)), "."))
-	if ext == "" {
+	switch ext {
+	case "":
 		ext = "DOC"
-	} else if ext == "MARKDOWN" {
+	case "MARKDOWN":
 		ext = "MD"
 	}
 	if size > 0 {

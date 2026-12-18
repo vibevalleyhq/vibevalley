@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -1043,7 +1044,7 @@ func (pg *Page) renderConnectorOutboxPolicyCard(s *shell.Shell, p design.Palette
 						if cfg.MaxPending == v {
 							tone = design.ButtonSecondary
 						}
-						design.ActionButton(fmt.Sprintf("%d", v), tone, p).
+						design.ActionButton(strconv.FormatInt(v, 10), tone, p).
 							Label(fmt.Sprintf("connector-outbox-cap-%d", v)).
 							Disabled(saving).
 							Style(style.Height(24), style.PaddingX(8)).
@@ -1170,9 +1171,9 @@ func (pg *Page) renderExternalConnectorsCard(
 						if st.Channel != nil && *st.Channel != "" {
 							bound = *st.Channel
 						}
-						hint := fmt.Sprintf("Credentials saved · Bound channel #%s", bound)
+						hint := "Credentials saved · Bound channel #" + bound
 						if zh {
-							hint = fmt.Sprintf("凭证已安全收起 · 当前绑定频道 #%s", bound)
+							hint = "凭证已安全收起 · 当前绑定频道 #" + bound
 						}
 						design.Text(hint, design.RoleMuted, p)
 						myui.Row().Label("connector-stage-connected-"+cid).Style(style.Gap(8), style.Align(style.Center)).Children(func() {

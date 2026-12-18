@@ -406,16 +406,17 @@ func TestSessionsSidebarScopesSortGroupingAndOlderToggle(t *testing.T) {
 	costLow := protocol.JsNumber(0.5)
 	costHigh := protocol.JsNumber(9.9)
 	list := make([]protocol.SessionView, 0, 11)
-	for i := 0; i < 11; i++ {
+	for i := range 11 {
 		repo := repoA
 		if i%2 == 1 {
 			repo = repoB
 		}
 		phase := protocol.PhaseKindDone
 		cost := &costLow
-		if i == 0 {
+		switch i {
+		case 0:
 			phase = protocol.PhaseKindWorking
-		} else if i == 1 {
+		case 1:
 			phase = protocol.PhaseKindFailed
 			cost = &costHigh
 		}

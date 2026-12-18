@@ -673,11 +673,11 @@ func (h *gatewayHandler) handleSlice(w http.ResponseWriter, r *http.Request, nam
 	}
 	kind, ok := protocol.ParseSliceKind(name)
 	if !ok {
-		h.writeAPIError(w, r, protocol.NewApiError(protocol.BizCodeRouteNotFound, fmt.Sprintf("unknown slice %s", name)))
+		h.writeAPIError(w, r, protocol.NewApiError(protocol.BizCodeRouteNotFound, "unknown slice "+name))
 		return
 	}
 	if h.server == nil || h.server.Feed() == nil {
-		h.writeAPIError(w, r, protocol.NewApiError(protocol.BizCodeServiceUnavailable, fmt.Sprintf("slice stream unavailable for %s", name)))
+		h.writeAPIError(w, r, protocol.NewApiError(protocol.BizCodeServiceUnavailable, "slice stream unavailable for "+name))
 		return
 	}
 	sf := h.server.Feed()
@@ -686,7 +686,7 @@ func (h *gatewayHandler) handleSlice(w http.ResponseWriter, r *http.Request, nam
 	if wantsJSON {
 		snap, found := h.snapshotForCaller(r.Context(), caller, sf, kind)
 		if !found {
-			h.writeAPIError(w, r, protocol.NewApiError(protocol.BizCodeServiceUnavailable, fmt.Sprintf("slice snapshot unavailable for %s", name)))
+			h.writeAPIError(w, r, protocol.NewApiError(protocol.BizCodeServiceUnavailable, "slice snapshot unavailable for "+name))
 			return
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -698,7 +698,7 @@ func (h *gatewayHandler) handleSlice(w http.ResponseWriter, r *http.Request, nam
 	afterSeq, hasAfter := parseAfterSeq(r)
 	ch, unsub, subOK := sf.SubscribeKind(kind)
 	if !subOK {
-		h.writeAPIError(w, r, protocol.NewApiError(protocol.BizCodeServiceUnavailable, fmt.Sprintf("slice stream unavailable for %s", name)))
+		h.writeAPIError(w, r, protocol.NewApiError(protocol.BizCodeServiceUnavailable, "slice stream unavailable for "+name))
 		return
 	}
 	defer unsub()

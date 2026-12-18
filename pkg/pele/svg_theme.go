@@ -350,11 +350,11 @@ func isValidFontFamilyList(list string) bool {
 		} else {
 			for idx, c := range p {
 				if idx == 0 {
-					if !(unicode.IsLetter(c) || unicode.IsDigit(c) || c == '_' || c == '-') {
+					if !unicode.IsLetter(c) && !unicode.IsDigit(c) && c != '_' && c != '-' {
 						return false
 					}
 				} else {
-					if !(unicode.IsLetter(c) || unicode.IsDigit(c) || c == '_' || c == ' ' || c == '.' || c == '-') {
+					if !unicode.IsLetter(c) && !unicode.IsDigit(c) && c != '_' && c != ' ' && c != '.' && c != '-' {
 						return false
 					}
 				}
@@ -664,9 +664,10 @@ func safeColor(raw string) (string, bool) {
 	}
 	depth := 0
 	for _, ch := range color {
-		if ch == '(' {
+		switch ch {
+		case '(':
 			depth++
-		} else if ch == ')' {
+		case ')':
 			depth--
 			if depth < 0 {
 				return "", false
@@ -791,7 +792,7 @@ func BuildPaletteOverrides(dt DiagramType, vars *ThemeVariables) PaletteOverride
 		if !ok {
 			continue
 		}
-		style.WriteString(fmt.Sprintf(";--pele-series-%d:%s", i+1, color))
+		fmt.Fprintf(&style, ";--pele-series-%d:%s", i+1, color)
 		out.Inks[i] = InkToneFor(";fill:"+color, "")
 		out.Colors[i] = color
 	}

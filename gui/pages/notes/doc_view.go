@@ -383,7 +383,7 @@ func renderNotesKeyedDocBlocks(
 	treeRoot := myui.Column().
 		Label("blockeditor-tree").
 		Style(style.Width(style.Percent(100)), style.Gap(0))
-	treeRoot = bizblock.AttachSelectableTree(treeRoot, hitReg, false).
+	bizblock.AttachSelectableTree(treeRoot, hitReg, false).
 		OnKey(func(k myui.KeyEvent) bool {
 			if k.Mods&(myui.Cmd|myui.Ctrl) != 0 && k.Key == myui.KeyA {
 				if c := myui.Current(); c != nil && c.FocusTakesText() {
@@ -659,7 +659,7 @@ func (st *Page) generateAIImage(s *shell.Shell, noteID, blockID, prompt string) 
 	if prompt == "" {
 		return
 	}
-	reqID := fmt.Sprintf("note-img-%s", blockID)
+	reqID := "note-img-" + blockID
 	applyGenerated := func(src string) {
 		st.mu.Lock()
 		prev := cloneDocBlocksSlice(st.DocBlocks)

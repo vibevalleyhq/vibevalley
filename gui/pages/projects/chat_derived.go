@@ -47,9 +47,10 @@ func computeSessionDerivedSnapshot(events []protocol.SessionEvent, sig string) *
 	telemetry := ComputeChatTelemetry(merged, 200_000)
 	eventWorking := false
 	for _, ev := range merged {
-		if ev.Type == protocol.SessionEventTypeRunStart {
+		switch ev.Type {
+		case protocol.SessionEventTypeRunStart:
 			eventWorking = true
-		} else if ev.Type == protocol.SessionEventTypeRunEnd || ev.Type == protocol.SessionEventTypeRunError {
+		case protocol.SessionEventTypeRunEnd, protocol.SessionEventTypeRunError:
 			eventWorking = false
 		}
 	}
@@ -114,29 +115,6 @@ func (pg *Page) sessionDerivedForEvents(sessionID string, events []protocol.Sess
 		}
 		pg.mu.Unlock()
 	}
-	return derived
-}
-
-func (pg *Page) sessionDerivedByID(sessionID string) *sessionDerivedSnapshot {
-	if pg == nil || sessionID == "" {
-		return computeSessionDerivedSnapshot(nil, "0")
-	}
-	pg.mu.Lock()
-	raw := pg.SessionEvents[sessionID]
-	sig := sessionEventsSignature(raw)
-	if cached := pg.SessionDerived[sessionID]; cached != nil && cached.sig == sig {
-		pg.mu.Unlock()
-		return cached
-	}
-	events := append([]protocol.SessionEvent(nil), raw...)
-	pg.mu.Unlock()
-
-	derived := computeSessionDerivedSnapshot(events, sig)
-	pg.mu.Lock()
-	if sessionEventsSignature(pg.SessionEvents[sessionID]) == sig {
-		pg.storeSessionDerivedLocked(sessionID, derived)
-	}
-	pg.mu.Unlock()
 	return derived
 }
 

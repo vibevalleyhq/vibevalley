@@ -119,8 +119,8 @@ func TestStepInspectorTabsCopyAndTargets(t *testing.T) {
 	row := toolEntry.Row
 	row.HasMeta = true
 	row.Meta = protocol.TrajectoryStepMeta{
-		Seq: 3, ToolName: sp("bash"), ArgSummary: sp("go test ./..."), ResultSummary: sp("FAIL pkg/a"),
-		ReadableInput: sp("$ go test ./..."), Target: &protocol.ToolTarget{Path: "pkg/a/a_test.go", Line: i64p(12), CanDiff: true},
+		Seq: 3, ToolName: new("bash"), ArgSummary: new("go test ./..."), ResultSummary: new("FAIL pkg/a"),
+		ReadableInput: new("$ go test ./..."), Target: &protocol.ToolTarget{Path: "pkg/a/a_test.go", Line: new(int64(12)), CanDiff: true},
 	}
 	row.HasTiming, row.DurationMs = true, 2000
 	userRow := groups[len(groups)-1].Rows[0]
@@ -222,10 +222,10 @@ func TestSubagentProgressNestedThreads(t *testing.T) {
 		{Step: "run tests", Status: protocol.SubagentStepStatusPending},
 	}
 	sum := bizt.SubagentSummary{
-		Run: "r1", RootThreadId: "root", DisconnectedAt: i64p(1_000),
+		Run: "r1", RootThreadId: "root", DisconnectedAt: new(int64(1_000)),
 		Threads: []protocol.SubagentThread{
-			{ThreadId: "a", Task: sp("explore repo"), Status: st(protocol.SubagentStatusRunning), Steps: &steps, UpdatedAt: 1_000, LastActivity: sp("reading main.go"), ParentThreadId: sp("root")},
-			{ThreadId: "b", AgentName: sp("fixer"), ParentThreadId: sp("a"), Status: st(protocol.SubagentStatusErrored), UpdatedAt: 1_000, LastActivity: sp("compile failed")},
+			{ThreadId: "a", Task: new("explore repo"), Status: st(protocol.SubagentStatusRunning), Steps: &steps, UpdatedAt: 1_000, LastActivity: new("reading main.go"), ParentThreadId: new("root")},
+			{ThreadId: "b", AgentName: new("fixer"), ParentThreadId: new("a"), Status: st(protocol.SubagentStatusErrored), UpdatedAt: 1_000, LastActivity: new("compile failed")},
 		},
 		Waits: []protocol.SubagentWait{{ThreadId: "root", CallId: "k", Targets: []string{"a"}}},
 	}

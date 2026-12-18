@@ -515,7 +515,7 @@ func renderScatter(spec *ChartSpec, scatter *ScatterSpec, isBubble bool, ctx dra
 			sink.circle(px, py, r, paintFill(color).withFillOpacity(fillOp).withStroke(color, 1.4))
 			xStr := FormatValue(pt.X, spec.XAxis.Format, spec.XAxis.CurrencySymbol, spec.XAxis.Decimals)
 			yStr := FormatValue(pt.Y, spec.YAxis.Format, spec.YAxis.CurrencySymbol, spec.YAxis.Decimals)
-			cat := fmt.Sprintf("x: %s", xStr)
+			cat := "x: " + xStr
 			if pt.Label != nil && strings.TrimSpace(*pt.Label) != "" {
 				cat = *pt.Label
 			}
@@ -524,7 +524,7 @@ func renderScatter(spec *ChartSpec, scatter *ScatterSpec, isBubble bool, ctx dra
 			if pt.Size != nil {
 				sz := *pt.Size
 				delta = &sz
-				fd := fmt.Sprintf("size: %s", FormatValue(sz, FormatNumber, nil, nil))
+				fd := "size: " + FormatValue(sz, FormatNumber, nil, nil)
 				formattedDelta = &fd
 			}
 			hitMap.Points = append(hitMap.Points, ChartPointHit{

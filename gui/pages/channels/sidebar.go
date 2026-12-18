@@ -311,7 +311,7 @@ func renderVisibleSidebarChannels(
 				pg.renderChannelListItem(s, p, it, agents, summary, mentionsByChannel[it.Id], it.Id == activeID)
 			},
 		).RowHeight(channelRowHeight).RowStyle(channelListRowStyle).Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0))
-		chanList.Element.TrackScroll(s.ScrollState("channels:sidebar:list"))
+		chanList.TrackScroll(s.ScrollState("channels:sidebar:list"))
 	})
 }
 

@@ -514,7 +514,7 @@ func validateRequiredArgs(schemaRaw, argsRaw json.RawMessage) string {
 		}
 	}
 	if len(missing) > 0 {
-		return fmt.Sprintf("missing required argument(s): %s", strings.Join(missing, ", "))
+		return "missing required argument(s): " + strings.Join(missing, ", ")
 	}
 	return ""
 }

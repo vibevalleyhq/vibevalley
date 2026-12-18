@@ -85,7 +85,7 @@ func LoadDir(ctx context.Context, dir string, host HostConfig) (*Plugin, error) 
 // LoadSource loads an in-memory Vivian JS/TS plugin source (useful for tests or embedded plugins).
 func LoadSource(ctx context.Context, manifest Manifest, source string, host HostConfig) (*Plugin, error) {
 	if strings.TrimSpace(manifest.Name) == "" {
-		return nil, fmt.Errorf("vivianplugin: manifest name is required")
+		return nil, errors.New("vivianplugin: manifest name is required")
 	}
 	if strings.TrimSpace(manifest.Entry) == "" {
 		manifest.Entry = "index.ts"
@@ -329,7 +329,7 @@ func (p *Plugin) buildVivianAPI(host HostConfig, kv KVStore) (moejs.Value, error
 			return moejs.Undefined(), fmt.Errorf("capability %q not granted", CapTools)
 		}
 		if len(args) == 0 || !args[0].IsObject() {
-			return moejs.Undefined(), fmt.Errorf("vivian.registerTool expects an object")
+			return moejs.Undefined(), errors.New("vivian.registerTool expects an object")
 		}
 		rt := p.sb.Runtime()
 		obj := args[0]
@@ -343,7 +343,7 @@ func (p *Plugin) buildVivianAPI(host HostConfig, kv KVStore) (moejs.Value, error
 
 		name := strings.TrimSpace(nameVal.String())
 		if name == "" || nameVal.IsUndefined() {
-			return moejs.Undefined(), fmt.Errorf("vivian.registerTool: tool name is required")
+			return moejs.Undefined(), errors.New("vivian.registerTool: tool name is required")
 		}
 		if execVal.IsUndefined() || execVal.IsNull() {
 			return moejs.Undefined(), fmt.Errorf("vivian.registerTool(%q): execute function is required", name)
@@ -379,7 +379,7 @@ func (p *Plugin) buildVivianAPI(host HostConfig, kv KVStore) (moejs.Value, error
 			return moejs.Undefined(), fmt.Errorf("capability %q not granted", CapSections)
 		}
 		if len(args) == 0 || !args[0].IsObject() {
-			return moejs.Undefined(), fmt.Errorf("vivian.addSection expects an object")
+			return moejs.Undefined(), errors.New("vivian.addSection expects an object")
 		}
 		rt := p.sb.Runtime()
 		obj := args[0]
@@ -408,7 +408,7 @@ func (p *Plugin) buildVivianAPI(host HostConfig, kv KVStore) (moejs.Value, error
 			return moejs.Undefined(), fmt.Errorf("capability %q not granted", CapCommands)
 		}
 		if len(args) == 0 || !args[0].IsObject() {
-			return moejs.Undefined(), fmt.Errorf("vivian.registerCommand expects an object")
+			return moejs.Undefined(), errors.New("vivian.registerCommand expects an object")
 		}
 		rt := p.sb.Runtime()
 		obj := args[0]
@@ -421,7 +421,7 @@ func (p *Plugin) buildVivianAPI(host HostConfig, kv KVStore) (moejs.Value, error
 		}
 		name := strings.TrimPrefix(strings.TrimSpace(nameVal.String()), "/")
 		if name == "" || nameVal.IsUndefined() {
-			return moejs.Undefined(), fmt.Errorf("vivian.registerCommand: name is required")
+			return moejs.Undefined(), errors.New("vivian.registerCommand: name is required")
 		}
 		if runVal.IsUndefined() || runVal.IsNull() {
 			return moejs.Undefined(), fmt.Errorf("vivian.registerCommand(%q): run function is required", name)
@@ -448,7 +448,7 @@ func (p *Plugin) buildVivianAPI(host HostConfig, kv KVStore) (moejs.Value, error
 			return moejs.Undefined(), fmt.Errorf("capability %q not granted", CapHooks)
 		}
 		if len(args) < 2 {
-			return moejs.Undefined(), fmt.Errorf("vivian.on(event, handler) requires 2 arguments")
+			return moejs.Undefined(), errors.New("vivian.on(event, handler) requires 2 arguments")
 		}
 		event := strings.TrimSpace(args[0].String())
 		switch event {

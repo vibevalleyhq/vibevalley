@@ -10,12 +10,10 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	mymd "github.com/egoist/mygo/ui/markdown"
 	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -1001,23 +999,4 @@ func renderNotesBaseEmbedDocBlock(p design.Palette, s *shell.Shell, st *Page, cu
 			})
 		}
 	})
-}
-
-func renderNotesRichInlineTextPlaceholder(p design.Palette, s *shell.Shell, st *Page, txt, placeholder string) {
-	if strings.TrimSpace(txt) == "" && placeholder != "" {
-		design.Text(placeholder, design.RoleBody, p, style.TextColor(p.Faint), style.LineHeight(1.6))
-		return
-	}
-	if strings.ContainsAny(txt, "*`[") || strings.Contains(txt, "\n") {
-		opts := widgets.PapertrailsMarkdownOptions(p)
-		if st != nil && st.OnOpenMarkdownLink != nil {
-			cb := st.OnOpenMarkdownLink
-			opts.OnLink = func(url string) { cb(s, url) }
-		}
-		mymd.View(txt, opts).
-			IgnoreInput(true).
-			Style(style.Width(style.Percent(100)))
-		return
-	}
-	design.Text(txt, design.RoleBody, p, style.LineHeight(1.6))
 }

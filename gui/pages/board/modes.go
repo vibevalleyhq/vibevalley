@@ -349,27 +349,16 @@ func (pg *Page) renderBoardListPersistent(s *shell.Shell, p design.Palette, ex *
 			style.MinHeight(0),
 			style.Width(style.Percent(100)),
 		)
-	listEl.Element.TrackScroll(s.ScrollState("board:list"))
-}
-
-func (pg *Page) renderBoardSchedule(
-	s *shell.Shell,
-	p design.Palette,
-	board *protocol.BoardSlice,
-	_ []protocol.Issue,
-	selectedID protocol.IssueId,
-) {
-	pg.renderBoardTimelineGantt(s, p, board, selectedID)
+	listEl.TrackScroll(s.ScrollState("board:list"))
 }
 
 func (pg *Page) renderBoardCalendar(
 	s *shell.Shell,
 	p design.Palette,
 	board *protocol.BoardSlice,
-	issues []protocol.Issue,
 	selectedID protocol.IssueId,
 ) {
-	pg.renderBoardCalendarGrid(s, p, pg.boardState(), board, issues, selectedID)
+	pg.renderBoardCalendarGrid(s, p, pg.boardState(), board, selectedID)
 }
 
 func computePulseCounts(issues []protocol.Issue, nowMs int64) bizboard.PulseCounts {
@@ -531,10 +520,9 @@ func (pg *Page) renderBoardCalendarGrid(
 	p design.Palette,
 	ex *boardUIState,
 	board *protocol.BoardSlice,
-	issues []protocol.Issue,
 	selectedID protocol.IssueId,
 ) {
-	issues, _ = pg.effectiveBoardSnap(s, board)
+	issues, _ := pg.effectiveBoardSnap(s, board)
 	now := myui.Current().Now()
 	pg.extraMu.Lock()
 	ext := ensureBoardExtLocked(ex)

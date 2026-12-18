@@ -1057,7 +1057,7 @@ func validateCustomURL(raw string) error {
 		return NewToolInvalidInputError("URL rejected: missing host")
 	}
 	if addr, parseErr := netip.ParseAddr(host); parseErr == nil && !addr.Unmap().IsLoopback() && kitnet.IsForbiddenIP(addr) {
-		return NewToolPermissionDeniedError(fmt.Sprintf("URL rejected by SSRF guard: forbidden IP %s", addr.String()))
+		return NewToolPermissionDeniedError("URL rejected by SSRF guard: forbidden IP " + addr.String())
 	}
 	return nil
 }

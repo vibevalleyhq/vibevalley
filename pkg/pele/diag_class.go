@@ -556,11 +556,9 @@ func (db *ClassDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	for ni, ns := range db.Namespaces {
 		c := &cnodes[ni]
 		lbl := LayoutLabel(ns, false, ctx.Measurer, size, 300.0, TextStyleBold, nil, nil)
-		content.WriteString(fmt.Sprintf(
-			`<g class="pele-cluster" data-id="%s"><rect %s rx="4" fill="%s" fill-opacity="0.4" stroke="%s"/>%s</g>`,
+		fmt.Fprintf(&content, `<g class="pele-cluster" data-id="%s"><rect %s rx="4" fill="%s" fill-opacity="0.4" stroke="%s"/>%s</g>`,
 			EscText(ns), RectBox(c.X-c.W/2.0, c.Y-c.H/2.0, c.W, c.H), ctx.Theme.SurfaceAlt(), ctx.Theme.Border(),
-			LabelSVG(&lbl, c.X, c.Y-c.H/2.0+lbl.Height/2.0+6.0, fmt.Sprintf(` fill="%s"`, ctx.Theme.Muted()), ctx.Theme, nil),
-		))
+			LabelSVG(&lbl, c.X, c.Y-c.H/2.0+lbl.Height/2.0+6.0, fmt.Sprintf(` fill="%s"`, ctx.Theme.Muted()), ctx.Theme, nil))
 	}
 
 	// Relations
@@ -577,11 +575,10 @@ func (db *ClassDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		if rel.Dashed {
 			dashAttr = ` stroke-dasharray="4 3"`
 		}
-		edgesOut.WriteString(fmt.Sprintf(`<g class="pele-edge" data-id="class-rel-%d"><path d="%s"%s/>%s%s</g>`,
+		fmt.Fprintf(&edgesOut, `<g class="pele-edge" data-id="class-rel-%d"><path d="%s"%s/>%s%s</g>`,
 			i, path.D, dashAttr,
 			classMarkerSVG(rel.End1, path.SX, path.SY, path.SDX, path.SDY, ctx.Theme),
-			classMarkerSVG(rel.End2, path.EX, path.EY, path.EDX, path.EDY, ctx.Theme),
-		))
+			classMarkerSVG(rel.End2, path.EX, path.EY, path.EDX, path.EDY, ctx.Theme))
 		if relLabels[i].Width > 0 {
 			labelsOut.WriteString(EdgeLabelSVG(fmt.Sprintf("class-rel-%d", i), &relLabels[i], ce.LabelX, ce.LabelY, "", ctx.Theme, ctx.Icons))
 		}
@@ -589,7 +586,7 @@ func (db *ClassDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	for i := len(db.Relations); i < len(cedges); i++ {
 		if len(cedges[i].Route) >= 6 {
 			path := RoutePath(cedges[i].Route, "", 0, 0, nil, nil)
-			edgesOut.WriteString(fmt.Sprintf(`<g class="pele-edge"><path d="%s" stroke-dasharray="3 3"/></g>`, path.D))
+			fmt.Fprintf(&edgesOut, `<g class="pele-edge"><path d="%s" stroke-dasharray="3 3"/></g>`, path.D)
 		}
 	}
 	AppendEdgeLayers(&content, "", edgesOut.String(), "", labelsOut.String(), &memberSize, ctx.Theme)
@@ -602,8 +599,8 @@ func (db *ClassDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		m := &metrics[i]
 		x0, y0 := -m.w/2.0, -m.h/2.0
 		var box strings.Builder
-		box.WriteString(fmt.Sprintf(`<rect %s%s fill="%s" stroke="%s"%s/>`,
-			RectBox(x0, y0, m.w, m.h), ctx.Theme.RoundedStandalone(), ctx.Theme.Surface(), ctx.Theme.Border(), m.style.Shape))
+		fmt.Fprintf(&box, `<rect %s%s fill="%s" stroke="%s"%s/>`,
+			RectBox(x0, y0, m.w, m.h), ctx.Theme.RoundedStandalone(), ctx.Theme.Surface(), ctx.Theme.Border(), m.style.Shape)
 		curY := y0 + 6.0
 		for ai := range m.annLbls {
 			box.WriteString(LabelSVG(&m.annLbls[ai], 0, curY+m.annLbls[ai].Height/2.0, fmt.Sprintf(` fill="%s"`, ctx.Theme.Muted()), ctx.Theme, nil))
@@ -612,7 +609,7 @@ func (db *ClassDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		box.WriteString(LabelSVG(&m.titleLbl, 0, curY+m.titleLbl.Height/2.0, m.style.Text, ctx.Theme, ctx.Icons))
 		curY = y0 + m.headH
 		if m.membersH > 0 {
-			box.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s"/>`, Num(x0), Num(curY), Num(x0+m.w), Num(curY), ctx.Theme.Border()))
+			fmt.Fprintf(&box, `<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s"/>`, Num(x0), Num(curY), Num(x0+m.w), Num(curY), ctx.Theme.Border())
 			my := curY + 6.0
 			for mi := range m.memberLbls {
 				box.WriteString(LeftLabelSVG(&m.memberLbls[mi], x0+10.0, my, "", ctx.Theme))
@@ -621,7 +618,7 @@ func (db *ClassDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 			curY += m.membersH
 		}
 		if m.methodsH > 0 {
-			box.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s"/>`, Num(x0), Num(curY), Num(x0+m.w), Num(curY), ctx.Theme.Border()))
+			fmt.Fprintf(&box, `<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s"/>`, Num(x0), Num(curY), Num(x0+m.w), Num(curY), ctx.Theme.Border())
 			my := curY + 6.0
 			for mi := range m.methodLbls {
 				box.WriteString(LeftLabelSVG(&m.methodLbls[mi], x0+10.0, my, "", ctx.Theme))
@@ -632,18 +629,18 @@ func (db *ClassDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		if cls.Link != "" {
 			inner = Linked(inner, cls.Link, cls.ID, &links, ctx.Options, "")
 		}
-		nodesOut.WriteString(fmt.Sprintf(`<g class="pele-node pele-class" data-id="%s" %s>%s</g>`,
-			EscText(cls.ID), TranslateAttr(c.X, c.Y), inner))
+		fmt.Fprintf(&nodesOut, `<g class="pele-node pele-class" data-id="%s" %s>%s</g>`,
+			EscText(cls.ID), TranslateAttr(c.X, c.Y), inner)
 	}
 
 	// Notes
 	for i, note := range db.Notes {
 		c := &cnodes[noteStartIdx+i]
-		nodesOut.WriteString(fmt.Sprintf(`<g class="pele-note" data-id="%s" %s><rect %s rx="3" fill="%s" stroke="%s"/>%s</g>`,
+		fmt.Fprintf(&nodesOut, `<g class="pele-note" data-id="%s" %s><rect %s rx="3" fill="%s" stroke="%s"/>%s</g>`,
 			EscText(note.ID), TranslateAttr(c.X, c.Y), RectBox(-c.W/2.0, -c.H/2.0, c.W, c.H),
-			ctx.Theme.SurfaceAlt(), ctx.Theme.Border(), LabelSVG(&noteLabels[i], 0, 0, "", ctx.Theme, ctx.Icons)))
+			ctx.Theme.SurfaceAlt(), ctx.Theme.Border(), LabelSVG(&noteLabels[i], 0, 0, "", ctx.Theme, ctx.Icons))
 	}
-	content.WriteString(fmt.Sprintf(`<g class="pele-nodes">%s</g>`, nodesOut.String()))
+	fmt.Fprintf(&content, `<g class="pele-nodes">%s</g>`, nodesOut.String())
 
 	return ctx.Finish("class", framed.Width, framed.Height, size, Accessible{AccTitle: db.AccTitle, AccDescr: db.AccDescr}, content.String(), links), nil
 }
@@ -1088,11 +1085,10 @@ func (db *ErDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		if !rel.Identifying {
 			dashAttr = ` stroke-dasharray="4 3"`
 		}
-		edgesOut.WriteString(fmt.Sprintf(`<g class="pele-edge" data-id="er-rel-%d"><path d="%s"%s/>%s%s</g>`,
+		fmt.Fprintf(&edgesOut, `<g class="pele-edge" data-id="er-rel-%d"><path d="%s"%s/>%s%s</g>`,
 			i, path.D, dashAttr,
 			erCardMarker(rel.CardA, path.SX, path.SY, path.SDX, path.SDY, ctx.Theme),
-			erCardMarker(rel.CardB, path.EX, path.EY, path.EDX, path.EDY, ctx.Theme),
-		))
+			erCardMarker(rel.CardB, path.EX, path.EY, path.EDX, path.EDY, ctx.Theme))
 		if relLabels[i].Width > 0 {
 			labelsOut.WriteString(EdgeLabelSVG(fmt.Sprintf("er-rel-%d", i), &relLabels[i], ce.LabelX, ce.LabelY, "", ctx.Theme, ctx.Icons))
 		}
@@ -1105,30 +1101,30 @@ func (db *ErDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		b := &boxes[i]
 		x0, y0 := -b.w/2.0, -b.h/2.0
 		var box strings.Builder
-		box.WriteString(fmt.Sprintf(`<rect %s%s fill="%s" stroke="%s"%s/>`,
-			RectBox(x0, y0, b.w, b.h), ctx.Theme.RoundedStandalone(), ctx.Theme.Surface(), ctx.Theme.Border(), b.style.Shape))
+		fmt.Fprintf(&box, `<rect %s%s fill="%s" stroke="%s"%s/>`,
+			RectBox(x0, y0, b.w, b.h), ctx.Theme.RoundedStandalone(), ctx.Theme.Surface(), ctx.Theme.Border(), b.style.Shape)
 		box.WriteString(LabelSVG(&b.titleLbl, 0, y0+b.headH/2.0, b.style.Text, ctx.Theme, ctx.Icons))
 		for ri, attr := range ent.Attributes {
 			ry := y0 + b.headH + float64(ri)*b.rowH
 			if ri%2 == 1 {
-				box.WriteString(fmt.Sprintf(`<rect %s fill="%s" fill-opacity="0.45"/>`, RectBox(x0+1, ry, b.w-2, b.rowH), ctx.Theme.SurfaceAlt()))
+				fmt.Fprintf(&box, `<rect %s fill="%s" fill-opacity="0.45"/>`, RectBox(x0+1, ry, b.w-2, b.rowH), ctx.Theme.SurfaceAlt())
 			}
-			box.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-opacity="0.5"/>`,
-				Num(x0), Num(ry), Num(x0+b.w), Num(ry), ctx.Theme.Border()))
+			fmt.Fprintf(&box, `<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-opacity="0.5"/>`,
+				Num(x0), Num(ry), Num(x0+b.w), Num(ry), ctx.Theme.Border())
 			ty := ry + b.rowH/2.0 + attrSize*0.35
-			box.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" fill="%s">%s</text>`,
-				Num(x0+10.0), Num(ty), Num(attrSize), ctx.Theme.Muted(), Esc(attr.Type)))
-			box.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s">%s</text>`,
-				Num(x0+20.0+b.colTypeW), Num(ty), Num(attrSize), Esc(attr.Name)))
+			fmt.Fprintf(&box, `<text x="%s" y="%s" font-size="%s" fill="%s">%s</text>`,
+				Num(x0+10.0), Num(ty), Num(attrSize), ctx.Theme.Muted(), Esc(attr.Type))
+			fmt.Fprintf(&box, `<text x="%s" y="%s" font-size="%s">%s</text>`,
+				Num(x0+20.0+b.colTypeW), Num(ty), Num(attrSize), Esc(attr.Name))
 			if len(attr.Keys) > 0 {
-				box.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" font-weight="bold" text-anchor="end" fill="%s">%s</text>`,
-					Num(x0+b.w-10.0), Num(ty), Num(attrSize-1.0), ctx.Theme.Accent(), Esc(strings.Join(attr.Keys, ","))))
+				fmt.Fprintf(&box, `<text x="%s" y="%s" font-size="%s" font-weight="bold" text-anchor="end" fill="%s">%s</text>`,
+					Num(x0+b.w-10.0), Num(ty), Num(attrSize-1.0), ctx.Theme.Accent(), Esc(strings.Join(attr.Keys, ",")))
 			}
 		}
-		nodesOut.WriteString(fmt.Sprintf(`<g class="pele-node pele-er-entity" data-id="%s" %s>%s</g>`,
-			EscText(ent.ID), TranslateAttr(c.X, c.Y), box.String()))
+		fmt.Fprintf(&nodesOut, `<g class="pele-node pele-er-entity" data-id="%s" %s>%s</g>`,
+			EscText(ent.ID), TranslateAttr(c.X, c.Y), box.String())
 	}
-	content.WriteString(fmt.Sprintf(`<g class="pele-nodes">%s</g>`, nodesOut.String()))
+	fmt.Fprintf(&content, `<g class="pele-nodes">%s</g>`, nodesOut.String())
 
 	return ctx.FinishPlain("er", framed.Width, framed.Height, size, Accessible{AccTitle: db.AccTitle, AccDescr: db.AccDescr}, content.String()), nil
 }

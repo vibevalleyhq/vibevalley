@@ -215,7 +215,7 @@ func (s *Surface) drawScene(p *myui.Painter, bounds myui.Rect, world *World, moo
 		return
 	}
 
-	if s.baseDrawn == now || !s.baseValid || fullKey.base != s.lastBaseKey || s.baseCanvas == nil {
+	if s.baseDrawn.Equal(now) || !s.baseValid || fullKey.base != s.lastBaseKey || s.baseCanvas == nil {
 		s.drawBaseLayerToCanvas(p, fullKey.base, world, mood)
 		s.baseDrawn = now
 	}
@@ -223,7 +223,7 @@ func (s *Surface) drawScene(p *myui.Painter, bounds myui.Rect, world *World, moo
 	// A paused world gets a full texture on the second identical frame.
 	// Animated worlds normally project directly into the window. During
 	// oversized rebuilds, apply the same pixel limit to the moving faces.
-	rebuilding := s.baseDrawn == now && p.Scale() > scale
+	rebuilding := s.baseDrawn.Equal(now) && p.Scale() > scale
 	static := s.baseDrawn != now && s.lastFullKey.simTime == fullKey.simTime && s.lastFullKey.base == fullKey.base
 	if rebuilding || static {
 		cv := ensureCanvas(p, &s.fullCanvas, fullKey.base.w, fullKey.base.h)

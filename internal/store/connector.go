@@ -78,8 +78,7 @@ func (s *ConnectorService) Connect(ctx context.Context, id protocol.ConnectorID,
 			PairCode:    nullString(pairCode),
 			ConnectedAt: at,
 		}
-		var upsertErr error
-		upsertErr = sqliteQ(tx).ConnectorUpsertAccount(ctx, arg)
+		var upsertErr error = sqliteQ(tx).ConnectorUpsertAccount(ctx, arg)
 		if upsertErr != nil {
 			return struct{}{}, wrapErr("connector.connect.upsert", upsertErr)
 		}
@@ -93,8 +92,7 @@ func (s *ConnectorService) Connect(ctx context.Context, id protocol.ConnectorID,
 
 func (s *ConnectorService) Disconnect(ctx context.Context, id protocol.ConnectorID, retired string) error {
 	_, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (struct{}, error) {
-		var delErr error
-		delErr = sqliteQ(tx).ConnectorDeleteAccount(ctx, string(id))
+		var delErr error = sqliteQ(tx).ConnectorDeleteAccount(ctx, string(id))
 		if delErr != nil {
 			return struct{}{}, wrapErr("connector.disconnect.delete", delErr)
 		}
@@ -109,8 +107,7 @@ func (s *ConnectorService) Disconnect(ctx context.Context, id protocol.Connector
 func (s *ConnectorService) Pause(ctx context.Context, id protocol.ConnectorID, until *int64) error {
 	exec := s.db.writer()
 	arg := sqlitegen.ConnectorSetPausedUntilParams{PausedUntil: nullInt64(until), Connector: string(id)}
-	var err error
-	err = sqliteQ(exec).ConnectorSetPausedUntil(ctx, arg)
+	var err error = sqliteQ(exec).ConnectorSetPausedUntil(ctx, arg)
 	return wrapErr("connector.pause", err)
 }
 
@@ -139,16 +136,14 @@ func (s *ConnectorService) Replied(ctx context.Context, id protocol.ConnectorID,
 		LastInbound:  sql.NullInt64{Int64: at, Valid: true},
 		Connector:    string(id),
 	}
-	var err error
-	err = sqliteQ(exec).ConnectorMarkReplied(ctx, arg)
+	var err error = sqliteQ(exec).ConnectorMarkReplied(ctx, arg)
 	return wrapErr("connector.replied", err)
 }
 
 func (s *ConnectorService) SetChannel(ctx context.Context, id protocol.ConnectorID, channel *string) error {
 	exec := s.db.writer()
 	arg := sqlitegen.ConnectorSetChannelParams{ChannelID: nullString(channel), Connector: string(id)}
-	var err error
-	err = sqliteQ(exec).ConnectorSetChannel(ctx, arg)
+	var err error = sqliteQ(exec).ConnectorSetChannel(ctx, arg)
 	return wrapErr("connector.set_channel", err)
 }
 
@@ -220,8 +215,7 @@ func (s *ConnectorService) PendingInbound(ctx context.Context, id protocol.Conne
 func (s *ConnectorService) Delivered(ctx context.Context, id protocol.ConnectorID, ext string, message *string) error {
 	exec := s.db.writer()
 	arg := sqlitegen.ConnectorMarkInboundDeliveredParams{MessageID: nullString(message), Connector: string(id), ExtID: ext}
-	var err error
-	err = sqliteQ(exec).ConnectorMarkInboundDelivered(ctx, arg)
+	var err error = sqliteQ(exec).ConnectorMarkInboundDelivered(ctx, arg)
 	return wrapErr("connector.delivered", err)
 }
 
@@ -251,8 +245,7 @@ func (s *ConnectorService) enqueueOutgoing(ctx context.Context, id protocol.Conn
 				Connector: cid, MessageID: message, Body: piece,
 				Meta: metaNS, CreatedAt: at, AvailableAt: availableAt,
 			}
-			var err error
-			err = sqliteQ(tx).ConnectorInsertOutbox(ctx, arg)
+			var err error = sqliteQ(tx).ConnectorInsertOutbox(ctx, arg)
 			if err != nil {
 				return false, wrapErr("connector.enqueue.insert", err)
 			}
@@ -385,8 +378,7 @@ func (s *ConnectorService) RecoverProcessingOutbox(ctx context.Context) (int64, 
 
 func (s *ConnectorService) Withdraw(ctx context.Context, message string) error {
 	exec := s.db.writer()
-	var err error
-	err = sqliteQ(exec).ConnectorWithdrawOutgoing(ctx, message)
+	var err error = sqliteQ(exec).ConnectorWithdrawOutgoing(ctx, message)
 	return wrapErr("connector.withdraw", err)
 }
 
@@ -414,8 +406,7 @@ func (s *ConnectorService) Sent(ctx context.Context, rowSeqs []int64, at int64, 
 	exec := s.db.writer()
 	sentAt := sql.NullInt64{Int64: at, Valid: true}
 	extNS := nullString(nonemptyPtr(ext))
-	var err error
-	err = sqliteQ(exec).ConnectorMarkOutboxSent(ctx, sqlitegen.ConnectorMarkOutboxSentParams{
+	var err error = sqliteQ(exec).ConnectorMarkOutboxSent(ctx, sqlitegen.ConnectorMarkOutboxSentParams{
 		SentAt: sentAt, ExtID: extNS, Seqs: rowSeqs,
 	})
 	return wrapErr("connector.sent", err)
@@ -427,8 +418,7 @@ func (s *ConnectorService) NotSent(ctx context.Context, rowSeqs []int64, errMsg 
 	}
 	exec := s.db.writer()
 	errNS := nullString(nonemptyPtr(errMsg))
-	var err error
-	err = sqliteQ(exec).ConnectorMarkOutboxNotSent(ctx, sqlitegen.ConnectorMarkOutboxNotSentParams{
+	var err error = sqliteQ(exec).ConnectorMarkOutboxNotSent(ctx, sqlitegen.ConnectorMarkOutboxNotSentParams{
 		Error: errNS, Seqs: rowSeqs,
 	})
 	return wrapErr("connector.not_sent", err)

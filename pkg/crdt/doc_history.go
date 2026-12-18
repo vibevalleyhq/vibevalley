@@ -111,9 +111,7 @@ func causalClosure(d *Doc, frontiers Frontiers) (VersionVector, []*Change, error
 			continue
 		}
 		visited[ch.ID] = struct{}{}
-		for _, dep := range ch.Deps.ids {
-			queue = append(queue, dep)
-		}
+		queue = append(queue, ch.Deps.ids...)
 		// Also include earlier changes from the same peer (implicit peer chain).
 		if ch.ID.Counter > 0 {
 			prevID := OpID{Peer: ch.ID.Peer, Counter: ch.ID.Counter - 1}
@@ -591,4 +589,3 @@ func (um *UndoManager) stepStack(from, to *[]*Change, origin string) bool {
 	}
 	return true
 }
-

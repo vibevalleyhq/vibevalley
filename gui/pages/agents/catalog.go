@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -116,7 +117,7 @@ func renderTemplatesGallerySection(
 				myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
 					myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 						design.Text(locales.AgentsReadyToUseTemplates(), design.RoleHeading, p)
-						design.CountPill(fmt.Sprintf("%d", len(matched)), false, p)
+						design.CountPill(strconv.Itoa(len(matched)), false, p)
 					})
 					design.Text(locales.AgentsPickATemplateBy(), design.RoleMuted, p)
 				})
@@ -272,14 +273,6 @@ func renderAgentCodeMono(code string, p design.Palette) {
 		return
 	}
 	design.Text(code, design.RoleCode, p, style.TextColor(p.Muted), style.SingleLine(true))
-}
-
-func renderAgentModeLabel(s *shell.Shell, mode protocol.AgentExecutionMode, p design.Palette) {
-	label := locales.AgentsManaged()
-	if mode == protocol.AgentExecutionModeExternal {
-		label = locales.AgentsExternal()
-	}
-	design.Text(label, design.RoleCaption, p, style.SingleLine(true))
 }
 
 func agentAvatarHint(ag protocol.Agent) string {

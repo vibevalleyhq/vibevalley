@@ -859,11 +859,9 @@ func parseIsoYMD(raw string) (string, int64, int64, int64, bool) {
 		return "", 0, 0, 0, false
 	}
 	day := trimmed[:10]
-	if !(isASCIIDigit(day[0]) && isASCIIDigit(day[1]) && isASCIIDigit(day[2]) && isASCIIDigit(day[3]) &&
-		day[4] == '-' &&
-		isASCIIDigit(day[5]) && isASCIIDigit(day[6]) &&
-		day[7] == '-' &&
-		isASCIIDigit(day[8]) && isASCIIDigit(day[9])) {
+	if !isASCIIDigit(day[0]) || !isASCIIDigit(day[1]) || !isASCIIDigit(day[2]) || !isASCIIDigit(day[3]) ||
+		day[4] != '-' || !isASCIIDigit(day[5]) || !isASCIIDigit(day[6]) ||
+		day[7] != '-' || !isASCIIDigit(day[8]) || !isASCIIDigit(day[9]) {
 		return "", 0, 0, 0, false
 	}
 	y, err1 := strconv.ParseInt(day[0:4], 10, 64)
@@ -1150,7 +1148,7 @@ func (v *colValidator) validateMultiSelect(val protocol.BaseCellValue) {
 		}
 	}
 	if len(bad) > 0 {
-		v.errAllowed(fmt.Sprintf("invalid multiSelect option(s): %s", strings.Join(bad, ", ")), optionValues(opts))
+		v.errAllowed("invalid multiSelect option(s): "+strings.Join(bad, ", "), optionValues(opts))
 	}
 }
 
@@ -1254,7 +1252,7 @@ func (v *colValidator) validateTextOrURL(val protocol.BaseCellValue) {
 		if err != nil {
 			msg = err.Error()
 		}
-		v.err(fmt.Sprintf("invalid URL: %s", msg))
+		v.err("invalid URL: " + msg)
 	} else if parsed.Scheme != "http" && parsed.Scheme != "https" {
 		v.err(fmt.Sprintf("URL scheme '%s' is not allowed (use http or https)", parsed.Scheme))
 	} else if parsed.Host == "" {

@@ -5,7 +5,7 @@ package voice
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"strings"
 	"sync"
 
@@ -75,16 +75,16 @@ type Service struct {
 	syncSlices  feed.SyncFunc
 	runner      VoiceDelegationRunner
 
-	state      protocol.CallState
-	turnPhase  string
-	sessionID  string
-	agentID    string
-	muted      bool
-	micSilent  bool
-	heard      string
-	said       string
-	reason     string
-	updatedAt  int64
+	state     protocol.CallState
+	turnPhase string
+	sessionID string
+	agentID   string
+	muted     bool
+	micSilent bool
+	heard     string
+	said      string
+	reason    string
+	updatedAt int64
 }
 
 // New creates a Voice Service in Idle state.
@@ -367,7 +367,7 @@ func (v *Service) DelegateTool(ctx context.Context, toolName string, args json.R
 	runner := v.runner
 	v.mu.Unlock()
 	if runner == nil {
-		return "", fmt.Errorf("voice delegation runner not attached")
+		return "", errors.New("voice delegation runner not attached")
 	}
 	return runner.ExecuteTool(ctx, toolName, args)
 }

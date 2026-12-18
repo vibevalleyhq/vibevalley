@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -571,7 +572,7 @@ func (s McpInstallStatus) MarshalJSON() ([]byte, error) {
 		return MarshalTagOnly("kind", s.Kind)
 	case McpInstallStatusKindInstalled:
 		if s.Transport == nil {
-			return nil, fmt.Errorf("McpInstallStatus(installed): missing transport")
+			return nil, errors.New("McpInstallStatus(installed): missing transport")
 		}
 		return json.Marshal(struct {
 			Kind      McpInstallStatusKind   `json:"kind"`
@@ -579,7 +580,7 @@ func (s McpInstallStatus) MarshalJSON() ([]byte, error) {
 		}{s.Kind, *s.Transport})
 	case McpInstallStatusKindOutdated:
 		if s.Current == nil {
-			return nil, fmt.Errorf("McpInstallStatus(outdated): missing current")
+			return nil, errors.New("McpInstallStatus(outdated): missing current")
 		}
 		return json.Marshal(struct {
 			Kind    McpInstallStatusKind   `json:"kind"`
@@ -607,12 +608,12 @@ func (s *McpInstallStatus) UnmarshalJSON(data []byte) error {
 		*s = McpInstallStatus{Kind: raw.Kind}
 	case McpInstallStatusKindInstalled:
 		if raw.Transport == nil {
-			return fmt.Errorf("McpInstallStatus(installed): missing transport")
+			return errors.New("McpInstallStatus(installed): missing transport")
 		}
 		*s = McpInstallStatus{Kind: raw.Kind, Transport: raw.Transport}
 	case McpInstallStatusKindOutdated:
 		if raw.Current == nil {
-			return fmt.Errorf("McpInstallStatus(outdated): missing current")
+			return errors.New("McpInstallStatus(outdated): missing current")
 		}
 		*s = McpInstallStatus{Kind: raw.Kind, Current: raw.Current, Reason: raw.Reason}
 	case McpInstallStatusKindUnsupported:

@@ -2,6 +2,7 @@ package widget
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -403,7 +404,7 @@ func (n *Node) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	if w.Kind == "" {
-		return fmt.Errorf("missing widget node kind")
+		return errors.New("missing widget node kind")
 	}
 	*n = Node{
 		Kind:        w.Kind,

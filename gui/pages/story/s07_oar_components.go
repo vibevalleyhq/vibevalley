@@ -533,9 +533,10 @@ func stories07AgenticMore() []StorySpec {
 					myui.Dynamic(func() {
 						rk := chat.RiskLevel(riskSig.Get())
 						cmd := "go test ./gui/components/chat/..."
-						if rk == chat.RiskHigh {
+						switch rk {
+						case chat.RiskHigh:
 							cmd = "rm -rf ./dist && git push --force origin main"
-						} else if rk == chat.RiskLow {
+						case chat.RiskLow:
 							cmd = "git status --short"
 						}
 						if d == DataWorstCase {

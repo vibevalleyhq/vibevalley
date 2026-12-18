@@ -289,7 +289,6 @@ func (pg *Page) buildChannelTimelineRows(s *shell.Shell, ex *channelUIState) []c
 	hasServerHistory := len(ex.channelMessages[activeID]) > 0
 	if activeID != ex.lastScrollChannel {
 		ex.lastScrollChannel = activeID
-		clearChannelScrollAnchorLocked(ex)
 		ux := getChannelUXLocked(ex)
 		ux.pendingAnchorKey = ""
 		ux.pendingAnchorChannel = ""
@@ -458,7 +457,7 @@ func (pg *Page) renderChannelTimelineViewport(s *shell.Shell, p design.Palette, 
 				style.Grow(1),
 				style.MinHeight(0),
 			)
-		list.Element.TrackScroll(ex.scrollState)
+		list.TrackScroll(ex.scrollState)
 
 		myui.Effect(func() {
 			pg.applyPendingTimelineAnchor(ex, list, rowsMemo.Get())
@@ -475,7 +474,6 @@ func (pg *Page) renderChannelTimelineViewport(s *shell.Shell, p design.Palette, 
 			return chat.ShouldShowJumpToLatest(ex.scrollState.MaxY(), ex.scrollState.Y())
 		}, s != nil && s.Locale == protocol.LocaleZh, func() {
 			pg.extraMu.Lock()
-			clearChannelScrollAnchorLocked(ex)
 			ux := getChannelUXLocked(ex)
 			ux.pendingAnchorKey = ""
 			ux.pendingAnchorChannel = ""

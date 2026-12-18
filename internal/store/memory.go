@@ -264,8 +264,7 @@ func (s *MemoryService) InsertSuperseding(ctx context.Context, entry NewMemory, 
 // RewriteAgentNotes atomically replaces all non-user notes for agent with notes.
 func (s *MemoryService) RewriteAgentNotes(ctx context.Context, agent string, notes []NewMemory) (int, error) {
 	res, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (int, error) {
-		var err error
-		err = sqliteQ(tx).MemoryDeleteNonUserNotes(ctx, agent)
+		var err error = sqliteQ(tx).MemoryDeleteNonUserNotes(ctx, agent)
 		if err != nil {
 			return 0, wrapErr("memory.delete_agent_notes", err)
 		}
@@ -365,8 +364,7 @@ func (s *MemoryService) DeleteManyInTx(ctx context.Context, tx *db.Tx, agent str
 }
 
 func (s *MemoryService) UpsertIssueMemoryInTx(ctx context.Context, tx *db.Tx, entry NewMemory) error {
-	var err error
-	err = sqliteQ(tx).MemoryUpsertIssue(ctx, sqlitegen.MemoryUpsertIssueParams{
+	var err error = sqliteQ(tx).MemoryUpsertIssue(ctx, sqlitegen.MemoryUpsertIssueParams{
 		ID:         entry.ID,
 		Agent:      entry.Agent,
 		Scope:      entry.Scope,

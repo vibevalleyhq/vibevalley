@@ -371,11 +371,11 @@ func (m *wardleyModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	var out strings.Builder
 	// Optional background grid
 	if m.showGrid {
-		out.WriteString(fmt.Sprintf(`<g class="pele-wardley-grid" stroke="%s" stroke-opacity="0.22" stroke-width="1">`, ctx.Theme.Border()))
+		fmt.Fprintf(&out, `<g class="pele-wardley-grid" stroke="%s" stroke-opacity="0.22" stroke-width="1">`, ctx.Theme.Border())
 		for i := 1; i < 10; i++ {
 			f := float64(i) / 10.0
-			out.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s"/>`, Num(px(f)), Num(plotY), Num(px(f)), Num(plotY+plotH)))
-			out.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s"/>`, Num(plotX), Num(py(f)), Num(plotX+plotW), Num(py(f))))
+			fmt.Fprintf(&out, `<line x1="%s" y1="%s" x2="%s" y2="%s"/>`, Num(px(f)), Num(plotY), Num(px(f)), Num(plotY+plotH))
+			fmt.Fprintf(&out, `<line x1="%s" y1="%s" x2="%s" y2="%s"/>`, Num(plotX), Num(py(f)), Num(plotX+plotW), Num(py(f)))
 		}
 		out.WriteString(`</g>`)
 	}
@@ -385,22 +385,22 @@ func (m *wardleyModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	for i, st := range m.stages {
 		if i > 0 {
 			sx := px(prevPos)
-			out.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-dasharray="4 4" stroke-width="1"/>`,
-				Num(sx), Num(plotY), Num(sx), Num(plotY+plotH), ctx.Theme.Border()))
+			fmt.Fprintf(&out, `<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-dasharray="4 4" stroke-width="1"/>`,
+				Num(sx), Num(plotY), Num(sx), Num(plotY+plotH), ctx.Theme.Border())
 		}
 		midX := px((prevPos + st.pos) / 2.0)
-		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" font-size="%s" fill="%s">%s</text>`,
-			Num(midX), Num(plotY+plotH+18), Num(small), ctx.Theme.Muted(), EscText(st.name)))
+		fmt.Fprintf(&out, `<text x="%s" y="%s" text-anchor="middle" font-size="%s" fill="%s">%s</text>`,
+			Num(midX), Num(plotY+plotH+18), Num(small), ctx.Theme.Muted(), EscText(st.name))
 		prevPos = st.pos
 	}
 
 	// Axes (Value Chain Y, Evolution X)
-	out.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="1.5"/>`,
-		Num(plotX), Num(plotY+plotH), Num(plotX), Num(plotY), ctx.Theme.Line()))
-	out.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="1.5"/>`,
-		Num(plotX), Num(plotY+plotH), Num(plotX+plotW), Num(plotY+plotH), ctx.Theme.Line()))
-	out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" font-size="%s" font-weight="600" fill="%s" transform="rotate(-90 %s %s)">Value Chain (Visibility)</text>`,
-		Num(pad+14), Num(plotY+plotH/2.0), Num(small), ctx.Theme.Muted(), Num(pad+14), Num(plotY+plotH/2.0)))
+	fmt.Fprintf(&out, `<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="1.5"/>`,
+		Num(plotX), Num(plotY+plotH), Num(plotX), Num(plotY), ctx.Theme.Line())
+	fmt.Fprintf(&out, `<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="1.5"/>`,
+		Num(plotX), Num(plotY+plotH), Num(plotX+plotW), Num(plotY+plotH), ctx.Theme.Line())
+	fmt.Fprintf(&out, `<text x="%s" y="%s" text-anchor="middle" font-size="%s" font-weight="600" fill="%s" transform="rotate(-90 %s %s)">Value Chain (Visibility)</text>`,
+		Num(pad+14), Num(plotY+plotH/2.0), Num(small), ctx.Theme.Muted(), Num(pad+14), Num(plotY+plotH/2.0))
 
 	// Pipelines
 	for _, pipe := range m.pipelines {
@@ -415,12 +415,12 @@ func (m *wardleyModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		}
 		x1, x2 := px(minEvo)-10, px(maxEvo)+10
 		y := py(parent.vis)
-		out.WriteString(fmt.Sprintf(`<g class="pele-wardley-pipeline"><rect x="%s" y="%s" width="%s" height="22" rx="4" fill="%s" fill-opacity="0.16" stroke="%s" stroke-width="1.4"/>`,
-			Num(x1), Num(y-11), Num(max(24.0, x2-x1)), ctx.Theme.Accent(), ctx.Theme.Border()))
+		fmt.Fprintf(&out, `<g class="pele-wardley-pipeline"><rect x="%s" y="%s" width="%s" height="22" rx="4" fill="%s" fill-opacity="0.16" stroke="%s" stroke-width="1.4"/>`,
+			Num(x1), Num(y-11), Num(max(24.0, x2-x1)), ctx.Theme.Accent(), ctx.Theme.Border())
 		for _, ch := range pipe.children {
 			cx := px(ch.evo)
-			out.WriteString(fmt.Sprintf(`<circle cx="%s" cy="%s" r="4.5" fill="%s" stroke="%s" stroke-width="1.4"/>`, Num(cx), Num(y), ctx.Theme.Bg(), ctx.Theme.Fg()))
-			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" font-size="%s" fill="%s">%s</text>`, Num(cx), Num(y+22), Num(small*0.88), ctx.Theme.Fg(), EscText(ch.name)))
+			fmt.Fprintf(&out, `<circle cx="%s" cy="%s" r="4.5" fill="%s" stroke="%s" stroke-width="1.4"/>`, Num(cx), Num(y), ctx.Theme.Bg(), ctx.Theme.Fg())
+			fmt.Fprintf(&out, `<text x="%s" y="%s" text-anchor="middle" font-size="%s" fill="%s">%s</text>`, Num(cx), Num(y+22), Num(small*0.88), ctx.Theme.Fg(), EscText(ch.name))
 		}
 		out.WriteString(`</g>`)
 	}
@@ -440,11 +440,11 @@ func (m *wardleyModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		} else if strings.HasPrefix(l.style, "+") {
 			stroke = ctx.Theme.Accent()
 		}
-		out.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="1.5"%s/>`,
-			Num(x1), Num(y1), Num(x2), Num(y2), stroke, dash))
+		fmt.Fprintf(&out, `<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="1.5"%s/>`,
+			Num(x1), Num(y1), Num(x2), Num(y2), stroke, dash)
 		if l.label != "" {
-			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" font-size="%s" fill="%s">%s</text>`,
-				Num((x1+x2)/2.0), Num((y1+y2)/2.0-5), Num(small*0.86), ctx.Theme.Muted(), EscText(l.label)))
+			fmt.Fprintf(&out, `<text x="%s" y="%s" text-anchor="middle" font-size="%s" fill="%s">%s</text>`,
+				Num((x1+x2)/2.0), Num((y1+y2)/2.0-5), Num(small*0.86), ctx.Theme.Muted(), EscText(l.label))
 		}
 	}
 
@@ -455,31 +455,31 @@ func (m *wardleyModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 			continue
 		}
 		x1, y1, x2 := px(n.evo), py(n.vis), px(ev.targetEvo)
-		out.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="1.6" stroke-dasharray="5 3"/>%s`,
-			Num(x1), Num(y1), Num(x2), Num(y1), ctx.Theme.Accent(), Marker("arrow", x2, y1, x2-x1, 0, ctx.Theme.Accent(), ctx.Theme.Bg())))
-		out.WriteString(fmt.Sprintf(`<circle cx="%s" cy="%s" r="5" fill="%s" stroke="%s" stroke-width="1.6"/>`,
-			Num(x2), Num(y1), ctx.Theme.Bg(), ctx.Theme.Accent()))
+		fmt.Fprintf(&out, `<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="1.6" stroke-dasharray="5 3"/>%s`,
+			Num(x1), Num(y1), Num(x2), Num(y1), ctx.Theme.Accent(), Marker("arrow", x2, y1, x2-x1, 0, ctx.Theme.Accent(), ctx.Theme.Bg()))
+		fmt.Fprintf(&out, `<circle cx="%s" cy="%s" r="5" fill="%s" stroke="%s" stroke-width="1.6"/>`,
+			Num(x2), Num(y1), ctx.Theme.Bg(), ctx.Theme.Accent())
 	}
 
 	// Components & anchors
 	for _, n := range m.nodes {
 		x, y := px(n.evo), py(n.vis)
 		if n.strategy != "" {
-			out.WriteString(fmt.Sprintf(`<circle cx="%s" cy="%s" r="11" fill="%s" fill-opacity="0.18" stroke="%s" stroke-width="1.2"/>`,
-				Num(x), Num(y), ctx.Theme.Accent(), ctx.Theme.Accent()))
+			fmt.Fprintf(&out, `<circle cx="%s" cy="%s" r="11" fill="%s" fill-opacity="0.18" stroke="%s" stroke-width="1.2"/>`,
+				Num(x), Num(y), ctx.Theme.Accent(), ctx.Theme.Accent())
 		}
 		if n.inertia {
-			out.WriteString(fmt.Sprintf(`<rect class="pele-wardley-inertia" x="%s" y="%s" width="4" height="16" fill="%s"/>`,
-				Num(x+9), Num(y-8), ctx.Theme.Fg()))
+			fmt.Fprintf(&out, `<rect class="pele-wardley-inertia" x="%s" y="%s" width="4" height="16" fill="%s"/>`,
+				Num(x+9), Num(y-8), ctx.Theme.Fg())
 		}
 		if n.anchor {
-			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" font-size="%s" font-weight="700" fill="%s">%s</text>`,
-				Num(x), Num(y-6), Num(size), ctx.Theme.Fg(), EscText(n.name)))
+			fmt.Fprintf(&out, `<text x="%s" y="%s" text-anchor="middle" font-size="%s" font-weight="700" fill="%s">%s</text>`,
+				Num(x), Num(y-6), Num(size), ctx.Theme.Fg(), EscText(n.name))
 		} else {
-			out.WriteString(fmt.Sprintf(`<circle cx="%s" cy="%s" r="5.5" fill="%s" stroke="%s" stroke-width="1.8"/>`,
-				Num(x), Num(y), ctx.Theme.Bg(), ctx.Theme.Fg()))
-			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" fill="%s">%s</text>`,
-				Num(x+10+n.ldx), Num(y+4+n.ldy), Num(small), ctx.Theme.Fg(), EscText(n.name)))
+			fmt.Fprintf(&out, `<circle cx="%s" cy="%s" r="5.5" fill="%s" stroke="%s" stroke-width="1.8"/>`,
+				Num(x), Num(y), ctx.Theme.Bg(), ctx.Theme.Fg())
+			fmt.Fprintf(&out, `<text x="%s" y="%s" font-size="%s" fill="%s">%s</text>`,
+				Num(x+10+n.ldx), Num(y+4+n.ldy), Num(small), ctx.Theme.Fg(), EscText(n.name))
 		}
 	}
 
@@ -490,35 +490,35 @@ func (m *wardleyModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		if !f.accel {
 			dir = -1.0
 		}
-		out.WriteString(fmt.Sprintf(`<g class="pele-wardley-force"><path d="M %s %s L %s %s" stroke="%s" stroke-width="2"/>%s`,
-			Num(x-12*dir), Num(y), Num(x+12*dir), Num(y), ctx.Theme.Accent(), Marker("arrow", x+12*dir, y, dir, 0, ctx.Theme.Accent(), ctx.Theme.Bg())))
-		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" font-size="%s" fill="%s">%s</text></g>`,
-			Num(x), Num(y-8), Num(small*0.86), ctx.Theme.Fg(), EscText(f.name)))
+		fmt.Fprintf(&out, `<g class="pele-wardley-force"><path d="M %s %s L %s %s" stroke="%s" stroke-width="2"/>%s`,
+			Num(x-12*dir), Num(y), Num(x+12*dir), Num(y), ctx.Theme.Accent(), Marker("arrow", x+12*dir, y, dir, 0, ctx.Theme.Accent(), ctx.Theme.Bg()))
+		fmt.Fprintf(&out, `<text x="%s" y="%s" text-anchor="middle" font-size="%s" fill="%s">%s</text></g>`,
+			Num(x), Num(y-8), Num(small*0.86), ctx.Theme.Fg(), EscText(f.name))
 	}
 
 	// Notes
 	for _, nt := range m.notes {
-		out.WriteString(fmt.Sprintf(`<text class="pele-wardley-note" x="%s" y="%s" font-size="%s" font-style="italic" fill="%s">%s</text>`,
-			Num(px(nt.evo)), Num(py(nt.vis)), Num(small), ctx.Theme.Muted(), EscText(nt.text)))
+		fmt.Fprintf(&out, `<text class="pele-wardley-note" x="%s" y="%s" font-size="%s" font-style="italic" fill="%s">%s</text>`,
+			Num(px(nt.evo)), Num(py(nt.vis)), Num(small), ctx.Theme.Muted(), EscText(nt.text))
 	}
 
 	// Annotations & legend box
 	if len(m.annotations) > 0 {
 		for _, a := range m.annotations {
 			ax, ay := px(a.evo), py(a.vis)
-			out.WriteString(fmt.Sprintf(`<circle cx="%s" cy="%s" r="9" fill="%s" stroke="%s" stroke-width="1.2"/>`, Num(ax), Num(ay), ctx.Theme.Surface(), ctx.Theme.Accent()))
-			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" dominant-baseline="central" font-size="%s" font-weight="700" fill="%s">%s</text>`,
-				Num(ax), Num(ay), Num(small*0.82), ctx.Theme.Accent(), EscText(a.num)))
+			fmt.Fprintf(&out, `<circle cx="%s" cy="%s" r="9" fill="%s" stroke="%s" stroke-width="1.2"/>`, Num(ax), Num(ay), ctx.Theme.Surface(), ctx.Theme.Accent())
+			fmt.Fprintf(&out, `<text x="%s" y="%s" text-anchor="middle" dominant-baseline="central" font-size="%s" font-weight="700" fill="%s">%s</text>`,
+				Num(ax), Num(ay), Num(small*0.82), ctx.Theme.Accent(), EscText(a.num))
 		}
 		bx, by := plotX+14, plotY+plotH-float64(len(m.annotations))*18-24
 		if m.annBoxSet {
 			bx, by = px(m.annBoxEvo), py(m.annBoxVis)-float64(len(m.annotations))*18-16
 		}
-		out.WriteString(fmt.Sprintf(`<g class="pele-wardley-annotations"><rect x="%s" y="%s" width="220" height="%s" rx="5" fill="%s" fill-opacity="0.92" stroke="%s"/>`,
-			Num(bx), Num(by), Num(float64(len(m.annotations))*18+14), ctx.Theme.Surface(), ctx.Theme.Border()))
+		fmt.Fprintf(&out, `<g class="pele-wardley-annotations"><rect x="%s" y="%s" width="220" height="%s" rx="5" fill="%s" fill-opacity="0.92" stroke="%s"/>`,
+			Num(bx), Num(by), Num(float64(len(m.annotations))*18+14), ctx.Theme.Surface(), ctx.Theme.Border())
 		for i, a := range m.annotations {
-			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" fill="%s">%s. %s</text>`,
-				Num(bx+8), Num(by+16+float64(i)*18), Num(small*0.86), ctx.Theme.Fg(), EscText(a.num), EscText(a.text)))
+			fmt.Fprintf(&out, `<text x="%s" y="%s" font-size="%s" fill="%s">%s. %s</text>`,
+				Num(bx+8), Num(by+16+float64(i)*18), Num(small*0.86), ctx.Theme.Fg(), EscText(a.num), EscText(a.text))
 		}
 		out.WriteString(`</g>`)
 	}
@@ -816,19 +816,19 @@ func (m *vennModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 				stroke = sk
 			}
 		}
-		out.WriteString(fmt.Sprintf(`<circle class="pele-venn-set" data-id="%s" cx="%s" cy="%s" r="%s" fill="%s" fill-opacity="%s" stroke="%s" stroke-width="2"/>`,
-			EscText(s.id), Num(c.x), Num(c.y), Num(c.r), EscText(fill), EscText(opacity), EscText(stroke)))
+		fmt.Fprintf(&out, `<circle class="pele-venn-set" data-id="%s" cx="%s" cy="%s" r="%s" fill="%s" fill-opacity="%s" stroke="%s" stroke-width="2"/>`,
+			EscText(s.id), Num(c.x), Num(c.y), Num(c.r), EscText(fill), EscText(opacity), EscText(stroke))
 	}
 
 	// Set labels + nested texts
 	for i, s := range m.sets {
 		c := circles[i]
 		y0 := c.ly - float64(len(s.texts))*8.0
-		out.WriteString(fmt.Sprintf(`<text class="pele-venn-label" x="%s" y="%s" text-anchor="middle" font-size="%s" font-weight="700" fill="%s">%s</text>`,
-			Num(c.lx), Num(y0), Num(size), ctx.Theme.Fg(), EscText(s.label)))
+		fmt.Fprintf(&out, `<text class="pele-venn-label" x="%s" y="%s" text-anchor="middle" font-size="%s" font-weight="700" fill="%s">%s</text>`,
+			Num(c.lx), Num(y0), Num(size), ctx.Theme.Fg(), EscText(s.label))
 		for j, txt := range s.texts {
-			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" font-size="%s" fill="%s">%s</text>`,
-				Num(c.lx), Num(y0+float64(j+1)*16.0), Num(small), ctx.Theme.Muted(), EscText(txt)))
+			fmt.Fprintf(&out, `<text x="%s" y="%s" text-anchor="middle" font-size="%s" fill="%s">%s</text>`,
+				Num(c.lx), Num(y0+float64(j+1)*16.0), Num(small), ctx.Theme.Muted(), EscText(txt))
 		}
 	}
 
@@ -849,12 +849,12 @@ func (m *vennModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 			}
 		}
 		if u.label != "" {
-			out.WriteString(fmt.Sprintf(`<text class="pele-venn-union" x="%s" y="%s" text-anchor="middle" font-size="%s" font-weight="600" fill="%s">%s</text>`,
-				Num(ux), Num(uy), Num(small), EscText(fill), EscText(u.label)))
+			fmt.Fprintf(&out, `<text class="pele-venn-union" x="%s" y="%s" text-anchor="middle" font-size="%s" font-weight="600" fill="%s">%s</text>`,
+				Num(ux), Num(uy), Num(small), EscText(fill), EscText(u.label))
 		}
 		for j, txt := range u.texts {
-			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" font-size="%s" fill="%s">%s</text>`,
-				Num(ux), Num(uy+float64(j+1)*15.0), Num(small*0.9), ctx.Theme.Muted(), EscText(txt)))
+			fmt.Fprintf(&out, `<text x="%s" y="%s" text-anchor="middle" font-size="%s" fill="%s">%s</text>`,
+				Num(ux), Num(uy+float64(j+1)*15.0), Num(small*0.9), ctx.Theme.Muted(), EscText(txt))
 		}
 	}
 
@@ -1009,9 +1009,9 @@ func (m *cynefinModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	// Quadrants
 	for _, q := range quads {
 		fill := ctx.Theme.SeriesColor(q.palIdx, ctx.Palette)
-		out.WriteString(fmt.Sprintf(`<g class="pele-cynefin-domain pele-cynefin-%s">`, q.key))
-		out.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="%s" fill="%s" fill-opacity="0.18" stroke="%s" stroke-width="1.5"/>`,
-			Num(q.x), Num(q.y), Num(quadW), Num(quadH), fill, ctx.Theme.Border()))
+		fmt.Fprintf(&out, `<g class="pele-cynefin-domain pele-cynefin-%s">`, q.key)
+		fmt.Fprintf(&out, `<rect x="%s" y="%s" width="%s" height="%s" fill="%s" fill-opacity="0.18" stroke="%s" stroke-width="1.5"/>`,
+			Num(q.x), Num(q.y), Num(quadW), Num(quadH), fill, ctx.Theme.Border())
 
 		// Header positioned away from center confusion box
 		hx := q.x + 16.0
@@ -1019,10 +1019,10 @@ func (m *cynefinModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 			hx = q.x + 24.0
 		}
 		hy := q.y + 24.0
-		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" font-weight="700" fill="%s">%s</text>`,
-			Num(hx), Num(hy), Num(size*1.05), ctx.Theme.Fg(), EscText(q.label)))
-		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" fill="%s">%s</text>`,
-			Num(hx), Num(hy+16.0), Num(small*0.9), ctx.Theme.Muted(), EscText(q.sub)))
+		fmt.Fprintf(&out, `<text x="%s" y="%s" font-size="%s" font-weight="700" fill="%s">%s</text>`,
+			Num(hx), Num(hy), Num(size*1.05), ctx.Theme.Fg(), EscText(q.label))
+		fmt.Fprintf(&out, `<text x="%s" y="%s" font-size="%s" fill="%s">%s</text>`,
+			Num(hx), Num(hy+16.0), Num(small*0.9), ctx.Theme.Muted(), EscText(q.sub))
 
 		items := m.items[q.key]
 		maxVis := 5
@@ -1030,8 +1030,8 @@ func (m *cynefinModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		for i, it := range items {
 			if i >= maxVis {
 				rem := len(items) - maxVis
-				out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" font-style="italic" fill="%s">+%d more</text>`,
-					Num(hx+6), Num(iy), Num(small), ctx.Theme.Muted(), rem))
+				fmt.Fprintf(&out, `<text x="%s" y="%s" font-size="%s" font-style="italic" fill="%s">+%d more</text>`,
+					Num(hx+6), Num(iy), Num(small), ctx.Theme.Muted(), rem)
 				break
 			}
 			lbl := LayoutLabel("• "+it, false, ctx.Measurer, small, quadW-42, TextStyleNone, nil, nil)
@@ -1047,17 +1047,17 @@ func (m *cynefinModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		Num(cx+26), Num(cy+quadH*0.55),
 		Num(cx-14), Num(cy+quadH*0.78),
 		Num(cx+18), Num(gridY+gridH))
-	out.WriteString(fmt.Sprintf(`<path class="pele-cynefin-cliff" d="%s" fill="none" stroke="%s" stroke-width="2.5" stroke-dasharray="6 3"/>`,
-		cliffPath, ctx.Theme.Accent()))
+	fmt.Fprintf(&out, `<path class="pele-cynefin-cliff" d="%s" fill="none" stroke="%s" stroke-width="2.5" stroke-dasharray="6 3"/>`,
+		cliffPath, ctx.Theme.Accent())
 
 	// Central Confusion / Disorder card
 	confW, confH := min(156.0, quadW*0.62), 108.0
 	confX, confY := cx-confW/2.0, cy-confH/2.0
 	out.WriteString(`<g class="pele-cynefin-domain pele-cynefin-confusion">`)
-	out.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="%s" rx="8" fill="%s" stroke="%s" stroke-width="1.5"/>`,
-		Num(confX), Num(confY), Num(confW), Num(confH), ctx.Theme.Surface(), ctx.Theme.Border()))
-	out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" font-size="%s" font-weight="700" fill="%s">Confusion</text>`,
-		Num(cx), Num(confY+18), Num(small*1.05), ctx.Theme.Fg()))
+	fmt.Fprintf(&out, `<rect x="%s" y="%s" width="%s" height="%s" rx="8" fill="%s" stroke="%s" stroke-width="1.5"/>`,
+		Num(confX), Num(confY), Num(confW), Num(confH), ctx.Theme.Surface(), ctx.Theme.Border())
+	fmt.Fprintf(&out, `<text x="%s" y="%s" text-anchor="middle" font-size="%s" font-weight="700" fill="%s">Confusion</text>`,
+		Num(cx), Num(confY+18), Num(small*1.05), ctx.Theme.Fg())
 
 	confItems := m.items["confusion"]
 	const confMax = 3
@@ -1065,12 +1065,12 @@ func (m *cynefinModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	for i, it := range confItems {
 		if i >= confMax {
 			rem := len(confItems) - confMax
-			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" font-size="%s" font-style="italic" fill="%s">+%d more</text>`,
-				Num(cx), Num(ciy), Num(small*0.88), ctx.Theme.Muted(), rem))
+			fmt.Fprintf(&out, `<text x="%s" y="%s" text-anchor="middle" font-size="%s" font-style="italic" fill="%s">+%d more</text>`,
+				Num(cx), Num(ciy), Num(small*0.88), ctx.Theme.Muted(), rem)
 			break
 		}
-		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" font-size="%s" fill="%s">%s</text>`,
-			Num(cx), Num(ciy), Num(small*0.88), ctx.Theme.Fg(), EscText(it)))
+		fmt.Fprintf(&out, `<text x="%s" y="%s" text-anchor="middle" font-size="%s" fill="%s">%s</text>`,
+			Num(cx), Num(ciy), Num(small*0.88), ctx.Theme.Fg(), EscText(it))
 		ciy += 16.0
 	}
 	out.WriteString(`</g>`)
@@ -1092,13 +1092,13 @@ func (m *cynefinModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		ex, ey := p2[0]-ux*36, p2[1]-uy*36
 		mx, my := (sx+ex)/2.0-uy*22, (sy+ey)/2.0+ux*22
 		pathD := fmt.Sprintf("M %s %s Q %s %s %s %s", Num(sx), Num(sy), Num(mx), Num(my), Num(ex), Num(ey))
-		out.WriteString(fmt.Sprintf(`<g class="pele-cynefin-transition"><path d="%s" fill="none" stroke="%s" stroke-width="1.8"/>%s`,
-			pathD, ctx.Theme.Line(), Marker("arrow", ex, ey, ex-mx, ey-my, ctx.Theme.Line(), ctx.Theme.Bg())))
+		fmt.Fprintf(&out, `<g class="pele-cynefin-transition"><path d="%s" fill="none" stroke="%s" stroke-width="1.8"/>%s`,
+			pathD, ctx.Theme.Line(), Marker("arrow", ex, ey, ex-mx, ey-my, ctx.Theme.Line(), ctx.Theme.Bg()))
 		if tr.label != "" {
 			lx, ly := (sx+2*mx+ex)/4.0, (sy+2*my+ey)/4.0
 			lbl := LayoutLabel(tr.label, false, ctx.Measurer, small*0.9, 140, TextStyleNone, nil, nil)
-			out.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="%s" rx="4" fill="%s" fill-opacity="0.92" stroke="%s" stroke-width="1"/>`,
-				Num(lx-lbl.Width/2-5), Num(ly-lbl.Height/2-3), Num(lbl.Width+10), Num(lbl.Height+6), ctx.Theme.Bg(), ctx.Theme.Border()))
+			fmt.Fprintf(&out, `<rect x="%s" y="%s" width="%s" height="%s" rx="4" fill="%s" fill-opacity="0.92" stroke="%s" stroke-width="1"/>`,
+				Num(lx-lbl.Width/2-5), Num(ly-lbl.Height/2-3), Num(lbl.Width+10), Num(lbl.Height+6), ctx.Theme.Bg(), ctx.Theme.Border())
 			out.WriteString(LabelSVG(&lbl, lx, ly, fmt.Sprintf(` font-size="%s" fill="%s"`, Num(small*0.9), ctx.Theme.Fg()), ctx.Theme, ctx.Icons))
 		}
 		out.WriteString(`</g>`)
@@ -1268,16 +1268,16 @@ func (m *packetModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 			w := float64(colSpan) * bitW
 			y := pad + 16.0 + float64(row)*(rowH+rowGap)
 
-			out.WriteString(fmt.Sprintf(`<g class="pele-packet-field"><rect x="%s" y="%s" width="%s" height="%s" rx="2" fill="%s" fill-opacity="0.18" stroke="%s" stroke-width="1.2"/>`,
-				Num(x), Num(y), Num(w), Num(rowH), col, ctx.Theme.Border()))
-			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" dominant-baseline="central" font-size="%s" fill="%s">%s</text>`,
-				Num(x+w/2.0), Num(y+rowH/2.0), Num(small), ctx.Theme.Fg(), EscText(f.label)))
+			fmt.Fprintf(&out, `<g class="pele-packet-field"><rect x="%s" y="%s" width="%s" height="%s" rx="2" fill="%s" fill-opacity="0.18" stroke="%s" stroke-width="1.2"/>`,
+				Num(x), Num(y), Num(w), Num(rowH), col, ctx.Theme.Border())
+			fmt.Fprintf(&out, `<text x="%s" y="%s" text-anchor="middle" dominant-baseline="central" font-size="%s" fill="%s">%s</text>`,
+				Num(x+w/2.0), Num(y+rowH/2.0), Num(small), ctx.Theme.Fg(), EscText(f.label))
 			// Bit index annotations above corners
-			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" fill="%s">%d</text>`,
-				Num(x+2), Num(y-4), Num(small*0.78), ctx.Theme.Muted(), cur))
+			fmt.Fprintf(&out, `<text x="%s" y="%s" font-size="%s" fill="%s">%d</text>`,
+				Num(x+2), Num(y-4), Num(small*0.78), ctx.Theme.Muted(), cur)
 			if segEnd > cur {
-				out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="end" font-size="%s" fill="%s">%d</text>`,
-					Num(x+w-2), Num(y-4), Num(small*0.78), ctx.Theme.Muted(), segEnd))
+				fmt.Fprintf(&out, `<text x="%s" y="%s" text-anchor="end" font-size="%s" fill="%s">%d</text>`,
+					Num(x+w-2), Num(y-4), Num(small*0.78), ctx.Theme.Muted(), segEnd)
 			}
 			out.WriteString(`</g>`)
 			cur = segEnd + 1

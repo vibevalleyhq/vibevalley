@@ -108,9 +108,6 @@ func makeMsg(content *string, calls ...ai.ToolCall) ai.Completion {
 	}
 }
 
-//go:fix inline
-func strPtr(s string) *string { return new(s) }
-
 func TestDefaultRegistryIncludesVibeValleyAndExternalRuntimes(t *testing.T) {
 	reg := runtime.DefaultRegistry()
 	for _, id := range []string{"claude", "codex", "antigravity", "grok", "kimi", "codebuddy", "opencode", "vivian", "scripted"} {

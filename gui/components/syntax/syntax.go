@@ -30,7 +30,6 @@ var (
 	shikiCacheMu   sync.RWMutex
 	shikiLineCache = make(map[shikiCacheKey][]widgets.CodeLine, 64)
 	shikiCacheHits uint64
-	shikiCacheMiss uint64
 )
 
 // ShikiHighlight highlights source code using pkg/shiki's VibeValley warm light/dark theme
@@ -59,7 +58,6 @@ func ShikiHighlight(lang, code string, dark bool) []widgets.CodeLine {
 	}
 	lines := ConvertShikiHighlightedCode(hc)
 	shikiCacheMu.Lock()
-	shikiCacheMiss++
 	if len(shikiLineCache) >= shikiLineCacheMaxEntries {
 		clear(shikiLineCache)
 	}

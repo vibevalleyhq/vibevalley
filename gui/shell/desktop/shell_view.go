@@ -516,9 +516,10 @@ func (s *Shell) renderRailHeroSlot(p design.Palette, connStatus bridge.Connectio
 	}
 
 	dotColor := p.Leaf
-	if connStatus == bridge.ConnFailed {
+	switch connStatus {
+	case bridge.ConnFailed:
 		dotColor = p.Berry
-	} else if connStatus == bridge.ConnReconnecting || connStatus == bridge.ConnBooting {
+	case bridge.ConnReconnecting, bridge.ConnBooting:
 		dotColor = p.Faint
 	}
 

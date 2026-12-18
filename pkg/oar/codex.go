@@ -1118,7 +1118,7 @@ func codexUserInput(cwd string, content []core.ContentBlock) ([]json.RawMessage,
 			full := core.AbsolutePath(cwd, blk.Path)
 			info, err := os.Stat(full)
 			if err != nil || info.IsDir() {
-				return nil, core.Rejected(core.RejectionUnsupported, fmt.Sprintf("%s is not a file", full))
+				return nil, core.Rejected(core.RejectionUnsupported, full+" is not a file")
 			}
 			out = append(out, mustMarshalRaw(struct {
 				Type string `json:"type"`

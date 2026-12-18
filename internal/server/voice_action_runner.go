@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -711,11 +712,11 @@ func (p *mossLivePort) setActiveTask(summary string) {
 
 func (p *mossLivePort) StartCall(_ context.Context, _ string) error {
 	if p.deps.Provider == nil {
-		return fmt.Errorf("provider service unavailable")
+		return errors.New("provider service unavailable")
 	}
 	apiKey, _, _, ok := p.deps.Provider.EffectiveMossLiveAccount()
 	if !ok || strings.TrimSpace(apiKey) == "" {
-		return fmt.Errorf("MOSS API key not configured")
+		return errors.New("MOSS API key not configured")
 	}
 	_, err := mediavoice.StartLive(p, liveVoiceOwnerID)
 	return err
@@ -780,7 +781,7 @@ func (p *mossLivePort) Grant() (mediavoice.VoiceGrant, error) {
 func (p *mossLivePort) MossLine() (mediavoice.LiveVoiceLine, error) {
 	apiKey, wsURL, modelRaw, ok := p.deps.Provider.EffectiveMossLiveAccount()
 	if !ok || strings.TrimSpace(apiKey) == "" {
-		return nil, fmt.Errorf("MOSS API key not configured")
+		return nil, errors.New("MOSS API key not configured")
 	}
 	model, err := moss.ParseLiveModel(modelRaw)
 	if err != nil {
@@ -852,7 +853,7 @@ func (p *mossLivePort) MossLine() (mediavoice.LiveVoiceLine, error) {
 func (p *mossLivePort) ASRLine() (mediavoice.LiveVoiceLine, error) {
 	apiKey, wsURL, modelRaw, ok := p.deps.Provider.EffectiveMossLiveAccount()
 	if !ok || strings.TrimSpace(apiKey) == "" {
-		return nil, fmt.Errorf("MOSS API key not configured")
+		return nil, errors.New("MOSS API key not configured")
 	}
 	model, err := moss.ParseLiveModel(modelRaw)
 	if err != nil {
@@ -864,7 +865,7 @@ func (p *mossLivePort) ASRLine() (mediavoice.LiveVoiceLine, error) {
 
 func (p *mossLivePort) CanTranscribe() bool { return false }
 func (p *mossLivePort) TranscribeWAV(_ context.Context, _ []byte) (string, error) {
-	return "", fmt.Errorf("offline WAV transcription uses live stream")
+	return "", errors.New("offline WAV transcription uses live stream")
 }
 func (p *mossLivePort) PolishTranscript(_ context.Context, raw string) (string, error) {
 	return raw, nil

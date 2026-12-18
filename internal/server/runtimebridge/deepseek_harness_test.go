@@ -19,7 +19,7 @@ type fakeDSHBridgeRuntime struct {
 	mu       sync.Mutex
 	openOpts []oarcore.SessionOptions
 	prompts  []string
-	allowOne int32
+	allowOne atomic.Int32
 }
 
 func (f *fakeDSHBridgeRuntime) ID() string          { return "dsh" }
@@ -74,11 +74,13 @@ func (s *fakeDSHBridgeSession) Abort(context.Context) error { return nil }
 func (s *fakeDSHBridgeSession) Dispose(context.Context)     { s.closeOnce.Do(func() { close(s.events) }) }
 func (s *fakeDSHBridgeSession) Prompt(_ context.Context, prompt []oarcore.ContentBlock) error {
 	var text string
+	var textSb77 strings.Builder
 	for _, b := range prompt {
 		if b.Kind == oarcore.ContentText {
-			text += b.Text
+			textSb77.WriteString(b.Text)
 		}
 	}
+	text += textSb77.String()
 	s.rt.mu.Lock()
 	s.rt.prompts = append(s.rt.prompts, text)
 	s.rt.mu.Unlock()
@@ -97,7 +99,7 @@ func (s *fakeDSHBridgeSession) RespondPermission(_ context.Context, _ string, de
 		return oarcore.UnsupportedError("AllowAlways", "dsh only supports allow_once")
 	}
 	if dec.Kind == oarcore.DecisionAllowOnce {
-		atomic.AddInt32(&s.rt.allowOne, 1)
+		s.rt.allowOne.Add(1)
 		s.events <- oarcore.Event{Kind: oarcore.EventKind{Type: oarcore.EventTextDelta, Text: "approved"}}
 		s.events <- oarcore.Event{Kind: oarcore.EventKind{Type: oarcore.EventTurnFinished, Reason: oarcore.StopCompleted}}
 	}
@@ -152,8 +154,8 @@ func TestBridgeDeepSeekHarnessEnvSystemPromptAndPermissionFallback(t *testing.T)
 		t.Fatalf("SendTurn timed out")
 	}
 
-	if gotReply != "approved" || atomic.LoadInt32(&fakeDSH.allowOne) != 1 {
-		t.Fatalf("expected AllowAlways->AllowOnce fallback reply 'approved', got %q (allowOne=%d)", gotReply, atomic.LoadInt32(&fakeDSH.allowOne))
+	if gotReply != "approved" || fakeDSH.allowOne.Load() != 1 {
+		t.Fatalf("expected AllowAlways->AllowOnce fallback reply 'approved', got %q (allowOne=%d)", gotReply, fakeDSH.allowOne.Load())
 	}
 	fakeDSH.mu.Lock()
 	defer fakeDSH.mu.Unlock()

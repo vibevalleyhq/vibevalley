@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -261,7 +262,7 @@ func (h HttpHeaders) ValidateRawJSON(rawJSON string) (*ValidatedHttpBody, *HttpV
 func unmarshalRpcRequest(raw json.RawMessage) (RpcRequest, error) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
-		return RpcRequest{}, fmt.Errorf("expected JSON object")
+		return RpcRequest{}, errors.New("expected JSON object")
 	}
 	var req RpcRequest
 	if err := json.Unmarshal(trimmed, &req); err != nil {
@@ -369,7 +370,7 @@ func DispatchRequest(ctx context.Context, handler McpHandler, baseCtx *RequestCo
 		if isNotification {
 			return nil
 		}
-		resp := ErrResponse(id, InvalidRequest(fmt.Sprintf("unsupported jsonrpc version: %s", req.JSONRPC)))
+		resp := ErrResponse(id, InvalidRequest("unsupported jsonrpc version: "+req.JSONRPC))
 		return &resp
 	}
 
@@ -578,7 +579,7 @@ func dispatchSkillResourceRead(ctx context.Context, id RpcId, handler McpHandler
 			return OkTypedResponse(id, resourceReadPayload{Contents: []ResourceContent{content}})
 		}
 	}
-	return ErrResponse(id, ResourceNotFound(fmt.Sprintf("skill not found: %s", uri)))
+	return ErrResponse(id, ResourceNotFound("skill not found: "+uri))
 }
 
 func dispatchSkillsList(ctx context.Context, id RpcId, handler McpHandler, reqCtx *RequestContext, params json.RawMessage) RpcResponse {
@@ -613,11 +614,11 @@ func dispatchSkillsGet(ctx context.Context, id RpcId, handler McpHandler, reqCtx
 	}
 	catalog := resolveHandlerSkills(ctx, handler, reqCtx)
 	if catalog == nil {
-		return ErrResponse(id, ResourceNotFound(fmt.Sprintf("skill not found: %s", selector)))
+		return ErrResponse(id, ResourceNotFound("skill not found: "+selector))
 	}
 	doc, ok := catalog.Get(selector, getParams.File)
 	if !ok {
-		return ErrResponse(id, ResourceNotFound(fmt.Sprintf("skill not found: %s", selector)))
+		return ErrResponse(id, ResourceNotFound("skill not found: "+selector))
 	}
 	return OkTypedResponse(id, doc)
 }

@@ -6,6 +6,7 @@ import (
 	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -973,7 +974,7 @@ type mygoPluginManifest struct {
 
 func resolveTerminalLib(manifestPath, target string) (name, sha256Hex, dlURL string, err error) {
 	if strings.TrimSpace(manifestPath) == "" || strings.TrimSpace(target) == "" {
-		return "", "", "", fmt.Errorf("-manifest and -target are required")
+		return "", "", "", errors.New("-manifest and -target are required")
 	}
 	raw, err := os.ReadFile(manifestPath)
 	if err != nil {
@@ -1099,14 +1100,14 @@ func validateReleaseZip(zipPath string) error {
 		}
 	}
 	if rootApp == "" {
-		return fmt.Errorf("release archive contains no .app bundle")
+		return errors.New("release archive contains no .app bundle")
 	}
 	return nil
 }
 
 func writeReleaseManifest(outDir, version, arch, zipName, page string) error {
 	if strings.TrimSpace(outDir) == "" || strings.TrimSpace(version) == "" || strings.TrimSpace(arch) == "" || strings.TrimSpace(zipName) == "" {
-		return fmt.Errorf("-out, -version, -arch, and -zip are required")
+		return errors.New("-out, -version, -arch, and -zip are required")
 	}
 	zipPath := filepath.Join(outDir, zipName)
 	if err := validateReleaseZip(zipPath); err != nil {

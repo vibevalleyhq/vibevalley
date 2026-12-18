@@ -653,8 +653,8 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 				return svcs.note.ExportHTMLContent(ctx, id)
 			},
 		},
-		Storage:    backend,
-		MachineWS:  machineWSHandler(rtBridge.Machines, tasks, remoteMgr),
+		Storage:   backend,
+		MachineWS: machineWSHandler(rtBridge.Machines, tasks, remoteMgr),
 	}
 	meta := &gateway.GatewayMeta{
 		FaultGate: debugSvc,
@@ -831,7 +831,7 @@ func startErrFromLock(err error) *StartError {
 		return &StartError{
 			Kind:    StartErrorKindAlreadyRunning,
 			Message: msg,
-			Detail:  fmt.Sprintf("exclusive lock held on %s", le.Path),
+			Detail:  "exclusive lock held on " + le.Path,
 			Cause:   err,
 		}
 	}

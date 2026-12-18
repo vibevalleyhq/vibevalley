@@ -344,10 +344,6 @@ func (pg *Page) renderCompactProfileGroup(s *shell.Shell, p design.Palette) {
 	CompactProfileCard(p, props, pg.extra.profileAvatarOpen)
 }
 
-func (pg *Page) renderProfilePanel(s *shell.Shell, p design.Palette) {
-	ProfilePanel(p, pg.buildProfilePanelProps(s))
-}
-
 // --- Voice ---
 
 func (pg *Page) isVoiceDirtyLocked(reactive bool) bool {

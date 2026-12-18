@@ -529,7 +529,7 @@ func renderHistogram(spec *ChartSpec, hist *HistogramSpec, ctx drawCtx, sink dra
 		if mx >= plot.X && mx <= plot.Right() {
 			sink.openGroup("histogram-mean")
 			sink.line(mx, plot.Y, mx, plot.Bottom(), paintStroke(ctx.tokens.annotation, 1.5).withDash("5,3"))
-			lbl := fmt.Sprintf("Mean %s", FormatValue(mean, spec.XAxis.Format, spec.XAxis.CurrencySymbol, spec.XAxis.Decimals))
+			lbl := "Mean " + FormatValue(mean, spec.XAxis.Format, spec.XAxis.CurrencySymbol, spec.XAxis.Decimals)
 			anchor := textAnchorStart
 			if mx > plot.Right()-64.0 {
 				anchor = textAnchorEnd

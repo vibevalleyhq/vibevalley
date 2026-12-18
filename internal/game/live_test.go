@@ -3,9 +3,9 @@ package game
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"reflect"
 	"slices"
+	"strconv"
 	"testing"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -52,7 +52,7 @@ func TestLiveFarmUsesBoardStagesWithoutInventingSessions(t *testing.T) {
 func TestLiveFarmPrioritizesVisibleWork(t *testing.T) {
 	board := &protocol.BoardSlice{}
 	for i := range 50 {
-		board.Issues = append(board.Issues, protocol.NewIssue(fmt.Sprint(i), int64(i), "", 0))
+		board.Issues = append(board.Issues, protocol.NewIssue(strconv.Itoa(i), int64(i), "", 0))
 	}
 	board.Issues[0].Stage.State = protocol.IssueStageKindAsking
 	board.Issues[1].Stage.State = protocol.IssueStageKindStuck
@@ -68,7 +68,7 @@ func TestLiveFarmPrioritizesVisibleWork(t *testing.T) {
 		t.Fatalf("expected a full window onto 49 open issues, got %d / %d", len(view.Plots), view.OpenIssues)
 	}
 	for i := range 50 {
-		_, present := view.Plots[fmt.Sprint(i)]
+		_, present := view.Plots[strconv.Itoa(i)]
 		if present != (i < 6 || i >= 31 && i < 49) {
 			t.Fatalf("bad selection for %d: %v", i, present)
 		}
@@ -142,7 +142,7 @@ func TestLiveFarmKeepsOffscreenWorkersUnambiguous(t *testing.T) {
 	board := &protocol.BoardSlice{}
 	sessions := &protocol.SessionsSlice{}
 	for i := range MaxFarmStations + 1 {
-		id := fmt.Sprint(i)
+		id := strconv.Itoa(i)
 		issue := protocol.NewIssue("issue-"+id, int64(i), "Work", 0)
 		issue.Sessions = []string{id, "ambiguous"}
 		if i > 1 {
@@ -174,7 +174,7 @@ func TestLiveFarmKeepsOffscreenWorkersUnambiguous(t *testing.T) {
 func TestLiveFarmPromotesOlderActiveDraft(t *testing.T) {
 	board := &protocol.BoardSlice{}
 	for i := range 30 {
-		board.Issues = append(board.Issues, protocol.NewIssue(fmt.Sprint(i), int64(i), "", 0))
+		board.Issues = append(board.Issues, protocol.NewIssue(strconv.Itoa(i), int64(i), "", 0))
 	}
 	subject := protocol.SessionSubjectIssue("0")
 	sessions := &protocol.SessionsSlice{Sessions: []protocol.SessionView{{

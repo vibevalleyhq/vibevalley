@@ -2,6 +2,7 @@ package board
 
 import (
 	"fmt"
+	"strconv"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -617,7 +618,7 @@ func FilterPanel(p design.Palette, props FilterPanelProps) {
 									style.TextColor(fg),
 									style.SingleLine(true),
 								)
-								design.CountPill(fmt.Sprintf("%d", item.count), selected, p)
+								design.CountPill(strconv.Itoa(item.count), selected, p)
 							})
 					}
 				})

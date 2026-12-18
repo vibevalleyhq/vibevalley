@@ -5,6 +5,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -15,8 +16,6 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
-
-const maxRecentSessionsBeforeFold = 8
 
 type projectSessionGroup struct {
 	Key      string
@@ -165,24 +164,6 @@ func groupSessionsByProject(list []protocol.SessionView) []projectSessionGroup {
 	return groups
 }
 
-func (pg *Page) splitOlderSessions(list []protocol.SessionView, showOlder bool) (visible []protocol.SessionView, olderCount int) {
-	if len(list) <= maxRecentSessionsBeforeFold {
-		return list, 0
-	}
-	var recent, older []protocol.SessionView
-	for i, sess := range list {
-		if i < maxRecentSessionsBeforeFold || isSessionActive(sess) || pg.isSessionAttention(sess) {
-			recent = append(recent, sess)
-		} else {
-			older = append(older, sess)
-		}
-	}
-	if showOlder || len(older) == 0 {
-		return list, len(older)
-	}
-	return recent, len(older)
-}
-
 func (pg *Page) renderRunsSidebar(p design.Palette, s *shell.Shell, snapFn func() sessionsSnapshot) {
 	myui.Column().
 		Label("sessions-sidebar").
@@ -306,7 +287,7 @@ func (pg *Page) renderRunsSidebar(p design.Palette, s *shell.Shell, snapFn func(
 									design.Icon(icon, 10, p.Faint)
 									design.Text(grp.Name, design.RoleCaption, p, style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted), style.SingleLine(true))
 								})
-								design.CountPill(fmt.Sprintf("%d", len(grp.Sessions)), false, p)
+								design.CountPill(strconv.Itoa(len(grp.Sessions)), false, p)
 							})
 
 						if !isCollapsed {

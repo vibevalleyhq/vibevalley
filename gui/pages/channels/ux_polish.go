@@ -188,7 +188,7 @@ func buildChannelComposerPlaceholder(s *shell.Shell, tl TimelineSnapshot) string
 		if tl.RepoName != "" {
 			return fmt.Sprintf("Message %s (repo: %s)", tl.DisplayName, tl.RepoName)
 		}
-		return fmt.Sprintf("Message %s", tl.DisplayName)
+		return "Message " + tl.DisplayName
 	}
 
 	inRoom := tl.ChannelAgents

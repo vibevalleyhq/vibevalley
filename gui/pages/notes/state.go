@@ -2,9 +2,9 @@ package notes
 
 import (
 	"context"
-	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -667,7 +667,7 @@ func nfTruncateRunes(s string, maxRunes int) string {
 	return string(rs[:maxRunes-1]) + "…"
 }
 
-func formatCount(n int) string { return fmt.Sprintf("%d", n) }
+func formatCount(n int) string { return strconv.Itoa(n) }
 
 // extractSelectedText reads the currently highlighted text inside a Selectable container.
 

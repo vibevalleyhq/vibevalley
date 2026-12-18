@@ -348,9 +348,10 @@ func (p *ProviderService) statusLocked() protocol.ProviderStatus {
 	conns := make([]protocol.ProviderConnection, 0, len(prov.Connections))
 	for _, c := range prov.Connections {
 		fallback := ""
-		if c.Adapter == protocol.ProviderConnectionAdapterDeepSeek {
+		switch c.Adapter {
+		case protocol.ProviderConnectionAdapterDeepSeek:
 			fallback = p.setting.envDeepSeekKey
-		} else if c.Adapter == protocol.ProviderConnectionAdapterMoss {
+		case protocol.ProviderConnectionAdapterMoss:
 			fallback = p.setting.envMossKey
 		}
 		conns = append(conns, protocol.ProviderConnection{

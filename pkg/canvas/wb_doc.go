@@ -404,27 +404,6 @@ func clampF32(v, lo, hi float32) float32 {
 	return v
 }
 
-//go:fix inline
-func f64Ptr(v float64) *float64 { return new(v) }
-
-//go:fix inline
-func f32Ptr(v float32) *float32 { return new(v) }
-
-//go:fix inline
-func boolPtr(v bool) *bool { return new(v) }
-
-//go:fix inline
-func i32Ptr(v int32) *int32 { return new(v) }
-
-//go:fix inline
-func i64Ptr(v int64) *int64 { return new(v) }
-
-//go:fix inline
-func fillPtr(f WbFill) *WbFill { return new(f) }
-
-//go:fix inline
-func sidePtr(s AnchorSide) *AnchorSide { return new(s) }
-
 func clonePtr[T any](p *T) *T {
 	if p == nil {
 		return nil

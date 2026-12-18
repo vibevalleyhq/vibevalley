@@ -148,7 +148,7 @@ func ChatFeed(p design.Palette, s *shell.Shell, pg *Page) {
 							style.Gap(0),
 						)
 					feedScroll := myui.NewScrollState()
-					list.Element.TrackScroll(feedScroll)
+					list.TrackScroll(feedScroll)
 					setChatFeedList(pg, list)
 					myui.OnCleanup(func() {
 						clearChatFeedList(pg, list)
@@ -730,10 +730,6 @@ func ActivityWidgets(
 		},
 		RenderChildToolRows: renderChildren,
 	})
-}
-
-func renderToolHeaderChips(p design.Palette, pv ToolPreviewData, zh bool) {
-	chat.RenderToolHeaderChips(p, pv, zh)
 }
 
 func renderSubagentTranscriptCard(

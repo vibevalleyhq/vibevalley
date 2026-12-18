@@ -3,6 +3,7 @@ package mcp
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -198,7 +199,7 @@ func (m *RequestMeta) UnmarshalJSON(data []byte) error {
 		return nil
 	}
 	if trimmed[0] != '{' {
-		return fmt.Errorf("expected JSON object for _meta")
+		return errors.New("expected JSON object for _meta")
 	}
 	var rawMap map[string]json.RawMessage
 	if err := json.Unmarshal(trimmed, &rawMap); err != nil {
@@ -376,7 +377,7 @@ func InvalidRequest(message string) *RpcError {
 
 // MethodNotFound constructs a JSON-RPC -32601 method not found error.
 func MethodNotFound(method string) *RpcError {
-	return NewRpcError(ErrMethodNotFound, fmt.Sprintf("method not found: %s", method))
+	return NewRpcError(ErrMethodNotFound, "method not found: "+method)
 }
 
 // InvalidParams constructs a JSON-RPC -32602 invalid params error.
@@ -649,7 +650,7 @@ func (b ContentBlock) MarshalJSON() ([]byte, error) {
 		return json.Marshal(imageBlockWire{Type: ContentTypeImage, Data: b.Data, MimeType: b.MimeType})
 	case ContentTypeResource:
 		if b.Resource == nil {
-			return nil, fmt.Errorf("resource content block missing resource payload")
+			return nil, errors.New("resource content block missing resource payload")
 		}
 		return json.Marshal(resourceBlockWire{Type: ContentTypeResource, Resource: *b.Resource})
 	default:

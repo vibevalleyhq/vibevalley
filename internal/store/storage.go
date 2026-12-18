@@ -151,8 +151,7 @@ func mediaInputQuotaOn(ctx context.Context, exec db.Executor) (MediaInputQuota, 
 
 func (s *StorageService) InsertAttachment(ctx context.Context, id, name, contentType string, size, createdAt int64) error {
 	exec := s.db.writer()
-	var err error
-	err = sqliteQ(exec).StorageInsertAttachment(ctx, sqlitegen.StorageInsertAttachmentParams{
+	var err error = sqliteQ(exec).StorageInsertAttachment(ctx, sqlitegen.StorageInsertAttachmentParams{
 		ID:        id,
 		Name:      name,
 		Type:      contentType,
@@ -260,8 +259,7 @@ func (s *StorageService) ReserveMediaInput(ctx context.Context, id string, req p
 
 func (s *StorageService) SetMediaInputPhase(ctx context.Context, id string, phase protocol.MediaInputPhase) error {
 	exec := s.db.writer()
-	var err error
-	err = sqliteQ(exec).StorageSetMediaInputPhase(ctx, sqlitegen.StorageSetMediaInputPhaseParams{
+	var err error = sqliteQ(exec).StorageSetMediaInputPhase(ctx, sqlitegen.StorageSetMediaInputPhaseParams{
 		Phase: string(phase),
 		ID:    id,
 	})
@@ -271,8 +269,7 @@ func (s *StorageService) SetMediaInputPhase(ctx context.Context, id string, phas
 func (s *StorageService) SetMediaInputHash(ctx context.Context, id, hash string) error {
 	exec := s.db.writer()
 	ns := sql.NullString{String: hash, Valid: true}
-	var err error
-	err = sqliteQ(exec).StorageSetMediaInputHash(ctx, sqlitegen.StorageSetMediaInputHashParams{
+	var err error = sqliteQ(exec).StorageSetMediaInputHash(ctx, sqlitegen.StorageSetMediaInputHashParams{
 		Hash: ns,
 		ID:   id,
 	})
@@ -281,8 +278,7 @@ func (s *StorageService) SetMediaInputHash(ctx context.Context, id, hash string)
 
 func (s *StorageService) MarkMediaInputReady(ctx context.Context, id string, expiresAt int64) error {
 	exec := s.db.writer()
-	var err error
-	err = sqliteQ(exec).StorageMarkMediaInputReady(ctx, sqlitegen.StorageMarkMediaInputReadyParams{
+	var err error = sqliteQ(exec).StorageMarkMediaInputReady(ctx, sqlitegen.StorageMarkMediaInputReadyParams{
 		ExpiresAt: expiresAt,
 		ID:        id,
 	})
@@ -311,8 +307,7 @@ func (s *StorageService) MarkMediaInputDeletingIfUnpinned(ctx context.Context, i
 
 func (s *StorageService) DeleteMediaInput(ctx context.Context, id string) error {
 	exec := s.db.writer()
-	var err error
-	err = sqliteQ(exec).StorageDeleteMediaInput(ctx, id)
+	var err error = sqliteQ(exec).StorageDeleteMediaInput(ctx, id)
 	return wrapErr("delete media_input", err)
 }
 
@@ -335,8 +330,7 @@ func (s *StorageService) PinMediaInput(ctx context.Context, inputID, holder stri
 }
 
 func (s *StorageService) PinMediaInputInTx(ctx context.Context, tx *db.Tx, inputID, holder string) error {
-	var err error
-	err = sqliteQ(tx).StoragePinMediaInput(ctx, sqlitegen.StoragePinMediaInputParams{
+	var err error = sqliteQ(tx).StoragePinMediaInput(ctx, sqlitegen.StoragePinMediaInputParams{
 		InputID: inputID,
 		Holder:  holder,
 	})

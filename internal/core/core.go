@@ -75,8 +75,7 @@ func endedPhase(outcome protocol.Outcome) protocol.Phase {
 func phaseAffectsIssue(before, after protocol.Phase) bool {
 	if before.Tag == protocol.PhaseKindWorking && after.Tag == protocol.PhaseKindWorking &&
 		before.Working != nil && after.Working != nil {
-		return !(before.Working.Since == after.Working.Since &&
-			ptrEqual(before.Working.QuietSince, after.Working.QuietSince))
+		return before.Working.Since != after.Working.Since || !ptrEqual(before.Working.QuietSince, after.Working.QuietSince)
 	}
 	return true
 }

@@ -131,9 +131,10 @@ func TestCodeBlockAndDiffView(t *testing.T) {
 	largeDiff := widgets.ComputeLineDiff(strings.TrimSuffix(oldB.String(), "\n"), strings.TrimSuffix(newB.String(), "\n"))
 	addedCount, removedCount := 0, 0
 	for _, dl := range largeDiff {
-		if dl.Kind == widgets.DiffAdded {
+		switch dl.Kind {
+		case widgets.DiffAdded:
 			addedCount++
-		} else if dl.Kind == widgets.DiffRemoved {
+		case widgets.DiffRemoved:
 			removedCount++
 		}
 	}

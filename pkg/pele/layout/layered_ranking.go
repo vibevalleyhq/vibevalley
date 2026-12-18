@@ -41,9 +41,10 @@ func Orient(nodes []LNode, edges []LEdge) {
 				ei := out[cursor[v]]
 				cursor[v]++
 				w := edges[ei].Head
-				if state[w] == 1 {
+				switch state[w] {
+				case 1:
 					edges[ei].Reversed = true
-				} else if state[w] == 0 {
+				case 0:
 					state[w] = 1
 					stack = append(stack, w)
 				}

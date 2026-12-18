@@ -552,7 +552,7 @@ func (e *HomeLockError) Error() string {
 		if e.Pid != nil {
 			return fmt.Sprintf("another VibeValley instance (pid %d) already holds %s", *e.Pid, e.Path)
 		}
-		return fmt.Sprintf("another VibeValley instance already holds %s", e.Path)
+		return "another VibeValley instance already holds " + e.Path
 	}
 	return fmt.Sprintf("could not lock home directory: %v", e.Cause)
 }

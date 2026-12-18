@@ -70,7 +70,7 @@ func position(g *layeredGraph, opt *LayeredOptions) []float64 {
 					wDummy := g.kind[w].isDummy()
 					for _, e := range g.predE[g.predStart[w]:g.predStart[w+1]] {
 						up := g.pos[g.ef[e]]
-						if (up < k0 || k1 < up) && !(wDummy && g.kind[g.ef[e]].isDummy()) {
+						if (up < k0 || k1 < up) && (!wDummy || !g.kind[g.ef[e]].isDummy()) {
 							conflict[e] = true
 						}
 					}

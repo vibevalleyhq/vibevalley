@@ -675,12 +675,12 @@ func gnRender(m *gnModel, ctx *RenderContext) (Rendered, *PeleError) {
 			by := topY + float64(b.startRow)*rowH
 			bh := float64(b.rows)*rowH + barGap
 			if bi%2 == 1 {
-				body.WriteString(fmt.Sprintf(`<rect class="pele-section-bg" x="%s" y="%s" width="%s" height="%s" fill="%s" fill-opacity="0.35"/>`,
-					Num(pad), Num(by), Num(totalW-2*pad), Num(bh), ctx.Theme.SurfaceAlt()))
+				fmt.Fprintf(&body, `<rect class="pele-section-bg" x="%s" y="%s" width="%s" height="%s" fill="%s" fill-opacity="0.35"/>`,
+					Num(pad), Num(by), Num(totalW-2*pad), Num(bh), ctx.Theme.SurfaceAlt())
 			}
 			if b.name != "" {
-				body.WriteString(fmt.Sprintf(`<text class="pele-section" x="%s" y="%s" font-size="%s" font-weight="%s" fill="%s">%s</text>`,
-					Num(pad+4), Num(by+bh/2+labelSize*0.35), Num(labelSize), ctx.Theme.BoldWeight(), ctx.Theme.Fg(), EscText(b.name)))
+				fmt.Fprintf(&body, `<text class="pele-section" x="%s" y="%s" font-size="%s" font-weight="%s" fill="%s">%s</text>`,
+					Num(pad+4), Num(by+bh/2+labelSize*0.35), Num(labelSize), ctx.Theme.BoldWeight(), ctx.Theme.Fg(), EscText(b.name))
 			}
 		}
 
@@ -692,8 +692,8 @@ func gnRender(m *gnModel, ctx *RenderContext) (Rendered, *PeleError) {
 				ex0 := math.Max(leftMargin, xAt(dayCursor))
 				ex1 := math.Min(leftMargin+plotW, xAt(nextDay))
 				if ex1 > ex0 {
-					body.WriteString(fmt.Sprintf(`<rect class="pele-excluded" x="%s" y="%s" width="%s" height="%s" fill="%s" fill-opacity="0.18"/>`,
-						Num(ex0), Num(topY), Num(ex1-ex0), Num(plotH), ctx.Theme.Muted()))
+					fmt.Fprintf(&body, `<rect class="pele-excluded" x="%s" y="%s" width="%s" height="%s" fill="%s" fill-opacity="0.18"/>`,
+						Num(ex0), Num(topY), Num(ex1-ex0), Num(plotH), ctx.Theme.Muted())
 				}
 			}
 			dayCursor = nextDay
@@ -703,13 +703,13 @@ func gnRender(m *gnModel, ctx *RenderContext) (Rendered, *PeleError) {
 		for tick := minT; !tick.After(maxT); tick = tick.Add(tickStep) {
 			tx := xAt(tick)
 			lbl := tick.Format(axisLayout)
-			body.WriteString(fmt.Sprintf(`<line class="pele-grid" x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-opacity="0.25"/>`,
-				Num(tx), Num(topY), Num(tx), Num(bottomAxisY), ctx.Theme.Border()))
-			body.WriteString(fmt.Sprintf(`<text class="pele-tick" x="%s" y="%s" font-size="%s" text-anchor="middle" fill="%s">%s</text>`,
-				Num(tx), Num(bottomAxisY+tickSize+4), Num(tickSize), ctx.Theme.Muted(), EscText(lbl)))
+			fmt.Fprintf(&body, `<line class="pele-grid" x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-opacity="0.25"/>`,
+				Num(tx), Num(topY), Num(tx), Num(bottomAxisY), ctx.Theme.Border())
+			fmt.Fprintf(&body, `<text class="pele-tick" x="%s" y="%s" font-size="%s" text-anchor="middle" fill="%s">%s</text>`,
+				Num(tx), Num(bottomAxisY+tickSize+4), Num(tickSize), ctx.Theme.Muted(), EscText(lbl))
 			if m.topAxis {
-				body.WriteString(fmt.Sprintf(`<text class="pele-tick" x="%s" y="%s" font-size="%s" text-anchor="middle" fill="%s">%s</text>`,
-					Num(tx), Num(topY-6), Num(tickSize), ctx.Theme.Muted(), EscText(lbl)))
+				fmt.Fprintf(&body, `<text class="pele-tick" x="%s" y="%s" font-size="%s" text-anchor="middle" fill="%s">%s</text>`,
+					Num(tx), Num(topY-6), Num(tickSize), ctx.Theme.Muted(), EscText(lbl))
 			}
 		}
 
@@ -718,10 +718,10 @@ func gnRender(m *gnModel, ctx *RenderContext) (Rendered, *PeleError) {
 			ry := topY + float64(rowOf[i])*rowH + barGap/2
 			x0, x1 := xAt(t.start), xAt(t.end)
 			if t.vert {
-				body.WriteString(fmt.Sprintf(`<line class="pele-vert" x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-dasharray="4 3" stroke-width="1.5"/>`,
-					Num(x0), Num(topY), Num(x0), Num(bottomAxisY), ctx.Theme.Accent()))
-				body.WriteString(fmt.Sprintf(`<text class="pele-vert-label" x="%s" y="%s" font-size="%s" fill="%s">%s</text>`,
-					Num(x0+4), Num(ry+barH*0.7), Num(labelSize), ctx.Theme.Accent(), EscText(t.title)))
+				fmt.Fprintf(&body, `<line class="pele-vert" x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-dasharray="4 3" stroke-width="1.5"/>`,
+					Num(x0), Num(topY), Num(x0), Num(bottomAxisY), ctx.Theme.Accent())
+				fmt.Fprintf(&body, `<text class="pele-vert-label" x="%s" y="%s" font-size="%s" fill="%s">%s</text>`,
+					Num(x0+4), Num(ry+barH*0.7), Num(labelSize), ctx.Theme.Accent(), EscText(t.title))
 				continue
 			}
 
@@ -751,27 +751,27 @@ func gnRender(m *gnModel, ctx *RenderContext) (Rendered, *PeleError) {
 				cls = append(cls, "pele-milestone")
 				r := barH * 0.42
 				cy := ry + barH/2
-				elem.WriteString(fmt.Sprintf(`<polygon class="%s" points="%s,%s %s,%s %s,%s %s,%s" fill="%s" stroke="%s" stroke-width="1.5"/>`,
+				fmt.Fprintf(&elem, `<polygon class="%s" points="%s,%s %s,%s %s,%s %s,%s" fill="%s" stroke="%s" stroke-width="1.5"/>`,
 					strings.Join(cls, " "),
 					Num(x0), Num(cy-r), Num(x0+r), Num(cy), Num(x0), Num(cy+r), Num(x0-r), Num(cy),
-					fill, stroke))
-				elem.WriteString(fmt.Sprintf(`<text class="pele-task-label" x="%s" y="%s" font-size="%s" fill="%s">%s</text>`,
-					Num(x0+r+6), Num(cy+labelSize*0.35), Num(labelSize), ctx.Theme.Fg(), EscText(t.title)))
+					fill, stroke)
+				fmt.Fprintf(&elem, `<text class="pele-task-label" x="%s" y="%s" font-size="%s" fill="%s">%s</text>`,
+					Num(x0+r+6), Num(cy+labelSize*0.35), Num(labelSize), ctx.Theme.Fg(), EscText(t.title))
 			} else {
 				bw := math.Max(4.0, x1-x0)
-				elem.WriteString(fmt.Sprintf(`<rect class="%s" x="%s" y="%s" width="%s" height="%s" rx="3" fill="%s" stroke="%s" stroke-width="1.2"/>`,
-					strings.Join(cls, " "), Num(x0), Num(ry), Num(bw), Num(barH), fill, stroke))
+				fmt.Fprintf(&elem, `<rect class="%s" x="%s" y="%s" width="%s" height="%s" rx="3" fill="%s" stroke="%s" stroke-width="1.2"/>`,
+					strings.Join(cls, " "), Num(x0), Num(ry), Num(bw), Num(barH), fill, stroke)
 				lblW := ctx.Measurer.Width(t.title, labelSize, TextStyleNone)
 				textFill := ctx.Theme.Fg()
 				if t.active {
 					textFill = ctx.Theme.OnDark()
 				}
 				if lblW+10 <= bw {
-					elem.WriteString(fmt.Sprintf(`<text class="pele-task-label" x="%s" y="%s" font-size="%s" text-anchor="middle" fill="%s">%s</text>`,
-						Num(x0+bw/2), Num(ry+barH/2+labelSize*0.35), Num(labelSize), textFill, EscText(t.title)))
+					fmt.Fprintf(&elem, `<text class="pele-task-label" x="%s" y="%s" font-size="%s" text-anchor="middle" fill="%s">%s</text>`,
+						Num(x0+bw/2), Num(ry+barH/2+labelSize*0.35), Num(labelSize), textFill, EscText(t.title))
 				} else {
-					elem.WriteString(fmt.Sprintf(`<text class="pele-task-label" x="%s" y="%s" font-size="%s" fill="%s">%s</text>`,
-						Num(x0+bw+6), Num(ry+barH/2+labelSize*0.35), Num(labelSize), ctx.Theme.Fg(), EscText(t.title)))
+					fmt.Fprintf(&elem, `<text class="pele-task-label" x="%s" y="%s" font-size="%s" fill="%s">%s</text>`,
+						Num(x0+bw+6), Num(ry+barH/2+labelSize*0.35), Num(labelSize), ctx.Theme.Fg(), EscText(t.title))
 				}
 			}
 
@@ -789,8 +789,8 @@ func gnRender(m *gnModel, ctx *RenderContext) (Rendered, *PeleError) {
 			if m.todayMarker != "" {
 				styleAttr = fmt.Sprintf(` style="%s"`, Esc(strings.ReplaceAll(m.todayMarker, ",", ";")))
 			}
-			body.WriteString(fmt.Sprintf(`<line class="pele-today" x1="%s" y1="%s" x2="%s" y2="%s"%s/>`,
-				Num(tx), Num(topY), Num(tx), Num(bottomAxisY), styleAttr))
+			fmt.Fprintf(&body, `<line class="pele-today" x1="%s" y1="%s" x2="%s" y2="%s"%s/>`,
+				Num(tx), Num(topY), Num(tx), Num(bottomAxisY), styleAttr)
 		}
 
 		return ctx.Finish("gantt", totalW, totalH, size, acc, body.String(), links)

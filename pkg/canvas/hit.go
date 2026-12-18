@@ -149,8 +149,8 @@ func ContainerHeaderRect(rect Rect2) Rect2 {
 // HitTest resolves the top-most interactive target at worldPt.
 func HitTest(doc *BoardDoc, lookup map[ElementID]Rect2, selection []ElementID, hovered *ElementID, worldPt Point2, cfg HitConfig) HitTarget {
 	zoom := math.Max(cfg.Zoom, 0.1)
-	handleRSq := math.Pow(cfg.HandleRadiusPx/zoom, 2)
-	portRSq := math.Pow(cfg.PortRadiusPx/zoom, 2)
+	handleRSq := cfg.HandleRadiusPx / zoom * (cfg.HandleRadiusPx / zoom)
+	portRSq := cfg.PortRadiusPx / zoom * (cfg.PortRadiusPx / zoom)
 	portOffset := cfg.PortOffsetPx / zoom
 	rotateOffset := cfg.RotateOffsetPx / zoom
 	strokeTol := cfg.StrokeTolerancePx / zoom

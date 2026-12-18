@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 )
@@ -437,9 +438,9 @@ type RelayDecodeError struct {
 func (e *RelayDecodeError) Error() string {
 	switch e.Kind {
 	case RelayDecodeErrorUnknownOp:
-		return fmt.Sprintf("%s: not an op of the contract", e.What)
+		return e.What + ": not an op of the contract"
 	case RelayDecodeErrorUnknownSubscription:
-		return fmt.Sprintf("%s: not a subscription of the contract", e.What)
+		return e.What + ": not a subscription of the contract"
 	default:
 		return fmt.Sprintf("%s: %v", e.What, e.Cause)
 	}
@@ -521,7 +522,7 @@ func CheckSlice(kind SliceKind, frame json.RawMessage) error {
 	case SliceKindFarm:
 		return decodeRelayPayload[FarmFrame]("farm", frame)
 	default:
-		return &RelayDecodeError{Kind: RelayDecodeErrorInvalidPayload, What: string(kind), Cause: fmt.Errorf("unknown slice kind")}
+		return &RelayDecodeError{Kind: RelayDecodeErrorInvalidPayload, What: string(kind), Cause: errors.New("unknown slice kind")}
 	}
 }
 
@@ -646,14 +647,14 @@ func (r *Readiness) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	if raw.Ready == nil {
-		return fmt.Errorf("Readiness: missing ready field")
+		return errors.New("Readiness: missing ready field")
 	}
 	if *raw.Ready {
 		*r = Readiness{Ready: true}
 		return nil
 	}
 	if raw.Missing == nil {
-		return fmt.Errorf("Readiness(false): missing field required")
+		return errors.New("Readiness(false): missing field required")
 	}
 	*r = Readiness{Ready: false, Missing: raw.Missing}
 	return nil

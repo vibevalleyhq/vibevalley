@@ -476,10 +476,6 @@ func (pg *Page) renderStoragePanel(s *shell.Shell, p design.Palette) {
 	StoragePanel(p, pg.buildDataAboutProps(s))
 }
 
-func (pg *Page) renderAboutDiagnostics(s *shell.Shell, p design.Palette) {
-	AboutDiagnostics(p, pg.buildDataAboutProps(s))
-}
-
 // SkillSource says where a skill comes from; it decides the filter tab and whether it is editable.
 type SkillSource string
 

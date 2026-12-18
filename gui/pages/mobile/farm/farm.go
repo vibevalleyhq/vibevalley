@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -120,7 +121,7 @@ func (sc *Screen) Render(s *shell.Shell) {
 										if item.Owned {
 											btnLabel = locales.MobileStatusDone()
 										} else if item.Price > coins {
-											btnLabel = locales.MobileFarmMissingCoins(fmt.Sprint(item.Price - coins))
+											btnLabel = locales.MobileFarmMissingCoins(strconv.FormatInt(item.Price-coins, 10))
 										}
 										shell.ActionButton(btnLabel, design.ButtonSecondary, p).
 											Key("mobile-shop-buy-" + item.Id).

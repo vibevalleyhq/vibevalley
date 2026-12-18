@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -164,7 +165,7 @@ func (sc *Screen) Render(s *shell.Shell) {
 									_ = s.Store.BoardSeq.Get()
 									if b := s.Store.Bridge.Board(); b != nil {
 										if n := countByStatus(b.Issues, protocol.IssueStatusInReview); n > 0 {
-											shell.ActionButton(locales.MobileViewReview(fmt.Sprint(n)), design.ButtonSecondary, p).OnClick(func() {
+											shell.ActionButton(locales.MobileViewReview(strconv.Itoa(n)), design.ButtonSecondary, p).OnClick(func() {
 												sc.lanePage.Set(slices.Index(boardLanes, protocol.IssueStatusInReview))
 												device.HapticSelection()
 											})

@@ -97,16 +97,6 @@ func encodeOptJSONNullString[T any](p *T) (sql.NullString, error) {
 	return sql.NullString{String: s, Valid: true}, nil
 }
 
-func clampInt64ToInt32(n int64) int32 {
-	if n > math.MaxInt32 {
-		return math.MaxInt32
-	}
-	if n < math.MinInt32 {
-		return math.MinInt32
-	}
-	return int32(n)
-}
-
 func sessionRowToProtocol(r sqlitegen.Session, subagents *protocol.SessionSubagents) (protocol.Session, error) {
 	controller, err := parseEnum("session.controller", r.Controller, protocol.ParseSessionController)
 	if err != nil {
@@ -783,8 +773,7 @@ func (s *SessionService) SettleMailbox(ctx context.Context, id int64, ok bool, r
 	}
 	p := sqlitegen.SessionSettleMailboxParams{Status: string(status), Result: nullString(result), UpdatedAt: at, ID: id}
 	exec := s.db.writer()
-	var err error
-	err = sqliteQ(exec).SessionSettleMailbox(ctx, p)
+	var err error = sqliteQ(exec).SessionSettleMailbox(ctx, p)
 	return wrapErr("session.settle_mailbox", err)
 }
 
@@ -862,8 +851,7 @@ func (s *SessionService) RequeueClaimedMailboxes(ctx context.Context, ids []int6
 	chunkSize := MaxSQLBindParams - 4
 	for start := 0; start < len(ids); start += chunkSize {
 		chunk := ids[start:min(start+chunkSize, len(ids))]
-		var err error
-		err = sqliteQ(exec).SessionRequeueClaimedMailboxes(ctx, sqlitegen.SessionRequeueClaimedMailboxesParams{
+		var err error = sqliteQ(exec).SessionRequeueClaimedMailboxes(ctx, sqlitegen.SessionRequeueClaimedMailboxesParams{
 			At: at, Ids: chunk,
 		})
 		if err != nil {

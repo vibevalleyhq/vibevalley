@@ -37,15 +37,6 @@ var (
 		style.BorderWidth(1),
 		style.NoShrink(true),
 	)
-	runAlertDetailToggleStyle = style.Of(
-		style.Direction(style.Horizontal),
-		style.Align(style.Center),
-		style.Gap(4),
-		style.Padding(2, 4, 2, 0),
-		style.Radius(4),
-		style.Cursor(style.CursorPointer),
-		style.AlignSelf(style.Start),
-	)
 	runAlertDetailBoxStyle = style.Of(
 		style.Width(style.Percent(100)),
 		style.MinWidth(0),

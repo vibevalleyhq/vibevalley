@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -40,7 +41,7 @@ func OpenProject(dir string) (*Project, error) {
 // OpenProjectContext compiles and evaluates a motion project directory with cancellation/timeout.
 func OpenProjectContext(ctx context.Context, dir string) (*Project, error) {
 	if strings.TrimSpace(dir) == "" {
-		return nil, fmt.Errorf("motion: empty project directory")
+		return nil, errors.New("motion: empty project directory")
 	}
 	absDir, err := filepath.Abs(dir)
 	if err != nil {
@@ -461,7 +462,7 @@ func (t *tsxTranspiler) scanCode(braceDepth int, stopAtBrace bool) string {
 		if ch == '/' && t.pos+1 < t.n && t.src[t.pos+1] == '*' {
 			start := t.pos
 			t.pos += 2
-			for t.pos+1 < t.n && !(t.src[t.pos] == '*' && t.src[t.pos+1] == '/') {
+			for t.pos+1 < t.n && (t.src[t.pos] != '*' || t.src[t.pos+1] != '/') {
 				t.pos++
 			}
 			if t.pos+1 < t.n {
@@ -800,7 +801,7 @@ func (t *tsxTranspiler) parseJSXProps() (propsExpr string, selfClosing bool) {
 		}
 		if t.src[t.pos] == '/' && t.pos+1 < t.n && t.src[t.pos+1] == '*' {
 			t.pos += 2
-			for t.pos+1 < t.n && !(t.src[t.pos] == '*' && t.src[t.pos+1] == '/') {
+			for t.pos+1 < t.n && (t.src[t.pos] != '*' || t.src[t.pos+1] != '/') {
 				if t.src[t.pos] == '\n' {
 					trailingNewlines.WriteByte('\n')
 				}

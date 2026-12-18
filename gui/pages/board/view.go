@@ -24,7 +24,6 @@ type boardRenderSnap struct {
 	hideClosed bool
 	selectedID protocol.IssueId
 	drag       BoardDragState
-	filtered   []protocol.Issue
 	issueByID  map[protocol.IssueId]protocol.Issue
 }
 
@@ -38,8 +37,6 @@ func (pg *Page) snapshotBoardRender(s *shell.Shell, ex *boardUIState) boardRende
 	}
 	pg.mu.RLock()
 	mode := pg.Mode
-	scope := pg.Scope
-	repoFilter := pg.RepoFilter
 	hideClosed := pg.HideClosed
 	selectedID := pg.SelectedIssueID
 	drag := pg.Drag
@@ -47,11 +44,7 @@ func (pg *Page) snapshotBoardRender(s *shell.Shell, ex *boardUIState) boardRende
 	if mode == "" {
 		mode = "kanban"
 	}
-	if scope == "" {
-		scope = "all"
-	}
-	query := strings.TrimSpace(strings.ToLower(pg.Filter.Get()))
-	filtered := filterBoardIssuesScoped(board.Issues, query, scope, repoFilter)
+	_ = pg.Filter.Get()
 	issueByID := make(map[protocol.IssueId]protocol.Issue, len(board.Issues))
 	for _, iss := range board.Issues {
 		issueByID[iss.Id] = iss
@@ -62,7 +55,6 @@ func (pg *Page) snapshotBoardRender(s *shell.Shell, ex *boardUIState) boardRende
 		hideClosed: hideClosed,
 		selectedID: selectedID,
 		drag:       drag,
-		filtered:   filtered,
 		issueByID:  issueByID,
 	}
 }
@@ -822,7 +814,7 @@ func (pg *Page) renderBoardModesPersistent(s *shell.Shell, p design.Palette, ex 
 					myui.Column().Label("board-calendar").Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.MinWidth(0), style.Padding(16), style.Gap(12)).Children(func() {
 						s.PersistentScroll(p, "board:calendar", func() {
 							snap := pg.snapshotBoardRender(s, ex)
-							pg.renderBoardCalendar(s, p, snap.board, snap.filtered, snap.selectedID)
+							pg.renderBoardCalendar(s, p, snap.board, snap.selectedID)
 						})
 					})
 				default:

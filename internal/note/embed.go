@@ -183,8 +183,8 @@ func parseYouTube(parsed *url.URL, host string) protocol.EmbedMeta {
 			canonicalURL = fmt.Sprintf("https://www.youtube.com/watch?v=%s&t=%ds", videoID, *startSecs)
 			embedURL = new(fmt.Sprintf("https://www.youtube-nocookie.com/embed/%s?start=%d", videoID, *startSecs))
 		} else {
-			canonicalURL = fmt.Sprintf("https://www.youtube.com/watch?v=%s", videoID)
-			embedURL = new(fmt.Sprintf("https://www.youtube-nocookie.com/embed/%s", videoID))
+			canonicalURL = "https://www.youtube.com/watch?v=" + videoID
+			embedURL = new("https://www.youtube-nocookie.com/embed/" + videoID)
 		}
 		thumbURL = new(fmt.Sprintf("https://i.ytimg.com/vi/%s/hqdefault.jpg", videoID))
 	}
@@ -262,7 +262,7 @@ func parseBilibili(parsed *url.URL) protocol.EmbedMeta {
 	canonicalURL := parsed.String()
 	var embedURL *string
 	if bvid != nil {
-		canonicalURL = fmt.Sprintf("https://www.bilibili.com/video/%s", *bvid)
+		canonicalURL = "https://www.bilibili.com/video/" + *bvid
 		if pageNum != nil && *pageNum > 1 {
 			canonicalURL = fmt.Sprintf("%s?p=%d", canonicalURL, page)
 		}
@@ -271,7 +271,7 @@ func parseBilibili(parsed *url.URL) protocol.EmbedMeta {
 			*bvid, page, start,
 		))
 	} else if aid != nil {
-		canonicalURL = fmt.Sprintf("https://www.bilibili.com/video/av%s", *aid)
+		canonicalURL = "https://www.bilibili.com/video/av" + *aid
 		embedURL = new(fmt.Sprintf(
 			"https://player.bilibili.com/player.html?aid=%s&page=%d&t=%d&high_quality=1&autoplay=0",
 			*aid, page, start,
@@ -297,7 +297,7 @@ func parseTwitter(parsed *url.URL) protocol.EmbedMeta {
 		}
 		canonicalURL = fmt.Sprintf("https://x.com/%s/status/%s", user, id)
 	} else if len(segs) >= 4 && segs[0] == "i" && segs[1] == "web" && segs[2] == "status" && isAllDigits(segs[3]) {
-		canonicalURL = fmt.Sprintf("https://x.com/i/web/status/%s", segs[3])
+		canonicalURL = "https://x.com/i/web/status/" + segs[3]
 	}
 	meta := baseEmbedMeta(protocol.EmbedKindTwitter, canonicalURL, "X", "https://x.com/favicon.ico")
 	meta.AuthorHandle = handle
@@ -711,7 +711,7 @@ func ValidateUnfurlURL(parsed *url.URL) error {
 		return nil
 	}
 	if kitnet.IsInternalHostname(host) {
-		return noteRefusedErr(fmt.Sprintf("blocked internal host: %s", host))
+		return noteRefusedErr("blocked internal host: " + host)
 	}
 	return nil
 }

@@ -408,11 +408,9 @@ func drawFlowchart(db *FlowDb, ctx *RenderContext, variant *FlowVariant, turned,
 			if !struck {
 				labelPart = LabelSVG(&view.label, titleX, titleY, titleAttrs, ctx.Theme, ctx.Icons)
 			}
-			clusters.WriteString(fmt.Sprintf(
-				`<g class="pele-cluster%s" data-id="%s"><rect %s fill="%s"%s stroke="%s"%s/>%s</g>`,
+			fmt.Fprintf(&clusters, `<g class="pele-cluster%s" data-id="%s"><rect %s fill="%s"%s stroke="%s"%s/>%s</g>`,
 				classes, id, RectBox(x-c.W/2.0, y-c.H/2.0, c.W, c.H),
-				ctx.Theme.SurfaceAlt(), fillOp, ctx.Theme.Border(), ctx.Theme.Rounded(view.style.Shape), labelPart,
-			))
+				ctx.Theme.SurfaceAlt(), fillOp, ctx.Theme.Border(), ctx.Theme.Rounded(view.style.Shape), labelPart)
 			continue
 		}
 
@@ -476,8 +474,8 @@ func drawFlowchart(db *FlowDb, ctx *RenderContext, variant *FlowVariant, turned,
 		body := WrapNodeInteractive(inner, text, NodeInteraction{
 			ID: node.ID, Label: node.Label, Classes: classes, Tooltip: node.Tooltip, Link: node.Link, LinkTarget: node.LinkTarget,
 		}, &links, ctx.Options)
-		nodesOut.WriteString(fmt.Sprintf(`<g class="pele-node pele-shape-%s%s" data-id="%s" %s>%s</g>`,
-			view.shapeName, classes, id, TranslateAttr(x, y), body))
+		fmt.Fprintf(&nodesOut, `<g class="pele-node pele-shape-%s%s" data-id="%s" %s>%s</g>`,
+			view.shapeName, classes, id, TranslateAttr(x, y), body)
 	}
 
 	var reach SideReach
@@ -537,12 +535,10 @@ func drawFlowchart(db *FlowDb, ctx *RenderContext, variant *FlowVariant, turned,
 				}
 				classes := FilterFlowEdgeClasses(strings.Join(edge.Classes, " "))
 				bg := ctx.Theme.Bg()
-				edgesOut.WriteString(fmt.Sprintf(
-					`<g class="pele-edge%s" data-id="%s"%s%s><path d="%s"%s/>%s%s</g>`,
+				fmt.Fprintf(&edgesOut, `<g class="pele-edge%s" data-id="%s"%s%s><path d="%s"%s/>%s%s</g>`,
 					classes, EscText(edge.ID), strokeOverride, lineStyle, path.D, pathAttrs,
 					Marker(startType, path.SX, path.SY, path.SDX, path.SDY, color, bg),
-					Marker(endType, path.EX, path.EY, path.EDX, path.EDY, color, bg),
-				))
+					Marker(endType, path.EX, path.EY, path.EDX, path.EDY, color, bg))
 			}
 		}
 		if label.Width > 0 {
@@ -554,7 +550,7 @@ func drawFlowchart(db *FlowDb, ctx *RenderContext, variant *FlowVariant, turned,
 	content.WriteString(framed.TitleSVG(ctx))
 	PushGroup(&content, "pele-clusters", clusters.String())
 	AppendEdgeLayers(&content, casings.String(), edgesOut.String(), struckTitles.String(), labelsOut.String(), &edgeSize, ctx.Theme)
-	content.WriteString(fmt.Sprintf(`<g class="pele-nodes">%s</g>`, nodesOut.String()))
+	fmt.Fprintf(&content, `<g class="pele-nodes">%s</g>`, nodesOut.String())
 
 	kind := "flowchart"
 	if variant != nil {

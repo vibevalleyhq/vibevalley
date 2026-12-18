@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -174,7 +175,7 @@ func renderRuntimesSidebarHeader(s *shell.Shell, p design.Palette, st *Page, lis
 				s.MarkDirty()
 			})
 			design.Text(locales.RuntimesRuntimes(), design.RoleHeading, p, style.Grow(1), style.MinWidth(0), style.SingleLine(true))
-			design.CountPill(fmt.Sprintf("%d", len(list)), false, p)
+			design.CountPill(strconv.Itoa(len(list)), false, p)
 			if canUpgradeAny {
 				tip := design.PickLocale(zh, "更新全部已安装运行时", "Update all installed runtimes")
 				if upgrading {

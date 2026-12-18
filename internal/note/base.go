@@ -292,7 +292,7 @@ func CellAsText(cell protocol.BaseCellValue) string {
 		if cell.Progress.Total != nil && float64(*cell.Progress.Total) > 0.0 {
 			return fmt.Sprintf("%s / %s", formatJsNumber(cur), formatJsNumber(float64(*cell.Progress.Total)))
 		}
-		return fmt.Sprintf("%s%%", formatJsNumber(cur))
+		return formatJsNumber(cur) + "%"
 	case protocol.BaseCellValueTagDateRange:
 		if cell.DateRange == nil {
 			return ""
@@ -1199,7 +1199,7 @@ func upsertSingleBaseRow(
 		checkRowID = new(effRowID)
 	}
 	if errs := ValidateRowCells(sheet, checkRowID, merged, sheet.Rows); len(errs) > 0 {
-		return "", noteRefusedErr(fmt.Sprintf("Base schema validation failed: %s", FormatValidationErrors(errs)))
+		return "", noteRefusedErr("Base schema validation failed: " + FormatValidationErrors(errs))
 	}
 
 	if existingIdx >= 0 {

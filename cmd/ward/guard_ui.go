@@ -593,7 +593,7 @@ func checkGUIPackageImports(pkg *packages.Package, rp, imp, impRel string, isLoc
 	// Desktop-only host protocol restriction.
 	if isLocal && isPkgOrSub(impRel, "internal/protocol/host") &&
 		!isPkgOrSub(rp, "internal/protocol/host") && !isDesktopGUIPkg(rp) &&
-		!(isPkgOrSub(rp, "gui/pages") && !isPkgOrSub(rp, "gui/pages/mobile")) &&
+		(!isPkgOrSub(rp, "gui/pages") || isPkgOrSub(rp, "gui/pages/mobile")) &&
 		!isPkgOrSub(rp, "cmd/vibevalley") && !isPkgOrSub(rp, "tests") {
 		report.Violations = append(report.Violations, Violation{
 			Rule:    "layer-dag",
@@ -636,7 +636,7 @@ func checkGUIPackageImports(pkg *packages.Package, rp, imp, impRel string, isLoc
 	// All gui/* packages talk to server via bridge/protocol, never server store/server/cli directly.
 	// Desktop gui/host/workspace is the sole gui package allowed to import client SQLite internal/store/client.
 	if isPkgOrSub(rp, "gui") {
-		disallowedStore := isPkgOrSub(impRel, "internal/store") && !(rp == "gui/host/workspace" && isPkgOrSub(impRel, "internal/store/client"))
+		disallowedStore := isPkgOrSub(impRel, "internal/store") && (rp != "gui/host/workspace" || !isPkgOrSub(impRel, "internal/store/client"))
 		if disallowedStore || isPkgOrSub(impRel, "internal/server") || isPkgOrSub(impRel, "internal/cli") {
 			report.Violations = append(report.Violations, Violation{
 				Rule:    "layer-dag",

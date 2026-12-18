@@ -340,9 +340,9 @@ func drawArchitecture(m *archModel, ctx *RenderContext) Rendered {
 		if math.IsInf(gx0, 1) {
 			continue
 		}
-		groupsOut.WriteString(fmt.Sprintf(`<g class="pele-cluster pele-arch-group" data-id="%s"><rect %s rx="8" fill="%s" fill-opacity="0.45" stroke="%s" stroke-dasharray="5 3"/><text x="%s" y="%s" font-size="%s" font-weight="%s" fill="%s">%s</text></g>`,
+		fmt.Fprintf(&groupsOut, `<g class="pele-cluster pele-arch-group" data-id="%s"><rect %s rx="8" fill="%s" fill-opacity="0.45" stroke="%s" stroke-dasharray="5 3"/><text x="%s" y="%s" font-size="%s" font-weight="%s" fill="%s">%s</text></g>`,
 			EscText(g.id), RectBox(gx0, gy0, gx1-gx0, gy1-gy0), surfaceAlt, border,
-			Num(gx0+10), Num(gy0+18), Num(size*0.9), ctx.Theme.HeadingWeight(), ctx.Theme.Fg(), EscText(g.label)))
+			Num(gx0+10), Num(gy0+18), Num(size*0.9), ctx.Theme.HeadingWeight(), ctx.Theme.Fg(), EscText(g.label))
 	}
 
 	portOf := func(id string, side byte) (float64, float64) {
@@ -383,23 +383,23 @@ func drawArchitecture(m *archModel, ctx *RenderContext) Rendered {
 		if e.arrowEnd {
 			marks += Marker("arrow_point", ex, ey, ux, uy, lineCol, "none")
 		}
-		edgesOut.WriteString(fmt.Sprintf(`<g class="pele-edge pele-arch-edge" data-id="%s"><path d="%s" fill="none" stroke="%s" stroke-width="1.4"/>%s</g>`,
-			EscText(e.id), d, lineCol, marks))
+		fmt.Fprintf(&edgesOut, `<g class="pele-edge pele-arch-edge" data-id="%s"><path d="%s" fill="none" stroke="%s" stroke-width="1.4"/>%s</g>`,
+			EscText(e.id), d, lineCol, marks)
 	}
 
 	for _, n := range leafNodes {
 		cx, cy := centerOf(n.id)
 		if n.kind == "junction" {
-			nodesOut.WriteString(fmt.Sprintf(`<g class="pele-node pele-arch-junction" data-id="%s" %s><circle r="5" fill="%s"/></g>`,
-				EscText(n.id), TranslateAttr(cx, cy), border))
+			fmt.Fprintf(&nodesOut, `<g class="pele-node pele-arch-junction" data-id="%s" %s><circle r="5" fill="%s"/></g>`,
+				EscText(n.id), TranslateAttr(cx, cy), border)
 			continue
 		}
 		body := fmt.Sprintf(`<rect %s rx="8" fill="%s" stroke="%s" stroke-width="1.4"/>%s<text class="pele-label" x="0" y="%s" font-size="%s" text-anchor="middle" fill="%s">%s</text>`,
 			RectBox(-nodeW/2, -nodeH/2, nodeW, nodeH), surface, border,
 			archIconSVG(n.icon, accent),
 			Num(nodeH/2+16), Num(size), ctx.Theme.Fg(), EscText(n.label))
-		nodesOut.WriteString(fmt.Sprintf(`<g class="pele-node pele-arch-service" data-id="%s" %s>%s</g>`,
-			EscText(n.id), TranslateAttr(cx, cy), body))
+		fmt.Fprintf(&nodesOut, `<g class="pele-node pele-arch-service" data-id="%s" %s>%s</g>`,
+			EscText(n.id), TranslateAttr(cx, cy), body)
 	}
 
 	var content strings.Builder
@@ -733,9 +733,9 @@ func drawC4(m *c4Model, ctx *RenderContext) Rendered {
 			if el.tech != "" {
 				titleText += " [" + el.tech + "]"
 			}
-			clusters.WriteString(fmt.Sprintf(`<g class="pele-cluster pele-c4-boundary" data-id="%s"><rect %s rx="6" fill="%s" fill-opacity="0.45" stroke="%s" stroke-dasharray="5 3"/><text x="%s" y="%s" font-size="%s" font-weight="%s" fill="%s">%s</text></g>`,
+			fmt.Fprintf(&clusters, `<g class="pele-cluster pele-c4-boundary" data-id="%s"><rect %s rx="6" fill="%s" fill-opacity="0.45" stroke="%s" stroke-dasharray="5 3"/><text x="%s" y="%s" font-size="%s" font-weight="%s" fill="%s">%s</text></g>`,
 				idAttr, RectBox(x, y, c.W, c.H), surfaceAlt, border,
-				Num(x+12), Num(y+20), Num(small), ctx.Theme.HeadingWeight(), ctx.Theme.Fg(), EscText(titleText)))
+				Num(x+12), Num(y+20), Num(small), ctx.Theme.HeadingWeight(), ctx.Theme.Fg(), EscText(titleText))
 			continue
 		}
 
@@ -770,7 +770,7 @@ func drawC4(m *c4Model, ctx *RenderContext) Rendered {
 			dLbl := LayoutLabel(el.descr, false, ctx.Measurer, tiny, c.W-18, TextStyleNone, nil, nil)
 			text += LabelSVG(&dLbl, 0, subY+dLbl.Height/2-4, fmt.Sprintf(` font-size="%s" fill="%s"`, Num(tiny), muted), ctx.Theme, ctx.Icons)
 		}
-		nodesOut.WriteString(fmt.Sprintf(`<g class="pele-node pele-c4-node" data-id="%s" %s>%s%s</g>`, idAttr, TranslateAttr(c.X, c.Y), shape, text))
+		fmt.Fprintf(&nodesOut, `<g class="pele-node pele-c4-node" data-id="%s" %s>%s%s</g>`, idAttr, TranslateAttr(c.X, c.Y), shape, text)
 	}
 
 	for i := range cedges {
@@ -785,7 +785,7 @@ func drawC4(m *c4Model, ctx *RenderContext) Rendered {
 		path := RoutePath(ce.Route, "", MarkerTrim(stType), MarkerTrim("arrow_point"), nil, nil)
 		marks := Marker(stType, path.SX, path.SY, path.SDX, path.SDY, lineCol, "none") +
 			Marker("arrow_point", path.EX, path.EY, path.EDX, path.EDY, lineCol, "none")
-		edgesOut.WriteString(fmt.Sprintf(`<g class="pele-edge pele-c4-rel" data-id="%s"><path d="%s" stroke-dasharray="4 3"/>%s</g>`, EscText(r.id), path.D, marks))
+		fmt.Fprintf(&edgesOut, `<g class="pele-edge pele-c4-rel" data-id="%s"><path d="%s" stroke-dasharray="4 3"/>%s</g>`, EscText(r.id), path.D, marks)
 		if lbl.Width > 0 {
 			labelsOut.WriteString(EdgeLabelSVG(r.id, lbl, ce.LabelX, ce.LabelY, "", ctx.Theme, ctx.Icons))
 		}
@@ -795,7 +795,7 @@ func drawC4(m *c4Model, ctx *RenderContext) Rendered {
 	content.WriteString(framed.TitleSVG(ctx))
 	PushGroup(&content, "pele-clusters", clusters.String())
 	AppendEdgeLayers(&content, "", edgesOut.String(), "", labelsOut.String(), &small, ctx.Theme)
-	content.WriteString(fmt.Sprintf(`<g class="pele-nodes">%s</g>`, nodesOut.String()))
+	fmt.Fprintf(&content, `<g class="pele-nodes">%s</g>`, nodesOut.String())
 
 	return ctx.Finish("c4", framed.Width, framed.Height, size, Accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, content.String(), nil)
 }
@@ -1255,8 +1255,8 @@ func drawBlock(m *blkModel, ctx *RenderContext) Rendered {
 		cx, cy := r.x+r.w/2, r.y+r.h/2
 
 		if it.shape == "group" {
-			groupsOut.WriteString(fmt.Sprintf(`<g class="pele-cluster pele-block-group" data-id="%s"><rect %s rx="6" fill="%s" stroke="%s" stroke-dasharray="4 3"%s/></g>`,
-				EscText(it.id), RectBox(r.x, r.y, r.w, r.h), surfaceAlt, border, st.Shape))
+			fmt.Fprintf(&groupsOut, `<g class="pele-cluster pele-block-group" data-id="%s"><rect %s rx="6" fill="%s" stroke="%s" stroke-dasharray="4 3"%s/></g>`,
+				EscText(it.id), RectBox(r.x, r.y, r.w, r.h), surfaceAlt, border, st.Shape)
 			for _, ch := range it.children {
 				emitItem(ch)
 			}
@@ -1281,10 +1281,9 @@ func drawBlock(m *blkModel, ctx *RenderContext) Rendered {
 			shapeSVG = fmt.Sprintf(`<rect %s rx="4"%s/>`, RectBox(-r.w/2, -r.h/2, r.w, r.h), shapeAttr)
 		}
 		lbl := LayoutLabel(it.label, false, ctx.Measurer, size, r.w-12, TextStyleNone, nil, nil)
-		nodesOut.WriteString(fmt.Sprintf(`<g class="pele-node pele-block" data-id="%s" %s>%s%s</g>`,
+		fmt.Fprintf(&nodesOut, `<g class="pele-node pele-block" data-id="%s" %s>%s%s</g>`,
 			EscText(it.id), TranslateAttr(cx, cy), shapeSVG,
-			LabelSVG(&lbl, 0, 0, ` class="pele-label"`+color+st.Text, ctx.Theme, ctx.Icons),
-		))
+			LabelSVG(&lbl, 0, 0, ` class="pele-label"`+color+st.Text, ctx.Theme, ctx.Icons))
 	}
 	for _, it := range m.root {
 		emitItem(it)
@@ -1329,8 +1328,8 @@ func drawBlock(m *blkModel, ctx *RenderContext) Rendered {
 		if e.endArrow {
 			marks += Marker("arrow_point", ex, ey, ux, uy, lineCol, "none")
 		}
-		edgesOut.WriteString(fmt.Sprintf(`<g class="pele-edge" data-id="%s"><path d="M%s,%sL%s,%s" fill="none" stroke="%s"%s/>%s</g>`,
-			EscText(e.id), Num(sx), Num(sy), Num(ex), Num(ey), lineCol, dash, marks))
+		fmt.Fprintf(&edgesOut, `<g class="pele-edge" data-id="%s"><path d="M%s,%sL%s,%s" fill="none" stroke="%s"%s/>%s</g>`,
+			EscText(e.id), Num(sx), Num(sy), Num(ex), Num(ey), lineCol, dash, marks)
 	}
 
 	var content strings.Builder

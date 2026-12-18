@@ -9,15 +9,6 @@ import (
 	"time"
 )
 
-func mustMarshalJSON(t *testing.T, v any) string {
-	t.Helper()
-	b, err := json.Marshal(v)
-	if err != nil {
-		t.Fatalf("json.Marshal failed: %v", err)
-	}
-	return string(b)
-}
-
 func assertJSONEqual(t *testing.T, gotRaw, wantRaw string) {
 	t.Helper()
 	var gotBuf, wantBuf bytes.Buffer

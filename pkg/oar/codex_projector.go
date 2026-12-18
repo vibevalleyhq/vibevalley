@@ -559,7 +559,7 @@ func projectCodexTurnCompleted(p *CodexProjector, path []string, root bool, para
 		}
 	}
 	reason := codexStopReason(statusStr)
-	if reason == core.StopError && !(root && p.errorInTurn) {
+	if reason == core.StopError && (!root || !p.errorInTurn) {
 		msg := codexTurnErrorMessage(turnErrMsg, statusStr, root, p.lastError)
 		out = append(out, codexProjectedEvent{Path: append([]string(nil), path...), Kind: core.EventKind{Type: core.EventError, Message: msg}})
 	}
@@ -649,7 +649,7 @@ func codexCommandApprovalRequest(agentPath []string, reason string, params json.
 	if hasNonNullRaw(parsed.Reason) {
 		inObj["reason"] = parsed.Reason
 	}
-	summary := fmt.Sprintf("Run: %s", cmdStr)
+	summary := "Run: " + cmdStr
 	if cmdStr == "" && reason != "" {
 		summary = reason
 	}

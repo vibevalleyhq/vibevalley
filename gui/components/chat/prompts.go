@@ -506,9 +506,10 @@ func ToolApprovalCard(p design.Palette, props ToolApprovalCardProps) {
 			})
 			if props.Reason != "" {
 				reasonCol := p.Muted
-				if risk == RiskHigh {
+				switch risk {
+				case RiskHigh:
 					reasonCol = p.Berry
-				} else if risk == RiskMedium {
+				case RiskMedium:
 					reasonCol = p.WarnInk
 				}
 				design.Text(props.Reason, design.RoleCaption, p, style.TextColor(reasonCol))

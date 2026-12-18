@@ -779,7 +779,7 @@ func PreprocessWithSteps(source string, steps *[][]Edit) (Preprocessed, *PeleErr
 			}
 			parsed, err := ParseYAML(body)
 			if err != nil {
-				return Preprocessed{}, NewPeleError(fmt.Sprintf("Front matter is not valid YAML. %s", err.Error()), ErrorSyntax)
+				return Preprocessed{}, NewPeleError("Front matter is not valid YAML. "+err.Error(), ErrorSyntax)
 			}
 			if m, ok := parsed.AsMap(); ok {
 				if t, ok := m.Get("title"); ok && t.IsTruthy() {
@@ -1167,9 +1167,10 @@ func lineBraceDelta(trimmed string) (int, int) {
 			continue
 		}
 		if !inQuotes {
-			if ch == '{' {
+			switch ch {
+			case '{':
 				opens++
-			} else if ch == '}' {
+			case '}':
 				closes++
 			}
 		}

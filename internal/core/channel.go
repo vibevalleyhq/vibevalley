@@ -622,7 +622,7 @@ func gatheredInbox(issues []protocol.Issue, sessions []protocol.Session, crons [
 			continue
 		}
 		out = append(out, bareInboxItem{
-			id:     fmt.Sprintf("%s:ask", sc.Id),
+			id:     sc.Id + ":ask",
 			kind:   protocol.InboxKindCronAsk,
 			from:   protocol.NewInboxFromOrchestrator(),
 			text:   Cut(sc.Name, 40),

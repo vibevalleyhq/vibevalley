@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -300,7 +301,7 @@ func limitOneOfUint32(what string, v uint32, allowed []uint32) error {
 	}
 	parts := make([]string, len(allowed))
 	for i, a := range allowed {
-		parts[i] = fmt.Sprint(a)
+		parts[i] = strconv.FormatUint(uint64(a), 10)
 	}
 	return newLimit(what, v, "one of "+strings.Join(parts, ", "))
 }
@@ -379,11 +380,11 @@ func (e *Error) Error() string {
 	case ErrorKindAPI:
 		return fmt.Sprintf("MOSS refused the request: %v", e.API)
 	case ErrorKindNetwork:
-		return fmt.Sprintf("MOSS request failed: %s", e.Detail)
+		return "MOSS request failed: " + e.Detail
 	case ErrorKindTimeout:
 		return "MOSS request timed out"
 	case ErrorKindDecode:
-		return fmt.Sprintf("MOSS sent something this client cannot read: %s", e.Detail)
+		return "MOSS sent something this client cannot read: " + e.Detail
 	case ErrorKindLimit:
 		if e.LimitErr != nil {
 			return e.LimitErr.Error()

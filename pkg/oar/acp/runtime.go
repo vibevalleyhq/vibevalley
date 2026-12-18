@@ -462,12 +462,12 @@ func (r *AcpRuntime) connect(ctx context.Context, opts *core.SessionOptions, pro
 		killCtx, killCancel := context.WithTimeout(context.Background(), 3*time.Second)
 		child.Kill(killCtx)
 		killCancel()
-		return nil, core.ProtocolError(fmt.Sprintf("%s did not open a session in time", r.spec.ID))
+		return nil, core.ProtocolError(r.spec.ID + " did not open a session in time")
 	case <-ctx.Done():
 		killCtx, killCancel := context.WithTimeout(context.Background(), 3*time.Second)
 		child.Kill(killCtx)
 		killCancel()
-		return nil, core.ProtocolError(fmt.Sprintf("%s did not open a session in time", r.spec.ID))
+		return nil, core.ProtocolError(r.spec.ID + " did not open a session in time")
 	}
 }
 
@@ -607,7 +607,7 @@ func (r *AcpRuntime) Open(ctx context.Context, opts core.SessionOptions) (core.S
 	})
 	conn.shared.corePtr.Store(sc)
 	if conn.shared.connClosed.Load() {
-		msg := fmt.Sprintf("%s closed the connection", r.spec.ID)
+		msg := r.spec.ID + " closed the connection"
 		sc.Finish(&msg)
 	}
 	caps := r.Capabilities()

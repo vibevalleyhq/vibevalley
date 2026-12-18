@@ -64,7 +64,7 @@ func hasScheme(raw string) bool {
 func NormalizeServerURL(raw string) (string, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
-		return "", fmt.Errorf("server URL must not be empty")
+		return "", errors.New("server URL must not be empty")
 	}
 	withScheme := trimmed
 	if !hasScheme(trimmed) {
@@ -82,7 +82,7 @@ func NormalizeServerURL(raw string) (string, error) {
 		return "", fmt.Errorf("server URL %q is missing a host", raw)
 	}
 	if u.User != nil {
-		return "", fmt.Errorf("server URL must not include embedded credentials; use --token instead")
+		return "", errors.New("server URL must not include embedded credentials; use --token instead")
 	}
 	if u.RawQuery != "" || u.Fragment != "" {
 		return "", fmt.Errorf("server URL %q must not include query parameters or fragments", raw)
@@ -120,7 +120,7 @@ func SameServer(a, b string) bool {
 func ParsePairURL(raw string) (ParsedPairURL, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
-		return ParsedPairURL{}, fmt.Errorf("pair URL must not be empty")
+		return ParsedPairURL{}, errors.New("pair URL must not be empty")
 	}
 	u, err := url.Parse(trimmed)
 	if err != nil {
@@ -130,15 +130,15 @@ func ParsePairURL(raw string) (ParsedPairURL, error) {
 		return ParsedPairURL{}, fmt.Errorf("invalid pair URL scheme %q (expected vibevalley://pair?...)", u.Scheme)
 	}
 	if !strings.EqualFold(u.Host, "pair") {
-		return ParsedPairURL{}, fmt.Errorf("pair URL must use vibevalley://pair?...")
+		return ParsedPairURL{}, errors.New("pair URL must use vibevalley://pair?...")
 	}
 	if u.Path != "" && u.Path != "/" {
-		return ParsedPairURL{}, fmt.Errorf("pair URL must not contain an extra path")
+		return ParsedPairURL{}, errors.New("pair URL must not contain an extra path")
 	}
 	q := u.Query()
 	rawServer := strings.TrimSpace(q.Get("url"))
 	if rawServer == "" {
-		return ParsedPairURL{}, fmt.Errorf("pair URL is missing required `url` query parameter")
+		return ParsedPairURL{}, errors.New("pair URL is missing required `url` query parameter")
 	}
 	server, err := NormalizeServerURL(rawServer)
 	if err != nil {
@@ -146,7 +146,7 @@ func ParsePairURL(raw string) (ParsedPairURL, error) {
 	}
 	code := strings.TrimSpace(q.Get("code"))
 	if code == "" {
-		return ParsedPairURL{}, fmt.Errorf("pair URL is missing required `code` query parameter")
+		return ParsedPairURL{}, errors.New("pair URL is missing required `code` query parameter")
 	}
 	var scope *string
 	if sc := strings.TrimSpace(q.Get("scope")); sc != "" {

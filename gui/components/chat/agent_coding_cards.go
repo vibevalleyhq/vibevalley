@@ -385,7 +385,7 @@ func agentCodingDiffRow(l DiffLine, p design.Palette) {
 	}
 	no := ""
 	if l.LineNo > 0 {
-		no = fmt.Sprint(l.LineNo)
+		no = strconv.Itoa(l.LineNo)
 	}
 	myui.Row().BaseStyle(agentCodingLineRow, style.Background(bg)).Children(func() {
 		myui.Text(no).Style(agentMonoAttrs, agentCodingLineNo, style.TextColor(p.Faint))
@@ -695,10 +695,10 @@ func parsePytestOutput(cmdLower string, lines []string) (TestResultCardProps, bo
 				foundSummary = true
 				for _, m := range matches {
 					n, _ := strconv.Atoi(m[1])
-					switch {
-					case m[2] == "passed":
+					switch m[2] {
+					case "passed":
 						res.Passed = n
-					case m[2] == "skipped":
+					case "skipped":
 						res.Skipped = n
 					default:
 						res.Failed += n
@@ -772,7 +772,7 @@ func parseVitestOutput(cmdLower string, lines []string) (TestResultCardProps, bo
 			}
 		}
 	}
-	if !foundTests && !(seenVitest && len(res.Failures) > 0) {
+	if !foundTests && (!seenVitest || len(res.Failures) <= 0) {
 		return TestResultCardProps{}, false
 	}
 	if res.Failed == 0 && len(res.Failures) > 0 {

@@ -2,6 +2,7 @@ package board
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -359,7 +360,7 @@ func ActLines(p design.Palette, props ActLinesProps) {
 				}
 				rowKey := sessionID
 				if rowKey == "" {
-					rowKey = fmt.Sprintf("%d", idx)
+					rowKey = strconv.Itoa(idx)
 				}
 				bg, border, dotCol := p.Side, p.Line, p.Muted
 				if r.Live {

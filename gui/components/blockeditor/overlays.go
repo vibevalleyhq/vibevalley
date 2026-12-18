@@ -3,6 +3,7 @@ package blockeditor
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -198,7 +199,7 @@ func BatchBar(p design.Palette, props BatchBarProps) {
 			style.BorderColor(p.Line),
 		).
 		Children(func() {
-			design.Tag(fmt.Sprint(props.SelectedCount), design.TagToneInfo, p)
+			design.Tag(strconv.Itoa(props.SelectedCount), design.TagToneInfo, p)
 			if props.OnTurnInto != nil {
 				design.ActionButton(locales.NotesListBlock(), design.ButtonGhost, p).
 					Label("batch-turn-bulleted").

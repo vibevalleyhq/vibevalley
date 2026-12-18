@@ -3,6 +3,7 @@ package vivianplugin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -121,7 +122,7 @@ func (c HostConfig) effectiveCaps(requested []Capability) map[Capability]bool {
 // resolveJailedWorkspacePath resolves rel inside root, rejecting traversal and symlink escapes.
 func resolveJailedWorkspacePath(root, rel string, allowMissingLeaf bool) (string, error) {
 	if strings.TrimSpace(root) == "" {
-		return "", fmt.Errorf("workspace root is not configured")
+		return "", errors.New("workspace root is not configured")
 	}
 	absRoot, err := filepath.Abs(root)
 	if err != nil {

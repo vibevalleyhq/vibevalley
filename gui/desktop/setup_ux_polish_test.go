@@ -70,9 +70,9 @@ func TestSetupUXRuntimesDiagnosticMaskingAndEnvUndo(t *testing.T) {
 	}
 	toasts := sh.Toasts.Items()
 	var undoID string
-	for i := len(toasts) - 1; i >= 0; i-- {
-		if toasts[i].ActionLabel != "" {
-			undoID = toasts[i].ID
+	for _, toast := range slices.Backward(toasts) {
+		if toast.ActionLabel != "" {
+			undoID = toast.ID
 			break
 		}
 	}

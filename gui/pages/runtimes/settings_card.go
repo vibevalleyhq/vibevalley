@@ -321,7 +321,7 @@ func renderRuntimeUnavailableDiagnostic(s *shell.Shell, p design.Palette, rt pro
 	}
 	zh := (s == nil || s.Locale != protocol.LocaleEn)
 	binName, installCmd, pathSummary := runtimeInstallDiagnostic(rt)
-	title := fmt.Sprintf("Missing executable: %s", binName)
+	title := "Missing executable: " + binName
 	copyLbl, copiedMsg := "Copy Install Command", "Copied install command"
 	if rt.Installation.Status == protocol.InstallationStatusUnsupported && rt.Installation.Unsupported != nil {
 		if title = rt.Installation.Unsupported.Reason; title == "" {
@@ -333,7 +333,7 @@ func renderRuntimeUnavailableDiagnostic(s *shell.Shell, p design.Palette, rt pro
 			copyLbl = "Copy Fix Command"
 		}
 	} else if zh {
-		title = fmt.Sprintf("未在 PATH 中找到可执行文件：%s", binName)
+		title = "未在 PATH 中找到可执行文件：" + binName
 		copyLbl, copiedMsg = "复制安装命令", "已复制安装命令到剪贴板"
 	}
 	myui.Column().

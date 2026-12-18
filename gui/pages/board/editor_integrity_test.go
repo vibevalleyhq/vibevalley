@@ -72,7 +72,7 @@ func TestIssueBodyWriteRevisionAndRecovery(t *testing.T) {
 	if attempts != 1 || ext.bodyDocHash[id] != "next" || b.Kind.Prose.Text != "" {
 		t.Fatal("wrong revision, redundant write, or source mutated")
 	}
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		if err := pg.SaveIssueBodyBlocks(s, id, bodyWithText(ext.bodyDocBlocks[id], b.ID, "keep me")); err == nil || !ext.bodyFailed[id] || ext.bodyDocBlocks[id][0].Kind.Prose.Text != "keep me" {
 			t.Fatalf("failed edit #%d was not retained", i)
 		}

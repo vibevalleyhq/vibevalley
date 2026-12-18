@@ -756,7 +756,7 @@ func mergeExtensionsIntoObject(baseJSON []byte, ext ExtensionFields) ([]byte, er
 	}
 	trimmed := bytes.TrimSpace(baseJSON)
 	if len(trimmed) < 2 || trimmed[0] != '{' || trimmed[len(trimmed)-1] != '}' {
-		return nil, fmt.Errorf("expected JSON object when merging extensions")
+		return nil, errors.New("expected JSON object when merging extensions")
 	}
 	keys := ext.Keys()
 	var buf bytes.Buffer

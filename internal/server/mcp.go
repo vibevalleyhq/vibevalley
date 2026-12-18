@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -361,7 +362,7 @@ type mcpResourceReadArgs struct {
 
 func buildMcpDocBlock(in mcpNoteAppendBlockArgs) (protocol.DocBlock, error) {
 	if strings.TrimSpace(string(in.ID)) == "" {
-		return protocol.DocBlock{}, fmt.Errorf("note id is required")
+		return protocol.DocBlock{}, errors.New("note id is required")
 	}
 	blk := protocol.DocBlock{ID: newServerID("blk")}
 	switch strings.TrimSpace(in.Kind) {

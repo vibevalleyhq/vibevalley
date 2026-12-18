@@ -364,9 +364,10 @@ func FilterQuickSwitchTargetsRanked(channels []protocol.Channel, sessions []prot
 		}
 		name := channelDisplayName(ch)
 		kind := "channel"
-		if ch.Type == protocol.ChannelTypeDirect {
+		switch ch.Type {
+		case protocol.ChannelTypeDirect:
 			kind = "direct"
-		} else if ch.Type == protocol.ChannelTypeThread {
+		case protocol.ChannelTypeThread:
 			kind = "thread"
 		}
 		peer := ""

@@ -3,6 +3,7 @@ package canvas
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -944,22 +945,22 @@ func (n Node) MarshalJSON() ([]byte, error) {
 	switch n.Type {
 	case NodeTypeText:
 		if n.Text == nil {
-			return nil, fmt.Errorf("nil TextNode payload")
+			return nil, errors.New("nil TextNode payload")
 		}
 		return marshalTaggedNode(NodeTypeText, n.Text, n.Text.Extensions)
 	case NodeTypeFile:
 		if n.File == nil {
-			return nil, fmt.Errorf("nil FileNode payload")
+			return nil, errors.New("nil FileNode payload")
 		}
 		return marshalTaggedNode(NodeTypeFile, n.File, n.File.Extensions)
 	case NodeTypeLink:
 		if n.Link == nil {
-			return nil, fmt.Errorf("nil LinkNode payload")
+			return nil, errors.New("nil LinkNode payload")
 		}
 		return marshalTaggedNode(NodeTypeLink, n.Link, n.Link.Extensions)
 	case NodeTypeGroup:
 		if n.Group == nil {
-			return nil, fmt.Errorf("nil GroupNode payload")
+			return nil, errors.New("nil GroupNode payload")
 		}
 		return marshalTaggedNode(NodeTypeGroup, n.Group, n.Group.Extensions)
 	default:

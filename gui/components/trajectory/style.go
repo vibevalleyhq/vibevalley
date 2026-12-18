@@ -3,6 +3,7 @@ package trajectory
 import (
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -204,9 +205,7 @@ func lblCancel() string  { return locales.CommonCancel() }
 func lblClose() string   { return locales.CommonClose() }
 func lblSave() string    { return locales.CommonSave() }
 func lblCopy() string    { return locales.ChatCopy() }
-func lblCopied() string  { return locales.WebBaseRichCopied() }
 func lblRunning() string { return locales.ChatRunning() }
-func lblRetry() string   { return locales.ChatRetry() }
 func lblInput() string   { return locales.ChatInput() }
 func lblOutput() string  { return locales.ChatOutput() }
 
@@ -356,7 +355,7 @@ func ResolveTargetPath(path, sessionCwd string) string {
 	return base + "/" + rel
 }
 
-func itoa(n int) string { return fmt.Sprintf("%d", n) }
+func itoa(n int) string { return strconv.Itoa(n) }
 
 // firstLine returns the first non-empty line of s, cut to max runes with an ellipsis.
 func firstLine(s string, max int) string {

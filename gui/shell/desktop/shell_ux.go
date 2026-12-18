@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -1119,9 +1120,9 @@ func (s *Shell) projectsRailBadge(sessions *protocol.SessionsSlice, inbox *proto
 					if detail != "" {
 						workingLines = append(workingLines, truncateRunes(fmt.Sprintf("%s: %s", name, detail), 48))
 					} else if isEn {
-						workingLines = append(workingLines, fmt.Sprintf("%s (working)", truncateRunes(name, 34)))
+						workingLines = append(workingLines, truncateRunes(name, 34)+" (working)")
 					} else {
-						workingLines = append(workingLines, fmt.Sprintf("%s（运行中）", truncateRunes(name, 34)))
+						workingLines = append(workingLines, truncateRunes(name, 34)+"（运行中）")
 					}
 				}
 			}
@@ -1167,7 +1168,7 @@ func renderRailBadge(info navBadgeInfo, compact bool, p design.Palette) {
 		topOff, rightOff = 1, 1
 	}
 	if info.Count > 0 {
-		badgeText := fmt.Sprintf("%d", info.Count)
+		badgeText := strconv.Itoa(info.Count)
 		if info.Count > 99 {
 			badgeText = "99+"
 		}

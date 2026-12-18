@@ -399,7 +399,7 @@ func execWidgetInRuntime(
 	}
 	finishVal, err := rt.Get(h.harnessVal, "finish")
 	if err != nil || !isJSCallable(finishVal) {
-		return moejs.Undefined(), fmt.Errorf("widget harness finish missing")
+		return moejs.Undefined(), errors.New("widget harness finish missing")
 	}
 	return rt.CallFunction(finishVal, moejs.Undefined(), treeVal)
 }

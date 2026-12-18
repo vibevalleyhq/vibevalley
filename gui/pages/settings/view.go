@@ -341,10 +341,6 @@ func settingsTabTitleLocale(tab string, zh bool) string {
 	return tr(zh, "General", "通用偏好")
 }
 
-func settingsTabTitle(tab string) string {
-	return settingsTabTitleLocale(tab, true)
-}
-
 func settingsTabDesc(tab string, zh bool) string {
 	switch tab {
 	case "appearance":
@@ -537,15 +533,6 @@ func settingsCardRow(p design.Palette, last bool, fn func()) {
 		attrs = append(attrs, style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line))
 	}
 	myui.Row().Style(attrs...).Children(fn)
-}
-
-func settingsGroupHeader(p design.Palette, left, right string) {
-	myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.PaddingX(2)).Children(func() {
-		design.Text(left, design.RoleMuted, p)
-		if right != "" {
-			design.Text(right, design.RoleCaption, p)
-		}
-	})
 }
 
 func settingsSectionTitle(p design.Palette, title, hint string) {
@@ -834,9 +821,7 @@ type settingsExtraState struct {
 	agentPolicyBadge      map[string]*myui.Signal[bool]
 
 	// Unsaved switch dialog state.
-	unsavedOpen        *myui.Signal[bool]
-	unsavedTarget      string
-	unsavedTargetLabel string
+	unsavedOpen *myui.Signal[bool]
 
 	// Appearance (device-local preferences).
 	motionChoice string // "on" | "off" | "system"
@@ -1214,33 +1199,6 @@ func providerAdapterForID(id string) protocol.ProviderConnectionAdapter {
 	default:
 		return protocol.ProviderConnectionAdapterCustomOpenAi
 	}
-}
-
-var (
-	providerIconMu    sync.Mutex
-	providerIconCache = make(map[string]myui.ImageSource)
-)
-
-func providerBrandIcon(providerID string) myui.ImageSource {
-	providerIconMu.Lock()
-	if img, ok := providerIconCache[providerID]; ok {
-		providerIconMu.Unlock()
-		return img
-	}
-	providerIconMu.Unlock()
-
-	raw, ok := assets.ProviderIconPNG(providerID)
-	if !ok || len(raw) == 0 {
-		return nil
-	}
-	img, err := myui.DecodeImage(raw)
-	if err != nil {
-		return nil
-	}
-	providerIconMu.Lock()
-	providerIconCache[providerID] = img
-	providerIconMu.Unlock()
-	return img
 }
 
 // UpdateProviderConfig dispatches provider.update with API key/base URL for a provider connection.

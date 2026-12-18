@@ -142,10 +142,6 @@ type pendingUndoCron struct {
 
 type channelUXState struct {
 	// #026 scroll anchor compensation when prepending earlier messages
-	scrollAnchorActive   bool
-	scrollAnchorChannel  string
-	scrollAnchorOldY     float32
-	scrollAnchorOldMaxY  float32
 	pendingAnchorKey     string
 	pendingAnchorChannel string
 
@@ -230,7 +226,6 @@ type channelUIState struct {
 	composerInput         *myui.TextAreaElement
 	scrollState           *myui.ScrollState
 	lastScrollChannel     string
-	lastScrollSig         string
 	draftByChannel        map[string]*channelDraft
 	autocompleteIdx       int
 	autocompleteDismissed string
@@ -945,9 +940,6 @@ func (pg *Page) SendChannelMessage(s *shell.Shell, channelID, body, noteCardID s
 	d.sending = true
 	d.deliveryError = ""
 	d.statusNotice, d.statusNoticeIsErr = locales.ChannelsSending(), false
-	if fromComposer {
-		clearChannelScrollAnchorLocked(ex)
-	}
 	pg.extraMu.Unlock()
 	req := protocol.SayRequest{Id: channelID, Text: intent.wireText, SendKey: &key}
 	if intent.reply > 0 {

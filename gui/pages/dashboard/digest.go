@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"strconv"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -210,7 +211,7 @@ func renderMorningDigestCard(s *shell.Shell, p design.Palette, st *Page, digest 
 					).Children(func() {
 						myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 							design.Text(locales.Dashboard3BacklogTriageSuggestions(), design.RoleBody, p)
-							design.CountPill(fmt.Sprintf("%d", len(pendingTriage)), false, p)
+							design.CountPill(strconv.Itoa(len(pendingTriage)), false, p)
 						})
 						for _, item := range pendingTriage {
 							sug := item

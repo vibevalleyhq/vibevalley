@@ -171,7 +171,6 @@ func TestLiveSessionStreamingMultiTurnPersistence(t *testing.T) {
 type gatedSession struct {
 	oarcore.Session
 	events      chan oarcore.Event
-	promptGate  chan struct{}
 	promptEnter chan struct{}
 	failPrompt  atomic.Bool
 	abortCount  atomic.Int32

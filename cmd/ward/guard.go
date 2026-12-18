@@ -1019,7 +1019,7 @@ func checkNoSyncUIRPCCall(pkg *packages.Package, call *ast.CallExpr, rel string,
 		})
 		return
 	}
-	var baseFun ast.Expr = call.Fun
+	var baseFun = call.Fun
 	switch idx := call.Fun.(type) {
 	case *ast.IndexExpr:
 		baseFun = idx.X
@@ -1217,17 +1217,16 @@ func checkScopeLeakedTesters(fset *token.FileSet, body *ast.BlockStmt, rel strin
 	// Walk statements in this function body; recurse separately into nested FuncLits
 	// so subtests (t.Run(..., func(t *testing.T) { ... })) are checked independently,
 	// while still counting x.Close() inside closures (e.g. defer func() { x.Close() }()).
-	var walk func(node ast.Node) bool
-	walk = func(node ast.Node) bool {
+	var walk func(node ast.Node) bool = func(node ast.Node) bool {
 		if node == nil {
 			return false
 		}
 		switch n := node.(type) {
 		case *ast.FuncLit:
 			if n.Body != nil {
-				// Record any outer variable .Close() references inside closures.
+
 				collectCloseCalls(n.Body, closedNames)
-				// Also independently check testers created inside this FuncLit if void.
+
 				if n.Type.Results == nil || len(n.Type.Results.List) == 0 {
 					checkScopeLeakedTesters(fset, n.Body, rel, myuiAliases, allowLines, report)
 				}

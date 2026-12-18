@@ -120,14 +120,6 @@ func (c *Service) fireChannelEnvChanged(ctx context.Context, channelID string) {
 	}
 }
 
-func (c *Service) rowToChannel(ctx context.Context, r store.ChannelRow) protocol.Channel {
-	read, _ := c.chRepo.ReadCursor(ctx, localUserParticipant, r.ID)
-	ch := rowToChannelWithRead(r, read)
-	c.applyChannelMachine(ctx, &ch)
-	c.populateChannelParticipants(ctx, localUserParticipant, []protocol.Channel{ch})
-	return ch
-}
-
 func rowToChannelWithRead(r store.ChannelRow, read *int64) protocol.Channel {
 	title := r.ID
 	if r.Name != nil && *r.Name != "" {

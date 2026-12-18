@@ -251,14 +251,9 @@ func (a *Service) loadPresets() {
 	}
 }
 
-func (a *Service) agentsDir() string    { return filepath.Join(a.home, "agents") }
 func (a *Service) skillsDir() string    { return filepath.Join(a.home, "skills") }
 func (a *Service) templatesDir() string { return filepath.Join(a.home, "templates") }
 func (a *Service) evalsDir() string     { return filepath.Join(a.home, "evals") }
-func (a *Service) runtimeSettingsPath() string {
-	return filepath.Join(a.home, "runtime-settings.json")
-}
-func (a *Service) mcpStatePath() string { return filepath.Join(a.home, "mcp-hosts.json") }
 
 func (a *Service) loadRuntimeSettings() {
 	if a.kvRepo == nil {
@@ -303,17 +298,6 @@ func (a *Service) loadMcpState() {
 		}
 		a.mcpState = st
 	}
-}
-
-func (a *Service) saveMcpStateLocked() error {
-	if a.kvRepo == nil {
-		return nil
-	}
-	b, err := json.Marshal(a.mcpState)
-	if err != nil {
-		return err
-	}
-	return a.kvRepo.Put(context.Background(), "agent", "mcp-hosts", string(b), a.nowMS())
 }
 
 func (a *Service) loadAddedTemplates() {

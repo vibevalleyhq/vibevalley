@@ -3,6 +3,7 @@ package shell
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -261,7 +262,7 @@ func (s *Shell) resolveIslandClickTarget(id string) island.IslandClickTarget {
 		}
 		if board := s.Bridge.Board(); board != nil {
 			for _, iss := range board.Issues {
-				if string(iss.Id) == id || fmt.Sprintf("%d", iss.Number) == id || fmt.Sprintf("i%d", iss.Number) == id {
+				if string(iss.Id) == id || strconv.FormatInt(iss.Number, 10) == id || fmt.Sprintf("i%d", iss.Number) == id {
 					return island.IslandClickTarget{Kind: island.IslandTargetIssue, IssueID: string(iss.Id)}
 				}
 			}

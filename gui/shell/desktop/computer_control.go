@@ -127,9 +127,10 @@ func (s *Shell) requestComputerAction(action string) {
 		s.BumpChrome()
 		s.SyncIsland()
 		if valid && online && current.feedback == island.ComputerIdle && now.ComputerTakeover == nil {
-			if action == "reset" {
+			switch action {
+			case "reset":
 				s.NotifyInfo(locales.ComputerControlCleared(), "")
-			} else if action == "status" {
+			case "status":
 				s.NotifyInfo(locales.ComputerControlInactive(), "")
 			}
 		}

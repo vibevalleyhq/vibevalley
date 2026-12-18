@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -361,7 +362,7 @@ func (pg *Page) renderActiveMadeAndActivity(
 		diffCount = len(ch.Files) + len(ch.Uncommitted)
 	}
 	if diffCount > 0 {
-		actBadge := fmt.Sprintf("%d", diffCount)
+		actBadge := strconv.Itoa(diffCount)
 		myui.Column().Label("issue-activity-timeline").Style(style.Width(style.Percent(100))).Children(func() {
 			parts := design.Collapsible(ux.activityOpen, design.CollapsibleHeader{
 				Title: s.Text("文件变更", "Changed files"), Badge: actBadge, Icon: "diff",
@@ -880,7 +881,7 @@ func (pg *Page) renderOrchestratorDetailMain(
 			myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 				myui.Text(s.Text("执行记录", "Runs")).Style(
 					design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
-				design.CountPill(fmt.Sprintf("%d", len(runs)), false, p)
+				design.CountPill(strconv.Itoa(len(runs)), false, p)
 			})
 			if len(runs) == 0 {
 				myui.Text(s.Text("暂无运行记录", "No runs recorded yet.")).Style(

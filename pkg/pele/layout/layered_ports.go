@@ -221,11 +221,12 @@ func alignLabels(g *layeredGraph, nodes []LNode, xs []float64, free *[2][]int32,
 		i := s + int(g.pos[v])
 		clearDist := func(other int) float64 {
 			var gap float64
-			if g.kind[other] == KindNode {
+			switch g.kind[other] {
+			case KindNode:
 				gap = opt.NodeSep/2.0 + sep/2.0
-			} else if g.kind[other] == g.kind[v] {
+			case g.kind[v]:
 				gap = sep
-			} else {
+			default:
 				gap = sep / 2.0
 			}
 			return g.w[other]/2.0 + g.w[v]/2.0 + gap

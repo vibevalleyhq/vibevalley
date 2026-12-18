@@ -770,7 +770,7 @@ func (e *Engine) phaseToolRun(ctx context.Context, tc *durable.TaskContext) (dur
 	if resolved != nil {
 		out = resolved.Execute(tc.Context(), tCP.Args, tctx)
 	} else {
-		out = ToolOutputError(fmt.Sprintf("unknown tool: %s", tCP.Call.Name))
+		out = ToolOutputError("unknown tool: " + tCP.Call.Name)
 	}
 
 	recBytes, err := json.Marshal(toolOutputRecord{

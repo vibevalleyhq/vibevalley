@@ -266,7 +266,7 @@ func startClaudeStream(ctx context.Context, binary string, opts *core.SessionOpt
 	case <-timer.C:
 		child.Kill(ctx)
 		shared.cleanupSecrets()
-		return nil, core.ProtocolError(fmt.Sprintf("%s did not answer `initialize` in time", launch.runtime))
+		return nil, core.ProtocolError(launch.runtime + " did not answer `initialize` in time")
 	case <-ctx.Done():
 		child.Kill(context.Background())
 		shared.cleanupSecrets()
@@ -1075,7 +1075,7 @@ func ClaudeUserContent(cwd string, content []core.ContentBlock) ([]json.RawMessa
 			out = append(out, b)
 		case core.ContentImage:
 			mime, data, err := core.ReadImageBytes(cwd, blk.Path, func(full string) string {
-				return fmt.Sprintf("%s: claude reads png, jpeg, gif and webp images", full)
+				return full + ": claude reads png, jpeg, gif and webp images"
 			})
 			if err != nil {
 				return nil, err
@@ -1309,7 +1309,7 @@ func (d *claudeDriver) AnswerQuestion(_ context.Context, requestID string, answe
 
 func (d *claudeDriver) SetConfig(ctx context.Context, model *string, effort *string, permissionMode *core.PermissionMode) error {
 	if d.shared.core.RuntimeID() != claudeID {
-		return core.UnsupportedError("set_config", fmt.Sprintf("%s takes its configuration at launch", d.shared.core.RuntimeID()))
+		return core.UnsupportedError("set_config", d.shared.core.RuntimeID()+" takes its configuration at launch")
 	}
 	if permissionMode != nil {
 		_, err := d.shared.call(ctx, "set_permission_mode_failed", struct {

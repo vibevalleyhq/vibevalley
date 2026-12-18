@@ -143,13 +143,14 @@ func TestFileToolVerbsAndCollapsedSingleColumnDiffUI(t *testing.T) {
 	baseSrc.WriteString("package rich\n\n")
 	modSrc.WriteString("package rich\n\n")
 	for i := 1; i <= 780; i++ {
-		if i == 45 {
+		switch i {
+		case 45:
 			baseSrc.WriteString("func renderOldPreview() int { return 45 }\n")
 			modSrc.WriteString("func renderImageHoverCard() int { return 450 }\n")
-		} else if i == 720 {
+		case 720:
 			baseSrc.WriteString("func openOldTarget() int { return 720 }\n")
 			modSrc.WriteString("func openPaperLightbox() int { return 7200 }\n")
-		} else {
+		default:
 			row := "var lineItem_" + filepath.Base(dir) + "_" + string(rune('a'+(i%26))) + "_" + time.Unix(int64(i), 0).UTC().Format("150405") + " = 1\n"
 			baseSrc.WriteString(row)
 			modSrc.WriteString(row)

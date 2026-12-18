@@ -4,6 +4,7 @@ package media
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -224,7 +225,7 @@ func flattenJob(job protocol.MediaJob) (jobViewRow, bool) {
 		}, true
 	case job.Understanding != nil:
 		j := job.Understanding
-		detail := locales.MediaInputCleanup(fmt.Sprint(len(j.Inputs)), string(j.Cleanup))
+		detail := locales.MediaInputCleanup(strconv.Itoa(len(j.Inputs)), string(j.Cleanup))
 		if j.Result != nil && j.Result.Text != "" {
 			detail = j.Result.Text
 		}
@@ -273,7 +274,7 @@ func (pg *Page) snapshotRows(s *shell.Shell) (ViewMode, []jobViewRow, *jobViewRo
 	pg.mu.Unlock()
 	filtered := make([]jobViewRow, 0, len(allRows))
 	for _, r := range allRows {
-		if filter != FilterAll && r.Category != filter && !(filter == FilterAudio && r.Attachment != nil && strings.HasPrefix(r.Attachment.Type, "audio/")) {
+		if filter != FilterAll && r.Category != filter && (filter != FilterAudio || r.Attachment == nil || !strings.HasPrefix(r.Attachment.Type, "audio/")) {
 			continue
 		}
 		if query != "" {

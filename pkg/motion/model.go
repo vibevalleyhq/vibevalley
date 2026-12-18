@@ -530,7 +530,7 @@ type ExportReceipt struct {
 // RenderStill renders a single frame of proj at tSecs into an RGBA image via mygo/plugins/render.
 func (p *Project) RenderStill(tSecs float64, width, height int) (*image.RGBA, error) {
 	if p == nil {
-		return nil, fmt.Errorf("motion: nil project")
+		return nil, errors.New("motion: nil project")
 	}
 	if width <= 0 {
 		width = p.Stage.Width
@@ -561,7 +561,7 @@ func (p *Project) RenderStill(tSecs float64, width, height int) (*image.RGBA, er
 // RenderThumb renders an aspect-preserving thumbnail fitting within maxW x maxH.
 func (p *Project) RenderThumb(tSecs float64, maxW, maxH int) (*image.RGBA, error) {
 	if p == nil {
-		return nil, fmt.Errorf("motion: nil project")
+		return nil, errors.New("motion: nil project")
 	}
 	sw := float64(max(1, p.Stage.Width))
 	sh := float64(max(1, p.Stage.Height))
@@ -576,10 +576,10 @@ func (p *Project) RenderThumb(tSecs float64, maxW, maxH int) (*image.RGBA, error
 // with muxed project audio tracks (zero external motion/ffmpeg binaries).
 func (p *Project) ExportVideo(ctx context.Context, outPath string, opts ExportOptions) (*ExportReceipt, error) {
 	if p == nil {
-		return nil, fmt.Errorf("motion: nil project")
+		return nil, errors.New("motion: nil project")
 	}
 	if outPath == "" {
-		return nil, fmt.Errorf("motion: empty outPath")
+		return nil, errors.New("motion: empty outPath")
 	}
 	w := opts.Width
 	if w <= 0 {

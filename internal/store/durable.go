@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"math"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
@@ -103,16 +102,6 @@ func NewDurableStore(pool *db.SqlPool) *DurableStore {
 	return &DurableStore{pool: pool}
 }
 
-func clampInt32(n int) int32 {
-	if n > math.MaxInt32 {
-		return math.MaxInt32
-	}
-	if n < math.MinInt32 {
-		return math.MinInt32
-	}
-	return int32(n)
-}
-
 // ── Conversations ────────────────────────────────────────────────────────────
 
 func (s *DurableStore) UpsertConversation(ctx context.Context, c DurableConversationRecord) error {
@@ -123,8 +112,7 @@ func (s *DurableStore) UpsertConversation(ctx context.Context, c DurableConversa
 		CreatedAtMs: c.CreatedAtMs, UpdatedAtMs: c.UpdatedAtMs,
 	}
 	exec := s.pool.Writer()
-	var err error
-	err = sqliteQ(exec).DurableUpsertConversation(ctx, p)
+	var err error = sqliteQ(exec).DurableUpsertConversation(ctx, p)
 	return wrapErr("upsert durable_conversation", err)
 }
 
@@ -157,8 +145,7 @@ func (s *DurableStore) AppendEntry(ctx context.Context, e DurableEntryRecord) er
 		PayloadJson: e.PayloadJSON, CreatedAtMs: e.CreatedAtMs,
 	}
 	exec := s.pool.Writer()
-	var err error
-	err = sqliteQ(exec).DurableInsertEntry(ctx, p)
+	var err error = sqliteQ(exec).DurableInsertEntry(ctx, p)
 	return wrapErr("append durable_entry", err)
 }
 
@@ -222,8 +209,7 @@ func (s *DurableStore) PutDocumentCAS(ctx context.Context, d DurableDocumentReco
 			ScopeKind: d.ScopeKind, ScopeID: d.ScopeID, DocKind: d.DocKind,
 			StateJson: d.StateJSON, UpdatedAtMs: d.UpdatedAtMs,
 		}
-		var err error
-		err = sqliteQ(exec).DurableInsertDocument(ctx, p)
+		var err error = sqliteQ(exec).DurableInsertDocument(ctx, p)
 		if err != nil {
 			return 0, wrapErr("insert durable_document", err)
 		}
@@ -268,8 +254,7 @@ func (s *DurableStore) UpsertSubmission(ctx context.Context, sub DurableSubmissi
 		CreatedAtMs: sub.CreatedAtMs, UpdatedAtMs: sub.UpdatedAtMs,
 	}
 	exec := s.pool.Writer()
-	var err error
-	err = sqliteQ(exec).DurableUpsertSubmission(ctx, p)
+	var err error = sqliteQ(exec).DurableUpsertSubmission(ctx, p)
 	return wrapErr("upsert durable_submission", err)
 }
 
@@ -299,8 +284,7 @@ func (s *DurableStore) GetSubmissionByRequest(ctx context.Context, conversationI
 
 func (s *DurableStore) UpsertTask(ctx context.Context, t DurableTaskRecord) error {
 	exec := s.pool.Writer()
-	var err error
-	err = sqliteQ(exec).DurableUpsertTask(ctx, sqlitegen.DurableUpsertTaskParams{
+	var err error = sqliteQ(exec).DurableUpsertTask(ctx, sqlitegen.DurableUpsertTaskParams{
 		ID: t.ID, ConversationID: t.ConversationID, OwnerTaskID: t.OwnerTaskID, DedupKey: t.DedupKey,
 		Kind: t.Kind, IsModelTask: t.IsModelTask, Status: t.Status, TerminalReason: t.TerminalReason,
 		RestartCount: int64(t.RestartCount), RestartLimit: int64(t.RestartLimit), PhaseName: t.PhaseName,
@@ -367,8 +351,7 @@ func (s *DurableStore) InsertSignal(ctx context.Context, sig DurableSignalRecord
 		Consumed: sig.Consumed, ConsumedAtMs: sig.ConsumedAtMs, CreatedAtMs: sig.CreatedAtMs,
 	}
 	exec := s.pool.Writer()
-	var err error
-	err = sqliteQ(exec).DurableInsertSignalExplicit(ctx, p)
+	var err error = sqliteQ(exec).DurableInsertSignalExplicit(ctx, p)
 	return wrapErr("insert durable_signal", err)
 }
 
@@ -443,8 +426,7 @@ func (s *KVService) Get(ctx context.Context, namespace, key string) (string, boo
 // Put upserts (namespace, key) with valueJSON and updatedAt.
 func (s *KVService) Put(ctx context.Context, namespace, key, valueJSON string, updatedAt int64) error {
 	exec := s.db.writer()
-	var err error
-	err = sqliteQ(exec).UpsertDomainKV(ctx, sqlitegen.UpsertDomainKVParams{
+	var err error = sqliteQ(exec).UpsertDomainKV(ctx, sqlitegen.UpsertDomainKVParams{
 		Namespace: namespace,
 		Key:       key,
 		ValueJson: valueJSON,
@@ -456,8 +438,7 @@ func (s *KVService) Put(ctx context.Context, namespace, key, valueJSON string, u
 // Delete removes (namespace, key) if present.
 func (s *KVService) Delete(ctx context.Context, namespace, key string) error {
 	exec := s.db.writer()
-	var err error
-	err = sqliteQ(exec).DeleteDomainKV(ctx, sqlitegen.DeleteDomainKVParams{
+	var err error = sqliteQ(exec).DeleteDomainKV(ctx, sqlitegen.DeleteDomainKVParams{
 		Namespace: namespace,
 		Key:       key,
 	})
@@ -644,8 +625,7 @@ func (r remoteDeviceRow) toSummary() (protocol.RemoteDeviceSummary, error) {
 
 func (s *RemoteService) InsertDevice(ctx context.Context, device protocol.RemoteDeviceSummary, tokenHash string) error {
 	exec := s.db.writer()
-	var err error
-	err = sqliteQ(exec).RemoteInsertDevice(ctx, sqlitegen.RemoteInsertDeviceParams{
+	var err error = sqliteQ(exec).RemoteInsertDevice(ctx, sqlitegen.RemoteInsertDeviceParams{
 		ID:         device.Id,
 		Name:       device.Name,
 		Platform:   string(device.Platform),
@@ -735,8 +715,7 @@ func (s *RemoteService) ListDevices(ctx context.Context) ([]protocol.RemoteDevic
 func (s *RemoteService) TouchDeviceLastSeen(ctx context.Context, id string, at int64) error {
 	exec := s.db.writer()
 	ts := sql.NullInt64{Int64: at, Valid: true}
-	var err error
-	err = sqliteQ(exec).RemoteTouchDeviceLastSeen(ctx, sqlitegen.RemoteTouchDeviceLastSeenParams{
+	var err error = sqliteQ(exec).RemoteTouchDeviceLastSeen(ctx, sqlitegen.RemoteTouchDeviceLastSeenParams{
 		LastSeenAt: ts,
 		ID:         id,
 	})

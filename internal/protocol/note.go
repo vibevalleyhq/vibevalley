@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -306,14 +307,14 @@ func (p NotePreview) MarshalJSON() ([]byte, error) {
 	switch p.Tag {
 	case NotePreviewTagDoc:
 		if p.Doc == nil {
-			return nil, fmt.Errorf("NotePreview(doc): nil payload")
+			return nil, errors.New("NotePreview(doc): nil payload")
 		}
 		cp := *p.Doc
 		cp.Outline = NonNilSlice(cp.Outline)
 		return MarshalTaggedValue("_tag", p.Tag, cp)
 	case NotePreviewTagBase:
 		if p.Base == nil {
-			return nil, fmt.Errorf("NotePreview(base): nil payload")
+			return nil, errors.New("NotePreview(base): nil payload")
 		}
 		cp := *p.Base
 		cp.Columns = NonNilSlice(cp.Columns)
@@ -325,7 +326,7 @@ func (p NotePreview) MarshalJSON() ([]byte, error) {
 		return MarshalTaggedValue("_tag", p.Tag, cp)
 	case NotePreviewTagCanvas:
 		if p.Canvas == nil {
-			return nil, fmt.Errorf("NotePreview(canvas): nil payload")
+			return nil, errors.New("NotePreview(canvas): nil payload")
 		}
 		cp := *p.Canvas
 		cp.Shapes = NonNilSlice(cp.Shapes)

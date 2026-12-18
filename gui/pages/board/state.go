@@ -11,7 +11,6 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
-	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -464,12 +463,6 @@ func (pg *Page) CurrentCreateStatus() protocol.IssueStatus {
 	return pg.currentCreateStatus()
 }
 
-func bumpSignal(sig *myui.Signal[uint64]) {
-	if sig != nil {
-		sig.Set(sig.Peek() + 1)
-	}
-}
-
 func (ex *boardUIState) bumpChrome(s *shell.Shell) {
 	s.BumpLocal(ex.chromeRev)
 }
@@ -623,10 +616,6 @@ func formatShortDay(ms int64) string {
 	return time.UnixMilli(ms).UTC().Format("01-02")
 }
 
-func statusTone(st protocol.IssueStatus) design.TagTone {
-	return rich.IssueStatusTagTone(string(st))
-}
-
 func checkTone(st protocol.ProjectCheckStatus) design.TagTone {
 	switch st {
 	case protocol.ProjectCheckStatusPassed:
@@ -648,13 +637,6 @@ func normalizeBoardStatus(st protocol.IssueStatus) protocol.IssueStatus {
 	default:
 		return protocol.IssueStatusBacklog
 	}
-}
-
-func boolLabel(v bool, t, f string) string {
-	if v {
-		return t
-	}
-	return f
 }
 
 const olderClosedVisibleLimit = 5

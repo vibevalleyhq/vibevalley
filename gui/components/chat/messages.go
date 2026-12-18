@@ -330,7 +330,7 @@ func ThinkingBlock(p design.Palette, props ThinkingBlockProps) {
 	} else {
 		dur := FormatThinkingDuration(props.DurationMs, props.Zh)
 		if dur != "" {
-			heading = design.PickLocale(props.Zh, fmt.Sprintf("已深度思考（%s）", dur), fmt.Sprintf("Thought for %s", dur))
+			heading = design.PickLocale(props.Zh, fmt.Sprintf("已深度思考（%s）", dur), "Thought for "+dur)
 		} else {
 			heading = design.PickLocale(props.Zh, "已深度思考", "Thought")
 		}

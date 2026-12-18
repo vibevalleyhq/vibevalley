@@ -83,7 +83,7 @@ func resolveParityProjects(spec string) ([]string, error) {
 		return names, nil
 	}
 	var out []string
-	for _, raw := range strings.Split(spec, ",") {
+	for raw := range strings.SplitSeq(spec, ",") {
 		name := strings.TrimSuffix(strings.TrimSpace(raw), "-tsx")
 		if name != "" {
 			out = append(out, name)

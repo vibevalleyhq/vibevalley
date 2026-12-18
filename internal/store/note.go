@@ -514,7 +514,7 @@ func (s *NoteService) PruneExcessNoteChangesBatch(ctx context.Context, keepPerNo
 		}
 		var total int64
 		for _, k := range keys {
-			arg := sqlitegen.NoteDeleteChangeByKeyParams{NoteID: k.NoteID, Seq: k.Seq}
+			arg := sqlitegen.NoteDeleteChangeByKeyParams(k)
 			var (
 				n   int64
 				err error

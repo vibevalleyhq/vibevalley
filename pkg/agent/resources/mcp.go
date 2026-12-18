@@ -154,19 +154,12 @@ func (c *McpServerConfig) UnmarshalJSON(data []byte) error {
 	hasCmd := strings.TrimSpace(raw.Command) != ""
 	hasURL := strings.TrimSpace(raw.URL) != ""
 	if !hasCmd && !hasURL {
-		return fmt.Errorf("MCP server config must specify either 'command' or 'url'")
+		return errors.New("MCP server config must specify either 'command' or 'url'")
 	}
 	if hasCmd && hasURL {
-		return fmt.Errorf("MCP server config cannot specify both 'command' and 'url'")
+		return errors.New("MCP server config cannot specify both 'command' and 'url'")
 	}
-	*c = McpServerConfig{
-		Command: raw.Command,
-		Args:    raw.Args,
-		Env:     raw.Env,
-		Cwd:     raw.Cwd,
-		URL:     raw.URL,
-		Headers: raw.Headers,
-	}
+	*c = McpServerConfig(raw)
 	return nil
 }
 

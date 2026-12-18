@@ -238,10 +238,6 @@ func selectAgentItem(st *Page, ag protocol.Agent) {
 	st.mu.Unlock()
 }
 
-func toggleSelectAgent(st *Page, ag protocol.Agent) {
-	selectAgentItem(st, ag)
-}
-
 func ensureAgentsLoaded(s *shell.Shell, st *Page, force bool) {
 	var sessSeq int64
 	if s != nil && s.Bridge != nil {

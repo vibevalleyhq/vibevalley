@@ -2,6 +2,7 @@ package motion
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	_ "image/jpeg"
 	_ "image/png"
@@ -379,7 +380,7 @@ func callReactiveFrame(rt *moejs.Runtime, tSecs float64, wantOutline bool) (moej
 	globalObj := engine.ObjectValue(rt.Realm().Global)
 	evalFn, err := rt.Get(globalObj, "__vvEvalFrame")
 	if err != nil || evalFn.IsUndefined() || evalFn.IsNull() {
-		return moejs.Undefined(), fmt.Errorf("motion: missing __vvEvalFrame on reactive runtime")
+		return moejs.Undefined(), errors.New("motion: missing __vvEvalFrame on reactive runtime")
 	}
 	return rt.CallFunction(evalFn, moejs.Undefined(), moejs.Number(tSecs), moejs.Bool(wantOutline))
 }

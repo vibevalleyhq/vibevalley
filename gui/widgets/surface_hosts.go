@@ -599,7 +599,7 @@ func DataTable[T any, K comparable](p design.Palette, opts DataTableOptions[T, K
 		el.Select(opts.Selected)
 	}
 	if opts.ScrollState != nil {
-		el.Element.TrackScroll(opts.ScrollState)
+		el.TrackScroll(opts.ScrollState)
 	}
 	return el.Style(
 		style.Grow(1),

@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -139,7 +140,7 @@ func ParsePorcelainV2Z(output []byte) (GitStatus, error) {
 				return st, err
 			}
 			if i+1 >= len(records) {
-				return st, fmt.Errorf("rename record without origin path")
+				return st, errors.New("rename record without origin path")
 			}
 			i++
 			orig := string(records[i])

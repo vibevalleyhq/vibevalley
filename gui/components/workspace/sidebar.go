@@ -1,9 +1,9 @@
 package workspace
 
 import (
-	"fmt"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -467,7 +467,7 @@ func renderSidebarSessionRow(p design.Palette, props SidebarProps, item SessionI
 		).
 		Children(func() {
 			myui.ButtonBase().
-				Label("project-session-"+item.RepoName+"-"+fmt.Sprintf("%d", item.SessionIdx)).
+				Label("project-session-"+item.RepoName+"-"+strconv.Itoa(item.SessionIdx)).
 				Style(
 					style.Direction(style.Horizontal),
 					style.Grow(1),
@@ -571,7 +571,7 @@ func renderSidebarSessionRow(p design.Palette, props SidebarProps, item SessionI
 			if props.OnCloseSession != nil {
 				props.OnCloseSession(item)
 			}
-		}).Label("close-session-" + item.RepoName + "-" + fmt.Sprintf("%d", item.SessionIdx)).Style(style.Width(style.Percent(100)))
+		}).Label("close-session-" + item.RepoName + "-" + strconv.Itoa(item.SessionIdx)).Style(style.Width(style.Percent(100)))
 	}, myui.Placement{Side: myui.SideBottom, Align: style.End, Offset: 4})
 }
 

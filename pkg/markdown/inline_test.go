@@ -14,20 +14,6 @@ func plainSpan(s string) InlineSpan {
 	return InlineSpan{Kind: SpanText, Text: s}
 }
 
-func refSpan(kind InlineRefKind, id, label string, embed bool, raw string, marks ...InlineMark) InlineSpan {
-	return InlineSpan{
-		Kind: SpanRef,
-		Target: &InlineRef{
-			Kind:  kind,
-			ID:    id,
-			Label: label,
-			Embed: embed,
-			Raw:   raw,
-		},
-		Marks: marks,
-	}
-}
-
 func TestInlineHandlesEmptyPlainAndHardBreaks(t *testing.T) {
 	if got := ParseInlineSpans(""); len(got) != 0 {
 		t.Fatalf("expected empty, got %+v", got)

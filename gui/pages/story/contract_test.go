@@ -75,7 +75,6 @@ func TestAllStoriesContract(t *testing.T) {
 	}
 
 	for _, spec := range all {
-		spec := spec
 		t.Run(spec.ID, func(t *testing.T) {
 			for _, pal := range palettes {
 				for _, ds := range datasets {

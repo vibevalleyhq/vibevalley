@@ -2,7 +2,6 @@ package board
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -17,39 +16,6 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
-
-func (pg *Page) shiftIssueScheduleDays(s *shell.Shell, iss protocol.Issue, deltaDays int64) {
-	if s == nil || s.Bridge == nil || iss.Id == "" || deltaDays == 0 {
-		return
-	}
-	const dayMs int64 = 86_400_000
-	now := time.Now().UnixMilli()
-	start := now
-	if iss.StartAt != nil {
-		start = int64(*iss.StartAt)
-	} else if iss.CreatedAt > 0 {
-		start = iss.CreatedAt
-	}
-	due := start + 2*dayMs
-	if iss.DueAt != nil {
-		due = int64(*iss.DueAt)
-	}
-	nextStart := protocol.JsNumber(start + deltaDays*dayMs)
-	nextDue := protocol.JsNumber(due + deltaDays*dayMs)
-	_, _ = s.Bridge.CallOptimistic(
-		context.Background(),
-		protocol.SliceKindBoard,
-		fmt.Sprintf("board:sched:%s:%d", iss.Id, int64(nextStart)),
-		fmt.Sprintf("Reschedule %s (%+dd)", iss.Id, deltaDays),
-		protocol.EndpointIssueUpdate.Op(),
-		protocol.IssueUpdateInput{
-			Id:      string(iss.Id),
-			StartAt: &nextStart,
-			DueAt:   &nextDue,
-		},
-	)
-	pg.boardState().bumpAll(s)
-}
 
 func (pg *Page) fetchIssueMeta(s *shell.Shell, issueID protocol.IssueId) (*protocol.IssueTimeline, *protocol.Changes) {
 	var tlPtr *protocol.IssueTimeline

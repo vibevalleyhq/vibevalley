@@ -199,7 +199,7 @@ func renderNotesBaseView(p design.Palette, s *shell.Shell, st *Page, noteID stri
 									renderBaseAddColPopoverBody(p, s, st, noteID)
 								}, p)
 							}
-							count := fmt.Sprint(len(b.rows))
+							count := strconv.Itoa(len(b.rows))
 							if b.filtered {
 								count += fmt.Sprintf(" / %d", b.total)
 							}
@@ -564,7 +564,7 @@ func renderBaseTableGrid(p design.Palette, s *shell.Shell, st *Page, noteID stri
 								renderBaseTableRow(p, s, st, noteID, b, layout, r, selID, selected)
 							},
 						).RowHeight(baseRowHeight).RowStyle(baseListRowStyle).Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0))
-						baseList.Element.TrackScroll(s.ScrollState("notes:base:list:" + noteID))
+						baseList.TrackScroll(s.ScrollState("notes:base:list:" + noteID))
 						return
 					}
 					for _, row := range b.rows {

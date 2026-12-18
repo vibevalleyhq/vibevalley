@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -259,7 +260,7 @@ func (pg *Page) AppendIssueContext(s *shell.Shell, iss protocol.Issue, words str
 		ready := ensureBoardExtLocked(ex).bodyDocLoaded[iss.BodyNoteId]
 		pg.extraMu.Unlock()
 		if !ready {
-			return fmt.Errorf("description unavailable")
+			return errors.New("description unavailable")
 		}
 		blocks := pg.bodyBlocks(ex, iss.BodyNoteId)
 		b := note.WithPrimaryText(newBodyBlock(protocol.BlockKindTypeProse, 0), words)
@@ -521,7 +522,7 @@ func (pg *Page) writeIssueBody(s *shell.Shell, noteID protocol.NoteId, blocks []
 		ID: noteID, Origin: &origin, Files: []protocol.NoteFileWriteItem{item},
 	})
 	if err == nil && result.Suggestions != nil && len(*result.Suggestions) > 0 {
-		err = fmt.Errorf("body write returned a suggestion")
+		err = errors.New("body write returned a suggestion")
 	}
 	pg.extraMu.Lock()
 	// Failed writes stay editable locally, but never advance the server revision.

@@ -46,9 +46,9 @@ type Closed struct {
 func (c Closed) IntoError(isLive bool) (string, bool) {
 	switch c.Kind {
 	case ClosedRefused:
-		return fmt.Sprintf("MOSS refused the session: %s", c.Reason), true
+		return "MOSS refused the session: " + c.Reason, true
 	case ClosedRetryLater:
-		return fmt.Sprintf("MOSS Live is busy, try again later: %s", c.Reason), true
+		return "MOSS Live is busy, try again later: " + c.Reason, true
 	case ClosedOther:
 		if c.Code != 1000 && c.Code != 1001 {
 			return fmt.Sprintf("MOSS Live closed (%d): %s", c.Code, c.Reason), true

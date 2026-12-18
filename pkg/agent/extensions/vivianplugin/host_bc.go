@@ -100,7 +100,7 @@ func buildBrowserObject(sb *js.Sandbox, eng *browser.Engine, canRead, canAct boo
 				URL string `json:"url"`
 			}
 			if err2 := json.Unmarshal(raw, &objReq); err2 != nil {
-				return nil, fmt.Errorf("browser.navigate expects a URL string or {url}")
+				return nil, errors.New("browser.navigate expects a URL string or {url}")
 			}
 			urlStr = objReq.URL
 		}
@@ -154,7 +154,7 @@ func buildBrowserObject(sb *js.Sandbox, eng *browser.Engine, canRead, canAct boo
 				Key string `json:"key"`
 			}
 			if err2 := json.Unmarshal(raw, &objReq); err2 != nil {
-				return nil, fmt.Errorf("browser.press expects a key string or {key}")
+				return nil, errors.New("browser.press expects a key string or {key}")
 			}
 			key = objReq.Key
 		}
@@ -260,7 +260,7 @@ func buildComputerObject(sb *js.Sandbox, eng *computer.Engine, canObserve, canAc
 				Text string `json:"text"`
 			}
 			if err2 := json.Unmarshal(raw, &objReq); err2 != nil {
-				return nil, fmt.Errorf("computer.type expects a string or {text}")
+				return nil, errors.New("computer.type expects a string or {text}")
 			}
 			text = objReq.Text
 		}

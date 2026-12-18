@@ -2,6 +2,7 @@ package story
 
 import (
 	"fmt"
+	"strconv"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -100,7 +101,7 @@ func (pg *Page) activeSpec(id string) StorySpec {
 // Render builds the 3-pane Story workbench inside Shell's main content pane.
 func (pg *Page) Render(s *shell.Shell) {
 	p := design.LightPalette
-	var layers *design.LayerStack = pg.layers
+	var layers = pg.layers
 	var layoutCache *design.LayoutCache
 	if s != nil && s.Env != nil {
 		p = s.Env.Palette
@@ -168,7 +169,7 @@ func (pg *Page) renderSidebar(p design.Palette) {
 							style.TextColor(p.Ink),
 						)
 					})
-					design.CountPill(fmt.Sprintf("%d", len(All())), false, p)
+					design.CountPill(strconv.Itoa(len(All())), false, p)
 				})
 
 				design.SearchField(pg.SearchQuery, "Search / 拼音…", p).Label("story-search")
@@ -297,7 +298,7 @@ func (pg *Page) renderSidebarGroup(p design.Palette, gm GroupMeta, items []Story
 						style.TextColor(p.Muted),
 					)
 				})
-				design.CountPill(fmt.Sprintf("%d", len(items)), false, p)
+				design.CountPill(strconv.Itoa(len(items)), false, p)
 			})
 
 		if isCollapsed {
@@ -697,7 +698,7 @@ func (pg *Page) renderInspector(p design.Palette, layers *design.LayerStack, lay
 							if layers != nil {
 								depth = layers.Len()
 							}
-							probeRow(p, "LayerStack Depth", fmt.Sprintf("%d", depth))
+							probeRow(p, "LayerStack Depth", strconv.Itoa(depth))
 							if layoutCache != nil {
 								st := layoutCache.Stats()
 								probeRow(p, "LayoutCache Entries", fmt.Sprintf("%d / %d", st.Entries, st.MaxEntries))

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 	"uuid"
@@ -532,7 +533,7 @@ func (e *DbError) Error() string {
 	if e.Kind == DbErrRevisionConflict {
 		actual := "none"
 		if e.ActualRev != nil {
-			actual = fmt.Sprintf("%d", *e.ActualRev)
+			actual = strconv.FormatInt(*e.ActualRev, 10)
 		}
 		return fmt.Sprintf("%s %s revision conflict: expected %d, actual %s", e.ConflictEntity, e.ConflictID, e.ExpectedRev, actual)
 	}
@@ -666,11 +667,6 @@ func nonemptyPtr(s string) *string {
 	}
 	v := s
 	return &v
-}
-
-func int64Ptr(v int64) *int64 {
-	x := v
-	return &x
 }
 
 // parseEnum fails loudly on any corrupt enum string read from SQLite.

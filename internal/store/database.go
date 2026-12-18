@@ -987,15 +987,9 @@ var durableTableDefs = []db.ExpectedTable{
 // (30 business + 2 mechanism + 6 durable).
 func ExpectedFullSchema() []db.ExpectedTable {
 	out := make([]db.ExpectedTable, 0, len(businessTableDefs)+len(kitTableDefs)+len(durableTableDefs))
-	for _, t := range businessTableDefs {
-		out = append(out, t)
-	}
-	for _, t := range kitTableDefs {
-		out = append(out, t)
-	}
-	for _, t := range durableTableDefs {
-		out = append(out, t)
-	}
+	out = append(out, businessTableDefs...)
+	out = append(out, kitTableDefs...)
+	out = append(out, durableTableDefs...)
 	return out
 }
 

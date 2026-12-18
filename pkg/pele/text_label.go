@@ -285,11 +285,12 @@ func matchHTMLTag(source string, at int) (int, string, bool, bool) {
 	name := source[nameStart:i]
 	if i < len(source) {
 		next := source[i]
-		if next == ' ' || next == '\t' || next == '\n' || next == '\r' {
+		switch next {
+		case ' ', '\t', '\n', '\r':
 			for i < len(source) && source[i] != '<' && source[i] != '>' {
 				i++
 			}
-		} else if next == '/' {
+		case '/':
 			i++
 		}
 	}
@@ -996,7 +997,7 @@ func BreakLabel(label Label, measurer TextMeasurer, room float64) Label {
 
 func LeftLabelSVG(label *Label, x, top float64, attrs string, theme *SvgTheme) string {
 	shared := SharedStyle(label)
-	open := fmt.Sprintf("<text%s", TextStyleAttrs(attrs, shared, theme))
+	open := "<text" + TextStyleAttrs(attrs, shared, theme)
 	var body strings.Builder
 	for i, spans := range label.Lines {
 		cy := top + (float64(i)+0.5)*label.LineHeight
@@ -1018,11 +1019,11 @@ func LeftLabelSVG(label *Label, x, top float64, attrs string, theme *SvgTheme) s
 			if own == "" {
 				text.WriteString(Esc(span.Text))
 			} else {
-				text.WriteString(fmt.Sprintf("<tspan%s>%s</tspan>", own, Esc(span.Text)))
+				fmt.Fprintf(&text, "<tspan%s>%s</tspan>", own, Esc(span.Text))
 			}
 		}
 		if text.Len() > 0 {
-			body.WriteString(fmt.Sprintf(`%s %s text-anchor="start" xml:space="preserve">%s</text>`, open, XYAttrs(x, cy+label.Size*0.35), text.String()))
+			fmt.Fprintf(&body, `%s %s text-anchor="start" xml:space="preserve">%s</text>`, open, XYAttrs(x, cy+label.Size*0.35), text.String())
 		}
 	}
 	return body.String()
@@ -1070,7 +1071,7 @@ func lookupNamedEntity(name string) (rune, bool) {
 }
 
 func decodeCodepoint(n uint64) (rune, bool) {
-	if n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) {
+	if n > 0 && n <= 0x10ffff && (n < 0xd800 || n > 0xdfff) {
 		return rune(n), true
 	}
 	return 0, false

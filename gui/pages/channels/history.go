@@ -5,9 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -213,118 +211,6 @@ func mergeChannelMessages(a, b []protocol.ChatMessage) []protocol.ChatMessage {
 		return strings.Compare(string(x.Id), string(y.Id))
 	})
 	return out
-}
-
-func (pg *Page) renderChannelLoadEarlierControl(
-	s *shell.Shell,
-	p design.Palette,
-	ex *channelUIState,
-	activeID string,
-	chanMsgs []protocol.ChatMessage,
-) int {
-	pg.extraMu.Lock()
-	visibleLimit := ex.channelVisibleLimit[activeID]
-	if visibleLimit <= 0 {
-		visibleLimit = defaultChannelVisibleLimit
-	}
-	hasServerHistory := len(ex.channelMessages[activeID]) > 0
-	loading := ex.channelMessagesLoading[activeID]
-	pg.extraMu.Unlock()
-
-	startIdx := max(0, len(chanMsgs)-visibleLimit)
-	hasEarlierLocal := startIdx > 0
-	hasEarlierServer := startIdx == 0 && hasServerHistory && len(chanMsgs) > 0 && chanMsgs[0].Number > 1
-	if hasEarlierLocal || hasEarlierServer {
-		oldestNum := int64(0)
-		if len(chanMsgs) > 0 {
-			oldestNum = chanMsgs[0].Number
-		}
-		expandEarlier := func() {
-			pg.armChannelScrollAnchor(ex, activeID)
-			pg.extraMu.Lock()
-			if ex.channelVisibleLimit == nil {
-				ex.channelVisibleLimit = make(map[string]int)
-			}
-			cur := ex.channelVisibleLimit[activeID]
-			if cur <= 0 {
-				cur = defaultChannelVisibleLimit
-			}
-			ex.channelVisibleLimit[activeID] = cur + defaultChannelVisibleLimit
-			pg.extraMu.Unlock()
-			if (hasEarlierServer || startIdx <= defaultChannelVisibleLimit) && hasServerHistory && oldestNum > 1 {
-				pg.loadEarlierChannelMessages(s, activeID, oldestNum)
-			}
-			bumpIntSignal(ex.timelineRev)
-		}
-		if ex != nil && ex.scrollState != nil {
-			myui.Effect(func() {
-				y := ex.scrollState.Y()
-				maxY := ex.scrollState.MaxY()
-				// Only auto-expand once the user has scrolled away from the bottom and near the top.
-				if maxY <= 0 || y > 120 || (maxY-y) <= 16 {
-					return
-				}
-				pg.extraMu.Lock()
-				anchorBusy := getChannelUXLocked(ex).scrollAnchorActive
-				rpcBusy := hasEarlierServer && ex.channelMessagesLoading[activeID]
-				pg.extraMu.Unlock()
-				if anchorBusy || rpcBusy {
-					return
-				}
-				expandEarlier()
-			})
-		}
-		myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.Center)).Children(func() {
-			design.ActionButtonWithIcon("moveUp", locales.ChatLoadEarlierMessages(), design.ButtonGhost, p).
-				Label("channel-load-earlier").
-				Disabled(loading).
-				Style(style.Height(24), style.PaddingX(10)).
-				OnClick(expandEarlier)
-		})
-	}
-	return startIdx
-}
-
-// #026: arm scroll anchor right before expanding earlier channel messages.
-func (pg *Page) armChannelScrollAnchor(ex *channelUIState, activeID string) {
-	if ex == nil || ex.scrollState == nil {
-		return
-	}
-	oldY := myui.Untrack(func() float32 { return ex.scrollState.Y() })
-	oldMaxY := myui.Untrack(func() float32 { return ex.scrollState.MaxY() })
-	pg.extraMu.Lock()
-	ux := getChannelUXLocked(ex)
-	ux.scrollAnchorActive = true
-	ux.scrollAnchorChannel = activeID
-	ux.scrollAnchorOldY = oldY
-	ux.scrollAnchorOldMaxY = oldMaxY
-	pg.extraMu.Unlock()
-}
-
-func clearChannelScrollAnchorLocked(ex *channelUIState) {
-	if ex != nil && ex.ux != nil {
-		ex.ux.scrollAnchorActive = false
-	}
-}
-
-// #026: compensate scroll Y by deltaH after prepended earlier messages finish layout.
-func (pg *Page) attachChannelScrollAnchorEffect(ex *channelUIState) {
-	if ex == nil || ex.scrollState == nil {
-		return
-	}
-	myui.Effect(func() {
-		newMaxY := ex.scrollState.MaxY()
-		pg.extraMu.Lock()
-		ux := getChannelUXLocked(ex)
-		if ux.scrollAnchorActive && newMaxY > ux.scrollAnchorOldMaxY {
-			targetY := ux.scrollAnchorOldY + (newMaxY - ux.scrollAnchorOldMaxY)
-			ux.scrollAnchorActive = false
-			pg.extraMu.Unlock()
-			ex.scrollState.ScrollTo(0, targetY)
-			return
-		}
-		pg.extraMu.Unlock()
-	})
 }
 
 func (pg *Page) expandEarlierChannelTimeline(

@@ -218,7 +218,6 @@ func (pg *Page) switchSelectedChannel(s *shell.Shell, nextID string) {
 	bumpIntSignal(ex.timelineRev)
 	pg.extraMu.Lock()
 	recordChannelVisitLocked(ex, nextID)
-	clearChannelScrollAnchorLocked(ex)
 	if prevID != "" {
 		if pg.ChannelDraft != nil {
 			ex.text = pg.ChannelDraft.Peek()

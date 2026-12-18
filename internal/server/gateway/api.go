@@ -252,16 +252,16 @@ func checkEndpointPolicy(ctx CallerContext, op string, can []protocol.Caller) st
 		if isPublicAuthOp(op) {
 			return ""
 		}
-		return fmt.Sprintf("%s requires authentication", op)
+		return op + " requires authentication"
 	}
 	if ctx.Principal.Kind == PrincipalLocalAnonymous {
 		if op == "server.health.get" {
 			return ""
 		}
-		return fmt.Sprintf("%s requires a local authentication token", op)
+		return op + " requires a local authentication token"
 	}
 	if ctx.Principal.Kind == PrincipalTeamUser && isAdminOnlyOp(op) && !ctx.EffectiveRole().IsAdmin() {
-		return fmt.Sprintf("%s requires team admin or owner role", op)
+		return op + " requires team admin or owner role"
 	}
 	if ctx.Caller != protocol.CallerUser && !slices.Contains(can, ctx.Caller) {
 		return fmt.Sprintf("%s is not for the %s", op, ctx.Caller)
@@ -274,7 +274,7 @@ func checkEndpointPolicy(ctx CallerContext, op string, can []protocol.Caller) st
 		if op == "remote.pair.exchange" {
 			return ""
 		}
-		return fmt.Sprintf("%s requires an authenticated remote device", op)
+		return op + " requires an authenticated remote device"
 	case PrincipalRemoteDevice:
 		scope, ok := ParseRemoteScope(ctx.Principal.Scope)
 		if !ok {
@@ -294,7 +294,7 @@ func checkEndpointPolicy(ctx CallerContext, op string, can []protocol.Caller) st
 			return fmt.Sprintf("unknown remote scope `%s` for %s", ctx.Principal.Scope, op)
 		}
 	default:
-		return fmt.Sprintf("invalid remote principal for %s", op)
+		return "invalid remote principal for " + op
 	}
 }
 
@@ -317,7 +317,7 @@ func checkSubscribePolicy(ctx CallerContext, name string, can []protocol.Caller)
 		return fmt.Sprintf("%s is not for the %s", name, ctx.Caller)
 	}
 	if !hasClientScope(ctx) {
-		return fmt.Sprintf("remote scope does not permit subscription %s", name)
+		return "remote scope does not permit subscription " + name
 	}
 	return ""
 }
@@ -536,7 +536,7 @@ func executeRPCInner(
 		}
 		norm := NormalizePayload(spec, payload)
 		if dispatchEp == nil {
-			return protocol.EnvelopeFailure(protocol.NewApiError(protocol.BizCodeServiceUnavailable, fmt.Sprintf("no handler for %s", op)))
+			return protocol.EnvelopeFailure(protocol.NewApiError(protocol.BizCodeServiceUnavailable, "no handler for "+op))
 		}
 		raw, apiErr := dispatchEp(ctx, caller, epID, norm)
 		return FinishOutcome(spec, raw, apiErr)
@@ -549,11 +549,11 @@ func executeRPCInner(
 		}
 		norm := NormalizePayload(spec, payload)
 		if dispatchNative == nil {
-			return protocol.EnvelopeFailure(protocol.NewApiError(protocol.BizCodeServiceUnavailable, fmt.Sprintf("no native handler for %s", op)))
+			return protocol.EnvelopeFailure(protocol.NewApiError(protocol.BizCodeServiceUnavailable, "no native handler for "+op))
 		}
 		raw, apiErr := dispatchNative(ctx, caller, nativeID, norm)
 		return FinishOutcome(spec, raw, apiErr)
 	}
 
-	return protocol.EnvelopeFailure(protocol.NewApiError(protocol.BizCodeRouteNotFound, fmt.Sprintf("no endpoint %s", op)))
+	return protocol.EnvelopeFailure(protocol.NewApiError(protocol.BizCodeRouteNotFound, "no endpoint "+op))
 }

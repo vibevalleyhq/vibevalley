@@ -1129,33 +1129,3 @@ func internalErr(msg string, cause error) *DomainError {
 		Cause:   cause,
 	}
 }
-
-// ptrStr returns a pointer to s if non-empty after trim, else nil.
-func ptrTrimmed(s string) *string {
-	if len(s) == 0 {
-		return nil
-	}
-	v := s
-	return &v
-}
-
-// boolPtr returns a pointer to b.
-//
-//go:fix inline
-func boolPtr(b bool) *bool {
-	return new(b)
-}
-
-// int64Ptr returns a pointer to v.
-//
-//go:fix inline
-func int64Ptr(v int64) *int64 {
-	return new(v)
-}
-
-// uint32Ptr returns a pointer to v.
-//
-//go:fix inline
-func uint32Ptr(v uint32) *uint32 {
-	return new(v)
-}

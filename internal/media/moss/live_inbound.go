@@ -3,6 +3,7 @@ package moss
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -286,7 +287,7 @@ func parseProblem(raw json.RawMessage) (*string, error) {
 		}
 		return &combined, nil
 	}
-	return nil, fmt.Errorf("invalid error field")
+	return nil, errors.New("invalid error field")
 }
 
 func parseLenientString(raw json.RawMessage) (*string, error) {
@@ -303,7 +304,7 @@ func parseLenientString(raw json.RawMessage) (*string, error) {
 		str := strconv.FormatInt(n, 10)
 		return &str, nil
 	}
-	return nil, fmt.Errorf("expected string or integer")
+	return nil, errors.New("expected string or integer")
 }
 
 func parseDelegationEcho(raw json.RawMessage) (delegationMode, error) {
@@ -321,7 +322,7 @@ func parseDelegationEcho(raw json.RawMessage) (delegationMode, error) {
 	if err := json.Unmarshal(trimmed, &tagged); err == nil && tagged.Type != nil {
 		return validateDelegationMode(*tagged.Type)
 	}
-	return "", fmt.Errorf("invalid delegation value")
+	return "", errors.New("invalid delegation value")
 }
 
 func validateDelegationMode(s string) (delegationMode, error) {
@@ -400,30 +401,30 @@ func decodeStaticEvent(kind serverEventKind) serverEventDecoder {
 }
 
 var serverEventDecoders = map[string]serverEventDecoder{
-	"session_attached":                       decodeSessionAttachedEvent,
-	"session.updated":                        decodeSessionUpdatedEvent,
-	"voice_changed":                          decodeStaticEvent(serverEventVoiceChanged),
-	"media.configured":                       decodeMediaConfiguredEvent,
-	"input.speech.started":                   decodeStaticEvent(serverEventSpeechStarted),
-	"input.transcript.updated":               decodeInputTranscriptEvent,
-	"input.transcript.done":                  decodeInputTranscriptEvent,
-	"input.completed":                        decodeInputCompletedEvent,
-	"output.transcript.updated":              decodeOutputTranscriptEvent,
-	"output.transcript.done":                 decodeOutputTranscriptEvent,
-	"response.audio.context":                 decodeAudioContextEvent,
-	"response.audio.done":                    decodeAudioDoneEvent,
-	"response.audio.stop":                    decodeAudioStopEvent,
-	"response.ended":                         decodeResponseEndedEvent,
-	"response.interrupted":                   decodeResponseInterruptedEvent,
-	"response.function_call_arguments.done":  decodeToolCallEvent,
-	"response.done":                          decodeResponseDoneEvent,
+	"session_attached":                        decodeSessionAttachedEvent,
+	"session.updated":                         decodeSessionUpdatedEvent,
+	"voice_changed":                           decodeStaticEvent(serverEventVoiceChanged),
+	"media.configured":                        decodeMediaConfiguredEvent,
+	"input.speech.started":                    decodeStaticEvent(serverEventSpeechStarted),
+	"input.transcript.updated":                decodeInputTranscriptEvent,
+	"input.transcript.done":                   decodeInputTranscriptEvent,
+	"input.completed":                         decodeInputCompletedEvent,
+	"output.transcript.updated":               decodeOutputTranscriptEvent,
+	"output.transcript.done":                  decodeOutputTranscriptEvent,
+	"response.audio.context":                  decodeAudioContextEvent,
+	"response.audio.done":                     decodeAudioDoneEvent,
+	"response.audio.stop":                     decodeAudioStopEvent,
+	"response.ended":                          decodeResponseEndedEvent,
+	"response.interrupted":                    decodeResponseInterruptedEvent,
+	"response.function_call_arguments.done":   decodeToolCallEvent,
+	"response.done":                           decodeResponseDoneEvent,
 	"response.function_call.cancel_requested": decodeToolCancelEvent,
-	"conversation.item.created":              decodeItemCreatedEvent,
-	"session.paused":                         decodeSessionPausedEvent,
-	"session.resumed":                        decodeSessionResumedEvent,
-	"session.closing":                        decodeSessionClosingEvent,
-	"session.closed":                         decodeSessionClosedEvent,
-	"error":                                  decodeErrorEvent,
+	"conversation.item.created":               decodeItemCreatedEvent,
+	"session.paused":                          decodeSessionPausedEvent,
+	"session.resumed":                         decodeSessionResumedEvent,
+	"session.closing":                         decodeSessionClosingEvent,
+	"session.closed":                          decodeSessionClosedEvent,
+	"error":                                   decodeErrorEvent,
 }
 
 func decodeSessionAttachedEvent(act string, data json.RawMessage, hasData bool) (serverEvent, error) {

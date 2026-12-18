@@ -486,7 +486,7 @@ func (d *piDriver) buildPromptParts(content []core.ContentBlock) (string, []piIm
 			textParts = append(textParts, txt)
 		case core.ContentImage:
 			mime, raw, err := core.ReadImageBytes(d.cwd, b.Path, func(full string) string {
-				return fmt.Sprintf("unsupported image format for %s", full)
+				return "unsupported image format for " + full
 			})
 			if err != nil {
 				return "", nil, err

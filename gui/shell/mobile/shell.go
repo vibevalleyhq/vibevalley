@@ -439,9 +439,10 @@ func (s *Shell) View() {
 					title,
 					func() {
 						dotCol := p.WarnInk
-						if conn == bridge.ConnReady {
+						switch conn {
+						case bridge.ConnReady:
 							dotCol = p.Leaf
-						} else if conn == bridge.ConnFailed {
+						case bridge.ConnFailed:
 							dotCol = p.Berry
 						}
 						design.StatusDot(8, dotCol)

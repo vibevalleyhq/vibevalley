@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -43,15 +44,15 @@ func (e *AgentError) Error() string {
 	case ErrUnknownRuntime:
 		return fmt.Sprintf("runtime `%s` is not registered", e.Message)
 	case ErrNotAvailable:
-		return fmt.Sprintf("runtime is not installed or not usable: %s", e.Message)
+		return "runtime is not installed or not usable: " + e.Message
 	case ErrUnsupported:
 		return fmt.Sprintf("unsupported option `%s`: %s", e.Option, e.Reason)
 	case ErrRejected:
-		return fmt.Sprintf("control call rejected: %s", e.Message)
+		return "control call rejected: " + e.Message
 	case ErrIo:
-		return fmt.Sprintf("io: %s", e.Message)
+		return "io: " + e.Message
 	case ErrProtocol:
-		return fmt.Sprintf("protocol: %s", e.Message)
+		return "protocol: " + e.Message
 	default:
 		return e.Message
 	}
@@ -577,7 +578,7 @@ func (s *McpServer) UnmarshalJSON(data []byte) error {
 		}
 		return nil
 	}
-	return fmt.Errorf("McpServer JSON defines neither command nor url")
+	return errors.New("McpServer JSON defines neither command nor url")
 }
 
 // ConfigEntry returns the entry under "mcpServers" in Claude Code's config shape.
@@ -636,7 +637,7 @@ func McpServerFromConfig(cfg *mcp.McpServerConfig) McpServer {
 
 // ToMcpConfig converts an HTTP McpServer into a transport-agnostic mcp.McpServerConfig.
 func (s McpServer) ToMcpConfig() *mcp.McpServerConfig {
-	if s.Kind != McpServerHttp && !(s.Kind == 0 && s.URL != "") {
+	if s.Kind != McpServerHttp && (s.Kind != 0 || s.URL == "") {
 		return nil
 	}
 	hdrs := make(map[string]string, len(s.Headers))

@@ -341,9 +341,9 @@ func (e *SessionError) Error() string {
 	}
 	switch e.Kind {
 	case SessionErrRefused:
-		return fmt.Sprintf("MOSS refused the session: %s", e.Detail)
+		return "MOSS refused the session: " + e.Detail
 	case SessionErrProtocol:
-		return fmt.Sprintf("MOSS broke the realtime protocol: %s", e.Detail)
+		return "MOSS broke the realtime protocol: " + e.Detail
 	case SessionErrDecode, SessionErrLimit:
 		if e.Cause != nil {
 			return e.Cause.Error()
@@ -408,4 +408,3 @@ func (r *remembered) contains(key string) bool {
 	_, ok := r.set[key]
 	return ok
 }
-

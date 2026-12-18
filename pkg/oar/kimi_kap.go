@@ -500,7 +500,7 @@ func buildKapContent(cwd string, content []core.ContentBlock) ([]json.RawMessage
 			texts = append(texts, t)
 		case core.ContentImage:
 			mime, data, err := core.ReadImageBytes(cwd, blk.Path, func(full string) string {
-				return fmt.Sprintf("unsupported image format for %s", full)
+				return "unsupported image format for " + full
 			})
 			if err != nil {
 				return nil, err

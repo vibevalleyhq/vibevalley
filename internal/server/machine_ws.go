@@ -94,6 +94,7 @@ func machineWSHandler(machines *machine.Service, tasks *kitcore.TaskGroup, auth 
 			}
 		})
 
+	readLoop:
 		for {
 			var frame machineproto.MachineWireFrame
 			if err := ws.ReadJSON(connCtx, &frame); err != nil {
@@ -102,7 +103,7 @@ func machineWSHandler(machines *machine.Service, tasks *kitcore.TaskGroup, auth 
 			select {
 			case incoming <- frame:
 			case <-connCtx.Done():
-				break
+				break readLoop
 			}
 		}
 

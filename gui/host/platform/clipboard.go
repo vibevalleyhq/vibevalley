@@ -2,6 +2,7 @@ package platform
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"image"
 	_ "image/gif"
@@ -197,7 +198,7 @@ func ClipboardReadPastedImages(pastedText string) []PastedImage {
 // staging directory (sweeping files older than 24h) and returns its absolute file path.
 func SaveClipboardTempImage(name string, raw []byte) (string, error) {
 	if len(raw) == 0 {
-		return "", fmt.Errorf("empty clipboard image")
+		return "", errors.New("empty clipboard image")
 	}
 	dir := filepath.Join(os.TempDir(), "vibevalley-clipboard")
 	if err := os.MkdirAll(dir, 0o700); err != nil {

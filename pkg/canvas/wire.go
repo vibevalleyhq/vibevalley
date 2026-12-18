@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"sort"
 	"strings"
 )
 
@@ -102,9 +101,9 @@ type CodecError struct {
 
 func (e *CodecError) Error() string {
 	if e.Kind == "missing_id" {
-		return fmt.Sprintf("missing element id at path %s", e.Msg)
+		return "missing element id at path " + e.Msg
 	}
-	return fmt.Sprintf("json error: %s", e.Msg)
+	return "json error: " + e.Msg
 }
 
 // WirePresence is the wire JSON schema for live collaborator presences.
@@ -511,13 +510,4 @@ func jsonRawEqual(a, b json.RawMessage) bool {
 	ca := compactJSONRaw(a)
 	cb := compactJSONRaw(b)
 	return bytes.Equal(ca, cb)
-}
-
-func sortedMapKeys(m map[string]json.RawMessage) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }

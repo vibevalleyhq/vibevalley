@@ -3,6 +3,7 @@ package settings
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sync"
 	"testing"
 
@@ -55,9 +56,9 @@ func (r *connectorRecordingTransport) SubscribeSlices(func(protocol.SliceMask, p
 func (r *connectorRecordingTransport) lastCallFor(op string) (connectorRPCCall, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for i := len(r.calls) - 1; i >= 0; i-- {
-		if r.calls[i].Op == op {
-			return r.calls[i], true
+	for _, v := range slices.Backward(r.calls) {
+		if v.Op == op {
+			return v, true
 		}
 	}
 	return connectorRPCCall{}, false

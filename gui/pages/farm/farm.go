@@ -4,6 +4,7 @@ package farm
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -349,7 +350,7 @@ func farmProgressLabels(progress *protocol.Progress) (string, string) {
 		}
 		daily = fmt.Sprintf("%d/%d", done, len(progress.Daily.Tasks))
 	}
-	return fmt.Sprint(progress.Coins), daily
+	return strconv.FormatInt(progress.Coins, 10), daily
 }
 
 func (pg *Page) syncLiveSlicesLocked(s *shell.Shell, shopOpen bool) (*protocol.FarmFrame, *protocol.BoardSlice) {
@@ -574,7 +575,7 @@ func (pg *Page) renderBody(s *shell.Shell) {
 func (pg *Page) describeHit(s *shell.Shell, x, y float32) (string, bool) {
 	if pg.lastFrame != nil && pg.focusIssueID != "" && pg.callout.Contains(myui.Point{X: x, Y: y}) {
 		if pv, ok := pg.lastFrame.View.Plots[pg.focusIssueID]; ok {
-			return locales.FarmOpenIssue(fmt.Sprint(pv.Number)), true
+			return locales.FarmOpenIssue(strconv.FormatInt(pv.Number, 10)), true
 		}
 	}
 	pg.hover = ""
@@ -591,7 +592,7 @@ func (pg *Page) describeHit(s *shell.Shell, x, y float32) (string, bool) {
 		if pg.lastFrame != nil && liveIssue(s.Bridge.Board(), hit.ID) {
 			if pv, ok := pg.lastFrame.View.Plots[hit.ID]; ok {
 				pg.hover = hit.ID
-				return locales.FarmOpenIssue(fmt.Sprint(pv.Number)), true
+				return locales.FarmOpenIssue(strconv.FormatInt(pv.Number, 10)), true
 			}
 		}
 	case input.TargetBuilding:
