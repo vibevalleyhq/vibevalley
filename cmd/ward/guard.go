@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -715,4 +716,541 @@ func collectScanDirs(root string, patterns []string) []string {
 		}
 	}
 	return dirs
+}
+
+const puregoImportPath = "github.com/ebitengine/purego"
+
+// checkPuregoBulkhead enforces `no-unguarded-purego-register` across loaded AST files and
+// OS-build-tagged disk files: direct purego.RegisterLibFunc calls panic on missing symbols,
+// so all symbol binding must go through pkg/nativeabi.Library.{Bind,BindOptional}.
+func checkPuregoBulkhead(pkg *packages.Package, file *ast.File, rp, rel string, importAliases map[string]string, report *GuardReport) {
+	if isPkgOrSub(rp, "pkg/nativeabi") || isPkgOrSub(rp, "cmd/ward") {
+		return
+	}
+	checkFilePuregoRegisterCalls(pkg.Fset, file, pkg.PkgPath, rel, importAliases, report)
+}
+
+func checkFilePuregoRegisterCalls(fset *token.FileSet, file *ast.File, pkgPath, rel string, importAliases map[string]string, report *GuardReport) {
+	hasPurego := false
+	for _, imp := range importAliases {
+		if imp == puregoImportPath {
+			hasPurego = true
+			break
+		}
+	}
+	if !hasPurego {
+		return
+	}
+	ast.Inspect(file, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != "RegisterLibFunc" {
+			return true
+		}
+		id, ok := sel.X.(*ast.Ident)
+		if !ok || importAliases[id.Name] != puregoImportPath {
+			return true
+		}
+		report.Violations = append(report.Violations, Violation{
+			Rule:    "no-unguarded-purego-register",
+			Package: pkgPath,
+			File:    rel,
+			Line:    fset.Position(call.Pos()).Line,
+			Message: "direct purego.RegisterLibFunc panics when an OS symbol is missing or renamed",
+			Fix:     "Use pkg/nativeabi.Open + (*Library).Bind / BindOptional so missing OS symbols degrade gracefully.",
+		})
+		return true
+	})
+}
+
+// scanDiskBuildTaggedPurego ensures `no-unguarded-purego-register` holds even on OS-specific files
+// (e.g. *_darwin.go on Linux CI or *_linux.go on macOS dev machines) not loaded by default build tags.
+func scanDiskBuildTaggedPurego(absRoot string, patterns []string, loadedFiles map[string]bool, report *GuardReport) error {
+	dirs := collectScanDirs(absRoot, filterExistingPatterns(absRoot, patterns))
+	seen := make(map[string]bool)
+	fset := token.NewFileSet()
+
+	for _, dir := range dirs {
+		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return walkErr
+			}
+			if d.IsDir() {
+				name := d.Name()
+				if name == ".git" || name == "target" || name == "node_modules" || name == "vendor" || name == "testdata" {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return nil
+			}
+			if loadedFiles[path] || seen[path] {
+				return nil
+			}
+			seen[path] = true
+			rel := relPath(absRoot, path)
+			if strings.HasPrefix(rel, "pkg/nativeabi/") || strings.HasPrefix(rel, "cmd/ward/") {
+				return nil
+			}
+			file, parseErr := parser.ParseFile(fset, path, nil, 0)
+			if parseErr != nil {
+				return nil
+			}
+			aliases := make(map[string]string, len(file.Imports))
+			for _, impSpec := range file.Imports {
+				impPath, uErr := strconv.Unquote(impSpec.Path.Value)
+				if uErr != nil {
+					continue
+				}
+				alias := filepath.Base(impPath)
+				if impSpec.Name != nil {
+					alias = impSpec.Name.Name
+				}
+				aliases[alias] = impPath
+			}
+			checkFilePuregoRegisterCalls(fset, file, filepath.ToSlash(filepath.Dir(rel)), rel, aliases, report)
+			return nil
+		})
+		if err != nil {
+			return fmt.Errorf("scan build-tagged purego files: %w", err)
+		}
+	}
+	return nil
+}
+
+// checkSSOTInvariants enforces repository-wide SSOT boundaries across non-test Go files:
+//  1. no-raw-vibevalley-env: forbid os.Getenv/os.LookupEnv("VIBEVALLEY_*"|"DEEPSEEK_*") outside internal/env, pkg/*, and gui/design.
+//  2. no-raw-settings-secret: forbid reading protocol.Settings.DeepseekApiKey or ProviderConnection/MediaAccount.ApiKey outside svc/setting and protocol.
+//  3. no-assigned-agent-ui: forbid reading or writing protocol.Issue.AssignedAgent inside gui/* and internal/server/svc/* (Owner-only model).
+//  4. no-sync-ui-rpc: forbid synchronous Bridge.Call(...) and unbounded CallRPC(context.Background(), ...) in migrated UI packages (agents/runtimes) and OnClick closures in gui/components.
+func checkSSOTInvariants(pkg *packages.Package, file *ast.File, rp, rel string, importAliases map[string]string, allowLines allowSet, report *GuardReport) {
+	if isPkgOrSub(rp, "cmd/ward") {
+		return
+	}
+	checkEnv := !isPkgOrSub(rp, "internal/env") && !isPkgOrSub(rp, "pkg") && !isPkgOrSub(rp, "gui/design")
+	checkSecret := !isPkgOrSub(rp, "internal/server/svc/setting") && !isPkgOrSub(rp, "internal/protocol")
+	checkAssignedAgent := isPkgOrSub(rp, "gui") || isPkgOrSub(rp, "internal/server/svc")
+	checkSyncRPC := isPkgOrSub(rp, "gui/pages/agents") || isPkgOrSub(rp, "gui/pages/runtimes") || isPkgOrSub(rp, "gui/components")
+
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch node := n.(type) {
+		case *ast.CallExpr:
+			if checkSyncRPC {
+				checkNoSyncUIRPCCall(pkg, node, rel, allowLines, report)
+			}
+			if !checkEnv || len(node.Args) != 1 {
+				return true
+			}
+			sel, ok := node.Fun.(*ast.SelectorExpr)
+			if !ok || (sel.Sel.Name != "Getenv" && sel.Sel.Name != "LookupEnv") {
+				return true
+			}
+			id, ok := sel.X.(*ast.Ident)
+			if !ok || importAliases[id.Name] != "os" {
+				return true
+			}
+			lit, ok := node.Args[0].(*ast.BasicLit)
+			if !ok || lit.Kind != token.STRING {
+				return true
+			}
+			envName, err := strconv.Unquote(lit.Value)
+			if err != nil {
+				return true
+			}
+			if strings.HasPrefix(envName, "VIBEVALLEY_") || strings.HasPrefix(envName, "DEEPSEEK_") {
+				line := pkg.Fset.Position(node.Pos()).Line
+				if !allowLines.allows(line, "raw-vibevalley-env") {
+					report.Violations = append(report.Violations, Violation{
+						Rule:    "no-raw-vibevalley-env",
+						Package: pkg.PkgPath,
+						File:    rel,
+						Line:    line,
+						Message: fmt.Sprintf("raw os.%s(%q) bypasses internal/env single source of truth", sel.Sel.Name, envName),
+						Fix:     "Read VibeValley/DeepSeek env vars via internal/env (env.VarTrimmed, env.VarFlag, env.Var, env.Home, env.DefaultPort).",
+					})
+				}
+			}
+
+		case *ast.SelectorExpr:
+			if (!checkSecret && !checkAssignedAgent) || pkg.TypesInfo == nil {
+				return true
+			}
+			field := node.Sel.Name
+			if field != "DeepseekApiKey" && field != "ApiKey" && field != "AssignedAgent" {
+				return true
+			}
+			typ := pkg.TypesInfo.TypeOf(node.X)
+			if typ == nil {
+				return true
+			}
+			if ptr, ok := typ.(*types.Pointer); ok {
+				typ = ptr.Elem()
+			}
+			named, ok := typ.(*types.Named)
+			if !ok || named.Obj() == nil || named.Obj().Pkg() == nil {
+				return true
+			}
+			if !strings.HasSuffix(named.Obj().Pkg().Path(), "/internal/protocol") {
+				return true
+			}
+			typeName := named.Obj().Name()
+			if checkSecret {
+				isSecretField := (typeName == "Settings" && field == "DeepseekApiKey") ||
+					((typeName == "ProviderConnection" || typeName == "MediaAccount") && field == "ApiKey")
+				if isSecretField {
+					line := pkg.Fset.Position(node.Pos()).Line
+					if !allowLines.allows(line, "raw-settings-secret") {
+						report.Violations = append(report.Violations, Violation{
+							Rule:    "no-raw-settings-secret",
+							Package: pkg.PkgPath,
+							File:    rel,
+							Line:    line,
+							Message: fmt.Sprintf("direct access to protocol.%s.%s bypasses svc/setting capability resolver", typeName, field),
+							Fix:     "Resolve credentials and vendor routing through internal/server/svc/setting instead of reading raw Settings secrets.",
+						})
+					}
+				}
+			}
+			if checkAssignedAgent && typeName == "Issue" && field == "AssignedAgent" {
+				line := pkg.Fset.Position(node.Pos()).Line
+				if !allowLines.allows(line, "assigned-agent-ui") {
+					report.Violations = append(report.Violations, Violation{
+						Rule:    "no-assigned-agent-ui",
+						Package: pkg.PkgPath,
+						File:    rel,
+						Line:    line,
+						Message: "direct access to protocol.Issue.AssignedAgent violates Owner-only issue ownership",
+						Fix:     "Use Issue.Owner for ownership and live Session state for active agent execution.",
+					})
+				}
+			}
+		}
+		return true
+	})
+}
+
+func checkNoSyncUIRPCCall(pkg *packages.Package, call *ast.CallExpr, rel string, allowLines allowSet, report *GuardReport) {
+	line := pkg.Fset.Position(call.Pos()).Line
+	if allowLines.allows(line, "sync-ui-rpc") {
+		return
+	}
+	if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Call" && isBridgeType(typeStringOf(pkg, sel.X)) {
+		report.Violations = append(report.Violations, Violation{
+			Rule:    "no-sync-ui-rpc",
+			Package: pkg.PkgPath,
+			File:    rel,
+			Line:    line,
+			Message: "synchronous Bridge.Call blocks the MyGo UI thread",
+			Fix:     "Use shell.CallRPCAsync, s.RunRPCAsync, s.RunAsync with a timeout context, or gui/state.CatalogStore SWR queries.",
+		})
+		return
+	}
+	var baseFun ast.Expr = call.Fun
+	switch idx := call.Fun.(type) {
+	case *ast.IndexExpr:
+		baseFun = idx.X
+	case *ast.IndexListExpr:
+		baseFun = idx.X
+	}
+	sel, ok := baseFun.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "CallRPC" || len(call.Args) == 0 {
+		return
+	}
+	argCall, ok := call.Args[0].(*ast.CallExpr)
+	if !ok {
+		return
+	}
+	argSel, ok := argCall.Fun.(*ast.SelectorExpr)
+	if !ok || (argSel.Sel.Name != "Background" && argSel.Sel.Name != "TODO") {
+		return
+	}
+	report.Violations = append(report.Violations, Violation{
+		Rule:    "no-sync-ui-rpc",
+		Package: pkg.PkgPath,
+		File:    rel,
+		Line:    line,
+		Message: fmt.Sprintf("unbounded synchronous shell.CallRPC(context.%s(), ...) risks freezing the UI thread", argSel.Sel.Name),
+		Fix:     "Use shell.CallRPCAsync on UI handlers, or pass a timeout-bounded context inside s.RunAsync.",
+	})
+}
+
+// checkServerSvcIsolation enforces Design A horizontal isolation:
+// L3 single-domain packages under internal/server/svc/<A> must not import
+// sibling internal/server/svc/<B> or the legacy internal/server/domains bag.
+func checkServerSvcIsolation(pkgPath, rp, impRel string, isLocal bool, report *GuardReport) {
+	if !isLocal {
+		return
+	}
+	rest, ok := strings.CutPrefix(rp, "internal/server/svc/")
+	if !ok {
+		return
+	}
+	selfSvc, _, _ := strings.Cut(rest, "/")
+	if isPkgOrSub(impRel, "internal/server/domains") {
+		report.Violations = append(report.Violations, Violation{
+			Rule:    "layer-dag",
+			Package: pkgPath,
+			Message: fmt.Sprintf("L3 service %q must not import legacy %q", rp, impRel),
+			Fix:     "Inject narrow store/clock/callback dependencies directly into the service Deps struct.",
+		})
+		return
+	}
+	otherRest, ok := strings.CutPrefix(impRel, "internal/server/svc/")
+	if !ok {
+		return
+	}
+	otherSvc, _, _ := strings.Cut(otherRest, "/")
+	if otherSvc != selfSvc {
+		report.Violations = append(report.Violations, Violation{
+			Rule:    "layer-dag",
+			Package: pkgPath,
+			Message: fmt.Sprintf("L3 service %q must not import sibling service %q", rp, impRel),
+			Fix:     "Coordinate multiple L3 services from L4 internal/server (projector/orchestration/router).",
+		})
+	}
+}
+
+const mygoUIImportPath = "github.com/egoist/mygo/ui"
+
+// scanLeakedMyGoTesters parses gui/ and tests/ *_test.go files and flags
+// myui.NewTester / myui.NewTesterWith calls whose tester is never closed in the
+// enclosing test scope. Unclosed testers remain attached to MyGo's process-wide
+// signal graph for the rest of the test binary.
+func scanLeakedMyGoTesters(absRoot string, patterns []string, report *GuardReport) error {
+	roots := leakedTesterScanRoots(absRoot, patterns)
+	for _, scanRoot := range roots {
+		err := filepath.WalkDir(scanRoot, func(path string, d fs.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return walkErr
+			}
+			if d.IsDir() {
+				name := d.Name()
+				if strings.HasPrefix(name, ".") || name == "vendor" || name == "node_modules" || name == "testdata" {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if !strings.HasSuffix(path, "_test.go") {
+				return nil
+			}
+			fset := token.NewFileSet()
+			file, err := parser.ParseFile(fset, path, nil, parser.ParseComments)
+			if err != nil {
+				return nil
+			}
+			myuiAliases := collectMyGoUIAliases(file)
+			if len(myuiAliases) == 0 {
+				return nil
+			}
+			rel := relPath(absRoot, path)
+			allowLines := parseAllowComments(fset, file)
+			checkFileLeakedTesters(fset, file, rel, myuiAliases, allowLines, report)
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func leakedTesterScanRoots(absRoot string, patterns []string) []string {
+	candidates := []string{"gui", "tests"}
+	if len(patterns) == 0 {
+		return existingDirs(absRoot, candidates)
+	}
+	seen := make(map[string]bool)
+	var out []string
+	add := func(dir string) {
+		if !seen[dir] {
+			if st, err := os.Stat(dir); err == nil && st.IsDir() {
+				seen[dir] = true
+				out = append(out, dir)
+			}
+		}
+	}
+	for _, p := range patterns {
+		clean := strings.TrimPrefix(p, "./")
+		clean = strings.TrimSuffix(clean, "/...")
+		clean = strings.TrimSuffix(clean, "...")
+		clean = strings.TrimSuffix(clean, "/")
+		if clean == "" || clean == "." {
+			for _, c := range candidates {
+				add(filepath.Join(absRoot, c))
+			}
+			continue
+		}
+		if clean == "gui" || strings.HasPrefix(clean, "gui/") || clean == "tests" || strings.HasPrefix(clean, "tests/") {
+			add(filepath.Join(absRoot, filepath.FromSlash(clean)))
+		}
+	}
+	return out
+}
+
+func existingDirs(absRoot string, relDirs []string) []string {
+	var out []string
+	for _, d := range relDirs {
+		full := filepath.Join(absRoot, d)
+		if st, err := os.Stat(full); err == nil && st.IsDir() {
+			out = append(out, full)
+		}
+	}
+	return out
+}
+
+func collectMyGoUIAliases(file *ast.File) map[string]bool {
+	aliases := make(map[string]bool)
+	for _, imp := range file.Imports {
+		val, err := strconv.Unquote(imp.Path.Value)
+		if err != nil || val != mygoUIImportPath {
+			continue
+		}
+		if imp.Name != nil {
+			if imp.Name.Name != "_" && imp.Name.Name != "." {
+				aliases[imp.Name.Name] = true
+			}
+		} else {
+			aliases["ui"] = true
+		}
+	}
+	return aliases
+}
+
+func checkFileLeakedTesters(fset *token.FileSet, file *ast.File, rel string, myuiAliases map[string]bool, allowLines allowSet, report *GuardReport) {
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Body == nil {
+			continue
+		}
+		// Helper functions that return a tester (or struct wrapping a tester) delegate
+		// ownership to their caller; only check functions with no return values
+		// (Test*, Benchmark*, Fuzz*, and void helpers).
+		if fn.Type.Results != nil && len(fn.Type.Results.List) > 0 {
+			continue
+		}
+		checkScopeLeakedTesters(fset, fn.Body, rel, myuiAliases, allowLines, report)
+	}
+}
+
+func checkScopeLeakedTesters(fset *token.FileSet, body *ast.BlockStmt, rel string, myuiAliases map[string]bool, allowLines allowSet, report *GuardReport) {
+	type createdTester struct {
+		name string
+		line int
+	}
+	var created []createdTester
+	closedNames := make(map[string]bool)
+
+	// Walk statements in this function body; recurse separately into nested FuncLits
+	// so subtests (t.Run(..., func(t *testing.T) { ... })) are checked independently,
+	// while still counting x.Close() inside closures (e.g. defer func() { x.Close() }()).
+	var walk func(node ast.Node) bool
+	walk = func(node ast.Node) bool {
+		if node == nil {
+			return false
+		}
+		switch n := node.(type) {
+		case *ast.FuncLit:
+			if n.Body != nil {
+				// Record any outer variable .Close() references inside closures.
+				collectCloseCalls(n.Body, closedNames)
+				// Also independently check testers created inside this FuncLit if void.
+				if n.Type.Results == nil || len(n.Type.Results.List) == 0 {
+					checkScopeLeakedTesters(fset, n.Body, rel, myuiAliases, allowLines, report)
+				}
+			}
+			return false
+		case *ast.AssignStmt:
+			for i, rhs := range n.Rhs {
+				if isMyGoNewTesterCall(rhs, myuiAliases) {
+					name := ""
+					if i < len(n.Lhs) {
+						if id, ok := n.Lhs[i].(*ast.Ident); ok {
+							name = id.Name
+						}
+					}
+					created = append(created, createdTester{
+						name: name,
+						line: fset.Position(rhs.Pos()).Line,
+					})
+				}
+			}
+		case *ast.ValueSpec:
+			for i, val := range n.Values {
+				if isMyGoNewTesterCall(val, myuiAliases) {
+					name := ""
+					if i < len(n.Names) {
+						name = n.Names[i].Name
+					}
+					created = append(created, createdTester{
+						name: name,
+						line: fset.Position(val.Pos()).Line,
+					})
+				}
+			}
+		case *ast.ExprStmt:
+			if isMyGoNewTesterCall(n.X, myuiAliases) {
+				created = append(created, createdTester{
+					name: "",
+					line: fset.Position(n.X.Pos()).Line,
+				})
+			}
+		case *ast.SelectorExpr:
+			if n.Sel.Name == "Close" {
+				if id, ok := n.X.(*ast.Ident); ok {
+					closedNames[id.Name] = true
+				}
+			}
+		}
+		return true
+	}
+	ast.Inspect(body, walk)
+
+	for _, ct := range created {
+		if ct.name != "" && ct.name != "_" && closedNames[ct.name] {
+			continue
+		}
+		if allowLines.allows(ct.line, "no-leaked-tester") {
+			continue
+		}
+		varName := ct.name
+		if varName == "" || varName == "_" {
+			varName = "<tester>"
+		}
+		report.Violations = append(report.Violations, Violation{
+			Rule:    "no-leaked-tester",
+			File:    rel,
+			Line:    ct.line,
+			Message: fmt.Sprintf("myui.NewTester assigned to %s is never closed in this test scope", varName),
+			Fix:     fmt.Sprintf("add defer %s.Close() or use gui/testkit.NewTester", varName),
+		})
+	}
+}
+
+func collectCloseCalls(body *ast.BlockStmt, closedNames map[string]bool) {
+	ast.Inspect(body, func(node ast.Node) bool {
+		sel, ok := node.(*ast.SelectorExpr)
+		if ok && sel.Sel.Name == "Close" {
+			if id, ok := sel.X.(*ast.Ident); ok {
+				closedNames[id.Name] = true
+			}
+		}
+		return true
+	})
+}
+
+func isMyGoNewTesterCall(expr ast.Expr, myuiAliases map[string]bool) bool {
+	call, ok := expr.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || (sel.Sel.Name != "NewTester" && sel.Sel.Name != "NewTesterWith") {
+		return false
+	}
+	id, ok := sel.X.(*ast.Ident)
+	return ok && myuiAliases[id.Name]
 }

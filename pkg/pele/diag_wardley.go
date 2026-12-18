@@ -2,7 +2,9 @@ package pele
 
 import (
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -523,4 +525,767 @@ func (m *wardleyModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 
 	titled := WithTitle(m.title, ctx.Measurer, size*1.2, pad, plotX+plotW+pad, plotY+plotH+axisBottom+pad, out.String(), ctx.Theme)
 	return ctx.Finish("wardley", titled.Width, titled.Height, size, Accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, nil), nil
+}
+
+func registerDiag_venn() {
+	RegisterBuiltin(FuncDiagramSpec{
+		Type:    DiagramVenn,
+		Section: "venn",
+		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+			return parseVennModel(src, ctx)
+		},
+	})
+}
+
+type vennSet struct {
+	id    string
+	label string
+	size  float64
+	texts []string
+}
+
+type vennUnion struct {
+	ids   []string
+	label string
+	size  float64
+	texts []string
+}
+
+type vennModel struct {
+	title, accTitle, accDescr string
+	sets                      []*vennSet
+	setIdx                    map[string]int
+	unions                    []*vennUnion
+	styles                    map[string]map[string]string
+}
+
+func (m *vennModel) DiagramType() DiagramType { return DiagramVenn }
+
+func vennKey(ids []string) string {
+	cp := slices.Clone(ids)
+	slices.Sort(cp)
+	return strings.Join(cp, ",")
+}
+
+func vennParseBracketLabel(s string) (head, label string, size float64) {
+	// Handles: `A["Frontend"]: 20`, `A,B["Fullstack"]: 6`, `A: 10`, `A`
+	size = 10.0
+	if before, after, ok := strings.Cut(s, ":"); ok {
+		if v, err := strconv.ParseFloat(strings.TrimSpace(after), 64); err == nil && v > 0 {
+			size = v
+		}
+		s = strings.TrimSpace(before)
+	}
+	if idx := strings.Index(s, "["); idx >= 0 {
+		if end := strings.LastIndex(s, "]"); end > idx {
+			label = strings.Trim(strings.TrimSpace(s[idx+1:end]), `"`)
+			s = strings.TrimSpace(s[:idx])
+		}
+	}
+	return strings.TrimSpace(s), label, size
+}
+
+func vennSplitStyleProps(s string) map[string]string {
+	props := map[string]string{}
+	depth := 0
+	start := 0
+	flush := func(seg string) {
+		if k, v, ok := strings.Cut(strings.TrimSpace(seg), ":"); ok {
+			props[strings.ToLower(strings.TrimSpace(k))] = strings.TrimSpace(v)
+		}
+	}
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '(':
+			depth++
+		case ')':
+			if depth > 0 {
+				depth--
+			}
+		case ',':
+			if depth == 0 {
+				flush(s[start:i])
+				start = i + 1
+			}
+		}
+	}
+	flush(s[start:])
+	return props
+}
+
+func parseVennModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+	m := &vennModel{
+		title:  ctx.Title,
+		setIdx: map[string]int{},
+		styles: map[string]map[string]string{},
+	}
+	started := false
+	var curTexts *[]string
+
+	for rawLine := range strings.SplitSeq(src, "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" || strings.HasPrefix(line, "%%") {
+			continue
+		}
+		if !started {
+			if strings.HasPrefix(strings.ToLower(line), "venn") {
+				started = true
+				continue
+			}
+			return nil, SyntaxError(DiagramVenn, src, 0, "Expected venn header", false, ctx.Origin)
+		}
+		if strings.HasPrefix(line, "accTitle") {
+			if v := AccTitleValue(line); v != "" {
+				m.accTitle = v
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "accDescr") {
+			if v := AccDescrValue(line); v != "" {
+				m.accDescr = v
+			}
+			continue
+		}
+		fields := strings.Fields(line)
+		kw := strings.ToLower(fields[0])
+		rest := strings.TrimSpace(line[len(fields[0]):])
+
+		switch kw {
+		case "title":
+			m.title = strings.Trim(rest, `"`)
+		case "set":
+			id, lbl, sz := vennParseBracketLabel(rest)
+			if id == "" {
+				continue
+			}
+			if lbl == "" {
+				lbl = id
+			}
+			if idx, ok := m.setIdx[id]; ok {
+				s := m.sets[idx]
+				s.label, s.size = lbl, sz
+				curTexts = &s.texts
+			} else {
+				s := &vennSet{id: id, label: lbl, size: sz}
+				m.setIdx[id] = len(m.sets)
+				m.sets = append(m.sets, s)
+				curTexts = &s.texts
+			}
+		case "union":
+			idsPart, lbl, sz := vennParseBracketLabel(rest)
+			var ids []string
+			for part := range strings.SplitSeq(idsPart, ",") {
+				if id := strings.TrimSpace(part); id != "" {
+					ids = append(ids, id)
+				}
+			}
+			if len(ids) < 2 {
+				return nil, NewPeleError("union requires multiple identifiers", ErrorSemantic).WithDiagramType(DiagramVenn)
+			}
+			var unknown []string
+			for _, id := range ids {
+				if _, ok := m.setIdx[id]; !ok {
+					unknown = append(unknown, id)
+				}
+			}
+			if len(unknown) > 0 {
+				return nil, NewPeleError("unknown set identifier: "+strings.Join(unknown, ", "), ErrorSemantic).WithDiagramType(DiagramVenn)
+			}
+			u := &vennUnion{ids: ids, label: lbl, size: sz}
+			m.unions = append(m.unions, u)
+			curTexts = &u.texts
+		case "text":
+			if curTexts == nil {
+				return nil, NewPeleError("text requires set", ErrorSemantic).WithDiagramType(DiagramVenn)
+			}
+			id, lbl, _ := vennParseBracketLabel(rest)
+			if lbl == "" {
+				lbl = strings.Trim(id, `"`)
+			}
+			if lbl != "" {
+				*curTexts = append(*curTexts, lbl)
+			}
+		case "style":
+			if len(fields) >= 3 {
+				target := fields[1]
+				propStr := strings.TrimSpace(rest[len(target):])
+				var ids []string
+				for part := range strings.SplitSeq(target, ",") {
+					if id := strings.TrimSpace(part); id != "" {
+						ids = append(ids, id)
+					}
+				}
+				key := vennKey(ids)
+				if m.styles[key] == nil {
+					m.styles[key] = map[string]string{}
+				}
+				maps.Copy(m.styles[key], vennSplitStyleProps(propStr))
+			}
+		}
+	}
+	if !started {
+		return nil, SyntaxError(DiagramVenn, src, 0, "Expected venn header", false, ctx.Origin)
+	}
+	return m, nil
+}
+
+func (m *vennModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
+	size := spOptFloat(ctx.Options.FontSize, 14.0)
+	small := size * 0.85
+	pad := spOptFloat(ctx.Options.Padding, 20.0)
+
+	n := len(m.sets)
+	if n == 0 {
+		return ctx.Finish("venn", 200, 100, size, Accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, "", nil), nil
+	}
+
+	maxSz := 1.0
+	for _, s := range m.sets {
+		if s.size > maxSz {
+			maxSz = s.size
+		}
+	}
+
+	type circle struct {
+		x, y, r float64
+		lx, ly  float64
+	}
+	circles := make([]circle, n)
+	baseR := 115.0
+	cx, cy := 260.0, pad+165.0
+
+	switch n {
+	case 1:
+		circles[0] = circle{x: cx, y: cy, r: baseR, lx: cx, ly: cy}
+	case 2:
+		r0 := baseR * math.Sqrt(m.sets[0].size/maxSz)
+		r1 := baseR * math.Sqrt(m.sets[1].size/maxSz)
+		sep := (r0 + r1) * 0.58
+		circles[0] = circle{x: cx - sep/2, y: cy, r: r0, lx: cx - sep/2 - r0*0.32, ly: cy}
+		circles[1] = circle{x: cx + sep/2, y: cy, r: r1, lx: cx + sep/2 + r1*0.32, ly: cy}
+	default:
+		ringR := baseR * 0.62
+		cy += 24.0
+		for i, s := range m.sets {
+			ang := -math.Pi/2.0 + 2.0*math.Pi*float64(i)/float64(n)
+			r := baseR * math.Sqrt(max(0.35, s.size/maxSz))
+			x := cx + ringR*math.Cos(ang)
+			y := cy + ringR*math.Sin(ang)
+			circles[i] = circle{
+				x: x, y: y, r: r,
+				lx: x + r*0.38*math.Cos(ang),
+				ly: y + r*0.38*math.Sin(ang),
+			}
+		}
+	}
+
+	// Bounding box normalization
+	minX, minY, maxX, maxY := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
+	for _, c := range circles {
+		minX = min(minX, c.x-c.r)
+		minY = min(minY, c.y-c.r)
+		maxX = max(maxX, c.x+c.r)
+		maxY = max(maxY, c.y+c.r)
+	}
+	dx := pad - minX
+	dy := pad - minY
+	for i := range circles {
+		circles[i].x += dx
+		circles[i].y += dy
+		circles[i].lx += dx
+		circles[i].ly += dy
+	}
+	totalW := (maxX - minX) + pad*2
+	totalH := (maxY - minY) + pad*2
+
+	var out strings.Builder
+	// Draw circles
+	for i, s := range m.sets {
+		c := circles[i]
+		fill := ctx.Theme.SeriesColor(i, ctx.Palette)
+		opacity := "0.32"
+		stroke := fill
+		if st := m.styles[vennKey([]string{s.id})]; st != nil {
+			if f := st["fill"]; f != "" {
+				fill = f
+			}
+			if op := st["fill-opacity"]; op != "" {
+				opacity = op
+			}
+			if sk := st["stroke"]; sk != "" {
+				stroke = sk
+			}
+		}
+		out.WriteString(fmt.Sprintf(`<circle class="pele-venn-set" data-id="%s" cx="%s" cy="%s" r="%s" fill="%s" fill-opacity="%s" stroke="%s" stroke-width="2"/>`,
+			EscText(s.id), Num(c.x), Num(c.y), Num(c.r), EscText(fill), EscText(opacity), EscText(stroke)))
+	}
+
+	// Set labels + nested texts
+	for i, s := range m.sets {
+		c := circles[i]
+		y0 := c.ly - float64(len(s.texts))*8.0
+		out.WriteString(fmt.Sprintf(`<text class="pele-venn-label" x="%s" y="%s" text-anchor="middle" font-size="%s" font-weight="700" fill="%s">%s</text>`,
+			Num(c.lx), Num(y0), Num(size), ctx.Theme.Fg(), EscText(s.label)))
+		for j, txt := range s.texts {
+			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" font-size="%s" fill="%s">%s</text>`,
+				Num(c.lx), Num(y0+float64(j+1)*16.0), Num(small), ctx.Theme.Muted(), EscText(txt)))
+		}
+	}
+
+	// Union labels positioned at centroid of member circles
+	for _, u := range m.unions {
+		var ux, uy float64
+		for _, id := range u.ids {
+			c := circles[m.setIdx[id]]
+			ux += c.x
+			uy += c.y
+		}
+		ux /= float64(len(u.ids))
+		uy /= float64(len(u.ids))
+		fill := ctx.Theme.Fg()
+		if st := m.styles[vennKey(u.ids)]; st != nil {
+			if f := st["color"]; f != "" {
+				fill = f
+			}
+		}
+		if u.label != "" {
+			out.WriteString(fmt.Sprintf(`<text class="pele-venn-union" x="%s" y="%s" text-anchor="middle" font-size="%s" font-weight="600" fill="%s">%s</text>`,
+				Num(ux), Num(uy), Num(small), EscText(fill), EscText(u.label)))
+		}
+		for j, txt := range u.texts {
+			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" font-size="%s" fill="%s">%s</text>`,
+				Num(ux), Num(uy+float64(j+1)*15.0), Num(small*0.9), ctx.Theme.Muted(), EscText(txt)))
+		}
+	}
+
+	titled := WithTitle(m.title, ctx.Measurer, size*1.1, pad, totalW, totalH, out.String(), ctx.Theme)
+	return ctx.Finish("venn", titled.Width, titled.Height, size, Accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, nil), nil
+}
+
+func registerDiag_cynefin() {
+	RegisterBuiltin(FuncDiagramSpec{
+		Type:    DiagramCynefin,
+		Section: "cynefin",
+		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+			return parseCynefinModel(src, ctx)
+		},
+	})
+}
+
+type cynefinTransition struct {
+	from, to, label string
+}
+
+type cynefinModel struct {
+	title, accTitle, accDescr string
+	items                     map[string][]string
+	transitions               []cynefinTransition
+}
+
+func (m *cynefinModel) DiagramType() DiagramType { return DiagramCynefin }
+
+func cynefinCanonicalDomain(s string) string {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "complex":
+		return "complex"
+	case "complicated":
+		return "complicated"
+	case "chaotic":
+		return "chaotic"
+	case "clear", "obvious", "simple":
+		return "clear"
+	case "confusion", "disorder", "aporia", "confused":
+		return "confusion"
+	}
+	return ""
+}
+
+func parseCynefinModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+	m := &cynefinModel{
+		title: ctx.Title,
+		items: map[string][]string{},
+	}
+	started := false
+	curDomain := ""
+
+	for rawLine := range strings.SplitSeq(src, "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" || strings.HasPrefix(line, "%%") {
+			continue
+		}
+		if !started {
+			low := strings.ToLower(line)
+			if strings.HasPrefix(low, "cynefin") {
+				started = true
+				continue
+			}
+			return nil, SyntaxError(DiagramCynefin, src, 0, "Expected cynefin header", false, ctx.Origin)
+		}
+		if strings.HasPrefix(line, "accTitle") {
+			if v := AccTitleValue(line); v != "" {
+				m.accTitle = v
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "accDescr") {
+			if v := AccDescrValue(line); v != "" {
+				m.accDescr = v
+			}
+			continue
+		}
+		if rest, ok := strings.CutPrefix(strings.ToLower(line), "title "); ok {
+			_ = rest
+			m.title = strings.Trim(strings.TrimSpace(line[len("title "):]), `"`)
+			continue
+		}
+		// Transition: `from --> to [: "label"]`
+		if before, after, ok := strings.Cut(line, "-->"); ok {
+			from := cynefinCanonicalDomain(before)
+			toPart, label := after, ""
+			if t, l, hasCol := strings.Cut(after, ":"); hasCol {
+				toPart, label = t, strings.Trim(strings.TrimSpace(l), `"`)
+			}
+			to := cynefinCanonicalDomain(toPart)
+			if from != "" && to != "" {
+				m.transitions = append(m.transitions, cynefinTransition{from: from, to: to, label: label})
+				curDomain = ""
+				continue
+			}
+		}
+		// Domain header
+		if dom := cynefinCanonicalDomain(line); dom != "" {
+			curDomain = dom
+			continue
+		}
+		// Item under current domain
+		if curDomain != "" {
+			item := strings.Trim(strings.TrimSpace(line), `"`)
+			if item != "" {
+				m.items[curDomain] = append(m.items[curDomain], item)
+			}
+		}
+	}
+	if !started {
+		return nil, SyntaxError(DiagramCynefin, src, 0, "Expected cynefin header", false, ctx.Origin)
+	}
+	return m, nil
+}
+
+func (m *cynefinModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
+	size := spOptFloat(ctx.Options.FontSize, 14.0)
+	small := size * 0.85
+	pad := spOptFloat(ctx.Options.Padding, 16.0)
+
+	// 2x2 grid + center confusion polygon
+	quadW, quadH := 290.0, 210.0
+	if ctx.Options.MaxWidth != nil && *ctx.Options.MaxWidth > 200 {
+		quadW = max(140.0, (*ctx.Options.MaxWidth-pad*2)/2.0)
+	}
+	gridX, gridY := pad, pad
+	gridW, gridH := quadW*2.0, quadH*2.0
+	cx, cy := gridX+quadW, gridY+quadH
+
+	type quadDef struct {
+		key, label, sub string
+		x, y            float64
+		palIdx          int
+	}
+	quads := []quadDef{
+		{"complex", "Complex", "Probe – Sense – Respond", gridX, gridY, 0},
+		{"complicated", "Complicated", "Sense – Analyze – Respond", cx, gridY, 1},
+		{"chaotic", "Chaotic", "Act – Sense – Respond", gridX, cy, 2},
+		{"clear", "Clear", "Sense – Categorize – Respond", cx, cy, 3},
+	}
+
+	centers := map[string][2]float64{
+		"complex":     {gridX + quadW*0.42, gridY + quadH*0.42},
+		"complicated": {cx + quadW*0.58, gridY + quadH*0.42},
+		"chaotic":     {gridX + quadW*0.42, cy + quadH*0.58},
+		"clear":       {cx + quadW*0.58, cy + quadH*0.58},
+		"confusion":   {cx, cy},
+	}
+
+	var out strings.Builder
+	// Quadrants
+	for _, q := range quads {
+		fill := ctx.Theme.SeriesColor(q.palIdx, ctx.Palette)
+		out.WriteString(fmt.Sprintf(`<g class="pele-cynefin-domain pele-cynefin-%s">`, q.key))
+		out.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="%s" fill="%s" fill-opacity="0.18" stroke="%s" stroke-width="1.5"/>`,
+			Num(q.x), Num(q.y), Num(quadW), Num(quadH), fill, ctx.Theme.Border()))
+
+		// Header positioned away from center confusion box
+		hx := q.x + 16.0
+		if q.key == "complicated" || q.key == "clear" {
+			hx = q.x + 24.0
+		}
+		hy := q.y + 24.0
+		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" font-weight="700" fill="%s">%s</text>`,
+			Num(hx), Num(hy), Num(size*1.05), ctx.Theme.Fg(), EscText(q.label)))
+		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" fill="%s">%s</text>`,
+			Num(hx), Num(hy+16.0), Num(small*0.9), ctx.Theme.Muted(), EscText(q.sub)))
+
+		items := m.items[q.key]
+		maxVis := 5
+		iy := hy + 38.0
+		for i, it := range items {
+			if i >= maxVis {
+				rem := len(items) - maxVis
+				out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" font-style="italic" fill="%s">+%d more</text>`,
+					Num(hx+6), Num(iy), Num(small), ctx.Theme.Muted(), rem))
+				break
+			}
+			lbl := LayoutLabel("• "+it, false, ctx.Measurer, small, quadW-42, TextStyleNone, nil, nil)
+			out.WriteString(LabelSVG(&lbl, hx+lbl.Width/2.0, iy, fmt.Sprintf(` font-size="%s" fill="%s"`, Num(small), ctx.Theme.Fg()), ctx.Theme, ctx.Icons))
+			iy += lbl.Height + 6.0
+		}
+		out.WriteString(`</g>`)
+	}
+
+	// Cliff curve separating Clear and Chaotic along the bottom center boundary
+	cliffPath := fmt.Sprintf("M %s %s C %s %s, %s %s, %s %s",
+		Num(cx), Num(cy+54),
+		Num(cx+26), Num(cy+quadH*0.55),
+		Num(cx-14), Num(cy+quadH*0.78),
+		Num(cx+18), Num(gridY+gridH))
+	out.WriteString(fmt.Sprintf(`<path class="pele-cynefin-cliff" d="%s" fill="none" stroke="%s" stroke-width="2.5" stroke-dasharray="6 3"/>`,
+		cliffPath, ctx.Theme.Accent()))
+
+	// Central Confusion / Disorder card
+	confW, confH := min(156.0, quadW*0.62), 108.0
+	confX, confY := cx-confW/2.0, cy-confH/2.0
+	out.WriteString(`<g class="pele-cynefin-domain pele-cynefin-confusion">`)
+	out.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="%s" rx="8" fill="%s" stroke="%s" stroke-width="1.5"/>`,
+		Num(confX), Num(confY), Num(confW), Num(confH), ctx.Theme.Surface(), ctx.Theme.Border()))
+	out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" font-size="%s" font-weight="700" fill="%s">Confusion</text>`,
+		Num(cx), Num(confY+18), Num(small*1.05), ctx.Theme.Fg()))
+
+	confItems := m.items["confusion"]
+	const confMax = 3
+	ciy := confY + 36.0
+	for i, it := range confItems {
+		if i >= confMax {
+			rem := len(confItems) - confMax
+			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" font-size="%s" font-style="italic" fill="%s">+%d more</text>`,
+				Num(cx), Num(ciy), Num(small*0.88), ctx.Theme.Muted(), rem))
+			break
+		}
+		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" font-size="%s" fill="%s">%s</text>`,
+			Num(cx), Num(ciy), Num(small*0.88), ctx.Theme.Fg(), EscText(it)))
+		ciy += 16.0
+	}
+	out.WriteString(`</g>`)
+
+	// Transitions between domains
+	for _, tr := range m.transitions {
+		p1, ok1 := centers[tr.from]
+		p2, ok2 := centers[tr.to]
+		if !ok1 || !ok2 {
+			continue
+		}
+		dx, dy := p2[0]-p1[0], p2[1]-p1[1]
+		dist := math.Hypot(dx, dy)
+		if dist < 1 {
+			continue
+		}
+		ux, uy := dx/dist, dy/dist
+		sx, sy := p1[0]+ux*36, p1[1]+uy*36
+		ex, ey := p2[0]-ux*36, p2[1]-uy*36
+		mx, my := (sx+ex)/2.0-uy*22, (sy+ey)/2.0+ux*22
+		pathD := fmt.Sprintf("M %s %s Q %s %s %s %s", Num(sx), Num(sy), Num(mx), Num(my), Num(ex), Num(ey))
+		out.WriteString(fmt.Sprintf(`<g class="pele-cynefin-transition"><path d="%s" fill="none" stroke="%s" stroke-width="1.8"/>%s`,
+			pathD, ctx.Theme.Line(), Marker("arrow", ex, ey, ex-mx, ey-my, ctx.Theme.Line(), ctx.Theme.Bg())))
+		if tr.label != "" {
+			lx, ly := (sx+2*mx+ex)/4.0, (sy+2*my+ey)/4.0
+			lbl := LayoutLabel(tr.label, false, ctx.Measurer, small*0.9, 140, TextStyleNone, nil, nil)
+			out.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="%s" rx="4" fill="%s" fill-opacity="0.92" stroke="%s" stroke-width="1"/>`,
+				Num(lx-lbl.Width/2-5), Num(ly-lbl.Height/2-3), Num(lbl.Width+10), Num(lbl.Height+6), ctx.Theme.Bg(), ctx.Theme.Border()))
+			out.WriteString(LabelSVG(&lbl, lx, ly, fmt.Sprintf(` font-size="%s" fill="%s"`, Num(small*0.9), ctx.Theme.Fg()), ctx.Theme, ctx.Icons))
+		}
+		out.WriteString(`</g>`)
+	}
+
+	titled := WithTitle(m.title, ctx.Measurer, size*1.15, pad, gridW+pad*2, gridH+pad*2, out.String(), ctx.Theme)
+	return ctx.Finish("cynefin", titled.Width, titled.Height, size, Accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, nil), nil
+}
+
+func registerDiag_packet() {
+	RegisterBuiltin(FuncDiagramSpec{
+		Type:    DiagramPacket,
+		Section: "packet",
+		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+			return parsePacketModel(src, ctx)
+		},
+	})
+}
+
+type packetField struct {
+	start, end int
+	label      string
+}
+
+type packetModel struct {
+	title, accTitle, accDescr string
+	bitsPerRow                int
+	descending                bool
+	fields                    []packetField
+}
+
+func (m *packetModel) DiagramType() DiagramType { return DiagramPacket }
+
+func parsePacketModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+	m := &packetModel{
+		title:      ctx.Title,
+		bitsPerRow: 32,
+	}
+	if sec := ctx.Config.Section("packet"); sec != nil {
+		if v, ok := sec.Get("bitsPerRow"); ok {
+			if f, ok := v.AsFloat(); ok && f >= 4 {
+				m.bitsPerRow = int(f)
+			}
+		}
+		if v, ok := sec.Get("bitOrder"); ok {
+			if s, ok := v.AsStr(); ok && strings.EqualFold(strings.TrimSpace(s), "descending") {
+				m.descending = true
+			}
+		}
+	}
+
+	started := false
+	nextBit := 0
+	for rawLine := range strings.SplitSeq(src, "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" || strings.HasPrefix(line, "%%") {
+			continue
+		}
+		if !started {
+			if strings.HasPrefix(strings.ToLower(line), "packet") {
+				started = true
+				continue
+			}
+			return nil, SyntaxError(DiagramPacket, src, 0, "Expected packet header", false, ctx.Origin)
+		}
+		if strings.HasPrefix(line, "accTitle") {
+			if v := AccTitleValue(line); v != "" {
+				m.accTitle = v
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "accDescr") {
+			if v := AccDescrValue(line); v != "" {
+				m.accDescr = v
+			}
+			continue
+		}
+		if strings.HasPrefix(strings.ToLower(line), "title ") {
+			m.title = strings.Trim(strings.TrimSpace(line[len("title "):]), `"`)
+			continue
+		}
+
+		spec, lblRaw, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		spec = strings.TrimSpace(spec)
+		label := strings.Trim(strings.TrimSpace(lblRaw), `"'`)
+
+		var start, end int
+		if after, isRel := strings.CutPrefix(spec, "+"); isRel {
+			n, err := strconv.Atoi(strings.TrimSpace(after))
+			if err != nil || n <= 0 {
+				return nil, NewPeleError("packet field bit count must be positive", ErrorSemantic).WithDiagramType(DiagramPacket)
+			}
+			start = nextBit
+			end = nextBit + n - 1
+		} else if loStr, hiStr, hasDash := strings.Cut(spec, "-"); hasDash {
+			lo, err1 := strconv.Atoi(strings.TrimSpace(loStr))
+			hi, err2 := strconv.Atoi(strings.TrimSpace(hiStr))
+			if err1 != nil || err2 != nil {
+				return nil, SyntaxError(DiagramPacket, src, 0, "Invalid bit range: "+spec, false, ctx.Origin)
+			}
+			if hi < lo {
+				return nil, NewPeleError("packet bit range end before start: "+spec, ErrorSemantic).WithDiagramType(DiagramPacket)
+			}
+			if lo != nextBit {
+				return nil, NewPeleError(fmt.Sprintf("packet bit range %d-%d is not contiguous with expected bit %d", lo, hi, nextBit), ErrorSemantic).WithDiagramType(DiagramPacket)
+			}
+			start, end = lo, hi
+		} else {
+			b, err := strconv.Atoi(spec)
+			if err != nil {
+				continue
+			}
+			if b != nextBit {
+				return nil, NewPeleError(fmt.Sprintf("packet bit %d is not contiguous with expected bit %d", b, nextBit), ErrorSemantic).WithDiagramType(DiagramPacket)
+			}
+			start, end = b, b
+		}
+		m.fields = append(m.fields, packetField{start: start, end: end, label: label})
+		nextBit = end + 1
+	}
+	if !started {
+		return nil, SyntaxError(DiagramPacket, src, 0, "Expected packet header", false, ctx.Origin)
+	}
+	return m, nil
+}
+
+func (m *packetModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
+	size := spOptFloat(ctx.Options.FontSize, 13.0)
+	small := size * 0.82
+	pad := spOptFloat(ctx.Options.Padding, 16.0)
+
+	bpr := max(4, m.bitsPerRow)
+	bitW := 20.0
+	if ctx.Options.MaxWidth != nil && *ctx.Options.MaxWidth > 120 {
+		bitW = min(bitW, max(8.0, (*ctx.Options.MaxWidth-pad*2)/float64(bpr)))
+	}
+	rowW := float64(bpr) * bitW
+	rowH := 42.0
+	rowGap := 22.0
+
+	maxRow := 0
+	for _, f := range m.fields {
+		maxRow = max(maxRow, f.end/bpr)
+	}
+	nRows := maxRow + 1
+
+	var out strings.Builder
+	for fi, f := range m.fields {
+		col := ctx.Theme.SeriesColor(fi, ctx.Palette)
+		cur := f.start
+		for cur <= f.end {
+			row := cur / bpr
+			rowEnd := (row+1)*bpr - 1
+			segEnd := min(f.end, rowEnd)
+			colStart := cur % bpr
+			colSpan := segEnd - cur + 1
+
+			var x float64
+			if m.descending {
+				x = pad + float64(bpr-colStart-colSpan)*bitW
+			} else {
+				x = pad + float64(colStart)*bitW
+			}
+			w := float64(colSpan) * bitW
+			y := pad + 16.0 + float64(row)*(rowH+rowGap)
+
+			out.WriteString(fmt.Sprintf(`<g class="pele-packet-field"><rect x="%s" y="%s" width="%s" height="%s" rx="2" fill="%s" fill-opacity="0.18" stroke="%s" stroke-width="1.2"/>`,
+				Num(x), Num(y), Num(w), Num(rowH), col, ctx.Theme.Border()))
+			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" dominant-baseline="central" font-size="%s" fill="%s">%s</text>`,
+				Num(x+w/2.0), Num(y+rowH/2.0), Num(small), ctx.Theme.Fg(), EscText(f.label)))
+			// Bit index annotations above corners
+			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" fill="%s">%d</text>`,
+				Num(x+2), Num(y-4), Num(small*0.78), ctx.Theme.Muted(), cur))
+			if segEnd > cur {
+				out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="end" font-size="%s" fill="%s">%d</text>`,
+					Num(x+w-2), Num(y-4), Num(small*0.78), ctx.Theme.Muted(), segEnd))
+			}
+			out.WriteString(`</g>`)
+			cur = segEnd + 1
+		}
+	}
+
+	totalW := rowW + pad*2
+	totalH := pad*2 + 16.0 + float64(nRows)*rowH + float64(max(0, nRows-1))*rowGap
+	titled := WithTitle(m.title, ctx.Measurer, size*1.15, pad, totalW, totalH, out.String(), ctx.Theme)
+	return ctx.Finish("packet", titled.Width, titled.Height, size, Accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, nil), nil
 }

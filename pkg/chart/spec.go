@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"unicode/utf8"
 )
 
 // Pointer helper constructors for ergonomic Go ChartSpec literals.
@@ -763,4 +764,445 @@ func (s *ChartSpec) ResolvedDimensions() (float64, float64) {
 		h = *s.Height
 	}
 	return w, h
+}
+
+type chartCommonWire struct {
+	Type        ChartType      `json:"type"`
+	Title       *string        `json:"title,omitempty"`
+	Subtitle    *string        `json:"subtitle,omitempty"`
+	Width       *float64       `json:"width,omitempty"`
+	Height      *float64       `json:"height,omitempty"`
+	Legend      LegendPosition `json:"legend,omitempty"`
+	Palette     []string       `json:"palette,omitempty"`
+	XAxis       *AxisSpec      `json:"xAxis,omitempty"`
+	YAxis       *AxisSpec      `json:"yAxis,omitempty"`
+	Y2Axis      *AxisSpec      `json:"y2Axis,omitempty"`
+	Annotations []Annotation   `json:"annotations,omitempty"`
+}
+
+func optAxis(a AxisSpec) *AxisSpec {
+	if a == (AxisSpec{}) {
+		return nil
+	}
+	return &a
+}
+
+func marshalChartVariant[T any](cw chartCommonWire, payload *T, name string) ([]byte, error) {
+	if payload == nil {
+		return nil, fmt.Errorf("%s chart missing spec", name)
+	}
+	head, err := json.Marshal(cw)
+	if err != nil {
+		return nil, err
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	if len(body) <= 2 || string(body) == "null" {
+		return head, nil
+	}
+	out := make([]byte, 0, len(head)+len(body))
+	out = append(out, head[:len(head)-1]...)
+	out = append(out, ',')
+	out = append(out, body[1:]...)
+	return out, nil
+}
+
+func unmarshalChartVariant[T any](data []byte, dst **T) error {
+	var v T
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	*dst = &v
+	return nil
+}
+
+// MarshalJSON serializes ChartSpec in the flattened Rust serde format (`{"type": "...", ...}`).
+func (s ChartSpec) MarshalJSON() ([]byte, error) {
+	cw := chartCommonWire{
+		Type: s.Kind.Type, Title: s.Title, Subtitle: s.Subtitle,
+		Width: s.Width, Height: s.Height, Legend: s.Legend.effective(),
+		Palette: s.Palette, Annotations: s.Annotations,
+		XAxis: optAxis(s.XAxis), YAxis: optAxis(s.YAxis), Y2Axis: optAxis(s.Y2Axis),
+	}
+	switch s.Kind.Type {
+	case ChartTypeBar:
+		return marshalChartVariant(cw, s.Kind.Bar, "bar")
+	case ChartTypeLine:
+		return marshalChartVariant(cw, s.Kind.Line, "line")
+	case ChartTypeArea:
+		return marshalChartVariant(cw, s.Kind.Area, "area")
+	case ChartTypeScatter:
+		return marshalChartVariant(cw, s.Kind.Scatter, "scatter")
+	case ChartTypeBubble:
+		return marshalChartVariant(cw, s.Kind.Bubble, "bubble")
+	case ChartTypePie:
+		return marshalChartVariant(cw, s.Kind.Pie, "pie")
+	case ChartTypeDonut:
+		return marshalChartVariant(cw, s.Kind.Donut, "donut")
+	case ChartTypeCombo:
+		return marshalChartVariant(cw, s.Kind.Combo, "combo")
+	case ChartTypeHeatmap:
+		return marshalChartVariant(cw, s.Kind.Heatmap, "heatmap")
+	case ChartTypeBoxplot:
+		return marshalChartVariant(cw, s.Kind.Boxplot, "boxplot")
+	case ChartTypeHistogram:
+		return marshalChartVariant(cw, s.Kind.Histogram, "histogram")
+	case ChartTypeSparkline:
+		return marshalChartVariant(cw, s.Kind.Sparkline, "sparkline")
+	default:
+		return nil, fmt.Errorf("unknown chart type %q", s.Kind.Type)
+	}
+}
+
+// UnmarshalJSON parses a flattened Rust serde ChartSpec JSON object.
+func (s *ChartSpec) UnmarshalJSON(data []byte) error {
+	var cw chartCommonWire
+	if err := json.Unmarshal(data, &cw); err != nil {
+		return err
+	}
+	if cw.Type == "" {
+		return fmt.Errorf("missing chart `type` field")
+	}
+	out := ChartSpec{
+		Title: cw.Title, Subtitle: cw.Subtitle, Width: cw.Width, Height: cw.Height,
+		Legend: cw.Legend.effective(), Palette: cw.Palette, Annotations: cw.Annotations,
+		Kind: ChartKind{Type: cw.Type},
+	}
+	if cw.XAxis != nil {
+		out.XAxis = *cw.XAxis
+	}
+	if cw.YAxis != nil {
+		out.YAxis = *cw.YAxis
+	}
+	if cw.Y2Axis != nil {
+		out.Y2Axis = *cw.Y2Axis
+	}
+	var err error
+	switch cw.Type {
+	case ChartTypeBar:
+		err = unmarshalChartVariant(data, &out.Kind.Bar)
+	case ChartTypeLine:
+		err = unmarshalChartVariant(data, &out.Kind.Line)
+	case ChartTypeArea:
+		err = unmarshalChartVariant(data, &out.Kind.Area)
+	case ChartTypeScatter:
+		err = unmarshalChartVariant(data, &out.Kind.Scatter)
+	case ChartTypeBubble:
+		err = unmarshalChartVariant(data, &out.Kind.Bubble)
+	case ChartTypePie:
+		err = unmarshalChartVariant(data, &out.Kind.Pie)
+	case ChartTypeDonut:
+		err = unmarshalChartVariant(data, &out.Kind.Donut)
+	case ChartTypeCombo:
+		err = unmarshalChartVariant(data, &out.Kind.Combo)
+	case ChartTypeHeatmap:
+		err = unmarshalChartVariant(data, &out.Kind.Heatmap)
+	case ChartTypeBoxplot:
+		err = unmarshalChartVariant(data, &out.Kind.Boxplot)
+	case ChartTypeHistogram:
+		err = unmarshalChartVariant(data, &out.Kind.Histogram)
+	case ChartTypeSparkline:
+		err = unmarshalChartVariant(data, &out.Kind.Sparkline)
+	default:
+		return fmt.Errorf("unknown chart type %q", cw.Type)
+	}
+	if err != nil {
+		return err
+	}
+	*s = out
+	return nil
+}
+
+// StripJSONC strips `//` line comments, `/* ... */` block comments, and trailing commas
+// before `}` or `]` in a single linear pass while preserving string contents.
+func StripJSONC(input string) (string, error) {
+	n := len(input)
+	out := make([]byte, 0, n)
+	i := 0
+
+	// Strip UTF-8 BOM if present.
+	if n >= 3 && input[0] == 0xEF && input[1] == 0xBB && input[2] == 0xBF {
+		i = 3
+	}
+
+	inString := false
+	escaped := false
+
+	for i < n {
+		b := input[i]
+
+		if inString {
+			out = append(out, b)
+			if escaped {
+				escaped = false
+			} else if b == '\\' {
+				escaped = true
+			} else if b == '"' {
+				inString = false
+			}
+			i++
+			continue
+		}
+
+		if b == '"' {
+			inString = true
+			out = append(out, b)
+			i++
+			continue
+		}
+
+		if b == '/' && i+1 < n {
+			next := input[i+1]
+			if next == '/' {
+				i += 2
+				for i < n && input[i] != '\n' {
+					i++
+				}
+				continue
+			}
+			if next == '*' {
+				start := i
+				i += 2
+				closed := false
+				for i+1 < n {
+					if input[i] == '*' && input[i+1] == '/' {
+						i += 2
+						closed = true
+						break
+					}
+					if input[i] == '\n' {
+						out = append(out, '\n')
+					}
+					i++
+				}
+				if !closed {
+					return "", errJsoncSyntax(start, "unterminated block comment")
+				}
+				continue
+			}
+		}
+
+		if b == ',' {
+			// Look ahead past whitespace and comments to see if the next token closes an array/object.
+			look := i + 1
+			trailing := false
+			for {
+				if look >= n {
+					trailing = false
+					break
+				}
+				lb := input[look]
+				if isASCIIWhitespace(lb) {
+					look++
+					continue
+				}
+				if lb == '/' && look+1 < n && input[look+1] == '/' {
+					look += 2
+					for look < n && input[look] != '\n' {
+						look++
+					}
+					continue
+				}
+				if lb == '/' && look+1 < n && input[look+1] == '*' {
+					start := look
+					look += 2
+					closed := false
+					for look+1 < n {
+						if input[look] == '*' && input[look+1] == '/' {
+							look += 2
+							closed = true
+							break
+						}
+						look++
+					}
+					if !closed {
+						return "", errJsoncSyntax(start, "unterminated block comment")
+					}
+					continue
+				}
+				trailing = lb == '}' || lb == ']'
+				break
+			}
+			if trailing {
+				i++
+				continue
+			}
+		}
+
+		out = append(out, b)
+		i++
+	}
+
+	if !utf8.Valid(out) {
+		validUpTo := 0
+		for validUpTo < len(out) {
+			r, size := utf8.DecodeRune(out[validUpTo:])
+			if r == utf8.RuneError && size == 1 {
+				break
+			}
+			validUpTo += size
+		}
+		return "", errJsoncSyntax(validUpTo, "invalid UTF-8 after stripping comments")
+	}
+
+	return string(out), nil
+}
+
+func isASCIIWhitespace(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == '\f' || b == '\v'
+}
+
+// ParseSpec parses a JSON or JSONC chart specification string and validates all domain invariants.
+func ParseSpec(input string) (*ChartSpec, error) {
+	if len(input) > MaxInputBytes {
+		return nil, errInputTooLarge(len(input), MaxInputBytes)
+	}
+	cleanJSON, err := StripJSONC(input)
+	if err != nil {
+		return nil, err
+	}
+	var spec ChartSpec
+	if err := json.Unmarshal([]byte(cleanJSON), &spec); err != nil {
+		return nil, errJsonParse(err)
+	}
+	if err := ValidateSpec(&spec); err != nil {
+		return nil, err
+	}
+	return &spec, nil
+}
+
+// ErrorKind classifies structured errors returned when parsing, validating, or rendering a chart.
+type ErrorKind uint8
+
+const (
+	ErrInputTooLarge ErrorKind = iota + 1
+	ErrJsoncSyntax
+	ErrJsonParse
+	ErrInvalidDimension
+	ErrEmptyData
+	ErrLengthMismatch
+	ErrNonFiniteValue
+	ErrOutOfRange
+	ErrInvalidAxis
+	ErrInvalidColor
+	ErrLimitExceeded
+	ErrRender
+)
+
+// ChartError is a structured error returned when parsing, validating, or rendering a chart.
+type ChartError struct {
+	Kind        ErrorKind
+	Field       string
+	Axis        string
+	Value       string
+	Message     string
+	Offset      int
+	ActualBytes int
+	MaxBytes    int
+	Expected    int
+	Actual      int
+	Max         int
+	Cause       error
+}
+
+// Error implements the error interface with messages matching v/chart/src/error.rs.
+func (e *ChartError) Error() string {
+	if e == nil {
+		return "<nil>"
+	}
+	switch e.Kind {
+	case ErrInputTooLarge:
+		return fmt.Sprintf("chart input exceeds maximum size of %d bytes (got %d bytes)", e.MaxBytes, e.ActualBytes)
+	case ErrJsoncSyntax:
+		return fmt.Sprintf("JSONC syntax error at byte %d: %s", e.Offset, e.Message)
+	case ErrJsonParse:
+		if e.Cause != nil {
+			return fmt.Sprintf("failed to parse chart specification JSON: %v", e.Cause)
+		}
+		return fmt.Sprintf("failed to parse chart specification JSON: %s", e.Message)
+	case ErrInvalidDimension:
+		return fmt.Sprintf("invalid chart dimension `%s`: %s", e.Field, e.Message)
+	case ErrEmptyData:
+		return fmt.Sprintf("empty dataset in `%s`: %s", e.Field, e.Message)
+	case ErrLengthMismatch:
+		return fmt.Sprintf("mismatched length in `%s`: expected %d, got %d", e.Field, e.Expected, e.Actual)
+	case ErrNonFiniteValue:
+		return fmt.Sprintf("non-finite number (NaN or Infinity) in `%s`", e.Field)
+	case ErrOutOfRange:
+		return fmt.Sprintf("out-of-range value in `%s`: %s", e.Field, e.Message)
+	case ErrInvalidAxis:
+		return fmt.Sprintf("invalid axis `%s`: %s", e.Axis, e.Message)
+	case ErrInvalidColor:
+		return fmt.Sprintf("invalid color `%s` in `%s`: %s", e.Value, e.Field, e.Message)
+	case ErrLimitExceeded:
+		return fmt.Sprintf("guardrail limit exceeded for `%s`: maximum is %d, got %d", e.Field, e.Max, e.Actual)
+	case ErrRender:
+		if e.Cause != nil {
+			return fmt.Sprintf("chart render failed: %s: %v", e.Message, e.Cause)
+		}
+		return fmt.Sprintf("chart render failed: %s", e.Message)
+	default:
+		if e.Message != "" {
+			return e.Message
+		}
+		return "chart error"
+	}
+}
+
+// Unwrap returns the underlying error cause, if any.
+func (e *ChartError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.Cause
+}
+
+func errInputTooLarge(actualBytes, maxBytes int) error {
+	return &ChartError{Kind: ErrInputTooLarge, ActualBytes: actualBytes, MaxBytes: maxBytes}
+}
+
+func errJsoncSyntax(offset int, message string) error {
+	return &ChartError{Kind: ErrJsoncSyntax, Offset: offset, Message: message}
+}
+
+func errJsonParse(cause error) error {
+	return &ChartError{Kind: ErrJsonParse, Cause: cause}
+}
+
+func errInvalidDimension(field, message string) error {
+	return &ChartError{Kind: ErrInvalidDimension, Field: field, Message: message}
+}
+
+func errEmptyData(field, message string) error {
+	return &ChartError{Kind: ErrEmptyData, Field: field, Message: message}
+}
+
+func errLengthMismatch(field string, expected, actual int) error {
+	return &ChartError{Kind: ErrLengthMismatch, Field: field, Expected: expected, Actual: actual}
+}
+
+func errNonFiniteValue(field string) error {
+	return &ChartError{Kind: ErrNonFiniteValue, Field: field}
+}
+
+func errOutOfRange(field, message string) error {
+	return &ChartError{Kind: ErrOutOfRange, Field: field, Message: message}
+}
+
+func errInvalidAxis(axis, message string) error {
+	return &ChartError{Kind: ErrInvalidAxis, Axis: axis, Message: message}
+}
+
+func errInvalidColor(field, value, message string) error {
+	return &ChartError{Kind: ErrInvalidColor, Field: field, Value: value, Message: message}
+}
+
+func errLimitExceeded(field string, maxVal, actual int) error {
+	return &ChartError{Kind: ErrLimitExceeded, Field: field, Max: maxVal, Actual: actual}
+}
+
+func errRender(message string, cause error) error {
+	return &ChartError{Kind: ErrRender, Message: message, Cause: cause}
 }

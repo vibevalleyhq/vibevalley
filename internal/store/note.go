@@ -615,3 +615,419 @@ func recordHumanTouchedPathsConn(ctx context.Context, exec db.Executor, noteID s
 	arg := sqlitegen.NoteSetHumanTouchedPathsParams{HumanTouchedPaths: encoded, ID: noteID}
 	return wrapErr("note.human_touched.update", sqliteQ(exec).NoteSetHumanTouchedPaths(ctx, arg))
 }
+
+// NoteCommentRow is one persisted inline comment root or reply row in `note_comment`.
+type NoteCommentRow struct {
+	ID          string
+	NoteID      string
+	ParentID    *string
+	BlockID     string
+	Quote       string
+	CursorStart *string
+	CursorEnd   *string
+	StartOffset uint32
+	EndOffset   uint32
+	AuthorID    string
+	AuthorName  string
+	AuthorKind  protocol.ActorRefKind
+	Body        string
+	Mentions    []protocol.ActorRef
+	Status      protocol.NoteCommentStatus
+	CreatedAt   int64
+	UpdatedAt   int64
+	ResolvedAt  *int64
+	ResolvedBy  *string
+}
+
+func noteCommentRowFromSQLite(r sqlitegen.NoteComment) (NoteCommentRow, error) {
+	var mentions []protocol.ActorRef
+	if r.MentionsJson != "" && r.MentionsJson != "[]" {
+		decoded, err := db.DecodeJSON[[]protocol.ActorRef](r.MentionsJson)
+		if err != nil {
+			return NoteCommentRow{}, wrapErr("note_comment.mentions", err)
+		}
+		mentions = decoded
+	}
+	kind := protocol.ActorRefKind(r.AuthorKind)
+	if kind != protocol.ActorRefKindAgent {
+		kind = protocol.ActorRefKindUser
+	}
+	st := protocol.NoteCommentStatus(r.Status)
+	if st != protocol.NoteCommentStatusResolved {
+		st = protocol.NoteCommentStatusOpen
+	}
+	start := uint32(0)
+	if r.StartOffset > 0 {
+		start = uint32(r.StartOffset)
+	}
+	end := start
+	if r.EndOffset > int64(start) {
+		end = uint32(r.EndOffset)
+	}
+	return NoteCommentRow{
+		ID:          r.ID,
+		NoteID:      r.NoteID,
+		ParentID:    optStringPtr(r.ParentID),
+		BlockID:     r.BlockID,
+		Quote:       r.Quote,
+		CursorStart: optStringPtr(r.CursorStart),
+		CursorEnd:   optStringPtr(r.CursorEnd),
+		StartOffset: start,
+		EndOffset:   end,
+		AuthorID:    r.AuthorID,
+		AuthorName:  r.AuthorName,
+		AuthorKind:  kind,
+		Body:        r.Body,
+		Mentions:    mentions,
+		Status:      st,
+		CreatedAt:   r.CreatedAt,
+		UpdatedAt:   r.UpdatedAt,
+		ResolvedAt:  optInt64Ptr(r.ResolvedAt),
+		ResolvedBy:  optStringPtr(r.ResolvedBy),
+	}, nil
+}
+
+// AddComment inserts a root inline comment thread or a reply row into `note_comment`.
+func (s *NoteService) AddComment(ctx context.Context, row NoteCommentRow) error {
+	mentions := row.Mentions
+	if mentions == nil {
+		mentions = []protocol.ActorRef{}
+	}
+	mentionsStr, err := db.EncodeJSON(mentions)
+	if err != nil {
+		return wrapErr("note.comment.encode_mentions", err)
+	}
+	kind := string(row.AuthorKind)
+	if kind == "" {
+		kind = string(protocol.ActorRefKindUser)
+	}
+	st := string(row.Status)
+	if st == "" {
+		st = string(protocol.NoteCommentStatusOpen)
+	}
+	var resAt sql.NullInt64
+	if row.ResolvedAt != nil {
+		resAt = sql.NullInt64{Int64: *row.ResolvedAt, Valid: true}
+	}
+	arg := sqlitegen.NoteInsertCommentParams{
+		ID:           row.ID,
+		NoteID:       row.NoteID,
+		ParentID:     nullString(row.ParentID),
+		BlockID:      row.BlockID,
+		Quote:        row.Quote,
+		CursorStart:  nullString(row.CursorStart),
+		CursorEnd:    nullString(row.CursorEnd),
+		StartOffset:  int64(row.StartOffset),
+		EndOffset:    int64(row.EndOffset),
+		AuthorID:     row.AuthorID,
+		AuthorName:   row.AuthorName,
+		AuthorKind:   kind,
+		Body:         row.Body,
+		MentionsJson: mentionsStr,
+		Status:       st,
+		CreatedAt:    row.CreatedAt,
+		UpdatedAt:    row.UpdatedAt,
+		ResolvedAt:   resAt,
+		ResolvedBy:   nullString(row.ResolvedBy),
+	}
+	_, _, txErr := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (struct{}, error) {
+		if err := sqliteQ(tx).NoteInsertComment(ctx, arg); err != nil {
+			return struct{}{}, wrapErr("note.comment.insert", err)
+		}
+		if row.ParentID != nil && *row.ParentID != "" {
+			if err := sqliteQ(tx).NoteTouchCommentUpdated(ctx, sqlitegen.NoteTouchCommentUpdatedParams{
+				UpdatedAt: row.UpdatedAt,
+				ID:        *row.ParentID,
+				NoteID:    row.NoteID,
+			}); err != nil {
+				return struct{}{}, wrapErr("note.comment.touch_parent", err)
+			}
+		}
+		return struct{}{}, nil
+	})
+	return txErr
+}
+
+// GetComment fetches a single comment row by ID.
+func (s *NoteService) GetComment(ctx context.Context, id string) (*NoteCommentRow, error) {
+	raw, err := sqliteQ(s.db.reader()).NoteGetComment(ctx, id)
+	if db.IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, wrapErr("note.comment.get", err)
+	}
+	out, err := noteCommentRowFromSQLite(raw)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListComments returns all root and reply comment rows for noteID ordered chronologically.
+func (s *NoteService) ListComments(ctx context.Context, noteID string, limit int64) ([]NoteCommentRow, error) {
+	if limit <= 0 {
+		limit = 2000
+	}
+	rows, err := sqliteQ(s.db.reader()).NoteListComments(ctx, sqlitegen.NoteListCommentsParams{
+		NoteID: noteID,
+		Limit:  limit,
+	})
+	if err != nil {
+		return nil, wrapErr("note.comment.list", err)
+	}
+	out := make([]NoteCommentRow, 0, len(rows))
+	for _, r := range rows {
+		parsed, err := noteCommentRowFromSQLite(r)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, parsed)
+	}
+	return out, nil
+}
+
+// SetCommentStatus resolves or reopens an inline comment thread.
+func (s *NoteService) SetCommentStatus(ctx context.Context, noteID, commentID string, status protocol.NoteCommentStatus, at int64, resolvedBy *string) error {
+	var resAt sql.NullInt64
+	var resBy sql.NullString
+	if status == protocol.NoteCommentStatusResolved {
+		resAt = sql.NullInt64{Int64: at, Valid: true}
+		if resolvedBy != nil && *resolvedBy != "" {
+			resBy = sql.NullString{String: *resolvedBy, Valid: true}
+		}
+	}
+	return wrapErr("note.comment.set_status", sqliteQ(s.db.writer()).NoteSetCommentStatus(ctx, sqlitegen.NoteSetCommentStatusParams{
+		Status:     string(status),
+		UpdatedAt:  at,
+		ResolvedAt: resAt,
+		ResolvedBy: resBy,
+		ID:         commentID,
+		NoteID:     noteID,
+	}))
+}
+
+// DeleteCommentThread deletes a root inline comment and all of its replies.
+func (s *NoteService) DeleteCommentThread(ctx context.Context, noteID, commentID string) error {
+	return wrapErr("note.comment.delete", sqliteQ(s.db.writer()).NoteDeleteCommentThread(ctx, sqlitegen.NoteDeleteCommentThreadParams{
+		NoteID:    noteID,
+		CommentID: commentID,
+	}))
+}
+
+// NoteRow is the persistence projection of a `note` row.
+type NoteRow struct {
+	ID                string
+	Title             string
+	NoteType          protocol.NoteType
+	ParentID          *string
+	SortOrder         int64
+	InTree            bool
+	Preview           *protocol.NotePreview
+	ByID              string
+	ByName            string
+	Version           int64
+	Seq               int64
+	HumanTouchedPaths []string
+	CreatedAt         int64
+	UpdatedAt         int64
+}
+
+// NewNote is the insert payload for a `note` row.
+type NewNote struct {
+	ID        string
+	Title     string
+	NoteType  protocol.NoteType
+	ParentID  *string
+	SortOrder int64
+	InTree    bool
+	Preview   *protocol.NotePreview
+	ByID      string
+	ByName    string
+	Version   int64
+	CreatedAt int64
+}
+
+// VersionRow is the persistence projection of a `note_version` row.
+type VersionRow struct {
+	Version   int64
+	StorageID string
+	Size      int64
+	Note      string
+	ByID      string
+	ByName    string
+	CreatedAt int64
+}
+
+// NewVersion is the insert payload for a `note_version` row.
+type NewVersion struct {
+	NoteID    string
+	Version   int64
+	StorageID string
+	Size      int64
+	Note      string
+	ByID      string
+	ByName    string
+	CreatedAt int64
+}
+
+// StoredSuggestion pairs the wire Suggestion with its optional internal origin tag.
+type StoredSuggestion struct {
+	Wire   protocol.Suggestion
+	Origin *string
+}
+
+// CollabSnapshotRow represents a row from `note_collab`.
+type CollabSnapshotRow struct {
+	NoteID    string
+	Snapshot  []byte
+	UpdatedAt int64
+}
+
+// FileChangeRow represents a `files` row from `note_change`.
+type FileChangeRow struct {
+	Seq       int64
+	Frontiers *string
+	Actor     string
+	Paths     []string
+	Deleted   []string
+}
+
+// NoteCreateCommit carries all inputs for atomically creating a note, its initial version,
+// collab snapshot, file change log, and entity links.
+type NoteCreateCommit struct {
+	Note        NewNote
+	Version     NewVersion
+	DocSnapshot []byte
+	IssueID     *string
+	ChannelID   *string
+	Actor       string
+	Frontiers   *string
+	Paths       []string
+	ParsedLinks []protocol.NoteLinkRef
+	SyncPreview *protocol.NotePreview
+	At          int64
+}
+
+// NoteCommitInput carries all inputs for atomically committing a note edit.
+type NoteCommitInput struct {
+	NoteID             string
+	NoteType           protocol.NoteType
+	DocSnapshot        []byte
+	NewTitle           *string
+	NewSeq             int64
+	Actor              string
+	Frontiers          *string
+	WrittenPaths       []string
+	DeletedPaths       []string
+	RecordHumanTouched bool
+	AcceptedSuggestion *AcceptedSuggestionRef
+	ParsedLinks        *[]protocol.NoteLinkRef
+	Preview            *protocol.NotePreview
+	Acceptance         *protocol.AcceptanceProgress
+	At                 int64
+}
+
+type AcceptedSuggestionRef struct {
+	SuggestionID string
+	Resolver     string
+}
+
+// NoteMetaUpdate carries optional metadata updates for a note, executed under per-note lock + CAS retry.
+type NoteMetaUpdate struct {
+	NoteID        string
+	NewTitle      *string
+	InTree        *bool
+	TreeOrder     *NoteTreeOrderUpdate
+	ExplicitIssue **string // non-nil outer pointer means update; inner nil clears issue link
+	At            int64
+}
+
+type NoteTreeOrderUpdate struct {
+	ParentID  *string
+	SortOrder int64
+}
+
+func optNoteTypeAny(nt *protocol.NoteType) any {
+	if nt == nil {
+		return nil
+	}
+	return string(*nt)
+}
+
+func noteRowFromSQLite(r sqlitegen.Note) (NoteRow, error) {
+	nt, err := parseEnum("note.note_type", r.NoteType, protocol.ParseNoteType)
+	if err != nil {
+		return NoteRow{}, err
+	}
+	var preview *protocol.NotePreview
+	if r.PreviewJson.Valid {
+		p, err := db.DecodeJSON[protocol.NotePreview](r.PreviewJson.String)
+		if err != nil {
+			return NoteRow{}, errCustom("corrupt note.preview_json: " + err.Error())
+		}
+		preview = &p
+	}
+	touched, err := db.DecodeJSON[[]string](r.HumanTouchedPaths)
+	if err != nil {
+		return NoteRow{}, errCustom("corrupt note.human_touched_paths JSON: " + err.Error())
+	}
+	return NoteRow{
+		ID: r.ID, Title: r.Title, NoteType: nt, ParentID: optStringPtr(r.ParentID),
+		SortOrder: r.SortOrder, InTree: r.InTree, Preview: preview,
+		ByID: r.ByID, ByName: r.ByName, Version: r.Version, Seq: r.Seq,
+		HumanTouchedPaths: touched, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+	}, nil
+}
+
+func noteRowsFromSQLite(rows []sqlitegen.Note) ([]NoteRow, error) {
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	out := make([]NoteRow, 0, len(rows))
+	for _, r := range rows {
+		nr, err := noteRowFromSQLite(r)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, nr)
+	}
+	return out, nil
+}
+
+func versionRowFromSQLite(r sqlitegen.NoteVersion) VersionRow {
+	return VersionRow{
+		Version: r.Version, StorageID: r.StorageID, Size: r.Size, Note: r.Note.String,
+		ByID: r.ByID, ByName: r.ByName, CreatedAt: r.CreatedAt,
+	}
+}
+
+func suggestionFromSQLite(r sqlitegen.NoteSuggestion) (StoredSuggestion, error) {
+	change, err := db.DecodeJSON[protocol.SuggestionChange](r.Change)
+	if err != nil {
+		return StoredSuggestion{}, errCustom("corrupt note_suggestion.change JSON: " + err.Error())
+	}
+	status, err := parseEnum("note_suggestion.status", r.Status, protocol.ParseSuggestionStatus)
+	if err != nil {
+		return StoredSuggestion{}, err
+	}
+	var sOff, eOff *uint32
+	if r.StartOffset.Valid && r.StartOffset.Int64 >= 0 {
+		u := uint32(r.StartOffset.Int64)
+		sOff = &u
+	}
+	if r.EndOffset.Valid && r.EndOffset.Int64 >= 0 {
+		u := uint32(r.EndOffset.Int64)
+		eOff = &u
+	}
+	return StoredSuggestion{
+		Wire: protocol.Suggestion{
+			ID: r.ID, NoteId: r.NoteID, Path: r.Path, Author: r.Author,
+			BaseRev: r.AtRev, BaseHash: optStringPtr(r.BaseHash), Change: change,
+			Status: status, CreatedAt: r.CreatedAt, ResolvedAt: optInt64Ptr(r.ResolvedAt),
+			ResolvedBy: optStringPtr(r.ResolvedBy), CursorStart: optStringPtr(r.CursorStart),
+			CursorEnd: optStringPtr(r.CursorEnd), StartOffset: sOff, EndOffset: eOff,
+		},
+		Origin: optStringPtr(r.Origin),
+	}, nil
+}

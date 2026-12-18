@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math"
 
+	"vibevalley.dev/vibevalley/internal/protocol"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
 	"vibevalley.dev/vibevalley/pkg/db"
 )
@@ -408,4 +409,379 @@ func (s *DurableStore) ConsumeSignal(ctx context.Context, id string, consumedAtM
 		return false, wrapErr("consume durable_signal", err)
 	}
 	return aff > 0, nil
+}
+
+// KVService provides namespaced JSON key-value persistence backed by the domain_kv table.
+type KVService struct {
+	db *Database
+}
+
+func newKVService(d *Database) *KVService {
+	return &KVService{db: d}
+}
+
+// Get returns the stored valueJSON for (namespace, key) and whether a row existed.
+func (s *KVService) Get(ctx context.Context, namespace, key string) (string, bool, error) {
+	exec := s.db.reader()
+	var (
+		val string
+		err error
+	)
+	val, err = sqliteQ(exec).GetDomainKV(ctx, sqlitegen.GetDomainKVParams{
+		Namespace: namespace,
+		Key:       key,
+	})
+	if db.IsNotFound(err) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, wrapErr("kv.get", err)
+	}
+	return val, true, nil
+}
+
+// Put upserts (namespace, key) with valueJSON and updatedAt.
+func (s *KVService) Put(ctx context.Context, namespace, key, valueJSON string, updatedAt int64) error {
+	exec := s.db.writer()
+	var err error
+	err = sqliteQ(exec).UpsertDomainKV(ctx, sqlitegen.UpsertDomainKVParams{
+		Namespace: namespace,
+		Key:       key,
+		ValueJson: valueJSON,
+		UpdatedAt: updatedAt,
+	})
+	return wrapErr("kv.put", err)
+}
+
+// Delete removes (namespace, key) if present.
+func (s *KVService) Delete(ctx context.Context, namespace, key string) error {
+	exec := s.db.writer()
+	var err error
+	err = sqliteQ(exec).DeleteDomainKV(ctx, sqlitegen.DeleteDomainKVParams{
+		Namespace: namespace,
+		Key:       key,
+	})
+	return wrapErr("kv.delete", err)
+}
+
+// ListNamespace returns all key -> valueJSON entries in namespace.
+func (s *KVService) ListNamespace(ctx context.Context, namespace string) (map[string]string, error) {
+	exec := s.db.reader()
+	out := make(map[string]string)
+	rows, err := sqliteQ(exec).ListDomainKVNamespace(ctx, namespace)
+	if err != nil {
+		return nil, wrapErr("kv.list_namespace", err)
+	}
+	for _, r := range rows {
+		out[r.Key] = r.ValueJson
+	}
+	return out, nil
+}
+
+// DefaultOutboxLeaseMs is the default crash-recovery lease duration for claimed outbox_item rows (5 minutes).
+const DefaultOutboxLeaseMs int64 = 5 * 60 * 1000
+
+// OutboxItem aliases kit/db.OutboxItem for callers using store.
+type OutboxItem = db.OutboxItem
+
+// Outbox status constants matching kit/db.
+const (
+	OutboxStatusPending    = db.OutboxStatusPending
+	OutboxStatusProcessing = db.OutboxStatusProcessing
+	OutboxStatusDone       = db.OutboxStatusDone
+	OutboxStatusFailed     = db.OutboxStatusFailed
+)
+
+// OutboxService provides dual-backend persistence for transactional outbox rows (`outbox_item`).
+type OutboxService struct {
+	db *Database
+}
+
+func newOutboxService(d *Database) *OutboxService {
+	return &OutboxService{db: d}
+}
+
+func (s *OutboxService) Enqueue(ctx context.Context, topic, payloadJSON string, nowMs int64) (int64, error) {
+	id, err := s.db.outbox.EnqueueAt(ctx, topic, payloadJSON, nowMs, nowMs)
+	return id, wrapErr("outbox.enqueue", err)
+}
+
+func (s *OutboxService) EnqueueAt(ctx context.Context, topic, payloadJSON string, createdAt, availableAt int64) (int64, error) {
+	id, err := s.db.outbox.EnqueueAt(ctx, topic, payloadJSON, createdAt, availableAt)
+	return id, wrapErr("outbox.enqueue_at", err)
+}
+
+func (s *OutboxService) EnqueueInTx(ctx context.Context, tx *db.Tx, topic, payloadJSON string, nowMs int64) (int64, error) {
+	id, err := s.db.outbox.EnqueueInTx(ctx, tx, topic, payloadJSON, nowMs, nowMs)
+	return id, wrapErr("outbox.enqueue_in_tx", err)
+}
+
+func (s *OutboxService) RecoverProcessing(ctx context.Context, nowMs int64) (int64, error) {
+	n, err := s.db.outbox.RecoverProcessing(ctx, nowMs)
+	return n, wrapErr("outbox.recover_processing", err)
+}
+
+func (s *OutboxService) RecoverProcessingByTopic(ctx context.Context, topic string, nowMs int64) (int64, error) {
+	n, err := s.db.outbox.RecoverProcessingByTopic(ctx, topic, nowMs)
+	return n, wrapErr("outbox.recover_processing_by_topic", err)
+}
+
+func (s *OutboxService) ReclaimExpiredLeases(ctx context.Context, nowMs int64) (int64, error) {
+	n, err := s.db.outbox.ReclaimExpiredLeases(ctx, nowMs)
+	return n, wrapErr("outbox.reclaim_expired_leases", err)
+}
+
+func (s *OutboxService) ClaimPending(ctx context.Context, nowMs int64, limit int) ([]OutboxItem, error) {
+	lease := DefaultOutboxLeaseMs
+	items, err := s.db.outbox.ClaimWithLease(ctx, nowMs, limit, &lease)
+	return items, wrapErr("outbox.claim_pending", err)
+}
+
+func (s *OutboxService) ClaimPendingByTopic(ctx context.Context, topic string, nowMs int64, limit int) ([]OutboxItem, error) {
+	lease := DefaultOutboxLeaseMs
+	items, err := s.db.outbox.ClaimWithLeaseByTopic(ctx, topic, nowMs, limit, &lease)
+	return items, wrapErr("outbox.claim_pending_by_topic", err)
+}
+
+func (s *OutboxService) NextPendingAt(ctx context.Context) (*int64, error) {
+	v, err := s.db.outbox.NextPendingAt(ctx)
+	return v, wrapErr("outbox.next_pending_at", err)
+}
+
+func (s *OutboxService) Complete(ctx context.Context, id int64) error {
+	return wrapErr("outbox.complete", s.db.outbox.Complete(ctx, id))
+}
+
+func (s *OutboxService) Reschedule(ctx context.Context, id, availableAt int64, errMsg string) error {
+	return wrapErr("outbox.reschedule", s.db.outbox.Reschedule(ctx, id, availableAt, errMsg))
+}
+
+func (s *OutboxService) Fail(ctx context.Context, id int64, errMsg string) error {
+	return wrapErr("outbox.fail", s.db.outbox.Fail(ctx, id, errMsg))
+}
+
+func (s *OutboxService) ListFailed(ctx context.Context, limit int) ([]OutboxItem, error) {
+	items, err := s.db.outbox.ListFailed(ctx, limit)
+	return items, wrapErr("outbox.list_failed", err)
+}
+
+func (s *OutboxService) CountFailed(ctx context.Context) (int64, error) {
+	n, err := s.db.outbox.CountFailed(ctx)
+	return n, wrapErr("outbox.count_failed", err)
+}
+
+func (s *OutboxService) ReplayFailed(ctx context.Context, id, nowMs int64) (bool, error) {
+	ok, err := s.db.outbox.ReplayFailed(ctx, id, nowMs)
+	return ok, wrapErr("outbox.replay_failed", err)
+}
+
+func (s *OutboxService) ReplayAllFailed(ctx context.Context, nowMs int64) (int64, error) {
+	n, err := s.db.outbox.ReplayAllFailed(ctx, nowMs)
+	return n, wrapErr("outbox.replay_all_failed", err)
+}
+
+func (s *OutboxService) PruneDoneBatch(ctx context.Context, beforeMs int64, limit int) (int64, error) {
+	n, err := s.db.outbox.PruneDoneBatch(ctx, beforeMs, limit)
+	return n, wrapErr("outbox.prune_done_batch", err)
+}
+
+func (s *OutboxService) List(ctx context.Context) ([]OutboxItem, error) {
+	items, err := s.db.outbox.ListAll(ctx)
+	return items, wrapErr("outbox.list", err)
+}
+
+// RemoteService provides dual-backend persistence for paired remote device tokens (`remote_device`).
+type RemoteService struct {
+	db *Database
+}
+
+func newRemoteService(d *Database) *RemoteService {
+	return &RemoteService{db: d}
+}
+
+type remoteDeviceRow struct {
+	id         string
+	name       string
+	platform   string
+	tokenHash  string
+	scope      string
+	createdAt  int64
+	lastSeenAt sql.NullInt64
+	expiresAt  sql.NullInt64
+	revokedAt  sql.NullInt64
+}
+
+func remoteRowFromSQLite(r sqlitegen.RemoteDevice) remoteDeviceRow {
+	return remoteDeviceRow{
+		id:         r.ID,
+		name:       r.Name,
+		platform:   r.Platform,
+		tokenHash:  r.TokenHash,
+		scope:      r.Scope,
+		createdAt:  r.CreatedAt,
+		lastSeenAt: r.LastSeenAt,
+		expiresAt:  r.ExpiresAt,
+		revokedAt:  r.RevokedAt,
+	}
+}
+
+func (r remoteDeviceRow) toSummary() (protocol.RemoteDeviceSummary, error) {
+	platform, err := parseEnum("remote_device.platform", r.platform, protocol.ParseRemotePlatform)
+	if err != nil {
+		return protocol.RemoteDeviceSummary{}, err
+	}
+	return protocol.RemoteDeviceSummary{
+		Id:         r.id,
+		Name:       r.name,
+		Platform:   platform,
+		Scope:      r.scope,
+		CreatedAt:  r.createdAt,
+		LastSeenAt: optInt64Ptr(r.lastSeenAt),
+		ExpiresAt:  optInt64Ptr(r.expiresAt),
+		RevokedAt:  optInt64Ptr(r.revokedAt),
+	}, nil
+}
+
+func (s *RemoteService) InsertDevice(ctx context.Context, device protocol.RemoteDeviceSummary, tokenHash string) error {
+	exec := s.db.writer()
+	var err error
+	err = sqliteQ(exec).RemoteInsertDevice(ctx, sqlitegen.RemoteInsertDeviceParams{
+		ID:         device.Id,
+		Name:       device.Name,
+		Platform:   string(device.Platform),
+		TokenHash:  tokenHash,
+		Scope:      device.Scope,
+		CreatedAt:  device.CreatedAt,
+		LastSeenAt: nullInt64(device.LastSeenAt),
+		ExpiresAt:  nullInt64(device.ExpiresAt),
+		RevokedAt:  nullInt64(device.RevokedAt),
+	})
+	return wrapErr("remote.insert_device", err)
+}
+
+func (s *RemoteService) FindDeviceByTokenHash(ctx context.Context, tokenHash string) (*protocol.RemoteDeviceSummary, error) {
+	exec := s.db.reader()
+	var (
+		row remoteDeviceRow
+		err error
+	)
+	r, e := sqliteQ(exec).RemoteFindDeviceByTokenHash(ctx, tokenHash)
+	err = e
+	if err == nil {
+		row = remoteRowFromSQLite(r)
+	}
+	if db.IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, wrapErr("remote.find_by_token_hash", err)
+	}
+	summary, err := row.toSummary()
+	if err != nil {
+		return nil, err
+	}
+	return &summary, nil
+}
+
+func (s *RemoteService) FindDeviceByID(ctx context.Context, id string) (*protocol.RemoteDeviceSummary, error) {
+	return findRemoteDeviceByID(ctx, s.db.reader(), id)
+}
+
+func findRemoteDeviceByID(ctx context.Context, exec db.Executor, id string) (*protocol.RemoteDeviceSummary, error) {
+	var (
+		row remoteDeviceRow
+		err error
+	)
+	r, e := sqliteQ(exec).RemoteFindDeviceByID(ctx, id)
+	err = e
+	if err == nil {
+		row = remoteRowFromSQLite(r)
+	}
+	if db.IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, wrapErr("remote.find_by_id", err)
+	}
+	summary, err := row.toSummary()
+	if err != nil {
+		return nil, err
+	}
+	return &summary, nil
+}
+
+func (s *RemoteService) ListDevices(ctx context.Context) ([]protocol.RemoteDeviceSummary, error) {
+	exec := s.db.reader()
+	var raw []remoteDeviceRow
+	rows, err := sqliteQ(exec).RemoteListDevices(ctx)
+	if err != nil {
+		return nil, wrapErr("remote.list_devices", err)
+	}
+	raw = make([]remoteDeviceRow, len(rows))
+	for i, r := range rows {
+		raw[i] = remoteRowFromSQLite(r)
+	}
+	var out []protocol.RemoteDeviceSummary
+	for _, r := range raw {
+		summary, err := r.toSummary()
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, summary)
+	}
+	return out, nil
+}
+
+func (s *RemoteService) TouchDeviceLastSeen(ctx context.Context, id string, at int64) error {
+	exec := s.db.writer()
+	ts := sql.NullInt64{Int64: at, Valid: true}
+	var err error
+	err = sqliteQ(exec).RemoteTouchDeviceLastSeen(ctx, sqlitegen.RemoteTouchDeviceLastSeenParams{
+		LastSeenAt: ts,
+		ID:         id,
+	})
+	return wrapErr("remote.touch_last_seen", err)
+}
+
+func (s *RemoteService) RotateDeviceToken(ctx context.Context, id, newTokenHash string, newExpiresAt, at int64) (*protocol.RemoteDeviceSummary, error) {
+	res, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (*protocol.RemoteDeviceSummary, error) {
+		device, err := findRemoteDeviceByID(ctx, tx, id)
+		if err != nil || device == nil || device.RevokedAt != nil {
+			return nil, err
+		}
+		exp := sql.NullInt64{Int64: newExpiresAt, Valid: true}
+		seen := sql.NullInt64{Int64: at, Valid: true}
+		err = sqliteQ(tx).RemoteRotateDeviceToken(ctx, sqlitegen.RemoteRotateDeviceTokenParams{
+			TokenHash:  newTokenHash,
+			ExpiresAt:  exp,
+			LastSeenAt: seen,
+			ID:         id,
+		})
+		if err != nil {
+			return nil, wrapErr("remote.rotate_token", err)
+		}
+		return findRemoteDeviceByID(ctx, tx, id)
+	})
+	return res, err
+}
+
+func (s *RemoteService) RevokeDevice(ctx context.Context, id string, at int64) (bool, error) {
+	res, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (bool, error) {
+		device, err := findRemoteDeviceByID(ctx, tx, id)
+		if err != nil || device == nil {
+			return false, err
+		}
+		if device.RevokedAt == nil {
+			revoked := sql.NullInt64{Int64: at, Valid: true}
+			err = sqliteQ(tx).RemoteRevokeDevice(ctx, sqlitegen.RemoteRevokeDeviceParams{
+				RevokedAt: revoked,
+				ID:        id,
+			})
+			if err != nil {
+				return false, wrapErr("remote.revoke_device", err)
+			}
+		}
+		return true, nil
+	})
+	return res, err
 }

@@ -1,8 +1,13 @@
 package protocol
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
+	"math"
+	"slices"
+	"strconv"
 )
 
 // EndpointId is the compile-time exhaustive identifier for every endpoint in Endpoints.
@@ -567,4 +572,876 @@ func (id EndpointId) CheckResult(raw json.RawMessage) error {
 		return endpointDefs[id].check(op, raw)
 	}
 	return &RelayDecodeError{Kind: RelayDecodeErrorUnknownOp, What: op}
+}
+
+// SubscriptionId is the compile-time exhaustive identifier for every subscription in Subscriptions.
+type SubscriptionId int
+
+const (
+	SubscriptionChannelFollow SubscriptionId = iota
+	SubscriptionChannelReports
+	SubscriptionNoteFollow
+	SubscriptionNoteSuggestionFollow
+	SubscriptionNotePresenceFollow
+	SubscriptionSessionWatch
+	SubscriptionIssueWatch
+)
+
+var AllSubscriptionIds = []SubscriptionId{
+	SubscriptionChannelFollow,
+	SubscriptionChannelReports,
+	SubscriptionNoteFollow,
+	SubscriptionNoteSuggestionFollow,
+	SubscriptionNotePresenceFollow,
+	SubscriptionSessionWatch,
+	SubscriptionIssueWatch,
+}
+
+var Subscriptions = []SubscriptionSpec{
+	{Name: "channel.follow", Doc: "What changed in a channel after the revision after, then each change from now on, each the message as it now is.", Module: "channel", Can: []Caller{CallerUser, CallerRemote}, Payload: "ChannelFollowPayload", Event: "ChannelEvent"},
+	{Name: "channel.reports", Doc: "The turn reports in any channel after the one with this id (by message id, which sorts by time), or the newest when absent, then each report from now on.", Module: "channel", Can: []Caller{CallerUser, CallerRemote}, Payload: "ChannelReportsPayload", Event: "ChannelEvent"},
+	{Name: "note.follow", Doc: "A note directory's collaborative file changes after this seq, then each commit from now on.", Module: "note", Can: []Caller{CallerUser, CallerRemote}, Payload: "NoteFollowPayload", Event: "NoteEvent"},
+	{Name: "note.suggestion.follow", Doc: "A note's suggestions as they now are, then the whole list after each change.", Module: "note", Can: []Caller{CallerUser, CallerRemote}, Payload: "NoteSuggestionFollowPayload", Event: "SuggestionEvent"},
+	{Name: "note.presence.follow", Doc: "A note's ephemeral live presence peers as a snapshot, then incremental upserts and removals.", Module: "note", Can: []Caller{CallerUser, CallerRemote}, Payload: "NotePresenceFollowRequest", Event: "NotePresenceEvent"},
+	{Name: "session.watch", Doc: "One session's state, pending permissions/interactions, and live trajectory events after afterSeq.", Module: "session", Can: []Caller{CallerUser, CallerRemote}, Payload: "SessionWatchPayload", Event: "SessionWatchEvent"},
+	{Name: "issue.watch", Module: "issue", Can: []Caller{CallerUser, CallerRemote}, Payload: "IssueGetInput", Event: "IssueWatch"},
+}
+
+func SubscriptionIdFromName(name string) (SubscriptionId, bool) {
+	switch name {
+	case "channel.follow":
+		return SubscriptionChannelFollow, true
+	case "channel.reports":
+		return SubscriptionChannelReports, true
+	case "note.follow":
+		return SubscriptionNoteFollow, true
+	case "note.suggestion.follow":
+		return SubscriptionNoteSuggestionFollow, true
+	case "note.presence.follow":
+		return SubscriptionNotePresenceFollow, true
+	case "session.watch":
+		return SubscriptionSessionWatch, true
+	case "issue.watch":
+		return SubscriptionIssueWatch, true
+	default:
+		return -1, false
+	}
+}
+
+func (id SubscriptionId) Name() string {
+	if id >= 0 && int(id) < len(Subscriptions) {
+		return Subscriptions[id].Name
+	}
+	return ""
+}
+
+func (id SubscriptionId) Spec() SubscriptionSpec {
+	return Subscriptions[id]
+}
+
+func SubscriptionByName(name string) (SubscriptionSpec, bool) {
+	if id, ok := SubscriptionIdFromName(name); ok {
+		return id.Spec(), true
+	}
+	return SubscriptionSpec{}, false
+}
+
+// ContractFingerprint computes the canonical 64-bit FNV-1a 16-hex contract fingerprint.
+func ContractFingerprint() string {
+	return ContractFingerprintFrom(Endpoints, Subscriptions)
+}
+
+// BizCode represents the six-digit business error codes (0 is success).
+type BizCode uint32
+
+const (
+	BizCodeOk                   BizCode = 0
+	BizCodeInvalidInput         BizCode = 100001
+	BizCodePayloadTooLarge      BizCode = 100002
+	BizCodeUnsupportedMediaType BizCode = 100003
+	BizCodeMethodNotAllowed     BizCode = 100004
+	BizCodeRouteNotFound        BizCode = 100005
+	BizCodeRequestKeyTooLong    BizCode = 100006
+	BizCodeInternalError        BizCode = 100007
+	BizCodeBadGateway           BizCode = 100008
+	BizCodeServiceUnavailable   BizCode = 100009
+	BizCodeNotFound             BizCode = 100010
+	BizCodeRefused              BizCode = 100011
+	BizCodeUnauthorized         BizCode = 200001
+	BizCodeForbidden            BizCode = 200002
+	BizCodeAuthRefused          BizCode = 200003
+	BizCodeUserNotFound         BizCode = 200004
+	BizCodeLanForbidden         BizCode = 200005
+	BizCodeLanUnavailable       BizCode = 200006
+	BizCodeIssueNotFound        BizCode = 300001
+	BizCodeIssueRefused         BizCode = 300002
+	BizCodeRepoNotFound         BizCode = 300003
+	BizCodeRepoRefused          BizCode = 300004
+	BizCodeSessionNotFound      BizCode = 400001
+	BizCodeSessionRefused       BizCode = 400002
+	BizCodeAgentNotFound        BizCode = 400003
+	BizCodeAgentRefused         BizCode = 400004
+	BizCodeRuntimeNotFound      BizCode = 400005
+	BizCodeRuntimeRefused       BizCode = 400006
+	BizCodeOrchestratorRefused  BizCode = 400007
+	BizCodeOrchestratorNotFound BizCode = 400008
+	BizCodeChannelNotFound      BizCode = 500001
+	BizCodeChannelRefused       BizCode = 500002
+	BizCodeConnectorRefused     BizCode = 500003
+	BizCodeCronNotFound         BizCode = 500004
+	BizCodeCronRefused          BizCode = 500005
+	BizCodeGameRefused          BizCode = 500006
+	BizCodeNoteNotFound         BizCode = 600001
+	BizCodeNoteRefused          BizCode = 600002
+	BizCodeMemoryNotFound       BizCode = 600005
+	BizCodeMemoryRefused        BizCode = 600006
+	BizCodeLibraryNotFound      BizCode = 600007
+	BizCodeLibraryRefused       BizCode = 600008
+	BizCodeAttachmentRefused    BizCode = 600009
+	BizCodeVoiceUnavailable     BizCode = 700001
+	BizCodeVoiceCallFailed      BizCode = 700002
+	BizCodeMediaNotFound        BizCode = 700004
+	BizCodeMediaRefused         BizCode = 700005
+	BizCodeProviderRefused      BizCode = 700006
+	BizCodeSettingRefused       BizCode = 700007
+)
+
+// AllBizCodes lists all error BizCodes (matching Rust BizCode::ALL, excluding 0/Ok).
+var AllBizCodes = []BizCode{
+	BizCodeInvalidInput,
+	BizCodePayloadTooLarge,
+	BizCodeUnsupportedMediaType,
+	BizCodeMethodNotAllowed,
+	BizCodeRouteNotFound,
+	BizCodeRequestKeyTooLong,
+	BizCodeInternalError,
+	BizCodeBadGateway,
+	BizCodeServiceUnavailable,
+	BizCodeNotFound,
+	BizCodeRefused,
+	BizCodeUnauthorized,
+	BizCodeForbidden,
+	BizCodeAuthRefused,
+	BizCodeUserNotFound,
+	BizCodeLanForbidden,
+	BizCodeLanUnavailable,
+	BizCodeIssueNotFound,
+	BizCodeIssueRefused,
+	BizCodeRepoNotFound,
+	BizCodeRepoRefused,
+	BizCodeSessionNotFound,
+	BizCodeSessionRefused,
+	BizCodeAgentNotFound,
+	BizCodeAgentRefused,
+	BizCodeRuntimeNotFound,
+	BizCodeRuntimeRefused,
+	BizCodeOrchestratorRefused,
+	BizCodeOrchestratorNotFound,
+	BizCodeChannelNotFound,
+	BizCodeChannelRefused,
+	BizCodeConnectorRefused,
+	BizCodeCronNotFound,
+	BizCodeCronRefused,
+	BizCodeGameRefused,
+	BizCodeNoteNotFound,
+	BizCodeNoteRefused,
+	BizCodeMemoryNotFound,
+	BizCodeMemoryRefused,
+	BizCodeLibraryNotFound,
+	BizCodeLibraryRefused,
+	BizCodeAttachmentRefused,
+	BizCodeVoiceUnavailable,
+	BizCodeVoiceCallFailed,
+	BizCodeMediaNotFound,
+	BizCodeMediaRefused,
+	BizCodeProviderRefused,
+	BizCodeSettingRefused,
+}
+
+type ApiErrorKind string
+
+const (
+	ApiErrorKindInvalidInput       ApiErrorKind = "InvalidInput"
+	ApiErrorKindUnauthorized       ApiErrorKind = "Unauthorized"
+	ApiErrorKindForbidden          ApiErrorKind = "Forbidden"
+	ApiErrorKindMissing            ApiErrorKind = "Missing"
+	ApiErrorKindRefused            ApiErrorKind = "Refused"
+	ApiErrorKindVoiceUnavailable   ApiErrorKind = "VoiceUnavailable"
+	ApiErrorKindVoiceCallFailed    ApiErrorKind = "VoiceCallFailed"
+	ApiErrorKindInternalError      ApiErrorKind = "InternalError"
+	ApiErrorKindBadGateway         ApiErrorKind = "BadGateway"
+	ApiErrorKindServiceUnavailable ApiErrorKind = "ServiceUnavailable"
+)
+
+func ParseApiErrorKind(s string) (ApiErrorKind, bool) {
+	return parseEnum(s, ApiErrorKindInvalidInput, ApiErrorKindUnauthorized, ApiErrorKindForbidden, ApiErrorKindMissing, ApiErrorKindRefused, ApiErrorKindVoiceUnavailable, ApiErrorKindVoiceCallFailed, ApiErrorKindInternalError, ApiErrorKindBadGateway, ApiErrorKindServiceUnavailable)
+}
+
+func (k *ApiErrorKind) UnmarshalJSON(data []byte) error {
+	return unmarshalWireEnum(data, "ApiErrorKind", ParseApiErrorKind, k)
+}
+
+type BizCodeMeta struct {
+	Status    uint16       `json:"status"`
+	Kind      ApiErrorKind `json:"kind"`
+	Retryable bool         `json:"retryable"`
+}
+
+type bizCodeEntry struct {
+	name string
+	meta BizCodeMeta
+}
+
+var bizCodeTable = map[BizCode]bizCodeEntry{
+	BizCodeInvalidInput:         {"InvalidInput", BizCodeMeta{400, ApiErrorKindInvalidInput, false}},
+	BizCodePayloadTooLarge:      {"PayloadTooLarge", BizCodeMeta{413, ApiErrorKindInvalidInput, false}},
+	BizCodeUnsupportedMediaType: {"UnsupportedMediaType", BizCodeMeta{415, ApiErrorKindInvalidInput, false}},
+	BizCodeMethodNotAllowed:     {"MethodNotAllowed", BizCodeMeta{405, ApiErrorKindInvalidInput, false}},
+	BizCodeRouteNotFound:        {"RouteNotFound", BizCodeMeta{404, ApiErrorKindMissing, false}},
+	BizCodeRequestKeyTooLong:    {"RequestKeyTooLong", BizCodeMeta{409, ApiErrorKindRefused, false}},
+	BizCodeInternalError:        {"InternalError", BizCodeMeta{500, ApiErrorKindInternalError, true}},
+	BizCodeBadGateway:           {"BadGateway", BizCodeMeta{502, ApiErrorKindBadGateway, true}},
+	BizCodeServiceUnavailable:   {"ServiceUnavailable", BizCodeMeta{503, ApiErrorKindServiceUnavailable, true}},
+	BizCodeNotFound:             {"NotFound", BizCodeMeta{404, ApiErrorKindMissing, false}},
+	BizCodeRefused:              {"Refused", BizCodeMeta{409, ApiErrorKindRefused, false}},
+	BizCodeUnauthorized:         {"Unauthorized", BizCodeMeta{401, ApiErrorKindUnauthorized, false}},
+	BizCodeForbidden:            {"Forbidden", BizCodeMeta{403, ApiErrorKindForbidden, false}},
+	BizCodeAuthRefused:          {"AuthRefused", BizCodeMeta{403, ApiErrorKindForbidden, false}},
+	BizCodeUserNotFound:         {"UserNotFound", BizCodeMeta{404, ApiErrorKindMissing, false}},
+	BizCodeLanForbidden:         {"LanForbidden", BizCodeMeta{403, ApiErrorKindForbidden, false}},
+	BizCodeLanUnavailable:       {"LanUnavailable", BizCodeMeta{503, ApiErrorKindServiceUnavailable, true}},
+	BizCodeIssueNotFound:        {"IssueNotFound", BizCodeMeta{404, ApiErrorKindMissing, false}},
+	BizCodeIssueRefused:         {"IssueRefused", BizCodeMeta{409, ApiErrorKindRefused, false}},
+	BizCodeRepoNotFound:         {"RepoNotFound", BizCodeMeta{404, ApiErrorKindMissing, false}},
+	BizCodeRepoRefused:          {"RepoRefused", BizCodeMeta{409, ApiErrorKindRefused, false}},
+	BizCodeSessionNotFound:      {"SessionNotFound", BizCodeMeta{404, ApiErrorKindMissing, false}},
+	BizCodeSessionRefused:       {"SessionRefused", BizCodeMeta{409, ApiErrorKindRefused, false}},
+	BizCodeAgentNotFound:        {"AgentNotFound", BizCodeMeta{404, ApiErrorKindMissing, false}},
+	BizCodeAgentRefused:         {"AgentRefused", BizCodeMeta{409, ApiErrorKindRefused, false}},
+	BizCodeRuntimeNotFound:      {"RuntimeNotFound", BizCodeMeta{404, ApiErrorKindMissing, false}},
+	BizCodeRuntimeRefused:       {"RuntimeRefused", BizCodeMeta{409, ApiErrorKindRefused, false}},
+	BizCodeOrchestratorRefused:  {"OrchestratorRefused", BizCodeMeta{409, ApiErrorKindRefused, false}},
+	BizCodeOrchestratorNotFound: {"OrchestratorNotFound", BizCodeMeta{404, ApiErrorKindMissing, false}},
+	BizCodeChannelNotFound:      {"ChannelNotFound", BizCodeMeta{404, ApiErrorKindMissing, false}},
+	BizCodeChannelRefused:       {"ChannelRefused", BizCodeMeta{409, ApiErrorKindRefused, false}},
+	BizCodeConnectorRefused:     {"ConnectorRefused", BizCodeMeta{409, ApiErrorKindRefused, false}},
+	BizCodeCronNotFound:         {"CronNotFound", BizCodeMeta{404, ApiErrorKindMissing, false}},
+	BizCodeCronRefused:          {"CronRefused", BizCodeMeta{409, ApiErrorKindRefused, false}},
+	BizCodeGameRefused:          {"GameRefused", BizCodeMeta{409, ApiErrorKindRefused, false}},
+	BizCodeNoteNotFound:         {"NoteNotFound", BizCodeMeta{404, ApiErrorKindMissing, false}},
+	BizCodeNoteRefused:          {"NoteRefused", BizCodeMeta{409, ApiErrorKindRefused, false}},
+	BizCodeMemoryNotFound:       {"MemoryNotFound", BizCodeMeta{404, ApiErrorKindMissing, false}},
+	BizCodeMemoryRefused:        {"MemoryRefused", BizCodeMeta{409, ApiErrorKindRefused, false}},
+	BizCodeLibraryNotFound:      {"LibraryNotFound", BizCodeMeta{404, ApiErrorKindMissing, false}},
+	BizCodeLibraryRefused:       {"LibraryRefused", BizCodeMeta{409, ApiErrorKindRefused, false}},
+	BizCodeAttachmentRefused:    {"AttachmentRefused", BizCodeMeta{409, ApiErrorKindRefused, false}},
+	BizCodeVoiceUnavailable:     {"VoiceUnavailable", BizCodeMeta{503, ApiErrorKindVoiceUnavailable, false}},
+	BizCodeVoiceCallFailed:      {"VoiceCallFailed", BizCodeMeta{502, ApiErrorKindVoiceCallFailed, true}},
+	BizCodeMediaNotFound:        {"MediaNotFound", BizCodeMeta{404, ApiErrorKindMissing, false}},
+	BizCodeMediaRefused:         {"MediaRefused", BizCodeMeta{409, ApiErrorKindRefused, false}},
+	BizCodeProviderRefused:      {"ProviderRefused", BizCodeMeta{409, ApiErrorKindRefused, false}},
+	BizCodeSettingRefused:       {"SettingRefused", BizCodeMeta{409, ApiErrorKindRefused, false}},
+}
+
+func BizCodeFromCode(code uint32) (BizCode, bool) {
+	c := BizCode(code)
+	_, ok := bizCodeTable[c]
+	return c, ok
+}
+
+func (c BizCode) Code() uint32 { return uint32(c) }
+
+func (c BizCode) Name() string {
+	if c == BizCodeOk {
+		return "Ok"
+	}
+	if e, ok := bizCodeTable[c]; ok {
+		return e.name
+	}
+	return fmt.Sprintf("BizCode(%d)", uint32(c))
+}
+
+func (c BizCode) Meta() BizCodeMeta {
+	if e, ok := bizCodeTable[c]; ok {
+		return e.meta
+	}
+	return BizCodeMeta{Status: 500, Kind: ApiErrorKindInternalError, Retryable: true}
+}
+
+func (c *BizCode) UnmarshalJSON(data []byte) error {
+	var code uint32
+	if err := json.Unmarshal(data, &code); err != nil {
+		return err
+	}
+	parsed, ok := BizCodeFromCode(code)
+	if !ok {
+		return fmt.Errorf("unknown bizCode %d", code)
+	}
+	*c = parsed
+	return nil
+}
+
+// VoiceFix is a Settings section a voice problem is fixed in.
+type VoiceFix string
+
+const (
+	VoiceFixModels VoiceFix = "models"
+	VoiceFixMoss   VoiceFix = "moss"
+)
+
+func ParseVoiceFix(s string) (VoiceFix, bool) {
+	return parseEnum(s, VoiceFixModels, VoiceFixMoss)
+}
+
+func (v *VoiceFix) UnmarshalJSON(data []byte) error {
+	return unmarshalWireEnum(data, "VoiceFix", ParseVoiceFix, v)
+}
+
+// Next describes remediation words and optional runnable command args.
+type Next struct {
+	Say string    `json:"say"`
+	Run *[]string `json:"run,omitempty"`
+}
+
+// ApiErrorDetail carries remediation in the envelope's `error` field.
+type ApiErrorDetail struct {
+	Next     *[]Next   `json:"next,omitempty"`
+	Settings *VoiceFix `json:"settings,omitempty"`
+	Fix      *Missing  `json:"fix,omitempty"`
+}
+
+func (d ApiErrorDetail) IsEmpty() bool {
+	return d.Next == nil && d.Settings == nil && d.Fix == nil
+}
+
+// ApiError is what a route refuses with.
+type ApiError struct {
+	BizCode BizCode
+	Message string
+	Detail  ApiErrorDetail
+}
+
+func NewApiError(code BizCode, message string) *ApiError {
+	return &ApiError{BizCode: code, Message: message}
+}
+
+func (e *ApiError) WithNext(next []Next) *ApiError {
+	cp := slices.Clone(next)
+	e.Detail.Next = &cp
+	return e
+}
+
+func (e *ApiError) WithFix(fix Missing) *ApiError {
+	e.Detail.Fix = &fix
+	return e
+}
+
+func (e *ApiError) WithSettings(fix VoiceFix) *ApiError {
+	e.Detail.Settings = &fix
+	return e
+}
+
+func (e *ApiError) Error() string {
+	return fmt.Sprintf("%s (%d): %s", e.BizCode.Name(), e.BizCode.Code(), e.Message)
+}
+
+// Envelope is every reply on the wire: { bizCode, message, data?, error?, traceId? }.
+type Envelope struct {
+	BizCode uint32          `json:"bizCode"`
+	Message string          `json:"message"`
+	Data    json.RawMessage `json:"data,omitempty"`
+	Error   *ApiErrorDetail `json:"error,omitempty"`
+	TraceId *string         `json:"traceId,omitempty"`
+}
+
+// ApiEnvelope is an alias for Envelope matching the task terminology.
+type ApiEnvelope = Envelope
+
+func EnvelopeOK(data any) (Envelope, error) {
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return Envelope{}, err
+	}
+	if isNullJSON(raw) {
+		return EnvelopeVoid(), nil
+	}
+	return Envelope{
+		BizCode: 0,
+		Message: "ok",
+		Data:    raw,
+	}, nil
+}
+
+func EnvelopeRawOK(raw json.RawMessage) Envelope {
+	if isNullJSON(raw) {
+		return EnvelopeVoid()
+	}
+	return Envelope{
+		BizCode: 0,
+		Message: "ok",
+		Data:    raw,
+	}
+}
+
+func EnvelopeVoid() Envelope {
+	return Envelope{
+		BizCode: 0,
+		Message: "ok",
+	}
+}
+
+func EnvelopeFailure(e *ApiError) Envelope {
+	var detail *ApiErrorDetail
+	if !e.Detail.IsEmpty() {
+		d := e.Detail
+		detail = &d
+	}
+	return Envelope{
+		BizCode: e.BizCode.Code(),
+		Message: e.Message,
+		Error:   detail,
+	}
+}
+
+func (env Envelope) WithTraceID(traceID string) Envelope {
+	env.TraceId = NormalizeTraceID(&traceID)
+	return env
+}
+
+// ApiErr returns the failure this envelope represents, or nil if bizCode == 0.
+func (env Envelope) ApiErr() *ApiError {
+	if env.BizCode == 0 {
+		return nil
+	}
+	code, ok := BizCodeFromCode(env.BizCode)
+	if !ok {
+		code = BizCodeInternalError
+	}
+	var detail ApiErrorDetail
+	if env.Error != nil {
+		detail = *env.Error
+	}
+	return &ApiError{
+		BizCode: code,
+		Message: env.Message,
+		Detail:  detail,
+	}
+}
+
+// JsNumber is a JavaScript number: written as an integer when it is one (1200, not 1200.0),
+// matching JSON.stringify and Rust's JsNumber.
+type JsNumber float64
+
+func (n JsNumber) Get() float64 { return float64(n) }
+
+func (n JsNumber) MarshalJSON() ([]byte, error) {
+	v := float64(n)
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return nil, fmt.Errorf("JsNumber: cannot marshal non-finite float %v", v)
+	}
+	if math.Trunc(v) == v && math.Abs(v) < 9_007_199_254_740_992.0 {
+		return strconv.AppendInt(nil, int64(v), 10), nil
+	}
+	return json.Marshal(v)
+}
+
+func (n *JsNumber) UnmarshalJSON(data []byte) error {
+	var v float64
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	*n = JsNumber(v)
+	return nil
+}
+
+// LitTrue is the literal boolean tag `true`.
+type LitTrue struct{}
+
+func (LitTrue) MarshalJSON() ([]byte, error) {
+	return []byte("true"), nil
+}
+
+func (*LitTrue) UnmarshalJSON(data []byte) error {
+	var v bool
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	if !v {
+		return fmt.Errorf("expected true")
+	}
+	return nil
+}
+
+// LitFalse is the literal boolean tag `false`.
+type LitFalse struct{}
+
+func (LitFalse) MarshalJSON() ([]byte, error) {
+	return []byte("false"), nil
+}
+
+func (*LitFalse) UnmarshalJSON(data []byte) error {
+	var v bool
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	if v {
+		return fmt.Errorf("expected false")
+	}
+	return nil
+}
+
+// WireEnumParseError is returned when parsing a wire string into a wire enum fails.
+type WireEnumParseError struct {
+	Type  string
+	Value string
+}
+
+func (e *WireEnumParseError) Error() string {
+	return fmt.Sprintf("invalid %s value: %q", e.Type, e.Value)
+}
+
+// ParseWireEnum validates s against a closed set of allowed wire enum values.
+func ParseWireEnum[E ~string](s string, allowed []E) (E, bool) {
+	if slices.Contains(allowed, E(s)) {
+		return E(s), true
+	}
+	return "", false
+}
+
+func parseEnum[E ~string](s string, allowed ...E) (E, bool) {
+	return ParseWireEnum(s, allowed)
+}
+
+// UnmarshalWireEnum decodes a JSON string and validates it through parse.
+func UnmarshalWireEnum[T ~string](data []byte, typeName string, parse func(string) (T, bool), dst *T) error {
+	var raw string
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	v, ok := parse(raw)
+	if !ok {
+		return &WireEnumParseError{Type: typeName, Value: raw}
+	}
+	*dst = v
+	return nil
+}
+
+func unmarshalWireEnum[T ~string](data []byte, typeName string, parse func(string) (T, bool), dst *T) error {
+	return UnmarshalWireEnum(data, typeName, parse, dst)
+}
+
+// NonNilSlice returns s if non-nil, otherwise an initialized empty slice so JSON marshals `[]` instead of `null`.
+func NonNilSlice[T any](s []T) []T {
+	if s == nil {
+		return []T{}
+	}
+	return s
+}
+
+// NonNilMap returns m if non-nil, otherwise an initialized empty map so JSON marshals `{}` instead of `null`.
+func NonNilMap[K comparable, V any](m map[K]V) map[K]V {
+	if m == nil {
+		return map[K]V{}
+	}
+	return m
+}
+
+// Ptr returns a pointer to a copy of v.
+//
+//go:fix inline
+func Ptr[T any](v T) *T { return new(v) }
+
+// IsNullJSON reports whether raw is empty or JSON null.
+func IsNullJSON(raw []byte) bool {
+	trimmed := bytes.TrimSpace(raw)
+	return len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null"))
+}
+
+func isNullJSON(raw []byte) bool {
+	return IsNullJSON(raw)
+}
+
+// Caller represents who may call an endpoint.
+type Caller string
+
+const (
+	CallerUser         Caller = "user"
+	CallerRemote       Caller = "remote"
+	CallerOrchestrator Caller = "orchestrator"
+	CallerSession      Caller = "session"
+)
+
+var AllCallers = []Caller{
+	CallerUser,
+	CallerRemote,
+	CallerOrchestrator,
+	CallerSession,
+}
+
+func ParseCaller(s string) (Caller, bool) {
+	return ParseWireEnum(s, AllCallers)
+}
+
+func (c Caller) Valid() bool {
+	_, ok := ParseCaller(string(c))
+	return ok
+}
+
+func (c *Caller) UnmarshalJSON(data []byte) error {
+	return unmarshalWireEnum(data, "Caller", ParseCaller, c)
+}
+
+// Endpoint describes one row of the endpoint table.
+type Endpoint struct {
+	Op     string
+	Doc    string
+	Module string
+	About  []string
+	Can    []Caller
+	DryRun string // empty when none
+	Input  string // empty when void
+	Result string // empty when void
+}
+
+// Allows reports whether caller is permitted to invoke this endpoint.
+func (e Endpoint) Allows(caller Caller) bool {
+	return slices.Contains(e.Can, caller)
+}
+
+// SubscriptionSpec describes one row of the subscription table.
+type SubscriptionSpec struct {
+	Name    string
+	Doc     string
+	Module  string
+	Can     []Caller
+	Payload string
+	Event   string
+}
+
+// Allows reports whether caller is permitted to subscribe.
+func (s SubscriptionSpec) Allows(caller Caller) bool {
+	return slices.Contains(s.Can, caller)
+}
+
+// UnmarshalStrictObject decodes data into dst disallowing unknown JSON fields and trailing data.
+func UnmarshalStrictObject(data []byte, dst any) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		return err
+	}
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		return fmt.Errorf("unexpected trailing JSON data")
+	}
+	return nil
+}
+
+// IsEmptyOrNullJSONObject reports whether raw is empty, null, or `{}`.
+func IsEmptyOrNullJSONObject(raw []byte) bool {
+	if IsNullJSON(raw) {
+		return true
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	tok, err := dec.Token()
+	if err != nil || tok != json.Delim('{') {
+		return false
+	}
+	tok, err = dec.Token()
+	if err != nil || tok != json.Delim('}') {
+		return false
+	}
+	_, err = dec.Token()
+	return err == io.EOF
+}
+
+// MergeJSONObjects concatenates the top-level fields of two JSON object byte slices.
+func MergeJSONObjects(a, b []byte) ([]byte, error) {
+	at := bytes.TrimSpace(a)
+	bt := bytes.TrimSpace(b)
+	if len(at) < 2 || at[0] != '{' || at[len(at)-1] != '}' {
+		return nil, fmt.Errorf("MergeJSONObjects: left value is not a JSON object")
+	}
+	if len(bt) < 2 || bt[0] != '{' || bt[len(bt)-1] != '}' {
+		return nil, fmt.Errorf("MergeJSONObjects: right value is not a JSON object")
+	}
+	aInner := bytes.TrimSpace(at[1 : len(at)-1])
+	bInner := bytes.TrimSpace(bt[1 : len(bt)-1])
+	if len(aInner) == 0 {
+		return bt, nil
+	}
+	if len(bInner) == 0 {
+		return at, nil
+	}
+	out := make([]byte, 0, len(aInner)+len(bInner)+3)
+	out = append(out, '{')
+	out = append(out, aInner...)
+	out = append(out, ',')
+	out = append(out, bInner...)
+	out = append(out, '}')
+	return out, nil
+}
+
+func unmarshalStrictObject(data []byte, dst any) error { return UnmarshalStrictObject(data, dst) }
+func isEmptyOrNullJSONObject(raw []byte) bool          { return IsEmptyOrNullJSONObject(raw) }
+func mergeJSONObjects(a, b []byte) ([]byte, error)     { return MergeJSONObjects(a, b) }
+
+// Generic tagged-union JSON helpers (replaces per-variant anonymous struct switches).
+
+func MarshalTagOnly[Tag ~string](tagKey string, tag Tag) ([]byte, error) {
+	k, err := json.Marshal(tagKey)
+	if err != nil {
+		return nil, err
+	}
+	v, err := json.Marshal(tag)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]byte, 0, len(k)+len(v)+3)
+	out = append(out, '{')
+	out = append(out, k...)
+	out = append(out, ':')
+	out = append(out, v...)
+	out = append(out, '}')
+	return out, nil
+}
+
+func MarshalTaggedValue[Tag ~string](tagKey string, tag Tag, payload any) ([]byte, error) {
+	head, err := MarshalTagOnly(tagKey, tag)
+	if err != nil {
+		return nil, err
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	return MergeJSONObjects(head, body)
+}
+
+func MarshalTagged[Tag ~string, P any](owner, tagKey string, tag Tag, payload *P) ([]byte, error) {
+	if payload == nil {
+		return nil, fmt.Errorf("%s(%s): nil payload", owner, tag)
+	}
+	return MarshalTaggedValue(tagKey, tag, payload)
+}
+
+func MarshalTaggedOpt[Tag ~string, P any](tagKey string, tag Tag, payload *P) ([]byte, error) {
+	if payload == nil {
+		return MarshalTagOnly(tagKey, tag)
+	}
+	return MarshalTaggedValue(tagKey, tag, payload)
+}
+
+func UnmarshalTagged[P any](data []byte, dst **P) error {
+	var v P
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	*dst = &v
+	return nil
+}
+
+func UnmarshalTypeTag[T ~string](data []byte) (T, error) {
+	var h struct {
+		Type T `json:"type"`
+	}
+	return h.Type, json.Unmarshal(data, &h)
+}
+
+func UnmarshalKindTag[T ~string](data []byte) (T, error) {
+	var h struct {
+		Kind T `json:"kind"`
+	}
+	return h.Kind, json.Unmarshal(data, &h)
+}
+
+func UnmarshalStatusTag[T ~string](data []byte) (T, error) {
+	var h struct {
+		Status T `json:"status"`
+	}
+	return h.Status, json.Unmarshal(data, &h)
+}
+
+func UnmarshalOpTag[T ~string](data []byte) (T, error) {
+	var h struct {
+		Op T `json:"op"`
+	}
+	return h.Op, json.Unmarshal(data, &h)
+}
+
+func UnmarshalTagKey[T ~string](data []byte) (T, error) {
+	var h struct {
+		Tag T `json:"tag"`
+	}
+	return h.Tag, json.Unmarshal(data, &h)
+}
+
+func UnmarshalUnderscoreTag[T ~string](data []byte) (T, error) {
+	var h struct {
+		Tag T `json:"_tag"`
+	}
+	return h.Tag, json.Unmarshal(data, &h)
+}
+
+// NativeEndpointId is the compile-time exhaustive identifier for every endpoint in NativeEndpoints.
+type NativeEndpointId int
+
+const (
+	NativeEndpointMediaInputFile NativeEndpointId = iota
+	NativeEndpointMediaInputUploadFile
+	NativeEndpointAttachmentFile
+)
+
+var AllNativeEndpointIds = []NativeEndpointId{
+	NativeEndpointMediaInputFile,
+	NativeEndpointMediaInputUploadFile,
+	NativeEndpointAttachmentFile,
+}
+
+var NativeEndpoints = []Endpoint{
+	{
+		Op:     "media.input.file",
+		Module: "media",
+		Can:    []Caller{CallerUser},
+		Input:  "MediaInputFileInput",
+		Result: "AttachmentFile",
+	},
+	{
+		Op:     "media.input.uploadFile",
+		Module: "media",
+		Can:    []Caller{CallerUser},
+		Input:  "MediaInputUploadFileInput",
+		Result: "MediaInput",
+	},
+	{
+		Op:     "attachment.file",
+		Doc:    "A kept attachment's file: its absolute path and media type.",
+		Module: "attachment",
+		Can:    []Caller{CallerUser, CallerRemote},
+		Input:  "AttachmentFileInput",
+		Result: "AttachmentFile",
+	},
+}
+
+func NativeEndpointIdFromOp(op string) (NativeEndpointId, bool) {
+	switch op {
+	case "media.input.file":
+		return NativeEndpointMediaInputFile, true
+	case "media.input.uploadFile":
+		return NativeEndpointMediaInputUploadFile, true
+	case "attachment.file":
+		return NativeEndpointAttachmentFile, true
+	default:
+		return -1, false
+	}
+}
+
+func (id NativeEndpointId) Op() string {
+	if id >= 0 && int(id) < len(NativeEndpoints) {
+		return NativeEndpoints[id].Op
+	}
+	return ""
+}
+
+func (id NativeEndpointId) Spec() Endpoint {
+	return NativeEndpoints[id]
 }

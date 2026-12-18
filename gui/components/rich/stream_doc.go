@@ -1,9 +1,18 @@
 package rich
 
 import (
+	"container/list"
+	"fmt"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
+	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
+	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/pkg/markdown"
 )
 
@@ -400,4 +409,501 @@ func (e *StreamDocEngine) Update(source string, streaming bool, useLiveFenceSlot
 		OpenFence:       openFence,
 		BytesParsed:     e.totalBytesParsed - beforeBytes,
 	}
+}
+
+const defaultStreamDocCacheSize = 256
+
+type streamDocCacheEntry struct {
+	key    string
+	engine *StreamDocEngine
+}
+
+// StreamDocEngineCache is a thread-safe bounded LRU cache of *StreamDocEngine
+// instances keyed by message/event identity so completed turns parse once and
+// streaming turns parse only the appended O(delta) tail.
+type StreamDocEngineCache struct {
+	mu      sync.Mutex
+	maxSize int
+	ll      *list.List
+	entries map[string]*list.Element
+}
+
+// NewStreamDocEngineCache allocates a bounded LRU cache of StreamDocEngine instances.
+func NewStreamDocEngineCache(maxSize int) *StreamDocEngineCache {
+	if maxSize <= 0 {
+		maxSize = defaultStreamDocCacheSize
+	}
+	return &StreamDocEngineCache{
+		maxSize: maxSize,
+		ll:      list.New(),
+		entries: make(map[string]*list.Element, min(maxSize, 64)),
+	}
+}
+
+// Get returns the cached *StreamDocEngine for key, creating one if absent and
+// evicting the least-recently-used entry when capacity is exceeded.
+func (c *StreamDocEngineCache) Get(key string, mentions, allowGenUI bool) *StreamDocEngine {
+	if key == "" {
+		return NewStreamDocEngine(mentions, allowGenUI)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if elem, ok := c.entries[key]; ok {
+		c.ll.MoveToFront(elem)
+		eng := elem.Value.(*streamDocCacheEntry).engine
+		eng.Configure(mentions, allowGenUI)
+		return eng
+	}
+	eng := NewStreamDocEngine(mentions, allowGenUI)
+	elem := c.ll.PushFront(&streamDocCacheEntry{key: key, engine: eng})
+	c.entries[key] = elem
+	for c.ll.Len() > c.maxSize {
+		oldest := c.ll.Back()
+		if oldest == nil {
+			break
+		}
+		c.ll.Remove(oldest)
+		delete(c.entries, oldest.Value.(*streamDocCacheEntry).key)
+	}
+	return eng
+}
+
+// Len returns the current number of cached engines.
+func (c *StreamDocEngineCache) Len() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.ll.Len()
+}
+
+// Clear drops all cached engines.
+func (c *StreamDocEngineCache) Clear() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ll.Init()
+	clear(c.entries)
+}
+
+var defaultStreamDocCache = NewStreamDocEngineCache(defaultStreamDocCacheSize)
+
+// CachedStreamEngine returns a cached *StreamDocEngine from the default bounded LRU cache.
+func CachedStreamEngine(key string, mentions, allowGenUI bool) *StreamDocEngine {
+	return defaultStreamDocCache.Get(key, mentions, allowGenUI)
+}
+
+var streamDocEngineIDSeq atomic.Uint64
+
+type frozenCodeKey struct {
+	blockIdx int
+	dark     bool
+	codeLen  int
+	lang     string
+}
+
+type streamHighlightState struct {
+	engineID uint64
+	frozen   map[frozenCodeKey][]widgets.CodeLine
+	live     map[int]*widgets.StreamCodeHighlighter
+}
+
+func (e *StreamDocEngine) ensureHighlightState() *streamHighlightState {
+	if e.hl == nil {
+		e.hl = &streamHighlightState{
+			engineID: streamDocEngineIDSeq.Add(1),
+		}
+	}
+	return e.hl
+}
+
+func (e *StreamDocEngine) resetHighlightState() {
+	if e.hl != nil {
+		e.hl.frozen = nil
+		e.hl.live = nil
+	}
+}
+
+// HighlightCodeBlock returns cached or incrementally-highlighted CodeLines for a StreamDocEngine
+// code fence, plus a stable StateKey so CodeBlock never hashes transient streaming code text.
+func (e *StreamDocEngine) HighlightCodeBlock(
+	blockIdx int,
+	lang, code string,
+	dark, frozen, streaming bool,
+	fallback widgets.LineHighlighter,
+) ([]widgets.CodeLine, string) {
+	if e == nil {
+		return nil, ""
+	}
+	st := e.ensureHighlightState()
+	stateKey := fmt.Sprintf("sde:%d:%d", st.engineID, blockIdx)
+
+	if frozen && !streaming {
+		fk := frozenCodeKey{blockIdx: blockIdx, dark: dark, codeLen: len(code), lang: lang}
+		if lines, ok := st.frozen[fk]; ok {
+			return lines, stateKey
+		}
+		var lines []widgets.CodeLine
+		if sh, ok := st.live[blockIdx]; ok {
+			lines = sh.Update(lang, code, dark)
+			delete(st.live, blockIdx)
+		} else if fallback != nil {
+			lines = fallback(lang, code, dark)
+		} else if lang != "" {
+			lines = widgets.ShikiHighlight(lang, code, dark)
+		}
+		if lines != nil {
+			if st.frozen == nil {
+				st.frozen = make(map[frozenCodeKey][]widgets.CodeLine, 8)
+			}
+			st.frozen[fk] = lines
+		}
+		return lines, stateKey
+	}
+
+	if lang != "" {
+		if st.live == nil {
+			st.live = make(map[int]*widgets.StreamCodeHighlighter, 2)
+		}
+		sh, ok := st.live[blockIdx]
+		if !ok {
+			sh = widgets.NewStreamCodeHighlighter(lang, dark)
+			st.live[blockIdx] = sh
+		}
+		return sh.Update(lang, code, dark), stateKey
+	}
+	return nil, stateKey
+}
+
+func renderRichCodeBlock(
+	p design.Palette,
+	eng *StreamDocEngine,
+	blockIdx int,
+	lang, code string,
+	frozen, streaming bool,
+	foldLines int,
+	props VvMarkdownProps,
+) {
+	trimmed := strings.TrimSuffix(code, "\n")
+	lines, stateKey := eng.HighlightCodeBlock(blockIdx, lang, trimmed, p.Dark, frozen, streaming, props.Highlight)
+	widgets.CodeBlock(p, widgets.CodeBlockOptions{
+		Language:        lang,
+		Code:            trimmed,
+		StateKey:        stateKey,
+		Lines:           lines,
+		Highlight:       props.Highlight,
+		ShowLineNumbers: props.Size.IsDoc(),
+		FoldLines:       foldLines,
+		OnCopy:          props.OnCodeCopy,
+	})
+}
+
+type retainedStreamBlock struct {
+	key   string
+	index int
+	block StreamDocBlock
+}
+
+type retainedStreamState struct {
+	frozen    []retainedStreamBlock
+	tail      []retainedStreamBlock
+	openFence *markdown.TrailingOpenFence
+}
+
+// VvStreamingMarkdown renders a live-streaming Markdown signal with block-level GPU widget
+// retention: completed (frozen) StreamDocEngine blocks are mounted via keyed myui.For so they
+// are built once and never torn down or re-shaped on subsequent token deltas, while only the
+// narrow active trailing block rebuilds inside a dedicated myui.Dynamic region.
+func VvStreamingMarkdown(p design.Palette, srcSig *myui.Signal[string], props VvMarkdownProps) myui.Element {
+	width := props.Width
+	if width <= 0 {
+		width = 640
+	}
+	dir := props.IssueDirectory
+	if dir == nil {
+		dir = defaultIssueDirectory
+	}
+	eng := props.StreamEngine
+	if eng == nil {
+		eng = NewStreamDocEngine(props.Mentions, props.AllowGenUI || props.AllowWidget)
+	} else {
+		eng.Configure(props.Mentions, props.AllowGenUI || props.AllowWidget)
+	}
+
+	var lastFrozenCount int
+	var cachedFrozen []retainedStreamBlock
+
+	stateMemo := myui.NewMemo(func() *retainedStreamState {
+		src := ""
+		if srcSig != nil {
+			src = srcSig.Get()
+		}
+		if strings.TrimSpace(src) == "" {
+			lastFrozenCount = 0
+			cachedFrozen = nil
+			return &retainedStreamState{}
+		}
+		upd := eng.Update(src, props.Streaming, props.Streaming)
+		blocks := upd.Document.Blocks
+		frozenEnd := 0
+		for frozenEnd < len(blocks) && blocks[frozenEnd].Frozen {
+			frozenEnd++
+		}
+		if frozenEnd != lastFrozenCount || (frozenEnd > 0 && len(cachedFrozen) != frozenEnd) {
+			next := make([]retainedStreamBlock, frozenEnd)
+			for i := range frozenEnd {
+				next[i] = retainedStreamBlock{
+					key:   fmt.Sprintf("f:%d:%d:%d", i, blocks[i].Block.Kind, blocks[i].CustomKind),
+					index: i,
+					block: blocks[i],
+				}
+			}
+			cachedFrozen = next
+			lastFrozenCount = frozenEnd
+		}
+		var tail []retainedStreamBlock
+		if frozenEnd < len(blocks) {
+			tail = make([]retainedStreamBlock, len(blocks)-frozenEnd)
+			for i := frozenEnd; i < len(blocks); i++ {
+				tail[i-frozenEnd] = retainedStreamBlock{
+					key:   fmt.Sprintf("t:%d:%d:%d", i, blocks[i].Block.Kind, blocks[i].CustomKind),
+					index: i,
+					block: blocks[i],
+				}
+			}
+		}
+		return &retainedStreamState{
+			frozen:    cachedFrozen,
+			tail:      tail,
+			openFence: upd.OpenFence,
+		}
+	})
+
+	frozenCountMemo := myui.NewMemo(func() int {
+		return len(stateMemo.Get().frozen)
+	})
+
+	seenIssues := make(map[uint32]bool)
+	taskCounter := 0
+
+	return myui.Column().Style(
+		style.Gap(props.Size.RootGapPt()),
+		style.Width(style.Percent(100)),
+	).Children(func() {
+		myui.For(
+			func() []retainedStreamBlock {
+				_ = frozenCountMemo.Get()
+				return stateMemo.Peek().frozen
+			},
+			func(item retainedStreamBlock) string { return item.key },
+			func(item retainedStreamBlock) {
+				ctx := mdRenderCtx{
+					textColor:    p.Ink,
+					isFirstBlock: item.index == 0,
+					blockIdx:     item.index,
+					frozen:       true,
+					streamEngine: eng,
+				}
+				renderStreamDocBlock(p, item.block, nil, props, dir, seenIssues, &taskCounter, width, ctx)
+			},
+		)
+		myui.Dynamic(func() {
+			st := stateMemo.Get()
+			if len(st.tail) == 0 {
+				return
+			}
+			tailSeen := make(map[uint32]bool)
+			tailTasks := taskCounter
+			for _, item := range st.tail {
+				ctx := mdRenderCtx{
+					textColor:    p.Ink,
+					isFirstBlock: item.index == 0,
+					blockIdx:     item.index,
+					frozen:       false,
+					streamEngine: eng,
+				}
+				renderStreamDocBlock(p, item.block, st.openFence, props, dir, tailSeen, &tailTasks, width, ctx)
+			}
+		})
+	})
+}
+
+// BodyLetterSpacingPt returns subtle editorial tracking for CJK+Latin prose
+// (inspired by WeChat / CLREQ readability). Headings and code spans keep 0.
+func (s VvMarkdownSize) BodyLetterSpacingPt() float32 {
+	switch s {
+	case MarkdownSizeSm:
+		return 0.2
+	case MarkdownSizeDoc:
+		return 0.35
+	default:
+		return 0.3
+	}
+}
+
+// CJKGapPt returns the purely visual inter-script gap in points for fontSize.
+func CJKGapPt(fontSize float32) float32 {
+	return cjkGapPt(fontSize)
+}
+
+func cjkGapPt(fontSize float32) float32 {
+	return max(float32(2.0), fontSize*0.18)
+}
+
+// CJKRun is one contiguous text segment emitted by SplitCJKAutospace.
+type CJKRun = cjkRun
+
+type cjkRun struct {
+	Text     string
+	PadStart bool
+}
+
+// SplitCJKAutospace splits prose at CJK<->Latin/digit boundaries without mutating underlying text.
+func SplitCJKAutospace(text string, prev rune) ([]CJKRun, rune) {
+	return splitCJKAutospace(text, prev)
+}
+
+// isCJKChar reports whether r is a CJK ideograph, Kana, or Hangul syllable.
+// Fullwidth CJK punctuation is intentionally excluded because those glyphs already
+// carry built-in half-em side bearings.
+func isCJKChar(r rune) bool {
+	return (r >= 0x4E00 && r <= 0x9FFF) ||
+		(r >= 0x3400 && r <= 0x4DBF) ||
+		(r >= 0xF900 && r <= 0xFAFF) ||
+		(r >= 0x3040 && r <= 0x30FF) ||
+		(r >= 0x31F0 && r <= 0x31FF) ||
+		(r >= 0xAC00 && r <= 0xD7AF) ||
+		(r >= 0x20000 && r <= 0x2FA1F)
+}
+
+func isLatinWordRune(r rune) bool {
+	return (r >= 'A' && r <= 'Z') ||
+		(r >= 'a' && r <= 'z') ||
+		(r >= '0' && r <= '9') ||
+		(r >= 0x00C0 && r <= 0x024F)
+}
+
+func isLatinOpen(r rune) bool {
+	return isLatinWordRune(r) || r == '$' || r == '€' || r == '£' || r == '¥'
+}
+
+func isLatinClose(r rune) bool {
+	return isLatinWordRune(r) || r == '%' || r == '‰'
+}
+
+func needsCJKGap(prev, next rune) bool {
+	if prev == 0 || next == 0 {
+		return false
+	}
+	return (isCJKChar(prev) && isLatinOpen(next)) || (isLatinClose(prev) && isCJKChar(next))
+}
+
+// splitCJKAutospace splits prose at CJK<->Latin/digit boundaries so each run can
+// receive purely visual PaddingStart without injecting Unicode spaces into the
+// underlying text (preserving exact clipboard copy and search semantics).
+func splitCJKAutospace(text string, prev rune) ([]cjkRun, rune) {
+	if text == "" {
+		return nil, prev
+	}
+	var runs []cjkRun
+	segStart := 0
+	segPad := false
+	curPrev := prev
+	for i := 0; i < len(text); {
+		r, sz := utf8.DecodeRuneInString(text[i:])
+		if r == '\n' || r == '\r' {
+			curPrev = 0
+			i += sz
+			continue
+		}
+		if needsCJKGap(curPrev, r) {
+			if i > segStart {
+				runs = append(runs, cjkRun{Text: text[segStart:i], PadStart: segPad})
+				segStart = i
+				segPad = true
+			} else {
+				segPad = true
+			}
+		}
+		curPrev = r
+		i += sz
+	}
+	if len(runs) == 0 {
+		return []cjkRun{{Text: text, PadStart: segPad}}, curPrev
+	}
+	if segStart < len(text) {
+		runs = append(runs, cjkRun{Text: text[segStart:], PadStart: segPad})
+	}
+	return runs, curPrev
+}
+
+func emitAutospacedText(text string, st inlineStyle, p design.Palette, prevRune *rune) {
+	if text == "" {
+		return
+	}
+	gap := cjkGapPt(st.fontSize)
+	if st.code {
+		if prevRune != nil && isCJKChar(*prevRune) {
+			myui.Box().Style(style.Width(gap), style.Height(1))
+		}
+		emitInlineText(text, st, p, 0)
+		if prevRune != nil {
+			*prevRune = 'a'
+		}
+		return
+	}
+	var prev rune
+	if prevRune != nil {
+		prev = *prevRune
+	}
+	runs, last := splitCJKAutospace(text, prev)
+	if prevRune != nil {
+		*prevRune = last
+	}
+	for _, run := range runs {
+		var padStart float32
+		if run.PadStart {
+			padStart = gap
+		}
+		emitInlineText(run.Text, st, p, padStart)
+	}
+}
+
+func emitInlineText(text string, st inlineStyle, p design.Palette, padStart float32) {
+	attrs := []style.Attr{
+		design.FontSans(),
+		style.FontSize(st.fontSize),
+		style.FontWeight(st.weight),
+		style.TextColor(st.color),
+	}
+	if st.lineHeight > 0 {
+		attrs = append(attrs, style.FixedLineHeight(st.lineHeight))
+	}
+	if st.letterSpacing != 0 && !st.code {
+		attrs = append(attrs, style.LetterSpacing(st.letterSpacing))
+	}
+	if !st.code {
+		attrs = append(attrs, style.FontFeatures("chws"))
+	}
+	if st.italic {
+		attrs = append(attrs, style.Italic(true))
+	}
+	if st.strike {
+		attrs = append(attrs, style.Strikethrough(true))
+	}
+	if st.code {
+		px := float32(4.5)
+		if st.isDoc {
+			px = 5.5
+		}
+		attrs = append(attrs,
+			design.FontMono(),
+			style.FontSize(max(11, st.fontSize-1.5)),
+			style.LetterSpacing(0),
+			style.TextColor(p.Ink),
+			style.Background(p.InlineCode),
+			style.Radius(4),
+			style.Padding(1, px, 1, px),
+		)
+	} else if padStart > 0 {
+		attrs = append(attrs, style.Padding(0, 0, 0, padStart))
+	}
+	myui.Text(text).Style(attrs...)
 }

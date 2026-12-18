@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"vibevalley.dev/vibevalley/pkg/agent/harness"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 // LoadError records one non-fatal plugin load failure encountered during Reload.
@@ -265,6 +266,4 @@ func (m *Manager) FormatRoster(maxEntries, maxChars int) string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
-func collapseWhitespace(s string) string {
-	return strings.Join(strings.Fields(strings.TrimSpace(s)), " ")
-}
+func collapseWhitespace(s string) string { return kitcore.CollapseWhitespace(s) }

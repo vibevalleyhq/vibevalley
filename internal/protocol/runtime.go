@@ -3,6 +3,7 @@ package protocol
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 type RuntimeQuota struct {
@@ -490,4 +491,435 @@ type RuntimeAuthLogoutResult struct {
 	Reason  string       `json:"reason,omitempty"`
 	Detail  string       `json:"detail,omitempty"`
 	Runtime *RuntimeInfo `json:"runtime,omitempty"`
+}
+
+type McpTransportKind string
+
+const (
+	McpTransportKindStreamableHttp McpTransportKind = "streamableHttp"
+)
+
+var AllMcpTransportKinds = []McpTransportKind{
+	McpTransportKindStreamableHttp,
+}
+
+func ParseMcpTransportKind(s string) (McpTransportKind, bool) {
+	return ParseWireEnum(s, AllMcpTransportKinds)
+}
+
+func (k *McpTransportKind) UnmarshalJSON(data []byte) error {
+	return unmarshalWireEnum(data, "McpTransportKind", ParseMcpTransportKind, k)
+}
+
+// McpServerTransportKind is reported for third-party host inventories and legacy install detection.
+type McpServerTransportKind string
+
+const (
+	McpServerTransportKindStdio          McpServerTransportKind = "stdio"
+	McpServerTransportKindStreamableHttp McpServerTransportKind = "streamableHttp"
+)
+
+var AllMcpServerTransportKinds = []McpServerTransportKind{
+	McpServerTransportKindStdio,
+	McpServerTransportKindStreamableHttp,
+}
+
+func ParseMcpServerTransportKind(s string) (McpServerTransportKind, bool) {
+	return ParseWireEnum(s, AllMcpServerTransportKinds)
+}
+
+func (k *McpServerTransportKind) UnmarshalJSON(data []byte) error {
+	return unmarshalWireEnum(data, "McpServerTransportKind", ParseMcpServerTransportKind, k)
+}
+
+type McpInstallStatusKind string
+
+const (
+	McpInstallStatusKindNotInstalled McpInstallStatusKind = "notInstalled"
+	McpInstallStatusKindInstalled    McpInstallStatusKind = "installed"
+	McpInstallStatusKindOutdated     McpInstallStatusKind = "outdated"
+	McpInstallStatusKindUnsupported  McpInstallStatusKind = "unsupported"
+)
+
+// McpInstallStatus is internally tagged by "kind": notInstalled | installed | outdated | unsupported.
+type McpInstallStatus struct {
+	Kind      McpInstallStatusKind    `json:"kind"`
+	Transport *McpServerTransportKind `json:"transport,omitempty"`
+	Current   *McpServerTransportKind `json:"current,omitempty"`
+	Reason    string                  `json:"reason,omitempty"`
+}
+
+func McpInstallStatusNotInstalled() McpInstallStatus {
+	return McpInstallStatus{Kind: McpInstallStatusKindNotInstalled}
+}
+
+func McpInstallStatusInstalled(transport McpServerTransportKind) McpInstallStatus {
+	return McpInstallStatus{Kind: McpInstallStatusKindInstalled, Transport: &transport}
+}
+
+func McpInstallStatusOutdated(current McpServerTransportKind, reason string) McpInstallStatus {
+	return McpInstallStatus{Kind: McpInstallStatusKindOutdated, Current: &current, Reason: reason}
+}
+
+func McpInstallStatusUnsupported(reason string) McpInstallStatus {
+	return McpInstallStatus{Kind: McpInstallStatusKindUnsupported, Reason: reason}
+}
+
+func (s McpInstallStatus) MarshalJSON() ([]byte, error) {
+	switch s.Kind {
+	case McpInstallStatusKindNotInstalled:
+		return MarshalTagOnly("kind", s.Kind)
+	case McpInstallStatusKindInstalled:
+		if s.Transport == nil {
+			return nil, fmt.Errorf("McpInstallStatus(installed): missing transport")
+		}
+		return json.Marshal(struct {
+			Kind      McpInstallStatusKind   `json:"kind"`
+			Transport McpServerTransportKind `json:"transport"`
+		}{s.Kind, *s.Transport})
+	case McpInstallStatusKindOutdated:
+		if s.Current == nil {
+			return nil, fmt.Errorf("McpInstallStatus(outdated): missing current")
+		}
+		return json.Marshal(struct {
+			Kind    McpInstallStatusKind   `json:"kind"`
+			Current McpServerTransportKind `json:"current"`
+			Reason  string                 `json:"reason"`
+		}{s.Kind, *s.Current, s.Reason})
+	case McpInstallStatusKindUnsupported:
+		return json.Marshal(struct {
+			Kind   McpInstallStatusKind `json:"kind"`
+			Reason string               `json:"reason"`
+		}{s.Kind, s.Reason})
+	default:
+		return nil, fmt.Errorf("McpInstallStatus: unknown kind %q", s.Kind)
+	}
+}
+
+func (s *McpInstallStatus) UnmarshalJSON(data []byte) error {
+	type alias McpInstallStatus
+	var raw alias
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	switch raw.Kind {
+	case McpInstallStatusKindNotInstalled:
+		*s = McpInstallStatus{Kind: raw.Kind}
+	case McpInstallStatusKindInstalled:
+		if raw.Transport == nil {
+			return fmt.Errorf("McpInstallStatus(installed): missing transport")
+		}
+		*s = McpInstallStatus{Kind: raw.Kind, Transport: raw.Transport}
+	case McpInstallStatusKindOutdated:
+		if raw.Current == nil {
+			return fmt.Errorf("McpInstallStatus(outdated): missing current")
+		}
+		*s = McpInstallStatus{Kind: raw.Kind, Current: raw.Current, Reason: raw.Reason}
+	case McpInstallStatusKindUnsupported:
+		*s = McpInstallStatus{Kind: raw.Kind, Reason: raw.Reason}
+	default:
+		return fmt.Errorf("McpInstallStatus: unknown kind %q", raw.Kind)
+	}
+	return nil
+}
+
+type McpHostInfo struct {
+	Id             McpHostId        `json:"id"`
+	Label          string           `json:"label"`
+	Installed      bool             `json:"installed"`
+	ConfigPath     *string          `json:"configPath,omitempty"`
+	ProjectRelPath *string          `json:"projectRelPath,omitempty"`
+	Status         McpInstallStatus `json:"status"`
+	SupportsHttp   bool             `json:"supportsHttp"`
+	HttpSnippet    *string          `json:"httpSnippet,omitempty"`
+}
+
+type McpListInput struct {
+	RepoPath *string `json:"repoPath,omitempty"`
+}
+
+type McpListResult struct {
+	ServerName        string        `json:"serverName"`
+	HttpUrl           *string       `json:"httpUrl,omitempty"`
+	RepoPath          *string       `json:"repoPath,omitempty"`
+	LegacyGlobalHosts *[]McpHostId  `json:"legacyGlobalHosts,omitempty"`
+	Hosts             []McpHostInfo `json:"hosts"`
+}
+
+func (r McpListResult) MarshalJSON() ([]byte, error) {
+	type alias McpListResult
+	cp := alias(r)
+	cp.Hosts = NonNilSlice(cp.Hosts)
+	return json.Marshal(cp)
+}
+
+type McpInstallInput struct {
+	Host       McpHostId `json:"host"`
+	RepoPath   *string   `json:"repoPath,omitempty"`
+	GitExclude *bool     `json:"gitExclude,omitempty"`
+}
+
+type McpUninstallInput struct {
+	Host                McpHostId `json:"host"`
+	RepoPath            *string   `json:"repoPath,omitempty"`
+	CleanupLegacyGlobal *bool     `json:"cleanupLegacyGlobal,omitempty"`
+}
+
+type McpServerEntry struct {
+	Host       McpHostId              `json:"host"`
+	Name       string                 `json:"name"`
+	Transport  McpServerTransportKind `json:"transport"`
+	Command    *string                `json:"command,omitempty"`
+	Args       []string               `json:"args"`
+	Env        map[string]string      `json:"env"`
+	Url        *string                `json:"url,omitempty"`
+	Headers    map[string]string      `json:"headers"`
+	Enabled    bool                   `json:"enabled"`
+	ConfigPath string                 `json:"configPath"`
+}
+
+func (e McpServerEntry) MarshalJSON() ([]byte, error) {
+	type alias McpServerEntry
+	cp := alias(e)
+	cp.Args = NonNilSlice(cp.Args)
+	cp.Env = NonNilMap(cp.Env)
+	cp.Headers = NonNilMap(cp.Headers)
+	return json.Marshal(cp)
+}
+
+type McpServerListInput struct {
+	Host McpHostId `json:"host"`
+}
+
+type McpServerListResult struct {
+	Host       McpHostId        `json:"host"`
+	ConfigPath *string          `json:"configPath,omitempty"`
+	Servers    []McpServerEntry `json:"servers"`
+}
+
+func (r McpServerListResult) MarshalJSON() ([]byte, error) {
+	type alias McpServerListResult
+	cp := alias(r)
+	cp.Servers = NonNilSlice(cp.Servers)
+	return json.Marshal(cp)
+}
+
+type McpServerSaveInput struct {
+	Host         McpHostId              `json:"host"`
+	PreviousName *string                `json:"previousName,omitempty"`
+	Name         string                 `json:"name"`
+	Transport    McpServerTransportKind `json:"transport"`
+	Command      *string                `json:"command,omitempty"`
+	Args         []string               `json:"args"`
+	Env          map[string]string      `json:"env"`
+	Url          *string                `json:"url,omitempty"`
+	Headers      map[string]string      `json:"headers"`
+	Enabled      bool                   `json:"enabled"`
+}
+
+func (i McpServerSaveInput) MarshalJSON() ([]byte, error) {
+	type alias McpServerSaveInput
+	cp := alias(i)
+	cp.Args = NonNilSlice(cp.Args)
+	cp.Env = NonNilMap(cp.Env)
+	cp.Headers = NonNilMap(cp.Headers)
+	return json.Marshal(cp)
+}
+
+type McpServerToggleInput struct {
+	Host    McpHostId `json:"host"`
+	Name    string    `json:"name"`
+	Enabled bool      `json:"enabled"`
+}
+
+type McpServerRemoveInput struct {
+	Host McpHostId `json:"host"`
+	Name string    `json:"name"`
+}
+
+type McpHostId string
+
+const (
+	McpHostIdAntigravity McpHostId = "antigravity"
+	McpHostIdClaude      McpHostId = "claude"
+	McpHostIdCodex       McpHostId = "codex"
+	McpHostIdCursor      McpHostId = "cursor"
+	McpHostIdPi          McpHostId = "pi"
+)
+
+var AllMcpHostIds = []McpHostId{
+	McpHostIdAntigravity,
+	McpHostIdClaude,
+	McpHostIdCodex,
+	McpHostIdCursor,
+	McpHostIdPi,
+}
+
+func ParseMcpHostId(s string) (McpHostId, bool) {
+	return ParseWireEnum(s, AllMcpHostIds)
+}
+
+func (h *McpHostId) UnmarshalJSON(data []byte) error {
+	return unmarshalWireEnum(data, "McpHostId", ParseMcpHostId, h)
+}
+
+// LocalMachineId is the machine id for the execution host co-located in the control plane process.
+const LocalMachineId = "local"
+
+type MachinePlatform string
+
+const (
+	MachinePlatformMacos     MachinePlatform = "macos"
+	MachinePlatformLinux     MachinePlatform = "linux"
+	MachinePlatformContainer MachinePlatform = "container"
+	MachinePlatformOther     MachinePlatform = "other"
+)
+
+var AllMachinePlatforms = []MachinePlatform{
+	MachinePlatformMacos,
+	MachinePlatformLinux,
+	MachinePlatformContainer,
+	MachinePlatformOther,
+}
+
+func ParseMachinePlatform(s string) (MachinePlatform, bool) {
+	return ParseWireEnum(s, AllMachinePlatforms)
+}
+
+func (p *MachinePlatform) UnmarshalJSON(data []byte) error {
+	return unmarshalWireEnum(data, "MachinePlatform", ParseMachinePlatform, p)
+}
+
+type MachineStatus string
+
+const (
+	MachineStatusOnline   MachineStatus = "online"
+	MachineStatusOffline  MachineStatus = "offline"
+	MachineStatusDraining MachineStatus = "draining"
+)
+
+var AllMachineStatuses = []MachineStatus{
+	MachineStatusOnline,
+	MachineStatusOffline,
+	MachineStatusDraining,
+}
+
+func ParseMachineStatus(s string) (MachineStatus, bool) {
+	return ParseWireEnum(s, AllMachineStatuses)
+}
+
+func (s *MachineStatus) UnmarshalJSON(data []byte) error {
+	return unmarshalWireEnum(data, "MachineStatus", ParseMachineStatus, s)
+}
+
+type RuntimeRefParseErrorKind string
+
+const (
+	RuntimeRefParseErrorInvalidFormat  RuntimeRefParseErrorKind = "invalid_format"
+	RuntimeRefParseErrorEmptyMachineId RuntimeRefParseErrorKind = "empty_machine_id"
+	RuntimeRefParseErrorEmptyRuntimeId RuntimeRefParseErrorKind = "empty_runtime_id"
+)
+
+type RuntimeRefParseError struct {
+	Kind RuntimeRefParseErrorKind
+	Raw  string
+}
+
+func (e *RuntimeRefParseError) Error() string {
+	switch e.Kind {
+	case RuntimeRefParseErrorEmptyMachineId:
+		return fmt.Sprintf("runtime ref `%s` has an empty machine_id", e.Raw)
+	case RuntimeRefParseErrorEmptyRuntimeId:
+		return fmt.Sprintf("runtime ref `%s` has an empty runtime_id", e.Raw)
+	default:
+		return fmt.Sprintf("runtime ref `%s` must be formatted as `<machine_id>/<runtime_id>`", e.Raw)
+	}
+}
+
+// RuntimeRef is a composite routing target `<machine_id>/<runtime_id>`.
+type RuntimeRef struct {
+	MachineId string `json:"machineId"`
+	RuntimeId string `json:"runtimeId"`
+}
+
+func NewRuntimeRef(machineId, runtimeId string) RuntimeRef {
+	return RuntimeRef{MachineId: machineId, RuntimeId: runtimeId}
+}
+
+func LocalRuntimeRef(runtimeId string) RuntimeRef {
+	return NewRuntimeRef(LocalMachineId, runtimeId)
+}
+
+func ParseRuntimeRef(raw string) (RuntimeRef, error) {
+	machineId, runtimeId, ok := strings.Cut(raw, "/")
+	if !ok || strings.Contains(runtimeId, "/") {
+		return RuntimeRef{}, &RuntimeRefParseError{Kind: RuntimeRefParseErrorInvalidFormat, Raw: raw}
+	}
+	machineId = strings.TrimSpace(machineId)
+	runtimeId = strings.TrimSpace(runtimeId)
+	if machineId == "" {
+		return RuntimeRef{}, &RuntimeRefParseError{Kind: RuntimeRefParseErrorEmptyMachineId, Raw: raw}
+	}
+	if runtimeId == "" {
+		return RuntimeRef{}, &RuntimeRefParseError{Kind: RuntimeRefParseErrorEmptyRuntimeId, Raw: raw}
+	}
+	return RuntimeRef{MachineId: machineId, RuntimeId: runtimeId}, nil
+}
+
+func (r RuntimeRef) IsLocal() bool  { return r.MachineId == LocalMachineId }
+func (r RuntimeRef) String() string { return r.MachineId + "/" + r.RuntimeId }
+
+type MachineRuntimeSummary struct {
+	Id           string              `json:"id"`
+	Label        string              `json:"label"`
+	Models       []ModelEntry        `json:"models"`
+	Capabilities []RuntimeCapability `json:"capabilities"`
+	Available    bool                `json:"available"`
+}
+
+func (s MachineRuntimeSummary) MarshalJSON() ([]byte, error) {
+	type alias MachineRuntimeSummary
+	cp := alias(s)
+	cp.Models = NonNilSlice(cp.Models)
+	cp.Capabilities = NonNilSlice(cp.Capabilities)
+	return json.Marshal(cp)
+}
+
+type MachineInfo struct {
+	Id         string                  `json:"id"`
+	Name       string                  `json:"name"`
+	Platform   MachinePlatform         `json:"platform"`
+	Status     MachineStatus           `json:"status"`
+	Here       bool                    `json:"here"`
+	Ephemeral  bool                    `json:"ephemeral"`
+	JoinedAt   int64                   `json:"joinedAt"`
+	LastSeenAt *int64                  `json:"lastSeenAt,omitempty"`
+	Runtimes   []MachineRuntimeSummary `json:"runtimes"`
+}
+
+func (m MachineInfo) MarshalJSON() ([]byte, error) {
+	type alias MachineInfo
+	cp := alias(m)
+	cp.Runtimes = NonNilSlice(cp.Runtimes)
+	return json.Marshal(cp)
+}
+
+type MachineExecInput struct {
+	MachineId string  `json:"machineId"`
+	Command   string  `json:"command"`
+	Cwd       *string `json:"cwd,omitempty"`
+	TimeoutMs *int64  `json:"timeoutMs,omitempty"`
+	SessionId *string `json:"sessionId,omitempty"`
+}
+
+type MachineExecResult struct {
+	MachineId  string `json:"machineId"`
+	Command    string `json:"command"`
+	Cwd        string `json:"cwd"`
+	Stdout     string `json:"stdout"`
+	Stderr     string `json:"stderr"`
+	ExitCode   int    `json:"exitCode"`
+	DurationMs int64  `json:"durationMs"`
+	TimedOut   bool   `json:"timedOut,omitempty"`
+	Truncated  bool   `json:"truncated,omitempty"`
 }

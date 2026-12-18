@@ -1,9 +1,14 @@
 package core
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
+	"math"
+	"os"
+	"sync"
 )
 
 // FileChangeKind describes how a file changed.
@@ -52,9 +57,11 @@ type PermissionDecision struct {
 	Message *string
 }
 
-func AllowOnce() PermissionDecision             { return PermissionDecision{Kind: DecisionAllowOnce} }
-func AllowAlways() PermissionDecision           { return PermissionDecision{Kind: DecisionAllowAlways} }
-func Deny(message *string) PermissionDecision   { return PermissionDecision{Kind: DecisionDeny, Message: message} }
+func AllowOnce() PermissionDecision   { return PermissionDecision{Kind: DecisionAllowOnce} }
+func AllowAlways() PermissionDecision { return PermissionDecision{Kind: DecisionAllowAlways} }
+func Deny(message *string) PermissionDecision {
+	return PermissionDecision{Kind: DecisionDeny, Message: message}
+}
 
 func (d PermissionDecision) MarshalJSON() ([]byte, error) {
 	switch d.Kind {
@@ -714,4 +721,608 @@ func derefStr(s *string) string {
 		return ""
 	}
 	return *s
+}
+
+const (
+	tailReadBytes     int64 = 64 * 1024
+	writerBufCapacity       = 16 * 1024
+	recorderVersion         = "vibevalley-oar/0.1.0"
+)
+
+// RecordHeader summarizes metadata from an oar-voyage/3 file header.
+type RecordHeader struct {
+	Format    string  `json:"format"`
+	Runtime   string  `json:"runtime"`
+	Model     *string `json:"model"`
+	Cwd       string  `json:"cwd"`
+	SessionID string  `json:"sessionId"`
+	StartedAt uint64  `json:"startedAt"`
+	Recorder  string  `json:"recorder"`
+}
+
+// RecordFile is an opened append-only JSONL voyage file ready for Recorder.
+type RecordFile struct {
+	Path      string
+	file      *os.File
+	Last      *uint64
+	HasHeader bool
+}
+
+func recoverLastSeq(file *os.File, size int64) (*uint64, error) {
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return nil, IoError(err.Error())
+	}
+	if _, err := NewVoyageReader(file); err != nil {
+		return nil, err
+	}
+	start := max(size-tailReadBytes, 0)
+	if _, err := file.Seek(start, io.SeekStart); err != nil {
+		return nil, IoError(err.Error())
+	}
+	buf, err := io.ReadAll(file)
+	if err != nil {
+		return nil, IoError(err.Error())
+	}
+	trimmed := bytes.TrimRight(buf, "\n\r \t")
+	if len(trimmed) == 0 {
+		return nil, nil
+	}
+	_, after, ok := bytes.CutLast(trimmed, []byte{'\n'})
+	if ok {
+		lastLine := after
+		var rec VoyageRecord
+		if err := json.Unmarshal(lastLine, &rec); err == nil && rec.Seq <= math.MaxInt64 && len(bytes.TrimSpace([]byte(rec.SessionID))) > 0 {
+			seq := rec.Seq
+			return &seq, nil
+		}
+	} else if start == 0 {
+		// Entire file is a single non-empty line, already validated as header.
+		return nil, nil
+	}
+
+	// Fallback when the trailing line exceeds tailReadBytes or tail parse fails.
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return nil, IoError(err.Error())
+	}
+	reader, err := NewVoyageReader(file)
+	if err != nil {
+		return nil, err
+	}
+	var last *uint64
+	for {
+		rec, err := reader.Read()
+		if err != nil {
+			return nil, err
+		}
+		if rec == nil {
+			break
+		}
+		seq := rec.Seq
+		last = &seq
+	}
+	return last, nil
+}
+
+// OpenRecordFile opens or creates a 0600 oar-voyage/3 file for appending.
+func OpenRecordFile(path string) (*RecordFile, error) {
+	if path == "" {
+		return nil, nil
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0o600)
+	if err != nil {
+		return nil, IoError(fmt.Sprintf("%s: %v", path, err))
+	}
+	info, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return nil, IoError(err.Error())
+	}
+	size := info.Size()
+	hasHeader := size != 0
+	var last *uint64
+	if hasHeader {
+		last, err = recoverLastSeq(f, size)
+		if err != nil {
+			_ = f.Close()
+			return nil, err
+		}
+		if _, err := f.Seek(0, io.SeekEnd); err != nil {
+			_ = f.Close()
+			return nil, IoError(err.Error())
+		}
+	}
+	return &RecordFile{
+		Path:      path,
+		file:      f,
+		Last:      last,
+		HasHeader: hasHeader,
+	}, nil
+}
+
+type syncBufWriter struct {
+	mu  sync.Mutex
+	buf *bufio.Writer
+	f   *os.File
+}
+
+func (w *syncBufWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.buf.Write(p)
+}
+
+func (w *syncBufWriter) Flush() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.buf.Flush()
+}
+
+func (w *syncBufWriter) Close() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	flushErr := w.buf.Flush()
+	closeErr := w.f.Close()
+	if flushErr != nil {
+		return flushErr
+	}
+	return closeErr
+}
+
+func shouldFlushRecord(rec *VoyageRecord) bool {
+	if rec.Kind == VoyageControl {
+		return true
+	}
+	if rec.FrameType == "turn_ended" || rec.FrameType == "exited" {
+		return true
+	}
+	for _, ev := range rec.Events {
+		if k, ok := getStringField(decodeJSONObj(ev), "kind"); ok && (k == "turn_ended" || k == "exited") {
+			return true
+		}
+	}
+	for i := range rec.NativeEvents {
+		t := rec.NativeEvents[i].Kind.Type
+		if t == EventTurnFinished || t == EventSessionEnded {
+			return true
+		}
+	}
+	return false
+}
+
+// Recorder buffers and appends VoyageRecords to a RecordFile.
+type Recorder struct {
+	path   string
+	file   *RecordFile
+	buf    *syncBufWriter
+	writer *VoyageWriter
+	header VoyageHeader
+	base   uint64
+}
+
+func StartRecorder(file *RecordFile, runtime, sessionID, cwd string, model *string) *Recorder {
+	if file == nil {
+		return nil
+	}
+	var base uint64
+	if file.Last != nil {
+		base = *file.Last + 1
+	}
+	hdr := NewVoyageHeader(runtime, sessionID, NowMs())
+	hdr.Metadata["cwd"] = cwd
+	if model != nil {
+		hdr.Metadata["model"] = *model
+	}
+	hdr.Metadata["recorder"] = recorderVersion
+	return &Recorder{
+		path:   file.Path,
+		file:   file,
+		header: hdr,
+		base:   base,
+	}
+}
+
+func (r *Recorder) Path() string { return r.path }
+func (r *Recorder) Base() uint64 { return r.base }
+
+func (r *Recorder) Flush() error {
+	if r.buf != nil {
+		if err := r.buf.Flush(); err != nil {
+			return IoError(err.Error())
+		}
+	}
+	return nil
+}
+
+func (r *Recorder) Close() error {
+	if r.buf != nil {
+		err := r.buf.Close()
+		r.buf = nil
+		r.writer = nil
+		if err != nil {
+			return IoError(err.Error())
+		}
+		return nil
+	}
+	if r.file != nil && r.file.file != nil {
+		err := r.file.file.Close()
+		r.file = nil
+		if err != nil {
+			return IoError(err.Error())
+		}
+	}
+	return nil
+}
+
+func (r *Recorder) Write(rec *VoyageRecord) error {
+	if r.file != nil {
+		rf := r.file
+		r.file = nil
+		sb := &syncBufWriter{
+			buf: bufio.NewWriterSize(rf.file, writerBufCapacity),
+			f:   rf.file,
+		}
+		var w *VoyageWriter
+		if rf.HasHeader {
+			w = newVoyageWriterExisting(sb, rf.Last)
+		} else {
+			var err error
+			w, err = NewVoyageWriter(sb, r.header)
+			if err != nil {
+				_ = sb.Close()
+				return err
+			}
+		}
+		r.buf = sb
+		r.writer = w
+	}
+	persisted := rec.Clone()
+	persisted.Seq += r.base
+	persisted.TraceID = NormalizeTraceID(persisted.TraceID)
+	if err := r.writer.Write(&persisted); err != nil {
+		return err
+	}
+	if shouldFlushRecord(rec) {
+		return r.Flush()
+	}
+	return nil
+}
+
+// ReadSessionRecords reads records in [base, base+count) from path and rebases their seq to 0.
+func ReadSessionRecords(path string, base, count uint64) []VoyageRecord {
+	if count == 0 {
+		return nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = f.Close() }()
+	reader, err := NewVoyageReader(f)
+	if err != nil {
+		return nil
+	}
+	end := satAdd(base, count)
+	var out []VoyageRecord
+	for {
+		rec, err := reader.Read()
+		if err != nil || rec == nil {
+			break
+		}
+		if rec.Seq >= base && rec.Seq < end {
+			rec.Seq -= base
+			out = append(out, *rec)
+		}
+	}
+	return out
+}
+
+// ReadRecordWithHeader reads a JSONL record file written via SessionOptions.RecordTo.
+func ReadRecordWithHeader(path string) (*RecordHeader, []Event, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, nil, IoError(err.Error())
+	}
+	defer func() { _ = f.Close() }()
+	reader, err := NewVoyageReader(f)
+	if err != nil {
+		return nil, nil, err
+	}
+	var events []Event
+	for {
+		row, err := reader.Read()
+		if err != nil {
+			return nil, nil, err
+		}
+		if row == nil {
+			break
+		}
+		events = append(events, row.NativeEvents...)
+	}
+	h := reader.Header
+	var model *string
+	if m, ok := h.Metadata["model"]; ok {
+		model = &m
+	}
+	hdr := &RecordHeader{
+		Format:    h.Format,
+		Runtime:   h.Runtime,
+		Model:     model,
+		Cwd:       h.Metadata["cwd"],
+		SessionID: h.SessionID,
+		StartedAt: h.CreatedAt,
+		Recorder:  h.Metadata["recorder"],
+	}
+	return hdr, events, nil
+}
+
+// ReadRecord reads only the native events from a JSONL record file.
+func ReadRecord(path string) ([]Event, error) {
+	_, events, err := ReadRecordWithHeader(path)
+	return events, err
+}
+
+// ContextWindowUsage summarizes the latest known context window occupancy for a session.
+type ContextWindowUsage struct {
+	Tokens        uint64  `json:"tokens"`
+	ContextWindow uint64  `json:"contextWindow"`
+	Percent       float64 `json:"percent"`
+}
+
+// ReadContextWindow returns the latest context-window reading for sess, or nil if unknown.
+func ReadContextWindow(sess Session) *ContextWindowUsage {
+	if sess == nil {
+		return nil
+	}
+	if cs, ok := sess.(*CoreSession); ok {
+		cs.core.mu.Lock()
+		pair := cs.core.state.Billing.Meter.LastContextPair
+		cs.core.mu.Unlock()
+		if pair != nil && pair[1] > 0 {
+			return &ContextWindowUsage{
+				Tokens:        pair[0],
+				ContextWindow: pair[1],
+				Percent:       float64(pair[0]) / float64(pair[1]) * 100.0,
+			}
+		}
+	}
+	return nil
+}
+
+// SetRetainedBytes configures the in-memory payload byte cap for retained records and events.
+// A limit of 0 leaves the ring buffers untrimmed; live subscribers and disk RecordTo files always
+// receive full un-elided payloads before older in-memory frames are elided.
+func (c *SessionCore) SetRetainedBytes(limit uint64) {
+	c.mu.Lock()
+	c.state.Recording.RetainedBytes = limit
+	if limit > 0 {
+		c.state.Recording.elideToLimit()
+		elideEventRing(&c.state.EventHub, limit)
+	}
+	c.mu.Unlock()
+}
+
+// UpdateContextWindow records a fresh native context-window reading (usedTokens, windowTokens)
+// onto the root session billing meter and emits a voyage usage record so ContextUsage() reflects it.
+func (c *SessionCore) UpdateContextWindow(usedTokens, windowTokens uint64) {
+	if windowTokens == 0 {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.state.Lifecycle.Ended {
+		return
+	}
+	pair := [2]uint64{usedTokens, windowTokens}
+	c.state.Billing.Meter.LastContextPair = &pair
+
+	pct := float64(usedTokens) / float64(windowTokens) * 100.0
+	rec := NewVoyageRecord(VoyageFrame, c.SessionID(), NowMs())
+	rec.FrameType = "context_readback"
+	rec.Events = append(rec.Events, mustJSON(struct {
+		Kind  string `json:"kind"`
+		Usage struct {
+			Context struct {
+				Tokens        uint64  `json:"tokens"`
+				ContextWindow uint64  `json:"contextWindow"`
+				Percent       float64 `json:"percent"`
+			} `json:"context"`
+		} `json:"usage"`
+	}{
+		Kind: "usage",
+		Usage: struct {
+			Context struct {
+				Tokens        uint64  `json:"tokens"`
+				ContextWindow uint64  `json:"contextWindow"`
+				Percent       float64 `json:"percent"`
+			} `json:"context"`
+		}{
+			Context: struct {
+				Tokens        uint64  `json:"tokens"`
+				ContextWindow uint64  `json:"contextWindow"`
+				Percent       float64 `json:"percent"`
+			}{
+				Tokens:        usedTokens,
+				ContextWindow: windowTokens,
+				Percent:       pct,
+			},
+		},
+	}))
+	c.recordLocked(rec)
+}
+
+func (rs *RecordState) pushRetainedRecord(rec VoyageRecord) {
+	rs.RecordHub.push(rec)
+	if rs.RetainedBytes > 0 {
+		rs.elideToLimit()
+	}
+}
+
+func (c *SessionCore) pushRetainedEventLocked(ev Event) {
+	c.state.EventHub.push(ev)
+	if c.state.Recording.RetainedBytes > 0 {
+		elideEventRing(&c.state.EventHub, c.state.Recording.RetainedBytes)
+	}
+}
+
+func recordPayloadBytes(rec *VoyageRecord) uint64 {
+	if rec.Elided {
+		return 0
+	}
+	size := uint64(len(rec.Raw))
+	for _, ev := range rec.Events {
+		obj := decodeJSONObj(ev)
+		if obj == nil {
+			continue
+		}
+		k, _ := getStringField(obj, "kind")
+		switch k {
+		case "tool_call_started", "tool_call_input", "tool_call_input_delta", "tool_call_progress", "tool_call_ended":
+			size += uint64(len(ev))
+		}
+	}
+	for i := range rec.NativeEvents {
+		size += eventPayloadBytes(&rec.NativeEvents[i])
+	}
+	return size
+}
+
+func elideVoyageEvent(raw json.RawMessage) json.RawMessage {
+	obj := decodeJSONObj(raw)
+	if obj == nil {
+		return raw
+	}
+	k, _ := getStringField(obj, "kind")
+	switch k {
+	case "tool_call_started":
+		delete(obj, "input")
+		return mustJSON(obj)
+	case "tool_call_input":
+		obj["input"] = json.RawMessage(`""`)
+		return mustJSON(obj)
+	case "tool_call_input_delta":
+		obj["delta"] = json.RawMessage(`""`)
+		return mustJSON(obj)
+	case "tool_call_progress":
+		delete(obj, "output")
+		delete(obj, "outputDelta")
+		return mustJSON(obj)
+	case "tool_call_ended":
+		delete(obj, "content")
+		return mustJSON(obj)
+	default:
+		return raw
+	}
+}
+
+func elideEventInPlace(ev *Event) {
+	if ev.Elided {
+		return
+	}
+	switch ev.Kind.Type {
+	case EventToolCallStarted, EventToolCallInput:
+		ev.Kind.Input = nil
+		ev.Elided = true
+	case EventToolCallInputDelta:
+		ev.Kind.Delta = ""
+		ev.Elided = true
+	case EventToolCallFinished:
+		ev.Kind.Output = ""
+		ev.Elided = true
+	case EventToolImages:
+		ev.Kind.Images = nil
+		ev.Elided = true
+	}
+}
+
+func eventPayloadBytes(ev *Event) uint64 {
+	if ev.Elided {
+		return 0
+	}
+	switch ev.Kind.Type {
+	case EventToolCallStarted, EventToolCallInput:
+		return uint64(len(ev.Kind.Input))
+	case EventToolCallInputDelta:
+		return uint64(len(ev.Kind.Delta))
+	case EventToolCallFinished:
+		return uint64(len(ev.Kind.Output))
+	case EventToolImages:
+		var n uint64
+		for _, img := range ev.Kind.Images {
+			n += uint64(len(img.Data))
+		}
+		return n
+	default:
+		return 0
+	}
+}
+
+func (rs *RecordState) elideToLimit() {
+	items := rs.RecordHub.items
+	if len(items) <= 1 {
+		return
+	}
+	newestFrame := -1
+	var held uint64
+	sizes := make([]uint64, len(items))
+	for i := range items {
+		if items[i].Kind == VoyageFrame {
+			newestFrame = i
+			sz := recordPayloadBytes(&items[i])
+			sizes[i] = sz
+			held += sz
+		}
+	}
+	if newestFrame <= 0 || held <= rs.RetainedBytes {
+		return
+	}
+	for i := 0; i < newestFrame && held > rs.RetainedBytes; i++ {
+		if items[i].Kind != VoyageFrame || items[i].Elided {
+			continue
+		}
+		items[i].Raw = nil
+		items[i].Elided = true
+		for j := range items[i].Events {
+			items[i].Events[j] = elideVoyageEvent(items[i].Events[j])
+		}
+		for j := range items[i].NativeEvents {
+			elideEventInPlace(&items[i].NativeEvents[j])
+		}
+		if held >= sizes[i] {
+			held -= sizes[i]
+		} else {
+			held = 0
+		}
+	}
+}
+
+func elideEventRing(ring *ringBuffer[Event], limit uint64) {
+	items := ring.items
+	if len(items) <= 1 {
+		return
+	}
+	var held uint64
+	sizes := make([]uint64, len(items))
+	newest := -1
+	for i := range items {
+		sz := eventPayloadBytes(&items[i])
+		if sz > 0 {
+			newest = i
+			sizes[i] = sz
+			held += sz
+		}
+	}
+	if newest <= 0 || held <= limit {
+		return
+	}
+	for i := 0; i < newest && held > limit; i++ {
+		if sizes[i] == 0 {
+			continue
+		}
+		elideEventInPlace(&items[i])
+		if held >= sizes[i] {
+			held -= sizes[i]
+		} else {
+			held = 0
+		}
+	}
 }

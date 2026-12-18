@@ -19,6 +19,7 @@ import (
 
 	"uuid"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	kitnet "vibevalley.dev/vibevalley/pkg/net"
 )
 
@@ -425,13 +426,7 @@ func weixinInboundOf(updates *weixinUpdatesResp) []connectorInbound {
 	return out
 }
 
-func utf16Len(s string) int {
-	n := 0
-	for _, r := range s {
-		n += utf16.RuneLen(r)
-	}
-	return n
-}
+func utf16Len(s string) int { return kitcore.UTF16Len(s) }
 
 // utf16PrefixByteOffset returns the byte index in s whose prefix fits within maxUnits UTF-16 code units.
 func utf16PrefixByteOffset(s string, maxUnits int) int {

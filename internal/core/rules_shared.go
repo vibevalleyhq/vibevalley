@@ -1,6 +1,8 @@
 package core
 
 import (
+	"encoding/json"
+	"fmt"
 	"math"
 	"regexp"
 	"strconv"
@@ -566,4 +568,419 @@ func midpointKey(a, b string) string {
 		remA = a[1:]
 	}
 	return string(keyDigitAt(lo)) + midpointKey(remA, "")
+}
+
+type LinkInvariantErrorKind int
+
+const (
+	LinkErrEmptyId LinkInvariantErrorKind = iota
+	LinkErrSelfLink
+	LinkErrInvalidDirection
+	LinkErrAgentRequiresReason
+	LinkErrAgentCannotBindSystemSlot
+	LinkErrHardBlockerForbidden
+)
+
+type LinkInvariantError struct {
+	Kind     LinkInvariantErrorKind
+	Side     string
+	Entity   protocol.EntityKind
+	Id       string
+	Source   protocol.EntityKind
+	Relation protocol.RelationKind
+	Target   protocol.EntityKind
+	RawKind  string
+}
+
+func (e *LinkInvariantError) Error() string {
+	switch e.Kind {
+	case LinkErrEmptyId:
+		return fmt.Sprintf("%s %s id must not be empty", e.Side, e.Entity)
+	case LinkErrSelfLink:
+		return fmt.Sprintf("entity cannot link to itself (%s:%s)", e.Entity, e.Id)
+	case LinkErrInvalidDirection:
+		return fmt.Sprintf("invalid relation direction %s --[%s]--> %s", e.Source, e.Relation, e.Target)
+	case LinkErrAgentRequiresReason:
+		return fmt.Sprintf("agent-discovered %s link requires a non-empty reason", e.Relation)
+	case LinkErrAgentCannotBindSystemSlot:
+		return fmt.Sprintf("agent discovery cannot bind internal slot relation %s", e.Relation)
+	case LinkErrHardBlockerForbidden:
+		return fmt.Sprintf("agent discovery cannot infer hard blocker relation `%s`", e.RawKind)
+	default:
+		return "link invariant error"
+	}
+}
+
+type CanonicalLink struct {
+	Source    protocol.EntityRef
+	Kind      protocol.RelationKind
+	Target    protocol.EntityRef
+	Origin    protocol.LinkOrigin
+	Reason    *string
+	CreatedBy string
+	CreatedAt int64
+}
+
+func NormalizeEntityPair(a, b protocol.EntityRef) (protocol.EntityRef, protocol.EntityRef) {
+	ka, ia := string(a.Kind), a.ID
+	kb, ib := string(b.Kind), b.ID
+	if ka < kb || (ka == kb && ia <= ib) {
+		return a, b
+	}
+	return b, a
+}
+
+func RejectHardBlockerRelationName(rawKind string) error {
+	norm := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(rawKind)), "-", "_")
+	switch norm {
+	case "blocked_by", "blockedby", "blocks", "blocker", "parent", "child":
+		return &LinkInvariantError{Kind: LinkErrHardBlockerForbidden, RawKind: strings.TrimSpace(rawKind)}
+	}
+	return nil
+}
+
+func cleanEntityRef(r protocol.EntityRef, side string) (protocol.EntityRef, error) {
+	trimmed := strings.TrimSpace(r.ID)
+	if trimmed == "" {
+		return protocol.EntityRef{}, &LinkInvariantError{Kind: LinkErrEmptyId, Side: side, Entity: r.Kind}
+	}
+	return protocol.EntityRef{Kind: r.Kind, ID: trimmed}, nil
+}
+
+func validateLinkDirection(source protocol.EntityKind, kind protocol.RelationKind, target protocol.EntityKind) error {
+	ok := false
+	switch kind {
+	case protocol.RelationKindPrimaryThread:
+		ok = source == protocol.EntityKindIssue && target == protocol.EntityKindChannel
+	case protocol.RelationKindDiscusses:
+		ok = source == protocol.EntityKindChannel && target == protocol.EntityKindIssue
+	case protocol.RelationKindMentions:
+		ok = source == protocol.EntityKindMessage
+	case protocol.RelationKindPrimaryProject, protocol.RelationKindInProject:
+		ok = (source == protocol.EntityKindIssue || source == protocol.EntityKindChannel || source == protocol.EntityKindNote) && target == protocol.EntityKindProject
+	case protocol.RelationKindDuplicate:
+		ok = source == protocol.EntityKindIssue && target == protocol.EntityKindIssue
+	case protocol.RelationKindRelated:
+		ok = true
+	case protocol.RelationKindLink, protocol.RelationKindEmbed:
+		ok = source == protocol.EntityKindNote || source == protocol.EntityKindIssue || source == protocol.EntityKindChannel || source == protocol.EntityKindMessage
+	}
+	if !ok {
+		return &LinkInvariantError{Kind: LinkErrInvalidDirection, Source: source, Relation: kind, Target: target}
+	}
+	return nil
+}
+
+func NewCanonicalLink(source protocol.EntityRef, kind protocol.RelationKind, target protocol.EntityRef, origin protocol.LinkOrigin, reason *string, createdBy string, createdAt int64) (CanonicalLink, error) {
+	src, err := cleanEntityRef(source, "source")
+	if err != nil {
+		return CanonicalLink{}, err
+	}
+	dst, err := cleanEntityRef(target, "target")
+	if err != nil {
+		return CanonicalLink{}, err
+	}
+	if src.Kind == dst.Kind && src.ID == dst.ID {
+		return CanonicalLink{}, &LinkInvariantError{Kind: LinkErrSelfLink, Entity: src.Kind, Id: src.ID}
+	}
+	if err := validateLinkDirection(src.Kind, kind, dst.Kind); err != nil {
+		return CanonicalLink{}, err
+	}
+	if kind.IsSymmetric() {
+		src, dst = NormalizeEntityPair(src, dst)
+	}
+	var cleanedReason *string
+	if reason != nil {
+		if t := strings.TrimSpace(*reason); t != "" {
+			cleanedReason = &t
+		}
+	}
+	if origin == protocol.LinkOriginAgent {
+		if kind.IsSystemSlot() {
+			return CanonicalLink{}, &LinkInvariantError{Kind: LinkErrAgentCannotBindSystemSlot, Relation: kind}
+		}
+		if cleanedReason == nil {
+			return CanonicalLink{}, &LinkInvariantError{Kind: LinkErrAgentRequiresReason, Relation: kind}
+		}
+	}
+	return CanonicalLink{
+		Source:    src,
+		Kind:      kind,
+		Target:    dst,
+		Origin:    origin,
+		Reason:    cleanedReason,
+		CreatedBy: createdBy,
+		CreatedAt: createdAt,
+	}, nil
+}
+
+var compareFenceOpenRe = regexp.MustCompile("^[ \t]{0,3}(`{3,}|~{3,})([^\n]*)$")
+
+func isCompareClosingFence(line string, markerChar byte, minLen int) bool {
+	i := 0
+	for leading := 0; i < len(line) && leading < 3 && (line[i] == ' ' || line[i] == '\t'); leading++ {
+		i++
+	}
+	trimmed := strings.TrimRight(line[i:], " \t")
+	if len(trimmed) < minLen {
+		return false
+	}
+	for j := 0; j < len(trimmed); j++ {
+		if trimmed[j] != markerChar {
+			return false
+		}
+	}
+	return true
+}
+
+func isSpacesOrTabs(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] != ' ' && s[i] != '\t' {
+			return false
+		}
+	}
+	return true
+}
+
+func stripOuterBlankLines(text string) string {
+	s := text
+	for {
+		nl := strings.IndexByte(s, '\n')
+		if nl < 0 || !isSpacesOrTabs(s[:nl]) {
+			break
+		}
+		s = s[nl+1:]
+	}
+	for {
+		nl := strings.LastIndexByte(s, '\n')
+		if nl < 0 || !isSpacesOrTabs(s[nl+1:]) {
+			break
+		}
+		s = s[:nl]
+	}
+	return s
+}
+
+func appendCompareMarkdown(out *[]CompareMarkdownSegment, text string) {
+	normalized := stripOuterBlankLines(text)
+	if strings.TrimSpace(normalized) == "" {
+		return
+	}
+	if n := len(*out); n > 0 && (*out)[n-1].Kind == CompareMarkdownSegmentKindMarkdown {
+		(*out)[n-1].Text += "\n" + normalized
+	} else {
+		*out = append(*out, CompareMarkdownSegment{
+			Kind: CompareMarkdownSegmentKindMarkdown,
+			Text: normalized,
+		})
+	}
+}
+
+// ParseCompareMarkdown splits Markdown text around valid fenced ```compare blocks.
+// Unclosed blocks (e.g. while streaming) and malformed JSON blocks remain plain Markdown code fences.
+func ParseCompareMarkdown(text string) []CompareMarkdownSegment {
+	if text == "" {
+		return []CompareMarkdownSegment{}
+	}
+	if !strings.Contains(text, "compare") {
+		return []CompareMarkdownSegment{{
+			Kind: CompareMarkdownSegmentKindMarkdown,
+			Text: text,
+		}}
+	}
+
+	rawLines := strings.Split(text, "\n")
+	lines := make([]string, len(rawLines))
+	for i, l := range rawLines {
+		lines[i] = strings.TrimSuffix(l, "\r")
+	}
+
+	var segments []CompareMarkdownSegment
+	var mdLines []string
+
+	var fenceChar byte
+	fenceLen := 0
+	fenceIsCompare := false
+	var compareRawLines []string
+	var compareBodyLines []string
+
+	flushMarkdown := func() {
+		if len(mdLines) == 0 {
+			return
+		}
+		appendCompareMarkdown(&segments, strings.Join(mdLines, "\n"))
+		mdLines = mdLines[:0]
+	}
+
+	for _, line := range lines {
+		if fenceChar != 0 {
+			if isCompareClosingFence(line, fenceChar, fenceLen) {
+				if fenceIsCompare {
+					body := strings.Join(compareBodyLines, "\n")
+					if spec, ok := protocol.ParseCompareSpec(body); ok {
+						flushMarkdown()
+						s := spec
+						segments = append(segments, CompareMarkdownSegment{
+							Kind: CompareMarkdownSegmentKindCompare,
+							Raw:  body,
+							Spec: &s,
+						})
+					} else {
+						mdLines = append(mdLines, compareRawLines...)
+						mdLines = append(mdLines, line)
+					}
+					compareRawLines = compareRawLines[:0]
+					compareBodyLines = compareBodyLines[:0]
+				} else {
+					mdLines = append(mdLines, line)
+				}
+				fenceChar = 0
+				fenceLen = 0
+				fenceIsCompare = false
+				continue
+			}
+
+			if fenceIsCompare {
+				compareRawLines = append(compareRawLines, line)
+				compareBodyLines = append(compareBodyLines, line)
+			} else {
+				mdLines = append(mdLines, line)
+			}
+			continue
+		}
+
+		if cap := compareFenceOpenRe.FindStringSubmatch(line); cap != nil {
+			marker := cap[1]
+			info := strings.TrimSpace(cap[2])
+			fenceChar = marker[0]
+			fenceLen = len(marker)
+			if info == "compare" {
+				fenceIsCompare = true
+				compareRawLines = append(compareRawLines[:0], line)
+				compareBodyLines = compareBodyLines[:0]
+				continue
+			}
+			fenceIsCompare = false
+			mdLines = append(mdLines, line)
+			continue
+		}
+
+		mdLines = append(mdLines, line)
+	}
+
+	if fenceIsCompare && len(compareRawLines) > 0 {
+		mdLines = append(mdLines, compareRawLines...)
+	}
+	flushMarkdown()
+	if segments == nil {
+		return []CompareMarkdownSegment{}
+	}
+	return segments
+}
+
+func cleanCompareImage(image *protocol.CompareImage) *protocol.CompareImage {
+	if image == nil {
+		return nil
+	}
+	var label *string
+	if image.Label != nil {
+		if trimmed := strings.TrimSpace(*image.Label); trimmed != "" {
+			label = &trimmed
+		}
+	}
+	return &protocol.CompareImage{
+		Attachment: image.Attachment,
+		Url:        image.Url,
+		Label:      label,
+	}
+}
+
+type formattedCompareSpec struct {
+	Title       *string                      `json:"title,omitempty"`
+	Before      *protocol.CompareImage       `json:"before,omitempty"`
+	After       *protocol.CompareImage       `json:"after,omitempty"`
+	Image       *protocol.CompareImage       `json:"image,omitempty"`
+	Annotations []protocol.CompareAnnotation `json:"annotations,omitempty"`
+}
+
+// FormatCompareBlock serializes a validated CompareSpec into a fenced ```compare Markdown block.
+func FormatCompareBlock(spec protocol.CompareSpec) string {
+	var title *string
+	if spec.Title != nil {
+		if trimmed := strings.TrimSpace(*spec.Title); trimmed != "" {
+			title = &trimmed
+		}
+	}
+	var annotations []protocol.CompareAnnotation
+	if spec.Annotations != nil && len(*spec.Annotations) > 0 {
+		annotations = *spec.Annotations
+	}
+	normalized := formattedCompareSpec{
+		Title:       title,
+		Before:      cleanCompareImage(spec.Before),
+		After:       cleanCompareImage(spec.After),
+		Image:       cleanCompareImage(spec.Image),
+		Annotations: annotations,
+	}
+	body, err := json.MarshalIndent(normalized, "", "  ")
+	if err != nil {
+		return "```compare\n{}\n```"
+	}
+	return "```compare\n" + string(body) + "\n```"
+}
+
+// IsDualCompare reports whether spec has both Before and After images for dual comparison.
+func IsDualCompare(spec protocol.CompareSpec) bool {
+	return spec.Before != nil && spec.After != nil
+}
+
+// CardPreview returns the first previewable image for a board card: prefers a valid
+// ```compare block image, then the first image/* attachment.
+func CardPreview(description string, attachments []protocol.Attachment) *protocol.BoardCardPreview {
+	if strings.Contains(description, "compare") {
+		for _, seg := range ParseCompareMarkdown(description) {
+			if seg.Kind != CompareMarkdownSegmentKindCompare || seg.Spec == nil {
+				continue
+			}
+			picked := seg.Spec.After
+			if picked == nil {
+				picked = seg.Spec.Before
+			}
+			if picked == nil {
+				picked = seg.Spec.Image
+			}
+			if picked == nil {
+				continue
+			}
+			if picked.Attachment != nil && *picked.Attachment != "" {
+				id := *picked.Attachment
+				return &protocol.BoardCardPreview{
+					AttachmentId: &id,
+					IsCompare:    true,
+				}
+			}
+			if picked.Url != nil && *picked.Url != "" {
+				u := *picked.Url
+				return &protocol.BoardCardPreview{
+					Url:       &u,
+					IsCompare: true,
+				}
+			}
+		}
+	}
+	for _, att := range attachments {
+		if strings.HasPrefix(att.Type, "image/") {
+			id := att.Id
+			return &protocol.BoardCardPreview{
+				AttachmentId: &id,
+				IsCompare:    false,
+			}
+		}
+	}
+	return nil
+}
+
+// CardPreviewOf returns the first previewable image for issue.
+func CardPreviewOf(issue protocol.Issue) *protocol.BoardCardPreview {
+	return CardPreview(issue.Description, issue.Attachments)
 }

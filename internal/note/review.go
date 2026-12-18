@@ -1,9 +1,15 @@
 package note
 
 import (
+	"context"
+	"fmt"
+	"regexp"
+	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/pkg/crdt"
 )
 
 // The columns of the UI review acceptance table that MediaAnnotations sync with.
@@ -518,4 +524,727 @@ func SyncBaseToDoc(
 	makeRowID func() string,
 ) (ReviewReconcileOutcome, error) {
 	return ReconcileReviewChecklist(docNoteID, blocks, baseDoc, sheetID, protocol.ReviewSyncDirectionBaseToDoc, now, makeRowID)
+}
+
+var reCommentMention = regexp.MustCompile(`(?:^|[\s(])@([A-Za-z0-9_.-]{1,48})`)
+
+// CommentRecord is the domain-neutral representation of a stored inline comment or reply row.
+type CommentRecord struct {
+	ID          string
+	NoteID      protocol.NoteId
+	ParentID    *string
+	BlockID     string
+	Quote       string
+	CursorStart *string
+	CursorEnd   *string
+	StartOffset uint32
+	EndOffset   uint32
+	AuthorID    string
+	AuthorName  string
+	AuthorKind  protocol.ActorRefKind
+	Body        string
+	Mentions    []protocol.ActorRef
+	Status      protocol.NoteCommentStatus
+	CreatedAt   int64
+	UpdatedAt   int64
+	ResolvedAt  *int64
+	ResolvedBy  *string
+}
+
+// CommentAnchor holds the resolved persistent CRDT cursors, clamped offsets, and quote snippet.
+type CommentAnchor struct {
+	BlockID     string
+	StartOffset uint32
+	EndOffset   uint32
+	CursorStart *string
+	CursorEnd   *string
+	Quote       string
+}
+
+// ParseCommentMentions extracts @handle mentions from comment markdown prose.
+func ParseCommentMentions(body string) []protocol.ActorRef {
+	matches := reCommentMention.FindAllStringSubmatch(body, -1)
+	if len(matches) == 0 {
+		return []protocol.ActorRef{}
+	}
+	seen := make(map[string]struct{}, len(matches))
+	out := make([]protocol.ActorRef, 0, len(matches))
+	for _, m := range matches {
+		if len(m) < 2 {
+			continue
+		}
+		handle := strings.TrimSpace(m[1])
+		if handle == "" {
+			continue
+		}
+		low := strings.ToLower(handle)
+		if _, dup := seen[low]; dup {
+			continue
+		}
+		seen[low] = struct{}{}
+		kind := protocol.ActorRefKindAgent
+		if low == "self" || low == "you" || low == "user" || strings.HasPrefix(low, "user:") {
+			kind = protocol.ActorRefKindUser
+			handle = strings.TrimPrefix(handle, "user:")
+		}
+		out = append(out, protocol.ActorRef{Kind: kind, Id: handle})
+	}
+	return out
+}
+
+func sliceRunes(s string, start, end int) string {
+	runes := []rune(s)
+	if start < 0 {
+		start = 0
+	}
+	if start > len(runes) {
+		start = len(runes)
+	}
+	if end < start {
+		end = start
+	}
+	if end > len(runes) {
+		end = len(runes)
+	}
+	return string(runes[start:end])
+}
+
+// AnchorCommentOnDoc computes persistent CRDT cursors and quote text for a block rune range.
+func AnchorCommentOnDoc(doc *CollabDoc, blocks []protocol.DocBlock, blockID string, start, end uint32, fallbackQuote string) CommentAnchor {
+	s, e := int(start), int(end)
+	if e < s {
+		s, e = e, s
+	}
+	var blockText string
+	if blk := FindBlock(blocks, blockID); blk != nil {
+		if txt, ok := blk.Kind.PrimaryText(); ok {
+			blockText = txt
+		}
+	}
+	runeLen := utf8.RuneCountInString(blockText)
+	if blockText != "" {
+		if s > runeLen {
+			s = runeLen
+		}
+		if e > runeLen {
+			e = runeLen
+		}
+	}
+	quote := strings.TrimSpace(fallbackQuote)
+	if blockText != "" && e > s {
+		if extracted := sliceRunes(blockText, s, e); strings.TrimSpace(extracted) != "" {
+			quote = extracted
+		}
+	}
+	out := CommentAnchor{
+		BlockID:     blockID,
+		StartOffset: uint32(max(0, s)),
+		EndOffset:   uint32(max(s, e)),
+		Quote:       quote,
+	}
+	if doc != nil && blockID != "" {
+		if anchor, err := doc.Raw().AnchorTextRange(blockID, s, e); err == nil {
+			cs, ce := anchor.StartCursor, anchor.EndCursor
+			out.CursorStart = &cs
+			out.CursorEnd = &ce
+		}
+	}
+	return out
+}
+
+// ProjectCommentThreads groups flat CommentRecords into ordered NoteCommentThreads and
+// resolves each thread's CRDT cursor anchor against the live CollabDoc and block tree.
+func ProjectCommentThreads(records []CommentRecord, doc *CollabDoc, blocks []protocol.DocBlock) []protocol.NoteCommentThread {
+	if len(records) == 0 {
+		return []protocol.NoteCommentThread{}
+	}
+	blockTexts := make(map[string]string, len(blocks))
+	blockExists := make(map[string]bool, len(blocks))
+	var indexBlocks func(list []protocol.DocBlock)
+	indexBlocks = func(list []protocol.DocBlock) {
+		for _, b := range list {
+			blockExists[b.ID] = true
+			if txt, ok := b.Kind.PrimaryText(); ok {
+				blockTexts[b.ID] = txt
+			}
+			if b.Children != nil {
+				indexBlocks(*b.Children)
+			}
+		}
+	}
+	indexBlocks(blocks)
+
+	repliesByParent := make(map[string][]protocol.NoteCommentReply)
+	roots := make([]CommentRecord, 0, len(records))
+	for _, r := range records {
+		if r.ParentID != nil && strings.TrimSpace(*r.ParentID) != "" {
+			pid := strings.TrimSpace(*r.ParentID)
+			repliesByParent[pid] = append(repliesByParent[pid], protocol.NoteCommentReply{
+				ID:         r.ID,
+				AuthorId:   r.AuthorID,
+				AuthorName: r.AuthorName,
+				AuthorKind: r.AuthorKind,
+				Body:       r.Body,
+				Mentions:   protocol.NonNilSlice(r.Mentions),
+				CreatedAt:  r.CreatedAt,
+			})
+			continue
+		}
+		roots = append(roots, r)
+	}
+
+	out := make([]protocol.NoteCommentThread, 0, len(roots))
+	for _, root := range roots {
+		start := root.StartOffset
+		end := root.EndOffset
+		cs := root.CursorStart
+		ce := root.CursorEnd
+		orphaned := len(blocks) > 0 && !blockExists[root.BlockID]
+
+		if !orphaned && doc != nil && cs != nil && ce != nil && *cs != "" && *ce != "" {
+			if resolved, err := doc.Raw().ResolveTextRange(crdt.TextRangeAnchor{
+				TextKey:     root.BlockID,
+				StartCursor: *cs,
+				EndCursor:   *ce,
+			}); err == nil {
+				start = uint32(max(0, resolved.Start))
+				end = uint32(max(resolved.Start, resolved.End))
+				ncs, nce := resolved.StartCursor, resolved.EndCursor
+				cs, ce = &ncs, &nce
+				if start == end && strings.TrimSpace(root.Quote) != "" && root.EndOffset > root.StartOffset {
+					orphaned = true
+				}
+			}
+		}
+
+		// Fallback substring re-anchor if CRDT cursors were absent or block text changed offline.
+		if !orphaned && len(blocks) > 0 {
+			txt := blockTexts[root.BlockID]
+			rLen := uint32(utf8.RuneCountInString(txt))
+			if end > rLen {
+				if q := strings.TrimSpace(root.Quote); q != "" && txt != "" {
+					if before, _, ok := strings.Cut(txt, q); ok {
+						rs := uint32(utf8.RuneCountInString(before))
+						start = rs
+						end = rs + uint32(utf8.RuneCountInString(q))
+					} else {
+						start = min(start, rLen)
+						end = min(end, rLen)
+						if start == end {
+							orphaned = true
+						}
+					}
+				} else {
+					start = min(start, rLen)
+					end = min(end, rLen)
+				}
+			}
+		}
+
+		out = append(out, protocol.NoteCommentThread{
+			ID:          root.ID,
+			NoteId:      root.NoteID,
+			BlockId:     root.BlockID,
+			Quote:       root.Quote,
+			CursorStart: cs,
+			CursorEnd:   ce,
+			StartOffset: start,
+			EndOffset:   end,
+			Orphaned:    orphaned,
+			AuthorId:    root.AuthorID,
+			AuthorName:  root.AuthorName,
+			AuthorKind:  root.AuthorKind,
+			Body:        root.Body,
+			Mentions:    protocol.NonNilSlice(root.Mentions),
+			Status:      root.Status,
+			CreatedAt:   root.CreatedAt,
+			UpdatedAt:   root.UpdatedAt,
+			ResolvedAt:  root.ResolvedAt,
+			ResolvedBy:  root.ResolvedBy,
+			Replies:     protocol.NonNilSlice(repliesByParent[root.ID]),
+		})
+	}
+	return out
+}
+
+// AnchorCommentSpan loads the note's live CollabDoc + DocBlocks and anchors [start, end) on blockID.
+func (m *NoteManager) AnchorCommentSpan(ctx context.Context, noteID protocol.NoteId, blockID string, start, end uint32, quote string) (CommentAnchor, error) {
+	m.FlushPendingWrites(ctx, noteID)
+	unlock, err := m.docLocks.Lock(ctx, noteID)
+	if err != nil {
+		return CommentAnchor{}, err
+	}
+	defer unlock()
+
+	row, err := m.row(ctx, noteID)
+	if err != nil {
+		return CommentAnchor{}, err
+	}
+	diskFiles, err := m.Storage.ReadStructureFiles(string(row.ID), nil)
+	if err != nil {
+		return CommentAnchor{}, err
+	}
+	doc, bootstrapped, err := m.loadOrBootstrapDoc(ctx, row, diskFiles)
+	if err != nil {
+		return CommentAnchor{}, err
+	}
+	if bootstrapped {
+		if snap, sErr := doc.ExportSnapshot(); sErr == nil {
+			_ = m.host.UpsertCollabSnapshot(ctx, row.ID, snap, m.host.Now())
+		}
+	}
+	blocks := doc.ExportDocBlocks()
+	if len(blocks) == 0 {
+		blocks = ProjectDocView(row.ID, row.Title, diskFiles).Blocks
+	}
+	return AnchorCommentOnDoc(doc, blocks, blockID, start, end, quote), nil
+}
+
+// ResolveComments projects stored CommentRecords against the live CollabDoc and DocBlocks of noteID.
+func (m *NoteManager) ResolveComments(ctx context.Context, noteID protocol.NoteId, records []CommentRecord) ([]protocol.NoteCommentThread, error) {
+	m.FlushPendingWrites(ctx, noteID)
+	unlock, err := m.docLocks.Lock(ctx, noteID)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+
+	row, err := m.row(ctx, noteID)
+	if err != nil {
+		return nil, err
+	}
+	if len(records) == 0 {
+		return []protocol.NoteCommentThread{}, nil
+	}
+	diskFiles, err := m.Storage.ReadStructureFiles(string(row.ID), nil)
+	if err != nil {
+		return nil, err
+	}
+	doc, _, err := m.loadOrBootstrapDoc(ctx, row, diskFiles)
+	if err != nil {
+		return ProjectCommentThreads(records, nil, ProjectDocView(row.ID, row.Title, diskFiles).Blocks), nil
+	}
+	blocks := doc.ExportDocBlocks()
+	if len(blocks) == 0 {
+		blocks = ProjectDocView(row.ID, row.Title, diskFiles).Blocks
+	}
+	return ProjectCommentThreads(records, doc, blocks), nil
+}
+
+// PageTreeNode is the minimal tree-topology projection for a note in the PageTree.
+type PageTreeNode struct {
+	ID        protocol.NoteId
+	ParentID  *protocol.NoteId
+	SortOrder int64
+	InTree    *bool
+}
+
+// PageTreeReparentPlan describes the validated target parent and sort order for a move.
+type PageTreeReparentPlan struct {
+	NoteID    protocol.NoteId
+	ParentID  *protocol.NoteId
+	SortOrder int64
+}
+
+// PageTreeDeletePlan describes child promotions required when deleting a parent note.
+type PageTreeDeletePlan struct {
+	DeletedNoteID   protocol.NoteId
+	NewChildParent  *protocol.NoteId
+	PromotedChildID []protocol.NoteId
+}
+
+// ValidatePageTreeMove verifies that moving noteID under newParentID will not create a
+// self-parenting or ancestor cycle and that newParentID exists (if non-nil).
+func ValidatePageTreeMove(
+	nodes map[protocol.NoteId]PageTreeNode,
+	noteID protocol.NoteId,
+	newParentID *protocol.NoteId,
+) error {
+	if _, ok := nodes[noteID]; !ok {
+		return noteNotFoundErr(fmt.Sprintf("note %q not found", noteID))
+	}
+	if newParentID == nil || *newParentID == "" {
+		return nil
+	}
+	target := *newParentID
+	if target == noteID {
+		return noteRefusedErr("note cannot be its own parent")
+	}
+	if _, ok := nodes[target]; !ok {
+		return noteNotFoundErr(fmt.Sprintf("parent note %q not found", target))
+	}
+
+	// Walk ancestors from target up to root; if we hit noteID (or any loop), refuse.
+	visited := make(map[protocol.NoteId]struct{}, 8)
+	cur := target
+	for {
+		if cur == noteID {
+			return noteRefusedErr(fmt.Sprintf("moving note %q under %q would create a cycle", noteID, target))
+		}
+		if _, seen := visited[cur]; seen {
+			return noteRefusedErr("existing cycle detected in page tree")
+		}
+		visited[cur] = struct{}{}
+		node, ok := nodes[cur]
+		if !ok || node.ParentID == nil || *node.ParentID == "" {
+			return nil
+		}
+		cur = *node.ParentID
+	}
+}
+
+// PlanPageTreeDelete computes child promotion updates so deleting noteID never orphans its
+// direct children: children are promoted to noteID's parent (or root if noteID is top-level).
+func PlanPageTreeDelete(
+	nodes map[protocol.NoteId]PageTreeNode,
+	noteID protocol.NoteId,
+) (PageTreeDeletePlan, error) {
+	node, ok := nodes[noteID]
+	if !ok {
+		return PageTreeDeletePlan{}, noteNotFoundErr(fmt.Sprintf("note %q not found", noteID))
+	}
+
+	var promoted []protocol.NoteId
+	for id, candidate := range nodes {
+		if id == noteID {
+			continue
+		}
+		if candidate.ParentID != nil && *candidate.ParentID == noteID {
+			promoted = append(promoted, id)
+		}
+	}
+	sort.Slice(promoted, func(i, j int) bool {
+		a, b := nodes[promoted[i]], nodes[promoted[j]]
+		if a.SortOrder != b.SortOrder {
+			return a.SortOrder < b.SortOrder
+		}
+		return a.ID < b.ID
+	})
+
+	var newParent *protocol.NoteId
+	if node.ParentID != nil && *node.ParentID != "" && *node.ParentID != noteID {
+		p := *node.ParentID
+		newParent = &p
+	}
+	return PageTreeDeletePlan{
+		DeletedNoteID:   noteID,
+		NewChildParent:  newParent,
+		PromotedChildID: promoted,
+	}, nil
+}
+
+// PageTreeDescendants returns all transitive descendant note IDs under rootID in deterministic BFS order.
+func PageTreeDescendants(nodes map[protocol.NoteId]PageTreeNode, rootID protocol.NoteId) []protocol.NoteId {
+	childrenByParent := make(map[protocol.NoteId][]protocol.NoteId)
+	for id, n := range nodes {
+		if n.ParentID != nil && *n.ParentID != "" {
+			childrenByParent[*n.ParentID] = append(childrenByParent[*n.ParentID], id)
+		}
+	}
+	for p := range childrenByParent {
+		sort.Slice(childrenByParent[p], func(i, j int) bool {
+			a, b := nodes[childrenByParent[p][i]], nodes[childrenByParent[p][j]]
+			if a.SortOrder != b.SortOrder {
+				return a.SortOrder < b.SortOrder
+			}
+			return a.ID < b.ID
+		})
+	}
+	visited := map[protocol.NoteId]struct{}{rootID: {}}
+	queue := append([]protocol.NoteId(nil), childrenByParent[rootID]...)
+	var out []protocol.NoteId
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		if _, seen := visited[cur]; seen {
+			continue
+		}
+		visited[cur] = struct{}{}
+		out = append(out, cur)
+		queue = append(queue, childrenByParent[cur]...)
+	}
+	return out
+}
+
+// IsInPageTree returns true when a note should appear in the sidebar PageTree (defaults to true when InTree is nil).
+func IsInPageTree(inTree *bool) bool {
+	return inTree == nil || *inTree
+}
+
+// ExtractMarkdownLinks extracts `[[note:<id>]]`, `[[issue:<id>]]`, `![[...]]`, and standalone `#<num>`
+// references from Markdown / plain text outside fenced and inline code.
+func ExtractMarkdownLinks(text string) []protocol.NoteLinkRef {
+	var raw []protocol.NoteLinkRef
+	trimCodeAndExtract(text, &raw)
+	return DedupLinks(raw)
+}
+
+func trimCodeAndExtract(text string, out *[]protocol.NoteLinkRef) {
+	inFence := false
+	for rawLine := range strings.SplitSeq(text, "\n") {
+		rawLine = strings.TrimSuffix(rawLine, "\r")
+		trimmed := strings.TrimLeft(rawLine, " \t")
+		if strings.HasPrefix(trimmed, "```") {
+			inFence = !inFence
+			continue
+		}
+		if inFence {
+			continue
+		}
+		cleaned := stripInlineCode(rawLine)
+		extractLineLinks(cleaned, out)
+	}
+}
+
+func stripInlineCode(line string) string {
+	var b strings.Builder
+	b.Grow(len(line))
+	inCode := false
+	for _, r := range line {
+		if r == '`' {
+			inCode = !inCode
+			b.WriteByte(' ')
+			continue
+		}
+		if !inCode {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func extractLineLinks(line string, out *[]protocol.NoteLinkRef) {
+	i := 0
+	for i < len(line) {
+		isEmbed := false
+		bracketStart := -1
+		if strings.HasPrefix(line[i:], "![[") {
+			isEmbed = true
+			bracketStart = i + 3
+		} else if strings.HasPrefix(line[i:], "[[") {
+			bracketStart = i + 2
+		}
+
+		if bracketStart >= 0 {
+			if relEnd := strings.Index(line[bracketStart:], "]]"); relEnd >= 0 {
+				inner := line[bracketStart : bracketStart+relEnd]
+				rel := protocol.RelationKindLink
+				if isEmbed {
+					rel = protocol.RelationKindEmbed
+				}
+				if link, ok := parseWikilinkInner(inner, rel); ok {
+					*out = append(*out, link)
+				}
+				i = bracketStart + relEnd + 2
+				continue
+			}
+		}
+
+		if line[i] == '#' {
+			prevOK := i == 0
+			if !prevOK {
+				switch line[i-1] {
+				case ' ', '\t', '(', '[', ',', ':', ';':
+					prevOK = true
+				}
+			}
+			if prevOK {
+				j := i + 1
+				for j < len(line) && line[j] >= '0' && line[j] <= '9' {
+					j++
+				}
+				nextOK := j == len(line) || !isASCIIAlnum(line[j])
+				if j > i+1 && nextOK {
+					digits := line[i+1 : j]
+					*out = append(*out, protocol.NoteLinkRef{
+						Kind:     protocol.EntityKindIssue,
+						ID:       digits,
+						Relation: protocol.RelationKindLink,
+					})
+					i = j
+					continue
+				}
+			}
+		}
+
+		_, size := utf8.DecodeRuneInString(line[i:])
+		if size <= 0 {
+			size = 1
+		}
+		i += size
+	}
+}
+
+func isASCIIAlnum(b byte) bool {
+	return (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+func parseWikilinkInner(inner string, relation protocol.RelationKind) (protocol.NoteLinkRef, bool) {
+	targetRaw := strings.TrimSpace(inner)
+	var alias *string
+	if left, right, ok := strings.Cut(inner, "|"); ok {
+		targetRaw = strings.TrimSpace(left)
+		if t := strings.TrimSpace(right); t != "" {
+			alias = &t
+		}
+	}
+	if rest, ok := strings.CutPrefix(targetRaw, "note:"); ok {
+		if id := strings.TrimSpace(rest); id != "" {
+			return protocol.NoteLinkRef{Kind: protocol.EntityKindNote, ID: id, Relation: relation, Title: alias}, true
+		}
+	}
+	if rest, ok := strings.CutPrefix(targetRaw, "issue:"); ok {
+		if id := strings.TrimSpace(rest); id != "" {
+			id = strings.TrimLeft(id, "#")
+			return protocol.NoteLinkRef{Kind: protocol.EntityKindIssue, ID: id, Relation: relation, Title: alias}, true
+		}
+	}
+	if rest, ok := strings.CutPrefix(targetRaw, "channel:"); ok {
+		if id := strings.TrimSpace(rest); id != "" {
+			return protocol.NoteLinkRef{Kind: protocol.EntityKindChannel, ID: id, Relation: relation, Title: alias}, true
+		}
+	}
+	if rest, ok := strings.CutPrefix(targetRaw, "project:"); ok {
+		if id := strings.TrimSpace(rest); id != "" {
+			return protocol.NoteLinkRef{Kind: protocol.EntityKindProject, ID: id, Relation: relation, Title: alias}, true
+		}
+	}
+	return protocol.NoteLinkRef{}, false
+}
+
+// DedupLinks deduplicates extracted links while promoting Link to Embed if the same (kind, id) appears as both.
+func DedupLinks(items []protocol.NoteLinkRef) []protocol.NoteLinkRef {
+	type linkKey struct {
+		kind protocol.EntityKind
+		id   string
+	}
+	idxByKey := make(map[linkKey]int, len(items))
+	out := make([]protocol.NoteLinkRef, 0, len(items))
+	for _, item := range items {
+		k := linkKey{kind: item.Kind, id: item.ID}
+		if idx, exists := idxByKey[k]; exists {
+			if item.Relation == protocol.RelationKindEmbed {
+				out[idx].Relation = protocol.RelationKindEmbed
+			}
+			if out[idx].Title == nil && item.Title != nil {
+				out[idx].Title = item.Title
+			}
+		} else {
+			idxByKey[k] = len(out)
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+// WikilinkSegments cuts text at its wikilinks (`[[target|alias]]` and `![[...]]`), preserving
+// fenced and inline code untouched so joining Text/Raw returns the original text verbatim.
+func WikilinkSegments(text string) []protocol.WikiSegment {
+	var out []protocol.WikiSegment
+	var plain strings.Builder
+	inFence := false
+
+	// Split inclusive of '\n'
+	pos := 0
+	for pos < len(text) {
+		var line string
+		if nl := strings.IndexByte(text[pos:], '\n'); nl >= 0 {
+			line = text[pos : pos+nl+1]
+			pos += nl + 1
+		} else {
+			line = text[pos:]
+			pos = len(text)
+		}
+
+		trimmed := strings.TrimLeft(line, " \t")
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			inFence = !inFence
+			plain.WriteString(line)
+			continue
+		}
+		if inFence || !strings.Contains(line, "[[") {
+			plain.WriteString(line)
+			continue
+		}
+
+		rest := line
+		for len(rest) > 0 {
+			codeIdx := strings.IndexByte(rest, '`')
+			wikiIdx := strings.Index(rest, "[[")
+			if codeIdx >= 0 && (wikiIdx < 0 || codeIdx < wikiIdx) {
+				after := rest[codeIdx+1:]
+				end := len(rest)
+				if closeTick := strings.IndexByte(after, '`'); closeTick >= 0 {
+					end = codeIdx + 1 + closeTick + 1
+				}
+				plain.WriteString(rest[:end])
+				rest = rest[end:]
+				continue
+			}
+			if wikiIdx >= 0 {
+				embed := wikiIdx > 0 && rest[wikiIdx-1] == '!'
+				start := wikiIdx
+				if embed {
+					start = wikiIdx - 1
+				}
+				closeIdx := strings.Index(rest[wikiIdx+2:], "]]")
+				if closeIdx < 0 {
+					plain.WriteString(rest)
+					break
+				}
+				inner := rest[wikiIdx+2 : wikiIdx+2+closeIdx]
+				if strings.ContainsRune(inner, '\n') || strings.Contains(inner, "[[") {
+					plain.WriteString(rest[:wikiIdx+2])
+					rest = rest[wikiIdx+2:]
+					continue
+				}
+				plain.WriteString(rest[:start])
+				if plain.Len() > 0 {
+					out = append(out, protocol.WikiSegment{
+						Kind: protocol.WikiSegmentKindText,
+						Text: plain.String(),
+					})
+					plain.Reset()
+				}
+				target := strings.TrimSpace(inner)
+				var alias *string
+				if left, right, ok := strings.Cut(inner, "|"); ok {
+					target = strings.TrimSpace(left)
+					if t := strings.TrimSpace(right); t != "" {
+						alias = &t
+					}
+				}
+				rel := protocol.RelationKindLink
+				if embed {
+					rel = protocol.RelationKindEmbed
+				}
+				var linkPtr *protocol.NoteLinkRef
+				if l, ok := parseWikilinkInner(inner, rel); ok {
+					linkPtr = &l
+				}
+				end := wikiIdx + 2 + closeIdx + 2
+				out = append(out, protocol.WikiSegment{
+					Kind: protocol.WikiSegmentKindWiki,
+					Wiki: &protocol.WikiSegmentWiki{
+						Raw:    rest[start:end],
+						Target: target,
+						Alias:  alias,
+						Embed:  embed,
+						Link:   linkPtr,
+					},
+				})
+				rest = rest[end:]
+				continue
+			}
+			plain.WriteString(rest)
+			break
+		}
+	}
+	if plain.Len() > 0 {
+		out = append(out, protocol.WikiSegment{
+			Kind: protocol.WikiSegmentKindText,
+			Text: plain.String(),
+		})
+	}
+	return out
 }

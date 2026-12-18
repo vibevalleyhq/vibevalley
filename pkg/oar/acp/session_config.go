@@ -1,11 +1,14 @@
 package acp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"vibevalley.dev/vibevalley/pkg/oar/core"
 )
@@ -701,4 +704,547 @@ func resolveSupportedEffort(wanted string, configOptions []json.RawMessage) stri
 		return *def
 	}
 	return wanted
+}
+
+const (
+	replayingBit   uint64 = 1 << 63
+	abortWantedBit uint64 = 1 << 62
+	detachedBit    uint64 = 1 << 61
+	flagsMask      uint64 = replayingBit | abortWantedBit | detachedBit
+	inFlightMask   uint64 = ^flagsMask
+)
+
+// PromptStart is returned when registering a newly dispatched `session/prompt`.
+type PromptStart struct {
+	// IsFirst is true when `in_flight` transitioned 0 -> 1 (first prompt of a turn).
+	IsFirst bool
+}
+
+// PromptOkKind discriminates PromptOkOutcome variants.
+type PromptOkKind uint8
+
+const (
+	// PromptOkStillInFlight means another steered prompt is still in flight; keep the turn open.
+	PromptOkStillInFlight PromptOkKind = iota + 1
+	// PromptOkDetached means the last prompt completed with open background work and no abort requested;
+	// wait for `usage_update` or cancel.
+	PromptOkDetached
+	// PromptOkFinish means the last prompt finished the turn; emit TurnFinished now.
+	PromptOkFinish
+)
+
+// PromptOkOutcome is returned when a `session/prompt` reply arrives with Ok.
+type PromptOkOutcome struct {
+	Kind        PromptOkKind
+	AbortWanted bool
+}
+
+// PromptErrKind discriminates PromptErrOutcome variants.
+type PromptErrKind uint8
+
+const (
+	// PromptErrStillInFlight means another steered prompt is still in flight; keep the turn open.
+	PromptErrStillInFlight PromptErrKind = iota + 1
+	// PromptErrFinish means the last prompt failed; emit TurnFinished (Aborted if AbortWanted, else Error).
+	PromptErrFinish
+)
+
+// PromptErrOutcome is returned when a `session/prompt` reply arrives with Err.
+type PromptErrOutcome struct {
+	Kind        PromptErrKind
+	AbortWanted bool
+}
+
+// UsageOutcomeKind discriminates UsageOutcome variants.
+type UsageOutcomeKind uint8
+
+const (
+	UsageNoOp UsageOutcomeKind = iota + 1
+	// UsageFinishDetached means a detached continuation finished; emit TurnFinished now.
+	UsageFinishDetached
+)
+
+// UsageOutcome is returned when a root `usage_update` arrives on Antigravity.
+type UsageOutcome struct {
+	Kind        UsageOutcomeKind
+	AbortWanted bool
+}
+
+// CancelOutcome is returned when Cancel is processed by the connection loop.
+type CancelOutcome uint8
+
+const (
+	// CancelPending means either a prompt is still in flight or no detached turn was waiting.
+	CancelPending CancelOutcome = iota + 1
+	// CancelFinishAborted means a detached continuation was active with zero in-flight prompts;
+	// emit TurnFinished(StopAborted) now.
+	CancelFinishAborted
+)
+
+// ReplayGuard clears replayingBit when Close is called (via defer), even if `session/load` fails.
+type ReplayGuard struct {
+	machine *TurnMachine
+	closed  atomic.Bool
+}
+
+// Close clears the replaying bit idempotently.
+func (g *ReplayGuard) Close() {
+	if g == nil || g.machine == nil {
+		return
+	}
+	if g.closed.CompareAndSwap(false, true) {
+		g.machine.SetReplaying(false)
+	}
+}
+
+// TurnMachine is a single-word bit-packed atomic CAS state machine for ACP turn lifecycle.
+//
+// It converges `replaying`, `abort_wanted`, `detached_continuation`, and `in_flight_prompts`
+// into a single uint64 so prompt completion, Antigravity detached-continuation `usage_update`,
+// and `abort`/Cancel cannot race into double `TurnFinished` emissions or stuck detached turns.
+type TurnMachine struct {
+	state atomic.Uint64
+}
+
+// AcpTurnMachine aliases TurnMachine to mirror Rust's `AcpTurnMachine` name.
+type AcpTurnMachine = TurnMachine
+
+// NewTurnMachine constructs an idle TurnMachine.
+func NewTurnMachine() *TurnMachine {
+	return &TurnMachine{}
+}
+
+func casUpdate[R any](m *TurnMachine, fn func(cur uint64) (uint64, R)) R {
+	cur := m.state.Load()
+	for {
+		next, out := fn(cur)
+		if next == cur {
+			return out
+		}
+		if m.state.CompareAndSwap(cur, next) {
+			return out
+		}
+		cur = m.state.Load()
+	}
+}
+
+// EnterReplay sets the replaying bit and returns a ReplayGuard whose Close clears it.
+func (m *TurnMachine) EnterReplay() *ReplayGuard {
+	m.SetReplaying(true)
+	return &ReplayGuard{machine: m}
+}
+
+// SetReplaying sets or clears the replaying bit.
+func (m *TurnMachine) SetReplaying(active bool) {
+	casUpdate(m, func(cur uint64) (uint64, struct{}) {
+		var next uint64
+		if active {
+			next = cur | replayingBit
+		} else {
+			next = cur &^ replayingBit
+		}
+		return next, struct{}{}
+	})
+}
+
+// IsReplaying reports whether session history replay is in progress.
+func (m *TurnMachine) IsReplaying() bool {
+	return (m.state.Load() & replayingBit) != 0
+}
+
+// InFlight returns the current in-flight prompt count.
+func (m *TurnMachine) InFlight() uint64 {
+	return m.state.Load() & inFlightMask
+}
+
+// IsDetached reports whether a detached continuation is currently open.
+func (m *TurnMachine) IsDetached() bool {
+	return (m.state.Load() & detachedBit) != 0
+}
+
+// IsAbortWanted reports whether an abort has been requested for the active turn.
+func (m *TurnMachine) IsAbortWanted() bool {
+	return (m.state.Load() & abortWantedBit) != 0
+}
+
+// BeginPrompt registers a newly dispatched prompt, clearing any stale detachedBit
+// while preserving replayingBit and abortWantedBit.
+func (m *TurnMachine) BeginPrompt() PromptStart {
+	return casUpdate(m, func(cur uint64) (uint64, PromptStart) {
+		inFlight := cur & inFlightMask
+		if inFlight >= inFlightMask {
+			panic("in-flight prompt count overflow")
+		}
+		nextInFlight := inFlight + 1
+		next := (cur & (replayingBit | abortWantedBit)) | nextInFlight
+		return next, PromptStart{IsFirst: inFlight == 0}
+	})
+}
+
+// RollbackPrompt reverts a BeginPrompt call when sending the request fails synchronously.
+func (m *TurnMachine) RollbackPrompt() {
+	casUpdate(m, func(cur uint64) (uint64, struct{}) {
+		inFlight := cur & inFlightMask
+		var nextInFlight uint64
+		if inFlight > 0 {
+			nextInFlight = inFlight - 1
+		}
+		return (cur & flagsMask) | nextInFlight, struct{}{}
+	})
+}
+
+// TryFinishSteeredPrompt is the fast path for steered turns: if inFlight > 1,
+// it atomically decrements by 1 and returns true so intermediate prompt completions
+// skip turn-end checks.
+func (m *TurnMachine) TryFinishSteeredPrompt() bool {
+	return casUpdate(m, func(cur uint64) (uint64, bool) {
+		inFlight := cur & inFlightMask
+		if inFlight > 1 {
+			return (cur & flagsMask) | (inFlight - 1), true
+		}
+		return cur, false
+	})
+}
+
+// OnPromptOk records a `session/prompt` Ok completion.
+//
+// Atomically checks inFlight and abortWantedBit together so an interleaved abort
+// can never leave the turn stuck in detachedBit.
+func (m *TurnMachine) OnPromptOk(mayDetach bool) PromptOkOutcome {
+	return casUpdate(m, func(cur uint64) (uint64, PromptOkOutcome) {
+		inFlight := cur & inFlightMask
+		abortWanted := (cur & abortWantedBit) != 0
+		var nextInFlight uint64
+		if inFlight > 0 {
+			nextInFlight = inFlight - 1
+		}
+		if nextInFlight > 0 {
+			return (cur & flagsMask) | nextInFlight, PromptOkOutcome{Kind: PromptOkStillInFlight}
+		}
+		replay := cur & replayingBit
+		if mayDetach && !abortWanted {
+			return replay | detachedBit, PromptOkOutcome{Kind: PromptOkDetached}
+		}
+		return replay, PromptOkOutcome{Kind: PromptOkFinish, AbortWanted: abortWanted}
+	})
+}
+
+// OnPromptErr records a `session/prompt` Err completion.
+func (m *TurnMachine) OnPromptErr() PromptErrOutcome {
+	return casUpdate(m, func(cur uint64) (uint64, PromptErrOutcome) {
+		inFlight := cur & inFlightMask
+		abortWanted := (cur & abortWantedBit) != 0
+		var nextInFlight uint64
+		if inFlight > 0 {
+			nextInFlight = inFlight - 1
+		}
+		if nextInFlight > 0 {
+			return (cur & flagsMask) | nextInFlight, PromptErrOutcome{Kind: PromptErrStillInFlight}
+		}
+		replay := cur & replayingBit
+		return replay, PromptErrOutcome{Kind: PromptErrFinish, AbortWanted: abortWanted}
+	})
+}
+
+// OnUsageUpdate handles a root `usage_update`: finishes the turn if and only if
+// inFlight == 0 and detachedBit is set in the same atomic snapshot.
+func (m *TurnMachine) OnUsageUpdate() UsageOutcome {
+	return casUpdate(m, func(cur uint64) (uint64, UsageOutcome) {
+		inFlight := cur & inFlightMask
+		detached := (cur & detachedBit) != 0
+		if inFlight == 0 && detached {
+			abortWanted := (cur & abortWantedBit) != 0
+			return cur & replayingBit, UsageOutcome{Kind: UsageFinishDetached, AbortWanted: abortWanted}
+		}
+		return cur, UsageOutcome{Kind: UsageNoOp}
+	})
+}
+
+// RequestAbort marks abort requested from AcpDriver.Abort prior to queuing cancel.
+func (m *TurnMachine) RequestAbort() {
+	casUpdate(m, func(cur uint64) (uint64, struct{}) {
+		return cur | abortWantedBit, struct{}{}
+	})
+}
+
+// OnCancel processes cancel on the connection loop.
+//
+//   - If inFlight == 0 && detached: consumes detached and clears abortWanted, returning CancelFinishAborted.
+//   - If inFlight == 0 && !detached: clears stale abortWanted and returns CancelPending.
+//   - If inFlight > 0: ensures abortWanted stays set for the in-flight prompt.
+func (m *TurnMachine) OnCancel() CancelOutcome {
+	return casUpdate(m, func(cur uint64) (uint64, CancelOutcome) {
+		inFlight := cur & inFlightMask
+		detached := (cur & detachedBit) != 0
+		if inFlight == 0 {
+			next := cur & replayingBit
+			if detached {
+				return next, CancelFinishAborted
+			}
+			return next, CancelPending
+		}
+		return cur | abortWantedBit, CancelPending
+	})
+}
+
+// String formats a human-readable snapshot of the turn state machine.
+func (m *TurnMachine) String() string {
+	bits := m.state.Load()
+	return fmt.Sprintf("TurnMachine{in_flight:%d detached:%t abort_wanted:%t replaying:%t}",
+		bits&inFlightMask,
+		(bits&detachedBit) != 0,
+		(bits&abortWantedBit) != 0,
+		(bits&replayingBit) != 0,
+	)
+}
+
+type jsonObj = map[string]json.RawMessage
+
+func decodeJSONObj(raw json.RawMessage) jsonObj {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return nil
+	}
+	var obj jsonObj
+	if err := json.Unmarshal(trimmed, &obj); err != nil {
+		return nil
+	}
+	return obj
+}
+
+func decodeJSONArray(raw json.RawMessage) []json.RawMessage {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '[' {
+		return nil
+	}
+	var arr []json.RawMessage
+	if err := json.Unmarshal(trimmed, &arr); err != nil {
+		return nil
+	}
+	return arr
+}
+
+func decodeJSONString(raw json.RawMessage) (string, bool) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '"' {
+		return "", false
+	}
+	var s string
+	if err := json.Unmarshal(trimmed, &s); err != nil {
+		return "", false
+	}
+	return s, true
+}
+
+func decodeJSONBool(raw json.RawMessage) (bool, bool) {
+	trimmed := bytes.TrimSpace(raw)
+	if bytes.Equal(trimmed, []byte("true")) {
+		return true, true
+	}
+	if bytes.Equal(trimmed, []byte("false")) {
+		return false, true
+	}
+	return false, false
+}
+
+func decodeJSONUint64(raw json.RawMessage) (uint64, bool) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return 0, false
+	}
+	var v uint64
+	if err := json.Unmarshal(trimmed, &v); err != nil {
+		return 0, false
+	}
+	return v, true
+}
+
+func isJSONNull(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	return len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null"))
+}
+
+func isJSONObject(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	return len(trimmed) > 0 && trimmed[0] == '{'
+}
+
+func isJSONArray(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	return len(trimmed) > 0 && trimmed[0] == '['
+}
+
+func isJSONString(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	return len(trimmed) > 0 && trimmed[0] == '"'
+}
+
+func getObjString(obj jsonObj, key string) (string, bool) {
+	if obj == nil {
+		return "", false
+	}
+	raw, ok := obj[key]
+	if !ok {
+		return "", false
+	}
+	return decodeJSONString(raw)
+}
+
+func strOf(raw json.RawMessage, key string) (string, bool) {
+	return getObjString(decodeJSONObj(raw), key)
+}
+
+// jsonPointer resolves an RFC 6901 JSON pointer (e.g. "/models/availableModels"
+// or "/_meta/opencode~1child-session") against raw.
+func jsonPointer(raw json.RawMessage, ptr string) (json.RawMessage, bool) {
+	if ptr == "" {
+		return raw, len(bytes.TrimSpace(raw)) > 0
+	}
+	if ptr[0] != '/' {
+		return nil, false
+	}
+	cur := raw
+	parts := strings.SplitSeq(ptr[1:], "/")
+	for part := range parts {
+		unescaped := strings.ReplaceAll(strings.ReplaceAll(part, "~1", "/"), "~0", "~")
+		obj := decodeJSONObj(cur)
+		if obj == nil {
+			return nil, false
+		}
+		next, ok := obj[unescaped]
+		if !ok {
+			return nil, false
+		}
+		cur = next
+	}
+	return cur, true
+}
+
+func mustMarshalJSON(v any) json.RawMessage {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return json.RawMessage("null")
+	}
+	return b
+}
+
+func cloneRaw(raw json.RawMessage) json.RawMessage {
+	if len(raw) == 0 {
+		return nil
+	}
+	cp := make(json.RawMessage, len(raw))
+	copy(cp, raw)
+	return cp
+}
+
+// orderedKV represents a single key-value pair decoded in wire order from a JSON object.
+type orderedKV struct {
+	Key string
+	Val json.RawMessage
+}
+
+// decodeOrderedJSONObj decodes a JSON object while preserving original field order.
+func decodeOrderedJSONObj(raw json.RawMessage) ([]orderedKV, bool) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return nil, false
+	}
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	tok, err := dec.Token()
+	if err != nil {
+		return nil, false
+	}
+	if delim, ok := tok.(json.Delim); !ok || delim != '{' {
+		return nil, false
+	}
+	var out []orderedKV
+	for dec.More() {
+		kTok, err := dec.Token()
+		if err != nil {
+			return nil, false
+		}
+		key, ok := kTok.(string)
+		if !ok {
+			return nil, false
+		}
+		var val json.RawMessage
+		if err := dec.Decode(&val); err != nil {
+			return nil, false
+		}
+		out = append(out, orderedKV{Key: key, Val: val})
+	}
+	if _, err := dec.Token(); err != nil && err != io.EOF {
+		return nil, false
+	}
+	return out, true
+}
+
+// encodeOrderedJSONObj encodes ordered key-value pairs into a valid JSON object.
+func encodeOrderedJSONObj(pairs []orderedKV) json.RawMessage {
+	var buf bytes.Buffer
+	buf.WriteByte('{')
+	for i, kv := range pairs {
+		if i > 0 {
+			buf.WriteByte(',')
+		}
+		kb, _ := json.Marshal(kv.Key)
+		buf.Write(kb)
+		buf.WriteByte(':')
+		val := bytes.TrimSpace(kv.Val)
+		if len(val) == 0 {
+			buf.WriteString("null")
+		} else {
+			buf.Write(val)
+		}
+	}
+	buf.WriteByte('}')
+	return buf.Bytes()
+}
+
+// jsonCanonicalEqual compares two raw JSON values for semantic equality.
+func jsonCanonicalEqual(a, b json.RawMessage) bool {
+	ta := bytes.TrimSpace(a)
+	tb := bytes.TrimSpace(b)
+	if bytes.Equal(ta, tb) {
+		return true
+	}
+	if len(ta) == 0 || len(tb) == 0 {
+		return false
+	}
+	if ta[0] != tb[0] {
+		return false
+	}
+	switch ta[0] {
+	case '"':
+		sa, oka := decodeJSONString(ta)
+		sb, okb := decodeJSONString(tb)
+		return oka && okb && sa == sb
+	case '{':
+		oa := decodeJSONObj(ta)
+		ob := decodeJSONObj(tb)
+		if oa == nil || ob == nil || len(oa) != len(ob) {
+			return false
+		}
+		for k, va := range oa {
+			vb, ok := ob[k]
+			if !ok || !jsonCanonicalEqual(va, vb) {
+				return false
+			}
+		}
+		return true
+	case '[':
+		aa := decodeJSONArray(ta)
+		ab := decodeJSONArray(tb)
+		if len(aa) != len(ab) {
+			return false
+		}
+		for i := range aa {
+			if !jsonCanonicalEqual(aa[i], ab[i]) {
+				return false
+			}
+		}
+		return true
+	default:
+		return bytes.Equal(ta, tb)
+	}
 }

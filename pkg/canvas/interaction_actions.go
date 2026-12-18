@@ -1,6 +1,7 @@
 package canvas
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -671,4 +672,602 @@ func (c *WhiteboardController) buildInlineTarget(id ElementID, milestoneIndex *i
 		Body:           body,
 		MilestoneIndex: msIdx,
 	}, true
+}
+
+// WhiteboardController is the headless interaction, history, camera, and animation state machine.
+type WhiteboardController struct {
+	Doc               BoardDoc
+	Spatial           SpatialIndex
+	Lookup            map[ElementID]Rect2
+	Camera            Camera
+	ViewportW         float64
+	ViewportH         float64
+	Tool              Tool
+	Mode              InteractionMode
+	Selection         []ElementID
+	Hovered           *ElementID
+	ActiveGuides      []SnapGuide
+	SnapConfig        SnapConfig
+	History           UndoHistory
+	Clipboard         []ElementRecord
+	ActiveFill        WbFill
+	ActiveInkColor    string
+	ActiveStrokeWidth float32
+	FollowActor       *string
+	PresencePoses     map[string]AnimatedPresencePose
+	presenceGlides    map[string]presenceGlide
+	ElementAppear     map[ElementID]ElementAppearState
+	SmoothAnimations  bool
+	SketchMode        bool
+	cameraTarget      *Camera
+	nextIDSeq         uint64
+	gestureSeq        uint64
+	userMovedCamera   bool
+}
+
+// NewWhiteboardController initializes a controller for doc.
+func NewWhiteboardController(doc BoardDoc) *WhiteboardController {
+	lookup := doc.RectLookup()
+	spatial := BuildSpatialIndex(&doc)
+	poses := make(map[string]AnimatedPresencePose, len(doc.Presences))
+	for i := range doc.Presences {
+		p := &doc.Presences[i]
+		poses[p.ID] = AnimatedPresencePoseFromPresence(p)
+	}
+	return &WhiteboardController{
+		Doc:               doc,
+		Spatial:           spatial,
+		Lookup:            lookup,
+		Camera:            DefaultCamera(),
+		ViewportW:         1100.0,
+		ViewportH:         720.0,
+		Tool:              SelectTool(),
+		Mode:              InteractionMode{Kind: ModeIdle},
+		SnapConfig:        DefaultSnapConfig(),
+		History:           DefaultUndoHistory(),
+		ActiveFill:        FillSun,
+		ActiveInkColor:    "#a83a2c",
+		ActiveStrokeWidth: 3.0,
+		PresencePoses:     poses,
+		presenceGlides:    make(map[string]presenceGlide),
+		ElementAppear:     make(map[ElementID]ElementAppearState),
+		nextIDSeq:         1,
+		gestureSeq:        1,
+	}
+}
+
+// MarkUserMovedCamera records that the user manually adjusted the camera so remote deltas won't auto-refit.
+func (c *WhiteboardController) MarkUserMovedCamera() {
+	c.userMovedCamera = true
+}
+
+// RebuildIndex refreshes Lookup and Spatial from c.Doc.
+func (c *WhiteboardController) RebuildIndex() {
+	c.Lookup = c.Doc.RectLookup()
+	c.Spatial = BuildSpatialIndex(&c.Doc)
+}
+
+// SetTool switches the active tool and resets any in-flight gesture.
+func (c *WhiteboardController) SetTool(tool Tool) []ControllerEffect {
+	c.Mode = InteractionMode{Kind: ModeIdle}
+	c.ActiveGuides = nil
+	c.Tool = tool
+	return []ControllerEffect{{Kind: EffectToolChanged, Tool: tool}}
+}
+
+func (c *WhiteboardController) pruneEphemeralRefs(effects *[]ControllerEffect) {
+	existing := make(map[ElementID]struct{}, len(c.Doc.Elements))
+	for i := range c.Doc.Elements {
+		existing[c.Doc.Elements[i].ID] = struct{}{}
+	}
+	prevLen := len(c.Selection)
+	kept := c.Selection[:0]
+	for _, id := range c.Selection {
+		if _, ok := existing[id]; ok {
+			kept = append(kept, id)
+		}
+	}
+	c.Selection = kept
+	if len(c.Selection) != prevLen {
+		*effects = append(*effects, ControllerEffect{
+			Kind:      EffectSelectionChanged,
+			Selection: append([]ElementID(nil), c.Selection...),
+		})
+	}
+	if c.Hovered != nil {
+		if _, ok := existing[*c.Hovered]; !ok {
+			c.Hovered = nil
+		}
+	}
+}
+
+// HitTestScreen runs read-only hit testing at screenPos (for hover cursor feedback).
+func (c *WhiteboardController) HitTestScreen(screenPos Point2) HitTarget {
+	worldPt := c.Camera.ScreenToWorld(screenPos)
+	return HitTest(&c.Doc, c.Lookup, c.Selection, c.Hovered, worldPt, c.hitCfg())
+}
+
+// SelectionBBox computes the combined bounding box of ids.
+func (c *WhiteboardController) SelectionBBox(ids []ElementID) (Rect2, bool) {
+	found := false
+	var acc Rect2
+	for _, id := range ids {
+		r, ok := c.Lookup[id]
+		if !ok {
+			continue
+		}
+		if !found {
+			acc = r
+			found = true
+		} else {
+			acc = acc.Union(r)
+		}
+	}
+	return acc, found
+}
+
+func (c *WhiteboardController) freshID(prefix string) ElementID {
+	for {
+		cand := ElementID(fmt.Sprintf("%s-%d", prefix, c.nextIDSeq))
+		c.nextIDSeq++
+		if c.Doc.Element(cand) == nil {
+			return cand
+		}
+	}
+}
+
+func (c *WhiteboardController) nextCoalesceKey(kind string) string {
+	k := fmt.Sprintf("%s-%d", kind, c.gestureSeq)
+	c.gestureSeq++
+	return k
+}
+
+func (c *WhiteboardController) hitCfg() HitConfig {
+	cfg := DefaultHitConfig()
+	cfg.Zoom = c.Camera.Zoom
+	cfg.ShowPorts = c.Tool.Kind == ToolSelect || c.Tool.Kind == ToolArrow
+	return cfg
+}
+
+// ToolKind selects the active whiteboard pointer tool.
+type ToolKind uint8
+
+const (
+	ToolSelect ToolKind = iota
+	ToolHand
+	ToolText
+	ToolCallout
+	ToolContainer
+	ToolCard
+	ToolSticky
+	ToolShape
+	ToolPen
+	ToolHighlighter
+	ToolEraser
+	ToolSticker
+	ToolArrow
+	ToolTimeline
+	ToolTable
+)
+
+// Tool represents the active pointer tool (with optional ShapeKind or StickerID parameter).
+type Tool struct {
+	Kind      ToolKind
+	Shape     ShapeKind
+	StickerID string
+}
+
+// Convenience tool constructors.
+func SelectTool() Tool           { return Tool{Kind: ToolSelect} }
+func HandTool() Tool             { return Tool{Kind: ToolHand} }
+func TextTool() Tool             { return Tool{Kind: ToolText} }
+func CalloutTool() Tool          { return Tool{Kind: ToolCallout} }
+func ContainerTool() Tool        { return Tool{Kind: ToolContainer} }
+func CardTool() Tool             { return Tool{Kind: ToolCard} }
+func StickyTool() Tool           { return Tool{Kind: ToolSticky} }
+func ShapeTool(s ShapeKind) Tool { return Tool{Kind: ToolShape, Shape: s} }
+func PenTool() Tool              { return Tool{Kind: ToolPen} }
+func HighlighterTool() Tool      { return Tool{Kind: ToolHighlighter} }
+func EraserTool() Tool           { return Tool{Kind: ToolEraser} }
+func StickerTool(id string) Tool { return Tool{Kind: ToolSticker, StickerID: id} }
+func ArrowTool() Tool            { return Tool{Kind: ToolArrow} }
+func TimelineTool() Tool         { return Tool{Kind: ToolTimeline} }
+func TableTool() Tool            { return Tool{Kind: ToolTable} }
+
+// Name returns the stable lowercase identifier for inspection and coverage reports.
+func (t Tool) Name() string {
+	switch t.Kind {
+	case ToolSelect:
+		return "select"
+	case ToolHand:
+		return "hand"
+	case ToolText:
+		return "text"
+	case ToolCallout:
+		return "callout"
+	case ToolContainer:
+		return "container"
+	case ToolCard:
+		return "card"
+	case ToolSticky:
+		return "sticky"
+	case ToolShape:
+		switch t.Shape {
+		case ShapeRect:
+			return "shape:rect"
+		case ShapeRounded:
+			return "shape:rounded"
+		case ShapePill:
+			return "shape:pill"
+		case ShapeDiamond:
+			return "shape:diamond"
+		case ShapeEllipse:
+			return "shape:ellipse"
+		case ShapeTriangle:
+			return "shape:triangle"
+		case ShapeCylinder:
+			return "shape:cylinder"
+		case ShapeSticky:
+			return "shape:sticky"
+		default:
+			return "shape:card"
+		}
+	case ToolPen:
+		return "pen"
+	case ToolHighlighter:
+		return "highlighter"
+	case ToolEraser:
+		return "eraser"
+	case ToolSticker:
+		return "sticker"
+	case ToolArrow:
+		return "arrow"
+	case ToolTimeline:
+		return "timeline"
+	case ToolTable:
+		return "table"
+	default:
+		return "select"
+	}
+}
+
+// Modifiers captures keyboard modifier state during pointer/wheel/key events.
+type Modifiers struct {
+	Shift bool
+	Alt   bool
+	Accel bool
+	Space bool
+}
+
+// PointerButton identifies primary, secondary, or middle mouse button.
+type PointerButton uint8
+
+const (
+	PointerPrimary PointerButton = iota
+	PointerSecondary
+	PointerMiddle
+)
+
+// PointerInput carries normalized pointer event parameters.
+type PointerInput struct {
+	ScreenPos Point2
+	Clicks    uint32
+	Button    PointerButton
+	Modifiers Modifiers
+	Pressure  float32
+}
+
+// ExportFormat identifies supported whiteboard export formats.
+type ExportFormat uint8
+
+const (
+	ExportFormatSVG ExportFormat = iota
+	ExportFormatPNG
+	ExportFormatJSON
+	ExportFormatJSONCanvas
+)
+
+// InlineEditTarget describes the screen box and initial content for an inline text editor overlay.
+type InlineEditTarget struct {
+	ID             ElementID
+	ScreenRect     Rect2
+	Title          string
+	Body           string
+	MilestoneIndex *int
+}
+
+// AnimatedPresencePose holds smoothly interpolated presence coordinates and viewport.
+type AnimatedPresencePose struct {
+	X        float64
+	Y        float64
+	W        *float64
+	H        *float64
+	Viewport *PresenceViewport
+}
+
+// AnimatedPresencePoseFromPresence snapshots the target pose of p.
+func AnimatedPresencePoseFromPresence(p *Presence) AnimatedPresencePose {
+	var vp *PresenceViewport
+	if p.Viewport != nil {
+		cp := p.Viewport.Clone()
+		vp = &cp
+	}
+	return AnimatedPresencePose{
+		X:        p.X,
+		Y:        p.Y,
+		W:        cloneF64Ptr(p.W),
+		H:        cloneF64Ptr(p.H),
+		Viewport: vp,
+	}
+}
+
+// RegionRect returns the interpolated highlight/selection/claim box if valid.
+func (pose AnimatedPresencePose) RegionRect(kind PresenceKind) (Rect2, bool) {
+	if pose.W == nil || pose.H == nil {
+		return ZeroRect, false
+	}
+	w, h := *pose.W, *pose.H
+	if !isFinite(w) || w <= 1.0 || !isFinite(h) || h <= 1.0 {
+		return ZeroRect, false
+	}
+	if !isFinite(pose.X) || !isFinite(pose.Y) || kind == PresenceKindViewport {
+		return ZeroRect, false
+	}
+	return Rect2{X: pose.X, Y: pose.Y, W: w, H: h}, true
+}
+
+// AnimationStepResult summarizes one call to StepAnimations.
+type AnimationStepResult struct {
+	PresenceMoved  bool
+	CameraMoved    bool
+	StillAnimating bool
+}
+
+// ElementAppearState tracks staggered pop-in / stroke-reveal entrance progress for an element.
+type ElementAppearState struct {
+	DelaySecs    float32
+	Progress     float32
+	DurationSecs float32
+}
+
+// NewElementAppearState constructs an ElementAppearState with clamped delay and duration.
+func NewElementAppearState(delaySecs, durationSecs float32) ElementAppearState {
+	if delaySecs < 0 {
+		delaySecs = 0
+	}
+	if durationSecs < 0.01 {
+		durationSecs = 0.01
+	}
+	return ElementAppearState{
+		DelaySecs:    delaySecs,
+		Progress:     0,
+		DurationSecs: durationSecs,
+	}
+}
+
+// IsFinished reports whether delay has elapsed and progress has reached completion.
+func (s ElementAppearState) IsFinished() bool {
+	return s.DelaySecs <= 0 && s.Progress >= 0.999
+}
+
+// Advance steps the animation by dtSecs, returning true if visible progress changed.
+func (s *ElementAppearState) Advance(dtSecs float32) bool {
+	remaining := dtSecs
+	if remaining < 0 {
+		remaining = 0
+	}
+	if s.DelaySecs > 0 {
+		if remaining <= s.DelaySecs {
+			s.DelaySecs -= remaining
+			return false
+		}
+		remaining -= s.DelaySecs
+		s.DelaySecs = 0
+	}
+	prev := s.Progress
+	s.Progress = s.Progress + remaining/s.DurationSecs
+	if s.Progress > 1.0 {
+		s.Progress = 1.0
+	}
+	return math.Abs(float64(s.Progress-prev)) > 1e-6 || s.IsFinished()
+}
+
+type presenceGlide struct {
+	from     AnimatedPresencePose
+	to       AnimatedPresencePose
+	elapsed  float64
+	duration float64
+}
+
+// ControllerEffectKind classifies side effects emitted by WhiteboardController.
+type ControllerEffectKind uint8
+
+const (
+	EffectFlushBatch ControllerEffectKind = iota + 1
+	EffectSelectionChanged
+	EffectToolChanged
+	EffectViewportChanged
+	EffectFollowChanged
+	EffectOpenInlineEditor
+	EffectOpenContextMenu
+	EffectOpenChatWithSelection
+	EffectRequestExport
+	EffectGridChanged
+	EffectSketchModeChanged
+	EffectHistoryChanged
+)
+
+// ControllerEffect is a typed side-effect returned by controller methods for the host UI/store.
+type ControllerEffect struct {
+	Kind       ControllerEffectKind
+	Writes     []WhiteboardWriteInput
+	Selection  []ElementID
+	Tool       Tool
+	Zoom       float64
+	Follow     *string
+	Inline     *InlineEditTarget
+	ScreenPos  Point2
+	WorldPos   Point2
+	TargetID   *ElementID
+	Format     ExportFormat
+	Grid       GridStyle
+	SketchMode bool
+	CanUndo    bool
+	CanRedo    bool
+}
+
+// BoardActionKind classifies high-level toolbar/shortcut/menu actions.
+type BoardActionKind uint8
+
+const (
+	ActionUndo BoardActionKind = iota + 1
+	ActionRedo
+	ActionDeleteSelection
+	ActionDuplicateSelection
+	ActionCopySelection
+	ActionCutSelection
+	ActionPaste
+	ActionSelectAll
+	ActionAlign
+	ActionDistribute
+	ActionTidyGrid
+	ActionReorder
+	ActionGroupSelection
+	ActionUngroupSelection
+	ActionToggleLockSelection
+	ActionWrapInContainer
+	ActionFitToContent
+	ActionZoomToSelection
+	ActionResetZoom
+	ActionZoomBy
+	ActionSetGrid
+	ActionSetSketchMode
+	ActionSetFillSelection
+	ActionSetShapeSelection
+	ActionSetArrowCurveSelection
+	ActionSetStrokeStyleSelection
+	ActionSetStickerSelection
+	ActionApplyTemplate
+	ActionFollowActor
+	ActionAskOrchestrator
+	ActionExport
+)
+
+// BoardAction represents a single user command executed via RunAction.
+type BoardAction struct {
+	Kind        BoardActionKind
+	AlignOp     AlignOp
+	DistAxis    DistributeAxis
+	ZDir        ZOrderDir
+	Title       string
+	ZoomDelta   float64
+	Grid        GridStyle
+	SketchMode  bool
+	Fill        WbFill
+	Shape       ShapeKind
+	Curve       ArrowCurve
+	StrokeStyle StrokeStyle
+	Sticker     *string
+	Template    TemplateKind
+	TemplateZh  bool
+	Actor       *string
+	ExportFmt   ExportFormat
+}
+
+// InteractionModeKind identifies the active pointer state-machine mode.
+type InteractionModeKind uint8
+
+const (
+	ModeIdle InteractionModeKind = iota
+	ModePanning
+	ModeMarquee
+	ModeDragging
+	ModeResizing
+	ModeRotating
+	ModeDrawingBox
+	ModeDrawingInk
+	ModeErasing
+	ModeConnectingArrow
+	ModeDraggingArrowEndpoint
+	ModeDraggingTimelineControl
+	ModeDraggingTimelineMilestone
+)
+
+// AllInteractionModeNames lists all 13 interaction mode state names.
+var AllInteractionModeNames = []string{
+	"idle",
+	"panning",
+	"marquee",
+	"dragging",
+	"resizing",
+	"rotating",
+	"drawing_box",
+	"drawing_ink",
+	"erasing",
+	"connecting_arrow",
+	"dragging_arrow_endpoint",
+	"dragging_timeline_control",
+	"dragging_timeline_milestone",
+}
+
+// InteractionMode holds the active pointer gesture state.
+type InteractionMode struct {
+	Kind               InteractionModeKind
+	LastScreen         Point2
+	StartWorld         Point2
+	PrevWorld          Point2
+	CurWorld           Point2
+	AnchorRect         Rect2
+	StartRect          Rect2
+	IDs                []ElementID
+	ID                 ElementID
+	Handle             ResizeHandle8
+	Center             Point2
+	StartAngleDeg      float64
+	InitialRotationDeg float64
+	MovedAny           bool
+	Changed            bool
+	OpKey              string
+	InkPoints          []StrokePoint
+	InkMode            InkMode
+	ErasePoints        []Point2
+	ErasedIDs          []ElementID
+	From               ArrowEndpoint
+	SnapTarget         *AnchorSnapTarget
+	IsStart            bool
+	Index              int
+}
+
+// Name returns the stable lowercase name of m.Kind.
+func (m InteractionMode) Name() string {
+	switch m.Kind {
+	case ModeIdle:
+		return "idle"
+	case ModePanning:
+		return "panning"
+	case ModeMarquee:
+		return "marquee"
+	case ModeDragging:
+		return "dragging"
+	case ModeResizing:
+		return "resizing"
+	case ModeRotating:
+		return "rotating"
+	case ModeDrawingBox:
+		return "drawing_box"
+	case ModeDrawingInk:
+		return "drawing_ink"
+	case ModeErasing:
+		return "erasing"
+	case ModeConnectingArrow:
+		return "connecting_arrow"
+	case ModeDraggingArrowEndpoint:
+		return "dragging_arrow_endpoint"
+	case ModeDraggingTimelineControl:
+		return "dragging_timeline_control"
+	case ModeDraggingTimelineMilestone:
+		return "dragging_timeline_milestone"
+	default:
+		return "idle"
+	}
 }

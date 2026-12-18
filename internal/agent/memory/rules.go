@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"unicode/utf16"
+
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 //go:embed data/stopwords.json
@@ -189,17 +191,7 @@ func optStrEq(a, b *string) bool {
 	return *a == *b
 }
 
-func utf16Len(s string) int {
-	n := 0
-	for _, r := range s {
-		if r >= 0x10000 {
-			n += 2
-		} else {
-			n++
-		}
-	}
-	return n
-}
+func utf16Len(s string) int { return kitcore.UTF16Len(s) }
 
 // Clip collapses whitespace onto one line and truncates to at most max UTF-16
 // code units with a trailing ellipsis.
