@@ -648,6 +648,8 @@ func ExtraBinaryDirs() []string {
 			".bun/bin",
 			".npm-global/bin",
 			".volta/bin",
+			".vite-plus/bin",
+			".vite-plus/fallback-bin",
 			".cargo/bin",
 			".local/share/mise/shims",
 		} {

@@ -604,33 +604,63 @@ func listKimiKapModels(ctx context.Context, binary string) ([]core.ModelInfo, er
 	if err != nil {
 		return nil, err
 	}
+	return parseKimiKapModels(data)
+}
+
+type kapModelItem struct {
+	ID                    string   `json:"id"`
+	Model                 string   `json:"model"`
+	Name                  string   `json:"name"`
+	DisplayName           string   `json:"display_name"`
+	IsDefault             bool     `json:"is_default"`
+	SupportEfforts        []string `json:"support_efforts"`
+	DefaultEffort         string   `json:"default_effort"`
+	ThinkingEfforts       []string `json:"thinking_efforts"`
+	DefaultThinkingEffort string   `json:"default_thinking_effort"`
+}
+
+func parseKimiKapModels(data json.RawMessage) ([]core.ModelInfo, error) {
 	var payload struct {
-		Models []struct {
-			ID                    string   `json:"id"`
-			Name                  string   `json:"name"`
-			IsDefault             bool     `json:"is_default"`
-			ThinkingEfforts       []string `json:"thinking_efforts"`
-			DefaultThinkingEffort string   `json:"default_thinking_effort"`
-		} `json:"models"`
+		Items  []kapModelItem `json:"items"`
+		Models []kapModelItem `json:"models"`
 	}
 	if err := json.Unmarshal(data, &payload); err != nil {
 		return nil, core.ProtocolError("Kimi KAP /models returned invalid JSON: " + err.Error())
 	}
-	out := make([]core.ModelInfo, 0, len(payload.Models))
-	for _, m := range payload.Models {
-		if strings.TrimSpace(m.ID) == "" {
+	rawItems := payload.Items
+	if len(rawItems) == 0 {
+		rawItems = payload.Models
+	}
+	out := make([]core.ModelInfo, 0, len(rawItems))
+	for _, m := range rawItems {
+		id := strings.TrimSpace(m.Model)
+		if id == "" {
+			id = strings.TrimSpace(m.ID)
+		}
+		if id == "" {
 			continue
 		}
-		name := strings.TrimSpace(m.Name)
+		name := strings.TrimSpace(m.DisplayName)
 		if name == "" {
-			name = m.ID
+			name = strings.TrimSpace(m.Name)
 		}
-		info := core.NewModelInfo(m.ID, name)
+		if name == "" {
+			name = id
+		}
+		info := core.NewModelInfo(id, name)
 		info.IsDefault = m.IsDefault
-		if len(m.ThinkingEfforts) > 0 {
-			info.EffortLevels = append([]string(nil), m.ThinkingEfforts...)
+		efforts := m.SupportEfforts
+		if len(efforts) == 0 {
+			efforts = m.ThinkingEfforts
 		}
-		if def := strings.TrimSpace(m.DefaultThinkingEffort); def != "" {
+		if len(efforts) > 0 {
+			info.EffortLevels = append([]string(nil), efforts...)
+		}
+		def := strings.TrimSpace(m.DefaultEffort)
+		if def == "" {
+			def = strings.TrimSpace(m.DefaultThinkingEffort)
+		}
+		if def != "" {
 			info.DefaultEffort = &def
 		}
 		out = append(out, info)
