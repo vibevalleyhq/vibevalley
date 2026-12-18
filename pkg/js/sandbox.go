@@ -240,12 +240,12 @@ const sandboxHardeningJS = `
 `
 
 var (
-	detBootstrapOnce    sync.Once
-	detBootstrapScript  *moejs.Script
-	detBootstrapErr     error
-	hardeningOnce       sync.Once
-	hardeningScript     *moejs.Script
-	hardeningErr        error
+	detBootstrapOnce   sync.Once
+	detBootstrapScript *moejs.Script
+	detBootstrapErr    error
+	hardeningOnce      sync.Once
+	hardeningScript    *moejs.Script
+	hardeningErr       error
 )
 
 func getDetBootstrapScript() (*moejs.Script, error) {
@@ -544,7 +544,7 @@ func (s *Sandbox) wrapReflectFunc(name string, fn reflect.Value) moejs.Value {
 		if len(out) == 0 {
 			return moejs.Undefined(), nil
 		}
-		if ft.Out(len(out)-1).Implements(errType) {
+		if ft.Out(len(out) - 1).Implements(errType) {
 			if !out[len(out)-1].IsNil() {
 				return moejs.Undefined(), out[len(out)-1].Interface().(error)
 			}
@@ -689,7 +689,7 @@ func (s *Sandbox) Run(ctx context.Context, fn func(rt *moejs.Runtime) (moejs.Val
 	runCtx, cancel := context.WithTimeout(ctx, s.limits.Timeout)
 	defer cancel()
 
-	var result moejs.Value = moejs.Undefined()
+	var result = moejs.Undefined()
 	err := s.rt.RunContext(runCtx, func(rt *moejs.Runtime) error {
 		v, runErr := fn(rt)
 		if runErr != nil {

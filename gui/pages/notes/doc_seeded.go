@@ -100,7 +100,7 @@ func renderNotesSeededDocBody(
 					st.mu.Lock()
 					st.TocExpanded = !st.TocExpanded
 					st.mu.Unlock()
-					st.bump(s)
+					st.markViewDirty(s)
 				}).
 				Children(func() {
 					design.Icon(tocIcon, 11, p.Faint)
@@ -291,12 +291,12 @@ func renderNotesSeededDocBody(
 						tg := st.ensureTasksLocked()
 						st.mu.Unlock()
 						tg.Go("notes-seed-todo-"+cur.ID, func(_ context.Context) {
-							_ = st.applyDocOpsRPC(s, activeEntry.ID, []protocol.DocMutationOp{op}, "toggle todo "+cur.ID)
-							st.emitPresenceRPC(s, activeEntry.ID, cur.ID, "toggled todo")
+							_ = st.applyDocOps(s, activeEntry.ID, []protocol.DocMutationOp{op}, "toggle todo "+cur.ID)
+							st.emitPresence(s, activeEntry.ID, cur.ID, "toggled todo")
 						})
 					} else {
-						_ = st.applyDocOpsRPC(s, activeEntry.ID, []protocol.DocMutationOp{op}, "toggle todo "+cur.ID)
-						st.emitPresenceRPC(s, activeEntry.ID, cur.ID, "toggled todo")
+						_ = st.applyDocOps(s, activeEntry.ID, []protocol.DocMutationOp{op}, "toggle todo "+cur.ID)
+						st.emitPresence(s, activeEntry.ID, cur.ID, "toggled todo")
 					}
 					st.bumpDoc(s)
 				}).
@@ -361,7 +361,7 @@ func renderNotesSeededDocBody(
 				st.mu.Lock()
 				st.ToggleExpanded = !st.ToggleExpanded
 				st.mu.Unlock()
-				st.bump(s)
+				st.markViewDirty(s)
 			}).
 			Children(func() {
 				design.Icon(chevIcon, 11, p.Muted)

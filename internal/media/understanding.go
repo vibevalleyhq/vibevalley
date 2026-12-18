@@ -2,7 +2,6 @@ package media
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -306,7 +305,7 @@ func (m *Media) tidyUnderstanding(ctx context.Context, id string) {
 			} else {
 				unk := protocol.MediaCleanupUnknown
 				r.Cleanup = &unk
-				r.Problem = fmt.Sprintf("unresolved remote files: %s", strings.Join(unresolved, ", "))
+				r.Problem = "unresolved remote files: " + strings.Join(unresolved, ", ")
 			}
 		})
 	} else {
@@ -353,7 +352,7 @@ func (m *Media) UnderstandingCleanup(ctx context.Context, id string) (protocol.M
 // ExpireApprovals cancels any Authorized understanding jobs whose 15-minute window has elapsed
 // and releases their pinned inputs atomically.
 func (m *Media) ExpireApprovals(ctx context.Context) {
-	waiting, err := m.authorizedJobs(ctx)
+	waiting, err := m.jobsByPhases(ctx, []string{"authorized"}, false)
 	if err != nil {
 		slog.Warn("media expire approvals query failed", "error", err)
 		return

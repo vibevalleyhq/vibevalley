@@ -153,8 +153,7 @@ func TestDeliverAutoFallbackAndInterruptMerge(t *testing.T) {
 }
 
 func TestCoalesceEventsAndSessionGraph(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 
 	in := make(chan core.Event, 16)
 	in <- core.Event{Seq: 1, AgentPath: []string{}, AtMs: 10, Kind: core.EventKind{Type: core.EventTextDelta, Text: "Hel"}}
@@ -378,8 +377,7 @@ func TestCrewReportRoundTripReservationAndParentWakeup(t *testing.T) {
 }
 
 func TestOarMcpServerToolsAndCancellation(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 
 	reg := NewRegistry()
 	reg.Register(NewScriptedRuntime("fast-rt", ComputedScript(func(ask *TurnAsk) ([]Step, error) {

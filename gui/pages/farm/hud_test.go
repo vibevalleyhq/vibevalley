@@ -133,7 +133,7 @@ func TestFarmHUD(t *testing.T) {
 	pg.shopView.Items = []protocol.ShopItem{
 		{Id: "lantern", Title: "Lantern"}, {Id: "bench", Title: "Bench"}, {Id: "pavilion", Title: "Pavilion"},
 	}
-	s.Bump()
+	s.MarkDirty()
 	tt.Frame()
 	last, itemOK := tt.Find("farm-shop-buy-pavilion")
 	footer, footerOK := tt.Find("farm-share-channel")
@@ -146,7 +146,7 @@ func TestFarmHUD(t *testing.T) {
 	}
 	pg.shopView.Items = game.ShopItemsView([]string{"deco_stone_lantern"}, nil)
 	pg.lastMsg = ""
-	s.Bump()
+	s.MarkDirty()
 	tt.Frame()
 	snap("shop")
 	if pg.shopScroll.MaxY() <= 0 {
@@ -154,7 +154,7 @@ func TestFarmHUD(t *testing.T) {
 	}
 	pg.shopScroll.ScrollTo(0, pg.shopScroll.MaxY())
 	tt.Frame()
-	s.Bump()
+	s.MarkDirty()
 	tt.Frame()
 	if pg.shopScroll.Y() <= 0 {
 		t.Error("catalog jumped back to the top after a refresh")

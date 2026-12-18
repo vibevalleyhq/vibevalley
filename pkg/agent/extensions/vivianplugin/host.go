@@ -3,12 +3,13 @@ package vivianplugin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 
@@ -70,12 +71,10 @@ func (s *MemoryKVStore) Delete(plugin, key string) error {
 func (s *MemoryKVStore) Keys(plugin string) []string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	m := s.data[plugin]
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
+	out := slices.Sorted(maps.Keys(s.data[plugin]))
+	if out == nil {
+		return []string{}
 	}
-	sort.Strings(out)
 	return out
 }
 
@@ -87,7 +86,7 @@ type HostConfig struct {
 	// Nil defaults to DefaultSafeCapabilities (no fs:read / fs:write unless explicitly allowed).
 	AllowedCapabilities []Capability
 	// UI handles declarative notifications, confirmations, and status badges.
-	UI core.PluginUI
+	UI *core.PluginUI
 	// KV stores plugin-scoped key/value state. Nil creates a per-plugin MemoryKVStore.
 	KV KVStore
 	// Limits configures CPU/wall-clock timeout, memory, and output quotas for the moejs sandbox.
@@ -121,7 +120,7 @@ func (c HostConfig) effectiveCaps(requested []Capability) map[Capability]bool {
 // resolveJailedWorkspacePath resolves rel inside root, rejecting traversal and symlink escapes.
 func resolveJailedWorkspacePath(root, rel string, allowMissingLeaf bool) (string, error) {
 	if strings.TrimSpace(root) == "" {
-		return "", fmt.Errorf("workspace root is not configured")
+		return "", errors.New("workspace root is not configured")
 	}
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
@@ -285,13 +284,13 @@ func buildKVObject(sb *js.Sandbox, pluginName string, kv KVStore, enabled bool) 
 	return kvObj.Freeze()
 }
 
-func buildUIObject(sb *js.Sandbox, ui core.PluginUI, enabled bool) *js.ObjectBuilder {
+func buildUIObject(sb *js.Sandbox, ui *core.PluginUI, enabled bool) *js.ObjectBuilder {
 	uiObj := sb.NewObject()
 	uiObj.SetFunc("notify", func(level, message string) error {
 		if !enabled {
 			return fmt.Errorf("capability %q not granted", CapUI)
 		}
-		if ui != nil {
+		if ui != nil && ui.Notify != nil {
 			ui.Notify(level, message)
 		}
 		return nil
@@ -300,7 +299,7 @@ func buildUIObject(sb *js.Sandbox, ui core.PluginUI, enabled bool) *js.ObjectBui
 		if !enabled {
 			return fmt.Errorf("capability %q not granted", CapUI)
 		}
-		if ui != nil {
+		if ui != nil && ui.SetStatus != nil {
 			ui.SetStatus(key, text)
 		}
 		return nil
@@ -316,7 +315,7 @@ func buildUIObject(sb *js.Sandbox, ui core.PluginUI, enabled bool) *js.ObjectBui
 		if len(raw) > 0 && string(raw) != "null" {
 			_ = json.Unmarshal(raw, &req)
 		}
-		if ui == nil {
+		if ui == nil || ui.Confirm == nil {
 			return json.Marshal(false)
 		}
 		ok, err := ui.Confirm(ctx, req.Title, req.Message)

@@ -96,7 +96,7 @@ func Open(ctx context.Context, deps Deps) (*Service, error) {
 		downloadFetcher:     dlFetch,
 	}
 	if deps.MediaRepo != nil {
-		eng, err := domainmedia.OpenWithHost(ctx, svc)
+		eng, err := domainmedia.OpenWithHost(ctx, svc, svc)
 		if err != nil {
 			return nil, err
 		}

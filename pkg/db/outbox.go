@@ -1,10 +1,11 @@
 package db
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
-	"sort"
+	"slices"
 )
 
 const (
@@ -198,11 +199,8 @@ func (o *SqlOutbox) ClaimWithLease(ctx context.Context, nowMs int64, limit int, 
 	if err != nil {
 		return nil, err
 	}
-	sort.Slice(items, func(i, j int) bool {
-		if items[i].AvailableAt != items[j].AvailableAt {
-			return items[i].AvailableAt < items[j].AvailableAt
-		}
-		return items[i].ID < items[j].ID
+	slices.SortFunc(items, func(a, b OutboxItem) int {
+		return cmp.Or(cmp.Compare(a.AvailableAt, b.AvailableAt), cmp.Compare(a.ID, b.ID))
 	})
 	return items, nil
 }
@@ -244,11 +242,8 @@ func (o *SqlOutbox) ClaimWithLeaseByTopic(ctx context.Context, topic string, now
 	if err != nil {
 		return nil, err
 	}
-	sort.Slice(items, func(i, j int) bool {
-		if items[i].AvailableAt != items[j].AvailableAt {
-			return items[i].AvailableAt < items[j].AvailableAt
-		}
-		return items[i].ID < items[j].ID
+	slices.SortFunc(items, func(a, b OutboxItem) int {
+		return cmp.Or(cmp.Compare(a.AvailableAt, b.AvailableAt), cmp.Compare(a.ID, b.ID))
 	})
 	return items, nil
 }

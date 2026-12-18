@@ -66,7 +66,7 @@ func renderRuntimeSettingsCard(s *shell.Shell, p design.Palette, st *Page, rt pr
 						next := rt.Settings
 						next.BinPath = strings.TrimSpace(st.binPathInput.Get())
 						saveRuntimeSettings(s, st, rt.Id, next)
-						s.Bump()
+						s.MarkDirty()
 					})
 					if resolvedCmd != "" {
 						design.IconButton("terminal", locales.RuntimesOpenTerminalInFolder(), false, p).OnClick(func() {
@@ -109,13 +109,13 @@ func renderRuntimeSettingsCard(s *shell.Shell, p design.Palette, st *Page, rt pr
 						design.Icon("choose", 12, p.Faint)
 					})
 				if len(models) > 0 {
-					menu.Popup(216, func() {
+					menu.Popup(design.MenuWidthStandard, func() {
 						menu.Item("", locales.RuntimesRuntimeDefault(), "", false, func() {
 							next := rt.Settings
 							next.DefaultModel = ""
 							next.DefaultEffort = ""
 							saveRuntimeSettings(s, st, rt.Id, next)
-							s.Bump()
+							s.MarkDirty()
 						})
 						design.ScrollContainer(p, func() {
 							for _, m := range models {
@@ -128,7 +128,7 @@ func renderRuntimeSettingsCard(s *shell.Shell, p design.Palette, st *Page, rt pr
 									next.DefaultModel = m.Id
 									next.DefaultEffort = ""
 									saveRuntimeSettings(s, st, rt.Id, next)
-									s.Bump()
+									s.MarkDirty()
 								})
 							}
 						}).Label("runtime-model-list").Style(style.Width(style.Percent(100)), style.Height(min(264, len(models)*32)))
@@ -161,7 +161,7 @@ func renderRuntimeSettingsCard(s *shell.Shell, p design.Palette, st *Page, rt pr
 					next := rt.Settings
 					next.DefaultEffort = nextEff
 					saveRuntimeSettings(s, st, rt.Id, next)
-					s.Bump()
+					s.MarkDirty()
 				}, p)
 			},
 		)
@@ -184,7 +184,7 @@ func renderRuntimeSettingsCard(s *shell.Shell, p design.Palette, st *Page, rt pr
 						next.MaxWorking = nil
 					}
 					saveRuntimeSettings(s, st, rt.Id, next)
-					s.Bump()
+					s.MarkDirty()
 				})
 			},
 		)
@@ -321,7 +321,7 @@ func renderRuntimeUnavailableDiagnostic(s *shell.Shell, p design.Palette, rt pro
 	}
 	zh := (s == nil || s.Locale != protocol.LocaleEn)
 	binName, installCmd, pathSummary := runtimeInstallDiagnostic(rt)
-	title := fmt.Sprintf("Missing executable: %s", binName)
+	title := "Missing executable: " + binName
 	copyLbl, copiedMsg := "Copy Install Command", "Copied install command"
 	if rt.Installation.Status == protocol.InstallationStatusUnsupported && rt.Installation.Unsupported != nil {
 		if title = rt.Installation.Unsupported.Reason; title == "" {
@@ -333,7 +333,7 @@ func renderRuntimeUnavailableDiagnostic(s *shell.Shell, p design.Palette, rt pro
 			copyLbl = "Copy Fix Command"
 		}
 	} else if zh {
-		title = fmt.Sprintf("未在 PATH 中找到可执行文件：%s", binName)
+		title = "未在 PATH 中找到可执行文件：" + binName
 		copyLbl, copiedMsg = "复制安装命令", "已复制安装命令到剪贴板"
 	}
 	myui.Column().
@@ -398,20 +398,20 @@ func renderRuntimeEnvSection(s *shell.Shell, p design.Palette, st *Page, rt prot
 							st.mu.Lock()
 							st.envReveal[rt.Id] = !st.envReveal[rt.Id]
 							st.mu.Unlock()
-							s.Bump()
+							s.MarkDirty()
 						})
-						design.ActionButtonWithIcon("collapse", design.PickLocale(zh, "收起", "Collapse"), design.ButtonSecondary, p).Label("runtime-env-collapse-"+rt.Id).Style(style.Height(26), style.PaddingX(8)).OnClick(func() {
+						design.ActionButtonWithIcon("chevronUp", design.PickLocale(zh, "收起", "Collapse"), design.ButtonSecondary, p).Label("runtime-env-collapse-"+rt.Id).Style(style.Height(26), style.PaddingX(8)).OnClick(func() {
 							st.mu.Lock()
 							st.envExpanded[rt.Id], st.envReveal[rt.Id] = false, false
 							st.mu.Unlock()
-							s.Bump()
+							s.MarkDirty()
 						})
 					} else {
-						design.ActionButtonWithIcon("expand", design.PickLocale(zh, "展开并管理环境变量", "Expand & Manage Env Vars"), design.ButtonSecondary, p).Label("runtime-env-expand-"+rt.Id).Style(style.Height(26), style.PaddingX(10)).OnClick(func() {
+						design.ActionButtonWithIcon("chevronDown", design.PickLocale(zh, "展开并管理环境变量", "Expand & Manage Env Vars"), design.ButtonSecondary, p).Label("runtime-env-expand-"+rt.Id).Style(style.Height(26), style.PaddingX(10)).OnClick(func() {
 							st.mu.Lock()
 							st.envExpanded[rt.Id] = true
 							st.mu.Unlock()
-							s.Bump()
+							s.MarkDirty()
 						})
 					}
 				})
@@ -445,7 +445,7 @@ func renderRuntimeEnvSection(s *shell.Shell, p design.Palette, st *Page, rt prot
 											design.PickLocale(zh, "撤销", "Undo"), 6*time.Second,
 											func() { restoreRuntimeEnvVar(s, st, rt.Id, envKey, envVal) },
 										)
-										s.Bump()
+										s.MarkDirty()
 									}
 								}).Children(func() { design.Icon("close", 10, p.Faint) })
 							}
@@ -480,7 +480,7 @@ func renderRuntimeEnvSection(s *shell.Shell, p design.Palette, st *Page, rt prot
 						st.mu.Unlock()
 						st.EnvKeyInput.Set("")
 						st.EnvValInput.Set("")
-						s.Bump()
+						s.MarkDirty()
 					}).Children(func() {
 					design.Text(locales.RuntimesAdd(), design.RoleBody, p, style.SingleLine(true))
 				})

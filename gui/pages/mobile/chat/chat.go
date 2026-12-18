@@ -10,10 +10,10 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/rich"
+	"vibevalley.dev/vibevalley/gui/components/syntax"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/device"
 	"vibevalley.dev/vibevalley/gui/shell/mobile"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -49,7 +49,7 @@ func (sc *Screen) composer(dest destination) *composer {
 }
 
 func (sc *Screen) Render(s *shell.Shell) {
-	p := s.Store.Env.Palette
+	p := s.Env.Palette
 	myui.Column().Label("mobile-chat-screen").Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0)).Children(func() {
 		myui.Dynamic(func() {
 			_ = s.Store.CollabSeq.Get()
@@ -165,7 +165,7 @@ func (d *composer) render(s *shell.Shell, dest destination, p design.Palette, re
 							sender = msg.From
 						}
 						design.Text(sender, design.RoleHeading, p, style.TextColor(p.Muted))
-						rich.RenderMarkdown(p, rich.VvMarkdownProps{Source: msg.Text, Width: width, Cache: s.Store.Env.LayoutCache, Highlight: widgets.ShikiHighlight})
+						rich.RenderMarkdown(p, rich.VvMarkdownProps{Source: msg.Text, Width: width, Cache: s.Env.LayoutCache, Highlight: syntax.ShikiHighlight})
 						for _, file := range msg.Attachments {
 							design.Text(file.Name, design.RoleMuted, p)
 						}

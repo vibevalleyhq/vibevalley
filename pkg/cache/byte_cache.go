@@ -2,8 +2,6 @@ package cache
 
 import (
 	"crypto/sha256"
-	"encoding/binary"
-	"math/bits"
 	"sync"
 )
 
@@ -20,17 +18,6 @@ type ByteCacheStats struct {
 	RejectedOversized uint64 `json:"rejectedOversized"`
 }
 
-// AsCacheStats projects ByteCacheStats into a generic CacheStats summary.
-func (s ByteCacheStats) AsCacheStats() CacheStats {
-	return CacheStats{
-		Entries:   s.Entries,
-		Capacity:  s.MaxEntries,
-		Hits:      s.Hits,
-		Misses:    s.Misses,
-		Evictions: s.Evictions,
-	}
-}
-
 // DigestKey is a fixed-size (byte_len, sha256) fingerprint so large source texts
 // never need to be copied into cache keys.
 type DigestKey struct {
@@ -44,12 +31,6 @@ func MakeDigestKey(input string) DigestKey {
 		Len:    len(input),
 		Digest: sha256.Sum256([]byte(input)),
 	}
-}
-
-// DigestHash derives a 64-bit bucket hash from a (len, sha256) fingerprint matching v/cache::digest_hash.
-func DigestHash(length int, digest [32]byte) uint64 {
-	head := binary.LittleEndian.Uint64(digest[:8])
-	return head ^ bits.RotateLeft64(uint64(length), 19)
 }
 
 // ByteWeightedLRU is an O(1) LRU cache bounded simultaneously by maxEntries and maxBytes.
@@ -86,15 +67,6 @@ func NewByteWeightedLRU[K comparable, V any](maxEntries, maxBytes int) *ByteWeig
 // Len returns the number of cached entries.
 func (c *ByteWeightedLRU[K, V]) Len() int { return len(c.index) }
 
-// IsEmpty reports whether the cache holds zero entries.
-func (c *ByteWeightedLRU[K, V]) IsEmpty() bool { return len(c.index) == 0 }
-
-// CurrentBytes returns the current sum of cached entry byte weights.
-func (c *ByteWeightedLRU[K, V]) CurrentBytes() int { return c.currentBytes }
-
-// MaxBytes returns the configured byte budget.
-func (c *ByteWeightedLRU[K, V]) MaxBytes() int { return c.maxBytes }
-
 // Clear removes all entries and resets all statistics.
 func (c *ByteWeightedLRU[K, V]) Clear() {
 	clear(c.index)
@@ -124,7 +96,13 @@ func (c *ByteWeightedLRU[K, V]) ByteStats() ByteCacheStats {
 
 // Stats returns the basic CacheStats projection.
 func (c *ByteWeightedLRU[K, V]) Stats() CacheStats {
-	return c.ByteStats().AsCacheStats()
+	return CacheStats{
+		Entries:   len(c.index),
+		Capacity:  c.maxEntries,
+		Hits:      c.hits,
+		Misses:    c.misses,
+		Evictions: c.evictions,
+	}
 }
 
 // Get looks up key, promoting it to MRU on hit.

@@ -38,7 +38,7 @@ func DefaultLocalRuntimes() []protocol.RuntimeInfo {
 	dshModels := []protocol.ModelEntry{{Id: `["deepseek-official","deepseek-chat"]`, Name: "deepseek-chat", IsDefault: true}}
 	vivianModels := []protocol.ModelEntry{{Id: "deepseek-reasoner", Name: "DeepSeek Reasoner", IsDefault: true}}
 	grokModels := []protocol.ModelEntry{{Id: "grok-3", Name: "Grok 3", IsDefault: true}}
-	kimiModels := []protocol.ModelEntry{{Id: "kimi-k2", Name: "Kimi K2", IsDefault: true}}
+	kimiModels := []protocol.ModelEntry{{Id: "kimi-k2.5", Name: "Kimi K2.5", IsDefault: true}}
 	agyModels := []protocol.ModelEntry{{Id: "gemini-2.5-pro", Name: "Gemini 2.5 Pro", IsDefault: true}}
 	piModels := []protocol.ModelEntry{{Id: "anthropic/claude-sonnet-4-6", Name: "Claude Sonnet 4.6 (anthropic)", IsDefault: true}}
 
@@ -99,7 +99,7 @@ func DefaultLocalRuntimes() []protocol.RuntimeInfo {
 			Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{
 				Via:     protocol.ViaExecutable,
 				Command: "/usr/local/bin/opencode",
-				Version: new("1.19.5"),
+				Version: new("2.3.0"),
 			}),
 			Models:   &openModels,
 			Settings: protocol.RuntimeSettings{Enabled: true, Env: map[string]string{}},
@@ -136,14 +136,15 @@ func DefaultLocalRuntimes() []protocol.RuntimeInfo {
 		},
 		{
 			Id:     "kimi",
-			Preset: protocol.RuntimePreset{Id: "kimi", Label: "Kimi", Blurb: "Moonshot 的 kimi CLI，走 ACP。"},
+			Preset: protocol.RuntimePreset{Id: "kimi", Label: "Kimi", Blurb: "Moonshot 的 kimi CLI，走 KAP WebSocket。"},
 			Support: protocol.RuntimeSupport{
-				Capabilities: []protocol.RuntimeCapability{protocol.RuntimeCapabilityListModels},
+				Steer:        true,
+				Capabilities: []protocol.RuntimeCapability{protocol.RuntimeCapabilityListModels, protocol.RuntimeCapabilitySkills},
 			},
 			Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{
 				Via:     protocol.ViaExecutable,
-				Command: "/usr/local/bin/kimi",
-				Version: new("2.3.2"),
+				Command: "kimi",
+				Version: new("2.10.0"),
 			}),
 			Models:   &kimiModels,
 			Settings: protocol.RuntimeSettings{Enabled: true, Env: map[string]string{}},

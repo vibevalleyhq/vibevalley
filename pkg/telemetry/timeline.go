@@ -16,11 +16,6 @@ import (
 // DefaultTimelineCapacity is the default bounded event ring size for Timeline.
 const DefaultTimelineCapacity = 8192
 
-type traceArg struct {
-	Key string
-	Val any
-}
-
 type traceEvent struct {
 	Name string          `json:"name"`
 	Cat  string          `json:"cat,omitempty"`

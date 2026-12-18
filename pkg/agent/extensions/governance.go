@@ -320,7 +320,7 @@ func RecordEvaluation(tx *durable.Tx, conv, taskID, callID string, args json.Raw
 			Kind:           "permission_park",
 			TaskID:         taskID,
 			ConversationID: conv,
-			Title:          fmt.Sprintf("Permission required: %s", eval.ToolName),
+			Title:          "Permission required: " + eval.ToolName,
 			Message:        eval.Reason,
 			Payload:        *pendingAlert,
 			CreatedAtMS:    tx.NowMS,

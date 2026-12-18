@@ -4,8 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
+	"net/url"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -359,210 +362,24 @@ func BuildToolPreview(in ToolStepInput) ToolPreviewData {
 		pv.Kind = ToolPreviewControl
 		pv.ToolName = control
 		pv.Title, pv.Description = "", ""
-	case len(rawTodos) > 0 && (strings.Contains(low, "update_steps") || strings.Contains(low, "todo") || strings.Contains(low, "plan")):
-		pv.Kind = ToolPreviewTodo
-		pv.TodoItems = append([]TodoItem(nil), rawTodos...)
-		pv.TodoTotal = len(rawTodos)
-		for _, it := range rawTodos {
-			switch strings.ToLower(strings.TrimSpace(it.Status)) {
-			case "done", "completed":
-				pv.TodoDone++
-			case "in_progress", "working", "running":
-				if pv.TodoActiveTitle == "" {
-					pv.TodoActiveTitle = it.Title
-				}
-			}
-		}
-		pv.Title = pv.TodoActiveTitle
-
+	case isTodoToolCall(low, rawTodos):
+		populateTodoPreview(&pv, toolName, rawTodos)
 	case (meta != nil && meta.Kind == sessionmodel.ToolMetaSubagent) || in.ThreadID != "" || strings.Contains(low, "subagent") || low == "task" || low == "agent":
-		pv.Kind = ToolPreviewSubagent
-		pv.SubagentRole = firstNonEmpty(payload.Role, payload.RoleLower, payload.Agent, payload.Subagent, payload.TypeName)
-		pv.SubagentModel = firstNonEmpty(payload.Model, payload.ModelLower)
-		if meta != nil {
-			if meta.SubagentRole != "" {
-				pv.SubagentRole = meta.SubagentRole
-			}
-			if meta.SubagentModel != "" {
-				pv.SubagentModel = meta.SubagentModel
-			}
-		}
-		pv.SubagentPrompt = firstNonEmpty(payload.Prompt, payload.PromptCap)
-		if payload.Description != "" {
-			pv.Title = payload.Description
-		} else if pv.SubagentRole != "" {
-			pv.Title = pv.SubagentRole
-		}
-		pv.Subtitle = pv.SubagentRole
-
+		populateSubagentPreview(&pv, &payload, meta)
 	case (meta != nil && meta.Kind == sessionmodel.ToolMetaCommand) || in.Action == "run_command" || low == "bash" || low == "run_command" || low == "shell" || low == "exec" || strings.Contains(low, "command") || (cmd != "" && fileOp == ""):
-		pv.Kind = ToolPreviewBash
-		pv.Command = firstNonEmpty(cmd, in.Text)
-		pv.Cwd = cwd
-		if meta != nil && meta.ExitCode != nil {
-			code := *meta.ExitCode
-			pv.ExitCode = &code
-		} else {
-			pv.ExitCode = parseExitCodeFromOutput(outText, failed)
-		}
-		if pv.Description != "" {
-			pv.Title = pv.Description
-		} else {
-			pv.Title = TruncateRunes(pv.Command, 64)
-		}
-
+		populateBashPreview(&pv, cmd, cwd, in.Text, outText, failed, meta)
 	case fileOp == "write" || fileOp == "edit" || fileOp == "delete" || (in.Action == "edit_file" && fileOp != "read"):
-		pv.Kind = ToolPreviewEdit
-		pv.FilePath = fp
-		pv.Language = inferCodeLangFromPath(fp)
-		if fp != "" {
-			pv.Title = fp
-		}
-		if in.Ok == nil {
-			pv.StreamingBytes = max(len(writeContent), max(len(newStr), len(rawInput)))
-		}
-		if fileOp == "delete" {
-			pv.IsDelete = true
-			if oldStr != "" {
-				pv.Removed = strings.Count(strings.TrimRight(oldStr, "\n"), "\n") + 1
-			}
-		} else if len(edits) > 0 {
-			var allLines []widgets.DiffLine
-			for idx, ed := range edits {
-				o := firstNonEmpty(ed.OldString, ed.Target, ed.TargetContent)
-				n := firstNonEmpty(ed.NewString, ed.Replacement, ed.ReplacementContent)
-				if idx > 0 {
-					allLines = append(allLines, widgets.DiffLine{Kind: widgets.DiffHunkHeader, Text: fmt.Sprintf("── #%d ──", idx+1)})
-				}
-				hunk := widgets.ComputeLineDiff(o, n)
-				for _, dl := range hunk {
-					if dl.Kind == widgets.DiffAdded {
-						pv.Added++
-					} else if dl.Kind == widgets.DiffRemoved {
-						pv.Removed++
-					}
-				}
-				allLines = append(allLines, hunk...)
-			}
-			pv.DiffLines = allLines
-			if len(edits) == 1 {
-				pv.OldText = firstNonEmpty(edits[0].OldString, edits[0].Target, edits[0].TargetContent)
-				pv.NewText = firstNonEmpty(edits[0].NewString, edits[0].Replacement, edits[0].ReplacementContent)
-			}
-		} else if oldStr != "" || newStr != "" {
-			pv.OldText = oldStr
-			pv.NewText = newStr
-			pv.DiffLines = widgets.ComputeLineDiff(oldStr, newStr)
-			for _, dl := range pv.DiffLines {
-				if dl.Kind == widgets.DiffAdded {
-					pv.Added++
-				} else if dl.Kind == widgets.DiffRemoved {
-					pv.Removed++
-				}
-			}
-		} else if writeContent != "" || fileOp == "write" {
-			pv.IsWrite = true
-			pv.WriteContent = writeContent
-			pv.NewText = writeContent
-			if writeContent != "" {
-				pv.Added = strings.Count(strings.TrimRight(writeContent, "\n"), "\n") + 1
-			}
-		}
-		if meta != nil && pv.Added == 0 && pv.Removed == 0 {
-			if meta.Additions != nil && *meta.Additions > 0 {
-				pv.Added = *meta.Additions
-			}
-			if meta.Deletions != nil && *meta.Deletions > 0 {
-				pv.Removed = *meta.Deletions
-			}
-		}
-
+		populateEditPreview(&pv, fp, fileOp, oldStr, newStr, writeContent, rawInput, edits, in.Ok == nil, meta)
 	case fileOp == "read" || in.Action == "read_file":
-		pv.Kind = ToolPreviewRead
-		pv.FilePath = fp
-		pv.Language = inferCodeLangFromPath(fp)
-		if fp != "" {
-			pv.Title = fp
-		}
-		startLine := firstPositive(payload.StartLine, payload.StartLineSnake, payload.Offset)
-		endLine := firstPositive(payload.EndLine, payload.EndLineSnake)
-		if endLine == 0 && payload.Limit > 0 {
-			base := max(1, startLine)
-			endLine = base + payload.Limit - 1
-		}
-		if meta != nil {
-			if meta.StartLine != nil && *meta.StartLine > 0 {
-				startLine = *meta.StartLine
-			}
-			if meta.EndLine != nil && *meta.EndLine > 0 {
-				endLine = *meta.EndLine
-			}
-		}
-		pv.StartLine = startLine
-		pv.EndLine = endLine
-		switch {
-		case startLine > 0 && endLine > startLine:
-			pv.LineRange = fmt.Sprintf("L%d–%d", startLine, endLine)
-		case startLine > 0:
-			pv.LineRange = fmt.Sprintf("L%d", startLine)
-		case endLine > 0:
-			pv.LineRange = fmt.Sprintf("L1–%d", endLine)
-		}
-
+		populateReadPreview(&pv, fp, &payload, meta)
 	case (meta != nil && meta.Kind == sessionmodel.ToolMetaWeb) || in.Action == "web" || strings.Contains(low, "web") || strings.Contains(low, "fetch"):
-		pv.Kind = ToolPreviewWeb
-		pv.WebURL = firstNonEmpty(payload.URL, payload.URLCap)
-		pv.WebDomain = firstNonEmpty(payload.Domain, extractURLDomain(pv.WebURL))
-		if meta != nil {
-			if meta.URL != "" {
-				pv.WebURL = meta.URL
-			}
-			if meta.Domain != "" {
-				pv.WebDomain = meta.Domain
-			}
-		}
-		pv.Subtitle = firstNonEmpty(payload.Query, payload.QueryCap, pv.WebURL, in.Text)
-		if meta != nil && meta.Query != "" {
-			pv.Subtitle = meta.Query
-		}
-		if pv.Subtitle != "" {
-			pv.Title = pv.Subtitle
-		}
-		pv.WebSources = parseWebSourcesFromOutput(outText, pv.WebURL)
-
+		populateWebPreview(&pv, &payload, in.Text, outText, meta)
 	case (meta != nil && meta.Kind == sessionmodel.ToolMetaSearch) || in.Action == "search" || low == "grep" || low == "glob" || low == "rg" || low == "ripgrep" || low == "list_dir" || strings.Contains(low, "search") || strings.Contains(low, "find"):
-		pv.Kind = ToolPreviewSearch
-		pv.Subtitle = firstNonEmpty(payload.Pattern, payload.PatternCap, payload.Query, payload.QueryCap, in.Text)
-		pv.SearchDir = firstNonEmpty(payload.SearchPath, payload.SearchDirectory, payload.Directory, payload.DirectoryPath, payload.Path, payload.PathCap)
-		if meta != nil {
-			if meta.Query != "" {
-				pv.Subtitle = meta.Query
-			}
-			if meta.Directory != "" {
-				pv.SearchDir = meta.Directory
-			}
-		}
-		pv.SearchGlob = firstNonEmpty(payload.Glob, payload.Include)
-		if pv.Subtitle != "" {
-			pv.Title = pv.Subtitle
-		}
-		pv.SearchGroups, pv.SearchMatchCount = parseSearchMatchGroups(outText, 12, 4)
-
+		populateSearchPreview(&pv, &payload, in.Text, outText, meta)
 	case (meta != nil && meta.Kind == sessionmodel.ToolMetaMcp) || in.Action == "mcp" || strings.HasPrefix(low, "mcp_") || strings.Contains(low, "mcp"):
-		pv.Kind = ToolPreviewMCP
-		if in.Server != "" {
-			pv.Subtitle = in.Server
-		}
-		pv.Params = parseStructuredToolParams(rawInput)
-		if pv.Title == toolName && len(pv.Params) > 0 && !pv.Params[0].Long {
-			pv.Title = fmt.Sprintf("%s=%s", pv.Params[0].Key, TruncateRunes(pv.Params[0].Value, 40))
-		}
-
+		populateMCPPreview(&pv, toolName, in.Server, rawInput)
 	default:
-		pv.Params = parseStructuredToolParams(rawInput)
-		if pv.Title == toolName && len(pv.Params) > 0 && !pv.Params[0].Long {
-			pv.Title = fmt.Sprintf("%s: %s", pv.Params[0].Key, TruncateRunes(pv.Params[0].Value, 48))
-		}
+		populateOtherPreview(&pv, toolName, rawInput)
 	}
 
 	if in.Seq > 0 {
@@ -574,6 +391,237 @@ func BuildToolPreview(in ToolStepInput) ToolPreviewData {
 		toolPreviewCacheMu.Unlock()
 	}
 	return pv
+}
+
+func isTodoToolCall(low string, rawTodos []TodoItem) bool {
+	if len(rawTodos) > 0 && (strings.Contains(low, "update_steps") || strings.Contains(low, "todo") || strings.Contains(low, "plan")) {
+		return true
+	}
+	return strings.Contains(low, "update_steps") || strings.Contains(low, "todowrite") || strings.Contains(low, "todo_write") || strings.Contains(low, "plan_mode") || strings.Contains(low, "create_plan") || low == "plan" || low == "todo"
+}
+
+func populateTodoPreview(pv *ToolPreviewData, toolName string, rawTodos []TodoItem) {
+	pv.Kind = ToolPreviewTodo
+	pv.TodoItems = append([]TodoItem(nil), rawTodos...)
+	pv.TodoTotal = len(rawTodos)
+	for _, it := range rawTodos {
+		switch strings.ToLower(strings.TrimSpace(it.Status)) {
+		case "done", "completed":
+			pv.TodoDone++
+		case "in_progress", "working", "running":
+			if pv.TodoActiveTitle == "" {
+				pv.TodoActiveTitle = it.Title
+			}
+		}
+	}
+	switch {
+	case pv.TodoActiveTitle != "":
+		pv.Title = pv.TodoActiveTitle
+	case pv.Description != "":
+		pv.Title = pv.Description
+	case len(rawTodos) == 0 && strings.EqualFold(pv.Title, toolName):
+		pv.Title = ""
+	}
+}
+
+func populateSubagentPreview(pv *ToolPreviewData, payload *toolInputPayload, meta *sessionmodel.ToolMeta) {
+	pv.Kind = ToolPreviewSubagent
+	pv.SubagentRole = firstNonEmpty(payload.Role, payload.RoleLower, payload.Agent, payload.Subagent, payload.TypeName)
+	pv.SubagentModel = firstNonEmpty(payload.Model, payload.ModelLower)
+	if meta != nil {
+		if meta.SubagentRole != "" {
+			pv.SubagentRole = meta.SubagentRole
+		}
+		if meta.SubagentModel != "" {
+			pv.SubagentModel = meta.SubagentModel
+		}
+	}
+	pv.SubagentPrompt = firstNonEmpty(payload.Prompt, payload.PromptCap)
+	if payload.Description != "" {
+		pv.Title = payload.Description
+	} else if pv.SubagentRole != "" {
+		pv.Title = pv.SubagentRole
+	}
+	pv.Subtitle = pv.SubagentRole
+}
+
+func populateBashPreview(pv *ToolPreviewData, cmd, cwd, fallbackText, outText string, failed bool, meta *sessionmodel.ToolMeta) {
+	pv.Kind = ToolPreviewBash
+	pv.Command = firstNonEmpty(cmd, fallbackText)
+	pv.Cwd = cwd
+	if meta != nil && meta.ExitCode != nil {
+		code := *meta.ExitCode
+		pv.ExitCode = &code
+	} else {
+		pv.ExitCode = parseExitCodeFromOutput(outText, failed)
+	}
+	if pv.Description != "" {
+		pv.Title = pv.Description
+	} else {
+		pv.Title = TruncateRunes(pv.Command, 64)
+	}
+}
+
+func populateEditPreview(pv *ToolPreviewData, fp, fileOp, oldStr, newStr, writeContent, rawInput string, edits []toolEditPair, streaming bool, meta *sessionmodel.ToolMeta) {
+	pv.Kind = ToolPreviewEdit
+	pv.FilePath = fp
+	pv.Language = inferCodeLangFromPath(fp)
+	if fp != "" {
+		pv.Title = fp
+	}
+	if streaming {
+		pv.StreamingBytes = max(len(writeContent), max(len(newStr), len(rawInput)))
+	}
+	switch {
+	case fileOp == "delete":
+		pv.IsDelete = true
+		if oldStr != "" {
+			pv.Removed = strings.Count(strings.TrimRight(oldStr, "\n"), "\n") + 1
+		}
+	case len(edits) > 0:
+		var allLines []widgets.DiffLine
+		for idx, ed := range edits {
+			o := firstNonEmpty(ed.OldString, ed.Target, ed.TargetContent)
+			n := firstNonEmpty(ed.NewString, ed.Replacement, ed.ReplacementContent)
+			if idx > 0 {
+				allLines = append(allLines, widgets.DiffLine{Kind: widgets.DiffHunkHeader, Text: fmt.Sprintf("── #%d ──", idx+1)})
+			}
+			hunk := widgets.ComputeLineDiff(o, n)
+			for _, dl := range hunk {
+				switch dl.Kind {
+				case widgets.DiffAdded:
+					pv.Added++
+				case widgets.DiffRemoved:
+					pv.Removed++
+				}
+			}
+			allLines = append(allLines, hunk...)
+		}
+		pv.DiffLines = allLines
+		if len(edits) == 1 {
+			pv.OldText = firstNonEmpty(edits[0].OldString, edits[0].Target, edits[0].TargetContent)
+			pv.NewText = firstNonEmpty(edits[0].NewString, edits[0].Replacement, edits[0].ReplacementContent)
+		}
+	case oldStr != "" || newStr != "":
+		pv.OldText = oldStr
+		pv.NewText = newStr
+		pv.DiffLines = widgets.ComputeLineDiff(oldStr, newStr)
+		for _, dl := range pv.DiffLines {
+			switch dl.Kind {
+			case widgets.DiffAdded:
+				pv.Added++
+			case widgets.DiffRemoved:
+				pv.Removed++
+			}
+		}
+	case writeContent != "" || fileOp == "write":
+		pv.IsWrite = true
+		pv.WriteContent = writeContent
+		pv.NewText = writeContent
+		if writeContent != "" {
+			pv.Added = strings.Count(strings.TrimRight(writeContent, "\n"), "\n") + 1
+		}
+	}
+	if meta != nil && pv.Added == 0 && pv.Removed == 0 {
+		if meta.Additions != nil && *meta.Additions > 0 {
+			pv.Added = *meta.Additions
+		}
+		if meta.Deletions != nil && *meta.Deletions > 0 {
+			pv.Removed = *meta.Deletions
+		}
+	}
+}
+
+func populateReadPreview(pv *ToolPreviewData, fp string, payload *toolInputPayload, meta *sessionmodel.ToolMeta) {
+	pv.Kind = ToolPreviewRead
+	pv.FilePath = fp
+	pv.Language = inferCodeLangFromPath(fp)
+	if fp != "" {
+		pv.Title = fp
+	}
+	startLine := firstPositive(payload.StartLine, payload.StartLineSnake, payload.Offset)
+	endLine := firstPositive(payload.EndLine, payload.EndLineSnake)
+	if endLine == 0 && payload.Limit > 0 {
+		base := max(1, startLine)
+		endLine = base + payload.Limit - 1
+	}
+	if meta != nil {
+		if meta.StartLine != nil && *meta.StartLine > 0 {
+			startLine = *meta.StartLine
+		}
+		if meta.EndLine != nil && *meta.EndLine > 0 {
+			endLine = *meta.EndLine
+		}
+	}
+	pv.StartLine = startLine
+	pv.EndLine = endLine
+	switch {
+	case startLine > 0 && endLine > startLine:
+		pv.LineRange = fmt.Sprintf("L%d–%d", startLine, endLine)
+	case startLine > 0:
+		pv.LineRange = fmt.Sprintf("L%d", startLine)
+	case endLine > 0:
+		pv.LineRange = fmt.Sprintf("L1–%d", endLine)
+	}
+}
+
+func populateWebPreview(pv *ToolPreviewData, payload *toolInputPayload, fallbackText, outText string, meta *sessionmodel.ToolMeta) {
+	pv.Kind = ToolPreviewWeb
+	pv.WebURL = firstNonEmpty(payload.URL, payload.URLCap)
+	pv.WebDomain = firstNonEmpty(payload.Domain, extractURLDomain(pv.WebURL))
+	if meta != nil {
+		if meta.URL != "" {
+			pv.WebURL = meta.URL
+		}
+		if meta.Domain != "" {
+			pv.WebDomain = meta.Domain
+		}
+	}
+	pv.Subtitle = firstNonEmpty(payload.Query, payload.QueryCap, pv.WebURL, fallbackText)
+	if meta != nil && meta.Query != "" {
+		pv.Subtitle = meta.Query
+	}
+	if pv.Subtitle != "" {
+		pv.Title = pv.Subtitle
+	}
+	pv.WebSources = parseWebSourcesFromOutput(outText, pv.WebURL)
+}
+
+func populateSearchPreview(pv *ToolPreviewData, payload *toolInputPayload, fallbackText, outText string, meta *sessionmodel.ToolMeta) {
+	pv.Kind = ToolPreviewSearch
+	pv.Subtitle = firstNonEmpty(payload.Pattern, payload.PatternCap, payload.Query, payload.QueryCap, fallbackText)
+	pv.SearchDir = firstNonEmpty(payload.SearchPath, payload.SearchDirectory, payload.Directory, payload.DirectoryPath, payload.Path, payload.PathCap)
+	if meta != nil {
+		if meta.Query != "" {
+			pv.Subtitle = meta.Query
+		}
+		if meta.Directory != "" {
+			pv.SearchDir = meta.Directory
+		}
+	}
+	pv.SearchGlob = firstNonEmpty(payload.Glob, payload.Include)
+	if pv.Subtitle != "" {
+		pv.Title = pv.Subtitle
+	}
+	pv.SearchGroups, pv.SearchMatchCount = parseSearchMatchGroups(outText, 12, 4)
+}
+
+func populateMCPPreview(pv *ToolPreviewData, toolName, server, rawInput string) {
+	pv.Kind = ToolPreviewMCP
+	if server != "" {
+		pv.Subtitle = server
+	}
+	pv.Params = parseStructuredToolParams(rawInput)
+	if pv.Title == toolName && len(pv.Params) > 0 && !pv.Params[0].Long {
+		pv.Title = fmt.Sprintf("%s=%s", pv.Params[0].Key, TruncateRunes(pv.Params[0].Value, 40))
+	}
+}
+
+func populateOtherPreview(pv *ToolPreviewData, toolName, rawInput string) {
+	pv.Params = parseStructuredToolParams(rawInput)
+	if pv.Title == toolName && len(pv.Params) > 0 && !pv.Params[0].Long {
+		pv.Title = fmt.Sprintf("%s: %s", pv.Params[0].Key, TruncateRunes(pv.Params[0].Value, 48))
+	}
 }
 
 // ToolOperationVerb returns the short verb for a tool call (`读`/`改`/`写`/`删`/`搜`/`联网`/`计划`).
@@ -659,4 +707,361 @@ func FormatToolNaturalSummary(actionText string, pv ToolPreviewData, zh bool) (s
 	default:
 		return verb, DeduplicateToolHeadline(verb, TruncateRunes(pv.Title, 64))
 	}
+}
+
+// CleanReadOutput strips common line-number prefixes and header notices from read_file outputs.
+func CleanReadOutput(raw string, startLine int) (code string, effectiveStart int) {
+	effectiveStart = max(1, startLine)
+	cleaned := reSystemRemind.ReplaceAllString(raw, "")
+	trimmed := strings.TrimRight(cleaned, "\n")
+	if trimmed == "" {
+		return "", effectiveStart
+	}
+	lines := strings.Split(trimmed, "\n")
+	startIdx := 0
+	if len(lines) > 0 && strings.HasPrefix(lines[0], "Showing lines ") {
+		startIdx = 1
+	}
+	out := make([]string, 0, len(lines)-startIdx)
+	firstParsed := false
+	for i := startIdx; i < len(lines); i++ {
+		line := lines[i]
+		trimmedLeft := strings.TrimLeft(line, " ")
+		digits := 0
+		for digits < len(trimmedLeft) && trimmedLeft[digits] >= '0' && trimmedLeft[digits] <= '9' {
+			digits++
+		}
+		if digits > 0 && digits < len(trimmedLeft) {
+			rest := trimmedLeft[digits:]
+			var stripped string
+			matched := false
+			if after, ok := strings.CutPrefix(rest, ": "); ok {
+				stripped, matched = after, true
+			} else if rest == ":" {
+				stripped, matched = "", true
+			} else if after, ok := strings.CutPrefix(rest, "→"); ok {
+				stripped, matched = after, true
+			}
+			if matched {
+				if !firstParsed {
+					if n, err := strconv.Atoi(trimmedLeft[:digits]); err == nil && n > 0 {
+						effectiveStart = n
+					}
+					firstParsed = true
+				}
+				out = append(out, stripped)
+				continue
+			}
+		}
+		out = append(out, line)
+	}
+	return strings.Join(out, "\n"), effectiveStart
+}
+
+// ShouldRenderPreviewFailureOutput reports whether a failed rich tool preview should surface raw error output.
+func ShouldRenderPreviewFailureOutput(failed, hasRichPreview bool, rawOutput string) bool {
+	return failed && hasRichPreview && strings.TrimSpace(rawOutput) != ""
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
+func firstPositive(vals ...int) int {
+	for _, v := range vals {
+		if v > 0 {
+			return v
+		}
+	}
+	return 0
+}
+
+func parseExitCodeFromOutput(output string, failed bool) *int {
+	if m := reExitCodeLine.FindStringSubmatch(output); len(m) == 2 {
+		if code, err := strconv.Atoi(m[1]); err == nil {
+			if failed && code == 0 {
+				c := 1
+				return &c
+			}
+			return &code
+		}
+	}
+	if failed {
+		c := 1
+		return &c
+	}
+	return nil
+}
+
+func inferCodeLangFromPath(fp string) string {
+	switch strings.ToLower(filepath.Base(fp)) {
+	case "dockerfile":
+		return "dockerfile"
+	case "makefile", "gnumakefile":
+		return "makefile"
+	case "justfile":
+		return "bash"
+	}
+	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(fp), "."))
+	switch ext {
+	case "rs":
+		return "rust"
+	case "ts", "mts", "cts":
+		return "typescript"
+	case "js", "mjs", "cjs":
+		return "javascript"
+	case "py":
+		return "python"
+	case "sh", "zsh":
+		return "bash"
+	case "yml":
+		return "yaml"
+	case "md":
+		return "markdown"
+	case "scss", "less":
+		return "css"
+	case "htm", "xml", "svg", "vue", "svelte":
+		return "html"
+	case "h":
+		return "c"
+	case "cc", "cxx", "hpp", "hh":
+		return "cpp"
+	case "kt", "kts":
+		return "kotlin"
+	case "rb":
+		return "ruby"
+	case "gql":
+		return "graphql"
+	case "tf":
+		return "hcl"
+	case "patch":
+		return "diff"
+	case "env", "conf":
+		return "ini"
+	default:
+		return ext
+	}
+}
+
+func extractURLDomain(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	return strings.TrimPrefix(u.Hostname(), "www.")
+}
+
+func parseWebSourcesFromOutput(output, fallbackURL string) []WebSourceItem {
+	seen := make(map[string]bool)
+	var out []WebSourceItem
+	add := func(title, rawURL, snippet string) {
+		rawURL = strings.TrimRight(strings.TrimSpace(rawURL), ".,;:")
+		if rawURL == "" || seen[rawURL] {
+			return
+		}
+		dom := extractURLDomain(rawURL)
+		if dom == "" {
+			return
+		}
+		seen[rawURL] = true
+		title = strings.TrimSpace(title)
+		if title == "" {
+			title = dom
+		}
+		out = append(out, WebSourceItem{
+			Title:   TruncateRunes(title, 72),
+			URL:     rawURL,
+			Domain:  dom,
+			Snippet: TruncateRunes(strings.TrimSpace(snippet), 140),
+		})
+	}
+	trimmed := strings.TrimSpace(output)
+	if strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") {
+		type webRes struct {
+			Title   string `json:"title"`
+			URL     string `json:"url"`
+			Link    string `json:"link"`
+			Snippet string `json:"snippet"`
+			Summary string `json:"summary"`
+		}
+		var env struct {
+			Results []webRes `json:"results"`
+			Sources []webRes `json:"sources"`
+			Items   []webRes `json:"items"`
+		}
+		if json.Unmarshal([]byte(trimmed), &env) == nil {
+			for _, list := range [][]webRes{env.Results, env.Sources, env.Items} {
+				for _, r := range list {
+					add(r.Title, firstNonEmpty(r.URL, r.Link), firstNonEmpty(r.Snippet, r.Summary))
+				}
+			}
+		} else {
+			var arr []webRes
+			if json.Unmarshal([]byte(trimmed), &arr) == nil {
+				for _, r := range arr {
+					add(r.Title, firstNonEmpty(r.URL, r.Link), firstNonEmpty(r.Snippet, r.Summary))
+				}
+			}
+		}
+	}
+	if len(out) == 0 {
+		for _, m := range reMarkdownLink.FindAllStringSubmatch(output, 16) {
+			if len(m) == 3 {
+				add(m[1], m[2], "")
+			}
+		}
+	}
+	if len(out) == 0 {
+		for _, raw := range reBareHTTPURL.FindAllString(output, 16) {
+			add("", raw, "")
+		}
+	}
+	if len(out) == 0 && fallbackURL != "" {
+		add("", fallbackURL, "")
+	}
+	return out
+}
+
+func parseSearchMatchGroups(output string, maxFiles, maxLinesPerFile int) ([]SearchMatchGroup, int) {
+	if strings.TrimSpace(output) == "" {
+		return nil, 0
+	}
+	var order []string
+	byFile := make(map[string]*SearchMatchGroup)
+	total := 0
+	for rawLine := range strings.SplitSeq(output, "\n") {
+		line := strings.TrimRight(rawLine, "\r")
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		if m := reGrepMatchRow.FindStringSubmatch(line); len(m) == 4 {
+			fp := strings.TrimSpace(m[1])
+			ln, _ := strconv.Atoi(m[2])
+			txt := strings.TrimSpace(m[3])
+			total++
+			grp, ok := byFile[fp]
+			if !ok {
+				if len(order) >= maxFiles {
+					continue
+				}
+				order = append(order, fp)
+				grp = &SearchMatchGroup{FilePath: fp}
+				byFile[fp] = grp
+			}
+			if len(grp.Matches) < maxLinesPerFile {
+				grp.Matches = append(grp.Matches, SearchMatchLine{Line: ln, Text: txt})
+			}
+			continue
+		}
+		cand := strings.TrimSpace(line)
+		if !strings.ContainsAny(cand, " \t") && (strings.Contains(cand, "/") || strings.Contains(cand, ".")) {
+			total++
+			if _, ok := byFile[cand]; !ok && len(order) < maxFiles {
+				order = append(order, cand)
+				byFile[cand] = &SearchMatchGroup{FilePath: cand}
+			}
+		}
+	}
+	out := make([]SearchMatchGroup, 0, len(order))
+	for _, fp := range order {
+		out = append(out, *byFile[fp])
+	}
+	return out, total
+}
+
+func parseStructuredToolParams(rawJSON string) []ToolParamKV {
+	trimmed := strings.TrimSpace(rawJSON)
+	if !strings.HasPrefix(trimmed, "{") {
+		return nil
+	}
+	var obj map[string]json.RawMessage
+	if json.Unmarshal([]byte(trimmed), &obj) != nil || len(obj) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(obj))
+	for k := range obj {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	out := make([]ToolParamKV, 0, len(keys))
+	for _, k := range keys {
+		raw := strings.TrimSpace(string(obj[k]))
+		if raw == "" || raw == "null" || raw == `""` || raw == "[]" || raw == "{}" {
+			continue
+		}
+		val := raw
+		var s string
+		if json.Unmarshal(obj[k], &s) == nil {
+			val = strings.TrimSpace(s)
+			if val == "" {
+				continue
+			}
+		}
+		isURL := strings.HasPrefix(val, "http://") || strings.HasPrefix(val, "https://")
+		isPath := !isURL && !strings.ContainsAny(val, "\n\t ") && (strings.Contains(val, "/") || strings.HasSuffix(val, ".go") || strings.HasSuffix(val, ".md") || strings.HasSuffix(val, ".ts") || strings.HasSuffix(val, ".json"))
+		isLong := strings.Contains(val, "\n") || len([]rune(val)) > 72
+		out = append(out, ToolParamKV{Key: k, Value: val, IsPath: isPath, IsURL: isURL, Long: isLong})
+	}
+	return out
+}
+
+// The same operation can arrive as a direct tool, Vivian call or namespaced
+// MCP call. Never turn gateway arguments or free-form action text into labels.
+func controlTool(name string, payload *toolInputPayload) string {
+	if name == "vv_call_tool" || strings.HasSuffix(name, "__vv_call_tool") {
+		if payload.Namespace != "computer" && payload.Namespace != "browser" {
+			return ""
+		}
+		name = payload.Tool
+		if !strings.HasPrefix(name, payload.Namespace+"_") {
+			return ""
+		}
+	}
+	if _, ok := controlActions[name]; ok {
+		return name
+	}
+	return ""
+}
+
+var controlActions = map[string]struct{ zh, en string }{
+	"computer_permissions": {"检查权限", "Check permissions"},
+	"computer_displays":    {"读取显示器", "Read displays"},
+	"computer_windows":     {"读取窗口", "Read windows"},
+	"computer_ax_snapshot": {"检查控件", "Inspect controls"},
+	"computer_screenshot":  {"截取屏幕", "Capture screen"},
+	"computer_click":       {"点击", "Click"},
+	"computer_move":        {"移动指针", "Move pointer"},
+	"computer_scroll":      {"滚动", "Scroll"},
+	"computer_type":        {"输入文字", "Type text"},
+	"computer_key":         {"按键", "Press key"},
+	"computer_kill_switch": {"桌面急停开关", "Emergency stop control"},
+	"browser_navigate":     {"打开网页", "Navigate"},
+	"browser_snapshot":     {"检查页面", "Inspect page"},
+	"browser_click":        {"点击", "Click"},
+	"browser_type":         {"输入文字", "Type text"},
+	"browser_select":       {"选择选项", "Select option"},
+	"browser_scroll":       {"滚动", "Scroll"},
+	"browser_press":        {"按键", "Press key"},
+	"browser_screenshot":   {"网页截图", "Capture page"},
+	"browser_tabs":         {"查看标签页", "List tabs"},
+	"browser_tab_open":     {"新建标签页", "Open tab"},
+	"browser_tab_switch":   {"切换标签页", "Switch tab"},
+	"browser_tab_close":    {"关闭标签页", "Close tab"},
+	"browser_console":      {"查看控制台", "Read console"},
+	"browser_network":      {"查看网络请求", "Read network requests"},
+	"browser_wait":         {"等待页面", "Wait for page"},
+}
+
+func controlSummary(name string, zh bool) string {
+	scope := design.PickLocale(zh, "桌面", "Desktop")
+	if strings.HasPrefix(name, "browser_") {
+		scope = design.PickLocale(zh, "浏览器", "Browser")
+	}
+	action := controlActions[name]
+	return scope + " · " + design.PickLocale(zh, action.zh, action.en)
 }

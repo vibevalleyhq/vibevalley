@@ -251,7 +251,7 @@ func ParseDatabaseURL(rawURL string) (DatabaseConfig, error) {
 	}
 	return DatabaseConfig{}, &EngineError{
 		Kind: EngineErrConfig,
-		Msg:  fmt.Sprintf("unsupported database URL scheme (only sqlite: is supported): %s", RedactDBURL(trimmed)),
+		Msg:  "unsupported database URL scheme (only sqlite: is supported): " + RedactDBURL(trimmed),
 	}
 }
 

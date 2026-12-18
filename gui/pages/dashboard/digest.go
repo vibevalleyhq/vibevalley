@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"strconv"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -78,7 +79,7 @@ func renderMorningDigestCard(s *shell.Shell, p design.Palette, st *Page, digest 
 						st.digestLoaded = false
 						st.refreshCount++
 						st.mu.Unlock()
-						s.Bump()
+						s.MarkDirty()
 					}).
 					Children(func() {
 						design.Icon("refresh", 12, p.Muted)
@@ -210,7 +211,7 @@ func renderMorningDigestCard(s *shell.Shell, p design.Palette, st *Page, digest 
 					).Children(func() {
 						myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 							design.Text(locales.Dashboard3BacklogTriageSuggestions(), design.RoleBody, p)
-							design.CountPill(fmt.Sprintf("%d", len(pendingTriage)), false, p)
+							design.CountPill(strconv.Itoa(len(pendingTriage)), false, p)
 						})
 						for _, item := range pendingTriage {
 							sug := item
@@ -239,7 +240,7 @@ func renderMorningDigestCard(s *shell.Shell, p design.Palette, st *Page, digest 
 										st.mu.Lock()
 										st.triageConfirmed[sug.Id] = true
 										st.mu.Unlock()
-										s.Bump()
+										s.MarkDirty()
 									})
 									design.ActionButton(locales.DashboardDismiss(), design.ButtonGhost, p).OnClick(func() {
 										if s.Bridge != nil {
@@ -248,7 +249,7 @@ func renderMorningDigestCard(s *shell.Shell, p design.Palette, st *Page, digest 
 										st.mu.Lock()
 										st.triageDismissed[sug.Id] = true
 										st.mu.Unlock()
-										s.Bump()
+										s.MarkDirty()
 									})
 								})
 							})

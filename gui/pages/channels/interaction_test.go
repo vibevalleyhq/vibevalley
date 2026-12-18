@@ -90,15 +90,15 @@ func TestChannelCompletionPreservesUnicodeAndFocus(t *testing.T) {
 			pg, s, _ := newSeededChannelsHarness(t)
 			tt, click := testChannelUI(t, s)
 			click("channel-composer-mention")
-			tt.Type("全")
-			if got := pg.ChannelDraft.Peek(); got != "@全" || !tt.Focused("channel-composer-input") {
+			tt.Type("沈")
+			if got := pg.ChannelDraft.Peek(); got != "@沈" || !tt.Focused("channel-composer-input") {
 				t.Fatalf("mention draft %q", got)
 			}
 			click("composer-ac-0")
 			tt.Type(body + " #")
 			tt.Frame()
 			click("composer-ac-0")
-			if got := pg.ChannelDraft.Peek(); got != "@全能主助手 "+body+" #1 " {
+			if got := pg.ChannelDraft.Peek(); got != "@沈括 "+body+" #1 " {
 				t.Fatalf("wrong completion %q", got)
 			}
 		})
@@ -152,7 +152,7 @@ func TestChannelDeliveryRecovery(t *testing.T) {
 				}
 			}
 			if _, ok := tt.Find("channel-delivery-error"); ok || pg.ChannelDraft.Peek() != "" {
-				t.Fatalf("acknowledgement did not settle: %s %v %v %v", pg.ChannelDraft.Peek(), tr.CallOps(), pg.getExtra().channelMessages, pg.getExtra().deliveryError)
+				t.Fatalf("acknowledgement did not settle: %s %v %v %v", pg.ChannelDraft.Peek(), tr.CallOps(), pg.channelState().channelMessages, pg.channelState().deliveryError)
 			}
 		})
 	}
@@ -218,7 +218,7 @@ func TestChannelTasksOnlyRenderActiveServerRecords(t *testing.T) {
 	}
 	for status, label := range map[bridge.ConnectionStatus]string{bridge.ConnBooting: "channel-crons-loading", bridge.ConnFailed: "channel-crons-unavailable"} {
 		s.Bridge.SetStatus(status, "")
-		s.Bump()
+		s.MarkDirty()
 		tt.Frame()
 		if _, ok := tt.Find(label); !ok {
 			t.Fatal(label)
@@ -226,7 +226,7 @@ func TestChannelTasksOnlyRenderActiveServerRecords(t *testing.T) {
 	}
 	s.Bridge.SetStatus(bridge.ConnReady, "")
 	s.Bridge.ApplyBundle(protocol.SliceMaskOps, protocol.SliceBundle{Ops: protocol.OpsSlice{Seq: 8, Crons: []protocol.CronView{{Id: "server", Name: "server", Channel: "general"}, {Id: "other", Name: "other", Channel: "release-ops"}}}})
-	s.Bump()
+	s.MarkDirty()
 	tt.Frame()
 	if _, ok := tt.Find("cron-delete-other"); ok {
 		t.Fatal("another channel's task leaked")

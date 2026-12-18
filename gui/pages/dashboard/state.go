@@ -11,7 +11,6 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/blocks"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
@@ -97,8 +96,6 @@ func (st *Page) BuildDecisionQueue(s *shell.Shell, board *protocol.BoardSlice, s
 	return st.buildDecisionQueue(s, board, sessions, inbox)
 }
 
-func uxText(s *shell.Shell, zh, en string) string { return s.Text(zh, en) }
-
 type dashboardAttentionItem struct {
 	Key        string
 	Title      string
@@ -121,15 +118,15 @@ func TimeGreeting(s *shell.Shell, now time.Time) (string, string) {
 	h := now.Hour()
 	switch {
 	case h >= 5 && h < 12:
-		return uxText(s, "早上好", "Good morning"), "themeLight"
+		return s.Text("早上好", "Good morning"), "themeLight"
 	case h >= 12 && h < 14:
-		return uxText(s, "中午好", "Good midday"), "themeLight"
+		return s.Text("中午好", "Good midday"), "themeLight"
 	case h >= 14 && h < 18:
-		return uxText(s, "下午好", "Good afternoon"), "themeLight"
+		return s.Text("下午好", "Good afternoon"), "themeLight"
 	case h >= 18 && h < 23:
-		return uxText(s, "晚上好", "Good evening"), "themeDark"
+		return s.Text("晚上好", "Good evening"), "themeDark"
 	default:
-		return uxText(s, "夜深了，注意休息", "Late night — take care"), "themeDark"
+		return s.Text("夜深了，注意休息", "Late night — take care"), "themeDark"
 	}
 }
 
@@ -171,7 +168,7 @@ func (st *Page) buildDecisionQueue(
 		if title == "" {
 			title = locales.DashboardWaitingOnYou2()
 		}
-		sub := blocks.InboxKindLabel(item.Kind, item.Words.Label)
+		sub := core.InboxKindLabel(item.Kind, item.Words.Label)
 		tone, cat, prio := "warn", "approval", 90
 		switch item.Kind {
 		case protocol.InboxKindFix, protocol.InboxKindConflict, protocol.InboxKindInterrupted, protocol.InboxKindBudgetReached:
@@ -232,7 +229,7 @@ func (st *Page) buildDecisionQueue(
 			out = append(out, DecisionItem{
 				Item: dashboardAttentionItem{
 					Key: "high:" + iss.Id, Title: fmt.Sprintf("#%d %s", iss.Number, iss.Title),
-					Subtitle: uxText(s, "高优先级待办工单", "High-priority open issue"),
+					Subtitle: s.Text("高优先级待办工单", "High-priority open issue"),
 					Tone:     tone, IssueID: iss.Id, TargetKind: "issue",
 				},
 				Category: "high_priority", Priority: prio,
@@ -280,7 +277,7 @@ func decisionCategoryLabel(s *shell.Shell, cat string) (string, design.TagTone) 
 	case "review":
 		return locales.SharedStatusInReview(), design.TagToneWait
 	default:
-		return uxText(s, "高优", "High"), design.TagToneWait
+		return s.Text("高优", "High"), design.TagToneWait
 	}
 }
 
@@ -307,7 +304,7 @@ func (st *Page) ResolveMorningDigest(s *shell.Shell, board *protocol.BoardSlice,
 	if !loaded && !alreadyLoading && platform.IsAppRunning() && s.Bridge != nil {
 		st.digestLoading = true
 		st.mu.Unlock()
-		shell.CallRPCAsync[protocol.MorningDigest](s, "dashboard-digest", 3*time.Second, protocol.EndpointIssueDigestGet, protocol.IssueDigestGetInput{}, func(got protocol.MorningDigest, err error) {
+		shell.RequestServer[protocol.MorningDigest](s, "dashboard-digest", 3*time.Second, protocol.EndpointIssueDigestGet, protocol.IssueDigestGetInput{}, func(got protocol.MorningDigest, err error) {
 			st.mu.Lock()
 			st.digestLoading = false
 			if err == nil {
@@ -331,7 +328,7 @@ func (st *Page) ResolveMorningDigest(s *shell.Shell, board *protocol.BoardSlice,
 
 	if s.Bridge != nil && !platform.IsAppRunning() {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		got, err := shell.CallRPC[protocol.MorningDigest](ctx, s, protocol.EndpointIssueDigestGet, protocol.IssueDigestGetInput{})
+		got, err := shell.CallServer[protocol.MorningDigest](ctx, s, protocol.EndpointIssueDigestGet, protocol.IssueDigestGetInput{})
 		cancel()
 		if err == nil {
 			st.mu.Lock()
@@ -439,7 +436,7 @@ func (st *Page) ResolveRetroReport(s *shell.Shell, board *protocol.BoardSlice, w
 		st.retroLoading = true
 		st.mu.Unlock()
 		wCopy := win
-		shell.CallRPCAsync[protocol.IssueRetroReport](s, "dashboard-retro", 3*time.Second, protocol.EndpointIssueRetroGet, protocol.IssueRetroGetInput{Window: &wCopy}, func(got protocol.IssueRetroReport, err error) {
+		shell.RequestServer[protocol.IssueRetroReport](s, "dashboard-retro", 3*time.Second, protocol.EndpointIssueRetroGet, protocol.IssueRetroGetInput{Window: &wCopy}, func(got protocol.IssueRetroReport, err error) {
 			st.mu.Lock()
 			st.retroLoading = false
 			if err == nil {
@@ -460,7 +457,7 @@ func (st *Page) ResolveRetroReport(s *shell.Shell, board *protocol.BoardSlice, w
 	if s.Bridge != nil && !platform.IsAppRunning() {
 		wCopy := win
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		got, err := shell.CallRPC[protocol.IssueRetroReport](ctx, s, protocol.EndpointIssueRetroGet, protocol.IssueRetroGetInput{Window: &wCopy})
+		got, err := shell.CallServer[protocol.IssueRetroReport](ctx, s, protocol.EndpointIssueRetroGet, protocol.IssueRetroGetInput{Window: &wCopy})
 		cancel()
 		if err == nil {
 			st.mu.Lock()
@@ -547,7 +544,7 @@ func repoHealthDetailText(s *shell.Shell, rh protocol.RepoHealth, nowMs int64) s
 		return strings.Join(parts, "、")
 	}
 	if rh.LastCommitAt != nil && *rh.LastCommitAt > 0 {
-		return locales.DashboardLastCommit() + design.RelativeAgo(*rh.LastCommitAt, nowMs)
+		return locales.DashboardLastCommit() + shell.RelativeAgo(*rh.LastCommitAt, nowMs)
 	}
 	return fmt.Sprintf(locales.DashboardDActiveDIn(), rh.InProgressIssues, rh.InReviewIssues)
 }

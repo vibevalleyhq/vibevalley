@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -11,10 +13,10 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/components/rich"
+	"vibevalley.dev/vibevalley/gui/components/syntax"
 	biztrajectory "vibevalley.dev/vibevalley/gui/components/trajectory"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -55,36 +57,36 @@ func hasDeliveryRecord(d *protocol.DeliveryEvidence) bool {
 func stageToneAndCopy(s *shell.Shell, iss protocol.Issue) (tone, head, line string) {
 	switch iss.Stage.State {
 	case protocol.IssueStageKindAsking:
-		return "wheat", locales.MobileAwaitingReply(), uxText(s, "回复后助手将继续处理工单。", "Reply below so the agent can keep going.")
+		return "wheat", locales.MobileAwaitingReply(), s.Text("回复后助手将继续处理工单。", "Reply below so the agent can keep going.")
 	case protocol.IssueStageKindReviewing:
-		progress := uxText(s, "未设置验收项", "No acceptance criteria")
+		progress := s.Text("未设置验收项", "No acceptance criteria")
 		if a := iss.Acceptance; a != nil && a.Total > 0 {
-			progress = fmt.Sprintf(uxText(s, "已通过 %d/%d", "Passed %d/%d"), a.Passed, a.Total)
+			progress = fmt.Sprintf(s.Text("已通过 %d/%d", "Passed %d/%d"), a.Passed, a.Total)
 		}
-		evidence := uxText(s, "未附交付记录", "No delivery evidence attached")
+		evidence := s.Text("未附交付记录", "No delivery evidence attached")
 		switch d := iss.DeliveryEvidence; {
 		case iss.PullRequest != nil:
 			evidence = fmt.Sprintf("PR #%d", iss.PullRequest.Number)
 		case d != nil && d.Check != nil:
-			evidence = uxText(s, "检查结果 ", "Checks ") + string(d.Check.Status)
+			evidence = s.Text("检查结果 ", "Checks ") + string(d.Check.Status)
 		case d != nil && d.MergedCommit != nil && *d.MergedCommit != "":
-			evidence = uxText(s, "合并提交 ", "Merged commit ") + bizboard.DeliveryShortSha(*d.MergedCommit)
+			evidence = s.Text("合并提交 ", "Merged commit ") + bizboard.DeliveryShortSha(*d.MergedCommit)
 		case d != nil && len(d.Reviews) > 0:
-			evidence = fmt.Sprintf(uxText(s, "%d 条代码评审", "Code reviews: %d"), len(d.Reviews))
+			evidence = fmt.Sprintf(s.Text("%d 条代码评审", "Code reviews: %d"), len(d.Reviews))
 		case len(iss.Attachments) > 0:
-			evidence = fmt.Sprintf(uxText(s, "%d 个工单附件", "Issue attachments: %d"), len(iss.Attachments))
+			evidence = fmt.Sprintf(s.Text("%d 个工单附件", "Issue attachments: %d"), len(iss.Attachments))
 		}
 		return "wheat", locales.SharedStatusInReview(), progress + " · " + evidence
 	case protocol.IssueStageKindStuck:
-		msg := uxText(s, "助手遇到问题，等待处理。", "The agent hit a blocker.")
+		msg := s.Text("助手遇到问题，等待处理。", "The agent hit a blocker.")
 		if iss.Stage.Stuck != nil && strings.TrimSpace(string(*iss.Stage.Stuck)) != "" {
 			msg = string(*iss.Stage.Stuck)
 		}
 		return "berry", locales.BoardStuck(), msg
 	case protocol.IssueStageKindWorking:
-		return "water", locales.CommonWorking(), uxText(s, "助手正在处理这张工单。", "Agent is actively working on this issue.")
+		return "water", locales.CommonWorking(), s.Text("助手正在处理这张工单。", "Agent is actively working on this issue.")
 	case protocol.IssueStageKindCanceled:
-		return "muted", locales.SharedStatusCanceled(), uxText(s, "如需继续，请补充说明后重新打开工单。", "Reopen with guidance if work should resume.")
+		return "muted", locales.SharedStatusCanceled(), s.Text("如需继续，请补充说明后重新打开工单。", "Reopen with guidance if work should resume.")
 	default:
 		return "muted", "", ""
 	}
@@ -93,7 +95,7 @@ func stageToneAndCopy(s *shell.Shell, iss protocol.Issue) (tone, head, line stri
 func (pg *Page) renderActiveLiveAndStage(
 	s *shell.Shell,
 	p design.Palette,
-	ex *boardExtraState,
+	ex *boardUIState,
 	iss protocol.Issue,
 ) {
 	nowMs := time.Now().UnixMilli()
@@ -265,7 +267,7 @@ func (pg *Page) renderActiveLiveAndStage(
 func (pg *Page) renderActiveMadeAndActivity(
 	s *shell.Shell,
 	p design.Palette,
-	ex *boardExtraState,
+	ex *boardUIState,
 	board *protocol.BoardSlice,
 	iss protocol.Issue,
 ) {
@@ -360,10 +362,10 @@ func (pg *Page) renderActiveMadeAndActivity(
 		diffCount = len(ch.Files) + len(ch.Uncommitted)
 	}
 	if diffCount > 0 {
-		actBadge := fmt.Sprintf("%d", diffCount)
+		actBadge := strconv.Itoa(diffCount)
 		myui.Column().Label("issue-activity-timeline").Style(style.Width(style.Percent(100))).Children(func() {
 			parts := design.Collapsible(ux.activityOpen, design.CollapsibleHeader{
-				Title: uxText(s, "文件变更", "Changed files"), Badge: actBadge, Icon: "log",
+				Title: s.Text("文件变更", "Changed files"), Badge: actBadge, Icon: "diff",
 			}, func() {
 				if ch != nil && diffCount > 0 {
 					myui.Column().Label("issue-diff-panel").Style(
@@ -400,7 +402,7 @@ func (pg *Page) renderActiveMadeAndActivity(
 		Closed:            isClosedIssueStatus(iss.Status),
 		AcceptanceEnabled: iss.AcceptanceNoteId != nil && *iss.AcceptanceNoteId != "",
 		MarkdownCache:     s.Env.LayoutCache,
-		Highlight:         widgets.ShikiHighlight,
+		Highlight:         syntax.ShikiHighlight,
 		OnLinkPress: func(ev rich.VvLinkPressEvent) {
 			if pg.OnOpenMarkdownLink != nil {
 				pg.OnOpenMarkdownLink(s, ev.URL)
@@ -442,7 +444,7 @@ func (pg *Page) renderActiveMadeAndActivity(
 		},
 		OnDeleteComment: func(commentID string) {
 			if err := pg.DeleteIssueComment(s, iss.Id, commentID); err != nil {
-				s.NotifyError(uxText(s, "评论删除失败", "Could not delete comment"), err)
+				s.NotifyError(s.Text("评论删除失败", "Could not delete comment"), err)
 			}
 		},
 		OnOpenRun: func(sessionID, _ string) {
@@ -497,7 +499,7 @@ func (pg *Page) renderSubIssuesInlineSection(s *shell.Shell, p design.Palette, b
 func (pg *Page) renderInlineRunSteps(
 	s *shell.Shell,
 	p design.Palette,
-	ex *boardExtraState,
+	ex *boardUIState,
 	sessionID, runID string,
 	orchestrator bool,
 ) {
@@ -529,14 +531,14 @@ func (pg *Page) LoadRunEvents(s *shell.Shell, sessionID, runID string) {
 		r := runID
 		runPtr = &r
 	}
-	page, err := shell.CallRPC[protocol.SessionEventPage](context.Background(), s, protocol.EndpointSessionEventList, protocol.SessionEventListInput{
+	page, err := shell.CallServer[protocol.SessionEventPage](context.Background(), s, protocol.EndpointSessionEventList, protocol.SessionEventListInput{
 		Id:  sessionID,
 		Run: runPtr,
 	})
 	if err != nil {
 		return
 	}
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	ensureBoardParityLocked(ex).runEventsByKey[sessionID+":"+runID] = page.Events
 	pg.extraMu.Unlock()
@@ -578,7 +580,7 @@ func (pg *Page) collectMentionActors(s *shell.Shell, board *protocol.BoardSlice)
 
 // HandleIssueStageAct executes a stage action button from LiveHeroBanner or IssueAskCard.
 func (pg *Page) HandleIssueStageAct(s *shell.Shell, iss protocol.Issue, act protocol.IssueAct) {
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	switch act {
 	case protocol.IssueActTell:
 		pg.extraMu.Lock()
@@ -627,7 +629,7 @@ func (pg *Page) SubmitIssueStageSay(s *shell.Shell, iss protocol.Issue, act prot
 		pg.RequestChangesOnIssue(s, iss, words)
 		return
 	}
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	wordKey := fmt.Sprintf("w-%d", time.Now().UnixNano())
 	if words != "" {
 		pg.extraMu.Lock()
@@ -698,11 +700,11 @@ func (pg *Page) stopIssueSession(s *shell.Shell, iss protocol.Issue) {
 		s.NotifyError(locales.SharedActStop(), err)
 		return
 	}
-	pg.ensureExtra().bumpAll(s)
+	pg.boardState().bumpAll(s)
 }
 
 func (pg *Page) retryPendingWord(s *shell.Shell, iss protocol.Issue, key string) {
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	var text string
 	pg.extraMu.Lock()
 	ps := ensureBoardParityLocked(ex)
@@ -720,7 +722,7 @@ func (pg *Page) retryPendingWord(s *shell.Shell, iss protocol.Issue, key string)
 }
 
 func (pg *Page) removePendingWord(s *shell.Shell, key string) {
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	ps := ensureBoardParityLocked(ex)
 	ps.pendingWords = filterPendingWords(ps.pendingWords, key)
@@ -742,9 +744,399 @@ func (pg *Page) copyBoardText(s *shell.Shell, text string) {
 	if text == "" {
 		return
 	}
-	ex := pg.ensureExtra()
+	ex := pg.boardState()
 	pg.extraMu.Lock()
 	ex.statusNotice = "Copied " + text
 	pg.extraMu.Unlock()
 	ex.bumpModalMeta(s)
+}
+
+type issueDetailMode string
+
+const (
+	detailModeActive       issueDetailMode = "active"
+	detailModeTodo         issueDetailMode = "todo"
+	detailModeOrchestrator issueDetailMode = "orchestrator"
+)
+
+func resolveIssueDetailMode(iss protocol.Issue) issueDetailMode {
+	if iss.Cron != nil && strings.TrimSpace(*iss.Cron) != "" {
+		return detailModeOrchestrator
+	}
+	norm := normalizeBoardStatus(iss.Status)
+	if (norm == protocol.IssueStatusBacklog || norm == protocol.IssueStatusTodo) &&
+		len(iss.Sessions) == 0 && iss.LastRun == nil &&
+		iss.Stage.State != protocol.IssueStageKindWorking &&
+		iss.Stage.State != protocol.IssueStageKindAsking &&
+		iss.Stage.State != protocol.IssueStageKindReviewing &&
+		iss.Stage.State != protocol.IssueStageKindStuck {
+		if norm == protocol.IssueStatusBacklog || iss.QueuedAt != nil || iss.Refining != nil {
+			return detailModeTodo
+		}
+	}
+	return detailModeActive
+}
+
+func (pg *Page) renderTodoDetailBannerAndTalk(
+	s *shell.Shell,
+	p design.Palette,
+	ex *boardUIState,
+	iss protocol.Issue,
+) {
+
+	norm := normalizeBoardStatus(iss.Status)
+	isBacklog := norm == protocol.IssueStatusBacklog
+	drafting := iss.Refining != nil
+	drafterName := ""
+	if iss.Refining != nil {
+		drafterName = iss.Refining.Name
+	}
+
+	pg.extraMu.Lock()
+	ps := ensureBoardParityLocked(ex)
+	refineOpen := ps.refineOpen
+	refineText := ps.refineText
+	pg.extraMu.Unlock()
+
+	talkProps := bizboard.TodoTalkCardProps{
+		Drafting:    drafting,
+		DrafterName: drafterName,
+		Questions:   iss.Questions,
+		Refined:     strings.TrimSpace(iss.Description) != "",
+		CanRefine:   !drafting,
+		RefineOpen:  refineOpen,
+		Text:        refineText,
+		OnDraft: func(words string) {
+			if err := pg.AppendIssueContext(s, iss, words); err != nil {
+				s.NotifyError(locales.BoardRefineFailed(), err)
+				return
+			}
+			pg.extraMu.Lock()
+			pSt := ensureBoardParityLocked(ex)
+			pSt.refineOpen = false
+			pSt.refineText.Set("")
+			pg.extraMu.Unlock()
+			ex.bumpModalMeta(s)
+		},
+		OnCancelDraft: func() {
+			pg.extraMu.Lock()
+			ensureBoardParityLocked(ex).refineOpen = false
+			pg.extraMu.Unlock()
+			ex.bumpModalMeta(s)
+		},
+	}
+	talkVisible := bizboard.TodoTalkVisible(isBacklog, talkProps)
+
+	if talkVisible {
+		bizboard.TodoTalkCard(p, talkProps)
+	}
+}
+
+func (pg *Page) renderOrchestratorDetailMain(
+	s *shell.Shell,
+	p design.Palette,
+	ex *boardUIState,
+	iss protocol.Issue,
+) {
+	nowMs := time.Now().UnixMilli()
+	pg.extraMu.Lock()
+	ext := ensureBoardExtLocked(ex)
+	runs := append([]protocol.Run(nil), ext.runsByIssue[iss.Id]...)
+	pg.extraMu.Unlock()
+
+	// Reverse-chronological order (newest first) for Orchestrator runs.
+	slices.SortStableFunc(runs, func(a, b protocol.Run) int {
+		return cmpDescInt64(a.StartedAt, b.StartedAt)
+	})
+
+	myui.Column().Label("orchestrator-issue-detail").Style(style.Width(style.Percent(100)), style.Gap(14)).Children(func() {
+		if iss.Cron != nil && strings.TrimSpace(*iss.Cron) != "" {
+			myui.Row().Label("orchestrator-cron-strip").Style(
+				style.Width(style.Percent(100)), style.Padding(8, 12, 8, 12), style.Gap(8), style.Align(style.Center),
+				style.Radius(design.DefaultRadii.LG), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line),
+			).Children(func() {
+				design.Icon("clock", 13, p.Water)
+				myui.Text(s.Text("定时编排", "Orchestrator Schedule")).Style(
+					design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
+				design.Tag(*iss.Cron, design.TagToneNeutral, p)
+			})
+		}
+
+		if iss.DeliveryReceipt != nil {
+			bizboard.DeliveryReceiptCard(p, bizboard.DeliveryReceiptCardProps{
+				Receipt: *iss.DeliveryReceipt,
+				OnOpenURL: func(rawURL string) {
+					if pg.OnOpenMarkdownLink != nil {
+						pg.OnOpenMarkdownLink(s, rawURL)
+					}
+				},
+				OnCopy: func(text string) { pg.copyBoardText(s, text) },
+				OnOpenNote: func(noteID string) {
+					s.OpenTarget(shell.RouteNotes, noteID)
+				},
+			})
+		}
+
+		myui.Column().Label("orchestrator-runs-list").Style(style.Width(style.Percent(100)), style.Gap(10)).Children(func() {
+			myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+				myui.Text(s.Text("执行记录", "Runs")).Style(
+					design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
+				design.CountPill(strconv.Itoa(len(runs)), false, p)
+			})
+			if len(runs) == 0 {
+				myui.Text(s.Text("暂无运行记录", "No runs recorded yet.")).Style(
+					design.FontSans(), style.FontSize(12), style.TextColor(p.Faint))
+				return
+			}
+			for _, r := range runs {
+				runCopy := r
+				sessID := string(runCopy.Session)
+				key := sessID + ":" + runCopy.Id
+				pg.extraMu.Lock()
+				steps := append([]protocol.SessionEvent(nil), ensureBoardParityLocked(ex).runEventsByKey[key]...)
+				pg.extraMu.Unlock()
+
+				myui.Column().Label("orchestrator-run-"+runCopy.Id).Style(
+					style.Width(style.Percent(100)), style.Padding(12), style.Gap(8),
+					style.Radius(design.DefaultRadii.LG), style.Background(p.Side),
+					style.BorderWidth(1), style.BorderColor(p.Line),
+				).Children(func() {
+					myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).Children(func() {
+						title := runCopy.Summary
+						if strings.TrimSpace(title) == "" {
+							title = "Run " + runCopy.Id
+						}
+						myui.Text(title).Style(
+							style.Grow(1), style.MinWidth(0), design.FontSans(),
+							style.FontSize(13), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
+						myui.Text(bizboard.UnifiedRunMeta(runCopy, nowMs)).Style(
+							design.FontMono(), style.FontSize(11), style.TextColor(p.Muted), style.NoShrink(true))
+						if sessID != "" {
+							design.ActionButton(locales.ProjectsOpenTrajectory(), design.ButtonGhost, p).
+								Label("orchestrator-run-open-" + runCopy.Id).
+								OnClick(func() {
+									pg.openSession(s, sessID)
+								})
+						}
+					})
+					if len(steps) > 0 {
+						biztrajectory.RunSteps(p, biztrajectory.RunStepsProps{
+							Session:      sessID,
+							Run:          runCopy.Id,
+							Steps:        steps,
+							Orchestrator: true,
+							NowMs:        nowMs,
+						})
+					}
+				})
+			}
+		})
+	})
+}
+
+func (pg *Page) renderClosedReopenBanner(s *shell.Shell, p design.Palette, iss protocol.Issue) {
+	if !isClosedIssueStatus(iss.Status) {
+		return
+	}
+	note := issueStatusLabel(s, iss.Status) + " · read only"
+	targets := []bizboard.ReopenTarget{
+		{Status: string(protocol.IssueStatusTodo), Label: issueStatusLabel(s, protocol.IssueStatusTodo)},
+		{Status: string(protocol.IssueStatusBacklog), Label: issueStatusLabel(s, protocol.IssueStatusBacklog)},
+		{Status: string(protocol.IssueStatusInProgress), Label: issueStatusLabel(s, protocol.IssueStatusInProgress)},
+	}
+	issCopy := iss
+	bizboard.IssueClosedBanner(p, bizboard.IssueClosedBannerProps{
+		Note: note,
+		Right: func() {
+			bizboard.ReopenControl(p, bizboard.ReopenControlProps{
+				Targets: targets,
+				OnReopen: func(status string) {
+					pg.RequestMoveIssueStatus(s, issCopy, protocol.IssueStatus(status))
+				},
+			})
+		},
+	})
+}
+
+// LoadIssueChatMessages fetches channel messages for channelID via EndpointChannelMessageList.
+func (pg *Page) LoadIssueChatMessages(s *shell.Shell, channelID string) {
+	if s == nil || s.Bridge == nil || strings.TrimSpace(channelID) == "" {
+		return
+	}
+	ex := pg.boardState()
+	pg.extraMu.Lock()
+	ensureBoardParityLocked(ex).chatLoading = true
+	pg.extraMu.Unlock()
+
+	msgs, err := shell.CallServer[[]protocol.ChatMessage](context.Background(), s, protocol.EndpointChannelMessageList, protocol.ChannelMessageListInput{
+		Id: channelID,
+	})
+	pg.extraMu.Lock()
+	ps := ensureBoardParityLocked(ex)
+	ps.chatLoading = false
+	if err == nil {
+		ps.chatMessages[channelID] = msgs
+	}
+	pg.extraMu.Unlock()
+	ex.bumpModalMeta(s)
+}
+
+// SendIssueChatMessage sends a message to the issue's orchestrator channel via EndpointChannelMessageSend.
+func (pg *Page) SendIssueChatMessage(s *shell.Shell, channelID, text string) error {
+	text = strings.TrimSpace(text)
+	if s == nil || s.Bridge == nil || strings.TrimSpace(channelID) == "" || text == "" {
+		return nil
+	}
+	ex := pg.boardState()
+	pg.extraMu.Lock()
+	ps := ensureBoardParityLocked(ex)
+	if ps.chatSending {
+		pg.extraMu.Unlock()
+		return nil
+	}
+	ps.chatSending = true
+	pg.extraMu.Unlock()
+	ex.bumpModalMeta(s)
+
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelMessageSend.Op(), protocol.SayRequest{
+		Id:   channelID,
+		Text: text,
+	})
+	pg.extraMu.Lock()
+	ps = ensureBoardParityLocked(ex)
+	ps.chatSending = false
+	if err == nil {
+		if strings.TrimSpace(ps.chatDraft.Peek()) == text {
+			ps.chatDraft.Set("")
+		}
+		ps.chatMessages[channelID] = append(ps.chatMessages[channelID], protocol.ChatMessage{
+			Id:      protocol.MessageId("local-" + channelID),
+			Channel: channelID,
+			Name:    locales.CommonYou(),
+			Text:    text,
+			At:      time.Now().UnixMilli(),
+		})
+	}
+	pg.extraMu.Unlock()
+	if err != nil {
+		s.NotifyError(locales.MobileMessageFailed(), err)
+	}
+	ex.bumpModalMeta(s)
+	return err
+}
+
+func (pg *Page) renderIssueChatDrawer(s *shell.Shell, p design.Palette, ex *boardUIState, iss protocol.Issue) {
+	pg.extraMu.Lock()
+	ps := ensureBoardParityLocked(ex)
+	open := ps.chatDrawerOpen
+	loading := ps.chatLoading
+	sending := ps.chatSending
+	draft := ps.chatDraft
+	chID := pg.issueChannelIDLocked(ex, iss.Id)
+	msgs := append([]protocol.ChatMessage(nil), ps.chatMessages[chID]...)
+	pg.extraMu.Unlock()
+
+	if !open {
+		return
+	}
+
+	nowMs := time.Now().UnixMilli()
+	myui.Column().
+		Label("issue-chat-drawer").
+		Style(
+			style.Width(340),
+			style.NoShrink(true),
+			style.Height(style.Percent(100)),
+			style.MinHeight(0),
+			style.Background(p.Page),
+			style.BorderWidth(0, 0, 0, 1),
+			style.BorderColor(p.Line),
+		).
+		Children(func() {
+			myui.Row().Style(
+				style.Width(style.Percent(100)), style.Height(40), style.NoShrink(true), style.PaddingX(12),
+				style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8),
+				style.Background(p.Side), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line),
+			).Children(func() {
+				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+					design.Icon("chat", 13, p.Water)
+					myui.Text(s.Text("与编排器对话", "Chat with Orchestrator")).Style(
+						design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
+					design.KeyCap("⌘.", p)
+				})
+				design.IconButton("close", locales.CommonClose(), false, p).
+					Label("issue-chat-drawer-close").
+					OnClick(func() { pg.ToggleChatDrawer(s) })
+			})
+
+			chatSV := design.ScrollContainer(p, func() {
+				myui.Column().Label("issue-chat-messages").Style(style.Width(style.Percent(100)), style.Padding(12), style.Gap(8)).Children(func() {
+					if loading && len(msgs) == 0 {
+						myui.Text(s.Text("加载消息中…", "Loading messages…")).Style(
+							design.FontSans(), style.FontSize(12), style.TextColor(p.Muted))
+						return
+					}
+					if len(msgs) == 0 {
+						myui.Text(s.Text("向编排器发送指令或询问此工单进度。", "Message the orchestrator about this issue.")).Style(
+							design.FontSans(), style.FontSize(12), style.TextColor(p.Faint))
+						return
+					}
+					for i, m := range msgs {
+						who := m.Name
+						if strings.TrimSpace(who) == "" {
+							who = m.From
+						}
+						if strings.TrimSpace(who) == "" {
+							who = locales.AgentsOrchestrator()
+						}
+						myui.Column().Label("issue-chat-msg-"+string(m.Id)).Style(
+							style.Width(style.Percent(100)), style.Padding(8, 10, 8, 10), style.Gap(4),
+							style.Radius(design.DefaultRadii.MD), style.Background(p.Side),
+							style.BorderWidth(1), style.BorderColor(p.Line),
+						).Children(func() {
+							myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+								myui.Text(who).Style(design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
+								if m.At > 0 {
+									myui.Text(bizboard.UnifiedShortMoment(m.At, nowMs, nil)).Style(
+										design.FontMono(), style.FontSize(10), style.TextColor(p.Faint))
+								}
+							})
+							rich.VvMarkdown(p, rich.VvMarkdownProps{Source: m.Text, Size: rich.MarkdownSizeSm})
+							_ = i
+						})
+					}
+				})
+			})
+			chatSV.TrackScroll(s.ScrollState("board:issue:chat:" + chID))
+
+			myui.Row().Style(
+				style.Width(style.Percent(100)), style.NoShrink(true), style.Padding(10), style.Gap(6),
+				style.Align(style.Center), style.Background(p.Side),
+				style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line),
+			).Children(func() {
+				inp := design.BareInput(draft, p)
+				inp.Label("issue-chat-input")
+				inp.Placeholder(s.Text("发送消息给编排器…", "Message orchestrator…"))
+				inp.Style(style.Grow(1), style.Height(30), style.FontSize(12))
+				send := func() {
+					if sending {
+						return
+					}
+					_ = pg.SendIssueChatMessage(s, chID, draft.Peek())
+				}
+				inp.OnSubmit(send)
+				design.ActionButtonWithIcon("send", s.Text("发送", "Send"), design.ButtonPrimary, p).
+					Label("issue-chat-send").
+					Disabled(sending).
+					OnClick(send)
+			})
+		})
+}
+
+func (pg *Page) issueChannelIDLocked(ex *boardUIState, issueID protocol.IssueId) string {
+	convID := ensureBoardExtLocked(ex).conversationByIssue[issueID]
+	if strings.TrimSpace(convID) != "" {
+		return strings.TrimSpace(convID)
+	}
+	return "issue-" + string(issueID)
 }

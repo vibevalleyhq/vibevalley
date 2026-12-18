@@ -1,10 +1,6 @@
 package host
 
-import (
-	"encoding/json"
-
-	"vibevalley.dev/vibevalley/internal/protocol"
-)
+import "vibevalley.dev/vibevalley/internal/protocol"
 
 type HostIslandTriggerMode string
 
@@ -157,8 +153,7 @@ type HostIslandGlance struct {
 
 func (g HostIslandGlance) MarshalJSON() ([]byte, error) {
 	type alias HostIslandGlance
-	g.Rows = protocol.NonNilSlice(g.Rows)
-	return json.Marshal(alias(g))
+	return protocol.MarshalNonNilSlices(alias(g))
 }
 
 type HostIslandSettings struct {
@@ -171,6 +166,5 @@ type HostIslandSettings struct {
 
 func (s HostIslandSettings) MarshalJSON() ([]byte, error) {
 	type alias HostIslandSettings
-	s.IslandAgentPolicies = protocol.NonNilMap(s.IslandAgentPolicies)
-	return json.Marshal(alias(s))
+	return protocol.MarshalNonNilContainers(alias(s))
 }

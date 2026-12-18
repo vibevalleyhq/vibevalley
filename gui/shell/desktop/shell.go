@@ -219,11 +219,12 @@ func NewShellWithOptions(b *bridge.Bridge, host *platform.Host, dark bool, opts 
 		}
 		fn()
 	})
+	st.OnLocaleChange = core.SetLocale
 	sh := &Shell{
 		Store:           st,
 		Bridge:          b,
 		Host:            host,
-		Env:             st.Env,
+		Env:             design.NewEnvironment(dark),
 		Applets:         platform.NewAppletRegistry(),
 		Voice:           NewVoiceController(),
 		Toasts:          widgets.NewToastStack(),
@@ -319,10 +320,18 @@ func NewDefaultShell(b *bridge.Bridge, host *platform.Host) *Shell {
 // PickFilesAsync opens a native OS file picker when running in a live desktop window.
 // Returns false in headless/unit-test mode.
 func (s *Shell) PickFilesAsync(title string, multiple bool, onPicked func(paths []string)) bool {
-	if s == nil || s.Host == nil {
+	if s == nil || s.Host == nil || !platform.IsAppRunning() || onPicked == nil {
 		return false
 	}
-	return s.Host.PickFilesAsync(title, multiple, onPicked)
+	host := s.Host
+	s.ensureTasks().Go("file-picker-dialog", func(_ context.Context) {
+		paths, err := host.PickFiles(title, multiple)
+		if err != nil || len(paths) == 0 {
+			return
+		}
+		onPicked(paths)
+	})
+	return true
 }
 
 // LocaleCode returns the active locale code ("zh" or "en"), defaulting to "zh".
@@ -373,6 +382,27 @@ func (s *Shell) SetLocale(loc protocol.Locale) {
 		mygo.App.SetLocale(tag)
 	}
 	s.BumpChrome()
+}
+
+// RelativeAgo renders a localized, compact age for timestamps in milliseconds.
+func RelativeAgo(tsMs, nowMs int64) string {
+	if tsMs <= 0 {
+		return ""
+	}
+	diff := nowMs - tsMs
+	if diff < 60_000 {
+		return locales.DashboardJustNow()
+	}
+	mins := diff / 60_000
+	if mins < 60 {
+		return locales.DashboardDmAgo(int(mins))
+	}
+	hours := mins / 60
+	if hours < 24 {
+		return locales.DashboardDhAgo(int(hours))
+	}
+	days := hours / 24
+	return locales.DashboardDdAgo(int(days))
 }
 
 // SyncFromAppLocale updates Shell and core state when MyGo's OS/app locale changes externally.
@@ -467,7 +497,7 @@ func (s *Shell) BumpChrome() {
 }
 
 // Bump triggers a coarse reactive UI rebuild on the UI thread (kept for legacy callers).
-func (s *Shell) Bump() {
+func (s *Shell) MarkDirty() {
 	if s == nil {
 		return
 	}

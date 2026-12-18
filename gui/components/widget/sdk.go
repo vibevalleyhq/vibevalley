@@ -2,6 +2,7 @@ package widget
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -105,7 +106,7 @@ func ThemeForMode(dark, reduceMotion bool) ThemeContext {
 			"side":   "#1b1a18",
 			"ink":    "#ecebe8",
 			"muted":  "#a9a49e",
-			"accent": "#7fae4f",
+			"accent": "#8ba687",
 			"berry":  "#e47d6d",
 			"water":  "#6aa6dc",
 			"wheat":  "#e5a93c",
@@ -116,7 +117,7 @@ func ThemeForMode(dark, reduceMotion bool) ThemeContext {
 			"side":   "#f6f5f3",
 			"ink":    "#1c1917",
 			"muted":  "#5e5852",
-			"accent": "#4d7a2a",
+			"accent": "#587255",
 			"berry":  "#a83a2c",
 			"water":  "#2c6aa3",
 			"wheat":  "#e5a93c",
@@ -403,7 +404,7 @@ func (n *Node) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	if w.Kind == "" {
-		return fmt.Errorf("missing widget node kind")
+		return errors.New("missing widget node kind")
 	}
 	*n = Node{
 		Kind:        w.Kind,

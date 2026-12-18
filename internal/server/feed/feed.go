@@ -109,9 +109,7 @@ func (w *WatchTopic[T]) Subscribe() (<-chan struct{}, func()) {
 	return ch, func() {
 		once.Do(func() {
 			w.mu.Lock()
-			if _, ok := w.subs[ch]; ok {
-				delete(w.subs, ch)
-			}
+			delete(w.subs, ch)
 			w.mu.Unlock()
 		})
 	}

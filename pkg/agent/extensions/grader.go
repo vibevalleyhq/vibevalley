@@ -200,7 +200,7 @@ func ApplyDeterministicGate(verdict *RubricVerdict, deterministicChecks []Determ
 		if strings.TrimSpace(verdict.Summary) == "" {
 			verdict.Summary = "Rejected by deterministic check evidence gate"
 		} else if !strings.Contains(verdict.Summary, "deterministic check") {
-			verdict.Summary = fmt.Sprintf("%s (overridden by deterministic check gate)", verdict.Summary)
+			verdict.Summary = verdict.Summary + " (overridden by deterministic check gate)"
 		}
 	}
 }

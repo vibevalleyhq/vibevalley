@@ -93,7 +93,7 @@ func TestM1AllKindsClosedLoopOfflineAndRestartRecovery(t *testing.T) {
 
 		httpStub := domainmedia.FetchFunc(func(_ context.Context, req domainmedia.HTTPRequest) (*domainmedia.HTTPResponse, error) {
 			switch {
-			case req.Method == "POST" && strings.HasSuffix(req.URL, "/audio/speech"):
+			case req.Method == http.MethodPost && strings.HasSuffix(req.URL, "/audio/speech"):
 				raw, _ := io.ReadAll(req.Body)
 				var payload struct {
 					Stream bool  `json:"stream"`
@@ -124,7 +124,7 @@ func TestM1AllKindsClosedLoopOfflineAndRestartRecovery(t *testing.T) {
 					"response_format":"wav",
 					"content_type":"audio/wav"
 				}`)), nil
-			case req.Method == "GET" && strings.HasSuffix(req.URL, "/audio/tasks/task_sp_async_1"):
+			case req.Method == http.MethodGet && strings.HasSuffix(req.URL, "/audio/tasks/task_sp_async_1"):
 				if failTaskPoll.Load() {
 					return stubHTTPResp(http.StatusBadRequest, "application/json", []byte(`{"error":{"message":"temporary malformed"}}`)), nil
 				}
@@ -138,7 +138,7 @@ func TestM1AllKindsClosedLoopOfflineAndRestartRecovery(t *testing.T) {
 					"response_format":"wav",
 					"content_type":"audio/wav"
 				}`)), nil
-			case req.Method == "DELETE" && strings.Contains(req.URL, "/files/"):
+			case req.Method == http.MethodDelete && strings.Contains(req.URL, "/files/"):
 				deleteCalls.Add(1)
 				return stubHTTPResp(http.StatusNotFound, "application/json", []byte(`{}`)), nil
 			default:
@@ -248,9 +248,9 @@ func TestM1AllKindsClosedLoopOfflineAndRestartRecovery(t *testing.T) {
 
 		httpStub := domainmedia.FetchFunc(func(_ context.Context, req domainmedia.HTTPRequest) (*domainmedia.HTTPResponse, error) {
 			switch {
-			case req.Method == "POST" && strings.HasSuffix(req.URL, "/audio/speech/speakers"):
+			case req.Method == http.MethodPost && strings.HasSuffix(req.URL, "/audio/speech/speakers"):
 				return stubHTTPResp(http.StatusOK, "application/json", []byte(`{"task_id":"task_speakers_1"}`)), nil
-			case req.Method == "GET" && strings.HasSuffix(req.URL, "/audio/tasks/task_speakers_1"):
+			case req.Method == http.MethodGet && strings.HasSuffix(req.URL, "/audio/tasks/task_speakers_1"):
 				return stubHTTPResp(http.StatusOK, "application/json", []byte(`{
 					"object":"audio.speech",
 					"id":"task_speakers_1",
@@ -261,9 +261,9 @@ func TestM1AllKindsClosedLoopOfflineAndRestartRecovery(t *testing.T) {
 					"response_format":"wav",
 					"content_type":"audio/wav"
 				}`)), nil
-			case req.Method == "POST" && strings.HasSuffix(req.URL, "/audio/voice/generations"):
+			case req.Method == http.MethodPost && strings.HasSuffix(req.URL, "/audio/voice/generations"):
 				return stubHTTPResp(http.StatusOK, "application/json", []byte(`{"task_id":"task_vd_1"}`)), nil
-			case req.Method == "GET" && strings.HasSuffix(req.URL, "/audio/tasks/task_vd_1"):
+			case req.Method == http.MethodGet && strings.HasSuffix(req.URL, "/audio/tasks/task_vd_1"):
 				return stubHTTPResp(http.StatusOK, "application/json", []byte(`{
 					"object":"audio.voice_generation",
 					"id":"task_vd_1",
@@ -274,17 +274,17 @@ func TestM1AllKindsClosedLoopOfflineAndRestartRecovery(t *testing.T) {
 					"response_format":"wav",
 					"content_type":"audio/wav"
 				}`)), nil
-			case req.Method == "POST" && strings.HasSuffix(req.URL, "/audio/voices"):
+			case req.Method == http.MethodPost && strings.HasSuffix(req.URL, "/audio/voices"):
 				return stubHTTPResp(http.StatusOK, "application/json", []byte(`{"id":"voice_cloned_1","name":"Narrator Clone","created_at":1700000000}`)), nil
-			case req.Method == "POST" && strings.HasSuffix(req.URL, "/files"):
+			case req.Method == http.MethodPost && strings.HasSuffix(req.URL, "/files"):
 				purpose, sz := multipartUploadPurposeAndSize(t, req)
 				return stubHTTPResp(http.StatusOK, "application/json", []byte(fmt.Sprintf(
 					`{"id":"file_up_1","object":"file","bytes":%d,"purpose":%q,"status":"processed"}`,
 					sz, purpose,
 				))), nil
-			case req.Method == "POST" && strings.HasSuffix(req.URL, "/audio/transcriptions"):
+			case req.Method == http.MethodPost && strings.HasSuffix(req.URL, "/audio/transcriptions"):
 				return stubHTTPResp(http.StatusOK, "application/json", []byte(`{"task_id":"task_tr_1"}`)), nil
-			case req.Method == "GET" && strings.HasSuffix(req.URL, "/audio/tasks/task_tr_1"):
+			case req.Method == http.MethodGet && strings.HasSuffix(req.URL, "/audio/tasks/task_tr_1"):
 				return stubHTTPResp(http.StatusOK, "application/json", []byte(`{
 					"object":"audio.transcription",
 					"id":"task_tr_1",
@@ -294,14 +294,14 @@ func TestM1AllKindsClosedLoopOfflineAndRestartRecovery(t *testing.T) {
 					"text":"Cyber Jiangnan server farm",
 					"segments":[{"speaker":"S1","text":"Cyber Jiangnan server farm","start":0.0,"end":1.2}]
 				}`)), nil
-			case req.Method == "POST" && strings.HasSuffix(req.URL, "/responses"):
+			case req.Method == http.MethodPost && strings.HasSuffix(req.URL, "/responses"):
 				return stubHTTPResp(http.StatusOK, "application/json", []byte(fmt.Sprintf(`{
 					"model":%q,
 					"status":"completed",
 					"output":[{"content":[{"type":"output_text","text":"A low-poly water-town rack room."}]}],
 					"usage":{"input_tokens":42,"output_tokens":12,"total_tokens":54}
 				}`, protocol.UnderstandingModels[0]))), nil
-			case req.Method == "DELETE" && strings.Contains(req.URL, "/files/"):
+			case req.Method == http.MethodDelete && strings.Contains(req.URL, "/files/"):
 				deletedFiles.Add(1)
 				return stubHTTPResp(http.StatusOK, "application/json", []byte(`{"id":"file_up_1","deleted":true}`)), nil
 			default:
@@ -630,11 +630,11 @@ func TestM1AllKindsClosedLoopOfflineAndRestartRecovery(t *testing.T) {
 		// - mjob-rst-async-task (generating WITH remoteTask) -> polls GET /audio/tasks/task_resume_across_boot -> downloads -> ready!
 		var postCallsOnBoot2 atomic.Int32
 		httpStub2 := domainmedia.FetchFunc(func(_ context.Context, req domainmedia.HTTPRequest) (*domainmedia.HTTPResponse, error) {
-			if req.Method == "POST" {
+			if req.Method == http.MethodPost {
 				postCallsOnBoot2.Add(1)
 				return nil, fmt.Errorf("unexpected billing POST on restart: %s", req.URL)
 			}
-			if req.Method == "GET" && strings.HasSuffix(req.URL, "/audio/tasks/task_resume_across_boot") {
+			if req.Method == http.MethodGet && strings.HasSuffix(req.URL, "/audio/tasks/task_resume_across_boot") {
 				return stubHTTPResp(http.StatusOK, "application/json", []byte(`{
 					"object":"audio.speech",
 					"id":"task_resume_across_boot",

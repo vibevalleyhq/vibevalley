@@ -5,6 +5,7 @@ package motion
 import (
 	"fmt"
 	"image"
+	"slices"
 	"unsafe"
 
 	"github.com/ebitengine/purego/objc"
@@ -195,8 +196,8 @@ func (g *motionGPUHost) readbackPipeLocked() (objc.ID, error) {
 }
 
 func (g *motionGPUHost) acquireStagingLocked(w, h int) objc.ID {
-	for i := len(g.freeStaging) - 1; i >= 0; i-- {
-		st := g.freeStaging[i]
+	for i, st := range slices.Backward(g.freeStaging) {
+
 		if st.w == w && st.h == h && st.tex != 0 {
 			g.freeStaging = append(g.freeStaging[:i], g.freeStaging[i+1:]...)
 			g.inFlightStaging = append(g.inFlightStaging, st)

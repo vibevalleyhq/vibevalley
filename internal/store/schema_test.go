@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -58,10 +58,10 @@ func TestFreshMigrationsMatchRustSchemaManifestExactly(t *testing.T) {
 	}
 	defer func() { _ = database.Close() }()
 
-	// Verify exact table count in ExpectedFullSchema (37 business + 2 kit + 6 durable = 45).
+	// Verify exact table count in ExpectedFullSchema (36 business + 2 kit + 6 durable = 44).
 	expected := store.ExpectedFullSchema()
-	if len(expected) != 45 {
-		t.Fatalf("expected 45 tables in ExpectedFullSchema, got %d", len(expected))
+	if len(expected) != 44 {
+		t.Fatalf("expected 44 tables in ExpectedFullSchema, got %d", len(expected))
 	}
 
 	// Cross-check against frozen Rust schema_manifest.json from tests/compat/fixtures/.
@@ -451,7 +451,7 @@ func TestAlpha18PreSpineUpgradeAndVacuumBackupRotation(t *testing.T) {
 			dbs = append(dbs, e.Name())
 		}
 	}
-	sort.Strings(dbs)
+	slices.Sort(dbs)
 	if len(dbs) != 5 {
 		t.Fatalf("expected 5 backup files after rotation, got %d (%v)", len(dbs), dbs)
 	}

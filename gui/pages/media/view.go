@@ -82,7 +82,7 @@ func (pg *Page) renderScrollBody(p design.Palette, s *shell.Shell) {
 				pg.mu.Unlock()
 				if filtered {
 					design.Text(locales.MediaNoMediaJobsMatch(), design.RoleBody, p, style.TextColor(p.Muted))
-					design.ActionButton(locales.ContentClear(), design.ButtonSecondary, p).OnClick(func() { pg.mu.Lock(); pg.Filter = FilterAll; pg.mu.Unlock(); pg.Search.Set(""); pg.bump(s) })
+					design.ActionButton(locales.ContentClear(), design.ButtonSecondary, p).OnClick(func() { pg.mu.Lock(); pg.Filter = FilterAll; pg.mu.Unlock(); pg.Search.Set(""); pg.markViewDirty(s) })
 				} else {
 					design.Text(locales.ContentMediaEmpty(), design.RoleBody, p, style.TextColor(p.Muted))
 					myui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
@@ -168,7 +168,7 @@ func (pg *Page) renderHeaderAndBanners(p design.Palette, s *shell.Shell) {
 					pg.mu.Lock()
 					pg.Filter = FilterKind(id)
 					pg.mu.Unlock()
-					pg.bump(s)
+					pg.markViewDirty(s)
 				})
 				myui.Box().Style(style.Width(190), style.NoShrink(true)).Children(func() {
 					design.SearchFieldWithHint(pg.Search, locales.MediaSearchMediaJobs(), "", p)
@@ -187,7 +187,7 @@ func (pg *Page) renderHeaderAndBanners(p design.Palette, s *shell.Shell) {
 					pg.mu.Lock()
 					pg.StudioOpen = !studioOpen
 					pg.mu.Unlock()
-					pg.bump(s)
+					pg.markViewDirty(s)
 				})
 				if !hasJobs {
 					return
@@ -202,7 +202,7 @@ func (pg *Page) renderHeaderAndBanners(p design.Palette, s *shell.Shell) {
 					pg.mu.Lock()
 					pg.Mode = ViewMode(id)
 					pg.mu.Unlock()
-					pg.bump(s)
+					pg.markViewDirty(s)
 				})
 			})
 		})
@@ -219,7 +219,7 @@ func (pg *Page) renderHeaderAndBanners(p design.Palette, s *shell.Shell) {
 			pg.mu.Lock()
 			pg.LastStatus = ""
 			pg.mu.Unlock()
-			pg.bump(s)
+			pg.markViewDirty(s)
 		}, p)
 	}
 }
@@ -249,10 +249,18 @@ func (pg *Page) renderGrid(p design.Palette, s *shell.Shell, rows []jobViewRow, 
 					style.Cursor(style.CursorPointer),
 				).
 				OnClick(func() {
+					if isSel && isImageAttachment(cur.Attachment) {
+						title := cur.Prompt
+						if cur.Attachment != nil && cur.Attachment.Name != "" {
+							title = cur.Attachment.Name
+						}
+						pg.openImageAttachmentPreview(s, cur.Attachment, title)
+						return
+					}
 					pg.mu.Lock()
 					pg.SelectedJobID = cur.ID
 					pg.mu.Unlock()
-					pg.bump(s)
+					pg.markViewDirty(s)
 				}).
 				Children(func() {
 					myui.Row().
@@ -319,10 +327,18 @@ func (pg *Page) renderList(p design.Palette, s *shell.Shell, rows []jobViewRow, 
 					style.Cursor(style.CursorPointer),
 				).
 				OnClick(func() {
+					if isSel && isImageAttachment(cur.Attachment) {
+						title := cur.Prompt
+						if cur.Attachment != nil && cur.Attachment.Name != "" {
+							title = cur.Attachment.Name
+						}
+						pg.openImageAttachmentPreview(s, cur.Attachment, title)
+						return
+					}
 					pg.mu.Lock()
 					pg.SelectedJobID = cur.ID
 					pg.mu.Unlock()
-					pg.bump(s)
+					pg.markViewDirty(s)
 				}).
 				Children(func() {
 					myui.Row().Style(style.Gap(8), style.MinWidth(0), style.Grow(1), style.Align(style.Center)).Children(func() {
@@ -354,7 +370,7 @@ func (pg *Page) renderInspector(p design.Palette, s *shell.Shell, selected *jobV
 		Label("media-inspector").
 		TrackScroll(s.ScrollState("media:inspector")).
 		Style(
-			style.Width(284),
+			style.Width(316),
 			style.NoShrink(true),
 			style.Height(style.Percent(100)),
 			style.Padding(16),
@@ -373,7 +389,7 @@ func (pg *Page) renderInspector(p design.Palette, s *shell.Shell, selected *jobV
 				return
 			}
 
-			pg.preview(s, *selected, p, 248, 224)
+			pg.renderInspectorPreview(s, *selected, p)
 			if selected.Attachment != nil {
 				design.Text(selected.Attachment.Name, design.RoleBody, p, style.MaxLines(3))
 				design.Text(selected.metadata(), design.RoleMuted, p)

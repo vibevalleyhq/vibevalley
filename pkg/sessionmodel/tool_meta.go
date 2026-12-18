@@ -348,3 +348,61 @@ func countNonEmptyLines(s string) int {
 	}
 	return strings.Count(strings.TrimRight(s, "\n"), "\n") + 1
 }
+
+// ToolCategory is the canonical runtime-agnostic classification for a tool call name.
+type ToolCategory string
+
+const (
+	ToolCategoryPlan      ToolCategory = "plan"
+	ToolCategoryAsk       ToolCategory = "ask"
+	ToolCategorySubagent  ToolCategory = "subagent"
+	ToolCategoryWebSearch ToolCategory = "web_search"
+	ToolCategoryWebFetch  ToolCategory = "web_fetch"
+	ToolCategoryListDir   ToolCategory = "list_dir"
+	ToolCategorySearch    ToolCategory = "search"
+	ToolCategoryDelete    ToolCategory = "delete"
+	ToolCategoryWrite     ToolCategory = "write"
+	ToolCategoryEdit      ToolCategory = "edit"
+	ToolCategoryRead      ToolCategory = "read"
+	ToolCategoryCommand   ToolCategory = "command"
+	ToolCategoryMCP       ToolCategory = "mcp"
+	ToolCategoryOther     ToolCategory = "other"
+)
+
+// ClassifyToolName maps a raw runtime tool name (Claude/Codex/Antigravity/Kimi/OpenCode/Vivian)
+// to a canonical ToolCategory so trajectory previews and chat UI icons never drift.
+func ClassifyToolName(toolName string) ToolCategory {
+	low := strings.ToLower(strings.TrimSpace(toolName))
+	switch {
+	case low == "":
+		return ToolCategoryOther
+	case strings.Contains(low, "plan") || strings.Contains(low, "todo") || strings.Contains(low, "update_steps"):
+		return ToolCategoryPlan
+	case strings.Contains(low, "subagent") || strings.Contains(low, "swarm") || low == "task" || low == "agent":
+		return ToolCategorySubagent
+	case low == "ask" || strings.HasPrefix(low, "ask_") || strings.HasSuffix(low, "_ask") || strings.Contains(low, "question") || strings.Contains(low, "interact"):
+		return ToolCategoryAsk
+	case low == "websearch" || low == "web_search" || low == "search_web":
+		return ToolCategoryWebSearch
+	case strings.HasPrefix(low, "browser_") || strings.Contains(low, "web") || strings.Contains(low, "fetch") || strings.Contains(low, "url"):
+		return ToolCategoryWebFetch
+	case strings.Contains(low, "list_dir") || low == "ls" || strings.Contains(low, "directory") || strings.Contains(low, "folder"):
+		return ToolCategoryListDir
+	case strings.Contains(low, "search") || strings.Contains(low, "grep") || strings.Contains(low, "glob") || strings.Contains(low, "find") || low == "rg":
+		return ToolCategorySearch
+	case strings.Contains(low, "delete") || strings.Contains(low, "remove") || strings.Contains(low, "unlink") || low == "rm":
+		return ToolCategoryDelete
+	case strings.Contains(low, "write_file") || strings.Contains(low, "write_to_file") || strings.Contains(low, "create_file") || low == "write":
+		return ToolCategoryWrite
+	case strings.Contains(low, "edit") || strings.Contains(low, "replace") || strings.Contains(low, "patch"):
+		return ToolCategoryEdit
+	case strings.Contains(low, "read") || strings.Contains(low, "view_file") || strings.Contains(low, "view_code") || low == "cat":
+		return ToolCategoryRead
+	case strings.HasPrefix(low, "mcp_") || strings.Contains(low, "mcp"):
+		return ToolCategoryMCP
+	case low == "bash" || low == "shell" || low == "exec" || low == "execute" || strings.Contains(low, "command") || strings.Contains(low, "terminal") || strings.HasPrefix(low, "run_"):
+		return ToolCategoryCommand
+	default:
+		return ToolCategoryOther
+	}
+}

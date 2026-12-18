@@ -83,7 +83,7 @@ func (*Bridge) Call(context.Context, string, any) (any, error) { return nil, nil
 `)
 	writeTestFile(t, dir, "gui/shell/desktop/rpc.go", `package shell
 import "context"
-func CallRPC[T any](context.Context, any, string, any) (T, error) { var z T; return z, nil }
+func CallServer[T any](context.Context, any, string, any) (T, error) { var z T; return z, nil }
 `)
 	writeTestFile(t, dir, "gui/pages/agents/bad.go", `package agents
 import (
@@ -93,10 +93,10 @@ import (
 )
 func Bad(b *bridge.Bridge) {
 	_, _ = b.Call(context.Background(), "runtime.refresh", nil)
-	_, _ = shell.CallRPC[string](context.Background(), nil, "runtime.refresh", nil)
+	_, _ = shell.CallServer[string](context.Background(), nil, "runtime.refresh", nil)
 }
 func Good(ctx context.Context) {
-	_, _ = shell.CallRPC[string](ctx, nil, "runtime.refresh", nil)
+	_, _ = shell.CallServer[string](ctx, nil, "runtime.refresh", nil)
 }
 `)
 

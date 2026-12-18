@@ -252,16 +252,16 @@ func checkEndpointPolicy(ctx CallerContext, op string, can []protocol.Caller) st
 		if isPublicAuthOp(op) {
 			return ""
 		}
-		return fmt.Sprintf("%s requires authentication", op)
+		return op + " requires authentication"
 	}
 	if ctx.Principal.Kind == PrincipalLocalAnonymous {
 		if op == "server.health.get" {
 			return ""
 		}
-		return fmt.Sprintf("%s requires a local authentication token", op)
+		return op + " requires a local authentication token"
 	}
 	if ctx.Principal.Kind == PrincipalTeamUser && isAdminOnlyOp(op) && !ctx.EffectiveRole().IsAdmin() {
-		return fmt.Sprintf("%s requires team admin or owner role", op)
+		return op + " requires team admin or owner role"
 	}
 	if ctx.Caller != protocol.CallerUser && !slices.Contains(can, ctx.Caller) {
 		return fmt.Sprintf("%s is not for the %s", op, ctx.Caller)
@@ -274,7 +274,7 @@ func checkEndpointPolicy(ctx CallerContext, op string, can []protocol.Caller) st
 		if op == "remote.pair.exchange" {
 			return ""
 		}
-		return fmt.Sprintf("%s requires an authenticated remote device", op)
+		return op + " requires an authenticated remote device"
 	case PrincipalRemoteDevice:
 		scope, ok := ParseRemoteScope(ctx.Principal.Scope)
 		if !ok {
@@ -294,7 +294,7 @@ func checkEndpointPolicy(ctx CallerContext, op string, can []protocol.Caller) st
 			return fmt.Sprintf("unknown remote scope `%s` for %s", ctx.Principal.Scope, op)
 		}
 	default:
-		return fmt.Sprintf("invalid remote principal for %s", op)
+		return "invalid remote principal for " + op
 	}
 }
 
@@ -317,7 +317,7 @@ func checkSubscribePolicy(ctx CallerContext, name string, can []protocol.Caller)
 		return fmt.Sprintf("%s is not for the %s", name, ctx.Caller)
 	}
 	if !hasClientScope(ctx) {
-		return fmt.Sprintf("remote scope does not permit subscription %s", name)
+		return "remote scope does not permit subscription " + name
 	}
 	return ""
 }
@@ -340,18 +340,13 @@ type LiveEvent struct {
 	Data  json.RawMessage `json:"data,omitempty"`
 }
 
-// Server is the narrow in-process contract served by gateway transports and InProcBridge.
-type Server interface {
-	Call(ctx context.Context, caller CallerContext, op string, payload json.RawMessage) protocol.Envelope
-	Feed() *feed.StateFeed
-	Subscribe(ctx context.Context, caller CallerContext, name string, payload json.RawMessage) (<-chan LiveEvent, func(), *protocol.ApiError)
-}
-
-// DirectCallServer is an optional fast-path interface implemented by in-process routers
-// to execute typed RPC calls without JSON marshal/unmarshal round-trips.
-// When handled is false, callers fall back to the standard JSON Server.Call path.
-type DirectCallServer interface {
-	CallDirect(ctx context.Context, caller CallerContext, op string, req any) (resp any, apiErr *protocol.ApiError, handled bool)
+// Server holds the narrow in-process dispatch callbacks served by gateway transports and InProcBridge.
+type Server struct {
+	Call              func(ctx context.Context, caller CallerContext, op string, payload json.RawMessage) protocol.Envelope
+	Feed              func() *feed.StateFeed
+	Subscribe         func(ctx context.Context, caller CallerContext, name string, payload json.RawMessage) (<-chan LiveEvent, func(), *protocol.ApiError)
+	CallDirect        func(ctx context.Context, caller CallerContext, op string, req any) (resp any, apiErr *protocol.ApiError, handled bool)
+	UserSliceSnapshot func(ctx context.Context, caller CallerContext, kind protocol.SliceKind) (feed.RawSliceSnapshot, bool)
 }
 
 // McpReply is the HTTP response returned by an MCP door handler.
@@ -389,12 +384,12 @@ type MediaFile struct {
 }
 
 // MediaPort serves attachment, note cover/export, and media input binary HTTP routes.
-type MediaPort interface {
-	OpenAttachment(ctx context.Context, id string) (*MediaFile, *protocol.ApiError)
-	OpenNoteCover(ctx context.Context, id string) (*MediaFile, *protocol.ApiError)
-	ExportNoteHTML(ctx context.Context, id string) (string, *protocol.ApiError)
-	OpenMediaInput(ctx context.Context, id string) (*MediaFile, *protocol.ApiError)
-	UploadMediaInput(ctx context.Context, id string, contentType string, r io.Reader) (json.RawMessage, *protocol.ApiError)
+type MediaPort struct {
+	OpenAttachment   func(ctx context.Context, id string) (*MediaFile, *protocol.ApiError)
+	OpenNoteCover    func(ctx context.Context, id string) (*MediaFile, *protocol.ApiError)
+	ExportNoteHTML   func(ctx context.Context, id string) (string, *protocol.ApiError)
+	OpenMediaInput   func(ctx context.Context, id string) (*MediaFile, *protocol.ApiError)
+	UploadMediaInput func(ctx context.Context, id string, contentType string, r io.Reader) (json.RawMessage, *protocol.ApiError)
 }
 
 // GatewayPorts aggregates non-RPC HTTP ports attached to the gateway listener.
@@ -402,7 +397,7 @@ type GatewayPorts struct {
 	MCP        McpDoor
 	RemoteAuth RemoteAuth
 	UserAuth   UserAuth
-	Media      MediaPort
+	Media      *MediaPort
 	Storage    storage.Backend
 	MachineWS  http.Handler
 }
@@ -541,7 +536,7 @@ func executeRPCInner(
 		}
 		norm := NormalizePayload(spec, payload)
 		if dispatchEp == nil {
-			return protocol.EnvelopeFailure(protocol.NewApiError(protocol.BizCodeServiceUnavailable, fmt.Sprintf("no handler for %s", op)))
+			return protocol.EnvelopeFailure(protocol.NewApiError(protocol.BizCodeServiceUnavailable, "no handler for "+op))
 		}
 		raw, apiErr := dispatchEp(ctx, caller, epID, norm)
 		return FinishOutcome(spec, raw, apiErr)
@@ -554,11 +549,11 @@ func executeRPCInner(
 		}
 		norm := NormalizePayload(spec, payload)
 		if dispatchNative == nil {
-			return protocol.EnvelopeFailure(protocol.NewApiError(protocol.BizCodeServiceUnavailable, fmt.Sprintf("no native handler for %s", op)))
+			return protocol.EnvelopeFailure(protocol.NewApiError(protocol.BizCodeServiceUnavailable, "no native handler for "+op))
 		}
 		raw, apiErr := dispatchNative(ctx, caller, nativeID, norm)
 		return FinishOutcome(spec, raw, apiErr)
 	}
 
-	return protocol.EnvelopeFailure(protocol.NewApiError(protocol.BizCodeRouteNotFound, fmt.Sprintf("no endpoint %s", op)))
+	return protocol.EnvelopeFailure(protocol.NewApiError(protocol.BizCodeRouteNotFound, "no endpoint "+op))
 }

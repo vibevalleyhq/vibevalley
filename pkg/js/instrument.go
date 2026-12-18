@@ -2,8 +2,8 @@ package js
 
 import (
 	"fmt"
+	"maps"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/MoeForge/moejs/syntax"
@@ -71,11 +71,7 @@ func Instrument(source string, guards Guards, maxVars int) (string, error) {
 		}
 	}
 
-	positions := make([]int, 0, len(inst.edits))
-	for pos := range inst.edits {
-		positions = append(positions, pos)
-	}
-	sort.Ints(positions)
+	positions := slices.Sorted(maps.Keys(inst.edits))
 
 	var out strings.Builder
 	out.Grow(len(actualSrc) + len(positions)*20)

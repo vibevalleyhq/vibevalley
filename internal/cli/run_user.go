@@ -15,7 +15,7 @@ func emitOut(c *Client, v any, render func() string) *Failure {
 	return nil
 }
 
-func mutateRawPrint(ctx context.Context, client *Client, command, op, dryRunOp string, input any) *Failure {
+func mutateAndPrint(ctx context.Context, client *Client, command, op, dryRunOp string, input any) *Failure {
 	return client.Mutate(ctx, command, op, dryRunOp, input, nil, nil)
 }
 
@@ -256,7 +256,7 @@ func runAuthTokenCreate(ctx context.Context, client *Client, cmd AuthTokenCreate
 }
 
 func runAuthTokenRevoke(ctx context.Context, client *Client, id string) *Failure {
-	return mutateRawPrint(ctx, client, "auth token revoke", protocol.EndpointAuthTokenRevoke.Op(), "", protocol.UserTokenRevokeRequest{Id: id})
+	return mutateAndPrint(ctx, client, "auth token revoke", protocol.EndpointAuthTokenRevoke.Op(), "", protocol.UserTokenRevokeRequest{Id: id})
 }
 
 func runUserMe(ctx context.Context, client *Client) *Failure {
@@ -404,7 +404,7 @@ func runUserInviteList(ctx context.Context, client *Client) *Failure {
 }
 
 func runUserInviteRevoke(ctx context.Context, client *Client, code string) *Failure {
-	return mutateRawPrint(ctx, client, "user invite revoke", protocol.EndpointUserInviteRevoke.Op(), "", protocol.UserInviteRevokeRequest{Code: code})
+	return mutateAndPrint(ctx, client, "user invite revoke", protocol.EndpointUserInviteRevoke.Op(), "", protocol.UserInviteRevokeRequest{Code: code})
 }
 
 func dispatchUserCommand(ctx context.Context, client *Client, cmdPath string, root *RootCLI) (*Failure, bool) {

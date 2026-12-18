@@ -1,10 +1,12 @@
 package vivianplugin
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -255,11 +257,8 @@ func (g *Gateway) collectEntries(ctx context.Context) []GatewayToolEntry {
 			}
 		}
 	}
-	sort.Slice(all, func(i, j int) bool {
-		if all[i].Namespace != all[j].Namespace {
-			return all[i].Namespace < all[j].Namespace
-		}
-		return all[i].Name < all[j].Name
+	slices.SortFunc(all, func(a, b GatewayToolEntry) int {
+		return cmp.Or(cmp.Compare(a.Namespace, b.Namespace), cmp.Compare(a.Name, b.Name))
 	})
 	return all
 }
@@ -325,11 +324,10 @@ func (g *Gateway) ListTools(ctx context.Context, sessionKey string, in ListTools
 			Destructive: ent.Destructive,
 		})
 	}
-	namespaces := make([]string, 0, len(nsSet))
-	for ns := range nsSet {
-		namespaces = append(namespaces, ns)
+	namespaces := slices.Sorted(maps.Keys(nsSet))
+	if namespaces == nil {
+		namespaces = []string{}
 	}
-	sort.Strings(namespaces)
 	if summaries == nil {
 		summaries = []summary{}
 	}
@@ -514,7 +512,7 @@ func validateRequiredArgs(schemaRaw, argsRaw json.RawMessage) string {
 		}
 	}
 	if len(missing) > 0 {
-		return fmt.Sprintf("missing required argument(s): %s", strings.Join(missing, ", "))
+		return "missing required argument(s): " + strings.Join(missing, ", ")
 	}
 	return ""
 }

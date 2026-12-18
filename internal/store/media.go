@@ -60,7 +60,7 @@ func mediaBoolToInt64(b bool) int64 {
 	return 0
 }
 
-func findMediaJobImpl(ctx context.Context, exec db.Executor, id string) (*protocol.MediaJobRow, error) {
+func findMediaJobOn(ctx context.Context, exec db.Executor, id string) (*protocol.MediaJobRow, error) {
 	r, err := sqliteQ(exec).MediaFindJob(ctx, id)
 	if db.IsNotFound(err) {
 		return nil, nil
@@ -72,7 +72,7 @@ func findMediaJobImpl(ctx context.Context, exec db.Executor, id string) (*protoc
 	return &row, nil
 }
 
-func saveMediaJobImpl(ctx context.Context, exec db.Executor, row protocol.MediaJobRow) error {
+func saveMediaJobOn(ctx context.Context, exec db.Executor, row protocol.MediaJobRow) error {
 	err := sqliteQ(exec).MediaSaveJob(ctx, sqlitegen.MediaSaveJobParams{
 		ID:        row.Id,
 		Kind:      row.Kind,
@@ -270,11 +270,11 @@ func (s *MediaService) RemoveLibraryItem(ctx context.Context, attachmentID strin
 }
 
 func (s *MediaService) FindJob(ctx context.Context, id string) (*protocol.MediaJobRow, error) {
-	return findMediaJobImpl(ctx, s.db.reader(), id)
+	return findMediaJobOn(ctx, s.db.reader(), id)
 }
 
 func (s *MediaService) FindJobInTx(ctx context.Context, tx *db.Tx, id string) (*protocol.MediaJobRow, error) {
-	return findMediaJobImpl(ctx, tx, id)
+	return findMediaJobOn(ctx, tx, id)
 }
 
 func (s *MediaService) CountJobsInPhasesInTx(ctx context.Context, tx *db.Tx, phases []string) (int64, error) {
@@ -323,11 +323,11 @@ func (s *MediaService) ListJobsByPhases(ctx context.Context, phases []string, as
 }
 
 func (s *MediaService) SaveJob(ctx context.Context, row protocol.MediaJobRow) error {
-	return saveMediaJobImpl(ctx, s.db.writer(), row)
+	return saveMediaJobOn(ctx, s.db.writer(), row)
 }
 
 func (s *MediaService) SaveJobInTx(ctx context.Context, tx *db.Tx, row protocol.MediaJobRow) error {
-	return saveMediaJobImpl(ctx, tx, row)
+	return saveMediaJobOn(ctx, tx, row)
 }
 
 // AdmitJob atomically deduplicates by ID, enforces active capacity across all media jobs,
@@ -345,7 +345,7 @@ func (s *MediaService) AdmitJob(
 		admitted bool
 	}
 	res, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (txRes, error) {
-		existing, err := findMediaJobImpl(ctx, tx, id)
+		existing, err := findMediaJobOn(ctx, tx, id)
 		if err != nil {
 			return txRes{}, err
 		}
@@ -368,7 +368,7 @@ func (s *MediaService) AdmitJob(
 				return txRes{}, ErrMediaCapacityExceeded
 			}
 		}
-		if err := saveMediaJobImpl(ctx, tx, *dec.AdmitRow); err != nil {
+		if err := saveMediaJobOn(ctx, tx, *dec.AdmitRow); err != nil {
 			return txRes{}, err
 		}
 		for _, pinID := range dec.PinInputIDs {
@@ -402,7 +402,7 @@ func (s *MediaService) MutateJob(
 	patch func(row protocol.MediaJobRow) (protocol.MediaJobMutateDecision, error),
 ) (bool, error) {
 	changed, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (bool, error) {
-		existing, err := findMediaJobImpl(ctx, tx, id)
+		existing, err := findMediaJobOn(ctx, tx, id)
 		if err != nil || existing == nil {
 			return false, err
 		}
@@ -419,7 +419,7 @@ func (s *MediaService) MutateJob(
 				return false, ErrMediaCapacityExceeded
 			}
 		}
-		if err := saveMediaJobImpl(ctx, tx, *dec.Updated); err != nil {
+		if err := saveMediaJobOn(ctx, tx, *dec.Updated); err != nil {
 			return false, err
 		}
 		if dec.ReleaseInputPins {

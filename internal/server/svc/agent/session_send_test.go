@@ -10,9 +10,9 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-type busyRuntime struct{ LiveRuntimePort }
-
-func (busyRuntime) HasActiveTurn(string) bool { return true }
+func busyRuntime() *LiveRuntime {
+	return &LiveRuntime{HasActiveTurn: func(string) bool { return true }}
+}
 
 func TestSessionSendPersistsKeyBeforeRetry(t *testing.T) {
 	ctx := context.Background()
@@ -63,7 +63,7 @@ func TestSessionSendPersistsKeyBeforeRetry(t *testing.T) {
 	}
 	// A new service has no in-memory knowledge of the previous call. A replay
 	// must succeed before applying the refusal for a different live turn.
-	restarted := &Service{sessionRepo: db.Session, liveRuntime: busyRuntime{}}
+	restarted := &Service{sessionRepo: db.Session, liveRuntime: busyRuntime()}
 	again := req
 	again.Text = "changed text"
 	if err := restarted.SessionSend(ctx, again); err != nil {

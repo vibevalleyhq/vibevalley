@@ -12,7 +12,7 @@ func TestBaseRestartDoesNotAliasRows(t *testing.T) {
 	st, sh, _ := newTestNotesShell(t)
 	sheet := &st.BaseDocs["note-tracker"].Sheets[0]
 	sheet.Rows[0].ID = "r6"
-	id := st.addBaseRowRPC(sh, "note-tracker")
+	id := st.addBaseRow(sh, "note-tracker")
 	for _, r := range sheet.Rows[:len(sheet.Rows)-1] {
 		if r.ID == id {
 			t.Fatalf("reused row %s", id)
@@ -37,14 +37,14 @@ func TestBaseEditingPreservesTypedValues(t *testing.T) {
 				continue
 			}
 			old := note.CellAsText(row.Cells[c.ID])
-			st.updateBaseCellRPC(sh, "note-tracker", row.ID, c.ID, c.Kind, tc.draft)
+			st.updateBaseCell(sh, "note-tracker", row.ID, c.ID, c.Kind, tc.draft)
 			if got := note.CellAsText(row.Cells[c.ID]); got != old {
 				t.Errorf("invalid input replaced %q with %q", old, got)
 			}
 		}
 	}
 	delete(row.Cells, "due")
-	if d := st.shiftBaseRowDateRPC(sh, "note-tracker", row.ID, "due", 1); d != "" {
+	if d := st.shiftBaseRowDate(sh, "note-tracker", row.ID, "due", 1); d != "" {
 		t.Errorf("shift manufactured a date %q", d)
 	}
 	st.BaseFilterQuery.Set("进行中")
@@ -64,7 +64,7 @@ func TestBaseFailedWriteKeepsCellAndDraft(t *testing.T) {
 	before := note.CellAsText(row.Cells[col.ID])
 	st.beginBaseEdit(sh, row, col)
 	st.BaseEditDraft.Set("keep draft")
-	if st.updateBaseCellRPC(sh, "note-tracker", row.ID, col.ID, col.Kind, st.BaseEditDraft.Peek()) || st.BaseError.Peek() == "" {
+	if st.updateBaseCell(sh, "note-tracker", row.ID, col.ID, col.Kind, st.BaseEditDraft.Peek()) || st.BaseError.Peek() == "" {
 		t.Fatal("failed write reported as success")
 	}
 	if st.BaseEditRowID != row.ID || st.BaseEditDraft.Peek() != "keep draft" || note.CellAsText(sheet.Rows[0].Cells[col.ID]) != before {

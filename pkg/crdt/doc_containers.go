@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"maps"
 	"slices"
-	"sort"
 )
 
 // TreeNode is the deterministic projection of one live node in "tree".
@@ -85,7 +84,7 @@ func treeAttrsPath(tid OpID) []string {
 	return []string{treeMetaRoot, tid.String(), "attrs"}
 }
 
-func (d *Doc) findTreeIDLocked(logicalID string) (OpID, bool) {
+func findTreeIDLocked(d *Doc, logicalID string) (OpID, bool) {
 	for _, tid := range d.tree.LiveNodes() {
 		if v, ok := d.maps.GetKey(treeMetaPath(tid), "id"); ok {
 			if s, isStr := v.AsString(); isStr && s == logicalID {
@@ -100,14 +99,14 @@ func (d *Doc) findTreeIDLocked(logicalID string) (OpID, bool) {
 func (d *Doc) TreeFindID(logicalID string) (OpID, bool) {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
-	return d.findTreeIDLocked(logicalID)
+	return findTreeIDLocked(d, logicalID)
 }
 
-func (d *Doc) resolveParentLocked(parentLogicalID *string) (TreeParent, error) {
+func resolveParentLocked(d *Doc, parentLogicalID *string) (TreeParent, error) {
 	if parentLogicalID == nil {
 		return RootParent(), nil
 	}
-	pid, ok := d.findTreeIDLocked(*parentLogicalID)
+	pid, ok := findTreeIDLocked(d, *parentLogicalID)
 	if !ok {
 		return TreeParent{}, newErr(ErrNotFound, "tree parent node %q not found", *parentLogicalID)
 	}
@@ -159,11 +158,11 @@ func (d *Doc) TreeCreateRaw(parent TreeParent, index *int) (OpID, error) {
 func (d *Doc) TreeCreate(logicalID string, parentLogicalID *string, index *int, kind *string) (OpID, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.treeCreateLocked(logicalID, parentLogicalID, index, kind)
+	return treeCreateLocked(d, logicalID, parentLogicalID, index, kind)
 }
 
-func (d *Doc) treeCreateLocked(logicalID string, parentLogicalID *string, index *int, kind *string) (OpID, error) {
-	parent, err := d.resolveParentLocked(parentLogicalID)
+func treeCreateLocked(d *Doc, logicalID string, parentLogicalID *string, index *int, kind *string) (OpID, error) {
+	parent, err := resolveParentLocked(d, parentLogicalID)
 	if err != nil {
 		return OpID{}, err
 	}
@@ -182,15 +181,15 @@ func (d *Doc) treeCreateLocked(logicalID string, parentLogicalID *string, index 
 func (d *Doc) TreeMove(logicalID string, newParentLogicalID *string, index *int) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.treeMoveLocked(logicalID, newParentLogicalID, index)
+	return treeMoveLocked(d, logicalID, newParentLogicalID, index)
 }
 
-func (d *Doc) treeMoveLocked(logicalID string, newParentLogicalID *string, index *int) error {
-	target, ok := d.findTreeIDLocked(logicalID)
+func treeMoveLocked(d *Doc, logicalID string, newParentLogicalID *string, index *int) error {
+	target, ok := findTreeIDLocked(d, logicalID)
 	if !ok {
 		return newErr(ErrNotFound, "tree node %q not found", logicalID)
 	}
-	parent, err := d.resolveParentLocked(newParentLogicalID)
+	parent, err := resolveParentLocked(d, newParentLogicalID)
 	if err != nil {
 		return err
 	}
@@ -270,7 +269,7 @@ func (d *Doc) TreeDelete(target OpID) error {
 func (d *Doc) TreeDeleteByLogicalID(logicalID string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	tid, ok := d.findTreeIDLocked(logicalID)
+	tid, ok := findTreeIDLocked(d, logicalID)
 	if !ok {
 		return nil
 	}
@@ -341,9 +340,9 @@ func (d *Doc) UpsertBlock(blockID string, parentID *string, index *int, blockTyp
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	var tid OpID
-	if existing, ok := d.findTreeIDLocked(blockID); ok {
+	if existing, ok := findTreeIDLocked(d, blockID); ok {
 		if parentID != nil || index != nil {
-			if err := d.treeMoveLocked(blockID, parentID, index); err != nil {
+			if err := treeMoveLocked(d, blockID, parentID, index); err != nil {
 				return OpID{}, err
 			}
 		}
@@ -351,7 +350,7 @@ func (d *Doc) UpsertBlock(blockID string, parentID *string, index *int, blockTyp
 	} else {
 		kind := "block"
 		var err error
-		tid, err = d.treeCreateLocked(blockID, parentID, index, &kind)
+		tid, err = treeCreateLocked(d, blockID, parentID, index, &kind)
 		if err != nil {
 			return OpID{}, err
 		}
@@ -412,12 +411,7 @@ func (d *Doc) applyJSONObjectPatchLocked(path []string, patch Value) error {
 	if patch.Kind != KindMap {
 		return newErr(ErrEncoding, "expected JSON object patch")
 	}
-	keys := make([]string, 0, len(patch.Map))
-	for k := range patch.Map {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
+	for _, k := range slices.Sorted(maps.Keys(patch.Map)) {
 		v := patch.Map[k]
 		switch v.Kind {
 		case KindNull:
@@ -437,23 +431,13 @@ func (d *Doc) applyJSONObjectPatchLocked(path []string, patch Value) error {
 func (d *Doc) syncMapObjectExactLocked(path []string, obj map[string]Value) {
 	existing, _ := d.maps.GetMap(path)
 	if len(existing) > 0 {
-		exKeys := make([]string, 0, len(existing))
-		for k := range existing {
-			exKeys = append(exKeys, k)
-		}
-		sort.Strings(exKeys)
-		for _, k := range exKeys {
+		for _, k := range slices.Sorted(maps.Keys(existing)) {
 			if _, keep := obj[k]; !keep {
 				d.mapDeleteLocked(path, k)
 			}
 		}
 	}
-	keys := make([]string, 0, len(obj))
-	for k := range obj {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
+	for _, k := range slices.Sorted(maps.Keys(obj)) {
 		v := obj[k]
 		switch v.Kind {
 		case KindNull:
@@ -583,7 +567,7 @@ func (d *Doc) projectSnapshotLocked() DocSnapshot {
 			}
 		}
 	}
-	sort.Strings(metaPaths)
+	slices.Sort(metaPaths)
 	storeEntries := make([]StoreEntrySnapshot, 0, len(metaPaths))
 	for _, p := range metaPaths {
 		mp := metaMap[p]
@@ -626,7 +610,7 @@ func (d *Doc) projectSnapshotLocked() DocSnapshot {
 	var treeNodes []TreeNode
 	var blocks []BlockNodeSnapshot
 	visited := make(map[OpID]struct{}, len(liveNodes))
-	d.collectTreePreorderLocked(RootParent(), nil, tidToLogical, metaCache, texts, visited, &treeNodes, &blocks)
+	collectTreePreorderLocked(d, RootParent(), nil, tidToLogical, metaCache, texts, visited, &treeNodes, &blocks)
 
 	return DocSnapshot{
 		Texts:        texts,
@@ -637,7 +621,8 @@ func (d *Doc) projectSnapshotLocked() DocSnapshot {
 	}
 }
 
-func (d *Doc) collectTreePreorderLocked(
+func collectTreePreorderLocked(
+	d *Doc,
 	parent TreeParent,
 	parentLogical *string,
 	tidToLogical map[OpID]string,
@@ -714,7 +699,6 @@ func (d *Doc) collectTreePreorderLocked(
 		}
 
 		curLogical := logical
-		d.collectTreePreorderLocked(NodeParent(tid), &curLogical, tidToLogical, metaCache, texts, visited, outNodes, outBlocks)
+		collectTreePreorderLocked(d, NodeParent(tid), &curLogical, tidToLogical, metaCache, texts, visited, outNodes, outBlocks)
 	}
 }
-

@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -109,16 +108,16 @@ func (pg *Page) openSessionWithRuntime(s *shell.Shell, repo *RepoEntry, runtimeI
 	pg.applyRestoredSessionSignals(nextDraft, nextFile)
 	pg.schedulePersistProjectsState(s)
 	pg.focusComposerInput()
-	pg.bump(s)
+	pg.markViewDirty(s)
 
 	if platform.IsAppRunning() {
 		tg.Go("projects-open-session-"+repo.ID, func(_ context.Context) {
-			pg.openWorkspaceSessionRPC(s, repo, newKey)
+			pg.openWorkspaceSession(s, repo, newKey)
 			pg.wakeFromBackground(s)
 		})
 		return ""
 	}
-	return pg.openWorkspaceSessionRPC(s, repo, newKey)
+	return pg.openWorkspaceSession(s, repo, newKey)
 }
 
 func (pg *Page) archiveActiveSessionWithUndo(s *shell.Shell) {
@@ -186,7 +185,7 @@ func (pg *Page) archiveSessionWithUndo(s *shell.Shell, repo *RepoEntry, sessionK
 	pg.applyRestoredSessionSignals(nextDraft, nextFile)
 	pg.hydrateRestoredSessionFilesAsync(s, repo)
 	pg.schedulePersistProjectsState(s)
-	pg.bump(s)
+	pg.markViewDirty(s)
 
 	var undone atomic.Bool
 	title := "Session archived"
@@ -208,7 +207,7 @@ func (pg *Page) archiveSessionWithUndo(s *shell.Shell, repo *RepoEntry, sessionK
 			case <-ctx.Done():
 			case <-timer.C:
 				if !undone.Load() {
-					rpcCtx, cancel := rpcTimeoutCtx()
+					rpcCtx, cancel := serverCallTimeout()
 					defer cancel()
 					_, _ = s.Bridge.Call(rpcCtx, protocol.EndpointSessionCloseWorkspace.Op(), protocol.SessionCloseWorkspaceInput{Id: sessionID})
 				}
@@ -265,29 +264,10 @@ func (pg *Page) restoreArchivedSession(s *shell.Shell, snap archivedSessionSnaps
 	pg.applyRestoredSessionSignals(nextDraft, nextFile)
 	pg.hydrateRestoredSessionFilesAsync(s, repo)
 	pg.schedulePersistProjectsState(s)
-	pg.bump(s)
+	pg.markViewDirty(s)
 }
 
 // ── #029: File Open 1.2s Highlight & Center Scroll ──────────────────────────
-
-func parseFilePathAndLine(raw string) (string, int) {
-	s := strings.TrimSpace(raw)
-	if s == "" {
-		return "", 0
-	}
-	parts := strings.Split(s, ":")
-	if len(parts) >= 2 {
-		if n, err := strconv.Atoi(parts[len(parts)-1]); err == nil && n > 0 {
-			if len(parts) >= 3 {
-				if ln, err2 := strconv.Atoi(parts[len(parts)-2]); err2 == nil && ln > 0 {
-					return strings.Join(parts[:len(parts)-2], ":"), ln
-				}
-			}
-			return strings.Join(parts[:len(parts)-1], ":"), n
-		}
-	}
-	return s, 0
-}
 
 func (pg *Page) setFileFocusTarget(cleanPath string, line int) {
 	pg.mu.Lock()
@@ -357,7 +337,7 @@ func (pg *Page) isChangeGroupExpanded(groupKey string, hasTrackedChanges bool) b
 			return v
 		}
 	}
-	return !(groupKey == "untracked" && hasTrackedChanges)
+	return groupKey != "untracked" || !hasTrackedChanges
 }
 
 func (pg *Page) toggleStageFileOptimistic(s *shell.Shell, repo *RepoEntry, wt string, cur GitChange) {

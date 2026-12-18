@@ -168,11 +168,9 @@ func checkConcurrentRuntimeRefresh(t *testing.T) {
 
 	var wg sync.WaitGroup
 	for range 2 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			_, _ = st.Catalog.RefreshRuntime(context.Background(), "claude")
-		}()
+		})
 	}
 
 	<-stub.started

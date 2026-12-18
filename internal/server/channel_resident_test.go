@@ -130,13 +130,13 @@ func TestChannelBoundResidentAgentChatResearchIssueLinkageAndMentionOverride(t *
 		return fmt.Sprintf("第 %d 轮调研结论：core-gateway 当前在 retry.go 使用固定 500ms 间隔。", n)
 	}
 
-	// 2. Create a collaboration channel bound to researcher + core-gateway (same model used by WeChat-bound channels).
+	// 2. Create a collaboration channel with researcher as sole AI teammate + core-gateway repo.
 	desc := "微信绑定研发讨论频道"
 	channelID := callServerTyped[string](t, app, protocol.EndpointChannelCreate, protocol.ChannelRequest{
-		Name:         "wechat-gateway",
-		Description:  &desc,
-		Repo:         &repoName,
-		Orchestrator: &researcher.Id,
+		Name:        "wechat-gateway",
+		Description: &desc,
+		Repo:        &repoName,
+		Members:     []string{researcher.Id},
 	})
 
 	// 3. Turn 1: casual research chat -> pass-through without auto-creating any Issue or echoing infinitely.
@@ -177,21 +177,20 @@ func TestChannelBoundResidentAgentChatResearchIssueLinkageAndMentionOverride(t *
 		t.Fatalf("expected clean pass-through user prompt, got %v", fakeRT.Prompts)
 	}
 
-	chRow1, err := app.SQL().Channel.GetChannel(context.Background(), channelID)
-	if err != nil || chRow1 == nil || chRow1.ResidentSessionID == nil || *chRow1.ResidentSessionID == "" {
-		t.Fatalf("expected persisted resident_session_id after Turn 1, got row=%+v err=%v", chRow1, err)
+	firstSessionID := app.router.d.agent.FindChannelSession(context.Background(), channelID, researcher.Id, repoName, protocol.LocalMachineId)
+	if firstSessionID == "" {
+		t.Fatalf("expected persisted channel session for (%s, %s) after Turn 1", channelID, researcher.Id)
 	}
-	firstSessionID := *chRow1.ResidentSessionID
 
 	sess1 := callServerTyped[protocol.Session](t, app, protocol.EndpointSessionGet, protocol.SessionGetInput{Id: firstSessionID})
 	if sess1.Controller != protocol.SessionControllerChannel {
 		t.Fatalf("expected SessionControllerChannel, got %s", sess1.Controller)
 	}
 	if sess1.Cwd == nil || *sess1.Cwd != repoDir {
-		t.Fatalf("expected resident session cwd=%q, got %v", repoDir, sess1.Cwd)
+		t.Fatalf("expected channel session cwd=%q, got %v", repoDir, sess1.Cwd)
 	}
 
-	// 4. Turn 2: user explicitly asks to create an Issue -> reuses exact same resident session & links Issue #1!
+	// 4. Turn 2: user explicitly asks to create an Issue -> reuses exact same channel session & links Issue #1!
 	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.EndpointChannelMessageSend, protocol.SayRequest{
 		Id:   channelID,
 		Text: "聊清楚了，帮我建个 Issue 跟进 429 指数退避改造",
@@ -201,16 +200,15 @@ func TestChannelBoundResidentAgentChatResearchIssueLinkageAndMentionOverride(t *
 		t.Fatalf("expected Turn 2 reply referencing #1, got %q", msgs[3].Text)
 	}
 
-	chRow2, _ := app.SQL().Channel.GetChannel(context.Background(), channelID)
-	if chRow2 == nil || chRow2.ResidentSessionID == nil || *chRow2.ResidentSessionID != firstSessionID {
-		t.Fatalf("expected Turn 2 to reuse resident session %q, got %+v", firstSessionID, chRow2)
+	if gotSess2 := app.router.d.agent.FindChannelSession(context.Background(), channelID, researcher.Id, repoName, protocol.LocalMachineId); gotSess2 != firstSessionID {
+		t.Fatalf("expected Turn 2 to reuse channel session %q, got %q", firstSessionID, gotSess2)
 	}
 	issuesAfterTurn2 := callServerTyped[[]protocol.Issue](t, app, protocol.EndpointIssueList, protocol.IssueFilter{})
 	if len(issuesAfterTurn2) != 1 || issuesAfterTurn2[0].Number != 1 {
 		t.Fatalf("expected Issue #1 created via agent tool linkage, got %+v", issuesAfterTurn2)
 	}
 
-	// 5. Turn 3: explicit @评审专家 mention temporarily routes to reviewer without overwriting default resident session.
+	// 5. Turn 3: explicit @评审专家 mention pulls reviewer into channel members AND persists reviewer's own SQLite session alongside researcher's!
 	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.EndpointChannelMessageSend, protocol.SayRequest{
 		Id:   channelID,
 		Text: "@评审专家 帮我看一眼 #1 的方案风险",
@@ -219,19 +217,31 @@ func TestChannelBoundResidentAgentChatResearchIssueLinkageAndMentionOverride(t *
 	if !strings.Contains(msgs[5].Text, "评审意见") || msgs[5].From != "agent:"+reviewer.Id {
 		t.Fatalf("expected @mention reply from agent:%s, got from=%q text=%q", reviewer.Id, msgs[5].From, msgs[5].Text)
 	}
-	chRow3, _ := app.SQL().Channel.GetChannel(context.Background(), channelID)
-	if chRow3 == nil || chRow3.ResidentSessionID == nil || *chRow3.ResidentSessionID != firstSessionID {
-		t.Fatalf("expected @mention override NOT to overwrite default resident_session_id %q, got %+v", firstSessionID, chRow3)
+	if gotResearcherSess := app.router.d.agent.FindChannelSession(context.Background(), channelID, researcher.Id, repoName, protocol.LocalMachineId); gotResearcherSess != firstSessionID {
+		t.Fatalf("expected researcher session %q intact, got %q", firstSessionID, gotResearcherSess)
+	}
+	reviewerSessID := app.router.d.agent.FindChannelSession(context.Background(), channelID, reviewer.Id, repoName, protocol.LocalMachineId)
+	if reviewerSessID == "" || reviewerSessID == firstSessionID {
+		t.Fatalf("expected distinct persisted SQLite session for reviewer, got %q (researcher=%q)", reviewerSessID, firstSessionID)
 	}
 
-	// 6. Rebinding the channel's default resident agent resets resident_session_id cleanly.
-	_ = callServerTyped[any](t, app, protocol.EndpointChannelUpdate, protocol.ChannelUpdateInput{
-		Id:           channelID,
-		Orchestrator: &reviewer.Id,
+	// 6. Now 2 AI teammates are in the channel -> plain message without @mention does NOT spam both CLIs; changing repo resets active channel sessions.
+	turnsBeforeUnmentioned := turnCount.Load()
+	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.EndpointChannelMessageSend, protocol.SayRequest{
+		Id:   channelID,
+		Text: "这条群里普通备注不点名任何人",
 	})
-	chRow4, _ := app.SQL().Channel.GetChannel(context.Background(), channelID)
-	if chRow4 == nil || chRow4.Orchestrator == nil || *chRow4.Orchestrator != reviewer.Id || chRow4.ResidentSessionID != nil {
-		t.Fatalf("expected rebinding orchestrator to %q to reset resident_session_id to nil, got %+v", reviewer.Id, chRow4)
+	time.Sleep(80 * time.Millisecond)
+	if turnCount.Load() != turnsBeforeUnmentioned {
+		t.Fatalf("expected multi-member channel message without @mention not to wake agents blindly, turns=%d want %d", turnCount.Load(), turnsBeforeUnmentioned)
+	}
+	emptyRepo := ""
+	_ = callServerTyped[any](t, app, protocol.EndpointChannelUpdate, protocol.ChannelUpdateInput{
+		Id:   channelID,
+		Repo: &emptyRepo,
+	})
+	if gotAfterRepoReset := app.router.d.agent.FindChannelSession(context.Background(), channelID, researcher.Id, "", protocol.LocalMachineId); gotAfterRepoReset != "" {
+		t.Fatalf("expected changing linked repo to close previous channel session, got %q", gotAfterRepoReset)
 	}
 }
 
@@ -265,8 +275,8 @@ func TestChannelBotDebounceCoalescesRapidBurst(t *testing.T) {
 	}
 
 	chID := callServerTyped[string](t, app, protocol.EndpointChannelCreate, protocol.ChannelRequest{
-		Name:         "burst-room",
-		Orchestrator: &coder.Id,
+		Name:    "burst-room",
+		Members: []string{coder.Id},
 	})
 
 	for _, text := range []string{"第一条：先看日志", "第二条：重点查超时", "第三条：顺便补个单测"} {
@@ -338,8 +348,8 @@ func TestChannelBotControlledAgentHandoffAndAntiLoop(t *testing.T) {
 	}
 
 	chID := callServerTyped[string](t, app, protocol.EndpointChannelCreate, protocol.ChannelRequest{
-		Name:         "handoff-room",
-		Orchestrator: &coder.Id,
+		Name:    "handoff-room",
+		Members: []string{coder.Id},
 	})
 
 	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.EndpointChannelMessageSend, protocol.SayRequest{
@@ -397,9 +407,9 @@ func TestChannelBotSlashCommandsAndPermissionMode(t *testing.T) {
 
 	// 1. Repo-bound channel defaults to acceptEdits; /status consumes 0 LLM turns.
 	chID := callServerTyped[string](t, app, protocol.EndpointChannelCreate, protocol.ChannelRequest{
-		Name:         "repo-bot",
-		Repo:         &repoName,
-		Orchestrator: &coder.Id,
+		Name:    "repo-bot",
+		Repo:    &repoName,
+		Members: []string{coder.Id},
 	})
 	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.EndpointChannelMessageSend, protocol.SayRequest{
 		Id:   chID,
@@ -413,7 +423,7 @@ func TestChannelBotSlashCommandsAndPermissionMode(t *testing.T) {
 		t.Fatalf("expected /status to use 0 LLM turns, got %d", turns.Load())
 	}
 
-	// 2. /mode bypass persists session permission mode on resident session.
+	// 2. /mode bypass persists session permission mode on channel session.
 	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.EndpointChannelMessageSend, protocol.SayRequest{
 		Id:   chID,
 		Text: "/mode bypass",
@@ -422,15 +432,15 @@ func TestChannelBotSlashCommandsAndPermissionMode(t *testing.T) {
 	if !strings.Contains(msgs[3].Text, "bypass") {
 		t.Fatalf("expected /mode bypass ack, got %q", msgs[3].Text)
 	}
-	chRow, _ := app.SQL().Channel.GetChannel(context.Background(), chID)
-	if chRow == nil || chRow.ResidentSessionID == nil || *chRow.ResidentSessionID == "" {
-		t.Fatalf("expected /mode to initialize resident_session_id, got %+v", chRow)
+	sessID := app.router.d.agent.FindChannelSession(context.Background(), chID, coder.Id, repoName, protocol.LocalMachineId)
+	if sessID == "" {
+		t.Fatalf("expected /mode to initialize channel session for (%s, %s)", chID, coder.Id)
 	}
-	if got := app.router.d.agent.ChannelSessionPermissionMode(context.Background(), *chRow.ResidentSessionID, repoDir); got != protocol.SessionPermissionModeBypass {
+	if got := app.router.d.agent.ChannelSessionPermissionMode(context.Background(), sessID, repoDir); got != protocol.SessionPermissionModeBypass {
 		t.Fatalf("expected persisted permission mode bypass, got %q", got)
 	}
 
-	// 3. /reset clears resident_session_id without invoking LLM.
+	// 3. /reset closes active channel session without invoking LLM.
 	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.EndpointChannelMessageSend, protocol.SayRequest{
 		Id:   chID,
 		Text: "/reset",
@@ -439,9 +449,8 @@ func TestChannelBotSlashCommandsAndPermissionMode(t *testing.T) {
 	if !strings.Contains(msgs[5].Text, "已重置") {
 		t.Fatalf("expected /reset ack, got %q", msgs[5].Text)
 	}
-	chRowAfter, _ := app.SQL().Channel.GetChannel(context.Background(), chID)
-	if chRowAfter == nil || chRowAfter.ResidentSessionID != nil {
-		t.Fatalf("expected /reset to clear resident_session_id, got %+v", chRowAfter)
+	if gotAfterReset := app.router.d.agent.FindChannelSession(context.Background(), chID, coder.Id, repoName, protocol.LocalMachineId); gotAfterReset != "" {
+		t.Fatalf("expected /reset to close active channel session, got %q", gotAfterReset)
 	}
 	if turns.Load() != 0 {
 		t.Fatalf("expected slash commands to consume 0 LLM turns, got %d", turns.Load())
@@ -449,7 +458,6 @@ func TestChannelBotSlashCommandsAndPermissionMode(t *testing.T) {
 }
 
 type stubChannelLiveRuntime struct {
-	svcagent.LiveRuntimePort
 	mu              sync.Mutex
 	turnStarted     chan struct{}
 	releaseTurn     chan struct{}
@@ -458,6 +466,22 @@ type stubChannelLiveRuntime struct {
 	permDecisions   []protocol.SessionPermissionDecision
 	permRequestIDs  []string
 	emitPermOnStart bool
+}
+
+func (s *stubChannelLiveRuntime) liveRuntime() *svcagent.LiveRuntime {
+	return &svcagent.LiveRuntime{
+		NormalizeRuntimeID: s.NormalizeRuntimeID,
+		HasActiveTurn:      s.HasActiveTurn,
+		ProbeAllRuntimes:   s.ProbeAllRuntimes,
+		SetCrewHooks:       s.SetCrewHooks,
+		StopSession:        s.StopSession,
+		CloseSession:       s.CloseSession,
+		SetConfig:          s.SetConfig,
+		ExecMachine:        s.ExecMachine,
+		SendTurn:           s.SendTurn,
+		SteerSession:       s.SteerSession,
+		RespondPermission:  s.RespondPermission,
+	}
 }
 
 func (s *stubChannelLiveRuntime) NormalizeRuntimeID(id string) string { return id }
@@ -550,7 +574,7 @@ func TestChannelBotMidTurnSteerAndRemoteApproval(t *testing.T) {
 	cfg := ConfigForTest(dir)
 	cfg.FakeMode = false
 	app, err := CreateAppWithOverrides(context.Background(), cfg, TestOverrides{
-		LiveRuntime:  stub,
+		LiveRuntime:  stub.liveRuntime(),
 		SkipHomeLock: true,
 	})
 	if err != nil {
@@ -570,8 +594,8 @@ func TestChannelBotMidTurnSteerAndRemoteApproval(t *testing.T) {
 		Runtime:     "codex",
 	})
 	chID := callServerTyped[string](t, app, protocol.EndpointChannelCreate, protocol.ChannelRequest{
-		Name:         "live-steer-room",
-		Orchestrator: &coder.Id,
+		Name:    "live-steer-room",
+		Members: []string{coder.Id},
 	})
 
 	// 1. Trigger Turn 1 -> blocks waiting on permission & release.
@@ -656,8 +680,8 @@ func TestMcpChannelSendStampsSessionAgentIdentity(t *testing.T) {
 		Runtime:     "codex",
 	})
 	chID := callServerTyped[string](t, app, protocol.EndpointChannelCreate, protocol.ChannelRequest{
-		Name:         "mcp-stamp-room",
-		Orchestrator: &coder.Id,
+		Name:    "mcp-stamp-room",
+		Members: []string{coder.Id},
 	})
 	sessID, apiErr := app.router.d.agent.EnsureChannelResidentSession(context.Background(), svcagent.ChannelResidentSessionSpec{
 		ChannelID:    chID,
@@ -685,5 +709,88 @@ func TestMcpChannelSendStampsSessionAgentIdentity(t *testing.T) {
 	msgs := waitForChannelMessages(t, app, chID, 1)
 	if msgs[0].Actor.Kind != protocol.ActorKindAgent || msgs[0].From != "agent:"+coder.Id {
 		t.Fatalf("expected MCP channel_send to stamp agent identity agent:%s, got kind=%s from=%q", coder.Id, msgs[0].Actor.Kind, msgs[0].From)
+	}
+}
+
+func TestDefaultGeneralSeedingAndFollowedThreadRouting(t *testing.T) {
+	dir := t.TempDir()
+	fakeRT := servertest.NewFakeRuntime()
+	cfg := ConfigForTest(dir)
+	cfg.FakeMode = true
+	app, err := CreateAppWithOverrides(context.Background(), cfg, TestOverrides{FakeRuntime: fakeRT})
+	if err != nil {
+		t.Fatalf("CreateAppWithOverrides: %v", err)
+	}
+	t.Cleanup(func() { _ = app.Close(context.Background()) })
+
+	var turns atomic.Int32
+	fakeRT.OnPrompt = func(prompt string) string {
+		n := turns.Add(1)
+		return fmt.Sprintf("reply-%d: %s", n, prompt)
+	}
+
+	// 1. Hiring 1 teammate automatically seeds it into #general -> single-agent #general replies without @mention!
+	fullstack := callServerTyped[protocol.Agent](t, app, protocol.EndpointAgentCreate, protocol.Agent{
+		Name:        "全栈工程师",
+		Code:        "fullstack",
+		Role:        protocol.AgentRoleWorker,
+		Mode:        protocol.AgentExecutionModeManaged,
+		PersonaMode: protocol.PersonaModeAppend,
+		Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
+		Enabled:     true,
+		Runtime:     "claude",
+	})
+	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.EndpointChannelMessageSend, protocol.SayRequest{
+		Id:   "general",
+		Text: "只有你一个人在群里时直接说话",
+	})
+	msgs := waitForChannelMessages(t, app, "general", 2)
+	if msgs[1].From != "agent:"+fullstack.Id {
+		t.Fatalf("expected single teammate in #general to reply automatically, got %+v", msgs[1])
+	}
+
+	// 2. Hiring a 2nd teammate also joins #general -> now 2 teammates in #general, so unmentioned chat waits for @mention,
+	// while @architect wakes architect AND replies inside architect's thread auto-follow architect without @mention!
+	architect := callServerTyped[protocol.Agent](t, app, protocol.EndpointAgentCreate, protocol.Agent{
+		Name:        "系统架构师",
+		Code:        "architect",
+		Role:        protocol.AgentRoleWorker,
+		Mode:        protocol.AgentExecutionModeManaged,
+		PersonaMode: protocol.PersonaModeAppend,
+		Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
+		Enabled:     true,
+		Runtime:     "codex",
+	})
+	beforeTurns := turns.Load()
+	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.EndpointChannelMessageSend, protocol.SayRequest{
+		Id:   "general",
+		Text: "现在群里有两个人，不点名时不盲目抢答",
+	})
+	time.Sleep(60 * time.Millisecond)
+	if turns.Load() != beforeTurns {
+		t.Fatalf("expected multi-teammate #general not to auto-wake without @mention, turns=%d", turns.Load())
+	}
+
+	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.EndpointChannelMessageSend, protocol.SayRequest{
+		Id:   "general",
+		Text: "@architect 帮我设计一下频道模型",
+	})
+	msgs = waitForChannelMessages(t, app, "general", 5)
+	archReply := msgs[len(msgs)-1]
+	if archReply.From != "agent:"+architect.Id {
+		t.Fatalf("expected @architect reply, got %+v", archReply)
+	}
+
+	// 3. Open a thread on architect's reply and send a follow-up WITHOUT @mention -> architect auto-follows!
+	threadID := callServerTyped[string](t, app, protocol.EndpointChannelThreadCreate, protocol.ChannelThreadCreateInput{
+		Id: archReply.Id,
+	})
+	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.EndpointChannelMessageSend, protocol.SayRequest{
+		Id:   threadID,
+		Text: "那 Thread 里的上下文是怎么隔离的？",
+	})
+	thMsgs := waitForChannelMessages(t, app, threadID, 2)
+	if thMsgs[1].From != "agent:"+architect.Id {
+		t.Fatalf("expected followed thread reply from agent:%s without @mention, got %+v", architect.Id, thMsgs[1])
 	}
 }

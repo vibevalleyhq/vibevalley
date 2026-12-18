@@ -160,10 +160,10 @@ func TestComputerControlTimeoutStatusAndDelayedSlice(t *testing.T) {
 		t.Fatalf("premature success: %v", tt.Texts())
 	}
 	sh.Bridge.SetStatus(bridge.ConnReconnecting, "offline")
-	sh.Bump()
+	sh.MarkDirty()
 	tt.Frame()
 	sh.Bridge.SetStatus(bridge.ConnReady, "")
-	sh.Bump()
+	sh.MarkDirty()
 	tt.Frame()
 	f.timeout = false
 	if err := tt.Click("查询状态"); err != nil {

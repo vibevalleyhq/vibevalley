@@ -595,7 +595,11 @@ for raw in sys.stdin:
 	if !strings.Contains(gotErrMsg, "INVALID_THINKING_SIGNATURE") {
 		t.Fatalf("expected INVALID_THINKING_SIGNATURE error, got %q", gotErrMsg)
 	}
-	if sess.ResumeID() != nil {
-		t.Fatalf("expected session marked unresumable after INVALID_THINKING_SIGNATURE, got %v", *sess.ResumeID())
+	insp, ok := core.InspectSession(sess)
+	if !ok {
+		t.Fatalf("expected session to implement SessionInspector")
+	}
+	if insp.ResumeID() != nil {
+		t.Fatalf("expected session marked unresumable after INVALID_THINKING_SIGNATURE, got %v", *insp.ResumeID())
 	}
 }

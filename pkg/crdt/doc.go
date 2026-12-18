@@ -3,8 +3,8 @@ package crdt
 import (
 	"crypto/rand"
 	"encoding/binary"
+	"maps"
 	"slices"
-	"sort"
 	"sync"
 )
 
@@ -643,7 +643,7 @@ func (d *Doc) ApplyAnchoredReplacement(anchor TextRangeAnchor, replacement strin
 
 // ---- Remote integration ----------------------------------------------------
 
-func (d *Doc) applyShallowStateLocked(st *shallowState) {
+func applyShallowState(d *Doc, st *shallowState) {
 	if d.shallow == nil {
 		d.shallow = st.clone()
 	} else {
@@ -663,12 +663,7 @@ func (d *Doc) applyShallowStateLocked(st *shallowState) {
 		d.frontiers = NewFrontiers(combined...)
 	}
 	// Integrate shallow texts, tree nodes, and map ops idempotently.
-	textKeys := make([]string, 0, len(st.texts))
-	for k := range st.texts {
-		textKeys = append(textKeys, k)
-	}
-	sort.Strings(textKeys)
-	for _, k := range textKeys {
+	for _, k := range slices.Sorted(maps.Keys(st.texts)) {
 		t := d.ensureTextLocked(k)
 		t.importShallowSpans(st.texts[k])
 	}
@@ -678,7 +673,7 @@ func (d *Doc) applyShallowStateLocked(st *shallowState) {
 	}
 }
 
-func (d *Doc) canIntegrateChangeLocked(ch *Change) bool {
+func canIntegrateChange(d *Doc, ch *Change) bool {
 	// Previous counter from same peer must already be integrated (unless shallow covers it).
 	if ch.ID.Counter > 0 && d.vv.Get(ch.ID.Peer) < ch.ID.Counter {
 		return false
@@ -691,7 +686,7 @@ func (d *Doc) canIntegrateChangeLocked(ch *Change) bool {
 	return true
 }
 
-func (d *Doc) integrateChangeLocked(ch *Change) bool {
+func integrateChange(d *Doc, ch *Change) bool {
 	if ch.Len == 0 {
 		return false
 	}
@@ -738,7 +733,7 @@ func (d *Doc) integrateChangeLocked(ch *Change) bool {
 	return true
 }
 
-func (d *Doc) drainPendingRemoteLocked() bool {
+func drainPendingRemote(d *Doc) bool {
 	changed := false
 	for {
 		progressed := false
@@ -747,8 +742,8 @@ func (d *Doc) drainPendingRemoteLocked() bool {
 			if d.vv.Get(ch.ID.Peer) >= ch.endCounter() {
 				continue // already integrated
 			}
-			if d.canIntegrateChangeLocked(ch) {
-				if d.integrateChangeLocked(ch) {
+			if canIntegrateChange(d, ch) {
+				if integrateChange(d, ch) {
 					changed = true
 				}
 				progressed = true

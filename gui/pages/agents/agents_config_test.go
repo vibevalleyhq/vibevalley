@@ -47,7 +47,7 @@ func TestAgentConfigFormUpdatesFullProfile(t *testing.T) {
 		}
 	})
 
-	tester := myui.NewTester(sh.View, 1440, 960)
+	tester := myui.NewTester(sh.View, 1440, 1200)
 	defer tester.Close()
 	tester.Frame()
 
@@ -63,9 +63,24 @@ func TestAgentConfigFormUpdatesFullProfile(t *testing.T) {
 	}
 	tester.Frame()
 
+	// Even when the live RuntimeInfo for claude has Models == nil, fallback models must be selectable.
+	if _, ok := tester.Find("agent-edit-model"); !ok {
+		t.Fatalf("expected agent-edit-model dropdown trigger")
+	}
+	if _, ok := tester.Find("agent-edit-model-chip-claude-sonnet-4-6"); !ok {
+		t.Fatalf("expected fallback claude model chip when runtime.Models is nil")
+	}
+	if _, ok := tester.Find("agent-edit-workdir"); !ok {
+		t.Fatalf("expected agent-edit-workdir dropdown trigger")
+	}
+	if _, ok := tester.Find("agent-edit-workdir-pick"); !ok {
+		t.Fatalf("expected agent-edit-workdir-pick folder picker button")
+	}
+
 	pg.editCode.Set("@backend")
 	pg.editWorkdir.Set("/tmp/core-repo")
 	pg.editPersona.Set("Always verify with go test before replying.")
+	tester.Frame()
 
 	if err := tester.Click("agent-edit-runtime-codex"); err != nil {
 		t.Fatalf("click agent-edit-runtime-codex: %v", err)
@@ -83,14 +98,14 @@ func TestAgentConfigFormUpdatesFullProfile(t *testing.T) {
 		t.Fatalf("click agent-edit-toolset-repo: %v", err)
 	}
 	tester.Frame()
+	if saveCount == 0 {
+		t.Fatalf("expected click-and-toggle controls to auto-save immediately")
+	}
 	if err := tester.Click("agent-edit-save"); err != nil {
 		t.Fatalf("click agent-edit-save: %v", err)
 	}
 	tester.Frame()
 
-	if saveCount != 1 {
-		t.Fatalf("expected 1 agent.update call, got %d", saveCount)
-	}
 	if saved.Code != "backend" {
 		t.Fatalf("expected trimmed @code 'backend', got %q", saved.Code)
 	}
@@ -105,5 +120,21 @@ func TestAgentConfigFormUpdatesFullProfile(t *testing.T) {
 	}
 	if !slices.Contains(saved.Toolsets, protocol.ToolsetRepo) || !slices.Contains(saved.Toolsets, protocol.ToolsetChannel) {
 		t.Fatalf("expected repo + channel toolsets enabled, got %+v", saved.Toolsets)
+	}
+
+	// Verify one-click capability preset and style chip auto-save cleanly.
+	if err := tester.Click("agent-preset-readonly"); err != nil {
+		t.Fatalf("click agent-preset-readonly: %v", err)
+	}
+	tester.Frame()
+	if slices.Contains(saved.Toolsets, protocol.ToolsetRepo) || !slices.Contains(saved.Toolsets, protocol.ToolsetNote) {
+		t.Fatalf("expected lightweight preset to disable repo and keep note, got %+v", saved.Toolsets)
+	}
+	if err := tester.Click("agent-style-chip-concise"); err != nil {
+		t.Fatalf("click agent-style-chip-concise: %v", err)
+	}
+	tester.Frame()
+	if saved.Persona == "Always verify with go test before replying." {
+		t.Fatalf("expected quick style chip to append style rule to persona")
 	}
 }

@@ -226,11 +226,9 @@ func TestMcpService(t *testing.T) {
 	// 9. Concurrent MCP calls + mutations
 	var wg sync.WaitGroup
 	for range 6 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			_ = mcp.HandleHTTP(ctx, nil, "", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
-		}()
+		})
 	}
 	wg.Wait()
 }

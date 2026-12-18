@@ -1,7 +1,6 @@
 package canvas
 
 import (
-	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -439,5 +438,5 @@ func TestStickersAndTemplatesAllValidAndBilingual(t *testing.T) {
 	if who1 == nil || who1.ParentID == nil || *who1.ParentID != "ws-c-who" {
 		t.Fatalf("workshop sticky parent mismatch: %+v", who1)
 	}
-	_ = fmt.Sprint(wsEn.Meta.Title)
+	_ = wsEn.Meta.Title
 }

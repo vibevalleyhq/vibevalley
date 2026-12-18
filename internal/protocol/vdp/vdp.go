@@ -3,6 +3,7 @@ package vdp
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -117,7 +118,7 @@ func (e *VdpError) WithData(data json.RawMessage) *VdpError {
 func VdpParseError(message string) *VdpError     { return NewVdpError(VdpErrParseError, message) }
 func VdpInvalidRequest(message string) *VdpError { return NewVdpError(VdpErrInvalidRequest, message) }
 func VdpMethodNotFound(method string) *VdpError {
-	return NewVdpError(VdpErrMethodNotFound, fmt.Sprintf("unknown VDP method: %s", method))
+	return NewVdpError(VdpErrMethodNotFound, "unknown VDP method: "+method)
 }
 func VdpInvalidParams(message string) *VdpError { return NewVdpError(VdpErrInvalidParams, message) }
 func VdpInternalError(message string) *VdpError { return NewVdpError(VdpErrInternalError, message) }
@@ -219,7 +220,7 @@ func (p *VdpShellNavigateParams) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	if raw.Route == nil {
-		return fmt.Errorf("VdpShellNavigateParams: missing required field route")
+		return errors.New("VdpShellNavigateParams: missing required field route")
 	}
 	p.Route = *raw.Route
 	return nil
@@ -269,7 +270,7 @@ func (p *VdpShellSendTerminalInputParams) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	if raw.Text == nil {
-		return fmt.Errorf("VdpShellSendTerminalInputParams: missing required field text")
+		return errors.New("VdpShellSendTerminalInputParams: missing required field text")
 	}
 	p.Text = *raw.Text
 	p.Enter = raw.Enter
@@ -303,7 +304,7 @@ func (p *VdpServerSliceParams) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	if raw.Name == nil {
-		return fmt.Errorf("VdpServerSliceParams: missing required field name")
+		return errors.New("VdpServerSliceParams: missing required field name")
 	}
 	p.Name = *raw.Name
 	return nil
@@ -323,7 +324,7 @@ func (p *VdpServerInvokeParams) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	if raw.Method == nil {
-		return fmt.Errorf("VdpServerInvokeParams: missing required field method")
+		return errors.New("VdpServerInvokeParams: missing required field method")
 	}
 	p.Method = *raw.Method
 	p.Params = raw.Params
@@ -500,7 +501,7 @@ func decodeVdpParams(method string, raw json.RawMessage, dst any) *VdpError {
 func unmarshalStrictObject(data []byte, dst any) error {
 	trimmed := bytes.TrimSpace(data)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
-		return fmt.Errorf("expected JSON object")
+		return errors.New("expected JSON object")
 	}
 	dec := json.NewDecoder(bytes.NewReader(trimmed))
 	dec.DisallowUnknownFields()
@@ -508,7 +509,7 @@ func unmarshalStrictObject(data []byte, dst any) error {
 		return err
 	}
 	if err := dec.Decode(&struct{}{}); err != io.EOF {
-		return fmt.Errorf("unexpected trailing JSON data")
+		return errors.New("unexpected trailing JSON data")
 	}
 	return nil
 }

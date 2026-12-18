@@ -5,12 +5,6 @@ import (
 	"testing"
 )
 
-//go:fix inline
-func strPtr(s string) *string { return new(s) }
-
-//go:fix inline
-func intPtr(i int) *int { return new(i) }
-
 func mustJSON(t *testing.T, raw string) Value {
 	t.Helper()
 	v, err := DecodeJSON([]byte(raw))

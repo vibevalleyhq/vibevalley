@@ -376,15 +376,6 @@ func parseRealGitStatusV2(repoPath, out string) (branch, headOID string, ahead, 
 	return branch, headOID, ahead, behind, changes
 }
 
-func parseRealGitStatus(repoPath string) []GitChange {
-	out, err := runGitCommand(repoPath, "status", "--porcelain=v2", "--branch", "-unormal")
-	if err != nil || strings.TrimSpace(out) == "" {
-		return nil
-	}
-	_, _, _, _, changes := parseRealGitStatusV2(repoPath, out)
-	return changes
-}
-
 func parseGitNumstat(repoPath string, staged bool) map[string][2]int {
 	args := []string{"diff", "--numstat"}
 	if staged {
@@ -521,12 +512,12 @@ func gitCommitStaged(repoPath, message string) (string, error) {
 
 func readRealRepoFile(repoRoot, relPath string) (string, error) {
 	if relPath == "" {
-		return "", fmt.Errorf("no file selected")
+		return "", errors.New("no file selected")
 	}
 	full := filepath.FromSlash(relPath)
 	if !filepath.IsAbs(full) {
 		if repoRoot == "" {
-			return "", fmt.Errorf("no file selected")
+			return "", errors.New("no file selected")
 		}
 		full = filepath.Join(repoRoot, full)
 	} else {

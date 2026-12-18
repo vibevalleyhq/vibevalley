@@ -299,7 +299,10 @@ func (h *storesqlNoteHost) nowMS() int64 {
 	return h.clock.Now().UnixMilli()
 }
 
-var _ note.NoteHost = (*storesqlNoteHost)(nil)
+var (
+	_ note.NoteHost        = (*storesqlNoteHost)(nil)
+	_ note.NoteCollabStore = (*storesqlNoteHost)(nil)
+)
 
 func (h *storesqlNoteHost) Now() int64                  { return h.nowMS() }
 func (h *storesqlNoteHost) Clock() core.Clock           { return h.clock }

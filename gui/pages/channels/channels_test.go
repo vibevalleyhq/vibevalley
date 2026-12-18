@@ -14,7 +14,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/locales"
 )
 
 type stubTransport struct {
@@ -40,6 +39,20 @@ func (st *stubTransport) Call(_ context.Context, op string, payload json.RawMess
 	}
 	if op == protocol.EndpointChannelThreadCreate.Op() {
 		return bridge.CallReply{Seq: seq, Payload: json.RawMessage(`"thread-answered"`)}, nil
+	}
+	if op == protocol.EndpointAgentList.Op() {
+		raw, _ := json.Marshal([]protocol.Agent{{
+			Id:          "shenkuo",
+			Code:        "shenkuo",
+			Name:        "沈括",
+			Role:        protocol.AgentRoleWorker,
+			Mode:        protocol.AgentExecutionModeManaged,
+			PersonaMode: protocol.PersonaModeAppend,
+			Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
+			Enabled:     true,
+			Runtime:     "codex",
+		}})
+		return bridge.CallReply{Seq: seq, Payload: raw}, nil
 	}
 	if op == protocol.EndpointConnectorOutboxClear.Op() {
 		var input protocol.ConnectorOutboxClearInput
@@ -79,7 +92,7 @@ func assertOpsContain(t *testing.T, got []string, want ...protocol.EndpointId) {
 func newSeededChannelsHarness(t *testing.T) (*Page, *shell.Shell, *stubTransport) {
 	t.Helper()
 	repo := "core-gateway"
-	orch := "orchestrator"
+	generalMembers := []string{"user:self", "agent:shenkuo"}
 	baseTs := int64(1765153560000)
 	stub := &stubTransport{
 		bundle: protocol.SliceBundle{
@@ -103,13 +116,13 @@ func newSeededChannelsHarness(t *testing.T) (*Page, *shell.Shell, *stubTransport
 				Chat: &protocol.Chat{
 					Channels: []protocol.Channel{
 						{
-							Id:           "general",
-							Title:        "general",
-							Description:  "Core gateway coordination",
-							Type:         protocol.ChannelTypeChannel,
-							Default:      true,
-							Repo:         &repo,
-							Orchestrator: &orch,
+							Id:          "general",
+							Title:       "general",
+							Description: "Core gateway coordination",
+							Type:        protocol.ChannelTypeChannel,
+							Default:     true,
+							Repo:        &repo,
+							Members:     &generalMembers,
 							Last: &protocol.ChannelLast{
 								Name: "沈括",
 								Text: "请查看 #1 进度",
@@ -243,7 +256,10 @@ func TestEmojiPickerPresenceAndReactionPartition(t *testing.T) {
 	if len(presences) != 2 || !presences[0].Active || presences[1].Active {
 		t.Fatalf("unexpected presences: %+v", presences)
 	}
-	cands := BuildChannelMentionCandidates(sessions[:2])
+	cands := BuildChannelMentionCandidates([]protocol.Agent{
+		{Id: "s1", Code: "shenkuo", Name: "沈括", Enabled: true},
+		{Id: "s2", Code: "zuchongzhi", Name: "祖冲之", Enabled: true},
+	})
 	foundEveryone := false
 	for _, c := range cands {
 		if c.Token == "@everyone" {
@@ -353,7 +369,7 @@ func TestRightPanelsComposerAutocompleteAndShikiCard(t *testing.T) {
 	pg.OpenChannelPanel(sh, ChannelPanelThread, &root)
 	tester.Frame()
 	pg.ThreadReplyDraft().Set("已确认 150ms 阈值")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Click("channel-thread-reply-send"); err != nil {
 		t.Fatalf("click channel-thread-reply-send: %v", err)
@@ -372,7 +388,7 @@ func TestRightPanelsComposerAutocompleteAndShikiCard(t *testing.T) {
 	pg.OpenChannelPanel(sh, ChannelPanelSearch, nil)
 	tester.Frame()
 	pg.SearchQuery().Set("gateway")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Click("channel-search-panel-submit"); err != nil {
 		t.Fatalf("click channel-search-panel-submit: %v", err)
@@ -394,7 +410,7 @@ func TestRightPanelsComposerAutocompleteAndShikiCard(t *testing.T) {
 
 	// 2. Composer @ and # autocomplete + Enter inserts instead of sending.
 	pg.ChannelDraft.Set("@")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Focus("channel-composer-input"); err != nil {
 		t.Fatalf("focus channel-composer-input: %v", err)
@@ -405,8 +421,8 @@ func TestRightPanelsComposerAutocompleteAndShikiCard(t *testing.T) {
 	if len(stub.CallOps()) != opsBefore {
 		t.Fatalf("expected Enter during autocomplete not to dispatch send")
 	}
-	if !strings.Contains(pg.ChannelDraft.Get(), "@全能主助手") {
-		t.Fatalf("expected @全能主助手 inserted, got %q", pg.ChannelDraft.Get())
+	if !strings.Contains(pg.ChannelDraft.Get(), "@沈括") {
+		t.Fatalf("expected @沈括 inserted, got %q", pg.ChannelDraft.Get())
 	}
 
 	// 3. Optimistic send with NoteCard + click NoteCard navigates to /notes.
@@ -477,7 +493,7 @@ func TestInlineIssueChipCallbackAndAll24RPCsWired(t *testing.T) {
 	_ = pg.PreviewDeleteChannel(sh, "general")
 	_ = pg.DeleteChannel(sh, "general")
 	_ = pg.SetChannelArchived(sh, "general", true)
-	pg.OpenDirectChannel(sh, "orchestrator")
+	pg.OpenDirectChannel(sh, "shenkuo")
 	_ = pg.MarkChannelRead(sh, "general", 5)
 	_ = pg.MarkChannelUnread(sh, "general", 1)
 	_ = pg.SetChannelNotify(sh, "general", protocol.NotifyMentions)
@@ -493,7 +509,7 @@ func TestInlineIssueChipCallbackAndAll24RPCsWired(t *testing.T) {
 	_ = pg.CreateChannelIssue(sh, "Channel follow-up", "core-gateway")
 	_ = pg.UpdateChannelCron(sh, "cron-1", false)
 	_ = pg.DeleteChannelCron(sh, "cron-1")
-	_ = pg.SaveMessageMemory(sh, "orchestrator", "Remember gateway timeout=150ms", "core-gateway")
+	_ = pg.SaveMessageMemory(sh, "shenkuo", "Remember gateway timeout=150ms", "core-gateway")
 	_ = pg.SpeakChannelMessage(sh, "msg-1", "Read this aloud")
 	_ = pg.StopChannelSession(sh, "sess-1")
 
@@ -576,19 +592,7 @@ func TestChannelsSidebarRecencyOrphanFilterAndMembers(t *testing.T) {
 		protocol.EndpointChannelMemberRemove,
 	)
 
-	orchID := "orchestrator"
-	orchDM := protocol.Channel{
-		Id:           "dm_orchestrator",
-		Type:         protocol.ChannelTypeDirect,
-		Orchestrator: &orchID,
-	}
-	if !isOrchestratorDirectChannel(orchDM) {
-		t.Fatalf("expected dm_orchestrator recognized as orchestrator direct channel")
-	}
-	if isOrchestratorDirectChannel(dmResolved) {
-		t.Fatalf("coder DM must not be treated as orchestrator direct channel")
-	}
-	if got := channelDisplayNameWithAgents(orchDM, nil); got != locales.ChannelsOrchestrator() {
-		t.Fatalf("dm_orchestrator display name = %q, want %q", got, locales.ChannelsOrchestrator())
+	if got := channelDisplayNameWithAgents(dmResolved, []protocol.Agent{{Id: "coder", Name: "全栈工程师", Enabled: true}}); got != "全栈工程师" {
+		t.Fatalf("coder DM display name = %q, want %q", got, "全栈工程师")
 	}
 }

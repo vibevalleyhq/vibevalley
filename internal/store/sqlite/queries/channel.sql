@@ -42,23 +42,6 @@ UPDATE channel
 SET description = ?, repo = ?
 WHERE id = ? AND "type" <> 'thread';
 
--- name: ChannelUpsertAgentBinding :exec
-INSERT INTO channel_agent_binding (channel_id, agent_id, resident_session_id, updated_at)
-VALUES (?, ?, ?, ?)
-ON CONFLICT (channel_id) DO UPDATE SET
-    agent_id = excluded.agent_id,
-    resident_session_id = COALESCE(excluded.resident_session_id, channel_agent_binding.resident_session_id),
-    updated_at = excluded.updated_at;
-
--- name: ChannelDeleteAgentBinding :exec
-DELETE FROM channel_agent_binding
-WHERE channel_id = ?;
-
--- name: ChannelSetResidentSession :exec
-UPDATE channel_agent_binding
-SET resident_session_id = ?, updated_at = ?
-WHERE channel_id = ?;
-
 -- name: ChannelCreateThread :exec
 INSERT INTO channel (
     id, "type", is_default, root_id, root_number, last_number, reply_count, created_at,
@@ -71,19 +54,15 @@ INSERT INTO channel (
 -- name: ChannelListAll :many
 SELECT
     c.id, c."type", c.is_default, c.root_id, c.root_number, c.last_number, c.reply_count, c.created_at,
-    c.name, c.description, c.repo, c.parent_id, c.revision, c.category, c.position, c.archived_at, c.notify,
-    cab.agent_id AS orchestrator, cab.resident_session_id
+    c.name, c.description, c.repo, c.parent_id, c.revision, c.category, c.position, c.archived_at, c.notify
 FROM channel c
-LEFT JOIN channel_agent_binding cab ON cab.channel_id = c.id
 ORDER BY c.id ASC;
 
 -- name: ChannelGetByID :one
 SELECT
     c.id, c."type", c.is_default, c.root_id, c.root_number, c.last_number, c.reply_count, c.created_at,
-    c.name, c.description, c.repo, c.parent_id, c.revision, c.category, c.position, c.archived_at, c.notify,
-    cab.agent_id AS orchestrator, cab.resident_session_id
+    c.name, c.description, c.repo, c.parent_id, c.revision, c.category, c.position, c.archived_at, c.notify
 FROM channel c
-LEFT JOIN channel_agent_binding cab ON cab.channel_id = c.id
 WHERE c.id = ?
 LIMIT 1;
 
@@ -91,11 +70,9 @@ LIMIT 1;
 SELECT
     c.id, c."type", c.is_default, c.root_id, c.root_number, c.last_number, c.reply_count, c.created_at,
     c.name, c.description, c.repo, c.parent_id, c.revision, c.category, c.position, c.archived_at, c.notify,
-    cab.agent_id AS orchestrator, cab.resident_session_id,
     cp.read_number, lm.sender_id AS last_sender_id, lm.sender_name AS last_sender_name,
     CAST(COALESCE(SUBSTR(lm.body, 1, 240), '') AS TEXT) AS last_text, lm.created_at AS last_at
 FROM channel c
-LEFT JOIN channel_agent_binding cab ON cab.channel_id = c.id
 LEFT JOIN channel_participant cp
     ON cp.channel_id = c.id AND cp.participant_id = ?
 LEFT JOIN channel_message lm ON lm.id = (
@@ -109,10 +86,8 @@ ORDER BY c.id ASC;
 -- name: ChannelListRecent :many
 SELECT
     c.id, c."type", c.is_default, c.root_id, c.root_number, c.last_number, c.reply_count, c.created_at,
-    c.name, c.description, c.repo, c.parent_id, c.revision, c.category, c.position, c.archived_at, c.notify,
-    cab.agent_id AS orchestrator, cab.resident_session_id
+    c.name, c.description, c.repo, c.parent_id, c.revision, c.category, c.position, c.archived_at, c.notify
 FROM channel c
-LEFT JOIN channel_agent_binding cab ON cab.channel_id = c.id
 ORDER BY COALESCE(c.last_number, 0) DESC, c.id DESC
 LIMIT ?;
 
@@ -331,6 +306,16 @@ INSERT INTO channel_participant (
 ) VALUES (
     '', ?, ?, ?, NULL, FALSE,
     NULL, 0, NULL, ?, NULL
+)
+ON CONFLICT (channel_id, participant_id) DO NOTHING;
+
+-- name: ChannelSeedRoomParticipantIfAbsent :exec
+INSERT INTO channel_participant (
+    channel_id, participant_id, kind, name, agent_id, is_home,
+    from_number, read_number, read_at, joined_at, left_at
+) VALUES (
+    ?, ?, ?, ?, ?, FALSE,
+    0, 0, NULL, ?, NULL
 )
 ON CONFLICT (channel_id, participant_id) DO NOTHING;
 

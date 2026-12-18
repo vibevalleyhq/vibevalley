@@ -3,6 +3,7 @@ package vivianplugin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -561,7 +562,7 @@ func safeArtifactPath(baseDir, fileName string) (string, error) {
 		return "", nil
 	}
 	if strings.TrimSpace(baseDir) == "" {
-		return "", fmt.Errorf("fileName saving is unavailable when host artifactDir is unset")
+		return "", errors.New("fileName saving is unavailable when host artifactDir is unset")
 	}
 	cleanBase := filepath.Base(fn)
 	if cleanBase == "." || cleanBase == ".." || cleanBase == "" || cleanBase != fn {

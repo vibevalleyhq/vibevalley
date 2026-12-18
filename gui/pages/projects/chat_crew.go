@@ -196,10 +196,10 @@ func (pg *Page) trySubmitCrewSteer(s *shell.Shell, sessionID, draft string) bool
 	if s == nil || s.Bridge == nil {
 		return true
 	}
-	s.RunAsync("session-crew-send", func(ctx context.Context) {
-		rpcCtx, cancel := rpcTimeoutCtx()
+	s.RunBackground("session-crew-send", func(ctx context.Context) {
+		rpcCtx, cancel := serverCallTimeout()
 		defer cancel()
-		res, err := shell.CallRPC[protocol.SessionCrewSendResult](rpcCtx, s, protocol.EndpointSessionCrewSend, protocol.SessionCrewSendInput{
+		res, err := shell.CallServer[protocol.SessionCrewSendResult](rpcCtx, s, protocol.EndpointSessionCrewSend, protocol.SessionCrewSendInput{
 			Id:       sessionID,
 			MemberId: memberID,
 			Message:  text,
@@ -218,22 +218,22 @@ func (pg *Page) trySubmitCrewSteer(s *shell.Shell, sessionID, draft string) bool
 				pg.SessionStatusNotice = "Sent message to crew member: " + label
 			}
 			pg.mu.Unlock()
-			pg.refreshCrewSnapshotRPC(s, sessionID)
+			pg.refreshCrewSnapshot(s, sessionID)
 			pg.bumpDomains(s, DomainFeed|DomainComposer)
 		})
 	})
 	return true
 }
 
-func (pg *Page) stopCrewMemberRPC(s *shell.Shell, sessionID, memberID string) {
+func (pg *Page) stopCrewMember(s *shell.Shell, sessionID, memberID string) {
 	if pg == nil || s == nil || s.Bridge == nil || sessionID == "" || strings.TrimSpace(memberID) == "" {
 		return
 	}
 	zh := s.Locale == protocol.LocaleZh
-	s.RunAsync("session-crew-stop", func(_ context.Context) {
-		rpcCtx, cancel := rpcTimeoutCtx()
+	s.RunBackground("session-crew-stop", func(_ context.Context) {
+		rpcCtx, cancel := serverCallTimeout()
 		defer cancel()
-		_, err := shell.CallRPC[protocol.SessionCrewStopResult](rpcCtx, s, protocol.EndpointSessionCrewStop, protocol.SessionCrewStopInput{
+		_, err := shell.CallServer[protocol.SessionCrewStopResult](rpcCtx, s, protocol.EndpointSessionCrewStop, protocol.SessionCrewStopInput{
 			Id:       sessionID,
 			MemberId: memberID,
 		})
@@ -247,20 +247,20 @@ func (pg *Page) stopCrewMemberRPC(s *shell.Shell, sessionID, memberID string) {
 				pg.SessionStatusNotice = "Interrupted crew member: " + memberID
 			}
 			pg.mu.Unlock()
-			pg.refreshCrewSnapshotRPC(s, sessionID)
+			pg.refreshCrewSnapshot(s, sessionID)
 			pg.bumpDomains(s, DomainFeed|DomainComposer)
 		})
 	})
 }
 
-func (pg *Page) refreshCrewSnapshotRPC(s *shell.Shell, sessionID string) {
+func (pg *Page) refreshCrewSnapshot(s *shell.Shell, sessionID string) {
 	if pg == nil || s == nil || s.Bridge == nil || sessionID == "" {
 		return
 	}
-	s.RunAsync("session-crew-refresh", func(_ context.Context) {
-		rpcCtx, cancel := rpcTimeoutCtx()
+	s.RunBackground("session-crew-refresh", func(_ context.Context) {
+		rpcCtx, cancel := serverCallTimeout()
 		defer cancel()
-		snap, err := shell.CallRPC[protocol.SessionCrewSnapshot](rpcCtx, s, protocol.EndpointSessionCrew, protocol.SessionCrewInput{
+		snap, err := shell.CallServer[protocol.SessionCrewSnapshot](rpcCtx, s, protocol.EndpointSessionCrew, protocol.SessionCrewInput{
 			Id: sessionID,
 		})
 		if err != nil {
@@ -282,7 +282,7 @@ func (pg *Page) refreshCrewSnapshotRPC(s *shell.Shell, sessionID string) {
 	})
 }
 
-func (pg *Page) inspectCrewMemberRPC(s *shell.Shell, sessionID, memberID string) {
+func (pg *Page) inspectCrewMember(s *shell.Shell, sessionID, memberID string) {
 	if pg == nil || sessionID == "" || strings.TrimSpace(memberID) == "" {
 		return
 	}
@@ -303,11 +303,11 @@ func (pg *Page) inspectCrewMemberRPC(s *shell.Shell, sessionID, memberID string)
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	s.RunAsync("session-crew-transcript", func(_ context.Context) {
-		rpcCtx, cancel := rpcTimeoutCtx()
+	s.RunBackground("session-crew-transcript", func(_ context.Context) {
+		rpcCtx, cancel := serverCallTimeout()
 		defer cancel()
 		limit := int64(80)
-		tr, err := shell.CallRPC[protocol.SessionChildTranscript](rpcCtx, s, protocol.EndpointSessionChildTranscript, protocol.SessionChildTranscriptInput{
+		tr, err := shell.CallServer[protocol.SessionChildTranscript](rpcCtx, s, protocol.EndpointSessionChildTranscript, protocol.SessionChildTranscriptInput{
 			Id:             sessionID,
 			ConversationId: memberID,
 			Limit:          &limit,
@@ -425,7 +425,7 @@ func renderSessionCrewDock(p design.Palette, s *shell.Shell, pg *Page) {
 								}
 							}
 							myui.ButtonBase().
-								Label("oar-crew-expand-" + sid).
+								Label("oar-crew-expand-"+sid).
 								Style(
 									style.Direction(style.Horizontal),
 									style.Width(style.Percent(100)),
@@ -460,7 +460,7 @@ func renderSessionCrewDock(p design.Palette, s *shell.Shell, pg *Page) {
 										design.Tag(fmt.Sprintf(design.PickLocale(zh, "%d 运行中", "%d running"), runningCount), design.TagToneInfo, p)
 									}
 									design.CountPill(fmt.Sprintf("%d/%d", doneCount, len(crew.Members)), runningCount > 0, p)
-									design.Icon("expand", 10, p.Muted)
+									design.Icon("chevronDown", 10, p.Muted)
 								})
 							return
 						}
@@ -472,13 +472,13 @@ func renderSessionCrewDock(p design.Palette, s *shell.Shell, pg *Page) {
 							ExpandedSig:   expSig,
 							Zh:            zh,
 							OnInspect: func(memberID string) {
-								pg.inspectCrewMemberRPC(s, sid, memberID)
+								pg.inspectCrewMember(s, sid, memberID)
 							},
 							OnSteer: func(memberID string) {
 								pg.beginCrewSteerTarget(s, sid, memberID)
 							},
 							OnStop: func(memberID string) {
-								pg.stopCrewMemberRPC(s, sid, memberID)
+								pg.stopCrewMember(s, sid, memberID)
 							},
 							OnCollapse: func() {
 								pg.mu.Lock()

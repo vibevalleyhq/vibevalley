@@ -233,7 +233,7 @@ func TestMcpStreamableHTTPServer(t *testing.T) {
 			return
 		}
 		if req.Method != "initialize" && r.Header.Get("Mcp-Session-Id") != "s1" {
-			recordErr(fmt.Sprintf("expected Mcp-Session-Id: s1 for %s", req.Method))
+			recordErr("expected Mcp-Session-Id: s1 for " + req.Method)
 		}
 
 		switch req.Method {
@@ -479,12 +479,15 @@ func TestHelperMCPProcess(t *testing.T) {
 	if mode == "" {
 		return
 	}
+	os.Exit(runHelperMCPProcess(mode))
+}
 
+func runHelperMCPProcess(mode string) int {
 	var eventWriter io.Writer
 	if portStr := os.Getenv("VV_MCP_TEST_PORT"); portStr != "" {
 		conn, err := net.DialTimeout("tcp", "127.0.0.1:"+portStr, 5*time.Second)
 		if err != nil {
-			os.Exit(2)
+			return 2
 		}
 		defer func() { _ = conn.Close() }()
 		eventWriter = conn
@@ -560,5 +563,5 @@ func TestHelperMCPProcess(t *testing.T) {
 			break
 		}
 	}
-	os.Exit(0)
+	return 0
 }

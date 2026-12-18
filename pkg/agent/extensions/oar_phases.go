@@ -651,9 +651,6 @@ func permissionModeStr(mode oarcore.PermissionMode) string {
 	}
 }
 
-//go:fix inline
-func strPtr(s string) *string { return new(s) }
-
 func decideHeadlessPermission(mode oarcore.PermissionMode, tool string, input json.RawMessage) oarcore.PermissionDecision {
 	action := oarcore.ClassifyToolAction(tool, input)
 	switch mode {

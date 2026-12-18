@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,9 +19,10 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/device"
 	"vibevalley.dev/vibevalley/gui/shell/mobile"
+	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 
-	"vibevalley.dev/vibevalley/gui/widgets"
+	"vibevalley.dev/vibevalley/gui/components/syntax"
 	"vibevalley.dev/vibevalley/locales"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
@@ -52,7 +54,7 @@ func New() *Screen {
 
 // Render mounts the mobile Board lane selector, swipeable PageView lanes, quick creator, and Issue page.
 func (sc *Screen) Render(s *shell.Shell) {
-	p := s.Store.Env.Palette
+	p := s.Env.Palette
 
 	myui.Column().
 		Label("mobile-board-screen").
@@ -113,7 +115,7 @@ func (sc *Screen) Render(s *shell.Shell) {
 							for idx, st := range boardLanes {
 								laneIdx := idx
 								count := countByStatus(allIssues, st)
-								lbl := fmt.Sprintf("%s · %d", blocks.IssueStatusLabel(st), count)
+								lbl := fmt.Sprintf("%s · %d", core.IssueStatusLabel(st), count)
 								shell.Choice(lbl, laneIdx == activeLaneIdx, p).Key("mobile-lane-tab-" + string(st)).
 									OnClick(func() {
 										sc.lanePage.Set(laneIdx)
@@ -157,13 +159,13 @@ func (sc *Screen) Render(s *shell.Shell) {
 						}).TrackScroll(s.ScrollState("mobile:board:lane:" + string(laneStatus)))
 					}, func() {
 						myui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Width(style.Fill)).Children(func() {
-							shell.EmptyState("issues", locales.BoardLaneEmpty(blocks.IssueStatusLabel(laneStatus)), p).Style(style.Grow(0), style.Padding(12))
+							shell.EmptyState("issues", locales.BoardLaneEmpty(core.IssueStatusLabel(laneStatus)), p).Style(style.Grow(0), style.Padding(12))
 							if laneStatus == protocol.IssueStatusTodo {
 								myui.Dynamic(func() {
 									_ = s.Store.BoardSeq.Get()
 									if b := s.Store.Bridge.Board(); b != nil {
 										if n := countByStatus(b.Issues, protocol.IssueStatusInReview); n > 0 {
-											shell.ActionButton(locales.MobileViewReview(fmt.Sprint(n)), design.ButtonSecondary, p).OnClick(func() {
+											shell.ActionButton(locales.MobileViewReview(strconv.Itoa(n)), design.ButtonSecondary, p).OnClick(func() {
 												sc.lanePage.Set(slices.Index(boardLanes, protocol.IssueStatusInReview))
 												device.HapticSelection()
 											})
@@ -192,7 +194,7 @@ func (sc *Screen) renderIssueCard(s *shell.Shell, iss protocol.Issue, p design.P
 						style.TextColor(p.Muted),
 					)
 				})
-				design.Tag(blocks.IssueStatusLabel(iss.Status), design.TagToneNeutral, p)
+				design.Tag(core.IssueStatusLabel(iss.Status), design.TagToneNeutral, p)
 			})
 		myui.Text(iss.Title).Style(
 			design.FontSans(),
@@ -239,7 +241,7 @@ func (sc *Screen) renderIssueDetail(s *shell.Shell, p design.Palette) {
 				Children(func() {
 					myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 						blocks.IssueStatusMark(iss.Status, 16, p)
-						myui.Text(fmt.Sprintf("#%d · %s", iss.Number, blocks.IssueStatusLabel(iss.Status))).Style(
+						myui.Text(fmt.Sprintf("#%d · %s", iss.Number, core.IssueStatusLabel(iss.Status))).Style(
 							design.FontMono(),
 							style.FontSize(12.5),
 							style.TextColor(p.Muted),
@@ -289,8 +291,8 @@ func (sc *Screen) renderIssueDetail(s *shell.Shell, p design.Palette) {
 							rich.RenderMarkdown(p, rich.VvMarkdownProps{
 								Source:    iss.Description,
 								Width:     bodyWidth,
-								Cache:     s.Store.Env.LayoutCache,
-								Highlight: widgets.ShikiHighlight,
+								Cache:     s.Env.LayoutCache,
+								Highlight: syntax.ShikiHighlight,
 							})
 						})
 					}
@@ -428,7 +430,7 @@ func (sc *Screen) createIssue(s *shell.Shell) {
 				sc.newIssueTitle.Set("")
 			}
 			device.HapticSuccess()
-			s.Store.Bump()
+			s.Store.MarkDirty()
 		})
 	})
 }

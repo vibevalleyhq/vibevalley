@@ -341,9 +341,9 @@ func (e *SessionError) Error() string {
 	}
 	switch e.Kind {
 	case SessionErrRefused:
-		return fmt.Sprintf("MOSS refused the session: %s", e.Detail)
+		return "MOSS refused the session: " + e.Detail
 	case SessionErrProtocol:
-		return fmt.Sprintf("MOSS broke the realtime protocol: %s", e.Detail)
+		return "MOSS broke the realtime protocol: " + e.Detail
 	case SessionErrDecode, SessionErrLimit:
 		if e.Cause != nil {
 			return e.Cause.Error()
@@ -367,8 +367,7 @@ func (e *SessionError) Unwrap() error {
 
 // SessionErrorKindOf extracts the SessionErrorKind when err wraps *SessionError.
 func SessionErrorKindOf(err error) (SessionErrorKind, bool) {
-	var se *SessionError
-	if errors.As(err, &se) && se != nil {
+	if se, ok := errors.AsType[*SessionError](err); ok && se != nil {
 		return se.Kind, true
 	}
 	return "", false
@@ -408,4 +407,3 @@ func (r *remembered) contains(key string) bool {
 	_, ok := r.set[key]
 	return ok
 }
-

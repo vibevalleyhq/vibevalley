@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -53,7 +54,7 @@ func unmarshalFlexFloat(raw json.RawMessage, required bool) (float64, error) {
 	trimmed := strings.TrimSpace(string(raw))
 	if trimmed == "" || trimmed == "null" {
 		if required {
-			return 0, fmt.Errorf("missing required float field")
+			return 0, errors.New("missing required float field")
 		}
 		return 0, nil
 	}

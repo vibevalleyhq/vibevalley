@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/chat"
 	biztrajectory "vibevalley.dev/vibevalley/gui/components/trajectory"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
@@ -72,7 +73,7 @@ func (pg *Page) renderSessionTrajectory(p design.Palette, s *shell.Shell, sess *
 		LoadingMore:   loadingMore,
 		MarkWrongBusy: evalBusy,
 		OnLoadOlder: func() {
-			pg.loadSessionEventsRPC(s, sid, true)
+			pg.loadSessionEvents(s, sid, true)
 		},
 		OnCopy: func(text string) {
 			platform.ClipboardWrite(text)
@@ -84,7 +85,7 @@ func (pg *Page) renderSessionTrajectory(p design.Palette, s *shell.Shell, sess *
 			pg.openFileFromTrajectory(s, path, true)
 		},
 		OnMarkWrong: func(req protocol.SessionEvalRequest) {
-			pg.markWrongSessionRPC(s, sid, req)
+			pg.markWrongSession(s, sid, req)
 		},
 	})
 }
@@ -170,14 +171,14 @@ func (pg *Page) renderRunHeaderCard(
 							Label("sessions-action-stop").
 							Disabled(stopBusy).
 							OnClick(func() {
-								pg.stopSessionRPC(s, sid)
+								pg.stopSession(s, sid)
 							})
 					}
 					design.ActionButton("Compact", design.ButtonSecondary, p).
 						Label("sessions-action-compact").
 						Disabled(compactBusy).
 						OnClick(func() {
-							pg.compactSessionRPC(s, sid)
+							pg.compactSession(s, sid)
 						})
 					design.ActionButtonWithIcon("shuffle", "Rerun", design.ButtonSecondary, p).
 						Label("sessions-action-rerun").
@@ -217,7 +218,7 @@ func (pg *Page) renderRunHeaderCard(
 						pg.mu.Lock()
 						delete(pg.CompactResult, sid)
 						pg.mu.Unlock()
-						s.Bump()
+						s.MarkDirty()
 					},
 				})
 			}
@@ -291,7 +292,10 @@ func (pg *Page) renderApprovalsStrip(p design.Palette, s *shell.Shell, sid strin
 					).
 					Children(func() {
 						myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-							design.Text(appr.ToolName, design.RoleCode, p, style.FontWeight(design.FontWeightMedium))
+							myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+								design.Icon(chat.ToolIconByName(appr.ToolName), 13, p.Muted)
+								design.Text(appr.ToolName, design.RoleCode, p, style.FontWeight(design.FontWeightMedium))
+							})
 							detail := strings.TrimSpace(appr.Reason)
 							if detail == "" {
 								detail = strings.TrimSpace(appr.ArgumentsJson)
@@ -305,13 +309,13 @@ func (pg *Page) renderApprovalsStrip(p design.Palette, s *shell.Shell, sid strin
 								Label("sessions-approval-approve-" + appr.ToolCallId).
 								Disabled(busy).
 								OnClick(func() {
-									pg.resolveSessionApprovalRPC(s, sid, appr, true)
+									pg.resolveSessionApproval(s, sid, appr, true)
 								})
 							design.ActionButton("Reject", design.ButtonDanger, p).
 								Label("sessions-approval-reject-" + appr.ToolCallId).
 								Disabled(busy).
 								OnClick(func() {
-									pg.resolveSessionApprovalRPC(s, sid, appr, false)
+									pg.resolveSessionApproval(s, sid, appr, false)
 								})
 						})
 					})
@@ -343,7 +347,7 @@ func (pg *Page) renderSubagentsSection(
 				}
 				pg.mu.Unlock()
 				if open {
-					pg.loadChildTranscriptRPC(s, sid, threadID)
+					pg.loadChildTranscript(s, sid, threadID)
 				}
 			},
 			RenderThreadLog: func(threadID string) {
@@ -402,7 +406,7 @@ func (pg *Page) renderSessionDialogs(p design.Palette, s *shell.Shell, snapFn fu
 					Note:           pg.RerunNote,
 					Submitting:     busy,
 					OnSubmit: func(target biztrajectory.RerunTarget, label, note string) {
-						pg.rerunSessionRPC(s, sid, target, label, note)
+						pg.rerunSession(s, sid, target, label, note)
 					},
 					OnCancel: func() {
 						pg.RerunOpen.Set(false)

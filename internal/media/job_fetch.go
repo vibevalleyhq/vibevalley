@@ -372,7 +372,7 @@ func (m *Media) keepBytes(ctx context.Context, id string, data []byte, name, kin
 //   - cancels unsent queued/authorized jobs (releasing input pins atomically)
 //   - marks in-flight generating/uploading jobs without remote_task as unknown (never re-POSTing billing call)
 func (m *Media) pickUp(ctx context.Context) error {
-	active, err := m.activeJobs(ctx)
+	active, err := m.jobsByPhases(ctx, ActivePhaseStrings, false)
 	if err != nil {
 		return err
 	}

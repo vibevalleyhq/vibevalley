@@ -1,16 +1,18 @@
 package memory
 
 import (
+	"cmp"
 	_ "embed"
 	"encoding/json"
 	"fmt"
 	"math"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"unicode/utf16"
+
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 //go:embed data/stopwords.json
@@ -189,17 +191,7 @@ func optStrEq(a, b *string) bool {
 	return *a == *b
 }
 
-func utf16Len(s string) int {
-	n := 0
-	for _, r := range s {
-		if r >= 0x10000 {
-			n += 2
-		} else {
-			n++
-		}
-	}
-	return n
-}
+func utf16Len(s string) int { return kitcore.UTF16Len(s) }
 
 // Clip collapses whitespace onto one line and truncates to at most max UTF-16
 // code units with a trailing ellipsis.
@@ -369,11 +361,11 @@ func Pick(memories []MemoryRow, cue *Cue) []MemoryRow {
 			ranked = append(ranked, scored{row: memories[i], score: s})
 		}
 	}
-	sort.SliceStable(ranked, func(i, j int) bool {
-		if ranked[i].score != ranked[j].score {
-			return ranked[i].score > ranked[j].score
-		}
-		return ranked[i].row.At > ranked[j].row.At
+	slices.SortStableFunc(ranked, func(a, b scored) int {
+		return cmp.Or(
+			cmp.Compare(b.score, a.score),
+			cmp.Compare(b.row.At, a.row.At),
+		)
 	})
 
 	picked := make([]MemoryRow, 0, RecallCount)
@@ -408,16 +400,16 @@ func NextForgotten(memories []MemoryRow, coming int) []string {
 	if over <= 0 {
 		return nil
 	}
-	sort.SliceStable(eligible, func(i, j int) bool {
-		ui := eligible[i].At
-		if eligible[i].RecalledAt != nil {
-			ui = *eligible[i].RecalledAt
+	slices.SortStableFunc(eligible, func(a, b MemoryRow) int {
+		ua := a.At
+		if a.RecalledAt != nil {
+			ua = *a.RecalledAt
 		}
-		uj := eligible[j].At
-		if eligible[j].RecalledAt != nil {
-			uj = *eligible[j].RecalledAt
+		ub := b.At
+		if b.RecalledAt != nil {
+			ub = *b.RecalledAt
 		}
-		return ui < uj
+		return cmp.Compare(ua, ub)
 	})
 	if over > len(eligible) {
 		over = len(eligible)
@@ -476,11 +468,11 @@ func Search(memories []MemoryRow, repo, text string, kind *MemoryKind, limit int
 		}
 		out = append(out, ScoredMemory{Memory: m, Score: score})
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].Score != out[j].Score {
-			return out[i].Score > out[j].Score
-		}
-		return out[i].Memory.At > out[j].Memory.At
+	slices.SortStableFunc(out, func(a, b ScoredMemory) int {
+		return cmp.Or(
+			cmp.Compare(b.Score, a.Score),
+			cmp.Compare(b.Memory.At, a.Memory.At),
+		)
 	})
 	if len(out) > limit {
 		out = out[:limit]

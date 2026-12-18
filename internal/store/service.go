@@ -3,8 +3,16 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+	"uuid"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
@@ -89,12 +97,12 @@ func OpenServiceConfig(ctx context.Context, cfg db.DatabaseConfig) (*Service, er
 	return newServiceFromDB(d), nil
 }
 
-func (s *Service) Close() error                               { return s.Database.Close() }
-func (s *Service) SetOnDirty(fn func(protocol.SliceMask))     { s.Database.SetOnDirty(fn) }
-func (s *Service) Pool() *db.SqlPool         { return s.Database.Pool() }
-func (s *Service) Backend() db.Backend       { return s.Database.Backend() }
-func (s *Service) Path() string              { return s.Database.Path() }
-func (s *Service) Metrics() *db.QueryMetrics { return s.Database.Metrics() }
+func (s *Service) Close() error                           { return s.Database.Close() }
+func (s *Service) SetOnDirty(fn func(protocol.SliceMask)) { s.Database.SetOnDirty(fn) }
+func (s *Service) Pool() *db.SqlPool                      { return s.Database.Pool() }
+func (s *Service) Backend() db.Backend                    { return s.Database.Backend() }
+func (s *Service) Path() string                           { return s.Database.Path() }
+func (s *Service) Metrics() *db.QueryMetrics              { return s.Database.Metrics() }
 
 func (s *Service) NextSeq(ctx context.Context, name string, atLeast int64) (int64, error) {
 	return s.Database.NextSeq(ctx, name, atLeast)
@@ -149,13 +157,13 @@ func (s *Service) CreateNoteCommit(ctx context.Context, commit NoteCreateCommit)
 	_, _, err := db.RunTx(ctx, s.Database.Pool(), func(tx *db.Tx) (struct{}, error) {
 		noteID := commit.Note.ID
 		ty := commit.Note.NoteType
-		if err := addNoteImpl(ctx, tx, commit.Note); err != nil {
+		if err := addNoteOn(ctx, tx, commit.Note); err != nil {
 			return struct{}{}, err
 		}
-		if err := addNoteVersionImpl(ctx, tx, commit.Version); err != nil {
+		if err := addNoteVersionOn(ctx, tx, commit.Version); err != nil {
 			return struct{}{}, err
 		}
-		if err := upsertCollabSnapshotImpl(ctx, tx, noteID, commit.DocSnapshot, commit.At); err != nil {
+		if err := upsertCollabSnapshotOn(ctx, tx, noteID, commit.DocSnapshot, commit.At); err != nil {
 			return struct{}{}, err
 		}
 		if err := setNoteSeqExec(ctx, tx, noteID, 1, commit.At); err != nil {
@@ -171,7 +179,7 @@ func (s *Service) CreateNoteCommit(ctx context.Context, commit NoteCreateCommit)
 				return struct{}{}, err
 			}
 		}
-		if err := addFileChangeImpl(ctx, tx, noteID, 1, commit.Actor, commit.Frontiers, commit.Paths, nil, commit.At); err != nil {
+		if err := addFileChangeOn(ctx, tx, noteID, 1, commit.Actor, commit.Frontiers, commit.Paths, nil, commit.At); err != nil {
 			return struct{}{}, err
 		}
 		if _, err := s.syncNoteLinksInTx(ctx, tx, noteID, ty, commit.ParsedLinks, commit.SyncPreview, nil, commit.Actor, commit.At); err != nil {
@@ -187,7 +195,7 @@ func (s *Service) CreateNoteCommit(ctx context.Context, commit NoteCreateCommit)
 // file change log, optional accepted suggestion, parsed links, preview, and acceptance progress).
 func (s *Service) CommitNoteEdit(ctx context.Context, commit NoteCommitInput) (bool, error) {
 	res, _, err := db.RunTx(ctx, s.Database.Pool(), func(tx *db.Tx) (bool, error) {
-		if err := upsertCollabSnapshotImpl(ctx, tx, commit.NoteID, commit.DocSnapshot, commit.At); err != nil {
+		if err := upsertCollabSnapshotOn(ctx, tx, commit.NoteID, commit.DocSnapshot, commit.At); err != nil {
 			return false, err
 		}
 		if commit.NewTitle != nil {
@@ -203,11 +211,11 @@ func (s *Service) CommitNoteEdit(ctx context.Context, commit NoteCommitInput) (b
 				return false, err
 			}
 		}
-		if err := addFileChangeImpl(ctx, tx, commit.NoteID, commit.NewSeq, commit.Actor, commit.Frontiers, commit.WrittenPaths, commit.DeletedPaths, commit.At); err != nil {
+		if err := addFileChangeOn(ctx, tx, commit.NoteID, commit.NewSeq, commit.Actor, commit.Frontiers, commit.WrittenPaths, commit.DeletedPaths, commit.At); err != nil {
 			return false, err
 		}
 		if commit.AcceptedSuggestion != nil {
-			if err := resolveSuggestionImpl(ctx, tx, commit.AcceptedSuggestion.SuggestionID, protocol.SuggestionStatusAccepted, commit.At, commit.AcceptedSuggestion.Resolver); err != nil {
+			if err := resolveSuggestionOn(ctx, tx, commit.AcceptedSuggestion.SuggestionID, protocol.SuggestionStatusAccepted, commit.At, commit.AcceptedSuggestion.Resolver); err != nil {
 				return false, err
 			}
 		}
@@ -227,7 +235,7 @@ func (s *Service) CommitNoteEdit(ctx context.Context, commit NoteCommitInput) (b
 // AddNoteVersion atomically inserts a note_version row and advances note.version.
 func (s *Service) AddNoteVersion(ctx context.Context, ver NewVersion) error {
 	_, _, err := db.RunTx(ctx, s.Database.Pool(), func(tx *db.Tx) (struct{}, error) {
-		if err := addNoteVersionImpl(ctx, tx, ver); err != nil {
+		if err := addNoteVersionOn(ctx, tx, ver); err != nil {
 			return struct{}{}, err
 		}
 		return struct{}{}, setNoteVersionExec(ctx, tx, ver.NoteID, ver.Version, ver.CreatedAt)
@@ -401,4 +409,561 @@ func (s *Service) SeedForTest(ctx context.Context, issues []protocol.Issue, sess
 		}
 	}
 	return nil
+}
+
+func sqliteQ(exec db.Executor) *sqlitegen.Queries {
+	return sqlitegen.New(exec)
+}
+
+func nullString(p *string) sql.NullString {
+	if p == nil {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: *p, Valid: true}
+}
+
+func nullInt64(p *int64) sql.NullInt64 {
+	if p == nil {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: *p, Valid: true}
+}
+
+func nullBool(p *bool) sql.NullBool {
+	if p == nil {
+		return sql.NullBool{}
+	}
+	return sql.NullBool{Bool: *p, Valid: true}
+}
+
+func mustJSONStringSlice(items []string) string {
+	if len(items) == 0 {
+		return "[]"
+	}
+	b, _ := json.Marshal(items)
+	return string(b)
+}
+
+var sqliteFTSPrefixes = []string{
+	"channel_message_fts",
+	"memory_fts",
+	"attachment_fts",
+}
+
+func listAppliedServerMigrations(ctx context.Context, pool *db.SqlPool, existing map[string]struct{}) ([]string, error) {
+	if _, ok := existing[ServerMigrationsTable]; !ok {
+		return nil, nil
+	}
+	rows, err := pool.Reader().QueryVal(ctx, fmt.Sprintf(`SELECT version FROM "%s" ORDER BY version`, ServerMigrationsTable))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var versions []string
+	for rows.Next() {
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			return nil, err
+		}
+		versions = append(versions, v)
+	}
+	return versions, rows.Err()
+}
+
+// VerifySchema performs boot-time full column-level verification across all 38 tables
+// (30 business + 2 kit mechanism + 6 durable agent tables), rejecting any missing table,
+// missing column, or unexpected NOT NULL column without default.
+func VerifySchema(ctx context.Context, pool *db.SqlPool, dbPath string) error {
+	existing, err := db.ListExistingTables(ctx, pool, sqliteFTSPrefixes)
+	if err != nil {
+		return wrapErr("list existing tables", err)
+	}
+	applied, err := listAppliedServerMigrations(ctx, pool, existing)
+	if err != nil {
+		return wrapErr("list applied migrations", err)
+	}
+	actualCols, err := db.LoadActualColumns(ctx, pool, existing)
+	if err != nil {
+		return wrapErr("load actual columns", err)
+	}
+	expected := ExpectedFullSchema()
+	drifts := db.CollectDrifts(expected, nil, existing, actualCols)
+	if len(drifts) == 0 {
+		return nil
+	}
+	report := &db.SchemaMismatchReport{
+		Backend:           pool.Backend(),
+		DBPath:            dbPath,
+		MigrationsTable:   ServerMigrationsTable,
+		LegacyUntracked:   false,
+		AppliedMigrations: applied,
+		Drifts:            drifts,
+	}
+	return errSchemaMismatch(report)
+}
+
+// DbErrorKind classifies opaque persistence errors exposed by internal/store.
+type DbErrorKind uint8
+
+const (
+	DbErrInternal DbErrorKind = iota
+	DbErrNotFound
+	DbErrRevisionConflict
+	DbErrSchemaMismatch
+	DbErrRefused
+)
+
+// DbError is the opaque error type returned by Database and Service methods so callers
+// outside internal/storesql never depend on database/sql or SQLite/PG driver internals.
+type DbError struct {
+	Kind           DbErrorKind
+	Msg            string
+	Cause          error
+	SchemaReport   *db.SchemaMismatchReport
+	ConflictEntity string
+	ConflictID     string
+	ExpectedRev    int64
+	ActualRev      *int64
+}
+
+func (e *DbError) Error() string {
+	if e.SchemaReport != nil {
+		return e.SchemaReport.Error()
+	}
+	if e.Kind == DbErrRevisionConflict {
+		actual := "none"
+		if e.ActualRev != nil {
+			actual = strconv.FormatInt(*e.ActualRev, 10)
+		}
+		return fmt.Sprintf("%s %s revision conflict: expected %d, actual %s", e.ConflictEntity, e.ConflictID, e.ExpectedRev, actual)
+	}
+	if e.Cause != nil && e.Msg != "" {
+		return fmt.Sprintf("%s: %v", e.Msg, e.Cause)
+	}
+	if e.Cause != nil {
+		return e.Cause.Error()
+	}
+	return e.Msg
+}
+
+func (e *DbError) Unwrap() error { return e.Cause }
+
+func wrapErr(msg string, err error) error {
+	if err == nil {
+		return nil
+	}
+	if _, ok := errors.AsType[*DbError](err); ok {
+		return err
+	}
+	if rc, ok := errors.AsType[*db.RevisionConflictError](err); ok {
+		return &DbError{
+			Kind:           DbErrRevisionConflict,
+			ConflictEntity: rc.Table,
+			ConflictID:     rc.ID,
+			ExpectedRev:    rc.Expected,
+			ActualRev:      rc.Actual,
+			Cause:          err,
+		}
+	}
+	if db.IsNotFound(err) {
+		return &DbError{Kind: DbErrNotFound, Msg: msg, Cause: err}
+	}
+	return &DbError{Kind: DbErrInternal, Msg: msg, Cause: err}
+}
+
+func errCustom(msg string) *DbError {
+	return &DbError{Kind: DbErrInternal, Msg: msg}
+}
+
+func errNotFound(msg string) *DbError {
+	return &DbError{Kind: DbErrNotFound, Msg: msg}
+}
+
+func errRefused(msg string) *DbError {
+	return &DbError{Kind: DbErrRefused, Msg: msg}
+}
+
+func errSchemaMismatch(report *db.SchemaMismatchReport) *DbError {
+	return &DbError{Kind: DbErrSchemaMismatch, SchemaReport: report}
+}
+
+// SchemaMismatch extracts the SchemaMismatchReport from err if present.
+func SchemaMismatch(err error) *db.SchemaMismatchReport {
+	if de, ok := errors.AsType[*DbError](err); ok && de.SchemaReport != nil {
+		return de.SchemaReport
+	}
+	if rep, ok := errors.AsType[*db.SchemaMismatchReport](err); ok {
+		return rep
+	}
+	return nil
+}
+
+// IsSchemaMismatch reports whether err is a startup schema verification failure.
+func IsSchemaMismatch(err error) bool { return SchemaMismatch(err) != nil }
+
+// IsRevisionConflict reports whether err is an optimistic-locking CAS revision conflict.
+func IsRevisionConflict(err error) bool {
+	if de, ok := errors.AsType[*DbError](err); ok && de.Kind == DbErrRevisionConflict {
+		return true
+	}
+	return db.IsRevisionConflict(err)
+}
+
+// IsNotFound reports whether err represents a missing row or entity.
+func IsNotFound(err error) bool {
+	if de, ok := errors.AsType[*DbError](err); ok && de.Kind == DbErrNotFound {
+		return true
+	}
+	return db.IsNotFound(err)
+}
+
+// IsRefused reports whether err is a domain refusal (e.g. note move cycle).
+func IsRefused(err error) bool {
+	de, ok := errors.AsType[*DbError](err)
+	return ok && de.Kind == DbErrRefused
+}
+
+// IsUniqueViolation reports whether err is a SQL unique/PK violation.
+func IsUniqueViolation(err error) bool { return db.IsUniqueViolation(err) }
+
+// IsFKViolation reports whether err is a SQL foreign key constraint violation.
+func IsFKViolation(err error) bool { return db.IsForeignKeyViolation(err) }
+
+const (
+	// DefaultCASAttempts is the default retry budget for optimistic-locking CAS transactions.
+	DefaultCASAttempts = 8
+	// MaxSQLBindParams is the conservative SQLite SQL bind parameter ceiling.
+	MaxSQLBindParams = db.MaxSQLBindParams
+	// defaultInChunkSize leaves generous headroom for fixed predicates alongside IN lists.
+	defaultInChunkSize = MaxSQLBindParams - 16
+)
+
+func newUUIDv7() string {
+	return uuid.NewV7().String()
+}
+
+func optStringPtr(ns sql.NullString) *string {
+	if !ns.Valid {
+		return nil
+	}
+	v := ns.String
+	return &v
+}
+
+func optInt64Ptr(ni sql.NullInt64) *int64 {
+	if !ni.Valid {
+		return nil
+	}
+	v := ni.Int64
+	return &v
+}
+
+func nonemptyPtr(s string) *string {
+	if s == "" {
+		return nil
+	}
+	v := s
+	return &v
+}
+
+// parseEnum fails loudly on any corrupt enum string read from SQLite.
+func parseEnum[T any](kind, raw string, parse func(string) (T, bool)) (T, error) {
+	v, ok := parse(raw)
+	if !ok {
+		var zero T
+		return zero, errCustom(fmt.Sprintf("corrupt %s value %q in database", kind, raw))
+	}
+	return v, nil
+}
+
+// fts5TrigramPhrase converts raw search text into a SQLite FTS5 trigram exact phrase query.
+// Returns ("", false) when the query has fewer than 3 Unicode code points (falling back to LIKE).
+func fts5TrigramPhrase(raw string) (string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if utf8.RuneCountInString(trimmed) < 3 {
+		return "", false
+	}
+	return `"` + strings.ReplaceAll(trimmed, `"`, `""`) + `"`, true
+}
+
+func queryChunked[T any](ids []string, fn func(chunk []string) ([]T, error)) ([]T, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var out []T
+	for start := 0; start < len(ids); start += defaultInChunkSize {
+		end := min(start+defaultInChunkSize, len(ids))
+		part, err := fn(ids[start:end])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, part...)
+	}
+	return out, nil
+}
+
+// NewMemory is the insert payload for a persisted agent memory row.
+type NewMemory struct {
+	ID         string
+	Agent      string
+	Kind       protocol.MemoryKind
+	Scope      string
+	Title      *string
+	Body       string
+	Repo       *string
+	Session    *string
+	Author     protocol.ActorKind
+	Importance int64
+	CreatedAt  int64
+}
+
+// SessionConfig holds per-session model/title/effort/permission preferences stored on `session`.
+type SessionConfig struct {
+	UserQuestions  *bool                           `json:"userQuestions,omitempty"`
+	Title          *string                         `json:"title,omitempty"`
+	Model          *string                         `json:"model,omitempty"`
+	Effort         *string                         `json:"effort,omitempty"`
+	PermissionMode *protocol.SessionPermissionMode `json:"permissionMode,omitempty"`
+}
+
+// SessionRuntimeRef holds runtime session resumption pointers (`agentSession`, active `run`).
+type SessionRuntimeRef struct {
+	AgentSession *string `json:"agentSession,omitempty"`
+	Run          *string `json:"run,omitempty"`
+}
+
+// MailboxSource categorizes session mailbox entries stored in `session_inbox`.
+type MailboxSource string
+
+const (
+	MailboxSourceChannel             MailboxSource = "channel"
+	MailboxSourceWorkspaceUser       MailboxSource = "workspace_user"
+	MailboxSourceChannelDirect       MailboxSource = "channel_direct"
+	MailboxSourceChannelOrchestrator MailboxSource = "channel_orchestrator"
+	MailboxSourceIssueComment        MailboxSource = "issue_comment"
+	MailboxSourcePassiveContext      MailboxSource = "passive_context"
+)
+
+func ParseMailboxSource(s string) (MailboxSource, bool) {
+	switch MailboxSource(s) {
+	case MailboxSourceChannel, MailboxSourceWorkspaceUser, MailboxSourceChannelDirect,
+		MailboxSourceChannelOrchestrator, MailboxSourceIssueComment, MailboxSourcePassiveContext:
+		return MailboxSource(s), true
+	default:
+		return "", false
+	}
+}
+
+// MailboxStatus tracks lifecycle state for a session mailbox row in `session_inbox`.
+type MailboxStatus string
+
+const (
+	MailboxStatusPending   MailboxStatus = "pending"
+	MailboxStatusClaimed   MailboxStatus = "claimed"
+	MailboxStatusDone      MailboxStatus = "done"
+	MailboxStatusWithdrawn MailboxStatus = "withdrawn"
+	MailboxStatusFailed    MailboxStatus = "failed"
+)
+
+func ParseMailboxStatus(s string) (MailboxStatus, bool) {
+	switch MailboxStatus(s) {
+	case MailboxStatusPending, MailboxStatusClaimed, MailboxStatusDone,
+		MailboxStatusWithdrawn, MailboxStatusFailed:
+		return MailboxStatus(s), true
+	default:
+		return "", false
+	}
+}
+
+// MailboxEntry is a session-addressed durable work item in `session_inbox`.
+type MailboxEntry struct {
+	ID              int64
+	SessionID       string
+	IdempotencyKey  string
+	Source          MailboxSource
+	SourceMessageID *string
+	Payload         string
+	Status          MailboxStatus
+	CreatedAt       int64
+	UpdatedAt       int64
+	Result          *string
+}
+
+// ConnectorAccountRow is the domain persistence view of a `connector_account` row.
+// String() redacts Secrets so tokens never leak into logs.
+type ConnectorAccountRow struct {
+	Secrets      string
+	User         string
+	PairCode     string
+	Cursor       string
+	ReplyContext string
+	LastInbound  int64
+	PausedUntil  int64
+	ConnectedAt  int64
+	Channel      *string
+}
+
+func (r ConnectorAccountRow) String() string {
+	return fmt.Sprintf(
+		"ConnectorAccountRow{Secrets:***, User:%q, PairCode:%q, Cursor:%q, LastInbound:%d, PausedUntil:%d, ConnectedAt:%d, Channel:%v}",
+		r.User, r.PairCode, r.Cursor, r.LastInbound, r.PausedUntil, r.ConnectedAt, r.Channel,
+	)
+}
+
+type ConnectorInboundRow struct {
+	ID     string
+	From   string
+	Text   string
+	Reply  string
+	Quoted string
+}
+
+type ConnectorOutgoingRow struct {
+	Seq     int64
+	Message string
+	Body    string
+	Meta    *string
+}
+
+type ChannelRow struct {
+	ID          string
+	Type        protocol.ChannelType
+	IsDefault   bool
+	RootID      *string
+	RootNumber  *int64
+	LastNumber  *int64
+	ReplyCount  int64
+	CreatedAt   int64
+	Name        *string
+	Description *string
+	Repo        *string
+	ParentID    *string
+	Revision    int64
+	Category    *string
+	Position    *int64
+	ArchivedAt  *int64
+	Notify      protocol.Notify
+}
+
+func EmptyChannelRow(id string, kind protocol.ChannelType, createdAt int64) ChannelRow {
+	return ChannelRow{
+		ID:        id,
+		Type:      kind,
+		CreatedAt: createdAt,
+		Notify:    protocol.NotifyAll,
+	}
+}
+
+type NewChannel struct {
+	ID          string
+	IsDefault   bool
+	Name        string
+	Description *string
+	Repo        *string
+	At          int64
+}
+
+type NewThread struct {
+	ID         string
+	RootID     string
+	RootNumber int64
+	ParentID   string
+	At         int64
+}
+
+type ParticipantRow struct {
+	ChannelID  string
+	ID         string
+	Kind       protocol.ActorKind
+	Name       string
+	AgentID    *string
+	IsHome     bool
+	FromNumber *int64
+	ReadNumber int64
+	ReadAt     *int64
+	JoinedAt   int64
+	LeftAt     *int64
+}
+
+func DirectoryParticipant(id string, kind protocol.ActorKind, name string, agentID *string, at int64) ParticipantRow {
+	return ParticipantRow{
+		ID:       id,
+		Kind:     kind,
+		Name:     name,
+		AgentID:  agentID,
+		JoinedAt: at,
+	}
+}
+
+type MsgRow struct {
+	ID          string
+	ChannelID   string
+	Number      int64
+	SenderID    string
+	Kind        protocol.MessageKind
+	Body        string
+	Meta        *string
+	SendKey     *string
+	CreatedAt   int64
+	Revision    int64
+	ReplyNumber *int64
+	EditedAt    *int64
+	DeletedAt   *int64
+	PinnedAt    *int64
+	Reactions   *string
+	SenderName  string
+	SenderKind  protocol.ActorKind
+	SenderAgent *string
+}
+
+type PlacedRow struct {
+	Row         MsgRow
+	ChannelType protocol.ChannelType
+	RootNumber  *int64
+	TopID       string
+	ChannelName string
+}
+
+type UnreadRow struct {
+	Type             protocol.ChannelType
+	RootNumber       *int64
+	ChannelName      string
+	Unread           int64
+	MentionsYou      bool
+	LatestSenderName *string
+}
+
+type SearchParams struct {
+	Text     string
+	Channel  string
+	Sender   string
+	HasFile  bool
+	HasImage bool
+	HasLink  bool
+	After    int64
+	Before   int64
+	N        int64
+}
+
+type NewMessage struct {
+	ID          string
+	ChannelID   string
+	Sender      string
+	SenderKind  protocol.ActorKind
+	SenderName  string
+	SenderAgent *string
+	Kind        protocol.MessageKind
+	Body        string
+	Meta        *string
+	SystemCode  *string
+	SendKey     *string
+	At          int64
+	Revision    int64
+	ReplyNumber *int64
+}
+
+// MediaInputQuota aggregates total bytes and entries currently stored in `media_input`.
+type MediaInputQuota struct {
+	Bytes   int64
+	Entries int64
 }

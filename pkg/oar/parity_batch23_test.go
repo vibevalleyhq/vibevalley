@@ -201,7 +201,11 @@ drainLive:
 	}
 
 	// Retained records/history must have elided older c1 tool payload.
-	sawElidedRecord := slices.ContainsFunc(sess.Records(), func(r core.VoyageRecord) bool {
+	insp, ok := core.InspectSession(sess)
+	if !ok {
+		t.Fatalf("expected SessionInspector")
+	}
+	sawElidedRecord := slices.ContainsFunc(insp.Records(), func(r core.VoyageRecord) bool {
 		return r.Elided
 	})
 	if !sawElidedRecord {
@@ -704,6 +708,13 @@ func TestKimiKapEndToEndAndVersionFloor(t *testing.T) {
 	mux.HandleFunc("/api/v1/sessions", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"code":0,"data":{"id":"kap-sess-42"}}`)
 	})
+	mux.HandleFunc("/api/v1/sessions/kap-sess-42", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		_, _ = io.WriteString(w, `{"code":0,"data":{"id":"kap-sess-42","cwd":""}}`)
+	})
 	mux.HandleFunc("/api/v1/sessions/kap-sess-42/prompts", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"code":0,"data":{}}`)
 		go func() {
@@ -803,6 +814,20 @@ exit 1
 		t.Fatalf("KAP PromptAndWait = %+v err=%v", res, err)
 	}
 	sess.Dispose(ctx)
+
+	resumeID := "kap-sess-42"
+	resumed, err := kimiRt.Open(ctx, core.SessionOptions{
+		Cwd:     tmp,
+		BinPath: mockKimi,
+		Resume:  &resumeID,
+	})
+	if err != nil {
+		t.Fatalf("KimiRuntime.Open KAP resume: %v", err)
+	}
+	if resumed.ID() != "kap-sess-42" {
+		t.Fatalf("resumed.ID() = %q, want kap-sess-42", resumed.ID())
+	}
+	resumed.Dispose(ctx)
 
 	wsMu.Lock()
 	sawShutdown := shutdown
@@ -961,5 +986,41 @@ func TestOarYoloNativePermissionsAndMultiQuestionRedaction(t *testing.T) {
 	}
 	if redacted.Answers["env"].Selected[0] != "stg" {
 		t.Fatalf("expected non-secret selection preserved, got %+v", redacted)
+	}
+}
+
+func TestReadAuthStatusKimiCodeOAuth(t *testing.T) {
+	home := t.TempDir()
+	binDir := filepath.Join(home, ".kimi-code", "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatalf("mkdir bin: %v", err)
+	}
+	binPath := filepath.Join(binDir, "kimi")
+	if err := os.WriteFile(binPath, []byte("#!/bin/sh\necho 2.10.1\n"), 0o755); err != nil {
+		t.Fatalf("write fake kimi: %v", err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", "/usr/bin:/bin")
+	t.Setenv("KIMI_API_KEY", "")
+	t.Setenv("MOONSHOT_API_KEY", "")
+	core.SetBinary("kimi", "")
+
+	rt := NewKimiRuntime()
+	before := ReadAuthStatus(t.Context(), rt, AuthStatusOptions{HomeDir: home})
+	if before.Kind != "logged_out" {
+		t.Fatalf("expected logged_out before oauth dir populated, got %+v", before)
+	}
+
+	oauthDir := filepath.Join(home, ".kimi-code", "oauth")
+	if err := os.MkdirAll(oauthDir, 0o700); err != nil {
+		t.Fatalf("mkdir oauth: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(oauthDir, "kimi-code"), []byte("{}"), 0o600); err != nil {
+		t.Fatalf("write oauth: %v", err)
+	}
+
+	after := ReadAuthStatus(t.Context(), rt, AuthStatusOptions{HomeDir: home})
+	if after.Kind != "logged_in" || after.Source != "~/.kimi-code/oauth" {
+		t.Fatalf("expected logged_in from ~/.kimi-code/oauth, got %+v", after)
 	}
 }

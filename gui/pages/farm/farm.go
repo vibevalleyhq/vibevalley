@@ -4,13 +4,14 @@ package farm
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/blocks"
+	farmcomp "vibevalley.dev/vibevalley/gui/components/farm"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/engine"
 	"vibevalley.dev/vibevalley/gui/engine/input"
@@ -116,7 +117,7 @@ func runShopAction[T any](pg *Page, s *shell.Shell, ep protocol.EndpointId, req 
 	pg.mu.Unlock()
 	s.BumpLocal(pg.hudRev)
 
-	shell.CallRPCAsync(s, ep.Op(), 10*time.Second, ep, req, func(reply T, err error) {
+	shell.RequestServer(s, ep.Op(), 10*time.Second, ep, req, func(reply T, err error) {
 		pg.mu.Lock()
 		pg.shopBusy = false
 		pg.lastMsg = apply(reply, err)
@@ -163,7 +164,7 @@ func (pg *Page) ShareUpdateToChannel(s *shell.Shell, req protocol.SayRequest, do
 		done(errors.New("missing channel, report or send key"))
 		return
 	}
-	shell.CallRPCAsync(s, "farm-share", 10*time.Second, protocol.EndpointChannelMessageSend, req, func(_ struct{}, err error) {
+	shell.RequestServer(s, "farm-share", 10*time.Second, protocol.EndpointChannelMessageSend, req, func(_ struct{}, err error) {
 		done(err)
 		if err == nil {
 			pg.mu.Lock()
@@ -349,7 +350,7 @@ func farmProgressLabels(progress *protocol.Progress) (string, string) {
 		}
 		daily = fmt.Sprintf("%d/%d", done, len(progress.Daily.Tasks))
 	}
-	return fmt.Sprint(progress.Coins), daily
+	return strconv.FormatInt(progress.Coins, 10), daily
 }
 
 func (pg *Page) syncLiveSlicesLocked(s *shell.Shell, shopOpen bool) (*protocol.FarmFrame, *protocol.BoardSlice) {
@@ -364,7 +365,7 @@ func (pg *Page) syncLiveSlicesLocked(s *shell.Shell, shopOpen bool) (*protocol.F
 	}
 	if frame != pg.lastFrame {
 		pg.lastFrame = frame
-		blocks.SyncFarmFrame(frame, pg.world)
+		farmcomp.SyncFarmFrame(frame, pg.world)
 	}
 	if frame == nil {
 		frame = &protocol.FarmFrame{}
@@ -574,7 +575,7 @@ func (pg *Page) renderBody(s *shell.Shell) {
 func (pg *Page) describeHit(s *shell.Shell, x, y float32) (string, bool) {
 	if pg.lastFrame != nil && pg.focusIssueID != "" && pg.callout.Contains(myui.Point{X: x, Y: y}) {
 		if pv, ok := pg.lastFrame.View.Plots[pg.focusIssueID]; ok {
-			return locales.FarmOpenIssue(fmt.Sprint(pv.Number)), true
+			return locales.FarmOpenIssue(strconv.FormatInt(pv.Number, 10)), true
 		}
 	}
 	pg.hover = ""
@@ -591,7 +592,7 @@ func (pg *Page) describeHit(s *shell.Shell, x, y float32) (string, bool) {
 		if pg.lastFrame != nil && liveIssue(s.Bridge.Board(), hit.ID) {
 			if pv, ok := pg.lastFrame.View.Plots[hit.ID]; ok {
 				pg.hover = hit.ID
-				return locales.FarmOpenIssue(fmt.Sprint(pv.Number)), true
+				return locales.FarmOpenIssue(strconv.FormatInt(pv.Number, 10)), true
 			}
 		}
 	case input.TargetBuilding:

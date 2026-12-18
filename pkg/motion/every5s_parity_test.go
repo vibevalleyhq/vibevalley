@@ -6,7 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -79,11 +79,11 @@ func resolveParityProjects(spec string) ([]string, error) {
 				names = append(names, strings.TrimSuffix(e.Name(), "-tsx"))
 			}
 		}
-		sort.Strings(names)
+		slices.Sort(names)
 		return names, nil
 	}
 	var out []string
-	for _, raw := range strings.Split(spec, ",") {
+	for raw := range strings.SplitSeq(spec, ",") {
 		name := strings.TrimSuffix(strings.TrimSpace(raw), "-tsx")
 		if name != "" {
 			out = append(out, name)

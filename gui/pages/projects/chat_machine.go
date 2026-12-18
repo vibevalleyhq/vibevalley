@@ -164,7 +164,7 @@ func extractDirectBashCommand(draft string) (string, bool) {
 	return "", false
 }
 
-func (pg *Page) runMachineBashRPC(s *shell.Shell, repo *RepoEntry, sessionID, command string) {
+func (pg *Page) runMachineBash(s *shell.Shell, repo *RepoEntry, sessionID, command string) {
 	pg.mu.Lock()
 	machineID := pg.activeMachineIDLocked()
 	expectedKey := pg.activeSessionKeyLocked()
@@ -195,7 +195,7 @@ func (pg *Page) runMachineBashRPC(s *shell.Shell, repo *RepoEntry, sessionID, co
 	run := func(_ context.Context) {
 		sid := strings.TrimSpace(sessionID)
 		if sid == "" && repo != nil {
-			sid = pg.openWorkspaceSessionRPC(s, repo, expectedKey)
+			sid = pg.openWorkspaceSession(s, repo, expectedKey)
 		}
 		req := protocol.MachineExecInput{
 			MachineId: machineID,
@@ -207,7 +207,7 @@ func (pg *Page) runMachineBashRPC(s *shell.Shell, repo *RepoEntry, sessionID, co
 		if localCwd != "" {
 			req.Cwd = &localCwd
 		}
-		ctx, cancel := rpcTimeoutCtx()
+		ctx, cancel := serverCallTimeout()
 		defer cancel()
 		wake := func() {
 			if platform.IsAppRunning() && s.Host != nil && s.Host.MainWindow() != nil {
@@ -216,7 +216,7 @@ func (pg *Page) runMachineBashRPC(s *shell.Shell, repo *RepoEntry, sessionID, co
 			}
 			pg.bumpDomains(s, DomainFeed|DomainComposer)
 		}
-		if _, err := shell.CallRPC[protocol.MachineExecResult](ctx, s, protocol.EndpointMachineExec, req); err != nil {
+		if _, err := shell.CallServer[protocol.MachineExecResult](ctx, s, protocol.EndpointMachineExec, req); err != nil {
 			s.NotifyError("bash", err)
 			wake()
 			return

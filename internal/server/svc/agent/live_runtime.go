@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -69,35 +70,36 @@ type LiveTurnSink struct {
 	OnTurnFinished       func(outcome protocol.Outcome, reason string)
 }
 
-// LiveRuntimePort decouples AgentService (internal/server/domains) from runtimebridge
-// (internal/server/runtimebridge), avoiding circular imports while wiring real OAR
-// runtimes (agy / antigravity ACP v2, claude, codex, opencode, vivian, etc.).
-type LiveRuntimePort interface {
-	NormalizeRuntimeID(id string) string
-	ProbeRuntime(ctx context.Context, id string, settings protocol.RuntimeSettings, includeModels bool) (protocol.RuntimeInfo, bool)
-	ProbeAllRuntimes(ctx context.Context, settings map[string]protocol.RuntimeSettings) map[string]protocol.RuntimeInfo
-	OpenSession(ctx context.Context, req LiveSessionOpen) error
-	HasActiveTurn(sessionID string) bool
-	SendTurn(ctx context.Context, req LiveTurnRequest, sink LiveTurnSink) error
-	SteerSession(ctx context.Context, sessionID, text string) (bool, error)
-	StopSession(ctx context.Context, sessionID string) error
-	CloseSession(ctx context.Context, sessionID string) error
-	RespondPermission(ctx context.Context, sessionID, requestID string, decision protocol.SessionPermissionDecision, message *string) error
-	RespondInteraction(ctx context.Context, sessionID, requestID string, cancelled bool, answers map[string]protocol.SessionQuestionItemAnswer) error
-	SetConfig(ctx context.Context, sessionID string, model, effort *string, mode *protocol.SessionPermissionMode, userQuestions *bool) error
-	CompactSession(ctx context.Context, sessionID string) (string, error)
-	ReadChildTranscript(sessionID, conversationID string, limit int) []protocol.SessionChildStep
-	InstallRuntime(ctx context.Context, id string, settings protocol.RuntimeSettings) protocol.RuntimeInstallResult
-	UpgradeRuntime(ctx context.Context, id string, settings protocol.RuntimeSettings) protocol.RuntimeUpgradeResult
-	AuthLoginRuntime(ctx context.Context, req protocol.RuntimeAuthLoginInput, settings protocol.RuntimeSettings, onSettled func(normID string, loggedIn bool)) protocol.RuntimeAuthLoginResult
-	AuthLogoutRuntime(ctx context.Context, id string, settings protocol.RuntimeSettings) protocol.RuntimeAuthLogoutResult
-	SetCrewHooks(onCrewChange func(sessionID string), onIdleReport func(sessionID string, reports []sessionmodel.SubagentReport))
-	CrewMcpToolDefs() []oarmcp.ToolDef
-	CallCrewMcpTool(ctx context.Context, sessionID, fallbackCwd, toolName string, args json.RawMessage) (oarmcp.ToolCallResult, *oarmcp.RpcError)
-	CrewSnapshot(sessionID string) *protocol.SessionCrewSnapshot
-	CrewSend(ctx context.Context, sessionID, memberID, message string, mode *sessionmodel.CrewDeliveryMode) (protocol.SessionCrewSendResult, error)
-	CrewStop(ctx context.Context, sessionID, memberID string, closeMember bool) (protocol.SessionCrewStopResult, error)
-	ExecMachine(ctx context.Context, machineID string, req protocol.MachineExecInput) (protocol.MachineExecResult, *protocol.ApiError)
+// LiveRuntime holds typed runtime bridge callbacks wired by internal/server from
+// runtimebridge.Bridge (or lightweight closures in unit tests), avoiding circular imports
+// between svc/agent and runtimebridge without a 25-method single-implementation interface.
+type LiveRuntime struct {
+	NormalizeRuntimeID  func(id string) string
+	ProbeRuntime        func(ctx context.Context, id string, settings protocol.RuntimeSettings, includeModels bool) (protocol.RuntimeInfo, bool)
+	ProbeAllRuntimes    func(ctx context.Context, settings map[string]protocol.RuntimeSettings) map[string]protocol.RuntimeInfo
+	OpenSession         func(ctx context.Context, req LiveSessionOpen) error
+	HasActiveTurn       func(sessionID string) bool
+	SendTurn            func(ctx context.Context, req LiveTurnRequest, sink LiveTurnSink) error
+	SteerSession        func(ctx context.Context, sessionID, text string) (bool, error)
+	StopSession         func(ctx context.Context, sessionID string) error
+	CloseSession        func(ctx context.Context, sessionID string) error
+	RespondPermission   func(ctx context.Context, sessionID, requestID string, decision protocol.SessionPermissionDecision, message *string) error
+	RespondInteraction  func(ctx context.Context, sessionID, requestID string, cancelled bool, answers map[string]protocol.SessionQuestionItemAnswer) error
+	SetConfig           func(ctx context.Context, sessionID string, model, effort *string, mode *protocol.SessionPermissionMode, userQuestions *bool) error
+	CompactSession      func(ctx context.Context, sessionID string) (string, error)
+	ReadChildTranscript func(sessionID, conversationID string, limit int) []protocol.SessionChildStep
+	InstallRuntime      func(ctx context.Context, id string, settings protocol.RuntimeSettings) protocol.RuntimeInstallResult
+	UpgradeRuntime      func(ctx context.Context, id string, settings protocol.RuntimeSettings) protocol.RuntimeUpgradeResult
+	AuthLoginRuntime    func(ctx context.Context, req protocol.RuntimeAuthLoginInput, settings protocol.RuntimeSettings, onSettled func(normID string, loggedIn bool)) protocol.RuntimeAuthLoginResult
+	AuthLogoutRuntime   func(ctx context.Context, id string, settings protocol.RuntimeSettings) protocol.RuntimeAuthLogoutResult
+	SetCrewHooks        func(onCrewChange func(sessionID string), onIdleReport func(sessionID string, reports []sessionmodel.SubagentReport))
+	CrewMcpToolDefs     func() []oarmcp.ToolDef
+	CallCrewMcpTool     func(ctx context.Context, sessionID, fallbackCwd, toolName string, args json.RawMessage) (oarmcp.ToolCallResult, *oarmcp.RpcError)
+	CrewSnapshot        func(sessionID string) *protocol.SessionCrewSnapshot
+	CrewSend            func(ctx context.Context, sessionID, memberID, message string, mode *sessionmodel.CrewDeliveryMode) (protocol.SessionCrewSendResult, error)
+	CrewStop            func(ctx context.Context, sessionID, memberID string, closeMember bool) (protocol.SessionCrewStopResult, error)
+	ExecMachine         func(ctx context.Context, machineID string, req protocol.MachineExecInput) (protocol.MachineExecResult, *protocol.ApiError)
+	BumpCredentialGen   func() uint64
 }
 
 // NormalizeRuntimeAlias canonicalizes CLI aliases such as "agy" and "acp:antigravity"
@@ -182,7 +184,7 @@ func (w *sessionStreamWriter) onResumeID(resumeID *string) {
 			normalized = &trimmed
 		}
 	}
-	extra, err := w.agent.sessionRepo.Extra(ctx, w.sessionID)
+	extra, err := w.agent.sessionRepo.RuntimeRef(ctx, w.sessionID)
 	if err != nil {
 		slog.Warn("agent.session.read_extra_failed", "session_id", w.sessionID, "err", err)
 		return
@@ -196,7 +198,7 @@ func (w *sessionStreamWriter) onResumeID(resumeID *string) {
 	if optStringEqual(prev, normalized) {
 		return
 	}
-	if err := w.agent.sessionRepo.PutExtra(ctx, w.sessionID, store.SessionExtra{
+	if err := w.agent.sessionRepo.SaveRuntimeRef(ctx, w.sessionID, store.SessionRuntimeRef{
 		AgentSession: normalized,
 		Run:          run,
 	}); err != nil {
@@ -624,7 +626,6 @@ func (w *sessionStreamWriter) onTurnFinished(outcome protocol.Outcome, reason st
 	w.upsertBatch(append(pending, ev))
 	w.agent.clearLiveStream(w.sessionID)
 	w.flushMu.Unlock()
-	w.agent.notifySessionEvent(w.sessionID)
 
 	ctx := context.Background()
 	s, err := w.agent.sessionRepo.Get(ctx, w.sessionID)
@@ -637,6 +638,7 @@ func (w *sessionStreamWriter) onTurnFinished(outcome protocol.Outcome, reason st
 		}
 		_ = w.agent.sessionRepo.Put(ctx, s, false)
 	}
+	w.agent.notifySessionEvent(w.sessionID)
 	w.agent.notifySlices(ctx, protocol.SliceMaskSessions)
 }
 
@@ -773,6 +775,143 @@ func (a *Service) resolveLiveAttachments(ctx context.Context, ids []string) []Li
 			}
 		}
 		out = append(out, LiveAttachment{Path: dst, MimeType: att.Type})
+	}
+	return out
+}
+
+// liveStreamRegistry holds in-flight assistant thinking/text streaming events in memory
+// so high-frequency token deltas are visible immediately via SessionEventList and push-wake
+// notifications without amplifying SQLite WAL writes every 150ms. Durable SQLite writes
+// happen on block/tool/permission/turn boundaries and periodic safety checkpoints.
+type liveStreamRegistry struct {
+	mu       sync.RWMutex
+	sessions map[string]*liveSessionStream
+}
+
+type liveSessionStream struct {
+	thinking *protocol.SessionEvent
+	text     *protocol.SessionEvent
+}
+
+func (a *Service) updateLiveStreamEvent(sessionID string, ev protocol.SessionEvent) {
+	if a == nil || sessionID == "" {
+		return
+	}
+	cp := ev
+	a.liveStreams.mu.Lock()
+	if a.liveStreams.sessions == nil {
+		a.liveStreams.sessions = make(map[string]*liveSessionStream)
+	}
+	entry := a.liveStreams.sessions[sessionID]
+	if entry == nil {
+		entry = &liveSessionStream{}
+		a.liveStreams.sessions[sessionID] = entry
+	}
+	switch ev.Type {
+	case protocol.SessionEventTypeAssistantThinking:
+		entry.thinking = &cp
+	case protocol.SessionEventTypeAssistantMessage:
+		entry.text = &cp
+	}
+	a.liveStreams.mu.Unlock()
+
+	a.notifySessionEvent(sessionID)
+}
+
+func (a *Service) clearLiveStream(sessionID string) {
+	if a == nil || sessionID == "" {
+		return
+	}
+	a.liveStreams.mu.Lock()
+	delete(a.liveStreams.sessions, sessionID)
+	a.liveStreams.mu.Unlock()
+}
+
+func (a *Service) notifySessionEvent(sessionID string) {
+	if a == nil || a.feed == nil || sessionID == "" {
+		return
+	}
+	a.feed.NotifySessionEvent(sessionID)
+}
+
+func (a *Service) overlayLiveStreamEvents(req protocol.SessionEventListInput, persisted []protocol.SessionEvent, limit int) []protocol.SessionEvent {
+	if a == nil || req.BeforeSeq != nil {
+		return persisted
+	}
+	a.liveStreams.mu.RLock()
+	entry := a.liveStreams.sessions[req.Id]
+	if entry == nil || (entry.thinking == nil && entry.text == nil) {
+		a.liveStreams.mu.RUnlock()
+		return persisted
+	}
+	var live [2]protocol.SessionEvent
+	n := 0
+	if entry.thinking != nil {
+		live[n] = *entry.thinking
+		n++
+	}
+	if entry.text != nil {
+		live[n] = *entry.text
+		n++
+	}
+	a.liveStreams.mu.RUnlock()
+
+	runFilter := ""
+	if req.Run != nil {
+		runFilter = *req.Run
+	}
+
+	out := persisted
+	cloned := false
+	ensureCloned := func() {
+		if !cloned {
+			out = append([]protocol.SessionEvent(nil), persisted...)
+			cloned = true
+		}
+	}
+
+	for i := range n {
+		ev := live[i]
+		if runFilter != "" && (ev.Run == nil || *ev.Run != runFilter) {
+			continue
+		}
+		if req.AfterSeq != nil && ev.Seq <= *req.AfterSeq {
+			continue
+		}
+		replaced := false
+		for j := len(out) - 1; j >= 0; j-- {
+			if out[j].Seq == ev.Seq {
+				if ev.Revision >= out[j].Revision {
+					ensureCloned()
+					out[j] = ev
+				}
+				replaced = true
+				break
+			}
+			if out[j].Seq < ev.Seq {
+				break
+			}
+		}
+		if !replaced {
+			ensureCloned()
+			out = append(out, ev)
+		}
+	}
+
+	if !cloned {
+		return persisted
+	}
+	slices.SortFunc(out, func(a, b protocol.SessionEvent) int {
+		if a.Seq < b.Seq {
+			return -1
+		}
+		if a.Seq > b.Seq {
+			return 1
+		}
+		return 0
+	})
+	if req.AfterSeq == nil && limit > 0 && len(out) > limit {
+		out = out[len(out)-limit:]
 	}
 	return out
 }

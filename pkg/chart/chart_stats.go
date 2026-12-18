@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"math"
 	"slices"
-	"sort"
 )
 
 func defaultHistogramYFormat(mode HistogramMode) NumberFormat {
@@ -22,7 +21,7 @@ func ComputeBoxStats(samples []float64) BoxStats {
 			sorted = append(sorted, v)
 		}
 	}
-	sort.Float64s(sorted)
+	slices.Sort(sorted)
 	if len(sorted) == 0 {
 		return BoxStats{Mean: new(0.0)}
 	}
@@ -315,7 +314,7 @@ func ComputeHistogramBins(values []float64, explicitBins *int, explicitEdges []f
 			sorted = append(sorted, v)
 		}
 	}
-	sort.Float64s(sorted)
+	slices.Sort(sorted)
 	if len(sorted) == 0 {
 		return nil
 	}
@@ -372,7 +371,12 @@ func ComputeHistogramBins(values []float64, explicitBins *int, explicitEdges []f
 			continue
 		}
 		// Partition point where edges[pos] > v.
-		pos := sort.Search(len(edges), func(i int) bool { return edges[i] > v })
+		pos, _ := slices.BinarySearchFunc(edges, v, func(e, target float64) int {
+			if e > target {
+				return 1
+			}
+			return -1
+		})
 		bin := max(pos-1, 0)
 		if bin >= nBins {
 			bin = nBins - 1
@@ -529,7 +533,7 @@ func renderHistogram(spec *ChartSpec, hist *HistogramSpec, ctx drawCtx, sink dra
 		if mx >= plot.X && mx <= plot.Right() {
 			sink.openGroup("histogram-mean")
 			sink.line(mx, plot.Y, mx, plot.Bottom(), paintStroke(ctx.tokens.annotation, 1.5).withDash("5,3"))
-			lbl := fmt.Sprintf("Mean %s", FormatValue(mean, spec.XAxis.Format, spec.XAxis.CurrencySymbol, spec.XAxis.Decimals))
+			lbl := "Mean " + FormatValue(mean, spec.XAxis.Format, spec.XAxis.CurrencySymbol, spec.XAxis.Decimals)
 			anchor := textAnchorStart
 			if mx > plot.Right()-64.0 {
 				anchor = textAnchorEnd

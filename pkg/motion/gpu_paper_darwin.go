@@ -4,6 +4,7 @@ package motion
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/draw"
@@ -63,7 +64,7 @@ func (g *motionGPUHost) ensurePaperNoiseTarget() (int, error) {
 // on Metal and returns (passID, noiseTargetID).
 func (g *motionGPUHost) CompileBuiltinShader(kind, uniformsJSON string) (int, int, error) {
 	if g == nil {
-		return 0, 0, fmt.Errorf("motion gpu: nil host")
+		return 0, 0, errors.New("motion gpu: nil host")
 	}
 	shaderFile := "Paper.metal"
 	if kind == "grain" {

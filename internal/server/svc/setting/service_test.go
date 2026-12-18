@@ -3,6 +3,7 @@ package setting
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -255,13 +256,7 @@ func TestProviderRoutingMultiVendorBaseURLWebSearchAndSceneFallback(t *testing.T
 	// ActiveSecrets includes all provider + websearch + env MOSS keys for MCP scrubbing.
 	secrets := svc.ActiveSecrets()
 	for _, want := range []string{openaiKey, anthKey, wsKey, "sk-moss-env-9999"} {
-		found := false
-		for _, got := range secrets {
-			if got == want {
-				found = true
-				break
-			}
-		}
+		found := slices.Contains(secrets, want)
 		if !found {
 			t.Fatalf("expected ActiveSecrets to contain %q, got %v", want, secrets)
 		}

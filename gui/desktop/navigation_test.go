@@ -308,7 +308,7 @@ func TestQuickSwitcherLiveResultsSeparateTrajectoryFromDirectMessage(t *testing.
 	}
 	tt.Key(0, myui.KeyEnter)
 	tt.Frame()
-	if sh.Route != shell.RouteSessions || wb.Sessions.SelectedSession() != "late-run" || wb.Sessions.SessionTab != "trajectory" || slices.Contains(stub.CallOps(), protocol.EndpointChannelDirectCreate.Op()) {
+	if sh.Route != shell.RouteSessions || wb.Sessions.SelectedSession() != "late-run" || slices.Contains(stub.CallOps(), protocol.EndpointChannelDirectCreate.Op()) {
 		t.Fatalf("trajectory: %s, %s, %v", sh.Route, wb.Sessions.SelectedSession(), stub.CallOps())
 	}
 	if !sh.ReturnToSource() || sh.Route != shell.RouteNotes {

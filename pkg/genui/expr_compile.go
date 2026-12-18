@@ -112,9 +112,10 @@ func findMatchingBrace(s string, start int) (int, *GenUiError) {
 			}
 			continue
 		}
-		if ch == '{' {
+		switch ch {
+		case '{':
 			depth++
-		} else if ch == '}' {
+		case '}':
 			depth--
 			if depth == 0 {
 				return i, nil
@@ -516,10 +517,11 @@ func (c *exprCompiler) preprocessHigherOrder(fnName, src string, openParen int, 
 	desc := false
 	if fnName == "sort_by" && len(args) >= 3 {
 		last := strings.TrimSpace(args[len(args)-1])
-		if last == "'desc'" || last == `"desc"` {
+		switch last {
+		case "'desc'", `"desc"`:
 			desc = true
 			args = args[:len(args)-1]
-		} else if last == "'asc'" || last == `"asc"` {
+		case "'asc'", `"asc"`:
 			args = args[:len(args)-1]
 		}
 	}

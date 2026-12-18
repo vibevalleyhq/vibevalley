@@ -29,10 +29,10 @@ func TestRapidOrderKeyBetween(t *testing.T) {
 			if !IsValidOrderKey(mid) {
 				t.Fatalf("invalid order key %q", mid)
 			}
-			if left != "" && !(left < mid) {
+			if left != "" && (left >= mid) {
 				t.Fatalf("expected left %q < mid %q", left, mid)
 			}
-			if right != "" && !(mid < right) {
+			if right != "" && (mid >= right) {
 				t.Fatalf("expected mid %q < right %q", mid, right)
 			}
 			// Determinism: calling again yields exact same key (jitter-free).

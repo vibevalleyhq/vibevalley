@@ -75,9 +75,7 @@ func TestGameServiceConcurrentPublishRaceAndDeepClone(t *testing.T) {
 		}(g)
 	}
 	for range 4 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for range 60 {
 				if cur := stateFeed.Farm().Load(); cur != nil {
 					if _, err := json.Marshal(cur.Data); err != nil {
@@ -87,7 +85,7 @@ func TestGameServiceConcurrentPublishRaceAndDeepClone(t *testing.T) {
 					_ = cur.RawJSON()
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 

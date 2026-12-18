@@ -351,151 +351,9 @@ func (e *Engine) SubmitWith(ctx context.Context, req Request, placed func(tx *du
 	var dedup bool
 
 	err := e.store.Write(ctx, func(tx *durable.Tx) error {
-		if _, err := tx.Conversation(req.Conversation); err != nil {
-			if durable.IsKind(err, durable.ErrMissing) {
-				if _, err := tx.CreateOwnedConversation(req.Conversation, req.Provider, req.OwnerTask); err != nil {
-					return err
-				}
-			} else {
-				return err
-			}
-		}
-
-		existing, err := tx.SubmissionByRequest(req.Conversation, req.RequestID)
-		if err != nil {
-			return err
-		}
-		if existing != nil {
-			task, err := findGenerationTaskForSubmission(tx.Read, req.Conversation, existing)
-			if err != nil {
-				return err
-			}
-			outSub = *existing
-			outTask = task
-			dedup = true
-			return nil
-		}
-
-		tasks, err := tx.TasksByConversation(req.Conversation)
-		if err != nil {
-			return err
-		}
-		var activeTask *durable.Task
-		for i := range tasks {
-			if tasks[i].Kind == GenerationKind && tasks[i].Status != durable.TaskTerminal {
-				t := tasks[i]
-				activeTask = &t
-				break
-			}
-		}
-		if activeTask != nil {
-			var sub durable.Submission
-			switch whenBusy {
-			case WhenBusyReject:
-				return durable.NewError(durable.ErrInvalid, "conversation already has an active generation")
-			case WhenBusySteer:
-				sub, _, err = SubmitSteer(tx, req.Conversation, req.RequestID, req.Prompt)
-				if err != nil {
-					return err
-				}
-			case WhenBusyQueue:
-				sub, _, err = SubmitFollowUp(tx, req.Conversation, req.RequestID, req.Prompt, req.NotifyTask)
-				if err != nil {
-					return err
-				}
-			default:
-				return durable.NewError(durable.ErrInvalid, "conversation already has an active generation")
-			}
-			outSub = sub
-			outTask = *activeTask
-			dedup = false
-			return nil
-		}
-
-		payloadBytes, err := json.Marshal(promptSubmissionPayload{
-			Text:          req.Prompt,
-			Source:        req.Source,
-			TrustedIntent: req.TrustedIntent,
-		})
-		if err != nil {
-			return durable.WrapError(durable.ErrJSON, "marshal prompt payload", err)
-		}
-		sub, _, err := SubmitPrompt(tx, req.Conversation, req.RequestID, payloadBytes, req.NotifyTask)
-		if err != nil {
-			return err
-		}
-		sub, err = tx.SetSubmissionStatus(sub.ID, durable.SubmissionPlaced)
-		if err != nil {
-			return err
-		}
-
-		cpBytes, err := json.Marshal(checkpoint{
-			Prompt:     req.Prompt,
-			Submission: sub.ID,
-			RequestID:  req.RequestID,
-			Rubric:     req.Rubric,
-		})
-		if err != nil {
-			return durable.WrapError(durable.ErrJSON, "marshal initial checkpoint", err)
-		}
-
-		t := durable.NewTask(GenerationKind, PhasePrepare)
-		t.ID = "gen-" + sub.ID
-		t.IsModelTask = true
-		t.ConversationID = req.Conversation
-		t.OwnerTaskID = req.OwnerTask
-		t.Checkpoint = cpBytes
-
-		if req.System != "" {
-			entries, err := tx.Entries(req.Conversation, 1)
-			if err != nil {
-				return err
-			}
-			var priorSys *durable.Entry
-			for _, entryCopy := range slices.Backward(entries) {
-				if entryCopy.Kind == "pi.system" {
-
-					priorSys = &entryCopy
-					break
-				}
-			}
-			needAppend := true
-			if priorSys != nil {
-				priorText, _ := extractTextPayload(priorSys.Payload)
-				if priorText == req.System {
-					needAppend = false
-				}
-			}
-			if needAppend {
-				sysBytes, err := json.Marshal(textEntryPayload{
-					Text:  req.System,
-					Delta: priorSys != nil,
-				})
-				if err != nil {
-					return durable.WrapError(durable.ErrJSON, "marshal system entry", err)
-				}
-				if _, err := tx.AppendEntry(req.Conversation, "pi.system", sysBytes); err != nil {
-					return err
-				}
-			}
-		}
-
-		if _, err := tx.AppendEntry(req.Conversation, "pi.user", sub.Payload); err != nil {
-			return err
-		}
-		task, _, err := tx.CreateTask(t)
-		if err != nil {
-			return err
-		}
-		if placed != nil {
-			if err := placed(tx, &task); err != nil {
-				return err
-			}
-		}
-		outSub = sub
-		outTask = task
-		dedup = false
-		return nil
+		var txErr error
+		outSub, outTask, dedup, txErr = submitInTx(tx, req, whenBusy, placed)
+		return txErr
 	})
 	if err != nil {
 		return durable.Submission{}, durable.Task{}, false, err
@@ -508,6 +366,160 @@ func (e *Engine) SubmitWith(ctx context.Context, req Request, placed func(tx *du
 		s.Wake()
 	}
 	return outSub, outTask, dedup, nil
+}
+
+func submitInTx(tx *durable.Tx, req Request, whenBusy WhenBusy, placed func(tx *durable.Tx, task *durable.Task) error) (durable.Submission, durable.Task, bool, error) {
+	if err := ensureConversationExists(tx, req); err != nil {
+		return durable.Submission{}, durable.Task{}, false, err
+	}
+	existing, err := tx.SubmissionByRequest(req.Conversation, req.RequestID)
+	if err != nil {
+		return durable.Submission{}, durable.Task{}, false, err
+	}
+	if existing != nil {
+		task, err := findGenerationTaskForSubmission(tx.Read, req.Conversation, existing)
+		if err != nil {
+			return durable.Submission{}, durable.Task{}, false, err
+		}
+		return *existing, task, true, nil
+	}
+
+	activeTask, err := findActiveGenerationTask(tx, req.Conversation)
+	if err != nil {
+		return durable.Submission{}, durable.Task{}, false, err
+	}
+	if activeTask != nil {
+		sub, err := submitWhileBusy(tx, req, whenBusy)
+		if err != nil {
+			return durable.Submission{}, durable.Task{}, false, err
+		}
+		return sub, *activeTask, false, nil
+	}
+
+	return placeNewPromptSubmission(tx, req, placed)
+}
+
+func ensureConversationExists(tx *durable.Tx, req Request) error {
+	if _, err := tx.Conversation(req.Conversation); err != nil {
+		if !durable.IsKind(err, durable.ErrMissing) {
+			return err
+		}
+		if _, err := tx.CreateOwnedConversation(req.Conversation, req.Provider, req.OwnerTask); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func findActiveGenerationTask(tx *durable.Tx, conv string) (*durable.Task, error) {
+	tasks, err := tx.TasksByConversation(conv)
+	if err != nil {
+		return nil, err
+	}
+	for i := range tasks {
+		if tasks[i].Kind == GenerationKind && tasks[i].Status != durable.TaskTerminal {
+			t := tasks[i]
+			return &t, nil
+		}
+	}
+	return nil, nil
+}
+
+func submitWhileBusy(tx *durable.Tx, req Request, whenBusy WhenBusy) (durable.Submission, error) {
+	switch whenBusy {
+	case WhenBusySteer:
+		sub, _, err := SubmitSteer(tx, req.Conversation, req.RequestID, req.Prompt)
+		return sub, err
+	case WhenBusyQueue:
+		sub, _, err := SubmitFollowUp(tx, req.Conversation, req.RequestID, req.Prompt, req.NotifyTask)
+		return sub, err
+	default:
+		return durable.Submission{}, durable.NewError(durable.ErrInvalid, "conversation already has an active generation")
+	}
+}
+
+func placeNewPromptSubmission(tx *durable.Tx, req Request, placed func(tx *durable.Tx, task *durable.Task) error) (durable.Submission, durable.Task, bool, error) {
+	payloadBytes, err := json.Marshal(promptSubmissionPayload{
+		Text:          req.Prompt,
+		Source:        req.Source,
+		TrustedIntent: req.TrustedIntent,
+	})
+	if err != nil {
+		return durable.Submission{}, durable.Task{}, false, durable.WrapError(durable.ErrJSON, "marshal prompt payload", err)
+	}
+	sub, _, err := SubmitPrompt(tx, req.Conversation, req.RequestID, payloadBytes, req.NotifyTask)
+	if err != nil {
+		return durable.Submission{}, durable.Task{}, false, err
+	}
+	sub, err = tx.SetSubmissionStatus(sub.ID, durable.SubmissionPlaced)
+	if err != nil {
+		return durable.Submission{}, durable.Task{}, false, err
+	}
+
+	cpBytes, err := json.Marshal(checkpoint{
+		Prompt:     req.Prompt,
+		Submission: sub.ID,
+		RequestID:  req.RequestID,
+		Rubric:     req.Rubric,
+	})
+	if err != nil {
+		return durable.Submission{}, durable.Task{}, false, durable.WrapError(durable.ErrJSON, "marshal initial checkpoint", err)
+	}
+
+	t := durable.NewTask(GenerationKind, PhasePrepare)
+	t.ID = "gen-" + sub.ID
+	t.IsModelTask = true
+	t.ConversationID = req.Conversation
+	t.OwnerTaskID = req.OwnerTask
+	t.Checkpoint = cpBytes
+
+	if err := appendSystemPromptIfChanged(tx, req.Conversation, req.System); err != nil {
+		return durable.Submission{}, durable.Task{}, false, err
+	}
+	if _, err := tx.AppendEntry(req.Conversation, "pi.user", sub.Payload); err != nil {
+		return durable.Submission{}, durable.Task{}, false, err
+	}
+	task, _, err := tx.CreateTask(t)
+	if err != nil {
+		return durable.Submission{}, durable.Task{}, false, err
+	}
+	if placed != nil {
+		if err := placed(tx, &task); err != nil {
+			return durable.Submission{}, durable.Task{}, false, err
+		}
+	}
+	return sub, task, false, nil
+}
+
+func appendSystemPromptIfChanged(tx *durable.Tx, conv, system string) error {
+	if system == "" {
+		return nil
+	}
+	entries, err := tx.Entries(conv, 1)
+	if err != nil {
+		return err
+	}
+	var priorSys *durable.Entry
+	for _, entryCopy := range slices.Backward(entries) {
+		if entryCopy.Kind == "pi.system" {
+			priorSys = &entryCopy
+			break
+		}
+	}
+	if priorSys != nil {
+		if priorText, _ := extractTextPayload(priorSys.Payload); priorText == system {
+			return nil
+		}
+	}
+	sysBytes, err := json.Marshal(textEntryPayload{
+		Text:  system,
+		Delta: priorSys != nil,
+	})
+	if err != nil {
+		return durable.WrapError(durable.ErrJSON, "marshal system entry", err)
+	}
+	_, err = tx.AppendEntry(conv, "pi.system", sysBytes)
+	return err
 }
 
 type errorSettlementPayload struct {

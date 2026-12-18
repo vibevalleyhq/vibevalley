@@ -61,12 +61,15 @@ func (pg *Page) renderChannelPinsEmptyState(s *shell.Shell, p design.Palette) {
 		hint = "Pin important decisions or links from any message's More menu to keep them handy here."
 		backLbl = "Back to timeline"
 	}
-	myui.Column().Label("channel-pins-empty").Style(
+	hg := design.NewHoverGroup()
+	hg.Attach(myui.Column().Label("channel-pins-empty").Style(
 		style.Width(style.Percent(100)), style.Padding(16), style.Gap(8), style.Align(style.Center),
 		style.Radius(10), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line),
-	).Children(func() {
-		myui.Box().Style(style.Width(32), style.Height(32), style.Radius(8), style.Background(p.Side), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-			design.Icon("pin", 15, p.Muted)
+	)).Children(func() {
+		hg.LayeredIcon("pin", 36, design.LayeredIconOptions{
+			Color:    p.Muted,
+			Variant:  design.LayeredSoft,
+			NoShadow: true,
 		})
 		design.Text(locales.ChannelsNoPinnedMessages(), design.RoleHeading, p)
 		design.Text(hint, design.RoleMuted, p, style.LineHeight(1.45))
@@ -78,7 +81,7 @@ func (pg *Page) renderChannelPinsEmptyState(s *shell.Shell, p design.Palette) {
 }
 
 // #080: helpful discovery & no-results states for Search right drawer.
-func (pg *Page) renderChannelSearchEmptyState(s *shell.Shell, p design.Palette, ex *channelComposerExtra, query string, chanMsgs []protocol.ChatMessage) {
+func (pg *Page) renderChannelSearchEmptyState(s *shell.Shell, p design.Palette, ex *channelUIState, query string, chanMsgs []protocol.ChatMessage) {
 	zh := isChannelZh(s)
 	trimmed := strings.TrimSpace(query)
 	if trimmed == "" {
@@ -119,7 +122,7 @@ func (pg *Page) renderChannelSearchEmptyState(s *shell.Shell, p design.Palette, 
 							style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer),
 						).OnClick(func() {
 							ex.searchQuery.Set(cur)
-							pg.bump(s)
+							pg.markViewDirty(s)
 						}).Children(func() {
 							design.Text(cur, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
 						})
@@ -155,7 +158,7 @@ func (pg *Page) renderChannelSearchEmptyState(s *shell.Shell, p design.Palette, 
 					ex.searchResults = nil
 					pg.extraMu.Unlock()
 					ex.searchQuery.Set("")
-					pg.bump(s)
+					pg.markViewDirty(s)
 				})
 			design.ActionButtonWithIcon("back", backLbl, design.ButtonGhost, p).Label("channel-search-back-btn").
 				Style(style.Height(26), style.PaddingX(10)).
@@ -169,11 +172,11 @@ func BuildComposerPlaceholder(s *shell.Shell, tl TimelineSnapshot) string {
 	return buildChannelComposerPlaceholder(s, tl)
 }
 
-// #090: dynamic context-aware composer placeholder showing bound repo & responder.
+// #090: dynamic context-aware composer placeholder showing bound repo & active channel teammates.
 func buildChannelComposerPlaceholder(s *shell.Shell, tl TimelineSnapshot) string {
 	zh := isChannelZh(s)
 	if tl.Unavailable && (tl.ActiveCh == nil || tl.ActiveCh.Type != protocol.ChannelTypeDirect) {
-		return fmt.Sprintf("%s #%s: %s", locales.ChannelsMessage(), tl.DisplayName, locales.ChannelsOrchestratorUnavailableHumansOnly())
+		return fmt.Sprintf("%s #%s: %s", locales.ChannelsMessage(), tl.DisplayName, locales.ChannelsCanTReplyYet())
 	}
 	if tl.ActiveCh != nil && tl.ActiveCh.Type == protocol.ChannelTypeDirect {
 		if zh {
@@ -185,44 +188,55 @@ func buildChannelComposerPlaceholder(s *shell.Shell, tl TimelineSnapshot) string
 		if tl.RepoName != "" {
 			return fmt.Sprintf("Message %s (repo: %s)", tl.DisplayName, tl.RepoName)
 		}
-		return fmt.Sprintf("Message %s", tl.DisplayName)
+		return "Message " + tl.DisplayName
+	}
+
+	inRoom := tl.ChannelAgents
+	if len(inRoom) == 0 && tl.ActiveCh != nil {
+		inRoom = activeChannelAgents(tl.ActiveCh, nil)
 	}
 
 	responder := ""
-	if tl.ActiveCh != nil && tl.ActiveCh.Orchestrator != nil && strings.TrimSpace(*tl.ActiveCh.Orchestrator) != "" {
-		raw := strings.TrimSpace(*tl.ActiveCh.Orchestrator)
-		if raw == "orchestrator" {
-			if zh {
-				responder = "@主助手"
-			} else {
-				responder = "@orchestrator"
-			}
-		} else {
-			responder = "@" + strings.TrimPrefix(raw, "@")
+	if len(inRoom) == 1 {
+		lbl := strings.TrimSpace(inRoom[0].Name)
+		if lbl == "" {
+			lbl = strings.TrimSpace(inRoom[0].Code)
 		}
+		if lbl == "" {
+			lbl = inRoom[0].Id
+		}
+		responder = "@" + strings.TrimPrefix(lbl, "@")
 	}
 
 	if zh {
 		switch {
 		case tl.RepoName != "" && responder != "":
 			return fmt.Sprintf("在 #%s 提问，默认关联 %s · %s 会自动响应", tl.DisplayName, tl.RepoName, responder)
-		case tl.RepoName != "":
-			return fmt.Sprintf("在 #%s 提问，默认关联 %s", tl.DisplayName, tl.RepoName)
 		case responder != "":
 			return fmt.Sprintf("在 #%s 提问 · %s 会自动响应", tl.DisplayName, responder)
+		case len(inRoom) > 1 && tl.RepoName != "":
+			return fmt.Sprintf("在 #%s 发消息（关联 %s）· 群内 %d 位队友，输入 @ 点名回复", tl.DisplayName, tl.RepoName, len(inRoom))
+		case len(inRoom) > 1:
+			return fmt.Sprintf("在 #%s 发消息 · 群内 %d 位队友，输入 @ 点名回复", tl.DisplayName, len(inRoom))
+		case tl.RepoName != "":
+			return fmt.Sprintf("在 #%s 发消息，默认关联 %s · 输入 @ 拉队友进群回复", tl.DisplayName, tl.RepoName)
 		default:
-			return fmt.Sprintf("在 #%s 发消息，输入 @ 提及队友或 # 关联工单", tl.DisplayName)
+			return fmt.Sprintf("在 #%s 发消息 · 输入 @ 拉队友进群或 # 关联工单", tl.DisplayName)
 		}
 	}
 	switch {
 	case tl.RepoName != "" && responder != "":
 		return fmt.Sprintf("Ask in #%s (repo: %s) · %s responds automatically", tl.DisplayName, tl.RepoName, responder)
-	case tl.RepoName != "":
-		return fmt.Sprintf("Ask in #%s (repo: %s)", tl.DisplayName, tl.RepoName)
 	case responder != "":
 		return fmt.Sprintf("Ask in #%s · %s responds automatically", tl.DisplayName, responder)
+	case len(inRoom) > 1 && tl.RepoName != "":
+		return fmt.Sprintf("Message #%s (repo: %s) · %d teammates here, @mention to get a reply", tl.DisplayName, tl.RepoName, len(inRoom))
+	case len(inRoom) > 1:
+		return fmt.Sprintf("Message #%s · %d teammates here, @mention to get a reply", tl.DisplayName, len(inRoom))
+	case tl.RepoName != "":
+		return fmt.Sprintf("Message #%s (repo: %s) — type @ to invite a teammate", tl.DisplayName, tl.RepoName)
 	default:
-		return fmt.Sprintf("Message #%s — type @ to mention or # for issues", tl.DisplayName)
+		return fmt.Sprintf("Message #%s — type @ to mention a teammate or # for issues", tl.DisplayName)
 	}
 }
 
@@ -233,7 +247,7 @@ func (pg *Page) BuildMessageContextMarkdown(msg MessageView) string {
 
 // #099: build issue/chat context from message + Thread replies + bound repo.
 func (pg *Page) buildChannelMessageContextMarkdown(msg MessageView) string {
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	var b strings.Builder
 	ch := msg.ChannelID
 	if ch == "" {
@@ -265,7 +279,7 @@ func (pg *Page) buildChannelMessageContextMarkdown(msg MessageView) string {
 }
 
 func (pg *Page) openPromoteChannelMessageIssue(s *shell.Shell, msg MessageView) {
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	firstLine := strings.TrimSpace(msg.Text)
 	if nl := strings.IndexByte(firstLine, '\n'); nl >= 0 {
 		firstLine = strings.TrimSpace(firstLine[:nl])
@@ -282,13 +296,13 @@ func (pg *Page) openPromoteChannelMessageIssue(s *shell.Shell, msg MessageView) 
 	ux.promoteIssueRepo.Set(msg.Repo)
 	ux.promoteIssueOpenSig.Set(true)
 	if s != nil {
-		pg.bump(s)
+		pg.markViewDirty(s)
 	}
 }
 
 // #099: editable modal card when promoting a channel message + Thread context to an Issue.
 func (pg *Page) renderChannelPromoteIssueDialog(s *shell.Shell, p design.Palette) {
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	pg.extraMu.Lock()
 	ux := getChannelUXLocked(ex)
 	pg.extraMu.Unlock()
@@ -307,7 +321,7 @@ func (pg *Page) renderChannelPromoteIssueDialog(s *shell.Shell, p design.Palette
 		OnClose: func() {
 			ux.promoteIssueOpenSig.Set(false)
 			if s != nil {
-				pg.bump(s)
+				pg.markViewDirty(s)
 			}
 		},
 		Body: func() {
@@ -344,7 +358,7 @@ func (pg *Page) renderChannelPromoteIssueDialog(s *shell.Shell, p design.Palette
 					design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).Label("channel-promote-issue-cancel").OnClick(func() {
 						ux.promoteIssueOpenSig.Set(false)
 						if s != nil {
-							pg.bump(s)
+							pg.markViewDirty(s)
 						}
 					})
 					design.ActionButton(submitLbl, design.ButtonPrimary, p).Label("channel-promote-issue-submit").OnClick(func() {
@@ -447,7 +461,7 @@ func connectorDisplayLabel(s *shell.Shell, id protocol.ConnectorID) string {
 
 // #103 + #082: render connector backlog alert (>100 pending) and 1-step AI provider onboarding banner.
 func (pg *Page) renderChannelConnectorBacklogBanner(s *shell.Shell, p design.Palette, collab *protocol.CollabSlice) {
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	pg.extraMu.Lock()
 	ux := getChannelUXLocked(ex)
 	backlogged := findBackloggedConnectors(collab, ux.dismissedBacklog, ux.clearedBacklog)
@@ -512,7 +526,7 @@ func (pg *Page) renderChannelConnectorBacklogBanner(s *shell.Shell, p design.Pal
 							ux.clearedBacklog[string(cs.Id)] = cs.Pending
 						}
 						pg.extraMu.Unlock()
-						pg.bump(s)
+						pg.markViewDirty(s)
 					})
 				})
 			design.ActionButtonWithIcon("check", autoLbl, design.ButtonPrimary, p).
@@ -529,14 +543,14 @@ func (pg *Page) renderChannelConnectorBacklogBanner(s *shell.Shell, p design.Pal
 						pg.OnUpdateConnectorOutbox(s, cfg)
 					} else {
 						cp := cfg
-						s.RunRPCAsync("connector-outbox-settings-save", 5*time.Second, protocol.EndpointSettingUpdate.Op(), protocol.SettingsUpdate{ConnectorOutbox: &cp}, nil)
+						s.RunServerAction("connector-outbox-settings-save", 5*time.Second, protocol.EndpointSettingUpdate.Op(), protocol.SettingsUpdate{ConnectorOutbox: &cp}, nil)
 					}
 					if zh {
 						s.NotifyInfo("已开启自动清理", "超过上限的未投递消息将自动丢弃")
 					} else {
 						s.NotifyInfo("Auto-clean enabled", "Excess undelivered messages will be dropped automatically")
 					}
-					pg.bump(s)
+					pg.markViewDirty(s)
 				})
 			design.IconButton("close", dismissTip, false, p).Label("channel-backlog-dismiss-btn").OnClick(func() {
 				pg.extraMu.Lock()
@@ -545,14 +559,14 @@ func (pg *Page) renderChannelConnectorBacklogBanner(s *shell.Shell, p design.Pal
 					ux.dismissedBacklog[string(cs.Id)] = cs.Pending
 				}
 				pg.extraMu.Unlock()
-				pg.bump(s)
+				pg.markViewDirty(s)
 			})
 		})
 	})
 }
 
 // #062: render pending undo-delete notice rows inside Crons tab so users can undo or flush immediately.
-func (pg *Page) renderPendingCronUndoStrip(s *shell.Shell, p design.Palette, ex *channelComposerExtra, channelID string) {
+func (pg *Page) renderPendingCronUndoStrip(s *shell.Shell, p design.Palette, ex *channelUIState, channelID string) {
 	pg.extraMu.Lock()
 	ux := getChannelUXLocked(ex)
 	var pending []protocol.CronView
@@ -601,7 +615,7 @@ func (pg *Page) softDeleteChannelCron(s *shell.Shell, cur protocol.CronView) {
 	if cur.Id == "" {
 		return
 	}
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	pg.extraMu.Lock()
 	ux := getChannelUXLocked(ex)
 	if old, ok := ux.pendingDeleteCrons[cur.Id]; ok && old.cancel != nil {
@@ -613,7 +627,7 @@ func (pg *Page) softDeleteChannelCron(s *shell.Shell, cur protocol.CronView) {
 	ex.confirmDeleteCronID = ""
 	pg.extraMu.Unlock()
 	if s != nil {
-		pg.bump(s)
+		pg.markViewDirty(s)
 	}
 
 	if c := myui.Current(); c != nil {
@@ -633,7 +647,7 @@ func (pg *Page) softDeleteChannelCron(s *shell.Shell, cur protocol.CronView) {
 }
 
 func (pg *Page) undoPendingCronDelete(s *shell.Shell, cronID string) {
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	pg.extraMu.Lock()
 	ux := getChannelUXLocked(ex)
 	token, ok := ux.pendingDeleteCrons[cronID]
@@ -649,12 +663,12 @@ func (pg *Page) undoPendingCronDelete(s *shell.Shell, cronID string) {
 		cancelFn()
 	}
 	if s != nil {
-		pg.bump(s)
+		pg.markViewDirty(s)
 	}
 }
 
 func (pg *Page) commitPendingCronDelete(s *shell.Shell, cronID string) {
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	pg.extraMu.Lock()
 	ux := getChannelUXLocked(ex)
 	token, ok := ux.pendingDeleteCrons[cronID]

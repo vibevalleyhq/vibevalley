@@ -5,6 +5,7 @@ package motion
 import (
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -174,7 +175,7 @@ func (g *motionGPUHost) CompileMesh(source, uniformsJSON, inputsJSON string) (in
 	ffn := objc.Send[objc.ID](lib, g.selNewFnWithName, g.nsString("meshFragment"))
 	if vfn == 0 || ffn == 0 {
 		objc.Send[struct{}](lib, g.selRelease)
-		return 0, fmt.Errorf("mesh shader missing meshVertex/meshFragment")
+		return 0, errors.New("mesh shader missing meshVertex/meshFragment")
 	}
 	id := g.nextID
 	g.nextID++
@@ -296,17 +297,18 @@ func (g *motionGPUHost) DrawMesh(meshID, targetID, vBufID, vertexCount, idxBufID
 			}
 			for _, f := range ps.uniforms {
 				nums := byName[f.Name]
-				if f.ElemType == "int" || f.ElemType == "uint" {
+				switch f.ElemType {
+				case "int", "uint":
 					for k := 0; k < f.Count && k < len(nums); k++ {
 						binary.LittleEndian.PutUint32(uBuf[f.Offset+k*4:], uint32(int32(nums[k])))
 					}
-				} else if f.ElemType == "vec3" || f.ElemType == "float3" {
+				case "vec3", "float3":
 					for k := 0; k < f.Count; k++ {
 						for c := 0; c < 3 && k*3+c < len(nums); c++ {
 							binary.LittleEndian.PutUint32(uBuf[f.Offset+k*16+c*4:], math.Float32bits(float32(nums[k*3+c])))
 						}
 					}
-				} else {
+				default:
 					nFloats := f.Size / 4
 					for k := 0; k < nFloats && k < len(nums); k++ {
 						binary.LittleEndian.PutUint32(uBuf[f.Offset+k*4:], math.Float32bits(float32(nums[k])))

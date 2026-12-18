@@ -171,7 +171,6 @@ func TestLiveSessionStreamingMultiTurnPersistence(t *testing.T) {
 type gatedSession struct {
 	oarcore.Session
 	events      chan oarcore.Event
-	promptGate  chan struct{}
 	promptEnter chan struct{}
 	failPrompt  atomic.Bool
 	abortCount  atomic.Int32
@@ -404,6 +403,7 @@ func TestBridgeSendTurnConcurrentRejectAndCancelCleanup(t *testing.T) {
 
 type resumableFakeSession struct {
 	oarcore.Session
+	oarcore.SessionInspector
 	id        string
 	runtimeID string
 	events    chan oarcore.Event
@@ -596,7 +596,7 @@ func TestLiveSessionPersistsResumeIDAndTitleAcrossServerRestart(t *testing.T) {
 	if cur.Name != "Fix ChatUI Restart Continuity" {
 		t.Fatalf("expected runtime title to upgrade session name, got %q", cur.Name)
 	}
-	extra1, err := app1.SQL().Session.Extra(ctx, ws.Id)
+	extra1, err := app1.SQL().Session.RuntimeRef(ctx, ws.Id)
 	if err != nil || extra1 == nil || extra1.AgentSession == nil || *extra1.AgentSession != "conv-upstream-1" {
 		t.Fatalf("expected persisted agent_session conv-upstream-1, got %+v (err=%v)", extra1, err)
 	}
@@ -657,7 +657,7 @@ func TestLiveSessionPersistsResumeIDAndTitleAcrossServerRestart(t *testing.T) {
 	if len(calls3) != 2 || calls3[0].Resume == nil || *calls3[0].Resume != "conv-upstream-1" || calls3[1].Resume != nil {
 		t.Fatalf("expected resume attempt then fresh fallback, got calls=%+v", calls3)
 	}
-	extra3, err := app3.SQL().Session.Extra(ctx, ws.Id)
+	extra3, err := app3.SQL().Session.RuntimeRef(ctx, ws.Id)
 	if err != nil || extra3 == nil || extra3.AgentSession == nil || *extra3.AgentSession != "conv-upstream-2" {
 		t.Fatalf("expected updated agent_session conv-upstream-2 after fallback, got %+v (err=%v)", extra3, err)
 	}

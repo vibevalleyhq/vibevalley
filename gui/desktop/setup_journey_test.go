@@ -311,9 +311,9 @@ func TestTeammateSetupActions(t *testing.T) {
 			}
 		}
 	}
-	// Four unavailable runtimes and one disabled worker.
-	if shown != 5 || len(all) != 14 {
-		t.Fatalf("worker filter showed %d of %d", shown, len(all)-1)
+	// Four unavailable runtimes and one disabled teammate.
+	if shown != 5 || len(all) != 13 {
+		t.Fatalf("unavailable filter showed %d of %d", shown, len(all))
 	}
 	tc.click("Show Ready Runtimes")
 	tc.click("Select Agent worker-claude")
@@ -343,7 +343,7 @@ func TestTeammateSetupActions(t *testing.T) {
 	tc.settle()
 	tc.expect("agent-create-required", false)
 	wb.Agents.Search.Set("系统架构师")
-	sh.Bump()
+	sh.MarkDirty()
 	tc.settle()
 	tc.click("Adopt Template architect")
 	if len(wb.Agents.Agents()) != len(all)+1 || wb.Agents.HighlightedAgentID() != "installed-architect" {

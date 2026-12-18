@@ -2,6 +2,7 @@ package blockeditor
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -85,7 +86,7 @@ func renderEmptyDocumentHint(p design.Palette, ctx *DocContext) {
 				style.TextColor(p.Muted),
 			)
 			if !ctx.ReadOnly && ctx.OnInsertBlockAfter != nil {
-				design.ActionButton("+ "+locales.NotesInsertBlock(), design.ButtonSecondary, p).
+				design.ActionButtonWithIcon("add", locales.NotesInsertBlock(), design.ButtonSecondary, p).
 					Label("blockeditor-empty-insert").
 					OnClick(func() {
 						ctx.OnInsertBlockAfter("", DefaultBlockForKind(protocol.BlockKindTypeProse))
@@ -333,7 +334,7 @@ func BlockFrame(p design.Palette, ctx *DocContext, blk protocol.DocBlock, depth 
 				}).
 				Children(func() {
 					design.Icon("chat", 10, p.WarnInk)
-					design.Text(fmt.Sprintf("%d", len(openComments)), design.RoleCaption, p, style.TextColor(p.WarnInk), style.FontFeatures("tnum"))
+					design.Text(strconv.Itoa(len(openComments)), design.RoleCaption, p, style.TextColor(p.WarnInk), style.FontFeatures("tnum"))
 				})
 		}
 

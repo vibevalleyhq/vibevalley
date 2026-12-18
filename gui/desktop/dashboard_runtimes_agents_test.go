@@ -274,13 +274,21 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 
 	// 1. Agents detail panel RPCs: runtime.refresh, session.openWorkspace, session.stop, session.approval.resolve, session.eval.create
 	sh.Route = shell.RouteID("/agents")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Click("Select Agent worker-claude"); err != nil {
 		t.Fatalf("select worker-claude: %v", err)
 	}
 	tester.Frame()
-	for _, btn := range []string{"刷新环境", "开启工作区会话", "停止会话", "批准待审操作", "新建评测", "推进至待验收"} {
+	if err := tester.Click("刷新环境"); err != nil {
+		t.Fatalf("agents click 刷新环境: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("agent-detail-tab-ops"); err != nil {
+		t.Fatalf("agents click agent-detail-tab-ops: %v", err)
+	}
+	tester.Frame()
+	for _, btn := range []string{"开启工作区会话", "停止会话", "批准待审操作", "新建评测", "推进至待验收"} {
 		if err := tester.Click(btn); err != nil {
 			t.Fatalf("agents click %q: %v", btn, err)
 		}
@@ -302,7 +310,7 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 
 	// 2. Media view RPCs: voice.moss.verify, media.image.create, media.speech.create, library.item.add
 	sh.Route = shell.RouteMedia
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	clickMedia := func(btn string) {
 		t.Helper()
@@ -344,7 +352,7 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 
 	// 3. DevTools RPC Diagnostics tab: debug.snapshot, debug.bundle.export, agent.validate, attachment.create, attachment.file, media.input.create
 	sh.Route = shell.RouteDevTools
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Click("RPC Diagnostics"); err != nil {
 		t.Fatalf("devtools click RPC Diagnostics: %v", err)
@@ -385,19 +393,6 @@ func TestAgentsViewFilterToggleAndTemplateExpand(t *testing.T) {
 		t.Fatalf("expected 14 embedded templates, got %d", len(st.Templates()))
 	}
 
-	// Filter to Orchestrators only, then back to All.
-	if err := tester.Click("Role Orchestrators"); err != nil {
-		t.Fatalf("click Role Orchestrators: %v", err)
-	}
-	tester.Frame()
-	if st.RoleFilter() != "orchestrator" {
-		t.Fatalf("expected roleFilter=orchestrator, got %q", st.RoleFilter())
-	}
-	if err := tester.Click("Role All"); err != nil {
-		t.Fatalf("click Role All: %v", err)
-	}
-	tester.Frame()
-
 	// Toggle worker-claude enabled -> fires agent.update RPC.
 	if err := tester.Click("Toggle Agent worker-claude"); err != nil {
 		t.Fatalf("click Toggle Agent worker-claude: %v", err)
@@ -418,7 +413,7 @@ func TestAgentsViewFilterToggleAndTemplateExpand(t *testing.T) {
 
 	// Narrow via search so the matching template card sits near the top of the viewport, then adopt it.
 	st.Search.Set("系统架构师")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Click("Adopt Template architect"); err != nil {
 		t.Fatalf("click Adopt Template architect: %v", err)
@@ -430,7 +425,7 @@ func TestAgentsViewFilterToggleAndTemplateExpand(t *testing.T) {
 
 	// Clear search and expand Unavailable Runtimes.
 	st.Search.Set("")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Click("Toggle Unavailable Runtimes"); err != nil {
 		t.Fatalf("click Toggle Unavailable Runtimes: %v", err)
@@ -458,7 +453,7 @@ func TestRenderDashboardRuntimesAgentsShots1440x900(t *testing.T) {
 
 	for _, pg := range pages {
 		sh.Route = pg.route
-		sh.Bump()
+		sh.MarkDirty()
 		tester.Frame()
 		img := tester.Image()
 		if img == nil || img.Bounds().Dx() != 1440 || img.Bounds().Dy() != 900 {
@@ -482,7 +477,7 @@ func TestRenderDashboardRuntimesAgentsShots1440x900(t *testing.T) {
 	sh.SetTheme("dark")
 	for _, pg := range pages {
 		sh.Route = pg.route
-		sh.Bump()
+		sh.MarkDirty()
 		tester.Frame()
 		if tester.Image() == nil {
 			t.Fatalf("dark route %s produced nil image", pg.route)

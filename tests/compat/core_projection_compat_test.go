@@ -96,6 +96,46 @@ func TestCompatCoreSixSliceProjectionGoldens(t *testing.T) {
 			var allEffects []protocol.GameEffect
 			var problems []string
 
+			farmHooks := &core.FarmHooks{
+				OnSessionPhase: func(st *protocol.SpaceState, f *protocol.FactSessionPhaseChanged, wasWorking bool) {
+					if st.Plays == nil {
+						m := map[string]protocol.SessionPlay{}
+						st.Plays = &m
+					}
+					prev := game.PlayOf(st.Plays, f.Id)
+					play := prev
+					if f.Phase.Tag == protocol.PhaseKindWorking && f.Phase.Working != nil {
+						if wasWorking {
+							play = game.PlayedDoing(prev, f.At, f.Phase.Working.Doing.Action, f.Phase.Working.Doing.Label)
+						} else {
+							play = game.PlayedRun(prev, f.At)
+						}
+					}
+					(*st.Plays)[f.Id] = play
+				},
+				OnSessionUpsert: func(st *protocol.SpaceState, f *protocol.FactSessionChanged, existed bool) {
+					var play protocol.SessionPlay
+					if existed {
+						play = game.PlayOf(st.Plays, f.Session.Id)
+					} else {
+						others := make([]*protocol.Session, len(st.Sessions))
+						for j := range st.Sessions {
+							others[j] = &st.Sessions[j]
+						}
+						station := game.FreeStation(st.Plays, others, core.FarmOf(f.Session), nil)
+						play = game.EmptyPlay()
+						play.Station = station
+					}
+					if st.Plays == nil {
+						m := map[string]protocol.SessionPlay{}
+						st.Plays = &m
+					}
+					(*st.Plays)[f.Session.Id] = play
+				},
+				OnStation: game.Stationed,
+				EffectsOf: game.GameEffectsOf,
+			}
+
 			for i, fRaw := range folds {
 				fold := fRaw.(map[string]any)
 				factBytes, err := json.Marshal(fold["fact"])
@@ -111,7 +151,7 @@ func TestCompatCoreSixSliceProjectionGoldens(t *testing.T) {
 				var before protocol.SpaceState
 				_ = json.Unmarshal(beforeBytes, &before)
 
-				changed := core.Reduce(&state, &fact) != 0
+				changed := core.ReduceWith(&state, &fact, farmHooks) != 0
 				var effects []protocol.GameEffect
 				if changed {
 					effects = game.GameEffectsOf(&before, &fact)
@@ -133,7 +173,25 @@ func TestCompatCoreSixSliceProjectionGoldens(t *testing.T) {
 			if allEffects == nil {
 				allEffects = []protocol.GameEffect{}
 			}
-			bundle := core.SliceBundleOf(&state, allEffects, seq)
+			var farmProgress *protocol.Progress
+			if state.Progress != nil {
+				cp := core.CloneProgress(*state.Progress)
+				farmProgress = &cp
+			}
+			bundle := protocol.SliceBundle{
+				Seq:      seq,
+				Board:    core.BoardSliceOf(&state, seq),
+				Sessions: core.SessionsSliceOf(&state, seq),
+				Collab:   core.CollabSliceOf(&state, seq),
+				Inbox:    core.InboxSliceOf(&state, seq),
+				Ops:      core.OpsSliceOf(&state, seq),
+				Farm: protocol.FarmFrame{
+					Seq:      seq,
+					View:     game.ViewOfState(&state),
+					Progress: farmProgress,
+					Effects:  allEffects,
+				},
+			}
 			bundleAny := mustMarshalValue(t, &bundle)
 
 			wantFrame := goldenObj["frame"]

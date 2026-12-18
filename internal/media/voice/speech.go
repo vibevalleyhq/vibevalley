@@ -91,7 +91,7 @@ func StartSpeech(streams media.SpeechStreams, id string) (SpeechAudioState, erro
 				return &VoiceSessionError{Kind: ErrKindAudio, Cause: err}
 			}
 			defer lease.Release()
-			out := &nativeSpeechOutput{host: host}
+			out := newNativeSpeechOutput(host)
 			return playSpeechStream(pair.AbortCtx, claimed, out, func() {
 				speechSlot().WithState(func(s *SpeechAudioState) { s.Phase = SpeechAudioPhaseDraining })
 			})
@@ -128,33 +128,29 @@ func PreemptSpeechForCall(ctx context.Context) {
 	)
 }
 
-type speechOutput interface {
-	format(rate, channels uint32) error
-	queuedSeconds() (float64, error)
-	appendBytes(pcm []byte) error
+type speechOutput struct {
+	format        func(rate, channels uint32) error
+	queuedSeconds func() (float64, error)
+	appendBytes   func(pcm []byte) error
 }
 
-type nativeSpeechOutput struct {
-	host VoiceAudioHost
-}
-
-func (n *nativeSpeechOutput) format(rate, channels uint32) error {
-	return n.host.StartPCM(PcmFormat{SampleRate: rate, Channels: channels})
-}
-
-func (n *nativeSpeechOutput) queuedSeconds() (float64, error) {
-	sec := n.host.QueuedSeconds()
-	if sec < 0 {
-		return 0, &AudioDeviceError{Kind: AudioDeviceErrorOutputStopped}
+func newNativeSpeechOutput(host *EngineAudioHost) *speechOutput {
+	return &speechOutput{
+		format: func(rate, channels uint32) error {
+			return host.StartPCM(PcmFormat{SampleRate: rate, Channels: channels})
+		},
+		queuedSeconds: func() (float64, error) {
+			sec := host.QueuedSeconds()
+			if sec < 0 {
+				return 0, &AudioDeviceError{Kind: AudioDeviceErrorOutputStopped}
+			}
+			return sec, nil
+		},
+		appendBytes: host.AppendBytes,
 	}
-	return sec, nil
 }
 
-func (n *nativeSpeechOutput) appendBytes(pcm []byte) error {
-	return n.host.AppendBytes(pcm)
-}
-
-func waitSpeechCapacity(ctx context.Context, out speechOutput, seconds float64) (bool, error) {
+func waitSpeechCapacity(ctx context.Context, out *speechOutput, seconds float64) (bool, error) {
 	for {
 		q, err := out.queuedSeconds()
 		if err != nil {
@@ -173,7 +169,7 @@ func waitSpeechCapacity(ctx context.Context, out speechOutput, seconds float64) 
 	}
 }
 
-func playSpeechStream(ctx context.Context, claim *media.SpeechClaim, out speechOutput, onDraining func()) error {
+func playSpeechStream(ctx context.Context, claim *media.SpeechClaim, out *speechOutput, onDraining func()) error {
 	defer func() {
 		if claim != nil && claim.Gone != nil {
 			claim.Gone()

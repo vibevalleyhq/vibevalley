@@ -160,7 +160,7 @@ func TestChannelChatUIRightPanelsThreadPinsSearchAndInfo(t *testing.T) {
 	wb.Channels.OpenChannelPanel(sh, pageschannels.ChannelPanelThread, &root)
 	tester.Frame()
 	wb.Channels.ThreadReplyDraft().Set("已确认 150ms 阈值")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Click("channel-thread-reply-send"); err != nil {
 		t.Fatalf("click channel-thread-reply-send: %v", err)
@@ -181,7 +181,7 @@ func TestChannelChatUIRightPanelsThreadPinsSearchAndInfo(t *testing.T) {
 	wb.Channels.OpenChannelPanel(sh, pageschannels.ChannelPanelSearch, nil)
 	tester.Frame()
 	wb.Channels.SearchQuery().Set("gateway")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Click("channel-search-panel-submit"); err != nil {
 		t.Fatalf("click channel-search-panel-submit: %v", err)
@@ -230,19 +230,19 @@ func TestChannelChatUIComposerAutocompleteMentionAndHashRef(t *testing.T) {
 
 	// Type @ -> autocomplete menu renders and inserts picked mention.
 	wb.Channels.ChannelDraft.Set("请 @")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Click("composer-ac-0"); err != nil {
 		t.Fatalf("click composer-ac-0 for @: %v", err)
 	}
 	tester.Frame()
-	if !strings.Contains(wb.Channels.ChannelDraft.Get(), "@全能主助手") {
-		t.Fatalf("expected @全能主助手 inserted, got %q", wb.Channels.ChannelDraft.Get())
+	if !strings.Contains(wb.Channels.ChannelDraft.Get(), "@laozhou") {
+		t.Fatalf("expected @laozhou inserted, got %q", wb.Channels.ChannelDraft.Get())
 	}
 
 	// Type # -> issue ref autocomplete menu renders and inserts #N.
 	wb.Channels.ChannelDraft.Set("关联 #")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Click("composer-ac-0"); err != nil {
 		t.Fatalf("click composer-ac-0 for #: %v", err)
@@ -314,9 +314,9 @@ func TestChannelChatUIInlineIssueChipNavigation(t *testing.T) {
 }
 
 func TestChannelChatUIBuildCandidatesIncludesEveryoneForMultiSession(t *testing.T) {
-	cands := pageschannels.BuildChannelMentionCandidates([]protocol.SessionView{
-		{Id: "s1", Name: "沈括", Runtime: "codex"},
-		{Id: "s2", Name: "林徽", Runtime: "claude"},
+	cands := pageschannels.BuildChannelMentionCandidates([]protocol.Agent{
+		{Id: "s1", Code: "shenkuo", Name: "沈括", Runtime: "codex", Enabled: true},
+		{Id: "s2", Code: "linhui", Name: "林徽", Runtime: "claude", Enabled: true},
 	})
 	foundEveryone := false
 	for _, c := range cands {
@@ -326,7 +326,7 @@ func TestChannelChatUIBuildCandidatesIncludesEveryoneForMultiSession(t *testing.
 		}
 	}
 	if !foundEveryone {
-		t.Fatalf("expected @everyone candidate when >1 sessions exist: %+v", cands)
+		t.Fatalf("expected @everyone candidate when >1 teammates exist: %+v", cands)
 	}
 }
 
@@ -367,7 +367,7 @@ func TestChannelChatUIFloatingHoverToolbarActionsAndInlineEdit(t *testing.T) {
 
 	// Activate floating toolbar on message row (simulates hover/active state).
 	wb.Channels.SetActiveMessage(sh, msgID)
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 
 	// #019: Primary hover pill exposes ONLY 4 high-frequency icons (React, Thread, Share, More);
@@ -433,7 +433,7 @@ func TestChannelChatUIFloatingHoverToolbarActionsAndInlineEdit(t *testing.T) {
 	}
 	tester.Frame()
 	wb.Channels.EditMessageDraft().Set("Updated message body")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Click("msg-edit-save-" + string(msgID)); err != nil {
 		t.Fatalf("click msg-edit-save: %v", err)
@@ -527,7 +527,7 @@ func TestChannelChatUIComposerUnifiedToolbarButtons(t *testing.T) {
 	}
 
 	wb.Channels.ChannelDraft.Set("help")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Click("channel-composer-command"); err != nil {
 		t.Fatalf("click channel-composer-command: %v", err)
@@ -834,7 +834,7 @@ func TestChannelUXCronSoftDeleteUndoAndAutoCommit(t *testing.T) {
 	tester.Frame()
 
 	wb.Channels.SetTab("crons")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 
 	// Click Delete -> immediately removed from active crons, Undo Toast pushed, RPC delayed.
@@ -915,7 +915,7 @@ func TestChannelUXInitialLoadingSkeletonAndEmptyStates(t *testing.T) {
 		t.Fatalf("expected channel-search-hints when search query is empty (#080)")
 	}
 	wb.Channels.SearchQuery().Set("nonexistent-xyz-token")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if _, ok := tester.Find("channel-search-empty"); !ok {
 		t.Fatalf("expected channel-search-empty on zero search matches (#080)")
@@ -931,14 +931,15 @@ func TestChannelUXInitialLoadingSkeletonAndEmptyStates(t *testing.T) {
 
 func TestChannelUXContextPlaceholderPromoteAndBacklogBanner(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	orch := "orchestrator"
+	members := []string{"user:self", "agent:laozhou"}
 	repo := "vibevalley"
 
-	// #090: Context-aware placeholder shows channel, repo, and responder.
+	// #090: Context-aware placeholder shows channel, repo, and responder when 1 teammate is in channel.
 	ph := pageschannels.BuildComposerPlaceholder(sh, pageschannels.TimelineSnapshot{
-		DisplayName: "general",
-		RepoName:    repo,
-		ActiveCh:    &protocol.Channel{Id: "general", Type: protocol.ChannelTypeChannel, Orchestrator: &orch},
+		DisplayName:   "general",
+		RepoName:      repo,
+		ActiveCh:      &protocol.Channel{Id: "general", Type: protocol.ChannelTypeChannel, Members: &members},
+		ChannelAgents: []protocol.Agent{{Id: "laozhou", Code: "laozhou", Name: "老周", Enabled: true}},
 	})
 	if !strings.Contains(ph, "#general") || !strings.Contains(ph, "vibevalley") || !strings.Contains(ph, "@") {
 		t.Fatalf("expected context-aware placeholder with channel+repo+responder, got %q", ph)
@@ -999,7 +1000,7 @@ func TestChannelUXContextPlaceholderPromoteAndBacklogBanner(t *testing.T) {
 	stub.bundle.Collab.Seq++
 	stub.mu.Unlock()
 	_ = sh.Bridge.AttachEmbedded(stub)
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Click("channel-backlog-autoclean-btn"); err != nil {
 		t.Fatalf("click channel-backlog-autoclean-btn: %v", err)

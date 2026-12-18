@@ -8,6 +8,7 @@ import (
 	mymd "github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/charts"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/widgets"
 	genuikit "vibevalley.dev/vibevalley/pkg/genui"
@@ -138,237 +139,264 @@ func renderNode(
 	k := node.Kind
 	switch k.Kind {
 	case genuikit.KindStack:
-		gap := max(k.Gap, 0)
-		align := styleAlign(k.Align)
-		if k.Direction == genuikit.StackHorizontal {
-			myui.Row().Style(style.Gap(gap), style.Wrap(true), style.Align(align)).Children(func() {
-				for _, ch := range k.Children {
-					renderNode(p, ch, updater, renderMD, width)
-				}
-			})
-		} else {
-			myui.Column().Style(style.Gap(gap), style.Align(align)).Children(func() {
-				for _, ch := range k.Children {
-					renderNode(p, ch, updater, renderMD, width)
-				}
-			})
-		}
-
+		renderGenuiStack(p, k, updater, renderMD, width)
 	case genuikit.KindGrid:
-		cols := max(1, int(k.Columns))
-		gap := max(k.Gap, 0)
-		colW := max(float32(80), (width-gap*float32(cols-1))/float32(cols))
-		myui.Column().Style(style.Gap(gap)).Children(func() {
-			for i := 0; i < len(k.Children); i += cols {
-				end := min(i+cols, len(k.Children))
-				chunk := k.Children[i:end]
-				myui.Row().Style(style.Gap(gap)).Children(func() {
-					for _, ch := range chunk {
-						child := ch
-						myui.Column().Style(style.Grow(1)).Children(func() {
-							renderNode(p, child, updater, renderMD, colW)
-						})
-					}
-					for j := len(chunk); j < cols; j++ {
-						myui.Box().Style(style.Grow(1))
-					}
-				})
-			}
-		})
-
+		renderGenuiGrid(p, k, updater, renderMD, width)
 	case genuikit.KindCard:
-		title, subtitle := "", ""
-		if k.Title != nil {
-			title = *k.Title
-		}
-		if k.Subtitle != nil {
-			subtitle = *k.Subtitle
-		}
-		innerW := max(float32(100), width-24)
-		design.CardBox(title, subtitle, p, func() {
-			for _, ch := range k.Children {
-				renderNode(p, ch, updater, renderMD, innerW)
-			}
-		})
-
+		renderGenuiCard(p, k, updater, renderMD, width)
 	case genuikit.KindTabs:
-		choices := make([]design.PillChoice, len(k.Tabs))
-		activeID := k.ActiveTab
-		var active *genuikit.ResolvedTab
-		for i, tab := range k.Tabs {
-			choices[i] = design.PillChoice{ID: tab.ID, Label: tab.Label}
-			if active == nil && (tab.Active || tab.ID == k.ActiveTab) {
-				active = &k.Tabs[i]
-				activeID = tab.ID
-			}
-		}
-		if active == nil && len(k.Tabs) > 0 {
-			active = &k.Tabs[0]
-			activeID = active.ID
-		}
-		bindKey := k.Bind
-		design.PillTabs(choices, activeID, func(tabID string) {
-			updater(bindKey, genuikit.TextValue(tabID))
-		}, p, func() {
-			if active != nil {
-				myui.Column().Style(style.Gap(8)).Children(func() {
-					for _, ch := range active.Children {
-						renderNode(p, ch, updater, renderMD, width)
-					}
-				})
-			}
-		})
-
+		renderGenuiTabs(p, k, updater, renderMD, width)
 	case genuikit.KindDivider:
-		lbl := ""
-		if k.LabelOpt != nil {
-			lbl = *k.LabelOpt
-		}
-		design.LabeledDivider(lbl, p)
-
+		design.LabeledDivider(optStrVal(k.LabelOpt), p)
 	case genuikit.KindText:
-		design.Text(k.ValueText, design.RoleBody, p,
-			style.FontSize(textSizePt(k.Size)),
-			style.TextColor(toneColor(k.Tone, p)),
-		)
-
+		design.Text(k.ValueText, design.RoleBody, p, style.FontSize(textSizePt(k.Size)), style.TextColor(toneColor(k.Tone, p)))
 	case genuikit.KindMarkdown:
-		if renderMD != nil {
-			renderMD(p, k.Text, width)
-		} else {
-			mymd.View(k.Text, widgets.PapertrailsMarkdownOptions(p))
-		}
-
+		renderGenuiMarkdown(p, k.Text, renderMD, width)
 	case genuikit.KindMetric:
-		delta := ""
-		if k.Delta != nil {
-			delta = *k.Delta
-		}
-		design.MetricCard(design.MetricCardOptions{
-			Label: k.Label,
-			Value: k.ValueText,
-			Delta: delta,
-		}, p)
-
+		design.MetricCard(design.MetricCardOptions{Label: k.Label, Value: k.ValueText, Delta: optStrVal(k.Delta)}, p)
 	case genuikit.KindBadge:
-		bg, fg := badgeColors(k.Tone, p)
-		myui.Box().Style(
-			style.PaddingX(8),
-			style.PaddingY(2),
-			style.Radius(999),
-			style.Background(bg),
-		).Children(func() {
-			design.Text(k.Label, design.RoleCaption, p, style.TextColor(fg), style.NoWrap(true))
-		})
-
+		renderGenuiBadge(p, k)
 	case genuikit.KindProgress:
-		lbl := ""
-		if k.LabelOpt != nil {
-			lbl = *k.LabelOpt
-		}
-		design.ProgressCard(lbl, k.Ratio, p)
-
+		design.ProgressCard(optStrVal(k.LabelOpt), k.Ratio, p)
 	case genuikit.KindCallout:
-		title := ""
-		if k.Title != nil {
-			title = *k.Title
-		}
-		design.CalloutCard(mapCalloutTone(k.CalloutKind), title, k.Body, p)
-
+		design.CalloutCard(mapCalloutTone(k.CalloutKind), optStrVal(k.Title), k.Body, p)
 	case genuikit.KindTable:
-		cols := make([]design.TableColumn, len(k.TableColumns))
-		for i, c := range k.TableColumns {
-			cols[i] = design.TableColumn{Label: c.Label, Align: textAlign(c.Align)}
-		}
-		rows := make([][]string, len(k.TableRows))
-		for i, r := range k.TableRows {
-			rows[i] = r.Cells
-		}
-		design.DataTable(cols, rows, p)
-
+		renderGenuiTable(p, k)
 	case genuikit.KindSlider:
-		step := k.Step
-		if step <= 0 || math.IsInf(step, 0) || math.IsNaN(step) {
-			step = 1
-		}
-		cur := k.NumValue
-		lo, hi := k.Min, k.Max
-		displayVal := widgets.FormatCleanNumber(cur)
-		if k.Unit != nil && *k.Unit != "" {
-			displayVal += " " + *k.Unit
-		}
-		bindKey := k.Bind
-		decVal := snapClamped(cur-step, lo, hi, step)
-		incVal := snapClamped(cur+step, lo, hi, step)
+		renderGenuiSlider(p, k, updater)
+	case genuikit.KindSwitch:
+		renderGenuiSwitch(k, updater)
+	case genuikit.KindSelect:
+		renderGenuiSelect(p, k, updater)
+	case genuikit.KindChart:
+		renderGenuiChart(p, k, width)
+	case genuikit.KindDiagram:
+		charts.DiagramCard(p, k.Source, width, nil)
+	case genuikit.KindCanvas:
+		charts.CanvasCard(p, k.Data, width)
+	case genuikit.KindCodeBlock:
+		widgets.CodeBlock(p, widgets.CodeBlockOptions{Language: optStrVal(k.Language), Code: k.Code, ShowLineNumbers: true})
+	}
+}
 
-		myui.Column().Style(style.Gap(4)).Children(func() {
-			myui.Row().Style(style.Gap(8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-				design.Text(k.Label, design.RoleBody, p, style.FontSize(12.5))
-				myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-					design.PillButton("-", p.Page, p.Line, p.Muted, func() {
-						updater(bindKey, genuikit.MustNumberValue(decVal))
-					})
-					design.Text(displayVal, design.RoleMuted, p, style.NoWrap(true))
-					design.PillButton("+", p.Page, p.Line, p.Muted, func() {
-						updater(bindKey, genuikit.MustNumberValue(incVal))
-					})
+func optStrVal(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+func renderGenuiStack(
+	p design.Palette,
+	k genuikit.ResolvedNodeKind,
+	updater func(key string, val genuikit.StateValue),
+	renderMD func(p design.Palette, source string, width float32),
+	width float32,
+) {
+	gap := max(k.Gap, 0)
+	align := styleAlign(k.Align)
+	renderKids := func() {
+		for _, ch := range k.Children {
+			renderNode(p, ch, updater, renderMD, width)
+		}
+	}
+	if k.Direction == genuikit.StackHorizontal {
+		myui.Row().Style(style.Gap(gap), style.Wrap(true), style.Align(align)).Children(renderKids)
+		return
+	}
+	myui.Column().Style(style.Gap(gap), style.Align(align)).Children(renderKids)
+}
+
+func renderGenuiGrid(
+	p design.Palette,
+	k genuikit.ResolvedNodeKind,
+	updater func(key string, val genuikit.StateValue),
+	renderMD func(p design.Palette, source string, width float32),
+	width float32,
+) {
+	cols := max(1, int(k.Columns))
+	gap := max(k.Gap, 0)
+	colW := max(float32(80), (width-gap*float32(cols-1))/float32(cols))
+	myui.Column().Style(style.Gap(gap)).Children(func() {
+		for i := 0; i < len(k.Children); i += cols {
+			chunk := k.Children[i:min(i+cols, len(k.Children))]
+			renderGenuiGridRow(p, chunk, cols, gap, colW, updater, renderMD)
+		}
+	})
+}
+
+func renderGenuiGridRow(
+	p design.Palette,
+	chunk []genuikit.ResolvedNode,
+	cols int,
+	gap, colW float32,
+	updater func(key string, val genuikit.StateValue),
+	renderMD func(p design.Palette, source string, width float32),
+) {
+	myui.Row().Style(style.Gap(gap)).Children(func() {
+		for _, ch := range chunk {
+			child := ch
+			myui.Column().Style(style.Grow(1)).Children(func() {
+				renderNode(p, child, updater, renderMD, colW)
+			})
+		}
+		for range cols - len(chunk) {
+			myui.Box().Style(style.Grow(1))
+		}
+	})
+}
+
+func renderGenuiCard(
+	p design.Palette,
+	k genuikit.ResolvedNodeKind,
+	updater func(key string, val genuikit.StateValue),
+	renderMD func(p design.Palette, source string, width float32),
+	width float32,
+) {
+	innerW := max(float32(100), width-24)
+	design.CardBox(optStrVal(k.Title), optStrVal(k.Subtitle), p, func() {
+		for _, ch := range k.Children {
+			renderNode(p, ch, updater, renderMD, innerW)
+		}
+	})
+}
+
+func renderGenuiTabs(
+	p design.Palette,
+	k genuikit.ResolvedNodeKind,
+	updater func(key string, val genuikit.StateValue),
+	renderMD func(p design.Palette, source string, width float32),
+	width float32,
+) {
+	choices, active, activeID := resolveGenuiTabs(k)
+	bindKey := k.Bind
+	design.PillTabs(choices, activeID, func(tabID string) {
+		updater(bindKey, genuikit.TextValue(tabID))
+	}, p, func() {
+		if active == nil {
+			return
+		}
+		myui.Column().Style(style.Gap(8)).Children(func() {
+			for _, ch := range active.Children {
+				renderNode(p, ch, updater, renderMD, width)
+			}
+		})
+	})
+}
+
+func resolveGenuiTabs(k genuikit.ResolvedNodeKind) ([]design.PillChoice, *genuikit.ResolvedTab, string) {
+	choices := make([]design.PillChoice, len(k.Tabs))
+	activeID := k.ActiveTab
+	var active *genuikit.ResolvedTab
+	for i, tab := range k.Tabs {
+		choices[i] = design.PillChoice{ID: tab.ID, Label: tab.Label}
+		if active == nil && (tab.Active || tab.ID == k.ActiveTab) {
+			active = &k.Tabs[i]
+			activeID = tab.ID
+		}
+	}
+	if active == nil && len(k.Tabs) > 0 {
+		active = &k.Tabs[0]
+		activeID = active.ID
+	}
+	return choices, active, activeID
+}
+
+func renderGenuiMarkdown(p design.Palette, text string, renderMD func(p design.Palette, source string, width float32), width float32) {
+	if renderMD != nil {
+		renderMD(p, text, width)
+		return
+	}
+	mymd.View(text, widgets.PapertrailsMarkdownOptions(p))
+}
+
+func renderGenuiBadge(p design.Palette, k genuikit.ResolvedNodeKind) {
+	bg, fg := badgeColors(k.Tone, p)
+	myui.Box().Style(
+		style.PaddingX(8),
+		style.PaddingY(2),
+		style.Radius(999),
+		style.Background(bg),
+	).Children(func() {
+		design.Text(k.Label, design.RoleCaption, p, style.TextColor(fg), style.NoWrap(true))
+	})
+}
+
+func renderGenuiTable(p design.Palette, k genuikit.ResolvedNodeKind) {
+	cols := make([]design.TableColumn, len(k.TableColumns))
+	for i, c := range k.TableColumns {
+		cols[i] = design.TableColumn{Label: c.Label, Align: textAlign(c.Align)}
+	}
+	rows := make([][]string, len(k.TableRows))
+	for i, r := range k.TableRows {
+		rows[i] = r.Cells
+	}
+	design.DataTable(cols, rows, p)
+}
+
+func renderGenuiSlider(p design.Palette, k genuikit.ResolvedNodeKind, updater func(key string, val genuikit.StateValue)) {
+	step := k.Step
+	if step <= 0 || math.IsInf(step, 0) || math.IsNaN(step) {
+		step = 1
+	}
+	cur, lo, hi := k.NumValue, k.Min, k.Max
+	displayVal := widgets.FormatCleanNumber(cur)
+	if unit := optStrVal(k.Unit); unit != "" {
+		displayVal += " " + unit
+	}
+	bindKey := k.Bind
+	decVal := snapClamped(cur-step, lo, hi, step)
+	incVal := snapClamped(cur+step, lo, hi, step)
+
+	myui.Column().Style(style.Gap(4)).Children(func() {
+		myui.Row().Style(style.Gap(8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+			design.Text(k.Label, design.RoleBody, p, style.FontSize(12.5))
+			myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+				design.CompactIconButton("minus", "Decrease", design.CompactToneDefault, p).Label("-").OnClick(func() {
+					updater(bindKey, genuikit.MustNumberValue(decVal))
+				})
+				design.Text(displayVal, design.RoleMuted, p, style.NoWrap(true))
+				design.CompactIconButton("add", "Increase", design.CompactToneDefault, p).Label("+").OnClick(func() {
+					updater(bindKey, genuikit.MustNumberValue(incVal))
 				})
 			})
-			sig := myui.NewSignal(cur)
-			myui.StepSlider(sig, lo, hi, step).Label(k.Label).OnChange(func() {
-				updater(bindKey, genuikit.MustNumberValue(sig.Get()))
-			})
 		})
-
-	case genuikit.KindSwitch:
-		sig := myui.NewSignal(k.Checked)
-		bindKey := k.Bind
-		design.SwitchControl(sig, k.Label).OnChange(func() {
-			updater(bindKey, genuikit.BoolValue(sig.Get()))
+		sig := myui.NewSignal(cur)
+		myui.StepSlider(sig, lo, hi, step).Label(k.Label).OnChange(func() {
+			updater(bindKey, genuikit.MustNumberValue(sig.Get()))
 		})
+	})
+}
 
-	case genuikit.KindSelect:
-		choices := make([]design.PillChoice, len(k.Options))
-		for i, o := range k.Options {
-			choices[i] = design.PillChoice{ID: o.Value, Label: o.Label}
-		}
-		bindKey := k.Bind
-		design.PillSelect(k.Label, choices, k.Selected, func(val string) {
-			updater(bindKey, genuikit.TextValue(val))
-		}, p)
+func renderGenuiSwitch(k genuikit.ResolvedNodeKind, updater func(key string, val genuikit.StateValue)) {
+	sig := myui.NewSignal(k.Checked)
+	bindKey := k.Bind
+	design.SwitchControl(sig, k.Label).OnChange(func() {
+		updater(bindKey, genuikit.BoolValue(sig.Get()))
+	})
+}
 
-	case genuikit.KindChart:
-		if k.Chart == nil {
-			return
-		}
-		specJSON, gerr := k.Chart.ToChartSpecJSON()
-		if gerr != nil {
-			design.Text(gerr.Error(), design.RoleMuted, p, style.TextColor(p.Berry))
-			return
-		}
-		title := ""
-		if k.Chart.Title != nil {
-			title = *k.Chart.Title
-		}
-		widgets.ChartCard(p, specJSON, title, width)
-
-	case genuikit.KindDiagram:
-		widgets.DiagramCard(p, k.Source, width, nil)
-
-	case genuikit.KindCanvas:
-		widgets.CanvasCard(p, k.Data, width)
-
-	case genuikit.KindCodeBlock:
-		lang := ""
-		if k.Language != nil {
-			lang = *k.Language
-		}
-		widgets.CodeBlock(p, widgets.CodeBlockOptions{
-			Language:        lang,
-			Code:            k.Code,
-			ShowLineNumbers: true,
-		})
+func renderGenuiSelect(p design.Palette, k genuikit.ResolvedNodeKind, updater func(key string, val genuikit.StateValue)) {
+	choices := make([]design.PillChoice, len(k.Options))
+	for i, o := range k.Options {
+		choices[i] = design.PillChoice{ID: o.Value, Label: o.Label}
 	}
+	bindKey := k.Bind
+	design.PillSelect(k.Label, choices, k.Selected, func(val string) {
+		updater(bindKey, genuikit.TextValue(val))
+	}, p)
+}
+
+func renderGenuiChart(p design.Palette, k genuikit.ResolvedNodeKind, width float32) {
+	if k.Chart == nil {
+		return
+	}
+	specJSON, gerr := k.Chart.ToChartSpecJSON()
+	if gerr != nil {
+		design.Text(gerr.Error(), design.RoleMuted, p, style.TextColor(p.Berry))
+		return
+	}
+	charts.RenderChartJSONCard(p, specJSON, optStrVal(k.Chart.Title), width)
 }
 
 func styleAlign(a genuikit.Align) style.Alignment {

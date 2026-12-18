@@ -1,7 +1,8 @@
 package core
 
 import (
-	"vibevalley.dev/vibevalley/internal/game"
+	"slices"
+
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -175,7 +176,7 @@ func DeriveSingleIssue(target protocol.Issue, descendants []protocol.Issue, sess
 // ProjectBoard projects BoardSlice directly from BoardInput + LiveSnapshot.
 func ProjectBoard(input *BoardInput, live *LiveSnapshot, seq int64) protocol.BoardSlice {
 	shared := PrepareSharedContext(input.Issues, input.Sessions, live)
-	return ProjectBoardSharedOwned(&shared, input.Channels, input.Commits, input.Repos, input.EvaluatedAt, seq)
+	return ProjectBoardWithContext(&shared, input.Channels, input.Commits, input.Repos, input.EvaluatedAt, seq)
 }
 
 // ProjectSessions projects SessionsSlice directly from SessionInput + LiveSnapshot.
@@ -278,52 +279,7 @@ func ProjectOps(input *OpsInput, seq int64) protocol.OpsSlice {
 	}
 }
 
-// ProjectFarm projects FarmFrame directly from FarmInput + LiveSnapshot.
-func ProjectFarm(input *FarmInput, live *LiveSnapshot, seq int64) protocol.FarmFrame {
-	var liveSessions map[protocol.SessionId]LiveSessionOverlay
-	var plays *map[string]protocol.SessionPlay
-	var effects []protocol.GameEffect
-	if live != nil {
-		liveSessions = live.Sessions
-		if live.Plays != nil {
-			p := live.Plays
-			plays = &p
-		}
-		effects = make([]protocol.GameEffect, len(live.Effects))
-		copy(effects, live.Effects)
-	} else {
-		effects = []protocol.GameEffect{}
-	}
-	sessions := OverlaySessions(input.Sessions, liveSessions)
-	issues := DeriveIssues(input.Issues, sessions)
-	view := game.FarmViewOf(issues, sessions, plays, input.Commits, input.Progress)
-	var progCp *protocol.Progress
-	if input.Progress != nil {
-		cp := game.CloneProgress(*input.Progress)
-		progCp = &cp
-	}
-	return protocol.FarmFrame{
-		Seq:      seq,
-		View:     view,
-		Progress: progCp,
-		Effects:  effects,
-	}
-}
-
-// EmptySliceBundle projects an empty protocol.SliceBundle at seq.
-func EmptySliceBundle(seq int64) protocol.SliceBundle {
-	live := &LiveSnapshot{}
-	inboxIn := DefaultInboxInput()
-	return protocol.SliceBundle{
-		Seq:      seq,
-		Board:    ProjectBoard(&BoardInput{}, live, seq),
-		Sessions: ProjectSessions(&SessionInput{}, live, seq),
-		Collab:   ProjectCollab(&CollabInput{}, seq),
-		Inbox:    ProjectInbox(&inboxIn, live, seq),
-		Ops:      ProjectOps(&OpsInput{}, seq),
-		Farm:     ProjectFarm(&FarmInput{}, live, seq),
-	}
-}
+// EmptySliceBundle is built by internal/game to attach the Farm slice alongside core slices.
 
 // BoardSliceOf builds a BoardSlice from SpaceState at seq.
 func BoardSliceOf(state *protocol.SpaceState, seq int64) protocol.BoardSlice {
@@ -415,36 +371,6 @@ func OpsSliceOf(state *protocol.SpaceState, seq int64) protocol.OpsSlice {
 		Crons:        crons,
 		Media:        media,
 		MediaSummary: MediaSummaryOf(mediaSlice),
-	}
-}
-
-// FarmFrameOf builds a FarmFrame from SpaceState + effects at seq.
-func FarmFrameOf(state *protocol.SpaceState, effects []protocol.GameEffect, seq int64) protocol.FarmFrame {
-	var progress *protocol.Progress
-	if state.Progress != nil {
-		cp := game.CloneProgress(*state.Progress)
-		progress = &cp
-	}
-	eff := make([]protocol.GameEffect, len(effects))
-	copy(eff, effects)
-	return protocol.FarmFrame{
-		Seq:      seq,
-		View:     game.ViewOfState(state),
-		Progress: progress,
-		Effects:  eff,
-	}
-}
-
-// SliceBundleOf builds all 6 slices into a single SliceBundle at seq.
-func SliceBundleOf(state *protocol.SpaceState, effects []protocol.GameEffect, seq int64) protocol.SliceBundle {
-	return protocol.SliceBundle{
-		Seq:      seq,
-		Board:    BoardSliceOf(state, seq),
-		Sessions: SessionsSliceOf(state, seq),
-		Collab:   CollabSliceOf(state, seq),
-		Inbox:    InboxSliceOf(state, seq),
-		Ops:      OpsSliceOf(state, seq),
-		Farm:     FarmFrameOf(state, effects, seq),
 	}
 }
 
@@ -618,5 +544,284 @@ func MediaSummaryOf(media []protocol.MediaJob) protocol.MediaSummary {
 	return protocol.MediaSummary{
 		ActiveCount: int64(len(activeIds)),
 		ActiveIds:   activeIds,
+	}
+}
+
+func BlockedIssues(issue protocol.Issue, issues []protocol.Issue) []protocol.IssueId {
+	settled := make(map[string]bool)
+	for _, t := range issues {
+		if t.Status.IsClosed() {
+			settled[t.Id] = true
+		}
+	}
+	out := make([]protocol.IssueId, 0)
+	for _, id := range issue.BlockedBy {
+		if !settled[id] {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func issueMovesEqual(a, b []protocol.IssueMoveOption) bool {
+	return slices.Equal(a, b)
+}
+
+func issueStageEqual(a, b protocol.IssueStage) bool {
+	if a.State != b.State || !ptrEqual(a.Since, b.Since) {
+		return false
+	}
+	if (a.Stuck == nil) != (b.Stuck == nil) || (a.Stuck != nil && *a.Stuck != *b.Stuck) {
+		return false
+	}
+	if (a.Lead == nil) != (b.Lead == nil) || (a.Lead != nil && *a.Lead != *b.Lead) {
+		return false
+	}
+	if (a.Prompt == nil) != (b.Prompt == nil) || (a.Prompt != nil && *a.Prompt != *b.Prompt) {
+		return false
+	}
+	if len(a.Acts) != len(b.Acts) {
+		return false
+	}
+	for i := range a.Acts {
+		aa, ba := a.Acts[i], b.Acts[i]
+		if aa.Does != ba.Does || aa.Act != ba.Act {
+			return false
+		}
+		if (aa.Status == nil) != (ba.Status == nil) || (aa.Status != nil && *aa.Status != *ba.Status) {
+			return false
+		}
+		if (aa.Words == nil) != (ba.Words == nil) || (aa.Words != nil && *aa.Words != *ba.Words) {
+			return false
+		}
+	}
+	return true
+}
+
+// SharedProjectionContext holds overlaid sessions and derived issues reused across
+// Board and Sessions projections within a single StateFeed flush batch.
+type SharedProjectionContext struct {
+	OverlaidSessions []protocol.Session
+	DerivedIssues    []protocol.Issue
+}
+
+// PrepareSharedContext builds a SharedProjectionContext once for a flush batch without mutating inputs.
+func PrepareSharedContext(rawIssues []protocol.Issue, rawSessions []protocol.Session, live *LiveSnapshot) SharedProjectionContext {
+	var liveSessions map[protocol.SessionId]LiveSessionOverlay
+	if live != nil {
+		liveSessions = live.Sessions
+	}
+	overlaid := OverlaySessions(rawSessions, liveSessions)
+	derived := DeriveIssues(rawIssues, overlaid)
+	return SharedProjectionContext{
+		OverlaidSessions: overlaid,
+		DerivedIssues:    derived,
+	}
+}
+
+// PrepareSharedContextOwned builds a SharedProjectionContext taking ownership of freshly-loaded
+// rawIssues and rawSessions slices. It mutates rawIssues in place (retain + sort + derive statuses)
+// and only clones sessions that have an active LiveSessionOverlay, avoiding 2x-3x redundant deep
+// cloning across multi-slice StateFeed flushes.
+func PrepareSharedContextOwned(rawIssues []protocol.Issue, rawSessions []protocol.Session, live *LiveSnapshot) SharedProjectionContext {
+	var liveSessions map[protocol.SessionId]LiveSessionOverlay
+	if live != nil {
+		liveSessions = live.Sessions
+	}
+	sessions := rawSessions
+	if len(liveSessions) > 0 {
+		for i := range sessions {
+			if ov, ok := liveSessions[sessions[i].Id]; ok {
+				sessions[i] = overlaySession(sessions[i], ov)
+			}
+		}
+	}
+	retainRecentClosedAndSort(&rawIssues)
+	applyIssueStatuses(rawIssues, sessions)
+	return SharedProjectionContext{
+		OverlaidSessions: sessions,
+		DerivedIssues:    rawIssues,
+	}
+}
+
+// ProjectBoardWithContext projects BoardSlice taking ownership of shared.DerivedIssues
+// without performing a second deep-clone pass over every issue.
+func ProjectBoardWithContext(
+	shared *SharedProjectionContext,
+	channels []protocol.Channel,
+	commits *protocol.CommitCount,
+	repos []RepoHealthInput,
+	evaluatedAt *int64,
+	seq int64,
+) protocol.BoardSlice {
+	summary := BoardSummaryOf(shared.DerivedIssues, shared.OverlaidSessions, channels, evaluatedAt)
+	repoHealth := []protocol.RepoHealth{}
+	if len(repos) > 0 {
+		var evalMs int64
+		if evaluatedAt != nil {
+			evalMs = *evaluatedAt
+		}
+		repoHealth = AssessReposHealth(repos, shared.DerivedIssues, nil, evalMs)
+	}
+	issues := shared.DerivedIssues
+	if issues == nil {
+		issues = []protocol.Issue{}
+	}
+	var commitsCp *protocol.CommitCount
+	if commits != nil {
+		cp := cloneCommitCount(*commits)
+		commitsCp = &cp
+	}
+	return protocol.BoardSlice{
+		Seq:          seq,
+		Issues:       issues,
+		BoardSummary: summary,
+		Commits:      commitsCp,
+		RepoHealth:   repoHealth,
+	}
+}
+
+// ProjectLiveSessionView projects a persisted protocol.Session into a SessionsSlice SessionView
+// for the live StateFeed Projector.
+//
+// Unlike SessionViewOf (which derives Issue/Repo/Telemetry from an in-memory SpaceState reducer
+// and localized phaseWords/sharedActionText for golden fixtures), ProjectLiveSessionView preserves
+// raw wire PhaseText/ActionText tags, verbatim Telemetry, non-nil Bindings, and full multi-repository
+// and ProjectId bindings directly from the session row.
+func ProjectLiveSessionView(s protocol.Session) protocol.SessionView {
+	pv := protocol.PhaseView{Tag: s.Phase.Tag}
+	switch s.Phase.Tag {
+	case protocol.PhaseKindWorking:
+		if s.Phase.Working != nil {
+			pv.Working = &protocol.PhaseWorkingView{
+				Since:      s.Phase.Working.Since,
+				QuietSince: s.Phase.Working.QuietSince,
+				Retry:      s.Phase.Working.Retry,
+				Doing: protocol.DoingView{
+					Action:     s.Phase.Working.Doing.Action,
+					Label:      s.Phase.Working.Doing.Label,
+					ActionText: string(s.Phase.Working.Doing.Action),
+				},
+			}
+		}
+	case protocol.PhaseKindDone:
+		pv.Done = &protocol.PhaseDone{}
+	case protocol.PhaseKindFailed:
+		pv.Failed = &protocol.PhaseFailed{}
+	case protocol.PhaseKindClosed:
+		pv.Closed = s.Phase.Closed
+	default:
+		pv.Tag = protocol.PhaseKindResting
+		pv.Resting = &protocol.PhaseResting{}
+	}
+	v := protocol.SessionView{
+		Id:              s.Id,
+		Controller:      s.Controller,
+		Role:            s.Role,
+		Subject:         s.Subject,
+		Mode:            s.Mode,
+		Name:            s.Name,
+		Profile:         s.Profile,
+		Runtime:         s.Runtime,
+		Brief:           s.Brief,
+		Cwd:             s.Cwd,
+		Policy:          s.Policy,
+		Bindings:        protocol.NonNilSlice(s.Bindings),
+		HiredAt:         s.HiredAt,
+		Runs:            s.Runs,
+		LastRun:         s.LastRun,
+		Spent:           s.Spent,
+		Subagents:       s.Subagents,
+		ToolConnections: s.ToolConnections,
+		Telemetry:       s.Telemetry,
+		Machine:         s.Machine,
+		Phase:           pv,
+		PhaseText:       string(pv.Tag),
+		FreeUser:        s.Controller == protocol.SessionControllerUser,
+	}
+	if pid, ok := s.ProjectId(); ok {
+		v.ProjectId = &pid
+	}
+	if repos := s.Repositories(); len(repos) > 0 {
+		v.Repositories = repos
+		r0 := repos[0]
+		v.Repo = &r0
+	}
+	if s.Subject != nil {
+		switch s.Subject.Kind {
+		case protocol.SessionSubjectKindIssue:
+			id := s.Subject.Id
+			v.Issue = &id
+		case protocol.SessionSubjectKindChannel:
+			id := s.Subject.Id
+			v.Channel = &id
+		case protocol.SessionSubjectKindWorkspace:
+			if r := s.Subject.Repo; r != "" && v.Repo == nil {
+				v.Repo = &r
+			}
+		case protocol.SessionSubjectKindProject:
+			if id := s.Subject.Id; id != "" {
+				v.ProjectId = &id
+			}
+		case protocol.SessionSubjectKindOrchestrator:
+			v.Orchestrator = true
+		}
+	}
+	return v
+}
+
+// ProjectLiveSessionViews projects a slice of persisted sessions in order for SessionsSlice.
+func ProjectLiveSessionViews(sessions []protocol.Session) []protocol.SessionView {
+	views := make([]protocol.SessionView, len(sessions))
+	for i, s := range sessions {
+		views[i] = ProjectLiveSessionView(s)
+	}
+	return views
+}
+
+// ProjectOpsMediaSummary computes the online OpsSlice active media summary in input order.
+//
+// Unlike MediaSummaryOf (used by SpaceState golden reducers, which excludes understanding jobs),
+// ProjectOpsMediaSummary counts queued/generating/downloading file jobs AND queued/authorized/uploading/generating
+// understanding jobs as active in-flight operations.
+func ProjectOpsMediaSummary(jobs []protocol.MediaJob) protocol.MediaSummary {
+	activeIDs := make([]string, 0)
+	for _, j := range jobs {
+		id, phase := liveMediaJobIDAndPhase(j)
+		if isLiveOpsMediaPhaseActive(phase) {
+			activeIDs = append(activeIDs, id)
+		}
+	}
+	return protocol.MediaSummary{
+		ActiveCount: int64(len(activeIDs)),
+		ActiveIds:   activeIDs,
+	}
+}
+
+func liveMediaJobIDAndPhase(j protocol.MediaJob) (id, phase string) {
+	switch {
+	case j.Image != nil:
+		return j.Image.Id, string(j.Image.Phase)
+	case j.Understanding != nil:
+		return j.Understanding.Id, string(j.Understanding.Phase)
+	case j.Speech != nil:
+		return j.Speech.Id, string(j.Speech.Phase)
+	case j.Audio != nil:
+		return j.Audio.Id, string(j.Audio.Phase)
+	default:
+		return "", ""
+	}
+}
+
+func isLiveOpsMediaPhaseActive(phase string) bool {
+	switch phase {
+	case string(protocol.MediaPhaseQueued),
+		string(protocol.MediaPhaseGenerating),
+		string(protocol.MediaPhaseDownloading),
+		string(protocol.MediaUnderstandingPhaseAuthorized),
+		string(protocol.MediaUnderstandingPhaseUploading):
+		return true
+	default:
+		return false
 	}
 }

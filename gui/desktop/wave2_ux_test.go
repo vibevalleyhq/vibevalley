@@ -46,7 +46,7 @@ func TestVV065AndVV066QuickSwitcherAndComposerLayerStack(t *testing.T) {
 	})
 	st.ModelMenuSig.Set(true)
 	sh.Navigate(string(shell.RouteProjects))
-	st.Bump(sh)
+	st.MarkDirty(sh)
 	tester.Frame()
 	if !sh.Env.Layers.Contains("chat-model-popover") {
 		t.Fatalf("expected chat-model-popover registered in LayerStack")
@@ -70,7 +70,7 @@ func TestVV070ChannelAutocompleteEnterInsertsInsteadOfSending(t *testing.T) {
 
 	// Type "@" in channel composer; pressing Enter must complete the mention instead of calling channel.message.send.
 	wb.Channels.ChannelDraft.Set("@")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 
 	if _, ok := tester.Find("channel-composer-autocomplete"); !ok {
@@ -136,11 +136,11 @@ func TestDynamicIslandClickRoutingAcrossAllTargets(t *testing.T) {
 				Phase:   protocol.PhaseView{Tag: protocol.PhaseKindWorking},
 			},
 			{Id: "w17", Name: "Review", Runtime: "codex"},
-			{Id: "w18", Orchestrator: true, Profile: new("orchestrator")},
+			{Id: "w18", Orchestrator: true, Profile: new("laozhou")},
 		},
 	}
 	stub.bundle.Collab.Chat.Channels = append(stub.bundle.Collab.Chat.Channels, protocol.Channel{
-		Id: "dm_orchestrator", Title: "Assistant", Type: protocol.ChannelTypeDirect, Peer: new("agent:orchestrator"),
+		Id: "dm_laozhou", Title: "老周", Type: protocol.ChannelTypeDirect, Peer: new("agent:laozhou"),
 	})
 	stub.mu.Unlock()
 	if err := sh.Bridge.AttachEmbedded(stub); err != nil {
@@ -202,16 +202,15 @@ func TestDynamicIslandClickRoutingAcrossAllTargets(t *testing.T) {
 		t.Fatalf("expected channel session 'w16' click to route to /channels (general), got route=%s ch=%q", sh.Route, wb.Channels.SelectedChannel())
 	}
 
-	// Opening a run resets a previously selected terminal tab. Existing DMs require no write.
-	wb.Sessions.SessionTab = "terminal"
+	// Opening a run activates the exact session on /sessions. Existing DMs require no write.
 	sh.OpenIslandTarget("w17")
 	tester.Frame()
-	if sh.Route != shell.RouteSessions || wb.Sessions.SelectedSession() != "w17" || wb.Sessions.SessionTab != "trajectory" {
-		t.Fatalf("island did not activate the exact run: %s %s %s", sh.Route, wb.Sessions.SelectedSession(), wb.Sessions.SessionTab)
+	if sh.Route != shell.RouteSessions || wb.Sessions.SelectedSession() != "w17" {
+		t.Fatalf("island did not activate the exact run: %s %s", sh.Route, wb.Sessions.SelectedSession())
 	}
 	sh.OpenIslandTarget("w18")
 	tester.Frame()
-	if sh.Route != shell.RouteChannels || wb.Channels.SelectedChannel() != "dm_orchestrator" || slices.Contains(stub.CallOps(), protocol.EndpointChannelDirectCreate.Op()) {
+	if sh.Route != shell.RouteChannels || wb.Channels.SelectedChannel() != "dm_laozhou" || slices.Contains(stub.CallOps(), protocol.EndpointChannelDirectCreate.Op()) {
 		t.Fatalf("existing DM should have been selected without creating one: %s %s %v", sh.Route, wb.Channels.SelectedChannel(), stub.CallOps())
 	}
 

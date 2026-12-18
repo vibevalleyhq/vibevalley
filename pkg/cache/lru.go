@@ -1,14 +1,7 @@
 // Package cache provides pure-sync generic bounded in-memory caches:
 //   - LRU[K, V]: O(1) bounded LRU cache
-//   - ShardedLRU[K, V]: concurrent sharded O(1) LRU cache
 //   - ByteWeightedLRU[K, V] / SyncByteWeightedLRU[K, V]: entry- and byte-budgeted O(1) LRU cache
-//   - WeakCache[K, V]: GC-reclaimable weak-pointer cache using Go's weak.Pointer
 package cache
-
-import (
-	"hash/maphash"
-	"sync"
-)
 
 // CacheStats reports runtime hit, miss, and eviction counters.
 type CacheStats struct {
@@ -81,7 +74,7 @@ func (l *lruList[K, V]) moveToFront(node *lruNode[K, V]) {
 	l.pushFront(node)
 }
 
-// LRU is a bounded O(1) least-recently-used cache (not concurrency-safe; wrap in a mutex or use ShardedLRU).
+// LRU is a bounded O(1) least-recently-used cache (not concurrency-safe; wrap in a mutex).
 type LRU[K comparable, V any] struct {
 	lruList[K, V]
 	capacity  int
@@ -105,12 +98,6 @@ func NewLRU[K comparable, V any](capacity int) *LRU[K, V] {
 
 // Len returns the number of entries currently in the cache.
 func (c *LRU[K, V]) Len() int { return len(c.index) }
-
-// IsEmpty reports whether the cache holds zero entries.
-func (c *LRU[K, V]) IsEmpty() bool { return len(c.index) == 0 }
-
-// Cap returns the configured maximum entry capacity.
-func (c *LRU[K, V]) Cap() int { return c.capacity }
 
 // Clear removes all entries and resets statistics.
 func (c *LRU[K, V]) Clear() {
@@ -205,106 +192,4 @@ func (c *LRU[K, V]) evictLRU() {
 	c.unlink(victim)
 	delete(c.index, victim.key)
 	c.evictions++
-}
-
-type lruShard[K comparable, V any] struct {
-	mu  sync.Mutex
-	lru *LRU[K, V]
-}
-
-// ShardedLRU is a concurrency-safe sharded bounded LRU cache.
-type ShardedLRU[K comparable, V any] struct {
-	seed   maphash.Seed
-	shards []lruShard[K, V]
-}
-
-// NewShardedLRU creates a sharded LRU with total capacity >= 1 and shardCount >= 1.
-func NewShardedLRU[K comparable, V any](capacity, shardCount int) *ShardedLRU[K, V] {
-	if capacity < 1 {
-		capacity = 1
-	}
-	if shardCount < 1 {
-		shardCount = 1
-	}
-	if shardCount > capacity {
-		shardCount = capacity
-	}
-	base := capacity / shardCount
-	rem := capacity % shardCount
-	shards := make([]lruShard[K, V], shardCount)
-	for i := range shards {
-		shardCap := base
-		if i < rem {
-			shardCap++
-		}
-		shards[i].lru = NewLRU[K, V](shardCap)
-	}
-	return &ShardedLRU[K, V]{
-		seed:   maphash.MakeSeed(),
-		shards: shards,
-	}
-}
-
-func (s *ShardedLRU[K, V]) shardFor(key K) *lruShard[K, V] {
-	h := maphash.Comparable(s.seed, key)
-	return &s.shards[h%uint64(len(s.shards))]
-}
-
-// Get returns the cached value for key if present.
-func (s *ShardedLRU[K, V]) Get(key K) (V, bool) {
-	sh := s.shardFor(key)
-	sh.mu.Lock()
-	defer sh.mu.Unlock()
-	return sh.lru.Get(key)
-}
-
-// Peek returns the cached value without altering recency or counters.
-func (s *ShardedLRU[K, V]) Peek(key K) (V, bool) {
-	sh := s.shardFor(key)
-	sh.mu.Lock()
-	defer sh.mu.Unlock()
-	return sh.lru.Peek(key)
-}
-
-// Insert stores key->value, returning any replaced value and true.
-func (s *ShardedLRU[K, V]) Insert(key K, value V) (V, bool) {
-	sh := s.shardFor(key)
-	sh.mu.Lock()
-	defer sh.mu.Unlock()
-	return sh.lru.Insert(key, value)
-}
-
-// Remove deletes key, returning any removed value and true.
-func (s *ShardedLRU[K, V]) Remove(key K) (V, bool) {
-	sh := s.shardFor(key)
-	sh.mu.Lock()
-	defer sh.mu.Unlock()
-	return sh.lru.Remove(key)
-}
-
-// Clear empties all shards and resets counters.
-func (s *ShardedLRU[K, V]) Clear() {
-	for i := range s.shards {
-		sh := &s.shards[i]
-		sh.mu.Lock()
-		sh.lru.Clear()
-		sh.mu.Unlock()
-	}
-}
-
-// Stats aggregates counters across all shards.
-func (s *ShardedLRU[K, V]) Stats() CacheStats {
-	var total CacheStats
-	for i := range s.shards {
-		sh := &s.shards[i]
-		sh.mu.Lock()
-		st := sh.lru.Stats()
-		sh.mu.Unlock()
-		total.Entries += st.Entries
-		total.Capacity += st.Capacity
-		total.Hits += st.Hits
-		total.Misses += st.Misses
-		total.Evictions += st.Evictions
-	}
-	return total
 }

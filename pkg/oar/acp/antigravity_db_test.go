@@ -326,7 +326,7 @@ func TestReusesCachedReadonlyConnectionAndInvalidatesOnInodeChange(t *testing.T)
 }
 
 func encodeTestVarintField(fieldNo uint32, val uint64, out *[]byte) {
-	encodeTestVarint((uint64(fieldNo)<<3)|0, out)
+	encodeTestVarint(uint64(fieldNo)<<3, out) // wire type 0 (varint)
 	encodeTestVarint(val, out)
 }
 

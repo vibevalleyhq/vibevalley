@@ -10,6 +10,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 // CommandOutputLines is the number of output lines a command preview keeps (the tail; earlier lines are counted in HiddenLines).
@@ -91,7 +93,7 @@ func jsonBoolValue(raw json.RawMessage) (bool, bool) {
 func jsonInt64Value(raw json.RawMessage) (int64, bool) {
 	t := bytes.TrimSpace(raw)
 	// Match serde_json Value::as_i64 (exact integer token, no decimal point or exponent).
-	if len(t) == 0 || bytes.IndexAny(t, ".eE") >= 0 {
+	if len(t) == 0 || bytes.ContainsAny(t, ".eE") {
 		return 0, false
 	}
 	v, err := strconv.ParseInt(string(t), 10, 64)
@@ -316,27 +318,28 @@ func BuildToolPreview(tool *string, input *string, output *string, ok *bool) *To
 	}
 	kind, _ := obj.string("kind")
 	switch toolName {
-	case "Edit", "edit_file", "edit", "str_replace_based_edit_tool", "replace_file_content",
-		"MultiEdit", "multi_replace_file_content":
+	case "NotebookEdit":
+		return notebookPreview(obj)
+	case "BashOutput", "KillShell", "KillBash":
+		return shellPreview(obj, output, ok)
+	case "ExitPlanMode":
+		return planPreview(obj, output, ok)
+	}
+	switch sessionmodel.ClassifyToolName(toolName) {
+	case sessionmodel.ToolCategoryEdit:
 		if p := multiEditPreview(obj); p != nil {
 			return p
 		}
 		return editPreview(obj)
-	case "Write", "write_file", "write", "write_to_file", "create_file":
+	case sessionmodel.ToolCategoryWrite:
 		return writePreview(obj)
-	case "NotebookEdit":
-		return notebookPreview(obj)
-	case "Bash", "bash", "shell", "exec_command", "run_terminal_cmd", "run_command", "RunCommand", "execute":
+	case sessionmodel.ToolCategoryCommand:
 		return commandPreview(obj, output, ok)
-	case "BashOutput", "KillShell", "KillBash":
-		return shellPreview(obj, output, ok)
-	case "Task", "Agent":
+	case sessionmodel.ToolCategorySubagent:
 		return subagentPreview(obj)
-	case "ExitPlanMode":
-		return planPreview(obj, output, ok)
-	case "WebFetch", "web_fetch", "fetch", "read_url_content":
+	case sessionmodel.ToolCategoryWebFetch:
 		return webPreview(obj, output, ok, false)
-	case "WebSearch", "web_search", "webSearch", "search_web":
+	case sessionmodel.ToolCategoryWebSearch:
 		return webPreview(obj, output, ok, true)
 	default:
 		switch kind {

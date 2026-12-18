@@ -57,7 +57,7 @@ func TestProjectsCompanionTrajectoryWaterfallSubagentsAndInspector(t *testing.T)
 			},
 		},
 	})
-	s.Bump()
+	s.MarkDirty()
 
 	tt := myui.NewTester(s.View, 1280, 820)
 	defer tt.Close()

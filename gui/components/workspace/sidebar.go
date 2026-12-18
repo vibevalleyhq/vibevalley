@@ -1,9 +1,9 @@
 package workspace
 
 import (
-	"fmt"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -65,6 +65,12 @@ func renderSidebarHeader(p design.Palette, props SidebarProps) {
 	if mountOpen == nil {
 		mountOpen = myui.NewSignal(false)
 	}
+	watchSidebarMountOpen(mountOpen, props)
+	addBtn := renderSidebarHeaderBar(p, props, mountOpen)
+	renderSidebarMountPopover(p, props, addBtn, mountOpen)
+}
+
+func watchSidebarMountOpen(mountOpen *myui.Signal[bool], props SidebarProps) {
 	firstMountWatch := true
 	myui.Watch(mountOpen.Get, func(open, _ bool) {
 		if firstMountWatch {
@@ -77,7 +83,9 @@ func renderSidebarHeader(p design.Palette, props SidebarProps) {
 			props.OnCancelMount()
 		}
 	})
+}
 
+func renderSidebarHeaderBar(p design.Palette, props SidebarProps, mountOpen *myui.Signal[bool]) myui.Element {
 	var addBtn myui.Element
 	myui.Row().DragWindow().Style(style.Height(44), style.Width(style.Percent(100)), style.NoShrink(true), style.PaddingX(10), style.Gap(6), style.Align(style.Center), style.Justify(style.SpaceBetween), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line)).Children(func() {
 		myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
@@ -92,26 +100,7 @@ func renderSidebarHeader(p design.Palette, props SidebarProps) {
 		})
 		myui.Row().Style(style.Align(style.Center), style.Gap(2)).Children(func() {
 			myui.Dynamic(func() {
-				var hdr SidebarHeaderState
-				if props.ReadHeader != nil {
-					hdr = props.ReadHeader()
-				}
-				if hdr.RepoCount > 0 {
-					foldIcon := "collapseAll"
-					foldTip := locales.ProjectsCollapseAllRepos()
-					if !hdr.AnyExpanded {
-						foldIcon = "expandAll"
-						foldTip = locales.ProjectsExpandAllRepos()
-					}
-					next := !hdr.AnyExpanded
-					design.IconToggleButton(foldIcon, 13, foldTip, false, p).
-						Label("sidebar-fold-all").
-						OnClick(func() {
-							if props.OnFoldAll != nil {
-								props.OnFoldAll(next)
-							}
-						})
-				}
+				renderSidebarFoldButton(p, props)
 			})
 			design.IconToggleButton("refresh", 13, locales.ProjectsManageRefreshRepos(), false, p).
 				Label("sidebar-manage-repos").
@@ -120,48 +109,79 @@ func renderSidebarHeader(p design.Palette, props SidebarProps) {
 						props.OnRefreshRepos()
 					}
 				})
-			addBtn = myui.ButtonBase().
-				Label("sidebar-add-repo").
-				Tooltip(locales.ProjectsMountLocalRepo()).
-				Style(
-					style.Width(26),
-					style.Height(26),
-					style.NoShrink(true),
-					style.Align(style.Center),
-					style.Justify(style.Center),
-					style.Radius(design.DefaultRadii.MD),
-					style.BorderWidth(1),
-					style.BorderColor(style.Transparent),
-					style.Background(func() style.Color {
-						if mountOpen.Get() {
-							return p.Selected
-						}
-						return style.Transparent
-					}),
-					style.Cursor(style.CursorPointer),
-					style.Hover(style.Background(p.Hover)),
-					style.FocusVisible(style.BorderColor(p.Focus)),
-					style.Pressed(style.Opacity(0.86)),
-				).
-				OnClick(func() {
-					next := !mountOpen.Peek()
-					mountOpen.Set(next)
-					if props.MountOpenSig == nil && props.OnMountOpenChange == nil && props.OnToggleMountForm != nil {
-						props.OnToggleMountForm()
-					}
-				}).
-				Children(func() {
-					myui.Dynamic(func() {
-						col := p.Muted
-						if mountOpen.Get() {
-							col = p.Ink
-						}
-						design.Icon("add", 14, col)
-					})
-				})
+			addBtn = renderSidebarAddButton(p, props, mountOpen)
 		})
 	})
+	return addBtn
+}
 
+func renderSidebarFoldButton(p design.Palette, props SidebarProps) {
+	var hdr SidebarHeaderState
+	if props.ReadHeader != nil {
+		hdr = props.ReadHeader()
+	}
+	if hdr.RepoCount <= 0 {
+		return
+	}
+	foldIcon := "collapseAll"
+	foldTip := locales.ProjectsCollapseAllRepos()
+	if !hdr.AnyExpanded {
+		foldIcon = "expandAll"
+		foldTip = locales.ProjectsExpandAllRepos()
+	}
+	next := !hdr.AnyExpanded
+	design.IconToggleButton(foldIcon, 13, foldTip, false, p).
+		Label("sidebar-fold-all").
+		OnClick(func() {
+			if props.OnFoldAll != nil {
+				props.OnFoldAll(next)
+			}
+		})
+}
+
+func renderSidebarAddButton(p design.Palette, props SidebarProps, mountOpen *myui.Signal[bool]) myui.Element {
+	return myui.ButtonBase().
+		Label("sidebar-add-repo").
+		Tooltip(locales.ProjectsMountLocalRepo()).
+		Style(
+			style.Width(26),
+			style.Height(26),
+			style.NoShrink(true),
+			style.Align(style.Center),
+			style.Justify(style.Center),
+			style.Radius(design.DefaultRadii.MD),
+			style.BorderWidth(1),
+			style.BorderColor(style.Transparent),
+			style.Background(func() style.Color {
+				if mountOpen.Get() {
+					return p.Selected
+				}
+				return style.Transparent
+			}),
+			style.Cursor(style.CursorPointer),
+			style.Hover(style.Background(p.Hover)),
+			style.FocusVisible(style.BorderColor(p.Focus)),
+			style.Pressed(style.Opacity(0.86)),
+		).
+		OnClick(func() {
+			next := !mountOpen.Peek()
+			mountOpen.Set(next)
+			if props.MountOpenSig == nil && props.OnMountOpenChange == nil && props.OnToggleMountForm != nil {
+				props.OnToggleMountForm()
+			}
+		}).
+		Children(func() {
+			myui.Dynamic(func() {
+				col := p.Muted
+				if mountOpen.Get() {
+					col = p.Ink
+				}
+				design.Icon("add", 14, col)
+			})
+		})
+}
+
+func renderSidebarMountPopover(p design.Palette, props SidebarProps, addBtn myui.Element, mountOpen *myui.Signal[bool]) {
 	confirmMount := func() {
 		if props.OnConfirmMount == nil {
 			return
@@ -195,80 +215,88 @@ func renderSidebarHeader(p design.Palette, props SidebarProps) {
 				Label("projects-mount-form").
 				Style(style.Width(style.Percent(100)), style.Gap(10), style.Padding(4)).
 				Children(func() {
-					// 1. Create a lightweight logical Project (0 Repositories required).
 					if props.ProjectNameSig != nil && props.OnCreateProject != nil {
-						myui.Column().Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
-							design.Text(locales.ProjectsNewBlankProject(), design.RoleHeading, p)
-							design.Text(locales.ProjectsNoRepositoryRequired(), design.RoleMuted, p)
-							myui.Row().Style(style.Width(style.Percent(100)), style.Gap(6), style.Align(style.Center)).Children(func() {
-								inp := design.TextField(props.ProjectNameSig, locales.ProjectsProjectName(), p)
-								inp.Label("projects-create-name-input")
-								if props.MountPathSig == nil || strings.TrimSpace(props.MountPathSig.Peek()) == "" {
-									inp.AutoFocus()
-								}
-								inp.Style(style.Grow(1), style.MinWidth(0))
-								inp.OnSubmit(confirmCreateProject)
-								design.ActionButton(locales.ProjectsConfirmCreation(), design.ButtonSecondary, p).
-									Label("projects-create-confirm").
-									OnClick(confirmCreateProject)
-							})
-						})
+						renderCreateBlankProjectSection(p, props, confirmCreateProject)
 						design.Divider(p)
 					}
-
-					// 2. Mount an optional local Git Repository carrier.
-					myui.Column().Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
-						myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-							design.Text(locales.ProjectsMountLocalGitRepository(), design.RoleHeading, p)
-							design.CompactIconButton("folder", locales.ProjectsBrowseFolder(), design.CompactToneDefault, p).
-								Label("projects-pick-folder").
-								OnClick(func() {
-									if props.OnPickMountFolder != nil {
-										props.OnPickMountFolder()
-									}
-								})
-						})
-						if props.MountPathSig != nil {
-							inp := design.TextField(props.MountPathSig, locales.ProjectsAbsolutePathToRepo(), p)
-							inp.Style(style.Width(style.Percent(100)))
-							if strings.TrimSpace(props.MountPathSig.Peek()) != "" {
-								inp.AutoFocus()
-							}
-							inp.OnSubmit(confirmMount)
-						}
-						myui.Dynamic(func() {
-							var hdr SidebarHeaderState
-							if props.ReadHeader != nil {
-								hdr = props.ReadHeader()
-							}
-							if hdr.MountError != "" {
-								design.Text(hdr.MountError, design.RoleCaption, p, style.TextColor(p.Berry))
-							}
-						})
-						myui.Row().Style(style.Width(style.Percent(100)), style.Gap(6), style.Align(style.Center), style.Justify(style.End)).Children(func() {
-							// Keep the selected folder identifiable when the path exceeds the input width.
-							if props.MountPathSig != nil {
-								myui.DynamicOn(props.MountPathSig.Get, func(path string) {
-									if path = strings.TrimSpace(path); path != "" {
-										design.Ellipsis(filepath.Base(path), design.RoleMuted, p, style.Grow(1), style.MinWidth(0))
-									}
-								})
-							}
-							design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).OnClick(func() {
-								mountOpen.Set(false)
-								if props.OnCancelMount != nil {
-									props.OnCancelMount()
-								}
-							})
-							design.ActionButton(locales.ProjectsMount(), design.ButtonPrimary, p).
-								Key("projects-mount-confirm").
-								OnClick(confirmMount)
-						})
-					})
+					renderMountLocalRepoSection(p, props, mountOpen, confirmMount)
 				})
 		},
 		p,
 	)
+}
+
+func renderCreateBlankProjectSection(p design.Palette, props SidebarProps, onConfirm func()) {
+	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
+		design.Text(locales.ProjectsNewBlankProject(), design.RoleHeading, p)
+		design.Text(locales.ProjectsNoRepositoryRequired(), design.RoleMuted, p)
+		myui.Row().Style(style.Width(style.Percent(100)), style.Gap(6), style.Align(style.Center)).Children(func() {
+			inp := design.TextField(props.ProjectNameSig, locales.ProjectsProjectName(), p)
+			inp.Label("projects-create-name-input")
+			if props.MountPathSig == nil || strings.TrimSpace(props.MountPathSig.Peek()) == "" {
+				inp.AutoFocus()
+			}
+			inp.Style(style.Grow(1), style.MinWidth(0))
+			inp.OnSubmit(onConfirm)
+			design.ActionButton(locales.ProjectsConfirmCreation(), design.ButtonSecondary, p).
+				Label("projects-create-confirm").
+				OnClick(onConfirm)
+		})
+	})
+}
+
+func renderMountLocalRepoSection(p design.Palette, props SidebarProps, mountOpen *myui.Signal[bool], onConfirm func()) {
+	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
+		myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+			design.Text(locales.ProjectsMountLocalGitRepository(), design.RoleHeading, p)
+			design.CompactIconButton("folder", locales.ProjectsBrowseFolder(), design.CompactToneDefault, p).
+				Label("projects-pick-folder").
+				OnClick(func() {
+					if props.OnPickMountFolder != nil {
+						props.OnPickMountFolder()
+					}
+				})
+		})
+		if props.MountPathSig != nil {
+			inp := design.TextField(props.MountPathSig, locales.ProjectsAbsolutePathToRepo(), p)
+			inp.Style(style.Width(style.Percent(100)))
+			if strings.TrimSpace(props.MountPathSig.Peek()) != "" {
+				inp.AutoFocus()
+			}
+			inp.OnSubmit(onConfirm)
+		}
+		myui.Dynamic(func() {
+			var hdr SidebarHeaderState
+			if props.ReadHeader != nil {
+				hdr = props.ReadHeader()
+			}
+			if hdr.MountError != "" {
+				design.Text(hdr.MountError, design.RoleCaption, p, style.TextColor(p.Berry))
+			}
+		})
+		renderMountFormActions(p, props, mountOpen, onConfirm)
+	})
+}
+
+func renderMountFormActions(p design.Palette, props SidebarProps, mountOpen *myui.Signal[bool], onConfirm func()) {
+	myui.Row().Style(style.Width(style.Percent(100)), style.Gap(6), style.Align(style.Center), style.Justify(style.End)).Children(func() {
+		if props.MountPathSig != nil {
+			myui.DynamicOn(props.MountPathSig.Get, func(path string) {
+				if path = strings.TrimSpace(path); path != "" {
+					design.Ellipsis(filepath.Base(path), design.RoleMuted, p, style.Grow(1), style.MinWidth(0))
+				}
+			})
+		}
+		design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).OnClick(func() {
+			mountOpen.Set(false)
+			if props.OnCancelMount != nil {
+				props.OnCancelMount()
+			}
+		})
+		design.ActionButton(locales.ProjectsMount(), design.ButtonPrimary, p).
+			Key("projects-mount-confirm").
+			OnClick(onConfirm)
+	})
 }
 
 func renderSidebarRepoGroupRow(p design.Palette, props SidebarProps, item RepoItem) {
@@ -319,18 +347,9 @@ func renderSidebarRepoGroupRow(p design.Palette, props SidebarProps, item RepoIt
 				if rowTip != "" {
 					btn = btn.Tooltip(rowTip)
 				}
-				btn.Children(func() {
-					iconCol := p.Muted
-					if item.IsActiveRepo {
-						iconCol = p.Accent
-					} else if item.Expanded {
-						iconCol = p.Ink
-					}
-					iconName := "folder"
-					if !item.IsLogical && item.Path != "" {
-						iconName = "repos"
-					}
-					design.Icon(iconName, 14, iconCol)
+				hg := design.NewHoverGroup()
+				hg.Attach(btn).Children(func() {
+					renderProjectTileIcon(p, item, hg)
 					design.Ellipsis(item.Name, design.RoleHeading, p, style.Grow(1), style.MinWidth(0))
 				})
 
@@ -448,7 +467,7 @@ func renderSidebarSessionRow(p design.Palette, props SidebarProps, item SessionI
 		).
 		Children(func() {
 			myui.ButtonBase().
-				Label("project-session-"+item.RepoName+"-"+fmt.Sprintf("%d", item.SessionIdx)).
+				Label("project-session-"+item.RepoName+"-"+strconv.Itoa(item.SessionIdx)).
 				Style(
 					style.Direction(style.Horizontal),
 					style.Grow(1),
@@ -552,8 +571,51 @@ func renderSidebarSessionRow(p design.Palette, props SidebarProps, item SessionI
 			if props.OnCloseSession != nil {
 				props.OnCloseSession(item)
 			}
-		}).Label("close-session-" + item.RepoName + "-" + fmt.Sprintf("%d", item.SessionIdx)).Style(style.Width(style.Percent(100)))
+		}).Label("close-session-" + item.RepoName + "-" + strconv.Itoa(item.SessionIdx)).Style(style.Width(style.Percent(100)))
 	}, myui.Placement{Side: myui.SideBottom, Align: style.End, Offset: 4})
+}
+
+func renderProjectTileIcon(p design.Palette, item RepoItem, hg *design.HoverGroup) {
+	tileBg := p.Page
+	tileBorder := p.Line
+	glyphCol := p.Muted
+	switch {
+	case item.IsActiveRepo:
+		alpha := float32(0.12)
+		if p.Dark {
+			alpha = 0.18
+		}
+		tileBg = p.Accent.Alpha(alpha)
+		tileBorder = p.Accent.Alpha(0.28)
+		glyphCol = p.Accent
+	case item.Expanded:
+		tileBg = p.Hover
+		tileBorder = p.LineStrong.Alpha(0.75)
+		glyphCol = p.Ink
+	}
+
+	myui.Box().
+		Style(
+			style.Width(20),
+			style.Height(20),
+			style.Radius(6),
+			style.Background(tileBg),
+			style.BorderWidth(1),
+			style.BorderColor(tileBorder),
+			style.Align(style.Center),
+			style.Justify(style.Center),
+			style.NoShrink(true),
+		).
+		Children(func() {
+			switch {
+			case item.IsLogical || item.Path == "":
+				hg.Icon("artifacts", 11.5, glyphCol)
+			case item.Branch != "":
+				hg.Icon("branch", 11.5, glyphCol)
+			default:
+				design.FileIcon(item.Name, true, item.Expanded, 13, p)
+			}
+		})
 }
 
 func renderRuntimeEmblem(p design.Palette, runtime string, working bool) {

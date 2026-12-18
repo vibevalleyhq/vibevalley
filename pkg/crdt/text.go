@@ -3,7 +3,6 @@ package crdt
 import (
 	"cmp"
 	"slices"
-	"sort"
 )
 
 type childSide uint8
@@ -708,8 +707,13 @@ func topoSortShallowSpans(spans []shallowTextSpan) []shallowTextSpan {
 
 	findSpan := func(id OpID) int {
 		entries := byPeer[id.Peer]
-		k := sort.Search(len(entries), func(i int) bool { return entries[i].start > id.Counter }) - 1
-		if k >= 0 && id.Counter < entries[k].end {
+		k, _ := slices.BinarySearchFunc(entries, id.Counter, func(e peerEntry, c Counter) int {
+			if e.start > c {
+				return 1
+			}
+			return -1
+		})
+		if k--; k >= 0 && id.Counter < entries[k].end {
 			return entries[k].idx
 		}
 		return -1
@@ -782,4 +786,3 @@ func (t *TextCRDT) importShallowSpans(spans []shallowTextSpan) {
 		}
 	}
 }
-

@@ -145,7 +145,7 @@ func TestProjectorFarmStreamAndReconnect(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		id = issue.Issue.Id
+		id = issue.Id
 	})
 	seq := app.InProc().Farm().Seq
 	if err := app.router.d.issue.Delete(ctx, id); err != nil {
@@ -161,7 +161,7 @@ func TestProjectorFarmConcurrentPublication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := created.Issue.Id
+	id := created.Id
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		for i := range 8 {
@@ -215,7 +215,7 @@ func TestProjectorFarmQueueTransitionsAfterRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := created.Issue.Id
+	id := created.Id
 	move := func(status protocol.IssueStatus, stage protocol.IssueStageKind) {
 		t.Helper()
 		prev := app.InProc().Farm().Seq

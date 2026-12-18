@@ -45,6 +45,14 @@ func (u *recordingUI) SetStatus(key, text string) {
 	u.statuses[key] = text
 }
 
+func (u *recordingUI) pluginUI() *core.PluginUI {
+	return &core.PluginUI{
+		Notify:    u.Notify,
+		Confirm:   u.Confirm,
+		SetStatus: u.SetStatus,
+	}
+}
+
 func TestTypeScriptPluginEndToEndWithHarnessAndESM(t *testing.T) {
 	ctx := context.Background()
 	pluginDir := t.TempDir()
@@ -139,7 +147,7 @@ export default function (vivian: any) {
 	p, err := LoadDir(ctx, pluginDir, HostConfig{
 		WorkspaceRoot:       wsDir,
 		AllowedCapabilities: AllCapabilities,
-		UI:                  ui,
+		UI:                  ui.pluginUI(),
 	})
 	if err != nil {
 		t.Fatalf("LoadDir: %v", err)
@@ -166,7 +174,7 @@ export default function (vivian: any) {
 	}
 
 	// Execute slash command via Harness and verify durable plugin entry persistence.
-	cmdRes, found, err := h.RunCommand(ctx, "conv-1", "check", "billing", ui)
+	cmdRes, found, err := h.RunCommand(ctx, "conv-1", "check", "billing", ui.pluginUI())
 	if err != nil || !found {
 		t.Fatalf("RunCommand: found=%v err=%v", found, err)
 	}
@@ -364,14 +372,12 @@ export default function (vivian: any) {
 	tool := pConc.Tools()[0]
 	var wg sync.WaitGroup
 	for range 16 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			res := tool.Execute(ctx, json.RawMessage(`{}`), nil)
 			if res.IsError {
 				t.Errorf("concurrent execute failed: %s", res.Text)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	final := tool.Execute(ctx, json.RawMessage(`{}`), nil)

@@ -1,9 +1,8 @@
-// Package sessions implements the desktop Sessions route (trajectory, terminal,
-// file viewer, diff review) and the companion split-pane terminal/viewer host.
+// Package sessions implements the desktop Runs/Sessions trajectory route
+// and the companion split-pane terminal/viewer host.
 package sessions
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,7 +39,6 @@ type Page struct {
 	mu sync.RWMutex
 
 	SelectedSessionID  string
-	SessionTab         string // "trajectory" | "terminal" | "files" | "diff"
 	SessionScope       string // "all" | "active" | "resting" | "attention"
 	SessionSort        string // "recent" | "duration" | "cost"
 	SessionSearch      *myui.Signal[string]
@@ -58,8 +56,6 @@ type Page struct {
 	splitDiffNew       string
 	splitDiffLines     []widgets.DiffLine
 	splitDiffComputed  bool
-	WorkspaceFiles     []widgets.TreeItemNode
-	SelectedFileID     *myui.Signal[string]
 	SplitMode          string // "terminal" | "viewer"
 
 	// Trajectory & RPC state keyed by session ID (or "sid:threadID" for child transcripts).
@@ -89,17 +85,11 @@ type Page struct {
 // New constructs a Sessions page initialized with default workspace viewer state.
 func New() *Page {
 	return &Page{
-		SessionTab:        "trajectory",
 		SessionScope:      "all",
 		SessionSort:       "recent",
 		SessionSearch:     myui.NewSignal(""),
 		CollapsedProjects: map[string]bool{},
 		ViewerState:       widgets.NewViewerSurfaceState(widgets.ViewerDiff),
-		ViewerFilePath:    "internal/desktop/shell/shell.go",
-		ViewerOldContent:  "func (s *Shell) RouteTitle() string {\n\treturn \"Board\"\n}\n",
-		ViewerContent:     "func (s *Shell) RouteTitle() string {\n\treturn string(s.Route)\n}\n",
-		WorkspaceFiles:    defaultWorkspaceTree(),
-		SelectedFileID:    myui.NewSignal("internal/desktop/shell/shell.go"),
 		SplitMode:         "terminal",
 		EventPages:        map[string]*sessionEventsState{},
 		Approvals:         map[string][]protocol.SessionApproval{},
@@ -176,7 +166,7 @@ func (pg *Page) OpenTerminal(s *shell.Shell, cwd string) {
 	}
 	if s != nil {
 		s.SetSplitPaneOpen(true)
-		s.Bump()
+		s.MarkDirty()
 	}
 }
 
@@ -208,33 +198,26 @@ func (pg *Page) OpenFileInViewer(s *shell.Shell, path, content string, loadedOK 
 	}
 	if s != nil {
 		s.SetSplitPaneOpen(true)
-		s.Bump()
+		s.MarkDirty()
 	}
 }
 
-// openFileFromTrajectory loads a clicked file target into the Files/Diff tab (or split viewer).
+// openFileFromTrajectory loads a clicked file target into the split-pane file/diff viewer.
 func (pg *Page) openFileFromTrajectory(s *shell.Shell, path string, asDiff bool) {
 	if pg == nil || strings.TrimSpace(path) == "" {
 		return
 	}
-	content := sampleFileSource(path)
+	content := ""
 	if raw, err := os.ReadFile(path); err == nil {
 		content = string(raw)
 	}
 	pg.mu.Lock()
+	pg.SplitMode = "viewer"
 	pg.ViewerFilePath = path
 	pg.ViewerContent = content
 	pg.splitDiffComputed = false
-	if asDiff {
-		pg.SessionTab = "diff"
-	} else {
-		pg.SessionTab = "files"
-	}
 	viewerState := pg.ViewerState
 	pg.mu.Unlock()
-	if pg.SelectedFileID != nil {
-		pg.SelectedFileID.Set(path)
-	}
 	if viewerState != nil && viewerState.Mode != nil {
 		if asDiff {
 			viewerState.Mode.Set(widgets.ViewerDiff)
@@ -243,7 +226,8 @@ func (pg *Page) openFileFromTrajectory(s *shell.Shell, path string, asDiff bool)
 		}
 	}
 	if s != nil {
-		s.Bump()
+		s.SetSplitPaneOpen(true)
+		s.MarkDirty()
 	}
 }
 
@@ -333,33 +317,6 @@ func (pg *Page) ensureSplitTerminal(s *shell.Shell, pal design.TerminalPalette) 
 	return h
 }
 
-func defaultWorkspaceTree() []widgets.TreeItemNode {
-	return []widgets.TreeItemNode{
-		{
-			ID: "internal/desktop", Label: "internal/desktop", Icon: "folder",
-			Children: []widgets.TreeItemNode{
-				{ID: "internal/desktop/platform/platform.go", Label: "platform.go", Icon: "file"},
-				{ID: "internal/desktop/bridge/bridge.go", Label: "bridge.go", Icon: "file"},
-				{ID: "internal/desktop/shell/shell.go", Label: "shell.go", Icon: "file"},
-				{ID: "internal/desktop/vdp/vdp.go", Label: "vdp.go", Icon: "file"},
-			},
-		},
-		{
-			ID: "cmd/vibevalley", Label: "cmd/vibevalley", Icon: "folder",
-			Children: []widgets.TreeItemNode{
-				{ID: "cmd/vibevalley/main.go", Label: "main.go", Icon: "file"},
-			},
-		},
-	}
-}
-
-func sampleFileSource(path string) string {
-	return fmt.Sprintf("// File: %s\npackage desktop\n\n// Pure-Go native MyGo desktop workbench.\nfunc Ready() bool {\n\treturn true\n}\n", path)
-}
-
 func (pg *Page) OpenTrajectory(sess protocol.SessionView) {
 	pg.setActiveSession(sess)
-	pg.mu.Lock()
-	pg.SessionTab = "trajectory"
-	pg.mu.Unlock()
 }

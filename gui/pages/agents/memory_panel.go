@@ -3,6 +3,7 @@ package agents
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -54,15 +55,12 @@ func renderAgentMemoryPanel(s *shell.Shell, p design.Palette, st *Page, ag proto
 		Style(
 			style.Width(style.Percent(100)),
 			style.Gap(10),
-			style.PaddingTop(10),
-			style.BorderWidth(1, 0, 0, 0),
-			style.BorderColor(p.Line),
 		).
 		Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 					design.Text(locales.SettingsMemory(), design.RoleHeading, p)
-					design.Tag(fmt.Sprintf("%d", len(memories)), design.TagToneNeutral, p)
+					design.Tag(strconv.Itoa(len(memories)), design.TagToneNeutral, p)
 				})
 				design.ActionButtonWithIcon("refresh", design.PickLocale(zh, "刷新", "Refresh"), design.ButtonGhost, p).
 					Label("memory-refresh").
@@ -151,7 +149,7 @@ func renderMemoryScopePills(s *shell.Shell, p design.Palette, m *agentMemoryStat
 				m.mu.Lock()
 				m.scopeFilter = value
 				m.mu.Unlock()
-				s.Bump()
+				s.MarkDirty()
 			}).
 			Children(func() {
 				design.Text(label, design.RoleCaption, p, style.TextColor(fg))
@@ -193,7 +191,7 @@ func renderMemoryQueryBar(
 					m.mu.Lock()
 					m.queryMode = "search"
 					m.mu.Unlock()
-					s.Bump()
+					s.MarkDirty()
 				})
 			design.ActionButton(design.PickLocale(zh, "语义召回", "Recall"), recallTone, p).
 				Label("memory-mode-recall").
@@ -201,7 +199,7 @@ func renderMemoryQueryBar(
 					m.mu.Lock()
 					m.queryMode = "recall"
 					m.mu.Unlock()
-					s.Bump()
+					s.MarkDirty()
 				})
 			ph := design.PickLocale(zh, "检索记忆内容…", "Search memories...")
 			if mode == "recall" {
@@ -227,7 +225,7 @@ func renderMemoryQueryBar(
 						m.recallResult = nil
 						m.queryErr = ""
 						m.mu.Unlock()
-						s.Bump()
+						s.MarkDirty()
 					})
 			}
 		})
@@ -295,7 +293,7 @@ func renderMemoryComposer(s *shell.Shell, p design.Palette, st *Page, m *agentMe
 							m.mu.Lock()
 							m.noteKind = kind
 							m.mu.Unlock()
-							s.Bump()
+							s.MarkDirty()
 						})
 				}
 			})
@@ -386,7 +384,7 @@ func renderMemoryCard(
 									m.confirmDeletePreview = nil
 									m.deleteErr = ""
 									m.mu.Unlock()
-									s.Bump()
+									s.MarkDirty()
 								})
 						})
 					})

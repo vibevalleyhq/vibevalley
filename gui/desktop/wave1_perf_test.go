@@ -113,7 +113,7 @@ func TestVV015ViewportWindowAnd500ItemBoundedMount(t *testing.T) {
 	wb.Channels.SetSelectedChannel(chID)
 	sh.BumpSlice(protocol.SliceMaskCollab)
 	sh.Navigate(string(shell.RouteChannels))
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 
 	mountedMsgs := 0

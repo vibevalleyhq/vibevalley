@@ -86,7 +86,7 @@ func (r cronRow) toProtocol() (protocol.Cron, error) {
 	}, nil
 }
 
-func cronGetImpl(ctx context.Context, exec db.Executor, id string) (*cronRow, error) {
+func cronGetOn(ctx context.Context, exec db.Executor, id string) (*cronRow, error) {
 	r, err := sqliteQ(exec).CronGet(ctx, id)
 	if db.IsNotFound(err) {
 		return nil, nil
@@ -98,7 +98,7 @@ func cronGetImpl(ctx context.Context, exec db.Executor, id string) (*cronRow, er
 	return &row, nil
 }
 
-func cronUpsertImpl(ctx context.Context, exec db.Executor, c *protocol.Cron, issueID *string) error {
+func cronUpsertOn(ctx context.Context, exec db.Executor, c *protocol.Cron, issueID *string) error {
 	spec, err := db.EncodeJSON(c.When)
 	if err != nil {
 		return wrapErr("cron.upsert", err)
@@ -122,7 +122,7 @@ func cronUpsertImpl(ctx context.Context, exec db.Executor, c *protocol.Cron, iss
 	return wrapErr("cron.upsert", err)
 }
 
-func cronUpsertCheckedImpl(ctx context.Context, exec db.Executor, c *protocol.Cron, issueID *string, expectedRevision *int64) (int64, error) {
+func cronUpsertCheckedOn(ctx context.Context, exec db.Executor, c *protocol.Cron, issueID *string, expectedRevision *int64) (int64, error) {
 	spec, err := db.EncodeJSON(c.When)
 	if expectedRevision == nil {
 		if err != nil {
@@ -172,7 +172,7 @@ func cronUpsertCheckedImpl(ctx context.Context, exec db.Executor, c *protocol.Cr
 	})
 	if db.IsNotFound(err) {
 		var actual *int64
-		if existing, getErr := cronGetImpl(ctx, exec, c.Id); getErr == nil && existing != nil {
+		if existing, getErr := cronGetOn(ctx, exec, c.Id); getErr == nil && existing != nil {
 			v := existing.revision
 			actual = &v
 		}
@@ -212,7 +212,7 @@ func (s *CronService) List(ctx context.Context) ([]protocol.Cron, error) {
 }
 
 func (s *CronService) GetWithRevision(ctx context.Context, id string) (*protocol.Cron, int64, error) {
-	r, err := cronGetImpl(ctx, s.db.reader(), id)
+	r, err := cronGetOn(ctx, s.db.reader(), id)
 	if err != nil {
 		return nil, 0, wrapErr("cron.get_with_revision", err)
 	}
@@ -275,7 +275,7 @@ func (s *CronService) CronByIssueMap(ctx context.Context) (map[string]string, er
 }
 
 func (s *CronService) Upsert(ctx context.Context, c *protocol.Cron, issueID *string) error {
-	if err := cronUpsertImpl(ctx, s.db.writer(), c, issueID); err != nil {
+	if err := cronUpsertOn(ctx, s.db.writer(), c, issueID); err != nil {
 		return err
 	}
 	s.db.notifyDirty(protocol.SliceMaskOps)
@@ -283,7 +283,7 @@ func (s *CronService) Upsert(ctx context.Context, c *protocol.Cron, issueID *str
 }
 
 func (s *CronService) UpsertInTx(ctx context.Context, tx *db.Tx, c *protocol.Cron, issueID *string) error {
-	if err := cronUpsertImpl(ctx, tx, c, issueID); err != nil {
+	if err := cronUpsertOn(ctx, tx, c, issueID); err != nil {
 		return err
 	}
 	s.db.markTxDirty(tx, protocol.SliceMaskOps)
@@ -292,7 +292,7 @@ func (s *CronService) UpsertInTx(ctx context.Context, tx *db.Tx, c *protocol.Cro
 
 func (s *CronService) UpsertChecked(ctx context.Context, c *protocol.Cron, issueID *string, expectedRevision *int64) (int64, error) {
 	rev, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (int64, error) {
-		r, err := cronUpsertCheckedImpl(ctx, tx, c, issueID, expectedRevision)
+		r, err := cronUpsertCheckedOn(ctx, tx, c, issueID, expectedRevision)
 		if err == nil {
 			s.db.markTxDirty(tx, protocol.SliceMaskOps)
 		}
@@ -309,7 +309,7 @@ func (s *CronService) MutateCAS(ctx context.Context, id string, mutate func(*pro
 		MaxAttempts: DefaultCASAttempts,
 		IsRetryable: IsRevisionConflict,
 	}, func(tx *db.Tx) (*protocol.Cron, error) {
-		r, err := cronGetImpl(ctx, tx, id)
+		r, err := cronGetOn(ctx, tx, id)
 		if err != nil {
 			return nil, wrapErr("cron.mutate_cas.select", err)
 		}
@@ -322,7 +322,7 @@ func (s *CronService) MutateCAS(ctx context.Context, id string, mutate func(*pro
 		}
 		mutate(&c)
 		rev := r.revision
-		if _, err := cronUpsertCheckedImpl(ctx, tx, &c, optStringPtr(r.issueID), &rev); err != nil {
+		if _, err := cronUpsertCheckedOn(ctx, tx, &c, optStringPtr(r.issueID), &rev); err != nil {
 			return nil, err
 		}
 		s.db.markTxDirty(tx, protocol.SliceMaskOps)
@@ -334,8 +334,7 @@ func (s *CronService) MutateCAS(ctx context.Context, id string, mutate func(*pro
 func (s *CronService) SetIssue(ctx context.Context, id string, issueID *string) error {
 	_, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (struct{}, error) {
 		if issueID != nil {
-			var err error
-			err = sqliteQ(tx).CronClearIssueOther(ctx, sqlitegen.CronClearIssueOtherParams{
+			var err error = sqliteQ(tx).CronClearIssueOther(ctx, sqlitegen.CronClearIssueOtherParams{
 				IssueID: nullString(issueID),
 				ID:      id,
 			})
@@ -343,8 +342,7 @@ func (s *CronService) SetIssue(ctx context.Context, id string, issueID *string) 
 				return struct{}{}, wrapErr("cron.set_issue.clear", err)
 			}
 		}
-		var err error
-		err = sqliteQ(tx).CronSetIssue(ctx, sqlitegen.CronSetIssueParams{
+		var err error = sqliteQ(tx).CronSetIssue(ctx, sqlitegen.CronSetIssueParams{
 			IssueID: nullString(issueID),
 			ID:      id,
 		})

@@ -1,10 +1,11 @@
 package note
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"math"
-	"sort"
+	"slices"
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -264,11 +265,11 @@ func UpsertAnnotationInList(
 	if !replaced {
 		*list = append(*list, normalized)
 	}
-	sort.Slice(*list, func(i, j int) bool {
-		if (*list)[i].Number != (*list)[j].Number {
-			return (*list)[i].Number < (*list)[j].Number
-		}
-		return (*list)[i].ID < (*list)[j].ID
+	slices.SortFunc(*list, func(a, b protocol.MediaAnnotation) int {
+		return cmp.Or(
+			cmp.Compare(a.Number, b.Number),
+			cmp.Compare(a.ID, b.ID),
+		)
 	})
 	return normalized, nil
 }

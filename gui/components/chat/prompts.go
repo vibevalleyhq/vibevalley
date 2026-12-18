@@ -2,12 +2,16 @@ package chat
 
 import (
 	"fmt"
+	"maps"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 var (
@@ -44,31 +48,31 @@ var (
 
 // PromptDockProps configures the docked Plan, Permission, and Ask-User Interaction area above Composer.
 type PromptDockProps struct {
-	Runtime               string
-	Prompts               []PendingPrompt
-	NonPlanPermCount      int
-	SafePermCount         int
-	ActiveIndex           int
-	OptimisticNotices     []OptimisticPermNotice
-	Zh                    bool
-	OnSetActiveIndex      func(int)
-	OnAllowSafeBatch      func()
-	OnDenyAllBatch        func()
-	PromptInputSignal     func(key PromptSignalKey) *myui.Signal[string]
-	PromptError           func(requestID string) string
-	IsDetailExpanded      func(requestID string) bool
-	IsDetailCopied        func(requestID string) bool
-	OnToggleDetailExpand  func(requestID string)
-	OnCopyDetail          func(requestID, detail string)
-	OnRespondPermission   func(req PermissionPrompt, decision PermissionDecision, reason string) bool
-	OnRespondPlan         func(req PermissionPrompt, approve bool, revision string) bool
+	Runtime                 string
+	Prompts                 []PendingPrompt
+	NonPlanPermCount        int
+	SafePermCount           int
+	ActiveIndex             int
+	OptimisticNotices       []OptimisticPermNotice
+	Zh                      bool
+	OnSetActiveIndex        func(int)
+	OnAllowSafeBatch        func()
+	OnDenyAllBatch          func()
+	PromptInputSignal       func(key PromptSignalKey) *myui.Signal[string]
+	PromptError             func(requestID string) string
+	IsDetailExpanded        func(requestID string) bool
+	IsDetailCopied          func(requestID string) bool
+	OnToggleDetailExpand    func(requestID string)
+	OnCopyDetail            func(requestID, detail string)
+	OnRespondPermission     func(req PermissionPrompt, decision PermissionDecision, reason string) bool
+	OnRespondPlan           func(req PermissionPrompt, approve bool, revision string) bool
 	InteractionChoices      func(requestID string) map[string]bool
 	OnToggleOption          func(req InteractionPrompt, optionID string)
 	OnSubmitInteraction     func(req InteractionPrompt, picked map[string]bool) bool
 	OnSubmitQuestionAnswers func(req InteractionPrompt, answers map[string]PromptItemAnswer) bool
 	OnCancelInteraction     func(req InteractionPrompt) bool
-	RenderPlanMarkdown    func(requestID, markdown string)
-	RegisterPermShortcuts bool
+	RenderPlanMarkdown      func(requestID, markdown string)
+	RegisterPermShortcuts   bool
 }
 
 // OptimisticPermStrip renders transient permission-resolution rows while the server settles.
@@ -324,7 +328,7 @@ func PlanReviewCard(p design.Palette, props PlanReviewCardProps) {
 		BaseStyle(promptCardBaseStyle, style.Gap(10), style.Background(p.Elevated), style.BorderColor(borderCol), style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 14, Color: p.Float})).
 		Children(func() {
 			myui.Row().Style(style.Align(style.Center), style.Gap(8), style.Width(style.Percent(100))).Children(func() {
-				design.TagWithIcon("log", title, tagTone, p)
+				design.TagWithIcon("listOrdered", title, tagTone, p)
 				if props.Summary != "" {
 					design.Text(props.Summary, design.RoleMuted, p, style.Grow(1), style.MinWidth(0))
 				} else {
@@ -488,6 +492,7 @@ func ToolApprovalCard(p design.Palette, props ToolApprovalCardProps) {
 		Children(func() {
 			myui.Row().Style(style.Align(style.Center), style.Gap(8), style.Width(style.Percent(100))).Children(func() {
 				design.TagWithIcon(riskIcon, riskLabel, riskTone, p)
+				design.Icon(ToolIconByName(props.Tool), 13, p.Muted)
 				design.Text(scopeText, design.RoleCode, p, style.Grow(1), style.MinWidth(0))
 				if detail != "" && props.OnCopyDetail != nil {
 					copyIcon := "copy"
@@ -501,9 +506,10 @@ func ToolApprovalCard(p design.Palette, props ToolApprovalCardProps) {
 			})
 			if props.Reason != "" {
 				reasonCol := p.Muted
-				if risk == RiskHigh {
+				switch risk {
+				case RiskHigh:
 					reasonCol = p.Berry
-				} else if risk == RiskMedium {
+				case RiskMedium:
 					reasonCol = p.WarnInk
 				}
 				design.Text(props.Reason, design.RoleCaption, p, style.TextColor(reasonCol))
@@ -718,4 +724,555 @@ func keyDigitIndex(k myui.Key) (int, bool) {
 	default:
 		return -1, false
 	}
+}
+
+// PromptQuestionItem describes one question in a single- or multi-question OAR UserQuestionPrompt.
+type PromptQuestionItem struct {
+	ID          string
+	Header      string
+	Question    string
+	Options     []PromptOption
+	MultiSelect bool
+	AllowOther  bool
+	Secret      bool
+}
+
+// PromptItemAnswer aliases sessionmodel.QuestionItemAnswer so UI, protocol, and OAR share one answer value shape.
+type PromptItemAnswer = sessionmodel.QuestionItemAnswer
+
+// PromptQuestionsFromModel projects wire/OAR QuestionItems into UI PromptQuestionItems.
+func PromptQuestionsFromModel(items []sessionmodel.QuestionItem) []PromptQuestionItem {
+	if len(items) == 0 {
+		return nil
+	}
+	out := make([]PromptQuestionItem, 0, len(items))
+	for _, qi := range items {
+		opts := make([]PromptOption, 0, len(qi.Options))
+		for _, qo := range qi.Options {
+			opts = append(opts, PromptOption{
+				ID:          qo.ID,
+				Label:       qo.Label,
+				Description: qo.DescriptionText(),
+				Warning:     qo.WarningText(),
+			})
+		}
+		out = append(out, PromptQuestionItem{
+			ID:          qi.ID,
+			Header:      qi.HeaderText(),
+			Question:    qi.Question,
+			Options:     opts,
+			MultiSelect: qi.MultiSelect,
+			AllowOther:  qi.AllowOther,
+			Secret:      qi.Secret,
+		})
+	}
+	return out
+}
+
+// UserQuestionCardProps configures OAR's multi-question, secret-aware UserQuestionCard.
+type UserQuestionCardProps struct {
+	RequestID       string
+	Header          string
+	Question        string
+	Options         []PromptOption
+	MultiSelect     bool
+	AllowCustom     bool
+	Secret          bool
+	Questions       []PromptQuestionItem
+	StepSig         *myui.Signal[int]
+	Picked          map[string]bool
+	MultiPickedSig  *myui.Signal[map[string]map[string]bool]
+	CustomInputSig  *myui.Signal[string]
+	ItemInputSignal func(questionID string) *myui.Signal[string]
+	RevealSecretSig *myui.Signal[bool]
+	Error           string
+	SubmitLabel     string
+	SkipLabel       string
+	Zh              bool
+	OnToggleOption  func(optionID string)
+	OnSubmit        func(picked map[string]bool, custom string) bool
+	OnSubmitAnswers func(answers map[string]PromptItemAnswer) bool
+	OnDecline       func() bool
+}
+
+func normalizePromptQuestions(props UserQuestionCardProps) []PromptQuestionItem {
+	if len(props.Questions) > 0 {
+		out := make([]PromptQuestionItem, len(props.Questions))
+		for i, q := range props.Questions {
+			cp := q
+			if strings.TrimSpace(cp.ID) == "" {
+				cp.ID = fmt.Sprintf("q%d", i)
+			}
+			cp.Options = slices.Clone(q.Options)
+			out[i] = cp
+		}
+		return out
+	}
+	return []PromptQuestionItem{{
+		ID:          "q0",
+		Header:      props.Header,
+		Question:    props.Question,
+		Options:     slices.Clone(props.Options),
+		MultiSelect: props.MultiSelect,
+		AllowOther:  props.AllowCustom || len(props.Options) == 0,
+		Secret:      props.Secret,
+	}}
+}
+
+func isQuestionItemAnswered(q PromptQuestionItem, picked map[string]bool, text string) bool {
+	if strings.TrimSpace(text) != "" {
+		return true
+	}
+	for _, opt := range q.Options {
+		if picked[opt.ID] {
+			return true
+		}
+	}
+	return false
+}
+
+type questionInputMode struct {
+	step   int
+	masked bool
+}
+
+// UserQuestionCard renders an OAR `userQuestions: "host"` interactive prompt card supporting
+// 1..N stepped questions, single/multi-select 1..9 keycap options, `allowOther` free-text input,
+// `secret: true` masked input with transcript-redaction badge, and Answer / Decline actions.
+func UserQuestionCard(p design.Palette, props UserQuestionCardProps) {
+	st := newQuestionCardState(props)
+	myui.Column().
+		Label("chat-interaction-"+st.reqID).
+		BaseStyle(promptCardBaseStyle, style.Background(p.Elevated), style.BorderColor(p.Water), style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 14, Color: p.Float})).
+		Children(func() {
+			st.renderQuestionBody(p)
+			st.renderFooterRow(p)
+			st.renderShortcutCaption(p)
+		})
+}
+
+type questionCardState struct {
+	reqID       string
+	props       UserQuestionCardProps
+	questions   []PromptQuestionItem
+	isMultiStep bool
+	stepSig     *myui.Signal[int]
+	revealSig   *myui.Signal[bool]
+	multiPicked *myui.Signal[map[string]map[string]bool]
+	localInputs map[string]*myui.Signal[string]
+	submitLbl   string
+	skipLbl     string
+}
+
+func newQuestionCardState(props UserQuestionCardProps) *questionCardState {
+	reqID := props.RequestID
+	if reqID == "" {
+		reqID = "standalone"
+	}
+	questions := normalizePromptQuestions(props)
+	stepSig := props.StepSig
+	if stepSig == nil {
+		stepSig = myui.NewSignal(0)
+	}
+	revealSig := props.RevealSecretSig
+	if revealSig == nil {
+		revealSig = myui.NewSignal(false)
+	}
+	multiPicked := props.MultiPickedSig
+	if multiPicked == nil {
+		initMap := make(map[string]map[string]bool, len(questions))
+		for i, q := range questions {
+			sub := make(map[string]bool)
+			if i == 0 && len(props.Picked) > 0 {
+				for k, v := range props.Picked {
+					if v {
+						sub[k] = true
+					}
+				}
+			} else if !q.MultiSelect && len(q.Options) > 0 && !q.AllowOther {
+				sub[q.Options[0].ID] = true
+			}
+			initMap[q.ID] = sub
+		}
+		multiPicked = myui.NewSignalFunc(initMap, func(_, _ map[string]map[string]bool) bool { return false })
+	}
+	submitLbl := props.SubmitLabel
+	if submitLbl == "" {
+		submitLbl = locales.ChatSubmit()
+	}
+	skipLbl := props.SkipLabel
+	if skipLbl == "" {
+		skipLbl = design.PickLocale(props.Zh, "跳过提问", "Decline")
+	}
+	return &questionCardState{
+		reqID:       reqID,
+		props:       props,
+		questions:   questions,
+		isMultiStep: len(questions) > 1,
+		stepSig:     stepSig,
+		revealSig:   revealSig,
+		multiPicked: multiPicked,
+		localInputs: make(map[string]*myui.Signal[string], len(questions)),
+		submitLbl:   submitLbl,
+		skipLbl:     skipLbl,
+	}
+}
+
+func (st *questionCardState) inputSigFor(idx int, q PromptQuestionItem) *myui.Signal[string] {
+	if !st.isMultiStep && idx == 0 && st.props.CustomInputSig != nil {
+		return st.props.CustomInputSig
+	}
+	if st.props.ItemInputSignal != nil {
+		if sig := st.props.ItemInputSignal(q.ID); sig != nil {
+			return sig
+		}
+	}
+	if sig, ok := st.localInputs[q.ID]; ok {
+		return sig
+	}
+	sig := myui.NewSignal("")
+	st.localInputs[q.ID] = sig
+	return sig
+}
+
+func (st *questionCardState) readPicked(all map[string]map[string]bool, idx int, q PromptQuestionItem) map[string]bool {
+	if !st.isMultiStep && idx == 0 && st.props.OnToggleOption != nil {
+		out := make(map[string]bool)
+		for k, v := range st.props.Picked {
+			if v {
+				out[k] = true
+			}
+		}
+		if len(out) == 0 && !q.MultiSelect && len(q.Options) > 0 && st.props.Picked == nil {
+			out[q.Options[0].ID] = true
+		}
+		return out
+	}
+	out := make(map[string]bool)
+	for k, v := range all[q.ID] {
+		if v {
+			out[k] = true
+		}
+	}
+	return out
+}
+
+func (st *questionCardState) pickedFor(idx int, q PromptQuestionItem) map[string]bool {
+	return st.readPicked(st.multiPicked.Get(), idx, q)
+}
+
+func (st *questionCardState) peekPickedFor(idx int, q PromptQuestionItem) map[string]bool {
+	return st.readPicked(st.multiPicked.Peek(), idx, q)
+}
+
+func (st *questionCardState) toggleOption(idx int, q PromptQuestionItem, optID string) {
+	if !st.isMultiStep && idx == 0 && st.props.OnToggleOption != nil {
+		st.props.OnToggleOption(optID)
+		return
+	}
+	curAll := st.multiPicked.Peek()
+	nextAll := make(map[string]map[string]bool, len(curAll)+1)
+	for k, sub := range curAll {
+		nextAll[k] = maps.Clone(sub)
+	}
+	sub := maps.Clone(nextAll[q.ID])
+	if sub == nil {
+		sub = make(map[string]bool)
+	}
+	if q.MultiSelect {
+		sub[optID] = !sub[optID]
+	} else {
+		was := sub[optID]
+		clear(sub)
+		if !was || !q.AllowOther {
+			sub[optID] = true
+		}
+	}
+	nextAll[q.ID] = sub
+	st.multiPicked.Set(nextAll)
+	if sig := st.inputSigFor(idx, q); strings.TrimSpace(sig.Peek()) != "" && !q.MultiSelect {
+		sig.Set("")
+	}
+}
+
+func (st *questionCardState) submitAll() {
+	if st.props.OnSubmitAnswers != nil {
+		answers := make(map[string]PromptItemAnswer, len(st.questions))
+		for idx, q := range st.questions {
+			pMap := st.peekPickedFor(idx, q)
+			var sel []string
+			for _, o := range q.Options {
+				if pMap[o.ID] {
+					sel = append(sel, o.ID)
+				}
+			}
+			txt := strings.TrimSpace(st.inputSigFor(idx, q).Peek())
+			if txt != "" && !q.MultiSelect {
+				sel = nil
+			}
+			answers[q.ID] = PromptItemAnswer{Selected: sel, Text: txt}
+		}
+		st.props.OnSubmitAnswers(answers)
+		return
+	}
+	if st.props.OnSubmit != nil && len(st.questions) > 0 {
+		q0 := st.questions[0]
+		st.props.OnSubmit(st.peekPickedFor(0, q0), strings.TrimSpace(st.inputSigFor(0, q0).Peek()))
+	}
+}
+
+func (st *questionCardState) renderQuestionBody(p design.Palette) {
+	myui.Dynamic(func() {
+		stepIdx := max(0, min(st.stepSig.Get(), len(st.questions)-1))
+		q := st.questions[stepIdx]
+		picked := st.pickedFor(stepIdx, q)
+		stepAnswered := make([]bool, len(st.questions))
+		for qi, item := range st.questions {
+			stepAnswered[qi] = isQuestionItemAnswered(item, st.pickedFor(qi, item), st.inputSigFor(qi, item).Get())
+		}
+		st.renderQuestionHeader(p, stepIdx, q)
+		if st.isMultiStep {
+			st.renderStepPills(p, stepIdx, stepAnswered)
+		}
+		design.Text(q.Question, design.RoleHeading, p)
+		if len(q.Options) > 0 {
+			st.renderQuestionOptions(p, stepIdx, q, picked)
+		}
+		if st.props.Error != "" {
+			renderPromptError(p, st.props.Error)
+		}
+	})
+}
+
+func (st *questionCardState) renderQuestionHeader(p design.Palette, stepIdx int, q PromptQuestionItem) {
+	header := strings.TrimSpace(q.Header)
+	if header == "" {
+		header = locales.ChatQuestion()
+	}
+	myui.Row().Style(style.Align(style.Center), style.Wrap(true), style.Gap(6), style.Width(style.Percent(100))).Children(func() {
+		design.TagWithIcon("chat", header, design.TagToneInfo, p)
+		if q.MultiSelect {
+			design.Tag(locales.ChatMultiSelect(), design.TagToneNeutral, p)
+		}
+		if q.Secret {
+			secretBadge := design.PickLocale(st.props.Zh, "敏感回答 · 轨迹自动脱敏", "Secret · redacted in stream")
+			design.TagWithIcon("lock", secretBadge, design.TagToneWait, p)
+		}
+		if st.isMultiStep {
+			myui.Box().Style(style.Grow(1))
+			myui.Textf("%d / %d", stepIdx+1, len(st.questions)).
+				Style(design.FontMono(), style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
+		}
+	})
+}
+
+func (st *questionCardState) renderStepPills(p design.Palette, stepIdx int, stepAnswered []bool) {
+	myui.Row().
+		Label("chat-question-steps-"+st.reqID).
+		Style(style.Wrap(true), style.Gap(5), style.Width(style.Percent(100))).
+		Children(func() {
+			for qi, item := range st.questions {
+				idxCopy := qi
+				stepTitle := strings.TrimSpace(item.Header)
+				if stepTitle == "" {
+					stepTitle = fmt.Sprintf("Q%d", qi+1)
+				}
+				answered := stepAnswered[qi]
+				isCurrent := qi == stepIdx
+				bg, border, fg := p.Side, p.Line, p.Muted
+				if isCurrent {
+					bg, border, fg = p.Selected, p.Accent, p.Ink
+				} else if answered {
+					bg, border, fg = p.OkSoft, p.Leaf, p.OkInk
+				}
+				myui.ButtonBase().
+					Label(fmt.Sprintf("chat-question-step-%s-%d", st.reqID, qi)).
+					Style(
+						style.Direction(style.Horizontal),
+						style.Height(24),
+						style.PaddingX(8),
+						style.Gap(5),
+						style.Align(style.Center),
+						style.Radius(6),
+						style.Background(bg),
+						style.BorderWidth(1),
+						style.BorderColor(border),
+						style.Cursor(style.CursorPointer),
+						style.Hover(style.Background(p.Hover)),
+						style.Pressed(style.Opacity(0.88)),
+					).
+					OnClick(func() { st.stepSig.Set(idxCopy) }).
+					Children(func() {
+						if answered && !isCurrent {
+							design.Icon("check", 10.5, fg)
+						} else {
+							myui.Textf("%d.", idxCopy+1).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(fg), style.SingleLine(true))
+						}
+						design.Text(TruncateRunes(stepTitle, 18), design.RoleCaption, p, style.TextColor(fg), style.SingleLine(true))
+					})
+			}
+		})
+}
+
+func (st *questionCardState) renderQuestionOptions(p design.Palette, stepIdx int, q PromptQuestionItem, picked map[string]bool) {
+	myui.Column().Style(style.Gap(5), style.Width(style.Percent(100))).Children(func() {
+		for idx, opt := range q.Options {
+			o := opt
+			bg, border, icon, iconCol := p.Page, p.Line, "circle", p.Muted
+			if picked[o.ID] {
+				bg, border, icon, iconCol = p.OkSoft, p.Accent, "ticked", p.Accent
+			}
+			myui.ButtonBase().
+				Label("chat-interaction-option-"+o.ID).
+				BaseStyle(
+					promptOptionBtnBaseStyle,
+					style.Background(bg),
+					style.BorderColor(border),
+					style.Hover(style.Background(p.Hover)),
+					style.Pressed(style.Opacity(0.88)),
+				).
+				OnClick(func() { st.toggleOption(stepIdx, q, o.ID) }).
+				Children(func() {
+					myui.Row().Style(style.Align(style.Center), style.Gap(6), style.Width(style.Percent(100))).Children(func() {
+						design.Icon(icon, 12, iconCol)
+						design.Text(o.Label, design.RoleBody, p, style.Grow(1), style.MinWidth(0))
+						if idx < 9 {
+							renderKeycapPill(p, strconv.Itoa(idx+1))
+						}
+					})
+					if o.Description != "" {
+						design.Text(o.Description, design.RoleMuted, p)
+					}
+					if strings.TrimSpace(o.Warning) != "" {
+						myui.Row().Style(style.Align(style.Center), style.Gap(5), style.Padding(3, 6, 3, 6), style.Radius(5), style.Background(p.WarnSoft)).Children(func() {
+							design.Icon("warn", 11, p.WarnInk)
+							design.Text(strings.TrimSpace(o.Warning), design.RoleCaption, p, style.TextColor(p.WarnInk), style.Grow(1), style.MinWidth(0))
+						})
+					}
+				})
+		}
+	})
+}
+
+func (st *questionCardState) renderFooterRow(p design.Palette) {
+	// Footer input row: TextField is mounted via DynamicOn keyed strictly on (step, masked)
+	// so typing never unmounts or resets IME/caret/focus state.
+	myui.Row().Style(style.Align(style.Center), style.Gap(6), style.Width(style.Percent(100))).Children(func() {
+		st.renderCustomInput(p)
+		st.renderFooterActions(p)
+	})
+}
+
+func (st *questionCardState) renderCustomInput(p design.Palette) {
+	myui.DynamicOn(func() questionInputMode {
+		idx := max(0, min(st.stepSig.Get(), len(st.questions)-1))
+		masked := st.questions[idx].Secret && !st.revealSig.Get()
+		return questionInputMode{step: idx, masked: masked}
+	}, func(mode questionInputMode) {
+		q := st.questions[mode.step]
+		if !q.AllowOther && len(q.Options) > 0 {
+			myui.Box().Style(style.Grow(1))
+			return
+		}
+		replySig := st.inputSigFor(mode.step, q)
+		placeholder := locales.ChatCustomAnswer()
+		if q.Secret {
+			placeholder = design.PickLocale(st.props.Zh, "输入敏感凭据（不会写入明文日志）...", "Enter secret value (redacted in logs)...")
+		}
+		inp := design.TextField(replySig, placeholder, p)
+		if mode.masked {
+			inp.Password(true)
+		}
+		inp.Label("chat-interaction-input-" + st.reqID).Style(style.Grow(1))
+		inp.OnSubmit(func() {
+			if st.isMultiStep && mode.step < len(st.questions)-1 {
+				st.stepSig.Set(mode.step + 1)
+				return
+			}
+			st.submitAll()
+		})
+		if q.Secret {
+			eyeIcon := "hide"
+			eyeTip := design.PickLocale(st.props.Zh, "隐藏内容", "Mask secret")
+			if mode.masked {
+				eyeIcon = "show"
+				eyeTip = design.PickLocale(st.props.Zh, "显示内容", "Reveal secret")
+			}
+			design.CompactIconButton(eyeIcon, eyeTip, design.CompactToneDefault, p).
+				Label("chat-question-secret-toggle-" + st.reqID).
+				OnClick(func() { st.revealSig.Set(!st.revealSig.Peek()) })
+		}
+	})
+}
+
+func (st *questionCardState) renderFooterActions(p design.Palette) {
+	myui.Dynamic(func() {
+		stepIdx := max(0, min(st.stepSig.Get(), len(st.questions)-1))
+		q := st.questions[stepIdx]
+		picked := st.pickedFor(stepIdx, q)
+		customText := strings.TrimSpace(st.inputSigFor(stepIdx, q).Get())
+		allAnswered := true
+		for qi, item := range st.questions {
+			if !isQuestionItemAnswered(item, st.pickedFor(qi, item), st.inputSigFor(qi, item).Get()) {
+				allAnswered = false
+			}
+		}
+
+		if st.isMultiStep && stepIdx > 0 {
+			design.ActionButton(design.PickLocale(st.props.Zh, "上一题", "Back"), design.ButtonSecondary, p).
+				Label("chat-question-prev-" + st.reqID).
+				OnClick(func() { st.stepSig.Set(stepIdx - 1) })
+		}
+
+		design.ActionButton(st.skipLbl, design.ButtonGhost, p).
+			Label("chat-interaction-cancel-" + st.reqID).
+			OnClick(func() {
+				if st.props.OnDecline != nil {
+					st.props.OnDecline()
+				}
+			})
+
+		canAdvance := len(picked) > 0 || customText != ""
+		if st.isMultiStep && stepIdx == len(st.questions)-1 && !allAnswered {
+			canAdvance = false
+		}
+		primaryText := st.submitLbl
+		if st.isMultiStep && stepIdx < len(st.questions)-1 {
+			primaryText = design.PickLocale(st.props.Zh, "下一题", "Next")
+		}
+		btn := design.ActionButton(primaryText, design.ButtonPrimary, p).
+			Label("chat-interaction-submit-" + st.reqID)
+		if !canAdvance {
+			btn.AccessDisabled(true).Style(style.Background(p.Hover), style.BorderColor(p.Line), style.TextColor(p.Faint), style.Cursor(style.CursorDefault))
+			return
+		}
+		btn.OnClick(func() {
+			if st.isMultiStep && stepIdx < len(st.questions)-1 {
+				st.stepSig.Set(stepIdx + 1)
+				return
+			}
+			st.submitAll()
+		})
+	})
+}
+
+func (st *questionCardState) renderShortcutCaption(p design.Palette) {
+	myui.Dynamic(func() {
+		stepIdx := max(0, min(st.stepSig.Get(), len(st.questions)-1))
+		q := st.questions[stepIdx]
+		picked := st.pickedFor(stepIdx, q)
+		customText := strings.TrimSpace(st.inputSigFor(stepIdx, q).Get())
+		var caption string
+		switch {
+		case q.Secret:
+			caption = design.PickLocale(st.props.Zh, "答案直传运行时，OAR 事件流与会话轨迹自动记录为 [REDACTED]", "Delivered to runtime; recorded as [REDACTED] in OAR stream & session history")
+		case customText != "" && len(picked) > 0 && !q.MultiSelect:
+			caption = design.PickLocale(st.props.Zh, "将提交自定义回答（点击选项可切回选项）", "Will submit custom answer (click an option to switch back)")
+		case len(q.Options) > 0:
+			caption = design.PickLocale(st.props.Zh, "1-9 快速选择 · Enter 确认 · Esc 跳过", "1-9 Select · Enter Confirm · Esc Decline")
+		default:
+			caption = design.PickLocale(st.props.Zh, "Enter 提交 · Esc 跳过", "Enter Submit · Esc Decline")
+		}
+		design.Text(caption, design.RoleCaption, p)
+	})
 }

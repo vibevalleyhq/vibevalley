@@ -304,7 +304,7 @@ func TerminalLines(raw string, keep int) ([]TerminalLine, int64) {
 			lines = append(lines, TerminalLine{Spans: spans})
 			line.spans = nil
 		case c == '\r':
-			if !(i+1 < len(runes) && runes[i+1] == '\n') {
+			if i+1 >= len(runes) || runes[i+1] != '\n' {
 				text.Reset()
 				line.spans = nil
 			}

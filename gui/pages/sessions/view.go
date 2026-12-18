@@ -2,6 +2,7 @@ package sessions
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	myterm "github.com/egoist/mygo/plugins/terminal"
@@ -11,6 +12,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
 
+	"vibevalley.dev/vibevalley/gui/components/syntax"
 	"vibevalley.dev/vibevalley/gui/widgets"
 
 	"vibevalley.dev/vibevalley/locales"
@@ -22,16 +24,11 @@ type sessionsSnapshot struct {
 	Sessions       []protocol.SessionView
 	Selected       *protocol.SessionView
 	SelectedID     string
-	ActiveTab      string
 	Scope          string
 	Sort           string
 	ActiveCount    int
 	RestingCount   int
 	AttentionCount int
-	Files          []widgets.TreeItemNode
-	FilePath       string
-	Content        string
-	OldContent     string
 }
 
 func (pg *Page) snapshotSessions(s *shell.Shell) sessionsSnapshot {
@@ -42,13 +39,8 @@ func (pg *Page) snapshotSessions(s *shell.Shell) sessionsSnapshot {
 	if subID := strings.TrimPrefix(strings.TrimSpace(s.SubRoute), "/"); subID != "" {
 		selID = subID
 	}
-	activeTab := pg.SessionTab
 	scope := pg.SessionScope
 	sortMode := pg.SessionSort
-	files := pg.WorkspaceFiles
-	filePath := pg.ViewerFilePath
-	content := pg.ViewerContent
-	oldContent := pg.ViewerOldContent
 	pg.mu.RUnlock()
 
 	if scope == "" {
@@ -116,16 +108,11 @@ func (pg *Page) snapshotSessions(s *shell.Shell) sessionsSnapshot {
 		Sessions:       sessions,
 		Selected:       selected,
 		SelectedID:     selID,
-		ActiveTab:      activeTab,
 		Scope:          scope,
 		Sort:           sortMode,
 		ActiveCount:    activeCount,
 		RestingCount:   restingCount,
 		AttentionCount: attentionCount,
-		Files:          files,
-		FilePath:       filePath,
-		Content:        content,
-		OldContent:     oldContent,
 	}
 }
 
@@ -152,27 +139,13 @@ func (pg *Page) Render(s *shell.Shell) {
 				snap := snapFn()
 				design.Toolbar(p, func() {
 					design.Text(locales.SessionsSessions(), design.RoleHeading, p, style.SingleLine(true))
-					design.CountPill(fmt.Sprintf("%d", len(snap.Sessions)), false, p)
+					design.CountPill(strconv.Itoa(len(snap.Sessions)), false, p)
 					tone := design.TagToneNeutral
 					if snap.ActiveCount > 0 {
 						tone = design.TagToneOk
 					}
 					design.Tag(fmt.Sprintf("%d %s", snap.ActiveCount, locales.SessionsActive()), tone, p)
 				}, func() {
-					// Preserve exact TestLabels ("Trajectory", "Terminal", "Files", "Diff Review")
-					// so views_test.go passes seamlessly in both Chinese and English locales.
-					design.SegmentedControl([]design.SegmentedOption{
-						{ID: "trajectory", Label: locales.SessionsTrajectory(), TestLabel: "Trajectory"},
-						{ID: "terminal", Label: locales.CommonTerminal(), TestLabel: "Terminal"},
-						{ID: "files", Label: locales.CommonFiles(), TestLabel: "Files"},
-						{ID: "diff", Label: locales.SessionsDiffReview(), TestLabel: "Diff Review"},
-					}, snap.ActiveTab, func(next string) {
-						pg.mu.Lock()
-						pg.SessionTab = next
-						pg.mu.Unlock()
-						s.Bump()
-					}, p)
-
 					design.IconButton("sidebarRight", locales.SessionsSplitTerminal(), s.SplitPaneOpen, p).OnClick(func() {
 						if s.OnOpenTerminal != nil {
 							s.OnOpenTerminal("")
@@ -194,53 +167,7 @@ func (pg *Page) Render(s *shell.Shell) {
 								s.TrackSlices(protocol.SliceMaskSessions)
 								snap := snapFn()
 								myui.Column().Style(style.Width(style.Percent(100)), style.Padding(16), style.Gap(12)).Children(func() {
-									switch snap.ActiveTab {
-									case "terminal":
-										pg.renderSplitTerminalView(s, p)
-									case "files":
-										myui.Row().Style(style.Grow(1), style.Gap(12)).Children(func() {
-											myui.Column().Style(
-												style.Width(240),
-												style.NoShrink(true),
-												style.Background(p.Side),
-												style.BorderWidth(1),
-												style.BorderColor(p.ShellBorder),
-												style.Radius(10),
-												style.Padding(8),
-											).Children(func() {
-												widgets.TreeView(p, snap.Files, pg.SelectedFileID, func(id string) {
-													pg.mu.Lock()
-													pg.ViewerFilePath = id
-													pg.ViewerContent = sampleFileSource(id)
-													pg.mu.Unlock()
-													s.Bump()
-												})
-											})
-											widgets.ViewerSurface(p, pg.ViewerState, widgets.ViewerSurfaceOptions{
-												FilePath:    snap.FilePath,
-												Language:    widgets.DetectCodeLanguage(snap.FilePath),
-												Content:     snap.Content,
-												OldContent:  snap.OldContent,
-												DiffLines:   widgets.ComputeLineDiff(snap.OldContent, snap.Content),
-												LayoutCache: s.Env.LayoutCache,
-												Highlight:   widgets.ShikiHighlight,
-												Width:       560,
-											})
-										})
-									case "diff":
-										widgets.ViewerSurface(p, pg.ViewerState, widgets.ViewerSurfaceOptions{
-											FilePath:    snap.FilePath,
-											Language:    widgets.DetectCodeLanguage(snap.FilePath),
-											Content:     snap.Content,
-											OldContent:  snap.OldContent,
-											DiffLines:   widgets.ComputeLineDiff(snap.OldContent, snap.Content),
-											LayoutCache: s.Env.LayoutCache,
-											Highlight:   widgets.ShikiHighlight,
-											Width:       720,
-										})
-									default:
-										pg.renderSessionTrajectory(p, s, snap.Selected)
-									}
+									pg.renderSessionTrajectory(p, s, snap.Selected)
 								})
 							})
 						})
@@ -252,7 +179,7 @@ func (pg *Page) Render(s *shell.Shell) {
 
 // RenderSplitPane renders the right-hand split pane (GPU Terminal or File/Diff Viewer).
 // Uses DynamicOn for the terminal mode so the interactive Ghostty terminal view stays
-// mounted across unrelated s.Bump() ticks.
+// mounted across unrelated s.MarkDirty() ticks.
 func (pg *Page) RenderSplitPane(s *shell.Shell) {
 	p := s.Env.Palette
 
@@ -273,12 +200,12 @@ func (pg *Page) RenderSplitPane(s *shell.Shell) {
 						pg.mu.Lock()
 						pg.SplitMode = next
 						pg.mu.Unlock()
-						s.Bump()
+						s.MarkDirty()
 					}, p)
 				}, func() {
 					design.IconButton("close", locales.RegistryCloseSplitPane(), false, p).OnClick(func() {
 						s.SetSplitPaneOpen(false)
-						s.Bump()
+						s.MarkDirty()
 					})
 				})
 			})
@@ -319,12 +246,12 @@ func (pg *Page) RenderSplitPane(s *shell.Shell) {
 						pg.mu.Unlock()
 						widgets.ViewerSurface(p, viewerState, widgets.ViewerSurfaceOptions{
 							FilePath:    filePath,
-							Language:    widgets.DetectCodeLanguage(filePath),
+							Language:    syntax.DetectCodeLanguage(filePath),
 							Content:     content,
 							OldContent:  oldContent,
 							DiffLines:   diffLines,
 							LayoutCache: s.Env.LayoutCache,
-							Highlight:   widgets.ShikiHighlight,
+							Highlight:   syntax.ShikiHighlight,
 							Width:       396,
 						})
 					})

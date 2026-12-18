@@ -1,6 +1,3 @@
-// Package blocks provides cross-platform MyGo GPU feature widgets shared between
-// VibeValley Desktop and Mobile clients (status marks, connection banners, and the
-// interactive Pixelcore 2:1 isometric Jiangnan courtyard).
 package blocks
 
 import (
@@ -10,7 +7,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/locales"
 )
 
 // IssueStatusMark paints VibeValley's vector circular status ring/pie indicator on the GPU.
@@ -96,26 +92,6 @@ func fillPieWedge(pt *myui.Painter, cx, cy, radius float32, frac float64, col st
 	pt.FillPath(&wedge, col)
 }
 
-// IssueStatusLabel returns the localized display name for status.
-func IssueStatusLabel(status protocol.IssueStatus) string {
-	switch status {
-	case protocol.IssueStatusBacklog:
-		return locales.MobileStatusBacklog()
-	case protocol.IssueStatusTodo:
-		return locales.MobileStatusTodo()
-	case protocol.IssueStatusInProgress:
-		return locales.MobileStatusInProgress()
-	case protocol.IssueStatusInReview:
-		return locales.MobileStatusInReview()
-	case protocol.IssueStatusDone:
-		return locales.MobileStatusDone()
-	case protocol.IssueStatusCanceled:
-		return locales.MobileStatusCanceled()
-	default:
-		return string(status)
-	}
-}
-
 // ConnectionBannerState describes the presentation state of ConnectionBanner.
 type ConnectionBannerState uint8
 
@@ -126,19 +102,20 @@ const (
 )
 
 // ConnectionBanner renders a compact Paper status strip when disconnected or reconnecting.
-func ConnectionBanner(status ConnectionBannerState, errText string, onAction func(), actionLabel string, p design.Palette) {
+// message is displayed for both connecting and failed states (falling back to "Connecting...").
+func ConnectionBanner(status ConnectionBannerState, message string, onAction func(), actionLabel string, p design.Palette) {
 	if status == ConnectionBannerReady {
 		return
 	}
 	bg := p.WarnSoft
 	fg := p.WarnInk
-	label := locales.MobileConnectingWorkstation()
+	label := message
 	if status == ConnectionBannerFailed {
 		bg = p.BadSoft
 		fg = p.Berry
-		if errText != "" {
-			label = errText
-		}
+	}
+	if label == "" {
+		label = "Connecting..."
 	}
 	myui.Row().
 		Label("client-connection-banner").
@@ -161,4 +138,15 @@ func ConnectionBanner(status ConnectionBannerState, errText string, onAction fun
 					OnClick(onAction)
 			}
 		})
+}
+
+func InboxKindTone(k protocol.InboxKind) design.TagTone {
+	switch k {
+	case protocol.InboxKindFix, protocol.InboxKindConflict, protocol.InboxKindBudgetReached:
+		return design.TagToneBad
+	case protocol.InboxKindAsk, protocol.InboxKindQuiet, protocol.InboxKindInterrupted, protocol.InboxKindCronAsk, protocol.InboxKindReview:
+		return design.TagToneWait
+	default:
+		return design.TagToneNeutral
+	}
 }

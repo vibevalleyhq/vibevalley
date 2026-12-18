@@ -316,7 +316,7 @@ func TestDataAboutExtrasCLIAndPaths(t *testing.T) {
 	render := func(cli settings.CommandLineState) *myui.Tester {
 		return myui.NewTester(func() {
 			myui.Column().Children(func() {
-				settings.DataAboutExtras(design.LightPalette, settings.DataAboutExtrasProps{
+				settings.AboutDiagnostics(design.LightPalette, settings.AboutDiagnosticsProps{
 					Version: "1.2.3", CLI: cli, StorageBackend: "s3",
 					OnCLIInstall: func() { calls = append(calls, "install") },
 					OnCLIRemove:  func() { calls = append(calls, "remove") },

@@ -32,7 +32,7 @@ func TestReviewRequiresConfirmedVerdict(t *testing.T) {
 			pg, s, tr := newTestBoardHarness(t)
 			iss := reviewTarget(s.Bridge.Board().Issues[0])
 			pg.SetSelectedIssue(iss.Id)
-			ex := pg.ensureExtra()
+			ex := pg.boardState()
 			pg.RequestChangesOnIssue(s, iss, "")
 			ex.reviews[iss.Id].draft.Set("please fix")
 			tr.callFn = func(op string, raw json.RawMessage) (bridge.CallReply, error) {

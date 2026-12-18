@@ -11,16 +11,30 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-func TestChannelResidentAgentAndRepoBindingPopover(t *testing.T) {
+func TestChannelMembersAndRepoPopover(t *testing.T) {
 	pg, sh, stub := newSeededChannelsHarness(t)
 
 	var updates []protocol.ChannelUpdateInput
+	var added []protocol.ChannelMemberRequest
+	var removed []protocol.ChannelMemberRequest
 	stub.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
 		switch op {
 		case protocol.EndpointAgentList.Op():
 			raw, _ := json.Marshal([]protocol.Agent{
 				{
+					Id:          "shenkuo",
+					Code:        "shenkuo",
+					Name:        "沈括",
+					Role:        protocol.AgentRoleWorker,
+					Mode:        protocol.AgentExecutionModeManaged,
+					PersonaMode: protocol.PersonaModeAppend,
+					Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
+					Enabled:     true,
+					Runtime:     "claude",
+				},
+				{
 					Id:          "researcher",
+					Code:        "researcher",
 					Name:        "调研专家",
 					Role:        protocol.AgentRoleWorker,
 					Mode:        protocol.AgentExecutionModeManaged,
@@ -43,6 +57,20 @@ func TestChannelResidentAgentAndRepoBindingPopover(t *testing.T) {
 			}
 			updates = append(updates, in)
 			return bridge.CallReply{}, nil
+		case protocol.EndpointChannelMemberAdd.Op():
+			var in protocol.ChannelMemberRequest
+			if err := json.Unmarshal(payload, &in); err != nil {
+				t.Fatalf("unmarshal ChannelMemberRequest(add): %v", err)
+			}
+			added = append(added, in)
+			return bridge.CallReply{}, nil
+		case protocol.EndpointChannelMemberRemove.Op():
+			var in protocol.ChannelMemberRequest
+			if err := json.Unmarshal(payload, &in); err != nil {
+				t.Fatalf("unmarshal ChannelMemberRequest(remove): %v", err)
+			}
+			removed = append(removed, in)
+			return bridge.CallReply{}, nil
 		default:
 			return bridge.CallReply{}, nil
 		}
@@ -54,51 +82,49 @@ func TestChannelResidentAgentAndRepoBindingPopover(t *testing.T) {
 	defer tester.Close()
 	tester.Frame()
 
-	// 1. Open resident agent binding menu on unbound channel #release-ops.
-	if err := tester.Click("channel-bind-agent-trigger"); err != nil {
-		t.Fatalf("click channel-bind-agent-trigger: %v", err)
+	// Ghost orchestrator sidebar row must NOT exist anywhere in /channels.
+	if _, ok := tester.Find("channel-item-orchestrator"); ok {
+		t.Fatalf("unexpected phantom channel-item-orchestrator row in sidebar")
+	}
+
+	// 1. Open members & environment menu on #release-ops.
+	if err := tester.Click("channel-members-trigger"); err != nil {
+		t.Fatalf("click channel-members-trigger: %v", err)
 	}
 	tester.Frame()
 	assertOpsContain(t, stub.CallOps(), protocol.EndpointAgentList, protocol.EndpointRepoList)
 
-	// 2. Bind linked repository "core-gateway", then bind custom agent "researcher".
+	// 2. Bind linked repository "core-gateway" and add teammate "researcher" to #release-ops.
 	if err := tester.Click("channel-bind-repo-core-gateway"); err != nil {
 		t.Fatalf("click channel-bind-repo-core-gateway: %v", err)
 	}
 	tester.Frame()
-	if err := tester.Click("channel-bind-agent-researcher"); err != nil {
-		t.Fatalf("click channel-bind-agent-researcher: %v", err)
+	if err := tester.Click("channel-member-toggle-researcher"); err != nil {
+		t.Fatalf("click channel-member-toggle-researcher: %v", err)
 	}
 	tester.Frame()
 
-	if len(updates) != 2 {
-		t.Fatalf("expected 2 channel.update calls, got %d (%+v)", len(updates), updates)
+	if len(updates) != 1 || updates[0].Id != "release-ops" || updates[0].Repo == nil || *updates[0].Repo != "core-gateway" {
+		t.Fatalf("unexpected repo update: %+v", updates)
 	}
-	if updates[0].Id != "release-ops" || updates[0].Repo == nil || *updates[0].Repo != "core-gateway" {
-		t.Fatalf("unexpected repo binding update: %+v", updates[0])
-	}
-	if updates[1].Id != "release-ops" || updates[1].Orchestrator == nil || *updates[1].Orchestrator != "researcher" {
-		t.Fatalf("unexpected agent binding update: %+v", updates[1])
+	if len(added) != 1 || added[0].Id != "release-ops" || added[0].Participant != "agent:researcher" {
+		t.Fatalf("unexpected member add: %+v", added)
 	}
 
-	// 3. Switch to bound #general and unbind its default resident agent.
-	pg.SetSelectedChannel("general")
-	sh.Bump()
+	// 3. Switch to #general (where shenkuo is a member) and remove shenkuo via toggle.
+	pg.SwitchSelectedChannel(sh, "general")
 	tester.Frame()
-	if err := tester.Click("channel-bind-agent-trigger"); err != nil {
-		t.Fatalf("click channel-bind-agent-trigger on general: %v", err)
+	if err := tester.Click("channel-members-trigger"); err != nil {
+		t.Fatalf("click channel-members-trigger on general: %v", err)
 	}
 	tester.Frame()
-	if err := tester.Click("channel-unbind-agent"); err != nil {
-		t.Fatalf("click channel-unbind-agent: %v", err)
+	if err := tester.Click("channel-member-toggle-shenkuo"); err != nil {
+		t.Fatalf("click channel-member-toggle-shenkuo: %v", err)
 	}
 	tester.Frame()
 
-	if len(updates) != 3 {
-		t.Fatalf("expected 3rd channel.update for unbind, got %d", len(updates))
-	}
-	if updates[2].Id != "general" || updates[2].Orchestrator == nil || *updates[2].Orchestrator != "" {
-		t.Fatalf("expected empty string unbind payload, got %+v", updates[2])
+	if len(removed) != 1 || removed[0].Id != "general" || removed[0].Participant != "agent:shenkuo" {
+		t.Fatalf("expected member removal of agent:shenkuo from general, got %+v", removed)
 	}
 }
 
@@ -116,10 +142,17 @@ func TestChannelSlashAutocompleteAgentMentionsAndRichPresence(t *testing.T) {
 
 	cands := BuildChannelAgentMentionCandidates([]protocol.Agent{
 		{Id: "be", Code: "backend", Name: "后端专家", Runtime: "codex", Enabled: true},
+		{Id: "fe", Code: "frontend", Name: "前端专家", Runtime: "claude", Enabled: true},
 		{Id: "off", Code: "disabled", Name: "停用", Runtime: "codex", Enabled: false},
-	}, nil)
+	}, []string{"agent:frontend"})
+	if len(cands) < 2 || cands[0].Token != "@frontend" {
+		t.Fatalf("expected active channel member @frontend ranked first, got %+v", cands)
+	}
 	foundBackend := false
 	for _, c := range cands {
+		if c.Token == "@orchestrator" {
+			t.Fatalf("phantom @orchestrator must not appear in mention candidates")
+		}
 		if c.Token == "@backend" {
 			foundBackend = true
 		}
@@ -163,7 +196,7 @@ func TestChannelSlashAutocompleteAgentMentionsAndRichPresence(t *testing.T) {
 	}
 }
 
-func TestChannelInlinePermApprovalAndHeaderBotControls(t *testing.T) {
+func TestChannelInlinePermApprovalHeaderControlsAndUnaddressedGuide(t *testing.T) {
 	pg, sh, stub := newSeededChannelsHarness(t)
 
 	var sent []protocol.SayRequest
@@ -176,17 +209,43 @@ func TestChannelInlinePermApprovalAndHeaderBotControls(t *testing.T) {
 		return false
 	}
 
-	permKey := "ch-perm:general:orchestrator:req-1"
+	permKey := "ch-perm:general:shenkuo:req-1"
 	stub.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
 		switch op {
+		case protocol.EndpointAgentList.Op():
+			raw, _ := json.Marshal([]protocol.Agent{
+				{
+					Id:          "shenkuo",
+					Code:        "shenkuo",
+					Name:        "沈括",
+					Role:        protocol.AgentRoleWorker,
+					Mode:        protocol.AgentExecutionModeManaged,
+					PersonaMode: protocol.PersonaModeAppend,
+					Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
+					Enabled:     true,
+					Runtime:     "claude",
+				},
+				{
+					Id:          "linhui",
+					Code:        "linhui",
+					Name:        "林徽",
+					Role:        protocol.AgentRoleWorker,
+					Mode:        protocol.AgentExecutionModeManaged,
+					PersonaMode: protocol.PersonaModeAppend,
+					Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
+					Enabled:     true,
+					Runtime:     "codex",
+				},
+			})
+			return bridge.CallReply{Payload: raw}, nil
 		case protocol.EndpointChannelMessageList.Op():
 			raw, _ := json.Marshal([]protocol.ChatMessage{{
 				Id:      "msg-perm-1",
 				Number:  1,
 				Channel: "general",
-				From:    "agent:orchestrator",
-				Name:    "主助手",
-				Actor:   protocol.ActorAgent("agent:orchestrator", protocol.AgentRoleOrchestrator, nil, nil),
+				From:    "agent:shenkuo",
+				Name:    "沈括",
+				Actor:   protocol.ActorAgent("agent:shenkuo", protocol.AgentRoleWorker, nil, nil),
 				Text:    "需要审批工具 Bash",
 				SendKey: &permKey,
 				At:      1700000000000,
@@ -205,15 +264,15 @@ func TestChannelInlinePermApprovalAndHeaderBotControls(t *testing.T) {
 	}
 
 	pg.SetSelectedChannel("general")
-	ex := pg.getExtra()
+	ex := pg.channelState()
 	pg.extraMu.Lock()
 	ex.channelMessages["general"] = []protocol.ChatMessage{{
 		Id:      "msg-perm-1",
 		Number:  2,
 		Channel: "general",
-		From:    "agent:orchestrator",
-		Name:    "主助手",
-		Actor:   protocol.ActorAgent("agent:orchestrator", protocol.AgentRoleOrchestrator, nil, nil),
+		From:    "agent:shenkuo",
+		Name:    "沈括",
+		Actor:   protocol.ActorAgent("agent:shenkuo", protocol.AgentRoleWorker, nil, nil),
 		Text:    "需要审批工具 Bash",
 		SendKey: &permKey,
 		At:      1700000000000,
@@ -235,9 +294,9 @@ func TestChannelInlinePermApprovalAndHeaderBotControls(t *testing.T) {
 		t.Fatalf("expected /approve command sent, got %+v", sent)
 	}
 
-	// 2. Open resident agent popover, switch mode to plan, then click Configure Agent deep-link.
-	if err := tester.Click("channel-bind-agent-trigger"); err != nil {
-		t.Fatalf("click channel-bind-agent-trigger: %v", err)
+	// 2. Open members & controls popover, switch mode to plan, then click Configure Teammate deep-link.
+	if err := tester.Click("channel-members-trigger"); err != nil {
+		t.Fatalf("click channel-members-trigger: %v", err)
 	}
 	tester.Frame()
 	if err := tester.Click("channel-bot-mode-plan"); err != nil {
@@ -248,15 +307,45 @@ func TestChannelInlinePermApprovalAndHeaderBotControls(t *testing.T) {
 		t.Fatalf("expected /mode plan command sent, got %+v", sent)
 	}
 
-	if err := tester.Click("channel-bind-agent-trigger"); err != nil {
-		t.Fatalf("reopen channel-bind-agent-trigger: %v", err)
+	if err := tester.Click("channel-members-trigger"); err != nil {
+		t.Fatalf("reopen channel-members-trigger: %v", err)
 	}
 	tester.Frame()
 	if err := tester.Click("channel-configure-agent"); err != nil {
 		t.Fatalf("click channel-configure-agent: %v", err)
 	}
 	tester.Frame()
-	if routedAgent != "orchestrator" {
-		t.Fatalf("expected deep-link to RouteAgents(orchestrator), got %q", routedAgent)
+	if routedAgent != "shenkuo" {
+		t.Fatalf("expected deep-link to RouteAgents(shenkuo), got %q", routedAgent)
+	}
+
+	// 3. Switch to 0-member #release-ops with an unaddressed user message -> mention guide bar renders one-click teammate chips!
+	userName := "You"
+	pg.extraMu.Lock()
+	ex.channelMessages["release-ops"] = []protocol.ChatMessage{{
+		Id:      "msg-unaddr-1",
+		Number:  5,
+		Channel: "release-ops",
+		From:    "user:self",
+		Name:    userName,
+		Actor:   protocol.ActorUser("user:self", &userName),
+		Text:    "喂，我们现在有哪些人？",
+		At:      1700000010000,
+	}}
+	ex.channelMessagesFetched["release-ops"] = true
+	ex.timelineCacheValid = false
+	pg.extraMu.Unlock()
+	pg.SwitchSelectedChannel(sh, "release-ops")
+	tester.Frame()
+
+	if _, ok := tester.Find("channel-mention-guide-bar"); !ok {
+		t.Fatalf("expected channel-mention-guide-bar to appear for unaddressed user message")
+	}
+	if err := tester.Click("channel-quick-mention-linhui"); err != nil {
+		t.Fatalf("click channel-quick-mention-linhui: %v", err)
+	}
+	tester.Frame()
+	if len(sent) != 3 || !strings.Contains(sent[2].Text, "@linhui") {
+		t.Fatalf("expected one-click @linhui dispatch, got %+v", sent)
 	}
 }

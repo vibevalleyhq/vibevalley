@@ -462,37 +462,37 @@ func describeOpFallback(op string) string {
 	case "get":
 		return fmt.Sprintf("获取单个 %s 详情", target)
 	case "create":
-		return fmt.Sprintf("创建 %s", target)
+		return "创建 " + target
 	case "update":
-		return fmt.Sprintf("更新 %s", target)
+		return "更新 " + target
 	case "delete", "remove":
-		return fmt.Sprintf("删除 %s", target)
+		return "删除 " + target
 	case "save":
 		return fmt.Sprintf("保存 %s 配置", target)
 	case "toggle":
 		return fmt.Sprintf("切换 %s 启用状态", target)
 	case "install":
-		return fmt.Sprintf("安装 %s", target)
+		return "安装 " + target
 	case "uninstall":
-		return fmt.Sprintf("卸载 %s", target)
+		return "卸载 " + target
 	case "status":
 		return fmt.Sprintf("查询 %s 状态", target)
 	case "enable":
-		return fmt.Sprintf("启用 %s", target)
+		return "启用 " + target
 	case "disable":
-		return fmt.Sprintf("停用 %s", target)
+		return "停用 " + target
 	case "clear":
-		return fmt.Sprintf("清空 %s", target)
+		return "清空 " + target
 	case "export":
-		return fmt.Sprintf("导出 %s", target)
+		return "导出 " + target
 	case "set":
-		return fmt.Sprintf("设置 %s", target)
+		return "设置 " + target
 	case "revoke":
-		return fmt.Sprintf("吊销 %s", target)
+		return "吊销 " + target
 	case "rotate":
-		return fmt.Sprintf("轮换 %s", target)
+		return "轮换 " + target
 	case "sign":
-		return fmt.Sprintf("签发 %s", target)
+		return "签发 " + target
 	case "follow", "watch":
 		return fmt.Sprintf("实时订阅 %s 变更流", target)
 	case "patch":

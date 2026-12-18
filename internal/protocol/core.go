@@ -1,8 +1,13 @@
 package protocol
 
 import (
+	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
+	"strings"
+	"uuid"
 )
 
 type SliceKind string
@@ -109,17 +114,7 @@ type SpaceState struct {
 
 func (s SpaceState) MarshalJSON() ([]byte, error) {
 	type alias SpaceState
-	cp := alias(s)
-	cp.Issues = NonNilSlice(cp.Issues)
-	cp.Connectors = NonNilSlice(cp.Connectors)
-	cp.Machines = NonNilSlice(cp.Machines)
-	cp.Sessions = NonNilSlice(cp.Sessions)
-	cp.Crons = NonNilSlice(cp.Crons)
-	if cp.Plays != nil && *cp.Plays == nil {
-		empty := map[string]SessionPlay{}
-		cp.Plays = &empty
-	}
-	return json.Marshal(cp)
+	return MarshalNonNilContainers(alias(s))
 }
 
 type BoardSlice struct {
@@ -134,8 +129,7 @@ type BoardSlice struct {
 
 func (s BoardSlice) MarshalJSON() ([]byte, error) {
 	type alias BoardSlice
-	s.Issues = NonNilSlice(s.Issues)
-	return json.Marshal(alias(s))
+	return MarshalNonNilSlices(alias(s))
 }
 
 type SessionsSlice struct {
@@ -147,9 +141,7 @@ type SessionsSlice struct {
 
 func (s SessionsSlice) MarshalJSON() ([]byte, error) {
 	type alias SessionsSlice
-	s.Sessions = NonNilSlice(s.Sessions)
-	s.Machines = NonNilSlice(s.Machines)
-	return json.Marshal(alias(s))
+	return MarshalNonNilSlices(alias(s))
 }
 
 type CollabSlice struct {
@@ -162,8 +154,7 @@ type CollabSlice struct {
 
 func (s CollabSlice) MarshalJSON() ([]byte, error) {
 	type alias CollabSlice
-	s.Connectors = NonNilSlice(s.Connectors)
-	return json.Marshal(alias(s))
+	return MarshalNonNilSlices(alias(s))
 }
 
 // ComputerTakeoverStatus projects active desktop Computer Use takeover or KillSwitch state
@@ -193,8 +184,7 @@ type InboxSlice struct {
 
 func (s InboxSlice) MarshalJSON() ([]byte, error) {
 	type alias InboxSlice
-	s.Items = NonNilSlice(s.Items)
-	return json.Marshal(alias(s))
+	return MarshalNonNilSlices(alias(s))
 }
 
 type OpsSlice struct {
@@ -206,8 +196,7 @@ type OpsSlice struct {
 
 func (s OpsSlice) MarshalJSON() ([]byte, error) {
 	type alias OpsSlice
-	s.Crons = NonNilSlice(s.Crons)
-	return json.Marshal(alias(s))
+	return MarshalNonNilSlices(alias(s))
 }
 
 // FarmSlice is an alias for FarmFrame (the 6th slice in StateFeed).
@@ -299,7 +288,7 @@ func (f Fact) MarshalJSON() ([]byte, error) {
 		return MarshalTaggedOpt("type", f.Type, f.ChannelChanged)
 	case FactTypeUserMentionsChanged:
 		if f.UserMentionsChanged == nil {
-			return nil, fmt.Errorf("Fact(userMentionsChanged): nil payload")
+			return nil, errors.New("Fact(userMentionsChanged): nil payload")
 		}
 		cp := *f.UserMentionsChanged
 		cp.Mentions = NonNilSlice(cp.Mentions)
@@ -308,7 +297,7 @@ func (f Fact) MarshalJSON() ([]byte, error) {
 		return MarshalTaggedOpt("type", f.Type, f.SessionChanged)
 	case FactTypeSessionReported:
 		if f.SessionReported == nil {
-			return nil, fmt.Errorf("Fact(sessionReported): nil payload")
+			return nil, errors.New("Fact(sessionReported): nil payload")
 		}
 		cp := *f.SessionReported
 		cp.Questions = NonNilSlice(cp.Questions)
@@ -335,14 +324,14 @@ func (f Fact) MarshalJSON() ([]byte, error) {
 		return MarshalTaggedOpt("type", f.Type, f.MachineRemoved)
 	case FactTypeMediaChanged:
 		if f.MediaChanged == nil {
-			return nil, fmt.Errorf("Fact(mediaChanged): nil payload")
+			return nil, errors.New("Fact(mediaChanged): nil payload")
 		}
 		cp := *f.MediaChanged
 		cp.Jobs = NonNilSlice(cp.Jobs)
 		return MarshalTaggedValue("type", f.Type, cp)
 	case FactTypeRuntimeInboxChanged:
 		if f.RuntimeInboxChanged == nil {
-			return nil, fmt.Errorf("Fact(runtimeInboxChanged): nil payload")
+			return nil, errors.New("Fact(runtimeInboxChanged): nil payload")
 		}
 		cp := *f.RuntimeInboxChanged
 		cp.Items = NonNilSlice(cp.Items)
@@ -573,11 +562,491 @@ type IssueRetroReport struct {
 
 func (r IssueRetroReport) MarshalJSON() ([]byte, error) {
 	type alias IssueRetroReport
-	cp := alias(r)
-	cp.OverdueItems = NonNilSlice(cp.OverdueItems)
-	cp.ReworkItems = NonNilSlice(cp.ReworkItems)
-	cp.ByRepo = NonNilSlice(cp.ByRepo)
-	cp.ByTag = NonNilSlice(cp.ByTag)
-	cp.ByAgent = NonNilSlice(cp.ByAgent)
-	return json.Marshal(cp)
+	return MarshalNonNilSlices(alias(r))
+}
+
+type IssueId = string
+type SessionId = string
+type NoteId = string
+type SuggestionId = string
+type MessageId = string
+
+// ParticipantKind discriminates ParticipantId.
+type ParticipantKind string
+
+const (
+	ParticipantKindUser    ParticipantKind = "user"
+	ParticipantKindAgent   ParticipantKind = "agent"
+	ParticipantKindSession ParticipantKind = "session"
+)
+
+// ParticipantId is the unified collaboration participant identity:
+// canonical wire format: "user:<id>", "agent:<profile>", "session:<id>".
+type ParticipantId struct {
+	Kind ParticipantKind
+	ID   string
+}
+
+func ParticipantUser(id string) ParticipantId {
+	return ParticipantId{Kind: ParticipantKindUser, ID: id}
+}
+func ParticipantAgent(p string) ParticipantId {
+	return ParticipantId{Kind: ParticipantKindAgent, ID: p}
+}
+func ParticipantSession(id string) ParticipantId {
+	return ParticipantId{Kind: ParticipantKindSession, ID: id}
+}
+func ParticipantLocalUser() ParticipantId {
+	return ParticipantId{Kind: ParticipantKindUser, ID: "self"}
+}
+
+func ParticipantFromParts(kind, id string) (ParticipantId, bool) {
+	if id == "" {
+		return ParticipantId{}, false
+	}
+	switch ParticipantKind(kind) {
+	case ParticipantKindUser, ParticipantKindAgent, ParticipantKindSession:
+		return ParticipantId{Kind: ParticipantKind(kind), ID: id}, true
+	default:
+		return ParticipantId{}, false
+	}
+}
+
+func ParseParticipantId(s string) (ParticipantId, bool) {
+	kind, id, ok := strings.Cut(s, ":")
+	if !ok {
+		return ParticipantId{}, false
+	}
+	return ParticipantFromParts(kind, id)
+}
+
+func (p ParticipantId) KindStr() string { return string(p.Kind) }
+func (p ParticipantId) RawId() string   { return p.ID }
+func (p ParticipantId) IsHuman() bool   { return p.Kind == ParticipantKindUser }
+func (p ParticipantId) IsAgent() bool {
+	return p.Kind == ParticipantKindAgent || p.Kind == ParticipantKindSession
+}
+func (p ParticipantId) String() string { return string(p.Kind) + ":" + p.ID }
+
+func (p ParticipantId) MarshalJSON() ([]byte, error) {
+	if p.ID == "" || (p.Kind != ParticipantKindUser && p.Kind != ParticipantKindAgent && p.Kind != ParticipantKindSession) {
+		return nil, fmt.Errorf("invalid ParticipantId: %+v", p)
+	}
+	return json.Marshal(p.String())
+}
+
+func (p *ParticipantId) UnmarshalJSON(data []byte) error {
+	var s string
+	if err := json.Unmarshal(data, &s); err != nil {
+		return err
+	}
+	parsed, ok := ParseParticipantId(s)
+	if !ok {
+		return fmt.Errorf("invalid ParticipantId %q; expected user:<id>, agent:<profile>, or session:<id>", s)
+	}
+	*p = parsed
+	return nil
+}
+
+type Validation struct {
+	Problem string `json:"problem"`
+}
+
+type ActorKind string
+
+const (
+	ActorKindUser   ActorKind = "user"
+	ActorKindAgent  ActorKind = "agent"
+	ActorKindSystem ActorKind = "system"
+)
+
+var AllActorKinds = []ActorKind{ActorKindUser, ActorKindAgent, ActorKindSystem}
+
+func ParseActorKind(s string) (ActorKind, bool) {
+	return ParseWireEnum(s, AllActorKinds)
+}
+
+func (k *ActorKind) UnmarshalJSON(data []byte) error {
+	return unmarshalWireEnum(data, "ActorKind", ParseActorKind, k)
+}
+
+type AgentRole string
+
+const (
+	AgentRoleOrchestrator AgentRole = "orchestrator"
+	AgentRoleWorker       AgentRole = "worker"
+)
+
+var AllAgentRoles = []AgentRole{AgentRoleOrchestrator, AgentRoleWorker}
+
+func ParseAgentRole(s string) (AgentRole, bool) {
+	return ParseWireEnum(s, AllAgentRoles)
+}
+
+func (r *AgentRole) UnmarshalJSON(data []byte) error {
+	return unmarshalWireEnum(data, "AgentRole", ParseAgentRole, r)
+}
+
+// Actor is internally tagged by "kind": user | agent | system.
+type Actor struct {
+	Kind    ActorKind  `json:"kind"`
+	ID      string     `json:"id"`
+	Role    *AgentRole `json:"role,omitempty"`
+	Name    *string    `json:"name,omitempty"`
+	ForUser *bool      `json:"forUser,omitempty"`
+}
+
+func ActorUser(id string, name *string) Actor {
+	return Actor{Kind: ActorKindUser, ID: id, Name: name}
+}
+
+func ActorAgent(id string, role AgentRole, name *string, forUser *bool) Actor {
+	return Actor{Kind: ActorKindAgent, ID: id, Role: &role, Name: name, ForUser: forUser}
+}
+
+func ActorSystem(id string, name *string) Actor {
+	return Actor{Kind: ActorKindSystem, ID: id, Name: name}
+}
+
+func (a Actor) MarshalJSON() ([]byte, error) {
+	type alias Actor
+	switch a.Kind {
+	case ActorKindUser, ActorKindSystem:
+		return json.Marshal(alias{Kind: a.Kind, ID: a.ID, Name: a.Name})
+	case ActorKindAgent:
+		if a.Role == nil {
+			return nil, errors.New("Actor(agent): missing role")
+		}
+		return json.Marshal(alias(a))
+	default:
+		return nil, fmt.Errorf("Actor: invalid kind %q", a.Kind)
+	}
+}
+
+func (a *Actor) UnmarshalJSON(data []byte) error {
+	type alias Actor
+	var raw alias
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	switch raw.Kind {
+	case ActorKindUser, ActorKindSystem:
+		*a = Actor{Kind: raw.Kind, ID: raw.ID, Name: raw.Name}
+	case ActorKindAgent:
+		if raw.Role == nil {
+			return errors.New("Actor(agent): missing role")
+		}
+		*a = Actor(raw)
+	default:
+		return fmt.Errorf("Actor: invalid kind %q", raw.Kind)
+	}
+	return nil
+}
+
+type Outcome string
+
+const (
+	OutcomeCompleted   Outcome = "completed"
+	OutcomeFailed      Outcome = "failed"
+	OutcomeInterrupted Outcome = "interrupted"
+)
+
+var AllOutcomes = []Outcome{OutcomeCompleted, OutcomeFailed, OutcomeInterrupted}
+
+func ParseOutcome(s string) (Outcome, bool) {
+	return ParseWireEnum(s, AllOutcomes)
+}
+
+func (o *Outcome) UnmarshalJSON(data []byte) error {
+	return unmarshalWireEnum(data, "Outcome", ParseOutcome, o)
+}
+
+type Spent struct {
+	Tokens int64     `json:"tokens"`
+	Cny    *JsNumber `json:"cny,omitempty"`
+}
+
+type Retry struct {
+	Attempt int64  `json:"attempt"`
+	Of      *int64 `json:"of,omitempty"`
+}
+
+type Preview struct {
+	Does []string `json:"does"`
+}
+
+func (p Preview) MarshalJSON() ([]byte, error) {
+	type alias Preview
+	return MarshalNonNilSlices(alias(p))
+}
+
+type Applied struct {
+	Seq int64 `json:"seq"`
+}
+
+type KeySource string
+
+const (
+	KeySourceSettings KeySource = "settings"
+	KeySourceConfig   KeySource = "config"
+)
+
+var AllKeySources = []KeySource{KeySourceSettings, KeySourceConfig}
+
+func ParseKeySource(s string) (KeySource, bool) {
+	return ParseWireEnum(s, AllKeySources)
+}
+
+func (k *KeySource) UnmarshalJSON(data []byte) error {
+	return unmarshalWireEnum(data, "KeySource", ParseKeySource, k)
+}
+
+// KeyStatus always serializes `source` (null when absent) per Rust #[serialize_always].
+type KeyStatus struct {
+	Source *KeySource `json:"source"`
+	Hint   *string    `json:"hint,omitempty"`
+}
+
+type Locale string
+
+const (
+	LocaleZh Locale = "zh"
+	LocaleEn Locale = "en"
+)
+
+var AllLocales = []Locale{LocaleZh, LocaleEn}
+
+func ParseLocale(s string) (Locale, bool) {
+	return ParseWireEnum(s, AllLocales)
+}
+
+func (l *Locale) UnmarshalJSON(data []byte) error {
+	return unmarshalWireEnum(data, "Locale", ParseLocale, l)
+}
+
+type CompareAnnotationSide string
+
+const (
+	CompareAnnotationSideBefore CompareAnnotationSide = "before"
+	CompareAnnotationSideAfter  CompareAnnotationSide = "after"
+	CompareAnnotationSideBoth   CompareAnnotationSide = "both"
+)
+
+var AllCompareAnnotationSides = []CompareAnnotationSide{
+	CompareAnnotationSideBefore,
+	CompareAnnotationSideAfter,
+	CompareAnnotationSideBoth,
+}
+
+func ParseCompareAnnotationSide(s string) (CompareAnnotationSide, bool) {
+	return ParseWireEnum(s, AllCompareAnnotationSides)
+}
+
+func (v *CompareAnnotationSide) UnmarshalJSON(data []byte) error {
+	return unmarshalWireEnum(data, "CompareAnnotationSide", ParseCompareAnnotationSide, v)
+}
+
+type CompareAnnotationTone string
+
+const (
+	CompareAnnotationToneIssue CompareAnnotationTone = "issue"
+	CompareAnnotationToneFixed CompareAnnotationTone = "fixed"
+	CompareAnnotationToneNote  CompareAnnotationTone = "note"
+)
+
+var AllCompareAnnotationTones = []CompareAnnotationTone{
+	CompareAnnotationToneIssue,
+	CompareAnnotationToneFixed,
+	CompareAnnotationToneNote,
+}
+
+func ParseCompareAnnotationTone(s string) (CompareAnnotationTone, bool) {
+	return ParseWireEnum(s, AllCompareAnnotationTones)
+}
+
+func (v *CompareAnnotationTone) UnmarshalJSON(data []byte) error {
+	return unmarshalWireEnum(data, "CompareAnnotationTone", ParseCompareAnnotationTone, v)
+}
+
+type CompareImage struct {
+	Attachment *string `json:"attachment,omitempty"`
+	Url        *string `json:"url,omitempty"`
+	Label      *string `json:"label,omitempty"`
+}
+
+type CompareAnnotation struct {
+	N    int64                  `json:"n"`
+	Side *CompareAnnotationSide `json:"side,omitempty"`
+	Rect [4]float64             `json:"rect"`
+	Tone *CompareAnnotationTone `json:"tone,omitempty"`
+	Note string                 `json:"note"`
+}
+
+type CompareSpec struct {
+	Title       *string              `json:"title,omitempty"`
+	Before      *CompareImage        `json:"before,omitempty"`
+	After       *CompareImage        `json:"after,omitempty"`
+	Image       *CompareImage        `json:"image,omitempty"`
+	Annotations *[]CompareAnnotation `json:"annotations,omitempty"`
+}
+
+// Secret wraps a credential string: serializes transparently as a JSON string (matching Rust Secret),
+// never exposes raw bytes in String, GoString, or slog.LogValue, and masks short secrets (<= 8 runes)
+// as "[redacted]" while showing only the last 4 runes ("…xxxx") for longer tokens.
+type Secret struct {
+	raw string
+}
+
+func NewSecret(raw string) Secret {
+	return Secret{raw: raw}
+}
+
+func (s Secret) Expose() string {
+	return s.raw
+}
+
+func (s Secret) IsEmpty() bool {
+	return strings.TrimSpace(s.raw) == ""
+}
+
+func (s Secret) Trimmed() (Secret, bool) {
+	trimmed := strings.TrimSpace(s.raw)
+	if trimmed == "" {
+		return Secret{}, false
+	}
+	return Secret{raw: trimmed}, true
+}
+
+// Hint returns a safe redacted suffix hint: "none" when blank, "[redacted]" for <= 8 runes,
+// otherwise "…<last 4 runes>".
+func (s Secret) Hint() string {
+	trimmed := strings.TrimSpace(s.raw)
+	if trimmed == "" {
+		return "none"
+	}
+	runes := []rune(trimmed)
+	if len(runes) <= 8 {
+		return "[redacted]"
+	}
+	return "…" + string(runes[len(runes)-4:])
+}
+
+func (s Secret) Status(source KeySource) KeyStatus {
+	if s.IsEmpty() {
+		return KeyStatus{}
+	}
+	hint := s.Hint()
+	return KeyStatus{
+		Source: &source,
+		Hint:   &hint,
+	}
+}
+
+func (s Secret) String() string {
+	return s.Hint()
+}
+
+func (s Secret) GoString() string {
+	if s.IsEmpty() {
+		return "Secret(none)"
+	}
+	return "Secret(" + s.Hint() + ")"
+}
+
+func (s Secret) LogValue() slog.Value {
+	return slog.StringValue(s.Hint())
+}
+
+func (s Secret) MarshalJSON() ([]byte, error) {
+	return json.Marshal(s.raw)
+}
+
+func (s *Secret) UnmarshalJSON(data []byte) error {
+	var raw string
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	s.raw = raw
+	return nil
+}
+
+const crockfordAlphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+
+// NewTraceID generates a 26-character Crockford Base32 ULID string backed by UUIDv7.
+func NewTraceID() string {
+	u := uuid.NewV7()
+	hi := binary.BigEndian.Uint64(u[0:8])
+	lo := binary.BigEndian.Uint64(u[8:16])
+	return encodeULID(hi, lo)
+}
+
+// NormalizeTraceID trims an optional trace identifier, discarding blank strings or legacy "0".
+func NormalizeTraceID(traceID *string) *string {
+	if traceID == nil {
+		return nil
+	}
+	trimmed := strings.TrimSpace(*traceID)
+	if trimmed == "" || trimmed == "0" {
+		return nil
+	}
+	return &trimmed
+}
+
+// IsValidTraceID reports whether traceID is a valid 26-character Crockford Base32 ULID.
+func IsValidTraceID(traceID string) bool {
+	if len(traceID) != 26 {
+		return false
+	}
+	for i := range 26 {
+		if strings.IndexByte(crockfordAlphabet, traceID[i]) < 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func encodeULID(hi, lo uint64) string {
+	var buf [26]byte
+	for i := 25; i >= 0; i-- {
+		buf[i] = crockfordAlphabet[lo&0x1f]
+		lo = (lo >> 5) | (hi << 59)
+		hi >>= 5
+	}
+	return string(buf[:])
+}
+
+// Attachment is a file kept by the farm: id is the sha256 of its bytes.
+type Attachment struct {
+	Id     string  `json:"id"`
+	Name   string  `json:"name"`
+	Type   string  `json:"type"`
+	Size   int64   `json:"size"`
+	Width  *uint32 `json:"width,omitempty"`
+	Height *uint32 `json:"height,omitempty"`
+}
+
+// AttachmentUpload uploads at most attachmentMax bytes, as base64.
+type AttachmentUpload struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
+	Data string `json:"data"`
+}
+
+// AttachmentImportPathInput imports a local regular file directly into CAS without base64 framing.
+type AttachmentImportPathInput struct {
+	Path string  `json:"path"`
+	Name *string `json:"name,omitempty"`
+	Mime *string `json:"mime,omitempty"`
+}
+
+// AttachmentFileInput identifies an attachment by its sha256 id.
+type AttachmentFileInput struct {
+	Id string `json:"id"`
+}
+
+// AttachmentFile locates a kept attachment's bytes on this machine and its media type.
+type AttachmentFile struct {
+	Path string `json:"path"`
+	Type string `json:"type"`
+	Name string `json:"name"`
 }

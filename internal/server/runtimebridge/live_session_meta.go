@@ -46,9 +46,13 @@ func (m *managedLiveSession) syncMetadata() {
 	if m == nil || m.sess == nil {
 		return
 	}
-	resumeID := copyOptString(m.sess.ResumeID())
+	ins, ok := oarcore.InspectSession(m.sess)
+	if !ok {
+		return
+	}
+	resumeID := copyOptString(ins.ResumeID())
 	title := ""
-	if raw := m.sess.SessionTitle(); raw != nil {
+	if raw := ins.SessionTitle(); raw != nil {
 		title = strings.TrimSpace(*raw)
 	}
 
@@ -85,16 +89,16 @@ func (m *managedLiveSession) syncMetadata() {
 }
 
 func shouldFallbackFromResumeError(err error) bool {
-	var agentErr *oarcore.AgentError
-	if !errors.As(err, &agentErr) {
+	agentErr, ok := errors.AsType[*oarcore.AgentError](err)
+	if !ok {
 		return false
 	}
 	return agentErr.Kind == oarcore.ErrRejected || agentErr.Kind == oarcore.ErrUnsupported
 }
 
 func isUnsupportedAgentError(err error) bool {
-	var agentErr *oarcore.AgentError
-	return errors.As(err, &agentErr) && agentErr.Kind == oarcore.ErrUnsupported
+	agentErr, ok := errors.AsType[*oarcore.AgentError](err)
+	return ok && agentErr.Kind == oarcore.ErrUnsupported
 }
 
 func (b *Bridge) resolveSessionEnvAndPromptFallback(
@@ -389,13 +393,13 @@ func (b *Bridge) RespondInteraction(ctx context.Context, sessionID, requestID st
 		return nil
 	}
 	if cancelled {
-		return ms.sess.AnswerQuestion(ctx, requestID, oarcore.UserQuestionAnswer{Declined: true})
+		return oarcore.AnswerQuestion(ctx, ms.sess, requestID, oarcore.UserQuestionAnswer{Declined: true})
 	}
 	cleaned := sessionmodel.CleanQuestionAnswers(answers)
 	if len(cleaned) == 0 {
-		return ms.sess.AnswerQuestion(ctx, requestID, oarcore.UserQuestionAnswer{Declined: true})
+		return oarcore.AnswerQuestion(ctx, ms.sess, requestID, oarcore.UserQuestionAnswer{Declined: true})
 	}
-	return ms.sess.AnswerQuestion(ctx, requestID, oarcore.UserQuestionAnswer{Answers: cleaned})
+	return oarcore.AnswerQuestion(ctx, ms.sess, requestID, oarcore.UserQuestionAnswer{Answers: cleaned})
 }
 
 // CompactSession requests context compaction on the live OAR session.
@@ -406,7 +410,7 @@ func (b *Bridge) CompactSession(ctx context.Context, sessionID string) (string, 
 	if ms == nil || ms.sess == nil {
 		return "compacted session history", nil
 	}
-	res, err := ms.sess.Control(ctx, oarcore.ActionCompact, "", "", "")
+	res, err := oarcore.Compact(ctx, ms.sess)
 	if err != nil {
 		return "", err
 	}
@@ -429,7 +433,9 @@ func (b *Bridge) ReadChildTranscript(sessionID, conversationID string, limit int
 		if ms == nil || ms.sess == nil {
 			return []protocol.SessionChildStep{}
 		}
-		raw = ms.sess.ReadChildTranscript(conversationID, limit)
+		if ins, ok := oarcore.InspectSession(ms.sess); ok {
+			raw = ins.ReadChildTranscript(conversationID, limit)
+		}
 	}
 	out := make([]protocol.SessionChildStep, 0, len(raw))
 	for _, st := range raw {

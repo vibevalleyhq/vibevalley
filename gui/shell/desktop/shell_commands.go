@@ -2,6 +2,7 @@ package shell
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -73,14 +74,14 @@ func (s *Shell) CheckForUpdates() updater.UpdateSnapshot {
 // requests graceful app exit so the new bundle replaces the running app and relaunches.
 func (s *Shell) InstallUpdateAndRestart() error {
 	if s == nil {
-		return fmt.Errorf("updater unavailable")
+		return errors.New("updater unavailable")
 	}
 	s.mu.RLock()
 	u := s.Updater
 	onQuit := s.OnQuit
 	s.mu.RUnlock()
 	if u == nil {
-		return fmt.Errorf("updater unavailable")
+		return errors.New("updater unavailable")
 	}
 	if err := u.InstallUpdate(true); err != nil {
 		return err
@@ -265,7 +266,7 @@ func (s *Shell) Commands() []widgets.CommandItem {
 	}
 
 	items := []widgets.CommandItem{
-		{ID: "nav-dashboard", Title: locales.WebBasePlaceDashboardLabel(), Category: catNav, Icon: "log", Shortcut: FormatShortcut("Cmd+0"), Action: func() { s.Navigate(string(RouteDashboard)) }},
+		{ID: "nav-dashboard", Title: locales.WebBasePlaceDashboardLabel(), Category: catNav, Icon: "dashboard", Shortcut: FormatShortcut("Cmd+0"), Action: func() { s.Navigate(string(RouteDashboard)) }},
 		{ID: "nav-channels", Title: locales.WebBasePlaceChatLabel(), Category: catNav, Icon: "chat", Shortcut: FormatShortcut("Cmd+1"), Action: func() { s.Navigate(string(RouteChannels)) }},
 		{ID: "nav-board", Title: locales.WebBasePlaceIssuesLabel(), Category: catNav, Icon: "issues", Shortcut: FormatShortcut("Cmd+2"), Action: func() { s.Navigate(string(RouteBoard)) }},
 		{ID: "nav-projects", Title: locales.WebBasePlaceWorkspaceName(), Category: catNav, Icon: "terminal", Shortcut: FormatShortcut("Cmd+3"), Action: func() { s.Navigate(string(RouteProjects)) }},
@@ -311,7 +312,7 @@ func (s *Shell) Commands() []widgets.CommandItem {
 				}
 				repoName := rh.Repo
 				items = append(items, widgets.CommandItem{
-					ID: "repo-" + repoName, Title: repoName, Category: catRepo, Icon: "terminal",
+					ID: "repo-" + repoName, Title: repoName, Category: catRepo, Icon: "repos",
 					Action: func() { s.OpenTarget(RouteProjects, repoName) },
 				})
 			}
@@ -364,7 +365,7 @@ func (s *Shell) workbenchActionCommands() []widgets.CommandItem {
 			Action:   s.NewItem,
 		},
 		{
-			ID: "action-share-card", Title: pick("生成当前回复分享卡片", "Create Share Card"), Category: catAction, Icon: "image",
+			ID: "action-share-card", Title: pick("生成当前回复分享卡片", "Create Share Card"), Category: catAction, Icon: "share",
 			Keywords: []string{"share", "card", "watermark", "export", "png", "分享", "卡片", "水印"},
 			Action:   func() { s.invokeHook(func() func() { return s.OnCreateShareCard }, nil) },
 		},

@@ -3,6 +3,7 @@ package settings
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sync"
 	"testing"
 
@@ -55,9 +56,9 @@ func (r *connectorRecordingTransport) SubscribeSlices(func(protocol.SliceMask, p
 func (r *connectorRecordingTransport) lastCallFor(op string) (connectorRPCCall, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for i := len(r.calls) - 1; i >= 0; i-- {
-		if r.calls[i].Op == op {
-			return r.calls[i], true
+	for _, v := range slices.Backward(r.calls) {
+		if v.Op == op {
+			return v, true
 		}
 	}
 	return connectorRPCCall{}, false
@@ -133,7 +134,7 @@ func TestSettingsConnectorsWeixinQRAndCanonicalIDs(t *testing.T) {
 			},
 		},
 	})
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if _, ok := tester.Find("connector-qr-weixin"); !ok {
 		t.Fatalf("expected rendered QR image labeled connector-qr-weixin")
@@ -152,7 +153,7 @@ func TestSettingsConnectorsWeixinQRAndCanonicalIDs(t *testing.T) {
 		},
 	})
 	wb.extra.connectorVerifyCode.Set("123456")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Click("connector-verify-weixin"); err != nil {
 		t.Fatalf("click connector-verify-weixin: %v", err)
@@ -181,7 +182,7 @@ func TestSettingsConnectorsWeixinQRAndCanonicalIDs(t *testing.T) {
 			},
 		},
 	})
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Click("connector-channel-weixin"); err != nil {
 		t.Fatalf("click connector-channel-weixin: %v", err)

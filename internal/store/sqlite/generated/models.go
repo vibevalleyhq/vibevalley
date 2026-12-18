@@ -55,13 +55,6 @@ type Channel struct {
 	Notify      string
 }
 
-type ChannelAgentBinding struct {
-	ChannelID         string
-	AgentID           string
-	ResidentSessionID sql.NullString
-	UpdatedAt         int64
-}
-
 type ChannelMention struct {
 	MessageID string
 	TargetID  string

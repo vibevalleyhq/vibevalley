@@ -1,14 +1,15 @@
 package blockeditor
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/internal/protocol"
-
 	"vibevalley.dev/vibevalley/gui/widgets"
+	"vibevalley.dev/vibevalley/internal/note"
+	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -540,5 +541,601 @@ func renderToggleBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock,
 						RenderBlockList(p, ctx, *blk.Children, depth+1, "")
 					})
 			})
+		})
+}
+
+func renderColumnsBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock, depth int) {
+	var cols []protocol.DocBlock
+	if blk.Children != nil {
+		cols = *blk.Children
+	}
+	cur := blk
+	myui.Column().
+		Label("block-columns-"+blk.ID).
+		Style(style.Width(style.Percent(100)), style.Gap(6)).
+		Children(func() {
+			myui.Row().
+				Style(
+					style.Width(style.Percent(100)),
+					style.Align(style.Start),
+					style.Gap(12),
+				).
+				Children(func() {
+					for i := range cols {
+						renderColumnBlock(p, ctx, cols[i], depth+1)
+					}
+				})
+			if !ctx.ReadOnly && ctx.OnUpdateBlock != nil && len(cols) < 4 {
+				ctx.actions = func(closeMenu func()) {
+					design.ActionButtonWithIcon("add", locales.NotesAddColumn(), design.ButtonGhost, p).
+						Label("columns-add-"+blk.ID).
+						Style(style.Height(24), style.PaddingX(8)).
+						OnClick(func() {
+							closeMenu()
+							ctx.OnUpdateBlock(note.InsertColumnAt(&cur, len(cols)))
+						})
+				}
+			}
+		})
+}
+
+func renderColumnBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock, depth int) {
+	grow := float32(1)
+	if blk.Kind.Column != nil && blk.Kind.Column.WidthRatio != nil && float64(*blk.Kind.Column.WidthRatio) > 0 {
+		grow = float32(*blk.Kind.Column.WidthRatio)
+	}
+	isDropInto := ctx != nil && ctx.DropTargetID == blk.ID && ctx.DropTargetEdge == DropEdgeInto
+	isEmpty := blk.Children == nil || len(*blk.Children) == 0
+	borderCol := style.Transparent
+	if isDropInto {
+		borderCol = p.Accent
+	} else if isEmpty {
+		borderCol = p.Line
+	}
+	myui.Column().
+		Label("block-column-"+blk.ID).
+		Style(
+			style.Grow(grow),
+			style.MinWidth(0),
+			style.Padding(6, 8),
+			style.Radius(6),
+			style.BorderWidth(1),
+			style.BorderColor(borderCol),
+			style.GroupHover(style.BorderColor(p.Line)),
+			style.Gap(4),
+		).
+		Children(func() {
+			if blk.Children != nil && len(*blk.Children) > 0 {
+				RenderBlockList(p, ctx, *blk.Children, depth, "")
+			} else {
+				myui.Text(locales.NotesCol()).Style(
+					design.FontSans(),
+					style.FontSize(12),
+					style.TextColor(p.Faint),
+				)
+			}
+		})
+}
+
+type tableBlockRenderer struct {
+	p              design.Palette
+	ctx            *DocContext
+	blk            protocol.DocBlock
+	tbl            *protocol.BlockTable
+	cur            protocol.DocBlock
+	colCount       int
+	colWidths      []int32
+	sortSig        *myui.Signal[TableSortState]
+	editingCellSig *myui.Signal[string]
+	cellDraftSig   *myui.Signal[string]
+}
+
+type tableColMetrics struct {
+	width       float32
+	grow        float32
+	justify     style.Alignment
+	rightBorder float32
+	isNumeric   bool
+}
+
+func newTableBlockRenderer(p design.Palette, ctx *DocContext, blk protocol.DocBlock) *tableBlockRenderer {
+	tbl := blk.Kind.Table
+	colCount := max(1, len(tbl.Headers))
+	var explicitWidths []float64
+	if tbl.ColumnWidths != nil {
+		explicitWidths = make([]float64, len(*tbl.ColumnWidths))
+		for i, w := range *tbl.ColumnWidths {
+			explicitWidths[i] = float64(w)
+		}
+	}
+	rawWeights := note.TableContentWeights(tbl.Headers, tbl.Rows)
+	weights := make([]float64, len(rawWeights))
+	for i, rw := range rawWeights {
+		weights[i] = float64(rw)
+	}
+	return &tableBlockRenderer{
+		p:              p,
+		ctx:            ctx,
+		blk:            blk,
+		tbl:            tbl,
+		cur:            blk,
+		colCount:       colCount,
+		colWidths:      note.ComputeTableColumnWidths(colCount, explicitWidths, 680, 84, 240, weights),
+		sortSig:        myui.NewSignal(TableSortState{Column: -1, Descending: false}),
+		editingCellSig: myui.NewSignal(""), // "h:<col>" or "r:<row>:<col>"
+		cellDraftSig:   myui.NewSignal(""),
+	}
+}
+
+func (tr *tableBlockRenderer) mutate(op string, a, b int32, text *string) {
+	if tr.ctx.OnTableMutate != nil {
+		tr.ctx.OnTableMutate(tr.blk.ID, op, a, b, text)
+		return
+	}
+	if tr.ctx.OnUpdateBlock != nil {
+		tr.ctx.OnUpdateBlock(note.MutateTableBlock(&tr.cur, op, a, b, text))
+	}
+}
+
+func (tr *tableBlockRenderer) colMetrics(ci int) tableColMetrics {
+	w := float32(120)
+	if ci < len(tr.colWidths) && tr.colWidths[ci] > 0 {
+		w = float32(tr.colWidths[ci])
+	}
+	colGrow := float32(1)
+	if w > 0 {
+		colGrow = w / 100
+	}
+	var alignPtr *protocol.ColumnAlign
+	if tr.tbl.Alignments != nil && ci < len(*tr.tbl.Alignments) {
+		a := (*tr.tbl.Alignments)[ci]
+		alignPtr = &a
+	}
+	isNumeric := note.IsNumericTableColumn(tr.tbl.Rows, ci)
+	effAlign := note.EffectiveTableAlignment(alignPtr, isNumeric)
+	rightBorder := float32(1)
+	if ci == tr.colCount-1 {
+		rightBorder = 0
+	}
+	return tableColMetrics{
+		width:       w,
+		grow:        colGrow,
+		justify:     tableJustify(effAlign),
+		rightBorder: rightBorder,
+		isNumeric:   isNumeric,
+	}
+}
+
+func (tr *tableBlockRenderer) renderInlineInput(cellKey, label string, onCommit func(val string)) {
+	commit := func() {
+		if tr.editingCellSig.Peek() != cellKey {
+			return
+		}
+		val := tr.cellDraftSig.Peek()
+		tr.editingCellSig.Set("")
+		onCommit(val)
+	}
+	inp := design.BareInput(tr.cellDraftSig, tr.p)
+	inp.OnSubmit(commit)
+	inp.AutoFocus().
+		OnFocusLeave(commit).
+		OnKey(func(ev myui.KeyEvent) bool {
+			if ev.Key == myui.KeyEscape {
+				tr.editingCellSig.Set("")
+				return true
+			}
+			return false
+		})
+	inp.Label(label).Style(style.Width(style.Percent(100)), style.FontSize(13))
+}
+
+func (tr *tableBlockRenderer) renderHeaderRow() {
+	myui.Row().
+		Style(
+			style.Width(style.Percent(100)),
+			style.Background(tr.p.Side),
+			style.BorderWidth(0, 0, 1, 0),
+			style.BorderColor(tr.p.Line),
+		).
+		Children(func() {
+			for ci := range tr.colCount {
+				tr.renderHeaderCell(ci)
+			}
+		})
+}
+
+func (tr *tableBlockRenderer) renderHeaderCell(ci int) {
+	hText := ""
+	if ci < len(tr.tbl.Headers) {
+		hText = tr.tbl.Headers[ci]
+	}
+	m := tr.colMetrics(ci)
+	cellKey := fmt.Sprintf("h:%d", ci)
+
+	myui.Row().
+		Label(fmt.Sprintf("table-hdr-%s-%d", tr.blk.ID, ci)).
+		Style(
+			style.Width(m.width),
+			style.Grow(m.grow),
+			style.MinWidth(72),
+			style.PaddingX(8),
+			style.PaddingY(6),
+			style.Align(style.Center),
+			style.Justify(m.justify),
+			style.Gap(4),
+			style.BorderWidth(0, m.rightBorder, 0, 0),
+			style.BorderColor(tr.p.Line),
+		).
+		Children(func() {
+			myui.Show(func() bool { return tr.editingCellSig.Get() == cellKey && !tr.ctx.ReadOnly }, func() {
+				tr.renderInlineInput(cellKey, fmt.Sprintf("table-hdr-input-%s-%d", tr.blk.ID, ci), func(val string) {
+					tr.mutate("setHeader", int32(ci), 0, &val)
+				})
+			}, func() {
+				if !tr.ctx.ReadOnly {
+					design.CompactIconButton("edit", locales.CommonEdit(), design.CompactToneDefault, tr.p).
+						Label(fmt.Sprintf("table-rename-%s-%d", tr.blk.ID, ci)).
+						OnClick(func() {
+							tr.cellDraftSig.Set(hText)
+							tr.editingCellSig.Set(cellKey)
+						})
+				}
+				myui.ButtonBase().Label(fmt.Sprintf("table-sort-%s-%d", tr.blk.ID, ci)).
+					Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(4), style.Cursor(style.CursorPointer)).
+					OnClick(func() {
+						tr.sortSig.Set(NextTableSortState(tr.sortSig.Peek(), ci))
+					}).
+					Children(func() {
+						design.Text(hText, design.RoleHeading, tr.p, style.FontSize(13))
+						myui.Dynamic(func() {
+							st := tr.sortSig.Get()
+							if st.Column != ci {
+								return
+							}
+							iconName := "moveUp"
+							if st.Descending {
+								iconName = "moveDown"
+							}
+							design.Icon(iconName, 10, tr.p.Accent)
+						})
+					})
+			})
+		})
+}
+
+func (tr *tableBlockRenderer) renderBodyRows() {
+	myui.DynamicOn(tr.sortSig.Get, func(st TableSortState) {
+		var sortCol *int
+		if st.Column >= 0 {
+			sc := st.Column
+			sortCol = &sc
+		}
+		order := note.ResolveTableRowOrder(tr.tbl.Rows, tr.colCount, sortCol, st.Descending)
+		myui.Column().Style(style.Width(style.Percent(100))).Children(func() {
+			for rowVisIdx, origRowU32 := range order {
+				ri := int(origRowU32)
+				if ri < 0 || ri >= len(tr.tbl.Rows) {
+					continue
+				}
+				tr.renderBodyRow(rowVisIdx, ri, rowVisIdx == len(order)-1)
+			}
+		})
+	})
+}
+
+func (tr *tableBlockRenderer) renderBodyRow(rowVisIdx, ri int, isLast bool) {
+	row := tr.tbl.Rows[ri]
+	rowBg := style.Transparent
+	if rowVisIdx%2 == 1 {
+		rowBg = tr.p.Side.Alpha(0.45)
+	}
+	bottomBorder := float32(1)
+	if isLast && tr.ctx.ReadOnly {
+		bottomBorder = 0
+	}
+	myui.Row().
+		Label(fmt.Sprintf("table-row-%s-%d", tr.blk.ID, ri)).
+		Style(
+			style.Width(style.Percent(100)),
+			style.Background(rowBg),
+			style.BorderWidth(0, 0, bottomBorder, 0),
+			style.BorderColor(tr.p.Line),
+		).
+		Children(func() {
+			for ci := range tr.colCount {
+				cellText := ""
+				if ci < len(row) {
+					cellText = row[ci]
+				}
+				tr.renderBodyCell(ri, ci, cellText)
+			}
+		})
+}
+
+func (tr *tableBlockRenderer) renderBodyCell(ri, ci int, cellText string) {
+	m := tr.colMetrics(ci)
+	cellKey := fmt.Sprintf("r:%d:%d", ri, ci)
+
+	myui.Row().
+		Label(fmt.Sprintf("table-cell-%s-%d-%d", tr.blk.ID, ri, ci)).
+		Style(
+			style.Width(m.width),
+			style.Grow(m.grow),
+			style.MinWidth(72),
+			style.PaddingX(8),
+			style.PaddingY(6),
+			style.Align(style.Center),
+			style.Justify(m.justify),
+			style.BorderWidth(0, m.rightBorder, 0, 0),
+			style.BorderColor(tr.p.Line),
+		).
+		Children(func() {
+			myui.Show(func() bool { return tr.editingCellSig.Get() == cellKey && !tr.ctx.ReadOnly }, func() {
+				tr.renderInlineInput(cellKey, fmt.Sprintf("table-cell-input-%s-%d-%d", tr.blk.ID, ri, ci), func(val string) {
+					tr.mutate("setCell", int32(ri), int32(ci), &val)
+				})
+			}, func() {
+				btn := myui.ButtonBase().Style(style.Width(style.Percent(100)), style.Justify(m.justify))
+				if !tr.ctx.ReadOnly {
+					btn = btn.Style(style.Cursor(style.CursorText)).OnClick(func() {
+						tr.cellDraftSig.Set(cellText)
+						tr.editingCellSig.Set(cellKey)
+					})
+				}
+				btn.Children(func() {
+					if strings.TrimSpace(cellText) == "" {
+						design.Text(" ", design.RoleBody, tr.p, style.FontSize(13))
+						return
+					}
+					if m.isNumeric {
+						design.Text(cellText, design.RoleBody, tr.p, style.FontSize(13), style.FontFeatures("tnum"))
+						return
+					}
+					RenderInlineRichText(tr.p, tr.ctx, cellText, InlineTextStyle{
+						FontSize:   13,
+						LineHeight: 1.5,
+						FontWeight: design.FontWeightRegular,
+						TextColor:  tr.p.Ink,
+					})
+				})
+			})
+		})
+}
+
+func (tr *tableBlockRenderer) attachMenuActions() {
+	if tr.ctx.ReadOnly {
+		return
+	}
+	tr.ctx.actions = func(closeMenu func()) {
+		design.ActionButtonWithIcon("add", locales.NotesRow(), design.ButtonGhost, tr.p).
+			Label("table-add-row-"+tr.blk.ID).
+			Style(style.Height(24), style.PaddingX(6)).
+			OnClick(func() { closeMenu(); tr.mutate("addRow", int32(len(tr.tbl.Rows)), 0, nil) })
+		design.ActionButtonWithIcon("add", locales.NotesCol(), design.ButtonGhost, tr.p).
+			Label("table-add-col-"+tr.blk.ID).
+			Style(style.Height(24), style.PaddingX(6)).
+			OnClick(func() { closeMenu(); tr.mutate("addCol", int32(tr.colCount), 0, nil) })
+		if len(tr.tbl.Rows) > 1 {
+			design.ActionButton(locales.NotesDeleteLastRow(), design.ButtonGhost, tr.p).
+				Label("table-del-row-"+tr.blk.ID).
+				Style(style.Height(24), style.PaddingX(6)).
+				OnClick(func() { closeMenu(); tr.mutate("deleteRow", int32(len(tr.tbl.Rows)-1), 0, nil) })
+		}
+		if tr.colCount > 1 {
+			design.ActionButton(locales.NotesDeleteLastCol(), design.ButtonGhost, tr.p).
+				Label("table-del-col-"+tr.blk.ID).
+				Style(style.Height(24), style.PaddingX(6)).
+				OnClick(func() { closeMenu(); tr.mutate("deleteCol", int32(tr.colCount-1), 0, nil) })
+		}
+	}
+}
+
+func renderTableBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) {
+	if blk.Kind.Table == nil {
+		return
+	}
+	tr := newTableBlockRenderer(p, ctx, blk)
+	myui.Column().
+		Label("block-table-"+blk.ID).
+		Style(
+			style.Width(style.Percent(100)),
+			style.Radius(8),
+			style.BorderWidth(1),
+			style.BorderColor(p.Line),
+			style.Background(p.Page),
+			style.Overflow(style.Clip),
+		).
+		Children(func() {
+			tr.renderHeaderRow()
+			tr.renderBodyRows()
+			tr.attachMenuActions()
+		})
+}
+
+func tableJustify(a protocol.ColumnAlign) style.Alignment {
+	switch a {
+	case protocol.ColumnAlignCenter:
+		return style.Center
+	case protocol.ColumnAlignRight:
+		return style.End
+	default:
+		return style.Start
+	}
+}
+
+func renderBookmarkBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) {
+	urlStr := ""
+	title := ""
+	desc := ""
+	if blk.Kind.Bookmark != nil {
+		urlStr = strings.TrimSpace(blk.Kind.Bookmark.Url)
+		if blk.Kind.Bookmark.Title != nil {
+			title = strings.TrimSpace(*blk.Kind.Bookmark.Title)
+		}
+		if blk.Kind.Bookmark.Description != nil {
+			desc = strings.TrimSpace(*blk.Kind.Bookmark.Description)
+		}
+	}
+	if title == "" {
+		title = urlStr
+	}
+	if title == "" {
+		title = locales.NotesLink()
+	}
+
+	myui.ButtonBase().
+		Label("block-bookmark-"+blk.ID).
+		Style(
+			style.Width(style.Percent(100)),
+			style.Direction(style.Vertical),
+			style.Padding(10),
+			style.Gap(4),
+			style.Radius(8),
+			style.Background(p.Side),
+			style.BorderWidth(1),
+			style.BorderColor(p.Line),
+			style.Cursor(style.CursorPointer),
+			style.Hover(style.Background(p.Hover)),
+		).
+		OnClick(func() {
+			if ctx != nil && ctx.OnOpenURL != nil && urlStr != "" {
+				ctx.OnOpenURL(urlStr)
+			}
+		}).
+		Children(func() {
+			myui.Text(title).Style(
+				design.FontSans(),
+				style.FontSize(13.5),
+				style.FontWeight(design.FontWeightMedium),
+				style.TextColor(p.Ink),
+			)
+			if desc != "" {
+				myui.Text(desc).Style(
+					design.FontSans(),
+					style.FontSize(12),
+					style.TextColor(p.Muted),
+				)
+			}
+			if urlStr != "" {
+				myui.Text(urlStr).Style(
+					design.FontMono(),
+					style.FontSize(11),
+					style.TextColor(p.Accent),
+				)
+			}
+		})
+}
+
+func renderTocBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) {
+	maxLevel := uint8(3)
+	if blk.Kind.Toc != nil && blk.Kind.Toc.MaxLevel != nil && *blk.Kind.Toc.MaxLevel > 0 {
+		maxLevel = *blk.Kind.Toc.MaxLevel
+	}
+	var entries []note.TocEntry
+	if ctx != nil {
+		entries = note.ExtractTocEntries(ctx.Blocks, maxLevel)
+	}
+	myui.Column().
+		Label("block-toc-"+blk.ID).
+		Style(
+			style.Width(style.Percent(100)),
+			style.Padding(10),
+			style.Gap(4),
+			style.Radius(8),
+			style.Background(p.Side),
+			style.BorderWidth(1),
+			style.BorderColor(p.Line),
+		).
+		Children(func() {
+			myui.Text("Table of Contents").Style(
+				design.FontSans(),
+				style.FontSize(11.5),
+				style.FontWeight(design.FontWeightMedium),
+				style.TextColor(p.Muted),
+			)
+			if len(entries) == 0 {
+				myui.Text("No headings yet").Style(
+					design.FontSans(),
+					style.FontSize(12),
+					style.TextColor(p.Faint),
+				)
+				return
+			}
+			for _, e := range entries {
+				cur := e
+				indent := float32(max(0, int(cur.Level)-1)) * 14
+				myui.ButtonBase().
+					Label("toc-jump-"+cur.BlockID).
+					Style(
+						style.PaddingLeft(indent),
+						style.PaddingY(2),
+						style.Cursor(style.CursorPointer),
+					).
+					OnClick(func() {
+						if ctx != nil && ctx.OnNavigateBlock != nil {
+							ctx.OnNavigateBlock(cur.BlockID)
+						}
+					}).
+					Children(func() {
+						myui.Text(cur.Text).Style(
+							design.FontSans(),
+							style.FontSize(13),
+							style.TextColor(p.Accent),
+						)
+					})
+			}
+		})
+}
+
+func renderPageBreakBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) {
+	title := ""
+	notes := ""
+	if blk.Kind.PageBreak != nil {
+		if blk.Kind.PageBreak.Title != nil {
+			title = strings.TrimSpace(*blk.Kind.PageBreak.Title)
+		}
+		if blk.Kind.PageBreak.SpeakerNotes != nil {
+			notes = strings.TrimSpace(*blk.Kind.PageBreak.SpeakerNotes)
+		}
+	}
+	slideNum := uint32(0)
+	if ctx != nil {
+		for _, se := range note.ComputeSlideIndices(ctx.Blocks) {
+			if se.BlockID == blk.ID {
+				slideNum = se.SlideIndex
+				break
+			}
+		}
+	}
+	label := "Slide Break"
+	if slideNum > 0 {
+		label = fmt.Sprintf("Slide %d", slideNum)
+	}
+	if title != "" {
+		label = label + " · " + title
+	}
+
+	myui.Column().
+		Label("block-pageBreak-"+blk.ID).
+		Style(
+			style.Width(style.Percent(100)),
+			style.PaddingY(8),
+			style.Gap(4),
+		).
+		Children(func() {
+			myui.Row().
+				Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(8)).
+				Children(func() {
+					myui.Box().Style(style.Grow(1), style.Height(1), style.Background(p.Line))
+					design.Tag(label, design.TagToneInfo, p)
+					myui.Box().Style(style.Grow(1), style.Height(1), style.Background(p.Line))
+				})
+			if notes != "" {
+				myui.Text(notes).Style(
+					design.FontSans(),
+					style.FontSize(11.5),
+					style.TextColor(p.Muted),
+				)
+			}
 		})
 }

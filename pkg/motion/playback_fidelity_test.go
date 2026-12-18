@@ -131,10 +131,10 @@ export default defineMotion({
 	}
 	beforePx := img2.RGBAAt(26, 40)
 	afterPx := imgAfter.RGBAAt(26, 40)
-	if !(beforePx.R > 180 && beforePx.G < 100) {
+	if beforePx.R <= 180 || beforePx.G >= 100 {
 		t.Fatalf("expected red bar before t=0.5 at (26,40), got %+v", beforePx)
 	}
-	if !(afterPx.G > 160 && afterPx.R < 100) {
+	if afterPx.G <= 160 || afterPx.R >= 100 {
 		t.Fatalf("expected green bar after Layer.draw() invalidation at (26,40), got %+v", afterPx)
 	}
 }

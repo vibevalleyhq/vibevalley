@@ -3,13 +3,17 @@ package pele
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"math"
 	"strings"
+
+	"vibevalley.dev/vibevalley/pkg/pele/layout"
 )
 
 func registerDiag_usecase() {
-	RegisterBuiltin(FuncDiagramSpec{
+	RegisterBuiltin(DiagramSpec{
 		Type:    DiagramUsecase,
 		Section: "usecase",
 		Math:    true,
@@ -89,9 +93,10 @@ func (m *UsecaseModel) ensureNode(id string, kind ucNodeKind, parentID string) *
 		return existing
 	}
 	shape := "rect"
-	if kind == ucKindUsecase {
+	switch kind {
+	case ucKindUsecase:
 		shape = "ellipse"
-	} else if kind == ucKindActor {
+	case ucKindActor:
 		shape = "normal"
 	}
 	n := &ucNode{id: id, kind: kind, label: id, parentID: parentID, shape: shape}
@@ -176,14 +181,14 @@ func ucParseOrderedJSON(raw string) ([][2]string, error) {
 		return nil, err
 	}
 	if d, ok := tok.(json.Delim); !ok || d != '{' {
-		return nil, fmt.Errorf("expected JSON object")
+		return nil, errors.New("expected JSON object")
 	}
 	var rows [][2]string
 	if err := ucReadJSONObj(dec, "", &rows); err != nil {
 		return nil, err
 	}
 	if _, err := dec.Token(); err != io.EOF {
-		return nil, fmt.Errorf("unexpected trailing JSON content")
+		return nil, errors.New("unexpected trailing JSON content")
 	}
 	return rows, nil
 }
@@ -196,7 +201,7 @@ func ucReadJSONObj(dec *json.Decoder, prefix string, rows *[][2]string) error {
 		}
 		key, ok := kt.(string)
 		if !ok {
-			return fmt.Errorf("expected string key")
+			return errors.New("expected string key")
 		}
 		fullKey := key
 		if prefix != "" {
@@ -282,190 +287,178 @@ var ucArrows = []ucArrowSpec{
 	{"---", "association", "none", "none", false},
 }
 
-func parseUsecase(src, title string, origin *SourceMap) (*UsecaseModel, *PeleError) {
-	m := &UsecaseModel{
-		Title:     title,
-		Direction: "TB",
-		NodeByID:  map[string]*ucNode{},
-		ClassDefs: map[string][]string{},
+type usecaseParser struct {
+	m             *UsecaseModel
+	src           string
+	origin        *SourceMap
+	boundaryStack []string
+	noteIdx       int
+}
+
+func (p *usecaseParser) curParent() string {
+	if len(p.boundaryStack) == 0 {
+		return ""
 	}
-	lines := strings.Split(src, "\n")
-	var boundaryStack []string
-	started := false
-	noteIdx := 0
+	return p.boundaryStack[len(p.boundaryStack)-1]
+}
 
-	curParent := func() string {
-		if len(boundaryStack) == 0 {
-			return ""
+func (p *usecaseParser) handleMeta(line string, fields []string) bool {
+	m := p.m
+	switch strings.ToLower(fields[0]) {
+	case "title":
+		m.Title = strings.TrimSpace(line[len(fields[0]):])
+	case "direction":
+		if len(fields) >= 2 {
+			d := strings.ToUpper(fields[1])
+			if d == "TD" {
+				d = "TB"
+			}
+			if d == "TB" || d == "BT" || d == "LR" || d == "RL" {
+				m.Direction = d
+			}
 		}
-		return boundaryStack[len(boundaryStack)-1]
+	case "end":
+		if len(p.boundaryStack) > 0 {
+			p.boundaryStack = p.boundaryStack[:len(p.boundaryStack)-1]
+		}
+	case "classdef":
+		if len(fields) >= 3 {
+			name := fields[1]
+			rest := strings.TrimSpace(line[strings.Index(line, name)+len(name):])
+			m.ClassDefs[name] = append(m.ClassDefs[name], strings.Split(rest, ",")...)
+		}
+	case "class":
+		if len(fields) >= 3 {
+			clsName := fields[len(fields)-1]
+			idsPart := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(line[len(fields[0]):]), clsName))
+			for id := range strings.SplitSeq(idsPart, ",") {
+				if n, ok := m.NodeByID[strings.TrimSpace(id)]; ok {
+					n.classes = append(n.classes, clsName)
+				}
+			}
+		}
+	case "style":
+		if len(fields) >= 3 {
+			id := fields[1]
+			rest := strings.TrimSpace(line[strings.Index(line, id)+len(id):])
+			if n, ok := m.NodeByID[id]; ok {
+				n.styles = append(n.styles, strings.Split(rest, ",")...)
+			}
+		}
+	default:
+		return false
 	}
+	return true
+}
 
-	for li := 0; li < len(lines); li++ {
-		rawLine := lines[li]
-		line := strings.TrimSpace(rawLine)
-		if line == "" || strings.HasPrefix(line, "%%") {
-			continue
-		}
-		if !started {
-			low := strings.ToLower(line)
-			if strings.HasPrefix(low, "usecase") {
-				started = true
-				continue
-			}
-			return nil, SyntaxError(DiagramUsecase, src, 0, "Expected usecase header", false, origin)
-		}
-		if strings.HasPrefix(line, "accTitle") {
-			if v := AccTitleValue(line); v != "" {
-				m.AccTitle = v
-			}
-			continue
-		}
-		if strings.HasPrefix(line, "accDescr") {
-			if v := AccDescrValue(line); v != "" {
-				m.AccDescr = v
-			}
-			continue
-		}
-		fields := strings.Fields(line)
-		kw := strings.ToLower(fields[0])
-		switch kw {
-		case "title":
-			m.Title = strings.TrimSpace(line[len(fields[0]):])
-			continue
-		case "direction":
-			if len(fields) >= 2 {
-				d := strings.ToUpper(fields[1])
-				if d == "TD" {
-					d = "TB"
-				}
-				if d == "TB" || d == "BT" || d == "LR" || d == "RL" {
-					m.Direction = d
-				}
-			}
-			continue
-		case "end":
-			if len(boundaryStack) > 0 {
-				boundaryStack = boundaryStack[:len(boundaryStack)-1]
-			}
-			continue
-		case "classdef":
-			if len(fields) >= 3 {
-				name := fields[1]
-				rest := strings.TrimSpace(line[strings.Index(line, name)+len(name):])
-				m.ClassDefs[name] = append(m.ClassDefs[name], strings.Split(rest, ",")...)
-			}
-			continue
-		case "class":
-			if len(fields) >= 3 {
-				clsName := fields[len(fields)-1]
-				idsPart := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(line[len(fields[0]):]), clsName))
-				for id := range strings.SplitSeq(idsPart, ",") {
-					id = strings.TrimSpace(id)
-					if n, ok := m.NodeByID[id]; ok {
-						n.classes = append(n.classes, clsName)
-					}
-				}
-			}
-			continue
-		case "style":
-			if len(fields) >= 3 {
-				id := fields[1]
-				rest := strings.TrimSpace(line[strings.Index(line, id)+len(id):])
-				if n, ok := m.NodeByID[id]; ok {
-					n.styles = append(n.styles, strings.Split(rest, ",")...)
-				}
-			}
-			continue
-		case "actor":
-			rest := strings.TrimSpace(line[len(fields[0]):])
-			rest, cls := ucStripClassShorthand(rest)
-			rest, meta := ucExtractMeta(rest)
-			if id, lbl, _, ok := ucParseIDLabel(rest); ok {
-				n := m.ensureNode(id, ucKindActor, curParent())
-				n.kind = ucKindActor
-				if n.shape == "" || n.shape == "ellipse" {
-					n.shape = "normal"
-				}
-				n.label = lbl
-				ucApplyMeta(n, meta)
-				n.classes = append(n.classes, cls...)
-			}
-			continue
-		case "systemboundary":
-			rest := strings.TrimSpace(line[len(fields[0]):])
-			rest, cls := ucStripClassShorthand(rest)
-			rest, meta := ucExtractMeta(rest)
-			if id, lbl, _, ok := ucParseIDLabel(rest); ok {
-				n := m.ensureNode(id, ucKindBoundary, curParent())
-				n.kind = ucKindBoundary
-				n.shape = "rect"
-				n.label = lbl
-				ucApplyMeta(n, meta)
-				n.classes = append(n.classes, cls...)
-				boundaryStack = append(boundaryStack, id)
-			}
-			continue
-		case "json":
-			rest := strings.TrimSpace(line[len(fields[0]):])
-			atIdx := strings.Index(rest, "@{")
-			if atIdx <= 0 {
-				return nil, SyntaxError(DiagramUsecase, src, 0, "Expected json id@{...}", false, origin)
-			}
-			id := strings.TrimSpace(rest[:atIdx])
-			buf := strings.Builder{}
-			buf.WriteString(rest[atIdx+1:]) // starts with '{'
-			depth := strings.Count(rest[atIdx+1:], "{") - strings.Count(rest[atIdx+1:], "}")
-			for depth > 0 && li+1 < len(lines) {
-				li++
-				buf.WriteByte('\n')
-				buf.WriteString(lines[li])
-				depth += strings.Count(lines[li], "{") - strings.Count(lines[li], "}")
-			}
-			rows, err := ucParseOrderedJSON(buf.String())
-			if err != nil {
-				return nil, NewPeleError(fmt.Sprintf("Invalid JSON object for %s: %v", id, err), ErrorSemantic).WithDiagramType(DiagramUsecase)
-			}
-			n := m.ensureNode(id, ucKindJSON, curParent())
-			n.kind = ucKindJSON
-			n.label = id
-			n.jsonRows = rows
-			continue
-		case "note":
-			rest := strings.TrimSpace(line[len(fields[0]):])
-			target := ""
-			if len(fields) >= 3 && strings.EqualFold(fields[1], "for") {
-				target = fields[2]
-				pos := strings.Index(rest, target)
-				rest = strings.TrimSpace(rest[pos+len(target):])
-			}
-			noteID := fmt.Sprintf("note-%d", noteIdx)
-			noteIdx++
-			n := m.ensureNode(noteID, ucKindNote, curParent())
-			n.kind = ucKindNote
-			n.label = ucUnquote(rest)
-			if target != "" {
-				m.Edges = append(m.Edges, ucEdge{
-					id: fmt.Sprintf("L-%s-%s-%d", noteID, target, len(m.Edges)), from: noteID, to: target,
-					relType: "note", arrowStart: "none", arrowEnd: "none", dashed: true,
-				})
-			}
-			continue
-		}
+func (p *usecaseParser) addShapedNode(rest string, kind ucNodeKind, shape string) string {
+	rest, cls := ucStripClassShorthand(rest)
+	rest, meta := ucExtractMeta(rest)
+	id, lbl, _, ok := ucParseIDLabel(rest)
+	if !ok {
+		return ""
+	}
+	n := p.m.ensureNode(id, kind, p.curParent())
+	n.kind = kind
+	if shape != "" {
+		n.shape = shape
+	} else if n.shape == "" || n.shape == "ellipse" {
+		n.shape = "normal"
+	}
+	n.label = lbl
+	ucApplyMeta(n, meta)
+	n.classes = append(n.classes, cls...)
+	return id
+}
 
-		// Check relationship lines before standalone usecase declarations.
-		if edge, matched, err := ucTryParseEdge(m, line, curParent()); err != nil {
-			return nil, err
+func (p *usecaseParser) handleJSONLine(rest string, lines []string, li int) (int, *PeleError) {
+	atIdx := strings.Index(rest, "@{")
+	if atIdx <= 0 {
+		return li, SyntaxError(DiagramUsecase, p.src, 0, "Expected json id@{...}", false, p.origin)
+	}
+	id := strings.TrimSpace(rest[:atIdx])
+	var buf strings.Builder
+	buf.WriteString(rest[atIdx+1:])
+	depth := strings.Count(rest[atIdx+1:], "{") - strings.Count(rest[atIdx+1:], "}")
+	for depth > 0 && li+1 < len(lines) {
+		li++
+		buf.WriteByte('\n')
+		buf.WriteString(lines[li])
+		depth += strings.Count(lines[li], "{") - strings.Count(lines[li], "}")
+	}
+	rows, err := ucParseOrderedJSON(buf.String())
+	if err != nil {
+		return li, NewPeleError(fmt.Sprintf("Invalid JSON object for %s: %v", id, err), ErrorSemantic).WithDiagramType(DiagramUsecase)
+	}
+	n := p.m.ensureNode(id, ucKindJSON, p.curParent())
+	n.kind = ucKindJSON
+	n.label = id
+	n.jsonRows = rows
+	return li, nil
+}
+
+func (p *usecaseParser) handleNoteLine(rest string, fields []string) {
+	target := ""
+	if len(fields) >= 3 && strings.EqualFold(fields[1], "for") {
+		target = fields[2]
+		pos := strings.Index(rest, target)
+		rest = strings.TrimSpace(rest[pos+len(target):])
+	}
+	noteID := fmt.Sprintf("note-%d", p.noteIdx)
+	p.noteIdx++
+	n := p.m.ensureNode(noteID, ucKindNote, p.curParent())
+	n.kind = ucKindNote
+	n.label = ucUnquote(rest)
+	if target != "" {
+		p.m.Edges = append(p.m.Edges, ucEdge{
+			id: fmt.Sprintf("L-%s-%s-%d", noteID, target, len(p.m.Edges)), from: noteID, to: target,
+			relType: "note", arrowStart: "none", arrowEnd: "none", dashed: true,
+		})
+	}
+}
+
+func (p *usecaseParser) handleLine(line string, lines []string, li int) (int, *PeleError) {
+	m := p.m
+	if strings.HasPrefix(line, "accTitle") {
+		if v := AccTitleValue(line); v != "" {
+			m.AccTitle = v
+		}
+		return li, nil
+	}
+	if strings.HasPrefix(line, "accDescr") {
+		if v := AccDescrValue(line); v != "" {
+			m.AccDescr = v
+		}
+		return li, nil
+	}
+	fields := strings.Fields(line)
+	kw := strings.ToLower(fields[0])
+	if p.handleMeta(line, fields) {
+		return li, nil
+	}
+	rest := strings.TrimSpace(line[len(fields[0]):])
+	switch kw {
+	case "actor":
+		p.addShapedNode(rest, ucKindActor, "")
+	case "systemboundary":
+		if id := p.addShapedNode(rest, ucKindBoundary, "rect"); id != "" {
+			p.boundaryStack = append(p.boundaryStack, id)
+		}
+	case "json":
+		return p.handleJSONLine(rest, lines, li)
+	case "note":
+		p.handleNoteLine(rest, fields)
+	default:
+		if edge, matched, err := ucTryParseEdge(m, line, p.curParent()); err != nil {
+			return li, err
 		} else if matched {
 			m.Edges = append(m.Edges, edge)
-			continue
+			return li, nil
 		}
-
-		// Standalone usecase declaration: id(label) or id[label]
 		clean, cls := ucStripClassShorthand(line)
 		clean, meta := ucExtractMeta(clean)
 		if id, lbl, shape, ok := ucParseIDLabel(clean); ok && shape != "" {
-			n := m.ensureNode(id, ucKindUsecase, curParent())
+			n := m.ensureNode(id, ucKindUsecase, p.curParent())
 			n.kind = ucKindUsecase
 			n.label = lbl
 			n.shape = shape
@@ -473,7 +466,38 @@ func parseUsecase(src, title string, origin *SourceMap) (*UsecaseModel, *PeleErr
 			n.classes = append(n.classes, cls...)
 		}
 	}
+	return li, nil
+}
 
+func parseUsecase(src, title string, origin *SourceMap) (*UsecaseModel, *PeleError) {
+	m := &UsecaseModel{
+		Title:     title,
+		Direction: "TB",
+		NodeByID:  map[string]*ucNode{},
+		ClassDefs: map[string][]string{},
+	}
+	p := &usecaseParser{m: m, src: src, origin: origin}
+	lines := strings.Split(src, "\n")
+	started := false
+
+	for li := 0; li < len(lines); li++ {
+		line := strings.TrimSpace(lines[li])
+		if line == "" || strings.HasPrefix(line, "%%") {
+			continue
+		}
+		if !started {
+			if strings.HasPrefix(strings.ToLower(line), "usecase") {
+				started = true
+				continue
+			}
+			return nil, SyntaxError(DiagramUsecase, src, 0, "Expected usecase header", false, origin)
+		}
+		nextLi, err := p.handleLine(line, lines, li)
+		if err != nil {
+			return nil, err
+		}
+		li = nextLi
+	}
 	if !started {
 		return nil, SyntaxError(DiagramUsecase, src, 0, "Expected usecase header", false, origin)
 	}
@@ -556,4 +580,240 @@ func ucBuildEdge(m *UsecaseModel, lhs, rhs string, spec ucArrowSpec, parentID st
 		arrowEnd:   spec.arrowEnd,
 		dashed:     spec.dashed,
 	}, true, nil
+}
+
+func (m *UsecaseModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
+	return drawUsecase(m, ctx), nil
+}
+
+func ucDir(s string) layout.Dir {
+	switch s {
+	case "BT":
+		return layout.DirBT
+	case "LR":
+		return layout.DirLR
+	case "RL":
+		return layout.DirRL
+	}
+	return layout.DirTB
+}
+
+func ucMarkerSVG(kind string, x, y, dx, dy float64, color, bg string) string {
+	if kind == "generalization" {
+		nx, ny, bx, by := -dy, dx, x-dx*10.0, y-dy*10.0
+		return fmt.Sprintf(`<path class="pele-marker" d="M%s,%sL%s,%sL%s,%sZ" fill="%s" stroke="%s"/>`, Num(x), Num(y), Num(bx+nx*5), Num(by+ny*5), Num(bx-nx*5), Num(by-ny*5), bg, color)
+	}
+	return Marker(kind, x, y, dx, dy, color, "none")
+}
+
+func ucMarkerTrim(kind string) float64 {
+	if kind == "generalization" {
+		return 10.0
+	}
+	return MarkerTrim(kind)
+}
+
+func drawUsecase(m *UsecaseModel, ctx *RenderContext) Rendered {
+	size := spOptFloat(ctx.Options.FontSize, 16.0)
+	small := math.Round(size * 0.84)
+	tiny := math.Round(size * 0.78)
+	rootDir := ucDir(m.Direction)
+
+	index := make(map[string]int, len(m.Nodes))
+	cnodes := make([]layout.CNode, len(m.Nodes))
+	labels := make([]Label, len(m.Nodes))
+	styles := make([]ResolvedStyle, len(m.Nodes))
+
+	for i, n := range m.Nodes {
+		index[n.id] = i
+		var rawStyles []string
+		for _, c := range n.classes {
+			rawStyles = append(rawStyles, m.ClassDefs[c]...)
+		}
+		rawStyles = append(rawStyles, n.styles...)
+		styles[i] = ResolveStyle(rawStyles)
+
+		lblSize := size
+		if n.kind == ucKindNote {
+			lblSize = small
+		}
+		lbl := LayoutLabel(n.label, false, ctx.Measurer, lblSize, 220.0, TextStyleNone, nil, nil)
+		labels[i] = lbl
+
+		switch n.kind {
+		case ucKindBoundary:
+			cnodes[i] = GroupCNode(nil, 24.0, math.Max(34.0, lbl.Height+18.0), 20.0, math.Max(120.0, lbl.Width+32.0))
+		case ucKindActor:
+			w := math.Max(64.0, lbl.Width+16.0)
+			h := 56.0 + lbl.Height + 10.0
+			cnodes[i] = layout.NewCNode(w, h, -1)
+		case ucKindJSON:
+			maxK, maxV := 40.0, 40.0
+			for _, row := range n.jsonRows {
+				maxK = math.Max(maxK, ctx.Measurer.Width(row[0], small, TextStyleBold))
+				maxV = math.Max(maxV, ctx.Measurer.Width(row[1], small, TextStyleNone))
+			}
+			w := math.Max(lbl.Width+24.0, maxK+maxV+36.0)
+			h := 28.0 + float64(max(len(n.jsonRows), 1))*20.0 + 10.0
+			cnodes[i] = layout.NewCNode(w, h, -1)
+		case ucKindNote:
+			cnodes[i] = layout.NewCNode(math.Max(90.0, lbl.Width+28.0), math.Max(36.0, lbl.Height+20.0), -1)
+		default: // usecase
+			w := math.Max(110.0, lbl.Width+36.0)
+			h := math.Max(48.0, lbl.Height+24.0)
+			if n.shape == "ellipse" {
+				w = math.Max(120.0, lbl.Width*1.28+32.0)
+				h = math.Max(52.0, lbl.Height*1.35+22.0)
+			}
+			cnodes[i] = layout.NewCNode(w, h, -1)
+		}
+	}
+	for i, n := range m.Nodes {
+		if n.parentID != "" {
+			if pIdx, ok := index[n.parentID]; ok && pIdx != i {
+				cnodes[i].Parent = int32(pIdx)
+			}
+		}
+	}
+
+	cedges := make([]layout.CEdge, 0, len(m.Edges))
+	drawnEdges := make([]ucEdge, 0, len(m.Edges))
+	edgeLabels := make([]Label, 0, len(m.Edges))
+	for _, e := range m.Edges {
+		src, ok1 := index[e.from]
+		dst, ok2 := index[e.to]
+		if !ok1 || !ok2 {
+			continue
+		}
+		var lbl Label
+		if e.label != "" {
+			lbl = LayoutLabel(e.label, false, ctx.Measurer, small, 200.0, TextStyleNone, nil, nil)
+		}
+		lw, lh := 0.0, 0.0
+		if lbl.Width > 0 {
+			lw, lh = lbl.Width+12.0, lbl.Height+4.0
+		}
+		drawnEdges = append(drawnEdges, e)
+		edgeLabels = append(edgeLabels, lbl)
+		cedges = append(cedges, layout.NewCEdge(src, dst, 1, lw, lh))
+	}
+
+	nodeSep, rankSep := 40.0, 56.0
+	if ctx.Config != nil {
+		nodeSep = ctx.Config.SectionFloatPos("usecase", "nodeSpacing", nodeSep, 2000.0)
+		rankSep = ctx.Config.SectionFloatPos("usecase", "rankSpacing", rankSep, 2000.0)
+	}
+	res := layout.CompoundLayout(cnodes, cedges, rootDir, layout.LayeredOptions{
+		NodeSep: nodeSep, EdgeSep: 16.0, RankSep: rankSep, PortSep: 20.0,
+	})
+	framed := FrameCompoundLayout(cnodes, cedges, res, m.Title, size, 4000.0, ctx)
+
+	var clusters, nodesOut, edgesOut, labelsOut strings.Builder
+	bg := ctx.Theme.Bg()
+	surface := ctx.Theme.Surface()
+	surfaceAlt := ctx.Theme.SurfaceAlt()
+	border := ctx.Theme.Border()
+	lineCol := ctx.Theme.Line()
+
+	for i, n := range m.Nodes {
+		c := &cnodes[i]
+		lbl := &labels[i]
+		st := styles[i]
+		shapeAttrs := fmt.Sprintf(` fill="%s" stroke="%s"`, surface, border)
+		color := InkFill(st.Shape, st.Text, ctx.Theme, "")
+		idAttr := EscText(n.id)
+
+		switch n.kind {
+		case ucKindBoundary:
+			x, y := c.X-c.W/2.0, c.Y-c.H/2.0
+			fmt.Fprintf(&clusters, `<g class="pele-cluster pele-boundary" data-id="%s"><rect %s fill="%s" stroke="%s" stroke-dasharray="4 3"%s/>%s</g>`,
+				idAttr, RectBox(x, y, c.W, c.H), surfaceAlt, border, st.Shape,
+				LabelSVG(lbl, x+12.0+lbl.Width/2.0, y+14.0+lbl.Height/2.0, fmt.Sprintf(` class="pele-label" font-weight="%s"%s`, ctx.Theme.HeadingWeight(), color), ctx.Theme, ctx.Icons))
+		case ucKindActor:
+			top := -c.H / 2.0
+			headFill := surface
+			if n.shape == "awesome" {
+				headFill = ctx.Theme.Accent()
+			}
+			body := fmt.Sprintf(
+				`<circle cx="0" cy="%s" r="9" fill="%s" stroke="%s" stroke-width="1.5"%s/>`+
+					`<path d="M0,%sV%sM-14,%sH14M0,%sL-11,%sM0,%sL11,%s" fill="none" stroke="%s" stroke-width="1.5" stroke-linecap="round"/>`,
+				Num(top+12), headFill, border, st.Shape,
+				Num(top+21), Num(top+40), Num(top+27), Num(top+40), Num(top+52), Num(top+40), Num(top+52), border,
+			)
+			body += LabelSVG(lbl, 0, c.H/2.0-lbl.Height/2.0-2.0, ` class="pele-label"`+color+st.Text, ctx.Theme, ctx.Icons)
+			fmt.Fprintf(&nodesOut, `<g class="pele-node pele-actor" data-id="%s" %s>%s</g>`, idAttr, TranslateAttr(c.X, c.Y), body)
+		case ucKindJSON:
+			x, y := -c.W/2.0, -c.H/2.0
+			headH := 26.0
+			var rows strings.Builder
+			for ri, row := range n.jsonRows {
+				ry := y + headH + 14.0 + float64(ri)*20.0
+				fmt.Fprintf(&rows, `<text x="%s" y="%s" font-weight="%s" font-size="%s">%s</text><text x="%s" y="%s" font-size="%s" text-anchor="end">%s</text>`,
+					Num(x+10), Num(ry), ctx.Theme.BoldWeight(), Num(small), EscText(row[0]),
+					Num(x+c.W-10), Num(ry), Num(small), EscText(row[1]))
+			}
+			body := fmt.Sprintf(`<rect %s%s/><line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s"/>%s%s`,
+				RectBox(x, y, c.W, c.H), ctx.Theme.Rounded(shapeAttrs+st.Shape),
+				Num(x), Num(y+headH), Num(x+c.W), Num(y+headH), border,
+				LabelSVG(lbl, 0, y+headH/2.0, fmt.Sprintf(` class="pele-label" font-weight="%s"%s`, ctx.Theme.HeadingWeight(), color), ctx.Theme, ctx.Icons),
+				rows.String(),
+			)
+			fmt.Fprintf(&nodesOut, `<g class="pele-node pele-json" data-id="%s" %s>%s</g>`, idAttr, TranslateAttr(c.X, c.Y), body)
+		case ucKindNote:
+			r, b, fold := c.W/2.0, c.H/2.0, 10.0
+			body := fmt.Sprintf(`<path d="M%s,%sH%sL%s,%sV%sH%sZ" fill="%s" stroke="%s"%s/><path d="M%s,%sV%sH%s" fill="none" stroke="%s"/>%s`,
+				Num(-r), Num(-b), Num(r-fold), Num(r), Num(fold-b), Num(b), Num(-r), surfaceAlt, border, st.Shape,
+				Num(r-fold), Num(-b), Num(fold-b), Num(r), border,
+				LabelSVG(lbl, 0, 0, fmt.Sprintf(` class="pele-label" font-size="%s"%s%s`, Num(small), color, st.Text), ctx.Theme, ctx.Icons),
+			)
+			fmt.Fprintf(&nodesOut, `<g class="pele-node pele-note" data-id="%s" %s>%s</g>`, idAttr, TranslateAttr(c.X, c.Y), body)
+		default:
+			var outline string
+			if n.shape == "ellipse" {
+				outline = fmt.Sprintf(`<ellipse rx="%s" ry="%s"%s%s/>`, Num(c.W/2.0), Num(c.H/2.0), shapeAttrs, st.Shape)
+				if n.business {
+					outline += fmt.Sprintf(`<line class="pele-business" x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s"/>`,
+						Num(c.W/2.0-14), Num(c.H/2.0-8), Num(c.W/2.0-6), Num(-c.H/2.0+8), border)
+				}
+			} else {
+				outline = fmt.Sprintf(`<rect %s%s/>`, RectBox(-c.W/2.0, -c.H/2.0, c.W, c.H), ctx.Theme.Rounded(shapeAttrs+st.Shape))
+			}
+			var stereo string
+			if n.stereotype != "" {
+				stLbl := LayoutLabel("«"+n.stereotype+"»", false, ctx.Measurer, tiny, c.W-12, TextStyleNone, nil, nil)
+				stereo = LabelSVG(&stLbl, 0, -lbl.Height/2.0-4.0, fmt.Sprintf(` class="pele-stereotype" font-size="%s" fill="%s"`, Num(tiny), ctx.Theme.Muted()), ctx.Theme, ctx.Icons)
+			}
+			body := outline + stereo + LabelSVG(lbl, 0, 0, ` class="pele-label"`+color+st.Text, ctx.Theme, ctx.Icons)
+			fmt.Fprintf(&nodesOut, `<g class="pele-node pele-usecase" data-id="%s" %s>%s</g>`, idAttr, TranslateAttr(c.X, c.Y), body)
+		}
+	}
+
+	for i := range cedges {
+		ce, e, lbl := &cedges[i], drawnEdges[i], &edgeLabels[i]
+		if len(ce.Route) < 6 {
+			continue
+		}
+		path := RoutePath(ce.Route, "", ucMarkerTrim(e.arrowStart), ucMarkerTrim(e.arrowEnd), nil, nil)
+		dash := ""
+		if e.dashed {
+			dash = ` stroke-dasharray="5 4"`
+		}
+		marks := ucMarkerSVG(e.arrowStart, path.SX, path.SY, path.SDX, path.SDY, lineCol, bg) +
+			ucMarkerSVG(e.arrowEnd, path.EX, path.EY, path.EDX, path.EDY, lineCol, bg)
+		fmt.Fprintf(&edgesOut, `<g class="pele-edge pele-%s" data-id="%s"><path d="%s"%s/>%s</g>`, e.relType, EscText(e.id), path.D, dash, marks)
+		if lbl.Width > 0 {
+			fill := ""
+			if e.relType == "include" || e.relType == "extend" {
+				fill = fmt.Sprintf(` fill="%s"`, ctx.Theme.Muted())
+			}
+			labelsOut.WriteString(EdgeLabelSVG(e.id, lbl, ce.LabelX, ce.LabelY, fill, ctx.Theme, ctx.Icons))
+		}
+	}
+	var content strings.Builder
+	content.WriteString(framed.TitleSVG(ctx))
+	PushGroup(&content, "pele-clusters", clusters.String())
+	AppendEdgeLayers(&content, "", edgesOut.String(), "", labelsOut.String(), &small, ctx.Theme)
+	fmt.Fprintf(&content, `<g class="pele-nodes">%s</g>`, nodesOut.String())
+	return ctx.Finish("usecase", framed.Width, framed.Height, size, Accessible{AccTitle: m.AccTitle, AccDescr: m.AccDescr}, content.String(), nil)
 }

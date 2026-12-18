@@ -3,6 +3,7 @@ package trajectory
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -87,10 +88,10 @@ func SubagentProgress(p design.Palette, props SubagentProgressProps) {
 	myui.Column().Label("subagent-progress").Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Gap(6), style.PaddingY(8)).Children(func() {
 		myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 			label("Subagents", 13, 600, p.Ink)
-			design.CountPill(fmt.Sprintf("%d", len(view.Threads)), false, p)
+			design.CountPill(strconv.Itoa(len(view.Threads)), false, p)
 		})
 		if at := props.Progress.DisconnectedAt; at != nil {
-			subagentBanner(p, "subagent-disconnected", "warn", fmt.Sprintf("Disconnected %s", AgoText(props.NowMs, *at)), p.WarnSoft, p.WarnInk)
+			subagentBanner(p, "subagent-disconnected", "warn", "Disconnected "+AgoText(props.NowMs, *at), p.WarnSoft, p.WarnInk)
 		}
 		for _, w := range view.Waits {
 			subagentBanner(p, "subagent-wait", "wait", w.Text, p.InfoSoft, p.Water)
@@ -339,7 +340,7 @@ func runFold(p design.Palette, props WorkLogProps, run protocol.TrajectoryRunVie
 		took = max(0, end-all[0].Time)
 	}
 	answer, hasAnswer := AnswerOf(run)
-	id := fmt.Sprintf("%d", idx)
+	id := strconv.Itoa(idx)
 	myui.Column().Label("run-"+id).Style(
 		style.Width(style.Percent(100)), style.MinWidth(0), style.Radius(design.DefaultRadii.LG),
 		style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Line), style.Overflow(style.Clip),

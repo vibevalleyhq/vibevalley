@@ -37,7 +37,7 @@ func (pg *Page) buildIssueLookup(s *shell.Shell, currentIssID func() protocol.Is
 	}
 }
 
-func (pg *Page) renderFullPageIssueView(s *shell.Shell, p design.Palette, ex *boardExtraState) {
+func (pg *Page) renderFullPageIssueView(s *shell.Shell, p design.Palette, ex *boardUIState) {
 	currentIssID := func() protocol.IssueId { return pg.FullPageIssue() }
 	lookupIssue := pg.buildIssueLookup(s, currentIssID)
 	backToBoard := func() {
@@ -74,7 +74,7 @@ func (pg *Page) renderFullPageIssueView(s *shell.Shell, p design.Palette, ex *bo
 func (pg *Page) renderIssueTopBarParity(
 	s *shell.Shell,
 	p design.Palette,
-	ex *boardExtraState,
+	ex *boardUIState,
 	lookupIssue issueLookupFn,
 	isFullPage bool,
 	closeOrBack func(),
@@ -91,7 +91,7 @@ func (pg *Page) renderIssueTopBarParity(
 					label = locales.BoardCloseIssueDetail()
 				}
 				design.ActionButtonWithIcon("back", label, design.ButtonGhost, p).OnClick(closeOrBack)
-				design.Text(uxText(s, "工单已移除或尚未同步", "Issue removed or not yet synced"), design.RoleMuted, p)
+				design.Text(s.Text("工单已移除或尚未同步", "Issue removed or not yet synced"), design.RoleMuted, p)
 				return
 			}
 			pg.extraMu.Lock()
@@ -114,7 +114,7 @@ func (pg *Page) renderIssueTopBarParity(
 				}
 				parentCrumb = crumb
 			}
-			posText := uxText(s, "筛选外的工单", "Outside filters")
+			posText := s.Text("筛选外的工单", "Outside filters")
 			hasPrev, hasNext := false, false
 			if posIdx >= 0 && len(filtered) > 0 {
 				posText = fmt.Sprintf("%d / %d", posIdx+1, len(filtered))
@@ -203,7 +203,7 @@ func (pg *Page) renderIssueTopBarParity(
 					Danger: &bizboard.IssueDangerAction{
 						Label:        locales.BoardDeleteIssue(),
 						TestID:       "delete-issue",
-						Question:     uxText(s, "确定删除此工单？", "Delete this issue?"),
+						Question:     s.Text("确定删除此工单？", "Delete this issue?"),
 						Consequences: []string{fmt.Sprintf("#%d %s", iss.Number, iss.Title)},
 						Run:          func() { _ = pg.PreviewDeleteIssue(s, issCopy) },
 					},
@@ -213,7 +213,7 @@ func (pg *Page) renderIssueTopBarParity(
 						bizboard.QueuedBanner(p, bizboard.QueuedBannerProps{NeedsRepo: iss.Repo == nil || *iss.Repo == "", AgoText: bizboard.UnifiedShortMoment(*iss.QueuedAt, time.Now().UnixMilli(), nil),
 							OnUnqueue: func() { pg.MoveIssueStatus(s, issCopy.Id, protocol.IssueStatusBacklog) }})
 					}
-					design.IconToggleButton("chat", 14, uxText(s, "与编排器对话 (⌘.)", "Chat with Orchestrator (⌘.)"), chatOpen, p).
+					design.IconToggleButton("chat", 14, s.Text("与编排器对话 (⌘.)", "Chat with Orchestrator (⌘.)"), chatOpen, p).
 						Label("issue-chat-drawer-toggle").
 						OnClick(func() { pg.ToggleChatDrawer(s) })
 					if !isFullPage && back == nil {
@@ -229,7 +229,7 @@ func (pg *Page) renderIssueTopBarParity(
 func (pg *Page) renderIssueSheetAndDrawer(
 	s *shell.Shell,
 	p design.Palette,
-	ex *boardExtraState,
+	ex *boardUIState,
 	currentIssID func() protocol.IssueId,
 	lookupIssue issueLookupFn,
 	isFullPage bool,
@@ -301,7 +301,7 @@ func (pg *Page) renderIssueSheetAndDrawer(
 					bizboard.IssueSheet(p, bizboard.IssueSheetProps{
 						DesktopOpen: desktopOpen,
 						DrawerOpen:  drawerOpen,
-						DrawerTitle: uxText(s, "属性", "Properties"),
+						DrawerTitle: s.Text("属性", "Properties"),
 						MainScroll:  s.ScrollState("board:issue:main:" + issIDKey),
 						SideScroll:  s.ScrollState("board:issue:side:" + issIDKey),
 						OnWideChange: func(wide bool) {
@@ -345,7 +345,7 @@ func (pg *Page) renderIssueSheetAndDrawer(
 func (pg *Page) renderIssueSheetHeading(
 	s *shell.Shell,
 	p design.Palette,
-	ex *boardExtraState,
+	ex *boardUIState,
 	autoSaveIssue func(),
 ) {
 	editing := myui.NewSignal(false)
@@ -437,7 +437,7 @@ func (pg *Page) renderIssueSheetHeading(
 func (pg *Page) renderIssueSheetMain(
 	s *shell.Shell,
 	p design.Palette,
-	ex *boardExtraState,
+	ex *boardUIState,
 	currentIssID func() protocol.IssueId,
 	lookupIssue issueLookupFn,
 	previewMemo *myui.Memo[bool],
@@ -445,7 +445,7 @@ func (pg *Page) renderIssueSheetMain(
 	autoSaveIssue func(),
 ) {
 	myui.Column().Style(style.Gap(10), style.Width(style.Percent(100))).Children(func() {
-		// Persistent Body Editor (focus-preserved across s.Bump()!) + Checklist + Toolbar.
+		// Persistent Body Editor (focus-preserved across s.MarkDirty()!) + Checklist + Toolbar.
 		pg.renderIssueBodySection(s, p, ex, lookupIssue, previewMemo, autoSaveIssue)
 		pg.renderIssueChecklistBlock(s, p, ex, lookupIssue)
 
@@ -468,7 +468,7 @@ func (pg *Page) renderIssueSheetMain(
 					ex.bumpModalMeta(s)
 				})
 			})
-			design.IconButton("notes", uxText(s, "在笔记中打开正文", "Open description in Notes"), false, p).Label("issue-open-document").OnClick(func() {
+			design.IconButton("notes", s.Text("在笔记中打开正文", "Open description in Notes"), false, p).Label("issue-open-document").OnClick(func() {
 				if iss, _, _, _ := lookupIssue(); iss != nil {
 					pg.flushBody(s, ex, true)
 					_ = pg.OpenOrCreateIssueBodyNote(s, *iss)
@@ -485,7 +485,7 @@ func (pg *Page) renderIssueSheetMain(
 					return
 				}
 				voiceActive := s.Voice.Snapshot().Active
-				design.IconButton("record", locales.BoardVoiceDictate(), voiceActive, p).Label("issue-voice-dictate").OnClick(func() {
+				design.IconButton("mic", locales.BoardVoiceDictate(), voiceActive, p).Label("issue-voice-dictate").OnClick(func() {
 					if s.Voice != nil {
 						if s.Voice.Snapshot().Active {
 							s.Voice.StopCall()
@@ -558,7 +558,7 @@ func (pg *Page) renderIssueSheetMain(
 	})
 }
 
-func (pg *Page) renderIssueSplitForm(s *shell.Shell, p design.Palette, ex *boardExtraState, currentIssID func() protocol.IssueId) {
+func (pg *Page) renderIssueSplitForm(s *shell.Shell, p design.Palette, ex *boardUIState, currentIssID func() protocol.IssueId) {
 	myui.Column().Label("issue-split-form").Style(
 		style.Gap(8), style.Padding(10), style.Radius(design.DefaultRadii.LG),
 		style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Width(style.Percent(100)),
@@ -586,7 +586,7 @@ func (pg *Page) renderIssueSplitForm(s *shell.Shell, p design.Palette, ex *board
 	})
 }
 
-func (pg *Page) renderIssueActLinesOnly(s *shell.Shell, p design.Palette, ex *boardExtraState, iss protocol.Issue) {
+func (pg *Page) renderIssueActLinesOnly(s *shell.Shell, p design.Palette, ex *boardUIState, iss protocol.Issue) {
 	pg.extraMu.Lock()
 	ext := ensureBoardExtLocked(ex)
 	runs := append([]protocol.Run(nil), ext.runsByIssue[iss.Id]...)

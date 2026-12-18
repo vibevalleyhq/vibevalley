@@ -182,7 +182,7 @@ func TestHitMapAndLinkTargets(t *testing.T) {
 		t.Fatalf("expected 2 edges in hitmap, got %d", len(res.HitMap.Edges))
 	}
 
-	var bIdx int = -1
+	var bIdx = -1
 	for i, n := range res.HitMap.Nodes {
 		switch n.ID {
 		case "B":

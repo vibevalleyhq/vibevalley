@@ -25,7 +25,7 @@ type HostHooks struct {
 	Locale             func() string
 	HasLiveWindow      func() bool
 	PostUI             func(func())
-	Bump               func()
+	MarkDirty               func()
 	WriteClipboardText func(string) error
 	WriteClipboardPNG  func([]byte) error
 	SaveFileAsync      func(title, defaultName string, onPicked func(string)) bool
@@ -135,8 +135,8 @@ func (st *Studio) Open(initial ShareCardConfig) {
 			})
 		}
 	}
-	if h.Bump != nil {
-		h.Bump()
+	if h.MarkDirty != nil {
+		h.MarkDirty()
 	}
 }
 
@@ -164,8 +164,8 @@ func (st *Studio) CloseModal() {
 			layers.DismissByID(shareCardModalLayerID)
 		}
 	}
-	if h.Bump != nil {
-		h.Bump()
+	if h.MarkDirty != nil {
+		h.MarkDirty()
 	}
 }
 
@@ -208,8 +208,8 @@ func (st *Studio) setExportResult(notice string, isErr bool, h HostHooks) {
 			h.NotifyInfo("VibeValley", notice)
 		}
 	}
-	if h.Bump != nil {
-		h.Bump()
+	if h.MarkDirty != nil {
+		h.MarkDirty()
 	}
 }
 

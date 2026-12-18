@@ -2,6 +2,7 @@ package host
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -147,7 +148,7 @@ func (u UpdateState) MarshalJSON() ([]byte, error) {
 	switch u.Tag {
 	case UpdateStateTagDisabled:
 		if u.Disabled == nil {
-			return nil, fmt.Errorf("UpdateState(disabled): nil payload")
+			return nil, errors.New("UpdateState(disabled): nil payload")
 		}
 		return json.Marshal(struct {
 			Tag UpdateStateTag `json:"_tag"`
@@ -155,7 +156,7 @@ func (u UpdateState) MarshalJSON() ([]byte, error) {
 		}{Tag: u.Tag, UpdateStateDisabled: *u.Disabled})
 	case UpdateStateTagIdle:
 		if u.Idle == nil {
-			return nil, fmt.Errorf("UpdateState(idle): nil payload")
+			return nil, errors.New("UpdateState(idle): nil payload")
 		}
 		return json.Marshal(struct {
 			Tag UpdateStateTag `json:"_tag"`
@@ -163,7 +164,7 @@ func (u UpdateState) MarshalJSON() ([]byte, error) {
 		}{Tag: u.Tag, UpdateStateIdle: *u.Idle})
 	case UpdateStateTagChecking:
 		if u.Checking == nil {
-			return nil, fmt.Errorf("UpdateState(checking): nil payload")
+			return nil, errors.New("UpdateState(checking): nil payload")
 		}
 		return json.Marshal(struct {
 			Tag UpdateStateTag `json:"_tag"`
@@ -171,7 +172,7 @@ func (u UpdateState) MarshalJSON() ([]byte, error) {
 		}{Tag: u.Tag, UpdateStateChecking: *u.Checking})
 	case UpdateStateTagDownloading:
 		if u.Downloading == nil {
-			return nil, fmt.Errorf("UpdateState(downloading): nil payload")
+			return nil, errors.New("UpdateState(downloading): nil payload")
 		}
 		return json.Marshal(struct {
 			Tag UpdateStateTag `json:"_tag"`
@@ -179,7 +180,7 @@ func (u UpdateState) MarshalJSON() ([]byte, error) {
 		}{Tag: u.Tag, UpdateStateDownloading: *u.Downloading})
 	case UpdateStateTagVerifying:
 		if u.Verifying == nil {
-			return nil, fmt.Errorf("UpdateState(verifying): nil payload")
+			return nil, errors.New("UpdateState(verifying): nil payload")
 		}
 		return json.Marshal(struct {
 			Tag UpdateStateTag `json:"_tag"`
@@ -187,7 +188,7 @@ func (u UpdateState) MarshalJSON() ([]byte, error) {
 		}{Tag: u.Tag, UpdateStateVerifying: *u.Verifying})
 	case UpdateStateTagReady:
 		if u.Ready == nil {
-			return nil, fmt.Errorf("UpdateState(ready): nil payload")
+			return nil, errors.New("UpdateState(ready): nil payload")
 		}
 		r := *u.Ready
 		r.Notes = protocol.NonNilSlice(r.Notes)
@@ -197,7 +198,7 @@ func (u UpdateState) MarshalJSON() ([]byte, error) {
 		}{Tag: u.Tag, UpdateStateReady: r})
 	case UpdateStateTagInstalling:
 		if u.Installing == nil {
-			return nil, fmt.Errorf("UpdateState(installing): nil payload")
+			return nil, errors.New("UpdateState(installing): nil payload")
 		}
 		return json.Marshal(struct {
 			Tag UpdateStateTag `json:"_tag"`
@@ -205,7 +206,7 @@ func (u UpdateState) MarshalJSON() ([]byte, error) {
 		}{Tag: u.Tag, UpdateStateInstalling: *u.Installing})
 	case UpdateStateTagManual:
 		if u.Manual == nil {
-			return nil, fmt.Errorf("UpdateState(manual): nil payload")
+			return nil, errors.New("UpdateState(manual): nil payload")
 		}
 		return json.Marshal(struct {
 			Tag UpdateStateTag `json:"_tag"`
@@ -213,7 +214,7 @@ func (u UpdateState) MarshalJSON() ([]byte, error) {
 		}{Tag: u.Tag, UpdateStateManual: *u.Manual})
 	case UpdateStateTagFailed:
 		if u.Failed == nil {
-			return nil, fmt.Errorf("UpdateState(failed): nil payload")
+			return nil, errors.New("UpdateState(failed): nil payload")
 		}
 		return json.Marshal(struct {
 			Tag UpdateStateTag `json:"_tag"`

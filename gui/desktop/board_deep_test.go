@@ -400,7 +400,7 @@ func TestBoardReviewSplitBodyNoteTimelineDiffAndFocusPreservation(t *testing.T) 
 	defer tester.Close()
 	tester.Frame()
 
-	// Verify multiline TextAreaBase body editor & body-note create button render cleanly and keep focus on sh.Bump().
+	// Verify multiline TextAreaBase body editor & body-note create button render cleanly and keep focus on sh.MarkDirty().
 	if _, ok := tester.Find("issue-edit-desc"); !ok {
 		t.Fatalf("expected multiline issue-edit-desc TextAreaBase inside modal")
 	}
@@ -417,10 +417,10 @@ func TestBoardReviewSplitBodyNoteTimelineDiffAndFocusPreservation(t *testing.T) 
 		t.Fatalf("focus issue-edit-desc: %v", err)
 	}
 	tester.Frame()
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if !tester.Focused("issue-edit-desc") {
-		t.Fatalf("expected sh.Bump() to preserve focus inside issue-edit-desc")
+		t.Fatalf("expected sh.MarkDirty() to preserve focus inside issue-edit-desc")
 	}
 
 	// Toggle split sub-issues composer and submit child issue split.

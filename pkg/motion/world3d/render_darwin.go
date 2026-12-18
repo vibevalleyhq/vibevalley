@@ -3,9 +3,10 @@
 package world3d
 
 import (
+	"cmp"
 	"image"
 	"math"
-	"sort"
+	"slices"
 	"unsafe"
 
 	"github.com/ebitengine/purego/objc"
@@ -239,28 +240,20 @@ func renderMetal(spec *SceneSpec, outW, outH int, raster LayerRasterizer) *ui.Bi
 		}
 	}
 
-	sort.SliceStable(opaque, func(i, j int) bool {
-		a, b := opaque[i], opaque[j]
-		if a.order != b.order {
-			return a.order < b.order
-		}
-		if a.matID != b.matID {
-			return a.matID < b.matID
-		}
-		if a.z != b.z {
-			return a.z < b.z
-		}
-		return a.id < b.id
+	slices.SortStableFunc(opaque, func(a, b s3dPreparedDraw) int {
+		return cmp.Or(
+			cmp.Compare(a.order, b.order),
+			cmp.Compare(a.matID, b.matID),
+			cmp.Compare(a.z, b.z),
+			cmp.Compare(a.id, b.id),
+		)
 	})
-	sort.SliceStable(transparent, func(i, j int) bool {
-		a, b := transparent[i], transparent[j]
-		if a.order != b.order {
-			return a.order < b.order
-		}
-		if a.z != b.z {
-			return a.z > b.z
-		}
-		return a.id < b.id
+	slices.SortStableFunc(transparent, func(a, b s3dPreparedDraw) int {
+		return cmp.Or(
+			cmp.Compare(a.order, b.order),
+			cmp.Compare(b.z, a.z),
+			cmp.Compare(a.id, b.id),
+		)
 	})
 
 	// Shadow light check.
@@ -281,7 +274,7 @@ func renderMetal(spec *SceneSpec, outW, outH int, raster LayerRasterizer) *ui.Bi
 	}
 
 	// Environment PMREM.
-	var envTex objc.ID = eng.blankTex
+	var envTex = eng.blankTex
 	hasEnv := float32(0)
 	envInt := float32(spec.EnvIntensity)
 	if spec.HasEnv {
@@ -341,7 +334,7 @@ func renderMetal(spec *SceneSpec, outW, outH int, raster LayerRasterizer) *ui.Bi
 	cb := objc.Send[objc.ID](eng.queue, eng.selCmdBuffer)
 
 	// 1. Optional shadow map pass.
-	var shadowTex objc.ID = eng.blankDepth
+	var shadowTex = eng.blankDepth
 	if shadowActive {
 		if eng.shadowMap == 0 {
 			eng.shadowMap = eng.makeTex(s3dPFDepth32Float, 2048, 2048, 1, false, s3dUsageRenderTgt|s3dUsageShaderRead, s3dStoragePrivate)
@@ -424,13 +417,14 @@ func renderMetal(spec *SceneSpec, outW, outH int, raster LayerRasterizer) *ui.Bi
 			mv := s3dMat4Mul(camView, world)
 			var prog, blend uint8
 			dTest, dWrite := true, true
-			var mapTex, normTex, roughTex, metalTex, emisTex objc.ID = eng.blankTex, eng.blankTex, eng.blankTex, eng.blankTex, eng.blankTex
+			var mapTex, normTex, roughTex, metalTex, emisTex = eng.blankTex, eng.blankTex, eng.blankTex, eng.blankTex, eng.blankTex
 			var hasMap, hasNorm, hasRough, hasMetal, hasEmisMap bool
-			if d.Kind == "sky" {
+			switch d.Kind {
+			case "sky":
 				prog, blend, dWrite = 7, 0, false
-			} else if d.Kind == "dust" {
+			case "dust":
 				prog, blend, dWrite = 8, 2, false
-			} else {
+			default:
 				mat := d.Mat
 				if mat == nil {
 					return

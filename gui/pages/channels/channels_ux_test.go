@@ -362,7 +362,7 @@ func TestSkeletonEmptyStatesPromoteToProjectsAndBacklogBanner(t *testing.T) {
 	stub.mu.Unlock()
 	_ = sh.Bridge.AttachEmbedded(stub)
 	sh.Navigate(string(shell.RouteChannels))
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 
 	if _, ok := tester.Find("channel-connector-backlog-banner"); !ok {
@@ -386,7 +386,7 @@ func TestSkeletonEmptyStatesPromoteToProjectsAndBacklogBanner(t *testing.T) {
 	stub.bundle.Collab.Seq++
 	stub.mu.Unlock()
 	_ = sh.Bridge.AttachEmbedded(stub)
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Click("channel-backlog-autoclean-btn"); err != nil {
 		t.Fatalf("click channel-backlog-autoclean-btn: %v", err)

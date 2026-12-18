@@ -98,7 +98,7 @@ func TestSettingsUpdatesPanelCheckAndRestart(t *testing.T) {
 		t.Fatalf("expected UpdateReady after clicking Check for Updates, got %+v", sh.UpdateSnapshot())
 	}
 
-	sh.Bump()
+	sh.MarkDirty()
 	tt.Frame()
 
 	waiter := exec.Command("/bin/sleep", "0.2")

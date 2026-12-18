@@ -287,16 +287,15 @@ func (f *playbackFIFO) completed() uint64 {
 // LoopbackBackend is a deterministic, cross-platform in-memory Backend for
 // offline testing and headless environments.
 type LoopbackBackend struct {
-	mu              sync.Mutex
-	aecMode         AECMode
-	captureRing     *CaptureRing
-	playback        playbackFIFO
-	captureActive   bool
-	duplexActive    bool
-	capturedHistory [][]byte
-	playedHistory   [][]byte
-	captureErr      error
-	closed          atomic.Bool
+	mu            sync.Mutex
+	aecMode       AECMode
+	captureRing   *CaptureRing
+	playback      playbackFIFO
+	captureActive bool
+	duplexActive  bool
+	playedHistory [][]byte
+	captureErr    error
+	closed        atomic.Bool
 }
 
 // NewLoopbackBackend constructs a deterministic in-memory Backend reporting hardware AEC.

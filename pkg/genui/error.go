@@ -72,7 +72,7 @@ func (e *GenUiError) Error() string {
 	case ErrCodeDivisionByZero:
 		return "division by zero"
 	case ErrCodeNonFiniteResult:
-		return fmt.Sprintf("non-finite numeric result in %s", e.Context)
+		return "non-finite numeric result in " + e.Context
 	case ErrCodeStepLimitExceeded:
 		return fmt.Sprintf("evaluation step limit (%d) exceeded", e.Limit)
 	case ErrCodeDepthLimitExceeded:
@@ -82,11 +82,11 @@ func (e *GenUiError) Error() string {
 	case ErrCodeStringLimitExceeded:
 		return fmt.Sprintf("string length limit (%d) exceeded", e.Limit)
 	case ErrCodeInvalidRange:
-		return fmt.Sprintf("invalid range step: %s", e.Message)
+		return "invalid range step: " + e.Message
 	case ErrCodeUnknownFormat:
 		return fmt.Sprintf("unknown format kind `%s`", e.Kind)
 	case ErrCodeInvalidPatchJSON:
-		return fmt.Sprintf("invalid patch JSON: %s", e.Message)
+		return "invalid patch JSON: " + e.Message
 	case ErrCodeLineTooLong:
 		return fmt.Sprintf("stream line exceeded byte limit (%d)", e.Limit)
 	case ErrCodePatchLimitExceeded:
@@ -112,7 +112,7 @@ func (e *GenUiError) Error() string {
 	case ErrCodeInvalidUTF8:
 		return "invalid UTF-8 in stream chunk"
 	case ErrCodeSerialization:
-		return fmt.Sprintf("serialization error: %s", e.Message)
+		return "serialization error: " + e.Message
 	default:
 		return string(e.Code)
 	}

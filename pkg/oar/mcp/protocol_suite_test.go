@@ -61,7 +61,7 @@ type echoMetaPayload struct {
 
 func (h *demoHandler) CallTool(_ context.Context, reqCtx *mcp.RequestContext, name string, arguments json.RawMessage) (mcp.ToolCallResult, *mcp.RpcError) {
 	if name != "echo_meta" {
-		return mcp.ErrorToolResult(fmt.Sprintf("unknown tool: %s", name)), nil
+		return mcp.ErrorToolResult("unknown tool: " + name), nil
 	}
 	return mcp.JSONToolResult(echoMetaPayload{
 		Tool:                name,
@@ -97,7 +97,7 @@ func (h *demoHandler) ReadResource(_ context.Context, _ *mcp.RequestContext, uri
 	if uri == "vv://issues" {
 		return mcp.TextResourceContent(uri, "application/json", "[]"), nil
 	}
-	return mcp.ResourceContent{}, mcp.ResourceNotFound(fmt.Sprintf("missing resource: %s", uri))
+	return mcp.ResourceContent{}, mcp.ResourceNotFound("missing resource: " + uri)
 }
 
 func sampleEmbeddedSkills() *mcp.SkillCatalog {

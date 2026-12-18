@@ -79,8 +79,8 @@ func IsToolCancelled(err error) bool {
 	if errors.Is(err, context.Canceled) {
 		return true
 	}
-	var te *ToolError
-	return errors.As(err, &te) && te.IsCancelled()
+	te, ok := errors.AsType[*ToolError](err)
+	return ok && te.IsCancelled()
 }
 
 func NewToolCancelledError() *ToolError {

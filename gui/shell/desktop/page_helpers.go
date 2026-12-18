@@ -3,6 +3,7 @@ package shell
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -129,9 +130,9 @@ func (s *Shell) UpdateOnMain(fn func()) {
 	fn()
 }
 
-// RunAsync runs work synchronously in headless test mode (!platform.IsAppRunning()) and on
+// RunBackground runs work synchronously in headless test mode (!platform.IsAppRunning()) and on
 // Shell's background TaskGroup in native app mode, waking Shell upon completion.
-func (s *Shell) RunAsync(name string, work func(context.Context)) {
+func (s *Shell) RunBackground(name string, work func(context.Context)) {
 	if work == nil {
 		return
 	}
@@ -154,10 +155,10 @@ func (s *Shell) ensureTasks() *kitcore.TaskGroup {
 	return s.tasks
 }
 
-// RunRPCAsync executes a Bridge.Call on Shell's TaskGroup with an explicit timeout when running
+// RunServerAction executes a Bridge.Call on Shell's TaskGroup with an explicit timeout when running
 // as a native app, and delivers the result back on the UI thread via s.Host.Update.
 // In headless test mode (!platform.IsAppRunning()), it runs synchronously for deterministic tests.
-func (s *Shell) RunRPCAsync(
+func (s *Shell) RunServerAction(
 	name string,
 	timeout time.Duration,
 	op string,
@@ -236,7 +237,7 @@ func (s *Shell) openIslandTargetOnMain(id string) {
 	default:
 		s.Navigate(string(RouteBoard) + "/" + target.IssueID)
 	}
-	s.Bump()
+	s.MarkDirty()
 }
 
 func (s *Shell) resolveIslandClickTarget(id string) island.IslandClickTarget {
@@ -261,7 +262,7 @@ func (s *Shell) resolveIslandClickTarget(id string) island.IslandClickTarget {
 		}
 		if board := s.Bridge.Board(); board != nil {
 			for _, iss := range board.Issues {
-				if string(iss.Id) == id || fmt.Sprintf("%d", iss.Number) == id || fmt.Sprintf("i%d", iss.Number) == id {
+				if string(iss.Id) == id || strconv.FormatInt(iss.Number, 10) == id || fmt.Sprintf("i%d", iss.Number) == id {
 					return island.IslandClickTarget{Kind: island.IslandTargetIssue, IssueID: string(iss.Id)}
 				}
 			}
@@ -318,4 +319,40 @@ func (s *Shell) Text(zh, en string) string {
 		return en
 	}
 	return zh
+}
+
+// PickFile opens the native single-file chooser dialog and returns the selected path.
+func (s *Shell) PickFile(title string) (string, bool) {
+	if title == "" {
+		title = "Select File"
+	}
+	paths, err := platform.PickFiles(title, false)
+	if err != nil || len(paths) == 0 || paths[0] == "" {
+		return "", false
+	}
+	return paths[0], true
+}
+
+// OpenLocalPath opens a local file path via OnOpenFile or the system editor when running natively.
+func (s *Shell) OpenLocalPath(path string) error {
+	if path == "" {
+		return nil
+	}
+	if s.OnOpenFile != nil {
+		s.OnOpenFile(path, 0)
+		return nil
+	}
+	if platform.AppRunning() {
+		return platform.OpenInEditor("", path, 0)
+	}
+	return nil
+}
+
+// SaveExportFile opens the native save-file dialog for an exported artifact.
+func (s *Shell) SaveExportFile(srcPath, defaultName string) (string, error) {
+	defaultPath := srcPath
+	if defaultPath == "" {
+		defaultPath = defaultName
+	}
+	return platform.SaveFileDialog("Save File", defaultPath)
 }

@@ -9,7 +9,9 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 
+	agentprofile "vibevalley.dev/vibevalley/internal/agent/profile"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/pkg/core"
@@ -170,7 +172,7 @@ func (a *Service) SessionOpenWorkspace(ctx context.Context, req protocol.Session
 		}
 	}
 	// Always mint VibeValley's own internal session ID ("sess_...") for new sessions;
-	// external runtime conversation/thread IDs stay isolated in SessionExtra.AgentSession.
+	// external runtime conversation/thread IDs stay isolated in SessionRuntimeRef.AgentSession.
 	id := core.PrefixedID("sess")
 	name := rt
 	if req.Title != nil && strings.TrimSpace(*req.Title) != "" {
@@ -317,7 +319,7 @@ func (a *Service) SessionSend(ctx context.Context, req protocol.SessionSendInput
 
 func (a *Service) startLiveTurn(
 	ctx context.Context,
-	live LiveRuntimePort,
+	live *LiveRuntime,
 	s *protocol.Session,
 	cfg *store.SessionConfig,
 	runID string,
@@ -335,7 +337,7 @@ func (a *Service) startLiveTurn(
 		}
 	}
 	a.mu.Unlock()
-	extra, _ := a.sessionRepo.Extra(ctx, s.Id)
+	extra, _ := a.sessionRepo.RuntimeRef(ctx, s.Id)
 	var resumeID *string
 	if extra != nil && extra.AgentSession != nil && strings.TrimSpace(*extra.AgentSession) != "" {
 		rid := strings.TrimSpace(*extra.AgentSession)
@@ -680,7 +682,7 @@ func (a *Service) MachineList(ctx context.Context) []protocol.Machine {
 	st := protocol.MachineStatusOnline
 	host := cachedLocalHost()
 	a.mu.Lock()
-	rts := append([]string(nil), a.presets.RuntimeIDs...)
+	rts := slices.Clone(agentprofile.LoadRuntimePresets("zh").RuntimeIDs)
 	remoteFn := a.remoteMachines
 	a.mu.Unlock()
 	out := []protocol.Machine{{
@@ -697,4 +699,170 @@ func (a *Service) MachineList(ctx context.Context) []protocol.Machine {
 		out = append(out, remoteFn()...)
 	}
 	return out
+}
+
+var cachedLocalHost = sync.OnceValue(func() string {
+	host, _ := os.Hostname()
+	if strings.TrimSpace(host) == "" {
+		return "local"
+	}
+	return host
+})
+
+func (a *Service) ensureSessionExists(ctx context.Context, id string) *protocol.ApiError {
+	exists, err := a.sessionRepo.Exists(ctx, id)
+	if err != nil {
+		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	if !exists {
+		return protocol.NewApiError(protocol.BizCodeNotFound, "session not found")
+	}
+	return nil
+}
+
+func buildWorkspaceSessionSubject(req protocol.SessionOpenWorkspaceInput) (protocol.SessionSubject, []protocol.ContextRef, *string) {
+	var repositories []string
+	addRepo := func(raw string) {
+		v := strings.TrimSpace(raw)
+		if v == "" || slices.Contains(repositories, v) {
+			return
+		}
+		repositories = append(repositories, v)
+	}
+	for _, r := range req.Repositories {
+		addRepo(r)
+	}
+	if req.Repository != nil {
+		addRepo(*req.Repository)
+	}
+	if req.Repo != nil {
+		addRepo(*req.Repo)
+	}
+	var primaryRepo *string
+	if len(repositories) > 0 {
+		r0 := repositories[0]
+		primaryRepo = &r0
+	}
+
+	var subj protocol.SessionSubject
+	bindings := make([]protocol.ContextRef, 0, len(repositories)+1)
+	if req.ProjectId != nil && strings.TrimSpace(*req.ProjectId) != "" {
+		pid := strings.TrimSpace(*req.ProjectId)
+		subj = protocol.SessionSubjectProject(pid)
+		bindings = append(bindings, protocol.ContextRefProject(pid))
+	} else {
+		repoName := ""
+		if primaryRepo != nil {
+			repoName = *primaryRepo
+		}
+		subj = protocol.SessionSubjectWorkspace(repoName)
+	}
+	for _, r := range repositories {
+		bindings = append(bindings, protocol.ContextRefRepository(r))
+	}
+	return subj, bindings, primaryRepo
+}
+
+func (a *Service) latestPendingInteractionRequestID(ctx context.Context, sessionID string) string {
+	events, err := a.sessionRepo.ListEventsTail(ctx, sessionID, "", 200)
+	if err != nil {
+		return ""
+	}
+	resolved := make(map[string]bool)
+	for _, ev := range events {
+		if ev.Type == protocol.SessionEventTypeInteractionResolved && ev.InteractionResolution != nil {
+			resolved[ev.InteractionResolution.RequestId] = true
+		}
+	}
+	var latest string
+	for _, ev := range events {
+		if ev.Type == protocol.SessionEventTypeInteractionRequest && ev.Interaction != nil {
+			rid := strings.TrimSpace(ev.Interaction.RequestId)
+			if rid != "" && !resolved[rid] {
+				latest = rid
+			}
+		}
+	}
+	return latest
+}
+
+func (a *Service) pendingPermissionApprovals(ctx context.Context, filterSessionID string) []protocol.SessionApproval {
+	var sessionIDs []string
+	if filterSessionID != "" {
+		sessionIDs = []string{filterSessionID}
+	} else {
+		all, err := a.sessionRepo.All(ctx)
+		if err != nil {
+			return nil
+		}
+		for _, s := range all {
+			if s.Phase.Tag == protocol.PhaseKindWorking || s.Phase.Tag == protocol.PhaseKindResting {
+				sessionIDs = append(sessionIDs, s.Id)
+			}
+		}
+	}
+	out := make([]protocol.SessionApproval, 0)
+	for _, sid := range sessionIDs {
+		events, err := a.sessionRepo.ListEventsTail(ctx, sid, "", 200)
+		if err != nil {
+			continue
+		}
+		responded := make(map[string]bool)
+		for _, ev := range events {
+			if ev.Type == protocol.SessionEventTypePermissionResolved && ev.Permission != nil {
+				responded[ev.Permission.RequestId] = true
+			}
+		}
+		for _, ev := range events {
+			if ev.Type != protocol.SessionEventTypePermissionRequest || ev.Permission == nil {
+				continue
+			}
+			rid := strings.TrimSpace(ev.Permission.RequestId)
+			if rid == "" || responded[rid] {
+				continue
+			}
+			args := "{}"
+			if ev.Permission.Input != nil && strings.TrimSpace(*ev.Permission.Input) != "" {
+				args = *ev.Permission.Input
+			}
+			out = append(out, protocol.SessionApproval{
+				Id:            sid,
+				TaskId:        sid,
+				ToolCallId:    rid,
+				ToolName:      ev.Permission.Tool,
+				ArgumentsJson: args,
+				Reason:        ev.Permission.Summary,
+				RequestedAtMs: ev.Time,
+			})
+		}
+	}
+	return out
+}
+
+// SessionApprovalList lists pending tool approvals strictly derived from live session permission events.
+func (a *Service) SessionApprovalList(ctx context.Context, req protocol.SessionApprovalListInput) []protocol.SessionApproval {
+	filterID := ""
+	if req.Id != nil {
+		filterID = strings.TrimSpace(*req.Id)
+	}
+	return a.pendingPermissionApprovals(ctx, filterID)
+}
+
+// SessionApprovalResolve resolves a pending tool approval by delegating directly to SessionRespondPermission.
+func (a *Service) SessionApprovalResolve(ctx context.Context, req protocol.SessionApprovalResolveInput) *protocol.ApiError {
+	for _, ap := range a.pendingPermissionApprovals(ctx, req.Id) {
+		if ap.ToolCallId == req.ToolCallId {
+			decision := protocol.SessionPermissionDecisionDeny
+			if req.Approved {
+				decision = protocol.SessionPermissionDecisionAllowOnce
+			}
+			return a.SessionRespondPermission(ctx, protocol.SessionRespondPermissionInput{
+				Id:        req.Id,
+				RequestId: req.ToolCallId,
+				Decision:  decision,
+				Message:   req.Reason,
+			})
+		}
+	}
+	return protocol.NewApiError(protocol.BizCodeNotFound, "approval request not found")
 }

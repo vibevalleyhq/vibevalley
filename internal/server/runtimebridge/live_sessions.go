@@ -18,27 +18,51 @@ import (
 	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
-var _ svcagent.LiveRuntimePort = (*Bridge)(nil)
+// LiveRuntime binds Bridge's concrete runtime, crew, and machine methods into
+// svcagent.LiveRuntime for internal/server wiring.
+func (b *Bridge) LiveRuntime() *svcagent.LiveRuntime {
+	if b == nil {
+		return nil
+	}
+	return &svcagent.LiveRuntime{
+		NormalizeRuntimeID:  b.NormalizeRuntimeID,
+		ProbeRuntime:        b.ProbeRuntime,
+		ProbeAllRuntimes:    b.ProbeAllRuntimes,
+		OpenSession:         b.OpenSession,
+		HasActiveTurn:       b.HasActiveTurn,
+		SendTurn:            b.SendTurn,
+		SteerSession:        b.SteerSession,
+		StopSession:         b.StopSession,
+		CloseSession:        b.CloseSession,
+		RespondPermission:   b.RespondPermission,
+		RespondInteraction:  b.RespondInteraction,
+		SetConfig:           b.SetConfig,
+		CompactSession:      b.CompactSession,
+		ReadChildTranscript: b.ReadChildTranscript,
+		InstallRuntime:      b.InstallRuntime,
+		UpgradeRuntime:      b.UpgradeRuntime,
+		AuthLoginRuntime:    b.AuthLoginRuntime,
+		AuthLogoutRuntime:   b.AuthLogoutRuntime,
+		SetCrewHooks:        b.SetCrewHooks,
+		CrewMcpToolDefs:     b.CrewMcpToolDefs,
+		CallCrewMcpTool:     b.CallCrewMcpTool,
+		CrewSnapshot:        b.CrewSnapshot,
+		CrewSend:            b.CrewSend,
+		CrewStop:            b.CrewStop,
+		ExecMachine:         b.ExecMachine,
+		BumpCredentialGen:   b.BumpCredentialGen,
+	}
+}
 
 var ensurePathOnce sync.Once
 
 // EnsureUserToolPath augments the process PATH with standard user/Homebrew CLI tool
-// directories (~/.local/bin, /opt/homebrew/bin, /usr/local/bin, ~/.bun/bin, ~/.cargo/bin)
-// when present on disk, so unpackaged GUI launches and oar.DefaultRuntimes() reliably
-// locate `/Users/<user>/.local/bin/agy`, `claude`, `codex`, `opencode`, etc.
+// directories from oarcore.ExtraBinaryDirs() when present on disk, so unpackaged GUI
+// launches and oar.DefaultRuntimes() reliably locate `agy`, `claude`, `codex`, `kimi`,
+// `grok`, `opencode`, etc.
 func EnsureUserToolPath() {
 	ensurePathOnce.Do(func() {
-		home, _ := os.UserHomeDir()
-		candidates := make([]string, 0, 6)
-		if home != "" {
-			candidates = append(candidates,
-				filepath.Join(home, ".local", "bin"),
-				filepath.Join(home, ".npm-global", "bin"),
-				filepath.Join(home, ".bun", "bin"),
-				filepath.Join(home, ".cargo", "bin"),
-			)
-		}
-		candidates = append(candidates, "/opt/homebrew/bin", "/usr/local/bin")
+		candidates := oarcore.ExtraBinaryDirs()
 
 		sep := string(os.PathListSeparator)
 		cur := os.Getenv("PATH")
@@ -374,161 +398,187 @@ func (b *Bridge) pumpLiveSession(ms *managedLiveSession, rx <-chan oarcore.Event
 		if turn == nil {
 			continue
 		}
-		sink := turn.sink
-		k := ev.Kind
-		switch k.Type {
-		case oarcore.EventThinkingDelta:
-			if sink.OnThinkingDelta != nil {
-				sink.OnThinkingDelta(k.Text)
-			}
-		case oarcore.EventTextDelta:
-			if sink.OnTextDelta != nil {
-				sink.OnTextDelta(k.Text)
-			}
-		case oarcore.EventToolCallStarted:
-			if sink.OnToolCallStart != nil {
-				sink.OnToolCallStart(k.ID, k.Name, k.Input)
-			}
-		case oarcore.EventToolCallFinished:
-			if sink.OnToolCallEnd != nil {
-				sink.OnToolCallEnd(k.ID, k.Name, k.OK, k.Output)
-			}
-		case oarcore.EventPermissionRequested:
-			if sink.OnPermissionRequest != nil {
-				var inStr *string
-				if len(k.Input) > 0 {
-					s := string(k.Input)
-					inStr = &s
-				}
-				sink.OnPermissionRequest(protocol.SessionPermissionRequest{
-					RequestId: k.RequestID,
-					Tool:      k.Tool,
-					Summary:   k.Summary,
-					Input:     inStr,
-				})
-			}
-		case oarcore.EventPlanProposed:
-			if sink.OnPlanProposed != nil {
-				sink.OnPlanProposed(k.RequestID, k.Plan)
-			}
-		case oarcore.EventInteractionRequested:
-			if sink.OnInteractionRequest != nil {
-				var qItems []protocol.SessionQuestionItem
-				if k.QuestionPrompt != nil && len(k.QuestionPrompt.Questions) > 0 {
-					qItems = slices.Clone(k.QuestionPrompt.Questions)
-				} else {
-					opts := make([]protocol.SessionInteractionOption, 0, len(k.Options))
-					for _, o := range k.Options {
-						opts = append(opts, protocol.SessionInteractionOption{
-							ID:          o.ID,
-							Label:       o.Label,
-							Description: o.Description,
-							Warning:     o.Warning,
-						})
-					}
-					qItems = []protocol.SessionQuestionItem{{
-						ID:          "q1",
-						Question:    k.QuestionText,
-						Header:      k.Header,
-						Options:     opts,
-						MultiSelect: k.MultiSelect,
-						AllowOther:  k.AllowCustom,
-					}}
-				}
-				sink.OnInteractionRequest(protocol.SessionInteractionRequest{
-					RequestId: k.RequestID,
-					Questions: qItems,
-				})
-			}
-		case oarcore.EventContextCompacted:
-			if sink.OnContextCompacted != nil {
-				sink.OnContextCompacted(k.Trigger)
-			}
-		case oarcore.EventSubagentSpawned:
-			if sink.OnSubagentActivity != nil {
-				name, detail := "", ""
-				if k.AgentName != nil {
-					name = *k.AgentName
-				}
-				if k.Task != nil {
-					detail = *k.Task
-				}
-				sink.OnSubagentActivity(sessionmodel.SubagentActivity{
-					ThreadID:  k.ThreadID,
-					AgentName: name,
-					Phase:     sessionmodel.SubagentPhaseSpawned,
-					Detail:    detail,
-				})
-			}
-		case oarcore.EventSubagentStatusChanged:
-			if sink.OnSubagentActivity != nil {
-				detail := ""
-				if k.MessageOpt != nil {
-					detail = *k.MessageOpt
-				}
-				sink.OnSubagentActivity(sessionmodel.SubagentActivity{
-					ThreadID: k.ThreadID,
-					Phase:    sessionmodel.NormalizeSubagentActivityPhase(string(k.Status)),
-					Detail:   detail,
-				})
-			}
-		case oarcore.EventSubagentWait:
-			if sink.OnSubagentActivity != nil {
-				phase := sessionmodel.SubagentPhaseResumed
-				if k.Waiting {
-					phase = sessionmodel.SubagentPhaseWaiting
-				}
-				sink.OnSubagentActivity(sessionmodel.SubagentActivity{
-					ThreadID: k.ThreadID,
-					Phase:    phase,
-					Targets:  slices.Clone(k.Targets),
-				})
-			}
-		case oarcore.EventSubagentMessage:
-			if sink.OnSubagentActivity != nil {
-				sink.OnSubagentActivity(sessionmodel.SubagentActivity{
-					ThreadID: k.ThreadID,
-					Phase:    sessionmodel.SubagentPhaseRunning,
-					Detail:   k.Text,
-				})
-			}
-		case oarcore.EventError:
-			if sink.OnError != nil {
-				sink.OnError(k.Message)
-			}
-		case oarcore.EventTurnFinished:
-			ms.syncMetadata()
-			if sink.OnUsage != nil {
-				if tok, ok := convertEventTokens(k.Usage); ok {
-					sink.OnUsage(tok)
-				}
-			}
-			outcome := protocol.OutcomeCompleted
-			switch k.Reason {
-			case oarcore.StopAborted:
-				outcome = protocol.OutcomeInterrupted
-			case oarcore.StopError:
-				outcome = protocol.OutcomeFailed
-			}
-			ms.mu.Lock()
-			if ms.active == turn {
-				ms.active = nil
-			}
-			ms.mu.Unlock()
-			turn.finishWith(outcome, string(k.Reason))
-			b.schedulePostTurnTitleWatch(ms)
-		case oarcore.EventSessionEnded:
-			ms.syncMetadata()
-			ms.mu.Lock()
-			ms.stopTitleWatchLocked()
-			if ms.active == turn {
-				ms.active = nil
-			}
-			ms.mu.Unlock()
-			turn.finishWith(protocol.OutcomeCompleted, "session_ended")
+		dispatchLiveSessionEvent(b, ms, turn, ev.Kind)
+	}
+	finalizeClosedLiveSession(b, ms)
+}
+
+func dispatchLiveSessionEvent(b *Bridge, ms *managedLiveSession, turn *activeTurnState, k oarcore.EventKind) {
+	sink := turn.sink
+	switch k.Type {
+	case oarcore.EventThinkingDelta:
+		if sink.OnThinkingDelta != nil {
+			sink.OnThinkingDelta(k.Text)
+		}
+	case oarcore.EventTextDelta:
+		if sink.OnTextDelta != nil {
+			sink.OnTextDelta(k.Text)
+		}
+	case oarcore.EventToolCallStarted:
+		if sink.OnToolCallStart != nil {
+			sink.OnToolCallStart(k.ID, k.Name, k.Input)
+		}
+	case oarcore.EventToolCallFinished:
+		if sink.OnToolCallEnd != nil {
+			sink.OnToolCallEnd(k.ID, k.Name, k.OK, k.Output)
+		}
+	case oarcore.EventPermissionRequested:
+		forwardLivePermissionRequest(sink, k)
+	case oarcore.EventPlanProposed:
+		if sink.OnPlanProposed != nil {
+			sink.OnPlanProposed(k.RequestID, k.Plan)
+		}
+	case oarcore.EventInteractionRequested:
+		forwardLiveInteractionRequest(sink, k)
+	case oarcore.EventContextCompacted:
+		if sink.OnContextCompacted != nil {
+			sink.OnContextCompacted(k.Trigger)
+		}
+	case oarcore.EventSubagentSpawned, oarcore.EventSubagentStatusChanged, oarcore.EventSubagentWait, oarcore.EventSubagentMessage:
+		forwardLiveSubagentEvent(sink, k)
+	case oarcore.EventError:
+		if sink.OnError != nil {
+			sink.OnError(k.Message)
+		}
+	case oarcore.EventTurnFinished:
+		finishLiveSessionTurn(b, ms, turn, k)
+	case oarcore.EventSessionEnded:
+		finishLiveSessionEnded(ms, turn)
+	}
+}
+
+func forwardLivePermissionRequest(sink svcagent.LiveTurnSink, k oarcore.EventKind) {
+	if sink.OnPermissionRequest == nil {
+		return
+	}
+	var inStr *string
+	if len(k.Input) > 0 {
+		s := string(k.Input)
+		inStr = &s
+	}
+	sink.OnPermissionRequest(protocol.SessionPermissionRequest{
+		RequestId: k.RequestID,
+		Tool:      k.Tool,
+		Summary:   k.Summary,
+		Input:     inStr,
+	})
+}
+
+func forwardLiveInteractionRequest(sink svcagent.LiveTurnSink, k oarcore.EventKind) {
+	if sink.OnInteractionRequest == nil {
+		return
+	}
+	var qItems []protocol.SessionQuestionItem
+	if k.QuestionPrompt != nil && len(k.QuestionPrompt.Questions) > 0 {
+		qItems = slices.Clone(k.QuestionPrompt.Questions)
+	} else {
+		opts := make([]protocol.SessionInteractionOption, 0, len(k.Options))
+		for _, o := range k.Options {
+			opts = append(opts, protocol.SessionInteractionOption{
+				ID:          o.ID,
+				Label:       o.Label,
+				Description: o.Description,
+				Warning:     o.Warning,
+			})
+		}
+		qItems = []protocol.SessionQuestionItem{{
+			ID:          "q1",
+			Question:    k.QuestionText,
+			Header:      k.Header,
+			Options:     opts,
+			MultiSelect: k.MultiSelect,
+			AllowOther:  k.AllowCustom,
+		}}
+	}
+	sink.OnInteractionRequest(protocol.SessionInteractionRequest{
+		RequestId: k.RequestID,
+		Questions: qItems,
+	})
+}
+
+func forwardLiveSubagentEvent(sink svcagent.LiveTurnSink, k oarcore.EventKind) {
+	if sink.OnSubagentActivity == nil {
+		return
+	}
+	switch k.Type {
+	case oarcore.EventSubagentSpawned:
+		name, detail := "", ""
+		if k.AgentName != nil {
+			name = *k.AgentName
+		}
+		if k.Task != nil {
+			detail = *k.Task
+		}
+		sink.OnSubagentActivity(sessionmodel.SubagentActivity{
+			ThreadID:  k.ThreadID,
+			AgentName: name,
+			Phase:     sessionmodel.SubagentPhaseSpawned,
+			Detail:    detail,
+		})
+	case oarcore.EventSubagentStatusChanged:
+		detail := ""
+		if k.MessageOpt != nil {
+			detail = *k.MessageOpt
+		}
+		sink.OnSubagentActivity(sessionmodel.SubagentActivity{
+			ThreadID: k.ThreadID,
+			Phase:    sessionmodel.NormalizeSubagentActivityPhase(string(k.Status)),
+			Detail:   detail,
+		})
+	case oarcore.EventSubagentWait:
+		phase := sessionmodel.SubagentPhaseResumed
+		if k.Waiting {
+			phase = sessionmodel.SubagentPhaseWaiting
+		}
+		sink.OnSubagentActivity(sessionmodel.SubagentActivity{
+			ThreadID: k.ThreadID,
+			Phase:    phase,
+			Targets:  slices.Clone(k.Targets),
+		})
+	case oarcore.EventSubagentMessage:
+		sink.OnSubagentActivity(sessionmodel.SubagentActivity{
+			ThreadID: k.ThreadID,
+			Phase:    sessionmodel.SubagentPhaseRunning,
+			Detail:   k.Text,
+		})
+	}
+}
+
+func finishLiveSessionTurn(b *Bridge, ms *managedLiveSession, turn *activeTurnState, k oarcore.EventKind) {
+	ms.syncMetadata()
+	if turn.sink.OnUsage != nil {
+		if tok, ok := convertEventTokens(k.Usage); ok {
+			turn.sink.OnUsage(tok)
 		}
 	}
+	outcome := protocol.OutcomeCompleted
+	switch k.Reason {
+	case oarcore.StopAborted:
+		outcome = protocol.OutcomeInterrupted
+	case oarcore.StopError:
+		outcome = protocol.OutcomeFailed
+	}
+	ms.mu.Lock()
+	if ms.active == turn {
+		ms.active = nil
+	}
+	ms.mu.Unlock()
+	turn.finishWith(outcome, string(k.Reason))
+	b.schedulePostTurnTitleWatch(ms)
+}
 
+func finishLiveSessionEnded(ms *managedLiveSession, turn *activeTurnState) {
+	ms.syncMetadata()
+	ms.mu.Lock()
+	ms.stopTitleWatchLocked()
+	if ms.active == turn {
+		ms.active = nil
+	}
+	ms.mu.Unlock()
+	turn.finishWith(protocol.OutcomeCompleted, "session_ended")
+}
+
+func finalizeClosedLiveSession(b *Bridge, ms *managedLiveSession) {
 	// Channel closed: ensure any in-flight turn terminates cleanly.
 	ms.mu.Lock()
 	ms.disposed = true

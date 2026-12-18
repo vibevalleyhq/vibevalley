@@ -4,6 +4,7 @@ package media
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -58,6 +59,30 @@ type Page struct {
 	PathInput      *myui.Signal[string]
 	LastStatus     string
 	LastJobSeq     int64
+
+	// activePlayer holds the currently opened native audio/video preview player in Inspector.
+	activePlayerPath string
+	activePlayer     *myui.VideoPlayer
+	activePlayerErr  bool
+
+	// Cross-page callback wired by Workbench to open images in the in-app Paper Lightbox.
+	OnOpenImageLightbox func(s *shell.Shell, filePath, title string)
+}
+
+// Close releases any active native media preview player owned by the page.
+func (pg *Page) Close() {
+	if pg == nil {
+		return
+	}
+	pg.mu.Lock()
+	old := pg.activePlayer
+	pg.activePlayer = nil
+	pg.activePlayerPath = ""
+	pg.activePlayerErr = false
+	pg.mu.Unlock()
+	if old != nil {
+		old.Close()
+	}
 }
 
 // New constructs a Media Library page with default grid view and empty filters.
@@ -76,12 +101,12 @@ func New() *Page {
 	}
 }
 
-func (pg *Page) bump(s *shell.Shell) {
+func (pg *Page) markViewDirty(s *shell.Shell) {
 	if pg.rev != nil {
 		pg.rev.Set(pg.rev.Peek() + 1)
 	}
 	if s != nil {
-		s.Bump()
+		s.MarkDirty()
 	}
 }
 
@@ -181,7 +206,7 @@ func flattenJob(job protocol.MediaJob) (jobViewRow, bool) {
 			ID:               j.Id,
 			Category:         FilterSpeech,
 			KindLabel:        locales.MediaSpeech(),
-			KindIcon:         "call",
+			KindIcon:         "audio",
 			Prompt:           j.Prompt,
 			Model:            j.Model,
 			Connection:       j.Connection,
@@ -200,7 +225,7 @@ func flattenJob(job protocol.MediaJob) (jobViewRow, bool) {
 		}, true
 	case job.Understanding != nil:
 		j := job.Understanding
-		detail := locales.MediaInputCleanup(fmt.Sprint(len(j.Inputs)), string(j.Cleanup))
+		detail := locales.MediaInputCleanup(strconv.Itoa(len(j.Inputs)), string(j.Cleanup))
 		if j.Result != nil && j.Result.Text != "" {
 			detail = j.Result.Text
 		}
@@ -249,7 +274,7 @@ func (pg *Page) snapshotRows(s *shell.Shell) (ViewMode, []jobViewRow, *jobViewRo
 	pg.mu.Unlock()
 	filtered := make([]jobViewRow, 0, len(allRows))
 	for _, r := range allRows {
-		if filter != FilterAll && r.Category != filter && !(filter == FilterAudio && r.Attachment != nil && strings.HasPrefix(r.Attachment.Type, "audio/")) {
+		if filter != FilterAll && r.Category != filter && (filter != FilterAudio || r.Attachment == nil || !strings.HasPrefix(r.Attachment.Type, "audio/")) {
 			continue
 		}
 		if query != "" {

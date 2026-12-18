@@ -39,7 +39,7 @@ func TestShellOpeningToWorkbenchNavigationAndShortcuts(t *testing.T) {
 	}
 
 	b.SetStatus(bridge.ConnReady, "")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if sh.OpeningVisible {
 		t.Fatalf("expected OpeningVisible=false once bridge is ready")
@@ -362,7 +362,7 @@ func TestPapertrailsDefaultLightShellAndRailNavigation(t *testing.T) {
 			dark bool
 		}{{"light", false}, {"dark", true}} {
 			sh.Env.SetDark(mode.dark)
-			sh.Bump()
+			sh.MarkDirty()
 			tester.Frame()
 			f, err := os.Create(filepath.Join(dir, "shell-"+mode.name+".png"))
 			if err == nil {

@@ -61,6 +61,47 @@ func nonEmptyStr(p *string) (string, bool) {
 }
 
 func renderBlockHTML(out *strings.Builder, block *protocol.DocBlock, ctx *exportHTMLCtx) {
+	if handledChildren := renderBlockBodyHTML(out, block, ctx); handledChildren {
+		return
+	}
+	if block.Children != nil && len(*block.Children) > 0 {
+		out.WriteString(`<div class="children">`)
+		renderBlocksHTML(out, *block.Children, ctx)
+		out.WriteString(`</div>`)
+	}
+}
+
+func renderBlockBodyHTML(out *strings.Builder, block *protocol.DocBlock, ctx *exportHTMLCtx) bool {
+	switch block.Kind.Type {
+	case protocol.BlockKindTypeProse,
+		protocol.BlockKindTypeHeading,
+		protocol.BlockKindTypeBulleted,
+		protocol.BlockKindTypeNumbered,
+		protocol.BlockKindTypeTodo,
+		protocol.BlockKindTypeCallout,
+		protocol.BlockKindTypeQuote,
+		protocol.BlockKindTypeDivider,
+		protocol.BlockKindTypeToggle,
+		protocol.BlockKindTypeCode,
+		protocol.BlockKindTypeTable:
+		return renderTextBlockHTML(out, block, ctx)
+	case protocol.BlockKindTypeMath,
+		protocol.BlockKindTypeChart,
+		protocol.BlockKindTypeDiagram,
+		protocol.BlockKindTypeSvgArtifact,
+		protocol.BlockKindTypeEmbed,
+		protocol.BlockKindTypeMotionScene,
+		protocol.BlockKindTypeKpi,
+		protocol.BlockKindTypeCompare,
+		protocol.BlockKindTypeMedia:
+		renderVisualBlockHTML(out, block.Kind, ctx)
+		return false
+	default:
+		return renderMetaAndLayoutBlockHTML(out, block, ctx)
+	}
+}
+
+func renderTextBlockHTML(out *strings.Builder, block *protocol.DocBlock, ctx *exportHTMLCtx) bool {
 	switch block.Kind.Type {
 	case protocol.BlockKindTypeProse:
 		if block.Kind.Prose != nil && strings.TrimSpace(block.Kind.Prose.Text) != "" {
@@ -68,19 +109,14 @@ func renderBlockHTML(out *strings.Builder, block *protocol.DocBlock, ctx *export
 		}
 	case protocol.BlockKindTypeHeading:
 		if block.Kind.Heading != nil {
-			lvl := block.Kind.Heading.Level
-			if lvl < 1 {
-				lvl = 1
-			} else if lvl > 6 {
-				lvl = 6
-			}
+			lvl := max(1, min(block.Kind.Heading.Level, 6))
 			idx := ctx.nextHeading
 			ctx.nextHeading++
 			fmt.Fprintf(out, `<h%d id="h-%d">%s</h%d>`, lvl, idx, renderInlineHTML(block.Kind.Heading.Text), lvl)
 		}
 	case protocol.BlockKindTypeBulleted, protocol.BlockKindTypeNumbered:
 		renderBlocksHTML(out, []protocol.DocBlock{*block}, ctx)
-		return
+		return true
 	case protocol.BlockKindTypeTodo:
 		if block.Kind.Todo != nil {
 			class, mark := "todo", ""
@@ -115,7 +151,7 @@ func renderBlockHTML(out *strings.Builder, block *protocol.DocBlock, ctx *export
 				renderBlocksHTML(out, *block.Children, ctx)
 			}
 			out.WriteString("</details>")
-			return
+			return true
 		}
 	case protocol.BlockKindTypeCode:
 		if block.Kind.Code != nil {
@@ -125,147 +161,162 @@ func renderBlockHTML(out *strings.Builder, block *protocol.DocBlock, ctx *export
 		if block.Kind.Table != nil {
 			renderTableHTML(out, block.Kind.Table)
 		}
+	}
+	return false
+}
+
+func renderVisualBlockHTML(out *strings.Builder, k protocol.BlockKind, ctx *exportHTMLCtx) {
+	switch k.Type {
 	case protocol.BlockKindTypeMath:
-		if block.Kind.Math != nil {
-			display := true
-			if block.Kind.Math.Display != nil {
-				display = *block.Kind.Math.Display
-			}
-			if rendered, ok := RenderMathHTML(block.Kind.Math.Expression, display); ok {
-				if display {
-					fmt.Fprintf(out, `<div class="math-block">%s</div>`, rendered)
-				} else {
-					fmt.Fprintf(out, `<p><span>%s</span></p>`, rendered)
-				}
-			} else {
-				fmt.Fprintf(out, `<div class="box math-source">%s</div>`, html.EscapeString(block.Kind.Math.Expression))
-			}
-		}
+		renderMathBlockHTML(out, k.Math)
 	case protocol.BlockKindTypeChart:
-		if block.Kind.Chart != nil {
-			c := block.Kind.Chart
-			fmt.Fprintf(out, "<figure>%s</figure>", RenderChartSVG(c.Title, c.Kind, c.Labels, c.Series))
+		if k.Chart != nil {
+			fmt.Fprintf(out, "<figure>%s</figure>", RenderChartSVG(k.Chart.Title, k.Chart.Kind, k.Chart.Labels, k.Chart.Series))
 		}
 	case protocol.BlockKindTypeDiagram:
-		if block.Kind.Diagram != nil {
-			d := block.Kind.Diagram
-			if ctx.input.DiagramRenderer != nil {
-				svg, err := ctx.input.DiagramRenderer(d.Source)
-				if err == nil && strings.TrimSpace(svg) != "" {
-					caption := ""
-					if t, ok := nonEmptyStr(d.Title); ok {
-						caption = fmt.Sprintf("<figcaption>%s</figcaption>", html.EscapeString(t))
-					}
-					fmt.Fprintf(out, "<figure>%s%s</figure>", note.SanitizeDocSvgMarkup(svg), caption)
-				} else {
-					errMsg := "diagram render unavailable"
-					if err != nil {
-						errMsg = err.Error()
-					}
-					fmt.Fprintf(out,
-						`<div class="box error"><span class="label">Mermaid: %s</span><pre class="code">%s</pre></div>`,
-						html.EscapeString(errMsg), html.EscapeString(d.Source),
-					)
-				}
-			} else {
-				if t, ok := nonEmptyStr(d.Title); ok {
-					fmt.Fprintf(out, "<p><strong>%s</strong></p>", html.EscapeString(t))
-				}
-				lang := "mermaid"
-				out.WriteString(RenderCodeHTML(&lang, d.Source))
-			}
-		}
+		renderDiagramBlockHTML(out, k.Diagram, ctx)
 	case protocol.BlockKindTypeSvgArtifact:
-		if block.Kind.SvgArtifact != nil {
-			sa := block.Kind.SvgArtifact
+		if k.SvgArtifact != nil {
 			var anns []protocol.SvgNodeAnnotation
-			if sa.Annotations != nil {
-				anns = *sa.Annotations
+			if k.SvgArtifact.Annotations != nil {
+				anns = *k.SvgArtifact.Annotations
 			}
-			renderSvgArtifactHTML(out, sa.Title, sa.SvgMarkup, anns)
+			renderSvgArtifactHTML(out, k.SvgArtifact.Title, k.SvgArtifact.SvgMarkup, anns)
 		}
 	case protocol.BlockKindTypeEmbed:
-		if block.Kind.Embed != nil {
-			e := block.Kind.Embed
-			renderEmbedHTML(out, e.Url, e.Meta, e.Caption)
+		if k.Embed != nil {
+			renderEmbedHTML(out, k.Embed.Url, k.Embed.Meta, k.Embed.Caption)
 		}
 	case protocol.BlockKindTypeMotionScene:
-		if block.Kind.MotionScene != nil {
-			ms := block.Kind.MotionScene
-			at := 0.0
-			if ms.PosterTimeSecs != nil {
-				at = float64(*ms.PosterTimeSecs)
-			}
-			dur := 3.0
-			if ms.DurationSecs != nil {
-				dur = float64(*ms.DurationSecs)
-			}
-			label := "Dolly 2D Motion"
-			if t, ok := nonEmptyStr(ms.Title); ok {
-				label = t
-			}
-			if ctx.input.MotionPosterRenderer != nil {
-				svg, err := ctx.input.MotionPosterRenderer(ms.Source, at)
-				if err == nil && strings.TrimSpace(svg) != "" {
-					fmt.Fprintf(out, "<figure>%s<figcaption>%s · %.1fs (frame %.1fs)</figcaption></figure>", note.SanitizeDocSvgMarkup(svg), html.EscapeString(label), dur, at)
-				} else {
-					errMsg := "motion scene render failed"
-					if err != nil {
-						errMsg = err.Error()
-					}
-					fmt.Fprintf(out, `<div class="box"><strong>%s</strong><br>%s</div>`, html.EscapeString(label), html.EscapeString(errMsg))
-				}
-			} else {
-				fmt.Fprintf(out, `<div class="box"><strong>%s</strong> · %.1fs (frame %.1fs)</div>`, html.EscapeString(label), dur, at)
-			}
+		renderMotionSceneBlockHTML(out, k.MotionScene, ctx)
+	case protocol.BlockKindTypeKpi:
+		if k.Kpi != nil {
+			renderKpiHTML(out, k.Kpi.Items)
 		}
+	case protocol.BlockKindTypeCompare:
+		if k.Compare != nil {
+			if t, ok := nonEmptyStr(k.Compare.Title); ok {
+				fmt.Fprintf(out, "<p><strong>%s</strong></p>", html.EscapeString(t))
+			}
+			fmt.Fprintf(out, `<div class="grid" style="grid-template-columns:1fr 1fr">%s%s</div>`,
+				renderAssetFigure(k.Compare.BeforeLabel, k.Compare.BeforeAsset, ctx),
+				renderAssetFigure(k.Compare.AfterLabel, k.Compare.AfterAsset, ctx),
+			)
+		}
+	case protocol.BlockKindTypeMedia:
+		renderMediaBlockHTML(out, k.Media, ctx)
+	}
+}
+
+func renderMathBlockHTML(out *strings.Builder, m *protocol.BlockMath) {
+	if m == nil {
+		return
+	}
+	display := m.Display == nil || *m.Display
+	if rendered, ok := RenderMathHTML(m.Expression, display); ok {
+		if display {
+			fmt.Fprintf(out, `<div class="math-block">%s</div>`, rendered)
+		} else {
+			fmt.Fprintf(out, `<p><span>%s</span></p>`, rendered)
+		}
+		return
+	}
+	fmt.Fprintf(out, `<div class="box math-source">%s</div>`, html.EscapeString(m.Expression))
+}
+
+func renderDiagramBlockHTML(out *strings.Builder, d *protocol.BlockDiagram, ctx *exportHTMLCtx) {
+	if d == nil {
+		return
+	}
+	if ctx.input.DiagramRenderer == nil {
+		if t, ok := nonEmptyStr(d.Title); ok {
+			fmt.Fprintf(out, "<p><strong>%s</strong></p>", html.EscapeString(t))
+		}
+		lang := "mermaid"
+		out.WriteString(RenderCodeHTML(&lang, d.Source))
+		return
+	}
+	svg, err := ctx.input.DiagramRenderer(d.Source)
+	if err == nil && strings.TrimSpace(svg) != "" {
+		caption := ""
+		if t, ok := nonEmptyStr(d.Title); ok {
+			caption = fmt.Sprintf("<figcaption>%s</figcaption>", html.EscapeString(t))
+		}
+		fmt.Fprintf(out, "<figure>%s%s</figure>", note.SanitizeDocSvgMarkup(svg), caption)
+		return
+	}
+	errMsg := "diagram render unavailable"
+	if err != nil {
+		errMsg = err.Error()
+	}
+	fmt.Fprintf(out, `<div class="box error"><span class="label">Mermaid: %s</span><pre class="code">%s</pre></div>`,
+		html.EscapeString(errMsg), html.EscapeString(d.Source))
+}
+
+func renderMotionSceneBlockHTML(out *strings.Builder, ms *protocol.BlockMotionScene, ctx *exportHTMLCtx) {
+	if ms == nil {
+		return
+	}
+	at, dur := 0.0, 3.0
+	if ms.PosterTimeSecs != nil {
+		at = float64(*ms.PosterTimeSecs)
+	}
+	if ms.DurationSecs != nil {
+		dur = float64(*ms.DurationSecs)
+	}
+	label := "Dolly 2D Motion"
+	if t, ok := nonEmptyStr(ms.Title); ok {
+		label = t
+	}
+	if ctx.input.MotionPosterRenderer == nil {
+		fmt.Fprintf(out, `<div class="box"><strong>%s</strong> · %.1fs (frame %.1fs)</div>`, html.EscapeString(label), dur, at)
+		return
+	}
+	svg, err := ctx.input.MotionPosterRenderer(ms.Source, at)
+	if err == nil && strings.TrimSpace(svg) != "" {
+		fmt.Fprintf(out, "<figure>%s<figcaption>%s · %.1fs (frame %.1fs)</figcaption></figure>", note.SanitizeDocSvgMarkup(svg), html.EscapeString(label), dur, at)
+		return
+	}
+	errMsg := "motion scene render failed"
+	if err != nil {
+		errMsg = err.Error()
+	}
+	fmt.Fprintf(out, `<div class="box"><strong>%s</strong><br>%s</div>`, html.EscapeString(label), html.EscapeString(errMsg))
+}
+
+func renderMediaBlockHTML(out *strings.Builder, m *protocol.BlockMedia, ctx *exportHTMLCtx) {
+	if m == nil {
+		return
+	}
+	if m.MediaKind == protocol.MediaKindImage {
+		if data, ok := NoteAssetDataURI(m.Src, ctx.input.Assets); ok {
+			caption := ""
+			if c, ok := nonEmptyStr(m.Caption); ok {
+				caption = fmt.Sprintf("<figcaption>%s</figcaption>", html.EscapeString(c))
+			}
+			fmt.Fprintf(out, `<figure><img src="%s" alt="">%s</figure>`, data, caption)
+			return
+		}
+	}
+	fallback := m.Src
+	if m.Caption != nil && *m.Caption != "" {
+		fallback = *m.Caption
+	}
+	fmt.Fprintf(out, `<div class="box"><strong>%s:</strong> %s</div>`, string(m.MediaKind), html.EscapeString(fallback))
+}
+
+func renderMetaAndLayoutBlockHTML(out *strings.Builder, block *protocol.DocBlock, ctx *exportHTMLCtx) bool {
+	switch block.Kind.Type {
 	case protocol.BlockKindTypeWidget:
-		if block.Kind.Widget != nil {
-			w := block.Kind.Widget
+		if w := block.Kind.Widget; w != nil {
 			label := w.WidgetId
 			if w.Title != nil && *w.Title != "" {
 				label = *w.Title
 			}
 			fmt.Fprintf(out, `<div class="box"><strong>Widget:</strong> %s (<code>%s</code>)</div>`, html.EscapeString(label), html.EscapeString(w.WidgetId))
 		}
-	case protocol.BlockKindTypeKpi:
-		if block.Kind.Kpi != nil {
-			renderKpiHTML(out, block.Kind.Kpi.Items)
-		}
-	case protocol.BlockKindTypeCompare:
-		if block.Kind.Compare != nil {
-			c := block.Kind.Compare
-			if t, ok := nonEmptyStr(c.Title); ok {
-				fmt.Fprintf(out, "<p><strong>%s</strong></p>", html.EscapeString(t))
-			}
-			fmt.Fprintf(out,
-				`<div class="grid" style="grid-template-columns:1fr 1fr">%s%s</div>`,
-				renderAssetFigure(c.BeforeLabel, c.BeforeAsset, ctx),
-				renderAssetFigure(c.AfterLabel, c.AfterAsset, ctx),
-			)
-		}
-	case protocol.BlockKindTypeMedia:
-		if block.Kind.Media != nil {
-			m := block.Kind.Media
-			if m.MediaKind == protocol.MediaKindImage {
-				if data, ok := NoteAssetDataURI(m.Src, ctx.input.Assets); ok {
-					caption := ""
-					if c, ok := nonEmptyStr(m.Caption); ok {
-						caption = fmt.Sprintf("<figcaption>%s</figcaption>", html.EscapeString(c))
-					}
-					fmt.Fprintf(out, `<figure><img src="%s" alt="">%s</figure>`, data, caption)
-					break
-				}
-			}
-			fallback := m.Src
-			if m.Caption != nil && *m.Caption != "" {
-				fallback = *m.Caption
-			}
-			fmt.Fprintf(out, `<div class="box"><strong>%s:</strong> %s</div>`, string(m.MediaKind), html.EscapeString(fallback))
-		}
 	case protocol.BlockKindTypePreview:
-		if block.Kind.Preview != nil {
-			p := block.Kind.Preview
+		if p := block.Kind.Preview; p != nil {
 			label := p.Entry
 			if p.Title != nil && *p.Title != "" {
 				label = *p.Title
@@ -273,8 +324,7 @@ func renderBlockHTML(out *strings.Builder, block *protocol.DocBlock, ctx *export
 			fmt.Fprintf(out, `<div class="box"><strong>Preview:</strong> %s (<code>%s</code>)</div>`, html.EscapeString(label), html.EscapeString(p.Entry))
 		}
 	case protocol.BlockKindTypeBaseEmbed:
-		if block.Kind.BaseEmbed != nil {
-			be := block.Kind.BaseEmbed
+		if be := block.Kind.BaseEmbed; be != nil {
 			sheet := "default"
 			if be.SheetId != nil && *be.SheetId != "" {
 				sheet = *be.SheetId
@@ -286,57 +336,19 @@ func renderBlockHTML(out *strings.Builder, block *protocol.DocBlock, ctx *export
 			fmt.Fprintf(out, `<div class="box"><strong>Issue</strong> <code>%s</code></div>`, html.EscapeString(string(block.Kind.IssueCard.IssueId)))
 		}
 	case protocol.BlockKindTypeIssueList:
-		var filters []string
-		if block.Kind.IssueList != nil {
-			il := block.Kind.IssueList
-			if v, ok := nonEmptyStr(il.Repo); ok {
-				filters = append(filters, "repo: "+v)
-			}
-			if il.Status != nil {
-				st := string(*il.Status)
-				if strings.TrimSpace(st) != "" {
-					filters = append(filters, "status: "+strings.TrimSpace(st))
-				}
-			}
-			if v, ok := nonEmptyStr(il.Tag); ok {
-				filters = append(filters, "tag: "+v)
-			}
-		}
-		summary := "all issues"
-		if len(filters) > 0 {
-			summary = strings.Join(filters, ", ")
-		}
-		fmt.Fprintf(out, `<div class="box"><strong>Issues:</strong> %s</div>`, html.EscapeString(summary))
+		renderIssueListBlockHTML(out, block.Kind.IssueList)
 	case protocol.BlockKindTypeColumns:
-		var cols []protocol.DocBlock
-		if block.Children != nil {
-			cols = *block.Children
-		}
-		template := make([]string, len(cols))
-		for i, c := range cols {
-			ratio := 1.0
-			if c.Kind.Type == protocol.BlockKindTypeColumn && c.Kind.Column != nil && c.Kind.Column.WidthRatio != nil {
-				v := float64(*c.Kind.Column.WidthRatio)
-				if !math.IsNaN(v) && !math.IsInf(v, 0) && v > 0 {
-					ratio = v
-				}
-			}
-			template[i] = fmt.Sprintf("%gfr", ratio)
-		}
-		fmt.Fprintf(out, `<div class="grid" style="grid-template-columns:%s">`, strings.Join(template, " "))
-		renderBlocksHTML(out, cols, ctx)
-		out.WriteString("</div>")
-		return
+		renderColumnsBlockHTML(out, block.Children, ctx)
+		return true
 	case protocol.BlockKindTypeColumn:
 		out.WriteString("<div>")
 		if block.Children != nil {
 			renderBlocksHTML(out, *block.Children, ctx)
 		}
 		out.WriteString("</div>")
-		return
+		return true
 	case protocol.BlockKindTypeBookmark:
-		if block.Kind.Bookmark != nil {
-			bm := block.Kind.Bookmark
+		if bm := block.Kind.Bookmark; bm != nil {
 			label := bm.Url
 			if t, ok := nonEmptyStr(bm.Title); ok {
 				label = t
@@ -352,34 +364,72 @@ func renderBlockHTML(out *strings.Builder, block *protocol.DocBlock, ctx *export
 		if block.Kind.Toc != nil && block.Kind.Toc.MaxLevel != nil {
 			maxLevel = *block.Kind.Toc.MaxLevel
 		}
-		if maxLevel < 1 {
-			maxLevel = 1
-		} else if maxLevel > 6 {
-			maxLevel = 6
-		}
-		out.WriteString(renderTocHTML(ctx.headings, maxLevel))
+		out.WriteString(renderTocHTML(ctx.headings, max(1, min(maxLevel, 6))))
 	case protocol.BlockKindTypePageBreak:
-		if ctx.input.Preset == protocol.NoteExportPresetSlides {
-			out.WriteString(`</section><section class="slide">`)
-		} else {
-			out.WriteString(`<div class="page-break"></div>`)
+		renderPageBreakBlockHTML(out, block.Kind.PageBreak, ctx)
+	}
+	return false
+}
+
+func renderIssueListBlockHTML(out *strings.Builder, il *protocol.BlockIssueList) {
+	var filters []string
+	if il != nil {
+		if v, ok := nonEmptyStr(il.Repo); ok {
+			filters = append(filters, "repo: "+v)
 		}
-		if block.Kind.PageBreak != nil {
-			if t, ok := nonEmptyStr(block.Kind.PageBreak.Title); ok {
-				fmt.Fprintf(out, "<h2>%s</h2>", html.EscapeString(t))
+		if il.Status != nil {
+			if st := strings.TrimSpace(string(*il.Status)); st != "" {
+				filters = append(filters, "status: "+st)
 			}
-			if ctx.input.IncludeSpeakerNotes {
-				if notes, ok := nonEmptyStr(block.Kind.PageBreak.SpeakerNotes); ok {
-					fmt.Fprintf(out, `<div class="notes"><span class="label">Speaker notes:</span> %s</div>`, renderInlineHTML(notes))
-				}
-			}
+		}
+		if v, ok := nonEmptyStr(il.Tag); ok {
+			filters = append(filters, "tag: "+v)
 		}
 	}
+	summary := "all issues"
+	if len(filters) > 0 {
+		summary = strings.Join(filters, ", ")
+	}
+	fmt.Fprintf(out, `<div class="box"><strong>Issues:</strong> %s</div>`, html.EscapeString(summary))
+}
 
-	if block.Children != nil && len(*block.Children) > 0 {
-		out.WriteString(`<div class="children">`)
-		renderBlocksHTML(out, *block.Children, ctx)
-		out.WriteString(`</div>`)
+func renderColumnsBlockHTML(out *strings.Builder, children *[]protocol.DocBlock, ctx *exportHTMLCtx) {
+	var cols []protocol.DocBlock
+	if children != nil {
+		cols = *children
+	}
+	template := make([]string, len(cols))
+	for i, c := range cols {
+		ratio := 1.0
+		if c.Kind.Type == protocol.BlockKindTypeColumn && c.Kind.Column != nil && c.Kind.Column.WidthRatio != nil {
+			v := float64(*c.Kind.Column.WidthRatio)
+			if !math.IsNaN(v) && !math.IsInf(v, 0) && v > 0 {
+				ratio = v
+			}
+		}
+		template[i] = fmt.Sprintf("%gfr", ratio)
+	}
+	fmt.Fprintf(out, `<div class="grid" style="grid-template-columns:%s">`, strings.Join(template, " "))
+	renderBlocksHTML(out, cols, ctx)
+	out.WriteString("</div>")
+}
+
+func renderPageBreakBlockHTML(out *strings.Builder, pb *protocol.BlockPageBreak, ctx *exportHTMLCtx) {
+	if ctx.input.Preset == protocol.NoteExportPresetSlides {
+		out.WriteString(`</section><section class="slide">`)
+	} else {
+		out.WriteString(`<div class="page-break"></div>`)
+	}
+	if pb == nil {
+		return
+	}
+	if t, ok := nonEmptyStr(pb.Title); ok {
+		fmt.Fprintf(out, "<h2>%s</h2>", html.EscapeString(t))
+	}
+	if ctx.input.IncludeSpeakerNotes {
+		if notes, ok := nonEmptyStr(pb.SpeakerNotes); ok {
+			fmt.Fprintf(out, `<div class="notes"><span class="label">Speaker notes:</span> %s</div>`, renderInlineHTML(notes))
+		}
 	}
 }
 

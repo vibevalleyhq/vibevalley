@@ -18,7 +18,7 @@ func TestProjectsPageDomainSignalsIsolation(t *testing.T) {
 		t.Fatalf("ApplyAtomic must not bump domain revisions")
 	}
 
-	dom.Bump(pagesprojects.DomainFeed | pagesprojects.DomainComposer)
+	dom.MarkDirty(pagesprojects.DomainFeed | pagesprojects.DomainComposer)
 	if dom.FeedRev.Peek() != 1 || dom.ComposerRev.Peek() != 1 {
 		t.Fatalf("expected feed/composer revs=1, got %d/%d", dom.FeedRev.Peek(), dom.ComposerRev.Peek())
 	}
@@ -85,7 +85,7 @@ func TestProjectsPageLayoutPreservesMainStageAcrossPaneToggles(t *testing.T) {
 					},
 					OnSelectSession: func(it bizworkspace.SessionItem) {
 						dom.ApplyAtomic(it.RowKey, "", dom.SidebarVisible.Peek(), dom.RightPaneOpen.Peek(), dom.ActiveRightTab.Peek())
-						dom.Bump(pagesprojects.DomainFeed | pagesprojects.DomainComposer)
+						dom.MarkDirty(pagesprojects.DomainFeed | pagesprojects.DomainComposer)
 					},
 				})
 			},

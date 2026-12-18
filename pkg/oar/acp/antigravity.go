@@ -1,14 +1,21 @@
 package acp
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"vibevalley.dev/vibevalley/pkg/oar/core"
 )
@@ -612,3 +619,720 @@ func wireModeForAntigravity(mode core.PermissionMode, available []string, leavin
 	}
 }
 
+func sanitizePayload(data []byte) string {
+	if len(data) > payloadScanLimit {
+		data = data[:payloadScanLimit]
+	}
+	var out strings.Builder
+	out.Grow(len(data))
+	lastSpace := false
+	lastNewline := false
+	for len(data) > 0 {
+		r, size := utf8.DecodeRune(data)
+		data = data[size:]
+		if r == '\n' || r == '\r' {
+			if !lastNewline {
+				out.WriteByte('\n')
+				lastNewline = true
+			}
+			lastSpace = false
+		} else if r == '\t' || r == ' ' || unicode.IsControl(r) || r == utf8.RuneError {
+			if !lastSpace && !lastNewline {
+				out.WriteByte(' ')
+				lastSpace = true
+			}
+		} else {
+			out.WriteRune(r)
+			lastSpace = false
+			lastNewline = false
+		}
+	}
+	return out.String()
+}
+
+var (
+	reErrorTuple = regexp.MustCompile(`Error\s+(\d{3})\s*,\s*Message:\s*([^\n]+?)(?:,\s*Status:\s*([A-Z0-9_]+))?(?:\n|$)`)
+	reStatusCode = regexp.MustCompile(`STATUS\s*\(\s*code\s+(\d{3})\s*\)\s*:\s*([^\n]+)`)
+	reRetryHint  = regexp.MustCompile(`(?:quotaResetTimeStamp|quotaResetDelay|retryDelay)["':=\s]+([0-9A-Za-z:\-.+]+)`)
+)
+
+// ParseErrorPayload extracts structured HTTP status, quota exhaustion, thinking-signature,
+// and retry-hint metadata from raw `step_type = 17` SQLite bytes.
+func ParseErrorPayload(data []byte) SilentError {
+	if len(data) > errorProtoScanLimit {
+		data = data[:errorProtoScanLimit]
+	}
+	return parseErrorBlobs(data)
+}
+
+func parseErrorBlobs(blobs ...[]byte) SilentError {
+	var scanParts []string
+	var fallbackParts []string
+	preferred := ""
+
+	for _, blob := range blobs {
+		if len(blob) == 0 {
+			continue
+		}
+		if pref, protoStrings, ok := extractProtoError(blob); ok {
+			if preferred == "" && pref != "" {
+				preferred = pref
+			}
+			if len(protoStrings) > 0 {
+				scanParts = append(scanParts, strings.Join(protoStrings, "\n"))
+			}
+			continue
+		}
+		sanitized := sanitizePayload(blob)
+		if sanitized != "" {
+			scanParts = append(scanParts, sanitized)
+			fallbackParts = append(fallbackParts, sanitized)
+		}
+	}
+
+	text := strings.Join(scanParts, "\n")
+	var statusCode *uint16
+	extractedMsg := ""
+	extractedStatus := ""
+
+	if m := reErrorTuple.FindStringSubmatch(text); m != nil {
+		if code, err := strconv.ParseUint(m[1], 10, 16); err == nil {
+			c := uint16(code)
+			statusCode = &c
+		}
+		extractedMsg = strings.TrimSpace(m[2])
+		if len(m) > 3 {
+			extractedStatus = strings.TrimSpace(m[3])
+		}
+	} else if m := reStatusCode.FindStringSubmatch(text); m != nil {
+		if code, err := strconv.ParseUint(m[1], 10, 16); err == nil {
+			c := uint16(code)
+			statusCode = &c
+		}
+		extractedMsg = strings.TrimSpace(m[2])
+	}
+
+	quotaExhausted := strings.Contains(text, "QUOTA_EXHAUSTED") || strings.Contains(text, "reason:QUOTA_EXHAUSTED")
+	invalidThinkingSig := strings.Contains(text, "INVALID_THINKING_SIGNATURE") || strings.Contains(strings.ToLower(text), "invalid thinking signature")
+
+	var retryHint *string
+	if m := reRetryHint.FindStringSubmatch(text); m != nil {
+		if h := strings.TrimSpace(m[1]); h != "" {
+			retryHint = &h
+		}
+	}
+
+	message := extractedMsg
+	if message == "" {
+		switch {
+		case invalidThinkingSig:
+			message = "INVALID_THINKING_SIGNATURE: upstream rejected thinking signature"
+		case quotaExhausted:
+			message = "QUOTA_EXHAUSTED: model quota exhausted"
+		case preferred != "":
+			message = truncateErrorMessage(preferred)
+		default:
+			fallbackText := strings.Join(fallbackParts, "\n")
+			for line := range strings.SplitSeq(fallbackText, "\n") {
+				trimmed := strings.TrimSpace(line)
+				if len(trimmed) >= 8 && !isErrorIdentifierNoiseLine(trimmed) {
+					message = truncateErrorMessage(trimmed)
+					break
+				}
+			}
+			if message == "" {
+				message = "Antigravity reported an upstream error"
+			}
+		}
+	}
+
+	if statusCode != nil {
+		codeStr := strconv.FormatUint(uint64(*statusCode), 10)
+		if !strings.Contains(message, codeStr) {
+			message = fmt.Sprintf("HTTP %d: %s", *statusCode, message)
+		}
+	}
+	if extractedStatus != "" && !strings.Contains(message, extractedStatus) {
+		message += fmt.Sprintf(" (%s)", extractedStatus)
+	}
+	if quotaExhausted && !strings.Contains(message, "QUOTA_EXHAUSTED") {
+		message += " [QUOTA_EXHAUSTED]"
+	}
+	if invalidThinkingSig && !strings.Contains(message, "INVALID_THINKING_SIGNATURE") {
+		message += " [INVALID_THINKING_SIGNATURE]"
+	}
+	if retryHint != nil && !strings.Contains(message, *retryHint) {
+		message += fmt.Sprintf(" (retry: %s)", *retryHint)
+	}
+
+	return SilentError{
+		Message:                  message,
+		StatusCode:               statusCode,
+		QuotaExhausted:           quotaExhausted,
+		RetryHint:                retryHint,
+		InvalidThinkingSignature: invalidThinkingSig,
+	}
+}
+
+func truncateErrorMessage(s string) string {
+	trimmed := strings.TrimSpace(s)
+	runes := []rune(trimmed)
+	if len(runes) > 240 {
+		runes = runes[:240]
+	}
+	return string(runes)
+}
+
+// extractProtoError decodes protobuf `step_type = 17` (`CortexStep`) or standalone error
+// messages without leaking StepMetadata UUIDs or raw protobuf length/tag bytes.
+func extractProtoError(blob []byte) (preferred string, allStrings []string, ok bool) {
+	if _, printable := isPrintableUTF8(blob); printable {
+		return "", nil, false
+	}
+	fields, valid := parseWireFields(blob)
+	if !valid || len(fields) == 0 {
+		return "", nil, false
+	}
+
+	hasErrorStepField := false
+	for _, f := range fields {
+		if f.fieldNumber == 24 {
+			hasErrorStepField = true
+			break
+		}
+	}
+
+	if hasErrorStepField {
+		for _, f := range fields {
+			if f.fieldNumber != 24 {
+				continue
+			}
+			if pref := extractErrorStepMessage(f.slice); preferred == "" && pref != "" {
+				preferred = pref
+			}
+			var collected []protoStringField
+			nodes := 0
+			if collectProtoStrings(f.slice, 0, &collected, &nodes) {
+				for _, sf := range collected {
+					allStrings = append(allStrings, sf.text)
+					if preferred == "" {
+						if line := firstMeaningfulErrorLine(sf.text); line != "" {
+							preferred = line
+						}
+					}
+				}
+			}
+		}
+		return preferred, allStrings, true
+	}
+
+	if pref := extractUserErrorMessage(fields); pref != "" {
+		preferred = pref
+	}
+	var collected []protoStringField
+	nodes := 0
+	if !collectProtoStrings(blob, 0, &collected, &nodes) {
+		return preferred, nil, preferred != ""
+	}
+	for _, sf := range collected {
+		allStrings = append(allStrings, sf.text)
+		if preferred == "" {
+			if line := firstMeaningfulErrorLine(sf.text); line != "" {
+				preferred = line
+			}
+		}
+	}
+	return preferred, allStrings, len(allStrings) > 0
+}
+
+// extractErrorStepMessage parses `CortexStep.error_message` (field 24) -> `error` (field 3).
+func extractErrorStepMessage(stepErr []byte) string {
+	subFields, ok := parseWireFields(stepErr)
+	if !ok {
+		return ""
+	}
+	for _, sub := range subFields {
+		if sub.fieldNumber != 3 {
+			continue
+		}
+		errFields, ok := parseWireFields(sub.slice)
+		if !ok {
+			continue
+		}
+		if msg := extractUserErrorMessage(errFields); msg != "" {
+			return msg
+		}
+	}
+	return extractUserErrorMessage(subFields)
+}
+
+// extractUserErrorMessage prioritizes user-facing message (field 1), short technical
+// error (field 2), raw model error (field 9), and detailed error first line (field 3).
+func extractUserErrorMessage(fields []wireField) string {
+	var f1, f2, f3, f9 string
+	for _, f := range fields {
+		text, ok := isPrintableUTF8(f.slice)
+		if !ok {
+			continue
+		}
+		trimmed := strings.TrimSpace(text)
+		if trimmed == "" || isErrorIdentifierNoise(trimmed) {
+			continue
+		}
+		switch f.fieldNumber {
+		case 1:
+			if f1 == "" {
+				f1 = firstMeaningfulErrorLine(trimmed)
+			}
+		case 2:
+			if f2 == "" {
+				f2 = firstMeaningfulErrorLine(trimmed)
+			}
+		case 3:
+			if f3 == "" {
+				f3 = firstMeaningfulErrorLine(trimmed)
+			}
+		case 9:
+			if f9 == "" {
+				f9 = firstMeaningfulErrorLine(trimmed)
+			}
+		}
+	}
+	for _, candidate := range []string{f1, f2, f9, f3} {
+		if candidate != "" {
+			return candidate
+		}
+	}
+	return ""
+}
+
+func firstMeaningfulErrorLine(s string) string {
+	for line := range strings.SplitSeq(s, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed != "" && !isErrorIdentifierNoiseLine(trimmed) {
+			return trimmed
+		}
+	}
+	return ""
+}
+
+func looksLikeUUIDWithSuffix(s string) bool {
+	if len(s) <= 37 || s[36] != '-' || !looksLikeUUID(s[:36]) {
+		return false
+	}
+	for i := 37; i < len(s); i++ {
+		b := s[i]
+		if !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F') || b == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+func looksLikeHexID(s string) bool {
+	if len(s) < 16 || len(s) > 64 {
+		return false
+	}
+	for i := range len(s) {
+		b := s[i]
+		if !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')) {
+			return false
+		}
+	}
+	return true
+}
+
+func isErrorIdentifierNoise(s string) bool {
+	trimmed := strings.TrimSpace(s)
+	return trimmed == "" || looksLikeUUID(trimmed) || looksLikeUUIDWithSuffix(trimmed) || looksLikeHexID(trimmed)
+}
+
+func isErrorIdentifierNoiseLine(line string) bool {
+	fields := strings.Fields(line)
+	if len(fields) == 0 {
+		return true
+	}
+	for _, tok := range fields {
+		cleaned := strings.Trim(tok, "$'\",:;()[]{}*#@!?.+-_/")
+		if cleaned == "" {
+			continue
+		}
+		allDigits := true
+		for i := range len(cleaned) {
+			if cleaned[i] < '0' || cleaned[i] > '9' {
+				allDigits = false
+				break
+			}
+		}
+		if allDigits || isErrorIdentifierNoise(cleaned) {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+const usageTimeout = 20 * time.Second
+
+// ---- Account usage / quota probing (`agy usage --json`) ---------------------
+
+type wireUsageOutput struct {
+	Status   *string           `json:"status"`
+	Response *string           `json:"response"`
+	Error    json.RawMessage   `json:"error"`
+	Command  *wireUsageCommand `json:"command"`
+}
+
+type wireUsageCommand struct {
+	Name *string        `json:"name"`
+	Data *wireUsageData `json:"data"`
+}
+
+type wireUsageData struct {
+	Groups []wireUsageGroup `json:"groups"`
+}
+
+type wireUsageGroup struct {
+	Name    *string           `json:"name"`
+	Buckets []wireUsageBucket `json:"buckets"`
+}
+
+type wireUsageBucket struct {
+	ID                *string  `json:"id"`
+	Name              *string  `json:"name"`
+	Window            *string  `json:"window"`
+	RemainingFraction *float64 `json:"remaining_fraction"`
+	ResetTime         *string  `json:"reset_time"`
+}
+
+func wireUsageErrorText(raw json.RawMessage) string {
+	if isJSONNull(raw) {
+		return ""
+	}
+	if s, ok := decodeJSONString(raw); ok {
+		return s
+	}
+	if s, ok := strOf(raw, "message"); ok {
+		return s
+	}
+	return ""
+}
+
+func hasAuthHint(text string) bool {
+	lower := strings.ToLower(text)
+	return strings.Contains(lower, "open the following link to authenticate") ||
+		strings.Contains(lower, "not logged in") ||
+		strings.Contains(lower, "not authenticated") ||
+		strings.Contains(lower, "authentication required") ||
+		strings.Contains(lower, "login required") ||
+		strings.Contains(lower, "unauthenticated") ||
+		strings.Contains(lower, "please log in") ||
+		strings.Contains(lower, "please sign in")
+}
+
+func isNonSuccessAuthHint(status, detail, raw string) bool {
+	if hasAuthHint(raw) || hasAuthHint(detail) {
+		return true
+	}
+	statusLower := strings.ToLower(status)
+	detailLower := strings.ToLower(detail)
+	return strings.Contains(statusLower, "auth") ||
+		strings.Contains(statusLower, "login") ||
+		strings.Contains(detailLower, "authenticate") ||
+		strings.Contains(detailLower, "login")
+}
+
+func normalizeGroupName(raw *string) string {
+	if raw == nil {
+		return ""
+	}
+	trimmed := strings.TrimSpace(*raw)
+	if trimmed == "" {
+		return ""
+	}
+	lower := strings.ToLower(trimmed)
+	if lower == "gemini models" || lower == "gemini" {
+		return "Gemini"
+	}
+	if lower == "claude and gpt models" || lower == "claude and gpt" || lower == "claude/gpt" {
+		return "Claude/GPT"
+	}
+	stripped := trimmed
+	if s, ok := strings.CutSuffix(trimmed, " Models"); ok {
+		stripped = s
+	} else if s, ok := strings.CutSuffix(trimmed, " models"); ok {
+		stripped = s
+	}
+	return strings.TrimSpace(stripped)
+}
+
+func normalizeUsageWindow(window, fallbackName, fallbackID *string) (string, *uint64, uint8) {
+	const hourMs uint64 = 3_600_000
+	const dayMs uint64 = 24 * hourMs
+	u64 := func(v uint64) *uint64 { return &v }
+	if window != nil {
+		if raw := strings.TrimSpace(*window); raw != "" {
+			switch strings.ToLower(raw) {
+			case "5h", "5_hour", "five_hour":
+				return "5h", u64(5 * hourMs), 0
+			case "daily", "1d", "24h":
+				return "24h", u64(dayMs), 1
+			case "weekly", "7d", "seven_day", "1w":
+				return "7d", u64(7 * dayMs), 2
+			case "monthly", "30d":
+				return "30d", u64(30 * dayMs), 3
+			default:
+				return raw, nil, 4
+			}
+		}
+	}
+	if fallbackName != nil {
+		if name := strings.TrimSpace(*fallbackName); name != "" {
+			lower := strings.ToLower(name)
+			if strings.Contains(lower, "five hour") || strings.Contains(lower, "5h") || strings.Contains(lower, "5-hour") {
+				return "5h", u64(5 * hourMs), 0
+			}
+			if strings.Contains(lower, "weekly") || strings.Contains(lower, "7d") || strings.Contains(lower, "7-day") {
+				return "7d", u64(7 * dayMs), 2
+			}
+			return name, nil, 4
+		}
+	}
+	if fallbackID != nil {
+		if id := strings.TrimSpace(*fallbackID); id != "" {
+			return id, nil, 5
+		}
+	}
+	return "limit", nil, 5
+}
+
+func parseUsageJSON(raw string) (wireUsageOutput, error) {
+	trimmed := strings.TrimSpace(raw)
+	var out wireUsageOutput
+	firstErr := json.Unmarshal([]byte(trimmed), &out)
+	if firstErr == nil {
+		return out, nil
+	}
+	start := strings.IndexByte(trimmed, '{')
+	end := strings.LastIndexByte(trimmed, '}')
+	if start >= 0 && end > start && (start > 0 || end+1 < len(trimmed)) {
+		var nested wireUsageOutput
+		if err := json.Unmarshal([]byte(trimmed[start:end+1]), &nested); err == nil {
+			return nested, nil
+		}
+	}
+	return wireUsageOutput{}, firstErr
+}
+
+// UsageOf parses the JSON (or auth banner text) emitted by `agy usage --json`.
+func UsageOf(raw string) (core.AccountUsage, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return core.AccountUsage{
+			Kind:   core.AccountUsageUnsupported,
+			Reason: "quota_unavailable",
+		}, nil
+	}
+	parsed, err := parseUsageJSON(trimmed)
+	if err != nil {
+		if hasAuthHint(trimmed) {
+			return core.AccountUsage{
+				Kind:   core.AccountUsageReauthRequired,
+				Reason: "not_authenticated",
+			}, nil
+		}
+		return core.AccountUsage{}, core.ProtocolError(fmt.Sprintf("could not parse antigravity usage output: %v", err))
+	}
+
+	if parsed.Status != nil && !strings.EqualFold(*parsed.Status, "SUCCESS") {
+		detail := strings.TrimSpace(wireUsageErrorText(parsed.Error))
+		if detail == "" && parsed.Response != nil {
+			detail = strings.TrimSpace(*parsed.Response)
+		}
+		if isNonSuccessAuthHint(*parsed.Status, detail, trimmed) {
+			return core.AccountUsage{
+				Kind:   core.AccountUsageReauthRequired,
+				Reason: "not_authenticated",
+			}, nil
+		}
+		if detail == "" {
+			return core.AccountUsage{}, core.ProtocolError(fmt.Sprintf("antigravity usage query returned status `%s`", *parsed.Status))
+		}
+		return core.AccountUsage{}, core.ProtocolError(fmt.Sprintf("antigravity usage query failed (%s): %s", *parsed.Status, detail))
+	}
+
+	if parsed.Command == nil || parsed.Command.Name == nil || *parsed.Command.Name != "usage" {
+		return core.AccountUsage{
+			Kind:   core.AccountUsageUnsupported,
+			Reason: "quota_unavailable",
+		}, nil
+	}
+	if parsed.Command.Data == nil || len(parsed.Command.Data.Groups) == 0 {
+		return core.AccountUsage{
+			Kind:   core.AccountUsageUnsupported,
+			Reason: "quota_unavailable",
+		}, nil
+	}
+
+	type rankedWindow struct {
+		rank uint8
+		idx  int
+		win  core.UsageWindow
+	}
+	var windows []core.UsageWindow
+	nonEmptyGroups := 0
+	exhaustedGroups := 0
+
+	for _, group := range parsed.Command.Data.Groups {
+		prefix := normalizeGroupName(group.Name)
+		var groupWins []rankedWindow
+		for idx, bucket := range group.Buckets {
+			if bucket.RemainingFraction == nil || math.IsNaN(*bucket.RemainingFraction) || math.IsInf(*bucket.RemainingFraction, 0) {
+				continue
+			}
+			remaining := *bucket.RemainingFraction
+			winLabel, durMs, rank := normalizeUsageWindow(bucket.Window, bucket.Name, bucket.ID)
+			label := winLabel
+			if prefix != "" {
+				label = prefix + " · " + winLabel
+			}
+			clamped := 1.0 - remaining
+			if clamped < 0.0 {
+				clamped = 0.0
+			} else if clamped > 1.0 {
+				clamped = 1.0
+			}
+			usedRatio := math.Round(clamped*1e6) / 1e6
+			var resetsAt *string
+			if bucket.ResetTime != nil {
+				if s := strings.TrimSpace(*bucket.ResetTime); s != "" {
+					resetsAt = &s
+				}
+			}
+			var id *string
+			if bucket.ID != nil {
+				if s := strings.TrimSpace(*bucket.ID); s != "" {
+					id = &s
+				}
+			}
+			groupWins = append(groupWins, rankedWindow{
+				rank: rank,
+				idx:  idx,
+				win: core.UsageWindow{
+					Label:      label,
+					UsedRatio:  usedRatio,
+					ResetsAt:   resetsAt,
+					ID:         id,
+					DurationMs: durMs,
+				},
+			})
+		}
+		if len(groupWins) == 0 {
+			continue
+		}
+		slices.SortFunc(groupWins, func(a, b rankedWindow) int {
+			if a.rank != b.rank {
+				if a.rank < b.rank {
+					return -1
+				}
+				return 1
+			}
+			return a.idx - b.idx
+		})
+		nonEmptyGroups++
+		exhausted := false
+		for _, rw := range groupWins {
+			if rw.win.UsedRatio >= 1.0 {
+				exhausted = true
+			}
+			windows = append(windows, rw.win)
+		}
+		if exhausted {
+			exhaustedGroups++
+		}
+	}
+
+	if len(windows) == 0 {
+		return core.AccountUsage{
+			Kind:   core.AccountUsageUnsupported,
+			Reason: "quota_unavailable",
+		}, nil
+	}
+
+	return core.AccountUsage{
+		Kind:        core.AccountUsageAvailable,
+		RateLimited: nonEmptyGroups > 0 && exhaustedGroups == nonEmptyGroups,
+		Windows:     windows,
+	}, nil
+}
+
+// ReadAccountUsage runs `agy usage --json` in a clean temp directory with
+// auto-update disabled and a bounded timeout + process-group reaper.
+func ReadAccountUsage(ctx context.Context, binary string) (core.AccountUsage, error) {
+	cmd := exec.Command(binary, "usage", "--json")
+	cmd.Dir = os.TempDir()
+	cmd.Env = append(os.Environ(), "AGY_CLI_DISABLE_AUTO_UPDATE=1")
+	out, err := core.RunOutputWithTimeout(ctx, cmd, usageTimeout, -1)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
+			return core.AccountUsage{}, core.NotAvailableError(fmt.Sprintf("cannot start %s: %v", binary, err))
+		}
+		return core.AccountUsage{}, core.IoError(fmt.Sprintf("failed waiting for antigravity usage query: %v", err))
+	}
+	if out.TimedOut {
+		return core.AccountUsage{}, core.IoError("antigravity did not answer the usage query in time")
+	}
+
+	stdout := out.StdoutLossy()
+	stderr := out.StderrLossy()
+	code, hasCode := out.Code()
+	codeDesc := "None"
+	if hasCode {
+		codeDesc = fmt.Sprintf("Some(%d)", code)
+	}
+
+	if strings.TrimSpace(stdout) != "" {
+		usage, parseErr := UsageOf(stdout)
+		if parseErr == nil {
+			if usage.Kind == core.AccountUsageUnsupported && hasAuthHint(stderr) {
+				return core.AccountUsage{
+					Kind:   core.AccountUsageReauthRequired,
+					Reason: "not_authenticated",
+				}, nil
+			}
+			return usage, nil
+		}
+		if hasAuthHint(stderr) {
+			return core.AccountUsage{
+				Kind:   core.AccountUsageReauthRequired,
+				Reason: "not_authenticated",
+			}, nil
+		}
+		if !out.Success() {
+			detail := strings.TrimSpace(stderr)
+			if detail == "" {
+				return core.AccountUsage{}, core.ProtocolError(fmt.Sprintf("antigravity usage query failed (exit %s): %v", codeDesc, parseErr))
+			}
+			return core.AccountUsage{}, core.ProtocolError(fmt.Sprintf("antigravity usage query failed (exit %s): %s", codeDesc, detail))
+		}
+		return core.AccountUsage{}, parseErr
+	}
+
+	if hasAuthHint(stderr) {
+		return core.AccountUsage{
+			Kind:   core.AccountUsageReauthRequired,
+			Reason: "not_authenticated",
+		}, nil
+	}
+	if !out.Success() {
+		detail := strings.TrimSpace(stderr)
+		if detail == "" {
+			detail = "no output"
+		}
+		return core.AccountUsage{}, core.ProtocolError(fmt.Sprintf("antigravity usage query failed (exit %s): %s", codeDesc, detail))
+	}
+	return core.AccountUsage{
+		Kind:   core.AccountUsageUnsupported,
+		Reason: "quota_unavailable",
+	}, nil
+}

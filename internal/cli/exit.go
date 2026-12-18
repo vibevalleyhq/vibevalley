@@ -58,7 +58,7 @@ func UsageFailure(tag, msg string) *Failure {
 
 // NoDryRun returns a standard usage Failure when a command does not support --dry-run.
 func NoDryRun(command string) *Failure {
-	return UsageFailure("NoDryRun", fmt.Sprintf("%s does not support --dry-run", command))
+	return UsageFailure("NoDryRun", command+" does not support --dry-run")
 }
 
 type failureEnvelope struct {
@@ -183,7 +183,7 @@ func NonEmptyOpt(raw *string, flagName string) (string, bool, *Failure) {
 	}
 	trimmed := strings.TrimSpace(*raw)
 	if trimmed == "" {
-		return "", false, UsageFailure("InvalidValue", fmt.Sprintf("%s must not be empty", flagName))
+		return "", false, UsageFailure("InvalidValue", flagName+" must not be empty")
 	}
 	return trimmed, true, nil
 }

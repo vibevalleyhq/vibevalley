@@ -96,9 +96,10 @@ func (sc *Screen) renderIssueActions(s *shell.Shell, iss protocol.Issue, p desig
 		}
 		myui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
 			for _, a := range iss.Stage.Acts {
-				if a.Act == lead {
+				switch a.Act {
+				case lead:
 					actionButton(a, design.ButtonPrimary)
-				} else if a.Act == protocol.IssueActStop || a.Act == protocol.IssueActReject {
+				case protocol.IssueActStop, protocol.IssueActReject:
 					actionButton(a, design.ButtonSecondary)
 				}
 			}

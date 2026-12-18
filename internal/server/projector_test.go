@@ -47,7 +47,7 @@ func TestProjectorSynchronizesAllSixCrossDomainSlices(t *testing.T) {
 		t.Fatalf("issue create: %v", apiErr)
 	}
 	if _, apiErr := app.router.d.issue.UpdateStatus(ctx, protocol.IssueStatusUpdateInput{
-		Id:     created.Issue.Id,
+		Id:     created.Id,
 		Status: protocol.IssueStatusDone,
 	}); apiErr != nil {
 		t.Fatalf("issue done: %v", apiErr)
@@ -56,8 +56,8 @@ func TestProjectorSynchronizesAllSixCrossDomainSlices(t *testing.T) {
 	if boardSnap == nil || boardSnap.Data.BoardSummary.LaneCounts.Done < 1 {
 		t.Fatalf("expected BoardSlice Done >= 1, got %+v", boardSnap)
 	}
-	if _, ok := boardSnap.Data.BoardSummary.ByIssue[created.Issue.Id]; !ok {
-		t.Fatalf("expected BoardSummary.ByIssue[%s]", created.Issue.Id)
+	if _, ok := boardSnap.Data.BoardSummary.ByIssue[created.Id]; !ok {
+		t.Fatalf("expected BoardSummary.ByIssue[%s]", created.Id)
 	}
 
 	// 2. Project + Session mutations -> SessionsSlice includes Projects, SessionView, and Machines

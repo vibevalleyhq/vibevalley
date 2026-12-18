@@ -524,3 +524,690 @@ func BuildTimberWorkshop() *Mesh {
 	m.AddQuad(v(-1.30, .18, -.85), v(-1.30, 1.84, -.85), v(-1.30, 1.84, .87), v(-1.30, .18, .87), stone.Mul(.58))
 	return m
 }
+
+const (
+	bridgeHalfSpan  = 1.8
+	bridgeTreads    = 16
+	bridgeHalfWidth = .9
+	treadWidth      = 2 * bridgeHalfSpan / bridgeTreads
+)
+
+func bridgeCrown(x float32) float32 {
+	return 1.09 * (1 - (x/bridgeHalfSpan)*(x/bridgeHalfSpan))
+}
+
+// BridgeDeckHeight returns the height of a tread at a local X coordinate.
+func BridgeDeckHeight(x float32) float32 {
+	if x <= -bridgeHalfSpan || x >= bridgeHalfSpan {
+		return 0
+	}
+	step := min(int((x+bridgeHalfSpan)/treadWidth), bridgeTreads-1)
+	return bridgeCrown((float32(step)+.5)*treadWidth - bridgeHalfSpan)
+}
+
+// bridgeVault lays the cut-stone ring on two concentric ellipses.
+// The soffit and the faces use the same vertices at the canal opening.
+func bridgeVault(m *Mesh) {
+	v, rgb := math3d.V3, math3d.HexRGB
+	ashlar, mortar, limestone := rgb(0xD3BDA6), rgb(0x7C695F), rgb(0xF5D9BD)
+	const stones = 15 // one central keystone
+	const z = bridgeHalfWidth
+	joint := func(i int) (math3d.Vec3, math3d.Vec3) {
+		s, c := math.Sincos(float64(i) * math.Pi / stones)
+		return v(-1.11*float32(c), .91*float32(s)-.095, z), v(-1.34*float32(c), 1.132*float32(s)-.095, z)
+	}
+	for i := range stones {
+		a, d := joint(i)
+		b, c := joint(i + 1)
+		back := v(0, 0, -2*z)
+		m.AddQuad(a, a.Add(back), b.Add(back), b, mortar.Mul(1.18+.25*float32(i%2)))
+		sill := func(p math3d.Vec3) math3d.Vec3 { return v(p.X, bridgeCrown(p.X)+.129, z) }
+		m.AddQuad(d, c, sill(c), sill(d), ashlar.Mul(1.06+.12*float32(i%3)))
+		// An eased edge on each voussoir catches the light above the
+		// mortar. The keystone uses a lighter cut.
+		tone := limestone.Mul(1.36 + .08*float32((i*3)%4))
+		if i == stones/2 {
+			tone = limestone.Mul(1.7)
+		}
+		e, f := a.Lerp(b, .055), d.Lerp(c, .055)
+		p, q := a.Lerp(b, .10), d.Lerp(c, .10)
+		m.AddQuad(a, e, f, d, mortar)
+		m.AddQuad(e, p, q, f, limestone.Mul(2.1))
+		m.AddQuad(p, b, c, q, tone)
+	}
+	// Splayed abutments fill the gap between the vault and the banks.
+	for _, side := range []float32{-1, 1} {
+		for i := range 3 {
+			x := 1.34 + (bridgeHalfSpan-1.34)*float32(i)/3
+			y := 1.34 + (bridgeHalfSpan-1.34)*float32(i+1)/3
+			a, b := min(x*side, y*side), max(x*side, y*side)
+			m.AddQuad(v(a, -.095, z), v(b, -.095, z), v(b, bridgeCrown(b)+.09, z), v(a, bridgeCrown(a)+.09, z), ashlar.Mul(1.27-.15*float32(i%2)))
+		}
+	}
+}
+
+func bridgeStair(m *Mesh, i int, a, b float32) {
+	v, rgb := math3d.V3, math3d.HexRGB
+	limestone, riser := rgb(0xE1CCB9), rgb(0xAF9580)
+	h := BridgeDeckHeight((a + b) * .5)
+	below := BridgeDeckHeight(b + treadWidth*.5)
+	// Offset the stone joints on adjacent treads. Leave the central
+	// walking line uninterrupted, including on the split crown.
+	shift := .102 * float32((i%2)*2-1)
+	edge := float32(.745)
+	if i == 0 || i == bridgeTreads-1 {
+		edge = .888
+	}
+	edges := [...]float32{-edge, -.284 + shift, .284 + shift, edge}
+	for j, z1 := range edges[1:] {
+		z0 := edges[j]
+		color := limestone.Mul(1 - .038*float32((i+j*2)%3))
+		if j > 0 {
+			m.AddQuad(v(a, h, z0), v(a, h, z0+.013), v(b, h, z0+.013), v(b, h, z0), riser)
+			z0 += .013
+		}
+		m.AddQuad(v(a, h, z0), v(a, h, z1), v(b, h, z1), v(b, h, z0), color)
+		if i >= bridgeTreads/2 {
+			z0 = edges[j]
+			lip := max(below, h-.024)
+			if lip > below {
+				m.AddQuad(v(b, below, z0), v(b, lip, z0), v(b, lip, z1), v(b, below, z1), riser.Mul(.85+.06*float32((i+j)%3)))
+			}
+			m.AddQuad(v(b, lip, z0), v(b, h, z0), v(b, h, z1), v(b, lip, z1), color)
+		}
+	}
+}
+
+// BuildStoneArchBridge spans the canal along X with a stepped walking
+// line between the two carved balustrades.
+func BuildStoneArchBridge() *Mesh {
+	m := New("stone_arch_bridge")
+	bridgeVault(m)
+	for i := range bridgeTreads {
+		a, b := float32(i)*treadWidth-bridgeHalfSpan, float32(i+1)*treadWidth-bridgeHalfSpan
+		bridgeStair(m, i, a, b)
+	}
+	return m
+}
+
+// The parapets sort with the walkers. Keep the walking lanes clear and
+// the far parapet behind the feet while the near wall hides the ankles.
+func buildBridgeRails() *Mesh {
+	m := New("bridge_rails")
+	posts := [...]float32{-1.69, -.85, 0, .85, 1.69}
+	for _, z := range []float32{-.81, .81} {
+		for i, right := range posts[1:] {
+			bridgePanel(m, posts[i]+.077, right-.077, z)
+		}
+		for _, x := range posts {
+			bridgePost(m, x, z)
+		}
+	}
+	// A six-petal stone rosette on the keystone, with a chamfered rim.
+	y := bridgeCrown(0) - .03
+	stone := math3d.HexRGB(0xE9D6C4)
+	for i := range 12 {
+		point := func(j int, radius, depth float32) math3d.Vec3 {
+			s, c := math.Sincos(math.Pi * float64(j) / 6)
+			return math3d.V3(.196*radius*float32(s), y+.126*radius*float32(c), bridgeHalfWidth+depth)
+		}
+		edge := func(j int) math3d.Vec3 { return point(j, .69-.43*float32(j%2), .087) }
+		u, v := edge(i), edge(i+1)
+		a, b := point(i, .84, .087), point(i+1, .84, .087)
+		c, d := point(i, .19, .087), point(i+1, .19, .087)
+		m.AddTri(d, c, point(i, 0, .096), math3d.HexRGB(0xFFA02C).Mul(1.9))
+		m.AddQuad(v, u, c, d, stone.Mul(1.79))
+		m.AddQuad(u, v, b, a, stone.Mul(.85))
+		m.AddQuad(a, b, point(i+1, 1, .061), point(i, 1, .061), stone.Mul(1.34))
+		m.AddQuad(point(i, 1, .061), point(i+1, 1, .061), point(i+1, 1, 0), point(i, 1, 0), stone.Mul(1.1))
+	}
+	return m
+}
+
+// The cross section follows the arch, with a recessed field
+// between the sill and a chamfered handrail.
+func bridgePanel(m *Mesh, left, right, z float32) {
+	v, rgb := math3d.V3, math3d.HexRGB
+	stone := rgb(0xF0D4BB).Mul(1.42)
+	trim := rgb(0xE3CCB9)
+	hollow := rgb(0xE9C3A4).Mul(1.17)
+	const n = 4
+	for i := range n {
+		a, b := left+(right-left)*float32(i)/n, left+(right-left)*float32(i+1)/n
+		band := func(h0, d0, h1, d1 float32, tone math3d.ColorRGB) {
+			p, q := bridgeCrown(a), bridgeCrown(b)
+			m.AddQuad(v(a, p+h0, z+d0), v(b, q+h0, z+d0), v(b, q+h1, z+d1), v(a, p+h1, z+d1), tone)
+		}
+		band(-.036, .098, .06, .098, stone.Mul(.76))
+		band(.06, .098, .155, .098, stone.Mul(1.05))
+		band(.155, .098, .175, .054, trim)
+		band(.175, .054, .445, .058, hollow)
+		band(.445, .058, .445, .09, hollow)
+		band(.445, .09, .51, .09, stone)
+		band(.51, .09, .53, .065, trim)
+		band(.53, .065, .53, -.09, trim)
+		// Split each leaf along a raised midrib, facing outwards
+		// on the left and right halves of the carved stone panel.
+		sprig := func(t, h, d float32) math3d.Vec3 {
+			x := a + (b-a)*t
+			return v(x, bridgeCrown(x)+h, z+d)
+		}
+		low, high := float32(.19), float32(.347)
+		if i == 1 || i == 2 {
+			high = .414
+		}
+		if i < n/2 {
+			low, high = high, low
+		}
+		u, w := sprig(.025, low, .094), sprig(.975, high, .094)
+		m.AddTri(u, w, sprig(.5, (low+high)*.5+.060, .079), trim.Mul(1.44))
+		m.AddTri(w, u, sprig(.5, (low+high)*.5-.060, .079), trim.Mul(1.79))
+	}
+}
+
+func bridgePost(m *Mesh, x, z float32) {
+	v, rgb := math3d.V3, math3d.HexRGB
+	h := bridgeCrown(x)
+	stone, trim, gilt := rgb(0xD2BAA4), rgb(0xE9D0BD), rgb(0xFFA02C)
+	block := func(r, low, high float32) {
+		facade(m, x-r, h+low, x+r, h+high, z+r, stone.Mul(1.58), 0)
+		m.AddQuad(v(x+r, h+low, z-r), v(x+r, h+high, z-r), v(x+r, h+high, z+r), v(x+r, h+low, z+r), stone)
+		m.AddQuad(v(x-r, h+high, z-r), v(x-r, h+high, z+r), v(x+r, h+high, z+r), v(x+r, h+high, z-r), trim)
+	}
+	block(.107, -.104, .137)
+	block(.084, .137, .57)
+	facade(m, x-.051, h+.19, x+.051, h+.52, z+.09, stone.Mul(.85), 0)
+	facade(m, x-.036, h+.21, x+.036, h+.504, z+.094, trim.Mul(1.48), 0)
+	block(.116, .57, .65)
+	// Brass ferrule, rounded stone petals and a gold tip.
+	const petals = 6
+	for i := range petals {
+		point := func(j int, y, r float32) math3d.Vec3 {
+			s, c := math.Sincos(2 * math.Pi * float64(j) / petals)
+			return v(x+float32(c)*r, h+y, z+float32(s)*r)
+		}
+		p, q := point(i, .671, .091), point(i+1, .671, .091)
+		a, b := point(i, .76, .098), point(i+1, .76, .098)
+		tip := v(x, h+.89, z)
+		c, d := point(i, .824, .05), point(i+1, .824, .05)
+		m.AddQuadEx(point(i, .65, .085), p, q, point(i+1, .65, .085), gilt, 1, .33, false)
+		m.AddQuad(p, a, b, q, trim)
+		m.AddQuad(a, c, d, b, trim.Mul(1+.09*float32(i%2)))
+		m.AddTriEx(c, tip, d, gilt, 1, .23, false)
+	}
+}
+
+const (
+	quayHeight float32 = .21
+	towerX     float32 = 11.1
+	towerZ     float32 = -3.5
+)
+
+// BuildRiverTown builds the east bank in world coordinates. The landing
+// steps point down the canal, leaving a narrow passage for the boats.
+func BuildRiverTown() *Mesh {
+	m := New("river_town")
+	riverQuay(m)
+	riverPavilion(m)
+	riverHouse(m, 7.81, -3.52, 1.05, .88, 1.46, true)
+	riverHouse(m, 8.46, -5.61, .77, .74, 1.81, false)
+	riverHouse(m, 13.85, -3.25, 1.01, .88, 1.39, true)
+	riverTrees(m)
+	return m
+}
+
+func riverQuay(m *Mesh) {
+	rgb, v := math3d.HexRGB, math3d.V3
+	stone, edge := rgb(0xCDC6AE), rgb(0x898E86)
+	// Each row follows the bend in the bank. Short pavers let the painter
+	// sort individual stones against the posts standing on them.
+	rows := [...]struct{ left, right float32 }{
+		{10.4, 12.1}, {8.15, 13.15}, {7.53, 14.23}, {6.65, 14.73},
+		{6.11, 15.19}, {5.77, 15.55}, {5.77, 15.55}, {5.77, 15.55},
+		{6.16, 15.55}, {6.16, 15.19}, {6.75, 15.19}, {9.38, 12.59},
+	}
+	for i, row := range rows {
+		z := float32(i)*.52 - 7.43
+		for j, a := 0, row.left; a < row.right; j++ {
+			b := min(row.right, a+.76)
+			if j == 0 && i%2 == 0 {
+				b = a + .38
+			}
+			if row.right-b < .22 {
+				b = row.right
+			}
+			c := stone.Mul(.90 + .026*float32((i*3+j*7+i*j)%6))
+			// Shadow under the galleries, the two shop awnings and cypresses.
+			switch {
+			case a < 6.95 || z < -6.45 || (a > 13.1 && z < -4.95):
+				c = rgb(0x80A562).Mul(.9 + .04*float32((i+j)%4))
+			case (a > 9.15 && a < 12.2 && z > -5.37 && z < -2.55) ||
+				(z > -4.98 && z < -2.14 && (a > 6.18 && a < 8.61 || a > 12.1 && a < 14.7)):
+				c = c.Mul(.72)
+			}
+			m.AddQuad(v(a, quayHeight, z), v(a, quayHeight, z+.52), v(b, quayHeight, z+.52), v(b, quayHeight, z), c)
+			if i+1 == len(rows) || a < rows[i+1].left || b > rows[i+1].right {
+				t := edge.Mul(.89 + .04*float32(j%4))
+				facade(m, a, -.22, b, .135, z+.52, t, 0)
+				facade(m, a, .135, b, quayHeight, z+.52, c, 0)
+			}
+			a = b
+		}
+		x := row.right
+		m.AddQuad(v(x, -.22, z), v(x, quayHeight, z), v(x, quayHeight, z+.52), v(x, -.22, z+.52), edge)
+	}
+	for i := range 4 {
+		z := -1.19 + .167*float32(i)
+		AddBox(m, 10.31, -.22, z, 11.89, .14-float32(i)*.078, z+.167, stone, edge)
+	}
+
+	// A timber unloading stage, pegged at each corner.
+	timber := rgb(0xA56637)
+	for i := range 8 {
+		x := 7.18 + float32(i)*.25
+		AddBox(m, x, .03, -1.72, x+.246, .126, -.77, timber.Mul(1.14+.13*float32(i%2)), timber.Mul(.67))
+	}
+	for _, x := range [...]float32{7.21, 9.15} {
+		for _, z := range [...]float32{-1.57, -.81} {
+			AddCylinder(m, x, -.21, z, .081, .073, .49, 6, timber.Mul(1.5), timber.Mul(.72))
+		}
+	}
+	for i := range 3 {
+		x := 7.4 + .29*float32(i)
+		AddBox(m, x, .126, -1.39, x+.26, .41, -1.05, timber.Mul(1.42), timber)
+		AddBox(m, x+.105, .127, -1.4, x+.146, .426, -1.041, rgb(0xFFD48D), rgb(0xDFB764))
+	}
+}
+
+func riverPavilion(m *Mesh) {
+	v, rgb := math3d.V3, math3d.HexRGB
+	wood, ochre := rgb(0xA64325), rgb(0xF6B357)
+	for level, r := range [...]float32{.95, .72, .525} {
+		base := .305 + .976*float32(level)
+		crown := base + .91
+		if level == 0 {
+			base = quayHeight
+		} else {
+			base += .234
+		}
+		for side := range 2 {
+			// Wall plane and windows meet edge to edge at the jambs.
+			fill := func(a, b, lo, hi float32, c math3d.ColorRGB, light float32) {
+				if side == 0 {
+					facade(m, towerX+a, lo, towerX+b, hi, towerZ+r, c, light)
+					return
+				}
+				x := towerX + r
+				m.AddQuadEx(v(x, lo, towerZ-a), v(x, lo, towerZ-b), v(x, hi, towerZ-b), v(x, hi, towerZ-a), c, 1, light, false)
+			}
+			n := 7 - level*2
+			for j := range n {
+				a := -r + 2*r*float32(j)/float32(n)
+				b := -r + 2*r*float32(j+1)/float32(n)
+				fill(a, b, base, base+.093, wood.Mul(.67), 0)
+				fill(a, b, crown-.175, crown-.118, ochre, .27)
+				fill(a, b, crown-.118, crown-.054, wood, .05)
+				fill(a, a+.064, base+.093, crown-.175, wood, .12)
+				fill(a+.064, b-.03, base+.093, crown-.175, rgb(0xFFD57E).Mul(1-.14*float32(j%2)), .78)
+				fill(b-.03, b, base+.093, crown-.175, wood.Mul(.67), 0)
+			}
+		}
+		riverEaves(m, r+.32, crown, level == 2)
+	}
+	for _, x := range [...]float32{9.86, 12.34} {
+		paperLantern(m, x, 1.34, -2.21)
+	}
+	// Gilded lotus finial.
+	AddCylinder(m, towerX, 3.65, towerZ, .153, .079, .134, 8, ochre, wood)
+	AddOctahedron(m, towerX, 3.83, towerZ, .111, .104, .111, ochre)
+	AddCylinder(m, towerX, 3.91, towerZ, .046, .01, .14, 6, ochre, ochre)
+}
+
+// Sweep the roof out from a narrow hip to four raised corners. A shallow
+// middle course changes the pitch before the upward flare of the last tiles.
+func riverEaves(m *Mesh, radius, y float32, top bool) {
+	v, rgb := math3d.V3, math3d.HexRGB
+	tile, fascia := rgb(0x32536A), rgb(0x74341D)
+	start, rise := radius-.60, float32(.305)
+	if top {
+		start, rise = .096, .555
+	}
+	for side := range 4 {
+		point := func(t, u float32) math3d.Vec3 {
+			turn := u * u * u * u * t * t
+			r := start + (radius-start)*t + .065*turn
+			h := y + rise*(1-t)*(1-.75*t) + .213*turn
+			switch side {
+			case 0:
+				return v(towerX+r*u, h, towerZ+r)
+			case 1:
+				return v(towerX+r, h, towerZ-r*u)
+			case 2:
+				return v(towerX-r*u, h, towerZ-r)
+			default:
+				return v(towerX-r, h, towerZ+r*u)
+			}
+		}
+		n := 8
+		if side >= 2 {
+			n = 4
+		}
+		for j := range n {
+			u, w := 2*float32(j)/float32(n)-1, 2*float32(j+1)/float32(n)-1
+			for k := range 3 {
+				in, out := float32(k)/3, float32(k+1)/3
+				c := tile.Mul(.86 + .13*float32(j%2) + .06*float32(k))
+				m.AddQuad(point(in, u), point(out, u), point(out, w), point(in, w), c)
+			}
+			a, b := point(1, u), point(1, w)
+			lip, beam := v(0, .063, 0), v(0, .124, 0)
+			m.AddQuad(a.Sub(lip), b.Sub(lip), b, a, tile.Mul(.55))
+			m.AddQuad(a.Sub(beam), b.Sub(beam), b.Sub(lip), a.Sub(lip), fascia)
+		}
+		// Bright hip tile follows the crease from crest to eave.
+		for k := range 3 {
+			a, b := point(float32(k)/3, 1), point(float32(k+1)/3, 1)
+			u := v(0, .078, 0)
+			m.AddQuadEx(a, b, b.Add(u), a.Add(u), tile.Mul(1.45), 1, .12, true)
+		}
+	}
+	if top {
+		AddBox(m, towerX-start, y+rise-.04, towerZ-start, towerX+start, y+rise+.03, towerZ+start, tile, tile)
+	}
+}
+
+// riverHouse faces the port. A whitewashed gable, a timber-framed shop
+// front and a striped cotton awning are built separately from the tiled roof.
+func riverHouse(m *Mesh, x, z, rx, rz, eave float32, awning bool) {
+	v, rgb := math3d.V3, math3d.HexRGB
+	plaster, timber := rgb(0xFFEDD1), rgb(0x704127)
+	tile := rgb(0x48556B)
+	front := z + rz
+	for j := range 3 {
+		a := x - rx + float32(j)*rx*2/3
+		b := a + rx*2/3
+		facade(m, a, quayHeight, b, .41, front, rgb(0x807B74), 0)
+		facade(m, a, .41, a+.108, eave-.226, front, timber, 0)
+		facade(m, a+.108, .41, b, .59, front, plaster, .07)
+		facade(m, a+.108, .59, b, eave-.32, front, rgb(0xE7A76D), .56)
+		facade(m, a+.108, eave-.32, b, eave-.226, front, plaster, .07)
+	}
+	facade(m, x+rx-.062, quayHeight, x+rx, eave, front+.033, timber, 0)
+	// Set the lattice in a cut-out in the gable wall, aligned with the shop windows.
+	const w, h = .84, .76
+	const sill, lintel = .11 + .65*h, .11 + 1.555*h
+	if awning {
+		side := New("shop_return")
+		lattice(side, -.02, 0)
+		m.Merge(side, math3d.Transform{Pos: v(x+rx, .11, z), Scale: v(w, h, .72), Yaw: math.Pi / 2})
+	}
+	edges := [...]float32{z - rz, z - .42*w, z, z + .42*w, z + rz}
+	for j, a := range edges[:4] {
+		b := edges[j+1]
+		wall := func(lo, hi float32, c math3d.ColorRGB) {
+			m.AddQuad(v(x+rx, lo, a), v(x+rx, hi, a), v(x+rx, hi, b), v(x+rx, lo, b), c)
+		}
+		wall(quayHeight, .396, rgb(0x908377))
+		wall(.396, sill, plaster)
+		if !awning || j == 0 || j == 3 {
+			wall(sill, lintel, plaster)
+		}
+		wall(lintel, eave, plaster)
+	}
+	// Blue-grey tiles turn up at the verges. Rounded ridge caps
+	// overlap the thick verge boards at the two gables.
+	const height = .49
+	m.AddTri(v(x+rx, eave, front), v(x+rx, eave, z-rz), v(x+rx, eave+height, z), plaster)
+	for _, sign := range [...]float32{-1, 1} {
+		point := func(i int, t float32) math3d.Vec3 {
+			up := float32(0)
+			if i == 0 || i == 8 {
+				up = .115 * t * t
+			}
+			return v(x+(rx+.164)*(float32(i)*.25-1), eave+height*(1-t)*(1-.48*t)+up, z+sign*(rz+.22)*t)
+		}
+		for i := range 8 {
+			a, b := i, i+1
+			if sign < 0 {
+				a, b = b, a
+			}
+			c := tile.Mul(.91 + .14*float32(i%2))
+			for k := range 3 {
+				p, q := float32(k)/3, float32(k+1)/3
+				m.AddQuad(point(a, p), point(a, q), point(b, q), point(b, p), c.Mul(1-.04*float32(k)))
+			}
+			u, w := point(a, 1), point(b, 1)
+			lip := v(0, .092, 0)
+			m.AddQuad(u.Sub(lip), w.Sub(lip), w, u, tile.Mul(.53))
+		}
+	}
+	for i := range 4 {
+		a := x - rx - .2 + float32(i)*(.5*rx+.1)
+		AddBox(m, a, eave+.46, z-.061, a+.5*rx+.1, eave+.582, z+.061, tile.Mul(1.25), tile.Mul(.69))
+	}
+	if !awning {
+		return
+	}
+	// Bolts of silk run down the counter face beneath the valance.
+	for i, tone := range [...]uint32{0xBB5645, 0xFAB252, 0xFFE0A2, 0x388C82, 0x80BF9E} {
+		a := x - .72 + float32(i)*.288
+		b := a + .288
+		facade(m, a, quayHeight, b, .56, front+.41, timber, 0)
+		facade(m, a, .56, b, .63, front+.41, rgb(0xAB754D), 0)
+		facade(m, a+.025, .343, b-.025, .63, front+.45, rgb(tone), .3)
+		m.AddQuad(v(a+.025, .63, front+.16), v(a+.025, .63, front+.45), v(b-.025, .63, front+.45), v(b-.025, .63, front+.16), rgb(tone))
+	}
+	for i := range 7 {
+		a := x - rx + .06 + float32(i)*(2*rx-.12)/7
+		b := a + (2*rx-.12)/7
+		c := rgb(0xD95C30)
+		if i%2 == 1 {
+			c = rgb(0xFFC277)
+		}
+		r, l := v(a, 1.096, front+.43), v(b, 1.096, front+.43)
+		m.AddQuad(v(a, 1.18, front+.017), r, l, v(b, 1.18, front+.017), c)
+		facade(m, a, .996, b, 1.096, front+.43, c, .24)
+		m.AddTriEx(v(a, .996, front+.43), v((a+b)/2, .92, front+.43), v(b, .996, front+.43), c, 1, .24, false)
+	}
+	for _, a := range [...]float32{x - rx + .104, x + rx - .104} {
+		AddBox(m, a-.029, quayHeight, front+.337, a+.029, 1.055, front+.396, timber, timber)
+	}
+}
+
+func riverTrees(m *Mesh) {
+	rgb := math3d.HexRGB
+	wood := rgb(0x764C30)
+	for i, tree := range [...][3]float32{{6.27, -3.06, 1.34}, {6.59, -4.62, 1.68}, {10.67, -6.48, 1.37}, {12.17, -5.81, 1.98}, {12.93, -5.36, 1.51}, {14.84, -4.92, 1.46}} {
+		x, z, h := tree[0], tree[1], tree[2]
+		AddCylinder(m, x, quayHeight, z, .083, .052, h*.45, 5, wood, wood)
+		for k := range 3 {
+			t := float32(k) * .208
+			c := rgb(0x36705B).Mix(rgb(0x9BC250), .15+.30*float32(k)+.12*float32(i%2))
+			AddOctahedron(m, x+t*.106, quayHeight+h*(.44+t), z, .478-.5*t, h*.293, .465-.54*t, c)
+		}
+	}
+	for i, p := range [...][2]float32{{6.14, -2.44}, {6.44, -2.15}, {6.75, -2.26}, {9.4, -2.045}, {9.71, -2.1}, {12.67, -2.06}, {14.66, -1.89}, {14.88, -2.09}} {
+		c := rgb(0x96B944)
+		if i%2 == 1 {
+			c = rgb(0x728A38)
+		}
+		AddOctahedron(m, p[0], .34, p[1], .291, .29, .256, c)
+	}
+}
+
+// BuildStoneLantern turns the foot and stem as a single stepped profile,
+// keeping the center of the paper light .9 units above the ground.
+func BuildStoneLantern() *Mesh {
+	m := New("stone_lantern")
+	v, rgb := math3d.V3, math3d.HexRGB
+	stone, dark, paper := rgb(0xDED0B9), rgb(0xA28D7B), rgb(0xFFE58A)
+	bronze, honey := rgb(0xB87236), rgb(0xFFB432)
+	type tier struct {
+		r, y  float32
+		color math3d.ColorRGB
+	}
+	profile := [...]tier{
+		{.256, 0, dark}, {.256, .088, dark}, {.213, .129, stone},
+		{.177, .129, stone}, {.177, .158, dark}, {.138, .20, stone},
+		{.119, .226, dark}, {.104, .585, stone}, {.154, .629, dark},
+	}
+	for i := range 8 {
+		a := v(1, 0, 0).RotateY((float32(i) + .5) * math.Pi / 4)
+		b := v(1, 0, 0).RotateY((float32(i) + 1.5) * math.Pi / 4)
+		for j, t := range profile[1:] {
+			u := profile[j]
+			lo, hi := v(0, u.y, 0), v(0, t.y, 0)
+			m.AddQuad(lo.Add(a.Mul(u.r)), lo.Add(b.Mul(u.r)), hi.Add(b.Mul(t.r)), hi.Add(a.Mul(t.r)), t.color)
+		}
+	}
+	AddBox(m, -.213, .695, -.213, .213, .773, .213, stone, dark)
+	for i := range 4 {
+		turn := func(x, y, z float32) math3d.Vec3 { return v(x, y, z).RotateY(float32(i) * math.Pi / 2) }
+		// Carved lozenge on every other face of the octagonal foot.
+		base := turn(0, .062, .272)
+		l, r := turn(-.052, .062, .251), turn(.052, .062, .251)
+		lo, hi := turn(0, .017, .237), turn(0, .107, .237)
+		m.AddTri(l, lo, base, dark)
+		m.AddTri(lo, r, base, bronze)
+		m.AddTri(r, hi, base, stone)
+		m.AddTri(hi, l, base, dark)
+		// Flared shoulder beneath the bowl.
+		m.AddQuad(turn(-.132, .62, .132), turn(.132, .62, .132), turn(.193, .695, .193), turn(-.193, .695, .193), stone.Mul(.86))
+		// Split each window at the mullion so the lit panes never sort
+		// in front of a post on the far side.
+		panel := func(a, b, bottom, top float32, c math3d.ColorRGB, e float32) {
+			m.AddQuadEx(turn(a, bottom, .158), turn(b, bottom, .158), turn(b, top, .158), turn(a, top, .158), c, 1, e, false)
+		}
+		panel(-.158, -.13, .773, 1.027, bronze, 0)
+		panel(-.13, .13, .773, .81, honey, .76)
+		panel(-.13, -.009, .81, .969, paper, 1)
+		panel(.009, .13, .81, .969, paper, 1)
+		panel(-.13, .13, .969, 1.027, honey, .67)
+		panel(-.009, .009, .81, .969, bronze, .3)
+		panel(.13, .158, .773, 1.027, bronze, 0)
+		// Each corner sweeps up out of the eave's curved stone lip.
+		edge := func(x float32) math3d.Vec3 { return turn(.284*x, 1.047+.07*x*x, .284) }
+		for j := range 4 {
+			a := float32(j)*.5 - 1
+			left, right := edge(a), edge(a+.5)
+			m.AddQuad(left.Sub(v(0, .045, 0)), right.Sub(v(0, .045, 0)), right, left, dark)
+			p, q := turn(.16*a, 1.108, .16), turn(.16*(a+.5), 1.108, .16)
+			m.AddQuad(left, right, q, p, stone.Mul(.88+.105*float32(j%2)))
+			m.AddQuad(p, q, turn(.082*(a+.5), 1.209, .082), turn(.082*a, 1.209, .082), stone)
+		}
+	}
+	AddBox(m, -.099, 1.209, -.099, .099, 1.244, .099, stone, dark)
+	AddPyramid(m, 0, 1.244, 0, .078, .078, .128, stone)
+	return m
+}
+
+// BuildWupengBoat lofts two strakes and a raised gunwale along the hull.
+// The bow faces +Z, with the sculling oar tucked along the opposite end.
+func BuildWupengBoat() *Mesh {
+	m := New("wupeng_boat")
+	v, rgb := math3d.V3, math3d.HexRGB
+	hull, wood, canvas := rgb(0x914D29), rgb(0xC58440), rgb(0x2C3B58)
+	brass, rope := rgb(0xF3B64B), rgb(0xEDC180)
+	type section struct{ z, width, height float32 }
+	stations := []section{{-.96, .19, .31}, {-.61, .39, .24}, {.10, .39, .24}, {.46, .39, .255}, {.73, .297, .28}, {.92, .22, .31}, {1.05, .12, .34}}
+	for i, a := range stations[1:] {
+		b := stations[i]
+		// The exposed floorboards taper with the beam.
+		m.AddQuad(v(-b.width*.9, .162, b.z), v(-a.width*.9, .162, a.z), v(a.width*.9, .162, a.z), v(b.width*.9, .162, b.z), wood.Mul(.65+.14*float32(i%2)))
+		for _, side := range []float32{-1, 1} {
+			p, q := v(side*b.width, b.height, b.z), v(side*a.width, a.height, a.z)
+			keel0, keel1 := v(side*b.width*.76, -.02, b.z), v(side*a.width*.76, -.02, a.z)
+			joint0, joint1 := keel0.Lerp(p, .46), keel1.Lerp(q, .46)
+			rim := v(side*.058, 0, 0)
+			m.AddQuadEx(keel0, joint0, joint1, keel1, hull.Mul(.64), 1, 0, true)
+			// A narrow rubbing strip runs just below the rail.
+			t0, t1 := p.Lerp(joint0, .24), q.Lerp(joint1, .24)
+			m.AddQuadEx(joint0, t0, t1, joint1, hull, 1, 0, true)
+			m.AddQuadEx(t0, p, q, t1, wood, 1, 0, true)
+			m.AddQuadEx(p.Sub(rim), q.Sub(rim), q, p, wood.Mul(1.17), 1, 0, true)
+			m.AddQuadEx(p.Sub(rim), p.Sub(v(rim.X, .047, 0)), q.Sub(v(rim.X, .047, 0)), q.Sub(rim), hull.Mul(.82), 1, 0, true)
+		}
+	}
+	AddBox(m, -.12, 0, 1.02, .12, .34, 1.06, wood, hull)
+	AddBox(m, -.19, 0, -.97, .19, .31, -.89, wood, hull)
+	for _, z := range []float32{-.68, .31, .62} {
+		AddBox(m, -.28, .167, z-.047, .28, .241, z+.047, wood, hull)
+	}
+	// The cloth is inset from the cane hoops. Leave the bow end open,
+	// framing a pair of short bamboo blinds and a dark cabin beyond.
+	const spans = 8
+	for i := range spans {
+		point := func(index int, z, r float32) math3d.Vec3 {
+			s, c := math.Sincos(float64(index) * math.Pi / spans)
+			return v(r*float32(c), .245+.96*r*float32(s), z)
+		}
+		cover := func(z0, z1, r float32, c math3d.ColorRGB) {
+			m.AddQuadEx(point(i, z0, r), point(i+1, z0, r), point(i+1, z1, r), point(i, z1, r), c, 1, 0, true)
+		}
+		for j := range 3 {
+			z := float32(j)*.41 - .69
+			cover(z, z+.047, .405, brass)
+			lip := z + .047
+			m.AddQuad(point(i, lip, .405), point(i+1, lip, .405), point(i+1, lip, .359), point(i, lip, .359), brass.Mul(1.2))
+			if j < 2 {
+				cover(lip, lip+.032, .388, canvas.Mul(.64))
+				cover(lip+.032, z+.41, .388, canvas.Mul(.87+.096*float32(i%3)))
+			}
+		}
+		m.AddTri(v(0, .245, -.29), point(i, -.29, .38), point(i+1, -.29, .38), canvas.Mul(.53))
+	}
+	for _, side := range []float32{-1, 1} {
+		x := side * .24
+		// Turn the jambs back into the cabin under the front hoop.
+		m.AddQuadEx(v(side*.169, .245, .035), v(side*.169, .245, .13), v(side*.169, .462, .13), v(side*.169, .462, .035), hull.Mul(.8), 1, 0, true)
+		for j := range 5 {
+			y := .245 + .046*float32(j)
+			m.AddQuad(v(x-.071, y, .13), v(x+.071, y, .13), v(x+.071, y+.046, .13), v(x-.071, y+.046, .13), wood.Mul(.81+.18*float32(j%2)))
+		}
+	}
+	// A recessed bulkhead shades the open passage between the blinds.
+	m.AddQuad(v(-.26, .165, .05), v(.26, .165, .05), v(.26, .495, .05), v(-.26, .495, .05), canvas.Mul(.57))
+	// The sculling oar rests on a brass pin. Its blade broadens and
+	// flattens as it enters the water.
+	AddBox(m, .14, .25, -.92, .23, .40, -.85, wood, hull)
+	AddBox(m, .135, .39, -.925, .235, .445, -.845, brass, brass)
+	handle, neck, tip := v(-.16, .50, -.63), v(.57, .19, -1.20), v(.84, -.02, -1.53)
+	rim := v(.019, 0, .025)
+	top := v(0, .036, 0)
+	m.AddQuadEx(handle.Sub(rim), handle.Add(rim), neck.Add(rim), neck.Sub(rim), wood.Mul(1.18), 1, 0, true)
+	m.AddQuadEx(handle.Add(rim), handle.Add(rim).Sub(top), neck.Add(rim).Sub(top), neck.Add(rim), hull, 1, 0, true)
+	blade := tip.Add(v(0, .016, 0))
+	m.AddQuadEx(neck.Add(rim), neck.Add(rim).Sub(top), tip.Add(rim.Mul(3)), blade.Add(rim.Mul(3)), hull, 1, 0, true)
+	m.AddQuadEx(neck.Sub(rim), neck.Add(rim), blade, blade.Sub(rim.Mul(3)), hull, 1, 0, true)
+	m.AddTriEx(neck.Add(rim), blade.Add(rim.Mul(3)), blade, wood, 1, 0, true)
+	// A coil of hemp line around the bow cleat, inside the gunwale so
+	// it can rise and fall with the boat.
+	AddBox(m, -.156, .165, .71, .156, .282, .958, wood, hull)
+	AddBox(m, -.04, .28, .81, .04, .378, .89, wood, hull)
+	AddBox(m, -.09, .372, .82, .09, .402, .88, brass, hull)
+	for i := range 8 {
+		a := v(1, 0, 0).RotateY(float32(i) * math.Pi / 4)
+		b := v(1, 0, 0).RotateY(float32(i+1) * math.Pi / 4)
+		base := v(0, .318, .85)
+		m.AddQuad(base.Add(a.Mul(.064)), base.Add(a.Mul(.129)), base.Add(b.Mul(.129)), base.Add(b.Mul(.064)), rope)
+		m.AddQuad(base.Add(a.Mul(.129)).Sub(top), base.Add(b.Mul(.129)).Sub(top), base.Add(b.Mul(.129)), base.Add(a.Mul(.129)), rope.Mul(.71))
+	}
+
+	// Bow lamp with dark lacquer caps, amber paper and a short tassel.
+	AddBox(m, -.23, .24, .49, -.18, .94, .54, wood, hull)
+	AddBox(m, -.23, .91, .48, -.18, .96, .94, brass, wood)
+	AddBox(m, -.22, .82, .81, -.19, .93, .84, hull, hull)
+	AddBox(m, -.3, .79, .74, -.11, .84, .92, wood, hull)
+	AddBox(m, -.3, .51, .74, -.11, .55, .92, brass, hull)
+	AddBoxEx(m, -.23, .395, .805, -.18, .51, .855, brass, math3d.HexRGB(0xCC4422), 1, .45)
+	for i := range 8 {
+		angle := float32(i) * math.Pi / 4
+		a := v(1, 0, 0).RotateY(angle)
+		b := v(1, 0, 0).RotateY(angle + math.Pi/4)
+		paper := math3d.HexRGB(0xFFAF39).Mul(.87 + .13*float32(i%2))
+		lo, mid, hi := v(-.205, .54, .83), v(-.205, .70, .83), v(-.205, .79, .83)
+		m.AddQuadEx(lo.Add(a.Mul(.096)), lo.Add(b.Mul(.096)), mid.Add(b.Mul(.14)), mid.Add(a.Mul(.14)), paper, 1, 1, false)
+		m.AddQuadEx(mid.Add(a.Mul(.14)), mid.Add(b.Mul(.14)), hi.Add(b.Mul(.096)), hi.Add(a.Mul(.096)), paper, 1, 1, false)
+	}
+	return m
+}

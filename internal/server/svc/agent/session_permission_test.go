@@ -10,47 +10,48 @@ import (
 	"vibevalley.dev/vibevalley/internal/store"
 )
 
-type persistentOnlyRuntime struct{ LiveRuntimePort }
-
-func (persistentOnlyRuntime) RespondPermission(_ context.Context, _, _ string, decision protocol.SessionPermissionDecision, _ *string) error {
-	if decision == protocol.SessionPermissionDecisionAllowOnce {
-		return errors.New("no one-time permission available")
+func persistentOnlyRuntime() *LiveRuntime {
+	return &LiveRuntime{
+		RespondPermission: func(_ context.Context, _, _ string, decision protocol.SessionPermissionDecision, _ *string) error {
+			if decision == protocol.SessionPermissionDecisionAllowOnce {
+				return errors.New("no one-time permission available")
+			}
+			return nil
+		},
 	}
-	return nil
 }
 
 type ssotCaptureRuntime struct {
-	LiveRuntimePort
-	activeTurn         bool
-	interactionErr     error
-	lastInteractionID  string
-	lastPermissionID   string
-	lastPermissionDec  protocol.SessionPermissionDecision
-	sendCh             chan LiveTurnRequest
+	activeTurn        bool
+	interactionErr    error
+	lastInteractionID string
+	lastPermissionID  string
+	lastPermissionDec protocol.SessionPermissionDecision
+	sendCh            chan LiveTurnRequest
 }
 
-func (r *ssotCaptureRuntime) HasActiveTurn(string) bool { return r.activeTurn }
-
-func (r *ssotCaptureRuntime) RespondPermission(_ context.Context, _, requestID string, decision protocol.SessionPermissionDecision, _ *string) error {
-	r.lastPermissionID = requestID
-	r.lastPermissionDec = decision
-	return nil
-}
-
-func (r *ssotCaptureRuntime) RespondInteraction(_ context.Context, _, requestID string, _ bool, _ map[string]protocol.SessionQuestionItemAnswer) error {
-	r.lastInteractionID = requestID
-	return r.interactionErr
-}
-
-func (r *ssotCaptureRuntime) SendTurn(_ context.Context, req LiveTurnRequest, _ LiveTurnSink) error {
-	if r.sendCh != nil {
-		r.sendCh <- req
+func (r *ssotCaptureRuntime) liveRuntime() *LiveRuntime {
+	return &LiveRuntime{
+		HasActiveTurn: func(string) bool { return r.activeTurn },
+		RespondPermission: func(_ context.Context, _, requestID string, decision protocol.SessionPermissionDecision, _ *string) error {
+			r.lastPermissionID = requestID
+			r.lastPermissionDec = decision
+			return nil
+		},
+		RespondInteraction: func(_ context.Context, _, requestID string, _ bool, _ map[string]protocol.SessionQuestionItemAnswer) error {
+			r.lastInteractionID = requestID
+			return r.interactionErr
+		},
+		SendTurn: func(_ context.Context, req LiveTurnRequest, _ LiveTurnSink) error {
+			if r.sendCh != nil {
+				r.sendCh <- req
+			}
+			return nil
+		},
+		SetConfig: func(context.Context, string, *string, *string, *protocol.SessionPermissionMode, *bool) error {
+			return nil
+		},
 	}
-	return nil
-}
-
-func (r *ssotCaptureRuntime) SetConfig(context.Context, string, *string, *string, *protocol.SessionPermissionMode, *bool) error {
-	return nil
 }
 
 func TestUnsupportedPermissionLeavesRequestUnresolved(t *testing.T) {
@@ -62,7 +63,7 @@ func TestUnsupportedPermissionLeavesRequestUnresolved(t *testing.T) {
 		t.Fatal(apiErr)
 	}
 	svc.mu.Lock()
-	svc.liveRuntime = persistentOnlyRuntime{}
+	svc.liveRuntime = persistentOnlyRuntime()
 	svc.fakeRuntime = nil
 	svc.mu.Unlock()
 	req := protocol.SessionRespondPermissionInput{Id: ws.Id, RequestId: "req", Decision: protocol.SessionPermissionDecisionAllowOnce}
@@ -142,7 +143,7 @@ func TestSessionApprovalListAndResolveUnifiedWithPermissionEvents(t *testing.T) 
 	}
 	rt := &ssotCaptureRuntime{}
 	svc.mu.Lock()
-	svc.liveRuntime = rt
+	svc.liveRuntime = rt.liveRuntime()
 	svc.fakeRuntime = nil
 	svc.mu.Unlock()
 
@@ -192,7 +193,7 @@ func TestSessionRespondInteractionResolvesAskAndPropagatesError(t *testing.T) {
 	}
 	rt := &ssotCaptureRuntime{activeTurn: true, interactionErr: errors.New("interaction expired")}
 	svc.mu.Lock()
-	svc.liveRuntime = rt
+	svc.liveRuntime = rt.liveRuntime()
 	svc.fakeRuntime = nil
 	svc.mu.Unlock()
 
@@ -272,7 +273,7 @@ func TestSessionSendLoadsProfileAndSetConfigSyncsPolicy(t *testing.T) {
 
 	rt := &ssotCaptureRuntime{sendCh: make(chan LiveTurnRequest, 1)}
 	svc.mu.Lock()
-	svc.liveRuntime = rt
+	svc.liveRuntime = rt.liveRuntime()
 	svc.fakeRuntime = nil
 	svc.mu.Unlock()
 

@@ -31,7 +31,6 @@ type ShareCardRequest struct {
 }
 
 // extractSelectedText reads the currently highlighted text inside a Selectable container.
-func extractSelectedText(el myui.Element) string { return shell.ExtractSelectedText(el) }
 
 func shareMenuLabel(s *shell.Shell) string {
 	if s != nil && s.Locale == protocol.LocaleEn {
@@ -111,7 +110,7 @@ func (pg *Page) attachShareContextMenu(el myui.Element, s *shell.Shell, reqFn fu
 		m.EditItems()
 		m.Separator()
 		m.Item(shareMenuLabel(s)).OnClick(func() {
-			pg.openShareCard(s, reqFn(extractSelectedText(el)))
+			pg.openShareCard(s, reqFn(shell.ExtractSelectedText(el)))
 		})
 	})
 }

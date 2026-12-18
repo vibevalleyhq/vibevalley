@@ -56,7 +56,7 @@ func TestPaperStage3BoardShortcutsDialog(t *testing.T) {
 	tester.Frame()
 
 	wb.Board.SetHelpOpen(true)
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 
 	if !wb.Board.HelpOpenSignal().Get() {
@@ -121,7 +121,7 @@ func TestPaperStage3ChannelsEllipsisAndQuickSwitcherDialog(t *testing.T) {
 	}
 
 	wb.Channels.SetChannelReplyingMessage(sh, &protocol.ChatMessage{Id: "m1", Name: "沈括", Text: longReply})
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 
 	foundReply := false
@@ -157,7 +157,7 @@ func TestPaperStage3ChatComposerAnchoredPopover(t *testing.T) {
 		st.ActiveRepoID = "r1"
 	})
 	sh.Navigate(string(shell.RouteProjects))
-	st.Bump(sh)
+	st.MarkDirty(sh)
 
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()

@@ -76,7 +76,7 @@ func (s *Shell) OpenTarget(route RouteID, id string) {
 	}
 	// Linked notes may not appear in the tree, e.g. a newly created issue body.
 	if route == RouteNotes && id != "" && s.Bridge != nil && s.OnLinkedNote != nil {
-		CallRPCAsync(s, "resolve-linked-note", 5*time.Second, protocol.EndpointNoteGet, protocol.NoteGetInput{ID: protocol.NoteId(id)}, func(n protocol.Note, err error) {
+		RequestServer(s, "resolve-linked-note", 5*time.Second, protocol.EndpointNoteGet, protocol.NoteGetInput{ID: protocol.NoteId(id)}, func(n protocol.Note, err error) {
 			if !current() {
 				return
 			}

@@ -4,6 +4,7 @@ package world3d
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"image"
@@ -149,29 +150,7 @@ type s3dTargetSet struct {
 	slots   [4]s3dReadbackSlot
 }
 
-type s3dMetalEngine struct {
-	mu            sync.Mutex
-	device        objc.ID
-	queue         objc.ID
-	lib           objc.ID
-	vertexDesc    objc.ID
-	linearClamp   objc.ID
-	trilinear     objc.ID
-	shadowSampler objc.ID
-	blankTex      objc.ID
-	blankDepth    objc.ID
-	shadowMap     objc.ID
-	depthStates   [4]objc.ID
-	pipelines     map[uint64]objc.ID
-	computePipes  map[string]objc.ID
-	envs          map[s3dEnvKey]objc.ID
-	meshes        map[uint64]*s3dGPUMesh
-	instBufs      map[uint64]s3dGPUInstBuf
-	textures      map[uint64]*s3dGPUTex
-	spriteMesh    *s3dGPUMesh
-	skyMesh       *s3dGPUMesh
-	targets       *s3dTargetSet
-
+type s3dMetalABI struct {
 	clsNSString   objc.Class
 	clsTexDesc    objc.Class
 	clsRenderPass objc.Class
@@ -262,73 +241,36 @@ type s3dMetalEngine struct {
 	selDrawIdxInst     objc.SEL
 }
 
-var (
-	s3dABIOnce     sync.Once
-	s3dMetalLib    *nativeabi.Library
-	s3dCreateDevFn func() objc.ID
-	s3dMetalABIErr error
-
-	s3dEngineOnce sync.Once
-	s3dEngineInst *s3dMetalEngine
-	s3dEngineErr  error
-)
-
-func init() {
-	nativeabi.RegisterProbe("motion.world3d", func() nativeabi.ProbeReport {
-		_ = initS3DMetalABI()
-		if s3dMetalLib == nil {
-			rep := nativeabi.ProbeReport{Subsystem: "motion.world3d", Available: false, Degraded: true}
-			if s3dMetalABIErr != nil {
-				rep.Detail = s3dMetalABIErr.Error()
-			}
-			return rep
-		}
-		return nativeabi.Summarize("motion.world3d", s3dMetalLib)
-	})
+type s3dMetalEngine struct {
+	mu            sync.Mutex
+	device        objc.ID
+	queue         objc.ID
+	lib           objc.ID
+	vertexDesc    objc.ID
+	linearClamp   objc.ID
+	trilinear     objc.ID
+	shadowSampler objc.ID
+	blankTex      objc.ID
+	blankDepth    objc.ID
+	shadowMap     objc.ID
+	depthStates   [4]objc.ID
+	pipelines     map[uint64]objc.ID
+	computePipes  map[string]objc.ID
+	envs          map[s3dEnvKey]objc.ID
+	meshes        map[uint64]*s3dGPUMesh
+	instBufs      map[uint64]s3dGPUInstBuf
+	textures      map[uint64]*s3dGPUTex
+	spriteMesh    *s3dGPUMesh
+	skyMesh       *s3dGPUMesh
+	targets       *s3dTargetSet
+	s3dMetalABI
 }
 
-func initS3DMetalABI() error {
-	s3dABIOnce.Do(func() {
-		lib, err := nativeabi.Open("/System/Library/Frameworks/Metal.framework/Metal")
-		if err != nil {
-			s3dMetalABIErr = err
-			return
-		}
-		lib.Bind(&s3dCreateDevFn, "MTLCreateSystemDefaultDevice")
-		s3dMetalLib = lib
-		if !lib.OK() {
-			s3dMetalABIErr = lib.Err()
-		}
-	})
-	return s3dMetalABIErr
-}
-
-func getS3DMetalEngine() (*s3dMetalEngine, error) {
-	s3dEngineOnce.Do(func() {
-		s3dEngineInst, s3dEngineErr = initS3DMetalEngine()
-	})
-	return s3dEngineInst, s3dEngineErr
-}
-
-func initS3DMetalEngine() (*s3dMetalEngine, error) {
-	if err := initS3DMetalABI(); err != nil {
-		return nil, err
-	}
-	dev := s3dCreateDevFn()
-	if dev == 0 {
-		return nil, fmt.Errorf("no Metal device")
-	}
-	e := &s3dMetalEngine{
-		device:        dev,
-		pipelines:     make(map[uint64]objc.ID, 32),
-		computePipes:  make(map[string]objc.ID, 4),
-		envs:          make(map[s3dEnvKey]objc.ID, 4),
-		meshes:        make(map[uint64]*s3dGPUMesh, 64),
-		textures:      make(map[uint64]*s3dGPUTex, 32),
-		clsNSString:   objc.GetClass("NSString"),
-		clsTexDesc:    objc.GetClass("MTLTextureDescriptor"),
-		clsRenderPass: objc.GetClass("MTLRenderPassDescriptor"),
-
+func newS3DMetalABI() s3dMetalABI {
+	return s3dMetalABI{
+		clsNSString:        objc.GetClass("NSString"),
+		clsTexDesc:         objc.GetClass("MTLTextureDescriptor"),
+		clsRenderPass:      objc.GetClass("MTLRenderPassDescriptor"),
 		selAlloc:           objc.RegisterName("alloc"),
 		selInit:            objc.RegisterName("init"),
 		selRelease:         objc.RegisterName("release"),
@@ -413,6 +355,73 @@ func initS3DMetalEngine() (*s3dMetalEngine, error) {
 		selDrawPrimInst:    objc.RegisterName("drawPrimitives:vertexStart:vertexCount:instanceCount:"),
 		selDrawIdx:         objc.RegisterName("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:"),
 		selDrawIdxInst:     objc.RegisterName("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:"),
+	}
+}
+
+var (
+	s3dABIOnce     sync.Once
+	s3dMetalLib    *nativeabi.Library
+	s3dCreateDevFn func() objc.ID
+	s3dMetalABIErr error
+
+	s3dEngineOnce sync.Once
+	s3dEngineInst *s3dMetalEngine
+	s3dEngineErr  error
+)
+
+func init() {
+	nativeabi.RegisterProbe("motion.world3d", func() nativeabi.ProbeReport {
+		_ = initS3DMetalABI()
+		if s3dMetalLib == nil {
+			rep := nativeabi.ProbeReport{Subsystem: "motion.world3d", Available: false, Degraded: true}
+			if s3dMetalABIErr != nil {
+				rep.Detail = s3dMetalABIErr.Error()
+			}
+			return rep
+		}
+		return nativeabi.Summarize("motion.world3d", s3dMetalLib)
+	})
+}
+
+func initS3DMetalABI() error {
+	s3dABIOnce.Do(func() {
+		lib, err := nativeabi.Open("/System/Library/Frameworks/Metal.framework/Metal")
+		if err != nil {
+			s3dMetalABIErr = err
+			return
+		}
+		lib.Bind(&s3dCreateDevFn, "MTLCreateSystemDefaultDevice")
+		s3dMetalLib = lib
+		if !lib.OK() {
+			s3dMetalABIErr = lib.Err()
+		}
+	})
+	return s3dMetalABIErr
+}
+
+func getS3DMetalEngine() (*s3dMetalEngine, error) {
+	s3dEngineOnce.Do(func() {
+		s3dEngineInst, s3dEngineErr = initS3DMetalEngine()
+	})
+	return s3dEngineInst, s3dEngineErr
+}
+
+func initS3DMetalEngine() (*s3dMetalEngine, error) {
+	if err := initS3DMetalABI(); err != nil {
+		return nil, err
+	}
+	dev := s3dCreateDevFn()
+	if dev == 0 {
+		return nil, errors.New("no Metal device")
+	}
+	e := &s3dMetalEngine{
+		device:       dev,
+		pipelines:    make(map[uint64]objc.ID, 32),
+		computePipes: make(map[string]objc.ID, 4),
+		envs:         make(map[s3dEnvKey]objc.ID, 4),
+		meshes:       make(map[uint64]*s3dGPUMesh, 64),
+		textures:     make(map[uint64]*s3dGPUTex, 32),
+		s3dMetalABI:  newS3DMetalABI(),
 	}
 	e.queue = objc.Send[objc.ID](dev, e.selNewCmdQueue)
 	var nsErr objc.ID
@@ -737,7 +746,7 @@ func (e *s3dMetalEngine) ensureTexture(ts *TexSpec, raster LayerRasterizer) *s3d
 	case "layer":
 		if ts.W > 0 && ts.H > 0 {
 			if raster != nil {
-			if img, err := raster(ts.W, ts.H, ts.Cmds); err == nil && img != nil {
+				if img, err := raster(ts.W, ts.H, ts.Cmds); err == nil && img != nil {
 					gt = e.uploadRGBA(img, true)
 				}
 			}
@@ -767,4 +776,3 @@ func (e *s3dMetalEngine) ensureTexture(ts *TexSpec, raster LayerRasterizer) *s3d
 	}
 	return gt
 }
-

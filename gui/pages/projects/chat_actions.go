@@ -14,7 +14,7 @@ import (
 func (pg *Page) submitChatComposer(s *shell.Shell, repo *RepoEntry, sessionID string) {
 	draft := strings.TrimSpace(pg.ChatDraft.Get())
 	if cmd, ok := extractDirectBashCommand(draft); ok {
-		pg.runMachineBashRPC(s, repo, sessionID, cmd)
+		pg.runMachineBash(s, repo, sessionID, cmd)
 		return
 	}
 	if sq, ok := chat.SlashQuery(draft); ok && sq != "" {
@@ -117,213 +117,166 @@ func (pg *Page) selectChatAgent(s *shell.Shell, agentID, runtimeID string) {
 	if runtimeID != "" {
 		pg.refreshModelPicker(s, runtimeID, false)
 	}
-	pg.bump(s)
+	pg.markViewDirty(s)
 }
 
-func (pg *Page) selectChatModelRPC(s *shell.Shell, sessionID, modelID string) {
-	if pg.ModelMenuSig != nil {
-		pg.ModelMenuSig.Set(false)
-	}
-	pg.mu.Lock()
-	prevModel, prevEffort := pg.ActiveModel, pg.ActiveEffort
-	_, levels := runtimeModelsFor(pg.Runtimes, pg.ActiveRuntime, modelID)
-	nextEffort := modelEffort(pg.Runtimes, pg.ActiveRuntime, modelID, prevEffort, levels)
-	pg.ActiveEffort = nextEffort
-	pg.ActiveModel = modelID
-	targetKey := SessionKey(sessionID)
+func (pg *Page) resolveSessionUIKeyLocked(sessionID string) SessionUIKey {
+	key := SessionKey(sessionID)
 	if sessionID == "" {
-		targetKey = pg.ActiveSessionUIKey
-		if targetKey.IsEmpty() {
-			targetKey = pg.activeSessionKeyLocked()
+		key = pg.ActiveSessionUIKey
+		if key.IsEmpty() {
+			key = pg.activeSessionKeyLocked()
 		}
 	}
-	var prevUIModel, prevUIEffort string
-	var hasUI bool
+	return key
+}
+
+// applySessionConfig applies an optimistic session configuration mutation to both Page
+// and the target SessionUIState, persists it via session.set_config, and rolls back on error.
+func (pg *Page) applySessionConfig(
+	s *shell.Shell,
+	sessionID, errTitle string,
+	req protocol.SessionSetConfigInput,
+	mutateLocked func(ui *SessionUIState) func(),
+) bool {
+	pg.mu.Lock()
+	targetKey := pg.resolveSessionUIKeyLocked(sessionID)
+	var ui *SessionUIState
 	if !targetKey.IsEmpty() {
 		pg.ensureSessionUIMapLocked()
-		if ui := pg.SessionUI[targetKey]; ui != nil {
-			prevUIModel = ui.ActiveModel
-			prevUIEffort = ui.ActiveEffort
-			ui.ActiveEffort = nextEffort
-			hasUI = true
-			ui.ActiveModel = modelID
-		}
+		ui = pg.SessionUI[targetKey]
 	}
+	rollbackLocked := mutateLocked(ui)
 	pg.mu.Unlock()
 
 	if s != nil && s.Bridge != nil && sessionID != "" {
-		var effort *string
-		if prevEffort != nextEffort {
-			effort = &nextEffort
-		}
-		ctx, cancel := rpcTimeoutCtx()
+		req.Id = sessionID
+		ctx, cancel := serverCallTimeout()
 		defer cancel()
-		if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
-			Id:    sessionID,
-			Model: new(modelID), Effort: effort,
-		}); err != nil {
+		if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), req); err != nil {
 			pg.mu.Lock()
-			pg.ActiveModel = prevModel
-			pg.ActiveEffort = prevEffort
-			if hasUI && pg.SessionUI[targetKey] != nil {
-				pg.SessionUI[targetKey].ActiveModel = prevUIModel
-				pg.SessionUI[targetKey].ActiveEffort = prevUIEffort
+			if rollbackLocked != nil {
+				rollbackLocked()
 			}
 			pg.mu.Unlock()
-			s.NotifyError(locales.CommonModel(), err)
-			pg.bump(s)
-			return
+			s.NotifyError(errTitle, err)
+			pg.markViewDirty(s)
+			return false
 		}
 	}
-	pg.bump(s)
+	pg.markViewDirty(s)
+	return true
 }
 
-func (pg *Page) selectChatEffortRPC(s *shell.Shell, sessionID, effort string) {
+func (pg *Page) selectChatModel(s *shell.Shell, sessionID, modelID string) {
 	if pg.ModelMenuSig != nil {
 		pg.ModelMenuSig.Set(false)
 	}
 	pg.mu.Lock()
 	prevEffort := pg.ActiveEffort
-	pg.ActiveEffort = effort
-	targetKey := SessionKey(sessionID)
-	if sessionID == "" {
-		targetKey = pg.ActiveSessionUIKey
-		if targetKey.IsEmpty() {
-			targetKey = pg.activeSessionKeyLocked()
-		}
-	}
-	var prevUIEffort string
-	var hasUI bool
-	if !targetKey.IsEmpty() {
-		pg.ensureSessionUIMapLocked()
-		if ui := pg.SessionUI[targetKey]; ui != nil {
-			prevUIEffort = ui.ActiveEffort
-			hasUI = true
-			ui.ActiveEffort = effort
-		}
-	}
+	_, levels := runtimeModelsFor(pg.Runtimes, pg.ActiveRuntime, modelID)
+	nextEffort := modelEffort(pg.Runtimes, pg.ActiveRuntime, modelID, prevEffort, levels)
 	pg.mu.Unlock()
 
-	if s != nil && s.Bridge != nil && sessionID != "" {
-		ctx, cancel := rpcTimeoutCtx()
-		defer cancel()
-		if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
-			Id:     sessionID,
-			Effort: new(effort),
-		}); err != nil {
-			pg.mu.Lock()
-			pg.ActiveEffort = prevEffort
-			if hasUI && pg.SessionUI[targetKey] != nil {
-				pg.SessionUI[targetKey].ActiveEffort = prevUIEffort
-			}
-			pg.mu.Unlock()
-			s.NotifyError(locales.ChatThoughtLevel(), err)
-			pg.bump(s)
-			return
-		}
+	req := protocol.SessionSetConfigInput{Model: new(modelID)}
+	if prevEffort != nextEffort {
+		req.Effort = &nextEffort
 	}
-	pg.bump(s)
+	pg.applySessionConfig(s, sessionID, locales.CommonModel(), req, func(ui *SessionUIState) func() {
+		prevModel, prevEff := pg.ActiveModel, pg.ActiveEffort
+		pg.ActiveModel = modelID
+		pg.ActiveEffort = nextEffort
+		var prevUIModel, prevUIEff string
+		if ui != nil {
+			prevUIModel, prevUIEff = ui.ActiveModel, ui.ActiveEffort
+			ui.ActiveModel = modelID
+			ui.ActiveEffort = nextEffort
+		}
+		return func() {
+			pg.ActiveModel, pg.ActiveEffort = prevModel, prevEff
+			if ui != nil {
+				ui.ActiveModel, ui.ActiveEffort = prevUIModel, prevUIEff
+			}
+		}
+	})
 }
 
-func (pg *Page) selectPermissionModeRPC(s *shell.Shell, sessionID string, mode protocol.SessionPermissionMode) {
+func (pg *Page) selectChatEffort(s *shell.Shell, sessionID, effort string) bool {
+	if pg.ModelMenuSig != nil {
+		pg.ModelMenuSig.Set(false)
+	}
+	return pg.applySessionConfig(s, sessionID, locales.ChatThoughtLevel(), protocol.SessionSetConfigInput{
+		Effort: new(effort),
+	}, func(ui *SessionUIState) func() {
+		prev := pg.ActiveEffort
+		pg.ActiveEffort = effort
+		var prevUI string
+		if ui != nil {
+			prevUI = ui.ActiveEffort
+			ui.ActiveEffort = effort
+		}
+		return func() {
+			pg.ActiveEffort = prev
+			if ui != nil {
+				ui.ActiveEffort = prevUI
+			}
+		}
+	})
+}
+
+func (pg *Page) selectPermissionMode(s *shell.Shell, sessionID string, mode protocol.SessionPermissionMode) {
 	if pg.ModeMenuSig != nil {
 		pg.ModeMenuSig.Set(false)
 	}
-	pg.mu.Lock()
-	prevMode := pg.ActivePermissionMode
-	pg.ActivePermissionMode = mode
-	targetKey := SessionKey(sessionID)
-	if sessionID == "" {
-		targetKey = pg.ActiveSessionUIKey
-		if targetKey.IsEmpty() {
-			targetKey = pg.activeSessionKeyLocked()
-		}
-	}
-	var prevUIMode protocol.SessionPermissionMode
-	var hasUI bool
-	if !targetKey.IsEmpty() {
-		pg.ensureSessionUIMapLocked()
-		if ui := pg.SessionUI[targetKey]; ui != nil {
-			prevUIMode = ui.ActivePermissionMode
-			hasUI = true
+	pg.applySessionConfig(s, sessionID, locales.ChannelsError(), protocol.SessionSetConfigInput{
+		PermissionMode: new(mode),
+	}, func(ui *SessionUIState) func() {
+		prev := pg.ActivePermissionMode
+		pg.ActivePermissionMode = mode
+		var prevUI protocol.SessionPermissionMode
+		if ui != nil {
+			prevUI = ui.ActivePermissionMode
 			ui.ActivePermissionMode = mode
 		}
-	}
-	pg.mu.Unlock()
-
-	if s != nil && s.Bridge != nil && sessionID != "" {
-		ctx, cancel := rpcTimeoutCtx()
-		defer cancel()
-		if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
-			Id:             sessionID,
-			PermissionMode: new(mode),
-		}); err != nil {
-			pg.mu.Lock()
-			pg.ActivePermissionMode = prevMode
-			if hasUI && pg.SessionUI[targetKey] != nil {
-				pg.SessionUI[targetKey].ActivePermissionMode = prevUIMode
+		return func() {
+			pg.ActivePermissionMode = prev
+			if ui != nil {
+				ui.ActivePermissionMode = prevUI
 			}
-			pg.mu.Unlock()
-			s.NotifyError(locales.ChannelsError(), err)
-			pg.bump(s)
-			return
 		}
-	}
-	pg.bump(s)
+	})
 }
 
-func (pg *Page) toggleUserQuestionsRPC(s *shell.Shell, sessionID string) {
+func (pg *Page) toggleUserQuestions(s *shell.Shell, sessionID string) {
 	pg.mu.Lock()
-	prevOff := pg.DisableUserQuestions
-	nextOff := !prevOff
-	pg.DisableUserQuestions = nextOff
-	targetKey := SessionKey(sessionID)
-	if sessionID == "" {
-		targetKey = pg.ActiveSessionUIKey
-		if targetKey.IsEmpty() {
-			targetKey = pg.activeSessionKeyLocked()
-		}
-	}
-	var prevUIOff bool
-	var hasUI bool
-	if !targetKey.IsEmpty() {
-		pg.ensureSessionUIMapLocked()
-		if ui := pg.SessionUI[targetKey]; ui != nil {
-			prevUIOff = ui.DisableUserQuestions
-			hasUI = true
+	nextOff := !pg.DisableUserQuestions
+	pg.mu.Unlock()
+	nextOn := !nextOff
+	pg.applySessionConfig(s, sessionID, locales.ChannelsError(), protocol.SessionSetConfigInput{
+		UserQuestions: &nextOn,
+	}, func(ui *SessionUIState) func() {
+		prev := pg.DisableUserQuestions
+		pg.DisableUserQuestions = nextOff
+		var prevUI bool
+		if ui != nil {
+			prevUI = ui.DisableUserQuestions
 			ui.DisableUserQuestions = nextOff
 		}
-	}
-	pg.mu.Unlock()
-
-	if s != nil && s.Bridge != nil && sessionID != "" {
-		ctx, cancel := rpcTimeoutCtx()
-		defer cancel()
-		nextOn := !nextOff
-		if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
-			Id:            sessionID,
-			UserQuestions: &nextOn,
-		}); err != nil {
-			pg.mu.Lock()
-			pg.DisableUserQuestions = prevOff
-			if hasUI && pg.SessionUI[targetKey] != nil {
-				pg.SessionUI[targetKey].DisableUserQuestions = prevUIOff
+		return func() {
+			pg.DisableUserQuestions = prev
+			if ui != nil {
+				ui.DisableUserQuestions = prevUI
 			}
-			pg.mu.Unlock()
-			s.NotifyError(locales.ChannelsError(), err)
-			pg.bump(s)
-			return
 		}
-	}
-	pg.bump(s)
+	})
 }
 
-func (pg *Page) forwardAssistantMessageRPC(s *shell.Shell, text string) {
+func (pg *Page) forwardAssistantMessage(s *shell.Shell, text string) {
 	clean := strings.TrimSpace(text)
 	if clean == "" || s == nil || s.Bridge == nil {
 		return
 	}
-	ctx, cancel := rpcTimeoutCtx()
+	ctx, cancel := serverCallTimeout()
 	defer cancel()
 	_, err := s.Bridge.Call(ctx, protocol.EndpointChannelMessageSend.Op(), protocol.SayRequest{
 		Id:   "general",
@@ -336,10 +289,10 @@ func (pg *Page) forwardAssistantMessageRPC(s *shell.Shell, text string) {
 		pg.SessionStatusNotice = locales.ChatForwardedToGeneral()
 	}
 	pg.mu.Unlock()
-	pg.bump(s)
+	pg.markViewDirty(s)
 }
 
-func (pg *Page) cycleChatModelRPC(s *shell.Shell, sessionID string) {
+func (pg *Page) cycleChatModel(s *shell.Shell, sessionID string) {
 	pg.mu.Lock()
 	modelOpts, _ := runtimeModelsFor(pg.Runtimes, pg.ActiveRuntime, pg.ActiveModel)
 	models := make([]string, 0, len(modelOpts))
@@ -360,10 +313,10 @@ func (pg *Page) cycleChatModelRPC(s *shell.Shell, sessionID string) {
 		}
 	}
 	pg.mu.Unlock()
-	pg.selectChatModelRPC(s, sessionID, next)
+	pg.selectChatModel(s, sessionID, next)
 }
 
-func (pg *Page) cycleChatEffortRPC(s *shell.Shell, sessionID string) {
+func (pg *Page) cycleChatEffort(s *shell.Shell, sessionID string) {
 	pg.mu.Lock()
 	_, levels := runtimeModelsFor(pg.Runtimes, pg.ActiveRuntime, pg.ActiveModel)
 	if len(levels) == 0 {
@@ -377,28 +330,13 @@ func (pg *Page) cycleChatEffortRPC(s *shell.Shell, sessionID string) {
 			break
 		}
 	}
-	prevEffort := pg.ActiveEffort
-	pg.ActiveEffort = next
-	pg.SessionStatusNotice = fmt.Sprintf("%s: %s", locales.ChatThoughtLevel(), next)
 	pg.mu.Unlock()
-
-	if s != nil && s.Bridge != nil && sessionID != "" {
-		ctx, cancel := rpcTimeoutCtx()
-		defer cancel()
-		if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
-			Id:     sessionID,
-			Effort: new(next),
-		}); err != nil {
-			pg.mu.Lock()
-			pg.ActiveEffort = prevEffort
-			pg.SessionStatusNotice = ""
-			pg.mu.Unlock()
-			s.NotifyError(locales.ChatThoughtLevel(), err)
-			pg.bump(s)
-			return
-		}
+	if pg.selectChatEffort(s, sessionID, next) {
+		pg.mu.Lock()
+		pg.SessionStatusNotice = fmt.Sprintf("%s: %s", locales.ChatThoughtLevel(), next)
+		pg.mu.Unlock()
+		pg.markViewDirty(s)
 	}
-	pg.bump(s)
 }
 
 func (pg *Page) toggleVoiceDictate(s *shell.Shell) {
@@ -411,7 +349,7 @@ func (pg *Page) toggleVoiceDictate(s *shell.Shell) {
 		pg.SessionStatusNotice = locales.ChatVoiceDictationStopped()
 	}
 	pg.mu.Unlock()
-	pg.bump(s)
+	pg.markViewDirty(s)
 }
 
 // ProjectsChatSnapshot exposes read-only Agent ChatUI state for behavioral tests and telemetry.

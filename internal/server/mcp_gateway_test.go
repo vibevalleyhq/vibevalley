@@ -551,7 +551,7 @@ func TestMcpGateway_IssueStatusProvenanceRecordsActorAndSession(t *testing.T) {
 	if apiErr != nil {
 		t.Fatalf("create issue: %v", apiErr)
 	}
-	issID := string(applied.Issue.Id)
+	issID := string(applied.Id)
 
 	hdrs := map[string]string{
 		HeaderMCPCaller:    "orchestrator",

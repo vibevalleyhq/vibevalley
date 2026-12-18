@@ -221,11 +221,12 @@ func alignLabels(g *layeredGraph, nodes []LNode, xs []float64, free *[2][]int32,
 		i := s + int(g.pos[v])
 		clearDist := func(other int) float64 {
 			var gap float64
-			if g.kind[other] == KindNode {
+			switch g.kind[other] {
+			case KindNode:
 				gap = opt.NodeSep/2.0 + sep/2.0
-			} else if g.kind[other] == g.kind[v] {
+			case g.kind[v]:
 				gap = sep
-			} else {
+			default:
 				gap = sep / 2.0
 			}
 			return g.w[other]/2.0 + g.w[v]/2.0 + gap
@@ -326,7 +327,14 @@ type sideGroup struct {
 	all  []int
 }
 
-func settle(g *layeredGraph, nodes []LNode, xs []float64, efk, etk []endKind, free *[2][]int32, empty []bool) {
+func sideGroupLists(g *layeredGraph, v, side int) (other, start, list []int) {
+	if side == 0 {
+		return g.ef, g.predStart, g.predE
+	}
+	return g.et, g.succStart, g.succE
+}
+
+func collectSettleSides(g *layeredGraph, nodes []LNode, efk, etk []endKind) []sideGroup {
 	var sides []sideGroup
 	for v := 0; v < g.real; v++ {
 		span := min(nodes[v].Span, g.w[v])
@@ -334,12 +342,10 @@ func settle(g *layeredGraph, nodes []LNode, xs []float64, efk, etk []endKind, fr
 			continue
 		}
 		for side := range 2 {
-			var other, start, list []int
-			var kinds []endKind
+			other, start, list := sideGroupLists(g, v, side)
+			kinds := efk
 			if side == 0 {
-				other, start, list, kinds = g.ef, g.predStart, g.predE, etk
-			} else {
-				other, start, list, kinds = g.et, g.succStart, g.succE, efk
+				kinds = etk
 			}
 			var ids []int
 			var room []float64
@@ -361,99 +367,116 @@ func settle(g *layeredGraph, nodes []LNode, xs []float64, efk, etk []endKind, fr
 			sides = append(sides, sideGroup{v: v, side: side, span: span, ids: ids, room: room, all: all})
 		}
 	}
+	return sides
+}
 
+func poolRunSums(g *layeredGraph, nodes []LNode, xs []float64, efk, etk []endKind, free *[2][]int32, empty []bool, sg *sideGroup, side, v int, span float64, k, size int, pass bool) (sum []float64, count []int, totalBefore float64) {
+	sum = make([]float64, 0, size)
+	count = make([]int, 0, size)
+	before := 0.0
+	for jj := range size {
+		if jj > 0 {
+			before += sg.room[k+jj]
+		}
+		wVal := wantedEnd(g, nodes, xs, efk, etk, free, empty, sg.ids[k+jj], side, v, span, pass)
+		sum = append(sum, wVal-before)
+		count = append(count, 1)
+		together := jj > 0 && sg.room[k+jj] == 0.0
+		for len(sum) > 1 && (together || sum[len(sum)-2]/float64(count[len(count)-2]) > sum[len(sum)-1]/float64(count[len(count)-1])) {
+			together = false
+			top := sum[len(sum)-1]
+			sum = sum[:len(sum)-1]
+			pooled := count[len(count)-1]
+			count = count[:len(count)-1]
+			sum[len(sum)-1] += top
+			count[len(count)-1] += pooled
+		}
+	}
+	return sum, count, before
+}
+
+func applyRunLevels(g *layeredGraph, sg *sideGroup, dx []float64, sum []float64, count []int, total float64, k int, lo, hi float64) bool {
+	moved := false
+	jj := 0
+	before := 0.0
+	for b := range sum {
+		var level float64
+		if hi-total < lo {
+			level = (lo + hi - total) / 2.0
+		} else {
+			level = clampFloat(sum[b]/float64(count[b]), lo, hi-total)
+		}
+		for c := 0; c < count[b]; c++ {
+			if jj > 0 {
+				before += sg.room[k+jj]
+			}
+			if math.Abs(dx[sg.ids[k+jj]]-level-before) > 0.01 {
+				moved = true
+			}
+			dx[sg.ids[k+jj]] = level + before
+			jj++
+		}
+	}
+	return moved
+}
+
+func assignPooledRun(g *layeredGraph, nodes []LNode, xs []float64, efk, etk []endKind, free *[2][]int32, empty []bool, sg *sideGroup, side, v int, span float64, k, size int, lo, hi float64, pass bool) bool {
+	sum, count, totalBefore := poolRunSums(g, nodes, xs, efk, etk, free, empty, sg, side, v, span, k, size, pass)
+	dx := g.efd
+	if side == 0 {
+		dx = g.etd
+	}
+	return applyRunLevels(g, sg, dx, sum, count, totalBefore, k, lo, hi)
+}
+
+func settleSideGroupPass(g *layeredGraph, nodes []LNode, xs []float64, efk, etk []endKind, free *[2][]int32, empty []bool, sg *sideGroup, pass int) bool {
+	kinds := efk
+	if sg.side == 0 {
+		kinds = etk
+	}
+	moved := false
+	k := 0
+	lo := -sg.span / 2.0
+	for i := 0; i <= len(sg.all); i++ {
+		held := i < len(sg.all) && kinds[sg.all[i]] == endHeld
+		if i < len(sg.all) && !held {
+			continue
+		}
+		size := 0
+		for j := i; j > 0 && kinds[sg.all[j-1]] != endHeld; j-- {
+			size++
+		}
+		hi := sg.span / 2.0
+		if held {
+			hi = g.efd[sg.all[i]] - portPitch
+			if sg.side == 0 {
+				hi = g.etd[sg.all[i]] - portPitch
+			}
+		}
+		if size > 0 {
+			if assignPooledRun(g, nodes, xs, efk, etk, free, empty, sg, sg.side, sg.v, sg.span, k, size, lo, hi, pass > 0) {
+				moved = true
+			}
+			k += size
+		}
+		if held {
+			dxVal := g.efd[sg.all[i]]
+			if sg.side == 0 {
+				dxVal = g.etd[sg.all[i]]
+			}
+			lo = dxVal + portPitch
+		}
+	}
+	return moved
+}
+
+func settle(g *layeredGraph, nodes []LNode, xs []float64, efk, etk []endKind, free *[2][]int32, empty []bool) {
+	sides := collectSettleSides(g, nodes, efk, etk)
 	for pass := range 6 {
 		moved := false
 		for si := range sides {
-			sg := &sides[si]
-			v := sg.v
-			side := sg.side
-			span := sg.span
-			kinds := efk
-			if side == 0 {
-				kinds = etk
-			}
-			k := 0
-			lo := -span / 2.0
-			for i := 0; i <= len(sg.all); i++ {
-				held := i < len(sg.all) && kinds[sg.all[i]] == endHeld
-				if i < len(sg.all) && !held {
-					continue
-				}
-				size := 0
-				j := i
-				for j > 0 && kinds[sg.all[j-1]] != endHeld {
-					size++
-					j--
-				}
-				hi := span / 2.0
-				if held {
-					var dxVal float64
-					if side == 0 {
-						dxVal = g.etd[sg.all[i]]
-					} else {
-						dxVal = g.efd[sg.all[i]]
-					}
-					hi = dxVal - portPitch
-				}
-				if size > 0 {
-					sum := make([]float64, 0, size)
-					count := make([]int, 0, size)
-					before := 0.0
-					for jj := 0; jj < size; jj++ {
-						if jj > 0 {
-							before += sg.room[k+jj]
-						}
-						wVal := wantedEnd(g, nodes, xs, efk, etk, free, empty, sg.ids[k+jj], side, v, span, pass > 0)
-						sum = append(sum, wVal-before)
-						count = append(count, 1)
-						together := jj > 0 && sg.room[k+jj] == 0.0
-						for len(sum) > 1 && (together || sum[len(sum)-2]/float64(count[len(count)-2]) > sum[len(sum)-1]/float64(count[len(count)-1])) {
-							together = false
-							top := sum[len(sum)-1]
-							sum = sum[:len(sum)-1]
-							pooled := count[len(count)-1]
-							count = count[:len(count)-1]
-							sum[len(sum)-1] += top
-							count[len(count)-1] += pooled
-						}
-					}
-					total := before
-					jj := 0
-					before = 0.0
-					dx := g.efd
-					if side == 0 {
-						dx = g.etd
-					}
-					for b := 0; b < len(sum); b++ {
-						var level float64
-						if hi-total < lo {
-							level = (lo + hi - total) / 2.0
-						} else {
-							level = clampFloat(sum[b]/float64(count[b]), lo, hi-total)
-						}
-						for c := 0; c < count[b]; c++ {
-							if jj > 0 {
-								before += sg.room[k+jj]
-							}
-							if math.Abs(dx[sg.ids[k+jj]]-level-before) > 0.01 {
-								moved = true
-							}
-							dx[sg.ids[k+jj]] = level + before
-							jj++
-						}
-					}
-					k += size
-				}
-				if held {
-					var dxVal float64
-					if side == 0 {
-						dxVal = g.etd[sg.all[i]]
-					} else {
-						dxVal = g.efd[sg.all[i]]
-					}
-					lo = dxVal + portPitch
-				}
+			if settleSideGroupPass(g, nodes, xs, efk, etk, free, empty, &sides[si], pass) {
+				moved = true
 			}
 		}
 		if !moved {

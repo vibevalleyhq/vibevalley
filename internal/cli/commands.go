@@ -451,25 +451,35 @@ type MemoryDeleteCmd struct {
 type ChannelCmd struct {
 	List    struct{}          `cmd:"" help:"List channels."`
 	Create  ChannelCreateCmd  `cmd:"" help:"Create a channel."`
-	Update  ChannelUpdateCmd  `cmd:"" help:"Update channel settings, resident agent, or linked repository."`
+	Update  ChannelUpdateCmd  `cmd:"" help:"Update channel settings or linked repository."`
+	Member  ChannelMemberCmd  `cmd:"" help:"Add or remove channel members."`
 	Delete  ChannelDeleteCmd  `cmd:"" help:"Delete a channel."`
 	Pin     ChannelPinCmd     `cmd:"" help:"List or update pinned messages."`
 	Message ChannelMessageCmd `cmd:"" help:"List, send, search, or delete channel messages."`
 }
 type ChannelCreateCmd struct {
-	Name  string `arg:"" help:"Channel name."`
-	Desc  string `name:"desc" help:"Optional channel description."`
-	Repo  string `name:"repo" help:"Optional linked repository id."`
-	Agent string `name:"agent" help:"Optional resident agent profile id."`
+	Name    string   `arg:"" help:"Channel name."`
+	Desc    string   `name:"desc" help:"Optional channel description."`
+	Repo    string   `name:"repo" help:"Optional linked repository id."`
+	Members []string `name:"member" help:"Optional participant or agent profile ids to add to the channel."`
 }
 type ChannelUpdateCmd struct {
-	ID         string `arg:"" help:"Channel id."`
-	Name       string `name:"name" help:"New channel name."`
-	Desc       string `name:"desc" help:"New channel description."`
-	Repo       string `name:"repo" help:"Bind linked repository id."`
-	ClearRepo  bool   `name:"clear-repo" help:"Unbind linked repository."`
-	Agent      string `name:"agent" help:"Bind resident agent profile id."`
-	ClearAgent bool   `name:"clear-agent" help:"Unbind resident agent."`
+	ID        string   `arg:"" help:"Channel id."`
+	Name      string   `name:"name" help:"New channel name."`
+	Desc      string   `name:"desc" help:"New channel description."`
+	Repo      string   `name:"repo" help:"Bind linked repository id."`
+	ClearRepo bool     `name:"clear-repo" help:"Unbind linked repository."`
+	Members   []string `name:"member" help:"Replace channel agent members with the specified profile ids."`
+}
+type ChannelMemberCmd struct {
+	Add struct {
+		ChannelID   string `arg:"" help:"Channel id."`
+		Participant string `arg:"" help:"Participant id or agent profile id."`
+	} `cmd:"" help:"Add a member to a channel."`
+	Remove struct {
+		ChannelID   string `arg:"" help:"Channel id."`
+		Participant string `arg:"" help:"Participant id or agent profile id."`
+	} `cmd:"" help:"Remove a member from a channel."`
 }
 type ChannelDeleteCmd struct {
 	ID string `arg:"" help:"Channel id."`

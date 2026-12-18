@@ -50,7 +50,7 @@ func uploadAttachment(ctx context.Context, client *Client, path, contentType str
 			if contentType != "" {
 				req.Mime = &contentType
 			}
-			return mutateRawPrint(ctx, &target, command, protocol.EndpointAttachmentImportPath.Op(), "", req)
+			return mutateAndPrint(ctx, &target, command, protocol.EndpointAttachmentImportPath.Op(), "", req)
 		}
 	}
 
@@ -82,5 +82,5 @@ func uploadAttachment(ctx context.Context, client *Client, path, contentType str
 		return tooLarge()
 	}
 	req.Data = base64.StdEncoding.EncodeToString(data)
-	return mutateRawPrint(ctx, &target, command, protocol.EndpointAttachmentCreate.Op(), "", req)
+	return mutateAndPrint(ctx, &target, command, protocol.EndpointAttachmentCreate.Op(), "", req)
 }

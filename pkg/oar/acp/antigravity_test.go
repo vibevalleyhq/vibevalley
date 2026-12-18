@@ -13,9 +13,6 @@ import (
 	"vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
-//go:fix inline
-func strPtr(s string) *string { return new(s) }
-
 func TestAntigravityRejectsVersionsBelow150(t *testing.T) {
 	bin := "/usr/local/bin/agy"
 	if inst := CheckAntigravityInstallation(bin, new("1.4.9")); inst.Kind != core.InstallUnusable || !strings.Contains(inst.Reason, "1.5.0") {

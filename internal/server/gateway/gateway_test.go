@@ -48,6 +48,14 @@ func newMockServer(meta *GatewayMeta) *mockServer {
 
 func (m *mockServer) Feed() *feed.StateFeed { return m.feed }
 
+func (m *mockServer) Server() *Server {
+	return &Server{
+		Call:      m.Call,
+		Feed:      m.Feed,
+		Subscribe: m.Subscribe,
+	}
+}
+
 func (m *mockServer) Call(ctx context.Context, caller CallerContext, op string, payload json.RawMessage) protocol.Envelope {
 	m.mu.Lock()
 	m.lastCall.caller = caller
@@ -233,6 +241,16 @@ func (p *mockMediaPort) UploadMediaInput(_ context.Context, id string, contentTy
 		Size        int    `json:"size"`
 		ContentType string `json:"contentType"`
 	}{ID: id, Size: len(data), ContentType: contentType})
+}
+
+func (p *mockMediaPort) asMediaPort() *MediaPort {
+	return &MediaPort{
+		OpenAttachment:   p.OpenAttachment,
+		OpenNoteCover:    p.OpenNoteCover,
+		ExportNoteHTML:   p.ExportNoteHTML,
+		OpenMediaInput:   p.OpenMediaInput,
+		UploadMediaInput: p.UploadMediaInput,
+	}
 }
 
 type mockMCPDoor struct {
@@ -537,7 +555,7 @@ func TestRunRPCKernel(t *testing.T) {
 
 func TestInProcBridgeZeroCopyAndInvokeTyped(t *testing.T) {
 	srv := newMockServer(nil)
-	bridge := NewInProcBridge(srv)
+	bridge := NewInProcBridge(srv.Server())
 
 	ch, unsub, ok := bridge.SubscribeSlice(protocol.SliceKindBoard)
 	if !ok {
@@ -606,14 +624,14 @@ func TestLoopbackHTTPAndSSEAndRangeAndMCP(t *testing.T) {
 	srv := newMockServer(nil)
 	media := newMockMediaPort()
 	mcp := &mockMCPDoor{}
-	ports := GatewayPorts{MCP: mcp, Media: media}
+	ports := GatewayPorts{MCP: mcp, Media: media.asMediaPort()}
 
 	// Non-loopback address rejected by Serve
-	if _, err := Serve(srv, ports, "0.0.0.0:0"); err == nil {
+	if _, err := Serve(srv.Server(), ports, "0.0.0.0:0"); err == nil {
 		t.Fatalf("expected Serve to reject 0.0.0.0")
 	}
 
-	ln, err := Serve(srv, ports, "127.0.0.1:0")
+	ln, err := Serve(srv.Server(), ports, "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("Serve failed: %v", err)
 	}
@@ -875,7 +893,7 @@ func TestRemoteManagerLifecyclePairingAuthRotateRevokeAndSignedMedia(t *testing.
 	srv := newMockServer(nil)
 	media := newMockMediaPort()
 	mcp := &mockMCPDoor{}
-	rm := NewRemoteManager(clock, store, srv, GatewayPorts{MCP: mcp, Media: media}, "0.9.0-test")
+	rm := NewRemoteManager(clock, store, srv.Server(), GatewayPorts{MCP: mcp, Media: media.asMediaPort()}, "0.9.0-test")
 	srv.remoteMgr = rm
 	defer func() { _ = rm.Close(context.Background()) }()
 
@@ -1114,7 +1132,7 @@ func TestRemoteManagerLifecyclePairingAuthRotateRevokeAndSignedMedia(t *testing.
 
 func TestLiveSSEEndpointWithLastEventID(t *testing.T) {
 	srv := newMockServer(nil)
-	h := Handler(srv, GatewayPorts{}, false, "vv_loc_testtoken")
+	h := Handler(srv.Server(), GatewayPorts{}, false, "vv_loc_testtoken")
 	ts := httptest.NewServer(h)
 	defer ts.Close()
 

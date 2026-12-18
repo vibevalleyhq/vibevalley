@@ -76,6 +76,31 @@ func runtimeProbeAuxFingerprint(norm string) string {
 			filepath.Join(dshHome, ".credentials.yaml"),
 			filepath.Join(dshHome, "cordis.yml"),
 		)
+	case "kimi":
+		home, err := os.UserHomeDir()
+		if err != nil || home == "" {
+			return ""
+		}
+		return statFilesFingerprint(
+			filepath.Join(home, ".kimi-code", "config.toml"),
+			filepath.Join(home, ".kimi-code", "oauth", "kimi-code"),
+		)
+	case "pi":
+		piDir := strings.TrimSpace(os.Getenv("PI_CODING_AGENT_DIR"))
+		if piDir == "" {
+			if home, err := os.UserHomeDir(); err == nil && home != "" {
+				piDir = filepath.Join(home, ".pi", "agent")
+			}
+		}
+		if piDir == "" {
+			return ""
+		}
+		return statFilesFingerprint(
+			filepath.Join(piDir, "settings.json"),
+			filepath.Join(piDir, "models.json"),
+			filepath.Join(piDir, "models-store.json"),
+			filepath.Join(piDir, "auth.json"),
+		)
 	default:
 		return ""
 	}
@@ -98,7 +123,7 @@ func statFilesFingerprint(paths ...string) string {
 }
 
 func isPersistedProbeFresh(norm string, entry persistedRuntimeProbe, wantBinPath string, nowMS int64) bool {
-	if entry.BinaryPath == "" {
+	if entry.BinaryPath == "" || len(entry.Models) == 0 {
 		return false
 	}
 	if wantBinPath != "" && wantBinPath != entry.BinaryPath {

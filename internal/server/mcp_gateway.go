@@ -549,7 +549,7 @@ func (m *McpService) callToolWithGateway(ctx context.Context, reqCtx *oarmcp.Req
 			}
 			if !strings.HasPrefix(ns, "plugin:") && ns != "browser" && ns != "computer" && ns != "crew" {
 				if apiErr := authorizeMcpTool(meta.caller, targetTool); apiErr != nil {
-					return oarmcp.ErrorToolResult(fmt.Sprintf("forbidden: %s", apiErr.Message)), nil
+					return oarmcp.ErrorToolResult("forbidden: " + apiErr.Message), nil
 				}
 			}
 		}

@@ -136,7 +136,7 @@ func (pg *Page) loadOrGetRightImage(s *shell.Shell, cacheKey ImageSourceKey, abs
 		return rightImageCacheEntry{errMsg: err.Error()}
 	}
 	if info.IsDir() {
-		return rightImageCacheEntry{errMsg: fmt.Sprintf("%s is a directory", absPath)}
+		return rightImageCacheEntry{errMsg: absPath + " is a directory"}
 	}
 	modNano := info.ModTime().UnixNano()
 	sz := info.Size()
@@ -405,7 +405,7 @@ func renderProjectImagePane(p design.Palette, s *shell.Shell, pg *Page, open *Ri
 								}
 							})
 							myui.Row().Style(style.Align(style.Center), style.Gap(4), style.NoShrink(true)).Children(func() {
-								design.CompactIconButton("minus", "Zoom out", design.CompactToneDefault, p).
+								design.CompactIconButton("zoomOut", "Zoom out", design.CompactToneDefault, p).
 									Label("projects-image-zoom-out").
 									OnClick(func() { stepZoom(-0.25) })
 								myui.ButtonBase().
@@ -416,7 +416,7 @@ func renderProjectImagePane(p design.Palette, s *shell.Shell, pg *Page, open *Ri
 									Children(func() {
 										myui.Text(zoomLabel).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Ink), style.SingleLine(true))
 									})
-								design.CompactIconButton("add", "Zoom in", design.CompactToneDefault, p).
+								design.CompactIconButton("zoomIn", "Zoom in", design.CompactToneDefault, p).
 									Label("projects-image-zoom-in").
 									OnClick(func() { stepZoom(0.25) })
 								if len(entry.rawBytes) > 0 {

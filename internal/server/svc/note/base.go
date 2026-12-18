@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
-	"sort"
+	"slices"
 	"strings"
 
 	"vibevalley.dev/vibevalley/assets"
@@ -46,7 +46,7 @@ func noteTypeReferences(t protocol.NoteType) []string {
 			refs = append(refs, e.Name())
 		}
 	}
-	sort.Strings(refs)
+	slices.Sort(refs)
 	return refs
 }
 

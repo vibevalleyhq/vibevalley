@@ -48,9 +48,7 @@ type MachineHello struct {
 
 func (h MachineHello) MarshalJSON() ([]byte, error) {
 	type alias MachineHello
-	cp := alias(h)
-	cp.Runtimes = protocol.NonNilSlice(cp.Runtimes)
-	return json.Marshal(cp)
+	return protocol.MarshalNonNilSlices(alias(h))
 }
 
 type MachineHelloAck struct {
@@ -66,9 +64,7 @@ type MachineInventory struct {
 
 func (i MachineInventory) MarshalJSON() ([]byte, error) {
 	type alias MachineInventory
-	cp := alias(i)
-	cp.Runtimes = protocol.NonNilSlice(cp.Runtimes)
-	return json.Marshal(cp)
+	return protocol.MarshalNonNilSlices(alias(i))
 }
 
 type MachinePing struct {
@@ -94,9 +90,7 @@ type MachineSessionOpen struct {
 
 func (o MachineSessionOpen) MarshalJSON() ([]byte, error) {
 	type alias MachineSessionOpen
-	cp := alias(o)
-	cp.Env = protocol.NonNilMap(cp.Env)
-	return json.Marshal(cp)
+	return protocol.MarshalNonNilContainers(alias(o))
 }
 
 type MachineSessionOpened struct {

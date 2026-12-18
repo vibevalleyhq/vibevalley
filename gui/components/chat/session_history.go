@@ -3,6 +3,7 @@ package chat
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -198,7 +199,7 @@ func renderSessionGroup(p design.Palette, key, heading string, items []SessionHi
 		Children(func() {
 			myui.Row().BaseStyle(sessionGroupHeader).Children(func() {
 				agentCaption(heading, p.Faint)
-				agentMono(fmt.Sprintf("%d", len(items)), p.Faint)
+				agentMono(strconv.Itoa(len(items)), p.Faint)
 			})
 			for _, item := range items {
 				renderSessionRow(p, item, nowMs, props)

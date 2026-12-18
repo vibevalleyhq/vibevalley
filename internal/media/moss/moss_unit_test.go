@@ -9,15 +9,6 @@ import (
 	"time"
 )
 
-func mustMarshalJSON(t *testing.T, v any) string {
-	t.Helper()
-	b, err := json.Marshal(v)
-	if err != nil {
-		t.Fatalf("json.Marshal failed: %v", err)
-	}
-	return string(b)
-}
-
 func assertJSONEqual(t *testing.T, gotRaw, wantRaw string) {
 	t.Helper()
 	var gotBuf, wantBuf bytes.Buffer
@@ -374,12 +365,11 @@ func TestUnknownActionsAndMalformedFrames(t *testing.T) {
 		t.Fatalf("actionOf = %q", actionOf(raw))
 	}
 	_, err = decodeServerEvent(`{"action":"response.audio.context","data":{"run_id":"r"}}`)
-	var decErr *DecodeError
-	if !errors.As(err, &decErr) || decErr.Action != "response.audio.context" {
+	if decErr, ok := errors.AsType[*DecodeError](err); !ok || decErr.Action != "response.audio.context" {
 		t.Fatalf("expected malformed response.audio.context, got %v", err)
 	}
 	_, err = decodeServerEvent(strings.Repeat(" ", TextFrameMax+1))
-	if !errors.As(err, &decErr) || !decErr.TooLarge {
+	if decErr, ok := errors.AsType[*DecodeError](err); !ok || !decErr.TooLarge {
 		t.Fatalf("expected TooLarge, got %v", err)
 	}
 }

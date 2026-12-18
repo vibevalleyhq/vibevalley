@@ -1,7 +1,7 @@
 package runtimes
 
 import (
-	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -37,7 +37,7 @@ func renderRuntimeInspector(s *shell.Shell, p design.Palette, st *Page, rt proto
 					st.mu.Lock()
 					st.inspectorOpen = false
 					st.mu.Unlock()
-					s.Bump()
+					s.MarkDirty()
 				})
 			})
 			myui.Column().Style(style.Padding(14), style.Gap(12)).Children(func() {
@@ -68,7 +68,7 @@ func renderRuntimeInspector(s *shell.Shell, p design.Palette, st *Page, rt proto
 					if rt.McpServers != nil {
 						servers = *rt.McpServers
 					}
-					renderRuntimeGroup("MCP", fmt.Sprintf("%d", len(servers)), nil, p, func() {
+					renderRuntimeGroup("MCP", strconv.Itoa(len(servers)), nil, p, func() {
 						if len(servers) == 0 {
 							myui.Box().Style(style.Padding(12)).Children(func() {
 								design.Text(locales.RuntimesNoMcpServersConfigured(), design.RoleMuted, p)
@@ -88,11 +88,11 @@ func renderRuntimeInspector(s *shell.Shell, p design.Palette, st *Page, rt proto
 								})
 								design.ToggleSwitch(curSrv.Enabled, "Toggle MCP "+curSrv.Name, func() {
 									toggleRuntimeMcpServer(s, st, rt.Id, host, curSrv.Name, !curSrv.Enabled)
-									s.Bump()
+									s.MarkDirty()
 								}, p)
 								design.IconButton("delete", "Remove MCP "+curSrv.Name, false, p).OnClick(func() {
 									removeRuntimeMcpServer(s, st, rt.Id, host, curSrv.Name)
-									s.Bump()
+									s.MarkDirty()
 								})
 							})
 						}
@@ -112,7 +112,7 @@ func renderRuntimeInspector(s *shell.Shell, p design.Palette, st *Page, rt proto
 								saveRuntimeMcpServer(s, st, rt.Id, host, name, cmdOrURL)
 								st.MCPNameInput.Set("")
 								st.MCPCmdInput.Set("")
-								s.Bump()
+								s.MarkDirty()
 							})
 						})
 					})

@@ -21,6 +21,13 @@ import (
 )
 
 func main() {
+	if err := run(); err != nil {
+		slog.Error("vibevalley-mobile exited with error", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
 	pairURL, _ := env.VarTrimmed("VIBEVALLEY_PAIR_URL")
 	remoteURL, _ := env.VarTrimmed("VIBEVALLEY_REMOTE_URL")
 	remoteToken, _ := env.VarTrimmed("VIBEVALLEY_REMOTE_TOKEN")
@@ -69,8 +76,5 @@ func main() {
 		app.Shell.Bootstrap()
 	})
 
-	if err := mygo.App.Run(); err != nil {
-		slog.Error("vibevalley-mobile exited with error", "err", err)
-		os.Exit(1)
-	}
+	return mygo.App.Run()
 }

@@ -8,10 +8,11 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/blocks"
+	farmcomp "vibevalley.dev/vibevalley/gui/components/farm"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/device"
 	"vibevalley.dev/vibevalley/gui/shell/mobile"
@@ -46,7 +47,7 @@ func New() *Screen {
 
 // Render mounts the interactive Pixelcore 2:1 Jiangnan courtyard and shop bottom sheet.
 func (sc *Screen) Render(s *shell.Shell) {
-	p := s.Store.Env.Palette
+	p := s.Env.Palette
 
 	myui.Dynamic(func() {
 		_ = s.Store.FarmSeq.Get()
@@ -59,7 +60,7 @@ func (sc *Screen) Render(s *shell.Shell) {
 			func() {
 				s.FarmStage.CycleTimeOfDay()
 				device.HapticSelection()
-				s.Store.Bump()
+				s.Store.MarkDirty()
 			},
 			func() {
 				sc.shopOpen.Set(true)
@@ -82,7 +83,7 @@ func (sc *Screen) Render(s *shell.Shell) {
 					}
 					for _, plot := range slices.SortedFunc(maps.Values(frame.View.Plots), func(a, b protocol.PlotView) int { return cmp.Compare(a.Number, b.Number) }) {
 						shell.Card(fmt.Sprintf("mobile-plot-%d", plot.Number), p, func() {
-							design.Text(fmt.Sprintf("#%d · %s", plot.Number, blocks.FarmPlotStatus(plot.Stage)), design.RoleHeading, p)
+							design.Text(fmt.Sprintf("#%d · %s", plot.Number, farmcomp.FarmPlotStatus(plot.Stage)), design.RoleHeading, p)
 							design.Text(plot.Title, design.RoleBody, p)
 						})
 					}
@@ -120,7 +121,7 @@ func (sc *Screen) Render(s *shell.Shell) {
 										if item.Owned {
 											btnLabel = locales.MobileStatusDone()
 										} else if item.Price > coins {
-											btnLabel = locales.MobileFarmMissingCoins(fmt.Sprint(item.Price - coins))
+											btnLabel = locales.MobileFarmMissingCoins(strconv.FormatInt(item.Price-coins, 10))
 										}
 										shell.ActionButton(btnLabel, design.ButtonSecondary, p).
 											Key("mobile-shop-buy-" + item.Id).

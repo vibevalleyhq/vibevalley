@@ -5,6 +5,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 
+	"vibevalley.dev/vibevalley/gui/components/syntax"
 	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -81,7 +82,7 @@ func CommitsPane(p design.Palette, props CommitsPaneProps) {
 					widgets.CodeBlock(p, widgets.CodeBlockOptions{
 						Language:        "diff",
 						Code:            props.SelectedDiff,
-						Highlight:       widgets.ShikiHighlight,
+						Highlight:       syntax.ShikiHighlight,
 						ShowLineNumbers: false,
 						OnCopy:          props.OnCopyDiff,
 					})

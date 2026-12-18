@@ -14,8 +14,8 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/locales"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 func (pg *Page) cachedAttachmentImage(id string) *cachedAttachmentImage {
@@ -73,7 +73,7 @@ func (pg *Page) cacheAttachmentImageLocked(id, name, mimeType string, raw []byte
 	}
 }
 
-func (pg *Page) attachBytesRPC(s *shell.Shell, name, mimeType string, raw []byte) {
+func (pg *Page) attachBytes(s *shell.Shell, name, mimeType string, raw []byte) {
 	if s == nil || s.Bridge == nil || len(raw) == 0 {
 		return
 	}
@@ -95,8 +95,8 @@ func (pg *Page) attachBytesRPC(s *shell.Shell, name, mimeType string, raw []byte
 	type uploadResp struct {
 		ID string `json:"id"`
 	}
-	ctx, cancel := rpcTimeoutCtx()
-	att, callErr := shell.CallRPC[uploadResp](ctx, s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
+	ctx, cancel := serverCallTimeout()
+	att, callErr := shell.CallServer[uploadResp](ctx, s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
 		Name: name,
 		Type: mimeType,
 		Data: base64.StdEncoding.EncodeToString(raw),
@@ -126,10 +126,10 @@ func (pg *Page) attachBytesRPC(s *shell.Shell, name, mimeType string, raw []byte
 		pg.SessionStatusNotice = fmt.Sprintf("%s: %s", locales.ProjectsAttached(), name)
 	}
 	pg.mu.Unlock()
-	pg.bump(s)
+	pg.markViewDirty(s)
 }
 
-func (pg *Page) attachPickedFilesRPC(s *shell.Shell, paths []string) {
+func (pg *Page) attachPickedFiles(s *shell.Shell, paths []string) {
 	if s == nil || s.Bridge == nil || len(paths) == 0 {
 		return
 	}
@@ -139,7 +139,7 @@ func (pg *Page) attachPickedFilesRPC(s *shell.Shell, paths []string) {
 			pg.mu.Lock()
 			pg.SessionStatusNotice = err.Error()
 			pg.mu.Unlock()
-			pg.bump(s)
+			pg.markViewDirty(s)
 			continue
 		}
 		name := filepath.Base(fp)
@@ -147,24 +147,20 @@ func (pg *Page) attachPickedFilesRPC(s *shell.Shell, paths []string) {
 		if mimeType == "" {
 			mimeType = "application/octet-stream"
 		}
-		pg.attachBytesRPC(s, name, mimeType, raw)
+		pg.attachBytes(s, name, mimeType, raw)
 	}
 }
 
-func (pg *Page) attachCurrentFileRPC(s *shell.Shell, repo *RepoEntry) {
+func (pg *Page) attachCurrentFile(s *shell.Shell, repo *RepoEntry) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
 	if s.PickFilesAsync(locales.ProjectsAttachFiles(), true, func(paths []string) {
-		pg.attachPickedFilesRPC(s, paths)
+		pg.attachPickedFiles(s, paths)
 	}) {
 		return
 	}
 	pg.mu.Lock()
-	targetKey := pg.ActiveSessionUIKey
-	if targetKey.IsEmpty() {
-		targetKey = pg.activeSessionKeyLocked()
-	}
 	fp := pg.SelectedFilePath
 	content := pg.SelectedFileContent
 	pg.mu.Unlock()
@@ -176,50 +172,17 @@ func (pg *Page) attachCurrentFileRPC(s *shell.Shell, repo *RepoEntry) {
 	if content == "" && repo != nil {
 		content = fmt.Sprintf("repo=%s branch=%s path=%s", repo.Name, repo.Branch, repo.Path)
 	}
-	type uploadResp struct {
-		ID string `json:"id"`
-	}
-	ctx, cancel := rpcTimeoutCtx()
-	defer cancel()
-	att, err := shell.CallRPC[uploadResp](ctx, s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
-		Name: name,
-		Type: "text/plain",
-		Data: base64.StdEncoding.EncodeToString([]byte(content)),
-	})
-	pg.mu.Lock()
-	if err != nil {
-		pg.SessionStatusNotice = err.Error()
-	} else {
-		if att.ID != "" {
-			pg.ensureSessionUIMapLocked()
-			if pg.ActiveSessionUIKey.IsEmpty() || pg.ActiveSessionUIKey == targetKey {
-				pg.PendingAttachments = append(pg.PendingAttachments, att.ID)
-				pg.PendingAttachNames = append(pg.PendingAttachNames, name)
-			}
-			if !targetKey.IsEmpty() {
-				ui := pg.SessionUI[targetKey]
-				if ui == nil {
-					ui = pg.defaultSessionUILocked("")
-					pg.SessionUI[targetKey] = ui
-				}
-				ui.PendingAttachments = append(ui.PendingAttachments, att.ID)
-				ui.PendingAttachNames = append(ui.PendingAttachNames, name)
-			}
-		}
-		pg.SessionStatusNotice = fmt.Sprintf("%s: %s", locales.ProjectsAttached(), name)
-	}
-	pg.mu.Unlock()
-	pg.bump(s)
+	pg.attachBytes(s, name, "text/plain", []byte(content))
 }
 
-func (pg *Page) loadChildTranscriptRPC(s *shell.Shell, sessionID, convID string) {
+func (pg *Page) loadChildTranscript(s *shell.Shell, sessionID, convID string) {
 	if s == nil || s.Bridge == nil || sessionID == "" || convID == "" {
 		return
 	}
-	ctx, cancel := rpcTimeoutCtx()
+	ctx, cancel := serverCallTimeout()
 	defer cancel()
 	limit := int64(50)
-	if tr, err := shell.CallRPC[protocol.SessionChildTranscript](ctx, s, protocol.EndpointSessionChildTranscript, protocol.SessionChildTranscriptInput{
+	if tr, err := shell.CallServer[protocol.SessionChildTranscript](ctx, s, protocol.EndpointSessionChildTranscript, protocol.SessionChildTranscriptInput{
 		Id:             sessionID,
 		ConversationId: convID,
 		Limit:          &limit,
@@ -301,21 +264,13 @@ func (pg *Page) flashCopied(s *shell.Shell, key string) {
 	})
 }
 
-func (pg *Page) respondPermissionRPC(s *shell.Shell, sessionID, requestID string, decision protocol.SessionPermissionDecision, message string) bool {
+func (pg *Page) submitPromptResolution(s *shell.Shell, sessionID, requestID, op string, payload any, onResolved func()) bool {
 	if s == nil || s.Bridge == nil || sessionID == "" || requestID == "" {
 		return false
 	}
-	ctx, cancel := rpcTimeoutCtx()
+	ctx, cancel := serverCallTimeout()
 	defer cancel()
-	payload := protocol.SessionRespondPermissionInput{
-		Id:        sessionID,
-		RequestId: requestID,
-		Decision:  decision,
-	}
-	if trimmed := strings.TrimSpace(message); trimmed != "" {
-		payload.Message = new(trimmed)
-	}
-	if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionRespondPermission.Op(), payload); err != nil {
+	if _, err := s.Bridge.Call(ctx, op, payload); err != nil {
 		pg.mu.Lock()
 		if pg.PromptErrors == nil {
 			pg.PromptErrors = make(map[string]string)
@@ -329,9 +284,24 @@ func (pg *Page) respondPermissionRPC(s *shell.Shell, sessionID, requestID string
 	pg.ResolvedRequests[requestID] = true
 	pg.clearPromptStateLocked(requestID)
 	pg.mu.Unlock()
-	pg.loadSessionEventsRPC(s, sessionID)
+	if onResolved != nil {
+		onResolved()
+	}
+	pg.loadSessionEvents(s, sessionID)
 	pg.bumpDomains(s, DomainFeed)
 	return true
+}
+
+func (pg *Page) respondPermission(s *shell.Shell, sessionID, requestID string, decision protocol.SessionPermissionDecision, message string) bool {
+	payload := protocol.SessionRespondPermissionInput{
+		Id:        sessionID,
+		RequestId: requestID,
+		Decision:  decision,
+	}
+	if trimmed := strings.TrimSpace(message); trimmed != "" {
+		payload.Message = new(trimmed)
+	}
+	return pg.submitPromptResolution(s, sessionID, requestID, protocol.EndpointSessionRespondPermission.Op(), payload, nil)
 }
 
 func (pg *Page) respondPermissionBatchAsync(s *shell.Shell, sessionID string, perms []protocol.SessionPermissionRequest, decision protocol.SessionPermissionDecision) {
@@ -344,7 +314,7 @@ func (pg *Page) respondPermissionBatchAsync(s *shell.Shell, sessionID string, pe
 			if perm.Plan != nil && strings.TrimSpace(*perm.Plan) != "" {
 				continue
 			}
-			ctx, cancel := rpcTimeoutCtx()
+			ctx, cancel := serverCallTimeout()
 			_, err := s.Bridge.Call(ctx, protocol.EndpointSessionRespondPermission.Op(), protocol.SessionRespondPermissionInput{
 				Id:        sessionID,
 				RequestId: perm.RequestId,
@@ -363,17 +333,12 @@ func (pg *Page) respondPermissionBatchAsync(s *shell.Shell, sessionID string, pe
 			}
 			pg.mu.Unlock()
 		}
-		pg.loadSessionEventsRPC(s, sessionID)
+		pg.loadSessionEvents(s, sessionID)
 		pg.wakeDomainsFromBackground(s, DomainFeed)
 	})
 }
 
-func (pg *Page) respondInteractionRPC(s *shell.Shell, sessionID, requestID, text string, cancelled bool) bool {
-	if s == nil || s.Bridge == nil || sessionID == "" || requestID == "" {
-		return false
-	}
-	ctx, cancel := rpcTimeoutCtx()
-	defer cancel()
+func (pg *Page) respondInteraction(s *shell.Shell, sessionID, requestID, text string, cancelled bool) bool {
 	req := protocol.SessionRespondInteractionInput{
 		Id:        sessionID,
 		RequestId: requestID,
@@ -384,22 +349,7 @@ func (pg *Page) respondInteractionRPC(s *shell.Shell, sessionID, requestID, text
 			"q1": {Text: strings.TrimSpace(text)},
 		}
 	}
-	if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionRespondInteraction.Op(), req); err != nil {
-		pg.mu.Lock()
-		if pg.PromptErrors == nil {
-			pg.PromptErrors = make(map[string]string)
-		}
-		pg.PromptErrors[requestID] = err.Error()
-		pg.mu.Unlock()
-		pg.bumpDomains(s, DomainFeed)
-		return false
-	}
-	pg.mu.Lock()
-	pg.ResolvedRequests[requestID] = true
-	pg.clearPromptStateLocked(requestID)
-	pg.mu.Unlock()
-	pg.InteractionReplyInput.Set("")
-	pg.loadSessionEventsRPC(s, sessionID)
-	pg.bumpDomains(s, DomainFeed)
-	return true
+	return pg.submitPromptResolution(s, sessionID, requestID, protocol.EndpointSessionRespondInteraction.Op(), req, func() {
+		pg.InteractionReplyInput.Set("")
+	})
 }

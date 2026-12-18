@@ -223,7 +223,7 @@ func (b *Bridge) CrewSend(ctx context.Context, sessionID, memberID, message stri
 	h := b.peekCrewHandler(sessionID)
 	if h == nil {
 		code := "not_found"
-		reason := fmt.Sprintf("no active crew on session %s", sessionID)
+		reason := "no active crew on session " + sessionID
 		return protocol.SessionCrewSendResult{Accepted: false, Code: &code, Reason: &reason}, nil
 	}
 	ag := h.Crew().Get(strings.TrimSpace(memberID))
@@ -271,7 +271,7 @@ func (b *Bridge) CrewSend(ctx context.Context, sessionID, memberID, message stri
 func (b *Bridge) CrewStop(ctx context.Context, sessionID, memberID string, closeMember bool) (protocol.SessionCrewStopResult, error) {
 	h := b.peekCrewHandler(sessionID)
 	if h == nil {
-		reason := fmt.Sprintf("no active crew on session %s", sessionID)
+		reason := "no active crew on session " + sessionID
 		return protocol.SessionCrewStopResult{Stopped: false, Reason: &reason}, nil
 	}
 	ag := h.Crew().Get(strings.TrimSpace(memberID))

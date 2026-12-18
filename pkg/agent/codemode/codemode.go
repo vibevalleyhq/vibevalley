@@ -4,7 +4,6 @@ package codemode
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"math"
 	"strings"
 
@@ -74,7 +73,7 @@ func execPhase(ctx context.Context, tc *durable.TaskContext) (durable.Transition
 
 	records := make(map[string]toolRecord)
 	sleeps := make(map[string]struct{})
-	prefix := fmt.Sprintf("%s:call:", tc.Task.ID)
+	prefix := tc.Task.ID + ":call:"
 
 	var memoObj map[string]json.RawMessage
 	if len(tc.Task.Memo) > 0 {

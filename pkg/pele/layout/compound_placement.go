@@ -4,6 +4,134 @@ import "slices"
 
 import "math"
 
+type levelBuilder struct {
+	lv        *level
+	allLevels []level
+	levelIdx  map[int32]int
+	nodes     []CNode
+	edges     []CEdge
+	local     []int
+	keyed     bool
+	key       []float64
+	fg        *flatGuide
+	sized     bool
+	vertical  bool
+	start     side
+}
+
+func (b *levelBuilder) itemLNode(item int) LNode {
+	node := &b.nodes[item]
+	var ln LNode
+	if b.sized {
+		if b.vertical {
+			ln = NewLNode(node.W, node.H, KindNode)
+		} else {
+			ln = NewLNode(node.H, node.W, KindNode)
+		}
+	} else {
+		ln = NewLNode(0.0, 0.0, KindNode)
+	}
+	if node.IsGroup {
+		ln.Span = min(node.Span, ln.W-2.0*node.PadX)
+	} else {
+		ln.Span = node.Span
+	}
+	if b.keyed {
+		ln.Key = b.key[item]
+	} else {
+		ln.Key = math.NaN()
+	}
+	return ln
+}
+
+func (b *levelBuilder) held(item, ei int, out bool) bool {
+	return b.nodes[item].IsGroup && endpointBelow(item, &b.edges[ei], out)
+}
+
+func (b *levelBuilder) offset(item, ei int, out bool) float64 {
+	if !b.sized || !b.nodes[item].IsGroup || !endpointBelow(item, &b.edges[ei], out) {
+		return 0.0
+	}
+	childLv := &b.allLevels[b.levelIdx[int32(item)]]
+	pKey := ei * 2
+	if !out {
+		pKey++
+	}
+	port := &childLv.ports[childLv.portOf[pKey]]
+	if b.vertical {
+		return port.px - b.nodes[item].W/2.0
+	}
+	return port.py - b.nodes[item].H/2.0
+}
+
+func (b *levelBuilder) portKey(i int) float64 {
+	port := &b.lv.ports[i]
+	if !b.keyed {
+		return math.NaN()
+	}
+	if port.out {
+		return b.key[b.edges[port.e].Dst]
+	}
+	return b.key[b.edges[port.e].Src]
+}
+
+func (b *levelBuilder) guideHint(i int) (float64, bool) {
+	port := &b.lv.ports[i]
+	if b.fg == nil {
+		return math.NaN(), true
+	}
+	le := b.fg.ledgeOf[port.e]
+	if le < 0 || b.lv.id < 0 || !port.out || port.side != startSide(b.lv.dir).opposite() {
+		return math.NaN(), true
+	}
+	points := b.fg.ledges[le].Points
+	inside := b.key[b.edges[port.e].Src]
+	outside := 0.0
+	lastR := float64(b.fg.last[b.lv.id])
+	for idx := 0; idx+1 < len(points); idx += 2 {
+		if points[idx] == lastR {
+			inside = points[idx+1]
+		}
+		if points[idx] == lastR+1.0 {
+			outside = points[idx+1]
+		}
+	}
+	return inside + outside*1e-6, true
+}
+
+func (b *levelBuilder) portHint(i int) float64 {
+	port := &b.lv.ports[i]
+	if !math.IsNaN(port.hint) || !b.keyed {
+		return port.hint
+	}
+	h, _ := b.guideHint(i)
+	return h
+}
+
+func (b *levelBuilder) addEndPort(i int, lnodes []LNode, ledges []LEdge) ([]LNode, []LEdge) {
+	port := &b.lv.ports[i]
+	k := KindEndPort
+	if port.side == b.start {
+		k = KindStartPort
+	}
+	ln := NewLNode(0.0, 0.0, k)
+	ln.Key = b.portKey(i)
+	ln.Hint = b.portHint(i)
+	d := len(lnodes)
+	lnodes = append(lnodes, ln)
+	var edge LEdge
+	if port.out {
+		edge = NewLEdge(b.local[port.inner], d, 1, 0.0, 0.0)
+		edge.TailDX = b.offset(port.inner, port.e, true)
+		edge.TailFixed = b.held(port.inner, port.e, true)
+	} else {
+		edge = NewLEdge(d, b.local[port.inner], 1, 0.0, 0.0)
+		edge.HeadDX = b.offset(port.inner, port.e, false)
+		edge.HeadFixed = b.held(port.inner, port.e, false)
+	}
+	return lnodes, append(ledges, edge)
+}
+
 func buildLevel(
 	lv *level,
 	allLevels []level,
@@ -16,69 +144,30 @@ func buildLevel(
 	fg *flatGuide,
 	sized bool,
 ) ([]LNode, []LEdge, []int32) {
-	vertical := lv.dir.IsVertical()
-	start := startSide(lv.dir)
+	b := &levelBuilder{
+		lv: lv, allLevels: allLevels, levelIdx: levelIdx, nodes: nodes, edges: edges,
+		local: local, keyed: keyed, key: key, fg: fg, sized: sized,
+		vertical: lv.dir.IsVertical(), start: startSide(lv.dir),
+	}
 	lnodes := make([]LNode, 0, len(lv.items)+len(lv.ports))
 	ledges := make([]LEdge, 0, len(lv.edges)+len(lv.ports))
 	for i, item := range lv.items {
 		local[item] = i
-		node := &nodes[item]
-		var ln LNode
-		if sized {
-			if vertical {
-				ln = NewLNode(node.W, node.H, KindNode)
-			} else {
-				ln = NewLNode(node.H, node.W, KindNode)
-			}
-		} else {
-			ln = NewLNode(0.0, 0.0, KindNode)
-		}
-		if node.IsGroup {
-			ln.Span = min(node.Span, ln.W-2.0*node.PadX)
-		} else {
-			ln.Span = node.Span
-		}
-		if keyed {
-			ln.Key = key[item]
-		} else {
-			ln.Key = math.NaN()
-		}
-		lnodes = append(lnodes, ln)
-	}
-	held := func(item, ei int, out bool) bool {
-		return nodes[item].IsGroup && endpointBelow(item, &edges[ei], out)
-	}
-	offset := func(item, ei int, out bool) float64 {
-		if !sized || !nodes[item].IsGroup || !endpointBelow(item, &edges[ei], out) {
-			return 0.0
-		}
-		childLv := &allLevels[levelIdx[int32(item)]]
-		pKey := ei * 2
-		if !out {
-			pKey++
-		}
-		pIdx := childLv.portOf[pKey]
-		port := &childLv.ports[pIdx]
-		if vertical {
-			return port.px - nodes[item].W/2.0
-		}
-		return port.py - nodes[item].H/2.0
+		lnodes = append(lnodes, b.itemLNode(item))
 	}
 	for _, le := range lv.edges {
 		e := &edges[le.e]
 		edge := NewLEdge(local[le.a], local[le.b], e.MinLen, 0.0, 0.0)
 		if sized {
-			if vertical {
-				edge.LabelW = e.LabelW
-				edge.LabelH = e.LabelH
+			if b.vertical {
+				edge.LabelW, edge.LabelH = e.LabelW, e.LabelH
 			} else {
-				edge.LabelW = e.LabelH
-				edge.LabelH = e.LabelW
+				edge.LabelW, edge.LabelH = e.LabelH, e.LabelW
 			}
-			edge.TailDX = offset(le.a, le.e, true)
-			edge.HeadDX = offset(le.b, le.e, false)
-			edge.TailFixed = held(le.a, le.e, true)
-			edge.HeadFixed = held(le.b, le.e, false)
+			edge.TailDX = b.offset(le.a, le.e, true)
+			edge.HeadDX = b.offset(le.b, le.e, false)
+			edge.TailFixed = b.held(le.a, le.e, true)
+			edge.HeadFixed = b.held(le.b, le.e, false)
 		}
 		ledges = append(ledges, edge)
 	}
@@ -88,67 +177,13 @@ func buildLevel(
 	}
 	for i := range lv.ports {
 		port := &lv.ports[i]
-		if port.side == start || port.side == start.opposite() {
-			d := len(lnodes)
-			k := KindEndPort
-			if port.side == start {
-				k = KindStartPort
-			}
-			ln := NewLNode(0.0, 0.0, k)
-			if keyed {
-				if port.out {
-					ln.Key = key[edges[port.e].Dst]
-				} else {
-					ln.Key = key[edges[port.e].Src]
-				}
-			} else {
-				ln.Key = math.NaN()
-			}
-			if math.IsNaN(port.hint) && keyed {
-				if fg != nil {
-					le := fg.ledgeOf[port.e]
-					if le < 0 || lv.id < 0 || !port.out || port.side != startSide(lv.dir).opposite() {
-						ln.Hint = math.NaN()
-					} else {
-						points := fg.ledges[le].Points
-						inside := key[edges[port.e].Src]
-						outside := 0.0
-						lastR := float64(fg.last[lv.id])
-						for idx := 0; idx+1 < len(points); idx += 2 {
-							if points[idx] == lastR {
-								inside = points[idx+1]
-							}
-							if points[idx] == lastR+1.0 {
-								outside = points[idx+1]
-							}
-						}
-						ln.Hint = inside + outside*1e-6
-					}
-				} else {
-					ln.Hint = math.NaN()
-				}
-			} else {
-				ln.Hint = port.hint
-			}
-			lnodes = append(lnodes, ln)
-			dummies[i] = int32(d)
-			var edge LEdge
-			if port.out {
-				edge = NewLEdge(local[port.inner], d, 1, 0.0, 0.0)
-				edge.TailDX = offset(port.inner, port.e, true)
-				edge.TailFixed = held(port.inner, port.e, true)
-			} else {
-				edge = NewLEdge(d, local[port.inner], 1, 0.0, 0.0)
-				edge.HeadDX = offset(port.inner, port.e, false)
-				edge.HeadFixed = held(port.inner, port.e, false)
-			}
-			ledges = append(ledges, edge)
+		if port.side == b.start || port.side == b.start.opposite() {
+			lnodes, ledges = b.addEndPort(i, lnodes, ledges)
+			dummies[i] = int32(len(lnodes) - 1)
+		} else if port.side == sideTop || port.side == sideLeft {
+			lnodes[local[port.inner]].Pin = -1
 		} else {
-			if port.side == sideTop || port.side == sideLeft {
-				lnodes[local[port.inner]].Pin = -1
-			} else {
-				lnodes[local[port.inner]].Pin = 1
-			}
+			lnodes[local[port.inner]].Pin = 1
 		}
 	}
 	return lnodes, ledges, dummies

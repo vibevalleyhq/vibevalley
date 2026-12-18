@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -261,7 +262,7 @@ func (h HttpHeaders) ValidateRawJSON(rawJSON string) (*ValidatedHttpBody, *HttpV
 func unmarshalRpcRequest(raw json.RawMessage) (RpcRequest, error) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
-		return RpcRequest{}, fmt.Errorf("expected JSON object")
+		return RpcRequest{}, errors.New("expected JSON object")
 	}
 	var req RpcRequest
 	if err := json.Unmarshal(trimmed, &req); err != nil {
@@ -369,7 +370,7 @@ func DispatchRequest(ctx context.Context, handler McpHandler, baseCtx *RequestCo
 		if isNotification {
 			return nil
 		}
-		resp := ErrResponse(id, InvalidRequest(fmt.Sprintf("unsupported jsonrpc version: %s", req.JSONRPC)))
+		resp := ErrResponse(id, InvalidRequest("unsupported jsonrpc version: "+req.JSONRPC))
 		return &resp
 	}
 
@@ -386,6 +387,12 @@ func DispatchRequest(ctx context.Context, handler McpHandler, baseCtx *RequestCo
 		return nil
 	}
 
+	reqCtx := buildMcpRequestContext(baseCtx, req)
+	resp := dispatchMcpMethod(ctx, handler, &reqCtx, id, method, req.Params)
+	return &resp
+}
+
+func buildMcpRequestContext(baseCtx *RequestContext, req RpcRequest) RequestContext {
 	var reqCtx RequestContext
 	if baseCtx != nil {
 		reqCtx = *baseCtx
@@ -395,203 +402,225 @@ func DispatchRequest(ctx context.Context, handler McpHandler, baseCtx *RequestCo
 		reqCtx.ProtocolVersion = meta.ProtocolVersion
 	}
 	reqCtx.Meta = meta
+	return reqCtx
+}
 
-	var resp RpcResponse
+func dispatchMcpMethod(ctx context.Context, handler McpHandler, reqCtx *RequestContext, id RpcId, method string, params json.RawMessage) RpcResponse {
 	switch method {
 	case "server/discover":
-		supported := handler.SupportedProtocols()
-		if supported == nil {
-			supported = []string{}
-		}
-		resp = OkTypedResponse(id, ServerDiscoverResult{
-			SupportedProtocolVersions: supported,
-			Capabilities:              handler.Capabilities(),
-			ServerInfo:                handler.ServerInfo(),
-			Stateless:                 true,
-		})
-
+		return dispatchServerDiscover(id, handler)
 	case "initialize":
-		var initParams InitializeParams
-		if len(req.Params) > 0 {
-			_ = json.Unmarshal(req.Params, &initParams)
-		}
-		negotiated := strings.TrimSpace(initParams.ProtocolVersion)
-		if negotiated == "" {
-			negotiated = ProtocolLegacy
-		}
-		resp = OkTypedResponse(id, InitializeResult{
-			ProtocolVersion: negotiated,
-			Capabilities:    handler.Capabilities(),
-			ServerInfo:      handler.ServerInfo(),
-			Instructions:    strings.TrimSpace(handler.ResolveInstructions(ctx, &reqCtx)),
-		})
-
+		return dispatchInitialize(ctx, id, handler, reqCtx, params)
 	case "notifications/initialized", "ping":
-		resp = OkResponse(id, json.RawMessage("{}"))
-
+		return OkResponse(id, json.RawMessage("{}"))
 	case "tools/list":
-		tools, rpcErr := handler.ListTools(ctx, &reqCtx)
-		if rpcErr != nil {
-			resp = ErrResponse(id, rpcErr)
-		} else {
-			if tools == nil {
-				tools = []ToolDef{}
-			}
-			resp = OkTypedResponse(id, toolsListPayload{Tools: tools})
-		}
-
+		return dispatchToolsList(ctx, id, handler, reqCtx)
 	case "tools/call":
-		var call ToolCallParams
-		trimmedParams := bytes.TrimSpace(req.Params)
-		if len(trimmedParams) > 0 {
-			if trimmedParams[0] != '{' {
-				resp = ErrResponse(id, InvalidParams("invalid tools/call params: expected JSON object"))
-				break
-			}
-			if err := json.Unmarshal(trimmedParams, &call); err != nil {
-				resp = ErrResponse(id, InvalidParams(fmt.Sprintf("invalid tools/call params: %v", err)))
-				break
-			}
-		}
-		toolName := strings.TrimSpace(call.Name)
-		if toolName == "" {
-			resp = ErrResponse(id, InvalidParams("tools/call requires a non-empty tool name"))
-			break
-		}
-		args := bytes.TrimSpace(call.Arguments)
-		if len(args) == 0 || args[0] != '{' {
-			args = json.RawMessage("{}")
-		}
-		result, rpcErr := handler.CallTool(ctx, &reqCtx, toolName, args)
-		if rpcErr != nil {
-			resp = ErrResponse(id, rpcErr)
-		} else {
-			resp = OkTypedResponse(id, result)
-		}
-
+		return dispatchToolsCall(ctx, id, handler, reqCtx, params)
 	case "resources/list":
-		resources, rpcErr := handler.ListResources(ctx, &reqCtx)
-		if rpcErr != nil {
-			resp = ErrResponse(id, rpcErr)
-			break
-		}
-		if resources == nil {
-			resources = []ResourceDef{}
-		}
-		if catalog := resolveHandlerSkills(ctx, handler, &reqCtx); catalog != nil {
-			for _, skillRes := range catalog.AsResources() {
-				exists := slices.ContainsFunc(resources, func(existing ResourceDef) bool {
-					return existing.URI == skillRes.URI
-				})
-				if !exists {
-					resources = append(resources, skillRes)
-				}
-			}
-		}
-		resp = OkTypedResponse(id, resourcesListPayload{Resources: resources})
-
+		return dispatchResourcesList(ctx, id, handler, reqCtx)
 	case "resources/templates/list":
-		templates, rpcErr := handler.ListResourceTemplates(ctx, &reqCtx)
-		if rpcErr != nil {
-			resp = ErrResponse(id, rpcErr)
-			break
-		}
-		if templates == nil {
-			templates = []ResourceTemplateDef{}
-		}
-		if catalog := resolveHandlerSkills(ctx, handler, &reqCtx); catalog != nil {
-			for _, skillTpl := range catalog.AsResourceTemplates() {
-				exists := slices.ContainsFunc(templates, func(existing ResourceTemplateDef) bool {
-					return existing.URITemplate == skillTpl.URITemplate
-				})
-				if !exists {
-					templates = append(templates, skillTpl)
-				}
-			}
-		}
-		resp = OkTypedResponse(id, resourceTemplatesListPayload{ResourceTemplates: templates})
-
+		return dispatchResourceTemplatesList(ctx, id, handler, reqCtx)
 	case "resources/read":
-		var readParams ResourceReadParams
-		if len(req.Params) > 0 {
-			_ = json.Unmarshal(req.Params, &readParams)
-		}
-		uri := strings.TrimSpace(readParams.URI)
-		if uri == "" {
-			resp = ErrResponse(id, InvalidParams("missing resource uri"))
-			break
-		}
-		if IsSkillURI(uri) {
-			if rpcErr := handler.AuthorizeRead(ctx, &reqCtx); rpcErr != nil {
-				resp = ErrResponse(id, rpcErr)
-				break
-			}
-			catalog := resolveHandlerSkills(ctx, handler, &reqCtx)
-			if catalog != nil {
-				if content, ok := catalog.ReadResource(uri); ok {
-					resp = OkTypedResponse(id, resourceReadPayload{Contents: []ResourceContent{content}})
-					break
-				}
-			}
-			resp = ErrResponse(id, ResourceNotFound(fmt.Sprintf("skill not found: %s", uri)))
-			break
-		}
-		content, rpcErr := handler.ReadResource(ctx, &reqCtx, uri)
-		if rpcErr != nil {
-			resp = ErrResponse(id, rpcErr)
-		} else {
-			resp = OkTypedResponse(id, resourceReadPayload{Contents: []ResourceContent{content}})
-		}
-
+		return dispatchResourcesRead(ctx, id, handler, reqCtx, params)
 	case "skills/list":
-		if rpcErr := handler.AuthorizeRead(ctx, &reqCtx); rpcErr != nil {
-			resp = ErrResponse(id, rpcErr)
-			break
-		}
-		var listParams SkillListParams
-		if len(req.Params) > 0 {
-			_ = json.Unmarshal(req.Params, &listParams)
-		}
-		skills := []SkillDef{}
-		if catalog := resolveHandlerSkills(ctx, handler, &reqCtx); catalog != nil {
-			skills = catalog.List(listParams.Tag)
-		}
-		resp = OkTypedResponse(id, skillsListPayload{Skills: skills})
-
+		return dispatchSkillsList(ctx, id, handler, reqCtx, params)
 	case "skills/get":
-		if rpcErr := handler.AuthorizeRead(ctx, &reqCtx); rpcErr != nil {
-			resp = ErrResponse(id, rpcErr)
-			break
-		}
-		var getParams SkillGetParams
-		if len(req.Params) > 0 {
-			_ = json.Unmarshal(req.Params, &getParams)
-		}
-		selector := strings.TrimSpace(getParams.URI)
-		if selector == "" {
-			selector = strings.TrimSpace(getParams.Name)
-		}
-		if selector == "" {
-			resp = ErrResponse(id, InvalidParams("skills/get requires 'uri' or 'name'"))
-			break
-		}
-		catalog := resolveHandlerSkills(ctx, handler, &reqCtx)
-		if catalog == nil {
-			resp = ErrResponse(id, ResourceNotFound(fmt.Sprintf("skill not found: %s", selector)))
-			break
-		}
-		doc, ok := catalog.Get(selector, getParams.File)
-		if !ok {
-			resp = ErrResponse(id, ResourceNotFound(fmt.Sprintf("skill not found: %s", selector)))
-			break
-		}
-		resp = OkTypedResponse(id, doc)
-
+		return dispatchSkillsGet(ctx, id, handler, reqCtx, params)
 	default:
-		resp = ErrResponse(id, MethodNotFound(method))
+		return ErrResponse(id, MethodNotFound(method))
 	}
+}
 
-	return &resp
+func dispatchServerDiscover(id RpcId, handler McpHandler) RpcResponse {
+	supported := handler.SupportedProtocols()
+	if supported == nil {
+		supported = []string{}
+	}
+	return OkTypedResponse(id, ServerDiscoverResult{
+		SupportedProtocolVersions: supported,
+		Capabilities:              handler.Capabilities(),
+		ServerInfo:                handler.ServerInfo(),
+		Stateless:                 true,
+	})
+}
+
+func dispatchInitialize(ctx context.Context, id RpcId, handler McpHandler, reqCtx *RequestContext, params json.RawMessage) RpcResponse {
+	var initParams InitializeParams
+	if len(params) > 0 {
+		_ = json.Unmarshal(params, &initParams)
+	}
+	negotiated := strings.TrimSpace(initParams.ProtocolVersion)
+	if negotiated == "" {
+		negotiated = ProtocolLegacy
+	}
+	return OkTypedResponse(id, InitializeResult{
+		ProtocolVersion: negotiated,
+		Capabilities:    handler.Capabilities(),
+		ServerInfo:      handler.ServerInfo(),
+		Instructions:    strings.TrimSpace(handler.ResolveInstructions(ctx, reqCtx)),
+	})
+}
+
+func dispatchToolsList(ctx context.Context, id RpcId, handler McpHandler, reqCtx *RequestContext) RpcResponse {
+	tools, rpcErr := handler.ListTools(ctx, reqCtx)
+	if rpcErr != nil {
+		return ErrResponse(id, rpcErr)
+	}
+	if tools == nil {
+		tools = []ToolDef{}
+	}
+	return OkTypedResponse(id, toolsListPayload{Tools: tools})
+}
+
+func dispatchToolsCall(ctx context.Context, id RpcId, handler McpHandler, reqCtx *RequestContext, params json.RawMessage) RpcResponse {
+	var call ToolCallParams
+	trimmedParams := bytes.TrimSpace(params)
+	if len(trimmedParams) > 0 {
+		if trimmedParams[0] != '{' {
+			return ErrResponse(id, InvalidParams("invalid tools/call params: expected JSON object"))
+		}
+		if err := json.Unmarshal(trimmedParams, &call); err != nil {
+			return ErrResponse(id, InvalidParams(fmt.Sprintf("invalid tools/call params: %v", err)))
+		}
+	}
+	toolName := strings.TrimSpace(call.Name)
+	if toolName == "" {
+		return ErrResponse(id, InvalidParams("tools/call requires a non-empty tool name"))
+	}
+	args := bytes.TrimSpace(call.Arguments)
+	if len(args) == 0 || args[0] != '{' {
+		args = json.RawMessage("{}")
+	}
+	result, rpcErr := handler.CallTool(ctx, reqCtx, toolName, args)
+	if rpcErr != nil {
+		return ErrResponse(id, rpcErr)
+	}
+	return OkTypedResponse(id, result)
+}
+
+func dispatchResourcesList(ctx context.Context, id RpcId, handler McpHandler, reqCtx *RequestContext) RpcResponse {
+	resources, rpcErr := handler.ListResources(ctx, reqCtx)
+	if rpcErr != nil {
+		return ErrResponse(id, rpcErr)
+	}
+	if resources == nil {
+		resources = []ResourceDef{}
+	}
+	if catalog := resolveHandlerSkills(ctx, handler, reqCtx); catalog != nil {
+		resources = appendUniqueSkillResources(resources, catalog.AsResources())
+	}
+	return OkTypedResponse(id, resourcesListPayload{Resources: resources})
+}
+
+func appendUniqueSkillResources(resources, skillResources []ResourceDef) []ResourceDef {
+	for _, skillRes := range skillResources {
+		exists := slices.ContainsFunc(resources, func(existing ResourceDef) bool {
+			return existing.URI == skillRes.URI
+		})
+		if !exists {
+			resources = append(resources, skillRes)
+		}
+	}
+	return resources
+}
+
+func dispatchResourceTemplatesList(ctx context.Context, id RpcId, handler McpHandler, reqCtx *RequestContext) RpcResponse {
+	templates, rpcErr := handler.ListResourceTemplates(ctx, reqCtx)
+	if rpcErr != nil {
+		return ErrResponse(id, rpcErr)
+	}
+	if templates == nil {
+		templates = []ResourceTemplateDef{}
+	}
+	if catalog := resolveHandlerSkills(ctx, handler, reqCtx); catalog != nil {
+		templates = appendUniqueSkillTemplates(templates, catalog.AsResourceTemplates())
+	}
+	return OkTypedResponse(id, resourceTemplatesListPayload{ResourceTemplates: templates})
+}
+
+func appendUniqueSkillTemplates(templates, skillTemplates []ResourceTemplateDef) []ResourceTemplateDef {
+	for _, skillTpl := range skillTemplates {
+		exists := slices.ContainsFunc(templates, func(existing ResourceTemplateDef) bool {
+			return existing.URITemplate == skillTpl.URITemplate
+		})
+		if !exists {
+			templates = append(templates, skillTpl)
+		}
+	}
+	return templates
+}
+
+func dispatchResourcesRead(ctx context.Context, id RpcId, handler McpHandler, reqCtx *RequestContext, params json.RawMessage) RpcResponse {
+	var readParams ResourceReadParams
+	if len(params) > 0 {
+		_ = json.Unmarshal(params, &readParams)
+	}
+	uri := strings.TrimSpace(readParams.URI)
+	if uri == "" {
+		return ErrResponse(id, InvalidParams("missing resource uri"))
+	}
+	if IsSkillURI(uri) {
+		return dispatchSkillResourceRead(ctx, id, handler, reqCtx, uri)
+	}
+	content, rpcErr := handler.ReadResource(ctx, reqCtx, uri)
+	if rpcErr != nil {
+		return ErrResponse(id, rpcErr)
+	}
+	return OkTypedResponse(id, resourceReadPayload{Contents: []ResourceContent{content}})
+}
+
+func dispatchSkillResourceRead(ctx context.Context, id RpcId, handler McpHandler, reqCtx *RequestContext, uri string) RpcResponse {
+	if rpcErr := handler.AuthorizeRead(ctx, reqCtx); rpcErr != nil {
+		return ErrResponse(id, rpcErr)
+	}
+	if catalog := resolveHandlerSkills(ctx, handler, reqCtx); catalog != nil {
+		if content, ok := catalog.ReadResource(uri); ok {
+			return OkTypedResponse(id, resourceReadPayload{Contents: []ResourceContent{content}})
+		}
+	}
+	return ErrResponse(id, ResourceNotFound("skill not found: "+uri))
+}
+
+func dispatchSkillsList(ctx context.Context, id RpcId, handler McpHandler, reqCtx *RequestContext, params json.RawMessage) RpcResponse {
+	if rpcErr := handler.AuthorizeRead(ctx, reqCtx); rpcErr != nil {
+		return ErrResponse(id, rpcErr)
+	}
+	var listParams SkillListParams
+	if len(params) > 0 {
+		_ = json.Unmarshal(params, &listParams)
+	}
+	skills := []SkillDef{}
+	if catalog := resolveHandlerSkills(ctx, handler, reqCtx); catalog != nil {
+		skills = catalog.List(listParams.Tag)
+	}
+	return OkTypedResponse(id, skillsListPayload{Skills: skills})
+}
+
+func dispatchSkillsGet(ctx context.Context, id RpcId, handler McpHandler, reqCtx *RequestContext, params json.RawMessage) RpcResponse {
+	if rpcErr := handler.AuthorizeRead(ctx, reqCtx); rpcErr != nil {
+		return ErrResponse(id, rpcErr)
+	}
+	var getParams SkillGetParams
+	if len(params) > 0 {
+		_ = json.Unmarshal(params, &getParams)
+	}
+	selector := strings.TrimSpace(getParams.URI)
+	if selector == "" {
+		selector = strings.TrimSpace(getParams.Name)
+	}
+	if selector == "" {
+		return ErrResponse(id, InvalidParams("skills/get requires 'uri' or 'name'"))
+	}
+	catalog := resolveHandlerSkills(ctx, handler, reqCtx)
+	if catalog == nil {
+		return ErrResponse(id, ResourceNotFound("skill not found: "+selector))
+	}
+	doc, ok := catalog.Get(selector, getParams.File)
+	if !ok {
+		return ErrResponse(id, ResourceNotFound("skill not found: "+selector))
+	}
+	return OkTypedResponse(id, doc)
 }
 
 // DispatchLine parses and dispatches one JSON-RPC line (for stdio transports).

@@ -3,6 +3,7 @@ package moss
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -286,7 +287,7 @@ func parseProblem(raw json.RawMessage) (*string, error) {
 		}
 		return &combined, nil
 	}
-	return nil, fmt.Errorf("invalid error field")
+	return nil, errors.New("invalid error field")
 }
 
 func parseLenientString(raw json.RawMessage) (*string, error) {
@@ -303,7 +304,7 @@ func parseLenientString(raw json.RawMessage) (*string, error) {
 		str := strconv.FormatInt(n, 10)
 		return &str, nil
 	}
-	return nil, fmt.Errorf("expected string or integer")
+	return nil, errors.New("expected string or integer")
 }
 
 func parseDelegationEcho(raw json.RawMessage) (delegationMode, error) {
@@ -321,7 +322,7 @@ func parseDelegationEcho(raw json.RawMessage) (delegationMode, error) {
 	if err := json.Unmarshal(trimmed, &tagged); err == nil && tagged.Type != nil {
 		return validateDelegationMode(*tagged.Type)
 	}
-	return "", fmt.Errorf("invalid delegation value")
+	return "", errors.New("invalid delegation value")
 }
 
 func validateDelegationMode(s string) (delegationMode, error) {
@@ -358,6 +359,12 @@ func actionOf(raw string) string {
 	return ""
 }
 
+type serverEventDecoder func(act string, data json.RawMessage, hasData bool) (serverEvent, error)
+
+func malformedEvent(act, reason string) error {
+	return &DecodeError{Action: act, Reason: reason}
+}
+
 func decodeServerEvent(raw string) (serverEvent, error) {
 	if len(raw) > TextFrameMax {
 		return serverEvent{}, &DecodeError{TooLarge: true, Size: len(raw)}
@@ -377,417 +384,465 @@ func decodeServerEvent(raw string) (serverEvent, error) {
 		return serverEvent{}, &DecodeError{Action: "?", Reason: "missing field `action`"}
 	}
 	act := *env.Action
-	malformed := func(reason string) error {
-		return &DecodeError{Action: act, Reason: reason}
-	}
-	hasData := len(bytes.TrimSpace(env.Data)) > 0 && !bytes.Equal(bytes.TrimSpace(env.Data), []byte("null"))
+	trimmed := bytes.TrimSpace(env.Data)
+	hasData := len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null"))
 
-	switch act {
-	case "session_attached":
-		if !hasData {
-			return serverEvent{}, malformed("missing field `data`")
-		}
-		var payload struct {
-			SessionID   *string         `json:"session_id"`
-			MemoryScope *string         `json:"memory_scope"`
-			Delegation  json.RawMessage `json:"delegation"`
-		}
-		if err := json.Unmarshal(env.Data, &payload); err != nil {
-			return serverEvent{}, malformed(err.Error())
-		}
-		if payload.SessionID == nil {
-			return serverEvent{}, malformed("missing field `session_id`")
-		}
-		scope := MemoryScopeSession
-		if payload.MemoryScope != nil {
-			s, err := validateMemoryScope(*payload.MemoryScope)
-			if err != nil {
-				return serverEvent{}, malformed(err.Error())
-			}
-			scope = s
-		}
-		del, err := parseDelegationEcho(payload.Delegation)
-		if err != nil {
-			return serverEvent{}, malformed(err.Error())
-		}
-		return serverEvent{
-			kind:     serverEventAttached,
-			attached: attachedData{sessionID: *payload.SessionID, memoryScope: scope, delegation: del},
-		}, nil
-
-	case "session.updated":
-		var ack acknowledgedData
-		if hasData {
-			var payload struct {
-				Error json.RawMessage `json:"error"`
-			}
-			if err := json.Unmarshal(env.Data, &payload); err != nil {
-				return serverEvent{}, malformed(err.Error())
-			}
-			prob, err := parseProblem(payload.Error)
-			if err != nil {
-				return serverEvent{}, malformed(err.Error())
-			}
-			ack.errMsg = prob
-		}
-		return serverEvent{kind: serverEventSessionUpdated, acknowledged: ack}, nil
-
-	case "voice_changed":
-		return serverEvent{kind: serverEventVoiceChanged}, nil
-
-	case "media.configured":
-		var mc mediaConfiguredData
-		if hasData {
-			var payload struct {
-				OutputAudio *outputAudio    `json:"output_audio"`
-				InputAudio  *inputAudio     `json:"input_audio"`
-				Playback    *playbackMode   `json:"playback"`
-				Profile     *AudioProfile   `json:"profile"`
-				Video       *VideoConfig    `json:"video"`
-				Error       json.RawMessage `json:"error"`
-			}
-			if err := json.Unmarshal(env.Data, &payload); err != nil {
-				return serverEvent{}, malformed(err.Error())
-			}
-			prob, err := parseProblem(payload.Error)
-			if err != nil {
-				return serverEvent{}, malformed(err.Error())
-			}
-			mc = mediaConfiguredData{
-				outputAudio: payload.OutputAudio,
-				inputAudio:  payload.InputAudio,
-				playback:    payload.Playback,
-				profile:     payload.Profile,
-				video:       payload.Video,
-				errMsg:      prob,
-			}
-		}
-		return serverEvent{kind: serverEventMediaConfigured, mediaConfigured: mc}, nil
-
-	case "input.speech.started":
-		return serverEvent{kind: serverEventSpeechStarted}, nil
-
-	case "input.transcript.updated", "input.transcript.done":
-		if !hasData {
-			return serverEvent{}, malformed("missing field `data`")
-		}
-		var payload struct {
-			Text *string         `json:"text"`
-			Turn json.RawMessage `json:"turn"`
-		}
-		if err := json.Unmarshal(env.Data, &payload); err != nil {
-			return serverEvent{}, malformed(err.Error())
-		}
-		if payload.Text == nil {
-			return serverEvent{}, malformed("missing field `text`")
-		}
-		turn, err := parseLenientString(payload.Turn)
-		if err != nil {
-			return serverEvent{}, malformed(err.Error())
-		}
-		kind := serverEventInputTranscript
-		if act == "input.transcript.done" {
-			kind = serverEventInputTranscriptDone
-		}
-		return serverEvent{kind: kind, inputTranscript: inputTranscriptData{text: *payload.Text, turn: turn}}, nil
-
-	case "input.completed":
-		var ic inputCompletedData
-		if hasData {
-			var payload struct {
-				Outcome string `json:"outcome"`
-				RunID   string `json:"run_id"`
-			}
-			if err := json.Unmarshal(env.Data, &payload); err != nil {
-				return serverEvent{}, malformed(err.Error())
-			}
-			ic = inputCompletedData{outcome: payload.Outcome, runID: payload.RunID}
-		}
-		return serverEvent{kind: serverEventInputCompleted, inputCompleted: ic}, nil
-
-	case "output.transcript.updated", "output.transcript.done":
-		if !hasData {
-			return serverEvent{}, malformed("missing field `data`")
-		}
-		var payload struct {
-			Text *string `json:"text"`
-		}
-		if err := json.Unmarshal(env.Data, &payload); err != nil {
-			return serverEvent{}, malformed(err.Error())
-		}
-		if payload.Text == nil {
-			return serverEvent{}, malformed("missing field `text`")
-		}
-		kind := serverEventOutputTranscript
-		if act == "output.transcript.done" {
-			kind = serverEventOutputTranscriptDone
-		}
-		return serverEvent{kind: kind, outputText: outputTranscriptData{text: *payload.Text}}, nil
-
-	case "response.audio.context":
-		if !hasData {
-			return serverEvent{}, malformed("missing field `data`")
-		}
-		var payload struct {
-			RunID      *string `json:"run_id"`
-			TurnID     string  `json:"turn_id"`
-			ChunkID    *string `json:"chunk_id"`
-			DurationMs *uint32 `json:"duration_ms"`
-		}
-		if err := json.Unmarshal(env.Data, &payload); err != nil {
-			return serverEvent{}, malformed(err.Error())
-		}
-		if payload.RunID == nil || payload.ChunkID == nil {
-			return serverEvent{}, malformed("missing field `run_id` or `chunk_id`")
-		}
-		return serverEvent{
-			kind: serverEventAudioContext,
-			audioContext: audioContextData{
-				runID:      *payload.RunID,
-				turnID:     payload.TurnID,
-				chunkID:    *payload.ChunkID,
-				durationMs: payload.DurationMs,
-			},
-		}, nil
-
-	case "response.audio.done":
-		var tr turnRef
-		if hasData {
-			if err := json.Unmarshal(env.Data, &tr); err != nil {
-				return serverEvent{}, malformed(err.Error())
-			}
-		}
-		return serverEvent{kind: serverEventAudioDone, audioDone: tr}, nil
-
-	case "response.audio.stop":
-		var stop audioStopData
-		if hasData {
-			var payload struct {
-				RunID string `json:"run_id"`
-			}
-			if err := json.Unmarshal(env.Data, &payload); err != nil {
-				return serverEvent{}, malformed(err.Error())
-			}
-			stop.runID = payload.RunID
-		}
-		return serverEvent{kind: serverEventAudioStop, audioStop: stop}, nil
-
-	case "response.ended":
-		if !hasData {
-			return serverEvent{}, malformed("missing field `data`")
-		}
-		var payload struct {
-			RunID  string `json:"run_id"`
-			Status string `json:"status"`
-		}
-		if err := json.Unmarshal(env.Data, &payload); err != nil {
-			return serverEvent{}, malformed(err.Error())
-		}
-		return serverEvent{
-			kind:          serverEventResponseEnded,
-			responseEnded: responseEndedData{runID: payload.RunID, status: parseEndStatus(payload.Status)},
-		}, nil
-
-	case "response.interrupted":
-		var intr interruptedData
-		if hasData {
-			var payload struct {
-				RunID string `json:"run_id"`
-			}
-			if err := json.Unmarshal(env.Data, &payload); err != nil {
-				return serverEvent{}, malformed(err.Error())
-			}
-			intr.runID = payload.RunID
-		}
-		return serverEvent{kind: serverEventInterrupted, interrupted: intr}, nil
-
-	case "response.function_call_arguments.done":
-		if !hasData {
-			return serverEvent{}, malformed("missing field `data`")
-		}
-		var payload struct {
-			CallID    *string `json:"call_id"`
-			Name      *string `json:"name"`
-			Arguments *string `json:"arguments"`
-		}
-		if err := json.Unmarshal(env.Data, &payload); err != nil {
-			return serverEvent{}, malformed(err.Error())
-		}
-		if payload.CallID == nil || payload.Name == nil || payload.Arguments == nil {
-			return serverEvent{}, malformed("missing tool call fields")
-		}
-		return serverEvent{
-			kind:     serverEventToolCall,
-			toolCall: ToolCall{CallID: *payload.CallID, Name: *payload.Name, Arguments: *payload.Arguments},
-		}, nil
-
-	case "response.done":
-		if !hasData {
-			return serverEvent{}, malformed("missing field `data`")
-		}
-		var payload struct {
-			Response *struct {
-				Status string `json:"status"`
-				Output []struct {
-					Type      string  `json:"type"`
-					Status    string  `json:"status"`
-					CallID    *string `json:"call_id"`
-					Name      *string `json:"name"`
-					Arguments *string `json:"arguments"`
-				} `json:"output"`
-			} `json:"response"`
-		}
-		if err := json.Unmarshal(env.Data, &payload); err != nil {
-			return serverEvent{}, malformed(err.Error())
-		}
-		if payload.Response == nil {
-			return serverEvent{}, malformed("missing field `response`")
-		}
-		rd := responseDoneData{status: payload.Response.Status}
-		if payload.Response.Status == "completed" {
-			for _, item := range payload.Response.Output {
-				if item.Type == "function_call" && item.Status == "completed" {
-					if item.CallID == nil || item.Name == nil || item.Arguments == nil {
-						return serverEvent{}, malformed("missing function_call fields")
-					}
-					rd.calls = append(rd.calls, ToolCall{
-						CallID:    *item.CallID,
-						Name:      *item.Name,
-						Arguments: *item.Arguments,
-					})
-				}
-			}
-		}
-		return serverEvent{kind: serverEventResponseDone, responseDone: rd}, nil
-
-	case "response.function_call.cancel_requested":
-		if !hasData {
-			return serverEvent{}, malformed("missing field `data`")
-		}
-		var payload struct {
-			CallID *string `json:"call_id"`
-			Reason *string `json:"reason"`
-		}
-		if err := json.Unmarshal(env.Data, &payload); err != nil {
-			return serverEvent{}, malformed(err.Error())
-		}
-		if payload.CallID == nil {
-			return serverEvent{}, malformed("missing field `call_id`")
-		}
-		return serverEvent{
-			kind:       serverEventToolCancel,
-			toolCancel: toolCancelData{callID: *payload.CallID, reason: payload.Reason},
-		}, nil
-
-	case "conversation.item.created":
-		if !hasData {
-			return serverEvent{}, malformed("missing field `data`")
-		}
-		var payload struct {
-			Item *struct {
-				ID     string `json:"id"`
-				Type   string `json:"type"`
-				CallID string `json:"call_id"`
-			} `json:"item"`
-		}
-		if err := json.Unmarshal(env.Data, &payload); err != nil {
-			return serverEvent{}, malformed(err.Error())
-		}
-		if payload.Item == nil {
-			return serverEvent{}, malformed("missing field `item`")
-		}
-		return serverEvent{
-			kind: serverEventItemCreated,
-			itemCreated: itemCreatedData{
-				kind:   parseItemKind(payload.Item.Type),
-				callID: payload.Item.CallID,
-				itemID: payload.Item.ID,
-			},
-		}, nil
-
-	case "session.paused":
-		var p pausedData
-		if hasData {
-			var payload struct {
-				Reason       string  `json:"reason"`
-				IdleTimeoutS float64 `json:"idle_timeout_s"`
-			}
-			if err := json.Unmarshal(env.Data, &payload); err != nil {
-				return serverEvent{}, malformed(err.Error())
-			}
-			p = pausedData{reason: payload.Reason, idleTimeoutS: payload.IdleTimeoutS}
-		}
-		return serverEvent{kind: serverEventPaused, paused: p}, nil
-
-	case "session.resumed":
-		var r resumedData
-		if hasData {
-			var payload struct {
-				Reason   string `json:"reason"`
-				PausedMs uint64 `json:"paused_ms"`
-			}
-			if err := json.Unmarshal(env.Data, &payload); err != nil {
-				return serverEvent{}, malformed(err.Error())
-			}
-			r = resumedData{reason: payload.Reason, pausedMs: payload.PausedMs}
-		}
-		return serverEvent{kind: serverEventResumed, resumed: r}, nil
-
-	case "session.closing":
-		var cl closingData
-		if hasData {
-			var payload struct {
-				Code      json.RawMessage `json:"code"`
-				Reason    *string         `json:"reason"`
-				Reconnect *bool           `json:"reconnect"`
-			}
-			if err := json.Unmarshal(env.Data, &payload); err != nil {
-				return serverEvent{}, malformed(err.Error())
-			}
-			code, err := parseLenientString(payload.Code)
-			if err != nil {
-				return serverEvent{}, malformed(err.Error())
-			}
-			cl = closingData{code: code, reason: payload.Reason, reconnect: payload.Reconnect}
-		}
-		return serverEvent{kind: serverEventClosing, closing: cl}, nil
-
-	case "session.closed":
-		var cd closedData
-		if hasData {
-			var payload struct {
-				SessionID string       `json:"session_id"`
-				Usage     SessionUsage `json:"usage"`
-			}
-			if err := json.Unmarshal(env.Data, &payload); err != nil {
-				return serverEvent{}, malformed(err.Error())
-			}
-			cd = closedData{sessionID: payload.SessionID, usage: payload.Usage}
-		}
-		return serverEvent{kind: serverEventClosed, closed: cd}, nil
-
-	case "error":
-		if !hasData {
-			return serverEvent{}, malformed("missing field `data`")
-		}
-		var payload struct {
-			Error *struct {
-				Code    *string `json:"code"`
-				Message string  `json:"message"`
-			} `json:"error"`
-		}
-		if err := json.Unmarshal(env.Data, &payload); err != nil {
-			return serverEvent{}, malformed(err.Error())
-		}
-		if payload.Error == nil || payload.Error.Code == nil {
-			return serverEvent{}, malformed("missing field `error.code`")
-		}
-		return serverEvent{
-			kind:     serverEventError,
-			errFrame: liveErrorFrameData{code: liveWireErrorCode(*payload.Error.Code), message: payload.Error.Message},
-		}, nil
-
-	default:
+	decoder, ok := serverEventDecoders[act]
+	if !ok {
 		return serverEvent{kind: serverEventUnknown}, nil
 	}
+	return decoder(act, env.Data, hasData)
+}
+
+func decodeStaticEvent(kind serverEventKind) serverEventDecoder {
+	return func(string, json.RawMessage, bool) (serverEvent, error) {
+		return serverEvent{kind: kind}, nil
+	}
+}
+
+var serverEventDecoders = map[string]serverEventDecoder{
+	"session_attached":                        decodeSessionAttachedEvent,
+	"session.updated":                         decodeSessionUpdatedEvent,
+	"voice_changed":                           decodeStaticEvent(serverEventVoiceChanged),
+	"media.configured":                        decodeMediaConfiguredEvent,
+	"input.speech.started":                    decodeStaticEvent(serverEventSpeechStarted),
+	"input.transcript.updated":                decodeInputTranscriptEvent,
+	"input.transcript.done":                   decodeInputTranscriptEvent,
+	"input.completed":                         decodeInputCompletedEvent,
+	"output.transcript.updated":               decodeOutputTranscriptEvent,
+	"output.transcript.done":                  decodeOutputTranscriptEvent,
+	"response.audio.context":                  decodeAudioContextEvent,
+	"response.audio.done":                     decodeAudioDoneEvent,
+	"response.audio.stop":                     decodeAudioStopEvent,
+	"response.ended":                          decodeResponseEndedEvent,
+	"response.interrupted":                    decodeResponseInterruptedEvent,
+	"response.function_call_arguments.done":   decodeToolCallEvent,
+	"response.done":                           decodeResponseDoneEvent,
+	"response.function_call.cancel_requested": decodeToolCancelEvent,
+	"conversation.item.created":               decodeItemCreatedEvent,
+	"session.paused":                          decodeSessionPausedEvent,
+	"session.resumed":                         decodeSessionResumedEvent,
+	"session.closing":                         decodeSessionClosingEvent,
+	"session.closed":                          decodeSessionClosedEvent,
+	"error":                                   decodeErrorEvent,
+}
+
+func decodeSessionAttachedEvent(act string, data json.RawMessage, hasData bool) (serverEvent, error) {
+	if !hasData {
+		return serverEvent{}, malformedEvent(act, "missing field `data`")
+	}
+	var payload struct {
+		SessionID   *string         `json:"session_id"`
+		MemoryScope *string         `json:"memory_scope"`
+		Delegation  json.RawMessage `json:"delegation"`
+	}
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return serverEvent{}, malformedEvent(act, err.Error())
+	}
+	if payload.SessionID == nil {
+		return serverEvent{}, malformedEvent(act, "missing field `session_id`")
+	}
+	scope := MemoryScopeSession
+	if payload.MemoryScope != nil {
+		s, err := validateMemoryScope(*payload.MemoryScope)
+		if err != nil {
+			return serverEvent{}, malformedEvent(act, err.Error())
+		}
+		scope = s
+	}
+	del, err := parseDelegationEcho(payload.Delegation)
+	if err != nil {
+		return serverEvent{}, malformedEvent(act, err.Error())
+	}
+	return serverEvent{
+		kind:     serverEventAttached,
+		attached: attachedData{sessionID: *payload.SessionID, memoryScope: scope, delegation: del},
+	}, nil
+}
+
+func decodeSessionUpdatedEvent(act string, data json.RawMessage, hasData bool) (serverEvent, error) {
+	var ack acknowledgedData
+	if hasData {
+		var payload struct {
+			Error json.RawMessage `json:"error"`
+		}
+		if err := json.Unmarshal(data, &payload); err != nil {
+			return serverEvent{}, malformedEvent(act, err.Error())
+		}
+		prob, err := parseProblem(payload.Error)
+		if err != nil {
+			return serverEvent{}, malformedEvent(act, err.Error())
+		}
+		ack.errMsg = prob
+	}
+	return serverEvent{kind: serverEventSessionUpdated, acknowledged: ack}, nil
+}
+
+func decodeMediaConfiguredEvent(act string, data json.RawMessage, hasData bool) (serverEvent, error) {
+	var mc mediaConfiguredData
+	if hasData {
+		var payload struct {
+			OutputAudio *outputAudio    `json:"output_audio"`
+			InputAudio  *inputAudio     `json:"input_audio"`
+			Playback    *playbackMode   `json:"playback"`
+			Profile     *AudioProfile   `json:"profile"`
+			Video       *VideoConfig    `json:"video"`
+			Error       json.RawMessage `json:"error"`
+		}
+		if err := json.Unmarshal(data, &payload); err != nil {
+			return serverEvent{}, malformedEvent(act, err.Error())
+		}
+		prob, err := parseProblem(payload.Error)
+		if err != nil {
+			return serverEvent{}, malformedEvent(act, err.Error())
+		}
+		mc = mediaConfiguredData{
+			outputAudio: payload.OutputAudio,
+			inputAudio:  payload.InputAudio,
+			playback:    payload.Playback,
+			profile:     payload.Profile,
+			video:       payload.Video,
+			errMsg:      prob,
+		}
+	}
+	return serverEvent{kind: serverEventMediaConfigured, mediaConfigured: mc}, nil
+}
+
+func decodeInputTranscriptEvent(act string, data json.RawMessage, hasData bool) (serverEvent, error) {
+	if !hasData {
+		return serverEvent{}, malformedEvent(act, "missing field `data`")
+	}
+	var payload struct {
+		Text *string         `json:"text"`
+		Turn json.RawMessage `json:"turn"`
+	}
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return serverEvent{}, malformedEvent(act, err.Error())
+	}
+	if payload.Text == nil {
+		return serverEvent{}, malformedEvent(act, "missing field `text`")
+	}
+	turn, err := parseLenientString(payload.Turn)
+	if err != nil {
+		return serverEvent{}, malformedEvent(act, err.Error())
+	}
+	kind := serverEventInputTranscript
+	if act == "input.transcript.done" {
+		kind = serverEventInputTranscriptDone
+	}
+	return serverEvent{kind: kind, inputTranscript: inputTranscriptData{text: *payload.Text, turn: turn}}, nil
+}
+
+func decodeInputCompletedEvent(act string, data json.RawMessage, hasData bool) (serverEvent, error) {
+	var ic inputCompletedData
+	if hasData {
+		var payload struct {
+			Outcome string `json:"outcome"`
+			RunID   string `json:"run_id"`
+		}
+		if err := json.Unmarshal(data, &payload); err != nil {
+			return serverEvent{}, malformedEvent(act, err.Error())
+		}
+		ic = inputCompletedData{outcome: payload.Outcome, runID: payload.RunID}
+	}
+	return serverEvent{kind: serverEventInputCompleted, inputCompleted: ic}, nil
+}
+
+func decodeOutputTranscriptEvent(act string, data json.RawMessage, hasData bool) (serverEvent, error) {
+	if !hasData {
+		return serverEvent{}, malformedEvent(act, "missing field `data`")
+	}
+	var payload struct {
+		Text *string `json:"text"`
+	}
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return serverEvent{}, malformedEvent(act, err.Error())
+	}
+	if payload.Text == nil {
+		return serverEvent{}, malformedEvent(act, "missing field `text`")
+	}
+	kind := serverEventOutputTranscript
+	if act == "output.transcript.done" {
+		kind = serverEventOutputTranscriptDone
+	}
+	return serverEvent{kind: kind, outputText: outputTranscriptData{text: *payload.Text}}, nil
+}
+
+func decodeAudioContextEvent(act string, data json.RawMessage, hasData bool) (serverEvent, error) {
+	if !hasData {
+		return serverEvent{}, malformedEvent(act, "missing field `data`")
+	}
+	var payload struct {
+		RunID      *string `json:"run_id"`
+		TurnID     string  `json:"turn_id"`
+		ChunkID    *string `json:"chunk_id"`
+		DurationMs *uint32 `json:"duration_ms"`
+	}
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return serverEvent{}, malformedEvent(act, err.Error())
+	}
+	if payload.RunID == nil || payload.ChunkID == nil {
+		return serverEvent{}, malformedEvent(act, "missing field `run_id` or `chunk_id`")
+	}
+	return serverEvent{
+		kind: serverEventAudioContext,
+		audioContext: audioContextData{
+			runID:      *payload.RunID,
+			turnID:     payload.TurnID,
+			chunkID:    *payload.ChunkID,
+			durationMs: payload.DurationMs,
+		},
+	}, nil
+}
+
+func decodeAudioDoneEvent(act string, data json.RawMessage, hasData bool) (serverEvent, error) {
+	var tr turnRef
+	if hasData {
+		if err := json.Unmarshal(data, &tr); err != nil {
+			return serverEvent{}, malformedEvent(act, err.Error())
+		}
+	}
+	return serverEvent{kind: serverEventAudioDone, audioDone: tr}, nil
+}
+
+func decodeAudioStopEvent(act string, data json.RawMessage, hasData bool) (serverEvent, error) {
+	var stop audioStopData
+	if hasData {
+		var payload struct {
+			RunID string `json:"run_id"`
+		}
+		if err := json.Unmarshal(data, &payload); err != nil {
+			return serverEvent{}, malformedEvent(act, err.Error())
+		}
+		stop.runID = payload.RunID
+	}
+	return serverEvent{kind: serverEventAudioStop, audioStop: stop}, nil
+}
+
+func decodeResponseEndedEvent(act string, data json.RawMessage, hasData bool) (serverEvent, error) {
+	if !hasData {
+		return serverEvent{}, malformedEvent(act, "missing field `data`")
+	}
+	var payload struct {
+		RunID  string `json:"run_id"`
+		Status string `json:"status"`
+	}
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return serverEvent{}, malformedEvent(act, err.Error())
+	}
+	return serverEvent{
+		kind:          serverEventResponseEnded,
+		responseEnded: responseEndedData{runID: payload.RunID, status: parseEndStatus(payload.Status)},
+	}, nil
+}
+
+func decodeResponseInterruptedEvent(act string, data json.RawMessage, hasData bool) (serverEvent, error) {
+	var intr interruptedData
+	if hasData {
+		var payload struct {
+			RunID string `json:"run_id"`
+		}
+		if err := json.Unmarshal(data, &payload); err != nil {
+			return serverEvent{}, malformedEvent(act, err.Error())
+		}
+		intr.runID = payload.RunID
+	}
+	return serverEvent{kind: serverEventInterrupted, interrupted: intr}, nil
+}
+
+func decodeToolCallEvent(act string, data json.RawMessage, hasData bool) (serverEvent, error) {
+	if !hasData {
+		return serverEvent{}, malformedEvent(act, "missing field `data`")
+	}
+	var payload struct {
+		CallID    *string `json:"call_id"`
+		Name      *string `json:"name"`
+		Arguments *string `json:"arguments"`
+	}
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return serverEvent{}, malformedEvent(act, err.Error())
+	}
+	if payload.CallID == nil || payload.Name == nil || payload.Arguments == nil {
+		return serverEvent{}, malformedEvent(act, "missing tool call fields")
+	}
+	return serverEvent{
+		kind:     serverEventToolCall,
+		toolCall: ToolCall{CallID: *payload.CallID, Name: *payload.Name, Arguments: *payload.Arguments},
+	}, nil
+}
+
+func decodeResponseDoneEvent(act string, data json.RawMessage, hasData bool) (serverEvent, error) {
+	if !hasData {
+		return serverEvent{}, malformedEvent(act, "missing field `data`")
+	}
+	var payload struct {
+		Response *struct {
+			Status string `json:"status"`
+			Output []struct {
+				Type      string  `json:"type"`
+				Status    string  `json:"status"`
+				CallID    *string `json:"call_id"`
+				Name      *string `json:"name"`
+				Arguments *string `json:"arguments"`
+			} `json:"output"`
+		} `json:"response"`
+	}
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return serverEvent{}, malformedEvent(act, err.Error())
+	}
+	if payload.Response == nil {
+		return serverEvent{}, malformedEvent(act, "missing field `response`")
+	}
+	rd := responseDoneData{status: payload.Response.Status}
+	if payload.Response.Status != "completed" {
+		return serverEvent{kind: serverEventResponseDone, responseDone: rd}, nil
+	}
+	for _, item := range payload.Response.Output {
+		if item.Type != "function_call" || item.Status != "completed" {
+			continue
+		}
+		if item.CallID == nil || item.Name == nil || item.Arguments == nil {
+			return serverEvent{}, malformedEvent(act, "missing function_call fields")
+		}
+		rd.calls = append(rd.calls, ToolCall{
+			CallID:    *item.CallID,
+			Name:      *item.Name,
+			Arguments: *item.Arguments,
+		})
+	}
+	return serverEvent{kind: serverEventResponseDone, responseDone: rd}, nil
+}
+
+func decodeToolCancelEvent(act string, data json.RawMessage, hasData bool) (serverEvent, error) {
+	if !hasData {
+		return serverEvent{}, malformedEvent(act, "missing field `data`")
+	}
+	var payload struct {
+		CallID *string `json:"call_id"`
+		Reason *string `json:"reason"`
+	}
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return serverEvent{}, malformedEvent(act, err.Error())
+	}
+	if payload.CallID == nil {
+		return serverEvent{}, malformedEvent(act, "missing field `call_id`")
+	}
+	return serverEvent{
+		kind:       serverEventToolCancel,
+		toolCancel: toolCancelData{callID: *payload.CallID, reason: payload.Reason},
+	}, nil
+}
+
+func decodeItemCreatedEvent(act string, data json.RawMessage, hasData bool) (serverEvent, error) {
+	if !hasData {
+		return serverEvent{}, malformedEvent(act, "missing field `data`")
+	}
+	var payload struct {
+		Item *struct {
+			ID     string `json:"id"`
+			Type   string `json:"type"`
+			CallID string `json:"call_id"`
+		} `json:"item"`
+	}
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return serverEvent{}, malformedEvent(act, err.Error())
+	}
+	if payload.Item == nil {
+		return serverEvent{}, malformedEvent(act, "missing field `item`")
+	}
+	return serverEvent{
+		kind: serverEventItemCreated,
+		itemCreated: itemCreatedData{
+			kind:   parseItemKind(payload.Item.Type),
+			callID: payload.Item.CallID,
+			itemID: payload.Item.ID,
+		},
+	}, nil
+}
+
+func decodeSessionPausedEvent(act string, data json.RawMessage, hasData bool) (serverEvent, error) {
+	var p pausedData
+	if hasData {
+		var payload struct {
+			Reason       string  `json:"reason"`
+			IdleTimeoutS float64 `json:"idle_timeout_s"`
+		}
+		if err := json.Unmarshal(data, &payload); err != nil {
+			return serverEvent{}, malformedEvent(act, err.Error())
+		}
+		p = pausedData{reason: payload.Reason, idleTimeoutS: payload.IdleTimeoutS}
+	}
+	return serverEvent{kind: serverEventPaused, paused: p}, nil
+}
+
+func decodeSessionResumedEvent(act string, data json.RawMessage, hasData bool) (serverEvent, error) {
+	var r resumedData
+	if hasData {
+		var payload struct {
+			Reason   string `json:"reason"`
+			PausedMs uint64 `json:"paused_ms"`
+		}
+		if err := json.Unmarshal(data, &payload); err != nil {
+			return serverEvent{}, malformedEvent(act, err.Error())
+		}
+		r = resumedData{reason: payload.Reason, pausedMs: payload.PausedMs}
+	}
+	return serverEvent{kind: serverEventResumed, resumed: r}, nil
+}
+
+func decodeSessionClosingEvent(act string, data json.RawMessage, hasData bool) (serverEvent, error) {
+	var cl closingData
+	if hasData {
+		var payload struct {
+			Code      json.RawMessage `json:"code"`
+			Reason    *string         `json:"reason"`
+			Reconnect *bool           `json:"reconnect"`
+		}
+		if err := json.Unmarshal(data, &payload); err != nil {
+			return serverEvent{}, malformedEvent(act, err.Error())
+		}
+		code, err := parseLenientString(payload.Code)
+		if err != nil {
+			return serverEvent{}, malformedEvent(act, err.Error())
+		}
+		cl = closingData{code: code, reason: payload.Reason, reconnect: payload.Reconnect}
+	}
+	return serverEvent{kind: serverEventClosing, closing: cl}, nil
+}
+
+func decodeSessionClosedEvent(act string, data json.RawMessage, hasData bool) (serverEvent, error) {
+	var cd closedData
+	if hasData {
+		var payload struct {
+			SessionID string       `json:"session_id"`
+			Usage     SessionUsage `json:"usage"`
+		}
+		if err := json.Unmarshal(data, &payload); err != nil {
+			return serverEvent{}, malformedEvent(act, err.Error())
+		}
+		cd = closedData{sessionID: payload.SessionID, usage: payload.Usage}
+	}
+	return serverEvent{kind: serverEventClosed, closed: cd}, nil
+}
+
+func decodeErrorEvent(act string, data json.RawMessage, hasData bool) (serverEvent, error) {
+	if !hasData {
+		return serverEvent{}, malformedEvent(act, "missing field `data`")
+	}
+	var payload struct {
+		Error *struct {
+			Code    *string `json:"code"`
+			Message string  `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return serverEvent{}, malformedEvent(act, err.Error())
+	}
+	if payload.Error == nil || payload.Error.Code == nil {
+		return serverEvent{}, malformedEvent(act, "missing field `error.code`")
+	}
+	return serverEvent{
+		kind:     serverEventError,
+		errFrame: liveErrorFrameData{code: liveWireErrorCode(*payload.Error.Code), message: payload.Error.Message},
+	}, nil
 }

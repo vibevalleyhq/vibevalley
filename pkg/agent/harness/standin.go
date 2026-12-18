@@ -10,22 +10,17 @@ import (
 	"vibevalley.dev/vibevalley/pkg/agent/durable"
 )
 
-// StandInTool is a synthesized placeholder tool kept across restarts when a
+// standInTool is a synthesized placeholder tool kept across restarts when a
 // dynamic extension has not yet reattached, preserving the prompt/tool prefix cache.
-type StandInTool struct {
+type standInTool struct {
 	ToolSpec ai.ToolSpec
 }
 
-// NewStandInTool wraps spec in a StandInTool placeholder.
-func NewStandInTool(spec ai.ToolSpec) *StandInTool {
-	return &StandInTool{ToolSpec: spec}
-}
+func (s *standInTool) Spec() ai.ToolSpec { return s.ToolSpec }
+func (s *standInTool) IsMCP() bool       { return false }
+func (s *standInTool) ReplaySafe() bool  { return false }
 
-func (s *StandInTool) Spec() ai.ToolSpec { return s.ToolSpec }
-func (s *StandInTool) IsMCP() bool       { return false }
-func (s *StandInTool) ReplaySafe() bool  { return false }
-
-func (s *StandInTool) Execute(_ context.Context, _ json.RawMessage, _ *core.ToolContext) core.ToolOutput {
+func (s *standInTool) Execute(_ context.Context, _ json.RawMessage, _ *core.ToolContext) core.ToolOutput {
 	return core.ToolOutputError(fmt.Sprintf(
 		"extension tool `%s` is currently unavailable after restart; reattach its extension before calling it",
 		s.ToolSpec.Name,
@@ -39,8 +34,7 @@ type StandInRecovery struct {
 	StubTools       []core.Tool
 }
 
-// SaveStandIn persists the active extension prompt sections and tool specs for conv.
-func SaveStandIn(tx *durable.Tx, conv string, sections []core.PromptSection, toolSpecs []ai.ToolSpec) error {
+func saveStandIn(tx *durable.Tx, conv string, sections []core.PromptSection, toolSpecs []ai.ToolSpec) error {
 	secCopy := make([]core.PromptSection, len(sections))
 	copy(secCopy, sections)
 	specCopy := make([]ai.ToolSpec, len(toolSpecs))
@@ -78,7 +72,7 @@ func ReconcileStandIn(r *durable.Read, conv string, activeSections []core.Prompt
 	var stubTools []core.Tool
 	for _, spec := range saved.ToolSpecs {
 		if _, ok := presentTools[spec.Name]; !ok {
-			stubTools = append(stubTools, NewStandInTool(spec))
+			stubTools = append(stubTools, &standInTool{ToolSpec: spec})
 		}
 	}
 	return StandInRecovery{

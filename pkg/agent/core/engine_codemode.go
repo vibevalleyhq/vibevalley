@@ -105,27 +105,12 @@ type codemodeParkCheckpoint struct {
 // through the shared governance, budget, extension dispatch, and Effect Sandwich pipeline.
 func (e *Engine) RunCodeModeTool(ctx context.Context, tc *durable.TaskContext, name string, args json.RawMessage) (durable.Transition, error) {
 	conv := tc.Task.ConversationID
-	park := func(signal string, untilMS *int64) durable.Transition {
-		return durable.Sleep(codemode.Run, nil, untilMS, signal)
-	}
-
-	var provider string
-	if err := e.store.Read(ctx, func(r *durable.Read) error {
-		c, err := r.Conversation(conv)
-		if err != nil {
-			return err
-		}
-		provider = c.ProviderAffinity
-		return nil
-	}); err != nil {
-		return durable.Transition{}, err
-	}
-	brain, err := e.provider.ResolveBrain(ctx, conv, provider)
+	brain, err := resolveCodeModeBrain(ctx, e, conv)
 	if err != nil {
 		return durable.Transition{}, err
 	}
 	if brain == nil {
-		return park(AttachedSignal, nil), nil
+		return codeModeParkTransition(AttachedSignal, nil), nil
 	}
 	if strings.HasPrefix(conv, "worker:") {
 		if err := e.clearAttachedSignals(ctx, tc.Task.ID); err != nil {
@@ -143,139 +128,207 @@ func (e *Engine) RunCodeModeTool(ctx context.Context, tc *durable.TaskContext, n
 		Arguments: string(args),
 	}
 	runner := e.ExtensionsSnapshot()
-	extTools := runner.Tools()
-	tool, err := e.resolveTool(ctx, conv, brain, extTools, name)
+	tool, err := e.resolveTool(ctx, conv, brain, runner.Tools(), name)
 	if err != nil {
 		return durable.Transition{}, err
 	}
 
-	var cp checkpoint
-	obs := func(ev AgentEvent) { e.Emit(conv, tc.Task.ID, ev) }
-
 	if !memoBool(tc.Task.Memo, "approved") && !memoBool(tc.Task.Memo, "toolStarted") {
-		turnCtx := e.makeHookCtx(tc, &cp, brain, obs)
-		out, err := runner.RunBeforeTurn(ctx, turnCtx)
-		if err != nil {
-			return durable.Transition{}, err
-		}
-		switch out.Kind {
-		case HookPark:
-			return park(out.Signal, out.UntilMS), nil
-		case HookDeny:
-			return durable.Transition{}, durable.NewError(durable.ErrInvalid, out.Reason)
-		}
-
-		var parkCP codemodeParkCheckpoint
-		_ = json.Unmarshal(tc.Task.Checkpoint, &parkCP)
-		if parkCP.Parked {
-			parkSig := parkCP.ParkSignal
-			if parkSig == "" {
-				parkSig = PermissionSignal
-			}
-			if tc.Signal != nil && tc.Signal.SignalName == PermissionSignal {
-				var dec permissionDecisionPayload
-				if err := json.Unmarshal(tc.Signal.Payload, &dec); err != nil {
-					return durable.Transition{}, durable.WrapError(durable.ErrJSON, "decode permission decision", err)
-				}
-				if dec.ToolCallID != tc.Task.ID {
-					return park(parkSig, parkCP.ParkUntilMS), nil
-				}
-				if !dec.Approved {
-					reason := dec.Reason
-					if reason == "" {
-						reason = "permission denied"
-					}
-					return durable.Transition{}, durable.NewError(durable.ErrInvalid, reason)
-				}
-				if _, err := tc.Memo(ctx, "approved", func(context.Context) (json.RawMessage, error) {
-					return json.RawMessage("true"), nil
-				}); err != nil {
-					return durable.Transition{}, err
-				}
-			} else if tc.Signal != nil && tc.Signal.SignalName == parkSig {
-				if _, err := tc.Memo(ctx, "approved", func(context.Context) (json.RawMessage, error) {
-					return json.RawMessage("true"), nil
-				}); err != nil {
-					return durable.Transition{}, err
-				}
-			} else {
-				return park(parkSig, parkCP.ParkUntilMS), nil
-			}
-		} else {
-			tr, err := LoadTranscript(ctx, e.store, conv)
-			if err != nil {
-				return durable.Transition{}, err
-			}
-			hctx := e.makeHookCtx(tc, &cp, brain, obs)
-			callCtx := &ToolCallHookCtx{
-				Hook:       hctx,
-				ToolCallID: tc.Task.ID,
-				ToolName:   name,
-				Args:       args,
-				IsMCP:      tool != nil && tool.IsMCP(),
-				Entries:    tr.Entries,
-			}
-			out, err := runner.RunBeforeTool(ctx, callCtx)
-			if err != nil {
-				return durable.Transition{}, err
-			}
-			switch out.Kind {
-			case HookContinue:
-				if _, err := tc.Memo(ctx, "approved", func(context.Context) (json.RawMessage, error) {
-					return json.RawMessage("true"), nil
-				}); err != nil {
-					return durable.Transition{}, err
-				}
-			case HookDeny:
-				return durable.Transition{}, durable.NewError(durable.ErrInvalid, out.Reason)
-			case HookPark:
-				parkCP.ToolName = name
-				parkCP.Args = args
-				parkCP.Parked = true
-				parkCP.ParkSignal = out.Signal
-				parkCP.ParkUntilMS = out.UntilMS
-				parkBytes, err := json.Marshal(parkCP)
-				if err != nil {
-					return durable.Transition{}, durable.WrapError(durable.ErrJSON, "marshal parked codemode tool", err)
-				}
-				if err := e.store.Write(ctx, func(tx *durable.Tx) error {
-					t, err := runningTask(tc, tx)
-					if err != nil {
-						return err
-					}
-					t.Checkpoint = parkBytes
-					_, err = tx.UpdateTask(t)
-					return err
-				}); err != nil {
-					return durable.Transition{}, err
-				}
-				return park(out.Signal, out.UntilMS), nil
-			}
+		parked, tr, err := authorizeCodeModeTool(ctx, e, tc, conv, brain, runner, tool, name, args)
+		if err != nil || parked {
+			return tr, err
 		}
 	}
 
 	if handled, tr, err := runner.DispatchTool(ctx, &syntheticCall, tc, e); handled {
 		return tr, err
 	}
-
 	if tool == nil {
-		return durable.Transition{}, durable.NewError(durable.ErrInvalid, fmt.Sprintf("unknown tool: %s", name))
+		return durable.Transition{}, durable.NewError(durable.ErrInvalid, "unknown tool: "+name)
 	}
-
-	if memoBool(tc.Task.Memo, "toolStarted") && !tool.ReplaySafe() {
-		msg := "tool execution interrupted; inspect workspace before retrying"
-		if status := GitStatusSummary(ctx, brain.Cwd); status != "" {
-			msg += "\nworkspace git status:\n" + status
-		}
-		return durable.Transition{}, durable.NewError(durable.ErrInvalid, msg)
+	if err := guardCodeModeReplay(ctx, tc, brain, tool); err != nil {
+		return durable.Transition{}, err
 	}
-
-	if _, err := tc.Memo(ctx, "toolStarted", func(context.Context) (json.RawMessage, error) {
-		return json.RawMessage("true"), nil
-	}); err != nil {
+	if err := memoCodeModeFlag(ctx, tc, "toolStarted"); err != nil {
 		return durable.Transition{}, err
 	}
 
+	out := executeCodeModeTool(e, tc, conv, name, args, tool)
+	return e.CompleteDispatchedTool(ctx, tc, &syntheticCall, out.Text, out.IsError)
+}
+
+func codeModeParkTransition(signal string, untilMS *int64) durable.Transition {
+	return durable.Sleep(codemode.Run, nil, untilMS, signal)
+}
+
+func resolveCodeModeBrain(ctx context.Context, e *Engine, conv string) (*Brain, error) {
+	var provider string
+	if err := e.store.Read(ctx, func(r *durable.Read) error {
+		c, err := r.Conversation(conv)
+		if err != nil {
+			return err
+		}
+		provider = c.ProviderAffinity
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	return e.provider.ResolveBrain(ctx, conv, provider)
+}
+
+func memoCodeModeFlag(ctx context.Context, tc *durable.TaskContext, key string) error {
+	_, err := tc.Memo(ctx, key, func(context.Context) (json.RawMessage, error) {
+		return json.RawMessage("true"), nil
+	})
+	return err
+}
+
+func authorizeCodeModeTool(
+	ctx context.Context,
+	e *Engine,
+	tc *durable.TaskContext,
+	conv string,
+	brain *Brain,
+	runner *ExtensionRunner,
+	tool Tool,
+	name string,
+	args json.RawMessage,
+) (bool, durable.Transition, error) {
+	var cp checkpoint
+	obs := func(ev AgentEvent) { e.Emit(conv, tc.Task.ID, ev) }
+	out, err := runner.RunBeforeTurn(ctx, e.makeHookCtx(tc, &cp, brain, obs))
+	if err != nil {
+		return false, durable.Transition{}, err
+	}
+	switch out.Kind {
+	case HookPark:
+		return true, codeModeParkTransition(out.Signal, out.UntilMS), nil
+	case HookDeny:
+		return false, durable.Transition{}, durable.NewError(durable.ErrInvalid, out.Reason)
+	}
+
+	var parkCP codemodeParkCheckpoint
+	_ = json.Unmarshal(tc.Task.Checkpoint, &parkCP)
+	if parkCP.Parked {
+		return resumeParkedCodeModeTool(ctx, tc, parkCP)
+	}
+	return runBeforeCodeModeTool(ctx, e, tc, conv, brain, runner, tool, name, args, &cp, parkCP, obs)
+}
+
+func resumeParkedCodeModeTool(ctx context.Context, tc *durable.TaskContext, parkCP codemodeParkCheckpoint) (bool, durable.Transition, error) {
+	parkSig := parkCP.ParkSignal
+	if parkSig == "" {
+		parkSig = PermissionSignal
+	}
+	if tc.Signal != nil && tc.Signal.SignalName == PermissionSignal {
+		var dec permissionDecisionPayload
+		if err := json.Unmarshal(tc.Signal.Payload, &dec); err != nil {
+			return false, durable.Transition{}, durable.WrapError(durable.ErrJSON, "decode permission decision", err)
+		}
+		if dec.ToolCallID != tc.Task.ID {
+			return true, codeModeParkTransition(parkSig, parkCP.ParkUntilMS), nil
+		}
+		if !dec.Approved {
+			reason := dec.Reason
+			if reason == "" {
+				reason = "permission denied"
+			}
+			return false, durable.Transition{}, durable.NewError(durable.ErrInvalid, reason)
+		}
+		return false, durable.Transition{}, memoCodeModeFlag(ctx, tc, "approved")
+	}
+	if tc.Signal != nil && tc.Signal.SignalName == parkSig {
+		return false, durable.Transition{}, memoCodeModeFlag(ctx, tc, "approved")
+	}
+	return true, codeModeParkTransition(parkSig, parkCP.ParkUntilMS), nil
+}
+
+func runBeforeCodeModeTool(
+	ctx context.Context,
+	e *Engine,
+	tc *durable.TaskContext,
+	conv string,
+	brain *Brain,
+	runner *ExtensionRunner,
+	tool Tool,
+	name string,
+	args json.RawMessage,
+	cp *checkpoint,
+	parkCP codemodeParkCheckpoint,
+	obs func(AgentEvent),
+) (bool, durable.Transition, error) {
+	tr, err := LoadTranscript(ctx, e.store, conv)
+	if err != nil {
+		return false, durable.Transition{}, err
+	}
+	callCtx := &ToolCallHookCtx{
+		Hook:       e.makeHookCtx(tc, cp, brain, obs),
+		ToolCallID: tc.Task.ID,
+		ToolName:   name,
+		Args:       args,
+		IsMCP:      tool != nil && tool.IsMCP(),
+		Entries:    tr.Entries,
+	}
+	out, err := runner.RunBeforeTool(ctx, callCtx)
+	if err != nil {
+		return false, durable.Transition{}, err
+	}
+	switch out.Kind {
+	case HookContinue:
+		return false, durable.Transition{}, memoCodeModeFlag(ctx, tc, "approved")
+	case HookDeny:
+		return false, durable.Transition{}, durable.NewError(durable.ErrInvalid, out.Reason)
+	case HookPark:
+		if err := persistParkedCodeModeTool(ctx, e, tc, parkCP, name, args, out); err != nil {
+			return false, durable.Transition{}, err
+		}
+		return true, codeModeParkTransition(out.Signal, out.UntilMS), nil
+	default:
+		return false, durable.Transition{}, nil
+	}
+}
+
+func persistParkedCodeModeTool(
+	ctx context.Context,
+	e *Engine,
+	tc *durable.TaskContext,
+	parkCP codemodeParkCheckpoint,
+	name string,
+	args json.RawMessage,
+	out HookOutcome,
+) error {
+	parkCP.ToolName = name
+	parkCP.Args = args
+	parkCP.Parked = true
+	parkCP.ParkSignal = out.Signal
+	parkCP.ParkUntilMS = out.UntilMS
+	parkBytes, err := json.Marshal(parkCP)
+	if err != nil {
+		return durable.WrapError(durable.ErrJSON, "marshal parked codemode tool", err)
+	}
+	return e.store.Write(ctx, func(tx *durable.Tx) error {
+		t, err := runningTask(tc, tx)
+		if err != nil {
+			return err
+		}
+		t.Checkpoint = parkBytes
+		_, err = tx.UpdateTask(t)
+		return err
+	})
+}
+
+func guardCodeModeReplay(ctx context.Context, tc *durable.TaskContext, brain *Brain, tool Tool) error {
+	if !memoBool(tc.Task.Memo, "toolStarted") || tool.ReplaySafe() {
+		return nil
+	}
+	msg := "tool execution interrupted; inspect workspace before retrying"
+	if status := GitStatusSummary(ctx, brain.Cwd); status != "" {
+		msg += "\nworkspace git status:\n" + status
+	}
+	return durable.NewError(durable.ErrInvalid, msg)
+}
+
+func executeCodeModeTool(e *Engine, tc *durable.TaskContext, conv, name string, args json.RawMessage, tool Tool) ToolOutput {
 	tctx := &ToolContext{
 		Cancel: ai.CancelTokenFromContext(tc.Context()),
 		OnUpdate: func(upd ToolUpdate) {
@@ -291,8 +344,7 @@ func (e *Engine) RunCodeModeTool(ctx context.Context, tc *durable.TaskContext, n
 		Store:          e.store,
 		Scheduler:      e.Scheduler(),
 	}
-	out := tool.Execute(tc.Context(), args, tctx)
-	return e.CompleteDispatchedTool(ctx, tc, &syntheticCall, out.Text, out.IsError)
+	return tool.Execute(tc.Context(), args, tctx)
 }
 
 // CompactManual manually triggers durable context compaction for conv outside a running turn.

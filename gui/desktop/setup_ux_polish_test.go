@@ -70,9 +70,9 @@ func TestSetupUXRuntimesDiagnosticMaskingAndEnvUndo(t *testing.T) {
 	}
 	toasts := sh.Toasts.Items()
 	var undoID string
-	for i := len(toasts) - 1; i >= 0; i-- {
-		if toasts[i].ActionLabel != "" {
-			undoID = toasts[i].ID
+	for _, toast := range slices.Backward(toasts) {
+		if toast.ActionLabel != "" {
+			undoID = toast.ID
 			break
 		}
 	}
@@ -142,7 +142,7 @@ func TestSetupUXAgentsCapabilitiesOptimisticAdoptAndDeleteUndo(t *testing.T) {
 		Duty:    "编写回归测试",
 		Runtime: "claude",
 	}, "claude")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	highlightedID := st.HighlightedAgentID()
 	if highlightedID == "" {
@@ -155,7 +155,7 @@ func TestSetupUXAgentsCapabilitiesOptimisticAdoptAndDeleteUndo(t *testing.T) {
 	// #067: Deleting teammate caches JSON and 8s Undo rebuilds it via agent.create
 	targetID := highlightedID
 	st.DeleteByID(sh, targetID)
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	toasts := sh.Toasts.Items()
 	if len(toasts) == 0 || toasts[len(toasts)-1].ActionLabel == "" {

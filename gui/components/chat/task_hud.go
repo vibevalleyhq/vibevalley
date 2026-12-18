@@ -3,6 +3,7 @@ package chat
 import (
 	"fmt"
 	"path/filepath"
+	"strconv"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -178,394 +179,446 @@ func AgentTaskList(p design.Palette, props AgentTaskListProps) {
 		BaseStyle(anchorStyle).
 		Children(func() {
 			if !expanded {
-				myui.ButtonBase().
-					Label("chat-task-hud-pill").
-					Tooltip(locales.ChatTaskRadar()).
-					Style(style.Direction(style.Vertical), style.MinWidth(46), style.Align(style.Center), style.Gap(6), style.Padding(8), style.Radius(14), style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Line), style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 14, Color: p.Float}), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover), style.BorderColor(p.LineStrong))).
-					OnClick(func() {
-						if props.OnExpand != nil {
-							props.OnExpand()
-						}
-					}).
-					Children(func() {
-						if sum.PendingCount > 0 {
-							myui.Row().Label("chat-task-hud-pill-pending").Style(style.Align(style.Center), style.Gap(3), style.Padding(2, 6, 2, 6), style.Radius(99), style.Background(p.WarnSoft)).Children(func() {
-								design.Icon("warn", 11, p.WarnInk)
-								myui.Textf("%d", sum.PendingCount).Style(design.FontMono(), style.FontSize(10.5), style.FontWeight(design.FontWeightMedium), style.TextColor(p.WarnInk))
-							})
-						}
-						if sum.TodoTotal > 0 {
-							myui.Row().Style(style.Align(style.Center), style.Gap(3)).Children(func() {
-								icon, col := "partly", p.Muted
-								if sum.TodoFailed {
-									icon, col = "cross", p.Berry
-								} else if sum.TodoDone == sum.TodoTotal {
-									icon, col = "ticked", p.Leaf
-								} else if sum.TodoActive {
-									col = p.Water
-								}
-								design.Icon(icon, 11, col)
-								myui.Textf("%d/%d", sum.TodoDone, sum.TodoTotal).Style(design.FontMono(), style.FontSize(10.5), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
-							})
-						}
-						if totalAgents > 0 {
-							myui.Row().Style(style.Align(style.Center), style.Gap(3)).Children(func() {
-								if activeAgents > 0 {
-									waterPulseDot(5.5, true, p.Water)
-								} else {
-									design.StatusDot(5.5, p.Faint)
-								}
-								txtCol := p.Muted
-								if activeAgents > 0 {
-									txtCol = p.Ink
-								}
-								design.Icon("agents", 11, txtCol)
-								lbl := fmt.Sprintf("%d", totalAgents)
-								if activeAgents > 0 {
-									lbl = fmt.Sprintf("%d/%d", activeAgents, totalAgents)
-								}
-								myui.Text(lbl).Style(design.FontMono(), style.FontSize(10.5), style.FontWeight(design.FontWeightRegular), style.TextColor(txtCol))
-							})
-						}
-						if len(props.Issues) > 0 {
-							iss := props.Issues[0]
-							myui.Row().Style(style.Align(style.Center), style.Gap(3), style.Padding(1, 5, 1, 5), style.Radius(5), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
-								design.StatusDot(5, hudIssueColor(iss.Status, p))
-								myui.Textf("#%d", iss.Number).Style(design.FontMono(), style.FontSize(10), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
-							})
-						}
-						if len(props.EditedFiles) > 0 && sum.TodoTotal == 0 && totalAgents == 0 && len(props.Issues) == 0 {
-							myui.Row().Style(style.Align(style.Center), style.Gap(3)).Children(func() {
-								design.Icon("diff", 11, p.Muted)
-								myui.Textf("%d", len(props.EditedFiles)).Style(design.FontMono(), style.FontSize(10.5), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
-							})
-						}
-					})
+				renderTaskHudCollapsedPill(p, props, sum, activeAgents, totalAgents)
 				return
 			}
+			renderTaskHudExpandedCard(p, props, sum, activeAgents)
+		})
+}
 
-			cardAttrs := []style.Attr{
-				style.Radius(12),
-				style.Background(p.Elevated),
-				style.BorderWidth(1),
-				style.BorderColor(p.LineStrong),
-				style.Overflow(style.Clip),
+func renderTaskHudCollapsedPill(p design.Palette, props AgentTaskListProps, sum TaskHudSummary, activeAgents, totalAgents int) {
+	myui.ButtonBase().
+		Label("chat-task-hud-pill").
+		Tooltip(locales.ChatTaskRadar()).
+		Style(style.Direction(style.Vertical), style.MinWidth(46), style.Align(style.Center), style.Gap(6), style.Padding(8), style.Radius(14), style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Line), style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 14, Color: p.Float}), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover), style.BorderColor(p.LineStrong))).
+		OnClick(func() {
+			if props.OnExpand != nil {
+				props.OnExpand()
+			}
+		}).
+		Children(func() {
+			if sum.PendingCount > 0 {
+				myui.Row().Label("chat-task-hud-pill-pending").Style(style.Align(style.Center), style.Gap(3), style.Padding(2, 6, 2, 6), style.Radius(99), style.Background(p.WarnSoft)).Children(func() {
+					design.Icon("warn", 11, p.WarnInk)
+					myui.Textf("%d", sum.PendingCount).Style(design.FontMono(), style.FontSize(10.5), style.FontWeight(design.FontWeightMedium), style.TextColor(p.WarnInk))
+				})
+			}
+			if sum.TodoTotal > 0 {
+				renderTaskHudPillTodoStat(p, sum)
+			}
+			if totalAgents > 0 {
+				renderTaskHudPillAgentStat(p, activeAgents, totalAgents)
+			}
+			if len(props.Issues) > 0 {
+				iss := props.Issues[0]
+				myui.Row().Style(style.Align(style.Center), style.Gap(3), style.Padding(1, 5, 1, 5), style.Radius(5), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
+					design.StatusDot(5, hudIssueColor(iss.Status, p))
+					myui.Textf("#%d", iss.Number).Style(design.FontMono(), style.FontSize(10), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
+				})
+			}
+			if len(props.EditedFiles) > 0 && sum.TodoTotal == 0 && totalAgents == 0 && len(props.Issues) == 0 {
+				myui.Row().Style(style.Align(style.Center), style.Gap(3)).Children(func() {
+					design.Icon("diff", 11, p.Muted)
+					myui.Textf("%d", len(props.EditedFiles)).Style(design.FontMono(), style.FontSize(10.5), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
+				})
+			}
+		})
+}
+
+func renderTaskHudPillTodoStat(p design.Palette, sum TaskHudSummary) {
+	icon, col := "partly", p.Muted
+	switch {
+	case sum.TodoFailed:
+		icon, col = "cross", p.Berry
+	case sum.TodoDone == sum.TodoTotal:
+		icon, col = "ticked", p.Leaf
+	case sum.TodoActive:
+		col = p.Water
+	}
+	myui.Row().Style(style.Align(style.Center), style.Gap(3)).Children(func() {
+		design.Icon(icon, 11, col)
+		myui.Textf("%d/%d", sum.TodoDone, sum.TodoTotal).Style(design.FontMono(), style.FontSize(10.5), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
+	})
+}
+
+func renderTaskHudPillAgentStat(p design.Palette, activeAgents, totalAgents int) {
+	txtCol := p.Muted
+	lbl := strconv.Itoa(totalAgents)
+	if activeAgents > 0 {
+		txtCol = p.Ink
+		lbl = fmt.Sprintf("%d/%d", activeAgents, totalAgents)
+	}
+	myui.Row().Style(style.Align(style.Center), style.Gap(3)).Children(func() {
+		if activeAgents > 0 {
+			waterPulseDot(5.5, true, p.Water)
+		} else {
+			design.StatusDot(5.5, p.Faint)
+		}
+		design.Icon("agents", 11, txtCol)
+		myui.Text(lbl).Style(design.FontMono(), style.FontSize(10.5), style.FontWeight(design.FontWeightRegular), style.TextColor(txtCol))
+	})
+}
+
+func renderTaskHudExpandedCard(p design.Palette, props AgentTaskListProps, sum TaskHudSummary, activeAgents int) {
+	cardAttrs := []style.Attr{
+		style.Radius(12),
+		style.Background(p.Elevated),
+		style.BorderWidth(1),
+		style.BorderColor(p.LineStrong),
+		style.Overflow(style.Clip),
+	}
+	if props.Inline {
+		cardAttrs = append(cardAttrs, style.Width(style.Percent(100)))
+	} else {
+		cardAttrs = append(cardAttrs, style.Width(252), style.MaxHeight(400), style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 24, Color: p.Float}))
+	}
+
+	myui.Column().
+		Label("chat-task-hud-card").
+		Style(cardAttrs...).
+		Children(func() {
+			renderTaskHudHeader(p, props, sum, activeAgents)
+			if sum.PendingCount > 0 {
+				renderTaskHudPendingBanner(p, props, sum.PendingCount)
 			}
 			if props.Inline {
-				cardAttrs = append(cardAttrs, style.Width(style.Percent(100)))
+				renderTaskHudBody(p, props)
 			} else {
-				cardAttrs = append(cardAttrs, style.Width(252), style.MaxHeight(400), style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 24, Color: p.Float}))
-			}
-
-			myui.Column().
-				Label("chat-task-hud-card").
-				Style(cardAttrs...).
-				Children(func() {
-					headerIcon, headerIconCol := "partly", p.Muted
-					if sum.TodoFailed {
-						headerIcon, headerIconCol = "cross", p.Berry
-					} else if sum.TodoTotal > 0 && sum.TodoDone == sum.TodoTotal {
-						headerIcon, headerIconCol = "ticked", p.Leaf
-					} else if sum.HasActiveWork && (props.Working || sum.TodoActive) {
-						headerIconCol = p.Water
-					}
-					myui.Row().
-						Style(style.Height(36), style.NoShrink(true), style.PaddingX(10), style.Gap(6), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Background(p.Side), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line)).
-						Children(func() {
-							myui.Row().Style(style.Align(style.Center), style.Gap(6), style.Grow(1), style.MinWidth(0)).Children(func() {
-								if sum.TodoActive || (sum.HasActiveWork && props.Working) {
-									waterPulseDot(6, true, p.Water)
-								} else {
-									design.Icon(headerIcon, 12, headerIconCol)
-								}
-								title := props.Title
-								if title == "" {
-									title = locales.ChatTaskRadar()
-									if sum.TodoTotal > 0 {
-										title = fmt.Sprintf("%s %d/%d", locales.ChatTasks(), sum.TodoDone, sum.TodoTotal)
-									}
-								}
-								design.Text(title, design.RoleHeading, p, style.SingleLine(true))
-								if activeAgents > 0 {
-									design.Tag(fmt.Sprintf("%d active", activeAgents), design.TagToneInfo, p)
-								}
-							})
-							if !props.Inline {
-								myui.Row().Style(style.Align(style.Center), style.Gap(2), style.NoShrink(true)).Children(func() {
-									design.IconToggleButton("pin", 11.5, locales.ChatPinHud(), props.Pinned, p).
-										Label("chat-task-hud-pin").
-										OnClick(func() {
-											if props.OnTogglePin != nil {
-												props.OnTogglePin()
-											}
-										})
-									design.CompactIconButton("close", locales.ChatCollapse(), design.CompactToneDefault, p).
-										Label("chat-task-hud-collapse").
-										OnClick(func() {
-											if props.OnCollapse != nil {
-												props.OnCollapse()
-											}
-										})
-								})
-							}
-						})
-
-					if sum.PendingCount > 0 {
-						pendingLabel := design.PickLocale(props.Zh, fmt.Sprintf("%d 项待你确认", sum.PendingCount), fmt.Sprintf("%d pending approval", sum.PendingCount))
-						myui.ButtonBase().
-							Label("chat-task-hud-pending").
-							Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.NoShrink(true), style.Padding(6, 10, 6, 10), style.Gap(6), style.Align(style.Center), style.Background(p.WarnSoft), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line), style.Cursor(style.CursorPointer)).
-							OnClick(func() {
-								if props.OnJumpToPending != nil {
-									props.OnJumpToPending()
-								}
-							}).
-							Children(func() {
-								design.Icon("warn", 12, p.WarnInk)
-								design.Text(pendingLabel, design.RoleCaption, p, style.TextColor(p.WarnInk), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
-								design.Icon("moveDown", 10, p.WarnInk)
-							})
-					}
-
-					if props.Inline {
-						renderTaskHudBody(p, props)
-					} else {
-						hudSV := design.ScrollContainer(p, func() {
-							renderTaskHudBody(p, props)
-						})
-						if props.ScrollState != nil {
-							hudSV.TrackScroll(props.ScrollState)
-						}
-						hudSV.Style(style.MaxHeight(296), style.MinHeight(0))
-					}
-
-					if props.Telemetry.ContextUsed > 0 {
-						ctxPct := min(100, max(0, props.Telemetry.ContextPct))
-						barCol := p.Accent
-						if ctxPct >= 90 {
-							barCol = p.Berry
-						} else if ctxPct >= 75 {
-							barCol = p.Wheat
-						}
-						myui.Row().
-							Style(style.Width(style.Percent(100)), style.NoShrink(true), style.Padding(7, 10, 7, 10), style.Gap(8), style.Align(style.Center), style.Background(p.Side), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line)).
-							Children(func() {
-								myui.Box().Style(style.Grow(1), style.MinWidth(40), style.Height(4), style.Radius(2), style.Background(p.Selected), style.Overflow(style.Clip)).Children(func() {
-									myui.Box().Style(style.Width(style.Percent(float32(max(2, ctxPct)))), style.Height(4), style.Background(barCol))
-								})
-								myui.Textf("%d%% · %s", ctxPct, design.FormatCompactTokens(props.Telemetry.ContextUsed)).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Muted), style.SingleLine(true))
-								if ctxPct >= 75 && props.SessionID != "" && props.OnCompactContext != nil {
-									myui.ButtonBase().
-										Label("chat-task-hud-compact").
-										Style(style.Padding(2, 6, 2, 6), style.Radius(4), style.Background(p.Hover), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Selected))).
-										OnClick(props.OnCompactContext).
-										Children(func() {
-											design.Text(locales.ChatCompactCompact(), design.RoleCaption, p, style.TextColor(p.Accent), style.SingleLine(true))
-										})
-								}
-							})
-					}
+				hudSV := design.ScrollContainer(p, func() {
+					renderTaskHudBody(p, props)
 				})
+				if props.ScrollState != nil {
+					hudSV.TrackScroll(props.ScrollState)
+				}
+				hudSV.Style(style.MaxHeight(296), style.MinHeight(0))
+			}
+			if props.Telemetry.ContextUsed > 0 {
+				renderTaskHudContextMeter(p, props)
+			}
+		})
+}
+
+func renderTaskHudHeader(p design.Palette, props AgentTaskListProps, sum TaskHudSummary, activeAgents int) {
+	headerIcon, headerIconCol := "partly", p.Muted
+	switch {
+	case sum.TodoFailed:
+		headerIcon, headerIconCol = "cross", p.Berry
+	case sum.TodoTotal > 0 && sum.TodoDone == sum.TodoTotal:
+		headerIcon, headerIconCol = "ticked", p.Leaf
+	case sum.HasActiveWork && (props.Working || sum.TodoActive):
+		headerIconCol = p.Water
+	}
+	title := props.Title
+	if title == "" {
+		title = locales.ChatTaskRadar()
+		if sum.TodoTotal > 0 {
+			title = fmt.Sprintf("%s %d/%d", locales.ChatTasks(), sum.TodoDone, sum.TodoTotal)
+		}
+	}
+
+	myui.Row().
+		Style(style.Height(36), style.NoShrink(true), style.PaddingX(10), style.Gap(6), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Background(p.Side), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line)).
+		Children(func() {
+			myui.Row().Style(style.Align(style.Center), style.Gap(6), style.Grow(1), style.MinWidth(0)).Children(func() {
+				if sum.TodoActive || (sum.HasActiveWork && props.Working) {
+					waterPulseDot(6, true, p.Water)
+				} else {
+					design.Icon(headerIcon, 12, headerIconCol)
+				}
+				design.Text(title, design.RoleHeading, p, style.SingleLine(true))
+				if activeAgents > 0 {
+					design.Tag(fmt.Sprintf("%d active", activeAgents), design.TagToneInfo, p)
+				}
+			})
+			if !props.Inline {
+				renderTaskHudHeaderActions(p, props)
+			}
+		})
+}
+
+func renderTaskHudHeaderActions(p design.Palette, props AgentTaskListProps) {
+	myui.Row().Style(style.Align(style.Center), style.Gap(2), style.NoShrink(true)).Children(func() {
+		design.IconToggleButton("pin", 11.5, locales.ChatPinHud(), props.Pinned, p).
+			Label("chat-task-hud-pin").
+			OnClick(func() {
+				if props.OnTogglePin != nil {
+					props.OnTogglePin()
+				}
+			})
+		design.CompactIconButton("close", locales.ChatCollapse(), design.CompactToneDefault, p).
+			Label("chat-task-hud-collapse").
+			OnClick(func() {
+				if props.OnCollapse != nil {
+					props.OnCollapse()
+				}
+			})
+	})
+}
+
+func renderTaskHudPendingBanner(p design.Palette, props AgentTaskListProps, pendingCount int) {
+	pendingLabel := design.PickLocale(props.Zh, fmt.Sprintf("%d 项待你确认", pendingCount), fmt.Sprintf("%d pending approval", pendingCount))
+	myui.ButtonBase().
+		Label("chat-task-hud-pending").
+		Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.NoShrink(true), style.Padding(6, 10, 6, 10), style.Gap(6), style.Align(style.Center), style.Background(p.WarnSoft), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line), style.Cursor(style.CursorPointer)).
+		OnClick(func() {
+			if props.OnJumpToPending != nil {
+				props.OnJumpToPending()
+			}
+		}).
+		Children(func() {
+			design.Icon("warn", 12, p.WarnInk)
+			design.Text(pendingLabel, design.RoleCaption, p, style.TextColor(p.WarnInk), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+			design.Icon("moveDown", 10, p.WarnInk)
+		})
+}
+
+func renderTaskHudContextMeter(p design.Palette, props AgentTaskListProps) {
+	ctxPct := min(100, max(0, props.Telemetry.ContextPct))
+	barCol := p.Accent
+	if ctxPct >= 90 {
+		barCol = p.Berry
+	} else if ctxPct >= 75 {
+		barCol = p.Wheat
+	}
+	myui.Row().
+		Style(style.Width(style.Percent(100)), style.NoShrink(true), style.Padding(7, 10, 7, 10), style.Gap(8), style.Align(style.Center), style.Background(p.Side), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line)).
+		Children(func() {
+			myui.Box().Style(style.Grow(1), style.MinWidth(40), style.Height(4), style.Radius(2), style.Background(p.Selected), style.Overflow(style.Clip)).Children(func() {
+				myui.Box().Style(style.Width(style.Percent(float32(max(2, ctxPct)))), style.Height(4), style.Background(barCol))
+			})
+			myui.Textf("%d%% · %s", ctxPct, design.FormatCompactTokens(props.Telemetry.ContextUsed)).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Muted), style.SingleLine(true))
+			if ctxPct >= 75 && props.SessionID != "" && props.OnCompactContext != nil {
+				myui.ButtonBase().
+					Label("chat-task-hud-compact").
+					Style(style.Padding(2, 6, 2, 6), style.Radius(4), style.Background(p.Hover), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Selected))).
+					OnClick(props.OnCompactContext).
+					Children(func() {
+						design.Text(locales.ChatCompactCompact(), design.RoleCaption, p, style.TextColor(p.Accent), style.SingleLine(true))
+					})
+			}
 		})
 }
 
 func renderTaskHudBody(p design.Palette, props AgentTaskListProps) {
 	myui.Column().Style(style.Padding(10), style.Gap(10), style.Width(style.Percent(100))).Children(func() {
-		if len(props.Issues) > 0 {
-			myui.Column().Label("chat-task-hud-issues").Style(style.Gap(4)).Children(func() {
-				renderHudHeader(p, design.PickLocale(props.Zh, "关联事项", "Related Issues"), len(props.Issues))
-				myui.Column().Style(style.Padding(4), style.Gap(2), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
-					for _, iss := range props.Issues[:min(3, len(props.Issues))] {
-						cur := iss
-						myui.ButtonBase().
-							Label(fmt.Sprintf("chat-task-hud-issue-%d", cur.Number)).
-							Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(6), style.Padding(3, 6, 3, 6), style.Radius(5), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
-							OnClick(func() {
-								if props.OnOpenIssue != nil {
-									props.OnOpenIssue(cur)
-								}
-							}).
-							Children(func() {
-								design.StatusDot(5.5, hudIssueColor(cur.Status, p))
-								myui.Textf("#%d", cur.Number).Style(design.FontMono(), style.FontSize(10.5), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink), style.SingleLine(true))
-								design.Text(TruncateRunes(cur.Title, 24), design.RoleCaption, p, style.TextColor(p.Muted), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
-								if cur.HasPR {
-									design.Tag("PR", design.TagToneNeutral, p)
-								}
-								if cur.OpenQuestions > 0 {
-									design.Tag(fmt.Sprintf("?%d", cur.OpenQuestions), design.TagToneNeutral, p)
-								}
-								if cur.OpenFindings > 0 {
-									design.Tag(fmt.Sprintf("!%d", cur.OpenFindings), design.TagToneNeutral, p)
-								}
-							})
-					}
-					if len(props.Issues) > 3 {
-						moreLbl := design.PickLocale(props.Zh, fmt.Sprintf("另有 %d 个事项", len(props.Issues)-3), fmt.Sprintf("+%d more", len(props.Issues)-3))
-						design.Text(moreLbl, design.RoleCaption, p, style.Padding(2, 6, 2, 6))
-					}
-				})
-			})
-		}
+		renderTaskHudIssues(p, props)
+		renderTaskHudTodos(p, props)
+		renderTaskHudSubagents(p, props)
+		renderTaskHudSwarm(p, props)
+		renderTaskHudEditedFiles(p, props)
+	})
+}
 
-		if props.Todos != nil && len(props.Todos.Steps) > 0 {
-			barCol := p.Water
-			if props.Summary.TodoFailed {
-				barCol = p.Berry
-			} else if props.Summary.TodoDone == props.Summary.TodoTotal {
-				barCol = p.Leaf
+func renderTaskHudIssues(p design.Palette, props AgentTaskListProps) {
+	if len(props.Issues) == 0 {
+		return
+	}
+	myui.Column().Label("chat-task-hud-issues").Style(style.Gap(4)).Children(func() {
+		renderHudHeader(p, design.PickLocale(props.Zh, "关联事项", "Related Issues"), len(props.Issues))
+		myui.Column().Style(style.Padding(4), style.Gap(2), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
+			for _, iss := range props.Issues[:min(3, len(props.Issues))] {
+				cur := iss
+				myui.ButtonBase().
+					Label(fmt.Sprintf("chat-task-hud-issue-%d", cur.Number)).
+					Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(6), style.Padding(3, 6, 3, 6), style.Radius(5), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
+					OnClick(func() {
+						if props.OnOpenIssue != nil {
+							props.OnOpenIssue(cur)
+						}
+					}).
+					Children(func() {
+						design.StatusDot(5.5, hudIssueColor(cur.Status, p))
+						myui.Textf("#%d", cur.Number).Style(design.FontMono(), style.FontSize(10.5), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink), style.SingleLine(true))
+						design.Text(TruncateRunes(cur.Title, 24), design.RoleCaption, p, style.TextColor(p.Muted), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+						if cur.HasPR {
+							design.Tag("PR", design.TagToneNeutral, p)
+						}
+						if cur.OpenQuestions > 0 {
+							design.Tag(fmt.Sprintf("?%d", cur.OpenQuestions), design.TagToneNeutral, p)
+						}
+						if cur.OpenFindings > 0 {
+							design.Tag(fmt.Sprintf("!%d", cur.OpenFindings), design.TagToneNeutral, p)
+						}
+					})
 			}
-			myui.Column().Style(style.Gap(4)).Children(func() {
-				myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.PaddingX(2)).Children(func() {
-					design.Text(design.PickLocale(props.Zh, "执行步骤", "Steps"), design.RoleCaption, p, style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
-					myui.Textf("%d/%d", props.Summary.TodoDone, props.Summary.TodoTotal).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Faint))
-				})
-				myui.Box().Style(style.Width(style.Percent(100)), style.Height(4), style.Radius(2), style.Background(p.Selected), style.Overflow(style.Clip)).Children(func() {
-					pct := max(4, min(100, props.Summary.TodoPct))
-					myui.Box().Style(style.Width(style.Percent(float32(pct))), style.Height(4), style.Background(barCol))
-				})
-				myui.Column().Style(style.Padding(7, 8, 5, 8), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
-					lastIdx := len(props.Todos.Steps) - 1
-					for idx, step := range props.Todos.Steps {
-						st := todoStatusToStepState(step.Status)
-						last := idx == lastIdx
-						txtCol := p.Ink
-						switch step.Status {
-						case "done", "completed":
-							txtCol = p.Muted
-						case "in_progress":
-							txtCol = p.Ink
+			if len(props.Issues) > 3 {
+				moreLbl := design.PickLocale(props.Zh, fmt.Sprintf("另有 %d 个事项", len(props.Issues)-3), fmt.Sprintf("+%d more", len(props.Issues)-3))
+				design.Text(moreLbl, design.RoleCaption, p, style.Padding(2, 6, 2, 6))
+			}
+		})
+	})
+}
+
+func renderTaskHudTodos(p design.Palette, props AgentTaskListProps) {
+	if props.Todos == nil || len(props.Todos.Steps) == 0 {
+		return
+	}
+	barCol := p.Water
+	if props.Summary.TodoFailed {
+		barCol = p.Berry
+	} else if props.Summary.TodoDone == props.Summary.TodoTotal {
+		barCol = p.Leaf
+	}
+	myui.Column().Style(style.Gap(4)).Children(func() {
+		myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.PaddingX(2)).Children(func() {
+			design.Text(design.PickLocale(props.Zh, "执行步骤", "Steps"), design.RoleCaption, p, style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
+			myui.Textf("%d/%d", props.Summary.TodoDone, props.Summary.TodoTotal).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Faint))
+		})
+		myui.Box().Style(style.Width(style.Percent(100)), style.Height(4), style.Radius(2), style.Background(p.Selected), style.Overflow(style.Clip)).Children(func() {
+			pct := max(4, min(100, props.Summary.TodoPct))
+			myui.Box().Style(style.Width(style.Percent(float32(pct))), style.Height(4), style.Background(barCol))
+		})
+		myui.Column().Style(style.Padding(7, 8, 5, 8), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
+			lastIdx := len(props.Todos.Steps) - 1
+			for idx, step := range props.Todos.Steps {
+				renderTaskHudStepRow(p, idx, step, idx == lastIdx)
+			}
+		})
+	})
+}
+
+func renderTaskHudStepRow(p design.Palette, idx int, step TodoItem, last bool) {
+	st := todoStatusToStepState(step.Status)
+	txtCol := p.Ink
+	switch step.Status {
+	case "done", "completed":
+		txtCol = p.Muted
+	case "failed":
+		txtCol = p.Berry
+	case "skipped":
+		txtCol = p.Faint
+	}
+	stepAttrs := []style.Attr{taskHudStepTextBaseStyle, style.TextColor(txtCol)}
+	if step.Status == "in_progress" {
+		stepAttrs = append(stepAttrs, style.FontWeight(design.FontWeightMedium))
+	}
+	if step.Status == "skipped" {
+		stepAttrs = append(stepAttrs, style.Strikethrough(true))
+	}
+	myui.Row().Label(fmt.Sprintf("chat-hud-step-%d", idx)).BaseStyle(taskHudStepRowStyle).Children(func() {
+		myui.Box().Style(style.Width(14), style.NoShrink(true)).Draw(func(pt *myui.Painter, r myui.Rect) {
+			if !last {
+				pt.Fill(myui.Rect{X: r.X + r.W*0.5 - 0.5, Y: r.Y + 15, W: 1, H: max(0, r.H-15)}, p.Line, 0)
+			}
+			drawWaterStepNode(pt, st, myui.Rect{X: r.X, Y: r.Y + 1, W: r.W, H: 14}, p)
+		})
+		myui.Box().Style(style.Grow(1), style.MinWidth(0), style.PaddingBottom(6)).Children(func() {
+			myui.Text(step.Title).Style(stepAttrs...)
+		})
+	})
+}
+
+func renderTaskHudSubagents(p design.Palette, props AgentTaskListProps) {
+	if len(props.Subagents) == 0 {
+		return
+	}
+	myui.Column().Style(style.Gap(4)).Children(func() {
+		renderHudHeader(p, design.PickLocale(props.Zh, "子代理", "Subagents"), len(props.Subagents))
+		myui.Column().Style(style.Padding(5, 8, 5, 8), style.Gap(4), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
+			for _, sub := range props.Subagents {
+				cur := sub
+				btn := myui.ButtonBase().Label(fmt.Sprintf("chat-task-hud-sub-%d", cur.Seq)).Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(6), style.Padding(3, 4, 3, 4), style.Radius(5), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover)))
+				if cur.ConversationID != "" && props.OnOpenSubagent != nil {
+					cid := cur.ConversationID
+					btn.OnClick(func() { props.OnOpenSubagent(cid) })
+				}
+				btn.Children(func() {
+					if cur.Status == "running" {
+						waterPulseDot(5.5, true, p.Water)
+					} else {
+						dot := p.Faint
+						switch cur.Status {
+						case "done":
+							dot = p.Leaf
 						case "failed":
-							txtCol = p.Berry
-						case "skipped":
-							txtCol = p.Faint
+							dot = p.Berry
 						}
-						stepAttrs := []style.Attr{taskHudStepTextBaseStyle, style.TextColor(txtCol)}
-						if step.Status == "in_progress" {
-							stepAttrs = append(stepAttrs, style.FontWeight(design.FontWeightMedium))
-						}
-						if step.Status == "skipped" {
-							stepAttrs = append(stepAttrs, style.Strikethrough(true))
-						}
-						myui.Row().Label(fmt.Sprintf("chat-hud-step-%d", idx)).BaseStyle(taskHudStepRowStyle).Children(func() {
-							myui.Box().Style(style.Width(14), style.NoShrink(true)).Draw(func(pt *myui.Painter, r myui.Rect) {
-								if !last {
-									pt.Fill(myui.Rect{X: r.X + r.W*0.5 - 0.5, Y: r.Y + 15, W: 1, H: max(0, r.H-15)}, p.Line, 0)
-								}
-								drawWaterStepNode(pt, st, myui.Rect{X: r.X, Y: r.Y + 1, W: r.W, H: 14}, p)
-							})
-							myui.Box().Style(style.Grow(1), style.MinWidth(0), style.PaddingBottom(6)).Children(func() {
-								myui.Text(step.Title).Style(stepAttrs...)
-							})
-						})
+						design.StatusDot(5.5, dot)
+					}
+					design.Text(TruncateRunes(cur.Title, 26), design.RoleCaption, p, style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+					if cur.StepCount > 0 {
+						myui.Textf("%d", cur.StepCount).Style(design.FontMono(), style.FontSize(10), style.TextColor(p.Faint), style.SingleLine(true))
 					}
 				})
-			})
-		}
+			}
+		})
+	})
+}
 
-		if len(props.Subagents) > 0 {
-			myui.Column().Style(style.Gap(4)).Children(func() {
-				renderHudHeader(p, design.PickLocale(props.Zh, "子代理", "Subagents"), len(props.Subagents))
-				myui.Column().Style(style.Padding(5, 8, 5, 8), style.Gap(4), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
-					for _, sub := range props.Subagents {
-						cur := sub
-						btn := myui.ButtonBase().Label(fmt.Sprintf("chat-task-hud-sub-%d", cur.Seq)).Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(6), style.Padding(3, 4, 3, 4), style.Radius(5), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover)))
-						if cur.ConversationID != "" && props.OnOpenSubagent != nil {
-							cid := cur.ConversationID
-							btn.OnClick(func() { props.OnOpenSubagent(cid) })
+func renderTaskHudSwarm(p design.Palette, props AgentTaskListProps) {
+	if props.Swarm == nil || len(props.Swarm.Members) == 0 {
+		return
+	}
+	myui.Column().Label("chat-task-hud-swarm").Style(style.Gap(4)).Children(func() {
+		renderHudHeader(p, design.PickLocale(props.Zh, "多代理协作", "Swarm"), len(props.Swarm.Members))
+		myui.Column().Style(style.Padding(4), style.Gap(2), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
+			for _, mem := range props.Swarm.Members[:min(5, len(props.Swarm.Members))] {
+				m := mem
+				myui.ButtonBase().
+					Label("chat-task-hud-swarm-"+m.Name).
+					Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(6), style.Padding(3, 6, 3, 6), style.Radius(5), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
+					OnClick(func() {
+						if props.OnInspectSwarm != nil {
+							props.OnInspectSwarm(m.Name)
 						}
-						btn.Children(func() {
-							if cur.Status == "running" {
-								waterPulseDot(5.5, true, p.Water)
-							} else {
-								dot := p.Faint
-								if cur.Status == "done" {
-									dot = p.Leaf
-								} else if cur.Status == "failed" {
-									dot = p.Berry
-								}
-								design.StatusDot(5.5, dot)
-							}
-							design.Text(TruncateRunes(cur.Title, 26), design.RoleCaption, p, style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
-							if cur.StepCount > 0 {
-								myui.Textf("%d", cur.StepCount).Style(design.FontMono(), style.FontSize(10), style.TextColor(p.Faint), style.SingleLine(true))
-							}
-						})
-					}
-				})
-			})
-		}
+					}).
+					Children(func() {
+						if m.State == "working" {
+							waterPulseDot(5.5, true, p.Water)
+						} else {
+							design.StatusDot(5.5, swarmDotColor(m.State, p))
+						}
+						design.Text(m.Name, design.RoleCode, p, style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+						design.Text(m.State, design.RoleCaption, p, style.SingleLine(true))
+					})
+			}
+		})
+	})
+}
 
-		if props.Swarm != nil && len(props.Swarm.Members) > 0 {
-			myui.Column().Label("chat-task-hud-swarm").Style(style.Gap(4)).Children(func() {
-				renderHudHeader(p, design.PickLocale(props.Zh, "多代理协作", "Swarm"), len(props.Swarm.Members))
-				myui.Column().Style(style.Padding(4), style.Gap(2), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
-					for _, mem := range props.Swarm.Members[:min(5, len(props.Swarm.Members))] {
-						m := mem
-						myui.ButtonBase().
-							Label("chat-task-hud-swarm-"+m.Name).
-							Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(6), style.Padding(3, 6, 3, 6), style.Radius(5), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
-							OnClick(func() {
-								if props.OnInspectSwarm != nil {
-									props.OnInspectSwarm(m.Name)
-								}
-							}).
-							Children(func() {
-								if m.State == "working" {
-									waterPulseDot(5.5, true, p.Water)
-								} else {
-									design.StatusDot(5.5, swarmDotColor(m.State, p))
-								}
-								design.Text(m.Name, design.RoleCode, p, style.Grow(1), style.MinWidth(0), style.SingleLine(true))
-								design.Text(m.State, design.RoleCaption, p, style.SingleLine(true))
-							})
-					}
-				})
-			})
-		}
-
-		if len(props.EditedFiles) > 0 {
-			visibleFiles := props.EditedFiles[:min(5, len(props.EditedFiles))]
-			hiddenCount := len(props.EditedFiles) - len(visibleFiles)
-			myui.Column().Label("chat-task-hud-files").Style(style.Gap(4)).Children(func() {
-				renderHudHeader(p, design.PickLocale(props.Zh, "修改文件", "Changed Files"), len(props.EditedFiles))
-				myui.Column().Style(style.Padding(4), style.Gap(2), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
-					for _, ef := range visibleFiles {
-						cur := ef
-						iconName := "file"
+func renderTaskHudEditedFiles(p design.Palette, props AgentTaskListProps) {
+	if len(props.EditedFiles) == 0 {
+		return
+	}
+	visibleFiles := props.EditedFiles[:min(5, len(props.EditedFiles))]
+	hiddenCount := len(props.EditedFiles) - len(visibleFiles)
+	myui.Column().Label("chat-task-hud-files").Style(style.Gap(4)).Children(func() {
+		renderHudHeader(p, design.PickLocale(props.Zh, "修改文件", "Changed Files"), len(props.EditedFiles))
+		myui.Column().Style(style.Padding(4), style.Gap(2), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
+			for _, ef := range visibleFiles {
+				cur := ef
+				iconName := "file"
+				if cur.Added > 0 || cur.Removed > 0 {
+					iconName = "diff"
+				}
+				myui.ButtonBase().
+					Label("chat-task-hud-file-"+cur.Path).
+					Tooltip(cur.Path).
+					BaseStyle(taskHudFileChipRowStyle, style.Hover(style.Background(p.Hover))).
+					OnClick(func() {
+						if props.OnOpenFile != nil {
+							props.OnOpenFile(cur.Path)
+						}
+					}).
+					Children(func() {
+						design.Icon(iconName, 11, p.Muted)
+						myui.Text(TruncateRunes(filepath.Base(cur.Path), 22)).Style(style.Grow(1), style.MinWidth(0), design.FontMono(), style.FontSize(10.5), style.TextColor(p.Ink), style.SingleLine(true))
 						if cur.Added > 0 || cur.Removed > 0 {
-							iconName = "diff"
-						}
-						myui.ButtonBase().
-							Label("chat-task-hud-file-"+cur.Path).
-							Tooltip(cur.Path).
-							BaseStyle(taskHudFileChipRowStyle, style.Hover(style.Background(p.Hover))).
-							OnClick(func() {
-								if props.OnOpenFile != nil {
-									props.OnOpenFile(cur.Path)
+							myui.Row().Style(style.Gap(4), style.NoShrink(true)).Children(func() {
+								if cur.Added > 0 {
+									myui.Textf("+%d", cur.Added).Style(design.FontMono(), style.FontSize(10), style.FontWeight(design.FontWeightRegular), style.TextColor(p.OkInk))
 								}
-							}).
-							Children(func() {
-								design.Icon(iconName, 11, p.Muted)
-								myui.Text(TruncateRunes(filepath.Base(cur.Path), 22)).Style(style.Grow(1), style.MinWidth(0), design.FontMono(), style.FontSize(10.5), style.TextColor(p.Ink), style.SingleLine(true))
-								if cur.Added > 0 || cur.Removed > 0 {
-									myui.Row().Style(style.Gap(4), style.NoShrink(true)).Children(func() {
-										if cur.Added > 0 {
-											myui.Textf("+%d", cur.Added).Style(design.FontMono(), style.FontSize(10), style.FontWeight(design.FontWeightRegular), style.TextColor(p.OkInk))
-										}
-										if cur.Removed > 0 {
-											myui.Textf("−%d", cur.Removed).Style(design.FontMono(), style.FontSize(10), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Berry))
-										}
-									})
+								if cur.Removed > 0 {
+									myui.Textf("−%d", cur.Removed).Style(design.FontMono(), style.FontSize(10), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Berry))
 								}
 							})
-					}
-					if hiddenCount > 0 {
-						moreLbl := design.PickLocale(props.Zh, fmt.Sprintf("另有 %d 个文件", hiddenCount), fmt.Sprintf("+%d more", hiddenCount))
-						design.Text(moreLbl, design.RoleCaption, p, style.Padding(2, 6, 2, 6))
-					}
-				})
-			})
-		}
+						}
+					})
+			}
+			if hiddenCount > 0 {
+				moreLbl := design.PickLocale(props.Zh, fmt.Sprintf("另有 %d 个文件", hiddenCount), fmt.Sprintf("+%d more", hiddenCount))
+				design.Text(moreLbl, design.RoleCaption, p, style.Padding(2, 6, 2, 6))
+			}
+		})
 	})
 }

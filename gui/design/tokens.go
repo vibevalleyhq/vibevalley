@@ -1,7 +1,3 @@
-// Package components provides VibeValley's Tier 1 zero-business-dependency native GPU UI primitives
-// built on github.com/egoist/mygo/ui and github.com/egoist/mygo/style (v1.0.0-beta.6):
-// design tokens, typography, 114 vector icons, LayerStack, FrameArena, retained text layout cache,
-// and foundational interactive controls.
 package design
 
 import (
@@ -391,25 +387,25 @@ var LightPalette = Palette{
 	InlineCode:       hexRGB(0xf3f1ee),
 	Line:             hexRGBA(0x1c1917, 0x14),
 	LineStrong:       hexRGBA(0x1c1917, 0x24),
-	Focus:            hexRGB(0x74a046),
+	Focus:            hexRGB(0x779174),
 	Ink:              hexRGB(0x1c1917),
 	Muted:            hexRGB(0x5e5852),
 	Faint:            hexRGB(0x716a64),
 	Bark:             hexRGB(0x5e5852),
 	BarkDark:         hexRGB(0x2f1f13),
 	PaperCream:       hexRGB(0xfffaf0),
-	Accent:           hexRGB(0x4d7a2a),
-	AccentHover:      hexRGB(0x426a22),
+	Accent:           hexRGB(0x587255),
+	AccentHover:      hexRGB(0x4a6248),
 	OnAccent:         hexRGB(0xfcfcfb),
-	Leaf:             hexRGB(0x74a046),
+	Leaf:             hexRGB(0x6a8567),
 	Wheat:            hexRGB(0xe5a93c),
 	Berry:            hexRGB(0xa83a2c),
 	Water:            hexRGB(0x2c6aa3),
 	Link:             hexRGB(0x1c1917),
 	Idle:             hexRGB(0xaca59e),
 	ToggleOff:        hexRGB(0x7d7871),
-	OkSoft:           hexRGB(0xe8f0de),
-	OkInk:            hexRGB(0x3b6125),
+	OkSoft:           hexRGB(0xedf1ec),
+	OkInk:            hexRGB(0x455e43),
 	BadSoft:          hexRGB(0xf8e4e0),
 	WarnSoft:         hexRGB(0xfbf0d9),
 	WarnInk:          hexRGB(0x94531f),
@@ -424,11 +420,11 @@ var LightPalette = Palette{
 	Float:            hexRGBA(0x1c1917, 0x24),
 	Raise:            hexRGBA(0x1c1917, 0x14),
 	ShellBorder:      hexRGB(0xe6e4e0),
-	AddedBg:          hexRGB(0xe8f0de),
+	AddedBg:          hexRGB(0xedf1ec),
 	RemovedBg:        hexRGB(0xf8e4e0),
 	MatchBg:          hexRGB(0xfbf0d9),
 	PeerPalette: [4]style.Color{
-		hexRGB(0x4d7a2a), hexRGB(0x2c6aa3), hexRGB(0x94531f), hexRGB(0x7e42b8),
+		hexRGB(0x587255), hexRGB(0x2c6aa3), hexRGB(0x94531f), hexRGB(0x7e42b8),
 	},
 	Syntax: [16]style.Color{
 		hexRGB(0xa83a2c), hexRGB(0x7e42b8), hexRGB(0x94531f), hexRGB(0x1c1917),
@@ -472,25 +468,25 @@ var DarkPalette = Palette{
 	InlineCode:       hexRGB(0x262421),
 	Line:             hexRGBA(0xecebe8, 0x1f),
 	LineStrong:       hexRGBA(0xecebe8, 0x33),
-	Focus:            hexRGB(0x8dbb5c),
+	Focus:            hexRGB(0x9bb597),
 	Ink:              hexRGB(0xecebe8),
 	Muted:            hexRGB(0xb0aba4),
 	Faint:            hexRGB(0x928c85),
 	Bark:             hexRGB(0xb0aba4),
 	BarkDark:         hexRGB(0x2f1f13),
 	PaperCream:       hexRGB(0xfffaf0),
-	Accent:           hexRGB(0x7fae4f),
-	AccentHover:      hexRGB(0x8dbb5c),
+	Accent:           hexRGB(0x8ba687),
+	AccentHover:      hexRGB(0x9bb597),
 	OnAccent:         hexRGB(0x191816),
-	Leaf:             hexRGB(0x8dbb5c),
+	Leaf:             hexRGB(0x8fa98b),
 	Wheat:            hexRGB(0xe5a93c),
 	Berry:            hexRGB(0xe88272),
 	Water:            hexRGB(0x6aa6dc),
 	Link:             hexRGB(0xecebe8),
 	Idle:             hexRGB(0x75706a),
 	ToggleOff:        hexRGB(0x75706a),
-	OkSoft:           hexRGB(0x253819),
-	OkInk:            hexRGB(0xb4d98c),
+	OkSoft:           hexRGB(0x222921),
+	OkInk:            hexRGB(0xafc4ac),
 	BadSoft:          hexRGB(0x3d211c),
 	WarnSoft:         hexRGB(0x382b16),
 	WarnInk:          hexRGB(0xe6ac67),
@@ -505,11 +501,11 @@ var DarkPalette = Palette{
 	Float:            hexRGBA(0x000000, 0x66),
 	Raise:            hexRGBA(0x000000, 0x59),
 	ShellBorder:      hexRGB(0x34312d),
-	AddedBg:          hexRGB(0x253819),
+	AddedBg:          hexRGB(0x222921),
 	RemovedBg:        hexRGB(0x3d211c),
 	MatchBg:          hexRGB(0x382b16),
 	PeerPalette: [4]style.Color{
-		hexRGB(0x9ac56d), hexRGB(0x8bc0ed), hexRGB(0xf0be63), hexRGB(0xc9a7eb),
+		hexRGB(0x9bb597), hexRGB(0x8bc0ed), hexRGB(0xf0be63), hexRGB(0xc9a7eb),
 	},
 	Syntax: [16]style.Color{
 		hexRGB(0xc9a7eb), hexRGB(0x6aa6dc), hexRGB(0xf0be63), hexRGB(0xecebe8),
@@ -690,4 +686,183 @@ func ApplyTheme(p Palette) {
 	if MotionDisabled() {
 		c.DisableAnimations()
 	}
+}
+
+// TextRole identifies a semantic typography slot in the Papertrails design system.
+// Every text element in pages and components should choose a role instead of
+// assembling ad-hoc Font/FontSize/FontWeight/TextColor tuples.
+type TextRole uint8
+
+const (
+	// RoleBody is the default 13px regular text for UI copy, nav items, form labels, and list rows.
+	RoleBody TextRole = iota
+	// RolePageTitle is the 24px semibold page-level display title.
+	RolePageTitle
+	// RoleTitle is the 16px medium dialog, drawer, or main panel title.
+	RoleTitle
+	// RoleHeading is the 13px medium card, section, or toolbar heading.
+	RoleHeading
+	// RoleMuted is the 12px regular secondary text for hints, subtitles, and descriptions.
+	RoleMuted
+	// RoleCaption is the 11px regular faint text for section overlines, timestamps, and metadata.
+	RoleCaption
+	// RoleCode is the 12px regular monospace text for inline code, paths, and identifiers.
+	RoleCode
+	// RoleMetric is the 20px semibold tabular-numeral readout for KPI values.
+	RoleMetric
+)
+
+// TextAttrs returns the canonical style attributes for a semantic TextRole.
+func TextAttrs(role TextRole, p Palette) []style.Attr {
+	switch role {
+	case RolePageTitle:
+		return []style.Attr{
+			style.Font(DefaultTypography.Sans),
+			style.FontSize(DefaultTypography.Size2XL.Size),
+			style.LineHeight(DefaultTypography.Size2XL.LineHeight),
+			style.FontWeight(FontWeightSemibold),
+			style.TextColor(p.Ink),
+		}
+	case RoleTitle:
+		return []style.Attr{
+			style.Font(DefaultTypography.Sans),
+			style.FontSize(DefaultTypography.SizeLG.Size),
+			style.LineHeight(DefaultTypography.SizeLG.LineHeight),
+			style.FontWeight(FontWeightMedium),
+			style.TextColor(p.Ink),
+		}
+	case RoleHeading:
+		return []style.Attr{
+			style.Font(DefaultTypography.Sans),
+			style.FontSize(DefaultTypography.SizeSM.Size),
+			style.FontWeight(FontWeightMedium),
+			style.TextColor(p.Ink),
+		}
+	case RoleMuted:
+		return []style.Attr{
+			style.Font(DefaultTypography.Sans),
+			style.FontSize(DefaultTypography.SizeXS.Size),
+			style.FontWeight(FontWeightRegular),
+			style.TextColor(p.Muted),
+		}
+	case RoleCaption:
+		return []style.Attr{
+			style.Font(DefaultTypography.Sans),
+			style.FontSize(DefaultTypography.Size2XS.Size),
+			style.FontWeight(FontWeightRegular),
+			style.TextColor(p.Faint),
+		}
+	case RoleCode:
+		return []style.Attr{
+			style.Font(DefaultTypography.Mono),
+			style.FontSize(DefaultTypography.SizeXS.Size),
+			style.FontWeight(FontWeightRegular),
+			style.TextColor(p.Ink),
+		}
+	case RoleMetric:
+		return []style.Attr{
+			style.Font(DefaultTypography.Sans),
+			style.FontSize(DefaultTypography.SizeXL.Size),
+			style.FontWeight(FontWeightSemibold),
+			style.FontFeatures("tnum"),
+			style.TextColor(p.Ink),
+		}
+	default: // RoleBody
+		return []style.Attr{
+			style.Font(DefaultTypography.Sans),
+			style.FontSize(DefaultTypography.SizeSM.Size),
+			style.FontWeight(FontWeightRegular),
+			style.TextColor(p.Ink),
+		}
+	}
+}
+
+// Text renders a semantic Papertrails text element. Optional extra attributes
+// are appended after the role defaults to allow targeted overrides (color, layout, alignment).
+func Text(s string, role TextRole, p Palette, extra ...style.Attr) myui.Element {
+	attrs := TextAttrs(role, p)
+	if len(extra) > 0 {
+		attrs = append(attrs, extra...)
+	}
+	return myui.Text(s).Style(attrs...)
+}
+
+// Ellipsis renders a single-line ellipsis-truncated semantic text element.
+func Ellipsis(s string, role TextRole, p Palette, extra ...style.Attr) myui.Element {
+	attrs := TextAttrs(role, p)
+	if len(extra) > 0 {
+		attrs = append(attrs, extra...)
+	}
+	return EllipsisText(s, attrs...)
+}
+
+// FontSans returns the canonical sans-serif font-family style attribute from DefaultTypography.
+func FontSans() style.Attr { return style.Font(DefaultTypography.Sans) }
+
+// FontMono returns the canonical monospace font-family style attribute from DefaultTypography.
+func FontMono() style.Attr { return style.Font(DefaultTypography.Mono) }
+
+// FontTerminalMono returns the canonical terminal monospace font-family style attribute.
+func FontTerminalMono() style.Attr { return style.Font(DefaultTypography.TerminalMono) }
+
+// Environment bundles per-window shared UI resources (active theme palette, dismissible layer stack,
+// per-frame scratch arena, and retained text layout cache).
+type Environment struct {
+	Palette     Palette
+	Layers      *LayerStack
+	Arena       *FrameArena
+	LayoutCache *LayoutCache
+}
+
+// NewEnvironment creates a default window Environment for light or dark mode.
+func NewEnvironment(dark bool) *Environment {
+	return &Environment{
+		Palette:     PaletteForMode(dark),
+		Layers:      NewLayerStack(),
+		Arena:       NewFrameArena(),
+		LayoutCache: NewLayoutCache(1024, 16*1024*1024),
+	}
+}
+
+// BeginFrame applies the environment palette/animation policy and resets the per-frame arena.
+func (e *Environment) BeginFrame() {
+	if e.Arena != nil {
+		e.Arena.Reset()
+	}
+	ApplyTheme(e.Palette)
+}
+
+// SetDark switches between VibeValley's LightPalette and DarkPalette.
+func (e *Environment) SetDark(dark bool) {
+	e.Palette = PaletteForMode(dark)
+}
+
+// OnKeyOutsideText attaches a key handler to el that fires fn only when mods+key
+// match AND keyboard focus is NOT currently in a text-editing element.
+// Unlike Element.OnShortcut (which unconditionally returns true and causes macOS
+// Cocoa to drop printable characters like '/' and '?'), this returns false while
+// editing text so normal typing and IME composition are never swallowed.
+func OnKeyOutsideText(el myui.Element, mods myui.Modifiers, key myui.Key, fn func()) myui.Element {
+	return OnKeyOutsideTextIf(el, mods, key, nil, fn)
+}
+
+// OnKeyOutsideTextIf behaves like OnKeyOutsideText with an optional extraSkip
+// predicate (for example, a component's own IsInputFocused signal).
+func OnKeyOutsideTextIf(el myui.Element, mods myui.Modifiers, key myui.Key, extraSkip func() bool, fn func()) myui.Element {
+	return el.OnKey(func(k myui.KeyEvent) bool {
+		if k.Mods != mods || k.Key != key {
+			return false
+		}
+		if c := myui.Current(); c != nil && c.FocusTakesText() {
+			return false
+		}
+		if extraSkip != nil && extraSkip() {
+			return false
+		}
+		if fn != nil {
+			fn()
+			return true
+		}
+		return false
+	})
 }

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -279,7 +280,7 @@ func TestOptimisticLockingCASAndHooksRollback(t *testing.T) {
 	_, _, _, err = db.RunTxWithEvents[struct{}, string](ctx, svc.Pool(), db.TxOptions{MaxAttempts: 1}, func(tx *db.Tx, ev *db.EventCollector[string]) (struct{}, error) {
 		tx.OnCommit(func() { hookLog = append(hookLog, "should-not-run") })
 		ev.Emit("rolled-back-event")
-		return struct{}{}, fmt.Errorf("intentional rollback")
+		return struct{}{}, errors.New("intentional rollback")
 	})
 	if err == nil || len(hookLog) != 0 {
 		t.Fatalf("expected rollback to discard hooks, err=%v hookLog=%v", err, hookLog)
@@ -346,14 +347,14 @@ func TestIssueCommentsActivitiesAndSessionOwnerSpine(t *testing.T) {
 	c1, ins1, err := svc.Issue.CreateComment(ctx, NewIssueComment{
 		ID: "ic_1", IssueID: "i1", Author: protocol.ActorRefSelfUser(),
 		Body: "first comment", Mentions: []protocol.ActorRef{protocol.ActorRefAgent("coder")},
-		SendKey: strPtr("k1"), CreatedAt: 100,
+		SendKey: new("k1"), CreatedAt: 100,
 	})
 	if err != nil || !ins1 || c1.Id != "ic_1" {
 		t.Fatalf("CreateComment c1: (%+v, %v, %v)", c1, ins1, err)
 	}
 	dup, insDup, err := svc.Issue.CreateComment(ctx, NewIssueComment{
 		ID: "ic_dup", IssueID: "i1", Author: protocol.ActorRefSelfUser(),
-		Body: "ignored", SendKey: strPtr("k1"), CreatedAt: 150,
+		Body: "ignored", SendKey: new("k1"), CreatedAt: 150,
 	})
 	if err != nil || insDup || dup.Id != "ic_1" {
 		t.Fatalf("CreateComment idempotent replay: (%+v, %v, %v)", dup, insDup, err)
@@ -366,7 +367,7 @@ func TestIssueCommentsActivitiesAndSessionOwnerSpine(t *testing.T) {
 		ID: "ic_3", IssueID: "i1", Author: protocol.ActorRefSelfUser(), Body: "third", CreatedAt: 300,
 	})
 	_, _, _ = svc.Issue.CreateComment(ctx, NewIssueComment{
-		ID: "ic_other", IssueID: "i2", Author: protocol.ActorRefSelfUser(), Body: "other", SendKey: strPtr("k1"), CreatedAt: 250,
+		ID: "ic_other", IssueID: "i2", Author: protocol.ActorRefSelfUser(), Body: "other", SendKey: new("k1"), CreatedAt: 250,
 	})
 	lim2 := 2
 	latest2, err := svc.Issue.ListComments(ctx, "i1", &lim2, nil)
@@ -480,13 +481,13 @@ func TestChannelFTSDeliveriesAndNoteLifecycle(t *testing.T) {
 	if f, img := metaAttachmentFlags(nil); f || img {
 		t.Fatalf("nil meta should be false,false")
 	}
-	if f, img := metaAttachmentFlags(strPtr(`{"attachments":[]}`)); f || img {
+	if f, img := metaAttachmentFlags(new(`{"attachments":[]}`)); f || img {
 		t.Fatalf("empty attachments should be false,false")
 	}
-	if f, img := metaAttachmentFlags(strPtr(`{"attachments":[{"type":"application/pdf"}]}`)); !f || img {
+	if f, img := metaAttachmentFlags(new(`{"attachments":[{"type":"application/pdf"}]}`)); !f || img {
 		t.Fatalf("pdf attachment should be true,false")
 	}
-	if f, img := metaAttachmentFlags(strPtr(`{"attachments":[{"type":"image/png"}]}`)); !f || !img {
+	if f, img := metaAttachmentFlags(new(`{"attachments":[{"type":"image/png"}]}`)); !f || !img {
 		t.Fatalf("png attachment should be true,true")
 	}
 
@@ -501,7 +502,7 @@ func TestChannelFTSDeliveriesAndNoteLifecycle(t *testing.T) {
 	num, err := svc.Channel.InsertMessageInTx(ctx, tx, NewMessage{
 		ID: "m1", ChannelID: "ch-1", Sender: "user:self", SenderKind: protocol.ActorKindUser,
 		SenderName: "User", Kind: protocol.MessageKindChat,
-		Body: "Check https://example.com about quantum widgets", Meta: strPtr(`{"attachments":[{"type":"image/png"}]}`),
+		Body: "Check https://example.com about quantum widgets", Meta: new(`{"attachments":[{"type":"image/png"}]}`),
 		At: 200, Revision: 1,
 	})
 	if err != nil || num != 1 {
@@ -541,7 +542,7 @@ func TestChannelFTSDeliveriesAndNoteLifecycle(t *testing.T) {
 		t.Fatalf("CreateNoteCommit(n-root): %v", err)
 	}
 	err = svc.CreateNoteCommit(ctx, NoteCreateCommit{
-		Note:        NewNote{ID: "n-child", Title: "Child", NoteType: protocol.NoteTypeDoc, ParentID: strPtr("n-root"), InTree: true, ByID: "user:self", ByName: "User", Version: 1, CreatedAt: 110},
+		Note:        NewNote{ID: "n-child", Title: "Child", NoteType: protocol.NoteTypeDoc, ParentID: new("n-root"), InTree: true, ByID: "user:self", ByName: "User", Version: 1, CreatedAt: 110},
 		Version:     NewVersion{NoteID: "n-child", Version: 1, StorageID: "st-2", Size: 10, Note: "init", ByID: "user:self", ByName: "User", CreatedAt: 110},
 		DocSnapshot: []byte("snap-2"), Actor: "user:self", Paths: []string{"structure/doc.json"}, At: 110,
 	})
@@ -551,7 +552,7 @@ func TestChannelFTSDeliveriesAndNoteLifecycle(t *testing.T) {
 	// Moving n-root under n-child must be refused (cycle).
 	if err := svc.UpdateNoteMeta(ctx, NoteMetaUpdate{
 		NoteID:    "n-root",
-		TreeOrder: &NoteTreeOrderUpdate{ParentID: strPtr("n-child"), SortOrder: 1},
+		TreeOrder: &NoteTreeOrderUpdate{ParentID: new("n-child"), SortOrder: 1},
 		At:        200,
 	}); !IsRefused(err) {
 		t.Fatalf("expected cycle refusal, got %v", err)
@@ -595,7 +596,7 @@ func TestDomainsRemotePullMediaStorageMemoryOutboxMailbox(t *testing.T) {
 	pr, err := svc.Pull.Upsert(ctx, UpsertPullInput{
 		Platform: protocol.PublishPlatformGithub, Repo: "org/repo", Number: 42,
 		URL: "https://github.com/org/repo/pull/42", Branch: "feat", Base: "main",
-		State: protocol.PullRequestStateOpen, IssueID: strPtr("i1"), At: 100,
+		State: protocol.PullRequestStateOpen, IssueID: new("i1"), At: 100,
 	})
 	if err != nil || pr.Number != 42 {
 		t.Fatalf("Pull.Upsert: %+v err=%v", pr, err)
@@ -625,7 +626,7 @@ func TestDomainsRemotePullMediaStorageMemoryOutboxMailbox(t *testing.T) {
 		t.Fatalf("KeepLibraryItem: %v", err)
 	}
 	imgKind := protocol.LibraryFileKindImage
-	libItems, err := svc.Media.ListLibraryItems(ctx, protocol.LibraryListRequest{Type: &imgKind, Text: strPtr("sunset")}, 10)
+	libItems, err := svc.Media.ListLibraryItems(ctx, protocol.LibraryListRequest{Type: &imgKind, Text: new("sunset")}, 10)
 	if err != nil || len(libItems) != 1 || libItems[0].Attachment.Id != "att-img" {
 		t.Fatalf("ListLibraryItems FTS: %+v err=%v", libItems, err)
 	}
@@ -682,7 +683,7 @@ func TestDomainsRemotePullMediaStorageMemoryOutboxMailbox(t *testing.T) {
 	if err != nil || nextMB == nil || nextMB.ID != mb.ID || nextMB.Status != MailboxStatusClaimed {
 		t.Fatalf("ClaimNextMailbox: %+v err=%v", nextMB, err)
 	}
-	if err := svc.Session.SettleMailbox(ctx, mb.ID, true, strPtr("done"), 120); err != nil {
+	if err := svc.Session.SettleMailbox(ctx, mb.ID, true, new("done"), 120); err != nil {
 		t.Fatalf("SettleMailbox: %v", err)
 	}
 }

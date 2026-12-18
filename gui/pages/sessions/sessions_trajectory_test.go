@@ -187,7 +187,7 @@ func TestSessionsTrajectoryProjectionWaterfallAndInspector(t *testing.T) {
 		},
 	}
 
-	pg, _, stub, tt := newSeededSessionsHarness(t, []protocol.SessionView{sess}, func(op string, payload json.RawMessage) (bridge.CallReply, error) {
+	pg, s, stub, tt := newSeededSessionsHarness(t, []protocol.SessionView{sess}, func(op string, payload json.RawMessage) (bridge.CallReply, error) {
 		switch op {
 		case protocol.EndpointSessionEventList.Op():
 			var in protocol.SessionEventListInput
@@ -271,17 +271,17 @@ func TestSessionsTrajectoryProjectionWaterfallAndInspector(t *testing.T) {
 		t.Fatalf("expected 1 session.childTranscript call, got %d", len(calls))
 	}
 
-	// Clicking open file from inspector switches to Files tab with resolved path.
+	// Clicking open file from inspector opens the resolved path in the split viewer.
 	if err := tt.Click("trajectory-inspector-open-file"); err != nil {
 		t.Fatalf("click trajectory-inspector-open-file: %v", err)
 	}
 	tt.Frame()
 	pg.mu.RLock()
-	gotTab := pg.SessionTab
+	gotMode := pg.SplitMode
 	gotPath := pg.ViewerFilePath
 	pg.mu.RUnlock()
-	if gotTab != "files" {
-		t.Fatalf("expected SessionTab=files after open-file, got %q", gotTab)
+	if gotMode != "viewer" || !s.SplitPaneOpen {
+		t.Fatalf("expected split viewer open after open-file, got mode=%q open=%v", gotMode, s.SplitPaneOpen)
 	}
 	if gotPath != "/tmp/vibevalley/main.go" {
 		t.Fatalf("expected ViewerFilePath=/tmp/vibevalley/main.go, got %q", gotPath)
@@ -406,16 +406,17 @@ func TestSessionsSidebarScopesSortGroupingAndOlderToggle(t *testing.T) {
 	costLow := protocol.JsNumber(0.5)
 	costHigh := protocol.JsNumber(9.9)
 	list := make([]protocol.SessionView, 0, 11)
-	for i := 0; i < 11; i++ {
+	for i := range 11 {
 		repo := repoA
 		if i%2 == 1 {
 			repo = repoB
 		}
 		phase := protocol.PhaseKindDone
 		cost := &costLow
-		if i == 0 {
+		switch i {
+		case 0:
 			phase = protocol.PhaseKindWorking
-		} else if i == 1 {
+		case 1:
 			phase = protocol.PhaseKindFailed
 			cost = &costHigh
 		}

@@ -3,8 +3,8 @@ package genui
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"math"
 	"slices"
@@ -282,7 +282,7 @@ func (v StateValue) MarshalJSON() ([]byte, error) {
 		return []byte("false"), nil
 	case ValueNumber:
 		if math.IsNaN(v.Number) || math.IsInf(v.Number, 0) {
-			return nil, fmt.Errorf("cannot serialize non-finite number in StateValue")
+			return nil, errors.New("cannot serialize non-finite number in StateValue")
 		}
 		n := normalizeZero(v.Number)
 		if math.Trunc(n) == n && n >= -9007199254740992.0 && n <= 9007199254740992.0 {
@@ -382,7 +382,7 @@ func decodeStateValueFromToken(dec *json.Decoder, tok json.Token) (StateValue, e
 				return StateValue{}, err
 			}
 			if end != json.Delim(']') {
-				return StateValue{}, fmt.Errorf("expected closing ']'")
+				return StateValue{}, errors.New("expected closing ']'")
 			}
 			return ListValue(items), nil
 		case '{':
@@ -394,7 +394,7 @@ func decodeStateValueFromToken(dec *json.Decoder, tok json.Token) (StateValue, e
 				}
 				key, ok := kTok.(string)
 				if !ok {
-					return StateValue{}, fmt.Errorf("expected string key in object")
+					return StateValue{}, errors.New("expected string key in object")
 				}
 				val, err := decodeStateValue(dec)
 				if err != nil {
@@ -407,7 +407,7 @@ func decodeStateValueFromToken(dec *json.Decoder, tok json.Token) (StateValue, e
 				return StateValue{}, err
 			}
 			if end != json.Delim('}') {
-				return StateValue{}, fmt.Errorf("expected closing '}'")
+				return StateValue{}, errors.New("expected closing '}'")
 			}
 			return RecordValue(entries), nil
 		default:
@@ -778,14 +778,4 @@ func formatDuration(seconds float64) string {
 		return fmt.Sprintf("%s%dm %ds", sign, minutes, secs)
 	}
 	return fmt.Sprintf("%s%dm", sign, minutes)
-}
-
-func ensureEOF(dec *json.Decoder) error {
-	if _, err := dec.Token(); err != io.EOF {
-		if err == nil {
-			return fmt.Errorf("unexpected trailing JSON token")
-		}
-		return err
-	}
-	return nil
 }

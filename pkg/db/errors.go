@@ -4,7 +4,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
+
+	sqlite "modernc.org/sqlite"
 )
 
 // Sentinel errors for pkg/db operations.
@@ -32,7 +35,7 @@ func (e *EngineError) Error() string {
 	if e.Cause != nil {
 		return fmt.Sprintf("db engine error: %s: %v", e.Msg, e.Cause)
 	}
-	return fmt.Sprintf("db engine error: %s", e.Msg)
+	return "db engine error: " + e.Msg
 }
 
 func (e *EngineError) Unwrap() error { return e.Cause }
@@ -49,7 +52,7 @@ type RevisionConflictError struct {
 func (e *RevisionConflictError) Error() string {
 	actual := "none"
 	if e.Actual != nil {
-		actual = fmt.Sprintf("%d", *e.Actual)
+		actual = strconv.FormatInt(*e.Actual, 10)
 	}
 	if e.ID != "" {
 		return fmt.Sprintf("%s %s revision conflict: expected %d, actual %s", e.Table, e.ID, e.Expected, actual)
@@ -118,14 +121,8 @@ func IsNotFound(err error) bool {
 
 // IsRevisionConflict reports whether err is a RevisionConflictError.
 func IsRevisionConflict(err error) bool {
-	var rc *RevisionConflictError
-	return errors.As(err, &rc)
-}
-
-// sqliteCodeProvider matches modernc.org/sqlite.Error without hard-coupling error checks.
-type sqliteCodeProvider interface {
-	error
-	Code() int
+	_, ok := errors.AsType[*RevisionConflictError](err)
+	return ok
 }
 
 const (
@@ -141,7 +138,7 @@ func IsUniqueViolation(err error) bool {
 	if err == nil {
 		return false
 	}
-	if sq, ok := errors.AsType[sqliteCodeProvider](err); ok {
+	if sq, ok := errors.AsType[*sqlite.Error](err); ok {
 		code := sq.Code()
 		if code == sqliteConstraintUnique || code == sqliteConstraintPrimaryKey {
 			return true
@@ -157,7 +154,7 @@ func IsForeignKeyViolation(err error) bool {
 	if err == nil {
 		return false
 	}
-	if sq, ok := errors.AsType[sqliteCodeProvider](err); ok && sq.Code() == sqliteConstraintForeignKey {
+	if sq, ok := errors.AsType[*sqlite.Error](err); ok && sq.Code() == sqliteConstraintForeignKey {
 		return true
 	}
 	msg := strings.ToLower(err.Error())
@@ -169,7 +166,7 @@ func IsBusyOrLocked(err error) bool {
 	if err == nil {
 		return false
 	}
-	if sq, ok := errors.AsType[sqliteCodeProvider](err); ok {
+	if sq, ok := errors.AsType[*sqlite.Error](err); ok {
 		base := sq.Code() & 0xff
 		if base == sqliteBusy || base == sqliteLocked {
 			return true

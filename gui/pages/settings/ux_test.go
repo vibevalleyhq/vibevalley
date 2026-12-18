@@ -150,7 +150,7 @@ func TestSetupUXSettingsSearchAndMcpUndoAndUpdatesEnv(t *testing.T) {
 	tester.Frame()
 
 	pg.ux.settingsSearch.Set("未投递清理")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Click("settings-search-result-outbox"); err != nil {
 		t.Fatalf("click settings-search-result-outbox: %v", err)
@@ -164,7 +164,7 @@ func TestSetupUXSettingsSearchAndMcpUndoAndUpdatesEnv(t *testing.T) {
 	}
 
 	sh.Navigate("/settings/updates")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if _, ok := tester.Find("settings-update-env-badges"); !ok {
 		t.Fatalf("expected settings-update-env-badges on updates page")

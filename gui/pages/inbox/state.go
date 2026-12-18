@@ -108,8 +108,6 @@ func (pg *Page) isItemRead(id string) bool {
 	return pg.readSet[id]
 }
 
-func uxText(s *shell.Shell, zh, en string) string { return s.Text(zh, en) }
-
 // Batch actions use the same filtered snapshot and count the toolbar displays.
 func (pg *Page) markRead(s *shell.Shell, items []protocol.InboxItem) {
 	pg.mu.Lock()
@@ -125,7 +123,7 @@ func (pg *Page) markRead(s *shell.Shell, items []protocol.InboxItem) {
 	if len(changed) == 0 {
 		return
 	}
-	title := fmt.Sprintf(uxText(s, "已将 %d 条通知标为已读", "Marked %d notifications as read"), len(changed))
+	title := fmt.Sprintf(s.Text("已将 %d 条通知标为已读", "Marked %d notifications as read"), len(changed))
 	s.NotifyUndo(title, "", "", 6*time.Second, func() {
 		pg.mu.Lock()
 		for _, id := range changed {
@@ -229,11 +227,11 @@ func (pg *Page) archive(s *shell.Shell, items []protocol.InboxItem, nextFocus st
 	pg.mu.Unlock()
 
 	timeout := 5 * time.Second
-	title := uxText(s, "已归档 1 条通知", "Archived 1 notification")
+	title := s.Text("已归档 1 条通知", "Archived 1 notification")
 	if all {
 		timeout = 6 * time.Second
-		title = uxText(s, fmt.Sprintf("已归档 %d 条通知", len(prevRead)), fmt.Sprintf("Archived %d notifications", len(prevRead)))
-		detail = uxText(s, "撤销可恢复本次归档的通知", "Undo to restore these notifications")
+		title = s.Text(fmt.Sprintf("已归档 %d 条通知", len(prevRead)), fmt.Sprintf("Archived %d notifications", len(prevRead)))
+		detail = s.Text("撤销可恢复本次归档的通知", "Undo to restore these notifications")
 	}
 	s.NotifyUndo(title, detail, "", timeout, func() {
 		pg.mu.Lock()
@@ -407,7 +405,7 @@ func (pg *Page) SendInlineReply(s *shell.Shell, item protocol.InboxItem, text st
 		reply.sending = false
 		active := ux.replyingID == item.Id
 		if err != nil {
-			reply.problem = uxText(s, "未确认发送成功，可重试。", "Delivery unconfirmed. Try again.") + " " + err.Error()
+			reply.problem = s.Text("未确认发送成功，可重试。", "Delivery unconfirmed. Try again.") + " " + err.Error()
 		} else {
 			pg.readSet[item.Id] = true
 			delete(ux.replies, item.Id)
@@ -417,16 +415,16 @@ func (pg *Page) SendInlineReply(s *shell.Shell, item protocol.InboxItem, text st
 		}
 		pg.mu.Unlock()
 		if err == nil {
-			s.NotifyInfo(uxText(s, "回复已发送", "Reply sent"), "")
+			s.NotifyInfo(s.Text("回复已发送", "Reply sent"), "")
 		} else if !active {
-			s.NotifyError(uxText(s, "回复发送失败，已保留草稿", "Reply failed. Draft saved."), err)
+			s.NotifyError(s.Text("回复发送失败，已保留草稿", "Reply failed. Draft saved."), err)
 		}
 		pg.bumpLocalAndBadge(s)
 	}
 	if chat {
-		s.RunRPCAsync("inbox-reply", 10*time.Second, protocol.EndpointChannelMessageSend.Op(), protocol.SayRequest{Id: item.Target.Chat.Channel, Text: trimmed, SendKey: &key}, done)
+		s.RunServerAction("inbox-reply", 10*time.Second, protocol.EndpointChannelMessageSend.Op(), protocol.SayRequest{Id: item.Target.Chat.Channel, Text: trimmed, SendKey: &key}, done)
 	} else {
-		s.RunRPCAsync("inbox-comment", 10*time.Second, protocol.EndpointIssueCommentCreate.Op(), protocol.IssueCommentCreateInput{Id: item.Target.Issue.Id, Text: trimmed, SendKey: &key}, done)
+		s.RunServerAction("inbox-comment", 10*time.Second, protocol.EndpointIssueCommentCreate.Op(), protocol.IssueCommentCreateInput{Id: item.Target.Issue.Id, Text: trimmed, SendKey: &key}, done)
 	}
 	pg.mu.RLock()
 	defer pg.mu.RUnlock()

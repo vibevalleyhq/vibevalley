@@ -3,18 +3,20 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"vibevalley.dev/vibevalley/assets"
+	agentprofile "vibevalley.dev/vibevalley/internal/agent/profile"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/server/servertest"
@@ -22,14 +24,6 @@ import (
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/pkg/core"
 )
-
-type runtimePresetsAsset struct {
-	DefaultSettings protocol.RuntimeSettings           `json:"defaultSettings"`
-	FallbackPreset  protocol.RuntimePreset             `json:"fallbackPreset"`
-	RuntimePresets  []protocol.RuntimePreset           `json:"runtimePresets"`
-	RuntimeSupport  map[string]protocol.RuntimeSupport `json:"runtimeSupport"`
-	RuntimeIDs      []string                           `json:"runtimeIds"`
-}
 
 type templateAgentJSON struct {
 	ID          string                     `json:"id"`
@@ -66,7 +60,7 @@ type Deps struct {
 	Tasks          *core.TaskGroup
 	Feed           *feed.StateFeed
 	FakeRuntime    *servertest.FakeRuntime
-	LiveRuntime    LiveRuntimePort
+	LiveRuntime    *LiveRuntime
 	RemoteMachines func() []protocol.Machine
 	MCPURL         func() string
 	SyncSlices     feed.SyncFunc
@@ -88,11 +82,10 @@ type Service struct {
 	feed        *feed.StateFeed
 	syncSlices  feed.SyncFunc
 	fakeRuntime *servertest.FakeRuntime
-	liveRuntime LiveRuntimePort
+	liveRuntime *LiveRuntime
 	mcpURL      func() string
 	startedAt   int64
 
-	presets         runtimePresetsAsset
 	runtimeSettings map[string]protocol.RuntimeSettings
 	probeCache      map[string]protocol.RuntimeInfo
 	probedAll       bool
@@ -143,7 +136,7 @@ func (a *Service) RefreshVivianStatus(hasKey bool) {
 	a.mu.Lock()
 	live := a.liveRuntime
 	fake := a.fakeRuntime
-	settings := a.presets.DefaultSettings
+	settings := agentprofile.LoadRuntimePresets("zh").DefaultSettings
 	if saved, ok := a.runtimeSettings["vivian"]; ok {
 		settings = saved
 	}
@@ -168,8 +161,8 @@ func (a *Service) RefreshVivianStatus(hasKey bool) {
 	a.probeCache["vivian"] = info
 	a.mu.Unlock()
 
-	if bumper, ok := live.(interface{ BumpCredentialGen() uint64 }); ok {
-		bumper.BumpCredentialGen()
+	if live != nil && live.BumpCredentialGen != nil {
+		live.BumpCredentialGen()
 	}
 
 	if live == nil || fake != nil || a.tasks == nil {
@@ -219,7 +212,6 @@ func Open(ctx context.Context, deps Deps) *Service {
 		},
 		addedTemplates: make(map[string]protocol.AgentTemplate),
 	}
-	svc.loadPresets()
 	svc.loadRuntimeSettings()
 	svc.loadMcpState()
 	svc.loadAddedTemplates()
@@ -239,26 +231,9 @@ func (a *Service) notifySlices(ctx context.Context, mask protocol.SliceMask) {
 	a.syncSlices.Sync(ctx, mask)
 }
 
-func (a *Service) loadPresets() {
-	if p, err := assets.ReadServerJSON[runtimePresetsAsset]("agent/presets.json"); err == nil {
-		a.presets = p
-		return
-	}
-	a.presets = runtimePresetsAsset{
-		DefaultSettings: protocol.RuntimeSettings{Enabled: true, Env: map[string]string{}},
-		RuntimeSupport:  map[string]protocol.RuntimeSupport{},
-		RuntimeIDs:      []string{"claude", "codex", "vivian"},
-	}
-}
-
-func (a *Service) agentsDir() string    { return filepath.Join(a.home, "agents") }
 func (a *Service) skillsDir() string    { return filepath.Join(a.home, "skills") }
 func (a *Service) templatesDir() string { return filepath.Join(a.home, "templates") }
 func (a *Service) evalsDir() string     { return filepath.Join(a.home, "evals") }
-func (a *Service) runtimeSettingsPath() string {
-	return filepath.Join(a.home, "runtime-settings.json")
-}
-func (a *Service) mcpStatePath() string { return filepath.Join(a.home, "mcp-hosts.json") }
 
 func (a *Service) loadRuntimeSettings() {
 	if a.kvRepo == nil {
@@ -303,17 +278,6 @@ func (a *Service) loadMcpState() {
 		}
 		a.mcpState = st
 	}
-}
-
-func (a *Service) saveMcpStateLocked() error {
-	if a.kvRepo == nil {
-		return nil
-	}
-	b, err := json.Marshal(a.mcpState)
-	if err != nil {
-		return err
-	}
-	return a.kvRepo.Put(context.Background(), "agent", "mcp-hosts", string(b), a.nowMS())
 }
 
 func (a *Service) loadAddedTemplates() {
@@ -367,7 +331,7 @@ func (a *Service) listAgents(ctx context.Context) []protocol.Agent {
 			out = append(out, ag)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Id < out[j].Id })
+	slices.SortFunc(out, func(a, b protocol.Agent) int { return cmp.Compare(a.Id, b.Id) })
 	return out
 }
 
@@ -400,7 +364,7 @@ func (a *Service) saveAgentLocked(ag protocol.Agent) error {
 }
 
 func normalizeAgentDefaults(ag *protocol.Agent) {
-	if ag.Role == "" {
+	if ag.Role == "" || ag.Role == protocol.AgentRoleOrchestrator {
 		ag.Role = protocol.AgentRoleWorker
 	}
 	if ag.Mode == "" {

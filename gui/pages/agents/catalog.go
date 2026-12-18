@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,11 +19,8 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func renderAgentCreateCard(s *shell.Shell, p design.Palette, st *Page, role string, chosenRuntime string, runtimes []protocol.RuntimeInfo) {
+func renderAgentCreateCard(s *shell.Shell, p design.Palette, st *Page, chosenRuntime string, runtimes []protocol.RuntimeInfo) {
 	title := locales.AgentsNewWorkerTeammate()
-	if role == "orchestrator" {
-		title = locales.AgentsNewOrchestrator2()
-	}
 	myui.Column().
 		Label("agent-create-card").
 		Style(
@@ -39,9 +37,9 @@ func renderAgentCreateCard(s *shell.Shell, p design.Palette, st *Page, role stri
 				design.Text(title, design.RoleHeading, p)
 				design.IconButton("close", locales.AgentsCancelCreate(), false, p).OnClick(func() {
 					st.mu.Lock()
-					st.createRole = ""
+					st.createOpen = false
 					st.mu.Unlock()
-					s.Bump()
+					s.MarkDirty()
 				})
 			})
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(10)).Children(func() {
@@ -55,7 +53,7 @@ func renderAgentCreateCard(s *shell.Shell, p design.Palette, st *Page, role stri
 				design.Text(locales.AgentsNameRequired(), design.RoleMuted, p, style.TextColor(p.WarnInk)).Label("agent-create-required")
 			})
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-				if role == "worker" && len(runtimes) > 0 {
+				if len(runtimes) > 0 {
 					opts := make([]design.SegmentedOption, 0, min(len(runtimes), 5))
 					for i := range min(len(runtimes), 5) {
 						rt := runtimes[i]
@@ -65,7 +63,7 @@ func renderAgentCreateCard(s *shell.Shell, p design.Palette, st *Page, role stri
 						st.mu.Lock()
 						st.createRuntime = next
 						st.mu.Unlock()
-						s.Bump()
+						s.MarkDirty()
 					}, p)
 				} else {
 					myui.Box()
@@ -76,8 +74,8 @@ func renderAgentCreateCard(s *shell.Shell, p design.Palette, st *Page, role stri
 						return
 					}
 					duty := strings.TrimSpace(st.createDuty.Peek())
-					createNewAgent(s, st, role, name, duty, chosenRuntime)
-					s.Bump()
+					createNewAgent(s, st, name, duty, chosenRuntime)
+					s.MarkDirty()
 				})
 			})
 		})
@@ -94,19 +92,21 @@ func renderTemplatesGallerySection(
 	runtimes []protocol.RuntimeInfo,
 ) {
 	toggleText := locales.AgentsShowTemplates()
-	toggleIcon := "next"
+	toggleIcon := "chevronRight"
 	if expanded {
 		toggleText = locales.AgentsHideTemplates()
-		toggleIcon = "collapse"
+		toggleIcon = "chevronDown"
 	}
 
 	myui.Column().
 		Label("agents-templates-gallery").
 		Style(
 			style.Width(style.Percent(100)),
-			style.PaddingTop(20),
+			style.Padding(18),
 			style.Gap(14),
-			style.BorderWidth(1, 0, 0, 0),
+			style.Radius(12),
+			style.Background(p.Elevated),
+			style.BorderWidth(1),
 			style.BorderColor(p.Line),
 		).
 		Children(func() {
@@ -114,13 +114,13 @@ func renderTemplatesGallerySection(
 				myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
 					myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 						design.Text(locales.AgentsReadyToUseTemplates(), design.RoleHeading, p)
-						design.CountPill(fmt.Sprintf("%d", len(matched)), false, p)
+						design.CountPill(strconv.Itoa(len(matched)), false, p)
 					})
 					design.Text(locales.AgentsPickATemplateBy(), design.RoleMuted, p)
 				})
 
 				myui.ButtonBase().
-					Label("Toggle Templates Gallery").
+					Label("Close Templates Gallery").
 					Style(
 						style.Direction(style.Horizontal),
 						style.Height(26),
@@ -136,7 +136,7 @@ func renderTemplatesGallerySection(
 						st.mu.Lock()
 						st.templatesOpen = !st.templatesOpen
 						st.mu.Unlock()
-						s.Bump()
+						s.MarkDirty()
 					}).
 					Children(func() {
 						design.Icon(toggleIcon, 11.5, p.Muted)
@@ -158,12 +158,11 @@ func renderTemplatesGallerySection(
 				{ID: string(protocol.TemplateCategoryEngineering), Label: locales.AgentsEngineering(), TestLabel: "Tpl Engineering", Count: counts[protocol.TemplateCategoryEngineering]},
 				{ID: string(protocol.TemplateCategoryProduct), Label: locales.AgentsProduct(), TestLabel: "Tpl Product", Count: counts[protocol.TemplateCategoryProduct]},
 				{ID: string(protocol.TemplateCategoryResearch), Label: locales.AgentsResearch(), TestLabel: "Tpl Research", Count: counts[protocol.TemplateCategoryResearch]},
-				{ID: string(protocol.TemplateCategoryOrchestration), Label: locales.AgentsOrchestration(), TestLabel: "Tpl Orchestration", Count: counts[protocol.TemplateCategoryOrchestration]},
 			}, category, func(next string) {
 				st.mu.Lock()
 				st.templateCategory = next
 				st.mu.Unlock()
-				s.Bump()
+				s.MarkDirty()
 			}, p)
 
 			// 3-column template card rows
@@ -183,12 +182,8 @@ func renderTemplatesGallerySection(
 }
 
 func renderTemplateCard(s *shell.Shell, p design.Palette, st *Page, tpl protocol.AgentTemplate, runtimes []protocol.RuntimeInfo) {
-	roleLabel := locales.AgentsWorker()
 	avatarHint := "avatar-" + tpl.Id
-	if tpl.Role == protocol.AgentRoleOrchestrator {
-		roleLabel = locales.AgentsOrchestrator()
-		avatarHint = "avatar-orchestrator"
-	} else if tpl.Look.Avatar != nil && *tpl.Look.Avatar != "" {
+	if tpl.Look.Avatar != nil && *tpl.Look.Avatar != "" {
 		avatarHint = *tpl.Look.Avatar
 	}
 	targetRuntime := tpl.Runtime
@@ -214,12 +209,7 @@ func renderTemplateCard(s *shell.Shell, p design.Palette, st *Page, tpl protocol
 				myui.Row().Style(style.Align(style.Center), style.Gap(10)).Children(func() {
 					design.AgentAvatar(tpl.Name, avatarHint, 34, p)
 					myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-						myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-							design.Text(tpl.Name, design.RoleHeading, p, style.SingleLine(true))
-							myui.Box().Style(style.Radius(999), style.Background(p.Hover), style.PaddingX(6), style.PaddingY(1)).Children(func() {
-								design.Text(roleLabel, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
-							})
-						})
+						design.Text(tpl.Name, design.RoleHeading, p, style.SingleLine(true))
 						if tpl.Style != nil && *tpl.Style != "" {
 							design.Text(*tpl.Style, design.RoleCaption, p, style.SingleLine(true))
 						}
@@ -256,7 +246,7 @@ func renderTemplateCard(s *shell.Shell, p design.Palette, st *Page, tpl protocol
 					).
 					OnClick(func() {
 						adoptAgentTemplate(s, st, tplCopy, targetRuntime)
-						s.Bump()
+						s.MarkDirty()
 					}).
 					Children(func() {
 						design.Text(locales.AgentsCreateDirect(), design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
@@ -272,20 +262,9 @@ func renderAgentCodeMono(code string, p design.Palette) {
 	design.Text(code, design.RoleCode, p, style.TextColor(p.Muted), style.SingleLine(true))
 }
 
-func renderAgentModeLabel(s *shell.Shell, mode protocol.AgentExecutionMode, p design.Palette) {
-	label := locales.AgentsManaged()
-	if mode == protocol.AgentExecutionModeExternal {
-		label = locales.AgentsExternal()
-	}
-	design.Text(label, design.RoleCaption, p, style.SingleLine(true))
-}
-
 func agentAvatarHint(ag protocol.Agent) string {
 	if ag.Look.Avatar != nil && *ag.Look.Avatar != "" {
 		return *ag.Look.Avatar
-	}
-	if ag.Role == protocol.AgentRoleOrchestrator {
-		return "avatar-orchestrator"
 	}
 	switch strings.ToLower(ag.Runtime) {
 	case "claude":
@@ -295,7 +274,7 @@ func agentAvatarHint(ag protocol.Agent) string {
 	case "opencode":
 		return "avatar-fullstack"
 	case "vivian":
-		return "avatar-designer"
+		return "avatar-orchestrator"
 	case "grok", "dsh":
 		return "avatar-backend"
 	case "kimi":
@@ -343,9 +322,7 @@ func CapabilityLabels(zh bool, ag protocol.Agent) []CapabilityTag {
 			break
 		}
 	}
-	if ag.Role == protocol.AgentRoleOrchestrator {
-		add("任务规划与派发", "Plans & delegates", design.TagToneWait)
-	} else if readOnly {
+	if readOnly {
 		add("仅只读审查", "Read-only review", design.TagToneInfo)
 	} else {
 		add("可改代码", "Can edit code", design.TagToneOk)
@@ -409,12 +386,9 @@ func (st *Page) adoptTemplateOptimistic(s *shell.Shell, tpl protocol.AgentTempla
 	}
 	n := len(st.agents) + 1
 	code := fmt.Sprintf("W-%02d", n)
-	if tpl.Role == protocol.AgentRoleOrchestrator {
-		code = fmt.Sprintf("O-%02d", n)
-	}
 	tempID := fmt.Sprintf("installing-%s-%d", tpl.Id, n)
 	placeholder := protocol.Agent{
-		Id: tempID, Code: code, Name: tpl.Name, Role: tpl.Role, Mode: protocol.AgentExecutionModeManaged,
+		Id: tempID, Code: code, Name: tpl.Name, Role: protocol.AgentRoleWorker, Mode: protocol.AgentExecutionModeManaged,
 		Duty: tpl.Duty, Enabled: true, Runtime: runtimeID, Tags: slices.Clone(tpl.Tags), Look: tpl.Look,
 	}
 	st.agents = append(st.agents, placeholder)
@@ -422,12 +396,12 @@ func (st *Page) adoptTemplateOptimistic(s *shell.Shell, tpl protocol.AgentTempla
 	st.mu.Unlock()
 
 	req := protocol.AgentTemplateInstallInput{Id: tpl.Id}
-	if tpl.Role != protocol.AgentRoleOrchestrator && runtimeID != "" {
+	if runtimeID != "" {
 		rtCopy := runtimeID
 		req.Runtime = &rtCopy
 	}
 	complete := func(ctx context.Context) {
-		final, err := shell.CallRPC[protocol.Agent](ctx, s, protocol.EndpointAgentTemplateInstall, req)
+		final, err := shell.CallServer[protocol.Agent](ctx, s, protocol.EndpointAgentTemplateInstall, req)
 		st.mu.Lock()
 		delete(st.installingAgentIDs, tempID)
 		delete(st.installingTemplates, tpl.Id)
@@ -458,8 +432,8 @@ func (st *Page) adoptTemplateOptimistic(s *shell.Shell, tpl protocol.AgentTempla
 		}
 	}
 	if platform.IsAppRunning() && s != nil {
-		s.Bump()
-		s.RunAsync("agent-template-adopt-"+tpl.Id, complete)
+		s.MarkDirty()
+		s.RunBackground("agent-template-adopt-"+tpl.Id, complete)
 		return
 	}
 	complete(context.Background())
@@ -501,14 +475,14 @@ func restoreDeletedAgentFromJSON(s *shell.Shell, st *Page, cachedJSON []byte) {
 			s.Store.Catalog.UpsertAgent(restored)
 		}
 		if s != nil {
-			s.Bump()
+			s.MarkDirty()
 		}
 	}
 	if s == nil || s.Bridge == nil {
 		applyRestore(ag)
 		return
 	}
-	shell.CallRPCAsync(s, "agent-restore-"+ag.Id, 10*time.Second, protocol.EndpointAgentCreate, ag, func(got protocol.Agent, err error) {
+	shell.RequestServer(s, "agent-restore-"+ag.Id, 10*time.Second, protocol.EndpointAgentCreate, ag, func(got protocol.Agent, err error) {
 		if err == nil && got.Id != "" {
 			ag = got
 		}

@@ -3,6 +3,7 @@ package genui
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 )
@@ -74,7 +75,7 @@ func (v ValueExpr) MarshalJSON() ([]byte, error) {
 func (v *ValueExpr) UnmarshalJSON(data []byte) error {
 	trimmed := bytes.TrimSpace(data)
 	if len(trimmed) == 0 {
-		return fmt.Errorf("empty ValueExpr")
+		return errors.New("empty ValueExpr")
 	}
 	switch trimmed[0] {
 	case 'n':
@@ -106,10 +107,10 @@ func (v *ValueExpr) UnmarshalJSON(data []byte) error {
 			return err
 		}
 		if len(raw) == 0 {
-			return fmt.Errorf("empty ValueExpr object")
+			return errors.New("empty ValueExpr object")
 		}
 		if len(raw) > 1 {
-			return fmt.Errorf("unexpected extra key in ValueExpr")
+			return errors.New("unexpected extra key in ValueExpr")
 		}
 		for k, val := range raw {
 			switch k {
@@ -144,12 +145,12 @@ func (v *ValueExpr) UnmarshalJSON(data []byte) error {
 			return err
 		}
 		if math.IsNaN(num) || math.IsInf(num, 0) {
-			return fmt.Errorf("non-finite number in ValueExpr")
+			return errors.New("non-finite number in ValueExpr")
 		}
 		*v = LiteralValueExpr(MustNumberValue(num))
 		return nil
 	}
-	return fmt.Errorf("invalid ValueExpr JSON")
+	return errors.New("invalid ValueExpr JSON")
 }
 
 func containsUnescapedInterpolation(s string) bool {
@@ -338,8 +339,12 @@ type CategoryBinding struct {
 }
 
 func StaticCategories(items []TextExpr) CategoryBinding { return CategoryBinding{Static: items} }
-func ExprCategories(expr string) CategoryBinding        { return CategoryBinding{IsExpr: true, Expr: ExprSource(expr)} }
-func (c CategoryBinding) MarshalJSON() ([]byte, error)  { return marshalBinding(c.IsExpr, c.Expr, c.Static) }
+func ExprCategories(expr string) CategoryBinding {
+	return CategoryBinding{IsExpr: true, Expr: ExprSource(expr)}
+}
+func (c CategoryBinding) MarshalJSON() ([]byte, error) {
+	return marshalBinding(c.IsExpr, c.Expr, c.Static)
+}
 func (c *CategoryBinding) UnmarshalJSON(data []byte) error {
 	isExpr, expr, static, err := unmarshalBinding[TextExpr](data, "CategoryBinding")
 	if err != nil {
@@ -356,7 +361,9 @@ type SeriesValuesBinding struct {
 	Expr   ExprSource
 }
 
-func StaticSeriesValues(values []*float64) SeriesValuesBinding { return SeriesValuesBinding{Static: values} }
+func StaticSeriesValues(values []*float64) SeriesValuesBinding {
+	return SeriesValuesBinding{Static: values}
+}
 func ExprSeriesValues(expr string) SeriesValuesBinding {
 	return SeriesValuesBinding{IsExpr: true, Expr: ExprSource(expr)}
 }
@@ -371,7 +378,7 @@ func (s *SeriesValuesBinding) UnmarshalJSON(data []byte) error {
 	for i, v := range vals {
 		if v != nil {
 			if math.IsNaN(*v) || math.IsInf(*v, 0) {
-				return fmt.Errorf("non-finite number in chart series")
+				return errors.New("non-finite number in chart series")
 			}
 			n := normalizeZero(*v)
 			vals[i] = &n

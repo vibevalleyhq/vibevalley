@@ -41,11 +41,11 @@ func TestEmptyMediaConnectionChanges(t *testing.T) {
 	tt.Frame()
 	check(true)
 	b.SetStatus(bridge.ConnFailed, "offline")
-	sh.Bump()
+	sh.MarkDirty()
 	tt.Frame()
 	check(true)
 	b.SetStatus(bridge.ConnReady, "")
-	sh.Bump()
+	sh.MarkDirty()
 	tt.Frame()
 	check(false)
 	if err := tt.Click(locales.MediaCreateMedia()); err != nil {

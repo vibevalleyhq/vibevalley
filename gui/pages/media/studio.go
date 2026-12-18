@@ -26,7 +26,7 @@ func (pg *Page) openStudio(s *shell.Shell, kind string) {
 	pg.StudioOpen = true
 	pg.mu.Unlock()
 	pg.studioKind.Set(kind)
-	pg.bump(s)
+	pg.markViewDirty(s)
 }
 
 type studioTask struct {
@@ -94,7 +94,7 @@ func (pg *Page) renderInputs(p design.Palette, s *shell.Shell, task studioTask) 
 		field(locales.MediaDesignInstructions(), "media-instruction", pg.instruction)
 	}
 	if task.voice || task.kind == "design" {
-		design.ActionButtonWithIcon("call", locales.MediaVerifyMoss(), design.ButtonGhost, p).OnClick(func() {
+		design.ActionButtonWithIcon("plug", locales.MediaVerifyMoss(), design.ButtonGhost, p).OnClick(func() {
 			pg.callOp(s, protocol.EndpointVoiceMossVerify.Op(), nil, locales.MediaMossVoiceVerificationRequested())
 		})
 	}
@@ -183,7 +183,7 @@ func (d studioDraft) valid(t studioTask) bool {
 
 func (pg *Page) create(s *shell.Shell, d studioDraft) {
 	pg.busy.Set(true)
-	s.RunAsync("media-create", func(ctx context.Context) {
+	s.RunBackground("media-create", func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 		defer cancel()
 		msg, err := pg.submitDraft(ctx, s, d)
@@ -228,7 +228,7 @@ func (pg *Page) submitDraft(ctx context.Context, s *shell.Shell, d studioDraft) 
 	var binding *protocol.ProviderBinding
 	var revision int64
 	if d.kind != "adopt" {
-		status, err := shell.CallRPC[protocol.ProviderStatus](ctx, s, protocol.EndpointProviderGet, nil)
+		status, err := shell.CallServer[protocol.ProviderStatus](ctx, s, protocol.EndpointProviderGet, nil)
 		if err != nil {
 			return "", err
 		}
@@ -260,13 +260,13 @@ func (pg *Page) submitDraft(ctx context.Context, s *shell.Shell, d studioDraft) 
 		if ref := librarySource(d.path); ref.Attachment != nil {
 			attachment = *ref.Attachment
 		} else {
-			file, err := shell.CallRPC[protocol.Attachment](ctx, s, protocol.EndpointAttachmentImportPath, protocol.AttachmentImportPathInput{Path: d.path})
+			file, err := shell.CallServer[protocol.Attachment](ctx, s, protocol.EndpointAttachmentImportPath, protocol.AttachmentImportPathInput{Path: d.path})
 			if err != nil || file.Id == "" {
 				return locales.MediaInvalidSource(), errMediaSetup
 			}
 			attachment = file.Id
 		}
-		input, err := shell.CallRPC[protocol.MediaInput](ctx, s, protocol.EndpointMediaInputAdopt, protocol.MediaInputAdoptInput{Attachment: attachment})
+		input, err := shell.CallServer[protocol.MediaInput](ctx, s, protocol.EndpointMediaInputAdopt, protocol.MediaInputAdoptInput{Attachment: attachment})
 		if err != nil || input.Id == "" || input.Phase != protocol.MediaInputPhaseReady {
 			return locales.MediaInvalidSource(), errMediaSetup
 		}

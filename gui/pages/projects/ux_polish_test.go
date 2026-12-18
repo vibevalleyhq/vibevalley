@@ -122,7 +122,7 @@ func TestProjectsUXProgressiveShortcutHint(t *testing.T) {
 	pg.mu.Lock()
 	pg.ux.SentMessageCount = 5
 	pg.mu.Unlock()
-	pg.bump(s)
+	pg.markViewDirty(s)
 	tester.Frame()
 	if err := tester.Click("chat-composer-shortcut-hint"); err != nil {
 		t.Fatalf("expected compact shortcut hint icon button after 5 sent messages: %v", err)

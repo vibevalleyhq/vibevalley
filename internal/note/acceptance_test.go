@@ -101,8 +101,7 @@ func TestStandardsLockAfterDispatchAndNewRowsBecomeSupplements(t *testing.T) {
 		t.Fatalf("pre-dispatch edit should succeed: %v", err)
 	}
 	err := SettleAcceptanceEdit(&before, &edited, true, "user", 2)
-	var editErr *AcceptanceEditError
-	if !errors.As(err, &editErr) || editErr.Kind != AcceptanceEditStandardLocked || editErr.Row != "r1" {
+	if editErr, ok := errors.AsType[*AcceptanceEditError](err); !ok || editErr.Kind != AcceptanceEditStandardLocked || editErr.Row != "r1" {
 		t.Fatalf("expected StandardLocked(r1), got %v", err)
 	}
 	if apiErr := AsApiError(err); apiErr.BizCode != protocol.BizCodeNoteRefused {
@@ -112,13 +111,13 @@ func TestStandardsLockAfterDispatchAndNewRowsBecomeSupplements(t *testing.T) {
 	removed := cloneBaseDocForTest(t, &before)
 	removed.Sheets[0].Rows = removed.Sheets[0].Rows[:1]
 	err = SettleAcceptanceEdit(&before, &removed, true, "user", 2)
-	if !errors.As(err, &editErr) || editErr.Kind != AcceptanceEditStandardRemoved || editErr.Row != "r2" {
+	if editErr, ok := errors.AsType[*AcceptanceEditError](err); !ok || editErr.Kind != AcceptanceEditStandardRemoved || editErr.Row != "r2" {
 		t.Fatalf("expected StandardRemoved(r2), got %v", err)
 	}
 
 	emptied := BaseDocument{Version: 1, Sheets: []protocol.BaseSheet{}}
 	err = SettleAcceptanceEdit(&before, &emptied, true, "user", 2)
-	if !errors.As(err, &editErr) || editErr.Kind != AcceptanceEditStandardRemoved || editErr.Row != "r1" {
+	if editErr, ok := errors.AsType[*AcceptanceEditError](err); !ok || editErr.Kind != AcceptanceEditStandardRemoved || editErr.Row != "r1" {
 		t.Fatalf("dropping sheet should fail StandardRemoved(r1), got %v", err)
 	}
 
@@ -126,7 +125,7 @@ func TestStandardsLockAfterDispatchAndNewRowsBecomeSupplements(t *testing.T) {
 	retyped := cloneBaseDocForTest(t, &before)
 	retyped.Sheets[0].Columns[0].Kind = protocol.BaseColumnKindNumber
 	err = ValidateAcceptanceLock(&before, &retyped, true)
-	if !errors.As(err, &editErr) || editErr.Kind != AcceptanceEditStandardColumn {
+	if editErr, ok := errors.AsType[*AcceptanceEditError](err); !ok || editErr.Kind != AcceptanceEditStandardColumn {
 		t.Fatalf("expected StandardColumn, got %v", err)
 	}
 
@@ -191,8 +190,7 @@ func TestChecksWriteByRowIDAndMergeComparePairsByLabel(t *testing.T) {
 	missing := check
 	missing.Row = "r9"
 	err := ApplyAcceptanceCheck(&doc, missing, 5)
-	var rowErr *AcceptanceRowError
-	if !errors.As(err, &rowErr) || rowErr.Row != "r9" {
+	if rowErr, ok := errors.AsType[*AcceptanceRowError](err); !ok || rowErr.Row != "r9" {
 		t.Fatalf("expected AcceptanceRowError(r9), got %v", err)
 	}
 

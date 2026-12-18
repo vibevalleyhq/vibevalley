@@ -50,7 +50,7 @@ func (e *AudioDeviceError) Unwrap() error {
 	return e.Cause
 }
 
-func newDeviceErr(err error) *AudioDeviceError {
+func newDeviceErr(err error) error {
 	if err == nil {
 		return nil
 	}
@@ -82,31 +82,12 @@ func PCM16RMSLevel(pcm []byte) float64 {
 	return voiceio.PCM16RMSLevel(pcm)
 }
 
-// VoiceAudioHost is the platform audio I/O backend implemented by desktop/mobile hosts
-// (via kit/voiceio) or fake test backends.
-type VoiceAudioHost interface {
-	ReserveOutput() (AudioLease, error)
-	ReserveCapture() (AudioLease, error)
-	ReserveForCall() (AudioLease, error)
-	OutputReserved() bool
-	CaptureReserved() bool
-	StartPCM(format PcmFormat) error
-	StartCallDuplex(format PcmFormat) error
-	AppendBytes(pcm []byte) error
-	QueuedSeconds() float64
-	CompletedFrames() uint64
-	StopOutput()
-	CaptureStart() error
-	CaptureRead() ([]byte, error)
-	CaptureStop()
-}
-
-// EngineAudioHost adapts a kit/voiceio.Engine to VoiceAudioHost.
+// EngineAudioHost wraps a kit/voiceio.Engine as the process-wide platform audio host.
 type EngineAudioHost struct {
 	engine *voiceio.Engine
 }
 
-// NewEngineAudioHost wraps engine as a VoiceAudioHost.
+// NewEngineAudioHost wraps engine as an EngineAudioHost.
 func NewEngineAudioHost(engine *voiceio.Engine) *EngineAudioHost {
 	if engine == nil {
 		engine = voiceio.NewEngine(nil)
@@ -173,18 +154,18 @@ func (h *EngineAudioHost) CaptureStop() { h.engine.CaptureStop() }
 
 var (
 	audioHostMu sync.RWMutex
-	audioHost   VoiceAudioHost
+	audioHost   *EngineAudioHost
 )
 
 // InstallAudioHost installs the process-wide platform audio backend at startup.
-func InstallAudioHost(host VoiceAudioHost) {
+func InstallAudioHost(host *EngineAudioHost) {
 	audioHostMu.Lock()
 	audioHost = host
 	audioHostMu.Unlock()
 }
 
-// InstalledAudioHost returns the installed VoiceAudioHost or HostNotInstalled error.
-func InstalledAudioHost() (VoiceAudioHost, error) {
+// InstalledAudioHost returns the installed EngineAudioHost or HostNotInstalled error.
+func InstalledAudioHost() (*EngineAudioHost, error) {
 	audioHostMu.RLock()
 	h := audioHost
 	audioHostMu.RUnlock()

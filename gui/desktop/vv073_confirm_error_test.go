@@ -48,7 +48,7 @@ func TestVV073AgentsDeleteTwoStepAndRPCErrorHandling(t *testing.T) {
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	sh.Route = shell.RouteID("/agents")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 
 	if err := tester.Click("Select Agent worker-claude"); err != nil {
@@ -99,7 +99,11 @@ func TestVV073AgentsDeleteTwoStepAndRPCErrorHandling(t *testing.T) {
 		t.Fatalf("expected agents-action-error banner to be rendered")
 	}
 
-	// 3. Open workspace succeeds, then failing eval/comment/close preserve input and session.
+	// 3. Switch to Workspace & Ops tab, then open workspace and verify failing eval/comment/close preserve input and session.
+	if err := tester.Click("agent-detail-tab-ops"); err != nil {
+		t.Fatalf("click agent-detail-tab-ops: %v", err)
+	}
+	tester.Frame()
 	if err := tester.Click("开启工作区会话"); err != nil {
 		t.Fatalf("click open workspace: %v", err)
 	}
@@ -182,10 +186,14 @@ func TestVV073AgentsApproveToolResolvesRealPendingApproval(t *testing.T) {
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	sh.Route = shell.RouteID("/agents")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if err := tester.Click("Select Agent worker-claude"); err != nil {
 		t.Fatalf("select worker-claude: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("agent-detail-tab-ops"); err != nil {
+		t.Fatalf("click agent-detail-tab-ops: %v", err)
 	}
 	tester.Frame()
 	if err := tester.Click("开启工作区会话"); err != nil {
@@ -275,7 +283,7 @@ func TestVV073ChannelCronDeleteTwoStepAndErrorPreservesList(t *testing.T) {
 	tester.Frame()
 
 	wb.Channels.SetTab("crons")
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 
 	// 1. First click arms confirmation without calling cron.delete.

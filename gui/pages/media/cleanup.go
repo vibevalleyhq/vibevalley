@@ -31,7 +31,7 @@ func (pg *Page) renderJobPreview(s *shell.Shell, p design.Palette, id, label str
 			return
 		}
 		pg.busy.Set(true)
-		shell.CallRPCAsync(s, "media-preview", 30*time.Second, op, protocol.MediaJobRequest{Id: id}, func(preview protocol.Preview, err error) {
+		shell.RequestServer(s, "media-preview", 30*time.Second, op, protocol.MediaJobRequest{Id: id}, func(preview protocol.Preview, err error) {
 			if err != nil || preview.Does == nil {
 				pg.setActionStatus(s, true, locales.MediaActionFailed())
 				return
@@ -62,13 +62,13 @@ func (pg *Page) cleanupJob(s *shell.Shell, j jobViewRow) {
 	switch j.Category {
 	case FilterAudio:
 		pg.busy.Set(true)
-		shell.CallRPCAsync(s, "media-cleanup", 30*time.Second, protocol.EndpointMediaAudioCleanup, req, func(job protocol.MediaAudioJob, err error) {
+		shell.RequestServer(s, "media-cleanup", 30*time.Second, protocol.EndpointMediaAudioCleanup, req, func(job protocol.MediaAudioJob, err error) {
 			settled := job.Phase == protocol.MediaPhaseReady || job.Phase == protocol.MediaPhaseFailed
 			finish(err, job.Id == j.ID && settled && !job.CanCleanup && job.Problem == "", locales.MediaAudioCleanedUp())
 		})
 	case FilterUnderstanding:
 		pg.busy.Set(true)
-		shell.CallRPCAsync(s, "media-cleanup", 30*time.Second, protocol.EndpointMediaUnderstandingCleanup, req, func(job protocol.MediaUnderstandingJob, err error) {
+		shell.RequestServer(s, "media-cleanup", 30*time.Second, protocol.EndpointMediaUnderstandingCleanup, req, func(job protocol.MediaUnderstandingJob, err error) {
 			finish(err, job.Id == j.ID && job.Cleanup == protocol.MediaCleanupDone && !job.CanCleanup, locales.MediaUnderstandingCleanedUp())
 		})
 	}

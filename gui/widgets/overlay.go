@@ -1,7 +1,8 @@
 package widgets
 
 import (
-	"sort"
+	"cmp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -481,6 +482,11 @@ func NewCommandPaletteState() *CommandPaletteState {
 
 // FilterCommands ranks and filters items against query using deterministic subsequence scoring.
 func FilterCommands(items []CommandItem, query string) []CommandItem {
+	return FilterCommandsWith(items, query, nil)
+}
+
+// FilterCommandsWith ranks and filters items against query with an optional locale-aware extra scorer (e.g. pinyin).
+func FilterCommandsWith(items []CommandItem, query string, extraScore func(haystack, needle string) int) []CommandItem {
 	q := strings.TrimSpace(strings.ToLower(query))
 	if q == "" {
 		out := make([]CommandItem, len(items))
@@ -494,15 +500,15 @@ func FilterCommands(items []CommandItem, query string) []CommandItem {
 	}
 	matches := make([]scored, 0, len(items))
 	for i, it := range items {
-		best := fuzzyCommandScore(strings.ToLower(it.Title), q)
-		if sub := fuzzyCommandScore(strings.ToLower(it.Subtitle), q); sub > best {
+		best := fuzzyCommandScore(it.Title, q, extraScore)
+		if sub := fuzzyCommandScore(it.Subtitle, q, extraScore); sub-5 > best && sub > 0 {
 			best = sub - 5
 		}
-		if cat := fuzzyCommandScore(strings.ToLower(it.Category), q); cat > best {
+		if cat := fuzzyCommandScore(it.Category, q, extraScore); cat-8 > best && cat > 0 {
 			best = cat - 8
 		}
 		for _, kw := range it.Keywords {
-			if ks := fuzzyCommandScore(strings.ToLower(kw), q); ks > best {
+			if ks := fuzzyCommandScore(kw, q, extraScore); ks-4 > best && ks > 0 {
 				best = ks - 4
 			}
 		}
@@ -510,11 +516,11 @@ func FilterCommands(items []CommandItem, query string) []CommandItem {
 			matches = append(matches, scored{item: it, score: best, idx: i})
 		}
 	}
-	sort.Slice(matches, func(i, j int) bool {
-		if matches[i].score != matches[j].score {
-			return matches[i].score > matches[j].score
-		}
-		return matches[i].idx < matches[j].idx
+	slices.SortFunc(matches, func(a, b scored) int {
+		return cmp.Or(
+			cmp.Compare(b.score, a.score),
+			cmp.Compare(a.idx, b.idx),
+		)
 	})
 	out := make([]CommandItem, len(matches))
 	for i, m := range matches {
@@ -523,10 +529,11 @@ func FilterCommands(items []CommandItem, query string) []CommandItem {
 	return out
 }
 
-func fuzzyCommandScore(haystack, needle string) int {
-	if needle == "" || haystack == "" {
+func fuzzyCommandScore(rawHaystack, needle string, extraScore func(haystack, needle string) int) int {
+	if needle == "" || rawHaystack == "" {
 		return 0
 	}
+	haystack := strings.ToLower(rawHaystack)
 	if haystack == needle {
 		return 1000
 	}
@@ -535,6 +542,11 @@ func fuzzyCommandScore(haystack, needle string) int {
 	}
 	if idx := strings.Index(haystack, needle); idx >= 0 {
 		return 600 - idx*2 - len(haystack)
+	}
+	if extraScore != nil {
+		if s := extraScore(rawHaystack, needle); s > 0 {
+			return s
+		}
 	}
 	hi, ni := 0, 0
 	score := 0
@@ -555,11 +567,12 @@ func fuzzyCommandScore(haystack, needle string) int {
 	return score
 }
 
-// CommandPaletteLabels provides injectable localized labels for CommandPalette.
+// CommandPaletteLabels provides injectable localized labels and optional extra scorer for CommandPalette.
 type CommandPaletteLabels struct {
 	Placeholder string
 	EmptyText   string
 	ClearLabel  string
+	ExtraScore  func(haystack, needle string) int
 }
 
 // CommandPalette renders a searchable modal command palette coordinated with design.LayerStack.
@@ -628,7 +641,7 @@ func CommandPaletteWithLabels(p design.Palette, stack *design.LayerStack, state 
 			}
 
 			filteredMemo := myui.NewMemoFunc(func() []CommandItem {
-				return FilterCommands(items(), state.Query.Get())
+				return FilterCommandsWith(items(), state.Query.Get(), labels.ExtraScore)
 			}, nil)
 			selectionID := func(filtered []CommandItem, idx int) string {
 				if len(filtered) == 0 {

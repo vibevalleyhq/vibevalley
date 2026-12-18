@@ -129,7 +129,7 @@ func TestNotesEditorClickFocusTypingAndBumpPreservation(t *testing.T) {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
 	sh.Navigate(string(shell.RouteNotes))
-	st.selectAndLoadNoteRPC(sh, noteEntry{ID: "note-oauth", Title: "OAuth Design", NoteType: protocol.NoteTypeDoc})
+	st.selectAndLoadNote(sh, noteEntry{ID: "note-oauth", Title: "OAuth Design", NoteType: protocol.NoteTypeDoc})
 
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
@@ -151,13 +151,13 @@ func TestNotesEditorClickFocusTypingAndBumpPreservation(t *testing.T) {
 		t.Fatalf("expected typing to update EditDraft, still %q", got)
 	}
 	draftBeforeBump := st.EditDraft.Peek()
-	sh.Bump()
+	sh.MarkDirty()
 	tester.Frame()
 	if !tester.Focused("block-textarea-b2") {
-		t.Fatalf("expected sh.Bump() to preserve focus on block-textarea-b2")
+		t.Fatalf("expected sh.MarkDirty() to preserve focus on block-textarea-b2")
 	}
 	if st.EditDraft.Peek() != draftBeforeBump {
-		t.Fatalf("expected sh.Bump() to preserve EditDraft %q, got %q", draftBeforeBump, st.EditDraft.Peek())
+		t.Fatalf("expected sh.MarkDirty() to preserve EditDraft %q, got %q", draftBeforeBump, st.EditDraft.Peek())
 	}
 
 	// Press Escape to commit inline edit seamlessly.
@@ -179,7 +179,7 @@ func TestNotesEditorEnterSplitBackspaceMergeAndMarkdownInputRule(t *testing.T) {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
 	sh.Navigate(string(shell.RouteNotes))
-	st.selectAndLoadNoteRPC(sh, noteEntry{ID: "note-oauth", Title: "OAuth Design", NoteType: protocol.NoteTypeDoc})
+	st.selectAndLoadNote(sh, noteEntry{ID: "note-oauth", Title: "OAuth Design", NoteType: protocol.NoteTypeDoc})
 
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
@@ -255,7 +255,7 @@ func TestNotesEditorEmptyDocAndTailClickToWrite(t *testing.T) {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
 	sh.Navigate(string(shell.RouteNotes))
-	st.selectAndLoadNoteRPC(sh, noteEntry{ID: "note-empty", Title: "Empty Doc", NoteType: protocol.NoteTypeDoc})
+	st.selectAndLoadNote(sh, noteEntry{ID: "note-empty", Title: "Empty Doc", NoteType: protocol.NoteTypeDoc})
 
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
@@ -278,7 +278,7 @@ func TestNotesEditorEmptyDocAndTailClickToWrite(t *testing.T) {
 		t.Fatalf("expected block-textarea-%s focused immediately", editID)
 	}
 	// Trailing append zone also works when blocks already exist.
-	st.commitInlineBlockEditRPC(sh, activeID, editID, "First line")
+	st.commitInlineBlockEdit(sh, activeID, editID, "First line")
 	tester.Frame()
 	if err := tester.Click("notes-doc-append-tail"); err != nil {
 		t.Fatalf("click notes-doc-append-tail: %v", err)
@@ -318,7 +318,7 @@ func TestNotesEditorZeroBoxShiftAndFlushLeftAlignment(t *testing.T) {
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
 	sh.Navigate(string(shell.RouteNotes))
-	st.selectAndLoadNoteRPC(sh, noteEntry{ID: "note-oauth", Title: "日常使用体验小问题记录", NoteType: protocol.NoteTypeDoc})
+	st.selectAndLoadNote(sh, noteEntry{ID: "note-oauth", Title: "日常使用体验小问题记录", NoteType: protocol.NoteTypeDoc})
 
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
@@ -398,9 +398,9 @@ func TestImmediateSplitPersistsPrecedingDraft(t *testing.T) {
 	}
 	sh.Navigate(string(shell.RouteNotes))
 	const id = "note-oauth"
-	st.selectAndLoadNoteRPC(sh, noteEntry{ID: id, Title: "OAuth Design", NoteType: protocol.NoteTypeDoc})
+	st.selectAndLoadNote(sh, noteEntry{ID: id, Title: "OAuth Design", NoteType: protocol.NoteTypeDoc})
 	st.updateLocalBlockDraftAndScheduleSave(sh, id, "b2", "第一段 Alpha")
-	st.splitDocBlockRPC(sh, id, "b2", "第一段 Alpha", "")
+	st.splitDocBlock(sh, id, "b2", "第一段 Alpha", "")
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
 	got := note.FindBlock(tr.blocks[id], "b2")

@@ -42,7 +42,7 @@ func TestNotesPresenceRequiresCurrentDocument(t *testing.T) {
 	st, sh, b := newTestNotesShell(t)
 	b.ApplyBundle(protocol.SliceMaskCollab, protocol.SliceBundle{Collab: protocol.CollabSlice{Seq: 8, Chat: &protocol.Chat{UserMentions: []protocol.UserMention{{Message: protocol.ChatMessage{Name: "Only in chat"}}}}}})
 	st.Entries = nil
-	entry := st.createNoteRPC(sh, "Actual document", protocol.NoteTypeDoc, "")
+	entry := st.createNote(sh, "Actual document", protocol.NoteTypeDoc, "")
 	now := time.Now().UnixMilli()
 	id := st.DocBlocks[0].ID
 	ux := st.uxLocked()
@@ -56,7 +56,7 @@ func TestNotesPresenceRequiresCurrentDocument(t *testing.T) {
 		t.Fatalf("unexpected cursors: %v", got)
 	}
 	ux.RemotePresences[entry.ID] = append(ux.RemotePresences[entry.ID], protocol.NotePresence{ID: "peer", Name: "Live peer", NodeId: &id, UpdatedAt: now})
-	st.bump(sh)
+	st.markViewDirty(sh)
 	tt.Frame()
 	noteBounds(t, tt, "collab-peer-peer")
 	if got := st.documentPresencesLocked(entry.ID, st.DocBlocks); len(got) != 1 || got[0].BlockID != id || got[0].ActorID != "peer" {
@@ -293,7 +293,7 @@ func TestNotesMeetingFrameAndTranscript(t *testing.T) {
 	}
 	player.Pause()
 	st.recording = meetingRecording{player: player, noteID: st.SelectedNoteID.Peek(), name: "sample.gif"}
-	st.bump(sh)
+	st.markViewDirty(sh)
 	tt.Frame()
 	tt.Frame()
 	frame := noteBounds(t, tt, "media-video-frame")

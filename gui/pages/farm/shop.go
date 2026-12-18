@@ -2,6 +2,7 @@ package farm
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -50,7 +51,7 @@ func (pg *Page) shop(s *shell.Shell, p design.Palette, items []protocol.ShopItem
 			myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				hudButton(p, "farm-share-channel", locales.FarmShareToChannel(), "chat", false, func() {
 					if f := s.Bridge.Farm(); f != nil && f.Progress != nil {
-						preview(locales.FarmShareReport(fmt.Sprint(f.Progress.Coins), fmt.Sprint(f.Progress.Counts["issues_done"])))
+						preview(locales.FarmShareReport(strconv.FormatInt(f.Progress.Coins, 10), strconv.FormatInt(f.Progress.Counts["issues_done"], 10)))
 					} else {
 						pg.mu.Lock()
 						pg.lastMsg = locales.MobileTargetUnavailable()

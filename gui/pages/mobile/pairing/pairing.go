@@ -16,7 +16,7 @@ import (
 
 // Render draws the workstation pairing & status screen inside the mobile content pane or bottom sheet.
 func Render(s *shell.Shell) {
-	p := s.Store.Env.Palette
+	p := s.Env.Palette
 
 	design.ScrollContainer(p, func() {
 		myui.Column().

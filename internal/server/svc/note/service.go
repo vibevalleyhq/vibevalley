@@ -59,7 +59,7 @@ func Open(_ context.Context, deps Deps) *Service {
 		feed:    deps.Feed,
 	}
 	ns := note.OpenNoteStorage(deps.Home, clk)
-	mgr := note.OpenNoteManager(host, ns)
+	mgr := note.OpenNoteManager(host, host, ns)
 	svc := &Service{
 		sql:               deps.SQL,
 		storage:           deps.Storage,

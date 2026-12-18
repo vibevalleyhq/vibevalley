@@ -14,15 +14,15 @@ import (
 )
 
 const (
-	cfStringEncodingUTF8    uint32  = 0x08000100
-	cfNumberFloat64Type     uintptr = 13
-	cfNumberInt32Type       uintptr = 3
-	ctFontMgrScopeProcess   uint32  = 1
-	cgAlphaPremultLast      uint32  = 1
-	cgLineJoinRound         int32   = 1
-	cgTextFill              int32   = 0
-	cgTextStroke            int32   = 1
-	ctVariationWghtAxisTag  int32   = 0x77676874 // 'wght'
+	cfStringEncodingUTF8   uint32  = 0x08000100
+	cfNumberFloat64Type    uintptr = 13
+	cfNumberInt32Type      uintptr = 3
+	ctFontMgrScopeProcess  uint32  = 1
+	cgAlphaPremultLast     uint32  = 1
+	cgLineJoinRound        int32   = 1
+	cgTextFill             int32   = 0
+	cgTextStroke           int32   = 1
+	ctVariationWghtAxisTag int32   = 0x77676874 // 'wght'
 )
 
 type coreTextAPI struct {
@@ -48,18 +48,18 @@ type coreTextAPI struct {
 	ctFontCreateWithDesc          func(desc uintptr, size float64, matrix uintptr) uintptr
 	ctFontCreateWithName          func(name uintptr, size float64, matrix uintptr) uintptr
 	ctFontCreateCopyWithSymTraits func(font uintptr, size float64, matrix uintptr, symTraitValue, symTraitMask uint32) uintptr
-	ctFontGetAscent        func(font uintptr) float64
-	ctFontGetDescent       func(font uintptr) float64
-	ctLineCreate           func(astr uintptr) uintptr
-	ctLineGetTypoBounds    func(line uintptr, asc, desc, lead *float64) float64
-	ctLineDraw             func(line, cgCtx uintptr)
-	kCTFontAttr            uintptr
-	kCTFGColorFromCtxAttr  uintptr
-	kCTTrackingAttr        uintptr
-	kCTFontFamilyNameAttr  uintptr
-	kCTFontTraitsAttr      uintptr
-	kCTFontWeightTrait     uintptr
-	kCTFontVariationAttr   uintptr
+	ctFontGetAscent               func(font uintptr) float64
+	ctFontGetDescent              func(font uintptr) float64
+	ctLineCreate                  func(astr uintptr) uintptr
+	ctLineGetTypoBounds           func(line uintptr, asc, desc, lead *float64) float64
+	ctLineDraw                    func(line, cgCtx uintptr)
+	kCTFontAttr                   uintptr
+	kCTFGColorFromCtxAttr         uintptr
+	kCTTrackingAttr               uintptr
+	kCTFontFamilyNameAttr         uintptr
+	kCTFontTraitsAttr             uintptr
+	kCTFontWeightTrait            uintptr
+	kCTFontVariationAttr          uintptr
 
 	// CoreGraphics
 	cgColorSpaceCreateRGB   func() uintptr
@@ -235,11 +235,12 @@ var (
 func (c *coreTextAPI) getFont(family string, size float64, weight int, italic bool) uintptr {
 	registerMotionBuiltinFonts()
 	fam := strings.TrimSpace(family)
-	if fam == "" || fam == "sans-serif" || fam == "system-ui" {
+	switch fam {
+	case "", "sans-serif", "system-ui":
 		fam = "Inter"
-	} else if fam == "monospace" {
+	case "monospace":
 		fam = "JetBrains Mono"
-	} else if fam == "serif" {
+	case "serif":
 		fam = "Georgia"
 	}
 	key := ctFontCacheKey{fam: fam, sizeQ: int32(math.Round(size * 10)), weight: int16(weight), italic: italic}

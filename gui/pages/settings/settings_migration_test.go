@@ -257,9 +257,9 @@ func (m *settingsMockTransport) ops() []string {
 func (m *settingsMockTransport) lastPayload(op string) (json.RawMessage, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for i := len(m.calls) - 1; i >= 0; i-- {
-		if m.calls[i].Op == op {
-			return m.calls[i].Payload, true
+	for _, v := range slices.Backward(m.calls) {
+		if v.Op == op {
+			return v.Payload, true
 		}
 	}
 	return nil, false
