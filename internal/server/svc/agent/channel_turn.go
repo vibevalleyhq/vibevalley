@@ -297,29 +297,25 @@ type ChannelTurnRequest struct {
 
 // RunChannelTurn executes one serialized turn on a channel session and returns the assistant's reply text.
 func (a *Service) RunChannelTurn(ctx context.Context, req ChannelTurnRequest) (string, *protocol.ApiError) {
-	sessionID := req.SessionID
-	agentProfile := req.Agent
 	prompt := req.Prompt
-	systemContext := req.SystemContext
-	attachmentIDs := req.AttachmentIDs
-	callbacks := req.Callbacks
 	if strings.TrimSpace(prompt) == "" {
-		if len(attachmentIDs) == 0 {
+		if len(req.AttachmentIDs) == 0 {
 			return "", nil
 		}
 		prompt = "Please inspect the attached file(s)."
 	}
-	s, err := a.sessionRepo.Get(ctx, sessionID)
+	s, err := a.sessionRepo.Get(ctx, req.SessionID)
 	if err != nil {
 		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	if s == nil {
 		return "", protocol.NewApiError(protocol.BizCodeSessionNotFound, "session not found")
 	}
-	maxSeq, err := a.sessionRepo.MaxEventSeq(ctx, sessionID)
+	maxSeq, err := a.sessionRepo.MaxEventSeq(ctx, req.SessionID)
 	if err != nil {
 		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
+
 	now := a.nowMS()
 	runID := core.PrefixedID("run")
 	nextSeq := maxSeq + 1
@@ -336,34 +332,10 @@ func (a *Service) RunChannelTurn(ctx context.Context, req ChannelTurnRequest) (s
 	a.mu.Unlock()
 
 	if fake != nil {
-		replyText := strings.TrimSpace(fake.NextReplyForPrompt(prompt))
-		nextSeq++
-		assistEv := protocol.NewSessionEvent(nextSeq, 1, now+1, protocol.SessionEventTypeAssistantMessage, replyText)
-		assistEv.Run = &runID
-		nextSeq++
-		endEv := protocol.NewSessionEvent(nextSeq, 1, now+2, protocol.SessionEventTypeRunEnd, string(protocol.OutcomeCompleted))
-		endEv.Run = &runID
-		batch = append(batch, assistEv, endEv)
-		if err := a.sessionRepo.UpsertEventsBatch(ctx, []store.SessionEventBatch{{
-			SessionID: sessionID,
-			Events:    batch,
-		}}); err != nil {
-			return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-		}
-		s.Runs++
-		s.Phase = protocol.NewPhaseResting()
-		s.LastRun = &protocol.LastRun{
-			Outcome: protocol.OutcomeCompleted,
-			Summary: replyText,
-			At:      now,
-		}
-		_ = a.sessionRepo.Put(ctx, s, false)
-		a.notifySlices(ctx, protocol.SliceMaskSessions)
-		return replyText, nil
+		return a.persistFakeChannelTurn(ctx, s, strings.TrimSpace(fake.NextReplyForPrompt(prompt)), runID, now, nextSeq, batch)
 	}
-
 	if err := a.sessionRepo.UpsertEventsBatch(ctx, []store.SessionEventBatch{{
-		SessionID: sessionID,
+		SessionID: req.SessionID,
 		Events:    batch,
 	}}); err != nil {
 		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
@@ -380,11 +352,55 @@ func (a *Service) RunChannelTurn(ctx context.Context, req ChannelTurnRequest) (s
 		return "", nil
 	}
 
-	cfg, _ := a.sessionRepo.Config(ctx, sessionID)
-	extra, _ := a.sessionRepo.RuntimeRef(ctx, sessionID)
+	openReq := a.buildChannelTurnOpenRequest(ctx, s, req, rtID, rtSettings, mcpURLFn)
+	return a.streamLiveChannelTurn(ctx, live, openReq, req, prompt, runID, nextSeq)
+}
+
+func (a *Service) persistFakeChannelTurn(
+	ctx context.Context,
+	s *protocol.Session,
+	replyText, runID string,
+	now, nextSeq int64,
+	batch []protocol.SessionEvent,
+) (string, *protocol.ApiError) {
+	nextSeq++
+	assistEv := protocol.NewSessionEvent(nextSeq, 1, now+1, protocol.SessionEventTypeAssistantMessage, replyText)
+	assistEv.Run = &runID
+	nextSeq++
+	endEv := protocol.NewSessionEvent(nextSeq, 1, now+2, protocol.SessionEventTypeRunEnd, string(protocol.OutcomeCompleted))
+	endEv.Run = &runID
+	batch = append(batch, assistEv, endEv)
+	if err := a.sessionRepo.UpsertEventsBatch(ctx, []store.SessionEventBatch{{
+		SessionID: s.Id,
+		Events:    batch,
+	}}); err != nil {
+		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	s.Runs++
+	s.Phase = protocol.NewPhaseResting()
+	s.LastRun = &protocol.LastRun{
+		Outcome: protocol.OutcomeCompleted,
+		Summary: replyText,
+		At:      now,
+	}
+	_ = a.sessionRepo.Put(ctx, s, false)
+	a.notifySlices(ctx, protocol.SliceMaskSessions)
+	return replyText, nil
+}
+
+func (a *Service) buildChannelTurnOpenRequest(
+	ctx context.Context,
+	s *protocol.Session,
+	req ChannelTurnRequest,
+	rtID string,
+	rtSettings protocol.RuntimeSettings,
+	mcpURLFn func() string,
+) LiveSessionOpen {
+	cfg, _ := a.sessionRepo.Config(ctx, req.SessionID)
+	runtimeRef, _ := a.sessionRepo.RuntimeRef(ctx, req.SessionID)
 	var resumeID *string
-	if extra != nil && extra.AgentSession != nil && strings.TrimSpace(*extra.AgentSession) != "" {
-		rid := strings.TrimSpace(*extra.AgentSession)
+	if runtimeRef != nil && runtimeRef.AgentSession != nil && strings.TrimSpace(*runtimeRef.AgentSession) != "" {
+		rid := strings.TrimSpace(*runtimeRef.AgentSession)
 		resumeID = &rid
 	}
 	cwd := ""
@@ -392,13 +408,12 @@ func (a *Service) RunChannelTurn(ctx context.Context, req ChannelTurnRequest) (s
 		cwd = *s.Cwd
 	}
 	var binPath *string
-	if strings.TrimSpace(rtSettings.BinPath) != "" {
-		bp := strings.TrimSpace(rtSettings.BinPath)
+	if bp := strings.TrimSpace(rtSettings.BinPath); bp != "" {
 		binPath = &bp
 	}
-	envMap := make(map[string]string, len(rtSettings.Env)+len(agentProfile.Env)+1)
+	envMap := make(map[string]string, len(rtSettings.Env)+len(req.Agent.Env)+1)
 	maps.Copy(envMap, rtSettings.Env)
-	maps.Copy(envMap, agentProfile.Env)
+	maps.Copy(envMap, req.Agent.Env)
 	if mcpURLFn != nil {
 		if u := strings.TrimSpace(mcpURLFn()); u != "" {
 			envMap["VIBEVALLEY_MCP_URL"] = u
@@ -406,10 +421,10 @@ func (a *Service) RunChannelTurn(ctx context.Context, req ChannelTurnRequest) (s
 	}
 
 	var sysParts []string
-	if p := strings.TrimSpace(agentProfile.Persona); p != "" {
+	if p := strings.TrimSpace(req.Agent.Persona); p != "" {
 		sysParts = append(sysParts, p)
 	}
-	if sc := strings.TrimSpace(systemContext); sc != "" {
+	if sc := strings.TrimSpace(req.SystemContext); sc != "" {
 		sysParts = append(sysParts, sc)
 	}
 	var sysPromptPtr *string
@@ -423,7 +438,7 @@ func (a *Service) RunChannelTurn(ctx context.Context, req ChannelTurnRequest) (s
 		machineID = strings.TrimSpace(*s.Machine)
 	}
 	openReq := LiveSessionOpen{
-		SessionID:          sessionID,
+		SessionID:          req.SessionID,
 		MachineID:          machineID,
 		RuntimeID:          rtID,
 		Cwd:                cwd,
@@ -440,28 +455,36 @@ func (a *Service) RunChannelTurn(ctx context.Context, req ChannelTurnRequest) (s
 			openReq.PermissionMode = *cfg.PermissionMode
 		}
 	}
-	if openReq.Model == nil && strings.TrimSpace(agentProfile.Model) != "" {
-		m := strings.TrimSpace(agentProfile.Model)
-		openReq.Model = &m
-	}
-	if openReq.Model == nil && strings.TrimSpace(rtSettings.DefaultModel) != "" {
-		dm := strings.TrimSpace(rtSettings.DefaultModel)
-		openReq.Model = &dm
-	}
-	if openReq.Effort == nil && strings.TrimSpace(agentProfile.Effort) != "" {
-		e := strings.TrimSpace(agentProfile.Effort)
-		openReq.Effort = &e
-	}
-	if openReq.Effort == nil && strings.TrimSpace(rtSettings.DefaultEffort) != "" {
-		de := strings.TrimSpace(rtSettings.DefaultEffort)
-		openReq.Effort = &de
-	}
+	applyDefaultStringPtr(&openReq.Model, req.Agent.Model, rtSettings.DefaultModel)
+	applyDefaultStringPtr(&openReq.Effort, req.Agent.Effort, rtSettings.DefaultEffort)
+	return openReq
+}
 
-	writer := newSessionStreamWriter(a, sessionID, runID, nextSeq)
-	if callbacks != nil && callbacks.OnPermissionRequest != nil {
-		writer.onPermNotify = callbacks.OnPermissionRequest
+func applyDefaultStringPtr(dst **string, fallbacks ...string) {
+	if *dst != nil {
+		return
 	}
-	liveAtts := a.resolveLiveAttachments(ctx, attachmentIDs)
+	for _, raw := range fallbacks {
+		if v := strings.TrimSpace(raw); v != "" {
+			*dst = &v
+			return
+		}
+	}
+}
+
+func (a *Service) streamLiveChannelTurn(
+	ctx context.Context,
+	live LiveRuntimePort,
+	openReq LiveSessionOpen,
+	req ChannelTurnRequest,
+	prompt, runID string,
+	nextSeq int64,
+) (string, *protocol.ApiError) {
+	writer := newSessionStreamWriter(a, req.SessionID, runID, nextSeq)
+	if req.Callbacks != nil && req.Callbacks.OnPermissionRequest != nil {
+		writer.onPermNotify = req.Callbacks.OnPermissionRequest
+	}
+	liveAtts := a.resolveLiveAttachments(ctx, req.AttachmentIDs)
 	turnErr := live.SendTurn(ctx, LiveTurnRequest{
 		Open:        openReq,
 		RunID:       runID,

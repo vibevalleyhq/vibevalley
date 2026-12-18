@@ -335,14 +335,18 @@ func (m *SwimlaneModel) HitGraph() ExtractedModelGraph {
 }
 
 func (m *SwimlaneModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
-	return RenderFlowchart(m.Flow, ctx, swimlaneVariant{}), nil
+	return RenderFlowchart(m.Flow, ctx, &swimlaneFlowVariant), nil
 }
 
-type swimlaneVariant struct{}
+var swimlaneFlowVariant = FlowVariant{
+	DiagramType:  "swimlane",
+	PrepareNodes: prepareSwimlaneNodes,
+	LayoutGraph:  layoutSwimlaneGraph,
+	DrawGroup:    drawSwimlaneGroup,
+	FilledBox:    swimlaneFilledBox,
+}
 
-func (swimlaneVariant) VariantDiagramType() string { return "swimlane" }
-
-func (swimlaneVariant) PrepareNodes(nodes *[]flowGraphNode) {
+func prepareSwimlaneNodes(nodes *[]flowGraphNode) {
 	loose := false
 	for i := range *nodes {
 		if (*nodes)[i].IsGroup {
@@ -367,7 +371,7 @@ func (swimlaneVariant) PrepareNodes(nodes *[]flowGraphNode) {
 	})
 }
 
-func (swimlaneVariant) LayoutGraph(cnodes []layout.CNode, cedges []layout.CEdge, dir layout.Dir, opt layout.LayeredOptions, tight bool) layout.CompoundResult {
+func layoutSwimlaneGraph(cnodes []layout.CNode, cedges []layout.CEdge, dir layout.Dir, opt layout.LayeredOptions, tight bool) layout.CompoundResult {
 	var pad *float64
 	if tight {
 		v := 12.0
@@ -376,7 +380,7 @@ func (swimlaneVariant) LayoutGraph(cnodes []layout.CNode, cedges []layout.CEdge,
 	return layout.LaneLayout(cnodes, cedges, dir, opt, pad)
 }
 
-func (swimlaneVariant) DrawGroup(c *layout.CNode, label *Label, style ResolvedStyle, classes, id string, dir layout.Dir, theme *SvgTheme, icons IconResolver) (string, bool) {
+func drawSwimlaneGroup(c *layout.CNode, label *Label, style ResolvedStyle, classes, id string, dir layout.Dir, theme *SvgTheme, icons IconResolver) (string, bool) {
 	left := c.X - c.W/2.0
 	top := c.Y - c.H/2.0
 	sideways := dir == layout.DirLR || dir == layout.DirRL
@@ -405,7 +409,7 @@ func (swimlaneVariant) DrawGroup(c *layout.CNode, label *Label, style ResolvedSt
 	), true
 }
 
-func (swimlaneVariant) FilledBox(c *layout.CNode, dir layout.Dir) ([4]float64, bool) {
+func swimlaneFilledBox(c *layout.CNode, dir layout.Dir) ([4]float64, bool) {
 	left := c.X - c.W/2.0
 	top := c.Y - c.H/2.0
 	if dir == layout.DirLR || dir == layout.DirRL {

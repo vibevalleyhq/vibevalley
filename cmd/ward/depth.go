@@ -220,8 +220,39 @@ func AnalyzeDepthWithPackages(absRoot string, pkgs []*packages.Package, cfg Guar
 	if modPrefix == "" {
 		modPrefix = DefaultGuardConfig().ModulePrefix
 	}
+	da := &depthAnalyzer{
+		absRoot:   absRoot,
+		modPrefix: modPrefix,
+		cfg:       cfg,
+		th:        th,
+		report:    &DepthReport{Thresholds: th},
+	}
+	localPkgs := da.filterLocalPackages(pkgs)
+	da.buildImportCoupling(localPkgs)
+	da.auditInterfaceSeams(localPkgs)
+	da.extCallers = buildExternalCallerCounts(localPkgs)
+	for _, pkg := range localPkgs {
+		da.analyzePackage(pkg)
+	}
+	da.finalizeReport()
+	return da.report
+}
 
-	// Filter to unique non-test, non-generated local packages.
+type depthAnalyzer struct {
+	absRoot       string
+	modPrefix     string
+	cfg           GuardConfig
+	th            DepthThresholds
+	report        *DepthReport
+	caCount       map[string]int
+	ceCount       map[string]int
+	extCallers    map[*types.Func]int
+	depthRatios   []float64
+	implDistances []float64
+	allComplex    []FuncComplexityMetric
+}
+
+func (da *depthAnalyzer) filterLocalPackages(pkgs []*packages.Package) []*packages.Package {
 	seenPkg := make(map[string]bool)
 	localPkgs := make([]*packages.Package, 0, len(pkgs))
 	for _, pkg := range pkgs {
@@ -231,60 +262,54 @@ func AnalyzeDepthWithPackages(absRoot string, pkgs []*packages.Package, cfg Guar
 		if strings.HasSuffix(pkg.PkgPath, ".test") || strings.Contains(pkg.PkgPath, "/generated") {
 			continue
 		}
-		if !strings.HasPrefix(pkg.PkgPath, modPrefix) {
+		if !strings.HasPrefix(pkg.PkgPath, da.modPrefix) {
 			continue
 		}
 		seenPkg[pkg.PkgPath] = true
 		localPkgs = append(localPkgs, pkg)
 	}
+	return localPkgs
+}
 
-	// 1. Build local import DAG (Ca / Ce).
-	caCount := make(map[string]int, len(localPkgs))
-	ceCount := make(map[string]int, len(localPkgs))
+func (da *depthAnalyzer) buildImportCoupling(localPkgs []*packages.Package) {
+	da.caCount = make(map[string]int, len(localPkgs))
+	da.ceCount = make(map[string]int, len(localPkgs))
 	for _, pkg := range localPkgs {
-		fromRel := relPkg(pkg.PkgPath, modPrefix)
+		fromRel := relPkg(pkg.PkgPath, da.modPrefix)
 		seenImp := make(map[string]bool)
 		for impPath := range pkg.Imports {
-			if !strings.HasPrefix(impPath, modPrefix) || impPath == pkg.PkgPath || seenImp[impPath] {
+			if !strings.HasPrefix(impPath, da.modPrefix) || impPath == pkg.PkgPath || seenImp[impPath] {
 				continue
 			}
 			seenImp[impPath] = true
-			toRel := relPkg(impPath, modPrefix)
-			ceCount[fromRel]++
-			caCount[toRel]++
+			da.ceCount[fromRel]++
+			da.caCount[relPkg(impPath, da.modPrefix)]++
 		}
 	}
+}
 
-	// 2. Collect all concrete named types across the entire module for types.Implements seam audit.
+func (da *depthAnalyzer) auditInterfaceSeams(localPkgs []*packages.Package) {
 	type concreteCandidate struct {
-		pkgRel string
-		layer  string
-		name   string
-		typ    types.Type
-		ptrTyp types.Type
+		pkgRel, layer, name string
+		typ, ptrTyp         types.Type
+	}
+	type ifaceCandidate struct {
+		pkgRel, layer, name, file string
+		line, methods             int
+		iface                     *types.Interface
 	}
 	var concretes []concreteCandidate
-	type ifaceCandidate struct {
-		pkgRel  string
-		layer   string
-		name    string
-		file    string
-		line    int
-		iface   *types.Interface
-		methods int
-	}
 	var ifaces []ifaceCandidate
 
 	for _, pkg := range localPkgs {
 		if pkg.Types == nil {
 			continue
 		}
-		rp := relPkg(pkg.PkgPath, modPrefix)
-		layer := resolveLayer(rp, cfg.Layers)
+		rp := relPkg(pkg.PkgPath, da.modPrefix)
+		layer := resolveLayer(rp, da.cfg.Layers)
 		scope := pkg.Types.Scope()
 		for _, name := range scope.Names() {
-			obj := scope.Lookup(name)
-			tn, ok := obj.(*types.TypeName)
+			tn, ok := scope.Lookup(name).(*types.TypeName)
 			if !ok || tn.IsAlias() {
 				continue
 			}
@@ -292,7 +317,6 @@ func AnalyzeDepthWithPackages(absRoot string, pkgs []*packages.Package, cfg Guar
 			if !ok {
 				continue
 			}
-			// Skip generated files.
 			pos := pkg.Fset.Position(tn.Pos())
 			if pos.Filename != "" && isGeneratedGoFile(pos.Filename) {
 				continue
@@ -300,29 +324,20 @@ func AnalyzeDepthWithPackages(absRoot string, pkgs []*packages.Package, cfg Guar
 			if it, isIface := named.Underlying().(*types.Interface); isIface {
 				if it.NumMethods() >= 2 {
 					ifaces = append(ifaces, ifaceCandidate{
-						pkgRel:  rp,
-						layer:   layer,
-						name:    name,
-						file:    relPath(absRoot, pos.Filename),
-						line:    pos.Line,
-						iface:   it,
-						methods: it.NumMethods(),
+						pkgRel: rp, layer: layer, name: name,
+						file: relPath(da.absRoot, pos.Filename), line: pos.Line,
+						iface: it, methods: it.NumMethods(),
 					})
 				}
 				continue
 			}
 			concretes = append(concretes, concreteCandidate{
-				pkgRel: rp,
-				layer:  layer,
-				name:   rp + "." + name,
-				typ:    named,
-				ptrTyp: types.NewPointer(named),
+				pkgRel: rp, layer: layer, name: rp + "." + name,
+				typ: named, ptrTyp: types.NewPointer(named),
 			})
 		}
 	}
 
-	// 3. Whole-program interface implementation density (types.Implements).
-	report := &DepthReport{Thresholds: th}
 	for _, ic := range ifaces {
 		var impls []string
 		crosses := false
@@ -335,130 +350,125 @@ func AnalyzeDepthWithPackages(absRoot string, pkgs []*packages.Package, cfg Guar
 			}
 		}
 		slices.Sort(impls)
-		seam := InterfaceSeamMetric{
-			Package:      ic.pkgRel,
-			Layer:        ic.layer,
-			Name:         ic.name,
-			File:         ic.file,
-			Line:         ic.line,
-			Methods:      ic.methods,
-			ProdImpls:    len(impls),
-			ImplTypes:    impls,
-			CrossesLayer: crosses,
-		}
-		report.InterfaceSeams = append(report.InterfaceSeams, seam)
-
+		da.report.InterfaceSeams = append(da.report.InterfaceSeams, InterfaceSeamMetric{
+			Package: ic.pkgRel, Layer: ic.layer, Name: ic.name, File: ic.file, Line: ic.line,
+			Methods: ic.methods, ProdImpls: len(impls), ImplTypes: impls, CrossesLayer: crosses,
+		})
 		switch {
 		case len(impls) == 0:
-			report.Findings = append(report.Findings, DepthFinding{
-				Code:     "UNUSED_INTERFACE",
-				Polarity: PolarityShallow,
-				Package:  ic.pkgRel,
-				Symbol:   ic.name,
-				File:     ic.file,
-				Line:     ic.line,
-				Value:    0,
-				Band:     ">= 1 prod impl",
-				Message:  fmt.Sprintf("interface %s (%d methods) has 0 production implementations", ic.name, ic.methods),
+			da.addFinding(DepthFinding{
+				Code: "UNUSED_INTERFACE", Polarity: PolarityShallow, Package: ic.pkgRel,
+				Symbol: ic.name, File: ic.file, Line: ic.line, Band: ">= 1 prod impl",
+				Message: fmt.Sprintf("interface %s (%d methods) has 0 production implementations", ic.name, ic.methods),
 			})
-			report.Summary.UnusedInterfaces++
+			da.report.Summary.UnusedInterfaces++
 		case len(impls) == 1 && !crosses && ic.methods >= 3:
-			report.Findings = append(report.Findings, DepthFinding{
-				Code:     "C1_FAKE_SEAM",
-				Polarity: PolarityShallow,
-				Package:  ic.pkgRel,
-				Symbol:   ic.name,
-				File:     ic.file,
-				Line:     ic.line,
-				Value:    1,
-				Band:     ">= 2 impls or cross-layer",
-				Message:  fmt.Sprintf("same-layer interface %s (%d methods) has only 1 prod impl (%s)", ic.name, ic.methods, impls[0]),
+			da.addFinding(DepthFinding{
+				Code: "C1_FAKE_SEAM", Polarity: PolarityShallow, Package: ic.pkgRel,
+				Symbol: ic.name, File: ic.file, Line: ic.line, Value: 1, Band: ">= 2 impls or cross-layer",
+				Message: fmt.Sprintf("same-layer interface %s (%d methods) has only 1 prod impl (%s)", ic.name, ic.methods, impls[0]),
 			})
-			report.Summary.C1FakeSeams++
+			da.report.Summary.C1FakeSeams++
 		}
-		if ic.methods > th.MaxInterfaceMethods {
-			report.Findings = append(report.Findings, DepthFinding{
-				Code:     "FAT_INTERFACE",
-				Polarity: PolarityOverConverged,
-				Package:  ic.pkgRel,
-				Symbol:   ic.name,
-				File:     ic.file,
-				Line:     ic.line,
-				Value:    float64(ic.methods),
-				Band:     fmt.Sprintf("<= %d methods", th.MaxInterfaceMethods),
-				Message:  fmt.Sprintf("fat interface %s declares %d methods (consider narrower seams)", ic.name, ic.methods),
+		if ic.methods > da.th.MaxInterfaceMethods {
+			da.addFinding(DepthFinding{
+				Code: "FAT_INTERFACE", Polarity: PolarityOverConverged, Package: ic.pkgRel,
+				Symbol: ic.name, File: ic.file, Line: ic.line, Value: float64(ic.methods),
+				Band:    fmt.Sprintf("<= %d methods", da.th.MaxInterfaceMethods),
+				Message: fmt.Sprintf("fat interface %s declares %d methods (consider narrower seams)", ic.name, ic.methods),
 			})
-			report.Summary.FatInterfaces++
+			da.report.Summary.FatInterfaces++
 		}
 	}
+}
 
-	// 4. Per-package AST + TypesInfo + LCOM4 + Cyclomatic/Cognitive Complexity + Uncle Bob D + Narrative Spine.
-	extCallers := buildExternalCallerCounts(localPkgs)
-	var depthRatios []float64
-	var implDistances []float64
-	var allComplex []FuncComplexityMetric
+func (da *depthAnalyzer) addFinding(f DepthFinding) {
+	da.report.Findings = append(da.report.Findings, f)
+}
 
-	for _, pkg := range localPkgs {
-		rp := relPkg(pkg.PkgPath, modPrefix)
-		layer := resolveLayer(rp, cfg.Layers)
+func (da *depthAnalyzer) analyzePackage(pkg *packages.Package) {
+	rp := relPkg(pkg.PkgPath, da.modPrefix)
+	pm := PackageDepthMetrics{
+		Package:  rp,
+		Layer:    resolveLayer(rp, da.cfg.Layers),
+		Ca:       da.caCount[rp],
+		Ce:       da.ceCount[rp],
+		HubScore: da.caCount[rp] * da.ceCount[rp],
+	}
+	if pm.Ca+pm.Ce > 0 {
+		pm.Instability = round2(float64(pm.Ce) / float64(pm.Ca+pm.Ce))
+	}
 
-		pm := PackageDepthMetrics{
-			Package:  rp,
-			Layer:    layer,
-			Ca:       caCount[rp],
-			Ce:       ceCount[rp],
-			HubScore: caCount[rp] * ceCount[rp],
-		}
-		if pm.Ca+pm.Ce > 0 {
-			pm.Instability = round2(float64(pm.Ce) / float64(pm.Ca+pm.Ce))
-		}
+	files := da.collectPackageFiles(pkg, &pm)
+	if pm.Files == 0 {
+		return
+	}
+	pm.AvgFileLOC = pm.ImplLOC / pm.Files
+	da.measureExportedSurface(pkg, rp, &pm)
+	structMethods := da.inspectPackageFunctions(pkg, rp, files, &pm)
+	da.inspectStructCohesion(pkg, rp, structMethods, &pm)
+	pm.Healthy = da.evaluatePackageBands(rp, pm)
 
-		// Collect non-generated AST files.
-		var files []*ast.File
-		for _, f := range pkg.Syntax {
-			if f == nil {
-				continue
-			}
-			fname := pkg.Fset.File(f.Pos()).Name()
-			if strings.HasSuffix(fname, "_test.go") || isGeneratedGoFile(fname) {
-				continue
-			}
-			files = append(files, f)
-			loc := countFileCodeLOC(fname)
-			pm.Files++
-			pm.ImplLOC += loc
-			if loc > pm.MaxFileLOC {
-				pm.MaxFileLOC = loc
-			}
-		}
-		if pm.Files == 0 {
+	da.report.Packages = append(da.report.Packages, pm)
+	sp := analyzePackageSpine(da.absRoot, da.modPrefix, rp, pkg, files, da.extCallers)
+	da.report.Spines = append(da.report.Spines, sp)
+	da.report.Summary.Spine.TotalRoots += sp.SpineRoots
+	da.report.Summary.Spine.ClearSpines += sp.ClearSpines
+	da.report.Summary.Spine.MuddySpines += sp.MuddySpines
+	da.report.Summary.Spine.VagueSpineNames += sp.VagueSpineNames
+	da.report.Summary.Spine.ContainedWorkaround += sp.ContainedWorkaround
+	da.report.Summary.Spine.LeakyCuts += sp.LeakyCuts
+	da.report.Summary.Spine.DarkCorners += sp.DarkCorners
+	da.report.Summary.PackagesAnalyzed++
+	da.report.Summary.TotalFiles += pm.Files
+	da.report.Summary.TotalImplLOC += pm.ImplLOC
+	if pm.Healthy {
+		da.report.Summary.HealthyPackages++
+	}
+}
+
+func (da *depthAnalyzer) collectPackageFiles(pkg *packages.Package, pm *PackageDepthMetrics) []*ast.File {
+	var files []*ast.File
+	for _, f := range pkg.Syntax {
+		if f == nil {
 			continue
 		}
-		pm.AvgFileLOC = pm.ImplLOC / pm.Files
+		fname := pkg.Fset.File(f.Pos()).Name()
+		if strings.HasSuffix(fname, "_test.go") || isGeneratedGoFile(fname) {
+			continue
+		}
+		files = append(files, f)
+		loc := countFileCodeLOC(fname)
+		pm.Files++
+		pm.ImplLOC += loc
+		if loc > pm.MaxFileLOC {
+			pm.MaxFileLOC = loc
+		}
+	}
+	return files
+}
 
-		// Exported API surface + role classification.
-		expFuncs, expMethods := 0, 0
-		if pkg.Types != nil {
-			scope := pkg.Types.Scope()
-			for _, name := range scope.Names() {
-				if !ast.IsExported(name) {
-					continue
-				}
-				obj := scope.Lookup(name)
-				switch o := obj.(type) {
-				case *types.Func:
-					expFuncs++
-				case *types.TypeName:
-					pm.ExportedTypes++
-					if !o.IsAlias() {
-						if named, ok := o.Type().(*types.Named); ok {
-							if _, isIf := named.Underlying().(*types.Interface); isIf {
-								pm.ExportedIfaces++
-							} else {
-								for m := range named.Methods() {
-									if m.Exported() {
-										expMethods++
-									}
+func (da *depthAnalyzer) measureExportedSurface(pkg *packages.Package, rp string, pm *PackageDepthMetrics) {
+	expFuncs, expMethods := 0, 0
+	if pkg.Types != nil {
+		scope := pkg.Types.Scope()
+		for _, name := range scope.Names() {
+			if !ast.IsExported(name) {
+				continue
+			}
+			switch o := scope.Lookup(name).(type) {
+			case *types.Func:
+				expFuncs++
+			case *types.TypeName:
+				pm.ExportedTypes++
+				if !o.IsAlias() {
+					if named, ok := o.Type().(*types.Named); ok {
+						if _, isIf := named.Underlying().(*types.Interface); isIf {
+							pm.ExportedIfaces++
+						} else {
+							for m := range named.Methods() {
+								if m.Exported() {
+									expMethods++
 								}
 							}
 						}
@@ -466,273 +476,213 @@ func AnalyzeDepthWithPackages(absRoot string, pkgs []*packages.Package, cfg Guar
 				}
 			}
 		}
-		pm.ExportedAPI = pm.ExportedTypes + expFuncs + expMethods
-		if pm.ExportedTypes > 0 {
-			pm.Abstractness = round2(float64(pm.ExportedIfaces) / float64(pm.ExportedTypes))
-		}
-		switch {
-		case pkg.Name == "main":
-			pm.Role = "main"
-		case rp == "internal/protocol" || strings.HasPrefix(rp, "internal/protocol/"):
-			pm.Role = "contract"
-		case pm.ExportedTypes >= 8 && (expFuncs+expMethods)*2 <= pm.ExportedTypes:
-			pm.Role = "contract"
-		default:
-			pm.Role = "impl"
-		}
-		if pm.Role == "impl" && pm.ExportedAPI > 0 {
-			pm.DepthRatio = round2(float64(pm.ImplLOC) / float64(pm.ExportedAPI))
-			if pm.ImplLOC >= th.MinDepthCheckLOC {
-				depthRatios = append(depthRatios, pm.DepthRatio)
-				recordDepthRatioBucket(&report.Summary.Histograms, pm.DepthRatio, th)
-			}
-		}
-		pm.Distance = round2(math.Abs(pm.Abstractness + pm.Instability - 1.0))
-		pm.Zone = classifyMainSequenceZone(pm, th)
-		if pm.Role == "impl" && pm.Zone != "foundation" && pm.Ca+pm.Ce > 0 {
-			implDistances = append(implDistances, pm.Distance)
-			recordDistanceBucket(&report.Summary.Histograms, pm.Distance, th)
-		}
-
-		// Inspect functions: pass-through detection, McCabe CC, Cognitive Complexity, and struct cohesion.
-		structMethods := make(map[string][]*ast.FuncDecl)
-		for _, f := range files {
-			fname := relPath(absRoot, pkg.Fset.File(f.Pos()).Name())
-			for _, decl := range f.Decls {
-				fn, ok := decl.(*ast.FuncDecl)
-				if !ok || fn.Body == nil {
-					continue
-				}
-				pm.TotalFuncs++
-				report.Summary.TotalFuncs++
-				fullName := funcDisplayName(fn)
-				if fn.Recv != nil {
-					if recvName := receiverTypeName(fn.Recv); recvName != "" {
-						structMethods[recvName] = append(structMethods[recvName], fn)
-					}
-				}
-				if isPassThroughFunc(fn, pkg.TypesInfo, modPrefix) {
-					pm.PassThroughFuncs++
-				}
-				cc := computeCyclomaticComplexity(fn.Body)
-				cogC := computeCognitiveComplexity(fn.Body)
-				recordCognitiveBucket(&report.Summary.Histograms, cogC)
-				startLine := pkg.Fset.Position(fn.Pos()).Line
-				endLine := pkg.Fset.Position(fn.End()).Line
-				loc := max(1, endLine-startLine+1)
-				if cc > pm.MaxFuncCC {
-					pm.MaxFuncCC = cc
-					pm.MaxFuncName = fullName
-				}
-				if cogC > pm.MaxFuncCogC {
-					pm.MaxFuncCogC = cogC
-				}
-				if cc >= th.MaxFuncCC || cogC > th.MaxFuncCogC {
-					allComplex = append(allComplex, FuncComplexityMetric{
-						Package: rp,
-						Name:    fullName,
-						File:    fname,
-						Line:    startLine,
-						CC:      cc,
-						CogC:    cogC,
-						LOC:     loc,
-					})
-				}
-				if cc >= th.MaxFuncCC {
-					report.Findings = append(report.Findings, DepthFinding{
-						Code:     "HIGH_COMPLEXITY_FN",
-						Polarity: PolarityOverConverged,
-						Package:  rp,
-						Symbol:   fullName,
-						File:     fname,
-						Line:     startLine,
-						Value:    float64(cc),
-						Band:     fmt.Sprintf("CC <= %d", th.MaxFuncCC),
-						Message:  fmt.Sprintf("function %s has cyclomatic complexity %d (CogC=%d, %d LOC)", fullName, cc, cogC, loc),
-					})
-					report.Summary.HighComplexityFuncs++
-				}
-				if cogC > th.MaxFuncCogC {
-					report.Findings = append(report.Findings, DepthFinding{
-						Code:     "HIGH_COGNITIVE_FN",
-						Polarity: PolarityOverConverged,
-						Package:  rp,
-						Symbol:   fullName,
-						File:     fname,
-						Line:     startLine,
-						Value:    float64(cogC),
-						Band:     fmt.Sprintf("CogC <= %d", th.MaxFuncCogC),
-						Message:  fmt.Sprintf("function %s has cognitive complexity %d (CC=%d, %d LOC)", fullName, cogC, cc, loc),
-					})
-					report.Summary.HighCognitiveFuncs++
-				}
-			}
-		}
-		if pm.TotalFuncs > 0 {
-			pm.PassThroughRatio = round2(float64(pm.PassThroughFuncs) / float64(pm.TotalFuncs))
-		}
-		report.Summary.TotalPassThroughs += pm.PassThroughFuncs
-
-		// LCOM4 cohesion graph per struct with >= 8 methods.
-		for stName, methods := range structMethods {
-			if len(methods) < 8 {
-				continue
-			}
-			stMetric, ok := computeStructCohesion(absRoot, rp, stName, methods, pkg)
-			if !ok {
-				continue
-			}
-			report.StructCohesions = append(report.StructCohesions, stMetric)
-			if stMetric.NontrivialComponents > pm.MaxStructLCOM4 {
-				pm.MaxStructLCOM4 = stMetric.NontrivialComponents
-			}
-			if stMetric.Methods > pm.MaxStructMethods {
-				pm.MaxStructMethods = stMetric.Methods
-			}
-			if stMetric.NontrivialComponents > th.MaxLCOM4Components {
-				report.Findings = append(report.Findings, DepthFinding{
-					Code:     "SPLIT_COHESION",
-					Polarity: PolarityOverConverged,
-					Package:  rp,
-					Symbol:   stName,
-					File:     stMetric.File,
-					Line:     stMetric.Line,
-					Value:    float64(stMetric.NontrivialComponents),
-					Band:     fmt.Sprintf("<= %d components", th.MaxLCOM4Components),
-					Message:  fmt.Sprintf("struct %s has %d disconnected method clusters (LCOM4=%d across %d methods)", stName, stMetric.NontrivialComponents, stMetric.LCOM4, stMetric.Methods),
-				})
-				report.Summary.SplitCohesionTypes++
-			}
-			if stMetric.Methods >= th.MaxStructMethods || stMetric.Fields >= th.MaxStructFields {
-				report.Findings = append(report.Findings, DepthFinding{
-					Code:     "GOD_STRUCT",
-					Polarity: PolarityOverConverged,
-					Package:  rp,
-					Symbol:   stName,
-					File:     stMetric.File,
-					Line:     stMetric.Line,
-					Value:    float64(max(stMetric.Methods, stMetric.Fields)),
-					Band:     fmt.Sprintf("methods < %d, fields < %d", th.MaxStructMethods, th.MaxStructFields),
-					Message:  fmt.Sprintf("struct %s carries %d fields and %d methods (over-converged God-struct)", stName, stMetric.Fields, stMetric.Methods),
-				})
-				report.Summary.GodStructs++
-			}
-		}
-
-		// Evaluate two-sided package-level Goldilocks bands.
-		pkgHealthy := true
-		if pm.Role == "impl" && pm.ImplLOC >= th.MinDepthCheckLOC && pm.ExportedAPI > 0 {
-			if pm.DepthRatio < th.MinDepthRatio {
-				pkgHealthy = false
-				report.Findings = append(report.Findings, DepthFinding{
-					Code:     "SHALLOW_API",
-					Polarity: PolarityShallow,
-					Package:  rp,
-					Value:    pm.DepthRatio,
-					Band:     fmt.Sprintf("[%.0f, %.0f] LOC/API", th.MinDepthRatio, th.MaxDepthRatio),
-					Message:  fmt.Sprintf("shallow module: depth=%.1f LOC/API (%d LOC / %d exported symbols)", pm.DepthRatio, pm.ImplLOC, pm.ExportedAPI),
-				})
-			} else if pm.DepthRatio > th.MaxDepthRatio && pm.ImplLOC >= th.MaxOpaqueCheckLOC {
-				pkgHealthy = false
-				report.Findings = append(report.Findings, DepthFinding{
-					Code:     "OPAQUE_BLOB",
-					Polarity: PolarityOverConverged,
-					Package:  rp,
-					Value:    pm.DepthRatio,
-					Band:     fmt.Sprintf("[%.0f, %.0f] LOC/API", th.MinDepthRatio, th.MaxDepthRatio),
-					Message:  fmt.Sprintf("opaque mega-module: depth=%.1f LOC/API (%d LOC behind only %d exported symbols)", pm.DepthRatio, pm.ImplLOC, pm.ExportedAPI),
-				})
-			}
-		}
-		if pm.Ce > th.MaxEfferentCoupling {
-			pkgHealthy = false
-			report.Findings = append(report.Findings, DepthFinding{
-				Code:     "COUPLING_HUB",
-				Polarity: PolarityOverConverged,
-				Package:  rp,
-				Value:    float64(pm.Ce),
-				Band:     fmt.Sprintf("Ce <= %d local imports", th.MaxEfferentCoupling),
-				Message:  fmt.Sprintf("coupling hub: imports %d local packages (Ca=%d, I=%.2f)", pm.Ce, pm.Ca, pm.Instability),
-			})
-		}
-		if pm.Role == "impl" && pm.PassThroughFuncs >= th.MinPassThroughCount && pm.PassThroughRatio > th.MaxPassThroughRatio {
-			pkgHealthy = false
-			report.Findings = append(report.Findings, DepthFinding{
-				Code:     "PASSTHROUGH_TAX",
-				Polarity: PolarityShallow,
-				Package:  rp,
-				Value:    pm.PassThroughRatio * 100,
-				Band:     fmt.Sprintf("<= %.0f%% pass-through funcs", th.MaxPassThroughRatio*100),
-				Message:  fmt.Sprintf("pass-through tax: %d/%d funcs (%.1f%%) are trivial 1-stmt forwarders", pm.PassThroughFuncs, pm.TotalFuncs, pm.PassThroughRatio*100),
-			})
-		}
-		if pm.Files >= 5 && pm.AvgFileLOC < th.MinAvgFileLOC {
-			pkgHealthy = false
-			report.Findings = append(report.Findings, DepthFinding{
-				Code:     "OVER_FRAGMENTED_PKG",
-				Polarity: PolarityShallow,
-				Package:  rp,
-				Value:    float64(pm.AvgFileLOC),
-				Band:     fmt.Sprintf("[%d, %d] avg LOC/file", th.MinAvgFileLOC, th.MaxAvgFileLOC),
-				Message:  fmt.Sprintf("fragmented package: %d files averaging only %d code LOC/file", pm.Files, pm.AvgFileLOC),
-			})
-		} else if pm.AvgFileLOC > th.MaxAvgFileLOC {
-			pkgHealthy = false
-			report.Findings = append(report.Findings, DepthFinding{
-				Code:     "OVER_CONVERGED_PKG",
-				Polarity: PolarityOverConverged,
-				Package:  rp,
-				Value:    float64(pm.AvgFileLOC),
-				Band:     fmt.Sprintf("[%d, %d] avg LOC/file", th.MinAvgFileLOC, th.MaxAvgFileLOC),
-				Message:  fmt.Sprintf("dense package: %d files averaging %d code LOC/file", pm.Files, pm.AvgFileLOC),
-			})
-		}
-
-		switch pm.Zone {
-		case "zone_of_pain":
-			pkgHealthy = false
-			report.Summary.ZoneOfPainPkgs++
-			report.Findings = append(report.Findings, DepthFinding{
-				Code:     "ZONE_OF_PAIN",
-				Polarity: PolarityOverConverged,
-				Package:  rp,
-				Value:    pm.Distance,
-				Band:     fmt.Sprintf("D <= %.2f (main sequence)", th.MaxMainSeqDistance),
-				Message:  fmt.Sprintf("Uncle Bob Zone of Pain: D=%.2f (A=%.2f, I=%.2f, Ca=%d, Ce=%d, hub=%d) — rigid concrete hub", pm.Distance, pm.Abstractness, pm.Instability, pm.Ca, pm.Ce, pm.HubScore),
-			})
-		case "zone_of_uselessness":
-			pkgHealthy = false
-			report.Summary.ZoneOfUselessPkgs++
-			report.Findings = append(report.Findings, DepthFinding{
-				Code:     "ZONE_OF_USELESSNESS",
-				Polarity: PolarityShallow,
-				Package:  rp,
-				Value:    pm.Distance,
-				Band:     fmt.Sprintf("D <= %.2f (main sequence)", th.MaxMainSeqDistance),
-				Message:  fmt.Sprintf("Uncle Bob Zone of Uselessness: D=%.2f (A=%.2f, I=%.2f, Ca=%d, Ce=%d) — abstract with few dependents", pm.Distance, pm.Abstractness, pm.Instability, pm.Ca, pm.Ce),
-			})
-		}
-
-		pm.Healthy = pkgHealthy
-		report.Packages = append(report.Packages, pm)
-		sp := analyzePackageSpine(absRoot, modPrefix, rp, pkg, files, extCallers)
-		report.Spines = append(report.Spines, sp)
-		report.Summary.Spine.TotalRoots += sp.SpineRoots
-		report.Summary.Spine.ClearSpines += sp.ClearSpines
-		report.Summary.Spine.MuddySpines += sp.MuddySpines
-		report.Summary.Spine.VagueSpineNames += sp.VagueSpineNames
-		report.Summary.Spine.ContainedWorkaround += sp.ContainedWorkaround
-		report.Summary.Spine.LeakyCuts += sp.LeakyCuts
-		report.Summary.Spine.DarkCorners += sp.DarkCorners
-		report.Summary.PackagesAnalyzed++
-		report.Summary.TotalFiles += pm.Files
-		report.Summary.TotalImplLOC += pm.ImplLOC
-		if pkgHealthy {
-			report.Summary.HealthyPackages++
+	}
+	pm.ExportedAPI = pm.ExportedTypes + expFuncs + expMethods
+	if pm.ExportedTypes > 0 {
+		pm.Abstractness = round2(float64(pm.ExportedIfaces) / float64(pm.ExportedTypes))
+	}
+	switch {
+	case pkg.Name == "main":
+		pm.Role = "main"
+	case rp == "internal/protocol" || strings.HasPrefix(rp, "internal/protocol/"):
+		pm.Role = "contract"
+	case pm.ExportedTypes >= 8 && (expFuncs+expMethods)*2 <= pm.ExportedTypes:
+		pm.Role = "contract"
+	default:
+		pm.Role = "impl"
+	}
+	if pm.Role == "impl" && pm.ExportedAPI > 0 {
+		pm.DepthRatio = round2(float64(pm.ImplLOC) / float64(pm.ExportedAPI))
+		if pm.ImplLOC >= da.th.MinDepthCheckLOC {
+			da.depthRatios = append(da.depthRatios, pm.DepthRatio)
+			recordDepthRatioBucket(&da.report.Summary.Histograms, pm.DepthRatio, da.th)
 		}
 	}
+	pm.Distance = round2(math.Abs(pm.Abstractness + pm.Instability - 1.0))
+	pm.Zone = classifyMainSequenceZone(*pm, da.th)
+	if pm.Role == "impl" && pm.Zone != "foundation" && pm.Ca+pm.Ce > 0 {
+		da.implDistances = append(da.implDistances, pm.Distance)
+		recordDistanceBucket(&da.report.Summary.Histograms, pm.Distance, da.th)
+	}
+}
 
-	// Sort and finalize summaries.
+func (da *depthAnalyzer) inspectPackageFunctions(pkg *packages.Package, rp string, files []*ast.File, pm *PackageDepthMetrics) map[string][]*ast.FuncDecl {
+	structMethods := make(map[string][]*ast.FuncDecl)
+	for _, f := range files {
+		fname := relPath(da.absRoot, pkg.Fset.File(f.Pos()).Name())
+		for _, decl := range f.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Body == nil {
+				continue
+			}
+			pm.TotalFuncs++
+			da.report.Summary.TotalFuncs++
+			fullName := funcDisplayName(fn)
+			if fn.Recv != nil {
+				if recvName := receiverTypeName(fn.Recv); recvName != "" {
+					structMethods[recvName] = append(structMethods[recvName], fn)
+				}
+			}
+			if isPassThroughFunc(fn, pkg.TypesInfo, da.modPrefix) {
+				pm.PassThroughFuncs++
+			}
+			cc := computeCyclomaticComplexity(fn.Body)
+			cogC := computeCognitiveComplexity(fn.Body)
+			recordCognitiveBucket(&da.report.Summary.Histograms, cogC)
+			startLine := pkg.Fset.Position(fn.Pos()).Line
+			loc := max(1, pkg.Fset.Position(fn.End()).Line-startLine+1)
+			if cc > pm.MaxFuncCC {
+				pm.MaxFuncCC = cc
+				pm.MaxFuncName = fullName
+			}
+			if cogC > pm.MaxFuncCogC {
+				pm.MaxFuncCogC = cogC
+			}
+			if cc >= da.th.MaxFuncCC || cogC > da.th.MaxFuncCogC {
+				da.allComplex = append(da.allComplex, FuncComplexityMetric{
+					Package: rp, Name: fullName, File: fname, Line: startLine, CC: cc, CogC: cogC, LOC: loc,
+				})
+			}
+			if cc >= da.th.MaxFuncCC {
+				da.addFinding(DepthFinding{
+					Code: "HIGH_COMPLEXITY_FN", Polarity: PolarityOverConverged, Package: rp,
+					Symbol: fullName, File: fname, Line: startLine, Value: float64(cc),
+					Band:    fmt.Sprintf("CC <= %d", da.th.MaxFuncCC),
+					Message: fmt.Sprintf("function %s has cyclomatic complexity %d (CogC=%d, %d LOC)", fullName, cc, cogC, loc),
+				})
+				da.report.Summary.HighComplexityFuncs++
+			}
+			if cogC > da.th.MaxFuncCogC {
+				da.addFinding(DepthFinding{
+					Code: "HIGH_COGNITIVE_FN", Polarity: PolarityOverConverged, Package: rp,
+					Symbol: fullName, File: fname, Line: startLine, Value: float64(cogC),
+					Band:    fmt.Sprintf("CogC <= %d", da.th.MaxFuncCogC),
+					Message: fmt.Sprintf("function %s has cognitive complexity %d (CC=%d, %d LOC)", fullName, cogC, cc, loc),
+				})
+				da.report.Summary.HighCognitiveFuncs++
+			}
+		}
+	}
+	if pm.TotalFuncs > 0 {
+		pm.PassThroughRatio = round2(float64(pm.PassThroughFuncs) / float64(pm.TotalFuncs))
+	}
+	da.report.Summary.TotalPassThroughs += pm.PassThroughFuncs
+	return structMethods
+}
+
+func (da *depthAnalyzer) inspectStructCohesion(pkg *packages.Package, rp string, structMethods map[string][]*ast.FuncDecl, pm *PackageDepthMetrics) {
+	for stName, methods := range structMethods {
+		if len(methods) < 8 {
+			continue
+		}
+		stMetric, ok := computeStructCohesion(da.absRoot, rp, stName, methods, pkg)
+		if !ok {
+			continue
+		}
+		da.report.StructCohesions = append(da.report.StructCohesions, stMetric)
+		if stMetric.NontrivialComponents > pm.MaxStructLCOM4 {
+			pm.MaxStructLCOM4 = stMetric.NontrivialComponents
+		}
+		if stMetric.Methods > pm.MaxStructMethods {
+			pm.MaxStructMethods = stMetric.Methods
+		}
+		if stMetric.NontrivialComponents > da.th.MaxLCOM4Components {
+			da.addFinding(DepthFinding{
+				Code: "SPLIT_COHESION", Polarity: PolarityOverConverged, Package: rp,
+				Symbol: stName, File: stMetric.File, Line: stMetric.Line,
+				Value:   float64(stMetric.NontrivialComponents),
+				Band:    fmt.Sprintf("<= %d components", da.th.MaxLCOM4Components),
+				Message: fmt.Sprintf("struct %s has %d disconnected method clusters (LCOM4=%d across %d methods)", stName, stMetric.NontrivialComponents, stMetric.LCOM4, stMetric.Methods),
+			})
+			da.report.Summary.SplitCohesionTypes++
+		}
+		if stMetric.Methods >= da.th.MaxStructMethods || stMetric.Fields >= da.th.MaxStructFields {
+			da.addFinding(DepthFinding{
+				Code: "GOD_STRUCT", Polarity: PolarityOverConverged, Package: rp,
+				Symbol: stName, File: stMetric.File, Line: stMetric.Line,
+				Value:   float64(max(stMetric.Methods, stMetric.Fields)),
+				Band:    fmt.Sprintf("methods < %d, fields < %d", da.th.MaxStructMethods, da.th.MaxStructFields),
+				Message: fmt.Sprintf("struct %s carries %d fields and %d methods (over-converged God-struct)", stName, stMetric.Fields, stMetric.Methods),
+			})
+			da.report.Summary.GodStructs++
+		}
+	}
+}
+
+func (da *depthAnalyzer) evaluatePackageBands(rp string, pm PackageDepthMetrics) bool {
+	th := da.th
+	healthy := true
+	if pm.Role == "impl" && pm.ImplLOC >= th.MinDepthCheckLOC && pm.ExportedAPI > 0 {
+		if pm.DepthRatio < th.MinDepthRatio {
+			healthy = false
+			da.addFinding(DepthFinding{
+				Code: "SHALLOW_API", Polarity: PolarityShallow, Package: rp, Value: pm.DepthRatio,
+				Band:    fmt.Sprintf("[%.0f, %.0f] LOC/API", th.MinDepthRatio, th.MaxDepthRatio),
+				Message: fmt.Sprintf("shallow module: depth=%.1f LOC/API (%d LOC / %d exported symbols)", pm.DepthRatio, pm.ImplLOC, pm.ExportedAPI),
+			})
+		} else if pm.DepthRatio > th.MaxDepthRatio && pm.ImplLOC >= th.MaxOpaqueCheckLOC {
+			healthy = false
+			da.addFinding(DepthFinding{
+				Code: "OPAQUE_BLOB", Polarity: PolarityOverConverged, Package: rp, Value: pm.DepthRatio,
+				Band:    fmt.Sprintf("[%.0f, %.0f] LOC/API", th.MinDepthRatio, th.MaxDepthRatio),
+				Message: fmt.Sprintf("opaque mega-module: depth=%.1f LOC/API (%d LOC behind only %d exported symbols)", pm.DepthRatio, pm.ImplLOC, pm.ExportedAPI),
+			})
+		}
+	}
+	if pm.Ce > th.MaxEfferentCoupling {
+		healthy = false
+		da.addFinding(DepthFinding{
+			Code: "COUPLING_HUB", Polarity: PolarityOverConverged, Package: rp, Value: float64(pm.Ce),
+			Band:    fmt.Sprintf("Ce <= %d local imports", th.MaxEfferentCoupling),
+			Message: fmt.Sprintf("coupling hub: imports %d local packages (Ca=%d, I=%.2f)", pm.Ce, pm.Ca, pm.Instability),
+		})
+	}
+	if pm.Role == "impl" && pm.PassThroughFuncs >= th.MinPassThroughCount && pm.PassThroughRatio > th.MaxPassThroughRatio {
+		healthy = false
+		da.addFinding(DepthFinding{
+			Code: "PASSTHROUGH_TAX", Polarity: PolarityShallow, Package: rp, Value: pm.PassThroughRatio * 100,
+			Band:    fmt.Sprintf("<= %.0f%% pass-through funcs", th.MaxPassThroughRatio*100),
+			Message: fmt.Sprintf("pass-through tax: %d/%d funcs (%.1f%%) are trivial 1-stmt forwarders", pm.PassThroughFuncs, pm.TotalFuncs, pm.PassThroughRatio*100),
+		})
+	}
+	if pm.Files >= 5 && pm.AvgFileLOC < th.MinAvgFileLOC {
+		healthy = false
+		da.addFinding(DepthFinding{
+			Code: "OVER_FRAGMENTED_PKG", Polarity: PolarityShallow, Package: rp, Value: float64(pm.AvgFileLOC),
+			Band:    fmt.Sprintf("[%d, %d] avg LOC/file", th.MinAvgFileLOC, th.MaxAvgFileLOC),
+			Message: fmt.Sprintf("fragmented package: %d files averaging only %d code LOC/file", pm.Files, pm.AvgFileLOC),
+		})
+	} else if pm.AvgFileLOC > th.MaxAvgFileLOC {
+		healthy = false
+		da.addFinding(DepthFinding{
+			Code: "OVER_CONVERGED_PKG", Polarity: PolarityOverConverged, Package: rp, Value: float64(pm.AvgFileLOC),
+			Band:    fmt.Sprintf("[%d, %d] avg LOC/file", th.MinAvgFileLOC, th.MaxAvgFileLOC),
+			Message: fmt.Sprintf("dense package: %d files averaging %d code LOC/file", pm.Files, pm.AvgFileLOC),
+		})
+	}
+	switch pm.Zone {
+	case "zone_of_pain":
+		healthy = false
+		da.report.Summary.ZoneOfPainPkgs++
+		da.addFinding(DepthFinding{
+			Code: "ZONE_OF_PAIN", Polarity: PolarityOverConverged, Package: rp, Value: pm.Distance,
+			Band:    fmt.Sprintf("D <= %.2f (main sequence)", th.MaxMainSeqDistance),
+			Message: fmt.Sprintf("Uncle Bob Zone of Pain: D=%.2f (A=%.2f, I=%.2f, Ca=%d, Ce=%d, hub=%d) — rigid concrete hub", pm.Distance, pm.Abstractness, pm.Instability, pm.Ca, pm.Ce, pm.HubScore),
+		})
+	case "zone_of_uselessness":
+		healthy = false
+		da.report.Summary.ZoneOfUselessPkgs++
+		da.addFinding(DepthFinding{
+			Code: "ZONE_OF_USELESSNESS", Polarity: PolarityShallow, Package: rp, Value: pm.Distance,
+			Band:    fmt.Sprintf("D <= %.2f (main sequence)", th.MaxMainSeqDistance),
+			Message: fmt.Sprintf("Uncle Bob Zone of Uselessness: D=%.2f (A=%.2f, I=%.2f, Ca=%d, Ce=%d) — abstract with few dependents", pm.Distance, pm.Abstractness, pm.Instability, pm.Ca, pm.Ce),
+		})
+	}
+	return healthy
+}
+
+func (da *depthAnalyzer) finalizeReport() {
+	report := da.report
 	for _, f := range report.Findings {
 		if f.Polarity == PolarityShallow {
 			report.Summary.ShallowFindings++
@@ -743,16 +693,16 @@ func AnalyzeDepthWithPackages(absRoot string, pkgs []*packages.Package, cfg Guar
 	if report.Summary.PackagesAnalyzed > 0 {
 		report.Summary.HealthyPercent = round2(100.0 * float64(report.Summary.HealthyPackages) / float64(report.Summary.PackagesAnalyzed))
 	}
-	if len(depthRatios) > 0 {
-		slices.Sort(depthRatios)
-		report.Summary.MedianDepthRatio = depthRatios[len(depthRatios)/2]
+	if len(da.depthRatios) > 0 {
+		slices.Sort(da.depthRatios)
+		report.Summary.MedianDepthRatio = da.depthRatios[len(da.depthRatios)/2]
 	}
-	if len(implDistances) > 0 {
+	if len(da.implDistances) > 0 {
 		sumD := 0.0
-		for _, d := range implDistances {
+		for _, d := range da.implDistances {
 			sumD += d
 		}
-		report.Summary.MeanDistanceD = round2(sumD / float64(len(implDistances)))
+		report.Summary.MeanDistanceD = round2(sumD / float64(len(da.implDistances)))
 	}
 	report.Summary.HealthScore = computeHealthScore(report)
 	slices.SortFunc(report.Packages, func(a, b PackageDepthMetrics) int {
@@ -761,7 +711,7 @@ func AnalyzeDepthWithPackages(absRoot string, pkgs []*packages.Package, cfg Guar
 	slices.SortFunc(report.Spines, func(a, b PackageSpine) int {
 		return strings.Compare(a.Package, b.Package)
 	})
-	slices.SortFunc(allComplex, func(a, b FuncComplexityMetric) int {
+	slices.SortFunc(da.allComplex, func(a, b FuncComplexityMetric) int {
 		if a.CogC != b.CogC {
 			return b.CogC - a.CogC
 		}
@@ -770,10 +720,10 @@ func AnalyzeDepthWithPackages(absRoot string, pkgs []*packages.Package, cfg Guar
 		}
 		return b.LOC - a.LOC
 	})
-	if len(allComplex) > 25 {
-		allComplex = allComplex[:25]
+	if len(da.allComplex) > 25 {
+		da.allComplex = da.allComplex[:25]
 	}
-	report.TopComplexFuncs = allComplex
+	report.TopComplexFuncs = da.allComplex
 	slices.SortFunc(report.StructCohesions, func(a, b StructCohesionMetric) int {
 		if a.NontrivialComponents != b.NontrivialComponents {
 			return b.NontrivialComponents - a.NontrivialComponents
@@ -795,7 +745,6 @@ func AnalyzeDepthWithPackages(absRoot string, pkgs []*packages.Package, cfg Guar
 		}
 		return strings.Compare(a.Package+"/"+a.Symbol, b.Package+"/"+b.Symbol)
 	})
-	return report
 }
 
 func resolveLayer(relPkgPath string, layers LayerConfig) string {

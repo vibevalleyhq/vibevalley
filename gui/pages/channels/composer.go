@@ -24,15 +24,6 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 	pg.extraMu.Lock()
 	composerPanelSig := getChannelUXLocked(ex).rightPanelOpenSig
 	pg.extraMu.Unlock()
-	ready := func(tl TimelineSnapshot) bool {
-		// An unavailable runtime still permits messages between teammates.
-		if s.Bridge == nil || tl.ActiveID == "" || tl.ActiveCh == nil || tl.ActiveCh.Id != tl.ActiveID || tl.ActiveCh.Archived != nil {
-			return false
-		}
-		pg.extraMu.Lock()
-		defer pg.extraMu.Unlock()
-		return !ex.sending && !ex.uploading
-	}
 
 	myui.Column().
 		Label("channel-composer").
@@ -51,54 +42,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 		).
 		Children(func() {
 			pg.RenderComposerAutocomplete(s, p)
-			myui.Dynamic(func() {
-				pg.track(s)
-				trackChannelTimeline(s, ex.timelineRev)
-				pg.mu.RLock()
-				curChID := pg.SelectedChannelID
-				pg.mu.RUnlock()
-				var chanSessions []protocol.SessionView
-				if s != nil && s.Bridge != nil {
-					if ss := s.Bridge.Sessions(); ss != nil {
-						chanSessions = FilterSessionsForChannel(ss.Sessions, curChID)
-						pg.renderChannelLiveActivityBar(s, p, curChID, chanSessions)
-					}
-				}
-				pg.renderChannelUnaddressedHintBar(s, p, ex, pg.snapshotChannelTimeline(s), chanSessions)
-				pg.RenderChannelReplyingBanner(s, p)
-				pg.extraMu.Lock()
-				notice := ex.deliveryError
-				pg.extraMu.Unlock()
-				if notice != "" {
-					myui.Row().Label("channel-delivery-error").Style(style.Width(style.Percent(100)), style.Gap(6), style.Align(style.Center), style.Padding(6), style.Background(p.BadSoft)).Children(func() {
-						design.Text(notice, design.RoleMuted, p, style.Grow(1), style.MinWidth(0), style.TextColor(p.Berry))
-						design.ActionButton(locales.CommonRefresh(), design.ButtonSecondary, p).Label("channel-delivery-refresh").OnClick(func() {
-							tl := pg.snapshotChannelTimeline(s)
-							if tl.ActiveCh == nil || tl.Collab == nil {
-								return
-							}
-							latest := *tl.ActiveCh
-							latest.LastNumber = nil
-							pg.extraMu.Lock()
-							delete(ex.channelMessagesFetched, tl.ActiveID)
-							pg.extraMu.Unlock()
-							pg.ensureChannelMessagesLoaded(s, tl.ActiveID, &latest, tl.Collab.Seq)
-						})
-						design.ActionButton(locales.ChatRetry(), design.ButtonSecondary, p).Label("channel-delivery-retry").Disabled(func() bool {
-							body := pg.ChannelDraft.Get()
-							pg.extraMu.Lock()
-							defer pg.extraMu.Unlock()
-							return ex.sending || ex.uploading || ex.intent(body, ex.pendingNoteCardID) != ex.retry
-						}).OnClick(func() {
-							tl := pg.snapshotChannelTimeline(s)
-							if ready(tl) {
-								pg.SendChannelMessage(s, tl.ActiveID, pg.ChannelDraft.Peek(), tl.PendingNote)
-							}
-						})
-					})
-				}
-			})
-
+			pg.renderComposerStatusBanners(s, p, ex)
 			myui.Column().
 				Label("channel-composer-card").
 				Style(
@@ -117,424 +61,513 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 					style.Overflow(style.Clip),
 				).
 				Children(func() {
-					// Flush soft-rose readiness strip & Pending NoteCard/Attachment strip
-					myui.Dynamic(func() {
-						pg.track(s)
-						tl := pg.snapshotChannelTimeline(s)
-						if tl.Unavailable {
-							myui.Box().Label("channel-readiness-alert").Style(style.Width(style.Fill)).Children(func() {
-								if pg.RenderNoProviderBanner != nil {
-									pg.RenderNoProviderBanner(s, p)
-									return
-								}
-								design.ActionButton(locales.ChannelsCanTReplyYet(), design.ButtonSecondary, p).OnClick(func() { s.Navigate("/settings/providers") })
-							})
-						}
-
-						if tl.PendingNote != "" || tl.PendingAttach != "" {
-							myui.Row().Style(style.Padding(8, 12, 0, 12), style.Gap(6), style.Align(style.Center)).Children(func() {
-								if tl.PendingNote != "" {
-									design.TagWithIcon("notes", tl.PendingNote, design.TagToneInfo, p)
-									design.IconButton("close", locales.ChannelsRemoveNotecard(), false, p).OnClick(func() {
-										pg.SetPendingChannelNoteCard(s, "")
-									})
-								}
-								if tl.PendingAttach != "" {
-									if tl.PendingAttachImg != nil {
-										imgSrc := tl.PendingAttachImg
-										myui.Box().
-											Label("channel-att-thumb").
-											Tooltip(tl.PendingAttach).
-											Style(
-												style.Position(style.Relative),
-												style.Width(48),
-												style.Height(48),
-												style.Radius(8),
-												style.Background(p.Page),
-												style.BorderWidth(1),
-												style.BorderColor(p.Line),
-												style.Overflow(style.Clip),
-												style.NoShrink(true),
-											).
-											Children(func() {
-												myui.Image(func() myui.ImageSource { return imgSrc }).
-													Fit(myui.Cover).
-													Style(style.Width(48), style.Height(48))
-												myui.Box().
-													Style(style.Position(style.Absolute), style.Top(2), style.Right(2), style.ZIndex(5)).
-													Children(func() {
-														myui.ButtonBase().
-															Label("channel-remove-att").
-															Style(
-																style.Width(16),
-																style.Height(16),
-																style.Align(style.Center),
-																style.Justify(style.Center),
-																style.Radius(8),
-																style.Background(p.Elevated.Alpha(0.9)),
-																style.BorderWidth(1),
-																style.BorderColor(p.Line),
-																style.Cursor(style.CursorPointer),
-																style.Hover(style.Background(p.Hover)),
-															).
-															OnClick(func() {
-																pg.extraMu.Lock()
-																ex.pendingAttachment = ""
-																ex.pendingAttachID = ""
-																ex.pendingAttachImg = nil
-																pg.extraMu.Unlock()
-																pg.markViewDirty(s)
-															}).
-															Children(func() {
-																design.Icon("close", 9, p.Ink)
-															})
-													})
-											})
-									} else {
-										design.TagWithIcon("attach", tl.PendingAttach, design.TagToneNeutral, p)
-										design.IconButton("close", locales.CommonClose(), false, p).OnClick(func() {
-											pg.extraMu.Lock()
-											ex.pendingAttachment = ""
-											ex.pendingAttachID = ""
-											ex.pendingAttachImg = nil
-											pg.extraMu.Unlock()
-											pg.markViewDirty(s)
-										})
-									}
-								}
-							})
-						}
-					})
-
-					// Row 1: Persistent borderless multi-line TextArea directly on bg-page
-					sendCurrentChannelDraft := func() {
-						if pg.ChannelDraft == nil {
-							return
-						}
-						tl := pg.snapshotChannelTimeline(s)
-						if !ready(tl) {
-							return
-						}
-						pg.SendChannelMessage(s, tl.ActiveID, pg.ChannelDraft.Get(), tl.PendingNote)
-					}
-
-					myui.Box().Style(style.Width(style.Percent(100)), style.Padding(12, 14, 4, 14)).Children(func() {
-						inp := design.HeadlessTextArea(pg.ChannelDraft)
-						ex.composerInput = inp
-						inp.Lines(1, 6)
-						inp.Label("channel-composer-input")
-						inp.OnPaste(func(pastedText string) bool {
-							if !ready(pg.snapshotChannelTimeline(s)) {
-								return false
-							}
-							if files := platform.ClipboardReadPastedFiles(pastedText); len(files) > 0 {
-								const maxInlineBytes int64 = 10 << 20
-								var pathRefs []string
-								for _, fp := range files {
-									info, err := os.Stat(fp)
-									if err != nil || info.IsDir() || info.Size() > maxInlineBytes || isChannelVideoExt(fp) {
-										pathRefs = append(pathRefs, fp)
-										continue
-									}
-									raw, readErr := os.ReadFile(fp)
-									if readErr != nil || len(raw) == 0 {
-										pathRefs = append(pathRefs, fp)
-										continue
-									}
-									mt := http.DetectContentType(raw)
-									_ = pg.UploadChannelAttachment(s, filepath.Base(fp), mt, raw)
-								}
-								if len(pathRefs) > 0 {
-									cur := strings.TrimSpace(pg.ChannelDraft.Peek())
-									joined := strings.Join(pathRefs, " ")
-									if cur != "" {
-										pg.ChannelDraft.Set(cur + " " + joined)
-									} else {
-										pg.ChannelDraft.Set(joined)
-									}
-								}
-								return true
-							}
-							imgs := platform.ClipboardReadPastedImages(pastedText)
-							if len(imgs) == 0 {
-								return false
-							}
-							const maxInlineBytes int64 = 10 << 20
-							for _, img := range imgs {
-								if int64(len(img.Data)) > maxInlineBytes {
-									if saved, err := platform.SaveClipboardTempImage(img.Name, img.Data); err == nil {
-										cur := strings.TrimSpace(pg.ChannelDraft.Peek())
-										if cur != "" {
-											pg.ChannelDraft.Set(cur + " " + saved)
-										} else {
-											pg.ChannelDraft.Set(saved)
-										}
-									}
-									continue
-								}
-								_ = pg.UploadChannelAttachment(s, img.Name, img.Mime, img.Data)
-							}
-							return true
-						})
-						inp.OnChange(func() {
-							draft := pg.ChannelDraft.Peek()
-							_, end := inp.TextSelection()
-							caret := channelCaretBytes(draft, end)
-							pg.extraMu.Lock()
-							ex.composerCaret = caret
-							if ex.autocompleteDismissed != "" && ex.autocompleteDismissed != draft {
-								ex.autocompleteDismissed = ""
-							}
-							pg.extraMu.Unlock()
-						})
-						inp.OnFocus(func(in bool) {
-							if ex.composerFocusedSig != nil {
-								ex.composerFocusedSig.Set(in)
-							}
-						})
-						inp.OnSubmit(func() {
-							if inp.Composing() {
-								return
-							}
-							sendCurrentChannelDraft()
-						})
-						inp.OnTextKey(func(ev myui.TextKey) bool {
-							if inp.Composing() {
-								return false
-							}
-							draft := pg.ChannelDraft.Peek()
-							startSel, endSel := inp.TextSelection()
-							caret := channelCaretBytes(draft, endSel)
-							pg.extraMu.Lock()
-							savedCaret := ex.composerCaret
-							dismissed := ex.autocompleteDismissed
-							acIdx := ex.autocompleteIdx
-							pg.extraMu.Unlock()
-							if startSel == 0 && endSel == 0 && len(draft) > 0 {
-								if savedCaret > 0 && savedCaret <= len(draft) {
-									caret = savedCaret
-								} else {
-									caret = len(draft)
-								}
-							}
-							caret = max(0, min(caret, len(draft)))
-
-							if dismissed != draft {
-								if match, ok := ParseTypedChannelTrigger(draft, caret); ok {
-									cands := pg.channelAutocompleteCandidates(s, match)
-									if len(cands) > 0 {
-										switch ev.Key {
-										case myui.KeyDown:
-											pg.extraMu.Lock()
-											ex.autocompleteIdx = (acIdx + 1) % len(cands)
-											pg.extraMu.Unlock()
-											pg.markViewDirty(s)
-											return true
-										case myui.KeyUp:
-											pg.extraMu.Lock()
-											ex.autocompleteIdx = (acIdx - 1 + len(cands)) % len(cands)
-											pg.extraMu.Unlock()
-											pg.markViewDirty(s)
-											return true
-										case myui.KeyTab, myui.KeyEnter:
-											if ev.Mods == 0 {
-												chosen := cands[acIdx%len(cands)]
-												pg.applyChannelAutocompleteCandidate(s, draft, caret, match.Start, chosen)
-												return true
-											}
-										case myui.KeyEscape:
-											pg.extraMu.Lock()
-											ex.autocompleteDismissed = draft
-											pg.extraMu.Unlock()
-											pg.markViewDirty(s)
-											return true
-										}
-									}
-								}
-							}
-							if ev.Key == myui.KeyEnter && ev.Mods == 0 {
-								sendCurrentChannelDraft()
-								return true
-							}
-							return false
-						})
-						inp.Style(
-							style.Width(style.Percent(100)),
-							style.MinHeight(36),
-							style.Padding(0),
-							style.Background(style.Transparent),
-							style.BorderWidth(0),
-							style.TextColor(p.Ink),
-							design.FontSans(),
-							style.FontSize(13.5),
-							style.LineHeight(1.45),
-						)
-						inp.Placeholder(func() string {
-							pg.track(s)
-							return buildChannelComposerPlaceholder(s, pg.snapshotChannelTimeline(s))
-						})
-					})
-
-					// Row 2: Bottom 36px toolbar INSIDE the unified card (Composer.tsx:645-754)
-					myui.Row().Style(style.Height(40), style.Width(style.Percent(100)), style.Padding(0, 10, 8, 10), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-						// Left: @ mention + / command
-						myui.Dynamic(func() {
-							pg.track(s)
-							tl := pg.snapshotChannelTimeline(s)
-							myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-								if tl.ActiveCh == nil || tl.ActiveCh.Type != protocol.ChannelTypeDirect {
-									design.IconButton("mention", locales.ChannelsMention(), false, p).Label("channel-composer-mention").OnClick(func() {
-										if pg.ChannelDraft != nil {
-											cur := pg.ChannelDraft.Peek()
-											if cur != "" && !strings.HasSuffix(cur, " ") && !strings.HasSuffix(cur, "\n") {
-												cur += " "
-											}
-											pg.setChannelComposerText(cur+"@", len(cur)+1)
-										}
-										pg.markViewDirty(s)
-									})
-								}
-								menu := design.Menu(nil, p)
-								menu.Trigger.Label("channel-composer-command").Tooltip(locales.ChannelsSlashCommand()).Style(style.Padding(6), style.Cursor(style.CursorPointer)).Children(func() { design.Icon("command", 16, p.Muted) })
-								menu.Popup(design.MenuWidthWide, func() {
-									zh := isChannelZh(s)
-									menu.Item("terminal", design.PickLocale(zh, "Bot 状态 (/status)", "Bot Status (/status)"), "", false, func() { _ = pg.SendChannelBotCommand(s, tl.ActiveID, "/status") })
-									menu.Item("settings", design.PickLocale(zh, "切换编辑模式 (/mode edits)", "Edits Mode (/mode edits)"), "", false, func() { _ = pg.SendChannelBotCommand(s, tl.ActiveID, "/mode edits") })
-									menu.Item("notes", design.PickLocale(zh, "切换规划模式 (/mode plan)", "Plan Mode (/mode plan)"), "", false, func() { _ = pg.SendChannelBotCommand(s, tl.ActiveID, "/mode plan") })
-									menu.Item("refresh", design.PickLocale(zh, "重置会话 (/reset)", "Reset Session (/reset)"), "", false, func() { _ = pg.SendChannelBotCommand(s, tl.ActiveID, "/reset") })
-									menu.Item("search", locales.ChannelsSearchChannel(), "", false, func() { pg.OpenChannelPanel(s, ChannelPanelSearch, nil) })
-									menu.Item("pin", locales.ChannelsPinnedMessages(), "", false, func() { pg.OpenChannelPanel(s, ChannelPanelPins, nil); _ = pg.LoadChannelPins(s, tl.ActiveID) })
-									menu.Item("react", locales.ChannelsEmoji(), "", false, func() { pg.OpenEmojiPicker(s, "") })
-								})
-							})
-						})
-
-						// Right: dictation, file, emoji and send/stop.
-						myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-							myui.Dynamic(func() {
-								pg.track(s)
-								tl := pg.snapshotChannelTimeline(s)
-								voiceActive := s.Voice.Snapshot().Active
-								design.IconButton("mic", locales.ChannelsVoiceDictation(), voiceActive, p).Label("channel-composer-dictate").OnClick(func() {
-									if voiceActive {
-										s.Voice.StopCall()
-									} else {
-										s.Voice.StartCall("dictate-" + tl.ActiveID)
-									}
-									pg.markViewDirty(s)
-								})
-								design.IconButton("attach", locales.ChannelsAttachFile(), tl.PendingAttach != "", p).Label("channel-attach-upload").Disabled(!ready(tl)).OnClick(func() {
-									if tl.PendingAttach == "" {
-										if s.PickFilesAsync(locales.ChannelsAttachFile2(), false, func(paths []string) {
-											if len(paths) == 0 {
-												return
-											}
-											if raw, err := os.ReadFile(paths[0]); err == nil {
-												mimeType := http.DetectContentType(raw)
-												_ = pg.uploadChannelAttachmentFor(s, tl.ActiveID, filepath.Base(paths[0]), mimeType, raw)
-											}
-										}) {
-											return
-										}
-										s.NotifyError(locales.ChannelPickerUnavailable(), nil)
-									} else {
-										pg.extraMu.Lock()
-										ex.pendingAttachment = ""
-										ex.pendingAttachID = ""
-										ex.pendingAttachImg = nil
-										pg.extraMu.Unlock()
-										pg.markViewDirty(s)
-									}
-								})
-							})
-							emojiBtn := design.IconButton("react", locales.ChannelsEmoji(), false, p).Label("channel-composer-emoji").OnClick(func() {
-								pg.OpenEmojiPicker(s, "")
-							})
-							emojiPlace := myui.Placement{Side: myui.SideTop, Align: style.End}
-							design.Popover(emojiBtn, ex.emojiPickerSig, design.PopoverOptions{Width: 312, Placement: &emojiPlace}, func() {
-								pg.RenderEmojiPicker(s, p)
-							}, p)
-
-							myui.Dynamic(func() {
-								pg.track(s)
-								tl := pg.snapshotChannelTimeline(s)
-								hasDraft := (pg.ChannelDraft != nil && strings.TrimSpace(pg.ChannelDraft.Get()) != "") || tl.PendingNote != "" || tl.PendingAttach != ""
-								available := ready(tl)
-								canSend := available && hasDraft && (pg.ChannelDraft == nil || strings.TrimSpace(pg.ChannelDraft.Get()) != "/")
-								workingSessID := ""
-								if available && !tl.Unavailable && !hasDraft {
-									if ss := s.Bridge.Sessions(); ss != nil {
-										for _, sess := range FilterSessionsForChannel(ss.Sessions, tl.ActiveCh.Id) {
-											if sess.Phase.Tag == protocol.PhaseKindWorking {
-												workingSessID = string(sess.Id)
-												break
-											}
-										}
-									}
-								}
-								if workingSessID != "" {
-									stopID := workingSessID
-									myui.ButtonBase().
-										Label("channel-composer-stop").
-										Tooltip(locales.ChannelsStopReply()).
-										Style(
-											style.Width(28),
-											style.Height(28),
-											style.NoShrink(true),
-											style.Align(style.Center),
-											style.Justify(style.Center),
-											style.Radius(design.DefaultRadii.MD),
-											style.Background(p.Berry),
-											style.BorderWidth(1),
-											style.BorderColor(p.Berry),
-											style.Cursor(style.CursorPointer),
-										).
-										OnClick(func() {
-											_ = pg.StopChannelSession(s, stopID)
-										}).
-										Children(func() {
-											design.Icon("stop", 12, p.OnAccent)
-										})
-								} else {
-									sendBg := p.Hover
-									sendFg := p.Faint
-									sendBorder := p.Line
-									sendOpacity := float32(0.85)
-									if canSend {
-										sendBg = p.Accent
-										sendFg = p.OnAccent
-										sendBorder = p.Accent
-										sendOpacity = 1.0
-									}
-									myui.ButtonBase().
-										Label("Send").
-										Disabled(!canSend).
-										Tooltip(locales.ChannelsSend()).
-										Style(
-											style.Width(28),
-											style.Height(28),
-											style.NoShrink(true),
-											style.Align(style.Center),
-											style.Justify(style.Center),
-											style.Radius(9),
-											style.Background(sendBg),
-											style.BorderWidth(1),
-											style.BorderColor(sendBorder),
-											style.Opacity(sendOpacity),
-											style.Cursor(style.CursorPointer),
-										).
-										OnClick(func() {
-											sendCurrentChannelDraft()
-										}).
-										Children(func() {
-											design.Icon("send", 14, sendFg)
-										})
-								}
-							})
-						})
-					})
+					pg.renderComposerAttachmentStrip(s, p, ex)
+					pg.renderComposerInputBox(s, p, ex)
+					pg.renderComposerToolbar(s, p, ex)
 				})
 		})
+}
+
+func (pg *Page) isChannelComposerReady(s *shell.Shell, ex *channelUIState, tl TimelineSnapshot) bool {
+	// An unavailable runtime still permits messages between teammates.
+	if s.Bridge == nil || tl.ActiveID == "" || tl.ActiveCh == nil || tl.ActiveCh.Id != tl.ActiveID || tl.ActiveCh.Archived != nil {
+		return false
+	}
+	pg.extraMu.Lock()
+	defer pg.extraMu.Unlock()
+	return !ex.sending && !ex.uploading
+}
+
+func (pg *Page) sendCurrentChannelDraft(s *shell.Shell, ex *channelUIState) {
+	if pg.ChannelDraft == nil {
+		return
+	}
+	tl := pg.snapshotChannelTimeline(s)
+	if !pg.isChannelComposerReady(s, ex, tl) {
+		return
+	}
+	pg.SendChannelMessage(s, tl.ActiveID, pg.ChannelDraft.Get(), tl.PendingNote)
+}
+
+func (pg *Page) clearPendingAttachment(s *shell.Shell, ex *channelUIState) {
+	pg.extraMu.Lock()
+	ex.pendingAttachment = ""
+	ex.pendingAttachID = ""
+	ex.pendingAttachImg = nil
+	pg.extraMu.Unlock()
+	pg.markViewDirty(s)
+}
+
+func (pg *Page) renderComposerStatusBanners(s *shell.Shell, p design.Palette, ex *channelUIState) {
+	myui.Dynamic(func() {
+		pg.track(s)
+		trackChannelTimeline(s, ex.timelineRev)
+		pg.mu.RLock()
+		curChID := pg.SelectedChannelID
+		pg.mu.RUnlock()
+		var chanSessions []protocol.SessionView
+		if s != nil && s.Bridge != nil {
+			if ss := s.Bridge.Sessions(); ss != nil {
+				chanSessions = FilterSessionsForChannel(ss.Sessions, curChID)
+				pg.renderChannelLiveActivityBar(s, p, curChID, chanSessions)
+			}
+		}
+		pg.renderChannelUnaddressedHintBar(s, p, ex, pg.snapshotChannelTimeline(s), chanSessions)
+		pg.RenderChannelReplyingBanner(s, p)
+		pg.renderComposerDeliveryError(s, p, ex)
+	})
+}
+
+func (pg *Page) renderComposerDeliveryError(s *shell.Shell, p design.Palette, ex *channelUIState) {
+	pg.extraMu.Lock()
+	notice := ex.deliveryError
+	pg.extraMu.Unlock()
+	if notice == "" {
+		return
+	}
+	myui.Row().Label("channel-delivery-error").Style(style.Width(style.Percent(100)), style.Gap(6), style.Align(style.Center), style.Padding(6), style.Background(p.BadSoft)).Children(func() {
+		design.Text(notice, design.RoleMuted, p, style.Grow(1), style.MinWidth(0), style.TextColor(p.Berry))
+		design.ActionButton(locales.CommonRefresh(), design.ButtonSecondary, p).Label("channel-delivery-refresh").OnClick(func() {
+			tl := pg.snapshotChannelTimeline(s)
+			if tl.ActiveCh == nil || tl.Collab == nil {
+				return
+			}
+			latest := *tl.ActiveCh
+			latest.LastNumber = nil
+			pg.extraMu.Lock()
+			delete(ex.channelMessagesFetched, tl.ActiveID)
+			pg.extraMu.Unlock()
+			pg.ensureChannelMessagesLoaded(s, tl.ActiveID, &latest, tl.Collab.Seq)
+		})
+		design.ActionButton(locales.ChatRetry(), design.ButtonSecondary, p).Label("channel-delivery-retry").Disabled(func() bool {
+			body := pg.ChannelDraft.Get()
+			pg.extraMu.Lock()
+			defer pg.extraMu.Unlock()
+			return ex.sending || ex.uploading || ex.intent(body, ex.pendingNoteCardID) != ex.retry
+		}).OnClick(func() {
+			tl := pg.snapshotChannelTimeline(s)
+			if pg.isChannelComposerReady(s, ex, tl) {
+				pg.SendChannelMessage(s, tl.ActiveID, pg.ChannelDraft.Peek(), tl.PendingNote)
+			}
+		})
+	})
+}
+
+func (pg *Page) renderComposerAttachmentStrip(s *shell.Shell, p design.Palette, ex *channelUIState) {
+	myui.Dynamic(func() {
+		pg.track(s)
+		tl := pg.snapshotChannelTimeline(s)
+		if tl.Unavailable {
+			myui.Box().Label("channel-readiness-alert").Style(style.Width(style.Fill)).Children(func() {
+				if pg.RenderNoProviderBanner != nil {
+					pg.RenderNoProviderBanner(s, p)
+					return
+				}
+				design.ActionButton(locales.ChannelsCanTReplyYet(), design.ButtonSecondary, p).OnClick(func() { s.Navigate("/settings/providers") })
+			})
+		}
+		if tl.PendingNote == "" && tl.PendingAttach == "" {
+			return
+		}
+		myui.Row().Style(style.Padding(8, 12, 0, 12), style.Gap(6), style.Align(style.Center)).Children(func() {
+			if tl.PendingNote != "" {
+				design.TagWithIcon("notes", tl.PendingNote, design.TagToneInfo, p)
+				design.IconButton("close", locales.ChannelsRemoveNotecard(), false, p).OnClick(func() {
+					pg.SetPendingChannelNoteCard(s, "")
+				})
+			}
+			if tl.PendingAttach != "" {
+				pg.renderComposerPendingAttachment(s, p, ex, tl)
+			}
+		})
+	})
+}
+
+func (pg *Page) renderComposerPendingAttachment(s *shell.Shell, p design.Palette, ex *channelUIState, tl TimelineSnapshot) {
+	if tl.PendingAttachImg == nil {
+		design.TagWithIcon("attach", tl.PendingAttach, design.TagToneNeutral, p)
+		design.IconButton("close", locales.CommonClose(), false, p).OnClick(func() {
+			pg.clearPendingAttachment(s, ex)
+		})
+		return
+	}
+	imgSrc := tl.PendingAttachImg
+	myui.Box().
+		Label("channel-att-thumb").
+		Tooltip(tl.PendingAttach).
+		Style(
+			style.Position(style.Relative),
+			style.Width(48),
+			style.Height(48),
+			style.Radius(8),
+			style.Background(p.Page),
+			style.BorderWidth(1),
+			style.BorderColor(p.Line),
+			style.Overflow(style.Clip),
+			style.NoShrink(true),
+		).
+		Children(func() {
+			myui.Image(func() myui.ImageSource { return imgSrc }).
+				Fit(myui.Cover).
+				Style(style.Width(48), style.Height(48))
+			myui.Box().
+				Style(style.Position(style.Absolute), style.Top(2), style.Right(2), style.ZIndex(5)).
+				Children(func() {
+					myui.ButtonBase().
+						Label("channel-remove-att").
+						Style(
+							style.Width(16),
+							style.Height(16),
+							style.Align(style.Center),
+							style.Justify(style.Center),
+							style.Radius(8),
+							style.Background(p.Elevated.Alpha(0.9)),
+							style.BorderWidth(1),
+							style.BorderColor(p.Line),
+							style.Cursor(style.CursorPointer),
+							style.Hover(style.Background(p.Hover)),
+						).
+						OnClick(func() {
+							pg.clearPendingAttachment(s, ex)
+						}).
+						Children(func() {
+							design.Icon("close", 9, p.Ink)
+						})
+				})
+		})
+}
+
+func (pg *Page) renderComposerInputBox(s *shell.Shell, p design.Palette, ex *channelUIState) {
+	myui.Box().Style(style.Width(style.Percent(100)), style.Padding(12, 14, 4, 14)).Children(func() {
+		inp := design.HeadlessTextArea(pg.ChannelDraft)
+		ex.composerInput = inp
+		inp.Lines(1, 6)
+		inp.Label("channel-composer-input")
+		inp.OnPaste(func(pastedText string) bool {
+			return pg.handleComposerPaste(s, ex, pastedText)
+		})
+		inp.OnChange(func() {
+			draft := pg.ChannelDraft.Peek()
+			_, end := inp.TextSelection()
+			caret := channelCaretBytes(draft, end)
+			pg.extraMu.Lock()
+			ex.composerCaret = caret
+			if ex.autocompleteDismissed != "" && ex.autocompleteDismissed != draft {
+				ex.autocompleteDismissed = ""
+			}
+			pg.extraMu.Unlock()
+		})
+		inp.OnFocus(func(in bool) {
+			if ex.composerFocusedSig != nil {
+				ex.composerFocusedSig.Set(in)
+			}
+		})
+		inp.OnSubmit(func() {
+			if !inp.Composing() {
+				pg.sendCurrentChannelDraft(s, ex)
+			}
+		})
+		inp.OnTextKey(func(ev myui.TextKey) bool {
+			return pg.handleComposerTextKey(s, ex, inp, ev)
+		})
+		inp.Style(
+			style.Width(style.Percent(100)),
+			style.MinHeight(36),
+			style.Padding(0),
+			style.Background(style.Transparent),
+			style.BorderWidth(0),
+			style.TextColor(p.Ink),
+			design.FontSans(),
+			style.FontSize(13.5),
+			style.LineHeight(1.45),
+		)
+		inp.Placeholder(func() string {
+			pg.track(s)
+			return buildChannelComposerPlaceholder(s, pg.snapshotChannelTimeline(s))
+		})
+	})
+}
+
+func (pg *Page) appendDraftTokens(tokens ...string) {
+	joined := strings.Join(tokens, " ")
+	if joined == "" {
+		return
+	}
+	cur := strings.TrimSpace(pg.ChannelDraft.Peek())
+	if cur != "" {
+		pg.ChannelDraft.Set(cur + " " + joined)
+		return
+	}
+	pg.ChannelDraft.Set(joined)
+}
+
+func (pg *Page) handleComposerPaste(s *shell.Shell, ex *channelUIState, pastedText string) bool {
+	if !pg.isChannelComposerReady(s, ex, pg.snapshotChannelTimeline(s)) {
+		return false
+	}
+	const maxInlineBytes int64 = 10 << 20
+	if files := platform.ClipboardReadPastedFiles(pastedText); len(files) > 0 {
+		var pathRefs []string
+		for _, fp := range files {
+			info, err := os.Stat(fp)
+			if err != nil || info.IsDir() || info.Size() > maxInlineBytes || isChannelVideoExt(fp) {
+				pathRefs = append(pathRefs, fp)
+				continue
+			}
+			raw, readErr := os.ReadFile(fp)
+			if readErr != nil || len(raw) == 0 {
+				pathRefs = append(pathRefs, fp)
+				continue
+			}
+			_ = pg.UploadChannelAttachment(s, filepath.Base(fp), http.DetectContentType(raw), raw)
+		}
+		pg.appendDraftTokens(pathRefs...)
+		return true
+	}
+	imgs := platform.ClipboardReadPastedImages(pastedText)
+	if len(imgs) == 0 {
+		return false
+	}
+	for _, img := range imgs {
+		if int64(len(img.Data)) > maxInlineBytes {
+			if saved, err := platform.SaveClipboardTempImage(img.Name, img.Data); err == nil {
+				pg.appendDraftTokens(saved)
+			}
+			continue
+		}
+		_ = pg.UploadChannelAttachment(s, img.Name, img.Mime, img.Data)
+	}
+	return true
+}
+
+func (pg *Page) handleComposerTextKey(s *shell.Shell, ex *channelUIState, inp *myui.TextAreaElement, ev myui.TextKey) bool {
+	if inp.Composing() {
+		return false
+	}
+	draft := pg.ChannelDraft.Peek()
+	startSel, endSel := inp.TextSelection()
+	caret := channelCaretBytes(draft, endSel)
+	pg.extraMu.Lock()
+	savedCaret := ex.composerCaret
+	dismissed := ex.autocompleteDismissed
+	acIdx := ex.autocompleteIdx
+	pg.extraMu.Unlock()
+	if startSel == 0 && endSel == 0 && len(draft) > 0 {
+		if savedCaret > 0 && savedCaret <= len(draft) {
+			caret = savedCaret
+		} else {
+			caret = len(draft)
+		}
+	}
+	caret = max(0, min(caret, len(draft)))
+
+	if dismissed != draft {
+		if handled := pg.handleComposerAutocompleteKey(s, ex, draft, caret, acIdx, ev); handled {
+			return true
+		}
+	}
+	if ev.Key == myui.KeyEnter && ev.Mods == 0 {
+		pg.sendCurrentChannelDraft(s, ex)
+		return true
+	}
+	return false
+}
+
+func (pg *Page) handleComposerAutocompleteKey(s *shell.Shell, ex *channelUIState, draft string, caret, acIdx int, ev myui.TextKey) bool {
+	match, ok := ParseTypedChannelTrigger(draft, caret)
+	if !ok {
+		return false
+	}
+	cands := pg.channelAutocompleteCandidates(s, match)
+	if len(cands) == 0 {
+		return false
+	}
+	switch ev.Key {
+	case myui.KeyDown:
+		pg.extraMu.Lock()
+		ex.autocompleteIdx = (acIdx + 1) % len(cands)
+		pg.extraMu.Unlock()
+		pg.markViewDirty(s)
+		return true
+	case myui.KeyUp:
+		pg.extraMu.Lock()
+		ex.autocompleteIdx = (acIdx - 1 + len(cands)) % len(cands)
+		pg.extraMu.Unlock()
+		pg.markViewDirty(s)
+		return true
+	case myui.KeyTab, myui.KeyEnter:
+		if ev.Mods == 0 {
+			pg.applyChannelAutocompleteCandidate(s, draft, caret, match.Start, cands[acIdx%len(cands)])
+			return true
+		}
+	case myui.KeyEscape:
+		pg.extraMu.Lock()
+		ex.autocompleteDismissed = draft
+		pg.extraMu.Unlock()
+		pg.markViewDirty(s)
+		return true
+	}
+	return false
+}
+
+func (pg *Page) renderComposerToolbar(s *shell.Shell, p design.Palette, ex *channelUIState) {
+	myui.Row().Style(style.Height(40), style.Width(style.Percent(100)), style.Padding(0, 10, 8, 10), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+		pg.renderComposerLeftActions(s, p)
+		pg.renderComposerRightActions(s, p, ex)
+	})
+}
+
+func (pg *Page) renderComposerLeftActions(s *shell.Shell, p design.Palette) {
+	myui.Dynamic(func() {
+		pg.track(s)
+		tl := pg.snapshotChannelTimeline(s)
+		myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+			if tl.ActiveCh == nil || tl.ActiveCh.Type != protocol.ChannelTypeDirect {
+				design.IconButton("mention", locales.ChannelsMention(), false, p).Label("channel-composer-mention").OnClick(func() {
+					if pg.ChannelDraft != nil {
+						cur := pg.ChannelDraft.Peek()
+						if cur != "" && !strings.HasSuffix(cur, " ") && !strings.HasSuffix(cur, "\n") {
+							cur += " "
+						}
+						pg.setChannelComposerText(cur+"@", len(cur)+1)
+					}
+					pg.markViewDirty(s)
+				})
+			}
+			menu := design.Menu(nil, p)
+			menu.Trigger.Label("channel-composer-command").Tooltip(locales.ChannelsSlashCommand()).Style(style.Padding(6), style.Cursor(style.CursorPointer)).Children(func() { design.Icon("command", 16, p.Muted) })
+			menu.Popup(design.MenuWidthWide, func() {
+				zh := isChannelZh(s)
+				menu.Item("terminal", design.PickLocale(zh, "Bot 状态 (/status)", "Bot Status (/status)"), "", false, func() { _ = pg.SendChannelBotCommand(s, tl.ActiveID, "/status") })
+				menu.Item("settings", design.PickLocale(zh, "切换编辑模式 (/mode edits)", "Edits Mode (/mode edits)"), "", false, func() { _ = pg.SendChannelBotCommand(s, tl.ActiveID, "/mode edits") })
+				menu.Item("notes", design.PickLocale(zh, "切换规划模式 (/mode plan)", "Plan Mode (/mode plan)"), "", false, func() { _ = pg.SendChannelBotCommand(s, tl.ActiveID, "/mode plan") })
+				menu.Item("refresh", design.PickLocale(zh, "重置会话 (/reset)", "Reset Session (/reset)"), "", false, func() { _ = pg.SendChannelBotCommand(s, tl.ActiveID, "/reset") })
+				menu.Item("search", locales.ChannelsSearchChannel(), "", false, func() { pg.OpenChannelPanel(s, ChannelPanelSearch, nil) })
+				menu.Item("pin", locales.ChannelsPinnedMessages(), "", false, func() { pg.OpenChannelPanel(s, ChannelPanelPins, nil); _ = pg.LoadChannelPins(s, tl.ActiveID) })
+				menu.Item("react", locales.ChannelsEmoji(), "", false, func() { pg.OpenEmojiPicker(s, "") })
+			})
+		})
+	})
+}
+
+func (pg *Page) renderComposerRightActions(s *shell.Shell, p design.Palette, ex *channelUIState) {
+	myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+		myui.Dynamic(func() {
+			pg.track(s)
+			tl := pg.snapshotChannelTimeline(s)
+			voiceActive := s.Voice.Snapshot().Active
+			design.IconButton("mic", locales.ChannelsVoiceDictation(), voiceActive, p).Label("channel-composer-dictate").OnClick(func() {
+				if voiceActive {
+					s.Voice.StopCall()
+				} else {
+					s.Voice.StartCall("dictate-" + tl.ActiveID)
+				}
+				pg.markViewDirty(s)
+			})
+			design.IconButton("attach", locales.ChannelsAttachFile(), tl.PendingAttach != "", p).Label("channel-attach-upload").Disabled(!pg.isChannelComposerReady(s, ex, tl)).OnClick(func() {
+				pg.onComposerAttachClick(s, ex, tl)
+			})
+		})
+		emojiBtn := design.IconButton("react", locales.ChannelsEmoji(), false, p).Label("channel-composer-emoji").OnClick(func() {
+			pg.OpenEmojiPicker(s, "")
+		})
+		emojiPlace := myui.Placement{Side: myui.SideTop, Align: style.End}
+		design.Popover(emojiBtn, ex.emojiPickerSig, design.PopoverOptions{Width: 312, Placement: &emojiPlace}, func() {
+			pg.RenderEmojiPicker(s, p)
+		}, p)
+		pg.renderComposerSendOrStopButton(s, p, ex)
+	})
+}
+
+func (pg *Page) onComposerAttachClick(s *shell.Shell, ex *channelUIState, tl TimelineSnapshot) {
+	if tl.PendingAttach != "" {
+		pg.clearPendingAttachment(s, ex)
+		return
+	}
+	if s.PickFilesAsync(locales.ChannelsAttachFile2(), false, func(paths []string) {
+		if len(paths) == 0 {
+			return
+		}
+		if raw, err := os.ReadFile(paths[0]); err == nil {
+			_ = pg.uploadChannelAttachmentFor(s, tl.ActiveID, filepath.Base(paths[0]), http.DetectContentType(raw), raw)
+		}
+	}) {
+		return
+	}
+	s.NotifyError(locales.ChannelPickerUnavailable(), nil)
+}
+
+func (pg *Page) renderComposerSendOrStopButton(s *shell.Shell, p design.Palette, ex *channelUIState) {
+	myui.Dynamic(func() {
+		pg.track(s)
+		tl := pg.snapshotChannelTimeline(s)
+		hasDraft := (pg.ChannelDraft != nil && strings.TrimSpace(pg.ChannelDraft.Get()) != "") || tl.PendingNote != "" || tl.PendingAttach != ""
+		available := pg.isChannelComposerReady(s, ex, tl)
+		canSend := available && hasDraft && (pg.ChannelDraft == nil || strings.TrimSpace(pg.ChannelDraft.Get()) != "/")
+		workingSessID := ""
+		if available && !tl.Unavailable && !hasDraft {
+			if ss := s.Bridge.Sessions(); ss != nil {
+				for _, sess := range FilterSessionsForChannel(ss.Sessions, tl.ActiveCh.Id) {
+					if sess.Phase.Tag == protocol.PhaseKindWorking {
+						workingSessID = string(sess.Id)
+						break
+					}
+				}
+			}
+		}
+		if workingSessID != "" {
+			stopID := workingSessID
+			myui.ButtonBase().
+				Label("channel-composer-stop").
+				Tooltip(locales.ChannelsStopReply()).
+				Style(
+					style.Width(28),
+					style.Height(28),
+					style.NoShrink(true),
+					style.Align(style.Center),
+					style.Justify(style.Center),
+					style.Radius(design.DefaultRadii.MD),
+					style.Background(p.Berry),
+					style.BorderWidth(1),
+					style.BorderColor(p.Berry),
+					style.Cursor(style.CursorPointer),
+				).
+				OnClick(func() {
+					_ = pg.StopChannelSession(s, stopID)
+				}).
+				Children(func() {
+					design.Icon("stop", 12, p.OnAccent)
+				})
+			return
+		}
+		sendBg, sendFg, sendBorder, sendOpacity := p.Hover, p.Faint, p.Line, float32(0.85)
+		if canSend {
+			sendBg, sendFg, sendBorder, sendOpacity = p.Accent, p.OnAccent, p.Accent, 1.0
+		}
+		myui.ButtonBase().
+			Label("Send").
+			Disabled(!canSend).
+			Tooltip(locales.ChannelsSend()).
+			Style(
+				style.Width(28),
+				style.Height(28),
+				style.NoShrink(true),
+				style.Align(style.Center),
+				style.Justify(style.Center),
+				style.Radius(9),
+				style.Background(sendBg),
+				style.BorderWidth(1),
+				style.BorderColor(sendBorder),
+				style.Opacity(sendOpacity),
+				style.Cursor(style.CursorPointer),
+			).
+			OnClick(func() {
+				pg.sendCurrentChannelDraft(s, ex)
+			}).
+			Children(func() {
+				design.Icon("send", 14, sendFg)
+			})
+	})
 }
 
 func (pg *Page) channelAutocompleteCandidates(s *shell.Shell, match ChannelTriggerMatch) []ChannelNameable {

@@ -11,12 +11,12 @@ import (
 
 // --- Flowchart Renderer (shared with Swimlane via FlowVariant) ---
 
-type FlowVariant interface {
-	VariantDiagramType() string
-	PrepareNodes(nodes *[]flowGraphNode)
-	LayoutGraph(cnodes []layout.CNode, cedges []layout.CEdge, dir layout.Dir, opt layout.LayeredOptions, tight bool) layout.CompoundResult
-	DrawGroup(c *layout.CNode, label *Label, style ResolvedStyle, classes, id string, dir layout.Dir, theme *SvgTheme, icons IconResolver) (string, bool)
-	FilledBox(c *layout.CNode, dir layout.Dir) ([4]float64, bool)
+type FlowVariant struct {
+	DiagramType  string
+	PrepareNodes func(nodes *[]flowGraphNode)
+	LayoutGraph  func(cnodes []layout.CNode, cedges []layout.CEdge, dir layout.Dir, opt layout.LayeredOptions, tight bool) layout.CompoundResult
+	DrawGroup    func(c *layout.CNode, label *Label, style ResolvedStyle, classes, id string, dir layout.Dir, theme *SvgTheme, icons IconResolver) (string, bool)
+	FilledBox    func(c *layout.CNode, dir layout.Dir) ([4]float64, bool)
 }
 
 type flowGraphNode struct {
@@ -55,7 +55,7 @@ func (db *FlowDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	return RenderFlowchart(db, ctx, nil), nil
 }
 
-func RenderFlowchart(db *FlowDb, ctx *RenderContext, variant FlowVariant) Rendered {
+func RenderFlowchart(db *FlowDb, ctx *RenderContext, variant *FlowVariant) Rendered {
 	fitted := func(down bool) Rendered {
 		return Tighten(ctx.Options, func(tight bool) Rendered {
 			return drawFlowchart(db, ctx, variant, down, tight)
@@ -74,7 +74,7 @@ func flowAssetSize(v *float64, fallback float64) float64 {
 	return fallback
 }
 
-func drawFlowchart(db *FlowDb, ctx *RenderContext, variant FlowVariant, turned, tight bool) Rendered {
+func drawFlowchart(db *FlowDb, ctx *RenderContext, variant *FlowVariant, turned, tight bool) Rendered {
 	const (
 		flowNodeSep  = 40.0
 		flowEdgeSep  = 16.0
@@ -90,7 +90,7 @@ func drawFlowchart(db *FlowDb, ctx *RenderContext, variant FlowVariant, turned, 
 	var curveOpt string
 	var wrappingOpt, nodeSpacingOpt, rankSpacingOpt *float64
 	if variant != nil {
-		if sec := ctx.Config.Section(variant.VariantDiagramType()); sec != nil {
+		if sec := ctx.Config.Section(variant.DiagramType); sec != nil {
 			curveOpt, _ = getMapStr(sec, "curve")
 			if v, ok := getMapFloat(sec, "wrappingWidth"); ok {
 				wrappingOpt = &v
@@ -558,7 +558,7 @@ func drawFlowchart(db *FlowDb, ctx *RenderContext, variant FlowVariant, turned, 
 
 	kind := "flowchart"
 	if variant != nil {
-		kind = variant.VariantDiagramType()
+		kind = variant.DiagramType
 	}
 	return ctx.Finish(kind, framed.Width, framed.Height, size, Accessible{AccTitle: db.AccTitle, AccDescr: db.AccDescr}, content.String(), links)
 }

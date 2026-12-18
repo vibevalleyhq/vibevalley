@@ -121,44 +121,52 @@ func Reduce(state *protocol.SpaceState, fact *protocol.Fact) protocol.SliceMask 
 	return dirty
 }
 
-// foldFact returns (dirty slices, whether issue statuses must be recomputed).
+// foldFact dispatches a single domain fact onto SpaceState and returns
+// (dirty slices, whether issue statuses must be recomputed).
 func foldFact(state *protocol.SpaceState, fact *protocol.Fact) (protocol.SliceMask, bool) {
 	switch fact.Type {
-	case protocol.FactTypeMediaChanged:
-		f := fact.MediaChanged
-		if f == nil {
-			return protocol.SliceMaskEmpty, false
-		}
-		if state.Media != nil && sliceDeepEqual(*state.Media, f.Jobs) {
-			return protocol.SliceMaskEmpty, false
-		}
-		cp := make([]protocol.MediaJob, len(f.Jobs))
-		copy(cp, f.Jobs)
-		state.Media = &cp
-		return protocol.SliceMaskOps, false
+	case protocol.FactTypeSessionToolsReset,
+		protocol.FactTypeSessionToolChanged,
+		protocol.FactTypeSessionSubagentsChanged,
+		protocol.FactTypeSessionPhaseChanged,
+		protocol.FactTypeSessionChanged,
+		protocol.FactTypeSessionReported,
+		protocol.FactTypeSessionLeft:
+		return foldSessionFact(state, fact)
+	case protocol.FactTypeMessageChanged,
+		protocol.FactTypeChannelChanged,
+		protocol.FactTypeChannelRemoved,
+		protocol.FactTypeUserMentionsChanged,
+		protocol.FactTypeConnectorChanged:
+		return foldCollabFact(state, fact)
+	case protocol.FactTypeIssueChanged, protocol.FactTypeIssueRemoved:
+		return foldIssueFact(state, fact)
+	case protocol.FactTypeMediaChanged,
+		protocol.FactTypeCallChanged,
+		protocol.FactTypeCronChanged,
+		protocol.FactTypeCronRemoved,
+		protocol.FactTypeRuntimeInboxChanged:
+		return foldOpsFact(state, fact)
+	case protocol.FactTypeProgressChanged,
+		protocol.FactTypeMachineChanged,
+		protocol.FactTypeMachineRemoved:
+		return foldFarmAndMachineFact(state, fact)
+	default:
+		return protocol.SliceMaskEmpty, false
+	}
+}
 
-	case protocol.FactTypeCallChanged:
-		f := fact.CallChanged
-		if f == nil {
-			return protocol.SliceMaskEmpty, false
-		}
-		if state.Call == f.State && state.CallReason == f.Reason {
-			return protocol.SliceMaskEmpty, false
-		}
-		state.Call = f.State
-		state.CallReason = f.Reason
-		return protocol.SliceMaskInbox, false
-
+func foldSessionFact(state *protocol.SpaceState, fact *protocol.Fact) (protocol.SliceMask, bool) {
+	switch fact.Type {
 	case protocol.FactTypeSessionToolsReset:
 		f := fact.SessionToolsReset
 		if f == nil {
 			return protocol.SliceMaskEmpty, false
 		}
-		changed := withSession(state, f.Id, func(h *protocol.Session) {
+		if withSession(state, f.Id, func(h *protocol.Session) {
 			empty := []protocol.ToolConnection{}
 			h.ToolConnections = &empty
-		})
-		if changed {
+		}) {
 			return protocol.SliceMaskSessions, false
 		}
 		return protocol.SliceMaskEmpty, false
@@ -168,7 +176,7 @@ func foldFact(state *protocol.SpaceState, fact *protocol.Fact) (protocol.SliceMa
 		if f == nil {
 			return protocol.SliceMaskEmpty, false
 		}
-		changed := withSession(state, f.Id, func(h *protocol.Session) {
+		if withSession(state, f.Id, func(h *protocol.Session) {
 			var all []protocol.ToolConnection
 			if h.ToolConnections != nil {
 				for _, c := range *h.ToolConnections {
@@ -179,8 +187,7 @@ func foldFact(state *protocol.SpaceState, fact *protocol.Fact) (protocol.SliceMa
 			}
 			all = append(all, f.Connection)
 			h.ToolConnections = &all
-		})
-		if changed {
+		}) {
 			return protocol.SliceMaskSessions, false
 		}
 		return protocol.SliceMaskEmpty, false
@@ -194,199 +201,21 @@ func foldFact(state *protocol.SpaceState, fact *protocol.Fact) (protocol.SliceMa
 		if s == nil || reflect.DeepEqual(s.Subagents, f.Subagents) {
 			return protocol.SliceMaskEmpty, false
 		}
-		changed := withSession(state, f.Id, func(h *protocol.Session) {
+		if withSession(state, f.Id, func(h *protocol.Session) {
 			h.Subagents = cloneSessionSubagents(f.Subagents)
-		})
-		if changed {
+		}) {
 			return protocol.SliceMaskSessions, false
 		}
 		return protocol.SliceMaskEmpty, false
 
 	case protocol.FactTypeSessionPhaseChanged:
-		f := fact.SessionPhaseChanged
-		if f == nil {
-			return protocol.SliceMaskEmpty, false
-		}
-		session := sessionOf(state, f.Id)
-		if session == nil {
-			return protocol.SliceMaskEmpty, false
-		}
-		var sessCh *string
-		if ch, ok := session.ChannelId(); ok {
-			sessCh = &ch
-		}
-		samePhase := reflect.DeepEqual(session.Phase, f.Phase)
-		sameChan := ptrEqual(sessCh, f.Channel)
-		sameSpent := f.Spent == nil || (session.Spent != nil && reflect.DeepEqual(*session.Spent, *f.Spent))
-		sameBrief := f.Brief == nil || *f.Brief == session.Brief
-		if samePhase && sameChan && sameSpent && sameBrief {
-			return protocol.SliceMaskEmpty, false
-		}
-		wasWorking := session.Phase.IsWorking()
-		trackPlay := IsFarmWorker(*session)
-		withSession(state, f.Id, func(h *protocol.Session) {
-			h.Phase = clonePhase(f.Phase)
-			if f.Channel != nil {
-				h.AttachBinding(protocol.ContextRefChannel(*f.Channel))
-			} else {
-				filtered := make([]protocol.ContextRef, 0, len(h.Bindings))
-				for _, b := range h.Bindings {
-					if b.Kind != protocol.ContextRefKindChannel {
-						filtered = append(filtered, b)
-					}
-				}
-				h.Bindings = filtered
-			}
-			if f.Brief != nil {
-				h.Brief = *f.Brief
-			}
-			if f.Spent != nil {
-				cp := *f.Spent
-				h.Spent = &cp
-			}
-		})
-		if trackPlay {
-			if state.Plays == nil {
-				m := map[string]protocol.SessionPlay{}
-				state.Plays = &m
-			}
-			before := game.PlayOf(state.Plays, f.Id)
-			var play protocol.SessionPlay
-			if f.Phase.Tag == protocol.PhaseKindWorking && f.Phase.Working != nil {
-				if wasWorking {
-					play = game.PlayedDoing(before, f.At, f.Phase.Working.Doing.Action, f.Phase.Working.Doing.Label)
-				} else {
-					play = game.PlayedRun(before, f.At)
-				}
-			} else {
-				play = before
-			}
-			(*state.Plays)[f.Id] = play
-		}
-		return protocol.SliceMaskSessions | protocol.SliceMaskInbox | protocol.SliceMaskFarm, false
-
-	case protocol.FactTypeMessageChanged:
-		f := fact.MessageChanged
-		if f == nil {
-			return protocol.SliceMaskEmpty, false
-		}
-		if WithMessage(state, f.Message, f.At) {
-			return protocol.SliceMaskCollab, false
-		}
-		return protocol.SliceMaskEmpty, false
-
-	case protocol.FactTypeChannelChanged:
-		f := fact.ChannelChanged
-		if f == nil {
-			return protocol.SliceMaskEmpty, false
-		}
-		if !WithChannel(state, f.Channel) {
-			return protocol.SliceMaskEmpty, false
-		}
-		return protocol.SliceMaskCollab, false
-
-	case protocol.FactTypeChannelRemoved:
-		f := fact.ChannelRemoved
-		if f == nil || state.Chat == nil {
-			return protocol.SliceMaskEmpty, false
-		}
-		before := len(state.Chat.Channels)
-		kept := make([]protocol.Channel, 0, before)
-		for _, c := range state.Chat.Channels {
-			if c.Id == f.Id {
-				continue
-			}
-			if c.Parent != nil && *c.Parent == f.Id {
-				continue
-			}
-			kept = append(kept, c)
-		}
-		state.Chat.Channels = kept
-		if len(kept) != before {
-			return protocol.SliceMaskCollab, false
-		}
-		return protocol.SliceMaskEmpty, false
-
-	case protocol.FactTypeUserMentionsChanged:
-		f := fact.UserMentionsChanged
-		if f == nil {
-			return protocol.SliceMaskEmpty, false
-		}
-		if !WithUserMentions(state, f.Mentions) {
-			return protocol.SliceMaskEmpty, false
-		}
-		return protocol.SliceMaskCollab | protocol.SliceMaskInbox, false
+		return foldSessionPhaseChanged(state, fact.SessionPhaseChanged)
 
 	case protocol.FactTypeSessionChanged:
-		f := fact.SessionChanged
-		if f == nil {
-			return protocol.SliceMaskEmpty, false
-		}
-		was := sessionOf(state, f.Session.Id) != nil
-		kept := make([]protocol.Session, 0, len(state.Sessions)+1)
-		for _, h := range state.Sessions {
-			if h.Id != f.Session.Id {
-				kept = append(kept, h)
-			}
-		}
-		state.Sessions = kept
-		if IsFarmWorker(f.Session) {
-			var play protocol.SessionPlay
-			if was {
-				play = game.PlayOf(state.Plays, f.Session.Id)
-			} else {
-				others := make([]*protocol.Session, len(state.Sessions))
-				for i := range state.Sessions {
-					others[i] = &state.Sessions[i]
-				}
-				station := game.FreeStation(state.Plays, others, FarmOf(f.Session), nil)
-				play = game.EmptyPlay()
-				play.Station = station
-			}
-			if state.Plays == nil {
-				m := map[string]protocol.SessionPlay{}
-				state.Plays = &m
-			}
-			(*state.Plays)[f.Session.Id] = play
-		}
-		state.Sessions = append(state.Sessions, cloneSession(f.Session))
-		return protocol.SliceMaskBoard | protocol.SliceMaskSessions | protocol.SliceMaskInbox | protocol.SliceMaskFarm, true
+		return foldSessionUpsert(state, fact.SessionChanged)
 
 	case protocol.FactTypeSessionReported:
-		f := fact.SessionReported
-		if f == nil || sessionOf(state, f.Id) == nil {
-			return protocol.SliceMaskEmpty, false
-		}
-		iss := protocol.SessionIssue(state.Issues, f.Id)
-		hasOpenPR := iss != nil && iss.PullRequest != nil && iss.PullRequest.State == protocol.PullRequestStateOpen
-		withSession(state, f.Id, func(x *protocol.Session) {
-			x.Runs = f.Runs
-			if f.Outcome == protocol.OutcomeCompleted && f.Phase != nil && hasOpenPR {
-				x.Phase = protocol.NewPhaseResting()
-			} else {
-				x.Phase = endedPhase(f.Outcome)
-			}
-			var spentCp *protocol.Spent
-			if f.Spent != nil {
-				cp := *f.Spent
-				spentCp = &cp
-			}
-			var ansCp *protocol.IssueAnswer
-			if f.Answer != nil {
-				cp := cloneIssueAnswer(*f.Answer)
-				ansCp = &cp
-			}
-			x.LastRun = &protocol.LastRun{
-				NeedsReconciliation: false,
-				Outcome:             f.Outcome,
-				Summary:             f.Summary,
-				At:                  f.At,
-				Spent:               spentCp,
-				Answer:              ansCp,
-				Fix:                 nil,
-			}
-		})
-		return protocol.SliceMaskBoard | protocol.SliceMaskSessions | protocol.SliceMaskInbox | protocol.SliceMaskFarm, true
+		return foldSessionReported(state, fact.SessionReported)
 
 	case protocol.FactTypeSessionLeft:
 		f := fact.SessionLeft
@@ -404,27 +233,271 @@ func foldFact(state *protocol.SpaceState, fact *protocol.Fact) (protocol.SliceMa
 		}
 		state.Sessions = kept
 		return protocol.SliceMaskBoard | protocol.SliceMaskSessions | protocol.SliceMaskInbox | protocol.SliceMaskFarm, true
+	}
+	return protocol.SliceMaskEmpty, false
+}
 
-	case protocol.FactTypeProgressChanged:
-		f := fact.ProgressChanged
+func foldSessionPhaseChanged(state *protocol.SpaceState, f *protocol.FactSessionPhaseChanged) (protocol.SliceMask, bool) {
+	if f == nil {
+		return protocol.SliceMaskEmpty, false
+	}
+	session := sessionOf(state, f.Id)
+	if session == nil {
+		return protocol.SliceMaskEmpty, false
+	}
+	var sessCh *string
+	if ch, ok := session.ChannelId(); ok {
+		sessCh = &ch
+	}
+	samePhase := reflect.DeepEqual(session.Phase, f.Phase)
+	sameChan := ptrEqual(sessCh, f.Channel)
+	sameSpent := f.Spent == nil || (session.Spent != nil && reflect.DeepEqual(*session.Spent, *f.Spent))
+	sameBrief := f.Brief == nil || *f.Brief == session.Brief
+	if samePhase && sameChan && sameSpent && sameBrief {
+		return protocol.SliceMaskEmpty, false
+	}
+	wasWorking := session.Phase.IsWorking()
+	trackPlay := IsFarmWorker(*session)
+	withSession(state, f.Id, func(h *protocol.Session) {
+		h.Phase = clonePhase(f.Phase)
+		if f.Channel != nil {
+			h.AttachBinding(protocol.ContextRefChannel(*f.Channel))
+		} else {
+			filtered := make([]protocol.ContextRef, 0, len(h.Bindings))
+			for _, b := range h.Bindings {
+				if b.Kind != protocol.ContextRefKindChannel {
+					filtered = append(filtered, b)
+				}
+			}
+			h.Bindings = filtered
+		}
+		if f.Brief != nil {
+			h.Brief = *f.Brief
+		}
+		if f.Spent != nil {
+			cp := *f.Spent
+			h.Spent = &cp
+		}
+	})
+	if trackPlay {
+		if state.Plays == nil {
+			m := map[string]protocol.SessionPlay{}
+			state.Plays = &m
+		}
+		before := game.PlayOf(state.Plays, f.Id)
+		play := before
+		if f.Phase.Tag == protocol.PhaseKindWorking && f.Phase.Working != nil {
+			if wasWorking {
+				play = game.PlayedDoing(before, f.At, f.Phase.Working.Doing.Action, f.Phase.Working.Doing.Label)
+			} else {
+				play = game.PlayedRun(before, f.At)
+			}
+		}
+		(*state.Plays)[f.Id] = play
+	}
+	return protocol.SliceMaskSessions | protocol.SliceMaskInbox | protocol.SliceMaskFarm, false
+}
+
+func foldSessionUpsert(state *protocol.SpaceState, f *protocol.FactSessionChanged) (protocol.SliceMask, bool) {
+	if f == nil {
+		return protocol.SliceMaskEmpty, false
+	}
+	was := sessionOf(state, f.Session.Id) != nil
+	kept := make([]protocol.Session, 0, len(state.Sessions)+1)
+	for _, h := range state.Sessions {
+		if h.Id != f.Session.Id {
+			kept = append(kept, h)
+		}
+	}
+	state.Sessions = kept
+	if IsFarmWorker(f.Session) {
+		var play protocol.SessionPlay
+		if was {
+			play = game.PlayOf(state.Plays, f.Session.Id)
+		} else {
+			others := make([]*protocol.Session, len(state.Sessions))
+			for i := range state.Sessions {
+				others[i] = &state.Sessions[i]
+			}
+			station := game.FreeStation(state.Plays, others, FarmOf(f.Session), nil)
+			play = game.EmptyPlay()
+			play.Station = station
+		}
+		if state.Plays == nil {
+			m := map[string]protocol.SessionPlay{}
+			state.Plays = &m
+		}
+		(*state.Plays)[f.Session.Id] = play
+	}
+	state.Sessions = append(state.Sessions, cloneSession(f.Session))
+	return protocol.SliceMaskBoard | protocol.SliceMaskSessions | protocol.SliceMaskInbox | protocol.SliceMaskFarm, true
+}
+
+func foldSessionReported(state *protocol.SpaceState, f *protocol.FactSessionReported) (protocol.SliceMask, bool) {
+	if f == nil || sessionOf(state, f.Id) == nil {
+		return protocol.SliceMaskEmpty, false
+	}
+	iss := protocol.SessionIssue(state.Issues, f.Id)
+	hasOpenPR := iss != nil && iss.PullRequest != nil && iss.PullRequest.State == protocol.PullRequestStateOpen
+	withSession(state, f.Id, func(x *protocol.Session) {
+		x.Runs = f.Runs
+		if f.Outcome == protocol.OutcomeCompleted && f.Phase != nil && hasOpenPR {
+			x.Phase = protocol.NewPhaseResting()
+		} else {
+			x.Phase = endedPhase(f.Outcome)
+		}
+		var spentCp *protocol.Spent
+		if f.Spent != nil {
+			cp := *f.Spent
+			spentCp = &cp
+		}
+		var ansCp *protocol.IssueAnswer
+		if f.Answer != nil {
+			cp := cloneIssueAnswer(*f.Answer)
+			ansCp = &cp
+		}
+		x.LastRun = &protocol.LastRun{
+			NeedsReconciliation: false,
+			Outcome:             f.Outcome,
+			Summary:             f.Summary,
+			At:                  f.At,
+			Spent:               spentCp,
+			Answer:              ansCp,
+			Fix:                 nil,
+		}
+	})
+	return protocol.SliceMaskBoard | protocol.SliceMaskSessions | protocol.SliceMaskInbox | protocol.SliceMaskFarm, true
+}
+
+func foldCollabFact(state *protocol.SpaceState, fact *protocol.Fact) (protocol.SliceMask, bool) {
+	switch fact.Type {
+	case protocol.FactTypeMessageChanged:
+		f := fact.MessageChanged
+		if f != nil && WithMessage(state, f.Message, f.At) {
+			return protocol.SliceMaskCollab, false
+		}
+	case protocol.FactTypeChannelChanged:
+		f := fact.ChannelChanged
+		if f != nil && WithChannel(state, f.Channel) {
+			return protocol.SliceMaskCollab, false
+		}
+	case protocol.FactTypeChannelRemoved:
+		f := fact.ChannelRemoved
+		if f == nil || state.Chat == nil {
+			return protocol.SliceMaskEmpty, false
+		}
+		before := len(state.Chat.Channels)
+		kept := make([]protocol.Channel, 0, before)
+		for _, c := range state.Chat.Channels {
+			if c.Id == f.Id || (c.Parent != nil && *c.Parent == f.Id) {
+				continue
+			}
+			kept = append(kept, c)
+		}
+		state.Chat.Channels = kept
+		if len(kept) != before {
+			return protocol.SliceMaskCollab, false
+		}
+	case protocol.FactTypeUserMentionsChanged:
+		f := fact.UserMentionsChanged
+		if f != nil && WithUserMentions(state, f.Mentions) {
+			return protocol.SliceMaskCollab | protocol.SliceMaskInbox, false
+		}
+	case protocol.FactTypeConnectorChanged:
+		f := fact.ConnectorChanged
 		if f == nil {
 			return protocol.SliceMaskEmpty, false
 		}
-		dirty := protocol.SliceMaskEmpty
-		if f.Commits != nil && (state.Commits == nil || !reflect.DeepEqual(*state.Commits, *f.Commits)) {
-			cp := cloneCommitCount(*f.Commits)
-			state.Commits = &cp
-			dirty |= protocol.SliceMaskFarm | protocol.SliceMaskBoard
+		for i := range state.Connectors {
+			if state.Connectors[i].Id == f.Status.Id {
+				if reflect.DeepEqual(state.Connectors[i], f.Status) {
+					return protocol.SliceMaskEmpty, false
+				}
+				state.Connectors[i] = f.Status
+				return protocol.SliceMaskCollab, false
+			}
 		}
-		if f.Progress != nil && (state.Progress == nil || !reflect.DeepEqual(*state.Progress, *f.Progress)) {
-			cp := game.CloneProgress(*f.Progress)
-			state.Progress = &cp
-			dirty |= protocol.SliceMaskFarm
+		state.Connectors = append(state.Connectors, f.Status)
+		return protocol.SliceMaskCollab, false
+	}
+	return protocol.SliceMaskEmpty, false
+}
+
+func foldIssueFact(state *protocol.SpaceState, fact *protocol.Fact) (protocol.SliceMask, bool) {
+	switch fact.Type {
+	case protocol.FactTypeIssueChanged:
+		f := fact.IssueChanged
+		if f == nil {
+			return protocol.SliceMaskEmpty, false
 		}
-		if f.Station != nil && game.Stationed(state, f.Station.Id, f.Station.Station) {
-			dirty |= protocol.SliceMaskFarm
+		var oldConflict *protocol.Conflict
+		for i := range state.Issues {
+			if state.Issues[i].Id == f.Issue.Id {
+				if reflect.DeepEqual(state.Issues[i], f.Issue) {
+					return protocol.SliceMaskEmpty, false
+				}
+				oldConflict = state.Issues[i].Conflict
+				break
+			}
 		}
-		return dirty, false
+		conflictChanged := !reflect.DeepEqual(oldConflict, f.Issue.Conflict)
+		withIssue(&state.Issues, cloneIssue(f.Issue))
+		dirty := protocol.SliceMaskBoard | protocol.SliceMaskInbox | protocol.SliceMaskFarm
+		if conflictChanged {
+			dirty |= protocol.SliceMaskSessions
+		}
+		return dirty, true
+
+	case protocol.FactTypeIssueRemoved:
+		f := fact.IssueRemoved
+		if f == nil {
+			return protocol.SliceMaskEmpty, false
+		}
+		hadConflict := false
+		before := len(state.Issues)
+		kept := make([]protocol.Issue, 0, before)
+		for _, iss := range state.Issues {
+			if iss.Id == f.Id {
+				if iss.Conflict != nil {
+					hadConflict = true
+				}
+				continue
+			}
+			kept = append(kept, iss)
+		}
+		state.Issues = kept
+		if len(kept) == before {
+			return protocol.SliceMaskEmpty, false
+		}
+		dirty := protocol.SliceMaskBoard | protocol.SliceMaskInbox | protocol.SliceMaskFarm
+		if hadConflict {
+			dirty |= protocol.SliceMaskSessions
+		}
+		return dirty, true
+	}
+	return protocol.SliceMaskEmpty, false
+}
+
+func foldOpsFact(state *protocol.SpaceState, fact *protocol.Fact) (protocol.SliceMask, bool) {
+	switch fact.Type {
+	case protocol.FactTypeMediaChanged:
+		f := fact.MediaChanged
+		if f == nil || (state.Media != nil && sliceDeepEqual(*state.Media, f.Jobs)) {
+			return protocol.SliceMaskEmpty, false
+		}
+		cp := make([]protocol.MediaJob, len(f.Jobs))
+		copy(cp, f.Jobs)
+		state.Media = &cp
+		return protocol.SliceMaskOps, false
+
+	case protocol.FactTypeCallChanged:
+		f := fact.CallChanged
+		if f == nil || (state.Call == f.State && state.CallReason == f.Reason) {
+			return protocol.SliceMaskEmpty, false
+		}
+		state.Call = f.State
+		state.CallReason = f.Reason
+		return protocol.SliceMaskInbox, false
 
 	case protocol.FactTypeCronChanged:
 		f := fact.CronChanged
@@ -480,96 +553,57 @@ func foldFact(state *protocol.SpaceState, fact *protocol.Fact) (protocol.SliceMa
 		}
 		return dirty, false
 
-	case protocol.FactTypeIssueChanged:
-		f := fact.IssueChanged
-		if f == nil {
+	case protocol.FactTypeRuntimeInboxChanged:
+		f := fact.RuntimeInboxChanged
+		if f == nil || sliceDeepEqual(state.RuntimeInboxItems, f.Items) {
 			return protocol.SliceMaskEmpty, false
 		}
-		var oldConflict *protocol.Conflict
-		for i := range state.Issues {
-			if state.Issues[i].Id == f.Issue.Id {
-				if reflect.DeepEqual(state.Issues[i], f.Issue) {
-					return protocol.SliceMaskEmpty, false
-				}
-				oldConflict = state.Issues[i].Conflict
-				break
-			}
-		}
-		conflictChanged := !reflect.DeepEqual(oldConflict, f.Issue.Conflict)
-		withIssue(&state.Issues, cloneIssue(f.Issue))
-		dirty := protocol.SliceMaskBoard | protocol.SliceMaskInbox | protocol.SliceMaskFarm
-		if conflictChanged {
-			dirty |= protocol.SliceMaskSessions
-		}
-		return dirty, true
+		cp := make([]protocol.InboxItem, len(f.Items))
+		copy(cp, f.Items)
+		state.RuntimeInboxItems = cp
+		return protocol.SliceMaskInbox, false
+	}
+	return protocol.SliceMaskEmpty, false
+}
 
-	case protocol.FactTypeIssueRemoved:
-		f := fact.IssueRemoved
+func foldFarmAndMachineFact(state *protocol.SpaceState, fact *protocol.Fact) (protocol.SliceMask, bool) {
+	switch fact.Type {
+	case protocol.FactTypeProgressChanged:
+		f := fact.ProgressChanged
 		if f == nil {
 			return protocol.SliceMaskEmpty, false
 		}
-		hadConflict := false
-		before := len(state.Issues)
-		kept := make([]protocol.Issue, 0, before)
-		for _, iss := range state.Issues {
-			if iss.Id == f.Id {
-				if iss.Conflict != nil {
-					hadConflict = true
-				}
-				continue
-			}
-			kept = append(kept, iss)
+		dirty := protocol.SliceMaskEmpty
+		if f.Commits != nil && (state.Commits == nil || !reflect.DeepEqual(*state.Commits, *f.Commits)) {
+			cp := cloneCommitCount(*f.Commits)
+			state.Commits = &cp
+			dirty |= protocol.SliceMaskFarm | protocol.SliceMaskBoard
 		}
-		state.Issues = kept
-		if len(kept) == before {
-			return protocol.SliceMaskEmpty, false
+		if f.Progress != nil && (state.Progress == nil || !reflect.DeepEqual(*state.Progress, *f.Progress)) {
+			cp := game.CloneProgress(*f.Progress)
+			state.Progress = &cp
+			dirty |= protocol.SliceMaskFarm
 		}
-		dirty := protocol.SliceMaskBoard | protocol.SliceMaskInbox | protocol.SliceMaskFarm
-		if hadConflict {
-			dirty |= protocol.SliceMaskSessions
+		if f.Station != nil && game.Stationed(state, f.Station.Id, f.Station.Station) {
+			dirty |= protocol.SliceMaskFarm
 		}
-		return dirty, true
-
-	case protocol.FactTypeConnectorChanged:
-		f := fact.ConnectorChanged
-		if f == nil {
-			return protocol.SliceMaskEmpty, false
-		}
-		found := false
-		for i := range state.Connectors {
-			if state.Connectors[i].Id == f.Status.Id {
-				if reflect.DeepEqual(state.Connectors[i], f.Status) {
-					return protocol.SliceMaskEmpty, false
-				}
-				state.Connectors[i] = f.Status
-				found = true
-				break
-			}
-		}
-		if !found {
-			state.Connectors = append(state.Connectors, f.Status)
-		}
-		return protocol.SliceMaskCollab, false
+		return dirty, false
 
 	case protocol.FactTypeMachineChanged:
 		f := fact.MachineChanged
 		if f == nil {
 			return protocol.SliceMaskEmpty, false
 		}
-		found := false
 		for i := range state.Machines {
 			if state.Machines[i].Id == f.Machine.Id {
 				if reflect.DeepEqual(state.Machines[i], f.Machine) {
 					return protocol.SliceMaskEmpty, false
 				}
 				state.Machines[i] = cloneMachine(f.Machine)
-				found = true
-				break
+				return protocol.SliceMaskSessions, false
 			}
 		}
-		if !found {
-			state.Machines = append(state.Machines, cloneMachine(f.Machine))
-		}
+		state.Machines = append(state.Machines, cloneMachine(f.Machine))
 		return protocol.SliceMaskSessions, false
 
 	case protocol.FactTypeMachineRemoved:
@@ -588,24 +622,8 @@ func foldFact(state *protocol.SpaceState, fact *protocol.Fact) (protocol.SliceMa
 		if len(kept) != before {
 			return protocol.SliceMaskSessions, false
 		}
-		return protocol.SliceMaskEmpty, false
-
-	case protocol.FactTypeRuntimeInboxChanged:
-		f := fact.RuntimeInboxChanged
-		if f == nil {
-			return protocol.SliceMaskEmpty, false
-		}
-		if sliceDeepEqual(state.RuntimeInboxItems, f.Items) {
-			return protocol.SliceMaskEmpty, false
-		}
-		cp := make([]protocol.InboxItem, len(f.Items))
-		copy(cp, f.Items)
-		state.RuntimeInboxItems = cp
-		return protocol.SliceMaskInbox, false
-
-	default:
-		return protocol.SliceMaskEmpty, false
 	}
+	return protocol.SliceMaskEmpty, false
 }
 
 // Transition holds a fact with the state just before and just after it.
