@@ -150,17 +150,25 @@ func kapResolveAgentPath(p *KapProjector, agentID string) []string {
 
 func projectKapContext(frame map[string]json.RawMessage, out *KapProjectedResult) {
 	var ctxWire struct {
+		ContextTokens     *uint64 `json:"context_tokens"`
+		MaxContextTokens  *uint64 `json:"max_context_tokens"`
 		UsedTokens        *uint64 `json:"used_tokens"`
 		Tokens            *uint64 `json:"tokens"`
 		ContextWindow     *uint64 `json:"context_window"`
 		ContextWindowSize *uint64 `json:"context_window_size"`
 	}
 	_ = json.Unmarshal(mustMarshalRaw(frame), &ctxWire)
-	used := ctxWire.UsedTokens
+	used := ctxWire.ContextTokens
+	if used == nil {
+		used = ctxWire.UsedTokens
+	}
 	if used == nil {
 		used = ctxWire.Tokens
 	}
-	win := ctxWire.ContextWindow
+	win := ctxWire.MaxContextTokens
+	if win == nil {
+		win = ctxWire.ContextWindow
+	}
 	if win == nil {
 		win = ctxWire.ContextWindowSize
 	}
@@ -558,28 +566,122 @@ func (p *KapProjector) projectTurnEnd(agentID string, turn map[string]json.RawMe
 		})
 	}
 
-	var u core.Usage
-	if uRaw := turn["usage"]; len(bytes.TrimSpace(uRaw)) > 0 && string(uRaw) != "null" {
-		var uw struct {
-			InputTokens  *uint64 `json:"input_tokens"`
-			OutputTokens *uint64 `json:"output_tokens"`
-			CacheRead    *uint64 `json:"cache_read_tokens"`
-			CacheWrite   *uint64 `json:"cache_write_tokens"`
-			Reasoning    *uint64 `json:"reasoning_tokens"`
-		}
-		if json.Unmarshal(uRaw, &uw) == nil {
-			u.InputTokens = uw.InputTokens
-			u.OutputTokens = uw.OutputTokens
-			u.CacheReadTokens = uw.CacheRead
-			u.CacheWriteTokens = uw.CacheWrite
-			u.ReasoningTokens = uw.Reasoning
-		}
-	}
+	u := extractKapTurnUsage(turn)
 	out.Events = append(out.Events, core.EventKind{
 		Type:   core.EventTurnFinished,
 		Reason: reason,
 		Usage:  u,
 	})
+}
+
+type kapUsageWire struct {
+	InputTokens        *uint64 `json:"input_tokens"`
+	OutputTokens       *uint64 `json:"output_tokens"`
+	CacheRead          *uint64 `json:"cache_read_tokens"`
+	CacheWrite         *uint64 `json:"cache_write_tokens"`
+	Reasoning          *uint64 `json:"reasoning_tokens"`
+	InputOther         *uint64 `json:"input_other"`
+	Output             *uint64 `json:"output"`
+	InputCacheRead     *uint64 `json:"input_cache_read"`
+	InputCacheCreation *uint64 `json:"input_cache_creation"`
+}
+
+func decodeKapUsageWire(uw kapUsageWire) (inTok, outTok, cacheRead, cacheWrite, reasoning uint64, ok bool) {
+	if uw.InputTokens != nil || uw.OutputTokens != nil {
+		if uw.InputTokens != nil {
+			inTok = *uw.InputTokens
+		}
+		if uw.OutputTokens != nil {
+			outTok = *uw.OutputTokens
+		}
+		if uw.CacheRead != nil {
+			cacheRead = *uw.CacheRead
+		}
+		if uw.CacheWrite != nil {
+			cacheWrite = *uw.CacheWrite
+		}
+		if uw.Reasoning != nil {
+			reasoning = *uw.Reasoning
+		}
+		return inTok, outTok, cacheRead, cacheWrite, reasoning, true
+	}
+	if uw.InputOther != nil || uw.Output != nil || uw.InputCacheRead != nil || uw.InputCacheCreation != nil {
+		var other uint64
+		if uw.InputOther != nil {
+			other = *uw.InputOther
+		}
+		if uw.InputCacheRead != nil {
+			cacheRead = *uw.InputCacheRead
+		}
+		if uw.InputCacheCreation != nil {
+			cacheWrite = *uw.InputCacheCreation
+		}
+		if uw.Output != nil {
+			outTok = *uw.Output
+		}
+		if uw.Reasoning != nil {
+			reasoning = *uw.Reasoning
+		}
+		inTok = other + cacheRead + cacheWrite
+		return inTok, outTok, cacheRead, cacheWrite, reasoning, true
+	}
+	return 0, 0, 0, 0, 0, false
+}
+
+func extractKapTurnUsage(turn map[string]json.RawMessage) core.Usage {
+	var u core.Usage
+	if uRaw := turn["usage"]; len(bytes.TrimSpace(uRaw)) > 0 && string(uRaw) != "null" {
+		var uw kapUsageWire
+		if json.Unmarshal(uRaw, &uw) == nil {
+			if inT, outT, cr, cw, reas, ok := decodeKapUsageWire(uw); ok {
+				u.InputTokens = &inT
+				u.OutputTokens = &outT
+				if cr > 0 {
+					u.CacheReadTokens = &cr
+				}
+				if cw > 0 {
+					u.CacheWriteTokens = &cw
+				}
+				if reas > 0 {
+					u.ReasoningTokens = &reas
+				}
+				return u
+			}
+		}
+	}
+	if sRaw := turn["steps"]; len(bytes.TrimSpace(sRaw)) > 0 && string(sRaw) != "null" {
+		var steps []struct {
+			Usage kapUsageWire `json:"usage"`
+		}
+		if json.Unmarshal(sRaw, &steps) == nil {
+			var inSum, outSum, crSum, cwSum, reasSum uint64
+			var found bool
+			for _, st := range steps {
+				if inT, outT, cr, cw, reas, ok := decodeKapUsageWire(st.Usage); ok {
+					inSum += inT
+					outSum += outT
+					crSum += cr
+					cwSum += cw
+					reasSum += reas
+					found = true
+				}
+			}
+			if found {
+				u.InputTokens = &inSum
+				u.OutputTokens = &outSum
+				if crSum > 0 {
+					u.CacheReadTokens = &crSum
+				}
+				if cwSum > 0 {
+					u.CacheWriteTokens = &cwSum
+				}
+				if reasSum > 0 {
+					u.ReasoningTokens = &reasSum
+				}
+			}
+		}
+	}
+	return u
 }
 
 func (p *KapProjector) projectItem(evType string, parentPath []string, turnID string, item map[string]json.RawMessage, out *KapProjectedResult) {

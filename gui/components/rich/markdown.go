@@ -892,11 +892,15 @@ func renderListBlock(
 	).Children(func() {
 		for idx, item := range blk.Items {
 			it := item
+			rowAlign := style.Baseline
+			if it.Task {
+				rowAlign = style.Start
+			}
 			myui.Row().Style(
 				style.Width(style.Percent(100)),
 				style.MarginY(props.Size.ListItemMyPt()),
 				style.Gap(6),
-				style.Align(style.Start),
+				style.Align(rowAlign),
 			).Children(func() {
 				if it.Task {
 					taskIdx := *taskCounter
@@ -1136,6 +1140,7 @@ func renderMentionPill(p design.Palette, name string, onPress func(VvMentionPres
 	el.Children(func() {
 		design.Text(display, design.RoleBody, p,
 			style.FontSize(design.DefaultTypography.SizeSM.Size),
+			style.LineHeight(1.25),
 			style.FontWeight(design.FontWeightMedium),
 			style.TextColor(p.Accent),
 			style.NoWrap(true),
@@ -1173,7 +1178,7 @@ func renderNoteCardPill(
 	})
 	el.Children(func() {
 		design.Icon("notes", 11, p.Muted)
-		design.Text(label, design.RoleCaption, p, style.TextColor(p.Ink), style.NoWrap(true))
+		design.Text(label, design.RoleCaption, p, style.LineHeight(1.25), style.TextColor(p.Ink), style.NoWrap(true))
 	})
 }
 

@@ -477,3 +477,38 @@ func awaitFilePreview(t *testing.T, tt *myui.Tester, label string) {
 		time.Sleep(time.Millisecond)
 	}
 }
+
+func TestVvMarkdownListBulletAlignsWithFileLink(t *testing.T) {
+	md := "- [agent.go](file:///tmp/agent.go#L1-L2) & [MarshalJSON](file:///tmp/agent.go#L10-L20)：给 `Agent.MarshalJSON()` 自动补齐空字段\n"
+	tester := myui.NewTester(func() {
+		VvMarkdown(design.LightPalette, VvMarkdownProps{
+			Source:      md,
+			Size:        MarkdownSizeBase,
+			Width:       460,
+			OnLinkPress: func(VvLinkPressEvent) {},
+		})
+	}, 500, 200)
+	defer tester.Close()
+	tester.Frame()
+
+	bullet, ok := tester.Find("•")
+	if !ok {
+		t.Fatalf("expected bullet marker")
+	}
+	link, ok := tester.Find("agent.go")
+	if !ok {
+		t.Fatalf("expected file link 'agent.go'")
+	}
+	if link.H > MarkdownSizeBase.LineHeightPt() {
+		t.Fatalf("file link height %.1f exceeds body line height %.1f", link.H, MarkdownSizeBase.LineHeightPt())
+	}
+	bulletMid := bullet.Y + bullet.H/2
+	linkMid := link.Y + link.H/2
+	delta := bulletMid - linkMid
+	if delta < 0 {
+		delta = -delta
+	}
+	if delta > 1.5 {
+		t.Fatalf("bullet midY=%.2f misaligned with file link midY=%.2f (delta=%.2f; bullet=%+v link=%+v)", bulletMid, linkMid, delta, bullet, link)
+	}
+}

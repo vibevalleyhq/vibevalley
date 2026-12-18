@@ -614,6 +614,7 @@ func RenderFileLink(
 		myui.Text(display).Style(
 			design.FontSans(),
 			style.FontSize(design.DefaultTypography.SizeSM.Size),
+			style.LineHeight(1.25),
 			style.TextColor(p.Ink),
 			style.Underline(true),
 			style.DecorationColor(p.Ink.Alpha(0.45)),

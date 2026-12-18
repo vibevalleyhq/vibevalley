@@ -489,6 +489,17 @@ func applyExternalBillingLocked(c *SessionCore, kind *EventKind) {
 		delta := computeTurnTokenDeltaLocked(c, total)
 		if delta != nil {
 			kind.Usage = delta.NativeWithContext(c.state.Billing.Meter.LastContextPair)
+		} else if kind.Usage.InputTokens != nil || kind.Usage.OutputTokens != nil {
+			if ctx := c.state.Billing.Meter.LastContextPair; ctx != nil {
+				if kind.Usage.ContextUsedTokens == nil && ctx[0] > 0 {
+					v := ctx[0]
+					kind.Usage.ContextUsedTokens = &v
+				}
+				if kind.Usage.ContextWindowTokens == nil && ctx[1] > 0 {
+					v := ctx[1]
+					kind.Usage.ContextWindowTokens = &v
+				}
+			}
 		} else {
 			kind.Usage = contextOnlyUsage(c.state.Billing.Meter.LastContextPair)
 		}

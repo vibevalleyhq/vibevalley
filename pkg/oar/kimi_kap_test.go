@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"slices"
 	"testing"
+
+	"vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
 func TestParseKimiKapModels(t *testing.T) {
@@ -102,5 +104,61 @@ func TestHasRequiredKapCapabilities(t *testing.T) {
 	missingWS := json.RawMessage(`{"capabilities":{"websocket":false,"tasks":true}}`)
 	if HasRequiredKapCapabilities(missingWS) {
 		t.Fatalf("expected missing websocket capability to be rejected")
+	}
+}
+
+func TestKapProjectorRealKimi210ContextAndStepUsage(t *testing.T) {
+	proj := NewKapProjector()
+
+	// Real Kimi 2.10.1 `context` frame
+	var ctxFrame map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(`{
+		"type": "context",
+		"session_id": "session_test",
+		"agent_id": "main",
+		"context_tokens": 22997,
+		"max_context_tokens": 1048576
+	}`), &ctxFrame); err != nil {
+		t.Fatal(err)
+	}
+	ctxRes := proj.FeedWithPolicy(ctxFrame, core.PermissionBypass, false, false)
+	if ctxRes.ContextWindow == nil || ctxRes.ContextWindow[0] != 22997 || ctxRes.ContextWindow[1] != 1048576 {
+		t.Fatalf("ContextWindow = %+v, want [22997 1048576]", ctxRes.ContextWindow)
+	}
+
+	// Real Kimi 2.10.1 `turn.ended` frame with usage nested under `steps[].usage`
+	var endFrame map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(`{
+		"type": "turn.ended",
+		"session_id": "session_test",
+		"agent_id": "main",
+		"turn": {
+			"turn_id": "t_1",
+			"kind": "agent",
+			"status": "ended",
+			"outcome": "completed",
+			"steps": [
+				{"index": 1, "outcome": "completed", "usage": {"input_other": 3504, "output": 24, "input_cache_read": 9592, "input_cache_creation": 100}}
+			]
+		}
+	}`), &endFrame); err != nil {
+		t.Fatal(err)
+	}
+	endRes := proj.FeedWithPolicy(endFrame, core.PermissionBypass, false, false)
+	if len(endRes.Events) != 1 {
+		t.Fatalf("expected 1 TurnFinished event, got %d", len(endRes.Events))
+	}
+	u := endRes.Events[0].Usage
+	if u.InputTokens == nil || *u.InputTokens != 3504+9592+100 {
+		t.Fatalf("InputTokens = %v, want %d", u.InputTokens, 3504+9592+100)
+	}
+	if u.OutputTokens == nil || *u.OutputTokens != 24 {
+		t.Fatalf("OutputTokens = %v, want 24", u.OutputTokens)
+	}
+	if u.CacheReadTokens == nil || *u.CacheReadTokens != 9592 {
+		t.Fatalf("CacheReadTokens = %v, want 9592", u.CacheReadTokens)
+	}
+	if u.CacheWriteTokens == nil || *u.CacheWriteTokens != 100 {
+		t.Fatalf("CacheWriteTokens = %v, want 100", u.CacheWriteTokens)
 	}
 }

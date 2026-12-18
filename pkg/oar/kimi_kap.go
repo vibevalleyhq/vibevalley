@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -665,6 +666,16 @@ func parseKimiKapModels(data json.RawMessage) ([]core.ModelInfo, error) {
 	return out, nil
 }
 
+func sameKimiPath(a, b string) bool {
+	ca, cb := filepath.Clean(strings.TrimSpace(a)), filepath.Clean(strings.TrimSpace(b))
+	if ca == cb {
+		return true
+	}
+	ra, errA := filepath.EvalSymlinks(ca)
+	rb, errB := filepath.EvalSymlinks(cb)
+	return errA == nil && errB == nil && ra == rb
+}
+
 func openKimiKapSession(ctx context.Context, binary string, opts core.SessionOptions) (core.Session, error) {
 	if opts.Resume != nil && len(opts.AdditionalDirectories) > 0 {
 		return nil, core.UnsupportedError("additional_directories", "kimi applies additionalDirectories only when creating a session")
@@ -794,23 +805,9 @@ func openKimiKapSession(ctx context.Context, binary string, opts core.SessionOpt
 			Cwd string `json:"cwd"`
 		}
 		_ = json.Unmarshal(existingData, &existing)
-		if existing.Cwd != "" && existing.Cwd != opts.Cwd {
+		if existing.Cwd != "" && !sameKimiPath(existing.Cwd, opts.Cwd) {
 			cleanupOnFail(nil, workspaceID)
 			return nil, core.UnsupportedError("cwd", fmt.Sprintf("session %s belongs to cwd %s, got %s", resumeID, existing.Cwd, opts.Cwd))
-		}
-		resumeBody := struct {
-			AgentConfig        any                        `json:"agent_config"`
-			McpServers         map[string]json.RawMessage `json:"mcp_servers,omitempty"`
-			AppendSystemPrompt *string                    `json:"append_system_prompt,omitempty"`
-		}{
-			AgentConfig:        agentCfg,
-			McpServers:         mcpMap,
-			AppendSystemPrompt: opts.AppendSystemPrompt,
-		}
-		_, rErr := kapHTTPRequest(ctx, boot.Origin, boot.Token, http.MethodPost, "/sessions/"+url.PathEscape(resumeID)+":resume", resumeBody)
-		if rErr != nil {
-			cleanupOnFail(nil, workspaceID)
-			return nil, rErr
 		}
 		sessionID = resumeID
 	}

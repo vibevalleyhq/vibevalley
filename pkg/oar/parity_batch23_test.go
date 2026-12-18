@@ -708,6 +708,13 @@ func TestKimiKapEndToEndAndVersionFloor(t *testing.T) {
 	mux.HandleFunc("/api/v1/sessions", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"code":0,"data":{"id":"kap-sess-42"}}`)
 	})
+	mux.HandleFunc("/api/v1/sessions/kap-sess-42", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		_, _ = io.WriteString(w, `{"code":0,"data":{"id":"kap-sess-42","cwd":""}}`)
+	})
 	mux.HandleFunc("/api/v1/sessions/kap-sess-42/prompts", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"code":0,"data":{}}`)
 		go func() {
@@ -807,6 +814,20 @@ exit 1
 		t.Fatalf("KAP PromptAndWait = %+v err=%v", res, err)
 	}
 	sess.Dispose(ctx)
+
+	resumeID := "kap-sess-42"
+	resumed, err := kimiRt.Open(ctx, core.SessionOptions{
+		Cwd:     tmp,
+		BinPath: mockKimi,
+		Resume:  &resumeID,
+	})
+	if err != nil {
+		t.Fatalf("KimiRuntime.Open KAP resume: %v", err)
+	}
+	if resumed.ID() != "kap-sess-42" {
+		t.Fatalf("resumed.ID() = %q, want kap-sess-42", resumed.ID())
+	}
+	resumed.Dispose(ctx)
 
 	wsMu.Lock()
 	sawShutdown := shutdown
