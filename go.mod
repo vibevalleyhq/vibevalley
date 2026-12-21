@@ -8,7 +8,7 @@ require (
 	github.com/abema/go-mp4 v1.8.0
 	github.com/alecthomas/chroma/v2 v2.27.0
 	github.com/alecthomas/kong v1.17.0
-	github.com/coder/websocket v1.8.16
+	github.com/coder/websocket v1.8.17
 	github.com/ebitengine/purego v0.11.3
 	github.com/egoist/mygo v1.0.0-beta.12
 	github.com/expr-lang/expr v1.18.2
