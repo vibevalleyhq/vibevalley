@@ -202,7 +202,6 @@ func TestPersistedQueueRestoresPausedAcrossRestart(t *testing.T) {
 	s1, pg1 := newUXTestShellAndPage(t)
 	repo1 := BuildRepoEntry("demo", dir, nil, nil)
 	repo1.Layout.OpenChatSession("sess-persist-1", "antigravity", dir, new("PersistQueue"))
-	pg1.mu.Lock()
 	pg1.Repos = []*RepoEntry{repo1}
 	pg1.ActiveRepoID = repo1.ID
 	persistKey := SessionKey("sess-persist-1")
@@ -221,7 +220,6 @@ func TestPersistedQueueRestoresPausedAcrossRestart(t *testing.T) {
 			AttachNames: []string{"ui.png"},
 		},
 	})
-	pg1.mu.Unlock()
 	pg1.AttachPersistence(ctx, store)
 	if err := pg1.FlushPersistedState(ctx); err != nil {
 		t.Fatalf("FlushPersistedState: %v", err)
@@ -231,16 +229,12 @@ func TestPersistedQueueRestoresPausedAcrossRestart(t *testing.T) {
 	// Simulate fresh app restart reading from the same persistence store.
 	_, pg2 := newUXTestShellAndPage(t)
 	repo2 := BuildRepoEntry("demo", dir, nil, nil)
-	pg2.mu.Lock()
 	pg2.Repos = []*RepoEntry{repo2}
 	pg2.ActiveRepoID = repo2.ID
-	pg2.mu.Unlock()
 	pg2.AttachPersistence(ctx, store)
 
-	pg2.mu.Lock()
 	restored := pg2.queuedPromptsForKeyLocked(persistKey)
 	st := pg2.turnStateForKeyLocked(persistKey)
-	pg2.mu.Unlock()
 
 	if len(restored) != 1 {
 		t.Fatalf("expected 1 persisted queued prompt after restart, got %+v", restored)

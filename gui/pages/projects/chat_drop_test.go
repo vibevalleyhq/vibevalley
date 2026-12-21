@@ -111,7 +111,6 @@ func TestChatUIDropFilesFoldersDocumentsImagesAndLargeFiles(t *testing.T) {
 		repo.Layout.Activate(tab)
 	}
 
-	pg.mu.Lock()
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
 	pg.RightPaneOpen = true
@@ -119,7 +118,6 @@ func TestChatUIDropFilesFoldersDocumentsImagesAndLargeFiles(t *testing.T) {
 	pg.ExpandedTreeDirs["pkg"] = true
 	pg.SessionEventsLoaded["sess-drop"] = true
 	pg.restoreSessionUILocked(SessionKey("sess-drop"), "antigravity")
-	pg.mu.Unlock()
 
 	tt := myui.NewTester(func() {
 		myui.Box().

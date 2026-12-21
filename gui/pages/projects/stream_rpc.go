@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/state"
-	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
@@ -27,7 +27,6 @@ func (pg *Page) sendSessionPromptToSessionRPC(s *state.App, repo *RepoEntry, tar
 	if repo == nil {
 		return
 	}
-	pg.mu.Lock()
 	sid := strings.TrimSpace(targetSID)
 	if sid == "" {
 		if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
@@ -43,7 +42,6 @@ func (pg *Page) sendSessionPromptToSessionRPC(s *state.App, repo *RepoEntry, tar
 		attachments = append(attachments, extraAttachments...)
 	}
 	if clean == "" && len(attachments) == 0 {
-		pg.mu.Unlock()
 		return
 	}
 	effs := pg.stepTurnLocked(targetKey, TurnEvent{
@@ -54,7 +52,6 @@ func (pg *Page) sendSessionPromptToSessionRPC(s *state.App, repo *RepoEntry, tar
 			AttachNames: attachNames,
 		},
 	})
-	pg.mu.Unlock()
 	if !consumeComposer {
 		filtered := effs[:0]
 		for _, e := range effs {
@@ -72,10 +69,8 @@ func (pg *Page) stopSessionRPC(s *state.App, sessionID string) {
 		return
 	}
 	sessKey := SessionKey(sessionID)
-	pg.mu.Lock()
 	targetRepo := pg.repoForSessionLocked(sessionID)
 	effs := pg.stepTurnLocked(sessKey, TurnEvent{Kind: TurnEvRequestStop})
-	pg.mu.Unlock()
 	if len(effs) == 0 {
 		pg.execStopSessionRPC(s, sessionID)
 		return
@@ -121,16 +116,72 @@ func sessionEndedByEvents(events []protocol.SessionEvent) bool {
 	return last.Type == protocol.SessionEventTypeRunEnd || last.Type == protocol.SessionEventTypeRunError
 }
 
-func (pg *Page) fetchSessionEventsAndWake(s *state.App, sessionID string) (ended bool, callErr bool) {
-	defer func() {
-		if sessionID != "" {
-			pg.mu.Lock()
-			delete(pg.SessionEventsLoading, sessionID)
-			pg.mu.Unlock()
+func (pg *Page) anchorSeqForSession(sessionID string) int64 {
+	existing := pg.SessionEvents[sessionID]
+	if len(existing) > 4 {
+		if anchor := existing[len(existing)-4].Seq - 1; anchor > 0 {
+			return anchor
 		}
-	}()
+	}
+	return 0
+}
+
+type polledEventBatch struct {
+	hasPage      bool
+	page         protocol.SessionEventPage
+	usedAfterSeq bool
+	ended        bool
+	settled      bool
+	failed       bool
+}
+
+func (pg *Page) drainPendingPolledEvents(s *state.App) {
+	if pg == nil {
+		return
+	}
+	pg.pendingPolledEvents.Range(func(k, _ any) bool {
+		sid, ok := k.(string)
+		if !ok || sid == "" {
+			return true
+		}
+		raw, loaded := pg.pendingPolledEvents.LoadAndDelete(sid)
+		if !loaded {
+			return true
+		}
+		batch, ok := raw.(*polledEventBatch)
+		if !ok || batch == nil {
+			return true
+		}
+		delete(pg.SessionEventsLoading, sid)
+		if batch.hasPage {
+			pg.applyFetchedSessionEventsOnMain(s, sid, batch.page, batch.usedAfterSeq, batch.ended)
+		}
+		if batch.failed {
+			sessKey := SessionKey(sid)
+			f := pg.turnFactsLocked(sessKey)
+			f.LiveActive = false
+			f.EventWorking = false
+			pg.ensureTurnFactsMapLocked()
+			pg.TurnFacts[sessKey] = f
+			pg.bumpDomains(s, DomainFeed|DomainNav)
+		}
+		if batch.settled {
+			sessKey := SessionKey(sid)
+			tRepo := pg.repoForSessionLocked(sid)
+			sEffs := pg.stepTurnLocked(sessKey, TurnEvent{Kind: TurnEvTurnSettled})
+			pg.runTurnEffects(s, tRepo, sid, sessKey, sEffs, true)
+		}
+		return true
+	})
+}
+
+func (pg *Page) fetchSessionEventsAndWake(s *state.App, sessionID string, anchorSeq int64, fromBG bool) (ended bool, callErr bool, nextAnchor int64) {
+	nextAnchor = anchorSeq
 	if s == nil || s.Bridge == nil || sessionID == "" {
-		return false, true
+		if !fromBG || (s != nil && s.HasLiveWindow()) {
+			pg.onMain(s, func() { delete(pg.SessionEventsLoading, sessionID) })
+		}
+		return false, true, nextAnchor
 	}
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
@@ -139,34 +190,55 @@ func (pg *Page) fetchSessionEventsAndWake(s *state.App, sessionID string) (ended
 		Id:    sessionID,
 		Limit: &limit,
 	}
-	pg.mu.Lock()
-	existingBefore := pg.SessionEvents[sessionID]
-	var usedAfterSeq bool
-	if len(existingBefore) > 4 {
-		anchorSeq := existingBefore[len(existingBefore)-4].Seq - 1
-		if anchorSeq > 0 {
-			req.AfterSeq = &anchorSeq
-			usedAfterSeq = true
+	usedAfterSeq := anchorSeq > 0
+	if usedAfterSeq {
+		a := anchorSeq
+		req.AfterSeq = &a
+	}
+	page, err := s.Bridge.Call(ctx, protocol.OpSessionEventList, req)
+	if err != nil {
+		if !fromBG || s.HasLiveWindow() {
+			pg.onMain(s, func() { delete(pg.SessionEventsLoading, sessionID) })
+		}
+		return false, true, nextAnchor
+	}
+	if len(page.Events) > 4 {
+		if cand := page.Events[len(page.Events)-4].Seq - 1; cand > nextAnchor {
+			nextAnchor = cand
 		}
 	}
-	pg.mu.Unlock()
-	page, _, err := bridge.CallTyped[protocol.SessionEventPage](ctx, s.Bridge, protocol.EndpointSessionEventList.Op(), req)
-	if err != nil {
-		return false, true
+	ended = len(page.Events) > 0 && sessionEndedByEvents(page.Events) && !crewHasRunningMembers(page.Crew)
+	if fromBG && !s.HasLiveWindow() {
+		pg.pendingPolledEvents.Store(sessionID, &polledEventBatch{
+			hasPage:      true,
+			page:         page,
+			usedAfterSeq: usedAfterSeq,
+			ended:        ended,
+		})
+		return ended, false, nextAnchor
 	}
+	pg.onMain(s, func() {
+		delete(pg.SessionEventsLoading, sessionID)
+		pg.applyFetchedSessionEventsOnMain(s, sessionID, page, usedAfterSeq, ended)
+	})
+	return ended, false, nextAnchor
+}
+
+func (pg *Page) applyFetchedSessionEventsOnMain(
+	s *state.App,
+	sessionID string,
+	page protocol.SessionEventPage,
+	usedAfterSeq bool,
+	ended bool,
+) {
 	if len(page.Events) == 0 {
-		pg.mu.Lock()
 		firstLoad := pg.markSessionEventsLoadedLocked(sessionID)
 		crewChanged := pg.updateSessionCrewLocked(sessionID, page.Crew)
-		crewActive := crewHasRunningMembers(page.Crew)
-		pg.mu.Unlock()
 		if firstLoad || crewChanged {
-			pg.wakeDomainsFromBackground(s, DomainFeed|DomainComposer)
+			pg.bumpDomains(s, DomainFeed|DomainComposer)
 		}
-		return !crewActive && false, false
+		return
 	}
-	ended = sessionEndedByEvents(page.Events) && !crewHasRunningMembers(page.Crew)
-	pg.mu.Lock()
 	firstLoad := pg.markSessionEventsLoadedLocked(sessionID)
 	crewChanged := pg.updateSessionCrewLocked(sessionID, page.Crew)
 	sessKey := SessionKey(sessionID)
@@ -190,11 +262,8 @@ func (pg *Page) fetchSessionEventsAndWake(s *state.App, sessionID string) (ended
 	}
 	nextSig := sessionEventsSignature(candidateEvents)
 	changed := prevSig != nextSig
-	var finalEvents []protocol.SessionEvent
-	var finalSig string
-	var prevDerived *sessionDerivedSnapshot
 	if changed {
-		prevDerived = pg.SessionDerived[sessionID]
+		prevDerived := pg.SessionDerived[sessionID]
 		pg.SessionEvents[sessionID] = candidateEvents
 		if !usedAfterSeq && (len(existing) == 0 || len(page.Events) == 0 || existing[0].Seq >= page.Events[0].Seq) {
 			pg.SessionHasMore[sessionID] = page.HasMore
@@ -204,8 +273,18 @@ func (pg *Page) fetchSessionEventsAndWake(s *state.App, sessionID string) (ended
 				pg.SessionOldestSeq[sessionID] = page.Events[0].Seq
 			}
 		}
-		finalEvents = append([]protocol.SessionEvent(nil), candidateEvents...)
-		finalSig = nextSig
+		derived := updateSessionDerivedSnapshotTail(prevDerived, candidateEvents, nextSig)
+		pg.storeSessionDerivedLocked(sessionID, derived)
+		if !ended {
+			curFacts := pg.turnFactsLocked(sessKey)
+			_ = pg.stepTurnLocked(sessKey, TurnEvent{
+				Kind:        TurnEvSyncServerFacts,
+				EventWork:   derived.eventWorking,
+				LiveActive:  curFacts.LiveActive,
+				HasEvents:   len(candidateEvents) > 0,
+				GatePending: curFacts.GatePending,
+			})
+		}
 	}
 	justSettled := ended && (wasWorking || (changed && !firstLoad))
 	var settleEffs []TurnEffect
@@ -213,25 +292,6 @@ func (pg *Page) fetchSessionEventsAndWake(s *state.App, sessionID string) (ended
 	if ended {
 		targetRepo = pg.repoForSessionLocked(sessionID)
 		settleEffs = pg.stepTurnLocked(sessKey, TurnEvent{Kind: TurnEvTurnSettled})
-	}
-	pg.mu.Unlock()
-	if changed && finalSig != "" {
-		derived := updateSessionDerivedSnapshotTail(prevDerived, finalEvents, finalSig)
-		pg.mu.Lock()
-		if sessionEventsSignature(pg.SessionEvents[sessionID]) == finalSig {
-			pg.storeSessionDerivedLocked(sessionID, derived)
-			if !ended {
-				curFacts := pg.turnFactsLocked(sessKey)
-				_ = pg.stepTurnLocked(sessKey, TurnEvent{
-					Kind:        TurnEvSyncServerFacts,
-					EventWork:   derived.eventWorking,
-					LiveActive:  curFacts.LiveActive,
-					HasEvents:   len(finalEvents) > 0,
-					GatePending: curFacts.GatePending,
-				})
-			}
-		}
-		pg.mu.Unlock()
 	}
 	reconcileOptimisticMessages(pg, sessionID, page.Events)
 	if justSettled || (changed && !firstLoad) {
@@ -257,18 +317,15 @@ func (pg *Page) fetchSessionEventsAndWake(s *state.App, sessionID string) (ended
 		if drainedQueue {
 			mask |= DomainComposer
 		}
-		pg.wakeDomainsFromBackground(s, mask)
+		pg.bumpDomains(s, mask)
 	}
-	return ended, false
 }
 
 func (pg *Page) ensureStreamPoller(s *state.App, sessionID string) {
 	if s == nil || s.Bridge == nil || sessionID == "" {
 		return
 	}
-	pg.mu.Lock()
-	if pg.StreamSessionID == sessionID && pg.StreamCancel != nil {
-		pg.mu.Unlock()
+	if pg.StreamSessionID == sessionID && pg.StreamCancel != nil && pg.streamEnded != nil && !pg.streamEnded.Load() {
 		return
 	}
 	if pg.StreamCancel != nil {
@@ -280,14 +337,17 @@ func (pg *Page) ensureStreamPoller(s *state.App, sessionID string) {
 	}
 	interval := pg.StreamPollInterval
 	pollCtx, cancel := context.WithCancel(context.Background())
+	endedFlag := new(atomic.Bool)
 	pg.StreamSessionID = sessionID
 	pg.StreamCancel = cancel
+	pg.streamEnded = endedFlag
 	tg := pg.StreamTasks
-	pg.mu.Unlock()
+	anchorSeq := pg.anchorSeqForSession(sessionID)
 
-	startSeq := s.Bridge.Sessions().Seq
+	startSeq := sessionsSliceOf(s).Seq
 	wakeCh, unsubWake, hasPush := s.Bridge.SubscribeSessionEvents(sessionID)
 	tg.Go("projects-stream-poll-"+sessionID, func(ctx context.Context) {
+		defer endedFlag.Store(true)
 		if unsubWake != nil {
 			defer unsubWake()
 		}
@@ -310,35 +370,32 @@ func (pg *Page) ensureStreamPoller(s *state.App, sessionID string) {
 			}
 		}
 		defer stopCoalesce()
-		defer func() {
-			pg.mu.Lock()
-			if pg.StreamSessionID == sessionID {
-				pg.StreamSessionID = ""
-				pg.StreamCancel = nil
-			}
-			pg.mu.Unlock()
-		}()
 		consecutiveErrors := 0
 		runPoll := func() bool {
 			if route := s.CurrentRoute(); route != "" && route != state.RouteProjects {
 				return false
 			}
-			ended, callErr := pg.fetchSessionEventsAndWake(s, sessionID)
+			var ended, callErr bool
+			ended, callErr, anchorSeq = pg.fetchSessionEventsAndWake(s, sessionID, anchorSeq, true)
 			if ended {
 				return true
 			}
 			if callErr {
 				consecutiveErrors++
 				if consecutiveErrors >= 5 {
-					pg.mu.Lock()
-					sessKey := SessionKey(sessionID)
-					f := pg.turnFactsLocked(sessKey)
-					f.LiveActive = false
-					f.EventWorking = false
-					pg.ensureTurnFactsMapLocked()
-					pg.TurnFacts[sessKey] = f
-					pg.mu.Unlock()
-					pg.wakeDomainsFromBackground(s, DomainFeed|DomainNav)
+					if !s.HasLiveWindow() {
+						pg.pendingPolledEvents.Store(sessionID, &polledEventBatch{failed: true})
+					} else {
+						pg.onMain(s, func() {
+							sessKey := SessionKey(sessionID)
+							f := pg.turnFactsLocked(sessKey)
+							f.LiveActive = false
+							f.EventWorking = false
+							pg.ensureTurnFactsMapLocked()
+							pg.TurnFacts[sessKey] = f
+							pg.bumpDomains(s, DomainFeed|DomainNav)
+						})
+					}
 					return true
 				}
 				return false
@@ -349,13 +406,25 @@ func (pg *Page) ensureStreamPoller(s *state.App, sessionID string) {
 			if sessSlice.Seq != startSeq {
 				for _, sv := range sessSlice.Sessions {
 					if sv.Id == sessionID && sv.Phase.Tag != protocol.PhaseKindWorking {
-						_, _ = pg.fetchSessionEventsAndWake(s, sessionID)
-						sessKey := SessionKey(sessionID)
-						pg.mu.Lock()
-						tRepo := pg.repoForSessionLocked(sessionID)
-						sEffs := pg.stepTurnLocked(sessKey, TurnEvent{Kind: TurnEvTurnSettled})
-						pg.mu.Unlock()
-						pg.runTurnEffects(s, tRepo, sessionID, sessKey, sEffs, true)
+						_, _, anchorSeq = pg.fetchSessionEventsAndWake(s, sessionID, anchorSeq, true)
+						if !s.HasLiveWindow() {
+							if raw, ok := pg.pendingPolledEvents.Load(sessionID); ok {
+								if prev, ok := raw.(*polledEventBatch); ok && prev != nil {
+									cp := *prev
+									cp.settled = true
+									pg.pendingPolledEvents.Store(sessionID, &cp)
+								}
+							} else {
+								pg.pendingPolledEvents.Store(sessionID, &polledEventBatch{settled: true})
+							}
+						} else {
+							pg.onMain(s, func() {
+								sessKey := SessionKey(sessionID)
+								tRepo := pg.repoForSessionLocked(sessionID)
+								sEffs := pg.stepTurnLocked(sessKey, TurnEvent{Kind: TurnEvTurnSettled})
+								pg.runTurnEffects(s, tRepo, sessionID, sessKey, sEffs, true)
+							})
+						}
 						return true
 					}
 				}
@@ -394,11 +463,10 @@ func (pg *Page) ensureStreamPoller(s *state.App, sessionID string) {
 }
 
 func (pg *Page) stopStreamPoller() {
-	pg.mu.Lock()
 	cancel := pg.StreamCancel
 	pg.StreamCancel = nil
 	pg.StreamSessionID = ""
-	pg.mu.Unlock()
+	pg.streamEnded = nil
 	if cancel != nil {
 		cancel()
 	}
@@ -410,8 +478,7 @@ func (pg *Page) compactSessionRPC(s *state.App, sessionID string) {
 	}
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
-	res, err := state.CallRPC[protocol.SessionCompactResult](ctx, s, protocol.EndpointSessionCompact, protocol.SessionCompactInput{Id: sessionID})
-	pg.mu.Lock()
+	res, err := s.Bridge.Call(ctx, protocol.OpSessionCompact, protocol.SessionCompactInput{Id: sessionID})
 	if err != nil {
 		pg.SessionStatusNotice = err.Error()
 	} else if res.Summary != nil && *res.Summary != "" {
@@ -423,7 +490,6 @@ func (pg *Page) compactSessionRPC(s *state.App, sessionID string) {
 	if err == nil {
 		pg.ux.CompactedSessionID = sessionID
 	}
-	pg.mu.Unlock()
 	if err != nil {
 		s.NotifyError(locales.ChatCompactNow(), err)
 	}
@@ -436,34 +502,30 @@ func (pg *Page) refreshActiveRuntimeQuotaRPC(s *state.App, runtimeID string) {
 	if s == nil || s.Bridge == nil || rtID == "" {
 		return
 	}
+	if pg.refreshingRuntimes == nil {
+		pg.refreshingRuntimes = make(map[string]bool)
+	}
+	pg.refreshingRuntimes[rtID] = true
+	pg.bumpDomains(s, DomainComposer)
 	s.RunAsync("projects-refresh-quota-"+rtID, func(parentCtx context.Context) {
 		ctx, cancel := context.WithTimeout(parentCtx, 35*time.Second)
 		defer cancel()
-
-		var info protocol.RuntimeInfo
-		var err error
-		if s.Store != nil && s.Store.Catalog != nil {
-			info, err = s.Store.Catalog.RefreshRuntime(ctx, rtID)
-		} else {
-			info, err = state.CallRPC[protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeRefresh, protocol.RuntimeRefreshInput{Id: rtID})
-		}
-		if err != nil || info.Id == "" {
-			return
-		}
-		pg.mu.Lock()
-		replaced := false
-		for i := range pg.Runtimes {
-			if sameRuntimeID(pg.Runtimes[i].Id, info.Id) {
-				pg.Runtimes[i] = mergeRuntimeObservation(pg.Runtimes[i], info)
-				replaced = true
-				break
-			}
-		}
-		if !replaced {
-			pg.Runtimes = append(pg.Runtimes, info)
-		}
-		pg.mu.Unlock()
+		info, err := s.Bridge.Call(ctx, protocol.OpRuntimeRefresh, protocol.RuntimeRefreshInput{Id: rtID})
 		s.UpdateOnMain(func() {
+			delete(pg.refreshingRuntimes, rtID)
+			if err == nil && info.Id != "" {
+				replaced := false
+				for i := range pg.Runtimes {
+					if sameRuntimeID(pg.Runtimes[i].Id, info.Id) {
+						pg.Runtimes[i] = mergeRuntimeObservation(pg.Runtimes[i], info)
+						replaced = true
+						break
+					}
+				}
+				if !replaced {
+					pg.Runtimes = append(pg.Runtimes, info)
+				}
+			}
 			pg.bumpDomains(s, DomainComposer)
 		})
 	})

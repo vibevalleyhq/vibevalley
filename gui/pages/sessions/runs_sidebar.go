@@ -2,7 +2,6 @@ package sessions
 
 import (
 	"fmt"
-	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -36,10 +35,7 @@ func (pg *Page) isSessionAttention(sess protocol.SessionView) bool {
 	if sess.LastRun != nil && sess.LastRun.NeedsReconciliation {
 		return true
 	}
-	pg.mu.RLock()
-	hasApprovals := len(pg.Approvals[string(sess.Id)]) > 0
-	pg.mu.RUnlock()
-	return hasApprovals
+	return len(pg.Approvals[string(sess.Id)]) > 0
 }
 
 func sessionRecentAt(sess protocol.SessionView) int64 {
@@ -50,9 +46,7 @@ func sessionRecentAt(sess protocol.SessionView) int64 {
 }
 
 func (pg *Page) sessionDurationMs(sess protocol.SessionView) int64 {
-	pg.mu.RLock()
 	st := pg.EventPages[string(sess.Id)]
-	pg.mu.RUnlock()
 	if st != nil {
 		if d := st.Projection.Summary.ModelMs + st.Projection.Summary.ToolMs; d > 0 {
 			return d
@@ -210,9 +204,7 @@ func (pg *Page) renderRunsSidebar(p design.Palette, s *state.App, snapFn func() 
 					{ID: "resting", Label: locales.SessionsResting(), Count: snap.RestingCount},
 					{ID: "attention", Label: locales.SessionsNeedsAction(), Count: snap.AttentionCount},
 				}, snap.Scope, func(next string) {
-					pg.mu.Lock()
 					pg.SessionScope = next
-					pg.mu.Unlock()
 					s.Bump()
 				}, p)
 
@@ -246,9 +238,7 @@ func (pg *Page) renderRunsSidebar(p design.Palette, s *state.App, snapFn func() 
 								style.Hover(style.Background(p.Hover)),
 							).
 							OnClick(func() {
-								pg.mu.Lock()
 								pg.SessionSort = id
-								pg.mu.Unlock()
 								s.Bump()
 							}).
 							Children(func() {
@@ -261,10 +251,7 @@ func (pg *Page) renderRunsSidebar(p design.Palette, s *state.App, snapFn func() 
 			s.PersistentScroll(p, "sessions:sidebar", func() {
 				s.TrackSlices(protocol.SliceMaskSessions)
 				snap := snapFn()
-				pg.mu.RLock()
-				collapsed := make(map[string]bool, len(pg.CollapsedProjects))
-				maps.Copy(collapsed, pg.CollapsedProjects)
-				pg.mu.RUnlock()
+				collapsed := pg.CollapsedProjects
 
 				groups := groupSessionsByProject(snap.Sessions)
 
@@ -293,9 +280,7 @@ func (pg *Page) renderRunsSidebar(p design.Palette, s *state.App, snapFn func() 
 								style.Hover(style.Background(p.Hover)),
 							).
 							OnClick(func() {
-								pg.mu.Lock()
 								pg.CollapsedProjects[gKey] = !pg.CollapsedProjects[gKey]
-								pg.mu.Unlock()
 								s.Bump()
 							}).
 							Children(func() {
@@ -338,9 +323,7 @@ func (pg *Page) renderSidebarSessionRow(p design.Palette, s *state.App, sess pro
 		name = sid
 	}
 	costText := sessionCostText(sess)
-	pg.mu.RLock()
 	stopBusy := pg.StopBusy[sid]
-	pg.mu.RUnlock()
 
 	myui.Column().
 		Style(
@@ -426,7 +409,6 @@ func (pg *Page) selectSession(s *state.App, sess protocol.SessionView) {
 
 func (pg *Page) setActiveSession(sess protocol.SessionView) {
 	sid := string(sess.Id)
-	pg.mu.Lock()
 	pg.SelectedSessionID = sid
 	newCWD := ""
 	if sess.Cwd != nil {
@@ -441,7 +423,6 @@ func (pg *Page) setActiveSession(sess protocol.SessionView) {
 	if newCWD != "" {
 		pg.SplitTermCWD = newCWD
 	}
-	pg.mu.Unlock()
 	if old != nil {
 		old.Close()
 	}

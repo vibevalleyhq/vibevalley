@@ -209,19 +209,14 @@ func (pg *Page) cachedChatFeedEntries(opts ChatFeedOptions) []ChatFeedEntry {
 		return nil
 	}
 	sig := opts.SessionID + "|" + sessionEventsSignature(opts.Events)
-	pg.mu.Lock()
 	if pg.cachedFeedSig == sig && pg.cachedFeedEntries != nil {
 		out := pg.cachedFeedEntries
-		pg.mu.Unlock()
 		return out
 	}
-	pg.mu.Unlock()
 
 	entries := BuildChatFeedEntries(opts.Events)
-	pg.mu.Lock()
 	pg.cachedFeedSig = sig
 	pg.cachedFeedEntries = entries
-	pg.mu.Unlock()
 	return entries
 }
 
@@ -238,12 +233,10 @@ func usableProjectRuntime(runtimes []protocol.RuntimeInfo, active string, hasPro
 
 func renderChatFeedEmptyState(p design.Palette, s *state.App, pg *Page, repo *RepoEntry, activeRuntime string) {
 	zh := s != nil && s.Locale == protocol.LocaleZh
-	pg.mu.Lock()
 	issues := append([]protocol.Issue(nil), pg.RepoIssues...)
 	runtimes := pg.Runtimes
-	pg.mu.Unlock()
-	if len(issues) == 0 && s != nil && s.Bridge != nil {
-		issues = append(issues, s.Bridge.Board().Issues...)
+	if len(issues) == 0 && s != nil {
+		issues = append(issues, boardSliceOf(s).Issues...)
 	}
 	var repoName, branch string
 	if repo != nil {
@@ -450,11 +443,9 @@ func renderChatUserBubble(p design.Palette, s *state.App, pg *Page, opts ChatFee
 			pg.sendSessionPromptToSessionRPC(s, repo, opts.SessionID, ev.Text, atts, false)
 		},
 		OnEdit: func() {
-			pg.mu.Lock()
 			pg.EditingSeq = ev.Seq
 			input := pg.ux.ComposerInputRef
 			pg.EditingPreview = design.TruncateRunes(strings.ReplaceAll(strings.TrimSpace(ev.Text), "\n", " "), 56)
-			pg.mu.Unlock()
 			chat.SetComposerText(input, ev.Text)
 			pg.bumpDomains(s, DomainComposer)
 		},
@@ -596,9 +587,7 @@ func renderChatAssistantMessage(
 				return
 			}
 			pg.openOrFocusRightTerminal(p, s, repo)
-			pg.mu.Lock()
 			pty := pg.PTYs[pg.ActiveRightTermID]
-			pg.mu.Unlock()
 			if pty != nil {
 				_ = pty.WriteInput([]byte(strings.TrimSpace(code) + "\r"))
 			}

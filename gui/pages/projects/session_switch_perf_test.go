@@ -71,13 +71,11 @@ func TestProjectsChatFeedVirtualListBoundsOn200Events(t *testing.T) {
 	repo.Layout.OpenChatSession("sess-200", "antigravity", dir, new("Perf 200"))
 
 	events := buildBulkSessionEvents("S1", 200)
-	pg.mu.Lock()
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
 	pg.ExpandedRepos[repo.ID] = true
 	pg.SessionEvents["sess-200"] = events
 	pg.SessionEventsLoaded["sess-200"] = true
-	pg.mu.Unlock()
 
 	sh.Navigate(string(state.RouteProjects))
 	tester := myui.NewTester(sh.View, 1440, 900)
@@ -117,7 +115,6 @@ func TestProjectsSessionSwitchNoRedundantRebuildOrGitStorm(t *testing.T) {
 
 	ev1 := buildBulkSessionEvents("One", 200)
 	ev2 := buildBulkSessionEvents("Two", 200)
-	pg.mu.Lock()
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
 	pg.ExpandedRepos[repo.ID] = true
@@ -140,16 +137,13 @@ func TestProjectsSessionSwitchNoRedundantRebuildOrGitStorm(t *testing.T) {
 		RightPaneWidth:    376,
 	}
 	pg.ActiveSessionUIKey = SessionKey("sess-1")
-	pg.mu.Unlock()
 
 	sh.Navigate(string(state.RouteProjects))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
 
-	pg.mu.Lock()
 	composerRefBefore := pg.ux.ComposerInputRef
-	pg.mu.Unlock()
 	if !composerRefBefore.Valid() {
 		t.Fatalf("expected valid ComposerInputRef before session switch")
 	}
@@ -158,11 +152,9 @@ func TestProjectsSessionSwitchNoRedundantRebuildOrGitStorm(t *testing.T) {
 	pg.activateSession(sh, repo, tab2, "sess-2", dir, "antigravity", false)
 	tester.Frame()
 
-	pg.mu.Lock()
 	composerRefAfter := pg.ux.ComposerInputRef
 	rightOpen := pg.RightPaneOpen
 	gitLoaded := repo.GitLoaded
-	pg.mu.Unlock()
 
 	if rightOpen {
 		t.Fatalf("expected RightPaneOpen=false after switching to sess-2")
@@ -200,13 +192,11 @@ func TestProjectsChatFeedScrollContinuityAndTurnJump(t *testing.T) {
 	repo.Layout.OpenChatSession("sess-scroll", "antigravity", dir, new("Scroll Session"))
 
 	events := buildBulkSessionEvents("Scroll", 96)
-	pg.mu.Lock()
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
 	pg.ExpandedRepos[repo.ID] = true
 	pg.SessionEvents["sess-scroll"] = events
 	pg.SessionEventsLoaded["sess-scroll"] = true
-	pg.mu.Unlock()
 
 	sh.Navigate(string(state.RouteProjects))
 	tester := myui.NewTester(sh.View, 1440, 900)
@@ -247,7 +237,6 @@ func TestProjectsPhase2DomainIsolationAndSidebarForReuse(t *testing.T) {
 	repo.Layout.OpenChatSession("sess-2", "antigravity", dir, new("Session Two"))
 	repo.Layout.ActiveSession = 0
 
-	pg.mu.Lock()
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
 	pg.ExpandedRepos[repo.ID] = true
@@ -258,7 +247,6 @@ func TestProjectsPhase2DomainIsolationAndSidebarForReuse(t *testing.T) {
 	pg.SessionEvents["sess-2"] = buildBulkSessionEvents("Two", 12)
 	pg.SessionEventsLoaded["sess-1"] = true
 	pg.SessionEventsLoaded["sess-2"] = true
-	pg.mu.Unlock()
 
 	sh.Navigate(string(state.RouteProjects))
 	tester := myui.NewTester(sh.View, 1440, 900)
@@ -295,16 +283,12 @@ func TestProjectsPhase2DomainIsolationAndSidebarForReuse(t *testing.T) {
 	}
 
 	// 2. Per-session derived cache reuses the exact same pointer across repeated snapshots.
-	pg.mu.Lock()
 	d1 := pg.SessionDerived["sess-2"]
-	pg.mu.Unlock()
 	if d1 == nil {
 		t.Fatalf("expected SessionDerived[sess-2] to be populated")
 	}
 	_ = pg.snapshotSessionPane(sh)
-	pg.mu.Lock()
 	d2 := pg.SessionDerived["sess-2"]
-	pg.mu.Unlock()
 	if d1 != d2 {
 		t.Fatalf("expected SessionDerived[sess-2] pointer to be reused across snapshots")
 	}

@@ -9,6 +9,7 @@ import (
 	"math"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
@@ -166,9 +167,9 @@ type SessionUIState struct {
 
 // Page owns all reactive UI state, persistence, PTY handles, and streaming tasks
 // for the desktop Projects + Chat workspace route.
+// All UI state lives on the MyGo main thread with zero mutexes.
 type Page struct {
 	answers *rich.StreamDocEngineCache
-	mu      sync.Mutex
 
 	// Cross-page callbacks wired by Workbench (never import sibling gui/pages/*).
 	OnSelectSession        func(sessionID string)
@@ -233,6 +234,7 @@ type Page struct {
 	Agents                                                                                      []protocol.Agent
 	Runtimes                                                                                    []protocol.RuntimeInfo
 	modelProbes                                                                                 map[string]modelProbe
+	refreshingRuntimes                                                                          map[string]bool
 	RuntimesRefreshing                                                                          bool
 	LastRuntimeSyncSeq                                                                          int64
 	ActiveRuntime                                                                               string
@@ -257,6 +259,7 @@ type Page struct {
 	StreamTasks                                                                                 *kitcore.TaskGroup
 	StreamSessionID                                                                             string
 	StreamCancel                                                                                context.CancelFunc
+	streamEnded                                                                                 *atomic.Bool
 	StreamPollInterval                                                                          time.Duration
 	TurnFacts                                                                                   map[SessionUIKey]SessionTurnFacts
 	RepoIssues                                                                                  []protocol.Issue
@@ -312,6 +315,9 @@ type Page struct {
 	chatUX                                                                                      *chatUXState
 	repoSvc                                                                                     *workspace.RepoWatchService[repoDiskSnapshot]
 	repoSvcShell                                                                                *state.App
+	repoSvcShellAtom                                                                            atomic.Pointer[state.App]
+	expandedDirsByDir                                                                           sync.Map
+	pendingPolledEvents                                                                         sync.Map
 }
 
 // rightHubNeedsDiskLocked reports whether the right-hand workspace hub is currently
@@ -418,8 +424,6 @@ func (pg *Page) bump(s *state.App) {
 }
 
 func (pg *Page) activeSessionTarget() (*RepoEntry, string) {
-	pg.mu.Lock()
-	defer pg.mu.Unlock()
 	repo := pg.activeRepoLocked()
 	var sid string
 	if repo != nil {
@@ -428,6 +432,97 @@ func (pg *Page) activeSessionTarget() (*RepoEntry, string) {
 		}
 	}
 	return repo, sid
+}
+
+func (pg *Page) onMain(s *state.App, fn func()) {
+	if fn == nil {
+		return
+	}
+	if s != nil {
+		s.UpdateOnMain(fn)
+		return
+	}
+	fn()
+}
+
+func sessionsSliceOf(s *state.App) protocol.SessionsSlice {
+	if s == nil {
+		return protocol.SessionsSlice{}
+	}
+	if s.Store != nil && s.Store.Sessions != nil {
+		sl := s.Store.Sessions.Peek()
+		if s.Bridge != nil {
+			if bs := s.Bridge.Sessions(); bs != nil && (bs.Seq > sl.Seq ||
+				len(bs.Sessions) != len(sl.Sessions) ||
+				len(bs.Machines) != len(sl.Machines) ||
+				len(bs.Projects) != len(sl.Projects)) {
+				return *bs
+			}
+		}
+		return sl
+	}
+	if s.Bridge != nil {
+		if sl := s.Bridge.Sessions(); sl != nil {
+			return *sl
+		}
+	}
+	return protocol.SessionsSlice{}
+}
+
+func boardSliceOf(s *state.App) protocol.BoardSlice {
+	if s == nil {
+		return protocol.BoardSlice{}
+	}
+	if s.Store != nil && s.Store.Board != nil {
+		sl := s.Store.Board.Peek()
+		if s.Bridge != nil {
+			if bs := s.Bridge.Board(); bs != nil && (bs.Seq > sl.Seq ||
+				len(bs.Issues) != len(sl.Issues) ||
+				len(bs.RepoHealth) != len(sl.RepoHealth)) {
+				return *bs
+			}
+		}
+		return sl
+	}
+	if s.Bridge != nil {
+		if sl := s.Bridge.Board(); sl != nil {
+			return *sl
+		}
+	}
+	return protocol.BoardSlice{}
+}
+
+func (pg *Page) isRuntimeRefreshing(rtID string) bool {
+	if pg == nil || rtID == "" || pg.refreshingRuntimes == nil {
+		return false
+	}
+	for id, busy := range pg.refreshingRuntimes {
+		if busy && sameRuntimeID(id, rtID) {
+			return true
+		}
+	}
+	return false
+}
+
+func (pg *Page) syncExpandedDirsCacheForRepo(repo *RepoEntry) {
+	if pg == nil || repo == nil {
+		return
+	}
+	dir := workspace.CanonicalRepoDir(repoTargetDirLocked(repo))
+	if dir == "" {
+		return
+	}
+	if len(pg.ExpandedTreeDirs) == 0 {
+		pg.expandedDirsByDir.Delete(dir)
+		return
+	}
+	dirs := make([]string, 0, len(pg.ExpandedTreeDirs))
+	for d, on := range pg.ExpandedTreeDirs {
+		if on && d != "" {
+			dirs = append(dirs, d)
+		}
+	}
+	pg.expandedDirsByDir.Store(dir, dirs)
 }
 
 func (pg *Page) ensureSessionUIMapLocked() {
@@ -497,9 +592,7 @@ func cloneBoolMap(src map[string]bool) map[string]bool {
 }
 
 func (pg *Page) jumpChatFeedToLatest() {
-	pg.mu.Lock()
 	pg.ChatFollowTail = true
-	pg.mu.Unlock()
 	scrollChatListToEnd(pg)
 	if pg.ChatScroll != nil {
 		pg.ChatScroll.ScrollTo(0, math.MaxFloat32)
@@ -551,11 +644,11 @@ func (pg *Page) ensurePTYLocked(s *state.App, termID, cwd string, pal design.Ter
 				s.WakeFromBackground()
 			}
 		})
-		pg.mu.Lock()
-		delete(pg.PTYSpawning, termID)
-		pg.PTYs[termID] = h
-		pg.mu.Unlock()
-		pg.wakeFromBackground(s)
+		pg.onMain(s, func() {
+			delete(pg.PTYSpawning, termID)
+			pg.PTYs[termID] = h
+			pg.bumpDomains(s, DomainAll)
+		})
 	})
 	return nil
 }

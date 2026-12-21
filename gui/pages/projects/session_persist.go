@@ -247,9 +247,7 @@ func (pg *Page) restoreSessionUILocked(key SessionUIKey, fallbackRuntime string)
 }
 
 func (pg *Page) applyRestoredSessionSignals(nextDraft, nextFile string) {
-	pg.mu.Lock()
 	rightW := pg.pendingRightPaneWidth
-	pg.mu.Unlock()
 	if pg.ChatDraft != nil && pg.ChatDraft.Peek() != nextDraft {
 		pg.ChatDraft.Set(nextDraft)
 	}
@@ -350,10 +348,10 @@ func (pg *Page) activateSession(
 		nextFile        string
 		fetchMode       int
 		afterSeq        int64
+		anchorSeq       int64
 		tg              *kitcore.TaskGroup
 	)
 
-	pg.mu.Lock()
 	prevRightFP := pg.rightHubFingerprintLocked()
 	repoChanged = pg.ActiveRepoID != repo.ID
 
@@ -393,6 +391,7 @@ func (pg *Page) activateSession(
 	}
 	targetKey := pg.sessionKeyForRepoSessionLocked(repo, sid)
 	nextDraft, nextFile = pg.restoreSessionUILocked(targetKey, fallbackRuntime)
+	pg.syncExpandedDirsCacheForRepo(repo)
 	rightHubChanged = pg.rightHubFingerprintLocked() != prevRightFP || wtChanged || forceDiskRefresh
 	if sid != "" {
 		alreadyLoaded := pg.SessionEventsLoaded[sid]
@@ -400,6 +399,7 @@ func (pg *Page) activateSession(
 		if alreadyLoaded && len(pg.SessionEvents[sid]) > 0 {
 			afterSeq = pg.SessionEvents[sid][len(pg.SessionEvents[sid])-1].Seq
 		}
+		anchorSeq = pg.anchorSeqForSession(sid)
 		if !alreadyLoading {
 			if pg.SessionEventsLoading == nil {
 				pg.SessionEventsLoading = make(map[string]bool)
@@ -415,7 +415,6 @@ func (pg *Page) activateSession(
 	}
 	tg = pg.ensureTasksLocked()
 	hasRepoDir := repoTargetDirLocked(repo) != ""
-	pg.mu.Unlock()
 
 	pg.notifySelectSession(sid)
 	pg.applyRestoredSessionSignals(nextDraft, nextFile)
@@ -429,37 +428,38 @@ func (pg *Page) activateSession(
 	} else {
 		pg.focusWorkspaceRepo(s, nil)
 	}
-	if verifyWorktree != "" && platform.IsAppRunning() && hasRepoDir {
+	liveAsync := platform.IsAppRunning() && s != nil && s.HasLiveWindow()
+	if verifyWorktree != "" && liveAsync && hasRepoDir {
 		targetRepo := repo
 		targetCwd := verifyWorktree
 		tg.Go("projects-verify-worktree-"+repo.ID, func(_ context.Context) {
 			if info, err := os.Stat(targetCwd); err != nil || !info.IsDir() {
 				return
 			}
-			pg.mu.Lock()
-			changed := filepath.Clean(targetRepo.ActiveWorktree) != targetCwd
-			if changed {
-				targetRepo.ActiveWorktree = targetCwd
-				if pg.ActiveRepoID == targetRepo.ID {
-					pg.SelectedCommitHash = ""
-					pg.SelectedCommitDiff = ""
-					pg.DiffOldText = ""
-					pg.DiffNewText = ""
-					clear(pg.ExpandedTreeDirs)
+			pg.onMain(s, func() {
+				changed := filepath.Clean(targetRepo.ActiveWorktree) != targetCwd
+				if changed {
+					targetRepo.ActiveWorktree = targetCwd
+					if pg.ActiveRepoID == targetRepo.ID {
+						pg.SelectedCommitHash = ""
+						pg.SelectedCommitDiff = ""
+						pg.DiffOldText = ""
+						pg.DiffNewText = ""
+						clear(pg.ExpandedTreeDirs)
+						pg.syncExpandedDirsCacheForRepo(targetRepo)
+					}
+					pg.focusWorkspaceRepo(s, targetRepo)
 				}
-			}
-			pg.mu.Unlock()
-			if changed {
-				pg.focusWorkspaceRepo(s, targetRepo)
-			}
+			})
 		})
 	}
 	if sid != "" {
-		if platform.IsAppRunning() {
+		if liveAsync {
 			switch fetchMode {
 			case fetchFull:
+				aSeq := anchorSeq
 				tg.Go("projects-session-events-"+sid, func(_ context.Context) {
-					_, _ = pg.fetchSessionEventsAndWake(s, sid)
+					_, _, _ = pg.fetchSessionEventsAndWake(s, sid, aSeq, true)
 				})
 			case fetchDelta:
 				seq := afterSeq
@@ -472,9 +472,7 @@ func (pg *Page) activateSession(
 				pg.loadSessionEventsRPC(s, sid)
 			}
 			if fetchMode != fetchNone {
-				pg.mu.Lock()
 				delete(pg.SessionEventsLoading, sid)
-				pg.mu.Unlock()
 			}
 		}
 	}
@@ -493,7 +491,6 @@ func (pg *Page) switchActiveSessionWithDraft(s *state.App, repo *RepoEntry, sid,
 	if pg.ChatDraft != nil {
 		curDraft = pg.ChatDraft.Peek()
 	}
-	pg.mu.Lock()
 	pg.saveActiveSessionUILocked(curDraft)
 	if repo != nil {
 		pg.ActiveRepoID = repo.ID
@@ -503,7 +500,6 @@ func (pg *Page) switchActiveSessionWithDraft(s *state.App, repo *RepoEntry, sid,
 	}
 	targetKey := pg.sessionKeyForRepoSessionLocked(repo, sid)
 	nextDraft, nextFile := pg.restoreSessionUILocked(targetKey, fallbackRuntime)
-	pg.mu.Unlock()
 
 	pg.notifySelectSession(sid)
 	pg.applyRestoredSessionSignals(nextDraft, nextFile)
@@ -512,7 +508,6 @@ func (pg *Page) switchActiveSessionWithDraft(s *state.App, repo *RepoEntry, sid,
 }
 
 func (pg *Page) recordActiveDraftChanged(s *state.App, val string) {
-	pg.mu.Lock()
 	repo := pg.activeRepoLocked()
 	var sid string
 	if repo != nil {
@@ -544,7 +539,6 @@ func (pg *Page) recordActiveDraftChanged(s *state.App, val string) {
 		pg.HistoryRecalled = ""
 	}
 	pg.markProjectsPersistDirtyLocked()
-	pg.mu.Unlock()
 	pg.schedulePersistProjectsState(s)
 }
 

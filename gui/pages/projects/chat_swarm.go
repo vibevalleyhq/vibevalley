@@ -93,7 +93,6 @@ func SwarmPanel(
 	if swarm == nil {
 		return
 	}
-	pg.mu.Lock()
 	activeTab := pg.SwarmTab
 	if activeTab == "" {
 		activeTab = "overview"
@@ -112,7 +111,6 @@ func SwarmPanel(
 	if sel, ok := memberMap[selectedMember]; ok && sel.ConversationId != "" {
 		transcriptSteps = append([]protocol.SessionChildStep(nil), pg.SessionChildSteps[sel.ConversationId]...)
 	}
-	pg.mu.Unlock()
 
 	chat.AgentTeamPanel(p, chat.AgentTeamPanelProps{
 		Swarm:             toChatSwarmView(swarm),
@@ -128,15 +126,11 @@ func SwarmPanel(
 		RosterStepsScroll: pg.rightHubScrollState(s, "projects:swarm:steps:"+sessionID+":"+selectedMember),
 		BoardScroll:       pg.rightHubScrollState(s, "projects:swarm:board:"+sessionID),
 		OnSelectTab: func(next string) {
-			pg.mu.Lock()
 			pg.SwarmTab = next
-			pg.mu.Unlock()
 			pg.bump(s)
 		},
 		OnClose: func() {
-			pg.mu.Lock()
 			pg.SwarmOpen = false
-			pg.mu.Unlock()
 			pg.bump(s)
 		},
 		OnInspectMember: func(mv chat.SwarmMemberView) {
@@ -150,25 +144,19 @@ func SwarmPanel(
 			})
 		},
 		OnToggleReverse: func() {
-			pg.mu.Lock()
 			pg.SwarmBoardReversed = !pg.SwarmBoardReversed
-			pg.mu.Unlock()
 			pg.bump(s)
 		},
 		OnSelectAgentFilt: func(agent string) {
-			pg.mu.Lock()
 			pg.SwarmAgentFilter = agent
-			pg.mu.Unlock()
 			pg.bump(s)
 		},
 	})
 }
 
 func (pg *Page) inspectSwarmMember(s *state.App, sessionID string, member SessionSwarmMember) {
-	pg.mu.Lock()
 	pg.SwarmTab = "roster"
 	pg.SwarmSelectedMember = member.Name
-	pg.mu.Unlock()
 	if sessionID != "" && member.ConversationId != "" {
 		pg.loadChildTranscriptRPC(s, sessionID, member.ConversationId)
 	}
@@ -176,17 +164,14 @@ func (pg *Page) inspectSwarmMember(s *state.App, sessionID string, member Sessio
 }
 
 func (pg *Page) toggleChatExpandedKey(s *state.App, key string) {
-	pg.mu.Lock()
 	if pg.ChatExpandedKeys == nil {
 		pg.ChatExpandedKeys = make(map[string]bool)
 	}
 	pg.ChatExpandedKeys[key] = !pg.ChatExpandedKeys[key]
-	pg.mu.Unlock()
 	pg.bumpDomains(s, DomainFeed)
 }
 
 func (pg *Page) toggleInteractionOption(s *state.App, requestID, optID string, multi, allowCustom bool) {
-	pg.mu.Lock()
 	if pg.InteractionChoices == nil {
 		pg.InteractionChoices = make(map[string]map[string]bool)
 	}
@@ -207,7 +192,6 @@ func (pg *Page) toggleInteractionOption(s *state.App, requestID, optID string, m
 	if sig, ok := pg.PromptInputs[chat.PromptSignalKey{Kind: chat.PromptSigInteraction, RequestID: requestID}]; ok && strings.TrimSpace(sig.Peek()) != "" {
 		sig.Set("")
 	}
-	pg.mu.Unlock()
 	pg.bump(s)
 }
 
@@ -263,21 +247,17 @@ func (pg *Page) submitMultiQuestionResponse(
 			Cancelled: new(false),
 			Answers:   wireAnswers,
 		}
-		if _, err := s.Bridge.CallRaw(ctx, protocol.EndpointSessionRespondInteraction.Op(), payload); err != nil {
-			pg.mu.Lock()
+		if err := s.Bridge.CallVoid(ctx, protocol.OpSessionRespondInteraction, payload); err != nil {
 			if pg.PromptErrors == nil {
 				pg.PromptErrors = make(map[string]string)
 			}
 			pg.PromptErrors[req.RequestId] = err.Error()
-			pg.mu.Unlock()
 			pg.bump(s)
 			return false
 		}
 	}
-	pg.mu.Lock()
 	pg.ResolvedRequests[req.RequestId] = true
 	pg.clearPromptStateLocked(req.RequestId)
-	pg.mu.Unlock()
 	pg.InteractionReplyInput.Set("")
 	pg.loadSessionEventsRPC(s, sessionID)
 	pg.bump(s)
@@ -285,7 +265,6 @@ func (pg *Page) submitMultiQuestionResponse(
 }
 
 func (pg *Page) removePendingAttachment(s *state.App, idx int) {
-	pg.mu.Lock()
 	if idx >= 0 && idx < len(pg.PendingAttachments) {
 		pg.PendingAttachments = append(pg.PendingAttachments[:idx], pg.PendingAttachments[idx+1:]...)
 	}
@@ -300,7 +279,6 @@ func (pg *Page) removePendingAttachment(s *state.App, idx int) {
 		ui.PendingAttachments = append([]string(nil), pg.PendingAttachments...)
 		ui.PendingAttachNames = append([]string(nil), pg.PendingAttachNames...)
 	}
-	pg.mu.Unlock()
 	pg.bump(s)
 }
 
@@ -314,7 +292,6 @@ func (pg *Page) executeSlashItem(s *state.App, repo *RepoEntry, sessionID string
 		pg.compactSessionRPC(s, sessionID)
 	case SlashActionClear:
 		pg.ChatDraft.Set("")
-		pg.mu.Lock()
 		pg.PendingAttachments = nil
 		pg.PendingAttachNames = nil
 		pg.EditingSeq = 0
@@ -332,7 +309,6 @@ func (pg *Page) executeSlashItem(s *state.App, repo *RepoEntry, sessionID string
 			ui.EditingPreview = ""
 		}
 		pg.SessionStatusNotice = locales.ChatClearedDraft()
-		pg.mu.Unlock()
 		if repo != nil {
 			pg.openNewSessionOptimistic(s, repo)
 		}
@@ -348,7 +324,6 @@ func (pg *Page) executeSlashItem(s *state.App, repo *RepoEntry, sessionID string
 		pg.cycleChatEffortRPC(s, sessionID)
 	case SlashActionPlan:
 		pg.ChatDraft.Set("")
-		pg.mu.Lock()
 		if pg.ActivePermissionMode == protocol.SessionPermissionModePlan {
 			pg.ActivePermissionMode = protocol.SessionPermissionModeAsk
 		} else {
@@ -362,11 +337,10 @@ func (pg *Page) executeSlashItem(s *state.App, repo *RepoEntry, sessionID string
 		if ui := pg.SessionUI[activeKey]; ui != nil {
 			ui.ActivePermissionMode = mode
 		}
-		pg.mu.Unlock()
 		if s != nil && s.Bridge != nil && sessionID != "" {
 			ctx, cancel := rpcTimeoutCtx()
 			defer cancel()
-			_, _ = s.Bridge.CallRaw(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
+			_, _ = s.Bridge.Call(ctx, protocol.OpSessionSetConfig, protocol.SessionSetConfigInput{
 				Id:             sessionID,
 				PermissionMode: new(mode),
 			})

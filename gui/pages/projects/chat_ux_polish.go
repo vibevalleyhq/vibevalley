@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -101,7 +100,6 @@ type optimisticPermNotice struct {
 }
 
 type chatUXState struct {
-	mu                 sync.Mutex
 	scrollBySession    map[string]sessionScrollMemo
 	chatList           *myui.ListElement[chatFeedRowItem, string]
 	feedWidth          float32
@@ -135,23 +133,17 @@ func chatUXFor(pg *Page) *chatUXState {
 	if pg == nil {
 		return newChatUXState()
 	}
-	pg.mu.Lock()
 	if pg.chatUX == nil {
 		pg.chatUX = newChatUXState()
 	}
-	ux := pg.chatUX
-	pg.mu.Unlock()
-	return ux
+	return pg.chatUX
 }
 
 func setChatFeedList(pg *Page, list *myui.ListElement[chatFeedRowItem, string]) {
 	if pg == nil {
 		return
 	}
-	ux := chatUXFor(pg)
-	ux.mu.Lock()
-	ux.chatList = list
-	ux.mu.Unlock()
+	chatUXFor(pg).chatList = list
 }
 
 func clearChatFeedList(pg *Page, list *myui.ListElement[chatFeedRowItem, string]) {
@@ -159,31 +151,23 @@ func clearChatFeedList(pg *Page, list *myui.ListElement[chatFeedRowItem, string]
 		return
 	}
 	ux := chatUXFor(pg)
-	ux.mu.Lock()
 	if ux.chatList == list {
 		ux.chatList = nil
 	}
-	ux.mu.Unlock()
 }
 
 func setChatFeedWidth(pg *Page, w float32) {
 	if pg == nil || w <= 0 {
 		return
 	}
-	ux := chatUXFor(pg)
-	ux.mu.Lock()
-	ux.feedWidth = w
-	ux.mu.Unlock()
+	chatUXFor(pg).feedWidth = w
 }
 
 func chatFeedMarkdownWidth(pg *Page) float32 {
 	if pg == nil {
 		return 760
 	}
-	ux := chatUXFor(pg)
-	ux.mu.Lock()
-	w := ux.feedWidth
-	ux.mu.Unlock()
+	w := chatUXFor(pg).feedWidth
 	if w <= 0 {
 		return 760
 	}
@@ -194,21 +178,14 @@ func setChatFeedPayload(pg *Page, payload *chatFeedPayloadCache) {
 	if pg == nil {
 		return
 	}
-	ux := chatUXFor(pg)
-	ux.mu.Lock()
-	ux.payload = payload
-	ux.mu.Unlock()
+	chatUXFor(pg).payload = payload
 }
 
 func getChatFeedPayload(pg *Page) *chatFeedPayloadCache {
 	if pg == nil {
 		return nil
 	}
-	ux := chatUXFor(pg)
-	ux.mu.Lock()
-	p := ux.payload
-	ux.mu.Unlock()
-	return p
+	return chatUXFor(pg).payload
 }
 
 func saveSessionScrollMemo(pg *Page, sessionID string) {
@@ -216,13 +193,11 @@ func saveSessionScrollMemo(pg *Page, sessionID string) {
 		return
 	}
 	ux := chatUXFor(pg)
-	ux.mu.Lock()
 	list := ux.chatList
 	var rows []chatFeedRowItem
 	if ux.payload != nil && ux.payload.opts.SessionID == sessionID {
 		rows = ux.payload.rows
 	}
-	ux.mu.Unlock()
 	if list == nil || !list.Valid() {
 		return
 	}
@@ -236,9 +211,7 @@ func saveSessionScrollMemo(pg *Page, sessionID string) {
 	if first >= 0 && first < len(rows) {
 		memo.rowKey = rows[first].Key
 	}
-	ux.mu.Lock()
 	ux.scrollBySession[sessionID] = memo
-	ux.mu.Unlock()
 }
 
 func applyChatListSessionTransition(
@@ -251,18 +224,15 @@ func applyChatListSessionTransition(
 	}
 	nextSess := rows[0].SessionID
 	ux := chatUXFor(pg)
-	ux.mu.Lock()
 	prevSess := ux.lastListSessionID
 	prevRows := ux.lastListRows
 	ux.lastListRows = rows
 	if prevSess == nextSess {
-		ux.mu.Unlock()
 		return
 	}
 	_, prevAlreadySaved := ux.scrollBySession[prevSess]
 	ux.lastListSessionID = nextSess
 	memo, hasMemo := ux.scrollBySession[nextSess]
-	ux.mu.Unlock()
 
 	if prevSess != "" && !prevAlreadySaved && len(prevRows) > 0 {
 		atEnd := myui.Untrack(func() bool { return list.AtEnd() })
@@ -271,15 +241,11 @@ func applyChatListSessionTransition(
 		if first >= 0 && first < len(prevRows) {
 			m.rowKey = prevRows[first].Key
 		}
-		ux.mu.Lock()
 		ux.scrollBySession[prevSess] = m
-		ux.mu.Unlock()
 	}
 
-	pg.mu.Lock()
 	pg.lastFeedScrollSession = nextSess
 	pg.ChatFollowTail = !hasMemo || !memo.saved || memo.followTail
-	pg.mu.Unlock()
 
 	if hasMemo && memo.saved && !memo.followTail {
 		targetIdx := min(max(0, memo.rowIndex), len(rows)-1)
@@ -302,10 +268,7 @@ func scrollChatListToEnd(pg *Page) {
 	if pg == nil {
 		return
 	}
-	ux := chatUXFor(pg)
-	ux.mu.Lock()
-	list := ux.chatList
-	ux.mu.Unlock()
+	list := chatUXFor(pg).chatList
 	if list != nil && list.Valid() {
 		list.ScrollToEnd()
 	}
@@ -315,10 +278,7 @@ func holdChatFeedPlace(pg *Page) {
 	if pg == nil {
 		return
 	}
-	ux := chatUXFor(pg)
-	ux.mu.Lock()
-	list := ux.chatList
-	ux.mu.Unlock()
+	list := chatUXFor(pg).chatList
 	if list != nil && list.Valid() {
 		list.HoldPlace()
 	}
@@ -329,10 +289,8 @@ func scrollChatFeedToTurn(pg *Page, sessionID string, seq int64, fallbackEntryIn
 		return
 	}
 	ux := chatUXFor(pg)
-	ux.mu.Lock()
 	list := ux.chatList
 	payload := ux.payload
-	ux.mu.Unlock()
 	if list == nil || !list.Valid() || payload == nil || len(payload.rows) == 0 {
 		return
 	}
@@ -340,9 +298,7 @@ func scrollChatFeedToTurn(pg *Page, sessionID string, seq int64, fallbackEntryIn
 	if !ok {
 		targetIdx = min(max(0, fallbackEntryIndex), len(payload.rows)-1)
 	}
-	pg.mu.Lock()
 	pg.ChatFollowTail = false
-	pg.mu.Unlock()
 	list.HoldPlace()
 	list.ScrollTo(targetIdx, style.Start)
 	_ = sessionID
@@ -354,7 +310,6 @@ func pushOptimisticUserMessage(pg *Page, sessionID, sendKey, text string, attach
 	}
 	localID := fmt.Sprintf("opt-%d", time.Now().UnixNano())
 	ux := chatUXFor(pg)
-	ux.mu.Lock()
 	ux.optimisticMsgs[sessionID] = append(ux.optimisticMsgs[sessionID], optimisticUserMsg{
 		localID:     localID,
 		sendKey:     sendKey,
@@ -364,7 +319,6 @@ func pushOptimisticUserMessage(pg *Page, sessionID, sendKey, text string, attach
 		sentAt:      time.Now().UnixMilli(),
 		status:      "sending",
 	})
-	ux.mu.Unlock()
 	return localID
 }
 
@@ -373,7 +327,6 @@ func markOptimisticUserMessageFailed(pg *Page, sessionID, localID, errMsg string
 		return
 	}
 	ux := chatUXFor(pg)
-	ux.mu.Lock()
 	list := ux.optimisticMsgs[sessionID]
 	for i := range list {
 		if list[i].localID == localID {
@@ -386,7 +339,6 @@ func markOptimisticUserMessageFailed(pg *Page, sessionID, localID, errMsg string
 		}
 	}
 	ux.optimisticMsgs[sessionID] = list
-	ux.mu.Unlock()
 }
 
 func removeOptimisticUserMessage(pg *Page, sessionID, localID string) {
@@ -394,7 +346,6 @@ func removeOptimisticUserMessage(pg *Page, sessionID, localID string) {
 		return
 	}
 	ux := chatUXFor(pg)
-	ux.mu.Lock()
 	list := ux.optimisticMsgs[sessionID]
 	out := list[:0]
 	for _, m := range list {
@@ -407,7 +358,6 @@ func removeOptimisticUserMessage(pg *Page, sessionID, localID string) {
 	} else {
 		ux.optimisticMsgs[sessionID] = out
 	}
-	ux.mu.Unlock()
 }
 
 func reconcileOptimisticMessages(pg *Page, sessionID string, events []protocol.SessionEvent) {
@@ -415,10 +365,8 @@ func reconcileOptimisticMessages(pg *Page, sessionID string, events []protocol.S
 		return
 	}
 	ux := chatUXFor(pg)
-	ux.mu.Lock()
 	list := ux.optimisticMsgs[sessionID]
 	if len(list) == 0 {
-		ux.mu.Unlock()
 		return
 	}
 	kept := make([]optimisticUserMsg, 0, len(list))
@@ -443,17 +391,13 @@ func reconcileOptimisticMessages(pg *Page, sessionID string, events []protocol.S
 	} else {
 		ux.optimisticMsgs[sessionID] = kept
 	}
-	ux.mu.Unlock()
 }
 
 func optimisticMessagesSnapshot(pg *Page, sessionID string) []optimisticUserMsg {
 	if pg == nil || sessionID == "" {
 		return nil
 	}
-	ux := chatUXFor(pg)
-	ux.mu.Lock()
-	defer ux.mu.Unlock()
-	src := ux.optimisticMsgs[sessionID]
+	src := chatUXFor(pg).optimisticMsgs[sessionID]
 	if len(src) == 0 {
 		return nil
 	}
@@ -486,9 +430,7 @@ func recordOptimisticPermission(pg *Page, sessionID string, req protocol.Session
 	if pg == nil || req.RequestId == "" {
 		return
 	}
-	ux := chatUXFor(pg)
-	ux.mu.Lock()
-	ux.optimisticPerms[req.RequestId] = optimisticPermNotice{
+	chatUXFor(pg).optimisticPerms[req.RequestId] = optimisticPermNotice{
 		requestID: req.RequestId,
 		sessionID: sessionID,
 		tool:      req.Tool,
@@ -496,23 +438,17 @@ func recordOptimisticPermission(pg *Page, sessionID string, req protocol.Session
 		decision:  decision,
 		at:        time.Now().UnixMilli(),
 	}
-	ux.mu.Unlock()
 }
 
 func clearOptimisticPermission(pg *Page, requestID string) {
 	if pg == nil || requestID == "" {
 		return
 	}
-	ux := chatUXFor(pg)
-	ux.mu.Lock()
-	delete(ux.optimisticPerms, requestID)
-	ux.mu.Unlock()
+	delete(chatUXFor(pg).optimisticPerms, requestID)
 }
 
 func collectOptimisticPermNotices(pg *Page, opts ChatFeedOptions) []chat.OptimisticPermNotice {
 	ux := chatUXFor(pg)
-	ux.mu.Lock()
-	defer ux.mu.Unlock()
 	var out []chat.OptimisticPermNotice
 	now := time.Now().UnixMilli()
 	for id, notice := range ux.optimisticPerms {
@@ -548,11 +484,9 @@ func setComposerQuote(pg *Page, sessionID, text, source string) {
 		return
 	}
 	ux := chatUXFor(pg)
-	ux.mu.Lock()
 	ux.quoteSessionID = sessionID
 	ux.quoteText = strings.TrimSpace(text)
 	ux.quoteSource = strings.TrimSpace(source)
-	ux.mu.Unlock()
 }
 
 func getComposerQuote(pg *Page, sessionID string) (string, string) {
@@ -560,8 +494,6 @@ func getComposerQuote(pg *Page, sessionID string) (string, string) {
 		return "", ""
 	}
 	ux := chatUXFor(pg)
-	ux.mu.Lock()
-	defer ux.mu.Unlock()
 	if ux.quoteText == "" {
 		return "", ""
 	}
@@ -576,11 +508,9 @@ func clearComposerQuote(pg *Page) {
 		return
 	}
 	ux := chatUXFor(pg)
-	ux.mu.Lock()
 	ux.quoteText = ""
 	ux.quoteSource = ""
 	ux.quoteSessionID = ""
-	ux.mu.Unlock()
 }
 
 func consumeComposerQuote(pg *Page, sessionID string) (string, string) {
@@ -588,8 +518,6 @@ func consumeComposerQuote(pg *Page, sessionID string) (string, string) {
 		return "", ""
 	}
 	ux := chatUXFor(pg)
-	ux.mu.Lock()
-	defer ux.mu.Unlock()
 	if ux.quoteText == "" {
 		return "", ""
 	}

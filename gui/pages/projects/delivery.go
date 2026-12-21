@@ -8,13 +8,11 @@ import (
 
 // A failed workspace open never creates a local session ID or a message.
 func (pg *Page) restoreUnsent(s *state.App, key SessionUIKey, prompt chat.QueuedPrompt) {
-	pg.mu.Lock()
 	pg.stepTurnLocked(key, TurnEvent{Kind: TurnEvSendFailed, ErrText: locales.ProjectSessionNotOpened()})
 	active := pg.activeSessionKeyLocked() == key
 	if active && pg.ChatDraft.Peek() == "" && len(pg.PendingAttachments) == 0 {
 		pg.PendingAttachments = prompt.Attachments
 		pg.PendingAttachNames = prompt.AttachNames
-		pg.mu.Unlock()
 		pg.ChatDraft.Set(prompt.Text)
 		pg.recordActiveDraftChanged(s, prompt.Text)
 	} else {
@@ -24,7 +22,6 @@ func (pg *Page) restoreUnsent(s *state.App, key SessionUIKey, prompt chat.Queued
 		facts.Queue = append([]chat.QueuedPrompt{prompt}, facts.Queue...)
 		pg.TurnFacts[key] = facts
 		pg.markProjectsPersistDirtyLocked()
-		pg.mu.Unlock()
 	}
 	pg.schedulePersistProjectsState(s)
 	pg.bumpDomains(s, DomainComposer|DomainFeed)
@@ -49,7 +46,6 @@ func (pg *Page) retryDelivery(s *state.App, repo *RepoEntry, m optimisticUserMsg
 	}
 	key := SessionKey(m.sessionID)
 	ux := chatUXFor(pg)
-	ux.mu.Lock()
 	found := false
 	for i, cur := range ux.optimisticMsgs[m.sessionID] {
 		if cur.localID == m.localID && cur.status == "failed" {
@@ -58,14 +54,11 @@ func (pg *Page) retryDelivery(s *state.App, repo *RepoEntry, m optimisticUserMsg
 			break
 		}
 	}
-	ux.mu.Unlock()
 	if !found {
 		return
 	}
 	removeOptimisticUserMessage(pg, m.sessionID, m.localID)
-	pg.mu.Lock()
 	effs := pg.stepTurnLocked(key, TurnEvent{Kind: TurnEvSubmitPrompt, Prompt: chat.QueuedPrompt{Text: m.text, Attachments: m.attachments, SendKey: m.sendKey}})
-	pg.mu.Unlock()
 	for _, eff := range effs {
 		if eff.Kind != TurnEffClearComposer {
 			pg.runTurnEffects(s, repo, m.sessionID, key, []TurnEffect{eff}, false)

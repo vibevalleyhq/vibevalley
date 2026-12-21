@@ -25,12 +25,12 @@ func (pg *Page) Close() {
 		return
 	}
 	_ = pg.FlushPersistedState(context.Background())
-	pg.mu.Lock()
 	streamTG := pg.StreamTasks
 	pg.StreamTasks = nil
 	repoSvc := pg.repoSvc
 	pg.repoSvc = nil
 	pg.repoSvcShell = nil
+	pg.repoSvcShellAtom.Store(nil)
 	var ownedStore io.Closer
 	if pg.persistOwned {
 		if c, ok := pg.persistStore.(io.Closer); ok {
@@ -43,13 +43,14 @@ func (pg *Page) Close() {
 		pg.StreamCancel()
 		pg.StreamCancel = nil
 	}
+	pg.StreamSessionID = ""
+	pg.streamEnded = nil
 	for id, h := range pg.PTYs {
 		if h != nil {
 			h.Close()
 		}
 		delete(pg.PTYs, id)
 	}
-	pg.mu.Unlock()
 	if repoSvc != nil {
 		repoSvc.Close()
 	}
@@ -66,14 +67,12 @@ func (pg *Page) BindShellWidths(sidebarW, rightW *myui.Signal[float32]) {
 	if pg == nil {
 		return
 	}
-	pg.mu.Lock()
 	if sidebarW != nil {
 		pg.SidebarWidth = sidebarW
 	}
 	if rightW != nil {
 		pg.RightPaneWidth = rightW
 	}
-	pg.mu.Unlock()
 }
 
 // FocusComposer marks and signals focus on the Projects chat composer input.
@@ -92,9 +91,7 @@ func (pg *Page) OpenNewSession(s *state.App) {
 	if s != nil {
 		s.Navigate(string(state.RouteProjects))
 	}
-	pg.mu.Lock()
 	repo := pg.activeRepoLocked()
-	pg.mu.Unlock()
 	if repo != nil {
 		pg.openNewSessionOptimistic(s, repo)
 	}
@@ -136,8 +133,6 @@ func (pg *Page) ActiveShareContext(selectedSessionID string) (text, sourceLabel,
 	if pg == nil {
 		return "", "", ""
 	}
-	pg.mu.Lock()
-	defer pg.mu.Unlock()
 	repo := pg.activeRepoLocked()
 	if repo != nil && repo.Name != "" {
 		sourceLabel = repo.Name
@@ -174,7 +169,6 @@ func (pg *Page) FocusExistingSession(s *state.App, sessionID string) bool {
 		sessCwd     string
 		sessRuntime string
 	)
-	pg.mu.Lock()
 	for _, repo := range pg.Repos {
 		if repo == nil {
 			continue
@@ -188,7 +182,6 @@ func (pg *Page) FocusExistingSession(s *state.App, sessionID string) bool {
 			break
 		}
 	}
-	pg.mu.Unlock()
 	if matchedRepo == nil {
 		return false
 	}
@@ -220,8 +213,8 @@ func (pg *Page) FocusWorkspaceSession(s *state.App, sessionID, repoHint, cwd, ru
 
 	var liveSessions []protocol.SessionView
 	var titlePtr *string
-	if s != nil && s.Bridge != nil && s.Bridge.Sessions() != nil {
-		liveSessions = s.Bridge.Sessions().Sessions
+	if s != nil {
+		liveSessions = sessionsSliceOf(s).Sessions
 		for _, sess := range liveSessions {
 			if string(sess.Id) == sid {
 				if cleanCwd == "" && sess.Cwd != nil && strings.TrimSpace(*sess.Cwd) != "" {
@@ -246,7 +239,6 @@ func (pg *Page) FocusWorkspaceSession(s *state.App, sessionID, repoHint, cwd, ru
 
 	var matchedRepo *RepoEntry
 	bestPrefixLen := -1
-	pg.mu.Lock()
 	for _, repo := range pg.Repos {
 		if repo == nil {
 			continue
@@ -287,7 +279,6 @@ func (pg *Page) FocusWorkspaceSession(s *state.App, sessionID, repoHint, cwd, ru
 		pg.Repos = append(pg.Repos, matchedRepo)
 	}
 	if matchedRepo == nil {
-		pg.mu.Unlock()
 		return false
 	}
 	if pg.ExpandedRepos == nil {
@@ -308,7 +299,6 @@ func (pg *Page) FocusWorkspaceSession(s *state.App, sessionID, repoHint, cwd, ru
 		sessionKey = sw.Key()
 		sid = sw.SessionID()
 	}
-	pg.mu.Unlock()
 
 	pg.scheduleBootstrap(s)
 	pg.activateSession(s, matchedRepo, sessionKey, sid, effectiveCwd, rt, false)
@@ -347,8 +337,6 @@ func (pg *Page) activePTYHandle() *workspace.PTYHandle {
 	if pg == nil {
 		return nil
 	}
-	pg.mu.Lock()
-	defer pg.mu.Unlock()
 	if pg.ActiveRightTermID != "" {
 		if h := pg.PTYs[pg.ActiveRightTermID]; h != nil {
 			return h
@@ -373,9 +361,7 @@ func (pg *Page) OpenFileInRightPane(s *state.App, absOrRelPath string) bool {
 	if pg == nil || strings.TrimSpace(absOrRelPath) == "" {
 		return false
 	}
-	pg.mu.Lock()
 	repo := pg.activeRepoLocked()
-	pg.mu.Unlock()
 	if repo == nil {
 		return false
 	}
@@ -456,9 +442,7 @@ func (pg *Page) SwitchActiveSessionWithDraft(s *state.App, repo *RepoEntry, sid,
 
 // SyncActiveRepoSelection reconciles diff selection for repo without holding pg.mu during disk I/O.
 func (pg *Page) SyncActiveRepoSelection(repo *RepoEntry) {
-	pg.mu.Lock()
 	pending := pg.syncActiveRepoSelectionLocked(repo)
-	pg.mu.Unlock()
 	pg.applyPendingDiffLoad(pending)
 }
 
@@ -473,7 +457,6 @@ func (pg *Page) InjectChatStateForTest(
 	if pg == nil {
 		return
 	}
-	pg.mu.Lock()
 	if repo := pg.activeRepoLocked(); repo != nil {
 		repo.Layout.EnsureSession(repo.Path)
 		if sw := repo.Layout.ActiveSessionPtr(); sw != nil && sessionID != "" {
@@ -491,7 +474,6 @@ func (pg *Page) InjectChatStateForTest(
 	if slashCmds != nil {
 		pg.SlashCommands = append([]SessionSlashCommand(nil), slashCmds...)
 	}
-	pg.mu.Unlock()
 	pg.bump(s)
 }
 
@@ -501,38 +483,31 @@ func (pg *Page) SetChatSelectionForTest(s *state.App, sessionID, text string) {
 		return
 	}
 	ux := chatUXFor(pg)
-	ux.mu.Lock()
 	ux.selectionText = strings.TrimSpace(text)
 	ux.selectionSessionID = sessionID
 	ux.selectionShareReq = ShareCardRequest{Text: strings.TrimSpace(text)}
-	ux.mu.Unlock()
 	pg.bumpDomains(s, DomainFeed)
 }
 
-// WithLock executes fn while holding the Page state mutex.
+// WithLock executes fn directly on the MyGo main thread (Page state is lock-free).
 func (pg *Page) WithLock(fn func()) {
 	if pg == nil || fn == nil {
 		return
 	}
-	pg.mu.Lock()
-	defer pg.mu.Unlock()
 	fn()
 }
 
 // LocateRepo only selects an exact, unambiguous mounted repository.
 func (pg *Page) LocateRepo(s *state.App, name string) bool {
-	pg.mu.Lock()
 	var repo *RepoEntry
 	for _, r := range pg.Repos {
 		if r != nil && r.Name == name {
 			if repo != nil {
-				pg.mu.Unlock()
 				return false
 			}
 			repo = r
 		}
 	}
-	pg.mu.Unlock()
 	if repo == nil {
 		return false
 	}

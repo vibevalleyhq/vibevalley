@@ -111,7 +111,6 @@ func rightImageDims(src myui.ImageSource) (float32, float32, bool) {
 }
 
 func (pg *Page) loadOrGetRightImage(s *state.App, cacheKey ImageSourceKey, absPath string) rightImageCacheEntry {
-	pg.mu.Lock()
 	if pg.imagePreviewCache == nil {
 		pg.imagePreviewCache = make(map[ImageSourceKey]*rightImageCacheEntry)
 	}
@@ -123,10 +122,8 @@ func (pg *Page) loadOrGetRightImage(s *state.App, cacheKey ImageSourceKey, absPa
 		} else {
 			out.errMsg = "Image attachment unavailable"
 		}
-		pg.mu.Unlock()
 		return out
 	}
-	pg.mu.Unlock()
 
 	if absPath == "" {
 		return rightImageCacheEntry{errMsg: "Image path not found"}
@@ -141,13 +138,10 @@ func (pg *Page) loadOrGetRightImage(s *state.App, cacheKey ImageSourceKey, absPa
 	modNano := info.ModTime().UnixNano()
 	sz := info.Size()
 
-	pg.mu.Lock()
 	if cur := pg.imagePreviewCache[cacheKey]; cur != nil && cur.modUnixNano == modNano && cur.byteSize == sz {
 		out := *cur
-		pg.mu.Unlock()
 		return out
 	}
-	pg.mu.Unlock()
 
 	decodeSync := func() rightImageCacheEntry {
 		raw, rerr := os.ReadFile(absPath)
@@ -176,34 +170,28 @@ func (pg *Page) loadOrGetRightImage(s *state.App, cacheKey ImageSourceKey, absPa
 
 	if !platform.IsAppRunning() || sz <= rightImageSyncDecodeLimit {
 		entry := decodeSync()
-		pg.mu.Lock()
 		if pg.imagePreviewCache == nil {
 			pg.imagePreviewCache = make(map[ImageSourceKey]*rightImageCacheEntry)
 		}
 		cp := entry
 		pg.imagePreviewCache[cacheKey] = &cp
-		pg.mu.Unlock()
 		return entry
 	}
 
 	pending := rightImageCacheEntry{byteSize: sz, modUnixNano: modNano, loading: true}
-	pg.mu.Lock()
 	if pg.imagePreviewCache == nil {
 		pg.imagePreviewCache = make(map[ImageSourceKey]*rightImageCacheEntry)
 	}
 	cp := pending
 	pg.imagePreviewCache[cacheKey] = &cp
-	pg.mu.Unlock()
 
 	pg.runBackgroundTask("right-image-decode-"+cacheKey.TabID(), func(_ context.Context) {
 		decoded := decodeSync()
-		pg.mu.Lock()
 		if pg.imagePreviewCache == nil {
 			pg.imagePreviewCache = make(map[ImageSourceKey]*rightImageCacheEntry)
 		}
 		dcp := decoded
 		pg.imagePreviewCache[cacheKey] = &dcp
-		pg.mu.Unlock()
 		pg.wakeDomainsFromBackground(s, DomainRightHub)
 	})
 	return pending
@@ -214,9 +202,7 @@ func (pg *Page) openMemoryImageInPrimarySource(s *state.App, repo *RepoEntry, id
 		return
 	}
 	if repo == nil {
-		pg.mu.Lock()
 		repo = pg.activeRepoLocked()
-		pg.mu.Unlock()
 	}
 	if repo == nil {
 		return
@@ -256,7 +242,6 @@ func (pg *Page) openMemoryImageInPrimarySource(s *state.App, repo *RepoEntry, id
 		IsImage:      true,
 	}
 
-	pg.mu.Lock()
 	if pg.imagePreviewCache == nil {
 		pg.imagePreviewCache = make(map[ImageSourceKey]*rightImageCacheEntry)
 	}
@@ -282,7 +267,6 @@ func (pg *Page) openMemoryImageInPrimarySource(s *state.App, repo *RepoEntry, id
 		pg.OpenFiles = append(pg.OpenFiles, openEntry)
 	}
 	pg.markProjectsPersistDirtyLocked()
-	pg.mu.Unlock()
 
 	pg.ensureRightPaneWideForSplit(720)
 	pg.SelectedFileID.Set(tabPath)
@@ -291,7 +275,6 @@ func (pg *Page) openMemoryImageInPrimarySource(s *state.App, repo *RepoEntry, id
 }
 
 func (pg *Page) setRightImageZoom(s *state.App, key ImageSourceKey, zoom float32) {
-	pg.mu.Lock()
 	if pg.imageZoom == nil {
 		pg.imageZoom = make(map[ImageSourceKey]float32)
 	}
@@ -300,14 +283,11 @@ func (pg *Page) setRightImageZoom(s *state.App, key ImageSourceKey, zoom float32
 	} else {
 		pg.imageZoom[key] = min(max(zoom, 0.25), 4.0)
 	}
-	pg.mu.Unlock()
 	pg.bumpDomains(s, DomainRightHub)
 }
 
 func (pg *Page) getRightImageZoom(key ImageSourceKey) float32 {
-	pg.mu.Lock()
 	z := pg.imageZoom[key]
-	pg.mu.Unlock()
 	return z
 }
 
@@ -329,14 +309,12 @@ func renderProjectImagePane(p design.Palette, s *state.App, pg *Page, open *Righ
 	cacheKey := open.ImageKey()
 	absPath := open.AbsPath
 	if absPath == "" && !cacheKey.IsAttachment() {
-		pg.mu.Lock()
 		repo := pg.activeRepoLocked()
 		wt, repoPath := "", ""
 		if repo != nil {
 			wt = repo.ActiveWorktree
 			repoPath = repo.Path
 		}
-		pg.mu.Unlock()
 		_, absPath, _ = resolveRightFileDiskPath(wt, repoPath, open.Path)
 	}
 	entry := pg.loadOrGetRightImage(s, cacheKey, absPath)

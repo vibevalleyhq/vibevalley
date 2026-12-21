@@ -21,59 +21,78 @@ func (pg *Page) scheduleBootstrap(s *state.App) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	pg.mu.Lock()
 	if pg.RPCBootstrapped {
-		refresh := len(pg.Repos) == 0 && platform.IsAppRunning()
-		pg.mu.Unlock()
-		if refresh {
+		if len(pg.Repos) == 0 && platform.IsAppRunning() {
 			pg.refreshRepos(s)
 		}
 		return
 	}
 	pg.RPCBootstrapped = true
 	tg := pg.ensureTasksLocked()
-	pg.mu.Unlock()
 
-	if !platform.IsAppRunning() {
+	if !platform.IsAppRunning() || !s.HasLiveWindow() {
 		pg.loadPersistedProjectsState(context.Background(), s)
 		pg.fetchRepoListRPC(s)
 		pg.fetchCatalogMetadataRPCs(s)
 		return
 	}
 
+	store, needPersist := pg.preparePersistLoad()
 	tg.Go("projects-bootstrap", func(ctx context.Context) {
-		pg.loadPersistedProjectsState(ctx, s)
-		pg.fetchRepoListRPC(s)
-		pg.wakeFromBackground(s)
-		pg.mu.Lock()
-		active := pg.activeRepoLocked()
-		pg.mu.Unlock()
-		pg.focusWorkspaceRepo(s, active)
-		pg.fetchCatalogMetadataRPCs(s)
-		pg.wakeFromBackground(s)
+		var loaded persistedLoadResult
+		var openedStore workspace.Persistence
+		if needPersist {
+			if store == nil {
+				openedStore = openDefaultPersistenceStore()
+				store = openedStore
+			}
+			if store != nil {
+				loaded = readPersistedProjectsState(ctx, store)
+			}
+		}
+		summaries, repoErr := fetchRepoSummariesRPC(s)
+		pg.onMain(s, func() {
+			if openedStore != nil {
+				pg.installOwnedPersistenceStore(openedStore)
+			}
+			if needPersist && loaded.valid {
+				pg.applyLoadedPersistedState(s, loaded)
+			}
+			if repoErr == nil {
+				pg.applyRepoSummaries(s, summaries)
+			}
+			pg.focusWorkspaceRepo(s, pg.activeRepoLocked())
+			pg.bumpDomains(s, DomainAll)
+		})
+
+		meta := fetchCatalogMetadataOffThread(s)
+		pg.onMain(s, func() {
+			pg.applyCatalogMetadata(meta)
+			pg.bumpDomains(s, DomainAll)
+		})
 	})
+}
+
+func fetchRepoSummariesRPC(s *state.App) ([]protocol.RepoSummary, error) {
+	if s == nil || s.Bridge == nil {
+		return nil, nil
+	}
+	ctx, cancel := rpcTimeoutCtx()
+	defer cancel()
+	return s.Bridge.Call(ctx, protocol.OpRepoList, protocol.NoInput{})
 }
 
 // fetchRepoListRPC loads real local repositories from the server via repo.list.
 func (pg *Page) fetchRepoListRPC(s *state.App) {
-	if s == nil || s.Bridge == nil {
-		return
-	}
-	ctx, cancel := rpcTimeoutCtx()
-	defer cancel()
-	var summaries []protocol.RepoSummary
-	var err error
-	if s.Store != nil && s.Store.Catalog != nil {
-		summaries, err = s.Store.Catalog.LoadRepos(ctx)
-	} else {
-		summaries, err = state.CallRPC[[]protocol.RepoSummary](ctx, s, protocol.EndpointRepoList, nil)
-	}
+	summaries, err := fetchRepoSummariesRPC(s)
 	if err != nil {
 		return
 	}
-	sessions := s.Bridge.Sessions().Sessions
+	pg.applyRepoSummaries(s, summaries)
+}
 
-	pg.mu.Lock()
+func (pg *Page) applyRepoSummaries(s *state.App, summaries []protocol.RepoSummary) {
+	sessions := sessionsSliceOf(s).Sessions
 	existing := make(map[string]*RepoEntry, len(pg.Repos))
 	for _, r := range pg.Repos {
 		existing[r.Path] = r
@@ -132,10 +151,8 @@ func (pg *Page) fetchRepoListRPC(s *state.App) {
 		}
 		pendingDiff = pg.syncActiveRepoSelectionLocked(active)
 	}
-	key := pg.ActiveSessionUIKey
-	pg.mu.Unlock()
 	if hasInitialRestore {
-		pg.restoreOnUI(s, key, func() { pg.applyRestoredSessionSignals(nextDraft, nextFile) })
+		pg.applyRestoredSessionSignals(nextDraft, nextFile)
 	}
 	pg.applyPendingDiffLoad(pendingDiff)
 }
@@ -157,73 +174,119 @@ func (pg *Page) attachRepositoryLocked(disk *RepoEntry) bool {
 	return false
 }
 
+type catalogMetadataBatch struct {
+	agents      []protocol.Agent
+	hasAgents   bool
+	runtimes    []protocol.RuntimeInfo
+	hasRuntimes bool
+	issues      []protocol.Issue
+	hasIssues   bool
+	notes       []protocol.Note
+	hasNotes    bool
+}
+
+func fetchCatalogMetadataOffThread(s *state.App) catalogMetadataBatch {
+	var out catalogMetadataBatch
+	if s == nil || s.Bridge == nil {
+		return out
+	}
+	{
+		ctx, cancel := rpcTimeoutCtx()
+		agents, err := s.Bridge.Call(ctx, protocol.OpAgentList, protocol.NoInput{})
+		cancel()
+		if err == nil {
+			out.agents = agents
+			out.hasAgents = true
+		}
+	}
+	{
+		ctx, cancel := rpcTimeoutCtx()
+		runtimes, err := s.Bridge.Call(ctx, protocol.OpRuntimeList, protocol.NoInput{})
+		cancel()
+		if err == nil && len(runtimes) > 0 {
+			out.runtimes = runtimes
+			out.hasRuntimes = true
+		}
+	}
+	{
+		ctx, cancel := rpcTimeoutCtx()
+		issues, err := s.Bridge.Call(ctx, protocol.OpIssueList, protocol.IssueFilter{})
+		cancel()
+		if err == nil {
+			out.issues = issues
+			out.hasIssues = true
+		}
+	}
+	{
+		ctx, cancel := rpcTimeoutCtx()
+		notes, err := s.Bridge.Call(ctx, protocol.OpNoteList, protocol.NoteListRequest{})
+		cancel()
+		if err == nil {
+			out.notes = notes
+			out.hasNotes = true
+		}
+	}
+	return out
+}
+
+func (pg *Page) applyCatalogMetadata(m catalogMetadataBatch) {
+	if m.hasAgents {
+		pg.Agents = m.agents
+	}
+	if m.hasRuntimes {
+		pg.applyRuntimesLocked(m.runtimes)
+	}
+	if m.hasIssues {
+		pg.RepoIssues = m.issues
+	}
+	if m.hasNotes {
+		pg.RepoNotes = m.notes
+	}
+}
+
 // fetchCatalogMetadataRPCs loads real agents, runtimes, issues, and notes for session controls & @context.
 func (pg *Page) fetchCatalogMetadataRPCs(s *state.App) {
+	pg.applyCatalogMetadata(fetchCatalogMetadataOffThread(s))
+}
+
+func (pg *Page) reloadRuntimesRPC(s *state.App) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
-
-	{
+	if !platform.IsAppRunning() || !s.HasLiveWindow() {
 		ctx, cancel := rpcTimeoutCtx()
-		var agents []protocol.Agent
-		var err error
-		if s.Store != nil && s.Store.Catalog != nil {
-			agents, err = s.Store.Catalog.LoadAgents(ctx)
-		} else {
-			agents, err = state.CallRPC[[]protocol.Agent](ctx, s, protocol.EndpointAgentList, nil)
-		}
-		cancel()
-		if err == nil {
-			pg.mu.Lock()
-			pg.Agents = agents
-			pg.mu.Unlock()
-		}
-	}
-
-	{
-		ctx, cancel := rpcTimeoutCtx()
-		var runtimes []protocol.RuntimeInfo
-		var err error
-		if s.Store != nil && s.Store.Catalog != nil {
-			runtimes, err = s.Store.Catalog.LoadRuntimes(ctx)
-		} else {
-			runtimes, err = state.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
-		}
+		runtimes, err := s.Bridge.Call(ctx, protocol.OpRuntimeList, protocol.NoInput{})
 		cancel()
 		if err == nil && len(runtimes) > 0 {
-			pg.mu.Lock()
 			pg.applyRuntimesLocked(runtimes)
-			pg.mu.Unlock()
+			pg.bumpDomains(s, DomainComposer)
 		}
+		return
 	}
+	pg.scheduleRuntimesSync(s, true)
+}
 
-	{
-		ctx, cancel := rpcTimeoutCtx()
-		issues, err := state.CallRPC[[]protocol.Issue](ctx, s, protocol.EndpointIssueList, protocol.IssueFilter{})
-		cancel()
-		if err == nil {
-			pg.mu.Lock()
-			pg.RepoIssues = issues
-			pg.mu.Unlock()
-		}
+func (pg *Page) reloadAgentsRPC(s *state.App) {
+	if s == nil || s.Bridge == nil {
+		return
 	}
-
-	{
+	run := func(_ context.Context) {
 		ctx, cancel := rpcTimeoutCtx()
-		var notes []protocol.Note
-		var err error
-		if s.Store != nil && s.Store.Catalog != nil {
-			notes, err = s.Store.Catalog.LoadNotes(ctx)
-		} else {
-			notes, err = state.CallRPC[[]protocol.Note](ctx, s, protocol.EndpointNoteList, protocol.NoteListRequest{})
-		}
+		agents, err := s.Bridge.Call(ctx, protocol.OpAgentList, protocol.NoInput{})
 		cancel()
-		if err == nil {
-			pg.mu.Lock()
-			pg.RepoNotes = notes
-			pg.mu.Unlock()
+		if err != nil {
+			return
 		}
+		pg.onMain(s, func() {
+			pg.Agents = agents
+			pg.bumpDomains(s, DomainComposer)
+		})
 	}
+	if !platform.IsAppRunning() || !s.HasLiveWindow() {
+		run(context.Background())
+		return
+	}
+	pg.ensureTasksLocked().Go("projects-agents-sync", run)
 }
 
 func (pg *Page) applyRuntimesLocked(runtimes []protocol.RuntimeInfo) {
@@ -248,49 +311,35 @@ func (pg *Page) scheduleRuntimesSync(s *state.App, force bool) {
 	if s == nil || s.Bridge == nil || !platform.IsAppRunning() {
 		return
 	}
-	sessSeq := s.Bridge.Sessions().Seq
-	pg.mu.Lock()
+	sessSeq := sessionsSliceOf(s).Seq
 	if pg.RuntimesRefreshing {
-		pg.mu.Unlock()
 		return
 	}
 	if !force && (RuntimeHasModel(pg.Runtimes, pg.ActiveRuntime, pg.ActiveModel) || sessSeq == pg.LastRuntimeSyncSeq) {
-		pg.mu.Unlock()
 		return
 	}
 	pg.RuntimesRefreshing = true
 	pg.LastRuntimeSyncSeq = sessSeq
 	tg := pg.ensureTasksLocked()
-	pg.mu.Unlock()
 
 	tg.Go("projects-runtimes-sync", func(_ context.Context) {
-		defer func() {
-			pg.mu.Lock()
-			pg.RuntimesRefreshing = false
-			pg.mu.Unlock()
-		}()
 		ctx, cancel := rpcTimeoutCtx()
-		var runtimes []protocol.RuntimeInfo
-		var err error
-		if s.Store != nil && s.Store.Catalog != nil {
-			runtimes, err = s.Store.Catalog.RefreshRuntimes(ctx)
-		} else {
-			runtimes, err = state.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
-		}
+		runtimes, err := s.Bridge.Call(ctx, protocol.OpRuntimeList, protocol.NoInput{})
 		cancel()
-		if err != nil || len(runtimes) == 0 {
-			return
-		}
-		pg.mu.Lock()
-		pg.applyRuntimesLocked(runtimes)
-		pg.mu.Unlock()
-		pg.wakeFromBackground(s)
+		pg.onMain(s, func() {
+			pg.RuntimesRefreshing = false
+			if err != nil || len(runtimes) == 0 {
+				return
+			}
+			pg.applyRuntimesLocked(runtimes)
+			pg.bumpDomains(s, DomainAll)
+		})
 	})
 }
 
 func (pg *Page) syncReposFromBridgeLocked(s *state.App) *pendingDiffLoad {
-	board := s.Bridge.Board()
-	sessionsSlice := s.Bridge.Sessions()
+	board := boardSliceOf(s)
+	sessionsSlice := sessionsSliceOf(s)
 	sessions := sessionsSlice.Sessions
 	projects := sessionsSlice.Projects
 
@@ -509,9 +558,7 @@ func BuildLogicalProjectEntry(proj protocol.Project, sessions []protocol.Session
 func (pg *Page) createLogicalProject(s *state.App, rawName string) {
 	name := strings.TrimSpace(rawName)
 	if name == "" {
-		pg.mu.Lock()
 		pg.MountError = locales.ProjectsNameRequired()
-		pg.mu.Unlock()
 		pg.bumpDomains(s, DomainNav)
 		return
 	}
@@ -520,11 +567,9 @@ func (pg *Page) createLogicalProject(s *state.App, rawName string) {
 		ctx, cancel := rpcTimeoutCtx()
 		defer cancel()
 		var err error
-		created, err = state.CallRPC[protocol.Project](ctx, s, protocol.EndpointProjectCreate, protocol.ProjectCreateInput{Name: name})
+		created, err = s.Bridge.Call(ctx, protocol.OpProjectCreate, protocol.ProjectCreateInput{Name: name})
 		if err != nil {
-			pg.mu.Lock()
 			pg.MountError = err.Error()
-			pg.mu.Unlock()
 			pg.bumpDomains(s, DomainNav)
 			return
 		}
@@ -536,7 +581,6 @@ func (pg *Page) createLogicalProject(s *state.App, rawName string) {
 		}
 	}
 
-	pg.mu.Lock()
 	var target *RepoEntry
 	for _, r := range pg.Repos {
 		if r.ProjectID == created.Id {
@@ -551,7 +595,6 @@ func (pg *Page) createLogicalProject(s *state.App, rawName string) {
 	pg.ActiveRepoID = target.ID
 	pg.ExpandedRepos[target.ID] = true
 	pg.MountError = ""
-	pg.mu.Unlock()
 
 	if pg.NewProjectNameInput != nil {
 		pg.NewProjectNameInput.Set("")

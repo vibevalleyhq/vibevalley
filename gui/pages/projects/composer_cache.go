@@ -78,15 +78,12 @@ func makeComposerHashRefKey(issues []protocol.Issue, notes []protocol.Note) comp
 func (pg *Page) cachedComposerMentions(opts ChatComposerOptions) ([]MentionFileItem, map[string]string, int, int) {
 	key := makeComposerMentionKey(opts)
 	if pg != nil {
-		pg.mu.Lock()
 		if pg.composerCache.hasMentions && pg.composerCache.mentionKey == key {
 			m := pg.composerCache.mentions
 			gs := pg.composerCache.gitStatusMap
 			add, rem := pg.composerCache.branchAdded, pg.composerCache.branchRemoved
-			pg.mu.Unlock()
 			return m, gs, add, rem
 		}
-		pg.mu.Unlock()
 	}
 
 	var treeFiles []MentionFileItem
@@ -103,14 +100,12 @@ func (pg *Page) cachedComposerMentions(opts ChatComposerOptions) ([]MentionFileI
 	rankedMentions, gitStatusMap := rankMentionFilesGitFirst(treeFiles, opts.OpenFileTabs, changes, opts.Agents)
 
 	if pg != nil {
-		pg.mu.Lock()
 		pg.composerCache.hasMentions = true
 		pg.composerCache.mentionKey = key
 		pg.composerCache.mentions = rankedMentions
 		pg.composerCache.gitStatusMap = gitStatusMap
 		pg.composerCache.branchAdded = branchAdded
 		pg.composerCache.branchRemoved = branchRemoved
-		pg.mu.Unlock()
 	}
 	return rankedMentions, gitStatusMap, branchAdded, branchRemoved
 }
@@ -118,21 +113,16 @@ func (pg *Page) cachedComposerMentions(opts ChatComposerOptions) ([]MentionFileI
 func (pg *Page) cachedComposerHashRefs(issues []protocol.Issue, notes []protocol.Note) []chat.HashRefItem {
 	key := makeComposerHashRefKey(issues, notes)
 	if pg != nil {
-		pg.mu.Lock()
 		if pg.composerCache.hasHashRefs && pg.composerCache.hashKey == key {
 			refs := pg.composerCache.hashRefs
-			pg.mu.Unlock()
 			return refs
 		}
-		pg.mu.Unlock()
 	}
 	refs := BuildHashRefItems(issues, notes)
 	if pg != nil {
-		pg.mu.Lock()
 		pg.composerCache.hasHashRefs = true
 		pg.composerCache.hashKey = key
 		pg.composerCache.hashRefs = refs
-		pg.mu.Unlock()
 	}
 	return refs
 }

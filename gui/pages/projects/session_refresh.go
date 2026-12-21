@@ -14,7 +14,6 @@ func (pg *Page) openDiffInRightHub(s *state.App, repo *RepoEntry, fp string) {
 	if repo == nil || fp == "" {
 		return
 	}
-	pg.mu.Lock()
 	repo.Layout.EnsureSession(repo.Path)
 	pg.RightPaneOpen = true
 	pg.ActiveRightTab = RightTabChanges
@@ -35,21 +34,18 @@ func (pg *Page) openDiffInRightHub(s *state.App, repo *RepoEntry, fp string) {
 		wt = repo.Path
 	}
 	pg.markProjectsPersistDirtyLocked()
-	pg.mu.Unlock()
 
 	ch := GitChange{Path: fp, Status: "M", Staged: staged}
 	if matched != nil {
 		ch = *matched
 	}
-	if !platform.IsAppRunning() {
-		pg.applyPendingDiffLoad(&pendingDiffLoad{repoID: repo.ID, wt: wt, change: ch})
+	pending := &pendingDiffLoad{repoID: repo.ID, wt: wt, change: ch}
+	if !platform.IsAppRunning() || s == nil || !s.HasLiveWindow() {
+		pg.applyPendingDiffLoad(pending)
 		pg.bumpDomains(s, DomainRightHub)
 		return
 	}
-	pg.runBackgroundTask("projects-open-diff-"+fp, func(context.Context) {
-		pg.applyPendingDiffLoad(&pendingDiffLoad{repoID: repo.ID, wt: wt, change: ch})
-		pg.wakeDomainsFromBackground(s, DomainRightHub)
-	})
+	pg.loadPendingDiffAsync(s, pending)
 	pg.bumpDomains(s, DomainRightHub)
 }
 
@@ -57,7 +53,6 @@ func (pg *Page) hydrateRestoredSessionFilesAsync(s *state.App, repo *RepoEntry) 
 	if repo == nil {
 		return
 	}
-	pg.mu.Lock()
 	wt := repo.ActiveWorktree
 	if wt == "" {
 		wt = repo.Path
@@ -72,20 +67,26 @@ func (pg *Page) hydrateRestoredSessionFilesAsync(s *state.App, repo *RepoEntry) 
 			change: GitChange{Path: pg.SelectedDiffPath, Status: "M", Staged: pg.SelectedDiffStaged},
 		}
 	}
-	pg.mu.Unlock()
 	if !needFile && pendingDiff == nil {
 		return
 	}
-	load := func() {
+	repoID := repo.ID
+	loadAndCommit := func() {
+		var content, errMsg, lang string
 		if needFile {
-			content, ferr := readRealRepoFile(wt, selFile)
-			var errMsg string
+			var ferr error
+			content, ferr = readRealRepoFile(wt, selFile)
 			if ferr != nil {
 				errMsg = ferr.Error()
 			}
-			lang := design.DetectCodeLanguage(selFile)
-			pg.mu.Lock()
-			if pg.ActiveRepoID == repo.ID && pg.SelectedFilePath == selFile {
+			lang = design.DetectCodeLanguage(selFile)
+		}
+		var diffOld, diffNew string
+		if pendingDiff != nil {
+			diffOld, diffNew = gitFileDiffLoader(pendingDiff.wt, pendingDiff.change)
+		}
+		pg.onMain(s, func() {
+			if needFile && pg.ActiveRepoID == repoID && pg.SelectedFilePath == selFile {
 				pg.SelectedFileContent = content
 				pg.SelectedFileError = errMsg
 				pg.SelectedFileLang = lang
@@ -97,17 +98,20 @@ func (pg *Page) hydrateRestoredSessionFilesAsync(s *state.App, repo *RepoEntry) 
 					}
 				}
 			}
-			pg.mu.Unlock()
-		}
-		pg.applyPendingDiffLoad(pendingDiff)
+			if pendingDiff != nil {
+				pg.commitPendingDiffLoad(pendingDiff, diffOld, diffNew)
+			}
+			if platform.IsAppRunning() && s != nil && s.HasLiveWindow() {
+				pg.bumpDomains(s, DomainRightHub)
+			}
+		})
 	}
-	if !platform.IsAppRunning() {
-		load()
+	if !platform.IsAppRunning() || s == nil || !s.HasLiveWindow() {
+		loadAndCommit()
 		return
 	}
 	pg.runBackgroundTask("projects-hydrate-session-files", func(context.Context) {
-		load()
-		pg.wakeDomainsFromBackground(s, DomainRightHub)
+		loadAndCommit()
 	})
 }
 
@@ -117,16 +121,14 @@ func (pg *Page) scheduleRepoDiskRefresh(s *state.App, repo *RepoEntry) {
 	if repo == nil {
 		return
 	}
-	pg.mu.Lock()
 	targetDir := repoTargetDirLocked(repo)
 	if targetDir == "" {
 		repo.GitLoaded = true
 		repo.TreeLoaded = true
-		pg.mu.Unlock()
 		return
 	}
+	pg.syncExpandedDirsCacheForRepo(repo)
 	svc := pg.ensureRepoServiceLocked(s)
-	pg.mu.Unlock()
 	svc.Invalidate(targetDir)
 }
 
@@ -154,30 +156,25 @@ func (pg *Page) notifySessionEventsSettled(s *state.App, sessionID string, event
 		}
 	}
 
-	pg.mu.Lock()
 	repo := pg.repoForSessionLocked(sessionID)
 	if repo == nil || (repo.Path == "" && repo.ActiveWorktree == "") {
-		pg.mu.Unlock()
 		return
 	}
 	if ended {
 		if maxCompletedMutationSeq > repo.LastSettledEditSeq {
 			repo.LastSettledEditSeq = maxCompletedMutationSeq
 		}
-		pg.mu.Unlock()
 		pg.scheduleRepoDiskRefresh(s, repo)
 		return
 	}
 	if hasInFlightMutation || maxCompletedMutationSeq <= repo.LastSettledEditSeq {
-		pg.mu.Unlock()
 		return
 	}
 	repo.LastSettledEditSeq = maxCompletedMutationSeq
 	expectedSeq := maxCompletedMutationSeq
 	tg := pg.ensureTasksLocked()
-	pg.mu.Unlock()
 
-	if !platform.IsAppRunning() {
+	if !platform.IsAppRunning() || s == nil || !s.HasLiveWindow() {
 		pg.scheduleRepoDiskRefresh(s, repo)
 		return
 	}
@@ -189,21 +186,17 @@ func (pg *Page) notifySessionEventsSettled(s *state.App, sessionID string, event
 			return
 		case <-timer.C:
 		}
-		pg.mu.Lock()
-		evs := pg.SessionEvents[sessionID]
-		stillStable := true
-		for _, ev := range evs {
-			if ev.Type == protocol.SessionEventTypeToolCall && ev.Ok == nil && ev.Seq > expectedSeq {
-				pv := BuildToolPreview(ev)
-				if pv.Kind == ToolPreviewEdit || pv.Kind == ToolPreviewBash {
-					stillStable = false
-					break
+		pg.onMain(s, func() {
+			evs := pg.SessionEvents[sessionID]
+			for _, ev := range evs {
+				if ev.Type == protocol.SessionEventTypeToolCall && ev.Ok == nil && ev.Seq > expectedSeq {
+					pv := BuildToolPreview(ev)
+					if pv.Kind == ToolPreviewEdit || pv.Kind == ToolPreviewBash {
+						return
+					}
 				}
 			}
-		}
-		pg.mu.Unlock()
-		if stillStable {
 			pg.scheduleRepoDiskRefresh(s, repo)
-		}
+		})
 	})
 }

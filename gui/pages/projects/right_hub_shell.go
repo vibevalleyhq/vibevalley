@@ -45,7 +45,6 @@ func renderRightHubPane(
 						_ = pg.domains.ActiveRightTab.Get()
 					}
 				}
-				pg.mu.Lock()
 				repo := pg.activeRepoLocked()
 				activeTab := pg.ActiveRightTab
 				if activeTab == "" {
@@ -55,7 +54,6 @@ func renderRightHubPane(
 				if repo != nil {
 					changedCount = len(repo.Changes)
 				}
-				pg.mu.Unlock()
 				if repo == nil {
 					return
 				}
@@ -70,9 +68,7 @@ func renderRightHubPane(
 				if pg.domains != nil && pg.domains.ActiveRightTab != nil {
 					tab = RightHubTab(pg.domains.ActiveRightTab.Get())
 				} else {
-					pg.mu.Lock()
 					tab = pg.ActiveRightTab
-					pg.mu.Unlock()
 				}
 				if tab == "" {
 					tab = RightTabFiles
@@ -93,7 +89,6 @@ func renderRightHubPane(
 					if tab == RightTabTrajectory && pg.domains != nil && pg.domains.FeedRev != nil {
 						_ = pg.domains.FeedRev.Get()
 					}
-					pg.mu.Lock()
 					repo := pg.activeRepoLocked()
 					diffMode := pg.DiffMode
 					selectedDiffPath := pg.SelectedDiffPath
@@ -103,7 +98,6 @@ func renderRightHubPane(
 					commitNotice := pg.CommitNotice
 					prNotice := pg.PRNotice
 					branchNotice := pg.BranchNotice
-					pg.mu.Unlock()
 					if repo == nil {
 						return
 					}
@@ -250,9 +244,7 @@ func renderRightHubTabBar(
 					style.Hover(style.Background(p.Hover)),
 				).
 				OnClick(func() {
-					pg.mu.Lock()
 					pg.RightPaneOpen = false
-					pg.mu.Unlock()
 					pg.bumpDomains(s, DomainRightHub)
 				}).
 				Children(func() {
@@ -262,7 +254,6 @@ func renderRightHubTabBar(
 }
 
 func (pg *Page) switchRightHubTab(s *state.App, tab RightHubTab, toggleIfSame bool) {
-	pg.mu.Lock()
 	if toggleIfSame && pg.RightPaneOpen && pg.ActiveRightTab == tab {
 		pg.RightPaneOpen = false
 	} else {
@@ -274,7 +265,6 @@ func (pg *Page) switchRightHubTab(s *state.App, tab RightHubTab, toggleIfSame bo
 	if pg.RightPaneOpen && tab == RightTabChanges {
 		hydrate = pg.activeRepoLocked()
 	}
-	pg.mu.Unlock()
 	if hydrate != nil {
 		pg.hydrateRestoredSessionFilesAsync(s, hydrate)
 	}
@@ -290,7 +280,6 @@ func (pg *Page) openOrFocusRightTerminal(p design.Palette, s *state.App, repo *R
 	if wt == "" {
 		wt = repo.Path
 	}
-	pg.mu.Lock()
 	pg.RightPaneOpen = true
 	pg.ActiveRightTab = RightTabTerminal
 	if len(pg.RightTerminals) == 0 {
@@ -306,19 +295,15 @@ func (pg *Page) openOrFocusRightTerminal(p design.Palette, s *state.App, repo *R
 	} else if pg.ActiveRightTermID == "" {
 		pg.ActiveRightTermID = pg.RightTerminals[0].TermID
 	}
-	pg.mu.Unlock()
 	pg.bumpDomains(s, DomainRightHub)
 }
 
 func (pg *Page) openNewRightTerminal(p design.Palette, s *state.App, repo *RepoEntry) {
-	pg.mu.Lock()
 	pg.SessionMenuOpenID = ""
-	pg.mu.Unlock()
 	pg.openOrFocusRightTerminal(p, s, repo)
 }
 
 func (pg *Page) closeOpenRightFile(s *state.App, path string) {
-	pg.mu.Lock()
 	next := make([]RightOpenFile, 0, len(pg.OpenFiles))
 	for _, f := range pg.OpenFiles {
 		if f.Path != path {
@@ -333,7 +318,6 @@ func (pg *Page) closeOpenRightFile(s *state.App, path string) {
 			pg.ActiveOpenFile = ""
 		}
 	}
-	pg.mu.Unlock()
 	pg.schedulePersistProjectsState(s)
 	pg.bumpDomains(s, DomainRightHub)
 }
@@ -343,9 +327,7 @@ func (pg *Page) openFileInPrimarySource(s *state.App, repo *RepoEntry, relPath s
 		return
 	}
 	if repo == nil {
-		pg.mu.Lock()
 		repo = pg.activeRepoLocked()
-		pg.mu.Unlock()
 	}
 	if repo == nil {
 		return
@@ -381,7 +363,6 @@ func (pg *Page) openFileInPrimarySource(s *state.App, repo *RepoEntry, relPath s
 			ErrMsg:  errMsg,
 			IsImage: true,
 		}
-		pg.mu.Lock()
 		pg.SelectedFilePath = displayPath
 		pg.SelectedFileLang = "image"
 		pg.SelectedFileContent = ""
@@ -402,7 +383,6 @@ func (pg *Page) openFileInPrimarySource(s *state.App, repo *RepoEntry, relPath s
 			pg.OpenFiles = append(pg.OpenFiles, entry)
 		}
 		pg.markProjectsPersistDirtyLocked()
-		pg.mu.Unlock()
 
 		pg.ensureRightPaneWideForSplit(720)
 		pg.SelectedFileID.Set(displayPath)
@@ -430,7 +410,6 @@ func (pg *Page) openFileInPrimarySource(s *state.App, repo *RepoEntry, relPath s
 		entry.Content = content
 	}
 
-	pg.mu.Lock()
 	pg.SelectedFilePath = displayPath
 	pg.SelectedFileLang = lang
 	pg.SelectedFileContent = entry.Content
@@ -451,7 +430,6 @@ func (pg *Page) openFileInPrimarySource(s *state.App, repo *RepoEntry, relPath s
 		pg.OpenFiles = append(pg.OpenFiles, entry)
 	}
 	pg.markProjectsPersistDirtyLocked()
-	pg.mu.Unlock()
 	pg.setFileFocusTarget(displayPath, focusLine)
 	pg.ensureRightPaneWideForSplit(680)
 	if pg.FilesTreeVisible != nil {

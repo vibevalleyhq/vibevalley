@@ -15,8 +15,6 @@ import (
 )
 
 func (pg *Page) repoByID(repoID string) *RepoEntry {
-	pg.mu.Lock()
-	defer pg.mu.Unlock()
 	for _, r := range pg.Repos {
 		if r.ID == repoID {
 			return r
@@ -63,10 +61,8 @@ func (pg *Page) pickLocalProject(s *state.App, pick func(string) (string, error)
 }
 
 func (pg *Page) showMountForm(s *state.App) {
-	pg.mu.Lock()
 	pg.SidebarVisible = true
 	pg.MountError = ""
-	pg.mu.Unlock()
 	if s.CurrentRoute() != state.RouteProjects {
 		s.Navigate(string(state.RouteProjects))
 	}
@@ -88,14 +84,10 @@ func renderProjectsSidebar(
 		MountPathSig:     pg.MountPathInput,
 		ProjectNameSig:   pg.NewProjectNameInput,
 		FallbackActiveSession: func() string {
-			pg.mu.Lock()
-			defer pg.mu.Unlock()
 			return pg.activeSelectionKeyLocked()
 		},
 		ReadHeader: func() ide.SidebarHeaderState {
 			_ = syncAndHydrate()
-			pg.mu.Lock()
-			defer pg.mu.Unlock()
 			anyExpanded := false
 			for _, r := range pg.Repos {
 				if pg.ExpandedRepos[r.ID] {
@@ -116,8 +108,6 @@ func renderProjectsSidebar(
 			if activeRepo != nil {
 				activeRepoID = activeRepo.ID
 			}
-			pg.mu.Lock()
-			defer pg.mu.Unlock()
 			items := make([]ide.RepoItem, 0, len(pg.Repos))
 			for _, repo := range pg.Repos {
 				parentHint := ""
@@ -160,13 +150,11 @@ func renderProjectsSidebar(
 				return nil
 			}
 			zh := s != nil && s.Locale == protocol.LocaleZh
-			pg.mu.Lock()
 			sessions := make([]workspace.SessionWorkspace, len(repo.Layout.Sessions))
 			copy(sessions, repo.Layout.Sessions)
 			worktrees := make([]WorktreeItem, len(repo.Worktrees))
 			copy(worktrees, repo.Worktrees)
 			workingMap := pg.busySessionMapLocked()
-			pg.mu.Unlock()
 
 			out := make([]ide.SessionItem, 0, len(sessions))
 			for idx, sw := range sessions {
@@ -203,17 +191,13 @@ func renderProjectsSidebar(
 			return out
 		},
 		OnToggleSidebar: func() {
-			pg.mu.Lock()
 			pg.SidebarVisible = false
-			pg.mu.Unlock()
 			pg.bumpDomains(s, DomainNav)
 		},
 		OnFoldAll: func(nextExpanded bool) {
-			pg.mu.Lock()
 			for _, r := range pg.Repos {
 				pg.ExpandedRepos[r.ID] = nextExpanded
 			}
-			pg.mu.Unlock()
 			pg.bumpDomains(s, DomainNav)
 		},
 		OnRefreshRepos: func() {
@@ -224,21 +208,17 @@ func renderProjectsSidebar(
 		},
 		OnToggleMountForm: func() {
 			next := pg.MountOpenSig == nil || !pg.MountOpenSig.Peek()
-			pg.mu.Lock()
 			pg.MountError = ""
-			pg.mu.Unlock()
 			if pg.MountOpenSig != nil {
 				pg.MountOpenSig.Set(next)
 			}
 			pg.bumpDomains(s, DomainNav)
 		},
 		OnMountOpenChange: func(open bool) {
-			pg.mu.Lock()
 			hadErr := !open && pg.MountError != ""
 			if !open {
 				pg.MountError = ""
 			}
-			pg.mu.Unlock()
 			if pg.MountOpenSig != nil && pg.MountOpenSig.Peek() != open {
 				pg.MountOpenSig.Set(open)
 			}
@@ -248,9 +228,7 @@ func renderProjectsSidebar(
 		},
 		OnPickMountFolder: func() { pg.OpenLocalProject(s) },
 		OnCancelMount: func() {
-			pg.mu.Lock()
 			pg.MountError = ""
-			pg.mu.Unlock()
 			if pg.MountOpenSig != nil {
 				pg.MountOpenSig.Set(false)
 			}
@@ -264,12 +242,10 @@ func renderProjectsSidebar(
 			if repo == nil {
 				return
 			}
-			pg.mu.Lock()
 			isActive := pg.ActiveRepoID == repo.ID
 			if isActive {
 				pg.ExpandedRepos[repo.ID] = !pg.ExpandedRepos[repo.ID]
 			}
-			pg.mu.Unlock()
 			if isActive {
 				pg.bumpDomains(s, DomainNav)
 			} else {
@@ -282,11 +258,9 @@ func renderProjectsSidebar(
 				return
 			}
 			curDraft := pg.ChatDraft.Peek()
-			pg.mu.Lock()
 			pg.saveActiveSessionUILocked(curDraft)
 			pg.ActiveRepoID = repo.ID
 			pg.ExpandedRepos[repo.ID] = true
-			pg.mu.Unlock()
 			pg.openNewSessionOptimistic(s, repo)
 		},
 		OnSelectSession: func(item ide.SessionItem) {
@@ -297,37 +271,31 @@ func renderProjectsSidebar(
 			pg.activateSession(s, repo, item.RowKey, item.SessionID, item.CWD, item.Runtime, false)
 		},
 		OnToggleSessionMenu: func(rowKey string) {
-			pg.mu.Lock()
 			if pg.SessionMenuOpenID == rowKey {
 				pg.SessionMenuOpenID = ""
 			} else {
 				pg.SessionMenuOpenID = rowKey
 			}
-			pg.mu.Unlock()
 			pg.bumpDomains(s, 0)
 		},
 		OnSessionMenuChange: func(rowKey string) {
-			pg.mu.Lock()
 			if rowKey != "" {
 				pg.SessionMenuOpenID = rowKey
 			} else if pg.domains == nil || pg.domains.SessionMenuOpen == nil || pg.domains.SessionMenuOpen.Peek() == "" {
 				pg.SessionMenuOpenID = ""
 			}
-			pg.mu.Unlock()
 		},
 		OnOpenTrajectory: func(item ide.SessionItem) {
 			repo := pg.repoByID(item.RepoID)
 			if repo == nil {
 				return
 			}
-			pg.mu.Lock()
 			repoChanged := pg.ActiveRepoID != repo.ID
 			pg.ActiveRepoID = repo.ID
 			pg.SessionMenuOpenID = ""
 			pg.RightPaneOpen = true
 			pg.ActiveRightTab = RightTabTrajectory
 			repo.Layout.Activate(firstNonEmpty(item.SessionID, item.RowKey))
-			pg.mu.Unlock()
 			if item.SessionID != "" {
 				pg.loadSessionEventsRPC(s, item.SessionID)
 			}
@@ -343,9 +311,7 @@ func renderProjectsSidebar(
 			}
 		},
 		OnRevealInFinder: func(item ide.SessionItem) {
-			pg.mu.Lock()
 			pg.SessionMenuOpenID = ""
-			pg.mu.Unlock()
 			if repo := pg.repoByID(item.RepoID); repo != nil {
 				wt := repo.ActiveWorktree
 				if wt == "" {
@@ -356,9 +322,7 @@ func renderProjectsSidebar(
 			pg.bumpDomains(s, 0)
 		},
 		OnCopyPath: func(item ide.SessionItem) {
-			pg.mu.Lock()
 			pg.SessionMenuOpenID = ""
-			pg.mu.Unlock()
 			if repo := pg.repoByID(item.RepoID); repo != nil {
 				wt := repo.ActiveWorktree
 				if wt == "" {
@@ -369,9 +333,7 @@ func renderProjectsSidebar(
 			pg.bumpDomains(s, 0)
 		},
 		OnCloseSession: func(item ide.SessionItem) {
-			pg.mu.Lock()
 			pg.SessionMenuOpenID = ""
-			pg.mu.Unlock()
 			if repo := pg.repoByID(item.RepoID); repo != nil {
 				pg.archiveSessionWithUndo(s, repo, item.RowKey, item.SessionID)
 			}
@@ -380,12 +342,20 @@ func renderProjectsSidebar(
 }
 
 func (pg *Page) refreshRepos(s *state.App) {
-	pg.runBackgroundTask("refresh-repos", func(context.Context) {
+	if !platform.IsAppRunning() || s == nil || !s.HasLiveWindow() {
 		pg.fetchRepoListRPC(s)
-		pg.mu.Lock()
-		activeRepo := pg.activeRepoLocked()
-		pg.mu.Unlock()
-		pg.scheduleRepoDiskRefresh(s, activeRepo)
-		pg.wakeDomainsFromBackground(s, DomainNav|DomainRightHub)
+		pg.scheduleRepoDiskRefresh(s, pg.activeRepoLocked())
+		pg.bumpDomains(s, DomainNav|DomainRightHub)
+		return
+	}
+	pg.runBackgroundTask("refresh-repos", func(context.Context) {
+		summaries, err := fetchRepoSummariesRPC(s)
+		pg.onMain(s, func() {
+			if err == nil {
+				pg.applyRepoSummaries(s, summaries)
+			}
+			pg.scheduleRepoDiskRefresh(s, pg.activeRepoLocked())
+			pg.bumpDomains(s, DomainNav|DomainRightHub)
+		})
 	})
 }

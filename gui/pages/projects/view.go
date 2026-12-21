@@ -40,22 +40,38 @@ func (pg *Page) Render(s *state.App) {
 	})
 	myui.OnCleanup(func() { s.Env.Layers.Remove("project-drawer") })
 
-	myui.Watch(s.Store.SessionSeq.Get, func(_, _ int64) {
-		pg.scheduleBootstrap(s)
-		pg.scheduleRuntimesSync(s, false)
-	})
+	pg.mountStampWatchers(s)
+
+	if s.Store != nil && s.Store.Sessions != nil {
+		sessSeq := s.Store.Sessions.Select(func(sl *protocol.SessionsSlice) int64 { return sl.Seq })
+		myui.Watch(sessSeq.Get, func(_, _ int64) {
+			pg.scheduleBootstrap(s)
+			pg.scheduleRuntimesSync(s, false)
+		})
+	} else {
+		myui.Watch(s.Store.SessionSeq.Get, func(_, _ int64) {
+			pg.scheduleBootstrap(s)
+			pg.scheduleRuntimesSync(s, false)
+		})
+	}
 
 	syncAndHydrate := func() *RepoEntry {
+		if s.Store != nil {
+			if s.Store.Sessions != nil {
+				_ = s.Store.Sessions.Get()
+			}
+			if s.Store.Board != nil {
+				_ = s.Store.Board.Get()
+			}
+		}
 		state.TrackSeqSig(s.Store.SessionSeq)
 		state.TrackSeqSig(s.Store.BoardSeq)
 		s.TrackRev()
 		if pg.domains != nil && pg.domains.NavRev != nil {
 			_ = pg.domains.NavRev.Get()
 		}
-		pg.mu.Lock()
 		pendingDiff := pg.syncReposFromBridgeLocked(s)
 		activeRepo := pg.activeRepoLocked()
-		pg.mu.Unlock()
 		pg.applyPendingDiffLoad(pendingDiff)
 		pg.focusWorkspaceRepo(s, activeRepo)
 		return activeRepo
@@ -78,9 +94,7 @@ func (pg *Page) Render(s *state.App) {
 							_ = pg.domains.RightPaneOpen.Get()
 						}
 					}
-					pg.mu.Lock()
 					rightPaneOpen := pg.RightPaneOpen
-					pg.mu.Unlock()
 					if narrow() {
 						rightPaneOpen = drawer.Get()
 					}
@@ -175,14 +189,12 @@ func renderProjectsTopBar(
 ) {
 	sessionTitle := locales.ProjectsProjects()
 	if activeRepo != nil {
-		pg.mu.Lock()
 		sessionTitle = activeRepo.Name
 		if sess := activeRepo.Layout.ActiveSessionPtr(); sess != nil && sess.Title != nil && *sess.Title != "" {
 			if activeRepo.Name != *sess.Title {
 				sessionTitle = activeRepo.Name + " / " + *sess.Title
 			}
 		}
-		pg.mu.Unlock()
 	}
 
 	// Clean 44px Center Session Header: title on left, right-panel toggle on right.
@@ -207,9 +219,7 @@ func renderProjectsTopBar(
 					design.IconToggleButton("sidebar", 14, locales.ProjectsShowSidebar(), false, p).
 						Label("expand-left-sidebar").
 						OnClick(func() {
-							pg.mu.Lock()
 							pg.SidebarVisible = true
-							pg.mu.Unlock()
 							pg.bumpDomains(s, DomainNav)
 						})
 				}
@@ -223,14 +233,10 @@ func renderProjectsTopBar(
 						compact := design.WindowWidthOf(myui.Current()) < 1100
 						if compact {
 							drawer.Set(true)
-						}
-						pg.mu.Lock()
-						if compact {
 							pg.RightPaneOpen = true
 						} else {
 							pg.RightPaneOpen = !pg.RightPaneOpen
 						}
-						pg.mu.Unlock()
 						pg.focusWorkspaceRepo(s, activeRepo)
 						pg.bumpDomains(s, DomainRightHub)
 					})
@@ -258,7 +264,7 @@ func renderProjectSessionPane(p design.Palette, s *state.App, pg *Page) {
 				}
 				snap := pg.snapshotSessionPane(s)
 				if snap.Notice == locales.ProjectSessionNotOpened() {
-					design.NoticeStrip("warn", snap.Notice, locales.CommonDismiss(), design.TagToneWait, func() { pg.mu.Lock(); pg.SessionStatusNotice = ""; pg.mu.Unlock(); pg.bump(s) }, p)
+					design.NoticeStrip("warn", snap.Notice, locales.CommonDismiss(), design.TagToneWait, func() { pg.SessionStatusNotice = ""; pg.bump(s) }, p)
 				}
 				// Optional collapsible multi-agent SwarmPanel
 				if snap.SwarmOpen && snap.Swarm != nil {
@@ -357,13 +363,41 @@ func renderProjectsEmptyState(p design.Palette, s *state.App, pg *Page) {
 			design.ActionButton(locales.ProjectsConfirmCreation(), design.ButtonPrimary, p).Label("projects-create-confirm").Disabled(func() bool { return strings.TrimSpace(pg.NewProjectNameInput.Get()) == "" }).OnClick(create)
 			myui.Dynamic(func() {
 				_ = pg.domains.ActiveSession.Get()
-				pg.mu.Lock()
-				err := pg.MountError
-				pg.mu.Unlock()
-				if err != "" {
+				if err := pg.MountError; err != "" {
 					design.Text(err, design.RoleMuted, p, style.TextColor(p.Berry))
 				}
 			})
 		}, p)
+	})
+}
+
+func (pg *Page) mountStampWatchers(s *state.App) {
+	if s == nil || s.Store == nil || s.Store.Stamps == nil {
+		return
+	}
+	projectsStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Projects })
+	myui.Watch(projectsStamp.Get, func(cur, prev int64) {
+		if cur > 0 && cur != prev {
+			pg.SyncedRepoKeys = ""
+			pg.bumpDomains(s, DomainNav)
+		}
+	})
+	reposStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Repos })
+	myui.Watch(reposStamp.Get, func(cur, prev int64) {
+		if cur > 0 && cur != prev {
+			pg.refreshRepos(s)
+		}
+	})
+	runtimesStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Runtimes })
+	myui.Watch(runtimesStamp.Get, func(cur, prev int64) {
+		if cur > 0 && cur != prev {
+			pg.reloadRuntimesRPC(s)
+		}
+	})
+	agentsStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Agents })
+	myui.Watch(agentsStamp.Get, func(cur, prev int64) {
+		if cur > 0 && cur != prev {
+			pg.reloadAgentsRPC(s)
+		}
 	})
 }

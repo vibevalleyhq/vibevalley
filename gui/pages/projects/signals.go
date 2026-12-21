@@ -76,14 +76,13 @@ func (pg *Page) applyAtomicSignals(
 }
 
 func (pg *Page) syncAtomicSignals() {
-	pg.mu.Lock()
-	activeSelKey := pg.activeSelectionKeyLocked()
-	menuOpenID := pg.SessionMenuOpenID
-	sidebarVis := pg.SidebarVisible
-	rightOpen := pg.RightPaneOpen
-	rightTab := pg.ActiveRightTab
-	pg.mu.Unlock()
-	pg.applyAtomicSignals(activeSelKey, menuOpenID, sidebarVis, rightOpen, rightTab)
+	pg.applyAtomicSignals(
+		pg.activeSelectionKeyLocked(),
+		pg.SessionMenuOpenID,
+		pg.SidebarVisible,
+		pg.RightPaneOpen,
+		pg.ActiveRightTab,
+	)
 }
 
 func (pg *Page) bumpDomains(s *state.App, mask DomainMask) {

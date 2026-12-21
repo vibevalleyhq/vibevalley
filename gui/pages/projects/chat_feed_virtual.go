@@ -352,13 +352,11 @@ func renderChatFeedRow(p design.Palette, s *state.App, pg *Page, item chatFeedRo
 								return
 							}
 							ux := chatUXFor(pg)
-							ux.mu.Lock()
 							list := ux.chatList
 							rowCount := 0
 							if ux.payload != nil {
 								rowCount = len(ux.payload.rows)
 							}
-							ux.mu.Unlock()
 							if list != nil && list.Valid() {
 								if !list.AtEnd() || rowCount <= 16 {
 									holdChatFeedPlace(pg)

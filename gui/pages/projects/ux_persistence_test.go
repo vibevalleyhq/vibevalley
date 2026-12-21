@@ -36,20 +36,16 @@ func TestPerSessionLayoutComposerDraftIsolationAndPersistence(t *testing.T) {
 	repo.Layout.OpenChatSession("sess-a", "antigravity", dir, new("Alpha"))
 	repo.Layout.OpenChatSession("sess-b", "antigravity", dir, new("Beta"))
 
-	pg.mu.Lock()
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
 	tabA, _ := repo.Layout.FindChatBySessionID("sess-a")
 	repo.Layout.Activate(tabA)
 	pg.restoreSessionUILocked(SessionKey("sess-a"), "antigravity")
-	pg.mu.Unlock()
 
 	// Configure Session A layout + composer draft.
 	pg.openFileInPrimarySource(s, repo, "alpha.go")
 	pg.switchRightHubTab(s, RightTabChanges, false)
-	pg.mu.Lock()
 	pg.DiffMode = design.DiffSplit
-	pg.mu.Unlock()
 	pg.RightPaneWidth.Set(460)
 	pg.ChatDraft.Set("draft only for session A")
 	pg.recordActiveDraftChanged(s, "draft only for session A")
@@ -64,11 +60,9 @@ func TestPerSessionLayoutComposerDraftIsolationAndPersistence(t *testing.T) {
 	if got := pg.ChatDraft.Peek(); got != "" {
 		t.Fatalf("expected empty draft in sess-b, got %q", got)
 	}
-	pg.mu.Lock()
 	bTab := pg.ActiveRightTab
 	bOpenFiles := len(pg.OpenFiles)
 	pg.RightPaneOpen = false
-	pg.mu.Unlock()
 	if bTab != RightTabFiles || bOpenFiles != 0 {
 		t.Fatalf("expected fresh default layout on sess-b, got tab=%q openFiles=%d", bTab, bOpenFiles)
 	}
@@ -85,9 +79,7 @@ func TestPerSessionLayoutComposerDraftIsolationAndPersistence(t *testing.T) {
 	if got := pg.ChatDraft.Peek(); got != "draft only for session A" {
 		t.Fatalf("expected sess-a draft intact after round-trip, got %q", got)
 	}
-	pg.mu.Lock()
 	aOpen, aTab, aMode, aFiles := pg.RightPaneOpen, pg.ActiveRightTab, pg.DiffMode, len(pg.OpenFiles)
-	pg.mu.Unlock()
 	if !aOpen || aTab != RightTabChanges || aMode != design.DiffSplit || aFiles != 1 || pg.RightPaneWidth.Peek() != 460 {
 		t.Fatalf("expected sess-a layout restored, got open=%v tab=%q mode=%v files=%d width=%v", aOpen, aTab, aMode, aFiles, pg.RightPaneWidth.Peek())
 	}
@@ -98,18 +90,14 @@ func TestPerSessionLayoutComposerDraftIsolationAndPersistence(t *testing.T) {
 	}
 	_, pg2 := newUXTestShellAndPage(t)
 	repo2 := BuildRepoEntry("demo", dir, nil, nil)
-	pg2.mu.Lock()
 	pg2.Repos = []*RepoEntry{repo2}
 	pg2.ActiveRepoID = repo2.ID
-	pg2.mu.Unlock()
 	pg2.AttachPersistence(ctx, memStore)
 
 	if got := pg2.ChatDraft.Peek(); got != "draft only for session A" {
 		t.Fatalf("expected sess-a draft restored from state.db after restart, got %q", got)
 	}
-	pg2.mu.Lock()
 	rOpen, rTab, rMode, rFiles := pg2.RightPaneOpen, pg2.ActiveRightTab, pg2.DiffMode, len(pg2.OpenFiles)
-	pg2.mu.Unlock()
 	if !rOpen || rTab != RightTabChanges || rMode != design.DiffSplit || rFiles != 1 || pg2.RightPaneWidth.Peek() != 460 {
 		t.Fatalf("expected sess-a layout restored from state.db after restart, got open=%v tab=%q mode=%v files=%d width=%v", rOpen, rTab, rMode, rFiles, pg2.RightPaneWidth.Peek())
 	}
@@ -176,7 +164,6 @@ func TestFileToolVerbsAndCollapsedSingleColumnDiffUI(t *testing.T) {
 	repo.Layout.Sessions = nil
 	repo.Layout.OpenChatSession("sess-ui-1", "antigravity", dir, new("Antigravity"))
 
-	pg.mu.Lock()
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
 	pg.RightPaneOpen = true
@@ -192,7 +179,6 @@ func TestFileToolVerbsAndCollapsedSingleColumnDiffUI(t *testing.T) {
 		{Seq: 5, Time: 1800, Type: protocol.SessionEventTypeToolCall, Tool: new("Delete gui/desktop/views/legacy_stub.go"), Ok: new(true)},
 	}
 	pg.SessionEventsLoaded["sess-ui-1"] = true
-	pg.mu.Unlock()
 	pg.applyPendingDiffLoad(pending)
 
 	sh.Navigate(string(state.RouteProjects))
@@ -249,10 +235,8 @@ func TestProjectsTitleSyncAndCloseFlushAcrossRestart(t *testing.T) {
 		},
 	})
 
-	pg1.mu.Lock()
 	pg1.syncReposFromBridgeLocked(sh1)
 	repo1 := pg1.activeRepoLocked()
-	pg1.mu.Unlock()
 	if repo1 == nil {
 		t.Fatal("expected repo1 created from bridge sessions")
 	}
@@ -273,7 +257,6 @@ func TestProjectsTitleSyncAndCloseFlushAcrossRestart(t *testing.T) {
 		},
 	})
 
-	pg1.mu.Lock()
 	pg1.syncReposFromBridgeLocked(sh1)
 	var gotTitle1, gotTitle2 string
 	if t1 := repo1.Layout.SessionPtr("sess-1"); t1 != nil && t1.Title != nil {
@@ -282,7 +265,6 @@ func TestProjectsTitleSyncAndCloseFlushAcrossRestart(t *testing.T) {
 	if t2 := repo1.Layout.SessionPtr("sess-2"); t2 != nil && t2.Title != nil {
 		gotTitle2 = *t2.Title
 	}
-	pg1.mu.Unlock()
 	if gotTitle1 != "修复架构重排问题" || gotTitle2 != "继续上次聊天并更新标题" {
 		t.Fatalf("expected updated session titles, got (%q, %q)", gotTitle1, gotTitle2)
 	}
@@ -304,14 +286,11 @@ func TestProjectsTitleSyncAndCloseFlushAcrossRestart(t *testing.T) {
 		},
 	})
 
-	pg2.mu.Lock()
 	pg2.syncReposFromBridgeLocked(sh2)
-	pg2.mu.Unlock()
 
 	// Persisted layout arrives after initial bridge sync -> must restore active session sess-1 cleanly.
 	pg2.AttachPersistence(ctx, memStore)
 
-	pg2.mu.Lock()
 	pg2.syncReposFromBridgeLocked(sh2)
 	repo2 := pg2.activeRepoLocked()
 	var activeSID, activeTitle string
@@ -323,7 +302,6 @@ func TestProjectsTitleSyncAndCloseFlushAcrossRestart(t *testing.T) {
 			}
 		}
 	}
-	pg2.mu.Unlock()
 	if activeSID != "sess-1" {
 		t.Fatalf("expected restart to restore active session sess-1, got %q", activeSID)
 	}
@@ -340,7 +318,6 @@ func TestCompactToolCallVerticalCadenceAndNoTopStatusNotice(t *testing.T) {
 	repo.Layout.Sessions = nil
 	repo.Layout.OpenChatSession("sess-compact-1", "antigravity", dir, new("Compact Tools"))
 
-	pg.mu.Lock()
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
 	pg.SessionStatusNotice = "Attached: pasted-image-175338.png"
@@ -351,7 +328,6 @@ func TestCompactToolCallVerticalCadenceAndNoTopStatusNotice(t *testing.T) {
 		{Seq: 4, Time: 1300, Type: protocol.SessionEventTypeToolCall, Tool: new("Read go.mod"), Input: new(`{"filePath":"go.mod"}`), Ok: new(true)},
 	}
 	pg.SessionEventsLoaded["sess-compact-1"] = true
-	pg.mu.Unlock()
 
 	sh.Navigate(string(state.RouteProjects))
 	tester := myui.NewTester(sh.View, 1440, 900)
@@ -407,7 +383,6 @@ func TestSidebarClickBottomSessionSelectsExactSessionAfterFileOpensAndReload(t *
 	}
 	repo.Layout.Activate("sess_8c68eb8a5ea7590d")
 
-	pg.mu.Lock()
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
 	pg.ExpandedRepos[repo.ID] = true
@@ -415,7 +390,6 @@ func TestSidebarClickBottomSessionSelectsExactSessionAfterFileOpensAndReload(t *
 	for _, r := range rows {
 		pg.SessionEventsLoaded[r.id] = true
 	}
-	pg.mu.Unlock()
 
 	// Open files in the right hub on row #5 ("Terminal Font Appears Thicker"), flush & reload persistence.
 	pg.openFileInPrimarySource(sh, repo, "README.md")
@@ -434,13 +408,11 @@ func TestSidebarClickBottomSessionSelectsExactSessionAfterFileOpensAndReload(t *
 	}
 	tester.Frame()
 
-	pg.mu.Lock()
 	activeSW := repo.Layout.ActiveSessionPtr()
 	var gotSID string
 	if activeSW != nil {
 		gotSID = activeSW.SessionID()
 	}
-	pg.mu.Unlock()
 
 	if gotSID != "sess_5c4aee24517e1363" {
 		t.Fatalf("expected active session sess_5c4aee24517e1363 after clicking row 7, got %q", gotSID)

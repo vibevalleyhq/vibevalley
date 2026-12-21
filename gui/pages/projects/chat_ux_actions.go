@@ -55,7 +55,6 @@ func attachChatSelectionCapture(el myui.Element, s *state.App, pg *Page, opts Ch
 		}
 		sel := extractSelectedText(el)
 		ux := chatUXFor(pg)
-		ux.mu.Lock()
 		changed := ux.selectionText != sel || ux.selectionSessionID != opts.SessionID
 		ux.selectionText = sel
 		ux.selectionSessionID = opts.SessionID
@@ -69,7 +68,6 @@ func attachChatSelectionCapture(el myui.Element, s *state.App, pg *Page, opts Ch
 		} else {
 			ux.selectionSource = ""
 		}
-		ux.mu.Unlock()
 		if changed {
 			pg.bumpDomains(s, DomainFeed)
 		}
@@ -78,29 +76,23 @@ func attachChatSelectionCapture(el myui.Element, s *state.App, pg *Page, opts Ch
 
 func renderChatSelectionToolbar(p design.Palette, s *state.App, pg *Page) {
 	ux := chatUXFor(pg)
-	ux.mu.Lock()
 	sel := ux.selectionText
 	selSource := ux.selectionSource
 	selSessionID := ux.selectionSessionID
 	shareReq := ux.selectionShareReq
-	ux.mu.Unlock()
 	if sel == "" {
 		return
 	}
 	zh := s != nil && s.Locale == protocol.LocaleZh
 	clearSel := func() {
-		ux.mu.Lock()
 		ux.selectionText = ""
 		ux.selectionSource = ""
-		ux.mu.Unlock()
 		pg.bumpDomains(s, DomainFeed)
 	}
 	chat.SelectionToolbar(p, sel, zh, func() {
 		setComposerQuote(pg, selSessionID, sel, selSource)
-		ux.mu.Lock()
 		ux.selectionText = ""
 		ux.selectionSource = ""
-		ux.mu.Unlock()
 		pg.bumpDomains(s, DomainComposer|DomainFeed)
 		pg.focusComposerInput()
 	}, func() {
@@ -123,13 +115,11 @@ type retryKey struct {
 func rateLimitCountdown(pg *Page, key retryKey, secs int) *myui.Signal[int] {
 	c := myui.Current()
 	ux := chatUXFor(pg)
-	ux.mu.Lock()
 	deadline, ok := ux.retryDeadlines[key]
 	if !ok {
 		deadline = c.Now().Add(time.Duration(secs) * time.Second)
 		ux.retryDeadlines[key] = deadline
 	}
-	ux.mu.Unlock()
 	remaining := func() int { return max(0, int(math.Ceil(deadline.Sub(c.Now()).Seconds()))) }
 	sig := myui.NewSignal(remaining())
 	var cancel func()
@@ -180,9 +170,7 @@ func renderEnhancedChatErrorBanner(p design.Palette, s *state.App, pg *Page, rep
 	}
 	summary, rawDetail := chat.HumanizeRuntimeError(kind, ev.Summary(), zh)
 	detailKey := fmt.Sprintf("err-detail:%d", ev.Seq)
-	pg.mu.Lock()
 	detailOpen := pg.ChatExpandedKeys[detailKey]
-	pg.mu.Unlock()
 
 	chat.RunStatusAlert(p, chat.RunStatusAlertProps{
 		Seq:            ev.Seq,

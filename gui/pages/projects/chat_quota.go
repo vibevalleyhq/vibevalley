@@ -12,30 +12,21 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-func buildRuntimeQuotaSummary(s *state.App, opts ChatComposerOptions, zh bool) chat.RuntimeQuotaSummary {
+func buildRuntimeQuotaSummary(_ *state.App, opts ChatComposerOptions, zh bool) chat.RuntimeQuotaSummary {
 	rtID := strings.TrimSpace(opts.ActiveRuntime)
 	summary := chat.RuntimeQuotaSummary{
 		RuntimeID:    rtID,
 		RuntimeLabel: RuntimeDisplayName(opts.Runtimes, rtID),
 		PrimaryLeft:  -1,
-	}
-	if s != nil && s.Store != nil && s.Store.Catalog != nil && rtID != "" {
-		summary.Refreshing = s.Store.Catalog.IsRuntimeRefreshing(rtID)
+		Refreshing:   opts.RuntimeRefreshing,
 	}
 
 	var matched *protocol.RuntimeInfo
-	if s != nil && s.Store != nil && s.Store.Catalog != nil && rtID != "" {
-		if rt, ok := s.Store.Catalog.RuntimeByID(rtID); ok {
-			matched = &rt
-		}
-	}
-	if matched == nil {
-		for i := range opts.Runtimes {
-			if sameRuntimeID(opts.Runtimes[i].Id, rtID) {
-				cp := opts.Runtimes[i]
-				matched = &cp
-				break
-			}
+	for i := range opts.Runtimes {
+		if sameRuntimeID(opts.Runtimes[i].Id, rtID) {
+			cp := opts.Runtimes[i]
+			matched = &cp
+			break
 		}
 	}
 	if matched == nil {

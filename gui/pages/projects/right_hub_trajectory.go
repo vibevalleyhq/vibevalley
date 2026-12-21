@@ -16,30 +16,27 @@ import (
 )
 
 func renderCompanionTrajectoryMinimap(p design.Palette, s *state.App, pg *Page, repo *RepoEntry) {
-	pg.mu.Lock()
 	var sid string
 	if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
 		sid = sw.SessionID()
 	}
 	events := append([]protocol.SessionEvent(nil), pg.SessionEvents[sid]...)
 	working := pg.isSessionBusyLocked(sid)
-	pg.mu.Unlock()
 
 	editedFiles := ExtractHudEditedFiles(events)
 	nowMs := time.Now().UnixMilli()
 	proj := coretraj.ProjectTrajectory(events, nowMs)
 
 	var subagents *protocol.SessionSubagents
-	if s != nil && s.Bridge != nil && sid != "" {
-		if slice := s.Bridge.Sessions(); slice != nil {
-			for i := range slice.Sessions {
-				if string(slice.Sessions[i].Id) == sid {
-					subagents = slice.Sessions[i].Subagents
-					if slice.Sessions[i].Phase.Tag == protocol.PhaseKindWorking {
-						working = true
-					}
-					break
+	if s != nil && sid != "" {
+		slice := sessionsSliceOf(s)
+		for i := range slice.Sessions {
+			if string(slice.Sessions[i].Id) == sid {
+				subagents = slice.Sessions[i].Subagents
+				if slice.Sessions[i].Phase.Tag == protocol.PhaseKindWorking {
+					working = true
 				}
+				break
 			}
 		}
 	}

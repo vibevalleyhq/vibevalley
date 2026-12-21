@@ -59,7 +59,6 @@ func (pg *Page) renderTransfer(p design.Palette, s *state.App) {
 					_ = pg.domains.ActiveSession.Get()
 				}
 				state.TrackSeqSig(s.Store.BoardSeq)
-				pg.mu.Lock()
 				var options []design.SelectOption
 				match := ""
 				matchCount := 0
@@ -87,7 +86,6 @@ func (pg *Page) renderTransfer(p design.Palette, s *state.App) {
 						matchCount++
 					}
 				}
-				pg.mu.Unlock()
 				chosen := selected.Peek()
 				if chosen == "" && matchCount == 1 {
 					chosen = match
@@ -120,9 +118,7 @@ func (pg *Page) renderTransfer(p design.Palette, s *state.App) {
 						if repo == nil {
 							return
 						}
-						pg.mu.Lock()
 						same := pg.ActiveRepoID == repo.ID
-						pg.mu.Unlock()
 						if !same {
 							pg.selectRepo(s, repo)
 						}

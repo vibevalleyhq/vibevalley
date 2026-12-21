@@ -12,6 +12,7 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/chat"
+	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -19,12 +20,7 @@ import (
 )
 
 func (pg *Page) cachedAttachmentImage(id string) *cachedAttachmentImage {
-	if id == "" {
-		return nil
-	}
-	pg.mu.Lock()
-	defer pg.mu.Unlock()
-	if pg.AttachmentCache == nil {
+	if id == "" || pg.AttachmentCache == nil {
 		return nil
 	}
 	return pg.AttachmentCache[id]
@@ -86,30 +82,24 @@ func (pg *Page) attachBytesRPC(s *state.App, name, mimeType string, raw []byte) 
 			mimeType = "application/octet-stream"
 		}
 	}
-	pg.mu.Lock()
 	targetKey := pg.ActiveSessionUIKey
 	if targetKey.IsEmpty() {
 		targetKey = pg.activeSessionKeyLocked()
 	}
-	pg.mu.Unlock()
-	type uploadResp struct {
-		ID string `json:"id"`
-	}
 	ctx, cancel := rpcTimeoutCtx()
-	att, callErr := state.CallRPC[uploadResp](ctx, s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
+	att, callErr := s.Bridge.Call(ctx, protocol.OpAttachmentCreate, protocol.AttachmentUpload{
 		Name: name,
 		Type: mimeType,
 		Data: base64.StdEncoding.EncodeToString(raw),
 	})
 	cancel()
-	pg.mu.Lock()
 	if callErr != nil {
 		pg.SessionStatusNotice = callErr.Error()
 	} else {
-		if att.ID != "" {
+		if att.Id != "" {
 			pg.ensureSessionUIMapLocked()
 			if pg.ActiveSessionUIKey.IsEmpty() || pg.ActiveSessionUIKey == targetKey {
-				pg.PendingAttachments = append(pg.PendingAttachments, att.ID)
+				pg.PendingAttachments = append(pg.PendingAttachments, att.Id)
 				pg.PendingAttachNames = append(pg.PendingAttachNames, name)
 			}
 			if !targetKey.IsEmpty() {
@@ -118,14 +108,13 @@ func (pg *Page) attachBytesRPC(s *state.App, name, mimeType string, raw []byte) 
 					ui = pg.defaultSessionUILocked("")
 					pg.SessionUI[targetKey] = ui
 				}
-				ui.PendingAttachments = append(ui.PendingAttachments, att.ID)
+				ui.PendingAttachments = append(ui.PendingAttachments, att.Id)
 				ui.PendingAttachNames = append(ui.PendingAttachNames, name)
 			}
-			pg.cacheAttachmentImageLocked(att.ID, name, mimeType, raw)
+			pg.cacheAttachmentImageLocked(att.Id, name, mimeType, raw)
 		}
 		pg.SessionStatusNotice = fmt.Sprintf("%s: %s", locales.ProjectsAttached(), name)
 	}
-	pg.mu.Unlock()
 	pg.bump(s)
 }
 
@@ -136,9 +125,7 @@ func (pg *Page) attachPickedFilesRPC(s *state.App, paths []string) {
 	for _, fp := range paths {
 		raw, err := os.ReadFile(fp)
 		if err != nil {
-			pg.mu.Lock()
 			pg.SessionStatusNotice = err.Error()
-			pg.mu.Unlock()
 			pg.bump(s)
 			continue
 		}
@@ -160,14 +147,12 @@ func (pg *Page) attachCurrentFileRPC(s *state.App, repo *RepoEntry) {
 	}) {
 		return
 	}
-	pg.mu.Lock()
 	targetKey := pg.ActiveSessionUIKey
 	if targetKey.IsEmpty() {
 		targetKey = pg.activeSessionKeyLocked()
 	}
 	fp := pg.SelectedFilePath
 	content := pg.SelectedFileContent
-	pg.mu.Unlock()
 
 	name := "workspace-context.txt"
 	if fp != "" {
@@ -176,24 +161,20 @@ func (pg *Page) attachCurrentFileRPC(s *state.App, repo *RepoEntry) {
 	if content == "" && repo != nil {
 		content = fmt.Sprintf("repo=%s branch=%s path=%s", repo.Name, repo.Branch, repo.Path)
 	}
-	type uploadResp struct {
-		ID string `json:"id"`
-	}
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
-	att, err := state.CallRPC[uploadResp](ctx, s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
+	att, err := s.Bridge.Call(ctx, protocol.OpAttachmentCreate, protocol.AttachmentUpload{
 		Name: name,
 		Type: "text/plain",
 		Data: base64.StdEncoding.EncodeToString([]byte(content)),
 	})
-	pg.mu.Lock()
 	if err != nil {
 		pg.SessionStatusNotice = err.Error()
 	} else {
-		if att.ID != "" {
+		if att.Id != "" {
 			pg.ensureSessionUIMapLocked()
 			if pg.ActiveSessionUIKey.IsEmpty() || pg.ActiveSessionUIKey == targetKey {
-				pg.PendingAttachments = append(pg.PendingAttachments, att.ID)
+				pg.PendingAttachments = append(pg.PendingAttachments, att.Id)
 				pg.PendingAttachNames = append(pg.PendingAttachNames, name)
 			}
 			if !targetKey.IsEmpty() {
@@ -202,13 +183,12 @@ func (pg *Page) attachCurrentFileRPC(s *state.App, repo *RepoEntry) {
 					ui = pg.defaultSessionUILocked("")
 					pg.SessionUI[targetKey] = ui
 				}
-				ui.PendingAttachments = append(ui.PendingAttachments, att.ID)
+				ui.PendingAttachments = append(ui.PendingAttachments, att.Id)
 				ui.PendingAttachNames = append(ui.PendingAttachNames, name)
 			}
 		}
 		pg.SessionStatusNotice = fmt.Sprintf("%s: %s", locales.ProjectsAttached(), name)
 	}
-	pg.mu.Unlock()
 	pg.bump(s)
 }
 
@@ -219,12 +199,11 @@ func (pg *Page) loadChildTranscriptRPC(s *state.App, sessionID, convID string) {
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
 	limit := int64(50)
-	if tr, err := state.CallRPC[protocol.SessionChildTranscript](ctx, s, protocol.EndpointSessionChildTranscript, protocol.SessionChildTranscriptInput{
+	if tr, err := s.Bridge.Call(ctx, protocol.OpSessionChildTranscript, protocol.SessionChildTranscriptInput{
 		Id:             sessionID,
 		ConversationId: convID,
 		Limit:          &limit,
 	}); err == nil {
-		pg.mu.Lock()
 		pg.SessionChildSteps[convID] = tr.Steps
 		pg.ensureSessionUIMapLocked()
 		sessKey := SessionKey(sessionID)
@@ -238,14 +217,11 @@ func (pg *Page) loadChildTranscriptRPC(s *state.App, sessionID, convID string) {
 		if activeKey == sessKey {
 			pg.ActiveChildConvID = convID
 		}
-		pg.mu.Unlock()
 		pg.bumpDomains(s, DomainFeed)
 	}
 }
 
 func (pg *Page) promptInputSignal(key chat.PromptSignalKey) *myui.Signal[string] {
-	pg.mu.Lock()
-	defer pg.mu.Unlock()
 	if pg.PromptInputs == nil {
 		pg.PromptInputs = make(map[chat.PromptSignalKey]*myui.Signal[string])
 	}
@@ -268,36 +244,34 @@ func (pg *Page) clearPromptStateLocked(requestID string) {
 }
 
 func (pg *Page) runBackgroundTask(name string, fn func(context.Context)) {
-	pg.mu.Lock()
 	if pg.StreamTasks == nil {
 		pg.StreamTasks = kitcore.NewTaskGroup(context.Background())
 	}
-	tg := pg.StreamTasks
-	pg.mu.Unlock()
-	tg.Go(name, fn)
+	pg.StreamTasks.Go(name, fn)
 }
 
 func (pg *Page) flashCopied(s *state.App, key string) {
 	if key == "" {
 		return
 	}
-	pg.mu.Lock()
 	if pg.CopiedKeys == nil {
 		pg.CopiedKeys = make(map[string]bool)
 	}
 	pg.CopiedKeys[key] = true
-	pg.mu.Unlock()
 	pg.bumpDomains(s, DomainFeed)
+	if !platform.IsAppRunning() || s == nil || !s.HasLiveWindow() {
+		return
+	}
 	pg.runBackgroundTask("chat-copy-reset-"+key, func(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(1500 * time.Millisecond):
 		}
-		pg.mu.Lock()
-		delete(pg.CopiedKeys, key)
-		pg.mu.Unlock()
-		pg.wakeDomainsFromBackground(s, DomainFeed)
+		pg.onMain(s, func() {
+			delete(pg.CopiedKeys, key)
+			pg.bumpDomains(s, DomainFeed)
+		})
 	})
 }
 
@@ -315,20 +289,16 @@ func (pg *Page) respondPermissionRPC(s *state.App, sessionID, requestID string, 
 	if trimmed := strings.TrimSpace(message); trimmed != "" {
 		payload.Message = new(trimmed)
 	}
-	if _, err := s.Bridge.CallRaw(ctx, protocol.EndpointSessionRespondPermission.Op(), payload); err != nil {
-		pg.mu.Lock()
+	if err := s.Bridge.CallVoid(ctx, protocol.OpSessionRespondPermission, payload); err != nil {
 		if pg.PromptErrors == nil {
 			pg.PromptErrors = make(map[string]string)
 		}
 		pg.PromptErrors[requestID] = err.Error()
-		pg.mu.Unlock()
 		pg.bumpDomains(s, DomainFeed)
 		return false
 	}
-	pg.mu.Lock()
 	pg.ResolvedRequests[requestID] = true
 	pg.clearPromptStateLocked(requestID)
-	pg.mu.Unlock()
 	pg.loadSessionEventsRPC(s, sessionID)
 	pg.bumpDomains(s, DomainFeed)
 	return true
@@ -339,33 +309,46 @@ func (pg *Page) respondPermissionBatchAsync(s *state.App, sessionID string, perm
 		return
 	}
 	batch := append([]protocol.SessionPermissionRequest(nil), perms...)
-	pg.runBackgroundTask("chat-perm-batch-"+sessionID, func(context.Context) {
+	run := func(context.Context) {
+		type permResult struct {
+			reqID string
+			err   error
+		}
+		results := make([]permResult, 0, len(batch))
 		for _, perm := range batch {
 			if perm.Plan != nil && strings.TrimSpace(*perm.Plan) != "" {
 				continue
 			}
 			ctx, cancel := rpcTimeoutCtx()
-			_, err := s.Bridge.CallRaw(ctx, protocol.EndpointSessionRespondPermission.Op(), protocol.SessionRespondPermissionInput{
+			err := s.Bridge.CallVoid(ctx, protocol.OpSessionRespondPermission, protocol.SessionRespondPermissionInput{
 				Id:        sessionID,
 				RequestId: perm.RequestId,
 				Decision:  decision,
 			})
 			cancel()
-			pg.mu.Lock()
-			if err != nil {
-				if pg.PromptErrors == nil {
-					pg.PromptErrors = make(map[string]string)
-				}
-				pg.PromptErrors[perm.RequestId] = err.Error()
-			} else {
-				pg.ResolvedRequests[perm.RequestId] = true
-				pg.clearPromptStateLocked(perm.RequestId)
-			}
-			pg.mu.Unlock()
+			results = append(results, permResult{reqID: perm.RequestId, err: err})
 		}
-		pg.loadSessionEventsRPC(s, sessionID)
-		pg.wakeDomainsFromBackground(s, DomainFeed)
-	})
+		pg.onMain(s, func() {
+			for _, r := range results {
+				if r.err != nil {
+					if pg.PromptErrors == nil {
+						pg.PromptErrors = make(map[string]string)
+					}
+					pg.PromptErrors[r.reqID] = r.err.Error()
+				} else {
+					pg.ResolvedRequests[r.reqID] = true
+					pg.clearPromptStateLocked(r.reqID)
+				}
+			}
+			pg.loadSessionEventsRPC(s, sessionID)
+			pg.bumpDomains(s, DomainFeed)
+		})
+	}
+	if !platform.IsAppRunning() || !s.HasLiveWindow() {
+		run(context.Background())
+		return
+	}
+	pg.runBackgroundTask("chat-perm-batch-"+sessionID, run)
 }
 
 func (pg *Page) respondInteractionRPC(s *state.App, sessionID, requestID, text string, cancelled bool) bool {
@@ -384,20 +367,16 @@ func (pg *Page) respondInteractionRPC(s *state.App, sessionID, requestID, text s
 			"q1": {Text: strings.TrimSpace(text)},
 		}
 	}
-	if _, err := s.Bridge.CallRaw(ctx, protocol.EndpointSessionRespondInteraction.Op(), req); err != nil {
-		pg.mu.Lock()
+	if err := s.Bridge.CallVoid(ctx, protocol.OpSessionRespondInteraction, req); err != nil {
 		if pg.PromptErrors == nil {
 			pg.PromptErrors = make(map[string]string)
 		}
 		pg.PromptErrors[requestID] = err.Error()
-		pg.mu.Unlock()
 		pg.bumpDomains(s, DomainFeed)
 		return false
 	}
-	pg.mu.Lock()
 	pg.ResolvedRequests[requestID] = true
 	pg.clearPromptStateLocked(requestID)
-	pg.mu.Unlock()
 	pg.InteractionReplyInput.Set("")
 	pg.loadSessionEventsRPC(s, sessionID)
 	pg.bumpDomains(s, DomainFeed)

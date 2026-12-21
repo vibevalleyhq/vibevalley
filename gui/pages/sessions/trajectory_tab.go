@@ -30,7 +30,6 @@ func (pg *Page) renderSessionTrajectory(p design.Palette, s *state.App, sess *pr
 		cwd = strings.TrimSpace(*sess.Cwd)
 	}
 
-	pg.mu.RLock()
 	evSt := pg.EventPages[sid]
 	var proj protocol.SessionTrajectoryProjection
 	var hasMore, loadingMore bool
@@ -46,9 +45,7 @@ func (pg *Page) renderSessionTrajectory(p design.Palette, s *state.App, sess *pr
 	compactBusy := pg.CompactBusy[sid]
 	stopBusy := pg.StopBusy[sid]
 	evalBusy := pg.EvalBusy[sid]
-	subagentOpened := make(map[string]bool, len(pg.SubagentOpened))
-	maps.Copy(subagentOpened, pg.SubagentOpened)
-	pg.mu.RUnlock()
+	subagentOpened := maps.Clone(pg.SubagentOpened)
 
 	nowMs := time.Now().UnixMilli()
 	pg.renderRunHeaderCard(p, s, sess, proj, compactRes, compactBusy, stopBusy)
@@ -214,9 +211,7 @@ func (pg *Page) renderRunHeaderCard(
 				biztrajectory.CompactResultBanner(p, biztrajectory.CompactResultBannerProps{
 					Result: *compactRes,
 					OnDismiss: func() {
-						pg.mu.Lock()
 						delete(pg.CompactResult, sid)
-						pg.mu.Unlock()
 						s.Bump()
 					},
 				})
@@ -272,9 +267,7 @@ func (pg *Page) renderApprovalsStrip(p design.Palette, s *state.App, sid string,
 			for _, item := range approvals {
 				appr := item
 				key := sid + ":" + appr.ToolCallId
-				pg.mu.RLock()
 				busy := pg.ResolvingApproval[key]
-				pg.mu.RUnlock()
 
 				myui.Row().
 					Label("sessions-approval-"+appr.ToolCallId).
@@ -335,22 +328,18 @@ func (pg *Page) renderSubagentsSection(
 			Opened:   opened,
 			OnToggleThread: func(threadID string, open bool) {
 				key := sid + ":" + sub.Run + ":" + threadID
-				pg.mu.Lock()
 				if open {
 					pg.SubagentOpened[key] = true
 				} else {
 					delete(pg.SubagentOpened, key)
 				}
-				pg.mu.Unlock()
 				if open {
 					pg.loadChildTranscriptRPC(s, sid, threadID)
 				}
 			},
 			RenderThreadLog: func(threadID string) {
 				trKey := sid + ":" + threadID
-				pg.mu.RLock()
 				tr := pg.ChildTranscripts[trKey]
-				pg.mu.RUnlock()
 				if tr == nil || tr.Loading {
 					design.Text("Loading subagent transcript…", design.RoleCaption, p)
 					return
@@ -391,9 +380,7 @@ func (pg *Page) renderSessionDialogs(p design.Palette, s *state.App, snapFn func
 						curAgent = strings.TrimSpace(*snap.Selected.Profile)
 					}
 				}
-				pg.mu.RLock()
 				busy := pg.RerunBusy[sid]
-				pg.mu.RUnlock()
 				biztrajectory.RerunDialogBody(p, biztrajectory.RerunDialogBodyProps{
 					Options:        pg.buildRerunOptions(s, snap.Selected),
 					CurrentAgent:   curAgent,
@@ -427,8 +414,14 @@ func (pg *Page) buildRerunOptions(s *state.App, sess *protocol.SessionView) []bi
 		prof := strings.TrimSpace(*sess.Profile)
 		add("agent:"+prof, prof, "Agents")
 	}
-	if s != nil && s.Bridge != nil {
-		for _, sv := range s.Bridge.Sessions().Sessions {
+	if s != nil {
+		var list []protocol.SessionView
+		if s.Store != nil && s.Store.Sessions != nil {
+			list = s.Store.Sessions.Peek().Sessions
+		} else if s.Bridge != nil {
+			list = s.Bridge.Sessions().Sessions
+		}
+		for _, sv := range list {
 			if sv.Profile != nil && strings.TrimSpace(*sv.Profile) != "" {
 				prof := strings.TrimSpace(*sv.Profile)
 				add("agent:"+prof, prof, "Agents")

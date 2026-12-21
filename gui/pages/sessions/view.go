@@ -34,9 +34,16 @@ type sessionsSnapshot struct {
 }
 
 func (pg *Page) snapshotSessions(s *state.App) sessionsSnapshot {
-	slice := s.Bridge.Sessions()
+	var sliceVal protocol.SessionsSlice
+	if s != nil && s.Store != nil && s.Store.Sessions != nil {
+		sliceVal = s.Store.Sessions.Get()
+	} else if s != nil && s.Bridge != nil {
+		if b := s.Bridge.Sessions(); b != nil {
+			sliceVal = *b
+		}
+	}
+	slice := &sliceVal
 	allSessions := slice.Sessions
-	pg.mu.RLock()
 	selID := pg.SelectedSessionID
 	if subID := strings.TrimPrefix(strings.TrimSpace(s.SubRoute), "/"); subID != "" {
 		selID = subID
@@ -48,7 +55,6 @@ func (pg *Page) snapshotSessions(s *state.App) sessionsSnapshot {
 	filePath := pg.ViewerFilePath
 	content := pg.ViewerContent
 	oldContent := pg.ViewerOldContent
-	pg.mu.RUnlock()
 
 	if scope == "" {
 		scope = "all"
@@ -166,9 +172,7 @@ func (pg *Page) Render(s *state.App) {
 						{ID: "files", Label: locales.CommonFiles(), TestLabel: "Files"},
 						{ID: "diff", Label: locales.SessionsDiffReview(), TestLabel: "Diff Review"},
 					}, snap.ActiveTab, func(next string) {
-						pg.mu.Lock()
 						pg.SessionTab = next
-						pg.mu.Unlock()
 						s.Bump()
 					}, p)
 
@@ -208,10 +212,8 @@ func (pg *Page) Render(s *state.App) {
 												style.Padding(8),
 											).Children(func() {
 												design.TreeView(p, snap.Files, pg.SelectedFileID, func(id string) {
-													pg.mu.Lock()
 													pg.ViewerFilePath = id
 													pg.ViewerContent = sampleFileSource(id)
-													pg.mu.Unlock()
 													s.Bump()
 												})
 											})
@@ -261,17 +263,13 @@ func (pg *Page) RenderSplitPane(s *state.App) {
 		Children(func() {
 			myui.Dynamic(func() {
 				_ = s.Store.Rev.Get()
-				pg.mu.RLock()
 				mode := pg.SplitMode
-				pg.mu.RUnlock()
 				design.Toolbar(p, func() {
 					design.SegmentedControl([]design.SegmentedOption{
 						{ID: "terminal", Label: locales.CommonTerminal(), TestLabel: "Terminal", Icon: "terminal"},
 						{ID: "viewer", Label: locales.RegistryViewer(), TestLabel: "Viewer", Icon: "diff"},
 					}, mode, func(next string) {
-						pg.mu.Lock()
 						pg.SplitMode = next
-						pg.mu.Unlock()
 						s.Bump()
 					}, p)
 				}, func() {
@@ -285,10 +283,7 @@ func (pg *Page) RenderSplitPane(s *state.App) {
 			myui.Column().Style(style.Grow(1), style.MinHeight(0), style.Padding(10)).Children(func() {
 				myui.DynamicOn(func() bool {
 					_ = s.Store.Rev.Get()
-					pg.mu.RLock()
-					isTerm := pg.SplitMode == "terminal"
-					pg.mu.RUnlock()
-					return isTerm
+					return pg.SplitMode == "terminal"
 				}, func(isTerm bool) {
 					if isTerm {
 						pg.renderSplitTerminalView(s, p)
@@ -296,7 +291,6 @@ func (pg *Page) RenderSplitPane(s *state.App) {
 					}
 					myui.Dynamic(func() {
 						_ = s.Store.Rev.Get()
-						pg.mu.Lock()
 						filePath := pg.ViewerFilePath
 						content := pg.ViewerContent
 						oldContent := pg.ViewerOldContent
@@ -304,9 +298,7 @@ func (pg *Page) RenderSplitPane(s *state.App) {
 						if pg.splitDiffComputed && pg.splitDiffPath == filePath && pg.splitDiffOld == oldContent && pg.splitDiffNew == content {
 							diffLines = pg.splitDiffLines
 						} else {
-							pg.mu.Unlock()
 							computed := design.ComputeLineDiff(oldContent, content)
-							pg.mu.Lock()
 							pg.splitDiffPath = filePath
 							pg.splitDiffOld = oldContent
 							pg.splitDiffNew = content
@@ -315,7 +307,6 @@ func (pg *Page) RenderSplitPane(s *state.App) {
 							diffLines = computed
 						}
 						viewerState := pg.ViewerState
-						pg.mu.Unlock()
 						design.ViewerSurface(p, viewerState, design.ViewerSurfaceOptions{
 							FilePath:    filePath,
 							Language:    design.DetectCodeLanguage(filePath),

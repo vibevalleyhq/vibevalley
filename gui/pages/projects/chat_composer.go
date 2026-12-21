@@ -36,6 +36,7 @@ type ChatComposerOptions struct {
 	QuotaOpen                   bool
 	ModelMenuOpen               bool
 	ModelsLoading, ModelsFailed bool
+	RuntimeRefreshing           bool
 	ModeMenuOpen                bool
 	ComposerFocused             bool
 	TaskHudOpen                 bool
@@ -225,9 +226,7 @@ func FloatingTaskHud(p design.Palette, s *state.App, pg *Page, opts ChatComposer
 		return
 	}
 	syncComposerPopoverLayer(s, "chat-task-hud-popover", opts.TaskHudOpen && !opts.TaskHudPinned, func() {
-		pg.mu.Lock()
 		pg.TaskHudOpen = false
-		pg.mu.Unlock()
 		pg.bumpDomains(s, DomainComposer|DomainFeed)
 	})
 	chat.AgentTaskList(p, chat.AgentTaskListProps{
@@ -245,25 +244,19 @@ func FloatingTaskHud(p design.Palette, s *state.App, pg *Page, opts ChatComposer
 		Zh:          s != nil && s.Locale == protocol.LocaleZh,
 		ScrollState: pg.rightHubScrollState(s, "projects:task-hud:"+opts.SessionID),
 		OnExpand: func() {
-			pg.mu.Lock()
 			pg.TaskHudOpen = true
-			pg.mu.Unlock()
 			pg.bumpDomains(s, DomainComposer|DomainFeed)
 		},
 		OnTogglePin: func() {
-			pg.mu.Lock()
 			pg.TaskHudPinned = !pg.TaskHudPinned
 			if pg.TaskHudPinned {
 				pg.TaskHudOpen = true
 			}
-			pg.mu.Unlock()
 			pg.bumpDomains(s, DomainComposer|DomainFeed)
 		},
 		OnCollapse: func() {
-			pg.mu.Lock()
 			pg.TaskHudOpen = false
 			pg.TaskHudPinned = false
-			pg.mu.Unlock()
 			pg.bumpDomains(s, DomainComposer|DomainFeed)
 		},
 		OnJumpToPending: func() {
@@ -278,11 +271,9 @@ func FloatingTaskHud(p design.Palette, s *state.App, pg *Page, opts ChatComposer
 			pg.loadChildTranscriptRPC(s, opts.SessionID, convID)
 		},
 		OnInspectSwarm: func(memberName string) {
-			pg.mu.Lock()
 			pg.SwarmOpen = true
 			pg.SwarmSelectedMember = memberName
 			pg.SwarmTab = "roster"
-			pg.mu.Unlock()
 			pg.bumpDomains(s, DomainComposer|DomainFeed)
 		},
 		OnOpenFile: func(fp string) {
@@ -332,12 +323,10 @@ func buildComposerSnapshot(s *state.App, pg *Page, opts ChatComposerOptions) cha
 		attachments = append(attachments, av)
 	}
 
-	pg.mu.Lock()
 	hintOpen := pg.ux.ShortcutHintOpen
 	compacted := opts.SessionID != "" && opts.SessionID == pg.ux.CompactedSessionID
 	_, steerLabel, steerRT, steerRunning := pg.crewSteerSnapshotLocked(opts.SessionID)
 	activeMachineID := pg.activeMachineIDLocked()
-	pg.mu.Unlock()
 	machines := machineOptionsForShell(s, zh)
 	machineMenuOpen := pg.MachineMenuSig != nil && pg.MachineMenuSig.Peek()
 	quoteText, quoteSource := getComposerQuote(pg, opts.SessionID)
@@ -405,11 +394,6 @@ func ChatComposer(p design.Palette, s *state.App, pg *Page) {
 		if s != nil && s.Store.Rev != nil {
 			_ = s.Store.Rev.Get()
 		}
-		if s != nil && s.Store != nil && s.Store.Catalog != nil {
-			if rev := s.Store.Catalog.RuntimesRev(); rev != nil {
-				_ = rev.Get()
-			}
-		}
 		if pg.domains != nil {
 			if pg.domains.ComposerRev != nil {
 				_ = pg.domains.ComposerRev.Get()
@@ -441,9 +425,7 @@ func ChatComposer(p design.Palette, s *state.App, pg *Page) {
 			pg.bumpDomains(s, DomainComposer)
 		},
 		OnBindInput: func(el *myui.TextAreaElement) {
-			pg.mu.Lock()
 			pg.ux.ComposerInputRef = el
-			pg.mu.Unlock()
 		},
 		OnFocusInput:   func() { pg.focusComposerInput() },
 		IsInputFocused: func() bool { return pg.isComposerFocused() },
@@ -454,9 +436,7 @@ func ChatComposer(p design.Palette, s *state.App, pg *Page) {
 		},
 		OnDraftChange: func(draft string) {
 			if draft != "" {
-				pg.mu.Lock()
 				pg.ux.CompactedSessionID = ""
-				pg.mu.Unlock()
 			}
 			pg.recordActiveDraftChanged(s, draft)
 		},
@@ -482,25 +462,18 @@ func ChatComposer(p design.Palette, s *state.App, pg *Page) {
 			pg.executeSlashItemWithUX(s, opts.Repo, opts.SessionID, item)
 		},
 		OnStepAutocomplete: func(delta, total int) {
-			pg.mu.Lock()
 			pg.AutocompleteIdx = (pg.AutocompleteIdx + delta + total) % total
-			pg.mu.Unlock()
 			pg.bumpDomains(s, DomainComposer)
 		},
 		OnResetAutocomplete: func() {
-			pg.mu.Lock()
 			pg.AutocompleteIdx = 0
-			pg.mu.Unlock()
 			pg.bumpDomains(s, DomainComposer)
 		},
 		OnDismissMenu: func(draft string) {
-			pg.mu.Lock()
 			pg.AutocompleteDismissed = draft
-			pg.mu.Unlock()
 			pg.bumpDomains(s, DomainComposer)
 		},
 		OnTriggerQueued: func(i int) {
-			pg.mu.Lock()
 			repo := pg.activeRepoLocked()
 			var sid string
 			if repo != nil {
@@ -513,11 +486,9 @@ func ChatComposer(p design.Palette, s *state.App, pg *Page) {
 				key = pg.ActiveSessionUIKey
 			}
 			effs := pg.stepTurnLocked(key, TurnEvent{Kind: TurnEvTriggerQueued, QueueIndex: i})
-			pg.mu.Unlock()
 			pg.runTurnEffects(s, repo, sid, key, effs, false)
 		},
 		OnRemoveQueued: func(i int) {
-			pg.mu.Lock()
 			repo := pg.activeRepoLocked()
 			var sid string
 			if repo != nil {
@@ -530,14 +501,11 @@ func ChatComposer(p design.Palette, s *state.App, pg *Page) {
 				key = pg.ActiveSessionUIKey
 			}
 			effs := pg.stepTurnLocked(key, TurnEvent{Kind: TurnEvRemoveQueued, QueueIndex: i})
-			pg.mu.Unlock()
 			pg.runTurnEffects(s, repo, sid, key, effs, false)
 		},
 		OnCancelEditing: func() {
-			pg.mu.Lock()
 			pg.EditingSeq = 0
 			pg.EditingPreview = ""
-			pg.mu.Unlock()
 			pg.ChatDraft.Set("")
 			pg.bumpDomains(s, DomainComposer)
 		},
@@ -549,22 +517,18 @@ func ChatComposer(p design.Palette, s *state.App, pg *Page) {
 			pg.removePendingAttachment(s, idx)
 		},
 		OnToggleSnippet: func(i int) {
-			pg.mu.Lock()
 			key := pg.activeSnippetKeyLocked()
 			if list := pg.ux.PastedSnippets[key]; i >= 0 && i < len(list) {
 				list[i].Expanded = !list[i].Expanded
 				pg.ux.PastedSnippets[key] = list
 			}
-			pg.mu.Unlock()
 			pg.bumpDomains(s, DomainComposer)
 		},
 		OnRemoveSnippet: func(i int) {
-			pg.mu.Lock()
 			key := pg.activeSnippetKeyLocked()
 			if list := pg.ux.PastedSnippets[key]; i >= 0 && i < len(list) {
 				pg.ux.PastedSnippets[key] = append(list[:i], list[i+1:]...)
 			}
-			pg.mu.Unlock()
 			pg.bumpDomains(s, DomainComposer)
 		},
 		OnAttachFile: func() {
@@ -647,9 +611,7 @@ func ChatComposer(p design.Palette, s *state.App, pg *Page) {
 			pg.clearDraftWithUndo(s, opts.Repo)
 		},
 		OnToggleSwarm: func() {
-			pg.mu.Lock()
 			pg.SwarmOpen = !pg.SwarmOpen
-			pg.mu.Unlock()
 			pg.bumpDomains(s, DomainComposer|DomainFeed)
 		},
 		OnToggleVoice: func() {
@@ -662,9 +624,7 @@ func ChatComposer(p design.Palette, s *state.App, pg *Page) {
 			}
 		},
 		OnToggleVerbose: func() {
-			pg.mu.Lock()
 			pg.VerboseProcess = !pg.VerboseProcess
-			pg.mu.Unlock()
 			pg.bumpDomains(s, DomainComposer|DomainFeed)
 		},
 		OnToggleTelemetry: func() {
@@ -699,9 +659,7 @@ func ChatComposer(p design.Palette, s *state.App, pg *Page) {
 			if pg.QuotaOpenSig != nil {
 				pg.QuotaOpenSig.Set(opening)
 			}
-			pg.mu.Lock()
 			needLoad := opening && len(pg.Runtimes) == 0
-			pg.mu.Unlock()
 			if needLoad {
 				pg.scheduleRuntimesSync(s, true)
 			}
@@ -722,9 +680,7 @@ func ChatComposer(p design.Palette, s *state.App, pg *Page) {
 			pg.compactSessionRPC(s, opts.SessionID)
 		},
 		OnToggleShortcutHint: func() {
-			pg.mu.Lock()
 			pg.ux.ShortcutHintOpen = !pg.ux.ShortcutHintOpen
-			pg.mu.Unlock()
 			pg.bumpDomains(s, DomainComposer)
 		},
 		OnClosePopovers: func() bool {
@@ -748,10 +704,8 @@ func ChatComposer(p design.Palette, s *state.App, pg *Page) {
 			if quotaWas {
 				pg.QuotaOpenSig.Set(false)
 			}
-			pg.mu.Lock()
 			closed := modelWas || machineWas || modeWas || telWas || quotaWas || pg.TaskHudOpen
 			pg.TaskHudOpen = false
-			pg.mu.Unlock()
 			if closed {
 				pg.bumpDomains(s, DomainComposer)
 			}

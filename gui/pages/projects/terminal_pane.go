@@ -30,7 +30,6 @@ func renderProjectTerminalPane(
 		if pg.domains != nil && pg.domains.RightHubRev != nil {
 			_ = pg.domains.RightHubRev.Get()
 		}
-		pg.mu.Lock()
 		repo := pg.activeRepoLocked()
 		var wt string
 		if repo != nil {
@@ -59,7 +58,6 @@ func renderProjectTerminalPane(
 		if activeID != "" && repo != nil {
 			ptyHandle = pg.ensurePTYLocked(s, activeID, wt, p.Terminal)
 		}
-		pg.mu.Unlock()
 		return repo, activeID, ptyHandle
 	}
 
@@ -106,9 +104,7 @@ func renderProjectTerminalPane(
 				if !key.open {
 					return
 				}
-				pg.mu.Lock()
 				ptyHandle := pg.PTYs[key.termID]
-				pg.mu.Unlock()
 				if ptyHandle == nil {
 					return
 				}

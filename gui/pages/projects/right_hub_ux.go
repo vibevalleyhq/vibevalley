@@ -24,10 +24,8 @@ import (
 // ── #045, #056, #066: Keyboard Session Switching, Optimistic New, Archive Undo
 
 func (pg *Page) cycleActiveRepoSession(s *state.App, delta int) bool {
-	pg.mu.Lock()
 	repo := pg.activeRepoLocked()
 	if repo == nil || len(repo.Layout.Sessions) <= 1 {
-		pg.mu.Unlock()
 		return false
 	}
 	n := len(repo.Layout.Sessions)
@@ -37,7 +35,6 @@ func (pg *Page) cycleActiveRepoSession(s *state.App, delta int) bool {
 	sid := target.SessionID()
 	cwd := target.CWD()
 	rt := target.Runtime
-	pg.mu.Unlock()
 
 	pg.activateSession(s, repo, sessionKey, sid, cwd, rt, false)
 	return true
@@ -46,9 +43,7 @@ func (pg *Page) cycleActiveRepoSession(s *state.App, delta int) bool {
 // OpenRuntimeChat starts a new conversation without changing the previous session's runtime.
 func (pg *Page) OpenRuntimeChat(s *state.App, runtimeID string) {
 	s.Navigate(string(state.RouteProjects))
-	pg.mu.Lock()
 	repo := pg.activeRepoLocked()
-	pg.mu.Unlock()
 	if repo == nil {
 		s.NotifyInfo(locales.SetupChooseProject(runtimeID), "")
 		return
@@ -62,9 +57,7 @@ func (pg *Page) openNewSessionOptimistic(s *state.App, repo *RepoEntry) string {
 
 func (pg *Page) openSessionWithRuntime(s *state.App, repo *RepoEntry, runtimeID string) string {
 	if repo == nil {
-		pg.mu.Lock()
 		repo = pg.activeRepoLocked()
-		pg.mu.Unlock()
 	}
 	if repo == nil {
 		return ""
@@ -77,7 +70,6 @@ func (pg *Page) openSessionWithRuntime(s *state.App, repo *RepoEntry, runtimeID 
 	if pg.ChatDraft != nil {
 		curDraft = pg.ChatDraft.Peek()
 	}
-	pg.mu.Lock()
 	pg.saveActiveSessionUILocked(curDraft)
 	pg.ActiveRepoID = repo.ID
 	pg.ExpandedRepos[repo.ID] = true
@@ -103,7 +95,6 @@ func (pg *Page) openSessionWithRuntime(s *state.App, repo *RepoEntry, runtimeID 
 		}
 	}
 	tg := pg.ensureTasksLocked()
-	pg.mu.Unlock()
 
 	pg.notifySelectSession("")
 	pg.applyRestoredSessionSignals(nextDraft, nextFile)
@@ -111,10 +102,16 @@ func (pg *Page) openSessionWithRuntime(s *state.App, repo *RepoEntry, runtimeID 
 	pg.focusComposerInput()
 	pg.bump(s)
 
-	if platform.IsAppRunning() {
+	if platform.IsAppRunning() && s != nil && s.HasLiveWindow() {
+		plan, ok := pg.prepareOpenWorkspacePlan(repo, newKey)
+		if !ok {
+			return ""
+		}
 		tg.Go("projects-open-session-"+repo.ID, func(_ context.Context) {
-			pg.openWorkspaceSessionRPC(s, repo, newKey)
-			pg.wakeFromBackground(s)
+			openedSW := callOpenWorkspaceRPC(s, plan.req)
+			pg.onMain(s, func() {
+				pg.commitOpenedWorkspace(s, repo, newKey, plan, openedSW)
+			})
 		})
 		return ""
 	}
@@ -122,7 +119,6 @@ func (pg *Page) openSessionWithRuntime(s *state.App, repo *RepoEntry, runtimeID 
 }
 
 func (pg *Page) archiveActiveSessionWithUndo(s *state.App) {
-	pg.mu.Lock()
 	repo := pg.activeRepoLocked()
 	var sessionKey, sid string
 	if repo != nil {
@@ -130,7 +126,6 @@ func (pg *Page) archiveActiveSessionWithUndo(s *state.App) {
 			sessionKey, sid = sw.Key(), sw.SessionID()
 		}
 	}
-	pg.mu.Unlock()
 	if repo != nil && (sessionKey != "" || sid != "") {
 		pg.archiveSessionWithUndo(s, repo, sessionKey, sid)
 	}
@@ -142,7 +137,6 @@ func (pg *Page) archiveSessionWithUndo(s *state.App, repo *RepoEntry, sessionKey
 		return
 	}
 	targetKey := firstNonEmpty(sessionID, sessionKey)
-	pg.mu.Lock()
 	tabIdx := -1
 	var snap archivedSessionSnapshot
 	for i, sw := range repo.Layout.Sessions {
@@ -166,7 +160,6 @@ func (pg *Page) archiveSessionWithUndo(s *state.App, repo *RepoEntry, sessionKey
 		}
 	}
 	if tabIdx < 0 {
-		pg.mu.Unlock()
 		return
 	}
 	pg.ux.LastArchivedSession = &snap
@@ -180,7 +173,6 @@ func (pg *Page) archiveSessionWithUndo(s *state.App, repo *RepoEntry, sessionKey
 	}
 	nextDraft, nextFile := pg.restoreSessionUILocked(pg.sessionKeyForRepoSessionLocked(repo, nextSID), nextRT)
 	tg := pg.ensureTasksLocked()
-	pg.mu.Unlock()
 
 	pg.notifySelectSession(nextSID)
 	pg.applyRestoredSessionSignals(nextDraft, nextFile)
@@ -210,7 +202,7 @@ func (pg *Page) archiveSessionWithUndo(s *state.App, repo *RepoEntry, sessionKey
 				if !undone.Load() {
 					rpcCtx, cancel := rpcTimeoutCtx()
 					defer cancel()
-					_, _ = s.Bridge.CallRaw(rpcCtx, protocol.EndpointSessionCloseWorkspace.Op(), protocol.SessionCloseWorkspaceInput{Id: sessionID})
+					_ = s.Bridge.CallVoid(rpcCtx, protocol.OpSessionCloseWorkspace, protocol.SessionCloseWorkspaceInput{Id: sessionID})
 				}
 			}
 		})
@@ -218,7 +210,6 @@ func (pg *Page) archiveSessionWithUndo(s *state.App, repo *RepoEntry, sessionKey
 }
 
 func (pg *Page) restoreArchivedSession(s *state.App, snap archivedSessionSnapshot) {
-	pg.mu.Lock()
 	var repo *RepoEntry
 	for _, r := range pg.Repos {
 		if r.ID == snap.RepoID {
@@ -227,7 +218,6 @@ func (pg *Page) restoreArchivedSession(s *state.App, snap archivedSessionSnapsho
 		}
 	}
 	if repo == nil {
-		pg.mu.Unlock()
 		return
 	}
 	var titlePtr *string
@@ -260,7 +250,6 @@ func (pg *Page) restoreArchivedSession(s *state.App, snap archivedSessionSnapsho
 		}
 	}
 	nextDraft, nextFile := pg.restoreSessionUILocked(pg.sessionKeyForRepoSessionLocked(repo, snap.SessionID), snap.Runtime)
-	pg.mu.Unlock()
 	pg.notifySelectSession(snap.SessionID)
 	pg.applyRestoredSessionSignals(nextDraft, nextFile)
 	pg.hydrateRestoredSessionFilesAsync(s, repo)
@@ -290,18 +279,14 @@ func parseFilePathAndLine(raw string) (string, int) {
 }
 
 func (pg *Page) setFileFocusTarget(cleanPath string, line int) {
-	pg.mu.Lock()
 	pg.ux.FileFocusPath = cleanPath
 	pg.ux.FileFocusLine = line
-	pg.mu.Unlock()
 }
 
 func (pg *Page) rightHubScrollState(s *state.App, key string) *myui.ScrollState {
 	if s != nil {
 		return s.ScrollState(key)
 	}
-	pg.mu.Lock()
-	defer pg.mu.Unlock()
 	if pg.ux.RightHubScrolls == nil {
 		pg.ux.RightHubScrolls = make(map[string]*myui.ScrollState)
 	}
@@ -324,11 +309,9 @@ func renderProjectSourcePaneFocused(p design.Palette, s *state.App, pg *Page, op
 	}
 	focusLine := 0
 	if pg != nil {
-		pg.mu.Lock()
 		if pg.ux.FileFocusPath == open.Path {
 			focusLine = pg.ux.FileFocusLine
 		}
-		pg.mu.Unlock()
 	}
 	renderProjectSourcePane(p, s, open.Path, open.Content, open.Lang, open.ErrMsg, focusLine)
 }
@@ -350,8 +333,6 @@ func partitionGitChanges(changes []GitChange) (staged, unstaged, untracked []Git
 }
 
 func (pg *Page) isChangeGroupExpanded(groupKey string, hasTrackedChanges bool) bool {
-	pg.mu.Lock()
-	defer pg.mu.Unlock()
 	if pg.ux.ChangeGroupExpanded != nil {
 		if v, ok := pg.ux.ChangeGroupExpanded[groupKey]; ok {
 			return v
@@ -361,7 +342,6 @@ func (pg *Page) isChangeGroupExpanded(groupKey string, hasTrackedChanges bool) b
 }
 
 func (pg *Page) toggleStageFileOptimistic(s *state.App, repo *RepoEntry, wt string, cur GitChange) {
-	pg.mu.Lock()
 	prevChanges := slices.Clone(repo.Changes)
 	nextStaged := !cur.Staged
 	for i := range repo.Changes {
@@ -373,7 +353,6 @@ func (pg *Page) toggleStageFileOptimistic(s *state.App, repo *RepoEntry, wt stri
 	if pg.SelectedDiffPath == cur.Path && pg.SelectedDiffStaged == cur.Staged {
 		pg.SelectedDiffStaged = nextStaged
 	}
-	pg.mu.Unlock()
 	pg.bumpDomains(s, DomainRightHub)
 
 	runGit := func() {
@@ -384,10 +363,8 @@ func (pg *Page) toggleStageFileOptimistic(s *state.App, repo *RepoEntry, wt stri
 			err = gitStageFile(wt, cur.Path)
 		}
 		if err != nil {
-			pg.mu.Lock()
 			repo.Changes = prevChanges
 			pg.CommitNotice = err.Error()
-			pg.mu.Unlock()
 			return
 		}
 		pg.refreshRepoDiskState(repo)
@@ -422,15 +399,11 @@ func (pg *Page) discardUnstagedFileWithUndo(s *state.App, repo *RepoEntry, wt st
 		_, err = runGitCommand(wt, "checkout", "--", cur.Path)
 	}
 	if err != nil {
-		pg.mu.Lock()
 		pg.CommitNotice = err.Error()
-		pg.mu.Unlock()
 		pg.bumpDomains(s, DomainRightHub)
 		return
 	}
-	pg.mu.Lock()
 	pg.ux.DiscardUndoStack = append(pg.ux.DiscardUndoStack, snap)
-	pg.mu.Unlock()
 	pg.refreshRepoDiskState(repo)
 	pg.bumpDomains(s, DomainRightHub)
 	if s != nil {
@@ -481,20 +454,16 @@ func renderNonGitEmptyState(p design.Palette, s *state.App, pg *Page, repo *Repo
 			Style(style.Height(28)).
 			OnClick(func() {
 				if _, err := runGitCommand(wt, "init"); err != nil {
-					pg.mu.Lock()
 					pg.CommitNotice = err.Error()
-					pg.mu.Unlock()
 					pg.bumpDomains(s, DomainRightHub)
 					return
 				}
 				pg.refreshRepoDiskState(repo)
-				pg.mu.Lock()
 				if zh {
 					pg.CommitNotice = "已初始化 Git 仓库"
 				} else {
 					pg.CommitNotice = "Initialized Git repository"
 				}
-				pg.mu.Unlock()
 				pg.bumpDomains(s, DomainRightHub)
 			})
 	})

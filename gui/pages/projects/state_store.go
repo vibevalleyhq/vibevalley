@@ -3,6 +3,7 @@ package projects
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -60,28 +61,13 @@ type persistedProjectsStateEnvelope struct {
 // AttachPersistence binds a workspace.Persistence store (such as workspace.OpenInMemoryStore
 // in tests or shell/state.db in live desktop execution) and loads any saved session layouts & drafts.
 func (pg *Page) AttachPersistence(ctx context.Context, store workspace.Persistence) {
-	pg.mu.Lock()
 	pg.persistStore = store
 	pg.persistOwned = false
 	pg.persistLoaded = false
-	pg.mu.Unlock()
 	pg.loadPersistedProjectsState(ctx, nil)
 }
 
-func (pg *Page) ensureLivePersistenceStore() workspace.Persistence {
-	pg.mu.Lock()
-	if pg.persistStore != nil {
-		s := pg.persistStore
-		pg.mu.Unlock()
-		return s
-	}
-	if !platform.IsAppRunning() || pg.persistInitTried {
-		pg.mu.Unlock()
-		return nil
-	}
-	pg.persistInitTried = true
-	pg.mu.Unlock()
-
+func openDefaultPersistenceStore() workspace.Persistence {
 	dbPath := filepath.Join(env.Home(), "shell", "state.db")
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
 		return nil
@@ -90,65 +76,67 @@ func (pg *Page) ensureLivePersistenceStore() workspace.Persistence {
 	if err != nil {
 		return nil
 	}
-	pg.mu.Lock()
+	return opened
+}
+
+func (pg *Page) installOwnedPersistenceStore(opened workspace.Persistence) {
+	if opened == nil {
+		return
+	}
 	if pg.persistStore == nil {
 		pg.persistStore = opened
 		pg.persistOwned = true
-	} else {
-		_ = opened.Close()
+		return
 	}
-	store := pg.persistStore
-	pg.mu.Unlock()
-	return store
+	if c, ok := opened.(io.Closer); ok {
+		_ = c.Close()
+	}
+}
+
+func (pg *Page) preparePersistLoad() (workspace.Persistence, bool) {
+	if pg.persistLoaded {
+		return nil, false
+	}
+	pg.persistLoaded = true
+	if pg.persistStore != nil {
+		return pg.persistStore, true
+	}
+	if !platform.IsAppRunning() || pg.persistInitTried {
+		return nil, false
+	}
+	pg.persistInitTried = true
+	return nil, true
+}
+
+func (pg *Page) ensureLivePersistenceStore() workspace.Persistence {
+	if pg.persistStore != nil {
+		return pg.persistStore
+	}
+	if !platform.IsAppRunning() || pg.persistInitTried {
+		return nil
+	}
+	pg.persistInitTried = true
+	if opened := openDefaultPersistenceStore(); opened != nil {
+		pg.installOwnedPersistenceStore(opened)
+	}
+	return pg.persistStore
 }
 
 func (pg *Page) markProjectsPersistDirtyLocked() {
 	pg.persistSeq++
 }
 
-func (pg *Page) schedulePersistProjectsState(s *state.App) {
-	store := pg.ensureLivePersistenceStore()
-	if store == nil {
-		return
-	}
-	if !platform.IsAppRunning() {
-		_ = pg.FlushPersistedState(context.Background())
-		return
-	}
-	pg.mu.Lock()
-	if pg.persistScheduled {
-		pg.mu.Unlock()
-		return
-	}
-	pg.persistScheduled = true
-	tg := pg.ensureTasksLocked()
-	pg.mu.Unlock()
-
-	tg.Go("projects-persist-state", func(ctx context.Context) {
-		timer := time.NewTimer(320 * time.Millisecond)
-		defer timer.Stop()
-		select {
-		case <-ctx.Done():
-			pg.mu.Lock()
-			pg.persistScheduled = false
-			pg.mu.Unlock()
-			return
-		case <-timer.C:
-		}
-		pg.mu.Lock()
-		pg.persistScheduled = false
-		pg.mu.Unlock()
-		_ = pg.FlushPersistedState(ctx)
-		_ = s
-	})
+type repoLayoutWrite struct {
+	path string
+	raw  json.RawMessage
 }
 
-// FlushPersistedState synchronously writes per-project layouts and per-session composer drafts/layouts to state.db.
-func (pg *Page) FlushPersistedState(ctx context.Context) error {
-	store := pg.ensureLivePersistenceStore()
-	if store == nil {
-		return nil
-	}
+type persistedWritePayload struct {
+	layoutWrites []repoLayoutWrite
+	envSnap      persistedProjectsStateEnvelope
+}
+
+func (pg *Page) buildPersistedWritePayload() persistedWritePayload {
 	curDraft := ""
 	if pg.ChatDraft != nil {
 		curDraft = pg.ChatDraft.Peek()
@@ -160,13 +148,7 @@ func (pg *Page) FlushPersistedState(ctx context.Context) error {
 		}
 	}
 
-	type repoLayoutWrite struct {
-		path string
-		raw  json.RawMessage
-	}
 	var layoutWrites []repoLayoutWrite
-
-	pg.mu.Lock()
 	if !pg.ActiveSessionUIKey.IsEmpty() {
 		pg.saveActiveSessionUILocked(curDraft)
 	}
@@ -239,33 +221,77 @@ func (pg *Page) FlushPersistedState(ctx context.Context) error {
 			}
 		}
 	}
-	pg.mu.Unlock()
+	return persistedWritePayload{layoutWrites: layoutWrites, envSnap: envSnap}
+}
 
-	for _, lw := range layoutWrites {
+func writePersistedStatePayload(ctx context.Context, store workspace.Persistence, payload persistedWritePayload) error {
+	for _, lw := range payload.layoutWrites {
 		if proj, err := store.AddProject(ctx, lw.path); err == nil {
 			_ = store.SetLayout(ctx, proj.ID, lw.raw)
 		}
 	}
-	rawEnv, err := json.Marshal(envSnap)
+	rawEnv, err := json.Marshal(payload.envSnap)
 	if err != nil {
 		return err
 	}
 	return store.SetSetting(ctx, persistedSessionUISettingKey, rawEnv)
 }
 
-func (pg *Page) loadPersistedProjectsState(ctx context.Context, s *state.App) {
+func (pg *Page) schedulePersistProjectsState(s *state.App) {
 	store := pg.ensureLivePersistenceStore()
 	if store == nil {
 		return
 	}
-	pg.mu.Lock()
-	if pg.persistLoaded {
-		pg.mu.Unlock()
+	if !platform.IsAppRunning() || !s.HasLiveWindow() {
+		_ = pg.FlushPersistedState(context.Background())
 		return
 	}
-	pg.persistLoaded = true
-	pg.mu.Unlock()
+	if pg.persistScheduled {
+		return
+	}
+	pg.persistScheduled = true
+	tg := pg.ensureTasksLocked()
 
+	tg.Go("projects-persist-state", func(ctx context.Context) {
+		timer := time.NewTimer(320 * time.Millisecond)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			pg.onMain(s, func() { pg.persistScheduled = false })
+			return
+		case <-timer.C:
+		}
+		payloadCh := make(chan persistedWritePayload, 1)
+		pg.onMain(s, func() {
+			pg.persistScheduled = false
+			payloadCh <- pg.buildPersistedWritePayload()
+		})
+		select {
+		case <-ctx.Done():
+			return
+		case payload := <-payloadCh:
+			_ = writePersistedStatePayload(ctx, store, payload)
+		}
+	})
+}
+
+// FlushPersistedState synchronously writes per-project layouts and per-session composer drafts/layouts to state.db.
+func (pg *Page) FlushPersistedState(ctx context.Context) error {
+	store := pg.ensureLivePersistenceStore()
+	if store == nil {
+		return nil
+	}
+	return writePersistedStatePayload(ctx, store, pg.buildPersistedWritePayload())
+}
+
+type persistedLoadResult struct {
+	valid        bool
+	savedLayouts map[string]workspace.Layout
+	envSnap      persistedProjectsStateEnvelope
+	hasEnv       bool
+}
+
+func readPersistedProjectsState(ctx context.Context, store workspace.Persistence) persistedLoadResult {
 	projects, _ := store.Projects(ctx)
 	savedLayouts := make(map[string]workspace.Layout, len(projects))
 	for _, p := range projects {
@@ -275,7 +301,6 @@ func (pg *Page) loadPersistedProjectsState(ctx context.Context, s *state.App) {
 			}
 		}
 	}
-
 	var envSnap persistedProjectsStateEnvelope
 	hasEnv := false
 	if raw, ok, err := store.Setting(ctx, persistedSessionUISettingKey); err == nil && ok && len(raw) > 0 {
@@ -283,12 +308,32 @@ func (pg *Page) loadPersistedProjectsState(ctx context.Context, s *state.App) {
 			hasEnv = true
 		}
 	}
+	return persistedLoadResult{
+		valid:        true,
+		savedLayouts: savedLayouts,
+		envSnap:      envSnap,
+		hasEnv:       hasEnv,
+	}
+}
+
+func (pg *Page) loadPersistedProjectsState(ctx context.Context, s *state.App) {
+	store := pg.ensureLivePersistenceStore()
+	if store == nil || pg.persistLoaded {
+		return
+	}
+	pg.persistLoaded = true
+	pg.applyLoadedPersistedState(s, readPersistedProjectsState(ctx, store))
+}
+
+func (pg *Page) applyLoadedPersistedState(s *state.App, loaded persistedLoadResult) {
+	savedLayouts := loaded.savedLayouts
+	envSnap := loaded.envSnap
+	hasEnv := loaded.hasEnv
 
 	var nextDraft, nextFile, restoredSID string
 	var sideW float32
 	hasRestore := false
 
-	pg.mu.Lock()
 	if len(savedLayouts) > 0 {
 		pg.savedLayoutsByPath = savedLayouts
 		for _, r := range pg.Repos {
@@ -421,32 +466,26 @@ func (pg *Page) loadPersistedProjectsState(ctx context.Context, s *state.App) {
 			hasRestore = true
 		}
 	}
-	key := pg.ActiveSessionUIKey
-	pg.mu.Unlock()
-	pg.restoreOnUI(s, key, func() {
-		if sideW > 0 && pg.SidebarWidth != nil && pg.SidebarWidth.Peek() != sideW {
-			pg.SidebarWidth.Set(sideW)
-		}
-		if hasRestore {
-			pg.notifySelectSession(restoredSID)
-			pg.applyRestoredSessionSignals(nextDraft, nextFile)
-		}
-	})
+	if sideW > 0 && pg.SidebarWidth != nil && pg.SidebarWidth.Peek() != sideW {
+		pg.SidebarWidth.Set(sideW)
+	}
+	if hasRestore {
+		pg.notifySelectSession(restoredSID)
+		pg.applyRestoredSessionSignals(nextDraft, nextFile)
+	}
+	_ = s
 }
 
-// Apply database and RPC results on the owning window. Loading can finish
-// after the user changes sessions or starts typing in an empty conversation.
+// restoreOnUI defers signal writes onto the next UI tick when running inside a render pass,
+// guarding against session switch or user typing before the deferred callback runs.
 func (pg *Page) restoreOnUI(s *state.App, key SessionUIKey, apply func()) {
-	if !s.HasLiveWindow() {
+	if s == nil || !s.HasLiveWindow() {
 		apply()
 		return
 	}
 	before := pg.ChatDraft.Peek()
 	s.UpdateOnMain(func() {
-		pg.mu.Lock()
-		current := pg.ActiveSessionUIKey == key
-		pg.mu.Unlock()
-		if current && pg.ChatDraft.Peek() == before {
+		if pg.ActiveSessionUIKey == key && pg.ChatDraft.Peek() == before {
 			apply()
 		}
 	})

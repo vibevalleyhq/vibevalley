@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/gui/components/chat"
+	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -124,10 +125,8 @@ func (pg *Page) runTurnEffects(
 	for _, eff := range effs {
 		switch eff.Kind {
 		case TurnEffClearComposer:
-			pg.mu.Lock()
 			pg.clearComposerForTargetLocked(repo, sessionID, targetKey)
 			stillActive := pg.ActiveSessionUIKey.IsEmpty() || pg.ActiveSessionUIKey == targetKey
-			pg.mu.Unlock()
 			if stillActive && pg.ChatDraft != nil {
 				pg.ChatDraft.Set("")
 			}
@@ -135,9 +134,7 @@ func (pg *Page) runTurnEffects(
 			pg.bumpDomains(s, DomainComposer)
 
 		case TurnEffPersistQueue:
-			pg.mu.Lock()
 			pg.markProjectsPersistDirtyLocked()
-			pg.mu.Unlock()
 			pg.schedulePersistProjectsState(s)
 			pg.bumpDomains(s, DomainComposer)
 
@@ -157,9 +154,7 @@ func (pg *Page) runTurnEffects(
 			if sessionID != "" && eff.OptID != "" {
 				markOptimisticUserMessageFailed(pg, sessionID, eff.OptID, eff.ErrText)
 			}
-			pg.mu.Lock()
 			pg.SessionStatusNotice = eff.ErrText
-			pg.mu.Unlock()
 			pg.bumpDomains(s, DomainFeed|DomainNav)
 
 		case TurnEffStopRPC:
@@ -169,18 +164,91 @@ func (pg *Page) runTurnEffects(
 
 		case TurnEffSendRPC:
 			prompt := eff.Prompt
-			if asyncSend && sessionID != "" {
-				targetRepo := repo
-				sid := sessionID
-				tKey := targetKey
-				pg.runBackgroundTask("chat-queue-drain-"+sid, func(context.Context) {
-					pg.execSendPromptRPC(s, targetRepo, sid, tKey, prompt)
-				})
+			if asyncSend && sessionID != "" && platform.IsAppRunning() && s != nil && s.HasLiveWindow() {
+				pg.execSendPromptAsync(s, repo, sessionID, targetKey, prompt)
 			} else {
 				pg.execSendPromptRPC(s, repo, sessionID, targetKey, prompt)
 			}
 		}
 	}
+}
+
+func buildSessionSendInput(sid, clean, sendKey string, attachments []string) protocol.SessionSendInput {
+	req := protocol.SessionSendInput{Id: sid, Text: clean, SendKey: &sendKey, InteractiveUI: true}
+	if len(attachments) > 0 {
+		atts := append([]string(nil), attachments...)
+		req.Attachments = &atts
+	}
+	var ctxFiles []protocol.SessionContextFile
+	for _, part := range chat.ExtractDraftParts(clean) {
+		if part.Kind == "file" && strings.TrimSpace(part.Label) != "" {
+			ctxFiles = append(ctxFiles, protocol.SessionContextFile{Path: strings.TrimSpace(part.Label)})
+		}
+	}
+	if len(ctxFiles) > 0 {
+		req.ContextFiles = &ctxFiles
+	}
+	return req
+}
+
+func (pg *Page) execSendPromptAsync(
+	s *state.App,
+	repo *RepoEntry,
+	sid string,
+	targetKey SessionUIKey,
+	prompt chat.QueuedPrompt,
+) {
+	clean := strings.TrimSpace(prompt.Text)
+	if repo == nil || (clean == "" && len(prompt.Attachments) == 0) || s == nil || s.Bridge == nil {
+		pg.execSendPromptRPC(s, repo, sid, targetKey, prompt)
+		return
+	}
+	if targetKey.IsEmpty() {
+		targetKey = SessionKey(sid)
+	}
+	sendKey := prompt.SendKey
+	if sendKey == "" {
+		sendKey = "send-" + rand.Text()
+	}
+	req := buildSessionSendInput(sid, clean, sendKey, prompt.Attachments)
+	optID := pushOptimisticUserMessage(pg, sid, sendKey, clean, prompt.Attachments)
+	_ = pg.stepTurnLocked(targetKey, TurnEvent{Kind: TurnEvBindOptimisticID, OptID: optID})
+	pg.bump(s)
+
+	pg.runBackgroundTask("chat-queue-drain-"+sid, func(context.Context) {
+		ctx, cancel := rpcTimeoutCtx()
+		_, err := s.Bridge.Call(ctx, protocol.OpSessionSend, req)
+		cancel()
+		pg.onMain(s, func() {
+			pg.finishSendPromptOnMain(s, repo, sid, targetKey, optID, err)
+		})
+	})
+}
+
+func (pg *Page) finishSendPromptOnMain(
+	s *state.App,
+	repo *RepoEntry,
+	sid string,
+	targetKey SessionUIKey,
+	optID string,
+	err error,
+) {
+	if err != nil {
+		reason := err.Error()
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || s.Disconnected() {
+			reason = locales.ProjectUnconfirmed()
+		}
+		failEffs := pg.stepTurnLocked(targetKey, TurnEvent{Kind: TurnEvSendFailed, ErrText: reason})
+		pg.runTurnEffects(s, repo, sid, targetKey, failEffs, false)
+		if reason == locales.ProjectUnconfirmed() {
+			pg.checkDelivery(s, sid, optID)
+		}
+		pg.bump(s)
+		return
+	}
+	okEffs := pg.stepTurnLocked(targetKey, TurnEvent{Kind: TurnEvSendSucceeded})
+	pg.runTurnEffects(s, repo, sid, targetKey, okEffs, false)
+	pg.bump(s)
 }
 
 func (pg *Page) execSendPromptRPC(
@@ -193,7 +261,6 @@ func (pg *Page) execSendPromptRPC(
 	clean := strings.TrimSpace(prompt.Text)
 	if repo == nil || (clean == "" && len(prompt.Attachments) == 0) {
 		if !targetKey.IsEmpty() {
-			pg.mu.Lock()
 			f := pg.TurnFacts[targetKey]
 			if f.InFlight == InFlightSending {
 				f.InFlight = InFlightNone
@@ -201,7 +268,6 @@ func (pg *Page) execSendPromptRPC(
 				f.InFlightOptID = ""
 				pg.TurnFacts[targetKey] = f
 			}
-			pg.mu.Unlock()
 		}
 		return
 	}
@@ -221,13 +287,11 @@ func (pg *Page) execSendPromptRPC(
 
 	if s == nil || s.Bridge == nil {
 		// Offline unit-test mode without live Bridge: clear InFlightSending cleanly.
-		pg.mu.Lock()
 		f := pg.TurnFacts[targetKey]
 		f.InFlight = InFlightNone
 		f.InFlightPrompt = nil
 		f.InFlightOptID = ""
 		pg.TurnFacts[targetKey] = f
-		pg.mu.Unlock()
 		pg.bump(s)
 		return
 	}
@@ -236,50 +300,16 @@ func (pg *Page) execSendPromptRPC(
 	if sendKey == "" {
 		sendKey = "send-" + rand.Text()
 	}
-	req := protocol.SessionSendInput{Id: sid, Text: clean, SendKey: &sendKey, InteractiveUI: true}
-	if len(prompt.Attachments) > 0 {
-		atts := append([]string(nil), prompt.Attachments...)
-		req.Attachments = &atts
-	}
-	var ctxFiles []protocol.SessionContextFile
-	for _, part := range chat.ExtractDraftParts(clean) {
-		if part.Kind == "file" && strings.TrimSpace(part.Label) != "" {
-			ctxFiles = append(ctxFiles, protocol.SessionContextFile{Path: strings.TrimSpace(part.Label)})
-		}
-	}
-	if len(ctxFiles) > 0 {
-		req.ContextFiles = &ctxFiles
-	}
+	req := buildSessionSendInput(sid, clean, sendKey, prompt.Attachments)
 
 	optID := pushOptimisticUserMessage(pg, sid, sendKey, clean, prompt.Attachments)
-	pg.mu.Lock()
 	_ = pg.stepTurnLocked(targetKey, TurnEvent{Kind: TurnEvBindOptimisticID, OptID: optID})
-	pg.mu.Unlock()
 	pg.bump(s)
 
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
-	if _, err := s.Bridge.CallRaw(ctx, protocol.EndpointSessionSend.Op(), req); err != nil {
-		reason := err.Error()
-		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || s.Disconnected() {
-			reason = locales.ProjectUnconfirmed()
-		}
-		pg.mu.Lock()
-		failEffs := pg.stepTurnLocked(targetKey, TurnEvent{Kind: TurnEvSendFailed, ErrText: reason})
-		pg.mu.Unlock()
-		pg.runTurnEffects(s, repo, sid, targetKey, failEffs, false)
-		if reason == locales.ProjectUnconfirmed() {
-			pg.checkDelivery(s, sid, optID)
-		}
-		pg.bump(s)
-		return
-	}
-
-	pg.mu.Lock()
-	okEffs := pg.stepTurnLocked(targetKey, TurnEvent{Kind: TurnEvSendSucceeded})
-	pg.mu.Unlock()
-	pg.runTurnEffects(s, repo, sid, targetKey, okEffs, false)
-	pg.bump(s)
+	_, err := s.Bridge.Call(ctx, protocol.OpSessionSend, req)
+	pg.finishSendPromptOnMain(s, repo, sid, targetKey, optID, err)
 }
 
 func (pg *Page) execStopSessionRPC(s *state.App, sessionID string) {
@@ -288,18 +318,15 @@ func (pg *Page) execStopSessionRPC(s *state.App, sessionID string) {
 	}
 	sessKey := SessionKey(sessionID)
 	if s == nil || s.Bridge == nil {
-		pg.mu.Lock()
 		targetRepo := pg.repoForSessionLocked(sessionID)
 		effs := pg.stepTurnLocked(sessKey, TurnEvent{Kind: TurnEvTurnSettled})
-		pg.mu.Unlock()
 		pg.runTurnEffects(s, targetRepo, sessionID, sessKey, effs, false)
 		pg.bump(s)
 		return
 	}
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
-	_, err := s.Bridge.CallRaw(ctx, protocol.EndpointSessionStop.Op(), protocol.SessionStopInput{Id: sessionID})
-	pg.mu.Lock()
+	err := s.Bridge.CallVoid(ctx, protocol.OpSessionStop, protocol.SessionStopInput{Id: sessionID})
 	var effs []TurnEffect
 	var targetRepo *RepoEntry
 	var hasRemainingQueue bool
@@ -312,9 +339,7 @@ func (pg *Page) execStopSessionRPC(s *state.App, sessionID string) {
 		effs = pg.stepTurnLocked(sessKey, TurnEvent{Kind: TurnEvTurnSettled})
 		hasRemainingQueue = pg.turnStateForKeyLocked(sessKey).Phase.IsBusy()
 	}
-	sameStream := pg.StreamSessionID == sessionID && !hasRemainingQueue
-	pg.mu.Unlock()
-	if sameStream {
+	if pg.StreamSessionID == sessionID && !hasRemainingQueue {
 		pg.stopStreamPoller()
 	}
 	pg.runTurnEffects(s, targetRepo, sessionID, sessKey, effs, true)

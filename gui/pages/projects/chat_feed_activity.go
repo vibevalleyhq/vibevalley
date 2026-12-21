@@ -148,14 +148,12 @@ func renderSubagentTranscriptCard(
 		Steps:          toChatChildSteps(steps),
 		Zh:             s != nil && s.Locale == protocol.LocaleZh,
 		OnClose: func() {
-			pg.mu.Lock()
 			pg.ActiveChildConvID = ""
 			if activeKey := pg.ActiveSessionUIKey; !activeKey.IsEmpty() {
 				if ui := pg.SessionUI[activeKey]; ui != nil {
 					ui.ActiveChildConvID = ""
 				}
 			}
-			pg.mu.Unlock()
 			pg.bumpDomains(s, DomainFeed)
 		},
 	})
@@ -226,13 +224,11 @@ func ChatPromptDock(p design.Palette, s *state.App, pg *Page) {
 			prompts = append(prompts, item)
 		}
 
-		pg.mu.Lock()
 		idx := max(0, pg.ActivePromptIndex)
 		if len(prompts) > 0 && idx >= len(prompts) {
 			idx = len(prompts) - 1
 			pg.ActivePromptIndex = idx
 		}
-		pg.mu.Unlock()
 
 		chat.PromptDock(p, chat.PromptDockProps{
 			Runtime:               opts.ActiveRuntime,
@@ -244,9 +240,7 @@ func ChatPromptDock(p design.Palette, s *state.App, pg *Page) {
 			Zh:                    s != nil && s.Locale == protocol.LocaleZh,
 			RegisterPermShortcuts: true,
 			OnSetActiveIndex: func(next int) {
-				pg.mu.Lock()
 				pg.ActivePromptIndex = next
-				pg.mu.Unlock()
 				pg.bumpDomains(s, DomainFeed)
 			},
 			OnAllowSafeBatch: func() {
@@ -259,18 +253,12 @@ func ChatPromptDock(p design.Palette, s *state.App, pg *Page) {
 				return pg.promptInputSignal(key)
 			},
 			PromptError: func(requestID string) string {
-				pg.mu.Lock()
-				defer pg.mu.Unlock()
 				return pg.PromptErrors[requestID]
 			},
 			IsDetailExpanded: func(requestID string) bool {
-				pg.mu.Lock()
-				defer pg.mu.Unlock()
 				return pg.ChatExpandedKeys["perm-detail:"+requestID]
 			},
 			IsDetailCopied: func(requestID string) bool {
-				pg.mu.Lock()
-				defer pg.mu.Unlock()
 				return pg.CopiedKeys["perm-copy:"+requestID]
 			},
 			OnToggleDetailExpand: func(requestID string) {
@@ -295,8 +283,6 @@ func ChatPromptDock(p design.Palette, s *state.App, pg *Page) {
 				return pg.respondPermissionRPC(s, opts.SessionID, req.RequestID, dec, revision)
 			},
 			InteractionChoices: func(requestID string) map[string]bool {
-				pg.mu.Lock()
-				defer pg.mu.Unlock()
 				if pg.InteractionChoices[requestID] == nil {
 					return nil
 				}

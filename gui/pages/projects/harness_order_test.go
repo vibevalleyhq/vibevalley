@@ -75,7 +75,6 @@ func TestSelectChatAgentClearsCrossRuntimeModelAndSwitchesSessionInPlace(t *test
 	agyModels := []protocol.ModelEntry{{Id: "gemini-2.5-pro", Name: "Gemini 2.5 Pro", IsDefault: true}}
 
 	st, sh, stub := newSeededProjectsHarness(t)
-	st.mu.Lock()
 	st.Runtimes = []protocol.RuntimeInfo{
 		{Id: "antigravity", Preset: protocol.RuntimePreset{Label: "Antigravity"}, Installation: avail, Settings: protocol.RuntimeSettings{Enabled: true}, Models: &agyModels},
 		{Id: "codex", Preset: protocol.RuntimePreset{Label: "Codex"}, Installation: avail, Settings: protocol.RuntimeSettings{Enabled: true}, Models: nil},
@@ -91,7 +90,6 @@ func TestSelectChatAgentClearsCrossRuntimeModelAndSwitchesSessionInPlace(t *test
 	st.SessionEvents["sess-agy-history"] = []protocol.SessionEvent{
 		protocol.NewSessionEvent(1, 1, 1000, protocol.SessionEventTypeUserMessage, "hello"),
 	}
-	st.mu.Unlock()
 
 	var recordedConfigs []protocol.SessionSetConfigInput
 	stub.callFn = func(op string, raw json.RawMessage) (bridge.CallReply, error) {
@@ -125,12 +123,10 @@ func TestSelectChatAgentClearsCrossRuntimeModelAndSwitchesSessionInPlace(t *test
 
 	// 2. While a turn is actively running, runtime switch attempts must be ignored cleanly.
 	codexModels := []protocol.ModelEntry{{Id: "gpt-6.3-astra", Name: "GPT-6.3 Astra", IsDefault: true}}
-	st.mu.Lock()
 	st.Runtimes[1].Models = &codexModels
 	st.ActiveModel = "gpt-6.3-astra"
 	st.ensureTurnFactsMapLocked()
 	st.TurnFacts[SessionKey("sess-agy-history")] = SessionTurnFacts{EventWorking: true}
-	st.mu.Unlock()
 
 	st.selectChatAgent(sh, "antigravity", "antigravity")
 	if st.ActiveRuntime != "codex" || repo.Layout.Sessions[0].Runtime != "codex" {
@@ -141,9 +137,7 @@ func TestSelectChatAgentClearsCrossRuntimeModelAndSwitchesSessionInPlace(t *test
 	}
 
 	// 3. If session.setConfig fails on the server, optimistic runtime/model/tab mutations must roll back.
-	st.mu.Lock()
 	st.TurnFacts[SessionKey("sess-agy-history")] = SessionTurnFacts{}
-	st.mu.Unlock()
 	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
 		if op == protocol.EndpointSessionSetConfig.Op() {
 			return bridge.CallReply{}, errors.New("runtime refused")

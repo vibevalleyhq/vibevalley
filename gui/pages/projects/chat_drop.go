@@ -302,9 +302,7 @@ func (pg *Page) HandleChatDroppedPaths(s *state.App, paths []string) {
 		return
 	}
 
-	pg.mu.Lock()
 	workspaceRoot, targetKey := pg.activeDropWorkspaceTargetLocked()
-	pg.mu.Unlock()
 	zh := s != nil && s.Locale == protocol.LocaleZh
 
 	runWork := func(ctx context.Context) {
@@ -314,9 +312,6 @@ func (pg *Page) HandleChatDroppedPaths(s *state.App, paths []string) {
 			largeNames []string
 			firstErr   string
 		)
-		type uploadResp struct {
-			ID string `json:"id"`
-		}
 
 		for _, rawPath := range deduped {
 			if ctx.Err() != nil {
@@ -357,7 +352,7 @@ func (pg *Page) HandleChatDroppedPaths(s *state.App, paths []string) {
 				}
 				mimeType := detectDroppedMimeType(plan.Name, raw)
 				rpcCtx, cancel := rpcTimeoutCtx()
-				att, callErr := state.CallRPC[uploadResp](rpcCtx, s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
+				att, callErr := s.Bridge.Call(rpcCtx, protocol.OpAttachmentCreate, protocol.AttachmentUpload{
 					Name: plan.Name,
 					Type: mimeType,
 					Data: base64.StdEncoding.EncodeToString(raw),
@@ -369,9 +364,9 @@ func (pg *Page) HandleChatDroppedPaths(s *state.App, paths []string) {
 					}
 					continue
 				}
-				if att.ID != "" {
+				if att.Id != "" {
 					uploaded = append(uploaded, uploadedDropAttachment{
-						id:       att.ID,
+						id:       att.Id,
 						name:     plan.Name,
 						mimeType: mimeType,
 						raw:      raw,
@@ -414,7 +409,6 @@ func (pg *Page) applyDroppedResultsOnMain(
 		return
 	}
 
-	pg.mu.Lock()
 	activeKey := pg.ActiveSessionUIKey
 	if activeKey.IsEmpty() {
 		activeKey = pg.activeSessionKeyLocked()
@@ -470,7 +464,6 @@ func (pg *Page) applyDroppedResultsOnMain(
 	if len(tokens) > 0 {
 		pg.ux.CompactedSessionID = ""
 	}
-	pg.mu.Unlock()
 
 	if isCurrentTarget && len(tokens) > 0 {
 		nextDraft := chat.AppendPathMentions(pg.ChatDraft.Peek(), tokens)

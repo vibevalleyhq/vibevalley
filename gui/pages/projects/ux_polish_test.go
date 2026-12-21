@@ -119,18 +119,14 @@ func TestProjectsUXProgressiveShortcutHint(t *testing.T) {
 		t.Fatalf("expected full text hint (no icon button) before 5 sent messages")
 	}
 
-	pg.mu.Lock()
 	pg.ux.SentMessageCount = 5
-	pg.mu.Unlock()
 	pg.bump(s)
 	tester.Frame()
 	if err := tester.Click("chat-composer-shortcut-hint"); err != nil {
 		t.Fatalf("expected compact shortcut hint icon button after 5 sent messages: %v", err)
 	}
 	tester.Frame()
-	pg.mu.Lock()
 	opened := pg.ux.ShortcutHintOpen
-	pg.mu.Unlock()
 	if !opened {
 		t.Fatalf("expected clicking shortcut hint icon to toggle expanded hint")
 	}
@@ -140,22 +136,18 @@ func TestProjectsUXHistoryRecallAndDoubleEscStop(t *testing.T) {
 	// #038: Local prompt history recall immediately after sending
 	s, pg := newUXTestShellAndPage(t)
 	repo := BuildRepoEntry("demo", t.TempDir(), nil, nil)
-	pg.mu.Lock()
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
 	pg.recordLocalPromptHistoryLocked(repo, "s-1", "first prompt")
 	pg.recordLocalPromptHistoryLocked(repo, "s-1", "second prompt")
 	hist := pg.collectSessionPromptHistoryLocked(repo, "s-1")
-	pg.mu.Unlock()
 	if len(hist) != 2 || hist[0] != "first prompt" || hist[1] != "second prompt" {
 		t.Fatalf("unexpected prompt history: %v", hist)
 	}
 
 	// #039: Double-Esc arming & stop while working
-	pg.mu.Lock()
 	repo.Layout.OpenChatSession("s-1", "antigravity", repo.Path, new("Work"))
 	_ = pg.stepTurnLocked(SessionKey("s-1"), TurnEvent{Kind: TurnEvSyncServerFacts, EventWork: true, LiveActive: true, HasEvents: true})
-	pg.mu.Unlock()
 	if !pg.handleComposerEscapeStop(s) {
 		t.Fatalf("first Esc while working should arm stop confirmation")
 	}
@@ -178,10 +170,8 @@ func TestProjectsUXSessionSwitchOptimisticAndArchiveUndo(t *testing.T) {
 	repo := BuildRepoEntry("demo", dir, nil, nil)
 	repo.Layout.OpenChatSession("sess-a", "antigravity", dir, new("Alpha"))
 	repo.Layout.OpenChatSession("sess-b", "antigravity", dir, new("Beta"))
-	pg.mu.Lock()
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
-	pg.mu.Unlock()
 
 	// Set draft on sess-b and cycle back to sess-a (#045), then verify draft restores on return.
 	pg.ChatDraft.Set("unfinished draft on beta")
@@ -211,9 +201,7 @@ func TestProjectsUXSessionSwitchOptimisticAndArchiveUndo(t *testing.T) {
 	}
 
 	// #066: Archive session with 5s Undo toast restores original session & events
-	pg.mu.Lock()
 	pg.SessionEvents["sess-b"] = []protocol.SessionEvent{{Seq: 1, Type: protocol.SessionEventTypeUserMessage, Text: "keep me"}}
-	pg.mu.Unlock()
 
 	pg.archiveSessionWithUndo(s, repo, "sess-b", "sess-b")
 	if _, ok := repo.Layout.FindChatBySessionID("sess-b"); ok {
@@ -229,9 +217,7 @@ func TestProjectsUXSessionSwitchOptimisticAndArchiveUndo(t *testing.T) {
 	if _, ok := repo.Layout.FindChatBySessionID("sess-b"); !ok {
 		t.Fatalf("expected sess-b to be restored after clicking Undo toast")
 	}
-	pg.mu.Lock()
 	restoredEvents := len(pg.SessionEvents["sess-b"])
-	pg.mu.Unlock()
 	if restoredEvents != 1 {
 		t.Fatalf("expected restored session to retain its events, got %d", restoredEvents)
 	}
@@ -241,10 +227,8 @@ func TestProjectsUXClearDraftUndo(t *testing.T) {
 	// #065: Clearing a draft via /clear or clear button provides one-step Undo toast
 	s, pg := newUXTestShellAndPage(t)
 	pg.ChatDraft.Set("a very long prompt that should not be lost forever")
-	pg.mu.Lock()
 	pg.PendingAttachments = []string{"att-1"}
 	pg.PendingAttachNames = []string{"spec.md"}
-	pg.mu.Unlock()
 
 	pg.clearDraftWithUndo(s, nil)
 	if got := pg.ChatDraft.Peek(); got != "" {
@@ -260,9 +244,7 @@ func TestProjectsUXClearDraftUndo(t *testing.T) {
 	if got := pg.ChatDraft.Peek(); got != "a very long prompt that should not be lost forever" {
 		t.Fatalf("expected draft restored by Undo, got %q", got)
 	}
-	pg.mu.Lock()
 	attLen := len(pg.PendingAttachments)
-	pg.mu.Unlock()
 	if attLen != 1 {
 		t.Fatalf("expected pending attachments restored by Undo, got %d", attLen)
 	}
@@ -282,10 +264,8 @@ func TestProjectsUXChangesGroupsOptimisticStageDiscardUndo(t *testing.T) {
 		t.Fatalf("write notes.txt: %v", err)
 	}
 	repo := BuildRepoEntry("demo", dir, nil, nil)
-	pg.mu.Lock()
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
-	pg.mu.Unlock()
 
 	staged, unstaged, untracked := partitionGitChanges(repo.Changes)
 	if len(staged) != 0 || len(unstaged) != 1 || len(untracked) != 1 {
@@ -388,7 +368,6 @@ func TestProjectsUXFileLineHighlightAndTerminalErrorExtract(t *testing.T) {
 	if afterRev-beforeRev != 1 {
 		t.Fatalf("expected single DomainRightHub refresh on file open, got delta=%d", afterRev-beforeRev)
 	}
-	pg.mu.Lock()
 	focusPath, focusLine := pg.ux.FileFocusPath, pg.ux.FileFocusLine
 	var opened *RightOpenFile
 	for i := range pg.OpenFiles {
@@ -398,7 +377,6 @@ func TestProjectsUXFileLineHighlightAndTerminalErrorExtract(t *testing.T) {
 			break
 		}
 	}
-	pg.mu.Unlock()
 	if focusPath != "big.go" || focusLine != 25 || opened == nil {
 		t.Fatalf("expected file focus target on big.go:25, got path=%q line=%d opened=%v", focusPath, focusLine, opened)
 	}

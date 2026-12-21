@@ -94,7 +94,6 @@ func TestChatUIHeterogeneousCrewCardSteerStopInspectAndReportReceipt(t *testing.
 		repo.Layout.Activate(tab)
 	}
 
-	pg.mu.Lock()
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
 	pg.SessionEventsLoaded["sess-crew"] = true
@@ -156,7 +155,6 @@ func TestChatUIHeterogeneousCrewCardSteerStopInspectAndReportReceipt(t *testing.
 		},
 	}
 	pg.restoreSessionUILocked(SessionKey("sess-crew"), "antigravity")
-	pg.mu.Unlock()
 
 	tt := myui.NewTester(func() {
 		myui.Box().

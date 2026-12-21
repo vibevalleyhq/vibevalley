@@ -3,7 +3,6 @@ package projects
 import (
 	"context"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -39,6 +38,7 @@ func repoTargetDirLocked(repo *RepoEntry) string {
 func (pg *Page) ensureRepoServiceLocked(s *state.App) *workspace.RepoWatchService[repoDiskSnapshot] {
 	if s != nil {
 		pg.repoSvcShell = s
+		pg.repoSvcShellAtom.Store(s)
 	}
 	if pg.repoSvc != nil {
 		return pg.repoSvc
@@ -57,15 +57,15 @@ func (pg *Page) ensureRepoServiceLocked(s *state.App) *workspace.RepoWatchServic
 
 func (pg *Page) inspectWorkspaceDir(canonicalDir string) repoDiskSnapshot {
 	gitSnap := inspectRealGitRepo(canonicalDir)
-
-	pg.mu.Lock()
 	var expanded map[string]bool
-	if active := pg.activeRepoLocked(); active != nil && workspace.CanonicalRepoDir(repoTargetDirLocked(active)) == canonicalDir && len(pg.ExpandedTreeDirs) > 0 {
-		expanded = make(map[string]bool, len(pg.ExpandedTreeDirs))
-		maps.Copy(expanded, pg.ExpandedTreeDirs)
+	if raw, ok := pg.expandedDirsByDir.Load(canonicalDir); ok {
+		if dirs, ok := raw.([]string); ok && len(dirs) > 0 {
+			expanded = make(map[string]bool, len(dirs))
+			for _, d := range dirs {
+				expanded[d] = true
+			}
+		}
 	}
-	pg.mu.Unlock()
-
 	tree, loadedDirs := scanRealRepoFileTree(canonicalDir, expanded)
 	return repoDiskSnapshot{
 		Dir:        canonicalDir,
@@ -76,13 +76,10 @@ func (pg *Page) inspectWorkspaceDir(canonicalDir string) repoDiskSnapshot {
 }
 
 func (pg *Page) applyRepoDiskSnapshot(canonicalDir string, snap repoDiskSnapshot) {
-	tree := snap.Tree
-	loadedDirs := snap.LoadedDirs
-
-	// If the user expanded additional folders while the scan was in flight,
-	// hydrate those too before swapping repo.Tree so open folders never go blank.
-	for {
-		pg.mu.Lock()
+	sh := pg.repoSvcShellAtom.Load()
+	apply := func() {
+		tree := snap.Tree
+		loadedDirs := snap.LoadedDirs
 		var missing []string
 		if active := pg.activeRepoLocked(); active != nil && workspace.CanonicalRepoDir(repoTargetDirLocked(active)) == canonicalDir {
 			for dir, isExp := range pg.ExpandedTreeDirs {
@@ -91,31 +88,33 @@ func (pg *Page) applyRepoDiskSnapshot(canonicalDir string, snap repoDiskSnapshot
 				}
 			}
 		}
-		if len(missing) == 0 {
-			var pendingDiff *pendingDiffLoad
-			var matched bool
-			for _, repo := range pg.Repos {
-				if workspace.CanonicalRepoDir(repoTargetDirLocked(repo)) != canonicalDir {
-					continue
-				}
-				matched = true
-				applySnapshotToRepoLocked(repo, snap.Git, tree, loadedDirs)
-				if repo.ID == pg.ActiveRepoID {
-					pendingDiff = pg.syncActiveRepoSelectionLocked(repo)
-				}
-			}
-			sh := pg.repoSvcShell
-			pg.mu.Unlock()
-			pg.applyPendingDiffLoad(pendingDiff)
-			if matched && sh != nil {
-				pg.wakeDomainsFromBackground(sh, DomainRightHub)
-			}
-			return
+		if len(missing) > 0 {
+			tree, loadedDirs = hydrateTreeDirs(canonicalDir, tree, loadedDirs, missing)
 		}
-		pg.mu.Unlock()
-
-		tree, loadedDirs = hydrateTreeDirs(canonicalDir, tree, loadedDirs, missing)
+		var pendingDiff *pendingDiffLoad
+		var matched bool
+		for _, repo := range pg.Repos {
+			if workspace.CanonicalRepoDir(repoTargetDirLocked(repo)) != canonicalDir {
+				continue
+			}
+			matched = true
+			applySnapshotToRepoLocked(repo, snap.Git, tree, loadedDirs)
+			if repo.ID == pg.ActiveRepoID {
+				pendingDiff = pg.syncActiveRepoSelectionLocked(repo)
+			}
+		}
+		if pendingDiff != nil {
+			if !platform.IsAppRunning() || sh == nil || !sh.HasLiveWindow() {
+				pg.applyPendingDiffLoad(pendingDiff)
+			} else {
+				pg.loadPendingDiffAsync(sh, pendingDiff)
+			}
+		}
+		if matched && sh != nil {
+			pg.bumpDomains(sh, DomainRightHub)
+		}
 	}
+	pg.onMain(sh, apply)
 }
 
 func applySnapshotToRepoLocked(repo *RepoEntry, gitSnap projectGitSnapshot, tree []design.TreeItemNode, loadedDirs map[string]bool) {
@@ -144,7 +143,6 @@ func (pg *Page) focusWorkspaceRepo(s *state.App, repo *RepoEntry) {
 	if pg == nil {
 		return
 	}
-	pg.mu.Lock()
 	targetDir := repoTargetDirLocked(repo)
 	if targetDir == "" {
 		if repo != nil {
@@ -152,22 +150,19 @@ func (pg *Page) focusWorkspaceRepo(s *state.App, repo *RepoEntry) {
 			repo.GitLoaded = true
 			repo.TreeLoaded = true
 		}
-		svc := pg.repoSvc
-		pg.mu.Unlock()
-		if svc != nil {
-			svc.Focus("")
+		if pg.repoSvc != nil {
+			pg.repoSvc.Focus("")
 		}
 		return
 	}
+	pg.syncExpandedDirsCacheForRepo(repo)
 	svc := pg.ensureRepoServiceLocked(s)
-	pg.mu.Unlock()
 
 	snap, hit := svc.Focus(targetDir)
 	if !hit {
 		return
 	}
 	canonical := workspace.CanonicalRepoDir(targetDir)
-	pg.mu.Lock()
 	var pendingDiff *pendingDiffLoad
 	if repo != nil && workspace.CanonicalRepoDir(repoTargetDirLocked(repo)) == canonical && !repo.GitLoaded {
 		applySnapshotToRepoLocked(repo, snap.Git, snap.Tree, snap.LoadedDirs)
@@ -175,61 +170,44 @@ func (pg *Page) focusWorkspaceRepo(s *state.App, repo *RepoEntry) {
 			pendingDiff = pg.syncActiveRepoSelectionLocked(repo)
 		}
 	}
-	pg.mu.Unlock()
 	pg.applyPendingDiffLoad(pendingDiff)
 }
 
 // RefreshFocusedWorkspace triggers a single-flight refresh of the currently focused
 // workspace directory (e.g. when the desktop window regains focus).
 func (pg *Page) RefreshFocusedWorkspace() {
-	if pg == nil {
+	if pg == nil || pg.repoSvc == nil {
 		return
 	}
-	pg.mu.Lock()
-	svc := pg.repoSvc
-	pg.mu.Unlock()
-	if svc != nil {
-		svc.RefreshFocused()
-	}
+	pg.repoSvc.RefreshFocused()
 }
 
 // FocusedRepoDir returns the canonical directory currently watched by RepoWatchService.
 func (pg *Page) FocusedRepoDir() string {
-	if pg == nil {
+	if pg == nil || pg.repoSvc == nil {
 		return ""
 	}
-	pg.mu.Lock()
-	svc := pg.repoSvc
-	pg.mu.Unlock()
-	if svc == nil {
-		return ""
-	}
-	return svc.FocusedDir()
+	return pg.repoSvc.FocusedDir()
 }
 
 func (pg *Page) refreshRepoDiskState(repo *RepoEntry) {
 	if repo == nil {
 		return
 	}
-	pg.mu.Lock()
 	targetDir := repoTargetDirLocked(repo)
 	if targetDir == "" {
 		repo.IsGit = false
 		repo.GitLoaded = true
 		repo.TreeLoaded = true
-		pg.mu.Unlock()
 		return
 	}
-	pg.mu.Unlock()
+	pg.syncExpandedDirsCacheForRepo(repo)
 	canonical := workspace.CanonicalRepoDir(targetDir)
 	snap := pg.inspectWorkspaceDir(canonical)
 	pg.applyRepoDiskSnapshot(canonical, snap)
-	pg.mu.Lock()
-	inList := slices.Contains(pg.Repos, repo)
-	if !inList {
+	if !slices.Contains(pg.Repos, repo) {
 		applySnapshotToRepoLocked(repo, snap.Git, snap.Tree, snap.LoadedDirs)
 	}
-	pg.mu.Unlock()
 }
 
 type pendingDiffLoad struct {
@@ -278,21 +256,39 @@ func (pg *Page) syncActiveRepoSelectionLocked(repo *RepoEntry) *pendingDiffLoad 
 	return nil
 }
 
-// applyPendingDiffLoad runs loadRealGitFileDiff without holding pg.mu and commits
-// the result only if the active repo & diff selection still match.
+// applyPendingDiffLoad runs loadRealGitFileDiff and commits the result only if the active repo
+// & diff selection still match.
 func (pg *Page) applyPendingDiffLoad(pending *pendingDiffLoad) {
 	if pending == nil {
 		return
 	}
 	oldText, newText := gitFileDiffLoader(pending.wt, pending.change)
-	pg.mu.Lock()
+	pg.commitPendingDiffLoad(pending, oldText, newText)
+}
+
+func (pg *Page) commitPendingDiffLoad(pending *pendingDiffLoad, oldText, newText string) {
+	if pending == nil {
+		return
+	}
 	if pg.ActiveRepoID == pending.repoID &&
 		pg.SelectedDiffPath == pending.change.Path &&
 		pg.SelectedDiffStaged == pending.change.Staged {
 		pg.DiffOldText = oldText
 		pg.DiffNewText = newText
 	}
-	pg.mu.Unlock()
+}
+
+func (pg *Page) loadPendingDiffAsync(s *state.App, pending *pendingDiffLoad) {
+	if pending == nil {
+		return
+	}
+	pg.runBackgroundTask("projects-diff-"+pending.change.Path, func(context.Context) {
+		oldText, newText := gitFileDiffLoader(pending.wt, pending.change)
+		pg.onMain(s, func() {
+			pg.commitPendingDiffLoad(pending, oldText, newText)
+			pg.bumpDomains(s, DomainRightHub)
+		})
+	})
 }
 
 func scanRealRepoFileTree(rootPath string, expandedDirs map[string]bool) ([]design.TreeItemNode, map[string]bool) {
@@ -420,24 +416,22 @@ func (pg *Page) toggleTreeDir(s *state.App, repo *RepoEntry, dirID string) {
 	if repo == nil || dirID == "" {
 		return
 	}
-	pg.mu.Lock()
 	if pg.ExpandedTreeDirs[dirID] {
 		delete(pg.ExpandedTreeDirs, dirID)
-		pg.mu.Unlock()
+		pg.syncExpandedDirsCacheForRepo(repo)
 		pg.bump(s)
 		return
 	}
 	pg.ExpandedTreeDirs[dirID] = true
+	pg.syncExpandedDirsCacheForRepo(repo)
 	needLoad := !repo.TreeLoadedDirs[dirID]
 	wt := repo.ActiveWorktree
 	if wt == "" {
 		wt = repo.Path
 	}
-	pg.mu.Unlock()
 
 	if needLoad && wt != "" {
 		children := scanRepoDirChildren(wt, dirID)
-		pg.mu.Lock()
 		curWT := repo.ActiveWorktree
 		if curWT == "" {
 			curWT = repo.Path
@@ -449,7 +443,6 @@ func (pg *Page) toggleTreeDir(s *state.App, repo *RepoEntry, dirID string) {
 			}
 			repo.TreeLoadedDirs[dirID] = true
 		}
-		pg.mu.Unlock()
 	}
 	pg.bump(s)
 }
@@ -459,7 +452,6 @@ func (pg *Page) selectRepo(s *state.App, repo *RepoEntry) {
 		return
 	}
 	var sessionKey, sid, rt, cwd string
-	pg.mu.Lock()
 	pg.ExpandedRepos[repo.ID] = true
 	pg.SelectedCommitHash = ""
 	pg.SelectedCommitDiff = ""
@@ -469,13 +461,13 @@ func (pg *Page) selectRepo(s *state.App, repo *RepoEntry) {
 	pg.PRNotice = ""
 	pg.BranchNotice = ""
 	clear(pg.ExpandedTreeDirs)
+	pg.syncExpandedDirsCacheForRepo(repo)
 	if sess := repo.Layout.ActiveSessionPtr(); sess != nil {
 		sessionKey = sess.Key()
 		sid = sess.SessionID()
 		rt = sess.Runtime
 		cwd = sess.CWD()
 	}
-	pg.mu.Unlock()
 	pg.activateSession(s, repo, sessionKey, sid, cwd, rt, true)
 }
 
@@ -500,9 +492,7 @@ func (pg *Page) loadedMountTargetLocked(path, name string) (existing *RepoEntry,
 func (pg *Page) mountRepoPath(s *state.App, rawPath string) {
 	clean := strings.TrimSpace(rawPath)
 	if clean == "" {
-		pg.mu.Lock()
 		pg.MountError = locales.ProjectsPleaseEnterALocal()
-		pg.mu.Unlock()
 		pg.bump(s)
 		return
 	}
@@ -513,21 +503,17 @@ func (pg *Page) mountRepoPath(s *state.App, rawPath string) {
 	}
 	info, err := os.Stat(clean)
 	if err != nil || !info.IsDir() {
-		pg.mu.Lock()
 		pg.MountError = locales.ProjectsDirectoryNotFound() + clean
-		pg.mu.Unlock()
 		pg.bump(s)
 		return
 	}
 
 	name := filepath.Base(clean)
-	pg.mu.Lock()
 	existing, nameTaken := pg.loadedMountTargetLocked(clean, name)
 	if existing != nil {
 		active := pg.ActiveRepoID == existing.ID
 		pg.ExpandedRepos[existing.ID] = true
 		pg.MountError = ""
-		pg.mu.Unlock()
 		if !active {
 			pg.selectRepo(s, existing)
 		}
@@ -536,42 +522,29 @@ func (pg *Page) mountRepoPath(s *state.App, rawPath string) {
 	}
 	if nameTaken {
 		pg.MountError = locales.ProjectsRepoNameInUse()
-		pg.mu.Unlock()
 		pg.bump(s)
 		return
 	}
-	pg.mu.Unlock()
 
 	if s != nil && s.Bridge != nil {
 		ctx, cancel := rpcTimeoutCtx()
 		defer cancel()
-		if _, err := s.Bridge.CallRaw(ctx, protocol.EndpointRepoValidate.Op(), protocol.NewRepo{Name: name}); err != nil {
-			pg.mu.Lock()
+		if _, err := s.Bridge.Call(ctx, protocol.OpRepoValidate, protocol.NewRepo{Name: name}); err != nil {
 			pg.MountError = err.Error()
-			pg.mu.Unlock()
 			s.NotifyError(locales.ProjectsMountLocalRepo(), err)
 			pg.bump(s)
 			return
 		}
-		if _, err := s.Bridge.CallRaw(ctx, protocol.EndpointRepoMount.Op(), protocol.MountRepo{Path: clean, Name: new(name)}); err != nil {
-			pg.mu.Lock()
+		if _, err := s.Bridge.Call(ctx, protocol.OpRepoMount, protocol.MountRepo{Path: clean, Name: new(name)}); err != nil {
 			pg.MountError = err.Error()
-			pg.mu.Unlock()
 			s.NotifyError(locales.ProjectsMountLocalRepo(), err)
 			pg.bump(s)
 			return
-		}
-		if s.Store != nil && s.Store.Catalog != nil {
-			s.Store.Catalog.Invalidate(state.CatalogRepos)
 		}
 	}
 
-	var sessions []protocol.SessionView
-	if s != nil && s.Bridge != nil {
-		sessions = s.Bridge.Sessions().Sessions
-	}
+	sessions := sessionsSliceOf(s).Sessions
 	entry := BuildRepoEntry(name, clean, nil, sessions)
-	pg.mu.Lock()
 	if !pg.attachRepositoryLocked(entry) {
 		pg.Repos = append(pg.Repos, entry)
 	}
@@ -579,7 +552,6 @@ func (pg *Page) mountRepoPath(s *state.App, rawPath string) {
 	pg.ExpandedRepos[entry.ID] = true
 	pg.MountError = ""
 	pendingDiff := pg.syncActiveRepoSelectionLocked(entry)
-	pg.mu.Unlock()
 	pg.applyPendingDiffLoad(pendingDiff)
 	pg.focusWorkspaceRepo(s, entry)
 	pg.finishMount(s)
@@ -593,18 +565,20 @@ func (pg *Page) finishMount(s *state.App) {
 	pg.bump(s)
 }
 
-func (pg *Page) openWorkspaceSessionRPC(s *state.App, repo *RepoEntry, expectedKey SessionUIKey) string {
-	if repo == nil {
-		return ""
+type openWorkspacePlan struct {
+	req         protocol.SessionOpenWorkspaceInput
+	pendingKey  SessionUIKey
+	requestedRT string
+	wt          string
+}
+
+func (pg *Page) prepareOpenWorkspacePlan(repo *RepoEntry, expectedKey SessionUIKey) (openWorkspacePlan, bool) {
+	if repo == nil || pg.activeSessionKeyLocked() != expectedKey || pg.activeRepoLocked() != repo {
+		return openWorkspacePlan{}, false
 	}
 	curDraft := ""
 	if pg.ChatDraft != nil {
 		curDraft = pg.ChatDraft.Peek()
-	}
-	pg.mu.Lock()
-	if pg.activeSessionKeyLocked() != expectedKey || pg.activeRepoLocked() != repo {
-		pg.mu.Unlock()
-		return ""
 	}
 	pg.saveActiveSessionUILocked(curDraft)
 	pendingKey := expectedKey
@@ -648,9 +622,7 @@ func (pg *Page) openWorkspaceSessionRPC(s *state.App, repo *RepoEntry, expectedK
 	if len(attachedRepos) == 0 && !repo.IsLogical && repo.Path != "" && repo.Name != "" {
 		attachedRepos = []string{repo.Name}
 	}
-	requestedRT := rt
 	machineID := pg.activeMachineIDLocked()
-	pg.mu.Unlock()
 
 	req := protocol.SessionOpenWorkspaceInput{
 		Runtime:        rt,
@@ -676,46 +648,48 @@ func (pg *Page) openWorkspaceSessionRPC(s *state.App, repo *RepoEntry, expectedK
 	if effort != "" {
 		req.Effort = new(effort)
 	}
-	var openedID string
-	var openedTitle string
-	var openedSW *protocol.SessionWorkspace
-	if s != nil && s.Bridge != nil {
-		ctx, cancel := rpcTimeoutCtx()
-		defer cancel()
-		if sw, err := state.CallRPC[protocol.SessionWorkspace](ctx, s, protocol.EndpointSessionOpenWorkspace, req); err == nil && string(sw.Id) != "" {
-			openedSW = &sw
-			openedID = string(sw.Id)
-			if sw.Title != nil && *sw.Title != "" {
-				openedTitle = *sw.Title
-			}
+	return openWorkspacePlan{req: req, pendingKey: pendingKey, requestedRT: rt, wt: wt}, true
+}
+
+func callOpenWorkspaceRPC(s *state.App, req protocol.SessionOpenWorkspaceInput) *protocol.SessionWorkspace {
+	if s == nil || s.Bridge == nil {
+		return nil
+	}
+	ctx, cancel := rpcTimeoutCtx()
+	defer cancel()
+	if sw, err := s.Bridge.Call(ctx, protocol.OpSessionOpenWorkspace, req); err == nil && string(sw.Id) != "" {
+		return &sw
+	}
+	return nil
+}
+
+func (pg *Page) commitOpenedWorkspace(s *state.App, repo *RepoEntry, expectedKey SessionUIKey, plan openWorkspacePlan, openedSW *protocol.SessionWorkspace) string {
+	var openedID, openedTitle string
+	if openedSW != nil {
+		openedID = string(openedSW.Id)
+		if openedSW.Title != nil && *openedSW.Title != "" {
+			openedTitle = *openedSW.Title
 		}
 	}
-
-	pg.mu.Lock()
-	// A different workspace, tab, or user-selected runtime may have become active while the RPC was in flight.
-	staleRuntime := pg.UserPickedRuntime && pg.ActiveRuntime != "" && requestedRT != "" && !sameRuntimeID(pg.ActiveRuntime, requestedRT)
+	staleRuntime := pg.UserPickedRuntime && pg.ActiveRuntime != "" && plan.requestedRT != "" && !sameRuntimeID(pg.ActiveRuntime, plan.requestedRT)
 	if pg.activeSessionKeyLocked() != expectedKey || pg.activeRepoLocked() != repo || staleRuntime {
-		var tg *kitcore.TaskGroup
 		if staleRuntime && strings.TrimSpace(openedID) != "" && s != nil && s.Bridge != nil {
-			tg = pg.ensureTasksLocked()
-		}
-		pg.mu.Unlock()
-		if tg != nil {
+			var tg *kitcore.TaskGroup = pg.ensureTasksLocked()
 			tg.Go("close-stale-open-"+openedID, func(_ context.Context) {
 				rpcCtx, cancel := rpcTimeoutCtx()
 				defer cancel()
-				_, _ = s.Bridge.CallRaw(rpcCtx, protocol.EndpointSessionCloseWorkspace.Op(), protocol.SessionCloseWorkspaceInput{Id: openedID})
+				_ = s.Bridge.CallVoid(rpcCtx, protocol.OpSessionCloseWorkspace, protocol.SessionCloseWorkspaceInput{Id: openedID})
 			})
 		}
 		return ""
 	}
 	if strings.TrimSpace(openedID) == "" {
 		pg.SessionStatusNotice = locales.ProjectSessionNotOpened()
-		pg.mu.Unlock()
 		pg.bump(s)
 		return ""
 	}
 	pg.saveActiveSessionUILocked(pg.ChatDraft.Peek())
+	rt := plan.requestedRT
 	if openedTitle == "" {
 		if rt == "antigravity" || rt == "agy" {
 			openedTitle = "Antigravity"
@@ -727,12 +701,12 @@ func (pg *Page) openWorkspaceSessionRPC(s *state.App, repo *RepoEntry, expectedK
 		rt = openedSW.Session.Runtime
 	}
 	var pendingDraftKey string
-	if !pendingKey.IsEmpty() {
-		pg.migratePendingSessionUILocked(pendingKey, openedID)
-		pendingDraftKey = pendingKey.Draft
+	if !plan.pendingKey.IsEmpty() {
+		pg.migratePendingSessionUILocked(plan.pendingKey, openedID)
+		pendingDraftKey = plan.pendingKey.Draft
 	}
 	tCopy := openedTitle
-	repo.Layout.BindDraftSession(pendingDraftKey, openedID, rt, wt, &tCopy)
+	repo.Layout.BindDraftSession(pendingDraftKey, openedID, rt, plan.wt, &tCopy)
 	pg.ensureSessionUIMapLocked()
 	sessKey := SessionKey(openedID)
 	ui := pg.SessionUI[sessKey]
@@ -758,7 +732,6 @@ func (pg *Page) openWorkspaceSessionRPC(s *state.App, repo *RepoEntry, expectedK
 	pg.ActiveRepoID = repo.ID
 	pg.SessionStatusNotice = ""
 	nextDraft, nextFile := pg.restoreSessionUILocked(sessKey, rt)
-	pg.mu.Unlock()
 
 	pg.notifySelectSession(openedID)
 	pg.applyRestoredSessionSignals(nextDraft, nextFile)
@@ -767,4 +740,13 @@ func (pg *Page) openWorkspaceSessionRPC(s *state.App, repo *RepoEntry, expectedK
 	pg.loadSessionEventsRPC(s, openedID)
 	pg.bump(s)
 	return openedID
+}
+
+func (pg *Page) openWorkspaceSessionRPC(s *state.App, repo *RepoEntry, expectedKey SessionUIKey) string {
+	plan, ok := pg.prepareOpenWorkspacePlan(repo, expectedKey)
+	if !ok {
+		return ""
+	}
+	openedSW := callOpenWorkspaceRPC(s, plan.req)
+	return pg.commitOpenedWorkspace(s, repo, expectedKey, plan, openedSW)
 }

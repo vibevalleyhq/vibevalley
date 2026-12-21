@@ -274,10 +274,8 @@ func TestSessionsTrajectoryProjectionWaterfallAndInspector(t *testing.T) {
 		t.Fatalf("click trajectory-inspector-open-file: %v", err)
 	}
 	tt.Frame()
-	pg.mu.RLock()
 	gotTab := pg.SessionTab
 	gotPath := pg.ViewerFilePath
-	pg.mu.RUnlock()
 	if gotTab != "files" {
 		t.Fatalf("expected SessionTab=files after open-file, got %q", gotTab)
 	}

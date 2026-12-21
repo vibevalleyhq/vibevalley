@@ -72,30 +72,19 @@ func (pg *Page) refreshModelPicker(s *state.App, id string, force bool) {
 		pg.scheduleRuntimesSync(s, true)
 		return
 	}
-	pg.mu.Lock()
 	if !pg.startModelProbeLocked(id, force) {
-		pg.mu.Unlock()
 		return
 	}
-	pg.mu.Unlock()
 	pg.bumpDomains(s, DomainComposer)
 	s.RunAsync("projects-models-"+id, func(parent context.Context) {
 		ctx, cancel := context.WithTimeout(parent, 35*time.Second)
 		defer cancel()
-		var info protocol.RuntimeInfo
-		var list []protocol.RuntimeInfo
-		var err error
-		if s.Store != nil && s.Store.Catalog != nil {
-			info, err = s.Store.Catalog.RefreshRuntime(ctx, id)
-			list, _ = s.Store.Catalog.RefreshRuntimes(ctx)
-		} else {
-			info, err = state.CallRPC[protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeRefresh, protocol.RuntimeRefreshInput{Id: id})
-			list, _ = state.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
-		}
-		pg.mu.Lock()
-		pg.finishModelProbeLocked(id, list, info, err == nil)
-		pg.mu.Unlock()
-		s.UpdateOnMain(func() { pg.bumpDomains(s, DomainComposer) })
+		info, err := s.Bridge.Call(ctx, protocol.OpRuntimeRefresh, protocol.RuntimeRefreshInput{Id: id})
+		list, _ := s.Bridge.Call(ctx, protocol.OpRuntimeList, protocol.NoInput{})
+		s.UpdateOnMain(func() {
+			pg.finishModelProbeLocked(id, list, info, err == nil)
+			pg.bumpDomains(s, DomainComposer)
+		})
 	})
 }
 

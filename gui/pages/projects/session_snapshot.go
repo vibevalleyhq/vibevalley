@@ -18,6 +18,7 @@ type projectSessionPaneSnapshot struct {
 }
 
 func (pg *Page) snapshotSessionPane(s *state.App) projectSessionPaneSnapshot {
+	pg.drainPendingPolledEvents(s)
 	curFeedRev := uint64(0)
 	curComposerRev := uint64(0)
 	if pg.domains != nil {
@@ -32,7 +33,6 @@ func (pg *Page) snapshotSessionPane(s *state.App) projectSessionPaneSnapshot {
 	if s != nil && s.Store.Rev != nil {
 		shellRev = s.Store.Rev.Peek()
 	}
-	pg.mu.Lock()
 	repo := pg.activeRepoLocked()
 	var activeSessionID string
 	var tabRuntime string
@@ -62,7 +62,6 @@ func (pg *Page) snapshotSessionPane(s *state.App) projectSessionPaneSnapshot {
 		}
 	}
 	if shouldApplyRestored {
-		pg.mu.Unlock()
 		if s.IsAppRunning() && s.HasLiveWindow() {
 			d, f := restoredDraft, restoredFile
 			pg.restoreOnUI(s, paneKey, func() {
@@ -71,11 +70,9 @@ func (pg *Page) snapshotSessionPane(s *state.App) projectSessionPaneSnapshot {
 		} else {
 			pg.applyRestoredSessionSignals(restoredDraft, restoredFile)
 		}
-		pg.mu.Lock()
 	}
 	if pg.cachedPaneHas && pg.cachedPaneFeedRev == curFeedRev && pg.cachedPaneComposerRev == curComposerRev && pg.cachedShellRev == shellRev && pg.cachedPaneSessionID == activeSessionID && pg.cachedPaneKey == paneKey {
 		cached := pg.cachedPaneSnap
-		pg.mu.Unlock()
 		return cached
 	}
 
@@ -171,8 +168,8 @@ func (pg *Page) snapshotSessionPane(s *state.App) projectSessionPaneSnapshot {
 	agents := append([]protocol.Agent(nil), pg.Agents...)
 	slashCmds := append([]SessionSlashCommand(nil), pg.SlashCommands...)
 	issues := append([]protocol.Issue(nil), pg.RepoIssues...)
-	if len(issues) == 0 && s != nil && s.Bridge != nil {
-		issues = append(issues, s.Bridge.Board().Issues...)
+	if len(issues) == 0 && s != nil {
+		issues = append(issues, boardSliceOf(s).Issues...)
 	}
 	notes := append([]protocol.Note(nil), pg.RepoNotes...)
 	resolved := make(map[string]bool, len(pg.ResolvedRequests))
@@ -196,17 +193,14 @@ func (pg *Page) snapshotSessionPane(s *state.App) projectSessionPaneSnapshot {
 	hasMore := pg.SessionHasMore[activeSessionID]
 	loadingEarlier := pg.SessionLoadingEarlier[activeSessionID]
 	eventsLoaded := pg.SessionEventsLoaded[activeSessionID] || len(events) > 0
-	pg.mu.Unlock()
 
 	liveWorking := pg.syncLiveSessionStreaming(s, activeSessionID)
 	if !eventsLoaded && activeSessionID != "" {
-		pg.mu.Lock()
 		if pg.SessionEventsLoaded[activeSessionID] || len(pg.SessionEvents[activeSessionID]) > 0 {
 			events = append([]protocol.SessionEvent(nil), pg.SessionEvents[activeSessionID]...)
 			hasMore = pg.SessionHasMore[activeSessionID]
 			eventsLoaded = true
 		}
-		pg.mu.Unlock()
 	}
 	derived := pg.sessionDerivedForEvents(activeSessionID, events)
 	mergedEvents := derived.mergedEvents
@@ -220,7 +214,6 @@ func (pg *Page) snapshotSessionPane(s *state.App) projectSessionPaneSnapshot {
 	pendingPromptCount := len(pendingPrompts)
 	eventWorking := derived.eventWorking
 	// Sync L1 server facts into single-source TurnMachine and read canonical L2 TurnPhase.
-	pg.mu.Lock()
 	syncKey := queueKey
 	if activeSessionID != "" {
 		syncKey = SessionKey(activeSessionID)
@@ -236,7 +229,6 @@ func (pg *Page) snapshotSessionPane(s *state.App) projectSessionPaneSnapshot {
 	if !syncKey.IsEmpty() && syncKey != queueKey {
 		queuedPrompts = pg.queuedPromptsForKeyLocked(syncKey)
 	}
-	pg.mu.Unlock()
 	working := turnState.Phase.IsBusy()
 
 	todos := derived.todos
@@ -256,6 +248,7 @@ func (pg *Page) snapshotSessionPane(s *state.App) projectSessionPaneSnapshot {
 		PermissionMode:   permMode,
 		UserQuestionsOff: userQuestionsOff,
 		Runtimes:         runtimes, ModelsLoading: probe.loading, ModelsFailed: probe.failed,
+		RuntimeRefreshing:     pg.isRuntimeRefreshing(activeRuntime),
 		Agents:                agents,
 		SlashCommands:         slashCmds,
 		Issues:                issues,
@@ -322,7 +315,6 @@ func (pg *Page) snapshotSessionPane(s *state.App) projectSessionPaneSnapshot {
 		FeedOpts:        feedOpts,
 		ComposerOpts:    composerOpts,
 	}
-	pg.mu.Lock()
 	pg.cachedPaneHas = true
 	pg.cachedPaneFeedRev = curFeedRev
 	pg.cachedPaneComposerRev = curComposerRev
@@ -330,7 +322,6 @@ func (pg *Page) snapshotSessionPane(s *state.App) projectSessionPaneSnapshot {
 	pg.cachedPaneSessionID = activeSessionID
 	pg.cachedPaneKey = paneKey
 	pg.cachedPaneSnap = out
-	pg.mu.Unlock()
 	return out
 }
 

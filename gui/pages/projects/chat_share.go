@@ -174,9 +174,7 @@ func (pg *Page) handleMarkdownLink(s *state.App, repo *RepoEntry, rawURL string)
 		return
 	}
 	if pg != nil && repo == nil {
-		pg.mu.Lock()
 		repo = pg.activeRepoLocked()
-		pg.mu.Unlock()
 	}
 	if parsed, ok := rich.ParseMarkdownLocalFileURL(trimmed); ok {
 		if parsed.Kind == rich.FilePreviewImage {

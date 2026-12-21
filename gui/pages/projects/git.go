@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -68,8 +69,8 @@ func runGitCommand(repoPath string, args ...string) (string, error) {
 }
 
 var (
-	gitCommitCountMu    sync.RWMutex
-	gitCommitCountCache = make(map[string]cachedGitCommitCount, 32)
+	gitCommitCountCache sync.Map
+	gitCommitCountSize  atomic.Int64
 )
 
 type cachedGitCommitCount struct {
@@ -79,12 +80,11 @@ type cachedGitCommitCount struct {
 
 func cachedRevListCount(repoPath, headOID string) int64 {
 	if headOID != "" && headOID != "(initial)" {
-		gitCommitCountMu.RLock()
-		if entry, ok := gitCommitCountCache[repoPath]; ok && entry.oid == headOID {
-			gitCommitCountMu.RUnlock()
-			return entry.count
+		if raw, ok := gitCommitCountCache.Load(repoPath); ok {
+			if entry, ok := raw.(cachedGitCommitCount); ok && entry.oid == headOID {
+				return entry.count
+			}
 		}
-		gitCommitCountMu.RUnlock()
 	}
 	out, err := runGitCommand(repoPath, "rev-list", "--count", "HEAD")
 	if err != nil {
@@ -95,12 +95,11 @@ func cachedRevListCount(repoPath, headOID string) int64 {
 		return 0
 	}
 	if headOID != "" && headOID != "(initial)" {
-		gitCommitCountMu.Lock()
-		if len(gitCommitCountCache) >= 64 {
-			clear(gitCommitCountCache)
+		if gitCommitCountSize.Add(1) > 64 {
+			gitCommitCountCache.Clear()
+			gitCommitCountSize.Store(1)
 		}
-		gitCommitCountCache[repoPath] = cachedGitCommitCount{oid: headOID, count: n}
-		gitCommitCountMu.Unlock()
+		gitCommitCountCache.Store(repoPath, cachedGitCommitCount{oid: headOID, count: n})
 	}
 	return n
 }

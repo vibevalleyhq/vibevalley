@@ -45,12 +45,10 @@ func TestOpenImageInRightCompanionPaneFromTerminalAndMemoryAttachment(t *testing
 		Name: "demo",
 		Path: repoDir,
 	}
-	pg.mu.Lock()
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
 	pg.RightPaneOpen = true
 	pg.ActiveRightTab = RightTabTerminal
-	pg.mu.Unlock()
 
 	// 1. Terminal link click (outside repo root) switches from Terminal tab to Files image viewer.
 	res, ok := workspace.ResolveTerminalFileLink(termImg, repoDir, repoDir)
@@ -59,7 +57,6 @@ func TestOpenImageInRightCompanionPaneFromTerminalAndMemoryAttachment(t *testing
 	}
 	pg.openFileInPrimarySource(s, repo, res.TargetWithLine())
 
-	pg.mu.Lock()
 	gotTab := pg.ActiveRightTab
 	gotActive := pg.ActiveOpenFile
 	gotOpen := pg.RightPaneOpen
@@ -70,7 +67,6 @@ func TestOpenImageInRightCompanionPaneFromTerminalAndMemoryAttachment(t *testing
 			curFile = &cp
 		}
 	}
-	pg.mu.Unlock()
 
 	if !gotOpen || gotTab != RightTabFiles {
 		t.Fatalf("expected right pane open on RightTabFiles, got open=%v tab=%v", gotOpen, gotTab)
@@ -81,9 +77,7 @@ func TestOpenImageInRightCompanionPaneFromTerminalAndMemoryAttachment(t *testing
 
 	// 2. Memory image attachment (user bubble thumbnail click) opens in the right companion pane.
 	pg.openMemoryImageInPrimarySource(s, repo, "att-42", "pasted.png", raw)
-	pg.mu.Lock()
 	memActive := pg.ActiveOpenFile
-	pg.mu.Unlock()
 	imgKey := AttachmentImageKey("att-42")
 	if memActive != imgKey.TabID() {
 		t.Fatalf("expected ActiveOpenFile=%s, got %q", imgKey.TabID(), memActive)

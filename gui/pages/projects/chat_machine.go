@@ -15,8 +15,8 @@ func machineOptionsForShell(s *state.App, zh bool) []chat.MachineOption {
 	localLabel := design.PickLocale(zh, "本机", "Local")
 	out := make([]chat.MachineOption, 0, 4)
 	hasLocal := false
-	if s != nil && s.Bridge != nil {
-		for _, m := range s.Bridge.Sessions().Machines {
+	if s != nil {
+		for _, m := range sessionsSliceOf(s).Machines {
 			id := strings.TrimSpace(m.Id)
 			if id == "" {
 				continue
@@ -129,7 +129,6 @@ func (pg *Page) selectChatMachine(s *state.App, machineID string) {
 	if pg.MachineMenuSig != nil {
 		pg.MachineMenuSig.Set(false)
 	}
-	pg.mu.Lock()
 	var activeSID string
 	if repo := pg.activeRepoLocked(); repo != nil {
 		if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
@@ -138,7 +137,6 @@ func (pg *Page) selectChatMachine(s *state.App, machineID string) {
 	}
 	prevMachine := pg.activeMachineIDLocked()
 	if prevMachine != id && activeSID != "" && pg.isSessionBusyLocked(activeSID) {
-		pg.mu.Unlock()
 		return
 	}
 	pg.ActiveMachineID = id
@@ -164,16 +162,14 @@ func (pg *Page) selectChatMachine(s *state.App, machineID string) {
 	if activeSID != "" && len(pg.SessionEvents[activeSID]) > 0 {
 		lastSeq = pg.SessionEvents[activeSID][len(pg.SessionEvents[activeSID])-1].Seq
 	}
-	pg.mu.Unlock()
 
 	if prevMachine != id && activeSID != "" && s != nil && s.Bridge != nil {
 		ctx, cancel := rpcTimeoutCtx()
 		defer cancel()
-		if _, err := s.Bridge.CallRaw(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
+		if _, err := s.Bridge.Call(ctx, protocol.OpSessionSetConfig, protocol.SessionSetConfigInput{
 			Id:        activeSID,
 			MachineId: &id,
 		}); err != nil {
-			pg.mu.Lock()
 			pg.ActiveMachineID = prevMachine
 			if !activeKey.IsEmpty() && pg.SessionUI[activeKey] != nil {
 				if hasUI {
@@ -182,7 +178,6 @@ func (pg *Page) selectChatMachine(s *state.App, machineID string) {
 					delete(pg.SessionUI, activeKey)
 				}
 			}
-			pg.mu.Unlock()
 			s.NotifyError("machine", err)
 			pg.bumpDomains(s, DomainComposer)
 			return
@@ -211,7 +206,6 @@ func extractDirectBashCommand(draft string) (string, bool) {
 }
 
 func (pg *Page) runMachineBashRPC(s *state.App, repo *RepoEntry, sessionID, command string) {
-	pg.mu.Lock()
 	machineID := pg.activeMachineIDLocked()
 	expectedKey := pg.activeSessionKeyLocked()
 	if pg.DraftBySessionID != nil {
@@ -227,7 +221,6 @@ func (pg *Page) runMachineBashRPC(s *state.App, repo *RepoEntry, sessionID, comm
 		}
 	}
 	tg := pg.ensureTasksLocked()
-	pg.mu.Unlock()
 
 	if pg.ChatDraft != nil {
 		pg.ChatDraft.Set("")
@@ -238,41 +231,52 @@ func (pg *Page) runMachineBashRPC(s *state.App, repo *RepoEntry, sessionID, comm
 	if s == nil || s.Bridge == nil {
 		return
 	}
+	sid := strings.TrimSpace(sessionID)
+	var openPlan openWorkspacePlan
+	var needOpen bool
+	if sid == "" && repo != nil {
+		openPlan, needOpen = pg.prepareOpenWorkspacePlan(repo, expectedKey)
+	}
+	anchorSeq := pg.anchorSeqForSession(sid)
+
 	run := func(_ context.Context) {
-		sid := strings.TrimSpace(sessionID)
-		if sid == "" && repo != nil {
-			sid = pg.openWorkspaceSessionRPC(s, repo, expectedKey)
+		curSID := sid
+		if needOpen {
+			openedSW := callOpenWorkspaceRPC(s, openPlan.req)
+			openedCh := make(chan string, 1)
+			pg.onMain(s, func() {
+				openedCh <- pg.commitOpenedWorkspace(s, repo, expectedKey, openPlan, openedSW)
+			})
+			curSID = <-openedCh
 		}
 		req := protocol.MachineExecInput{
 			MachineId: machineID,
 			Command:   command,
 		}
-		if sid != "" {
-			req.SessionId = &sid
+		if curSID != "" {
+			req.SessionId = &curSID
 		}
 		if localCwd != "" {
 			req.Cwd = &localCwd
 		}
 		ctx, cancel := rpcTimeoutCtx()
-		defer cancel()
-		wake := func() {
-			if s.IsAppRunning() && s.HasLiveWindow() {
-				s.UpdateOnMain(func() { pg.bumpDomains(s, DomainFeed|DomainComposer) })
-				return
-			}
-			pg.bumpDomains(s, DomainFeed|DomainComposer)
-		}
-		if _, err := state.CallRPC[protocol.MachineExecResult](ctx, s, protocol.EndpointMachineExec, req); err != nil {
-			s.NotifyError("bash", err)
-			wake()
+		_, err := s.Bridge.Call(ctx, protocol.OpMachineExec, req)
+		cancel()
+		if err != nil {
+			pg.onMain(s, func() {
+				s.NotifyError("bash", err)
+				pg.bumpDomains(s, DomainFeed|DomainComposer)
+			})
 			return
 		}
-		if sid != "" {
-			pg.fetchSessionEventsAndWake(s, sid)
+		if curSID != "" {
+			_, _, _ = pg.fetchSessionEventsAndWake(s, curSID, anchorSeq, platform.IsAppRunning() && s.HasLiveWindow())
 		}
-		wake()
+		pg.onMain(s, func() {
+			pg.bumpDomains(s, DomainFeed|DomainComposer)
+		})
 	}
-	if platform.IsAppRunning() {
+	if platform.IsAppRunning() && s.HasLiveWindow() {
 		tg.Go("machine-exec-"+machineID, run)
 	} else {
 		run(context.Background())

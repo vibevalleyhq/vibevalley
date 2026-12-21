@@ -3,11 +3,12 @@
 package sessions
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
+	"time"
 
 	myui "github.com/egoist/mygo/ui"
 	biztrajectory "vibevalley.dev/vibevalley/gui/components/trajectory"
@@ -16,6 +17,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 type sessionEventsState struct {
@@ -36,8 +38,9 @@ type childTranscriptState struct {
 }
 
 // Page owns reactive UI state for the Sessions route and global split pane.
+// All UI state lives on the MyGo main thread with zero mutexes.
 type Page struct {
-	mu sync.RWMutex
+	tasks *kitcore.TaskGroup
 
 	SelectedSessionID  string
 	SessionTab         string // "trajectory" | "terminal" | "files" | "diff"
@@ -89,6 +92,7 @@ type Page struct {
 // New constructs a Sessions page initialized with default workspace viewer state.
 func New() *Page {
 	return &Page{
+		tasks:             kitcore.NewTaskGroup(context.Background()),
 		SessionTab:        "trajectory",
 		SessionScope:      "all",
 		SessionSort:       "recent",
@@ -120,9 +124,68 @@ func New() *Page {
 	}
 }
 
+func (pg *Page) ensureTasks() *kitcore.TaskGroup {
+	if pg.tasks == nil {
+		pg.tasks = kitcore.NewTaskGroup(context.Background())
+	}
+	return pg.tasks
+}
+
+// callRPC executes a compile-time typed protocol.Descriptor[Req, Resp] over s.Bridge.
+// In live app mode it runs off-thread on pg.tasks and delivers onDone on the UI thread via
+// s.UpdateOnMain; in headless test mode it executes synchronously for deterministic frames.
+func (pg *Page) callRPC[Req, Resp any](
+	s *state.App,
+	name string,
+	timeout time.Duration,
+	op protocol.Descriptor[Req, Resp],
+	req Req,
+	onDone func(Resp, error),
+) {
+	if pg == nil || s == nil || s.Bridge == nil {
+		return
+	}
+	if timeout <= 0 {
+		timeout = defaultRPCTimeout
+	}
+	if !s.IsAppRunning() || !s.HasLiveWindow() {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		resp, err := s.Bridge.Call(ctx, op, req)
+		cancel()
+		if onDone != nil {
+			onDone(resp, err)
+		}
+		return
+	}
+	pg.ensureTasks().Go("sessions-"+name, func(parentCtx context.Context) {
+		ctx, cancel := context.WithTimeout(parentCtx, timeout)
+		resp, err := s.Bridge.Call(ctx, op, req)
+		cancel()
+		if onDone != nil {
+			s.UpdateOnMain(func() {
+				onDone(resp, err)
+			})
+		}
+	})
+}
+
+// callRPCVoid executes a compile-time typed void protocol.Descriptor[Req, protocol.NoOutput].
+func (pg *Page) callRPCVoid[Req any](
+	s *state.App,
+	name string,
+	timeout time.Duration,
+	op protocol.Descriptor[Req, protocol.NoOutput],
+	req Req,
+	onDone func(error),
+) {
+	pg.callRPC(s, name, timeout, op, req, func(_ protocol.NoOutput, err error) {
+		if onDone != nil {
+			onDone(err)
+		}
+	})
+}
+
 func (pg *Page) viewStateFor(sid string) *biztrajectory.ViewState {
-	pg.mu.Lock()
-	defer pg.mu.Unlock()
 	if pg.TrajStates == nil {
 		pg.TrajStates = map[string]*biztrajectory.ViewState{}
 	}
@@ -139,8 +202,6 @@ func (pg *Page) SelectedSession() string {
 	if pg == nil {
 		return ""
 	}
-	pg.mu.RLock()
-	defer pg.mu.RUnlock()
 	return pg.SelectedSessionID
 }
 
@@ -149,9 +210,7 @@ func (pg *Page) SetSelectedSession(sessionID string) {
 	if pg == nil {
 		return
 	}
-	pg.mu.Lock()
 	pg.SelectedSessionID = sessionID
-	pg.mu.Unlock()
 }
 
 // OpenTerminal switches the split pane to terminal mode in cwd (resetting PTY if cwd/session changed).
@@ -159,7 +218,6 @@ func (pg *Page) OpenTerminal(s *state.App, cwd string) {
 	if pg == nil {
 		return
 	}
-	pg.mu.Lock()
 	pg.SplitMode = "terminal"
 	needReset := (cwd != "" && cwd != pg.SplitTermCWD) || (pg.SelectedSessionID != "" && pg.SplitTermSessionID != pg.SelectedSessionID)
 	if cwd != "" {
@@ -170,7 +228,6 @@ func (pg *Page) OpenTerminal(s *state.App, cwd string) {
 		old = pg.SplitTerm
 		pg.SplitTerm, pg.SplitTermSessionID = nil, ""
 	}
-	pg.mu.Unlock()
 	if old != nil {
 		old.Close()
 	}
@@ -185,7 +242,6 @@ func (pg *Page) OpenFileInViewer(s *state.App, path, content string, loadedOK bo
 	if pg == nil {
 		return
 	}
-	pg.mu.Lock()
 	pg.SplitMode = "viewer"
 	if path != "" {
 		pg.ViewerFilePath = path
@@ -196,7 +252,6 @@ func (pg *Page) OpenFileInViewer(s *state.App, path, content string, loadedOK bo
 		}
 	}
 	viewerState := pg.ViewerState
-	pg.mu.Unlock()
 
 	if loadedOK && viewerState != nil && viewerState.Mode != nil {
 		ext := strings.ToLower(filepath.Ext(path))
@@ -221,7 +276,6 @@ func (pg *Page) openFileFromTrajectory(s *state.App, path string, asDiff bool) {
 	if raw, err := os.ReadFile(path); err == nil {
 		content = string(raw)
 	}
-	pg.mu.Lock()
 	pg.ViewerFilePath = path
 	pg.ViewerContent = content
 	pg.splitDiffComputed = false
@@ -231,7 +285,6 @@ func (pg *Page) openFileFromTrajectory(s *state.App, path string, asDiff bool) {
 		pg.SessionTab = "files"
 	}
 	viewerState := pg.ViewerState
-	pg.mu.Unlock()
 	if pg.SelectedFileID != nil {
 		pg.SelectedFileID.Set(path)
 	}
@@ -247,23 +300,23 @@ func (pg *Page) openFileFromTrajectory(s *state.App, path string, asDiff bool) {
 	}
 }
 
-// Close terminates the live split-pane PTY handle if active.
+// Close terminates the live split-pane PTY handle and cancels background RPC tasks.
 func (pg *Page) Close() {
 	if pg == nil {
 		return
 	}
-	pg.mu.Lock()
 	splitTerm := pg.SplitTerm
 	pg.SplitTerm = nil
 	pg.SplitTermSessionID = ""
-	pg.mu.Unlock()
 	if splitTerm != nil {
 		splitTerm.Close()
+	}
+	if pg.tasks != nil {
+		_ = pg.tasks.Shutdown(time.Second)
 	}
 }
 
 func (pg *Page) ensureSplitTerminal(s *state.App, pal design.TerminalPalette) *workspace.PTYHandle {
-	pg.mu.Lock()
 	h := pg.SplitTerm
 	cwd := pg.SplitTermCWD
 	selID := pg.SelectedSessionID
@@ -273,7 +326,6 @@ func (pg *Page) ensureSplitTerminal(s *state.App, pal design.TerminalPalette) *w
 		}
 	}
 	if h != nil && (selID == "" || pg.SplitTermSessionID == "" || pg.SplitTermSessionID == selID) {
-		pg.mu.Unlock()
 		h.SetTheme(pal)
 		return h
 	}
@@ -283,7 +335,6 @@ func (pg *Page) ensureSplitTerminal(s *state.App, pal design.TerminalPalette) *w
 		pg.SplitTerm = nil
 		pg.SplitTermSessionID = ""
 	}
-	pg.mu.Unlock()
 	if old != nil {
 		old.Close()
 	}
@@ -293,18 +344,9 @@ func (pg *Page) ensureSplitTerminal(s *state.App, pal design.TerminalPalette) *w
 			s.WakeFromBackground()
 		}
 	})
-	pg.mu.Lock()
-	if pg.SplitTerm == nil {
-		pg.SplitTerm = spawned
-		pg.SplitTermSessionID = selID
-		h = spawned
-	} else {
-		h = pg.SplitTerm
-		if spawned != nil {
-			spawned.Close()
-		}
-	}
-	pg.mu.Unlock()
+	pg.SplitTerm = spawned
+	pg.SplitTermSessionID = selID
+	h = spawned
 	if h != nil {
 		activeHandle := h
 		baseCWD := cwd
@@ -326,7 +368,13 @@ func (pg *Page) ensureSplitTerminal(s *state.App, pal design.TerminalPalette) *w
 			if len(raw) > 64*1024 {
 				content = string(raw[:64*1024]) + "\n// ... truncated at 64 KiB ..."
 			}
-			pg.OpenFileInViewer(s, res.RelPath, content, true)
+			if s != nil {
+				s.UpdateOnMain(func() {
+					pg.OpenFileInViewer(s, res.RelPath, content, true)
+				})
+			} else {
+				pg.OpenFileInViewer(nil, res.RelPath, content, true)
+			}
 			return true
 		})
 	}
@@ -359,7 +407,5 @@ func sampleFileSource(path string) string {
 
 func (pg *Page) OpenTrajectory(sess protocol.SessionView) {
 	pg.setActiveSession(sess)
-	pg.mu.Lock()
 	pg.SessionTab = "trajectory"
-	pg.mu.Unlock()
 }

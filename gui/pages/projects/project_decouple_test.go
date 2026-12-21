@@ -11,25 +11,20 @@ func TestLogicalProjectZeroRepositoryAndLazyDiskRefreshGate(t *testing.T) {
 	defer pg.Close()
 
 	// 1. rightHubNeedsDiskLocked stays false while right pane is closed or on non-disk tabs.
-	pg.mu.Lock()
 	pg.RightPaneOpen = false
 	pg.ActiveRightTab = RightTabFiles
 	if pg.rightHubNeedsDiskLocked() {
-		pg.mu.Unlock()
 		t.Fatal("expected rightHubNeedsDiskLocked=false when RightPaneOpen=false")
 	}
 	pg.RightPaneOpen = true
 	pg.ActiveRightTab = RightTabTrajectory
 	if pg.rightHubNeedsDiskLocked() {
-		pg.mu.Unlock()
 		t.Fatal("expected rightHubNeedsDiskLocked=false on RightTabTrajectory")
 	}
 	pg.ActiveRightTab = RightTabChanges
 	if !pg.rightHubNeedsDiskLocked() {
-		pg.mu.Unlock()
 		t.Fatal("expected rightHubNeedsDiskLocked=true on RightTabChanges with RightPaneOpen=true")
 	}
-	pg.mu.Unlock()
 
 	// 2. Pure logical Project (0 Repositories) materializes cleanly with zero disk/Git I/O
 	// and attaches zero-repository sessions via ProjectId even when Cwd is nil.

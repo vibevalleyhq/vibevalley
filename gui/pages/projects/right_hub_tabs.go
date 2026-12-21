@@ -18,14 +18,12 @@ import (
 )
 
 func renderRightFilesTab(p design.Palette, s *state.App, pg *Page, repo *RepoEntry) {
-	pg.mu.Lock()
 	tree := repo.Tree
 	changes := append([]GitChange(nil), repo.Changes...)
 	expandedDirs := make(map[string]bool, len(pg.ExpandedTreeDirs))
 	maps.Copy(expandedDirs, pg.ExpandedTreeDirs)
 	openFiles := append([]RightOpenFile(nil), pg.OpenFiles...)
 	activeFile := pg.ActiveOpenFile
-	pg.mu.Unlock()
 
 	gitStatus := computeGitTreeStatus(changes)
 	openByPath := make(map[string]*RightOpenFile, len(openFiles))
@@ -55,24 +53,18 @@ func renderRightFilesTab(p design.Palette, s *state.App, pg *Page, repo *RepoEnt
 			}
 		},
 		OnBackToTree: func() {
-			pg.mu.Lock()
 			pg.ActiveOpenFile = ""
-			pg.mu.Unlock()
 			pg.bumpDomains(s, DomainRightHub)
 		},
 		OnSelectOpenFile: func(path string) {
-			pg.mu.Lock()
 			pg.ActiveOpenFile = path
-			pg.mu.Unlock()
 			pg.bumpDomains(s, DomainRightHub)
 		},
 		OnCloseOpenFile: func(path string) {
 			pg.closeOpenRightFile(s, path)
 		},
 		OnCollapseAll: func() {
-			pg.mu.Lock()
 			clear(pg.ExpandedTreeDirs)
-			pg.mu.Unlock()
 			pg.bumpDomains(s, DomainRightHub)
 		},
 		OnToggleDir: func(id string) {
@@ -115,11 +107,9 @@ func renderRightBranchesTab(
 	if wt == "" {
 		wt = repo.Path
 	}
-	pg.mu.Lock()
 	branches := append([]GitBranch(nil), repo.Branches...)
 	worktrees := append([]WorktreeItem(nil), repo.Worktrees...)
 	isGit := repo.IsGit
-	pg.mu.Unlock()
 
 	if !isGit {
 		renderNonGitEmptyState(p, s, pg, repo, "projects-right-branches", "")
@@ -143,36 +133,26 @@ func renderRightBranchesTab(
 		Worktrees:      wtItems,
 		OnCreateBranch: func(name string) {
 			if err := gitCreateBranch(wt, name); err != nil {
-				pg.mu.Lock()
 				pg.BranchNotice = err.Error()
-				pg.mu.Unlock()
 			} else {
 				pg.NewBranchInput.Set("")
-				pg.mu.Lock()
 				pg.BranchNotice = locales.ProjectsCreatedCheckedOut() + name
-				pg.mu.Unlock()
 				pg.refreshRepoDiskState(repo)
 			}
 			pg.bumpDomains(s, DomainRightHub)
 		},
 		OnCheckoutBranch: func(name string) {
 			if err := gitCheckoutBranch(wt, name); err != nil {
-				pg.mu.Lock()
 				pg.BranchNotice = err.Error()
-				pg.mu.Unlock()
 			} else {
-				pg.mu.Lock()
 				pg.BranchNotice = locales.ProjectsSwitchedTo() + name
-				pg.mu.Unlock()
 				pg.refreshRepoDiskState(repo)
 			}
 			pg.bumpDomains(s, DomainRightHub)
 		},
 		OnSelectWorktree: func(wItem ide.WorktreeItem) {
-			pg.mu.Lock()
 			repo.ActiveWorktree = wItem.Path
 			repo.Branch = wItem.Branch
-			pg.mu.Unlock()
 			pg.refreshRepoDiskState(repo)
 			pg.bumpDomains(s, DomainRightHub)
 		},
@@ -184,12 +164,10 @@ func renderRightCommitsTab(p design.Palette, s *state.App, pg *Page, repo *RepoE
 	if wt == "" {
 		wt = repo.Path
 	}
-	pg.mu.Lock()
 	commits := append([]GitCommit(nil), repo.CommitsList...)
 	selHash := pg.SelectedCommitHash
 	selDiff := pg.SelectedCommitDiff
 	isGit := repo.IsGit
-	pg.mu.Unlock()
 
 	if !isGit {
 		renderNonGitEmptyState(p, s, pg, repo, "projects-right-commits", "")
@@ -214,10 +192,8 @@ func renderRightCommitsTab(p design.Palette, s *state.App, pg *Page, repo *RepoE
 		SelectedHash: selHash,
 		SelectedDiff: selDiff,
 		OnBack: func() {
-			pg.mu.Lock()
 			pg.SelectedCommitHash = ""
 			pg.SelectedCommitDiff = ""
-			pg.mu.Unlock()
 			pg.bumpDomains(s, DomainRightHub)
 		},
 		OnRefresh: func() {
@@ -226,10 +202,8 @@ func renderRightCommitsTab(p design.Palette, s *state.App, pg *Page, repo *RepoE
 		},
 		OnSelectCommit: func(c ide.CommitItem) {
 			diffText := loadRealGitCommitDiff(wt, c.Hash)
-			pg.mu.Lock()
 			pg.SelectedCommitHash = c.Hash
 			pg.SelectedCommitDiff = diffText
-			pg.mu.Unlock()
 			pg.bumpDomains(s, DomainRightHub)
 		},
 		OnCopyDiff: func(code string) {
@@ -264,12 +238,10 @@ func renderCompanionGitDiff(
 	if wt == "" {
 		wt = repo.Path
 	}
-	pg.mu.Lock()
 	changes := make([]GitChange, len(repo.Changes))
 	copy(changes, repo.Changes)
 	isGit := repo.IsGit
 	gitErr := repo.GitError
-	pg.mu.Unlock()
 
 	if !isGit {
 		renderNonGitEmptyState(p, s, pg, repo, "projects-companion-diff", gitErr)
@@ -309,49 +281,37 @@ func renderCompanionGitDiff(
 		OnGenerateCommitMsg: func() {
 			summary := generateCommitMessageFromChanges(changes)
 			if summary == "" {
-				pg.mu.Lock()
 				if zh {
 					pg.CommitNotice = "暂无可用于生成摘要的改动"
 				} else {
 					pg.CommitNotice = "No changes available to summarize"
 				}
-				pg.mu.Unlock()
 				pg.bumpDomains(s, DomainRightHub)
 				return
 			}
 			pg.CommitMsg.Set(summary)
-			pg.mu.Lock()
 			if zh {
 				pg.CommitNotice = "已根据改动生成 Commit 摘要"
 			} else {
 				pg.CommitNotice = "Generated commit summary from changes"
 			}
-			pg.mu.Unlock()
 			pg.bumpDomains(s, DomainRightHub)
 		},
 		OnCommit: func(msg string, stagedCount int) {
 			if msg == "" {
-				pg.mu.Lock()
 				pg.CommitNotice = locales.ProjectsEnterACommitMessage()
-				pg.mu.Unlock()
 				pg.bumpDomains(s, DomainRightHub)
 				return
 			}
 			if stagedCount == 0 {
-				pg.mu.Lock()
 				pg.CommitNotice = locales.ProjectsStageAtLeastOne()
-				pg.mu.Unlock()
 				pg.bumpDomains(s, DomainRightHub)
 				return
 			}
 			if _, err := gitCommitStaged(wt, msg); err != nil {
-				pg.mu.Lock()
 				pg.CommitNotice = err.Error()
-				pg.mu.Unlock()
 			} else {
-				pg.mu.Lock()
 				pg.CommitNotice = fmt.Sprintf("%s: %s", locales.ProjectsCommitted(), msg)
-				pg.mu.Unlock()
 				pg.CommitMsg.Set("")
 				pg.refreshRepoDiskState(repo)
 			}
@@ -359,13 +319,9 @@ func renderCompanionGitDiff(
 		},
 		OnStageAll: func() {
 			if err := gitStageAll(wt); err != nil {
-				pg.mu.Lock()
 				pg.CommitNotice = err.Error()
-				pg.mu.Unlock()
 			} else {
-				pg.mu.Lock()
 				pg.CommitNotice = locales.ProjectsStagedAllChangesGit()
-				pg.mu.Unlock()
 				pg.refreshRepoDiskState(repo)
 			}
 			pg.bumpDomains(s, DomainRightHub)
@@ -375,9 +331,7 @@ func renderCompanionGitDiff(
 			prompt := fmt.Sprintf("Create a pull request from branch `%s` to `main` for `%s` following repository PR guidelines.", repo.Branch, repo.Name)
 			pg.jumpChatFeedToLatest()
 			pg.sendSessionPromptRPC(s, repo, prompt)
-			pg.mu.Lock()
 			pg.PRNotice = notice
-			pg.mu.Unlock()
 			pg.bumpDomains(s, DomainRightHub)
 		},
 		OnAIReview: func() {
@@ -390,26 +344,21 @@ func renderCompanionGitDiff(
 			pg.bumpDomains(s, DomainRightHub)
 		},
 		OnToggleGroup: func(groupKey string, nextExpanded bool) {
-			pg.mu.Lock()
 			if pg.ux.ChangeGroupExpanded == nil {
 				pg.ux.ChangeGroupExpanded = make(map[string]bool)
 			}
 			pg.ux.ChangeGroupExpanded[groupKey] = nextExpanded
-			pg.mu.Unlock()
 			pg.bumpDomains(s, DomainRightHub)
 		},
 		OnSelectFile: func(it ide.ChangeItem) {
 			cur := toProjectChange(it)
-			pg.mu.Lock()
 			if pg.SelectedDiffPath == cur.Path && pg.SelectedDiffStaged == cur.Staged && (pg.DiffOldText != "" || pg.DiffNewText != "") {
-				pg.mu.Unlock()
 				return
 			}
 			pg.DiffOldText, pg.DiffNewText = "", ""
 			pg.SelectedDiffPath = cur.Path
 			pg.SelectedDiffStaged = cur.Staged
 			repoID := repo.ID
-			pg.mu.Unlock()
 			pending := &pendingDiffLoad{repoID: repoID, wt: wt, change: cur}
 			if platform.IsAppRunning() {
 				pg.bumpDomains(s, DomainRightHub)
@@ -429,9 +378,7 @@ func renderCompanionGitDiff(
 			pg.toggleStageFileOptimistic(s, repo, wt, toProjectChange(it))
 		},
 		OnSetDiffMode: func(mode design.DiffMode) {
-			pg.mu.Lock()
 			pg.DiffMode = mode
-			pg.mu.Unlock()
 			pg.bumpDomains(s, DomainRightHub)
 		},
 	})

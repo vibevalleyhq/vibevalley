@@ -96,21 +96,16 @@ func (pg *Page) storeSessionDerivedLocked(sessionID string, derived *sessionDeri
 func (pg *Page) sessionDerivedForEvents(sessionID string, events []protocol.SessionEvent) *sessionDerivedSnapshot {
 	sig := sessionEventsSignature(events)
 	if pg != nil && sessionID != "" {
-		pg.mu.Lock()
 		if cached := pg.SessionDerived[sessionID]; cached != nil && cached.sig == sig {
-			pg.mu.Unlock()
 			return cached
 		}
-		pg.mu.Unlock()
 	}
 	derived := computeSessionDerivedSnapshot(events, sig)
 	if pg != nil && sessionID != "" {
-		pg.mu.Lock()
 		// Only store if raw events have not moved on while we computed outside the lock.
 		if sessionEventsSignature(pg.SessionEvents[sessionID]) == sig {
 			pg.storeSessionDerivedLocked(sessionID, derived)
 		}
-		pg.mu.Unlock()
 	}
 	return derived
 }
@@ -119,21 +114,16 @@ func (pg *Page) sessionDerivedByID(sessionID string) *sessionDerivedSnapshot {
 	if pg == nil || sessionID == "" {
 		return computeSessionDerivedSnapshot(nil, "0")
 	}
-	pg.mu.Lock()
 	raw := pg.SessionEvents[sessionID]
 	sig := sessionEventsSignature(raw)
 	if cached := pg.SessionDerived[sessionID]; cached != nil && cached.sig == sig {
-		pg.mu.Unlock()
 		return cached
 	}
 	events := append([]protocol.SessionEvent(nil), raw...)
-	pg.mu.Unlock()
 
 	derived := computeSessionDerivedSnapshot(events, sig)
-	pg.mu.Lock()
 	if sessionEventsSignature(pg.SessionEvents[sessionID]) == sig {
 		pg.storeSessionDerivedLocked(sessionID, derived)
 	}
-	pg.mu.Unlock()
 	return derived
 }

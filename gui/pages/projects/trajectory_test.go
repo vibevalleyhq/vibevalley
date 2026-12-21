@@ -23,7 +23,6 @@ func TestProjectsCompanionTrajectoryWaterfallSubagentsAndInspector(t *testing.T)
 	thStatus := protocol.SubagentStatusRunning
 	thTask := "Check tests"
 
-	pg.mu.Lock()
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
 	pg.SessionEvents["sess-proj-1"] = []protocol.SessionEvent{
@@ -33,7 +32,6 @@ func TestProjectsCompanionTrajectoryWaterfallSubagentsAndInspector(t *testing.T)
 		{Seq: 4, Run: &runID, Time: 2200, Type: protocol.SessionEventTypeAssistantMessage, Text: "Updated main.go"},
 		{Seq: 5, Run: &runID, Time: 2300, Type: protocol.SessionEventTypeRunEnd},
 	}
-	pg.mu.Unlock()
 	pg.switchRightHubTab(s, RightTabTrajectory, false)
 
 	s.Bridge.ApplyBundle(protocol.SliceMaskSessions, protocol.SliceBundle{

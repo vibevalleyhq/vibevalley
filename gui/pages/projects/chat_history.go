@@ -9,6 +9,7 @@ import (
 
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -168,14 +169,13 @@ func (pg *Page) loadSessionEventsRPC(s *state.App, sessionID string) bool {
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
 	limit := int64(500)
-	page, err := state.CallRPC[protocol.SessionEventPage](ctx, s, protocol.EndpointSessionEventList, protocol.SessionEventListInput{
+	page, err := s.Bridge.Call(ctx, protocol.OpSessionEventList, protocol.SessionEventListInput{
 		Id:    sessionID,
 		Limit: &limit,
 	})
 	if err != nil {
 		return false
 	}
-	pg.mu.Lock()
 	pg.markSessionEventsLoadedLocked(sessionID)
 	if len(page.Events) > 0 {
 		pg.SessionEvents[sessionID] = page.Events
@@ -186,7 +186,6 @@ func (pg *Page) loadSessionEventsRPC(s *state.App, sessionID string) bool {
 			pg.SessionOldestSeq[sessionID] = page.Events[0].Seq
 		}
 	}
-	pg.mu.Unlock()
 	reconcileOptimisticMessages(pg, sessionID, page.Events)
 	return !page.HasMore
 }
@@ -195,75 +194,20 @@ func (pg *Page) isSessionLoadingEarlier(sessionID string) bool {
 	if pg == nil || sessionID == "" {
 		return false
 	}
-	pg.mu.Lock()
-	v := pg.SessionLoadingEarlier[sessionID]
-	pg.mu.Unlock()
-	return v
+	return pg.SessionLoadingEarlier[sessionID]
 }
 
-func (pg *Page) loadEarlierSessionEventsAsync(s *state.App, sessionID string) {
-	if pg == nil || s == nil || s.Bridge == nil || sessionID == "" {
-		return
-	}
-	pg.mu.Lock()
-	if pg.SessionLoadingEarlier == nil {
-		pg.SessionLoadingEarlier = make(map[string]bool)
-	}
-	if pg.SessionLoadingEarlier[sessionID] || !pg.SessionHasMore[sessionID] {
-		pg.mu.Unlock()
-		return
-	}
-	pg.SessionLoadingEarlier[sessionID] = true
-	pg.mu.Unlock()
-	pg.bumpDomains(s, DomainFeed)
-
-	pg.runBackgroundTask("chat-load-earlier-"+sessionID, func(context.Context) {
-		defer func() {
-			pg.mu.Lock()
-			delete(pg.SessionLoadingEarlier, sessionID)
-			pg.mu.Unlock()
-			pg.wakeDomainsFromBackground(s, DomainFeed|DomainRightHub)
-		}()
-		pg.fetchEarlierSessionEventsLocked(s, sessionID)
-	})
-}
-
-func (pg *Page) loadEarlierSessionEventsRPC(s *state.App, sessionID string) {
-	if pg.fetchEarlierSessionEventsLocked(s, sessionID) {
-		pg.bump(s)
-	}
-}
-
-func (pg *Page) fetchEarlierSessionEventsLocked(s *state.App, sessionID string) bool {
-	if s == nil || s.Bridge == nil || sessionID == "" {
-		return false
-	}
-	pg.mu.Lock()
+func (pg *Page) oldestSeqForSession(sessionID string) int64 {
 	oldest := pg.SessionOldestSeq[sessionID]
 	if oldest <= 0 {
 		if existing := pg.SessionEvents[sessionID]; len(existing) > 0 {
 			oldest = existing[0].Seq
 		}
 	}
-	pg.mu.Unlock()
-	if oldest <= 1 {
-		pg.mu.Lock()
-		pg.SessionHasMore[sessionID] = false
-		pg.mu.Unlock()
-		return true
-	}
-	ctx, cancel := rpcTimeoutCtx()
-	defer cancel()
-	limit := int64(500)
-	page, err := state.CallRPC[protocol.SessionEventPage](ctx, s, protocol.EndpointSessionEventList, protocol.SessionEventListInput{
-		Id:        sessionID,
-		BeforeSeq: &oldest,
-		Limit:     &limit,
-	})
-	if err != nil {
-		return false
-	}
-	pg.mu.Lock()
+	return oldest
+}
+
+func (pg *Page) applyEarlierSessionEventsOnMain(sessionID string, page protocol.SessionEventPage) {
 	existing := pg.SessionEvents[sessionID]
 	prevLen := len(existing)
 	if len(page.Events) > 0 {
@@ -293,7 +237,79 @@ func (pg *Page) fetchEarlierSessionEventsLocked(s *state.App, sessionID string) 
 	if page.OldestSeq != nil && *page.OldestSeq > 0 {
 		pg.SessionOldestSeq[sessionID] = *page.OldestSeq
 	}
-	pg.mu.Unlock()
+}
+
+func (pg *Page) loadEarlierSessionEventsAsync(s *state.App, sessionID string) {
+	if pg == nil || s == nil || s.Bridge == nil || sessionID == "" {
+		return
+	}
+	if pg.SessionLoadingEarlier == nil {
+		pg.SessionLoadingEarlier = make(map[string]bool)
+	}
+	if pg.SessionLoadingEarlier[sessionID] || !pg.SessionHasMore[sessionID] {
+		return
+	}
+	oldest := pg.oldestSeqForSession(sessionID)
+	if oldest <= 1 {
+		pg.SessionHasMore[sessionID] = false
+		pg.bumpDomains(s, DomainFeed|DomainRightHub)
+		return
+	}
+	pg.SessionLoadingEarlier[sessionID] = true
+	pg.bumpDomains(s, DomainFeed)
+
+	run := func(context.Context) {
+		ctx, cancel := rpcTimeoutCtx()
+		limit := int64(500)
+		o := oldest
+		page, err := s.Bridge.Call(ctx, protocol.OpSessionEventList, protocol.SessionEventListInput{
+			Id:        sessionID,
+			BeforeSeq: &o,
+			Limit:     &limit,
+		})
+		cancel()
+		pg.onMain(s, func() {
+			delete(pg.SessionLoadingEarlier, sessionID)
+			if err == nil {
+				pg.applyEarlierSessionEventsOnMain(sessionID, page)
+			}
+			pg.bumpDomains(s, DomainFeed|DomainRightHub)
+		})
+	}
+	if !platform.IsAppRunning() || !s.HasLiveWindow() {
+		run(context.Background())
+		return
+	}
+	pg.runBackgroundTask("chat-load-earlier-"+sessionID, run)
+}
+
+func (pg *Page) loadEarlierSessionEventsRPC(s *state.App, sessionID string) {
+	if pg.fetchEarlierSessionEventsLocked(s, sessionID) {
+		pg.bump(s)
+	}
+}
+
+func (pg *Page) fetchEarlierSessionEventsLocked(s *state.App, sessionID string) bool {
+	if s == nil || s.Bridge == nil || sessionID == "" {
+		return false
+	}
+	oldest := pg.oldestSeqForSession(sessionID)
+	if oldest <= 1 {
+		pg.SessionHasMore[sessionID] = false
+		return true
+	}
+	ctx, cancel := rpcTimeoutCtx()
+	defer cancel()
+	limit := int64(500)
+	page, err := s.Bridge.Call(ctx, protocol.OpSessionEventList, protocol.SessionEventListInput{
+		Id:        sessionID,
+		BeforeSeq: &oldest,
+		Limit:     &limit,
+	})
+	if err != nil {
+		return false
+	}
+	pg.applyEarlierSessionEventsOnMain(sessionID, page)
 	return true
 }
 

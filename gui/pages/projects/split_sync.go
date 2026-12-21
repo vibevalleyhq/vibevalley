@@ -10,65 +10,44 @@ import (
 )
 
 func (pg *Page) fetchSessionEventsDeltaAndWake(s *state.App, sessionID string, afterSeq int64) {
-	defer func() {
-		if sessionID != "" {
-			pg.mu.Lock()
-			delete(pg.SessionEventsLoading, sessionID)
-			pg.mu.Unlock()
-		}
-	}()
 	if s == nil || s.Bridge == nil || sessionID == "" {
+		pg.onMain(s, func() { delete(pg.SessionEventsLoading, sessionID) })
 		return
 	}
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
 	limit := int64(200)
-	page, err := state.CallRPC[protocol.SessionEventPage](ctx, s, protocol.EndpointSessionEventList, protocol.SessionEventListInput{
+	page, err := s.Bridge.Call(ctx, protocol.OpSessionEventList, protocol.SessionEventListInput{
 		Id:       sessionID,
 		AfterSeq: &afterSeq,
 		Limit:    &limit,
 	})
 	if err != nil || len(page.Events) == 0 {
+		pg.onMain(s, func() { delete(pg.SessionEventsLoading, sessionID) })
 		return
 	}
 	ended := sessionEndedByEvents(page.Events)
-	pg.mu.Lock()
-	sessKey := SessionKey(sessionID)
-	wasWorking := pg.isSessionBusyLocked(sessionID)
-	existing := pg.SessionEvents[sessionID]
-	var lastSeq int64
-	if len(existing) > 0 {
-		lastSeq = existing[len(existing)-1].Seq
-	}
-	added := false
-	for _, ev := range page.Events {
-		if ev.Seq > lastSeq {
-			existing = append(existing, ev)
-			lastSeq = ev.Seq
-			added = true
+	pg.onMain(s, func() {
+		delete(pg.SessionEventsLoading, sessionID)
+		sessKey := SessionKey(sessionID)
+		wasWorking := pg.isSessionBusyLocked(sessionID)
+		existing := pg.SessionEvents[sessionID]
+		var lastSeq int64
+		if len(existing) > 0 {
+			lastSeq = existing[len(existing)-1].Seq
 		}
-	}
-	var finalEvents []protocol.SessionEvent
-	if added {
-		pg.SessionEvents[sessionID] = existing
-		finalEvents = append([]protocol.SessionEvent(nil), existing...)
-	}
-	justSettled := ended && (wasWorking || added)
-	var settleEffs []TurnEffect
-	var targetRepo *RepoEntry
-	if ended {
-		targetRepo = pg.repoForSessionLocked(sessionID)
-		settleEffs = pg.stepTurnLocked(sessKey, TurnEvent{Kind: TurnEvTurnSettled})
-	}
-	pg.mu.Unlock()
-	if !added && !justSettled && len(settleEffs) == 0 {
-		return
-	}
-	if added {
-		finalSig := sessionEventsSignature(finalEvents)
-		derived := computeSessionDerivedSnapshot(finalEvents, finalSig)
-		pg.mu.Lock()
-		if sessionEventsSignature(pg.SessionEvents[sessionID]) == finalSig {
+		added := false
+		for _, ev := range page.Events {
+			if ev.Seq > lastSeq {
+				existing = append(existing, ev)
+				lastSeq = ev.Seq
+				added = true
+			}
+		}
+		if added {
+			pg.SessionEvents[sessionID] = existing
+			finalSig := sessionEventsSignature(existing)
+			derived := computeSessionDerivedSnapshot(existing, finalSig)
 			pg.storeSessionDerivedLocked(sessionID, derived)
 			if !ended {
 				curFacts := pg.turnFactsLocked(sessKey)
@@ -76,40 +55,50 @@ func (pg *Page) fetchSessionEventsDeltaAndWake(s *state.App, sessionID string, a
 					Kind:        TurnEvSyncServerFacts,
 					EventWork:   derived.eventWorking,
 					LiveActive:  curFacts.LiveActive,
-					HasEvents:   len(finalEvents) > 0,
+					HasEvents:   len(existing) > 0,
 					GatePending: curFacts.GatePending,
 				})
 			}
 		}
-		pg.mu.Unlock()
-	}
-	reconcileOptimisticMessages(pg, sessionID, page.Events)
-	pg.notifySessionEventsSettled(s, sessionID, page.Events, justSettled)
-	drainedQueue := false
-	if len(settleEffs) > 0 {
-		for _, e := range settleEffs {
-			if e.Kind == TurnEffSendRPC {
-				drainedQueue = true
-			}
+		justSettled := ended && (wasWorking || added)
+		var settleEffs []TurnEffect
+		var targetRepo *RepoEntry
+		if ended {
+			targetRepo = pg.repoForSessionLocked(sessionID)
+			settleEffs = pg.stepTurnLocked(sessKey, TurnEvent{Kind: TurnEvTurnSettled})
 		}
-		pg.runTurnEffects(s, targetRepo, sessionID, sessKey, settleEffs, true)
-	}
-	mask := DomainFeed
-	if ended && wasWorking {
-		mask |= DomainNav
-	}
-	if drainedQueue {
-		mask |= DomainComposer
-	}
-	pg.wakeDomainsFromBackground(s, mask)
+		if !added && !justSettled && len(settleEffs) == 0 {
+			return
+		}
+		reconcileOptimisticMessages(pg, sessionID, page.Events)
+		pg.notifySessionEventsSettled(s, sessionID, page.Events, justSettled)
+		drainedQueue := false
+		if len(settleEffs) > 0 {
+			for _, e := range settleEffs {
+				if e.Kind == TurnEffSendRPC {
+					drainedQueue = true
+				}
+			}
+			pg.runTurnEffects(s, targetRepo, sessionID, sessKey, settleEffs, true)
+		}
+		mask := DomainFeed
+		if ended && wasWorking {
+			mask |= DomainNav
+		}
+		if drainedQueue {
+			mask |= DomainComposer
+		}
+		pg.bumpDomains(s, mask)
+	})
 }
 
 func (pg *Page) syncLiveSessionStreaming(s *state.App, sessionID string) bool {
+	pg.drainPendingPolledEvents(s)
 	if s == nil || s.Bridge == nil || sessionID == "" {
 		pg.stopStreamPoller()
 		return false
 	}
-	sessSlice := s.Bridge.Sessions()
+	sessSlice := sessionsSliceOf(s)
 	var bridgeWorking, bridgeFound bool
 	for _, sv := range sessSlice.Sessions {
 		if sv.Id == sessionID {
@@ -119,7 +108,6 @@ func (pg *Page) syncLiveSessionStreaming(s *state.App, sessionID string) bool {
 		}
 	}
 
-	pg.mu.Lock()
 	sessKey := SessionKey(sessionID)
 	wasWorking := pg.isSessionBusyLocked(sessionID)
 	seqChanged := sessSlice.Seq != pg.LastSessionsSeq
@@ -150,6 +138,7 @@ func (pg *Page) syncLiveSessionStreaming(s *state.App, sessionID string) bool {
 	if alreadyLoaded && len(pg.SessionEvents[sessionID]) > 0 {
 		afterSeq = pg.SessionEvents[sessionID][len(pg.SessionEvents[sessionID])-1].Seq
 	}
+	anchorSeq := pg.anchorSeqForSession(sessionID)
 	needDeltaSync := seqChanged && !needInitialLoad && !alreadyLoading && (bridgeWorking || wasWorking || settledTurn)
 	if needInitialLoad || needDeltaSync {
 		if pg.SessionEventsLoading == nil {
@@ -162,19 +151,23 @@ func (pg *Page) syncLiveSessionStreaming(s *state.App, sessionID string) bool {
 		pg.StreamTasks = kitcore.NewTaskGroup(context.Background())
 	}
 	tg := pg.StreamTasks
-	pg.mu.Unlock()
 	if len(settleEffs) > 0 {
 		pg.runTurnEffects(s, targetRepo, sessionID, sessKey, settleEffs, true)
 	}
 
-	if !platform.IsAppRunning() && needInitialLoad {
+	liveAsync := platform.IsAppRunning() && s.HasLiveWindow()
+	if !liveAsync && needInitialLoad {
 		pg.loadSessionEventsRPC(s, sessionID)
-		pg.mu.Lock()
 		delete(pg.SessionEventsLoading, sessionID)
-		pg.mu.Unlock()
+	} else if !liveAsync && needDeltaSync {
+		if afterSeq > 0 {
+			pg.fetchSessionEventsDeltaAndWake(s, sessionID, afterSeq)
+		} else {
+			_, _, _ = pg.fetchSessionEventsAndWake(s, sessionID, anchorSeq, false)
+		}
 	} else if needInitialLoad {
 		tg.Go("projects-sse-sync-"+sessionID, func(_ context.Context) {
-			_, _ = pg.fetchSessionEventsAndWake(s, sessionID)
+			_, _, _ = pg.fetchSessionEventsAndWake(s, sessionID, anchorSeq, true)
 		})
 	} else if needDeltaSync {
 		if afterSeq > 0 {
@@ -183,7 +176,7 @@ func (pg *Page) syncLiveSessionStreaming(s *state.App, sessionID string) bool {
 			})
 		} else {
 			tg.Go("projects-sse-sync-"+sessionID, func(_ context.Context) {
-				_, _ = pg.fetchSessionEventsAndWake(s, sessionID)
+				_, _, _ = pg.fetchSessionEventsAndWake(s, sessionID, anchorSeq, true)
 			})
 		}
 	}
