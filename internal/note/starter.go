@@ -39,8 +39,6 @@ func cleanStarterTitle(title, fallback string) string {
 	return t
 }
 
-
-
 type starterMediaDoc struct {
 	Version     uint32              `json:"version"`
 	Title       string              `json:"title"`

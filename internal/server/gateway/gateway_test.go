@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"vibevalley.dev/vibevalley/internal/media/storage"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	debugproto "vibevalley.dev/vibevalley/internal/protocol/debug"
 	"vibevalley.dev/vibevalley/internal/server/feed"
@@ -162,7 +163,7 @@ func newMockMediaPort() *mockMediaPort {
 	}
 }
 
-func (p *mockMediaPort) OpenAttachment(_ context.Context, id string) (*MediaFile, *protocol.ApiError) {
+func (p *mockMediaPort) OpenAttachment(_ context.Context, id string) (*storage.MediaFile, *protocol.ApiError) {
 	p.mu.Lock()
 	data, ok := p.attachments[id]
 	p.mu.Unlock()
@@ -170,7 +171,7 @@ func (p *mockMediaPort) OpenAttachment(_ context.Context, id string) (*MediaFile
 		return nil, protocol.NewApiError(protocol.BizCodeNotFound, "attachment not found")
 	}
 	cp := slices.Clone(data)
-	return &MediaFile{
+	return &storage.MediaFile{
 		ContentType: "application/octet-stream",
 		Size:        int64(len(cp)),
 		ModTime:     time.Unix(1_700_000_000, 0).UTC(),
@@ -178,7 +179,7 @@ func (p *mockMediaPort) OpenAttachment(_ context.Context, id string) (*MediaFile
 	}, nil
 }
 
-func (p *mockMediaPort) OpenNoteCover(_ context.Context, id string) (*MediaFile, *protocol.ApiError) {
+func (p *mockMediaPort) OpenNoteCover(_ context.Context, id string) (*storage.MediaFile, *protocol.ApiError) {
 	p.mu.Lock()
 	data, ok := p.covers[id]
 	p.mu.Unlock()
@@ -186,7 +187,7 @@ func (p *mockMediaPort) OpenNoteCover(_ context.Context, id string) (*MediaFile,
 		return nil, protocol.NewApiError(protocol.BizCodeNotFound, "cover not found")
 	}
 	cp := slices.Clone(data)
-	return &MediaFile{
+	return &storage.MediaFile{
 		ContentType: "image/png",
 		Size:        int64(len(cp)),
 		ModTime:     time.Unix(1_700_000_000, 0).UTC(),
@@ -204,7 +205,7 @@ func (p *mockMediaPort) ExportNoteHTML(_ context.Context, id string) (string, *p
 	return s, nil
 }
 
-func (p *mockMediaPort) OpenMediaInput(_ context.Context, id string) (*MediaFile, *protocol.ApiError) {
+func (p *mockMediaPort) OpenMediaInput(_ context.Context, id string) (*storage.MediaFile, *protocol.ApiError) {
 	p.mu.Lock()
 	data, ok := p.inputs[id]
 	p.mu.Unlock()
@@ -212,7 +213,7 @@ func (p *mockMediaPort) OpenMediaInput(_ context.Context, id string) (*MediaFile
 		return nil, protocol.NewApiError(protocol.BizCodeMediaNotFound, "media input not found")
 	}
 	cp := slices.Clone(data)
-	return &MediaFile{
+	return &storage.MediaFile{
 		ContentType: "audio/wav",
 		Size:        int64(len(cp)),
 		ModTime:     time.Unix(1_700_000_000, 0).UTC(),

@@ -15,9 +15,8 @@
 
 | 位置 | 职责 |
 |---|---|
-| `internal/server/svc/agent/`、`internal/server/runtimebridge/` | 队友/模板/技能/记忆/会话服务，`LiveRuntimePort` 桥 |
+| `internal/agent/`、`internal/agent/pool/` | 队友/模板/技能/记忆/会话/运行机引擎、`LiveRuntimePort` 桥、预设/额度规则、无锁 `pool` 与 `gse` 分词/脱敏 |
 | `internal/server/mcp_gateway.go`、`internal/server/orchestration.go` | `/mcp` 网关与现状拼装 |
-| `internal/agent/profile/`、`internal/agent/machine/`、`internal/agent/memory/` | 运行环境预设/额度规则、无锁 `pool` 与 `gse` 分词/脱敏纯函数 |
 | `pkg/oar/`（`pkg/oar/acp`、`pkg/oar/mcp`） | 多环境驱动（`vivian`、Claude Code、Codex、Antigravity ACP、DeepSeek Harness ACP、Pi、OpenCode v2 `>= 2.3.0`、Kimi KAP `>= 2.7.3`、MiniMax Code、Grok/Qwen/Qoder/CodeBuddy、`scripted`）、`Crew` 子编队信箱与 `vibevalley runtime mcp`、智能投递 `Deliver`、错误分类 `FailureClass`、四大原生资产盘点 `Inventories`、本机安装/登录生命周期与 `forms`/`brands` |
 | `internal/store/{session,memory}.go`、`internal/core/` | 落盘与 `ChatWatch` 轨迹折叠、预览 |
 
@@ -26,7 +25,7 @@
 ```mermaid
 flowchart LR
   In["Issue / Channel / Direct / Workspace"] --> Box["session_inbox (idempotent)"]
-  Prof["Profile + FTS Memory (gse pick)"] --> Eng["svc/agent + Orchestrator Gate"]
+  Prof["Profile + FTS Memory (gse pick)"] --> Eng["internal/agent + Orchestrator Gate"]
   Box --> Eng
   Eng --> Pool["MachineRegistry (Local / Remote WS / Sandbox)"]
   Pool --> Oar["pkg/oar Driver (vivian / claude / codex / acp)"]
@@ -43,7 +42,7 @@ flowchart LR
 
 - **会话投递与拖入分流**　项目发送为每次新意图分配 `sendKey`，服务端在单写事务内按会话与键查重落盘。会话舞台与输入框支持外部文件/目录（`OnFileDrop`）及工作区树/变更项（`design.PathDrag`）拖入：`≤ 10 MiB` 的栅格图/文档异步上传为附件（矢量图降级文件块），目录（`@dir/`）、代码文件及 `> 10 MiB` 大文件零字节读取直写草稿 `@path`（空格路径自动引号包裹）。
 - **统一 `Session`、并发上限与强类型事件**：工单 `Board`、项目 `Project`、私聊 `Direct`、工作区 `User` 与主助手 `Daemon` 共用 `session*` 四表与单调序号；仅工单写会话占额（空间 6、单库 3、静默 240 秒），重启标在途 `Run` 为 `interrupted`。工具调用在运行时入口一次提取强类型 `ToolMeta`（文件动作/行号/增删行数、命令/退出码、检索/网页/MCP/子代理元数据），原生子代理生命周期直发强类型 `subagent/activity`（`SubagentActivity`），与子轨迹强类型 `ChildStepSource`/`ChildStepKind`/`ChildStepStatus` 枚举一同落盘，`0014` 迁移前向回填历史事件。
-- **统一持久化与挑人**：队友档案、自定义模板、技能与环境配置经 `svc/agent` 落盘 `server.db`（KV 与 `memory`/`session*` 表）；内置技能只读，`agent.template.update` 仅改职责、标签与人设，留名、外观与模型。派活按「点名 → 指定环境首个可用 → 界面选定 → `tags` 最高分」挑人。
+- **统一持久化与挑人**：队友档案、自定义模板、技能与环境配置经 `internal/agent` 落盘 `server.db`（KV 与 `memory`/`session*` 表）；内置技能只读，`agent.template.update` 仅改职责、标签与人设，留名、外观与模型。派活按「点名 → 指定环境首个可用 → 界面选定 → `tags` 最高分」挑人。
 - **主助手门禁**：拒绝删改默认 `orchestrator`；首轮或压缩后发全量现状，其余发增量（非用户频道超 800 字截断，用户原话不截）。仅含用户原话时放行生图音频并启用 `cron`（否则置 `pending`）；高危调用挂起至 `session.approval.{list,resolve}` 单事务唤醒。
 - **双工具 `/mcp` 与官方 `crew` 异构混编**：仅暴露 `vv_list_tools` 与 `vv_call_tool`，按 `x-vibevalley-caller`（`user`/`orchestrator`/`session`/`remote`）裁权（`remote` 禁 `browser`/`computer`/`crew`），按 `x-vibevalley-session-id` 先查 `inputSchema` 再调；`session` 的 `resource_read` 限自身、父工单、`blockedBy` 与频道。`crew` 命名空间直接挂载官方 `OarMcpHandler` 8 标准工具（`runtimes`/`run`/`spawn`/`send`/`wait`/`list`/`interrupt`/`close`，默认 `maxDepth=1`、`maxRunning=4`、无人值守 `Bypass`），子会话轮次在父会话空闲时写入强类型 `subagent/report` 事件并唤醒父会话；`session.crew_state` 落盘异构名册，`session.event.list` 与 `session.crew` 实时/跨重启提供快照供桌面 `SubagentCrewCard` 展示成员、展开子轨迹（`session.childTranscript`）、强类型定向投递（`session.crew.send`）与单点打断（`session.crew.stop`），会话关闭连带回收全部子进程。
 - **OAR 四态权限与结构化多题提问**：会话权限严格收敛为四态枚举（`bypass` 默认全放行、`acceptEdits` 仅自动读写工作区文件、`ask` 逐次确认、`plan` 只读规划方案），权限与提问开关按会话持久化并在 `0013` 迁移中自动升级历史 `readOnly`/`inherit` 数据。交互提问统一走 `Questions []QuestionItem` 与 `Answers map[string]QuestionItemAnswer`（支持单次 `1..N` 多题、单选/多选、`allowOther` 自定义文本与无人值守自动跳过），标记 `secret: true` 的敏感回答直传运行时并在事件流与落盘轨迹中自动脱敏为 `[REDACTED]`。
@@ -62,4 +61,4 @@ flowchart LR
 
 ## 怎么验证
 
-- `go test ./pkg/oar/... ./internal/agent/... ./internal/server/svc/agent/... ./internal/server/runtimebridge/... ./internal/server/...`
+- `go test ./pkg/oar/... ./internal/agent/... ./internal/server/...`

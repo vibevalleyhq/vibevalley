@@ -8,15 +8,11 @@ import (
 	"strings"
 	"sync"
 
+	"vibevalley.dev/vibevalley/internal/agent"
+	noteengine "vibevalley.dev/vibevalley/internal/note/engine"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/server/actor"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
-	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
-	svcchannel "vibevalley.dev/vibevalley/internal/server/svc/channel"
-	svccron "vibevalley.dev/vibevalley/internal/server/svc/cron"
-	svcissue "vibevalley.dev/vibevalley/internal/server/svc/issue"
-	svcnote "vibevalley.dev/vibevalley/internal/server/svc/note"
-	svcsetting "vibevalley.dev/vibevalley/internal/server/svc/setting"
+	"vibevalley.dev/vibevalley/internal/setting"
 	"vibevalley.dev/vibevalley/pkg/agent/plugin"
 	"vibevalley.dev/vibevalley/pkg/browser"
 	"vibevalley.dev/vibevalley/pkg/computer"
@@ -31,12 +27,12 @@ var (
 // McpDeps declares the explicit, immutable L4 adapter dependencies for McpService.
 type McpDeps struct {
 	Version     string
-	Issues      *svcissue.Service
-	Channels    *svcchannel.Service
-	Crons       *svccron.Service
-	Notes       *svcnote.Service
-	Agents      *svcagent.Service
-	Setting     *svcsetting.Service
+	Issues      *issueService
+	Channels    *channelService
+	Crons       *cronService
+	Notes       *noteengine.Service
+	Agents      *agent.Service
+	Setting     *setting.Service
 	Plugins     *plugin.Manager
 	Browser     *browser.Engine
 	Computer    *computer.Engine
@@ -48,12 +44,12 @@ type McpDeps struct {
 // 2-tool progressive gateway, live vv:// + vibevalley:// resources, and secret scrubbing).
 type McpService struct {
 	oarmcp.BaseMcpHandler
-	issues      *svcissue.Service
-	channels    *svcchannel.Service
-	crons       *svccron.Service
-	notes       *svcnote.Service
-	agents      *svcagent.Service
-	setting     *svcsetting.Service
+	issues      *issueService
+	channels    *channelService
+	crons       *cronService
+	notes       *noteengine.Service
+	agents      *agent.Service
+	setting     *setting.Service
 	browser     *browser.Engine
 	computer    *computer.Engine
 	artifactDir string
@@ -121,7 +117,7 @@ func (m *McpService) HandleHTTP(ctx context.Context, headers map[string]string, 
 	if meta := mcpMetaFromContext(ctx); meta.actor.SessionID != "" && meta.actor.AgentID == "" {
 		if label := m.resolveSessionActorName(ctx, meta.actor.SessionID); label != "" {
 			meta.actor.AgentID = label
-			ctx = actor.With(ctx, meta.actor)
+			ctx = WithActor(ctx, meta.actor)
 		}
 	}
 	reply := oarmcp.DispatchHTTP(ctx, m, oarmcp.ParseHttpHeaderPairs(pairs), bearerToken, body)

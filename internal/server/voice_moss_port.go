@@ -9,15 +9,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	"vibevalley.dev/vibevalley/internal/media/moss"
-	mediavoice "vibevalley.dev/vibevalley/internal/media/voice"
+	"vibevalley.dev/vibevalley/internal/agent"
+	"vibevalley.dev/vibevalley/internal/media"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/server/runtimebridge"
 	"vibevalley.dev/vibevalley/internal/server/servertest"
-	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
-	svcissue "vibevalley.dev/vibevalley/internal/server/svc/issue"
-	svcsetting "vibevalley.dev/vibevalley/internal/server/svc/setting"
-	svcvoice "vibevalley.dev/vibevalley/internal/server/svc/voice"
+	"vibevalley.dev/vibevalley/internal/setting"
 	"vibevalley.dev/vibevalley/pkg/browser"
 	"vibevalley.dev/vibevalley/pkg/computer"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
@@ -28,12 +24,12 @@ const liveVoiceOwnerID = "server-moss-live"
 type mossLivePortDeps struct {
 	Tasks           *kitcore.TaskGroup
 	WorkRoot        string
-	Setting         *svcsetting.Service
-	Provider        *svcsetting.ProviderService
-	Voice           *svcvoice.Service
-	Issue           *svcissue.Service
-	Agent           *svcagent.Service
-	RuntimeBridge   *runtimebridge.Bridge
+	Setting         *setting.Service
+	Provider        *setting.ProviderService
+	Voice           *media.VoiceService
+	Issue           *issueService
+	Agent           *agent.Service
+	RuntimeBridge   *agent.Bridge
 	FakeRuntime     *servertest.FakeRuntime
 	Browser         *browser.Engine
 	Computer        *computer.Engine
@@ -47,17 +43,17 @@ type mossLivePortDeps struct {
 type mossLivePort struct {
 	deps mossLivePortDeps
 
-	mu          sync.Mutex
-	sceneCtx    string
-	activeTask  string
-	activeLine  *mossLiveLine
-	actionSess  string
-	yieldSeq    atomic.Uint64
+	mu         sync.Mutex
+	sceneCtx   string
+	activeTask string
+	activeLine *mossLiveLine
+	actionSess string
+	yieldSeq   atomic.Uint64
 }
 
 func newMossLivePort(deps mossLivePortDeps) *mossLivePort {
 	p := &mossLivePort{deps: deps}
-	mediavoice.SetLiveStateObserver(func(ms mediavoice.LiveVoiceState) {
+	media.SetLiveStateObserver(func(ms media.LiveVoiceState) {
 		if p.deps.Voice != nil {
 			p.deps.Voice.SyncFromMediaState(ms)
 		}
@@ -75,8 +71,8 @@ func (p *mossLivePort) OnPhysicalYield(reason string) {
 		return
 	}
 	seq := p.yieldSeq.Add(1)
-	line.enqueue(mediavoice.LiveVoiceOutbound{
-		Kind:      mediavoice.LiveVoiceOutboundSpeech,
+	line.enqueue(media.LiveVoiceOutbound{
+		Kind:      media.LiveVoiceOutboundSpeech,
 		EventID:   fmt.Sprintf("phys-yield-%d", seq),
 		Content:   "检测到你手动移动了键鼠，已暂停当前点击。",
 		Interrupt: true,
@@ -90,8 +86,8 @@ func (p *mossLivePort) SetCallContext(sceneCtx string) {
 	line := p.activeLine
 	p.mu.Unlock()
 	if line != nil && strings.TrimSpace(sceneCtx) != "" {
-		line.enqueue(mediavoice.LiveVoiceOutbound{
-			Kind:    mediavoice.LiveVoiceOutboundContextUpdate,
+		line.enqueue(media.LiveVoiceOutbound{
+			Kind:    media.LiveVoiceOutboundContextUpdate,
 			EventID: fmt.Sprintf("scene-ctx-%d", time.Now().UnixMilli()),
 			Content: "当前用户工作台上下文：" + strings.TrimSpace(sceneCtx),
 		})
@@ -122,7 +118,7 @@ func (p *mossLivePort) StartCall(_ context.Context, _ string) error {
 	if !ok || strings.TrimSpace(apiKey) == "" {
 		return fmt.Errorf("MOSS API key not configured")
 	}
-	_, err := mediavoice.StartLive(p, liveVoiceOwnerID)
+	_, err := media.StartLive(p, liveVoiceOwnerID)
 	return err
 }
 
@@ -142,18 +138,18 @@ func (p *mossLivePort) StopCall(ctx context.Context, _ string) error {
 		_ = p.deps.RuntimeBridge.CloseSession(ctx, actionSess)
 	}
 	owner := liveVoiceOwnerID
-	_ = mediavoice.StopLive(&owner)
+	_ = media.StopLive(&owner)
 	return nil
 }
 
 func (p *mossLivePort) State() protocol.CallState {
-	ms := mediavoice.LiveState("")
+	ms := media.LiveState("")
 	switch ms.Phase {
-	case mediavoice.LiveVoicePhaseConnecting, mediavoice.LiveVoicePhaseReconnecting:
+	case media.LiveVoicePhaseConnecting, media.LiveVoicePhaseReconnecting:
 		return protocol.CallStateConnecting
-	case mediavoice.LiveVoicePhaseLive:
+	case media.LiveVoicePhaseLive:
 		return protocol.CallStateLive
-	case mediavoice.LiveVoicePhaseStopping:
+	case media.LiveVoicePhaseStopping:
 		return protocol.CallStateEnding
 	default:
 		if ms.Problem != nil && strings.TrimSpace(*ms.Problem) != "" {
@@ -164,32 +160,32 @@ func (p *mossLivePort) State() protocol.CallState {
 }
 
 func (p *mossLivePort) MuteCall(muted bool) error {
-	_ = mediavoice.MuteLive(liveVoiceOwnerID, muted)
+	_ = media.MuteLive(liveVoiceOwnerID, muted)
 	return nil
 }
 
 func (p *mossLivePort) SayCall(text string) error {
-	_, err := mediavoice.SayLive(liveVoiceOwnerID, text)
+	_, err := media.SayLive(liveVoiceOwnerID, text)
 	return err
 }
 
-// --- mediavoice.LiveVoicePort implementation ---
+// --- media.LiveVoicePort implementation ---
 
-func (p *mossLivePort) Grant() (mediavoice.VoiceGrant, error) {
-	return mediavoice.VoiceGrant{
+func (p *mossLivePort) Grant() (media.VoiceGrant, error) {
+	return media.VoiceGrant{
 		Channel: "general",
 		UID:     liveVoiceOwnerID,
 	}, nil
 }
 
-func (p *mossLivePort) MossLine() (mediavoice.LiveVoiceLine, error) {
+func (p *mossLivePort) MossLine() (media.LiveVoiceLine, error) {
 	apiKey, wsURL, modelRaw, ok := p.deps.Provider.EffectiveMossLiveAccount()
 	if !ok || strings.TrimSpace(apiKey) == "" {
 		return nil, fmt.Errorf("MOSS API key not configured")
 	}
-	model, err := moss.ParseLiveModel(modelRaw)
+	model, err := media.ParseLiveModel(modelRaw)
 	if err != nil {
-		model = moss.DefaultLiveModel
+		model = media.DefaultLiveModel
 	}
 
 	voiceCfg := protocol.VoiceSettings{}
@@ -201,7 +197,7 @@ func (p *mossLivePort) MossLine() (mediavoice.LiveVoiceLine, error) {
 	}
 	voiceID := strings.TrimSpace(voiceCfg.VoiceId)
 	if voiceID == "" || !strings.Contains(voiceID, "-") || strings.HasPrefix(voiceID, "moss-") {
-		voiceID = moss.DefaultVoiceID
+		voiceID = media.DefaultVoiceID
 	}
 	replyLang := "zh"
 	if locale == protocol.LocaleEn {
@@ -225,15 +221,15 @@ func (p *mossLivePort) MossLine() (mediavoice.LiveVoiceLine, error) {
 		instructions += "\n当前工作台场景：" + sceneCtx
 	}
 
-	setup := moss.CallSetup(model).
+	setup := media.CallSetup(model).
 		WithBaseURL(wsURL).
 		WithVoice(voiceID).
 		WithClientDelegation().
 		WithPersona("小谷", personaPrompt).
 		WithInstructions(instructions).
 		WithReplyLanguage(replyLang).
-		WithScenario(moss.ScenarioNormal, "桌面开发与电脑操控协作").
-		WithAudioProfile(moss.AudioProfileStandard).
+		WithScenario(media.ScenarioNormal, "桌面开发与电脑操控协作").
+		WithAudioProfile(media.AudioProfileStandard).
 		WithTimeZone(time.Local.String())
 
 	setup, err = registerFastVoiceTools(setup)
@@ -254,16 +250,16 @@ func (p *mossLivePort) MossLine() (mediavoice.LiveVoiceLine, error) {
 	return line, nil
 }
 
-func (p *mossLivePort) ASRLine() (mediavoice.LiveVoiceLine, error) {
+func (p *mossLivePort) ASRLine() (media.LiveVoiceLine, error) {
 	apiKey, wsURL, modelRaw, ok := p.deps.Provider.EffectiveMossLiveAccount()
 	if !ok || strings.TrimSpace(apiKey) == "" {
 		return nil, fmt.Errorf("MOSS API key not configured")
 	}
-	model, err := moss.ParseLiveModel(modelRaw)
+	model, err := media.ParseLiveModel(modelRaw)
 	if err != nil {
-		model = moss.DefaultLiveModel
+		model = media.DefaultLiveModel
 	}
-	setup := moss.DictationSetup(model).WithBaseURL(wsURL)
+	setup := media.DictationSetup(model).WithBaseURL(wsURL)
 	return newMossLiveLine(p, setup, apiKey, ""), nil
 }
 
@@ -274,8 +270,8 @@ func (p *mossLivePort) TranscribeWAV(_ context.Context, _ []byte) (string, error
 func (p *mossLivePort) PolishTranscript(_ context.Context, raw string) (string, error) {
 	return raw, nil
 }
-func (p *mossLivePort) Start(channel, uid string) (mediavoice.VoiceCall, error) {
-	return mediavoice.VoiceCall{AgentID: protocol.DefaultOrchestrator, Channel: channel, UID: uid}, nil
+func (p *mossLivePort) Start(channel, uid string) (media.VoiceCall, error) {
+	return media.VoiceCall{AgentID: protocol.DefaultOrchestrator, Channel: channel, UID: uid}, nil
 }
 func (p *mossLivePort) Heard(_, _ string, _ *string) error { return nil }
 func (p *mossLivePort) Said(_, _ string) error             { return nil }
@@ -283,7 +279,7 @@ func (p *mossLivePort) Stop(_ string) {
 	p.setActiveTask("")
 }
 
-func registerFastVoiceTools(setup moss.Setup) (moss.Setup, error) {
+func registerFastVoiceTools(setup media.Setup) (media.Setup, error) {
 	emptyObj := json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`)
 	var err error
 	if setup, err = setup.WithReadOnlySyncTool(

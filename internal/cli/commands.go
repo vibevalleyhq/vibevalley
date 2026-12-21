@@ -27,7 +27,7 @@ type RootCLI struct {
 
 	// Content domain
 	Note       NoteCmd       `cmd:"" help:"Manage notes, block docs, multi-dimensional bases, canvases, and media."`
-	Motion      MotionCmd      `cmd:"" hidden:"" help:"Inspect and render local Motion motion scenes."`
+	Motion     MotionCmd     `cmd:"" hidden:"" help:"Inspect and render local Motion motion scenes."`
 	Library    LibraryCmd    `cmd:"" help:"Manage media library items."`
 	Media      MediaCmd      `cmd:"" help:"Inspect media jobs and upload binary media inputs."`
 	Attachment AttachmentCmd `cmd:"" help:"Upload and download raw attachments."`

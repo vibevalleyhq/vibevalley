@@ -17,14 +17,14 @@ type Issue struct { AssignedAgent *string }
 import "os"
 func Good() string { return os.Getenv("VIBEVALLEY_HOME") }
 `)
-	writeTestFile(t, dir, "internal/server/svc/setting/service.go", `package setting
+	writeTestFile(t, dir, "internal/setting/service.go", `package setting
 import "example.com/ssot/internal/protocol"
 func Good(s protocol.Settings, p protocol.Provider) *string {
 	if p.ApiKey != nil { return p.ApiKey }
 	return s.DeepseekApiKey
 }
 `)
-	writeTestFile(t, dir, "internal/server/svc/demo/bad.go", `package demo
+	writeTestFile(t, dir, "internal/connector/bad.go", `package connector
 import (
 	"os"
 	"example.com/ssot/internal/protocol"

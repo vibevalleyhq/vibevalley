@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
+	"vibevalley.dev/vibevalley/internal/agent"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/internal/server/servertest"
-	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
 	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
@@ -449,7 +449,7 @@ func TestChannelBotSlashCommandsAndPermissionMode(t *testing.T) {
 }
 
 type stubChannelLiveRuntime struct {
-	svcagent.LiveRuntimePort
+	agent.LiveRuntimePort
 	mu              sync.Mutex
 	turnStarted     chan struct{}
 	releaseTurn     chan struct{}
@@ -485,7 +485,7 @@ func (s *stubChannelLiveRuntime) ExecMachine(_ context.Context, machineID string
 	}, nil
 }
 
-func (s *stubChannelLiveRuntime) SendTurn(ctx context.Context, _ svcagent.LiveTurnRequest, sink svcagent.LiveTurnSink) error {
+func (s *stubChannelLiveRuntime) SendTurn(ctx context.Context, _ agent.LiveTurnRequest, sink agent.LiveTurnSink) error {
 	s.mu.Lock()
 	s.sendCalls++
 	emitPerm := s.emitPermOnStart
@@ -659,7 +659,7 @@ func TestMcpChannelSendStampsSessionAgentIdentity(t *testing.T) {
 		Name:         "mcp-stamp-room",
 		Orchestrator: &coder.Id,
 	})
-	sessID, apiErr := app.router.d.agent.EnsureChannelResidentSession(context.Background(), svcagent.ChannelResidentSessionSpec{
+	sessID, apiErr := app.router.d.agent.EnsureChannelResidentSession(context.Background(), agent.ChannelResidentSessionSpec{
 		ChannelID:    chID,
 		ChannelTitle: "mcp-stamp-room",
 		Agent:        coder,

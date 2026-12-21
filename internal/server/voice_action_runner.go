@@ -9,22 +9,21 @@ import (
 	"sync/atomic"
 	"time"
 
-	"vibevalley.dev/vibevalley/internal/media/moss"
-	mediavoice "vibevalley.dev/vibevalley/internal/media/voice"
+	"vibevalley.dev/vibevalley/internal/agent"
+	"vibevalley.dev/vibevalley/internal/media"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
-	"vibevalley.dev/vibevalley/pkg/agent"
+	pkgagent "vibevalley.dev/vibevalley/pkg/agent"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 type mossLiveLine struct {
 	port     *mossLivePort
-	setup    moss.Setup
+	setup    media.Setup
 	apiKey   string
 	greeting string
-	outgoing chan mediavoice.LiveVoiceOutbound
+	outgoing chan media.LiveVoiceOutbound
 
-	mu         sync.Mutex
+	mu          sync.Mutex
 	callCancels map[string]context.CancelFunc
 	delCancels  map[string]context.CancelFunc
 	seenDel     map[string]struct{}
@@ -32,24 +31,24 @@ type mossLiveLine struct {
 	evSeq       atomic.Uint64
 }
 
-func newMossLiveLine(port *mossLivePort, setup moss.Setup, apiKey, greeting string) *mossLiveLine {
+func newMossLiveLine(port *mossLivePort, setup media.Setup, apiKey, greeting string) *mossLiveLine {
 	return &mossLiveLine{
 		port:        port,
 		setup:       setup,
 		apiKey:      apiKey,
 		greeting:    greeting,
-		outgoing:    make(chan mediavoice.LiveVoiceOutbound, 64),
+		outgoing:    make(chan media.LiveVoiceOutbound, 64),
 		callCancels: make(map[string]context.CancelFunc),
 		delCancels:  make(map[string]context.CancelFunc),
 		seenDel:     make(map[string]struct{}),
 	}
 }
 
-func (l *mossLiveLine) Setup() moss.Setup                             { return l.setup }
-func (l *mossLiveLine) BearerToken() string                           { return l.apiKey }
-func (l *mossLiveLine) TakeOutgoing() <-chan mediavoice.LiveVoiceOutbound { return l.outgoing }
+func (l *mossLiveLine) Setup() media.Setup                           { return l.setup }
+func (l *mossLiveLine) BearerToken() string                          { return l.apiKey }
+func (l *mossLiveLine) TakeOutgoing() <-chan media.LiveVoiceOutbound { return l.outgoing }
 
-func (l *mossLiveLine) enqueue(msg mediavoice.LiveVoiceOutbound) {
+func (l *mossLiveLine) enqueue(msg media.LiveVoiceOutbound) {
 	select {
 	case l.outgoing <- msg:
 	default:
@@ -62,8 +61,8 @@ func (l *mossLiveLine) nextEventID(prefix string) string {
 
 func (l *mossLiveLine) OnReady() {
 	if g := strings.TrimSpace(l.greeting); g != "" {
-		l.enqueue(mediavoice.LiveVoiceOutbound{
-			Kind:    mediavoice.LiveVoiceOutboundSpeech,
+		l.enqueue(media.LiveVoiceOutbound{
+			Kind:    media.LiveVoiceOutboundSpeech,
 			EventID: l.nextEventID("greeting"),
 			Content: g,
 		})
@@ -94,7 +93,7 @@ func (l *mossLiveLine) cancelAllDelegations() {
 	l.port.setActiveTask("")
 }
 
-func (l *mossLiveLine) OnToolCall(call moss.ToolCall) {
+func (l *mossLiveLine) OnToolCall(call media.ToolCall) {
 	tasks := l.port.deps.Tasks
 	if tasks == nil {
 		return
@@ -115,8 +114,8 @@ func (l *mossLiveLine) OnToolCall(call moss.ToolCall) {
 		if toolCtx.Err() != nil {
 			return
 		}
-		l.enqueue(mediavoice.LiveVoiceOutbound{
-			Kind:    mediavoice.LiveVoiceOutboundToolAnswer,
+		l.enqueue(media.LiveVoiceOutbound{
+			Kind:    media.LiveVoiceOutboundToolAnswer,
 			CallID:  call.CallID,
 			Output:  out,
 			IsError: isErr,
@@ -124,7 +123,7 @@ func (l *mossLiveLine) OnToolCall(call moss.ToolCall) {
 	})
 }
 
-func (l *mossLiveLine) executeFastTool(ctx context.Context, call moss.ToolCall) (string, bool) {
+func (l *mossLiveLine) executeFastTool(ctx context.Context, call media.ToolCall) (string, bool) {
 	d := l.port.deps
 	switch call.Name {
 	case "get_screen_context":
@@ -210,8 +209,8 @@ func (l *mossLiveLine) executeFastTool(ctx context.Context, call moss.ToolCall) 
 		}
 		seq := l.imgSeq.Add(1)
 		// Inject input_image item immediately before ToolOutput so MOSS answers in one turn.
-		l.enqueue(mediavoice.LiveVoiceOutbound{
-			Kind:          mediavoice.LiveVoiceOutboundImageContext,
+		l.enqueue(media.LiveVoiceOutbound{
+			Kind:          media.LiveVoiceOutboundImageContext,
 			ItemID:        fmt.Sprintf("vv_cap_%d", seq),
 			Content:       prompt,
 			ImageDataURLs: []string{dataURL},
@@ -307,9 +306,9 @@ func (l *mossLiveLine) executeFastTool(ctx context.Context, call moss.ToolCall) 
 	}
 }
 
-func (l *mossLiveLine) OnDelegationEvent(event moss.InboundEvent) {
+func (l *mossLiveLine) OnDelegationEvent(event media.InboundEvent) {
 	switch event.Kind {
-	case moss.InboundDelegationCreated:
+	case media.InboundDelegationCreated:
 		if event.Created == nil || l.port.deps.Tasks == nil {
 			return
 		}
@@ -332,9 +331,9 @@ func (l *mossLiveLine) OnDelegationEvent(event moss.InboundEvent) {
 		l.mu.Unlock()
 
 		if wasEmpty {
-			l.enqueue(mediavoice.LiveVoiceOutbound{
-				Kind:           mediavoice.LiveVoiceOutboundScenario,
-				ScenarioPreset: moss.ScenarioCautious,
+			l.enqueue(media.LiveVoiceOutbound{
+				Kind:           media.LiveVoiceOutboundScenario,
+				ScenarioPreset: media.ScenarioCautious,
 				Content:        "正在执行后台浏览器与桌面操作，过滤键鼠环境音，仅响应明确人声指令。",
 			})
 		}
@@ -349,9 +348,9 @@ func (l *mossLiveLine) OnDelegationEvent(event moss.InboundEvent) {
 				l.mu.Unlock()
 				if nowEmpty {
 					l.port.setActiveTask("")
-					l.enqueue(mediavoice.LiveVoiceOutbound{
-						Kind:           mediavoice.LiveVoiceOutboundScenario,
-						ScenarioPreset: moss.ScenarioNormal,
+					l.enqueue(media.LiveVoiceOutbound{
+						Kind:           media.LiveVoiceOutboundScenario,
+						ScenarioPreset: media.ScenarioNormal,
 						Content:        "日常开发对话协作。",
 					})
 				}
@@ -359,7 +358,7 @@ func (l *mossLiveLine) OnDelegationEvent(event moss.InboundEvent) {
 			l.runDelegatedAction(delCtx, created)
 		})
 
-	case moss.InboundDelegationCancelled:
+	case media.InboundDelegationCancelled:
 		l.mu.Lock()
 		cancel := l.delCancels[event.DelegationID]
 		delete(l.delCancels, event.DelegationID)
@@ -374,25 +373,25 @@ func (l *mossLiveLine) OnDelegationEvent(event moss.InboundEvent) {
 	}
 }
 
-func (l *mossLiveLine) sendDelegationAppend(kind moss.OutboundFrameKind, delegationID, content string, status moss.AppendStatus) {
+func (l *mossLiveLine) sendDelegationAppend(kind media.OutboundFrameKind, delegationID, content string, status media.AppendStatus) {
 	clipped := strings.TrimSpace(clipVoiceRunes(content, 1900))
 	if clipped == "" {
 		return
 	}
-	var frame moss.OutboundFrame
+	var frame media.OutboundFrame
 	evID := l.nextEventID("del")
-	if kind == moss.OutboundCommentaryAppend {
-		frame = moss.NewCommentaryAppendFrame(evID, delegationID, clipped, status)
+	if kind == media.OutboundCommentaryAppend {
+		frame = media.NewCommentaryAppendFrame(evID, delegationID, clipped, status)
 	} else {
-		frame = moss.NewThinkingAppendFrame(evID, delegationID, clipped, status)
+		frame = media.NewThinkingAppendFrame(evID, delegationID, clipped, status)
 	}
-	l.enqueue(mediavoice.LiveVoiceOutbound{
-		Kind:       mediavoice.LiveVoiceOutboundDelegation,
+	l.enqueue(media.LiveVoiceOutbound{
+		Kind:       media.LiveVoiceOutboundDelegation,
 		Delegation: &frame,
 	})
 }
 
-func (l *mossLiveLine) runDelegatedAction(ctx context.Context, created moss.DelegationCreated) {
+func (l *mossLiveLine) runDelegatedAction(ctx context.Context, created media.DelegationCreated) {
 	d := l.port.deps
 	delID := created.DelegationID
 
@@ -402,12 +401,12 @@ func (l *mossLiveLine) runDelegatedAction(ctx context.Context, created moss.Dele
 		if ctx.Err() != nil {
 			return
 		}
-		l.sendDelegationAppend(moss.OutboundCommentaryAppend, delID, reply, moss.AppendStatusCompleted)
+		l.sendDelegationAppend(media.OutboundCommentaryAppend, delID, reply, media.AppendStatusCompleted)
 		return
 	}
 
 	if d.RuntimeBridge == nil {
-		l.sendDelegationAppend(moss.OutboundCommentaryAppend, delID, "动作执行引擎未就绪，无法执行该后台任务。", moss.AppendStatusFailed)
+		l.sendDelegationAppend(media.OutboundCommentaryAppend, delID, "动作执行引擎未就绪，无法执行该后台任务。", media.AppendStatusFailed)
 		return
 	}
 
@@ -441,14 +440,14 @@ func (l *mossLiveLine) runDelegatedAction(ctx context.Context, created moss.Dele
 	promptBuilder.WriteString(created.Objective)
 
 	var (
-		stepMu            sync.Mutex
-		stepCount         int
-		lastMilestoneAt   = time.Now()
-		textBuf           strings.Builder
-		lastErr           string
+		stepMu          sync.Mutex
+		stepCount       int
+		lastMilestoneAt = time.Now()
+		textBuf         strings.Builder
+		lastErr         string
 	)
 
-	sink := svcagent.LiveTurnSink{
+	sink := agent.LiveTurnSink{
 		OnTextDelta: func(delta string) {
 			stepMu.Lock()
 			textBuf.WriteString(delta)
@@ -459,7 +458,7 @@ func (l *mossLiveLine) runDelegatedAction(ctx context.Context, created moss.Dele
 			stepCount++
 			stepN := stepCount
 			now := time.Now()
-			shouldSpeak := now.Sub(lastMilestoneAt) >= 4500*time.Millisecond && !mediavoice.IsSpeechHoldActive()
+			shouldSpeak := now.Sub(lastMilestoneAt) >= 4500*time.Millisecond && !media.IsSpeechHoldActive()
 			if shouldSpeak {
 				lastMilestoneAt = now
 			}
@@ -468,9 +467,9 @@ func (l *mossLiveLine) runDelegatedAction(ctx context.Context, created moss.Dele
 			label := humanVoiceToolLabel(name)
 			l.port.setActiveTask(label)
 			briefIn := clipVoiceRunes(strings.TrimSpace(string(input)), 180)
-			l.sendDelegationAppend(moss.OutboundThinkingAppend, delID, fmt.Sprintf("step %d: %s %s", stepN, name, briefIn), moss.AppendStatusInProgress)
+			l.sendDelegationAppend(media.OutboundThinkingAppend, delID, fmt.Sprintf("step %d: %s %s", stepN, name, briefIn), media.AppendStatusInProgress)
 			if shouldSpeak {
-				l.sendDelegationAppend(moss.OutboundCommentaryAppend, delID, "正在"+label+"，马上好。", moss.AppendStatusInProgress)
+				l.sendDelegationAppend(media.OutboundCommentaryAppend, delID, "正在"+label+"，马上好。", media.AppendStatusInProgress)
 			}
 		},
 		OnError: func(msg string) {
@@ -480,7 +479,7 @@ func (l *mossLiveLine) runDelegatedAction(ctx context.Context, created moss.Dele
 		},
 	}
 
-	openReq := svcagent.LiveSessionOpen{
+	openReq := agent.LiveSessionOpen{
 		SessionID:          sessID,
 		RuntimeID:          runtimeID,
 		Cwd:                d.WorkRoot,
@@ -488,7 +487,7 @@ func (l *mossLiveLine) runDelegatedAction(ctx context.Context, created moss.Dele
 		PermissionMode:     protocol.SessionPermissionModeBypass,
 		AppendSystemPrompt: &sysPrompt,
 	}
-	err := d.RuntimeBridge.SendTurn(ctx, svcagent.LiveTurnRequest{
+	err := d.RuntimeBridge.SendTurn(ctx, agent.LiveTurnRequest{
 		Open:   openReq,
 		RunID:  kitcore.PrefixedID("vrun"),
 		Prompt: promptBuilder.String(),
@@ -507,17 +506,17 @@ func (l *mossLiveLine) runDelegatedAction(ctx context.Context, created moss.Dele
 		if errMsg == "" {
 			errMsg = err.Error()
 		}
-		l.sendDelegationAppend(moss.OutboundCommentaryAppend, delID, "执行任务时遇到问题："+clipVoiceRunes(errMsg, 300), moss.AppendStatusFailed)
+		l.sendDelegationAppend(media.OutboundCommentaryAppend, delID, "执行任务时遇到问题："+clipVoiceRunes(errMsg, 300), media.AppendStatusFailed)
 		return
 	}
 	if finalText == "" {
 		if errMsg != "" {
-			l.sendDelegationAppend(moss.OutboundCommentaryAppend, delID, "操作未完成："+clipVoiceRunes(errMsg, 300), moss.AppendStatusFailed)
+			l.sendDelegationAppend(media.OutboundCommentaryAppend, delID, "操作未完成："+clipVoiceRunes(errMsg, 300), media.AppendStatusFailed)
 			return
 		}
 		finalText = "请求的操作已完成。"
 	}
-	l.sendDelegationAppend(moss.OutboundCommentaryAppend, delID, finalText, moss.AppendStatusCompleted)
+	l.sendDelegationAppend(media.OutboundCommentaryAppend, delID, finalText, media.AppendStatusCompleted)
 }
 
 func (l *mossLiveLine) selectActionRuntime(ctx context.Context) (runtimeID string, modelOverride *string) {
@@ -528,7 +527,7 @@ func (l *mossLiveLine) selectActionRuntime(ctx context.Context) (runtimeID strin
 			modelOverride = &m
 		}
 		if strings.TrimSpace(d.Setting.EffectiveDeepSeekKey()) != "" {
-			return agent.ID, modelOverride
+			return pkgagent.ID, modelOverride
 		}
 	}
 	if d.Agent != nil {
@@ -536,7 +535,7 @@ func (l *mossLiveLine) selectActionRuntime(ctx context.Context) (runtimeID strin
 			return ag.Runtime, modelOverride
 		}
 	}
-	return agent.ID, modelOverride
+	return pkgagent.ID, modelOverride
 }
 
 func clipVoiceRunes(s string, maxRunes int) string {

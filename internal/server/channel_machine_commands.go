@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
+	"vibevalley.dev/vibevalley/internal/agent"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
 	"vibevalley.dev/vibevalley/internal/store"
 )
 
@@ -159,7 +159,7 @@ func (o *Orchestration) handleChannelMachineBashCommand(
 				fmt.Sprintf("在机器 `%s` 执行失败：%s", machineID, apiErr.Message), nil, sendKey)
 			return
 		}
-		out := svcagent.FormatMachineExecOutput(res)
+		out := agent.FormatMachineExecOutput(res)
 		statusText := fmt.Sprintf("exit %d", res.ExitCode)
 		if res.TimedOut {
 			statusText = "timeout"

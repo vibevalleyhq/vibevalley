@@ -11,10 +11,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"vibevalley.dev/vibevalley/internal/connector"
 	domainmedia "vibevalley.dev/vibevalley/internal/media"
+	"vibevalley.dev/vibevalley/internal/media/storage"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/server/storage"
-	svcconnector "vibevalley.dev/vibevalley/internal/server/svc/connector"
 )
 
 const (
@@ -322,7 +322,7 @@ func sweepOldTurnAttachments(dir string, cutoff time.Time) int {
 	return removed
 }
 
-// ChannelName implements svcconnector.ConnectorHost, resolving a bound channel id to its display title.
+// ChannelName implements connector.ConnectorHost, resolving a bound channel id to its display title.
 func (o *Orchestration) ChannelName(ctx context.Context, channelID *string) string {
 	target := ""
 	if channelID != nil {
@@ -334,8 +334,8 @@ func (o *Orchestration) ChannelName(ctx context.Context, channelID *string) stri
 	return o.channel.ChannelTitle(ctx, target)
 }
 
-// HandleInbound implements svcconnector.ConnectorHost, posting inbound IM text idempotently to the bound channel.
-func (o *Orchestration) HandleInbound(ctx context.Context, req svcconnector.ConnectorInboundDispatch) (string, string, error) {
+// HandleInbound implements connector.ConnectorHost, posting inbound IM text idempotently to the bound channel.
+func (o *Orchestration) HandleInbound(ctx context.Context, req connector.ConnectorInboundDispatch) (string, string, error) {
 	targetCh := o.channel.DefaultChannelID(ctx)
 	if req.BoundChannelID != nil && strings.TrimSpace(*req.BoundChannelID) != "" {
 		targetCh = strings.TrimSpace(*req.BoundChannelID)
@@ -362,7 +362,7 @@ func (o *Orchestration) HandleInbound(ctx context.Context, req svcconnector.Conn
 	return msg.Id, "", nil
 }
 
-// ExecuteTool implements svcvoice.VoiceDelegationRunner for the 7 live voice fast tools.
+// ExecuteTool implements media.VoiceDelegationRunner for the 7 live voice fast tools.
 func (o *Orchestration) ExecuteTool(ctx context.Context, toolName string, args json.RawMessage) (string, error) {
 	switch toolName {
 	case "status_summary":

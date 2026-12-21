@@ -8,7 +8,6 @@ import (
 
 	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/server/actor"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/pkg/agent/plugin"
 	"vibevalley.dev/vibevalley/pkg/agent/tools"
@@ -27,7 +26,7 @@ const (
 type mcpRequestMeta struct {
 	sessionKey string
 	caller     gateway.CallerContext
-	actor      actor.Context
+	actor      ActorContext
 }
 
 type mcpMetaKey struct{}
@@ -51,7 +50,7 @@ func mcpReqCtxFromContext(ctx context.Context) *oarmcp.RequestContext {
 
 func withMcpRequestMeta(ctx context.Context, headers map[string]string) context.Context {
 	meta := parseMcpRequestMeta(headers)
-	ctx = actor.With(ctx, meta.actor)
+	ctx = WithActor(ctx, meta.actor)
 	return context.WithValue(ctx, mcpMetaKey{}, meta)
 }
 
@@ -64,7 +63,7 @@ func mcpMetaFromContext(ctx context.Context) mcpRequestMeta {
 	return mcpRequestMeta{
 		sessionKey: "default",
 		caller:     gateway.LocalOwnerContext(),
-		actor:      actor.SoloOwner(),
+		actor:      SoloOwnerActor(),
 	}
 }
 
@@ -126,7 +125,7 @@ func parseMcpRequestMeta(headers map[string]string) mcpRequestMeta {
 	if sessionKey == "" {
 		sessionKey = "caller:" + string(caller.Caller)
 	}
-	act := actor.SoloOwner()
+	act := SoloOwnerActor()
 	act.SessionID = rawSessionID
 	act.AgentID = get(HeaderMCPAgentID)
 	return mcpRequestMeta{
@@ -476,7 +475,7 @@ func (m *McpService) builtinGatewayTools(ctx context.Context) []plugin.GatewayTo
 			ReadOnly:    readOnly,
 			Destructive: destructive,
 			Execute: func(execCtx context.Context, args json.RawMessage, toolCtx *tools.ToolContext) tools.ToolOutput {
-				cur := actor.From(execCtx)
+				cur := ActorFrom(execCtx)
 				changed := false
 				if cur.SessionID == "" && toolCtx != nil && strings.TrimSpace(toolCtx.ConversationID) != "" {
 					cur.SessionID = strings.TrimSpace(toolCtx.ConversationID)
@@ -489,7 +488,7 @@ func (m *McpService) builtinGatewayTools(ctx context.Context) []plugin.GatewayTo
 					}
 				}
 				if changed {
-					execCtx = actor.With(execCtx, cur)
+					execCtx = WithActor(execCtx, cur)
 				}
 				res, rpcErr := m.dispatchTool(execCtx, mcpReqCtxFromContext(execCtx), toolName, args)
 				if rpcErr != nil {

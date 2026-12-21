@@ -276,19 +276,19 @@ type SessionEvent struct {
 	Text     string           `json:"text"`
 
 	// Variant-specific fields (only serialized for their owning event type):
-	Call                  *int64                        `json:"call,omitempty"`
-	Action                *ToolAction                   `json:"action,omitempty"`
-	ActionText            *string                       `json:"actionText,omitempty"`
-	Tool                  *string                       `json:"tool,omitempty"`
-	Input                 *string                       `json:"input,omitempty"`
-	Output                *string                       `json:"output,omitempty"`
-	Ok                    *bool                         `json:"ok,omitempty"`
-	Attachments           *[]string                     `json:"attachments,omitempty"`
-	SendKey               *string                       `json:"sendKey,omitempty"`
-	Connection            *ToolConnection               `json:"connection,omitempty"`
-	Permission            *SessionPermissionRequest     `json:"permission,omitempty"`
-	Interaction           *SessionInteractionRequest    `json:"interaction,omitempty"`
-	InteractionResolution *SessionInteractionResolution `json:"interactionResolution,omitempty"`
+	Call                  *int64                         `json:"call,omitempty"`
+	Action                *ToolAction                    `json:"action,omitempty"`
+	ActionText            *string                        `json:"actionText,omitempty"`
+	Tool                  *string                        `json:"tool,omitempty"`
+	Input                 *string                        `json:"input,omitempty"`
+	Output                *string                        `json:"output,omitempty"`
+	Ok                    *bool                          `json:"ok,omitempty"`
+	Attachments           *[]string                      `json:"attachments,omitempty"`
+	SendKey               *string                        `json:"sendKey,omitempty"`
+	Connection            *ToolConnection                `json:"connection,omitempty"`
+	Permission            *SessionPermissionRequest      `json:"permission,omitempty"`
+	Interaction           *SessionInteractionRequest     `json:"interaction,omitempty"`
+	InteractionResolution *SessionInteractionResolution  `json:"interactionResolution,omitempty"`
 	Tokens                *EventTokens                   `json:"tokens,omitempty"`
 	Fix                   *Missing                       `json:"fix,omitempty"`
 	Outcome               *Outcome                       `json:"outcome,omitempty"`

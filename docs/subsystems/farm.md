@@ -1,6 +1,6 @@
 # 赛博江南农场与游戏规则
 
-农场与游戏子系统把研发交付单向映射为成长账本与 3D 庭院：`internal/game` 与 `internal/server/svc/game` 结算账本与小摊；`gui/engine` 在桌面与移动端渲染 16×16 机房院落。桌面农场还展示两岸茶山、河埠和沿江码头。
+农场与游戏子系统把研发交付单向映射为成长账本与 3D 庭院：`internal/game` 与 `internal/server/domain_game.go` 结算账本与小摊；`gui/engine` 在桌面与移动端渲染 16×16 机房院落。桌面农场还展示两岸茶山、河埠和沿江码头。
 
 ## 管什么，不管什么
 
@@ -15,7 +15,7 @@
 
 | 位置 | 职责 |
 |---|---|
-| `internal/game/`、`internal/server/svc/game/` | 纯函数账本/等级/连胜/每日任务/小摊/`FarmFrame` 计算，仅依赖 `store.KVService` 与 `StateFeed` 的游戏服务 |
+| `internal/game/`、`internal/server/domain_game.go` | 纯函数账本/等级/连胜/每日任务/小摊/`FarmFrame` 计算，仅依赖 `store.KVService` 与 `StateFeed` 的游戏处理 |
 | `gui/engine/`（`math3d`、`mesh`、`render`、`input`） | 零 `internal/` 依赖的纯 Go 3D Low-Poly 引擎内核（`cmd/ward` 拦截反向依赖） |
 | `gui/components/blocks/farm_canvas.go`、`gui/pages/farm/` | 只读切片到 `engine.World` 同步投影、MyGo GPU 矢量画布挂载、HUD 与交互路由 |
 | `pkg/audio/` | 零外部音频文件依赖的实时程序化 WAV 合成器与 DSP 混音 |
@@ -24,7 +24,7 @@
 
 ```mermaid
 flowchart LR
-  Facts["Issue Done / Shop"] --> Game["svc/game (domain_kv game/ledger)"]
+  Facts["Issue Done / Shop"] --> Game["domain_game (domain_kv game/ledger)"]
   Feed["Board + Sessions"] --> Projection["game.ProjectLiveFarm"]
   Projection --> Slices["Projector.publishFarm → FarmFrame"]
   Game --> Slices

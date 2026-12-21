@@ -5,7 +5,7 @@
 ## 5.1 原生音频管线与程序化音效
 
 - **独占租约与串行队列（`pkg/voiceio/`、`gui/host/platform/audio_devices.go`、`gui/shell/desktop/voice.go`）**：零 CGO 音频采集与播放由串行队列与独占租约保证互斥；通话或朗读持租约时常规播放拒绝抢占，结束时自动释放句柄。
-- **PCM 参数与语音状态机（`internal/media/voice/`、`internal/media/moss/`）**：PCM 采样率限定 `8,000–192,000 Hz`、`1–2` 声道 16-bit LE，经纯 Go `purego` Opus（`internal/media/moss/opus.go`）压缩传输；朗读（`speech.go`）维护四态（`Idle` → `Playing` → `Draining` → `Stopping`）；双工通话（`live.go`）维护 MOSS Live 单 WebSocket 语音状态与双轨字幕（`heard`/`said`）。
+- **PCM 参数与语音状态机（`internal/media/`）**：PCM 采样率限定 `8,000–192,000 Hz`、`1–2` 声道 16-bit LE，朗读（`voice_speech.go`）维护四态（`Idle` → `Playing` → `Draining` → `Stopping`）；双工通话（`voice_live.go`）维护 MOSS Live 单 WebSocket 语音状态与双轨字幕（`heard`/`said`）。
 - **程序化音效（`pkg/audio/`）**：实时合成并缓存 WAV 拟音，零磁盘 I/O 播放。
 
 ## 5.2 多模态媒体查看与素材库

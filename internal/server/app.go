@@ -12,28 +12,17 @@ import (
 	"sync/atomic"
 	"time"
 
+	"vibevalley.dev/vibevalley/internal/agent"
+	"vibevalley.dev/vibevalley/internal/connector"
 	"vibevalley.dev/vibevalley/internal/env"
-	domainmedia "vibevalley.dev/vibevalley/internal/media"
-	mediavoice "vibevalley.dev/vibevalley/internal/media/voice"
+	"vibevalley.dev/vibevalley/internal/media"
+	"vibevalley.dev/vibevalley/internal/media/storage"
+	noteengine "vibevalley.dev/vibevalley/internal/note/engine"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
-	"vibevalley.dev/vibevalley/internal/server/runtimebridge"
 	"vibevalley.dev/vibevalley/internal/server/servertest"
-	"vibevalley.dev/vibevalley/internal/server/storage"
-	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
-	svcchannel "vibevalley.dev/vibevalley/internal/server/svc/channel"
-	svcconnector "vibevalley.dev/vibevalley/internal/server/svc/connector"
-	svccron "vibevalley.dev/vibevalley/internal/server/svc/cron"
-	svcgame "vibevalley.dev/vibevalley/internal/server/svc/game"
-	svcissue "vibevalley.dev/vibevalley/internal/server/svc/issue"
-	svcmedia "vibevalley.dev/vibevalley/internal/server/svc/media"
-	svcnote "vibevalley.dev/vibevalley/internal/server/svc/note"
-	svcproject "vibevalley.dev/vibevalley/internal/server/svc/project"
-	svcrepo "vibevalley.dev/vibevalley/internal/server/svc/repo"
-	svcsetting "vibevalley.dev/vibevalley/internal/server/svc/setting"
-	svcuser "vibevalley.dev/vibevalley/internal/server/svc/user"
-	svcvoice "vibevalley.dev/vibevalley/internal/server/svc/voice"
+	"vibevalley.dev/vibevalley/internal/setting"
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/pkg/agent/ai"
 	"vibevalley.dev/vibevalley/pkg/agent/plugin"
@@ -49,19 +38,19 @@ import (
 type TestOverrides struct {
 	Storage          *storage.Config
 	Clock            core.Clock
-	VoicePort        svcvoice.LiveVoicePort
+	VoicePort        media.VoiceCallPort
 	FakeRuntime      *servertest.FakeRuntime
-	LiveRuntime      svcagent.LiveRuntimePort
-	ConnectorOptions *svcconnector.ConnectorOptions
+	LiveRuntime      agent.LiveRuntimePort
+	ConnectorOptions *connector.ConnectorOptions
 	Browser          *browser.Engine
 	Computer         *computer.Engine
-	MediaHTTP        domainmedia.Fetcher
-	MediaDownload    domainmedia.Fetcher
+	MediaHTTP        media.Fetcher
+	MediaDownload    media.Fetcher
 	SkipHomeLock     bool
 }
 
-func offlineFakeMediaFetcher() domainmedia.Fetcher {
-	return domainmedia.FetchFunc(func(_ context.Context, _ domainmedia.HTTPRequest) (*domainmedia.HTTPResponse, error) {
+func offlineFakeMediaFetcher() media.Fetcher {
+	return media.FetchFunc(func(_ context.Context, _ media.HTTPRequest) (*media.HTTPResponse, error) {
 		return nil, errors.New("offline fake-mode media fetcher: external provider calls disabled")
 	})
 }
@@ -80,7 +69,7 @@ type App struct {
 	homeLock      *env.HomeLock
 	sql           *store.Store
 	store         *serverEnv
-	runtimeBridge *runtimebridge.Bridge
+	runtimeBridge *agent.Bridge
 	plugins       *plugin.Manager
 	gatewayExt    *plugin.GatewayExtension
 	browser       *browser.Engine
@@ -111,7 +100,7 @@ func (a *App) SQL() *store.Store { return a.sql }
 func (a *App) Ports() gateway.GatewayPorts { return a.ports }
 
 // RuntimeBridge returns the integrated OAR / Vivian / Durable / MachineBus bridge.
-func (a *App) RuntimeBridge() *runtimebridge.Bridge { return a.runtimeBridge }
+func (a *App) RuntimeBridge() *agent.Bridge { return a.runtimeBridge }
 
 // Plugins returns the Vivian JS/TS plugin manager bound to <home>/plugins and exposed via MCP.
 func (a *App) Plugins() *plugin.Manager { return a.plugins }
@@ -215,7 +204,7 @@ func CreateApp(ctx context.Context, cfg Config) (*App, error) {
 // CreateAppWithOverrides boots the full server with explicit dependency overrides.
 func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverrides) (*App, error) {
 	bootStarted := time.Now()
-	runtimebridge.EnsureUserToolPath()
+	agent.EnsureUserToolPath()
 	if err := ensureHomeDirs(cfg.Home); err != nil {
 		return nil, &StartError{Kind: StartErrorKindBoot, Message: err.Error(), Cause: err}
 	}
@@ -272,7 +261,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	if cfg.GitHubToken != nil {
 		ghTok = cfg.GitHubToken.Expose()
 	}
-	settingSvc := svcsetting.Open(ctx, svcsetting.Deps{
+	settingSvc := setting.Open(ctx, setting.Deps{
 		Home:               cfg.Home,
 		WorkRoot:           cfg.WorkRoot,
 		Version:            cfg.Version,
@@ -284,25 +273,25 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		StorageBackendID:   string(backend.Kind()),
 		BumpDomain:         stateFeed.BumpDomain,
 	})
-	providerSvc := svcsetting.NewProvider(settingSvc)
+	providerSvc := setting.NewProvider(settingSvc)
 	if !cfg.FakeMode {
 		providerSvc.WithLiveDiscovery(ai.BuildHTTPClient())
 	}
-	repoSvc := svcrepo.Open(ctx, svcrepo.Deps{
+	repoSvc := openRepoService(ctx, repoDeps{
 		KV:          sqlSvc.KV,
 		Clock:       clock,
 		WorkRoot:    cfg.WorkRoot,
 		GitHubToken: settingSvc.EffectiveGitHubToken,
 		BumpDomain:  stateFeed.BumpDomain,
 	})
-	projectSvc := svcproject.Open(ctx, svcproject.Deps{
+	projectSvc := openProjectService(ctx, projectDeps{
 		Repo:       sqlSvc.Project,
 		Clock:      clock,
 		ListRepos:  repoSvc.List,
 		SyncSlices: store.SyncSlices,
 		BumpDomain: stateFeed.BumpDomain,
 	})
-	userSvc, err := svcuser.Open(ctx, svcuser.Deps{
+	userSvc, err := openUserService(ctx, userDeps{
 		Repo:       sqlSvc.User,
 		Clock:      clock,
 		Version:    cfg.Version,
@@ -319,14 +308,14 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		releaseLock()
 		return nil, &StartError{Kind: StartErrorKindDatabase, Message: err.Error(), Cause: err}
 	}
-	gameSvc := svcgame.Open(ctx, svcgame.Deps{
+	gameSvc := openGameService(ctx, gameDeps{
 		KV:         sqlSvc.KV,
 		Clock:      clock,
 		SyncSlices: store.SyncSlices,
 	})
 	svcs := &serverServices{}
 	coord := newDomainCoordinator(svcs)
-	issueSvc := svcissue.Open(ctx, svcissue.Deps{
+	issueSvc := openIssueService(ctx, issueDeps{
 		IssueRepo:         sqlSvc.Issue,
 		LinkRepo:          sqlSvc.Link,
 		SessionRepo:       sqlSvc.Session,
@@ -342,7 +331,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		BumpDomain:        stateFeed.BumpDomain,
 	})
 	svcs.issue = issueSvc
-	channelSvc := svcchannel.Open(ctx, svcchannel.Deps{
+	channelSvc := openChannelService(ctx, channelDeps{
 		ChannelRepo:   sqlSvc.Channel,
 		UserRepo:      sqlSvc.User,
 		StorageRepo:   sqlSvc.Storage,
@@ -354,7 +343,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		SyncSlices:    store.SyncSlices,
 		BumpDomain:    stateFeed.BumpDomain,
 	})
-	connOpts := svcconnector.DefaultConnectorOptions()
+	connOpts := connector.DefaultConnectorOptions()
 	if cfg.WeixinBaseURL != "" {
 		connOpts.WeixinBaseURL = cfg.WeixinBaseURL
 	}
@@ -364,7 +353,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 			connOpts.WeixinBaseURL = cfg.WeixinBaseURL
 		}
 	}
-	connectorSvc := svcconnector.New(svcconnector.Deps{
+	connectorSvc := connector.New(connector.Deps{
 		Repo:           sqlSvc.Connector,
 		Clock:          clock,
 		Tasks:          tasks,
@@ -373,7 +362,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		SyncSlices:     store.SyncSlices,
 		BumpDomain:     stateFeed.BumpDomain,
 	})
-	cronSvc := svccron.New(svccron.Deps{
+	cronSvc := newCronService(cronDeps{
 		Repo:       sqlSvc.Cron,
 		Clock:      clock,
 		SyncSlices: store.SyncSlices,
@@ -387,7 +376,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	if !cfg.FakeMode {
 		mossAccountFn = providerSvc.EffectiveMossLiveAccount
 	}
-	voiceSvc := svcvoice.New(svcvoice.Deps{
+	voiceSvc := media.NewVoiceService(media.VoiceDeps{
 		Readiness:   func() map[protocol.Feature]protocol.Readiness { return settingSvc.Get().Readiness },
 		MossAccount: mossAccountFn,
 		Clock:       clock,
@@ -396,13 +385,22 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		SyncSlices:  store.SyncSlices,
 	})
 
-	noteSvc := svcnote.Open(ctx, svcnote.Deps{
-		SQL:               sqlSvc,
-		Storage:           backend,
-		Clock:             clock,
-		Home:              cfg.Home,
-		Tasks:             tasks,
-		Feed:              stateFeed,
+	noteSvc := noteengine.Open(ctx, noteengine.Deps{
+		SQL:        sqlSvc,
+		Storage:    backend,
+		Clock:      clock,
+		Home:       cfg.Home,
+		Tasks:      tasks,
+		BumpDomain: stateFeed.BumpDomain,
+		MarkDirty:  stateFeed.MarkDirty,
+		ActorOf: func(ctx context.Context) noteengine.Actor {
+			act := ActorFrom(ctx)
+			return noteengine.Actor{
+				UserID:      act.UserID,
+				Handle:      act.Handle,
+				DisplayName: act.DisplayName,
+			}
+		},
 		IssueBodyNoteID:   coord.IssueBodyNoteID,
 		CreateWrapUpIssue: coord.CreateWrapUpIssue,
 		SetIssueBodyNote:  coord.SetIssueBodyNote,
@@ -418,7 +416,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	if mediaDownload == nil && cfg.FakeMode {
 		mediaDownload = offlineFakeMediaFetcher()
 	}
-	mediaSvc, err := svcmedia.Open(ctx, svcmedia.Deps{
+	mediaSvc, err := media.Open(ctx, media.Deps{
 		MediaRepo:           sqlSvc.Media,
 		StorageRepo:         sqlSvc.Storage,
 		Storage:             backend,
@@ -470,7 +468,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 				RequirePermissions:   true,
 				YieldOnPhysicalInput: true,
 				BeforeActionGate: func(gateCtx context.Context, _ string) error {
-					return mediavoice.WaitForSpeechHoldClear(gateCtx)
+					return media.WaitForSpeechHoldClear(gateCtx)
 				},
 			},
 		})
@@ -500,7 +498,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		plugin.NewComputerGatewaySource(computerEng, artifactDir),
 	)
 
-	rtBridge, err := runtimebridge.OpenBridge(ctx, runtimebridge.Options{
+	rtBridge, err := agent.OpenBridge(ctx, agent.Options{
 		Home:             cfg.Home,
 		Store:            sqlSvc,
 		Clock:            clock,
@@ -545,24 +543,30 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	if fakeRT == nil && cfg.FakeMode {
 		fakeRT = servertest.NewFakeRuntime()
 	}
-	var liveRT svcagent.LiveRuntimePort = rtBridge
+	var liveRT agent.LiveRuntimePort = rtBridge
 	if overrides.LiveRuntime != nil {
 		liveRT = overrides.LiveRuntime
 	}
-	agentSvc := svcagent.Open(ctx, svcagent.Deps{
-		SessionRepo:    sqlSvc.Session,
-		MemoryRepo:     sqlSvc.Memory,
-		KVRepo:         sqlSvc.KV,
-		StorageRepo:    sqlSvc.Storage,
-		Storage:        backend,
-		Clock:          clock,
-		Home:           cfg.Home,
-		Version:        cfg.Version,
-		Tasks:          tasks,
-		Feed:           stateFeed,
-		FakeRuntime:    fakeRT,
-		LiveRuntime:    liveRT,
-		RemoteMachines: remoteMachinesProvider(rtBridge),
+	var fakeRTPort agent.FakeRuntimePort
+	if fakeRT != nil {
+		fakeRTPort = fakeRT
+	}
+	agentSvc := agent.Open(ctx, agent.Deps{
+		SessionRepo:        sqlSvc.Session,
+		MemoryRepo:         sqlSvc.Memory,
+		KVRepo:             sqlSvc.KV,
+		StorageRepo:        sqlSvc.Storage,
+		Storage:            backend,
+		Clock:              clock,
+		Home:               cfg.Home,
+		Version:            cfg.Version,
+		Tasks:              tasks,
+		BumpDomain:         stateFeed.BumpDomain,
+		MarkDirty:          stateFeed.MarkDirty,
+		NotifySessionEvent: stateFeed.NotifySessionEvent,
+		FakeRuntime:        fakeRTPort,
+		LiveRuntime:        liveRT,
+		RemoteMachines:     remoteMachinesProvider(rtBridge),
 		MCPURL: func() string {
 			if ep := mcpEP.Load(); ep != nil {
 				return ep.url
@@ -604,8 +608,8 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	stateFeed.BindFlusher(projector.Flush)
 	orch := StartOrchestration(store, svcs, projector, cfg.TickCrons)
 	if overrides.VoicePort == nil && !cfg.FakeMode {
-		if _, hostErr := mediavoice.InstalledAudioHost(); hostErr != nil {
-			mediavoice.InstallAudioHost(mediavoice.NewEngineAudioHost(nil))
+		if _, hostErr := media.InstalledAudioHost(); hostErr != nil {
+			media.InstallAudioHost(media.NewEngineAudioHost(nil))
 		}
 		prodVoicePort := newMossLivePort(mossLivePortDeps{
 			Tasks:           tasks,
@@ -647,7 +651,14 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		UserAuth:   userAuthAdapter{svc: svcs.user},
 		Media:      mediaPortAdapter{media: svcs.media, note: svcs.note},
 		Storage:    backend,
-		MachineWS:  rtBridge.MachineWSHandler(remoteMgr),
+		MachineWS: rtBridge.MachineWSHandler(func(ctx context.Context, token string) (bool, bool) {
+			ident, ok := remoteMgr.AuthenticateDevice(ctx, token)
+			if !ok {
+				return false, false
+			}
+			scope, valid := gateway.ParseRemoteScope(ident.Scope)
+			return true, valid && scope == gateway.RemoteScopeMachine
+		}),
 	}
 	meta := &gateway.GatewayMeta{
 		FaultGate: debugSvc,

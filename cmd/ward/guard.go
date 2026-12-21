@@ -288,7 +288,8 @@ func checkPackageImports(pkg *packages.Package, modPrefix string, cfg GuardConfi
 				(isLocal && (isPkgOrSub(impRel, "pkg/db") || isPkgOrSub(impRel, "pkg/net") ||
 					isPkgOrSub(impRel, "internal/store") || isPkgOrSub(impRel, "internal/server") ||
 					isPkgOrSub(impRel, "internal/note") || isPkgOrSub(impRel, "internal/media") ||
-					isPkgOrSub(impRel, "internal/agent") || isPkgOrSub(impRel, "internal/client") ||
+					isPkgOrSub(impRel, "internal/agent") || isPkgOrSub(impRel, "internal/connector") ||
+					isPkgOrSub(impRel, "internal/setting") || isPkgOrSub(impRel, "internal/client") ||
 					isPkgOrSub(impRel, "internal/cli"))) {
 				report.Violations = append(report.Violations, Violation{
 					Rule:    "core-purity",
@@ -317,44 +318,50 @@ func checkPackageImports(pkg *packages.Package, modPrefix string, cfg GuardConfi
 
 		checkGUIPackageImports(pkg, rp, imp, impRel, isLocal, report)
 
-		// L1 domain isolation: internal/{note,media,agent} must not cross-import or import store/server.
-		for _, l1 := range []string{"internal/note", "internal/media", "internal/agent"} {
-			if !isPkgOrSub(rp, l1) || !isLocal {
-				continue
-			}
-			if isPkgOrSub(impRel, "internal/store") || isPkgOrSub(impRel, "internal/server") {
+		// Pure domain leaf isolation: internal/note (root), internal/agent/pool, and internal/media/storage
+		// must stay strictly below store and server (and agent/pool stays free of pkg/agent).
+		if isLocal {
+			if rp == "internal/note" && (isPkgOrSub(impRel, "internal/store") || isPkgOrSub(impRel, "internal/server") || isPkgOrSub(impRel, "internal/note/engine")) {
 				report.Violations = append(report.Violations, Violation{
 					Rule:    "layer-dag",
 					Package: pkg.PkgPath,
-					Message: fmt.Sprintf("L1 domain %q must not import %q", rp, impRel),
-					Fix:     "Keep L1 domain packages isolated from store and server.",
+					Message: fmt.Sprintf("headless leaf %q must not import %q", rp, impRel),
+					Fix:     "Keep internal/note root pure and headless; put server-side orchestration in internal/note/engine.",
 				})
 			}
-			for _, sibling := range []string{"internal/note", "internal/media", "internal/agent"} {
-				if sibling != l1 && isPkgOrSub(impRel, sibling) {
-					report.Violations = append(report.Violations, Violation{
-						Rule:    "layer-dag",
-						Package: pkg.PkgPath,
-						Message: fmt.Sprintf("L1 domain %q must not import sibling domain %q", rp, impRel),
-						Fix:     "Coordinate sibling L1 domains from L3/L4 server orchestration instead.",
-					})
-				}
+			if isPkgOrSub(rp, "internal/agent/pool") && (isPkgOrSub(impRel, "internal/store") || isPkgOrSub(impRel, "internal/server") || isPkgOrSub(impRel, "pkg/agent") || impRel == "internal/agent") {
+				report.Violations = append(report.Violations, Violation{
+					Rule:    "layer-dag",
+					Package: pkg.PkgPath,
+					Message: fmt.Sprintf("headless leaf %q must not import %q", rp, impRel),
+					Fix:     "Keep internal/agent/pool isolated from store, server, pkg/agent, and internal/agent root so internal/cli stays lean.",
+				})
+			}
+			if isPkgOrSub(rp, "internal/media/storage") && (isPkgOrSub(impRel, "internal/store") || isPkgOrSub(impRel, "internal/server") || impRel == "internal/media") {
+				report.Violations = append(report.Violations, Violation{
+					Rule:    "layer-dag",
+					Package: pkg.PkgPath,
+					Message: fmt.Sprintf("CAS leaf %q must not import %q", rp, impRel),
+					Fix:     "Keep internal/media/storage as a pure CAS leaf below internal/media, internal/store, and internal/server.",
+				})
 			}
 		}
 
 		// L2 store isolation.
 		if isPkgOrSub(rp, "internal/store") && isLocal {
-			if isPkgOrSub(impRel, "internal/server") || isPkgOrSub(impRel, "internal/agent") || isPkgOrSub(impRel, "internal/media") {
+			if isPkgOrSub(impRel, "internal/server") || isPkgOrSub(impRel, "internal/agent") ||
+				isPkgOrSub(impRel, "internal/media") || isPkgOrSub(impRel, "internal/connector") ||
+				isPkgOrSub(impRel, "internal/setting") || isPkgOrSub(impRel, "internal/note/engine") {
 				report.Violations = append(report.Violations, Violation{
 					Rule:    "layer-dag",
 					Package: pkg.PkgPath,
 					Message: fmt.Sprintf("L2 internal/store must not import %q", impRel),
-					Fix:     "Keep internal/store strictly below internal/server and isolated from internal/{agent,media}.",
+					Fix:     "Keep internal/store strictly below internal/server and isolated from domain engines.",
 				})
 			}
 		}
 
-		checkServerSvcIsolation(pkg.PkgPath, rp, impRel, isLocal, report)
+		checkDomainEngineIsolation(pkg.PkgPath, rp, impRel, isLocal, report)
 
 		// Headless clients (internal/cli, internal/client) must not import server store.
 		if (isPkgOrSub(rp, "internal/cli") || isPkgOrSub(rp, "internal/client")) &&
@@ -386,7 +393,8 @@ func checkPackageImports(pkg *packages.Package, modPrefix string, cfg GuardConfi
 			if isPkgOrSub(impRel, "internal/store") || isPkgOrSub(impRel, "internal/server") ||
 				isPkgOrSub(impRel, "internal/client") || isPkgOrSub(impRel, "internal/cli") ||
 				isPkgOrSub(impRel, "internal/note") || isPkgOrSub(impRel, "internal/media") ||
-				isPkgOrSub(impRel, "internal/agent") || isPkgOrSub(impRel, "internal/game") {
+				isPkgOrSub(impRel, "internal/agent") || isPkgOrSub(impRel, "internal/connector") ||
+				isPkgOrSub(impRel, "internal/setting") || isPkgOrSub(impRel, "internal/game") {
 				report.Violations = append(report.Violations, Violation{
 					Rule:    "layer-dag",
 					Package: pkg.PkgPath,

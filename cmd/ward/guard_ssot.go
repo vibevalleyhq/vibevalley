@@ -13,16 +13,19 @@ import (
 
 // checkSSOTInvariants enforces repository-wide SSOT boundaries across non-test Go files:
 //  1. no-raw-vibevalley-env: forbid os.Getenv/os.LookupEnv("VIBEVALLEY_*"|"DEEPSEEK_*") outside internal/env, pkg/*, and gui/design.
-//  2. no-raw-settings-secret: forbid reading protocol.Settings.DeepseekApiKey or Provider/MediaAccount.ApiKey outside svc/setting and protocol.
-//  3. no-assigned-agent-ui: forbid reading or writing protocol.Issue.AssignedAgent inside gui/* and internal/server/svc/* (Owner-only model).
+//  2. no-raw-settings-secret: forbid reading protocol.Settings.DeepseekApiKey or Provider/MediaAccount.ApiKey outside internal/setting and internal/protocol.
+//  3. no-assigned-agent-ui: forbid reading or writing protocol.Issue.AssignedAgent inside gui/*, internal/server/*, and the 5 domain engines (Owner-only model).
 //  4. no-sync-ui-rpc: forbid synchronous Bridge.Call(...) and unbounded CallRPC(context.Background(), ...) in migrated UI packages (agents/runtimes) and OnClick closures in gui/components.
 func checkSSOTInvariants(pkg *packages.Package, file *ast.File, rp, rel string, importAliases map[string]string, allowLines allowSet, report *GuardReport) {
 	if isPkgOrSub(rp, "cmd/ward") {
 		return
 	}
 	checkEnv := !isPkgOrSub(rp, "internal/env") && !isPkgOrSub(rp, "pkg") && !isPkgOrSub(rp, "gui/design")
-	checkSecret := !isPkgOrSub(rp, "internal/server/svc/setting") && !isPkgOrSub(rp, "internal/protocol")
-	checkAssignedAgent := isPkgOrSub(rp, "gui") || isPkgOrSub(rp, "internal/server/svc")
+	checkSecret := !isPkgOrSub(rp, "internal/setting") && !isPkgOrSub(rp, "internal/protocol")
+	checkAssignedAgent := isPkgOrSub(rp, "gui") || isPkgOrSub(rp, "internal/server") ||
+		isPkgOrSub(rp, "internal/agent") || isPkgOrSub(rp, "internal/note/engine") ||
+		isPkgOrSub(rp, "internal/media") || isPkgOrSub(rp, "internal/connector") ||
+		isPkgOrSub(rp, "internal/setting")
 	checkSyncRPC := isPkgOrSub(rp, "gui/pages/agents") || isPkgOrSub(rp, "gui/pages/runtimes") || isPkgOrSub(rp, "gui/components")
 
 	ast.Inspect(file, func(n ast.Node) bool {
@@ -98,8 +101,8 @@ func checkSSOTInvariants(pkg *packages.Package, file *ast.File, rp, rel string, 
 							Package: pkg.PkgPath,
 							File:    rel,
 							Line:    line,
-							Message: fmt.Sprintf("direct access to protocol.%s.%s bypasses svc/setting capability resolver", typeName, field),
-							Fix:     "Resolve credentials and vendor routing through internal/server/svc/setting instead of reading raw Settings secrets.",
+							Message: fmt.Sprintf("direct access to protocol.%s.%s bypasses internal/setting capability resolver", typeName, field),
+							Fix:     "Resolve credentials and vendor routing through internal/setting instead of reading raw Settings secrets.",
 						})
 					}
 				}

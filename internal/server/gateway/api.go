@@ -15,9 +15,9 @@ import (
 	"strings"
 	"time"
 
+	"vibevalley.dev/vibevalley/internal/media/storage"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/feed"
-	"vibevalley.dev/vibevalley/internal/server/storage"
 	"vibevalley.dev/vibevalley/pkg/core"
 )
 
@@ -380,20 +380,12 @@ type RemoteAuth interface {
 	VerifyMediaSignature(path string, expMS int64, sig string) bool
 }
 
-// MediaFile represents an openable binary resource streamed with HTTP Range support.
-type MediaFile struct {
-	ContentType string
-	Size        int64
-	ModTime     time.Time
-	Open        func() (io.ReadSeekCloser, error)
-}
-
 // MediaPort serves attachment, note cover/export, and media input binary HTTP routes.
 type MediaPort interface {
-	OpenAttachment(ctx context.Context, id string) (*MediaFile, *protocol.ApiError)
-	OpenNoteCover(ctx context.Context, id string) (*MediaFile, *protocol.ApiError)
+	OpenAttachment(ctx context.Context, id string) (*storage.MediaFile, *protocol.ApiError)
+	OpenNoteCover(ctx context.Context, id string) (*storage.MediaFile, *protocol.ApiError)
 	ExportNoteHTML(ctx context.Context, id string) (string, *protocol.ApiError)
-	OpenMediaInput(ctx context.Context, id string) (*MediaFile, *protocol.ApiError)
+	OpenMediaInput(ctx context.Context, id string) (*storage.MediaFile, *protocol.ApiError)
 	UploadMediaInput(ctx context.Context, id string, contentType string, r io.Reader) (json.RawMessage, *protocol.ApiError)
 }
 

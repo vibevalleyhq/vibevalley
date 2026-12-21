@@ -9,8 +9,6 @@ import (
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/game"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/server/actor"
-	svccron "vibevalley.dev/vibevalley/internal/server/svc/cron"
 )
 
 // Projector is the L4 single-source-of-truth read-model projector for all 6 StateFeed slices.
@@ -49,7 +47,7 @@ func (p *Projector) Flush(ctx context.Context, mask protocol.SliceMask) {
 		if mask&protocol.SliceMaskInbox != 0 {
 			inboxSeq = p.env.NextSliceSeq()
 		}
-		chat := p.svcs.channel.ChatForActor(ctx, actor.SoloOwner())
+		chat := p.svcs.channel.ChatForActor(ctx, SoloOwnerActor())
 		if mask&protocol.SliceMaskCollab != 0 {
 			p.env.Feed.PublishCollab(p.collabSlice(ctx, chat, collabSeq))
 		}
@@ -150,7 +148,7 @@ func equalPlot(a, b protocol.PlotView) bool {
 
 // BuildCollabSliceForActor projects a CollabSlice tailored to caller's visible channels,
 // unread cursors, live connector statuses, and active team user directory.
-func (p *Projector) BuildCollabSliceForActor(ctx context.Context, caller actor.Context, seq int64) protocol.CollabSlice {
+func (p *Projector) BuildCollabSliceForActor(ctx context.Context, caller ActorContext, seq int64) protocol.CollabSlice {
 	return p.collabSlice(ctx, p.svcs.channel.ChatForActor(ctx, caller), seq)
 }
 
@@ -173,7 +171,7 @@ func (p *Projector) collabSlice(ctx context.Context, chat *protocol.Chat, seq in
 }
 
 // BuildInboxSliceForActor projects an InboxSlice including live voice call and desktop takeover state.
-func (p *Projector) BuildInboxSliceForActor(ctx context.Context, caller actor.Context, seq int64) protocol.InboxSlice {
+func (p *Projector) BuildInboxSliceForActor(ctx context.Context, caller ActorContext, seq int64) protocol.InboxSlice {
 	return p.inboxSlice(p.svcs.channel.ChatForActor(ctx, caller), seq)
 }
 
@@ -207,7 +205,7 @@ func (p *Projector) publishOps(ctx context.Context) {
 		views = make([]protocol.CronView, 0, len(items))
 		now := p.env.NowMS()
 		for _, it := range items {
-			views = append(views, svccron.View(it, now))
+			views = append(views, View(it, now))
 		}
 	} else {
 		views = []protocol.CronView{}

@@ -13,7 +13,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/engine"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/internal/note/exporthtml"
+	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -156,7 +156,7 @@ func (st *Page) finishExport(s *shell.Shell, noteID string, res protocol.NoteExp
 	if err == nil {
 		data, readErr := os.ReadFile(res.Path)
 		if readErr == nil && len(data) > 0 && uint64(len(data)) == res.Bytes {
-			saved, writeErr := exporthtml.WriteExportHTMLAtomic(dest, string(data))
+			saved, writeErr := note.WriteExportHTMLAtomic(dest, string(data))
 			if writeErr == nil {
 				st.mu.Lock()
 				st.ExportResult = &saved

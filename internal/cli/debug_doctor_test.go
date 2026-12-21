@@ -219,11 +219,11 @@ func TestDebugCommandsLiveVDPGate(t *testing.T) {
 
 	home := t.TempDir()
 	info := vdpproto.VdpEndpointInfo{
-		ProtocolVersion: vdpproto.VdpProtocolVersion,
-		Pid:             uint32(os.Getpid()),
-		Channel:         "dev",
-		AppVersion:      "0.9.0",
-		Home:            home,
+		ProtocolVersion:  vdpproto.VdpProtocolVersion,
+		Pid:              uint32(os.Getpid()),
+		Channel:          "dev",
+		AppVersion:       "0.9.0",
+		Home:             home,
 		Port:             1,
 		HttpUrl:          vdpSrv.URL,
 		AutomationSocket: "/tmp/vv-auto.sock",

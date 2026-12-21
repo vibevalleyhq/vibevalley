@@ -13,9 +13,9 @@ type GuardConfig struct {
 	ModulePrefix  string            `json:"modulePrefix"`
 	BannedImports []string          `json:"bannedImports"`
 	MaxFileLines  int               `json:"maxFileLines"`
-	Budgets         BudgetConfig      `json:"budgets"`
-	Layers          LayerConfig       `json:"layers"`
-	PackageDocs     map[string]string `json:"packageDocs,omitempty"`
+	Budgets       BudgetConfig      `json:"budgets"`
+	Layers        LayerConfig       `json:"layers"`
+	PackageDocs   map[string]string `json:"packageDocs,omitempty"`
 }
 
 // BudgetConfig defines context-size budgets enforced by ward docs.

@@ -3,22 +3,13 @@ package server
 import (
 	"context"
 
+	"vibevalley.dev/vibevalley/internal/agent"
+	"vibevalley.dev/vibevalley/internal/connector"
+	"vibevalley.dev/vibevalley/internal/media"
+	noteengine "vibevalley.dev/vibevalley/internal/note/engine"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	debugproto "vibevalley.dev/vibevalley/internal/protocol/debug"
-	"vibevalley.dev/vibevalley/internal/server/runtimebridge"
-	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
-	svcchannel "vibevalley.dev/vibevalley/internal/server/svc/channel"
-	svcconnector "vibevalley.dev/vibevalley/internal/server/svc/connector"
-	svccron "vibevalley.dev/vibevalley/internal/server/svc/cron"
-	svcgame "vibevalley.dev/vibevalley/internal/server/svc/game"
-	svcissue "vibevalley.dev/vibevalley/internal/server/svc/issue"
-	svcmedia "vibevalley.dev/vibevalley/internal/server/svc/media"
-	svcnote "vibevalley.dev/vibevalley/internal/server/svc/note"
-	svcproject "vibevalley.dev/vibevalley/internal/server/svc/project"
-	svcrepo "vibevalley.dev/vibevalley/internal/server/svc/repo"
-	svcsetting "vibevalley.dev/vibevalley/internal/server/svc/setting"
-	svcuser "vibevalley.dev/vibevalley/internal/server/svc/user"
-	svcvoice "vibevalley.dev/vibevalley/internal/server/svc/voice"
+	"vibevalley.dev/vibevalley/internal/setting"
 	"vibevalley.dev/vibevalley/internal/store"
 )
 
@@ -26,24 +17,24 @@ import (
 // It is shared across L4 fan-in components (App, Projector, Orchestration, Router) and
 // is NEVER passed down into L3 services or smuggled through context.Context.
 type serverServices struct {
-	setting   *svcsetting.Service
-	provider  *svcsetting.ProviderService
-	repo      *svcrepo.Service
-	project   *svcproject.Service
-	user      *svcuser.Service
-	game      *svcgame.Service
-	issue     *svcissue.Service
-	channel   *svcchannel.Service
-	connector *svcconnector.Service
-	cron      *svccron.Service
-	voice     *svcvoice.Service
-	note      *svcnote.Service
-	media     *svcmedia.Service
-	agent     *svcagent.Service
+	setting   *setting.Service
+	provider  *setting.ProviderService
+	repo      *repoService
+	project   *projectService
+	user      *userService
+	game      *gameService
+	issue     *issueService
+	channel   *channelService
+	connector *connector.Service
+	cron      *cronService
+	voice     *media.VoiceService
+	note      *noteengine.Service
+	media     *media.Service
+	agent     *agent.Service
 	computer  *computerTakeoverTracker
 }
 
-func remoteMachinesProvider(rtBridge *runtimebridge.Bridge) func() []protocol.Machine {
+func remoteMachinesProvider(rtBridge *agent.Bridge) func() []protocol.Machine {
 	return func() []protocol.Machine {
 		infos := rtBridge.MachineList()
 		out := make([]protocol.Machine, 0, len(infos))
@@ -74,7 +65,7 @@ func remoteMachinesProvider(rtBridge *runtimebridge.Bridge) func() []protocol.Ma
 	}
 }
 
-func buildDebugSources(ctx context.Context, sqlSvc *store.Store, agentSvc *svcagent.Service) DebugSources {
+func buildDebugSources(ctx context.Context, sqlSvc *store.Store, agentSvc *agent.Service) DebugSources {
 	return DebugSources{
 		Counts: func(c context.Context) debugproto.DebugStateCounts {
 			cnt := func(tbl string) uint32 {

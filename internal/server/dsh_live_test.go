@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"vibevalley.dev/vibevalley/internal/agent"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server"
-	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
 )
 
 func TestLiveDSHOpenSessionAndChatTurnWithMCP(t *testing.T) {
@@ -39,7 +39,7 @@ func TestLiveDSHOpenSessionAndChatTurnWithMCP(t *testing.T) {
 	t.Logf("MCP endpoint listening at %s/mcp", ln.URL())
 
 	effort := "medium"
-	openReq := svcagent.LiveSessionOpen{
+	openReq := agent.LiveSessionOpen{
 		SessionID:      "e2e-dsh-1",
 		RuntimeID:      "dsh",
 		Cwd:            home,
@@ -57,11 +57,11 @@ func TestLiveDSHOpenSessionAndChatTurnWithMCP(t *testing.T) {
 	var finishReason string
 	var errMsg string
 
-	err = app.RuntimeBridge().SendTurn(ctx, svcagent.LiveTurnRequest{
+	err = app.RuntimeBridge().SendTurn(ctx, agent.LiveTurnRequest{
 		Open:   openReq,
 		RunID:  "run-e2e-1",
 		Prompt: "Reply with exactly: OK",
-	}, svcagent.LiveTurnSink{
+	}, agent.LiveTurnSink{
 		OnTextDelta: func(delta string) {
 			mu.Lock()
 			reply.WriteString(delta)

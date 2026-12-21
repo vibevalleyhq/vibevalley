@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/server/actor"
 	"vibevalley.dev/vibevalley/pkg/agent/plugin"
 	"vibevalley.dev/vibevalley/pkg/agent/tools"
 )
@@ -19,7 +18,7 @@ func (m *McpService) CrewGatewaySource() plugin.GatewaySource {
 }
 
 func resolveCrewParentSessionID(ctx context.Context, toolCtx *tools.ToolContext) string {
-	if sid := strings.TrimSpace(actor.From(ctx).SessionID); sid != "" {
+	if sid := strings.TrimSpace(ActorFrom(ctx).SessionID); sid != "" {
 		return sid
 	}
 	if toolCtx != nil {

@@ -6,14 +6,13 @@ import (
 	"testing"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/server/actor"
 )
 
 func TestProjectorMentionsFollowReadCursorAndMessageChanges(t *testing.T) {
 	app, _ := bootTestApp(t, false)
 	ctx := context.Background()
 	ch := app.router.d.projector.svcs.channel
-	author := actor.With(ctx, actor.Context{UserID: "lin", DisplayName: "林夏", IsTeam: true})
+	author := WithActor(ctx, ActorContext{UserID: "lin", DisplayName: "林夏", IsTeam: true})
 	id, err := ch.Create(author, protocol.ChannelRequest{Name: "studio"})
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +78,7 @@ func TestProjectorMentionsRequireCurrentChannelAccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	recipient := actor.Context{UserID: u.Id, IsTeam: true}
+	recipient := ActorContext{UserID: u.Id, IsTeam: true}
 	id, err := ch.Create(ctx, protocol.ChannelRequest{Name: "design", Visibility: new(protocol.ChannelVisibilityPrivate), Members: []string{"@mei"}})
 	if err != nil {
 		t.Fatal(err)
@@ -95,7 +94,7 @@ func TestProjectorMentionsRequireCurrentChannelAccess(t *testing.T) {
 	if _, err := ch.Send(ctx, protocol.SayRequest{Id: thread, Text: "@mei 请过目"}); err != nil {
 		t.Fatal(err)
 	}
-	check := func(caller actor.Context, want int) {
+	check := func(caller ActorContext, want int) {
 		t.Helper()
 		mentions := p.BuildCollabSliceForActor(ctx, caller, 1).Chat.UserMentions
 		inbox := p.BuildInboxSliceForActor(ctx, caller, 1).Items
@@ -104,7 +103,7 @@ func TestProjectorMentionsRequireCurrentChannelAccess(t *testing.T) {
 		}
 	}
 	check(recipient, 1)
-	check(actor.SoloOwner(), 0)
+	check(SoloOwnerActor(), 0)
 	if err := ch.MemberRemove(ctx, protocol.ChannelMemberRequest{Id: id, Participant: "@mei"}); err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +114,7 @@ func TestProjectorMentionsRejectImpersonation(t *testing.T) {
 	app, _ := bootTestApp(t, false)
 	ctx := t.Context()
 	ch := app.router.d.projector.svcs.channel
-	author := actor.With(ctx, actor.Context{UserID: "lin", DisplayName: "林夏", IsTeam: true})
+	author := WithActor(ctx, ActorContext{UserID: "lin", DisplayName: "林夏", IsTeam: true})
 	for _, req := range []protocol.SayRequest{
 		{Id: "general", Text: "@self", From: new(protocol.ParticipantUser("other"))},
 		{Id: "general", Text: "@self", From: new(protocol.ParticipantAgent("other"))},
@@ -129,7 +128,7 @@ func TestProjectorMentionsRejectImpersonation(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	other := actor.With(ctx, actor.Context{UserID: "other", DisplayName: "Noah", IsTeam: true})
+	other := WithActor(ctx, ActorContext{UserID: "other", DisplayName: "Noah", IsTeam: true})
 	if _, e := ch.MessageUpdate(other, protocol.MessageEdit{Id: original.Id, Text: "@self"}); e == nil || e.BizCode != protocol.BizCodeForbidden {
 		t.Fatalf("third-party mention edit should be forbidden, got %v", e)
 	}

@@ -8,16 +8,16 @@ import (
 	"sync"
 	"testing"
 
+	"vibevalley.dev/vibevalley/internal/agent"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
 )
 
 type stubChannelTurnCapture struct {
 	stubChannelLiveRuntime
-	sendTurnFn func(ctx context.Context, req svcagent.LiveTurnRequest, sink svcagent.LiveTurnSink) error
+	sendTurnFn func(ctx context.Context, req agent.LiveTurnRequest, sink agent.LiveTurnSink) error
 }
 
-func (s *stubChannelTurnCapture) SendTurn(ctx context.Context, req svcagent.LiveTurnRequest, sink svcagent.LiveTurnSink) error {
+func (s *stubChannelTurnCapture) SendTurn(ctx context.Context, req agent.LiveTurnRequest, sink agent.LiveTurnSink) error {
 	if s.sendTurnFn != nil {
 		return s.sendTurnFn(ctx, req, sink)
 	}
@@ -29,11 +29,11 @@ func TestChannelBotAttachmentForwarding(t *testing.T) {
 	stubLive := &stubChannelTurnCapture{}
 
 	var mu sync.Mutex
-	var receivedAtts []svcagent.LiveAttachment
+	var receivedAtts []agent.LiveAttachment
 	var receivedPrompt string
-	stubLive.sendTurnFn = func(_ context.Context, req svcagent.LiveTurnRequest, sink svcagent.LiveTurnSink) error {
+	stubLive.sendTurnFn = func(_ context.Context, req agent.LiveTurnRequest, sink agent.LiveTurnSink) error {
 		mu.Lock()
-		receivedAtts = append([]svcagent.LiveAttachment(nil), req.Attachments...)
+		receivedAtts = append([]agent.LiveAttachment(nil), req.Attachments...)
 		receivedPrompt = req.Prompt
 		mu.Unlock()
 		if sink.OnTextDelta != nil {
@@ -114,7 +114,7 @@ func TestChannelBotIndependentThreadSessions(t *testing.T) {
 
 	var mu sync.Mutex
 	sysPromptBySess := make(map[string]string)
-	stubLive.sendTurnFn = func(_ context.Context, req svcagent.LiveTurnRequest, sink svcagent.LiveTurnSink) error {
+	stubLive.sendTurnFn = func(_ context.Context, req agent.LiveTurnRequest, sink agent.LiveTurnSink) error {
 		mu.Lock()
 		if req.Open.AppendSystemPrompt != nil {
 			sysPromptBySess[req.Open.SessionID] = *req.Open.AppendSystemPrompt

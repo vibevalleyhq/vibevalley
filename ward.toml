@@ -25,7 +25,7 @@ skills_total_max_bytes = 25600
 [layers]
 ring0_kit = ["pkg/"]
 l0_pure = ["internal/protocol", "internal/game", "internal/core"]
-l1_domains = ["internal/note", "internal/media", "internal/agent"]
+l1_domains = ["internal/note", "internal/media", "internal/agent", "internal/connector", "internal/setting"]
 l1_support = ["internal/env"]
 l2_storage = ["internal/store"]
 l3_server = ["internal/server"]
@@ -54,6 +54,7 @@ l3_clients = ["internal/client", "internal/cli", "gui/"]
 
 # Core state, slices, settings, providers & gateway
 "internal/core" = "docs/subsystems/core.md"
+"internal/setting" = "docs/subsystems/core.md"
 "internal/server" = "docs/subsystems/core.md"
 "cmd/vibevalley-server" = "docs/subsystems/core.md"
 
@@ -82,21 +83,18 @@ l3_clients = ["internal/client", "internal/cli", "gui/"]
 # Execution sessions, OAR runtimes, teammate profiles, memories & machines
 "pkg/oar" = "docs/subsystems/session.md"
 "internal/agent" = "docs/subsystems/session.md"
-"internal/server/runtimebridge" = "docs/subsystems/session.md"
+"internal/agent/pool" = "docs/subsystems/session.md"
 
 # Domain subsystems (issues, repos, notes, channels, media, farm)
-"internal/server/svc/issue" = "docs/subsystems/issue.md"
-"internal/server/svc/cron" = "docs/subsystems/issue.md"
-"internal/server/svc/repo" = "docs/subsystems/repo.md"
-"internal/server/svc/project" = "docs/subsystems/repo.md"
 "pkg/crdt" = "docs/subsystems/note.md"
 "pkg/canvas" = "docs/subsystems/note.md"
 "internal/note" = "docs/subsystems/note.md"
-"internal/server/svc/channel" = "docs/subsystems/channel.md"
-"internal/server/svc/connector" = "docs/subsystems/channel.md"
+"internal/note/engine" = "docs/subsystems/note.md"
+"internal/connector" = "docs/subsystems/channel.md"
 "pkg/audio" = "docs/subsystems/media.md"
 "pkg/voiceio" = "docs/subsystems/media.md"
 "pkg/motion" = "docs/subsystems/media.md"
 "internal/media" = "docs/subsystems/media.md"
+"internal/media/storage" = "docs/subsystems/media.md"
 "internal/game" = "docs/subsystems/farm.md"
 "gui/engine" = "docs/subsystems/farm.md"

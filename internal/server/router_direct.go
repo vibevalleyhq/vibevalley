@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/server/actor"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/pkg/core"
 )
@@ -51,7 +50,7 @@ func (r *Router) CallDirect(ctx context.Context, caller gateway.CallerContext, o
 	}
 	caller.TraceID = trimmedTrace
 	ctx = core.WithTraceID(ctx, trimmedTrace)
-	ctx = actor.With(ctx, r.actorFromCaller(caller))
+	ctx = WithActor(ctx, r.actorFromCaller(caller))
 
 	isDebug := strings.HasPrefix(op, "debug.")
 	var obs gateway.InvokeObserver

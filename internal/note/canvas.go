@@ -402,13 +402,13 @@ func DrawFlowchart(doc *canvas.BoardDoc, req protocol.NoteCanvasDrawFlowchartReq
 			label = new(*e.Label)
 		}
 		arrow := canvas.NewElementRecord(canvas.ElementID(arrowID), &canvas.ArrowElement{
-			From:        canvas.BoundEndpoint(canvas.ElementID(boardIDByInput[strings.TrimSpace(e.From)]), nil),
-			To:          canvas.BoundEndpoint(canvas.ElementID(boardIDByInput[strings.TrimSpace(e.To)]), nil),
-			Label:       label,
-			Curve:       canvas.ArrowSmooth,
-			Style:       canvas.StrokeSolid,
-			StartHead:   canvas.ArrowHeadNone,
-			EndHead:     canvas.ArrowHeadArrow,
+			From:      canvas.BoundEndpoint(canvas.ElementID(boardIDByInput[strings.TrimSpace(e.From)]), nil),
+			To:        canvas.BoundEndpoint(canvas.ElementID(boardIDByInput[strings.TrimSpace(e.To)]), nil),
+			Label:     label,
+			Curve:     canvas.ArrowSmooth,
+			Style:     canvas.StrokeSolid,
+			StartHead: canvas.ArrowHeadNone,
+			EndHead:   canvas.ArrowHeadArrow,
 		})
 		arrow.Z = 15
 		arrow.ParentID = optElementID(frameID)

@@ -32,13 +32,13 @@
 | Host、空间 | `app.go` + `services.go` | `$VIBEVALLEY_HOME`、`$VIBEVALLEY_WORK_ROOT` | — |
 | 仓库 | `svc/repo/` + `svc/project/` | Space 的 `repos/` 与工单 `worktrees/` | 会话的 `cwd` |
 | 主助手 | `svc/agent/` + `mcp_gateway.go` | `server.db` + `agent/<id>/` | 运行在 `pkg/agent` Vivian 循环（[Vivian](../subsystems/vivian.md)） |
-| 档案、技能 | `svc/agent/` + `internal/agent/profile/` | `server.db`、`assets/server/agent/templates/` | — |
+| 档案、技能 | `internal/agent/` | `server.db`、`assets/server/agent/templates/` | — |
 | 环境 | `svc/agent/` + `runtimebridge/` | `settings.json` / `config.json` | `Runtime`、`Registry` |
 | 工单、父子工单 | `svc/issue/` + `orchestration.go` | `server.db`（`issue*`） | — |
 | 执行会话、一轮 | `runtimebridge/live_sessions.go` + `orchestration.go` | `server.db`（`session*`、`session_inbox`、`session_event`） | 一个执行会话对应一个 oar `Session`，一轮对应一个 turn |
 | 频道、附件 | `svc/channel/` + `storage/` | `server.db`（`channel*`、`attachment`） | 异步投递为会话输入 |
 | Note（笔记） | `svc/note/` + `internal/note/` | `server.db`（`note*`）与 `<storage>/note/` | — |
-| 记忆 | `svc/agent/` + `internal/agent/memory/` | `server.db`（`memory`） | — |
+| 记忆 | `internal/agent/` | `server.db`（`memory`） | — |
 | 定时任务 | `svc/cron/` + `internal/core/` | `server.db`（`cron`） | — |
 | PR 与分支发布 | `svc/issue/` + `svc/repo/` | `server.db`（`pull`） | — |
 

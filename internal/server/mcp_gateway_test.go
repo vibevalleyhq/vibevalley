@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"vibevalley.dev/vibevalley/internal/agent"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
 	"vibevalley.dev/vibevalley/pkg/agent/plugin"
 	"vibevalley.dev/vibevalley/pkg/agent/tools"
 	"vibevalley.dev/vibevalley/pkg/oar"
@@ -387,7 +387,7 @@ func TestExternalOARSession_AutoInjectsTwoToolGatewayMCP(t *testing.T) {
 	capRT := &capturingExternalRuntime{Runtime: oar.NewScriptedRuntime("claude-cap", oar.EchoScript())}
 	app.RuntimeBridge().RegisterRuntime(capRT)
 
-	if err := app.RuntimeBridge().OpenSession(ctx, svcagent.LiveSessionOpen{
+	if err := app.RuntimeBridge().OpenSession(ctx, agent.LiveSessionOpen{
 		SessionID: "ext-sess-42",
 		RuntimeID: "claude-cap",
 		Cwd:       home,

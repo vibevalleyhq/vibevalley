@@ -18,9 +18,8 @@
 | **Protocol** | 跨端与落盘的强类型数据结构、端点与错误契约（零 IO） | `internal/protocol` |
 | **Rule** | 零 DB、零 IO、纯确定性业务规则与投影算法（只写纯函数，不建 `*Service`） | `internal/core` · `internal/game` |
 | **Store** | 37 张 SQLite 表的原子读写、迁移与事务（唯一持久化真源，不叫 `Repo`） | `internal/store`（含 `sqlite/` 生成代码） |
-| **Engine** | 封装文件、媒体、协议或运行机能力的无 DB 独立引擎 | `internal/{note,media,agent}` |
-| **Service** | 单域有状态业务服务（`New(deps)` 零 IO 纯构造；`Open(ctx, deps)` 打开外部状态/种子化；同层零互导） | `internal/server/svc/*` |
-| **Projector / App / Gateway** | 唯一的 L4 扇入层：6 路只读投影、组合根 `app.go`、跨域编排与 HTTP/SSE/MCP 门 | `internal/server/` + `gateway/` |
+| **Engine** | 封装文件、媒体、连接器、设置或运行机能力的横向隔离深域引擎（同层零互导、零导 `internal/server`） | `internal/{agent,note/engine,media,connector,setting}` |
+| **Projector / App / Gateway** | 唯一的 L4 扇入层：6 路只读投影、组合根 `app.go`、扁平 CRUD 处理器 `domain_*.go`、跨域编排与 HTTP/SSE/MCP 门 | `internal/server/` + `gateway/` |
 
 ## 选词与禁用空词
 
@@ -30,7 +29,7 @@
 
 单个服务、包、目录与依赖字段一律用单数；复数仅用于集合、切片、多项选项或目录本身代表多类同级实现（如 `pages/`、`components/`）：
 
-- **应单数**：`issue.Service`、`Storage`、`Repo`、`internal/note/`、`internal/server/svc/issue/service.go`、`internal/store/note.go`。
+- **应单数**：`agent.Service`、`Storage`、`Repo`、`internal/note/`、`internal/server/domain_issue.go`、`internal/store/note.go`。
 - **用复数**：`issues []protocol.Issue`、`issue.list`、`maxSessions`、`pages/`、`components/`。
 
 ## 查询、命令与构造
@@ -47,7 +46,7 @@
 
 | 对象 | 规则 | 例子 |
 |---|---|---|
-| Go 包与文件 | 小写包名、蛇形 `.go` 文件、测试紧邻 `*_test.go` | `internal/server/svc/issue/service.go`、`service_test.go` |
+| Go 包与文件 | 小写包名、蛇形 `.go` 文件、测试紧邻 `*_test.go` | `internal/agent/service.go`、`internal/server/domain_issue.go` |
 | 协议类型与接口 | `internal/protocol/` 单源声明；接口名 `<模块>[.<名词>].<动词>`（`POST /api/v1/...`） | `channel.message.send`、`issue.update` |
 | 数据库表 | `<模块>[_<概念>]` 单数蛇形（`internal/store/migrations.go`） | `channel_message`、`note_change`、`session_inbox` |
 | 词典与分支 | 词典位于 `locales/{en,zh-Hans}.json`；分支 `<类>/<主题>` | `chore/repo-health`、`fix/cli-doctor` |

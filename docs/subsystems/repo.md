@@ -15,16 +15,16 @@
 
 | 位置 | 职责 |
 |---|---|
-| `internal/server/svc/project/` | 逻辑项目服务（存于 `domain_kv` `project/registry`，纯内存读路径） |
-| `internal/server/svc/repo/` | 仓库发现、新建、挂载护栏、摘要缓存、语言/提交统计与 GitHub 鉴权探测 |
+| `internal/server/domain_project.go` | 逻辑项目处理（存于 `domain_kv` `project/registry`，纯内存读路径） |
+| `internal/server/domain_repo.go` | 仓库发现、新建、挂载护栏、摘要缓存、语言/提交统计与 GitHub 鉴权探测 |
 | `pkg/core/git.go`、`pkg/vfs/` | 系统 `git` 子进程封装（`--porcelain=v2 -z`、环境净化、超时回收）、`RootedPath` 与有界扫描 |
-| `internal/server/svc/issue/inspect.go`、`gui/pages/projects/` | 本地 `base...HEAD` 提交与补丁切片检视，桌面多仓库项目工作台 |
+| `internal/server/domain_issue_inspect.go`、`gui/pages/projects/` | 本地 `base...HEAD` 提交与补丁切片检视，桌面多仓库项目工作台 |
 
 ## 拓扑与 Git 边界
 
 ```mermaid
 flowchart LR
-  Proj["svc/project (Project -> 0..N Repo names, zero disk I/O)"] --> RepoSvc["svc/repo (5s TTL summary cache)"]
+  Proj["domain_project (Project -> 0..N Repo names, zero disk I/O)"] --> RepoSvc["domain_repo (5s TTL summary cache)"]
   RepoSvc --> Managed["Managed Dir (<workRoot>/repos/<name>)"]
   RepoSvc --> Mounted["Mounted External Path (symlink + sensitive-dir guard)"]
   Managed --> Git["pkg/core Git + pkg/vfs (porcelain-v2 / base...HEAD diff / merge-tree / activity)"]
@@ -56,4 +56,4 @@ flowchart LR
 
 ## 怎么验证
 
-- `go test ./pkg/core/... ./pkg/vfs/... ./internal/server/svc/project/... ./internal/server/svc/repo/...`
+- `go test ./pkg/core/... ./pkg/vfs/... ./internal/server/...`

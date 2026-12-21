@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"vibevalley.dev/vibevalley/internal/agent/machine/pool"
+	"vibevalley.dev/vibevalley/internal/agent/pool"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	machineproto "vibevalley.dev/vibevalley/internal/protocol/machine"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"

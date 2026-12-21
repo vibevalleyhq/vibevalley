@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"vibevalley.dev/vibevalley/internal/agent"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
 	"vibevalley.dev/vibevalley/internal/store"
 )
 
@@ -269,7 +269,7 @@ func (o *Orchestration) tryHandleChannelBotCommand(
 			return true
 		}
 		chTitle := o.channel.ChannelTitle(ctx, bindingChannelID)
-		sessID, apiErr := o.agent.EnsureChannelResidentSession(ctx, svcagent.ChannelResidentSessionSpec{
+		sessID, apiErr := o.agent.EnsureChannelResidentSession(ctx, agent.ChannelResidentSessionSpec{
 			ExistingSessionID: existingSessID,
 			ChannelID:         bindingChannelID,
 			ChannelTitle:      chTitle,

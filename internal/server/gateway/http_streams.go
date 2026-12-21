@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"vibevalley.dev/vibevalley/internal/media/storage"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitnet "vibevalley.dev/vibevalley/pkg/net"
 )
@@ -307,7 +308,7 @@ func (h *gatewayHandler) handleSubscribe(w http.ResponseWriter, r *http.Request,
 	}
 }
 
-func (h *gatewayHandler) serveMediaFile(w http.ResponseWriter, r *http.Request, name, cacheControl string, mf *MediaFile) {
+func (h *gatewayHandler) serveMediaFile(w http.ResponseWriter, r *http.Request, name, cacheControl string, mf *storage.MediaFile) {
 	if mf == nil || mf.Open == nil {
 		h.writeAPIError(w, r, protocol.NewApiError(protocol.BizCodeNotFound, "media file not found"))
 		return

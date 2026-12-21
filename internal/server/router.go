@@ -10,7 +10,6 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/server/actor"
 	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 )
@@ -41,7 +40,7 @@ func (r *Router) Feed() *feed.StateFeed {
 
 // Call executes an RPC op through gateway.RunRPC (trace ID, observer, fault gate, RBAC, dispatch).
 func (r *Router) Call(ctx context.Context, caller gateway.CallerContext, op string, payload json.RawMessage) protocol.Envelope {
-	ctx = actor.With(ctx, r.actorFromCaller(caller))
+	ctx = WithActor(ctx, r.actorFromCaller(caller))
 	return gateway.RunRPC(ctx, r.d.meta, caller, op, payload, r.dispatchEndpoint, r.dispatchNative)
 }
 
@@ -66,7 +65,7 @@ func (r *Router) Subscribe(ctx context.Context, caller gateway.CallerContext, na
 	if denied := gateway.CheckSubscribe(caller, name, spec.Can); denied != nil {
 		return nil, nil, denied.ApiErr()
 	}
-	ctx = actor.With(ctx, r.actorFromCaller(caller))
+	ctx = WithActor(ctx, r.actorFromCaller(caller))
 
 	var filter subFilterPayload
 	if len(payload) > 0 {

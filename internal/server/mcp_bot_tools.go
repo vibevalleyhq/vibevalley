@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/server/actor"
 	oarmcp "vibevalley.dev/vibevalley/pkg/oar/mcp"
 )
 
@@ -18,7 +17,7 @@ func allMcpToolDefs() []oarmcp.ToolDef {
 }
 
 func (m *McpService) defaultBotAgentID(ctx context.Context) string {
-	if aid := strings.TrimSpace(actor.From(ctx).AgentID); aid != "" {
+	if aid := strings.TrimSpace(ActorFrom(ctx).AgentID); aid != "" {
 		return aid
 	}
 	return "orchestrator"

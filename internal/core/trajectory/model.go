@@ -9,7 +9,7 @@ import (
 
 type ActivityStep struct {
 	Step       protocol.SessionEvent `json:"step"`
-	DurationMs *int64       `json:"durationMs,omitempty"`
+	DurationMs *int64                `json:"durationMs,omitempty"`
 }
 
 type ActivityEditedFile struct {
@@ -103,10 +103,10 @@ const (
 )
 
 type ChatFeedItemStep struct {
-	Key        string       `json:"key"`
+	Key        string                `json:"key"`
 	Step       protocol.SessionEvent `json:"step"`
-	DurationMs *int64       `json:"durationMs,omitempty"`
-	Trailing   bool         `json:"trailing"`
+	DurationMs *int64                `json:"durationMs,omitempty"`
+	Trailing   bool                  `json:"trailing"`
 }
 type ChatFeedItemActivity struct {
 	Key      string          `json:"key"`
@@ -115,12 +115,12 @@ type ChatFeedItemActivity struct {
 	Trailing bool            `json:"trailing"`
 }
 type ChatFeedItemSubagent struct {
-	Key        string          `json:"key"`
-	Task       protocol.SessionEvent    `json:"task"`
-	DurationMs *int64          `json:"durationMs,omitempty"`
-	Steps      []ActivityStep  `json:"steps"`
-	Summary    ActivitySummary `json:"summary"`
-	Trailing   bool            `json:"trailing"`
+	Key        string                `json:"key"`
+	Task       protocol.SessionEvent `json:"task"`
+	DurationMs *int64                `json:"durationMs,omitempty"`
+	Steps      []ActivityStep        `json:"steps"`
+	Summary    ActivitySummary       `json:"summary"`
+	Trailing   bool                  `json:"trailing"`
 }
 
 type ChatFeedItem struct {
@@ -153,13 +153,13 @@ func (i ChatFeedItem) MarshalJSON() ([]byte, error) {
 			return nil, fmt.Errorf("ChatFeedItem(subagent): nil")
 		}
 		return json.Marshal(struct {
-			Kind       ChatFeedItemKind `json:"kind"`
-			Key        string           `json:"key"`
-			Task       protocol.SessionEvent     `json:"task"`
-			DurationMs *int64           `json:"durationMs,omitempty"`
-			Steps      []ActivityStep   `json:"steps"`
-			Summary    ActivitySummary  `json:"summary"`
-			Trailing   bool             `json:"trailing"`
+			Kind       ChatFeedItemKind      `json:"kind"`
+			Key        string                `json:"key"`
+			Task       protocol.SessionEvent `json:"task"`
+			DurationMs *int64                `json:"durationMs,omitempty"`
+			Steps      []ActivityStep        `json:"steps"`
+			Summary    ActivitySummary       `json:"summary"`
+			Trailing   bool                  `json:"trailing"`
 		}{i.Kind, i.Subagent.Key, i.Subagent.Task, i.Subagent.DurationMs, protocol.NonNilSlice(i.Subagent.Steps), i.Subagent.Summary, i.Subagent.Trailing})
 	default:
 		return nil, fmt.Errorf("ChatFeedItem: invalid kind %q", i.Kind)
@@ -525,15 +525,15 @@ type BoardTextToken struct {
 }
 
 type ChatToolStepProjection struct {
-	Seq     int64          `json:"seq"`
-	Target  *protocol.ToolTarget    `json:"target,omitempty"`
-	Details ToolDetails    `json:"details"`
-	Todo    *TodoChecklist `json:"todo,omitempty"`
-	Preview *ToolPreview   `json:"preview,omitempty"`
+	Seq     int64                `json:"seq"`
+	Target  *protocol.ToolTarget `json:"target,omitempty"`
+	Details ToolDetails          `json:"details"`
+	Todo    *TodoChecklist       `json:"todo,omitempty"`
+	Preview *ToolPreview         `json:"preview,omitempty"`
 }
 
 type ChatSessionProjection struct {
-	VisibleSteps []protocol.SessionEvent           `json:"visibleSteps"`
+	VisibleSteps []protocol.SessionEvent  `json:"visibleSteps"`
 	FeedItems    []ChatFeedItem           `json:"feedItems"`
 	LatestTodos  *TodoChecklist           `json:"latestTodos,omitempty"`
 	Telemetry    ChatTelemetry            `json:"telemetry"`
@@ -550,7 +550,7 @@ func (p ChatSessionProjection) MarshalJSON() ([]byte, error) {
 }
 
 type ChatStepSplice struct {
-	From  uint32         `json:"from"`
+	From  uint32                  `json:"from"`
 	Steps []protocol.SessionEvent `json:"steps"`
 }
 
@@ -592,4 +592,3 @@ type ChatProjectionDelta struct {
 	LatestTodos *TodoChecklist `json:"latestTodos,omitempty"`
 	Telemetry   ChatTelemetry  `json:"telemetry"`
 }
-

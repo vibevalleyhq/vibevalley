@@ -24,16 +24,16 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/updater"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/internal/agent"
 	"vibevalley.dev/vibevalley/internal/cli"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/client/vdp"
 	"vibevalley.dev/vibevalley/internal/env"
-	mediavoice "vibevalley.dev/vibevalley/internal/media/voice"
+	"vibevalley.dev/vibevalley/internal/media"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
 	"vibevalley.dev/vibevalley/internal/server"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
-	"vibevalley.dev/vibevalley/internal/server/runtimebridge"
 	"vibevalley.dev/vibevalley/locales"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
@@ -149,7 +149,7 @@ func run(ctx context.Context, args []string, cliOpts cli.RunOptions) int {
 	// Disable CoreGraphics font-smoothing stroke dilation (10–22% heavier ink)
 	// before MyGo/CoreText initializes, preserving any explicit user preference.
 	platform.DisableDefaultFontSmoothing()
-	runtimebridge.EnsureUserToolPath()
+	agent.EnsureUserToolPath()
 
 	ch := opts.Channel
 	if ch == "" {
@@ -411,8 +411,8 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 	if opts.HomeDir == "" {
 		opts.HomeDir = env.Home()
 	}
-	if _, hostErr := mediavoice.InstalledAudioHost(); hostErr != nil {
-		mediavoice.InstallAudioHost(mediavoice.NewEngineAudioHost(nil))
+	if _, hostErr := media.InstalledAudioHost(); hostErr != nil {
+		media.InstallAudioHost(media.NewEngineAudioHost(nil))
 	}
 
 	host := platform.NewHost()
