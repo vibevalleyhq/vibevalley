@@ -21,20 +21,16 @@ import (
 )
 
 type sessionEventsState struct {
-	Events      []protocol.SessionEvent
-	Projection  protocol.SessionTrajectoryProjection
-	HasMore     bool
-	OldestSeq   *int64
-	Loaded      bool
-	Loading     bool
-	LoadingMore bool
+	Events     []protocol.SessionEvent
+	Projection protocol.SessionTrajectoryProjection
+	HasMore    bool
+	OldestSeq  *int64
+	Status     state.AsyncStatus
 }
 
 type childTranscriptState struct {
-	Steps   []protocol.SessionChildStep
-	Loading bool
-	Loaded  bool
-	Err     string
+	Steps  []protocol.SessionChildStep
+	Status state.AsyncStatus
 }
 
 // Page owns reactive UI state for the Sessions route and global split pane.
@@ -68,8 +64,7 @@ type Page struct {
 	// Trajectory & RPC state keyed by session ID (or "sid:threadID" for child transcripts).
 	EventPages        map[string]*sessionEventsState
 	Approvals         map[string][]protocol.SessionApproval
-	ApprovalsLoaded   map[string]bool
-	ApprovalsLoading  map[string]bool
+	ApprovalsStatus   map[string]state.AsyncStatus
 	ResolvingApproval map[string]bool
 	ChildTranscripts  map[string]*childTranscriptState
 	SubagentOpened    map[string]bool
@@ -107,8 +102,7 @@ func New() *Page {
 		SplitMode:         "terminal",
 		EventPages:        map[string]*sessionEventsState{},
 		Approvals:         map[string][]protocol.SessionApproval{},
-		ApprovalsLoaded:   map[string]bool{},
-		ApprovalsLoading:  map[string]bool{},
+		ApprovalsStatus:   map[string]state.AsyncStatus{},
 		ResolvingApproval: map[string]bool{},
 		ChildTranscripts:  map[string]*childTranscriptState{},
 		SubagentOpened:    map[string]bool{},

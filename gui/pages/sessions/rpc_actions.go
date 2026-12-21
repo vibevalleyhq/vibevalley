@@ -22,8 +22,8 @@ func (pg *Page) ensureSessionLoaded(s *state.App, sid string) {
 		return
 	}
 	evSt := pg.EventPages[sid]
-	needEvents := evSt == nil || (!evSt.Loaded && !evSt.Loading)
-	needApprovals := !pg.ApprovalsLoaded[sid] && !pg.ApprovalsLoading[sid]
+	needEvents := evSt == nil || evSt.Status.CanAutoFetch()
+	needApprovals := pg.ApprovalsStatus[sid].CanAutoFetch()
 
 	if needEvents {
 		pg.loadSessionEventsRPC(s, sid, false)
@@ -44,17 +44,18 @@ func (pg *Page) loadSessionEventsRPC(s *state.App, sid string, older bool) {
 		pg.EventPages[sid] = st
 	}
 	if older {
-		if st.LoadingMore || !st.HasMore || st.OldestSeq == nil {
+		if st.Status.Busy() || !st.HasMore || st.OldestSeq == nil {
 			return
 		}
-		st.LoadingMore = true
+		if !st.Status.BeginLoad() {
+			return
+		}
 		v := *st.OldestSeq
 		beforeSeq = &v
 	} else {
-		if st.Loading {
+		if !st.Status.BeginLoad() {
 			return
 		}
-		st.Loading = true
 	}
 
 	recent := defaultRecentRuns
@@ -69,12 +70,6 @@ func (pg *Page) loadSessionEventsRPC(s *state.App, sid string, older bool) {
 			cur = &sessionEventsState{}
 			pg.EventPages[sid] = cur
 		}
-		if older {
-			cur.LoadingMore = false
-		} else {
-			cur.Loading = false
-			cur.Loaded = true
-		}
 		if err == nil {
 			merged := page.Events
 			if older && len(cur.Events) > 0 {
@@ -88,6 +83,9 @@ func (pg *Page) loadSessionEventsRPC(s *state.App, sid string, older bool) {
 				cur.OldestSeq = &oldest
 			}
 			cur.Projection = coretraj.ProjectTrajectory(merged, time.Now().UnixMilli())
+			cur.Status.Succeed("")
+		} else {
+			cur.Status.Fail(err.Error())
 		}
 		s.Bump()
 	})
@@ -126,19 +124,29 @@ func (pg *Page) loadSessionApprovalsRPC(s *state.App, sid string) {
 	if pg == nil || s == nil || s.Bridge == nil || sid == "" {
 		return
 	}
-	if pg.ApprovalsLoading[sid] {
+	if pg.ApprovalsStatus == nil {
+		pg.ApprovalsStatus = map[string]state.AsyncStatus{}
+	}
+	st := pg.ApprovalsStatus[sid]
+	if !st.BeginLoad() {
 		return
 	}
-	pg.ApprovalsLoading[sid] = true
+	pg.ApprovalsStatus[sid] = st
 
 	idCopy := sid
 	req := protocol.SessionApprovalListInput{Id: &idCopy}
 	pg.callRPC(s, "approvals-"+sid, defaultRPCTimeout, protocol.OpSessionApprovalList, req, func(list []protocol.SessionApproval, err error) {
-		pg.ApprovalsLoading[sid] = false
-		pg.ApprovalsLoaded[sid] = true
+		if pg.ApprovalsStatus == nil {
+			pg.ApprovalsStatus = map[string]state.AsyncStatus{}
+		}
+		cur := pg.ApprovalsStatus[sid]
 		if err == nil {
 			pg.Approvals[sid] = list
+			cur.Succeed("")
+		} else {
+			cur.Fail(err.Error())
 		}
+		pg.ApprovalsStatus[sid] = cur
 		s.Bump()
 	})
 }
@@ -285,11 +293,15 @@ func (pg *Page) loadChildTranscriptRPC(s *state.App, sid, threadID string) {
 		return
 	}
 	key := sid + ":" + threadID
+	if pg.ChildTranscripts == nil {
+		pg.ChildTranscripts = map[string]*childTranscriptState{}
+	}
 	st := pg.ChildTranscripts[key]
-	if st != nil && (st.Loading || st.Loaded) {
+	if st != nil && st.Status.Phase != state.AsyncIdle {
 		return
 	}
-	st = &childTranscriptState{Loading: true}
+	st = &childTranscriptState{}
+	st.Status.BeginLoad()
 	pg.ChildTranscripts[key] = st
 	s.Bump()
 
@@ -303,13 +315,11 @@ func (pg *Page) loadChildTranscriptRPC(s *state.App, sid, threadID string) {
 			cur = &childTranscriptState{}
 			pg.ChildTranscripts[key] = cur
 		}
-		cur.Loading = false
-		cur.Loaded = true
 		if err != nil {
-			cur.Err = err.Error()
+			cur.Status.Fail(err.Error())
 		} else {
 			cur.Steps = tr.Steps
-			cur.Err = ""
+			cur.Status.Succeed("")
 		}
 		s.Bump()
 	})

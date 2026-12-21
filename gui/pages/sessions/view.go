@@ -37,10 +37,6 @@ func (pg *Page) snapshotSessions(s *state.App) sessionsSnapshot {
 	var sliceVal protocol.SessionsSlice
 	if s != nil && s.Store != nil && s.Store.Sessions != nil {
 		sliceVal = s.Store.Sessions.Get()
-	} else if s != nil && s.Bridge != nil {
-		if b := s.Bridge.Sessions(); b != nil {
-			sliceVal = *b
-		}
 	}
 	slice := &sliceVal
 	allSessions := slice.Sessions

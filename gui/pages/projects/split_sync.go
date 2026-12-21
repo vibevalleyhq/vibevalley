@@ -11,7 +11,7 @@ import (
 
 func (pg *Page) fetchSessionEventsDeltaAndWake(s *state.App, sessionID string, afterSeq int64) {
 	if s == nil || s.Bridge == nil || sessionID == "" {
-		pg.onMain(s, func() { delete(pg.SessionEventsLoading, sessionID) })
+		pg.onMain(s, func() { pg.clearSessionEventsLoadingLocked(sessionID) })
 		return
 	}
 	ctx, cancel := rpcTimeoutCtx()
@@ -23,12 +23,12 @@ func (pg *Page) fetchSessionEventsDeltaAndWake(s *state.App, sessionID string, a
 		Limit:    &limit,
 	})
 	if err != nil || len(page.Events) == 0 {
-		pg.onMain(s, func() { delete(pg.SessionEventsLoading, sessionID) })
+		pg.onMain(s, func() { pg.clearSessionEventsLoadingLocked(sessionID) })
 		return
 	}
 	ended := sessionEndedByEvents(page.Events)
 	pg.onMain(s, func() {
-		delete(pg.SessionEventsLoading, sessionID)
+		pg.clearSessionEventsLoadingLocked(sessionID)
 		sessKey := SessionKey(sessionID)
 		wasWorking := pg.isSessionBusyLocked(sessionID)
 		existing := pg.SessionEvents[sessionID]
@@ -107,6 +107,12 @@ func (pg *Page) syncLiveSessionStreaming(s *state.App, sessionID string) bool {
 			break
 		}
 	}
+	pg.pollerSessionState.Store(&polledSessionPhase{
+		sessionID: sessionID,
+		seq:       sessSlice.Seq,
+		found:     bridgeFound,
+		working:   bridgeWorking,
+	})
 
 	sessKey := SessionKey(sessionID)
 	wasWorking := pg.isSessionBusyLocked(sessionID)
@@ -131,9 +137,10 @@ func (pg *Page) syncLiveSessionStreaming(s *state.App, sessionID string) bool {
 		})
 	}
 	settledTurn := wasWorking && bridgeFound && !bridgeWorking
-	alreadyLoaded := pg.SessionEventsLoaded[sessionID]
-	alreadyLoading := pg.SessionEventsLoading[sessionID]
-	needInitialLoad := !alreadyLoaded && !alreadyLoading
+	evStatus := pg.SessionEventsStatus[sessionID]
+	alreadyLoaded := evStatus.Loaded
+	alreadyLoading := evStatus.Busy()
+	needInitialLoad := evStatus.CanAutoFetch()
 	var afterSeq int64
 	if alreadyLoaded && len(pg.SessionEvents[sessionID]) > 0 {
 		afterSeq = pg.SessionEvents[sessionID][len(pg.SessionEvents[sessionID])-1].Seq
@@ -141,10 +148,7 @@ func (pg *Page) syncLiveSessionStreaming(s *state.App, sessionID string) bool {
 	anchorSeq := pg.anchorSeqForSession(sessionID)
 	needDeltaSync := seqChanged && !needInitialLoad && !alreadyLoading && (bridgeWorking || wasWorking || settledTurn)
 	if needInitialLoad || needDeltaSync {
-		if pg.SessionEventsLoading == nil {
-			pg.SessionEventsLoading = make(map[string]bool)
-		}
-		pg.SessionEventsLoading[sessionID] = true
+		pg.beginSessionEventsLoadingLocked(sessionID)
 	}
 	working := bridgeWorking || pg.isSessionBusyLocked(sessionID)
 	if pg.StreamTasks == nil {
@@ -158,7 +162,7 @@ func (pg *Page) syncLiveSessionStreaming(s *state.App, sessionID string) bool {
 	liveAsync := platform.IsAppRunning() && s.HasLiveWindow()
 	if !liveAsync && needInitialLoad {
 		pg.loadSessionEventsRPC(s, sessionID)
-		delete(pg.SessionEventsLoading, sessionID)
+		pg.clearSessionEventsLoadingLocked(sessionID)
 	} else if !liveAsync && needDeltaSync {
 		if afterSeq > 0 {
 			pg.fetchSessionEventsDeltaAndWake(s, sessionID, afterSeq)

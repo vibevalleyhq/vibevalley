@@ -96,7 +96,7 @@ func TestChatUIHeterogeneousCrewCardSteerStopInspectAndReportReceipt(t *testing.
 
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
-	pg.SessionEventsLoaded["sess-crew"] = true
+	pg.markSessionEventsLoadedLocked("sess-crew")
 	pg.SessionEvents["sess-crew"] = []protocol.SessionEvent{
 		{
 			Seq:  1,

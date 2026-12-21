@@ -32,7 +32,7 @@ func TestNarrowChatFeedNoMessageOverlapAndNoDraftBadges(t *testing.T) {
 
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
-	pg.SessionEventsLoaded["sess-a"] = true
+	pg.markSessionEventsLoadedLocked("sess-a")
 	pg.SessionEvents["sess-a"] = []protocol.SessionEvent{
 		{
 			Seq:  1,

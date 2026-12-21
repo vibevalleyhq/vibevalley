@@ -193,15 +193,21 @@ func (pg *Page) snapshotSessionPane(s *state.App) projectSessionPaneSnapshot {
 	autocompleteDismissed := pg.AutocompleteDismissed
 	hasMore := pg.SessionHasMore[activeSessionID]
 	loadingEarlier := pg.SessionLoadingEarlier[activeSessionID]
-	eventsLoaded := pg.SessionEventsLoaded[activeSessionID] || len(events) > 0
+	eventsReady := pg.SessionEventsStatus[activeSessionID].Loaded || len(events) > 0
 
 	liveWorking := pg.syncLiveSessionStreaming(s, activeSessionID)
-	if !eventsLoaded && activeSessionID != "" {
-		if pg.SessionEventsLoaded[activeSessionID] || len(pg.SessionEvents[activeSessionID]) > 0 {
+	if !eventsReady && activeSessionID != "" {
+		if pg.SessionEventsStatus[activeSessionID].Loaded || len(pg.SessionEvents[activeSessionID]) > 0 {
 			events = append([]protocol.SessionEvent(nil), pg.SessionEvents[activeSessionID]...)
 			hasMore = pg.SessionHasMore[activeSessionID]
-			eventsLoaded = true
+			eventsReady = true
 		}
+	}
+	eventsPhase := state.AsyncIdle
+	if eventsReady {
+		eventsPhase = state.AsyncReady
+	} else if pg.SessionEventsStatus[activeSessionID].Busy() {
+		eventsPhase = state.AsyncLoading
 	}
 	derived := pg.sessionDerivedForEvents(activeSessionID, events)
 	mergedEvents := derived.mergedEvents
@@ -289,7 +295,7 @@ func (pg *Page) snapshotSessionPane(s *state.App) projectSessionPaneSnapshot {
 		ActiveRuntime:     activeRuntime,
 		Events:            mergedEvents,
 		FeedEntries:       derived.feedEntries,
-		EventsLoaded:      eventsLoaded,
+		EventsPhase:       eventsPhase,
 		ResolvedRequests:  resolved,
 		ExpandedKeys:      expanded,
 		CopiedKeys:        copiedKeys,

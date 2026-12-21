@@ -533,14 +533,17 @@ func (pg *Page) syncReposFromBridgeLocked(s *state.App) *pendingDiffLoad {
 // BuildLogicalProjectEntry constructs a pure logical Project entry (0 attached Repositories,
 // zero disk/Git I/O) and attaches any live Sessions belonging to proj.Id.
 func BuildLogicalProjectEntry(proj protocol.Project, sessions []protocol.SessionView) *RepoEntry {
+	var diskStatus state.AsyncStatus
+	if len(proj.Repositories) == 0 {
+		diskStatus.Succeed("")
+	}
 	entry := &RepoEntry{
 		ID:           "project-" + sanitizeProjectSlug(proj.Id),
 		ProjectID:    proj.Id,
 		Name:         proj.Name,
 		Repositories: append([]string(nil), proj.Repositories...),
 		IsLogical:    len(proj.Repositories) == 0,
-		GitLoaded:    len(proj.Repositories) == 0,
-		TreeLoaded:   len(proj.Repositories) == 0,
+		DiskStatus:   diskStatus,
 		Layout:       workspace.NewLayout(),
 	}
 	for _, sess := range sessions {
@@ -781,9 +784,8 @@ func BuildRepoEntry(name, repoPath string, branchHint *string, sessions []protoc
 		Changes:        gitSnap.Changes,
 		Branches:       gitSnap.Branches,
 		CommitsList:    gitSnap.CommitsList,
-		GitLoaded:      true,
 	}
 	entry.Tree, entry.TreeLoadedDirs = scanRealRepoFileTree(clean, nil)
-	entry.TreeLoaded = true
+	entry.DiskStatus.Succeed("")
 	return entry
 }

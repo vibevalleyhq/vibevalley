@@ -103,6 +103,9 @@ func (pg *Page) activeMachineIDLocked() string {
 
 func (pg *Page) toggleMachineMenu(s *state.App) {
 	opening := pg.MachineMenuSig != nil && !pg.MachineMenuSig.Peek()
+	if opening && s != nil && s.Store != nil {
+		s.Store.SyncSignalsFromBridge(protocol.SliceMaskSessions)
+	}
 	if pg.MachineMenuSig != nil {
 		pg.MachineMenuSig.Set(opening)
 	}

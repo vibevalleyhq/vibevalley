@@ -123,8 +123,7 @@ func (pg *Page) scheduleRepoDiskRefresh(s *state.App, repo *RepoEntry) {
 	}
 	targetDir := repoTargetDirLocked(repo)
 	if targetDir == "" {
-		repo.GitLoaded = true
-		repo.TreeLoaded = true
+		repo.DiskStatus.Succeed("")
 		return
 	}
 	pg.syncExpandedDirsCacheForRepo(repo)

@@ -154,12 +154,42 @@ func BuildChatFeedEntries(events []protocol.SessionEvent) []ChatFeedEntry {
 }
 
 func (pg *Page) markSessionEventsLoadedLocked(sessionID string) bool {
-	if pg.SessionEventsLoaded == nil {
-		pg.SessionEventsLoaded = make(map[string]bool)
+	if pg.SessionEventsStatus == nil {
+		pg.SessionEventsStatus = make(map[string]state.AsyncStatus)
 	}
-	firstLoad := !pg.SessionEventsLoaded[sessionID]
-	pg.SessionEventsLoaded[sessionID] = true
+	st := pg.SessionEventsStatus[sessionID]
+	firstLoad := !st.Loaded
+	st.Succeed("")
+	pg.SessionEventsStatus[sessionID] = st
 	return firstLoad
+}
+
+func (pg *Page) beginSessionEventsLoadingLocked(sessionID string) bool {
+	if pg.SessionEventsStatus == nil {
+		pg.SessionEventsStatus = make(map[string]state.AsyncStatus)
+	}
+	st := pg.SessionEventsStatus[sessionID]
+	if !st.BeginLoad() {
+		return false
+	}
+	pg.SessionEventsStatus[sessionID] = st
+	return true
+}
+
+func (pg *Page) clearSessionEventsLoadingLocked(sessionID string) {
+	if pg.SessionEventsStatus == nil {
+		return
+	}
+	st := pg.SessionEventsStatus[sessionID]
+	if !st.Busy() {
+		return
+	}
+	if st.Loaded {
+		st.Phase = state.AsyncReady
+	} else {
+		st.Phase = state.AsyncIdle
+	}
+	pg.SessionEventsStatus[sessionID] = st
 }
 
 func (pg *Page) loadSessionEventsRPC(s *state.App, sessionID string) bool {

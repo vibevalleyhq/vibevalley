@@ -105,7 +105,7 @@ func TestChatUIDropFilesFoldersDocumentsImagesAndLargeFiles(t *testing.T) {
 		},
 		{ID: "main.go", Label: "main.go", Icon: "file"},
 	}
-	repo.TreeLoaded = true
+	repo.DiskStatus.Succeed("")
 	repo.Layout.OpenChatSession("sess-drop", "antigravity", repoDir, new("Drop Test"))
 	if tab, ok := repo.Layout.FindChatBySessionID("sess-drop"); ok {
 		repo.Layout.Activate(tab)
@@ -116,7 +116,7 @@ func TestChatUIDropFilesFoldersDocumentsImagesAndLargeFiles(t *testing.T) {
 	pg.RightPaneOpen = true
 	pg.ActiveRightTab = RightTabFiles
 	pg.ExpandedTreeDirs["pkg"] = true
-	pg.SessionEventsLoaded["sess-drop"] = true
+	pg.markSessionEventsLoadedLocked("sess-drop")
 	pg.restoreSessionUILocked(SessionKey("sess-drop"), "antigravity")
 
 	tt := myui.NewTester(func() {

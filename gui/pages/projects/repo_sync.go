@@ -132,8 +132,7 @@ func applySnapshotToRepoLocked(repo *RepoEntry, gitSnap projectGitSnapshot, tree
 	repo.CommitsList = gitSnap.CommitsList
 	repo.Tree = tree
 	repo.TreeLoadedDirs = loadedDirs
-	repo.TreeLoaded = true
-	repo.GitLoaded = true
+	repo.DiskStatus.Succeed("")
 }
 
 // focusWorkspaceRepo activates the workspace-scoped RepoWatchService on repo's
@@ -147,8 +146,7 @@ func (pg *Page) focusWorkspaceRepo(s *state.App, repo *RepoEntry) {
 	if targetDir == "" {
 		if repo != nil {
 			repo.IsGit = false
-			repo.GitLoaded = true
-			repo.TreeLoaded = true
+			repo.DiskStatus.Succeed("")
 		}
 		if pg.repoSvc != nil {
 			pg.repoSvc.Focus("")
@@ -164,7 +162,7 @@ func (pg *Page) focusWorkspaceRepo(s *state.App, repo *RepoEntry) {
 	}
 	canonical := workspace.CanonicalRepoDir(targetDir)
 	var pendingDiff *pendingDiffLoad
-	if repo != nil && workspace.CanonicalRepoDir(repoTargetDirLocked(repo)) == canonical && !repo.GitLoaded {
+	if repo != nil && workspace.CanonicalRepoDir(repoTargetDirLocked(repo)) == canonical && !repo.DiskReady() {
 		applySnapshotToRepoLocked(repo, snap.Git, snap.Tree, snap.LoadedDirs)
 		if repo.ID == pg.ActiveRepoID {
 			pendingDiff = pg.syncActiveRepoSelectionLocked(repo)
@@ -197,8 +195,7 @@ func (pg *Page) refreshRepoDiskState(repo *RepoEntry) {
 	targetDir := repoTargetDirLocked(repo)
 	if targetDir == "" {
 		repo.IsGit = false
-		repo.GitLoaded = true
-		repo.TreeLoaded = true
+		repo.DiskStatus.Succeed("")
 		return
 	}
 	pg.syncExpandedDirsCacheForRepo(repo)

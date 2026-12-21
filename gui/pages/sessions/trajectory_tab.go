@@ -36,7 +36,7 @@ func (pg *Page) renderSessionTrajectory(p design.Palette, s *state.App, sess *pr
 	if evSt != nil {
 		proj = evSt.Projection
 		hasMore = evSt.HasMore
-		loadingMore = evSt.LoadingMore
+		loadingMore = evSt.Status.Phase == state.AsyncRefreshing
 	} else {
 		proj = biztrajectory.EmptyProjection()
 	}
@@ -340,12 +340,12 @@ func (pg *Page) renderSubagentsSection(
 			RenderThreadLog: func(threadID string) {
 				trKey := sid + ":" + threadID
 				tr := pg.ChildTranscripts[trKey]
-				if tr == nil || tr.Loading {
+				if tr == nil || tr.Status.Busy() {
 					design.Text("Loading subagent transcript…", design.RoleCaption, p)
 					return
 				}
-				if tr.Err != "" {
-					design.Text(tr.Err, design.RoleCaption, p, style.TextColor(p.Berry))
+				if tr.Status.Err != "" {
+					design.Text(tr.Status.Err, design.RoleCaption, p, style.TextColor(p.Berry))
 					return
 				}
 				if len(tr.Steps) == 0 {
@@ -414,14 +414,8 @@ func (pg *Page) buildRerunOptions(s *state.App, sess *protocol.SessionView) []bi
 		prof := strings.TrimSpace(*sess.Profile)
 		add("agent:"+prof, prof, "Agents")
 	}
-	if s != nil {
-		var list []protocol.SessionView
-		if s.Store != nil && s.Store.Sessions != nil {
-			list = s.Store.Sessions.Peek().Sessions
-		} else if s.Bridge != nil {
-			list = s.Bridge.Sessions().Sessions
-		}
-		for _, sv := range list {
+	if s != nil && s.Store != nil && s.Store.Sessions != nil {
+		for _, sv := range s.Store.Sessions.Peek().Sessions {
 			if sv.Profile != nil && strings.TrimSpace(*sv.Profile) != "" {
 				prof := strings.TrimSpace(*sv.Profile)
 				add("agent:"+prof, prof, "Agents")

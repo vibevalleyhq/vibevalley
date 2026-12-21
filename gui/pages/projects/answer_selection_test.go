@@ -19,7 +19,7 @@ func TestChatAnswerSelectionToComposer(t *testing.T) {
 	repo.Layout.OpenChatSession("sess", "vivian", dir, new("CI"))
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
-	pg.SessionEventsLoaded["sess"] = true
+	pg.markSessionEventsLoadedLocked("sess")
 	msg := "CI\n\n```ui\n" + `<Slider label="Workers" bind="n" min="1" max="6" initial="3"/>
 <Metric label="Minutes" value="2+2*ceil(12/n)"/>` + "\n```"
 	pg.SessionEvents["sess"] = []protocol.SessionEvent{{Seq: 1, Type: protocol.SessionEventTypeAssistantMessage, Text: msg, Time: 1730000000000}}

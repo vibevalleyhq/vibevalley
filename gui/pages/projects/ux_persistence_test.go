@@ -178,7 +178,7 @@ func TestFileToolVerbsAndCollapsedSingleColumnDiffUI(t *testing.T) {
 		{Seq: 4, Time: 1600, Type: protocol.SessionEventTypeToolCall, Tool: new("File gui/pages/projects/chat_feed.go"), Input: new(`{"filePath":"gui/pages/projects/chat_feed.go","kind":"edit","oldText":"old","newText":"new\nline2"}`), Ok: new(true)},
 		{Seq: 5, Time: 1800, Type: protocol.SessionEventTypeToolCall, Tool: new("Delete gui/desktop/views/legacy_stub.go"), Ok: new(true)},
 	}
-	pg.SessionEventsLoaded["sess-ui-1"] = true
+	pg.markSessionEventsLoadedLocked("sess-ui-1")
 	pg.applyPendingDiffLoad(pending)
 
 	sh.Navigate(string(state.RouteProjects))
@@ -327,7 +327,7 @@ func TestCompactToolCallVerticalCadenceAndNoTopStatusNotice(t *testing.T) {
 		{Seq: 3, Time: 1200, Type: protocol.SessionEventTypeToolCall, Tool: new("run_command"), Input: new(`{"command":"go test ./..."}`), Ok: new(true)},
 		{Seq: 4, Time: 1300, Type: protocol.SessionEventTypeToolCall, Tool: new("Read go.mod"), Input: new(`{"filePath":"go.mod"}`), Ok: new(true)},
 	}
-	pg.SessionEventsLoaded["sess-compact-1"] = true
+	pg.markSessionEventsLoadedLocked("sess-compact-1")
 
 	sh.Navigate(string(state.RouteProjects))
 	tester := myui.NewTester(sh.View, 1440, 900)
@@ -388,7 +388,7 @@ func TestSidebarClickBottomSessionSelectsExactSessionAfterFileOpensAndReload(t *
 	pg.ExpandedRepos[repo.ID] = true
 	pg.SidebarVisible = true
 	for _, r := range rows {
-		pg.SessionEventsLoaded[r.id] = true
+		pg.markSessionEventsLoadedLocked(r.id)
 	}
 
 	// Open files in the right hub on row #5 ("Terminal Font Appears Thicker"), flush & reload persistence.

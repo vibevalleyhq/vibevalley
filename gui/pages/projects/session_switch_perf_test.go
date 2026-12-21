@@ -75,7 +75,7 @@ func TestProjectsChatFeedVirtualListBoundsOn200Events(t *testing.T) {
 	pg.ActiveRepoID = repo.ID
 	pg.ExpandedRepos[repo.ID] = true
 	pg.SessionEvents["sess-200"] = events
-	pg.SessionEventsLoaded["sess-200"] = true
+	pg.markSessionEventsLoadedLocked("sess-200")
 
 	sh.Navigate(string(state.RouteProjects))
 	tester := myui.NewTester(sh.View, 1440, 900)
@@ -121,8 +121,8 @@ func TestProjectsSessionSwitchNoRedundantRebuildOrGitStorm(t *testing.T) {
 	pg.RightPaneOpen = true
 	pg.SessionEvents["sess-1"] = ev1
 	pg.SessionEvents["sess-2"] = ev2
-	pg.SessionEventsLoaded["sess-1"] = true
-	pg.SessionEventsLoaded["sess-2"] = true
+	pg.markSessionEventsLoadedLocked("sess-1")
+	pg.markSessionEventsLoadedLocked("sess-2")
 	// Configure different RightPaneOpen values per session to verify main stage is NOT torn down.
 	pg.SessionUI[SessionKey("sess-1")] = &SessionUIState{
 		LayoutInitialized: true,
@@ -154,7 +154,7 @@ func TestProjectsSessionSwitchNoRedundantRebuildOrGitStorm(t *testing.T) {
 
 	composerRefAfter := pg.ux.ComposerInputRef
 	rightOpen := pg.RightPaneOpen
-	gitLoaded := repo.GitLoaded
+	gitLoaded := repo.DiskReady()
 
 	if rightOpen {
 		t.Fatalf("expected RightPaneOpen=false after switching to sess-2")
@@ -196,7 +196,7 @@ func TestProjectsChatFeedScrollContinuityAndTurnJump(t *testing.T) {
 	pg.ActiveRepoID = repo.ID
 	pg.ExpandedRepos[repo.ID] = true
 	pg.SessionEvents["sess-scroll"] = events
-	pg.SessionEventsLoaded["sess-scroll"] = true
+	pg.markSessionEventsLoadedLocked("sess-scroll")
 
 	sh.Navigate(string(state.RouteProjects))
 	tester := myui.NewTester(sh.View, 1440, 900)
@@ -245,8 +245,8 @@ func TestProjectsPhase2DomainIsolationAndSidebarForReuse(t *testing.T) {
 	pg.ActiveRightTab = RightTabFiles
 	pg.SessionEvents["sess-1"] = buildBulkSessionEvents("One", 12)
 	pg.SessionEvents["sess-2"] = buildBulkSessionEvents("Two", 12)
-	pg.SessionEventsLoaded["sess-1"] = true
-	pg.SessionEventsLoaded["sess-2"] = true
+	pg.markSessionEventsLoadedLocked("sess-1")
+	pg.markSessionEventsLoadedLocked("sess-2")
 
 	sh.Navigate(string(state.RouteProjects))
 	tester := myui.NewTester(sh.View, 1440, 900)

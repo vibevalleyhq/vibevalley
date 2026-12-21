@@ -394,21 +394,19 @@ func (pg *Page) activateSession(
 	pg.syncExpandedDirsCacheForRepo(repo)
 	rightHubChanged = pg.rightHubFingerprintLocked() != prevRightFP || wtChanged || forceDiskRefresh
 	if sid != "" {
-		alreadyLoaded := pg.SessionEventsLoaded[sid]
-		alreadyLoading := pg.SessionEventsLoading[sid]
+		evStatus := pg.SessionEventsStatus[sid]
+		alreadyLoaded := evStatus.Loaded
+		alreadyLoading := evStatus.Busy()
 		if alreadyLoaded && len(pg.SessionEvents[sid]) > 0 {
 			afterSeq = pg.SessionEvents[sid][len(pg.SessionEvents[sid])-1].Seq
 		}
 		anchorSeq = pg.anchorSeqForSession(sid)
 		if !alreadyLoading {
-			if pg.SessionEventsLoading == nil {
-				pg.SessionEventsLoading = make(map[string]bool)
-			}
 			if !alreadyLoaded {
-				pg.SessionEventsLoading[sid] = true
+				pg.beginSessionEventsLoadingLocked(sid)
 				fetchMode = fetchFull
 			} else if afterSeq > 0 {
-				pg.SessionEventsLoading[sid] = true
+				pg.beginSessionEventsLoadingLocked(sid)
 				fetchMode = fetchDelta
 			}
 		}
@@ -471,7 +469,7 @@ func (pg *Page) activateSession(
 				pg.loadSessionEventsRPC(s, sid)
 			}
 			if fetchMode != fetchNone {
-				delete(pg.SessionEventsLoading, sid)
+				pg.clearSessionEventsLoadingLocked(sid)
 			}
 		}
 	}

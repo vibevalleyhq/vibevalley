@@ -152,7 +152,7 @@ func (pg *Page) drainPendingPolledEvents(s *state.App) {
 		if !ok || batch == nil {
 			return true
 		}
-		delete(pg.SessionEventsLoading, sid)
+		pg.clearSessionEventsLoadingLocked(sid)
 		if batch.hasPage {
 			pg.applyFetchedSessionEventsOnMain(s, sid, batch.page, batch.usedAfterSeq, batch.ended)
 		}
@@ -179,7 +179,7 @@ func (pg *Page) fetchSessionEventsAndWake(s *state.App, sessionID string, anchor
 	nextAnchor = anchorSeq
 	if s == nil || s.Bridge == nil || sessionID == "" {
 		if !fromBG || (s != nil && s.HasLiveWindow()) {
-			pg.onMain(s, func() { delete(pg.SessionEventsLoading, sessionID) })
+			pg.onMain(s, func() { pg.clearSessionEventsLoadingLocked(sessionID) })
 		}
 		return false, true, nextAnchor
 	}
@@ -198,7 +198,7 @@ func (pg *Page) fetchSessionEventsAndWake(s *state.App, sessionID string, anchor
 	page, err := s.Bridge.Call(ctx, protocol.OpSessionEventList, req)
 	if err != nil {
 		if !fromBG || s.HasLiveWindow() {
-			pg.onMain(s, func() { delete(pg.SessionEventsLoading, sessionID) })
+			pg.onMain(s, func() { pg.clearSessionEventsLoadingLocked(sessionID) })
 		}
 		return false, true, nextAnchor
 	}
@@ -218,7 +218,7 @@ func (pg *Page) fetchSessionEventsAndWake(s *state.App, sessionID string, anchor
 		return ended, false, nextAnchor
 	}
 	pg.onMain(s, func() {
-		delete(pg.SessionEventsLoading, sessionID)
+		pg.clearSessionEventsLoadingLocked(sessionID)
 		pg.applyFetchedSessionEventsOnMain(s, sessionID, page, usedAfterSeq, ended)
 	})
 	return ended, false, nextAnchor
@@ -401,33 +401,28 @@ func (pg *Page) ensureStreamPoller(s *state.App, sessionID string) {
 				return false
 			}
 			consecutiveErrors = 0
-			// Stop polling cleanly once Bridge delivers a fresh snapshot reporting Resting/Closed.
-			sessSlice := s.Bridge.Sessions()
-			if sessSlice.Seq != startSeq {
-				for _, sv := range sessSlice.Sessions {
-					if sv.Id == sessionID && sv.Phase.Tag != protocol.PhaseKindWorking {
-						_, _, anchorSeq = pg.fetchSessionEventsAndWake(s, sessionID, anchorSeq, true)
-						if !s.HasLiveWindow() {
-							if raw, ok := pg.pendingPolledEvents.Load(sessionID); ok {
-								if prev, ok := raw.(*polledEventBatch); ok && prev != nil {
-									cp := *prev
-									cp.settled = true
-									pg.pendingPolledEvents.Store(sessionID, &cp)
-								}
-							} else {
-								pg.pendingPolledEvents.Store(sessionID, &polledEventBatch{settled: true})
-							}
-						} else {
-							pg.onMain(s, func() {
-								sessKey := SessionKey(sessionID)
-								tRepo := pg.repoForSessionLocked(sessionID)
-								sEffs := pg.stepTurnLocked(sessKey, TurnEvent{Kind: TurnEvTurnSettled})
-								pg.runTurnEffects(s, tRepo, sessionID, sessKey, sEffs, true)
-							})
+			// Stop polling cleanly once Store delivers a fresh snapshot reporting Resting/Closed.
+			if pg.isPolledSessionSettled(ctx, pollCtx, s, sessionID, startSeq) {
+				_, _, anchorSeq = pg.fetchSessionEventsAndWake(s, sessionID, anchorSeq, true)
+				if !s.HasLiveWindow() {
+					if raw, ok := pg.pendingPolledEvents.Load(sessionID); ok {
+						if prev, ok := raw.(*polledEventBatch); ok && prev != nil {
+							cp := *prev
+							cp.settled = true
+							pg.pendingPolledEvents.Store(sessionID, &cp)
 						}
-						return true
+					} else {
+						pg.pendingPolledEvents.Store(sessionID, &polledEventBatch{settled: true})
 					}
+				} else {
+					pg.onMain(s, func() {
+						sessKey := SessionKey(sessionID)
+						tRepo := pg.repoForSessionLocked(sessionID)
+						sEffs := pg.stepTurnLocked(sessKey, TurnEvent{Kind: TurnEvTurnSettled})
+						pg.runTurnEffects(s, tRepo, sessionID, sessKey, sEffs, true)
+					})
 				}
+				return true
 			}
 			return false
 		}
@@ -460,6 +455,41 @@ func (pg *Page) ensureStreamPoller(s *state.App, sessionID string) {
 			}
 		}
 	})
+}
+
+func (pg *Page) isPolledSessionSettled(ctx, pollCtx context.Context, s *state.App, sessionID string, startSeq int64) bool {
+	if s == nil || sessionID == "" {
+		return false
+	}
+	if s.HasLiveWindow() {
+		settledCh := make(chan bool, 1)
+		s.UpdateOnMain(func() {
+			sl := sessionsSliceOf(s)
+			if sl.Seq == startSeq {
+				settledCh <- false
+				return
+			}
+			for _, sv := range sl.Sessions {
+				if sv.Id == sessionID {
+					settledCh <- sv.Phase.Tag != protocol.PhaseKindWorking
+					return
+				}
+			}
+			settledCh <- false
+		})
+		select {
+		case settled := <-settledCh:
+			return settled
+		case <-ctx.Done():
+			return false
+		case <-pollCtx.Done():
+			return false
+		}
+	}
+	if snap := pg.pollerSessionState.Load(); snap != nil && snap.sessionID == sessionID && snap.seq != startSeq {
+		return snap.found && !snap.working
+	}
+	return false
 }
 
 func (pg *Page) stopStreamPoller() {

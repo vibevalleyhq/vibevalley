@@ -45,7 +45,7 @@ func TestLogicalProjectZeroRepositoryAndLazyDiskRefreshGate(t *testing.T) {
 	if !entry.IsLogical || entry.Path != "" {
 		t.Fatalf("expected pure logical project entry with empty path, got %+v", entry)
 	}
-	if !entry.GitLoaded || !entry.TreeLoaded {
+	if !entry.DiskReady() {
 		t.Fatalf("expected logical project to skip disk/git loading")
 	}
 	if len(entry.Layout.Sessions) != 1 || entry.Layout.Sessions[0].SessionID() != "sess-zero-repo" {

@@ -103,9 +103,21 @@ type RepoEntry struct {
 	CommitsList        []GitCommit
 	Tree               []design.TreeItemNode
 	TreeLoadedDirs     map[string]bool
-	TreeLoaded         bool
-	GitLoaded          bool
+	DiskStatus         state.AsyncStatus
 	LastSettledEditSeq int64
+}
+
+// DiskReady reports whether the repository's disk tree and Git snapshot have hydrated
+// (or are N/A for a pure logical project).
+func (r *RepoEntry) DiskReady() bool {
+	return r != nil && r.DiskStatus.Phase == state.AsyncReady
+}
+
+type polledSessionPhase struct {
+	sessionID string
+	seq       int64
+	found     bool
+	working   bool
 }
 
 type cachedAttachmentImage struct {
@@ -268,8 +280,7 @@ type Page struct {
 	SlashCommands                                                                               []SessionSlashCommand
 	SessionEvents                                                                               map[string][]protocol.SessionEvent
 	SessionDerived                                                                              map[string]*sessionDerivedSnapshot
-	SessionEventsLoaded                                                                         map[string]bool
-	SessionEventsLoading                                                                        map[string]bool
+	SessionEventsStatus                                                                         map[string]state.AsyncStatus
 	SessionHasMore                                                                              map[string]bool
 	SessionLoadingEarlier                                                                       map[string]bool
 	SessionOldestSeq                                                                            map[string]int64
@@ -317,6 +328,7 @@ type Page struct {
 	repoSvcShellAtom                                                                            atomic.Pointer[state.App]
 	expandedDirsByDir                                                                           sync.Map
 	pendingPolledEvents                                                                         sync.Map
+	pollerSessionState                                                                          atomic.Pointer[polledSessionPhase]
 }
 
 // rightHubNeedsDiskLocked reports whether the right-hand workspace hub is currently
@@ -386,8 +398,7 @@ func New() *Page {
 		TurnFacts:             make(map[SessionUIKey]SessionTurnFacts),
 		SessionEvents:         make(map[string][]protocol.SessionEvent),
 		SessionDerived:        make(map[string]*sessionDerivedSnapshot),
-		SessionEventsLoaded:   make(map[string]bool),
-		SessionEventsLoading:  make(map[string]bool),
+		SessionEventsStatus:   make(map[string]state.AsyncStatus),
 		SessionHasMore:        make(map[string]bool),
 		SessionLoadingEarlier: make(map[string]bool),
 		SessionOldestSeq:      make(map[string]int64),
@@ -445,50 +456,17 @@ func (pg *Page) onMain(s *state.App, fn func()) {
 }
 
 func sessionsSliceOf(s *state.App) protocol.SessionsSlice {
-	if s == nil {
+	if s == nil || s.Store == nil || s.Store.Sessions == nil {
 		return protocol.SessionsSlice{}
 	}
-	if s.Store != nil && s.Store.Sessions != nil {
-		sl := s.Store.Sessions.Peek()
-		if s.Bridge != nil {
-			if bs := s.Bridge.Sessions(); bs != nil && (bs.Seq > sl.Seq ||
-				len(bs.Sessions) != len(sl.Sessions) ||
-				len(bs.Machines) != len(sl.Machines) ||
-				len(bs.Projects) != len(sl.Projects)) {
-				return *bs
-			}
-		}
-		return sl
-	}
-	if s.Bridge != nil {
-		if sl := s.Bridge.Sessions(); sl != nil {
-			return *sl
-		}
-	}
-	return protocol.SessionsSlice{}
+	return s.Store.Sessions.Peek()
 }
 
 func boardSliceOf(s *state.App) protocol.BoardSlice {
-	if s == nil {
+	if s == nil || s.Store == nil || s.Store.Board == nil {
 		return protocol.BoardSlice{}
 	}
-	if s.Store != nil && s.Store.Board != nil {
-		sl := s.Store.Board.Peek()
-		if s.Bridge != nil {
-			if bs := s.Bridge.Board(); bs != nil && (bs.Seq > sl.Seq ||
-				len(bs.Issues) != len(sl.Issues) ||
-				len(bs.RepoHealth) != len(sl.RepoHealth)) {
-				return *bs
-			}
-		}
-		return sl
-	}
-	if s.Bridge != nil {
-		if sl := s.Bridge.Board(); sl != nil {
-			return *sl
-		}
-	}
-	return protocol.BoardSlice{}
+	return s.Store.Board.Peek()
 }
 
 func (pg *Page) isRuntimeRefreshing(rtID string) bool {

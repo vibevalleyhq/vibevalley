@@ -29,7 +29,7 @@ type ChatFeedOptions struct {
 	ActiveRuntime     string
 	Events            []protocol.SessionEvent
 	FeedEntries       []ChatFeedEntry
-	EventsLoaded      bool
+	EventsPhase       state.AsyncPhase
 	ResolvedRequests  map[string]bool
 	ExpandedKeys      map[string]bool
 	CopiedKeys        map[string]bool
@@ -66,7 +66,7 @@ func ChatFeed(p design.Palette, s *state.App, pg *Page) {
 		if len(entries) > 0 || len(optMsgs) > 0 || opts.Working {
 			return chatFeedModeList
 		}
-		if opts.SessionID != "" && !opts.EventsLoaded {
+		if opts.SessionID != "" && opts.EventsPhase != state.AsyncReady {
 			return chatFeedModeLoading
 		}
 		return chatFeedModeEmpty

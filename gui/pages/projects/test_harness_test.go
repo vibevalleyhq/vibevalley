@@ -64,6 +64,9 @@ func newSeededProjectsHarness(t *testing.T) (*Page, *state.App, *stubProjectsTra
 	b.SetStatus(bridge.ConnReady, "")
 
 	s := state.NewApp(b, true)
+	b.SetOnWakeSlice(func(mask protocol.SliceMask) {
+		s.Store.SyncSignalsFromBridge(mask)
+	})
 	pg := New()
 	pg.BindShellWidths(s.SidebarWidthSig, s.RightPaneWidthSig)
 	s.RenderView = func(sh *state.App) {
