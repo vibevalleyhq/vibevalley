@@ -208,9 +208,15 @@ func Tabs(selected *myui.Signal[int], items []TabItem, variant TabVariant, p Pal
 			if it.TestLabel != "" {
 				tabLabel = it.TestLabel
 			}
-			parts.Tab().Label(tabLabel).BaseStyle(tabAttrs...).Children(func() {
+			tabEl := parts.Tab().Label(tabLabel).BaseStyle(tabAttrs...)
+			var tabHG *HoverGroup
+			if it.Icon != "" {
+				tabHG = NewHoverGroup()
+				tabEl = tabHG.Attach(tabEl)
+			}
+			tabEl.Children(func() {
 				if it.Icon != "" {
-					IconReactive(func() string { return it.Icon }, IconSizeSM, func() style.Color {
+					tabHG.IconReactive(func() string { return it.Icon }, IconSizeSM, func() style.Color {
 						if isSel.Is(i) {
 							return p.Ink
 						}

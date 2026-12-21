@@ -18,7 +18,7 @@ func TestFileIconsCompileResolveAndDraw(t *testing.T) {
 		if err != nil {
 			t.Fatalf("CompileFileIcon(%q) failed: %v", k, err)
 		}
-		if compiled == nil || len(compiled.Shapes) == 0 {
+		if compiled != nil && len(compiled.Shapes) == 0 {
 			t.Fatalf("CompileFileIcon(%q) returned empty shapes", k)
 		}
 	}

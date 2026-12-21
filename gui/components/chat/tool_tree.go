@@ -77,15 +77,88 @@ type FileChangeTreeProps struct {
 	OnRejectItem  func(seq int64)
 }
 
-func renderThinkingHeaderGutter(p design.Palette, spine TreeSpineProps, streaming, bodyOpen bool) {
+// spineOpaqueColor pre-blends fg onto bg at alpha and returns an opaque color (A=255)
+// so adjacent or intersecting spine strokes never darken from alpha double-blending.
+func spineOpaqueColor(bg, fg style.Color, alpha float32) style.Color {
+	a := max(0, min(alpha, 1))
+	mix := func(b, f uint8) uint8 {
+		return uint8(math.Round(float64(b)*(1-float64(a)) + float64(f)*float64(a)))
+	}
+	return style.RGB(mix(bg.R, fg.R), mix(bg.G, fg.G), mix(bg.B, fg.B))
+}
+
+func spineNeutralColor(p design.Palette) style.Color {
+	if p.Dark {
+		return spineOpaqueColor(p.Page, p.Ink, 0.20)
+	}
+	return spineOpaqueColor(p.Page, p.Ink, 0.14)
+}
+
+// easeCubicBezier evaluates a standard CSS cubic-bezier(x1, y1, x2, y2) easing curve at progress t in [0, 1].
+func easeCubicBezier(t, x1, y1, x2, y2 float64) float64 {
+	if t <= 0 {
+		return 0
+	}
+	if t >= 1 {
+		return 1
+	}
+	sample := func(u, p1, p2 float64) float64 {
+		om := 1 - u
+		return 3*om*om*u*p1 + 3*om*u*u*p2 + u*u*u
+	}
+	lo, hi := 0.0, 1.0
+	for range 12 {
+		mid := (lo + hi) * 0.5
+		if sample(mid, x1, x2) < t {
+			lo = mid
+		} else {
+			hi = mid
+		}
+	}
+	return sample((lo+hi)*0.5, y1, y2)
+}
+
+func sampleBranchCurve(x, topY, curveTopY, midY, endX, u float32) (float32, float32) {
+	u = max(0, min(u, 1))
+	l1 := max(0, curveTopY-topY)
+	rad := midY - curveTopY
+	l2 := rad * 1.5708
+	l3 := max(0, endX-(x+rad))
+	total := l1 + l2 + l3
+	if total <= 0.001 {
+		return endX, midY
+	}
+	d := u * total
+	if d <= l1 && l1 > 0 {
+		return x, topY + d
+	}
+	d -= l1
+	if d <= l2 && l2 > 0 {
+		t := d / l2
+		omt := 1 - t
+		px := omt*omt*x + 2*omt*t*x + t*t*(x+rad)
+		py := omt*omt*curveTopY + 2*omt*t*midY + t*t*midY
+		return px, py
+	}
+	d -= l2
+	if l3 > 0 {
+		return x + rad + min(d, l3), midY
+	}
+	return endX, midY
+}
+
+func renderSpineHeaderGutter(p design.Palette, spine TreeSpineProps, iconName string, streaming, bodyOpen bool) {
 	iconCol := p.Muted
 	if streaming {
 		iconCol = p.Water
 	}
 	connectBelow := spine.ConnectBelow || bodyOpen
-	trunkCol := p.LineStrong
-	if streaming || spine.ActiveBranch {
-		trunkCol = p.Water.Alpha(0.45)
+	trunkCol := spineNeutralColor(p)
+	if streaming {
+		trunkCol = spineOpaqueColor(p.Page, p.Water, 0.34)
+	}
+	if iconName == "" {
+		iconName = "bolt"
 	}
 	myui.Box().
 		Style(
@@ -99,24 +172,54 @@ func renderThinkingHeaderGutter(p design.Palette, spine TreeSpineProps, streamin
 			midY := r.Y + r.H*0.5
 			if spine.ConnectAbove && midY-9 > r.Y {
 				var top myui.Path
-				top.Cap(myui.RoundCap).MoveTo(x, r.Y).LineTo(x, midY-9)
+				top.Cap(myui.ButtCap).MoveTo(x, r.Y).LineTo(x, midY-9)
 				pt.StrokePath(&top, 1.5, trunkCol)
 			}
 			if connectBelow && r.Y+r.H > midY+9 {
 				var bot myui.Path
-				bot.Cap(myui.RoundCap).MoveTo(x, midY+9).LineTo(x, r.Y+r.H)
+				bot.Cap(myui.ButtCap).MoveTo(x, midY+9).LineTo(x, r.Y+r.H)
 				pt.StrokePath(&bot, 1.5, trunkCol)
 			}
 		}).
 		Children(func() {
-			design.Icon("idea", 13, iconCol)
+			design.Icon(iconName, 13, iconCol)
+		})
+}
+
+// ProcessStepHeaderProps configures a synthesized trunk-aligned root header for a tool-call
+// run that was not preceded by an AssistantThinking block.
+type ProcessStepHeaderProps struct {
+	Seq     int64
+	Icon    string
+	Heading string
+	Working bool
+	Spine   TreeSpineProps
+}
+
+// ProcessStepHeader renders a trunk-aligned step header row at x=11 so tool branches
+// always hang cleanly from a visible parent slot instead of floating in empty space.
+func ProcessStepHeader(p design.Palette, props ProcessStepHeaderProps) {
+	myui.Row().
+		Label(fmt.Sprintf("chat-step-header-%d", props.Seq)).
+		Style(style.Width(style.Percent(100)), style.MinHeight(26), style.Align(style.Stretch)).
+		Children(func() {
+			renderSpineHeaderGutter(p, props.Spine, props.Icon, props.Working, false)
+			myui.Row().
+				Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Padding(1, 6, 1, 6)).
+				Children(func() {
+					if props.Working {
+						agentShimmerText(props.Heading, toolTreeSansShimmer, p.Muted, p.Ink, true).Style(style.Translate(0, -1))
+					} else {
+						design.Text(props.Heading, design.RoleMuted, p, style.SingleLine(true), style.Translate(0, -1))
+					}
+				})
 		})
 }
 
 func renderThinkingBodyGutter(p design.Palette, connectBelow, streaming bool) {
-	trunkCol := p.LineStrong
+	trunkCol := spineNeutralColor(p)
 	if streaming {
-		trunkCol = p.Water.Alpha(0.45)
+		trunkCol = spineOpaqueColor(p.Page, p.Water, 0.34)
 	}
 	myui.Box().
 		Style(style.Width(treeThinkingGutterW), style.NoShrink(true)).
@@ -130,7 +233,7 @@ func renderThinkingBodyGutter(p design.Palette, connectBelow, streaming bool) {
 				endY = r.Y + r.H - 4
 			}
 			var line myui.Path
-			line.Cap(myui.RoundCap).MoveTo(x, r.Y).LineTo(x, endY)
+			line.Cap(myui.ButtCap).MoveTo(x, r.Y).LineTo(x, endY)
 			pt.StrokePath(&line, 1.5, trunkCol)
 		})
 }
@@ -143,7 +246,7 @@ func renderSpineThinkingBlock(p design.Palette, props ThinkingBlockProps, headin
 			myui.Row().
 				Style(style.Width(style.Percent(100)), style.MinHeight(28), style.Align(style.Stretch)).
 				Children(func() {
-					renderThinkingHeaderGutter(p, props.Spine, props.Streaming, props.Open && body != "")
+					renderSpineHeaderGutter(p, props.Spine, "idea", props.Streaming, props.Open && body != "")
 					myui.Row().
 						Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Padding(1, 6, 1, 2), style.Gap(4)).
 						Children(func() {
@@ -157,14 +260,14 @@ func renderSpineThinkingBlock(p design.Palette, props ThinkingBlockProps, headin
 								}).
 								Children(func() {
 									if props.Streaming {
-										agentShimmerText(heading, toolTreeSansShimmer, p.Muted, p.Ink, true)
+										agentShimmerText(heading, toolTreeSansShimmer, p.Muted, p.Ink, true).Style(style.Translate(0, -1))
 									} else {
-										design.Text(heading, design.RoleMuted, p, style.SingleLine(true))
+										design.Text(heading, design.RoleMuted, p, style.SingleLine(true), style.Translate(0, -1))
 									}
 									if body != "" {
-										chev := "next"
+										chev := "chevronRight"
 										if props.Open {
-											chev = "moveDown"
+											chev = "chevronDown"
 										}
 										design.Icon(chev, 11, p.Faint)
 									}
@@ -197,20 +300,20 @@ func renderSpineThinkingBlock(p design.Palette, props ThinkingBlockProps, headin
 }
 
 func renderToolBranchGutter(p design.Palette, spine TreeSpineProps, kind ToolPreviewKind, running, failed, denied bool) {
-	trunkCol := p.LineStrong
+	trunkCol := spineNeutralColor(p)
 	if spine.ActiveBranch || running {
-		trunkCol = p.Water.Alpha(0.42)
+		trunkCol = spineOpaqueColor(p.Page, p.Water, 0.34)
 	}
-	branchCol := p.LineStrong
+	branchCol := spineNeutralColor(p)
 	branchW := float32(1.5)
 	switch {
 	case running:
-		branchCol = p.Water
-		branchW = 1.6
+		branchCol = spineOpaqueColor(p.Page, p.Water, 0.42)
+		branchW = 1.5
 	case failed:
-		branchCol = p.Berry.Alpha(0.75)
+		branchCol = spineOpaqueColor(p.Page, p.Berry, 0.65)
 	case denied:
-		branchCol = p.WarnInk.Alpha(0.75)
+		branchCol = spineOpaqueColor(p.Page, p.WarnInk, 0.65)
 	}
 
 	myui.Box().
@@ -229,36 +332,74 @@ func renderToolBranchGutter(p design.Palette, spine TreeSpineProps, kind ToolPre
 			if curveTopY < topY {
 				curveTopY = topY
 			}
+			endX := r.X + 23.5
 
-			// Vertical trunk segment.
-			var trunk myui.Path
-			trunk.Cap(myui.RoundCap)
 			if spine.ConnectBelow {
-				trunk.MoveTo(x, topY).LineTo(x, r.Y+r.H)
+				// Continuous opaque trunk + opaque fork (zero alpha-overlap darkening).
+				var trunk myui.Path
+				trunk.Cap(myui.ButtCap).MoveTo(x, topY).LineTo(x, r.Y+r.H)
 				pt.StrokePath(&trunk, 1.5, trunkCol)
-			} else if curveTopY > topY {
-				trunk.MoveTo(x, topY).LineTo(x, curveTopY)
-				pt.StrokePath(&trunk, 1.5, trunkCol)
-			}
 
-			// Smooth curved branch fork into status node.
-			var fork myui.Path
-			fork.Cap(myui.RoundCap).Join(myui.RoundJoin)
-			fork.MoveTo(x, curveTopY).QuadTo(x, midY, x+7, midY).LineTo(r.X+23.5, midY)
-			pt.StrokePath(&fork, branchW, branchCol)
+				var fork myui.Path
+				fork.Cap(myui.ButtCap).Join(myui.RoundJoin)
+				fork.MoveTo(x, curveTopY).QuadTo(x, midY, x+(midY-curveTopY), midY).LineTo(endX, midY)
+				pt.StrokePath(&fork, branchW, branchCol)
+			} else {
+				// Single unbroken L-curve from topY through the smooth elbow to endX — zero joint seam.
+				var curve myui.Path
+				curve.Cap(myui.ButtCap).Join(myui.RoundJoin)
+				curve.MoveTo(x, topY)
+				if curveTopY > topY {
+					curve.LineTo(x, curveTopY)
+				}
+				curve.QuadTo(x, midY, x+(midY-curveTopY), midY).LineTo(endX, midY)
+				pt.StrokePath(&curve, branchW, branchCol)
+			}
 
 			// Status node at (r.X+28, midY).
 			cx, cy := r.X+28, midY
 			var node myui.Path
 			switch {
 			case running:
-				pulse := float32(0.6)
-				if ph := agentPhase(pt, 1200*time.Millisecond); ph > 0 {
-					pulse = float32(0.5 + 0.5*math.Sin(ph*2*math.Pi))
+				ph := agentPhase(pt, 1800*time.Millisecond)
+				// Smooth cubic-bezier(0.4, 0, 0.2, 1) light streak gliding strictly along this final
+				// running branch segment (flush stroked ribbon, zero protruding extra dots).
+				arrival := float32(0)
+				if ph > 0 {
+					const travelEnd = 0.78
+					if ph <= travelEnd {
+						raw := ph / travelEnd
+						head := float32(easeCubicBezier(raw, 0.4, 0.0, 0.2, 1.0))
+						tailRaw := max(0.0, raw-0.28)
+						tail := float32(easeCubicBezier(tailRaw, 0.4, 0.0, 0.2, 1.0))
+						if head-tail > 0.01 {
+							// Soft fade-in at segment top and smooth fade-out as it merges into the node.
+							env := float32(math.Sin(raw * math.Pi))
+							const segs = 7
+							for i := range segs {
+								f0 := float32(i) / float32(segs)
+								f1 := float32(i+1) / float32(segs)
+								u0 := tail + (head-tail)*f0
+								u1 := tail + (head-tail)*f1
+								x0, y0 := sampleBranchCurve(x, topY, curveTopY, midY, endX, u0)
+								x1, y1 := sampleBranchCurve(x, topY, curveTopY, midY, endX, u1)
+								var seg myui.Path
+								seg.Cap(myui.RoundCap).MoveTo(x0, y0).LineTo(x1, y1)
+								alpha := float32(0.14+0.78*f1*f1) * env
+								pt.StrokePath(&seg, 1.7, p.Water.Alpha(alpha))
+							}
+						}
+					}
+					const arriveStart = 0.62
+					if ph >= arriveStart {
+						w := (ph - arriveStart) / (1.0 - arriveStart)
+						// Smooth ease-out swell and settle on the single status dot halo.
+						arrival = float32(math.Sin(easeCubicBezier(w, 0.22, 1.0, 0.36, 1.0) * math.Pi))
+					}
 				}
 				var halo myui.Path
-				halo.Circle(cx, cy, 5.4)
-				pt.FillPath(&halo, p.Water.Alpha(0.14+0.18*pulse))
+				halo.Circle(cx, cy, 4.6+1.1*arrival)
+				pt.FillPath(&halo, p.Water.Alpha(0.14+0.14*arrival))
 				node.Circle(cx, cy, 2.8)
 				pt.FillPath(&node, p.Water)
 			case failed:
@@ -268,12 +409,8 @@ func renderToolBranchGutter(p design.Palette, spine TreeSpineProps, kind ToolPre
 				node.Circle(cx, cy, 3.0)
 				pt.FillPath(&node, p.WarnInk)
 			case kind == ToolPreviewTodo:
-				node.Circle(cx, cy, 4.6)
+				node.Circle(cx, cy, 2.8)
 				pt.FillPath(&node, p.Leaf)
-				var tick myui.Path
-				tick.Cap(myui.RoundCap).Join(myui.RoundJoin)
-				tick.MoveTo(cx-2.1, cy+0.1).LineTo(cx-0.5, cy+1.7).LineTo(cx+2.2, cy-1.5)
-				pt.StrokePath(&tick, 1.3, p.OnAccent)
 			default:
 				node.Circle(cx, cy, 2.5)
 				pt.FillPath(&node, p.Faint)
@@ -282,11 +419,12 @@ func renderToolBranchGutter(p design.Palette, spine TreeSpineProps, kind ToolPre
 }
 
 func renderSubBranchGutter(p design.Palette, connectBelow, running, failed bool) {
-	branchCol := p.LineStrong
+	trunkCol := spineNeutralColor(p)
+	branchCol := trunkCol
 	if running {
-		branchCol = p.Water
+		branchCol = spineOpaqueColor(p.Page, p.Water, 0.45)
 	} else if failed {
-		branchCol = p.Berry.Alpha(0.75)
+		branchCol = spineOpaqueColor(p.Page, p.Berry, 0.65)
 	}
 	myui.Box().
 		Style(style.Width(treeSubBranchGutterW), style.NoShrink(true)).
@@ -301,20 +439,25 @@ func renderSubBranchGutter(p design.Palette, connectBelow, running, failed bool)
 				curveTopY = r.Y
 			}
 
-			var trunk myui.Path
-			trunk.Cap(myui.RoundCap)
 			if connectBelow {
-				trunk.MoveTo(x, r.Y).LineTo(x, r.Y+r.H)
-				pt.StrokePath(&trunk, 1.25, p.LineStrong)
-			} else if curveTopY > r.Y {
-				trunk.MoveTo(x, r.Y).LineTo(x, curveTopY)
-				pt.StrokePath(&trunk, 1.25, p.LineStrong)
-			}
+				var trunk myui.Path
+				trunk.Cap(myui.ButtCap).MoveTo(x, r.Y).LineTo(x, r.Y+r.H)
+				pt.StrokePath(&trunk, 1.25, trunkCol)
 
-			var fork myui.Path
-			fork.Cap(myui.RoundCap).Join(myui.RoundJoin)
-			fork.MoveTo(x, curveTopY).QuadTo(x, midY, x+5.5, midY).LineTo(r.X+17, midY)
-			pt.StrokePath(&fork, 1.3, branchCol)
+				var fork myui.Path
+				fork.Cap(myui.ButtCap).Join(myui.RoundJoin)
+				fork.MoveTo(x, curveTopY).QuadTo(x, midY, x+(midY-curveTopY), midY).LineTo(r.X+17, midY)
+				pt.StrokePath(&fork, 1.3, branchCol)
+			} else {
+				var curve myui.Path
+				curve.Cap(myui.ButtCap).Join(myui.RoundJoin)
+				curve.MoveTo(x, r.Y)
+				if curveTopY > r.Y {
+					curve.LineTo(x, curveTopY)
+				}
+				curve.QuadTo(x, midY, x+(midY-curveTopY), midY).LineTo(r.X+17, midY)
+				pt.StrokePath(&curve, 1.3, branchCol)
+			}
 		})
 }
 
@@ -446,9 +589,9 @@ func FileChangeTree(p design.Palette, props FileChangeTreeProps) {
 										} else if anyFailed {
 											design.Icon("warn", 11.5, p.Berry)
 										}
-										chev := "next"
+										chev := "chevronRight"
 										if props.Open {
-											chev = "moveDown"
+											chev = "chevronDown"
 										}
 										design.Icon(chev, 11, p.Faint)
 									})

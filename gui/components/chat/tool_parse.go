@@ -358,7 +358,7 @@ func BuildToolPreview(in ToolStepInput) ToolPreviewData {
 		pv.Kind = ToolPreviewControl
 		pv.ToolName = control
 		pv.Title, pv.Description = "", ""
-	case len(rawTodos) > 0 && (strings.Contains(low, "update_steps") || strings.Contains(low, "todo") || strings.Contains(low, "plan")):
+	case isTodoToolCall(low, rawTodos):
 		pv.Kind = ToolPreviewTodo
 		pv.TodoItems = append([]TodoItem(nil), rawTodos...)
 		pv.TodoTotal = len(rawTodos)
@@ -658,4 +658,11 @@ func FormatToolNaturalSummary(actionText string, pv ToolPreviewData, zh bool) (s
 	default:
 		return verb, DeduplicateToolHeadline(verb, design.TruncateRunes(pv.Title, 64))
 	}
+}
+
+func isTodoToolCall(low string, rawTodos []TodoItem) bool {
+	if len(rawTodos) > 0 && (strings.Contains(low, "update_steps") || strings.Contains(low, "todo") || strings.Contains(low, "plan")) {
+		return true
+	}
+	return strings.Contains(low, "update_steps") || strings.Contains(low, "todowrite") || strings.Contains(low, "todo_write") || strings.Contains(low, "plan_mode") || strings.Contains(low, "create_plan") || low == "plan" || low == "todo"
 }

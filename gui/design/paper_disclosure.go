@@ -21,7 +21,8 @@ type AccordionSection struct {
 }
 
 func renderDisclosureHeader(parts *myui.CollapsibleParts, open *myui.Signal[bool], header CollapsibleHeader, p Palette) {
-	parts.Trigger.Label(header.Title).Style(
+	hg := NewHoverGroup()
+	hg.Attach(parts.Trigger.Label(header.Title).Style(
 		style.Direction(style.Horizontal),
 		style.Width(style.Percent(100)),
 		style.MinWidth(0),
@@ -37,15 +38,15 @@ func renderDisclosureHeader(parts *myui.CollapsibleParts, open *myui.Signal[bool
 		style.Hover(style.Background(p.Hover)),
 		style.FocusVisible(style.BorderColor(p.Focus)),
 		style.Pressed(style.Opacity(0.86)),
-	).Children(func() {
-		IconReactive(func() string {
+	)).Children(func() {
+		hg.IconReactive(func() string {
 			if open != nil && open.Get() {
 				return "chevronDown"
 			}
 			return "chevronRight"
 		}, IconSizeXS, func() style.Color { return p.Muted })
 		if header.Icon != "" {
-			Icon(header.Icon, IconSizeSM, p.Muted)
+			hg.Icon(header.Icon, IconSizeSM, p.Muted)
 		}
 		myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
 			myui.Text(header.Title).Style(

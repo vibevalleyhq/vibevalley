@@ -454,6 +454,7 @@ type DiffViewOptions struct {
 	Lines          []DiffLine
 	ContextLines   int // >0 collapses long unchanged runs to ±ContextLines around edits
 	Flush          bool
+	HideHeader     bool
 	ScrollY        float32
 	ViewportHeight float32
 	OnCopy         func(text string)
@@ -558,7 +559,7 @@ func DiffView(p Palette, opts DiffViewOptions) myui.Element {
 		)
 	}
 	return myui.Column().Style(outerAttrs...).Children(func() {
-		if !opts.Flush && (opts.Title != "" || added > 0 || removed > 0) {
+		if !opts.Flush && !opts.HideHeader && (opts.Title != "" || added > 0 || removed > 0) {
 			myui.Row().Style(
 				style.Width(style.Percent(100)),
 				style.Height(28),

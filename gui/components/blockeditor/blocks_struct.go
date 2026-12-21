@@ -36,7 +36,7 @@ func renderColumnsBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock
 				})
 			if !ctx.ReadOnly && ctx.OnUpdateBlock != nil && len(cols) < 4 {
 				ctx.actions = func(closeMenu func()) {
-					design.ActionButton("+ "+locales.NotesAddColumn(), design.ButtonGhost, p).
+					design.ActionButtonWithIcon("add", locales.NotesAddColumn(), design.ButtonGhost, p).
 						Label("columns-add-"+blk.ID).
 						Style(style.Height(24), style.PaddingX(8)).
 						OnClick(func() {
@@ -369,11 +369,11 @@ func renderTableBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 
 			if !ctx.ReadOnly {
 				ctx.actions = func(closeMenu func()) {
-					design.ActionButton("+ "+locales.NotesRow(), design.ButtonGhost, p).
+					design.ActionButtonWithIcon("add", locales.NotesRow(), design.ButtonGhost, p).
 						Label("table-add-row-"+blk.ID).
 						Style(style.Height(24), style.PaddingX(6)).
 						OnClick(func() { closeMenu(); mutateTable("addRow", int32(len(tbl.Rows)), 0, nil) })
-					design.ActionButton("+ "+locales.NotesCol(), design.ButtonGhost, p).
+					design.ActionButtonWithIcon("add", locales.NotesCol(), design.ButtonGhost, p).
 						Label("table-add-col-"+blk.ID).
 						Style(style.Height(24), style.PaddingX(6)).
 						OnClick(func() { closeMenu(); mutateTable("addCol", int32(colCount), 0, nil) })

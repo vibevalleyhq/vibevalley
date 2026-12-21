@@ -2,6 +2,7 @@ package chat
 
 import (
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -10,8 +11,167 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
+type turnNavWaveState struct {
+	count   int
+	railIdx int
+	tocIdx  int
+	center  float64
+	energy  float64
+	lastNow time.Time
+	ticks   []myui.Element
+	tocBgs  []myui.Element
+	active  []*myui.Signal[bool]
+	lastAct int
+}
+
+func newTurnNavWaveState(n int) *turnNavWaveState {
+	act := make([]*myui.Signal[bool], n)
+	for i := range act {
+		act[i] = myui.NewSignal(false)
+	}
+	return &turnNavWaveState{
+		count:   n,
+		railIdx: -1,
+		tocIdx:  -1,
+		lastAct: -1,
+		ticks:   make([]myui.Element, n),
+		tocBgs:  make([]myui.Element, n),
+		active:  act,
+	}
+}
+
+func (w *turnNavWaveState) targetIdx() int {
+	if w.railIdx >= 0 {
+		return w.railIdx
+	}
+	return w.tocIdx
+}
+
+func (w *turnNavWaveState) syncActive() {
+	next := w.targetIdx()
+	if next >= 0 && w.energy < 0.04 {
+		w.center = float64(next)
+	}
+	if w.lastAct != next {
+		if w.lastAct >= 0 && w.lastAct < len(w.active) {
+			w.active[w.lastAct].Set(false)
+		}
+		if next >= 0 && next < len(w.active) {
+			w.active[next].Set(true)
+		}
+		w.lastAct = next
+	}
+	w.repaintAll()
+}
+
+func (w *turnNavWaveState) setRailHover(idx int, in bool) {
+	if in {
+		w.railIdx = idx
+	} else if w.railIdx == idx {
+		w.railIdx = -1
+	}
+	w.syncActive()
+}
+
+func (w *turnNavWaveState) setTocHover(idx int, in bool) {
+	if in {
+		w.tocIdx = idx
+	} else if w.tocIdx == idx {
+		w.tocIdx = -1
+	}
+	w.syncActive()
+}
+
+func (w *turnNavWaveState) clearHover() {
+	w.railIdx = -1
+	w.tocIdx = -1
+	w.syncActive()
+}
+
+func (w *turnNavWaveState) repaintAll() {
+	for _, el := range w.ticks {
+		if el != (myui.Element{}) {
+			el.Repaint()
+		}
+	}
+	for _, el := range w.tocBgs {
+		if el != (myui.Element{}) {
+			el.Repaint()
+		}
+	}
+}
+
+func (w *turnNavWaveState) step(now time.Time, reduce bool) bool {
+	target := w.targetIdx()
+	targetEnergy := 0.0
+	if target >= 0 {
+		targetEnergy = 1.0
+	}
+	if reduce {
+		if target >= 0 {
+			w.center = float64(target)
+		}
+		w.energy = targetEnergy
+		w.lastNow = now
+		return false
+	}
+	if !w.lastNow.IsZero() && now.Equal(w.lastNow) {
+		return w.needsFrame(target, targetEnergy)
+	}
+	dt := 1.0 / 60.0
+	if !w.lastNow.IsZero() {
+		sec := now.Sub(w.lastNow).Seconds()
+		if sec > 0 && sec < 0.1 {
+			dt = sec
+		}
+	}
+	w.lastNow = now
+
+	eAlpha := 1.0 - math.Exp(-dt*15.0)
+	w.energy += (targetEnergy - w.energy) * eAlpha
+	if target >= 0 {
+		cAlpha := 1.0 - math.Exp(-dt*20.0)
+		w.center += (float64(target) - w.center) * cAlpha
+	}
+	more := w.needsFrame(target, targetEnergy)
+	if !more {
+		w.energy = targetEnergy
+		if target >= 0 {
+			w.center = float64(target)
+		}
+	}
+	return more
+}
+
+func (w *turnNavWaveState) needsFrame(target int, targetEnergy float64) bool {
+	if math.Abs(w.energy-targetEnergy) > 0.004 {
+		return true
+	}
+	if target >= 0 && math.Abs(w.center-float64(target)) > 0.004 {
+		return true
+	}
+	return false
+}
+
+// waveAt returns a smooth Gaussian dock-like wave weight in [0, 1] for tick index i.
+func (w *turnNavWaveState) waveAt(i int) float64 {
+	if w.energy <= 0.002 {
+		return 0
+	}
+	d := float64(i) - w.center
+	return w.energy * math.Exp(-(d*d)/2.35)
+}
+
+func blendRGBA(a, b style.Color, t float32) style.Color {
+	u := max(0, min(t, 1))
+	mix := func(x, y uint8) uint8 {
+		return uint8(math.Round(float64(x)*(1-float64(u)) + float64(y)*float64(u)))
+	}
+	return style.RGBA(mix(a.R, b.R), mix(a.G, b.G), mix(a.B, b.B), float32(mix(a.A, b.A))/255.0)
+}
+
 // TurnNavigator renders the right-edge minimalist turn jump strip for multi-turn conversations,
-// with a left-anchored hover TOC popover listing each turn's prompt preview.
+// with a wave-animated hover rail and synchronized left-anchored TOC popover.
 func TurnNavigator(p design.Palette, turns []TurnAnchor, totalEntries int, hasTaskHud bool, onSelect func(TurnAnchor, float32)) {
 	if len(turns) < 2 {
 		return
@@ -27,6 +187,7 @@ func TurnNavigator(p design.Palette, turns []TurnAnchor, totalEntries int, hasTa
 	}
 
 	openSig := myui.NewSignal(false)
+	wave := newTurnNavWaveState(len(shown))
 
 	rail := myui.Column().
 		Label("chat-turn-navigator").
@@ -36,40 +197,65 @@ func TurnNavigator(p design.Palette, turns []TurnAnchor, totalEntries int, hasTa
 			style.Top(topOffset),
 			style.ZIndex(12),
 			style.Gap(2),
-			style.Padding(6, 3, 6, 3),
+			style.Padding(6, 4, 6, 4),
 			style.Radius(8),
 			style.Background(style.Transparent),
-			style.Hover(style.Background(p.Elevated.Alpha(0.75))),
+			style.Hover(style.Background(p.Elevated.Alpha(0.78))),
 		).
+		OnHover(func(in bool) {
+			if !in {
+				wave.railIdx = -1
+				wave.syncActive()
+			}
+		}).
 		Children(func() {
 			for idx, turn := range shown {
 				i, t := idx, turn
 				ratio := float32(t.EntryIndex) / float32(denom)
 				isLast := i == len(shown)-1
-				barW := float32(8)
-				barCol := p.Faint.Alpha(0.55)
+				baseW := float64(7.5)
+				baseCol := p.Faint.Alpha(0.55)
 				if isLast {
-					barW = 10
-					barCol = p.Muted.Alpha(0.7)
+					baseW = 10.5
+					baseCol = p.Muted.Alpha(0.75)
 				}
 				myui.ButtonBase().
-					Group().
 					Label(fmt.Sprintf("chat-turn-nav-%d", t.Index)).
-					Style(style.Width(18), style.Height(12), style.Align(style.Center), style.Justify(style.End), style.PaddingRight(3), style.Radius(3), style.Cursor(style.CursorPointer)).
+					Style(style.Width(26), style.Height(13), style.Align(style.Center), style.Justify(style.End), style.PaddingRight(2), style.Radius(3), style.Cursor(style.CursorPointer)).
+					OnHover(func(in bool) {
+						wave.setRailHover(i, in)
+					}).
 					OnClick(func() {
+						wave.clearHover()
 						openSig.Set(false)
 						if onSelect != nil {
 							onSelect(t, ratio)
 						}
 					}).
 					Children(func() {
-						myui.Box().Style(
-							style.Width(barW),
-							style.Height(1.5),
-							style.Radius(1),
-							style.Background(barCol),
-							style.GroupHover(style.Width(12), style.Background(p.Ink)),
-						)
+						tick := myui.Box().Style(style.Width(22), style.Height(12))
+						wave.ticks[i] = tick
+						tick.Draw(func(pt *myui.Painter, r myui.Rect) {
+							reduce := pt.ReduceMotion() || design.MotionDisabled()
+							if wave.step(pt.Now(), reduce) {
+								pt.AnimationFrame()
+								wave.repaintAll()
+							}
+							wv := wave.waveAt(i)
+							w := float32(baseW + (21.0-baseW)*wv)
+							h := float32(1.6 + 1.1*wv)
+							col := blendRGBA(baseCol, p.Accent, float32(wv))
+							if wv > 0.72 {
+								col = blendRGBA(p.Accent, p.Ink, float32((wv-0.72)/0.28)*0.25)
+							}
+							rect := myui.Rect{
+								X: r.X + r.W - w,
+								Y: r.Y + (r.H-h)*0.5,
+								W: w,
+								H: h,
+							}
+							pt.Fill(rect, col, h*0.5)
+						})
 					})
 			}
 		})
@@ -82,7 +268,7 @@ func TurnNavigator(p design.Palette, turns []TurnAnchor, totalEntries int, hasTa
 		myui.Column().
 			Label("chat-turn-toc").
 			Style(
-				style.Width(228),
+				style.Width(236),
 				style.Padding(6),
 				style.Gap(2),
 				style.Radius(10),
@@ -91,35 +277,89 @@ func TurnNavigator(p design.Palette, turns []TurnAnchor, totalEntries int, hasTa
 				style.BorderColor(p.Line),
 				style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: 18, Color: p.Float}),
 			).
+			OnHover(func(in bool) {
+				if !in {
+					wave.tocIdx = -1
+					wave.syncActive()
+				}
+			}).
 			Children(func() {
-				for _, turn := range shown {
-					t := turn
+				for idx, turn := range shown {
+					i, t := idx, turn
 					ratio := float32(t.EntryIndex) / float32(denom)
 					myui.ButtonBase().
 						Label(fmt.Sprintf("chat-turn-toc-%d", t.Index)).
 						Style(
+							style.Position(style.Relative),
 							style.Direction(style.Horizontal),
 							style.Width(style.Percent(100)),
 							style.Align(style.Center),
 							style.Gap(7),
-							style.Padding(5, 8, 5, 8),
+							style.Padding(5, 8, 5, 10),
 							style.Radius(6),
 							style.Cursor(style.CursorPointer),
-							style.Hover(style.Background(p.Hover)),
 						).
+						OnHover(func(in bool) {
+							wave.setTocHover(i, in)
+						}).
 						OnClick(func() {
+							wave.clearHover()
 							openSig.Set(false)
 							if onSelect != nil {
 								onSelect(t, ratio)
 							}
 						}).
 						Children(func() {
-							design.Text(fmt.Sprintf("%02d", t.Index), design.RoleCode, p,
-								style.FontSize(10.5),
-								style.TextColor(p.Faint),
-								style.NoShrink(true),
-								style.SingleLine(true),
+							bgEl := myui.Box().Style(
+								style.Position(style.Absolute),
+								style.Left(0),
+								style.Top(0),
+								style.Right(0),
+								style.Bottom(0),
+								style.Radius(6),
 							)
+							wave.tocBgs[i] = bgEl
+							bgEl.Draw(func(pt *myui.Painter, r myui.Rect) {
+								wv := wave.waveAt(i)
+								isAct := wave.targetIdx() == i
+								if !isAct && wv <= 0.18 {
+									return
+								}
+								if isAct {
+									pillAlpha := float32(0.11)
+									if p.Dark {
+										pillAlpha = 0.16
+									}
+									pt.Fill(r, p.Accent.Alpha(pillAlpha), 6)
+									barH := min(float32(14), max(float32(8), r.H-10))
+									pt.Fill(myui.Rect{
+										X: r.X + 2.5,
+										Y: r.Y + (r.H-barH)*0.5,
+										W: 2.5,
+										H: barH,
+									}, p.Accent, 1.25)
+									return
+								}
+								// Subtle neighboring ripple glow when scrubbing the right rail.
+								pt.Fill(r, p.Hover.Alpha(float32((wv-0.18)*0.65)), 6)
+							})
+
+							myui.Dynamic(func() {
+								isAct := wave.active[i].Get()
+								numCol := p.Faint
+								weight := design.FontWeightRegular
+								if isAct {
+									numCol = p.Accent
+									weight = design.FontWeightSemibold
+								}
+								design.Text(fmt.Sprintf("%02d", t.Index), design.RoleCode, p,
+									style.FontSize(10.5),
+									style.FontWeight(weight),
+									style.TextColor(numCol),
+									style.NoShrink(true),
+									style.SingleLine(true),
+								)
+							})
 							design.Ellipsis(t.Preview, design.RoleMuted, p,
 								style.Grow(1),
 								style.MinWidth(0),

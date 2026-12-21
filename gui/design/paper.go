@@ -175,10 +175,20 @@ func ProgressRing(done, total int, p Palette) myui.Element {
 	})
 }
 
-// EmptyCard renders VibeValley's Papertrails empty-state card with a minimal lined-card
-// vector illustration, crisp title, muted hint, optional olive primary action button, and KeyCap.
+// EmptyCard renders VibeValley's Papertrails empty-state card with a layered Kubai 3D icon,
+// crisp title, muted hint, optional olive primary action button, and KeyCap.
 func EmptyCard(title, subtitle, actionLabel, shortcut string, onAction func(), p Palette) myui.Element {
-	return myui.Column().Style(
+	return EmptyCardWithIcon("artifacts", title, subtitle, actionLabel, shortcut, onAction, p)
+}
+
+// EmptyCardWithIcon renders an empty-state card anchored by the named Kubai Layered 3D icon
+// whose hover animation activates whenever the pointer hovers anywhere on the card.
+func EmptyCardWithIcon(iconName, title, subtitle, actionLabel, shortcut string, onAction func(), p Palette) myui.Element {
+	if iconName == "" {
+		iconName = "artifacts"
+	}
+	hg := NewHoverGroup()
+	return hg.Attach(myui.Column().Style(
 		style.Width(style.Percent(100)),
 		style.PaddingX(16),
 		style.PaddingY(24),
@@ -189,28 +199,11 @@ func EmptyCard(title, subtitle, actionLabel, shortcut string, onAction func(), p
 		style.Background(p.Page),
 		style.BorderWidth(1),
 		style.BorderColor(p.Line),
-	).Children(func() {
-		// Minimal Papertrails mini-card illustration (matching EmptyArt.tsx).
-		myui.Box().Style(
-			style.Width(76),
-			style.Height(46),
-			style.NoShrink(true),
-		).Draw(func(pt *myui.Painter, r myui.Rect) {
-			// Outer card sheet.
-			pt.Fill(r, p.Side, 6)
-			pt.Border(r, p.Line, 1.1, 6)
-			// Dashed inner tray frame.
-			inner := myui.Rect{X: r.X + 4, Y: r.Y + 4, W: r.W - 8, H: r.H - 8}
-			pt.StrokeDashed(inner, p.LineStrong.Alpha(0.7), 4, 1)
-			// Leaf-green status ring + title skeleton line.
-			var dot myui.Path
-			dot.Circle(r.X+15, r.Y+16, 3.6)
-			pt.StrokePath(&dot, 1.4, p.Accent)
-			pt.Fill(myui.Rect{X: r.X + 23, Y: r.Y + 14.5, W: 36, H: 3}, p.Muted.Alpha(0.55), 1.5)
-			// Secondary skeleton bars.
-			pt.Fill(myui.Rect{X: r.X + 12, Y: r.Y + 25, W: 44, H: 2.5}, p.LineStrong.Alpha(0.85), 1.2)
-			pt.Fill(myui.Rect{X: r.X + 12, Y: r.Y + 31.5, W: 20, H: 4}, p.Hover, 2)
-			pt.Fill(myui.Rect{X: r.X + 35, Y: r.Y + 31.5, W: 16, H: 4}, p.Hover, 2)
+	)).Children(func() {
+		hg.LayeredIcon(iconName, 44, LayeredIconOptions{
+			Color:    p.Muted,
+			Variant:  LayeredSoft,
+			NoShadow: true,
 		})
 
 		myui.Text(title).Style(

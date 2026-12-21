@@ -19,17 +19,14 @@ func TestEffectiveIconStrokeCompensation(t *testing.T) {
 	}
 }
 
-func TestMoreIconUsesCrispFilledDotsWithoutStrokeBloat(t *testing.T) {
-	compiled, err := CompileIcon("more")
-	if err != nil || compiled == nil {
-		t.Fatalf("CompileIcon(more) = (%v, %v), want non-nil", compiled, err)
+func TestOpticalLineStrokeScalesCrisplyAcrossSizes(t *testing.T) {
+	w12 := opticalLineStroke(IconSizeXS)
+	w16 := opticalLineStroke(IconSizeMD)
+	w24 := opticalLineStroke(IconSizeXL)
+	if !(w12 > w16 && w16 > w24) {
+		t.Fatalf("expected monotonically thinner optical stroke as size grows: 12px=%.2f 16px=%.2f 24px=%.2f", w12, w16, w24)
 	}
-	if len(compiled.Shapes) != 3 {
-		t.Fatalf("len(more.Shapes) = %d, want 3 dots", len(compiled.Shapes))
-	}
-	for i, sh := range compiled.Shapes {
-		if !sh.Fill || sh.Stroke != 0 {
-			t.Fatalf("more dot %d: Fill=%v Stroke=%v, want solid filled dot (Fill=true, Stroke=0)", i, sh.Fill, sh.Stroke)
-		}
+	if _, ic := resolveLineIcon("more"); ic == nil {
+		t.Fatalf("expected Kubai Line icon for 'more'")
 	}
 }

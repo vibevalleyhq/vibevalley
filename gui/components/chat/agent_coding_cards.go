@@ -189,8 +189,6 @@ func CommandRunCard(props CommandRunCardProps, p design.Palette) myui.Element {
 					cleaned:        cleanedOut,
 					fg:             fg,
 					previewLimit:   limit,
-					locsSeq:        props.LocsSeq,
-					hasWorkspace:   props.HasWorkspace,
 					outputExpanded: props.OutputExpanded,
 					outputCopied:   props.OutputCopied,
 					zh:             props.Zh,
@@ -198,7 +196,6 @@ func CommandRunCard(props CommandRunCardProps, p design.Palette) myui.Element {
 					expandLabel:    outExpandLabel,
 					onCopy:         onCopy,
 					onToggle:       props.OnToggleOutput,
-					onOpenFile:     props.OnOpenFile,
 				})
 			}
 		})
@@ -209,8 +206,6 @@ type floatingOutputPaneProps struct {
 	cleaned        string
 	fg             style.Color
 	previewLimit   int
-	locsSeq        int64
-	hasWorkspace   bool
 	outputExpanded bool
 	outputCopied   bool
 	zh             bool
@@ -218,7 +213,6 @@ type floatingOutputPaneProps struct {
 	expandLabel    string
 	onCopy         func(string)
 	onToggle       func()
-	onOpenFile     func(string)
 }
 
 func renderFloatingCopyCorner(p design.Palette, icon string, tone design.CompactIconTone, label string, onClick func()) {
@@ -236,9 +230,6 @@ func renderFloatingOutputPane(p design.Palette, cfg floatingOutputPaneProps) {
 		shown = design.TruncateRunes(cfg.cleaned, cfg.previewLimit)
 	}
 	renderContent := func() {
-		if cfg.hasWorkspace && cfg.onOpenFile != nil {
-			renderOutputLocationChips(p, cfg.locsSeq, cfg.cleaned, cfg.onOpenFile)
-		}
 		design.Text(shown, design.RoleCode, p, style.TextColor(cfg.fg), style.Width(style.Percent(100)), style.MinWidth(0), style.FixedLineHeight(17)).Selectable()
 		if isLong && cfg.onToggle != nil {
 			lbl := design.PickLocale(cfg.zh, "展开全部输出", "Show full output")

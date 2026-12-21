@@ -417,9 +417,9 @@ func SubagentTraceCard(p design.Palette, props SubagentTraceCardProps) myui.Elem
 					Children(func() {
 						design.IconReactive(func() string {
 							if exp.Get() {
-								return "moveDown"
+								return "chevronDown"
 							}
-							return "next"
+							return "chevronRight"
 						}, 11, func() style.Color { return p.Muted })
 						if running {
 							waterPulseDot(6, true, p.Water)
@@ -497,6 +497,14 @@ func renderSubagentTraceStep(p design.Palette, step ChildStep, last bool) {
 				Children(func() {
 					myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(6)).Children(func() {
 						myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+							stepIcon := ToolIconByName(step.Kind)
+							switch strings.ToLower(strings.TrimSpace(step.Kind)) {
+							case "thinking", "thought", "reasoning":
+								stepIcon = "idea"
+							case "assistant", "reply", "message", "text":
+								stepIcon = "chat"
+							}
+							design.Icon(stepIcon, 12, p.Muted)
 							myui.Textf("#%d", step.StepIndex).Style(agentMonoAttrs, style.TextColor(p.Faint))
 							if step.Kind != "" {
 								design.Tag(step.Kind, design.TagToneNeutral, p)

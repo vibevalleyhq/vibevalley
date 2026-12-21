@@ -269,7 +269,7 @@ func StreamingReply(p design.Palette, props StreamingReplyProps) myui.Element {
 						OnClick(cur.OnCopy)
 				}
 				if cur.OnForward != nil {
-					design.CompactIconButton("reply", locales.ChatForwardToGeneral(), design.CompactToneDefault, p).
+					design.CompactIconButton("forward", locales.ChatForwardToGeneral(), design.CompactToneDefault, p).
 						Label(fmt.Sprintf("chat-forward-%d", cur.Seq)).
 						OnClick(cur.OnForward)
 				}
@@ -278,7 +278,7 @@ func StreamingReply(p design.Palette, props StreamingReplyProps) myui.Element {
 					if shareLbl == "" {
 						shareLbl = design.PickLocale(cur.Zh, "分享卡片", "Share")
 					}
-					design.CompactIconButton("upload", shareLbl, design.CompactToneDefault, p).
+					design.CompactIconButton("share", shareLbl, design.CompactToneDefault, p).
 						Label(fmt.Sprintf("chat-share-%d", cur.Seq)).
 						OnClick(cur.OnShare)
 				}

@@ -150,6 +150,7 @@ func Dialog(open *myui.Signal[bool], opts DialogOptions, p Palette) {
 type PopoverOptions struct {
 	Width     float32
 	Placement *myui.Placement
+	Flush     bool
 }
 
 // Popover renders an anchored `paper` floating surface backed by MyGo's headless myui.PopoverBase
@@ -163,9 +164,13 @@ func Popover(anchor myui.Element, open *myui.Signal[bool], opts PopoverOptions, 
 		place = []myui.Placement{*opts.Placement}
 	}
 	myui.PopoverBase(anchor, open, func(panel myui.Element) {
+		pad, gap := float32(8), float32(4)
+		if opts.Flush {
+			pad, gap = 0, 0
+		}
 		attrs := []style.Attr{
-			style.Padding(8),
-			style.Gap(4),
+			style.Padding(pad),
+			style.Gap(gap),
 			style.Radius(DefaultRadii.LG),
 			style.Background(p.Elevated),
 			style.BorderWidth(1),
@@ -185,6 +190,13 @@ func Popover(anchor myui.Element, open *myui.Signal[bool], opts PopoverOptions, 
 		}
 	}, place...)
 }
+
+// Canonical fixed widths for PaperMenu popups so dropdowns stay proportional to their content.
+const (
+	MenuWidthCompact  float32 = 168
+	MenuWidthStandard float32 = 200
+	MenuWidthWide     float32 = 248
+)
 
 // PaperMenu wraps MyGo's headless myui.MenuParts with `paper` menu surface and row styling.
 type PaperMenu struct {
@@ -244,7 +256,7 @@ func styleMenuRow(el myui.Element, iconName, label, shortcut string, danger bool
 		hoverBg = p.RemovedBg
 		fg = p.Berry
 	}
-	return el.Label(label).Style(
+	el = el.Label(label).Style(
 		style.Direction(style.Horizontal),
 		style.Height(DefaultControlHeights.Control),
 		style.MinWidth(0),
@@ -259,9 +271,15 @@ func styleMenuRow(el myui.Element, iconName, label, shortcut string, danger bool
 		style.Focused(style.Background(hoverBg)),
 		style.FocusVisible(style.BorderColor(p.Focus)),
 		style.Pressed(style.Opacity(0.86)),
-	).Children(func() {
+	)
+	var hg *HoverGroup
+	if iconName != "" {
+		hg = NewHoverGroup()
+		el = hg.Attach(el)
+	}
+	return el.Children(func() {
 		if iconName != "" {
-			Icon(iconName, IconSizeSM, fg)
+			hg.Icon(iconName, IconSizeSM, fg)
 		}
 		myui.Text(label).Style(
 			style.Grow(1),
@@ -297,6 +315,47 @@ func MenuDivider(p Palette) myui.Element {
 // Item adds an interactive `paper` menu item row.
 func (m *PaperMenu) Item(iconName, label, shortcut string, danger bool, onClick func()) myui.Element {
 	el := styleMenuRow(m.Parts.Item(), iconName, label, shortcut, danger, m.p)
+	if onClick != nil {
+		el.OnClick(onClick)
+	}
+	return el
+}
+
+// OptionItem adds a single-select menu option with a fixed leading checkmark gutter so
+// selected and unselected option labels stay aligned along a single vertical axis.
+func (m *PaperMenu) OptionItem(selected bool, label string, onClick func()) myui.Element {
+	el := m.Parts.Item().Label(label).Style(
+		style.Direction(style.Horizontal),
+		style.Height(DefaultControlHeights.Control),
+		style.MinWidth(0),
+		style.PaddingX(8),
+		style.Gap(8),
+		style.Radius(DefaultRadii.MD),
+		style.BorderWidth(1),
+		style.BorderColor(style.Transparent),
+		style.Align(style.Center),
+		style.Cursor(style.CursorPointer),
+		style.Hover(style.Background(m.p.Hover)),
+		style.Focused(style.Background(m.p.Hover)),
+		style.FocusVisible(style.BorderColor(m.p.Focus)),
+		style.Pressed(style.Opacity(0.86)),
+	).Children(func() {
+		myui.Box().Style(style.Width(14), style.Height(14), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			if selected {
+				Icon("check", IconSizeXS, m.p.Accent)
+			}
+		})
+		myui.Text(label).Style(
+			style.Grow(1),
+			style.MinWidth(0),
+			style.Font(DefaultTypography.Sans),
+			style.FontSize(DefaultTypography.SizeSM.Size),
+			style.LineHeight(DefaultTypography.SizeSM.LineHeight),
+			style.FontWeight(FontWeightRegular),
+			style.TextColor(m.p.Ink),
+			style.SingleLine(true),
+		)
+	})
 	if onClick != nil {
 		el.OnClick(onClick)
 	}

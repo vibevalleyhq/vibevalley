@@ -44,7 +44,8 @@ func NumberField(value *myui.Signal[float64], opts NumberFieldOptions, p Palette
 		style.Background(p.Page),
 		style.BorderColor(p.Line),
 	).Children(func() {
-		myui.ButtonBase().
+		decHG := NewHoverGroup()
+		decHG.Attach(myui.ButtonBase().
 			Label(prefix+"-dec").
 			Tooltip("Decrease").
 			BaseStyle(
@@ -54,9 +55,9 @@ func NumberField(value *myui.Signal[float64], opts NumberFieldOptions, p Palette
 			).
 			OnClick(func() {
 				value.Set(clamp(value.Peek() - step))
-			}).
+			})).
 			Children(func() {
-				Icon("minus", IconSizeXS, p.Muted)
+				decHG.Icon("minus", IconSizeXS, p.Muted)
 			})
 
 		myui.Box().Style(style.Width(1), style.Height(DefaultControlHeights.Control), style.Background(p.Line))
@@ -91,7 +92,8 @@ func NumberField(value *myui.Signal[float64], opts NumberFieldOptions, p Palette
 
 		myui.Box().Style(style.Width(1), style.Height(DefaultControlHeights.Control), style.Background(p.Line))
 
-		myui.ButtonBase().
+		incHG := NewHoverGroup()
+		incHG.Attach(myui.ButtonBase().
 			Label(prefix+"-inc").
 			Tooltip("Increase").
 			BaseStyle(
@@ -101,9 +103,9 @@ func NumberField(value *myui.Signal[float64], opts NumberFieldOptions, p Palette
 			).
 			OnClick(func() {
 				value.Set(clamp(value.Peek() + step))
-			}).
+			})).
 			Children(func() {
-				Icon("add", IconSizeXS, p.Muted)
+				incHG.Icon("add", IconSizeXS, p.Muted)
 			})
 	})
 }

@@ -82,8 +82,10 @@ func IconButton(iconName, tooltip string, active bool, p Palette) myui.Element {
 	if active {
 		iconColor = p.Ink
 	}
+	hg := NewHoverGroup()
+	el = hg.Attach(el)
 	return el.Children(func() {
-		Icon(iconName, 16, iconColor)
+		hg.Icon(iconName, 16, iconColor)
 	})
 }
 
@@ -118,8 +120,17 @@ func CompactIconButton(iconName, tooltip string, tone CompactIconTone, p Palette
 	if tooltip != "" {
 		el = el.Tooltip(tooltip).Label(tooltip)
 	}
+	var hg *HoverGroup
+	if !disabled {
+		hg = NewHoverGroup()
+		el = hg.Attach(el)
+	}
 	return el.Children(func() {
-		Icon(iconName, 12, iconColor)
+		if disabled {
+			IconWithOptions(iconName, IconOptions{Size: 12, Color: iconColor, Still: true})
+		} else {
+			hg.Icon(iconName, 12, iconColor)
+		}
 	})
 }
 
@@ -147,8 +158,10 @@ func IconToggleButton(iconName string, iconSize float32, tooltip string, active 
 	if tooltip != "" {
 		el = el.Tooltip(tooltip).Label(tooltip)
 	}
+	hg := NewHoverGroup()
+	el = hg.Attach(el)
 	return el.Children(func() {
-		Icon(iconName, iconSize, iconColor)
+		hg.Icon(iconName, iconSize, iconColor)
 	})
 }
 

@@ -7,7 +7,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/protocol"
-
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -25,8 +24,8 @@ func DefaultSlashCommands() []SlashCommand {
 		{ID: "code", Label: locales.NotesSlashCode(), Subtitle: locales.NotesSlashHintCode(), Group: SlashGroupBasic, Kind: protocol.BlockKindTypeCode, Keywords: []string{"code", "snippet", "daima", "代码"}},
 
 		// Lists (4)
-		{ID: "bulleted", Label: "• " + locales.NotesBulletedItemPlaceholder(), Subtitle: locales.NotesSlashHintBulleted(), Group: SlashGroupLists, Kind: protocol.BlockKindTypeBulleted, Keywords: []string{"bullet", "list", "wuxuliebiao", "无序列表"}},
-		{ID: "numbered", Label: "1. " + locales.NotesNumberedItemPlaceholder(), Subtitle: locales.NotesSlashHintNumbered(), Group: SlashGroupLists, Kind: protocol.BlockKindTypeNumbered, Keywords: []string{"number", "ordered", "youxuliebiao", "有序列表"}},
+		{ID: "bulleted", Label: locales.NotesBulletedItemPlaceholder(), Subtitle: locales.NotesSlashHintBulleted(), Group: SlashGroupLists, Kind: protocol.BlockKindTypeBulleted, Keywords: []string{"bullet", "list", "wuxuliebiao", "无序列表"}},
+		{ID: "numbered", Label: locales.NotesNumberedItemPlaceholder(), Subtitle: locales.NotesSlashHintNumbered(), Group: SlashGroupLists, Kind: protocol.BlockKindTypeNumbered, Keywords: []string{"number", "ordered", "youxuliebiao", "有序列表"}},
 		{ID: "todo", Label: locales.NotesSlashTodo(), Subtitle: locales.NotesSlashHintTodo(), Group: SlashGroupLists, Kind: protocol.BlockKindTypeTodo, Keywords: []string{"todo", "task", "checkbox", "daiban", "待办"}},
 		{ID: "toggle", Label: locales.NotesSlashToggle(), Subtitle: locales.NotesSlashHintToggle(), Group: SlashGroupLists, Kind: protocol.BlockKindTypeToggle, Keywords: []string{"toggle", "collapse", "zhedie", "折叠"}},
 
@@ -47,7 +46,7 @@ func DefaultSlashCommands() []SlashCommand {
 		{ID: "svg", Label: locales.NotesSlashVector(), Subtitle: locales.NotesSlashHintSvg(), Group: SlashGroupVisual, Kind: protocol.BlockKindTypeSvgArtifact, Keywords: []string{"svg", "vector", "shiliangtu", "矢量图"}},
 		{ID: "motion", Label: locales.NotesMotionEmbed(), Subtitle: locales.NotesSlashHintMotion(), Group: SlashGroupVisual, Kind: protocol.BlockKindTypeMotionScene, Keywords: []string{"motion", "motion", "animation", "donghua", "动画"}},
 
-		// Embeds (7)
+		// Embeds (9)
 		{ID: "image", Label: locales.NotesSlashImage(), Subtitle: locales.NotesSlashHintImage(), Group: SlashGroupEmbeds, Kind: protocol.BlockKindTypeMedia, Keywords: []string{"image", "photo", "media", "tupian", "图片"}},
 		{ID: "video", Label: locales.NotesSlashVideo(), Subtitle: locales.NotesSlashHintVideo(), Group: SlashGroupEmbeds, Kind: protocol.BlockKindTypeMedia, Keywords: []string{"video", "shipin", "视频"}},
 		{ID: "audio", Label: locales.NotesSlashAudio(), Subtitle: locales.NotesSlashHintAudio(), Group: SlashGroupEmbeds, Kind: protocol.BlockKindTypeMedia, Keywords: []string{"audio", "yinpin", "音频"}},
@@ -94,7 +93,94 @@ func slashGroupLabel(g SlashCommandGroup) string {
 	}
 }
 
-// SlashMenu renders the grouped, Pinyin-filterable slash command menu with keyboard navigation.
+func slashCommandIcon(cmd SlashCommand) string {
+	switch cmd.ID {
+	case "h1":
+		return "heading1"
+	case "h2":
+		return "heading2"
+	case "h3":
+		return "heading3"
+	case "callout":
+		return "info"
+	case "quote":
+		return "quote"
+	case "code":
+		return "code"
+	case "bulleted":
+		return "list"
+	case "numbered":
+		return "listOrdered"
+	case "todo":
+		return "check"
+	case "toggle":
+		return "chevronRight"
+	case "columns":
+		return "columns"
+	case "table":
+		return "wbTable"
+	case "divider":
+		return "minus"
+	case "toc":
+		return "toc"
+	case "pageBreak":
+		return "pageBreak"
+	case "bookmark":
+		return "link"
+	case "chart", "kpi":
+		return "chart"
+	case "compare":
+		return "diff"
+	case "diagram":
+		return "artifacts"
+	case "math":
+		return "formula"
+	case "svg", "image":
+		return "image"
+	case "video", "motion":
+		return "video"
+	case "audio":
+		return "audio"
+	case "embed", "preview":
+		return "web"
+	case "widget", "base":
+		return "catalog"
+	case "issueCard", "issueList":
+		return "issues"
+	case "ai-image":
+		return "generate"
+	default:
+		return "wbText"
+	}
+}
+
+func slashCommandShortcut(cmd SlashCommand) string {
+	switch cmd.ID {
+	case "h1":
+		return "#"
+	case "h2":
+		return "##"
+	case "h3":
+		return "###"
+	case "quote":
+		return ">"
+	case "code":
+		return "```"
+	case "bulleted":
+		return "-"
+	case "numbered":
+		return "1."
+	case "todo":
+		return "[]"
+	case "divider":
+		return "---"
+	default:
+		return ""
+	}
+}
+
+// SlashMenu renders the grouped, Pinyin-filterable slash command popover at a constant compact width
+// so downward expansion never causes jarring horizontal layout shifts.
 func SlashMenu(p design.Palette, props SlashMenuProps) {
 	baseItems := props.Items
 	if len(baseItems) == 0 {
@@ -103,8 +189,8 @@ func SlashMenu(p design.Palette, props SlashMenuProps) {
 	querySig := myui.NewSignal(props.Query)
 	activeIdx := myui.NewSignal(props.ActiveIndex)
 	scroll := myui.NewScrollState()
-	if props.ActiveIndex >= 7 {
-		myui.Current().Post(func() { scroll.ScrollTo(0, float32(max(0, props.ActiveIndex-4)*28)) })
+	if props.ActiveIndex >= 6 {
+		myui.Current().Post(func() { scroll.ScrollTo(0, float32(max(0, props.ActiveIndex-4)*30)) })
 	}
 
 	var composing func() bool
@@ -121,11 +207,15 @@ func SlashMenu(p design.Palette, props SlashMenuProps) {
 		Label("notes-slash-menu").
 		KeepFocus().
 		Style(
-			style.Width(style.Percent(100)), style.Radius(design.DefaultRadii.LG),
-			style.PaddingX(6),
-			style.PaddingY(8),
-			style.Gap(8),
-			style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Line), style.Shadow(style.BoxShadow{Y: 4, Blur: 14, Color: p.Float}),
+			style.Width(288),
+			style.MaxWidth(style.Percent(100)),
+			style.MarginTop(4),
+			style.Radius(design.DefaultRadii.LG),
+			style.Background(p.Elevated),
+			style.BorderWidth(1),
+			style.BorderColor(p.LineStrong),
+			style.Shadow(style.BoxShadow{Y: 6, Blur: 18, Color: p.Float}),
+			style.Overflow(style.Clip),
 			style.NoShrink(true),
 		).
 		OnKey(func(k myui.KeyEvent) bool {
@@ -142,13 +232,13 @@ func SlashMenu(p design.Palette, props SlashMenuProps) {
 			case myui.KeyDown:
 				if len(filtered) > 0 {
 					activeIdx.Set((activeIdx.Peek() + 1) % len(filtered))
-					scroll.ScrollTo(0, float32(max(0, activeIdx.Peek()-4)*28))
+					scroll.ScrollTo(0, float32(max(0, activeIdx.Peek()-4)*30))
 				}
 				return true
 			case myui.KeyUp:
 				if len(filtered) > 0 {
 					activeIdx.Set((activeIdx.Peek() - 1 + len(filtered)) % len(filtered))
-					scroll.ScrollTo(0, float32(max(0, activeIdx.Peek()-4)*28))
+					scroll.ScrollTo(0, float32(max(0, activeIdx.Peek()-4)*30))
 				}
 				return true
 			case myui.KeyEnter:
@@ -164,72 +254,164 @@ func SlashMenu(p design.Palette, props SlashMenuProps) {
 			return false
 		}).
 		Children(func() {
-			// Header row: title, filter input, close button
+			// Frameless integrated command search header (no stretching, no loud focus box).
+			placeholder := locales.NotesSlashFilter()
+			if props.TurnIntoMode {
+				placeholder = locales.NotesSlashConvert() + "…"
+			}
 			myui.Row().
-				Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).
+				Style(
+					style.Width(style.Percent(100)),
+					style.Height(36),
+					style.Padding(0, 8, 0, 10),
+					style.Align(style.Center),
+					style.Gap(7),
+					style.BorderWidth(0, 0, 1, 0),
+					style.BorderColor(p.Line),
+					style.NoShrink(true),
+				).
 				Children(func() {
-					title := locales.NotesSlashInsert()
-					if props.TurnIntoMode {
-						title = locales.NotesSlashConvert()
-					}
-					myui.Text(title).Style(
-						design.FontSans(),
-						style.FontSize(12),
-						style.FontWeight(design.FontWeightMedium),
-						style.TextColor(p.Ink),
-					)
+					design.Icon("search", 13, p.Faint)
 					inp := design.BareInput(querySig, p)
 					composing = inp.Composing
 					if props.AutoFocus {
 						inp.AutoFocus(myui.FocusOptions{})
 					}
-					inp.Placeholder(locales.NotesSlashFilter())
+					inp.Placeholder(placeholder)
 					inp.OnChange(func() { activeIdx.Set(0); scroll.ScrollTo(0, 0) })
 					inp.Label("notes-slash-search").
 						Style(
 							style.Grow(1),
-							style.MaxWidth(260),
+							style.MinWidth(0),
 							style.Height(26),
-							style.PaddingX(8),
-							style.FontSize(12),
-							style.Radius(6),
-							style.Background(p.Page),
-							style.BorderWidth(1),
-							style.BorderColor(p.Line),
+							style.PaddingX(0),
+							style.FontSize(12.5),
+							style.Background(style.Transparent),
+							style.BorderWidth(0),
 						)
 
-					design.ActionButton(locales.CommonClose(), design.ButtonGhost, p).
+					closeHG := design.NewHoverGroup()
+					closeHG.Attach(myui.ButtonBase().
 						Label("notes-slash-close").
-						Style(style.Height(24), style.PaddingX(8)).
+						Tooltip(locales.CommonClose()).
+						Style(
+							style.Width(22),
+							style.Height(22),
+							style.NoShrink(true),
+							style.Radius(5),
+							style.Align(style.Center),
+							style.Justify(style.Center),
+							style.Cursor(style.CursorPointer),
+							style.Hover(style.Background(p.Hover)),
+						).
 						OnClick(func() {
 							if props.OnClose != nil {
 								props.OnClose()
 							}
+						})).
+						Children(func() {
+							closeHG.Icon("close", 12, p.Faint)
 						})
 				})
 
-			design.ScrollContainer(p, func() {
-				myui.Dynamic(func() {
-					q := strings.TrimSpace(querySig.Get())
-					filtered := FilterSlashCommands(baseItems, q)
-					sel := activeIdx.Get()
-					if len(filtered) == 0 {
-						myui.Text(locales.NotesSlashEmpty()).Style(
-							design.FontSans(),
-							style.FontSize(12),
-							style.TextColor(p.Faint),
-						)
-						return
-					}
-
-					for i, cur := range filtered {
-						r := design.MenuRow("", cur.Label, slashGroupLabel(cur.Group), false, p).Label("notes-slash-"+cur.ID).Tooltip(cur.Subtitle).
-							Style(style.Width(style.Percent(100)), style.Height(28), style.NoShrink(true)).OnClick(func() { triggerCmd(cur) })
-						if i == sel {
-							r.Style(style.Background(p.Selected))
+			myui.Column().
+				TrackScroll(scroll).
+				Style(
+					style.Width(style.Percent(100)),
+					style.MaxHeight(248),
+					style.Padding(4, 5, 5, 5),
+					style.Gap(1),
+					style.Overflow(style.Scroll),
+				).
+				Children(func() {
+					myui.Dynamic(func() {
+						q := strings.TrimSpace(querySig.Get())
+						filtered := FilterSlashCommands(baseItems, q)
+						sel := activeIdx.Get()
+						if len(filtered) == 0 {
+							myui.Box().Style(style.Width(style.Percent(100)), style.Padding(12, 8), style.Align(style.Center)).Children(func() {
+								myui.Text(locales.NotesSlashEmpty()).Style(
+									design.FontSans(),
+									style.FontSize(12),
+									style.TextColor(p.Faint),
+								)
+							})
+							return
 						}
-					}
+
+						var lastGroup SlashCommandGroup
+						for i, cur := range filtered {
+							if cur.Group != lastGroup {
+								topPad := float32(6)
+								if i == 0 {
+									topPad = 2
+								}
+								myui.Text(slashGroupLabel(cur.Group)).Style(
+									design.FontSans(),
+									style.FontSize(10.5),
+									style.FontWeight(design.FontWeightMedium),
+									style.TextColor(p.Faint),
+									style.Padding(topPad, 8, 2, 8),
+									style.SingleLine(true),
+								)
+								lastGroup = cur.Group
+							}
+
+							cmd := cur
+							isSelected := i == sel
+							bg := style.Transparent
+							tileBg := p.Side
+							iconCol := p.Muted
+							if isSelected {
+								bg = p.Selected
+								tileBg = p.Page
+								iconCol = p.Ink
+							}
+							rowHG := design.NewHoverGroup()
+							rowHG.Attach(myui.ButtonBase().
+								Label("notes-slash-"+cmd.ID).
+								Tooltip(cmd.Subtitle).
+								Style(
+									style.Direction(style.Horizontal),
+									style.Width(style.Percent(100)),
+									style.Height(30),
+									style.NoShrink(true),
+									style.Padding(0, 8, 0, 6),
+									style.Gap(8),
+									style.Align(style.Center),
+									style.Radius(design.DefaultRadii.MD),
+									style.Background(bg),
+									style.Hover(style.Background(p.Hover)),
+									style.Cursor(style.CursorPointer),
+								).
+								OnClick(func() { triggerCmd(cmd) })).
+								Children(func() {
+									myui.Box().Style(
+										style.Width(22),
+										style.Height(22),
+										style.NoShrink(true),
+										style.Radius(5),
+										style.Background(tileBg),
+										style.BorderWidth(1),
+										style.BorderColor(p.Line),
+										style.Align(style.Center),
+										style.Justify(style.Center),
+									).Children(func() {
+										rowHG.Icon(slashCommandIcon(cmd), 12.5, iconCol)
+									})
+									design.EllipsisText(cmd.Label, design.FontSans(), style.FontSize(12.5), style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0))
+									if hint := slashCommandShortcut(cmd); hint != "" {
+										myui.Text(hint).Style(
+											design.FontMono(),
+											style.FontSize(10.5),
+											style.TextColor(p.Faint),
+											style.NoShrink(true),
+											style.SingleLine(true),
+										)
+									}
+								})
+						}
+					})
 				})
-			}).TrackScroll(scroll).Style(style.Grow(0), style.Width(style.Percent(100)), style.MaxHeight(224))
 		})
 }

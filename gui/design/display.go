@@ -134,12 +134,17 @@ func Pagination(page, totalPages int, onPage func(int), p Palette) myui.Element 
 		if !prevDisabled && onPage != nil {
 			prevBtn.OnClick(func() { onPage(page - 1) })
 		}
+		var prevHG *HoverGroup
+		if !prevDisabled {
+			prevHG = NewHoverGroup()
+			prevBtn = prevHG.Attach(prevBtn)
+		}
 		prevBtn.Children(func() {
-			col := p.Muted
 			if prevDisabled {
-				col = p.Faint
+				IconWithOptions("previous", IconOptions{Size: IconSizeXS, Color: p.Faint, Still: true})
+			} else {
+				prevHG.Icon("previous", IconSizeXS, p.Muted)
 			}
-			Icon("previous", IconSizeXS, col)
 		})
 
 		start, end := paginationWindow(page, totalPages)
@@ -188,12 +193,17 @@ func Pagination(page, totalPages int, onPage func(int), p Palette) myui.Element 
 		if !nextDisabled && onPage != nil {
 			nextBtn.OnClick(func() { onPage(page + 1) })
 		}
+		var nextHG *HoverGroup
+		if !nextDisabled {
+			nextHG = NewHoverGroup()
+			nextBtn = nextHG.Attach(nextBtn)
+		}
 		nextBtn.Children(func() {
-			col := p.Muted
 			if nextDisabled {
-				col = p.Faint
+				IconWithOptions("next", IconOptions{Size: IconSizeXS, Color: p.Faint, Still: true})
+			} else {
+				nextHG.Icon("next", IconSizeXS, p.Muted)
 			}
-			Icon("next", IconSizeXS, col)
 		})
 	})
 }
