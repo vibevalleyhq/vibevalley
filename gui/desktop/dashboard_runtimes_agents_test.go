@@ -244,7 +244,7 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
 		switch op {
 		case protocol.EndpointProviderGet.Op():
-			raw, _ := json.Marshal(protocol.ProviderStatus{Chat: protocol.ReadinessReady(), Revision: 1, Speech: &protocol.ProviderBinding{Connection: "local", Model: "test"}})
+			raw, _ := json.Marshal(protocol.ProviderStatus{Chat: protocol.ReadinessReady(), Revision: 1, Speech: &protocol.ProviderBinding{Provider: "local", Model: "test"}})
 			return bridge.CallReply{Payload: raw}, nil
 		case protocol.EndpointSessionOpenWorkspace.Op():
 			raw, _ := json.Marshal(protocol.SessionWorkspace{

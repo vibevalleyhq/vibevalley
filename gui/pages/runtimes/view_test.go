@@ -123,3 +123,50 @@ func TestRuntimeFirstScreenShowsUpdateAndInstallActions(t *testing.T) {
 		t.Fatalf("untracked %v static %v", tt.Untracked(), tt.StaticEffects())
 	}
 }
+
+func TestVivianSettingsCardConvergesWithPrimaryChat(t *testing.T) {
+	models := []protocol.ModelEntry{
+		{Id: "custom/claude-opus-4-6", Name: "Relay Hub · claude-opus-4-6", IsDefault: true},
+		{Id: "deepseek/deepseek-chat", Name: "DeepSeek · DeepSeek Chat"},
+	}
+	vivian := protocol.RuntimeInfo{
+		Id:           protocol.OrchestratorRuntime,
+		Preset:       protocol.RuntimePreset{Id: protocol.OrchestratorRuntime, Label: "Vivian"},
+		Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{Command: "(built in)", Version: new("1.0.0")}),
+		Settings:     protocol.RuntimeSettings{Enabled: true},
+		Models:       &models,
+	}
+
+	st := New()
+	st.SeedRuntimes([]protocol.RuntimeInfo{vivian}, protocol.OrchestratorRuntime)
+	sh := shell.NewShell(nil, nil, false)
+	t.Cleanup(sh.Close)
+
+	tt := myui.NewTester(func() {
+		myui.Column().Style(style.Width(800)).Children(func() {
+			renderRuntimeSettingsCard(sh, design.LightPalette, st, vivian, false)
+		})
+	}, 800, 600)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+
+	if _, ok := tt.Find("Default Model Selector"); ok {
+		t.Fatal("Vivian must not show duplicate Default Model Selector dropdown")
+	}
+	if _, ok := tt.Find("vivian-primary-model-tag"); !ok {
+		t.Fatal("expected vivian-primary-model-tag showing active Primary Chat model")
+	}
+	if !tt.HasText("Relay Hub · claude-opus-4-6") {
+		t.Fatalf("expected Primary Chat display name in Vivian settings card, got %v", tt.Texts())
+	}
+	if err := tt.Click("vivian-open-models-settings"); err != nil {
+		t.Fatalf("click vivian-open-models-settings: %v", err)
+	}
+	tt.Frame()
+	if sh.Route != shell.RouteSettings || sh.SubRoute != "/models" {
+		t.Fatalf("expected navigation to /settings/models, got route=%s sub=%s", sh.Route, sh.SubRoute)
+	}
+	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
+		t.Fatalf("untracked %v static %v", tt.Untracked(), tt.StaticEffects())
+	}
+}
