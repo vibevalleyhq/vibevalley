@@ -146,6 +146,9 @@ func newSeededChannelsHarness(t *testing.T) (*Page, *state.App, *stubTransport) 
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
 	sh := state.NewApp(b, false)
+	b.SetOnWakeSlice(func(mask protocol.SliceMask) {
+		sh.Store.SyncSignalsFromBridge(mask)
+	})
 	pg := New()
 	sh.RenderView = func(s *state.App) { pg.Render(s) }
 	sh.ExtraOverlay = func(p design.Palette) { pg.RenderQuickSwitcher(sh, p, nil, nil) }

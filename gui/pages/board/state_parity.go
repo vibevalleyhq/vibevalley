@@ -47,14 +47,17 @@ type boardParityState struct {
 
 	// Right-side Chat with Orchestrator drawer.
 	chatDrawerOpen bool
+	chatOpenSig    *myui.Signal[bool]
+	chatChannelSig *myui.Signal[string]
+	chatReloadRev  *myui.Signal[uint64]
+	chatAsync      *myui.Async[boardChatAsyncResult]
 	chatMessages   map[string][]protocol.ChatMessage
 	chatDraft      *myui.Signal[string]
-	chatLoading    bool
 	chatSending    bool
 
 	// Inspector extra data: repos list & channel/note backlinks.
 	repos            []protocol.RepoSummary
-	reposLoaded      bool
+	reposReloadRev   *myui.Signal[uint64]
 	backlinksByIssue map[protocol.IssueId][]protocol.EntityLink
 }
 
@@ -72,8 +75,12 @@ func newBoardParityState() *boardParityState {
 		activityFilter:    bizboard.UnifiedFilterAll,
 		runEventsByKey:    make(map[string][]protocol.SessionEvent),
 		subagentOpened:    make(map[string]bool),
+		chatOpenSig:       myui.NewSignal(false),
+		chatChannelSig:    myui.NewSignal(""),
+		chatReloadRev:     myui.NewSignal[uint64](0),
 		chatMessages:      make(map[string][]protocol.ChatMessage),
 		chatDraft:         myui.NewSignal(""),
+		reposReloadRev:    myui.NewSignal[uint64](0),
 		backlinksByIssue:  make(map[protocol.IssueId][]protocol.EntityLink),
 	}
 }
@@ -121,6 +128,9 @@ func (pg *Page) ExitFullPageIssue(s *state.App) {
 	ps := ensureBoardParity(ex)
 	ps.fullPageIssueID = ""
 	ps.chatDrawerOpen = false
+	if ps.chatOpenSig != nil {
+		ps.chatOpenSig.Set(false)
+	}
 	pg.SelectedIssueID = ""
 	ex.bumpChrome(s)
 	ex.bumpModal(s)
@@ -186,9 +196,16 @@ func (pg *Page) ToggleChatDrawer(s *state.App) {
 	ex := pg.ensureExtra()
 	ps := ensureBoardParity(ex)
 	ps.chatDrawerOpen = !ps.chatDrawerOpen
+	if ps.chatOpenSig != nil {
+		ps.chatOpenSig.Set(ps.chatDrawerOpen)
+	}
 	if ps.chatDrawerOpen {
 		if issID := pg.activeDetailIssueID(); issID != "" {
-			pg.LoadIssueChatMessages(s, pg.issueChannelID(issID))
+			chID := pg.issueChannelID(issID)
+			if ps.chatChannelSig != nil {
+				ps.chatChannelSig.Set(chID)
+			}
+			bumpBoardSignal(ps.chatReloadRev)
 		}
 	}
 	ex.bumpModalMeta(s)

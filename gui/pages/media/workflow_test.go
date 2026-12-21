@@ -244,6 +244,7 @@ func TestMediaRetryDoesNotRegenerate(t *testing.T) {
 	job.CanRetryDownload = false
 	jobs[1] = protocol.NewMediaJobSpeech(job)
 	s.Bridge.ApplyBundle(protocol.SliceMaskOps, protocol.SliceBundle{Seq: 2, Ops: protocol.OpsSlice{Seq: 2, Media: &jobs}})
+	s.BumpSlice(protocol.SliceMaskOps)
 	s.Bump()
 	tt.Frame()
 	tt.Frame()

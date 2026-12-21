@@ -19,7 +19,11 @@ func (pg *Page) renderIssueDetailModal(s *state.App, p design.Palette) {
 	closeModal := func() {
 		pg.leaveBody(s)
 		pg.SelectedIssueID = ""
-		ensureBoardParity(ex).chatDrawerOpen = false
+		ps := ensureBoardParity(ex)
+		ps.chatDrawerOpen = false
+		if ps.chatOpenSig != nil {
+			ps.chatOpenSig.Set(false)
+		}
 		if s != nil && s.Env != nil && s.Env.Layers != nil {
 			s.Env.Layers.Remove("board-issue-detail")
 		}

@@ -320,8 +320,8 @@ func selectRuntimeItem(st *Page, rt protocol.RuntimeInfo) {
 
 func ensureRuntimesLoaded(s *state.App, st *Page, force bool) {
 	var sessSeq int64
-	if s != nil && s.Bridge != nil {
-		sessSeq = s.Bridge.Sessions().Seq
+	if s != nil && s.Store != nil && s.Store.Sessions != nil {
+		sessSeq = s.Store.Sessions.Peek().Seq
 	}
 	shouldRefreshForProbe := platform.IsAppRunning() && st.loadStatus.Loaded && !st.hasProbedModels && sessSeq != st.lastSessionsSeq
 	if (st.loadStatus.Loaded && !force && !shouldRefreshForProbe) || !st.loadStatus.BeginLoad() {

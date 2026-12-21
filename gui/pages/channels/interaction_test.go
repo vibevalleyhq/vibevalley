@@ -60,6 +60,9 @@ func TestChannelDirectOrGroupCreation(t *testing.T) {
 				return bridge.CallReply{}, nil
 			}
 			tt, click := testChannelUI(t, s)
+			waitForChannelsAsync(t, tt, func() bool {
+				return len(getChannelUX(pg.getExtra()).cachedAgents) >= 2
+			})
 			click("channel-new-toggle")
 			click("channel-create-member-he")
 			if !tt.HasText(fmt.Sprintf(locales.ChannelsChatPrivatelyWith(), "小何")) {

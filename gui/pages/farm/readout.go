@@ -125,7 +125,7 @@ func (pg *Page) sceneReadout(s *state.App, p design.Palette, frame *protocol.Far
 			choice := myui.NewSignal("")
 			design.Select(choice, nil, options, locales.FarmLocateIssue(), p).Style(style.Width(212))
 			myui.Watch(func() string { return choice.Get() }, func(id, _ string) {
-				if id == "" || !liveIssue(s.Bridge.Board(), id) {
+				if id == "" || !liveIssue(farmBoardPeek(s), id) {
 					return
 				}
 				for i, plot := range pg.world.Plots {

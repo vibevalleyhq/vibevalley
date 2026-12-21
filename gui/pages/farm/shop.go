@@ -49,7 +49,7 @@ func (pg *Page) shop(s *state.App, p design.Palette, items []protocol.ShopItem, 
 		).Children(func() {
 			myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				hudButton(p, "farm-share-channel", locales.FarmShareToChannel(), "chat", false, func() {
-					if f := s.Bridge.Farm(); f != nil && f.Progress != nil {
+					if f := farmFramePeek(s); f != nil && f.Progress != nil {
 						preview(locales.FarmShareReport(fmt.Sprint(f.Progress.Coins), fmt.Sprint(f.Progress.Counts["issues_done"])))
 					} else {
 						pg.lastMsg = locales.MobileTargetUnavailable()

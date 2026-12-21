@@ -530,11 +530,10 @@ func renderRuntimeAccountCard(s *state.App, p design.Palette, rt protocol.Runtim
 }
 
 func renderRuntimeRunStatsCard(s *state.App, p design.Palette, st *Page, rt protocol.RuntimeInfo) {
-	sessionsSlice := s.Bridge.Sessions()
 	var matching []protocol.SessionView
 	var totalRuns int64
-	if sessionsSlice != nil {
-		for _, sess := range sessionsSlice.Sessions {
+	if s != nil && s.Store != nil && s.Store.Sessions != nil {
+		for _, sess := range s.Store.Sessions.Get().Sessions {
 			if sess.Runtime == rt.Id {
 				matching = append(matching, sess)
 				totalRuns += sess.Runs

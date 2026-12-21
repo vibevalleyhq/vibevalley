@@ -50,10 +50,8 @@ func (pg *Page) renderChannelComposer(s *state.App, p design.Palette, ex *channe
 			myui.Dynamic(func() {
 				pg.track(s)
 				curChID := pg.SelectedChannelID
-				if s != nil && s.Bridge != nil {
-					if ss := s.Bridge.Sessions(); ss != nil {
-						pg.renderChannelLiveActivityBar(s, p, curChID, FilterSessionsForChannel(ss.Sessions, curChID))
-					}
+				if ss := sessionsSliceGet(s); ss != nil {
+					pg.renderChannelLiveActivityBar(s, p, curChID, FilterSessionsForChannel(ss.Sessions, curChID))
 				}
 				pg.RenderChannelReplyingBanner(s, p)
 				notice := ex.deliveryError
@@ -68,7 +66,8 @@ func (pg *Page) renderChannelComposer(s *state.App, p design.Palette, ex *channe
 							latest := *tl.ActiveCh
 							latest.LastNumber = nil
 							delete(ex.channelMessagesFetched, tl.ActiveID)
-							pg.ensureChannelMessagesLoaded(s, tl.ActiveID, &latest, tl.Collab.Seq)
+							delete(ex.channelLoadState, tl.ActiveID)
+							pg.syncChannelMessages(s, tl.ActiveID, &latest, tl.Collab.Seq, ex.channelMessagesStamp[tl.ActiveID])
 						})
 						design.ActionButton(locales.ChatRetry(), design.ButtonSecondary, p).Label("channel-delivery-retry").Disabled(func() bool {
 							body := pg.ChannelDraft.Get()
@@ -391,7 +390,7 @@ func (pg *Page) renderChannelComposer(s *state.App, p design.Palette, ex *channe
 								canSend := available && hasDraft && (pg.ChannelDraft == nil || strings.TrimSpace(pg.ChannelDraft.Get()) != "/")
 								workingSessID := ""
 								if available && !tl.Unavailable && !hasDraft {
-									if ss := s.Bridge.Sessions(); ss != nil {
+									if ss := sessionsSliceGet(s); ss != nil {
 										for _, sess := range FilterSessionsForChannel(ss.Sessions, tl.ActiveCh.Id) {
 											if sess.Phase.Tag == protocol.PhaseKindWorking {
 												workingSessID = string(sess.Id)
@@ -471,20 +470,15 @@ func (pg *Page) channelAutocompleteCandidates(s *state.App, match ChannelTrigger
 		return FilterChannelNameables(BuildChannelSlashCommandCandidates(isChannelZh(s)), match.Query)
 	case '@':
 		ex := pg.getExtra()
-		pg.ensureChannelBindingMetaLoaded(s, ex)
 		var sessions []protocol.SessionView
-		if s != nil && s.Bridge != nil {
-			if ss := s.Bridge.Sessions(); ss != nil {
-				sessions = ss.Sessions
-			}
+		if ss := sessionsSlicePeek(s); ss != nil {
+			sessions = ss.Sessions
 		}
 		return FilterChannelNameables(BuildChannelAgentMentionCandidates(pg.availableChannelAgents(ex), sessions), match.Query)
 	default:
 		var issues []protocol.Issue
-		if s != nil && s.Bridge != nil {
-			if b := s.Bridge.Board(); b != nil {
-				issues = b.Issues
-			}
+		if b := boardSlicePeek(s); b != nil {
+			issues = b.Issues
 		}
 		return FilterChannelNameables(BuildChannelHashRefCandidates(issues), match.Query)
 	}

@@ -104,15 +104,12 @@ func (pg *Page) RenderQuickSwitcher(s *state.App, p design.Palette, channels []p
 		if channels != nil || sessions != nil {
 			return channels, sessions
 		}
-		if s.Bridge == nil {
-			return nil, nil
-		}
 		var chs []protocol.Channel
 		var sess []protocol.SessionView
-		if c := s.Bridge.Collab(); c != nil && c.Chat != nil {
+		if c := collabSlicePeek(s); c != nil && c.Chat != nil {
 			chs = c.Chat.Channels
 		}
-		if ss := s.Bridge.Sessions(); ss != nil {
+		if ss := sessionsSlicePeek(s); ss != nil {
 			sess = ss.Sessions
 		}
 		return chs, sess
@@ -465,7 +462,6 @@ func (pg *Page) RenderChannelPanels(
 					design.Divider(p)
 					pg.renderChannelResidentBindingMenu(s, p, ex, activeCh, activeID, nil)
 					if activeCh != nil && activeCh.Type == protocol.ChannelTypeChannel {
-						pg.ensureChannelBindingMetaLoaded(s, ex)
 						agents := pg.availableChannelAgents(ex)
 						if len(agents) > 0 {
 							design.Divider(p)

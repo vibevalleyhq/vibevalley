@@ -75,6 +75,7 @@ func TestMediaLibraryViewsFiltersAnd11StatusBadges(t *testing.T) {
 			},
 		},
 	})
+	sh.Store.SyncSignalsFromBridge(protocol.SliceMaskOps)
 
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {

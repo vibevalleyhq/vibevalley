@@ -98,64 +98,25 @@ func (st *Page) bumpDigestReload() {
 }
 
 func boardSliceGet(s *state.App) *protocol.BoardSlice {
-	if s == nil {
-		return &protocol.BoardSlice{}
-	}
-	if s.Store != nil && s.Store.Board != nil {
+	if s != nil && s.Store != nil && s.Store.Board != nil {
 		snap := s.Store.Board.Get()
-		if s.Bridge != nil {
-			if fresh := s.Bridge.Board(); fresh != nil && fresh.Seq >= snap.Seq {
-				return fresh
-			}
-		}
 		return &snap
-	}
-	if s.Bridge != nil {
-		if b := s.Bridge.Board(); b != nil {
-			return b
-		}
 	}
 	return &protocol.BoardSlice{}
 }
 
 func sessionsSliceGet(s *state.App) *protocol.SessionsSlice {
-	if s == nil {
-		return &protocol.SessionsSlice{}
-	}
-	if s.Store != nil && s.Store.Sessions != nil {
+	if s != nil && s.Store != nil && s.Store.Sessions != nil {
 		snap := s.Store.Sessions.Get()
-		if s.Bridge != nil {
-			if fresh := s.Bridge.Sessions(); fresh != nil && fresh.Seq >= snap.Seq {
-				return fresh
-			}
-		}
 		return &snap
-	}
-	if s.Bridge != nil {
-		if ss := s.Bridge.Sessions(); ss != nil {
-			return ss
-		}
 	}
 	return &protocol.SessionsSlice{}
 }
 
 func inboxSliceGet(s *state.App) *protocol.InboxSlice {
-	if s == nil {
-		return &protocol.InboxSlice{}
-	}
-	if s.Store != nil && s.Store.Inbox != nil {
+	if s != nil && s.Store != nil && s.Store.Inbox != nil {
 		snap := s.Store.Inbox.Get()
-		if s.Bridge != nil {
-			if fresh := s.Bridge.Inbox(); fresh != nil && fresh.Seq >= snap.Seq {
-				return fresh
-			}
-		}
 		return &snap
-	}
-	if s.Bridge != nil {
-		if in := s.Bridge.Inbox(); in != nil {
-			return in
-		}
 	}
 	return &protocol.InboxSlice{}
 }

@@ -152,81 +152,33 @@ func (pg *Page) callAsyncVoid[Req any](
 }
 
 func inboxSliceGet(s *state.App) *protocol.InboxSlice {
-	if s == nil {
-		return &protocol.InboxSlice{Call: protocol.CallStateIdle}
-	}
-	if s.Store != nil && s.Store.Inbox != nil {
+	if s != nil && s.Store != nil && s.Store.Inbox != nil {
 		snap := s.Store.Inbox.Get()
-		if s.Bridge != nil {
-			if fresh := s.Bridge.Inbox(); fresh != nil && fresh.Seq >= snap.Seq {
-				return fresh
-			}
-		}
 		return &snap
-	}
-	if s.Bridge != nil {
-		if in := s.Bridge.Inbox(); in != nil {
-			return in
-		}
 	}
 	return &protocol.InboxSlice{Call: protocol.CallStateIdle}
 }
 
 func inboxSlicePeek(s *state.App) *protocol.InboxSlice {
-	if s == nil {
-		return &protocol.InboxSlice{Call: protocol.CallStateIdle}
-	}
-	if s.Store != nil && s.Store.Inbox != nil {
+	if s != nil && s.Store != nil && s.Store.Inbox != nil {
 		snap := s.Store.Inbox.Peek()
-		if s.Bridge != nil {
-			if fresh := s.Bridge.Inbox(); fresh != nil && fresh.Seq >= snap.Seq {
-				return fresh
-			}
-		}
 		return &snap
-	}
-	if s.Bridge != nil {
-		if in := s.Bridge.Inbox(); in != nil {
-			return in
-		}
 	}
 	return &protocol.InboxSlice{Call: protocol.CallStateIdle}
 }
 
 func collabSliceGet(s *state.App) *protocol.CollabSlice {
-	if s == nil {
-		return nil
-	}
-	if s.Store != nil && s.Store.Collab != nil {
+	if s != nil && s.Store != nil && s.Store.Collab != nil {
 		snap := s.Store.Collab.Get()
-		if s.Bridge != nil {
-			if fresh := s.Bridge.Collab(); fresh != nil && fresh.Seq >= snap.Seq {
-				return fresh
-			}
-		}
 		return &snap
-	}
-	if s.Bridge != nil {
-		return s.Bridge.Collab()
 	}
 	return nil
 }
 
 func boardSliceGet(s *state.App) *protocol.BoardSlice {
-	if s == nil {
-		return nil
-	}
-	if s.Store != nil && s.Store.Board != nil {
+	if s != nil && s.Store != nil && s.Store.Board != nil {
 		snap := s.Store.Board.Get()
-		if s.Bridge != nil {
-			if fresh := s.Bridge.Board(); fresh != nil && fresh.Seq >= snap.Seq {
-				return fresh
-			}
-		}
 		return &snap
-	}
-	if s.Bridge != nil {
-		return s.Bridge.Board()
 	}
 	return nil
 }

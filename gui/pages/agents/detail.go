@@ -108,8 +108,8 @@ func renderAgentSessionAndIssueOps(s *state.App, p design.Palette, st *Page, ag 
 	notice := st.lastActionNotice
 	noticeIsErr := st.lastActionIsErr
 
-	if sessID == "" && s.Bridge != nil && s.Bridge.Sessions() != nil {
-		for _, sv := range s.Bridge.Sessions().Sessions {
+	if sessID == "" && s != nil && s.Store != nil && s.Store.Sessions != nil {
+		for _, sv := range s.Store.Sessions.Get().Sessions {
 			if sv.Profile != nil && *sv.Profile == ag.Id {
 				sessID = sv.Id
 				break
@@ -117,8 +117,8 @@ func renderAgentSessionAndIssueOps(s *state.App, p design.Palette, st *Page, ag 
 		}
 	}
 	targetIssueID := ""
-	if s.Bridge != nil && s.Bridge.Board() != nil {
-		for _, iss := range s.Bridge.Board().Issues {
+	if s != nil && s.Store != nil && s.Store.Board != nil {
+		for _, iss := range s.Store.Board.Get().Issues {
 			if (iss.Owner != nil && iss.Owner.Id == ag.Id) || targetIssueID == "" {
 				targetIssueID = iss.Id
 				if iss.Owner != nil && iss.Owner.Id == ag.Id {

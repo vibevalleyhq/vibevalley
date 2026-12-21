@@ -402,22 +402,62 @@ func farmProgressLabels(progress *protocol.Progress) (string, string) {
 	return fmt.Sprint(progress.Coins), daily
 }
 
-func (pg *Page) syncLiveSlices(s *state.App, shopOpen bool) (*protocol.FarmFrame, *protocol.BoardSlice) {
-	var frame *protocol.FarmFrame
-	var board *protocol.BoardSlice
-	if s != nil && s.Bridge != nil {
-		frame = s.Bridge.Farm()
-		board = s.Bridge.Board()
+func farmFramePeek(s *state.App) *protocol.FarmFrame {
+	if s != nil && s.Store != nil && s.Store.Farm != nil {
+		cp := s.Store.Farm.Peek()
+		return &cp
 	}
+	return &protocol.FarmFrame{}
+}
+
+func farmBoardPeek(s *state.App) *protocol.BoardSlice {
+	if s != nil && s.Store != nil && s.Store.Board != nil {
+		cp := s.Store.Board.Peek()
+		return &cp
+	}
+	return nil
+}
+
+func farmFrameEqual(a, b *protocol.FarmFrame) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	if a.Seq != b.Seq || len(a.View.Plots) != len(b.View.Plots) ||
+		len(a.View.Workers) != len(b.View.Workers) ||
+		len(a.View.Decorations) != len(b.View.Decorations) {
+		return false
+	}
+	for k, pv := range a.View.Plots {
+		bv, ok := b.View.Plots[k]
+		if !ok || pv != bv {
+			return false
+		}
+	}
+	for i := range a.View.Workers {
+		if a.View.Workers[i] != b.View.Workers[i] {
+			return false
+		}
+	}
+	for i := range a.View.Decorations {
+		if a.View.Decorations[i] != b.View.Decorations[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func (pg *Page) syncLiveSlices(s *state.App, shopOpen bool) (*protocol.FarmFrame, *protocol.BoardSlice) {
+	frame := farmFramePeek(s)
+	board := farmBoardPeek(s)
 	if s != nil && s.DioramaClockMS != nil {
 		pg.world.SimTime = float32(*s.DioramaClockMS) / 1000.0
 	}
-	if frame != pg.lastFrame {
+	if !farmFrameEqual(frame, pg.lastFrame) {
 		pg.lastFrame = frame
 		rich.SyncFarmFrame(frame, pg.world)
-	}
-	if frame == nil {
-		frame = &protocol.FarmFrame{}
 	}
 	pg.focus = engine.Plot{}
 	pg.focusIssueID = ""
@@ -470,7 +510,7 @@ func (pg *Page) renderBody(s *state.App) {
 			camPreset := pg.world.CamPreset
 			if focus.Title != "" && pg.callout.Contains(myui.Point{X: ev.X, Y: ev.Y}) {
 				pg.world.SelectedPlot = focus.Index
-				if s.Bridge != nil && liveIssue(s.Bridge.Board(), issueID) {
+				if liveIssue(farmBoardPeek(s), issueID) {
 					s.OpenTarget(state.RouteBoard, issueID)
 				}
 				return
@@ -484,7 +524,7 @@ func (pg *Page) renderBody(s *state.App) {
 			if out.Kind == engine.InteractHelper {
 				pg.selectedWorker = out.ID
 			}
-			if out.Kind == engine.InteractPlot && s.Bridge != nil && liveIssue(s.Bridge.Board(), out.ID) {
+			if out.Kind == engine.InteractPlot && liveIssue(farmBoardPeek(s), out.ID) {
 				s.OpenTarget(state.RouteBoard, out.ID)
 				return
 			}
@@ -541,12 +581,9 @@ func (pg *Page) renderBody(s *state.App) {
 	stage.Children(func() {
 		preview := state.ShareToChannel(s.Env.Palette, locales.FarmShareToChannel(), func() []protocol.Channel {
 			if s != nil && s.Store != nil && s.Store.Collab != nil {
-				if collab := s.Store.Collab.Peek(); collab.Chat != nil && len(collab.Chat.Channels) > 0 {
+				if collab := s.Store.Collab.Peek(); collab.Chat != nil {
 					return collab.Chat.Channels
 				}
-			}
-			if collab := s.Bridge.Collab(); collab != nil && collab.Chat != nil {
-				return collab.Chat.Channels
 			}
 			return nil
 		}, func(req protocol.SayRequest, done func(error)) { pg.ShareUpdateToChannel(s, req, done) })
@@ -639,7 +676,7 @@ func (pg *Page) describeHit(s *state.App, x, y float32) (string, bool) {
 	hit := pg.surface.HitAt(x, y, pg.world)
 	switch hit.Kind {
 	case input.TargetPlot:
-		if pg.lastFrame != nil && liveIssue(s.Bridge.Board(), hit.ID) {
+		if pg.lastFrame != nil && liveIssue(farmBoardPeek(s), hit.ID) {
 			if pv, ok := pg.lastFrame.View.Plots[hit.ID]; ok {
 				pg.hover = hit.ID
 				return locales.FarmOpenIssue(fmt.Sprint(pv.Number)), true

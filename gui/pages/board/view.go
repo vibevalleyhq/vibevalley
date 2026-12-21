@@ -63,8 +63,7 @@ func (pg *Page) snapshotBoardRender(s *state.App, ex *boardExtraState) boardRend
 func (pg *Page) Render(s *state.App) {
 	p := s.Env.Palette
 	ex := pg.ensureExtra()
-	pg.scheduleBoardTriageLoad(s)
-	pg.mountStampWatchers(s)
+	pg.mountBoardAsync(s)
 
 	myui.Watch(ex.helpOpenSig.Get, func(open, _ bool) {
 		ex.kb.HelpOpen = open
@@ -110,28 +109,6 @@ func (pg *Page) Render(s *state.App) {
 			return
 		}
 		pg.renderBoardMainContent(s, p, ex, createBarMemo, modalOpenMemo, overlayMemo)
-	})
-}
-
-func (pg *Page) mountStampWatchers(s *state.App) {
-	if s == nil || s.Store == nil || s.Store.Stamps == nil {
-		return
-	}
-	ex := pg.ensureExtra()
-	reposStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Repos })
-	myui.Watch(reposStamp.Get, func(cur, prev int64) {
-		if cur > 0 && cur != prev {
-			ps := ensureBoardParity(ex)
-			ps.reposLoaded = false
-			pg.LoadBoardRepos(s)
-		}
-	})
-	issuesStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Issues })
-	myui.Watch(issuesStamp.Get, func(cur, prev int64) {
-		if cur > 0 && cur != prev && ex.triageLoaded {
-			ex.triageLoaded = false
-			pg.scheduleBoardTriageLoad(s)
-		}
 	})
 }
 
@@ -473,7 +450,8 @@ func (pg *Page) renderBoardMainContent(
 				}, p)
 
 				design.IconButton("refresh", locales.BoardRefreshBoard(), false, p).OnClick(func() {
-					pg.LoadBoardTriage(s)
+					bumpBoardSignal(ex.triageReloadRev)
+					bumpBoardSignal(ensureBoardParity(ex).reposReloadRev)
 					ex.bumpChrome(s)
 				})
 				myui.Dynamic(func() {

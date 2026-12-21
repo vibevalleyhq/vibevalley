@@ -38,7 +38,7 @@ func recordChannelVisit(ex *channelComposerExtra, chID string) {
 	ux.recentChannels = next
 }
 
-func (pg *Page) ensureChannelMessagesLoaded(s *state.App, activeID string, activeCh *protocol.Channel, collabSeq int64) {
+func (pg *Page) syncChannelMessages(s *state.App, activeID string, activeCh *protocol.Channel, collabSeq, channelsStamp int64) {
 	if s == nil || s.Bridge == nil || activeID == "" || activeCh == nil {
 		return
 	}
@@ -49,13 +49,17 @@ func (pg *Page) ensureChannelMessagesLoaded(s *state.App, activeID string, activ
 	if ex.channelMessagesSeq == nil {
 		ex.channelMessagesSeq = make(map[string]int64)
 	}
-	if ex.channelMessagesLoading == nil {
-		ex.channelMessagesLoading = make(map[string]bool)
+	if ex.channelMessagesStamp == nil {
+		ex.channelMessagesStamp = make(map[string]int64)
 	}
-	if ex.channelMessagesLoading[activeID] || (ex.channelMessagesFetched[activeID] && ex.channelMessagesSeq[activeID] == collabSeq) {
+	if ex.channelLoadState == nil {
+		ex.channelLoadState = make(map[string]channelLoadPhase)
+	}
+	if ex.channelLoadState[activeID] == channelLoadInFlight ||
+		(ex.channelMessagesFetched[activeID] && ex.channelMessagesSeq[activeID] == collabSeq && ex.channelMessagesStamp[activeID] == channelsStamp) {
 		return
 	}
-	ex.channelMessagesLoading[activeID] = true
+	ex.channelLoadState[activeID] = channelLoadInFlight
 
 	limit := int64(200)
 	req := protocol.ChannelMessageListInput{
@@ -72,9 +76,10 @@ func (pg *Page) ensureChannelMessagesLoaded(s *state.App, activeID string, activ
 		}
 		changed := false
 		wasFetched := ex.channelMessagesFetched[activeID]
-		delete(ex.channelMessagesLoading, activeID)
+		ex.channelLoadState[activeID] = channelLoadReady
 		ex.channelMessagesFetched[activeID] = true
 		ex.channelMessagesSeq[activeID] = collabSeq
+		ex.channelMessagesStamp[activeID] = channelsStamp
 		if !wasFetched {
 			changed = true
 			ex.timelineCacheValid = false
@@ -129,13 +134,13 @@ func (pg *Page) loadEarlierChannelMessages(s *state.App, channelID string, befor
 		return
 	}
 	ex := pg.getExtra()
-	if ex.channelMessagesLoading[channelID] {
+	if ex.earlierInFlight == nil {
+		ex.earlierInFlight = make(map[string]struct{})
+	}
+	if _, busy := ex.earlierInFlight[channelID]; busy {
 		return
 	}
-	if ex.channelMessagesLoading == nil {
-		ex.channelMessagesLoading = make(map[string]bool)
-	}
-	ex.channelMessagesLoading[channelID] = true
+	ex.earlierInFlight[channelID] = struct{}{}
 
 	limit := int64(200)
 	before := beforeNumber
@@ -148,7 +153,7 @@ func (pg *Page) loadEarlierChannelMessages(s *state.App, channelID string, befor
 		if err != nil {
 			older = nil
 		}
-		delete(ex.channelMessagesLoading, channelID)
+		delete(ex.earlierInFlight, channelID)
 		if len(older) > 0 {
 			if ex.channelMessages == nil {
 				ex.channelMessages = make(map[string][]protocol.ChatMessage)
@@ -212,7 +217,8 @@ func (pg *Page) renderChannelLoadEarlierControl(
 		visibleLimit = defaultChannelVisibleLimit
 	}
 	hasServerHistory := len(ex.channelMessages[activeID]) > 0
-	loading := ex.channelMessagesLoading[activeID]
+	_, earlierBusy := ex.earlierInFlight[activeID]
+	loading := earlierBusy || ex.channelLoadState[activeID] == channelLoadInFlight
 
 	startIdx := max(0, len(chanMsgs)-visibleLimit)
 	hasEarlierLocal := startIdx > 0
@@ -246,7 +252,8 @@ func (pg *Page) renderChannelLoadEarlierControl(
 					return
 				}
 				anchorBusy := getChannelUX(ex).scrollAnchorActive
-				rpcBusy := hasEarlierServer && ex.channelMessagesLoading[activeID]
+				_, rpcInFlight := ex.earlierInFlight[activeID]
+				rpcBusy := hasEarlierServer && (rpcInFlight || ex.channelLoadState[activeID] == channelLoadInFlight)
 				if anchorBusy || rpcBusy {
 					return
 				}
@@ -431,12 +438,10 @@ func (pg *Page) findChannelMessage(s *state.App, ex *channelComposerExtra, msgID
 			}
 		}
 	}
-	if s != nil && s.Bridge != nil {
-		if col := s.Bridge.Collab(); col != nil && col.Chat != nil {
-			for _, um := range col.Chat.UserMentions {
-				if um.Message.Id == msgID {
-					return um.Message, true
-				}
+	if col := collabSlicePeek(s); col != nil && col.Chat != nil {
+		for _, um := range col.Chat.UserMentions {
+			if um.Message.Id == msgID {
+				return um.Message, true
 			}
 		}
 	}

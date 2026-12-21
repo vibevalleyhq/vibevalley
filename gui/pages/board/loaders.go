@@ -145,28 +145,8 @@ func (pg *Page) LoadBoardTriage(s *state.App) {
 	ex := pg.ensureExtra()
 	if items, err := s.Bridge.Call(context.Background(), protocol.OpIssueTriageList, protocol.NoInput{}); err == nil {
 		ex.triageItems = items
-		ex.triageLoaded = true
 		ex.bumpChrome(s)
 	}
-}
-
-func (pg *Page) scheduleBoardTriageLoad(s *state.App) {
-	if s == nil || s.Bridge == nil || !s.IsAppRunning() || !s.HasLiveWindow() {
-		return
-	}
-	ex := pg.ensureExtra()
-	if ex.triageLoaded || ex.triageLoading {
-		return
-	}
-	ex.triageLoading = true
-	pg.callAsync(s, "triage-list", 5*time.Second, protocol.OpIssueTriageList, protocol.NoInput{}, func(items []protocol.BacklogTriageSuggestion, err error) {
-		ex.triageLoading = false
-		ex.triageLoaded = true
-		if err == nil {
-			ex.triageItems = items
-		}
-		ex.bumpChrome(s)
-	})
 }
 
 // ConfirmBoardTriage applies a backlog triage suggestion via issue.triage.confirm.

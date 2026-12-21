@@ -286,8 +286,8 @@ func toggleSelectAgent(st *Page, ag protocol.Agent) {
 
 func ensureAgentsLoaded(s *state.App, st *Page, force bool) {
 	var sessSeq int64
-	if s != nil && s.Bridge != nil {
-		sessSeq = s.Bridge.Sessions().Seq
+	if s != nil && s.Store != nil && s.Store.Sessions != nil {
+		sessSeq = s.Store.Sessions.Peek().Seq
 	}
 	shouldRefreshForProbe := platform.IsAppRunning() && st.loadStatus.Loaded && !st.hasProbedModels && sessSeq != st.lastSessionsSeq
 	if (st.loadStatus.Loaded && !force && !shouldRefreshForProbe) || !st.loadStatus.BeginLoad() {
@@ -421,11 +421,11 @@ func adoptAgentTemplate(s *state.App, st *Page, tpl protocol.AgentTemplate, runt
 }
 
 func mergeSessionAgents(s *state.App, existing []protocol.Agent) []protocol.Agent {
-	if s == nil || s.Bridge == nil {
+	if s == nil || s.Store == nil || s.Store.Sessions == nil {
 		return existing
 	}
-	sessionsSlice := s.Bridge.Sessions()
-	if sessionsSlice == nil || len(sessionsSlice.Sessions) == 0 {
+	sessionsSlice := s.Store.Sessions.Get()
+	if len(sessionsSlice.Sessions) == 0 {
 		return existing
 	}
 	seenID := make(map[string]bool, len(existing))

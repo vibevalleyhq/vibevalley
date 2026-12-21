@@ -37,10 +37,7 @@ func (pg *Page) RenderMessageInlineTokens(s *state.App, p design.Palette, line s
 		pg.renderChannelRichBody(s, p, "", line)
 		return
 	}
-	var board *protocol.BoardSlice
-	if s != nil && s.Bridge != nil {
-		board = s.Bridge.Board()
-	}
+	board := boardSlicePeek(s)
 	myui.Row().Style(style.Align(style.Center), style.Wrap(true), style.Gap(3)).Children(func() {
 		cursor := 0
 		for _, loc := range matches {

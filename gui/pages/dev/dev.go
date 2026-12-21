@@ -108,26 +108,6 @@ func snapshotSlices(s *state.App) (
 			farm = s.Store.Farm.Get()
 		}
 	}
-	if s.Bridge != nil {
-		if b := s.Bridge.Board(); b != nil && b.Seq > board.Seq {
-			board = *b
-		}
-		if ss := s.Bridge.Sessions(); ss != nil && ss.Seq > sessions.Seq {
-			sessions = *ss
-		}
-		if c := s.Bridge.Collab(); c != nil && c.Seq > collab.Seq {
-			collab = *c
-		}
-		if in := s.Bridge.Inbox(); in != nil && in.Seq > inbox.Seq {
-			inbox = *in
-		}
-		if o := s.Bridge.Ops(); o != nil && o.Seq > ops.Seq {
-			ops = *o
-		}
-		if f := s.Bridge.Farm(); f != nil && f.Seq > farm.Seq {
-			farm = *f
-		}
-	}
 	return board, sessions, collab, inbox, ops, farm
 }
 

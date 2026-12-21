@@ -409,22 +409,14 @@ func (pg *Page) UpdateIssueRepo(s *state.App, id protocol.IssueId, repo string) 
 	return err
 }
 
-// LoadBoardRepos fetches available repos directly via typed OpRepoList (driven by DomainStamps.Repos).
+// LoadBoardRepos requests a reactive reload of available repos via myui.NewAsync (OpRepoList).
 func (pg *Page) LoadBoardRepos(s *state.App) {
-	if s == nil || s.Bridge == nil {
+	if s == nil {
 		return
 	}
 	ex := pg.ensureExtra()
-	pg.callAsync(s, "repos-list", 5*time.Second, protocol.OpRepoList, protocol.NoInput{}, func(repos []protocol.RepoSummary, err error) {
-		if err != nil {
-			return
-		}
-		ps := ensureBoardParity(ex)
-		ps.repos = repos
-		ps.reposLoaded = true
-		ex.bumpModalMeta(s)
-		ex.bumpChrome(s)
-	})
+	ps := ensureBoardParity(ex)
+	bumpBoardSignal(ps.reposReloadRev)
 }
 
 // CreateBoardRepo creates a new repo via OpRepoCreate and reloads the repo list.

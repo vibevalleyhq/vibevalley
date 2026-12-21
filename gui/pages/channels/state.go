@@ -90,7 +90,6 @@ type TimelineSnapshot struct {
 	HasConfiguredProvider bool
 	Unavailable           bool
 	MessagesFetched       bool
-	MessagesLoading       bool
 	PendingNote           string
 	PendingAttach         string
 	PendingAttachImg      myui.ImageSource
@@ -169,13 +168,12 @@ type channelUXState struct {
 	clearedBacklog   map[string]int64
 
 	// Channel resident agent & repository binding popover state
-	bindPopoverSig    *myui.Signal[bool]
-	createMembers     []string
-	cachedAgents      []protocol.Agent
-	cachedRepos       []protocol.RepoSummary
-	bindingMetaLoaded bool
-	resolvedPermMsgs  map[protocol.MessageId]string
-	tasks             *kitcore.TaskGroup
+	bindPopoverSig   *myui.Signal[bool]
+	createMembers    []string
+	cachedAgents     []protocol.Agent
+	cachedRepos      []protocol.RepoSummary
+	resolvedPermMsgs map[protocol.MessageId]string
+	tasks            *kitcore.TaskGroup
 }
 
 type channelComposerExtra struct {
@@ -233,8 +231,12 @@ type channelComposerExtra struct {
 	timelineSortCount      int64
 	channelMessages        map[string][]protocol.ChatMessage
 	channelMessagesSeq     map[string]int64
+	channelMessagesStamp   map[string]int64
 	channelMessagesFetched map[string]bool
-	channelMessagesLoading map[string]bool
+	channelLoadState       map[string]channelLoadPhase
+	earlierInFlight        map[string]struct{}
+	messagesReloadRev      *myui.Signal[uint64]
+	bindingMetaReloadRev   *myui.Signal[uint64]
 	channelVisibleLimit    map[string]int
 	ux                     *channelUXState
 }
@@ -297,8 +299,12 @@ func newChannelExtra() *channelComposerExtra {
 		draftByChannel:         make(map[string]*channelDraft),
 		channelMessages:        make(map[string][]protocol.ChatMessage),
 		channelMessagesSeq:     make(map[string]int64),
+		channelMessagesStamp:   make(map[string]int64),
 		channelMessagesFetched: make(map[string]bool),
-		channelMessagesLoading: make(map[string]bool),
+		channelLoadState:       make(map[string]channelLoadPhase),
+		earlierInFlight:        make(map[string]struct{}),
+		messagesReloadRev:      myui.NewSignal[uint64](0),
+		bindingMetaReloadRev:   myui.NewSignal[uint64](0),
 		channelVisibleLimit:    make(map[string]int),
 	}
 }
@@ -600,16 +606,71 @@ func (pg *Page) CodeWrapped(blockKey string) bool {
 	return pg.codeWrapSignal(blockKey).Peek()
 }
 
-// SetChannelMessagesLoading overrides the loading/fetched flags for channelID (used in tests).
+func collabSlicePeek(s *state.App) *protocol.CollabSlice {
+	if s != nil && s.Store != nil && s.Store.Collab != nil {
+		snap := s.Store.Collab.Peek()
+		return &snap
+	}
+	return &protocol.CollabSlice{}
+}
+
+func sessionsSliceGet(s *state.App) *protocol.SessionsSlice {
+	if s != nil && s.Store != nil && s.Store.Sessions != nil {
+		snap := s.Store.Sessions.Get()
+		return &snap
+	}
+	return nil
+}
+
+func sessionsSlicePeek(s *state.App) *protocol.SessionsSlice {
+	if s != nil && s.Store != nil && s.Store.Sessions != nil {
+		snap := s.Store.Sessions.Peek()
+		return &snap
+	}
+	return nil
+}
+
+func boardSliceGet(s *state.App) *protocol.BoardSlice {
+	if s != nil && s.Store != nil && s.Store.Board != nil {
+		snap := s.Store.Board.Get()
+		return &snap
+	}
+	return nil
+}
+
+func boardSlicePeek(s *state.App) *protocol.BoardSlice {
+	if s != nil && s.Store != nil && s.Store.Board != nil {
+		snap := s.Store.Board.Peek()
+		return &snap
+	}
+	return nil
+}
+
+func opsSliceGet(s *state.App) *protocol.OpsSlice {
+	if s != nil && s.Store != nil && s.Store.Ops != nil {
+		snap := s.Store.Ops.Get()
+		return &snap
+	}
+	return nil
+}
+
+// SetChannelMessagesLoading overrides the loading/fetched phase for channelID (used in tests).
 func (pg *Page) SetChannelMessagesLoading(channelID string, loading, fetched bool) {
 	ex := pg.getExtra()
-	if ex.channelMessagesLoading == nil {
-		ex.channelMessagesLoading = make(map[string]bool)
+	if ex.channelLoadState == nil {
+		ex.channelLoadState = make(map[string]channelLoadPhase)
 	}
 	if ex.channelMessagesFetched == nil {
 		ex.channelMessagesFetched = make(map[string]bool)
 	}
-	ex.channelMessagesLoading[channelID] = loading
+	switch {
+	case loading:
+		ex.channelLoadState[channelID] = channelLoadInFlight
+	case fetched:
+		ex.channelLoadState[channelID] = channelLoadReady
+	default:
+		delete(ex.channelLoadState, channelID)
+	}
 	ex.channelMessagesFetched[channelID] = fetched
 	ex.timelineCacheValid = false
 }

@@ -51,6 +51,7 @@ func TestMediaPreviewAndCleanupOutcomes(t *testing.T) {
 	if err := s.Bridge.AttachEmbedded(f); err != nil {
 		t.Fatal(err)
 	}
+	s.BumpSlice(protocol.SliceMaskAll)
 	s.Bump()
 	tt.Frame()
 	tt.Frame()

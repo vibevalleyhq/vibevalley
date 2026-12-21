@@ -414,6 +414,7 @@ func TestNotesUX095BacklinksPillAndDirectNavigation(t *testing.T) {
 			},
 		},
 	})
+	sh.Store.SyncSignalsFromBridge(protocol.SliceMaskBoard | protocol.SliceMaskSessions)
 
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {

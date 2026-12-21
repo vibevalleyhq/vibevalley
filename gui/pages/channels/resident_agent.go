@@ -3,7 +3,6 @@ package channels
 import (
 	"context"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -75,42 +74,6 @@ func (pg *Page) BindChannelMachine(s *state.App, channelID, machineID string) er
 	return err
 }
 
-func (pg *Page) ensureChannelBindingMetaLoaded(s *state.App, ex *channelComposerExtra) {
-	if s == nil || s.Bridge == nil {
-		return
-	}
-	ux := getChannelUX(ex)
-	if ux.bindingMetaLoaded {
-		return
-	}
-	ux.bindingMetaLoaded = true
-
-	load := func(parentCtx context.Context) ([]protocol.Agent, []protocol.RepoSummary) {
-		ctx, cancel := context.WithTimeout(parentCtx, 10*time.Second)
-		defer cancel()
-		agents, _ := s.Bridge.Call(ctx, protocol.OpAgentList, protocol.NoInput{})
-		repos, _ := s.Bridge.Call(ctx, protocol.OpRepoList, protocol.NoInput{})
-		return agents, repos
-	}
-
-	if s.IsAppRunning() && s.HasLiveWindow() {
-		pg.ensureTasks().Go("channels.binding-meta", func(ctx context.Context) {
-			agents, repos := load(ctx)
-			s.UpdateOnMain(func() {
-				u := getChannelUX(ex)
-				u.cachedAgents = agents
-				u.cachedRepos = repos
-				pg.bump(s)
-			})
-		})
-		return
-	}
-
-	agents, repos := load(context.Background())
-	ux.cachedAgents = agents
-	ux.cachedRepos = repos
-}
-
 func (pg *Page) availableChannelAgents(ex *channelComposerExtra) []protocol.Agent {
 	cached := append([]protocol.Agent(nil), getChannelUX(ex).cachedAgents...)
 
@@ -165,10 +128,8 @@ func (pg *Page) renderChannelResidentAgentChip(
 		boundID = strings.TrimSpace(*activeCh.Orchestrator)
 	}
 	var sessions []protocol.SessionView
-	if s != nil && s.Bridge != nil {
-		if ss := s.Bridge.Sessions(); ss != nil {
-			sessions = ss.Sessions
-		}
+	if ss := sessionsSliceGet(s); ss != nil {
+		sessions = ss.Sessions
 	}
 	permMode, isWorking, isWaiting := resolveChannelLivePermMode(activeCh, sessions)
 
@@ -189,7 +150,6 @@ func (pg *Page) renderChannelResidentAgentChip(
 			style.Cursor(style.CursorPointer),
 		).
 		OnClick(func() {
-			pg.ensureChannelBindingMetaLoaded(s, ex)
 			popSig.Set(!popSig.Peek())
 		}).
 		Children(func() {
@@ -232,7 +192,6 @@ func (pg *Page) renderChannelResidentBindingMenu(
 	activeID string,
 	popSig *myui.Signal[bool],
 ) {
-	pg.ensureChannelBindingMetaLoaded(s, ex)
 	agents := pg.availableChannelAgents(ex)
 	repos := append([]protocol.RepoSummary(nil), getChannelUX(ex).cachedRepos...)
 
@@ -310,10 +269,8 @@ func (pg *Page) renderChannelResidentBindingMenu(
 			if curAgent != "" {
 				zh := isChannelZh(s)
 				var sessions []protocol.SessionView
-				if s != nil && s.Bridge != nil {
-					if ss := s.Bridge.Sessions(); ss != nil {
-						sessions = ss.Sessions
-					}
+				if ss := sessionsSlicePeek(s); ss != nil {
+					sessions = ss.Sessions
 				}
 				curMode, isWorking, _ := resolveChannelLivePermMode(activeCh, sessions)
 				curModeShort := channelPermModeShortLabel(curMode)
@@ -466,10 +423,8 @@ func (pg *Page) renderChannelMachineSection(
 		curMachine = strings.TrimSpace(*activeCh.MachineId)
 	}
 	var machines []protocol.Machine
-	if s != nil && s.Bridge != nil {
-		if ss := s.Bridge.Sessions(); ss != nil {
-			machines = ss.Machines
-		}
+	if ss := sessionsSlicePeek(s); ss != nil {
+		machines = ss.Machines
 	}
 	hasLocal := false
 	for _, m := range machines {

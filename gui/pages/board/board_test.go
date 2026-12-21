@@ -126,6 +126,9 @@ func newTestBoardHarness(t *testing.T) (*Page, *state.App, *stubBoardTransport) 
 		t.Fatalf("AttachEmbedded: %v", err)
 	}
 	sh := state.NewApp(b, true)
+	b.SetOnWakeSlice(func(mask protocol.SliceMask) {
+		sh.Store.SyncSignalsFromBridge(mask)
+	})
 	pg := New()
 	sh.RenderView = func(s *state.App) { pg.Render(s) }
 	sh.Navigate(string(state.RouteBoard))
@@ -239,6 +242,7 @@ func TestKeyboardOptimisticUndoAndDetailModal(t *testing.T) {
 	board := sh.Bridge.Board()
 	board.Issues[0].PullRequest = &protocol.PullRequest{Number: 42, State: protocol.PullRequestStateOpen}
 	board.Issues[1].Parent = new(protocol.IssueId("iss-1"))
+	sh.Store.SyncSignalsFromBridge(protocol.SliceMaskBoard)
 
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()

@@ -53,6 +53,7 @@ func (pg *Page) renderChannelSidebar(s *state.App, p design.Palette) {
 				myui.Row().Style(style.Align(style.Center), style.Grow(1), style.Gap(5)).Children(func() {
 					myui.Dynamic(func() {
 						pg.track(s)
+						trackChannelTimeline(s, nil)
 						snap := pg.snapshotChannelView(s)
 						unreadTotal := snap.Collab.ChannelSummary.UnreadTotal
 						if unreadTotal == 0 {
@@ -71,11 +72,7 @@ func (pg *Page) renderChannelSidebar(s *state.App, p design.Palette) {
 						s.Navigate(string(state.RouteSessions))
 					})
 					design.IconButton("add", locales.ChannelsNewChannel(), false, p).Label("channel-new-toggle").OnClick(func() {
-						next := !ex.createOpenSig.Peek()
-						if next {
-							pg.ensureChannelBindingMetaLoaded(s, ex)
-						}
-						ex.createOpenSig.Set(next)
+						ex.createOpenSig.Set(!ex.createOpenSig.Peek())
 					})
 				})
 			})

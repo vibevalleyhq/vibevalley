@@ -22,12 +22,9 @@ func (pg *Page) LoadIssueChatMessages(s *state.App, channelID string) {
 	}
 	ex := pg.ensureExtra()
 	ps := ensureBoardParity(ex)
-	ps.chatLoading = true
-
 	msgs, err := s.Bridge.Call(context.Background(), protocol.OpChannelMessageList, protocol.ChannelMessageListInput{
 		Id: channelID,
 	})
-	ps.chatLoading = false
 	if err == nil {
 		ps.chatMessages[channelID] = msgs
 	}
@@ -76,11 +73,11 @@ func (pg *Page) renderIssueChatDrawer(s *state.App, p design.Palette, ex *boardE
 	if !ps.chatDrawerOpen {
 		return
 	}
-	loading := ps.chatLoading
 	sending := ps.chatSending
 	draft := ps.chatDraft
 	chID := pg.issueChannelID(iss.Id)
 	msgs := ps.chatMessages[chID]
+	chatAsync := ps.chatAsync
 
 	nowMs := time.Now().UnixMilli()
 	myui.Column().
@@ -113,7 +110,7 @@ func (pg *Page) renderIssueChatDrawer(s *state.App, p design.Palette, ex *boardE
 
 			chatSV := design.ScrollContainer(p, func() {
 				myui.Column().Label("issue-chat-messages").Style(style.Width(style.Percent(100)), style.Padding(12), style.Gap(8)).Children(func() {
-					if loading && len(msgs) == 0 {
+					if len(msgs) == 0 && chatAsync != nil && myui.IsPending(func() { _ = chatAsync.Get() }) {
 						myui.Text(uxText(s, "加载消息中…", "Loading messages…")).Style(
 							design.FontSans(), style.FontSize(12), style.TextColor(p.Muted))
 						return

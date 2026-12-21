@@ -4,10 +4,25 @@ import (
 	"encoding/json"
 	"sync"
 	"testing"
+	"time"
 
+	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
+
+func waitForChannelsAsync(t *testing.T, tt *myui.Tester, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Frame()
+		if cond() {
+			return
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	tt.Frame()
+}
 
 func TestChannelsStampsDriveSelectiveReloadWithoutMutexes(t *testing.T) {
 	pg, s, tr := newSeededChannelsHarness(t)
@@ -60,6 +75,10 @@ func TestChannelsStampsDriveSelectiveReloadWithoutMutexes(t *testing.T) {
 		return n
 	}
 
+	waitForChannelsAsync(t, tt, func() bool {
+		return countOp(protocol.OpChannelMessageList.Op()) > 0 && countOp(protocol.OpAgentList.Op()) > 0 && len(pg.availableChannelAgents(pg.getExtra())) >= 2
+	})
+
 	initMsgLists := countOp(protocol.OpChannelMessageList.Op())
 	initAgentLists := countOp(protocol.OpAgentList.Op())
 	if initMsgLists == 0 || initAgentLists == 0 {
@@ -94,7 +113,7 @@ func TestChannelsStampsDriveSelectiveReloadWithoutMutexes(t *testing.T) {
 		t.Fatal("expected channel-msg-row-msg-from-cli rendered after Channels stamp bump")
 	}
 
-	// External mutation bumps Agents stamp -> reloads channel binding agents.
+	// External mutation bumps Agents stamp -> reloads channel binding agents via myui.NewAsync.
 	mu.Lock()
 	agents = append(agents, protocol.Agent{
 		Id: "han", Name: "小韩", Enabled: true,
@@ -108,7 +127,9 @@ func TestChannelsStampsDriveSelectiveReloadWithoutMutexes(t *testing.T) {
 	bundle.Ops.Stamps = protocol.DomainStamps{Channels: 1, Agents: 1}
 	s.Bridge.ApplyBundle(protocol.SliceMaskOps, bundle)
 	s.BumpSlice(protocol.SliceMaskOps)
-	tt.Frame()
+	waitForChannelsAsync(t, tt, func() bool {
+		return countOp(protocol.OpAgentList.Op()) > initAgentLists && len(pg.availableChannelAgents(pg.getExtra())) >= 3
+	})
 
 	if got := countOp(protocol.OpAgentList.Op()); got != initAgentLists+1 {
 		t.Fatalf("expected Agents stamp bump to reload agent.list (%d -> %d)", initAgentLists, got)
@@ -122,5 +143,11 @@ func TestChannelsStampsDriveSelectiveReloadWithoutMutexes(t *testing.T) {
 	}
 	if se := tt.StaticEffects(); len(se) != 0 {
 		t.Fatalf("expected 0 static effects, got %v", se)
+	}
+	if sw := tt.StoreWrites(); len(sw) != 0 {
+		t.Fatalf("expected 0 store writes, got %v", sw)
+	}
+	if ow := tt.OwnedWrites(); len(ow) != 0 {
+		t.Fatalf("expected 0 owned writes, got %v", ow)
 	}
 }

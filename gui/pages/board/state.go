@@ -167,8 +167,7 @@ type boardExtraState struct {
 	diffByIssue       map[protocol.IssueId]*protocol.Changes
 	loadingMeta       map[protocol.IssueId]bool
 	triageItems       []protocol.BacklogTriageSuggestion
-	triageLoaded      bool
-	triageLoading     bool
+	triageReloadRev   *myui.Signal[uint64]
 	ux                *boardUXState
 	ext               *boardExtState
 }
@@ -250,6 +249,7 @@ func newBoardExtraState() *boardExtraState {
 		timelineByIssue:   make(map[protocol.IssueId]*protocol.IssueTimeline),
 		diffByIssue:       make(map[protocol.IssueId]*protocol.Changes),
 		loadingMeta:       make(map[protocol.IssueId]bool),
+		triageReloadRev:   myui.NewSignal[uint64](0),
 	}
 }
 
@@ -316,81 +316,33 @@ func (pg *Page) callAsync[Req, Resp any](
 }
 
 func boardSliceGet(s *state.App) *protocol.BoardSlice {
-	if s == nil {
-		return &protocol.BoardSlice{}
-	}
-	if s.Store != nil && s.Store.Board != nil {
+	if s != nil && s.Store != nil && s.Store.Board != nil {
 		snap := s.Store.Board.Get()
-		if s.Bridge != nil {
-			if fresh := s.Bridge.Board(); fresh != nil && fresh.Seq >= snap.Seq {
-				return fresh
-			}
-		}
 		return &snap
-	}
-	if s.Bridge != nil {
-		if b := s.Bridge.Board(); b != nil {
-			return b
-		}
 	}
 	return &protocol.BoardSlice{}
 }
 
 func boardSlicePeek(s *state.App) *protocol.BoardSlice {
-	if s == nil {
-		return &protocol.BoardSlice{}
-	}
-	if s.Store != nil && s.Store.Board != nil {
+	if s != nil && s.Store != nil && s.Store.Board != nil {
 		snap := s.Store.Board.Peek()
-		if s.Bridge != nil {
-			if fresh := s.Bridge.Board(); fresh != nil && fresh.Seq >= snap.Seq {
-				return fresh
-			}
-		}
 		return &snap
-	}
-	if s.Bridge != nil {
-		if b := s.Bridge.Board(); b != nil {
-			return b
-		}
 	}
 	return &protocol.BoardSlice{}
 }
 
 func sessionsSliceGet(s *state.App) *protocol.SessionsSlice {
-	if s == nil {
-		return nil
-	}
-	if s.Store != nil && s.Store.Sessions != nil {
+	if s != nil && s.Store != nil && s.Store.Sessions != nil {
 		snap := s.Store.Sessions.Get()
-		if s.Bridge != nil {
-			if fresh := s.Bridge.Sessions(); fresh != nil && fresh.Seq >= snap.Seq {
-				return fresh
-			}
-		}
 		return &snap
-	}
-	if s.Bridge != nil {
-		return s.Bridge.Sessions()
 	}
 	return nil
 }
 
 func sessionsSlicePeek(s *state.App) *protocol.SessionsSlice {
-	if s == nil {
-		return nil
-	}
-	if s.Store != nil && s.Store.Sessions != nil {
+	if s != nil && s.Store != nil && s.Store.Sessions != nil {
 		snap := s.Store.Sessions.Peek()
-		if s.Bridge != nil {
-			if fresh := s.Bridge.Sessions(); fresh != nil && fresh.Seq >= snap.Seq {
-				return fresh
-			}
-		}
 		return &snap
-	}
-	if s.Bridge != nil {
-		return s.Bridge.Sessions()
 	}
 	return nil
 }

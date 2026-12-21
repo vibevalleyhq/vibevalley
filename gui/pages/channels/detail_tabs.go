@@ -12,7 +12,7 @@ import (
 )
 
 func (pg *Page) renderChannelIssuesTab(s *state.App, p design.Palette, repoName string) {
-	board := s.Bridge.Board()
+	board := boardSliceGet(s)
 	var issues []protocol.Issue
 	if board != nil {
 		for _, iss := range board.Issues {
@@ -68,7 +68,7 @@ func (pg *Page) renderChannelIssuesTab(s *state.App, p design.Palette, repoName 
 func (pg *Page) renderChannelCronsTab(s *state.App, p design.Palette, channelID string) {
 	s.TrackSlices(protocol.SliceMaskOps)
 	status, _ := s.Bridge.Status()
-	ops := s.Bridge.Ops()
+	ops := opsSliceGet(s)
 	ex := pg.getExtra()
 	pending := getChannelUX(ex).pendingDeleteCrons
 	notice, noticeIsErr := ex.statusNotice, ex.statusNoticeIsErr

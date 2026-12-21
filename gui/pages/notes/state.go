@@ -534,37 +534,19 @@ func (st *Page) callRPC[Req, Resp any](
 }
 
 func currentBoardSlice(s *state.App) *protocol.BoardSlice {
-	if s == nil {
-		return nil
-	}
-	var out *protocol.BoardSlice
-	if s.Store != nil && s.Store.Board != nil {
+	if s != nil && s.Store != nil && s.Store.Board != nil {
 		cp := s.Store.Board.Peek()
-		out = &cp
+		return &cp
 	}
-	if s.Bridge != nil {
-		if live := s.Bridge.Board(); live != nil && (out == nil || live.Seq > out.Seq || (len(out.Issues) == 0 && len(live.Issues) > 0)) {
-			return live
-		}
-	}
-	return out
+	return nil
 }
 
 func currentSessionsSlice(s *state.App) *protocol.SessionsSlice {
-	if s == nil {
-		return nil
-	}
-	var out *protocol.SessionsSlice
-	if s.Store != nil && s.Store.Sessions != nil {
+	if s != nil && s.Store != nil && s.Store.Sessions != nil {
 		cp := s.Store.Sessions.Peek()
-		out = &cp
+		return &cp
 	}
-	if s.Bridge != nil {
-		if live := s.Bridge.Sessions(); live != nil && (out == nil || live.Seq > out.Seq || (len(out.Sessions) == 0 && len(live.Sessions) > 0)) {
-			return live
-		}
-	}
-	return out
+	return nil
 }
 
 // OpenLibrary switches /notes into the 4-column "全部最近" Notes Library Gallery view.

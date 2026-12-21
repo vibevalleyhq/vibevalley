@@ -147,30 +147,17 @@ func (pg *Page) callRPCVoid[Req any](
 }
 
 func (pg *Page) currentOps(s *state.App) protocol.OpsSlice {
-	var ops protocol.OpsSlice
 	if s != nil && s.Store != nil && s.Store.Ops != nil {
-		ops = s.Store.Ops.Get()
+		return s.Store.Ops.Get()
 	}
-	if s != nil && s.Bridge != nil {
-		if live := s.Bridge.Ops(); live != nil && (live.Seq > ops.Seq || (ops.Media == nil && live.Media != nil)) {
-			return *live
-		}
-	}
-	return ops
+	return protocol.OpsSlice{}
 }
 
 func (pg *Page) currentChannels(s *state.App) []protocol.Channel {
-	var collab protocol.CollabSlice
 	if s != nil && s.Store != nil && s.Store.Collab != nil {
-		collab = s.Store.Collab.Peek()
-	}
-	if s != nil && s.Bridge != nil {
-		if live := s.Bridge.Collab(); live != nil && (live.Seq > collab.Seq || (collab.Chat == nil && live.Chat != nil)) {
-			collab = *live
+		if collab := s.Store.Collab.Peek(); collab.Chat != nil {
+			return collab.Chat.Channels
 		}
-	}
-	if collab.Chat != nil {
-		return collab.Chat.Channels
 	}
 	return nil
 }

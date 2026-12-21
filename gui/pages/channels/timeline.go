@@ -17,13 +17,7 @@ import (
 )
 
 func (pg *Page) snapshotChannelView(s *state.App) channelViewSnapshot {
-	var collab *protocol.CollabSlice
-	if s != nil && s.Bridge != nil {
-		collab = s.Bridge.Collab()
-	}
-	if collab == nil {
-		collab = &protocol.CollabSlice{}
-	}
+	collab := collabSlicePeek(s)
 	var channels []protocol.Channel
 	var mentions []protocol.UserMention
 	if collab.Chat != nil {
@@ -68,10 +62,8 @@ func (pg *Page) snapshotChannelView(s *state.App) channelViewSnapshot {
 	}
 
 	var sessions []protocol.SessionView
-	if s != nil && s.Bridge != nil {
-		if ss := s.Bridge.Sessions(); ss != nil {
-			sessions = ss.Sessions
-		}
+	if ss := sessionsSlicePeek(s); ss != nil {
+		sessions = ss.Sessions
 	}
 
 	return channelViewSnapshot{
@@ -88,12 +80,7 @@ func (pg *Page) snapshotChannelView(s *state.App) channelViewSnapshot {
 }
 
 func (pg *Page) snapshotChannelTimeline(s *state.App) TimelineSnapshot {
-	var collabSeq int64
-	if s != nil && s.Bridge != nil {
-		if col := s.Bridge.Collab(); col != nil {
-			collabSeq = col.Seq
-		}
-	}
+	collabSeq := collabSlicePeek(s).Seq
 	selID := pg.SelectedChannelID
 	chTab := pg.ChannelTab
 	localLen := len(pg.LocalMessages[selID])
@@ -108,8 +95,8 @@ func (pg *Page) snapshotChannelTimeline(s *state.App) TimelineSnapshot {
 	pendingAttachImg := ex.pendingAttachImg
 	storedLen := len(ex.channelMessages[selID])
 	fetchedSel := ex.channelMessagesFetched[selID]
-	loadingSel := ex.channelMessagesLoading[selID]
-	cacheKey := fmt.Sprintf("%d|%s|%s|%d|%d|%d|%t|%t|%t|%s|%s|%t", collabSeq, selID, chTab, localLen, storedLen, optRev, hasConfiguredProvider, fetchedSel, loadingSel, pendingNote, pendingAttach, pendingAttachImg != nil)
+	phaseSel := ex.channelLoadState[selID]
+	cacheKey := fmt.Sprintf("%d|%s|%s|%d|%d|%d|%t|%t|%d|%s|%s|%t", collabSeq, selID, chTab, localLen, storedLen, optRev, hasConfiguredProvider, fetchedSel, phaseSel, pendingNote, pendingAttach, pendingAttachImg != nil)
 	if ex.timelineCacheValid && ex.timelineCacheKey == cacheKey {
 		return ex.timelineCacheSnap
 	}
@@ -122,7 +109,7 @@ func (pg *Page) snapshotChannelTimeline(s *state.App) TimelineSnapshot {
 
 	serverMsgs := append([]protocol.ChatMessage(nil), ex.channelMessages[activeID]...)
 	fetchedNow := ex.channelMessagesFetched[activeID]
-	loadingNow := ex.channelMessagesLoading[activeID]
+	phaseNow := ex.channelLoadState[activeID]
 	uxNow := getChannelUX(ex)
 	optRevNow := uxNow.optimisticRev
 	var overlays map[protocol.MessageId]channelMsgOptimistic
@@ -175,14 +162,13 @@ func (pg *Page) snapshotChannelTimeline(s *state.App) TimelineSnapshot {
 		HasConfiguredProvider: hasConfiguredProvider,
 		Unavailable:           unavailable,
 		MessagesFetched:       fetchedNow,
-		MessagesLoading:       loadingNow,
 		PendingNote:           pendingNote,
 		PendingAttach:         pendingAttach,
 		PendingAttachImg:      pendingAttachImg,
 		ChanMsgs:              chanMsgs,
 		LocalMsgs:             localMsgs,
 	}
-	resolvedKey := fmt.Sprintf("%d|%s|%s|%d|%d|%d|%t|%t|%t|%s|%s|%t", collabSeq, activeID, chTab, len(localMsgs), len(serverMsgs), optRevNow, hasConfiguredProvider, fetchedNow, loadingNow, pendingNote, pendingAttach, pendingAttachImg != nil)
+	resolvedKey := fmt.Sprintf("%d|%s|%s|%d|%d|%d|%t|%t|%d|%s|%s|%t", collabSeq, activeID, chTab, len(localMsgs), len(serverMsgs), optRevNow, hasConfiguredProvider, fetchedNow, phaseNow, pendingNote, pendingAttach, pendingAttachImg != nil)
 	ex.timelineSortCount++
 	ex.timelineCacheKey = resolvedKey
 	ex.timelineCacheSnap = res
@@ -457,7 +443,8 @@ func (pg *Page) renderChannelTimelinePane(s *state.App, p design.Palette) {
 								}
 								r := curRows[0]
 								ux := getChannelUX(ex)
-								busy := ux.pendingAnchorKey != "" || (r.hasEarlierServer && ex.channelMessagesLoading[r.activeID])
+								_, rpcInFlight := ex.earlierInFlight[r.activeID]
+								busy := ux.pendingAnchorKey != "" || (r.hasEarlierServer && (rpcInFlight || ex.channelLoadState[r.activeID] == channelLoadInFlight))
 								if busy {
 									return
 								}
